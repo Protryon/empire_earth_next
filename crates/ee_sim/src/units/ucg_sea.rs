@@ -33,28 +33,13 @@ pub const EE_UNITS_UCG_SET_LOCATION_OF: i32 = 3005;
 pub const EE_UNITS_UCG_RANDOM_GENERATE: i32 = 3006;
 /// `f[0] = gPhysics->GetRandom(f[0], f[1])`
 pub const EE_UNITS_UCG_RANDOM_RANGE: i32 = 3007;
-// ---- the bodies (`ee_units_ucg_sea`'s `what`)
-pub const EE_UNITS_UCG_DO_AMBIENT_LOCATION_TO_TILE: i32 = 3020;
-pub const EE_UNITS_UCG_DO_SUBMERGED_GROUND_LOCATION: i32 = 3021;
-pub const EE_UNITS_UCG_DO_SUBMERGED_LOCATION_TO_TILE: i32 = 3022;
-pub const EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT_AT: i32 = 3023;
-pub const EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT: i32 = 3024;
-pub const EE_UNITS_UCG_DO_SUBMERGED_ADD_TO_TILE: i32 = 3025;
-pub const EE_UNITS_UCG_DO_SUBMERGED_HAS_ARRIVED: i32 = 3026;
-pub const EE_UNITS_UCG_DO_UPDATE_WHEELS: i32 = 3027;
-pub const EE_UNITS_UCG_DO_NAVAL_CITIZEN_LOCATION_TO_TILE: i32 = 3028;
-pub const EE_UNITS_UCG_DO_SPACE_BUILDING_LOCATION_TO_TILE: i32 = 3029;
-pub const EE_UNITS_UCG_DO_NAVAL_CITIZEN_CREATE_UNIT: i32 = 3030;
-pub const EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT: i32 = 3031;
-pub const EE_UNITS_UCG_DO_BUILDING_GROUND_LOCATION: i32 = 3032;
-
 const UNIT_TYPE_AMB_CATTAILS_1: i64 = 0x234;
 const UNIT_TYPE_RES_DOLPHIN: i64 = 0x295;
 const UNIT_TYPE_DOCK: i64 = 0x24;
 const UNIT_TYPE_NAVY_YARD: i64 = 0x41;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
-const GOAL_LOCATION: i64 = 1;
+const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `kSeaAnimalBottomClearance`
 const SEA_ANIMAL_BOTTOM_CLEARANCE: f32 = 0.09;
 /// `kSeaAnimalMaximumStep`
@@ -135,7 +120,7 @@ pub fn location_to_tile_at<H: UcHost + ?Sized>(
     let mut s = S { h, class, unit: 0 };
     let mut point = Ge3DPoint::default();
     let line = line_from(&mut s, location);
-    let z = if cruise { s.float(EE_UNITS_UCG_CRUISE_ALTITUDE_OF, class, 0) } else { 0.0 };
+    let z = if cruise { s.h.class_profile(class).cruise } else { 0.0 };
     solve_z(&line, z, &mut point);
     write_tile(out, &point);
 }
@@ -198,7 +183,7 @@ pub fn submerged_ground_location<H: UcHost + ?Sized>(h: &mut H, class: u64, loca
 pub fn submerged_location_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, location: [f32; 3], out: OutTile<'_>) {
     let mut s = S { h, class, unit: 0 };
     let mut point = Ge3DPoint::default();
-    let z = -s.float(EE_UNITS_UCG_CRUISE_ALTITUDE_OF, class, 0);
+    let z = -s.h.class_profile(class).cruise;
     let line = line_from(&mut s, location);
     solve_z(&line, z, &mut point);
     let mut ground = [point.x, point.y, point.z];
@@ -211,7 +196,7 @@ pub fn submerged_location_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, loc
 
 /// The unit's seabed placement after a creation: `unit->mComplexUnit->SetLocation(position at the seabed's depth)`
 fn to_seabed<H: UcHost + UcgSeaRust + ?Sized>(h: &mut H, class: u64, unit: u64, mut position: [f32; 3]) {
-    let complex = S { h: &mut *h, class, unit: 0 }.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
+    let complex = h.complex_handle(unit);
     position[2] = h.seabed(complex, position);
     S { h, class, unit: 0 }.point(EE_UNITS_UCG_SET_LOCATION_OF, complex, 0, 0, &mut position);
 }
@@ -283,14 +268,13 @@ pub fn submerged_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
 }
 
 /// `SubmergedNavalAddToTile(unit)`: the unit's complex unit on its map tile.
-pub fn submerged_add_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn submerged_add_to_tile<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit: 0 };
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, unit);
-    let x = s.a(EE_UNITS_UCG_TILE_X_OF, unit) as i32;
-    let y = s.a(EE_UNITS_UCG_TILE_Y_OF, unit) as i32;
+    let complex = s.h.complex_handle(unit);
+    let ([x, y], _) = s.h.tile_status(unit);
     let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x), i64::from(y)) as u64;
     if tile != 0 {
-        s.ab(EE_UNITS_UCG_TILE_ADD, tile, complex);
+        s.h.tile_membership(tile, complex, true);
     }
 }
 
@@ -298,23 +282,22 @@ pub fn submerged_add_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u6
 /// its speed reached, or slow enough).
 // the original's `!(mCollisionRadius < inValue)` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-pub fn submerged_has_arrived<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
+pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
     let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UCG_COLLISION_STATE) == 8 {
+    let hull = s.h.hull(unit);
+    if hull.sinking {
         return true;
     }
-    let count = s.s(EE_UNITS_UCG_WAYPOINT_COUNT) as u32;
-    let mut position = [0.0f32; 3];
-    s.point(EE_UNITS_UCG_NEXT_WAYPOINT, 0, 0, 0, &mut position);
+    let (count, position) = s.h.waypoints(unit);
     if s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 == floor(position[0]) as i32
         && s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as i32 == floor(position[1]) as i32
         && (count > 1
             || (s.b(EE_UNITS_UC_QUEUE_LEN, 0) as u32 > 1 && {
-                let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
-                goal != 0 && s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_LOCATION
+                let goal = s.h.current_goal(s.unit);
+                goal != 0 && s.h.goal_type(goal) == GOAL_LOCATION
             }))
     {
-        return !(s.float(EE_UNITS_UCG_COLLISION_RADIUS, 0, 0) < value);
+        return !(hull.radius < value);
     }
     value <= 0.05
 }
@@ -324,7 +307,7 @@ pub fn submerged_has_arrived<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u6
 pub fn sea_animal_adjust_path<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, path: &mut [[f32; 3]]) {
     let mut s = S { h, class, unit };
     let mut t = GeTransformation::IDENTITY;
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+    s.h.read_transform(unit, &mut t.m);
     let mut depth = t.m[2][3];
     let mut surfaced = true;
     for i in (0..path.len()).rev() {
@@ -379,100 +362,19 @@ pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
     s.h.edit_unit(unit, UnitEdit::AdvanceWheels(tick_seconds));
 }
 
-/// Runs body `what` (`EE_UNITS_UCG_DO_*`) of `class` on `unit`: `a` a simple unit (or the creator), `b` and `c`
-/// values (a tile, the player and foundation; or `a`, `b` the out tile's `long`s), `f` a point or a transformation;
-/// Typed extra argument for [`run`] and [`game::call`].
-pub enum SeaArg<'a> {
-    None,
-    Float(f32),
-    PointMut(&'a mut [f32; 3]),
-    Matrix(&'a [[f32; 4]; 4]),
-    ToTile { point: [f32; 3], x: &'a mut i32, y: &'a mut i32 },
-}
-
-/// Dispatches a sea-class body (`EE_UNITS_UCG_DO_*` from 3020) of `objs[0]` (class) on `objs[1]` (unit) with
-/// `objs[2]` (`a`), `args` (`[b, c]`), and `arg`.
-pub fn run<H: UcHost + UcgSeaRust + ?Sized>(
-    h: &mut H,
-    what: i32,
-    objs: [u64; 3],
-    args: [i64; 2],
-    arg: SeaArg<'_>,
-) -> i64 {
-    let [class, unit, a] = objs;
-    let [b, c] = args;
-    match (what, arg) {
-        (EE_UNITS_UCG_DO_AMBIENT_LOCATION_TO_TILE, SeaArg::ToTile { point, x, y }) => {
-            ambient_location_to_tile(h, class, point, OutTile { x, y })
-        }
-        (EE_UNITS_UCG_DO_SUBMERGED_GROUND_LOCATION, SeaArg::PointMut(p)) => submerged_ground_location(h, class, p),
-        (EE_UNITS_UCG_DO_SUBMERGED_LOCATION_TO_TILE, SeaArg::ToTile { point, x, y }) => {
-            submerged_location_to_tile(h, class, point, OutTile { x, y })
-        }
-        (EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT_AT, SeaArg::Matrix(m)) => {
-            return submerged_create_unit_at(h, class, m, b >> 1, b & 1 != 0, a) as i64
-        }
-        (EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT, _) => {
-            return submerged_create_unit(h, class, b as i32 as i32, (b >> 32) as i32 as i32, c >> 1, c & 1 != 0, a)
-                as i64
-        }
-        (EE_UNITS_UCG_DO_SUBMERGED_ADD_TO_TILE, _) => submerged_add_to_tile(h, class, a),
-        (EE_UNITS_UCG_DO_SUBMERGED_HAS_ARRIVED, SeaArg::Float(v)) => {
-            return i64::from(submerged_has_arrived(h, class, unit, v))
-        }
-        (EE_UNITS_UCG_DO_UPDATE_WHEELS, _) => update_wheels(h, unit),
-        (EE_UNITS_UCG_DO_NAVAL_CITIZEN_LOCATION_TO_TILE, SeaArg::ToTile { point, x, y }) => {
-            location_to_tile_at(h, class, point, OutTile { x, y }, false)
-        }
-        (EE_UNITS_UCG_DO_SPACE_BUILDING_LOCATION_TO_TILE, SeaArg::ToTile { point, x, y }) => {
-            location_to_tile_at(h, class, point, OutTile { x, y }, true)
-        }
-        (EE_UNITS_UCG_DO_NAVAL_CITIZEN_CREATE_UNIT, _) => {
-            return naval_citizen_create_unit(h, class, b as i32 as i32, (b >> 32) as i32 as i32, c >> 1, c & 1 != 0, a)
-                as i64
-        }
-        (EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT, SeaArg::Matrix(m)) => {
-            return naval_priest_create_unit_at(h, class, m, b >> 1, b & 1 != 0, a) as i64
-        }
-        (EE_UNITS_UCG_DO_BUILDING_GROUND_LOCATION, SeaArg::PointMut(p)) => building_ground_location(h, class, p),
-        _ => {}
-    }
-    0
-}
-
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
 
-    /// The ground classes' host (`ee_units_ucg_host`, through ucg_ground.rs's; the class host's statements pass
-    /// through it).
-    #[derive(Default)]
-    struct GameSea(crate::units::ucg_ground::GameG);
-
-    impl UcHost for GameSea {
-        #[allow(clippy::too_many_arguments)]
-        fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            self.0.uc(op, class, unit, a, b, c, f)
-        }
-        fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(&mut self.0.scratch, op)
-        }
-    }
-
-    impl UcgSeaRust for GameSea {
+    impl UcgSeaRust for GameG {
         fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32 {
             crate::units::uu_ffi::seabed(0, unit, at)
         }
     }
 
-    /// The sea classes' body `what` (`EE_UNITS_UCG_DO_*` from 3020) of `objs[0]` on `objs[1]` (see [`run`]).
-    pub fn call(what: i32, objs: [u64; 3], args: [i64; 2], arg: SeaArg<'_>) -> i64 {
-        run(&mut GameSea::default(), what, objs, args, arg)
-    }
-
     /// `SeaAnimalAdjustPath(unit, path)` of `class` (the waypoints' class `AdjustPath` body 4).
     pub fn sea_animal_path(class: u64, unit: u64, path: &mut [[f32; 3]]) {
-        sea_animal_adjust_path(&mut GameSea::default(), class, unit, path);
+        sea_animal_adjust_path(&mut GameG::default(), class, unit, path);
     }
 }
 

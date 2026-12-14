@@ -357,9 +357,13 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             }
             rust_goal::EE_UNITS_GOAL_HOST_IN_WORK_REACH => i64::from(crate::combat::cg_query::cgq_in_work_reach(a, b)),
             crate::combat::goal_objects::EE_COMBAT_G_CAN_REACH_TILE => {
-                let w = crate::units::cu_world::EE_UNITS_CU_DO_CAN_REACH_TILE;
                 let (x, y) = (io.i[0] as i32 as i64, io.i[1] as i32 as i64);
-                i64::from(crate::units::cu_body::game::ee_units_cu_body(w, p(a), x, y, 0) != 0)
+                i64::from(crate::units::cu_world::can_reach_tile(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    a,
+                    x,
+                    y,
+                ))
             }
             crate::combat::goal_dispatch::EE_COMBAT_G_STEP => {
                 crate::combat::cg_goal::game::ee_units_cg_step(io.i[0] as i32, a, io.i[2] as u64, io.i[1] as u64);

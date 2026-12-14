@@ -1,4 +1,5 @@
 use super::*;
+use crate::units::rust_goal::GoalAction;
 
 // units by id: 7 -> 0x700, 8 -> 0x800; a complex unit 0x1700 and a player 0x2700 for each
 fn unit(id: u32) -> u64 {
@@ -21,18 +22,18 @@ fn plan_of(spec: &EeGoalSpec) -> Option<GoalPlan> {
 fn explore_patrol_and_ground() {
     let mut s = EeGoalSpec::new(EE_GOAL_CTOR_EXPLORE);
     s.flag_a = 1;
-    assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_EXPLORE, true, EE_UNITS_GOAL_NEW_EXPLORE, 0, 0)));
+    assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_EXPLORE, true, GoalAction::NewExplore, 0, 0)));
     let s = EeGoalSpec::new(EE_GOAL_CTOR_PATROL);
-    assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_PATROL, false, EE_UNITS_GOAL_PATROL_NEW_EMPTY, 0, 0)));
+    assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_PATROL, false, GoalAction::PatrolNewEmpty, 0, 0)));
     let mut s = EeGoalSpec::new(EE_GOAL_CTOR_PATROL_ROUTE);
     s.object = 0x5000 as *mut c_void;
     s.unit_a = 8;
     let p = plan_of(&s).unwrap();
-    assert_eq!((p.kind, p.op, p.a, p.b), (GOAL_PATROL, EE_UNITS_GOAL_NEW_PATROL, 0x5000, 0x800));
+    assert_eq!((p.kind, p.op, p.a, p.b), (GOAL_PATROL, GoalAction::NewPatrol, 0x5000, 0x800));
     let mut s = EeGoalSpec::new(EE_GOAL_CTOR_ATTACK_GROUND);
     s.point = [1.5, 2.5, 3.5];
     let p = plan_of(&s).unwrap();
-    assert_eq!((p.kind, p.op, p.f), (GOAL_ATTACK_GROUND, EE_COMBAT_GOAL_NEW_GROUND, [1.5, 2.5, 3.5, 0.0]));
+    assert_eq!((p.kind, p.op, p.f), (GOAL_ATTACK_GROUND, GoalAction::NewGround, [1.5, 2.5, 3.5, 0.0]));
 }
 
 #[test]
@@ -45,14 +46,14 @@ fn units_resolved_or_none() {
     let p = plan_of(&s).unwrap();
     assert_eq!(
         (p.kind, p.arg, p.op, p.a, p.b, p.i[0]),
-        (GOAL_ATTACK_UNIT, true, EE_COMBAT_GOAL_NEW_ATTACK, 0x700, 0x800, 1)
+        (GOAL_ATTACK_UNIT, true, GoalAction::NewAttack, 0x700, 0x800, 1)
     );
     s.unit_b = 9; // gone
     assert_eq!(plan_of(&s), None);
     let mut s = EeGoalSpec::new(EE_GOAL_CTOR_GATHER);
     s.unit_b = 7; // no resource: the C++ made the goal anyway
     let p = plan_of(&s).unwrap();
-    assert_eq!((p.op, p.a, p.b), (EE_UNITS_GOAL_NEW_GATHER, 0, 0x700));
+    assert_eq!((p.op, p.a, p.b), (GoalAction::NewGather, 0, 0x700));
     let mut s = EeGoalSpec::new(EE_GOAL_CTOR_HEAL_UNIT);
     assert_eq!(plan_of(&s), None);
     s.unit_a = 7;
@@ -70,7 +71,7 @@ fn locations() {
     s.value = 0.75;
     s.flag_c = 1;
     let p = plan_of(&s).unwrap();
-    assert_eq!((p.kind, p.arg, p.op), (GOAL_LOCATION, true, EE_UNITS_GOAL_NEW_LOCATION));
+    assert_eq!((p.kind, p.arg, p.op), (GOAL_LOCATION, true, GoalAction::NewLocation));
     assert_eq!((p.i, p.f, p.group_movement), ([1, 0, 0, 0], [4.0, 5.0, 6.0, 0.75], Some(true)));
     let mut s = EeGoalSpec::new(EE_GOAL_CTOR_LOCATION_XY);
     s.point = [4.0, 5.0, 6.0];

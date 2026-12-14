@@ -21,27 +21,11 @@ pub const EE_UNITS_CU_S_SOUND_REFERENCE: i32 = 4003;
 /// `gEffectManager->DestroyEffect(mHealEffect)` (a copy of the handle)
 pub const EE_UNITS_CU_S_DESTROY_HEAL_EFFECT: i32 = 4005;
 
-/// complex unit `a`'s `Reference()`
-pub const EE_UNITS_CU_S_REFERENCE_OTHER: i32 = 4007;
-/// complex unit `a`'s `SetHolder(this)`
-pub const EE_UNITS_CU_S_SET_HOLDER_OF: i32 = 4008;
-
-/// `std::sort(mHeldUnits, EEComplexUnitGrowthLess())`
-pub const EE_UNITS_CU_S_HELD_SORT: i32 = 4010;
-/// `GetNumGoalQueues()`
-pub const EE_UNITS_CU_S_NUM_GOAL_QUEUES: i32 = 4011;
-/// `ClearGoalQueue(b)`
-pub const EE_UNITS_CU_S_CLEAR_GOAL_QUEUE: i32 = 4012;
-/// `SightOn(GetTileX(), GetTileY())`
-pub const EE_UNITS_CU_S_SIGHT_ON_HERE: i32 = 4013;
-/// `gWorld.GetCurrentPlayer() != mPlayer`
-pub const EE_UNITS_CU_S_NOT_CURRENT_PLAYER: i32 = 4014;
 /// `gMiniMap->MoveUnit(this, -10000, -10000, GetTileX(), GetTileY())`
 pub const EE_UNITS_CU_S_MINIMAP_SHOW: i32 = 4015;
 /// `EECombatWorld(EE_COMBAT_WORLD_IGNORE, this, a)`
 pub const EE_UNITS_CU_S_WORLD_IGNORE: i32 = 4016;
-/// `EECombatCaptureIgnored(EE_COMBAT_XR_IGNORE, this, a, 0, 0)` (TEST ONLY: CBXR)
-pub const EE_UNITS_CU_S_CAPTURE_IGNORE: i32 = 4017;
+
 /// `EECombatWorld(b ? EE_COMBAT_WORLD_IS_IGNORED : EE_COMBAT_WORLD_IS_IGNORED_ANYWHERE, this, a) != 0`
 pub const EE_UNITS_CU_S_WORLD_IS_IGNORED: i32 = 4018;
 /// `EECombatCaptureIgnored(EE_COMBAT_XR_IS_IGNORED, this, a, b, c)` (TEST ONLY: CBXR)
@@ -54,17 +38,6 @@ pub const EE_UNITS_CU_S_CAPTURE_CAN_REACH: i32 = 4021;
 pub const EE_UNITS_CU_S_WORLD_BORDERING: i32 = 4022;
 /// `EECombatCaptureXRead(EE_COMBAT_XR_BORDERING, this, a, b)` (TEST ONLY: CBXR)
 pub const EE_UNITS_CU_S_CAPTURE_BORDERING: i32 = 4023;
-/// `ResetEEComplexUnit(true, false)`
-pub const EE_UNITS_CU_S_RESET_COMPLEX: i32 = 4024;
-/// `ResetEEUnit()`
-pub const EE_UNITS_CU_S_RESET_UNIT: i32 = 4025;
-/// `Reset()`
-pub const EE_UNITS_CU_S_RESET: i32 = 4026;
-
-/// `FreeNode()`
-pub const EE_UNITS_CU_S_FREE_NODE: i32 = 4028;
-/// `mReferenceCount = 0`
-pub const EE_UNITS_CU_S_ZERO_REFERENCES: i32 = 4029;
 
 /// `mPhysicalModel.SetModel(GetModel()->mModels[mAnimation])`
 pub const EE_UNITS_CU_S_ANIMATION_MODEL: i32 = 4050;
@@ -84,18 +57,17 @@ fn qab<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64) -> i64
 
 /// `Clear()`: the complex unit's, the unit's and the base's resets, then invalid.
 pub fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    q(h, EE_UNITS_CU_S_RESET_COMPLEX, unit);
-    q(h, EE_UNITS_CU_S_RESET_UNIT, unit);
-    q(h, EE_UNITS_CU_S_RESET, unit);
+    h.reset_complex(unit);
+    h.reset_unit(unit);
+    h.reset_rts(unit);
     h.write_record(unit, Change::Field(Field::Invalidate));
 }
 
 /// `LastDereference()`: the node freed and the unit back in the pool.
 pub fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let Some(id) = rec::unit_id(unit) else { return };
-    for op in [EE_UNITS_CU_S_FREE_NODE, EE_UNITS_CU_S_ZERO_REFERENCES] {
-        q(h, op, unit);
-    }
+    h.free_node(unit);
+    h.clear_references(unit);
     destroy_complex(h, id, unit);
 }
 
@@ -170,25 +142,25 @@ pub fn release_heal_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `HoldUnit(other)`: the other unit referenced, held by this one and kept in the growth order.
 pub fn hold_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    qa(h, EE_UNITS_CU_S_REFERENCE_OTHER, unit, other);
-    qa(h, EE_UNITS_CU_S_SET_HOLDER_OF, unit, other);
+    h.reference_other(unit, other);
+    h.hold_peer(unit, other);
     h.write_record(unit, Change::Link(Link::AppendHeld, other));
-    q(h, EE_UNITS_CU_S_HELD_SORT, unit);
+    h.held_sort(unit);
 }
 
 /// `ClearAllGoalQueues()`.
 pub fn clear_all_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let mut i = 0;
-    while i < q(h, EE_UNITS_CU_S_NUM_GOAL_QUEUES, unit) {
-        qab(h, EE_UNITS_CU_S_CLEAR_GOAL_QUEUE, unit, 0, i);
+    while i < h.goal_queue_count(unit) {
+        h.clear_goal_queue(unit, i);
         i += 1;
     }
 }
 
 /// `PartFinished()`: the finished part's sight, and the minimap for another player's.
 pub fn part_finished<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    q(h, EE_UNITS_CU_S_SIGHT_ON_HERE, unit);
-    if q(h, EE_UNITS_CU_S_NOT_CURRENT_PLAYER, unit) != 0 {
+    h.sight_on_here(unit);
+    if h.not_current_player(unit) {
         q(h, EE_UNITS_CU_S_MINIMAP_SHOW, unit);
     }
 }
@@ -196,7 +168,7 @@ pub fn part_finished<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// `IgnoreTarget(target)`: the combat world's ignore, then its CBXR record.
 pub fn ignore_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     qa(h, EE_UNITS_CU_S_WORLD_IGNORE, unit, target);
-    qa(h, EE_UNITS_CU_S_CAPTURE_IGNORE, unit, target);
+    h.capture_ignore(unit, target);
 }
 
 /// `IsTargetIgnored(target, check location)`: the combat world's answer, recorded.
@@ -367,7 +339,7 @@ mod tests {
                 .unwrap();
             }
             self.log.push((op, a, b, c));
-            if op == Trace::Other(EE_UNITS_CU_S_NUM_GOAL_QUEUES) {
+            if op == Trace::GoalQueueCount {
                 return self.queues;
             }
             self.answers.iter().find(|e| e.0 == op).map_or(0, |e| e.1)
@@ -382,15 +354,7 @@ mod tests {
     fn clear_and_last_dereference_in_order() {
         let mut r = Rec::default();
         clear(&mut r, 1);
-        assert_eq!(
-            ops(&r),
-            [
-                Trace::Other(EE_UNITS_CU_S_RESET_COMPLEX),
-                Trace::Other(EE_UNITS_CU_S_RESET_UNIT),
-                Trace::Other(EE_UNITS_CU_S_RESET),
-                Trace::SetInvalidate
-            ]
-        );
+        assert_eq!(ops(&r), [Trace::ResetComplex, Trace::ResetUnit, Trace::ResetRts, Trace::SetInvalidate]);
         let unit = crate::units::eu_more::allocate_unit(true, true);
         let id = rec::unit_id(unit).unwrap();
         rec::with_unit_mut(unit, |u| {
@@ -402,11 +366,7 @@ mod tests {
         last_dereference(&mut r, unit);
         assert_eq!(
             ops(&r),
-            [
-                Trace::Other(EE_UNITS_CU_S_FREE_NODE),
-                Trace::Other(EE_UNITS_CU_S_ZERO_REFERENCES),
-                Trace::Other(crate::units::cu_life::EE_UNITS_CU_PM_CLEAR_MODEL)
-            ]
+            [Trace::FreeNode, Trace::ClearReferences, Trace::Other(crate::units::cu_life::EE_UNITS_CU_PM_CLEAR_MODEL)]
         );
         assert!(rec::unit_id(unit).is_none());
         assert!(!rec::with_units(|units| units.contains(id)));
@@ -468,31 +428,15 @@ mod tests {
     fn holding_queues_and_parts() {
         let mut r = Rec::default();
         hold_unit(&mut r, 1, 7);
-        assert_eq!(
-            ops(&r),
-            [
-                Trace::Other(EE_UNITS_CU_S_REFERENCE_OTHER),
-                Trace::Other(EE_UNITS_CU_S_SET_HOLDER_OF),
-                Trace::Link(Link::AppendHeld),
-                Trace::Other(EE_UNITS_CU_S_HELD_SORT)
-            ]
-        );
+        assert_eq!(ops(&r), [Trace::ReferenceOther, Trace::HoldPeer, Trace::Link(Link::AppendHeld), Trace::HeldSort]);
         assert!(r.log[..3].iter().all(|e| e.1 == 7));
         let mut r = Rec { queues: 2, ..Default::default() };
         clear_all_goal_queues(&mut r, 1);
-        let cleared: Vec<i64> =
-            r.log.iter().filter(|e| e.0 == Trace::Other(EE_UNITS_CU_S_CLEAR_GOAL_QUEUE)).map(|e| e.2).collect();
+        let cleared: Vec<i64> = r.log.iter().filter(|e| e.0 == Trace::ClearGoalQueue).map(|e| e.2).collect();
         assert_eq!(cleared, [0, 1]);
-        let mut r = Rec { answers: vec![(Trace::Other(EE_UNITS_CU_S_NOT_CURRENT_PLAYER), 1)], ..Default::default() };
+        let mut r = Rec { answers: vec![(Trace::NotCurrentPlayer, 1)], ..Default::default() };
         part_finished(&mut r, 1);
-        assert_eq!(
-            ops(&r),
-            [
-                Trace::Other(EE_UNITS_CU_S_SIGHT_ON_HERE),
-                Trace::Other(EE_UNITS_CU_S_NOT_CURRENT_PLAYER),
-                Trace::Other(EE_UNITS_CU_S_MINIMAP_SHOW)
-            ]
-        );
+        assert_eq!(ops(&r), [Trace::SightOnHere, Trace::NotCurrentPlayer, Trace::Other(EE_UNITS_CU_S_MINIMAP_SHOW)]);
     }
 
     #[test]
@@ -520,7 +464,7 @@ mod tests {
         assert_eq!(r.log[1], (Trace::Other(EE_UNITS_CU_S_CAPTURE_BORDERING), 9, 1, 0));
         let mut r = Rec::default();
         ignore_target(&mut r, 1, 9);
-        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_S_WORLD_IGNORE), Trace::Other(EE_UNITS_CU_S_CAPTURE_IGNORE)]);
+        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_S_WORLD_IGNORE), Trace::CaptureIgnore]);
     }
 
     #[test]

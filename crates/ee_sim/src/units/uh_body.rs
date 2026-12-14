@@ -697,7 +697,7 @@ pub(crate) mod game {
         }
         fn add_load_units(&mut self, goal: u64, units: &[u64]) {
             for &unit in units {
-                crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_LOAD_ADD_UNIT, (unit, 0));
+                crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::LoadAddUnit, (unit, 0));
             }
         }
         fn filter_loadable(&mut self, transport: u64, units: &mut Vec<u64>, rejected: &mut Vec<u64>) {

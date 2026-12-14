@@ -15,21 +15,14 @@ use std::ptr::{null, null_mut};
 
 use crate::units::cls_dispatch::*;
 use crate::units::cls_status_host::*;
-use crate::units::cu_body::*;
-use crate::units::cu_cargo::*;
-use crate::units::cu_life::*;
-use crate::units::cu_misc::*;
 use crate::units::cu_more::*;
 use crate::units::cu_small::*;
-use crate::units::cu_world::*;
 use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::ucb_release::*;
-use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
 use crate::units::ucp_people::*;
@@ -37,15 +30,12 @@ use crate::units::ucs_impact::*;
 use crate::units::ucs_shots::*;
 use crate::units::ucx_transports::*;
 
-use crate::units::cu_body::game::ee_units_cu_body;
 use crate::units::cu_more::game::ee_units_cu_more;
 use crate::units::cu_small::game::ee_units_cu_small;
-use crate::units::eu_body::game::ee_units_eu_can_gather;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_produce::game::ee_units_uc_produce;
 use crate::units::uck_dispatch::game::run_dispatch;
 use crate::units::uck_kinds::game::ee_units_uck_call;
-use crate::units::ucp_people::game::ee_units_ucp_call;
 
 fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -117,8 +107,26 @@ pub(crate) fn fwd_view(
                 crate::units::waypoints::ee_units_waypoints_drop(unit);
                 0
             }
-            (_, EE_UNITS_UC_SET_ANIMATION) => done(ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, u, long(b), -1, 0)),
-            (_, EE_UNITS_UC_LOAD_CARGO) => done(ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, u, a as i64, 1, 0)),
+            (_, EE_UNITS_UC_SET_ANIMATION) => {
+                crate::units::cu_body::set_animation(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    unit,
+                    long(b),
+                    -1,
+                    false,
+                );
+                0
+            }
+            (_, EE_UNITS_UC_LOAD_CARGO) => {
+                crate::units::cu_cargo::load_cargo(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    unit,
+                    a as u64,
+                    true,
+                    false,
+                );
+                0
+            }
             (_, EE_UNITS_UC_R_SET_TRANSFORMATION) => set_transformation(unit, a),
             (_, EE_UNITS_UC_R_CAN_REACH) => i64::from(ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, u, o, 0) != 0),
             (_, EE_UNITS_UC_R_FACES_POINT) => {
@@ -134,9 +142,15 @@ pub(crate) fn fwd_view(
                 crate::units::player_rest::game::ee_units_cloak_chain(a, 0, true);
                 0
             }
-            (_, EE_UNITS_UC_CLEAR_GOAL_QUEUE) => done(ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, o, 0, 0, 0)),
+            (_, EE_UNITS_UC_CLEAR_GOAL_QUEUE) => {
+                crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), a, 0);
+                0
+            }
             (_, EE_UNITS_UC_PRODUCE_UNIT) => i64::from(ee_units_uc_produce(k, u, o, true)),
-            (_, EE_UNITS_UC_PLAY_NO_EFFECT) => done(ee_units_cu_body(EE_UNITS_CU_DO_PLAY_EFFECT, u, 100000, 0, 0)),
+            (_, EE_UNITS_UC_PLAY_NO_EFFECT) => {
+                crate::units::cu_misc::play_effect(&mut crate::units::cu_body::game::Game::default(), unit, 100000);
+                0
+            }
             (_, EE_UNITS_UC_UPDATE_ORBITALS) => {
                 update_orbitals(&mut crate::units::uc_body::game::Game::default(), unit);
                 0
@@ -148,11 +162,15 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_UPDATE_EFFECTS) => {
                 done(ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE_EFFECTS, k, u, 0, 0, 0, 0.0))
             }
-            (_, EE_UNITS_UC_UPDATE_RESOURCES_ROTTING) | (Kind::Ground, EE_UNITS_UCG_RESOURCES_ROTTING) => {
-                done(ee_units_ucp_call(EE_UNITS_UCP_DO_RESOURCES_ROTTING, n, u, 0, 0))
+            (_, EE_UNITS_UC_UPDATE_RESOURCES_ROTTING) => {
+                crate::units::ucp_people::game::resources_rotting(unit);
+                0
             }
             (_, EE_UNITS_UC_SET_OWNER) => done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, o, u, 0, 0, 0.0, 0.0, 0.0)),
-            (_, EE_UNITS_UC_START_ACTION) => done(ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, o, long(b), 0, 0)),
+            (_, EE_UNITS_UC_START_ACTION) => {
+                crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), a, long(b));
+                0
+            }
             (_, EE_UNITS_UC_SET_GOAL) => {
                 crate::units::goals::ee_units_unit_set_goal(a, b as u64, false, 0);
                 0
@@ -195,9 +213,19 @@ pub(crate) fn fwd_view(
                 0
             }
             (_, EE_UNITS_UC_SET_ANIMATION_OF) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, o, long(b), -1, 0))
+                crate::units::cu_body::set_animation(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    a,
+                    long(b),
+                    -1,
+                    false,
+                );
+                0
             }
-            (_, EE_UNITS_UC_START_ACTION_SELF) => done(ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, u, long(b), 0, 0)),
+            (_, EE_UNITS_UC_START_ACTION_SELF) => {
+                crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, long(b));
+                0
+            }
             (_, EE_UNITS_UC_CLASS_ACTION_CHANGED) => {
                 done(ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, k, u, 0, 0, 0, 0.0))
             }
@@ -219,61 +247,19 @@ pub(crate) fn fwd_view(
                 0
             }
             // the air classes'
-            (Kind::People, EE_UNITS_UCP_CLEAR_GOALS) => done(ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, u, 0, 0, 0)),
-            // the buildings'
-            (Kind::Buildings, EE_UNITS_UCB_BASE_SURROUNDING) => {
-                super::uc_rest::game::collect_surrounding((class, unit), long(b), c != 0, &mut scratch.surrounding);
-                0
-            }
             // Building and fortress creation both clear the built flag.
             // Only the later completion operation may trigger replanting.
-            (Kind::Buildings, EE_UNITS_UCB_SET_BUILT) | (Kind::Transports, EE_UNITS_UCX_SET_BUILT) => {
+            (Kind::People, EE_UNITS_UCP_CLEAR_GOALS) => {
+                crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+                0
+            }
+            (Kind::Transports, EE_UNITS_UCX_SET_BUILT) => {
                 crate::units::cu_body::game::clear_built(unit);
                 0
             }
-            (Kind::Buildings, EE_UNITS_UCB_REFRESH_GOALS) => {
-                crate::units::goals::ee_units_unit_refresh_goals(a);
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_REFRESH_ACTIVE) => {
-                crate::units::goals::ee_units_unit_refresh_active_goal(a);
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_FIND_PASSENGER) => {
-                ee_units_cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, u, b as u32 as i64, 0, 0)
-            }
-            (Kind::Buildings, EE_UNITS_UCB_LOAD_CARGO) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, u, a as i64, 0, 0))
-            }
-            (Kind::Buildings, EE_UNITS_UCB_SET_HOME_BASE) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, o, unit as i64, 0, 0))
-            }
-            (Kind::Buildings, EE_UNITS_UCB_UPDATE_HEAL_SEARCH) => {
-                done(ee_units_ucp_call(EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER, n, u, 0, 0))
-            }
-            (Kind::Buildings, EE_UNITS_UCB_REGENERATE_POWER) => {
-                ee_units_st_power(class, unit);
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_RELEASE_CONVERSION) | (Kind::People, EE_UNITS_UCP_RELEASE_CONVERSION) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, u, 0, 0, 0))
-            }
-            (Kind::Buildings, EE_UNITS_UCB_HIDE_CONVERSION) => {
-                done(ee_units_ucp_call(EE_UNITS_UCP_DO_HIDE_CONVERSION, k, u, 0, 0))
-            }
-            (Kind::Buildings, EE_UNITS_UCB_CAN_GATHER) => {
-                // SAFETY: the resource the body handed over
-                let (tx, ty) = crate::units::rec::unit_view(x.t, b as u64)?.tile_xy();
-                i64::from(ee_units_eu_can_gather(o, p(b as u64), tx, ty, 0, 0) != 0)
-            }
             // the ground classes'
-            (Kind::Ground, EE_UNITS_UCG_SET_TRANSFORMATION) => set_transformation(unit, a),
             (Kind::Ground, EE_UNITS_UCG_SET_LOCATION_OF) => {
                 done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_LOCATION, o, null(), 1, 0, f[0], f[1], f[2]))
-            }
-            // the people's
-            (Kind::People, EE_UNITS_UCP_UPDATE_FANATICISM) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR, u, 0, 0, 0))
             }
             // the shots'
             (Kind::Shots, EE_UNITS_UCS_PLACE_ON_GROUND) => {
@@ -294,7 +280,12 @@ pub(crate) fn fwd_view(
                 )
             }
             (Kind::Shots, EE_UNITS_UCS_UNLOAD_NOW) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_NOW, u, a as i64, 0, 0))
+                crate::units::cu_cargo::unload_cargo_now(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    unit,
+                    a as u64,
+                );
+                0
             }
             (Kind::Shots, EE_UNITS_UCS_LAUNCH_SHOT) => {
                 launch_shot(
@@ -309,10 +300,22 @@ pub(crate) fn fwd_view(
             }
             // the transports'
             (Kind::Transports, EE_UNITS_UCX_UNLOAD_AT_TILE) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_AT_TILE, u, long(b), long(c), i64::from(a != 0)))
+                crate::units::cu_cargo::unload_cargo_at_tile(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    unit,
+                    long(b),
+                    long(c),
+                    a != 0,
+                );
+                0
             }
             (Kind::Transports, EE_UNITS_UCX_UNLOAD_NOW_OF) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_NOW, o, b, 0, 0))
+                crate::units::cu_cargo::unload_cargo_now(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    a,
+                    b as u64,
+                );
+                0
             }
             (Kind::Transports, EE_UNITS_UCX_SET_TRANSFORMATION) => set_transformation(unit, a),
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
@@ -324,31 +327,12 @@ pub(crate) fn fwd_view(
                 crate::units::atc::host_free_cargo_weight(player_atc(x.u()?.player()?.handle(), b)?, u) as i64
             }
             (_, EE_UNITS_UC_CARRIER_AIRCRAFT) => carrier_aircraft(a, -1),
-            (_, EE_UNITS_UCG_CARRIER_AIRCRAFT) => carrier_aircraft(a, i64::from(x.u()?.player()?.id())),
+
             (_, EE_UNITS_UC_R_LANDING_POINT) => {
                 let mut pt = [f[0], f[1], f[2]];
                 crate::units::landing::ee_units_find_landing_point(unit, &mut pt);
                 f[..3].copy_from_slice(&pt);
                 0
-            }
-            (_, EE_UNITS_UCB_ATC_REMOVE_TAKEOFF) => {
-                let atc = crate::units::uc_view::air_traffic(&x.o()?)?;
-                crate::units::atc::host_remove_from_takeoff_queues(atc, o);
-                0
-            }
-            (_, EE_UNITS_UCB_NAVY_YARD_FACING) => {
-                let (tx, ty) = x.u()?.tile_xy();
-                i64::from(crate::units::ucn_noted::ee_units_ucn_facing(1, tx as i32, ty as i32))
-            }
-            (_, EE_UNITS_UCB_SPACE_DOCK_YAW) => {
-                let (tx, ty) = x.u()?.tile_xy();
-                let w = crate::units::uu_cloak::EE_UNITS_CK_DO_SPACE_DOCK_YAW;
-                let r = crate::units::uu_cloak::game::ee_units_ck_body(w, 0, 0, long(tx + 1), long(ty + 1));
-                f[0] = f32::from_bits(r as u32);
-                0
-            }
-            (_, EE_UNITS_UCB_SET_MINE) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_SET_MINE, p(x.o()?.complex_unit_handle()), b, 0, 0))
             }
             // the one-call statements of round 17 (fork B): the members' Rust bodies, as the members called them
             (_, EE_UNITS_UC_HEAL_IN_RANGE) => {
@@ -365,11 +349,6 @@ pub(crate) fn fwd_view(
             }
             (_, EE_UNITS_UC_CREATE_UNIT_FOR) => create_unit(a, 0, b, long(c), false),
             (_, EE_UNITS_UC_CREATE_UNIT_BY) => create_unit(a, unit, b, long(c), false),
-            (_, EE_UNITS_UCG_BASE_SIMPLE_CREATED) => {
-                let max = x.o()?.stats()?.max_hit_points();
-                crate::units::eu_body::game::set_hit_points(a, max);
-                0
-            }
             _ => return None,
         };
         Some(v)

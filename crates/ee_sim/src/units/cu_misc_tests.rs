@@ -1,4 +1,5 @@
 use super::*;
+use crate::units::cu_cargo::CuCargoHost;
 use crate::units::cu_cargo::Placement;
 use crate::units::cu_life::{GraphicComponents, LifeUpdate};
 use crate::units::cu_records::{ClassField, Link, Query, Trace};
@@ -81,8 +82,8 @@ fn taking_off_the_map_walks_the_parts_and_the_viewers() {
     // players 1 and 2 of three, for each of the two parts
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PLAYER_VIEWS)), 4);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PLAYER_UPDATE_SELECTION)), 2, "the second part is viewed");
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_START_ACTION), 0, 5000)));
-    assert_eq!(h.ops().last(), Some(&Trace::Other(EE_UNITS_CU_RELEASE_FIRE_EFFECT)));
+    assert!(h.log.contains(&(Trace::StartAction, 0, 5000)));
+    assert_eq!(h.ops().last(), Some(&Trace::ReleaseFireEffect));
 }
 
 #[test]
@@ -91,27 +92,19 @@ fn the_water_state_by_level_or_kind() {
     let base = || {
         Mock::default()
             .answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 4)
-            .answer(Trace::Other(EE_UNITS_CU_TILE), 0, 5)
-            .answer(Trace::Other(EE_UNITS_CU_TILE_TERRAIN), 5, 10)
+            .answer(Trace::UnitTile, 0, 5)
+            .answer(Trace::TileTerrain, 5, 10)
     };
-    let mut h = base().answer(Trace::Other(EE_UNITS_CU_TILE_LEVEL), 5, 1).answer(
-        Trace::Read(Query::Class(ClassField::WaterKind)),
-        0,
-        2,
-    );
+    let mut h = base().answer(Trace::TileLevel, 5, 1).answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 2);
     update_water_state(&mut h, 1, true);
     assert_eq!(state(&h), [2]);
     let mut h = base().answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 2);
     update_water_state(&mut h, 1, true);
     assert_eq!(state(&h), [3]);
-    let mut h = base().answer(Trace::Other(EE_UNITS_CU_TILE_LEVEL), 5, -1).answer(
-        Trace::Read(Query::Class(ClassField::WaterKind)),
-        0,
-        1,
-    );
+    let mut h = base().answer(Trace::TileLevel, 5, -1).answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 1);
     update_water_state(&mut h, 1, true);
     assert_eq!(state(&h), [0]);
-    let mut h = base().answer(Trace::Other(EE_UNITS_CU_TILE_TERRAIN), 5, 3);
+    let mut h = base().answer(Trace::TileTerrain, 5, 3);
     update_water_state(&mut h, 1, true);
     assert!(state(&h).is_empty(), "land keeps its state");
     let mut h = base().answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 1);
@@ -124,11 +117,7 @@ fn the_water_state_by_level_or_kind() {
 
 #[test]
 fn load_media_copies_the_models_orbitals_and_wheels() {
-    let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_MODEL), 0, 30).answer(
-        Trace::Other(EE_UNITS_CU_IS_LAND_BUILDING),
-        0,
-        1,
-    );
+    let mut h = Mock::default().answer(Trace::Model, 0, 30).answer(Trace::IsLandBuilding, 0, 1);
     h.components = Some(GraphicComponents {
         turrets: 2,
         orbitals: vec![EeUnitsOrbital { speed: 1.0, angle: 0.25, ..Default::default() }; 2],
@@ -156,10 +145,10 @@ fn load_media_copies_the_models_orbitals_and_wheels() {
 fn disabling_an_air_base_and_the_time_warp() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Class(ClassField::AirTrafficType)), 0, 2)
-        .answer(Trace::Other(EE_UNITS_CU_IS_AIR_BASE), 0, 1)
+        .answer(Trace::IsAirBase, 0, 1)
         .sequence(Trace::Read(Query::Disabled), 0, &[0, 1]);
     set_disabled(&mut h, 1, true, 0x1a);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_ATC_REMOVE_AIRPORT), 0, 2)));
+    assert!(h.log.contains(&(Trace::AtcRemoveAirport, 0, 2)));
     assert_eq!(h.count(Trace::SetTimeWarp), 1);
     let mut h = Mock::default();
     set_disabled(&mut h, 1, false, 0);
@@ -170,11 +159,11 @@ fn disabling_an_air_base_and_the_time_warp() {
 fn the_camouflage_clock() {
     let base = || {
         Mock::default()
-            .answer(Trace::Other(EE_UNITS_CU_HAS_CAMOUFLAGE), 0, 1)
-            .answer(Trace::Other(EE_UNITS_CU_CAMOUFLAGE_SET), 0, 40)
+            .answer(Trace::HasCamouflage, 0, 1)
+            .answer(Trace::CamouflageSet, 0, 40)
             .answer(Trace::Other(EE_UNITS_CU_SET_HAS_TYPE), 40, 1)
             .answer(Trace::Read(Query::VitalBuildings), 0, 1)
-            .answer(Trace::Other(EE_UNITS_CU_CAMOUFLAGE_TIMING), 0, 77)
+            .answer(Trace::CamouflageTiming, 0, 77)
     };
     let mut h = base();
     update_camouflage(&mut h, 1, 5000);
@@ -184,7 +173,7 @@ fn the_camouflage_clock() {
     assert_eq!(h.count(Trace::SetClearCloaked), 1);
     let mut h = Mock::default();
     update_camouflage(&mut h, 1, 5000);
-    assert_eq!(h.ops(), [Trace::Other(EE_UNITS_CU_HAS_CAMOUFLAGE), Trace::SetCamouflageTimer, Trace::SetU32C]);
+    assert_eq!(h.ops(), [Trace::HasCamouflage, Trace::SetCamouflageTimer, Trace::SetU32C]);
 }
 
 #[test]
@@ -196,7 +185,7 @@ fn a_released_resource_calls_its_waiting_gatherer() {
         .answer(Trace::Other(EE_UNITS_CU_WAITING_GATHERER), 0, 8);
     set_gathered_resource(&mut h, 1, 7);
     assert!(h.log.contains(&(Trace::Other(crate::units::cu_cargo::EE_UNITS_CU_UNIT_START_ACTION), 8, 8008)));
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_DEREFERENCE), 9, 0)));
+    assert!(h.log.contains(&(Trace::Dereference, 9, 0)));
     assert_eq!(h.ops().last(), Some(&Trace::Other(EE_UNITS_CU_ADD_RESOURCE_USER)));
 }
 
@@ -209,7 +198,7 @@ fn play_effect_switches_the_research_media() {
     );
     play_effect(&mut h, 1, 100000);
     assert_eq!(h.count(Trace::UnloadResearchMedia), 1);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_POST_LOAD_TECHNOLOGY)), 0);
+    assert_eq!(h.count(Trace::PostLoadTechnology), 0);
     assert!(h.log.contains(&(Trace::SetResearch, 0, 100000)));
 }
 
@@ -217,14 +206,14 @@ fn play_effect_switches_the_research_media() {
 fn halt_flee_link_and_clear() {
     let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::Circles)), 0, 1);
     halt(&mut h, 1);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_START_ACTION), 0, 1008)));
+    assert!(h.log.contains(&(Trace::StartAction, 0, 1008)));
     let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_RANDOM_POINT_AHEAD), 0, 1);
     flee_after_calamity(&mut h, 1, 0);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_START_ACTION), 0, 8000)));
+    assert!(h.log.contains(&(Trace::StartAction, 0, 8000)));
     let mut h =
         Mock::default().answer(Trace::Read(Query::PreviousPart), 0, 4).answer(Trace::Read(Query::PreviousNext), 0, 1);
     link_part(&mut h, 1, 6);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_DEREFERENCE)), 2);
+    assert_eq!(h.count(Trace::Dereference), 2);
     assert!(h.log.contains(&(Trace::Link(Link::PreviousPart), 6, 0)));
     let mut h = Mock::default().sequence(Trace::Other(EE_UNITS_CU_FIRST_QUEUE_LEN), 0, &[2, 2, 2]).answer(
         Trace::Read(Query::HasClass),
@@ -232,6 +221,6 @@ fn halt_flee_link_and_clear() {
         1,
     );
     clear_goal_queue(&mut h, 1, 0);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_ABANDON_GOAL)), 2);
-    assert_eq!(h.ops().last(), Some(&Trace::Other(EE_UNITS_CU_REFRESH_ACTIVE_GOAL)));
+    assert_eq!(h.count(Trace::AbandonGoal), 2);
+    assert_eq!(h.ops().last(), Some(&Trace::RefreshActiveGoal));
 }
