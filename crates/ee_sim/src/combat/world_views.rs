@@ -1,19 +1,8 @@
-//! The combat world host's operations answered in Rust (the units' behaviour lane, round 2): the effects the bodies
-//! make (through ee_sim's effect interface, `world::effects`), the stores of one record member and the plain reads
-//! of the map's tiles and nodes, the unit's position and its last attacker. They were EECombatGoals.cpp
-//! `EEWorldOp`'s cases; `EeCombatWorldHost::op` asks here first, the C++ answers the rest.
-
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
-use crate::combat::leaves::{EE_COMBAT_W_POSITION, EE_COMBAT_W_SEES_MAP, EE_COMBAT_W_TILE_AT, EE_COMBAT_W_TILE_HEIGHT};
-use crate::combat::world::{
-    EeCombatWorldArgs, EE_COMBAT_W_MUZZLE_FLASH, EE_COMBAT_W_SET_AMMUNITION, EE_COMBAT_W_SET_FLIGHT_TIME,
-    EE_COMBAT_W_SHOT_EFFECT_BETWEEN, EE_COMBAT_W_SPARKS_AT, EE_COMBAT_W_SPARKS_ON, EE_COMBAT_W_SPECIAL_EFFECT,
-    EE_COMBAT_W_SPECIAL_OFF,
-};
+//! Short-lived record borrows for combat, with owned effect requests sent after reads finish.
+#[cfg(not(test))]
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
 use crate::world::view::UnitView;
+#[cfg(not(test))]
 use ee_base::math::types::Ge3DPoint;
 
 /// Shared read access to the simulation [`crate::World`] at a `combat` boundary.
@@ -48,6 +37,7 @@ pub(crate) fn write_unit<R>(handle: u64, f: impl FnOnce(&mut crate::world::Unit)
 }
 
 /// Reads a unit class by its stable handle under a single [`crate::World`] read lock.
+#[cfg(not(test))]
 pub(crate) fn read_class<R>(handle: u64, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
     read_world(|w| w.unit_classes().by_handle(handle).map(f))
 }
@@ -59,33 +49,6 @@ pub(crate) fn read_player<R>(handle: u64, f: impl FnOnce(&crate::world::Player) 
         return None;
     }
     read_world(|w| w.player_id_of_addr(handle as usize).and_then(|id| w.player(id)).map(f))
-}
-
-/// The class's effects (`GetEffects()` indexes)
-const CLASS_EFFECT_MUZZLE_FLASH: usize = 6;
-const CLASS_EFFECT_IMPACT_SPARKS: usize = 9;
-const CLASS_EFFECT_SPECIAL_ATTACK: usize = 18;
-const CLASS_EFFECT_SHOT: usize = 20;
-/// `kGraphicEffectImpactSparks`
-const GRAPHIC_EFFECT_IMPACT_SPARKS: u32 = 0xf;
-
-/// The operations [`world_op`] answers.
-pub fn answers(code: i32) -> bool {
-    matches!(
-        code,
-        EE_COMBAT_W_SPARKS_ON
-            | EE_COMBAT_W_SPARKS_AT
-            | EE_COMBAT_W_SPECIAL_EFFECT
-            | EE_COMBAT_W_MUZZLE_FLASH
-            | EE_COMBAT_W_SHOT_EFFECT_BETWEEN
-            | EE_COMBAT_W_SPECIAL_OFF
-            | EE_COMBAT_W_SET_AMMUNITION
-            | EE_COMBAT_W_SET_FLIGHT_TIME
-            | EE_COMBAT_W_SEES_MAP
-            | EE_COMBAT_W_TILE_HEIGHT
-            | EE_COMBAT_W_POSITION
-            | EE_COMBAT_W_TILE_AT
-    )
 }
 
 /// `EE_COMBAT_XA_APPLY_HIT`, `EE_COMBAT_XA_AREA_DAMAGE` (ee/EECombatGoals.h)
@@ -177,119 +140,59 @@ pub(crate) fn capture_bytes(tag: u32, first: &[u8], second: &[u8]) {
     r.commit();
 }
 
-/// A float's bits as an argument word (`EEConditionBits`)
-fn bits(v: f32) -> i64 {
-    i64::from(v.to_bits())
-}
-
-/// `EEPointArgs(a, point, result)`
-fn point_args(a: &mut EeCombatWorldArgs, p: [f32; 3], result: u64) -> u64 {
-    a[0] = bits(p[0]);
-    a[1] = bits(p[1]);
-    a[2] = bits(p[2]);
-    result
-}
-
-/// `code` on `object` and `other` (their handles as the C++ host takes them; `class` the host's `mClass`); None for
-/// an operation the C++ host does (or one whose object is missing: the C++ statement's own outcome).
-pub fn world_op(code: i32, object: u64, other: u64, class: u64, a: &mut EeCombatWorldArgs) -> Option<u64> {
-    if !answers(code) {
-        return None;
-    }
-    let host_class_effect = |idx: usize| read_class(class, |c| c.effect_handle(idx));
-    let unit_effect = |unit: u64, graphic_effect: u64| {
-        // `CreateUnitEffect(unit, effect, NULL, 0, 0, 0)`
-        effects().create(&EffectRequest {
-            graphic_effect,
-            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
-        });
+#[cfg(not(test))]
+pub(super) fn unit_sparks(unit: u64) {
+    const CLASS_EFFECT_IMPACT_SPARKS: usize = 9;
+    let Some(graphic_effect) = read_world(|w| {
+        Some(UnitView::from_world_handle(w, unit)?.class_in(w)?.effect_handle(CLASS_EFFECT_IMPACT_SPARKS))
+    }) else {
+        return;
     };
-    let between = |from: u64, to: u64, graphic_effect: u64| {
-        // `CreateEffectBetweenUnits(from, to, effect, NULL)`
-        effects().create(&EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from, to } });
-    };
-    match code {
-        EE_COMBAT_W_SPARKS_ON => {
-            let effect = read_world(|w| {
-                Some(UnitView::from_world_handle(w, object)?.class_in(w)?.effect_handle(CLASS_EFFECT_IMPACT_SPARKS))
-            })?;
-            unit_effect(object, effect);
-        }
-        EE_COMBAT_W_SPARKS_AT => {
-            let (x, y) = (a[0] as i32 as i64, a[1] as i32 as i64);
-            let (height, effect) = read_world(|w| {
-                let height = w.map()?.tile(x, y)?.height();
-                Some((height, w.shared.graphic_effects.get(GRAPHIC_EFFECT_IMPACT_SPARKS) as u64))
-            })?;
-            let at = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: height };
-            effects().create(&EffectRequest { graphic_effect: effect, place: EffectPlace::Placed { at } });
-        }
-        EE_COMBAT_W_SPECIAL_EFFECT => between(object, other, host_class_effect(CLASS_EFFECT_SPECIAL_ATTACK)?),
-        EE_COMBAT_W_MUZZLE_FLASH => unit_effect(object, host_class_effect(CLASS_EFFECT_MUZZLE_FLASH)?),
-        EE_COMBAT_W_SHOT_EFFECT_BETWEEN => between(object, other, host_class_effect(CLASS_EFFECT_SHOT)?),
-        EE_COMBAT_W_SPECIAL_OFF | EE_COMBAT_W_SET_AMMUNITION | EE_COMBAT_W_SET_FLIGHT_TIME => {
-            write_unit(object, |u| match code {
-                EE_COMBAT_W_SPECIAL_OFF => u.complex.mIsSpecialAttack = false,
-                EE_COMBAT_W_SET_AMMUNITION => u.complex.mAmmunition = a[0] as u32,
-                _ => u.complex.mFlightTime = a[0] as i32,
-            })?;
-        }
-        EE_COMBAT_W_SEES_MAP => {
-            return read_world(|w| {
-                let has_map = w.map().is_some();
-                let vis =
-                    w.player_id_of_addr(object as usize).and_then(|id| w.player(id)).map(|p| p.rts.mSaveVisMap)?;
-                Some(u64::from(has_map && vis))
-            });
-        }
-        EE_COMBAT_W_TILE_HEIGHT => {
-            let height =
-                read_world(|w| Some(UnitView::from_world_handle(w, object)?.tile_in(w).map(|tile| tile.height())))?;
-            let Some(height) = height else { return Some(0) };
-            a[0] = bits(height);
-            return Some(1);
-        }
-        EE_COMBAT_W_POSITION => {
-            let p = read_world(|w| {
-                let u = UnitView::from_world_handle(w, object)?;
-                if u.is_complex() {
-                    return Some(u.location_in(w));
-                }
-                let (x, y) = u.tile_xy();
-                Some(crate::units::unit_geom::tile_position(x, y, u.tile_in(w).map_or(0., |t| t.height())))
-            })?;
-            return Some(point_args(a, p, 0));
-        }
-        EE_COMBAT_W_TILE_AT => {
-            // gWorld.GetMap()->GetTileAtLocation((long)a[0], (long)a[1]) != NULL
-            let (x, y) = (a[0] as i32 as i64, a[1] as i32 as i64);
-            return read_world(|w| Some(u64::from(w.map()?.tile(x, y).is_some())));
-        }
-        _ => return None,
-    }
-    Some(0)
+    effects().create(&EffectRequest {
+        graphic_effect,
+        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+    });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[cfg(not(test))]
+pub(super) fn terrain_sparks([x, y]: [i32; 2]) {
+    const GRAPHIC_EFFECT_IMPACT_SPARKS: u32 = 0xf;
+    let Some((height, graphic_effect)) = read_world(|w| {
+        let height = w.map()?.tile(i64::from(x), i64::from(y))?.height();
+        Some((height, w.shared.graphic_effects.get(GRAPHIC_EFFECT_IMPACT_SPARKS) as u64))
+    }) else {
+        return;
+    };
+    let at = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: height };
+    effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+}
 
-    #[test]
-    fn the_answered_operations() {
-        assert!(answers(EE_COMBAT_W_MUZZLE_FLASH) && answers(EE_COMBAT_W_POSITION));
-        assert!(!answers(crate::combat::world::EE_COMBAT_W_LAUNCH_SHOT));
-    }
+#[cfg(not(test))]
+pub(super) fn special_effect(class: u64, from: u64, to: u64) {
+    const CLASS_EFFECT_SPECIAL_ATTACK: usize = 18;
+    let Some(graphic_effect) = read_class(class, |c| c.effect_handle(CLASS_EFFECT_SPECIAL_ATTACK)) else { return };
+    effects().create(&EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from, to } });
+}
 
-    #[test]
-    fn a_point_is_three_float_words() {
-        let mut a = [0i64; 12];
-        assert_eq!(point_args(&mut a, [1.0, -2.5, 0.0], 7), 7);
-        assert_eq!(&a[..3], &[0x3f80_0000, i64::from((-2.5f32).to_bits()), 0]);
-    }
+#[cfg(not(test))]
+pub(super) fn flash(class: u64, unit: u64) {
+    const CLASS_EFFECT_MUZZLE_FLASH: usize = 6;
+    let Some(graphic_effect) = read_class(class, |c| c.effect_handle(CLASS_EFFECT_MUZZLE_FLASH)) else { return };
+    effects().create(&EffectRequest {
+        graphic_effect,
+        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+    });
+}
 
-    #[test]
-    fn missing_unit_and_unhandled_operations_return_none() {
-        let mut a = [0i64; 12];
-        assert_eq!(world_op(9999, 0, 0, 0, &mut a), None);
-    }
+#[cfg(not(test))]
+pub(super) fn shot_effect(class: u64, unit: u64, target: u64, [x, y, z]: [f32; 3]) {
+    const CLASS_EFFECT_SHOT: usize = 20;
+    let (graphic_effect, place) = if target == 0 {
+        let effect = read_class(class, |c| c.links.mShotEffect.raw() as u64).unwrap_or(0);
+        (effect, EffectPlace::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: 0 })
+    } else {
+        let Some(effect) = read_class(class, |c| c.effect_handle(CLASS_EFFECT_SHOT)) else { return };
+        (effect, EffectPlace::BetweenUnits { from: unit, to: target })
+    };
+    effects().create(&EffectRequest { graphic_effect, place });
 }
