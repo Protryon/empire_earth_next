@@ -14,7 +14,6 @@
 
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
-use crate::units::uc_create::*;
 use crate::units::uc_rest::*;
 use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 
@@ -147,7 +146,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_YAW_VELOCITY
         | EE_UNITS_UC_CARGO_AT
         | EE_UNITS_UC_R_HIGH_GROUND_BONUS
-        | EE_UNITS_UC_COMPUTER_PLAYER
         | EE_UNITS_UC_R_CATEGORY_OF
         | EE_UNITS_UC_R_LAUNCHER_CATEGORY
         | EE_UNITS_UC_R_TILE_HEIGHT_OF
@@ -156,18 +154,13 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_NEXT_PART
         | EE_UNITS_UC_CONTAINER
         | EE_UNITS_UC_MUZZLE_FLASH
-        | EE_UNITS_UC_UNIT_IS_WALL
-        | EE_UNITS_UC_CAN_FLY
         | EE_UNITS_UC_IS_PATH_MARKER => {
             let source = match op {
                 EE_UNITS_UC_YAW_VELOCITY
                 | EE_UNITS_UC_CARGO_AT
                 | EE_UNITS_UC_R_HIGH_GROUND_BONUS
-                | EE_UNITS_UC_COMPUTER_PLAYER
                 | EE_UNITS_UC_R_LAUNCHER_CATEGORY
-                | EE_UNITS_UC_CONTAINER
-                | EE_UNITS_UC_UNIT_IS_WALL
-                | EE_UNITS_UC_CAN_FLY => unit,
+                | EE_UNITS_UC_CONTAINER => unit,
                 EE_UNITS_UC_NEXT_PART if a == 0 => unit,
                 _ => a,
             };
@@ -188,7 +181,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                     EE_UNITS_UC_CARGO_AT => {
                         w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
                     }
-                    EE_UNITS_UC_COMPUTER_PLAYER => player()?.computer_player_handle() as i64,
                     EE_UNITS_UC_R_CATEGORY_OF => ulong(class()?.fields.mCategory),
                     EE_UNITS_UC_R_LAUNCHER_CATEGORY => ulong(w.class(u.complex.mLauncherClass?)?.fields.mCategory),
                     EE_UNITS_UC_R_TILE_HEIGHT_OF => {
@@ -201,8 +193,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                     EE_UNITS_UC_R_PREVIOUS_PART => w.units().handle_of_opt(u.complex.mPreviousPart) as i64,
                     EE_UNITS_UC_CONTAINER => w.units().handle_of_opt(u.complex.mContainer) as i64,
                     EE_UNITS_UC_MUZZLE_FLASH => class()?.links.mMuzzleFlashEffect.raw() as i64,
-                    EE_UNITS_UC_UNIT_IS_WALL => i64::from(class()?.fields.mIsWall),
-                    EE_UNITS_UC_CAN_FLY => i64::from(class()?.fields.mCanFly),
                     EE_UNITS_UC_IS_PATH_MARKER => i64::from(matches!(class()?.fields.mUnitType, 0x104 | 0xdf)),
                     _ => unreachable!(),
                 })

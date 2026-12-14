@@ -603,6 +603,25 @@ pub trait UcHost {
         crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.scale()))
             .unwrap_or_default()
     }
+    fn unit_is_wall(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsWall).unwrap_or_default()
+    }
+    fn unit_can_fly(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mCanFly).unwrap_or_default()
+    }
+    fn computer_controlled(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_read(|t| {
+            crate::units::rec::unit_view(t, unit)
+                .and_then(|u| u.player())
+                .is_some_and(|p| p.computer_player_handle() != 0)
+        })
+    }
+    fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
+        #[cfg(not(test))]
+        crate::units::uck_dispatch::game::launch_projectile(class, unit, location);
+        #[cfg(test)]
+        panic!("unexpected launch {class} {unit} {location:?}");
+    }
     fn flight_height(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map(|v| v.height())).unwrap_or_default()
     }
