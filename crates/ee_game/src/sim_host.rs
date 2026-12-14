@@ -26,7 +26,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     defer_computer_restore: || crate::gamecpp::globals::get!(gDeferComputerPlayerRestore),
     explore_unseen: crate::gamecpp::player_hosts::hosts::explore_unseen,
     ee_screens_ae_recount: crate::screens::area_effect_ffi::ee_screens_ae_recount,
-    ee_scenariocpp_host_read: crate::gamecpp::scenario_host::host_read,
     ee_scenariocpp_host_world: crate::gamecpp::scenario_host::host_world,
     ee_scenariocpp_world_y: crate::gamecpp::scenario_host::world_y,
     ee_scenariocpp_world_create: crate::gamecpp::scenario_host::world_create,

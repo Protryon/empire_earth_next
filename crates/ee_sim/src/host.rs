@@ -31,7 +31,6 @@ pub struct GameHost {
     pub defer_computer_restore: fn() -> bool,
     pub explore_unseen: fn(u64),
     pub ee_screens_ae_recount: fn(usize, f32),
-    pub ee_scenariocpp_host_read: fn(u32, i32, i32, i32, i32) -> i64,
     pub ee_scenariocpp_host_world: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_y: fn(crate::scenario::entry::EeScenarioYCtx<'_>, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_create: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
