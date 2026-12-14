@@ -1,37 +1,22 @@
-//! `EESMEffect::SetPlayerAttribute` as a plan: the Rust decides each write from the host's reads (the player's
-//! resources, share bonus, AI difficulty, scenario variables, tributes, mining limit) and the C++ makes it
-//! (`EE_SCENARIO_WRITE_*`, one statement of the original each). The any and all resources cases go back through
-//! the C++ entry for each resource, as the original recursed through the member (so each call keeps its own capture
-//! record).
+//! Player effects recurse through the host for each resource to preserve capture order.
 
-#![allow(clippy::unnecessary_cast)]
+use crate::scenario::host::{Host, ScenarioRead};
 
-use crate::scenario::host::Host;
-use crate::scenario::host::ScenarioRead;
-
-/// `SetPlayerAttribute(player, b, c, d)` again, through the C++ entry (the any/all resources' recursion).
-pub const EE_SCENARIO_WRITE_SET_ATTRIBUTE: u32 = 0;
-/// `mResourceCaps[b] = c`.
-pub const EE_SCENARIO_WRITE_RESOURCE: u32 = 1;
-/// `mShareBonus = b`.
-pub const EE_SCENARIO_WRITE_SHARE_BONUS: u32 = 2;
-/// A copy of the effect with `mPlayer = b`, `mPlayerAttributeMode = 0`, `mPlayerAttributeAmount = c` handed to
-/// `AddV134Effect` (the population cap a saved game replays).
-pub const EE_SCENARIO_WRITE_PENDING_POPULATION: u32 = 3;
-/// `mComputerPlayer->mDifficulty = b`.
-pub const EE_SCENARIO_WRITE_DIFFICULTY: u32 = 4;
-/// `mScenarioVariables[b] = c`.
-pub const EE_SCENARIO_WRITE_VARIABLE: u32 = 5;
-/// `mTributes[b] = c`.
-pub const EE_SCENARIO_WRITE_TRIBUTE: u32 = 6;
-/// `AddTribute(b, c, d)`.
-pub const EE_SCENARIO_WRITE_ADD_TRIBUTE: u32 = 7;
-/// `mSavedGroups.Reset(b, c)` (the statistics).
-pub const EE_SCENARIO_WRITE_STATISTIC_ADD: u32 = 8;
-/// `mSavedGroups.Set(b, c)`.
-pub const EE_SCENARIO_WRITE_STATISTIC_SET: u32 = 9;
-/// `mMiningLimit = b`.
-pub const EE_SCENARIO_WRITE_MINING_LIMIT: u32 = 10;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerChange {
+    SetAttribute(u32, i32, i32),
+    Resource(usize, i32),
+    ShareBonus(i32),
+    /// A saved game replays this population cap through a copy of the current effect.
+    PendingPopulation(u32, u32),
+    Difficulty(i32),
+    Variable(usize, u32),
+    Tribute(usize, u32),
+    AddTribute(i32, i32, i32),
+    StatisticAdd(i32, i32),
+    StatisticSet(i32, i32),
+    MiningLimit(i32),
+}
 
 /// The value modes (`kSMValueMode*`).
 const MODE_EXACTLY: i32 = 0;
@@ -52,7 +37,7 @@ pub fn set_player_attribute<H: Host>(h: &mut H, player: i32, attribute: u32, mod
     if mode == MODE_DECREASE {
         a = a.wrapping_neg();
     }
-    let p = player as i32;
+    let p = player;
     if h.read(ScenarioRead::PlayerExists(p)) == 0 {
         return;
     }
@@ -62,18 +47,18 @@ pub fn set_player_attribute<H: Host>(h: &mut H, player: i32, attribute: u32, mod
     match attribute {
         0 => {
             let resource = h.read(ScenarioRead::Random(2, 6));
-            h.write(EE_SCENARIO_WRITE_SET_ATTRIBUTE, player, resource, mode as i64, amount as i64);
+            h.change_player(player, PlayerChange::SetAttribute(resource as u32, mode, amount));
         }
         1 => {
-            for resource in 2..7 {
-                h.write(EE_SCENARIO_WRITE_SET_ATTRIBUTE, player, resource, mode as i64, amount as i64);
+            for resource in 2_i32..7 {
+                h.change_player(player, PlayerChange::SetAttribute(resource as u32, mode, amount));
             }
         }
         2..=6 => {
             // stone, gold, wood, food, iron (kResource*)
             let index = [4, 5, 3, 2, 6][(attribute - 2) as usize];
             let old = h.read(ScenarioRead::Resource(p, index)) as i32;
-            h.write(EE_SCENARIO_WRITE_RESOURCE, player, index as i64, level(old) as i64, 0);
+            h.change_player(player, PlayerChange::Resource(index as usize, level(old)));
         }
         7 | 9 => {}
         8 => {
@@ -83,15 +68,12 @@ pub fn set_player_attribute<H: Host>(h: &mut H, player: i32, attribute: u32, mod
             } else {
                 (h.read(ScenarioRead::ShareBonus(p)) as i32).wrapping_add(a)
             };
-            h.write(EE_SCENARIO_WRITE_SHARE_BONUS, player, limit as i64, 0, 0);
+            h.change_player(player, PlayerChange::ShareBonus(limit));
             let id = h.read(ScenarioRead::PlayerId(p)) as u32;
             let world = h.read(ScenarioRead::WorldPopulationLimit) as i32;
-            h.write(
-                EE_SCENARIO_WRITE_PENDING_POPULATION,
+            h.change_player(
                 player,
-                id.wrapping_add(6) as i64,
-                world.wrapping_add(limit) as i64,
-                0,
+                PlayerChange::PendingPopulation(id.wrapping_add(6), world.wrapping_add(limit) as u32),
             );
         }
         10 => {
@@ -104,34 +86,36 @@ pub fn set_player_attribute<H: Host>(h: &mut H, player: i32, attribute: u32, mod
                 if !exact && v < 0 {
                     v = 0;
                 }
-                h.write(EE_SCENARIO_WRITE_DIFFICULTY, player, v as i64, 0, 0);
+                h.change_player(player, PlayerChange::Difficulty(v));
             }
         }
         11..=20 => {
             let index = (attribute - 11) as i32;
             let old = h.read(ScenarioRead::Variable(p, index)) as u32;
             let new = if exact { a as u32 } else { old.wrapping_add(a as u32) };
-            h.write(EE_SCENARIO_WRITE_VARIABLE, player, index as i64, new as i64, 0);
+            h.change_player(player, PlayerChange::Variable(index as usize, new));
         }
         21..=30 => {
             let (index, direction, resource) = tribute(attribute);
             if exact {
                 let old = h.read(ScenarioRead::Tribute(p, index as i32)) as u32 as i32;
                 let series = if direction == 0 { 0x11 } else { 0x12 };
-                h.write(EE_SCENARIO_WRITE_STATISTIC_ADD, player, series, a.wrapping_sub(old) as i64, 0);
-                h.write(EE_SCENARIO_WRITE_TRIBUTE, player, index, a as u32 as i64, 0);
+                h.change_player(player, PlayerChange::StatisticAdd(series, a.wrapping_sub(old)));
+                h.change_player(player, PlayerChange::Tribute(index as usize, a as u32));
             } else {
-                h.write(EE_SCENARIO_WRITE_ADD_TRIBUTE, player, direction, resource, a as i64);
+                h.change_player(player, PlayerChange::AddTribute(direction as i32, resource as i32, a));
             }
         }
         _ => {
             if attribute.wrapping_sub(30) < 31 {
-                let series = attribute.wrapping_sub(30) as i32 as i64;
-                let op = if exact { EE_SCENARIO_WRITE_STATISTIC_SET } else { EE_SCENARIO_WRITE_STATISTIC_ADD };
-                h.write(op, player, series, a as i64, 0);
+                let series = attribute.wrapping_sub(30) as i32;
+                h.change_player(
+                    player,
+                    if exact { PlayerChange::StatisticSet(series, a) } else { PlayerChange::StatisticAdd(series, a) },
+                );
             } else if attribute == 61 {
                 let old = h.read(ScenarioRead::MiningLimit(p)) as i32;
-                h.write(EE_SCENARIO_WRITE_MINING_LIMIT, player, level(old) as i64, 0, 0);
+                h.change_player(player, PlayerChange::MiningLimit(level(old)));
             }
         }
     }
@@ -215,35 +199,26 @@ mod tests {
                 _ => panic!("read {op:?}"),
             }
         }
-        fn write(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {
-            self.write_op(op, player, b, c, d);
-        }
-    }
-
-    impl Mock {
-        fn write_op(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {
-            match op {
-                EE_SCENARIO_WRITE_SET_ATTRIBUTE => {
-                    write!(self.log, " R({},{},{},{})", player as i32, b as u32, c as i32, d as i32).unwrap();
-                    set_player_attribute(self, player, b as u32, c as i32, d as i32);
+        fn change_player(&mut self, player: i32, change: PlayerChange) {
+            match change {
+                PlayerChange::SetAttribute(b, c, d) => {
+                    write!(self.log, " R({},{},{},{})", player, b, c, d).unwrap();
+                    set_player_attribute(self, player, b, c, d);
                 }
-                EE_SCENARIO_WRITE_RESOURCE => self.resources[b as usize] = c as i32,
-                EE_SCENARIO_WRITE_SHARE_BONUS => self.share = b as i32,
-                EE_SCENARIO_WRITE_PENDING_POPULATION => {
-                    write!(self.log, " Pending({},0,{})", b as u32, c as u32).unwrap()
-                }
-                EE_SCENARIO_WRITE_DIFFICULTY => self.computer = Some(b as i32 as u32),
-                EE_SCENARIO_WRITE_VARIABLE => self.variables[b as usize] = c as u32,
-                EE_SCENARIO_WRITE_TRIBUTE => self.tributes[b as usize] = c as u32,
-                EE_SCENARIO_WRITE_ADD_TRIBUTE => {
+                PlayerChange::Resource(b, c) => self.resources[b] = c,
+                PlayerChange::ShareBonus(b) => self.share = b,
+                PlayerChange::PendingPopulation(b, c) => write!(self.log, " Pending({},0,{})", b, c).unwrap(),
+                PlayerChange::Difficulty(b) => self.computer = Some(b as u32),
+                PlayerChange::Variable(b, c) => self.variables[b] = c,
+                PlayerChange::Tribute(b, c) => self.tributes[b] = c,
+                PlayerChange::AddTribute(b, c, d) => {
                     let i = (b * 5 + c - 2) as usize;
-                    self.tributes[i] = self.tributes[i].wrapping_add(d as i32 as u32);
-                    write!(self.log, " AddTribute({},{},{})", b as i32, c as i32, d as i32).unwrap();
+                    self.tributes[i] = self.tributes[i].wrapping_add(d as u32);
+                    write!(self.log, " AddTribute({},{},{})", b, c, d).unwrap();
                 }
-                EE_SCENARIO_WRITE_STATISTIC_ADD => write!(self.log, " StatAdd({},{})", b as i32, c as i32).unwrap(),
-                EE_SCENARIO_WRITE_STATISTIC_SET => write!(self.log, " StatSet({},{})", b as i32, c as i32).unwrap(),
-                EE_SCENARIO_WRITE_MINING_LIMIT => self.mining = b as i32,
-                _ => panic!("write {op}"),
+                PlayerChange::StatisticAdd(b, c) => write!(self.log, " StatAdd({},{})", b, c).unwrap(),
+                PlayerChange::StatisticSet(b, c) => write!(self.log, " StatSet({},{})", b, c).unwrap(),
+                PlayerChange::MiningLimit(b) => self.mining = b,
             }
         }
     }

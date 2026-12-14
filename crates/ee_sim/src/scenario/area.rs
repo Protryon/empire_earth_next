@@ -137,9 +137,6 @@ pub fn center_tile<H: Host>(host: &mut H, a: &mut EeScenarioAreaRecord) -> (i32,
     (a.center_x, a.center_y)
 }
 
-/// The host's `mTiles->push_back(U2DPoint<long>(b, c))`: an area's rebuilt tiles (`EESMArea::GetTiles`).
-pub const EE_SCENARIO_WRITE_TILE: u32 = 17;
-
 /// `EESMArea::GetTiles`' rebuild of the area's tile cache: the rectangle's map tiles (column by column), the anchor's
 /// continent, or the tiles of the towns holding the anchor (the first found last), else the anchor alone.
 pub fn tiles<H: Host>(host: &mut H, a: &EeScenarioAreaRecord) -> Vec<(i32, i32)> {

@@ -1,7 +1,9 @@
 //! Reads may evaluate a condition or object, or advance the random stream.
 //! Keep each query in the same order as its caller's decision.
 
+use crate::scenario::objeval::ObjectEdit;
 use crate::scenario::placement::TileQuery;
+use crate::scenario::player::PlayerChange;
 /// The inputs to a single scenario query. No query holds a world borrow.
 use crate::scenario::world_route::WorldOp;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -102,8 +104,9 @@ pub trait Host {
     /// `None` for a caller without a list, the seed before).
     fn players(&mut self, _kind: i32, _single: bool, _result: i32, _players: Option<&[i32]>, _seed: u32) {}
     /// A read of two arguments.
-    /// One write of a plan (`EE_SCENARIO_WRITE_*`) on player `player`.
-    fn write(&mut self, _op: u32, _player: i32, _b: i64, _c: i64, _d: i64) {}
+    fn change_player(&mut self, _player: i32, _change: PlayerChange) {}
+    fn edit_object(&mut self, _edit: ObjectEdit) {}
+    fn create_unit(&mut self, _player: i32, _unit_type: i32, _create: bool, _index: u32) {}
     /// A tile list the world makes (`TileQuery`), in its order.
     fn tiles(&mut self, _op: TileQuery) -> Vec<(i32, i32)> {
         Vec::new()
@@ -217,23 +220,69 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn players(&mut self, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
         crate::scenario::sm_capture_game::ee_scenario_cap_players::<G>(kind, single, result, players, seed)
     }
-    fn write(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {
-        if op == crate::scenario::create::EE_SCENARIO_WRITE_CREATE_UNIT {
-            // the unit's statements composed in Rust (world_compose.rs create_unit) over the world's calls
-            let mut cpp = |op: WorldOp, args: [i64; 6]| self.call_world(op, args);
-            crate::scenario::world_compose::create_unit(&mut cpp, player as i64, b, c != 0, d);
-            return;
+    fn create_unit(&mut self, player: i32, unit_type: i32, create: bool, index: u32) {
+        let mut world = |op, args| self.call_world(op, args);
+        crate::scenario::world_compose::create_unit(&mut world, player.into(), unit_type.into(), create, index.into());
+    }
+    fn edit_object(&mut self, edit: ObjectEdit) {
+        crate::scenario::entry::object_write::<G>(self.ctx.host_mut().object, edit);
+    }
+    fn change_player(&mut self, player: i32, change: PlayerChange) {
+        use crate::scenario::world_views::{player_handle, update_player};
+        use crate::units::player_stats::{series, Tribute};
+        let slot = i64::from(player);
+        match change {
+            PlayerChange::SetAttribute(attribute, mode, amount) => {
+                crate::scenario::entry::ee_scenario_en_effect_set_player_attribute::<G>(
+                    self.ctx.host_mut().effect,
+                    player,
+                    attribute,
+                    mode,
+                    amount,
+                )
+            }
+            PlayerChange::PendingPopulation(id, amount) => {
+                let mut world = |op, args| self.call_world(op, args);
+                crate::scenario::read_compose::pending_population(&mut world, id, amount);
+            }
+            PlayerChange::AddTribute(direction, resource, amount) => {
+                if let Some(handle) = player_handle(slot) {
+                    Tribute { resource, amount }.record(handle, direction != 0);
+                }
+            }
+            PlayerChange::StatisticAdd(index, value) => {
+                if let Some(handle) = player_handle(slot) {
+                    series(handle, index).raise(value);
+                }
+            }
+            PlayerChange::StatisticSet(index, value) => {
+                if let Some(handle) = player_handle(slot) {
+                    series(handle, index).set(value);
+                }
+            }
+            PlayerChange::Resource(index, cap) => {
+                update_player(slot, |p| p.saved.mResourceCaps[index] = cap);
+            }
+            PlayerChange::ShareBonus(bonus) => {
+                update_player(slot, |p| p.fields.mShareBonus = bonus);
+            }
+            PlayerChange::Variable(index, value) => {
+                update_player(slot, |p| p.saved.mScenarioVariables[index] = value);
+            }
+            PlayerChange::Tribute(index, value) => {
+                update_player(slot, |p| p.saved.mTributes[index] = value);
+            }
+            PlayerChange::MiningLimit(limit) => {
+                update_player(slot, |p| p.fields.mMiningLimit = limit);
+            }
+            PlayerChange::Difficulty(difficulty) => {
+                update_player(slot, |p| {
+                    if let Some(cp) = p.computer.as_deref_mut() {
+                        cp.fields.mDifficulty = difficulty as u32;
+                    }
+                });
+            }
         }
-        let mut w = |op: WorldOp, args: [i64; 6]| self.call_world(op, args);
-        if crate::scenario::read_compose::compose_write(&mut w, op, b, c) {
-            return;
-        }
-        // the player's plain members the records take (world_views.rs write)
-        #[cfg(not(test))]
-        if crate::scenario::world_views::write(op, player as i64, b, c) {
-            return;
-        }
-        crate::scenario::entry::write::<G>(&mut self.ctx, op, player, [b, c, d])
     }
     fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
         #[cfg(not(test))]

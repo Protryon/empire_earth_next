@@ -3,7 +3,7 @@
 //! order of field reads, updates and restoration.
 
 use crate::scenario::host::ScenarioRead;
-use crate::scenario::player::EE_SCENARIO_WRITE_PENDING_POPULATION;
+
 use crate::scenario::world_route::WorldOp;
 
 /// `kSMConditionPlayerAttribute`
@@ -112,12 +112,8 @@ pub fn compose(w: &mut dyn FnMut(WorldOp, [i64; 6]) -> i64, op: ScenarioRead) ->
     })
 }
 
-/// The write `op` composed (the pending population effect: a copy of the context's effect for player b, mode 0,
-/// amount c, kept pending), or `false` for the C++'s.
-pub fn compose_write(w: &mut dyn FnMut(WorldOp, [i64; 6]) -> i64, op: u32, b: i64, c: i64) -> bool {
-    if op != EE_SCENARIO_WRITE_PENDING_POPULATION {
-        return false;
-    }
+/// Queue a copy of the effect so a saved game replays the new population cap.
+pub fn pending_population(w: &mut dyn FnMut(WorldOp, [i64; 6]) -> i64, player: u32, amount: u32) {
     let mut x = |op: WorldOp, a0: i64| w(op, [a0, 0, 0, 0, 0, 0]);
     let effect = x(WorldOp::EffectNew, 0);
     x(WorldOp::EffectCopy, effect);
@@ -125,13 +121,12 @@ pub fn compose_write(w: &mut dyn FnMut(WorldOp, [i64; 6]) -> i64, op: u32, b: i6
         .expect("live effect id");
     crate::scenario::store::with_effect_mut(eid, |ef| {
         let e = &mut ef.mFields;
-        e.mPlayer = b as u32;
+        e.mPlayer = player;
         e.mPlayerAttributeMode = 0;
-        e.mPlayerAttributeAmount = c as u32;
+        e.mPlayerAttributeAmount = amount;
     });
     x(WorldOp::EffectAdd, effect);
     x(WorldOp::EffectFree, effect);
-    true
 }
 
 #[cfg(test)]
@@ -242,7 +237,7 @@ mod tests {
         crate::scenario::store::with_effect_mut(eid, |ef| ef.mFields.mPlayerAttributeMode = 3);
         let ep = eid.to_raw() as i64;
         let mut ops = Vec::new();
-        let done = {
+        {
             let mut w = |op: WorldOp, v: [i64; 6]| -> i64 {
                 ops.push((op, v[0]));
                 match op {
@@ -251,10 +246,8 @@ mod tests {
                     _ => 0,
                 }
             };
-            assert!(!compose_write(&mut w, EE_SCENARIO_WRITE_PENDING_POPULATION + 1, 0, 0));
-            compose_write(&mut w, EE_SCENARIO_WRITE_PENDING_POPULATION, 2, 150)
-        };
-        assert!(done);
+            pending_population(&mut w, 2, 150);
+        }
         let e = crate::scenario::store::with_effect(eid, |ef| ef.mFields).unwrap();
         crate::scenario::store::remove_element(eid);
         assert_eq!((e.mPlayer, e.mPlayerAttributeMode, e.mPlayerAttributeAmount), (2, 0, 150));

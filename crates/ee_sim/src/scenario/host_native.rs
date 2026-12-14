@@ -518,8 +518,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::GroupSpread => {
                     ag::ee_units_ag_spread_around_tile(
                         ctx_run.as_deref_mut().expect("effect run").mGroup as u64,
-                        a[0] as i32 as i32,
-                        a[1] as i32 as i32,
+                        a[0] as i32,
+                        a[1] as i32,
                         0,
                     );
                     0
@@ -1340,41 +1340,6 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
         }
         _ => 0,
     }
-}
-
-/// The host write `op` (`EE_SCENARIO_WRITE_*`) made in Rust, or false for the C++ host's.
-pub fn write<G: crate::scenario::entry::ScenarioGame>(
-    ctx: &EeScenarioHostContext,
-    op: u32,
-    player: i32,
-    b: i64,
-    c: i64,
-    d: i64,
-) -> bool {
-    use crate::scenario::player::*;
-    use crate::units::player_stats::series;
-    match op {
-        EE_SCENARIO_WRITE_SET_ATTRIBUTE => crate::scenario::entry::ee_scenario_en_effect_set_player_attribute::<G>(
-            ctx.effect, player, b as u32, c as i32, d as i32,
-        ),
-        EE_SCENARIO_WRITE_ADD_TRIBUTE | EE_SCENARIO_WRITE_STATISTIC_ADD | EE_SCENARIO_WRITE_STATISTIC_SET => {
-            let Some(player) = crate::scenario::world_views::player_handle(player as i64) else {
-                return true;
-            };
-            if op == EE_SCENARIO_WRITE_ADD_TRIBUTE {
-                let (direction, resource, amount) = (b as i32, c as i32, d as i32);
-                crate::units::player_stats::Tribute { resource, amount }.record(player, direction != 0);
-            } else {
-                if op == EE_SCENARIO_WRITE_STATISTIC_ADD {
-                    series(player, b as i32).raise(c as i32)
-                } else {
-                    series(player, b as i32).set(c as i32)
-                }
-            }
-        }
-        _ => return false,
-    }
-    true
 }
 
 /// The round operation `op` (`EE_SCENARIO_ROUND_*` on the manager `m`) made in Rust, or None for the C++ host's.

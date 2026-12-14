@@ -2,7 +2,7 @@
 //! dynamic object, or one with no units that does not pick on the map, creates a random count (its minimum to its
 //! maximum) of a picked class for one chosen owner each; otherwise each of its units is copied once for the first
 //! existing unit's player. Placing and finishing each unit (`FindPlacement`, `CreateUnit` or a wall, the flight,
-//! power and attribute set-up, the sound) stays the C++'s, one write per unit (`EE_SCENARIO_WRITE_CREATE_UNIT`).
+//! power and attribute set-up, the sound) stays the C++'s, one write per unit (`Host::create_unit`).
 
 #![allow(clippy::unnecessary_cast)]
 
@@ -11,23 +11,19 @@ use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 
-/// One unit made for player `player` (the C++ `CreateUnits`' loop body): type `b`; `c` 1 for a created unit (the
-/// class `gUnitClassTable[b]`, the id kept for the object), 0 for a copy of the object's unit `d` (its class).
-pub const EE_SCENARIO_WRITE_CREATE_UNIT: u32 = 18;
-
 /// `EESMEffect::CreateUnits` over object `object` (not NULL) with its numbers `f` (read on entry, as the original
 /// read them; its units are read live): whether it created units (the C++ then makes them the object's).
 pub fn create_units<H: Host>(h: &mut H, object: i32, f: &EeScenarioObjectFields) -> bool {
     let create = !f.mIsSelectOnMap && (h.read(ScenarioRead::ObjectUnitCount(object)) <= 0 || f.mIsDynamic);
     let count: u32 = if create {
-        h.read(ScenarioRead::Random(f.mMinCount as i32 as i32, f.mMaxCount as i32 as i32)) as i32 as u32
+        h.read(ScenarioRead::Random(f.mMinCount as i32, f.mMaxCount as i32)) as i32 as u32
     } else {
         h.read(ScenarioRead::ObjectUnitCount(object)) as u32
     };
     let mut i: u32 = 0;
     while i < count {
         let players: Vec<i32> = if create {
-            choose_player_recorded(h, f.mOwner as i32 as i32, true, true).1
+            choose_player_recorded(h, f.mOwner as i32, true, true).1
         } else {
             // the first existing unit's player
             let mut first = Vec::new();
@@ -59,7 +55,7 @@ pub fn create_units<H: Host>(h: &mut H, object: i32, f: &EeScenarioObjectFields)
                 }
                 unit_type = h.read(ScenarioRead::UnitClassType(unit)) as i32;
             }
-            h.write(EE_SCENARIO_WRITE_CREATE_UNIT, player as i32, unit_type as i64, create as i64, i as i64);
+            h.create_unit(player, unit_type, create, i);
         }
         i += 1;
     }
@@ -102,9 +98,8 @@ mod tests {
                 _ => panic!("read {op:?}"),
             }
         }
-        fn write(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {
-            assert_eq!(op, EE_SCENARIO_WRITE_CREATE_UNIT);
-            self.log.push(format!("unit {player} {b} {c} {d}"));
+        fn create_unit(&mut self, player: i32, unit_type: i32, create: bool, index: u32) {
+            self.log.push(format!("unit {player} {unit_type} {} {index}", i32::from(create)));
         }
     }
 

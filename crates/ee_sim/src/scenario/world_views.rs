@@ -21,7 +21,6 @@ use crate::scenario::cinematic::*;
 use crate::scenario::effect::*;
 use crate::scenario::event::*;
 use crate::scenario::fields::{EeScenarioEffectFields, EeScenarioObjectFields};
-use crate::scenario::player::*;
 
 use crate::scenario::manager_compose::EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD;
 use crate::scenario::round::*;
@@ -103,17 +102,17 @@ pub(super) fn player_handle(index: i64) -> Option<u64> {
     with_read(|t| WorldView::global(t)?.player(usize::try_from(index).ok()?).map(|p| p.handle()))
 }
 
-/// A registered slot consumes the write even when the player is still being staged.
-fn update_player(index: i64, update: impl FnOnce(&mut crate::world::Player)) -> bool {
+/// Update a live player after releasing the lookup borrow.
+#[cfg(not(test))]
+pub(super) fn update_player(index: i64, update: impl FnOnce(&mut crate::world::Player)) {
     let Some(handle) = player_handle(index) else {
-        return false;
+        return;
     };
     write_world(|w| {
         if let Some(player) = w.player_id_of_addr(handle as usize).and_then(|id| w.player_mut(id)) {
             update(player);
         }
     });
-    true
 }
 
 /// Mutates player `player_index`'s `EeCpFields` under a single [`crate::World`] write lock.
@@ -989,35 +988,6 @@ fn read_from(
 /// `gWorld.mInCinematic` (false before the world is registered).
 pub fn in_cinematic() -> bool {
     with_read(|t| WorldView::global(t).is_some_and(|w| w.in_cinematic()))
-}
-
-/// The host's write `op` (`EE_SCENARIO_WRITE_*`, player.rs) of player slot `player` the records take (the player's
-/// plain members: EEScenarioHost.cpp's cases); false for the C++ host's.
-pub fn write(op: u32, player: i64, b: i64, c: i64) -> bool {
-    if !matches!(
-        op,
-        EE_SCENARIO_WRITE_RESOURCE
-            | EE_SCENARIO_WRITE_SHARE_BONUS
-            | EE_SCENARIO_WRITE_VARIABLE
-            | EE_SCENARIO_WRITE_TRIBUTE
-            | EE_SCENARIO_WRITE_MINING_LIMIT
-            | EE_SCENARIO_WRITE_DIFFICULTY
-    ) {
-        return false;
-    }
-    update_player(player, |p| match op {
-        EE_SCENARIO_WRITE_RESOURCE => p.saved.mResourceCaps[b as usize] = c as i32,
-        EE_SCENARIO_WRITE_SHARE_BONUS => p.fields.mShareBonus = b as i32,
-        EE_SCENARIO_WRITE_VARIABLE => p.saved.mScenarioVariables[b as usize] = c as u32,
-        EE_SCENARIO_WRITE_TRIBUTE => p.saved.mTributes[b as usize] = c as u32,
-        EE_SCENARIO_WRITE_MINING_LIMIT => p.fields.mMiningLimit = b as i32,
-        EE_SCENARIO_WRITE_DIFFICULTY => {
-            if let Some(cp) = p.computer.as_deref_mut() {
-                cp.fields.mDifficulty = b as i32 as u32;
-            }
-        }
-        _ => unreachable!(),
-    })
 }
 
 /// The answer to the events' statement `op` (`EE_SCENARIO_EV_*`, event.rs; pointers as integers) that reads the
