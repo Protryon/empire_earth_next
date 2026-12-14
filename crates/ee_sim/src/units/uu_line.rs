@@ -319,6 +319,11 @@ pub(crate) mod game {
     }
 
     impl Game {
+        fn graphic(model: u64, complex: u64, tags: crate::geom::graphic::Tags) -> crate::geom::graphic::GraphicPart {
+            let anim = crate::units::rec::with_unit(complex, |u| u.complex.mAnimation as usize).unwrap_or(0);
+            (crate::host::game().graphic_part)(model, anim, tags)
+        }
+
         fn tag(&self, point: u64) -> Option<crate::geom::graphic::Tag> {
             self.part.points.get(point.checked_sub(1)? as usize).copied()
         }
@@ -329,9 +334,7 @@ pub(crate) mod game {
             use crate::units::uu_fill::EE_UNITS_LF_TAG_POINT_COUNT;
             match op {
                 EE_UNITS_LF_TAG_LIST => {
-                    let anim = crate::units::rec::with_unit(b, |u| u.complex.mAnimation as usize).unwrap_or(0);
-                    self.part =
-                        (crate::host::game().graphic_part)(a, anim, crate::geom::graphic::Tags::WeaponWithTurrets);
+                    self.part = Self::graphic(a, b, crate::geom::graphic::Tags::WeaponWithTurrets);
                     i64::from(self.part.tag_count.is_some())
                 }
                 EE_UNITS_LF_NUM_PARTS => self.part.turrets as i64,
@@ -364,7 +367,9 @@ pub(crate) mod game {
             self.part.turret_for(q.index as usize).map_or((3, 0), |index| (0, index))
         }
         fn box_top(&mut self, q: LfBoxTopQuery) -> [f32; 3] {
-            (crate::host::game().ee_units_gemod_box_top)(self.part.model, q.frame)
+            // A target can be queried without a tag lookup. The stored points belong to the shooter.
+            let part = Self::graphic(q.model, q.complex, crate::geom::graphic::Tags::Count);
+            (crate::host::game().ee_units_gemod_box_top)(part.model, q.frame)
         }
         fn point_local(&mut self, point: u64, frame: u32) -> [f32; 3] {
             let Some((tag_model, tag_index)) = self.tag(point) else {
