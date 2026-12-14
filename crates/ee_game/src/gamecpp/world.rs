@@ -626,15 +626,12 @@ pub fn ee_gamecpp_world_set_stance(w: *mut c_void, id: u32, other: i32, stance: 
     let w = w as P;
     let pl = player(w, id);
     let ot = player(w, other as u32);
-    let was_allied = psaved(pl).mEnemies[other as usize] == 0;
-    super::app_direct::set_stance(pl, ot, stance as i64 as i32 as u32, map(w) != 0);
-    if stance == 0 {
-        if !was_allied && psaved(ot).mEnemies[id as usize] == 0 {
-            super::teams::ee_gamecpp_world_teams_ally(w as *mut c_void, id as u32, other as u32);
-        }
-    } else if was_allied && psaved(ot).mEnemies[id as usize] == 0 {
-        super::teams::ee_gamecpp_world_teams_break(w as *mut c_void, id as u32, other as u32);
-    }
+    ee_sim::units::player_diplomacy::set_world_stance(
+        [id, other as u32],
+        [pl as u64, ot as u64],
+        stance as u32,
+        map(w) != 0,
+    );
 }
 
 /// EEWorld::RebuildTeams' stances after the teams: Gaia and every player at war with each other.

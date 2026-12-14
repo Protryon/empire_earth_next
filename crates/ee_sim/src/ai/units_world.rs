@@ -20,14 +20,15 @@ pub(super) fn tribute(g: &Game<'_>, other: i32, resource: u64, amount: i32) {
     let sender = g.me.id() as i32;
     let me = g.me_ptr;
     let resource = resource as i32;
+    let transfer = crate::units::player_stats::Tribute { resource, amount };
     crate::units::player_kind::ee_units_player_take_resource(me.as_ptr(), resource, amount);
-    (crate::host::game().ee_ai_tribute)(me.0 as usize, false, resource, amount);
+    transfer.record(me.0, false);
     crate::units::player_kind::ee_units_player_add_resource(
         std::ptr::with_exposed_provenance_mut(to),
         resource,
         amount,
     );
-    (crate::host::game().ee_ai_tribute)(to, true, resource, amount);
+    transfer.record(to as u64, true);
     if receiver_cp != 0 {
         crate::ai::next_game::next_event_add(
             CpHandle(receiver_cp),

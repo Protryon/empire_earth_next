@@ -71,8 +71,8 @@ pub(super) fn area_hull(player: u64, tile: [i32; 2]) -> Option<(i32, i32)> {
     })
 }
 
-pub(super) fn sim_hash() -> [i64; 5] {
-    let (tick, count, units) = crate::ai::ai_world_read(|t| {
+pub(super) fn sim_hash() -> [u32; 3] {
+    crate::ai::ai_world_read(|t| {
         let mut current = crate::world::game_hooks::world_units_first();
         let (mut count, mut units) = (0u32, 0u32);
         // The world chain uses the tile node, not the owning player's mNext.
@@ -87,11 +87,9 @@ pub(super) fn sim_hash() -> [i64; 5] {
             current = crate::units::rec::tile_node_links(unit.unit_id().expect("live unit").to_raw()).0;
         }
         let tick =
-            crate::world::WorldView::global(t).and_then(|w| w.physics()).map_or(0, |r| r.get().mCurrentTick as i64);
-        (tick, count, units)
-    });
-    let (seed, inputs) = (crate::host::game().ee_ai_physics_counters)();
-    [tick, count as i64, units as i64, seed, inputs]
+            crate::world::WorldView::global(t).and_then(|w| w.physics()).map_or(0, |r| r.get().mCurrentTick as u32);
+        [tick, count, units]
+    })
 }
 
 pub(super) fn forests_len() -> usize {

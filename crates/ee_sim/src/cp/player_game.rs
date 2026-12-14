@@ -1168,7 +1168,7 @@ fn trace_manager(cp: &Cp, name: &'static str) -> &'static str {
 }
 
 /// The start's trace line (the trace on): the difficulty, the personality, the cheats, the engine.
-fn trace_start(cp: &Cp) {
+fn trace_start(cp: &Cp, entries: &[crate::ai::manifest::Entry]) {
     if !cp.trace_on() {
         return;
     }
@@ -1179,7 +1179,6 @@ fn trace_start(cp: &Cp) {
     let extra = if crate::ai::personality::cheat_on(id, ops::CHEAT_EXTRA as i32) { extra } else { 0 };
     let me = cp.me_ptr();
     let engine = crate::ai::next_game::engine_name(me);
-    let entries = (crate::host::game().ee_ai_next_catalog)();
     let entry = crate::ai::manifest::find_id(entries, &engine).map(|index| &entries[index]);
     let sees_all = entry.is_some_and(|e| e.sees_all);
     let fills = entry.is_some_and(|e| e.fills_garrison);
@@ -1203,7 +1202,7 @@ fn trace_start(cp: &Cp) {
 
 /// `EECPNextUpdate`: the bookkeeping the classic tick did first (a pending regroup, the combat state's decay, the
 /// population cap), then the engine's tick.
-fn next_update(cp: &Cp, time: u32) {
+fn next_update(cp: &Cp, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
     crate::ai::next_game::next_state_get(cp.me_ptr());
     if cp.placement().is_none() || !cp.has_tree() {
         return;
@@ -1226,7 +1225,7 @@ fn next_update(cp: &Cp, time: u32) {
         work_out_population(cp);
         cp.ctx.edit_fields(|f| f.mNextPopulationTime = time.wrapping_add(60000) as _);
     }
-    crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time);
+    crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time, scripts);
 }
 
 /// `Update`: the start at the first call (the script, the reveal cheat, the trace line, the island timer, the
@@ -1234,18 +1233,18 @@ fn next_update(cp: &Cp, time: u32) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_update(player: u64, time: u32) {
+pub(crate) fn ee_cp_pl_update(player: u64, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
     let cp = Cp::of(player);
     let saved = trace_manager(&cp, "cp");
     pc::ee_cp_capture_thread();
     if !cp.ctx.read_fields(|f| f.mIsStarted) {
         if !cp.observer() {
-            crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle());
+            crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle(), scripts);
         }
         if cp.cheat_on(ops::CHEAT_REVEAL) {
             (crate::host::game().explore_unseen)(player);
         }
-        trace_start(&cp);
+        trace_start(&cp, scripts.catalog);
         set_next_island_expansion_time(&cp);
         if center_count(&cp) == 0 {
             regroup(&cp);
@@ -1267,7 +1266,7 @@ pub fn ee_cp_pl_update(player: u64, time: u32) {
     });
     if can_update {
         let outer = trace_manager(&cp, "next");
-        next_update(&cp, time);
+        next_update(&cp, time, scripts);
         trace_manager(&cp, outer);
     }
     // the list read again at every step: the host's kill reaches the player

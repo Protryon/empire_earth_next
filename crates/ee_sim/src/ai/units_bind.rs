@@ -2584,7 +2584,7 @@ fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
-    if !crate::ai::next_game::engine_entry(me_ptr).is_some_and(|e| e.sees_all) || !(1..=4).all(|i| is_int(l, i)) {
+    if !crate::ai::next_game::capabilities(me_ptr).is_some_and(|e| e.sees_all) || !(1..=4).all(|i| is_int(l, i)) {
         return 0;
     }
     let Some(g) = input.game() else { return 0 };
@@ -2631,7 +2631,7 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
-    if !crate::ai::next_game::engine_entry(me_ptr).is_some_and(|e| e.sees_all) || !is_int(l, 1) {
+    if !crate::ai::next_game::capabilities(me_ptr).is_some_and(|e| e.sees_all) || !is_int(l, 1) {
         return 0;
     }
     let Some(g) = input.game() else { return 0 };

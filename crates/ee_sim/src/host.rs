@@ -16,16 +16,9 @@ use ee_base::math::types::Ge3DPoint;
 
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
-    pub ee_ai_game_seed: fn() -> u32,
-    /// Shared random seed and count of processed input messages, after unit checksums.
-    pub ee_ai_physics_counters: fn() -> (i64, i64),
     pub ee_game_log_line: fn(&[u8]),
-    /// The game lazily reads the manifest once. The simulation selects the seat's entry.
-    pub ee_ai_next_catalog: fn() -> &'static [crate::ai::manifest::Entry],
     /// The game executes the same message records as a human player.
     pub ee_ai_execute: fn(&crate::ai::units_command::Message, u8),
-    pub ee_ai_stance: fn(u32, i32, bool),
-    pub ee_ai_tribute: fn(usize, bool, i32, i32),
     #[cfg(not(test))]
     pub apply_computer_civilization: fn(u64, &[u8]),
     pub defer_computer_restore: fn() -> bool,
