@@ -260,11 +260,7 @@ pub mod game {
             retire_unit(id)
         }
         fn removed(&mut self, unit: u64) {
-            crate::units::uc_rest::game::call(
-                crate::units::uc_rest::EE_UNITS_UC_DO_R_UNIT_REMOVED,
-                (fwd::class(unit), 0),
-                (0, 0, 0),
-            );
+            crate::units::uc_rest::unit_removed(&mut crate::units::uc_body::game::Game::default(), fwd::class(unit));
         }
         fn shutting_down(&self) -> bool {
             ee_base::util::system::ee_util_shutdown_in_progress()

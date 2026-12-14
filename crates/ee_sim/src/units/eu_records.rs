@@ -24,8 +24,11 @@ pub(crate) enum UnitEdit {
     Invalidate,
     ClearTargetSearchTimer,
     ClearFlightTime,
-    KeepCollisionCount,
-    ClearCollisionCount,
+    FinishCollisionPass,
+    QueueShiftBuild,
+    ClearBoundedPath,
+    Command(u64),
+    NextTriggerTime(u32),
 }
 
 impl UnitEdit {
@@ -80,17 +83,23 @@ impl UnitEdit {
             Self::ClearDisabledReason => u.complex.mDisabledReason = 0,
             Self::ObjectKind(kind) => u.rts.mObjectKind.mValue = kind,
             Self::Invalidate => u.rts.mIsValid = false,
+            Self::ClearBoundedPath => u.complex.mBoundedPathTiles.clear(),
+            Self::Command(handle) => u.complex.mCommand = crate::ids::ActionHandle::from_u64(handle),
+            Self::NextTriggerTime(time) => u.complex.mNextTriggerTime = time,
             Self::ClearTargetSearchTimer
             | Self::ClearFlightTime
-            | Self::KeepCollisionCount
-            | Self::ClearCollisionCount => {
+            | Self::QueueShiftBuild
+            | Self::FinishCollisionPass => {
                 let Some(id) = u.unit.mComplexUnit else { return };
                 let Some(cx) = w.units_mut().get_mut(id) else { return };
                 match self {
                     Self::ClearTargetSearchTimer => cx.complex.mTargetSearchTimer = 0,
                     Self::ClearFlightTime => cx.complex.mFlightTime = 0,
-                    Self::KeepCollisionCount => cx.complex.mF24C = cx.complex.mCollisionResolutionCount,
-                    Self::ClearCollisionCount => cx.complex.mCollisionResolutionCount = 0.0,
+                    Self::QueueShiftBuild => cx.complex.mHasShiftQueuedBuild = true,
+                    Self::FinishCollisionPass => {
+                        cx.complex.mF24C = cx.complex.mCollisionResolutionCount;
+                        cx.complex.mCollisionResolutionCount = 0.0;
+                    }
                     _ => unreachable!(),
                 }
             }
@@ -132,8 +141,7 @@ mod eu_world_tests {
         let cx = &mut w.units_mut().get_mut(id).unwrap().complex;
         cx.mTargetSearchTimer = 23;
         cx.mCollisionResolutionCount = 3.0;
-        KeepCollisionCount.apply_in(&mut w, unit);
-        ClearCollisionCount.apply_in(&mut w, unit);
+        FinishCollisionPass.apply_in(&mut w, unit);
         let cx = &w.units().get(id).unwrap().complex;
         assert_eq!((cx.mF24C, cx.mCollisionResolutionCount), (3.0, 0.0));
         assert_eq!(cx.mTargetSearchTimer, 23);
