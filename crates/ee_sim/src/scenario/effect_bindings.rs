@@ -186,10 +186,13 @@ mod live {
             WorldOp::Convert(arg0, arg1) => {
                 crate::units::uu_body::game::convert(resolve_unit(arg0), arg1, false, G::unit_action);
             }
-            WorldOp::GfxBetween(arg0, arg1) => {
-                G::between([resolve_unit(arg0), resolve_unit(arg1)], head.state.lists().graphic)
+            WorldOp::GfxBetween(arg0, arg1) => G::between(
+                [crate::world::game_hooks::world_unit(arg0), crate::world::game_hooks::world_unit(arg1)],
+                head.state.lists().graphic,
+            ),
+            WorldOp::GfxUnit(arg0) => {
+                G::on_unit(crate::world::game_hooks::world_unit(arg0), head.state.lists().graphic)
             }
-            WorldOp::GfxUnit(arg0) => G::on_unit(resolve_unit(arg0), head.state.lists().graphic),
             WorldOp::GfxEnd => G::unload_graphic(head.state.lists().graphic),
             WorldOp::RenameUnit(arg0) | WorldOp::RenameClass(arg0, _) => {
                 let Some(eid) = effect_id(head) else { return 0 };
@@ -336,7 +339,7 @@ mod live {
                 );
             }
             WorldOp::TechReplaceQueued(arg0) | WorldOp::TechNeedsMedia(arg0) | WorldOp::TechLoadMedia(arg0) => {
-                let n = node(arg0, effect_tech());
+                let n = node(i64::from(arg0), effect_tech());
                 if matches!(op, WorldOp::TechNeedsMedia(..)) {
                     return i64::from(G::needs_media(n) && !tech::fields(n).mIsUnitMediaLoaded);
                 }
@@ -348,26 +351,26 @@ mod live {
                     .unwrap_or(0);
                     crate::units::uu_body::replace_queued_technology(
                         &mut crate::units::uu_body::game::host(),
-                        player(arg0),
+                        player(i64::from(arg0)),
                         cls,
                         100000,
                     );
                 } else {
                     crate::units::host_fwd::player_class_media(
-                        player(arg0),
+                        player(i64::from(arg0)),
                         class,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                     );
                 }
             }
             WorldOp::GfxGet(arg0) => {
-                let eff = G::graphic(arg0 as u32);
+                let eff = G::graphic(arg0);
                 head.state.lists().graphic = eff;
                 return eff as i64;
             }
             WorldOp::GfxLoad => G::load_graphic(head.state.lists().graphic),
             WorldOp::TilesClear => head.state.lists().tiles.clear(),
-            WorldOp::TilesPush(arg0, arg1) => head.state.lists().tiles.push([arg0 as i32, arg1 as i32]),
+            WorldOp::TilesPush(arg0, arg1) => head.state.lists().tiles.push([arg0, arg1]),
             WorldOp::WeatherCreate => {
                 let lists = head.state.lists();
                 G::weather(&lists.tiles, lists.graphic);

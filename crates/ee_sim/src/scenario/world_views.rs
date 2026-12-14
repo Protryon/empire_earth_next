@@ -419,7 +419,7 @@ fn answer_from(
                     return Some(
                         crate::world::game_hooks::shared()
                             .graphic_effects
-                            .active_fields(arg0 as u64)
+                            .active_fields(arg0)
                             .map_or(0, |f| f.mKind as i64),
                     );
                 }
@@ -438,13 +438,13 @@ fn answer_from(
             let object = |e| ScenarioElementId::from_raw(e).and_then(|id| store::with_object(id, |r| r.mFields));
             let context_complex = || by(ctx_host.unit as u64).and_then(|u| u.complex_unit());
             let player = |i: i64| if i < 0 { None } else { w.player(i as usize) };
-            let tile = |x: i64, y: i64| w.map().and_then(|m| m.tile(x as i32 as i64, y as i32 as i64));
+            let tile = |x: i32, y: i32| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y)));
             let effect_object_id = || look.object(effect()?.mObject as i64);
             let effect_object = || effect_object_id().and_then(|id| store::with_object(id, |o| o.mFields));
             let area = |i: i64| look.area(i).and_then(|id| store::with_area(id, |r| r.mFields));
             let trigger_id_at = |i: i64| look.trigger(i);
             // the effect's technology's node in player slot `i`'s tree
-            let effect_node = |i: i64| player(i)?.tech_tree()?.node(effect()?.mTechnology as i64);
+            let effect_node = |i: i32| player(i64::from(i))?.tech_tree()?.node(effect()?.mTechnology as i64);
             match op {
                 // a class attribute's and Set AI Variable's reads (ca_compose.rs, ai_store.rs; on handles)
                 WorldOp::Player(arg0) => Some(h(player(arg0).map(|p| p.handle()))),
@@ -611,9 +611,11 @@ fn answer_from(
                 WorldOp::ApplyTechKind(arg0) => {
                     Some(effect_node(arg0).and_then(|n| n.data()).map_or(0, |d| d.mKind as i64))
                 }
-                WorldOp::TreeEndEpoch(arg0) => {
-                    Some(player(arg0).and_then(|p| p.tech_tree()).map_or(0, |k| k.with_fields(|f| f.mEndEpoch) as i64))
-                }
+                WorldOp::TreeEndEpoch(arg0) => Some(
+                    player(i64::from(arg0))
+                        .and_then(|p| p.tech_tree())
+                        .map_or(0, |k| k.with_fields(|f| f.mEndEpoch) as i64),
+                ),
                 WorldOp::EpochCount => Some(epoch_count()),
                 WorldOp::TechEpochZero(arg0) => Some(effect_node(arg0)?.update(|f| {
                     f.mEpoch = 0;
@@ -630,7 +632,7 @@ fn answer_from(
                     f.mIsUnitMediaLoaded = true;
                     true
                 })),
-                WorldOp::TreeWondersZero(arg0) => Some(player(arg0)?.tech_tree()?.update(|f| {
+                WorldOp::TreeWondersZero(arg0) => Some(player(i64::from(arg0))?.tech_tree()?.update(|f| {
                     f.mEpochsBeforeWonders = 0;
                     0i64
                 })),
@@ -744,7 +746,7 @@ fn answer_from(
                     by(arg0)
                         .map_or(-1, |u| u.id() as i64 | ((u.class().map_or(0, |k| k.unit_type()) as u32 as i64) << 32)),
                 ),
-                WorldOp::Tile(arg0, arg1) => Some(h(tile(i64::from(arg0), i64::from(arg1)).map(|k| k.handle()))),
+                WorldOp::Tile(arg0, arg1) => Some(h(tile(arg0, arg1).map(|k| k.handle()))),
                 WorldOp::TileTerrain(arg0) => Some(tile_of(arg0).map_or(0, |k| k.terrain_type())),
                 WorldOp::UnitVariable(arg0) => {
                     Some(context_complex().and_then(|c| c.unit_variables().get(arg0 as usize).copied()).unwrap_or(0))

@@ -294,7 +294,7 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             5 => {
                 if exists(h) {
                     let op = if e.mIsAddTechnology { WorldOp::TechAdd } else { WorldOp::TechRemove };
-                    h.world(op(p64));
+                    h.world(op(p));
                     h.world(WorldOp::AddPending);
                 }
             }
@@ -425,13 +425,13 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         return;
     }
     let ty = h.world(WorldOp::CalType(kind));
-    let can_cast = |h: &mut H, x: i64, y: i64, u: i64| h.world(WorldOp::CalCanCast(x, y, u)) != 0;
+    let can_cast = |h: &mut H, x, y, target| h.world(WorldOp::CalCanCast(x, y, target)) != 0;
     let object = e.mPlaceObject;
     let object_exists = |h: &mut H| h.read(ScenarioRead::ObjectExists(object as i32)) != 0;
     match ty {
         1 => {
-            if can_cast(h, 0, 0, -1) {
-                h.world(WorldOp::CalGlobal(kind));
+            if can_cast(h, 0, 0, None) {
+                h.world(WorldOp::CalGlobal(kind as u32));
             }
         }
         2 => {
@@ -441,8 +441,8 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     let mut tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
                     shuffle(h, &mut tiles);
                     if let Some(&(x, y)) = tiles.first() {
-                        if can_cast(h, x as i64, y as i64, -1) {
-                            h.world(WorldOp::CalLocation(kind, x as i64, y as i64));
+                        if can_cast(h, x, y, None) {
+                            h.world(WorldOp::CalLocation(kind as u32, x, y));
                         }
                     }
                 }
@@ -452,8 +452,8 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     let id = unit_at(h, object, i);
                     if exists(h, id) {
                         let (x, y) = tile(h, id);
-                        if can_cast(h, x, y, id) {
-                            h.world(WorldOp::CalLocation(kind, x, y));
+                        if can_cast(h, x as i32, y as i32, u32::try_from(id).ok()) {
+                            h.world(WorldOp::CalLocation(kind as u32, x as i32, y as i32));
                         }
                     }
                     i += 1;
@@ -467,9 +467,9 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     let id = unit_at(h, object, i);
                     if exists(h, id) {
                         let (x, y) = tile(h, id);
-                        if can_cast(h, x, y, id) {
+                        if can_cast(h, x as i32, y as i32, u32::try_from(id).ok()) {
                             let target = unit_at(h, object, i);
-                            h.world(WorldOp::CalUnit(kind, target));
+                            h.world(WorldOp::CalUnit(kind as u32, target as u32));
                         }
                     }
                     i += 1;
@@ -480,7 +480,7 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 let mut seen = std::collections::BTreeSet::new();
                 for (x, y) in tiles {
                     for unit in h.tile_units(x, y) {
-                        if unit != 0 && !seen.contains(&unit) && h.world(WorldOp::CalTryUnit(kind, unit as i64)) != 0 {
+                        if unit != 0 && !seen.contains(&unit) && h.world(WorldOp::CalTryUnit(kind as u32, unit)) != 0 {
                             seen.insert(unit);
                         }
                     }
@@ -494,7 +494,7 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 /// The Graphic Effect game action: at a random tile of the place area (weather over all of it), or on (or between)
 /// the place object's units.
 fn graphic_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
-    let kind = h.world(WorldOp::GfxBegin(e.mPlacedEffect as i64));
+    let kind = h.world(WorldOp::GfxBegin(e.mPlacedEffect));
     if kind < 0 {
         return;
     }
@@ -502,16 +502,16 @@ fn graphic_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         if area_usable(h, e.mPlaceArea) {
             let mut tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
             if kind & EE_SCENARIO_GFX_WEATHER != 0 {
-                h.world(WorldOp::GfxWeather(0, 0, 0));
+                h.world(WorldOp::TilesClear);
                 for &(x, y) in &tiles {
-                    h.world(WorldOp::GfxWeather(1, x as i64, y as i64));
+                    h.world(WorldOp::TilesPush(x, y));
                 }
-                h.world(WorldOp::GfxWeather(2, 0, 0));
+                h.world(WorldOp::WeatherCreate);
             } else {
                 shuffle(h, &mut tiles);
                 if let Some(&(x, y)) = tiles.first() {
                     if h.read(ScenarioRead::MapTileExists(x, y)) != 0 {
-                        h.world(WorldOp::GfxPlaced(x as i64, y as i64));
+                        h.world(WorldOp::GfxPlaced(x, y));
                     }
                 }
             }
@@ -535,10 +535,10 @@ fn graphic_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 let pair = kind & EE_SCENARIO_GFX_PAIR != 0 && unit(h, id, EffectUnitField::Complex) != 0;
                 match next {
                     Some(n) if pair || kind & EE_SCENARIO_GFX_MARCHING != 0 => {
-                        h.world(WorldOp::GfxBetween(id, n));
+                        h.world(WorldOp::GfxBetween(id as u32, n as u32));
                     }
                     _ => {
-                        h.world(WorldOp::GfxUnit(id));
+                        h.world(WorldOp::GfxUnit(id as u32));
                     }
                 }
                 i += 1;
@@ -1002,7 +1002,7 @@ fn area_point<H: Host>(h: &mut H, area: u32) -> Option<(f32, f32, f32)> {
         return None;
     }
     let (x, y) = unpack(h.world(WorldOp::AreaCenter(area as i64)));
-    let height = h.world(WorldOp::TileHeight(x, y));
+    let height = h.world(WorldOp::TileHeight(x as i32, y as i32));
     (height >= 0).then(|| (x as i32 as f32 + 0.5, y as i32 as f32 + 0.5, f32::from_bits(height as u32)))
 }
 

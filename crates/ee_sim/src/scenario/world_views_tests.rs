@@ -254,9 +254,9 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     })]);
     let row = records.get(0);
     records.retain(row);
-    assert_eq!(ask(&f, 0, WorldOp::GfxKind(row as i64)), Some(23));
+    assert_eq!(ask(&f, 0, WorldOp::GfxKind(row as u64)), Some(23));
     records.replace(Vec::new());
-    assert_eq!(ask(&f, 0, WorldOp::GfxKind(row as i64)), Some(0));
+    assert_eq!(ask(&f, 0, WorldOp::GfxKind(row as u64)), Some(0));
     assert_eq!(records.read(row, |r| r.fields.mKind), Some(23));
     records.release(row);
     assert_eq!(ask(&f, 0, WorldOp::GfxKind(0)), Some(0));

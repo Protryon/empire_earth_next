@@ -215,7 +215,7 @@ pub fn op(
             let [x, y, z] = position(&s.mFace);
             s.mFacePoint = Ge3DPoint { x, y, z };
         }
-        WorldOp::PointSet(arg0, arg1, arg2) => s.mPoint = Ge3DPoint { x: float(arg0), y: float(arg1), z: float(arg2) },
+        WorldOp::PointSet(x, y, z) => s.mPoint = Ge3DPoint { x, y, z },
         WorldOp::TFromUnit(arg0) => s.mTransformation = location(op, arg0)?,
         WorldOp::TSetX(arg0) => s.mTransformation.m[0][3] = float(arg0),
         WorldOp::TSetY(arg0) => s.mTransformation.m[1][3] = float(arg0),

@@ -14,7 +14,7 @@ use crate::tech::tree_objects as to;
 pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
     let data_of = |n| to::with_node_data(n, |d| d.fields).expect("live node data");
     // the tree's node of an id (the statements' trees have it)
-    let get = |t: usize, id: i64| to::tree_get(t, id as i32).expect("the tree's tech node");
+    let get = |t: usize, id| to::tree_get(t, id).expect("the tree's tech node");
     // a node statement's node (the read passes a live one)
     let node = |a0| to::from_handle(a0).expect("a live tech node");
     match op {
@@ -72,7 +72,7 @@ pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
         | WorldOp::TechClassExists(player) => player,
         _ => return None,
     };
-    let t = to::player_tree(to::world_player(player));
+    let t = to::player_tree(to::world_player(i64::from(player)));
     match op {
         WorldOp::TreeEndEpoch(..) => return Some(to::with_tree_mut(t, |tr| tr.mEndEpoch as i64)),
         WorldOp::TreeWondersZero(..) => {
@@ -82,7 +82,7 @@ pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
         _ => {}
     }
     let tech = effect_tech() as i32;
-    let n = || get(t, tech as i64);
+    let n = || get(t, tech);
     Some(match op {
         WorldOp::TechMakesUnit(..) => i64::from(data_of(n()).mMakesUnit),
         WorldOp::TechObsolete(..) => {
