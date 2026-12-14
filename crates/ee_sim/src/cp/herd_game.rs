@@ -40,8 +40,19 @@ fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64
     let cm = crate::astar::world_view::cm();
     let (x, y) = (io.v[0], io.v[1]);
     Some(match op {
-        EE_CP_HERD_RESOLVE | EE_CP_HERD_PLAYER | EE_CP_HERD_PLAYER_ID | EE_CP_HERD_PLAYER_HERDS => {
+        EE_CP_HERD_RESOLVE
+        | EE_CP_HERD_PLAYER
+        | EE_CP_HERD_PLAYER_ID
+        | EE_CP_HERD_PLAYER_HERDS
+        | EE_CP_HERD_MAP_SIZE => {
             crate::cp::cp_world(|w| match op {
+                EE_CP_HERD_MAP_SIZE => {
+                    let (width, height) = cm.map_or((0, 0), |r| (r.width, r.height));
+                    // Young animals use the map size to bound tiles adjacent to their parent.
+                    let size = w.map().map_or(0, |m| m.size());
+                    io.v[..3].copy_from_slice(&[i64::from(width), i64::from(height), size]);
+                    0
+                }
                 EE_CP_HERD_RESOLVE => {
                     crate::units::ffi::resolve_unit_in(w, x as u32).map_or(0, |u| u.as_handle() as i64)
                 }
@@ -59,11 +70,6 @@ fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64
                 }
                 _ => unreachable!(),
             })
-        }
-        EE_CP_HERD_MAP_SIZE => {
-            let (width, height) = cm.map_or((0, 0), |r| (r.width, r.height));
-            io.v[..2].copy_from_slice(&[i64::from(width), i64::from(height)]);
-            0
         }
         EE_CP_HERD_AREA_POINT => {
             // area `a`'s `GetRandomPoint()`, x high, y low
