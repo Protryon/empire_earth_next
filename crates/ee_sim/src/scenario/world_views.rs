@@ -103,11 +103,14 @@ pub(crate) fn with_class_fields(
     });
 }
 
-/// Resolve the RTS player slot before entering the exclusive simulation borrow.
+/// Return only the handle, so callers can release the view before recording statistics.
+pub(super) fn player_handle(index: i64) -> Option<u64> {
+    with_read(|t| WorldView::global(t)?.player(usize::try_from(index).ok()?).map(|p| p.handle()))
+}
+
 /// A registered slot consumes the write even when the player is still being staged.
 fn update_player(index: i64, update: impl FnOnce(&mut crate::world::Player)) -> bool {
-    let Some(handle) = with_read(|t| WorldView::global(t)?.player(usize::try_from(index).ok()?).map(|p| p.handle()))
-    else {
+    let Some(handle) = player_handle(index) else {
         return false;
     };
     write_world(|w| {

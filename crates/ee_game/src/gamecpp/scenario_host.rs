@@ -12,10 +12,6 @@ use ee_base::ustring::EeUWideStringObj;
 use ee_render::ge::smallobj::ee_ge_win_size;
 use ee_sim::scenario::cinematic::*;
 use ee_sim::scenario::elements::ee_scenario_message_clone;
-use ee_sim::scenario::entry::{
-    EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_SAVE_VERSION, EE_SCENARIO_EN_STRING_ASSIGN, EE_SCENARIO_EN_STRING_SET_TEXT,
-    EE_SCENARIO_EN_STRING_TEXT,
-};
 use ee_sim::scenario::manager_compose::*;
 use ee_sim::scenario::round::*;
 use ee_sim::scenario::sm_capture::CapturePhysics;
@@ -37,18 +33,11 @@ mod sys {
 
     pub(crate) use ee_sim::astar::area_ops::area_get_tiles;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_area_tiles;
-    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_effect_expand_tokens;
     pub(crate) use ee_sim::units::goal_calls::new_load as goal_new_load;
     pub(crate) use ee_sim::units::goals::ee_units_unit_queue_goal;
     pub(crate) use ee_sim::units::group_host::ee_units_group_contains;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
     pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
-}
-
-#[cfg(not(test))]
-#[inline]
-fn ptr<T>(h: usize) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(h)
 }
 
 pub(crate) fn camera_move_to(
@@ -322,35 +311,6 @@ pub(crate) fn text_op(file_handle: u64, op: u32, value: i32, text: &CStr, text2:
     }
 }
 
-/// cbindgen:ignore
-pub(crate) fn entry(op: u32, p: u64, a: i64, io: ee_sim::scenario::entry::EeScenarioEntryIo<'_>) -> i64 {
-    use ee_sim::scenario::entry::EeScenarioEntryIo as Io;
-    let p = p as usize;
-    match op {
-        EE_SCENARIO_EN_MANAGER => g_fields().mScenarioManager as usize as i64,
-        EE_SCENARIO_EN_SAVE_VERSION => {
-            ((gobj::kSaveGameMajorVersion as i64) << 32) | (gobj::kSaveGameMinorVersion as i64)
-        }
-        EE_SCENARIO_EN_STRING_TEXT => {
-            if let Io::OutBytes(out) = io {
-                out.extend_from_slice(&wstr::bytes(p));
-            }
-            0
-        }
-        EE_SCENARIO_EN_STRING_SET_TEXT => {
-            if let Io::Bytes(bytes) = io {
-                wstr::assign(p, bytes);
-            }
-            0
-        }
-        EE_SCENARIO_EN_STRING_ASSIGN => {
-            wstr::assign_from(p, a as usize);
-            0
-        }
-        _ => 0,
-    }
-}
-
 /// Calculate a checksum without holding a physics record borrow across the simulation call.
 pub(crate) fn capture_physics(query: CapturePhysics) -> u32 {
     let physics = g::get!(gPhysics);
@@ -407,51 +367,6 @@ pub(crate) fn list_op(op: u32, list: u32, index: usize) -> *mut c_void {
         }
         _ => null_mut(),
     }
-}
-
-/// cbindgen:ignore
-pub(crate) fn world_cu(unit: u64, op: u32, a: &[i64; 6]) -> i64 {
-    use ee_sim::scenario::unit_change::{
-        EE_SCENARIO_CU_HIT_POINTS, EE_SCENARIO_CU_PAUSED, EE_SCENARIO_CU_SCALE, EE_SCENARIO_WORLD_CU_RANDOM,
-    };
-    if op == EE_SCENARIO_WORLD_CU_RANDOM {
-        return crate::rts::physics::physics_random_range(g::get!(gPhysics) as usize, (a[0] as i32, a[1] as i32))
-            as i64;
-    }
-    let unit = unit as usize;
-    let complex = crate::gamecpp::records::complex_of(unit);
-    #[cfg(not(test))]
-    match a[0] {
-        EE_SCENARIO_CU_HIT_POINTS => {
-            ee_sim::units::eu_body::game::ee_units_eu_body(
-                ee_sim::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
-                unit as *mut c_void,
-                a[1] as i32 as i64,
-                0,
-                0,
-            );
-        }
-        EE_SCENARIO_CU_SCALE => {
-            let scale = ee_sim::scenario::world_route::ee_scenario_bits_f32(a[1]);
-            crate::gamecpp::records::with_unit_mut(complex, |unit| unit.physical_model.scale = scale);
-        }
-        EE_SCENARIO_CU_PAUSED => {
-            let (anim, frame) = crate::gamecpp::records::with_unit(complex, |unit| {
-                (unit.complex.mAnimation as i64, unit.physical_model.frame as i64)
-            });
-            ee_sim::units::cu_body::game::ee_units_cu_body(
-                ee_sim::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION,
-                complex as *mut c_void,
-                anim,
-                frame,
-                i64::from(a[1] != 0),
-            );
-        }
-        _ => {}
-    }
-    #[cfg(test)]
-    let _ = complex;
-    0
 }
 
 /// cbindgen:ignore
@@ -521,29 +436,6 @@ pub(crate) fn host_read(op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
             ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(u as u64, pl as u64, false) as i64
         }
         _ => 0,
-    }
-}
-
-/// cbindgen:ignore
-pub(crate) fn host_write(op: u32, player: i32, b: i64, c: i64, d: i64) {
-    use ee_sim::scenario::player::{
-        EE_SCENARIO_WRITE_ADD_TRIBUTE, EE_SCENARIO_WRITE_STATISTIC_ADD, EE_SCENARIO_WRITE_STATISTIC_SET,
-    };
-    if !(0..17).contains(&player) {
-        return;
-    }
-    let pl = g_player(player as usize);
-    match op {
-        EE_SCENARIO_WRITE_ADD_TRIBUTE => {
-            crate::gamecpp::msg_direct::add_tribute(pl, b as i32, c as i32, d as i32);
-        }
-        EE_SCENARIO_WRITE_STATISTIC_ADD => {
-            crate::gamecpp::msg_direct::statistics_record(pl, 1, b as i32, c as i32);
-        }
-        EE_SCENARIO_WRITE_STATISTIC_SET => {
-            crate::gamecpp::msg_direct::statistics_record(pl, 0, b as i32, c as i32);
-        }
-        _ => {}
     }
 }
 
@@ -901,20 +793,6 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
             }
             0
         }
-        EE_SCENARIO_WORLD_EXPAND_MESSAGE => {
-            #[cfg(not(test))]
-            {
-                if let Some(eid) = ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64) {
-                    if let Some(msg) = ee_sim::scenario::store::with_effect(eid, |e| e.mMessage.bytes_vec()) {
-                        let msg = wstr::WStr::from_text(&msg);
-                        let out = wstr::WStr::from_text(&head.text.bytes_vec());
-                        sys::ee_scenario_en_effect_expand_tokens(head.ctx.effect, ptr(msg.0), ptr(out.0));
-                        head.text.assign_bytes(&wstr::bytes(out.0));
-                    }
-                }
-            }
-            0
-        }
         EE_SCENARIO_WORLD_DISPLAY_EMPTY => {
             #[cfg(not(test))]
             {
@@ -927,31 +805,10 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
 }
 
 thread_local! {
-    static WK_HERDS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     static SME_CHAT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static WZ_TEXT: RefCell<[Vec<u8>; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) };
     static WZ_POINT: RefCell<[i32; 2]> = const { RefCell::new([0, 0]) };
     static WZ_TILES: RefCell<Vec<[i32; 2]>> = const { RefCell::new(Vec::new()) };
-}
-
-/// `ee_scenariocpp_world_class` (was `EEScenarioManager.cpp`).
-/// cbindgen:ignore
-pub(crate) fn world_class(op: u32, a: &[i64; 6]) -> i64 {
-    use ee_sim::scenario::ca_compose::*;
-    match op {
-        EE_SCENARIO_WK_HERDS_CLEAR => {
-            WK_HERDS.with(|h| h.borrow_mut().clear());
-            0
-        }
-        EE_SCENARIO_WK_HERDS => {
-            let matching = ee_sim::units::player_rest::game::herds_of_type(a[0] as u64, a[1] as i32);
-            WK_HERDS.with(|h| h.borrow_mut().extend(matching));
-            0
-        }
-        EE_SCENARIO_WK_HERD_COUNT => WK_HERDS.with(|h| h.borrow().len() as i64),
-        EE_SCENARIO_WK_HERD_AT => WK_HERDS.with(|h| h.borrow()[a[0] as usize] as i64),
-        _ => 0,
-    }
 }
 
 /// `ee_scenariocpp_world_create` (was `EEScenarioManager.cpp`).

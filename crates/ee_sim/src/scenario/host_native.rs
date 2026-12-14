@@ -152,6 +152,28 @@ pub fn world(
                 // EEChangeUnit's writes of the context's unit (field a0, value a1)
                 let u = ctx_host.unit as u64;
                 match a[0] {
+                    EE_SCENARIO_CU_HIT_POINTS => {
+                        crate::units::eu_body::game::ee_units_eu_body(
+                            crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
+                            p(u),
+                            a[1] as i32 as i64,
+                            0,
+                            0,
+                        );
+                    }
+                    EE_SCENARIO_CU_SCALE => mutate_complex(u, |unit| unit.physical_model.scale = fb(a[1])),
+                    EE_SCENARIO_CU_PAUSED => {
+                        let (c, anim, frame) = read_complex(u, |_, c, unit| {
+                            (c, unit.complex.mAnimation as i64, unit.physical_model.frame as i64)
+                        });
+                        sys::ee_units_cu_body(
+                            crate::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION,
+                            p(c),
+                            anim,
+                            frame,
+                            i64::from(a[1] != 0),
+                        );
+                    }
                     EE_SCENARIO_CU_GARRISON => {
                         let (c, population) =
                             read_complex(u, |_, c, unit| (c, unit.complex.mGarrisonPopulation as i64));
@@ -1093,10 +1115,6 @@ pub fn world(
                     );
                     crate::scenario::object_reads::pack(tx, ty)
                 }
-                crate::scenario::ca_compose::EE_SCENARIO_WK_HERD_ACTIVE => {
-                    crate::astar::objects::with_herd_fields_mut(a[0] as u64, |h| h.mIsActive = a[1] != 0);
-                    (a[1] != 0) as i64
-                }
                 // ---- the load goal's units and the units its transport refused (the run's lists)
                 EE_SCENARIO_WORLD_LOAD_CLEAR => {
                     ctx_run.as_deref_mut().expect("effect run").lists().load.clear();
@@ -1284,13 +1302,33 @@ pub fn read(
 
 /// The host write `op` (`EE_SCENARIO_WRITE_*`) made in Rust, or false for the C++ host's.
 pub fn write(ctx: &EeScenarioHostContext, op: u32, player: i32, b: i64, c: i64, d: i64) -> bool {
-    use crate::scenario::player::EE_SCENARIO_WRITE_SET_ATTRIBUTE;
-    if op != EE_SCENARIO_WRITE_SET_ATTRIBUTE {
-        return false;
+    use crate::scenario::player::*;
+    use crate::units::player_stats::player_record;
+    match op {
+        EE_SCENARIO_WRITE_SET_ATTRIBUTE => crate::scenario::entry::ee_scenario_en_effect_set_player_attribute(
+            ctx.effect, player, b as u32, c as i32, d as i32,
+        ),
+        EE_SCENARIO_WRITE_ADD_TRIBUTE | EE_SCENARIO_WRITE_STATISTIC_ADD | EE_SCENARIO_WRITE_STATISTIC_SET => {
+            let Some(player) = crate::scenario::world_views::player_handle(player as i64) else {
+                return true;
+            };
+            if op == EE_SCENARIO_WRITE_ADD_TRIBUTE {
+                let (direction, resource, amount) = (b as i32, c as i32, d as i32);
+                write_world(|world| {
+                    if let Some(pl) = world.player_by_handle_mut(player) {
+                        let at = (direction * 5 + resource - 2) as usize;
+                        let tribute = &mut pl.saved.mTributes[at];
+                        *tribute = tribute.wrapping_add(amount as u32);
+                    }
+                });
+                // Recording may query the editor and borrow the world again.
+                player_record(player, 1, 0x11 + i64::from(direction != 0), amount as i64);
+            } else {
+                player_record(player, u32::from(op == EE_SCENARIO_WRITE_STATISTIC_ADD), b, c);
+            }
+        }
+        _ => return false,
     }
-    crate::scenario::entry::ee_scenario_en_effect_set_player_attribute(
-        ctx.effect, player, b as u32, c as i32, d as i32,
-    );
     true
 }
 

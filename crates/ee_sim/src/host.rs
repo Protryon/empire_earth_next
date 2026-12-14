@@ -12,7 +12,6 @@ use std::ffi::{c_void, CStr};
 use std::sync::OnceLock;
 
 use crate::ids::{AreaEffectHandle, AreaOwnerHandle};
-use crate::scenario::entry::EeScenarioEntryIo;
 use crate::tech::area_effect::UnitEffectList;
 use ee_base::math::types::Ge3DPoint;
 
@@ -57,12 +56,8 @@ pub struct GameHost {
     pub ee_gamecpp_tech_tree_player: fn(usize) -> *mut c_void,
     pub ee_screens_aem_has_area_effect: fn(i32, i32, i32, i32) -> bool,
     pub ee_screens_aem_template_radius: fn(u32) -> f32,
-    pub ee_scenariocpp_entry: fn(u32, u64, i64, EeScenarioEntryIo<'_>) -> i64,
     pub ee_scenariocpp_host_read: fn(u32, i32, i32, i32, i32) -> i64,
-    pub ee_scenariocpp_host_write: fn(u32, i32, i64, i64, i64),
     pub ee_scenariocpp_host_world: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_world_cu: fn(u64, u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_world_class: fn(u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_y: fn(crate::scenario::entry::EeScenarioYCtx<'_>, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_object: fn(Option<&crate::scenario::elements::EESMCondition>, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_create: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
