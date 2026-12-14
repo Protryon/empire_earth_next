@@ -82,7 +82,7 @@ pub struct Game;
 
 impl UuHost for Game {
     fn map(&mut self) -> u64 {
-        read(|t| WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.handle()))
+        crate::units::host_fwd::world_map()
     }
     fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64 {
         crate::units::rec::MapSource::Active(map)

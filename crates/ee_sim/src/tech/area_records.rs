@@ -639,7 +639,7 @@ mod tests {
             links: Default::default(),
         }));
         records.manager.lock().unwrap().mTemplates.push(template);
-        let effect = records.construct(0, || 0).unwrap();
+        let effect = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
         let (id, unit) = with_world_mut(|w| {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
