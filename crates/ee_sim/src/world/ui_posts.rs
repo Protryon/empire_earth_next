@@ -7,15 +7,43 @@ use std::sync::{Arc, RwLock, Weak};
 /// Only the game retains the endpoint for the lifetime of a UI. A post may
 /// complete during teardown, but must not enter the replacement UI's queue.
 #[derive(Debug, Default)]
-pub struct UiRegistration(RwLock<Weak<UiPosts>>);
+pub struct UiRegistration {
+    posts: RwLock<Weak<UiPosts>>,
+    group: RwLock<Weak<PanelReset>>,
+}
+
+/// The current main group owns this flag. An old simulation update can never
+/// reset the replacement group, even when both panels belong to the same UI.
+#[derive(Debug, Default)]
+pub struct PanelReset(AtomicBool);
+
+impl PanelReset {
+    pub fn set(&self, value: bool) {
+        self.0.store(value, Ordering::Release);
+    }
+
+    pub fn pending(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
 
 impl UiRegistration {
+    pub fn register_panel(&self, reset: &Arc<PanelReset>) {
+        *self.group.write().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(reset);
+    }
+
+    pub fn reset_panel(&self) {
+        if let Some(flag) = self.group.read().unwrap_or_else(|e| e.into_inner()).upgrade() {
+            flag.set(true);
+        }
+    }
+
     pub fn register(&self, posts: &Arc<UiPosts>) {
-        *self.0.write().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(posts);
+        *self.posts.write().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(posts);
     }
 
     pub fn unregister(&self, posts: &Arc<UiPosts>) {
-        let mut current = self.0.write().unwrap_or_else(|e| e.into_inner());
+        let mut current = self.posts.write().unwrap_or_else(|e| e.into_inner());
         if current.ptr_eq(&Arc::downgrade(posts)) {
             *current = Weak::new();
         }
@@ -23,7 +51,7 @@ impl UiRegistration {
 
     /// Release the registration lock before acquiring either TS queue lock.
     pub fn current(&self) -> Option<Arc<UiPosts>> {
-        self.0.read().unwrap_or_else(|e| e.into_inner()).upgrade()
+        self.posts.read().unwrap_or_else(|e| e.into_inner()).upgrade()
     }
 }
 
@@ -70,6 +98,24 @@ impl UiPosts {
 mod tests {
     use super::*;
     use ee_base::ts::{Scheduler, EE_TS_OK};
+
+    #[test]
+    fn reset_follows_the_panel_and_never_keeps_it_alive() {
+        let ui = UiRegistration::default();
+        let old = Arc::new(PanelReset::default());
+        let current = Arc::new(PanelReset::default());
+        ui.register_panel(&old);
+        ui.reset_panel();
+        assert!(old.pending());
+        old.set(false);
+        ui.register_panel(&current);
+        std::thread::scope(|s| s.spawn(|| ui.reset_panel()).join().unwrap());
+        assert!(current.pending());
+        assert!(!old.pending());
+        drop(current);
+        assert!(ui.group.read().unwrap().upgrade().is_none());
+        ui.reset_panel();
+    }
 
     #[test]
     fn posts_share_game_order_parameter_width_and_acknowledgement() {
