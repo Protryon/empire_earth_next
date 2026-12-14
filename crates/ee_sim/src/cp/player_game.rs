@@ -1349,9 +1349,16 @@ impl DeferredManagers {
     }
 }
 
-pub(crate) fn repair_pointers(player: u64, (major, minor): (u32, u32), deferred: Option<&mut DeferredManagers>) -> i32 {
-    let cp = Cp::of(player);
-    let result = pk::own_repair_pointers(player, major, minor);
+/// Use the pre-repair placement context when restoring immediately. A deferred
+/// restore resolves the player again after every player's towns are available.
+pub fn repair_managers(
+    ctx: EeCpPlaceCtx,
+    (major, minor): (u32, u32),
+    result: i32,
+    deferred: Option<&mut DeferredManagers>,
+) -> i32 {
+    let player = ctx.player;
+    let cp = Cp { ctx };
     if let Some(queue) = deferred {
         queue.0.push((player, result));
         result

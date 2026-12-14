@@ -1157,7 +1157,11 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     w.body_answers.insert(EE_UNITS_PLAYER_BODY_TOWN_PATROL, [0, 1].into());
     // the player's id (PLAYER >> 8) is past 0: its towns come back as saved
     w.body_answers.insert(EE_UNITS_PLAYER_BODY_MAKE_SAVED_TOWNS, [1].into());
-    assert_eq!(repair_pointers(&mut w, PLAYER, 0, 0x100), 7);
+    let repair = begin_repair(&mut w, PLAYER, (0, 0x100));
+    assert!(!repair.needs_blink());
+    set_saved_group(active as u64, 2);
+    assert_eq!(repair.finish(&mut w, None), 7);
+    assert_eq!(saved_group_of(active as u64), 2, "last air traffic failure skips active selection repair");
     let b = bodies(&w.log);
     assert!(b.contains(&format!("list {EE_UNITS_LISTS_SITES} {:?}", ListOp::Add(0x40))));
     // the second town (0x60) is asked first and refreshed; the first answered patrolled
@@ -1170,9 +1174,28 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TECH_ALLOW} 0x0 1028 0")));
     assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TECH_ALLOW} 0x0 1025 0")));
     assert_eq!(b.last().unwrap(), &format!("body {EE_UNITS_PLAYER_BODY_RECOUNT_HEROES} 0x0 0 0"));
-    // the air traffic's 3 kept the active selection's repair out: the hot-key groups' only
-    let blink = format!("body {EE_UNITS_PLAYER_BODY_CIV_BLINK} ");
-    assert!(!b.iter().any(|l| l.starts_with(&blink)));
+}
+
+#[test]
+fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
+    use crate::units::player_body::*;
+    let mut w = World::default();
+    w.body_answers.insert(EE_UNITS_PLAYER_BODY_ATC_REPAIR, [0, 0, 0, 3].into());
+    w.body_answers.insert(EE_UNITS_PLAYER_BODY_CIV_POINTS, [1].into());
+    w.body_answers.insert(EE_UNITS_PLAYER_BODY_MAKE_SAVED_TOWNS, [1].into());
+    let repair = begin_repair(&mut w, PLAYER, (0, 0x100));
+    assert!(repair.needs_blink());
+    let b = bodies(&w.log);
+    assert_eq!(b.last().unwrap(), &format!("body {EE_UNITS_PLAYER_BODY_CIV_POINTS} 0x0 0 0"));
+    assert!(!b.contains(&format!("body {EE_UNITS_PLAYER_BODY_RECOUNT_POPULATION} 0x0 0 0")));
+    let active = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+    let selected = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+    w.selections = [active as u64, selected as u64];
+    w.hot_keys = (0..20).map(|i| new(&mut w, EE_UNITS_GROUP_KIND_SAVED, PLAYER, i + 1) as u64).collect();
+    w.body_answers.insert(EE_UNITS_PLAYER_BODY_EVENTS_REPAIR, [9].into());
+    set_saved_group(active as u64, 2);
+    assert_eq!(repair.finish(&mut w, Some(0)), 9);
+    assert_eq!(saved_group_of(active as u64), w.hot_keys[2], "blink success overrides air traffic failure");
 }
 
 #[test]
