@@ -461,16 +461,6 @@ pub fn calamity_class_fields(kl: u64) -> Option<EeCalamityClassFields> {
     Some(*klass(row.handle as P))
 }
 
-/// The class of the enum if its base is `kind` (the original's GetCalamityClass<T> dynamic_cast).
-fn class_of_kind(m: P, class_enum: u32, kind: u32) -> P {
-    let kl = ee_gamecpp_calamity_class_of(m as *mut c_void, class_enum) as P;
-    if kl != 0 && cc::ee_calamity_class_target_kind(klass(kl).mClassEnum as i32) == kind {
-        kl
-    } else {
-        0
-    }
-}
-
 /// A new calamity of the class cast by the caster (referenced), at the location, Reset (the bases' CreateCalamity:
 /// 0xae578, 0xb6f21, 0xb70cc).
 fn new_calamity(kl: P, caster_unit: P, at: Option<Ge3DPoint>, target_unit: P) -> P {
@@ -563,83 +553,17 @@ fn capture_active() -> bool {
     ee_sim::app::capture::ee_app_capture_active()
 }
 
-fn capture_cast(kind: i64, class_enum: u32, caster_id: u32, target_id: u32, x: i32, y: i32, player: u32, ok: bool) {
-    if capture_active() {
-        // TEST ONLY (ee/EETechCapture.h)
-        ee_sim::tech::capture_rec::ee_tech_capture_calamity(
-            kind as i32,
-            class_enum as u32,
-            caster_id as u32,
-            target_id as u32,
-            x as i32,
-            y as i32,
-            player as u32,
-            ok,
-        );
-    }
-}
-
-/// `CreateGlobalCalamity` (`kind` 0), `CreateLocationCalamity` (1, at the tile), `CreateUnitCalamity` (2, on the
-/// target): a calamity of the class for the caster and player started; false if the class, tile, target or caster
-/// does not exist.
-pub fn ee_gamecpp_calamity_create(
-    m: *mut c_void,
-    kind: i32,
-    class_enum: u32,
-    caster_id: u32,
-    target_id: u32,
-    x: i32,
-    y: i32,
-    player: u32,
-) -> bool {
-    let m = m as P;
-    let mut result = false;
-    match kind {
-        0 => {
-            let kl = class_of_kind(m, class_enum, cc::EE_CALAMITY_TARGET_GLOBAL);
-            if kl != 0 {
-                let caster_unit = crate::gamecpp::gameops_direct::world_unit(0, &[caster_id as i64], &[]) as usize;
-                if caster_unit != 0 {
-                    let c = new_calamity(kl, caster_unit, None, 0);
-                    cal(c).mPlayerNumber = player;
-                    calamity_add(m, c);
-                    result = true;
-                }
-            }
-            capture_cast(0, class_enum, caster_id, 0, 0, 0, player, result);
-        }
-        1 => {
-            let kl = class_of_kind(m, class_enum, cc::EE_CALAMITY_TARGET_LOCATION);
-            if kl != 0 {
-                let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
-                let caster_unit = crate::gamecpp::gameops_direct::world_unit(0, &[caster_id as i64], &[]) as usize;
-                if tile != 0 && (caster_unit != 0 || is_none32(caster_id)) {
-                    let z = crate::gamecpp::gameops_direct::tile_height_f(tile, &[], &[]) as f32;
-                    let at = Ge3DPoint::new(x as f32 + 0.5, y as f32 + 0.5, z);
-                    let c = new_calamity(kl, caster_unit, Some(at), 0);
-                    cal(c).mPlayerNumber = player;
-                    calamity_add(m, c);
-                    result = true;
-                }
-            }
-            capture_cast(1, class_enum, caster_id, 0, x, y, player, result);
-        }
-        _ => {
-            let kl = class_of_kind(m, class_enum, cc::EE_CALAMITY_TARGET_UNIT);
-            if kl != 0 {
-                let target_unit = crate::gamecpp::gameops_direct::world_unit(0, &[target_id as i64], &[]) as usize;
-                let caster_unit = crate::gamecpp::gameops_direct::world_unit(0, &[caster_id as i64], &[]) as usize;
-                if target_unit != 0 && (caster_unit != 0 || is_none32(caster_id)) {
-                    let c = new_calamity(kl, caster_unit, None, target_unit);
-                    cal(c).mPlayerNumber = player;
-                    calamity_add(m, c);
-                    result = true;
-                }
-            }
-            capture_cast(2, class_enum, caster_id, target_id, 0, 0, player, result);
-        }
-    }
-    result
+pub(crate) fn start_cast(request: ee_sim::tech::calamity_record::ResolvedCast) {
+    use ee_sim::tech::calamity_record::Destination;
+    let (at, target) = match request.target {
+        Destination::Global => (None, 0),
+        Destination::Location(point) => (Some(point), 0),
+        Destination::Unit(unit) => (None, unit as P),
+    };
+    let m = calamity_manager();
+    let c = new_calamity(request.class as P, request.caster as P, at, target);
+    cal(c).mPlayerNumber = request.player;
+    calamity_add(m, c);
 }
 
 /// `DumpOutOfSynch`: every active calamity in the out-of-sync dump.

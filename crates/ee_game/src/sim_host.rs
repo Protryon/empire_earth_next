@@ -12,7 +12,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_scenariocpp_round_op: crate::gamecpp::scenario_host::round_op,
     ee_scenariocpp_text_op: crate::gamecpp::scenario_host::text_op,
     scenario_capture_physics: crate::gamecpp::scenario_host::capture_physics,
-    ee_units_g_calamity_create: crate::gamecpp::unit_map::ee_units_g_calamity_create,
+    ee_units_g_calamity_create: crate::gamecpp::calamity_objects::start_cast,
     ee_gamecpp_fx_place_impact_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_impact_decal,
     ee_gamecpp_fx_place_track_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_track_decal,
     ee_ge_pm_set_model: ee_render::model_cache::set_placed_model,
