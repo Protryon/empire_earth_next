@@ -1,22 +1,15 @@
 use super::*;
 use std::collections::BTreeMap;
 
-/// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a, b) (0 else);
-/// `sequences` answer each ask of (op, a, b) in turn.
 #[derive(Default)]
 struct Mock {
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64, i64), i64>,
-    sequences: BTreeMap<(i32, u64, i64), Vec<i64>>,
 }
 
 impl Mock {
     fn answer(mut self, op: i32, a: u64, b: i64, value: i64) -> Self {
         self.answers.insert((op, a, b), value);
-        self
-    }
-    fn sequence(mut self, op: i32, a: u64, b: i64, values: &[i64]) -> Self {
-        self.sequences.insert((op, a, b), values.to_vec());
         self
     }
     fn ops(&self) -> Vec<i32> {
@@ -34,11 +27,6 @@ impl EuHost for Mock {
     fn eu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
         assert_eq!(unit, 1);
         self.log.push((op, a, b, c));
-        if let Some(values) = self.sequences.get_mut(&(op, a, b)) {
-            if !values.is_empty() {
-                return values.remove(0);
-            }
-        }
         *self.answers.get(&(op, a, b)).unwrap_or(&0)
     }
 }
@@ -185,31 +173,21 @@ fn gathering_uses_the_current_target_and_player_records() {
 #[test]
 fn the_nearest_footprint_tile_walks_the_edge() {
     // a 3-tile unit at (10, 10); this unit at (14, 11): the nearest edge tile is (12, 11), distance 4
-    let other = 9;
-    let mut h = Mock::default()
-        .answer(EE_UNITS_EU_TILE_DISTANCE_SQUARED, other, 0, i64::from(17.0f32.to_bits()))
-        .answer(EE_UNITS_EU_TILE_SIZE_OF, other, 0, 3)
-        .answer(EE_UNITS_EU_TILE_X, other, 0, 10)
-        .answer(EE_UNITS_EU_TILE_Y, other, 0, 10)
-        .answer(EE_UNITS_EU_TILE_X, 0, 0, 14)
-        .answer(EE_UNITS_EU_TILE_Y, 0, 0, 11);
-    assert_eq!(nearest_footprint_tile(&mut h, 1, other), (4.0, 12, 11));
-    // a one-tile unit: its tile and the plain distance
-    let mut h = Mock::default().answer(EE_UNITS_EU_TILE_DISTANCE_SQUARED, other, 0, i64::from(2.0f32.to_bits()));
-    assert_eq!(nearest_footprint_tile(&mut h, 1, other), (2.0, 0, 0));
+    assert_eq!(nearest_footprint_tile((14, 11), (10, 10), 3), (4.0, 12, 11));
+    assert_eq!(nearest_footprint_tile((1, 1), (0, 0), 1), (2.0, 0, 0));
+    assert_eq!(nearest_footprint_tile((11, 11), (10, 10), 3), (1.0, 10, 11));
 }
 
 #[test]
 fn the_area_tile_of_a_large_unit_is_found_around_it() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_EU_CLASS_TILE_SIZE, 0, 0, 2)
-        .answer(EE_UNITS_EU_TILE_X, 0, 0, 5)
-        .answer(EE_UNITS_EU_TILE_Y, 0, 0, 5)
-        .answer(EE_UNITS_EU_MAP_SIZE, 0, 0, 50)
-        .answer(EE_UNITS_EU_MAP_SIZE, 0, 1, 50)
-        .sequence(EE_UNITS_EU_CONTINENT_ID, 0, 4, &[0, 3])
-        .answer(EE_UNITS_EU_CONTINENT_BY_ID, 0, 3, 80);
-    assert_eq!(find_area_tile(&mut h, 1, false, 1), (4, 5));
+    assert_eq!(find_area_tile((5, 5), 2, 1, (50, 50), |x, y| (x, y) == (4, 5) || x == 6), (4, 5));
+    assert_eq!(
+        find_area_tile((0, 0), 2, 1, (2, 2), |x, y| {
+            assert!((0..2).contains(&x) && (0..2).contains(&y));
+            false
+        }),
+        (0, 0)
+    );
 }
 
 #[test]

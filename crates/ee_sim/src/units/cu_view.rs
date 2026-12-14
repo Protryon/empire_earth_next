@@ -866,7 +866,6 @@ pub(crate) fn eu_view(
     };
     let v = match op {
         // units round 16 (fork C): the air traffic's tile distance (`theOther`: `a`, else the unit)
-        EE_UNITS_EU_TILE_DISTANCE_SQUARED => i64::from(atc::unit_tile_distance_squared(p(unit), p(o_handle)).to_bits()),
         // units round 15 (fork D): the class's badly-hurt body
         EE_UNITS_EU_BADLY_HURT => {
             crate::units::uck_dispatch::game::run_dispatch(
@@ -939,7 +938,6 @@ pub(crate) fn eu_view(
                 let cx = || units.get(u?.unit.mComplexUnit?);
                 let other_cx = || units.get(other()?.unit.mComplexUnit?);
                 let class = || w.class(u?.unit.mUnitClass?);
-                let other_class = || w.class(other()?.unit.mUnitClass?);
                 let upgrade = || w.upgrade(crate::ids::StatsHandle::opt_u64(u?.unit.mStats));
                 let player = || w.player(u?.rts.mPlayer?);
                 let player_handle = || rec::player_handle_in(w, u.and_then(|x| x.rts.mPlayer));
@@ -1033,7 +1031,6 @@ pub(crate) fn eu_view(
                         )
                     }),
                     EE_UNITS_EU_RESOURCE_AMOUNT => u.map_or(0, |x| long(x.unit.mResourceAmount)),
-                    EE_UNITS_EU_TILE_SIZE_OF => other_class().map_or(0, |cls| long(cls.fields.mTileSize)),
                     _ => return None,
                 };
                 Some(v)

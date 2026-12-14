@@ -97,20 +97,6 @@ pub const EE_UNITS_EU_CLEAR_CAMERA_UNIT: i32 = 141;
 pub const EE_UNITS_EU_CLEAR_CAMERA_UNIT_B: i32 = 167;
 /// `mPlayer->UnitTaken(this, b != 0)`
 pub const EE_UNITS_EU_UNIT_TAKEN: i32 = 142;
-/// `gContinentManager.GetContinentAt(this)`
-pub const EE_UNITS_EU_CONTINENT_AT: i32 = 155;
-/// continent `a`'s `GetCategory()`
-pub const EE_UNITS_EU_CONTINENT_CATEGORY: i32 = 156;
-/// `gMapWidth` (b 0) / `gMapHeight` (b 1)
-pub const EE_UNITS_EU_MAP_SIZE: i32 = 157;
-/// `gContinentManager.GetContinentID(b, c)`
-pub const EE_UNITS_EU_CONTINENT_ID: i32 = 158;
-/// `gContinentManager.GetContinentByID(b)`
-pub const EE_UNITS_EU_CONTINENT_BY_ID: i32 = 159;
-/// `GetTileDistanceSquared(unit a)` (its bits)
-pub const EE_UNITS_EU_TILE_DISTANCE_SQUARED: i32 = 160;
-/// unit `a`'s `mUnitClass->mTileSize`
-pub const EE_UNITS_EU_TILE_SIZE_OF: i32 = 161;
 /// `mTileNode != NULL`
 pub const EE_UNITS_EU_HAS_TILE_NODE: i32 = 162;
 /// `mPlayer->KillUnit(this, false)`
@@ -377,65 +363,48 @@ fn can_gather(
     }
 }
 
-/// `FindAreaTile(land, range)`: the unit's tile, or for a multi-tile unit off a continent of the wanted kind the
-/// first tile within `range` of its footprint on one. (x, y).
-pub fn find_area_tile<H: EuHost + ?Sized>(h: &mut H, unit: u64, land: bool, range: i64) -> (i64, i64) {
-    let s = &mut S { h, unit };
-    let continent = s.q(EE_UNITS_EU_CONTINENT_AT) as u64;
-    let (tx, ty) = s.h.tile_xy(unit, 0);
-    let mut tile = (tx, ty);
-    let size = s.q(EE_UNITS_EU_CLASS_TILE_SIZE);
-    let flag = i64::from(land);
-    if size > 1 && (continent == 0 || s.qa(EE_UNITS_EU_CONTINENT_CATEGORY, continent) != flag) {
-        let end_y = ty + size + range;
-        let end_x = tx + size + range;
-        let mut x = tx - range;
-        while x < end_x {
-            let mut y = ty - range;
-            while y < end_y {
-                if (x as u32 as u64) >= s.qb(EE_UNITS_EU_MAP_SIZE, 0) as u32 as u64
-                    || (y as u32 as u64) >= s.qb(EE_UNITS_EU_MAP_SIZE, 1) as u32 as u64
-                {
-                    y += 1;
-                    continue;
-                }
-                let id = s.qbc(EE_UNITS_EU_CONTINENT_ID, x, y);
-                let other = if id != 0 { s.qb(EE_UNITS_EU_CONTINENT_BY_ID, id) as u64 } else { 0 };
-                if other == 0 || s.qa(EE_UNITS_EU_CONTINENT_CATEGORY, other) != flag {
-                    y += 1;
-                    continue;
-                }
-                tile = (x, y);
-                x = end_x;
-                break;
+/// Find the first matching continent tile in column-major order. The original
+/// tile is also the fallback when the footprint lies outside the map.
+fn find_area_tile(
+    origin: (i64, i64),
+    size: i64,
+    range: i64,
+    bounds: (u32, u32),
+    mut matches: impl FnMut(i32, i32) -> bool,
+) -> (i64, i64) {
+    let (tx, ty) = origin;
+    if size > 1 && !matches(tx as i32, ty as i32) {
+        for x in tx - range..tx + size + range {
+            if x as u32 >= bounds.0 {
+                continue;
             }
-            x += 1;
+            for y in ty - range..ty + size + range {
+                if (y as u32) < bounds.1 && matches(x as i32, y as i32) {
+                    return (x, y);
+                }
+            }
         }
     }
-    tile
+    origin
 }
 
-/// `GetNearestFootprintTile(other)`: the squared tile distance to the nearest edge tile of the other unit's
-/// footprint, and that tile.
-pub fn nearest_footprint_tile<H: EuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> (f32, i64, i64) {
-    let s = &mut S { h, unit };
-    let mut best = f32::from_bits(s.qa(EE_UNITS_EU_TILE_DISTANCE_SQUARED, other) as u32);
-    let size = s.qa(EE_UNITS_EU_TILE_SIZE_OF, other) as i32;
-    let (tx, ty) = s.h.tile_xy(unit, other);
-    let (tx, ty) = (tx as i32, ty as i32);
+/// GetNearestFootprintTile compares only edge tiles, keeping the first on ties.
+fn nearest_footprint_tile((mx, my): (i32, i32), (tx, ty): (i32, i32), size: i32) -> (f32, i64, i64) {
+    let squared = |x, y| {
+        let dx = mx.wrapping_sub(x);
+        let dy = my.wrapping_sub(y);
+        dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) as f32
+    };
+    let mut best = squared(tx, ty);
     let mut out = (i64::from(tx), i64::from(ty));
     if size <= 1 {
         return (best, out.0, out.1);
     }
-    let (mx, my) = s.h.tile_xy(unit, 0);
-    let (mx, my) = (mx as i32, my as i32);
     let mut x = tx;
     while x < tx + size {
         let mut y = ty;
         while y < ty + size {
-            let dx = mx.wrapping_sub(x);
-            let dy = my.wrapping_sub(y);
-            let distance = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) as f32;
+            let distance = squared(x, y);
             if distance < best {
                 best = distance;
                 out = (i64::from(x), i64::from(y));
@@ -487,7 +456,6 @@ pub fn deplete_resource<H: EuHost + ?Sized>(h: &mut H, unit: u64, amount: i64) {
 // ---- the bodies (`ee_units_eu_body`'s `what`)
 pub const EE_UNITS_EU_DO_MOVE_TO: i32 = 1;
 pub const EE_UNITS_EU_DO_KILL: i32 = 2;
-pub const EE_UNITS_EU_DO_FIND_AREA_TILE: i32 = 3;
 pub const EE_UNITS_EU_DO_SET_HIT_POINTS: i32 = 4;
 pub const EE_UNITS_EU_DO_DEPLETE_RESOURCE: i32 = 5;
 
@@ -496,10 +464,6 @@ pub fn run<H: EuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, 
     match what {
         EE_UNITS_EU_DO_MOVE_TO => move_to(h, unit, a, b, c != 0),
         EE_UNITS_EU_DO_KILL => kill(h, unit, a & 1 != 0, a & 2 != 0, a & 4 != 0),
-        EE_UNITS_EU_DO_FIND_AREA_TILE => {
-            let (x, y) = find_area_tile(h, unit, a != 0, b);
-            return i64::from(x as u32) | i64::from(y as u32) << 32;
-        }
         EE_UNITS_EU_DO_SET_HIT_POINTS => set_hit_points(h, unit, a),
         EE_UNITS_EU_DO_DEPLETE_RESOURCE => deplete_resource(h, unit, a),
         _ => {}
@@ -552,15 +516,40 @@ pub mod game {
         u8::from(run_can_gather((unit as usize as u64, other as usize as u64), (x, y), (visible != 0, ignore != 0)))
     }
 
+    pub(crate) fn area_tile(unit: u64, land: bool, range: i64) -> (i64, i64) {
+        let (origin, size) = crate::units::rec::with_unit_and_class(unit, |_, u, class| {
+            ((i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)), class.map_or(0, |c| c.fields.mTileSize as i64))
+        })
+        .unwrap_or_default();
+        let cm = crate::units::host_fwd::cm();
+        find_area_tile(origin, size, range, (cm.width as u32, cm.height as u32), |x, y| {
+            let continent = cm.continent_at(x, y);
+            continent != 0
+                && i64::from(crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0))
+                    == i64::from(land)
+        })
+    }
+
+    fn nearest_tile(unit: u64, other: u64) -> (f32, i64, i64) {
+        let coords = |u: &crate::world::Unit| (i32::from(u.rts.mTileX), i32::from(u.rts.mTileY));
+        let source = crate::units::rec::with_unit(unit, coords).unwrap_or_default();
+        let (target, size) =
+            crate::units::rec::with_unit_and_class(if other == 0 { unit } else { other }, |_, u, class| {
+                (coords(u), class.map_or(0, |c| c.fields.mTileSize as i32))
+            })
+            .unwrap_or_default();
+        nearest_footprint_tile(source, target, size)
+    }
+
     /// Safe internal entry for `ee_units_eu_nearest_footprint_tile`.
     pub(crate) fn run_nearest_footprint_tile(unit: u64, other: u64) -> (i32, i32) {
-        let (_, x, y) = nearest_footprint_tile(&mut Game::default(), unit, other);
+        let (_, x, y) = nearest_tile(unit, other);
         (x as i32, y as i32)
     }
 
     /// `EEUnit::GetNearestFootprintTile(other, out_x, out_y)` on `unit`: the squared distance, the tile written.
     pub fn ee_units_eu_nearest_footprint_tile(unit: u64, other: u64, out_x: &mut i32, out_y: &mut i32) -> f32 {
-        let (d, x, y) = nearest_footprint_tile(&mut Game::default(), unit, other);
+        let (d, x, y) = nearest_tile(unit, other);
         *out_x = x as i32;
         *out_y = y as i32;
         d
