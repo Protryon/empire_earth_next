@@ -170,14 +170,10 @@ pub const EE_UNITS_PLAYER_BODY_SIGHT_ON: i32 = 103;
 pub const EE_UNITS_PLAYER_BODY_SIGHT_ZERO: i32 = 104;
 /// `gWorld.mPlayers[gWorld.mCurrentPlayer] == this`
 pub const EE_UNITS_PLAYER_BODY_IS_LOCAL: i32 = 105;
-/// the main game form's Ctrl+D hot key removed
-pub const EE_UNITS_PLAYER_BODY_HOT_KEY_REMOVE: i32 = 106;
 /// the map is a waterless one
 pub const EE_UNITS_PLAYER_BODY_WATERLESS: i32 = 107;
 /// the map is no space map
 pub const EE_UNITS_PLAYER_BODY_NOT_SPACE: i32 = 108;
-/// the main game form's Ctrl+D hot key: select the units of type `b`
-pub const EE_UNITS_PLAYER_BODY_HOT_KEY_ADD: i32 = 109;
 /// `gCivPowersManager.HasPower(this, kCivPowerCamouflage)`
 pub const EE_UNITS_PLAYER_BODY_HAS_CAMOUFLAGE: i32 = 110;
 /// the camouflage power's unit set (an `EEUnitSet*`)
@@ -747,8 +743,8 @@ const WATER_TECHS: [i64; 4] = [2023, 10007, 3047, 1022];
 /// `kTechSpaceDock`, `kTechSpaceTurret`, `kTechMeteorStorm`, `kTechOrbitalSpaceStation` (off off a space map)
 const SPACE_TECHS: [i64; 4] = [15000, 15009, 1089, 15029];
 /// `kUnitTypeDock`, `kUnitTypeSpaceDock` (the Ctrl+D selection's unit type)
-const TYPE_DOCK: i64 = 0x24;
-const TYPE_SPACE_DOCK: i64 = 0x2d8;
+const TYPE_DOCK: i32 = 0x24;
+const TYPE_SPACE_DOCK: i32 = 0x2d8;
 /// `kUnitTypeCitizen`
 const TYPE_CITIZEN: i64 = 0x20;
 /// `kActionIdle`
@@ -787,22 +783,24 @@ pub fn pulse_sight<H: PlayerBodyHost>(h: &mut H, p: u64, by_id: bool, sight: f32
 /// `ApplyMapRestrictions()`: the local player loses the Ctrl+D hot key; a waterless map forbids the water
 /// technologies (else the local player's Ctrl+D selects its docks), a map off space the space ones (else its space
 /// docks).
-pub fn apply_map_restrictions<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    if op(h, EE_UNITS_PLAYER_BODY_IS_LOCAL, p, 0, 0, 0) != 0 {
-        op(h, EE_UNITS_PLAYER_BODY_HOT_KEY_REMOVE, p, 0, 0, 0);
-    }
-    for (forbid, techs, dock) in [
+/// Consume in order. Yield the local shortcut removal before any tech changes,
+/// then each permitted binding before checking the next map restriction.
+pub fn apply_map_restrictions<H: PlayerBodyHost>(h: &mut H, p: u64) -> impl Iterator<Item = Option<i32>> + '_ {
+    let local = op(h, EE_UNITS_PLAYER_BODY_IS_LOCAL, p, 0, 0, 0) != 0;
+    let restrictions = [
         (EE_UNITS_PLAYER_BODY_WATERLESS, WATER_TECHS, TYPE_DOCK),
         (EE_UNITS_PLAYER_BODY_NOT_SPACE, SPACE_TECHS, TYPE_SPACE_DOCK),
-    ] {
+    ];
+    local.then_some(None).into_iter().chain(restrictions.into_iter().filter_map(move |(forbid, techs, dock)| {
         if op(h, forbid, p, 0, 0, 0) != 0 {
             for t in techs {
                 op(h, EE_UNITS_PLAYER_BODY_TECH_ALLOW, p, 0, t, 0);
             }
-        } else if op(h, EE_UNITS_PLAYER_BODY_IS_LOCAL, p, 0, 0, 0) != 0 {
-            op(h, EE_UNITS_PLAYER_BODY_HOT_KEY_ADD, p, 0, dock, 0);
+            None
+        } else {
+            (op(h, EE_UNITS_PLAYER_BODY_IS_LOCAL, p, 0, 0, 0) != 0).then_some(Some(dock))
         }
-    }
+    }))
 }
 
 /// The camouflage power's unit set (0 without the power or its set).
@@ -1036,7 +1034,6 @@ pub const EE_UNITS_PLAYER_DO_RESTORE_PATROLS: u32 = 12;
 
 /// `PulseSight(by id b, sight f, id a)`
 pub const EE_UNITS_PLAYER_DO_PULSE_SIGHT: u32 = 13;
-pub const EE_UNITS_PLAYER_DO_MAP_RESTRICTIONS: u32 = 14;
 /// `EnableCamouflagePower()` (b 1) / `DisableCamouflagePower()`
 pub const EE_UNITS_PLAYER_DO_CAMOUFLAGE: u32 = 15;
 /// `GetNearestConstructionSite(unit a)` (the answer)
@@ -1073,7 +1070,6 @@ pub fn run<H: PlayerBodyHost>(h: &mut H, player: u64, what: u32, a: u64, b: i64,
         EE_UNITS_PLAYER_DO_KILL_STRANDED => kill_stranded_units(h, player),
         EE_UNITS_PLAYER_DO_RESTORE_PATROLS => restore_patrols(h, player),
         EE_UNITS_PLAYER_DO_PULSE_SIGHT => pulse_sight(h, player, b != 0, f, a as i32),
-        EE_UNITS_PLAYER_DO_MAP_RESTRICTIONS => apply_map_restrictions(h, player),
         EE_UNITS_PLAYER_DO_CAMOUFLAGE => camouflage(h, player, b != 0),
         EE_UNITS_PLAYER_DO_NEAREST_SITE => return nearest_construction_site(h, player, a) as i64,
         EE_UNITS_PLAYER_DO_CITIZEN_PASSABILITY => return citizen_passability(h, player) as i64,
@@ -1132,8 +1128,6 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
                 op == EE_UNITS_PLAYER_BODY_MEDIA_LOAD,
             );
         }
-        EE_UNITS_PLAYER_BODY_HOT_KEY_REMOVE => (crate::host::game().dock_shortcut)(None),
-        EE_UNITS_PLAYER_BODY_HOT_KEY_ADD => (crate::host::game().dock_shortcut)(Some(b as i32)),
         rest::EE_UNITS_PLAYER_BODY_SHARE_REMOVE => (crate::host::game().remove_share_bonus)(),
         _ => {
             // SAFETY: each body passes its operation's live records.

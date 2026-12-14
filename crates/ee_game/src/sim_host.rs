@@ -48,7 +48,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     player_chat_result: crate::gamecpp::player_hosts::hosts::player_chat_result,
     execute_player_message: crate::lle::nemsg::execute,
     player_effect_media: crate::gamecpp::player_hosts::hosts::effect_media,
-    dock_shortcut: crate::screens::hud_shortcuts::live::dock,
     move_unit_to: crate::gamecpp::player_hosts::hosts::move_unit_to,
     remove_share_bonus: || crate::gamecpp::player_hosts::share_bonus(true),
     ee_gamecpp_civ_reapply: crate::civilization::ee_gamecpp_civ_reapply,
