@@ -477,10 +477,7 @@ fn cancellation_during_release_does_not_free_a_machine_twice() {
 }
 
 fn test_services() -> PathServices {
-    PathServices {
-        lookup_unit: |id| panic!("unexpected unit lookup {id}"),
-        closest_tile: |_, _| panic!("unexpected tile lookup"),
-    }
+    PathServices { closest_tile: |_, _| panic!("unexpected tile lookup") }
 }
 
 #[test]
@@ -497,7 +494,6 @@ fn alternate_map_clamp_calls_back_outside_the_world_borrow() {
                 (-7, 9)
             }
         },
-        ..test_services()
     };
     assert_eq!(services.endpoints(0x7000, [(-2, 4), (7, 8)]), Endpoints { map: 0x7000, tiles: [(-7, 9), (4, 5)] });
     assert!(read_world(|world| world.reported_missing_path_unit));

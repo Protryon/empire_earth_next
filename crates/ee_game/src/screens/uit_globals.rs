@@ -5,7 +5,7 @@
 
 use core::ffi::c_void;
 
-use crate::gamecpp::globals::{get, have, set};
+use crate::gamecpp::globals::{get, have};
 use crate::screens::game_cpp::EeScreensShimULongOut;
 
 // ---- the globals
@@ -38,7 +38,8 @@ pub(crate) fn ug_free_camera() -> bool {
     get!(gFreeCamera)
 }
 pub(crate) fn ug_sight_on() {
-    set!(gSightUpdatesEnabled, true);
+    let _guard = crate::gamecpp::WorldReadGuard::acquire();
+    ee_sim::units::uu_cases::set_sight_updates(true);
 }
 
 // ---- other modules' exports
@@ -50,7 +51,7 @@ pub(crate) fn sh_ghost_count() -> u32 {
     ghost_count()
 }
 pub(crate) fn pt_node_build_time(node: usize) -> i64 {
-    crate::tech_tree::objects::ee_gamecpp_tech_obj_build_time(crate::tech_tree::objects::live(node)) as i64
+    ee_sim::tech::tree_objects::build_time(crate::tech_tree::objects::live(node)) as i64
 }
 pub(crate) fn sbt_node_hot_key(node: usize) -> usize {
     use crate::tech_tree::objects::{live, nd};

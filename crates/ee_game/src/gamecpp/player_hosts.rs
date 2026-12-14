@@ -9,14 +9,6 @@ pub use hosts::*;
 
 // the tests' stand-ins of the calls world.rs makes
 #[cfg(test)]
-pub fn player_save(_: crate::gamecpp::P, _: u32, _: u32, _: crate::gamecpp::P) -> i32 {
-    0
-}
-#[cfg(test)]
-pub fn player_load(_: crate::gamecpp::P, _: u32, _: u32, _: crate::gamecpp::P) -> i32 {
-    0
-}
-#[cfg(test)]
 pub fn share_bonus(_: bool) {}
 #[cfg(test)]
 pub fn player_update(_: crate::gamecpp::P, _: u32) {}
@@ -103,40 +95,23 @@ mod game {
     }
 }
 
-/// Player services including messages, civilization files, share bonuses and saves.
+/// Player services including messages, civilization files, and share bonuses.
 #[cfg(not(test))]
 pub(crate) mod hosts {
     use crate::gamecpp::{pa, records, P};
     use ee_base::math::types::GeTransformation;
     use ee_sim::units::player::with_player;
     use ee_sim::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_UPDATE_JIT};
-    use ee_sim::units::player_save::*;
-    use ee_sim::units::player_save_split::*;
     use ee_sim::units::player_split::*;
     use ee_sim::units::player_split_more::*;
     use ee_sim::units::player_units::*;
     use std::ffi::c_void;
 
-    /// cbindgen:ignore
-    mod sys {
-        pub(crate) use ee_sim::units::save_prim::game::ee_units_save_primitive;
-        pub(crate) use ee_sim::units::tile_sight_host::ee_units_tile_sight_map;
-        pub(crate) use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
-        pub(crate) use ee_sim::units::uc_create::game::ee_units_uc_create_at;
-        pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
-
-        pub(crate) use ee_sim::units::unit_file::ee_units_unit_file;
-    }
-    use sys::*;
-
-    use crate::gamecpp::unit_class_host::{load_upgrade, save_upgrade};
-    use ee_sim::units::upgrade_media::game::{create_upgrade, destroy_upgrade};
+    use ee_sim::units::tile_sight_host::ee_units_tile_sight_map;
     /// `kSightExploreUnseen` (ee/EESightCapture.h).
     const SIGHT_EXPLORE_UNSEEN: u32 = 16;
     /// `kSoundSlavery`.
     const SOUND_SLAVERY: u32 = 1058;
-    use ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_CREATE;
-    use ee_sim::units::unit_calls::{EE_UNITS_VC_CLEAR, EE_UNITS_VC_REPAIR_POINTERS};
 
     fn ptr(p: P) -> *mut c_void {
         p as *mut c_void
@@ -263,177 +238,5 @@ pub(crate) mod hosts {
         crate::sight_capture::ee_app_sight_open_whole(SIGHT_EXPLORE_UNSEEN, ptr(player as P));
         ee_units_tile_sight_map(records::g_world() as u64, map as u64, 1, player);
         crate::sight_capture::ee_app_sight_close();
-    }
-
-    // ---- the player's load and save (ee_units player_save.rs) and its units'
-
-    /// The context of the load's and save's operations and of a unit's (was `EEPlayerSaveContext`).
-    struct SaveCtx {
-        player: P,
-        file: P,
-        major: u32,
-        minor: u32,
-        unit: P,
-        dummy: P,
-    }
-
-    /// The file's primitives (`EESaveIsPrimitive`).
-    fn is_primitive(op: i32) -> bool {
-        (EE_UNITS_PLAYER_SAVE_READ_ULONG..=EE_UNITS_PLAYER_SAVE_WRITE_BOOL).contains(&op)
-            || op == EE_UNITS_PLAYER_SAVE_READ_USHORT
-            || op == EE_UNITS_PLAYER_SAVE_WRITE_USHORT
-    }
-
-    /// `EEPlayer::Load` (the mirror of [`player_save`]): the read status.
-    pub fn player_load(p: P, major: u32, minor: u32, file: P) -> i32 {
-        let mut c = SaveCtx { player: p, file, major: major as u32, minor: minor as u32, unit: 0, dummy: 0 };
-        ee_sim::units::player_save::ee_units_player_load(
-            std::ptr::from_mut(&mut c).cast(),
-            save_op,
-            p as u64,
-            (major, minor),
-            ptr(file),
-        )
-    }
-
-    /// `EEPlayer::Save`: the write status.
-    pub fn player_save(p: P, major: u32, minor: u32, file: P) -> i32 {
-        let mut c = SaveCtx { player: p, file, major: major as u32, minor: minor as u32, unit: 0, dummy: 0 };
-        ee_sim::units::player_save::ee_units_player_save(
-            std::ptr::from_mut(&mut c).cast(),
-            save_op,
-            p as u64,
-            (major, minor),
-            ptr(file),
-        )
-    }
-
-    /// The load's and save's C++ parts: the file's primitives, the upgrades' load and save, the load's stand-in.
-    fn save_op(ctx: ee_sim::units::player_save::SaveCtx, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        // SAFETY: the context made above; the caller's record
-        let c = crate::gamecpp::records::at_head_mut::<SaveCtx>(ctx.as_ptr::<SaveCtx>() as P, 0);
-        if is_primitive(op) {
-            return ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(c.file), op, io);
-        }
-        let (major, minor) = (c.major as u32, c.minor as u32);
-        let i = io.i;
-        match op {
-            EE_UNITS_PLAYER_SAVE_X_DUMMY_DELETE => {
-                if c.dummy != 0 {
-                    destroy_upgrade(c.dummy as u64);
-                }
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE => save_upgrade(upgrade(c.player, index as usize), c.file),
-            EE_UNITS_PLAYER_SAVE_X_DUMMY_CLEAR => {
-                c.dummy = 0;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_X_DUMMY_NEW => {
-                let class = records::uc_at(index as usize);
-                c.dummy = create_upgrade(class as u64) as P;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_X_DUMMY_VERIFY => {
-                if c.dummy == 0 {
-                    verify(index as i64);
-                }
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_X_UPGRADE_LOAD => load_upgrade(upgrade(c.player, i as usize), c.file, major, minor),
-            EE_UNITS_PLAYER_SAVE_X_DUMMY_LOAD => load_upgrade(c.dummy, c.file, major, minor),
-            _ => {
-                verify(op as i64);
-                0
-            }
-        }
-    }
-
-    /// `ESVERIFY_AT(false, value)` (EEPlayer.cpp's).
-    fn verify(value: i64) {
-        ee_base::error::verify("C:\\EEX\\Empire Earth\\Player\\EEPlayer.cpp", value as u32, "false");
-    }
-
-    /// LoadUnit's and SaveUnit's parts (ee_units player_save.rs load_unit, save_unit; the base player's load
-    /// passes it: player_save_members.rs): the file's primitives, the units' making, load, kill and release.
-    ///
-    /// # Safety
-    /// `ctx` is a load's or save's context; `io` a live record.
-    #[allow(non_snake_case)]
-    pub fn EEPlayerUnitOperation(
-        ctx: ee_sim::units::player_save::SaveCtx,
-        op: i32,
-        _index: u32,
-        io: &mut EeUnitsPlayerSaveIo,
-    ) -> i32 {
-        // SAFETY: the caller's context
-        let c = crate::gamecpp::records::at_head_mut::<SaveCtx>(ctx.as_ptr::<SaveCtx>() as P, 0);
-        if is_primitive(op) {
-            return ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(c.file), op, io);
-        }
-        let it = io.i as P;
-        let kind = |u: P| records::rts(u).mObjectKind.mValue as i32;
-        match op {
-            EE_UNITS_PLAYER_SAVE_UNIT_SAVE => {
-                ee_units_unit_file(false, ptr(c.unit), kind(c.unit), c.major, c.minor, ptr(c.file)) as i32
-            }
-            EE_UNITS_PLAYER_SAVE_X_UNIT_CREATE => {
-                let class = records::uc_at(io.i as u64 as usize);
-                let off = (-10000i32 as u32) as f32 + 0.5;
-                let far = -10000i32 as u32;
-                let none = std::ptr::null_mut();
-                io.i = ee_units_uc_create_at(ptr(class), ptr(c.player), off, off, far, far, none, 3.1415927) as i64;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_X_UNIT_LOAD => {
-                ee_units_unit_file(true, ptr(it), kind(it), c.major, c.minor, ptr(c.file)) as i32
-            }
-            EE_UNITS_PLAYER_SAVE_X_UNIT_KILL => {
-                crate::rts::units::ffi::ee_rts_player_kill_unit(ptr(c.player), ptr(it), true);
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_X_COMPLEX_NEW => {
-                let none = std::ptr::null_mut();
-                io.i = ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, none, std::ptr::null(), 0, 0, 0.0, 0.0, 0.0);
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_X_UNIT_NEW => {
-                io.i = crate::gamecpp::unit_objs::unit_new() as i64;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_X_UNIT_REPAIR => {
-                ee_units_unit_call(EE_UNITS_VC_REPAIR_POINTERS, ptr(it), c.major as i64, c.minor as i64, 0, 0);
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_X_UNIT_CLEAR => {
-                ee_units_unit_call(EE_UNITS_VC_CLEAR, ptr(it), 0, 0, 0, 0);
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_X_UNIT_RELEASE => {
-                ee_sim::units::unit_calls::shims::dereference(it);
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_X_SAVED_TYPE => {
-                records::try_with_unit_class(c.unit, |class| class.fields.mUnitType as i32).expect("saved unit class")
-            }
-            EE_UNITS_PLAYER_SAVE_X_SAVED_COMPLEX => records::un(c.unit).mComplexUnit.is_some() as i32,
-            _ => 0,
-        }
-    }
-
-    /// `RTSPlayer::SaveUnit`'s save of one unit (rts units.rs save_units; was EEPlayer.cpp's ee_rtspcpp_save_unit).
-    pub fn save_unit(player: usize, unit: usize, major: u32, minor: u32, file: usize) -> i32 {
-        let mut c = SaveCtx { player, file, major, minor, unit, dummy: 0 };
-        // SAFETY: the live player, its unit and the open file
-        {
-            ee_sim::units::player_save::ee_units_player_unit(
-                std::ptr::from_mut(&mut c).cast(),
-                EEPlayerUnitOperation,
-                ptr(player),
-                true,
-                major as u32,
-                minor as u32,
-            ) as i32
-        }
     }
 }

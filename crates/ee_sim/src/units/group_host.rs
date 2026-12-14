@@ -325,15 +325,26 @@ impl GroupHost for GameGroups {
         taken
     }
     fn clear_area_outlines(&mut self) {
-        (crate::host::game().ee_gamecpp_map_clear_runs)(crate::units::host_fwd::world_map() as usize as *mut _);
+        crate::units::rec::MapSource::Active(0).edit(|m| m.tile_runs.clear());
     }
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
-        // (left, right, top, bottom) as `U2DRectangle<long>` holds them: bottom, left, right, top
-        let areas: Vec<[i32; 4]> = areas.iter().map(|a| [a[3] as i32, a[0] as i32, a[1] as i32, a[2] as i32]).collect();
-        (crate::host::game().ee_gamecpp_map_area_outlines)(&areas, continents);
+        // Resolve the RTS map once. The continent lookup may re-enter the world,
+        // so detach the output buffer until the last edge has been visited.
+        let map = crate::units::rec::MapSource::terrain(0);
+        let Some((space, mut runs)) = map.edit(|m| (m.terrain.is_space_map(), std::mem::take(&mut m.tile_runs))) else {
+            return;
+        };
+        crate::terrain::raise::selection_runs(
+            areas,
+            continents,
+            space,
+            &mut |x, y| crate::astar::world_view::registered().region_id(x, y, 4),
+            &mut runs,
+        );
+        map.edit(|m| m.tile_runs = runs);
     }
     fn area_effect_radius(&mut self, template: i64) -> f32 {
-        (crate::host::game().ee_screens_aem_template_radius)(template as u32)
+        crate::world::game_hooks::area_records().template_radius(template as u32)
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
         with_player(player, |p| crate::units::player_units::player_unit_handles(p, false)).unwrap_or_default()
@@ -349,7 +360,7 @@ impl GroupHost for GameGroups {
 
 impl crate::units::selection::SelectionHost for GameGroups {
     fn player_unit(&mut self, player: u64, id: i64) -> u64 {
-        (crate::host::game().ee_rts_player_unit)(player as usize as *mut c_void, id as u32) as usize as u64
+        crate::units::player_units::player_unit(player, id as u32)
     }
     fn selectable(&mut self, unit: u64) -> bool {
         crate::units::uck_dispatch::game::run_dispatch(
@@ -794,7 +805,10 @@ pub fn ee_units_groups_load_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) ->
         Err(e) => e as i32,
         Ok(lists) => {
             // at the first tick (the units are back), before the graph searches are resolved (EEAfterLoadLast)
-            crate::world::game_hooks::after_load(Box::new(move || go::restore_all(&mut GameGroups, &mut { lists })));
+            crate::world::game_hooks::after_load(
+                crate::world::game_hooks::LoadPhase::Restore,
+                Box::new(move || go::restore_all(&mut GameGroups, &mut { lists })),
+            );
             0
         }
     }

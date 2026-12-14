@@ -169,9 +169,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                 crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world);
             }
             // `gWorld.mMap->PlaceUnitOnGround(unit)` (a0 the unit)
-            EE_SCENARIO_WC_PLACE_ON_GROUND => super::map::ee_gamecpp_map_place_on_ground(
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-            ),
+            EE_SCENARIO_WC_PLACE_ON_GROUND => ee_sim::units::cu_more::game::place_unit_on_ground(a[0] as u64),
             EE_SCENARIO_WX_MINIMAP_REDRAW => super::minimap::ee_gamecpp_minimap_redraw(),
             EE_SCENARIO_WX_CIV_BLINK => {
                 crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true);

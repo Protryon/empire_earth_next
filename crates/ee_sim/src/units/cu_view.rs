@@ -200,7 +200,9 @@ fn disabled_unprotected(u: U) -> bool {
 pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
     let ux = x as i32 as u32 as u64 as i64;
     let uy = y as i32 as u32 as u64 as i64;
-    crate::units::host_fwd::with_map(|m| m.tile(ux, uy).map_or(0, |tile| tile.as_handle() as i64)).unwrap_or(0)
+    crate::units::rec::MapSource::Active(0)
+        .read(|m| m.tile(ux, uy).map_or(0, |tile| tile.as_handle() as i64))
+        .unwrap_or(0)
 }
 
 /// `gPhysics->mGameTime` (the physics' `long`)
@@ -228,7 +230,14 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         Projectile,
         BuildQueueIndex,
     }
-    let read = match (Statement { op, unit, a, b, c }).decode() {
+    let access = if op == EE_UNITS_CU_AFFECTING_KEEP_STRONGEST {
+        use crate::units::cu_records::{Change, Field};
+        let kept = crate::world::game_hooks::area_records().replace_affecting(unit);
+        Some(Access::Write(unit, Change::Field(Field::ReplaceAffecting(kept))))
+    } else {
+        (Statement { op, unit, a, b, c }).decode()
+    };
+    let read = match access {
         Some(Access::Write(handle, change)) => {
             return Some(crate::world::game_hooks::with_world_mut(|w| change.apply(w, handle)));
         }
@@ -2290,6 +2299,10 @@ pub(crate) fn dop_view(
                     RecordEdit::Unit(UnitEdit::TurretAngle(b as usize, f32::from_bits(c as u32)))
                 }
                 EE_UNITS_DOP_SET_WEAPON_TAG_POINT => RecordEdit::Unit(UnitEdit::WeaponTag(b as i32 as u32)),
+                EE_UNITS_DOP_AREA_EFFECTS_CLEAR => {
+                    crate::tech::area_records::release_list(unit, crate::tech::area_effect::UnitEffectList::Generated);
+                    RecordEdit::Unit(UnitEdit::ClearReleasedEffects)
+                }
                 EE_UNITS_DOP_SET_NUM_AREA_EFFECTS => RecordEdit::Unit(UnitEdit::AreaEffects(b as u32)),
                 EE_UNITS_DOP_SET_ROTTING_AWAY_TIME => RecordEdit::Unit(UnitEdit::RottingTime(b as i32)),
                 EE_UNITS_DOP_SET_RESOURCE_AMOUNT => RecordEdit::Unit(UnitEdit::Resource(b as i32)),

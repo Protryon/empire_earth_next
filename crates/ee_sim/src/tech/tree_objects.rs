@@ -138,6 +138,67 @@ pub fn world_player(i: i64) -> usize {
     usize::try_from(i).ok().and_then(|i| w?.player(i)).map_or(0, |p| p.handle() as usize)
 }
 
+/// An explicitly assigned player can be staged outside the installed roster.
+pub fn tree_player(tree: usize) -> usize {
+    let (player, index) = with_tree(tree, |tree| (tree.mPlayer.raw(), tree.mPlayerIndex));
+    if player != 0 {
+        player as usize
+    } else {
+        world_player(i64::from(index))
+    }
+}
+
+/// Epochs use the owner’s research speed. Ordinary nodes use their recorded time.
+pub fn build_time(node: TechNodeId) -> i32 {
+    let (time, epoch_tree) = store::with(|s| {
+        let time = s.node_data(node).expect("a loaded tech node's data").fields.mBuildTime;
+        let n = s.node(node).expect("a live tech node");
+        (time, n.is_epoch().then(|| tree_raw(n.fields.mTree)))
+    });
+    let Some(tree) = epoch_tree else { return time };
+    let human = i32::from(
+        crate::units::player_kind::kind_of(tree_player(tree) as u64)
+            == crate::units::player_kind::EeUnitsPlayerKindTag::Human,
+    );
+    let result = crate::tech::tree::epoch_build_time(human, time);
+    crate::tech::nodes_capture::ee_tech_capture_node_walk(6, None, None, None, human, time, result);
+    result
+}
+
+/// Swap each affected unit class before replacing the node's own button.
+/// A player operation may re-enter the store, so retain only the class list.
+#[cfg(not(test))]
+pub(crate) fn set_button(node: TechNodeId, button: u32) {
+    use crate::units::player_body::{game::run_body, EE_UNITS_PLAYER_DO_SWAP_BUTTONS};
+    let classes = with_node_data(node, |d| d.unit_classes().to_vec()).unwrap_or_default();
+    for class in classes {
+        let player = tree_player(tree_raw(with_node(node, |n| n.mTree)));
+        let new = ee_data::db_tables::buttons().at(button as usize);
+        let old = with_node(node, |n| n.mButton.raw());
+        run_body(player as u64, EE_UNITS_PLAYER_DO_SWAP_BUTTONS, (old as u64, i64::from(class), new as i64), 0.0);
+    }
+    let new = ee_data::db_tables::buttons().at(button as usize);
+    with_node_mut(node, |n| n.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new as usize));
+}
+
+/// Release the epoch's recorded classes before the node's own media. Keep the
+/// list populated until callbacks have finished, as in the original epoch walk.
+#[cfg(not(test))]
+pub fn unload_media(node: TechNodeId, player: usize) {
+    let loaded = store::with(|s| s.lists(node).map(|l| l.loaded.clone()));
+    if let Some(classes) = loaded {
+        for class in classes {
+            crate::units::host_fwd::player_class_media(
+                player as u64,
+                class,
+                crate::units::upgrade_media::Request::Unload,
+            );
+        }
+        store::with_mut(|s| s.lists_mut(node).expect("an epoch's lists").loaded.clear());
+    }
+    walk_node(node, crate::tech::nodes::EeTechNodeOp::Media, 0, false, player);
+}
+
 /// The tree's walks' host (`&EETechHost`, registered via `game_hooks`).
 fn host() -> Option<crate::tech::nodes::EeTechHostFn> {
     crate::world::game_hooks::tech_host()

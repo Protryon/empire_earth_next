@@ -8,7 +8,7 @@
 use crate::scenario::ai_store::EE_SCENARIO_WK_AI_NEXT_ATTACK_NOW;
 use crate::scenario::ca_compose::EE_SCENARIO_WK_PLAYER;
 use crate::scenario::effect_text::{EE_SCENARIO_WY_CU_KILL_UNIT, EE_SCENARIO_WY_EFFECT_FIELDS};
-use crate::scenario::object_reads::{EE_SCENARIO_WZ_TILE_Y, EE_SCENARIO_WZ_UNIT};
+use crate::scenario::object_reads::{EE_SCENARIO_WZ_UNIT, EE_SCENARIO_WZ_UNIT_SCALE};
 use crate::scenario::read_compose::{EE_SCENARIO_RX_EFFECT_COPY, EE_SCENARIO_RX_TECH_NODE};
 use crate::scenario::unit_change::{EE_SCENARIO_WORLD_CU_RANDOM, EE_SCENARIO_WORLD_CU_SET};
 use crate::scenario::world_compose::{EE_SCENARIO_WC_CLASS, EE_SCENARIO_WC_SOUND_PLAY, EE_SCENARIO_WX_DETACH};
@@ -28,15 +28,15 @@ pub const EE_SCENARIO_WORLD_RUN_SET_UNITS: u32 = 3004;
 /// The C++ host of a world operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EeScenarioWorldRoute {
-    /// `ee_scenariocpp_world_cu`: EEChangeUnit's calls on the context's unit (no effect run).
+    /// EEChangeUnit's calls on the context's unit (no effect run).
     ChangeUnit,
-    /// `ee_scenariocpp_world_class`: a class attribute's and Set AI Variable's calls (ca_compose.rs, ai_store.rs).
+    /// A class attribute's and Set AI Variable's calls (ca_compose.rs, ai_store.rs).
     Class,
     /// Simulation-only read statements (read_compose.rs), with zero for an unsupported query.
     Read,
     /// `ee_scenariocpp_world_y`: the effect run's texts (effect_text.rs).
     Text,
-    /// `ee_scenariocpp_world_object`: the object reads (object_reads.rs).
+    /// Simulation object reads (object_reads.rs).
     Object,
     /// `ee_scenariocpp_world_create`: Create Units' unit (world_compose.rs create_unit, on Create Units' run).
     Create,
@@ -57,7 +57,7 @@ pub(crate) fn route(op: u32) -> EeScenarioWorldRoute {
         R::Read
     } else if (EE_SCENARIO_WY_EFFECT_FIELDS..=EE_SCENARIO_WY_CU_KILL_UNIT).contains(&op) {
         R::Text
-    } else if (EE_SCENARIO_WZ_UNIT..=EE_SCENARIO_WZ_TILE_Y).contains(&op) {
+    } else if (EE_SCENARIO_WZ_UNIT..=EE_SCENARIO_WZ_UNIT_SCALE).contains(&op) {
         R::Object
     } else if (EE_SCENARIO_WC_CLASS..=EE_SCENARIO_WC_SOUND_PLAY).contains(&op) {
         R::Create
@@ -103,13 +103,13 @@ mod tests {
         assert_eq!(route(EE_SCENARIO_WY_EFFECT_FIELDS), R::Text);
         assert_eq!(route(EE_SCENARIO_WY_CU_KILL_UNIT), R::Text);
         assert_eq!(route(EE_SCENARIO_WZ_UNIT), R::Object);
-        assert_eq!(route(EE_SCENARIO_WZ_TILE_Y), R::Object);
+        assert_eq!(route(EE_SCENARIO_WZ_UNIT_SCALE), R::Object);
         assert_eq!(route(EE_SCENARIO_WC_CLASS), R::Create);
         assert_eq!(route(EE_SCENARIO_WC_SOUND_PLAY), R::Create);
         assert_eq!(route(EE_SCENARIO_WX_DETACH), R::Atom);
         // the gaps between the named ranges above 400 were the atoms' in the C++ (`inOp >= WX_DETACH`)
         assert_eq!(route(EE_SCENARIO_WC_SOUND_PLAY + 1), R::Atom);
-        assert_eq!(route(EE_SCENARIO_WZ_TILE_Y + 1), R::Atom);
+        assert_eq!(route(EE_SCENARIO_WZ_UNIT_SCALE + 1), R::Atom);
         assert_eq!(route(EE_SCENARIO_WORLD_RUN_NEW), R::Run);
         assert_eq!(route(EE_SCENARIO_WORLD_RUN_SET_UNITS), R::Run);
     }

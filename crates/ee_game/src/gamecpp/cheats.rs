@@ -56,7 +56,7 @@ fn each_unit(pl: P, mut body: impl FnMut(P)) {
 /// `RTSPlayer::KillUnit(unit, false)`.
 fn player_kill_unit(pl: P, u: P) {
     #[cfg(not(test))]
-    crate::rts::units::ffi::ee_rts_player_kill_unit(pl as *mut c_void, u as *mut c_void, false);
+    ee_sim::units::player_units::kill_unit(pl as u64, u as u64, false);
     #[cfg(test)]
     let _ = (pl, u);
 }

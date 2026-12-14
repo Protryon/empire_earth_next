@@ -68,11 +68,6 @@ pub(crate) fn civh_variant_factor(kind: i64) -> f32 {
     0.0
 }
 
-/// `civh_variant_factor` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
-pub fn ee_screenscpp_civh_variant_factor(kind: i64) -> f32 {
-    civh_variant_factor(kind)
-}
-
 /// `unit->SightOnHere()`.
 pub(crate) fn civh_sight_on(unit: usize) {
     // (units round 19: the unit's call by kind, ee_sim units unit_calls.rs)
@@ -276,18 +271,6 @@ pub(crate) fn civl_close(s: usize) {
 /// `delete spec` (EEScreens.cpp's spec_delete).
 pub(crate) fn civl_delete(s: usize) {
     Ffi.spec_delete(s);
-}
-
-/// `civl_open` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
-pub fn ee_screenscpp_civl_open(s: usize) -> i32 {
-    civl_open(s)
-}
-
-/// Scenario effects use the caller's fallback if obtaining the file length fails.
-pub fn ee_screenscpp_civl_length(s: usize, fallback: u32) -> u32 {
-    let mut length = fallback;
-    civl_length(s, EeScreensShimULongOut::of(&mut length));
-    length
 }
 
 // ---- the builder's file list's search path (civ_host.rs): a C++ path and spec of the builder's

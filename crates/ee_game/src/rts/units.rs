@@ -1,8 +1,7 @@
 //! `RTSUnit`'s and `RTSPlayer`'s list bodies (LLE round 8, from `src/RTS Engine/Units/RTSUnit.cpp` and
 //! `src/RTS Engine/Player/RTSPlayer.cpp`): a unit's two lists (its owner's, through `mNext`/`mPrevious`, and the
 //! x-sorted tile chain, through its `RTSUnitLink` whose head may be an `RTSDummyUnit`), its life cycle's resets and
-//! frees, and the player's unit list, its 128 id buckets, its pending and killed units, its checksum and its units'
-//! save order. Simulation code: the oracle's seeds and the saves run every one of them.
+//! frees, and the player's unit list, its 128 id buckets and removal of killed units.
 //!
 //! The classes stay C++ (`ee/RTSUnit.h`, `ee/EEPlayer.h`); their plain members are the ee_sim records the classes
 //! derive from (`EeUnitsRtsUnitFields`, `EeUnitsRtsPlayerFields`), read and written in place; the pointers, the
@@ -29,20 +28,13 @@ ee_base::cpp_shims! {
     fn unit_reference(unit: usize) = ee_sim::units::unit_calls::shims::reference;
     fn unit_dereference(unit: usize) = ee_sim::units::unit_calls::shims::dereference;
     fn unit_invalidate(unit: usize) = ee_sim::units::unit_calls::shims::invalidate;
-    fn unit_repair_pointers(unit: usize, first: u32, second: u32) = ee_sim::units::unit_calls::shims::repair_pointers;
     fn register(unit: usize) = registry::register;
     fn store_insert(unit: usize, id: u32, player: usize) = ffi::player_calls::store_insert;
     // a player
     fn buckets(player: usize) -> *mut EeRtsUnitBucket = ee_sim::units::player_objects::buckets_of;
-    fn add_unit_virtual(player: usize, unit: usize, keep_id: bool) = ffi::player_calls::add_unit;
-    fn release_pending_virtual(player: usize) = ffi::player_calls::release_pending;
     fn removing_unit(player: usize, unit: usize) = ffi::player_calls::removing_unit;
     fn unit_removed(player: usize, unit: usize) = ffi::player_calls::unit_removed;
     fn removals_done(player: usize) = ffi::player_calls::removals_done;
-    fn save_unit(player: usize, unit: usize, major: u32, minor: u32, file: usize) -> i32 = crate::gamecpp::player_hosts::save_unit;
-    fn name_checksum(player: usize, checksum: usize) = ffi::player_calls::name_checksum;
-    fn checksum_add(checksum: usize, name: &CStr, value: u32) = ffi::player_calls::checksum_add;
-    fn write_ulong(file: usize, value: u32) -> i32 = crate::rts::physics::rust::write_ulong;
 }
 
 /// `RTSRegisterUnit` and `RTSUnregisterUnit` of a unit (units round 21: were EEComplexUnit.cpp's shims)
@@ -84,13 +76,6 @@ pub trait UnitsCpp: UnitsCppShims {
     fn unit_handle_of(&self, id: Option<ee_sim::ids::UnitId>) -> usize {
         crate::gamecpp::records::unit_handle_opt(id)
     }
-    /// A bucket is a bounded run in the owner's linked list, not a registry lookup.
-    fn find_bucket_unit(&mut self, bucket: EeRtsUnitBucket, wanted: u32) -> usize {
-        if bucket.count == 0 {
-            return 0;
-        }
-        crate::gamecpp::records::with_units(|units| find_bucket_unit(units, bucket, wanted))
-    }
     /// Reads the unit's owned tile-chain link (`Unit::tile_node`).
     fn unit_tile_link(&mut self, unit: usize) -> Option<RtsUnitLink> {
         crate::gamecpp::records::with_unit(unit, |u| u.tile_node)
@@ -127,11 +112,11 @@ pub trait PlayerRecords {
     fn set_first_unit(&mut self, player: usize, unit: usize);
     fn last_unit(&mut self, player: usize) -> usize;
     fn set_last_unit(&mut self, player: usize, unit: usize);
-    /// the player's pending or killed units (`EE_UNITS_LISTS_PENDING`, `_KILLED`: its Rust lists, `mLists`)
+    /// The player's queued removals.
     fn with_unit_list<R>(&mut self, player: usize, list: u32, f: impl FnOnce(&mut Vec<u64>) -> R) -> R;
 }
 
-use ee_sim::units::player_lists::{EE_UNITS_LISTS_KILLED as KILLED, EE_UNITS_LISTS_PENDING as PENDING};
+use ee_sim::units::player_lists::EE_UNITS_LISTS_KILLED as KILLED;
 
 fn list_len<C: PlayerRecords>(c: &mut C, player: usize, list: u32) -> usize {
     c.with_unit_list(player, list, |l| l.len())
@@ -547,30 +532,6 @@ pub fn player_reset<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize) {
     });
 }
 
-/// `RTSPlayer::AddPendingUnits`: every pending unit added (a virtual), the list optionally released.
-pub fn add_pending_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, keep_id: bool, release: bool) {
-    let mut i = 0;
-    while i < list_len(c, player, PENDING) {
-        let u = list_at(c, player, PENDING, i);
-        c.add_unit_virtual(player, u, keep_id);
-        i += 1;
-    }
-    if release {
-        c.release_pending_virtual(player);
-    }
-}
-
-/// `RTSPlayer::ReleasePendingUnits`: every pending unit dereferenced, the list emptied.
-pub fn release_pending_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize) {
-    let mut i = 0;
-    while i < list_len(c, player, PENDING) {
-        let u = list_at(c, player, PENDING, i);
-        c.unit_dereference(u);
-        i += 1;
-    }
-    list_clear(c, player, PENDING);
-}
-
 /// `RTSPlayer::AddUnit`: a new id (the player's in the top byte, the next unique one below; its sight placed when
 /// it is linked) unless `keep_id`, then `InsertUnit`.
 pub fn add_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, unit: usize, keep_id: bool) {
@@ -665,93 +626,6 @@ pub fn remove_killed_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize
     list_clear(c, player, KILLED);
 }
 
-/// `RTSPlayer::GetChecksum`: the name's, then ("RTSPlayer-HashChecksum", 0) and ("RTSPlayer", id * 10 + units +
-/// next id).
-pub fn player_checksum<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, checksum: usize) {
-    let value = c.with_player_fields(player, |f| {
-        f.mPlayerID.wrapping_mul(10).wrapping_add(f.mUnitCount).wrapping_add(f.mNextUniqueID)
-    });
-    c.name_checksum(player, checksum);
-    c.checksum_add(checksum, c"RTSPlayer-HashChecksum", 0);
-    c.checksum_add(checksum, c"RTSPlayer", value);
-}
-
-/// `RTSPlayer::GetPendingUnit`: NULL past the end.
-pub fn pending_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, index: u32) -> usize {
-    if (index as usize) < list_len(c, player, PENDING) {
-        return list_at(c, player, PENDING, index as usize);
-    }
-    0
-}
-
-/// Resolve the head once, then follow generational links with no additional
-/// world accesses. The following bucket can be linked directly to this one.
-fn find_bucket_unit(units: &ee_sim::world::unit::Units, bucket: EeRtsUnitBucket, wanted: u32) -> usize {
-    let mut current = units.get_by_handle(bucket.first as u64);
-    for _ in 0..bucket.count {
-        let Some(unit) = current else { break };
-        if unit.rts.mUnitID == wanted {
-            return unit.as_handle() as usize;
-        }
-        current = unit.rts.mNext.and_then(|id| units.get(id));
-    }
-    0
-}
-
-/// `RTSPlayer::GetUnit`: by id through its bucket's chain.
-pub fn player_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, id: u32) -> usize {
-    let bucket = with_bucket_mut(c, player, id as usize, |b| *b);
-    c.find_bucket_unit(bucket, id)
-}
-
-/// `RTSPlayer::KillUnit`: queued for deletion once (or again when forced).
-pub fn kill_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, unit: usize, force: bool) {
-    let queued = c.with_unit_fields(unit, |uf| uf.mIsQueuedForDelete);
-    if !queued || force {
-        c.with_unit_fields_mut(unit, |uf| uf.mIsQueuedForDelete = true);
-        c.with_unit_list(player, KILLED, |l| l.push(unit as u64));
-    }
-}
-
-/// `RTSPlayer::RepairPointers`: every unit's.
-pub fn repair_pointers<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, first: u32, second: u32) -> i32 {
-    let mut unit = c.first_unit(player);
-    while unit != 0 {
-        c.unit_repair_pointers(unit, first, second);
-        unit = next_unit(c, unit);
-    }
-    0
-}
-
-/// `RTSPlayer::SaveUnits`: each bucket's count, then its units: the first, then from the chain's last back to
-/// the second (the original's order); the first error.
-pub fn save_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, major: u32, minor: u32, file: usize) -> i32 {
-    let mut result: i32 = 0;
-    for i in 0..0x80 {
-        let (count, mut unit) = with_bucket_mut(c, player, i, |b| (b.count, b.first));
-        result = c.write_ulong(file, count);
-        if result != 0 {
-            return result;
-        }
-        if unit != 0 {
-            result = c.save_unit(player, unit, major, minor, file);
-            for _ in 0..count.wrapping_sub(1) {
-                unit = next_unit(c, unit);
-            }
-            let mut j: u32 = 0;
-            while j < count.wrapping_sub(1) && result == 0 {
-                result = c.save_unit(player, unit, major, minor, file);
-                unit = prev_unit(c, unit);
-                j += 1;
-            }
-            if result != 0 {
-                return result;
-            }
-        }
-    }
-    result
-}
-
 #[cfg(not(test))]
 pub(crate) mod ffi {
     use super::*;
@@ -759,7 +633,7 @@ pub(crate) mod ffi {
     use ee_base::shim::ShimFfi as Ffi;
 
     /// EEPlayer's members the player's bodies call (were EEPlayer.cpp's `ee_rtspcpp_*` shims over one-line members):
-    /// `AddUnit`, `ReleasePendingUnits`, `RemovingUnit`, `UnitRemoved`, `RemovalsDone`.
+    /// `RemovingUnit`, `UnitRemoved`, `RemovalsDone`.
     pub(crate) mod player_calls {
         use core::ffi::c_void;
         use ee_sim::units::player_rest::{
@@ -768,43 +642,6 @@ pub(crate) mod ffi {
 
         fn pv(player: usize) -> *mut c_void {
             player as *mut c_void
-        }
-
-        /// `ESChecksum`'s record (lle/LowLevelEngine.h: one pointer to it).
-        fn checksum_mut<'a>(checksum: usize) -> &'a mut ee_base::error::checksum::EeErrorChecksum {
-            // SAFETY: a live ESChecksum's one member
-            crate::gamecpp::records::at_head_mut::<ee_base::error::checksum::EeErrorChecksum>(
-                *crate::gamecpp::records::at_head_mut::<usize>(checksum as usize, 0),
-                0,
-            )
-        }
-
-        /// `player->mName.GetChecksum(*checksum)` (player/tech round 12: was EEPlayer.cpp's ee_rtspcpp_name_checksum).
-        pub fn name_checksum(player: usize, checksum: usize) {
-            let t = crate::gamecpp::records::world_read();
-            if let Some(p) = ee_sim::world::PlayerView::of(&t, player as u64) {
-                let w = &p.player().names.mName;
-                let text = (!w.is_null()).then(|| w.bytes());
-                let sum = w.checksum();
-                checksum_mut(checksum).add_wide(text, sum);
-            }
-        }
-
-        /// `checksum->AddChecksum(name, value)` (player/tech round 12: was EEPlayer.cpp's ee_rtspcpp_checksum_add).
-        pub fn checksum_add(checksum: usize, name: &core::ffi::CStr, value: u32) {
-            checksum_mut(checksum).add(name.to_bytes(), value);
-        }
-
-        /// `EEPlayerUnits(player, 0, unit, keep_id)`.
-        pub fn add_unit(player: usize, unit: usize, keep_id: bool) {
-            if let Some(refs) = ee_sim::units::player::refs_of(player as u64) {
-                ee_sim::units::player_units::ee_units_player_units(&refs, 0, unit as *mut c_void, keep_id, false);
-            }
-        }
-
-        /// `ee_rts_eeplayer_release_pending_units(player)`.
-        pub fn release_pending(player: usize) {
-            super::ee_rts_eeplayer_release_pending_units(pv(player));
         }
 
         pub fn removing_unit(player: usize, unit: usize) {
@@ -879,26 +716,6 @@ pub(crate) mod ffi {
         player_reset(&mut Ffi, player as usize)
     }
 
-    /// `EEPlayer::AddPendingUnits`: the pending groups appended to the running ones (the player's
-    /// `mGroupLists`: ee_sim group_obj.rs), then `RTSPlayer`'s.
-    ///
-    /// Note: drops the `PLAYER_GROUPS` write lock before calling `add_pending_units`, because
-    /// `add_pending_units` may re-enter `release_pending` on the same player.
-    pub fn ee_rts_eeplayer_add_pending_units(player: *mut c_void, keep_id: bool, release: bool) {
-        let _ = ee_sim::units::group_obj::with_player_groups_mut(player as u64, |groups| {
-            ee_sim::units::group_obj::ee_units_player_groups_do(groups, 0);
-        });
-        add_pending_units(&mut Ffi, player as usize, keep_id, release)
-    }
-
-    /// `EEPlayer::ReleasePendingUnits`: the pending groups cleared, then `RTSPlayer`'s.
-    pub fn ee_rts_eeplayer_release_pending_units(player: *mut c_void) {
-        let _ = ee_sim::units::group_obj::with_player_groups_mut(player as u64, |groups| {
-            ee_sim::units::group_obj::ee_units_player_groups_do(groups, 1);
-        });
-        release_pending_units(&mut Ffi, player as usize)
-    }
-
     /// `RTSPlayer::AddUnit`.
     pub fn ee_rts_player_add_unit(player: *mut c_void, unit: *mut c_void, keep_id: bool) {
         add_unit(&mut Ffi, player as usize, unit as usize, keep_id)
@@ -907,36 +724,6 @@ pub(crate) mod ffi {
     /// `RTSPlayer::RemoveKilledUnits`.
     pub fn ee_rts_player_remove_killed_units(player: *mut c_void) {
         remove_killed_units(&mut Ffi, player as usize)
-    }
-
-    /// `RTSPlayer::GetChecksum`.
-    pub fn ee_rts_player_checksum(player: *mut c_void, checksum: *mut c_void) {
-        player_checksum(&mut Ffi, player as usize, checksum as usize)
-    }
-
-    /// `RTSPlayer::GetPendingUnit`.
-    pub fn ee_rts_player_pending_unit(player: *mut c_void, index: u32) -> *mut c_void {
-        pending_unit(&mut Ffi, player as usize, index) as *mut c_void
-    }
-
-    /// `RTSPlayer::GetUnit`.
-    pub fn ee_rts_player_unit(player: *mut c_void, id: u32) -> *mut c_void {
-        player_unit(&mut Ffi, player as usize, id) as *mut c_void
-    }
-
-    /// `RTSPlayer::KillUnit`.
-    pub fn ee_rts_player_kill_unit(player: *mut c_void, unit: *mut c_void, force: bool) {
-        kill_unit(&mut Ffi, player as usize, unit as usize, force)
-    }
-
-    /// `RTSPlayer::RepairPointers`.
-    pub fn ee_rts_player_repair_pointers(player: *mut c_void, first: u32, second: u32) -> i32 {
-        repair_pointers(&mut Ffi, player as usize, first, second)
-    }
-
-    /// `RTSPlayer::SaveUnits`.
-    pub fn ee_rts_player_save_units(player: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
-        save_units(&mut Ffi, player as usize, major, minor, file as usize)
     }
 }
 
@@ -1016,7 +803,6 @@ mod tests {
         buckets: Vec<EeRtsUnitBucket>,
         first: Box<usize>,
         last: Box<usize>,
-        pending: Vec<u64>,
         killed: Vec<u64>,
         heads: BTreeMap<usize, Box<usize>>,
         log: RefCell<Vec<String>>,
@@ -1068,11 +854,8 @@ mod tests {
             *self.last = unit;
         }
         fn with_unit_list<R>(&mut self, _p: usize, list: u32, f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
-            if list == PENDING {
-                f(&mut self.pending)
-            } else {
-                f(&mut self.killed)
-            }
+            assert_eq!(list, KILLED);
+            f(&mut self.killed)
         }
     }
 
@@ -1082,16 +865,6 @@ mod tests {
         }
         fn with_unit_fields_mut<R>(&mut self, unit: usize, f: impl FnOnce(&mut EeUnitsRtsUnitFields) -> R) -> R {
             f(self.fields.get_mut(&unit).unwrap())
-        }
-        fn find_bucket_unit(&mut self, bucket: EeRtsUnitBucket, wanted: u32) -> usize {
-            let mut unit = bucket.first;
-            for _ in 0..bucket.count {
-                if self.fields[&unit].mUnitID == wanted {
-                    return unit;
-                }
-                unit = next_unit(self, unit);
-            }
-            0
         }
         fn unit_id_of(&self, unit: usize) -> Option<ee_sim::ids::UnitId> {
             (unit != 0).then(|| ee_sim::ids::UnitId::from_parts(unit as u32, 1))
@@ -1158,9 +931,6 @@ mod tests {
             self.note(format!("invalidate({unit})"));
             self.fields.get_mut(&unit).unwrap().mIsValid = false;
         }
-        fn unit_repair_pointers(&mut self, unit: usize, _f: u32, _s: u32) {
-            self.note(format!("repair({unit})"));
-        }
         fn register(&mut self, unit: usize) {
             self.note(format!("register({unit})"));
         }
@@ -1169,12 +939,6 @@ mod tests {
         }
         fn buckets(&mut self, _p: usize) -> *mut EeRtsUnitBucket {
             self.buckets.as_mut_ptr()
-        }
-        fn add_unit_virtual(&mut self, p: usize, unit: usize, keep: bool) {
-            add_unit(self, p, unit, keep);
-        }
-        fn release_pending_virtual(&mut self, p: usize) {
-            release_pending_units(self, p);
         }
         fn removing_unit(&mut self, _p: usize, unit: usize) {
             self.note(format!("removing({unit})"));
@@ -1185,40 +949,6 @@ mod tests {
         fn removals_done(&mut self, _p: usize) {
             self.note("removals_done".into());
         }
-        fn save_unit(&mut self, _p: usize, unit: usize, _a: u32, _b: u32, _f: usize) -> i32 {
-            self.note(format!("save({unit})"));
-            0
-        }
-        fn name_checksum(&mut self, _p: usize, _c: usize) {
-            self.note("name_checksum".into());
-        }
-        fn checksum_add(&mut self, _c: usize, name: &CStr, value: u32) {
-            self.note(format!("{}={value}", name.to_string_lossy()));
-        }
-        fn write_ulong(&mut self, _f: usize, value: u32) -> i32 {
-            if value != 0 {
-                self.note(format!("count({value})"));
-            }
-            0
-        }
-    }
-
-    #[test]
-    fn arena_bucket_stops_at_count_and_stale_next_id() {
-        use ee_sim::world::unit::{Unit, Units};
-        let mut units = Units::new();
-        let (first_id, first) = units.insert(Box::new(Unit::new(true)), false);
-        let (second_id, second) = units.insert(Box::new(Unit::new(true)), false);
-        let head = units.get_mut(first_id).unwrap();
-        head.rts.mNext = Some(second_id);
-        head.rts.mUnitID = 7;
-        units.get_mut(second_id).unwrap().rts.mUnitID = 135;
-        assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first as usize, count: 1 }, 135), 0);
-        assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first as usize, count: 2 }, 135), second as usize);
-        units.remove(second_id).unwrap();
-        let (replacement, _) = units.insert(Box::new(Unit::new(true)), false);
-        units.get_mut(replacement).unwrap().rts.mUnitID = 135;
-        assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first as usize, count: 2 }, 135), 0);
     }
 
     #[test]
@@ -1242,17 +972,8 @@ mod tests {
         assert_eq!(w.order(), [0x10, 0x12, 0x11]);
         assert_eq!(*w.last, 0x11);
         assert_eq!((w.buckets[0x7f].first, w.buckets[0x7f].count), (0x10, 2));
-        assert_eq!(player_unit(&mut w, 1, 0x0200_00ff), 0x12);
-        assert_eq!(player_unit(&mut w, 1, 0x0200_0080), 0x11);
-        assert_eq!(player_unit(&mut w, 1, 0x0200_0001), 0);
-        // save: bucket 0 (one unit), bucket 0x7f: the first, then the chain's last back to the second
-        w.log.borrow_mut().clear();
-        assert_eq!(save_units(&mut w, 1, 0, 0, 9), 0);
-        assert_eq!(w.log.borrow().join(" "), "count(1) save(17) count(2) save(16) save(18)");
-        // kill the middle one
-        kill_unit(&mut w, 1, 0x12, false);
-        kill_unit(&mut w, 1, 0x12, false);
-        assert_eq!(w.killed, [0x12]);
+        // Queueing (including duplicate/forced kills) is covered in ee_sim::units::player_units.
+        w.killed.push(0x12);
         w.player.mSaveVisMap = true;
         w.log.borrow_mut().clear();
         remove_killed_units(&mut w, 1);
@@ -1263,10 +984,6 @@ mod tests {
             w.log.borrow().join(" "),
             "removing(18) store_remove(18) removed(18) invalidate(18) dereference(18) removals_done"
         );
-        // checksum: 2 * 10 + 2 + 0x81
-        w.log.borrow_mut().clear();
-        player_checksum(&mut w, 1, 5);
-        assert_eq!(w.log.borrow().join(" "), "name_checksum RTSPlayer-HashChecksum=0 RTSPlayer=151");
     }
 
     #[test]

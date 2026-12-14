@@ -48,10 +48,7 @@ fn computer(p: &PlayerView<'_>) -> u64 {
 
 /// `Update` (the physics tick): the game log's tick, the sim hash, the micro step, then the computer player whose
 /// turn it is.
-pub fn ee_ai_update() {
-    let time = now();
-    (crate::host::game().ee_game_log_tick)(time);
-    let log = (crate::host::game().ee_game_log_on)();
+pub fn ee_ai_update(time: u32, log: bool) {
     let (count, session) = crate::ai::ai_world(|w| (w.ai_schedule.players.len(), w.ai_session.clone()));
     if log {
         crate::ai::personality::set_trace_on(&session);

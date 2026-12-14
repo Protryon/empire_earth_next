@@ -1124,26 +1124,6 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
         rest::EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA => {
             crate::units::host_fwd::player_class_media(player, b as i32, upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD)
         }
-        rest::EE_UNITS_PLAYER_BODY_DUMP_HEADER => {
-            let name = crate::units::player_objects::player_name(player);
-            let id =
-                crate::units::player::with_player(player, crate::world::Player::raw_id).expect("live player") as i32;
-            let head = format!("Media Information For Player {id}, The Players Name is ");
-            (crate::host::game().player_dump_text)(a, &[head.as_bytes(), &name, b"\n\n"].concat());
-        }
-        rest::EE_UNITS_PLAYER_BODY_DUMP_COUNT => {
-            let line = crate::world::unit_class_upgrade::with_upgrade_class(b as u64, |up, class| {
-                let count = up.fields.mMediaCount;
-                if count <= 0 {
-                    return None;
-                }
-                Some(format!("\t{} has a media count of {count}\n", class?.name_str()))
-            })
-            .flatten();
-            if let Some(line) = line {
-                (crate::host::game().player_dump_text)(a, line.as_bytes());
-            }
-        }
         EE_UNITS_PLAYER_BODY_EXECUTE => (crate::host::game().execute_player_message)(a as usize),
         EE_UNITS_PLAYER_BODY_EFFECT => return (crate::host::game().player_effect_media)(b as u32) as i64,
         EE_UNITS_PLAYER_BODY_MEDIA_LOAD | EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD => {
@@ -1151,10 +1131,7 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
         }
         EE_UNITS_PLAYER_BODY_HOT_KEY_REMOVE => (crate::host::game().dock_shortcut)(None),
         EE_UNITS_PLAYER_BODY_HOT_KEY_ADD => (crate::host::game().dock_shortcut)(Some(b as i32)),
-        rest::EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW => return (crate::host::game().new_tech_file)() as i64,
-        rest::EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE => (crate::host::game().delete_tech_file)(a as usize),
         rest::EE_UNITS_PLAYER_BODY_SHARE_REMOVE => (crate::host::game().remove_share_bonus)(),
-        rest::EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND => (crate::host::game().rewind_tech_file)(a as usize),
         _ => {
             // SAFETY: each body passes its operation's live records.
             return unsafe { crate::units::player_native::body(op, player, a, b, c) }

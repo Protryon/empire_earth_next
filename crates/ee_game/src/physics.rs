@@ -172,10 +172,9 @@ mod sys {
     // the engine's part (rts physics.rs: the original's RTSPhysics bodies)
     pub use crate::rts::physics::{physics_handle_message, physics_load, physics_save, physics_set_speed};
     // the game's Rust the C++ cases called (not built in the tests)
-    pub use crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units;
     pub use crate::screens::area_effect_ffi::ee_screens_aem_tick;
-    pub use crate::screens::civ_manager_ffi::ee_screens_civm_has_power;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
+    pub use ee_sim::units::player_civ::has_power as ee_screens_civm_has_power;
     // ee_sim's bodies the C++ cases called (their modules are the crate's own), the C runtime's generator
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
@@ -330,10 +329,7 @@ mod sys {
     pub fn update_after_ai(_: u64) {
         panic!("no world in the tests")
     }
-    pub fn ee_rts_eeplayer_add_pending_units(_: *mut core::ffi::c_void, _: bool, _: bool) {
-        panic!("no world in the tests")
-    }
-    pub fn ee_screens_aem_tick(_: usize, _: f32) {
+    pub fn ee_screens_aem_tick(_: f32) {
         panic!("no world in the tests")
     }
     pub fn ee_screens_civm_has_power(_: usize, _: i32) -> bool {
@@ -378,7 +374,7 @@ fn unit_call(what: i32, unit: P, a: i64, b: i64) -> i64 {
     sys::ee_units_unit_call(what, unit as *mut c_void, a, b, 0, 0)
 }
 
-/// `gWorld.mScenarioManager`'s `Update` or `ShowDialogMessage` (`EE_SCENARIO_MN_*`)
+/// `gWorld.mScenarioManager`'s `ShowDialogMessage` (`EE_SCENARIO_MN_*`)
 fn scenario_manager_op(op: u32) {
     let m = crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void;
     sys::ee_scenario_en_manager(m, op)
@@ -472,35 +468,12 @@ fn world() -> P {
 
 /// `f` over the world's view (the physics thread holds the world).
 fn view<R>(f: impl FnOnce(&WorldView<'_>) -> R) -> R {
-    // SAFETY: the physics thread's reads of the world it runs, as the C++ cases made them
+    with_view(|_, w| f(&w))
+}
+
+fn with_view<R>(f: impl for<'t> FnOnce(&'t ee_sim::world::WorldRead, WorldView<'t>) -> R) -> R {
     let token = crate::gamecpp::records::world_read();
-    f(&WorldView::global(&token).expect("the world's layout"))
-}
-
-fn influence_rect([bottom, left, right, top]: [i32; 4], size: i32) -> Option<ee_sim::cp::influence::EeCpRect> {
-    (size > 0).then(|| ee_sim::cp::influence::EeCpRect {
-        left: left / size,
-        top: top / size,
-        right: right / size,
-        bottom: bottom / size,
-    })
-}
-
-/// Read the AI search rectangle and its region scale under one physics world borrow.
-pub(crate) fn sum_others_influence(player: u32, area: [i32; 4]) -> i64 {
-    view(|world| {
-        let Some((table, size)) = world.influence_table() else { return 0 };
-        influence_rect(area, size).map_or(0, |rect| i64::from(table.sum_others_value(player, rect)))
-    })
-}
-
-#[test]
-fn influence_regions_use_search_order_and_signed_truncation() {
-    let area = [31, -7, 20, 4];
-    let rect = influence_rect(area, 4).unwrap();
-    assert_eq!([rect.left, rect.top, rect.right, rect.bottom], [-1, 1, 5, 7]);
-    assert!(influence_rect(area, 0).is_none());
-    assert!(influence_rect(area, -1).is_none());
+    f(&token, WorldView::global(&token).expect("the world's layout"))
 }
 
 /// `gWorld.mNumPlayers`.
@@ -704,16 +677,16 @@ pub fn ee_physics_after_load_call(last: bool, run: extern "C" fn(usize), data: u
     queue_fixup(last, Fixup::Cpp(run, data));
 }
 
-/// Queues a Rust fixup (ee_sim's `game_hooks::after_load`: EEAfterLoad's list).
+/// Queues a game fixup on EEAfterLoad’s list.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn after_load_rust(fixup: Box<dyn FnOnce() + Send>) {
     queue_fixup(false, Fixup::Rust(fixup));
 }
 
-/// Queues a Rust fixup to run after every owner's fixups (`EEAfterLoadLast`).
+/// Queues a simulation fixup in its original first-tick phase.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn after_load_rust_last(fixup: Box<dyn FnOnce() + Send>) {
-    queue_fixup(true, Fixup::Rust(fixup));
+pub(crate) fn after_load_sim(phase: ee_sim::world::game_hooks::LoadPhase, fixup: Box<dyn FnOnce() + Send>) {
+    queue_fixup(phase == ee_sim::world::game_hooks::LoadPhase::Resolve, Fixup::Rust(fixup));
 }
 
 /// Queues a Rust fixup receiving `&mut World` (ee_sim's `game_hooks::after_load_world`: EEAfterLoad's list).
@@ -965,7 +938,7 @@ fn flush_world(p: P) {
         let player = player_at(i);
         if player != 0 {
             // `AddPendingUnits(false, true)`
-            sys::ee_rts_eeplayer_add_pending_units(player as *mut c_void, false, true);
+            ee_sim::units::player_units::add_pending_units(player as u64, false, true);
         }
     }
     crate::gamecpp::world::ee_gamecpp_world_queue_born();
@@ -1095,7 +1068,9 @@ fn dump_out_of_synch(p: P, flags: u32) {
     }
     let mut unit = crate::gamecpp::records::world_units_first();
     while unit != 0 {
-        if let Some(text) = ee_sim::units::cu_dump::game::unit_dump(unit as u64) {
+        if let Some(text) =
+            ee_sim::units::cu_dump::game::unit_dump(unit as u64, crate::gamecpp::unit_ai_host::goal_dump)
+        {
             put(file, &text);
         }
         unit = hp(O::UnitNext, unit, &[]);
@@ -1313,14 +1288,12 @@ fn idle(p: P) {
 }
 
 /// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
-/// 1), every player updated, then each stepped unit stepped (last first); the stepped units' count.
-fn update_units() -> u32 {
+/// 1), every player updated, then each stepped unit stepped (last first).
+fn update_units() {
     let players = num_players() as u32;
     let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
-    let count = crate::sim_world::with_world_mut(ee_sim::units::tick::begin_unit_tick);
+    crate::sim_world::with_world_mut(|world| ee_sim::units::tick::begin_unit_tick(world, detection_unit));
     ee_sim::units::tick::run_ordered_units(
-        count,
-        &mut |value| crate::gamecpp::globals::set!(gCollisionPeriod, value as u32),
         &mut |index| {
             let player = player_at(i64::from(index));
             if player != 0 {
@@ -1335,12 +1308,10 @@ fn update_units() -> u32 {
             ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
         },
         players,
-        detection_unit,
     );
     crate::gamecpp::globals::set!(gPhysicsSteppingUnit, std::ptr::null_mut());
     // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)
     ee_sim::units::notes::ee_units_note_step_commit(ticks_done().unwrap_or(0) as u32);
-    count
 }
 
 /// The live game's physics ticks done (`mNumTicksDone`; None without a physics object).
@@ -1349,15 +1320,14 @@ pub fn ticks_done() -> Option<u64> {
     (physics != 0).then(|| get!(physics, mNumTicksDone) as u64)
 }
 
-/// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
-/// effects, the units, the effects, the calamities, the AI, the scenario and the game over), then the timing averages
-/// and, on a server, the autosave clock.
+fn scenario_id() -> ee_sim::ids::ScenarioManagerId {
+    ee_sim::ids::ScenarioManagerId::from_raw(crate::gamecpp::records::g_fields().mScenarioManager as usize as u64)
+        .expect("live scenario manager")
+}
+
 /// Run `f` on `gWorld.mScenarioManager`'s fields in `ScenarioStore`.
 fn with_scenario<R>(f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R) -> R {
-    let mid =
-        ee_sim::ids::ScenarioManagerId::from_raw(crate::gamecpp::records::g_fields().mScenarioManager as usize as u64)
-            .expect("live scenario manager");
-    ee_sim::scenario::store::with_manager_mut(mid, |mgr| f(&mut mgr.fields)).expect("live scenario manager")
+    ee_sim::scenario::store::with_manager_mut(scenario_id(), |mgr| f(&mut mgr.fields)).expect("live scenario manager")
 }
 
 /// The world's live effect manager (its Rust object is the first member).
@@ -1365,6 +1335,9 @@ fn effect_manager() -> *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
     *crate::gamecpp::records::at_head_mut(crate::gamecpp::records::g_fields().mEffectManager as usize, 0)
 }
 
+/// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
+/// effects, the units, the effects, the calamities, the AI, the scenario and the game over), then the timing averages
+/// and, on a server, the autosave clock.
 fn tick(p: P) {
     if ee_sim::app::capture::ee_app_capture_active() {
         // TEST ONLY: the unit store equals the objects; the world views' check
@@ -1428,22 +1401,27 @@ fn tick(p: P) {
         crate::gamecpp::calamity_objects::calamity_manager(),
         get!(r, mTickTime),
     );
-    // SAFETY: on the physics thread, under the world (the AI's one computer player per interval)
-    ee_sim::ai::next_game::schedule::ee_ai_update();
+    // The log can open on this tick. Sample its state after advancing it.
+    let ai_time = get!(r, mGameTime) as u32;
+    crate::game_log::ee_game_log_tick(ai_time);
+    ee_sim::ai::next_game::schedule::ee_ai_update(ai_time, crate::game_log::ee_game_log_on());
     let mut result = 0;
     if (view(|w| w.in_cinematic()) as i64) == 0 {
         result = with_scenario(|s| s.mGameResult) as i64;
     }
-    scenario_manager_op(ee_sim::scenario::entry::EE_SCENARIO_MN_UPDATE);
+    #[cfg(not(test))]
+    {
+        let manager = scenario_id();
+        let difficulty = crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel);
+        ee_sim::scenario::entry::update_manager(manager, difficulty);
+    }
     let mut new_result =
         if (view(|w| w.in_cinematic()) as i64) != 0 { 0 } else { with_scenario(|s| s.mGameResult) as i64 };
     if new_result == 0 {
-        if (view(|w| w.in_cinematic()) as i64) == 0 {
-            new_result = ee_sim::units::game_over_host::ee_units_check_game_over(world() as u64) as i32 as i64;
-            if new_result != 0 {
-                with_scenario(|s| s.mGameResult = new_result as i32);
-                end_game(p, new_result == 1);
-            }
+        new_result = with_view(crate::gamecpp::game_over::result) as i32 as i64;
+        if new_result != 0 {
+            with_scenario(|s| s.mGameResult = new_result as i32);
+            end_game(p, new_result == 1);
         }
     } else if result == 0 {
         end_game(p, new_result == 1);
@@ -1753,10 +1731,7 @@ fn update_area_effects_clock(p: P) {
     let r = p;
     set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) + get!(r, mTickTime));
     if get!(r, mAreaEffectsClock) >= AREA_EFFECT_INTERVAL {
-        sys::ee_screens_aem_tick(
-            std::ptr::addr_of!(crate::gamecpp::global_objects::gAEManager) as usize,
-            AREA_EFFECT_INTERVAL,
-        );
+        sys::ee_screens_aem_tick(AREA_EFFECT_INTERVAL);
         set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) - AREA_EFFECT_INTERVAL);
     }
 }

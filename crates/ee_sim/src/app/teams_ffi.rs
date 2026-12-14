@@ -28,6 +28,22 @@ pub fn players(team: usize) -> Vec<u32> {
     with_teams_read(|w| players_in(w, team).to_vec())
 }
 
+/// Count the standing wonders of every player on a team in one snapshot.
+pub fn has_enough_wonders(team: usize) -> bool {
+    with_teams_read(|w| has_enough_wonders_in(w, team))
+}
+
+pub fn has_enough_wonders_in(w: &crate::World, team: usize) -> bool {
+    use crate::units::player_lists::{ee_units_lists_len, EE_UNITS_LISTS_WONDERS};
+    let Some(view) = crate::world::WorldView::from_world(w) else { return false };
+    let needed = view.wonders_to_win() as u32;
+    needed != 0
+        && players_in(w, team).iter().fold(0u32, |count, &id| {
+            let lists = view.player(id as usize).and_then(|p| p.player().lists.as_deref());
+            count.wrapping_add(lists.map_or(0, |l| ee_units_lists_len(l, EE_UNITS_LISTS_WONDERS) as u32))
+        }) >= needed
+}
+
 /// [`all`] operating directly on `world`.
 pub fn all_in(world: &crate::World) -> &Teams {
     &world.teams
@@ -38,14 +54,9 @@ pub fn all() -> Teams {
     with_teams_read(|w| all_in(w).clone())
 }
 
-/// [`ee_app_teams_contains`] operating directly on `world`.
+/// Test membership in a specific team.
 pub fn contains_in(world: &crate::World, team: usize, player: u32) -> bool {
     world.teams.get(team).is_some_and(|p| p.contains(&player))
-}
-
-/// `mTeams[team].ContainsPlayer(player)` (false past the end).
-pub fn ee_app_teams_contains(team: usize, player: u32) -> bool {
-    with_teams_read(|w| contains_in(w, team, player))
 }
 
 /// Snapshot only the player facts needed to regroup teams before changing them.
@@ -156,7 +167,7 @@ mod tests {
         assert_eq!(count(), 2);
         assert_eq!(players(0), vec![1, 3]);
         assert!(players(5).is_empty());
-        assert!(ee_app_teams_contains(0, 3) && !ee_app_teams_contains(1, 3) && !ee_app_teams_contains(9, 1));
+        with_teams_read(|w| assert!(contains_in(w, 0, 3) && !contains_in(w, 1, 3) && !contains_in(w, 9, 1)));
         assert_eq!(all(), vec![vec![1, 3], vec![2]]);
         change(TeamChange::Clear);
         assert_eq!(count(), 0);

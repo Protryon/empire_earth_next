@@ -3,6 +3,7 @@
 //! to the explicit APIs. Optional queries can use [`try_with_world`] before registration.
 
 use crate::app::capture::Recording;
+use crate::tech::area_records::AreaRecords;
 use std::cell::{Cell, RefCell, RefMut};
 use std::panic::Location;
 use std::sync::{Arc, OnceLock};
@@ -12,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 pub enum ReadRequest<'a> {
     State(&'a mut dyn FnMut(&crate::World)),
     Recording(&'a mut Option<Arc<Recording>>),
+    Areas(&'a mut Option<Arc<AreaRecords>>),
 }
 
 pub type WorldReadHook = fn(&'static Location<'static>, ReadRequest<'_>);
@@ -20,14 +22,19 @@ pub type WorldWriteHook = fn(&'static std::panic::Location<'static>, &mut dyn Fn
 /// Callback queued for the loaded game's first tick with exclusive `&mut World` access.
 pub type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
 
+/// Owners must restore their saved requests before graph searches attach to them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadPhase {
+    Restore,
+    Resolve,
+}
+
 /// The bodies ee_game registers.
 pub struct GameHooks {
     /// Stateless adapter to the renderer's effect manager.
     pub effects: super::effects::Provider,
-    /// `gWorld.GetUnit(id)`: the unit of an id in the one world, 0 if none (ee_game rts/world.rs `g_world_unit`)
-    pub world_unit: fn(u32) -> usize,
     /// `EEAfterLoad(f)`: `f` run at the loaded game's first tick, in order with the C++ fixups (ee_game physics.rs)
-    pub after_load: fn(Box<dyn FnOnce() + Send>),
+    pub after_load: fn(LoadPhase, Box<dyn FnOnce() + Send>),
     /// `EEAfterLoad(f)` with exclusive `&mut World` access at the loaded game's first tick (ee_game physics.rs)
     pub after_load_world: fn(AfterLoadWorldFn),
     /// `RTSUnit::FreeNode()` on a unit (ee_game rts/units.rs `free_node`; units unit_calls.rs: `EEUnit::FreeNode`)
@@ -39,9 +46,6 @@ pub struct GameHooks {
     /// `EESendGroupCommand(group, target, player id, command, queue)` (ee_game gamecpp message.rs
     /// `ee_gamecpp_msg_group_command`; units round 20: were EEGroup.cpp's)
     pub msg_group_command: fn(u64, u64, u32, i32, i32),
-    /// `RTSPlayer::KillUnit(unit, false)` of the player on the unit (ee_game rts/units.rs `ee_rts_player_kill_unit`;
-    /// scenario/RTS round 5: the scenario statements' kills)
-    pub player_kill_unit: fn(u64, u64),
     /// The scenario manager's world statements on ee_game's exports (ee_game gamecpp scenario_world.rs; scenario/RTS
     /// round 5): the operation's answer, None for the C++ host's
     pub scenario_world: fn(*mut std::ffi::c_void, u32, &[i64]) -> Option<i64>,
@@ -87,6 +91,25 @@ pub(super) fn hooks() -> Option<&'static GameHooks> {
     HOOKS.get().map(|(game, _)| game)
 }
 
+/// The live simulation's area effect records, independent of the unit arena borrow.
+/// Test sessions use the same owner as their units.
+#[track_caller]
+pub fn area_records() -> Arc<AreaRecords> {
+    if let Some(game) = hooks() {
+        let mut owner = None;
+        (game.world_read)(Location::caller(), ReadRequest::Areas(&mut owner));
+        return owner.expect("game must supply its area records");
+    }
+    #[cfg(any(test, feature = "test-world"))]
+    {
+        TEST_WORLD.with(WorldAccess::areas)
+    }
+    #[cfg(not(any(test, feature = "test-world")))]
+    {
+        panic!("game world unavailable, use WorldAccess::areas for standalone simulations")
+    }
+}
+
 /// Legacy producers that do not yet receive a recording explicitly use the
 /// same host read boundary as other simulation queries. Skip the lock entirely
 /// when capture is disabled. Never hold the world lock across a stream write.
@@ -120,6 +143,7 @@ thread_local! {
 /// world. A nested call must fail before it can observe the borrowed state.
 pub struct WorldAccess {
     recording: Arc<Recording>,
+    areas: Arc<AreaRecords>,
     world: RefCell<crate::World>,
     caller: Cell<&'static Location<'static>>,
 }
@@ -128,6 +152,7 @@ impl WorldAccess {
     pub fn new(world: crate::World) -> Self {
         Self {
             recording: Arc::clone(&world.recording),
+            areas: Arc::clone(&world.area_records),
             world: RefCell::new(world),
             caller: Cell::new(Location::caller()),
         }
@@ -136,6 +161,12 @@ impl WorldAccess {
     /// Clone the session handle, leaving the game-state borrow untouched.
     pub fn recording(&self) -> Arc<Recording> {
         Arc::clone(&self.recording)
+    }
+
+    /// The area tables have their own synchronization. They stay accessible
+    /// during final release, which can run inside unit teardown.
+    pub fn areas(&self) -> Arc<AreaRecords> {
+        Arc::clone(&self.areas)
     }
 
     /// Read this owner directly, without consulting registered hooks.
@@ -352,13 +383,13 @@ pub fn sound_sample_id(sound: u64) -> u32 {
 
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).
 pub fn world_unit(id: u32) -> u64 {
-    hooks().map_or(0, |h| (h.world_unit)(id)) as u64
+    crate::units::uu_cases::world_unit(id, None)
 }
 
 /// `EEAfterLoad(f)` (unregistered: dropped, as no game runs).
-pub fn after_load(f: Box<dyn FnOnce() + Send>) {
+pub fn after_load(phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
     if let Some(h) = hooks() {
-        (h.after_load)(f);
+        (h.after_load)(phase, f);
     }
 }
 
@@ -397,13 +428,6 @@ pub fn msg_group_command(group: u64, target: u64, player_id: u32, command: i32, 
     }
 }
 
-/// `player->KillUnit(unit, false)` (unregistered: nothing).
-pub fn player_kill_unit(player: u64, unit: u64) {
-    if let Some(h) = hooks() {
-        (h.player_kill_unit)(player, unit);
-    }
-}
-
 /// The scenario world statement `op` (arguments `a`, context `ctx`: a host context, an effect run for the run's
 /// statements) on ee_game's exports (unregistered: None, the C++ host's).
 pub fn scenario_world(ctx: *mut std::ffi::c_void, op: u32, a: &[i64]) -> Option<i64> {
@@ -413,15 +437,7 @@ pub fn scenario_world(ctx: *mut std::ffi::c_void, op: u32, a: &[i64]) -> Option<
 /// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`
 /// (`EE_OBJECT_KIND_UNIT`, `EE_OBJECT_KIND_COMPLEX_UNIT`), else 0.
 pub fn world_unit_of_kind(id: u32, bit: u32) -> u64 {
-    let unit = world_unit(id);
-    if unit != 0
-        && crate::units::rec::with_unit(unit, |u| crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue))
-            .is_some_and(|k| k & bit != 0)
-    {
-        unit
-    } else {
-        0
-    }
+    crate::units::uu_cases::world_unit(id, Some(bit))
 }
 
 /// `EEUnitCast<EEComplexUnit>(gWorld.GetUnit(id))`

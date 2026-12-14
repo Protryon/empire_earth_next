@@ -85,8 +85,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             .unwrap_or(0)
     };
     match op {
-        EE_CP_PLAYER_TEAM_WONDERS => b((crate::host::game().ee_gamecpp_wonder_enough)(v[0] as usize)),
-        EE_CP_PLACE_HAS_PATHFINDING => b((crate::host::game().ee_screens_civm_has_power)(
+        EE_CP_PLACE_HAS_PATHFINDING => b(crate::units::player_civ::has_power(
             me as usize,
             crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32,
         )),
@@ -100,7 +99,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             0
         }),
         super::place_world::EE_CP_CENTER_EFFECT_RADIUS => {
-            io.f[0] = (crate::host::game().ee_screens_ae_radius)(b_ as usize);
+            io.f[0] = crate::world::game_hooks::area_records().radius(b_ as usize);
             0
         }
         super::place_world::EE_CP_CENTER_EFFECT_RECOUNT => {
@@ -108,7 +107,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             0
         }
         super::place_world::EE_CP_CENTER_EFFECT_LEVEL => {
-            (crate::host::game().ee_screens_ae_level)(b_ as usize) as i32 as i64
+            crate::world::game_hooks::area_records().level(b_ as usize) as i64
         }
         // ---- the computer player's (EE_CP_PLAYER_*)
         EE_CP_PLAYER_BEHAVIOR_FLOAT => {
@@ -407,7 +406,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
         }
         EE_CP_CENTER_WORLD_COMPLEX => crate::world::game_hooks::world_complex(v[0] as u32) as i64,
         EE_CP_CENTER_EFFECT_DIRTY => {
-            (crate::host::game().ee_screens_ae_mark_dirty)(b_ as usize);
+            crate::world::game_hooks::area_records().mark_dirty(b_ as usize);
             0
         }
         // the epoch's kind-7 nodes researched (only those researched with the epoch), its kind-7 media
@@ -417,7 +416,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             let tree = tree();
             let node = to::tree_get(tree, v0);
             if op == EE_CP_PLAYER_EPOCH_MEDIA {
-                let player = (crate::host::game().ee_gamecpp_tech_tree_player)(tree) as usize;
+                let player = to::tree_player(tree);
                 to::walk_epoch(node.expect("the epoch's node"), EeTechEpochOp::MediaOfKind, 7, v1 != 0, player);
             } else if let Some(node) = node.filter(|&n| to::is_epoch(n)) {
                 to::walk_epoch(node, EeTechEpochOp::ResearchKind, 7, true, 0);
@@ -425,10 +424,11 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             0
         }
         EE_CP_CENTER_HAS_AREA_EFFECT => {
-            b((crate::host::game().ee_screens_aem_has_area_effect)(v0, v1, v[2] as i32, v[3] as i32))
+            b((crate::host::game().ee_screens_aem_find)(v0, v1 as f32, v[2] as i32 as f32, v[3] as u32, false, None)
+                .is_some())
         }
         EE_CP_CENTER_TEMPLATE_RADIUS => {
-            io.f[0] = (crate::host::game().ee_screens_aem_template_radius)(v0 as u32);
+            io.f[0] = crate::world::game_hooks::area_records().template_radius(v0 as u32);
             0
         }
         #[cfg(not(test))]

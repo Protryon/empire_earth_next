@@ -220,17 +220,26 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL => {
                 crate::units::rec::with_world_fields_mut(|w| w.mExecutingLocalSelection = b != 0)?;
             }
-            // `((ESChecksum*)a)->AddChecksum("EEPlayer", b)` (lle/LowLevelEngine.h: one pointer to its record;
-            // player/tech round 12: was EEPlayer.cpp's case)
-            EE_UNITS_PLAYER_BODY_ADD_CHECKSUM | EE_UNITS_PLAYER_BODY_TECH_CHECKSUM => {
-                let (name, value): (&[u8], u32) = if op == EE_UNITS_PLAYER_BODY_TECH_CHECKSUM {
+            // ESChecksum contains a single pointer to its record. Finish the tech
+            // walk before borrowing the output, as the walk can re-enter the host.
+            EE_UNITS_PLAYER_BODY_ADD_CHECKSUM
+            | EE_UNITS_PLAYER_BODY_TECH_CHECKSUM
+            | crate::units::player_rest::EE_UNITS_PLAYER_BODY_RTS_CHECKSUM => {
+                let tech_sum = if op == EE_UNITS_PLAYER_BODY_TECH_CHECKSUM {
                     use crate::tech::{nodes::EeTechTreeOp, tree_objects as to};
                     let tree = with_player(p, |pl| to::tree_raw(pl.objects.mTechnologies))?;
-                    (b"EETechTree", to::walk_tree(tree, EeTechTreeOp::Checksum, 0, 0, 0) as u32)
+                    Some(to::walk_tree(tree, EeTechTreeOp::Checksum, 0, 0, 0) as u32)
                 } else {
-                    (b"EEPlayer", b as u32)
+                    None
                 };
-                (**cptr::<*mut ee_base::error::checksum::EeErrorChecksum>(a)).add(name, value);
+                let out = &mut **cptr::<*mut ee_base::error::checksum::EeErrorChecksum>(a);
+                if let Some(value) = tech_sum {
+                    out.add(b"EETechTree", value);
+                } else if op == EE_UNITS_PLAYER_BODY_ADD_CHECKSUM {
+                    out.add(b"EEPlayer", b as u32);
+                } else {
+                    with_player(p, |player| crate::units::player_units::checksum(player, out))?;
+                }
             }
             EE_UNITS_PLAYER_BODY_QUEUED_NEW | EE_UNITS_PLAYER_BODY_QUEUED_FREE => {
                 with_player_mut(p, |pl| pl.fields.mQueued.map.clear())?;
@@ -647,7 +656,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         (crate::host::game().ee_gamecpp_civ_reapply)(p);
                     }
                     EE_UNITS_PLAYER_BODY_RTS_REPAIR => {
-                        (crate::host::game().ee_rts_player_repair_pointers)(pv, b as u32, c as u32);
+                        crate::units::player_units::repair_pointers(p, (b as u32, c as u32));
                     }
                     EE_UNITS_PLAYER_BODY_ADD_TO_TOWN => {
                         let refs = crate::units::player::refs_of(p)?;
@@ -675,7 +684,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     pr::EE_UNITS_PLAYER_BODY_KILL_KILLED => {
                         unit_call(vc::EE_UNITS_VC_KILL, a, i64::from(b != 0), 0);
                     }
-                    EE_UNITS_PLAYER_BODY_KILL_UNIT => (crate::host::game().ee_rts_player_kill_unit)(pv, av, false),
+                    EE_UNITS_PLAYER_BODY_KILL_UNIT => crate::units::player_units::kill_unit(p, a, false),
                     EE_UNITS_PLAYER_BODY_COMPLEX_SIGHT_OFF => {
                         unit_call(vc::EE_UNITS_VC_SIGHT_OFF_HERE, complex_of(a), 0, 0);
                     }
@@ -684,7 +693,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     }
                     EE_UNITS_PLAYER_BODY_HAS_CAMOUFLAGE => {
                         let id = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
-                        return Some(i64::from((crate::host::game().ee_screens_civm_has_power)(p as usize, id)));
+                        return Some(i64::from(crate::units::player_civ::has_power(p as usize, id)));
                     }
                     EE_UNITS_PLAYER_BODY_CLOAKABLE_OFF => pr::game::ee_units_cloak_chain(a, 0, false),
                     EE_UNITS_PLAYER_BODY_CLOAKED_OFF => pr::game::ee_units_cloak_chain(a, 1, false),
@@ -698,7 +707,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE => {
                         (crate::host::game().ee_gamecpp_db_button_acquire)(av);
                     }
-                    pr::EE_UNITS_PLAYER_BODY_RTS_CHECKSUM => (crate::host::game().ee_rts_player_checksum)(pv, av),
                     pr::EE_UNITS_PLAYER_BODY_CLEAR_GOAL_QUEUE => {
                         let what = crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE;
                         crate::units::cu_body::game::ee_units_cu_body(what, av, b as u32 as i64, 0, 0);
@@ -774,18 +782,22 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
 }
 
 /// Player operations which must resolve a linked record before writing it.
-enum PlayerEdit {
+pub(super) enum PlayerEdit {
+    Kill { player: u64, unit: u64, force: bool },
     Healed { player: u64, index: Option<usize> },
     Sight { unit: u64, value: Option<f32> },
 }
 
 impl PlayerEdit {
-    fn apply(self) -> Option<i64> {
+    pub(super) fn apply(self) -> Option<i64> {
         crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
     }
 
     fn apply_in(self, world: &mut crate::World) -> Option<i64> {
         match self {
+            Self::Kill { player, unit, force } => {
+                return crate::units::player_units::queue_kill_in(world, player, unit, force)
+            }
             Self::Healed { player, index } => {
                 let set = index.map_or(0, |i| crate::app::unit_sets::set_handle_in(world, i));
                 world.player_by_handle_mut(player)?.objects.mHealedUnitSet =
@@ -807,6 +819,7 @@ impl PlayerEdit {
 /// Arena-only player questions. No production call, payment, or tech-tree walk may run
 /// while these player and unit references are live.
 enum PlayerRead {
+    TechnologyCost,
     Upgrade(crate::units::player_upgrades::Query),
     Contains,
     TownPatrol,
@@ -830,6 +843,12 @@ impl PlayerRead {
         let a = io.i[0] as u64;
         let unit = || crate::world::UnitView::from_world_handle(world, a);
         Some(crate::units::player_upgrades::Reply::Answer(match self {
+            Self::TechnologyCost => {
+                let node = crate::tech::tree_objects::from_handle(io.i[0]).expect("a live tech node");
+                return Some(crate::units::player_upgrades::Reply::TechnologyCost(
+                    crate::tech::pricing::PreparedCost::in_world(world, node, io.i[2] as i32),
+                ));
+            }
             Self::Upgrade(query) => return query.read(world, p, io),
             Self::Contains => i64::from(crate::app::unit_sets::contains_in(world, a as u32 as usize, io.i[1] as u32)),
             Self::TownPatrol => {
@@ -869,6 +888,7 @@ pub fn player(
     }
     use crate::units::player_upgrades::{factors, Reply};
     let query = match op {
+        crate::units::player::EE_UNITS_PLAYER_NODE_COST => Some(PlayerRead::TechnologyCost),
         crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS => Some(PlayerRead::Contains),
         EE_UNITS_PLAYER_X_TOWN_PATROL_OF => Some(PlayerRead::TownPatrol),
         EE_UNITS_PLAYER_X_FIRST_UNIT => Some(PlayerRead::First),
@@ -884,6 +904,7 @@ pub fn player(
     if let Some(query) = query {
         let reply = crate::world::game_hooks::with_world(|world| query.read(world, p, io))?;
         return Some(match reply {
+            Reply::TechnologyCost(cost) => i64::from(cost.resource(io.i[1] as i32, 1.0)),
             Reply::Answer(value) => value,
             Reply::Node { tree, technology } => {
                 use crate::tech::tree_objects as to;
@@ -908,7 +929,7 @@ pub fn player(
     // SAFETY (every block below): the caller's contract; the C++ host read `a[0]` as the same unit, class or player
     unsafe {
         {
-            use crate::units::player::{EE_UNITS_PLAYER_ADD, EE_UNITS_PLAYER_METALLURGY, EE_UNITS_PLAYER_NODE_COST};
+            use crate::units::player::{EE_UNITS_PLAYER_ADD, EE_UNITS_PLAYER_METALLURGY};
             use crate::units::player_units as pu;
             use crate::units::unit_calls as vc;
             let a = io.i;
@@ -917,19 +938,13 @@ pub fn player(
             let unit_call =
                 |what: i32, unit: u64, x: i64, y: i64| vc::game::ee_units_unit_call(what, ptr(unit), x, y, 0, 0);
             match op {
-                EE_UNITS_PLAYER_NODE_COST => {
-                    let node = crate::tech::tree_objects::from_handle(u0 as i64).expect("a live tech node");
-                    return Some(
-                        (crate::host::game().ee_gamecpp_tech_obj_cost)(node, a1 as i32, a[2] as i32, 1.0) as i64
-                    );
-                }
                 EE_UNITS_PLAYER_METALLURGY | pu::EE_UNITS_PLAYER_CIV_POWER => {
                     let id = if op == EE_UNITS_PLAYER_METALLURGY {
                         crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32
                     } else {
                         u0 as i32
                     };
-                    return Some(i64::from((crate::host::game().ee_screens_civm_has_power)(p as usize, id)));
+                    return Some(i64::from(crate::units::player_civ::has_power(p as usize, id)));
                 }
                 EE_UNITS_PLAYER_ADD => {
                     crate::units::player_kind::ee_units_player_add_resource(pv, u0 as i32, a1 as i32);
@@ -940,7 +955,7 @@ pub fn player(
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_ACTIVATE => {
-                    (crate::host::game().ee_gamecpp_world_activate)(uv);
+                    crate::app::active_ffi::queue_unit(u0, true);
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_UNIT_PLACED => {
@@ -1037,7 +1052,7 @@ pub fn player(
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_KILL_UNIT => {
-                    (crate::host::game().ee_rts_player_kill_unit)(ptr(owner_of(u0)), uv, false);
+                    crate::units::player_units::kill_unit(owner_of(u0), u0, false);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_FIND_AREA_TILE => {

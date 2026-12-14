@@ -304,7 +304,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                crate::rts::units::player_unit(&mut ee_base::shim::ShimFfi, c.h as usize, i[0] as u32) as i64
+                ee_sim::units::player_units::player_unit(c.h as u64, i[0] as u32) as i64
             }
         }
         #[cfg(test)]
@@ -769,7 +769,8 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             })
         }
         O::GhostsChanged => {
-            gc::globals::set!(gGhostUnitsChanged, true);
+            let _guard = gc::WorldReadGuard::acquire();
+            ee_sim::app::ghosts::set_changed(true);
             0
         }
         O::GhostCreate => {

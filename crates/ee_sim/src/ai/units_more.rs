@@ -266,7 +266,7 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
     let Some(g) = input.game() else { return 0 };
-    let all = (crate::host::game().ee_cp_engine_sees_all)(me_ptr.as_ptr());
+    let all = crate::ai::next_game::engine_entry(me_ptr).is_some_and(|e| e.sees_all);
     l.create_table(0, 4);
     set_bool(l, c"victory", g.world.victory_enabled());
     set_int(l, c"to_win", g.world.wonders_to_win() as i32);
@@ -1184,7 +1184,7 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_COMMAND);
-    if !(crate::host::game().ee_cp_engine_fills_garrison)(me_ptr.as_ptr()) || !is_int(l, 1) || !is_int(l, 2) {
+    if !crate::ai::next_game::engine_entry(me_ptr).is_some_and(|e| e.fills_garrison) || !is_int(l, 1) || !is_int(l, 2) {
         l.push_boolean(false);
         return 1;
     }
@@ -1286,7 +1286,7 @@ pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     };
     let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let near = if !(crate::host::game().ee_cp_engine_sees_all)(me_ptr.as_ptr()) {
+    let near = if !crate::ai::next_game::engine_entry(me_ptr).is_some_and(|e| e.sees_all) {
         crate::ai::next_game::next_site_threat(me_ptr.as_ptr(), x, y, false).0 != 0
     } else {
         world_ops::enemy_near_all(&g, &map, x, y) > 0

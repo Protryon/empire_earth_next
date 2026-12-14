@@ -202,9 +202,7 @@ ee_globals! {
     val gSpaceTurretHeight: f32 = 0.7 => "?gSpaceTurretHeight@@3MA";
     val gSpaceStationHeight: f32 = 1.5 => "?gSpaceStationHeight@@3MA";
     val gCollisionDetectionUnit: u32 = 2000 => "?gCollisionDetectionUnit@@3KA";
-    val gCollisionPeriod: u32 = 1 => "?gCollisionPeriod@@3KA";
     val gFreeCamera: bool = false => "?gFreeCamera@@3_NA";
-    val gGhostUnitsChanged: bool = false => "?gGhostUnitsChanged@@3_NA";
     // port: the farthest zoom (1.0 in the original; the camera's distance grows linearly past it, its pitch stays at
     // the farthest), from config.yaml's camera: maximum_zoom_out (EEPreferences; was EECameraControl.cpp's)
     val gCameraMaxZoom: f32 = 2.0 => "?gCameraMaxZoom@@3MA";
@@ -218,9 +216,8 @@ ee_globals! {
     val gCameraFollowing: bool = false => "?gCameraFollowing@@3_NA";
     // the trigger tab's storing flag (.data = 1; was EEUIFScenarioEditor.cpp's: EE_SCREENS_SETS_OP_STORING)
     val gB4C3220: bool = true => "?gB4C3220@@3_NA";
-    // the sight's switch (was EEComplexUnit.cpp's; .data = 1), the herds' unread value (EEHerd.cpp's) and the
+    // the herds' unread value (EEHerd.cpp's) and the
     // computer players' deferred restore (EEComputerPlayer.cpp's)
-    val gSightUpdatesEnabled: bool = true => "?gSightUpdatesEnabled@@3_NA";
     val gHerdUnreadValue: i32 = 0 => "?gHerdUnreadValue@@3JA";
     val gDeferComputerPlayerRestore: bool = false => "?gDeferComputerPlayerRestore@@3_NA";
     val gU4E9330: f32 = 0.0 => "?gU4E9330@@3MA";
@@ -316,7 +313,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 50);
+        assert_eq!(NAMES.len(), 49);
         assert!(!NAMES.iter().any(|(name, _)| *name == "gCivilizationDataPath"));
         assert!(NAMES.iter().all(|(name, _)| *name != "gEEMessageExecutedTestHook"));
         assert!(!NAMES.iter().any(|(name, _)| *name == "gMusicManager"));

@@ -37,6 +37,7 @@
 
 pub mod area_effect;
 pub mod area_effect_save;
+pub mod area_records;
 pub mod calamity;
 pub mod calamity_cast;
 pub mod calamity_class;
@@ -62,6 +63,7 @@ pub mod ffi;
 pub mod node_media;
 pub mod nodes;
 pub mod nodes_capture;
+pub mod pricing;
 pub mod store;
 pub mod tech_ids;
 pub mod tree;

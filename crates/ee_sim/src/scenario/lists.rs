@@ -70,20 +70,14 @@ pub const EE_SCENARIO_LIST_OP_SET_ID: u32 = 12;
 // (13, the element's fields record, went: the elements are the scenario store's, read by id)
 // (14 and 15, an effect's object count and ids, went: the effect is a Rust record, elements.rs)
 // (16 and 17, a trigger's entry count and entry, went: the trigger is a Rust record, elements.rs)
-/// `gResource->GetString(index, the host's text)` (`index` a string id: [`EE_SCENARIO_STRING_IDS`]).
-pub const EE_SCENARIO_LIST_OP_RESOURCE: u32 = 18;
 /// `text` appended to the caller's name list.
 pub const EE_SCENARIO_LIST_OP_OUT_NAME: u32 = 19;
 /// An area's `SetAnchor(U2DPoint<long>(x, y))`: `x` in `list` (32 bits), `y` in `index`.
 pub const EE_SCENARIO_LIST_OP_ANCHOR: u32 = 20;
-/// `Prepare`'s media: player `list`'s upgrade of unit class `index` loads its media (`LoadMedia(player, 0x7f)`);
-/// `_MEDIA_KEEP`: the pair pushed on `mUnitClassMedia`.
+/// Prepare and retain the media for player `list` and class `index`.
 pub const EE_SCENARIO_LIST_OP_MEDIA: u32 = 21;
-pub const EE_SCENARIO_LIST_OP_MEDIA_KEEP: u32 = 22;
-/// The host's text (the last `_RESOURCE`'s string) as a C string.
-pub const EE_SCENARIO_LIST_OP_TEXT: u32 = 23;
 
-/// The strings of [`EE_SCENARIO_LIST_OP_RESOURCE`]: `IDS_COPY`, `IDS_EXISTS`, and the built-ins' names
+/// The localized strings for `IDS_COPY`, `IDS_EXISTS` and the built-in names
 /// (`IDS_ALWAYS_TRUE`, `IDS_DO_NOTHING`, `IDS_NONE`, `IDS_OFF_MAP`, `IDS_PREVIOUS_LOCATION`).
 pub const EE_SCENARIO_STRING_COPY: usize = 0;
 pub const EE_SCENARIO_STRING_EXISTS: usize = 1;
@@ -871,7 +865,6 @@ impl Lists for HostLists<'_, '_> {
     }
     fn load_media(&mut self, player: i32, class: u32) {
         self.call(EE_SCENARIO_LIST_OP_MEDIA, player as u32, class as usize, std::ptr::null_mut());
-        self.call(EE_SCENARIO_LIST_OP_MEDIA_KEEP, player as u32, class as usize, std::ptr::null_mut());
     }
     fn out_name(&mut self, name: &[u8]) {
         self.call_text(EE_SCENARIO_LIST_OP_OUT_NAME, 0, std::ptr::null_mut(), name);

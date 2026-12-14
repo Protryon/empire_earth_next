@@ -5,8 +5,8 @@
 
 use core::ffi::c_void;
 
-use crate::screens::area_effect_store::{EFFECTS, TEMPLATES};
 use crate::screens::uit_globals::sound_manager;
+use ee_sim::world::game_hooks::area_records;
 
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
@@ -299,73 +299,68 @@ pub(crate) fn ae_unit_player_id(unit: usize) -> i32 {
 
 /// `effect->mUnit`.
 pub(crate) fn aeh_owner(effect: usize) -> usize {
-    EFFECTS.read(effect, |e| AreaOwnerHandle::opt_raw(e.fields.mUnit))
+    area_records().effects.read(effect, |e| AreaOwnerHandle::opt_raw(e.fields.mUnit))
 }
 
 /// `effect->mTemplate`.
 pub(crate) fn ae_template(effect: usize) -> usize {
-    EFFECTS.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
+    area_records().effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
 }
 
 /// `effect->mTemplate = t`.
 pub(crate) fn ae_set_template(effect: usize, t: usize) {
-    EFFECTS.update(effect, |e| e.fields.mTemplate = AreaTemplateHandle::from_raw(t));
+    area_records().effects.update(effect, |e| e.fields.mTemplate = AreaTemplateHandle::from_raw(t));
 }
 
 /// `effect->mUnit = unit`.
 pub(crate) fn ae_set_unit(effect: usize, unit: usize) {
-    EFFECTS.update(effect, |e| e.fields.mUnit = AreaOwnerHandle::from_raw(unit));
+    area_records().effects.update(effect, |e| e.fields.mUnit = AreaOwnerHandle::from_raw(unit));
 }
 
 /// `effect->mTemplate->mRadius`.
 pub(crate) fn aem_effect_radius(effect: usize) -> f32 {
-    TEMPLATES.read(ae_template(effect), |template| template.fields.mRadius)
-}
-
-/// `gAEManager.mTemplates.mItems[index]->mRadius`.
-pub(crate) fn aem_template_radius(index: usize) -> f32 {
-    TEMPLATES.read(aec_template_at(index), |template| template.fields.mRadius)
+    area_records().templates.read(ae_template(effect), |template| template.fields.mRadius)
 }
 
 /// `effect->mTemplate->mKind`.
 pub(crate) fn aem_effect_kind(effect: usize) -> i64 {
-    TEMPLATES.read(ae_template(effect), |template| template.fields.mKind as i64)
+    area_records().templates.read(ae_template(effect), |template| template.fields.mKind as i64)
 }
 
 /// `effect->mPlayer = unit->mPlayer->mPlayerID`.
 pub(crate) fn aem_set_effect_player(effect: usize, unit: usize) {
     let id = ae_unit_player_id(unit) as i32;
-    EFFECTS.update(effect, |e| e.fields.mPlayer = id);
+    area_records().effects.update(effect, |e| e.fields.mPlayer = id);
 }
 
 /// `effect->mLocation.mX`.
 pub(crate) fn aes_effect_x(effect: usize) -> f32 {
-    EFFECTS.read(effect, |e| e.fields.mLocation.x)
+    area_records().effects.read(effect, |e| e.fields.mLocation.x)
 }
 
 /// `effect->mLocation.mY`.
 pub(crate) fn aes_effect_y(effect: usize) -> f32 {
-    EFFECTS.read(effect, |e| e.fields.mLocation.y)
+    area_records().effects.read(effect, |e| e.fields.mLocation.y)
 }
 
 /// `effect->mLocation.mX = v`.
 pub(crate) fn aes_set_x(effect: usize, v: f32) {
-    EFFECTS.update(effect, |e| e.fields.mLocation.x = v);
+    area_records().effects.update(effect, |e| e.fields.mLocation.x = v);
 }
 
 /// `effect->mLocation.mY = v`.
 pub(crate) fn aes_set_y(effect: usize, v: f32) {
-    EFFECTS.update(effect, |e| e.fields.mLocation.y = v);
+    area_records().effects.update(effect, |e| e.fields.mLocation.y = v);
 }
 
 /// `effect->mLocation = GE2DPoint(x, y)`.
 pub(crate) fn ael_set_location(effect: usize, x: f32, y: f32) {
-    EFFECTS.update(effect, |e| e.fields.mLocation = Ge2DPoint { x, y });
+    area_records().effects.update(effect, |e| e.fields.mLocation = Ge2DPoint { x, y });
 }
 
 /// `effect->Checksum()`: the location's bits, the player and the owner's id (0 without one).
 pub(crate) fn aec_checksum(effect: usize) -> i64 {
-    let e = EFFECTS.read(effect, |e| e.fields);
+    let e = area_records().effects.read(effect, |e| e.fields);
     let unit_id = e.mUnit.map_or(0, |unit| aes_unit_id(unit.raw()) as u32 as i32);
     ee_sim::tech::area_effect::checksum(&e, e.mLocation, unit_id) as i64
 }
@@ -482,7 +477,7 @@ pub(crate) fn aeh_set_contains(t: usize, set: i32) -> bool {
 /// `gCivPowersManager.HasPower(t->GetPlayer(), kCivPowerCamouflage)`.
 pub(crate) fn aeh_has_camouflage(t: usize) -> bool {
     let player = with_unit(t, 0, |u| u.player().map_or(0, |p| p.handle() as usize));
-    crate::screens::civ_manager_ffi::ee_screens_civm_has_power(player, EECivPowerID::kCivPowerCamouflage as i32)
+    ee_sim::units::player_civ::has_power(player, EECivPowerID::kCivPowerCamouflage as i32)
 }
 
 /// The camouflage power's unit set (`GetPowerRecord(kCivPowerCamouflage)->mUnitSet`).

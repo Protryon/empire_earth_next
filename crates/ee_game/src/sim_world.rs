@@ -281,6 +281,7 @@ pub(crate) fn read_request(caller: &'static Location<'static>, request: ee_sim::
     use ee_sim::world::game_hooks::ReadRequest;
     match request {
         ReadRequest::State(f) => with_world_at(caller, f),
+        ReadRequest::Areas(slot) => *slot = Some(cell().world.lock().areas()),
         ReadRequest::Recording(slot) => *slot = Some(cell().world.lock().recording()),
     }
 }

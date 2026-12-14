@@ -50,6 +50,13 @@ pub fn engine_ai(me: *mut c_void) -> Vec<u8> {
     with_next_mut(me, |s| s.ai.clone())
 }
 
+/// The persisted id selects capabilities even when a script override is active.
+pub(super) fn engine_entry(me: CpHandle) -> Option<&'static crate::ai::manifest::Entry> {
+    let id = engine_ai(me.as_ptr());
+    let entries = (crate::host::game().ee_ai_next_catalog)();
+    crate::ai::manifest::find_id(entries, &id).map(|index| &entries[index])
+}
+
 /// `EECPEngineName`: what computer player `me` plays (its AI's id; "none" for a seat without one).
 pub fn engine_name(me: *mut c_void) -> Vec<u8> {
     let ai = engine_ai(me);
@@ -90,9 +97,7 @@ fn trace_line(me: CpHandle, manager: Option<&'static str>, event: &str, text: &[
 /// A trace line to the debug output and, when a game log is open, the log (EECPTraceOut's end).
 pub(crate) fn debug_and_log(line: &CStr) {
     debug_out(line);
-    if (crate::host::game().ee_game_log_on)() {
-        (crate::host::game().ee_game_log_line)(line.to_bytes());
-    }
+    (crate::host::game().ee_game_log_line)(line.to_bytes());
 }
 
 /// The binding trace's output (`ESDebugOut("%s", text)`).
@@ -572,11 +577,7 @@ fn assigned(g: &G<'_>, resource: u64) -> i32 {
 /// `EECPNextHasRoom`
 fn has_room(g: &G<'_>, resource: &UnitView<'_>) -> bool {
     let limit = g.mining_limit();
-    let users = (crate::host::game().ee_gamecpp_world_resource_users)(
-        std::ptr::null_mut(),
-        std::ptr::with_exposed_provenance_mut(resource.handle() as usize),
-        0,
-    ) as i32;
+    let users = crate::units::host_fwd::resource_users(resource.handle());
     if users >= limit || assigned(g, resource.handle()) >= limit {
         return false;
     }
@@ -1789,9 +1790,7 @@ fn error(me: CpHandle, s: Option<&mut NextState>, what: &str, status: u32, messa
     }
     let id = player_id(me);
     let t = now();
-    if !trace_line(me, NEXT, "next.error", format!("in={what} status={status} msg={message}").as_bytes())
-        && (crate::host::game().ee_game_log_on)()
-    {
+    if !trace_line(me, NEXT, "next.error", format!("in={what} status={status} msg={message}").as_bytes()) {
         let mut line = format!("EE-AI {t} p{id} next next.error in={what} status={status} msg={message}\n");
         truncate(&mut line, 699);
         let c = cstr(line.as_bytes());
@@ -1812,8 +1811,10 @@ fn truncate(s: &mut String, n: usize) {
 }
 
 fn engine_log(text: &str) {
-    let c = cstr(text.as_bytes());
-    (crate::host::game().ee_ai_engine_log)(c.to_bytes());
+    crate::ai::manifest::write_engine_log(text.as_bytes(), |line| {
+        ee_base::error::debug_out(line);
+        (crate::host::game().ee_game_log_line)(line);
+    });
 }
 
 /// TEST ONLY: EE_AI_NEXT_SCRIPT, the script per player (a comma or / list by player id from player 1)
@@ -1838,12 +1839,13 @@ fn script_override(id: u32) -> Vec<u8> {
 fn choose_script(id: u32, s: &mut NextState) -> Vec<u8> {
     let mut script = script_override(id);
     if script.is_empty() {
+        let entries = (crate::host::game().ee_ai_next_catalog)();
         if s.ai.is_empty() {
-            s.ai = (crate::host::game().ee_ai_next_catalog)(None).unwrap_or_else(|| b"none".to_vec());
+            s.ai = entries.iter().find(|e| e.classic).map_or_else(|| b"none".to_vec(), |e| e.id.clone());
         }
         let end = s.ai.iter().position(|&c| c == 0).unwrap_or(s.ai.len());
-        if let Some(v) = (crate::host::game().ee_ai_next_catalog)(Some(&s.ai[..end])) {
-            script = v;
+        if let Some(index) = crate::ai::manifest::find_id(entries, &s.ai[..end]) {
+            script.clone_from(&entries[index].script);
         }
     }
     script

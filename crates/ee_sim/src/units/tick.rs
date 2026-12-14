@@ -98,9 +98,9 @@ pub fn update_units(
 }
 
 /// Start the tick and capture the count used for collision scheduling before player updates.
-pub fn begin_unit_tick(world: &mut World) -> u32 {
+pub fn begin_unit_tick(world: &mut World, detection_unit: u32) {
     world.note_tick();
-    world.update_order.len() as u32
+    world.collision_period = collision_period(world.update_order.len() as u32, detection_unit);
 }
 
 /// Resolve one slot and its current registration together. Callbacks can replace the
@@ -112,15 +112,7 @@ fn step_target(world: &World, index: usize) -> (u32, usize) {
 }
 
 /// Run the player and unit callbacks without retaining a borrow across either.
-pub fn run_ordered_units(
-    count: u32,
-    set_period: &mut dyn FnMut(u32),
-    update_player: &mut dyn FnMut(u32),
-    step: &mut dyn FnMut(u32, usize),
-    num_players: u32,
-    detection_unit: u32,
-) {
-    set_period(collision_period(count, detection_unit));
+pub fn run_ordered_units(update_player: &mut dyn FnMut(u32), step: &mut dyn FnMut(u32, usize), num_players: u32) {
     for i in 0..num_players {
         update_player(i);
     }
@@ -146,11 +138,9 @@ mod tests {
         ee_units_register(first, a);
         ee_units_register(second, b);
         order_reset(&[first]);
-        let count = with_world_mut(begin_unit_tick);
+        with_world_mut(|world| begin_unit_tick(world, 1));
         let mut seen = Vec::new();
         run_ordered_units(
-            count,
-            &mut |period| assert_eq!(period, 1),
             &mut |_| order_reset(&[first, second]),
             &mut |id, address| {
                 seen.push((id, address));
@@ -159,8 +149,13 @@ mod tests {
                 }
             },
             1,
-            1,
         );
+        with_world_mut(|world| {
+            assert_eq!(world.collision_period, 1);
+            begin_unit_tick(world, 1);
+            assert_eq!(world.collision_period, 2);
+            world.collision_period = 1;
+        });
         assert_eq!(seen, [(second, b as usize), (first, replacement as usize)]);
         order_reset(&[]);
         for (id, address) in [(first, a), (first, replacement), (second, b)] {

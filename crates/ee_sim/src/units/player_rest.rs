@@ -94,14 +94,10 @@ pub const EE_UNITS_PLAYER_BODY_MESH_VALID: i32 = 275;
 pub const EE_UNITS_PLAYER_BODY_DROP_PATH: i32 = 277;
 pub const EE_UNITS_PLAYER_BODY_START_IDLE: i32 = 278;
 pub const EE_UNITS_PLAYER_BODY_ACTION_CHANGED: i32 = 279;
-/// `ReloadTechTree`'s: a new `FSMemoryFile(1000, true, 1)` and its `delete`, the tech tree's `Save` into file `a`,
-/// `gWorld.RemoveShareBonus()`, the file's rewind, the tree's `Load` from file `a` (the result), its
-/// `ResetEpochRange(b, c)`, its `ApplySavedState(true, b)`, `UnloadUnitClassMedia(b)`
-pub const EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW: i32 = 280;
-pub const EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE: i32 = 281;
+/// ReloadTechTree saves the tree to the scoped file in `a`, removes the share
+/// bonus, reloads it and reapplies the epoch range, research and media state.
 pub const EE_UNITS_PLAYER_BODY_TECH_SAVE: i32 = 282;
 pub const EE_UNITS_PLAYER_BODY_SHARE_REMOVE: i32 = 283;
-pub const EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND: i32 = 284;
 pub const EE_UNITS_PLAYER_BODY_TECH_LOAD: i32 = 285;
 pub const EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE: i32 = 286;
 pub const EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED: i32 = 287;
@@ -110,12 +106,9 @@ pub const EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA: i32 = 288;
 pub const EE_UNITS_PLAYER_BODY_HERD_DELETE: i32 = 292;
 /// complex unit `a`'s `Kill(b, 0, 0)`
 pub const EE_UNITS_PLAYER_BODY_KILL_KILLED: i32 = 299;
-/// `DumpMedia(*(FSFileSpec*)a)`'s: the header line, `mUnitClassUpgrades.size()`, `mUnitClassUpgrades[b]`, upgrade
-/// `b`'s `DumpMediaCount(file a)`
-pub const EE_UNITS_PLAYER_BODY_DUMP_HEADER: i32 = 300;
+/// Class upgrade slots and lookup by index.
 pub const EE_UNITS_PLAYER_BODY_UPGRADE_SLOTS: i32 = 301;
 pub const EE_UNITS_PLAYER_BODY_UPGRADE_AT: i32 = 302;
-pub const EE_UNITS_PLAYER_BODY_DUMP_COUNT: i32 = 303;
 /// IDS_MSG_GAME, IDS_PLAYER_HAS_BEEN_DEFEATED, IDS_PLAYER_IS_VICTORIOUS (ee/EEStringIDs.h)
 const IDS_MSG_GAME: i64 = 31813;
 const IDS_PLAYER_HAS_BEEN_DEFEATED: i64 = 31814;
@@ -146,7 +139,6 @@ pub const EE_UNITS_PLAYER_REST_RELOAD_TECH_TREE: u32 = 22;
 /// `CheckButtonsPreloaded(class)` (b 1) and `LoadUnitClassMedia(class)` (b 0): a media warning
 pub const EE_UNITS_PLAYER_REST_MEDIA_CHECK: u32 = 23;
 pub const EE_UNITS_PLAYER_REST_KILL_HERD_UNITS: u32 = 24;
-pub const EE_UNITS_PLAYER_REST_DUMP_MEDIA: u32 = 25;
 pub const EE_UNITS_PLAYER_REST_ADD_TO_REPATROL: u32 = 26;
 
 /// The C++ and the views these bodies read.
@@ -225,7 +217,7 @@ pub trait RestHost {
     fn unit_player(&mut self, u: u64) -> u64;
     fn class_name(&mut self, p: u64, class: i32) -> Vec<u8>;
     fn chat_result(&mut self, title: &[u8], line: &[u8]);
-    fn dump_text(&mut self, file: u64, text: &[u8]);
+    fn media_count(&mut self, upgrade: u64) -> Option<(String, i32)>;
     /// the player's `mName` and its civilization's `mName` (`EEPlayer::mCivilization`)
     fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>);
 }
@@ -589,21 +581,20 @@ pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, p: u64, building: u64) {
 /// unloaded.
 pub fn reload_tech_tree<H: RestHost + ?Sized>(h: &mut H, p: u64, flag: bool) {
     let (start, end) = h.epoch_range(p);
-    let file = h.body(EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW, p, 0, 0, 0) as u64;
+    let mut file = ee_base::fs::spec::EeFsMemFileObj::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
     let media = h.loaded_media_classes(p);
-    h.body(EE_UNITS_PLAYER_BODY_TECH_SAVE, p, file, 0, 0);
+    h.body(EE_UNITS_PLAYER_BODY_TECH_SAVE, p, std::ptr::from_mut(&mut file) as u64, 0, 0);
     h.body(EE_UNITS_PLAYER_BODY_SHARE_REMOVE, p, 0, 0, 0);
     h.reset_tech_tree(p);
     h.refresh_upgrades(p);
-    h.body(EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND, p, file, 0, 0);
-    if h.body(EE_UNITS_PLAYER_BODY_TECH_LOAD, p, file, 0, 0) == 0 {
+    file.state_mut().set_position(0, 0);
+    if h.body(EE_UNITS_PLAYER_BODY_TECH_LOAD, p, std::ptr::from_mut(&mut file) as u64, 0, 0) == 0 {
         h.body(EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE, p, 0, start as i64, end as i64);
         h.body(EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED, p, 0, i64::from(!flag), 0);
     }
     for class in media {
         h.body(EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA, p, 0, class as i64, 0);
     }
-    h.body(EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE, p, file, 0, 0);
 }
 
 /// `CheckButtonsPreloaded(class)` (`buttons`) and `LoadUnitClassMedia(class)` (which loads nothing): a warning for
@@ -712,21 +703,26 @@ pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, p: u64, herd: u64, kille
 }
 
 /// `DumpMedia(file)`: the player's line, each upgrade's media counts, the media warnings.
-pub fn dump_media<H: RestHost + ?Sized>(h: &mut H, p: u64, file: u64) {
-    h.body(EE_UNITS_PLAYER_BODY_DUMP_HEADER, p, file, 0, 0);
+pub fn dump_media<H: RestHost + ?Sized>(h: &mut H, p: u64, mut write: impl FnMut(&[u8])) {
+    let id = h.player_id(p) as i32;
+    let name = h.names(p).0;
+    let head = format!("Media Information For Player {id}, The Players Name is ");
+    write(&[head.as_bytes(), &name, b"\n\n"].concat());
     let n = h.body(EE_UNITS_PLAYER_BODY_UPGRADE_SLOTS, p, 0, 0, 0);
     for i in 0..n {
         let up = h.body(EE_UNITS_PLAYER_BODY_UPGRADE_AT, p, 0, i, 0);
         if up != 0 {
-            h.body(EE_UNITS_PLAYER_BODY_DUMP_COUNT, p, file, up, 0);
+            if let Some((name, count)) = h.media_count(up as u64) {
+                write(format!("\t{name} has a media count of {count}\n").as_bytes());
+            }
         }
     }
     let title = c"\n\n\t\tMedia that might not have been loaded correctly:\n";
-    h.dump_text(file, title.to_bytes());
+    write(title.to_bytes());
     for w in h.media_warnings(p) {
         let mut line = b"\t\t".to_vec();
         line.extend_from_slice(w.as_bytes());
-        h.dump_text(file, &line);
+        write(&line);
     }
 }
 
@@ -814,7 +810,6 @@ pub fn run<H: RestHost + ?Sized>(h: &mut H, p: u64, what: u32, a: u64, b: i64, c
         EE_UNITS_PLAYER_REST_RELOAD_TECH_TREE => reload_tech_tree(h, p, b != 0),
         EE_UNITS_PLAYER_REST_MEDIA_CHECK => media_check(h, p, a as i32, b != 0),
         EE_UNITS_PLAYER_REST_KILL_HERD_UNITS => kill_herd_units(h, p, a, b != 0),
-        EE_UNITS_PLAYER_REST_DUMP_MEDIA => dump_media(h, p, a),
         EE_UNITS_PLAYER_REST_ADD_TO_REPATROL => add_to_repatrol(h, p, a),
         _ => {}
     }
@@ -829,6 +824,10 @@ pub mod game {
     use std::ffi::c_void;
 
     pub(crate) struct Game;
+
+    pub fn write_media(player: u64, write: impl FnMut(&[u8])) {
+        dump_media(&mut Game, player, write);
+    }
 
     impl RestHost for Game {
         fn body(&mut self, op: i32, p: u64, a: u64, b: i64, c: i64) -> i64 {
@@ -945,8 +944,15 @@ pub mod game {
         fn chat_result(&mut self, title: &[u8], line: &[u8]) {
             (crate::host::game().player_chat_result)(title, line);
         }
-        fn dump_text(&mut self, file: u64, text: &[u8]) {
-            (crate::host::game().player_dump_text)(file, text);
+        fn media_count(&mut self, upgrade: u64) -> Option<(String, i32)> {
+            crate::world::unit_class_upgrade::with_upgrade_class(upgrade, |up, class| {
+                let count = up.fields.mMediaCount;
+                if count <= 0 {
+                    return None;
+                }
+                Some((class?.name_str().to_owned(), count))
+            })
+            .flatten()
         }
         fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
             crate::units::rec::with_player_ref(p, |pl| (pl.names.mName.bytes_vec(), pl.civilization.mName.bytes_vec()))

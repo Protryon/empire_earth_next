@@ -17,9 +17,9 @@ use ee_sim::tech::area_effect::{
     EeAreaEffectTemplateFields, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS,
 };
 
-use super::area_effect_store::{EFFECTS, TEMPLATES};
 use crate::screens::area_effect_lists;
 use crate::screens::game_cpp::Cpp;
+use ee_sim::world::game_hooks::area_records;
 
 /// The world calls of one slot: `effect` the `EEAreaEffect*` (0 for a template's test), `target` the
 /// `EEComplexUnit*` it was given (0 for none).
@@ -39,47 +39,18 @@ impl<C: Cpp + ?Sized> AreaEffectHost for Host<'_, C> {
 
 /// The effect's numbers (a copy).
 pub(crate) fn fields(effect: usize) -> EeAreaEffectFields {
-    EFFECTS.read(effect, |e| e.fields)
-}
-
-/// The four lines of an area effect in an out-of-sync report.
-pub(crate) fn dump_text(effect: &EeAreaEffectFields, owner: Option<u32>) -> String {
-    format!(
-        concat!(
-            "OUT OF SYNCH DUMP:  Area Effect Position Location X: {:6.6}\n",
-            "OUT OF SYNCH DUMP:  Area Effect Position Location Y: {:6.6}\n",
-            "OUT OF SYNCH DUMP:  Area Effect Owning Unit ID #{:08x}\n",
-            "OUT OF SYNCH DUMP:  Area Effect Player Number {}\n",
-        ),
-        f64::from(effect.mLocation.x),
-        f64::from(effect.mLocation.y),
-        owner.unwrap_or(u32::MAX),
-        effect.mPlayer
-    )
-}
-
-#[test]
-fn effect_dump_preserves_fractional_coordinates_and_missing_owner() {
-    let fields = EeAreaEffectFields { mLocation: Ge2DPoint { x: -12.5, y: 0.25 }, mPlayer: 7, ..Default::default() };
-    assert_eq!(
-        dump_text(&fields, None),
-        concat!(
-            "OUT OF SYNCH DUMP:  Area Effect Position Location X: -12.500000\n",
-            "OUT OF SYNCH DUMP:  Area Effect Position Location Y: 0.250000\n",
-            "OUT OF SYNCH DUMP:  Area Effect Owning Unit ID #ffffffff\n",
-            "OUT OF SYNCH DUMP:  Area Effect Player Number 7\n",
-        )
-    );
-    assert!(dump_text(&fields, Some(0xabc)).contains("#00000abc\n"));
+    area_records().effects.read(effect, |e| e.fields)
 }
 
 pub(crate) fn affecting_template(effect: usize) -> (i32, usize) {
     let id = fields(effect).mTemplate.expect("affecting effect has a template").raw();
-    TEMPLATES.read(id, |t| (t.fields.mKind, ee_sim::ids::AreaGraphicHandle::opt_raw(t.links.mGraphicEffect)))
+    area_records()
+        .templates
+        .read(id, |t| (t.fields.mKind, ee_sim::ids::AreaGraphicHandle::opt_raw(t.links.mGraphicEffect)))
 }
 
 pub(crate) fn tfields(t: usize) -> EeAreaEffectTemplateFields {
-    TEMPLATES.read(t, |t| t.fields)
+    area_records().templates.read(t, |t| t.fields)
 }
 
 /// The effect's template's numbers.
@@ -102,7 +73,7 @@ pub(crate) fn construct<C: Cpp + ?Sized>(c: &mut C, effect: usize, template: usi
     let t = tfields(template);
     let bonus = if t.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS { c.ae_morale_bonus() as i32 } else { 0 };
     // Keep the template and owner links established by the host.
-    EFFECTS.update(effect, |record| {
+    area_records().effects.update(effect, |record| {
         record.fields = EeAreaEffectFields {
             mTemplate: record.fields.mTemplate,
             mUnit: record.fields.mUnit,
@@ -153,28 +124,6 @@ pub(crate) fn strength<C: Cpp + ?Sized>(c: &mut C, effect: usize) -> i32 {
     ae::strength(&mut Host { c, effect, target: 0 }, &e, &t)
 }
 
-/// `GetLevel`.
-pub(crate) fn level<C: Cpp + ?Sized>(c: &mut C, effect: usize) -> i32 {
-    let e = fields(effect);
-    let t = template_of(c, effect);
-    ae::level(&mut Host { c, effect, target: 0 }, &e, &t)
-}
-
-/// The effect's kind (`mKind`).
-pub(crate) fn kind(effect: usize) -> i32 {
-    fields(effect).mKind
-}
-
-/// The effect's template's `mMaxLevel` (0 if no template).
-pub(crate) fn max_level<C: Cpp + ?Sized>(c: &mut C, effect: usize) -> i32 {
-    let t = c.ae_template(effect);
-    if t == 0 {
-        0
-    } else {
-        tfields(t).mMaxLevel
-    }
-}
-
 /// `GetRadius`.
 pub(crate) fn radius<C: Cpp + ?Sized>(c: &mut C, effect: usize) -> f32 {
     let t = template_of(c, effect);
@@ -193,18 +142,13 @@ pub(crate) fn modify<C: Cpp + ?Sized>(c: &mut C, effect: usize, kind: i32, value
     ae::modify(&mut Host { c, effect, target: 0 }, &e, &t, kind, value)
 }
 
-/// `MarkDirty`.
-pub(crate) fn mark_dirty(effect: usize) {
-    EFFECTS.update(effect, |e| ae::mark_dirty(&mut e.fields));
-}
-
 /// `Recount(arg)` (the argument unread): the record recounted on a copy, then written back.
 pub(crate) fn recount<C: Cpp + ?Sized>(c: &mut C, effect: usize) {
     let mut e = fields(effect);
     let t = template_of(c, effect);
     let at = location(c, effect);
     ae::recount(&mut Host { c: &mut *c, effect, target: 0 }, &mut e, &t, at);
-    EFFECTS.update(effect, |record| record.fields = e);
+    area_records().effects.update(effect, |record| record.fields = e);
 }
 
 /// `Tick(unit, elapsed)`.
@@ -241,7 +185,7 @@ pub(crate) fn in_range<C: Cpp + ?Sized>(c: &mut C, effect: usize, x: f32, y: f32
 
 /// `EEAreaEffectTemplate()`: the numbers reset, no graphic effects or media.
 pub(crate) fn template_construct<C: Cpp + ?Sized>(c: &mut C, t: usize) {
-    TEMPLATES.update(t, |record| record.fields = ae::template_reset());
+    area_records().templates.update(t, |record| record.fields = ae::template_reset());
     c.aet_set_effect(t, 0);
     c.aet_set_effect18(t, 0);
     c.aet_set_media(t, 0);
@@ -285,7 +229,7 @@ pub(crate) fn template_is_within<C: Cpp + ?Sized>(
 
 /// `Init(data)` 0x27c489: the numbers from the record, the graphic effects (referenced) and the media by index.
 pub(crate) fn template_init<C: Cpp + ?Sized>(c: &mut C, t: usize, d: &EeAreaEffectData) -> bool {
-    TEMPLATES.update(t, |record| ae::template_init(&mut record.fields, d));
+    area_records().templates.update(t, |record| ae::template_init(&mut record.fields, d));
     if d.mGraphicEffect > 0 {
         let effect = c.ae_graphic_effect_get(d.mGraphicEffect);
         c.aet_set_effect(t, effect);
@@ -349,7 +293,7 @@ pub(crate) fn pass<C: Cpp + ?Sized>(
         }
         EE_SCREENS_AEM_PASS_REMOVE_REDUNDANT => {
             let list = area_effect_lists::EffectList(unit, ae::UnitEffectList::Affecting);
-            area_effect_lists::keep_strongest(c, list);
+            c.ael_replace(list, area_records().strongest(unit as u64));
         }
         EE_SCREENS_AEM_PASS_UPDATE_GENERATED => c.aem_update_area_effects(unit, elapsed),
         EE_SCREENS_AEM_PASS_UPDATE_AFFECTED => {
@@ -476,8 +420,8 @@ mod tests {
         };
         let morale = fixture::effect(fields_before);
         let healing = fixture::effect(EeAreaEffectFields { mKind: EE_AREA_EFFECT_HEALING, ..Default::default() });
-        mark_dirty(morale.id);
-        mark_dirty(healing.id);
+        area_records().mark_dirty(morale.id);
+        area_records().mark_dirty(healing.id);
         assert_eq!(fields(morale.id), EeAreaEffectFields { mDirty: true, ..fields_before });
         assert!(!fields(healing.id).mDirty);
     }

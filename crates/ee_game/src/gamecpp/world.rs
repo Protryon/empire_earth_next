@@ -1,7 +1,7 @@
 //! The game world's own bodies (was EEWorld.cpp, 0x137ba3..0x13e967): the game's setup from a game state
 //! (`StartGame`, `CreatePlayers`, `AddComputerPlayers`), its tear-down (`Clear`, `RemoveAllUnits`, `Reset`), the
 //! replacement of a player, the queued placements and the x-sorted unit list (`PlaceQueuedUnits`, `ResortUnit`), the
-//! active lists' queues, the resource users, the diplomacy and slot moves, the shared media, the time of day. Each
+//! active lists' queues, the diplomacy and slot moves, the shared media, the time of day. Each
 //! C++ call or member is a case of EEGameOps.cpp ([`super::EeGameCpp`]); EEWorld's methods forward here.
 //!
 //! The order of every call is the C++'s: the sight scope of the revealed map (TSGT), the load progress, the locks.
@@ -232,7 +232,7 @@ mod rts {
 
     /// `RTSPlayer::KillUnit(unit, false)`.
     pub fn kill_unit(pl: P, u: P) {
-        units::ee_rts_player_kill_unit(pl as *mut c_void, u as *mut c_void, false);
+        ee_sim::units::player_units::kill_unit(pl as u64, u as u64, false);
     }
 
     /// `RTSPlayer::RemoveKilledUnits`.
@@ -242,7 +242,7 @@ mod rts {
 
     /// `EEPlayer::ReleasePendingUnits`.
     pub fn release_pending(pl: P) {
-        units::player_calls::release_pending(pl as usize);
+        ee_sim::units::player_units::release_pending_units(pl as u64);
     }
 }
 
@@ -535,9 +535,9 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     let old = player(w, index);
     rts_flush_queued(w);
     let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
-    super::player_hosts::player_save(old, major as u32, minor as u32, file);
+    ee_sim::units::player_save::player_save(old as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
     super::mem_file_rewind(file);
-    super::player_hosts::player_load(new, major as u32, minor as u32, file);
+    ee_sim::units::player_save::player_load(new as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
     kill_units(old);
     drop_queued();
     for i in 0..num_players(w) {
@@ -616,21 +616,7 @@ pub fn ee_gamecpp_world_clear_ghosts(w: *mut c_void) {
     }
     let w = w as P;
     crate::gamecpp::app_direct::ghost_lock(w, true);
-    while let Some(ghost) = ee_sim::app::ghosts::pop() {
-        #[cfg(not(test))]
-        if crate::gamecpp::records::ghost(ghost.to_raw()).is_some() {
-            ee_sim::units::ghost_more::ee_units_ghost_more(
-                ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_DESTROY,
-                ghost.to_raw(),
-                core::ptr::null_mut(),
-                0,
-                0,
-            );
-            let _ = ee_sim::units::obj_fields::remove_ghost(ghost.to_raw());
-        }
-        #[cfg(test)]
-        let _ = ghost;
-    }
+    ee_sim::app::ghosts::clear_locked();
     crate::gamecpp::app_direct::ghost_lock(w, false);
 }
 
@@ -670,7 +656,9 @@ pub fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: boo
     let (w, file) = (w as P, file as P);
     for i in 0..num_players(w) {
         if player(w, i) != 0 {
-            player_rest(player(w, i), pr::EE_UNITS_PLAYER_REST_DUMP_MEDIA, file as u64, 0, 0);
+            ee_sim::units::player_rest::game::write_media(player(w, i) as u64, |bytes| {
+                crate::preload_media::print(file, bytes)
+            });
         }
         dump_file_bytes(file, b"\n\n");
     }
@@ -828,7 +816,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
         super::records::world_options_ptr(w) as *mut c_void,
         super::records::state_options_ptr(core::ptr::addr_of!(super::global_objects::gGameState) as P) as *const c_void,
     );
-    crate::gamecpp::globals::set!(gSightUpdatesEnabled, false);
+    ee_sim::units::uu_cases::set_sight_updates(false);
     set_ui_seed(sf(st).mRandomSeed);
     super::world_set_map(w, sf(st).mMap as P);
     super::graphics_release_scene();
@@ -922,7 +910,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::camera_io::set_changed();
     super::state::ee_gamecpp_state_repair_restorables(st as *mut std::ffi::c_void);
     progress(23);
-    crate::gamecpp::globals::set!(gSightUpdatesEnabled, true);
+    ee_sim::units::uu_cases::set_sight_updates(true);
     if loaded {
         let checksum = st + super::global_objects::STATE_CHECKSUM;
         super::utilities::ee_gamecpp_report_load_failure(c"Game loaded.", false, checksum as *mut c_void);
@@ -1269,21 +1257,6 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
     }
 }
 
-/// EEWorld::ActivateUnit: queued for activation unless NULL, without an id, a path point or already queued.
-pub fn ee_gamecpp_world_activate(cx: *mut c_void) {
-    let cx = cx as P;
-    if cx == 0 || rts(cx).mUnitID as u32 == u32::MAX || ucf(unit_class(cx)).mUnitType == UNIT_TYPE_PATH_POINT {
-        return;
-    }
-    if ee_sim::app::active_ffi::ee_app_active_activate(rts(cx).mUnitID as u32) {
-        crate::gamecpp::unit_reference(cx);
-    }
-}
-
-/// The deactivations queued before the unit had an id (`EEWorld::DeactivateUnit`), each holding a reference, in
-/// call order (was EEWorld.cpp's `sUnbornDeactivations`).
-static UNBORN: std::sync::Mutex<Vec<P>> = std::sync::Mutex::new(Vec::new());
-
 /// The active lists' reference changes (ee_sim app active.rs), applied to the unit of the id as each is made. A queued
 /// entry holds a reference, so a unit it invalidated (out of every list) is still alive and resolved (the original's
 /// queues kept pointers); an id with no unit at all is skipped.
@@ -1303,8 +1276,8 @@ fn active_refs(id: u32, delta: i32) {
 /// The active lists emptied with their references; the waiting deactivations' references go after the queues'.
 fn active_clear() {
     ee_sim::app::active::Lists::world().clear(&mut active_refs, &mut || {
-        for cx in std::mem::take(&mut *UNBORN.lock().unwrap_or_else(|e| e.into_inner())) {
-            super::app_direct::unit_dereference(cx);
+        for cx in ee_sim::app::active::Lists::world().take_unborn() {
+            super::app_direct::unit_dereference(cx as P);
         }
     });
 }
@@ -1316,32 +1289,12 @@ pub fn ee_gamecpp_world_update_active() {
     ee_sim::app::active::Lists::world().update(&mut active_refs);
 }
 
-/// EEWorld::DeactivateUnit: queued for deactivation unless a path point or already queued; a unit without an id
-/// waits by pointer (as the original's queue held it).
-pub fn ee_gamecpp_world_deactivate(cx: *mut c_void) {
-    let cx = cx as P;
-    if ucf(unit_class(cx)).mUnitType == UNIT_TYPE_PATH_POINT {
-        return;
-    }
-    let mut unborn = UNBORN.lock().unwrap_or_else(|e| e.into_inner());
-    if unborn.contains(&cx) {
-        return;
-    }
-    if rts(cx).mUnitID as u32 == u32::MAX {
-        unborn.push(cx);
-        crate::gamecpp::unit_reference(cx);
-        return;
-    }
-    if ee_sim::app::active_ffi::ee_app_active_deactivate(rts(cx).mUnitID as u32) {
-        crate::gamecpp::unit_reference(cx);
-    }
-}
-
 /// EEWorld::QueueBornDeactivations: the waiting deactivations whose units have an id now join the queue; a unit
 /// still without one is dropped.
 pub fn ee_gamecpp_world_queue_born() {
-    let waiting = std::mem::take(&mut *UNBORN.lock().unwrap_or_else(|e| e.into_inner()));
+    let waiting = ee_sim::app::active::Lists::world().take_unborn();
     for cx in waiting {
+        let cx = cx as P;
         if rts(cx).mUnitID as u32 == u32::MAX
             || !ee_sim::app::active_ffi::ee_app_active_deactivate(rts(cx).mUnitID as u32)
         {
@@ -1702,36 +1655,6 @@ pub(crate) fn screen_to_world(vp: &ee_render::geval::viewport::GeViewport, [px, 
     [x * size, 0.0, -(y * size)]
 }
 
-/// EEWorld's resource users (the C++'s `mResourceUsers`, +0x9a4): a resource unit's gatherer count by the unit's
-/// handle id. Looked up only, never iterated, never cleared (the world's lifetime: the C++ map was gWorld's member).
-static RESOURCE_USERS: std::sync::Mutex<std::collections::BTreeMap<u32, u32>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
-
-/// EEWorld::ReleaseResourceUser (`delta` -1), AddResourceUser (1), GetResourceUsers (0): a resource unit's gatherer
-/// count (an untracked unit starts at 0 when read, 1 when added, and is left alone when released).
-pub fn ee_gamecpp_world_resource_users(_w: *mut c_void, u: *mut c_void, delta: i32) -> u32 {
-    // EEUnitHandle's key: the RTSUnit's id
-    let id = rts(u as P).mUnitID as u32;
-    resource_users(&mut RESOURCE_USERS.lock().unwrap_or_else(|e| e.into_inner()), id, delta)
-}
-
-fn resource_users(map: &mut std::collections::BTreeMap<u32, u32>, id: u32, delta: i32) -> u32 {
-    match delta {
-        -1 => {
-            if let Some(n) = map.get_mut(&id).filter(|n| **n > 0) {
-                *n -= 1;
-            }
-            0
-        }
-        1 => {
-            let n = map.entry(id).or_insert(0);
-            *n = n.wrapping_add(1);
-            0
-        }
-        _ => *map.entry(id).or_insert(0),
-    }
-}
-
 fn dump_file_bytes(file: P, bytes: &[u8]) {
     // SAFETY: `file` is a live `FSFileSpec*`
     let fp = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).stream;
@@ -1805,23 +1728,6 @@ mod tests {
     }
 
     #[test]
-    fn resource_users_count_as_the_cpp_map_did() {
-        let mut m = std::collections::BTreeMap::new();
-        assert_eq!(resource_users(&mut m, 7, -1), 0);
-        assert!(m.is_empty(), "a release of an untracked unit adds nothing");
-        assert_eq!(resource_users(&mut m, 7, 0), 0);
-        assert_eq!(m.get(&7), Some(&0), "a read adds the unit at 0");
-        resource_users(&mut m, 7, -1);
-        assert_eq!(m.get(&7), Some(&0), "not below 0");
-        resource_users(&mut m, 7, 1);
-        resource_users(&mut m, 7, 1);
-        resource_users(&mut m, 8, 1);
-        resource_users(&mut m, 7, -1);
-        assert_eq!(resource_users(&mut m, 7, 0), 1);
-        assert_eq!(resource_users(&mut m, 8, 0), 1);
-    }
-
-    #[test]
     fn the_media_lists_hold_the_cpp_constants_in_order() {
         assert_eq!(FOUNDATION_MEDIA, [0x136, 0x132, 0x133, 0x168, 0x2cd, 0x20, 0x1e0]);
         let mut a = LOAD_EFFECTS.to_vec();
@@ -1859,7 +1765,7 @@ pub(crate) mod direct {
     /// `player->GetPendingUnit(index)` (an `RTSUnit*`).
     pub fn pending_unit(player: P, index: i64) -> P {
         #[cfg(not(test))]
-        return crate::rts::units::ffi::ee_rts_player_pending_unit(player as *mut c_void, index as u32) as P;
+        return ee_sim::units::player_units::pending_unit(player as u64, index as u32 as usize).unwrap_or(0) as P;
         #[cfg(test)]
         panic!("no C++ in the tests (the pending unit {player:#x} {index})")
     }

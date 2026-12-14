@@ -26,7 +26,7 @@ fn h(n: Option<TechNodeId>) -> i64 {
 /// `node->GetBuildTime()`.
 fn build_time(n: Option<TechNodeId>) -> i64 {
     #[cfg(not(test))]
-    return (crate::host::game().ee_gamecpp_tech_obj_build_time)(n.expect("a live tech node")) as i64;
+    return to::build_time(n.expect("a live tech node")) as i64;
     #[cfg(test)]
     {
         let _ = n;
@@ -144,11 +144,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
             let player = unit_player(unit)?;
             let n = node_of(player, current_research(unit)?);
             #[cfg(not(test))]
-            (crate::host::game().ee_gamecpp_tech_obj_media)(
-                n.expect("a live tech node"),
-                std::ptr::with_exposed_provenance_mut(player),
-                false,
-            );
+            to::unload_media(n.expect("a live tech node"), player);
             #[cfg(test)]
             let _ = (n, player);
             0
@@ -291,7 +287,7 @@ pub(crate) fn ag(op: i32, a: u64, b: u64) -> Option<i64> {
         .then(|| Some(i64::from(contains(nd(a), class_unit_type(unit_class(b)?)?))))?
 }
 
-/// The ghost host's statement `op` (EEGhostUnit.cpp `ee_units_ghost_host`).
+/// Ghost technology queries.
 pub(crate) fn ghost(op: i32, a: u64, b: i64) -> Option<i64> {
     (op == crate::units::ghost_make::EE_UNITS_GHOST_TECH_CLASS)
         .then(|| Some(class_table(node_class(node_of(a as usize, b)))? as i64))?
@@ -357,7 +353,7 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64) -> Option<i64> {
     Some(h(node_of(unit_player(owner)?, technology)))
 }
 
-/// The unit utilities' host's statement `op` (EEFOFindNewTargetNearOldTarget.cpp `ee_units_ub_host`).
+/// Technology operations used by unit bodies.
 pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
     use crate::units::uu_body::{EE_UNITS_UB_TECHNOLOGY, EE_UNITS_UB_TECH_AVAILABLE, EE_UNITS_UB_UNIT_TECHNOLOGY};
     Some(match op {

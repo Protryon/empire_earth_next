@@ -166,7 +166,6 @@ pub const EE_CP_CENTER_WORLD_COMPLEX: i32 = 115;
 // the player's (EEComputerPlayer.cpp; `a`, `b` units or centres)
 pub const EE_CP_PLAYER_BEHAVIOR_FLOAT: i32 = 300;
 pub const EE_CP_PLAYER_BASE_POP_LIMIT: i32 = 301;
-pub const EE_CP_PLAYER_TEAM_WONDERS: i32 = 305;
 /// player `v0`: -1 none, else `IsHuman()`
 pub const EE_CP_PLAYER_HUMAN: i32 = 308;
 pub const EE_CP_PLAYER_PATH_AREA_ID: i32 = 311;
@@ -621,14 +620,11 @@ impl PlayerHost for Game<'_> {
     fn cheat_on(&mut self, cheat: i32) -> bool {
         crate::ai::personality::cheat_on(self.ctx().player_id as u64, cheat as i32)
     }
-    fn num_teams(&mut self) -> u32 {
-        crate::app::teams_ffi::count() as u32
-    }
-    fn team_has_wonders(&mut self, team: u32) -> bool {
-        self.q(EE_CP_PLAYER_TEAM_WONDERS, 0, &[team as i64]) != 0
-    }
-    fn team_contains(&mut self, team: u32, player: u32) -> bool {
-        crate::app::teams_ffi::ee_app_teams_contains(team as usize, player)
+    fn rival_has_wonders(&mut self, player: u32) -> bool {
+        use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in};
+        super::cp_world(|w| {
+            (0..count_in(w)).any(|team| !contains_in(w, team, player) && has_enough_wonders_in(w, team))
+        })
     }
     fn human_players(&mut self) -> Vec<u64> {
         let count = super::player_game::player_count();

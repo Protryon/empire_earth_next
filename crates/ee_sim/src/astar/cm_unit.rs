@@ -2,8 +2,7 @@
 //! EEComplexUnit.cpp): `CanGetTo`, `AreConnectedForUnit` with their CNTQ records (kinds 6 and 13) and
 //! `EEComplexUnit::GetFootprintContinent`. The queries they make inside are the manager's own entry points
 //! (`ee_astar_cmq_*`, recorded only when outermost, as the C++ calls were), the footprint the unit utilities'
-//! `EEGetFootprintTiles` (its UUNT note). What stays C++ is the terrain mesh's space-map flag and the planet id an
-//! aircraft without one is given (`ee_astar_cm_unit_host`).
+//! `EEGetFootprintTiles` (its UUNT note). A planet id is assigned only when an aircraft on a space map needs it.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
@@ -92,6 +91,8 @@ struct ReachInput {
     tile: (i32, i32),
     complex: u64,
     complex_tile: (i32, i32),
+    planet: u16,
+    space_map: bool,
 }
 
 impl ReachInput {
@@ -122,6 +123,8 @@ impl ReachInput {
             tile: tile(u),
             complex: complex.map_or(0, |c| c.handle()),
             complex_tile: complex.map_or((0, 0), tile),
+            planet: complex.filter(|c| c.is_complex()).map_or(0, |c| c.complex_fields().mPlanetID),
+            space_map: world.map().is_some_and(|m| m.terrain.is_space_map()),
         })
     }
 }
@@ -175,6 +178,8 @@ mod game {
     struct World {
         complex: u64,
         complex_tile: (i32, i32),
+        planet: u16,
+        space_map: bool,
         continents: (u64, u64),
     }
 
@@ -197,10 +202,20 @@ mod game {
             self.continents.1
         }
         fn space_map(&mut self) -> bool {
-            (crate::host::game().ee_astar_cm_unit_host)(0, 0) != 0
+            self.space_map
         }
         fn planet(&mut self) -> u16 {
-            (crate::host::game().ee_astar_cm_unit_host)(1, self.complex) as u16
+            use crate::units::uc_body::{apply_unit_edit, UnitEdit};
+            if self.planet == 0 {
+                // The continent search reads the map and nearby tiles. Do not hold the
+                // initial World borrow or a mutable unit reference across that search.
+                self.planet = crate::units::uu_cloak::land_continent_of(
+                    &mut crate::units::uu_cloak::game::Game::default(),
+                    self.complex,
+                );
+                apply_unit_edit(self.complex, UnitEdit::Planet(self.planet)).expect("live aircraft");
+            }
+            self.planet
         }
         fn region_of_complex(&mut self, kind: i32) -> u16 {
             let (x, y) = self.complex_tile;
@@ -221,7 +236,13 @@ mod game {
         q.i(i64::from(input.id));
         q.i(x as i64);
         q.i(y as i64);
-        let mut w = World { complex: input.complex, complex_tile: input.complex_tile, continents: (0, 0) };
+        let mut w = World {
+            complex: input.complex,
+            complex_tile: input.complex_tile,
+            planet: input.planet,
+            space_map: input.space_map,
+            continents: (0, 0),
+        };
         let result = can_get_to(&mut w, input.reach, input.tile, x, y);
         q.i(result as i64);
         result

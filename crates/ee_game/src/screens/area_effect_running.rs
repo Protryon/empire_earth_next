@@ -10,7 +10,7 @@ use ee_sim::tech::calamity_record::CalamityIo;
 
 use crate::screens::game_cpp::{Cpp, EeScreensShimULongOut};
 
-use super::area_effect_store::EFFECTS;
+use ee_sim::world::game_hooks::area_records;
 
 /// `EEAEManager::Load(file)` on the manager: the record count, then each record (an empty slot for an id of 0; 3
 /// when a template fails to initialize, as the original, until the next read's result).
@@ -211,7 +211,7 @@ pub(crate) fn restore<C: Cpp + ?Sized>(c: &mut C, s: &EeAreaEffectRunning) {
             let effect = c.aes_own_at(unit, i);
             c.aes_set_x(effect, saved.mX);
             c.aes_set_y(effect, saved.mY);
-            EFFECTS.update(effect, |record| {
+            area_records().effects.update(effect, |record| {
                 let f = &mut record.fields;
                 if f.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS && saved.mIsMorale {
                     f.mDirty = saved.mDirty;

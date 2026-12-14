@@ -484,6 +484,9 @@ impl UnitEntry {
 /// and H6 holder-count lifetime tracking.
 #[derive(Debug, Default)]
 pub struct Units {
+    /// Gatherers using each resource, keyed by the RTS unit id. Like the original
+    /// world member, counts persist across arena removals and pool resets.
+    resource_users: BTreeMap<u32, u32>,
     arena: Arena<UnitId, UnitEntry>,
     by_saved_id: BTreeMap<SavedUnitId, UnitId>,
     by_addr: BTreeMap<u64, UnitId>,
@@ -496,6 +499,28 @@ impl Units {
     /// Creates an empty unit arena.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Looking up an untracked resource creates its zero count.
+    pub(crate) fn resource_users(&mut self, handle: u64) -> u32 {
+        let Some(id) = self.get_by_handle(handle).map(|u| u.rts.mUnitID) else { return 0 };
+        *self.resource_users.entry(id).or_default()
+    }
+
+    /// Follow the gatherer's generational link and update the resource in the
+    /// same arena. A release must not insert an absent key or underflow it.
+    pub(crate) fn set_gathering(&mut self, gatherer: u64, add: bool) {
+        let Some(id) =
+            self.get_by_handle(gatherer).and_then(|u| self.get(u.complex.mGatheredResource?)).map(|r| r.rts.mUnitID)
+        else {
+            return;
+        };
+        if add {
+            let n = self.resource_users.entry(id).or_default();
+            *n = n.wrapping_add(1);
+        } else if let Some(n) = self.resource_users.get_mut(&id) {
+            *n = n.saturating_sub(1);
+        }
     }
 
     /// Preallocates `count` empty LIFO slots when the arena is empty, mirroring `UMemoryPool` reuse order (H1/H3).
@@ -801,6 +826,34 @@ impl Units {
 mod tests {
     use super::*;
     use crate::ids::PlayerId;
+
+    #[test]
+    fn resource_users_count_as_the_cpp_map_did() {
+        let mut units = Units::new();
+        let (one, a) = units.insert(Box::new(Unit::new(false)), false);
+        let (two, b) = units.insert(Box::new(Unit::new(false)), false);
+        let (worker, gatherer) = units.insert(Box::new(Unit::new(true)), false);
+        units.get_mut(one).unwrap().rts.mUnitID = 7;
+        units.get_mut(two).unwrap().rts.mUnitID = 8;
+        units.get_mut(worker).unwrap().complex.mGatheredResource = Some(one);
+        units.set_gathering(gatherer, false);
+        assert!(units.resource_users.is_empty(), "a release of an untracked unit adds nothing");
+        assert_eq!(units.resource_users(a), 0);
+        assert_eq!(units.resource_users.get(&7), Some(&0), "a read adds the unit at 0");
+        units.set_gathering(gatherer, false);
+        assert_eq!(units.resource_users.get(&7), Some(&0), "not below 0");
+        units.set_gathering(gatherer, true);
+        units.set_gathering(gatherer, true);
+        units.get_mut(worker).unwrap().complex.mGatheredResource = Some(two);
+        units.set_gathering(gatherer, true);
+        units.get_mut(worker).unwrap().complex.mGatheredResource = Some(one);
+        units.set_gathering(gatherer, false);
+        assert_eq!(units.resource_users(a), 1);
+        assert_eq!(units.resource_users(b), 1);
+        units.remove(one);
+        units.set_gathering(gatherer, false);
+        assert_eq!(units.resource_users.get(&7), Some(&1), "a stale link cannot release a new unit's claim");
+    }
 
     #[test]
     fn units_arena_h6_dying_holder_count_and_removal() {

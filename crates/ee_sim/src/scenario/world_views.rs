@@ -103,11 +103,14 @@ pub(crate) fn with_class_fields(
     });
 }
 
-/// Resolve the RTS player slot before entering the exclusive simulation borrow.
+/// Return only the handle, so callers can release the view before recording statistics.
+pub(super) fn player_handle(index: i64) -> Option<u64> {
+    with_read(|t| WorldView::global(t)?.player(usize::try_from(index).ok()?).map(|p| p.handle()))
+}
+
 /// A registered slot consumes the write even when the player is still being staged.
 fn update_player(index: i64, update: impl FnOnce(&mut crate::world::Player)) -> bool {
-    let Some(handle) = with_read(|t| WorldView::global(t)?.player(usize::try_from(index).ok()?).map(|p| p.handle()))
-    else {
+    let Some(handle) = player_handle(index) else {
         return false;
     };
     write_world(|w| {
@@ -899,9 +902,16 @@ fn read_from(
     unit: &mut dyn FnMut(i64) -> u64,
     object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
 ) -> Option<i64> {
-    if op == EE_SCENARIO_READ_UNIT_SET_HAS {
+    if matches!(op, EE_SCENARIO_READ_UNIT_SET_HAS | EE_SCENARIO_READ_CATEGORY_IN_SET | EE_SCENARIO_READ_UNIT_SET_COUNT)
+    {
         return Some(read_world(|world| {
-            use crate::app::unit_sets::{contains_in, set_handle_in};
+            use crate::app::unit_sets::{contains_in, count_in, set_handle_in};
+            if op == EE_SCENARIO_READ_CATEGORY_IN_SET {
+                return contains_in(world, b as u32 as usize, a as u32) as i64;
+            }
+            if op == EE_SCENARIO_READ_UNIT_SET_COUNT {
+                return count_in(world) as i64;
+            }
             let index = a as u32 as usize;
             if set_handle_in(world, index) == 0 {
                 -1
@@ -935,6 +945,9 @@ fn read_from(
             }
             EE_SCENARIO_READ_ENEMY => return Some(slot()?.enemy(at(17)?) as i64),
             EE_SCENARIO_READ_RESOURCE => return Some(slot()?.player().saved.mResourceCaps[at(7)?] as i64),
+            EE_SCENARIO_READ_STATISTIC => {
+                return Some(slot().map_or(0, |p| p.player().stats_store.last(b as u32 as usize) as i64))
+            }
             EE_SCENARIO_READ_UNIT_COUNT => return Some(slot()?.player().rts.mUnitCount as i64),
             EE_SCENARIO_READ_VARIABLE => return Some(slot()?.player().saved.mScenarioVariables[at(10)?] as i64),
             EE_SCENARIO_READ_TRIBUTE => return Some(slot()?.player().saved.mTributes[at(10)?] as i64),

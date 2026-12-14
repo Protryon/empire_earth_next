@@ -116,8 +116,6 @@ mod imp {
         pub(crate) use ee_render::gx::ffi::gx_game_size;
         pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
         pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
-        pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
-        pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
     }
 
     #[inline]
@@ -246,7 +244,7 @@ mod imp {
                     (sys::PlatPathGetAttributes(path.as_ptr().cast()) != u32::MAX) as i64
                 }
                 AppCmd::PlAddPendingUnits(pl, a, b) => {
-                    crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units(ptr(pl), a, b);
+                    ee_sim::units::player_units::add_pending_units(pl as u64, a, b);
                     0
                 }
                 AppCmd::MousePointerPostSurface => {
@@ -646,70 +644,5 @@ mod imp {
         table: Box<ee_sim::cp::influence::EeCpInfluence>,
         region_size: i32,
         num_players: u32,
-    }
-
-    /// `EEWorld::CheckGameOver`'s host (was `ee_units_game_over_host` in `Empire Earth.cpp`).
-    /// cbindgen:ignore
-    pub fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64 {
-        use ee_sim::units::game_over_host::*;
-        match op {
-            EE_UNITS_GAME_OVER_DEFEAT_RULE => {
-                i64::from(ee_data::ffi::game_rules().game_options.defeat_without_recovery)
-            }
-            EE_UNITS_GAME_OVER_TEAM_STATE => crate::civilization::ee_gamecpp_wonder_state(a as usize) as i64,
-            EE_UNITS_GAME_OVER_IS_HUMAN => {
-                let pl = rec::g_player(a as usize);
-                i64::from(
-                    ee_sim::units::player_kind::kind_of(pl as u64)
-                        == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human,
-                )
-            }
-            EE_UNITS_GAME_OVER_REMOVE => {
-                crate::gamecpp::world::ee_gamecpp_world_remove_player(rec::g_world() as *mut c_void, b != 0, a as u32);
-                0
-            }
-            EE_UNITS_GAME_OVER_SET_RESULT => {
-                let pl = rec::g_player(a as usize);
-                sys::ee_units_player_rest(
-                    pl as *mut c_void,
-                    ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT,
-                    0,
-                    b as i32 as i64,
-                    0,
-                );
-                0
-            }
-            EE_UNITS_GAME_OVER_CAN_TRAIN => {
-                let pl = rec::g_player(a as usize);
-                let tech = super::super::pobj(pl).mTechnologies;
-                let citizen = if tech.is_none() {
-                    None
-                } else {
-                    crate::tech_tree::objects::get(
-                        ee_sim::tech::tree_objects::tree_raw(tech),
-                        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32,
-                    )
-                };
-                if citizen.is_none() {
-                    1
-                } else if let Some(refs) = ee_sim::units::player::refs_of(pl as u64) {
-                    // the player's virtual takes its object as a pointer-sized argument: the node's handle
-                    let citizen = crate::tech_tree::objects::handle_of(citizen) as *mut c_void;
-                    i64::from(
-                        sys::ee_units_player_virtual(
-                            &refs,
-                            ee_sim::units::player::EE_UNITS_PLAYER_CAN_AFFORD,
-                            citizen,
-                            ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i64,
-                            1,
-                            true,
-                        ) != 0,
-                    )
-                } else {
-                    0
-                }
-            }
-            _ => 0,
-        }
     }
 }

@@ -72,24 +72,6 @@ pub(crate) fn apply_upgrade<C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: i3
     result
 }
 
-/// `EECivPowersManager::HasPower(player, id)`: one of the player's purchased upgrades gives the power.
-pub(crate) fn has_power(player: usize, id: i32) -> bool {
-    if player == 0 {
-        return false;
-    }
-    let Some(purchased) = ee_sim::units::player_objects::with_player_civ(player as u64, |_, civ| {
-        civ.mPurchasedUpgrades.as_slice().to_vec()
-    }) else {
-        return false;
-    };
-    ee_sim::tech::civ::ee_tech_civ_has_power(&purchased, id)
-}
-
-/// `SplitAttribute(upgrade)` -> (category, level index).
-pub(crate) fn split(upgrade: u32) -> (u32, u32) {
-    ((upgrade >> 16) as u32, (upgrade & 0xffff) as u32)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,10 +91,5 @@ mod tests {
         let mut fake = Fake::default();
         fake.answer("civm_file_open", &[2]);
         assert_eq!(load(&mut fake, 3, 2), 1);
-    }
-
-    #[test]
-    fn an_upgrade_splits_into_its_category_and_level() {
-        assert_eq!(split(0x0003_0002), (3, 2));
     }
 }

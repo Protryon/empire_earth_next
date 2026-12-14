@@ -106,7 +106,6 @@ pub(crate) fn native(
     // `gWorld.mMap->mTerrainMesh`'s Rust object, `gWorld.mMap->GetTile(x, y)` (0 off the map)
     let terrain = || crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map());
     let tile = |x: i32, y: i32| crate::gamecpp::map::map_tile(map() as usize, x as i64, y as i64);
-    let qv = q as *mut c_void;
     use crate::gamecpp::map::editor_tile_at;
     Some(match op {
         PAINT_RECT => {
@@ -182,15 +181,11 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_UNIT_PLAYER_KILL => {
-            crate::rts::units::ffi::ee_rts_player_kill_unit(
-                std::ptr::with_exposed_provenance_mut(crate::gamecpp::records::unit_player(p)),
-                pv,
-                false,
-            );
+            ee_sim::units::player_units::kill_unit(crate::gamecpp::records::unit_player(p) as u64, p as u64, false);
             0
         }
         EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX => {
-            crate::rts::units::ffi::ee_rts_player_kill_unit(pv, qv, false);
+            ee_sim::units::player_units::kill_unit(p as u64, q as u64, false);
             0
         }
         EE_SCREENS_SEAX_PLANT_CAN_PLACE => {
@@ -220,9 +215,12 @@ pub(crate) fn native(
             ee_sim::units::player_lists::ee_units_lists_len(l, EE_UNITS_LISTS_PENDING)
         })
         .unwrap_or(0) as u32 as isize,
-        EE_SCREENS_SEAX_PENDING => crate::rts::units::ffi::ee_rts_player_pending_unit(pv, i(0) as u32) as isize,
+        EE_SCREENS_SEAX_PENDING => {
+            ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize).unwrap_or(0) as isize
+        }
         EE_SCREENS_SEAX_ADD_UNIT_ENTRY => {
-            let unit = crate::rts::units::ffi::ee_rts_player_pending_unit(pv, i(0) as u32);
+            let unit =
+                ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize).unwrap_or(0) as *mut c_void;
             crate::rts::world::ffi::ee_rts_world_add_unit_entry(g_world() as *mut c_void, unit, core::ptr::null_mut());
             0
         }
@@ -339,7 +337,7 @@ pub(crate) fn native(
         EE_SCREENS_SEAX_UNIT_BY_ID => crate::rts::world::g_world_unit(i(0) as u32 as u32) as isize,
         SEU_PLAYER_UNIT => {
             let player = crate::gamecpp::records::g_player(p as i32 as u32 as usize);
-            crate::rts::units::ffi::ee_rts_player_unit(player as *mut c_void, q as u32) as isize
+            ee_sim::units::player_units::player_unit(player as u64, q as u32) as isize
         }
         // `gWorld.mMap->PrepareSave()`
         PREPARE_SAVE => {

@@ -12,6 +12,10 @@ use crate::World;
 /// other hosts without entering the arena. Linked records are resolved within the same read.
 #[derive(Clone, Copy)]
 enum Field {
+    SightEnabled,
+    SightReady,
+    WorldUnit(u32, Option<u32>),
+    PowerSet(i32),
     SamePlayer(u64),
     EnemyOf(u64),
     Player,
@@ -86,6 +90,51 @@ fn read_field(field: Field, a: u64) -> i64 {
     crate::world::game_hooks::with_world(|w| field.read_in(w, a))
 }
 
+/// Whether visibility updates are permitted during the current phase.
+pub fn sight_updates_enabled() -> bool {
+    read_field(Field::SightEnabled, 0) != 0
+}
+
+/// Suspend updates during load or editing without changing player visibility.
+pub fn set_sight_updates(enabled: bool) {
+    edit_field(Edit::SightEnabled(enabled), 0);
+}
+
+/// Resolve the unit, owner, sight radius and switch in a single world read.
+pub(super) fn sight_ready(unit: u64) -> i64 {
+    read_field(Field::SightReady, unit)
+}
+
+/// The same class tech drives both the production check and payment.
+pub(super) fn class_technology(class: u64) -> i32 {
+    read_field(Field::Technology, class) as i32
+}
+
+/// Resolve the civilization power and its linked unit set before releasing the world.
+pub(super) fn power_set(power: i32) -> i64 {
+    read_field(Field::PowerSet(power), 0)
+}
+
+/// Resolve the RTS id via its owning player's hash bucket. During reload the
+/// header may point at a staged player, so use the actual slot in mPlayers.
+pub(crate) fn world_unit_in(w: &World, id: u32) -> u64 {
+    let Some(view) = crate::world::WorldView::from_world(w) else { return 0 };
+    let index = (id >> 24) as usize;
+    if index as u64 >= view.num_players() {
+        return 0;
+    }
+    let Some(player) = view.player(index) else { return 0 };
+    let bucket = player.player().buckets[id as usize & 0x7f];
+    crate::units::player_units::find_bucket_unit(w.units(), bucket, id) as u64
+}
+
+pub(crate) fn world_unit(id: u32, mask: Option<u32>) -> u64 {
+    if !crate::world::game_hooks::is_installed() {
+        return 0;
+    }
+    read_field(Field::WorldUnit(id, mask), 0) as u64
+}
+
 impl Field {
     fn read_in(self, w: &World, a: u64) -> i64 {
         use Field::*;
@@ -97,6 +146,31 @@ impl Field {
         let table = |index: i64| usize::try_from(index).ok().and_then(|i| w.unit_classes().handle_at(i));
         let stats = |h| w.upgrade(crate::ids::StatsHandle::opt_u64(unit_in(w, h)?.unit.mStats));
         match self {
+            SightEnabled => i64::from(w.sight_updates_enabled),
+            SightReady => i64::from(
+                w.sight_updates_enabled
+                    && crate::world::UnitView::from_world_handle(w, a).is_some_and(|u| {
+                        u.player_in(w).is_some_and(|p| p.save_vis_map())
+                            && crate::units::unit_geom::line_of_sight(&u) > 0.0
+                    }),
+            ),
+            WorldUnit(id, mask) => {
+                let handle = world_unit_in(w, id);
+                if let Some(bit) = mask {
+                    if !w
+                        .units()
+                        .get_by_handle(handle)
+                        .is_some_and(|u| crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue) & bit != 0)
+                    {
+                        return 0;
+                    }
+                }
+                handle as i64
+            }
+            PowerSet(power) => {
+                let index = w.civ_tables.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
+                crate::app::unit_sets::set_handle_in(w, index) as i64
+            }
             EnemyOf(other) => {
                 let Some(us) = w.player_by_handle(player(a) as u64) else { return 0 };
                 let Some(them) = w.player_by_handle(player(other) as u64) else { return 0 };
@@ -209,6 +283,7 @@ impl Field {
 }
 
 enum Edit {
+    SightEnabled(bool),
     ClearProduction,
     Paid,
     ClearCount,
@@ -244,6 +319,10 @@ impl Edit {
     }
 
     fn apply_in(self, w: &mut World, a: u64) {
+        if let Self::SightEnabled(enabled) = self {
+            w.sight_updates_enabled = enabled;
+            return;
+        }
         if let Self::MaxHp(value) = self {
             if let Some(s) = w.upgrade_mut(a) {
                 s.fields.mMaxHitPoints = value;
@@ -261,7 +340,7 @@ impl Edit {
             Self::Height(value) => u.complex.mHeight = value,
             Self::ClearGarrison => crate::units::u12a_small::clear_garrison(&mut u.complex),
             Self::ClearResource => u.unit.mResourceAmount = 0,
-            Self::MaxHp(_) => unreachable!(),
+            Self::MaxHp(_) | Self::SightEnabled(_) => unreachable!(),
         }
     }
 }
@@ -357,7 +436,7 @@ pub(crate) fn lf(op: i32, a: u64, index: i64, f: &mut [f32; 4]) -> Option<i64> {
     Some(value)
 }
 
-/// `ee_units_ub_host`'s record cases.
+/// Unit-body record reads and edits.
 pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
     use crate::units::uu_body::{
         EE_UNITS_UB_AMMO_TYPE, EE_UNITS_UB_CATEGORY, EE_UNITS_UB_CLASS_OF_TYPE, EE_UNITS_UB_CLASS_TECHNOLOGY,
@@ -417,6 +496,7 @@ pub(crate) fn world(which: i32, a: u64, x: i32) -> Option<u64> {
         return Some(edit_field(edit, a) as u64);
     }
     let field = match which {
+        crate::units::uu_world_ops::UW_WORLD_UNIT => Field::WorldUnit(x as u32, None),
         41 => Field::WeightAt(i64::from(x)),
         12 => Field::LastResource,
         20 => Field::SignedId,
@@ -495,7 +575,7 @@ pub(crate) mod calls {
         })
     }
 
-    /// `ee_units_ub_host`'s.
+    /// Unit-body queries.
     pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<i64> {
         use crate::units::cu_small::{EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_CU_S_DO_IGNORE_TARGET};
         use crate::units::dm_body::EE_UNITS_DM_DO_ADD_FOR_UNSEEN;
@@ -626,22 +706,28 @@ pub(crate) mod views {
         })
     }
 
-    /// `ee_units_ub_host`'s.
-    pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
+    /// Unit-body queries.
+    pub(crate) fn ub(op: i32, a: u64, c: i64, area: [i32; 4]) -> Option<i64> {
         use crate::units::uu_body::{
             EE_UNITS_UB_COMMAND, EE_UNITS_UB_CURRENT_PLAYER, EE_UNITS_UB_FIRST_UNIT, EE_UNITS_UB_GOAL_KIND,
             EE_UNITS_UB_LOADING_SAVED_GAME, EE_UNITS_UB_NUM_PLAYERS, EE_UNITS_UB_PLAYER_AT, EE_UNITS_UB_PLAYER_ID,
-            EE_UNITS_UB_TILE_NODE,
+            EE_UNITS_UB_SUM_OTHERS_INFLUENCE, EE_UNITS_UB_TILE_NODE,
         };
         let a = a as usize;
         read(|t| {
             Some(match op {
                 EE_UNITS_UB_PLAYER_AT
+                | EE_UNITS_UB_SUM_OTHERS_INFLUENCE
                 | EE_UNITS_UB_CURRENT_PLAYER
                 | EE_UNITS_UB_NUM_PLAYERS
                 | EE_UNITS_UB_LOADING_SAVED_GAME => {
                     let world = WorldView::global(t)?;
                     match op {
+                        EE_UNITS_UB_SUM_OTHERS_INFLUENCE => {
+                            let Some((table, size)) = world.influence_table() else { return Some(0) };
+                            crate::units::uu_body::influence_rect(area, size)
+                                .map_or(0, |rect| i64::from(table.sum_others_value(c as u32, rect)))
+                        }
                         EE_UNITS_UB_PLAYER_AT => world.player(c as usize).map_or(0, |p| p.handle() as i64),
                         EE_UNITS_UB_CURRENT_PLAYER => world.current_player().map_or(0, |p| p.handle() as i64),
                         EE_UNITS_UB_NUM_PLAYERS => world.num_players() as i64,
@@ -666,6 +752,30 @@ mod tests {
     use super::*;
     use crate::ids::{ClassId, PlayerId, StatsHandle};
     use crate::world::{player::Player, unit::Unit, unit_class::UnitClass, unit_class_upgrade::UnitClassUpgrade};
+
+    #[test]
+    fn sight_requires_the_owner_radius_and_this_world_enabled() {
+        let mut w = World::new();
+        let id = PlayerId::new(1).unwrap();
+        let mut player = Box::new(Player::new());
+        player.rts.mSaveVisMap = true;
+        w.set_player(id, player);
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mPlayer = Some(id);
+        unit.complex.mSight = 3.0;
+        let (uid, handle) = w.units_mut().insert(unit, true);
+        assert_eq!(Field::SightReady.read_in(&w, handle), 1);
+        Edit::SightEnabled(false).apply_in(&mut w, 0);
+        assert_eq!(Field::SightReady.read_in(&w, handle), 0);
+        assert_eq!(Field::SightEnabled.read_in(&World::new(), 0), 1);
+        Edit::SightEnabled(true).apply_in(&mut w, 0);
+        w.player_mut(id).unwrap().rts.mSaveVisMap = false;
+        assert_eq!(Field::SightReady.read_in(&w, handle), 0);
+        w.player_mut(id).unwrap().rts.mSaveVisMap = true;
+        w.units_mut().get_mut(uid).unwrap().complex.mSight = 0.0;
+        assert_eq!(Field::SightReady.read_in(&w, handle), 0);
+    }
 
     #[test]
     fn linked_records_and_edits_stay_in_the_supplied_world() {

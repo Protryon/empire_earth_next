@@ -87,7 +87,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             )
         }
         EE_UNITS_SWEEP_OP_ADD_PENDING => {
-            (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), false, true);
+            crate::units::player_units::add_pending_units(a, false, true);
             0
         }
         EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS => {
@@ -106,7 +106,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             0
         }
         EE_UNITS_SWEEP_OP_PLACE_ON_GROUND => {
-            (crate::host::game().ee_gamecpp_map_place_on_ground)(p(a));
+            crate::units::cu_more::game::place_unit_on_ground(a);
             0
         }
         EE_UNITS_SWEEP_OP_PRODUCE_UNIT => {
