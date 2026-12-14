@@ -38,20 +38,6 @@ fn other_codes_pass() {
 }
 
 #[test]
-fn open_fraction_sets_the_unit_and_its_links() {
-    let mut m = Mock::default();
-    split(&mut m, EE_UNITS_UPD_SET_OPEN_FRACTION, 7);
-    assert_eq!(
-        m.log,
-        vec![
-            (EE_UNITS_UPD_X_OPEN_FRACTION, 7, 0),
-            (EE_UNITS_UPD_X_CARRIER_OPEN_FRACTION, 7, 0),
-            (EE_UNITS_UPD_X_LINKED_OPEN_FRACTION, 7, 0)
-        ]
-    );
-}
-
-#[test]
 fn kill_walks_the_parts_after_each_kill() {
     let mut m = Mock::default();
     m.answers.insert(EE_UNITS_UPD_X_UNIT, 10);

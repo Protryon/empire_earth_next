@@ -399,21 +399,6 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             crate::units::cls_status_host::ee_units_st_power(class, unit);
             0
         }
-        // `GetLastLinked(unit)->SetOpenFraction(a's float)`
-        EE_UNITS_UPD_X_LINKED_OPEN_FRACTION => {
-            let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED;
-            let linked = crate::units::uc_rest::game::call(w, (class, 0), (unit, 0, 0));
-            if linked == 0 {
-                return None;
-            }
-            let v = f32::from_bits(a as u32);
-            with_unit_mut(linked as u64, |u| {
-                if u.complex.mOpenFraction != v {
-                    u.complex.mOpenFraction = v;
-                }
-            });
-            0
-        }
         EE_UNITS_UPD_X_ACTION_CHANGED_OF => action_changed(class_of(a as u64), a as u64),
         EE_UNITS_ACT_CLOAK_CHAIN => {
             crate::units::player_rest::game::ee_units_cloak_chain(unit, 1, true);
@@ -492,32 +477,6 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             if should_start {
                 let w = crate::units::cu_body::EE_UNITS_CU_DO_START_PRODUCTION;
                 crate::units::cu_body::game::ee_units_cu_body(w, p(unit), 0, 0, 0);
-            }
-            0
-        }
-        // `GetLastLinkedCarrier(unit)->SetOpenFraction(a's float)`
-        EE_UNITS_UPD_X_CARRIER_OPEN_FRACTION => {
-            let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED;
-            let linked = crate::units::uc_rest::game::call(w, (class, 0), (unit, 0, 0));
-            let v = f32::from_bits(a as u32);
-            let found = if linked == 0 {
-                false
-            } else {
-                crate::units::rec::with_units_mut(|units| {
-                    let Some(carrier_id) = units.get_by_handle(linked as u64).and_then(|u| u.complex.mPreviousPart)
-                    else {
-                        return false;
-                    };
-                    if let Some(u) = units.get_mut(carrier_id) {
-                        if u.complex.mOpenFraction != v {
-                            u.complex.mOpenFraction = v;
-                        }
-                    }
-                    true
-                })
-            };
-            if !found {
-                return None;
             }
             0
         }
