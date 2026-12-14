@@ -12,7 +12,6 @@ use std::ptr::null_mut;
 use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::cu_body::*;
 use crate::units::cu_cargo::*;
-use crate::units::cu_dump::*;
 use crate::units::cu_life::*;
 use crate::units::cu_misc::*;
 use crate::units::cu_small::*;
@@ -1039,23 +1038,6 @@ pub(in crate::units) fn cu(
                 [unit as i64, 0, 0],
             );
             0
-        }
-        EE_UNITS_CU_DUMP_GOAL_LOCATION => {
-            let g = crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);
-            let mut pt = [f[0], f[1], f[2]];
-            goal_calls::ee_units_goal_point(rg::EE_UNITS_GOAL_LOCATION, g, 0, &mut pt, true);
-            f[..3].copy_from_slice(&pt);
-            0
-        }
-        EE_UNITS_CU_DUMP_STATE_LOCATION => {
-            let mut pt = [f[0], f[1], f[2]];
-            goal_calls::ee_units_goal_point(rg::EE_UNITS_GOAL_LOCATION, state(unit), 0, &mut pt, true);
-            f[..3].copy_from_slice(&pt);
-            0
-        }
-        EE_UNITS_CU_GOAL_AUTO_WAYPOINT => {
-            let g = crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);
-            i64::from(goal_calls::ee_units_location_goal_of(g).auto_waypoint)
         }
         EE_UNITS_CU_GOAL_CHECKSUM => {
             let g = crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);
