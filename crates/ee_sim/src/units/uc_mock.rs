@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub transport: crate::units::ucx_transports::tests::Transport,
     pub sea: crate::units::ucg_sea::tests::Sea,
     /// Statement count, unit handle and height for each transformation applied.
     pub transform_writes: Vec<(usize, u64, f32)>,

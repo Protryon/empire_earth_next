@@ -36,9 +36,6 @@ pub(crate) fn kind_view(
         Kind::Kinds => kinds(x, op, b).or_else(|| kinds_call(scratch, x, op, b, c, f)),
         Kind::People => people(x, op, f).or_else(|| crate::units::ucp_view::people_view(scratch, x, op, b, c, f)),
         Kind::Shots => shots(x, op, b, c, f),
-        Kind::Transports => {
-            transports(x, op, f).or_else(|| crate::units::ucx_view::transports_view(scratch, x, op, b, c, f))
-        }
     }
 }
 
@@ -234,30 +231,6 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
     })
 }
 
-fn transports(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
-    let (u, o) = (|| x.u(), || x.o());
-    Some(match op {
-        EE_UNITS_UCX_DOMAINS_OF => i64::from(o()?.class()?.unit_class().fields.mDomains),
-        EE_UNITS_UCX_MAX_VELOCITY_OF => {
-            f[0] = o()?.stats()?.upgrade().fields.mMaxVelocity;
-            0
-        }
-        EE_UNITS_UCX_TILE_SIZE_OF => o()?.class()?.tile_size(),
-        EE_UNITS_UCX_RESOURCE_TYPE => o()?.resource_type() as i64,
-        EE_UNITS_UCX_CARGO_COUNT_OF => o()?.cargo_len() as u32 as i64,
-        EE_UNITS_UCX_TILE_X_OF => o()?.tile_xy().0,
-        EE_UNITS_UCX_TILE_Y_OF => o()?.tile_xy().1,
-        EE_UNITS_UCX_TYPE_OF => o()?.class()?.unit_type() as i64,
-        EE_UNITS_UCX_POWER => u()?.power(),
-        EE_UNITS_UCX_CRUISE_ALTITUDE => {
-            f[0] = x.cls()?.unit_class().fields.mCruiseAltitude;
-            0
-        }
-        EE_UNITS_UCX_TRANSPORT_CAPACITY => long(u()?.class()?.unit_class().fields.mTransportCapacity),
-        _ => return None,
-    })
-}
-
 /// `unit->mPlayer->mPopulationCount -=` (or `+=`) `a->mUnitClass->GetPopulationCost()`.
 fn population(x: &Ctx<'_>, add: bool) -> Option<()> {
     let cost: i32 = x.o()?.class()?.unit_class().fields.mWeight;
@@ -291,7 +264,6 @@ fn kinds_call(
     use crate::units::cls_move_host::ee_units_mv_has_arrived;
     use crate::units::ucs_impact::game::ee_units_ucs_impact;
     use crate::units::ucs_shots::game::ee_units_ucs_call;
-    use crate::units::ucx_transports::game::GameX;
     use std::os::raw::c_void;
     use std::ptr::with_exposed_provenance_mut;
     let (class, unit, a) = (x.class, x.unit, x.a);
@@ -339,7 +311,7 @@ fn kinds_call(
             }
             EE_UNITS_UCK_BASE_ARRIVED => return Some(i64::from(ee_units_mv_has_arrived(class, unit, f[0]) != 0)),
             EE_UNITS_UCK_FORTRESS_HAS_ROOM => {
-                return Some(i64::from(fortress_has_room(&mut GameX::default(), class, unit, a)))
+                return Some(i64::from(fortress_has_room(&mut Game::default(), class, unit, a)))
             }
             EE_UNITS_UCK_NAVAL_SELECT => {
                 return Some(i64::from(super::ucb_release::naval_select_to_release(&mut Game::default(), class, unit)));
@@ -360,7 +332,7 @@ fn kinds_call(
                 region(&mut crate::units::uc_body::game::Game::default(), class, a, true);
             }
             EE_UNITS_UCK_D_SPACE_TRANSPORT_ADD_TO_TILE => {
-                space_tile(&mut GameX::default(), class, a, true);
+                space_tile(&mut Game::default(), class, a, true);
             }
             EE_UNITS_UCK_D_AMBIENT_ADD_TO_TILE => {
                 ambient_tiles(&mut Game::default(), class, a, true);
@@ -372,7 +344,7 @@ fn kinds_call(
                 submerged_add_to_tile(&mut Game::default(), class, a);
             }
             EE_UNITS_UCK_D_LAND_TRANSPORT_BADLY_HURT => {
-                badly_hurt(&mut GameX::default(), class, a);
+                badly_hurt(&mut Game::default(), a);
             }
             EE_UNITS_UCK_D_LAND_CALL_PARATROOP_PLANE => {
                 let (tx, ty) = x.u()?.tile_xy();
@@ -519,7 +491,7 @@ fn kinds_call(
                 region(&mut crate::units::uc_body::game::Game::default(), class, a, false);
             }
             EE_UNITS_UCK_D_SPACE_TRANSPORT_REMOVE => {
-                space_tile(&mut GameX::default(), class, a, false);
+                space_tile(&mut Game::default(), class, a, false);
             }
             EE_UNITS_UCK_D_AMBIENT_REMOVE => {
                 ambient_tiles(&mut Game::default(), class, a, false);
@@ -535,19 +507,19 @@ fn kinds_call(
                 );
             }
             EE_UNITS_UCK_D_FORTRESS_CREATED => {
-                fortress_created(&mut GameX::default(), class, unit);
+                fortress_created(&mut Game::default(), class, unit);
             }
             EE_UNITS_UCK_D_GATE_CREATED => {
                 super::ucb_gate::gate_unit_created(&mut GameG, class, unit);
             }
             EE_UNITS_UCK_D_HELICOPTER_TRANSPORT_CREATED => {
-                helicopter_created(&mut GameX::default(), class, unit);
+                helicopter_created(&mut Game::default(), class, unit);
             }
             EE_UNITS_UCK_D_SPACE_BUILDING_CREATED => {
                 super::ucb_gate::space_unit_created(&mut GameG, class, unit);
             }
             EE_UNITS_UCK_D_SPACE_TRANSPORT_CREATED => {
-                space_created(&mut GameX::default(), class, unit);
+                space_created(&mut Game::default(), class, unit);
             }
             EE_UNITS_UCK_D_BUILDING_CREATED => {
                 super::ucb_release::unit_created(&mut Game::default(), class, unit);
@@ -568,13 +540,13 @@ fn kinds_call(
                 ee_units_ucs_call(EE_UNITS_UCS_DO_PROJECTILE_CREATED, (k as usize as u64, u as usize as u64), 0, None);
             }
             EE_UNITS_UCK_D_TRANSPORT_CREATED => {
-                transport_created(&mut GameX::default(), class, unit);
+                transport_created(&mut Game::default(), class, unit);
             }
             EE_UNITS_UCK_D_FORTRESS_UNLOAD_AT => {
-                fortress_unload_at(&mut GameX::default(), class, unit, lb, lc);
+                fortress_unload_at(&mut Game::default(), class, unit, lb, lc);
             }
             EE_UNITS_UCK_D_TRANSPORT_UNLOAD_AT => {
-                unload_at(&mut GameX::default(), class, unit, lb, lc);
+                unload_at(&mut Game::default(), class, unit, lb, lc);
             }
             _ => return None,
         }

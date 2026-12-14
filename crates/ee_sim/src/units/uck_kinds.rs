@@ -457,7 +457,7 @@ pub mod game {
         let mut s = S { h: &mut GameK::default(), class, unit };
         if kinds(&mut s) & EE_CLASS_KIND_TRANSPORT != 0 {
             return crate::units::ucx_transports::boarding_location(
-                &mut crate::units::ucx_transports::game::GameX::default(),
+                &mut crate::units::uc_body::game::Game::default(),
                 class,
                 unit,
                 transport,

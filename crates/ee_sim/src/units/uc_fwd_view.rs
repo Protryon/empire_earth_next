@@ -28,7 +28,6 @@ use crate::units::uck_kinds::*;
 use crate::units::ucp_people::*;
 use crate::units::ucs_impact::*;
 use crate::units::ucs_shots::*;
-use crate::units::ucx_transports::*;
 
 use crate::units::cu_more::game::ee_units_cu_more;
 use crate::units::cu_small::game::ee_units_cu_small;
@@ -245,10 +244,6 @@ pub(crate) fn fwd_view(
                 crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
                 0
             }
-            (Kind::Transports, EE_UNITS_UCX_SET_BUILT) => {
-                crate::units::cu_body::game::clear_built(unit);
-                0
-            }
             // the shots'
             (Kind::Shots, EE_UNITS_UCS_PLACE_ON_GROUND) => {
                 ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, unit, 0, 0, 0, f[0], f[1], f[2], None, None);
@@ -286,25 +281,6 @@ pub(crate) fn fwd_view(
                 );
                 0
             }
-            // the transports'
-            (Kind::Transports, EE_UNITS_UCX_UNLOAD_AT_TILE) => {
-                crate::units::cu_cargo::unload_cargo_at_tile(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    unit,
-                    long(b),
-                    long(c),
-                    a != 0,
-                );
-                0
-            }
-            (Kind::Transports, EE_UNITS_UCX_UNLOAD_NOW_OF) => {
-                crate::units::cu_cargo::unload_cargo_now(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    a,
-                    b as u64,
-                );
-                0
-            }
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
             (_, EE_UNITS_UC_REGISTER_CLASS) => {
                 register_class(a);
@@ -330,7 +306,7 @@ pub(crate) fn fwd_view(
                 let target = crate::combat::goal_heal::ee_combat_heal_target(a);
                 i64::from(crate::combat::cg_query::cgq_heal_in_range(unit, target))
             }
-            (_, EE_UNITS_UC_R_HEIGHT_AT) | (_, EE_UNITS_UCX_HEIGHT_AT) => {
+            (_, EE_UNITS_UC_R_HEIGHT_AT) => {
                 f[0] = crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, f[0], f[1], f[2]);
                 0
             }

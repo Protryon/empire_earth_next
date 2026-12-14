@@ -230,7 +230,6 @@ mod ucp_view;
 pub mod ucs_impact;
 pub mod ucs_shots;
 pub mod ucx_transports;
-mod ucx_view;
 pub mod uh_body;
 pub mod unit_bulk;
 pub mod unit_calls;
