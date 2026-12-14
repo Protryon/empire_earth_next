@@ -9,10 +9,8 @@ use crate::astar::continent_grid::EePoint;
 use crate::astar::graph::Obj;
 use crate::astar::graph_search::{GraphEnd, GraphWorld, SubSector};
 use crate::astar::path_search::TileWorld;
+use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
-use crate::astar::pm_bounded::{
-    EE_PATH_CAPTURE_ACTIVE, EE_PATH_CAPTURE_COMMIT, EE_PATH_MAP_SIZE, EE_PATH_UNIT_LOCATION, EE_PATH_UNIT_TILE,
-};
 use crate::astar::world_view::read_world;
 use crate::world::UnitView;
 
@@ -234,77 +232,8 @@ fn sub_sector(id: i64) -> u64 {
     }
 }
 
-/// Pure map and unit queries. The caller borrows the world once per query.
-/// No callbacks, changes to path queues or capture writes are allowed here.
-enum Query {
-    Location,
-    Tile,
-    Player,
-    PathType,
-    PathRevs(bool),
-    Waypoints,
-    WaypointPoints,
-    GoalTile,
-}
-impl Query {
-    fn run(self, world: &crate::World, io: &mut EePathIo) -> Option<i64> {
-        let h = io.h[0];
-        let unit = || UnitView::from_world_handle(world, h);
-        match self {
-            Query::Location => {
-                let p = unit()?.location_in(world);
-                io.i[0] = i64::from(p[0].to_bits());
-                io.i[1] = i64::from(p[1].to_bits());
-            }
-            Query::Tile => {
-                (io.i[0], io.i[1]) = unit()?.tile_xy();
-            }
-            Query::Player => return Some(unit().and_then(|u| u.player_in(world)).map_or(0, |p| i64::from(p.id()))),
-            Query::PathType => {
-                let u = unit()?;
-                return Some(if can_move_on_terrain(world, &u, 1) {
-                    2
-                } else if can_move_on_terrain(world, &u, 0xc) {
-                    0x10
-                } else {
-                    1
-                });
-            }
-            Query::PathRevs(same_continent) => {
-                let (from, to) = ((io.i[0], io.i[1]), (io.i[2], io.i[3]));
-                let u = unit()?;
-                io.i[0] = tile_distance(from, to);
-                io.i[1] = i64::from(can_move_on_terrain(world, &u, 0) && can_move_on_terrain(world, &u, 1));
-                io.i[2] = i64::from(same_continent);
-            }
-            Query::Waypoints | Query::WaypointPoints => {
-                let list = world.units().get_by_handle(h).and_then(|u| u.waypoints.as_deref());
-                if matches!(self, Query::Waypoints) {
-                    return Some(list.map_or(0, |l| l.len()) as i64);
-                }
-                let pts = list
-                    .map(|l| {
-                        l.locations()
-                            .iter()
-                            .map(|p| crate::astar::path_splice::EePathPoint { x: p[0], y: p[1], z: p[2] })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                io.payload = PathPayload::Points(pts);
-            }
-            Query::GoalTile => {
-                let Some(at) = auto_waypoint(world, &unit()?) else { return Some(0) };
-                io.i[0] = i64::from(at[0] as i32);
-                io.i[1] = i64::from(at[1] as i32);
-                return Some(1);
-            }
-        }
-        Some(0)
-    }
-}
-
 /// The unit id of a handle (`EEUnitHandleID`): reported once when the unit has none.
-fn unit_id(h: u64) -> i64 {
+fn unit_id(h: u64) -> u32 {
     let id = crate::astar::world_view::read_unit(h, |u| u.rts.mUnitID).unwrap_or(u32::MAX);
     if id == u32::MAX {
         let reported = crate::astar::world_view::write_world(|world| {
@@ -314,7 +243,7 @@ fn unit_id(h: u64) -> i64 {
             eprintln!("EE-HANDLE: a handle to a unit without an id ({h:#x}): it resolves to nothing");
         }
     }
-    i64::from(id)
+    id
 }
 
 #[cfg(not(test))]
@@ -393,7 +322,7 @@ impl GraphWorld for PathServices {
         reference(unit, add)
     }
     fn unit_id(&self, unit: u64) -> u32 {
-        unit_id(unit) as u32
+        unit_id(unit)
     }
     fn terrain_flags(&self, unit: u64) -> Option<[bool; 17]> {
         #[cfg(not(test))]
@@ -430,151 +359,218 @@ impl GraphWorld for PathServices {
     }
 }
 
-/// Answer one remaining machine operation, forwarding only alternate-map lookups.
-pub fn answer(op: i32, io: &mut EePathIo, services: &PathServices) -> Option<i64> {
-    let h = io.h[0];
-    let r = match op {
-        EE_PATH_UNIT_ID => unit_id(h),
-        EE_PATH_UNIT_RESOLVE => resolve(io.i[0] as u32) as i64,
-        EE_PATH_UNIT_REFERENCE | EE_PATH_UNIT_DEREFERENCE => {
-            reference(h, op == EE_PATH_UNIT_REFERENCE);
-            0
-        }
-        EE_PATH_REQUEST_REFERENCE
-        | EE_PATH_REQUEST_DEREFERENCE
-        | EE_PATH_REQUEST_NEW
-        | EE_PATH_REQUEST_SAVE
-        | EE_PATH_REQUEST_LOAD
-        | EE_PATH_AWAIT
-        | EE_PATH_QUEUE_RESOLVE => request_op(op, io),
-        EE_PATH_REBUILD => {
-            // `gContinentManager.Rebuild()` (cm_passes.rs) on the world's map
-            let map = services.map();
-            let region = crate::astar::modifier_obj::influence_region_size();
-            // SAFETY: the registered global record; the rebuild reads the world as the C++ member did
-            i64::from(crate::astar::cm_passes::rebuild(map, region))
-        }
-        EE_PATH_SUB_SECTORS => cm_table(EeAStarCmTable::PathSubSectors).len() as i64,
-        EE_PATH_SUB_SECTOR => i64::from(sub_sector(io.i[0]) != 0),
-        EE_PATH_CAPTURE_ACTIVE => i64::from(crate::app::capture_record::active()),
-        EE_PATH_CAPTURE_COMMIT => {
-            if let crate::astar::pm::PathPayload::Bytes(bytes) = &io.payload {
-                crate::app::capture_record::commit(io.i[0] as u32, bytes);
+type Tile = (i32, i32);
+/// The manager's world reads and unit updates. Unit path callbacks may
+/// synchronously re-enter the manager and must run outside world borrows.
+pub trait PathUnits {
+    fn path_unit_id(&mut self, unit: u64) -> u32;
+    fn resolve_unit(&mut self, id: u32) -> u64;
+    fn unit_reference(&mut self, unit: u64, add: bool);
+    fn rebuild_regions(&mut self) -> bool;
+    fn sub_sectors(&mut self) -> i64;
+    fn has_sector(&mut self, id: i32) -> bool;
+    fn current_map(&mut self) -> u64;
+    fn map_extent(&mut self, map: u64) -> i32;
+    fn recording(&mut self) -> bool;
+    fn commit_record(&mut self, tag: u32, bytes: &[u8]);
+    fn unit_location(&mut self, unit: u64) -> (f32, f32);
+    fn unit_tile(&mut self, unit: u64) -> Tile;
+    fn unit_player(&mut self, unit: u64) -> i64;
+    fn path_type(&mut self, unit: u64) -> i64;
+    fn path_budget(&mut self, unit: u64, from: Tile, to: Tile) -> i32;
+    fn waypoint_count(&mut self, unit: u64) -> usize;
+    fn waypoints(&mut self, unit: u64) -> Vec<EePathPoint>;
+    fn goal_tile(&mut self, unit: u64) -> Option<Tile>;
+    fn drop_path(&mut self, unit: u64);
+    fn take_path(&mut self, unit: u64, points: &[EePathPoint], flag: bool);
+    fn snap_path(&mut self, unit: u64, taken: bool);
+    fn auto_path(&mut self, unit: u64) -> Option<(Tile, Tile)>;
+    fn pending_path(&mut self, unit: u64) -> (Tile, bool);
+    fn count_request(&mut self, unit: u64) -> bool;
+    fn path_done(&mut self, unit: u64);
+    fn capture_facts(&mut self, unit: u64) -> (u32, (f32, f32));
+}
+impl PathUnits for PathServices {
+    fn path_unit_id(&mut self, unit: u64) -> u32 {
+        unit_id(unit)
+    }
+    fn resolve_unit(&mut self, id: u32) -> u64 {
+        resolve(id)
+    }
+    fn unit_reference(&mut self, unit: u64, add: bool) {
+        reference(unit, add)
+    }
+    fn rebuild_regions(&mut self) -> bool {
+        let map = self.map();
+        let region = crate::astar::modifier_obj::influence_region_size();
+        crate::astar::cm_passes::rebuild(map, region)
+    }
+    fn sub_sectors(&mut self) -> i64 {
+        self.sector_count() as i64
+    }
+    fn has_sector(&mut self, id: i32) -> bool {
+        self.object(id) != 0
+    }
+    fn current_map(&mut self) -> u64 {
+        self.map()
+    }
+    fn map_extent(&mut self, map: u64) -> i32 {
+        self.map_size(map)
+    }
+    fn recording(&mut self) -> bool {
+        crate::app::capture_record::active()
+    }
+    fn commit_record(&mut self, tag: u32, bytes: &[u8]) {
+        crate::app::capture_record::commit(tag, bytes);
+    }
+    fn unit_location(&mut self, unit: u64) -> (f32, f32) {
+        read_world(|w| {
+            UnitView::from_world_handle(w, unit)
+                .map(|u| {
+                    let p = u.location_in(w);
+                    (p[0], p[1])
+                })
+                .unwrap_or_default()
+        })
+    }
+    fn unit_tile(&mut self, unit: u64) -> Tile {
+        read_world(|w| {
+            UnitView::from_world_handle(w, unit)
+                .map(|u| {
+                    let (x, y) = u.tile_xy();
+                    (x as i32, y as i32)
+                })
+                .unwrap_or_default()
+        })
+    }
+    fn unit_player(&mut self, unit: u64) -> i64 {
+        read_world(|w| UnitView::from_world_handle(w, unit).and_then(|u| u.player_in(w)).map_or(0, |p| p.id().into()))
+    }
+    fn path_type(&mut self, unit: u64) -> i64 {
+        read_world(|w| {
+            let Some(u) = UnitView::from_world_handle(w, unit) else {
+                return 0;
+            };
+            if can_move_on_terrain(w, &u, 1) {
+                2
+            } else if can_move_on_terrain(w, &u, 0xc) {
+                0x10
+            } else {
+                1
             }
-            0
-        }
-        _ => {
-            let query = match op {
-                EE_PATH_MAP => return Some(services.map() as i64),
-                EE_PATH_MAP_SIZE => return Some(services.map_size(io.h[1]).into()),
-                EE_PATH_UNIT_LOCATION => Query::Location,
-                EE_PATH_UNIT_TILE => Query::Tile,
-                EE_PATH_UNIT_PLAYER => Query::Player,
-                EE_PATH_UNIT_PATH_TYPE => Query::PathType,
-                EE_PATH_PATH_REVS => Query::PathRevs(
-                    crate::astar::world_view::cm()
-                        .is_none_or(|r| continent_at(r, io.i[0], io.i[1]) == continent_at(r, io.i[2], io.i[3])),
-                ),
-                EE_PATH_UNIT_WAYPOINTS => Query::Waypoints,
-                crate::astar::pm_bounded::EE_PATH_UNIT_WAYPOINT_POINTS => Query::WaypointPoints,
-                EE_PATH_UNIT_GOAL_TILE => Query::GoalTile,
-                _ => return unit_path_op(op, io),
+        })
+    }
+    fn path_budget(&mut self, unit: u64, from: Tile, to: Tile) -> i32 {
+        let from = (i64::from(from.0), i64::from(from.1));
+        let to = (i64::from(to.0), i64::from(to.1));
+        let same = crate::astar::world_view::cm()
+            .is_none_or(|r| continent_at(r, from.0, from.1) == continent_at(r, to.0, to.1));
+        read_world(|w| {
+            let Some(u) = UnitView::from_world_handle(w, unit) else {
+                // With no unit, the original request's coordinates were left unchanged.
+                return path_revs(from.0 as i32, from.1 != 0, to.0 != 0);
             };
-            return read_world(|w| query.run(w, io));
+            let amphibious = can_move_on_terrain(w, &u, 0) && can_move_on_terrain(w, &u, 1);
+            path_revs(tile_distance(from, to) as i32, amphibious, same)
+        })
+    }
+    fn waypoint_count(&mut self, unit: u64) -> usize {
+        read_world(|w| w.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()).map_or(0, |l| l.len()))
+    }
+    fn waypoints(&mut self, unit: u64) -> Vec<EePathPoint> {
+        read_world(|w| {
+            w.units()
+                .get_by_handle(unit)
+                .and_then(|u| u.waypoints.as_deref())
+                .map(|l| l.locations().iter().map(|p| EePathPoint { x: p[0], y: p[1], z: p[2] }).collect())
+                .unwrap_or_default()
+        })
+    }
+    fn goal_tile(&mut self, unit: u64) -> Option<Tile> {
+        read_world(|w| auto_waypoint(w, &UnitView::from_world_handle(w, unit)?).map(|at| (at[0] as i32, at[1] as i32)))
+    }
+    fn drop_path(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            crate::units::waypoints::drop_path(unit);
         }
-    };
-    Some(r)
-}
-
-/// The unit's path operations (the paths lane's round 1: the waypoint list and its bodies are Rust,
-/// ee_sim::units waypoints.rs).
-#[cfg(not(test))]
-fn unit_path_op(op: i32, io: &mut EePathIo) -> Option<i64> {
-    use crate::astar::pm_bounded::{EE_PATH_UNIT_DROP_PATH, EE_PATH_UNIT_SNAP, EE_PATH_UNIT_TAKE_PATH};
-    use crate::units::waypoints;
-    let h = io.h[0];
-    match op {
-        EE_PATH_UNIT_DROP_PATH => {
-            waypoints::drop_path(h);
-            Some(0)
+        #[cfg(test)]
+        {
+            let _ = unit;
         }
-        EE_PATH_UNIT_TAKE_PATH => {
-            let points = match std::mem::take(&mut io.payload) {
-                crate::astar::pm::PathPayload::Points(pts) => pts,
-                _ => Vec::new(),
-            };
-            let mut path: Vec<[f32; 3]> = points.iter().map(|p| [p.x, p.y, p.z]).collect();
-            waypoints::take_path(h, &mut path, io.i[1] != 0);
-            Some(0)
+    }
+    fn take_path(&mut self, unit: u64, points: &[EePathPoint], flag: bool) {
+        #[cfg(not(test))]
+        {
+            let mut path: Vec<_> = points.iter().map(|p| [p.x, p.y, p.z]).collect();
+            crate::units::waypoints::take_path(unit, &mut path, flag);
         }
-        EE_PATH_UNIT_SNAP => {
-            waypoints::snap_and_take(h, io.i[0] != 0);
-            Some(0)
+        #[cfg(test)]
+        {
+            let _ = (unit, points, flag);
         }
-        EE_PATH_AUTO_WAYPOINT => {
-            let (from, goal, on_tile) = read_world(|w| {
-                let u = UnitView::from_world_handle(w, h)?;
-                Some((u.tile_xy(), auto_waypoint(w, &u), u.tile_in(w).is_some()))
-            })?;
-            let Some(at) = goal.filter(|_| on_tile) else { return Some(0) };
-            io.i[0] = from.0;
-            io.i[1] = from.1;
-            io.i[3] = i64::from(ee_base::math::um::floor(at[1]));
-            io.i[2] = i64::from(ee_base::math::um::floor(at[0]));
-            waypoints::drop_path(h);
-            Some(1)
+    }
+    fn snap_path(&mut self, unit: u64, taken: bool) {
+        #[cfg(not(test))]
+        {
+            crate::units::waypoints::snap_and_take(unit, taken);
         }
-        EE_PATH_PENDING_UNIT => {
-            waypoints::drop_path(h);
-            let ((x, y), graph) = read_world(|w| {
-                let u = UnitView::from_world_handle(w, h)?;
-                Some((u.tile_xy(), u.goal_handle() != 0 && auto_waypoint(w, &u).is_none()))
-            })?;
-            io.i[0] = x;
-            io.i[1] = y;
-            Some(i64::from(graph))
+        #[cfg(test)]
+        {
+            let _ = (unit, taken);
         }
-        EE_PATH_UNIT_COUNT_REQUEST => Some(crate::astar::pm_apply::count_request(h)),
-        crate::astar::pm_bounded::EE_PATH_UNIT_PATH_DONE => {
-            crate::astar::pm_apply::path_done(h);
-            Some(0)
+    }
+    fn auto_path(&mut self, unit: u64) -> Option<(Tile, Tile)> {
+        let ((x, y), goal, on_tile) = read_world(|w| {
+            let u = UnitView::from_world_handle(w, unit)?;
+            Some((u.tile_xy(), auto_waypoint(w, &u), u.tile_in(w).is_some()))
+        })?;
+        let at = goal.filter(|_| on_tile)?;
+        let to = (ee_base::math::um::floor(at[0]), ee_base::math::um::floor(at[1]));
+        self.drop_path(unit);
+        Some(((x as i32, y as i32), to))
+    }
+    fn pending_path(&mut self, unit: u64) -> (Tile, bool) {
+        self.drop_path(unit);
+        read_world(|w| {
+            let Some(u) = UnitView::from_world_handle(w, unit) else { return Default::default() };
+            let (x, y) = u.tile_xy();
+            ((x as i32, y as i32), u.goal_handle() != 0 && auto_waypoint(w, &u).is_none())
+        })
+    }
+    fn count_request(&mut self, unit: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::astar::pm_apply::count_request(unit)
         }
-        crate::astar::pm_capture::EE_PATH_UNIT_CAPTURE => Some(crate::astar::pm_apply::capture_facts(h, io)),
-        _ => None,
+        #[cfg(test)]
+        {
+            let _ = unit;
+            false
+        }
+    }
+    fn path_done(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            crate::astar::pm_apply::path_done(unit);
+        }
+        #[cfg(test)]
+        {
+            let _ = unit;
+        }
+    }
+    fn capture_facts(&mut self, unit: u64) -> (u32, (f32, f32)) {
+        #[cfg(not(test))]
+        {
+            crate::astar::pm_apply::capture_facts(unit)
+        }
+        #[cfg(test)]
+        {
+            let _ = unit;
+            Default::default()
+        }
     }
 }
-
-/// The requests' operations (request.rs: the requests are Rust records).
-fn request_op(op: i32, io: &mut EePathIo) -> i64 {
-    use crate::astar::request;
-    let h = io.h[0];
-    let tile = |k: usize| [io.i[k] as i32, io.i[k + 1] as i32];
-    match op {
-        EE_PATH_REQUEST_REFERENCE => request::reference(h),
-        EE_PATH_REQUEST_DEREFERENCE => request::dereference(h),
-        EE_PATH_REQUEST_NEW => {
-            let f = match io.payload {
-                crate::astar::pm::PathPayload::RequestFlags(f) => f,
-                _ => request::EePathAsgFlags::default(),
-            };
-            return request::new(io.i[0] as i32, io.i[1] as i32, tile(2), tile(4), &f.flags) as i64;
-        }
-        EE_PATH_REQUEST_SAVE => {
-            io.payload = crate::astar::pm::PathPayload::RequestRecord(Box::new(request::record(h)));
-        }
-        EE_PATH_REQUEST_LOAD => {
-            let r = match &io.payload {
-                crate::astar::pm::PathPayload::RequestRecord(r) => r.as_ref(),
-                _ => return 0,
-            };
-            return request::from_record(r) as i64;
-        }
-        EE_PATH_AWAIT => return request::await_op(io),
-        _ => request::queue_resolve(None),
-    }
-    0
-}
-
 /// Resolve the goal header and location from the same borrowed simulation.
 fn auto_waypoint(world: &crate::World, u: &UnitView<'_>) -> Option<[f32; 3]> {
     if u.goal_in(world)?.0 != crate::units::location::GOAL_LOCATION {
@@ -587,13 +583,16 @@ fn auto_waypoint(world: &crate::World, u: &UnitView<'_>) -> Option<[f32; 3]> {
 }
 
 #[cfg(test)]
-fn unit_path_op(_op: i32, _io: &mut EePathIo) -> Option<i64> {
-    None
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn absent_unit_preserves_the_original_coordinate_budget_inputs() {
+        let mut services = PathServices { closest_tile: |_, _| unreachable!() };
+        assert_eq!(services.path_budget(0, (20, 0), (0, 13)), 20 * 40);
+        assert_eq!(services.path_budget(0, (20, 1), (0, 13)), 20 * 140);
+        assert_eq!(services.path_budget(0, (20, 0), (1, 13)), 20 * 140);
+    }
 
     #[test]
     fn graph_end_lookup_can_reenter_the_world_without_a_lookup_grid() {

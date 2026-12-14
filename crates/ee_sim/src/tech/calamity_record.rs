@@ -1,14 +1,8 @@
 //! One active calamity's numbers and their saved form (`src/Empire Earth/Calamities/EECalamity.cpp`).
 //!
 //! [`EeCalamityFields`] is the record `EECalamity` derives from: its plain members with their C++ names and types.
-//! The rest stays C++ members (the rectangle, the target and shake locations, the effect generations' vector, the
-//! remembered tile, the effect handle, the units, the class and the sound nodes). `Reset`'s numbers, the out-of-sync
-//! checksum and `Load`/`Save` are here; `Load`/`Save` run over one I/O callback (`EE_CALAMITY_IO_*`): the numbers
-//! through the `FSFile` overload the original called (`long`/`unsigned long` through their 4-byte adapters, `float`,
-//! `bool`), the C++ members' parts by operation.
-//!
-//! The record is copied in, worked on, and copied out by the C++ around the call: no reference into C++ memory lives
-//! across a call back into it.
+//! The linked members stay with the game and are streamed by CalamityFile. Scalar fields keep
+//! their original widths, and the first file error terminates either direction of transfer.
 
 // the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
 #![allow(non_snake_case, clippy::unnecessary_cast)]
@@ -408,46 +402,7 @@ pub fn checksum(f: &EeCalamityFields, target: [f32; 3], tile: [u32; 2]) -> i32 {
     sum
 }
 
-/// `FSFile::Read(unsigned long&)` into `*value` (a `c_ulong`; the old value in, the read value out).
-pub const EE_CALAMITY_IO_READ_ULONG: u32 = 0;
-/// `FSFile::Read(long&)` into `*value` (a `c_long`).
-pub const EE_CALAMITY_IO_READ_LONG: u32 = 1;
-/// `FSFile::Read(float&)` into `*value` (an `f32`).
-pub const EE_CALAMITY_IO_READ_FLOAT: u32 = 2;
-/// `FSFile::Read(bool&)` into `*value` (a `bool`).
-pub const EE_CALAMITY_IO_READ_BOOL: u32 = 3;
-/// `FSFile::Write(const unsigned long&)` of `*value`.
-pub const EE_CALAMITY_IO_WRITE_ULONG: u32 = 4;
-/// `FSFile::Write(const long&)` of `*value`.
-pub const EE_CALAMITY_IO_WRITE_LONG: u32 = 5;
-/// `FSFile::Write(const float&)` of `*value`.
-pub const EE_CALAMITY_IO_WRITE_FLOAT: u32 = 6;
-/// `FSFile::Write(const bool&)` of `*value`.
-pub const EE_CALAMITY_IO_WRITE_BOOL: u32 = 7;
-/// `mRectangle.Load` / `Save` (`value` unused).
-pub const EE_CALAMITY_IO_RECTANGLE: u32 = 8;
-/// `mTargetLocation.Load` / `Save`.
-pub const EE_CALAMITY_IO_TARGET_LOCATION: u32 = 9;
-/// `mShakeLocation.Load` / `Save`.
-pub const EE_CALAMITY_IO_SHAKE_LOCATION: u32 = 10;
-/// `FSLoadVector` / `FSSaveVector` of `mEffectGeneration`.
-pub const EE_CALAMITY_IO_EFFECT_GENERATION: u32 = 11;
-/// Load: a `long` class id read and the class it names set (`GetCalamityClass(unsigned long)`); save: the class's
-/// `mID` written as an `unsigned long`.
-pub const EE_CALAMITY_IO_CLASS: u32 = 12;
-/// Save: the target unit's id (-1 without one) into `*value` (a `c_ulong`).
-pub const EE_CALAMITY_IO_TARGET_ID: u32 = 13;
-/// Save: the caster unit's id (-1 without one) into `*value` (a `c_ulong`).
-pub const EE_CALAMITY_IO_CASTER_ID: u32 = 14;
-/// Load: a `long` read into the remembered tile's x; save: the tile's x written as a `long`.
-pub const EE_CALAMITY_IO_TILE_X: u32 = 15;
-/// The same for its y.
-pub const EE_CALAMITY_IO_TILE_Y: u32 = 16;
-/// `mEffectHandle.mValue` read or written (a `uint32_t` through `FSFile`'s own overload).
-pub const EE_CALAMITY_IO_EFFECT_HANDLE: u32 = 17;
-
-/// The C++'s file and calamity: typed reads/writes and calamity-specific parts; returns the `FSFile` result
-/// (0 is `kErrorOK`).
+/// Primitive file operations shared by calamities and area effects.
 pub trait CalamityIo {
     fn read_ulong(&mut self, out: &mut u32) -> i32;
     fn read_long(&mut self, out: &mut i32) -> i32;
@@ -457,15 +412,20 @@ pub trait CalamityIo {
     fn write_long(&mut self, value: i32) -> i32;
     fn write_f32(&mut self, value: f32) -> i32;
     fn write_bool(&mut self, value: bool) -> i32;
-    fn part(&mut self, _op: u32) -> i32 {
-        9
-    }
-    fn target_id(&mut self) -> u32 {
-        u32::MAX
-    }
-    fn caster_id(&mut self) -> u32 {
-        u32::MAX
-    }
+}
+
+/// Linked records in a calamity save. Only a file with a live calamity implements these operations.
+pub trait CalamityFile: CalamityIo {
+    fn rectangle(&mut self) -> i32;
+    fn target_location(&mut self) -> i32;
+    fn shake_location(&mut self) -> i32;
+    fn effect_generation(&mut self) -> i32;
+    fn class(&mut self) -> i32;
+    fn tile_x(&mut self) -> i32;
+    fn tile_y(&mut self) -> i32;
+    fn effect_handle(&mut self) -> i32;
+    fn target_id(&mut self) -> u32;
+    fn caster_id(&mut self) -> u32;
 }
 
 pub(crate) fn read_ulong<H: CalamityIo>(h: &mut H, field: &mut u32) -> i32 {
@@ -480,9 +440,6 @@ pub(crate) fn read_f32<H: CalamityIo>(h: &mut H, field: &mut f32) -> i32 {
 pub(crate) fn read_bool<H: CalamityIo>(h: &mut H, field: &mut bool) -> i32 {
     h.read_bool(field)
 }
-fn part<H: CalamityIo>(h: &mut H, op: u32) -> i32 {
-    h.part(op)
-}
 pub(crate) fn write_ulong<H: CalamityIo>(h: &mut H, value: u32) -> i32 {
     h.write_ulong(value)
 }
@@ -496,112 +453,81 @@ pub(crate) fn write_bool<H: CalamityIo>(h: &mut H, value: bool) -> i32 {
     h.write_bool(value)
 }
 
-/// One step of `Load`: each runs while the steps before it read without an error.
-enum LoadStep {
-    Part(u32),
-    ULong(fn(&mut EeCalamityFields) -> &mut u32),
-    Long(fn(&mut EeCalamityFields) -> &mut i32),
-    Float(fn(&mut EeCalamityFields) -> &mut f32),
-    Bool(fn(&mut EeCalamityFields) -> &mut bool),
+fn check(result: i32) -> Result<(), i32> {
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(result)
+    }
 }
 
-/// `Load`: the rectangle, target and shake locations, effect generations, target id, class, the numbers, the tile,
-/// the effect handle and the flags, in the original's order; each read only while the ones before it succeeded; the
-/// first error (0 when every read succeeded).
-pub fn load<H: CalamityIo>(h: &mut H, f: &mut EeCalamityFields) -> i32 {
-    use LoadStep::*;
-    let steps: [LoadStep; 25] = [
-        Part(EE_CALAMITY_IO_RECTANGLE),
-        Part(EE_CALAMITY_IO_TARGET_LOCATION),
-        Part(EE_CALAMITY_IO_SHAKE_LOCATION),
-        Part(EE_CALAMITY_IO_EFFECT_GENERATION),
-        ULong(|f| &mut f.mTargetUnitID),
-        Part(EE_CALAMITY_IO_CLASS),
-        Float(|f| &mut f.mEpicenterFactor),
-        Float(|f| &mut f.mFloatPlaceHolder1),
-        Float(|f| &mut f.mFloatPlaceHolder2),
-        Float(|f| &mut f.mHeight),
-        Long(|f| &mut f.mIntPlaceHolder1),
-        Long(|f| &mut f.mIntPlaceHolder2),
-        Float(|f| &mut f.mTimeAlive),
-        ULong(|f| &mut f.mOriginatingUnitID),
-        ULong(|f| &mut f.mPlayerNumber),
-        Float(|f| &mut f.mDiscreteUpdateTime),
-        Float(|f| &mut f.mTimeElapsedSinceLastUpdate),
-        Part(EE_CALAMITY_IO_TILE_X),
-        Part(EE_CALAMITY_IO_TILE_Y),
-        Part(EE_CALAMITY_IO_EFFECT_HANDLE),
-        Bool(|f| &mut f.mBoolPlaceHolder1),
-        Bool(|f| &mut f.mBoolPlaceHolder2),
-        Bool(|f| &mut f.mInitialized),
-        Bool(|f| &mut f.mHasTargetLocation),
-        Bool(|f| &mut f.mHasTargetUnit),
-    ];
-    let mut result = 0;
-    for step in steps {
-        result = match step {
-            Part(op) => part(h, op),
-            ULong(field) => read_ulong(h, field(f)),
-            Long(field) => read_long(h, field(f)),
-            Float(field) => read_f32(h, field(f)),
-            Bool(field) => read_bool(h, field(f)),
-        };
-        if result != 0 {
-            break;
-        }
-    }
-    result
+fn header(file: &mut impl CalamityFile) -> Result<(), i32> {
+    check(file.rectangle())?;
+    check(file.target_location())?;
+    check(file.shake_location())?;
+    check(file.effect_generation())
 }
 
-/// `Save`: the same order, the target and caster as their ids (-1 without one), the class as its `mID`; stops at
-/// the first error and returns it.
-pub fn save<H: CalamityIo>(h: &mut H, f: &EeCalamityFields) -> i32 {
-    let mut result = 0;
-    for op in [
-        EE_CALAMITY_IO_RECTANGLE,
-        EE_CALAMITY_IO_TARGET_LOCATION,
-        EE_CALAMITY_IO_SHAKE_LOCATION,
-        EE_CALAMITY_IO_EFFECT_GENERATION,
-    ] {
-        result = part(h, op);
-        if result != 0 {
-            return result;
-        }
-    }
-    let id = h.target_id();
-    let steps: [&dyn Fn(&mut H) -> i32; 21] = [
-        &|h| write_ulong(h, id),
-        &|h| part(h, EE_CALAMITY_IO_CLASS),
-        &|h| write_f32(h, f.mEpicenterFactor),
-        &|h| write_f32(h, f.mFloatPlaceHolder1),
-        &|h| write_f32(h, f.mFloatPlaceHolder2),
-        &|h| write_f32(h, f.mHeight),
-        &|h| write_long(h, f.mIntPlaceHolder1),
-        &|h| write_long(h, f.mIntPlaceHolder2),
-        &|h| write_f32(h, f.mTimeAlive),
-        &|h| {
-            let caster = h.caster_id();
-            write_ulong(h, caster)
-        },
-        &|h| write_ulong(h, f.mPlayerNumber),
-        &|h| write_f32(h, f.mDiscreteUpdateTime),
-        &|h| write_f32(h, f.mTimeElapsedSinceLastUpdate),
-        &|h| part(h, EE_CALAMITY_IO_TILE_X),
-        &|h| part(h, EE_CALAMITY_IO_TILE_Y),
-        &|h| part(h, EE_CALAMITY_IO_EFFECT_HANDLE),
-        &|h| write_bool(h, f.mBoolPlaceHolder1),
-        &|h| write_bool(h, f.mBoolPlaceHolder2),
-        &|h| write_bool(h, f.mInitialized),
-        &|h| write_bool(h, f.mHasTargetLocation),
-        &|h| write_bool(h, f.mHasTargetUnit),
-    ];
-    for step in steps {
-        result = step(h);
-        if result != 0 {
-            break;
-        }
-    }
-    result
+fn tile_and_effect(file: &mut impl CalamityFile) -> Result<(), i32> {
+    check(file.tile_x())?;
+    check(file.tile_y())?;
+    check(file.effect_handle())
+}
+
+pub fn load(file: &mut impl CalamityFile, f: &mut EeCalamityFields) -> i32 {
+    load_fields(file, f).err().unwrap_or(0)
+}
+
+fn load_fields(file: &mut impl CalamityFile, f: &mut EeCalamityFields) -> Result<(), i32> {
+    header(file)?;
+    check(file.read_ulong(&mut f.mTargetUnitID))?;
+    check(file.class())?;
+    check(file.read_f32(&mut f.mEpicenterFactor))?;
+    check(file.read_f32(&mut f.mFloatPlaceHolder1))?;
+    check(file.read_f32(&mut f.mFloatPlaceHolder2))?;
+    check(file.read_f32(&mut f.mHeight))?;
+    check(file.read_long(&mut f.mIntPlaceHolder1))?;
+    check(file.read_long(&mut f.mIntPlaceHolder2))?;
+    check(file.read_f32(&mut f.mTimeAlive))?;
+    check(file.read_ulong(&mut f.mOriginatingUnitID))?;
+    check(file.read_ulong(&mut f.mPlayerNumber))?;
+    check(file.read_f32(&mut f.mDiscreteUpdateTime))?;
+    check(file.read_f32(&mut f.mTimeElapsedSinceLastUpdate))?;
+    tile_and_effect(file)?;
+    check(file.read_bool(&mut f.mBoolPlaceHolder1))?;
+    check(file.read_bool(&mut f.mBoolPlaceHolder2))?;
+    check(file.read_bool(&mut f.mInitialized))?;
+    check(file.read_bool(&mut f.mHasTargetLocation))?;
+    check(file.read_bool(&mut f.mHasTargetUnit))
+}
+
+pub fn save(file: &mut impl CalamityFile, f: &EeCalamityFields) -> i32 {
+    save_fields(file, f).err().unwrap_or(0)
+}
+
+fn save_fields(file: &mut impl CalamityFile, f: &EeCalamityFields) -> Result<(), i32> {
+    header(file)?;
+    let target = file.target_id();
+    check(file.write_ulong(target))?;
+    check(file.class())?;
+    check(file.write_f32(f.mEpicenterFactor))?;
+    check(file.write_f32(f.mFloatPlaceHolder1))?;
+    check(file.write_f32(f.mFloatPlaceHolder2))?;
+    check(file.write_f32(f.mHeight))?;
+    check(file.write_long(f.mIntPlaceHolder1))?;
+    check(file.write_long(f.mIntPlaceHolder2))?;
+    check(file.write_f32(f.mTimeAlive))?;
+    let caster = file.caster_id();
+    check(file.write_ulong(caster))?;
+    check(file.write_ulong(f.mPlayerNumber))?;
+    check(file.write_f32(f.mDiscreteUpdateTime))?;
+    check(file.write_f32(f.mTimeElapsedSinceLastUpdate))?;
+    tile_and_effect(file)?;
+    check(file.write_bool(f.mBoolPlaceHolder1))?;
+    check(file.write_bool(f.mBoolPlaceHolder2))?;
+    check(file.write_bool(f.mInitialized))?;
+    check(file.write_bool(f.mHasTargetLocation))?;
+    check(file.write_bool(f.mHasTargetUnit))
 }
 
 #[cfg(test)]

@@ -117,7 +117,7 @@ fn calamity_media(player: u64, id: u32, load: bool) {
     };
 
     if let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(id)) {
-        for asset in class.assets(load) {
+        for asset in class.assets() {
             match asset {
                 ClassAsset::Effect(effect) => {
                     crate::world::effects::load_media(effect as usize, load);

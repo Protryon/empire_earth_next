@@ -12,11 +12,7 @@
 //! a unit leaves its list only dead (`RTSPlayer::RemoveKilledUnits`), and the capture of the C++ test found no
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
-use crate::units::host::{
-    EeGoalSpec, Host, HostRef, EE_GOAL_CTOR_ATTACK_GROUND, EE_GOAL_CTOR_ATTACK_UNIT, EE_GOAL_CTOR_EXPLORE,
-    EE_GOAL_CTOR_GATHER, EE_GOAL_CTOR_HEAL_UNIT, EE_GOAL_CTOR_LOCATION, EE_GOAL_CTOR_LOCATION_XY, EE_GOAL_CTOR_PATROL,
-    EE_GOAL_CTOR_PATROL_ROUTE, EE_GOAL_CTOR_UNLOAD_TRANSPORT, EE_UNIT_ID_NONE,
-};
+use crate::units::host::{EeGoalSpec, Host, HostRef, EE_UNIT_ID_NONE};
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::select::EE_UNIT_TYPE_PATH_POINT;
 use crate::units::store::{EeUnitRecord, UnitView};
@@ -73,7 +69,7 @@ pub fn explore(host: &mut impl Host, player: HostRef, selection: HostRef) {
         host.pending_push(player, group);
         host.group_keep_mobile(group);
         host.group_clear_goal(group);
-        let goal = host.goal_new(&EeGoalSpec::new(EE_GOAL_CTOR_EXPLORE));
+        let goal = host.goal_new(&EeGoalSpec::Explore { b1c: false });
         if let Some(goal) = goal {
             host.group_set_goal(group, goal, false);
         }
@@ -151,9 +147,7 @@ pub fn attack_ground(host: &mut impl Host, player: HostRef, selection: HostRef, 
         let index = host.random(0, ids.len() as i32 - 1);
         let unit = ids[index as usize];
         host.group_clear_goal(group);
-        let mut spec = EeGoalSpec::new(EE_GOAL_CTOR_ATTACK_GROUND);
-        spec.point = [x, y, z];
-        spec.flag_a = 1;
+        let spec = EeGoalSpec::AttackGround { point: [x, y, z], b1c: true };
         if let Some(goal) = host.goal_new(&spec) {
             host.group_set_goal(group, goal, false);
         }
@@ -199,10 +193,7 @@ pub fn patrol(host: &mut impl Host, player: HostRef, selection: HostRef, target_
         }
         host.pending_push(player, group);
         host.group_keep_mobile(group);
-        let mut spec = EeGoalSpec::new(EE_GOAL_CTOR_PATROL_ROUTE);
-        spec.unit_a = target;
-        spec.object = route.0;
-        spec.flag_a = 1;
+        let spec = EeGoalSpec::PatrolRoute { route, target, b1c: true };
         let goal = host.goal_new(&spec);
         host.group_clear_goal(group);
         if let Some(goal) = goal {
@@ -250,9 +241,7 @@ pub fn gather(host: &mut impl Host, player: HostRef, selection: HostRef, target_
         return;
     }
     host.group_clear_goal(group);
-    let mut spec = EeGoalSpec::new(EE_GOAL_CTOR_GATHER);
-    spec.unit_a = target_id;
-    spec.flag_a = 1;
+    let spec = EeGoalSpec::Gather { resource: target_id, dropoff: EE_UNIT_ID_NONE, b1c: true };
     if let Some(goal) = host.goal_new(&spec) {
         host.group_set_goal(group, goal, queued);
     }
@@ -354,7 +343,7 @@ pub fn add_patrol_point(host: &mut impl Host, player: HostRef, selection: HostRe
         host.pending_push(player, group);
         host.group_keep_mobile(group);
         host.group_keep_non_citizens(group);
-        let goal = host.goal_new(&EeGoalSpec { flag_a: 1, ..EeGoalSpec::new(EE_GOAL_CTOR_PATROL) });
+        let goal = host.goal_new(&EeGoalSpec::Patrol { b1c: true });
         if let Some(goal) = &goal {
             host.goal_patrol_add_point(goal, x, y, player);
         }
@@ -418,11 +407,12 @@ pub fn attack_unit(
         let unit = ids[index as usize];
         host.group_clear_goal(group);
         host.group_ids(selection, &mut ids);
-        let mut spec = EeGoalSpec::new(EE_GOAL_CTOR_ATTACK_UNIT);
-        spec.unit_a = ids.first().copied().unwrap_or(EE_UNIT_ID_NONE);
-        spec.unit_b = target_id;
-        spec.flag_a = 1;
-        spec.flag_b = convert as u8;
+        let spec = EeGoalSpec::AttackUnit {
+            attacker: ids.first().copied().unwrap_or(EE_UNIT_ID_NONE),
+            target: target_id,
+            convert,
+            b1c: true,
+        };
         if let Some(goal) = host.goal_new(&spec) {
             host.group_set_goal(group, goal, queued);
         }
@@ -457,9 +447,7 @@ pub fn heal_unit(host: &mut impl Host, player: HostRef, selection: HostRef, targ
         }
         host.pending_push(player, group);
         host.group_clear_goal(group);
-        let mut spec = EeGoalSpec::new(EE_GOAL_CTOR_HEAL_UNIT);
-        spec.unit_a = complex;
-        spec.flag_a = 1;
+        let spec = EeGoalSpec::Heal { target: complex, b1c: true };
         if let Some(goal) = host.goal_new(&spec) {
             host.group_set_goal(group, goal, false);
         }
@@ -517,12 +505,13 @@ pub fn path_to(
         }
         host.pending_push(player, group);
         host.group_keep_mobile(group);
-        let mut spec = EeGoalSpec::new(EE_GOAL_CTOR_LOCATION);
-        spec.point = [x, y, z];
-        spec.flag_a = o.forced as u8;
-        spec.flag_b = o.rotating as u8;
-        spec.value = o.facing;
-        spec.flag_c = o.group_movement as u8;
+        let spec = EeGoalSpec::Location {
+            point: [x, y, z],
+            forced: o.forced,
+            rotating: o.rotating,
+            facing: o.facing,
+            group_movement: o.group_movement,
+        };
         let goal = host.goal_new(&spec);
         host.group_reset_paths(group);
         host.group_clear_goal(group);
@@ -566,9 +555,7 @@ pub fn dropoff_resource(host: &mut impl Host, player: HostRef, selection: HostRe
         return;
     }
     host.group_clear_goal(group);
-    let mut spec = EeGoalSpec::new(EE_GOAL_CTOR_GATHER);
-    spec.unit_b = dropoff_id;
-    spec.flag_a = 1;
+    let spec = EeGoalSpec::Gather { resource: EE_UNIT_ID_NONE, dropoff: dropoff_id, b1c: true };
     if let Some(goal) = host.goal_new(&spec) {
         host.group_set_goal(group, goal, false);
     }
@@ -658,9 +645,7 @@ pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRe
         host.group_spread_for_unload(group, x, y);
         host.group_ids(group, &mut ids);
         let Some(&first) = ids.first() else { continue };
-        let mut spec = EeGoalSpec::new(EE_GOAL_CTOR_UNLOAD_TRANSPORT);
-        spec.unit_a = first;
-        spec.point = [x as f32, y as f32, 0.0];
+        let spec = EeGoalSpec::Unload { first, tile: [x as f32, y as f32], b1c: false };
         let goal = host.goal_new(&spec);
         let mut unit = first;
         let mut can_unload = false;
@@ -696,8 +681,7 @@ pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRe
             host.unload_warning(player, x, y);
         }
         host.group_clear_goal(group);
-        let mut spec = EeGoalSpec::new(EE_GOAL_CTOR_LOCATION_XY);
-        spec.point = [x as f32, y as f32, 0.0];
+        let spec = EeGoalSpec::Move { point: [x as f32, y as f32], b1c: false };
         if let Some(goal) = host.goal_new(&spec) {
             host.group_set_goal(group, goal, false);
         }
@@ -787,7 +771,7 @@ mod tests {
                 Call::Pending(player, group),
                 Call::KeepMobile(group),
                 Call::ClearGoal(group),
-                Call::GoalNew(EE_GOAL_CTOR_EXPLORE, 0),
+                Call::GoalNew(1, 0),
                 Call::SetGoal(group, 10, false),
                 Call::SetAction(group, EE_ACTION_FIND_UNEXPLORED_AREA),
                 Call::Plan(group),
@@ -855,9 +839,9 @@ mod tests {
                     Call::KeepGround(group),
                     Call::Random(0, 1),
                     Call::ClearGoal(group),
-                    Call::GoalNew(EE_GOAL_CTOR_ATTACK_GROUND, 1),
+                    Call::GoalNew(2, 1),
                     Call::Spec(
-                        EE_GOAL_CTOR_ATTACK_GROUND,
+                        2,
                         EE_UNIT_ID_NONE,
                         EE_UNIT_ID_NONE,
                         [10.5f32.to_bits(), 20.25f32.to_bits(), 0.0f32.to_bits()],
@@ -934,8 +918,8 @@ mod tests {
             expected.extend([
                 Call::Pending(player, group),
                 Call::KeepMobile(group),
-                Call::GoalNew(EE_GOAL_CTOR_PATROL_ROUTE, 1),
-                Call::Spec(EE_GOAL_CTOR_PATROL_ROUTE, target, EE_UNIT_ID_NONE, [0; 3], 1, 0x7700),
+                Call::GoalNew(7, 1),
+                Call::Spec(7, target, EE_UNIT_ID_NONE, [0; 3], 1, 0x7700),
                 Call::ClearGoal(group),
                 Call::SetGoal(group, 9, false),
                 Call::SetAction(group, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT),
@@ -1036,8 +1020,8 @@ mod tests {
                     Call::Queued(group, queued),
                     Call::SpreadResource(group, target),
                     Call::ClearGoal(group),
-                    Call::GoalNew(EE_GOAL_CTOR_GATHER, 1),
-                    Call::Spec(EE_GOAL_CTOR_GATHER, target, EE_UNIT_ID_NONE, [0; 3], 1, 0),
+                    Call::GoalNew(4, 1),
+                    Call::Spec(4, target, EE_UNIT_ID_NONE, [0; 3], 1, 0),
                     Call::SetGoal(group, 6, queued),
                     Call::SetAction(group, EE_ACTION_GATHER_RESOURCE),
                     Call::Plan(group),
@@ -1138,8 +1122,8 @@ mod tests {
                         Call::Pending(player, group),
                         Call::KeepMobile(group),
                         Call::KeepNonCitizens(group),
-                        Call::GoalNew(EE_GOAL_CTOR_PATROL, 1),
-                        Call::Spec(EE_GOAL_CTOR_PATROL, EE_UNIT_ID_NONE, EE_UNIT_ID_NONE, [0; 3], 1, 0),
+                        Call::GoalNew(6, 1),
+                        Call::Spec(6, EE_UNIT_ID_NONE, EE_UNIT_ID_NONE, [0; 3], 1, 0),
                         Call::GoalAddPoint(9, x, y, player),
                         Call::ClearGoal(group),
                         Call::SetGoal(group, 9, false),
@@ -1226,8 +1210,8 @@ mod tests {
                         Call::SpreadUnit(group, target, 7, 8),
                         Call::Random(0, 1),
                         Call::ClearGoal(group),
-                        Call::GoalNew(EE_GOAL_CTOR_ATTACK_UNIT, 1),
-                        Call::Spec(EE_GOAL_CTOR_ATTACK_UNIT, 0x0100_0003, target, [0; 3], 1, 0),
+                        Call::GoalNew(3, 1),
+                        Call::Spec(3, 0x0100_0003, target, [0; 3], 1, 0),
                         Call::SetGoal(group, 2, queued),
                         Call::SetAction(group, EE_ACTION_ATTACK_ENEMY_UNIT),
                         Call::Plan(group),
@@ -1284,8 +1268,8 @@ mod tests {
             expected.extend([
                 Call::Pending(player, group),
                 Call::ClearGoal(group),
-                Call::GoalNew(EE_GOAL_CTOR_HEAL_UNIT, 1),
-                Call::Spec(EE_GOAL_CTOR_HEAL_UNIT, 0x0100_0008, EE_UNIT_ID_NONE, [0; 3], 1, 0),
+                Call::GoalNew(5, 1),
+                Call::Spec(5, 0x0100_0008, EE_UNIT_ID_NONE, [0; 3], 1, 0),
                 Call::SetGoal(group, 15, false),
                 Call::SetAction(group, EE_ACTION_HEAL_UNIT),
                 Call::Plan(group),
@@ -1338,8 +1322,8 @@ mod tests {
             expected.extend([
                 Call::Pending(player, group),
                 Call::KeepMobile(group),
-                Call::GoalNew(EE_GOAL_CTOR_LOCATION, 1),
-                Call::Spec(EE_GOAL_CTOR_LOCATION, EE_UNIT_ID_NONE, EE_UNIT_ID_NONE, bits, 1, 0),
+                Call::GoalNew(8, 1),
+                Call::Spec(8, EE_UNIT_ID_NONE, EE_UNIT_ID_NONE, bits, 1, 0),
                 Call::Location(0.75f32.to_bits(), 0, 1),
                 Call::ResetPaths(group),
                 Call::ClearGoal(group),
@@ -1382,8 +1366,8 @@ mod tests {
                 Call::Pending(player, group),
                 Call::SpreadTile(group, 30, 41),
                 Call::ClearGoal(group),
-                Call::GoalNew(EE_GOAL_CTOR_GATHER, 1),
-                Call::Spec(EE_GOAL_CTOR_GATHER, EE_UNIT_ID_NONE, dropoff, [0; 3], 1, 0),
+                Call::GoalNew(4, 1),
+                Call::Spec(4, EE_UNIT_ID_NONE, dropoff, [0; 3], 1, 0),
                 Call::SetGoal(group, 6, false),
                 Call::SetAction(group, EE_ACTION_DROPOFF_RESOURCE),
                 Call::Plan(group),
@@ -1512,8 +1496,8 @@ mod tests {
                 expected.extend([
                     Call::Pending(player, group),
                     Call::SpreadUnload(group, 10, 12),
-                    Call::GoalNew(EE_GOAL_CTOR_UNLOAD_TRANSPORT, 0),
-                    Call::Spec(EE_GOAL_CTOR_UNLOAD_TRANSPORT, a, EE_UNIT_ID_NONE, xy, 0, 0),
+                    Call::GoalNew(9, 0),
+                    Call::Spec(9, a, EE_UNIT_ID_NONE, xy, 0, 0),
                     Call::CanUnload(a),
                     Call::CanUnload(b),
                 ]);
@@ -1540,8 +1524,8 @@ mod tests {
                 }
                 expected.extend([
                     Call::ClearGoal(group),
-                    Call::GoalNew(EE_GOAL_CTOR_LOCATION_XY, 0),
-                    Call::Spec(EE_GOAL_CTOR_LOCATION_XY, EE_UNIT_ID_NONE, EE_UNIT_ID_NONE, xy, 0, 0),
+                    Call::GoalNew(10, 0),
+                    Call::Spec(10, EE_UNIT_ID_NONE, EE_UNIT_ID_NONE, xy, 0, 0),
                     Call::SetGoal(group, 1, false),
                     Call::SetAction(group, EE_ACTION_PREPARE_TO_MOVE),
                     Call::Plan(group),

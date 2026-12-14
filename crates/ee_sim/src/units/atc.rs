@@ -463,15 +463,24 @@ pub fn queue_length(p: AtcRef, airport: Unit) -> u32 {
     }
 }
 
-/// `GetQueuePosition` (0x54f61c): the plane's place in its home airport's takeoff (0) or landing queue, or -1.
-pub fn queue_position<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit, which: i32) -> i32 {
+#[derive(Clone, Copy)]
+pub enum AirportQueue {
+    Takeoff,
+    Landing,
+}
+
+/// Position in the requested queue at the plane's home airport, or -1.
+pub fn queue_position<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit, queue: AirportQueue) -> i32 {
     let home = h.home_base(unit);
     p.with(|a| {
         for slot in &a.slots {
             if slot.airport_ptr() != home {
                 continue;
             }
-            let q = if which == 0 { &slot.takeoff } else { &slot.landing };
+            let q = match queue {
+                AirportQueue::Takeoff => &slot.takeoff,
+                AirportQueue::Landing => &slot.landing,
+            };
             if let Some(i) = q.iter().position(|item| item.unit_ptr() == unit) {
                 return i as i32;
             }
@@ -774,8 +783,8 @@ pub fn host_clear_airport_queue(p: AtcId, airport: Unit, kind: i32) -> bool {
 pub fn host_queue_length(p: AtcId, airport: Unit) -> u32 {
     queue_length(AtcRef(p), airport) as u32
 }
-pub fn host_queue_position(p: AtcId, unit: Unit, which: i32) -> i32 {
-    queue_position(AtcRef(p), &mut Live, unit, which) as i32
+pub fn host_queue_position(p: AtcId, unit: Unit, queue: AirportQueue) -> i32 {
+    queue_position(AtcRef(p), &mut Live, unit, queue)
 }
 pub fn host_remove_plane(p: AtcId, airport: Unit, unit: Unit) {
     remove_plane(AtcRef(p), &mut Live, airport, unit);
@@ -810,15 +819,6 @@ pub fn ee_units_atc_replace(p: AtcId, swaps: &[(u64, u64)]) {
 }
 
 impl EeUnitsAtc {
-    /// The maximum (0) or the used (1) air cargo.
-    pub fn cargo(&self, which: i32) -> i32 {
-        if which == 0 {
-            self.max_cargo
-        } else {
-            self.used_cargo
-        }
-    }
-
     /// The number of airports.
     pub fn slot_count(&self) -> u32 {
         self.slots.len() as u32

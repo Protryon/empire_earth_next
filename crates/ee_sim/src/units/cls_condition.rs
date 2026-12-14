@@ -32,7 +32,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 pub enum Answer {
     /// the answer (0, 1 or 2)
     Value(i32),
-    /// a shot's: ee_combat's goal condition answers (`EE_COMBAT_GOAL_TORPEDO`, the missile's member, the projectile's)
+    /// a shot's: ee_combat's goal condition answers (`CombatGoal::Torpedo`, the missile's member, the projectile's)
     Combat(CombatKind),
 }
 

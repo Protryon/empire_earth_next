@@ -494,8 +494,9 @@ impl ConditionHost for ClsGame {
             return false;
         };
         let plane = unit as usize as *mut c_void;
-        crate::units::atc::host_queue_position(control, plane, 1) >= 0
-            || crate::units::atc::host_queue_position(control, plane, 0) >= 0
+        use crate::units::atc::{host_queue_position, AirportQueue};
+        host_queue_position(control, plane, AirportQueue::Landing) >= 0
+            || host_queue_position(control, plane, AirportQueue::Takeoff) >= 0
     }
 }
 
@@ -810,15 +811,15 @@ impl CondHost for ClsGame {
 
 /// Resolve the condition directly, including any shot-specific goal test.
 pub fn ee_units_cls_condition(class: u64, unit: u64, event: u32) -> i32 {
-    use crate::combat::goals::{EE_COMBAT_GOAL_MISSILE, EE_COMBAT_GOAL_PROJECTILE, EE_COMBAT_GOAL_TORPEDO};
+    use crate::combat::goals::CombatGoal;
     let kind = match cond::condition(&mut ClsGame(Game), class, unit, event) {
         Answer::Value(value) => return value,
-        Answer::Combat(CombatKind::Torpedo) => EE_COMBAT_GOAL_TORPEDO,
-        Answer::Combat(CombatKind::Missile) => EE_COMBAT_GOAL_MISSILE,
-        Answer::Combat(CombatKind::Projectile) => EE_COMBAT_GOAL_PROJECTILE,
+        Answer::Combat(CombatKind::Torpedo) => CombatGoal::Torpedo,
+        Answer::Combat(CombatKind::Missile) => CombatGoal::Missile,
+        Answer::Combat(CombatKind::Projectile) => CombatGoal::Projectile,
     };
     let target = crate::combat::cg_query::cgq_shot_target(unit);
-    crate::combat::cg_goal::ee_units_cg_condition(kind, unit, event, target, 0, class)
+    crate::combat::cg_goal::game::condition(kind, unit, event, target, 0, class)
 }
 
 /// `EEUnitClass::BaseEvaluateCondition` (the common answer of the class `class`).

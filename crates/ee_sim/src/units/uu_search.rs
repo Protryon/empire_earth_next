@@ -8,11 +8,7 @@
 use crate::app::capture_record::Record;
 use crate::combat::search::*;
 use crate::combat::search_ffi::SearchCallbacks;
-use crate::combat::walks::{
-    EeCombatFindTargetIn, TARGET_TEST_ATTACKED_BY, TARGET_TEST_CAN_ATTACK_CLASS, TARGET_TEST_CAN_TARGET_CLASS,
-    TARGET_TEST_DISABLED, TARGET_TEST_FOUNDATION, TARGET_TEST_IGNORED, TARGET_TEST_NOT_ENEMY,
-    TARGET_TEST_PART_LEFT_OUT, TARGET_TEST_SEEN, TARGET_TEST_TECH_KIND_6,
-};
+use crate::combat::walks::EeCombatFindTargetIn;
 use crate::combat::walks_ffi::TargetCallbacks;
 
 /// `EEFindNewTarget`'s screen (units round 19: was the C++ family EEFOFindNewTargetScreenBase, its virtual
@@ -165,93 +161,6 @@ impl<H: SrHost + ?Sized> Search<'_, H> {
             self.h.complex(handle)
         }
     }
-    /// `EEUUTargetSearch::IsCandidate` and `Score`'s tests of a region's complex unit
-    fn region_test(&mut self, test: u32, t: u64) -> bool {
-        match test {
-            EE_COMBAT_SEARCH_TEST_CANDIDATE => {
-                let c = self.h.candidate(self.unit, t);
-                c.enemy && c.hp > 0 && !c.disabled
-            }
-            EE_COMBAT_SEARCH_TEST_ATTACKED_BY => self.h.attacked_by(self.unit, t),
-            EE_COMBAT_SEARCH_TEST_CAN_TARGET_CLASS => {
-                let class = self.h.class(t);
-                self.h.targetable(self.unit, class)
-            }
-            EE_COMBAT_SEARCH_TEST_FOUNDATION => self.h.foundation(t),
-            EE_COMBAT_SEARCH_TEST_SEEN => self.h.seen(self.unit, t),
-            EE_COMBAT_SEARCH_TEST_OTHER_CONTINENT => self.h.other_continent(self.unit, t),
-            EE_COMBAT_SEARCH_TEST_PART_LEFT_OUT => self.h.part_left_out(t, t),
-            EE_COMBAT_SEARCH_TEST_PRIEST => {
-                // (the candidate's class, as the original's)
-                let class = self.h.class(t);
-                self.h.priest(class)
-            }
-            EE_COMBAT_SEARCH_TEST_CAN_PRIEST_CONVERT => self.h.can_convert(self.unit, t),
-            EE_COMBAT_SEARCH_TEST_CAN_ATTACK_CLASS => {
-                let class = self.h.class(t);
-                self.h.can_attack_class(self.unit, class)
-            }
-            EE_COMBAT_SEARCH_TEST_IGNORED => self.h.has_ignored(self.unit) && self.h.ignored(self.unit, t, true),
-            EE_COMBAT_SEARCH_TEST_ATTACKS_UNIT => self.h.pursuing(t, self.unit, false),
-            _ => false,
-        }
-    }
-
-    /// `EESearchTargetAlongList`'s and `EEGetPursuerOf`'s tests of a list unit (its complex unit may be missing)
-    fn list_test(&mut self, test: u32, t: u64) -> bool {
-        match test {
-            EE_COMBAT_SEARCH_TEST_NOT_ENEMY => !self.h.candidate(self.unit, t).enemy,
-            EE_COMBAT_SEARCH_TEST_ATTACKED_BY => self.h.attacked_by(self.unit, t),
-            EE_COMBAT_SEARCH_TEST_TECH_KIND_6 => self.h.kind_six(t, t),
-            EE_COMBAT_SEARCH_TEST_CAN_TARGET_CLASS => {
-                let class = self.h.class(t);
-                self.h.targetable(self.unit, class)
-            }
-            EE_COMBAT_SEARCH_TEST_FOUNDATION => {
-                let x = self.complex(t);
-                x != 0 && self.h.foundation(x)
-            }
-            EE_COMBAT_SEARCH_TEST_SEEN => {
-                let x = self.complex(t);
-                self.h.seen(self.unit, x)
-            }
-            EE_COMBAT_SEARCH_TEST_PART_LEFT_OUT => {
-                let x = self.complex(t);
-                self.h.part_left_out(t, x)
-            }
-            EE_COMBAT_SEARCH_TEST_PRIEST => {
-                // (the searching unit's class, as the original's)
-                let class = self.h.class(self.unit);
-                self.h.priest(class)
-            }
-            EE_COMBAT_SEARCH_TEST_CAN_PRIEST_CONVERT => {
-                let x = self.complex(t);
-                x != 0 && self.h.can_convert(self.unit, x)
-            }
-            EE_COMBAT_SEARCH_TEST_CAN_ATTACK_CLASS => {
-                // (a list unit without a complex unit: the original's NULL class read)
-                let x = self.complex(t);
-                let class = self.h.class(x);
-                self.h.can_attack_class(self.unit, class)
-            }
-            EE_COMBAT_SEARCH_TEST_IGNORED => {
-                if !self.h.has_ignored(self.unit) {
-                    return false;
-                }
-                let x = self.complex(t);
-                x != 0 && self.h.ignored(self.unit, x, true)
-            }
-            EE_COMBAT_SEARCH_TEST_ATTACKS_UNIT => {
-                let x = self.complex(t);
-                x != 0 && self.h.pursuing(x, self.unit, false)
-            }
-            EE_COMBAT_SEARCH_TEST_PURSUES => {
-                let x = self.complex(t);
-                x != 0 && self.h.pursuing(x, self.unit, true)
-            }
-            _ => false,
-        }
-    }
 }
 
 impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
@@ -261,12 +170,73 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
     fn dummy_head(&mut self, unit: u64) -> bool {
         self.h.dummy_head(unit)
     }
-    fn test(&mut self, test: u32, unit: u64) -> bool {
-        if self.kind == Kind::Regions {
-            self.region_test(test, unit)
-        } else {
-            self.list_test(test, unit)
+    fn candidate(&mut self, t: u64) -> bool {
+        if self.kind != Kind::Regions {
+            return false;
         }
+        let c = self.h.candidate(self.unit, t);
+        c.enemy && c.hp > 0 && !c.disabled
+    }
+    fn attacked_by(&mut self, t: u64) -> bool {
+        self.h.attacked_by(self.unit, t)
+    }
+    fn can_target_class(&mut self, t: u64) -> bool {
+        let class = self.h.class(t);
+        self.h.targetable(self.unit, class)
+    }
+    fn foundation(&mut self, t: u64) -> bool {
+        let target = self.complex(t);
+        target != 0 && self.h.foundation(target)
+    }
+    fn seen(&mut self, t: u64) -> bool {
+        let target = self.complex(t);
+        self.h.seen(self.unit, target)
+    }
+    fn other_continent(&mut self, t: u64) -> bool {
+        self.kind == Kind::Regions && self.h.other_continent(self.unit, t)
+    }
+    fn part_left_out(&mut self, t: u64) -> bool {
+        let target = self.complex(t);
+        self.h.part_left_out(t, target)
+    }
+    fn priest(&mut self, t: u64) -> bool {
+        // Region scoring tests the candidate. List scoring tests the searching unit.
+        let class = self.h.class(if self.kind == Kind::Regions { t } else { self.unit });
+        self.h.priest(class)
+    }
+    fn can_priest_convert(&mut self, t: u64) -> bool {
+        let target = self.complex(t);
+        target != 0 && self.h.can_convert(self.unit, target)
+    }
+    fn can_attack_class(&mut self, t: u64) -> bool {
+        // List scoring still asks for the class of a missing complex unit.
+        let target = self.complex(t);
+        let class = self.h.class(target);
+        self.h.can_attack_class(self.unit, class)
+    }
+    fn ignored(&mut self, t: u64) -> bool {
+        if !self.h.has_ignored(self.unit) {
+            return false;
+        }
+        let target = self.complex(t);
+        target != 0 && self.h.ignored(self.unit, target, true)
+    }
+    fn attacks_unit(&mut self, t: u64) -> bool {
+        let target = self.complex(t);
+        target != 0 && self.h.pursuing(target, self.unit, false)
+    }
+    fn not_enemy(&mut self, t: u64) -> bool {
+        self.kind != Kind::Regions && !self.h.candidate(self.unit, t).enemy
+    }
+    fn tech_kind_6(&mut self, t: u64) -> bool {
+        self.kind != Kind::Regions && self.h.kind_six(t, t)
+    }
+    fn pursues(&mut self, t: u64) -> bool {
+        if self.kind == Kind::Regions {
+            return false;
+        }
+        let target = self.complex(t);
+        target != 0 && self.h.pursuing(target, self.unit, true)
     }
     fn hit_distance_squared(&mut self, unit: u64, x: f32, y: f32) -> f32 {
         self.h.distance_squared(self.unit, unit, x, y)
@@ -445,28 +415,37 @@ impl<H: SrHost + ?Sized> TargetCallbacks for NewTarget<'_, H> {
     fn screen(&mut self, unit: u64) -> bool {
         self.h.screen_unit(self.unit, self.screen, unit)
     }
-    fn test(&mut self, test: u32, t: u64) -> bool {
-        match test {
-            TARGET_TEST_TECH_KIND_6 => self.h.kind_six(self.unit, t),
-            TARGET_TEST_NOT_ENEMY => !self.h.candidate(self.unit, t).enemy,
-            TARGET_TEST_DISABLED => self.h.candidate(self.unit, t).disabled,
-            TARGET_TEST_ATTACKED_BY => self.h.attacked_by(self.unit, t),
-            TARGET_TEST_CAN_TARGET_CLASS => {
-                let class = self.h.class(t);
-                self.h.targetable(self.unit, class)
-            }
-            TARGET_TEST_FOUNDATION => self.h.foundation(t),
-            TARGET_TEST_SEEN => self.h.seen(self.unit, t),
-            TARGET_TEST_PART_LEFT_OUT => self.h.part_left_out(t, t),
-            TARGET_TEST_CAN_ATTACK_CLASS => {
-                let class = self.h.class(t);
-                self.h.can_attack_class(self.unit, class)
-            }
-            TARGET_TEST_IGNORED => {
-                self.h.has_ignored(self.unit) && self.h.ignored(self.unit, t, self.ignore_argument != 0)
-            }
-            _ => false,
-        }
+    fn tech_kind_6(&mut self, t: u64) -> bool {
+        self.h.kind_six(self.unit, t)
+    }
+    fn not_enemy(&mut self, t: u64) -> bool {
+        !self.h.candidate(self.unit, t).enemy
+    }
+    fn disabled(&mut self, t: u64) -> bool {
+        self.h.candidate(self.unit, t).disabled
+    }
+    fn attacked_by(&mut self, t: u64) -> bool {
+        self.h.attacked_by(self.unit, t)
+    }
+    fn can_target_class(&mut self, t: u64) -> bool {
+        let class = self.h.class(t);
+        self.h.targetable(self.unit, class)
+    }
+    fn foundation(&mut self, t: u64) -> bool {
+        self.h.foundation(t)
+    }
+    fn seen(&mut self, t: u64) -> bool {
+        self.h.seen(self.unit, t)
+    }
+    fn part_left_out(&mut self, t: u64) -> bool {
+        self.h.part_left_out(t, t)
+    }
+    fn can_attack_class(&mut self, t: u64) -> bool {
+        let class = self.h.class(t);
+        self.h.can_attack_class(self.unit, class)
+    }
+    fn ignored(&mut self, t: u64) -> bool {
+        self.h.has_ignored(self.unit) && self.h.ignored(self.unit, t, self.ignore_argument != 0)
     }
 }
 
@@ -572,14 +551,7 @@ pub mod game {
             rec::unit_class_handle(unit)
         }
         fn attacked_by(&mut self, unit: u64, t: u64) -> bool {
-            crate::combat::cg_query::cgq_world(
-                crate::combat::world::EE_COMBAT_WORLD_ATTACKED_BY,
-                unit,
-                t,
-                0,
-                None,
-                None,
-            ) != 0
+            crate::combat::cg_context::with_stored_query(unit, 0, |h| crate::combat::leaves::is_attacked_by(h, unit, t))
         }
         fn foundation(&mut self, t: u64) -> bool {
             cu_fwd_view::is_foundation(t) != 0

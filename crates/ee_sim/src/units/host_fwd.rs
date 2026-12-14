@@ -389,7 +389,7 @@ pub(super) fn linked_tail_in<'a>(world: &'a crate::World, mut part: &'a crate::w
 }
 
 /// Spot 13 is the carrier of the last part, spot 14 the last part itself.
-fn gate_position_in(world: &crate::World, unit: &crate::world::Unit, carrier: bool) -> [f32; 3] {
+pub(super) fn gate_position_in(world: &crate::World, unit: &crate::world::Unit, carrier: bool) -> [f32; 3] {
     let mut head = unit;
     while let Some(id) = head.complex.mPreviousPart {
         let Some(previous) = world.units().get(id) else {
@@ -448,7 +448,7 @@ fn restore_cloak(unit: u64) {
     let current = crate::units::cu_view::current_player().unwrap_or(0);
     let visible = crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current) != 0;
     let cloakable = with_unit(unit, |u| u.class().is_some_and(|c| c.unit_class().fields.mIsCloakable)).unwrap_or(false);
-    crate::units::player_rest::game::ee_units_cloak_chain(unit, 0, cloakable);
+    crate::units::player_rest::game::CloakChange::Cloakable(cloakable).apply(unit);
     if visible {
         move_unit(unit, Movement::Show);
     }
@@ -679,244 +679,39 @@ pub(crate) fn search_attack_factor(unit: u64, a: u64) -> f32 {
     crate::combat::captured::ee_combat_attack_factor_of(ammo, target_class, source_player, target_player)
 }
 
-/// Unit utility operations on the simulation world.
-pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> Option<u64> {
-    Some(match which {
-        8 => {
-            crate::units::rec::MapSource::Active(0).edit(|map| {
-                if let Some(regions) = map.unit_regions_mut() {
-                    regions.footprint(x, y, c as i32, a, b != 0);
-                }
-            });
-            0
-        }
-        // CanTake is pure and its return value is discarded
-        11 => 0,
-        13 => {
-            let mut handle = 0u32;
-            create_unit_effect(
-                a,
-                graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter as u32),
-                Some(&mut handle),
-                true,
-            );
-            0
-        }
-        18 => u64::from(crate::units::ucn_noted::ee_units_ucn_has_gather_point(
-            class_of_kind(crate::units::rec::unit_class_handle(a), crate::units::kinds::EE_CLASS_KIND_BASIC_CITIZEN),
-            a,
-            b,
-        )),
-        crate::units::uu_world_ops::UW_TILE_ADD => {
-            // Reference outside the map borrow. The reference operation accesses the World itself.
-            if a != 0 {
-                if b != 0 {
-                    crate::units::unit_calls::shims::reference(b as usize);
-                }
-                if crate::units::rec::with_tile_mut(a, |t| t.add_unit_raw(b)).is_none() && b != 0 {
-                    crate::units::unit_calls::shims::dereference(b as usize);
-                }
-            }
-            0
-        }
-        crate::units::uu_world_ops::UW_UNIT_UNDER_MOUSE => {
-            crate::world::game_hooks::shared().editor.unit_under_mouse() as u64
-        }
-        26 => {
-            let removed = crate::units::rec::with_tile_mut(a, |t| t.remove_unit_raw(b)).unwrap_or(false);
-            if removed && b != 0 {
-                crate::units::unit_calls::shims::dereference(b as usize);
-            }
-            0
-        }
-        27 => u64::from(
-            class_of_kind(crate::units::rec::unit_class_handle(a), crate::units::kinds::EE_CLASS_KIND_AMBIENT) != 0,
-        ),
-        34 => {
-            crate::units::cu_life::game::ee_units_cu_step_aside(
-                a,
-                (b, c),
-                (x as i32 as i64, y as i32 as i64),
-                f != 0.0,
-            );
-            0
-        }
-        42 => with_unit_and_class(a, |w, _, cls| {
-            let table_class = u16::try_from(x).ok().and_then(|i| w.class(crate::ids::ClassId::new(i)));
-            match (table_class, cls) {
-                (Some(first), Some(second)) => {
-                    u64::from(crate::units::cls_answers::ee_units_cls_can_enter(&first.fields, &second.fields) != 0)
-                }
-                _ => 0,
-            }
-        })
-        .unwrap_or(0),
-        43 => {
-            let pid = player_id_of(b) as i32 as i64;
-            crate::units::uck_dispatch::game::create_unit(a, 0, [x as i32, y as i32], pid as i32, f != 0.) as u64
-        }
-        46 => {
-            use crate::units::player::PlayerQuery;
-            u64::from(Visibility(a).query(b))
-        }
-        48 => {
-            pay_class(b, a);
-            0
-        }
-        // gWorld.GetMap()'s raised corners of the tile (x, y)
-        44 => {
-            crate::units::rec::MapSource::Active(0).read(|m| m.raised_corners(x as u32, y as u32)).unwrap_or(0) as i64
-                as u64
-        }
-        // player a's CanProduce(class b's technology, 0x20, 1, true, 3, NULL)
-        4 => {
-            let tech = crate::units::uu_body::ClassSummary::lookup(b).technology;
-            u64::from(crate::units::player_kind::can_produce(a, (tech, 0x20, 1), true, 3, None))
-        }
-        // a's player's mSavedGroups.Reset(x, y)
-        15 => {
-            crate::units::player_stats::series(crate::units::rec::unit_player_handle(a), x as i32).raise(y as i32);
-            0
-        }
-        // StartAction(kActionIdle), the class's ActionChanged(a)
-        23 => {
-            crate::units::cu_body::start_action(
-                &mut crate::units::cu_body::game::Game::default(),
-                a,
-                crate::unit_ids::EEUnitActionID::kActionIdle as i32 as i64,
-            );
-            0
-        }
-        24 => {
-            crate::units::uck_kinds::game::action_changed(crate::units::rec::unit_class_handle(a), a);
-            0
-        }
-        // Kill(), the player's KillUnit(a, false)
-        32 => {
-            crate::units::unit_calls::game::kill(a, false, false, false);
-            0
-        }
-        33 => {
-            crate::units::player_units::kill_unit(crate::units::rec::unit_player_handle(a), a, false);
-            0
-        }
-        // SetHitPoints(x), SetBuilt(1, 0, 1)
-        45 => {
-            crate::units::eu_body::game::set_hit_points(a, x as i32 as i64);
-            0
-        }
-        // the player's construction sites: a added once
-        50 => {
-            use crate::units::player_lists::{player_op, ListOp, PlayerList};
-            let player = crate::units::rec::unit_player_handle(a);
-            if player_op(player, PlayerList::Sites, ListOp::Has(a)) == 0 {
-                player_op(player, PlayerList::Sites, ListOp::Add(a));
-            }
-            0
-        }
-        // EECreateSpaceWallEnergyWall(a) (uu_body.rs)
-        54 => {
-            crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), a, false);
-            0
-        }
-        // case 14: deposit (a container, b carrier, c near, x amount, y carried, f bonus)
-        14 => {
-            crate::units::uu_note::ee_units_uu_note_event(x, c as i32 as i32, 3);
-            let player = crate::units::rec::unit_player_handle(a);
-            let res_type = with_unit(b, |u| u.unit.mResourceType).unwrap_or(0);
-            crate::units::player_kind::ee_units_player_add_resource(p(player), res_type as i32, x as i32);
-            let traced = crate::units::player::with_player(player, |pl| {
-                (pl.is_computer() && crate::ai::personality::trace_on(pl.ai_session())).then(|| pl.raw_id())
-            })
-            .flatten();
-            if let Some(pid) = traced {
-                if crate::ai::personality::experiment(u64::from(pid), "deposits") {
-                    let b_id = with_unit(b, |u| u.rts.mUnitID).unwrap_or(0);
-                    let b_cls = crate::units::rec::with_unit_class(b, |_, cls| cls.fields.mUnitType).unwrap_or(0);
-                    let a_id = with_unit(a, |u| u.rts.mUnitID).unwrap_or(0);
-                    let msg = format!(
-                        "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
-                        b_id,
-                        b_cls,
-                        res_type,
-                        y,
-                        x,
-                        f64::from(f),
-                        a_id,
-                        crate::units::cu_view::game_time(),
-                    );
-                    crate::ai::trace_line::trace_out(
-                        crate::ai::CpHandle::from_ptr(p(player)),
-                        None,
-                        b"deposit",
-                        msg.as_bytes(),
-                    );
-                }
-            }
-            0
-        }
-        // case 59: gContinentManager.GetPathAreaAt(x, y)
-        59 => cm().area_at(crate::astar::cm_queries::CmArea::PathArea, x as i32, y as i32),
-        _ => return None,
+pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
+    crate::units::uu_note::ee_units_uu_note_event(amount, i32::from(near), 3);
+    let player = crate::units::rec::unit_player_handle(container);
+    let res_type = with_unit(carrier, |u| u.unit.mResourceType).unwrap_or(0);
+    crate::units::player_kind::ee_units_player_add_resource(p(player), res_type as i32, amount);
+    let traced = crate::units::player::with_player(player, |pl| {
+        (pl.is_computer() && crate::ai::personality::trace_on(pl.ai_session())).then(|| pl.raw_id())
     })
-}
-
-/// The answer of `ee_units_uu_host_spot`'s question `which` (None: the C++ switch answers it).
-pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> {
-    Some(match which {
-        1 => {
-            i32::from(crate::units::uck_dispatch::game::part_left_out(crate::units::rec::unit_class_handle(unit), unit))
-        }
-        8 => {
-            out[0] = with_complex_unit(unit, |u| u.physical_model.scale).unwrap_or(1.0);
-            0
-        }
-        9 => {
-            let m = with_complex_unit(unit, |u| u.physical_model.location.m).unwrap_or_default();
-            let res = ee_base::math::types::GeTransformation { m }.apply_point(ee_base::math::types::Ge3DPoint {
-                x: out[0],
-                y: out[1],
-                z: out[2],
-            });
-            out[3] = res.x;
-            out[4] = res.y;
-            out[5] = res.z;
-            0
-        }
-        10 => {
-            let pos = unit_position(unit);
-            out[..3].copy_from_slice(&pos);
-            0
-        }
-        13 | 14 => {
-            let pos = with_world_unit(unit, |w, u| gate_position_in(w, u, which == 13)).unwrap_or_default();
-            out[..3].copy_from_slice(&pos);
-            0
-        }
-        // The top point is usable only if this same graphic has a main model.
-        7 => {
-            let part = crate::world::game_hooks::shared().graphics.part(
-                unit_model(unit),
-                0,
-                crate::geom::graphic::Tags::Count,
+    .flatten();
+    if let Some(pid) = traced {
+        if crate::ai::personality::experiment(u64::from(pid), "deposits") {
+            let b_id = with_unit(carrier, |u| u.rts.mUnitID).unwrap_or(0);
+            let b_cls = crate::units::rec::with_unit_class(carrier, |_, cls| cls.fields.mUnitType).unwrap_or(0);
+            let a_id = with_unit(container, |u| u.rts.mUnitID).unwrap_or(0);
+            let msg = format!(
+                "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
+                b_id,
+                b_cls,
+                res_type,
+                carried,
+                amount,
+                f64::from(bonus),
+                a_id,
+                crate::units::cu_view::game_time(),
             );
-            out[..3].copy_from_slice(&part.top);
-            i32::from(part.main.is_some())
+            crate::ai::trace_line::trace_out(
+                crate::ai::CpHandle::from_ptr(p(player)),
+                None,
+                b"deposit",
+                msg.as_bytes(),
+            );
         }
-        // spot 12: ((EEAIPathArea*)unit)->GetID()
-        12 => i32::from(crate::astar::objects::with_path_area(unit, |pa| pa.id).unwrap_or(0)),
-        // spot 13030: wall model box top at its frame
-        13030 => {
-            let cxu = crate::units::rec::complex_handle(unit);
-            let anim = crate::units::rec::with_unit(cxu, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let assets = crate::world::game_hooks::shared();
-            let source = assets.graphics.model(unit_model(unit), anim);
-            let pt = assets.models.frame(source, unit_frame(cxu)).bounds.top_right_back;
-            out[..3].copy_from_slice(&[pt.x, pt.y, pt.z]);
-            0
-        }
-        _ => return None,
-    })
+    }
 }
 
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
@@ -992,13 +787,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         );
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
-        crate::combat::cg_query::cgq_world(crate::combat::world::EE_COMBAT_WORLD_IGNORE, unit, target, 0, None, None);
+        crate::combat::cg_context::with_stored_query(unit, 0, |h| crate::combat::world::ignore_target(h, unit, target));
     }
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool {
-        use crate::combat::world as cw;
-        let mode =
-            if check_location { cw::EE_COMBAT_WORLD_IS_IGNORED } else { cw::EE_COMBAT_WORLD_IS_IGNORED_ANYWHERE };
-        crate::combat::cg_query::cgq_world(mode, unit, target, 0, None, None) != 0
+        crate::combat::cg_context::with_stored_query(unit, 0, |h| {
+            crate::combat::world::is_target_ignored(h, unit, target, check_location)
+        })
     }
     fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool) {
         use crate::combat::cg_query::{cgq_capture_ignored, EE_COMBAT_XR_IS_IGNORED};
@@ -1181,18 +975,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
 
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
-        crate::combat::cg_query::cgq_world(
-            crate::combat::world::EE_COMBAT_WORLD_CAN_REACH_UNIT,
-            unit,
-            target,
-            0,
-            None,
-            None,
-        ) != 0
+        crate::combat::cg_context::with_stored_query(unit, 0, |h| crate::combat::world::can_reach_unit(h, unit, target))
     }
     fn world_bordering(&mut self, unit: u64, target: u64) -> bool {
-        crate::combat::cg_query::cgq_world(crate::combat::world::EE_COMBAT_WORLD_BORDERING, unit, target, 0, None, None)
-            != 0
+        crate::combat::cg_context::with_stored_query(unit, 0, |h| {
+            crate::combat::world::on_tile_bordering(h, unit, target)
+        })
     }
 
     fn has_camouflage(&mut self, unit: u64) -> bool {

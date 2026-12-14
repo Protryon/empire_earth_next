@@ -180,7 +180,7 @@ impl ScenarioElement {
 
 /// The cinematic's saved camera key (`EEScenarioManager::mK008`, an `EECameraKey`).
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScenarioCameraKey {
     pub view_turn: ee_base::math::types::GeTransformation,
     pub offset_turn: ee_base::math::types::GeTransformation,

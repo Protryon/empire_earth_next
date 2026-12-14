@@ -18,7 +18,7 @@ use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue};
 
 /// Manager list slots shared by the editor, replay fixtures and save stream.
 /// Pending effects occupy the sixth slot and are not normally editable.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum ScenarioElementKind {
     Triggers = 0,

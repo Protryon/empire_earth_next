@@ -195,7 +195,7 @@ impl Decisions<'_> {
     }
 }
 
-/// One decision's record (the Rust bodies' `EE_NETMSG_OP_DECISION`).
+/// One decision record emitted by MsgHost::decision.
 pub fn ee_netmsg_capture_decision(kind: u32, values: &[i64]) {
     if let Some(owner) = capture::active_recording() {
         owner.commit(NMDC, &payload(kind, values));

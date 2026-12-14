@@ -588,12 +588,7 @@ pub fn ee_gamecpp_capture_calamity_event(op: i32, a: i32, b: i32, c: f32, d: f32
 pub fn ee_gamecpp_capture_calamity_update(kl: *mut c_void, k: *mut c_void, elapsed: f32) -> i32 {
     let (kl, k) = (kl as P, k as P);
     if !active() {
-        return super::calamity_objects::ee_gamecpp_calamity_class_run(
-            kl as *mut c_void,
-            k as *mut c_void,
-            cc::EE_CALAMITY_RUN_UPDATE,
-            elapsed,
-        );
+        return super::calamity_objects::run_class(kl, k, cc::Phase::Update { elapsed });
     }
     let mut r = Record::default();
     r.i32(klass(kl).mClassEnum as i32);
@@ -604,12 +599,7 @@ pub fn ee_gamecpp_capture_calamity_update(kl: *mut c_void, k: *mut c_void, elaps
         e.clear();
         e.collecting += 1;
     }
-    let result = super::calamity_objects::ee_gamecpp_calamity_class_run(
-        kl as *mut c_void,
-        k as *mut c_void,
-        cc::EE_CALAMITY_RUN_UPDATE,
-        elapsed,
-    );
+    let result = super::calamity_objects::run_class(kl, k, cc::Phase::Update { elapsed });
     events(&UPDATE_EVENTS).collecting -= 1;
     calamity_state(&mut r, k);
     r.i32(result as i32);
@@ -801,20 +791,10 @@ pub fn ee_gamecpp_capture_calamity_start(kl: *mut c_void, k: *mut c_void, stop: 
     let (kl, k) = (kl as P, k as P);
     let run = |kl: P, k: P| -> bool {
         if stop {
-            super::calamity_objects::ee_gamecpp_calamity_class_run(
-                kl as *mut c_void,
-                k as *mut c_void,
-                cc::EE_CALAMITY_RUN_STOP,
-                0.0,
-            );
+            super::calamity_objects::run_class(kl, k, cc::Phase::Stop);
             false
         } else {
-            super::calamity_objects::ee_gamecpp_calamity_class_run(
-                kl as *mut c_void,
-                k as *mut c_void,
-                cc::EE_CALAMITY_RUN_START,
-                0.0,
-            ) != 0
+            super::calamity_objects::run_class(kl, k, cc::Phase::Start) != 0
         }
     };
     if !active() || events(&START_EVENTS).collecting != 0 {

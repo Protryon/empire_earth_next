@@ -359,18 +359,25 @@ pub fn ee_units_ucn_can_unload_near(
 
 // ---- EEUnitClassBuildings.cpp: the docks', gates' and walls' helpers
 
-/// `EEGetDockFacing` (note 23), `GetNavyYardFacing` (22), `EEGetFacingQuarter` (21): `which` 0, 1, 2.
-pub fn ee_units_ucn_facing(which: i32, x: i32, y: i32) -> i32 {
-    let mut n = note([23, 22, 21][which.clamp(0, 2) as usize]);
+fn record_facing(tag: u32, x: i32, y: i32, compute: impl FnOnce() -> i32) -> i32 {
+    let mut n = note(tag);
     n.i(i64::from(x)).i(i64::from(y));
-    let r = match which {
-        0 => crate::units::cls_host::ee_units_cls_dock_facing(x as u32, y as u32),
-        1 => crate::units::cls_host::ee_units_cls_navy_yard_facing(x as u32, y as u32),
-        _ => crate::units::cls_host::ee_units_cls_facing_quarter(x, y),
-    };
-    n.i(i64::from(r));
+    let facing = compute();
+    n.i(i64::from(facing));
     done(n);
-    r
+    facing
+}
+
+pub fn dock_facing(x: i32, y: i32) -> i32 {
+    record_facing(23, x, y, || crate::units::cls_host::ee_units_cls_dock_facing(x as u32, y as u32))
+}
+
+pub fn navy_yard_facing(x: i32, y: i32) -> i32 {
+    record_facing(22, x, y, || crate::units::cls_host::ee_units_cls_navy_yard_facing(x as u32, y as u32))
+}
+
+pub fn facing_quarter(x: i32, y: i32) -> i32 {
+    record_facing(21, x, y, || crate::units::cls_host::ee_units_cls_facing_quarter(x, y))
 }
 
 /// `FindNearestTargetBuilding` (note 35).
@@ -533,7 +540,7 @@ pub fn ee_units_ucn_gate_part(class: u64, gate: u64, index: i32) -> u64 {
 /// with the shot's target.
 pub fn ee_units_ucn_fire_shot(class: u64, unit: u64) {
     use crate::combat::cg_query as q;
-    q::cgq_world(crate::combat::world::EE_COMBAT_WORLD_FIRE_SHOT, unit, 0, class, None, None);
+    crate::combat::cg_context::with_stored_query(unit, class, |h| crate::combat::world::fire_shot(h, unit));
     let target = q::cgq_shot_target(unit);
     crate::combat::capture_units::ee_combat_capture_x_action(q::EE_COMBAT_XA_FIRE_SHOT, unit, target, 0);
 }
@@ -544,6 +551,6 @@ pub fn ee_units_ucn_attacked(class: u64, unit: u64) {
     use crate::combat::cg_query as q;
     let attacker = read(|t| unit_view(t, unit).map_or(0, |u| u.last_attacker_handle()));
     let before = if attacker != 0 { W.unit_id(attacker) } else { 0 };
-    q::cgq_world(crate::combat::world::EE_COMBAT_WORLD_ATTACKED, unit, 0, class, None, None);
+    crate::combat::cg_context::with_stored_query(unit, class, |h| crate::combat::world::attacked(h, unit));
     crate::combat::capture_units::ee_combat_capture_x_action(q::EE_COMBAT_XA_ATTACKED, unit, 0, before);
 }

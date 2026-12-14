@@ -1,9 +1,5 @@
-//! The damage glue (R5b.2, tenth round): `EEUnitClass::ApplyHit` (a shot's hit: the splash, the direct damage, the
-//! target's reaction, the kill count, a hunted animal's food), `ApplyAreaDamage` with each victim's hit, and
-//! `ComputeDamage` (the record of one hit's damage: its store part here, the tables, the stats and combat.yaml the
-//! C++'s) over the world host ([`WorldHost`]: the unit store's fields through [`Stored`], the rest C++ reads and
-//! operations made where the original made them).
-//!
+//! Applies direct and area hits, including target reactions, kill counts and hunting yields.
+//! Combat records and effects are produced in the order of the original simulation.
 //! Determinism (RUST_PLAN 2.1): the food share is `long x float` rounded by `lrintf` (ApplyHit) or the x86 ceiling
 //! (the splash), as the original; the formulas are lib.rs's; no random draw.
 

@@ -191,7 +191,7 @@ pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32) -
         }
     };
     for t in &tiles {
-        if h.mesh_tile_is(0, t[0] as u32, t[1] as u32) {
+        if h.valid_tile(t[0] as u32, t[1] as u32) {
             z = higher(h, z, t[0], t[1]);
             z = higher(h, z, t[0], t[1] + 1);
         } else {
@@ -199,7 +199,7 @@ pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32) -
         }
     }
     let Some(last) = tiles.last() else { return z };
-    if h.mesh_tile_is(0, (last[0] + 1) as u32, last[1] as u32) {
+    if h.valid_tile((last[0] + 1) as u32, last[1] as u32) {
         z = higher(h, z, last[0] + 1, last[1]);
         z = higher(h, z, last[0] + 1, last[1] + 1);
     } else {

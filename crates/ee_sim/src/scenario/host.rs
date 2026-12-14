@@ -76,7 +76,7 @@ pub enum ScenarioRead {
     TokenObject(i32, i32),
     TokenValue(i32),
     TokenCondition(i32, i32),
-    UnitField(i32),
+    UnitField(crate::scenario::attribute::UnitField),
     MapSize,
     AreaContainsTile(i32, i32, i32),
     ObjectUnitCount(i32),
@@ -116,7 +116,7 @@ pub trait Host {
         Vec::new()
     }
     /// Execute a world operation for the current effect run.
-    fn world(&mut self, _op: WorldOp, _args: [i64; 6]) -> i64 {
+    fn world(&mut self, _op: WorldOp) -> i64 {
         0
     }
     /// `GetScenarioObject(index)`'s numbers, `None` for no object.
@@ -172,8 +172,8 @@ impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
         crate::scenario::entry::read::<G>(&mut self.ctx, op)
     }
 
-    fn call_world(&mut self, op: WorldOp, args: [i64; 6]) -> i64 {
-        crate::scenario::entry::world::<G>(&mut self.ctx, op, &args)
+    fn call_world(&mut self, op: WorldOp) -> i64 {
+        crate::scenario::entry::world::<G>(&mut self.ctx, op)
     }
 }
 
@@ -199,11 +199,11 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         // the sequences composed in Rust over the world channel's statements (read_compose.rs)
         #[cfg(not(test))]
         let object_fn = crate::scenario::entry::host_object;
-        let mut w = |op: WorldOp, args: [i64; 6]| self.call_world(op, args);
+        let mut w = |op: WorldOp| self.call_world(op);
         // the world's members the views answer (world_views.rs read)
         #[cfg(not(test))]
         {
-            let mut unit = |id: i64| w(WorldOp::ReadUnit, [id, 0, 0, 0, 0, 0]) as u64;
+            let mut unit = |id: i64| w(WorldOp::ReadUnit(id)) as u64;
             if let Some(value) = crate::scenario::world_views::read(op, &mut unit, &object_fn) {
                 return value;
             }
@@ -221,7 +221,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::sm_capture_game::ee_scenario_cap_players::<G>(kind, single, result, players, seed)
     }
     fn create_unit(&mut self, player: i32, unit_type: i32, create: bool, index: u32) {
-        let mut world = |op, args| self.call_world(op, args);
+        let mut world = |op| self.call_world(op);
         crate::scenario::world_compose::create_unit(&mut world, player.into(), unit_type.into(), create, index.into());
     }
     fn edit_object(&mut self, edit: ObjectEdit) {
@@ -242,7 +242,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
                 )
             }
             PlayerChange::PendingPopulation(id, amount) => {
-                let mut world = |op, args| self.call_world(op, args);
+                let mut world = |op| self.call_world(op);
                 crate::scenario::read_compose::pending_population(&mut world, id, amount);
             }
             PlayerChange::AddTribute(direction, resource, amount) => {
@@ -287,7 +287,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
         #[cfg(not(test))]
         if let TileQuery::Area(a) = op {
-            let area = self.call_world(WorldOp::Area, [a as i64, 0, 0, 0, 0, 0]);
+            let area = self.call_world(WorldOp::Area(a as i64));
             if area == 0 {
                 return Vec::new();
             }
@@ -300,8 +300,8 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         }
         crate::scenario::object_reads::tiles(op)
     }
-    fn world(&mut self, op: WorldOp, args: [i64; 6]) -> i64 {
-        let mut cpp = |op: WorldOp, args: [i64; 6]| self.call_world(op, args);
+    fn world(&mut self, op: WorldOp) -> i64 {
+        let mut cpp = |op: WorldOp| self.call_world(op);
         // the statement sequences composed in Rust (world_compose.rs, ca_compose.rs, ai_store.rs); the host's the rest
         if let Some(value) = crate::scenario::ca_compose::compose(
             &mut cpp,
@@ -310,25 +310,21 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
                 crate::world::unit_class_upgrade::with_upgrade_mut(up as u64, |u| f(&mut u.fields));
             },
             op,
-            args,
         ) {
             return value;
         }
-        if let Some(value) = crate::scenario::ai_store::compose(
-            &mut cpp,
-            crate::scenario::world_views::with_cp_fields_by_index_mut,
-            op,
-            args,
-        ) {
+        if let Some(value) =
+            crate::scenario::ai_store::compose(&mut cpp, crate::scenario::world_views::with_cp_fields_by_index_mut, op)
+        {
             return value;
         }
-        if let Some(value) = crate::scenario::effect_text::compose(&mut cpp, op, args) {
+        if let Some(value) = crate::scenario::effect_text::compose(&mut cpp, op) {
             return value;
         }
-        if let Some(value) = crate::scenario::world_compose::compose(&mut cpp, op, args) {
+        if let Some(value) = crate::scenario::world_compose::compose(&mut cpp, op) {
             return value;
         }
-        cpp(op, args)
+        cpp(op)
     }
     fn object(&mut self, index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
         crate::scenario::entry::host_object(index)

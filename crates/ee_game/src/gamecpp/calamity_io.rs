@@ -17,9 +17,8 @@ use ee_data::value_codecs::{point_3d_load, point_3d_save, rect_load, rect_save};
 
 use super::P;
 
-/// `kErrorOK`, `kErrorFailed` (lle_enums.h).
+/// `kErrorOK` (lle_enums.h).
 const ERROR_OK: i32 = 0;
-const ERROR_FAILED: i32 = 9;
 
 /// The I/O context of one calamity's Load or Save.
 struct CalamityIoCtx {
@@ -53,47 +52,59 @@ impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx {
     fn write_bool(&mut self, value: bool) -> i32 {
         self.file.write_bool(value) as i32
     }
+}
+impl CalamityFile for CalamityIoCtx {
     fn target_id(&mut self) -> u32 {
         unit_id_or_none(crate::gamecpp::records::cal_links(self.calamity).mTargetUnit as P)
     }
     fn caster_id(&mut self) -> u32 {
         unit_id_or_none(crate::gamecpp::records::cal_links(self.calamity).mCasterUnit as P)
     }
-    fn part(&mut self, op: u32) -> i32 {
-        let (c, f, l) = (self.calamity, self.file, self.loading);
-        let file = f.0 as *mut c_void;
-        match op {
-            EE_CALAMITY_IO_RECTANGLE => {
-                let r = &mut crate::gamecpp::records::cal_links(c).mRectangle;
-                if l {
-                    rect_load(r, CppFile(file))
-                } else {
-                    rect_save(r, CppFile(file))
-                }
-            }
-            EE_CALAMITY_IO_TARGET_LOCATION => {
-                point_io(&mut crate::gamecpp::records::cal_links(c).mTargetLocation, file, l)
-            }
-            EE_CALAMITY_IO_SHAKE_LOCATION => {
-                point_io(&mut crate::gamecpp::records::cal_links(c).mShakeLocation, file, l)
-            }
-            EE_CALAMITY_IO_EFFECT_GENERATION => effect_generations(c, f, l),
-            EE_CALAMITY_IO_CLASS => ee_gamecpp_calamity_io_class(c as *mut c_void, f.0 as *mut c_void, l),
-            EE_CALAMITY_IO_TILE_X => ee_gamecpp_calamity_io_tile(c as *mut c_void, f.0 as *mut c_void, l, false),
-            EE_CALAMITY_IO_TILE_Y => ee_gamecpp_calamity_io_tile(c as *mut c_void, f.0 as *mut c_void, l, true),
-            EE_CALAMITY_IO_EFFECT_HANDLE => {
-                // `Read`/`Write` of the handle's 32-bit value
-                let handle = &mut crate::gamecpp::records::cal_links(c).mEffectHandle;
-                if l {
-                    let mut v = handle.mValue;
-                    let r = f.read_ulong(&mut v) as i32;
-                    handle.mValue = v;
-                    r
-                } else {
-                    f.write_ulong(handle.mValue) as i32
-                }
-            }
-            _ => ERROR_FAILED,
+
+    fn rectangle(&mut self) -> i32 {
+        let r = &mut crate::gamecpp::records::cal_links(self.calamity).mRectangle;
+        let file = CppFile(self.file.0 as *mut c_void);
+        if self.loading {
+            rect_load(r, file)
+        } else {
+            rect_save(r, file)
+        }
+    }
+    fn target_location(&mut self) -> i32 {
+        point_io(
+            &mut crate::gamecpp::records::cal_links(self.calamity).mTargetLocation,
+            self.file.0 as *mut c_void,
+            self.loading,
+        )
+    }
+    fn shake_location(&mut self) -> i32 {
+        point_io(
+            &mut crate::gamecpp::records::cal_links(self.calamity).mShakeLocation,
+            self.file.0 as *mut c_void,
+            self.loading,
+        )
+    }
+    fn effect_generation(&mut self) -> i32 {
+        effect_generations(self.calamity, self.file, self.loading)
+    }
+    fn class(&mut self) -> i32 {
+        ee_gamecpp_calamity_io_class(self.calamity as *mut c_void, self.file.0 as *mut c_void, self.loading)
+    }
+    fn tile_x(&mut self) -> i32 {
+        ee_gamecpp_calamity_io_tile(self.calamity as *mut c_void, self.file.0 as *mut c_void, self.loading, false)
+    }
+    fn tile_y(&mut self) -> i32 {
+        ee_gamecpp_calamity_io_tile(self.calamity as *mut c_void, self.file.0 as *mut c_void, self.loading, true)
+    }
+    fn effect_handle(&mut self) -> i32 {
+        let handle = &mut crate::gamecpp::records::cal_links(self.calamity).mEffectHandle;
+        if self.loading {
+            let mut value = handle.mValue;
+            let result = self.file.read_ulong(&mut value) as i32;
+            handle.mValue = value;
+            result
+        } else {
+            self.file.write_ulong(handle.mValue) as i32
         }
     }
 }
@@ -174,20 +185,26 @@ pub struct CalHost {
     pub scratch: Vec<u64>,
 }
 
-/// A class's run (`which`: ee_sim calamity_class.rs `EE_CALAMITY_RUN_*`) over its host: the class, the calamity and
-/// the two sounds in a new [`CalHost`], the calamity's members read before and written after.
-pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, sounds: [P; 2], elapsed: f32) -> i32 {
+/// The active phase owns its input, including the time step only for updates.
+pub fn class_run(
+    phase: ee_sim::tech::calamity_class::Phase,
+    class: P,
+    calamity: P,
+    params: &EeCalamityParams,
+    sounds: [P; 2],
+) -> i32 {
+    use ee_sim::tech::calamity_class::Phase;
     let mut host =
         CalHost { class, calamity, sounds, units: Vec::new(), pending: 0, tiles: Vec::new(), scratch: Vec::new() };
     let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
     let call = |s: &mut EeCalamityState, c: &EeCalamityCall| calamity_call(&mut host, s, c);
-    let r = match which {
-        ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START => ee_calamity_start(params, &mut state, call) as i32,
-        ee_sim::tech::calamity_class::EE_CALAMITY_RUN_STOP => {
+    let r = match phase {
+        Phase::Start => ee_calamity_start(params, &mut state, call) as i32,
+        Phase::Stop => {
             ee_calamity_stop(params, &mut state, call);
             0
         }
-        _ => ee_calamity_update(params, &mut state, elapsed, call) as i32,
+        Phase::Update { elapsed } => ee_calamity_update(params, &mut state, elapsed, call) as i32,
     };
     ee_gamecpp_calamity_set_state(&state, calamity as *mut c_void);
     r
@@ -297,17 +314,5 @@ impl ContagionWorld for GameContagion {
     }
     fn capture(&mut self, kind: i32, a: i32, b: i32, x: f32, y: f32) {
         super::calamity_capture::ee_gamecpp_capture_contagion_event(kind, a, b, x, y);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_unknown_calamity_io_op_fails_without_a_host_call() {
-        let mut io = CalamityIoCtx { calamity: 0, file: Pf(0), loading: true };
-        let r = io.part(0xffff);
-        assert_eq!(r, ERROR_FAILED);
     }
 }

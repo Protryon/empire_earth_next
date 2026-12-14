@@ -206,7 +206,7 @@ impl MoveHost for ClsGame {
         crate::units::goal_calls::ee_units_location_goal_of(goal).group_path_state
     }
     fn set_group_path_state(&mut self, goal: u64, state: u8) {
-        crate::units::goal_calls::ee_units_location_goal_set_group(goal, 1, state);
+        crate::units::goal_calls::set_group_path_state(goal, state);
     }
     fn gathers_wood(&mut self, goal: u64) -> bool {
         if goal == 0 || goal_obj::goal_kind_at(goal as usize) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {

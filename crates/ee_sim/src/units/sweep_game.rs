@@ -81,7 +81,7 @@ impl GroupCapture for Game {
         goals::ee_units_goal_new_location(true, x, y, z, true, yaw != 0.0, yaw, false, 0)
     }
     fn move_together(&mut self, goal: u64, together: bool) {
-        goals::ee_units_location_goal_set_group(goal, 0, u8::from(together));
+        goals::set_group_movement(goal, together);
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         let mut point = [0.; 3];

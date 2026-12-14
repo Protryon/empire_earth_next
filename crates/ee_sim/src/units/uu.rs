@@ -425,8 +425,8 @@ pub trait UuHost {
     fn stats_range(&mut self, unit: u64) -> f32;
     /// `complex->AddCenterOffset(x, y)`
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32);
-    /// the terrain mesh's `GetIsValidTile` (`which` 0) / `GetIsSpaceTile` (1) at an unsigned tile
-    fn mesh_tile_is(&mut self, which: i32, x: u32, y: u32) -> bool;
+    fn valid_tile(&mut self, x: u32, y: u32) -> bool;
+    fn space_tile(&mut self, x: u32, y: u32) -> bool;
     /// `gContinentManager.IsShoreTile(x, y)`, `GetContinent(U2DPoint(x, y), kind)`, the complex unit's
     /// `GetFootprintContinent(kind)`, `InSameArea(tiles, kind)`, `HasShoreTile(tiles)`
     fn shore_tile(&mut self, x: i32, y: i32) -> bool;
