@@ -626,7 +626,7 @@ mod game {
         }
     }
 
-    /// The path manager's `EE_PATH_UNIT_SNAP`: the snap, then the goal's `PathTaken(unit)` when `taken`.
+    /// Snap the last waypoint, then call the goal's `PathTaken(unit)` when `taken`.
     pub fn snap_and_take(unit: u64, taken: bool) {
         snap_last(unit);
         if taken {
