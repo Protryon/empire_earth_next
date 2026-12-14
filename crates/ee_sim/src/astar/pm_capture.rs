@@ -14,7 +14,6 @@ use crate::astar::world_view::{read_world, write_world};
 
 use crate::app::capture_record::Record;
 use crate::astar::pm::*;
-use crate::astar::pm_bounded::EE_PATH_UNIT_WAYPOINT_POINTS;
 use crate::world::WorldRead;
 
 /// "PMRQ"
@@ -33,10 +32,6 @@ const KIND_IS_PATH_DONE: u32 = 12;
 const KIND_HAS_AUTO_PATH: u32 = 13;
 const KIND_GET_PATH_GOAL: u32 = 14;
 const KIND_RESET: u32 = 15;
-
-/// A unit's goals as the record reads them (the C++ host's `EE_PATH_UNIT_CAPTURE`): the first queue's length into
-/// the answer; `i0` whether the goal is a location goal, `i1`, `i2` its location's x and y (f32 bits).
-pub const EE_PATH_UNIT_CAPTURE: i32 = 70;
 
 /// A queued search as the record writes it.
 #[derive(Clone, Copy, Debug, Default)]
@@ -110,24 +105,12 @@ fn unit_id(unit: u64) -> u32 {
 
 /// `Unit(id)`: the unit's path state as it is now.
 fn write_unit(rec: &mut Record, host: &mut dyn PathHost, id: u32) {
-    let unit = if id == u32::MAX {
-        0
-    } else {
-        let mut io = EePathIo::default();
-        io.i[0] = i64::from(id);
-        host.call(EE_PATH_UNIT_RESOLVE, &mut io) as u64
-    };
+    let unit = if id == u32::MAX { 0 } else { host.resolve_unit(id) };
     rec.u32(if unit != 0 { id } else { u32::MAX });
     if unit == 0 {
         return;
     }
-    let mut io = EePathIo::default();
-    io.h[0] = unit;
-    host.call(EE_PATH_UNIT_WAYPOINT_POINTS, &mut io);
-    let points = match io.payload {
-        crate::astar::pm::PathPayload::Points(pts) => pts,
-        _ => Vec::new(),
-    };
+    let points = host.waypoints(unit);
     rec.u32(points.len() as u32);
     for p in &points {
         rec.f32(p.x);
@@ -140,12 +123,9 @@ fn write_unit(rec: &mut Record, host: &mut dyn PathHost, id: u32) {
     rec.u32(u32::from(c.mIsPathDone));
     rec.i32(c.mNumPathRequests);
     rec.u32(u.bounded_path_tiles().len() as u32);
-    let mut g = EePathIo::default();
-    g.h[0] = unit;
-    let goals = host.call(EE_PATH_UNIT_CAPTURE, &mut g);
-    rec.u32(goals as u32);
+    let (goals, (x, y)) = host.capture_facts(unit);
+    rec.u32(goals);
     rec.i32(u.goal().map_or(-1, |(kind, _)| i32::from(kind)));
-    let (x, y) = if g.i[0] != 0 { (f32::from_bits(g.i[1] as u32), f32::from_bits(g.i[2] as u32)) } else { (0.0, 0.0) };
     rec.f32(x);
     rec.f32(y);
 }

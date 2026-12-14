@@ -10,76 +10,15 @@ use crate::astar::path_splice::{
     append_waypoints, bounds_around, detour_join_count, join_paths, short_path_revs, trim_index, um_floor,
     EePathBounds, EePathPoint,
 };
-use crate::astar::pm::{EePathIo, PathHost, EE_PATH_UNIT_WAYPOINTS};
-
-/// the map `h1`'s size (`mSize`)
-pub const EE_PATH_MAP_SIZE: i32 = 119;
-/// unit `h0`'s waypoints' locations into the point list `h1`
-pub const EE_PATH_UNIT_WAYPOINT_POINTS: i32 = 120;
-/// unit `h0`'s location -> the bits of x, y in `i0`, `i1`
-pub const EE_PATH_UNIT_LOCATION: i32 = 121;
-/// unit `h0`'s tile (`mTileX`, `mTileY`) -> `i0`, `i1`
-pub const EE_PATH_UNIT_TILE: i32 = 122;
-/// unit `h0` `DropPath()`
-pub const EE_PATH_UNIT_DROP_PATH: i32 = 123;
-/// unit `h0` `TakePath(the points h1, i0)`
-pub const EE_PATH_UNIT_TAKE_PATH: i32 = 124;
-/// unit `h0`: `mIsPathDone = true`, `mBoundedPathTiles.clear()`
-pub const EE_PATH_UNIT_PATH_DONE: i32 = 125;
-/// unit `h0` `SnapLastWaypoint()`, then when `i0` its goal's `PathTaken`
-pub const EE_PATH_UNIT_SNAP: i32 = 126;
-/// whether the capture is on (`EESimCaptureRecord::Active()`)
-pub const EE_PATH_CAPTURE_ACTIVE: i32 = 127;
-/// a capture record of tag `i0`: the bytes `h1[..i1]`
-pub const EE_PATH_CAPTURE_COMMIT: i32 = 128;
-
+use crate::astar::pm::PathHost;
 /// PMSP and its kinds
-const PMSP: i64 = 0x5053_4d50;
+const PMSP: u32 = 0x5053_4d50;
 const KIND_TRIM: u32 = 1;
 const KIND_APPEND: u32 = 2;
 const KIND_JOIN: u32 = 3;
 const KIND_DETOUR: u32 = 4;
 const KIND_SHORT_PATH: u32 = 5;
 const KIND_FAILED_BOUNDS: u32 = 6;
-
-fn ask(host: &mut dyn PathHost, op: i32, h: &[u64], i: &[i64]) -> (i64, EePathIo) {
-    let mut io = EePathIo::default();
-    io.h[..h.len()].copy_from_slice(h);
-    io.i[..i.len()].copy_from_slice(i);
-    let r = host.call(op, &mut io);
-    (r, io)
-}
-
-fn op(host: &mut dyn PathHost, code: i32, h: &[u64], i: &[i64]) -> i64 {
-    ask(host, code, h, i).0
-}
-
-/// A point list from the host (`code`'s list in `io.payload`), appended to `v` (the C++ `GetPoints` push back).
-fn points_into(host: &mut dyn PathHost, code: i32, h0: u64, v: &mut Vec<EePathPoint>) {
-    let (_, io) = ask(host, code, &[h0], &[]);
-    if let crate::astar::pm::PathPayload::Points(pts) = io.payload {
-        v.extend(pts);
-    }
-}
-
-fn points(host: &mut dyn PathHost, code: i32, h0: u64) -> Vec<EePathPoint> {
-    let mut v: Vec<EePathPoint> = Vec::new();
-    points_into(host, code, h0, &mut v);
-    v
-}
-
-fn take_path(host: &mut dyn PathHost, unit: u64, path: &[EePathPoint], flag: bool) {
-    let mut io = EePathIo::default();
-    io.h[0] = unit;
-    io.i[0] = path.len() as i64;
-    io.i[1] = flag as i64;
-    io.payload = crate::astar::pm::PathPayload::Points(path.to_vec());
-    host.call(EE_PATH_UNIT_TAKE_PATH, &mut io);
-}
-
-fn tile2(io: &EePathIo) -> (i32, i32) {
-    (io.i[0] as i32, io.i[1] as i32)
-}
 
 /// A PMSP record (TEST ONLY): kept only while the capture is on.
 struct Record {
@@ -89,7 +28,7 @@ struct Record {
 
 impl Record {
     fn new(host: &mut dyn PathHost, on: bool) -> Record {
-        Record { on: on && op(host, EE_PATH_CAPTURE_ACTIVE, &[], &[]) != 0, data: Vec::new() }
+        Record { on: on && host.recording(), data: Vec::new() }
     }
     fn u32(&mut self, v: u32) {
         self.data.extend_from_slice(&v.to_le_bytes());
@@ -117,20 +56,15 @@ impl Record {
     }
     fn commit(self, host: &mut dyn PathHost) {
         if self.on {
-            let mut io = EePathIo::default();
-            io.i[0] = PMSP;
-            io.i[1] = self.data.len() as i64;
-            io.payload = crate::astar::pm::PathPayload::Bytes(self.data);
-            host.call(EE_PATH_CAPTURE_COMMIT, &mut io);
+            host.commit_record(PMSP, &self.data);
         }
     }
 }
 
 /// `TrimPath`: the path cut from its last point on the unit's tile on (the part walked), the unit's path dropped.
 pub fn trim_path(host: &mut dyn PathHost, unit: u64, path: &mut Vec<EePathPoint>) -> bool {
-    let waypoints = op(host, EE_PATH_UNIT_WAYPOINTS, &[unit], &[]) as usize;
-    let (_, io) = ask(host, EE_PATH_UNIT_LOCATION, &[unit], &[]);
-    let (x, y) = (f32::from_bits(io.i[0] as u32), f32::from_bits(io.i[1] as u32));
+    let waypoints = host.waypoint_count(unit);
+    let (x, y) = host.unit_location(unit);
     let mut rec = Record::new(host, true);
     if rec.on {
         rec.u32(KIND_TRIM);
@@ -143,7 +77,7 @@ pub fn trim_path(host: &mut dyn PathHost, unit: u64, path: &mut Vec<EePathPoint>
     if let Some(cut) = trim_index(path, waypoints, x, y) {
         result = true;
         path.truncate(cut);
-        op(host, EE_PATH_UNIT_DROP_PATH, &[unit], &[]);
+        host.drop_path(unit);
     }
     if rec.on {
         rec.u32(result as u32);
@@ -162,7 +96,7 @@ pub fn append_unit_waypoints(host: &mut dyn PathHost, unit: u64, path: &mut Vec<
     if rec.on {
         rec.u32(KIND_APPEND);
         rec.points(path);
-        let w = points(host, EE_PATH_UNIT_WAYPOINT_POINTS, unit);
+        let w = host.waypoints(unit);
         rec.points(&w);
     }
     if trim_path(host, unit, path) {
@@ -172,7 +106,7 @@ pub fn append_unit_waypoints(host: &mut dyn PathHost, unit: u64, path: &mut Vec<
         rec.commit(host);
         return;
     }
-    let waypoints = points(host, EE_PATH_UNIT_WAYPOINT_POINTS, unit);
+    let waypoints = host.waypoints(unit);
     append_waypoints(path, &waypoints);
     if rec.on {
         rec.u32(0);
@@ -180,7 +114,7 @@ pub fn append_unit_waypoints(host: &mut dyn PathHost, unit: u64, path: &mut Vec<
     }
     rec.commit(host);
     if !path.is_empty() {
-        op(host, EE_PATH_UNIT_DROP_PATH, &[unit], &[]);
+        host.drop_path(unit);
     }
 }
 
@@ -226,9 +160,9 @@ pub fn finish_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
         if unit == 0 {
             return;
         }
-        take_path(host, unit, &path, false);
-        op(host, EE_PATH_UNIT_PATH_DONE, &[unit], &[]);
-        op(host, EE_PATH_UNIT_SNAP, &[unit], &[0]);
+        host.take_path(unit, &path, false);
+        host.path_done(unit);
+        host.snap_path(unit, false);
     }
 }
 
@@ -241,10 +175,10 @@ pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
         return;
     }
     let mut joined: Vec<EePathPoint> = Vec::new();
-    op(host, EE_PATH_UNIT_PATH_DONE, &[unit], &[]);
-    let waypoints = op(host, EE_PATH_UNIT_WAYPOINTS, &[unit], &[]) as usize;
+    host.path_done(unit);
+    let waypoints = host.waypoint_count(unit);
     if path.len() > waypoints && waypoints > 0 {
-        let from = tile2(&ask(host, EE_PATH_UNIT_TILE, &[unit], &[]).1);
+        let from = host.unit_tile(unit);
         let p = path[path.len() - waypoints];
         let to = (um_floor(p.x), um_floor(p.y));
         let (dx, dy) = (from.0.wrapping_sub(to.0), from.1.wrapping_sub(to.1));
@@ -252,30 +186,30 @@ pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
             trim_path(host, unit, &mut path);
         }
     }
-    let waypoints = op(host, EE_PATH_UNIT_WAYPOINTS, &[unit], &[]);
+    let waypoints = host.waypoint_count(unit);
     let detour_wanted = waypoints >= 1 && {
         if path.len() > 4 {
             true
         } else if path.is_empty() {
             false
         } else {
-            let first = points(host, EE_PATH_UNIT_WAYPOINT_POINTS, unit)[0];
-            let t = tile2(&ask(host, EE_PATH_UNIT_TILE, &[unit], &[]).1);
+            let first = host.waypoints(unit)[0];
+            let t = host.unit_tile(unit);
             um_floor(first.x).wrapping_sub(t.0).wrapping_abs() > 1
                 || um_floor(first.y).wrapping_sub(t.1).wrapping_abs() > 1
         }
     };
     if !detour_wanted {
         append_unit_waypoints(host, unit, &mut path);
-        take_path(host, unit, &path, true);
+        host.take_path(unit, &path, true);
     } else {
-        let map = op(host, crate::astar::pm::EE_PATH_MAP, &[], &[]) as u64;
+        let map = host.current_map();
         host.prepare_bounded(map);
         let count = path.len().min(10);
         let p = path[path.len() - count];
         let to = (um_floor(p.x), um_floor(p.y));
-        let from = tile2(&ask(host, EE_PATH_UNIT_TILE, &[unit], &[]).1);
-        let size = op(host, EE_PATH_MAP_SIZE, &[0, map], &[]) as i32;
+        let from = host.unit_tile(unit);
+        let size = host.map_extent(map);
         let bounds = bounds_around(from, 26, size);
         let mut rec = Record::new(host, true);
         if rec.on {
@@ -317,16 +251,16 @@ pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
             }
             if !done {
                 append_unit_waypoints(host, unit, &mut path);
-                take_path(host, unit, &path, true);
+                host.take_path(unit, &path, true);
             }
         }
         if done {
-            op(host, EE_PATH_UNIT_DROP_PATH, &[unit], &[]);
-            take_path(host, unit, &joined, true);
+            host.drop_path(unit);
+            host.take_path(unit, &joined, true);
         }
         host.reset_bounded();
     }
-    op(host, EE_PATH_UNIT_SNAP, &[unit], &[1]);
+    host.snap_path(unit, true);
 }
 
 /// `TryShortPath`: a short bounded search toward `to` (a few steps, more with the queue and the distance), its
@@ -346,12 +280,12 @@ pub fn try_short_path(
     // (the original's search node held the unit; a request's search has none)
     let held = unit != 0;
     if held {
-        op(host, crate::astar::pm::EE_PATH_UNIT_REFERENCE, &[unit], &[]);
+        host.unit_reference(unit, true);
     }
     host.bounded_endpoints(from, *to);
     let revs = short_path_revs(queued, from, *to);
     host.bounded_limit(revs);
-    let size = op(host, EE_PATH_MAP_SIZE, &[0, map], &[]) as i32;
+    let size = host.map_extent(map);
     let bounds = bounds_around(from, revs.wrapping_add(1), size);
     let mut rec = Record::new(host, true);
     if rec.on {
@@ -368,11 +302,11 @@ pub fn try_short_path(
     let result = host.tile_flags(machine).1;
     *to = host.bounded_tile();
     if held {
-        op(host, EE_PATH_UNIT_PATH_DONE, &[unit], &[]);
+        host.path_done(unit);
     }
     host.reset_bounded();
     if held {
-        op(host, crate::astar::pm::EE_PATH_UNIT_DEREFERENCE, &[unit], &[]);
+        host.unit_reference(unit, false);
     }
     result
 }
@@ -407,13 +341,7 @@ pub fn find_path(
     host.bounded_endpoints(from, to);
     if revs <= 0 {
         if unit != 0 {
-            let (_, io) = ask(
-                host,
-                crate::astar::pm::EE_PATH_PATH_REVS,
-                &[unit],
-                &[from.0 as i64, from.1 as i64, to.0 as i64, to.1 as i64],
-            );
-            let r = crate::astar::path_splice::path_revs(io.i[0] as i32, io.i[1] != 0, io.i[2] != 0);
+            let r = host.path_budget(unit, from, to);
             host.bounded_limit(r);
         } else {
             host.bounded_limit(200);
@@ -440,7 +368,7 @@ pub fn find_path(
         if b[1] <= 0 {
             b[1] = 0;
         }
-        let last = (op(host, EE_PATH_MAP_SIZE, &[0, map], &[]) as i32).wrapping_sub(1);
+        let last = host.map_extent(map).wrapping_sub(1);
         b[2] = raw_from.0.wrapping_add(1).wrapping_add(revs);
         if b[2] >= last {
             b[2] = last;
@@ -477,7 +405,7 @@ pub fn find_bounded_path(
     let [from, to] = host.endpoints(map, [from, to]).tiles;
     host.prepare_bounded(map);
     let machine = host.prepare_bounded(map);
-    let last = (op(host, EE_PATH_MAP_SIZE, &[0, map], &[]) as i32).wrapping_sub(1);
+    let last = host.map_extent(map).wrapping_sub(1);
     let low = |v: i32| if v.wrapping_sub(margin) > 0 { v.wrapping_sub(margin) } else { 0 };
     let high = |v: i32| if v.wrapping_add(margin) < last { v.wrapping_add(margin) } else { last };
     let bounds =
