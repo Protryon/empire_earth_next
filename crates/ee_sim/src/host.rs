@@ -39,7 +39,6 @@ pub struct GameHost {
         &mut Option<crate::geom::model_handle::ModelHandle>,
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
-    pub ee_units_snd_play: fn(crate::units::audio::Command<'_>),
     pub player_chat_result: fn(&[u8], &[u8]),
     pub execute_player_message: fn(usize),
     pub move_unit_to: fn(usize, [f32; 3]),

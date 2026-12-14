@@ -13,6 +13,8 @@ use ee_base::fs::{CppFile, FsFile};
 use ee_base::ustring::{ustring_load, EeUStringObj, OwnedUString};
 use ee_data::db_tables::media;
 use ee_data::media::{EeDataMediaLock, EeDataMediaUse};
+use ee_sim::ids::SoundInstanceHandle;
+use ee_sim::units::audio::{Sample, Voice};
 
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks, EeDataSoundFields};
 use ee_render::gfx::effect_reads::GraphicEffect;
@@ -353,17 +355,13 @@ fn is_none32(value: i64) -> bool {
 /// table is unlocked, including across callbacks into the sound manager.
 pub(crate) struct Sound {
     filename: Box<[u8]>,
-    pub(crate) record: Arc<ee_sim::units::audio::SoundRecord>,
+    record: ee_sim::units::audio::SoundRecord,
     usage: EeDataMediaUse,
 }
 
 impl Sound {
     fn new(filename: Box<[u8]>, fields: EeDataSoundFields) -> Self {
-        Self {
-            filename,
-            record: Arc::new(ee_sim::units::audio::SoundRecord::new(fields)),
-            usage: EeDataMediaUse::default(),
-        }
+        Self { filename, record: ee_sim::units::audio::SoundRecord::new(fields), usage: EeDataMediaUse::default() }
     }
 
     pub(crate) fn fields(&self) -> EeDataSoundFields {
@@ -443,7 +441,11 @@ fn replace_sounds(table: SoundTable) {
     let owner = crate::sim_world::shared();
     let old = {
         let mut current = sounds();
-        owner.sounds.replace(table.rows.iter().map(|row| (Arc::as_ptr(row) as usize, Arc::clone(&row.record))));
+        owner.sounds.replace(table.rows.iter().map(|row| {
+            let sample = Arc::downgrade(row);
+            let sample: std::sync::Weak<dyn Sample> = sample;
+            (Arc::as_ptr(row) as usize, sample)
+        }));
         std::mem::replace(&mut *current, table)
     };
     drop(old);
@@ -614,14 +616,79 @@ pub fn unload_sounds() {
 /// sample unloaded again when it does not play); 9 when it fails.
 pub fn play_sound(sound: P, volume: f32, pan: f32, pitch: f32) -> i32 {
     let Some(sound) = sound_obj(sound) else { return 9 };
-    let Some(sample) = sound.load_sample(load_sample) else { return 9 };
-    let handle = managerobj::ee_sound_manager_play(sound_manager(), sample, volume, pan, pitch, false);
-    if is_none32(i64::from(handle)) {
-        managerobj::ee_sound_manager_unload(sound_manager(), sample);
-        return 9;
+    sound.play_once([volume, pan, pitch])
+}
+
+impl Sound {
+    fn play_once(&self, [volume, pan, pitch]: [f32; 3]) -> i32 {
+        let Some(sample) = self.load_sample(load_sample) else { return 9 };
+        let handle = managerobj::ee_sound_manager_play(sound_manager(), sample, volume, pan, pitch, false);
+        if is_none32(i64::from(handle)) {
+            managerobj::ee_sound_manager_unload(sound_manager(), sample);
+            return 9;
+        }
+        managerobj::ee_sound_manager_register_one_shot(sound_manager(), sample, handle);
+        0
     }
-    managerobj::ee_sound_manager_register_one_shot(sound_manager(), sample, handle);
-    0
+}
+
+impl Sample for Sound {
+    fn snapshot(&self) -> (EeDataSoundFields, u32) {
+        self.record.snapshot()
+    }
+    fn load(&self) -> i32 {
+        self.load_with(load_sample)
+    }
+    fn unload(&self) {
+        self.unload_with(unload_sample)
+    }
+    fn one_shot(&self, params: [f32; 3]) {
+        self.play_once(params);
+    }
+    fn play(&self, sample: u32, [volume, pan, pitch]: [f32; 3], looping: bool) {
+        managerobj::ee_sound_manager_play(sound_manager(), sample, volume, pan, pitch, looping);
+    }
+    fn referenced(
+        &self,
+        sample: u32,
+        [volume, pan, pitch]: [f32; 3],
+        looping: bool,
+    ) -> Option<(SoundInstanceHandle, Arc<dyn Voice>)> {
+        let node = managerobj::ee_sound_manager_play_node(sound_manager(), sample, volume, pan, pitch, looping);
+        let id = SoundInstanceHandle::from_raw(node)?;
+        Some((id, Arc::new(Playing(id))))
+    }
+}
+
+#[derive(Debug)]
+struct Playing(SoundInstanceHandle);
+
+impl Voice for Playing {
+    fn retain(&self) -> Arc<dyn Voice> {
+        ee_audio::sound::objects::ee_sound_node_reference(self.0.raw());
+        Arc::new(Self(self.0))
+    }
+    fn instance(&self) -> u32 {
+        managerobj::ee_sound_manager_node_instance_id(sound_manager(), self.0.raw())
+    }
+    fn sample(&self) -> u32 {
+        managerobj::ee_sound_manager_node_sample_id(sound_manager(), self.0.raw())
+    }
+    fn looping(&self) -> bool {
+        managerobj::ee_sound_manager_node_is_looping(sound_manager(), self.0.raw())
+    }
+    fn stop(&self, immediate: bool) {
+        managerobj::ee_sound_manager_stop_node(sound_manager(), self.0.raw(), immediate);
+    }
+    fn parameters(&self, [volume, pan, pitch]: [f32; 3]) {
+        managerobj::ee_sound_manager_node_set_parameters(sound_manager(), self.0.raw(), volume, pan, pitch);
+    }
+}
+
+impl Drop for Playing {
+    fn drop(&mut self) {
+        ee_audio::sound::objects::ee_sound_node_dereference(self.0.raw());
+    }
 }
 
 // ---- EEMusicObject

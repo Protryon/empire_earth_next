@@ -735,12 +735,7 @@ pub(crate) fn world_create(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i
             let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(a[0] as usize).mStats);
             let snd = crate::gamecpp::records::stats_links(stats).mCreationSound;
             if !snd.is_null() {
-                crate::sim_world::shared().sounds.play(
-                    snd.raw(),
-                    ee_sim::units::audio::Playback::DefaultVolume,
-                    None,
-                    crate::gamecpp::unit_media::ee_units_snd_play,
-                );
+                crate::sim_world::shared().sounds.play(snd.raw(), ee_sim::units::audio::Playback::DefaultVolume);
             }
             0
         }
