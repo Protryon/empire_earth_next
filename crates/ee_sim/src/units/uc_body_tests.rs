@@ -4,6 +4,13 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    pub life: std::collections::VecDeque<bool>,
+    pub life_reads: Vec<u64>,
+    pub production: i32,
+    pub instant: bool,
+    pub number: u32,
+    pub animations: Vec<(u64, i64)>,
+
     command: i64,
     stopped_effects: Vec<u64>,
     clock: crate::units::rec::Tick,
@@ -19,6 +26,23 @@ struct Mock {
 }
 
 impl Mock {
+    pub fn with_life(mut self, living: &[bool]) -> Self {
+        self.life = living.iter().copied().collect();
+        self
+    }
+    pub fn with_production(mut self, time: i32) -> Self {
+        self.production = time;
+        self
+    }
+    pub fn with_number(mut self, number: u32) -> Self {
+        self.number = number;
+        self
+    }
+    pub fn with_instant_build(mut self) -> Self {
+        self.instant = true;
+        self
+    }
+
     fn with_command(mut self, command: i64) -> Self {
         self.command = command;
         self
@@ -52,6 +76,23 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn living(&mut self, unit: u64) -> bool {
+        self.life_reads.push(unit);
+        self.life.pop_front().unwrap_or(false)
+    }
+    fn unit_number(&self, _unit: u64) -> u32 {
+        self.number
+    }
+    fn instant_build(&self, _unit: u64) -> bool {
+        self.instant
+    }
+    fn production_time(&self, _unit: u64) -> i32 {
+        self.production
+    }
+    fn play_animation(&mut self, unit: u64, animation: i64) {
+        self.animations.push((unit, animation));
+    }
+
     fn unit_command(&mut self, _: u64) -> i64 {
         self.command
     }
@@ -130,7 +171,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     heal(&mut h, 100, 1);
     assert!(h.log.contains(&(EE_UNITS_UC_HEAL_BETWEEN, 30, 7, 0)));
     assert!(h.edits.contains(&(1, UnitEdit::HealEffect(55))));
-    assert!(h.log.contains(&(EE_UNITS_UC_SET_ANIMATION, 0, 3, 0)));
+    assert_eq!(h.animations, [(1, 3)]);
     let mut h = base().answer(EE_UNITS_UC_EFFECT_KIND, 30, 0x2c).answer(EE_UNITS_UC_HEAL_HANDLE, 0, 55);
     heal(&mut h, 100, 1);
     assert_eq!(h.count(EE_UNITS_UC_HEAL_ON_TARGET), 1);
@@ -147,8 +188,8 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
 #[test]
 fn building_production_counts_down_and_produces() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_PRODUCTION_TIME, 0, 30)
-        .answer(EE_UNITS_UC_HIT_POINTS, 0, 10)
+        .with_production(30)
+        .with_life(&[true])
         .with_ms(50)
         .answer(EE_UNITS_UC_RESEARCH_MAKES_UNIT, 0, 1)
         .answer(EE_UNITS_UC_RESEARCH_CLASS, 0, 40);
@@ -158,16 +199,14 @@ fn building_production_counts_down_and_produces() {
     // the garrison's healing (uc_anim.rs) reads the healing points first: none here
     assert_eq!(h.ops().last(), Some(&crate::units::uc_anim::EE_UNITS_UC_HEALING_POINTS));
     // a technology is researched at once; a disabled living building does nothing
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_PRODUCTION_TIME, 0, 30)
-        .answer(EE_UNITS_UC_HIT_POINTS, 0, 10)
-        .answer(EE_UNITS_UC_INSTANT_BUILD, 0, 1);
+    let mut h = Mock::default().with_production(30).with_life(&[true]).with_instant_build();
     update_building(&mut h, 100, 1);
     assert_eq!(h.count(EE_UNITS_UC_RESEARCH), 1);
     assert!(h.edits.contains(&(1, UnitEdit::ProductionTime(0))));
-    let mut h = Mock::default().answer(EE_UNITS_UC_DISABLED, 0, 1).answer(EE_UNITS_UC_HIT_POINTS, 0, 10);
+    let mut h = Mock::default().answer(EE_UNITS_UC_DISABLED, 0, 1).with_life(&[true]);
     update_building(&mut h, 100, 1);
-    assert_eq!(h.ops(), [EE_UNITS_UC_DISABLED, EE_UNITS_UC_HIT_POINTS]);
+    assert_eq!(h.ops(), [EE_UNITS_UC_DISABLED]);
+    assert_eq!(h.life_reads, [1]);
 }
 
 #[test]
@@ -202,7 +241,7 @@ fn the_sound_is_refreshed_on_its_ticks() {
         Mock::default()
             .answer(EE_UNITS_UC_HAS_SOUND, 0, 1)
             .with_count(21)
-            .answer(EE_UNITS_UC_UNIT_ID, 0, 42)
+            .with_number(42)
             .answer(EE_UNITS_UC_SOUND_SAMPLE, 0, 9)
             .answer(EE_UNITS_UC_MODEL_SOUND2, 0, 80)
             .answer(EE_UNITS_UC_SAMPLE_ID, 80, 9)

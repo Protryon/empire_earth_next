@@ -261,7 +261,7 @@ fn an_airport_faces_its_quarter() {
 
 #[test]
 fn a_disabled_armed_building_skips_its_tick() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_HIT_POINTS, 3);
+    let mut h = Mock::default().with_life(&[true]);
     h.building.disabled = true;
     update_armed(&mut h, 1, 2);
     assert!(!h.has(EE_UNITS_UC_UPDATE_ORBITALS));
