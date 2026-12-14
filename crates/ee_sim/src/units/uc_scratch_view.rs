@@ -11,7 +11,6 @@ use crate::combat::{
 };
 use crate::units::rec::unit_view;
 use crate::units::uc_anim::*;
-use crate::units::uc_body::game::uc_host;
 use crate::units::uc_body::*;
 use crate::units::uc_class::*;
 use crate::units::uc_create::*;
@@ -122,10 +121,6 @@ fn bundeswehr() -> Option<crate::tech::civ::EeTechCivPower> {
 #[inline]
 fn ptr_mut<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
-fn host(x: &Ctx<'_>, op: i32, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-    uc_host(op, [x.class, x.unit, a], [b, c], f)
 }
 
 /// `(int32_t)` of a `long` member, as the formulas' inputs took them.
@@ -447,16 +442,8 @@ pub(crate) fn scratch_view(
                     != 0,
             )
         }
-        // effect a's `Covers(owner's player id, unit b, the owner's location's x and y)` (its owner `mUnit` from the
-        // C++ host; `EEAreaEffect::Covers` is ee_game's, out of ee_sim's reach)
         EE_UNITS_UC_EFFECT_COVERS => {
-            let owner = host(x, EE_UNITS_UC_EFFECT_OWNER, x.a, 0, 0, &mut [0.0; 4]) as u64;
-            let o = unit_view(x.t, owner)?;
-            let (player, at) = (u64::from(o.player()?.id()), o.location());
-            // the C++ statement with the owner's player id in c and its x and y in f
-            f[0] = at[0];
-            f[1] = at[1];
-            host(x, op, x.a, b, player as i64, f)
+            i64::from(crate::world::game_hooks::area_records().covers_from_owner(x.a as usize, b as u64))
         }
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
         EE_UNITS_UC_R_CLASS_REFERENCE | EE_UNITS_UC_R_CLASS_DEREFERENCE | EE_UNITS_UC_CLASS_DEREFERENCE => 0,

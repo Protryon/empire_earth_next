@@ -160,6 +160,41 @@ impl ae::AreaEffectHost for Owner {
     }
 }
 
+/// Immutable inputs for a single coverage check. The unit arena is released
+/// before looking up allegiance or continent information.
+struct Coverage {
+    owner: Owner,
+    in_set: bool,
+    built: bool,
+    repairable: bool,
+    position: [f32; 3],
+    planet: Option<i32>,
+    tech_kind4: bool,
+}
+
+impl ae::AreaEffectHost for Coverage {
+    fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
+        use ae::EeAreaEffectOp::*;
+        let mut r = ae::EeAreaEffectReply::default();
+        match call.op {
+            TargetInSet => r.ok = self.in_set,
+            TargetBuilt => r.ok = self.built,
+            TargetRepairable => r.ok = self.repairable,
+            TargetPosition => {
+                r.x = self.position[0];
+                r.y = self.position[1];
+            }
+            TargetCarrierPlanet => {
+                r.ok = self.planet.is_some();
+                r.value = self.planet.unwrap_or_default();
+            }
+            TargetTechKind4 => r.ok = self.tech_kind4,
+            _ => return self.owner.call(call),
+        }
+        r
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Media {
     Graphic(AreaGraphicHandle, FxMediaOp),
@@ -171,7 +206,10 @@ impl Media {
         match self {
             Self::Graphic(g, op) => (crate::host::game().ee_units_fx_media)(g.raw() as u64, op),
             Self::Sound(m, load) => {
-                (crate::host::game().ee_units_media_load)(crate::units::upgrade_media::MediaRef::Object(m.raw() as u64), load);
+                (crate::host::game().ee_units_media_load)(
+                    crate::units::upgrade_media::MediaRef::Object(m.raw() as u64),
+                    load,
+                );
             }
         }
     }
@@ -345,6 +383,69 @@ impl AreaRecords {
     fn template(&self, e: &EeAreaEffectFields) -> EeAreaEffectTemplateFields {
         self.templates.read(e.mTemplate.expect("live effect template").raw(), |t| t.fields)
     }
+    /// Coverage with the source player and point provided by the caller.
+    pub fn covers(&self, effect: usize, player: i32, unit: u64, point: ee_base::math::types::Ge2DPoint) -> bool {
+        self.coverage(effect, unit, Some((player, point)))
+    }
+
+    /// During unit production, the area center comes from the owner's live position.
+    pub fn covers_from_owner(&self, effect: usize, unit: u64) -> bool {
+        self.coverage(effect, unit, None)
+    }
+
+    fn coverage(&self, effect: usize, unit: u64, source: Option<(i32, ee_base::math::types::Ge2DPoint)>) -> bool {
+        use crate::world::UnitView;
+        let e = self.fields(effect);
+        let t = self.template(&e);
+        let Some((mut target, player, other, point)) = crate::scenario::world_views::read_world(|w| {
+            let (player, point) = match source {
+                Some(source) => source,
+                None => {
+                    let owner = UnitView::from_world_handle(w, e.mUnit?.raw() as u64)?;
+                    let [x, y, _] = owner.location_in(w);
+                    (owner.player_in(w)?.id() as i32, ee_base::math::types::Ge2DPoint { x, y })
+                }
+            };
+            let u = UnitView::from_world_handle(w, unit)?;
+            let class = u.class_in(w);
+            let kind = class.map_or(0, |c| c.unit_type());
+            let built = u.is_complex() && u.is_built();
+            let repairable = e.mKind == ae::EE_AREA_EFFECT_HEALING && built && {
+                let hp = u.hit_points() as i32;
+                hp > 0 && hp < u.stats().map_or(0, |s| s.max_hit_points() as i32)
+            };
+            let planet = match kind {
+                // Only a space dock or turret can use its carrier's planet.
+                0x2d8 | 0x302 => u.complex_unit_in(w).map(|c| c.complex_fields().mPlanetID as i32),
+                _ => None,
+            };
+            let tech_kind4 = e.mKind == ae::EE_AREA_EFFECT_CLOAKING
+                && crate::world::WorldView::from_world(w)
+                    .and_then(|world| world.player(player as usize))
+                    .and_then(|p| p.tech_tree())
+                    .and_then(|tree| w.tech().tree_get(tree.tree_id(), class.map_or(0, |c| c.technology() as i32)))
+                    .and_then(|id| w.tech().node_data(id))
+                    .is_some_and(|data| data.fields.mKind == 4);
+            Some((
+                Coverage {
+                    owner: Owner(e.mUnit),
+                    in_set: crate::app::unit_sets::contains_in(w, t.mUnitSet as u32 as usize, kind as u32),
+                    built,
+                    repairable,
+                    position: if t.mRadius > 0.0 && u.is_complex() { u.location_in(w) } else { [0.; 3] },
+                    planet,
+                    tech_kind4,
+                },
+                player,
+                u.player_in(w).map_or(0, |p| p.id() as i32),
+                point,
+            ))
+        }) else {
+            return false;
+        };
+        ae::covers(&mut target, &e, &t, player, other, point)
+    }
+
     pub fn template_radius(&self, index: u32) -> f32 {
         let t = self.manager.lock().unwrap().mTemplates[index as usize].expect("live area template");
         self.templates.read(t.raw(), |t| t.fields.mRadius)
@@ -505,6 +606,51 @@ fn effect_dump_preserves_fractional_coordinates_and_missing_owner() {
 mod tests {
     use super::*;
     use crate::tech::area_effect::{EeAreaEffectCount, EeAreaEffectTemplateLinks};
+
+    #[test]
+    fn coverage_checks_the_unit_set_build_state_and_template_radius() {
+        use crate::app::unit_sets::{replace_records, DbUnitSet};
+        use crate::world::game_hooks::with_world_mut;
+        use ee_base::math::types::Ge2DPoint;
+        let records = AreaRecords::default();
+        let template = AreaTemplateHandle::from_raw(records.templates.insert(AreaEffectTemplateHead {
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: EeAreaEffectTemplateFields {
+                mKind: ae::EE_AREA_EFFECT_CONVERSION_IMMUNITY,
+                mMode: 4,
+                mShape: 1,
+                mUnitSet: 4,
+                mRadius: 2.,
+                ..Default::default()
+            },
+            links: Default::default(),
+        }));
+        records.manager.lock().unwrap().mTemplates.push(template);
+        let effect = records.construct(0, || 0).unwrap();
+        let (id, unit) = with_world_mut(|w| {
+            let mut u = Box::new(crate::world::Unit::new(true));
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.complex.mIsBuilt = false;
+            u.physical_model.location.m[0][3] = 5.;
+            u.physical_model.location.m[1][3] = 6.;
+            w.units_mut().insert(u, false)
+        });
+        let covers = |x| records.covers(effect.raw(), 0, unit, Ge2DPoint { x, y: 6. });
+        replace_records(&[]);
+        assert!(!covers(5.));
+        let mut rows = vec![DbUnitSet::default(); 5];
+        rows[4].mID = 4;
+        replace_records(&rows);
+        assert!(!covers(5.));
+        with_world_mut(|w| w.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true);
+        assert!(covers(7.));
+        assert!(!covers(7.1));
+        replace_records(&[]);
+        assert!(!covers(5.));
+        with_world_mut(|w| {
+            w.units_mut().remove(id);
+        });
+    }
 
     #[test]
     fn lookup_respects_immunity_direction_exclusions_and_protected_owners() {

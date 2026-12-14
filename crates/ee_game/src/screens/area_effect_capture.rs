@@ -108,7 +108,12 @@ fn own<C: Cpp + ?Sized>(c: &mut C, r: &mut Record, effect: usize) {
     r.i32(count as i64);
     let owner = c.aeh_owner(effect);
     if owner != 0 {
-        r.u32(obj::covers(c, effect, e.mPlayer as u64, owner, x, y) as u32);
+        r.u32(ee_sim::world::game_hooks::area_records().covers(
+            effect,
+            e.mPlayer,
+            owner as u64,
+            ee_base::math::types::Ge2DPoint { x, y },
+        ) as u32);
     } else {
         r.u32(2);
     }
