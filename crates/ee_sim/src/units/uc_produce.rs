@@ -5,9 +5,9 @@
 //! ground, a citizen's attack turned into gathering), the creation sound and effect.
 use crate::units::uc_body::*;
 
-const UNIT_TYPE_CP_MISSILE_BASE: i64 = 0x2ed;
+const UNIT_TYPE_CP_MISSILE_BASE: u32 = 0x2ed;
 const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const UNIT_TYPE_NAVY_YARD: i64 = 0x41;
+const UNIT_TYPE_NAVY_YARD: u32 = 0x41;
 const CATEGORY_MISSILE: i64 = 0xc;
 const CATEGORY_PROJECTILE: i64 = 9;
 #[cfg(not(test))]

@@ -175,7 +175,7 @@ impl UcHost for Mock {
     fn human_owner(&mut self, _: u64) -> bool {
         false
     }
-    fn producer_type(&mut self, _: u64) -> i64 {
+    fn producer_type(&mut self, _: u64) -> u32 {
         0
     }
     fn paratrooper_bomber(&mut self, _: u64) -> bool {

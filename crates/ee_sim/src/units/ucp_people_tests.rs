@@ -33,7 +33,7 @@ impl UcHost for Citizen {
     fn stop_unit_effect(&mut self, u: u64) {
         self.base.stop_unit_effect(u)
     }
-    fn unit_command(&mut self, u: u64) -> i64 {
+    fn unit_command(&mut self, u: u64) -> u32 {
         self.base.unit_command(u)
     }
     fn tick_ms(&mut self) -> i32 {

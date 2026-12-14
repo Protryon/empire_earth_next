@@ -26,7 +26,7 @@ pub struct RestFixture {
     audio: Option<([f32; 3], f32)>,
     doppler: Option<(u64, usize)>,
 
-    pub terrain: i64,
+    pub terrain: i32,
     pub edges: Vec<[i32; 2]>,
     sight: f32,
     storage: u64,
@@ -55,17 +55,17 @@ impl UcRestRust for Mock {
         self.rest.height_at = Some(self.log.len());
         4.5
     }
-    fn target_category(&mut self, _: u64) -> i64 {
+    fn target_category(&mut self, _: u64) -> u32 {
         11
     }
-    fn elevation_launcher(&mut self, _: i64) -> bool {
+    fn elevation_launcher(&mut self, _: u32) -> bool {
         self.rest.applies
     }
-    fn launcher_category(&mut self, unit: u64) -> i64 {
+    fn launcher_category(&mut self, unit: u64) -> u32 {
         self.rest.launcher_reads.push(unit);
         7
     }
-    fn elevation_applies(&mut self, attacker: i64, target: i64) -> bool {
+    fn elevation_applies(&mut self, attacker: u32, target: u32) -> bool {
         (attacker, target) == (7, 11)
     }
     fn launch_height(&mut self, _: u64) -> f32 {

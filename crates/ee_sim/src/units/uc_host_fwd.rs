@@ -50,7 +50,7 @@ fn read_player<R>(player: u64, f: impl FnOnce(&crate::world::view::PlayerView<'_
 }
 
 /// `player->mTechnologies->Get(id)`'s answer `f` (None: no player, tree or node)
-pub(super) fn farm_type(player: u64) -> i64 {
+pub(super) fn farm_type(player: u64) -> u32 {
     let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i64;
     match tech_node(player, robotic, |n| n.researched()) {
         Some(true) => 0x33a,
@@ -59,11 +59,11 @@ pub(super) fn farm_type(player: u64) -> i64 {
     }
 }
 
-pub(super) fn farm_owner(player: u64, class: u64) -> Option<i64> {
+pub(super) fn farm_owner(player: u64, class: u64) -> Option<u32> {
     let id = player_id(player).unwrap_or_default();
     let tech = crate::units::host_fwd::with_class(class, |k| k.fields.mTechnology)?;
     let ok = crate::units::player_kind::can_produce(player, (tech as i32, 0x20, 1), false, 3, None);
-    ok.then_some(i64::from(id))
+    ok.then_some(id)
 }
 
 fn tech_node<R>(player: u64, id: i64, f: impl FnOnce(&crate::world::tech_view::NodeView<'_>) -> R) -> Option<R> {

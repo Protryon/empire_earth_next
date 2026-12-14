@@ -178,7 +178,7 @@ fn a_dying_unit_spawns_plays_and_stops() {
 
 #[test]
 fn an_icbm_dies_silently() {
-    let mut h = Mock::default().unit_type(UNIT_TYPE_CP_ICBM);
+    let mut h = Mock::default().unit_type(i64::from(UNIT_TYPE_CP_ICBM));
     h.wall = true;
     h.death_audio = 7;
     h.creation.death_effect = 8;

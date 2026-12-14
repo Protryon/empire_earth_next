@@ -17,9 +17,9 @@ const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as
 const GOAL_ATTACK_GROUND: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackGround as u8;
 const GOAL_CAST_CALAMITY: u8 = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
 const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
-const TERRAIN_SNOW: i64 = 5;
-const TERRAIN_DEEP_WATER: i64 = 1;
-const TERRAIN_SHALLOW_WATER: i64 = 10;
+const TERRAIN_SNOW: i32 = 5;
+const TERRAIN_DEEP_WATER: i32 = 1;
+const TERRAIN_SHALLOW_WATER: i32 = 10;
 /// the horse breath's tag point kind and the ripples'
 #[cfg(not(test))]
 pub(super) const TAGS_HORSE_BREATH: i32 = 0x16;

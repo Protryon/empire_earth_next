@@ -13,10 +13,10 @@ use ee_base::math::types::GeTransformation;
 use ee_base::math::um::floor;
 
 const UNIT_TYPE_RADIO_MAN: i64 = 0x2ef;
-const UNIT_TYPE_PARATROOPER_PLANE: i64 = 0x2e1;
+const UNIT_TYPE_PARATROOPER_PLANE: u32 = 0x2e1;
 const ACTION_FLY: i64 = 1006;
-const ACTION_RESOURCES_ROTTING: i64 = 6001;
-const ACTION_UNIT_ROTTING: i64 = 6002;
+const ACTION_RESOURCES_ROTTING: u32 = 6001;
+const ACTION_UNIT_ROTTING: u32 = 6002;
 const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `3.1415927f` (the paratroop plane's yaw)
 const YAW_PI: f32 = std::f32::consts::PI;

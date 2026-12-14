@@ -44,7 +44,7 @@ struct Mock {
     pub number: u32,
     pub animations: Vec<(u64, i64)>,
 
-    command: i64,
+    command: u32,
     stopped_effects: Vec<u64>,
     clock: crate::units::rec::Tick,
     started: Vec<(u64, i64)>,
@@ -72,7 +72,7 @@ impl Mock {
         self
     }
 
-    fn with_command(mut self, command: i64) -> Self {
+    fn with_command(mut self, command: u32) -> Self {
         self.command = command;
         self
     }
@@ -284,7 +284,7 @@ impl UcHost for Mock {
         self.animations.push((unit, animation));
     }
 
-    fn unit_command(&mut self, _: u64) -> i64 {
+    fn unit_command(&mut self, _: u64) -> u32 {
         self.command
     }
     fn stop_unit_effect(&mut self, unit: u64) {
