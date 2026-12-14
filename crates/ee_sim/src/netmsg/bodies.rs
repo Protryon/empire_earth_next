@@ -49,16 +49,6 @@ pub enum ClassField {
     TileSize,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NetworkField {
-    ExecutingSelection,
-    IsServer,
-    Playback,
-    CollisionSphereMode,
-    LoadedHumans,
-    LoadResponses,
-    Humans,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameMessage {
     CivUpgradesPurchased,
     CivUpgradesRequested,
@@ -110,7 +100,7 @@ pub enum UnitCommand {
     Scramble { x: i64, y: i64 },
     Pack { class: u64, player_id: i64 },
     Unpack { class: u64, player_id: i64, owner: u64 },
-    Sphere { mode: i64, grow: bool },
+    Sphere { mode: i32, grow: bool },
     Radius { source: u64 },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,7 +143,7 @@ pub enum WorldCommand {
     TimerExpired,
     StartGame,
     ClearSendToSlots,
-    LoadResponses { count: i64 },
+    LoadResponses { count: u8 },
     SendToSlot { player: i64, index: i64 },
     AllLoaded,
     ChatLog { sender: u64 },
@@ -162,17 +152,6 @@ pub enum WorldCommand {
     TributeText { from: u64, to_player: u64, viewer: i64, order: Vec<u8>, amounts: [u32; 7] },
     ResignText { player: u64 },
     Flush,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FastSelection {
-    Lock { lock: bool },
-    MarkLocal { local: bool },
-    CurrentId,
-    LastId,
-    SetLastId { id: u8 },
-    Copy,
-    Reset,
-    JitOff,
 }
 /// Localized message labels. The game owns the translated string IDs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -354,7 +333,14 @@ pub trait MsgHost {
     fn read(&mut self, fact: Fact) -> i64 {
         fact.read()
     }
-    fn network(&mut self, field: NetworkField) -> i64;
+    fn executing_selection(&mut self) -> bool;
+    fn is_server(&mut self) -> bool;
+    fn is_playback(&mut self) -> bool;
+    fn collision_mode(&mut self) -> i32;
+    fn loaded_humans(&mut self) -> i16;
+    fn load_responses(&mut self) -> u8;
+    fn humans(&mut self) -> u8;
+
     fn sender(&mut self, message: u64) -> u64;
     fn player(&mut self, index: i64) -> u64;
     fn current(&mut self) -> u64;
@@ -386,7 +372,15 @@ pub trait MsgHost {
     fn player_command(&mut self, player: u64, command: PlayerCommand);
     fn world_command(&mut self, message: u64, command: WorldCommand);
     fn option(&mut self, message: u64, key: i64, value: i64);
-    fn selection(&mut self, player: u64, command: FastSelection) -> i64;
+    fn lock_selection(&mut self, lock: bool);
+    fn mark_local_selection(&mut self, local: bool);
+    fn selection_id(&mut self) -> u8;
+    fn last_selection_id(&mut self, player: u64) -> u8;
+    fn set_last_selection_id(&mut self, player: u64, id: u8);
+    fn copy_selection(&mut self, player: u64);
+    fn reset_selection(&mut self, player: u64);
+    fn disable_jit(&mut self, player: u64);
+
     fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool;
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult;
 }
@@ -545,7 +539,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
 
     /// The selection toggles' passes (twice while a selection is replayed), recorded.
     fn passes(&mut self) -> u32 {
-        let executing = self.h.network(NetworkField::ExecutingSelection) as u8;
+        let executing = self.h.executing_selection() as u8;
         let passes = decide::ee_netmsg_selection_passes(executing);
         self.decision(KIND_SELECTION_PASSES, &[executing as i64, passes as i64]);
         passes
@@ -564,7 +558,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
 
     /// `ExecuteMessage`'s and the playback bodies' test: a recorded game playing back, the sender the local player.
     fn local_playback(&mut self) -> bool {
-        if self.h.network(NetworkField::Playback) == 0 {
+        if !self.h.is_playback() {
             return false;
         }
         let local = self.current();
@@ -601,43 +595,43 @@ pub fn execute_framed<H: MsgHost + ?Sized>(
     if p == 0 {
         return;
     }
-    let server = b.h.network(NetworkField::IsServer) as u8;
+    let server = b.h.is_server() as u8;
     if selection {
         let current = b.current();
         let local = (b.h.read(Fact::Player { handle: p, field: PlayerField::Id, index: 0 })
             == b.h.read(Fact::Player { handle: current, field: PlayerField::Id, index: 0 })) as u8;
-        b.h.selection(p, FastSelection::Lock { lock: true });
+        b.h.lock_selection(true);
         let marks = decide::ee_netmsg_selection_marks_local(server, local);
         b.decision(KIND_SELECTION_MARKS_LOCAL, &[server as i64, local as i64, marks as i64]);
         if marks != 0 {
-            b.h.selection(p, FastSelection::MarkLocal { local: true });
+            b.h.mark_local_selection(true);
         }
         let Body { h, m, list, .. } = &mut b;
         execute(*h, message, message_type, slot, m.bytes, list);
         if marks != 0 {
-            b.h.selection(p, FastSelection::MarkLocal { local: false });
+            b.h.mark_local_selection(false);
         }
-        let current_id = b.h.selection(p, FastSelection::CurrentId) as u8;
+        let current_id = b.h.selection_id();
         let copies = decide::ee_netmsg_selection_copies(local, fast_id, current_id);
         b.decision(KIND_SELECTION_COPIES, &[local as i64, fast_id as i64, current_id as i64, copies as i64]);
         if copies != 0 {
-            b.h.selection(p, FastSelection::Copy);
+            b.h.copy_selection(p);
         }
-        b.h.selection(p, FastSelection::SetLastId { id: fast_id });
-        b.h.selection(p, FastSelection::Lock { lock: false });
-        b.h.selection(p, FastSelection::JitOff);
+        b.h.set_last_selection_id(p, fast_id);
+        b.h.lock_selection(false);
+        b.h.disable_jit(p);
     } else {
-        b.h.selection(p, FastSelection::Lock { lock: true });
-        let last = b.h.selection(p, FastSelection::LastId) as u8;
+        b.h.lock_selection(true);
+        let last = b.h.last_selection_id(p);
         let runs = decide::ee_netmsg_command_runs(server, message_type, fast_id, last);
         b.decision(KIND_COMMAND_RUNS, &[server as i64, message_type as i64, fast_id as i64, last as i64, runs as i64]);
         if runs == 0 {
-            b.h.selection(p, FastSelection::Reset);
+            b.h.reset_selection(p);
         } else {
             let Body { h, m, list, .. } = &mut b;
             execute(*h, message, message_type, slot, m.bytes, list);
         }
-        b.h.selection(p, FastSelection::Lock { lock: false });
+        b.h.lock_selection(false);
     }
 }
 
@@ -1146,7 +1140,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                     }
                 }
             }
-            let mode = b.h.network(NetworkField::CollisionSphereMode);
+            let mode = b.h.collision_mode();
             if mode != 9 && mode != 10 {
                 return true;
             }
@@ -1466,7 +1460,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
         // the loading: EEMLoadMainScreenResponse (0x4c0b60) and EEMStartLoadingResponse (0x4c7e84) count each slot's
         // first answer on the server; when all have answered the game starts, or every player shows the main screen
         t::LOAD_MAIN_SCREEN_RESPONSE => {
-            if b.h.network(NetworkField::IsServer) == 0 {
+            if !b.h.is_server() {
                 return;
             }
             let slot = b.m.u8(1);
@@ -1487,16 +1481,16 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             }) else {
                 return;
             };
-            if start as i64 == b.h.network(NetworkField::LoadedHumans) {
+            if i16::from(start) == b.h.loaded_humans() {
                 b.h.world_command(b.message, WorldCommand::StartGame);
                 crate::world::game_hooks::with_world_mut(|w| w.netmsg_load_main_screen.1 = 0);
             }
         }
         t::START_LOADING_RESPONSE => {
-            if b.h.network(NetworkField::IsServer) == 0 {
+            if !b.h.is_server() {
                 return;
             }
-            let n = b.h.network(NetworkField::LoadResponses);
+            let n = b.h.load_responses();
             if n == 0 {
                 b.h.world_command(b.message, WorldCommand::ClearSendToSlots);
             }
@@ -1515,14 +1509,14 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             if dup {
                 return;
             }
-            b.h.world_command(b.message, WorldCommand::LoadResponses { count: (n + 1) & 0xff });
+            b.h.world_command(b.message, WorldCommand::LoadResponses { count: n.wrapping_add(1) });
             if b.m.u8(2) != 0xff {
                 b.h.world_command(
                     b.message,
                     WorldCommand::SendToSlot { player: b.m.u8(2) as i64, index: b.m.u8(3) as i64 },
                 );
             }
-            if n + 1 == b.h.network(NetworkField::Humans) {
+            if u16::from(n) + 1 == u16::from(b.h.humans()) {
                 b.h.world_command(b.message, WorldCommand::AllLoaded);
             }
         }
@@ -1772,6 +1766,27 @@ pub fn ee_netmsg_execute(
 mod tests {
     use super::*;
     use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum NetworkField {
+        ExecutingSelection,
+        IsServer,
+        Playback,
+        CollisionSphereMode,
+        LoadedHumans,
+        LoadResponses,
+        Humans,
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum FastSelection {
+        Lock { lock: bool },
+        MarkLocal { local: bool },
+        CurrentId,
+        LastId,
+        SetLastId { id: u8 },
+        Copy,
+        Reset,
+        JitOff,
+    }
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     enum Question {
         Unit(UnitField),
@@ -1823,9 +1838,28 @@ mod tests {
                 _ => return 0,
             })
         }
-        fn network(&mut self, field: NetworkField) -> i64 {
-            self.answer(Question::Network(field))
+        fn executing_selection(&mut self) -> bool {
+            self.answer(Question::Network(NetworkField::ExecutingSelection)) != 0
         }
+        fn is_server(&mut self) -> bool {
+            self.answer(Question::Network(NetworkField::IsServer)) != 0
+        }
+        fn is_playback(&mut self) -> bool {
+            self.answer(Question::Network(NetworkField::Playback)) != 0
+        }
+        fn collision_mode(&mut self) -> i32 {
+            self.answer(Question::Network(NetworkField::CollisionSphereMode)) as i32
+        }
+        fn loaded_humans(&mut self) -> i16 {
+            self.answer(Question::Network(NetworkField::LoadedHumans)) as i16
+        }
+        fn load_responses(&mut self) -> u8 {
+            self.answer(Question::Network(NetworkField::LoadResponses)) as u8
+        }
+        fn humans(&mut self) -> u8 {
+            self.answer(Question::Network(NetworkField::Humans)) as u8
+        }
+
         fn sender(&mut self, _message: u64) -> u64 {
             self.answer(Question::Sender) as u64
         }
@@ -1897,10 +1931,47 @@ mod tests {
         fn option(&mut self, _message: u64, key: i64, value: i64) {
             self.options.push((key, value));
         }
-        fn selection(&mut self, _player: u64, command: FastSelection) -> i64 {
+        fn lock_selection(&mut self, lock: bool) {
+            let command = FastSelection::Lock { lock };
             self.selection.push(command);
-            self.answer(Question::Selection(command))
+            self.answer(Question::Selection(command));
         }
+        fn mark_local_selection(&mut self, local: bool) {
+            let command = FastSelection::MarkLocal { local };
+            self.selection.push(command);
+            self.answer(Question::Selection(command));
+        }
+        fn selection_id(&mut self) -> u8 {
+            let command = FastSelection::CurrentId;
+            self.selection.push(command);
+            self.answer(Question::Selection(command)) as u8
+        }
+        fn last_selection_id(&mut self, _player: u64) -> u8 {
+            let command = FastSelection::LastId;
+            self.selection.push(command);
+            self.answer(Question::Selection(command)) as u8
+        }
+        fn set_last_selection_id(&mut self, _player: u64, id: u8) {
+            let command = FastSelection::SetLastId { id };
+            self.selection.push(command);
+            self.answer(Question::Selection(command));
+        }
+        fn copy_selection(&mut self, _player: u64) {
+            let command = FastSelection::Copy;
+            self.selection.push(command);
+            self.answer(Question::Selection(command));
+        }
+        fn reset_selection(&mut self, _player: u64) {
+            let command = FastSelection::Reset;
+            self.selection.push(command);
+            self.answer(Question::Selection(command));
+        }
+        fn disable_jit(&mut self, _player: u64) {
+            let command = FastSelection::JitOff;
+            self.selection.push(command);
+            self.answer(Question::Selection(command));
+        }
+
         fn can_place(&mut self, _player: u64, _kind: i64, _at: [i64; 2], tile: [i64; 2]) -> bool {
             self.tiles.push((tile[0], tile[1]));
             self.answer(Question::CanPlace) != 0
