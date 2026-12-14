@@ -250,10 +250,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     });
                     0
                 }
-                WorldOp::ClassFliesOver(arg0) => i64::from(
-                    crate::world::view::ClassView::by_index(t, arg0 as usize)
-                        .is_some_and(|k| crate::units::cls_dispatch::flies_over(k.category() as usize, k.domains())),
-                ),
                 // the object reads' (object_reads.rs): the context's unit's previous location
                 WorldOp::PreviousX => read_complex(ctx_host.unit as u64, |_, _, u| u.complex.mU0DC.x as i32 as i64),
                 WorldOp::PreviousY => read_complex(ctx_host.unit as u64, |_, _, u| u.complex.mU0DC.y as i32 as i64),

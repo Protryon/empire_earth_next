@@ -131,6 +131,9 @@ pub trait Host {
         [0; 2]
     }
     fn camera_point(&mut self, _start: bool, _point: ee_base::math::types::Ge3DPoint) {}
+    fn can_favor(&mut self, _slot: crate::scenario::world_route::Favorite, _class: i32) -> bool {
+        false
+    }
     /// Execute a world operation for the current effect run.
     fn world(&mut self, _op: WorldOp) -> i64 {
         0
@@ -328,6 +331,9 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn camera_point(&mut self, start: bool, point: ee_base::math::types::Ge3DPoint) {
         self.ctx.run_state_mut().expect("effect run").set_camera_point(start, point);
+    }
+    fn can_favor(&mut self, slot: crate::scenario::world_route::Favorite, class: i32) -> bool {
+        crate::scenario::world_views::can_favor(slot, class)
     }
     fn world(&mut self, op: WorldOp) -> i64 {
         let mut cpp = |op: WorldOp| self.call_world(op);

@@ -66,8 +66,6 @@ pub enum WorldOp {
     ObjectEvaluate(u32),
     /// `!mIsShowingDialog && GetNumMessages() == 0` (the manager's).
     DialogIdle,
-    /// Unit class `a`'s tests for the favourite units (`EE_SCENARIO_CLASS_*` bits; 0 for no class).
-    Class(i32),
     /// `GetScenarioObject(a)->PickUnitType()`.
     ObjectPick(u32),
     /// `CreateUnits()` (create.rs over its own host).
@@ -579,19 +577,6 @@ pub enum WorldOp {
     ApplyTechKind(i32),
     TreeWondersZero(i32),
     TechResearch(i32),
-    /// Set Favorite Units' class tests (`SMEClassValue`, class `a`): `EEUnitClassCount()`, `gUnitClassTable[a] !=
-    /// NULL`, its air and sea domains, `GetIsProjectile()`, `IsLandBuilding()`, `GetAttack() > 0`, `GetMaxVelocity() >
-    /// 0`, `FliesOver()`, `GetCategory()`.
-    ClassCount,
-    ClassExists(i32),
-    ClassAir(i32),
-    ClassSea(i32),
-    ClassProjectile(i32),
-    ClassLandBuilding(i32),
-    ClassAttacks(i32),
-    ClassMoves(i32),
-    ClassFliesOver(i32),
-    ClassCategory(i32),
     EffectTaskArea,
     /// Create Units' unit (`EESMCreateUnit`; the context a plain `EESMHostContext`, `L` its `*mLocation`; a class `c` and
     /// a unit `u` are handles the earlier statements answered): `gUnitClassTable[a]`, the class of the object's unit
@@ -1049,7 +1034,6 @@ mod trace {
         PlayerIsHuman(v0) = 4,
         ObjectEvaluate(v0) = 8,
         DialogIdle = 9,
-        Class(v0) = 10,
         ObjectPick(v0) = 11,
         CreateUnits = 20,
         Kill(v0,v1) = 21,
@@ -1343,16 +1327,6 @@ mod trace {
         ApplyTechKind(v0) = 622,
         TreeWondersZero(v0) = 623,
         TechResearch(v0) = 624,
-        ClassCount = 625,
-        ClassExists(v0) = 626,
-        ClassAir(v0) = 627,
-        ClassSea(v0) = 628,
-        ClassProjectile(v0) = 629,
-        ClassLandBuilding(v0) = 630,
-        ClassAttacks(v0) = 631,
-        ClassMoves(v0) = 632,
-        ClassFliesOver(v0) = 633,
-        ClassCategory(v0) = 634,
         EffectTaskArea = 636,
         CreationClass(v0) = 700,
         ObjectUnitClass(v0) = 701,

@@ -226,6 +226,35 @@ fn domains(k: ClassView, flag: u8) -> bool {
     k.unit_class().fields.mDomains & flag != 0
 }
 
+/// Set Favorite Units checks movement and attack capabilities on the same class.
+pub(super) fn can_favor(slot: crate::scenario::world_route::Favorite, class: i32) -> bool {
+    let Ok(index) = usize::try_from(class) else { return false };
+    with_read(|t| ClassView::by_index(t, index).is_some_and(|k| favorite_eligible(slot, &k.unit_class().fields)))
+}
+
+fn favorite_eligible(
+    slot: crate::scenario::world_route::Favorite,
+    fields: &crate::world::unit_class_fields::EeUnitsUnitClassFields,
+) -> bool {
+    use crate::scenario::world_route::Favorite;
+    const NOT_LAND: [u32; 22] = [0, 1, 2, 3, 4, 9, 10, 11, 12, 14, 17, 18, 19, 20, 21, 22, 24, 25, 31, 32, 33, 34];
+    let moves = fields.mMaxVelocity > 0.;
+    if fields.mIsProjectile || !moves {
+        return false;
+    }
+    let air = fields.mDomains & kMovementAir as u8 != 0;
+    let sea = fields.mDomains & kMovementSea as u8 != 0;
+    match slot {
+        Favorite::Air => air && !fields.mIsLandBuildingClass && fields.mAttack > 0,
+        Favorite::Land => {
+            !sea && !fields.mIsLandBuildingClass
+                && !NOT_LAND.contains(&fields.mCategory)
+                && (!air || crate::units::cls_dispatch::flies_over(fields.mCategory as usize, fields.mDomains))
+        }
+        Favorite::Sea => sea && fields.mAttack > 0,
+    }
+}
+
 /// `gWorld.GetPlayerIndex(player)`: the last world slot below `mNumPlayers` holding it, -1 for none.
 fn player_index(w: &WorldView, player: u64) -> i64 {
     let mut result = -1;
@@ -631,19 +660,6 @@ fn answer_from(
                 }),
 
                 WorldOp::TaskAreaOffMap => b(area(effect()?.mTaskArea)?.is_off_map()),
-                WorldOp::ClassCount => Some(ClassView::count(t) as i64),
-                WorldOp::ClassExists(arg0) => b(class_at(arg0).is_some()),
-                WorldOp::ClassAir(arg0) => b(class_at(arg0).is_some_and(|k| domains(k, kMovementAir as u8))),
-                WorldOp::ClassSea(arg0) => b(class_at(arg0).is_some_and(|k| domains(k, kMovementSea as u8))),
-                WorldOp::ClassProjectile(arg0) => {
-                    b(class_at(arg0).is_some_and(|k| k.unit_class().fields.mIsProjectile))
-                }
-                WorldOp::ClassLandBuilding(arg0) => b(class_at(arg0).is_some_and(|k| k.land_building())),
-                WorldOp::ClassAttacks(arg0) => b(class_at(arg0).is_some_and(|k| k.unit_class().fields.mAttack > 0)),
-                WorldOp::ClassMoves(arg0) => {
-                    b(class_at(arg0).is_some_and(|k| k.unit_class().fields.mMaxVelocity > 0.0))
-                }
-                WorldOp::ClassCategory(arg0) => Some(class_at(arg0).map_or(0, |k| k.category() as i64)),
                 // the host's reads' (read_compose.rs; on handles)
                 WorldOp::ObjectHasAttributeCheck(arg0) => Some(object(arg0).map_or(0, |o| o.mHasAttributeCheck as i64)),
                 WorldOp::ReadUnit(arg0) => Some(look.unit(i64::from(arg0)) as i64),

@@ -71,22 +71,6 @@ pub enum EffectUnitField {
     Cargo,
 }
 
-/// [`WorldOp::Class`]'s bits.
-pub const EE_SCENARIO_CLASS_EXISTS: i64 = 1;
-/// `GetDomains() & kMovementAir`.
-pub const EE_SCENARIO_CLASS_AIR: i64 = 2;
-/// `GetDomains() & kMovementSea`.
-pub const EE_SCENARIO_CLASS_SEA: i64 = 4;
-pub const EE_SCENARIO_CLASS_PROJECTILE: i64 = 8;
-pub const EE_SCENARIO_CLASS_LAND_BUILDING: i64 = 16;
-/// `GetAttack() > 0`.
-pub const EE_SCENARIO_CLASS_ATTACKS: i64 = 32;
-/// `GetMaxVelocity() > 0`.
-pub const EE_SCENARIO_CLASS_MOVES: i64 = 64;
-pub const EE_SCENARIO_CLASS_FLIES_OVER: i64 = 128;
-/// A category Set Favorite Units never takes as the land unit (the buildings, ships, aircraft, missiles...).
-pub const EE_SCENARIO_CLASS_NOT_LAND: i64 = 256;
-
 /// [`WorldOp::GfxBegin`]'s bits: rain or snow (weather over the tiles).
 pub const EE_SCENARIO_GFX_WEATHER: i64 = 1;
 /// Tracers, shells, winter breath or a muzzle blast (between a complex unit and the next unit).
@@ -850,33 +834,12 @@ fn set_ai_variable<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 /// class is a moving unit of that kind (air and sea ones must attack).
 fn set_favorite_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     for p in computer_players(h, e.mPlayer) {
-        let air = h.world(WorldOp::Class(e.mObject as i32));
-        if air & EE_SCENARIO_CLASS_EXISTS != 0
-            && air & EE_SCENARIO_CLASS_AIR != 0
-            && air & (EE_SCENARIO_CLASS_PROJECTILE | EE_SCENARIO_CLASS_LAND_BUILDING) == 0
-            && air & EE_SCENARIO_CLASS_ATTACKS != 0
-            && air & EE_SCENARIO_CLASS_MOVES != 0
+        for (slot, class) in
+            [(Favorite::Air, e.mObject as i32), (Favorite::Land, e.mIntValue1), (Favorite::Sea, e.mIntValue2)]
         {
-            h.world(WorldOp::AiFavorite(p, Favorite::Air, e.mObject));
-        }
-        let land = h.world(WorldOp::Class(e.mIntValue1));
-        if land & EE_SCENARIO_CLASS_EXISTS != 0
-            && land & EE_SCENARIO_CLASS_SEA == 0
-            && (land & EE_SCENARIO_CLASS_AIR == 0 || land & EE_SCENARIO_CLASS_FLIES_OVER != 0)
-            && land & (EE_SCENARIO_CLASS_PROJECTILE | EE_SCENARIO_CLASS_LAND_BUILDING) == 0
-            && land & EE_SCENARIO_CLASS_MOVES != 0
-            && land & EE_SCENARIO_CLASS_NOT_LAND == 0
-        {
-            h.world(WorldOp::AiFavorite(p, Favorite::Land, e.mIntValue1 as u32));
-        }
-        let sea = h.world(WorldOp::Class(e.mIntValue2));
-        if sea & EE_SCENARIO_CLASS_EXISTS != 0
-            && sea & EE_SCENARIO_CLASS_SEA != 0
-            && sea & EE_SCENARIO_CLASS_PROJECTILE == 0
-            && sea & EE_SCENARIO_CLASS_MOVES != 0
-            && sea & EE_SCENARIO_CLASS_ATTACKS != 0
-        {
-            h.world(WorldOp::AiFavorite(p, Favorite::Sea, e.mIntValue2 as u32));
+            if h.can_favor(slot, class) {
+                h.world(WorldOp::AiFavorite(p, slot, class as u32));
+            }
         }
     }
 }

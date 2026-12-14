@@ -15,7 +15,7 @@ use crate::scenario::effect::*;
 /// as the land unit (`SMENotLand`).
 const CATEGORY_AIRPLANE: i64 = 3;
 const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
-const NOT_LAND: [i64; 22] = [0, 1, 2, 3, 4, 9, 10, 11, 12, 14, 17, 18, 19, 20, 21, 22, 24, 25, 31, 32, 33, 34];
+
 /// `kActionCircle`
 const ACTION_CIRCLE: i64 = 1008;
 /// The tech node kinds: a wall (`mKind == 6`: the wall planner places it), a wonder (4).
@@ -504,7 +504,7 @@ pub(super) fn compose(w: &mut dyn EffectWorld, op: WorldOp) -> Option<i64> {
             tech_add(w, arg0);
             0
         }
-        WorldOp::Class(arg0) => class_value(w, arg0),
+
         _ => return None,
     })
 }
@@ -638,31 +638,6 @@ fn tech_add(w: &mut dyn EffectWorld, p: i32) {
         w.apply(WorldOp::TreeWondersZero(p));
     }
     w.apply(WorldOp::TechResearch(p));
-}
-
-/// `SMEClassValue`: class `c`'s tests for Set Favorite Units (`EE_SCENARIO_CLASS_*`; 0 for no class).
-fn class_value(w: &mut dyn EffectWorld, c: i32) -> i64 {
-    if c < 0 || c as u64 >= w.apply(WorldOp::ClassCount) as u64 || w.apply(WorldOp::ClassExists(c)) == 0 {
-        return 0;
-    }
-    let mut v = EE_SCENARIO_CLASS_EXISTS;
-    for (op, flag) in [
-        (WorldOp::ClassAir(c), EE_SCENARIO_CLASS_AIR),
-        (WorldOp::ClassSea(c), EE_SCENARIO_CLASS_SEA),
-        (WorldOp::ClassProjectile(c), EE_SCENARIO_CLASS_PROJECTILE),
-        (WorldOp::ClassLandBuilding(c), EE_SCENARIO_CLASS_LAND_BUILDING),
-        (WorldOp::ClassAttacks(c), EE_SCENARIO_CLASS_ATTACKS),
-        (WorldOp::ClassMoves(c), EE_SCENARIO_CLASS_MOVES),
-        (WorldOp::ClassFliesOver(c), EE_SCENARIO_CLASS_FLIES_OVER),
-    ] {
-        if w.apply(op) != 0 {
-            v |= flag;
-        }
-    }
-    if NOT_LAND.contains(&w.apply(WorldOp::ClassCategory(c))) {
-        v |= EE_SCENARIO_CLASS_NOT_LAND;
-    }
-    v
 }
 
 /// Use the selected object's unit class when copying an existing unit.

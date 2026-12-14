@@ -62,6 +62,29 @@ impl ArenaContainerGuard {
 }
 
 #[test]
+fn favorite_units_require_movement_and_air_and_sea_require_attack() {
+    use crate::scenario::world_route::Favorite::*;
+    let mut fields = crate::world::unit_class_fields::EeUnitsUnitClassFields {
+        mMaxVelocity: 1.,
+        mCategory: 6,
+        ..Default::default()
+    };
+    assert!(favorite_eligible(Land, &fields));
+    fields.mDomains = kMovementAir as u8;
+    assert!(!favorite_eligible(Air, &fields));
+    fields.mAttack = 1;
+    assert!(favorite_eligible(Air, &fields));
+    fields.mDomains = kMovementSea as u8;
+    fields.mIsLandBuildingClass = true;
+    assert!(favorite_eligible(Sea, &fields));
+    fields.mIsProjectile = true;
+    assert!(!favorite_eligible(Sea, &fields));
+    fields.mIsProjectile = false;
+    fields.mMaxVelocity = f32::NAN;
+    assert!(!favorite_eligible(Sea, &fields));
+}
+
+#[test]
 fn a_transport_is_identified_by_its_class() {
     let f = crate::world::view_tests::fixture_with_category(
         crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32,
@@ -129,7 +152,11 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     assert_eq!(x(WorldOp::EffectTaskArea), Some(0xffff_fff0));
     assert_eq!(x(WorldOp::PlayerIsCurrent(1)), Some(1));
     assert_eq!(x(WorldOp::PlayerIsCurrent(0)), Some(0));
-    assert_eq!(x(WorldOp::ClassCount), Some(1));
+    use crate::scenario::world_route::Favorite;
+    for slot in [Favorite::Air, Favorite::Land, Favorite::Sea] {
+        assert!(!can_favor(slot, -1));
+        assert!(!can_favor(slot, 1));
+    }
     // a statement on C++ objects stays the C++ host's
     assert_eq!(x(WorldOp::Detach(SOLDIER as u32)), None);
 }

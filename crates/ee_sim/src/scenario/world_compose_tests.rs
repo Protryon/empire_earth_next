@@ -244,16 +244,6 @@ fn missing_object_skips_evaluation_and_keeps_unsigned_indices() {
 }
 
 #[test]
-fn a_class_value_is_its_flags_and_nothing_for_a_missing_class() {
-    assert_eq!(run(WorldOp::Class(-1), &[]), (Some(0), vec![]));
-    let (r, _) = run(WorldOp::Class(5), &[(Trace::ClassCount, 3)]);
-    assert_eq!(r, Some(0));
-    let answers = [(Trace::ClassCount, 10), (Trace::ClassExists, 1), (Trace::ClassSea, 1), (Trace::ClassCategory, 4)];
-    let (r, _) = run(WorldOp::Class(5), &answers);
-    assert_eq!(r, Some(EE_SCENARIO_CLASS_EXISTS | EE_SCENARIO_CLASS_SEA | EE_SCENARIO_CLASS_NOT_LAND));
-}
-
-#[test]
 fn a_tech_add_of_an_epoch_raises_the_range_and_makes_it_available() {
     let (_, seen) =
         run(WorldOp::TechAdd(2), &[(Trace::EffectTech, 3), (Trace::EpochCount, 15), (Trace::TreeEndEpoch, 1)]);
