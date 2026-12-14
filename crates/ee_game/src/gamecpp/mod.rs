@@ -107,6 +107,7 @@ pub(crate) mod rmap_host;
 /// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod scenario_host;
+pub(crate) mod scenario_text;
 #[cfg(not(test))]
 pub(crate) mod scenario_world;
 pub mod utilities;

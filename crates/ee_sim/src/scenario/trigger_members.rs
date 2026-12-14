@@ -10,7 +10,7 @@
 use std::ffi::c_void;
 
 use crate::scenario::fields::EeScenarioTriggerFields;
-use crate::scenario::host::{EeScenarioHost, Host};
+use crate::scenario::host::Host;
 use crate::scenario::trigger::{self, EeScenarioConditionEntry, EeScenarioEffectEntry, EeScenarioTriggerState};
 
 // ---- the statements: `x(op, trigger, i, v)`. The condition list's are `EE_SCENARIO_TR_CONDITIONS + n`, the effect
@@ -448,7 +448,7 @@ pub fn ee_scenario_trigger_member(trigger: *mut c_void, member: u32, k: i64, i: 
 }
 
 /// `EESMTrigger::EvaluateUncaptured` on `trigger` with the conditions' host `host`.
-pub fn ee_scenario_trigger_evaluate_member(host: &mut EeScenarioHost<'_>, trigger: *mut c_void, time: f32) {
+pub fn ee_scenario_trigger_evaluate_member(host: &mut impl Host, trigger: *mut c_void, time: f32) {
     evaluate(host, &mut GameTrHost, trigger as usize as i64, time);
 }
 

@@ -183,29 +183,26 @@ impl ScenarioHostTarget<'_> {
     }
 }
 
-/// The internal host table: a context and the operation callbacks.
-pub struct EeScenarioHost<'a> {
+/// The active scenario context, bound to the caller's game implementation.
+#[cfg(not(test))]
+pub struct EeScenarioHost<'a, G> {
     pub ctx: ScenarioHostTarget<'a>,
-    pub read: fn(ctx: &mut ScenarioHostTarget<'_>, op: u32, args: [i32; 4]) -> i64,
-    /// [`Host::write`].
-    pub write: fn(ctx: &mut ScenarioHostTarget<'_>, op: u32, player: i32, args: [i64; 3]),
-    /// [`Host::world`] (`args` six values).
-    pub world: fn(ctx: &mut ScenarioHostTarget<'_>, op: u32, args: &[i64; 6]) -> i64,
-    /// [`Host::object`]: the object's numbers, `None` for none.
-    pub object: fn(index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields>,
+    pub(crate) game: std::marker::PhantomData<G>,
 }
 
-impl EeScenarioHost<'_> {
+#[cfg(not(test))]
+impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
     fn call_read(&mut self, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
-        (self.read)(&mut self.ctx, op, [a, b, c, d])
+        crate::scenario::entry::read::<G>(&mut self.ctx, op, [a, b, c, d])
     }
 
     fn call_world(&mut self, op: u32, args: [i64; 6]) -> i64 {
-        (self.world)(&mut self.ctx, op, &args)
+        crate::scenario::entry::world::<G>(&mut self.ctx, op, &args)
     }
 }
 
-impl Host for EeScenarioHost<'_> {
+#[cfg(not(test))]
+impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         crate::scenario::world_views::read_world(|w| {
             w.map()
@@ -225,7 +222,7 @@ impl Host for EeScenarioHost<'_> {
         let _ = &mut cpp;
         // the sequences composed in Rust over the world channel's statements (read_compose.rs)
         #[cfg(not(test))]
-        let object_fn = self.object;
+        let object_fn = crate::scenario::entry::host_object;
         let mut w = |op: u32, args: [i64; 6]| self.call_world(op, args);
         // the world's members the views answer (world_views.rs read)
         #[cfg(not(test))]
@@ -245,7 +242,7 @@ impl Host for EeScenarioHost<'_> {
     }
     #[cfg(not(test))]
     fn players(&mut self, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
-        crate::scenario::sm_capture_game::ee_scenario_cap_players(kind, single, result, players, seed)
+        crate::scenario::sm_capture_game::ee_scenario_cap_players::<G>(kind, single, result, players, seed)
     }
     fn write(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {
         if op == crate::scenario::create::EE_SCENARIO_WRITE_CREATE_UNIT {
@@ -263,7 +260,7 @@ impl Host for EeScenarioHost<'_> {
         if crate::scenario::world_views::write(op, player as i64, b, c) {
             return;
         }
-        (self.write)(&mut self.ctx, op, player, [b, c, d])
+        crate::scenario::entry::write::<G>(&mut self.ctx, op, player, [b, c, d])
     }
     fn tiles(&mut self, op: u32, a: i32, b: i32, c: i32) -> Vec<(i32, i32)> {
         #[cfg(not(test))]
@@ -272,7 +269,7 @@ impl Host for EeScenarioHost<'_> {
             if area == 0 {
                 return Vec::new();
             }
-            return crate::scenario::entry::ee_scenario_en_area_tiles(core::ptr::with_exposed_provenance_mut(
+            return crate::scenario::entry::ee_scenario_en_area_tiles::<G>(core::ptr::with_exposed_provenance_mut(
                 area as usize,
             ))
             .into_iter()
@@ -312,6 +309,6 @@ impl Host for EeScenarioHost<'_> {
         cpp(op, args)
     }
     fn object(&mut self, index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
-        (self.object)(index)
+        crate::scenario::entry::host_object(index)
     }
 }

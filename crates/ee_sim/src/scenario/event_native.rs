@@ -173,27 +173,13 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_OBJECT,
             a,
         )
-        .unwrap_or_else(|| {
-            (crate::host::game().ee_scenariocpp_world_y)(
-                crate::scenario::entry::EeScenarioYCtx::None,
-                crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_OBJECT,
-                &[a[0], a[1], a[2], a[3], 0, 0],
-            )
-        }),
+        .unwrap_or_default(),
         EE_SCENARIO_EV_PLAY => {
-            if crate::world::game_hooks::scenario_world(
+            crate::world::game_hooks::scenario_world(
                 core::ptr::null_mut(),
                 crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_PLAY,
                 a,
-            )
-            .is_none()
-            {
-                (crate::host::game().ee_scenariocpp_world_y)(
-                    crate::scenario::entry::EeScenarioYCtx::None,
-                    crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_PLAY,
-                    &[a[0], a[1], a[2], a[3], 0, 0],
-                );
-            }
+            );
             0
         }
         EE_SCENARIO_EV_MAKE_OBSOLETE => {

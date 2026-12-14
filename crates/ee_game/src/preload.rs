@@ -17,6 +17,7 @@ fn worker() -> Option<Arc<Worker>> {
     crate::sim_world::shared().preload.current()
 }
 
+#[cfg(not(test))]
 pub(crate) fn post(message: u32, first: usize, second: usize) {
     crate::sim_world::shared().preload.post(message, first, second);
 }

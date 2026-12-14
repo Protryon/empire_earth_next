@@ -139,6 +139,7 @@ pub(crate) fn buy_for_player(player: u64, upgrade: u32) {
 
 /// Refresh the editor player's purchased upgrades after the class reset.
 /// Snapshot before applying effects, which can access the player again.
+#[cfg(not(test))]
 pub(crate) fn refresh_purchased(player: u64) {
     if let Some((target, items)) =
         with_player_civ(player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
