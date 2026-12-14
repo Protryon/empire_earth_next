@@ -157,7 +157,7 @@ pub enum WorldCommand {
     SendToSlot { player: i64, index: i64 },
     AllLoaded,
     ChatLog { sender: u64 },
-    ShowChat { sender: u64, local: u64, text: i64, observers: i64 },
+    ShowChat { sender: u64, local: u64, text: Option<ChatText>, observers: Option<ChatText> },
     LastChat,
     TributeText { from: u64, to_player: u64, viewer: i64, order: Vec<u8>, amounts: [u32; 7] },
     ResignText { player: u64 },
@@ -174,19 +174,24 @@ pub enum FastSelection {
     Reset,
     JitOff,
 }
-// ---- texts and sounds (the C++ maps them to IDS_* and kSound*) ----
-pub const EE_NETMSG_TEXT_RUNNING_OUT: i64 = 0;
-pub const EE_NETMSG_TEXT_SELECTION_EXPIRED: i64 = 1;
-pub const EE_NETMSG_TEXT_MAY_NOT_UNPACK: i64 = 2;
-pub const EE_NETMSG_TEXT_SETUP_ALL: i64 = 3;
-pub const EE_NETMSG_TEXT_SETUP_ALLIES: i64 = 4;
-pub const EE_NETMSG_TEXT_SETUP_ENEMIES: i64 = 5;
-pub const EE_NETMSG_TEXT_SETUP_CUSTOM: i64 = 6;
-pub const EE_NETMSG_TEXT_OBSERVERS: i64 = 7;
-pub const EE_NETMSG_TEXT_NONE: i64 = -1;
+/// Localized message labels. The game owns the translated string IDs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChatText {
+    RunningOut,
+    SelectionExpired,
+    MayNotUnpack,
+    SetupAll,
+    SetupAllies,
+    SetupEnemies,
+    SetupCustom,
+    Observers,
+}
 
-pub const EE_NETMSG_SOUND_CLOCK_TICK: i64 = 0;
-pub const EE_NETMSG_SOUND_CASH_REGISTER: i64 = 1;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MessageSound {
+    ClockTick,
+    CashRegister,
+}
 
 // the capture's decision kinds (ee/EEMessageCapture.h)
 const KIND_SELECTION_MARKS_LOCAL: i64 = 1;
@@ -369,8 +374,8 @@ pub trait MsgHost {
     fn decision(&mut self, kind: i64, values: &[i64]) {
         crate::netmsg::decisions::ee_netmsg_capture_decision(kind as u32, values);
     }
-    fn chat_text(&mut self, text: i64, kind: i64, unless_empty: bool);
-    fn sound(&mut self, sound: i64);
+    fn chat_text(&mut self, text: ChatText, unless_empty: bool);
+    fn sound(&mut self, sound: MessageSound);
     fn game_message(&mut self, message: u64, body: GameMessage);
     fn select_list(&mut self, player: u64, how: SelectionList, ids: &[i32]);
     fn select(&mut self, player: u64, how: SingleSelection, id: i64);
@@ -522,10 +527,10 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn decision(&mut self, kind: i64, values: &[i64]) {
         self.h.decision(kind, values);
     }
-    fn chat_text(&mut self, text: i64, kind: i64, unless_empty: bool) {
-        self.h.chat_text(text, kind, unless_empty);
+    fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
+        self.h.chat_text(text, unless_empty);
     }
-    fn sound(&mut self, sound: i64) {
+    fn sound(&mut self, sound: MessageSound) {
         self.h.sound(sound);
     }
     fn body(&mut self, body: GameMessage) {
@@ -867,7 +872,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                     }
                 });
                 if p == b.current() {
-                    b.sound(EE_NETMSG_SOUND_CASH_REGISTER);
+                    b.sound(MessageSound::CashRegister);
                 }
             }
         }
@@ -972,7 +977,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 });
             }
             if no_room && p == b.current() {
-                b.chat_text(EE_NETMSG_TEXT_MAY_NOT_UNPACK, 0, true);
+                b.chat_text(ChatText::MayNotUnpack, true);
             }
         }
         // EEMRemoveImprovement (0x4c45b8): the improvement out of the queue of every living selected building of
@@ -1332,11 +1337,11 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
                 && b.h.read(Fact::Player { handle: local, field: PlayerField::Observer, index: 0 }) == 0
             {
                 if b.m.u8(1) != 0 {
-                    b.sound(EE_NETMSG_SOUND_CLOCK_TICK);
-                    b.chat_text(EE_NETMSG_TEXT_RUNNING_OUT, 0, false);
+                    b.sound(MessageSound::ClockTick);
+                    b.chat_text(ChatText::RunningOut, false);
                 } else {
                     b.h.world_command(b.message, WorldCommand::TimerExpired);
-                    b.chat_text(EE_NETMSG_TEXT_SELECTION_EXPIRED, 0, false);
+                    b.chat_text(ChatText::SelectionExpired, false);
                     let current = b.h.read(Fact::CurrentIndex);
                     for i in 1..b.h.read(Fact::PlayerCount) {
                         if i != current {
@@ -1387,13 +1392,13 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
                     let observer = b.h.read(Fact::Player { handle: s, field: PlayerField::Observer, index: 0 }) != 0;
                     if !observer || b.h.read(Fact::Player { handle: l, field: PlayerField::Observer, index: 0 }) != 0 {
                         let text = match kind {
-                            3 => EE_NETMSG_TEXT_SETUP_CUSTOM,
-                            2 => EE_NETMSG_TEXT_SETUP_ENEMIES,
-                            1 => EE_NETMSG_TEXT_SETUP_ALLIES,
-                            0 => EE_NETMSG_TEXT_SETUP_ALL,
-                            _ => EE_NETMSG_TEXT_NONE,
+                            3 => Some(ChatText::SetupCustom),
+                            2 => Some(ChatText::SetupEnemies),
+                            1 => Some(ChatText::SetupAllies),
+                            0 => Some(ChatText::SetupAll),
+                            _ => None,
                         };
-                        let observers = if observer { EE_NETMSG_TEXT_OBSERVERS } else { EE_NETMSG_TEXT_NONE };
+                        let observers = observer.then_some(ChatText::Observers);
                         b.h.world_command(b.message, WorldCommand::ShowChat { sender: s, local: l, text, observers });
                     }
                 }
@@ -1795,7 +1800,7 @@ mod tests {
         options: Vec<(i64, i64)>,
         disbands: Vec<(u64, u64, f32)>,
         resources: Vec<(u64, ResourceChange, i64, i64)>,
-        sounds: Vec<i64>,
+        sounds: Vec<MessageSound>,
         decisions: Vec<(i64, Vec<i64>)>,
         tiles: Vec<(i64, i64)>,
     }
@@ -1866,8 +1871,8 @@ mod tests {
         fn decision(&mut self, kind: i64, values: &[i64]) {
             self.decisions.push((kind, values.to_vec()));
         }
-        fn chat_text(&mut self, _text: i64, _kind: i64, _unless_empty: bool) {}
-        fn sound(&mut self, sound: i64) {
+        fn chat_text(&mut self, _text: ChatText, _unless_empty: bool) {}
+        fn sound(&mut self, sound: MessageSound) {
             self.sounds.push(sound);
         }
         fn game_message(&mut self, _message: u64, _body: GameMessage) {}
@@ -2050,7 +2055,7 @@ mod tests {
         run(&mut h, t::DISBAND, &mut r, &[]);
         assert_eq!(h.disbands, [(0x50, 0x80, 0.375)]);
         assert_eq!(h.decisions[0], (KIND_DISBAND_REFUND, vec![50, 100, 1, 1, 0.375f32.to_bits() as i64]));
-        assert_eq!(h.sounds[0], EE_NETMSG_SOUND_CASH_REGISTER);
+        assert_eq!(h.sounds[0], MessageSound::CashRegister);
     }
 
     #[test]
@@ -2094,8 +2099,8 @@ mod tests {
                 WorldCommand::ShowChat {
                     sender: 0x50,
                     local: 0x51,
-                    text: EE_NETMSG_TEXT_SETUP_ALLIES,
-                    observers: EE_NETMSG_TEXT_NONE
+                    text: Some(ChatText::SetupAllies),
+                    observers: None
                 },
                 WorldCommand::LastChat
             ]
