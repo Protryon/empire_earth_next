@@ -1,6 +1,6 @@
 //! The effects' world host's C++ answers in Rust (game core lane, round 9; was EEEffectHost.cpp's `Ask`,
 //! `EEGoalOps`, `EEStormHostOps`, `EEDamagedTick`, the world tables' multi-statement entries, the capture's records,
-//! the volcano's build, the quad batches' arrays and the battlefield decals' entry points). Each C++ call or member is
+//! the volcano's build, the quad batches' arrays). Each C++ call or member is
 //! a case of EEEffectHost.cpp's `EECore9OpB` ([`super::EeGameCpp`]'s lane B section); the C++ tables name these
 //! functions (`ee_gamecpp_fx_*`).
 //!
@@ -20,10 +20,8 @@ use ee_render::dx7::api::SurfaceDescription;
 use ee_render::gfx::effect_confirm::EeGfxConfirmGoal;
 use ee_render::gfx::effect_glow::EeGfxGlowArea;
 use ee_render::gfx::effect_obj::{
-    ee_gfx_effect_part_object, ee_gfx_effect_set_transformation, ee_gfx_effects_decal_impact,
-    ee_gfx_effects_decal_track, EeGfxEffectAsk, EeGfxEffectHead, EffectPtr,
+    ee_gfx_effect_part_object, ee_gfx_effect_set_transformation, EeGfxEffectAsk, EeGfxEffectHead, EffectPtr,
 };
-use ee_render::gfx::effect_placement::{EE_GFX_TRACK_GIRAFFE, EE_GFX_TRACK_HORSE};
 use ee_render::gfx::effect_sprite::EeGfx2DPoint;
 use ee_render::gfx::effect_state::EeGfxDamagedTick;
 use ee_render::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
@@ -56,8 +54,6 @@ const FX_TYPE_WALL_SPACE: u32 = 0x2fe;
 const FX_TYPE_GATE_SPACE: u32 = 0x2ff;
 const FX_TYPE_TOWN_CENTER: u32 = 0x23;
 const FX_TYPE_CAPITOL: u32 = 0x29;
-const FX_TYPE_GIRAFFE: u32 = 0x124;
-const FX_TYPE_HORSE: u32 = 0x175;
 /// `kGoalLocation`, `kGoalAttackUnit`, `kGoalUnloadTransport`, `kGoalLoadGarrison`.
 const FX_GOAL_LOCATION: i64 = 1;
 const FX_GOAL_ATTACK_UNIT: i64 = 2;
@@ -902,80 +898,9 @@ pub fn ee_gamecpp_fx_memory_file_data(file: *mut c_void) -> Vec<u8> {
     super::with_mem_bytes(file as P, <[u8]>::to_vec)
 }
 
-enum FxCmd {
-    DecalImpact(u64, Ge3DPoint),
-    DecalTrack(u64, Ge3DPoint, u32, f32, f32),
-}
-
-fn exec_fx(cmd: FxCmd) -> i32 {
-    // SAFETY: live GE batch arrays, rasterizer, and graphic effect handles
-    unsafe {
-        match cmd {
-            FxCmd::DecalImpact(geff, pt) => {
-                ee_gfx_effects_decal_impact(geff, pt);
-                0
-            }
-            FxCmd::DecalTrack(geff, at, track, dx, dy) => {
-                ee_gfx_effects_decal_track(geff, at, track, dx, dy);
-                0
-            }
-        }
-    }
-}
-
-// ---- the battlefield decals' entry points
-
-/// Up to N shell-hole decals of the unit's class around a point (ambient effects on; ee_gfx effect_placement.rs).
-pub fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const Ge3DPoint) {
-    if !super::global_objects::with_pref(|p| p.mDisplayBattlefieldAmbients) {
-        return;
-    }
-    let geff = crate::gamecpp::records::uc_links(unit_class(cx as P)).mShellHoleEffect.raw();
-    if geff != 0 {
-        exec_fx(FxCmd::DecalImpact(geff as u64, *super::records::ref_of(at)));
-    }
-}
-
-/// The unit class's blood-stain decal under the unit if ambient effects and blood are on (moved forward along the
-/// heading for giraffes and horses).
-pub fn ee_gamecpp_fx_place_track_decal(cx: *mut c_void) {
-    let cx = cx as P;
-    if !super::global_objects::with_pref(|p| p.mDisplayBattlefieldAmbients && p.mShowBlood) {
-        return;
-    }
-    let cls = unit_class(cx);
-    let geff = crate::gamecpp::records::uc_links(cls).mBloodStainEffect.raw();
-    if geff == 0 {
-        return;
-    }
-    let at = unit_position(cx);
-    let kind = class_fields(cls).mUnitType;
-    let t = cx_location(cx);
-    let track = track_kind(kind);
-    exec_fx(FxCmd::DecalTrack(geff as u64, at, track, t.m[0][0], t.m[1][0]));
-}
-
-/// The track decal's offset kind of a unit type.
-fn track_kind(kind: u32) -> u32 {
-    if kind == FX_TYPE_GIRAFFE {
-        EE_GFX_TRACK_GIRAFFE
-    } else if kind == FX_TYPE_HORSE {
-        EE_GFX_TRACK_HORSE
-    } else {
-        0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_track_kinds_are_the_giraffes_and_the_horses() {
-        assert_eq!(track_kind(0x124), EE_GFX_TRACK_GIRAFFE);
-        assert_eq!(track_kind(0x175), EE_GFX_TRACK_HORSE);
-        assert_eq!(track_kind(0x23), 0);
-    }
 
     #[test]
     fn the_capture_answers_without_a_stream() {

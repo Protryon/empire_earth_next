@@ -1,8 +1,7 @@
 //! Chat lines shared by the posting thread, the HUD and the saved-game log.
 #![cfg_attr(test, allow(dead_code))]
 
-use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use ee_sim::world::ui_posts::ChatMessage;
 use std::sync::Mutex;
 
 use crate::screens::chat_log::{ChatLog, ChatLogEntry};
@@ -79,50 +78,32 @@ pub(crate) fn chat_log_io(file: crate::gamecpp::persistent::Pf, save: bool) -> i
     }
 }
 
-// UI message 0x418 and the dialog shims carry only a nonzero key. The table owns the
-// bytes until dispatch finishes. Nothing holds its lock across a HUD or chat log call.
-static ENTRIES: Mutex<BTreeMap<usize, ChatLogEntry>> = Mutex::new(BTreeMap::new());
-
-fn insert(line: ChatLogEntry) -> usize {
-    static NEXT: AtomicUsize = AtomicUsize::new(1);
-    let id = NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1)).expect("chat entry IDs");
-    ENTRIES.lock().unwrap().insert(id, line);
-    id
-}
-
-fn chat_bytes(bytes: &[u8]) -> Vec<u8> {
-    bytes.split(|&b| b == 0).next().unwrap_or_default().to_vec()
-}
-
 pub(crate) fn post(colour: [f32; 3], name: &[u8], text: &[u8], time: u32, kind: u32) {
-    super::ui_objects::ui_post_with(0x418, || {
-        let id = insert(ChatLogEntry { colour, name: chat_bytes(name), text: chat_bytes(text), time, kind });
-        core::ptr::without_provenance_mut(id)
-    });
+    crate::sim_world::shared().ui.post_chat(ChatMessage { colour, name, text, time, kind });
 }
 
 pub(crate) fn ee_screens_chat_entry_blank() -> usize {
-    insert(ChatLogEntry { colour: [1.0; 3], ..Default::default() })
+    crate::sim_world::shared().ui.pending_chat().insert(ChatLogEntry { colour: [1.0; 3], ..Default::default() })
 }
 
 pub(crate) fn ee_screens_chat_entry_set_text(id: usize, text: Vec<u8>) {
-    if let Some(line) = ENTRIES.lock().unwrap().get_mut(&id) {
+    if let Some(line) = crate::sim_world::shared().ui.pending_chat().get_mut(id) {
         line.text = text;
     }
 }
 
 pub(crate) fn ee_screens_chat_entry_set_kind(id: usize, kind: u32) {
-    if let Some(line) = ENTRIES.lock().unwrap().get_mut(&id) {
+    if let Some(line) = crate::sim_world::shared().ui.pending_chat().get_mut(id) {
         line.kind = kind;
     }
 }
 
 pub(crate) fn ee_screens_chat_entry_kind(id: usize) -> i64 {
-    ENTRIES.lock().unwrap().get(&id).map_or(0, |line| i64::from(line.kind))
+    crate::sim_world::shared().ui.pending_chat().get(id).map_or(0, |line| i64::from(line.kind))
 }
 
 pub(crate) fn entry(id: usize) -> Option<ChatLogEntry> {
-    ENTRIES.lock().unwrap().get(&id).cloned()
+    crate::sim_world::shared().ui.pending_chat().get(id).cloned()
 }
 
 pub(crate) fn ee_screens_chat_entry_log(id: usize) {
@@ -132,7 +113,7 @@ pub(crate) fn ee_screens_chat_entry_log(id: usize) {
 }
 
 pub(crate) fn ee_screens_chat_entry_free(id: usize) {
-    ENTRIES.lock().unwrap().remove(&id);
+    crate::sim_world::shared().ui.pending_chat().remove(id);
 }
 
 pub(crate) use ee_screens_chat_entry_free as ee_screens_chat_entry_delete;
@@ -144,14 +125,12 @@ mod entry_tests {
 
     #[test]
     fn a_posted_entry_logs_its_fields_and_frees() {
-        let id = std::thread::spawn(|| {
-            insert(ChatLogEntry {
-                colour: [0.5, 0.25, 1.0],
-                name: chat_bytes(b"Ann\0ignored"),
-                text: chat_bytes(b"hello"),
-                kind: 3,
-                time: 7,
-            })
+        let shared = crate::sim_world::shared();
+        let id = std::thread::spawn(move || {
+            shared.ui.pending_chat().insert(
+                ChatMessage { colour: [0.5, 0.25, 1.0], name: b"Ann\0ignored", text: b"hello", time: 7, kind: 3 }
+                    .into(),
+            )
         })
         .join()
         .unwrap();

@@ -163,11 +163,10 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
     /// cbindgen:ignore
     mod sys {
 
-        pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_text;
         pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
     }
     use ee_sim::units::player_rest::{
-        EE_UNITS_PLAYER_REST_LOAD_ALL_CLASS_MEDIA as LOAD_ALL, EE_UNITS_PLAYER_REST_RELOAD_TECH_TREE as RELOAD,
+        EE_UNITS_PLAYER_REST_LOAD_ALL_CLASS_MEDIA as LOAD_ALL,
         EE_UNITS_PLAYER_REST_UNLOAD_ALL_CLASS_MEDIA as UNLOAD_ALL,
     };
     let player = p[1] as *mut c_void;
@@ -204,7 +203,9 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         }
         EE_SCREENS_SELTX_RELOAD_TECH => {
             let _world = WorldWriteIfUnlocked::acquire();
-            sys::ee_units_player_rest(player, RELOAD, 0, (a[0] != 0) as i64, 0);
+            let reload = ee_sim::units::player_rest::TechTreeReload::prepare(player as u64);
+            crate::civilization::refresh_purchased(player as u64);
+            reload.restore(a[0] != 0);
         }
         EE_SCREENS_SELTX_TERRAIN_LOAD => {
             let _world = WorldWriteIfUnlocked::acquire();
@@ -245,11 +246,19 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         EE_SCREENS_SELTX_EXPORT_TEXT | EE_SCREENS_SELTX_IMPORT_TEXT => {
             let _world = WorldWriteIfUnlocked::acquire();
             let manager = records::g_fields().mScenarioManager as *mut c_void;
-            let spec = p[1] as *mut c_void;
+            let spec = ee_base::fs::CppFile(p[1] as *mut c_void);
             return Some(if op == EE_SCREENS_SELTX_EXPORT_TEXT {
-                sys::ee_scenario_en_text(manager, spec, true, 0, false)
+                ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
+                    manager, spec, true, 0, false,
+                )
             } else {
-                sys::ee_scenario_en_text(manager, spec, false, a[0] as u32, a[1] != 0)
+                ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
+                    manager,
+                    spec,
+                    false,
+                    a[0] as u32,
+                    a[1] != 0,
+                )
             } as i64);
         }
         EE_SCREENS_SELTX_REFRESH_GROUP | EE_SCREENS_SELTX_RESUME_GROUP => {

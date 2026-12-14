@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 /// `sequences` answer each ask of (op, a, b) in turn.
 #[derive(Default)]
 struct Mock {
-    collected: Option<(u64, f32, [f32; 2], u32)>,
     templates: Vec<usize>,
     contacts_taken: Vec<u64>,
     log: Vec<(i32, u64, i64, i64, [f32; 4])>,
@@ -40,17 +39,13 @@ impl CuHost for Mock {
     fn affecting_effects(&mut self, _: u64) -> Vec<crate::ids::AreaEffectHandle> {
         (1..=3).filter_map(crate::ids::AreaEffectHandle::from_raw).collect()
     }
-    fn service(&mut self, request: ComplexService<'_>) {
-        match request {
-            ComplexService::Collect { unit, radius, point, player } => {
-                self.collected = Some((unit, radius, point, player))
-            }
-            ComplexService::Template { effect, result } => {
-                self.templates.push(effect.raw());
-                *result = [(1, 42), (3, 0), (3, 99)][effect.raw() - 1];
-            }
-            _ => unreachable!(),
-        }
+    fn affecting_template(
+        &mut self,
+        effect: crate::ids::AreaEffectHandle,
+    ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
+        self.templates.push(effect.raw());
+        let (kind, graphic) = [(1, 42), (3, 0), (3, 99)][effect.raw() - 1];
+        (kind, crate::ids::AreaGraphicHandle::from_raw(graphic))
     }
 
     fn take_contacts(&mut self, unit: u64) -> Vec<u64> {
@@ -320,8 +315,15 @@ fn the_area_effects_use_the_largest_radius() {
         .sequence(EE_UNITS_CU_AREA_EFFECT_COUNT, 0, 0, &[2, 2, 2])
         .answer(EE_UNITS_CU_AREA_EFFECT_RADIUS, 0, 0, bits(4.0))
         .answer(EE_UNITS_CU_AREA_EFFECT_RADIUS, 0, 1, bits(6.0));
-    apply_area_effects(&mut h, U);
-    assert_eq!(h.collected, Some((U, 6., [2.0, -0.5], 3)));
+    assert_eq!(
+        collection(&mut h, U),
+        Some(area_collect::Collection {
+            source: U,
+            radius: 6.,
+            point: ee_base::math::types::Ge2DPoint { x: 2., y: -0.5 },
+            player: 3,
+        })
+    );
 }
 
 #[test]

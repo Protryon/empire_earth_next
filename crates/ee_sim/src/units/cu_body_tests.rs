@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 struct Mock {
     jit_count: usize,
     cancelled: Option<usize>,
-    replanted: Vec<u32>,
+    replanted: Vec<(u32, usize)>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
     /// answers that change with each ask of (op, a): popped front first
@@ -34,12 +34,12 @@ impl CuHost for Mock {
     fn cancel_paths(&mut self, _unit: u64) {
         self.cancelled = Some(self.log.len());
     }
-    fn service(&mut self, request: ComplexService<'_>) {
-        match request {
-            ComplexService::UpdateJit => self.jit_count += 1,
-            ComplexService::Replant { unit_id } => self.replanted.push(unit_id),
-            _ => unreachable!(),
-        }
+    fn post_jit(&mut self) {
+        self.jit_count += 1;
+    }
+
+    fn replant(&mut self, unit_id: u32) {
+        self.replanted.push((unit_id, self.log.len()));
     }
 
     fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
@@ -213,7 +213,9 @@ fn completed_granaries_replant_with_the_part_id() {
         .answer(EE_UNITS_CU_PART_UNIT_TYPE, 1, UNIT_TYPE_GRANARY)
         .answer(crate::units::cu_more::EE_UNITS_CUM_UNIT_ID, 0, 0x8000_0001);
     set_built(&mut h, 1, 1, 1, 1);
-    assert_eq!(h.replanted, [0x8000_0001]);
+    let buttons = h.ops().iter().position(|&op| op == EE_UNITS_CU_PART_LOAD_BUTTONS).unwrap();
+    assert_eq!(h.replanted, [(0x8000_0001, buttons)]);
+    assert_eq!(h.log[buttons - 1].0, crate::units::cu_more::EE_UNITS_CUM_UNIT_ID);
 }
 
 #[test]

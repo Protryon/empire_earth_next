@@ -1,41 +1,12 @@
 //! The table of the game's functions the simulation calls (ee_sim::host::GameHost), registered at startup.
 
-use std::ffi::c_void;
-
 use ee_sim::host::GameHost;
 
 /// The table (crates/ee_sim/src/host.rs).
 pub(crate) static GAME_HOST: GameHost = GameHost {
-    ee_ai_execute: crate::ai_host::exec,
-    apply_computer_civilization: crate::gamecpp::player_hosts::hosts::apply_computer_civilization,
-    ee_scenariocpp_host_world: crate::gamecpp::scenario_host::host_world,
-    ee_scenariocpp_world_y: crate::gamecpp::scenario_host::world_y,
-    ee_scenariocpp_world_create: crate::gamecpp::scenario_host::world_create,
-    ee_scenariocpp_world_atom: crate::gamecpp::scenario_host::world_atom,
-    ee_scenariocpp_round_op: crate::gamecpp::scenario_host::round_op,
-    ee_scenariocpp_text_op: crate::gamecpp::scenario_host::text_op,
-    scenario_capture_physics: crate::gamecpp::scenario_host::capture_physics,
-    ee_units_g_calamity_create: crate::gamecpp::unit_map::ee_units_g_calamity_create,
-    ee_gamecpp_civ_add_upgrades: crate::civilization::ee_gamecpp_civ_add_upgrades,
-    ee_gamecpp_fx_place_impact_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_impact_decal,
-    ee_gamecpp_fx_place_track_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_track_decal,
-    ee_gamecpp_mx_sight: crate::gamecpp::map_more::ee_gamecpp_mx_sight,
-    ee_gamecpp_state_doppelganger_push: crate::gamecpp::state::ee_gamecpp_state_doppelganger_push,
-    ee_ge_pm_set_model: ee_render::model_cache::set_placed_model,
+    ee_units_g_calamity_create: crate::gamecpp::calamity_objects::start_cast,
     ee_units_media_load: crate::gamecpp::unit_media::ee_units_media_load,
-    player_chat_result: crate::gamecpp::player_hosts::hosts::player_chat_result,
-    execute_player_message: crate::lle::nemsg::execute,
-    move_unit_to: crate::gamecpp::player_hosts::hosts::move_unit_to,
-    remove_share_bonus: || crate::gamecpp::player_hosts::share_bonus(true),
-    ee_screens_cb_set_blinking: crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking,
-    ee_screens_ui_in_scenario_editor: crate::screens::ui_objects::ee_screens_ui_in_scenario_editor,
-    ee_units_pm_host_effect: crate::gamecpp::pm_host::ee_units_pm_host_effect,
-    editor_unit_under_mouse: crate::gamecpp::unit_ai_host::editor_unit_under_mouse,
-    insurance_notice: crate::gamecpp::unit_complex_host::insurance_notice,
-    complex_service: crate::gamecpp::unit_complex_host::service,
     ee_gamecpp_calamity_class_can_cast: crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_can_cast,
-    world_line: || crate::gamecpp::records::g_rts().mLine,
-    ee_units_uc_host: crate::gamecpp::unit_class_host::uc_host,
     apply_unit_action: crate::gamecpp::unit_ai_host::apply_unit_action,
 };
 

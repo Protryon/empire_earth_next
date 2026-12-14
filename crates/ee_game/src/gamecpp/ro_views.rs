@@ -373,7 +373,7 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
         (highlights, s.grid_runs.clone())
     };
     let grid_mode = crate::rts::render_objects::grid_mode() != 0;
-    let grid_phase = globals::get!(gU4E9330);
+    let grid_phase = super::globals::get!(gU4E9330);
     let sampler = TerrainSampler::for_settings(
         frame.media.trilinear,
         super::global_objects::with_pref(|p| p.mTextureFiltering) as u32,

@@ -153,13 +153,13 @@ impl PartSink for GraphicParts {
         model: ModelHandle,
     ) {
         let part = EeTurretPart { mPosition: position, mTransformation: *at, mModel: Some(model) };
-        self.turrets.push(Box::new(part));
+        self.turrets.push(part);
     }
 
     fn orbital(&mut self, model: ModelHandle) {
         let info = crate::gfx::effect_reads::model_info(Some(model));
         let speed = crate::gfx::effect_orbit::orbital_speed(&info.name);
-        self.orbitals.push(Box::new(EeOrbital { mModel: Some(model), mSpeed: speed, mAngle: 0.0 }));
+        self.orbitals.push(EeOrbital { mModel: Some(model), mSpeed: speed, mAngle: 0.0 });
     }
 
     fn maybe_wheel(&mut self, model: ModelHandle) {

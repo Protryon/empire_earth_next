@@ -82,8 +82,103 @@ pub struct EeCalamityTail {
     pub mTilePlaceHolder1: EeCalamityTile,
 }
 
+use super::calamity_class as cc;
 use super::calamity_class::{ClassKey, ClassSnapshot};
+use ee_base::math::types::Ge3DPoint;
 use std::sync::RwLock;
+
+/// Database and unit IDs as received from a goal or scenario command.
+#[derive(Clone, Copy, Debug)]
+pub enum CastTarget {
+    Global,
+    Location(i32, i32),
+    Unit(u32),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct CastOrder {
+    pub class: u32,
+    pub caster: u32,
+    pub player: u32,
+    pub target: CastTarget,
+}
+
+/// The game only needs live handles and coordinates to start effects.
+/// These are consumed synchronously, after releasing the World borrow.
+pub enum Destination {
+    Global,
+    Location(Ge3DPoint),
+    Unit(u64),
+}
+
+pub struct ResolvedCast {
+    pub class: u64,
+    pub caster: u64,
+    pub player: u32,
+    pub target: Destination,
+}
+
+impl CastOrder {
+    fn resolve(self, world: &crate::World, class: ClassSnapshot) -> Option<ResolvedCast> {
+        use crate::units::uu_cases::world_unit_in;
+        if class.handle == 0 {
+            return None;
+        }
+        let target = match (self.target, cc::target_kind(class.kind)) {
+            (CastTarget::Global, cc::EE_CALAMITY_TARGET_GLOBAL) => Destination::Global,
+            (CastTarget::Location(x, y), cc::EE_CALAMITY_TARGET_LOCATION) => {
+                let z = world.map()?.tile(x as u32 as i64, y as u32 as i64)?.height();
+                Destination::Location(Ge3DPoint::new(x as f32 + 0.5, y as f32 + 0.5, z))
+            }
+            (CastTarget::Unit(id), cc::EE_CALAMITY_TARGET_UNIT) => {
+                let unit = world_unit_in(world, id);
+                if unit == 0 {
+                    return None;
+                }
+                Destination::Unit(unit)
+            }
+            _ => return None,
+        };
+        let caster = world_unit_in(world, self.caster);
+        // Scenario and projectile casts can omit the caster, except for global casts.
+        if caster == 0 && (self.caster != u32::MAX || matches!(target, Destination::Global)) {
+            return None;
+        }
+        Some(ResolvedCast { class: class.handle, caster, player: self.player, target })
+    }
+
+    /// CALC records successful creation even if the subsequent Start failed.
+    /// Start emits its own CALT and CALS records before CALC.
+    pub fn execute(self, start: impl FnOnce(ResolvedCast)) -> bool {
+        Self::execute_from(|_| self, start)
+    }
+
+    /// Build projectile orders under the same borrow used to resolve IDs.
+    pub(crate) fn execute_from(order: impl FnOnce(&crate::World) -> Self, start: impl FnOnce(ResolvedCast)) -> bool {
+        let Some(env) = crate::world::game_hooks::environment() else { return false };
+        if !env.calamities.loaded() {
+            return false;
+        }
+        let (order, cast) = crate::scenario::world_views::read_world(|world| {
+            let order = order(world);
+            let cast = env.calamities.class(ClassKey::Index(order.class)).and_then(|class| order.resolve(world, class));
+            (order, cast)
+        });
+        let ok = cast.is_some();
+        if let Some(cast) = cast {
+            start(cast);
+        }
+        if crate::app::capture::ee_app_capture_active() {
+            let (kind, id, x, y) = match order.target {
+                CastTarget::Global => (0, 0, 0, 0),
+                CastTarget::Location(x, y) => (1, 0, x, y),
+                CastTarget::Unit(id) => (2, id, 0, 0),
+            };
+            super::capture_rec::ee_tech_capture_calamity(kind, order.class, order.caster, id, x, y, order.player, ok);
+        }
+        ok
+    }
+}
 
 /// World-owned index. Class data survives game resets until the database is
 /// unloaded. The game owns the media, and registers active instances only
@@ -157,6 +252,7 @@ impl Calamities {
     }
 }
 
+#[cfg(not(test))]
 pub(crate) fn class_snapshot(key: ClassKey) -> Option<ClassSnapshot> {
     crate::world::game_hooks::environment()?.calamities.class(key)
 }

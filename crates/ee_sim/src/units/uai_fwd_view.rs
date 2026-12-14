@@ -331,7 +331,22 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
     let (class, unit) = (ctx.mClass as usize as u64, ctx.mUnit as usize as u64);
     Some(match code {
         crate::units::actions::EE_UNITS_ACT_PLACE_TRACK_DECAL => {
-            (crate::host::game().ee_gamecpp_fx_place_track_decal)(p(unit));
+            use crate::world::effects::{effects, EffectPlace, EffectRequest};
+            if let Some(request) = crate::units::rec::with_unit_class(unit, |u, c| {
+                let t = &u.physical_model.location;
+                EffectRequest {
+                    graphic_effect: c.links.mBloodStainEffect.raw() as u64,
+                    place: EffectPlace::TrackDecal {
+                        at: ee_base::math::types::Ge3DPoint { x: t.x(), y: t.y(), z: t.z() },
+                        unit_type: c.fields.mUnitType,
+                        heading: [t.m[0][0], t.m[1][0]],
+                    },
+                }
+            })
+            .filter(|r| r.graphic_effect != 0)
+            {
+                effects().create(&request);
+            }
             0
         }
         crate::units::update::EE_UNITS_UPD_SAVED_GROUPS_RESET => {

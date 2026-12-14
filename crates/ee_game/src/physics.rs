@@ -174,7 +174,6 @@ mod answers {
     use super::{lists, object, EePhysCpp, P};
     use crate::gamecpp as gc;
     use ee_base::ts;
-    use std::ffi::c_void;
 
     pub fn ee_physcpp(op: EePhysCpp, p: usize, a: &[i64; 6]) -> i64 {
         use EePhysCpp as O;
@@ -332,15 +331,21 @@ fn unit_call(what: i32, unit: P, a: i64, b: i64) -> i64 {
 }
 
 /// `gWorld.mScenarioManager`'s `ShowDialogMessage` (`EE_SCENARIO_MN_*`)
-fn scenario_manager_op(op: u32) {
+pub(crate) fn scenario_manager_op(op: u32) {
     let m = crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void;
-    sys::ee_scenario_en_manager(m, op)
+    #[cfg(test)]
+    sys::ee_scenario_en_manager(m, op);
+    #[cfg(not(test))]
+    sys::ee_scenario_en_manager::<crate::gamecpp::scenario_host::Game>(m, op);
 }
 
 /// `gWorld.mScenarioManager`'s round method `op` over two numbers (`ReplaceUnit(old, new)`)
 fn scenario_manager_round(op: u32, a: i32, b: i32) {
     let m = crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void;
-    sys::ee_scenario_en_round(m, op, std::ptr::null(), a, b)
+    #[cfg(test)]
+    sys::ee_scenario_en_round(m, op, std::ptr::null(), a, b);
+    #[cfg(not(test))]
+    sys::ee_scenario_en_round::<crate::gamecpp::scenario_host::Game>(m, op, std::ptr::null(), a, b);
 }
 
 /// `EEComplexUnit::Step`: the unit's AI step unless it is disabled, then its class's `Update(unit)`.
@@ -1327,17 +1332,23 @@ fn tick(p: P) {
     // The log can open on this tick. Sample its state after advancing it.
     let ai_time = get!(r, mGameTime) as u32;
     crate::game_log::ee_game_log_tick(ai_time);
+    #[cfg(not(test))]
     if let Some((tick, hash)) = ee_sim::ai::next_game::schedule::Tick::begin(ai_time, crate::game_log::ee_game_log_on())
     {
         if let Some(sample) = hash {
             let physics = object(p);
             sample.write(physics.random.seed, physics.members.mInputMessagesProcessed);
         }
-        let scripts = ee_sim::ai::next_game::ScriptInputs {
-            game_seed: crate::screens::ui_objects::ui().map(|ui| ui.seed()),
-            catalog: crate::cp_engine::ais(),
-        };
-        tick.update(scripts);
+        let scripts = ee_sim::ai::next_game::ScriptInputs::new::<crate::ai_host::Commands>(
+            crate::screens::ui_objects::ui().map(|ui| ui.seed()),
+            crate::cp_engine::ais(),
+        );
+        if let Some(turn) = tick.prepare(scripts) {
+            if let Some((player, path)) = turn.civilization_file() {
+                crate::screens::civ_whole_ffi::apply_civilization_file(path, player as usize);
+            }
+            turn.finish();
+        }
     }
     let mut result = 0;
     if (view(|w| w.in_cinematic()) as i64) == 0 {
@@ -1347,7 +1358,7 @@ fn tick(p: P) {
     {
         let manager = scenario_id();
         let difficulty = crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel);
-        ee_sim::scenario::entry::update_manager(manager, difficulty);
+        ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(manager, difficulty);
     }
     let mut new_result =
         if (view(|w| w.in_cinematic()) as i64) != 0 { 0 } else { with_scenario(|s| s.mGameResult) as i64 };

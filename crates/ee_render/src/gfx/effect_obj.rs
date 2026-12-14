@@ -235,6 +235,11 @@ pub struct EeGfxEffectAnswers3D {
     pub emitter_sound: fn(context: *mut c_void, location: *const Ge3DPoint, first: bool),
 }
 
+pub struct EffectVisibility {
+    pub blood: bool,
+    pub battlefield: bool,
+}
+
 /// The 2D kinds' answers the C++ gives (`EeGfxEffect2DHost`'s entries of the same names).
 pub struct EeGfxEffectAnswers2D {
     pub confirm_goal: fn(
@@ -244,7 +249,7 @@ pub struct EeGfxEffectAnswers2D {
         tile_y: i32,
     ) -> crate::gfx::effect_confirm::EeGfxConfirmGoal,
     pub animation_sound: fn(context: *mut c_void, location: Ge3DPoint, frame: u32, changed: bool, part0: bool),
-    pub draw_blood: fn(context: *mut c_void) -> bool,
+    pub effect_visibility: fn() -> EffectVisibility,
     pub tile_blocked: fn(context: *mut c_void, x: i32, y: i32) -> bool,
     pub area_effect: fn(context: *mut c_void, kind: i32, x: f32, y: f32, player: u32) -> bool,
     pub area_effects: fn(context: *mut c_void) -> i32,
@@ -1452,27 +1457,7 @@ fn a_tracer_impact(context: *mut c_void, point: Ge3DPoint) -> i32 {
     place(linked(e, 0), at)
 }
 
-/// The battlefield decals' placement over the manager's list (`EEE2DBattlefieldAmbient.cpp`'s helpers, ee_gfx
-/// effect_placement.rs): shell holes around a point (`EEPlaceImpactDecal`).
-///
-/// # Safety
-/// `graphic_effect` is a live graphic effect; the game's manager is live.
-pub unsafe fn ee_gfx_effects_decal_impact(graphic_effect: u64, at: Ge3DPoint) {
-    let host = decal_host();
-    crate::gfx::effect_placement::ee_gfx_decal_impact(&host, graphic_effect as *mut c_void, &at)
-}
-
-/// The unit's track decal at `at` (`EEPlaceTrackDecal`: `kind` the giraffe's or horse's offset, the heading's
-/// `m00`, `m10`).
-///
-/// # Safety
-/// As [`ee_gfx_effects_decal_impact`].
-pub unsafe fn ee_gfx_effects_decal_track(graphic_effect: u64, at: Ge3DPoint, kind: u32, m00: f32, m10: f32) {
-    let host = decal_host();
-    crate::gfx::effect_placement::ee_gfx_decal_track(&host, graphic_effect as *mut c_void, &at, kind, m00, m10)
-}
-
-fn decal_host() -> crate::gfx::effect_placement::EeGfxDecalHost {
+pub(crate) fn decal_host() -> crate::gfx::effect_placement::EeGfxDecalHost {
     use crate::gfx::effect_placement::{EeGfxDecalEffect, EeGfxDecalHost};
     fn effect(_: *mut c_void, g: *mut c_void) -> EeGfxDecalEffect {
         let ge = GraphicEffect(g as usize);
@@ -1701,7 +1686,7 @@ fn host2d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64, is_confirm
         object_media: a_media,
         weapon_point: a_weapon_point,
         animation_sound: c.animation_sound,
-        draw_blood: c.draw_blood,
+        draw_blood: |_| (world().answers2d.effect_visibility)().blood,
         tile_blocked: c.tile_blocked,
         wind: a_wind,
         create_parts: a_create_parts,
@@ -2053,7 +2038,7 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
         EeGfxModel::loaded(Gobj(self.queued.graphic_object as usize).shared_model())
     }
     fn draw_blood(&mut self) -> bool {
-        (world().answers2d.draw_blood)(std::ptr::null_mut())
+        (world().answers2d.effect_visibility)().blood
     }
     fn part_count(&mut self) -> u32 {
         self.queued.parts.len() as u32

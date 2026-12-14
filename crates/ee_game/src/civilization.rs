@@ -137,6 +137,17 @@ pub(crate) fn buy_for_player(player: u64, upgrade: u32) {
     buy(player, upgrade, None, Some(allow_custom()));
 }
 
+/// Refresh the editor player's purchased upgrades after the class reset.
+/// Snapshot before applying effects, which can access the player again.
+#[cfg(not(test))]
+pub(crate) fn refresh_purchased(player: u64) {
+    if let Some((target, items)) =
+        with_player_civ(player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
+    {
+        ee_gamecpp_civ_add_upgrades(player, &items, target, false);
+    }
+}
+
 /// The caller snapshots upgrades before this loop, including for staged players.
 pub fn ee_gamecpp_civ_add_upgrades(player: u64, items: &[u32], target: i32, charge: bool) {
     for &upgrade in items {

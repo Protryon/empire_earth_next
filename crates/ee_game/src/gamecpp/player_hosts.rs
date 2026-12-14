@@ -98,8 +98,7 @@ mod game {
 /// Player services including messages, civilization files, and share bonuses.
 #[cfg(not(test))]
 pub(crate) mod hosts {
-    use crate::gamecpp::{pa, records, P};
-    use ee_base::math::types::GeTransformation;
+    use crate::gamecpp::{records, P};
     use ee_sim::units::player::with_player;
     use ee_sim::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_UPDATE_JIT};
     use ee_sim::units::player_split::*;
@@ -128,17 +127,7 @@ pub(crate) mod hosts {
     /// EEWorld::ApplyShareBonus (`remove` false) and RemoveShareBonus over every player's records (ee_units
     /// player_units.rs; was EEPlayer.cpp's EEPlayerShareBonus).
     pub fn share_bonus(remove: bool) {
-        let n = crate::gamecpp::map::num_players() as usize;
-        if n == 0 {
-            return;
-        }
-        let e = ee_data::tables::ee_data_world_entry(
-            ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32,
-        );
-        let limit = records::g_rts().mPlayerPopulationLimit;
-        crate::sim_world::with_world_mut(|world| {
-            ee_sim::units::player_units::apply_share_bonus(world, n, remove, e.mFloatValue, e.mFloatValue2, limit);
-        });
+        ee_sim::units::player_units::share_bonus(remove);
     }
 
     // ---- the player's host (ee_units player.rs: the economy, the units, the compound operations)
@@ -193,25 +182,4 @@ pub(crate) mod hosts {
         0
     }
 
-    /// Preserve the orientation when a unit is moved out of a building footprint.
-    pub fn move_unit_to(unit: P, point: [f32; 3]) {
-        let mut t = GeTransformation::default();
-        crate::gamecpp::gameops_direct::cx_location(unit, &[pa(&mut t as *mut GeTransformation as P)], &[]);
-        for (row, value) in t.m.iter_mut().zip(point) {
-            row[3] = value;
-        }
-        let at = pa(&t as *const GeTransformation as P);
-        crate::gamecpp::gameops_direct::cx_set_transformation(unit, &[at, 1], &[]);
-    }
-
-    // ---- the computer player's and the herds' hosts (ee_sim cp)
-
-    pub fn player_chat_result(title: &[u8], line: &[u8]) {
-        let time = crate::gamecpp::wstr::chat_time().wrapping_mul(2);
-        crate::gamecpp::wstr::add_chat_line([1.0, 1.0, 1.0], title, line, time, 0);
-    }
-
-    pub fn apply_computer_civilization(player: u64, file: &[u8]) {
-        crate::screens::civ_whole_ffi::apply_civilization_file(file, player as P);
-    }
 }

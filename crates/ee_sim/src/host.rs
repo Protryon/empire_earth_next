@@ -8,52 +8,15 @@
 
 #![allow(clippy::type_complexity)]
 
-use std::ffi::{c_void, CStr};
 use std::sync::OnceLock;
-
-use ee_base::math::types::Ge3DPoint;
 
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
     pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRequest) -> i32,
-    /// The game executes the same message records as a human player.
-    pub ee_ai_execute: fn(&crate::ai::units_command::Message, u8),
-    #[cfg(not(test))]
-    pub apply_computer_civilization: fn(u64, &[u8]),
-    pub ee_scenariocpp_host_world: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_world_y: fn(crate::scenario::entry::EeScenarioYCtx<'_>, u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_world_create: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_world_atom: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_round_op: fn(u32, i64, i64, f32, Option<&crate::scenario::elements::EESMDialogMessage>) -> i64,
-    pub ee_scenariocpp_text_op: fn(u64, u32, i32, &CStr, &CStr, &mut Vec<u8>) -> bool,
-    pub scenario_capture_physics: fn(crate::scenario::sm_capture::CapturePhysics) -> u32,
-    pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
-    pub ee_gamecpp_civ_add_upgrades: fn(u64, &[u32], i32, bool),
-    /// The decals (gamecpp effect_host.rs), the map's sight (map_more.rs)
-    pub ee_gamecpp_fx_place_impact_decal: fn(*mut c_void, *const Ge3DPoint),
-    pub ee_gamecpp_fx_place_track_decal: fn(*mut c_void),
-    pub ee_gamecpp_mx_sight: fn(*mut c_void, *mut c_void, f32, f32, f32, bool, bool),
-    pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
-    /// A player's pending unit (rts units.rs), the physics' unit
-    pub ee_ge_pm_set_model: fn(
-        &mut Option<crate::geom::model_handle::ModelHandle>,
-        Option<crate::geom::model_handle::ModelHandle>,
-    ) -> crate::geom::collision::CollisionModelId,
-    pub player_chat_result: fn(&[u8], &[u8]),
-    pub execute_player_message: fn(usize),
-    pub move_unit_to: fn(usize, [f32; 3]),
-    pub remove_share_bonus: fn(),
-    pub ee_screens_cb_set_blinking: fn(bool) -> i32,
-    pub ee_screens_ui_in_scenario_editor: fn() -> bool,
-    pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
-    pub editor_unit_under_mouse: fn() -> i32,
-    pub insurance_notice: fn(u64, &[u8]),
-    pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
+    pub ee_units_g_calamity_create: fn(crate::tech::calamity_record::ResolvedCast),
+    pub apply_unit_action: fn(crate::units::uu_body::UnitAction),
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
-    pub world_line: fn() -> ee_base::math::types::Ge3DLine,
-    pub ee_units_uc_host: fn(crate::units::uc_class::UnitClassRequest<'_>) -> i64,
-    pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),
 }
 
 static HOST: OnceLock<&'static GameHost> = OnceLock::new();

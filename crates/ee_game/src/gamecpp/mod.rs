@@ -54,7 +54,6 @@ pub mod calamity_hosts;
 pub mod effect_host;
 pub mod map;
 pub mod minimap;
-pub mod pm_host;
 pub mod tile;
 //
 //
@@ -108,6 +107,7 @@ pub(crate) mod rmap_host;
 /// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod scenario_host;
+pub(crate) mod scenario_text;
 #[cfg(not(test))]
 pub(crate) mod scenario_world;
 pub mod utilities;
@@ -133,7 +133,6 @@ pub mod ro_misc;
 pub mod ro_models;
 pub mod ro_raster;
 pub mod unit_gfx;
-pub mod unit_map;
 pub mod unit_media;
 //
 //
@@ -882,6 +881,7 @@ pub(crate) fn viewport_set_view_rect(rect: &ee_base::math::types::GeRectangle) {
     let vp =
         records::at_head_mut::<ee_render::geval::viewport::GeViewport>(global_objects::gViewport.as_mut_ptr() as P, 0);
     ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(vp, rect);
+    rast::publish_projection(vp);
 }
 
 pub(crate) enum ColorTarget {

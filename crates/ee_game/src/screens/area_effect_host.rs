@@ -62,7 +62,6 @@ pub(crate) fn host<C: Cpp + ?Sized>(
         EeAreaEffectOp::TargetMaxHitPoints => r.value = c.aeh_max_hit_points(t),
         EeAreaEffectOp::InCinematic => r.ok = c.aeh_in_cinematic(),
         EeAreaEffectOp::TargetSetHitPoints => c.aeh_set_hit_points(t, call.a),
-        EeAreaEffectOp::TargetCloak => c.aeh_cloak(t),
         EeAreaEffectOp::OwnerScale => {
             let owner = owner(c, effect);
             r.ok = owner != 0;

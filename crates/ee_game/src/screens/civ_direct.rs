@@ -273,11 +273,6 @@ pub(crate) fn aes_unit_id(unit: usize) -> u64 {
     with_unit(unit, 0, |u| u.id() as u64)
 }
 
-/// `unit->GetPlayer()->mPlayerID`.
-pub(crate) fn ae_unit_player_id(unit: usize) -> i32 {
-    with_unit(unit, 0, |u| u.player().map_or(0, |p| p.id() as i32))
-}
-
 // ---- the area effects' own members (their record, `EeAreaEffectFields`; player/tech lane, round 5)
 
 /// `effect->mUnit`.
@@ -288,11 +283,6 @@ pub(crate) fn aeh_owner(effect: usize) -> usize {
 /// `effect->mTemplate`.
 pub(crate) fn ae_template(effect: usize) -> usize {
     area_records().effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
-}
-
-/// `effect->mTemplate->mRadius`.
-pub(crate) fn aem_effect_radius(effect: usize) -> f32 {
-    area_records().templates.read(ae_template(effect), |template| template.fields.mRadius)
 }
 
 /// `effect->mTemplate->mKind`.

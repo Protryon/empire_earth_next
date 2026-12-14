@@ -135,7 +135,6 @@ pub const EE_UNITS_PLAYER_REST_REMOVING_UNIT: u32 = 18;
 pub const EE_UNITS_PLAYER_REST_SET_GAME_RESULT: u32 = 19;
 pub const EE_UNITS_PLAYER_REST_ADOPT_TOWN_PATROL: u32 = 20;
 pub const EE_UNITS_PLAYER_REST_CLEAR_FOOTPRINT: u32 = 21;
-pub const EE_UNITS_PLAYER_REST_RELOAD_TECH_TREE: u32 = 22;
 /// `CheckButtonsPreloaded(class)` (b 1) and `LoadUnitClassMedia(class)` (b 0): a media warning
 pub const EE_UNITS_PLAYER_REST_MEDIA_CHECK: u32 = 23;
 pub const EE_UNITS_PLAYER_REST_KILL_HERD_UNITS: u32 = 24;
@@ -576,24 +575,49 @@ pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, p: u64, building: u64) {
     }
 }
 
-/// `ReloadTechTree(flag)`: the tree saved into a memory file, made again from the database's with the upgrades,
-/// loaded back within its epoch range (its research applied unless `flag`), and the unit media its nodes had loaded
-/// unloaded.
-pub fn reload_tech_tree<H: RestHost + ?Sized>(h: &mut H, p: u64, flag: bool) {
-    let (start, end) = h.epoch_range(p);
-    let mut file = ee_base::fs::spec::EeFsMemFileObj::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
-    let media = h.loaded_media_classes(p);
-    h.body(EE_UNITS_PLAYER_BODY_TECH_SAVE, p, std::ptr::from_mut(&mut file) as u64, 0, 0);
-    h.body(EE_UNITS_PLAYER_BODY_SHARE_REMOVE, p, 0, 0, 0);
-    h.reset_tech_tree(p);
-    h.refresh_upgrades(p);
-    file.state_mut().set_position(0, 0);
-    if h.body(EE_UNITS_PLAYER_BODY_TECH_LOAD, p, std::ptr::from_mut(&mut file) as u64, 0, 0) == 0 {
-        h.body(EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE, p, 0, start as i64, end as i64);
-        h.body(EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED, p, 0, i64::from(!flag), 0);
+/// The editor refreshes a player's classes, applies purchased civilization
+/// effects through the game and then restores research and media. No player
+/// borrow spans the application of those effects.
+#[must_use = "restore the saved technology tree after applying civilization effects"]
+pub struct TechTreeReload {
+    player: u64,
+    epoch_range: (i32, i32),
+    file: ee_base::fs::spec::EeFsMemFileObj,
+    media: Vec<i32>,
+}
+
+impl TechTreeReload {
+    #[cfg(not(test))]
+    pub fn prepare(player: u64) -> Self {
+        Self::save_and_reset(&mut game::Game, player)
     }
-    for class in media {
-        h.body(EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA, p, 0, class as i64, 0);
+
+    #[cfg(not(test))]
+    pub fn restore(self, skip_research: bool) {
+        self.restore_with(&mut game::Game, skip_research);
+    }
+
+    fn save_and_reset<H: RestHost + ?Sized>(h: &mut H, p: u64) -> Self {
+        let (start, end) = h.epoch_range(p);
+        let mut file = ee_base::fs::spec::EeFsMemFileObj::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
+        let media = h.loaded_media_classes(p);
+        h.body(EE_UNITS_PLAYER_BODY_TECH_SAVE, p, std::ptr::from_mut(&mut file) as u64, 0, 0);
+        h.body(EE_UNITS_PLAYER_BODY_SHARE_REMOVE, p, 0, 0, 0);
+        h.reset_tech_tree(p);
+        h.refresh_upgrades(p);
+        Self { player: p, epoch_range: (start, end), file, media }
+    }
+
+    fn restore_with<H: RestHost + ?Sized>(self, h: &mut H, skip_research: bool) {
+        let Self { player: p, epoch_range: (start, end), mut file, media } = self;
+        file.state_mut().set_position(0, 0);
+        if h.body(EE_UNITS_PLAYER_BODY_TECH_LOAD, p, std::ptr::from_mut(&mut file) as u64, 0, 0) == 0 {
+            h.body(EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE, p, 0, start as i64, end as i64);
+            h.body(EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED, p, 0, i64::from(!skip_research), 0);
+        }
+        for class in media {
+            h.body(EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA, p, 0, class as i64, 0);
+        }
     }
 }
 
@@ -807,7 +831,6 @@ pub fn run<H: RestHost + ?Sized>(h: &mut H, p: u64, what: u32, a: u64, b: i64, c
         EE_UNITS_PLAYER_REST_SET_GAME_RESULT => set_game_result(h, p, b as i32),
         EE_UNITS_PLAYER_REST_ADOPT_TOWN_PATROL => return i64::from(adopt_town_patrol(h, p, a)),
         EE_UNITS_PLAYER_REST_CLEAR_FOOTPRINT => clear_footprint(h, p, a),
-        EE_UNITS_PLAYER_REST_RELOAD_TECH_TREE => reload_tech_tree(h, p, b != 0),
         EE_UNITS_PLAYER_REST_MEDIA_CHECK => media_check(h, p, a as i32, b != 0),
         EE_UNITS_PLAYER_REST_KILL_HERD_UNITS => kill_herd_units(h, p, a, b != 0),
         EE_UNITS_PLAYER_REST_ADD_TO_REPATROL => add_to_repatrol(h, p, a),
@@ -882,7 +905,12 @@ pub mod game {
             crate::units::rec::complex_handle(u)
         }
         fn move_unit_to(&mut self, unit: u64, point: [f32; 3]) {
-            (crate::host::game().move_unit_to)(unit as usize, point);
+            // Keep the original orientation. Release the read before tile updates.
+            let mut matrix = crate::units::host_fwd::unit_transform(unit);
+            for (row, value) in matrix.iter_mut().zip(point) {
+                row[3] = value;
+            }
+            crate::units::u12a_small::game::set_transformation_of(unit, &matrix, true);
         }
         fn mesh_height(&mut self, x: f32, y: f32) -> f32 {
             crate::terrain::ground::mesh_z(x, y)
@@ -942,7 +970,8 @@ pub mod game {
             crate::units::host_fwd::player_id_of(p)
         }
         fn chat_result(&mut self, title: &[u8], line: &[u8]) {
-            (crate::host::game().player_chat_result)(title, line);
+            let message = crate::world::ui_posts::ChatMessage::announcement([1.0; 3], title, line);
+            crate::world::game_hooks::shared().ui.post_chat(message);
         }
         fn media_count(&mut self, upgrade: u64) -> Option<(String, i32)> {
             crate::world::unit_class_upgrade::with_upgrade_class(upgrade, |up, class| {
@@ -966,7 +995,7 @@ pub mod game {
             .unwrap_or_default()
         }
         fn refresh_upgrades(&mut self, p: u64) {
-            crate::units::group_host::selection_call(p, 10, (0, 0), &[], (false, false));
+            crate::units::selection::refresh_upgrades(&mut crate::units::group_host::GameGroups, p);
         }
     }
 

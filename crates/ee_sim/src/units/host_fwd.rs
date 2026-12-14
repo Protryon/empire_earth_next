@@ -48,24 +48,8 @@ pub(crate) fn with_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) 
 
 pub(super) use crate::units::rec::with_world_unit;
 
-/// Resolves `unit` once by handle and runs `f` with `(&World, &Unit, Option<&UnitClass>)`.
-pub(crate) fn with_unit_and_class<R>(
-    unit: u64,
-    f: impl FnOnce(&crate::world::World, &crate::world::Unit, Option<&crate::world::UnitClass>) -> R,
-) -> Option<R> {
-    with_world_unit(unit, |w, u| f(w, u, u.unit.mUnitClass.and_then(|cid| w.class(cid))))
-}
-
-/// Runs `f` on `unit`'s complex unit (`mComplexUnit`).
-pub(crate) fn with_complex_unit<R>(unit: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
-    crate::units::rec::with_units(|units| {
-        let u = units.get_by_handle(unit)?;
-        let cid = u.unit.mComplexUnit?;
-        units.get(cid).map(f)
-    })
-}
-
 pub(crate) use crate::units::rec::with_class_ref as with_class;
+pub(crate) use crate::units::rec::{with_complex_unit, with_unit_and_class};
 
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class`, if present.
 pub(crate) fn class_fields_opt(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassFields> {
@@ -706,7 +690,7 @@ pub(in crate::units) fn cu(
         };
         // Run outside `with_unit_mut` because dereferencing the old model may destroy it and remove its
         // collision entry from `World::collision_mut()`.
-        let collision_id = (crate::host::game().ee_ge_pm_set_model)(&mut cur, model);
+        let collision_id = crate::world::game_hooks::shared().models.set_placed_model(&mut cur, model);
         with_unit_mut(unit, |u| {
             u.physical_model.model = cur;
             u.physical_model.collision_model = collision_id;
@@ -777,7 +761,7 @@ pub(in crate::units) fn cu(
         }
         EE_UNITS_CU_AFFECTING_REMOVED_FROM => {
             let e = crate::world::game_hooks::area_records().fields(affecting_item(b as usize).raw());
-            if crate::tech::area_effect::restores_cloak(&e) {
+            if crate::tech::area_effect::affects_cloak(&e) {
                 restore_cloak(unit);
             }
             0
@@ -1546,7 +1530,7 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
         crate::units::sight_host::EE_UNITS_SIGHT_WONDER | crate::units::sight_host::EE_UNITS_SIGHT_WONDER_OFF => {
             let radius = f32::from_bits(world_float(W::kWorldWonderSightRadius as u32, false) as u32);
             let add = op == crate::units::sight_host::EE_UNITS_SIGHT_WONDER;
-            (crate::host::game().ee_gamecpp_mx_sight)(p(world_map()), p(a), f[0], f[1], radius, false, add);
+            crate::units::tile_sight_host::sight_near(a, [f[0], f[1]], radius, false, add);
             0
         }
         // the mesh's ReferenceTile / DereferenceTile of the tile (c, d)
@@ -1738,7 +1722,7 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     Some(match op {
         EE_UNITS_DM_RESTORABLE => {
             if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
-                (crate::host::game().ee_gamecpp_state_doppelganger_push)(d);
+                crate::world::game_hooks::shared().restorables.push(crate::world::restore::Restorable::Doppelganger(d));
             }
             0
         }
@@ -2440,7 +2424,9 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
             }
             0
         }
-        crate::units::uu_world_ops::UW_UNIT_UNDER_MOUSE => (crate::host::game().editor_unit_under_mouse)() as u64,
+        crate::units::uu_world_ops::UW_UNIT_UNDER_MOUSE => {
+            crate::world::game_hooks::shared().editor.unit_under_mouse() as u64
+        }
         26 => {
             let removed = crate::units::rec::with_tile_mut(a, |t| t.remove_unit_raw(b)).unwrap_or(false);
             if removed && b != 0 {

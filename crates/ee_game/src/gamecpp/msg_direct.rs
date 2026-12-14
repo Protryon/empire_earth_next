@@ -49,7 +49,9 @@ pub(crate) fn ui_close_form() {
 
 /// `gUserInterface->UpdateJITManufacturing()` (0x416).
 pub(crate) fn ui_update_jit() {
-    post(0x416, 0, 0);
+    if let Some(ui) = crate::screens::ui_objects::ui() {
+        ui.posts.update_jit();
+    }
 }
 
 /// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, 1, NULL, NULL, true)` (EEUserInterface.cpp's shim).
@@ -92,7 +94,7 @@ pub(crate) fn main_form_set_ui_state(state: i64) {
 
 /// Reset the panel only if the command group is still current.
 pub(crate) fn main_group_reset(group: P) {
-    crate::screens::main_form_fields::with_group(group, |g| g.fields.mReset = true);
+    crate::screens::main_form_fields::with_group(group, |g| g.fields.mReset.set(true));
 }
 
 /// `gEEGameUI.mShowCommands(group, the group's shown unit)` (now direct to Rust `ee_screens_mg_show_commands`).

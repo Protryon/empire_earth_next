@@ -323,6 +323,20 @@ impl ScenarioStore {
         Some(self.elements.insert(elem))
     }
 
+    /// AddV134Effect snapshots the source at queue time. No game callback is
+    /// involved, so the flag check, allocation and append share one borrow.
+    pub fn add_pending_copy(&mut self, manager: ScenarioManagerId, effect: Option<ScenarioElementId>) {
+        if self.manager(manager).expect("live manager").fields.mB234 {
+            return;
+        }
+        let mut copy = EESMEffect::new();
+        if let Some(source) = effect.and_then(|id| self.element(id)) {
+            copy.copy_from(source.as_effect().expect("pending source is an effect"));
+        }
+        let id = self.elements.insert(ScenarioElement::Effect(Box::new(copy)));
+        self.manager_mut(manager).unwrap().lists.list_mut(EE_SCENARIO_LIST_PENDING).push(id);
+    }
+
     /// Removes and destroys element `id` (and for a trigger, removes its condition/effect entries).
     pub fn remove_element(&mut self, id: ScenarioElementId) {
         let Some(mut elem) = self.elements.remove(id) else {

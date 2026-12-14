@@ -1,7 +1,4 @@
-//! The physics models' host in the game. Game core round 27: the unit's, goals', class's and combat's calls are
-//! answered here over ee_sim's own bodies and records (EEPhysics.cpp's `ee_units_pm_host_*` C++ is gone); the map's,
-//! the terrain mesh's, the effects' and the carrier's tag points are ee_game's (`ee_units_pm_host_*` in ee_game
-//! pm_host.rs: ee_sim reaches no render code). Absent from a test binary.
+//! The physics models' host over simulation records and the effect manager.
 
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
@@ -27,6 +24,7 @@ use crate::units::uck_kinds::game::ee_units_uck_call as uck_call;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::unit_calls::game::ee_units_unit_call as unit_call;
 use crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY;
+use crate::world::effects::{effects, EffectPlace, EffectRequest};
 use crate::world::view::UnitView;
 
 /// The goal asks ([`goal_ask`]): the attack goal's cast and target, the heal goal's cast and target, the gather goal's
@@ -46,19 +44,20 @@ const ASK_YAW: i32 = 10;
 /// The goals' kinds (`kGoalGather`, `kGoalBuildRepair`)
 const GOAL_GATHER: u8 = 6;
 const GOAL_BUILD_REPAIR: u8 = 4;
-/// `ee_units_pm_host_effect`'s: the class's splash at the point, its death effect, the impact decal, the land ripple
-const EFFECT_SPLASH: i32 = 0;
-const EFFECT_DEATH: i32 = 1;
-const EFFECT_DECAL: i32 = 2;
-const EFFECT_RIPPLE: i32 = 3;
+const GRAPHIC_EFFECT_LAND_RIPPLE: u32 = 13;
 /// a gate's `mCommand->mType` that leaves it open
 const GATE_OPEN_COMMAND: u32 = 0x3a99;
 /// `kUnitCategoryGate`
 const CATEGORY_GATE: u64 = 0x19;
 
-/// An effect at the point (`EFFECT_*`).
-fn effect(which: i32, obj: u64, p: Ge3DPoint) {
-    (crate::host::game().ee_units_pm_host_effect)(which, obj, &[p.x, p.y, p.z])
+/// Snapshot the class link before calling into the renderer. Impact decals
+/// can immediately refresh another effect or create multiple new ones.
+pub(super) fn impact_decal(unit: u64, at: Ge3DPoint) {
+    if let Some(graphic_effect) =
+        with_unit_class(unit, |_, c| c.links.mShellHoleEffect.raw() as u64).filter(|&e| e != 0)
+    {
+        effects().create(&EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
+    }
 }
 
 /// A goal's kind (`mKind`; the goal is live).
@@ -774,16 +773,22 @@ impl PmHost for Game {
         io.z = crate::units::uu_ffi::seabed(1, obj, p);
     }
     fn splash(&mut self, obj: u64, p: Ge3DPoint) {
-        effect(EFFECT_SPLASH, obj, p)
+        let graphic_effect = with_unit_class(obj, |_, c| c.links.mSplashEffect.raw() as u64).unwrap_or_default();
+        effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at: p } });
     }
     fn death_effect(&mut self, obj: u64) {
-        effect(EFFECT_DEATH, obj, Ge3DPoint::default())
+        let graphic_effect = with_unit_class(obj, |_, c| c.links.mDeathEffect.raw() as u64).unwrap_or_default();
+        effects().create(&EffectRequest {
+            graphic_effect,
+            place: EffectPlace::Unit { unit: obj, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        });
     }
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint) {
-        effect(EFFECT_DECAL, obj, p)
+        impact_decal(obj, p)
     }
     fn land_ripple(&mut self, p: Ge3DPoint) {
-        effect(EFFECT_RIPPLE, 0, p)
+        let graphic_effect = effects().graphic_effect(GRAPHIC_EFFECT_LAND_RIPPLE);
+        effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at: p } });
     }
     fn carrier_tag_count(&mut self, carrier: u64) -> i32 {
         // the carrier's tag points of its animation (pm_air.rs's deck walk): their count, -1 without a list

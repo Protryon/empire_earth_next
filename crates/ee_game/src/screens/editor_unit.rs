@@ -6,6 +6,11 @@
 //!
 //! Build and Cancel can reenter the tab. Release the model lock before calling the host.
 
+use std::sync::{
+    atomic::{AtomicI32, Ordering},
+    Arc,
+};
+
 pub mod classes;
 pub mod status;
 
@@ -296,6 +301,8 @@ impl UnitRotation {
 /// The unit tab (`EESEUnit`).
 #[derive(Debug, Default)]
 pub struct UnitTab {
+    /// Shared directly with the simulation while this tab is attached.
+    pub(super) under_mouse: Arc<AtomicI32>,
     /// Owning form for model updates even while the active editor changes.
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) form: usize,
@@ -319,8 +326,6 @@ pub(crate) struct UnitState {
     pub type_mode: i32,
     pub sort_mode: i32,
     pub layer: i32,
-    /// the unit under the mouse while placing (-1: none)
-    pub under_mouse: i32,
     pub placing: bool,
     pub placing_wall: bool,
     pub placing_gate: bool,
@@ -379,8 +384,12 @@ impl UnitTab {
         self.model.lock().unit_state
     }
 
+    pub(crate) fn under_mouse(&self) -> i32 {
+        self.under_mouse.load(Ordering::Acquire)
+    }
+
     pub(crate) fn set_under_mouse(&self, id: i32) {
-        self.model.lock().unit_state.under_mouse = id;
+        self.under_mouse.store(id, Ordering::Release);
     }
 
     /// Create the placement tools while preserving the form's logical control slots.
@@ -392,6 +401,7 @@ impl UnitTab {
         model: crate::screens::editor_form::SharedEditorModel,
     ) -> UnitTab {
         let mut u = UnitTab { form, model, shell, ..UnitTab::default() };
+        u.set_under_mouse(-1);
         // The model owns the first seventeen logical slots, through the rotation arrow.
         // The two gestures retain their logical slots for the replay adapter.
         let view = h.unit_view();
@@ -399,8 +409,7 @@ impl UnitTab {
         {
             let mut model = u.model.lock();
             model.unit_start = Some(*index);
-            model.unit_state =
-                UnitState { under_mouse: -1, layer: 2, sort_mode: 3, type_mode: 6, ..Default::default() };
+            model.unit_state = UnitState { layer: 2, sort_mode: 3, type_mode: 6, ..Default::default() };
             model.unit_selection = Selection::new(*index + 17, view);
             model.unit_command = command;
         }
@@ -945,7 +954,7 @@ mod tests {
         assert_eq!(u.model.lock().unit_command.slot, Some(73));
         assert_eq!((u.get_layer(), u.get_sort_mode()), (1, 0));
         assert!(!u.model.lock().cargo.shown);
-        assert_eq!((u.state().layer, u.state().sort_mode, u.state().type_mode, u.state().under_mouse), (2, 3, 6, -1));
+        assert_eq!((u.state().layer, u.state().sort_mode, u.state().type_mode, u.under_mouse()), (2, 3, 6, -1));
     }
 
     #[test]
@@ -1201,13 +1210,13 @@ mod tests {
         r.buttons = EE_SCREENS_SEUN_MOUSE_L_PRESSED;
         r.log.clear();
         u.mouse_move(&mut r, 300.0, 200.0);
-        assert_eq!(u.state().under_mouse, 77);
+        assert_eq!(u.under_mouse(), 77);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_PLACE_UNIT), [[3, 0, 0, 0]]);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_LOCK), [[1, 0, 0, 0], [0, 0, 0, 0]]);
         r.buttons = EE_SCREENS_SEUN_MOUSE_R_RELEASED;
         u.mouse_move(&mut r, 300.0, 200.0);
         assert!(!u.state().placing);
-        assert_eq!(u.state().under_mouse, -1);
+        assert_eq!(u.under_mouse(), -1);
     }
 
     #[test]
@@ -1217,9 +1226,9 @@ mod tests {
         let mut r = Rec::default();
         let u = tab(&mut r);
         u.set_under_mouse(73);
-        assert_eq!(u.state().under_mouse, 73);
+        assert_eq!(u.under_mouse(), 73);
         u.leave(&mut r);
-        assert_eq!(u.state().under_mouse, -1);
+        assert_eq!(u.under_mouse(), -1);
     }
 
     #[test]

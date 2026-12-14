@@ -32,8 +32,7 @@ impl Mock {
 }
 
 impl CuHost for Mock {
-    fn service(&mut self, request: ComplexService<'_>) {
-        assert!(matches!(request, ComplexService::UpdateJit));
+    fn post_jit(&mut self) {
         self.jit_at = Some(self.log.len());
     }
 

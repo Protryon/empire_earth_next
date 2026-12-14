@@ -4,7 +4,6 @@
 
 use core::ffi::CStr;
 
-#[cfg(not(test))]
 use ee_base::fs::path_obj::FoundFile;
 use ee_base::ustring::EeUWideStringObj;
 use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
@@ -14,7 +13,6 @@ use ee_sim::units::rust_goal::{
     run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DUMP,
     EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
 };
-#[cfg(not(test))]
 use ee_sim::units::script::{read_script, ScriptFile, ScriptSource};
 
 use crate::gamecpp::records::{self as rec};
@@ -22,7 +20,6 @@ use crate::gamecpp::{wstr, P};
 
 /// `IDS_HAS_STARTED_CONSTRUCTING_WONDER` (ee/EEStringIDs.h).
 const IDS_HAS_STARTED_CONSTRUCTING_WONDER: i64 = 30478;
-#[cfg(not(test))]
 /// `kFileAccessRead` (lle/FSFile.h).
 const FILE_ACCESS_READ: u32 = 1;
 /// `keeucwTotal` (ee/EEUnitClassKinds.h).
@@ -35,10 +32,8 @@ mod sys {
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_targetable;
 }
 
-#[cfg(not(test))]
 #[derive(Default)]
 pub(super) struct UnitScript(Option<FoundFile>);
-#[cfg(not(test))]
 impl ScriptFile for UnitScript {
     fn find(&mut self, name: &[u8]) -> bool {
         self.0 = super::startup::with_data_path(|path| path.find_owned(name).ok()).flatten();
@@ -64,7 +59,6 @@ impl ScriptFile for UnitScript {
     }
 }
 
-#[cfg(not(test))]
 impl ScriptSource for UnitScript {
     fn read(&mut self, name: &[u8]) -> Option<Vec<u8>> {
         read_script(self, name)
@@ -172,22 +166,12 @@ fn _cstr_marker(_: &CStr) {}
 
 // ---- EEFOFindNewTargetNearOldTarget.cpp hosts
 
-/// The editor uses -1 when no unit is under the mouse.
-pub fn editor_unit_under_mouse() -> i32 {
-    #[cfg(not(test))]
-    {
-        use crate::screens::{editor_groups::TAB_UNITS, editor_groups_ffi::unit_tab};
-        unit_tab(TAB_UNITS as usize + 1).map_or(-1, |tab| tab.state().under_mouse)
-    }
-    #[cfg(test)]
-    0
-}
 
 // ---- EEComplexUnit.cpp hosts
 
 /// Execute immediately: conversion must grant the upgrade before copying the unit,
 /// and replanting posts to the local input stream in simulation order.
-pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction<'_>) {
+pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction) {
     use ee_sim::units::player_objects::with_player_civ_mut;
     use ee_sim::units::uu_body::UnitAction;
     match action {
@@ -198,15 +182,6 @@ pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction<'_>) {
                 civ.mAvailablePoints = civ.mMaxPoints;
             });
             crate::civilization::buy_for_player(player, upgrade);
-        }
-        UnitAction::Announce { player, message } => {
-            wstr::add_chat_line(
-                crate::gamecpp::pcolor(player as usize),
-                &crate::gamecpp::player_name(player as usize),
-                message,
-                wstr::chat_time().wrapping_mul(2),
-                0,
-            );
         }
         UnitAction::Replant { unit_id } => {
             let msg = crate::gamecpp::mrecord::new_record(

@@ -12,9 +12,37 @@ use crate::scenario::sm_capture::{
     self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapTriggerBefore, EeScenarioCapVersion,
 };
 
-struct Game;
+use crate::scenario::entry::ScenarioGame;
+use std::marker::PhantomData;
 
-impl CaptureWorld for Game {
+enum Physics {
+    Seed,
+    LastChecksum,
+    Checksum(u32),
+    RestoreChecksum(u32),
+}
+trait CaptureRead {
+    fn physics(query: Physics) -> i64;
+}
+struct Snapshot;
+impl CaptureRead for Snapshot {
+    fn physics(_: Physics) -> i64 {
+        unreachable!("serialized manager records do not sample live physics")
+    }
+}
+struct Live<G>(PhantomData<G>);
+impl<G: ScenarioGame> CaptureRead for Live<G> {
+    fn physics(query: Physics) -> i64 {
+        i64::from(match query {
+            Physics::Seed => G::seed(),
+            Physics::LastChecksum => G::last_checksum(),
+            Physics::Checksum(flags) => G::checksum(flags),
+            Physics::RestoreChecksum(saved) => G::restore_checksum(saved),
+        })
+    }
+}
+struct Game<T>(PhantomData<T>);
+impl<T: CaptureRead> CaptureWorld for Game<T> {
     fn session<R>(&mut self, f: impl FnOnce(&mut sm_capture::CaptureSession) -> R) -> R {
         crate::scenario::store::with_mut(|s| f(s.capture_mut()))
     }
@@ -54,12 +82,11 @@ impl CaptureWorld for Game {
     fn read(&mut self, op: u32, p: u64, a: i64, b: i64) -> i64 {
         use crate::scenario::{entry, world_views};
         use sm_capture::*;
-        let physics = crate::host::game().scenario_capture_physics;
         match op {
-            EE_SCENARIO_CAP_SEED => return physics(CapturePhysics::Seed) as i64,
-            EE_SCENARIO_CAP_LAST_SUM => return physics(CapturePhysics::LastChecksum) as i64,
-            EE_SCENARIO_CAP_SET_LAST_SUM => return physics(CapturePhysics::RestoreChecksum(a as u32)) as i64,
-            EE_SCENARIO_CAP_SUM => return physics(CapturePhysics::Checksum(a as u32)) as i64,
+            EE_SCENARIO_CAP_SEED => return T::physics(Physics::Seed),
+            EE_SCENARIO_CAP_LAST_SUM => return T::physics(Physics::LastChecksum),
+            EE_SCENARIO_CAP_SET_LAST_SUM => return T::physics(Physics::RestoreChecksum(a as u32)),
+            EE_SCENARIO_CAP_SUM => return T::physics(Physics::Checksum(a as u32)),
             EE_SCENARIO_CAP_UNIT => return entry::unit_by_id(a) as i64,
             EE_SCENARIO_CAP_FIRST_UNIT => return crate::world::game_hooks::world_units_first() as i64,
             EE_SCENARIO_CAP_BEHAVIORS => {
@@ -139,8 +166,8 @@ fn h(p: *const c_void) -> u64 {
 // thread, while the capture records.
 
 /// SMCE (`condition` an `EESMCondition*`).
-pub fn ee_scenario_cap_condition(condition: *const c_void, result: bool, seed: u32) {
-    sm_capture::condition(&mut Game, h(condition), result, seed);
+pub fn ee_scenario_cap_condition<G: ScenarioGame>(condition: *const c_void, result: bool, seed: u32) {
+    sm_capture::condition(&mut Game::<Live<G>>(PhantomData), h(condition), result, seed);
 }
 
 /// The trigger's state before its Evaluate (`trigger` an `EESMTrigger*`).
@@ -149,52 +176,85 @@ pub fn ee_scenario_cap_trigger_before(trigger: *const c_void) -> EeScenarioCapTr
 }
 
 /// SMTE.
-pub fn ee_scenario_cap_trigger(trigger: *const c_void, before: &EeScenarioCapTriggerBefore, time: f32, seed: u32) {
-    sm_capture::trigger(&mut Game, h(trigger), before, time, seed);
+pub fn ee_scenario_cap_trigger<G: ScenarioGame>(
+    trigger: *const c_void,
+    before: &EeScenarioCapTriggerBefore,
+    time: f32,
+    seed: u32,
+) {
+    sm_capture::trigger(&mut Game::<Live<G>>(PhantomData), h(trigger), before, time, seed);
 }
 
 /// SMOB's state before (`object` an `EESMObject*`).
-pub fn ee_scenario_cap_object_begin(object: *const c_void) -> EeScenarioCapObjectBefore {
-    sm_capture::object_begin(&mut Game, h(object))
+pub fn ee_scenario_cap_object_begin<G: ScenarioGame>(object: *const c_void) -> EeScenarioCapObjectBefore {
+    sm_capture::object_begin(&mut Game::<Live<G>>(PhantomData), h(object))
 }
 
 /// SMOB.
-pub fn ee_scenario_cap_object_end(
+pub fn ee_scenario_cap_object_end<G: ScenarioGame>(
     object: *const c_void,
     include_dead: bool,
     result: bool,
     before: &EeScenarioCapObjectBefore,
 ) {
-    sm_capture::object_end(&mut Game, h(object), include_dead, result, before);
+    sm_capture::object_end(&mut Game::<Live<G>>(PhantomData), h(object), include_dead, result, before);
 }
 
 /// SMCP. The caller owns the optional list throughout capture.
-pub fn ee_scenario_cap_players(kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
-    sm_capture::players(&mut Game, kind, single, result, players, seed);
+pub fn ee_scenario_cap_players<G: ScenarioGame>(
+    kind: i32,
+    single: bool,
+    result: i32,
+    players: Option<&[i32]>,
+    seed: u32,
+) {
+    sm_capture::players(&mut Game::<Live<G>>(PhantomData), kind, single, result, players, seed);
 }
 
 /// SMAR (`area` an `EESMArea*`).
-pub fn ee_scenario_cap_area(area: *const c_void, kind: i32, a: i32, b: i32, x: i32, y: i32, hash: u64) {
-    sm_capture::area(&mut Game, h(area), kind as i32, a as i32, b as i32, x as i32, y as i32, hash);
+pub fn ee_scenario_cap_area<G: ScenarioGame>(
+    area: *const c_void,
+    kind: i32,
+    a: i32,
+    b: i32,
+    x: i32,
+    y: i32,
+    hash: u64,
+) {
+    sm_capture::area(
+        &mut Game::<Live<G>>(PhantomData),
+        h(area),
+        kind as i32,
+        a as i32,
+        b as i32,
+        x as i32,
+        y as i32,
+        hash,
+    );
 }
 
 /// SMEX and SMEW (`effect` an `EESMEffect*`; `version` the save version, major in the high 32 bits).
-pub fn ee_scenario_cap_effect(effect: *const c_void, cinematic: bool, seed: u32, version: EeScenarioCapVersion) {
-    sm_capture::effect(&mut Game, h(effect), cinematic, seed, version);
+pub fn ee_scenario_cap_effect<G: ScenarioGame>(
+    effect: *const c_void,
+    cinematic: bool,
+    seed: u32,
+    version: EeScenarioCapVersion,
+) {
+    sm_capture::effect(&mut Game::<Live<G>>(PhantomData), h(effect), cinematic, seed, version);
 }
 
 /// SMSV (`manager` the `EEScenarioManager*`).
 pub fn ee_scenario_cap_saved(manager: *const c_void, kind: i32, result: i32, version: EeScenarioCapVersion) {
-    sm_capture::saved(&mut Game, h(manager), kind as i32, result as i32, version);
+    sm_capture::saved(&mut Game::<Snapshot>(PhantomData), h(manager), kind as i32, result as i32, version);
 }
 
 /// SMUP (and every 120th round SMSV).
-pub fn ee_scenario_cap_update(manager: *const c_void, human: bool, version: EeScenarioCapVersion) {
-    sm_capture::update(&mut Game, h(manager), human, version);
+pub fn ee_scenario_cap_update<G: ScenarioGame>(manager: *const c_void, human: bool, version: EeScenarioCapVersion) {
+    sm_capture::update(&mut Game::<Live<G>>(PhantomData), h(manager), human, version);
 }
 
 /// SMPA.
-pub fn ee_scenario_cap_player_attribute(
+pub fn ee_scenario_cap_player_attribute<G: ScenarioGame>(
     player: i32,
     attribute: u32,
     mode: i32,
@@ -202,16 +262,16 @@ pub fn ee_scenario_cap_player_attribute(
     seed: u32,
     version: EeScenarioCapVersion,
 ) {
-    sm_capture::player_attribute(&mut Game, player, attribute, mode, amount, seed, version);
+    sm_capture::player_attribute(&mut Game::<Live<G>>(PhantomData), player, attribute, mode, amount, seed, version);
 }
 
 /// SMTK (the texts as byte slices).
-pub fn ee_scenario_cap_tokens(text: &[u8], result: &[u8], seed: u32) {
-    sm_capture::tokens(&mut Game, text, result, seed);
+pub fn ee_scenario_cap_tokens<G: ScenarioGame>(text: &[u8], result: &[u8], seed: u32) {
+    sm_capture::tokens(&mut Game::<Live<G>>(PhantomData), text, result, seed);
 }
 
 /// SMFP (`object` an `EESMObject*`).
-pub fn ee_scenario_cap_placement(
+pub fn ee_scenario_cap_placement<G: ScenarioGame>(
     object: *const c_void,
     unit_type: u32,
     random: bool,
@@ -220,13 +280,13 @@ pub fn ee_scenario_cap_placement(
     y: f32,
     seed: u32,
 ) {
-    sm_capture::placement(&mut Game, h(object), unit_type, random, result, x, y, seed);
+    sm_capture::placement(&mut Game::<Live<G>>(PhantomData), h(object), unit_type, random, result, x, y, seed);
 }
 
 /// SMCU (`args` seven `long`s; `unit` an `EEUnit*`, `player` an `EEPlayer*`, `upgrade` an `EEUnitClassUpgrade*`,
 /// each null for none).
 #[allow(clippy::too_many_arguments)]
-pub fn ee_scenario_cap_unit_change(
+pub fn ee_scenario_cap_unit_change<G: ScenarioGame>(
     kind: i32,
     args: &[i32; 7],
     unit: *const c_void,
@@ -235,5 +295,14 @@ pub fn ee_scenario_cap_unit_change(
     seed: u32,
     version: EeScenarioCapVersion,
 ) {
-    sm_capture::unit_change(&mut Game, kind, args, h(unit), h(player), h(upgrade), seed, version);
+    sm_capture::unit_change(
+        &mut Game::<Live<G>>(PhantomData),
+        kind,
+        args,
+        h(unit),
+        h(player),
+        h(upgrade),
+        seed,
+        version,
+    );
 }

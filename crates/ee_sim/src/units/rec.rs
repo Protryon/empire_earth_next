@@ -55,13 +55,22 @@ pub(crate) fn unit_handle(id: Option<crate::ids::UnitId>) -> u64 {
     with_units(|units| units.handle_of(id).unwrap_or(0))
 }
 
-/// Resolves `handle`'s `mComplexUnit` to its transitional `u64` handle (`0` when `None` or absent) in one arena lock.
+/// Runs `f` on `unit`'s complex unit (`mComplexUnit`).
+pub(crate) fn with_complex_unit<R>(unit: u64, f: impl FnOnce(&Unit) -> R) -> Option<R> {
+    with_units(|units| {
+        let u = units.get_by_handle(unit)?;
+        let cid = u.unit.mComplexUnit?;
+        units.get(cid).map(f)
+    })
+}
+
+/// Resolves `handle`'s `mComplexUnit` in one arena borrow.
 #[inline]
 pub(crate) fn complex_handle(handle: u64) -> u64 {
     if handle == 0 {
         return 0;
     }
-    with_units(|units| units.get_by_handle(handle).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit)))
+    with_complex_unit(handle, Unit::as_handle).unwrap_or(0)
 }
 
 /// Safe [`UnitView`] lookup for a live or dying unit handle via `w`'s [`Units`](crate::world::unit::Units) arena.
@@ -133,22 +142,19 @@ pub(crate) fn with_world_unit<R>(handle: u64, read: impl FnOnce(&crate::World, &
     crate::world::game_hooks::with_world(|w| unit_in(w, handle).map(|u| read(w, u)))
 }
 
-/// Runs `f` on the arena [`Unit`] for `handle` and the [`UnitClass`](crate::world::UnitClass) selected by `class_of`.
-/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
-#[inline]
-pub(crate) fn with_unit_class_by<R>(
-    handle: u64,
-    class_of: impl FnOnce(&Unit) -> Option<crate::ids::ClassId>,
-    f: impl FnOnce(&Unit, &crate::world::UnitClass) -> R,
+/// Resolves `unit` once by handle and runs `f` with `(&World, &Unit, Option<&UnitClass>)`.
+pub(crate) fn with_unit_and_class<R>(
+    unit: u64,
+    f: impl FnOnce(&crate::world::World, &Unit, Option<&crate::world::UnitClass>) -> R,
 ) -> Option<R> {
-    with_world_unit(handle, |w, u| Some(f(u, w.class(class_of(u)?)?)))?
+    with_world_unit(unit, |w, u| f(w, u, u.unit.mUnitClass.and_then(|cid| w.class(cid))))
 }
 
 /// Runs `f` on the arena [`Unit`] for `handle` and its `mUnitClass`.
 /// Never call any host function or `with_store` inside `f` (lock ordering invariant).
 #[inline]
 pub(crate) fn with_unit_class<R>(handle: u64, f: impl FnOnce(&Unit, &crate::world::UnitClass) -> R) -> Option<R> {
-    with_unit_class_by(handle, |u| u.unit.mUnitClass, f)
+    with_unit_and_class(handle, |_, u, class| class.map(|c| f(u, c)))?
 }
 
 /// Resolves an `Option<PlayerId>` to its transitional `u64` handle (`0` when `None` or absent) in `w`.

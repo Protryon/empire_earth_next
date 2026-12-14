@@ -1,4 +1,4 @@
-//! Game resources and presentation services used by unit classes.
+//! Startup database loading for unit classes.
 
 #[cfg(test)]
 use ee_sim::world::UnitClass;
@@ -12,65 +12,23 @@ fn object_records(bytes: &[u8]) -> Option<std::slice::ChunksExact<'_, u8>> {
     Some(records.get(..len)?.chunks_exact(size))
 }
 
-#[cfg(not(test))]
-fn load_objects() -> i64 {
+pub(super) fn load_objects() -> Result<(), u32> {
     let Ok(bytes) = super::db_text::compile_table(br"db\dbobjects.dat") else {
-        return 5710;
+        return Err(5710);
     };
     let Some(records) = object_records(&bytes) else {
-        return 5713;
+        return Err(5713);
     };
     ee_data::tables::ee_data_objects_clear();
     ee_data::tables::ee_data_objects_begin(records.len());
     for (i, record) in records.enumerate() {
         ee_data::tables::ee_data_objects_load(i, record);
     }
-    0
+    Ok(())
 }
 
 #[cfg(test)]
 use ee_sim::units::improvement::change_level_with_classes;
-#[cfg(not(test))]
-pub(crate) fn uc_host(request: ee_sim::units::uc_class::UnitClassRequest<'_>) -> i64 {
-    use ee_sim::units::uc_class::UnitClassRequest::*;
-    match request {
-        LoadObjects => load_objects(),
-        Script(name) => ee_sim::units::script::get_script(name, &mut super::unit_ai_host::UnitScript::default()) as i64,
-        EffectCovers { effect, player, unit, point: [x, y] } => {
-            i64::from(crate::screens::area_effect_ffi::ee_screens_ae_covers(effect, u64::from(player), unit, x, y))
-        }
-        InView(unit) => {
-            // Release the world borrow before accessing the renderer's model cache.
-            let (placed, built) = crate::gamecpp::records::with_unit(unit, |u| {
-                let pm = &u.physical_model;
-                let placed = ee_render::model_cache::PlacedModel {
-                    location: pm.location,
-                    model: pm.model,
-                    scale: pm.scale,
-                    frame: pm.frame,
-                };
-                (placed, pm.built_volumes)
-            });
-            let ortho = crate::gamecpp::render_object::orthographic();
-            let viewport = crate::gamecpp::rast::game_viewport_ref();
-            i64::from(match built {
-                Some(volumes) => {
-                    ee_render::ge::physical::volumes_visible(&placed.location, placed.scale, &volumes, viewport, ortho)
-                }
-                None => placed.visible(viewport, ortho).unwrap_or(false),
-            })
-        }
-        ResetGroupPanel => {
-            let form = crate::screens::ui_objects::main_game_form();
-            if !form.is_null() {
-                let main_group = crate::screens::main_form_fields::main_group_key(form as usize);
-                crate::gamecpp::msg_direct::main_group_reset(main_group);
-            }
-            0
-        }
-    }
-}
-
 #[cfg(test)]
 mod upgrade_level_tests {
     use super::*;
