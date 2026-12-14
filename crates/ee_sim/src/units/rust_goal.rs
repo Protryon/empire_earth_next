@@ -11,6 +11,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::goal_obj::GoalFile;
 use std::ffi::c_void;
 
 use crate::units::build::{BuildHost, GOAL_BUILD_REPAIR};
@@ -162,11 +163,6 @@ pub const EE_UNITS_GOAL_HOST_FIND_UNIT: i32 = 9;
 pub const EE_UNITS_GOAL_HOST_TELL_GROUP: i32 = 12;
 pub const EE_UNITS_GOAL_HOST_DROP_PATH: i32 = 15;
 pub const EE_UNITS_GOAL_HOST_NEW_GOAL: i32 = 16;
-pub const EE_UNITS_GOAL_HOST_FILE_OPEN: i32 = 17;
-/// `i[0]`: the type (0 `unsigned long`, 1 `long`, 2 `bool`, 3 `float`: its bits), `i[1]` the value
-pub const EE_UNITS_GOAL_HOST_WRITE: i32 = 18;
-/// `i[0]`: the type, `i[1]` the value in and out
-pub const EE_UNITS_GOAL_HOST_READ: i32 = 19;
 pub const EE_UNITS_GOAL_HOST_APPEND: i32 = 20;
 pub const EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME: i32 = 21;
 // the patrol's
@@ -684,15 +680,8 @@ impl OpHost<'_> {
         io.f[..3].copy_from_slice(&p);
         self.call(op, a, b, &mut io)
     }
-    fn write(&mut self, kind: i64, value: i64) -> i32 {
-        self.op_ints(EE_UNITS_GOAL_HOST_WRITE, 0, 0, &[kind, value]) as i32
-    }
-    fn read(&mut self, kind: i64, value: i64) -> (i32, i64) {
-        let mut io = EeUnitsGoalIo::default();
-        io.i[0] = kind;
-        io.i[1] = value;
-        let result = self.call(EE_UNITS_GOAL_HOST_READ, 0, 0, &mut io) as i32;
-        (result, io.i[1])
+    fn file(&self) -> ee_base::fs::CppFile {
+        ee_base::fs::CppFile(self.0.context.file)
     }
 }
 
@@ -764,31 +753,25 @@ impl GoalHost for OpHost<'_> {
         self.op(EE_UNITS_GOAL_HOST_NEW_GOAL, u64::from(kind), u64::from(arg)) as u64
     }
     fn file_open(&mut self) -> bool {
-        self.op(EE_UNITS_GOAL_HOST_FILE_OPEN, 0, 0) != 0
+        self.file().is_open()
     }
     fn write_u32(&mut self, value: u32) -> i32 {
-        self.write(0, i64::from(value))
+        self.file().write_u32(value)
     }
     fn write_i32(&mut self, value: i32) -> i32 {
-        self.write(1, i64::from(value))
+        self.file().write_i32(value)
     }
     fn write_bool(&mut self, value: bool) -> i32 {
-        self.write(2, i64::from(value))
+        self.file().write_bool(value)
     }
     fn read_u32(&mut self, value: &mut u32) -> i32 {
-        let (result, v) = self.read(0, i64::from(*value));
-        *value = v as u32;
-        result
+        self.file().read_u32(value)
     }
     fn read_i32(&mut self, value: &mut i32) -> i32 {
-        let (result, v) = self.read(1, i64::from(*value));
-        *value = v as i32;
-        result
+        self.file().read_i32(value)
     }
     fn read_bool(&mut self, value: &mut bool) -> i32 {
-        let (result, v) = self.read(2, i64::from(*value));
-        *value = v != 0;
-        result
+        self.file().read_bool(value)
     }
     fn append(&mut self, text: &str) {
         let mut io = EeUnitsGoalIo { text: text.to_owned(), ..Default::default() };
@@ -1348,12 +1331,10 @@ impl LoadHost for OpHost<'_> {
         read_unit(unit, |u| u.complex_unit_handle())
     }
     fn write_f32(&mut self, value: f32) -> i32 {
-        self.write(3, i64::from(value.to_bits()))
+        self.file().write_f32(value)
     }
     fn read_f32(&mut self, value: &mut f32) -> i32 {
-        let (result, v) = self.read(3, i64::from(value.to_bits()));
-        *value = f32::from_bits(v as u32);
-        result
+        self.file().read_f32(value)
     }
 }
 
@@ -1526,12 +1507,10 @@ impl BuildHost for OpHost<'_> {
         read_unit(unit, |u| u.goal_handle())
     }
     fn write_f32(&mut self, value: f32) -> i32 {
-        self.write(3, i64::from(value.to_bits()))
+        self.file().write_f32(value)
     }
     fn read_f32(&mut self, value: &mut f32) -> i32 {
-        let (result, v) = self.read(3, i64::from(value.to_bits()));
-        *value = f32::from_bits(v as u32);
-        result
+        self.file().read_f32(value)
     }
 }
 
@@ -1552,12 +1531,10 @@ impl crate::units::location::LocationHost for OpHost<'_> {
         self.op(EE_UNITS_GOAL_HOST_GOAL_QUEUE_LEN, unit, 0)
     }
     fn write_f32(&mut self, value: f32) -> i32 {
-        self.write(3, i64::from(value.to_bits()))
+        self.file().write_f32(value)
     }
     fn read_f32(&mut self, value: &mut f32) -> i32 {
-        let (result, v) = self.read(3, i64::from(value.to_bits()));
-        *value = f32::from_bits(v as u32);
-        result
+        self.file().read_f32(value)
     }
 }
 
