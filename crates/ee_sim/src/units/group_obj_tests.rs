@@ -179,7 +179,7 @@ impl GroupHost for World {
     fn slot_area_at(&mut self, x: i64, y: i64) -> Option<u16> {
         (x >= 0 && y >= 0).then_some((x / 4) as u16)
     }
-    fn path_request(&mut self, player_id: i64, from: (i64, i64), to: (i64, i64), _flags: &[u8; 17]) -> u64 {
+    fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), _flags: &[u8; 17]) -> u64 {
         self.log.push(format!("request {player_id} {from:?} {to:?}"));
         self.next_path += 1;
         let p = 0x7000 + self.next_path;
@@ -237,8 +237,8 @@ impl GroupHost for World {
     fn player_group(&mut self, _player: u64, index: i64) -> u64 {
         self.hot_keys.get(index as usize).copied().unwrap_or(0xdead)
     }
-    fn player_id(&mut self, player: u64) -> i64 {
-        (player >> 8) as i64
+    fn player_id(&mut self, player: u64) -> u32 {
+        (player >> 8) as u32
     }
     fn player_groups(&mut self, player: u64, list: GroupList) -> Vec<u64> {
         self.lists.get(&(player, list)).cloned().unwrap_or_default()
@@ -986,9 +986,9 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push(format!("body atc_repair 0x0 {} 0", index));
         self.answer("atc_repair") as i32
     }
-    fn world_long(&mut self, row: i64) -> i64 {
+    fn world_long(&mut self, row: u32) -> i32 {
         self.log.push(format!("body world_long 0x0 {} 0", row));
-        self.answer("world_long")
+        self.answer("world_long") as i32
     }
     fn healed_clear(&mut self, _player: u64) {
         self.log.push("body healed_clear 0x0 0 0".to_owned());
@@ -1047,9 +1047,9 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn requeue(&mut self, _player: u64) {
         self.log.push("body requeue 0x0 0 0".to_owned());
     }
-    fn capitols(&mut self, _player: u64) -> i64 {
+    fn capitols(&mut self, _player: u64) -> i32 {
         self.log.push("body capitols 0x0 0 0".to_owned());
-        self.answer("capitols")
+        self.answer("capitols") as i32
     }
     fn tech_obsolete(&mut self, _player: u64, tech: i64) -> bool {
         self.log.push(format!("body tech_obsolete 0x0 {} 0", tech));
@@ -1149,7 +1149,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
         }
         Some(complex)
     }
-    fn set_camouflage_timer(&mut self, unit: u64, timer: i64) {
+    fn set_camouflage_timer(&mut self, unit: u64, timer: u32) {
         self.log.push(format!("body set_camouflage_timer {:#x} {} 0", unit, timer));
     }
     fn cloakable_off(&mut self, unit: u64) {
@@ -1169,15 +1169,15 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push(format!("body class_stats 0x0 {} 0", class));
         self.answer("class_stats") as u64
     }
-    fn terrain_mask(&mut self, stats: u64) -> i64 {
+    fn terrain_mask(&mut self, stats: u64) -> u32 {
         self.log.push(format!("body terrain_mask {:#x} 0 0", stats));
-        self.answer("terrain_mask")
+        self.answer("terrain_mask") as u32
     }
-    fn team_of(&mut self, _player: u64, id: i64) -> i64 {
+    fn team_of(&mut self, _player: u64, id: u32) -> usize {
         self.log.push(format!("body team_count 0x0 {} 0", id));
         for i in 0..self.answer("team_count") {
             if self.answer("team_has") != 0 {
-                return i;
+                return i as usize;
             }
         }
         0
@@ -1209,7 +1209,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn set_combat(&mut self, _player: u64, state: i64) {
         self.log.push(format!("body set_combat 0x0 {} 0", state));
     }
-    fn tech_set_index(&mut self, _player: u64, id: i64) {
+    fn tech_set_index(&mut self, _player: u64, id: u32) {
         self.log.push(format!("body tech_set_index 0x0 {} 0", id));
     }
     fn tech_set_player(&mut self, _player: u64) {

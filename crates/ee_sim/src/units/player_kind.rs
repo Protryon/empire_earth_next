@@ -100,19 +100,19 @@ pub fn own_pay_improvement(p: u64, class: u64, improvement: i32) {
 #[cfg(not(test))]
 pub(crate) fn own_unit_placed(player: u64, unit: u64) {
     if let Some(refs) = super::player::refs_of(player) {
-        super::player::with_ref(&refs, |p| p.unit_placed(unit as i64));
+        super::player::with_ref(&refs, |p| p.unit_placed(unit));
     }
 }
 #[cfg(not(test))]
 pub(crate) fn own_unit_taken(player: u64, unit: u64, swapped: bool) {
     if let Some(refs) = super::player::refs_of(player) {
-        super::player::with_ref(&refs, |p| p.unit_taken(unit as i64, swapped));
+        super::player::with_ref(&refs, |p| p.unit_taken(unit, swapped));
     }
 }
 #[cfg(not(test))]
 pub(crate) fn own_unit_completed(player: u64, unit: u64) {
     if let Some(refs) = super::player::refs_of(player) {
-        super::player::with_ref(&refs, |p| p.unit_completed(unit as i64));
+        super::player::with_ref(&refs, |p| p.unit_completed(unit));
     }
 }
 

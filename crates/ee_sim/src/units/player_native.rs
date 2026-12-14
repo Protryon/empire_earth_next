@@ -40,11 +40,13 @@ pub(super) enum PlayerEdit {
 }
 
 impl PlayerEdit {
-    pub(super) fn apply(self) -> Option<i64> {
-        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
+    pub(super) fn apply(self) {
+        crate::world::game_hooks::with_world_mut(|world| {
+            self.apply_in(world);
+        })
     }
 
-    fn apply_in(self, world: &mut crate::World) -> Option<i64> {
+    fn apply_in(self, world: &mut crate::World) -> Option<()> {
         match self {
             Self::Capacity { unit, old, target } => {
                 let c = &mut super::rec::unit_mut_in(world, unit)?.complex;
@@ -75,7 +77,7 @@ impl PlayerEdit {
                 let view = crate::world::WorldView::from_world(world)?;
                 let players = view.num_players() as usize;
                 if players == 0 {
-                    return Some(0);
+                    return Some(());
                 }
                 let limit = view.player_population_limit() as i32;
                 let bonus = ee_data::tables::ee_data_world_entry(
@@ -100,14 +102,14 @@ impl PlayerEdit {
             }
             Self::Sight { unit, value } => {
                 let units = world.units_mut();
-                let Some(src) = units.get_by_handle(unit) else { return value.map(|_| 0) };
+                let src = units.get_by_handle(unit)?;
                 let cx = src.unit.mComplexUnit;
                 if let Some(u) = cx.and_then(|id| units.get_mut(id)) {
                     u.complex.mSight = value.unwrap_or(0.0);
                 }
             }
         }
-        Some(0)
+        Some(())
     }
 }
 
@@ -132,26 +134,26 @@ impl AreaKind {
 
 struct PatrolGroup(u64);
 impl PlayerQuery for PatrolGroup {
-    type Output = i64;
-    fn read(self, w: &crate::World, _: u64) -> i64 {
-        w.towns().get(self.0).and_then(|t| t.town.mPatrolGroup).map_or(0, crate::ids::PatrolGroupId::to_raw) as i64
+    type Output = u64;
+    fn read(self, w: &crate::World, _: u64) -> u64 {
+        w.towns().get(self.0).and_then(|t| t.town.mPatrolGroup).map_or(0, crate::ids::PatrolGroupId::to_raw)
     }
 }
 
 /// Scan to the next patrol goal under one arena borrow, then release the
 /// arena before asking the goal for its group or redirecting it.
-struct NextPatrol(i64);
+struct NextPatrol(u64);
 impl PlayerQuery for NextPatrol {
-    type Output = Option<(i64, u64)>;
+    type Output = Option<(u64, u64)>;
     fn read(self, w: &crate::World, p: u64) -> Self::Output {
         let mut previous = self.0;
         loop {
-            let u = super::player_units::next_unit_in(w, p, previous as u64)?;
+            let u = super::player_units::next_unit_in(w, p, previous)?;
             if u == 0 {
                 return None;
             }
             previous = u;
-            let unit = crate::world::UnitView::from_world_handle(w, u as u64)?;
+            let unit = crate::world::UnitView::from_world_handle(w, u)?;
             let Some(complex) = unit.complex_unit_in(w) else {
                 continue;
             };
@@ -165,79 +167,78 @@ impl PlayerQuery for NextPatrol {
     }
 }
 impl Areas for EeUnitsPlayerRefs {
-    fn count(&self, kind: AreaKind) -> i64 {
-        player_op(self.player as u64, kind.list(), ListOp::Len) as i64
+    fn count(&self, kind: AreaKind) -> usize {
+        player_op(self.player as u64, kind.list(), ListOp::Len) as usize
     }
-    fn at(&self, kind: AreaKind, index: i64) -> i64 {
-        player_op(self.player as u64, kind.list(), ListOp::At(index as usize)) as i64
+    fn at(&self, kind: AreaKind, index: usize) -> u64 {
+        player_op(self.player as u64, kind.list(), ListOp::At(index))
     }
-    fn town_unit(&self, unit: i64) -> bool {
-        g_cp_town_is_town_unit(unit as u64)
+    fn town_unit(&self, unit: u64) -> bool {
+        g_cp_town_is_town_unit(unit)
     }
-    fn animal(&self, unit: i64) -> bool {
-        crate::cp::herd_world::ee_cp_is_animal_on_map(unit as u64)
+    fn animal(&self, unit: u64) -> bool {
+        crate::cp::herd_world::ee_cp_is_animal_on_map(unit)
     }
-    fn can_take(&self, kind: AreaKind, area: i64, unit: i64) -> bool {
+    fn can_take(&self, kind: AreaKind, area: u64, unit: u64) -> bool {
         match kind {
-            Town => town_game::can_take(area as u64, unit as u64),
-            Herd => herd_game::can_take(area as u64, unit as u64, true),
+            Town => town_game::can_take(area, unit),
+            Herd => herd_game::can_take(area, unit, true),
         }
     }
-    fn herd_has(&self, herd: i64, unit: i64) -> bool {
-        herd_game::has_unit(herd as u64, unit as u64)
+    fn herd_has(&self, herd: u64, unit: u64) -> bool {
+        herd_game::has_unit(herd, unit)
     }
-    fn add(&mut self, kind: AreaKind, area: i64, unit: i64) -> bool {
+    fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool {
         match kind {
-            Town => town_game::add_unit(area as u64, unit as u64),
-            Herd => herd_game::add_unit(area as u64, unit as u64),
+            Town => town_game::add_unit(area, unit),
+            Herd => herd_game::add_unit(area, unit),
         }
     }
-    fn remove(&mut self, kind: AreaKind, area: i64, unit: i64) {
+    fn remove(&mut self, kind: AreaKind, area: u64, unit: u64) {
         match kind {
             Town => {
-                town_game::remove_unit(area as u64, unit as u64);
+                town_game::remove_unit(area, unit);
             }
             Herd => {
-                herd_game::remove_unit(area as u64, unit as u64);
+                herd_game::remove_unit(area, unit);
             }
         }
     }
-    fn holder(&self, unit: i64) -> i64 {
-        super::player_units::UnitQuery::Unit(unit as u64)
+    fn holder(&self, unit: u64) -> u64 {
+        super::player_units::UnitQuery::Unit(unit)
             .read(|w, h| {
-                crate::world::UnitView::from_world_handle(w, h)
-                    .map_or(0, |u| w.units().handle_of_opt(u.holder_id()) as i64)
+                crate::world::UnitView::from_world_handle(w, h).map_or(0, |u| w.units().handle_of_opt(u.holder_id()))
             })
             .unwrap_or(0)
     }
-    fn random(&mut self, hi: i64) -> i64 {
-        i64::from(super::uc_view::physics_random_range(0, hi as i32))
+    fn random(&mut self, hi: i32) -> i32 {
+        super::uc_view::physics_random_range(0, hi)
     }
-    fn tiles(&self, area: i64) -> i64 {
-        i64::from(crate::astar::cm_io::area_tile_count(area as u64))
+    fn tiles(&self, area: u64) -> i32 {
+        crate::astar::cm_io::area_tile_count(area)
     }
-    fn town_contains(&self, town: i64, (x, y): (i64, i64)) -> bool {
-        crate::astar::cm_host::contains(town as u64, x as i32, y as i32)
+    fn town_contains(&self, town: u64, (x, y): (i32, i32)) -> bool {
+        crate::astar::cm_host::contains(town, x, y)
     }
-    fn area_tile(&mut self, unit: i64) -> (i64, i64) {
-        let (x, y) = super::unit_calls::game::area_tile(unit as u64, true, 1);
-        (i64::from(x as i32), i64::from(y as i32))
+    fn area_tile(&mut self, unit: u64) -> (i32, i32) {
+        let (x, y) = super::unit_calls::game::area_tile(unit, true, 1);
+        (x as i32, y as i32)
     }
-    fn assignment_tile(&self, unit: i64) -> (i64, i64) {
-        super::player_units::UnitQuery::Unit(unit as u64)
+    fn assignment_tile(&self, unit: u64) -> (i32, i32) {
+        super::player_units::UnitQuery::Unit(unit)
             .read(|w, h| {
                 let u = crate::world::UnitView::from_world_handle(w, h)?;
                 let building = u.complex_unit_in(w)?;
                 Some(super::player_areas::assignment_tile(
-                    u.tile_xy(),
-                    building.tile_xy().0,
+                    (u.rts_fields().mTileX, u.rts_fields().mTileY),
+                    building.rts_fields().mTileX,
                     building.complex_fields().mLastMapPosition,
                 ))
             })
             .flatten()
             .unwrap_or_default()
     }
-    fn create(&mut self, kind: AreaKind, unit: i64) -> i64 {
+    fn create(&mut self, kind: AreaKind, unit: u64) -> u64 {
         // Reserve an ID in the matching sequence and release the world fields
         // before invoking either reentrant constructor.
         enum Reservation {
@@ -247,7 +248,7 @@ impl Areas for EeUnitsPlayerRefs {
         let animal = match kind {
             Town => None,
             Herd => {
-                let Some(animal) = super::rec::with_unit_class(unit as u64, |_, c| c.fields.mAnimalID) else {
+                let Some(animal) = super::rec::with_unit_class(unit, |_, c| c.fields.mAnimalID) else {
                     return 0;
                 };
                 Some(animal)
@@ -264,45 +265,45 @@ impl Areas for EeUnitsPlayerRefs {
         });
         let player = self.player as u64;
         match reservation {
-            Some(Reservation::Herd { animal, id }) => herd_game::new_herd(player, animal, id) as i64,
-            Some(Reservation::Town(id)) => town_game::new_town(player, id) as i64,
+            Some(Reservation::Herd { animal, id }) => herd_game::new_herd(player, animal, id),
+            Some(Reservation::Town(id)) => town_game::new_town(player, id),
             None => 0,
         }
     }
-    fn publish(&mut self, area: i64) {
-        crate::astar::cm_passes::register_player_area(area as u64);
+    fn publish(&mut self, area: u64) {
+        crate::astar::cm_passes::register_player_area(area);
     }
-    fn append(&mut self, kind: AreaKind, area: i64) {
-        player_op(self.player as u64, kind.list(), ListOp::Add(area as u64));
+    fn append(&mut self, kind: AreaKind, area: u64) {
+        player_op(self.player as u64, kind.list(), ListOp::Add(area));
     }
-    fn unregister(&mut self, area: i64) {
-        crate::astar::cm_passes::unregister_player_area(area as u64);
+    fn unregister(&mut self, area: u64) {
+        crate::astar::cm_passes::unregister_player_area(area);
     }
-    fn erase(&mut self, kind: AreaKind, index: i64) {
-        player_op(self.player as u64, kind.list(), ListOp::EraseAt(index as usize));
+    fn erase(&mut self, kind: AreaKind, index: usize) {
+        player_op(self.player as u64, kind.list(), ListOp::EraseAt(index));
     }
-    fn delete(&mut self, kind: AreaKind, area: i64) {
+    fn delete(&mut self, kind: AreaKind, area: u64) {
         match kind {
-            Town => town_game::delete_town(area as u64),
-            Herd => herd_game::delete_herd(area as u64),
+            Town => town_game::delete_town(area),
+            Herd => herd_game::delete_herd(area),
         }
     }
-    fn merge_members(&mut self, town: i64, old: i64) {
-        if let Some(fields) = crate::astar::objects::town_fields_get(old as u64) {
-            town_game::ee_cp_town_merge(town as u64, old as u64, &fields);
+    fn merge_members(&mut self, town: u64, old: u64) {
+        if let Some(fields) = crate::astar::objects::town_fields_get(old) {
+            town_game::ee_cp_town_merge(town, old, &fields);
         }
     }
-    fn group(&self, town: i64) -> i64 {
-        self.read(PatrolGroup(town as u64))
+    fn group(&self, town: u64) -> u64 {
+        self.read(PatrolGroup(town))
     }
-    fn refresh(&mut self, town: i64) {
-        refresh_town(town as u64);
+    fn refresh(&mut self, town: u64) {
+        refresh_town(town);
     }
-    fn last_point(&self, group: i64) -> u64 {
-        patrol_group::game_last(group as u64)
+    fn last_point(&self, group: u64) -> u64 {
+        patrol_group::game_last(group)
     }
-    fn remove_point(&mut self, group: i64, point: u64) {
-        patrol_group::game_remove(group as u64, point);
+    fn remove_point(&mut self, group: u64, point: u64) {
+        patrol_group::game_remove(group, point);
     }
     fn unpatrol(&mut self, point: u64) {
         super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::default(), point, 0);
@@ -313,19 +314,19 @@ impl Areas for EeUnitsPlayerRefs {
     fn queue_kill(&mut self, point: u64) {
         super::player_units::kill_unit(super::rec::unit_player_handle(point), point, false);
     }
-    fn retain(&mut self, group: i64) {
-        patrol_group::reference(group as u64);
+    fn retain(&mut self, group: u64) {
+        patrol_group::reference(group);
     }
-    fn release(&mut self, group: i64) {
-        patrol_group::game_dereference(group as u64);
+    fn release(&mut self, group: u64) {
+        patrol_group::game_dereference(group);
     }
-    fn next_patrol(&self, previous: i64) -> Option<(i64, u64)> {
+    fn next_patrol(&self, previous: u64) -> Option<(u64, u64)> {
         self.read(NextPatrol(previous))
     }
-    fn patrol_group(&self, goal: u64) -> i64 {
-        super::goal_obj::invoke(goal, super::rust_goal::GoalAction::PatrolGroup, (0, 0))
+    fn patrol_group(&self, goal: u64) -> u64 {
+        super::goal_obj::invoke(goal, super::rust_goal::GoalAction::PatrolGroup, (0, 0)) as u64
     }
-    fn set_patrol(&mut self, goal: u64, group: i64) {
-        super::goal_obj::invoke(goal, super::rust_goal::GoalAction::PatrolSetGroup, (group as u64, 0));
+    fn set_patrol(&mut self, goal: u64, group: u64) {
+        super::goal_obj::invoke(goal, super::rust_goal::GoalAction::PatrolSetGroup, (group, 0));
     }
 }

@@ -57,10 +57,12 @@ use Call::*;
 
 use crate::units::player_lists::{apply_vec, PlayerList};
 
-/// A player's world: the answers by operation (the last argument-matching rule wins), and the calls made.
+/// Model game state separately from the trace. Queries read typed values, including
+/// full-width handles, regardless of the representation used to log their arguments.
 #[derive(Default)]
 struct World {
     towns: Vec<u64>,
+    closest: Vec<(u64, (i32, i32))>,
     hull: Vec<(i32, i32)>,
     registered: Vec<u64>,
     herds: Vec<u64>,
@@ -70,7 +72,27 @@ struct World {
     results: Vec<(Vec<u8>, Vec<u8>)>,
     warnings: Vec<std::ffi::CString>,
     saved: Option<Box<EeUnitsPlayerSaved>>,
-    answers: Vec<(Call, Option<u64>, Option<i64>, i64)>,
+
+    continent: u16,
+    town_continents: Vec<(u64, u16)>,
+    units: Vec<u64>,
+    goal_queues: u32,
+    detached: bool,
+    goals: usize,
+    active_group: u64,
+    stats: Vec<u64>,
+    media: Vec<(u64, i32, u64)>,
+    town_patrols: Vec<(u64, u64)>,
+    game_time: u32,
+    wonder_start: u32,
+    local: bool,
+    prevent_defeat: bool,
+    waypoint_unit: Option<u64>,
+    valid_mesh_x: Option<i32>,
+    tiles_empty: bool,
+    tech_load_result: i32,
+    upgrades: Vec<u64>,
+
     calls: Vec<(Call, u64, i64, i64)>,
     list: Vec<u64>,
     refs: Vec<(char, u64)>,
@@ -84,18 +106,8 @@ struct World {
 }
 
 impl World {
-    fn observe(&mut self, op: Call, a: u64, b: i64, c: i64) -> i64 {
+    fn observe(&mut self, op: Call, a: u64, b: i64, c: i64) {
         self.calls.push((op, a, b, c));
-        self.answers
-            .iter()
-            .rev()
-            .find(|r| r.0 == op && r.1.is_none_or(|x| x == a) && r.2.is_none_or(|x| x == b))
-            .map_or(0, |r| r.3)
-    }
-
-    fn answer(mut self, op: Call, a: Option<u64>, b: Option<i64>, v: i64) -> Self {
-        self.answers.push((op, a, b, v));
-        self
     }
     fn ops(&self) -> Vec<Call> {
         self.calls.iter().map(|c| c.0).collect()
@@ -123,62 +135,81 @@ impl RestHost for World {
         let mut marker = 0;
         assert_eq!(ee_base::fs::CppFile(std::ptr::from_mut(file).cast()).read_i32(&mut marker), 0);
         assert_eq!(marker, 0x4321);
-        self.observe(TechLoad, 0, 0, 0) as i32
+        self.observe(TechLoad, 0, 0, 0);
+        self.tech_load_result
     }
-    fn continent_id(&mut self, x: i32, y: i32) -> i64 {
-        self.observe(ContinentId, 0, x as i64, y as i64)
+    fn continent_id(&mut self, x: i32, y: i32) -> u16 {
+        self.observe(ContinentId, 0, x as i64, y as i64);
+        self.continent
     }
-    fn town_continent(&mut self, town: u64) -> i64 {
-        self.observe(TownContinent, town, 0, 0)
+    fn town_continent(&mut self, town: u64) -> u16 {
+        self.observe(TownContinent, town, 0, 0);
+        self.town_continents.iter().find(|v| v.0 == town).map_or(0, |v| v.1)
     }
     fn closest_tile(&mut self, town: u64, (x, y): (i32, i32)) -> (i32, i32) {
-        let xy = self.observe(TownClosest, town, x as i64, y as i64);
-        ((xy >> 32) as i32, xy as i32)
+        self.calls.push((TownClosest, town, x as i64, y as i64));
+        self.closest.iter().find(|(id, _)| *id == town).unwrap().1
     }
     fn goal_queues(&mut self, unit: u64) -> u32 {
-        self.observe(GoalQueues, unit, 0, 0) as u32
+        self.observe(GoalQueues, unit, 0, 0);
+        self.goal_queues
     }
     fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
         self.observe(ClearGoalQueue, unit, queue as i64, 0);
     }
     fn next_unit(&mut self, _: u64, previous: u64) -> u64 {
-        self.observe(NextUnit, previous, 0, 0) as u64
+        self.observe(NextUnit, previous, 0, 0);
+        let i = if previous == 0 { 0 } else { self.units.iter().position(|u| *u == previous).unwrap() + 1 };
+        self.units.get(i).copied().unwrap_or_default()
     }
     fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
         self.observe(FinishLoad, unit, major as i64, minor as i64);
     }
     fn class_count(&mut self) -> usize {
-        self.observe(ClassCount, 0, 0, 0) as usize
+        self.observe(ClassCount, 0, 0, 0);
+        self.stats.len()
     }
     fn class_stats(&mut self, _: u64, class: usize) -> u64 {
-        self.observe(ClassStats, 0, class as i64, 0) as u64
+        self.observe(ClassStats, 0, class as i64, 0);
+        self.stats.get(class).copied().unwrap_or_default()
     }
-    fn preload_count(&mut self, stats: u64, buttons: bool) -> i64 {
-        self.observe(if buttons { ButtonLoads } else { StatsMediaCount }, stats, 0, 0)
+    fn preload_count(&mut self, stats: u64, buttons: bool) -> i32 {
+        self.observe(if buttons { ButtonLoads } else { StatsMediaCount }, stats, 0, 0);
+        if buttons {
+            0
+        } else {
+            self.media.iter().find(|v| v.0 == stats).map_or(0, |v| v.1)
+        }
     }
     fn load_media(&mut self, stats: u64) {
         self.observe(StatsLoadMedia, stats, 0, 0);
     }
     fn stats_type(&mut self, stats: u64) -> u64 {
-        self.observe(StatsType, stats, 0, 0) as u64
+        self.observe(StatsType, stats, 0, 0);
+        self.media.iter().find(|v| v.0 == stats).map_or(0, |v| v.2)
     }
     fn unload_media(&mut self, index: usize) {
         self.observe(ClassUnloadMedia, 0, index as i64, 0);
     }
     fn finish_goal(&mut self, unit: u64) -> u64 {
-        if self.observe(Detached, unit, 0, 0) != 0 {
+        self.observe(Detached, unit, 0, 0);
+        if self.detached {
             self.observe(SetDetached, unit, 0, 0);
         }
-        if self.observe(Goals0Size, unit, 0, 0) > 1 || self.observe(BuildQueueSize, unit, 0, 0) != 0 {
+        self.observe(Goals0Size, unit, 0, 0);
+        if self.goals > 1 {
             return 0;
         }
-        self.observe(ActiveGroup, unit, 0, 0) as u64
+        self.observe(BuildQueueSize, unit, 0, 0);
+        self.observe(ActiveGroup, unit, 0, 0);
+        self.active_group
     }
     fn group_remove(&mut self, group: u64, unit: u64) {
         self.observe(GroupRemove, group, unit as i64, 0);
     }
     fn town_patrol(&mut self, town: u64) -> u64 {
-        self.observe(TownPatrol, town, 0, 0) as u64
+        self.observe(TownPatrol, town, 0, 0);
+        self.town_patrols.iter().find(|v| v.0 == town).map_or(0, |v| v.1)
     }
     fn set_town_patrol(&mut self, town: u64, group: u64) {
         self.observe(TownSetPatrol, town, group as i64, 0);
@@ -187,10 +218,12 @@ impl RestHost for World {
         self.observe(TownRefresh, town, 0, 0);
     }
     fn game_time(&mut self) -> u32 {
-        self.observe(GameTime, 0, 0, 0) as u32
+        self.observe(GameTime, 0, 0, 0);
+        self.game_time
     }
     fn wonder_start(&mut self, wonder: u64) -> u32 {
-        self.observe(Cloaked, wonder, 0, 0) as u32
+        self.observe(Cloaked, wonder, 0, 0);
+        self.wonder_start
     }
     fn set_wonder_start(&mut self, wonder: u64, time: u32) {
         self.observe(SetCloaked, wonder, time as i64, 0);
@@ -206,31 +239,39 @@ impl RestHost for World {
         self.observe(InfluenceRemove, unit, x as i64, y as i64);
     }
     fn is_local(&mut self, _: u64) -> bool {
-        self.observe(IsLocal, 0, 0, 0) != 0
+        self.observe(IsLocal, 0, 0, 0);
+        self.local
     }
     fn is_human(&mut self, _: u64) -> bool {
-        self.observe(IsHuman, 0, 0, 0) != 0
+        self.observe(IsHuman, 0, 0, 0);
+        false
     }
     fn no_human_defeat(&mut self) -> bool {
-        self.observe(NoHumanDefeat, 0, 0, 0) != 0
+        self.observe(NoHumanDefeat, 0, 0, 0);
+        self.prevent_defeat
     }
     fn note_prevented_defeat(&mut self) {
         self.observe(NoDefeatHit, 0, 0, 0);
     }
     fn has_waypoints(&mut self, unit: u64) -> bool {
-        self.observe(Waypoints, unit, 0, 0) != 0
+        self.observe(Waypoints, unit, 0, 0);
+        self.waypoint_unit == Some(unit)
     }
     fn advance_waypoint(&mut self, unit: u64) -> bool {
-        self.observe(NextWaypoint, unit, 0, 0) == 0
+        self.observe(NextWaypoint, unit, 0, 0);
+        true
     }
     fn path_start(&mut self, unit: u64) -> Option<[f32; 3]> {
-        (self.observe(PathStart, unit, 0, 0) == 0).then_some([0.; 3])
+        self.observe(PathStart, unit, 0, 0);
+        Some([0.; 3])
     }
     fn free_tile(&mut self, _: u64, (x, y): (i32, i32)) -> Option<bool> {
-        if self.observe(TileEmpty, 0, x as i64, y as i64) == 0 || x == 9 {
+        self.observe(TileEmpty, 0, x as i64, y as i64);
+        if !self.tiles_empty || x == 9 {
             return None;
         }
-        Some(self.observe(MeshValid, 0, x as i64, y as i64) != 0)
+        self.observe(MeshValid, 0, x as i64, y as i64);
+        Some(self.valid_mesh_x == Some(x))
     }
     fn drop_path(&mut self, unit: u64) {
         self.observe(DropPath, unit, 0, 0);
@@ -260,10 +301,12 @@ impl RestHost for World {
         self.observe(KillKilled, unit, killed as i64, 0);
     }
     fn upgrade_count(&mut self, _: u64) -> usize {
-        self.observe(UpgradeSlots, 0, 0, 0) as usize
+        self.observe(UpgradeSlots, 0, 0, 0);
+        self.upgrades.len()
     }
     fn upgrade_at(&mut self, _: u64, index: usize) -> u64 {
-        self.observe(UpgradeAt, 0, index as i64, 0) as u64
+        self.observe(UpgradeAt, 0, index as i64, 0);
+        self.upgrades[index]
     }
     fn list_op(&mut self, _: u64, list: PlayerList, op: ListOp) -> u64 {
         let l = match list {
@@ -312,7 +355,8 @@ impl RestHost for World {
     }
     fn footprint(&mut self, building: u64) -> Option<(i32, i32, i32)> {
         let (x, y) = self.tile(building);
-        (self.observe(SetManagerContains, 0, 5, SET_NO_FOOTPRINT) == 0).then_some((x, y, 2))
+        self.observe(SetManagerContains, 0, 5, SET_NO_FOOTPRINT);
+        Some((x, y, 2))
     }
     fn complex_of(&mut self, u: u64) -> u64 {
         u
@@ -370,26 +414,18 @@ impl RestHost for World {
     }
 }
 
-fn pack(x: i64, y: i64) -> i64 {
-    (x << 32) | (y & 0xffff_ffff)
-}
-
 #[test]
 fn the_nearest_town_is_the_last_of_equals_from_the_end() {
-    let mut w = World { towns: vec![10, 0, 11, 12], ..Default::default() }
-        .answer(TownClosest, Some(10), None, pack(2, 0))
-        .answer(TownClosest, Some(11), None, pack(0, -2))
-        .answer(TownClosest, Some(12), None, pack(5, 5))
-        .answer(TownContinent, Some(11), None, 7);
+    let mut w = World {
+        towns: vec![10, 0, 11, 12],
+        town_continents: vec![(11, 7)],
+        closest: vec![(10, (2, 0)), (11, (0, -2)), (12, (5, 5))],
+        ..Default::default()
+    };
     // town 11 (distance 4) is found before town 10 (also 4): the strict compare keeps 11
     assert_eq!(nearest_area(&mut w, 1, 0, 0, false), 11);
     // on continent 7 only town 11
-    let mut w = World { answers: w.answers.clone(), towns: w.towns.clone(), ..Default::default() }.answer(
-        ContinentId,
-        None,
-        None,
-        7,
-    );
+    w.continent = 7;
     assert_eq!(nearest_area(&mut w, 1, 0, 0, true), 11);
     assert_eq!(nearest_area(&mut World::default(), 1, 0, 0, false), 0);
 }
@@ -441,15 +477,10 @@ fn lists_and_groups() {
     remove_patrol_group(&mut w, 1, 77);
     assert_eq!(w.patrols, vec![76, 78]);
     assert_eq!(w.refs, vec![('-', 77)]);
-    let mut w = World { complex: true, ..Default::default() }.answer(GoalQueues, None, None, 2);
+    let mut w = World { complex: true, goal_queues: 2, ..Default::default() };
     unit_removed(&mut w, 9);
     assert_eq!(w.calls.iter().filter(|c| c.0 == ClearGoalQueue).count(), 2);
-    let mut w = World::default().answer(Detached, None, None, 1).answer(Goals0Size, None, None, 1).answer(
-        ActiveGroup,
-        None,
-        None,
-        40,
-    );
+    let mut w = World { detached: true, goals: 1, active_group: 40, ..Default::default() };
     unit_goal_done(&mut w, 9);
     assert!(w.calls.contains(&(SetDetached, 9, 0, 0)));
     assert!(w.calls.contains(&(GroupRemove, 40, 9, 0)));
@@ -457,12 +488,7 @@ fn lists_and_groups() {
 
 #[test]
 fn class_media_load_and_unload() {
-    let mut w = World::default()
-        .answer(ClassCount, None, None, 3)
-        .answer(ClassStats, None, Some(1), 100)
-        .answer(ClassStats, None, Some(2), 200)
-        .answer(StatsMediaCount, Some(200), None, 1)
-        .answer(StatsType, Some(200), None, 2);
+    let mut w = World { stats: vec![0, 100, 200], media: vec![(200, 1, 2)], ..Default::default() };
     load_all_class_media(&mut w, 1);
     assert_eq!(w.list, vec![2]);
     unload_all_class_media(&mut w, 1);
@@ -472,9 +498,7 @@ fn class_media_load_and_unload() {
 
 #[test]
 fn wonder_timers_and_resources() {
-    let mut w = World { wonders: vec![30], ..Default::default() }
-        .answer(Cloaked, None, None, 100)
-        .answer(GameTime, None, None, 555);
+    let mut w = World { wonders: vec![30], wonder_start: 100, game_time: 555, ..Default::default() };
     delay_wonder_timers(&mut w, 1, -10);
     assert!(w.calls.contains(&(SetCloaked, 30, 90, 0)));
     reset_wonder_timers(&mut w, 1, 2);
@@ -504,7 +528,7 @@ fn a_game_result_is_announced_once_for_another_player() {
     set_game_result(&mut w, 1, 0);
     assert_eq!(w.saved.as_deref().map_or(0, |s| s.mGameResult), 0);
     // the local player is never announced; the headless simulation keeps it undefeated
-    let mut w = World::default().answer(IsLocal, None, None, 1).answer(NoHumanDefeat, None, None, 1);
+    let mut w = World { local: true, prevent_defeat: true, ..Default::default() };
     set_game_result(&mut w, 1, 2);
     assert!(w.ops().contains(&NoDefeatHit));
     assert_eq!(w.saved.as_deref().map_or(0, |s| s.mGameResult), 0);
@@ -514,12 +538,12 @@ fn a_game_result_is_announced_once_for_another_player() {
 fn a_town_adopts_a_free_town_patrol_on_its_hull() {
     let mut w = World {
         towns: vec![20, 21],
+        town_patrols: vec![(21, 50)],
         hull: vec![(0, 0), (3, 4)],
         patrols: vec![50, 51],
         points: vec![60],
         ..Default::default()
-    }
-    .answer(TownPatrol, Some(21), None, 50);
+    };
     assert!(adopt_town_patrol(&mut w, 1, 20));
     assert!(w.calls.contains(&(TownSetPatrol, 20, 51, 0)), "50 is town 21's");
     assert_eq!(w.refs, vec![('+', 51)]);
@@ -543,11 +567,14 @@ fn a_dead_unit_counts_by_its_class() {
 fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
     // the building 0x40 at (3, 4), size 2: units 0x40 (itself), 0x66 (not movable), 0x70 (a waypoint outside), 0x71
     // (no path: every free tile but x 9)
-    let mut w =
-        World { rect_units: vec![0x40, 0x66, 0x70, 0x71], ring: vec![[9, 4], [5, 5], [5, 4]], ..Default::default() }
-            .answer(Waypoints, Some(0x70), None, 1)
-            .answer(MeshValid, None, Some(5), 1)
-            .answer(TileEmpty, None, None, 1);
+    let mut w = World {
+        rect_units: vec![0x40, 0x66, 0x70, 0x71],
+        ring: vec![[9, 4], [5, 5], [5, 4]],
+        waypoint_unit: Some(0x70),
+        valid_mesh_x: Some(5),
+        tiles_empty: true,
+        ..Default::default()
+    };
     // the building's tile is (3, 4) (World::tile)
     clear_footprint(&mut w, 0x40);
     assert_eq!(w.refs[0], ('r', 4), "the rectangle's right: 3 + 2 - 1");
@@ -572,14 +599,14 @@ fn the_tech_tree_reloads_through_a_memory_file() {
     assert_eq!(unloads, vec![31, 32]);
     assert_eq!(w.calls.last(), Some(&(UnloadClassMedia, 0, 32, 0)));
     // a failed load applies nothing
-    let mut w = World::default().answer(TechLoad, None, None, 5);
+    let mut w = World { tech_load_result: 5, ..Default::default() };
     TechTreeReload::save_and_reset(&mut w, 1).restore_with(&mut w, true);
     assert!(!w.ops().contains(&TechResetRange));
 }
 
 #[test]
 fn a_class_not_preloaded_leaves_a_warning() {
-    let mut w = World::default().answer(ClassStats, None, None, 0x90);
+    let mut w = World { stats: vec![0x90; 8], ..Default::default() };
     media_check(&mut w, 1, 7, true);
     assert_eq!(w.warnings.len(), 1);
     assert_eq!(
@@ -589,7 +616,7 @@ fn a_class_not_preloaded_leaves_a_warning() {
     );
     assert_eq!(&media_warning(b"Archer", false, 3)[..22], b"The unit Archer might ");
     // loaded media: no warning
-    let mut w = World::default().answer(ClassStats, None, None, 0x90).answer(StatsMediaCount, None, None, 2);
+    let mut w = World { stats: vec![0x90; 8], media: vec![(0x90, 2, 0)], ..Default::default() };
     media_check(&mut w, 1, 7, false);
     assert!(w.warnings.is_empty());
 }
@@ -645,7 +672,7 @@ fn a_herd_dies_from_its_last_unit_and_the_dump_lists_what_is_there() {
     kill_herd_units(&mut w, 0x30, false);
     let kills: Vec<u64> = w.calls.iter().filter(|c| c.0 == KillKilled).map(|c| c.1).collect();
     assert_eq!(kills, vec![0x42, 0x41]);
-    let mut w = World::default().answer(UpgradeSlots, None, None, 3).answer(UpgradeAt, None, Some(1), 0x90);
+    let mut w = World { upgrades: vec![0, 0x90, 0], ..Default::default() };
     w.warnings = vec![c"one".to_owned(), c"two".to_owned()];
     let mut out = Vec::new();
     dump_media(&mut w, 1, |bytes| out.extend_from_slice(bytes));
@@ -697,4 +724,21 @@ fn cloak_chain_uses_live_part_links_and_clears_both_flags() {
         let fields = &units.get_by_handle(h).unwrap().complex;
         assert!(!fields.mIsCloakable && !fields.mIsCloaked);
     }
+}
+
+#[test]
+fn finish_load_preserves_each_handle_and_version_before_advancing() {
+    let first = u64::MAX - 1;
+    let mut w = World { units: vec![first, 17], ..Default::default() };
+    finish_units_load(&mut w, 1, -1, 42);
+    assert_eq!(
+        w.calls,
+        [
+            (NextUnit, 0, 0, 0),
+            (FinishLoad, first, -1, 42),
+            (NextUnit, first, 0, 0),
+            (FinishLoad, 17, -1, 42),
+            (NextUnit, 17, 0, 0)
+        ]
+    );
 }

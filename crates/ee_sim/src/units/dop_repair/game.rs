@@ -245,7 +245,7 @@ impl Repair {
         let (hp, built) = self.read(|u| (u.unit.mHitPoints, u.complex.mIsBuilt));
         if let Some(loading) = wonder_timer(self.version, kind, hp, built) {
             let refs = crate::units::player::refs_of(self.player()).expect("a player host");
-            crate::units::player::with_ref(&refs, |p| p.add_wonder(self.unit as i64, loading));
+            crate::units::player::with_ref(&refs, |p| p.add_wonder(self.unit, loading));
         }
     }
     fn held_and_holder(&self, stranded: bool) {

@@ -7,13 +7,13 @@ use crate::units::player_stats::EeUnitsPlayerStats;
 #[derive(Default)]
 struct World {
     units: Vec<EeUnitsPlayerUnit>,
-    order: Vec<i64>,
+    order: Vec<u64>,
     nodes: Vec<(i32, i32, i64)>,
     heroes: Vec<i64>,
     citizens: Vec<u32>,
     state: crate::units::player::PlayState,
-    players: i64,
-    me: i64,
+    players: u32,
+    me: u32,
     obsolete: bool,
     upgrades: Vec<i64>,
     set: Vec<i64>,
@@ -42,16 +42,16 @@ impl UnitChanges for World {
     fn reset_deaths(&mut self, unit: u64) {
         self.log.push(format!("reset_deaths {unit}"));
     }
-    fn join_town(&mut self, unit: i64) {
+    fn join_town(&mut self, unit: u64) {
         self.log.push(format!("join_town {unit}"));
     }
-    fn join_herd(&mut self, unit: i64) {
+    fn join_herd(&mut self, unit: u64) {
         self.log.push(format!("join_herd {unit}"));
     }
-    fn leave_town(&mut self, unit: i64) {
+    fn leave_town(&mut self, unit: u64) {
         self.log.push(format!("leave_town {unit}"));
     }
-    fn leave_herd(&mut self, unit: i64) {
+    fn leave_herd(&mut self, unit: u64) {
         self.log.push(format!("leave_herd {unit}"));
     }
     fn remove_site(&mut self, unit: u64) {
@@ -102,25 +102,25 @@ impl PlayerHost for World {
     fn changes(&mut self) -> &mut dyn UnitChanges {
         self
     }
-    fn next_unit(&mut self, previous: i64) -> i64 {
+    fn next_unit(&mut self, previous: u64) -> u64 {
         let index = if previous == 0 { 0 } else { self.order.iter().position(|&u| u == previous).map_or(0, |i| i + 1) };
         self.order.get(index).copied().unwrap_or(0)
     }
-    fn next_complex(&mut self, previous: i64) -> i64 {
+    fn next_complex(&mut self, previous: u64) -> u64 {
         let mut unit = self.next_unit(previous);
         while unit != 0 && self.units[unit as usize - 1].complex == 0 {
             unit = self.next_unit(unit)
         }
         unit
     }
-    fn player_count(&mut self) -> i64 {
+    fn player_count(&mut self) -> u32 {
         self.players
     }
-    fn player_id(&mut self) -> i64 {
+    fn player_id(&mut self) -> u32 {
         self.me
     }
-    fn player_at(&mut self, index: i64) -> i64 {
-        100 + index
+    fn player_at(&mut self, index: u32) -> u64 {
+        100 + u64::from(index)
     }
     fn swapped_out(&mut self, _: u64) -> bool {
         false
@@ -144,14 +144,14 @@ impl PlayerHost for World {
     fn generate(&mut self) -> f32 {
         self.draws.remove(0)
     }
-    fn node(&mut self, tech: i32) -> i64 {
-        self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as i64 + 1)
+    fn node(&mut self, tech: i32) -> u64 {
+        self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
     }
-    fn node_info(&mut self, node: i64) -> Node {
+    fn node_info(&mut self, node: u64) -> Node {
         let n = self.nodes[node as usize - 1];
         Node::for_test(n.1, n.2)
     }
-    fn availability_flag(&mut self, _: i64) -> bool {
+    fn availability_flag(&mut self, _: u64) -> bool {
         false
     }
     fn citizen_contains(&mut self, unit_type: u32) -> bool {
@@ -175,7 +175,7 @@ impl PlayerHost for World {
     fn local(&self) -> bool {
         true
     }
-    fn request_sharing(&mut self, other: i64, add: bool) {
+    fn request_sharing(&mut self, other: u64, add: bool) {
         self.log.push(format!("request {other} {add}"));
     }
     fn complex_sight(&mut self, u: u64, on: bool) {
@@ -191,10 +191,10 @@ impl PlayerHost for World {
     fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
         self.upgrades.get(slot).map(|&v| u32::try_from(v).ok())
     }
-    fn unit_node(&mut self, u: u64) -> i64 {
+    fn unit_node(&mut self, u: u64) -> u64 {
         self.order.first().map_or(0, |_| {
             let tech = self.units[u as usize - 1].technology;
-            self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as i64 + 1)
+            self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
         })
     }
     fn produce(&mut self, source: u64, made: usize) -> bool {
@@ -646,7 +646,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     struct Slavery(World);
     impl PlayerHost for Slavery {
-        fn next_unit(&mut self, previous: i64) -> i64 {
+        fn next_unit(&mut self, previous: u64) -> u64 {
             self.0.next_unit(previous)
         }
         fn generate(&mut self) -> f32 {
@@ -700,8 +700,8 @@ fn staged_player_list_reads_one_link_at_a_time_in_its_own_world() {
     let mut player = Box::new(crate::world::Player::new());
     player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(head as usize);
     let player = w.register_unplaced_player(player);
-    assert_eq!(next_unit_in(&w, player, 0), Some(head as i64));
-    assert_eq!(next_unit_in(&w, player, head), Some(tail as i64));
+    assert_eq!(next_unit_in(&w, player, 0), Some(head));
+    assert_eq!(next_unit_in(&w, player, head), Some(tail));
     assert_eq!(next_unit_in(&w, player, tail), Some(0));
     w.units_mut().remove(last);
     assert_eq!(next_unit_in(&w, player, head), Some(0));
@@ -729,10 +729,10 @@ fn next_bookkeeping_record_rereads_the_list_after_a_callback() {
     let next_unit_info_in =
         |w: &crate::World, player, previous| unit_record(w, UnitQuery::Next { player, previous }.resolve(w)?);
     let (taken, unit) = next_unit_info_in(&w, player, 0).unwrap();
-    assert_eq!((taken, unit.hit_points), (head as i64, 2));
+    assert_eq!((taken, unit.hit_points), (head, 2));
     w.units_mut().get_mut(first).unwrap().rts.mNext = Some(replacement);
     let (taken, unit) = next_unit_info_in(&w, player, head).unwrap();
-    assert_eq!((taken, unit.hit_points), (next as i64, 23));
+    assert_eq!((taken, unit.hit_points), (next, 23));
     assert_eq!(next_unit_info_in(&w, player, next), None);
     w.units_mut().remove(replacement);
     assert_eq!(next_unit_info_in(&w, player, head), None);
@@ -792,7 +792,7 @@ fn kills_are_queued_once_unless_forced() {
     let player = w.register_unplaced_player(pl);
     let (_, u) = w.units_mut().insert(Box::new(crate::world::unit::Unit::new(true)), false);
     for force in [false, false, true] {
-        assert_eq!(queue_kill_in(&mut w, player, u, force), Some(0));
+        assert_eq!(queue_kill_in(&mut w, player, u, force), Some(()));
     }
     assert!(w.units().get_by_handle(u).unwrap().rts.mIsQueuedForDelete);
     assert_eq!(w.player_by_handle(player).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [u, u]);

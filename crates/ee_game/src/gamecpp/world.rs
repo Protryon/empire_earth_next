@@ -1323,8 +1323,8 @@ fn world_notify_loaded(w: P, major: u32, minor: u32) {
             ee_sim::units::player_rest::finish_units_load(
                 &mut ee_sim::units::player_rest::game::Game,
                 player(w, i) as u64,
-                major as i32 as i64,
-                minor as i32 as i64,
+                major as i32,
+                minor as i32,
             );
         }
     }

@@ -204,7 +204,7 @@ impl GroupHost for GameGroups {
             None
         }
     }
-    fn path_request(&mut self, player_id: i64, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64 {
+    fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64 {
         // `RequestPath(player, from, to, flags, 1, -1, NULL, 0)` (the flags' player 0)
         let f = request::EePathAsgFlags { player: 0, flags: flags.map(|b| b != 0) };
         request::request_path(player_id as i32 as i64, from, to, &f, 1, -1, 0, false)
@@ -272,8 +272,8 @@ impl GroupHost for GameGroups {
         })
         .unwrap_or(0)
     }
-    fn player_id(&mut self, player: u64) -> i64 {
-        with_player(player, |p| p.id() as i64).unwrap_or(0)
+    fn player_id(&mut self, player: u64) -> u32 {
+        with_player(player, |p| p.id()).unwrap_or(0)
     }
     fn player_groups(&mut self, player: u64, list: go::GroupList) -> Vec<u64> {
         with_lists(player, |l| l.get(list).to_vec())
@@ -370,7 +370,12 @@ impl crate::units::selection::SelectionHost for GameGroups {
         // `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player's id)` (dm_body.rs)
         let tile = crate::units::rec::unit_tile_handle(unit);
         let id = self.player_id(player);
-        crate::units::dm_body::has_doppelganger_of(&mut crate::units::dm_body::game::Game::default(), tile, unit, id)
+        crate::units::dm_body::has_doppelganger_of(
+            &mut crate::units::dm_body::game::Game::default(),
+            tile,
+            unit,
+            i64::from(id),
+        )
     }
     fn executing_local_selection(&mut self) -> bool {
         read(|t| WorldView::global(t).is_some_and(|w| w.fields().get().mExecutingLocalSelection))

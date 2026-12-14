@@ -290,7 +290,7 @@ pub trait GroupHost {
     /// as `path_area_at` when the tile is on the map (`< gMapWidth`, `< gMapHeight` unsigned), else None
     fn slot_area_at(&mut self, x: i64, y: i64) -> Option<u16>;
     /// `gPathManager.RequestPath(player, from, to, flags, 1, -1, NULL, 0)`
-    fn path_request(&mut self, player_id: i64, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64;
+    fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64;
     fn path_cancel(&mut self, path: u64);
     fn path_reference(&mut self, path: u64);
     fn path_dereference(&mut self, path: u64);
@@ -314,7 +314,7 @@ pub trait GroupHost {
     fn player_group_slots(&mut self, player: u64) -> PlayerGroupSlots;
     /// the player's `mGroups[index]` (0 past them)
     fn player_group(&mut self, player: u64, index: i64) -> u64;
-    fn player_id(&mut self, player: u64) -> i64;
+    fn player_id(&mut self, player: u64) -> u32;
     /// Ordered snapshot. Callers may re-enter the group store while iterating.
     fn player_groups(&mut self, player: u64, list: GroupList) -> Vec<u64>;
     /// the list emptied; its first entry `group` erased

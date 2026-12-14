@@ -11,53 +11,53 @@ pub enum AreaKind {
     Herd,
 }
 
-const OFF_MAP: i64 = -10000;
-pub(super) fn assignment_tile(tile: (i64, i64), building_x: i64, last: ee_base::math::types::Ge3DPoint) -> (i64, i64) {
+const OFF_MAP: i32 = -10000;
+pub(super) fn assignment_tile(tile: (i32, i32), building_x: i32, last: ee_base::math::types::Ge3DPoint) -> (i32, i32) {
     if building_x != OFF_MAP {
         return tile;
     }
-    let floor = |v| i64::from(ee_base::math::um::floor(v) as i32);
+    let floor = |v| ee_base::math::um::floor(v) as i32;
     (floor(last.x), floor(last.y))
 }
 
 /// Actions that can mutate the set of towns, herds or units must finish before
 /// a new list link is resolved. The host keeps only handles between calls.
 pub trait Areas {
-    fn count(&self, kind: AreaKind) -> i64;
-    fn at(&self, kind: AreaKind, index: i64) -> i64;
-    fn town_unit(&self, unit: i64) -> bool;
-    fn animal(&self, unit: i64) -> bool;
-    fn can_take(&self, kind: AreaKind, area: i64, unit: i64) -> bool;
-    fn herd_has(&self, herd: i64, unit: i64) -> bool;
-    fn add(&mut self, kind: AreaKind, area: i64, unit: i64) -> bool;
-    fn remove(&mut self, kind: AreaKind, area: i64, unit: i64);
-    fn holder(&self, unit: i64) -> i64;
-    fn random(&mut self, hi: i64) -> i64;
-    fn tiles(&self, area: i64) -> i64;
-    fn town_contains(&self, town: i64, tile: (i64, i64)) -> bool;
-    fn area_tile(&mut self, unit: i64) -> (i64, i64);
-    fn assignment_tile(&self, unit: i64) -> (i64, i64);
-    fn create(&mut self, kind: AreaKind, unit: i64) -> i64;
-    fn publish(&mut self, area: i64);
-    fn append(&mut self, kind: AreaKind, area: i64);
-    fn unregister(&mut self, area: i64);
-    fn erase(&mut self, kind: AreaKind, index: i64);
-    fn delete(&mut self, kind: AreaKind, area: i64);
-    fn merge_members(&mut self, town: i64, old: i64);
-    fn group(&self, town: i64) -> i64;
-    fn refresh(&mut self, town: i64);
-    fn last_point(&self, group: i64) -> u64;
-    fn remove_point(&mut self, group: i64, point: u64);
+    fn count(&self, kind: AreaKind) -> usize;
+    fn at(&self, kind: AreaKind, index: usize) -> u64;
+    fn town_unit(&self, unit: u64) -> bool;
+    fn animal(&self, unit: u64) -> bool;
+    fn can_take(&self, kind: AreaKind, area: u64, unit: u64) -> bool;
+    fn herd_has(&self, herd: u64, unit: u64) -> bool;
+    fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool;
+    fn remove(&mut self, kind: AreaKind, area: u64, unit: u64);
+    fn holder(&self, unit: u64) -> u64;
+    fn random(&mut self, hi: i32) -> i32;
+    fn tiles(&self, area: u64) -> i32;
+    fn town_contains(&self, town: u64, tile: (i32, i32)) -> bool;
+    fn area_tile(&mut self, unit: u64) -> (i32, i32);
+    fn assignment_tile(&self, unit: u64) -> (i32, i32);
+    fn create(&mut self, kind: AreaKind, unit: u64) -> u64;
+    fn publish(&mut self, area: u64);
+    fn append(&mut self, kind: AreaKind, area: u64);
+    fn unregister(&mut self, area: u64);
+    fn erase(&mut self, kind: AreaKind, index: usize);
+    fn delete(&mut self, kind: AreaKind, area: u64);
+    fn merge_members(&mut self, town: u64, old: u64);
+    fn group(&self, town: u64) -> u64;
+    fn refresh(&mut self, town: u64);
+    fn last_point(&self, group: u64) -> u64;
+    fn remove_point(&mut self, group: u64, point: u64);
     fn unpatrol(&mut self, point: u64);
     fn kill(&mut self, point: u64);
     fn queue_kill(&mut self, point: u64);
-    fn retain(&mut self, group: i64);
-    fn release(&mut self, group: i64);
-    fn next_patrol(&self, previous: i64) -> Option<(i64, u64)>;
-    fn patrol_group(&self, goal: u64) -> i64;
-    fn set_patrol(&mut self, goal: u64, group: i64);
+    fn retain(&mut self, group: u64);
+    fn release(&mut self, group: u64);
+    fn next_patrol(&self, previous: u64) -> Option<(u64, u64)>;
+    fn patrol_group(&self, goal: u64) -> u64;
+    fn set_patrol(&mut self, goal: u64, group: u64);
 
-    fn new_area(&mut self, kind: AreaKind, unit: i64) -> bool {
+    fn new_area(&mut self, kind: AreaKind, unit: u64) -> bool {
         let area = self.create(kind, unit);
         if area == 0 {
             return false;
@@ -71,13 +71,13 @@ pub trait Areas {
         }
         added
     }
-    fn remove_area(&mut self, kind: AreaKind, index: i64) {
+    fn remove_area(&mut self, kind: AreaKind, index: usize) {
         let area = self.at(kind, index);
         self.unregister(area);
         self.erase(kind, index);
         self.delete(kind, area);
     }
-    fn merge(&mut self, town: i64, old: i64) -> i64 {
+    fn merge(&mut self, town: u64, old: u64) -> u64 {
         self.merge_members(town, old);
         self.unregister(old);
         let Some(index) = (0..self.count(Town)).find(|&i| self.at(Town, i) == old) else { return 0 };
@@ -99,7 +99,7 @@ pub trait Areas {
         self.delete(Town, old);
         group
     }
-    fn repatrol(&mut self, town: i64, old: &[i64]) {
+    fn repatrol(&mut self, town: u64, old: &[u64]) {
         let group = self.group(town);
         if group == 0 {
             return;
@@ -116,7 +116,7 @@ pub trait Areas {
             self.release(g);
         }
     }
-    fn ensure_patrol(&mut self, town: i64) {
+    fn ensure_patrol(&mut self, town: u64) {
         if self.group(town) == 0 {
             self.refresh(town);
         }
@@ -125,25 +125,23 @@ pub trait Areas {
 
 impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// unit `x`'s complex unit (0: none)
-    fn complex_of(&mut self, x: i64) -> crate::units::player_units::EeUnitsPlayerUnit {
-        self.h.unit_info(x as u64)
+    fn complex_of(&mut self, x: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
+        self.h.unit_info(x)
     }
 
     /// `EEPlayer::AddUnitToTown`: a town building joins the only town that can take it, a new town when none can,
     /// or the largest of several after it merged the others (their patrols' units moving to its patrol group).
-    pub fn add_unit_to_town(&mut self, unit: i64) -> bool {
+    pub fn add_unit_to_town(&mut self, unit: u64) -> bool {
         if !self.h.areas().town_unit(unit) {
             return false;
         }
         self.h.areas().area_tile(unit);
         let mut towns = Vec::new();
-        let mut i = self.h.areas().count(Town) - 1;
-        while i >= 0 {
+        for i in (0..self.h.areas().count(Town)).rev() {
             let town = self.h.areas().at(Town, i);
             if self.h.areas().can_take(Town, town, unit) {
                 towns.push(town);
             }
-            i -= 1;
         }
         match towns.len() {
             0 => self.h.areas().new_area(Town, unit),
@@ -179,13 +177,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `EEPlayer::AddUnitToHerd`: a herd animal on the map joins (unless a herd holds it already) a new herd when
     /// none can take it, the only one that can, or of several the one holding its holder, else one at random.
-    pub fn add_unit_to_herd(&mut self, unit: i64) -> bool {
+    pub fn add_unit_to_herd(&mut self, unit: u64) -> bool {
         if !self.h.areas().animal(unit) {
             return false;
         }
         let mut herds = Vec::new();
-        let mut i = self.h.areas().count(Herd) - 1;
-        while i >= 0 {
+        for i in (0..self.h.areas().count(Herd)).rev() {
             let herd = self.h.areas().at(Herd, i);
             if self.h.areas().can_take(Herd, herd, unit) {
                 herds.push(herd);
@@ -193,36 +190,32 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             if self.h.areas().herd_has(herd, unit) {
                 return true;
             }
-            i -= 1;
         }
         match herds.len() {
             0 => self.h.areas().new_area(Herd, unit),
             1 => self.h.areas().add(Herd, herds[0], unit),
             n => {
-                let mut index: i64 = -1;
                 let holder = self.h.areas().holder(unit);
-                if holder != 0 {
-                    index = n as i64 - 1;
-                    while index >= 0 && !self.h.areas().herd_has(herds[index as usize], holder) {
-                        index -= 1;
-                    }
-                }
-                if index == -1 {
-                    index = self.h.areas().random(n as i64 - 1);
-                }
-                let herd = herds.get(index as usize).copied().unwrap_or(0);
+                let herd = herds
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|&herd| holder != 0 && self.h.areas().herd_has(herd, holder))
+                    .unwrap_or_else(|| {
+                        let i = self.h.areas().random(n as i32 - 1);
+                        herds.get(i as usize).copied().unwrap_or(0)
+                    });
                 self.h.areas().add(Herd, herd, unit)
             }
         }
     }
 
     /// `EEPlayer::RemoveUnitFromHerd`: out of every herd holding it; a herd left without tiles is dropped.
-    pub fn remove_unit_from_herd(&mut self, unit: i64) {
+    pub fn remove_unit_from_herd(&mut self, unit: u64) {
         if !self.h.areas().animal(unit) {
             return;
         }
-        let mut i = self.h.areas().count(Herd) - 1;
-        while i >= 0 {
+        for i in (0..self.h.areas().count(Herd)).rev() {
             let herd = self.h.areas().at(Herd, i);
             if self.h.areas().herd_has(herd, unit) {
                 self.h.areas().remove(Herd, herd, unit);
@@ -230,19 +223,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     self.h.areas().remove_area(Herd, i);
                 }
             }
-            i -= 1;
         }
     }
 
     /// `EEPlayer::RemoveUnitFromTown`: a town building out of every town containing its area tile; a town left
     /// without tiles is dropped.
-    pub fn remove_unit_from_town(&mut self, unit: i64) {
+    pub fn remove_unit_from_town(&mut self, unit: u64) {
         if !self.h.areas().town_unit(unit) {
             return;
         }
         let tile = self.h.areas().area_tile(unit);
-        let mut i = self.h.areas().count(Town) - 1;
-        while i >= 0 {
+        for i in (0..self.h.areas().count(Town)).rev() {
             let town = self.h.areas().at(Town, i);
             if self.h.areas().town_contains(town, tile) {
                 self.h.areas().remove(Town, town, unit);
@@ -250,7 +241,6 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     self.h.areas().remove_area(Town, i);
                 }
             }
-            i -= 1;
         }
     }
 
@@ -260,14 +250,15 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let mut previous = 0;
         while let Some((x, unit)) = self.h.next_unit_info(previous) {
             previous = x;
-            let c = unit.complex as i64;
+            let c = unit.complex;
             if c != 0 && self.h.areas().animal(c) {
                 let mut found = false;
-                let mut i = self.h.areas().count(Herd) - 1;
-                while i >= 0 && !found {
+                for i in (0..self.h.areas().count(Herd)).rev() {
                     let herd = self.h.areas().at(Herd, i);
                     found = self.h.areas().herd_has(herd, c);
-                    i -= 1;
+                    if found {
+                        break;
+                    }
                 }
                 if !found {
                     units.push(c);
@@ -286,18 +277,19 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let mut previous = 0;
         while let Some((x, u)) = self.h.next_unit_info(previous) {
             previous = x;
-            let c = u.complex as i64;
+            let c = u.complex;
             if c != 0 {
                 let cu = self.complex_of(c);
                 if cu.land_building && cu.container == 0 {
                     let tile = self.h.areas().assignment_tile(x);
                     if tile.0 != OFF_MAP {
                         let mut found = false;
-                        let mut i = self.h.areas().count(Town) - 1;
-                        while i >= 0 && !found {
+                        for i in (0..self.h.areas().count(Town)).rev() {
                             let town = self.h.areas().at(Town, i);
                             found = self.h.areas().town_contains(town, tile);
-                            i -= 1;
+                            if found {
+                                break;
+                            }
                         }
                         if !found {
                             units.push(c);
@@ -309,13 +301,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         for &c in units.iter().rev() {
             self.add_unit_to_town(c);
         }
-        let mut k = self.h.areas().count(Town) - 1;
-        while k >= 0 {
+        for k in (0..self.h.areas().count(Town)).rev() {
             let town = self.h.areas().at(Town, k);
             if town != 0 {
                 self.h.areas().ensure_patrol(town);
             }
-            k -= 1;
         }
     }
 }

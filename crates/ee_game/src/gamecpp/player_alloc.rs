@@ -54,7 +54,7 @@ mod game {
             &mut ee_sim::units::group_host::GameGroups,
             p as u64,
             name != 0,
-            if name != 0 { id as i64 } else { 0 },
+            if name != 0 { id } else { 0 },
         );
         match kind {
             NewKind::Human => with_player_mut(p as u64, |pl| {

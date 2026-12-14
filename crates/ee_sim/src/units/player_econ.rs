@@ -72,11 +72,11 @@ pub trait EconHost {
     /// the node's id (-1: none or no data)
     fn node_id(&mut self, node: u64) -> i32;
     /// a unit class's `mUnitType`
-    fn class_type(&mut self, class: u64) -> i64;
+    fn class_type(&mut self, class: u64) -> u32;
     /// a unit's `mStats->mMaxHitPoints`, `mUnitClass->GetTechnology()`, `mUnitClass->GetUnitType()`
     fn unit_max_hit_points(&mut self, unit: u64) -> u32;
     fn unit_technology(&mut self, unit: u64) -> i32;
-    fn unit_type(&mut self, unit: u64) -> i64;
+    fn unit_type(&mut self, unit: u64) -> u32;
     /// a `UWideString`'s `GetLength()`
     fn reason_text(&mut self, text: &mut EeUWideStringObj, reason: Option<Rejection>) -> i32;
     /// the player's id, resources 2..6 and population
@@ -106,12 +106,12 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         let s = Decision::new(self.e);
         let id = s.host.node_id(node);
         let (ty, count) = order;
-        let ok = self.p.can_afford(node as i64, ty, count);
+        let ok = self.p.can_afford(node, ty, count);
         s.finish(Trace::Afford, &[id, ty, count], ok)
     }
     pub fn pay(self, node: u64, ty: i32, fraction: f32) {
         let s = Decision::new(self.e);
-        self.p.pay(node as i64, ty, fraction);
+        self.p.pay(node, ty, fraction);
         let id = s.host.node_id(node);
         s.finish(Trace::Pay, &[id, ty, fraction.to_bits() as i32], 0);
     }
@@ -119,7 +119,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         let s = Decision::new(self.e);
         let ty = if class != 0 {
             let ty = s.host.class_type(class);
-            self.p.pay_improvement(ty as u32, index);
+            self.p.pay_improvement(ty, index);
             ty as i32
         } else {
             -1
@@ -128,7 +128,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     }
     pub fn refund(self, node: u64, ty: i32, fraction: f32) {
         let s = Decision::new(self.e);
-        self.p.refund_technology(node as i64, ty, fraction);
+        self.p.refund_technology(node, ty, fraction);
         let id = s.host.node_id(node);
         s.finish(Trace::Refund, &[id, ty, fraction.to_bits() as i32], 0);
     }
@@ -285,8 +285,8 @@ pub mod game {
         fn node_id(&mut self, node: u64) -> i32 {
             crate::units::rec::with_node(node, |n| n.data().map(|_| n.id() as i32)).flatten().unwrap_or(-1)
         }
-        fn class_type(&mut self, class: u64) -> i64 {
-            crate::units::rec::with_class(class, |c| c.unit_class().fields.mUnitType as u32 as i64).unwrap_or(0)
+        fn class_type(&mut self, class: u64) -> u32 {
+            crate::units::rec::with_class(class, |c| c.unit_class().fields.mUnitType as u32).unwrap_or(0)
         }
         fn unit_max_hit_points(&mut self, unit: u64) -> u32 {
             crate::units::rec::with_read(|t| {
@@ -296,8 +296,8 @@ pub mod game {
         fn unit_technology(&mut self, unit: u64) -> i32 {
             crate::units::rec::with_unit_class(unit, |_, c| c.fields.mTechnology as i32).unwrap_or(0)
         }
-        fn unit_type(&mut self, unit: u64) -> i64 {
-            crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType as u32 as i64).unwrap_or(0)
+        fn unit_type(&mut self, unit: u64) -> u32 {
+            crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType as u32).unwrap_or(0)
         }
         fn reason_text(&mut self, text: &mut EeUWideStringObj, reason: Option<Rejection>) -> i32 {
             let label = if let Some(rejection) = reason {

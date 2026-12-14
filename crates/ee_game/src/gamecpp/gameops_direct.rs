@@ -1441,7 +1441,7 @@ mod imp {
     pub(crate) fn pl_add_wonder(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, _f) = pad(a, f);
         let r = refs(p);
-        ee_sim::units::player::with_ref(&r, |p| p.add_wonder(a[0], b(a[1])));
+        ee_sim::units::player::with_ref(&r, |p| p.add_wonder(a[0] as u64, b(a[1])));
         0
     }
 
