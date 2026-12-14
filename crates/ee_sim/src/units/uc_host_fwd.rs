@@ -249,22 +249,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::world::game_hooks::shared().ui.reset_panel();
             0
         }
-        EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
-            let (owner, death, tx, ty) = crate::world::game_hooks::with_world(|w| {
-                let owner = WorldView::from_world(w)?.player(0)?.id();
-                let source = crate::units::rec::unit_in(w, unit)?;
-                let id = w.unit_classes().by_handle(class)?.links.mDeathClass;
-                let death = id.and_then(|id| w.class(id)).map_or(0, |k| k.as_handle());
-                Some((owner, death, source.rts.mTileX, source.rts.mTileY))
-            })?;
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-                (death, 0),
-                (0, (tx as u32 as i64) | ((ty as u32 as u64 as i64) << 32), owner as i32 as i64 * 2),
-                None,
-            );
-            0
-        }
         // These operations need the live RTS world's camera or player slots.
         // Copy only the requested data before any callback can change them.
         EE_UNITS_UC_IN_CINEMATIC
@@ -324,10 +308,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     0
                 }
             }
-        }
-        EE_UNITS_UC_PLAY_SOUND => {
-            audio::play(a, Playback::Spatial([f[0], f[1], f[2]]));
-            0
         }
         EE_UNITS_UC_STOP_SOUND | EE_UNITS_UC_IS_LOOPING => {
             let node = crate::ids::SoundInstanceHandle::from_u64(a)
@@ -439,7 +419,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // the new goals (EEUGRust::New*)
         EE_UNITS_UC_NEW_GATHER => crate::units::goal_calls::gather(true, a, 0) as i64,
         EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
-        EE_UNITS_UC_NEW_ATTACK_UNIT => crate::units::goal_calls::attack(false, other, b as u64, false) as i64,
         // the unit's Rust bodies on a goal's answer
         EE_UNITS_UC_ADD_BUILD_TARGET => {
             let target =
@@ -470,14 +449,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             use crate::world::effects::{effects, EffectPlace, EffectRequest};
             let at = ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] };
             effects().create(&EffectRequest { graphic_effect: a, place: EffectPlace::Placed { at } });
-            0
-        }
-        EE_UNITS_UC_CREATION_EFFECT_ON | EE_UNITS_UC_WORLD_CREATION_EFFECT_ON => {
-            unit_effect(a, class_links(class)?.mCreationEffect.raw() as u64, false);
-            0
-        }
-        EE_UNITS_UC_DEATH_EFFECT_ON => {
-            unit_effect(unit, class_links(class)?.mDeathEffect.raw() as u64, false);
             0
         }
         EE_UNITS_UC_TRAIL_EFFECT_ON => {
