@@ -642,138 +642,8 @@ pub fn ee_units_cls_landing_has_arrived(class: u64, unit: u64, value: f32, anima
     air::landing_has_arrived(&mut h, &fields, unit, value, animal)
 }
 
-// ---- the trigger answers (cls_condition.rs) over `ee_units_cls_cond_host` (EEUnitAI.cpp)
-use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, EeUnitsCondIo};
-
-/// The trigger host (`ee_units_cls_cond_host`, EEUnitAI.cpp) after the statements that are one Rust call
-/// (uai_fwd_view.rs).
-pub(crate) fn cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: Option<&mut EeUnitsCondIo>) -> i64 {
-    crate::units::uai_fwd_view::cond_fwd(op, a, b, c, d, io).unwrap_or(0)
-}
-
-/// The trigger host's plain reads of the unit `a` over the world views (the units' behaviour lane, round 2; they
-/// were EEUnitAI.cpp `ee_units_cls_cond_host`'s cases): its goals, last attacker, line of sight, cargo count and
-/// position; None for the C++ host's.
-fn cond_view(op: i32, a: u64, b: u64, c: i64, io: &mut EeUnitsCondIo) -> Option<i64> {
-    use crate::units::cls_condition::{
-        EE_UNITS_COND_CARGO, EE_UNITS_COND_CRUSADER, EE_UNITS_COND_DISTANCE_TO, EE_UNITS_COND_GOAL,
-        EE_UNITS_COND_INITIAL_CONTACT, EE_UNITS_COND_LAST_ATTACKER, EE_UNITS_COND_LINE_OF_SIGHT,
-        EE_UNITS_COND_MINE_DEPLETED, EE_UNITS_COND_POSITION, EE_UNITS_COND_TILE,
-    };
-    use crate::units::cls_condition::{
-        EE_UNITS_COND_GOAL_INFO, EE_UNITS_COND_LOCATION_QUEUED, EE_UNITS_COND_QUEUED_GOAL,
-        EE_UNITS_COND_SECONDARY_TARGET,
-    };
-    /// `IsCrusader()`'s unit types (the four crusaders)
-    const CRUSADER_TYPES: [u64; 4] = [0x2e6, 0x2e7, 0x2e8, 0x2e9];
-    if !matches!(
-        op,
-        EE_UNITS_COND_GOAL
-            | EE_UNITS_COND_LAST_ATTACKER
-            | EE_UNITS_COND_LINE_OF_SIGHT
-            | EE_UNITS_COND_CARGO
-            | EE_UNITS_COND_POSITION
-            | EE_UNITS_COND_DISTANCE_TO
-            | EE_UNITS_COND_INITIAL_CONTACT
-            | EE_UNITS_COND_TILE
-            | EE_UNITS_COND_CRUSADER
-            | EE_UNITS_COND_GOAL_INFO
-            | EE_UNITS_COND_LOCATION_QUEUED
-            | EE_UNITS_COND_QUEUED_GOAL
-            | EE_UNITS_COND_SECONDARY_TARGET
-            | EE_UNITS_COND_MINE_DEPLETED
-    ) {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|world| {
-        if op == EE_UNITS_COND_GOAL_INFO {
-            return Some(cond::Goal::from_world(world, b).flags());
-        }
-        if matches!(op, EE_UNITS_COND_LOCATION_QUEUED | EE_UNITS_COND_QUEUED_GOAL) {
-            let index = if op == EE_UNITS_COND_LOCATION_QUEUED { 0 } else { c as u32 as usize };
-            let queue = world.units().get_by_handle(a).and_then(|u| u.owned_goal_queue(index));
-            let found = queue.is_some_and(|q| {
-                if op == EE_UNITS_COND_LOCATION_QUEUED {
-                    q.goals.iter().any(|&id| cond::Goal::from_world(world, id).is_unforced_location())
-                } else {
-                    q.goals.first().is_some_and(|&id| id != 0)
-                }
-            });
-            return Some(i64::from(found));
-        }
-        if op == EE_UNITS_COND_SECONDARY_TARGET {
-            let goal =
-                world.units().get_by_handle(a).and_then(|u| u.complex.mGoalState).and_then(|id| world.goals().get(id));
-            let Some(goal) = goal.filter(|goal| goal.kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT) else {
-                return Some(0);
-            };
-            let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return Some(0) };
-            return Some(i64::from(world.units().get_by_handle(attack.target).is_some_and(|u| u.unit.mHitPoints > 0)));
-        }
-        let u = crate::world::UnitView::from_world_handle(world, a)?;
-        if !u.is_complex() {
-            return None;
-        }
-        Some(match op {
-            EE_UNITS_COND_GOAL => (if c != 0 { u.goal_handle() } else { u.active_goal_handle() }) as i64,
-            EE_UNITS_COND_LAST_ATTACKER => world.units().handle_of_opt(u.complex_fields().mLastAttacker) as i64,
-            EE_UNITS_COND_LINE_OF_SIGHT => {
-                io.f = crate::units::unit_geom::line_of_sight(&u);
-                0
-            }
-            EE_UNITS_COND_CARGO => u.cargo_len() as i64,
-            EE_UNITS_COND_DISTANCE_TO => {
-                // DistanceSquaredTo(other complex unit)
-                let other = crate::world::UnitView::from_world_handle(world, b)?;
-                io.f = crate::units::unit_geom::distance_squared_to(&u, &other);
-                0
-            }
-            EE_UNITS_COND_INITIAL_CONTACT => {
-                io.p = u.contact_location();
-                0
-            }
-            EE_UNITS_COND_TILE => {
-                // mTile->GetHeight() out, mTile->mTerrainType
-                let tile = u.tile_in(world)?;
-                io.f = tile.height();
-                tile.terrain_type()
-            }
-            EE_UNITS_COND_CRUSADER => i64::from(CRUSADER_TYPES.contains(&u.class_in(world)?.unit_type())),
-            EE_UNITS_COND_MINE_DEPLETED => {
-                // mMine == NULL || !mMine->mIsValid || mMine->mResourceAmount <= 0
-                let mine = u.complex_fields().mMine.and_then(|id| world.units().get(id));
-                i64::from(mine.is_none_or(|m| !m.rts.mIsValid || m.unit.mResourceAmount <= 0))
-            }
-            _ => {
-                io.p = u.location();
-                0
-            }
-        })
-    })
-}
-
-/// The trigger host's goal answers (the units' behaviour lane, round 3: the goals and their queues are Rust objects,
-/// goal_obj.rs and goals.rs; they were EEUnitAI.cpp `ee_units_cls_cond_host`'s cases); None for the C++ host's.
-fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
-    use crate::units::cls_condition::{
-        EE_UNITS_COND_GOAL_CONDITION, EE_UNITS_COND_GOAL_ELAPSED, EE_UNITS_COND_GOAL_TARGET,
-    };
-    use crate::units::goal_obj;
-    Some(match op {
-        EE_UNITS_COND_GOAL_CONDITION => {
-            let event = c as u32 as u64;
-            i64::from(goal_obj::invoke(b, crate::units::rust_goal::GoalAction::Evaluate, (a, event)) != 0)
-        }
-        EE_UNITS_COND_GOAL_ELAPSED => {
-            // (unsigned long)(gPhysics->mGameTime - GetStartTime()) >= (unsigned long)inMs
-            let start = goal_obj::goal_start_time(b);
-            let now = goal_obj::game_time();
-            i64::from(now.wrapping_sub(start) >= c as u32)
-        }
-        EE_UNITS_COND_GOAL_TARGET => crate::combat::goal_attack::attack_of(b).target as i64,
-        _ => return None,
-    })
-}
+use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, MapCheck, Member, WaypointCheck};
+use crate::units::uai_cond;
 
 /// Resolve the unit link, flags and optional condition body in the same
 /// arena read. Evaluation can re-enter the game and must run after the read.
@@ -822,31 +692,111 @@ impl CondHost for ClsGame {
         let m = self.0.location(unit);
         [m.m[0][3], m.m[1][3], m.m[2][3]]
     }
-    fn op(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsCondIo) -> i64 {
-        if let Some(v) = cond_view(op, a, b, c, io) {
-            return v;
-        }
-        // the unit's path (the paths lane's round 1: waypoints.rs)
-        // SAFETY (each): the trigger's live complex unit `a`
-        match op {
-            cond::EE_UNITS_COND_AUTO_WAYPOINT => return i64::from(crate::units::waypoints::next_auto(a)),
-            cond::EE_UNITS_COND_WAYPOINT_STEP => return crate::units::waypoints::waypoint_step(a, c),
-            cond::EE_UNITS_COND_WAYPOINTS => {
-                return crate::units::waypoints::with_list(a, |l| l.len()).unwrap_or(0) as i64;
-            }
-            _ => {}
-        }
-        if let Some(v) = cond_goal(op, a, b, c) {
-            return v;
-        }
-        // the compound answers (uai_cond.rs over the C++ statements)
-        if let Some(v) = crate::units::uai_cond::compound(self, op, a, b, c, io) {
-            return v;
-        }
-        if let Some(v) = crate::units::cu_view::cond_host_view(op, a, b) {
-            return v;
-        }
-        cond_host(op, a, b, c, d, Some(io))
+    fn trigger_state(&mut self, unit: u64, focus: cond::Focus) -> cond::TriggerState {
+        crate::world::game_hooks::with_world(|world| cond::TriggerState::read(world, unit, focus))
+    }
+    fn goal_elapsed(&mut self, _unit: u64, goal: u64, ms: i64) -> bool {
+        let start = crate::units::goal_obj::goal_start_time(goal);
+        crate::units::goal_obj::game_time().wrapping_sub(start) >= ms as u32
+    }
+    fn goal_target(&mut self, _unit: u64, goal: u64) -> u64 {
+        crate::combat::goal_attack::attack_of(goal).target
+    }
+    fn auto_waypoint(&mut self, unit: u64) -> bool {
+        crate::units::waypoints::next_auto(unit)
+    }
+    fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
+        crate::units::waypoints::waypoint_step(unit, check)
+    }
+    fn waypoints(&mut self, unit: u64) -> i64 {
+        crate::units::waypoints::with_list(unit, |l| l.len()).unwrap_or(0) as i64
+    }
+    fn in_reach(&mut self, unit: u64, target: u64) -> bool {
+        crate::units::u12a_small::is_in_reach(
+            Default::default(),
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            target,
+        )
+    }
+    fn can_reach(&mut self, unit: u64, target: u64) -> bool {
+        crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::default(), unit, target, false)
+    }
+    fn condition_target(&mut self, unit: u64) -> u64 {
+        crate::units::cu_world::condition_target(&mut crate::units::cu_body::game::Game::default(), unit)
+    }
+    fn distance_3d(&mut self, unit: u64, point: [f32; 3]) -> f32 {
+        crate::units::uai_fwd_view::distance_3d(unit, point)
+    }
+    fn move_freely(&mut self, unit: u64) -> bool {
+        crate::combat::cg_context::moves_freely(unit).unwrap_or(false)
+    }
+    fn conversion_cost(&mut self, unit: u64) -> i64 {
+        crate::units::uc_host_fwd::conversion_cost(unit)
+    }
+    fn can_be_attacked(&mut self, class: u64) -> bool {
+        crate::units::host_fwd::with_class(class, |c| !c.fields.mIsFlare).unwrap_or(false)
+    }
+    fn damage_factor(&mut self, family: u32, ammo: i32) -> f32 {
+        crate::units::uai_fwd_view::damage_factor(family as i32, ammo)
+    }
+    fn hit_distance(&mut self, unit: u64, target: u64) -> f32 {
+        crate::combat::cg_query::cgq_hit_distance_squared(unit, target, -10000.0, -10000.0)
+    }
+    fn enemy_in_range(&mut self, unit: u64) -> bool {
+        crate::combat::cg_query::cgq_is_enemy_within_range(unit)
+    }
+    fn max_velocity(&mut self, unit: u64) -> f32 {
+        crate::units::pm_flight::unit_rate(unit, crate::units::pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY)
+    }
+    fn can_convert(&mut self, unit: u64, target: u64) -> bool {
+        crate::units::ucp_people::game::conversion(unit, target).0
+    }
+    fn frame_count(&mut self, unit: u64) -> i64 {
+        let model = crate::units::host_fwd::unit_model_state(unit);
+        rec::with_graphic_fields(model.handle, |g| g.mFrameCounts[model.animation] as i64).unwrap_or(0)
+    }
+    fn sunk_top_z(&mut self, unit: u64) -> f32 {
+        crate::units::uai_fwd_view::sunk_top_z(unit)
+    }
+    fn behavior_flags(&mut self, unit: u64) -> i64 {
+        uai_cond::behavior_flags(self, unit)
+    }
+    fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
+        uai_cond::drop_location(self, unit)
+    }
+    fn response_range(&mut self, unit: u64) -> f32 {
+        uai_cond::response_range(self, unit)
+    }
+    fn owner_flags(&mut self, unit: u64) -> i64 {
+        uai_cond::owner_flags(self, unit)
+    }
+    fn map_test(&mut self, unit: u64, test: MapCheck) -> bool {
+        uai_cond::map_test(self, unit, test)
+    }
+    fn obstacle(&mut self, unit: u64) -> bool {
+        uai_cond::obstacle(self, unit)
+    }
+    fn herd_flags(&mut self, unit: u64) -> i64 {
+        uai_cond::herd_flags(self, unit)
+    }
+    fn attack_nearby(&mut self, unit: u64, _class: u64, goal: u64) -> bool {
+        uai_cond::attack_nearby(self, unit, goal)
+    }
+    fn ground_z(&mut self, _unit: u64, point: [f32; 3]) -> f32 {
+        uai_cond::UaiHost::ground_point(self, point)
+    }
+    fn build_queue(&mut self, unit: u64, pop: bool) -> i64 {
+        uai_cond::build_queue(self, unit, pop)
+    }
+    fn attack_flags(&mut self, unit: u64) -> i64 {
+        uai_cond::attack_flags(self, unit)
+    }
+    fn member(&mut self, unit: u64, class: u64, member: Member) -> bool {
+        uai_cond::member(self, unit, class, member)
+    }
+    fn launch(&mut self, unit: u64, clearance: bool) -> bool {
+        uai_cond::launch(self, unit, clearance)
     }
     fn landing(&mut self, class: u64, unit: u64, event: u32, animal: bool) -> Option<i32> {
         if animal {

@@ -2,12 +2,12 @@
 //! `ee_units_cls_cond_host`'s multi-statement cases and `EEUnitClass::AttackNearby`): the behaviour flags, the drop
 //! location, the response range, the owner, the off-map tests, the obstacle wait, the herd, `AttackNearby`, the ground
 //! height, the build queue, the attack goal's flags, the class members and the launch. The host processes
-//! the queries in the original order. The point and height results are returned directly through `io`.
+//! the queries in the original order.
 //!
 //! Determinism: the obstacle wait's `UMFloatToLong` is `lrintf` over the original's `float` products; the random
 //! draw is the host's one `GetRandom(0.75f, 1.25f)`.
 
-use crate::units::cls_condition::*;
+use crate::units::cls_condition::{MapCheck, Member};
 use ee_base::math::um::{floor, floor_unsigned, lrintf};
 
 const UNIT_AI_WAIT_SCALE: i32 = 4000;
@@ -165,12 +165,11 @@ pub fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64) -> bo
     result
 }
 
-/// `EE_UNITS_COND_OBSTACLE`: blocked, or the collision count past a random wait (shorter for a melee attacker,
+/// Blocked, or the collision count past a random wait (shorter for a melee attacker,
 /// longer for a citizen going to build); the count cleared when it is.
-fn obstacle<H: UaiHost + ?Sized>(h: &mut H, unit: u64, io: &mut EeUnitsCondIo) -> i64 {
-    let ObstacleState::Waiting { goal } = h.obstacle_state(unit) else { return 1 };
-    io.p[..2].copy_from_slice(&[0.75, 1.25]);
-    let random = h.random(io.p[0], io.p[1]);
+pub(super) fn obstacle<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> bool {
+    let ObstacleState::Waiting { goal } = h.obstacle_state(unit) else { return true };
+    let random = h.random(0.75, 1.25);
     let motion = h.motion(unit);
     let scale = UNIT_AI_WAIT_SCALE;
     let mut wait = lrintf(random * scale as f32) as u32;
@@ -183,27 +182,26 @@ fn obstacle<H: UaiHost + ?Sized>(h: &mut H, unit: u64, io: &mut EeUnitsCondIo) -
     {
         wait = lrintf(wait as f32 * LONG_WAIT) as u32;
     }
-    io.f = motion.collisions;
+
     if motion.collisions <= wait as f32 {
-        return 0;
+        return false;
     }
     h.clear_collision_count(unit);
-    1
+    true
 }
 
-/// `EE_UNITS_COND_LAUNCH`: `c` 0, the plane may go (the queue empty or no exiting unit); else whether the exiting
-/// unit has clearance (a vanished one is dropped from the queue)
-fn launch<H: UaiHost + ?Sized>(h: &mut H, unit: u64, c: i64) -> i64 {
-    if c == 0 {
-        return i64::from(h.traffic_queue_length(unit) == 0 || h.exiting_id(unit) == -1);
+/// A vanished exiting plane is dropped when checking its clearance.
+pub(super) fn launch<H: UaiHost + ?Sized>(h: &mut H, unit: u64, clearance: bool) -> bool {
+    if !clearance {
+        return h.traffic_queue_length(unit) == 0 || h.exiting_id(unit) == -1;
     }
     let id = h.exiting_id(unit);
     if id == -1 {
-        return 0;
+        return false;
     }
     let cargo = h.find_passenger(unit, id);
     if cargo != 0 {
-        return h.clearance(cargo);
+        return h.clearance(cargo) != 0;
     }
     h.set_exiting(unit, -1);
     let other = h.world_unit(id);
@@ -213,109 +211,95 @@ fn launch<H: UaiHost + ?Sized>(h: &mut H, unit: u64, c: i64) -> i64 {
             h.remove_plane(unit, complex);
         }
     }
-    0
+    false
 }
 
-/// The compound answers: `Some` for the operations this module answers (`EE_UNITS_COND_*`), None for the others.
-pub fn compound<H: UaiHost + ?Sized>(
-    h: &mut H,
-    op: i32,
-    a: u64,
-    b: u64,
-    c: i64,
-    io: &mut EeUnitsCondIo,
-) -> Option<i64> {
-    let unit = a;
-    let v = match op {
-        EE_UNITS_COND_BEHAVIOR => {
-            let behavior = h.behavior(a);
-            i64::from(behavior.mCanTargetEnemies)
-                | i64::from(behavior.mCanFlee) << 1
-                | i64::from(behavior.mCanPursuePastInitialContactLOS) << 2
-                | i64::from(behavior.mReturnsToInitialContactLocation) << 3
-        }
-        EE_UNITS_COND_DROP_LOCATION => {
-            io.p = [0.0; 3];
-            h.find_drop(unit, &mut io.p)
-        }
-        EE_UNITS_COND_RESPONSE_RANGE => {
-            if h.has_computer(unit) {
-                if let Some(range) = h.cp_response_range(unit) {
-                    io.f = range;
-                }
-            } else {
-                io.f = h.default_response_range();
-            }
-            0
-        }
-        EE_UNITS_COND_OWNER => i64::from(h.has_computer(unit)) | i64::from(h.has_human(unit)) << 1,
-        EE_UNITS_COND_OFF_MAP => {
-            if c == 0 || c == 1 {
-                let l = h.uai_location(a);
-                let (x, y) = (i64::from(floor_unsigned(l[0])), i64::from(floor_unsigned(l[1])));
-                if c == 0 {
-                    i64::from(!h.valid_tile(x, y))
-                } else {
-                    h.space_tile(x, y)
-                }
-            } else {
-                h.stray(unit)
-            }
-        }
-        EE_UNITS_COND_OBSTACLE => obstacle(h, unit, io),
-        EE_UNITS_COND_HERD => {
-            let herd = h.herd(unit);
-            if herd == 0 {
-                0
-            } else {
-                1 | i64::from(h.herd_group_attack(herd)) << 1
-                    | i64::from(h.herd_parental(herd)) << 2
-                    | i64::from(h.herd_group_flee(herd)) << 3
-            }
-        }
-        EE_UNITS_COND_ATTACK_NEARBY => i64::from(attack_nearby(h, a, c as u64)),
-        EE_UNITS_COND_GROUND_Z => {
-            io.f = h.ground_point(io.p);
-            0
-        }
-        EE_UNITS_COND_BUILD_QUEUE => {
-            if c == 0 {
-                h.citizen_queue_size(unit)
-            } else {
-                let site = h.pop_build_target(unit);
-                if site == 0 {
-                    0
-                } else {
-                    let goal = h.new_build_repair(unit, site);
-                    h.set_goal(unit, goal, false);
-                    h.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE);
-                    1
-                }
-            }
-        }
-        EE_UNITS_COND_ATTACK_GOAL => {
-            let goal = h.attack_goal(unit);
-            if goal == 0 {
-                0
-            } else {
-                let t = h.attack_target(goal);
-                let valid = t != 0 && (!h.on_map(t) || !h.disabled(t) || h.protected(t));
-                let friendly = t != 0 && (h.same_player(unit, t) || h.stance(unit, t) == 0);
-                1 | i64::from(valid) << 1 | i64::from(h.convert_attack(goal)) << 2 | i64::from(friendly) << 3
-            }
-        }
-        EE_UNITS_COND_MEMBER => match c {
-            0 => h.select_to_release(unit, b),
-            1 => h.erupt_volcano(unit, b),
-            2 => h.has_sunk(unit, b),
-            3 => h.enemies_near(unit, b),
-            _ => h.passer_near(unit, b),
-        },
-        EE_UNITS_COND_LAUNCH => launch(h, unit, c),
-        _ => return None,
-    };
+pub(super) fn behavior_flags<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> i64 {
+    let behavior = h.behavior(unit);
+    i64::from(behavior.mCanTargetEnemies)
+        | i64::from(behavior.mCanFlee) << 1
+        | i64::from(behavior.mCanPursuePastInitialContactLOS) << 2
+        | i64::from(behavior.mReturnsToInitialContactLocation) << 3
+}
 
-    Some(v)
+pub(super) fn drop_location<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> (u64, [f32; 3]) {
+    let mut point = [0.0; 3];
+    let target = h.find_drop(unit, &mut point) as u64;
+    (target, point)
+}
+
+pub(super) fn response_range<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> f32 {
+    if h.has_computer(unit) {
+        h.cp_response_range(unit).unwrap_or_default()
+    } else {
+        h.default_response_range()
+    }
+}
+
+pub(super) fn owner_flags<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> i64 {
+    i64::from(h.has_computer(unit)) | i64::from(h.has_human(unit)) << 1
+}
+
+pub(super) fn map_test<H: UaiHost + ?Sized>(h: &mut H, unit: u64, test: MapCheck) -> bool {
+    if matches!(test, MapCheck::Stray) {
+        return h.stray(unit) != 0;
+    }
+    let l = h.uai_location(unit);
+    let (x, y) = (i64::from(floor_unsigned(l[0])), i64::from(floor_unsigned(l[1])));
+    if matches!(test, MapCheck::OffMap) {
+        !h.valid_tile(x, y)
+    } else {
+        h.space_tile(x, y) != 0
+    }
+}
+
+pub(super) fn herd_flags<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> i64 {
+    let herd = h.herd(unit);
+    if herd == 0 {
+        0
+    } else {
+        1 | i64::from(h.herd_group_attack(herd)) << 1
+            | i64::from(h.herd_parental(herd)) << 2
+            | i64::from(h.herd_group_flee(herd)) << 3
+    }
+}
+
+pub(super) fn build_queue<H: UaiHost + ?Sized>(h: &mut H, unit: u64, pop: bool) -> i64 {
+    if !pop {
+        h.citizen_queue_size(unit)
+    } else {
+        let site = h.pop_build_target(unit);
+        if site == 0 {
+            0
+        } else {
+            let goal = h.new_build_repair(unit, site);
+            h.set_goal(unit, goal, false);
+            h.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE);
+            1
+        }
+    }
+}
+
+pub(super) fn attack_flags<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> i64 {
+    let goal = h.attack_goal(unit);
+    if goal == 0 {
+        0
+    } else {
+        let t = h.attack_target(goal);
+        let valid = t != 0 && (!h.on_map(t) || !h.disabled(t) || h.protected(t));
+        let friendly = t != 0 && (h.same_player(unit, t) || h.stance(unit, t) == 0);
+        1 | i64::from(valid) << 1 | i64::from(h.convert_attack(goal)) << 2 | i64::from(friendly) << 3
+    }
+}
+
+pub(super) fn member<H: UaiHost + ?Sized>(h: &mut H, unit: u64, class: u64, member: Member) -> bool {
+    (match member {
+        Member::SelectRelease => h.select_to_release(unit, class),
+        Member::EruptVolcano => h.erupt_volcano(unit, class),
+        Member::HasSunk => h.has_sunk(unit, class),
+        Member::EnemiesNear => h.enemies_near(unit, class),
+        Member::PasserNear => h.passer_near(unit, class),
+    }) != 0
 }
 
 #[cfg(test)]
