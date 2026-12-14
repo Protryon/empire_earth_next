@@ -659,9 +659,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         let refs = crate::units::player::refs_of(p)?;
                         return Some(i64::from(crate::units::player_areas::run_areas(&refs, 0, a as i64)));
                     }
-                    EE_UNITS_PLAYER_BODY_CIV_BLINK => {
-                        return Some((crate::host::game().ee_screens_cb_set_blinking)(true) as i64)
-                    }
                     EE_UNITS_PLAYER_BODY_REGISTER_HERDS => {
                         pr::game::run_rest(p, pr::EE_UNITS_PLAYER_REST_REGISTER, (0, 1, 0));
                     }

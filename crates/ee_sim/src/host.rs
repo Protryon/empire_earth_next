@@ -89,7 +89,6 @@ pub struct GameHost {
     pub player_effect_media: fn(u32) -> usize,
     pub move_unit_to: fn(usize, [f32; 3]),
     pub remove_share_bonus: fn(),
-    pub ee_screens_cb_set_blinking: fn(bool) -> i32,
     pub ee_gamecpp_db_button_release: fn(*mut c_void) -> i32,
     pub ee_gamecpp_db_button_acquire: fn(*mut c_void) -> i32,
     pub ee_screens_ui_in_scenario_editor: fn() -> bool,

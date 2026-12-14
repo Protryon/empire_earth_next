@@ -535,7 +535,17 @@ fn repair_loaded_player(
     pending: Option<&mut ee_sim::cp::player_game::DeferredManagers>,
 ) {
     crate::civilization::reapply_purchased(player);
-    ee_sim::units::player_kind::repair_pointers(player, version, pending);
+    let computer = ee_sim::units::player_kind::is_computer(player).then(|| ee_sim::cp::player_game::ctx_of(player));
+    let mut groups = ee_sim::units::group_host::GameGroups;
+    let repair = ee_sim::units::player_body::begin_repair(&mut groups, player, version);
+    #[cfg(not(test))]
+    let blink = repair.needs_blink().then(|| crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true));
+    #[cfg(test)]
+    let blink = repair.needs_blink().then_some(0);
+    let result = repair.finish(&mut groups, blink);
+    if let Some(ctx) = computer {
+        ee_sim::cp::player_game::repair_managers(ctx, version, result, pending);
+    }
 }
 
 /// EEWorld::ReplacePlayer: a human player copied from the player by a save and load replaces it; the old player's

@@ -58,7 +58,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     player_effect_media: crate::gamecpp::player_hosts::hosts::effect_media,
     move_unit_to: crate::gamecpp::player_hosts::hosts::move_unit_to,
     remove_share_bonus: || crate::gamecpp::player_hosts::share_bonus(true),
-    ee_screens_cb_set_blinking: crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking,
     ee_gamecpp_db_button_release: crate::gamecpp::db_media::ee_gamecpp_db_button_release,
     ee_gamecpp_db_button_acquire: crate::gamecpp::db_media::ee_gamecpp_db_button_acquire,
     ee_screens_ui_in_scenario_editor: crate::screens::ui_objects::ee_screens_ui_in_scenario_editor,

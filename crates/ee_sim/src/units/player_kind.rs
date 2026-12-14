@@ -132,19 +132,6 @@ pub fn own_clear(p: u64) {
     crate::units::player_body::game::run_body(p, crate::units::player_body::EE_UNITS_PLAYER_DO_CLEAR, (0, 0, 0), 0.0);
 }
 
-/// `EEPlayer::RepairPointers`.
-pub fn own_repair_pointers(p: u64, major: u32, minor: u32) -> i32 {
-    #[cfg(not(test))]
-    return crate::units::player_body::repair_pointers(
-        &mut crate::units::group_host::GameGroups,
-        p,
-        major as i32,
-        minor as i32,
-    );
-    #[cfg(test)]
-    0
-}
-
 /// `EEPlayer::UnitsSwapped`: (old, new) pairs, the data of `vector` (a `std::vector<EEPUnitSwap>`).
 pub fn own_units_swapped(p: u64, swaps: &[[usize; 2]], vector: u64) {
     #[cfg(not(test))]
@@ -406,15 +393,5 @@ pub fn ee_units_player_clear(player: *mut c_void) {
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_clear(p),
         _ => own_clear(p),
-    }
-}
-
-/// Repair a player now. The load pass can defer computer managers until
-/// every player's towns have been rebuilt.
-#[cfg(not(test))]
-pub fn repair_pointers(player: u64, version: (u32, u32), deferred: Option<&mut cp::DeferredManagers>) -> i32 {
-    match kind_of(player) {
-        EeUnitsPlayerKindTag::Computer => cp::repair_pointers(player, version, deferred),
-        _ => own_repair_pointers(player, version.0, version.1),
     }
 }
