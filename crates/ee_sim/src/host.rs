@@ -35,10 +35,6 @@ pub struct GameHost {
     pub ee_path_after_load: fn(fn()),
     /// `EEAfterLoadLast(f)` (ee_game path_host.rs)
     pub ee_path_after_load_last: fn(fn()),
-    /// The animal table's reads (EEPlayer.cpp; `EEAnimal::sTable` is C++): `EE_CP_ANIMAL_*` of `v`.
-    pub ee_cp_animal_host: fn(i32, u64) -> u64,
-    /// Reads the `EeDataAnimalFields` record of animal handle `v` by value.
-    pub ee_cp_animal_fields: fn(u64) -> ee_data::tables::EeDataAnimalFields,
     /// The operations whose callee is still C++ (EEPlayer.cpp; the player's, the placement's and the centres' left)
     #[cfg(not(test))]
     pub apply_computer_civilization: fn(u64, &[u8]),

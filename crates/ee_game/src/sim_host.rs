@@ -14,8 +14,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_astar_cm_unit_host: crate::continent_host::ee_astar_cm_unit_host,
     ee_path_after_load: crate::path_host::ee_path_after_load,
     ee_path_after_load_last: crate::path_host::ee_path_after_load_last,
-    ee_cp_animal_host: crate::gamecpp::player_hosts::hosts::ee_cp_animal_host,
-    ee_cp_animal_fields: crate::gamecpp::player_hosts::hosts::cp_animal_fields,
     apply_computer_civilization: crate::gamecpp::player_hosts::hosts::apply_computer_civilization,
     ee_cp_player_host: crate::gamecpp::player_hosts::hosts::ee_cp_player_host,
     ee_cp_engine_sees_all: crate::ai_host::ee_cp_engine_sees_all,

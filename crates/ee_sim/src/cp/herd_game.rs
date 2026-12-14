@@ -23,7 +23,7 @@ impl HerdHost for Game {
         world_op(self.herd, op, a, b, io).unwrap_or_else(|| super::herd_world::cpp(self.herd, op, a, b, io))
     }
     fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields {
-        (crate::host::game().ee_cp_animal_fields)(animal)
+        ee_data::db_tables::animals().fields(animal).unwrap_or_default()
     }
     fn with_other_fields(&mut self, herd: u64, f: &mut dyn FnMut(&EeHerdFields)) {
         crate::astar::objects::with_herd_fields(herd, |fields| f(fields));

@@ -76,7 +76,7 @@ pub struct EeHerdFields {
     pub mP94: EeHerdPoint,
     /// +0x9c the target's tile
     pub mCenter: EeHerdPoint,
-    /// +0xa4 `EEAnimal*` (a load's saved index until RepairPointers)
+    /// +0xa4 one-based animal table handle (a load's saved index until RepairPointers)
     pub mAnimal: u64,
     /// +0xa8 `UReferenceCounter*`: a path request (cancelled through the path manager)
     pub mPathRequest: u64,
@@ -361,8 +361,6 @@ pub const EE_CP_HERD_MEDIA_LOAD: i32 = 31;
 pub const EE_CP_HERD_MEDIA_UNLOAD: i32 = 32;
 /// `EEAnimal::Get(v0)` (`sTable[v0]`)
 pub const EE_CP_HERD_ANIMAL: i32 = 33;
-/// the animal `a`'s record (`static_cast<EeDataAnimalFields*>`)
-pub const EE_CP_HERD_ANIMAL_FIELDS: i32 = 34;
 /// the animal `a`'s `mMedia`
 pub const EE_CP_HERD_ANIMAL_MEDIA: i32 = 35;
 /// `a->mUnitClass->Flee(a)`

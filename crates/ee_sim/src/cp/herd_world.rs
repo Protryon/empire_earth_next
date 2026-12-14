@@ -26,26 +26,13 @@ pub const EE_CP_HERD_SET_GOAL: i32 = 85;
 pub const EE_CP_HERD_START_ACTION: i32 = 86;
 pub const EE_CP_HERD_ACTION_CHANGED: i32 = 87;
 pub const EE_CP_HERD_DELETE_GOAL: i32 = 88;
-/// animal `a`'s `GetUnitClass()`, `GetNewbornGrowth()` into `f0`; class `a`'s `CreateUnit(v0, v1, v2, 0, NULL)`;
-/// `dynamic_cast<EEComplexUnit*>` of unit `a`
-pub const EE_CP_HERD_ANIMAL_CLASS: i32 = 89;
-pub const EE_CP_HERD_NEWBORN_GROWTH: i32 = 90;
+/// Class `a`'s `CreateUnit(v0, v1, v2, 0, NULL)` and conversion to a complex unit.
 pub const EE_CP_HERD_CREATE_UNIT: i32 = 91;
 pub const EE_CP_HERD_TO_COMPLEX: i32 = 92;
 /// unit `a`'s `SetTargetSearchTimer(v0)`, `HoldUnit(b)`
 pub const EE_CP_HERD_SET_TARGET_SEARCH: i32 = 93;
 pub const EE_CP_HERD_HOLD_UNIT: i32 = 94;
 // (95, 96 were the path request's cancel and Dereference: herd.rs over ee_sim::astar request.rs)
-
-/// The animal table's reads `ee_cp_animal_host` answers (EEPlayer.cpp; the table is C++): `EEAnimal::Get(v)`, the
-/// animal `v`'s record (`EeDataAnimalFields`), its `mMedia`, its `GetUnitClass()`; whether the unit `v` is an animal
-/// on the map (`EEHerd::IsAnimalOnMap`)
-pub const EE_CP_ANIMAL_GET: i32 = 0;
-pub const EE_CP_ANIMAL_FIELDS: i32 = 1;
-pub const EE_CP_ANIMAL_MEDIA: i32 = 2;
-pub const EE_CP_ANIMAL_CLASS: i32 = 3;
-/// `EEAnimal::Find(v)`: the last animal of unit type `v`, or 0
-pub const EE_CP_ANIMAL_FIND: i32 = 4;
 
 /// cbindgen:ignore
 #[cfg_attr(test, allow(dead_code))]
@@ -185,7 +172,7 @@ pub mod game {
             return false;
         };
         (family == FAMILY_ANIMAL || family == FAMILY_FISH)
-            && (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIND, unit_type as i64 as u64) != 0
+            && ee_data::db_tables::find_animal_id(unit_type).is_some()
             && tile_x != -10000
             && tile_y != -10000
     }
@@ -340,10 +327,6 @@ pub mod game {
                 );
             }
             EE_CP_HERD_DELETE_GOAL => crate::units::goal_obj::goal_delete(b),
-            EE_CP_HERD_ANIMAL_CLASS => return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_CLASS, a) as i64,
-            EE_CP_HERD_NEWBORN_GROWTH => {
-                io.f[0] = (crate::host::game().ee_cp_animal_fields)(a).mNewbornGrowth;
-            }
             EE_CP_HERD_CREATE_UNIT => {
                 // CreateUnit(v0, v1, v2, false, NULL)
                 return crate::units::uck_dispatch::game::run_dispatch(
@@ -378,11 +361,8 @@ pub mod game {
             EE_CP_HERD_MEDIA_LOAD | EE_CP_HERD_MEDIA_UNLOAD => {
                 (crate::host::game().ee_units_media_load)(a, op == EE_CP_HERD_MEDIA_LOAD);
             }
-            EE_CP_HERD_ANIMAL => {
-                return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_GET, v[0] as i32 as i64 as u64) as i64
-            }
-            EE_CP_HERD_ANIMAL_FIELDS => return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, a) as i64,
-            EE_CP_HERD_ANIMAL_MEDIA => return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_MEDIA, a) as i64,
+            EE_CP_HERD_ANIMAL => return ee_data::db_tables::animals().handle(v[0] as i32) as i64,
+            EE_CP_HERD_ANIMAL_MEDIA => return ee_data::db_tables::animals().media(a).unwrap_or(0) as i64,
             EE_CP_HERD_FLEE => {
                 let class = crate::units::rec::unit_class_handle(a);
                 crate::units::cls_move_host::ee_units_mv_flee(class, a)
@@ -666,19 +646,20 @@ pub mod game {
     /// `GiveBirth`'s newborn (0xa3d9c): the animal's class made at the parent's tile for its player, its growth,
     /// grow time and search timer, held by the parent.
     fn birth(herd: u64, parent: u64, animal: u64) {
-        let class = cpp0(herd, EE_CP_HERD_ANIMAL_CLASS, animal, 0) as u64;
-        let (x, y, player) = with_unit(parent, |w, u| {
+        let Some(fields) = ee_data::db_tables::animals().fields(animal) else { return };
+        let Some((class, x, y, player)) = with_unit(parent, |w, u| {
             (
+                w.unit_classes().handle_at(fields.mUnitType as usize).unwrap_or(0),
                 i64::from(u.rts.mTileX),
                 i64::from(u.rts.mTileY),
                 u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| i64::from(p.raw_id())),
             )
-        })
-        .unwrap_or_default();
+        }) else {
+            return;
+        };
         let new = cpp(herd, EE_CP_HERD_CREATE_UNIT, class, 0, &mut with_v(&[x, y, player])) as u64;
         let young = cpp0(herd, EE_CP_HERD_TO_COMPLEX, new, 0) as u64;
-        let mut q = EeHerdIo::default();
-        cpp(herd, EE_CP_HERD_NEWBORN_GROWTH, animal, 0, &mut q);
+        let mut q = with_f(&[fields.mNewbornGrowth]);
         cpp(herd, herd::EE_CP_HERD_SET_GROWTH, young, 0, &mut q);
         let now = crate::units::goals::game_time_now();
         let search = world_read(|t| {

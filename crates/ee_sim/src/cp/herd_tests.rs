@@ -153,7 +153,6 @@ impl HerdHost for World {
             }
             EE_CP_HERD_CONTINENT_OF | EE_CP_HERD_CONTINENT_AT => 1,
             EE_CP_HERD_ANIMAL => ANIMAL as i64,
-            EE_CP_HERD_ANIMAL_FIELDS => 0,
             EE_CP_HERD_ANIMAL_ON_MAP => 1,
             EE_CP_HERD_NUM_TILES => self.tiles,
             EE_CP_HERD_AREA_CREATE => {

@@ -1089,11 +1089,7 @@ pub(crate) fn world_class(op: u32, a: &[i64; 6]) -> i64 {
         }
         EE_SCENARIO_WK_HERDS => {
             let pl = a[0] as usize;
-            let found = ee_data::ffi::ee_data_animal_find(a[1] as i32);
-            if !found.is_null() {
-                let animal =
-                    crate::gamecpp::records::at_head_mut::<ee_data::tables::EeDataAnimalFields>(found as usize, 0)
-                        .mAnimalID;
+            if let Some(animal) = ee_data::db_tables::find_animal_id(a[1] as i32) {
                 let herd_handles = ee_sim::units::player_lists::with_player_lists(pl as u64, |lists| {
                     lists.lists[ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS as usize].clone()
                 })
