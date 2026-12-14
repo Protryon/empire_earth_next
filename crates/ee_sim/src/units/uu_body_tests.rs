@@ -4,6 +4,9 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c, d, e), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    classes: BTreeMap<u64, ClassSummary>,
+    class_ids: BTreeMap<i64, u64>,
+    unit_classes: BTreeMap<u64, u64>,
     profile: TargetProfile,
     influence: Vec<(u32, [i32; 4])>,
     region_search: Option<(u64, [i32; 4], [i32; 2], f32)>,
@@ -31,6 +34,18 @@ struct Mock {
 }
 
 impl Mock {
+    fn with_unit_class(mut self, unit: u64, class: u64) -> Self {
+        self.unit_classes.insert(unit, class);
+        self
+    }
+    fn with_class(mut self, class: ClassSummary) -> Self {
+        self.classes.insert(class.handle, class);
+        self
+    }
+    fn with_class_at(mut self, kind: i64, handle: u64) -> Self {
+        self.class_ids.insert(kind, handle);
+        self
+    }
     fn answer(mut self, op: i32, a: u64, value: i64) -> Self {
         self.answers.insert((op, a), value);
         self
@@ -111,6 +126,15 @@ impl ConstructionHost for Mock {
 }
 
 impl UbHost for Mock {
+    fn unit_class(&self, unit: u64) -> ClassSummary {
+        self.class(*self.unit_classes.get(&unit).unwrap_or(&0))
+    }
+    fn class(&self, handle: u64) -> ClassSummary {
+        self.classes.get(&handle).copied().unwrap_or(ClassSummary { handle, ..Default::default() })
+    }
+    fn class_at(&self, kind: i64) -> ClassSummary {
+        self.class_ids.get(&kind).map(|&handle| ClassSummary { handle, kind, ..Default::default() }).unwrap_or_default()
+    }
     fn target_profile(&mut self, _: u64) -> TargetProfile {
         self.profile
     }
@@ -164,9 +188,9 @@ const PLAYER: u64 = 40;
 fn a_flaming_archer_converts_to_the_plain_class_without_the_power() {
     let mut h = Mock::default()
         .answer_c(EE_UNITS_UB_PLAYER_AT, 2, PLAYER as i64)
-        .answer(EE_UNITS_UB_UNIT_CLASS, UNIT, CLASS as i64)
-        .answer(EE_UNITS_UB_CLASS_TYPE, CLASS, UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING)
-        .answer_c(EE_UNITS_UB_CLASS_OF_TYPE, UNIT_TYPE_ARCH05_COMPOSITE_BOW, 31)
+        .with_unit_class(UNIT, CLASS)
+        .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING, ..Default::default() })
+        .with_class_at(UNIT_TYPE_ARCH05_COMPOSITE_BOW, 31)
         .answer(EE_UNITS_UB_CREATE_UNIT, 31, NEW_UNIT as i64)
         .answer(EE_UNITS_UB_HIT_FRACTION, UNIT, bits(0.5));
     let new = convert_unit(&mut h, UNIT, 2, false);
@@ -189,11 +213,11 @@ fn a_flaming_archer_converts_to_the_plain_class_without_the_power() {
 fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
     let mut h = Mock::default()
         .answer_c(EE_UNITS_UB_PLAYER_AT, 1, PLAYER as i64)
-        .answer(EE_UNITS_UB_UNIT_CLASS, UNIT, CLASS as i64)
-        .answer(EE_UNITS_UB_CLASS_TYPE, CLASS, UNIT_TYPE_TOWN_CENTER)
+        .with_unit_class(UNIT, CLASS)
+        .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_TOWN_CENTER, ..Default::default() })
         .answer(EE_UNITS_UB_IS_BUILT, UNIT, 1)
         .answer_c(EE_UNITS_UB_CURRENT_PLAYER, 0, PLAYER as i64)
-        .answer_c(EE_UNITS_UB_CLASS_OF_TYPE, UNIT_TYPE_SETTLEMENT, 32);
+        .with_class_at(UNIT_TYPE_SETTLEMENT, 32);
     h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
     h.recipient.points = 12;
     h.source.powers.push(0x27);
@@ -213,8 +237,8 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
 fn without_a_power_to_grant_a_shuffled_upgrade_is_given() {
     let mut h = Mock::default()
         .answer_c(EE_UNITS_UB_PLAYER_AT, 1, PLAYER as i64)
-        .answer(EE_UNITS_UB_UNIT_CLASS, UNIT, CLASS as i64)
-        .answer(EE_UNITS_UB_CLASS_TYPE, CLASS, UNIT_TYPE_SETTLEMENT)
+        .with_unit_class(UNIT, CLASS)
+        .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_SETTLEMENT, ..Default::default() })
         .answer(EE_UNITS_UB_IS_BUILT, UNIT, 1);
     h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
     h.source.upgrades = vec![56, 55, 54];
@@ -262,13 +286,13 @@ fn a_detached_gate_child_does_not_replace_its_siblings() {
 #[test]
 fn an_airport_site_sets_every_part_to_one_hit_point() {
     let mut h = Mock::default()
-        .answer_c(EE_UNITS_UB_CLASS_OF_TYPE, UNIT_TYPE_AIRPORT, CLASS as i64)
+        .with_class_at(UNIT_TYPE_AIRPORT, CLASS)
         .answer(EE_UNITS_UB_CREATE_UNIT, CLASS, UNIT as i64)
         .answer(EE_UNITS_UB_NEXT_PART, UNIT, 11)
         .answer(EE_UNITS_UB_NEXT_PART, 11, 12)
         .sequence(EE_UNITS_UB_TILE_VISIBILITY, UNIT, &[1, 1])
-        .answer(EE_UNITS_UB_UNIT_CLASS, UNIT, CLASS as i64)
-        .answer(EE_UNITS_UB_CLASS_TYPE, CLASS, UNIT_TYPE_GRANARY);
+        .with_unit_class(UNIT, CLASS)
+        .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_GRANARY, ..Default::default() });
     make_building(&mut h, PLAYER, UNIT_TYPE_AIRPORT, 3, 4);
     let hp: Vec<u64> = h.find(EE_UNITS_UB_SET_HIT_POINTS).iter().map(|e| e.1).collect();
     assert_eq!(hp, vec![UNIT, 11, 12]);
@@ -320,9 +344,9 @@ fn anti_air_search_uses_the_list_only_for_nearby_queries() {
 #[test]
 fn update_unit_tile_snaps_an_off_map_unit_and_follows_its_waypoint_height() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UB_UNIT_CLASS, UNIT, CLASS as i64)
+        .with_unit_class(UNIT, CLASS)
         .answer(EE_UNITS_UB_WAYPOINT_COUNT, UNIT, 1)
-        .answer(EE_UNITS_UB_DOMAINS, CLASS, MOVEMENT_AIR)
+        .with_class(ClassSummary { handle: CLASS, domains: MOVEMENT_AIR, ..Default::default() })
         .answer(EE_UNITS_UB_HEIGHT_AT, UNIT, bits(4.0));
     let mut matrix = ee_base::math::types::GeTransformation::IDENTITY.m;
     matrix[0][3] = -1.5;
@@ -385,8 +409,8 @@ fn the_hit_point_upgrade_scales_the_players_complex_units_of_the_type() {
         .answer(EE_UNITS_UB_FIRST_UNIT, PLAYER, 1)
         .answer(EE_UNITS_UB_NEXT_UNIT, 1, 2)
         .answer(EE_UNITS_UB_COMPLEX_OF, 1, 1)
-        .answer(EE_UNITS_UB_UNIT_CLASS, 1, CLASS as i64)
-        .answer(EE_UNITS_UB_CLASS_TYPE, CLASS, 3)
+        .with_unit_class(1, CLASS)
+        .with_class(ClassSummary { handle: CLASS, kind: 3, ..Default::default() })
         .answer(EE_UNITS_UB_HIT_POINTS, 1, 8);
     upgrade_hit_points(&mut h, 60, 3, 0.5, PLAYER);
     let set = h.find(EE_UNITS_UB_SET_HIT_POINTS);
@@ -397,8 +421,8 @@ fn the_hit_point_upgrade_scales_the_players_complex_units_of_the_type() {
 #[test]
 fn the_functor_scales_a_living_unit_of_its_type() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UB_UNIT_CLASS, UNIT, CLASS as i64)
-        .answer(EE_UNITS_UB_CLASS_TYPE, CLASS, 3)
+        .with_unit_class(UNIT, CLASS)
+        .with_class(ClassSummary { handle: CLASS, kind: 3, ..Default::default() })
         .answer(EE_UNITS_UB_HIT_POINTS, UNIT, 3);
     hit_point_apply(&mut h, 4, 1.5, UNIT);
     assert_eq!(h.count(EE_UNITS_UB_SET_HIT_POINTS), 0, "another type");
@@ -438,11 +462,12 @@ fn the_waiting_gatherer_is_the_first_waiting_gather_goal_on_the_unit() {
 #[test]
 fn the_class_graphic_follows_the_tile_size() {
     for (size, upgrade) in [(1, FOUNDATION_1), (2, FOUNDATION_2), (4, FOUNDATION_3), (5, UNIT_TYPE_FOUNDATION6X6)] {
-        let mut h = Mock::default().answer(EE_UNITS_UB_TILE_SIZE, CLASS, size);
+        let mut h = Mock::default().with_class(ClassSummary { handle: CLASS, tile_size: size, ..Default::default() });
         player_class_graphic(&mut h, PLAYER, CLASS);
         assert_eq!(h.find(EE_UNITS_UB_UPGRADE_MODEL)[0].3, upgrade);
     }
-    let mut h = Mock::default().answer(EE_UNITS_UB_CLASS_TYPE, CLASS, UNIT_TYPE_ROBOTIC_FARM);
+    let mut h =
+        Mock::default().with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_ROBOTIC_FARM, ..Default::default() });
     player_class_graphic(&mut h, PLAYER, CLASS);
     assert_eq!(h.find(EE_UNITS_UB_TABLE_MODEL)[0].3, UNIT_TYPE_SPACE_FALLOW_FARM);
 }

@@ -81,6 +81,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn cinematic(&self) -> bool {
+        false
+    }
     fn animation_frame(&mut self, _: u64) -> i64 {
         self.frame
     }

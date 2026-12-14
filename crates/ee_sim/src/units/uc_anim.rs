@@ -47,8 +47,6 @@ pub const EE_UNITS_UC_TIME_OF_DAY: i32 = 447;
 pub const EE_UNITS_UC_TILE_TERRAIN: i32 = 448;
 /// `gWorld.mEnvironmentManager->IsInStorm(U2DPoint<long>(unit->GetTileX(), unit->GetTileY()), false, true)`
 pub const EE_UNITS_UC_IN_STORM: i32 = 449;
-/// `EEIsSeen(unit)`
-pub const EE_UNITS_UC_IS_SEEN: i32 = 450;
 /// `gEffectManager->CreateEffectBetweenUnits(unit, unit, EEGraphicEffect::Get(kGraphicEffectHorseBreathUnits), NULL)`
 pub const EE_UNITS_UC_HORSE_BREATH: i32 = 451;
 /// `unit->GetModel()->mSounds1[b]`
@@ -94,8 +92,6 @@ pub const EE_UNITS_UC_RIPPLE_TIME2: i32 = 477;
 pub const EE_UNITS_UC_RIPPLE_TAGS: i32 = 478;
 /// tag point list `a`'s `mPoints.size()`
 pub const EE_UNITS_UC_TAGS_SIZE: i32 = 479;
-/// `EECombatIsSeenBy(unit, gWorld.GetCurrentPlayer(), true)`
-pub const EE_UNITS_UC_SEEN_BY_CURRENT: i32 = 480;
 /// tag point list `a`'s `Scale(the transformation at b, unit->mPhysicalModel.GetScale())`
 pub const EE_UNITS_UC_TAGS_SCALE: i32 = 481;
 /// tag point list `a`'s `GetTagPoint(b)->GetPoint(unit->mPhysicalModel.GetFrame(), the transformation at c, f[0..3])`
@@ -104,12 +100,8 @@ pub const EE_UNITS_UC_TAG_POINT_AT: i32 = 482;
 pub const EE_UNITS_UC_RIPPLE_EFFECT_AT: i32 = 484;
 /// `unit->mStats->mHealingPoints`
 pub const EE_UNITS_UC_HEALING_POINTS: i32 = 485;
-/// `gWorld.mInCinematic`
-pub const EE_UNITS_UC_WORLD_IN_CINEMATIC: i32 = 487;
 /// `unit->GetCargo(b)`
 pub const EE_UNITS_UC_CARGO_AT: i32 = 491;
-/// simple unit `a`'s `mTileNode`
-pub const EE_UNITS_UC_TILE_NODE: i32 = 504;
 /// simple unit `a`'s `IsPathMarker()`
 pub const EE_UNITS_UC_IS_PATH_MARKER: i32 = 505;
 /// `gWorld.mMap->mUnitRegions`
@@ -288,7 +280,7 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
             {
                 allowed = s.s(EE_UNITS_UC_IN_STORM) != 0;
             }
-            if allowed && s.s(EE_UNITS_UC_IS_SEEN) != 0 {
+            if allowed && s.h.seen_by_current(unit) {
                 s.s(EE_UNITS_UC_HORSE_BREATH);
             }
         }
@@ -360,7 +352,7 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
         alive: s.h.living(unit),
         turn_rate: s.float(EE_UNITS_UC_TURRET_RATE, 0, 0),
         tick_seconds: s.h.tick_seconds(),
-        scale: s.float(EE_UNITS_UC_STATS_SCALE, 0, 0),
+        scale: s.h.unit_stats_scale(s.unit),
         ..Default::default()
     };
     s.h.read_transform(unit, &mut i.location);
@@ -380,11 +372,11 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
             index: k as usize,
             out: &mut part.transform,
         });
-        part.angle = s.float(EE_UNITS_UC_TURRET_ANGLE, 0, k);
+        part.angle = s.h.turret_yaw(s.unit, k as usize);
     }
     turn(&i, &mut parts);
     for (k, part) in parts.iter().enumerate() {
-        if s.float(EE_UNITS_UC_TURRET_ANGLE, 0, k as i64) != part.angle {
+        if s.h.turret_yaw(s.unit, k as usize) != part.angle {
             s.h.edit_unit(s.unit, UnitEdit::TurretAngle(k, part.angle));
         }
     }
@@ -481,7 +473,7 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut effect = GeTransformation::IDENTITY;
     let mut model = GeTransformation::IDENTITY;
     let tags = s.s(EE_UNITS_UC_RIPPLE_TAGS) as u64;
-    if tags == 0 || s.a(EE_UNITS_UC_TAGS_SIZE, tags) == 0 || s.s(EE_UNITS_UC_SEEN_BY_CURRENT) == 0 {
+    if tags == 0 || s.a(EE_UNITS_UC_TAGS_SIZE, tags) == 0 || !s.h.seen_by_current(unit) {
         return;
     }
     s.h.read_transform(unit, &mut model.m);
@@ -515,10 +507,7 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `HealGarrison(unit)`: the living units garrisoned in a living unit healed by its healing points each second.
 pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_HEALING_POINTS) == 0
-        || s.h.passenger_count(unit) == 0
-        || s.s(EE_UNITS_UC_WORLD_IN_CINEMATIC) != 0
-    {
+    if s.s(EE_UNITS_UC_HEALING_POINTS) == 0 || s.h.passenger_count(unit) == 0 || s.h.cinematic() {
         return;
     }
     let state = s.h.regeneration_input(unit);
@@ -548,17 +537,16 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 }
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
-pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_WORLD_IN_CINEMATIC) != 0 {
+pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
+    if h.cinematic() {
         return;
     }
-    let change = ee_combat_regenerate_captured(&s.h.regeneration_input(unit));
+    let change = ee_combat_regenerate_captured(&h.regeneration_input(unit));
     if change.set != 0 {
-        s.h.set_unit_hit_points(unit, change.hit_points);
-        s.h.refresh_active_group(unit);
+        h.set_unit_hit_points(unit, change.hit_points);
+        h.refresh_active_group(unit);
     }
-    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(change.timer));
+    h.edit_unit(unit, UnitEdit::RegenerationTimer(change.timer));
 }
 
 /// `BaseAddToRegion(unit)` (`add`) / `BaseRemoveFromRegion(unit)`: a placed unit (not a path marker) added to or
@@ -569,7 +557,7 @@ pub fn region<H: UcHost + UcRegions + ?Sized>(h: &mut H, class: u64, simple: u64
     let complex;
     {
         let mut s = S { h: &mut *h, class, unit: 0 };
-        if s.a(EE_UNITS_UC_TILE_NODE, simple) == 0 || s.a(EE_UNITS_UC_IS_PATH_MARKER, simple) != 0 {
+        if !s.h.has_tile_node(simple) || s.a(EE_UNITS_UC_IS_PATH_MARKER, simple) != 0 {
             return;
         }
         table = s.s(EE_UNITS_UC_UNIT_REGIONS) as u64;

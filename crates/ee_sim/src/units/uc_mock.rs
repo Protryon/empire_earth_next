@@ -10,6 +10,10 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub in_cinematic: bool,
+    pub on_map: bool,
+    pub visible_to_current: bool,
+    pub seen_reads: Vec<(usize, u64)>,
     /// Unit, edit count before placement, and resulting requested translation.
     pub tile_updates: Vec<(u64, usize, [f32; 3])>,
     pub frame: i64,
@@ -93,6 +97,12 @@ pub struct Mock {
     pub death_calls: Vec<(u64, u64)>,
     pub death_audio: u64,
     pub sounds_played: Vec<(u64, [f32; 3])>,
+    pub farm: Option<i64>,
+    pub moves: Vec<(u64, [i32; 2])>,
+    pub projectile: u64,
+    pub projections_to_tile: Vec<[f32; 3]>,
+    pub turret_reads: Vec<usize>,
+    pub restored: Vec<u64>,
     pub new_unit: u64,
     pub notices: Vec<CreationEvent>,
     pub projections: Vec<[f32; 3]>,
@@ -132,6 +142,19 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn visible(mut self) -> Self {
+        self.visible_to_current = true;
+        self
+    }
+    pub fn placed(mut self) -> Self {
+        self.on_map = true;
+        self
+    }
+    pub fn during_cinematic(mut self) -> Self {
+        self.in_cinematic = true;
+        self
+    }
+
     pub fn with_frame(mut self, frame: i64) -> Self {
         self.frame = frame;
         self
@@ -317,6 +340,17 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn cinematic(&self) -> bool {
+        self.in_cinematic
+    }
+    fn seen_by_current(&mut self, u: u64) -> bool {
+        self.seen_reads.push((self.log.len(), u));
+        self.visible_to_current
+    }
+    fn has_tile_node(&self, _: u64) -> bool {
+        self.on_map
+    }
+
     fn animation_frame(&mut self, _: u64) -> i64 {
         self.frame
     }
@@ -350,6 +384,42 @@ impl UcHost for Mock {
         self.ticks.push(TickCall::CombatTimers(unit));
         self.timers_at = self.log.len();
     }
+    fn farm_type(&mut self, _: u64) -> i64 {
+        self.farm.unwrap_or_default()
+    }
+    fn farm_owner(&mut self, _: u64, _: u64) -> Option<i64> {
+        self.farm.map(|_| 0)
+    }
+    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
+        self.moves.push((unit, xy));
+    }
+    fn projectile_class(&mut self, _: u64) -> u64 {
+        self.projectile
+    }
+    fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
+        self.projections_to_tile.push(point);
+        [0, 0]
+    }
+    fn turret_yaw(&mut self, _: u64, index: usize) -> f32 {
+        self.turret_reads.push(index);
+        0.
+    }
+    fn restore_health(&mut self, unit: u64) {
+        self.restored.push(unit);
+    }
+    fn stray_distance(&mut self) -> f32 {
+        0.25
+    }
+    fn special_attack(&mut self, _: u64) -> bool {
+        false
+    }
+    fn weapon_tag(&mut self, _: u64) -> i64 {
+        0
+    }
+    fn unit_stats_scale(&mut self, _: u64) -> f32 {
+        0.
+    }
+
     fn living(&mut self, unit: u64) -> bool {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)

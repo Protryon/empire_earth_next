@@ -263,9 +263,6 @@ pub(crate) mod game {
     }
 }
 
-#[cfg(not(test))]
-pub(crate) use game::tile_membership;
-
 #[cfg(test)]
 #[path = "ucg_ground_tests.rs"]
 pub(crate) mod tests;

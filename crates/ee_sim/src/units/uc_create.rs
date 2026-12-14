@@ -159,16 +159,8 @@ pub const EE_UNITS_UC_TERRAIN_PITCH: i32 = 307;
 /// `f[0] = ` map `a`'s `GetTerrainRoll(the supplied transformation)`
 #[cfg(test)]
 pub const EE_UNITS_UC_TERRAIN_ROLL: i32 = 308;
-/// `EEGetFarmType(player a)`
-pub const EE_UNITS_UC_FARM_TYPE: i32 = 330;
-/// player `a`'s `GetPlayerID()`
-pub const EE_UNITS_UC_PLAYER_ID: i32 = 333;
-/// player `a`'s `CanProduce(class b->GetTechnology(), 0x20, 1, false, 3, NULL)`
-pub const EE_UNITS_UC_CAN_PRODUCE: i32 = 334;
 /// class `a`'s `CreateUnit(b's low 32 bits, b's high 32 bits, c, false, NULL)`
 pub const EE_UNITS_UC_CREATE_UNIT_FOR: i32 = 335;
-/// unit `a`'s `MoveTo(b, c, true)`
-pub const EE_UNITS_UC_MOVE_TO: i32 = 337;
 /// complex unit `a`'s `mPhysicalModel.SetLocation(the supplied transformation)`
 pub const EE_UNITS_UC_SET_PHYSICAL_LOCATION: i32 = 342;
 /// class `a`'s `CreateUnitAt(the supplied transformation, c, false, NULL)`
@@ -177,34 +169,10 @@ pub const EE_UNITS_UC_CREATE_AT_FOR: i32 = 345;
 pub const EE_UNITS_UC_CREATE_AT_BY: i32 = 346;
 /// class `a`'s `CreateUnit(b's low 32 bits, b's high 32 bits, c, false, unit)`
 pub const EE_UNITS_UC_CREATE_UNIT_BY: i32 = 347;
-/// `class->mProjectileClass`
-pub const EE_UNITS_UC_PROJECTILE_CLASS: i32 = 348;
 /// class `a`'s `LaunchProjectile(complex unit b, GE3DPoint(f[0], f[1], f[2]))`
 pub const EE_UNITS_UC_LAUNCH_PROJECTILE: i32 = 358;
-/// `unit->mIsSpecialAttack`
-pub const EE_UNITS_UC_SPECIAL_ATTACK: i32 = 361;
-/// `unit->mWeaponTagPoint`
-pub const EE_UNITS_UC_WEAPON_TAG: i32 = 363;
-/// `f[0] = unit->mStats->GetScale()`
-pub const EE_UNITS_UC_STATS_SCALE: i32 = 364;
-/// `f[0] = unit->mStats->mScale`
-pub const EE_UNITS_UC_STATS_SCALE_FIELD: i32 = 365;
 /// `EECombatChainCapture(a, launch input b, the chain, launch output c)`
 pub const EE_UNITS_UC_CHAIN_CAPTURE: i32 = 369;
-/// the closest tile to `f[0..3]` from (`b`, `c`): `gWorld.mMap->GetClosestTile`, into the tile scratch
-pub const EE_UNITS_UC_CLOSEST_TILE: i32 = 371;
-/// the tile scratch's x
-pub const EE_UNITS_UC_TILE_OUT_X: i32 = 372;
-/// the tile scratch's y
-pub const EE_UNITS_UC_TILE_OUT_Y: i32 = 373;
-/// `gUnitClassTable[gCivPowersManager.GetPowerRecord(kCivPowerFlamingArrows)->mUnitType]`
-pub const EE_UNITS_UC_FLAMING_CLASS: i32 = 374;
-/// `unit->CanAttackClass(unit a->GetUnitClass())`
-pub const EE_UNITS_UC_CAN_ATTACK_CLASS: i32 = 375;
-/// `EEMovePassengers(complex unit a, unit, false)`
-pub const EE_UNITS_UC_MOVE_PASSENGERS: i32 = 379;
-/// `f[0] = unit->mTurretAngles[b]`
-pub const EE_UNITS_UC_TURRET_ANGLE: i32 = 382;
 /// `unit->mUnitClass->mIsWall`
 pub const EE_UNITS_UC_UNIT_IS_WALL: i32 = 391;
 /// `unit->mPlayer->mComputerPlayer`
@@ -213,12 +181,6 @@ pub const EE_UNITS_UC_COMPUTER_PLAYER: i32 = 393;
 pub const EE_UNITS_UC_SET_GOAL_SELF: i32 = 395;
 /// `unit->mUnitClass->mCanFly`
 pub const EE_UNITS_UC_CAN_FLY: i32 = 398;
-/// `f[0] = unit->mHeight`
-pub const EE_UNITS_UC_HEIGHT_FIELD: i32 = 399;
-/// `f[0] = gWorldTable.GetFloatValue(b)`
-pub const EE_UNITS_UC_WORLD_FLOAT: i32 = 401;
-/// `unit->SetHitPoints(unit->mStats->mMaxHitPoints)`
-pub const EE_UNITS_UC_SET_FULL_HIT_POINTS: i32 = 404;
 
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
@@ -239,7 +201,7 @@ const MOVEMENT_AIR: i64 = 1;
 const ACTION_IDLE: i64 = 5000;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 /// `kWorldTileStrayDistance` (the world table's row)
-const WORLD_TILE_STRAY_DISTANCE: i64 = 78;
+pub(super) const WORLD_TILE_STRAY_DISTANCE: i64 = 78;
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`, `EE_COMBAT_TAG('C', 'B', 'L', 'T')`
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`: the first letter in the low byte
 const TAG_CBLS: u64 = u32::from_le_bytes(*b"CBLS") as u64;
@@ -562,23 +524,11 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
 /// `ReplantFarm(unit, player)`: the player's farms planted on the free plots of the 3x3 grid around the unit, each
 /// with one hit point (a wall farm's pieces turned to their places).
 pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, player: u64) {
-    let farm_type = h.uc(EE_UNITS_UC_FARM_TYPE, class, unit, player, 0, 0, &mut [0.0; 4]);
-    let center_x;
-    let center_y;
-    let size;
-    let player_id;
-    let farm_class;
-    {
-        let mut s = S { h: &mut *h, class, unit };
-        let (handle, farm) = s.h.class_by_type(farm_type);
-        farm_class = handle;
-        [center_x, center_y] = s.h.tile_coords(s.unit).map(i64::from);
-        size = i64::from(farm.tile_size);
-        player_id = s.a(EE_UNITS_UC_PLAYER_ID, player);
-        if s.ab(EE_UNITS_UC_CAN_PRODUCE, player, farm_class as i64) == 0 {
-            return;
-        }
-    }
+    let farm_type = h.farm_type(player);
+    let (farm_class, farm) = h.class_by_type(farm_type);
+    let [center_x, center_y] = h.tile_coords(unit).map(i64::from);
+    let size = i64::from(farm.tile_size);
+    let Some(player_id) = h.farm_owner(player, farm_class) else { return };
     let offset: i64 = match size {
         1 => 1,
         2 => 2,
@@ -599,7 +549,7 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
                 let mut s = S { h: &mut *h, class, unit };
                 let wall = s.abc(EE_UNITS_UC_CREATE_UNIT_FOR, farm_class, tile_pair(x, y), player_id) as u64;
                 s.h.set_unit_hit_points(wall, 1);
-                s.abc(EE_UNITS_UC_MOVE_TO, wall, x, y);
+                s.h.move_unit_to(wall, [x as i32, y as i32]);
                 if farm_type == UNIT_TYPE_ROBOTIC_FARM {
                     let (piece, corner) = crate::units::ucb_release::wall_piece_part(row + column);
                     if corner {
@@ -758,25 +708,25 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     let mut shot_class;
     let mut created = 0u64;
     {
-        let mut s = S { h: &mut *h, class, unit };
+        let s = S { h: &mut *h, class, unit };
         let points = s.h.weapon_points(unit);
-        shot_class = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
+        shot_class = s.h.projectile_class(class);
         let unit_type = s.h.producer_type(unit);
         input.kind = LAUNCH_KIND_SHOT;
-        input.special = s.s(EE_UNITS_UC_SPECIAL_ATTACK) as i32;
+        input.special = i32::from(s.h.special_attack(unit));
         input.has_special = i32::from(s.h.class_profile(s.class).special_attack);
         input.capital =
             i32::from(unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO);
         input.legionnaire = i32::from(unit_type == UNIT_TYPE_X04_ROMAN_LEGIONNAIRE);
         input.point_count = points.unwrap_or_default() as i32;
-        input.weapon_index = s.s(EE_UNITS_UC_WEAPON_TAG) as i32;
+        input.weapon_index = s.h.weapon_tag(unit) as i32;
         input.building = i32::from(s.h.class_profile(class).category == CATEGORY_BUILDING);
-        let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
+        let projectile = s.h.projectile_class(class);
         input.turn = i32::from(projectile == 0 || s.h.class_profile(projectile).category != CATEGORY_BOMB);
         let mut here = GeTransformation::IDENTITY;
         s.h.read_transform(unit, &mut here.m);
         input.location = flatten(&here);
-        input.scale = s.float(EE_UNITS_UC_STATS_SCALE, 0, 0);
+        input.scale = s.h.unit_stats_scale(unit);
         input.target = location;
     }
     let index = launch_index(&input);
@@ -786,18 +736,15 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     let mut x = i64::from(out.tile[0]);
     let mut y = i64::from(out.tile[1]);
     if s.h.tile_at([x as i32, y as i32]) == 0 {
-        let mut p = position(&t);
-        s.point(EE_UNITS_UC_CLOSEST_TILE, 0, x, y, &mut p);
-        x = s.s(EE_UNITS_UC_TILE_OUT_X);
-        y = s.s(EE_UNITS_UC_TILE_OUT_Y);
+        [x, y] = s.h.closest_launch_tile(position(&t)).map(i64::from);
     }
-    if s.s(EE_UNITS_UC_SPECIAL_ATTACK) != 0 {
+    if s.h.special_attack(unit) {
         if out.flaming != 0 {
-            shot_class = s.s(EE_UNITS_UC_FLAMING_CLASS) as u64;
+            shot_class = s.h.flaming_class();
             let id = i64::from(s.h.unit_player_id(s.unit));
             created = s.abc(EE_UNITS_UC_CREATE_UNIT_BY, shot_class, tile_pair(x, y), id) as u64;
         }
-        if s.a(EE_UNITS_UC_CAN_ATTACK_CLASS, target) == 0 {
+        if !s.h.can_attack_target(unit, target) {
             s.h.start_unit_action(unit, ACTION_IDLE);
         }
         s.h.edit_unit(s.unit, UnitEdit::ClearSpecial);
@@ -805,17 +752,17 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     if cargo != 0 {
         created = cargo;
         shot_class = s.h.class_of_unit(cargo);
-        s.abc(EE_UNITS_UC_MOVE_TO, cargo, x, y);
+        s.h.move_unit_to(cargo, [x as i32, y as i32]);
     }
     if created == 0 {
-        let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
+        let projectile = s.h.projectile_class(class);
         let id = i64::from(s.h.unit_player_id(s.unit));
         created = s.abc(EE_UNITS_UC_CREATE_UNIT_BY, projectile, tile_pair(x, y), id) as u64;
-        shot_class = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
+        shot_class = s.h.projectile_class(class);
     }
     if s.h.paratrooper_bomber(unit) {
         let complex = s.h.complex_handle(created);
-        s.a(EE_UNITS_UC_MOVE_PASSENGERS, complex);
+        s.h.transfer_passengers(unit, complex);
     }
     let complex = s.h.complex_handle(created);
     s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
@@ -833,8 +780,8 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     let mut input = EeCombatLaunchIn::default();
     let index;
     {
-        let mut s = S { h: &mut *h, class, unit };
-        index = s.s(EE_UNITS_UC_WEAPON_TAG);
+        let s = S { h: &mut *h, class, unit };
+        index = s.h.weapon_tag(unit);
         let Some(part) = s.h.turret_part(unit) else {
             launch_shot(h, class, unit, target, location, 0);
             return;
@@ -843,13 +790,13 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
         let mut here = GeTransformation::IDENTITY;
         s.h.read_transform(unit, &mut here.m);
         input.location = flatten(&here);
-        input.scale = s.float(EE_UNITS_UC_STATS_SCALE_FIELD, 0, 0);
-        input.yaw = s.float(EE_UNITS_UC_TURRET_ANGLE, 0, i64::from(part));
+        input.scale = s.h.unit_stats_scale(unit);
+        input.yaw = s.h.turret_yaw(unit, part as usize);
     }
     let out = chained_launch(h, unit, &mut input, index as i32, TAG_CBLT);
     let t = unflatten(&out.launch);
     let mut s = S { h, class, unit };
-    let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
+    let projectile = s.h.projectile_class(class);
     let id = i64::from(s.h.unit_player_id(s.unit));
     let shot = s.h.uc_typed(UcTypedOp::CreateUnitAt {
         op: EE_UNITS_UC_CREATE_AT_BY,
@@ -859,7 +806,7 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
         m: t.m,
         player: id,
     }) as u64;
-    let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
+    let projectile = s.h.projectile_class(class);
     arm_shot(&mut s, shot, projectile, target, location);
 }
 
@@ -912,11 +859,7 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(0));
         s.s(EE_UNITS_UC_DROP_PATH);
         let [x, y] = s.h.tile_coords(s.unit).map(|v| v as f32 + 0.5);
-        let z = if s.s(EE_UNITS_UC_CAN_FLY) == 1 {
-            s.float(EE_UNITS_UC_HEIGHT_FIELD, 0, 0)
-        } else {
-            s.h.unit_ground_height(unit)
-        };
+        let z = if s.s(EE_UNITS_UC_CAN_FLY) == 1 { s.h.flight_height(unit) } else { s.h.unit_ground_height(unit) };
         let goal = s.h.new_location([x, y, z]);
         s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
     } else {
@@ -933,7 +876,7 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
             unit,
             UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: heading, pitch: 0.0, roll: 0.0 }),
         );
-        let depth = 1.0f32 - s.float(EE_UNITS_UC_WORLD_FLOAT, 0, WORLD_TILE_STRAY_DISTANCE);
+        let depth = 1.0f32 - s.h.stray_distance();
         let p = t.apply_point(Ge3DPoint { x: 0.0, y: depth, z: 0.0 });
         set_position(&mut t, [p.x, p.y, p.z]);
         s.h.update_unit_tile(unit, &t.m);
@@ -942,9 +885,9 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
 
 /// `BaseUnitCreated(unit)`: full hit points, ammunition, behaviour, heal timer, standing still and idle.
 pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     s.h.edit_unit(s.unit, UnitEdit::HealDelayFrom(s.class));
-    s.s(EE_UNITS_UC_SET_FULL_HIT_POINTS);
+    s.h.restore_health(unit);
     s.h.edit_unit(s.unit, UnitEdit::RememberMaxHitPoints);
     s.h.edit_unit(unit, UnitEdit::Velocity(0.));
     s.h.edit_unit(s.unit, UnitEdit::LoadoutFrom(s.class));

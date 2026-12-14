@@ -211,6 +211,13 @@ enum Event {
 }
 use Event::*;
 impl UcHost for Priest {
+    fn cinematic(&self) -> bool {
+        self.base.cinematic()
+    }
+    fn has_tile_node(&self, u: u64) -> bool {
+        self.base.has_tile_node(u)
+    }
+
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
     }
