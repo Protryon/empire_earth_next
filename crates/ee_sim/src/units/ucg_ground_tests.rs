@@ -10,7 +10,7 @@ impl UcgRust for Mock {
 #[test]
 fn a_footprint_is_walked_from_its_own_tile() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_TILE_SIZE, 2)
+        .tile_size(2)
         .answer(EE_UNITS_UCG_TILE_X_OF, 5)
         .answer(EE_UNITS_UCG_TILE_Y_OF, 6)
         .answer(EE_UNITS_UC_GET_TILE, 9);
@@ -18,14 +18,14 @@ fn a_footprint_is_walked_from_its_own_tile() {
     let tiles: Vec<(i64, i64)> = h.args(EE_UNITS_UC_GET_TILE).iter().map(|e| (e.1, e.2)).collect();
     assert_eq!(tiles, [(5, 6), (5, 7), (6, 6), (6, 7)]);
     assert_eq!(h.count(EE_UNITS_UCG_TILE_ADD), 4);
-    let mut h = Mock::default().answer(EE_UNITS_UC_TILE_SIZE, 1).answer(EE_UNITS_UC_GET_TILE, 9);
+    let mut h = Mock::default().tile_size(1).answer(EE_UNITS_UC_GET_TILE, 9);
     ambient_tiles(&mut h, 1, 2, false);
     assert_eq!(h.args(EE_UNITS_UCG_TILE_REMOVE), [(9, 2, 0)]);
 }
 
 #[test]
 fn a_resource_queued_for_deletion_stays_off_its_tiles() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_TILE_SIZE, 1).answer(EE_UNITS_UCG_QUEUED_FOR_DELETE, 1);
+    let mut h = Mock::default().tile_size(1).answer(EE_UNITS_UCG_QUEUED_FOR_DELETE, 1);
     resource_add(&mut h, 1, 2);
     assert!(!h.has(EE_UNITS_UC_GET_TILE));
 }

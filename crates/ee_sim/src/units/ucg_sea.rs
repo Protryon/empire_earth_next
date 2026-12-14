@@ -115,7 +115,7 @@ fn write_tile(out: OutTile<'_>, point: &Ge3DPoint) {
 pub fn ambient_location_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, location: [f32; 3], out: OutTile<'_>) {
     let mut s = S { h, class, unit: 0 };
     let mut point = Ge3DPoint::default();
-    if s.h.creation_class(s.class).unit_type != UNIT_TYPE_AMB_CATTAILS_1 {
+    if s.h.class_profile(s.class).unit_type != UNIT_TYPE_AMB_CATTAILS_1 {
         return;
     }
     let line = line_from(&mut s, location);
@@ -175,7 +175,7 @@ pub fn naval_priest_create_unit_at<H: UcHost + ?Sized>(
 
 /// `BuildingGroundLocation(location)`: docks and navy yards on the water plane, the others just above the ground.
 pub fn building_ground_location<H: UcHost + ?Sized>(h: &mut H, class: u64, location: &mut [f32; 3]) {
-    let unit_type = h.creation_class(class).unit_type;
+    let unit_type = h.class_profile(class).unit_type;
     if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
         location[2] = 0.0;
     } else {
@@ -331,7 +331,7 @@ pub fn sea_animal_adjust_path<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u
         let mut f = [path[i][0], path[i][1], 0.0, 0.0];
         s.f(EE_UNITS_UCG_MESH_Z, 0, 0, 0, &mut f);
         let ground = f[0];
-        let mut dive = s.h.creation_class(s.class).unit_type == UNIT_TYPE_RES_DOLPHIN;
+        let mut dive = s.h.class_profile(s.class).unit_type == UNIT_TYPE_RES_DOLPHIN;
         if dive {
             dive = i != 0;
             if dive {
@@ -354,7 +354,7 @@ pub fn sea_animal_adjust_path<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u
         if surfaced {
             surfaced = false;
         }
-        let dolphin = s.h.creation_class(s.class).unit_type == UNIT_TYPE_RES_DOLPHIN;
+        let dolphin = s.h.class_profile(s.class).unit_type == UNIT_TYPE_RES_DOLPHIN;
         let mut f = if dolphin { [0.2, 1.2, 0.0, 0.0] } else { [0.2, SEA_ANIMAL_MAXIMUM_STEP, 0.0, 0.0] };
         s.f(EE_UNITS_UCG_RANDOM_RANGE, 0, 0, 0, &mut f);
         let step = f[0];

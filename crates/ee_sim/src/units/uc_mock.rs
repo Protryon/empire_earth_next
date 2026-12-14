@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
-    pub creation: crate::units::uc_create::CreationClass,
+    pub creation: crate::units::uc_create::ClassProfile,
+    pub related: BTreeMap<u64, crate::units::uc_create::ClassProfile>,
     pub creation_reads: Vec<(usize, u64)>,
     pub walls: crate::units::ucb_gate::tests::Walls,
     /// Number of host calls completed at each edit, target handle and value.
@@ -39,6 +40,31 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn related_type(mut self, class: u64, unit_type: i64) -> Self {
+        self.related.entry(class).or_default().unit_type = unit_type;
+        self
+    }
+    pub fn tile_size(mut self, size: i32) -> Self {
+        self.creation.tile_size = size;
+        self
+    }
+    pub fn weight(mut self, weight: i32) -> Self {
+        self.creation.weight = weight;
+        self
+    }
+    pub fn family(mut self, family: i64) -> Self {
+        self.creation.family = family;
+        self
+    }
+    pub fn cruise(mut self, altitude: f32) -> Self {
+        self.creation.cruise = altitude;
+        self
+    }
+    pub fn physics(mut self) -> Self {
+        self.creation.physics = true;
+        self
+    }
+
     pub fn orientation(&self, unit: u64) -> ee_base::math::types::GeOrientation {
         self.edits
             .iter()
@@ -110,9 +136,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
-    fn creation_class(&mut self, class: u64) -> crate::units::uc_create::CreationClass {
+    fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
         self.creation_reads.push((self.log.len(), class));
-        self.creation
+        self.related.get(&class).copied().unwrap_or(self.creation)
     }
     fn terrain_tilt(
         &mut self,

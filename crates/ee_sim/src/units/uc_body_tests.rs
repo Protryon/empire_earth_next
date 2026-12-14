@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    physics: bool,
     edits: Vec<(u64, UnitEdit)>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
@@ -29,6 +30,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn class_profile(&mut self, _: u64) -> crate::units::uc_create::ClassProfile {
+        crate::units::uc_create::ClassProfile { physics: self.physics, ..Default::default() }
+    }
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
         self.edits.push((unit, edit));
     }
@@ -129,11 +133,12 @@ fn a_rotting_building_rots_its_parts() {
 
 #[test]
 fn an_animal_fires_on_its_attack_frames() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_FRAME, 0, 12)
-        .answer(EE_UNITS_UC_COMMAND_TYPE, 0, 2021)
-        .answer(EE_UNITS_UC_HAS_PHYSICS_MODEL, 0, 1)
-        .answer(EE_UNITS_UC_TILE_X, 0, -10000);
+    let mut h = Mock::default().answer(EE_UNITS_UC_FRAME, 0, 12).answer(EE_UNITS_UC_COMMAND_TYPE, 0, 2021).answer(
+        EE_UNITS_UC_TILE_X,
+        0,
+        -10000,
+    );
+    h.physics = true;
     update_animal(&mut h, 100, 1);
     // the animation (uc_anim.rs), then the attack frame's test, in place
     assert_eq!(h.count(crate::units::uc_anim::EE_UNITS_UC_ATTACK_FRAME_SET), 1);

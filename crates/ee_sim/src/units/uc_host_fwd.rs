@@ -981,7 +981,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             class_at(unit_type as i32 as usize) as i64
         }
         EE_UNITS_UC_CHECK_BUTTONS | EE_UNITS_UC_LOAD_CLASS_MEDIA_OF => {
-            let unit_type = CreationClass::read(class)?.unit_type;
+            let unit_type = ClassProfile::read(class)?.unit_type;
             crate::units::player_rest::media_check(
                 &mut crate::units::player_rest::game::Game,
                 a as u64,

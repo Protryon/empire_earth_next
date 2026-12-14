@@ -166,9 +166,9 @@ pub fn transport_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `TransportUnloadAt(transport, x, y)`: the cargo unloaded at a tile (siege towers with the tower flag set).
 pub fn unload_at<H: UcHost + ?Sized>(h: &mut H, class: u64, transport: u64, x: i64, y: i64) {
     let mut s = S { h, class, unit: transport };
-    let unit_type = s.a(EE_UNITS_UC_CLASS_UNIT_TYPE, class);
-    let tower = unit_type == UNIT_TYPE_SIEGE04_TOWER
-        || s.a(EE_UNITS_UC_CLASS_UNIT_TYPE, class) == UNIT_TYPE_SIEGE06_HEAVY_TOWER;
+    let unit_type = s.h.class_profile(class).signed_type();
+    let tower =
+        unit_type == UNIT_TYPE_SIEGE04_TOWER || s.h.class_profile(class).signed_type() == UNIT_TYPE_SIEGE06_HEAVY_TOWER;
     s.abc(EE_UNITS_UCX_UNLOAD_AT_TILE, u64::from(tower), x, y);
 }
 
@@ -259,7 +259,7 @@ pub fn fortress_has_room<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, c
     let mut s = S { h, class, unit };
     let cargo_class = s.a(EE_UNITS_UC_CLASS_OF, cargo) as u64;
     let total = s.s(EE_UNITS_UCX_TOTAL_POPULATION) as i32;
-    let cost = s.a(EE_UNITS_UC_CLASS_POPULATION_COST, cargo_class) as i32;
+    let cost = s.h.class_profile(cargo_class).weight;
     total.wrapping_add(cost) <= s.s(EE_UNITS_UC_POPULATION_LIMIT) as i32
 }
 

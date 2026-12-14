@@ -38,7 +38,7 @@ fn an_airport_marks_its_runways_and_flags() {
     let mut h = Mock::default()
         .unit_type(UNIT_TYPE_AIRPORT)
         .sequence(EE_UNITS_UC_RELATED_CLASS, &[30])
-        .answer(EE_UNITS_UC_CLASS_TYPE_FIELD, 0x99)
+        .related_type(30, 0x99)
         .sequence(EE_UNITS_UC_EFFECT_AT, &[0, 4]);
     base_media(&mut h, 1, 50, true);
     assert_eq!(h.args(EE_UNITS_UC_SET_CLASS_MEDIA), [(50, RUNWAY_TYPE, 0), (50, 0x99, 0)]);
