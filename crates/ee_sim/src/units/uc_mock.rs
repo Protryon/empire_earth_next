@@ -41,6 +41,9 @@ pub struct Mock {
     pub production: i32,
     pub instant: bool,
     pub number: u32,
+    pub animation_state: u32,
+    pub animation_paused: bool,
+    pub terrain: i64,
     pub animations: Vec<(u64, i64)>,
 
     pub velocity: f32,
@@ -412,6 +415,9 @@ impl UcHost for Mock {
         self.on_map
     }
 
+    fn animation_state(&mut self, _: u64) -> u32 { self.animation_state }
+    fn animation_paused(&mut self, _: u64) -> bool { self.animation_paused }
+    fn tile_terrain(&mut self, _: u64) -> i64 { self.terrain }
     fn animation_frame(&mut self, _: u64) -> i64 {
         self.frame
     }
