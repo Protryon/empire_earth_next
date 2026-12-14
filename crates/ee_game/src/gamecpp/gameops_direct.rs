@@ -567,8 +567,6 @@ mod imp {
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
 
-    use ee_sim::units::cls_dispatch::{EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_GROUND_LOCATION};
-
     use ee_sim::units::cu_more::EE_UNITS_CUM_DO_EFFECT_HEIGHT;
 
     use ee_sim::units::u12a_small::{EE_UNITS_CU_T_DO_SET_LOCATION, EE_UNITS_CU_T_DO_SET_OWNER};
@@ -1414,10 +1412,6 @@ mod imp {
     }
 
     /// `UcIsLandBuilding`.
-    fn uck_dispatch(op: usize, p: P, u: u64, i0: i64, i1: i64, out: *mut f32) -> i64 {
-        super::super::uck_dispatch(op, p, u, i0, i1, out)
-    }
-
     #[allow(unused_variables)]
     pub(crate) fn uc_is_land_building(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
@@ -1428,7 +1422,10 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn uc_ground_location(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        uck_dispatch(EE_UNITS_BODY_GROUND_LOCATION, p, 0, 0, 0, &mut at::<Ge3DPoint>(a[0]).x);
+        let pt = at::<Ge3DPoint>(a[0]);
+        let mut point = [pt.x, pt.y, pt.z];
+        ee_sim::units::uck_dispatch::game::ground_location(p as u64, &mut point);
+        [pt.x, pt.y, pt.z] = point;
         0
     }
 
@@ -1436,14 +1433,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn uc_create_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        uck_dispatch(
-            EE_UNITS_BODY_CREATE_UNIT,
-            p,
-            a[4] as u64,
-            (l(a[0]) as u32 as i64) | ((l(a[1]) as u32 as u64) << 32) as i64,
-            (l(a[2]) as i64) * 2 + b(a[3]) as i64,
-            std::ptr::null_mut(),
-        )
+        ee_sim::units::uck_dispatch::game::create_unit(p as u64, a[4] as u64, [l(a[0]), l(a[1])], l(a[2]), b(a[3]))
     }
 
     /// `UcPlayCreationEffect`.

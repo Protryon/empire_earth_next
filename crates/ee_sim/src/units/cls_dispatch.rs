@@ -12,19 +12,18 @@ use crate::units::kinds::*;
 /// `EEUnitClass::ActionChanged`
 pub const EE_UNITS_BODY_ACTION_CHANGED: usize = 0;
 /// `EEUnitClass::AddToTile`
-pub const EE_UNITS_BODY_ADD_TO_TILE: usize = 2;
+#[cfg(test)]
+pub(super) const EE_UNITS_BODY_ADD_TO_TILE: usize = 2;
 /// `EEUnitClass::AdjustPath`
 pub const EE_UNITS_BODY_ADJUST_PATH: usize = 3;
 /// `EEUnitClass::CanAttackMove`
 pub const EE_UNITS_BODY_CAN_ATTACK_MOVE: usize = 6;
-/// `EEUnitClass::CheckGroundImpact`
-pub const EE_UNITS_BODY_CHECK_GROUND_IMPACT: usize = 10;
-/// `EEUnitClass::CheckWaterImpact`
-pub const EE_UNITS_BODY_CHECK_WATER_IMPACT: usize = 11;
 /// `EEUnitClass::CreateUnit`
-pub const EE_UNITS_BODY_CREATE_UNIT: usize = 12;
+#[cfg(test)]
+pub(super) const EE_UNITS_BODY_CREATE_UNIT: usize = 12;
 /// `EEUnitClass::CreateUnitAt`
-pub const EE_UNITS_BODY_CREATE_UNIT_AT: usize = 13;
+#[cfg(test)]
+pub(super) const EE_UNITS_BODY_CREATE_UNIT_AT: usize = 13;
 /// `EEUnitClass::FliesOver`
 #[cfg(test)]
 const EE_UNITS_BODY_FLIES_OVER: usize = 14;
@@ -32,28 +31,26 @@ const EE_UNITS_BODY_FLIES_OVER: usize = 14;
 #[cfg(test)]
 const EE_UNITS_BODY_GATE_REPLACED: usize = 15;
 /// `EEUnitClass::GetSoundParameters`
-pub const EE_UNITS_BODY_GET_SOUND_PARAMETERS: usize = 16;
-/// `EEUnitClass::GroundLocation`
-pub const EE_UNITS_BODY_GROUND_LOCATION: usize = 18;
+#[cfg(test)]
+pub(super) const EE_UNITS_BODY_GET_SOUND_PARAMETERS: usize = 16;
 /// `EEUnitClass::IsBuilding`
 #[cfg(test)]
 const EE_UNITS_BODY_IS_BUILDING: usize = 20;
 /// `EEUnitClass::IsLandBuilding`
 #[cfg(test)]
 const EE_UNITS_BODY_IS_LAND_BUILDING: usize = 21;
-/// `EEUnitClass::LaunchProjectile`
-pub const EE_UNITS_BODY_LAUNCH_PROJECTILE: usize = 25;
 /// `EEUnitClass::LoadMedia`
-pub const EE_UNITS_BODY_LOAD_MEDIA: usize = 26;
-/// `EEUnitClass::LocationToTile`
-pub const EE_UNITS_BODY_LOCATION_TO_TILE: usize = 27;
+#[cfg(test)]
+pub(super) const EE_UNITS_BODY_LOAD_MEDIA: usize = 26;
 /// `EEUnitClass::RemoveFromTile`
-pub const EE_UNITS_BODY_REMOVE_FROM_TILE: usize = 29;
+#[cfg(test)]
+pub(super) const EE_UNITS_BODY_REMOVE_FROM_TILE: usize = 29;
 /// `EEUnitClass::UnitCreated`
 #[cfg(test)]
 pub(super) const EE_UNITS_BODY_UNIT_CREATED: usize = 31;
 /// `EEUnitClass::UnloadMedia`
-pub const EE_UNITS_BODY_UNLOAD_MEDIA: usize = 33;
+#[cfg(test)]
+pub(super) const EE_UNITS_BODY_UNLOAD_MEDIA: usize = 33;
 /// `EEUnitClass::Update`
 pub const EE_UNITS_BODY_UPDATE: usize = 34;
 /// `EEUnitClass::UpdateEffects`

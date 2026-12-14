@@ -604,14 +604,8 @@ impl PatrolGroupHost for Ffi {
         // a path point of the player's at the point (`CreateUnit`), its complex unit, its group set
         // `CreateUnit` of `gUnitClassTable[kUnitTypePathPoint]` at ((long)x, (long)y) for the player
         let class = crate::world::unit_class::class_handle_at(UNIT_TYPE_PATH_POINT).unwrap_or(0);
-        let at = (x as i32 as u32 as u64 | ((y as i32 as u32 as u64) << 32)) as i64;
-        let owner = player as i32 as i64 * 2;
-        let created = crate::units::uck_dispatch::game::run_dispatch(
-            crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-            (class, 0),
-            (0, at, owner),
-            None,
-        ) as u64;
+        let created =
+            crate::units::uck_dispatch::game::create_unit(class, 0, [x as i32, y as i32], player as i32, false) as u64;
         let unit = crate::units::rec::complex_handle(created);
         self.set_patrol_group(unit, group);
         unit

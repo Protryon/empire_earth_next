@@ -13,7 +13,6 @@ use crate::units::uc_view::{Ctx, Kind};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
-use crate::units::cls_dispatch::*;
 use crate::units::cls_status_host::*;
 use crate::units::cu_more::*;
 use crate::units::cu_small::*;
@@ -31,7 +30,6 @@ use crate::units::cu_more::game::ee_units_cu_more;
 use crate::units::cu_small::game::ee_units_cu_small;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_produce::game::ee_units_uc_produce;
-use crate::units::uck_dispatch::game::run_dispatch;
 use crate::units::uck_kinds::game::ee_units_uck_call;
 
 fn p(h: u64) -> *mut c_void {
@@ -62,13 +60,14 @@ fn xy(x: i64, y: i64) -> i64 {
     (x as u32 as u64 | ((y as u32 as u64) << 32)) as i64
 }
 
-fn dispatch_create(row: usize, objs: [u64; 2], arg: i64, player: i64, foundation: bool) -> i64 {
-    crate::units::uck_dispatch::game::call(row, [objs[0], 0, objs[1]], [arg, player * 2 + i64::from(foundation)], None)
-}
-
-/// `class->CreateUnit(tile, player, foundation, creator)` (`ee_units_uck_dispatch`: the member's one call).
 pub(crate) fn create_unit(class: u64, creator: u64, tile: i64, player: i64, foundation: bool) -> i64 {
-    dispatch_create(crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT, [class, creator], tile, player, foundation)
+    crate::units::uck_dispatch::game::create_unit(
+        class,
+        creator,
+        [tile as i32, (tile >> 32) as i32],
+        player as i32,
+        foundation,
+    )
 }
 
 /// The new unit's `mComplexUnit` (`GetComplexUnit()`, the member read; 0 for no unit).
@@ -170,10 +169,9 @@ pub(crate) fn fwd_view(
             }
             (_, EE_UNITS_UC_GROUND_LOCATION) => {
                 let mut pt = [f[0], f[1], f[2]];
-                let r =
-                    done(run_dispatch(EE_UNITS_BODY_GROUND_LOCATION as usize, (class, 0), (0, 0, 0), Some(&mut pt)));
+                crate::units::uck_dispatch::game::ground_location(class, &mut pt);
                 f[..3].copy_from_slice(&pt);
-                r
+                0
             }
             (_, EE_UNITS_UC_NUM_GOAL_QUEUES) => {
                 i64::from(crate::units::cls_answers::num_goal_queues(x.cls()?.fields().get()))

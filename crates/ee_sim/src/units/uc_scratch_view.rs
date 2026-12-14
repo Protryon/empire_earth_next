@@ -99,15 +99,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             *out = crate::combat::captured::ee_combat_elevation_captured(input);
             0
         }
-        UcTypedOp::AirSound { class, unit, sound, volume, pan, pitch } => {
-            crate::units::uc_host_fwd::air_sound(
-                class,
-                unit,
-                sound,
-                &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
-            );
-            0
-        }
         UcTypedOp::TurretTransform { unit, index, out, .. } => {
             let model = crate::units::host_fwd::unit_model(unit);
             if let Some(part) = crate::world::game_hooks::shared().graphics.turret(model, index) {

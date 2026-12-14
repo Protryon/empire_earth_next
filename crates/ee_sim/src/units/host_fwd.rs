@@ -1017,14 +1017,10 @@ pub(in crate::units) fn cu(
             0
         }
         EE_UNITS_CUM_CLASS_GROUND => {
-            let mut pt = geometry.point;
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_GROUND_LOCATION,
-                (crate::units::rec::unit_class_handle(unit), 0),
-                (0, 0, 0),
-                Some(&mut pt),
+            crate::units::uck_dispatch::game::ground_location(
+                crate::units::rec::unit_class_handle(unit),
+                &mut geometry.point,
             );
-            geometry.point = pt;
             0
         }
         EE_UNITS_CUM_POSITION_AT_POINT => {
@@ -1752,12 +1748,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         .unwrap_or(0),
         43 => {
             let pid = player_id_of(b) as i32 as i64;
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-                (a, 0),
-                (0, (x as u32 as i64) | ((y as u32 as u64 as i64) << 32), pid * 2 + i64::from(f != 0.0)),
-                None,
-            ) as u64
+            crate::units::uck_dispatch::game::create_unit(a, 0, [x as i32, y as i32], pid as i32, f != 0.) as u64
         }
         46 => u64::from(tile_visibility(crate::units::rec::unit_tile_handle(a), b)),
         48 => {

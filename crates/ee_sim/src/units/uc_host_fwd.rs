@@ -271,12 +271,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 let death = id.and_then(|id| w.class(id)).map_or(0, |k| k.as_handle());
                 Some((owner, death, source.rts.mTileX, source.rts.mTileY))
             })?;
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-                (death, 0),
-                (0, (tx as u32 as i64) | ((ty as u32 as u64 as i64) << 32), owner as i32 as i64 * 2),
-                None,
-            );
+            crate::units::uck_dispatch::game::create_unit(death, 0, [tx, ty], owner as i32, false);
             0
         }
         // These operations need the live RTS world's camera or player slots.
@@ -402,15 +397,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::units::u12a_small::game::cu_create_init(class, a, b as u64, c as u32) as i64
         }
         EE_UNITS_UC_LAUNCH_PROJECTILE => {
-            let mut pt = [f[0], f[1], f[2]];
-            i64::from(
-                crate::units::uck_dispatch::game::run_dispatch(
-                    crate::units::cls_dispatch::EE_UNITS_BODY_LAUNCH_PROJECTILE,
-                    (a, b as u64),
-                    (0, 0, 0),
-                    Some(&mut pt),
-                ) != 0,
-            )
+            i64::from(crate::units::uck_dispatch::game::launch_projectile(a, b as u64, [f[0], f[1], f[2]]))
         }
         EE_UNITS_UC_CAN_ATTACK_CLASS => {
             i64::from(crate::units::host_fwd::can_attack_class(unit, crate::units::rec::unit_class_handle(a)))

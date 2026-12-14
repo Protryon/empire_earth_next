@@ -238,14 +238,6 @@ pub enum UcTypedOp<'a> {
         input: &'a crate::combat::EeCombatElevationIn,
         out: &'a mut f32,
     },
-    AirSound {
-        class: u64,
-        unit: u64,
-        sound: u64,
-        volume: &'a mut f32,
-        pan: &'a mut f32,
-        pitch: &'a mut f32,
-    },
     TurretTransform {
         class: u64,
         unit: u64,
@@ -691,12 +683,7 @@ pub trait UcHost {
     }
     fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
         #[cfg(not(test))]
-        crate::units::uck_dispatch::game::run_dispatch(
-            crate::units::cls_dispatch::EE_UNITS_BODY_GROUND_LOCATION as usize,
-            (class, 0),
-            (0, 0, 0),
-            Some(at),
-        );
+        crate::units::uck_dispatch::game::ground_location(class, at);
         #[cfg(test)]
         panic!("unexpected ground projection on {class}: {at:?}");
     }
@@ -832,15 +819,6 @@ pub trait UcHost {
                 *out = f[0];
                 0
             }
-            UcTypedOp::AirSound { class, unit, sound, .. } => self.uc(
-                crate::units::uck_dispatch::EE_UNITS_UCK_D_AIR_SOUND,
-                class,
-                0,
-                unit,
-                sound as i64,
-                0,
-                &mut [0.; 4],
-            ),
             UcTypedOp::TurretTransform { class, unit, index, .. } => self.uc(
                 crate::units::uc_anim::EE_UNITS_UC_TURRET_PART_TRANSFORM,
                 class,

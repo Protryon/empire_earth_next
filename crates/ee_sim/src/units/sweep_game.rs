@@ -7,7 +7,6 @@
 
 use std::os::raw::c_void;
 
-use crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT;
 use crate::units::goal_calls::{ee_units_goal_new_location, ee_units_goal_point, ee_units_location_goal_set_group};
 use crate::units::group_obj::EeUnitsGroup;
 
@@ -49,12 +48,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
         }
         EE_UNITS_SWEEP_OP_CREATE_UNIT => {
             let id = crate::units::rec::with_player_ref(b, |pl| pl.rts.mPlayerID as i64).unwrap_or(0);
-            crate::units::uck_dispatch::game::run_dispatch(
-                EE_UNITS_BODY_CREATE_UNIT,
-                (a, 0),
-                (0, i64::from(c as i32 as u32) | ((d as i32 as u32 as u64) << 32) as i64, id * 2),
-                None,
-            )
+            crate::units::uck_dispatch::game::create_unit(a, 0, [c as i32, d as i32], id as i32, false)
         }
         EE_UNITS_SWEEP_OP_ADD_PENDING => {
             crate::units::player_units::add_pending_units(a, false, true);
