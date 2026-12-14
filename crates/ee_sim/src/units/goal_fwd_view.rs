@@ -6,7 +6,6 @@
 use crate::units::audio::{self, Playback};
 use crate::units::rust_goal::GoalOp;
 use std::ffi::c_void;
-use std::ptr::null_mut;
 
 use crate::units::{cu_fwd_view, kinds, rec};
 use crate::world::game_hooks;
@@ -278,28 +277,13 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             GoalOp::CanProduce => {
                 let tech = rec::with_unit_class(b, |_, c| c.fields.mTechnology).unwrap_or(0);
                 let owner = p(cu_fwd_view::owner(a));
-                let ok =
-                    crate::units::player_kind::ee_units_player_can_produce(owner, tech, 0x20, 1, true, 3, null_mut());
+                let ok = crate::units::player_kind::can_produce(owner as u64, (tech, 0x20, 1), true, 3, None);
                 i64::from(ok)
             }
             // units round 21 (fork G): `EEPlayerRefs(a->mPlayer)`'s CAN_AFFORD_REPAIR of target b for unit a
             GoalOp::CanAffordRepair => {
                 let Some(refs) = crate::units::player::refs_of(cu_fwd_view::owner(a)) else { return Some(0) };
-                let k = crate::units::player_econ::EE_UNITS_ECON_CAN_AFFORD_REPAIR;
-                let i = io.i[0] as u32 as i64;
-                let r = crate::units::player_econ::game::ee_units_player_econ(
-                    &refs,
-                    k,
-                    p(b),
-                    a as i64,
-                    i,
-                    0,
-                    0,
-                    0,
-                    0.0,
-                    null_mut(),
-                );
-                i64::from(r != 0)
+                i64::from(refs.economy(|e| e.can_repair((b, a), io.i[0] as u32)))
             }
             GoalOp::Pay => {
                 crate::units::player_kind::ee_units_player_pay(p(a), p(b), 0x20, io.f[0]);

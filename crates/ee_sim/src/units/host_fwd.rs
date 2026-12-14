@@ -972,7 +972,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         // player a's CanProduce(class b's technology, 0x20, 1, true, 3, NULL)
         4 => {
             let tech = crate::units::uu_body::ClassSummary::lookup(b).technology;
-            u64::from(crate::units::player_kind::ee_units_player_can_produce(p(a), tech, 0x20, 1, true, 3, null_mut()))
+            u64::from(crate::units::player_kind::can_produce(a, (tech, 0x20, 1), true, 3, None))
         }
         // a's player's mSavedGroups.Reset(x, y)
         15 => {

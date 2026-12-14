@@ -725,7 +725,13 @@ pub mod game {
         #[allow(clippy::unnecessary_cast)]
         fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
             // CanProduce(technology, 0x20, 1, true, 3, NULL): the player's kind's body (player_kind.rs)
-            crate::units::player_kind::can_produce(player.0 as usize as u64, (technology as i32, 0x20, 1), true, 3, 0)
+            crate::units::player_kind::can_produce(
+                player.0 as usize as u64,
+                (technology as i32, 0x20, 1),
+                true,
+                3,
+                None,
+            )
         }
         fn can_place_on_tile(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> bool {
             // EECanPlaceOnTile(player, type, x, y, false, true) (uu_ffi.rs)

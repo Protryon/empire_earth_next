@@ -39,9 +39,6 @@ use ee_sim::unit_ids::EEUnitGoalKind as GK;
 
 use ee_sim::units::group_host::{self as gh, ee_units_selection};
 use ee_sim::units::group_obj::EeUnitsGroup;
-use ee_sim::units::player_econ::{
-    EE_UNITS_ECON_CAN_BUY, EE_UNITS_ECON_COUNT_QUEUED, EE_UNITS_ECON_QUEUE_IMPROVEMENT, EE_UNITS_ECON_REMOVE_QUEUED,
-};
 use ee_sim::world::view::PlayerView;
 
 // ---- the constants the bodies pass (EEMessage.cpp static_asserts them)
@@ -732,17 +729,17 @@ pub fn msg_start_loading(m: P) {
 /// The improvement queued for the unit's type if its owner can buy it; otherwise the local owner hears an error
 /// click and sees the reason in the chat log.
 fn improve_unit(m: P) {
-    let text = new_str();
+    let mut text = new_str();
     let unit = crate::gamecpp::gameops_direct::world_unit(0, &[get_i32(m, 1) as i64], &[]) as usize;
     if unit != 0 && uf(unit).mHitPoints > 0 {
         let owner = crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize;
-        let kind = get_i32(m, 2) as i64;
-        let unit_type = ucf(unit_class(unit)).mUnitType as i64;
-        if md::player_econ(owner, EE_UNITS_ECON_CAN_BUY, 0, unit_type as i32 as i64, kind as i32 as i64, 0, 0.0, text.0)
-            != 0
-        {
-            let unit_type = ucf(unit_class(unit)).mUnitType as i32 as i64;
-            md::player_econ(owner, EE_UNITS_ECON_QUEUE_IMPROVEMENT, 0, unit_type, kind as i32 as i64, 0, 0.0, 0);
+        let kind = get_i32(m, 2);
+        let ty = ucf(unit_class(unit)).mUnitType;
+        if md::player_refs(owner).is_some_and(|refs| refs.economy(|e| e.can_buy(ty, kind, Some(text.output())))) {
+            let ty = ucf(unit_class(unit)).mUnitType;
+            if let Some(refs) = md::player_refs(owner) {
+                refs.economy(|e| e.queue(ty, kind as u32, false, false));
+            }
         } else {
             if owner == current() {
                 let button = crate::gamecpp::gameops_direct::sound_object_get(0, &[SOUND_BUTTON2], &[]) as usize;
@@ -1311,20 +1308,11 @@ pub fn msg_player_act(i: &[i64], pl: P) {
             set_game_result(pl, 2);
         }
         EE_NETMSG_PACT_REMOVE_IMPROVEMENT => {
-            let queued =
-                md::player_econ(pl, EE_UNITS_ECON_COUNT_QUEUED, 0, i[1] as i32 as i64, i[2] as i32 as i64, 0, 0.0, 0)
-                    as i32
-                    != 0;
-            md::player_econ(
-                pl,
-                EE_UNITS_ECON_REMOVE_QUEUED,
-                0,
-                i[1] as i32 as i64,
-                i[2] as i32 as i64,
-                queued as i64,
-                0.0,
-                0,
-            );
+            if let Some(refs) = md::player_refs(pl) {
+                let (ty, index) = (i[1] as u32, i[2] as i32);
+                let queued = refs.economy(|e| e.queued(ty, index)) != 0;
+                refs.economy(|e| e.remove_queued(ty, index, queued));
+            }
         }
         // Iced refreshes the hovered command's cost with the next HUD snapshot.
         EE_NETMSG_PACT_UPDATE_HELP => {}

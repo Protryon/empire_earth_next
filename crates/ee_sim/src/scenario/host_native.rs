@@ -1261,24 +1261,12 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
         EE_SCENARIO_READ_DIFFICULTY => ctx.difficulty as i64,
         EE_SCENARIO_READ_RANDOM => crate::units::uc_view::physics_random_range(a, b) as i64,
         EE_SCENARIO_READ_POPULATION | EE_SCENARIO_READ_POPULATION_LIMIT => {
-            use crate::units::{player, player_econ};
-            use std::ptr::null_mut;
+            use crate::units::player;
             let Some(refs) = crate::scenario::world_views::player_handle(a as i64).and_then(player::refs_of) else {
                 return 0;
             };
             let value = if op == EE_SCENARIO_READ_POPULATION {
-                player_econ::game::ee_units_player_econ(
-                    &refs,
-                    player_econ::EE_UNITS_ECON_TOTAL_POPULATION,
-                    null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0.0,
-                    null_mut(),
-                )
+                i64::from(refs.economy(|e| e.total_population(false, false)))
             } else {
                 i64::from(refs.population_limit(0))
             };
