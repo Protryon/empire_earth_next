@@ -360,7 +360,7 @@ impl GroupHost for GameGroups {
 
 impl crate::units::selection::SelectionHost for GameGroups {
     fn player_unit(&mut self, player: u64, id: i64) -> u64 {
-        (crate::host::game().ee_rts_player_unit)(player as usize as *mut c_void, id as u32) as usize as u64
+        crate::units::player_units::player_unit(player, id as u32)
     }
     fn selectable(&mut self, unit: u64) -> bool {
         crate::units::uck_dispatch::game::run_dispatch(

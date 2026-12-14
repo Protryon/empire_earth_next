@@ -550,7 +550,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             i64::from(crate::units::host_fwd::is_protected(crate::units::rec::complex_handle(other)))
         }
         EE_UNITS_UCB_ADD_PENDING => {
-            (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), false, true);
+            crate::units::player_units::add_pending_units(a, false, true);
             0
         }
         EE_UNITS_UCB_ENERGY_WALL => {

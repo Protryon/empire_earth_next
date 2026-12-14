@@ -157,7 +157,7 @@ pub fn answer(
 pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile) -> Option<i32> {
     let (f, pv) = (file.file as *mut c_void, p as usize as *mut c_void);
     if op == EE_UNITS_RTS_PLAYER_SAVE_ADD_PENDING {
-        (crate::host::game().ee_rts_eeplayer_add_pending_units)(pv, true, false);
+        crate::units::player_units::add_pending_units(p, true, false);
         return Some(0);
     }
     // the units' save, a unit's load and the file's primitives outside the player's borrow (the units' save reads

@@ -239,9 +239,159 @@ pub(crate) fn next_unit_in(world: &crate::World, player: u64, previous: u64) -> 
     Some(units.handle_of_opt(next) as i64)
 }
 
-pub(crate) fn next_unit_info_in(world: &crate::World, player: u64, previous: u64) -> Option<(i64, EeUnitsPlayerUnit)> {
-    let unit = next_unit_in(world, player, previous)?;
-    (unit != 0).then(|| (unit, crate::units::player_views::unit_info(world, unit as u64)))
+use crate::units::player_objects::EeRtsUnitBucket;
+
+/// Resolve the head once, then follow generational links with no additional
+/// world accesses. The following bucket can be linked directly to this one.
+pub fn find_bucket_unit(units: &crate::world::unit::Units, bucket: EeRtsUnitBucket, wanted: u32) -> usize {
+    let mut current = units.get_by_handle(bucket.first as u64);
+    for _ in 0..bucket.count {
+        let Some(unit) = current else { break };
+        if unit.rts.mUnitID == wanted {
+            return unit.as_handle() as usize;
+        }
+        current = unit.rts.mNext.and_then(|id| units.get(id));
+    }
+    0
+}
+
+/// Reads the slot from the player itself, including when it is staged during a reload.
+pub fn bucket(player: u64, index: usize) -> EeRtsUnitBucket {
+    crate::units::player::with_player(player, |pl| pl.buckets[index & 0x7f]).unwrap_or_default()
+}
+
+/// Resolve the requested link and any bookkeeping fields in one borrowed arena.
+/// No reference to a player or unit survives the next virtual call.
+pub(super) enum UnitQuery {
+    Unit(u64),
+    Next { player: u64, previous: u64 },
+    Previous(u64),
+    ById { player: u64, id: u32 },
+}
+
+impl UnitQuery {
+    fn resolve(&self, world: &crate::World) -> Option<u64> {
+        let units = world.units();
+        match *self {
+            Self::Unit(handle) => Some(handle),
+            Self::Next { player, previous } => Some(next_unit_in(world, player, previous)? as u64),
+            Self::Previous(handle) => Some(units.handle_of_opt(units.get_by_handle(handle)?.rts.mPrevious)),
+            Self::ById { player, id } => {
+                let slot = world.player_by_handle(player)?.buckets[id as usize & 0x7f];
+                Some(find_bucket_unit(units, slot, id) as u64)
+            }
+        }
+    }
+
+    fn read<R>(self, project: fn(&crate::World, u64) -> R) -> Option<R> {
+        if !crate::world::game_hooks::is_installed() {
+            return None;
+        }
+        crate::world::game_hooks::with_world(|world| self.resolve(world).map(|handle| project(world, handle)))
+    }
+
+    pub(super) fn bookkeeping(self) -> Option<(i64, EeUnitsPlayerUnit)> {
+        self.read(unit_record).flatten()
+    }
+}
+
+fn unit_record(world: &crate::World, unit: u64) -> Option<(i64, EeUnitsPlayerUnit)> {
+    (unit != 0).then(|| (unit as i64, crate::units::player_views::unit_info(world, unit)))
+}
+
+/// Resolve the exact player-local bucket, not a global ID mapping that could refer to another reload.
+pub fn player_unit(player: u64, id: u32) -> u64 {
+    UnitQuery::ById { player, id }.read(|_, h| h).unwrap_or(0)
+}
+
+pub fn next(player: u64, previous: u64) -> u64 {
+    UnitQuery::Next { player, previous }.read(|_, h| h).unwrap_or(0)
+}
+
+pub fn prev(unit: u64) -> u64 {
+    UnitQuery::Previous(unit).read(|_, h| h).unwrap_or(0)
+}
+
+pub fn pending_unit(player: u64, index: usize) -> Option<u64> {
+    crate::units::player::with_player(player, |pl| {
+        pl.lists.as_deref()?.lists[crate::units::player_lists::EE_UNITS_LISTS_PENDING as usize].get(index).copied()
+    })
+    .flatten()
+}
+
+/// A repair can replace the next link. Fetch it only when that unit's repair is complete.
+#[cfg(not(test))]
+pub(crate) fn repair_pointers(player: u64, first: u32, second: u32) {
+    let mut unit = next(player, 0);
+    while unit != 0 {
+        crate::units::unit_calls::shims::repair_pointers(unit as usize, first, second);
+        unit = next(player, unit);
+    }
+}
+
+/// KillUnit records every forced kill and queues an ordinary kill once. Resolve
+/// both records in one world so deletion cannot leave an orphan queue entry.
+#[cfg(not(test))]
+pub fn kill_unit(player: u64, unit: u64, force: bool) {
+    crate::units::player_native::PlayerEdit::Kill { player, unit, force }.apply();
+}
+
+pub(super) fn queue_kill_in(world: &mut crate::World, player: u64, unit: u64, force: bool) -> Option<i64> {
+    use crate::units::player_lists::EE_UNITS_LISTS_KILLED;
+    let pl = world.player_by_handle(player)?;
+    pl.lists.as_deref()?;
+    let fields = &mut world.units_mut().get_by_handle_mut(unit)?.rts;
+    if !fields.mIsQueuedForDelete || force {
+        fields.mIsQueuedForDelete = true;
+        world.player_by_handle_mut(player)?.lists.as_deref_mut()?.lists[EE_UNITS_LISTS_KILLED as usize].push(unit);
+    }
+    Some(0)
+}
+
+/// Re-read the next pending entry after each callback. Unit creation and
+/// dereferencing may both append to the same player's list.
+fn visit_pending(player: u64, mut visit: impl FnMut(u64)) {
+    let mut index = 0;
+    while let Some(unit) = pending_unit(player, index) {
+        visit(unit);
+        index += 1;
+    }
+}
+
+#[cfg(not(test))]
+pub fn add_pending_units(player: u64, keep_id: bool, release: bool) {
+    use crate::units::group_obj;
+    group_obj::with_player_groups_mut(player, group_obj::EeUnitsPlayerGroups::start_pending);
+    visit_pending(player, |unit| {
+        if let Some(refs) = crate::units::player::refs_of(player) {
+            run_units(&refs, 0, unit, (keep_id, false));
+        }
+    });
+    if release {
+        release_pending_units(player);
+    }
+}
+
+#[cfg(not(test))]
+pub fn release_pending_units(player: u64) {
+    use crate::units::{group_obj, player_lists};
+    group_obj::with_player_groups_mut(player, |groups| groups.clear(group_obj::EE_UNITS_PLAYER_GROUPS_PENDING));
+    visit_pending(player, |unit| crate::units::unit_calls::shims::dereference(unit as usize));
+    crate::units::player::with_player_mut(player, |pl| {
+        if let Some(lists) = pl.lists.as_deref_mut() {
+            lists.lists[player_lists::EE_UNITS_LISTS_PENDING as usize].clear();
+        }
+    });
+}
+
+/// RTSPlayer::GetChecksum writes the name before the two fixed tags.
+pub(super) fn checksum(pl: &crate::world::Player, out: &mut ee_base::error::checksum::EeErrorChecksum) {
+    let fields = &pl.rts;
+    let value = fields.mPlayerID.wrapping_mul(10).wrapping_add(fields.mUnitCount).wrapping_add(fields.mNextUniqueID);
+    let name = &pl.names.mName;
+    out.add_wide((!name.is_null()).then(|| name.bytes()), name.checksum());
+    out.add(b"RTSPlayer-HashChecksum", 0);
+    out.add(b"RTSPlayer", value);
 }
 
 /// List order at the start of a utility query. Only handles cross the next callback.
