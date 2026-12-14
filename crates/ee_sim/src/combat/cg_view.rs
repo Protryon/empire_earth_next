@@ -29,14 +29,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
         // units round 21: the statements that were one call of a Rust body (the kinds' dispatcher, the goal
         // calls, the reads' entry points) or record reads
         EE_UNITS_CG_GROUND_IMPACT | EE_UNITS_CG_WATER_IMPACT => {
-            use crate::units::cls_dispatch::{EE_UNITS_BODY_CHECK_GROUND_IMPACT, EE_UNITS_BODY_CHECK_WATER_IMPACT};
-            let row = if op == EE_UNITS_CG_GROUND_IMPACT {
-                EE_UNITS_BODY_CHECK_GROUND_IMPACT
-            } else {
-                EE_UNITS_BODY_CHECK_WATER_IMPACT
-            };
-            let r = crate::units::uck_dispatch::game::run_dispatch(row, (a, unit), (0, 0, 0), None);
-            i64::from(r != 0)
+            i64::from(crate::units::uck_dispatch::game::check_impact(a, unit, op == EE_UNITS_CG_WATER_IMPACT))
         }
         EE_UNITS_CG_ATTACK_IMPACT => {
             let goal = crate::units::goal_calls::attack(false, unit, a, false);

@@ -47,13 +47,14 @@ fn xy(x: i64, y: i64) -> i64 {
     (x as u32 as u64 | ((y as u32 as u64) << 32)) as i64
 }
 
-fn dispatch_create(row: usize, objs: [u64; 2], arg: i64, player: i64, foundation: bool) -> i64 {
-    crate::units::uck_dispatch::game::call(row, [objs[0], 0, objs[1]], [arg, player * 2 + i64::from(foundation)], None)
-}
-
-/// `class->CreateUnit(tile, player, foundation, creator)` (`ee_units_uck_dispatch`: the member's one call).
 pub(crate) fn create_unit(class: u64, creator: u64, tile: i64, player: i64, foundation: bool) -> i64 {
-    dispatch_create(crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT, [class, creator], tile, player, foundation)
+    crate::units::uck_dispatch::game::create_unit(
+        class,
+        creator,
+        [tile as i32, (tile >> 32) as i32],
+        player as i32,
+        foundation,
+    )
 }
 
 /// The new unit's `mComplexUnit` (`GetComplexUnit()`, the member read; 0 for no unit).

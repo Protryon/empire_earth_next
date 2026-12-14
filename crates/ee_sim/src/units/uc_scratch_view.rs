@@ -31,8 +31,6 @@ pub(crate) struct Scratch {
 
 type Tile = [i32; 2];
 
-// the map's C++ reads (EEPhysics.cpp, EEFOFindNewTargetNearOldTarget.cpp)
-
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
 pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
     match op {
@@ -74,15 +72,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
         }
         UcTypedOp::Elevation { input, out, .. } => {
             *out = crate::combat::captured::ee_combat_elevation_captured(input);
-            0
-        }
-        UcTypedOp::AirSound { class, unit, sound, volume, pan, pitch } => {
-            crate::units::uc_host_fwd::air_sound(
-                class,
-                unit,
-                sound,
-                &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
-            );
             0
         }
         UcTypedOp::TurretTransform { unit, index, out, .. } => {
