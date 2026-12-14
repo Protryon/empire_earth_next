@@ -9,7 +9,6 @@ use crate::scenario::event::{
     EE_SCENARIO_EV_IS_LATEST, EE_SCENARIO_EV_NODE_DELAY, EE_SCENARIO_EV_NODE_KIND, EE_SCENARIO_EV_NODE_UNIT_CLASS,
     EE_SCENARIO_EV_RESEARCH_NODE, EE_SCENARIO_EV_TREE_NODE, EE_SCENARIO_EV_TREE_SET_MEDIA, EE_SCENARIO_EV_UPGRADE,
 };
-use crate::scenario::host::EE_SCENARIO_READ_EPOCH;
 use crate::scenario::read_compose::{
     EE_SCENARIO_RX_NODE_AVAILABLE, EE_SCENARIO_RX_NODE_MAKES_UNIT, EE_SCENARIO_RX_NODE_RESEARCHED,
     EE_SCENARIO_RX_NODE_SET_RESEARCHED, EE_SCENARIO_RX_TECH_NODE,
@@ -57,21 +56,6 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
         }
         _ => return None,
     })
-}
-
-/// The host read `op` of player `a` (EEScenarioHost.cpp's `ee_scenariocpp_host_read`).
-pub fn read(op: u32, a: i32) -> Option<i64> {
-    match op {
-        EE_SCENARIO_READ_EPOCH => {
-            let p = if (0..17).contains(&a) { to::world_player(a as i64) } else { 0 };
-            let t = crate::world::view::WorldRead::begin();
-            Some(
-                crate::world::tech_view::TechTreeView::of(&t, to::player_tree(p) as u64)
-                    .map_or(0, |tt| tt.current_epoch()),
-            )
-        }
-        _ => None,
-    }
 }
 
 /// The world statement `op` (`args` its arguments; `effect_tech` the run's effect's technology) of the read and the

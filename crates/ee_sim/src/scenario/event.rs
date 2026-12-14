@@ -1117,6 +1117,12 @@ pub struct EvTable {
     events: Vec<EeScenarioEvent>,
 }
 
+/// The event loader uses distinct file operations for scalar values and record blocks.
+enum EventInput<'a> {
+    Number(&'a mut u32),
+    Bytes(&'a mut [u8]),
+}
+
 impl EvTable {
     pub fn set_events_enabled(&mut self, enabled: bool) {
         self.suppressed = !enabled;
@@ -1132,9 +1138,9 @@ impl EvTable {
         self.events.get_mut(idx)
     }
 
-    /// The table's statements (`EE_SCENARIO_EV_*` on the effects and events; None for another operation). `read`
-    /// reads the C++ file `a0`'s unsigned long into the place (`FSFile::Read(unsigned long&)`).
-    pub fn op(&mut self, op: u32, a: &[i64; 4], read: &mut dyn FnMut(i64, &mut u32) -> i64) -> Option<i64> {
+    /// Read scalar fields and effect records against this same table borrow.
+    /// Return None for operations handled by the world or native event host.
+    fn op(&mut self, op: u32, a: &[i64; 4], read: &mut dyn FnMut(i64, EventInput<'_>) -> i64) -> Option<i64> {
         Some(match op {
             EE_SCENARIO_EV_EVENTS_ENABLED => i64::from(!self.suppressed),
             EE_SCENARIO_EV_EFFECTS_DATA => self.effects.as_mut_ptr() as usize as i64,
@@ -1165,7 +1171,7 @@ impl EvTable {
             EE_SCENARIO_EV_EVENT_NUM => self.event_handle(a[0]).map_or(0, |e| e.mNumEffects as i64),
             EE_SCENARIO_EV_READ_ID => {
                 let mut id = 0u32;
-                let r = read(a[0], &mut id);
+                let r = read(a[0], EventInput::Number(&mut id));
                 if let Some(ev) = self.event_handle_mut(a[1]) {
                     ev.mID = id;
                 }
@@ -1173,9 +1179,28 @@ impl EvTable {
             }
             EE_SCENARIO_EV_READ_COUNT => {
                 let mut count = 0u32;
-                let r = read(a[0], &mut count);
+                let r = read(a[0], EventInput::Number(&mut count));
                 if let Some(ev) = self.event_handle_mut(a[1]) {
                     ev.mNumEffects = count;
+                }
+                r
+            }
+            EE_SCENARIO_EV_READ_EFFECTS => {
+                let Some(ev) = self.event_handle_mut(a[1]) else {
+                    return Some(0);
+                };
+                let mut bytes = vec![0u8; (ev.mNumEffects as usize).wrapping_mul(4)];
+                let r = read(a[0], EventInput::Bytes(&mut bytes));
+                for (dst, chunk) in ev.effects.iter_mut().zip(bytes.as_chunks::<4>().0) {
+                    *dst = i32::from_le_bytes(*chunk);
+                }
+                r
+            }
+            EE_SCENARIO_EV_EFFECTS_READ => {
+                let mut bytes = vec![0u8; self.effects.len().wrapping_mul(std::mem::size_of::<EeScenarioEvEffect>())];
+                let r = read(a[0], EventInput::Bytes(&mut bytes));
+                for (dst, chunk) in self.effects.iter_mut().zip(bytes.as_chunks::<88>().0) {
+                    *dst = EeScenarioEvEffect::from_le_bytes(chunk);
                 }
                 r
             }
@@ -1274,42 +1299,20 @@ impl EvHost for EeScenarioEvGame {
                 if let Some(v) = crate::scenario::tech_native::event(op, &a) {
                     return v;
                 }
-                let mut read = |file: i64, value: &mut u32| {
-                    let mut v = 0i32;
+                let mut read = |file: i64, input: EventInput<'_>| {
                     let mut f = ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(file as usize));
-                    let r = f.read_i32(&mut v);
-                    *value = v as u32;
-                    i64::from(r)
+                    match input {
+                        EventInput::Number(value) => {
+                            let mut v = 0i32;
+                            let r = f.read_i32(&mut v);
+                            *value = v as u32;
+                            i64::from(r)
+                        }
+                        EventInput::Bytes(bytes) => f.read_text(bytes).0 as i64,
+                    }
                 };
                 if let Some(v) = with_table(|t| t.op(op, &a, &mut read)) {
                     return v;
-                }
-                if op == EE_SCENARIO_EV_READ_EFFECTS {
-                    return with_table(|t| {
-                        let Some(ev) = t.event_handle_mut(a[1]) else {
-                            return 0;
-                        };
-                        let n = ev.mNumEffects as usize;
-                        let mut bytes = vec![0u8; n.wrapping_mul(4)];
-                        let mut f = ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(a[0] as usize));
-                        let r = f.read_text(&mut bytes).0 as i64;
-                        for (dst, chunk) in ev.effects.iter_mut().zip(bytes.as_chunks::<4>().0) {
-                            *dst = i32::from_le_bytes(*chunk);
-                        }
-                        r
-                    });
-                }
-                if op == EE_SCENARIO_EV_EFFECTS_READ {
-                    return with_table(|t| {
-                        let mut bytes =
-                            vec![0u8; t.effects.len().wrapping_mul(std::mem::size_of::<EeScenarioEvEffect>())];
-                        let mut f = ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(a[0] as usize));
-                        let r = f.read_text(&mut bytes).0 as i64;
-                        for (dst, chunk) in t.effects.iter_mut().zip(bytes.as_chunks::<88>().0) {
-                            *dst = EeScenarioEvEffect::from_le_bytes(chunk);
-                        }
-                        r
-                    });
                 }
                 // the world's reads (world_views.rs), then the other statements (event_native.rs; an operation
                 // neither names answers 0, as EEEvent.cpp's host did)
@@ -1352,7 +1355,7 @@ impl EvHost for EeScenarioEvGame {
         })
     }
     fn effect(&mut self, k: usize) -> Option<EeScenarioEvEffect> {
-        with_table_read(|t| t.effect_by_index(k as u32))
+        effect_by_index(k as u32)
     }
     fn event_effect(&mut self, event: i64, index: usize) -> Option<i32> {
         with_table_read(|t| t.event_handle(event)?.effects.get(index).copied())

@@ -103,22 +103,25 @@ pub(crate) fn with_class_fields(
     });
 }
 
-/// Mutates player `player_index`'s `EeCpFields` under a single [`crate::World`] write lock.
-pub(crate) fn with_cp_fields_by_index_mut(player_index: i64, f: &mut dyn FnMut(&mut crate::cp::fields::EeCpFields)) {
-    let Some(pl_handle) = with_read(|t| {
-        if player_index < 0 {
-            return None;
-        }
-        WorldView::global(t)?.player(player_index as usize).map(|p| p.handle())
-    }) else {
-        return;
+/// Resolve the RTS player slot before entering the exclusive simulation borrow.
+/// A registered slot consumes the write even when the player is still being staged.
+fn update_player(index: i64, update: impl FnOnce(&mut crate::world::Player)) -> bool {
+    let Some(handle) = with_read(|t| WorldView::global(t)?.player(usize::try_from(index).ok()?).map(|p| p.handle()))
+    else {
+        return false;
     };
     write_world(|w| {
-        if let Some(cp) = w
-            .player_id_of_addr(pl_handle as usize)
-            .and_then(|id| w.player_mut(id))
-            .and_then(|p| p.computer.as_deref_mut())
-        {
+        if let Some(player) = w.player_id_of_addr(handle as usize).and_then(|id| w.player_mut(id)) {
+            update(player);
+        }
+    });
+    true
+}
+
+/// Mutates player `player_index`'s `EeCpFields` under a single [`crate::World`] write lock.
+pub(crate) fn with_cp_fields_by_index_mut(player_index: i64, f: &mut dyn FnMut(&mut crate::cp::fields::EeCpFields)) {
+    update_player(player_index, |p| {
+        if let Some(cp) = p.computer.as_deref_mut() {
             f(&mut cp.fields);
         }
     });
@@ -897,16 +900,35 @@ fn read_from(
     object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
 ) -> Option<i64> {
     with_read(|t| {
-        let w = match view {
-            Some(w) => w,
-            None => WorldView::global(t)?,
+        let Some(w) = view.or_else(|| WorldView::global(t)) else {
+            // These queries historically returned zero when no game world was registered.
+            return match op {
+                EE_SCENARIO_READ_EPOCH | EE_SCENARIO_READ_WORLD | EE_SCENARIO_READ_PLAYER_HUMAN => Some(0),
+                _ => None,
+            };
         };
         let pack = |x: i64, y: i64| crate::scenario::world_route::ee_scenario_pack_xy(x as i32, y as i32);
         // the world's player slot a (none outside the array, as no original index reached)
         let slot = || if a < 0 { None } else { w.player(a as usize) };
+        let at = |len: usize| (b >= 0 && (b as usize) < len).then_some(b as usize);
         let obj = || object(a);
         let fl = |v: bool| Some(v as i64);
         match op {
+            EE_SCENARIO_READ_WORLD => return Some(w.handle() as i64),
+            EE_SCENARIO_READ_WORLD_POPULATION_LIMIT => return Some(w.player_population_limit()),
+            EE_SCENARIO_READ_NUM_PLAYERS => return Some(w.num_players() as i64),
+            EE_SCENARIO_READ_PLAYER_EXISTS => return fl(slot().is_some()),
+            EE_SCENARIO_READ_PLAYER_HUMAN => {
+                return fl(slot().is_some_and(|p| !p.player().objects.mHumanPlayer.is_null()))
+            }
+            EE_SCENARIO_READ_ENEMY => return Some(slot()?.enemy(at(17)?) as i64),
+            EE_SCENARIO_READ_RESOURCE => return Some(slot()?.player().saved.mResourceCaps[at(7)?] as i64),
+            EE_SCENARIO_READ_UNIT_COUNT => return Some(slot()?.player().rts.mUnitCount as i64),
+            EE_SCENARIO_READ_VARIABLE => return Some(slot()?.player().saved.mScenarioVariables[at(10)?] as i64),
+            EE_SCENARIO_READ_TRIBUTE => return Some(slot()?.player().saved.mTributes[at(10)?] as i64),
+            EE_SCENARIO_READ_MINING_LIMIT => return Some(slot()?.player().fields.mMiningLimit as i64),
+            EE_SCENARIO_READ_SHARE_BONUS => return Some(slot()?.player().fields.mShareBonus as i64),
+            EE_SCENARIO_READ_PLAYER_ID => return Some(slot()?.player().rts.mPlayerID as i64),
             EE_SCENARIO_READ_PLAYER_COMPUTER => return fl(slot().is_some_and(|p| p.has_computer_player())),
             EE_SCENARIO_READ_COMPUTER_DIFFICULTY => {
                 return Some(
@@ -933,18 +955,19 @@ fn read_from(
         }
         // the reads of the unit of 32-bit id a
         let id = a as u32 as i64;
-        let of_unit = |u: UnitView| -> Option<i64> {
+        let of_unit = |world: &crate::World, handle: u64| -> Option<i64> {
+            let u = UnitView::from_world_handle(world, handle)?;
             Some(match op {
-                EE_SCENARIO_READ_UNIT_CLASS_TYPE => u.class()?.unit_type() as i64,
-                EE_SCENARIO_READ_UNIT_PLAYER => u.player()?.id() as i64,
-                EE_SCENARIO_READ_UNIT_COMMAND => u.complex_unit()?.command_type() as i64,
+                EE_SCENARIO_READ_UNIT_CLASS_TYPE => u.class_in(world)?.unit_type() as i64,
+                EE_SCENARIO_READ_UNIT_PLAYER => u.player_in(world)?.id() as i64,
+                EE_SCENARIO_READ_UNIT_COMMAND => u.complex_unit_in(world)?.command_type() as i64,
                 EE_SCENARIO_READ_UNIT_TILE_OF => pack(u.tile_xy().0, u.tile_xy().1),
                 EE_SCENARIO_READ_UNIT_LINE_OF_SIGHT => {
-                    let c = u.complex_unit()?;
+                    let c = u.complex_unit_in(world)?;
                     bits(c.stats()?.upgrade().fields.mLineOfSight + c.sight())
                 }
                 EE_SCENARIO_READ_UNIT_RANGE => bits(u.stats()?.range()),
-                EE_SCENARIO_READ_UNIT_TILE_SIZE => u.class()?.tile_size(),
+                EE_SCENARIO_READ_UNIT_TILE_SIZE => u.class_in(world)?.tile_size(),
                 _ => return None,
             })
         };
@@ -956,8 +979,9 @@ fn read_from(
             | EE_SCENARIO_READ_UNIT_LINE_OF_SIGHT
             | EE_SCENARIO_READ_UNIT_RANGE
             | EE_SCENARIO_READ_UNIT_TILE_SIZE => {
-                // SAFETY: `unit(id)` returns a live unit handle or 0 on the simulation thread
-                Some({ UnitView::of(t, unit(id)) }.and_then(of_unit).unwrap_or(0))
+                // Unit lookup may call the host and borrow World itself.
+                let handle = unit(id);
+                Some(read_world(|world| of_unit(world, handle)).unwrap_or(0))
             }
             _ => None,
         }
@@ -972,13 +996,6 @@ pub fn in_cinematic() -> bool {
 /// The host's write `op` (`EE_SCENARIO_WRITE_*`, player.rs) of player slot `player` the records take (the player's
 /// plain members: EEScenarioHost.cpp's cases); false for the C++ host's.
 pub fn write(op: u32, player: i64, b: i64, c: i64) -> bool {
-    let Some(ph) = with_read(|t| {
-        let w = WorldView::global(t)?;
-        let p = if player < 0 { None } else { w.player(player as usize) }?;
-        Some(p.handle())
-    }) else {
-        return false;
-    };
     if !matches!(
         op,
         EE_SCENARIO_WRITE_RESOURCE
@@ -990,25 +1007,19 @@ pub fn write(op: u32, player: i64, b: i64, c: i64) -> bool {
     ) {
         return false;
     }
-    write_world(|w| {
-        let Some(p) = w.player_id_of_addr(ph as usize).and_then(|id| w.player_mut(id)) else {
-            return;
-        };
-        match op {
-            EE_SCENARIO_WRITE_RESOURCE => p.saved.mResourceCaps[b as usize] = c as i32,
-            EE_SCENARIO_WRITE_SHARE_BONUS => p.fields.mShareBonus = b as i32,
-            EE_SCENARIO_WRITE_VARIABLE => p.saved.mScenarioVariables[b as usize] = c as u32,
-            EE_SCENARIO_WRITE_TRIBUTE => p.saved.mTributes[b as usize] = c as u32,
-            EE_SCENARIO_WRITE_MINING_LIMIT => p.fields.mMiningLimit = b as i32,
-            EE_SCENARIO_WRITE_DIFFICULTY => {
-                if let Some(cp) = p.computer.as_deref_mut() {
-                    cp.fields.mDifficulty = b as i32 as u32;
-                }
+    update_player(player, |p| match op {
+        EE_SCENARIO_WRITE_RESOURCE => p.saved.mResourceCaps[b as usize] = c as i32,
+        EE_SCENARIO_WRITE_SHARE_BONUS => p.fields.mShareBonus = b as i32,
+        EE_SCENARIO_WRITE_VARIABLE => p.saved.mScenarioVariables[b as usize] = c as u32,
+        EE_SCENARIO_WRITE_TRIBUTE => p.saved.mTributes[b as usize] = c as u32,
+        EE_SCENARIO_WRITE_MINING_LIMIT => p.fields.mMiningLimit = b as i32,
+        EE_SCENARIO_WRITE_DIFFICULTY => {
+            if let Some(cp) = p.computer.as_deref_mut() {
+                cp.fields.mDifficulty = b as i32 as u32;
             }
-            _ => unreachable!(),
         }
-    });
-    true
+        _ => unreachable!(),
+    })
 }
 
 /// The answer to the events' statement `op` (`EE_SCENARIO_EV_*`, event.rs; pointers as integers) that reads the
@@ -1369,34 +1380,33 @@ fn camera_op(op: u32, a: i64, round: bool) -> Option<(u32, i64)> {
     })
 }
 
-/// The answer to the round's operation `op` (`EE_SCENARIO_ROUND_*`, round.rs) that reads the world
-/// (EEScenarioManager.cpp's cases), or None for the C++ host's.
-pub fn round(op: u32, a: i64) -> Option<i64> {
-    round_from(None, (op, a))
+/// Camera callbacks run before resolving the world. Otherwise the round's record
+/// queries and the native player's actions use the same world view.
+#[cfg(not(test))]
+pub(super) fn round(mid: crate::ids::ScenarioManagerId, op: u32, [a, b]: [i64; 2]) -> Option<i64> {
+    if let Some((c, x)) = camera_op(op, a, true) {
+        return camera(c, x).or_else(|| crate::scenario::host_native::round(None, mid, op, a, b));
+    }
+    with_read(|t| {
+        let view = WorldView::global(t);
+        round_from(view, (op, a)).or_else(|| crate::scenario::host_native::round(view, mid, op, a, b))
+    })
 }
 
 fn round_from(view: Option<WorldView<'_>>, (op, a): (u32, i64)) -> Option<i64> {
-    if let Some((c, x)) = camera_op(op, a, true) {
-        return camera(c, x);
-    }
-    with_read(|t| {
-        let w = match view {
-            Some(w) => w,
-            None => WorldView::global(t)?,
-        };
-        let player = || if a < 0 { None } else { w.player(a as u32 as usize) };
-        Some(match op {
-            EE_SCENARIO_ROUND_GAME_SPEED => bits(w.game_speed()),
-            EE_SCENARIO_ROUND_IN_CINEMATIC => w.in_cinematic() as i64,
-            EE_SCENARIO_ROUND_NUM_PLAYERS => w.num_players() as i64,
-            EE_SCENARIO_ROUND_PLAYER_EXISTS => player().is_some() as i64,
-            EE_SCENARIO_ROUND_PLAYER_OBSERVER => player().is_some_and(|p| p.observer()) as i64,
-            EE_SCENARIO_ROUND_SET_IN_CINEMATIC => {
-                put_rec(w.fields(), |f| f.mInCinematic = a != 0);
-                (a != 0) as i64
-            }
-            _ => return None,
-        })
+    let w = view?;
+    let player = || if a < 0 { None } else { w.player(a as u32 as usize) };
+    Some(match op {
+        EE_SCENARIO_ROUND_GAME_SPEED => bits(w.game_speed()),
+        EE_SCENARIO_ROUND_IN_CINEMATIC => w.in_cinematic() as i64,
+        EE_SCENARIO_ROUND_NUM_PLAYERS => w.num_players() as i64,
+        EE_SCENARIO_ROUND_PLAYER_EXISTS => player().is_some() as i64,
+        EE_SCENARIO_ROUND_PLAYER_OBSERVER => player().is_some_and(|p| p.observer()) as i64,
+        EE_SCENARIO_ROUND_SET_IN_CINEMATIC => {
+            put_rec(w.fields(), |f| f.mInCinematic = a != 0);
+            (a != 0) as i64
+        }
+        _ => return None,
     })
 }
 

@@ -3,6 +3,7 @@
 //! requests, the clusters, and the active groups' save and restore.
 
 use super::group_obj::*;
+use crate::formations::units::FormationSource;
 use crate::units::player_lists::{
     ListOp, EE_UNITS_LISTS_MEDIA, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_SITES, EE_UNITS_LISTS_TOWNS,
     EE_UNITS_LISTS_WONDERS,
@@ -115,25 +116,32 @@ impl GroupHost for World {
     fn is_complex(&mut self, unit: u64) -> bool {
         self.units.contains_key(&unit)
     }
-    fn formation_new(&mut self, old: u64, kind: i64) -> u64 {
-        if !(0..8).contains(&kind) {
-            return old;
-        }
+    fn acquire_formation(&mut self, group: Option<u64>, source: FormationSource) -> u64 {
+        let old = group.map_or(0, formation_of);
+        let next = match source {
+            FormationSource::New(kind) => {
+                if !(0..8).contains(&kind) {
+                    return old;
+                }
+                self.next_formation += 1;
+                let f = 0x9000 + self.next_formation;
+                self.formations.insert(f, (kind as i64, 1, [0.0; 3]));
+                f
+            }
+            FormationSource::Shared(formation) => {
+                if formation != 0 {
+                    self.formations.get_mut(&formation).unwrap().1 += 1;
+                }
+                formation
+            }
+        };
         if old != 0 {
             self.formation_dereference(old);
         }
-        self.next_formation += 1;
-        let f = 0x9000 + self.next_formation;
-        self.formations.insert(f, (kind, 1, [0.0; 3]));
-        f
-    }
-    fn formation_transfer(&mut self, old: u64, formation: u64) {
-        if old != 0 {
-            self.formation_dereference(old);
+        if let Some(g) = group {
+            set_mock_formation(g, next);
         }
-        if formation != 0 {
-            self.formations.get_mut(&formation).unwrap().1 += 1;
-        }
+        next
     }
     fn formation_dereference(&mut self, formation: u64) {
         self.formations.get_mut(&formation).unwrap().1 -= 1;

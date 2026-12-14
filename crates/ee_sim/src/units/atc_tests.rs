@@ -31,6 +31,7 @@ struct World {
     units: BTreeMap<usize, U>,
     /// the control a kill reenters (the plane's weight off the used cargo, as `EEComplexUnit::Kill` does)
     atc: Option<crate::ids::AtcId>,
+    append_on_release: Option<(AtcRef, Unit)>,
     lines: Vec<String>,
     log: Vec<(i32, usize)>,
 }
@@ -62,6 +63,9 @@ impl AtcHost for World {
             }
             EE_UNITS_ATC_DEREFERENCE => {
                 self.unit(unit).refs -= 1;
+                if let Some((control, airport)) = self.append_on_release.take() {
+                    add_airport(control, self, airport);
+                }
                 0
             }
             EE_UNITS_ATC_SET_CLEARANCE => {
@@ -395,4 +399,19 @@ fn the_destructor_releases_every_plane_and_airport() {
     destroy(p, &mut w);
     assert!(p.with(|a| a.slots.is_empty()));
     assert!(w.units.values().all(|x| x.refs == 0));
+}
+
+#[test]
+fn destroy_rechecks_slots_after_reentrant_dereference() {
+    let (mut w, p) = world();
+    w.add(4, airport(2, 2, (5, 5)));
+    w.append_on_release = Some((p, u(4)));
+    queue_request(p, &mut w, u(2), u(10), 1);
+    queue_request(p, &mut w, u(2), u(11), 0);
+    w.log.clear();
+    destroy(p, &mut w);
+    let releases: Vec<_> =
+        w.log.iter().filter(|(op, _)| *op == EE_UNITS_ATC_DEREFERENCE).map(|&(_, unit)| unit).collect();
+    assert_eq!(releases, [1, 11, 10, 2, 3, 4]);
+    assert!(w.units.values().all(|unit| unit.refs == 0));
 }

@@ -1237,59 +1237,47 @@ pub fn read(
     use crate::scenario::placement::*;
     use crate::units::cu_world::EE_UNITS_CU_DO_CAN_REACH_TILE;
     use crate::units::u12a_small::EE_UNITS_CU_T_DO_IS_IN_REACH;
-    with_read(|t| {
-        // `gWorld.GetUnit((unsigned long)(uint32_t)id)`
-        let by_id = |id: i32| unit(id as u32 as i64);
-        // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
-        let entry = |list: u32| {
-            crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
-                .and_then(|mid| {
-                    crate::scenario::store::with_manager(mid, |mgr| {
-                        mgr.lists.list(list).get(a as u32 as usize).map_or(0, |e| e.to_raw())
-                    })
+    // `gWorld.GetUnit((unsigned long)(uint32_t)id)`
+    let by_id = |id: i32| unit(id as u32 as i64);
+    // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
+    let entry = |list: u32| {
+        crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
+            .and_then(|mid| {
+                crate::scenario::store::with_manager(mid, |mgr| {
+                    mgr.lists.list(list).get(a as u32 as usize).map_or(0, |e| e.to_raw())
                 })
-                .unwrap_or(0)
-        };
-        // `Player(inA)`: NULL outside the array
-        let human = || {
-            let player = if a >= 0 { WorldView::global(t).and_then(|w| w.player(a as usize)) } else { None };
-            player.is_some_and(|p| !p.player().objects.mHumanPlayer.is_null())
-        };
-        Some(match op {
-            EE_SCENARIO_READ_CONTEXT_UNIT => ctx.unit as i64,
-            EE_SCENARIO_READ_WORLD => WorldView::global(t).map_or(0, |w| w.handle() as i64),
-            EE_SCENARIO_READ_PLAYER_HUMAN => human() as i64,
-            EE_SCENARIO_READ_TIME => {
-                let m = manager();
-                let time = crate::ids::ScenarioManagerId::from_raw(m as usize as u64)
-                    .and_then(|mid| crate::scenario::store::with_manager(mid, |mgr| mgr.fields.mTime))
-                    .unwrap_or(0.0);
-                bits(time)
-            }
-            EE_SCENARIO_READ_OBJECT_PICK => {
-                ee_scenario_en_object_pick_unit_type(p(entry(EE_SCENARIO_LIST_OBJECTS))) as i64
-            }
-            EE_SCENARIO_READ_OBJ_EVALUATE => {
-                ee_scenario_en_object_evaluate(p(entry(EE_SCENARIO_LIST_OBJECTS)), b != 0) as i64
-            }
-            EE_SCENARIO_READ_UNIT_ATTRIBUTE => ee_scenario_en_unit_attribute(b as u32, c != 0, p(by_id(a))) as i64,
-            EE_SCENARIO_READ_AREA_CONTAINS_TILE => {
-                ee_scenario_en_area_contains_tile(p(entry(EE_SCENARIO_LIST_AREAS)), b as i32, c as i32) as i64
-            }
-            EE_SCENARIO_READ_BLOCK_TAKES => crate::units::uu_ffi::ee_units_uu_block_takes(0, a, b, c, d, d, 0) as i64,
-            EE_SCENARIO_READ_UNIT_CAN_REACH_TILE => {
-                let cu = complex_of(by_id(a));
-                (cu != 0 && sys::ee_units_cu_body(EE_UNITS_CU_DO_CAN_REACH_TILE, p(cu), b as i64, c as i64, 0) != 0)
-                    as i64
-            }
-            EE_SCENARIO_READ_UNIT_IN_REACH => {
-                let cu = complex_of(by_id(a));
-                (cu != 0
-                    && sys::ee_units_cu_tiny(EE_UNITS_CU_T_DO_IS_IN_REACH, p(cu), p(by_id(b)), 0, 0, 0.0, 0.0, 0.0)
-                        != 0) as i64
-            }
-            _ => return None,
-        })
+            })
+            .unwrap_or(0)
+    };
+    Some(match op {
+        EE_SCENARIO_READ_CONTEXT_UNIT => ctx.unit as i64,
+        EE_SCENARIO_READ_TIME => {
+            let m = manager();
+            let time = crate::ids::ScenarioManagerId::from_raw(m as usize as u64)
+                .and_then(|mid| crate::scenario::store::with_manager(mid, |mgr| mgr.fields.mTime))
+                .unwrap_or(0.0);
+            bits(time)
+        }
+        EE_SCENARIO_READ_OBJECT_PICK => ee_scenario_en_object_pick_unit_type(p(entry(EE_SCENARIO_LIST_OBJECTS))) as i64,
+        EE_SCENARIO_READ_OBJ_EVALUATE => {
+            ee_scenario_en_object_evaluate(p(entry(EE_SCENARIO_LIST_OBJECTS)), b != 0) as i64
+        }
+        EE_SCENARIO_READ_UNIT_ATTRIBUTE => ee_scenario_en_unit_attribute(b as u32, c != 0, p(by_id(a))) as i64,
+        EE_SCENARIO_READ_AREA_CONTAINS_TILE => {
+            ee_scenario_en_area_contains_tile(p(entry(EE_SCENARIO_LIST_AREAS)), b as i32, c as i32) as i64
+        }
+        EE_SCENARIO_READ_BLOCK_TAKES => crate::units::uu_ffi::ee_units_uu_block_takes(0, a, b, c, d, d, 0) as i64,
+        EE_SCENARIO_READ_UNIT_CAN_REACH_TILE => {
+            let cu = complex_of(by_id(a));
+            (cu != 0 && sys::ee_units_cu_body(EE_UNITS_CU_DO_CAN_REACH_TILE, p(cu), b as i64, c as i64, 0) != 0) as i64
+        }
+        EE_SCENARIO_READ_UNIT_IN_REACH => {
+            let cu = complex_of(by_id(a));
+            (cu != 0
+                && sys::ee_units_cu_tiny(EE_UNITS_CU_T_DO_IS_IN_REACH, p(cu), p(by_id(b)), 0, 0, 0.0, 0.0, 0.0) != 0)
+                as i64
+        }
+        _ => return None,
     })
 }
 
@@ -1307,7 +1295,13 @@ pub fn write(ctx: &EeScenarioHostContext, op: u32, player: i32, b: i64, c: i64, 
 
 /// The round operation `op` (`EE_SCENARIO_ROUND_*` on the manager `m`) made in Rust, or None for the C++ host's.
 ///
-pub fn round(mid: crate::ids::ScenarioManagerId, op: u32, a: i64, b: i64) -> Option<i64> {
+pub(super) fn round(
+    view: Option<WorldView<'_>>,
+    mid: crate::ids::ScenarioManagerId,
+    op: u32,
+    a: i64,
+    b: i64,
+) -> Option<i64> {
     let m: *mut c_void = core::ptr::without_provenance_mut(mid.to_raw() as usize);
     use crate::scenario::cinematic::*;
     use crate::scenario::entry::{ee_scenario_en_cap_update, EE_SCENARIO_MN_MOVE_CAMERA};
@@ -1317,58 +1311,56 @@ pub fn round(mid: crate::ids::ScenarioManagerId, op: u32, a: i64, b: i64) -> Opt
     use crate::scenario::round::EE_SCENARIO_ROUND_MOVE_CAMERA;
     use crate::units::player_body::EE_UNITS_PLAYER_DO_UNSELECT_ALL;
     use crate::units::player_rest::EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS;
-    with_read(|t| {
-        // `gWorld.GetPlayer((unsigned long)a)`
-        let player = || WorldView::global(t).and_then(|w| w.player(a as u32 as usize));
-        let handle = || player().map_or(0, |p| p.handle());
-        // `mSelectedGroup`, `mActiveGroup`
-        let groups = || {
-            player().map(|pl| {
-                let o = &pl.player().objects;
-                (o.mSelectedGroup.cast::<c_void>(), o.mActiveGroup.cast::<c_void>())
-            })
-        };
-        let cam_result = crate::scenario::store::with_manager_mut(mid, |mgr| {
-            round_camera(mgr.fields.mSavedZoom, &mut mgr.camera_key, op)
+    // `gWorld.GetPlayer((unsigned long)a)`
+    let player = || view.and_then(|w| w.player(a as u32 as usize));
+    let handle = || player().map_or(0, |p| p.handle());
+    // `mSelectedGroup`, `mActiveGroup`
+    let groups = || {
+        player().map(|pl| {
+            let o = &pl.player().objects;
+            (o.mSelectedGroup.cast::<c_void>(), o.mActiveGroup.cast::<c_void>())
         })
-        .flatten();
-        if let Some(v) = cam_result {
-            return Some(v);
+    };
+    let cam_result = crate::scenario::store::with_manager_mut(mid, |mgr| {
+        round_camera(mgr.fields.mSavedZoom, &mut mgr.camera_key, op)
+    })
+    .flatten();
+    if let Some(v) = cam_result {
+        return Some(v);
+    }
+    match op {
+        EE_SCENARIO_ROUND_TIMED_FREE => {
+            crate::scenario::store::with_manager_mut(mid, |mgr| mgr.timed.entries.clear());
+            return Some(0);
         }
-        match op {
-            EE_SCENARIO_ROUND_TIMED_FREE => {
-                crate::scenario::store::with_manager_mut(mid, |mgr| mgr.timed.entries.clear());
-                return Some(0);
-            }
-            EE_SCENARIO_ROUND_TIMED_FORGET => return Some(0),
-            _ => {}
+        EE_SCENARIO_ROUND_TIMED_FORGET => return Some(0),
+        _ => {}
+    }
+    Some(match op {
+        EE_SCENARIO_ROUND_MOVE_CAMERA => {
+            ee_scenario_en_round(m, EE_SCENARIO_MN_MOVE_CAMERA, std::ptr::null(), 0, 0);
+            0
         }
-        Some(match op {
-            EE_SCENARIO_ROUND_MOVE_CAMERA => {
-                ee_scenario_en_round(m, EE_SCENARIO_MN_MOVE_CAMERA, std::ptr::null(), 0, 0);
-                0
-            }
-            EE_SCENARIO_ROUND_CAPTURE_RECORD => {
-                // TEST ONLY (SMUP)
-                ee_scenario_en_cap_update(m, a != 0);
-                0
-            }
-            EE_SCENARIO_ROUND_DELAY_WONDERS => {
-                sys::ee_units_player_rest(p(handle()), EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS, 0, b as i32 as i64, 0);
-                0
-            }
-            EE_SCENARIO_ROUND_PLAYER_HUMAN => (kind_of(handle()) == EeUnitsPlayerKindTag::Human) as i64,
-            EE_SCENARIO_ROUND_UNSELECT => {
-                sys::ee_units_player_body(p(handle()), EE_UNITS_PLAYER_DO_UNSELECT_ALL, 0, 0, 0, 0.0);
-                0
-            }
-            EE_SCENARIO_ROUND_COPY_SELECTION => {
-                let (selected, active) = groups()?;
-                go::ee_units_group_with(selected.cast(), 2, active.cast());
-                0
-            }
-            _ => return None,
-        })
+        EE_SCENARIO_ROUND_CAPTURE_RECORD => {
+            // TEST ONLY (SMUP)
+            ee_scenario_en_cap_update(m, a != 0);
+            0
+        }
+        EE_SCENARIO_ROUND_DELAY_WONDERS => {
+            sys::ee_units_player_rest(p(handle()), EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS, 0, b as i32 as i64, 0);
+            0
+        }
+        EE_SCENARIO_ROUND_PLAYER_HUMAN => (kind_of(handle()) == EeUnitsPlayerKindTag::Human) as i64,
+        EE_SCENARIO_ROUND_UNSELECT => {
+            sys::ee_units_player_body(p(handle()), EE_UNITS_PLAYER_DO_UNSELECT_ALL, 0, 0, 0, 0.0);
+            0
+        }
+        EE_SCENARIO_ROUND_COPY_SELECTION => {
+            let (selected, active) = groups()?;
+            go::ee_units_group_with(selected.cast(), 2, active.cast());
+            0
+        }
+        _ => return None,
     })
 }
 

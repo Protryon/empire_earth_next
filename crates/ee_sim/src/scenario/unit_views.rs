@@ -174,9 +174,9 @@ pub(super) fn read_attribute(unit: u64, attribute: u32, percent: bool) -> i32 {
 /// The read ops the world views answer (the rest are the host's): `cpp(op)` asks the host for the context's unit
 /// (`EE_SCENARIO_READ_CONTEXT_UNIT`); None when the host must answer (a member no record holds, an index the arrays
 /// do not have).
-pub fn read(cpp: &mut dyn FnMut(u32) -> i64, op: u32, a: i32, b: i32) -> Option<i64> {
+pub(super) fn read(cpp: &mut dyn FnMut(u32) -> i64, op: u32, a: i32) -> Option<i64> {
     use crate::scenario::host::*;
-    use crate::world::{ClassView, WorldView};
+    use crate::world::ClassView;
     let pack = |x: i64, y: i64| (x as u32 as i64) | (((y as u32) as u64) << 32) as i64;
     match op {
         EE_SCENARIO_READ_UNIT_FIELD | EE_SCENARIO_READ_UNIT_TILE | EE_SCENARIO_READ_UNIT_HAS_COMPLEX => {
@@ -201,41 +201,18 @@ pub fn read(cpp: &mut dyn FnMut(u32) -> i64, op: u32, a: i32, b: i32) -> Option<
     crate::scenario::world_views::with_read(|t| {
         let class = || if a < 0 { None } else { ClassView::by_index(t, a as usize) };
         match op {
-            EE_SCENARIO_READ_CLASS_COUNT => return Some(ClassView::count(t) as i64),
-            EE_SCENARIO_READ_CLASS_EXISTS => return Some(class().is_some() as i64),
+            EE_SCENARIO_READ_CLASS_COUNT => Some(ClassView::count(t) as i64),
+            EE_SCENARIO_READ_CLASS_EXISTS => Some(class().is_some() as i64),
             EE_SCENARIO_READ_CLASS_SELECTABLE => {
-                return Some(class().is_some_and(|k| k.unit_class().fields.mIsScenarioSelectable) as i64)
+                Some(class().is_some_and(|k| k.unit_class().fields.mIsScenarioSelectable) as i64)
             }
-            EE_SCENARIO_READ_CLASS_CATEGORY => return Some(class()?.category() as i64),
-            EE_SCENARIO_READ_CLASS_EPOCH => return Some(class()?.unit_class().fields.mEpoch as i64),
-            EE_SCENARIO_READ_CLASS_FAMILY => return Some(class()?.family() as i64),
-            EE_SCENARIO_READ_CLASS_AI_KIND => return Some(class()?.ai_kind() as i64),
-            EE_SCENARIO_READ_CLASS_TYPE => return Some(class()?.unit_type() as i32 as i64),
-            _ => {}
+            EE_SCENARIO_READ_CLASS_CATEGORY => Some(class()?.category() as i64),
+            EE_SCENARIO_READ_CLASS_EPOCH => Some(class()?.unit_class().fields.mEpoch as i64),
+            EE_SCENARIO_READ_CLASS_FAMILY => Some(class()?.family() as i64),
+            EE_SCENARIO_READ_CLASS_AI_KIND => Some(class()?.ai_kind() as i64),
+            EE_SCENARIO_READ_CLASS_TYPE => Some(class()?.unit_type() as i32 as i64),
+            _ => None,
         }
-        let w = WorldView::global(t)?;
-        if op == EE_SCENARIO_READ_NUM_PLAYERS {
-            return Some(w.num_players() as i64);
-        }
-        // the world's player slot a (none outside the array, as no original index reached)
-        let player = if a < 0 { None } else { w.player(a as usize) };
-        if op == EE_SCENARIO_READ_PLAYER_EXISTS {
-            return Some(player.is_some() as i64);
-        }
-        let p = player?;
-        let pl = p.player();
-        let at = |len: usize| (b >= 0 && (b as usize) < len).then_some(b as usize);
-        Some(match op {
-            EE_SCENARIO_READ_ENEMY => p.enemy(at(17)?) as i64,
-            EE_SCENARIO_READ_RESOURCE => pl.saved.mResourceCaps[at(7)?] as i64,
-            EE_SCENARIO_READ_UNIT_COUNT => pl.rts.mUnitCount as i64,
-            EE_SCENARIO_READ_VARIABLE => pl.saved.mScenarioVariables[at(10)?] as i64,
-            EE_SCENARIO_READ_TRIBUTE => pl.saved.mTributes[at(10)?] as i64,
-            EE_SCENARIO_READ_MINING_LIMIT => pl.fields.mMiningLimit as i64,
-            EE_SCENARIO_READ_SHARE_BONUS => pl.fields.mShareBonus as i64,
-            EE_SCENARIO_READ_PLAYER_ID => pl.rts.mPlayerID as i64,
-            _ => return None,
-        })
     })
 }
 
@@ -324,7 +301,7 @@ mod tests {
             assert_eq!(op, EE_SCENARIO_READ_CONTEXT_UNIT);
             read_world(|w| w.units().handle_of(id).unwrap() as i64)
         };
-        let mut field = |key| read(&mut context, EE_SCENARIO_READ_UNIT_FIELD, key, 0);
+        let mut field = |key| read(&mut context, EE_SCENARIO_READ_UNIT_FIELD, key);
         assert_eq!(field(EE_SCENARIO_UNIT_HAS_CLASS), Some(1));
         assert_eq!(field(EE_SCENARIO_CLASS_HIT_POINTS), Some(60));
         assert_eq!(field(EE_SCENARIO_OF_STATS + EE_SCENARIO_CLASS_HIT_POINTS), Some(90));
