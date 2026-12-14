@@ -18,11 +18,7 @@ pub fn ee_screens_ael_add(unit: usize, effect: AreaEffectHandle) {
 
 /// `AppliedTo(unit)` (the shim list's `aem_applied_to`).
 pub fn ee_screens_ae_applied_to(effect: usize, unit: usize) {
-    obj::applied(&mut Ffi, effect, unit, false)
-}
-
-pub fn ee_screens_ae_removed_from(effect: usize, unit: usize) {
-    obj::applied(&mut Ffi, effect, unit, true)
+    obj::applied(&mut Ffi, effect, unit)
 }
 
 /// `Covers(player, unit, point)` (`aem_covers`).

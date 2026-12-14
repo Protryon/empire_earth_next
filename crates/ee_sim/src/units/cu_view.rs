@@ -1352,7 +1352,7 @@ pub(crate) fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut [f32; 4
 }
 
 /// `gWorld.GetCurrentPlayer()` (None for an index outside the 17 slots, which the C++ read past)
-fn current_player() -> Option<u64> {
+pub(crate) fn current_player() -> Option<u64> {
     crate::units::goal_obj::with_world_read(|t| {
         crate::world::WorldView::global(t).and_then(|w| w.current_player()).map(|p| p.handle())
     })

@@ -59,15 +59,8 @@ fn location<C: Cpp + ?Sized>(c: &mut C, effect: usize) -> Ge2DPoint {
     Ge2DPoint { x: c.aes_effect_x(effect), y: c.aes_effect_y(effect) }
 }
 
-/// `AppliedTo(unit)` (`removed`: `RemovedFrom(unit)`).
-pub(crate) fn applied<C: Cpp + ?Sized>(c: &mut C, effect: usize, unit: usize, removed: bool) {
-    let e = fields(effect);
-    let mut h = Host { c, effect, target: unit };
-    if removed {
-        ae::removed_from(&mut h, &e);
-    } else {
-        ae::applied_to(&mut h, &e);
-    }
+pub(crate) fn applied<C: Cpp + ?Sized>(c: &mut C, effect: usize, unit: usize) {
+    ae::applied_to(&mut Host { c, effect, target: unit }, &fields(effect));
 }
 
 /// `Covers(player, unit, point)`: the player as the original's `(int32_t)` of an unsigned long.

@@ -1965,15 +1965,6 @@ shims! {
     fn aeh_in_cinematic() -> bool = civ_direct::aeh_in_cinematic;
     fn aeh_set_hit_points(t: usize, v: i32) = ae_direct::aeh_set_hit_points;
     fn aeh_cloak(t: usize) = ae_direct::aeh_cloak;
-    fn aeh_has_camouflage(t: usize) -> bool = civ_direct::aeh_has_camouflage;
-    fn aeh_camouflage_set_exists() -> bool = civ_direct::aeh_camouflage_set_exists;
-    fn aeh_camouflage_set_contains(t: usize) -> bool = civ_direct::aeh_camouflage_set_contains;
-    fn aeh_idle(t: usize) -> bool = ae_direct::aeh_idle;
-    fn aeh_camouflage_timer(t: usize) -> u64 = civ_direct::aeh_camouflage_timer;
-    fn aeh_u32c(t: usize) -> i64 = civ_direct::aeh_u32c;
-    fn aeh_current_player() -> usize = civ_direct::aeh_current_player;
-    fn aeh_set_cloakable_own(t: usize) = ae_direct::aeh_set_cloakable_own;
-    fn aeh_minimap_hide(t: usize) = ae_direct::aeh_minimap_hide;
     fn aeh_owner(effect: usize) -> usize = civ_direct::aeh_owner;
     fn aeh_owner_scale(owner: usize) -> f32 = civ_direct::aeh_owner_scale;
     fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;

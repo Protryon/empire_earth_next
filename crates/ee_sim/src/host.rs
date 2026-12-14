@@ -105,7 +105,6 @@ pub struct GameHost {
     pub ee_gamecpp_map_clear_runs: fn(*mut c_void),
     pub ee_gamecpp_map_area_outlines: fn(&[[i32; 4]], &[u16]),
     pub goal_dump: fn(usize) -> String,
-    pub ee_screens_ae_removed_from: fn(usize, usize),
     /// `EEWorld::ActivateUnit`, `DeactivateUnit`, `ResortUnit` (gamecpp)
     pub ee_gamecpp_world_activate: fn(*mut c_void),
     pub ee_gamecpp_world_deactivate: fn(*mut c_void),

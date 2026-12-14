@@ -224,27 +224,9 @@ pub(crate) fn aeh_repairable(t: usize) -> bool {
     })
 }
 
-/// `t->GetCommandType() == kActionIdle`.
-pub(crate) fn aeh_idle(t: usize) -> bool {
-    const ACTION_IDLE: u32 = 5000;
-    with_unit(t, false, |u| u.command_type() == ACTION_IDLE)
-}
-
 /// `t->SetCloakableChain(true)`.
 pub(crate) fn aeh_cloak(t: usize) {
     ee_sim::units::player_rest::game::ee_units_cloak_chain(t as u64, 0, true);
-}
-
-/// `t->SetCloakableChain(t->mUnitClass->mIsCloakable)`.
-pub(crate) fn aeh_set_cloakable_own(t: usize) {
-    let cloakable = with_unit(t, false, |u| u.class().is_some_and(|c| c.unit_class().fields.mIsCloakable));
-    ee_sim::units::player_rest::game::ee_units_cloak_chain(t as u64, 0, cloakable);
-}
-
-/// The minimap's dot of `t` off the map (`MoveUnit(t, -10000, -10000, its tile)`).
-pub(crate) fn aeh_minimap_hide(t: usize) {
-    let (x, y) = with_unit(t, (0, 0), |u| u.tile_xy());
-    crate::gamecpp::minimap::ee_gamecpp_minimap_move_unit(t as u64, -10000, -10000, x as i32, y as i32);
 }
 
 pub(crate) fn aeh_allied(player: usize, other: usize) -> bool {

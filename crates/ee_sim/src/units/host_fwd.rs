@@ -478,9 +478,44 @@ pub(crate) fn has_power(unit: u64, id: i32) -> i64 {
 }
 
 /// `gUnitSetManager.GetSet(GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
-fn camouflage_set() -> i64 {
-    let set = crate::tech::civ::with_tables(|t| t.power(POWER_CAMOUFLAGE).map_or(0, |r| r.mUnitSet as u32 as usize));
+// Without a power row the command query defaults to set 0, whereas
+// removing an aura skips the camouflage check.
+fn camouflage_set(missing: usize) -> i64 {
+    let set =
+        crate::tech::civ::with_tables(|t| t.power(POWER_CAMOUFLAGE).map_or(missing, |r| r.mUnitSet as u32 as usize));
     crate::app::unit_sets::set_handle(set) as i64
+}
+
+/// Camouflage can outlast a cloak aura. Visibility is sampled before
+/// restoring the class default, but the tile is resolved after the chain.
+fn restore_cloak(unit: u64) {
+    use crate::units::unit_geom::with_unit;
+    if has_power(unit, POWER_CAMOUFLAGE) != 0 {
+        let set = camouflage_set(usize::MAX) as u64;
+        if set != 0 {
+            let (ty, active) = with_unit(unit, |u| {
+                let cx = u.complex_fields();
+                let active = crate::tech::area_effect::camouflage_active(
+                    u.command_type() == 5000,
+                    cx.mCamouflageTimer,
+                    cx.mU32C > 0,
+                );
+                (u.class().map_or(0, |c| c.unit_type() as u32), active)
+            })
+            .unwrap_or_default();
+            if active && crate::app::unit_sets::contains_handle(set, ty) {
+                return;
+            }
+        }
+    }
+    let current = crate::units::cu_view::current_player().unwrap_or(0);
+    let visible = crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current) != 0;
+    let cloakable = with_unit(unit, |u| u.class().is_some_and(|c| c.unit_class().fields.mIsCloakable)).unwrap_or(false);
+    crate::units::player_rest::game::ee_units_cloak_chain(unit, 0, cloakable);
+    if visible {
+        let (x, y) = with_unit(unit, |u| u.tile_xy()).unwrap_or_default();
+        (crate::host::game().ee_gamecpp_minimap_move_unit)(unit, -10000, -10000, x as i32, y as i32);
+    }
 }
 
 /// the world table's row: `GetLongValue`, `GetLongValue2` (`unsigned long`s), `GetFloatValue`, `GetFloatValue2`
@@ -752,7 +787,10 @@ pub(in crate::units) fn cu(
             i64::from(crate::world::game_hooks::area_records().radius(area_item(b as usize).raw()).to_bits())
         }
         EE_UNITS_CU_AFFECTING_REMOVED_FROM => {
-            (crate::host::game().ee_screens_ae_removed_from)(affecting_item(b as usize).raw(), unit as usize);
+            let e = crate::world::game_hooks::area_records().fields(affecting_item(b as usize).raw());
+            if crate::tech::area_effect::restores_cloak(&e) {
+                restore_cloak(unit);
+            }
             0
         }
         EE_UNITS_CU_AFFECTING_CHECKSUM => {
@@ -798,7 +836,7 @@ pub(in crate::units) fn cu(
         EE_UNITS_CU_HAS_INSURANCE => has_power(unit, POWER_INSURANCE),
         EE_UNITS_CU_HAS_CAMOUFLAGE | EE_UNITS_CU_HAS_CAMOUFLAGE_POWER => has_power(unit, POWER_CAMOUFLAGE),
         EE_UNITS_CU_HAS_PARATROOPERS => has_power(unit, POWER_PARATROOPERS),
-        EE_UNITS_CU_CAMOUFLAGE_SET | EE_UNITS_CU_CAMOUFLAGE_POWER_SET => camouflage_set(),
+        EE_UNITS_CU_CAMOUFLAGE_SET | EE_UNITS_CU_CAMOUFLAGE_POWER_SET => camouflage_set(0),
         // the world table
         EE_UNITS_CU_CAMOUFLAGE_TIMING2 => world_long2(W::kWorldCamouflageTiming as u32),
         EE_UNITS_CU_CAMOUFLAGE_TIMING => world_long(W::kWorldCamouflageTiming as u32),
