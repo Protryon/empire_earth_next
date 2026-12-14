@@ -840,13 +840,13 @@ pub(crate) fn new_scenario_manager() -> P {
 
 /// Creates a new client communications object in `gCommunications`.
 pub(crate) fn entry_new_client() {
-    globals::set!(gCommunications, session_objs::client_new());
+    session_objs::client_new();
 }
 
 /// Creates a new server communications object in `gCommunications`.
 pub(crate) fn entry_new_server() {
     let adapter = global_objects::with_pref(|p| p.mNetworkAdapter as u32);
-    globals::set!(gCommunications, session_objs::server_new(b"EEName", adapter, 0, 0, true, true));
+    session_objs::server_new(b"EEName", adapter, 0, 0, true, true);
 }
 
 /// Deletes `gCommunications` (clearing the global when `detach` is true).

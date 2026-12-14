@@ -104,9 +104,6 @@ pub fn ee_rust_abi_version() -> u32 {
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
 pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> {
     ee_base::panic::install(log);
-    // the game's functions the simulation calls (sim_host.rs; ee_sim host.rs)
-    #[cfg(not(test))]
-    sim_host::register();
     // the random map's statements on the map and its mesh (gamecpp rmap_host.rs)
     #[cfg(not(test))]
     ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
@@ -357,9 +354,6 @@ pub mod campaign;
 pub(crate) mod campaign_host;
 // the path manager's host (was EEPathManager.cpp; player/tech round 8)
 pub mod path_host;
-// the table of the game's functions the simulation calls (ee_sim host.rs), registered by ee_rust_init
-#[cfg(not(test))]
-mod sim_host;
 // game-side ownership of the simulation World (Phase 3 WP0)
 pub mod sim_world;
 // the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)

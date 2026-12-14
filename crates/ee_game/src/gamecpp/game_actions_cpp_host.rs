@@ -857,24 +857,18 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_N_NEW_SERVER => {
             let name = r.data.game_name.as_slice();
             let adapter = gobj::with_pref(|p| p.mNetworkAdapter as u32);
-            crate::gamecpp::globals::set!(
-                gCommunications,
-                crate::gamecpp::session_objs::server_new(name, adapter, 0, 0, false, i[1] != 0)
-            );
+            crate::gamecpp::session_objs::server_new(name, adapter, 0, 0, false, i[1] != 0);
             0
         }
         EE_SCREENS_GAH_N_NEW_MIGRATED => {
             let adapter = gobj::with_pref(|p| p.mNetworkAdapter as u32);
-            crate::gamecpp::globals::set!(
-                gCommunications,
-                crate::gamecpp::session_objs::server_new(
-                    b"Migrated Server",
-                    adapter,
-                    i[1] as u32,
-                    i[2] as u32,
-                    false,
-                    false,
-                )
+            crate::gamecpp::session_objs::server_new(
+                b"Migrated Server",
+                adapter,
+                i[1] as u32,
+                i[2] as u32,
+                false,
+                false,
             );
             0
         }

@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 /// records while the unit arena is already borrowed.
 #[derive(Default, Debug)]
 pub struct SharedWorld {
+    pub farms: super::farm_orders::FarmInput,
     pub restorables: super::restore::Restorables,
     pub ui: super::ui_posts::UiRegistration,
     pub preload: super::preload::PreloadQueue,

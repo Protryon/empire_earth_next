@@ -496,10 +496,7 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
             #[cfg(not(test))]
             {
                 let adapter = crate::gamecpp::global_objects::with_pref(|p| p.mNetworkAdapter as u32);
-                crate::gamecpp::globals::set!(
-                    gCommunications,
-                    crate::gamecpp::session_objs::server_new(b"TestGame", adapter, 0, 0, false, false)
-                );
+                crate::gamecpp::session_objs::server_new(b"TestGame", adapter, 0, 0, false, false);
             }
             0
         }
@@ -886,7 +883,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     if let Some(r) = lobby_host(op, a, b) {
         return Some(r);
     }
-    use crate::gamecpp::globals::{have, set};
+    use crate::gamecpp::globals::have;
     use ee_base::input::system as input;
     use ee_base::plat_winit::exports::PlatCursorSet;
     use ee_base::plat_winit::exports::PlatCursorShow;
@@ -1071,7 +1068,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         // the communications and the user interface (their pointers)
         Op::CommExists => have!(gCommunications) as isize,
         Op::CommClear => {
-            set!(gCommunications, core::ptr::null_mut());
+            crate::gamecpp::session_objs::clear_communications();
             0
         }
         Op::HasUserInterface => have!(gUserInterface) as isize,

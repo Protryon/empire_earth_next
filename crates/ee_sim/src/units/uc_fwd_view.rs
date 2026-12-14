@@ -311,7 +311,7 @@ pub(crate) fn fwd_view(
             }
             (Kind::Buildings, EE_UNITS_UCB_SPACE_SET_BUILT) => {
                 crate::units::cu_body::game::set_built_with_input(unit, true, false, true, |unit_id| {
-                    (crate::host::game().apply_unit_action)(crate::units::uu_body::UnitAction::Replant { unit_id });
+                    crate::world::game_hooks::shared().farms.replant(unit_id);
                 });
                 0
             }

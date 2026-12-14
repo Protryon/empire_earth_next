@@ -148,11 +148,6 @@ pub(crate) fn add_event(player: u64, x: i32, y: i32, from: (i32, i32), kind: i32
 /// No source location (`AddEvent`'s -10000, -10000)
 pub(crate) const NO_SOURCE: (i32, i32) = (-10000, -10000);
 
-/// `gWorld.mMap` (0: none)
-pub(crate) fn world_map() -> u64 {
-    crate::units::rec::MapSource::Active(0).read(|m| m.as_handle()).unwrap_or(0)
-}
-
 pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }

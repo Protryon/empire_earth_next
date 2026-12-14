@@ -213,9 +213,5 @@ pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction) {
 }
 
 pub(crate) fn replant(unit_id: u32) {
-    let msg = crate::gamecpp::mrecord::new_record(
-        ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8,
-        &[crate::gamecpp::mrecord::EeGamecppMrValue::integer(i64::from(unit_id))],
-    );
-    crate::gamecpp::net::global().local_input(msg, 0xff);
+    crate::sim_world::shared().farms.replant(unit_id);
 }
