@@ -442,10 +442,12 @@ mod tests {
     fn a_selection_and_its_saved_group_share_exactly_two_references() {
         use crate::world::Group;
         let mut w = crate::World::new();
-        let f = formation_new_in(&mut w, 0);
-        formation_reference_in(&mut w, f);
-        let saved = w.groups_mut().alloc(Group { formation: f, ..Default::default() }).to_raw();
-        let group = w.groups_mut().alloc(Group { formation: f, saved_group: saved, ..Default::default() }).to_raw();
+        let saved = w.groups_mut().alloc(Group::default()).to_raw();
+        let group = w.groups_mut().alloc(Group { saved_group: saved, ..Default::default() }).to_raw();
+        let f = change_in(&mut w, FormationChange::Group { group: saved, source: FormationSource::New(0) });
+        let shared = FormationChange::Group { group, source: FormationSource::Shared(f) };
+        assert_eq!(change_in(&mut w, shared), f);
+        assert_eq!(w.formations.entries[&f].references, 2);
         let next = change_in(&mut w, FormationChange::Selection { group, kind: 6, b5c: false });
         assert_eq!(w.formations.entries.len(), 1);
         assert_eq!(w.formations.entries[&next].references, 2);
