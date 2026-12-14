@@ -1,8 +1,9 @@
 //! The game retains ownership of native sample lifetimes. Simulation reads the
 //! same rows during class construction and playback, even with the arena borrowed.
+use crate::ids::SoundInstanceHandle;
 use ee_data::tables::EeDataSoundFields;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 
 #[derive(Debug)]
 pub struct SoundRecord(Mutex<(EeDataSoundFields, u32)>);
@@ -22,39 +23,92 @@ impl SoundRecord {
     }
 }
 
+/// The game's sample row. The catalog holds weak references so replacing it
+/// never unloads a sample while locked. A caller pins the row for one operation.
+pub trait Sample: Send + Sync {
+    fn snapshot(&self) -> (EeDataSoundFields, u32);
+    fn load(&self) -> i32;
+    fn unload(&self);
+    fn one_shot(&self, params: [f32; 3]);
+    fn play(&self, sample: u32, params: [f32; 3], looping: bool);
+    fn referenced(&self, sample: u32, params: [f32; 3], looping: bool)
+        -> Option<(SoundInstanceHandle, Arc<dyn Voice>)>;
+}
+
+/// One native reference to a playing node. A unit takes its own reference
+/// before the temporary returned by playback is dropped.
+pub trait Voice: Send + Sync + std::fmt::Debug {
+    fn retain(&self) -> Arc<dyn Voice>;
+    fn instance(&self) -> u32;
+    fn sample(&self) -> u32;
+    fn looping(&self) -> bool;
+    fn stop(&self, immediate: bool);
+    fn parameters(&self, params: [f32; 3]);
+}
+
 #[derive(Default, Debug)]
 struct Index {
     handles: Vec<usize>,
-    rows: BTreeMap<usize, Arc<SoundRecord>>,
+    rows: BTreeMap<usize, Weak<dyn Sample>>,
+    voices: BTreeMap<SoundInstanceHandle, Vec<Arc<dyn Voice>>>,
 }
 
 #[derive(Default, Debug)]
 pub struct Sounds(RwLock<Index>);
 
 impl Sounds {
-    pub fn replace(&self, rows: impl Iterator<Item = (usize, Arc<SoundRecord>)>) {
-        let mut next = Index::default();
-        for (handle, record) in rows {
-            next.handles.push(handle);
-            next.rows.insert(handle, record);
-        }
-        *self.0.write().unwrap() = next;
+    pub fn replace(&self, rows: impl Iterator<Item = (usize, Weak<dyn Sample>)>) {
+        let (handles, rows) = rows.map(|(key, row)| (key, (key, row))).unzip();
+        let mut index = self.0.write().unwrap();
+        index.handles = handles;
+        index.rows = rows;
     }
 
     pub fn handle(&self, id: u32) -> usize {
         self.0.read().unwrap().handles.get(id as usize).copied().unwrap_or_default()
     }
 
-    /// Let the caller supply synchronous output. No catalog lock may cross the call.
-    pub fn play(&self, handle: usize, playback: Playback, node: Option<&mut usize>, output: impl FnOnce(Command<'_>)) {
+    pub fn record(&self, key: usize) -> Option<Arc<dyn Sample>> {
+        self.0.read().unwrap().rows.get(&key)?.upgrade()
+    }
+
+    pub fn play(&self, handle: usize, playback: Playback) {
         let Some(row) = self.record(handle) else { return };
         let (fields, sample) = row.snapshot();
         let (params, looping) = playback.resolve(fields);
-        output(Command::Sample { handle, row: &row, sample, params, looping, node })
+        row.play(sample, params, looping);
     }
 
-    pub fn record(&self, key: usize) -> Option<Arc<SoundRecord>> {
-        self.0.read().unwrap().rows.get(&key).cloned()
+    pub fn referenced(&self, handle: usize, params: [f32; 3]) -> Option<SoundInstanceHandle> {
+        let row = self.record(handle)?;
+        let (fields, sample) = row.snapshot();
+        let (id, node) = row.referenced(sample, params, fields.mLooping)?;
+        self.0.write().unwrap().voices.entry(id).or_default().push(node);
+        Some(id)
+    }
+
+    pub fn voice(&self, id: SoundInstanceHandle) -> Option<Arc<dyn Voice>> {
+        self.0.read().unwrap().voices.get(&id)?.last().cloned()
+    }
+
+    pub fn retain(&self, id: SoundInstanceHandle) {
+        if let Some(node) = self.voice(id) {
+            let owned = node.retain();
+            self.0.write().unwrap().voices.entry(id).or_default().push(owned);
+        }
+    }
+
+    pub fn release(&self, id: SoundInstanceHandle) {
+        let node = {
+            let mut index = self.0.write().unwrap();
+            let Some(nodes) = index.voices.get_mut(&id) else { return };
+            let node = nodes.pop();
+            if nodes.is_empty() {
+                index.voices.remove(&id);
+            }
+            node
+        };
+        drop(node);
     }
 }
 
@@ -76,29 +130,27 @@ impl Playback {
     }
 }
 
-pub enum Command<'a> {
-    OneShot(usize, [f32; 3]),
-    Sample {
-        handle: usize,
-        row: &'a SoundRecord,
-        sample: u32,
-        params: [f32; 3],
-        looping: bool,
-        node: Option<&'a mut usize>,
-    },
-    Retain(usize),
-    Release(usize),
-    Stop(usize),
-    StopUnlessLooping(usize),
-    Looping(usize, &'a mut bool),
-    Instance(usize, &'a mut u32),
-    SampleId(usize, &'a mut u32),
-    Parameters(usize, [f32; 3]),
+#[cfg(not(test))]
+pub fn try_load(handle: usize, load: bool) -> Option<i32> {
+    let row = crate::world::game_hooks::shared().sounds.record(handle)?;
+    Some(if load {
+        row.load()
+    } else {
+        row.unload();
+        0
+    })
 }
 
 #[cfg(not(test))]
-pub(crate) fn submit(command: Command<'_>) {
-    (crate::host::game().ee_units_snd_play)(command)
+pub fn load_media(handle: usize, load: bool) -> i32 {
+    try_load(handle, load).unwrap_or(if load { 9 } else { 0 })
+}
+
+#[cfg(not(test))]
+pub(crate) fn one_shot(handle: usize, params: [f32; 3]) {
+    if let Some(row) = crate::world::game_hooks::shared().sounds.record(handle) {
+        row.one_shot(params);
+    }
 }
 
 #[cfg(not(test))]
@@ -110,60 +162,126 @@ pub(crate) fn volume(handle: u64) -> f32 {
 }
 
 #[cfg(not(test))]
-pub(crate) fn play(handle: u64, playback: Playback, node: Option<&mut usize>) {
-    crate::world::game_hooks::shared().sounds.play(handle as usize, playback, node, submit);
+pub(crate) fn play(handle: u64, playback: Playback) {
+    crate::world::game_hooks::shared().sounds.play(handle as usize, playback);
 }
 
 #[cfg(not(test))]
 pub(crate) fn referenced(handle: u64, params: [f32; 3]) -> u64 {
-    let mut node = 0;
-    play(handle, Playback::Spatial(params), Some(&mut node));
-    node as u64
+    SoundInstanceHandle::opt_u64(crate::world::game_hooks::shared().sounds.referenced(handle as usize, params))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[derive(Debug)]
+    struct Playing(Arc<Sounds>, Arc<()>);
+    impl Voice for Playing {
+        fn retain(&self) -> Arc<dyn Voice> {
+            assert!(self.0 .0.try_write().is_ok());
+            Arc::new(Self(self.0.clone(), self.1.clone()))
+        }
+        fn instance(&self) -> u32 {
+            12
+        }
+        fn sample(&self) -> u32 {
+            8
+        }
+        fn looping(&self) -> bool {
+            true
+        }
+        fn stop(&self, _: bool) {}
+        fn parameters(&self, _: [f32; 3]) {}
+    }
+    impl Drop for Playing {
+        fn drop(&mut self) {
+            assert!(self.0 .0.try_write().is_ok());
+        }
+    }
+
+    struct Row {
+        sounds: Arc<Sounds>,
+        record: SoundRecord,
+        live: Arc<()>,
+    }
+    impl Sample for Row {
+        fn snapshot(&self) -> (EeDataSoundFields, u32) {
+            self.record.snapshot()
+        }
+        fn load(&self) -> i32 {
+            self.record.set_sample(8);
+            0
+        }
+        fn unload(&self) {
+            self.record.set_sample(0)
+        }
+        fn one_shot(&self, _: [f32; 3]) {
+            panic!("unexpected one shot")
+        }
+        fn play(&self, _: u32, _: [f32; 3], _: bool) {
+            panic!("stale row played")
+        }
+        fn referenced(
+            &self,
+            sample: u32,
+            params: [f32; 3],
+            looping: bool,
+        ) -> Option<(SoundInstanceHandle, Arc<dyn Voice>)> {
+            self.sounds.replace(std::iter::empty());
+            self.unload();
+            assert_eq!((sample, params, looping), (8, [0.25, -0.5, 1.5], true));
+            Some((SoundInstanceHandle::from_raw(25)?, Arc::new(Playing(self.sounds.clone(), self.live.clone()))))
+        }
+    }
+
+    fn install(sounds: &Arc<Sounds>) -> Arc<Row> {
+        let row = Arc::new(Row {
+            sounds: sounds.clone(),
+            live: Arc::new(()),
+            record: SoundRecord::new(EeDataSoundFields { mLooping: true, ..Default::default() }),
+        });
+        let weak = Arc::downgrade(&row);
+        let weak: Weak<dyn Sample> = weak;
+        sounds.replace([(7, weak)].into_iter());
+        row
+    }
+
     #[test]
     fn sound_rows_follow_the_owner_and_mirror_load_and_volume_changes() {
-        let a = crate::world::game_hooks::SharedWorld::default();
-        let b = crate::world::game_hooks::SharedWorld::default();
-        let row = Arc::new(SoundRecord::new(EeDataSoundFields { mLooping: true, ..Default::default() }));
-        a.sounds.replace([(7, row.clone())].into_iter());
-        assert_eq!(a.sounds.handle(0), 7);
-        assert_eq!(a.sounds.handle(u32::MAX), 0);
-        assert_eq!(b.sounds.handle(0), 0);
-        row.set_sample(34);
-        row.set_volume(0.75);
-        let (fields, id) = a.sounds.record(7).unwrap().snapshot();
+        let sounds = Arc::new(Sounds::default());
+        let row = install(&sounds);
+        assert_eq!(sounds.handle(0), 7);
+        assert_eq!(sounds.handle(u32::MAX), 0);
+        assert_eq!(Sounds::default().handle(0), 0);
+        row.record.set_sample(34);
+        row.record.set_volume(0.75);
+        let (fields, id) = sounds.record(7).unwrap().snapshot();
         assert_eq!(id, 34);
         assert_eq!(Playback::DefaultVolume.resolve(fields), ([0.75, 0.0, 1.0], false));
         let params = [0.5, -0.25, 2.0];
         assert_eq!(Playback::Spatial(params).resolve(fields), (params, true));
         assert_eq!(Playback::Once(params).resolve(fields), (params, false));
-        a.sounds.replace(std::iter::empty());
-        assert!(a.sounds.record(7).is_none());
-        assert_eq!(a.sounds.handle(0), 0);
+        drop(row);
+        assert!(sounds.record(7).is_none());
     }
+
     #[test]
     fn playback_can_unload_the_catalog_before_returning_its_node() {
-        let sounds = Sounds::default();
-        let record = Arc::new(SoundRecord::new(EeDataSoundFields { mLooping: true, ..Default::default() }));
-        record.set_sample(8);
-        sounds.replace([(4, record)].into_iter());
-        let mut result = 0;
-        let params = [0.25, -0.5, 1.5];
-        sounds.play(4, Playback::Spatial(params), Some(&mut result), |command| {
-            let Command::Sample { handle, row, sample, params: actual, looping, node: Some(out) } = command else {
-                panic!("expected referenced sample")
-            };
-            sounds.replace(std::iter::empty());
-            row.set_sample(0);
-            assert_eq!((handle, sample, actual, looping), (4, 8, params, true));
-            *out = 25;
-        });
-        assert_eq!(result, 25);
-        sounds.play(4, Playback::DefaultVolume, None, |_| panic!("stale row played"));
+        let sounds = Arc::new(Sounds::default());
+        let row = install(&sounds);
+        assert_eq!(row.load(), 0);
+        let id = sounds.referenced(7, [0.25, -0.5, 1.5]).unwrap();
+        assert_eq!(id.raw(), 25);
+        assert_eq!(sounds.handle(0), 0);
+        sounds.play(7, Playback::DefaultVolume);
+        sounds.retain(id);
+        assert_eq!(Arc::strong_count(&row.live), 3);
+        sounds.release(id);
+        assert_eq!(sounds.voice(id).unwrap().sample(), 8);
+        assert_eq!(Arc::strong_count(&row.live), 2);
+        sounds.release(id);
+        assert_eq!(Arc::strong_count(&row.live), 1);
+        assert!(sounds.voice(id).is_none());
     }
 }

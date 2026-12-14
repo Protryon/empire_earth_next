@@ -5,7 +5,7 @@
 // a constant not in scope would be a binding pattern: refuse it
 #![deny(unreachable_patterns, non_snake_case)]
 
-use crate::units::audio::{self, Command as SoundCommand, Playback};
+use crate::units::audio::{self, Playback};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
@@ -508,44 +508,45 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_PLAY_SAMPLE => {
-            audio::play(a, Playback::DefaultVolume, None);
+            audio::play(a, Playback::DefaultVolume);
             0
         }
         EE_UNITS_UC_SOUND_NONE | EE_UNITS_UC_SOUND_SAMPLE | EE_UNITS_UC_SET_SOUND_PARAMETERS => {
-            let snd = with_unit(unit, |u| crate::ids::SoundInstanceHandle::opt_raw(u.complex.mSound)).unwrap_or(0);
+            let node = with_unit(unit, |u| u.complex.mSound)
+                .flatten()
+                .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id));
             match op {
-                EE_UNITS_UC_SOUND_NONE => {
-                    let mut id = u32::MAX;
-                    audio::submit(SoundCommand::Instance(snd, &mut id));
-                    i64::from(id == u32::MAX)
-                }
-                EE_UNITS_UC_SOUND_SAMPLE => {
-                    let mut id = u32::MAX;
-                    audio::submit(SoundCommand::SampleId(snd, &mut id));
-                    i64::from(id)
-                }
+                EE_UNITS_UC_SOUND_NONE => i64::from(node.is_none_or(|n| n.instance() == u32::MAX)),
+                EE_UNITS_UC_SOUND_SAMPLE => i64::from(node.map_or(u32::MAX, |n| n.sample())),
                 _ => {
-                    audio::submit(SoundCommand::Parameters(snd, [f[0], f[1], f[2]]));
+                    if let Some(n) = node {
+                        n.parameters([f[0], f[1], f[2]]);
+                    }
                     0
                 }
             }
         }
         EE_UNITS_UC_PLAY_SOUND => {
-            audio::play(a, Playback::Spatial([f[0], f[1], f[2]]), None);
+            audio::play(a, Playback::Spatial([f[0], f[1], f[2]]));
             0
         }
-        EE_UNITS_UC_STOP_SOUND => {
-            audio::submit(SoundCommand::StopUnlessLooping(a as usize));
+        EE_UNITS_UC_STOP_SOUND | EE_UNITS_UC_IS_LOOPING => {
+            let node = crate::ids::SoundInstanceHandle::from_u64(a)
+                .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id));
+            if let Some(node) = node {
+                let looping = node.looping();
+                if op == EE_UNITS_UC_IS_LOOPING {
+                    return Some(i64::from(looping));
+                }
+                node.stop(!looping);
+            }
             0
-        }
-        EE_UNITS_UC_IS_LOOPING => {
-            let mut looping = false;
-            audio::submit(SoundCommand::Looping(a as usize, &mut looping));
-            i64::from(looping)
         }
         EE_UNITS_UC_PLAY_REFERENCED => audio::referenced(a, [f[0], f[1], f[2]]) as i64,
         EE_UNITS_UC_NODE_DEREFERENCE => {
-            audio::submit(SoundCommand::Release(a as usize));
+            if let Some(id) = crate::ids::SoundInstanceHandle::from_u64(a) {
+                crate::world::game_hooks::shared().sounds.release(id);
+            }
             0
         }
         EE_UNITS_UC_SOUND_LOAD | EE_UNITS_UC_SOUND_UNLOAD => {
@@ -563,11 +564,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UCP_SOUND_PLAY => {
-            audio::submit(SoundCommand::OneShot(a as usize, [f[0], f[1], f[2]]));
+            audio::one_shot(a as usize, [f[0], f[1], f[2]]);
             0
         }
         EE_UNITS_UCP_PLAY_FULL => {
-            audio::play(a, Playback::Once([1.0, 0.0, 1.0]), None);
+            audio::play(a, Playback::Once([1.0, 0.0, 1.0]));
             0
         }
         EE_UNITS_UCP_TOWER_SOUND_AT => {
@@ -586,7 +587,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let snd = crate::world::game_hooks::shared()
                 .sounds
                 .handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32) as u64;
-            audio::play(snd, Playback::Once([f[0], f[1], f[2]]), None);
+            audio::play(snd, Playback::Once([f[0], f[1], f[2]]));
             0
         }
         EE_UNITS_UC_R_RTS_TILE_ADD | EE_UNITS_UCG_TILE_ADD => {
@@ -1601,7 +1602,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
             0
         }
         EE_COMBAT_SHOT_X_PLAY => {
-            audio::play(a, Playback::Spatial([at[0], at[1], at[2]]), None);
+            audio::play(a, Playback::Spatial([at[0], at[1], at[2]]));
             0
         }
         _ => return None,

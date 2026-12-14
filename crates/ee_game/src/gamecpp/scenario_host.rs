@@ -211,12 +211,7 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
         super::utilities::ee_gamecpp_play_for_local(player as *mut c_void, sound as *mut c_void);
     }
     fn play_creation_sound(sound: u64) {
-        crate::sim_world::shared().sounds.play(
-            sound,
-            ee_sim::units::audio::Playback::DefaultVolume,
-            None,
-            super::unit_media::ee_units_snd_play,
-        );
+        crate::sim_world::shared().sounds.play(sound as usize, ee_sim::units::audio::Playback::DefaultVolume);
     }
     fn sound_path() -> Vec<u8> {
         sme_sound_path()

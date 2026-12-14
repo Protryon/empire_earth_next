@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![deny(unreachable_patterns, non_snake_case)]
 
-use crate::units::audio::{self, Command as SoundCommand, Playback};
+use crate::units::audio::{self, Playback};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
@@ -700,7 +700,7 @@ pub(in crate::units) fn cu(
     let affecting_item =
         |idx: usize| with_unit(unit, |u| u.complex.mAffectingAreaEffects.items()[idx]).expect("live effect owner");
     let area_item = |idx: usize| with_unit(unit, |u| u.complex.mAreaEffects.items()[idx]).expect("live effect owner");
-    let sound_raw = || crate::ids::SoundInstanceHandle::opt_raw(with_unit(unit, |u| u.complex.mSound).flatten());
+    let sound = || with_unit(unit, |u| u.complex.mSound).flatten();
     let world = |f: i32| cgq_world(f, unit, a, 0, None, None);
     Some(match op {
         crate::units::u12a_small::EE_UNITS_CU_T_PM_SET_MODEL => {
@@ -708,19 +708,21 @@ pub(in crate::units) fn cu(
             0
         }
         EE_UNITS_CU_S_SOUND_DEREFERENCE | EE_UNITS_CU_SOUND_DEREFERENCE => {
-            audio::submit(SoundCommand::Release(sound_raw()));
+            if let Some(id) = sound() {
+                crate::world::game_hooks::shared().sounds.release(id);
+            }
             0
         }
         EE_UNITS_CU_S_SOUND_REFERENCE => {
-            audio::submit(SoundCommand::Retain(sound_raw()));
+            if let Some(id) = sound() {
+                crate::world::game_hooks::shared().sounds.retain(id);
+            }
             0
         }
-        EE_UNITS_CU_SOUND_STOP => {
-            audio::submit(SoundCommand::Stop(sound_raw()));
-            0
-        }
-        EE_UNITS_CU_SOUND_STOP_UNLESS_LOOPING => {
-            audio::submit(SoundCommand::StopUnlessLooping(sound_raw()));
+        EE_UNITS_CU_SOUND_STOP | EE_UNITS_CU_SOUND_STOP_UNLESS_LOOPING => {
+            if let Some(node) = sound().and_then(|id| crate::world::game_hooks::shared().sounds.voice(id)) {
+                node.stop(op == EE_UNITS_CU_SOUND_STOP_UNLESS_LOOPING && !node.looping());
+            }
             0
         }
         EE_UNITS_CU_PLAY_FRAME_SOUND => {
@@ -739,7 +741,7 @@ pub(in crate::units) fn cu(
             as i64,
         EE_UNITS_CU_PLAY_AT_VOLUME => {
             let vol = audio::volume(a);
-            audio::submit(SoundCommand::OneShot(a as usize, [vol, 0.0, 1.0]));
+            audio::one_shot(a as usize, [vol, 0.0, 1.0]);
             0
         }
         EE_UNITS_CU_MODEL => unit_model(unit) as i64,
@@ -1320,7 +1322,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             })
             .unwrap_or_default();
             let (vol, pan, pitch) = (f32::from_bits(a as u32), f32::from_bits(b as u32), f32::from_bits(c as u32));
-            audio::play(snd.raw() as u64, Playback::Spatial([vol, pan, pitch]), None);
+            audio::play(snd.raw() as u64, Playback::Spatial([vol, pan, pitch]));
             0
         }
         EE_UNITS_EU_DOPPELGANGER_TILE_SHOWN => {
@@ -1860,7 +1862,7 @@ pub(crate) fn uh_map(
             crate::world::view::StatsView::of(&t, upg).map_or(0, |s| s.upgrade().links.mCreationSound.raw() as i64)
         }
         EE_UNITS_UH_PLAY_SOUND => {
-            audio::play(b as u64, Playback::DefaultVolume, None);
+            audio::play(b as u64, Playback::DefaultVolume);
             0
         }
         // player b's event at (c, d), text a

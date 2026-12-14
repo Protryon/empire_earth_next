@@ -399,7 +399,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
             (player == local && sound != 0).then_some(sound)
         });
         if let Some(sound) = sound {
-            crate::units::audio::play(sound, crate::units::audio::Playback::DefaultVolume, None);
+            crate::units::audio::play(sound, crate::units::audio::Playback::DefaultVolume);
         }
     }
     fn acknowledgement_delay(&mut self) -> u32 {
