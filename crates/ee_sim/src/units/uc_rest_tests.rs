@@ -378,11 +378,18 @@ fn the_target_near_is_the_last_healable_reachable_unit() {
     let mut h = Mock::default();
     h.rest.sight = 6.;
     h.rest.reachable = 12;
-    let mut out = 99u64;
-    assert!(find_target_near(&mut h, 1, 2, 0.0, &mut out));
-    assert_eq!(out, 12);
+    assert_eq!(find_target_near(&mut h, 2, 0.0), Some(12));
     assert_eq!(h.rest.checked, [13, 12]);
     assert_eq!(h.args(-5), [(0, 6, 0)]);
+}
+
+#[test]
+fn explicit_range_without_a_reachable_healee_returns_none() {
+    let mut h = Mock::default();
+    h.rest.sight = 6.;
+    assert_eq!(find_target_near(&mut h, 2, 3.0), None);
+    assert_eq!(h.rest.checked, [13, 12, 11]);
+    assert_eq!(h.args(-5), [(0, 3, 0)]);
 }
 
 #[test]

@@ -26,19 +26,19 @@ impl UnitQueries {
             f(w, unit, class, host)
         })
     }
-    pub(crate) fn animation(&self) -> i64 {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mAnimation as i64)).unwrap_or_default()
+    pub(crate) fn animation(&self) -> u32 {
+        self.inspect(|_, u, _, _| Some(u.complex_fields().mAnimation)).unwrap_or_default()
     }
-    pub(crate) fn attack_frame_set(&self) -> i64 {
+    pub(crate) fn attack_frame_set(&self) -> u32 {
         self.inspect(|_, u, class, _| {
             Some({
                 let c = u.complex_fields();
-                i64::from(crate::units::cu_wheel::attack_frame_set(
+                crate::units::cu_wheel::attack_frame_set(
                     c.mIsSpecialAttack,
-                    class.unit_type() as u32,
+                    class.unit_class().fields.mUnitType,
                     u.stats()?.upgrade().fields.mCanFireOverWalls,
                     c.mIsFiringHigh,
-                ) as u32)
+                ) as u32
             })
         })
         .unwrap_or_default()
@@ -61,8 +61,8 @@ impl UnitQueries {
     pub(crate) fn is_wall(&self) -> bool {
         self.inspect(|_, _, class, _| Some(class.wall())).unwrap_or_default()
     }
-    pub(crate) fn rotting_time(&self) -> i64 {
-        self.inspect(|_, _, _, host| Some(host?.unit_class().fields.mRottingTime as i64)).unwrap_or_default()
+    pub(crate) fn rotting_time(&self) -> i32 {
+        self.inspect(|_, _, _, host| Some(host?.unit_class().fields.mRottingTime)).unwrap_or_default()
     }
     pub(crate) fn path_attempts_exceeded(&self) -> bool {
         let Some((attempts, call)) = self.inspect(|w, u, _, _| {
@@ -79,8 +79,8 @@ impl UnitQueries {
         };
         attempts as u32 > call.invoke((0, 0)) as i32 as u32
     }
-    pub(crate) fn class_resource_amount(&self) -> i64 {
-        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mResourceAmount as i64)).unwrap_or_default()
+    pub(crate) fn class_resource_amount(&self) -> i32 {
+        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mResourceAmount)).unwrap_or_default()
     }
     pub(crate) fn no_heading(&self) -> bool {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mInitialContactHeading == -10000.0)).unwrap_or_default()
@@ -107,17 +107,17 @@ impl UnitQueries {
             u.and_then(|u| w.class(u.unit.mUnitClass?)).is_some_and(|c| !c.links.mBloodStainEffect.is_null())
         })
     }
-    pub(crate) fn domains(&self) -> i64 {
-        self.inspect(|_, _, class, _| Some(i64::from(class.unit_class().fields.mDomains))).unwrap_or_default()
+    pub(crate) fn domains(&self) -> u8 {
+        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mDomains)).unwrap_or_default()
     }
-    pub(crate) fn category(&self) -> i64 {
-        self.inspect(|_, _, class, _| Some(class.category() as i64)).unwrap_or_default()
+    pub(crate) fn category(&self) -> u32 {
+        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mCategory)).unwrap_or_default()
     }
     pub(crate) fn container(&self) -> bool {
         self.inspect(|w, u, _, _| Some(w.units().handle_of_opt(u.complex_fields().mContainer) != 0)).unwrap_or_default()
     }
-    pub(crate) fn resource_amount(&self) -> i64 {
-        self.inspect(|_, u, _, _| Some(u.resource_amount())).unwrap_or_default()
+    pub(crate) fn resource_amount(&self) -> i32 {
+        self.inspect(|_, u, _, _| Some(u.unit_fields().mResourceAmount)).unwrap_or_default()
     }
     pub(crate) fn is_human(&self) -> bool {
         self.inspect(|w, u, _, _| {
@@ -131,14 +131,14 @@ impl UnitQueries {
     pub(crate) fn aircraft_carrier(&self) -> bool {
         self.inspect(|_, _, class, _| Some(class.ai_kind() == 0xf)).unwrap_or_default()
     }
-    pub(crate) fn exiting_unit(&self) -> i64 {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mExitingUnitID as i64)).unwrap_or_default()
+    pub(crate) fn exiting_unit(&self) -> i32 {
+        self.inspect(|_, u, _, _| Some(u.complex_fields().mExitingUnitID)).unwrap_or_default()
     }
-    pub(crate) fn air_traffic_type(&self) -> i64 {
-        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mAirTrafficType as i64)).unwrap_or_default()
+    pub(crate) fn air_traffic_type(&self) -> i32 {
+        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mAirTrafficType)).unwrap_or_default()
     }
-    pub(crate) fn waypoints(&self) -> i64 {
-        crate::units::waypoints::with_list(self.unit, |l| l.len()).unwrap_or(0) as i64
+    pub(crate) fn waypoints(&self) -> usize {
+        crate::units::waypoints::with_list(self.unit, |l| l.len()).unwrap_or(0)
     }
     pub(crate) fn home_base(&self) -> bool {
         self.inspect_link(|_, u| u.is_some_and(|u| u.complex.mHomeBase.is_some()))
@@ -157,29 +157,29 @@ impl UnitQueries {
     pub(crate) fn commandable(&self) -> bool {
         self.inspect(|_, u, _, _| Some(u.commandable())).unwrap_or_default()
     }
-    pub(crate) fn command(&self) -> i64 {
-        self.inspect(|_, u, _, _| Some(i64::from(u.command_type()))).unwrap_or_default()
+    pub(crate) fn command(&self) -> u32 {
+        self.inspect(|_, u, _, _| Some(u.command_type())).unwrap_or_default()
     }
-    pub(crate) fn goal_kind(&self) -> i64 {
-        self.inspect(|w, u, _, _| Some(u.goal_in(w).map_or(-1, |g| i64::from(g.0)))).unwrap_or_default()
+    pub(crate) fn goal_kind(&self) -> i32 {
+        self.inspect(|w, u, _, _| Some(u.goal_in(w).map_or(-1, |g| i32::from(g.0)))).unwrap_or_default()
     }
-    pub(crate) fn unit_type(&self) -> i64 {
-        self.inspect(|_, _, class, _| Some(class.unit_type() as i64)).unwrap_or_default()
+    pub(crate) fn unit_type(&self) -> u32 {
+        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mUnitType)).unwrap_or_default()
     }
     pub(crate) fn herd(&self) -> bool {
         self.inspect(|_, u, _, _| Some(u.herd_handle() != 0)).unwrap_or_default()
     }
-    pub(crate) fn game_time(&self) -> i64 {
-        self.inspect(|w, _, _, _| Some(WorldView::from_world(w)?.game_time())).unwrap_or_default()
+    pub(crate) fn game_time(&self) -> i32 {
+        self.inspect(|w, _, _, _| Some(WorldView::from_world(w)?.game_time() as i32)).unwrap_or_default()
     }
-    pub(crate) fn gather_time_2(&self) -> i64 {
-        self.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mGatherTimes[2] as i64)).unwrap_or_default()
+    pub(crate) fn gather_time_2(&self) -> i32 {
+        self.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mGatherTimes[2])).unwrap_or_default()
     }
-    pub(crate) fn conversion_start(&self) -> i64 {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mConversionStartTime as i64)).unwrap_or_default()
+    pub(crate) fn conversion_start(&self) -> u32 {
+        self.inspect(|_, u, _, _| Some(u.complex_fields().mConversionStartTime)).unwrap_or_default()
     }
-    pub(crate) fn flight_time(&self) -> i64 {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mFlightTime as i64)).unwrap_or_default()
+    pub(crate) fn flight_time(&self) -> i32 {
+        self.inspect(|_, u, _, _| Some(u.complex_fields().mFlightTime)).unwrap_or_default()
     }
     pub(crate) fn has_next_part(&self) -> bool {
         self.inspect(|w, u, _, _| Some(w.units().handle_of_opt(u.complex_fields().mNextPart) != 0)).unwrap_or_default()

@@ -21,7 +21,7 @@ const ACTION_ADVANCE: i64 = 10003;
 /// Later statements must re-read any state those callbacks can change.
 #[derive(Clone, Copy)]
 pub struct UnitTick {
-    pub(super) frame: i64,
+    pub(super) frame: u32,
     pub(super) on_map: bool,
     alive: bool,
     disabled: bool,
@@ -36,7 +36,7 @@ impl UnitTick {
             & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT
             != 0;
         Self {
-            frame: i64::from(u.physical_model.frame),
+            frame: u.physical_model.frame,
             on_map: u.rts.mTileX != -10000,
             alive: u.unit.mHitPoints > 0,
             disabled: cx.mIsDisabled,
@@ -52,7 +52,7 @@ impl UnitTick {
 
     /// Animals and priests save health immediately after reading the frame.
     /// Hosts without a unit arena still get the two individual statements.
-    pub(super) fn remember(h: &mut (impl UcHost + ?Sized), unit: u64) -> (i64, Option<Self>) {
+    pub(super) fn remember(h: &mut (impl UcHost + ?Sized), unit: u64) -> (u32, Option<Self>) {
         let out = h.remember_tick(unit);
         let frame = out.map_or_else(
             || {
@@ -524,8 +524,8 @@ pub trait UcHost {
         None
     }
 
-    fn animation_frame(&mut self, unit: u64) -> i64 {
-        crate::units::rec::with_unit(unit, |u| i64::from(u.physical_model.frame)).unwrap_or_default()
+    fn animation_frame(&mut self, unit: u64) -> u32 {
+        crate::units::rec::with_unit(unit, |u| u.physical_model.frame).unwrap_or_default()
     }
     fn foundation(&mut self, unit: u64) -> bool {
         use crate::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};

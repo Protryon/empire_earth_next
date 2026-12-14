@@ -33,7 +33,7 @@ struct Mock {
     old_handle: EffectHandle,
     requests: Vec<EffectRequest<'static>>,
 
-    pub frame: i64,
+    pub frame: u32,
     pub rot_time: i32,
     pub ticks: Vec<TickCall>,
     pub foundation_reads: Vec<u64>,
@@ -238,7 +238,7 @@ impl UcHost for Mock {
     fn animation_paused(&mut self, _: u64) -> bool {
         false
     }
-    fn animation_frame(&mut self, _: u64) -> i64 {
+    fn animation_frame(&mut self, _: u64) -> u32 {
         self.frame
     }
     fn foundation(&mut self, unit: u64) -> bool {

@@ -32,7 +32,7 @@ pub struct Mock {
     pub seen_reads: Vec<(usize, u64)>,
     /// Unit, edit count before placement, and resulting requested translation.
     pub tile_updates: Vec<(u64, usize, [f32; 3])>,
-    pub frame: i64,
+    pub frame: u32,
     pub rot_time: i32,
     pub ticks: Vec<TickCall>,
     pub foundation_reads: Vec<u64>,
@@ -187,7 +187,7 @@ impl Mock {
         self
     }
 
-    pub fn with_frame(mut self, frame: i64) -> Self {
+    pub fn with_frame(mut self, frame: u32) -> Self {
         self.frame = frame;
         self
     }
@@ -436,7 +436,7 @@ impl UcHost for Mock {
     fn tile_terrain(&mut self, _: u64) -> i64 {
         self.terrain
     }
-    fn animation_frame(&mut self, _: u64) -> i64 {
+    fn animation_frame(&mut self, _: u64) -> u32 {
         self.frame
     }
     fn foundation(&mut self, unit: u64) -> bool {

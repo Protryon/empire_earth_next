@@ -74,7 +74,7 @@ impl ActionReads<'_> {
             air::takeoff(&mut Game::default(), pair)
         }
     }
-    pub(super) fn queue_landing(&mut self) -> i64 {
+    pub(super) fn queue_landing(&mut self) -> i32 {
         self.note(ActionNote::QueueLanding, 0, 0);
         #[cfg(test)]
         {
@@ -130,17 +130,17 @@ impl ActionReads<'_> {
             }
         }
     }
-    pub(super) fn helicopter_path(&mut self, variant: i64) {
-        self.note(ActionNote::HelicopterPath, variant, 0);
+    pub(super) fn helicopter_path(&mut self, variant: super::Helicopter) {
+        self.note(ActionNote::HelicopterPath, variant as i64, 0);
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
             match variant {
-                0 => air::helicopter_path(&mut Game::default(), pair.0, pair.1),
-                1 => {
+                super::Helicopter::Basic => air::helicopter_path(&mut Game::default(), pair.0, pair.1),
+                super::Helicopter::Transport => {
                     crate::units::ucx_transports::helicopter_path(&mut Game::default(), pair.0, pair.1);
                 }
-                _ => {
+                super::Helicopter::Priest => {
                     crate::units::uc_rest::helicopter_priest_path(
                         &mut crate::units::uc_body::game::Game::default(),
                         pair.0,

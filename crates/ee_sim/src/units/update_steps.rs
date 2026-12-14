@@ -41,34 +41,34 @@ impl UpdateSteps for LiveUpdate {
     fn herd(&self) -> bool {
         self.queries.herd()
     }
-    fn owner(&self) -> i64 {
-        self.queries.inspect(|w, u, _, _| Some(i64::from(u.player_in(w)?.id()))).unwrap_or_default()
+    fn owner(&self) -> u32 {
+        self.queries.inspect(|w, u, _, _| Some(u.player_in(w)?.id())).unwrap_or_default()
     }
-    fn tile_x(&self) -> i64 {
-        self.queries.inspect(|_, u, _, _| Some(u.tile_xy().0)).unwrap_or_default()
+    fn tile_x(&self) -> i32 {
+        self.queries.inspect(|_, u, _, _| Some(u.rts_fields().mTileX)).unwrap_or_default()
     }
-    fn command(&self) -> i64 {
+    fn command(&self) -> u32 {
         self.queries.command()
     }
-    fn goal_kind(&self) -> i64 {
+    fn goal_kind(&self) -> i32 {
         self.queries.goal_kind()
     }
-    fn unit_type(&self) -> i64 {
+    fn unit_type(&self) -> u32 {
         self.queries.unit_type()
     }
-    fn hit_points(&self) -> i64 {
-        self.queries.inspect(|_, u, _, _| Some(u.hit_points())).unwrap_or_default()
+    fn hit_points(&self) -> i32 {
+        self.queries.inspect(|_, u, _, _| Some(u.unit_fields().mHitPoints)).unwrap_or_default()
     }
-    fn family(&self) -> i64 {
-        self.queries.inspect(|_, _, class, _| Some(class.family() as i64)).unwrap_or_default()
+    fn family(&self) -> u32 {
+        self.queries.inspect(|_, _, class, _| Some(class.unit_class().fields.mFamily)).unwrap_or_default()
     }
     fn built(&self) -> bool {
         self.queries.inspect(|_, u, _, _| Some(u.is_built())).unwrap_or_default()
     }
-    fn flight_time(&self) -> i64 {
+    fn flight_time(&self) -> i32 {
         self.queries.flight_time()
     }
-    fn conversion_start(&self) -> i64 {
+    fn conversion_start(&self) -> u32 {
         self.queries.conversion_start()
     }
     fn cinematic(&self) -> bool {
@@ -76,14 +76,16 @@ impl UpdateSteps for LiveUpdate {
             .inspect(|w, _, _, _| Some(crate::world::WorldView::from_world(w)?.in_cinematic()))
             .unwrap_or_default()
     }
-    fn tick_ms(&self) -> i64 {
-        self.queries.inspect(|w, _, _, _| Some(crate::world::WorldView::from_world(w)?.tick_ms())).unwrap_or_default()
+    fn tick_ms(&self) -> i32 {
+        self.queries
+            .inspect(|w, _, _, _| Some(crate::world::WorldView::from_world(w)?.tick_ms() as i32))
+            .unwrap_or_default()
     }
-    fn physics_order(&self) -> i64 {
-        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mCurrentPhysicsOrder as i64)).unwrap_or_default()
+    fn physics_order(&self) -> u32 {
+        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mCurrentPhysicsOrder)).unwrap_or_default()
     }
-    fn physics_action(&self) -> i64 {
-        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mCurrentPhysicsAction as i64)).unwrap_or_default()
+    fn physics_action(&self) -> u32 {
+        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mCurrentPhysicsAction)).unwrap_or_default()
     }
     fn position_z(&self) -> f32 {
         self.queries.inspect(|_, u, _, _| Some(crate::units::unit_geom::position(&u)[2])).unwrap_or_default()
@@ -97,33 +99,33 @@ impl UpdateSteps for LiveUpdate {
     fn is_priest(&self) -> bool {
         crate::units::uc_is::is_priest(self.queries.class)
     }
-    fn stats_power(&self) -> i64 {
-        self.queries.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mPower as i64)).unwrap_or_default()
+    fn stats_power(&self) -> i32 {
+        self.queries.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mPower)).unwrap_or_default()
     }
-    fn game_time(&self) -> i64 {
-        self.queries.game_time()
+    fn game_time(&self) -> u32 {
+        self.queries.game_time() as u32
     }
-    fn graze_time(&self) -> i64 {
-        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mGrazeTime as i64)).unwrap_or_default()
+    fn graze_time(&self) -> u32 {
+        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mGrazeTime)).unwrap_or_default()
     }
-    fn gather_time_2(&self) -> i64 {
+    fn gather_time_2(&self) -> i32 {
         self.queries.gather_time_2()
     }
-    fn gather_time_6(&self) -> i64 {
-        self.queries.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mGatherTimes[6] as i64)).unwrap_or_default()
+    fn gather_time_6(&self) -> i32 {
+        self.queries.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mGatherTimes[6])).unwrap_or_default()
     }
     fn work_time_factor(&self) -> f32 {
         crate::units::host_fwd::game_variant_fields().mWorkTimeFactor
     }
-    fn work_timer(&self) -> i64 {
-        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mWorkTimer as i64)).unwrap_or_default()
+    fn work_timer(&self) -> i32 {
+        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mWorkTimer)).unwrap_or_default()
     }
     fn mine(&self) -> bool {
         self.queries.inspect_link(|_, u| u.is_some_and(|u| u.complex.mMine.is_some()))
     }
-    fn mine_resource_type(&self) -> i64 {
+    fn mine_resource_type(&self) -> i32 {
         self.queries.inspect_link(|w, u| {
-            u.and_then(|u| w.units().get(u.complex.mMine?)).map_or(0, |mine| i64::from(mine.unit.mResourceType))
+            u.and_then(|u| w.units().get(u.complex.mMine?)).map_or(0, |mine| mine.unit.mResourceType as i32)
         })
     }
     fn first_part(&self) -> bool {
@@ -291,22 +293,23 @@ impl UpdateSteps for LiveUpdate {
         notes::update(28, 0, 0);
         crate::units::cls_status_host::ee_units_st_camouflage(self.queries.class, self.queries.unit);
     }
-    fn animate(&mut self) -> i32 {
+    fn animate(&mut self) -> u32 {
         notes::update(29, 0, 0);
-        animate(&mut crate::units::uc_body::game::Game::default(), self.queries.class, self.queries.unit) as i32
+        animate(&mut crate::units::uc_body::game::Game::default(), self.queries.class, self.queries.unit)
     }
     fn fanaticism_color(&mut self) {
         notes::update(32, 0, 0);
         crate::units::cu_life::pulse_live_colors(&mut crate::units::cu_body::game::Game::default(), self.queries.unit);
     }
-    fn fire_on_attack_frame(&mut self, attack: i32, frame: u32) {
-        notes::update(33, i64::from(attack), i64::from(frame));
+    fn fire_on_attack_frame(&mut self, steps: u32, frame: u32) {
+        // The trace sign-extends the step count but zero-extends the original frame.
+        notes::update(33, i64::from(steps as i32), i64::from(frame));
         fire_on_attack_frame(
             &mut crate::units::uc_body::game::Game::default(),
             self.queries.class,
             self.queries.unit,
-            i64::from(attack),
-            i64::from(frame as i32),
+            steps,
+            frame,
         );
     }
     fn regenerate(&mut self) {
@@ -335,7 +338,7 @@ impl UpdateSteps for LiveUpdate {
     }
     fn next_flight_state(&mut self) -> u32 {
         notes::update(49, 0, 0);
-        crate::units::ucn_noted::ee_units_ucn_next_flight_state(self.queries.class, self.queries.unit) as u32
+        crate::units::ucn_noted::ee_units_ucn_next_flight_state(self.queries.class, self.queries.unit)
     }
     fn update_armed(&mut self) {
         notes::update(54, 0, 0);

@@ -377,27 +377,14 @@ pub fn first_part<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
     }
 }
 
-/// `FindTargetNear(unit, range, out)`: the last unit within the range (the line of sight for 0) the unit can heal
-/// and reach.
-pub fn find_target_near<H: UcHost + UcRestRust + ?Sized>(
-    h: &mut H,
-    _class: u64,
-    unit: u64,
-    range: f32,
-    out: &mut u64,
-) -> bool {
+/// Search from the end of the nearby-unit list. A zero range uses the healer's sight.
+pub fn find_target_near<H: UcHost + UcRestRust + ?Sized>(h: &mut H, unit: u64, range: f32) -> Option<u64> {
     let range = if range == 0.0 { h.sight_range(unit) } else { range };
     let position = h.world_position(unit);
-    *out = 0;
-    let units = h.units_near(position, range);
-    for &candidate in units.iter().rev() {
-        if !h.healing_candidate(unit, candidate) || !h.target_reachable(unit, candidate) {
-            continue;
-        }
-        *out = candidate;
-        return true;
-    }
-    false
+    h.units_near(position, range)
+        .into_iter()
+        .rev()
+        .find(|&candidate| h.healing_candidate(unit, candidate) && h.target_reachable(unit, candidate))
 }
 
 /// `GetContainerContinent(unit, target)`: the continent of the last surrounding tile (asked from the end) that is
@@ -713,9 +700,6 @@ pub mod game {
 
     pub(crate) fn erupt_volcano(class: u64, unit: u64) -> bool {
         super::erupt_volcano(&mut Game::default(), class, unit)
-    }
-    pub(crate) fn find_target_near(objs: (u64, u64), sight_bits: i64, out_target: &mut u64) -> bool {
-        super::find_target_near(&mut Game::default(), objs.0, objs.1, f32::from_bits(sight_bits as u32), out_target)
     }
     pub fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
         super::distance_3d(&mut Game::default(), unit, point)
