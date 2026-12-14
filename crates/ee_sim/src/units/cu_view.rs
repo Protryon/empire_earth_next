@@ -1607,19 +1607,10 @@ pub(crate) fn wp_view(op: i32, unit: u64) -> Option<i64> {
     })
 }
 
-/// `kUnitCategoryBomb`
-const CU_VIEW_CATEGORY_BOMB: u32 = 11;
-
 /// The answer of `EEUpdateRead`'s read `code` (EEUnitUpdate.cpp) when it is a plain record read (None: the game's
 /// host answers it).
 pub(crate) fn upd_read_view((unit, class): (u64, u64), code: i32) -> Option<i64> {
-    use crate::units::actions::*;
     use crate::units::update::*;
-    // Goal queues own their access boundary. Class, upgrade and linked-unit
-    // reads can all follow the same world reference.
-    if code == EE_UNITS_ACT_R_QUEUED_GOALS {
-        return Some(i64::from(goals::queue_len(unit, 0)? > 1));
-    }
     crate::world::game_hooks::with_world(|w| {
         let u = || rec::unit_in(w, unit);
         let cls = || w.unit_classes().by_handle(class);
@@ -1630,17 +1621,6 @@ pub(crate) fn upd_read_view((unit, class): (u64, u64), code: i32) -> Option<i64>
                 let mine = u().and_then(|u| w.units().get(u.complex.mMine?));
                 return Some(mine.map_or(0, |m| ulong(m.unit.mResourceType)));
             }
-            EE_UNITS_ACT_R_DEATH_EFFECT => cls().is_some_and(|c| !c.links.mDeathEffect.is_null()),
-            EE_UNITS_ACT_R_DEATH_SOUND => u()
-                .and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-                .is_some_and(|s| !s.links.mDeathSound.is_null()),
-            EE_UNITS_ACT_R_BLOOD_STAIN => {
-                u().and_then(|u| w.class(u.unit.mUnitClass?)).is_some_and(|c| !c.links.mBloodStainEffect.is_null())
-            }
-            EE_UNITS_ACT_R_HOME_BASE => u().is_some_and(|u| u.complex.mHomeBase.is_some()),
-            EE_UNITS_ACT_R_BOMBER => cls()
-                .and_then(|c| w.class(c.links.mProjectileClass?))
-                .is_some_and(|p| p.fields.mCategory == CU_VIEW_CATEGORY_BOMB),
             _ => return None,
         };
         Some(i64::from(flag))

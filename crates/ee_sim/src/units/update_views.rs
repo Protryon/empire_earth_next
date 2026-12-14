@@ -1,5 +1,5 @@
 //! The update and `ActionChanged` hosts' plain reads over the world views (the units' round 1, branch rust-units1):
-//! every `EE_UNITS_UPD_R_*` / `EE_UNITS_ACT_R_*` read that is one member of the unit, its class, its stats, the
+//! every `EE_UNITS_UPD_R_*` read that is one member of the unit, its class, its stats, the
 //! world or the physics is answered here, in place, at the moment the sequence asks; the C++ host
 //! (EEUnitUpdate.cpp `EEUpdateRead`) keeps only the reads that call a method or reach an object the views do not
 //! cover. [`ViewUpdateHost`] wraps the C++ table for both entry points (update.rs, actions.rs).
@@ -9,8 +9,6 @@ use crate::units::rec::with_units_mut;
 use crate::units::update::*;
 use crate::world::view::{UnitView, WorldRead, WorldView};
 
-/// `kAIKindAircraftCarrier`
-const AI_KIND_AIRCRAFT_CARRIER: u64 = 0xf;
 /// `kUnitAINoHeading`: no initial contact heading
 const NO_HEADING: f32 = -10000.0;
 
@@ -43,22 +41,11 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
             | EE_UNITS_UPD_R_WORK_TIME_FACTOR
             | EE_UNITS_UPD_R_MINE
             | EE_UNITS_UPD_R_MINE_RESOURCE_TYPE
-            | EE_UNITS_ACT_R_RANDOM
-            | EE_UNITS_ACT_R_QUEUED_GOALS
-            | EE_UNITS_ACT_R_DEATH_EFFECT
-            | EE_UNITS_ACT_R_DEATH_SOUND
-            | EE_UNITS_ACT_R_BLOOD_STAIN
-            | EE_UNITS_ACT_R_HOME_BASE
-            | EE_UNITS_ACT_R_BOMBER
     ) {
         return None;
     }
     // Resolve the unit's own class with it. The host class can differ.
     // Only fetch a goal for the read that needs it, in the same world.
-    enum Read {
-        Value(i64),
-        PathAttempts(i32, crate::units::goal_obj::GoalCall),
-    }
     let (u, class, linked_read) = crate::units::rec::with_unit_view(t, unit, |w, u| {
         if !u.is_complex() {
             return None;
@@ -67,40 +54,22 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         let world = || WorldView::from_world(w);
         let cx = u.complex_fields();
         let read = match code {
-            EE_UNITS_UPD_R_CINEMATIC => Some(Read::Value(b(world()?.in_cinematic()))),
-            EE_UNITS_UPD_R_TICK_MS => Some(Read::Value(world()?.tick_ms())),
-            EE_UNITS_UPD_R_GAME_TIME => Some(Read::Value(world()?.game_time())),
-            EE_UNITS_ACT_R_WORLD_CLEARING => Some(Read::Value(b(world()?.clearing()))),
-            EE_UNITS_UPD_R_OWNER => Some(Read::Value(i64::from(u.player_in(w)?.id()))),
-            EE_UNITS_UPD_R_FIRST_PART => Some(Read::Value(b(w.units().handle_of_opt(cx.mPreviousPart) == 0))),
-            EE_UNITS_UPD_R_HAS_NEXT_PART => Some(Read::Value(b(w.units().handle_of_opt(cx.mNextPart) != 0))),
-            EE_UNITS_ACT_R_CONTAINER => Some(Read::Value(b(w.units().handle_of_opt(cx.mContainer) != 0))),
-            EE_UNITS_UPD_R_GOAL_KIND => Some(Read::Value(u.goal_in(w).map_or(-1, |g| i64::from(g.0)))),
-            EE_UNITS_ACT_R_PATH_ATTEMPTS_EXCEEDED => {
-                let goal = u.goal_handle();
-                let record = w.goals().get_raw(goal);
-                let call = crate::units::goal_obj::GoalCall::from_record(
-                    goal,
-                    crate::units::rust_goal::EE_UNITS_GOAL_MAX_PATH_ATTEMPTS,
-                    record,
-                );
-                Some(Read::PathAttempts(record.map_or(0, |g| g.path_attempts), call))
-            }
+            EE_UNITS_UPD_R_CINEMATIC => Some(b(world()?.in_cinematic())),
+            EE_UNITS_UPD_R_TICK_MS => Some(world()?.tick_ms()),
+            EE_UNITS_UPD_R_GAME_TIME => Some(world()?.game_time()),
+            EE_UNITS_UPD_R_OWNER => Some(i64::from(u.player_in(w)?.id())),
+            EE_UNITS_UPD_R_FIRST_PART => Some(b(w.units().handle_of_opt(cx.mPreviousPart) == 0)),
+            EE_UNITS_UPD_R_HAS_NEXT_PART => Some(b(w.units().handle_of_opt(cx.mNextPart) != 0)),
+            EE_UNITS_UPD_R_GOAL_KIND => Some(u.goal_in(w).map_or(-1, |g| i64::from(g.0))),
             _ => None,
         };
         Some((u, class, read))
     })??;
-    match linked_read {
-        Some(Read::Value(value)) => return Some(value),
-        Some(Read::PathAttempts(attempts, call)) => {
-            let max = call.invoke((0, 0));
-            return Some(b(attempts as u32 > max as i32 as u32));
-        }
-        None => {}
+    if let Some(value) = linked_read {
+        return Some(value);
     }
     let host_class = class_view(t, class_handle);
     let hf = || host_class.map(|h| &h.unit_class().fields);
-    let cf = &class.unit_class().fields;
     let c = u.complex_fields();
     let stats = || u.stats().map(|s| &s.upgrade().fields);
     Some(match code {
@@ -132,33 +101,6 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         EE_UNITS_UPD_R_GATHER_TIME_6 => stats()?.mGatherTimes[6] as i64,
         EE_UNITS_UPD_R_WORK_TIMER => c.mWorkTimer as i64,
         EE_UNITS_UPD_R_OPEN_FRACTION => bits(c.mOpenFraction),
-        EE_UNITS_ACT_R_ANIMATION => c.mAnimation as i64,
-        EE_UNITS_ACT_R_LAND_BUILDING => b(host_class?.land_building()),
-        EE_UNITS_ACT_R_CLASS_ARMED => b(hf()?.mAttack > 0),
-        EE_UNITS_ACT_R_FIRE_OVER_WALLS => b(stats()?.mCanFireOverWalls),
-        EE_UNITS_ACT_R_IS_WALL => b(class.wall()),
-        EE_UNITS_ACT_R_ROTTING_TIME => hf()?.mRottingTime as i64,
-        EE_UNITS_ACT_R_CLASS_RESOURCE_AMOUNT => cf.mResourceAmount as i64,
-        EE_UNITS_ACT_R_NO_HEADING => b(c.mInitialContactHeading == NO_HEADING),
-        EE_UNITS_ACT_R_DOMAINS => i64::from(cf.mDomains),
-        EE_UNITS_ACT_R_CATEGORY => class.category() as i64,
-        EE_UNITS_ACT_R_RESOURCE_AMOUNT => u.resource_amount(),
-        EE_UNITS_ACT_R_AIRCRAFT_CARRIER => b(class.ai_kind() == AI_KIND_AIRCRAFT_CARRIER),
-        EE_UNITS_ACT_R_EXITING_UNIT => c.mExitingUnitID as i64,
-        EE_UNITS_ACT_R_AIR_TRAFFIC_TYPE => cf.mAirTrafficType as i64,
-        EE_UNITS_ACT_R_CLEARANCE_GRANTED => b(c.mIsClearanceGranted),
-        EE_UNITS_ACT_R_COMMANDABLE => b(u.commandable()),
-        // units round 20 (fork C): were the C++ host's
-        EE_UNITS_ACT_R_IS_HUMAN => b(crate::units::player_kind::kind_of(u.player()?.handle())
-            == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
-        EE_UNITS_ACT_R_BUILD_QUEUE_EMPTY => b(c.mCitizenBuildQueue.is_empty()),
-        // EEGetAttackFrameSet (cu_wheel.rs), as an unsigned long
-        EE_UNITS_ACT_R_ATTACK_FRAME_SET => i64::from(crate::units::cu_wheel::attack_frame_set(
-            c.mIsSpecialAttack,
-            class.unit_type() as u32,
-            stats()?.mCanFireOverWalls,
-            c.mIsFiringHigh,
-        ) as u32),
         _ => return None,
     })
 }
@@ -172,15 +114,6 @@ pub struct ViewUpdateHost<'h> {
 
 impl UpdateHost for ViewUpdateHost<'_> {
     fn read(&mut self, code: i32) -> i64 {
-        #[cfg(not(test))]
-        if code == crate::units::actions::EE_UNITS_ACT_R_SWIMMING {
-            // `IsSwimming()` (pm_host.rs)
-            return i64::from(crate::units::pm_host::is_swimming(self.unit));
-        }
-        #[cfg(not(test))]
-        if code == EE_UNITS_ACT_R_WAYPOINTS {
-            return crate::units::waypoints::with_list(self.unit, |l| l.len()).unwrap_or(0) as i64;
-        }
         if let Some(v) = with_read(|t| view_read(t, self.unit, self.host.class, code)) {
             return v;
         }
