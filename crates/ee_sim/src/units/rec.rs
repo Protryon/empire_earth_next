@@ -216,6 +216,12 @@ pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     f(&t)
 }
 
+/// Read only the map published as `gWorld.mMap`. Random map generation can
+/// already have an installed terrain while the live map is still absent.
+pub(crate) fn with_published_map<R>(f: impl FnOnce(crate::world::MapView<'_>) -> R) -> Option<R> {
+    with_read(|token| WorldView::global(token)?.map().map(f))
+}
+
 /// Safe view of a live tile handle (returns `None` when `tile == 0`).
 pub(crate) fn tile_view<'t>(t: &'t WorldRead, tile: u64) -> Option<crate::world::TileView<'t>> {
     // SAFETY: simulation thread holds the world; handle is 0 or a live tile

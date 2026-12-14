@@ -84,7 +84,7 @@ impl UuHost for Game {
     fn map(&mut self) -> u64 {
         // Random map generation installs terrain before publishing it to RTS.
         // LevelGround must see no world map until start_game attaches it.
-        crate::units::goal_fwd_view::world_map(|m| m.handle() as i64) as u64
+        crate::units::rec::with_published_map(|m| m.handle()).unwrap_or(0)
     }
     fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64 {
         crate::units::rec::MapSource::Active(map)

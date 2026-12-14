@@ -455,7 +455,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             // `gWorld.mMap`'s `GetTile(i[0], i[1])`, `IsEdgeTile(i[0], i[1])`, `mL195614`, `mL195610`
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_TILE => {
                 let (x, y) = (io.i[0] as i32 as i64, io.i[1] as i32 as i64);
-                world_map(|m| m.tile(x, y).map_or(0, |t| t.handle()) as i64)
+                crate::units::rec::with_published_map(|m| m.tile(x, y).map_or(0, |t| t.handle())).unwrap_or(0) as i64
             }
             goal_split::EE_UNITS_GOAL_HOST_X_EDGE_TILE => {
                 let (x, y) = (io.i[0] as i32, io.i[1] as i32);
@@ -531,11 +531,6 @@ pub(crate) fn tile_visible_to(tile: u64, player: u64) -> bool {
 /// `gWorld.mMap`'s engine record, copied (None: no map)
 fn map_rts() -> Option<crate::world::map_fields::EeUnitsRtsMapFields> {
     crate::units::rec::MapSource::Active(0).read(|m| m.rts)
-}
-
-/// `f` on `gWorld.mMap` (the world's live map: a goal body runs with the world held)
-pub(crate) fn world_map(f: impl FnOnce(crate::world::MapView<'_>) -> i64) -> i64 {
-    crate::units::goal_obj::with_world_read(|t| crate::world::WorldView::global(t).and_then(|w| w.map()).map_or(0, f))
 }
 
 /// The answer of the tree gathering's host's statement `op` when its member's body is Rust (None: the C++ host's).

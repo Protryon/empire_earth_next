@@ -200,9 +200,12 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
             0
         }
         // units round 21 (fork E): `gWorld.mMap->GetTile(c, d)` is a space tile
-        crate::units::uai_cond::EE_UNITS_UAI_SPACE_TILE => crate::units::goal_fwd_view::world_map(|m| {
-            i64::from(m.tile(c as i32 as i64, d as i32 as i64).is_some_and(|t| t.terrain_type() == 12))
-        }),
+        crate::units::uai_cond::EE_UNITS_UAI_SPACE_TILE => i64::from(
+            crate::units::rec::with_published_map(|m| {
+                m.tile(c as i32 as i64, d as i32 as i64).is_some_and(|t| t.terrain_type() == 12)
+            })
+            .unwrap_or(false),
+        ),
         // units round 21 (fork G): `((EEHerd*)b)->GetAnimal()`'s group attack, parental vengeance, group flee
         crate::units::uai_cond::EE_UNITS_UAI_HERD_GROUP_ATTACK => i64::from(herd_animal_fields(b).mHasGroupAttack),
         crate::units::uai_cond::EE_UNITS_UAI_HERD_PARENTAL => i64::from(herd_animal_fields(b).mHasParentalVengeance),
