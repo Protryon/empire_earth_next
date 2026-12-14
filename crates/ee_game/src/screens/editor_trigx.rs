@@ -51,8 +51,6 @@ impl Statement<'_> {
 pub type Trgx<'a> = dyn FnMut(u32, &mut Statement<'_>, &mut [i32; 4], &mut [f32; 4]) -> i32 + 'a;
 
 // ---------------------------------------------------------------- the statements: ee_screenscpp_seetx (0..199)
-/// Names used by the selected effect type.
-pub const EE_SCREENS_SEETX_NAMES_GET: u32 = 13;
 /// The scenario's object i0 (found), its `mName`; trigger i0, its `mName`.
 pub const EE_SCREENS_SEETX_OBJECT: u32 = 29;
 pub const EE_SCREENS_SEETX_OBJECT_NAME: u32 = 30;
@@ -422,7 +420,6 @@ pub fn seet(
             text.truncate(511); // The editor's 512-byte label buffer included its terminator.
             call.write(&text)
         }
-        EE_SCREENS_SEET_OP_NAMES => st(x, EE_SCREENS_SEETX_NAMES_GET, [0; 3], [i[2], 0, 0, 0]),
         EE_SCREENS_SEET_OP_OBJECT_NAME | EE_SCREENS_SEET_OP_TRIGGER_NAME => {
             let (get, name) = if op == EE_SCREENS_SEET_OP_OBJECT_NAME {
                 (EE_SCREENS_SEETX_OBJECT, EE_SCREENS_SEETX_OBJECT_NAME)

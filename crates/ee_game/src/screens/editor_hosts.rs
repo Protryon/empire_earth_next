@@ -1,11 +1,10 @@
-//! Trigger editor operations over the shared form, scenario name lists and world.
+//! Trigger editor operations over the shared form and world.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::cell::RefCell;
 use core::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
-use ee_sim::scenario::entry::{ee_scenario_en_list_names, EeScenarioNames};
 
 use crate::screens::editor_area::*;
 use crate::screens::editor_calls as calls;
@@ -18,11 +17,6 @@ use crate::screens::game_cpp::{Cpp as _, Ffi};
 
 /// cbindgen:ignore
 mod sys {}
-
-thread_local! {
-    /// Names read by the active effect selector.
-    static NAMES: RefCell<EeScenarioNames> = const { RefCell::new(Vec::new()) };
-}
 
 /// The area screen's kept point, its tile's coordinates, the screen line and its ground location (were the C++'s
 /// `sSearPoint`, `sSearX`, `sSearY`, `sSearLine`, `sSearLocation`).
@@ -37,16 +31,6 @@ struct Sear {
 
 thread_local! {
     static SEAR: RefCell<Sear> = RefCell::new(Sear::default());
-}
-
-/// Keep the selected type's names for the following text reads.
-fn names_get(which: u32) -> i32 {
-    let mut names = Vec::new();
-    let m = crate::screens::editor_trigx_ffi::scenario_manager();
-    ee_scenario_en_list_names(m, which, &mut names);
-    let count = names.len() as i32;
-    NAMES.set(names);
-    count
 }
 
 /// The editor's tab group `group`'s tab (`GetTab`).
@@ -210,7 +194,6 @@ pub(crate) fn setsx(op: u32, f: &[f32; 4]) -> i32 {
 /// The trigger tab family's statements (`EE_SCREENS_SEETX_*`, 0..199).
 pub(crate) fn seetx(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &mut [i32; 4]) -> i32 {
     match op {
-        EE_SCREENS_SEETX_NAMES_GET => return names_get(i[0] as u32),
         EE_SCREENS_SEETX_TRIGGER_CALL => {
             calls::sets_call(trigger_tab(), i[0] as u32, 0);
         }
@@ -256,10 +239,6 @@ fn seetx_set(op: u32, i: &[i32; 4]) -> Option<i32> {
 /// Remaining shared effect and condition operations.
 pub(crate) fn seet(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &mut [i32; 4]) -> i32 {
     match op {
-        EE_SCREENS_SEET_OP_NAME => {
-            let t = NAMES.with_borrow(|n| n[i[2] as usize].clone());
-            call.write(&t)
-        }
         EE_SCREENS_SEET_OP_SET_NAME_BOX | EE_SCREENS_SEET_OP_SET_TEXT_BOX => {
             crate::screens::editor_form_ffi::set_trigger_text(
                 op == EE_SCREENS_SEET_OP_SET_TEXT_BOX,

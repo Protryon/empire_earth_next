@@ -83,12 +83,12 @@ fn a_gather_test_searches_both_kinds_before_testing_either() {
 
 #[test]
 fn a_load_goal_reuses_a_current_goal_of_its_kind() {
-    let (r, seen) = run(WorldOp::LoadGoal(1, 9), &[(Trace::Unit, 1), (Trace::GoalKind, GOAL_LOAD_TRANSPORT)]);
+    let (r, seen) = run(WorldOp::LoadGoal(LoadKind::Transport, 9), &[(Trace::Unit, 1), (Trace::GoalKind, 7)]);
     assert_eq!(r, Some(0));
     assert_eq!(ops(&seen)[2..], [Trace::GoalCastTransport, Trace::GoalAddLoad]);
-    let (r, seen) = run(WorldOp::LoadGoal(0, 9), &[]);
+    let (r, seen) = run(WorldOp::LoadGoal(LoadKind::Garrison, 9), &[]);
     assert_eq!(r, Some(1));
-    assert_eq!(seen.last().unwrap(), &(Trace::GoalNewLoad, vec![GOAL_LOAD_GARRISON, 9]));
+    assert_eq!(seen.last().unwrap(), &(Trace::GoalNewLoad, vec![12, 9]));
 }
 
 #[test]
@@ -229,20 +229,20 @@ fn a_created_aircraft_faces_the_map_centre() {
 
 #[test]
 fn ai_toggles_keep_their_distinct_actions_and_trace_ids() {
-    for (index, operation) in [
-        Trace::AiSetActive,
-        Trace::AiSetCheating,
-        Trace::AiSetAttack,
-        Trace::AiSetDefense,
-        Trace::AiSetBuilding,
-        Trace::AiSetExploration,
-        Trace::AiIgnoreOthers,
-        Trace::AiSetGathering,
+    for (index, (toggle, operation)) in [
+        (AiToggle::Active, Trace::AiSetActive),
+        (AiToggle::Cheating, Trace::AiSetCheating),
+        (AiToggle::Attack, Trace::AiSetAttack),
+        (AiToggle::Defense, Trace::AiSetDefense),
+        (AiToggle::Building, Trace::AiSetBuilding),
+        (AiToggle::Exploration, Trace::AiSetExploration),
+        (AiToggle::IgnoreOthers, Trace::AiIgnoreOthers),
+        (AiToggle::Gathering, Trace::AiSetGathering),
     ]
     .into_iter()
     .enumerate()
     {
-        let (result, steps) = run(WorldOp::AiToggle(2, index as i64, 1), &[]);
+        let (result, steps) = run(WorldOp::AiToggle(2, toggle, true), &[]);
         assert_eq!(result, Some(0));
         assert_eq!(steps, [(operation, vec![2, 1])]);
         assert_eq!(operation.to_string(), (546 + index).to_string());

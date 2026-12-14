@@ -627,7 +627,7 @@ fn exists(x: &mut Sefmx, l: u32, k: i32) -> bool {
 /// stepped, backwards for i0 != 0), the fade in, the ambient sounds stopped or paused; None for the C++'s.
 #[cfg(not(test))]
 fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
-    use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER};
+    use ee_sim::scenario::entry::current_manager;
     match op {
         EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED => {
             crate::gamecpp::records::with_unit_mut(p[0], |u| u.rts.mIsEditorSelected = i[0] != 0)
@@ -637,7 +637,7 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         EE_SCREENS_SEFMX_EVENT_REFERENCE => crate::screens::game_event::retain(p[2]),
         EE_SCREENS_SEFMX_IN_EDITOR => return Some(crate::screens::ui_objects::in_scenario_editor() as i32),
         EE_SCREENS_SEFMX_CAMERA_MOVE_OFF => {
-            if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(element_record(EE_SCENARIO_EN_MANAGER, 0)) {
+            if let Some(mid) = current_manager() {
                 ee_sim::scenario::store::with_manager_mut(mid, |mgr| mgr.fields.mIsMovingCamera = false);
             }
         }
@@ -652,7 +652,8 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         EE_SCREENS_SEFMX_SM_SAVE | EE_SCREENS_SEFMX_SM_LOAD => {
             use ee_sim::scenario::entry::{ee_scenario_en_manager_load, ee_scenario_en_manager_save};
             let (major, minor) = crate::tech_tree::objects::save_version();
-            let m = element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void;
+            let m = current_manager()
+                .map_or(std::ptr::null_mut(), |id| core::ptr::without_provenance_mut(id.to_raw() as usize));
             if op == EE_SCREENS_SEFMX_SM_SAVE {
                 ee_scenario_en_manager_save(m, p[0] as *mut c_void, major, minor);
             } else {
@@ -671,7 +672,7 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
 /// records; None for the C++'s.
 #[cfg(not(test))]
 fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
-    use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER};
+    use ee_sim::scenario::entry::current_manager;
     use ee_sim::scenario::store;
     const COUNT_END: u32 = EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_AREAS as u32;
     const RECORD_END: u32 = EE_SCREENS_SEFMX_SM_RECORD + EE_SCREENS_SEFM_LIST_OBJECTS as u32;
@@ -698,7 +699,7 @@ fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     ) {
         return None;
     }
-    let mid = ee_sim::ids::ScenarioManagerId::from_raw(element_record(EE_SCENARIO_EN_MANAGER, 0));
+    let mid = current_manager();
     // `GetEntry(list, (unsigned long)i[1])` (None past the end) and the C++'s `(unsigned long)i[2]` index
     let at = |l: u32| {
         mid.and_then(|mid| {

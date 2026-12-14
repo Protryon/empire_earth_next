@@ -15,6 +15,7 @@
 use std::ffi::{c_int, CStr};
 
 use super::*;
+use crate::cp::placement::PlacementMode;
 use crate::world::{NodeView, TechTreeView};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -32,7 +33,7 @@ pub struct EeAiUnitsImproveCost {
 #[derive(Clone, Copy, Debug)]
 pub struct EeAiUnitsPlace<'a> {
     pub unit_type: i32,
-    pub mode: i32,
+    pub mode: PlacementMode,
     pub x: i32,
     pub y: i32,
     pub first: i32,
@@ -151,11 +152,6 @@ impl Default for EeAiUnitsTuning {
     }
 }
 
-/// Command modes beyond 0 (the selection) and 1 (as it is): 2 under the borrowed slot; 3 under
-/// it when it names the player
-const MODE_BORROWED: i32 = 2;
-const MODE_BORROWED_CHECKED: i32 = 3;
-
 const RESOURCE_NAMES: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
 const RESOURCE_GOLD: i32 = 5;
 const TYPE_TOWN_CENTER_L: i32 = 0x23;
@@ -168,7 +164,7 @@ const MOVE_SEA: u8 = 4;
 const MOVE_SPACE: u8 = 8;
 const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
 
-fn exec(g: &Game<'_>, mode: i32, id: i32, values: &[V]) {
+fn exec(g: &Game<'_>, mode: Execution, id: EEMessageID, values: &[V]) {
     let m = message(id, mode, values);
     case_ops::exec(g, &m);
 }
@@ -996,7 +992,12 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     {
         return result(l, CANNOT_AFFORD, 0, 0);
     }
-    exec(&g, MODE_BORROWED, EE_AI_UNITS_MSG_IMPROVE, &[V::I(unit.id() as i64), V::I(improvement as i64)]);
+    exec(
+        &g,
+        Execution::Borrowed,
+        EEMessageID::kMessageImproveUnit,
+        &[V::I(unit.id() as i64), V::I(improvement as i64)],
+    );
     result(l, OK, 1, 0)
 }
 
@@ -1030,7 +1031,12 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, CANNOT_PLACE, 0, 0);
     }
     let me_id = g.me.id() as i64;
-    exec(&g, 1, EE_AI_UNITS_MSG_BUILD_GATE, &[V::P(x as f32, y as f32), V::I(tech), V::I(side), V::I(me_id)]);
+    exec(
+        &g,
+        Execution::AsIs,
+        EEMessageID::kMessageBuildGate,
+        &[V::P(x as f32, y as f32), V::I(tech), V::I(side), V::I(me_id)],
+    );
     trace_cmd(&g, s, "gate", OK, 1, unit_type, x * 10000 + y);
     result(l, OK, 1, 0)
 }
@@ -1135,8 +1141,8 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     exec(
         &g,
-        MODE_BORROWED_CHECKED,
-        EE_AI_UNITS_MSG_EXCHANGE,
+        Execution::BorrowedChecked,
+        EEMessageID::kMessageExchangeResources,
         &[V::I(sell as i64), V::I(resource as i64), V::I((n == 5) as i64)],
     );
     trace_cmd(&g, s, "trade", OK, n, resource, sell as i32);
@@ -1234,8 +1240,8 @@ pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let (x, y) = (int_at(l, 2), int_at(l, 3));
     exec(
         &g,
-        MODE_BORROWED,
-        EE_AI_UNITS_MSG_HACK_NEW_UNIT,
+        Execution::Borrowed,
+        EEMessageID::kMessageHackANewUnit,
         &[V::I(unit_type as i64), V::P(x as f32, y as f32), V::I(player as u8 as i64)],
     );
     l.push_boolean(true);
@@ -1321,8 +1327,7 @@ pub(super) fn lua_place(l: LuaCtx<'_>) -> i32 {
     let s = StateRef::of(me_ptr);
     let unit_type = class_arg(l, 1);
     let mode: &[u8] = if l.type_of(2) == LUA_TSTRING { l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) } else { b"" };
-    const MODES: [&[u8]; 6] = [b"ring", b"tower", b"adjacent", b"centre", b"classic", b"dock"];
-    let kind = MODES.iter().position(|m| *m == mode).map_or(-1, |k| k as i32);
+    let mode = PlacementMode::from_name(mode);
     let (mut x, mut y, mut first, mut last, mut site): (i32, i32, i32, i32, i32) = (-1, -1, 0, 6, 0);
     opt_int(l, 3, c"x", &mut x);
     opt_int(l, 3, c"y", &mut y);
@@ -1340,18 +1345,17 @@ pub(super) fn lua_place(l: LuaCtx<'_>) -> i32 {
     }
     let first = first.max(0);
     let last = last.min(30);
-    if kind < 0 || unit_type < 0 {
+    let Some(mode) = mode.filter(|_| unit_type >= 0) else {
         charge(l, s, COST_CALL);
         return 0;
-    }
-    // classic, centre, dock: 30 rings
-    let rings: i64 = if kind == 4 || kind == 3 || kind == 5 { 30 } else { last as i64 };
+    };
+    let rings = mode.charged_rings(last);
     let ids_len = s.with(|st| st.ids.len() as i64);
     charge(l, s, COST_CALL + (2 * rings + 1) * (2 * rings + 1) * 6 + ids_len * 50);
     let units = s.with(|st| st.ids.clone());
     let mut p = EeAiUnitsPlace {
         unit_type,
-        mode: kind,
+        mode,
         x,
         y,
         first,

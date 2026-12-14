@@ -314,8 +314,7 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
             mf.mShowDebugIDs = debug != 0;
             old
         });
-        // EE_SCENARIO_NAMES_TRIGGERS .. EE_SCENARIO_NAMES_USER_AREAS
-        let names: Vec<Vec<String>> = (0..9).map(x::sm_names).collect();
+        let names = ee_sim::scenario::lists::NameList::ALL.map(x::sm_names);
         with_manager_fields(m, |mf| mf.mShowDebugIDs = old);
         for (k, list) in names.iter().enumerate() {
             let mut s = format!("  {}", LABELS[k]);

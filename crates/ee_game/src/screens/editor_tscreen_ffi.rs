@@ -19,17 +19,14 @@ impl TriggerHost for Host<'_> {
     fn entry_names(&mut self, page: i32) -> Vec<String> {
         use ee_sim::scenario::lists::*;
         let list = match page as usize {
-            SUB_TRIGGER => EE_SCENARIO_NAMES_TRIGGERS,
-            SUB_CONDITION => EE_SCENARIO_NAMES_USER_CONDITIONS,
-            SUB_EFFECT => EE_SCENARIO_NAMES_USER_EFFECTS,
-            SUB_OBJECT => EE_SCENARIO_NAMES_USER_OBJECTS,
-            SUB_AREA => EE_SCENARIO_NAMES_USER_AREAS,
+            SUB_TRIGGER => NameList::Triggers,
+            SUB_CONDITION => NameList::UserConditions,
+            SUB_EFFECT => NameList::UserEffects,
+            SUB_OBJECT => NameList::UserObjects,
+            SUB_AREA => NameList::UserAreas,
             _ => return Vec::new(),
         };
-        let mut names = Vec::new();
-        let manager = crate::screens::editor_trigx_ffi::scenario_manager();
-        ee_sim::scenario::entry::ee_scenario_en_list_names(manager, list, &mut names);
-        names.into_iter().map(|name| String::from_utf8_lossy(&name).into_owned()).collect()
+        super::editor_trigx_ffi::display_names(list)
     }
 
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {

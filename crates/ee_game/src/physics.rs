@@ -159,8 +159,6 @@ mod sys {
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
     pub use ee_sim::units::player_civ::has_power as ee_screens_civm_has_power;
     // ee_sim's bodies the C++ cases called (their modules are the crate's own), the C runtime's generator
-    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
-    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
     pub(crate) use ee_sim::units::ai::game::ee_units_cu_ai_step;
     pub(crate) fn update_after_ai(unit: u64) {
         ee_sim::units::uck_kinds::game::update_after_ai(unit, crate::gamecpp::unit_ai_host::apply_unit_action);
@@ -275,12 +273,6 @@ mod sys {
     pub fn checksum(_: u64, _: u32) -> i64 {
         panic!("no world in the tests")
     }
-    pub fn ee_scenario_en_manager(_: *mut core::ffi::c_void, _: u32) {
-        panic!("no world in the tests")
-    }
-    pub fn ee_scenario_en_round(_: *mut core::ffi::c_void, _: u32, _: *const core::ffi::c_void, _: i32, _: i32) {
-        panic!("no world in the tests")
-    }
     pub fn ee_units_cu_ai_step(_: u64) {
         panic!("no world in the tests")
     }
@@ -323,24 +315,18 @@ fn objects<'a>(player: P) -> &'a ee_sim::units::player_objects::EeUnitsPlayerObj
 /// `kCivPowerJustInTimeManufacturing`
 const JIT_POWER: i32 = ee_sim::tech_consts::EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
 
-/// `gWorld.mScenarioManager`'s `ShowDialogMessage` (`EE_SCENARIO_MN_*`)
-pub(crate) fn scenario_manager_op(op: u32) {
-    let m = crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void;
-    #[cfg(test)]
-    sys::ee_scenario_en_manager(m, op);
+pub(crate) fn show_dialog() {
     #[cfg(not(test))]
-    sys::ee_scenario_en_manager::<crate::gamecpp::scenario_host::Game>(m, op);
-}
-
-/// `gWorld.mScenarioManager`'s round method `op` over two numbers (`ReplaceUnit(old, new)`)
-fn scenario_manager_round(op: u32, a: i32, b: i32) {
-    let m = crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void;
+    ee_sim::scenario::round::show_dialog(&mut crate::gamecpp::world::direct::scenario_host());
     #[cfg(test)]
-    sys::ee_scenario_en_round(m, op, std::ptr::null(), a, b);
-    #[cfg(not(test))]
-    sys::ee_scenario_en_round::<crate::gamecpp::scenario_host::Game>(m, op, std::ptr::null(), a, b);
+    panic!("no world in the tests");
 }
-
+fn scenario_replace_unit(old: i32, new: i32) {
+    #[cfg(not(test))]
+    ee_sim::scenario::cinematic::replace_unit(&mut crate::gamecpp::world::direct::scenario_host(), old, new);
+    #[cfg(test)]
+    panic!("no world in the tests ({old}, {new})");
+}
 /// `EEComplexUnit::Step`: the unit's AI step unless it is disabled, then its class's `Update(unit)`.
 fn unit_step(unit: P) {
     if !crate::gamecpp::records::cx(unit).mIsDisabled {
@@ -636,9 +622,8 @@ pub(crate) fn after_load_world_rust(fixup: Box<dyn FnOnce(&mut ee_sim::World) + 
     queue_fixup(false, Fixup::World(fixup));
 }
 
-/// Runs and frees the queued fixups (a fixup may queue more: they run at the next tick); the stepped units reordered
-/// after the first list (R5b.4: as a fixup ordered them). A Rust fixup is freed when it ran (its captures: only
-/// memory).
+/// Run both batches in order. Restoring the active list updates the tick's
+/// World order directly. Reentrant fixups for the current batch wait for the next tick.
 fn run_after_load() {
     for last in [false, true] {
         let fixups = {
@@ -654,9 +639,6 @@ fn run_after_load() {
                 Fixup::Rust(f) => f(),
                 Fixup::World(f) => crate::sim_world::with_world_mut(f),
             }
-        }
-        if !last {
-            ee_sim::units::us_fill::game::ee_units_order_reset_world();
         }
     }
 }
@@ -1171,7 +1153,7 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
         }
         0x508 => {
             if h0(O::ScenarioCanShowDialog) != 0 {
-                scenario_manager_op(ee_sim::scenario::entry::EE_SCENARIO_MN_SHOW_DIALOG);
+                show_dialog();
             }
         }
         0x509 => init(p),
@@ -1606,11 +1588,7 @@ fn swap_unit(old: P, new: P) {
         old as u64,
         new as u64,
     );
-    scenario_manager_round(
-        ee_sim::scenario::entry::EE_SCENARIO_MN_REPLACE_UNIT,
-        unit_id(old) as i32,
-        unit_id(new) as i32,
-    );
+    scenario_replace_unit(unit_id(old) as i32, unit_id(new) as i32);
     ee_render::gfx::ffi_manager::ee_gfx_manager_replace_unit(effect_manager(), old as u64, new as u64);
 }
 

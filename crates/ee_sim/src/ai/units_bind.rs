@@ -13,11 +13,12 @@
 use std::ffi::{c_int, c_void, CStr, CString};
 
 use crate::ai::lua_api::*;
-use crate::ai::units_command::{message, Message as EeAiUnitsMessage, Value as V, *};
+use crate::ai::units_command::{message, CommandExecutor, Execution, Message as EeAiUnitsMessage, Value as V};
 use crate::ai::units_events::{is_building, Notice, CAT_LAND_CITIZEN, CAT_NAVAL_CITIZEN, NO_TILE};
 use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
 use crate::ai::units_state::*;
 use crate::ai::CpHandle;
+use crate::message_ids::EEMessageID;
 use crate::world::{ClassView, PlayerView, StatsView, TileView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
 
@@ -1893,12 +1894,6 @@ fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
     case_ops::exec(g, &m);
 }
 
-fn exec_plain(g: &Game<'_>, m: &EeAiUnitsMessage) {
-    let mut m = *m;
-    m.mode = 1;
-    case_ops::exec(g, &m);
-}
-
 /// `EECPUnitsBegin`: the ids at 1, the charge, the own units -> Some(the result's count) when refused
 fn begin(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, inside: bool, test: Test, verb: &str) -> Option<i32> {
     let ids_count = read_ids(l, 1, s) as i64;
@@ -1974,8 +1969,8 @@ fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let forced = opt_bool(l, 4, c"forced", false);
     let formation = opt_bool(l, 4, c"formation", false);
     let m = message(
-        EE_AI_UNITS_MSG_PATH_TO,
-        0,
+        EEMessageID::kMessagePathTo,
+        Execution::Selection,
         &[
             V::F(0.0),
             V::F(x as f32 + 0.5),
@@ -2006,7 +2001,16 @@ fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, NOT_SEEN, 0, 0);
     }
     let queue = opt_bool(l, 3, c"queue", false);
-    run(&g, s, &message(EE_AI_UNITS_MSG_ATTACK_UNIT, 0, &[V::I(id as i64), V::I(queue as i64), V::I(0)]), true);
+    run(
+        &g,
+        s,
+        &message(
+            EEMessageID::kMessageAttackUnit,
+            Execution::Selection,
+            &[V::I(id as i64), V::I(queue as i64), V::I(0)],
+        ),
+        true,
+    );
     done(l, &g, s, "attack", id, 0)
 }
 
@@ -2014,7 +2018,16 @@ fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     command!(l, input, g, s, false, Test::CanAttack, "attack_ground");
     let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
-    run(&g, s, &message(EE_AI_UNITS_MSG_ATTACK_GROUND, 0, &[V::F(x as f32 + 0.5), V::F(y as f32 + 0.5)]), true);
+    run(
+        &g,
+        s,
+        &message(
+            EEMessageID::kMessageAttackGround,
+            Execution::Selection,
+            &[V::F(x as f32 + 0.5), V::F(y as f32 + 0.5)],
+        ),
+        true,
+    );
     done(l, &g, s, "attack_ground", x, y)
 }
 
@@ -2031,7 +2044,12 @@ fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, UNEXPLORED, 0, 0);
     }
     let queue = opt_bool(l, 3, c"queue", false);
-    run(&g, s, &message(EE_AI_UNITS_MSG_GATHER, 0, &[V::I(id as i64), V::I(queue as i64)]), true);
+    run(
+        &g,
+        s,
+        &message(EEMessageID::kMessageGatherResource, Execution::Selection, &[V::I(id as i64), V::I(queue as i64)]),
+        true,
+    );
     done(l, &g, s, "gather", id, 0)
 }
 
@@ -2093,7 +2111,16 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let before = g.me.units().map(|u| u.id() as i32).fold(0, |m, id| if id > m { id } else { m });
     let queue = opt_bool(l, 5, c"queue", false);
-    run(&g, s, &message(EE_AI_UNITS_MSG_BUILD, 0, &[V::P(x as f32, y as f32), V::I(tech), V::I(queue as i64)]), true);
+    run(
+        &g,
+        s,
+        &message(
+            EEMessageID::kMessageBuildUnit,
+            Execution::Selection,
+            &[V::P(x as f32, y as f32), V::I(tech), V::I(queue as i64)],
+        ),
+        true,
+    );
     let new = new_building(&g, unit_type, x, y, before);
     if new != 0 {
         if let Some(c) = g.own(s, new) {
@@ -2115,10 +2142,10 @@ fn repair_heal(l: LuaCtx<'_>, input: BindingWorld<'_>, heal: bool) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let m = if heal {
-        message(EE_AI_UNITS_MSG_HEAL, 0, &[V::I(id as i64)])
+        message(EEMessageID::kMessageHealUnit, Execution::Selection, &[V::I(id as i64)])
     } else {
         let queue = opt_bool(l, 3, c"queue", false);
-        message(EE_AI_UNITS_MSG_REPAIR, 0, &[V::I(id as i64), V::I(queue as i64)])
+        message(EEMessageID::kMessageRepairUnit, Execution::Selection, &[V::I(id as i64), V::I(queue as i64)])
     };
     run(&g, s, &m, true);
     done(l, &g, s, verb, id, 0)
@@ -2147,8 +2174,8 @@ fn load_into(l: LuaCtx<'_>, input: BindingWorld<'_>, garrison: bool) -> i32 {
     let Some(into) = into else { return result(l, BAD_ARGUMENT, 0, 0) };
     s.with_mut(|st| st.ids2.retain(|&k| k != id));
     let before = into.cargo_len() as i32;
-    let kind = if garrison { EE_AI_UNITS_MSG_LOAD_GARRISON } else { EE_AI_UNITS_MSG_LOAD_TRANSPORT };
-    run(&g, s, &message(kind, 0, &[V::I(id as i64), V::I(-1), V::I(0)]), true);
+    let kind = if garrison { EEMessageID::kMessageLoadGarrison } else { EEMessageID::kMessageLoadTransport };
+    run(&g, s, &message(kind, Execution::Selection, &[V::I(id as i64), V::I(-1), V::I(0)]), true);
     take(s, &into);
     done(l, &g, s, verb, id, before)
 }
@@ -2167,7 +2194,16 @@ fn lua_load(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_unload(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     command!(l, input, g, s, false, Test::Any, "unload");
     let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
-    run(&g, s, &message(EE_AI_UNITS_MSG_UNLOAD, 0, &[V::I(first_id(s)), V::I(x as i64), V::I(y as i64)]), true);
+    run(
+        &g,
+        s,
+        &message(
+            EEMessageID::kMessageUnloadTransport,
+            Execution::Selection,
+            &[V::I(first_id(s)), V::I(x as i64), V::I(y as i64)],
+        ),
+        true,
+    );
     done(l, &g, s, "unload", x, y)
 }
 
@@ -2211,7 +2247,16 @@ fn queue(l: LuaCtx<'_>, input: BindingWorld<'_>, train: bool) -> i32 {
     let first = g.own(s, first_raw).map_or(0, |c| c.id() as i64);
     let before = queued_at(&g, s);
     for _ in 0..n {
-        run(&g, s, &message(EE_AI_UNITS_MSG_RESEARCH, 0, &[V::I(first), V::I(tech as i64), V::I(0)]), false);
+        run(
+            &g,
+            s,
+            &message(
+                EEMessageID::kMessageResearchTechnology,
+                Execution::Selection,
+                &[V::I(first), V::I(tech as i64), V::I(0)],
+            ),
+            false,
+        );
     }
     let queued = queued_at(&g, s) - before;
     let reason = if queued > 0 { OK } else { CANNOT_AFFORD };
@@ -2236,19 +2281,23 @@ fn lua_stance(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let n = int_at(l, 2);
-    run(&g, s, &message(EE_AI_UNITS_MSG_BEHAVIOR, 0, &[V::I(n as i64)]), true);
+    run(&g, s, &message(EEMessageID::kMessageSetUnitBehavior, Execution::Selection, &[V::I(n as i64)]), true);
     done(l, &g, s, "stance", n, 0)
 }
 
 /// `ai.stop(ids)`, `ai.explore(ids)`, `ai.delete(ids)`
 fn plain(l: LuaCtx<'_>, input: BindingWorld<'_>, verb: &'static str) -> i32 {
     let (inside, test, msg, take_them) = match verb {
-        "stop" => (false, Test::Any, EE_AI_UNITS_MSG_STOP, true),
-        "explore" => (false, Test::Mobile, EE_AI_UNITS_MSG_EXPLORE, true),
-        _ => (true, Test::Any, EE_AI_UNITS_MSG_KILL, false),
+        "stop" => (false, Test::Any, EEMessageID::kMessageStopActiveGroup, true),
+        "explore" => (false, Test::Mobile, EEMessageID::kMessageExplore, true),
+        _ => (true, Test::Any, EEMessageID::kMessageKillUnit, false),
     };
     command!(l, input, g, s, inside, test, verb);
-    let m = if msg == EE_AI_UNITS_MSG_KILL { message(msg, 0, &[V::I(1)]) } else { message(msg, 0, &[]) };
+    let m = if msg == EEMessageID::kMessageKillUnit {
+        message(msg, Execution::Selection, &[V::I(1)])
+    } else {
+        message(msg, Execution::Selection, &[])
+    };
     run(&g, s, &m, take_them);
     done(l, &g, s, verb, 0, 0)
 }
@@ -2297,8 +2346,8 @@ fn lua_rally(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     // the message sets the rally of the selected buildings of the named one's type
     let n = ids_len(s);
     let m = message(
-        EE_AI_UNITS_MSG_RALLY,
-        0,
+        EEMessageID::kMessageSetRallyGoal,
+        Execution::Selection,
         &[V::P(x as f32 + 0.5, y as f32 + 0.5), V::I(target as i64), V::I(first_id(s)), V::I(0)],
     );
     run(&g, s, &m, false);
@@ -2321,7 +2370,11 @@ fn lua_cancel(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if tech < 0 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
-    let m = message(EE_AI_UNITS_MSG_REMOVE_TECH, 0, &[V::I(first_id(s)), V::I(tech as i64), V::I(0), V::I(0)]);
+    let m = message(
+        EEMessageID::kMessageRemoveTechnology,
+        Execution::Selection,
+        &[V::I(first_id(s)), V::I(tech as i64), V::I(0), V::I(0)],
+    );
     run(&g, s, &m, false);
     done(l, &g, s, "cancel", tech, 0)
 }
@@ -2333,7 +2386,7 @@ fn lua_formation(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let k = int_at(l, 2);
-    run(&g, s, &message(EE_AI_UNITS_MSG_FORMATION, 0, &[V::I(k as i64), V::I(1)]), true);
+    run(&g, s, &message(EEMessageID::kMessageChangeFormation, Execution::Selection, &[V::I(k as i64), V::I(1)]), true);
     done(l, &g, s, "formation", k, 0)
 }
 
@@ -2342,8 +2395,8 @@ fn switch(l: LuaCtx<'_>, input: BindingWorld<'_>, lock: bool) -> i32 {
     let verb = if lock { "lock" } else { "pack" };
     command!(l, input, g, s, false, if lock { Test::Gate } else { Test::Any }, verb);
     let on = l.to_boolean(2);
-    let msg = if lock { EE_AI_UNITS_MSG_LOCK } else { EE_AI_UNITS_MSG_PACK };
-    run(&g, s, &message(msg, 0, &[V::I(on as i64)]), !lock);
+    let msg = if lock { EEMessageID::kMessageLockUnlock } else { EEMessageID::kMessagePackUnpack };
+    run(&g, s, &message(msg, Execution::Selection, &[V::I(on as i64)]), !lock);
     done(l, &g, s, verb, l.to_boolean(2) as i32, 0)
 }
 
@@ -2368,12 +2421,12 @@ fn to_building(l: LuaCtx<'_>, input: BindingWorld<'_>, farm: bool) -> i32 {
             return result(l, BAD_ARGUMENT, 0, 0);
         }
         let queue = opt_bool(l, 3, c"queue", false);
-        message(EE_AI_UNITS_MSG_SMART_FARMERS, 0, &[V::I(id as i64), V::I(queue as i64)])
+        message(EEMessageID::kMessageSmartFarmers, Execution::Selection, &[V::I(id as i64), V::I(queue as i64)])
     } else {
         if !to.is_some_and(|c| c.is_built()) {
             return result(l, BAD_ARGUMENT, 0, 0);
         }
-        message(EE_AI_UNITS_MSG_DROPOFF, 0, &[V::I(id as i64)])
+        message(EEMessageID::kMessageDropoffResource, Execution::Selection, &[V::I(id as i64)])
     };
     run(&g, s, &m, true);
     done(l, &g, s, verb, id, 0)
@@ -2417,7 +2470,7 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if !allowed {
         return result(l, LIMIT, 0, 0);
     }
-    exec_plain(&g, &message(EE_AI_UNITS_MSG_REPLANT, 1, &[V::I(id as i64)]));
+    case_ops::exec(&g, &message(EEMessageID::kMessageReplantFarms, Execution::AsIs, &[V::I(id as i64)]));
     trace_cmd(&g, s, "replant", OK, 1, id, 0);
     result(l, OK, 1, 0)
 }
@@ -2440,8 +2493,8 @@ fn lua_cast(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Err(r) => return result(l, r, 0, 0),
     };
     let m = message(
-        EE_AI_UNITS_MSG_CAST,
-        0,
+        EEMessageID::kMessageCastCalamity,
+        Execution::Selection,
         &[V::I(first_id(s)), V::I(target as i64), V::I(x as i64), V::I(y as i64), V::I(tech as i64)],
     );
     run(&g, s, &m, true);
@@ -2476,13 +2529,12 @@ fn lua_patrol(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         points[(k - 1) as usize] = (x as f32, y as f32);
     }
     for p in &points[..n as usize] {
-        run(&g, s, &message(EE_AI_UNITS_MSG_PATROL_POINT, 0, &[V::P(p.0, p.1)]), true);
+        run(&g, s, &message(EEMessageID::kMessageAddPatrolPoint, Execution::Selection, &[V::P(p.0, p.1)]), true);
     }
     let first = (points[0].0 as i32) * 10000 + points[0].1 as i32;
     done(l, &g, s, "patrol", n, first)
 }
 
-pub const EE_AI_UNITS_MSG_BUILD_WALL: i32 = 26;
 const NOT_IN_EPOCH: i32 = 10;
 
 /// `ai.wall(ids, type, x1, y1, x2, y2)`: the citizens lay a straight wall of the class between the two tiles, as a
@@ -2512,8 +2564,8 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let me_id = g.me.id() as i64;
     let m = message(
-        EE_AI_UNITS_MSG_BUILD_WALL,
-        0,
+        EEMessageID::kMessageBuildWall,
+        Execution::Selection,
         &[V::P(x1 as f32, y1 as f32), V::P(x2 as f32, y2 as f32), V::I(tech), V::I(me_id)],
     );
     run(&g, s, &m, true);
