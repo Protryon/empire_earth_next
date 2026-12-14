@@ -547,7 +547,7 @@ impl UuWorld for Game {
         walls: bool,
     ) -> Option<Tile> {
         // FindPath(unit, the map, from, to, (left, top, right, bottom), kind 0xb, the limit, the walls' modifier)
-        let map = read(|t| WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.handle()));
+        let map = UuHost::map(self);
         let modifier = walls.then(crate::astar::modifier_obj::new_walls);
         let window = crate::astar::pm_entry::EePathWindow {
             top: bounds[1],

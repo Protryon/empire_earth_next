@@ -792,14 +792,13 @@ pub(in crate::units) fn cu(
             0
         }
         // the effects
-        EE_UNITS_CU_S_DESTROY_HEAL_EFFECT => {
-            destroy_effect(with_unit(unit, |u| u.complex.mHealEffect.mValue).unwrap_or(0))
-        }
-        EE_UNITS_CU_DESTROY_FIRE_EFFECT => {
-            destroy_effect(with_unit(unit, |u| u.complex.mFireEffect.mValue).unwrap_or(0))
-        }
-        EE_UNITS_CU_DESTROY_CONVERSION_EFFECT => {
-            destroy_effect(with_unit(unit, |u| u.complex.mConversionEffect.mValue).unwrap_or(0))
+        EE_UNITS_CU_S_DESTROY_HEAL_EFFECT | EE_UNITS_CU_DESTROY_FIRE_EFFECT | EE_UNITS_CU_DESTROY_CONVERSION_EFFECT => {
+            let effect = with_unit(unit, |u| match op {
+                EE_UNITS_CU_S_DESTROY_HEAL_EFFECT => u.complex.mHealEffect.mValue,
+                EE_UNITS_CU_DESTROY_FIRE_EFFECT => u.complex.mFireEffect.mValue,
+                _ => u.complex.mConversionEffect.mValue,
+            });
+            destroy_effect(effect.unwrap_or(0))
         }
         // the world's activation queue (gamecpp)
         EE_UNITS_CU_ACTIVATE => {
@@ -2070,12 +2069,6 @@ pub(in crate::units) fn ub(
             crate::units::group_host::selection_call(player_of(a), 7, (complex_of(a), 0), &[], (false, false));
             0
         }
-        EE_UNITS_UB_START_COMMAND_OF => {
-            let cmd = with_unit(complex_of(b), |u| crate::ids::ActionHandle::opt_u64(u.complex.mCommand)).unwrap_or(0);
-            let kind = if cmd != 0 { crate::units::script::action_kind(cmd).unwrap_or(0) as i32 as i64 } else { 0 };
-            body(crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION, a, kind, 0);
-            0
-        }
         EE_UNITS_UB_DAMAGE_PARAM2 => {
             let fx = with_class(a, |c| c.links.mDamageEffect.raw() as u64).unwrap_or(0);
             let param2 =
@@ -2213,9 +2206,6 @@ pub(in crate::units) fn ub(
             body(crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_GARRISON, a, (count - initial) as i64, pop as i64);
             0
         }
-        EE_UNITS_UB_TABLE_MODEL => {
-            crate::units::rec::with_class_ref(class_at(c as usize), |cls| cls.links.mModel.raw() as i64).unwrap_or(0)
-        }
         // gCivPowersManager.HasPower(player a or unit a's player, c)
         EE_UNITS_UB_HAS_POWER => {
             i64::from((crate::host::game().ee_screens_civm_has_power)(a as usize, c as u32 as i32))
@@ -2299,11 +2289,6 @@ pub(in crate::units) fn ub(
             );
             0
         }
-        EE_UNITS_UB_SET_ANIMATION_OF => {
-            let animation = with_unit(complex_of(b), |u| u.complex.mAnimation as i32 as i64).unwrap_or(0);
-            body(crate::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION, a, animation, -1);
-            0
-        }
         EE_UNITS_UB_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
         EE_UNITS_UB_MARK_AREA_EFFECTS => {
             (crate::host::game().ee_screens_ael_mark_dirty)(a as usize);
@@ -2356,9 +2341,6 @@ pub(in crate::units) fn ub(
         }
         // gPhysics->mRandom.Generate() as bits
         EE_UNITS_UB_RANDOM_GENERATE => i64::from(crate::units::uc_view::physics_generate().to_bits()),
-        EE_UNITS_UB_HAS_DAMAGE_EFFECT => {
-            crate::units::rec::with_class_ref(a, |cls| i64::from(!cls.links.mDamageEffect.is_null())).unwrap_or(0)
-        }
         EE_UNITS_UB_SET_CLASS_MEDIA | EE_UNITS_UB_UNLOAD_CLASS_MEDIA => {
             let ut = crate::units::rec::with_class_ref(b, |cls| cls.fields.mUnitType as i32).unwrap_or(0);
             let action = if op == EE_UNITS_UB_SET_CLASS_MEDIA {
@@ -2472,13 +2454,6 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option
         }
         EE_UNITS_SR_PROTECTED => i64::from(is_protected(a)),
         EE_UNITS_SR_CAN_ATTACK_CLASS => i64::from(can_attack_class(unit, a)),
-        EE_UNITS_SR_LIST_NEXT | EE_UNITS_SR_LIST_PREV => crate::units::rec::with_units(|units| {
-            let unit = units.get_by_handle(a)?;
-            let node = crate::ids::TileNodeHandle::opt_u64(unit.rts.mTileNode);
-            let links = units.get(crate::ids::UnitId::from_raw(node)?)?.tile_node?;
-            Some(if op == EE_UNITS_SR_LIST_NEXT { links.next as u64 as i64 } else { links.prev as u64 as i64 })
-        })
-        .unwrap_or(0),
         EE_UNITS_SR_DUMMY_HEAD => i64::from(is_dummy_head(a)),
         EE_UNITS_SR_ATTACK_FACTOR => {
             let (ammo, target_class, source_player, target_player) = crate::world::game_hooks::with_world(|w| {

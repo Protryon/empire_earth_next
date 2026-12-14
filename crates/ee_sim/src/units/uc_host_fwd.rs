@@ -283,10 +283,14 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         return Some(0);
     }
     Some(match op {
-        // Resolve the unit's player and linked records together. Dispatch
-        // the conversion event only after releasing both unit records.
-        EE_UNITS_UCP_TILE_SEEN | EE_UNITS_UCP_CONVERSION_EVENT | EE_UNITS_UCP_RESEARCH_NODE => {
-            enum PlayerData {
+        // Resolve linked records together. Release them before cargo
+        // transfer, research lookup or conversion event dispatch.
+        EE_UNITS_UCP_TILE_SEEN
+        | EE_UNITS_UCP_CONVERSION_EVENT
+        | EE_UNITS_UCP_RESEARCH_NODE
+        | EE_UNITS_UCA_HOME_LOAD => {
+            enum LinkedData {
+                Home(u64),
                 Visibility { seen: bool, player: u64 },
                 Conversion { player: u64, tile: (i32, i32), from: (i32, i32) },
                 Research(u64, i64),
@@ -295,18 +299,21 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 use crate::units::rec::{player_handle_in, unit_in};
                 let source = unit_in(w, unit);
                 Some(match op {
+                    EE_UNITS_UCA_HOME_LOAD => {
+                        LinkedData::Home(w.units().handle_of_opt(source.and_then(|u| u.complex.mHomeBase)))
+                    }
                     EE_UNITS_UCP_TILE_SEEN => {
                         let player = source.and_then(|u| u.rts.mPlayer);
                         let pid = player.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as usize);
                         let seen = unit_in(w, a)
                             .and_then(|o| w.map()?.tile_at_pos(o.rts.mTile?))
                             .is_some_and(|tile| tile.visibility(pid) > 1);
-                        PlayerData::Visibility { seen, player: player_handle_in(w, player) }
+                        LinkedData::Visibility { seen, player: player_handle_in(w, player) }
                     }
                     EE_UNITS_UCP_CONVERSION_EVENT => {
                         let target = unit_in(w, a)?;
                         let tile = |u: &crate::world::Unit| (u.rts.mTileX, u.rts.mTileY);
-                        PlayerData::Conversion {
+                        LinkedData::Conversion {
                             player: player_handle_in(w, target.rts.mPlayer),
                             tile: tile(target),
                             from: tile(source?),
@@ -314,19 +321,24 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     }
                     _ => {
                         let u = source?;
-                        PlayerData::Research(player_handle_in(w, u.rts.mPlayer), u.complex.mCurrentResearch as i64)
+                        LinkedData::Research(player_handle_in(w, u.rts.mPlayer), u.complex.mCurrentResearch as i64)
                     }
                 })
             })?;
             match action {
+                LinkedData::Home(home) => {
+                    use crate::units::{cu_body::game::ee_units_cu_body, cu_cargo::EE_UNITS_CU_DO_LOAD_CARGO};
+                    ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, p(home), unit as i64, 1, 0);
+                    0
+                }
                 // A player under construction can be staged outside the owned slots.
-                PlayerData::Visibility { seen, player } => {
+                LinkedData::Visibility { seen, player } => {
                     i64::from(seen || read_player(player, |p| p.sees_all()).unwrap_or(false))
                 }
-                PlayerData::Conversion { player, tile: (x, y), from } => {
+                LinkedData::Conversion { player, tile: (x, y), from } => {
                     crate::units::host_fwd::add_event(player, x, y, from, 1, -1)
                 }
-                PlayerData::Research(player, research) => {
+                LinkedData::Research(player, research) => {
                     tech_node(player, research, |n| n.handle()).unwrap_or(0) as i64
                 }
             }
@@ -411,17 +423,14 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             (crate::host::game().ee_units_snd_play_sample)(a, 0.0, 0.0, 1.0, true, false);
             0
         }
-        EE_UNITS_UC_SOUND_NONE => {
+        EE_UNITS_UC_SOUND_NONE | EE_UNITS_UC_SOUND_SAMPLE | EE_UNITS_UC_SET_SOUND_PARAMETERS => {
             let snd = with_unit(unit, |u| crate::ids::SoundInstanceHandle::opt_raw(u.complex.mSound)).unwrap_or(0);
-            (crate::host::game().ee_units_snd_node_op)(snd, 5, 0.0, 0.0, 0.0)
-        }
-        EE_UNITS_UC_SOUND_SAMPLE => {
-            let snd = with_unit(unit, |u| crate::ids::SoundInstanceHandle::opt_raw(u.complex.mSound)).unwrap_or(0);
-            (crate::host::game().ee_units_snd_node_op)(snd, 6, 0.0, 0.0, 0.0)
-        }
-        EE_UNITS_UC_SET_SOUND_PARAMETERS => {
-            let snd = with_unit(unit, |u| crate::ids::SoundInstanceHandle::opt_raw(u.complex.mSound)).unwrap_or(0);
-            (crate::host::game().ee_units_snd_node_op)(snd, 7, f[0], f[1], f[2])
+            let node = crate::host::game().ee_units_snd_node_op;
+            match op {
+                EE_UNITS_UC_SOUND_NONE => node(snd, 5, 0.0, 0.0, 0.0),
+                EE_UNITS_UC_SOUND_SAMPLE => node(snd, 6, 0.0, 0.0, 0.0),
+                _ => node(snd, 7, f[0], f[1], f[2]),
+            }
         }
         EE_UNITS_UC_PLAY_SOUND => {
             (crate::host::game().ee_units_snd_play_sample)(a, f[0], f[1], f[2], false, true);
@@ -760,14 +769,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let goal = with_unit(other, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
             let action = call(EE_UNITS_GOAL_START_ACTION, goal, 0, 0) as i32;
             ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(other), action as i64, 0, 0);
-            0
-        }
-        EE_UNITS_UCA_HOME_LOAD => {
-            use crate::units::{cu_body::game::ee_units_cu_body, cu_cargo::EE_UNITS_CU_DO_LOAD_CARGO};
-            let home =
-                p(crate::units::host_fwd::with_world_unit(unit, |w, u| w.units().handle_of_opt(u.complex.mHomeBase))
-                    .unwrap_or(0));
-            ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, home, unit as i64, 1, 0);
             0
         }
         EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
