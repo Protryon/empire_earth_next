@@ -351,7 +351,10 @@ pub fn unit_load<H: SaveHost, A: RecordAccess<EeUnitsRtsUnitFields>, U: RecordAc
 
 /// `EEComplexUnit::Load` after `EEUnit::Load` (its result `base`): the sections, the members, the version-dependent
 /// tail and the port's live state, in the original's order with its labels. The read status.
-pub fn complex_load_rest<H: SaveHost, C: RecordAccess<EeUnitsComplexUnitFields>>(
+pub(super) fn complex_load_rest<
+    H: SaveHost + crate::units::dop_load::Restore,
+    C: RecordAccess<EeUnitsComplexUnitFields>,
+>(
     host: &mut H,
     mut cx: C,
     inp: &EeUnitsUnitSaveIn,
@@ -518,20 +521,19 @@ pub fn complex_load_rest<H: SaveHost, C: RecordAccess<EeUnitsComplexUnitFields>>
 
 /// From the build queue to the times updated: the part a failed read leaves for `LoadFlags` (whose first read
 /// starts a new result).
-fn load_to_flags<H: SaveHost, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut R<'_, H>, cx: &mut C) -> i32 {
+fn load_to_flags<H: SaveHost + crate::units::dop_load::Restore, C: RecordAccess<EeUnitsComplexUnitFields>>(
+    rd: &mut R<'_, H>,
+    cx: &mut C,
+) -> i32 {
     put!(cx, mInitialContactHeading, EE_UNITS_UNSET_HEADING);
     rd.set(EE_UNITS_UNIT_LOAD_SET_DEFAULT_BEHAVIOR, 0, 0.0);
     // each section's count read starts a new result: the build queue's, the citizen queue's and the cargo's errors
     // are not tested
     use crate::units::dop_load as dl;
     dl::build_queue(rd.host, rd.minor);
-    dl::ids(
-        rd.host,
-        dl::EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_CLEAR,
-        dl::EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_PUSH,
-        &mut rd.value,
-    );
-    dl::ids(rd.host, dl::EE_UNITS_UNIT_LOAD_SET_CARGO_CLEAR, dl::EE_UNITS_UNIT_LOAD_SET_CARGO_PUSH, &mut rd.value);
+    use crate::units::dop_records::UnitEdit;
+    dl::ids(rd.host, UnitEdit::ClearCitizens, UnitEdit::PushCitizen, &mut rd.value);
+    dl::ids(rd.host, UnitEdit::ClearCargo, UnitEdit::PushCargo, &mut rd.value);
     let mut r = rd.section(EE_UNITS_UNIT_LOAD_SECTION_WAYPOINTS).0;
     if r != 0 {
         return r;
@@ -725,16 +727,17 @@ pub fn ee_units_unit_load(
     let mut callback = crate::units::dop_save::DopSaveHost { inner: &mut c_host };
     // the plain stores in place once the layout is registered (unit_save_views.rs)
     let view_unit = if crate::world::game_hooks::is_installed() { unit_handle } else { 0 };
-    if view_unit == 0 {
-        load_with(&mut callback, unit_handle, depth, inp)
-    } else {
-        let mut host = crate::units::unit_save_views::ViewLoadHost { inner: &mut callback, unit: view_unit };
-        load_with(&mut host, unit_handle, depth, inp)
-    }
+    let mut host = crate::units::unit_save_views::ViewLoadHost { inner: &mut callback, unit: view_unit };
+    load_with(&mut host, unit_handle, depth, inp)
 }
 
 /// [`ee_units_unit_load`] over a host.
-fn load_with<H: SaveHost>(host: &mut H, unit_handle: u64, depth: i32, inp: &EeUnitsUnitSaveIn) -> i32 {
+fn load_with<H: SaveHost + crate::units::dop_load::Restore>(
+    host: &mut H,
+    unit_handle: u64,
+    depth: i32,
+    inp: &EeUnitsUnitSaveIn,
+) -> i32 {
     if depth < 1 {
         return rts_load(host, ArenaUnit(unit_handle));
     }

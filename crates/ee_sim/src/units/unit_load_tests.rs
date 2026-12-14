@@ -6,6 +6,8 @@ use crate::units::unit_save::*;
 /// every operation recorded; the sections and parts read and write nothing (their C++ is not here).
 #[derive(Default)]
 struct File {
+    loaded: Option<Box<crate::world::Unit>>,
+    live: Option<crate::units::dop_load::EeUnitsLiveState>,
     data: std::collections::VecDeque<(i64, u32, u8)>,
     log: Vec<(i32, u32, i64)>,
     fail_at: Option<usize>,
@@ -17,6 +19,18 @@ impl crate::units::save_prim::SaveIo for File {
         record(field, |tag, io| self.op(tag, 0, io))
     }
 }
+impl crate::units::dop_load::Restore for File {
+    fn edit(&mut self, edit: crate::units::dop_records::UnitEdit) {
+        edit.apply(self.loaded.get_or_insert_with(|| Box::new(crate::world::Unit::new(true))));
+    }
+    fn turrets(&self) -> Vec<f32> {
+        vec![]
+    }
+    fn defer(&mut self, state: crate::units::dop_load::EeUnitsLiveState) {
+        self.live = Some(state)
+    }
+}
+
 impl SaveHost for File {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
         self.log.push((op, index, io.i));

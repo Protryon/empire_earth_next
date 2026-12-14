@@ -18,9 +18,12 @@
 
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
-/// One operation's values: a number (`long`/`unsigned long`/`unsigned short`/an id/a count), a float, a bool (0 or 1):
-/// the player's saves' io, so the file's primitives are `EESavePrimitive`'s (ee/EEPlayer.h).
-pub type EeUnitsUnitSaveIo = crate::units::player_save::EeUnitsPlayerSaveIo;
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct EeUnitsUnitSaveIo {
+    pub i: i64,
+    pub f: f32,
+    pub b: u8,
+}
 
 /// The host callback: `(op, index, io) -> the operation's result` (kErrorOK 0; a query's answer in `io`).
 pub type EeUnitsUnitSaveFn<'a> = &'a mut dyn FnMut(i32, u32, &mut EeUnitsUnitSaveIo) -> i32;
@@ -107,25 +110,10 @@ pub trait SaveHost: crate::units::save_prim::SaveIo {
     fn register_live_state(&mut self, _state: crate::units::dop_load::EeUnitsLiveState) {}
 }
 
-/// Paired load statements deliver the build flag before the technology,
-/// and the destination index before each held unit or variable.
-#[derive(Default)]
-pub(crate) struct LoadCursor {
-    pub(crate) build_flag: u32,
-    pub(crate) slot: usize,
-}
-
-impl LoadCursor {
-    pub(crate) fn entry(&self, technology: i32) -> crate::world::unit_fields::EeUnitsProductionEntry {
-        crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: technology, mFlag: self.build_flag as i32 }
-    }
-}
-
 /// The game's host: the callback and unit handle.
 pub(crate) struct CallbackHost<'a> {
     file: crate::units::player_save::SaveCtx,
     f: EeUnitsUnitSaveFn<'a>,
-    cursor: LoadCursor,
     /// the complex unit's handle when the layout is registered (its plain statements are cu_view.rs's), else 0
     #[cfg_attr(test, allow(dead_code))]
     unit: u64,
@@ -133,7 +121,7 @@ pub(crate) struct CallbackHost<'a> {
 
 impl<'a> CallbackHost<'a> {
     pub(crate) fn new(file: crate::units::player_save::SaveCtx, f: EeUnitsUnitSaveFn<'a>, unit: u64) -> Self {
-        Self { file, f, unit, cursor: LoadCursor::default() }
+        Self { file, f, unit }
     }
 }
 
@@ -146,7 +134,7 @@ impl SaveHost for CallbackHost<'_> {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
         #[cfg(not(test))]
         if self.unit != 0 {
-            if let Some(r) = crate::units::cu_view::save_view(&mut self.cursor, self.unit, op, index, io) {
+            if let Some(r) = crate::units::cu_view::save_view(self.unit, op, index, io) {
                 return r;
             }
             if let Some(r) = crate::units::dop_fwd_view::save_fwd(self.unit, op, io) {

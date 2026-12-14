@@ -1431,22 +1431,13 @@ pub(crate) fn cond_host_view(
 /// statements on the complex unit `unit`) when it is a plain record read or store or one Rust call (None: the game's
 /// callback answers it).
 pub(crate) fn save_view(
-    cursor: &mut crate::units::unit_save::LoadCursor,
     unit: u64,
     op: i32,
     index: u32,
     io: &mut crate::units::unit_save::EeUnitsUnitSaveIo,
 ) -> Option<i32> {
-    use crate::units::dop_load::*;
-    use crate::units::dop_save::*;
-    use crate::units::unit_load::EE_UNITS_UNIT_LOAD_SET;
-    if let Some(v) = crate::units::dop_contacts::load_op(unit, op, index, io.i) {
-        if op == EE_UNITS_UNIT_LOAD_GET {
-            io.i = v;
-        }
-        return Some(0);
-    }
     use crate::units::dop_records::{SaveQuery, UnitEdit};
+    use crate::units::dop_save::*;
     let edit = match op {
         EE_UNITS_DOPS_START_ACTION => {
             body(EE_UNITS_CU_DO_START_ACTION, unit, io.i as u32 as i32 as i64, 0, 0);
@@ -1454,26 +1445,6 @@ pub(crate) fn save_view(
         }
         EE_UNITS_DOPS_CLEAR_LAST_ATTACKER => UnitEdit::ClearLastAttacker,
         EE_UNITS_DOPS_CLEAR_OWNER => UnitEdit::ClearOwner,
-        EE_UNITS_UNIT_LOAD_SET => match index {
-            EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND => {
-                cursor.build_flag = io.i as u32;
-                return Some(0);
-            }
-            EE_UNITS_UNIT_LOAD_SET_SLOT => {
-                cursor.slot = io.i as usize;
-                return Some(0);
-            }
-            EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_CLEAR => UnitEdit::ClearCitizens,
-            EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_PUSH => UnitEdit::PushCitizen(io.i as u32),
-            EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR => UnitEdit::BuildQueue(Vec::new()),
-            EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH => UnitEdit::PushBuild(cursor.entry(io.i as i32)),
-            EE_UNITS_UNIT_LOAD_SET_HELD_RESIZE => UnitEdit::ResizeHeld(io.i as i32 as usize),
-            EE_UNITS_UNIT_LOAD_SET_HELD_UNIT => UnitEdit::Held(cursor.slot, io.i as u32),
-            EE_UNITS_UNIT_LOAD_SET_UNIT_VARIABLE => UnitEdit::Variable(cursor.slot, io.i as i32),
-            EE_UNITS_UNIT_LOAD_SET_CARGO_CLEAR => UnitEdit::ClearCargo,
-            EE_UNITS_UNIT_LOAD_SET_CARGO_PUSH => UnitEdit::PushCargo(io.i as u32),
-            _ => return None,
-        },
         _ => {
             let i = index as usize;
             let query = match op {
@@ -1494,10 +1465,6 @@ pub(crate) fn save_view(
                 EE_UNITS_DOPS_CLASS_SCALE => SaveQuery::ClassScale,
                 EE_UNITS_DOPS_HAS_LAST_ATTACKER => SaveQuery::LastAttacker,
                 EE_UNITS_DOPS_HAS_OWNER => SaveQuery::Owner,
-                EE_UNITS_UNIT_LOAD_GET if index == EE_UNITS_UNIT_LOAD_GET_TURRET_COUNT => SaveQuery::TurretCount,
-                EE_UNITS_UNIT_LOAD_GET if index == EE_UNITS_UNIT_LOAD_GET_TURRET_ANGLE => {
-                    SaveQuery::TurretAngle(io.i as usize)
-                }
                 _ => return None,
             };
             crate::world::game_hooks::with_world(|world| query.read(world, unit, io));
