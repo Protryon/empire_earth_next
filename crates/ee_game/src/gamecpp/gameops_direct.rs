@@ -58,7 +58,7 @@ mod stubs {
         unreachable!("UnCastComplex: no C++ in the tests")
     }
 
-    pub(crate) fn cx_location(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn cx_location(_: P) -> ee_base::math::types::GeTransformation {
         unreachable!("CxLocation: no C++ in the tests")
     }
 
@@ -814,14 +814,8 @@ mod imp {
 
     /// `CxLocation`.
     #[allow(unused_variables)]
-    pub(crate) fn cx_location(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                *at::<GeTransformation>(a[0]) = *location(p);
-                0
-            }
-        }
+    pub(crate) fn cx_location(p: P) -> GeTransformation {
+        *location(p)
     }
 
     // ---- the loaded ghosts' units and the gather goals' units (player/tech round 13: were EESaveLoad.cpp's Pw cases)
