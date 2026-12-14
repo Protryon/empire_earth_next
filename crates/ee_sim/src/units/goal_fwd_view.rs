@@ -222,16 +222,15 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 i64::from(ok)
             }
             GoalOp::UnloadAt => {
-                let row = crate::units::cls_dispatch::EE_UNITS_BODY_UNLOAD_AT;
                 let (x, y) = (io.i[0] as i32 as i64, io.i[1] as i32 as i64);
-                crate::units::uck_dispatch::game::run_dispatch(row, (class_of(a), a), (0, x, y), None);
+                crate::units::uck_dispatch::game::unload_at(class_of(a), a, x, y);
                 0
             }
             GoalOp::NoWaypoints => i64::from(waypoint_count(a) == 0),
             GoalOp::TransportCanLoad => i64::from(crate::units::ucn_noted::ee_units_ucn_can_load(class_of(a), a, b)),
             GoalOp::GroupNumUnits => crate::units::group_host::ee_units_group_len(a as usize as *mut _) as i64,
             GoalOp::GroupClear => {
-                crate::units::group_host::ee_units_group_do(a as usize as *mut _, 2, null_mut());
+                crate::units::group_obj::clear(&mut crate::units::group_host::GameGroups, a as usize as *mut _);
                 0
             }
             GoalOp::CitizenFindStorage => {

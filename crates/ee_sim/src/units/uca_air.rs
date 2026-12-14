@@ -313,7 +313,7 @@ fn secondary_target<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64, goal:
     }
     let cruise = h.cruise(class);
     let flag = h.goal_flag(goal);
-    let moving = h.new_location([tx as f32 + 0.5, ty as f32 + 0.5, cruise], flag);
+    let moving = UcaRust::new_location(h, [tx as f32 + 0.5, ty as f32 + 0.5, cruise], flag);
     h.set_goal(unit, moving);
     let action = h.goal_action(moving);
     h.start_action(unit, action);
@@ -446,14 +446,13 @@ fn fly_off_map<H: UcaRust + ?Sized>(
     let plane = (instruction.transfer_to_neutral)(unit);
     h.edit_unit(plane, UnitEdit::FlightTime(instruction.flight_time_ms as i32));
     let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-    let goal = h.new_location([fx, fy, 0.], true);
+    let goal = UcaRust::new_location(h, [fx, fy, 0.], true);
     h.drop_path(plane);
     let cruise = h.cruise(class);
     h.add_waypoint_at(plane, [fx, fy, cruise], true);
-    let mut s = S { h, class, unit };
-    s.ab(EE_UNITS_UC_SET_GOAL, plane, goal as i64);
-    s.ab(EE_UNITS_UC_START_ACTION, plane, ACTION_FLY);
-    s.a(EE_UNITS_UC_ACTION_CHANGED, plane);
+    h.set_goal(plane, goal);
+    h.start_unit_action(plane, ACTION_FLY);
+    h.unit_action_changed(plane);
 }
 
 /// `AirAnimalReturnToAirport(unit)`: lands the animal like a plane, two waypoints ahead (on the ground, then at 3/4

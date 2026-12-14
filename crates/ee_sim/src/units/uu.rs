@@ -140,19 +140,11 @@ impl Default for EeUnitsUuUnit {
 
 /// A class's `IsLandBuilding()` and `FliesOver()` (the dispatch table's bodies, EEUnitClassKinds.cpp).
 pub(crate) fn class_flags(c: &ClassView<'_>) -> (u8, u8) {
-    use crate::units::cls_dispatch::{EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
-    let category = c.category();
-    if category >= 256 {
-        return (0, 0);
-    }
-    let land = matches!(EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING][category as usize], 1 | 3);
-    let domains: u8 = c.unit_class().fields.mDomains;
-    let flies = match EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_FLIES_OVER][category as usize] {
-        1 => true,
-        2 => domains & UU_MOVEMENT_AIR != 0,
-        _ => false,
-    };
-    (u8::from(land), u8::from(flies))
+    let category = c.category() as usize;
+    (
+        u8::from(crate::units::cls_dispatch::is_land_building(category)),
+        u8::from(crate::units::cls_dispatch::flies_over(category, c.domains())),
+    )
 }
 
 /// A unit's record (`ee_units_uu_host_unit` was): its records, pointers and the class's two virtuals' answers.

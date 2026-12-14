@@ -1,6 +1,4 @@
-//! The active group bodies' host in the game (R5b.4, the thirty-fifth round): [`AgHost`] over one C++ switch
-//! (`ee_units_ag_host`, EEActiveGroup.cpp), and the entry points the `EEActiveGroup` members call. Groups, units,
-//! goals and the other objects cross as their addresses. Absent from a test binary.
+//! Active group planning and the commands it issues to units, goals and formations.
 
 #![cfg(not(test))]
 
@@ -11,61 +9,10 @@ use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFiel
 use crate::units::group_host::GameGroups;
 use crate::units::group_obj as go;
 
-// ---- the host operations (`ee_units_ag_host`'s `op`; `a`, `b` objects, `c`, `d` values)
-/// group `a`'s state into `io.group`
-pub const EE_UNITS_AG_GROUP: i32 = 1;
-/// unit `a` into `io.unit`
-pub const EE_UNITS_AG_UNIT: i32 = 20;
-/// unit `a`'s `ClearGoalQueue(c)`
-pub const EE_UNITS_AG_CLEAR_QUEUE: i32 = 22;
-/// unit `a`'s `ClearGoals(c)`
-pub const EE_UNITS_AG_CLEAR_GOALS: i32 = 23;
-/// unit `a`'s `SetGoal(b, 0, c)`
-pub const EE_UNITS_AG_SET_GOAL: i32 = 25;
-/// unit `a`'s `mGoalQueues[1].AddTime(1)`
-pub const EE_UNITS_AG_ADD_TIME: i32 = 27;
-/// unit `a`'s `SetGatheredResource(NULL)`
-pub const EE_UNITS_AG_CLEAR_GATHERED: i32 = 30;
-/// unit `a`'s `CanTake(b, c)`
-pub const EE_UNITS_AG_CAN_TAKE: i32 = 33;
-/// `gContinentManager.CanGetTo(a, c, d)`
-pub const EE_UNITS_AG_CAN_GET_TO: i32 = 37;
-/// class `a`'s `FindAction(c) != NULL`
-pub const EE_UNITS_AG_HAS_ACTION: i32 = 40;
-// the compound statements as one-statement operations (the groups lane, round 2)
-/// unit `a`'s `RefreshGoals()`
-pub const EE_UNITS_AG_REFRESH_GOALS: i32 = 91;
-/// unit `a`'s `RefreshActiveGoal()`
-pub const EE_UNITS_AG_REFRESH_ACTIVE_GOAL: i32 = 92;
-/// unit `a`'s `StartAction(c)`
-pub const EE_UNITS_AG_START_ACTION: i32 = 93;
-/// unit `a`'s class's `ActionChanged(unit)`
-pub const EE_UNITS_AG_ACTION_CHANGED: i32 = 94;
-/// unit `a`'s `QueueSquadronGoals(goal b, c)`
-pub const EE_UNITS_AG_QUEUE_SQUADRON: i32 = 95;
-/// unit `a`'s `SetSquadronGoals(goal b, c)`
-pub const EE_UNITS_AG_SET_SQUADRON: i32 = 96;
-/// unit `a`'s `GetPower()`
-pub const EE_UNITS_AG_POWER: i32 = 97;
-/// tech node `a`'s `Contains(unit b's class's mUnitType)`
-pub const EE_UNITS_AG_NODE_HAS_TYPE: i32 = 99;
+use super::{cu_body::game::Game as ComplexUnitGame, cu_misc, cu_world, goals};
 
 /// The game's world for the active group bodies.
 pub struct AgGame;
-
-impl AgGame {
-    /// The statement `op`, answered in Rust (units round 20: the C++ switch, EEGroup.cpp's `ee_units_ag_host`, went;
-    /// 0 for none, as its `default`).
-    fn op(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
-        if let Some(v) = crate::units::tech_cases::ag(op, a, b) {
-            return v;
-        }
-        if let Some(v) = crate::units::dm_group_view::ag_plain(op, a, b, c) {
-            return v;
-        }
-        crate::units::grp_fwd_view::ag_fwd(op, a, c, d).unwrap_or(0)
-    }
-}
 
 impl AgHost for AgGame {
     // (`c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there)
@@ -168,7 +115,7 @@ impl AgHost for AgGame {
         with_group_fields(g, |f| f.set_values(values));
     }
     fn unit(&mut self, u: u64) -> EeUnitsAgUnit {
-        // the unit's fields over the world views (the units' round 1: once the C++ host's fill, EE_UNITS_AG_UNIT)
+        // the unit's fields over the world views
         // SAFETY: a group body runs inside the C++ call that holds the world; `u` is a live unit
         crate::units::host_fwd::with_world_read(|t| match crate::units::rec::unit_view(t, u) {
             Some(v) => ag_unit_fields(&v),
@@ -179,36 +126,44 @@ impl AgHost for AgGame {
         crate::units::goals::ee_units_unit_queued_goal(u, q)
     }
     fn clear_goal_queue(&mut self, u: u64, q: u32) {
-        self.op(EE_UNITS_AG_CLEAR_QUEUE, u, 0, q as i64, 0);
+        cu_misc::clear_goal_queue(&mut ComplexUnitGame::default(), u, i64::from(q));
     }
     fn clear_goals(&mut self, u: u64, q: u32) {
-        self.op(EE_UNITS_AG_CLEAR_GOALS, u, 0, q as i64, 0);
+        super::cu_life::clear_goals(&mut ComplexUnitGame::default(), u, i64::from(q as i32));
     }
     fn queue_goal(&mut self, u: u64, goal: u64, q: u32) {
         queue_goal(u, goal, q as i32);
     }
     fn set_goal(&mut self, u: u64, goal: u64, q: u32) {
-        self.op(EE_UNITS_AG_SET_GOAL, u, goal, q as i64, 0);
+        goals::ee_units_unit_set_goal(u, goal, false, q as i32);
     }
     fn queue_add(&mut self, u: u64, goal: u64, q: u32) {
         // `mGoalQueues[q].Add(goal)` (goals.rs)
         crate::units::goals::add_goal(u, q as usize, usize::MAX, goal);
-        self.op(EE_UNITS_AG_REFRESH_GOALS, u, 0, 0, 0);
-        self.op(EE_UNITS_AG_REFRESH_ACTIVE_GOAL, u, 0, 0, 0);
+        goals::ee_units_unit_refresh_goals(u);
+        goals::ee_units_unit_refresh_active_goal(u);
     }
     fn add_time(&mut self, u: u64) {
-        self.op(EE_UNITS_AG_ADD_TIME, u, 0, 0, 0);
+        let now = goals::game_time_now();
+        goals::with_queue(u, 1, |queue| queue.add_time(1, now));
     }
     fn act(&mut self, u: u64, action: i32) {
-        self.op(EE_UNITS_AG_START_ACTION, u, 0, action as i64, 0);
-        self.op(EE_UNITS_AG_ACTION_CHANGED, u, 0, 0, 0);
+        super::cu_body::start_action(&mut ComplexUnitGame::default(), u, i64::from(action));
+        let class = super::rec::unit_class_handle(u);
+        if class != 0 {
+            super::uai_fwd_view::action_changed(class, u);
+        }
     }
     fn squadron(&mut self, u: u64, goal: u64, flag: bool, queued: bool) {
-        let op = if queued { EE_UNITS_AG_QUEUE_SQUADRON } else { EE_UNITS_AG_SET_SQUADRON };
-        self.op(op, u, goal, flag as i64, 0);
+        let mut game = ComplexUnitGame::default();
+        if queued {
+            cu_world::queue_squadron_goals(&mut game, u, goal, flag);
+        } else {
+            cu_world::set_squadron_goals(&mut game, u, goal, flag);
+        }
     }
     fn clear_gathered(&mut self, u: u64) {
-        self.op(EE_UNITS_AG_CLEAR_GATHERED, u, 0, 0, 0);
+        cu_misc::set_gathered_resource(&mut ComplexUnitGame::default(), u, 0);
     }
     fn set_special_attack(&mut self, u: u64, v: bool) {
         with_complex_fields(u, |c| c.mIsSpecialAttack = v);
@@ -221,8 +176,14 @@ impl AgHost for AgGame {
             c.mFormationRank = rank;
         });
     }
-    fn can_take(&mut self, storage: u64, u: u64, resource_type: u32) -> bool {
-        self.op(EE_UNITS_AG_CAN_TAKE, storage, u, resource_type as i64, 0) != 0
+    fn can_take(&mut self, storage: u64, _unit: u64, resource_type: u32) -> bool {
+        // Storage accepts any cargo of its own type, or everything for kResourceAny.
+        const RESOURCE_ANY: u64 = 1;
+        super::rec::with_unit(storage, |unit| {
+            let accepted = unit.unit.mResourceType as u64;
+            accepted == RESOURCE_ANY || accepted == u64::from(resource_type)
+        })
+        .unwrap_or(false)
     }
     fn nearest_footprint(&mut self, u: u64, target: u64, _x: i32, _y: i32) -> (i32, i32) {
         // `u->GetNearestFootprintTile(target, &x, &y)` (eu_body.rs)
@@ -242,7 +203,7 @@ impl AgHost for AgGame {
             .flatten()
     }
     fn can_get_to(&mut self, u: u64, x: i32, y: i32) -> bool {
-        self.op(EE_UNITS_AG_CAN_GET_TO, u, 0, x as i64, y as i64) != 0
+        crate::astar::cm_unit::ee_astar_cm_can_get_to(u, x, y)
     }
     fn can_convert(&mut self, u: u64, target: u64, flag: &mut bool) -> bool {
         // (the flag in place: `io.list` names the caller's bool)
@@ -256,7 +217,7 @@ impl AgHost for AgGame {
         can_attack_class(u, class)
     }
     fn has_action(&mut self, class: u64, action: i32) -> bool {
-        self.op(EE_UNITS_AG_HAS_ACTION, class, 0, action as i64, 0) != 0
+        super::goal_fwd_view::find_action(class, i64::from(action)) != 0
     }
     fn command_type(&mut self, u: u64) -> i32 {
         // SAFETY: as above; `u` is a live complex unit
@@ -294,17 +255,14 @@ impl AgHost for AgGame {
         crate::combat::cg_query::ee_units_cgq_is_seen_by(target, player, true)
     }
     fn can_priest_convert(&mut self, u: u64, target: u64) -> bool {
-        // `EECanPriestConvert(u, target)` (uu_body.rs)
-        // SAFETY: two live complex units
-        {
-            crate::units::uu_body::can_priest_convert(&mut crate::units::uu_body::game::host(), u, target)
-        }
+        crate::units::uu_body::game::can_priest_convert(u, target)
     }
     fn can_cast(&mut self, u: u64, calamity: u64, node: u64) -> bool {
         let cost =
             crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Handle(calamity))
                 .map_or(0, |c| i64::from(c.cost));
-        self.op(EE_UNITS_AG_POWER, u, 0, 0, 0) >= cost && self.op(EE_UNITS_AG_NODE_HAS_TYPE, node, u, 0, 0) != 0
+        let power = super::rec::with_unit(u, |unit| unit.complex.mPower as i64).unwrap_or(0);
+        power >= cost && super::tech_cases::node_contains_unit_type(node, u)
     }
     fn reference(&mut self, u: u64) {
         GameGroups.reference_unit(u)
@@ -514,7 +472,7 @@ const PRIEST_CATEGORIES: [u64; 4] = [0xd, 0xe, 0x1a, 0x1e];
 const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
 const CRUSADER_TYPES: [u64; 4] = [0x2e6, 0x2e7, 0x2e8, 0x2e9];
 
-/// The fields of a unit the group bodies read (`EE_UNITS_AG_UNIT`, once a C++ fill) over the views: the unit's, its
+/// The fields of a unit the group bodies read over the views: the unit's, its
 /// complex unit's (`mComplexUnit`), its class's and its stats'.
 // ---- the records in place (the units' state lane, round 1)
 use crate::units::ag_fields::EeUnitsActiveGroupFields;

@@ -997,7 +997,7 @@ fn dump_out_of_synch(p: P, flags: u32) {
             }
         }
         for atc in objects(player).mAirTraffic.into_iter().flatten() {
-            ee_sim::units::atc::ee_units_atc_dump(atc, file as *mut c_void);
+            ee_sim::units::atc::ee_units_atc_dump(atc, |line| put(file, &line));
         }
     }
     let pm_dump = ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::OutOfSynch);

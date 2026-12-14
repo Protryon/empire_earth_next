@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 /// `sequences` answer each ask of (op, a, b) in turn; `floats` fill f for an op.
 #[derive(Default)]
 struct Mock {
+    placement: Option<[[f32; 4]; 4]>,
     record: EeUnitsComplexUnitFields,
     source: EeUnitsComplexUnitFields,
     reset_reads: Vec<(usize, bool)>,
@@ -43,6 +44,10 @@ impl Mock {
 }
 
 impl CuHost for Mock {
+    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+        self.placement = Some(*m);
+        self.record(Trace::TPmSetLocation, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
     fn copy_step(&mut self, handles: [u64; 2], step: CopyStep) {
         assert_eq!(handles, [1, 7]);
         self.copies.push((self.log.len(), step));
@@ -202,7 +207,7 @@ fn reset_draws_the_heading_and_clears_every_field() {
         h.edits,
         [
             (0, LifeUpdate::ResetCollections),
-            (h.at(Trace::Other(EE_UNITS_CU_AFFECTING_ITEMS_CLEAR)) + 1, LifeUpdate::ResetMapState),
+            (h.at(Trace::Other(EE_UNITS_CU_AFFECTING_CLEAR)) + 1, LifeUpdate::ResetMapState),
             (
                 h.at(Trace::Read(Query::Class(ClassField::Behavior))),
                 LifeUpdate::ResetRecord(EeUnitsComplexResetIn {
@@ -272,12 +277,15 @@ fn init_offsets_a_large_units_placement() {
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::TileSize)), 50, 0, 3)
         .answer(Trace::UpgradeAreaTemplate, 60, 2, 12)
         .answer(Trace::CreateAreaEffect, 0, 12, 70);
-    init(&mut h, 1, 50, 55, 60, 4);
-    // the placement is copied into the body's own (the host's statement; the mock leaves it zero), offset by
-    // half the footprint less half a tile and set
-    assert!(h.at(Trace::Other(EE_UNITS_CU_TRANSFORMATION_COPY)) < h.at(Trace::Other(EE_UNITS_CU_UNIT_INIT)));
-    let set = h.log.iter().find(|e| e.0 == Trace::TPmSetLocation).unwrap();
-    assert_ne!(set.1, 0);
+    let mut placement = [[0.0; 4]; 4];
+    placement[0][3] = 10.5;
+    placement[1][3] = -7.25;
+    placement[2][3] = 5.0;
+    init(&mut h, 1, 50, placement, 60, 4);
+    assert!(h.at(Trace::UnitInit) < h.at(Trace::TPmSetLocation));
+    let set = h.placement.unwrap();
+    assert_eq!((set[0][3], set[1][3], set[2][3]), (11.5, -6.25, 5.0));
+    assert_eq!((placement[0][3], placement[1][3]), (10.5, -7.25));
     assert!(h.record.mIsCitizen);
     assert!(!h.record.mIsDeletable);
     assert_eq!((h.record.mCargoRoom, h.record.mCollisionRadius), (6, 2.25));
@@ -285,7 +293,7 @@ fn init_offsets_a_large_units_placement() {
     assert!(h.asked(Trace::Other(EE_UNITS_CU_AREA_EFFECTS_ADD), 70, 0));
     assert!(h.asked(Trace::EffectDereference, 70, 0));
     let (reset_at, _) = h.edits.iter().find(|(_, edit)| matches!(edit, LifeUpdate::ResetRecord(_))).unwrap();
-    assert!(h.at(Trace::Other(EE_UNITS_CU_UNIT_INIT)) < *reset_at);
+    assert!(h.at(Trace::UnitInit) < *reset_at);
     assert!(*reset_at < h.at(Trace::Other(EE_UNITS_CU_INIT_COLLIDABLE)));
 }
 
@@ -323,7 +331,7 @@ fn swap_graphic_keeps_the_animation_progress() {
 
     swap_graphic(&mut h, 1, old, new);
     assert!(h.asked(Trace::SetAnimationFrame, 0, 110));
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_NEXT_FRAME), 0, 111));
+    assert!(h.asked(Trace::SetNextFrame, 0, 111));
     assert_eq!(h.record.mTurretAngles, [0.25, 0.0, 0.0]);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (1, 1));
     assert_eq!((h.record.mOrbitals[0].angle, h.record.mOrbitals[0].speed), (1.5, 8.0));
@@ -413,8 +421,8 @@ fn the_fanaticism_colour_pulses_once_a_tick() {
         .answer(Trace::Read(Query::HasCloakTime), 0, 0, 1)
         .answer(Trace::GameTime, 0, 0, 1000)
         .answer(Trace::Read(Query::CloakTime), 0, 0, 1250)
-        .answer(Trace::Other(EE_UNITS_CU_FANATICISM_PERIOD), 0, 0, 500)
-        .answer(Trace::Other(EE_UNITS_CU_FANATICISM_PARAM), 0, 1, bits(1.0));
+        .answer(Trace::FanaticismPeriod, 0, 0, 500)
+        .answer(Trace::FanaticismParam, 0, 1, bits(1.0));
     update_fanaticism_color(&mut h, 1, c);
     // phase 250 of 500: half way
     assert_eq!(c.color, [0.5, 0.0, 0.0]);
@@ -423,7 +431,7 @@ fn the_fanaticism_colour_pulses_once_a_tick() {
     assert_eq!(set.4[0], 0.5);
     // the same tick again: no new reading, the colour set again
     update_fanaticism_color(&mut h, 1, c);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_FANATICISM_PERIOD)), 1);
+    assert_eq!(h.count(Trace::FanaticismPeriod), 1);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SET_COLOR)), 2);
     // run out: the tint cleared
     let mut h = Mock::default()
@@ -441,9 +449,9 @@ fn the_checksum_sums_the_selected_parts_as_longs() {
         .answer(Trace::Read(Query::HitPoints), 0, 0, 10)
         .answer(Trace::Read(Query::TileY), 0, 0, 3)
         .answer(Trace::Read(Query::TileX), 0, 0, 4)
-        .answer(Trace::Other(EE_UNITS_CU_CHECKSUM_LOCATION), 0, 0, bits(-1.0))
+        .answer(Trace::Read(Query::ComplexLocation(0)), 0, 0, bits(-1.0))
         .answer(Trace::Read(Query::HasActiveGroup), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_CHECKSUM), 0, 3, 100);
+        .answer(Trace::UnitChecksum, 0, 3, 100);
     let x = i64::from((-1.0f32).to_bits() as i32);
     assert_eq!(get_checksum(&mut h, 1, 3), (100 + 17 + 1 + x) as i32 as i64);
     // the goals and effects only with their flags

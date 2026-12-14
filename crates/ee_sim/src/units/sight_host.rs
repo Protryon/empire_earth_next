@@ -63,13 +63,7 @@ impl SightHost for Game<'_> {
                 is_built: u8::from(view.is_built()),
                 land_building: u8::from({
                     let cat = class.category();
-                    cat < 256
-                        && matches!(
-                            crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES
-                                [crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING]
-                                [cat as usize],
-                            1 | 3
-                        )
+                    crate::units::cls_dispatch::is_land_building(cat as usize)
                 }),
                 tile_size: class.tile_size() as i32,
                 wonder_bonus,

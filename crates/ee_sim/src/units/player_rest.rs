@@ -862,21 +862,11 @@ pub mod game {
         }
         fn remove_from_tile(&mut self, unit: u64) {
             let class = rec::unit_class_handle(unit);
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_REMOVE_FROM_TILE,
-                (class, 0),
-                (unit, 0, 0),
-                None,
-            );
+            crate::units::uck_dispatch::game::tile_membership(class, unit, false);
         }
         fn remove_from_region(&mut self, unit: u64) {
             let class = rec::unit_class_handle(unit);
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_REMOVE_FROM_REGION,
-                (class, 0),
-                (unit, 0, 0),
-                None,
-            );
+            crate::units::uck_dispatch::game::region_membership(class, unit, false);
         }
         fn remove_influence(&mut self, unit: u64) {
             crate::units::host_fwd::update_influence(unit, None);

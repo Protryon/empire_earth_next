@@ -155,8 +155,6 @@ pub mod player_roster;
 pub mod player_save;
 #[cfg(not(test))]
 pub mod player_save_members;
-pub mod player_split;
-pub mod player_split_more;
 pub mod player_stats;
 pub mod player_tick;
 pub mod player_units;
@@ -227,7 +225,6 @@ pub mod ucp_people;
 pub mod ucs_impact;
 pub mod ucs_shots;
 pub mod ucx_transports;
-mod ucx_view;
 pub mod uh_body;
 pub mod unit_bulk;
 pub mod unit_calls;

@@ -14,36 +14,10 @@ use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
 // ---- the statements (from 200; `a` an object, `b`, `c` values)
 
-/// `mPlayer->RefundTechnology(node a, GetUnitClass()->mUnitType, 1.0f)`
-pub const EE_UNITS_CU_REFUND_ONE: i32 = 211;
-
-/// off-map info `a`'s `mReason = b`
-pub const EE_UNITS_CU_SET_OFF_MAP_REASON: i32 = 235;
-
-/// complex unit `a`'s `Kill(0, 0, 0)`
-pub const EE_UNITS_CU_KILL_UNIT: i32 = 247;
-
 /// complex unit `a`'s `mPlayer->mSavedGroups.Reset(b, 1)`
 pub const EE_UNITS_CU_UNIT_STATS_RESET: i32 = 254;
 /// complex unit `a`'s `mPlayer->mSavedGroups.Lower(b, 1)`
 pub const EE_UNITS_CU_UNIT_STATS_LOWER: i32 = 255;
-
-/// complex unit `a`'s `mContainer->Dereference()`
-pub const EE_UNITS_CU_UNIT_CONTAINER_DEREFERENCE: i32 = 258;
-
-/// complex unit `a`'s `mPlanetID = EEGetLandContinentOf(a)`
-pub const EE_UNITS_CU_UNIT_SET_PLANET: i32 = 264;
-
-/// the transport class's `mUnloadRange` (its bits)
-pub const EE_UNITS_CU_TRANSPORT_UNLOAD_RANGE: i32 = 276;
-
-/// `gUnitSetManager.GetSet(99)->Contains(GetUnitClass()->GetUnitType())`
-pub const EE_UNITS_CU_SET99_HAS_TYPE: i32 = 282;
-/// the transport class's `mDomains`
-pub const EE_UNITS_CU_TRANSPORT_DOMAINS: i32 = 283;
-
-/// the index of unit `a` in `mCitizenBuildQueue` (`std::find`; -1: none)
-pub const EE_UNITS_CU_BUILD_QUEUE_FIND: i32 = 291;
 
 /// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
 const TECH_NONE: i64 = 100000;
@@ -77,14 +51,6 @@ pub struct Placement {
 pub trait CuCargoHost: CuHost {
     /// `ee_units_uu_find_placement(&origin, p.unit, 0, p.x, p.y, p.size, p.rings, ..., m, 0)`
     fn find_placement(&mut self, p: &Placement, m: &mut [[f32; 4]; 4]) -> bool;
-}
-
-fn s<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64) -> i64 {
-    h.cu(op, unit, 0, 0, 0, &mut [0.0; 4])
-}
-
-fn sa<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64) -> i64 {
-    h.cu(op, unit, a, 0, 0, &mut [0.0; 4])
 }
 
 fn sab<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64) -> i64 {
@@ -135,7 +101,6 @@ fn release_node<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
 /// `UpdateJITManufacturing()`: the current research and the whole build queue released and refunded (the queue
 /// from the back).
 pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    use crate::units::cu_body::*;
     let mut changed = false;
     let node = h.current_node(unit);
     if node != 0 && release_node(h, unit, node) {
@@ -147,7 +112,7 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         if node != 0 && release_node(h, unit, node) {
             changed = true;
         }
-        sab(h, EE_UNITS_CU_REFUND_TECHNOLOGY, unit, node, i64::from(1.0f32.to_bits()));
+        h.refund_technology(unit, node, 1.0);
         h.write_record(unit, Change::Field(Field::PopQueue));
     }
     if changed && !h.shutting_down(unit) {
@@ -174,13 +139,12 @@ pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         h.set_node_allowed(unit, node, true);
         release_queued_hero(h, unit, node);
         let node = h.research_node(unit, technology);
-        sa(h, EE_UNITS_CU_REFUND_ONE, unit, node);
+        h.refund_technology(unit, node, 1.0);
     }
 }
 
 /// `ToggleJITManufacturing()`: the current research cancelled and refunded.
 pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    use crate::units::cu_body::*;
     let current = h.read_record(unit, Query::Research);
     if current == TECH_NONE {
         return;
@@ -188,7 +152,7 @@ pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let node = h.current_node(unit);
     h.set_node_allowed(unit, node, true);
     release_queued_hero(h, unit, node);
-    sab(h, EE_UNITS_CU_REFUND_TECHNOLOGY, unit, node, i64::from(1.0f32.to_bits()));
+    h.refund_technology(unit, node, 1.0);
     h.play_effect(unit, 100000);
     h.write_record(unit, Change::Field(Field::ProductionTime(0)));
 }
@@ -214,7 +178,7 @@ pub fn remove_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64
                 retained = true;
                 release_queued_hero(h, unit, node);
                 let node = h.research_node(unit, entry.0);
-                sa(h, EE_UNITS_CU_REFUND_ONE, unit, node);
+                h.refund_technology(unit, node, 1.0);
             }
         }
         h.write_record(unit, Change::Field(Field::ClearQueue));
@@ -333,9 +297,9 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
         if h.is_transport(unit) {
             let reason =
                 if h.read_record(unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_FORTRESS { 1 } else { 6 };
-            sab(h, EE_UNITS_CU_SET_OFF_MAP_REASON, unit, info, reason);
+            h.set_off_map_reason(info, reason);
         } else if h.read_record(unit, Query::Class(ClassField::UnitType)) == UNIT_TYPE_AIRPORT {
-            sab(h, EE_UNITS_CU_SET_OFF_MAP_REASON, unit, info, 5);
+            h.set_off_map_reason(info, 5);
         }
     }
     h.cargo_added(unit, cargo, arg3);
@@ -358,9 +322,9 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bo
     h.take_off_map(unit, cargo);
     let info = h.off_map_info(unit, cargo) as u64;
     if info != 0 {
-        sab(h, EE_UNITS_CU_SET_OFF_MAP_REASON, unit, info, 7);
+        h.set_off_map_reason(info, 7);
     }
-    sa(h, EE_UNITS_CU_KILL_UNIT, unit, cargo);
+    h.kill_unit(cargo);
     let series = h.unit_dead_statistic(unit, cargo);
     if series != 0 {
         h.lower_statistics(unit, series);
@@ -402,7 +366,7 @@ pub fn kill_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     while h.read_record(unit, Query::CargoCount) != 0 {
         let last = h.read_record(unit, Query::CargoCount) - 1;
         let cargo = h.read_record(unit, Query::Cargo(last as u32 as usize)) as u64;
-        sa(h, EE_UNITS_CU_KILL_UNIT, unit, cargo);
+        h.kill_unit(cargo);
         if h.read_peer(unit, cargo, Query::PreviousPart) != 0 || h.shutting_down(unit) {
             continue;
         }
@@ -437,7 +401,7 @@ pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
     h.write_record(unit, Change::Field(Field::CargoRoom(room.wrapping_add(weight))));
     notice_if_selected(h, unit, 0);
     h.dereference(unit, found);
-    sa(h, EE_UNITS_CU_UNIT_CONTAINER_DEREFERENCE, unit, found);
+    h.unit_container_dereference(found);
     h.write_peer(unit, found, Change::Link(Link::Container, 0));
 }
 
@@ -456,7 +420,7 @@ pub fn replace_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u6
     )));
     h.write_record(unit, Change::Field(Field::CargoRoom(room)));
     h.dereference(unit, found);
-    sa(h, EE_UNITS_CU_UNIT_CONTAINER_DEREFERENCE, unit, found);
+    h.unit_container_dereference(found);
     h.write_peer(unit, found, Change::Link(Link::Container, 0));
     h.write_record(unit, Change::Link(Link::CargoAt(index as usize), new));
     let room = room.wrapping_sub(cost);
@@ -476,7 +440,7 @@ fn citizen(category: i64) -> bool {
 /// `if (c->mContainer) c->mContainer->Dereference(); c->mContainer = NULL;`
 fn drop_container<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
     if h.read_peer(unit, cargo, Query::Container) != 0 {
-        sa(h, EE_UNITS_CU_UNIT_CONTAINER_DEREFERENCE, unit, cargo);
+        h.unit_container_dereference(cargo);
     }
     h.write_peer(unit, cargo, Change::Link(Link::Container, 0));
 }
@@ -490,7 +454,8 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
         h.cargo_unloaded(unit, cargo);
         h.set_unit_transformation(unit, cargo, location);
         if h.read_peer(unit, cargo, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
-            sa(h, EE_UNITS_CU_UNIT_SET_PLANET, unit, cargo);
+            let continent = h.land_continent(cargo);
+            h.edit_unit(cargo, crate::units::uc_body::UnitEdit::Planet(continent));
             if !h.is_air_base(unit) {
                 // a copy of the location at cruise altitude (units round 14: was EECuSetTransformationAtZ)
                 let mut t = *location;
@@ -555,8 +520,7 @@ fn transport_class<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
 
 /// The rings of an unload search: the transport class's unload range, else the stats' range (`UMFloatToLong`).
 fn unload_rings<H: CuHost + ?Sized>(h: &mut H, unit: u64, transport: bool) -> i32 {
-    let range =
-        if transport { sa(h, EE_UNITS_CU_TRANSPORT_UNLOAD_RANGE, unit, 0) } else { h.read_record(unit, Query::Range) };
+    let range = if transport { h.transport_unload_range(unit) } else { h.read_record(unit, Query::Range) };
     ee_base::math::um::lrintf(float(range))
 }
 
@@ -618,14 +582,14 @@ pub fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u6
         return true;
     }
     let rings = unload_rings(h, unit, transport);
-    let linked = transport && (s(h, EE_UNITS_CU_TRANSPORT_DOMAINS, unit) >> 2) & 1 != 0;
+    let linked = transport && (h.transport_domains(unit) >> 2) & 1 != 0;
     let p = Placement {
         unit: cargo,
         x: h.read_record(unit, Query::TileX) as u32,
         y: h.read_record(unit, Query::TileY) as u32,
         size: h.read_record(unit, Query::Class(ClassField::TileSize)) as i32,
         rings,
-        corners: s(h, EE_UNITS_CU_SET99_HAS_TYPE, unit) != 0,
+        corners: h.read_record(unit, Query::InUnitSet(99)) != 0,
         include_center: true,
         face_point: false,
         linked,
@@ -649,7 +613,7 @@ pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     h.clear_goals(unit);
     h.start_action(unit, ACTION_IDLE);
     h.action_changed(unit);
-    let at = sa(h, EE_UNITS_CU_BUILD_QUEUE_FIND, unit, target);
+    let at = h.read_record(unit, Query::BuildQueueIndex(target));
     if at < 0 {
         h.reference_other(unit, target);
     } else {
@@ -661,7 +625,7 @@ pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
 
 /// `AddBuildTarget(target)`: `target` appended to the build queue unless queued.
 pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    if sa(h, EE_UNITS_CU_BUILD_QUEUE_FIND, unit, target) < 0 {
+    if h.read_record(unit, Query::BuildQueueIndex(target)) < 0 {
         h.reference_other(unit, target);
         h.write_record(unit, Change::Link(Link::AppendTarget, target));
     }

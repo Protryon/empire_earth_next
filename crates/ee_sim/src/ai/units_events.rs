@@ -11,9 +11,8 @@ pub(super) const NO_TILE: i64 = -10000;
 
 /// `EEUnitClass::IsBuilding`: the class body table's answer for its category.
 pub(super) fn is_building(c: &ClassView<'_>) -> bool {
-    use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_BUILDING, EE_UNIT_CLASS_BODIES};
     let k = c.category();
-    k < 256 && EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_BUILDING][k as usize] == 1
+    crate::units::cls_dispatch::is_building(k as usize)
 }
 
 pub(super) enum Notice {

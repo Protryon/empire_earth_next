@@ -18,9 +18,6 @@ use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnit
 /// `mPhysicalModel.SetLocation(a->mPhysicalModel.GetLocation())`
 pub const EE_UNITS_CU_COPY_LOCATION: i32 = 504;
 
-/// set `a`'s `Contains(unit b's GetUnitClass()->GetUnitType())`
-pub const EE_UNITS_CU_SET_CONTAINS_UNIT: i32 = 535;
-
 /// `EETakeOverLoad(this, a)`
 pub const EE_UNITS_CU_TAKE_OVER_LOAD: i32 = 542;
 
@@ -60,19 +57,9 @@ pub const EE_UNITS_CU_SET_GOAL: i32 = 650;
 
 // UpdateFanaticismColor's
 
-/// the fanaticism effect's (`EEGraphicEffect::Get(kGraphicEffectFanaticismEffect)`) `mIntParam1`
-pub const EE_UNITS_CU_FANATICISM_PERIOD: i32 = 660;
-/// the fanaticism effect's `mParam<b>` (b 1..6; its bits)
-pub const EE_UNITS_CU_FANATICISM_PARAM: i32 = 661;
-
 /// `SetColor(GEColor(f[0], f[1], f[2]))` (the function static `sColor`'s copy)
 pub const EE_UNITS_CU_SET_COLOR: i32 = 662;
 // GetChecksum's
-
-/// `mComplexUnit->mCommand ? mComplexUnit->mCommand->mType : 0`
-pub const EE_UNITS_CU_COMMAND_OR_ZERO: i32 = 665;
-/// `mComplexUnit`'s location's x, y or z (b 0, 1, 2; its bits)
-pub const EE_UNITS_CU_CHECKSUM_LOCATION: i32 = 666;
 
 /// goal `mGoalQueues[b].mGoals[c]`'s `GetOutOfSynchChecksum()`
 pub const EE_UNITS_CU_GOAL_CHECKSUM: i32 = 668;
@@ -82,20 +69,14 @@ pub const EE_UNITS_CU_AFFECTING_CHECKSUM: i32 = 670;
 
 /// `mAreaEffects.mItems[b]->Checksum()`
 pub const EE_UNITS_CU_AREA_EFFECT_CHECKSUM: i32 = 672;
-/// `EEUnit::GetChecksum(b)`
-pub const EE_UNITS_CU_UNIT_CHECKSUM: i32 = 673;
+
 // Init's
-/// `EEUnit::Init(class a, player b)`
-pub const EE_UNITS_CU_UNIT_INIT: i32 = 674;
+
 /// `mIsCollidable =` class `a`'s collidable rule (collidable, not air unless it flies over, not a projectile or a
 /// waypoint)
 pub const EE_UNITS_CU_INIT_COLLIDABLE: i32 = 675;
 /// `mCanBeHidden =` class `a`'s hiding rule
 pub const EE_UNITS_CU_INIT_CAN_BE_HIDDEN: i32 = 676;
-
-/// `*(GETransformation*)b = *(const GETransformation*)a` (a copy into the body's own; answered in Rust:
-/// cu_view.rs)
-pub const EE_UNITS_CU_TRANSFORMATION_COPY: i32 = 681;
 
 /// `mAreaEffects.Add(effect a)`
 pub const EE_UNITS_CU_AREA_EFFECTS_ADD: i32 = 689;
@@ -326,8 +307,8 @@ pub fn copy_from<H: CuHost + ?Sized>(
         other_reload_time: src.reload_time,
         reload_time: dst.reload_time,
         copy_cloakable: camouflage != 0
-            && s.qab(EE_UNITS_CU_SET_CONTAINS_UNIT, camouflage, other as i64) != 0
-            && s.qab(EE_UNITS_CU_SET_CONTAINS_UNIT, camouflage, unit as i64) != 0,
+            && s.h.read_peer(s.unit, other, Query::SetHasType(camouflage)) != 0
+            && s.h.read_record(unit, Query::SetHasType(camouflage)) != 0,
     };
     s.h.copy_step(pair, CopyStep::Scaled(input));
     s.h.update_camouflage_command(s.unit);
@@ -394,12 +375,7 @@ fn default_behavior<H: CuHost + ?Sized>(s: &mut S<'_, H>) {
 pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_heading: bool) {
     let s = &mut S { h, unit };
     s.h.update_life(unit, LifeUpdate::ResetCollections);
-    for op in [
-        EE_UNITS_CU_AREA_EFFECTS_CLEAR,
-        EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR,
-        EE_UNITS_CU_AFFECTING_CLEAR,
-        EE_UNITS_CU_AFFECTING_ITEMS_CLEAR,
-    ] {
+    for op in [EE_UNITS_CU_AREA_EFFECTS_CLEAR, EE_UNITS_CU_AFFECTING_CLEAR] {
         s.q(op);
     }
     s.h.update_life(unit, LifeUpdate::ResetMapState);
@@ -428,14 +404,19 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
 }
 
 /// `Init(class, placement, player, goal_queues)`: a new unit from its class (collision, hiding, tile, scale, area
-/// effects); `placement` the caller's transformation (read through the host).
-pub fn init<H: CuHost + ?Sized>(h: &mut H, unit: u64, class: u64, placement: u64, player: u64, goal_queues: i64) {
+/// effects); `placement` the caller's transformation.
+pub fn init<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    class: u64,
+    placement: [[f32; 4]; 4],
+    player: u64,
+    goal_queues: i64,
+) {
     let s = &mut S { h, unit };
-    // the original's copy of the placement (units round 14: the body's, was a C++ scratch static)
-    let mut t = [[0.0f32; 4]; 4];
-    s.qab(EE_UNITS_CU_TRANSFORMATION_COPY, placement, t.as_mut_ptr() as usize as i64);
+    let mut t = placement;
     let (x, y) = (t[0][3], t[1][3]);
-    s.qab(EE_UNITS_CU_UNIT_INIT, class, player as i64);
+    s.h.unit_init(s.unit, (class, player as i64));
     reset(s.h, unit, goal_queues, true);
     s.qa(EE_UNITS_CU_INIT_COLLIDABLE, class);
     s.qa(EE_UNITS_CU_INIT_CAN_BE_HIDDEN, class);
@@ -499,7 +480,7 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
     if frame > s.h.graphic_last_frame(new, state) as u32 {
         frame = s.h.graphic_start_frame(new, state) as u32;
     }
-    s.qb(EE_UNITS_CU_SET_NEXT_FRAME, i64::from(frame));
+    s.h.edit_unit(s.unit, crate::units::uc_body::UnitEdit::NextFrame(frame as i32));
     // Read the complete replacement before borrowing the unit to apply its old angles.
     let GraphicComponents { turrets: count, orbitals, wheels } = s.h.graphic_components(new);
     let old_count = if count == 0 { 0 } else { s.h.graphic_num_parts(s.unit, old) as u32 as usize };
@@ -670,10 +651,10 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
     let mut c = load();
     let changed = now != c.time;
     if changed {
-        let period = s.q(EE_UNITS_CU_FANATICISM_PERIOD) as i32;
+        let period = s.h.fanaticism_period() as i32;
         let mut p = [0.0f32; 6];
         for (k, v) in p.iter_mut().enumerate() {
-            *v = f32::from_bits(s.qb(EE_UNITS_CU_FANATICISM_PARAM, k as i64 + 1) as u32);
+            *v = s.h.fanaticism_param(k as i64 + 1);
         }
         c.cloaked = [p[0], p[1], p[2]];
         c.base = [p[3], p[4], p[5]];
@@ -710,12 +691,12 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
     }
     if flags & 2 != 0 {
         add(&mut sum, s.h.read_record(s.unit, Query::TimesUpdated));
-        let x = s.qb(EE_UNITS_CU_CHECKSUM_LOCATION, 0) as u32 as i32;
+        let x = s.h.read_record(s.unit, Query::ComplexLocation(0)) as u32 as i32;
         let group = s.h.read_record(s.unit, Query::HasActiveGroup) as i32;
-        let command = s.q(EE_UNITS_CU_COMMAND_OR_ZERO) as i32;
+        let command = s.h.read_record(s.unit, Query::ComplexCommand) as i32;
         sum = sum.wrapping_add(group.wrapping_add(command).wrapping_add(x as i32));
-        add(&mut sum, i64::from(s.qb(EE_UNITS_CU_CHECKSUM_LOCATION, 1) as u32 as i32));
-        add(&mut sum, i64::from(s.qb(EE_UNITS_CU_CHECKSUM_LOCATION, 2) as u32 as i32));
+        add(&mut sum, i64::from(s.h.read_record(s.unit, Query::ComplexLocation(1)) as u32 as i32));
+        add(&mut sum, i64::from(s.h.read_record(s.unit, Query::ComplexLocation(2)) as u32 as i32));
         add(&mut sum, i64::from(s.h.read_record(s.unit, Query::Height) as u32 as i32));
     }
     if flags & 0x20 != 0 {
@@ -740,7 +721,7 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
             k += 1;
         }
     }
-    (s.qb(EE_UNITS_CU_UNIT_CHECKSUM, i64::from(flags)) as i32).wrapping_add(sum) as i64
+    (s.h.unit_checksum(i64::from(flags)) as i32).wrapping_add(sum) as i64
 }
 
 /// Skip the world color read entirely when a unit is not pulsing.
@@ -899,11 +880,6 @@ fn copy_part_angles(dst: &mut EeUnitsComplexUnitFields, src: &EeUnitsComplexUnit
 pub(crate) mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
-
-    /// `EEComplexUnit::Init(class, placement, player, goal_queues)` on `unit`.
-    pub fn ee_units_cu_init(unit: u64, args: (u64, u64, u64, u32)) {
-        init(&mut Game::default(), unit, args.0, args.1, args.2, i64::from(args.3));
-    }
 
     /// `EEComplexUnit::StepAside(player, class, x, y, force)` on `unit`.
     pub fn ee_units_cu_step_aside(unit: u64, actors: (u64, u64), tile: (i64, i64), force: bool) -> bool {

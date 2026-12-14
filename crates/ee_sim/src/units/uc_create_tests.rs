@@ -3,60 +3,50 @@ use crate::units::uc_mock::Mock;
 
 #[test]
 fn a_simple_unit_is_created_on_its_tile_and_queued() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_SIMPLE_CREATE, 70);
+    let mut h = Mock::default().allocating(70);
     let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 0.0);
     assert_eq!(made, 70);
     assert_eq!(h.creation_reads, [(0, 1)]);
+    assert_eq!(h.allocations, [(1, 50, Placement::Tile([3, 4]))]);
     assert_eq!(
-        h.ops(),
+        h.notices,
         [
-            EE_UNITS_UC_SIMPLE_CREATE,
-            EE_UNITS_UC_SIMPLE_UNIT_CREATED,
-            EE_UNITS_UC_PENDING_PUSH,
-            EE_UNITS_UC_REFERENCE,
-            EE_UNITS_UC_NUM_UNITS_INC,
-            EE_UNITS_UC_DEREFERENCE,
+            CreationEvent::SimpleCreated(70),
+            CreationEvent::Pending { player: 50, unit: 70 },
+            CreationEvent::Count,
+            CreationEvent::Release(70)
         ]
     );
-    assert_eq!(h.args(EE_UNITS_UC_SIMPLE_CREATE), [(50, 3, 4)]);
-    assert_eq!(h.args(EE_UNITS_UC_PENDING_PUSH), [(50, 70, 0)]);
 }
 
 #[test]
 fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
-    let mut h = Mock::default()
-        .complex(1)
-        .pitch()
-        .float(EE_UNITS_UC_GROUND_POINT, [3.5, 4.5, 2.0, 0.0])
-        .float(EE_UNITS_UC_GROUND_LOCATION, [3.5, 4.5, 2.25, 0.0])
-        .float(EE_UNITS_UC_LEVEL_GROUND, [2.5, 0.0, 0.0, 0.0])
-        .answer(EE_UNITS_UC_COMPLEX_CREATE, 80);
+    let mut h = Mock::default().complex(1).pitch().allocating(80);
+    h.grounded = Some([3.5, 4.5, 2.25]);
+    h.projected = Some([3.5, 4.5, 2.]);
+    h.leveled = Some(2.5);
     let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 1.0);
     assert_eq!(made, 80);
     assert!(h.has(EE_UNITS_UC_TERRAIN_PITCH));
     assert!(!h.has(EE_UNITS_UC_TERRAIN_ROLL));
-    assert_eq!(h.floats_of(EE_UNITS_UC_LEVEL_GROUND)[0][0], 2.25);
-    assert!(h.at(EE_UNITS_UC_LEVEL_GROUND) < h.at(EE_UNITS_UC_COMPLEX_CREATE));
-    assert!(h.at(EE_UNITS_UC_COMPLEX_CREATE) < h.at(EE_UNITS_UC_UNIT_CREATED));
+    assert_eq!(h.levels, [2.25]);
+    let Placement::Complex { matrix, .. } = h.allocations[0].2 else { panic!() };
+    assert_eq!(matrix[2][3], 2.5);
+    assert_eq!(h.notices[0], CreationEvent::ComplexCreated(80));
 }
 
 #[test]
 fn base_create_unit_faces_pi_and_lists_the_shot() {
-    let mut h = Mock::default()
-        .complex(1)
-        .answer(EE_UNITS_UC_COMPLEX_CREATE, 80)
-        .unit_type(UNIT_TYPE_AIRPORT)
-        .answer(EE_UNITS_UC_ATTACHED_EFFECT, 5)
-        .domains(1);
+    let mut h = Mock::default().complex(1).allocating(80).unit_type(UNIT_TYPE_AIRPORT).domains(1);
+    h.creation.attached_effect = 5;
     let made = base_create_unit(&mut h, 1, 3, 4, 2, false, 0);
     assert_eq!(made, 80);
-    assert_eq!(h.floats_of(EE_UNITS_UC_GROUND_POINT)[0][..2], [3.5, 4.5]);
+    assert_eq!(h.projections[0][..2], [3.5, 4.5]);
     assert_eq!(h.orientation(80).yaw, YAW_PI);
-    assert!(h.has(EE_UNITS_UC_SET_PLANET));
-    assert_eq!(h.args(EE_UNITS_UC_CREATE_RUNWAYS), [(80, 0, 0)]);
-    assert_eq!(h.args(EE_UNITS_UC_ATTACHED_EFFECT_ON), [(80, 0, 0)]);
-    let tail = &h.ops()[h.at(EE_UNITS_UC_NUM_UNITS_INC)..];
-    assert_eq!(tail, [EE_UNITS_UC_NUM_UNITS_INC, EE_UNITS_UC_INSERT_UNLISTED, EE_UNITS_UC_DEREFERENCE]);
+    assert_eq!(h.planet_units, [80]);
+    assert!(h.notices.contains(&CreationEvent::Runways { unit: 80, player: 0, foundation: false }));
+    assert!(h.notices.contains(&CreationEvent::Attach { unit: 80, effect: 5, keep: false }));
+    assert!(h.notices.ends_with(&[CreationEvent::Count, CreationEvent::Unlisted(80), CreationEvent::Release(80)]));
 }
 
 #[test]
@@ -64,13 +54,14 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
     let mut m = GeTransformation::IDENTITY.m;
     m[0][3] = -0.5;
     m[1][3] = 7.25;
-    let mut h = Mock::default().complex(0).answer(EE_UNITS_UC_SIMPLE_CREATE, 70);
+    let mut h = Mock::default().complex(0).allocating(70);
     base_create_unit_at(&mut h, 1, m, 2, true, 0);
-    assert_eq!(h.args(EE_UNITS_UC_SIMPLE_CREATE)[0].1, -1);
-    assert_eq!(h.args(EE_UNITS_UC_SIMPLE_CREATE)[0].2, 7);
-    assert!(!h.has(EE_UNITS_UC_LOAD_CLASS_MEDIA_OF));
-    assert_eq!(h.args(EE_UNITS_UC_UNIT_LOAD_MEDIA), [(70, 1, 0)]);
-    assert!(!h.has(EE_UNITS_UC_INSERT_UNLISTED));
+    assert_eq!(h.allocations[0].2, Placement::Tile([-1, 7]));
+    assert!(!h
+        .notices
+        .iter()
+        .any(|e| matches!(e, CreationEvent::ClassMedia { buttons: false, .. } | CreationEvent::Unlisted(_))));
+    assert!(h.notices.contains(&CreationEvent::UnitMedia { unit: 70, foundation: true }));
 }
 
 #[test]
@@ -112,7 +103,9 @@ fn a_wall_farm_turns_its_pieces() {
 
 #[test]
 fn remains_rise_to_a_minimum_height() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_REMAINS_CLASS, 40).answer(EE_UNITS_UC_IS_HUMAN, 1);
+    let mut h = Mock::default();
+    h.remains = 40;
+    h.human = true;
     h.placement = true;
     create_remains_unit(&mut h, 1, 2);
     assert_eq!(h.placements[0].flags, [false, false, false, false]);
@@ -126,15 +119,15 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
         .answer(EE_UNITS_UC_PROJECTILE_CLASS, 30)
         .with_tile(1)
         .answer(EE_UNITS_UC_CREATE_UNIT_BY, 90)
-        .with_complex(91)
-        .answer(EE_UNITS_UC_NEW_ATTACK_UNIT, 92)
-        .answer(EE_UNITS_UC_CREATION_EFFECT, 1);
+        .with_complex(91);
+    h.attack_goal = 92;
+    h.creation.creation_effect = 1;
     launch_shot(&mut h, 1, 2, 60, [5.0, 6.0, 0.0], 0);
     assert!(h.has(EE_UNITS_UC_CHAIN_CAPTURE));
     assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLS);
-    assert!(h.has(EE_UNITS_UC_WORLD_CREATION_EFFECT_ON));
+    assert!(h.notices.contains(&CreationEvent::Attach { unit: 90, effect: 1, keep: false }));
     assert_eq!(h.args(EE_UNITS_UC_SET_GOAL), [(91, 92, 0)]);
-    assert!(h.has(EE_UNITS_UC_GET_VELOCITY));
+    assert!(h.edits.iter().any(|(_, _, e)| matches!(e, UnitEdit::Velocity(2.5))));
     assert!(h.edits.iter().any(|&(pos, target, edit)| pos <= h.at(EE_UNITS_UC_LAUNCH_PROJECTILE)
         && target == 91
         && matches!(edit, UnitEdit::Height(_))));
@@ -144,7 +137,8 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
 
 #[test]
 fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CLASS_OF, 33).with_complex(77);
+    let mut h = Mock::default().with_complex(77);
+    h.class_by_unit.insert(77, 33);
     launch_shot(&mut h, 1, 2, 0, [5.0, 6.0, 0.0], 77);
     assert!(h.has(EE_UNITS_UC_CLOSEST_TILE));
     assert!(!h.has(EE_UNITS_UC_CREATE_UNIT_BY));
@@ -154,42 +148,43 @@ fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
 
 #[test]
 fn without_a_turret_part_the_turret_launch_is_a_plain_shot() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_FIND_TURRET_PART, -1).with_tile(1);
+    let mut h = Mock::default().with_tile(1);
     launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0]);
-    assert!(h.has(EE_UNITS_UC_TAG_LIST));
+    assert_eq!(h.tag_reads, [2]);
     assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLS);
 }
 
 #[test]
 fn the_turret_launch_fires_from_the_part() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_FIND_TURRET_PART, 2).answer(EE_UNITS_UC_CREATE_AT_BY, 90);
+    let mut h = Mock::default().answer(EE_UNITS_UC_CREATE_AT_BY, 90);
+    h.turret = Some(2);
     launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0]);
     assert_eq!(h.args(EE_UNITS_UC_TURRET_ANGLE), [(0, 2, 0)]);
     assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLT);
-    assert!(h.has(EE_UNITS_UC_CREATION_EFFECT));
-    assert!(h.has(EE_UNITS_UC_VELOCITY_FIELD));
+    assert!(h.notices.is_empty());
+    assert!(h.edits.iter().any(|(_, _, e)| matches!(e, UnitEdit::Velocity(2.5))));
 }
 
 #[test]
 fn a_dying_unit_spawns_plays_and_stops() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_DEATH_CLASS, 5)
-        .answer(EE_UNITS_UC_UNIT_TILE, 6)
-        .answer(EE_UNITS_UC_DEATH_SOUND, 7)
-        .float(EE_UNITS_UC_SOUND_PARAMETERS, [0.5, 0.25, 1.0, 0.0]);
+    let mut h = Mock::default().float(EE_UNITS_UC_SOUND_PARAMETERS, [0.5, 0.25, 1.0, 0.0]);
+    h.death_audio = 7;
+    h.creation.death_effect = 8;
     unit_died(&mut h, 1, 2);
-    assert!(h.has(EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT));
-    assert_eq!(h.floats_of(EE_UNITS_UC_PLAY_SOUND)[0][..3], [0.5, 0.25, 1.0]);
+    assert_eq!(h.death_calls, [(1, 2)]);
+    assert!(h.notices.contains(&CreationEvent::Attach { unit: 2, effect: 8, keep: false }));
+    assert_eq!(h.sounds_played, [(7, [0.5, 0.25, 1.])]);
     assert_eq!(h.args(EE_UNITS_UC_SET_ANIMATION), [(0, 4, 0)]);
     assert_eq!(*h.ops().last().unwrap(), EE_UNITS_UC_DROP_PATH);
 }
 
 #[test]
 fn an_icbm_dies_silently() {
-    let mut h =
-        Mock::default().answer(EE_UNITS_UC_PRODUCER_TYPE, UNIT_TYPE_CP_ICBM).answer(EE_UNITS_UC_UNIT_IS_WALL, 1);
+    let mut h = Mock::default().unit_type(UNIT_TYPE_CP_ICBM).answer(EE_UNITS_UC_UNIT_IS_WALL, 1);
+    h.death_audio = 7;
+    h.creation.death_effect = 8;
     unit_died(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UC_DEATH_SOUND));
+    assert!(h.sounds_played.is_empty() && h.notices.is_empty());
     assert!(!h.has(EE_UNITS_UC_SET_ANIMATION));
 }
 
@@ -198,18 +193,19 @@ fn a_safe_location_is_sought_by_computer_players_only() {
     let mut h = Mock { escape: Some([1.0, 2.0]), ..Default::default() };
     find_safe_location(&mut h, 1, 2);
     assert_eq!(h.ops(), [EE_UNITS_UC_COMPUTER_PLAYER]);
-    let mut h = Mock::default().answer(EE_UNITS_UC_COMPUTER_PLAYER, 9).answer(EE_UNITS_UC_NEW_LOCATION_2D, 44);
+    let mut h = Mock::default().answer(EE_UNITS_UC_COMPUTER_PLAYER, 9);
+    h.new_goal_2d = 44;
     h.escape = Some([1.0, 2.0]);
     find_safe_location(&mut h, 1, 2);
-    assert_eq!(h.args(EE_UNITS_UC_START_ACTION_SELF), [(0, ACTION_PREPARE_TO_MOVE, 0)]);
+    assert_eq!(h.start_actions[0].1, ACTION_PREPARE_TO_MOVE);
     assert_eq!(h.args(EE_UNITS_UC_SET_GOAL_SELF), [(44, 0, 0)]);
 }
 
 #[test]
 fn a_goalless_unit_walks_to_its_tile_centre() {
-    let mut h = Mock::default().with_coords(4, 5).float(EE_UNITS_UC_TILE_HEIGHT, [1.5, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default().with_coords(4, 5).at_height(1.5);
     move_to_tile_centre(&mut h, 1, 2);
-    assert_eq!(h.floats_of(EE_UNITS_UC_NEW_LOCATION)[0][..3], [4.5, 5.5, 1.5]);
+    assert_eq!(h.locations_3d[0], [4.5, 5.5, 1.5]);
 }
 
 #[test]
@@ -217,7 +213,7 @@ fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
     let mut h = Mock::default()
         .with_goal(3)
         .with_coords(4, 5)
-        .float(EE_UNITS_UC_LOCATION, [4.5, 4.0, 0.0, 0.0])
+        .with_physical([4.5, 4.0, 0.0])
         .float(EE_UNITS_UC_WORLD_FLOAT, [0.25, 0.0, 0.0, 0.0]);
     move_to_tile_centre(&mut h, 1, 2);
     assert_eq!(h.orientation(2).yaw, 0.0);
@@ -228,7 +224,9 @@ fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
 fn a_created_unit_is_set_up_in_order() {
     let mut h = Mock::default();
     base_unit_created(&mut h, 1, 2);
-    assert_eq!(h.ops(), [EE_UNITS_UC_SET_FULL_HIT_POINTS, EE_UNITS_UC_START_ACTION, EE_UNITS_UC_CLASS_ACTION_CHANGED]);
+    assert_eq!(h.ops(), [EE_UNITS_UC_SET_FULL_HIT_POINTS]);
+    assert_eq!(h.class_actions, [(1, 2, 1, 4)]);
+    assert_eq!(h.start_actions[0].1, ACTION_IDLE);
     assert_eq!(
         h.edits,
         [
