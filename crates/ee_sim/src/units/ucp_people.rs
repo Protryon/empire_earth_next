@@ -19,9 +19,11 @@ const ACTION_IDLE: i64 = 5000;
 const ACTION_REPAIR_BUILDING: i64 = 4002;
 const ACTION_GATHER_RESOURCE: i64 = 4004;
 const TECH_NONE: i64 = 100000;
+#[cfg(not(test))]
 const CATEGORY_BUILDING_PRIEST: i64 = 0x1e;
 #[cfg(not(test))]
 const CATEGORY_LAND_PRIEST: i64 = 0xd;
+#[cfg(not(test))]
 const UNIT_TYPE_TOWN_CENTER: i64 = 0x23;
 #[cfg(not(test))]
 const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
