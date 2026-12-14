@@ -1314,9 +1314,7 @@ pub mod game {
 
     /// the game's host (the other cu_* modules' extern functions use it too)
     #[derive(Default)]
-    pub struct Game {
-        geometry: crate::units::cu_more::Geometry,
-    }
+    pub struct Game {}
 
     impl crate::units::cu_cargo::CuCargoHost for Game {
         fn find_placement(&mut self, p: &crate::units::cu_cargo::Placement, m: &mut [[f32; 4]; 4]) -> bool {
@@ -1361,7 +1359,7 @@ pub mod game {
         }
 
         fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            crate::units::host_fwd::cu(&mut self.geometry, op, unit, a, b, c, f).unwrap_or(0)
+            crate::units::host_fwd::cu(op, unit, a, b, c, f).unwrap_or(0)
         }
 
         fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {

@@ -9,8 +9,6 @@ use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation
 
 use crate::app::capture_record;
 
-use crate::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
-
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::host_fwd::{with_unit_and_class, with_world_unit};
 use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, PmHost};
@@ -548,12 +546,7 @@ impl PmHost for Game {
         is_swimming(obj)
     }
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint) {
-        crate::units::cu_more::game::run_more(
-            EE_UNITS_CUM_DO_PLACE_ON_GROUND,
-            obj,
-            (0, 0, 0),
-            &mut [p.x, p.y, p.z, 0.0],
-        );
+        crate::units::cu_more::place_on_ground(&mut crate::units::cu_body::game::Game::default(), obj, [p.x, p.y, p.z]);
     }
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32 {
         crate::units::ucn_noted::ee_units_ucn_height_at(class_of(obj), obj, p.x, p.y, p.z)

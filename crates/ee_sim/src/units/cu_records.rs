@@ -694,6 +694,17 @@ mod recording {
     #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
     pub enum Trace {
         Other(i32),
+        ApplyOf,
+        ApplyTransformation,
+        EffectTop,
+        GroundPoint,
+        LocationOut,
+        PositionOf,
+        SetLocation,
+        TerrainPitch,
+        TerrainRoll,
+        TopPointOf,
+
         SetCommand,
         UnitSetPlanet,
         SetNextFrame,

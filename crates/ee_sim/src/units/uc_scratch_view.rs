@@ -5,7 +5,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::rec::unit_view;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -202,15 +201,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
         }
         EE_UNITS_UC_TILE_OUT_X => scratch.tile[0] as i64,
         EE_UNITS_UC_TILE_OUT_Y => scratch.tile[1] as i64,
-        // `theOther->CanGather(b, b->GetTileX(), b->GetTileY(), false, true)` (its body is Rust: eu_body.rs)
-        EE_UNITS_UC_CAN_GATHER => {
-            let (tx, ty) = unit_view(x.t, b as u64)?.tile_xy();
-            // SAFETY: the member's call
-            i64::from(
-                { crate::units::eu_body::game::ee_units_eu_can_gather(ptr_mut(x.a), ptr_mut(b as u64), tx, ty, 0, 1) }
-                    != 0,
-            )
-        }
         EE_UNITS_UC_EFFECT_COVERS => {
             i64::from(crate::world::game_hooks::area_records().covers_from_owner(x.a as usize, b as u64))
         }
@@ -240,10 +230,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             0
         }
         // `ee_units_group_contains(theUnit->GetPlayer()->mActiveGroup, theUnit)` (group_obj.rs)
-        EE_UNITS_UC_GROUP_CONTAINS | EE_UNITS_UC_PLAYER_GROUP_CONTAINS => {
-            let group = x.u()?.player()?.active_group_handle();
-            i64::from(crate::units::group_obj::contains(ptr_mut(group), x.unit))
-        }
         // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
         crate::units::uc_rest::EE_UNITS_UC_R_CAN_HEAL => {
             i64::from(crate::units::uu_fill::game::ee_units_lf_can_heal(x.unit, x.a) != 0)

@@ -9,6 +9,9 @@ struct Mock {
     pub ticks: Vec<TickCall>,
     pub foundation_reads: Vec<u64>,
     pub timers_at: usize,
+    clock: crate::units::rec::Tick,
+    started: Vec<(u64, i64)>,
+    changed: Vec<u64>,
     coords: [i32; 2],
     physics: bool,
     edits: Vec<(u64, UnitEdit)>,
@@ -19,6 +22,14 @@ struct Mock {
 }
 
 impl Mock {
+    pub fn with_ms(mut self, ms: i32) -> Self {
+        self.clock.ms = ms;
+        self
+    }
+    fn with_count(mut self, count: u32) -> Self {
+        self.clock.number = count;
+        self
+    }
     fn with_coords(mut self, x: i32, y: i32) -> Self {
         self.coords = [x, y];
         self
@@ -69,6 +80,21 @@ impl UcHost for Mock {
     fn advance_combat_timers(&mut self, unit: u64) {
         self.ticks.push(TickCall::CombatTimers(unit));
         self.timers_at = self.log.len();
+    }
+    fn tick_ms(&mut self) -> i32 {
+        self.clock.ms
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        self.clock.seconds
+    }
+    fn ticks_done(&mut self) -> u32 {
+        self.clock.number
+    }
+    fn start_unit_action(&mut self, u: u64, a: i64) {
+        self.started.push((u, a))
+    }
+    fn unit_action_changed(&mut self, u: u64) {
+        self.changed.push(u)
     }
 
     fn physical_position(&mut self, unit: u64) -> [f32; 3] {
@@ -146,7 +172,7 @@ fn building_production_counts_down_and_produces() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_PRODUCTION_TIME, 0, 30)
         .answer(EE_UNITS_UC_HIT_POINTS, 0, 10)
-        .answer(EE_UNITS_UC_TICK_MS, 0, 50)
+        .with_ms(50)
         .answer(EE_UNITS_UC_RESEARCH_MAKES_UNIT, 0, 1)
         .answer(EE_UNITS_UC_RESEARCH_CLASS, 0, 40);
     update_building(&mut h, 100, 1);
@@ -199,7 +225,7 @@ fn the_sound_is_refreshed_on_its_ticks() {
     let base = || {
         Mock::default()
             .answer(EE_UNITS_UC_HAS_SOUND, 0, 1)
-            .answer(EE_UNITS_UC_TICKS_DONE, 0, 21)
+            .with_count(21)
             .answer(EE_UNITS_UC_UNIT_ID, 0, 42)
             .answer(EE_UNITS_UC_SOUND_SAMPLE, 0, 9)
             .answer(EE_UNITS_UC_MODEL_SOUND2, 0, 80)
@@ -210,7 +236,7 @@ fn the_sound_is_refreshed_on_its_ticks() {
     assert_eq!(h.count(EE_UNITS_UC_IN_VIEW), 0, "42 and 21 agree mod 21");
     assert!(h.log.contains(&(EE_UNITS_UC_SOUND_PARAMETERS, 80, 0, 0)));
     assert_eq!(h.points, [[0.5, 0.0, 0.0, 0.0]]);
-    let mut h = base().answer(EE_UNITS_UC_TICKS_DONE, 0, 22);
+    let mut h = base().with_count(22);
     refresh_sound(&mut h, 100, 1);
     assert_eq!(h.count(EE_UNITS_UC_SOUND_SAMPLE), 0, "not this unit's tick");
 }
@@ -226,7 +252,8 @@ fn the_death_unit_is_launched_from_the_ground() {
     create_death_unit(&mut h, 100, 1);
     assert!(h.log.contains(&(EE_UNITS_UC_CREATE_UNIT, 40, 5, 6)));
     assert!(h.log.contains(&(EE_UNITS_UC_SET_GOAL, 9, 77, 0)));
-    assert!(h.log.contains(&(EE_UNITS_UC_START_ACTION, 9, 10003, 0)));
+    assert_eq!(h.started, [(9, 10003)]);
+    assert_eq!(h.changed, [9]);
     assert_eq!(h.points[0], [1.0, 2.0, 0.3, 0.0], "a point under the ground is raised");
     assert_eq!(h.points.len(), 2);
     assert!(h.edits.contains(&(9, UnitEdit::ProjectileStart([1., 2., 0.3]))));

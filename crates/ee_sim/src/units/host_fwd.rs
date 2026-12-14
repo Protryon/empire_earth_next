@@ -553,18 +553,9 @@ pub(crate) fn map_size(b: i64) -> i64 {
 
 /// The answer of `ee_units_cu_host`'s statement `op` (None: the C++ host answers it).
 /// Unit and model handles are resolved by their owning subsystems.
-pub(in crate::units) fn cu(
-    geometry: &mut crate::units::cu_more::Geometry,
-    op: i32,
-    unit: u64,
-    a: u64,
-    b: i64,
-    c: i64,
-    f: &mut [f32; 4],
-) -> Option<i64> {
+pub(in crate::units) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::combat::cg_query::{cgq_capture_ignored, cgq_world, EE_COMBAT_XR_IS_IGNORED};
     use crate::combat::world as cw;
-    use crate::units::cu_more::*;
     use crate::units::u12a_small::{
         EE_UNITS_CU_T_PM_SET_TILE_SCALE, EE_UNITS_CU_T_PM_SET_XY, EE_UNITS_CU_T_PM_SET_XYZ,
     };
@@ -952,101 +943,6 @@ pub(in crate::units) fn cu(
             0
         }
 
-        EE_UNITS_CUM_EFFECT_TOP => {
-            let frame = if b != 0 { unit_frame(unit) } else { 0 };
-            let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let assets = crate::world::game_hooks::shared();
-            let source = assets.graphics.model(unit_model(unit), anim);
-            let top = assets.models.frame(source, frame).bounds.top_right_back;
-            let loc = ee_base::math::types::GeTransformation { m: unit_transform(unit) };
-            let pt = loc.apply_point(top);
-            geometry.point = [pt.x, pt.y, pt.z];
-            0
-        }
-        EE_UNITS_CUM_POINT_OUT => {
-            f[..3].copy_from_slice(&geometry.point);
-            0
-        }
-        EE_UNITS_CUM_LOAD_LOCATION => {
-            geometry.transform = ee_base::math::types::GeTransformation { m: unit_transform(unit) };
-            0
-        }
-        EE_UNITS_CUM_LOCATION_OUT => {
-            let t = geometry.transform;
-            f[0] = t.m[0][3];
-            f[1] = t.m[1][3];
-            f[2] = t.m[2][3];
-            0
-        }
-        EE_UNITS_CUM_SET_YPR => {
-            geometry.transform.set_orientation(ee_base::math::transform::RotationOrder::Ypr, f[0], f[1], f[2]);
-            0
-        }
-        EE_UNITS_CUM_APPLY_TRANSFORMATION => {
-            let t = geometry.transform;
-            crate::units::u12a_small::game::ee_units_cu_set_transformation(unit, &t.m, true);
-            0
-        }
-        EE_UNITS_CUM_GROUND_POINT => {
-            let pt = crate::terrain::ground::project(0, [f[0], f[1], f[2]]);
-            geometry.point = pt;
-            0
-        }
-        EE_UNITS_CUM_CLASS_GROUND => {
-            let mut pt = geometry.point;
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_GROUND_LOCATION,
-                (crate::units::rec::unit_class_handle(unit), 0),
-                (0, 0, 0),
-                Some(&mut pt),
-            );
-            geometry.point = pt;
-            0
-        }
-        EE_UNITS_CUM_POSITION_AT_POINT => {
-            geometry.position_at_point();
-            0
-        }
-        EE_UNITS_CUM_APPLY_UP => {
-            geometry.apply_up();
-            0
-        }
-        EE_UNITS_CUM_VECTOR_OUT => {
-            f[..3].copy_from_slice(&geometry.vector);
-            0
-        }
-        EE_UNITS_CUM_TERRAIN_PITCH | EE_UNITS_CUM_TERRAIN_ROLL => {
-            let t = geometry.transform;
-            use crate::terrain::ground::{terrain_tilt, SlopeAxis};
-            let axis = if op == EE_UNITS_CUM_TERRAIN_PITCH { SlopeAxis::Pitch } else { SlopeAxis::Roll };
-            f[0] = terrain_tilt(crate::units::rec::MapSource::Active(0), &t, axis);
-            0
-        }
-        EE_UNITS_CUM_SET_LOCATION => {
-            let t = geometry.transform;
-            set_unit_transform(unit, t.m);
-            0
-        }
-        EE_UNITS_CUM_TOP_POINT_OF => {
-            if !with_unit(a, |u| u.unit.mComplexUnit.is_some()).unwrap_or(false) {
-                return Some(0);
-            }
-            let part =
-                crate::world::game_hooks::shared().graphics.part(unit_model(a), 0, crate::geom::graphic::Tags::Count);
-            f[..3].copy_from_slice(&part.top);
-            i64::from(part.main.is_some())
-        }
-        EE_UNITS_CUM_APPLY_OF => {
-            let loc =
-                ee_base::math::types::GeTransformation { m: unit_transform(crate::units::rec::complex_handle(a)) };
-            let pt = loc.apply_point(ee_base::math::types::Ge3DPoint::new(f[0], f[1], f[2]));
-            geometry.point = [pt.x, pt.y, pt.z];
-            0
-        }
-        EE_UNITS_CUM_POSITION_OF => {
-            geometry.point = unit_position(a);
-            0
-        }
         _ => return None,
     })
 }
@@ -1484,11 +1380,6 @@ pub(in crate::units) fn ub<C>(
             0
         }
         // gCivPowersManager.HasPower(player a or unit a's player, c)
-        EE_UNITS_UB_HAS_POWER => i64::from(crate::units::player_civ::has_power(a as usize, c as u32 as i32)),
-        EE_UNITS_UB_UNIT_HAS_POWER => has_power(a, c as u32 as i32),
-        EE_UNITS_UB_MAKE_POWER_UPGRADE => i64::from(crate::tech::civ::ee_tech_civ_power_upgrade(
-            crate::tech::civ::ee_tech_civ_power_level(c as u32 as u32),
-        )),
         EE_UNITS_UB_KILL => {
             crate::units::unit_calls::game::kill(a, c & 1 != 0, c & 2 != 0, c & 4 != 0);
             0

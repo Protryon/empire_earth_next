@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::player::{EeUnitsPlayerIo, Node};
+use crate::units::player::Node;
 use crate::units::player_stats::EeUnitsPlayerStats;
 
 /// A player's world: its units by address (1..), their order, the tech nodes (id -> node kind, made class), the
@@ -227,9 +227,6 @@ impl PlayerHost for World {
 
     fn unit_info(&mut self, unit: u64) -> EeUnitsPlayerUnit {
         self.units[unit as usize - 1]
-    }
-    fn call(&mut self, op: i32, _: &mut EeUnitsPlayerIo) -> i64 {
-        panic!("unknown player op {op}")
     }
 }
 
@@ -670,9 +667,6 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
         }
         fn civ_power(&mut self, power: i32) -> bool {
             power == POWER_SLAVERY
-        }
-        fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-            self.0.call(op, io)
         }
     }
     let mut h = Slavery(w);
