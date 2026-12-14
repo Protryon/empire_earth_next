@@ -1363,27 +1363,6 @@ pub fn msg_selection(command: FastSelection, pl: P) -> i64 {
     0
 }
 
-/// whether the player can place the unit type at the tile (none off the map).
-pub fn msg_can_place(pl: P, unit_type: i64, x: i64, y: i64, tx: i64, ty: i64) -> bool {
-    let location = Ge3DPoint::new(x as f32, y as f32, 0.0);
-    if crate::gamecpp::gameops_direct::map_tile(0, &[tx, ty], &[]) as usize != 0 {
-        // EECanPlace(player, type, location, x, y, false, 0)
-        let free_camera = crate::sim_world::shared().camera.free();
-        ee_sim::units::uu_adapt::ee_units_uu_can_place_at(
-            free_camera,
-            pl as u64,
-            unit_type as i32,
-            [location.x, location.y, location.z],
-            tx as i32,
-            ty as i32,
-            false,
-            0,
-        )
-    } else {
-        false
-    }
-}
-
 /// EESendGroupCommand: the local command markers of a group order (move 0xb8, attack 0xb9, target 0xba, unload
 /// 0xbb) shown on the goal the units just queued, else on the first unit whose last goal fits.
 pub fn ee_gamecpp_msg_group_command(
