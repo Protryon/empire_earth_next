@@ -58,7 +58,7 @@ pub(super) fn class_slot(index: usize, player: u64) -> ClassSlot {
     })
 }
 
-/// The body host's statement `op` of player `p` (EEPlayer.cpp `ee_units_player_body_host`).
+/// The body host's statement `op` of player `p`.
 pub fn body(op: i32, p: u64, b: i64) -> Option<i64> {
     if !crate::world::game_hooks::is_installed() {
         return None;

@@ -103,15 +103,13 @@ mod game {
     }
 }
 
-/// Player services, saved units, and share bonuses.
+/// Player services including messages, terrain, civilization files, share bonuses and saves.
 #[cfg(not(test))]
 pub(crate) mod hosts {
     use crate::gamecpp::{pa, records, P};
     use ee_base::math::types::GeTransformation;
-    use ee_sim::units::player::{with_player, with_player_mut};
+    use ee_sim::units::player::with_player;
     use ee_sim::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_UPDATE_JIT};
-    use ee_sim::units::player_body::*;
-    use ee_sim::units::player_rest::*;
     use ee_sim::units::player_save::*;
     use ee_sim::units::player_save_split::*;
     use ee_sim::units::player_split::*;
@@ -135,9 +133,8 @@ pub(crate) mod hosts {
     use ee_sim::units::upgrade_media::game::{create_upgrade, destroy_upgrade};
     /// `kSightExploreUnseen` (ee/EESightCapture.h).
     const SIGHT_EXPLORE_UNSEEN: u32 = 16;
-    /// `kSoundSlavery`, `kCivPowerCamouflage`.
+    /// `kSoundSlavery`.
     const SOUND_SLAVERY: u32 = 1058;
-    const CIV_POWER_CAMOUFLAGE: i32 = 0x31;
     use ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_CREATE;
     use ee_sim::units::unit_calls::{EE_UNITS_VC_CLEAR, EE_UNITS_VC_REPAIR_POINTERS};
 
@@ -158,10 +155,6 @@ pub(crate) mod hosts {
     /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`.
     pub fn space_map() -> bool {
         terrain().is_space_map()
-    }
-
-    fn player_id(p: P) -> u32 {
-        with_player(p as u64, |pl| pl.rts.mPlayerID).expect("live player")
     }
 
     // ---- the tick
@@ -243,164 +236,37 @@ pub(crate) mod hosts {
         0
     }
 
-    // ---- the bodies' host (ee_units player_body.rs, player_rest.rs)
-
-    /// cbindgen:ignore
-    /// The C++ of EEPlayer's Rust bodies (EE_UNITS_PLAYER_BODY_*): `a` an object or index, `b`, `c` values, `swaps`
-    /// UnitsSwapped's vector.
-    ///
-    /// # Safety
-    /// `player` is a live player; the objects are the bodies' live ones.
-    pub fn ee_units_player_body_host(op: i32, player: u64, a: u64, b: i64, c: i64, swaps: u64) -> i64 {
-        let p = player as P;
-        let ua = a as P;
-        // SAFETY (every arm): the caller's contract
-        unsafe {
-            match op {
-                EE_UNITS_PLAYER_BODY_EXECUTE => crate::lle::nemsg::execute(ua),
-                EE_UNITS_PLAYER_BODY_ATC_REPLACE => {
-                    // the physics' swaps (physics.rs: the (old, new) pairs and their count, game core round 27)
-                    let list = &*(swaps as usize as *const crate::physics::EePhysicsSwapList);
-                    let atc = with_player(player, |pl| pl.objects.mAirTraffic[b as usize]).flatten();
-                    let swaps = if list.len == 0 || list.data.is_null() {
-                        &[]
-                    } else {
-                        std::slice::from_raw_parts(
-                            list.data.cast::<(ee_sim::units::atc::Unit, ee_sim::units::atc::Unit)>(),
-                            list.len,
-                        )
-                    };
-                    if let Some(atc) = atc {
-                        ee_sim::units::atc::ee_units_atc_replace(atc, swaps);
-                    }
-                }
-                EE_UNITS_PLAYER_BODY_UPGRADE_NEW => {
-                    let class = records::uc_at(b as usize);
-                    let upgrade = if class != 0 { create_upgrade(class as u64) } else { 0 };
-                    with_player_mut(player, |pl| pl.objects.upgrades[b as usize] = upgrade).expect("live player");
-                }
-                EE_UNITS_PLAYER_BODY_UPGRADE_DELETE => {
-                    let up = upgrade(p, b as usize);
-                    if up != 0 {
-                        destroy_upgrade(up as u64);
-                    }
-                }
-                // the control's id crosses the body's integer answer (`EE_UNITS_PLAYER_BODY_ATC_SET` decodes it)
-                EE_UNITS_PLAYER_BODY_ATC_NEW => return ee_sim::units::atc::ee_units_atc_new_game().to_raw() as i64,
-                EE_UNITS_PLAYER_BODY_EFFECT => {
-                    let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(b as u32) as usize;
-                    return if eff == 0 {
-                        0
-                    } else {
-                        (eff + core::mem::offset_of!(crate::preload_media::EeGameGraphicEffect, media_kind)) as i64
-                    };
-                }
-                EE_UNITS_PLAYER_BODY_MEDIA_LOAD => {
-                    crate::preload_media::media_load_inner(ua, true);
-                }
-                EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD => {
-                    crate::preload_media::media_load_inner(ua, false);
-                }
-                EE_UNITS_PLAYER_BODY_NEW_PATROL_GOAL => {
-                    return ee_sim::units::goal_calls::ee_units_goal_new_io(
-                        9,
-                        true,
-                        ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_PATROL,
-                        b as u64,
-                        ua as u64,
-                        None,
-                    ) as usize as i64;
-                }
-                EE_UNITS_PLAYER_BODY_HOT_KEY_REMOVE => {
-                    crate::screens::hud_shortcuts::live::dock(None);
-                }
-                EE_UNITS_PLAYER_BODY_NOT_SPACE => return !space_map() as i64,
-                EE_UNITS_PLAYER_BODY_HOT_KEY_ADD => {
-                    crate::screens::hud_shortcuts::live::dock(Some(b as i32));
-                }
-                EE_UNITS_PLAYER_BODY_CAMOUFLAGE_SET => {
-                    let Some(power) = ee_sim::tech::civ::ee_tech_civ_power_record(CIV_POWER_CAMOUFLAGE) else {
-                        return 0;
-                    };
-                    return ee_sim::app::unit_sets::set_handle(power.mUnitSet as u32 as usize) as i64;
-                }
-                EE_UNITS_PLAYER_BODY_TILE_VISIBILITY => {
-                    let t = crate::gamecpp::map::map_tile(crate::gamecpp::map::world_map(), b, c);
-                    let v = crate::gamecpp::map::tile_visibility(t, player_id(p) as usize);
-                    terrain().set_tile_reference_count(b as u32, c as u32, v as u16);
-                }
-                EE_UNITS_PLAYER_BODY_TECH_CHECKSUM => {
-                    let tree = ee_sim::tech::tree_objects::tree_raw(
-                        with_player(player, |pl| pl.objects.mTechnologies).flatten(),
-                    );
-                    let sum =
-                        crate::tech_tree::objects::tree_walk(tree, ee_sim::tech::nodes::EeTechTreeOp::Checksum, 0, 0);
-                    crate::rts::units::ffi::player_calls::checksum_add(ua, c"EETechTree", sum as u32);
-                }
-                EE_UNITS_PLAYER_BODY_GOAL_QUEUES => return ee_sim::units::goals::unit_queues(a).len() as i64,
-                EE_UNITS_PLAYER_BODY_GOALS0_SIZE => return ee_sim::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
-                EE_UNITS_PLAYER_BODY_MOVE_TO => {
-                    let point = core::ptr::with_exposed_provenance::<f32>(b as usize);
-                    let mut t = GeTransformation::default();
-                    crate::gamecpp::gameops_direct::cx_location(ua, &[pa(&mut t as *mut GeTransformation as P)], &[]);
-                    t.m[0][3] = *point;
-                    t.m[1][3] = *point.add(1);
-                    t.m[2][3] = *point.add(2);
-                    let at = pa(&t as *const GeTransformation as P);
-                    crate::gamecpp::gameops_direct::cx_set_transformation(ua, &[at, 1], &[]);
-                }
-                EE_UNITS_PLAYER_BODY_TILE_EMPTY => {
-                    let m = crate::gamecpp::map::world_map();
-                    let empty = m != 0
-                        && crate::rts::map::map_ref(m).tile(b, c).is_some_and(ee_sim::world::Tile::is_units_empty);
-                    return empty as i64;
-                }
-                EE_UNITS_PLAYER_BODY_MESH_VALID => return terrain().is_valid_tile(b as u32, c as u32) as i64,
-                EE_UNITS_PLAYER_BODY_MESH_Z => {
-                    let at = ua as *const f32;
-                    return terrain().mesh_z(*at, *at.add(1)).to_bits() as i64;
-                }
-                EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW => {
-                    return crate::gamecpp::persistent::MemFile::new_with(1000, true, 1).into_raw() as i64;
-                }
-                EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE => {
-                    crate::gamecpp::persistent::MemFile::free_handle(ua);
-                }
-                EE_UNITS_PLAYER_BODY_SHARE_REMOVE => share_bonus(true),
-                EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND => {
-                    crate::gamecpp::mem_file_rewind(ua);
-                }
-                EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA => {
-                    crate::gamecpp::player_class_media(
-                        p,
-                        b as i32,
-                        ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-                    );
-                }
-                EE_UNITS_PLAYER_BODY_DUMP_HEADER => {
-                    let name = ee_sim::units::player_objects::player_name(player);
-                    let head = format!("Media Information For Player {}, The Players Name is ", player_id(p) as i32);
-                    crate::preload_media::print(ua, &[head.as_bytes(), &name, b"\n\n"].concat());
-                }
-                EE_UNITS_PLAYER_BODY_DUMP_COUNT => {
-                    let upg = core::ptr::with_exposed_provenance::<ee_sim::world::UnitClassUpgrade>(b as usize);
-                    let count = (*upg).fields.mMediaCount;
-                    if count > 0 {
-                        let cls = records::class_handle((*upg).links.mUnitClass) as *const ee_sim::world::UnitClass;
-                        let name = (*cls).name_str().as_bytes();
-                        let file = (*core::ptr::with_exposed_provenance::<ee_base::fs::spec::EeFsSpec>(a as usize))
-                            .stream as P;
-                        let mut out = Vec::with_capacity(name.len() + 40);
-                        out.push(b'\t');
-                        out.extend_from_slice(name);
-                        out.extend_from_slice(format!(" has a media count of {count}\n").as_bytes());
-                        crate::gamecpp::fwrite_bytes(file, &out);
-                    }
-                }
-                _ => {}
-            }
+    /// The graphic effect embeds its media tag.
+    pub fn effect_media(index: u32) -> usize {
+        let effect = ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize;
+        if effect == 0 {
+            0
+        } else {
+            effect + core::mem::offset_of!(crate::preload_media::EeGameGraphicEffect, media_kind)
         }
-        0
+    }
+
+    pub fn set_tile_reference_count(x: u32, y: u32, count: u16) {
+        terrain().set_tile_reference_count(x, y, count);
+    }
+
+    pub fn valid_mesh_tile(x: u32, y: u32) -> bool {
+        terrain().is_valid_tile(x, y)
+    }
+
+    pub fn mesh_height(x: f32, y: f32) -> f32 {
+        terrain().mesh_z(x, y)
+    }
+
+    /// Preserve the orientation when a unit is moved out of a building footprint.
+    pub fn move_unit_to(unit: P, point: [f32; 3]) {
+        let mut t = GeTransformation::default();
+        crate::gamecpp::gameops_direct::cx_location(unit, &[pa(&mut t as *mut GeTransformation as P)], &[]);
+        for (row, value) in t.m.iter_mut().zip(point) {
+            row[3] = value;
+        }
+        let at = pa(&t as *const GeTransformation as P);
+        crate::gamecpp::gameops_direct::cx_set_transformation(unit, &[at, 1], &[]);
     }
 
     // ---- the computer player's and the herds' hosts (ee_sim cp)

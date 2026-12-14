@@ -24,6 +24,7 @@ struct World {
     complex: bool,
     on_tile: bool,
     points: Vec<u64>,
+    moves: Vec<(u64, [f32; 3])>,
     rect_units: Vec<u64>,
     ring: Vec<[i32; 2]>,
     herd_units: Vec<u64>,
@@ -98,6 +99,12 @@ impl RestHost for World {
     }
     fn complex_of(&mut self, u: u64) -> u64 {
         u
+    }
+    fn move_unit_to(&mut self, unit: u64, point: [f32; 3]) {
+        self.moves.push((unit, point));
+    }
+    fn mesh_height(&mut self, x: f32, y: f32) -> f32 {
+        x + y
     }
     fn location_z(&mut self, _: u64) -> f32 {
         1.0
@@ -339,13 +346,13 @@ fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
     let mut w =
         World { rect_units: vec![0x40, 0x66, 0x70, 0x71], ring: vec![[9, 4], [5, 5], [5, 4]], ..Default::default() }
             .answer(EE_UNITS_PLAYER_BODY_WAYPOINTS, Some(0x70), None, 1)
+            .answer(EE_UNITS_PLAYER_BODY_MESH_VALID, None, Some(5), 1)
             .answer(EE_UNITS_PLAYER_BODY_TILE_EMPTY, None, None, 1);
     // the building's tile is (3, 4) (World::tile)
     clear_footprint(&mut w, 1, 0x40);
     assert_eq!(w.refs[0], ('r', 4), "the rectangle's right: 3 + 2 - 1");
-    let moves: Vec<u64> = w.calls.iter().filter(|c| c.0 == EE_UNITS_PLAYER_BODY_MOVE_TO).map(|c| c.1).collect();
-    // 0x70's next waypoint (0, 0, 0) is outside the rectangle: moved once; 0x71 to both free tiles it can stand on
-    assert_eq!(moves, vec![0x70, 0x71, 0x71]);
+    // The waypoint keeps its z. The two valid ring tiles sample the mesh at their centers.
+    assert_eq!(w.moves, vec![(0x70, [0.0; 3]), (0x71, [5.5, 4.5, 10.0]), (0x71, [5.5, 5.5, 11.0])]);
     assert_eq!(w.calls.iter().filter(|c| c.0 == EE_UNITS_PLAYER_BODY_START_IDLE).count(), 2);
     // the ring sorted by the distance to the building's top right (4, 4): (5, 4) before (5, 5)
     let moved: Vec<i64> = w.calls.iter().filter(|c| c.0 == EE_UNITS_PLAYER_BODY_MESH_VALID).map(|c| c.3).collect();

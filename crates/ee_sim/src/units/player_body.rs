@@ -1,9 +1,8 @@
 //! `EEPlayer`'s bodies over its C++ members (the groups lane, round 2; were EEPlayer.cpp): the destructor, `Reset`,
 //! `Clear`, `RepairPointers`, `ExecuteSelectionMessage`, `SetSelectedViewedUnit`, `UnitsSwapped`,
 //! `UnselectAllUnits`, `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`, the player effects' and the loaded
-//! media's loads and unloads. The groups are the group objects (group_obj.rs), the selection selection.rs's; every
-//! other C++ statement is one operation of [`PlayerBodyHost::body`] (the game's: `ee_units_player_body_host`,
-//! EEPlayer.cpp, one statement a case), in the original's order.
+//! media's loads and unloads. Group and selection operations share their original sequencing with
+//! the other player actions exposed by [`PlayerBodyHost`].
 
 use crate::units::group_obj::{self as go, EE_UNITS_GROUP_KIND_SAVED, EE_UNITS_GROUP_KIND_SELECTED, G};
 use crate::units::player_lists::{
@@ -36,10 +35,6 @@ pub const EE_UNITS_PLAYER_BODY_SET_SELECTED_VIEWED: i32 = 9;
 pub const EE_UNITS_PLAYER_BODY_SET_VIEWED: i32 = 10;
 /// `GetNextComplexUnit(a)` (0: the first)
 pub const EE_UNITS_PLAYER_BODY_NEXT_COMPLEX: i32 = 11;
-/// complex unit `a`'s `ReplaceUnits(swaps)` (the swaps' vector: `io.out`)
-pub const EE_UNITS_PLAYER_BODY_REPLACE_UNITS: i32 = 12;
-/// `EEATCReplaceUnits(mAirTraffic[b], swaps)`
-pub const EE_UNITS_PLAYER_BODY_ATC_REPLACE: i32 = 13;
 /// unit `a` is an unbuilt wall (`mUnitClass->mIsWall && !mIsBuilt`)
 pub const EE_UNITS_PLAYER_BODY_UNBUILT_WALL: i32 = 14;
 /// `gDoppelgangerManager.UnregisterPlayer(this)`
@@ -278,8 +273,8 @@ const OFF_MAP: i64 = -10000;
 pub trait PlayerBodyHost: SelectionHost {
     /// one operation (`EE_UNITS_PLAYER_BODY_*`) on player `player`; `swaps` the swaps' vector where one is named
     fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64;
-    /// `UnitsSwapped`'s operations with the swaps' vector
-    fn body_swaps(&mut self, op: i32, player: u64, a: u64, b: i64, swaps: u64);
+    fn replace_complex(&mut self, unit: u64, vector: u64);
+    fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
     /// `ee_units_player_reset(record, id, part)` (player_tick.rs)
     fn reset_record(&mut self, player: u64, part: u32);
     /// `ee_units_player_fields_reset(fields, citizens, mining)` (player.rs)
@@ -365,12 +360,10 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)],
     let group = h.player_selection(p, 0) as G;
     let mut u = op(h, EE_UNITS_PLAYER_BODY_NEXT_COMPLEX, p, 0, 0, 0) as u64;
     while u != 0 {
-        h.body_swaps(EE_UNITS_PLAYER_BODY_REPLACE_UNITS, p, u, 0, vector);
+        h.replace_complex(u, vector);
         u = op(h, EE_UNITS_PLAYER_BODY_NEXT_COMPLEX, p, u, 0, 0) as u64;
     }
-    for a in 0..4 {
-        h.body_swaps(EE_UNITS_PLAYER_BODY_ATC_REPLACE, p, 0, a, vector);
-    }
+    h.replace_air_traffic(p, swaps);
     for &(old, new) in swaps {
         if old == 0 || new == 0 {
             continue;
@@ -1097,14 +1090,83 @@ pub fn run<H: PlayerBodyHost>(h: &mut H, player: u64, what: u32, a: u64, b: i64,
     0
 }
 
-/// The C++ body host (EEPlayer.cpp's `ee_units_player_body_host`) for the other bodies' modules (player_rest.rs,
-/// town_split.rs): one statement of the player's C++ on player `player`.
+/// Shared simulation operations for player, town and media bodies. Only calls
+/// requiring a game-owned service cross the game boundary.
 #[cfg(not(test))]
 pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
-    // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-    unsafe { crate::units::player_native::body(op, player, a, b, c) }
-        .or_else(|| crate::units::player_upgrades::body(op, player, b))
-        .unwrap_or_else(|| (crate::host::game().ee_units_player_body_host)(op, player, a, b, c, 0))
+    use crate::units::{player_rest as rest, player_upgrades, upgrade_media};
+    match op {
+        EE_UNITS_PLAYER_BODY_ATC_NEW => return crate::units::atc::ee_units_atc_new_game().to_raw() as i64,
+        EE_UNITS_PLAYER_BODY_NEW_PATROL_GOAL => {
+            return crate::units::goal_calls::ee_units_goal_new_io(
+                9,
+                true,
+                crate::units::rust_goal::EE_UNITS_GOAL_NEW_PATROL,
+                b as u64,
+                a,
+                None,
+            ) as i64
+        }
+        EE_UNITS_PLAYER_BODY_UPGRADE_NEW => {
+            let class = player_upgrades::class_slot(b as usize, 0).handle;
+            let upgrade = if class == 0 { 0 } else { upgrade_media::game::create_upgrade(class) };
+            crate::units::player::with_player_mut(player, |pl| pl.objects.upgrades[b as usize] = upgrade)
+                .expect("live player");
+        }
+        EE_UNITS_PLAYER_BODY_UPGRADE_DELETE => {
+            let upgrade = player_upgrades::at(player, b as usize);
+            if upgrade != 0 {
+                upgrade_media::game::destroy_upgrade(upgrade);
+            }
+        }
+        rest::EE_UNITS_PLAYER_BODY_GOAL_QUEUES => return crate::units::goals::unit_queues(a).len() as i64,
+        rest::EE_UNITS_PLAYER_BODY_GOALS0_SIZE => return crate::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
+        rest::EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA => {
+            crate::units::host_fwd::player_class_media(player, b as i32, upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD)
+        }
+        rest::EE_UNITS_PLAYER_BODY_DUMP_HEADER => {
+            let name = crate::units::player_objects::player_name(player);
+            let id =
+                crate::units::player::with_player(player, crate::world::Player::raw_id).expect("live player") as i32;
+            let head = format!("Media Information For Player {id}, The Players Name is ");
+            (crate::host::game().player_dump_text)(a, &[head.as_bytes(), &name, b"\n\n"].concat());
+        }
+        rest::EE_UNITS_PLAYER_BODY_DUMP_COUNT => {
+            let line = crate::world::unit_class_upgrade::with_upgrade_class(b as u64, |up, class| {
+                let count = up.fields.mMediaCount;
+                if count <= 0 {
+                    return None;
+                }
+                Some(format!("\t{} has a media count of {count}\n", class?.name_str()))
+            })
+            .flatten();
+            if let Some(line) = line {
+                (crate::host::game().player_dump_text)(a, line.as_bytes());
+            }
+        }
+        EE_UNITS_PLAYER_BODY_EXECUTE => (crate::host::game().execute_player_message)(a as usize),
+        EE_UNITS_PLAYER_BODY_EFFECT => return (crate::host::game().player_effect_media)(b as u32) as i64,
+        EE_UNITS_PLAYER_BODY_MEDIA_LOAD | EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD => {
+            (crate::host::game().ee_units_media_load)(a, op == EE_UNITS_PLAYER_BODY_MEDIA_LOAD);
+        }
+        EE_UNITS_PLAYER_BODY_HOT_KEY_REMOVE => (crate::host::game().dock_shortcut)(None),
+        EE_UNITS_PLAYER_BODY_HOT_KEY_ADD => (crate::host::game().dock_shortcut)(Some(b as i32)),
+        EE_UNITS_PLAYER_BODY_NOT_SPACE => return i64::from(!(crate::host::game().is_space_map)()),
+        rest::EE_UNITS_PLAYER_BODY_MESH_VALID => {
+            return i64::from((crate::host::game().valid_mesh_tile)(b as u32, c as u32))
+        }
+        rest::EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW => return (crate::host::game().new_tech_file)() as i64,
+        rest::EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE => (crate::host::game().delete_tech_file)(a as usize),
+        rest::EE_UNITS_PLAYER_BODY_SHARE_REMOVE => (crate::host::game().remove_share_bonus)(),
+        rest::EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND => (crate::host::game().rewind_tech_file)(a as usize),
+        _ => {
+            // SAFETY: each body passes its operation's live records.
+            return unsafe { crate::units::player_native::body(op, player, a, b, c) }
+                .or_else(|| player_upgrades::body(op, player, b))
+                .unwrap_or_default();
+        }
+    }
+    0
 }
 
 #[cfg(not(test))]
@@ -1118,14 +1180,18 @@ pub mod game {
         fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
             body_host(op, player, a, b, c)
         }
-        fn body_swaps(&mut self, op: i32, player: u64, a: u64, b: i64, swaps: u64) {
-            if op == EE_UNITS_PLAYER_BODY_REPLACE_UNITS {
-                // unit a's ReplaceUnits(swaps) (cu_body.rs; player/tech round 12: no C++ case)
-                use crate::units::cu_world::EE_UNITS_CU_DO_REPLACE_UNITS;
-                crate::units::cu_body::game::run_body(EE_UNITS_CU_DO_REPLACE_UNITS, a, (swaps as i64, 0, 0));
-                return;
+        fn replace_complex(&mut self, unit: u64, vector: u64) {
+            use crate::units::cu_world::EE_UNITS_CU_DO_REPLACE_UNITS;
+            crate::units::cu_body::game::run_body(EE_UNITS_CU_DO_REPLACE_UNITS, unit, (vector as i64, 0, 0));
+        }
+        fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]) {
+            let pairs: Vec<_> = swaps.iter().map(|&(old, new)| (old as *mut c_void, new as *mut c_void)).collect();
+            for i in 0..4 {
+                let id = crate::units::player::with_player(player, |p| p.objects.mAirTraffic[i]).flatten();
+                if let Some(id) = id {
+                    crate::units::atc::ee_units_atc_replace(id, &pairs);
+                }
             }
-            (crate::host::game().ee_units_player_body_host)(op, player, a, b, 0, swaps);
         }
         fn reset_record(&mut self, player: u64, part: u32) {
             let id = self.player_id(player) as u32;
@@ -1176,8 +1242,8 @@ pub mod game {
     }
 
     /// `UnitsSwapped(swaps)`.
-    pub fn ee_units_player_units_swapped(player: *mut c_void, swaps: &[[*mut c_void; 2]], vector: *mut c_void) {
-        let pairs: Vec<(u64, u64)> = swaps.iter().map(|s| (s[0] as u64, s[1] as u64)).collect();
-        units_swapped(&mut GameGroups, player as u64, &pairs, vector as u64)
+    pub(crate) fn ee_units_player_units_swapped(player: u64, swaps: &[[usize; 2]], vector: u64) {
+        let pairs: Vec<_> = swaps.iter().map(|&[old, new]| (old as u64, new as u64)).collect();
+        units_swapped(&mut GameGroups, player, &pairs, vector)
     }
 }

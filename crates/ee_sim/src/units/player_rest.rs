@@ -1,10 +1,8 @@
 //! More of `EEPlayer`'s bodies (the world lane, round 2: were EEPlayer.cpp's): `GetNearestArea`, `GetChecksum`,
 //! `GetHerdsOfType`, `RegisterTowns`/`RegisterHerds`, `UnitRemoved`, `RemoveAlly`, `RemovePatrolGroup`,
 //! `FinishUnitsLoad`, `LoadAllClassMedia`/`UnloadAllClassMedia`, `UnitGoalDone`, `RefreshTownGroups`, the wonders'
-//! timers, `SetAllResources`, `UpdateAirTraffic`, `RemovingUnit`, `SetGameResult` and `AdoptTownPatrol`. Each C++
-//! statement is one operation of the player's body host ([`RestHost::body`]: `ee_units_player_body_host`,
-//! EEPlayer.cpp, one statement a case; the operations from [`EE_UNITS_PLAYER_BODY_CONTINENT_ID`] on), in the
-//! original's order; the plain reads go through the world views, the player's records in place.
+//! timers, `SetAllResources`, `UpdateAirTraffic`, `RemovingUnit`, `SetGameResult` and `AdoptTownPatrol`.
+//! [`RestHost`] separates the ordered player operations from their live records and game services.
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
@@ -19,7 +17,7 @@ use crate::units::player_lists::{
 };
 use crate::units::player_save::EeUnitsPlayerSaved;
 
-// ---- the body host's operations (EEPlayer.cpp's `ee_units_player_body_host`; `a` an object, `b`, `c` values)
+// ---- the body host's operations (`a` an object, `b`, `c` values)
 /// `gContinentManager.GetContinentID(b, c)`
 pub const EE_UNITS_PLAYER_BODY_CONTINENT_ID: i32 = 200;
 /// town `a`'s `mContinent`
@@ -88,13 +86,10 @@ pub const EE_UNITS_PLAYER_BODY_SET_MANAGER_CONTAINS: i32 = 268;
 pub const EE_UNITS_PLAYER_BODY_WAYPOINTS: i32 = 269;
 pub const EE_UNITS_PLAYER_BODY_NEXT_WAYPOINT: i32 = 270;
 pub const EE_UNITS_PLAYER_BODY_PATH_START: i32 = 271;
-/// complex unit `a` moved to the point `*(float(*)[3])b` keeping its orientation (`SetTransformation(.., true)`)
-pub const EE_UNITS_PLAYER_BODY_MOVE_TO: i32 = 272;
 /// the map's tile (b, c) is there with no units on it
 pub const EE_UNITS_PLAYER_BODY_TILE_EMPTY: i32 = 274;
-/// the terrain mesh's `GetIsValidTile(b, c)`, its `GetMeshZ` of the two floats at `a` (the result's bits)
+/// Whether the terrain mesh has a height for this tile.
 pub const EE_UNITS_PLAYER_BODY_MESH_VALID: i32 = 275;
-pub const EE_UNITS_PLAYER_BODY_MESH_Z: i32 = 276;
 /// complex unit `a`'s `DropPath()`, `StartAction(kActionIdle)`, its class's `ActionChanged(a)`
 pub const EE_UNITS_PLAYER_BODY_DROP_PATH: i32 = 277;
 pub const EE_UNITS_PLAYER_BODY_START_IDLE: i32 = 278;
@@ -207,6 +202,8 @@ pub trait RestHost {
     fn class_size_type(&mut self, u: u64) -> (i32, i32);
     fn complex_of(&mut self, u: u64) -> u64;
     fn location_z(&mut self, u: u64) -> f32;
+    fn mesh_height(&mut self, x: f32, y: f32) -> f32;
+    fn move_unit_to(&mut self, unit: u64, point: [f32; 3]);
     /// the unit utilities (uu_ffi.rs, with their captures' notes): `EEUnitsInRectangle` into the vector `units`,
     /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`, `EEIsUnitMovable`
     fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>);
@@ -552,7 +549,7 @@ pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, p: u64, building: u64) {
                 if point[0] >= left && point[0] <= right_f && point[1] >= top && point[1] <= bottom {
                     continue;
                 }
-                h.body(EE_UNITS_PLAYER_BODY_MOVE_TO, p, unit, point.as_ptr() as i64, 0);
+                h.move_unit_to(unit, point);
                 moved = true;
                 break;
             }
@@ -576,10 +573,10 @@ pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, p: u64, building: u64) {
             let mut z = h.location_z(unit);
             let xy = [tx as f32 + 0.5, ty as f32 + 0.5];
             if h.body(EE_UNITS_PLAYER_BODY_MESH_VALID, p, 0, tx as i64, ty as i64) != 0 {
-                z = f32::from_bits(h.body(EE_UNITS_PLAYER_BODY_MESH_Z, p, xy.as_ptr() as u64, 0, 0) as u32);
+                z = h.mesh_height(xy[0], xy[1]);
             }
             let point = [xy[0], xy[1], z];
-            h.body(EE_UNITS_PLAYER_BODY_MOVE_TO, p, unit, point.as_ptr() as i64, 0);
+            h.move_unit_to(unit, point);
             h.body(EE_UNITS_PLAYER_BODY_DROP_PATH, p, unit, 0, 0);
             h.body(EE_UNITS_PLAYER_BODY_START_IDLE, p, unit, 0, 0);
             h.body(EE_UNITS_PLAYER_BODY_ACTION_CHANGED, p, unit, 0, 0);
@@ -884,6 +881,12 @@ pub mod game {
         }
         fn complex_of(&mut self, u: u64) -> u64 {
             crate::units::rec::complex_handle(u)
+        }
+        fn move_unit_to(&mut self, unit: u64, point: [f32; 3]) {
+            (crate::host::game().move_unit_to)(unit as usize, point);
+        }
+        fn mesh_height(&mut self, x: f32, y: f32) -> f32 {
+            (crate::host::game().mesh_height)(x, y)
         }
         fn location_z(&mut self, u: u64) -> f32 {
             crate::units::rec::with_unit(u, |v| v.physical_model.location.m[2][3]).unwrap_or(0.0)
