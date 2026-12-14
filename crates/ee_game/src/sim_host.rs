@@ -32,8 +32,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_scenariocpp_round_op: crate::gamecpp::scenario_host::round_op,
     ee_scenariocpp_text_op: crate::gamecpp::scenario_host::text_op,
     ee_screenscpp_aec_media_at: crate::screens::ae_direct::ee_screenscpp_aec_media_at,
-    ui_post_saved_group: |group| crate::screens::ui_objects::UiSignal::SavedGroup(group).post(),
-    ui_post_background_media: || crate::screens::ui_objects::UiSignal::BackgroundMedia.post(),
     scenario_capture_physics: crate::gamecpp::scenario_host::capture_physics,
     ee_contagion_world: crate::gamecpp::calamity_io::world::ee_contagion_world,
     ee_units_g_calamity_active: crate::gamecpp::unit_map::ee_units_g_calamity_active,
@@ -60,7 +58,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_screenscpp_camera_clear_unit_a: crate::gamecpp::camera_io::ee_screenscpp_camera_clear_unit_a,
     ee_screenscpp_camera_clear_unit_b: crate::gamecpp::camera_io::ee_screenscpp_camera_clear_unit_b,
     ee_gamecpp_minimap_doppelganger: crate::gamecpp::minimap::ee_gamecpp_minimap_doppelganger,
-    ee_screens_ui_post_icon_bar_once: crate::screens::ui_objects::post_icon_bar_once,
     ee_physics_queue_unit_swap: crate::physics::ee_physics_queue_unit_swap,
     ee_rts_world_flush_queued_placements: world_flush_queued_placements,
     ee_ge_pm_set_model: ee_render::model_cache::set_placed_model,
@@ -116,7 +113,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     g_ghost_lock: crate::gamecpp::ghost_lock,
     stop_camera_following: || crate::gamecpp::globals::set!(gCameraFollowing, false),
     preload_post: crate::gamecpp::msg_direct::preload_post,
-    ui_exists: || crate::gamecpp::globals::have!(gUserInterface),
 };
 
 /// Registers the tables with the simulation (before any simulation call).

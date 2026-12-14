@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 /// records while the unit arena is already borrowed.
 #[derive(Default, Debug)]
 pub struct SharedWorld {
+    pub ui: super::ui_posts::UiRegistration,
     pub log: Arc<super::game_log::GameLog>,
     pub areas: Arc<AreaRecords>,
 }

@@ -24,6 +24,7 @@ pub mod player_fields;
 pub mod state;
 pub mod stats_fields;
 pub mod tech_view;
+pub mod ui_posts;
 pub mod unit;
 pub mod unit_arrays;
 pub mod unit_class;

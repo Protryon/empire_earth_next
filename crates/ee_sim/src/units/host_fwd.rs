@@ -517,7 +517,9 @@ pub(crate) fn preload_post(message: u32, player: u64, value: i32) {
 
 /// `gUserInterface->PostIconBarOnce()` (the 0x424 post)
 fn post_424() -> i64 {
-    (crate::host::game().ee_screens_ui_post_icon_bar_once)();
+    if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+        ui.icon_bar_once();
+    }
     0
 }
 

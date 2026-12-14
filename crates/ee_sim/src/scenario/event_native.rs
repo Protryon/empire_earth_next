@@ -144,13 +144,17 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 .copied()
                 .unwrap_or(0) as i64
         }),
-        EE_SCENARIO_EV_UI_EXISTS => (crate::host::game().ui_exists)() as i64,
+        EE_SCENARIO_EV_UI_EXISTS => i64::from(crate::world::game_hooks::shared().ui.current().is_some()),
         EE_SCENARIO_EV_POST_REFRESH_GROUP => {
-            (crate::host::game().ui_post_saved_group)(a[0]);
+            if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+                ui.saved_group(a[0]);
+            }
             0
         }
         EE_SCENARIO_EV_POST_BACKGROUND => {
-            (crate::host::game().ui_post_background_media)();
+            if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+                ui.background_media();
+            }
             0
         }
         // EEMedia::Get(a0) as an EEGraphicObject* (its first base: the same address)

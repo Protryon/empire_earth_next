@@ -37,8 +37,6 @@ pub struct GameHost {
     pub ee_scenariocpp_round_op: fn(u32, i64, i64, f32, Option<&crate::scenario::elements::EESMDialogMessage>) -> i64,
     pub ee_scenariocpp_text_op: fn(u64, u32, i32, &CStr, &CStr, &mut Vec<u8>) -> bool,
     pub ee_screenscpp_aec_media_at: fn(u64) -> usize,
-    pub ui_post_saved_group: fn(i64),
-    pub ui_post_background_media: fn(),
     pub scenario_capture_physics: fn(crate::scenario::sm_capture::CapturePhysics) -> u32,
     pub ee_contagion_world: fn(u32, u64, u64, u64, f32, crate::tech::contagion_store::EeContagionWorldIo<'_>) -> i64,
     /// The calamity manager's and the weather's answers (ee_game gamecpp unit_map.rs)
@@ -72,8 +70,6 @@ pub struct GameHost {
     pub ee_screenscpp_camera_clear_unit_a: fn(),
     pub ee_screenscpp_camera_clear_unit_b: fn(),
     pub ee_gamecpp_minimap_doppelganger: fn(crate::ids::DoppelgangerId, i32, i32, bool, bool),
-    /// `gUserInterface`'s once-only icon bar post (screens ui_objects_ffi.rs; its record is the class's only base)
-    pub ee_screens_ui_post_icon_bar_once: fn(),
     /// A player's pending unit (rts units.rs), the physics' unit
     /// swap queue (physics.rs)
     pub ee_physics_queue_unit_swap: fn(*mut c_void, *mut c_void, *mut c_void),
@@ -143,8 +139,6 @@ pub struct GameHost {
     /// `gMiniMap`
     /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)
     pub preload_post: fn(PreloadPost),
-    /// Whether the game has a user interface to receive event notifications.
-    pub ui_exists: fn() -> bool,
 }
 
 /// Payload for `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b).

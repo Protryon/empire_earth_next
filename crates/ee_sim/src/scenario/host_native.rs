@@ -94,6 +94,12 @@ pub fn world(
     unit: &dyn Fn(i64) -> u64,
     manager: &dyn Fn() -> *mut c_void,
 ) -> Option<i64> {
+    if op == EE_SCENARIO_WX_POST_424 {
+        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+            ui.icon_bar_once();
+        }
+        return Some(0);
+    }
     let (ctx_host, mut ctx_run) = match ctx {
         crate::scenario::host::ScenarioHostTarget::Host(h) => (&mut **h, None),
         crate::scenario::host::ScenarioHostTarget::Run(r) => (&mut r.ctx, Some(&mut r.state)),
