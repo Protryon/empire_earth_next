@@ -62,8 +62,11 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     fn current_player(&mut self) -> i64 {
         crate::units::cu_view::current_player().unwrap_or_default() as i64
     }
-    fn class(&mut self, index: i64) -> i64 {
-        crate::world::unit_class::class_handle_at(index as usize).unwrap_or_default() as i64
+    fn class_info(&mut self, index: i64) -> Option<(i64, u32)> {
+        crate::scenario::world_views::read_world(|w| {
+            let class = w.unit_classes().at(usize::try_from(index).ok()?)?;
+            Some((class.as_handle() as i64, class.fields.mUnitType))
+        })
     }
     fn path_upgrade(&mut self, target: ClassTarget) -> i64 {
         UpgradeSource::PlayerClass { player: target.player as u64, class: target.unit_type as usize }
@@ -256,7 +259,10 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         set_max_velocity(upgrade as u64, value);
     }
     fn pathfinding(&mut self, set: u32, player: i64, effect: &EeScenarioEvEffect) {
-        for unit_type in crate::app::unit_sets::unit_types(set as usize) {
+        // Release the World before applying each upgrade, which may dispatch another event.
+        let members =
+            crate::scenario::world_views::read_world(|world| crate::app::unit_sets::unit_types_in(world, set as usize));
+        for unit_type in members {
             if !pathfinding(self, player, effect.mTerrainType, effect.mValue == 1.0, unit_type as i32) {
                 break;
             }

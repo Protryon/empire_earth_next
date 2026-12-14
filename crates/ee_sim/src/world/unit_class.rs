@@ -334,9 +334,13 @@ impl UnitClassTable {
         self.slots.get(id.index()).and_then(|s| s.as_deref())
     }
 
+    pub(crate) fn at(&self, index: usize) -> Option<&UnitClass> {
+        self.slots.get(index).and_then(Option::as_deref)
+    }
+
     /// Returns the transitional `u64` handle at `index`, or `None` if empty or out of bounds.
     pub fn handle_at(&self, index: usize) -> Option<u64> {
-        self.slots.get(index).and_then(|s| s.as_deref()).map(UnitClass::as_handle)
+        self.at(index).map(UnitClass::as_handle)
     }
 
     /// Mutably looks up a class by [`ClassId`].

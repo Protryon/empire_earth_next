@@ -71,8 +71,8 @@ impl EventEffects for Fake {
     fn current_player(&mut self) -> i64 {
         PLAYER
     }
-    fn class(&mut self, _index: i64) -> i64 {
-        CLASS
+    fn class_info(&mut self, _index: i64) -> Option<(i64, u32)> {
+        Some((CLASS, self.class.mUnitType))
     }
     fn path_upgrade(&mut self, target: ClassTarget) -> i64 {
         if target.unit_type < 10 {

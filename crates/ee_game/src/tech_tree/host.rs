@@ -132,6 +132,11 @@ pub(crate) fn world_variant() -> EeDataGameVariantFields {
 
 pub struct Game;
 impl TechGame for Game {
+    #[cfg(test)]
+    fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<ee_sim::ids::UnitId>) {
+        panic!("live scenario services are unavailable in game unit tests")
+    }
+    #[cfg(not(test))]
     fn trigger(&self, tree: TechTreeId, event: i32, id: i32, unit: Option<ee_sim::ids::UnitId>) {
         let tree = tree.to_raw() as P;
         let (index, player) = (load::player_index(tree), load::player_pointer(tree));
