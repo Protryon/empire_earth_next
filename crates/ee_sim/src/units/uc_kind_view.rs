@@ -575,13 +575,7 @@ fn kinds_call(
             }
             EE_UNITS_UCK_D_BASE_SIMPLE_CREATED => {
                 let max = x.o()?.stats()?.max_hit_points();
-                crate::units::eu_body::game::ee_units_eu_body(
-                    crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
-                    p(a),
-                    max,
-                    0,
-                    0,
-                );
+                crate::units::eu_body::game::set_hit_points(a, max);
             }
             EE_UNITS_UCK_D_TORPEDO_GROUND_IMPACT => {
                 return Some(i64::from(ee_units_ucs_impact(EE_UNITS_UCS_DO_TORPEDO_GROUND, k, u)))

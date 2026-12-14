@@ -375,13 +375,7 @@ impl PlayerTickHost for LivePlayer {
         })
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
-        crate::units::eu_body::game::ee_units_eu_body(
-            crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
-            unit as usize as *mut _,
-            value as i64,
-            0,
-            0,
-        );
+        crate::units::eu_body::game::set_hit_points(unit, i64::from(value));
     }
 }
 

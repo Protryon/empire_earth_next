@@ -367,7 +367,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 if mark_dying_is_complex(unit) {
                     crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(unit), 1, 0, 0);
                 } else {
-                    crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_KILL, p(unit), 1, 0, 0);
+                    crate::units::eu_body::game::kill(unit, true, false, false);
                 }
                 0
             }
@@ -431,13 +431,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 0
             }
             EE_UNITS_EUM_MOVE_TO_TILE => {
-                crate::units::eu_body::game::ee_units_eu_body(
-                    EE_UNITS_EU_DO_MOVE_TO,
-                    p(unit),
-                    b as i32 as i64,
-                    c as i32 as i64,
-                    0,
-                );
+                crate::units::eu_body::game::move_to(unit, (b as i32 as i64, c as i32 as i64), false);
                 0
             }
             EE_UNITS_EUM_CARBON_ROCK => {
@@ -799,7 +793,7 @@ pub(in crate::units) fn cu_fwd(
                 if mark_dying_is_complex(a) {
                     crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(a), flags, 0, 0);
                 } else {
-                    crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_KILL, p(a), flags, 0, 0);
+                    crate::units::eu_body::game::kill(a, b != 0, false, false);
                 }
                 0
             }
@@ -807,12 +801,12 @@ pub(in crate::units) fn cu_fwd(
                 if mark_dying_is_complex(a) {
                     crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(a), 0, 0, 0);
                 } else {
-                    crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_KILL, p(a), 0, 0, 0);
+                    crate::units::eu_body::game::kill(a, false, false, false);
                 }
                 0
             }
             EE_UNITS_CU_UNIT_KILL => {
-                crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_KILL, p(unit), b & 7, 0, 0);
+                crate::units::eu_body::game::kill(unit, b & 1 != 0, b & 2 != 0, b & 4 != 0);
                 0
             }
             EE_UNITS_CU_UNIT_REMOVE => {

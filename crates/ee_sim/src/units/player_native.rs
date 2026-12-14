@@ -1033,8 +1033,7 @@ pub fn player(
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_SET_HIT_POINTS => {
-                    let what = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-                    crate::units::eu_body::game::ee_units_eu_body(what, uv, a1 as i32 as i64, 0, 0);
+                    crate::units::eu_body::game::set_hit_points(u0, a1 as i32 as i64);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_FOREST_REMOVE => {

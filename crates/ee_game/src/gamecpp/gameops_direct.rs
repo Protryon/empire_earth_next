@@ -548,7 +548,6 @@ mod imp {
     use ee_sim::units::cu_inline::ee_units_cu_outermost_carrier;
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
     use ee_sim::units::cu_more::game::ee_units_cu_more;
-    use ee_sim::units::eu_body::game::ee_units_eu_body;
     use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
     use ee_sim::units::goal_calls::ee_units_goal_new_call;
     use ee_sim::units::goal_calls::ee_units_goal_new_location;
@@ -585,7 +584,6 @@ mod imp {
     };
     use ee_sim::units::cu_more::EE_UNITS_CUM_DO_EFFECT_HEIGHT;
     use ee_sim::units::cu_world::EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS;
-    use ee_sim::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
     use ee_sim::units::player::EE_UNITS_PLAYER_CAN_AFFORD;
     use ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_MEDIA_CHECK;
     use ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_CALAMITY;
@@ -992,7 +990,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, v(p), l(a[0]) as i64, 0, 0);
+                ee_sim::units::eu_body::game::set_hit_points(v(p) as usize as u64, l(a[0]) as i64);
                 0
             }
         }

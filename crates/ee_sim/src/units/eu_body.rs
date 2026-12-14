@@ -453,33 +453,23 @@ pub fn deplete_resource<H: EuHost + ?Sized>(h: &mut H, unit: u64, amount: i64) {
     s.q(EE_UNITS_EU_KILL_UNIT);
 }
 
-// ---- the bodies (`ee_units_eu_body`'s `what`)
-pub const EE_UNITS_EU_DO_MOVE_TO: i32 = 1;
-pub const EE_UNITS_EU_DO_KILL: i32 = 2;
-pub const EE_UNITS_EU_DO_SET_HIT_POINTS: i32 = 4;
-pub const EE_UNITS_EU_DO_DEPLETE_RESOURCE: i32 = 5;
-
-/// Runs body `what` on `unit` (its arguments `a`, `b`, `c` as the member takes them).
-pub fn run<H: EuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, c: i64) -> i64 {
-    match what {
-        EE_UNITS_EU_DO_MOVE_TO => move_to(h, unit, a, b, c != 0),
-        EE_UNITS_EU_DO_KILL => kill(h, unit, a & 1 != 0, a & 2 != 0, a & 4 != 0),
-        EE_UNITS_EU_DO_SET_HIT_POINTS => set_hit_points(h, unit, a),
-        EE_UNITS_EU_DO_DEPLETE_RESOURCE => deplete_resource(h, unit, a),
-        _ => {}
-    }
-    0
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::eu_hit::game::Game;
     use std::os::raw::c_void;
 
-    /// Safe internal entry for `EE_UNITS_EU_DO_*` bodies on `unit`.
-    pub(crate) fn run_eu(action: i32, unit: u64, args: (i64, i64, i64)) -> i64 {
-        run(&mut Game::default(), action, unit, args.0, args.1, args.2)
+    pub fn move_to(unit: u64, (x, y): (i64, i64), update: bool) {
+        super::move_to(&mut Game::default(), unit, x, y, update)
+    }
+    pub fn set_hit_points(unit: u64, points: i64) {
+        super::set_hit_points(&mut Game::default(), unit, points)
+    }
+    pub(crate) fn kill(unit: u64, killed: bool, keep_research: bool, other: bool) {
+        super::kill(&mut Game::default(), unit, killed, keep_research, other)
+    }
+    pub(crate) fn deplete_resource(unit: u64, amount: i64) {
+        super::deplete_resource(&mut Game::default(), unit, amount)
     }
 
     /// Safe internal entry for `EEUnit::CanGather`.
@@ -491,14 +481,6 @@ pub mod game {
             })
         })
         .unwrap_or(false)
-    }
-
-    /// `EEUnit`'s body `what` (`EE_UNITS_EU_DO_*`) on `unit`.
-    ///
-    /// # Safety
-    /// `unit` is a live `EEUnit`, on the simulation thread.
-    pub fn ee_units_eu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64 {
-        run(&mut Game::default(), what, unit as usize as u64, a, b, c)
     }
 
     /// `EEUnit::CanGather(other, x, y, visible, ignore_amount)` on `unit`.

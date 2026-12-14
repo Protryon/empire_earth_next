@@ -470,11 +470,7 @@ impl crate::units::selection::UpgradesHost for GameGroups {
         read_unit(complex, |u| u.complex.mFlightTime).unwrap_or(0)
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
-        crate::units::eu_body::game::run_eu(
-            crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
-            unit,
-            (i64::from(value), 0, 0),
-        );
+        crate::units::eu_body::game::set_hit_points(unit, i64::from(value));
     }
     fn set_flight_time(&mut self, complex: u64, value: i32) {
         edit_unit(complex, |u| u.complex.mFlightTime = value);

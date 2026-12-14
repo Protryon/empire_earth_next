@@ -2481,13 +2481,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         }
         // SetHitPoints(x), SetBuilt(1, 0, 1)
         45 => {
-            crate::units::eu_body::game::ee_units_eu_body(
-                crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
-                p(a),
-                x as i32 as i64,
-                0,
-                0,
-            );
+            crate::units::eu_body::game::set_hit_points(a, x as i32 as i64);
             0
         }
         // the player's construction sites: a added once
