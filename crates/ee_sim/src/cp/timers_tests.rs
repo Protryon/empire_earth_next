@@ -62,7 +62,7 @@ struct Zones {
 }
 
 fn state_file(h: &mut Zones) -> SaveFile<'_> {
-    SaveFile::from_fn(move |op, index, io| {
+    SaveFile::with_sections(&mut h.file, move |_, op, index, io| {
         let p = index as usize;
         match op {
             EE_CP_STATE_ZONES => io.i = h.zones.get(p).map_or(0, |z| z.len() as i64),
@@ -75,7 +75,7 @@ fn state_file(h: &mut Zones) -> SaveFile<'_> {
                 0 | 1 => h.partial[io.b as usize] = io.i,
                 _ => h.pushed[p].push((h.partial[0], h.partial[1], io.i)),
             },
-            _ => return crate::cp::file::test_file::call(&mut h.file, op, io),
+            _ => panic!("unknown section {op}"),
         }
         OK
     })

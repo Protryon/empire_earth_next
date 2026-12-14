@@ -431,11 +431,6 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             io.f[0] = crate::world::game_hooks::area_records().template_radius(v0 as u32);
             0
         }
-        #[cfg(not(test))]
-        EE_CP_PLAYER_SAVE_PRIMITIVE => {
-            (crate::units::player_save_members::file_primitive as crate::units::player_save::EeUnitsPlayerSaveFn)
-                as usize as i64
-        }
         _ => 0,
     }
 }

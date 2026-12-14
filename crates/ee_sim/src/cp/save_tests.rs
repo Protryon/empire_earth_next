@@ -14,22 +14,15 @@ struct Host {
 const PLACEMENT: u32 = 0x9191_9191;
 
 fn host_file(h: &mut Host) -> SaveFile<'_> {
-    SaveFile::from_fn(move |op, index, io| {
+    SaveFile::with_sections(&mut h.file, move |file, op, index, io| {
         if op >= 400 {
             h.log.push(op);
         }
-        let word = |h: &mut Host| {
-            let mut w = EeUnitsPlayerSaveIo::default();
-            let r = crate::cp::file::test_file::call(&mut h.file, 1, &mut w);
-            (r, w.i as u32)
-        };
         match op {
-            EE_CP_SAVE_PLACEMENT_SAVE => {
-                h.file.u32(PLACEMENT);
-                OK
-            }
+            EE_CP_SAVE_PLACEMENT_SAVE => file.write_ulong(PLACEMENT),
             EE_CP_SAVE_PLACEMENT_LOAD => {
-                let (r, w) = word(h);
+                let mut w = 0;
+                let r = file.read_ulong(&mut w);
                 assert_eq!(w, PLACEMENT);
                 r
             }
@@ -43,15 +36,15 @@ fn host_file(h: &mut Host) -> SaveFile<'_> {
             }
             EE_CP_SAVE_CENTER_SAVE => {
                 let c = h.centers[index as usize];
-                h.file.u32(c);
-                OK
+                file.write_ulong(c)
             }
             EE_CP_SAVE_CENTER_LOAD => {
-                let (r, w) = word(h);
+                let mut w = 0;
+                let r = file.read_ulong(&mut w);
                 h.centers.push(w);
                 r
             }
-            _ => crate::cp::file::test_file::call(&mut h.file, op, io),
+            _ => panic!("unknown section {op}"),
         }
     })
 }
