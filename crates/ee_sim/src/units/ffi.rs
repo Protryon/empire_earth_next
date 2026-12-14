@@ -4,7 +4,6 @@
 
 #[cfg(not(test))]
 use crate::units::host::{GameHost, HostRef};
-use crate::units::order::with_order;
 use crate::units::store::{with_store, EeUnitRecord, EeUnitStoreCheck};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -110,11 +109,6 @@ pub fn place_complex_unit(handle: u64, matrix: [[f32; 4]; 4]) -> Option<()> {
 /// The two out-of-sync checksum contributions from one pass over the unit store.
 pub fn store_checksums() -> (u64, u64) {
     with_store(|s| s.checksums())
-}
-
-/// The stepped list replaced by `ids` in order (a load's reorder).
-pub fn order_reset(ids: &[u32]) {
-    with_order(|o| o.reset(ids));
 }
 
 /// TEST ONLY: the unlisted records against `objects`: the mismatches (`out`'s first id and field when it had none).
