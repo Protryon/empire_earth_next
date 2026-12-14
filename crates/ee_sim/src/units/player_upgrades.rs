@@ -109,10 +109,24 @@ pub(crate) enum Reply {
     #[cfg(not(test))]
     TechnologyCost(crate::tech::pricing::PreparedCost),
     Answer(i64),
-    Node { tree: Option<crate::ids::TechTreeId>, technology: i32 },
-    Factors { table: usize, index: usize, found: bool },
-    Payment { class: u64, improvement: i32 },
-    Production { class: u64, complex: u64, made: u64 },
+    Node {
+        tree: Option<crate::ids::TechTreeId>,
+        technology: i32,
+    },
+    Factors {
+        table: usize,
+        index: usize,
+        found: bool,
+    },
+    Payment {
+        class: u64,
+        improvement: i32,
+    },
+    Production {
+        class: u64,
+        complex: u64,
+        made: u64,
+    },
 }
 
 impl Query {
