@@ -217,9 +217,6 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     fn set_contains(&mut self, set: u32, unit_type: u32) -> bool {
         crate::scenario::world_views::read_world(|w| crate::app::unit_sets::contains_in(w, set as usize, unit_type))
     }
-    fn unit_set(&mut self, set: u32) -> i64 {
-        crate::scenario::world_views::read_world(|w| crate::app::unit_sets::set_handle_in(w, set as usize) as i64)
-    }
     fn variant_factor(&mut self, unit_type: u32) -> f32 {
         crate::scenario::world_views::read_world(|w| crate::units::player_civ::variant_factor(w, unit_type))
     }
@@ -258,8 +255,8 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     fn set_velocity(&mut self, upgrade: i64, value: f32) {
         set_max_velocity(upgrade as u64, value);
     }
-    fn pathfinding(&mut self, set: i64, player: i64, effect: &EeScenarioEvEffect) {
-        for unit_type in crate::app::unit_sets::members(set as u64) {
+    fn pathfinding(&mut self, set: u32, player: i64, effect: &EeScenarioEvEffect) {
+        for unit_type in crate::app::unit_sets::unit_types(set as usize) {
             if !pathfinding(self, player, effect.mTerrainType, effect.mValue == 1.0, unit_type as i32) {
                 break;
             }

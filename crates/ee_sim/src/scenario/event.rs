@@ -198,7 +198,6 @@ pub trait EventEffects {
     fn obsolete(&mut self, player: i64, technology: i32);
     fn prerequisite(&mut self, player: i64, technology: i32, id: i32);
     fn set_contains(&mut self, set: u32, unit_type: u32) -> bool;
-    fn unit_set(&mut self, set: u32) -> i64;
     fn variant_factor(&mut self, unit_type: u32) -> f32;
     fn copy_levels(&mut self, from: i64, to: i64);
     fn replace_queued(&mut self, player: i64, class: i64, technology: i32);
@@ -207,7 +206,7 @@ pub trait EventEffects {
     fn restore_behavior(&mut self, unit: i64);
     fn set_range(&mut self, upgrade: i64, value: f32);
     fn set_velocity(&mut self, upgrade: i64, value: f32);
-    fn pathfinding(&mut self, set: i64, player: i64, effect: &EeScenarioEvEffect);
+    fn pathfinding(&mut self, set: u32, player: i64, effect: &EeScenarioEvEffect);
 }
 
 /// EVUN headers distinguish before/after sight walks, rescaling,
@@ -861,10 +860,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                                 effects::terrain_mask(u.mTerrainMask as u32, e.mTerrainType, e.mValue != 0.0) as u32;
                         });
                     }
-                    let set = self.h.unit_set(e.mUnitSet as u32);
-                    if set != 0 {
-                        self.h.pathfinding(set, p, e);
-                    }
+                    self.h.pathfinding(e.mUnitSet as u32, p, e);
                 }
             }
             EeTechAttributeOp::Regeneration => self.with_upgrade_fields(upgrade, |u| {

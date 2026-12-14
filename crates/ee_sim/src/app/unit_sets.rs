@@ -265,11 +265,6 @@ pub fn next_in_handle_in(w: &crate::World, handle: u64, after: u32) -> u32 {
     handle_index(handle).map_or(0, |index| next_type_in(w, index, after))
 }
 
-/// Collect the members once so scenario callbacks can enter the world freely.
-pub(crate) fn members(handle: u64) -> impl Iterator<Item = u32> {
-    handle_index(handle).into_iter().flat_map(unit_types)
-}
-
 /// Whether the slot is visible in the editor.
 pub fn set_shown_in(w: &crate::World, index: usize) -> bool {
     set_in(w, index).is_some_and(|s| s.show_in_editor)
