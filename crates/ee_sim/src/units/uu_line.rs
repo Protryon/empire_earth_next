@@ -363,12 +363,12 @@ pub(crate) mod game {
         fn box_top(&mut self, q: LfBoxTopQuery) -> [f32; 3] {
             // A target can be queried without a tag lookup. The stored points belong to the shooter.
             let slot = crate::units::rec::with_unit(q.complex, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let source = crate::geom::graphic::FrameSource::Animation { graphic: q.model, slot };
-            let p = (crate::host::game().model_frame)(source, q.frame).bounds.top_right_back;
+            let source = (crate::host::game().graphic_part)(q.model, slot, crate::geom::graphic::Tags::Count).model;
+            let p = crate::host::game().models.frame(source, q.frame).bounds.top_right_back;
             [p.x, p.y, p.z]
         }
         fn tag_chain(&mut self, point: u64, frame: u32) -> crate::units::uc_create::TagChain {
-            self.tag(point).map_or_else(Default::default, |tag| (crate::host::game().tag_chain)(tag, frame))
+            self.tag(point).map_or_else(Default::default, |tag| crate::host::game().models.tag_chain(tag, frame))
         }
         fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
             crate::units::uu_ffi::tile_top_above(x, y, height, bare)

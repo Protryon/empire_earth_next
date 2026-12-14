@@ -1084,7 +1084,7 @@ pub mod game {
             // their index. Use the same list for the launch as for the count.
             let tag = *self.scratch.tags.get(index)?;
             let frame = crate::units::host_fwd::unit_frame(unit);
-            Some((crate::host::game().tag_chain)(tag, frame))
+            Some(crate::host::game().models.tag_chain(tag, frame))
         }
     }
 

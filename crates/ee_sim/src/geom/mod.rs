@@ -13,5 +13,8 @@ mod collision_tests;
 mod golden_physical;
 pub mod graphic;
 pub mod model_handle;
+pub mod model_info;
+pub mod model_library;
+pub mod model_store;
 pub mod physical;
 pub mod physical_walk;

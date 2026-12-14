@@ -989,10 +989,6 @@ pub(in crate::units) fn cu(
             }
             0
         }
-        EE_UNITS_CU_RESET_WAYPOINTS => {
-            crate::units::waypoints::with_list(unit, |w| w.clear());
-            0
-        }
         EE_UNITS_CU_COPY_WAYPOINTS => {
             if unit != a {
                 crate::units::rec::with_units_mut(|units| {
@@ -1198,8 +1194,9 @@ pub(in crate::units) fn cu(
         EE_UNITS_CUM_EFFECT_TOP => {
             let frame = if b != 0 { unit_frame(unit) } else { 0 };
             let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let source = crate::geom::graphic::FrameSource::Animation { graphic: unit_model(unit), slot: anim };
-            let top = (crate::host::game().model_frame)(source, frame).bounds.top_right_back;
+            let source =
+                (crate::host::game().graphic_part)(unit_model(unit), anim, crate::geom::graphic::Tags::Count).model;
+            let top = crate::host::game().models.frame(source, frame).bounds.top_right_back;
             let loc = ee_base::math::types::GeTransformation { m: unit_transform(unit) };
             let pt = loc.apply_point(top);
             geometry.point = [pt.x, pt.y, pt.z];
@@ -1710,8 +1707,11 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             i64::from(part.tag_count.is_some_and(|len| len as u32 <= wtp))
         }
         crate::units::dop_more::EE_UNITS_DOPX_CLAMP_FRAME => {
-            let last =
-                (crate::host::game().model_frame)(crate::geom::graphic::FrameSource::Main(a), 0).count.wrapping_sub(1);
+            let last = crate::host::game()
+                .models
+                .frame((crate::host::game().graphic_part)(a, 0, crate::geom::graphic::Tags::Count).main, 0)
+                .count
+                .wrapping_sub(1);
             crate::units::obj_fields::with_doppelganger_mut(unit, |d| {
                 if d.complex.mFrame > last {
                     d.complex.mFrame = last;
@@ -2673,8 +2673,9 @@ pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> 
         13030 => {
             let cxu = crate::units::rec::complex_handle(unit);
             let anim = crate::units::rec::with_unit(cxu, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let source = crate::geom::graphic::FrameSource::Animation { graphic: unit_model(unit), slot: anim };
-            let pt = (crate::host::game().model_frame)(source, unit_frame(cxu)).bounds.top_right_back;
+            let source =
+                (crate::host::game().graphic_part)(unit_model(unit), anim, crate::geom::graphic::Tags::Count).model;
+            let pt = crate::host::game().models.frame(source, unit_frame(cxu)).bounds.top_right_back;
             out[..3].copy_from_slice(&[pt.x, pt.y, pt.z]);
             0
         }

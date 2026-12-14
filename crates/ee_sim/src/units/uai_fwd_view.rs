@@ -136,7 +136,7 @@ fn sunk_top_z(unit: u64) -> f32 {
     let position = unit_position(unit);
     let model = unit_pm_model(unit);
     let frame = unit_frame(unit);
-    let snapshot = (crate::host::game().model_frame)(crate::geom::graphic::FrameSource::Physical(model), frame);
+    let snapshot = crate::host::game().models.frame(model, frame);
     let location = GeTransformation { m: unit_transform(unit) };
     let transform =
         crate::units::cls_condition::sunk_transform(position, location, snapshot.internal, unit_scale(unit));

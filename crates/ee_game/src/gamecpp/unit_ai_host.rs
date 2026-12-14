@@ -2,7 +2,7 @@
 //! and goal host (`GoalOp`).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use core::ffi::{c_void, CStr};
+use core::ffi::CStr;
 
 #[cfg(not(test))]
 use ee_base::fs::path_obj::FoundFile;
@@ -11,7 +11,7 @@ use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
 use ee_sim::units::goal_obj::ee_units_goal_register_host;
 use ee_sim::units::goal_split::*;
 use ee_sim::units::rust_goal::{
-    run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DEBUG_LINE, EE_UNITS_GOAL_DUMP,
+    run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DUMP,
     EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
 };
 #[cfg(not(test))]
@@ -164,12 +164,6 @@ pub(crate) fn goal_dump(goal: usize) -> String {
         return String::new();
     }
     run_goal_cmd(EE_UNITS_GOAL_DUMP, goal as u64, EeUnitsGoalContext::default())
-}
-
-/// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
-pub fn ee_gamecpp_goal_debug_line(goal: u64, text: *mut c_void) {
-    let ctx = EeUnitsGoalContext { text, ..Default::default() };
-    run_goal_cmd(EE_UNITS_GOAL_DEBUG_LINE, goal, ctx);
 }
 
 /// Unused `CStr` import guard helper for clippy.
