@@ -1551,11 +1551,6 @@ pub(in crate::units) fn ub<C>(
                 i64::from(c != 0),
             ) != 0,
         ),
-        EE_UNITS_UB_OTHER_CONTINENT => i64::from(crate::units::cu_world::is_on_other_continent_than(
-            &mut crate::units::cu_body::game::Game::default(),
-            a,
-            b as u64,
-        )),
         EE_UNITS_UB_LOAD_CARGO => {
             crate::units::cu_cargo::load_cargo(
                 &mut crate::units::cu_body::game::Game::default(),
@@ -1593,19 +1588,6 @@ pub(in crate::units) fn ub<C>(
         EE_UNITS_UB_GATHER_RESOURCE => invoke(a, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)),
         EE_UNITS_UB_ATTACK_TARGET => complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64,
         EE_UNITS_UB_CALAMITY_TYPE => crate::units::goal_calls::calamity_type(a) as i64,
-        // the stats' and the unit's floats (as bits), the containers' counts
-        EE_UNITS_UB_RANGE | EE_UNITS_UB_ATTACK | EE_UNITS_UB_LINE_OF_SIGHT => with_unit_and_class(a, |world, u, _| {
-            let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-            world.upgrade(stats).map_or(0, |s| {
-                let value = match op {
-                    EE_UNITS_UB_RANGE => s.fields.mRange,
-                    EE_UNITS_UB_ATTACK => s.fields.mAttack,
-                    _ => s.fields.mLineOfSight + u.complex.mSight,
-                };
-                i64::from(value.to_bits())
-            })
-        })
-        .unwrap_or(0),
         EE_UNITS_UB_BUILD_QUEUE_SIZE => with_unit(a, |u| u.complex.mBuildQueue.len() as u32 as i64).unwrap_or(0),
         EE_UNITS_UB_NUM_CARGO => with_unit(a, |u| u.complex.mCargo.len() as u32 as i64).unwrap_or(0),
         // gWorld.mMap->GetTile(c, d) != NULL

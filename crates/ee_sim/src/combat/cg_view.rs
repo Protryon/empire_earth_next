@@ -286,9 +286,7 @@ pub(crate) fn query_context_read(ctx: &RefCell<QueryContext>, code: i32, object:
         EE_COMBAT_Q_IN_RANGE_TO_HIT => {
             u32::from(cgq_world(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, object, 0, None, None) != 0)
         }
-        EE_COMBAT_Q_BALLISTIC_HIT => {
-            u32::from(crate::units::uu_body::can_ballistic_hit(&mut crate::units::uu_body::game::host(), unit, object))
-        }
+        EE_COMBAT_Q_BALLISTIC_HIT => u32::from(crate::units::uu_body::game::can_ballistic_hit(unit, object)),
         EE_COMBAT_Q_CONTACT_RANGE => u32::from(cgq_in_contact_range_bits(unit, object, arg)),
         // `EEQueryShotClass(mClass)`: a projectile class, ammunition, a muzzle flash, a shot effect
         EE_COMBAT_Q_SHOT_CLASS => shot_class(class)?,

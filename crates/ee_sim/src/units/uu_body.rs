@@ -93,10 +93,6 @@ pub const EE_UNITS_UB_BUILD_QUEUE_SIZE: i32 = 40;
 pub const EE_UNITS_UB_BUILD_QUEUE_CLEAR: i32 = 41;
 /// class `a`'s `mCategory`
 pub const EE_UNITS_UB_CATEGORY: i32 = 42;
-/// complex unit `a`'s `SetAnimation(unit b's GetComplexUnit()->mAnimation, -1, 0)`
-pub const EE_UNITS_UB_SET_ANIMATION_OF: i32 = 43;
-/// complex unit `a`'s `StartAction` of unit b's complex unit's command (0 without one)
-pub const EE_UNITS_UB_START_COMMAND_OF: i32 = 44;
 /// `gPhysics->QueueUnitSwap(complex a, complex b)`
 pub const EE_UNITS_UB_QUEUE_SWAP: i32 = 45;
 /// complex unit `a`'s `mPreviousPart`
@@ -322,38 +318,6 @@ pub const EE_UNITS_UB_TILE_SIZE: i32 = 171;
 pub const EE_UNITS_UB_TABLE_MODEL: i32 = 172;
 /// player `a`'s `mUnitClassUpgrades[c]->mModel`
 pub const EE_UNITS_UB_UPGRADE_MODEL: i32 = 173;
-/// the bits of unit `a`'s `mStats->GetRange()`
-pub const EE_UNITS_UB_RANGE: i32 = 174;
-/// the bits of complex unit `a`'s `GetLineOfSight()`
-pub const EE_UNITS_UB_LINE_OF_SIGHT: i32 = 175;
-/// the bits of unit `a`'s `mStats->GetAttack()`
-pub const EE_UNITS_UB_ATTACK: i32 = 176;
-/// class `a`'s `mAmmoType`
-pub const EE_UNITS_UB_AMMO_TYPE: i32 = 177;
-/// `gWorld.mInfluenceTable->SumOthersValueOnTiles(c, the search area)`
-pub const EE_UNITS_UB_SUM_OTHERS_INFLUENCE: i32 = 178;
-/// `EESearchTarget(complex a, &the search area, c, d, the float of the bits e)`
-pub const EE_UNITS_UB_SEARCH_TARGET: i32 = 179;
-/// `EESearchTargetAlongList(complex a, c, d, the float of the bits e)`
-pub const EE_UNITS_UB_SEARCH_ALONG_LIST: i32 = 180;
-/// `EEApproachAttachPoint(complex a, the point at b)`
-pub const EE_UNITS_UB_APPROACH_ATTACH_POINT: i32 = 181;
-/// complex unit `a`'s `IsOnOtherContinentThan(complex b)`
-pub const EE_UNITS_UB_OTHER_CONTINENT: i32 = 182;
-/// `EECombatFindDropLocation(complex a, unit b, the point at c)`
-pub const EE_UNITS_UB_FIND_DROP_LOCATION: i32 = 183;
-/// `EEGetBallisticPitch(complex a, its GetStats(), the point at b, the point at c, the float at d)`
-pub const EE_UNITS_UB_BALLISTIC_PITCH: i32 = 184;
-/// class `a`'s `mShootsHigh`
-pub const EE_UNITS_UB_SHOOTS_HIGH: i32 = 185;
-/// complex unit `a`'s `GetStats()->mCanFireOverWalls`
-pub const EE_UNITS_UB_FIRES_OVER_WALLS: i32 = 186;
-/// `EEIsLineToUnitBlocked(complex a, unit b, the unit at c, the longs at d, e)`
-pub const EE_UNITS_UB_LINE_TO_UNIT_BLOCKED: i32 = 187;
-/// class `a`'s `IsPriest()`
-pub const EE_UNITS_UB_IS_PRIEST: i32 = 188;
-/// `EECanConvert(complex a, complex b, the bool at c)`
-pub const EE_UNITS_UB_CAN_CONVERT: i32 = 189;
 /// civilization `a`'s purchased upgrade count
 pub const EE_UNITS_UB_PURCHASED_COUNT: i32 = 194;
 /// civilization `a`'s purchased upgrade `c`
@@ -376,17 +340,8 @@ pub const EE_UNITS_UB_IS_POWER_LEVEL: i32 = 202;
 pub const EE_UNITS_UB_LEVEL_TEXT: i32 = 203;
 /// `sprintf(text a, "%s", the attribute string)`
 pub const EE_UNITS_UB_POWER_TEXT: i32 = 204;
-/// the search area's `mTop = c`
-pub const EE_UNITS_UB_AREA_TOP: i32 = 206;
-/// the search area's `mBottom = c`
-pub const EE_UNITS_UB_AREA_BOTTOM: i32 = 207;
 /// the unit list and the tile list emptied (the original's were new locals: the searches append to them)
 pub const EE_UNITS_UB_LISTS_CLEAR: i32 = 211;
-/// the search area's `mLeft = c`
-pub const EE_UNITS_UB_AREA_LEFT: i32 = 209;
-/// the search area's `mRight = c`
-pub const EE_UNITS_UB_AREA_RIGHT: i32 = 210;
-
 // ---- the original's constants
 const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
 const UNIT_TYPE_TOWN_CENTER: i64 = 0x23;
@@ -476,6 +431,30 @@ fn adaptation_message(format: &[u8], name: &[u8]) -> Vec<u8> {
     [&format[..pos], name, &format[pos + 2..]].concat()
 }
 
+#[derive(Debug, PartialEq)]
+pub(super) enum WallState {
+    GateCommand(i32),
+    Animation(i32),
+}
+
+/// Read the old unit's state only after its successor has been initialized.
+pub(super) fn wall_state(
+    w: &crate::World,
+    u: &crate::world::Unit,
+    class: &crate::world::UnitClass,
+) -> Option<WallState> {
+    let old = u.unit.mComplexUnit.and_then(|id| w.units().get(id));
+    if i64::from(class.fields.mCategory) == CATEGORY_GATE {
+        let command = old.and_then(|u| u.complex.mCommand);
+        let action = crate::units::script::action_kind_in(&w.scripts, crate::ids::ActionHandle::opt_u64(command));
+        Some(WallState::GateCommand(action.unwrap_or(0) as i32))
+    } else if class.fields.mIsWall {
+        Some(WallState::Animation(old.map_or(0, |u| u.complex.mAnimation as i32)))
+    } else {
+        None
+    }
+}
+
 /// Construction and ownership changes may submit local input or grant an
 /// upgrade. Hosts for queries and same-player transfers lack that capability.
 pub trait ConstructionHost: UbHost {
@@ -483,11 +462,56 @@ pub trait ConstructionHost: UbHost {
     fn copy_from(&mut self, new: u64, source: u64);
     fn rebuild(&mut self, complex: u64);
     fn replace_children(&mut self, unit: u64, new: u64);
+    fn restore_wall(&mut self, unit: u64, new: u64, class: u64);
     fn replant(&mut self, unit: u64);
 }
 
-/// The C++ statements of the bodies.
+/// Inputs read together before walking influence or unit lists.
+#[derive(Default, Clone, Copy)]
+pub struct TargetProfile {
+    tile: [i32; 2],
+    player_id: u32,
+    range: f32,
+    sight: f32,
+    attacks: bool,
+    anti_air: bool,
+}
+
+impl TargetProfile {
+    fn read(w: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
+        let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+        let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
+        Self {
+            tile: [u.rts.mTileX, u.rts.mTileY],
+            player_id: w.player_by_handle(player).map_or(0, |p| p.raw_id()),
+            range: stats.map_or(0., |s| s.fields.mRange),
+            // Unlike the subsequent search walk, a missing upgrade gives no sight bonus here.
+            sight: stats.map_or(0., |s| s.fields.mLineOfSight + u.complex.mSight),
+            attacks: stats.is_some_and(|s| s.fields.mAttack != 0.)
+                || class.is_some_and(|c| i64::from(c.fields.mCategory) == CATEGORY_BUILDING_PRIEST),
+            anti_air: class.is_some_and(|c| i64::from(c.fields.mAmmoType) == AMMO_ANTI_AIR),
+        }
+    }
+    fn search(self, h: &mut (impl UbHost + ?Sized), unit: u64, [x, y]: [i32; 2], scale: f32) -> u64 {
+        if !self.attacks {
+            return 0;
+        }
+        let range = self.range * scale;
+        let radius = ceil(if range > self.sight { range } else { self.sight });
+        let area = [y.wrapping_add(radius), x.wrapping_sub(radius), x.wrapping_add(radius), y.wrapping_sub(radius)];
+        if self.anti_air || h.enemy_influence(self.player_id, area) {
+            h.search_regions(unit, area, [x, y], scale)
+        } else {
+            0
+        }
+    }
+}
+
 pub trait UbHost {
+    fn target_profile(&mut self, unit: u64) -> TargetProfile;
+    fn enemy_influence(&mut self, player: u32, area: [i32; 4]) -> bool;
+    fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64;
+    fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64;
     fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2];
     fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool);
 
@@ -500,58 +524,6 @@ pub trait UbHost {
         (unit != 0).then(|| (unit, obj(self, EE_UNITS_UB_COMPLEX_OF, unit)))
     }
     fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4];
-    /// `EEFindDropLocation(unit, target, out)` (default forwards to `ub` for test mocks).
-    fn find_drop_location(&mut self, unit: u64, target: u64, out: &mut [f32; 3]) -> i64 {
-        self.ub(
-            EE_UNITS_UB_FIND_DROP_LOCATION,
-            unit,
-            target,
-            std::ptr::from_mut(out) as usize as i64,
-            0,
-            0,
-            &mut [0.0; 4],
-        )
-    }
-    /// `EEUUApproachAttachPoint(unit, out)`
-    fn approach_attach_point(&mut self, unit: u64, out: &mut [f32; 3]) -> bool {
-        yes(sab(self, EE_UNITS_UB_APPROACH_ATTACH_POINT, unit, out as *mut [f32; 3] as usize as u64))
-    }
-    /// `EEUUBallisticPitch(unit, from, to, angle)`
-    fn ballistic_pitch(&mut self, unit: u64, from: &[f32; 3], to: &[f32; 3], angle: &mut f32) -> bool {
-        yes(self.ub(
-            EE_UNITS_UB_BALLISTIC_PITCH,
-            unit,
-            from as *const [f32; 3] as usize as u64,
-            to as *const [f32; 3] as usize as i64,
-            angle as *mut f32 as usize as i64,
-            0,
-            &mut [0.0; 4],
-        ))
-    }
-    /// `EEIsLineToUnitBlocked(unit, target, &mut blocker, &mut x, &mut y)`
-    fn line_to_unit_blocked(&mut self, unit: u64, target: u64, blocker: &mut u64, x: &mut i32, y: &mut i32) -> bool {
-        let mut bx = i64::from(*x);
-        let mut by = i64::from(*y);
-        let r = yes(self.ub(
-            EE_UNITS_UB_LINE_TO_UNIT_BLOCKED,
-            unit,
-            target,
-            blocker as *mut u64 as usize as i64,
-            &mut bx as *mut i64 as usize as i64,
-            &mut by as *mut i64 as usize as i64,
-            &mut [0.0; 4],
-        ));
-        *x = bx as i32;
-        *y = by as i32;
-        r
-    }
-    /// `EEUCPCanConvert(unit, target, &mut flag)`
-    fn can_convert(&mut self, unit: u64, target: u64, flag: &mut bool) -> bool {
-        let mut raw = u8::from(*flag);
-        let r = yes(sabc(self, EE_UNITS_UB_CAN_CONVERT, unit, target, &mut raw as *mut u8 as usize as i64));
-        *flag = raw != 0;
-        r
-    }
 }
 
 fn s<H: UbHost + ?Sized>(h: &mut H, op: i32) -> i64 {
@@ -579,6 +551,7 @@ fn obj<H: UbHost + ?Sized>(h: &mut H, op: i32, a: u64) -> u64 {
 fn flt(bits: i64) -> f32 {
     f32::from_bits(bits as u32)
 }
+#[cfg(test)]
 fn bits(value: f32) -> i64 {
     i64::from(value.to_bits())
 }
@@ -699,11 +672,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
             if sa(h, EE_UNITS_UB_BUILD_QUEUE_SIZE, new) as u32 > 0 {
                 sa(h, EE_UNITS_UB_BUILD_QUEUE_CLEAR, new);
             }
-            if yes(sa(h, EE_UNITS_UB_IS_WALL, class)) && sa(h, EE_UNITS_UB_CATEGORY, class) != CATEGORY_GATE {
-                sab(h, EE_UNITS_UB_SET_ANIMATION_OF, new, unit);
-            } else if sa(h, EE_UNITS_UB_CATEGORY, class) == CATEGORY_GATE {
-                sab(h, EE_UNITS_UB_START_COMMAND_OF, new, unit);
-            }
+            h.restore_wall(unit, new, class);
         } else {
             let category = sa(h, EE_UNITS_UB_CATEGORY, class);
             let action = if category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP {
@@ -1303,71 +1272,17 @@ pub fn player_class_graphic<H: UbHost + ?Sized>(h: &mut H, player: u64, class: u
 
 /// `EEFindTargetNear(unit, x, y, scale)`: the best target around the tile when the influence table shows enemies
 /// within the unit's reach (anti-air ammunition always searches).
-pub fn find_target_near<H: UbHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, scale: f32) -> u64 {
-    let range = flt(sa(h, EE_UNITS_UB_RANGE, unit)) * scale;
-    let reach = flt(sa(h, EE_UNITS_UB_LINE_OF_SIGHT, unit));
-    let player = obj(h, EE_UNITS_UB_PLAYER_OF, unit);
-    let player_id = sa(h, EE_UNITS_UB_PLAYER_ID, player);
-    let radius = i64::from(if range > reach { ceil(range) } else { ceil(reach) });
-    let x = x as i32 as i64;
-    let y = y as i32 as i64;
-    let r = radius as i32;
-    sc(h, EE_UNITS_UB_AREA_TOP, i64::from((y as i32).wrapping_sub(r)));
-    sc(h, EE_UNITS_UB_AREA_BOTTOM, i64::from(r.wrapping_add(y as i32)));
-    sc(h, EE_UNITS_UB_AREA_LEFT, i64::from((x as i32).wrapping_sub(r)));
-    sc(h, EE_UNITS_UB_AREA_RIGHT, i64::from(r.wrapping_add(x as i32)));
-    let class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
-    let attacks =
-        flt(sa(h, EE_UNITS_UB_ATTACK, unit)) != 0.0 || sa(h, EE_UNITS_UB_CATEGORY, class) == CATEGORY_BUILDING_PRIEST;
-    if !attacks {
-        return 0;
-    }
-    if sa(h, EE_UNITS_UB_AMMO_TYPE, class) == AMMO_ANTI_AIR
-        || sc(h, EE_UNITS_UB_SUM_OTHERS_INFLUENCE, player_id) as i32 > 0
-    {
-        return h.ub(EE_UNITS_UB_SEARCH_TARGET, unit, 0, x, y, bits(scale), &mut [0.0; 4]) as u64;
-    }
-    0
+pub fn find_target_near<H: UbHost + ?Sized>(h: &mut H, unit: u64, tile: [i32; 2], scale: f32) -> u64 {
+    h.target_profile(unit).search(h, unit, tile, scale)
 }
 
-/// `EEFindNearbyTarget(unit)`: a target near the unit (along the unit list for anti-air ammunition).
 pub fn find_nearby_target<H: UbHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
-    let class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
-    let x = sa(h, EE_UNITS_UB_TILE_X, unit);
-    let y = sa(h, EE_UNITS_UB_TILE_Y, unit);
-    if sa(h, EE_UNITS_UB_AMMO_TYPE, class) != AMMO_ANTI_AIR {
-        return find_target_near(h, unit, x, y, 1.0);
+    let profile = h.target_profile(unit);
+    if profile.anti_air {
+        h.search_list(unit, profile.tile)
+    } else {
+        profile.search(h, unit, profile.tile, 1.)
     }
-    h.ub(EE_UNITS_UB_SEARCH_ALONG_LIST, unit, 0, x, y, bits(1.0), &mut [0.0; 4]) as u64
-}
-
-/// `EECanBallisticHit(unit, target)`: whether the unit's shot from its attach point reaches the target's drop
-/// location (a clear line unless it shoots high or over walls).
-pub fn can_ballistic_hit<H: UbHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
-    let mut drop = [0.0f32; 3];
-    let mut tag = [0.0f32; 3];
-    let mut blocker = 0u64;
-    let mut b = 0i32;
-    let mut c = 0i32;
-    let mut angle = 0.0f32;
-    h.approach_attach_point(unit, &mut tag);
-    let mut result = !yes(sab(h, EE_UNITS_UB_OTHER_CONTINENT, unit, target));
-    if result {
-        h.find_drop_location(unit, target, &mut drop);
-        result = h.ballistic_pitch(unit, &tag, &drop, &mut angle);
-        let class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
-        if result && !yes(sa(h, EE_UNITS_UB_SHOOTS_HIGH, class)) && !yes(sa(h, EE_UNITS_UB_FIRES_OVER_WALLS, unit)) {
-            result = !h.line_to_unit_blocked(unit, target, &mut blocker, &mut b, &mut c);
-        }
-    }
-    result
-}
-
-/// `EECanPriestConvert(unit, target)`: a priest that can convert the target.
-pub fn can_priest_convert<H: UbHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
-    let class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
-    let mut flag = false;
-    target != 0 && yes(sa(h, EE_UNITS_UB_IS_PRIEST, class)) && h.can_convert(unit, target, &mut flag)
 }
 
 /// `EETakeOverLoad(unit, other)`: the other's garrison into the unit (as much as its class allows), the other emptied.
@@ -1387,7 +1302,6 @@ pub mod game {
         // Nested unit actions get their own lists and temporary labels.
         units: Vec<u64>,
         tiles: Vec<[i32; 2]>,
-        area: [i32; 4], // bottom, left, right, top
         upgrades: Vec<u32>,
         name: Vec<u8>,
         message: Vec<u8>,
@@ -1406,7 +1320,6 @@ pub mod game {
                 waypoint: [0.0; 3],
                 units: Vec::new(),
                 tiles: Vec::new(),
-                area: [0; 4],
                 upgrades: Vec::new(),
                 name: Vec::new(),
                 message: Vec::new(),
@@ -1483,6 +1396,19 @@ pub mod game {
             });
         }
 
+        fn restore_wall(&mut self, unit: u64, new: u64, class: u64) {
+            use crate::units::{cu_body, rec};
+            let state =
+                rec::with_world_unit(unit, |w, u| wall_state(w, u, w.unit_classes().by_handle(class)?)).flatten();
+            let mut host = cu_body::game::Game::default();
+            match state {
+                Some(WallState::Animation(index)) => {
+                    cu_body::set_animation(&mut host, new, i64::from(index), -1, false)
+                }
+                Some(WallState::GateCommand(action)) => cu_body::start_action(&mut host, new, i64::from(action)),
+                None => {}
+            }
+        }
         fn replace_children(&mut self, unit: u64, new: u64) {
             crate::units::ucb_gate::game::on_replaced(unit, new, |request| replace(self, request, false));
         }
@@ -1528,29 +1454,6 @@ pub mod game {
                 EE_UNITS_UB_SET_POINTS => {
                     with_player_civ_mut(a, |_, civ| civ.mAvailablePoints = c as u32);
                     0
-                }
-                EE_UNITS_UB_AREA_TOP | EE_UNITS_UB_AREA_BOTTOM | EE_UNITS_UB_AREA_LEFT | EE_UNITS_UB_AREA_RIGHT => {
-                    let index = match op {
-                        EE_UNITS_UB_AREA_BOTTOM => 0,
-                        EE_UNITS_UB_AREA_LEFT => 1,
-                        EE_UNITS_UB_AREA_RIGHT => 2,
-                        _ => 3,
-                    };
-                    self.area[index] = c as i32;
-                    0
-                }
-                EE_UNITS_UB_SEARCH_TARGET => {
-                    let [bottom, left, right, top] = self.area;
-                    crate::units::uu_search::game::ee_units_sr_search_target(
-                        a,
-                        left,
-                        top,
-                        right,
-                        bottom,
-                        c as i32,
-                        d as i32,
-                        f32::from_bits(e as u32),
-                    ) as i64
                 }
                 EE_UNITS_UB_SPLIT_ATTRIBUTE => {
                     (self.category_id, self.level) = split_upgrade(c as u32);
@@ -1683,10 +1586,10 @@ pub mod game {
                     if let Some(v) = crate::units::uu_cases::ub(op, a, c) {
                         return v;
                     }
-                    if let Some(v) = crate::units::uu_cases::calls::ub(op, a, b, c, d, e) {
+                    if let Some(v) = crate::units::uu_cases::calls::ub(op, a, b, c, d) {
                         return v;
                     }
-                    if let Some(v) = crate::units::uu_cases::views::ub(op, a, c, self.area) {
+                    if let Some(v) = crate::units::uu_cases::views::ub(op, a, c) {
                         return v;
                     }
                     if let Some(v) = crate::units::host_fwd::ub(self, op, a, b, c, d, f) {
@@ -1699,34 +1602,64 @@ pub mod game {
         fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
             crate::units::host_fwd::unit_transform(unit)
         }
-        fn find_drop_location(&mut self, unit: u64, target: u64, out: &mut [f32; 3]) -> i64 {
-            crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, target, out) as i64
+        fn target_profile(&mut self, unit: u64) -> TargetProfile {
+            crate::units::rec::with_unit_and_class(unit, TargetProfile::read).unwrap_or_default()
         }
-        fn approach_attach_point(&mut self, unit: u64, out: &mut [f32; 3]) -> bool {
-            crate::units::uu_fill::game::ee_units_lf_attach_point(unit, out) != 0
+        fn enemy_influence(&mut self, player: u32, area: [i32; 4]) -> bool {
+            crate::units::uu_host::read(|t| {
+                let Some(world) = crate::world::WorldView::global(t) else {
+                    return false;
+                };
+                let Some((table, size)) = world.influence_table() else {
+                    return false;
+                };
+                influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
+            })
         }
-        fn ballistic_pitch(&mut self, unit: u64, from: &[f32; 3], to: &[f32; 3], angle: &mut f32) -> bool {
-            let st =
-                crate::units::rec::with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
-            crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(unit, st, *from, *to, angle) != 0
-        }
-        fn line_to_unit_blocked(
+        fn search_regions(
             &mut self,
             unit: u64,
-            target: u64,
-            blocker: &mut u64,
-            x: &mut i32,
-            y: &mut i32,
-        ) -> bool {
-            crate::units::uu_line::game::ee_units_lf_line_blocked(unit, target, blocker, x, y) != 0
+            [bottom, left, right, top]: [i32; 4],
+            tile: [i32; 2],
+            scale: f32,
+        ) -> u64 {
+            crate::units::uu_search::game::ee_units_sr_search_target(unit, [left, top, right, bottom], tile, scale)
         }
-        fn can_convert(&mut self, unit: u64, target: u64, flag: &mut bool) -> bool {
-            crate::units::ucp_people::game::ee_units_ucp_can_convert(
-                unit as usize as *mut std::ffi::c_void,
-                target as usize as *mut std::ffi::c_void,
-                flag,
-            )
+        fn search_list(&mut self, unit: u64, [x, y]: [i32; 2]) -> u64 {
+            crate::units::uu_search::game::ee_units_sr_search_along_list(unit, x, y, 1.)
         }
+    }
+
+    /// Resolve the launch point, continent and destination in gameplay order. The
+    /// pitch evaluation may re-enter the simulation, so read the wall flags afterwards.
+    pub(crate) fn can_ballistic_hit(unit: u64, target: u64) -> bool {
+        use crate::units::{cu_body, cu_world, rec, uu_fill, uu_line};
+        let mut tag = [0.; 3];
+        uu_fill::game::ee_units_lf_attach_point(unit, &mut tag);
+        if cu_world::is_on_other_continent_than(&mut cu_body::game::Game::default(), unit, target) {
+            return false;
+        }
+        let mut drop = [0.; 3];
+        crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, target, &mut drop);
+        let stats = rec::with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
+        if uu_fill::game::ee_units_lf_ballistic_pitch(unit, stats, tag, drop, &mut 0.) == 0 {
+            return false;
+        }
+        let over = rec::with_unit_and_class(unit, |w, u, c| {
+            c.is_some_and(|c| c.fields.mShootsHigh)
+                || w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))
+                    .is_some_and(|s| s.fields.mCanFireOverWalls)
+        })
+        .unwrap_or(false);
+        over || !uu_line::line_blocked_in_game(unit, target)
+    }
+
+    pub(crate) fn can_priest_convert(unit: u64, target: u64) -> bool {
+        use crate::units::{rec, uc_is, ucp_people};
+        target != 0
+            && rec::with_unit_class(unit, |_, class| uc_is::is(uc_is::EE_UNITS_UC_IS_PRIEST, &class.fields, || false))
+                .unwrap_or(false)
+            && ucp_people::game::conversion(unit, target).0
     }
 
     /// Pack or unpack a building. Its child replacements must use the same

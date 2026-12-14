@@ -294,11 +294,7 @@ impl AgHost for AgGame {
         crate::combat::cg_query::ee_units_cgq_is_seen_by(target, player, true)
     }
     fn can_priest_convert(&mut self, u: u64, target: u64) -> bool {
-        // `EECanPriestConvert(u, target)` (uu_body.rs)
-        // SAFETY: two live complex units
-        {
-            crate::units::uu_body::can_priest_convert(&mut crate::units::uu_body::game::host(), u, target)
-        }
+        crate::units::uu_body::game::can_priest_convert(u, target)
     }
     fn can_cast(&mut self, u: u64, calamity: u64, node: u64) -> bool {
         let cost =

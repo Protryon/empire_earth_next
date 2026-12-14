@@ -221,8 +221,7 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
         EE_UNITS_UAI_FIND_TARGET_NEAR => crate::units::uu_body::find_target_near(
             &mut crate::units::uu_body::game::host(),
             a,
-            c as i32 as i64,
-            d as i32 as i64,
+            [c as i32, d as i32],
             io.as_ref()?.f,
         ) as i64,
         EE_UNITS_UAI_FIND_NEARBY_TARGET => {
