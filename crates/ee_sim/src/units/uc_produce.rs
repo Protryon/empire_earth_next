@@ -40,12 +40,6 @@ pub const EE_UNITS_UC_PARATROOPER_BOMBER: i32 = 116;
 pub const EE_UNITS_UC_CARRIER_AIRCRAFT: i32 = 117;
 /// `unit->GetPlayer()->IsHuman()`
 pub const EE_UNITS_UC_IS_HUMAN: i32 = 119;
-/// `unit->GetQueuedGoal(b)`
-pub const EE_UNITS_UC_QUEUED_GOAL: i32 = 120;
-/// goal `a`'s `GetGoalLocation` into `f[0..3]`
-pub const EE_UNITS_UC_GOAL_LOCATION: i32 = 122;
-/// `EEAttackUnitCast(goal a)->GetAttackTarget()`
-pub const EE_UNITS_UC_ATTACK_TARGET: i32 = 124;
 /// complex unit `a`'s `mContainer`
 pub const EE_UNITS_UC_CONTAINER_OF: i32 = 126;
 /// unit `a`'s `GetPosition` into `f[0..3]`
@@ -124,9 +118,6 @@ pub const EE_UNITS_UC_PRODUCER_IS_CURRENT: i32 = 164;
 pub const EE_UNITS_UC_CREATION_SOUND: i32 = 165;
 /// `gSoundManager->Play(sound a's sample, its volume, 0, 1, false, NULL)`
 pub const EE_UNITS_UC_PLAY_SAMPLE: i32 = 166;
-/// `unit->GetTileX()`, `unit->GetTileY()`
-pub const EE_UNITS_UC_PRODUCER_TILE_X: i32 = 167;
-pub const EE_UNITS_UC_PRODUCER_TILE_Y: i32 = 168;
 
 const UNIT_TYPE_CP_MISSILE_BASE: i64 = 0x2ed;
 const UNIT_TYPE_AIRPORT: i64 = 0x42;
@@ -294,19 +285,19 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
             1
         };
         let rings = if p.s(EE_UNITS_UC_IS_HUMAN) == 0 { 5 } else { 1 };
-        let queued = p.b(EE_UNITS_UC_QUEUED_GOAL, queue) as u64;
+        let queued = p.h.first_queued_goal(p.unit, queue as usize);
         if queued != 0 {
             if p.h.class_profile(p.class).unit_type != UNIT_TYPE_AIRPORT {
-                let goal = p.b(EE_UNITS_UC_QUEUED_GOAL, queue) as u64;
-                p.point(EE_UNITS_UC_GOAL_LOCATION, goal, &mut goal_point);
+                let goal = p.h.first_queued_goal(p.unit, queue as usize);
+                p.h.read_goal_location(goal, &mut goal_point);
                 have_goal_point = true;
             } else {
-                let goal = p.b(EE_UNITS_UC_QUEUED_GOAL, queue) as u64;
+                let goal = p.h.first_queued_goal(p.unit, queue as usize);
                 if p.h.goal_type(goal) != GOAL_ATTACK_UNIT {
                     // the original does not set the flag on this branch
-                    p.point(EE_UNITS_UC_GOAL_LOCATION, goal, &mut goal_point);
+                    p.h.read_goal_location(goal, &mut goal_point);
                 } else {
-                    let target = p.a(EE_UNITS_UC_ATTACK_TARGET, goal) as u64;
+                    let target = p.h.attack_unit_target(goal);
                     if target == 0 {
                         have_goal_point = false;
                     } else {
@@ -328,12 +319,13 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
         } else if domains & MOVEMENT_SPACE != 0 {
             p.h.dock_ship_placement(goal_point, made, unit, have_goal_point, false, &mut placement)
         } else {
+            let [x, y] = p.h.tile_coords(p.unit).map(|v| v as u32);
             let find = FindPlacement {
                 point: goal_point,
                 unit: 0,
                 class: made,
-                x: p.s(EE_UNITS_UC_PRODUCER_TILE_X) as u32,
-                y: p.s(EE_UNITS_UC_PRODUCER_TILE_Y) as u32,
+                x,
+                y,
                 size: p.h.class_profile(p.class).tile_size,
                 rings,
                 flags: [p.s(EE_UNITS_UC_IS_HUMAN) == 0, false, have_goal_point, false],
@@ -382,7 +374,7 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
     if created == 0 {
         return false;
     }
-    if !loaded && p.b(EE_UNITS_UC_QUEUED_GOAL, queue) != 0 {
+    if !loaded && p.h.first_queued_goal(p.unit, queue as usize) != 0 {
         p.a(EE_UNITS_UC_CLEAR_GOAL_QUEUE, created);
         let mut i: i64 = 0;
         while i < p.b(EE_UNITS_UC_QUEUE_LEN, queue) {
@@ -420,14 +412,14 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
                     }
                 }
             } else {
-                p.point(EE_UNITS_UC_GOAL_LOCATION, queued, &mut goal_position);
+                p.h.read_goal_location(queued, &mut goal_position);
                 goal = p.point(EE_UNITS_UC_NEW_LOCATION, 0, &mut goal_position) as u64;
             }
             if goal == 0 {
                 continue;
             }
             if p.h.goal_type(goal) == GOAL_LOCATION {
-                p.point(EE_UNITS_UC_GOAL_LOCATION, goal, &mut goal_position);
+                p.h.read_goal_location(goal, &mut goal_position);
                 p.abc(
                     EE_UNITS_UC_TILE_LINE,
                     created,
@@ -469,7 +461,7 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
                 && (created_category == CATEGORY_LAND_CITIZEN
                     || p.a(EE_UNITS_UC_UNIT_CATEGORY, created) == CATEGORY_NAVAL_CITIZEN)
             {
-                let target = p.a(EE_UNITS_UC_ATTACK_TARGET, goal) as u64;
+                let target = p.h.attack_unit_target(goal);
                 if p.ab(EE_UNITS_UC_CAN_GATHER, created, target as i64) != 0 {
                     let gather = p.a(EE_UNITS_UC_NEW_GATHER, target) as u64;
                     p.a(EE_UNITS_UC_DELETE_GOAL, goal);

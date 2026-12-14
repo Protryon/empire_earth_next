@@ -67,7 +67,7 @@ fn a_still_projectile_leaves_no_trail() {
 
 #[test]
 fn an_sas_bomb_blinks_its_target() {
-    let mut h = Mock::default().with_goal(5).with_goal_kind(GOAL_ATTACK_UNIT).answer(EE_UNITS_UC_ATTACK_TARGET, 8);
+    let mut h = Mock::default().with_goal(5).with_goal_kind(GOAL_ATTACK_UNIT).with_target(8);
     h.shots.unit_type = UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
     h.shots.flight = 1700;
     bomb_update(&mut h, 1, 2);
@@ -88,11 +88,11 @@ fn a_carrier_drops_its_first_bomb() {
 
 #[test]
 fn a_unit_on_a_large_targets_footprint_is_on_it() {
-    let mut h = Mock::default().with_complex(50).sequence(EE_UNITS_UC_GET_TILE, &[1, 2, 7]);
+    let mut h = Mock::default().with_complex(50).with_tiles(&[1, 2, 7]);
     h.shots.tiles = vec![7];
     h.shots.size = 2;
     assert!(on_target_tiles(&mut h, 2, 3));
-    assert_eq!(h.count(EE_UNITS_UC_GET_TILE), 3);
+    assert_eq!(h.tile_queries.len(), 3);
     let mut h = Mock::default();
     h.shots.tiles = vec![7, 8];
     assert!(!on_target_tiles(&mut h, 2, 3));

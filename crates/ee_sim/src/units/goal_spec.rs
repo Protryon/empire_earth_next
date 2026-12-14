@@ -5,9 +5,9 @@
 //! [`plan`] is the pure part: what a spec makes (the kind, the argument, the body operation and its handles and
 //! block), the units resolved by id; [`make`] carries a plan out.
 
+use crate::units::rust_goal::GoalAction;
 use std::ffi::c_void;
 
-use crate::combat::goal_dispatch::{EE_COMBAT_GOAL_NEW_ATTACK, EE_COMBAT_GOAL_NEW_GROUND, EE_COMBAT_GOAL_NEW_HEAL};
 use crate::units::build::GOAL_BUILD_REPAIR;
 use crate::units::gather::GOAL_GATHER;
 use crate::units::host::EE_UNIT_ID_NONE;
@@ -19,10 +19,7 @@ use crate::units::host::{
 };
 use crate::units::location::GOAL_LOCATION;
 use crate::units::rust_goal::{
-    EeUnitsGoalIo, EE_UNITS_GOAL_NEW_BUILD, EE_UNITS_GOAL_NEW_CALAMITY, EE_UNITS_GOAL_NEW_EXPLORE,
-    EE_UNITS_GOAL_NEW_GATHER, EE_UNITS_GOAL_NEW_LOCATION, EE_UNITS_GOAL_NEW_PATROL, EE_UNITS_GOAL_NEW_UNLOAD,
-    EE_UNITS_GOAL_PATROL_NEW_EMPTY, GOAL_CAST_CALAMITY, GOAL_EXPLORE, GOAL_HEAL_UNIT, GOAL_PATROL,
-    GOAL_UNLOAD_TRANSPORT,
+    EeUnitsGoalIo, GOAL_CAST_CALAMITY, GOAL_EXPLORE, GOAL_HEAL_UNIT, GOAL_PATROL, GOAL_UNLOAD_TRANSPORT,
 };
 
 /// `kGoalAttackUnit`, `kGoalAttackGround` (ee/EEUnitGoal.h).
@@ -35,7 +32,7 @@ pub(crate) const GOAL_ATTACK_GROUND: u8 = 3;
 pub struct GoalPlan {
     pub kind: u8,
     pub arg: bool,
-    pub op: i32,
+    pub op: GoalAction,
     pub a: u64,
     pub b: u64,
     pub i: [i64; 4],
@@ -44,7 +41,7 @@ pub struct GoalPlan {
 }
 
 impl GoalPlan {
-    fn new(kind: u8, arg: bool, op: i32, a: u64, b: u64) -> Self {
+    fn new(kind: u8, arg: bool, op: GoalAction, a: u64, b: u64) -> Self {
         GoalPlan { kind, arg, op, a, b, i: [0; 4], f: [0.0; 4], group_movement: None }
     }
 }
@@ -57,7 +54,7 @@ fn long(v: i64) -> i64 {
 /// The location goal's block (`NewLocationGoal`: forced move, facing, auto waypoint, group path state; the point
 /// and the yaw).
 fn location(arg: bool, forced: bool, face: bool, point: [f32; 3], yaw: f32) -> GoalPlan {
-    let mut p = GoalPlan::new(GOAL_LOCATION, arg, EE_UNITS_GOAL_NEW_LOCATION, 0, 0);
+    let mut p = GoalPlan::new(GOAL_LOCATION, arg, GoalAction::NewLocation, 0, 0);
     p.i = [i64::from(forced), i64::from(face), 0, 0];
     p.f = [point[0], point[1], point[2], yaw];
     p
@@ -75,9 +72,9 @@ pub fn plan(
     let flag_a = spec.flag_a != 0;
     let flag_b = spec.flag_b != 0;
     let p = match spec.ctor {
-        EE_GOAL_CTOR_EXPLORE => GoalPlan::new(GOAL_EXPLORE, flag_a, EE_UNITS_GOAL_NEW_EXPLORE, 0, 0),
+        EE_GOAL_CTOR_EXPLORE => GoalPlan::new(GOAL_EXPLORE, flag_a, GoalAction::NewExplore, 0, 0),
         EE_GOAL_CTOR_ATTACK_GROUND => {
-            let mut p = GoalPlan::new(GOAL_ATTACK_GROUND, flag_a, EE_COMBAT_GOAL_NEW_GROUND, 0, 0);
+            let mut p = GoalPlan::new(GOAL_ATTACK_GROUND, flag_a, GoalAction::NewGround, 0, 0);
             p.f[..3].copy_from_slice(&spec.point);
             p
         }
@@ -86,23 +83,23 @@ pub fn plan(
             if target == 0 {
                 return None;
             }
-            let mut p = GoalPlan::new(GOAL_ATTACK_UNIT, flag_a, EE_COMBAT_GOAL_NEW_ATTACK, unit(spec.unit_a), target);
+            let mut p = GoalPlan::new(GOAL_ATTACK_UNIT, flag_a, GoalAction::NewAttack, unit(spec.unit_a), target);
             p.i[0] = i64::from(flag_b);
             p
         }
         EE_GOAL_CTOR_GATHER => {
-            GoalPlan::new(GOAL_GATHER, flag_a, EE_UNITS_GOAL_NEW_GATHER, unit(spec.unit_a), unit(spec.unit_b))
+            GoalPlan::new(GOAL_GATHER, flag_a, GoalAction::NewGather, unit(spec.unit_a), unit(spec.unit_b))
         }
         EE_GOAL_CTOR_HEAL_UNIT => {
             let target = unit(spec.unit_a);
             if target == 0 {
                 return None;
             }
-            GoalPlan::new(GOAL_HEAL_UNIT, flag_a, EE_COMBAT_GOAL_NEW_HEAL, target, 0)
+            GoalPlan::new(GOAL_HEAL_UNIT, flag_a, GoalAction::NewHeal, target, 0)
         }
-        EE_GOAL_CTOR_PATROL => GoalPlan::new(GOAL_PATROL, flag_a, EE_UNITS_GOAL_PATROL_NEW_EMPTY, 0, 0),
+        EE_GOAL_CTOR_PATROL => GoalPlan::new(GOAL_PATROL, flag_a, GoalAction::PatrolNewEmpty, 0, 0),
         EE_GOAL_CTOR_PATROL_ROUTE => {
-            GoalPlan::new(GOAL_PATROL, flag_a, EE_UNITS_GOAL_NEW_PATROL, spec.object as usize as u64, unit(spec.unit_a))
+            GoalPlan::new(GOAL_PATROL, flag_a, GoalAction::NewPatrol, spec.object as usize as u64, unit(spec.unit_a))
         }
         // EEMPathTo's: NewLocation(&point, true, forced, rotating, facing, false, 0), then its group movement
         EE_GOAL_CTOR_LOCATION => {
@@ -116,7 +113,7 @@ pub fn plan(
             if first == 0 {
                 return None;
             }
-            let mut p = GoalPlan::new(GOAL_UNLOAD_TRANSPORT, flag_a, EE_UNITS_GOAL_NEW_UNLOAD, complex_of(first), 0);
+            let mut p = GoalPlan::new(GOAL_UNLOAD_TRANSPORT, flag_a, GoalAction::NewUnload, complex_of(first), 0);
             p.i[..2].copy_from_slice(&[i64::from(spec.point[0] as i32), i64::from(spec.point[1] as i32)]);
             p
         }
@@ -130,7 +127,7 @@ pub fn plan(
             if target == 0 {
                 return None;
             }
-            GoalPlan::new(GOAL_BUILD_REPAIR, flag_a, EE_UNITS_GOAL_NEW_BUILD, player_of(target), target)
+            GoalPlan::new(GOAL_BUILD_REPAIR, flag_a, GoalAction::NewBuild, player_of(target), target)
         }
         // EEMCastCalamity's: the caster, the target or none, the tile, the technology
         EE_GOAL_CTOR_CAST_CALAMITY => {
@@ -138,8 +135,7 @@ pub fn plan(
             if caster == 0 {
                 return None;
             }
-            let mut p =
-                GoalPlan::new(GOAL_CAST_CALAMITY, flag_a, EE_UNITS_GOAL_NEW_CALAMITY, caster, unit(spec.unit_b));
+            let mut p = GoalPlan::new(GOAL_CAST_CALAMITY, flag_a, GoalAction::NewCalamity, caster, unit(spec.unit_b));
             p.i[..3].copy_from_slice(&[long(spec.ints[0]), long(spec.ints[1]), long(spec.ints[2])]);
             p
         }
@@ -194,12 +190,12 @@ pub fn set_transport(goal: u64, unit: u32) {
             units.get_by_handle(handle as u64).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
         })
     };
-    crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT, (complex, 0));
+    crate::units::goal_obj::invoke(goal, GoalAction::UnloadSetTransport, (complex, 0));
 }
 
 /// The unload goal's `CanUnloadAtDestination()`.
 pub fn can_unload(goal: u64) -> bool {
-    crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD, (0, 0)) != 0
+    crate::units::goal_obj::invoke(goal, GoalAction::UnloadCanUnload, (0, 0)) != 0
 }
 
 /// Carries out a plan: the goal made, its body called, the group movement set. The goal's handle.

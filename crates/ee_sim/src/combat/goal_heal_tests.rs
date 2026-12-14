@@ -4,11 +4,10 @@ use crate::combat::goal_attack::{
     EE_COMBAT_G_READ_U32, EE_COMBAT_G_REFERENCE, EE_COMBAT_G_WRITE_BOOL, EE_COMBAT_G_WRITE_U32,
 };
 use crate::combat::goal_dispatch::{
-    body, EE_COMBAT_GOAL_NEW_HEAL, EE_COMBAT_G_CAPTURE, EE_COMBAT_G_EVALUATE, EE_COMBAT_G_MAX_HIT_POINTS,
-    EE_COMBAT_G_STEP, HOST_HIT_POINTS, HOST_NEW_GOAL, HOST_UNIT_ID, HOST_UNIT_TILE, OP_CHECKSUM, OP_CLONE,
-    OP_DEBUG_LINE, OP_DEBUG_TEXT, OP_DESTINATION, OP_DESTROY, OP_DUMP, OP_EVALUATE, OP_LOCATION, OP_MAX_PATH_ATTEMPTS,
-    OP_REPAIR, OP_REPLACE, OP_SAVE, OP_START, OP_START_ACTION, OP_STEP, OP_SUITS, OP_WORK,
+    body, EE_COMBAT_G_CAPTURE, EE_COMBAT_G_EVALUATE, EE_COMBAT_G_MAX_HIT_POINTS, EE_COMBAT_G_STEP, HOST_HIT_POINTS,
+    HOST_NEW_GOAL, HOST_UNIT_ID, HOST_UNIT_TILE,
 };
+use crate::units::rust_goal::GoalAction;
 use std::collections::BTreeMap;
 
 /// A mock world: units by handle (location, id, references, complex unit, hit points), the file, every operation.
@@ -296,7 +295,7 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     crate::combat::goal_objects::goal_drop(goal);
 }
 
-fn run(op: i32, goal: u64, a: u64, b: u64, w: &mut World, point: &mut [f32; 3]) -> (i64, String) {
+fn run(op: GoalAction, goal: u64, a: u64, b: u64, w: &mut World, point: &mut [f32; 3]) -> (i64, String) {
     let mut ints = [0i64; 8];
     let mut text = String::new();
     let r = body(op, GOAL_HEAL_UNIT, goal, a, b, &mut ints, point, w, &mut |t: &str| text.push_str(t));
@@ -308,38 +307,38 @@ fn the_heal_goal_through_the_dispatch() {
     let mut w = world();
     let goal = w.new_goal();
     let mut p = [0.0f32; 3];
-    run(EE_COMBAT_GOAL_NEW_HEAL, goal, 0x100, 0, &mut w, &mut p);
+    run(GoalAction::NewHeal, goal, 0x100, 0, &mut w, &mut p);
     assert_eq!(heal_of(goal).target, 0x100);
     put(goal, EeCombatHealGoal { elapsed: 250, ..heal_of(goal) });
     // the inherited debug line (the location goal's, the auto-waypoint flag false) and the texts
-    assert_eq!(run(OP_DEBUG_LINE, goal, 0, 0, &mut w, &mut p).1, "loc 3.50,-1.25,2.00: auto(0)");
+    assert_eq!(run(GoalAction::DebugLine, goal, 0, 0, &mut w, &mut p).1, "loc 3.50,-1.25,2.00: auto(0)");
     assert_eq!(
-        run(OP_DUMP, goal, 0, 0, &mut w, &mut p).1,
+        run(GoalAction::Dump, goal, 0, 0, &mut w, &mut p).1,
         "OUT OF SYNCH DUMP:  EEUGHealUnit - Healee unit id is #02000041\n\
          OUT OF SYNCH DUMP:  EEUGHealUnit - Elasped Time in Milliseconds 250\n"
     );
     assert_eq!(
-        run(OP_DEBUG_TEXT, goal, 0, 0, &mut w, &mut p).1,
+        run(GoalAction::DebugText, goal, 0, 0, &mut w, &mut p).1,
         "Heal\nTarget Unit: Medic at (12,34)\nTarget Health: 50/200 (25.00%)\n"
     );
-    assert_eq!(run(OP_CHECKSUM, goal, 0, 0, &mut w, &mut p).0, 0x0200_0041 + 250);
-    assert_eq!(run(OP_START_ACTION, goal, 0, 0, &mut w, &mut p).0, 16002);
-    assert_eq!(run(OP_MAX_PATH_ATTEMPTS, goal, 0, 0, &mut w, &mut p).0, 3);
+    assert_eq!(run(GoalAction::Checksum, goal, 0, 0, &mut w, &mut p).0, 0x0200_0041 + 250);
+    assert_eq!(run(GoalAction::StartAction, goal, 0, 0, &mut w, &mut p).0, 16002);
+    assert_eq!(run(GoalAction::MaxPathAttempts, goal, 0, 0, &mut w, &mut p).0, 3);
     // Start does nothing
     let before = w.log.len();
-    run(OP_START, goal, 0x300, 0, &mut w, &mut p);
+    run(GoalAction::Start, goal, 0x300, 0, &mut w, &mut p);
     assert_eq!(w.log.len(), before);
     // the location and destination are the target's position
-    run(OP_LOCATION, goal, 0, 0, &mut w, &mut p);
+    run(GoalAction::Location, goal, 0, 0, &mut w, &mut p);
     assert_eq!(p, [3.5, -1.25, 2.0]);
     let mut q = [0.0f32; 3];
-    run(OP_DESTINATION, goal, 0x300, 0, &mut w, &mut q);
+    run(GoalAction::Destination, goal, 0x300, 0, &mut w, &mut q);
     assert_eq!(q, p);
     // the step and the trigger test go to the C++ with the heal kind (2), the target and the goal
-    run(OP_STEP, goal, 0x300, 0, &mut w, &mut p);
+    run(GoalAction::Step, goal, 0x300, 0, &mut w, &mut p);
     let step = w.log.last().unwrap();
     assert_eq!((step.0, step.1, step.2[0], step.2[1], step.2[2]), (EE_COMBAT_G_STEP, 0x300, 2, 0x100, goal as i64));
-    run(OP_EVALUATE, goal, 0x300, 9015, &mut w, &mut p);
+    run(GoalAction::Evaluate, goal, 0x300, 9015, &mut w, &mut p);
     let eval = w.log.last().unwrap();
     assert_eq!(
         (eval.0, eval.2[0], eval.2[1], eval.2[2], eval.2[3]),
@@ -347,28 +346,28 @@ fn the_heal_goal_through_the_dispatch() {
     );
     // Suits: EECanHeal on the target, CBGO with the heal kind
     w.can_heal = true;
-    assert_eq!(run(OP_SUITS, goal, 0x300, 0, &mut w, &mut p).0, 1);
+    assert_eq!(run(GoalAction::Suits, goal, 0x300, 0, &mut w, &mut p).0, 1);
     let capture = w.log.last().unwrap();
     assert_eq!((capture.0, capture.2[1], capture.2[2], capture.2[3]), (EE_COMBAT_G_CAPTURE, 15, 0x100, 1));
     // the clone: a new goal of the kind for the same target at its position now
     w.unit(0x100).location = [1.0, 2.0, 3.0];
-    let copy = run(OP_CLONE, goal, 0, 1, &mut w, &mut p).0 as u64;
+    let copy = run(GoalAction::Clone, goal, 0, 1, &mut w, &mut p).0 as u64;
     assert!(w.log.iter().any(|o| o.0 == HOST_NEW_GOAL && o.1 == 15));
     assert_eq!(heal_of(copy), EeCombatHealGoal { location: bits([1.0, 2.0, 3.0]), target: 0x100, elapsed: 0 });
     assert_eq!(w.unit(0x100).refs, 2);
     // replace and save through the dispatch
-    run(OP_REPLACE, copy, 0x100, 0x200, &mut w, &mut p);
+    run(GoalAction::ReplaceUnit, copy, 0x100, 0x200, &mut w, &mut p);
     assert_eq!(heal_of(copy).target, 0x200);
-    assert_eq!(run(OP_SAVE, copy, 0, 0, &mut w, &mut p).0, 0);
+    assert_eq!(run(GoalAction::Save, copy, 0, 0, &mut w, &mut p).0, 0);
     assert_eq!(w.file[1], (EE_COMBAT_G_WRITE_U32, 0x0200_0042));
     // work goes to the body (no store records: the target's command is none, nothing healed)
-    run(OP_WORK, copy, 0x300, 0, &mut w, &mut p);
+    run(GoalAction::Work, copy, 0x300, 0, &mut w, &mut p);
     assert_eq!(w.log.last().unwrap().0, EE_COMBAT_G_CAPTURE_HEAL_WORK);
     put(copy, EeCombatHealGoal { target: 0x77, ..heal_of(copy) });
-    assert_eq!(run(OP_REPAIR, copy, 0, 0, &mut w, &mut p).0, 3);
+    assert_eq!(run(GoalAction::Repair, copy, 0, 0, &mut w, &mut p).0, 3);
     // the destructor: the effect released, the record gone
-    run(OP_DESTROY, goal, 0, 0, &mut w, &mut p);
-    run(OP_DESTROY, copy, 0, 0, &mut w, &mut p);
+    run(GoalAction::Destroy, goal, 0, 0, &mut w, &mut p);
+    run(GoalAction::Destroy, copy, 0, 0, &mut w, &mut p);
     assert_eq!(w.unit(0x100).released, 1);
     assert_eq!((has_heal_state(goal), has_heal_state(copy)), (false, false));
 }
@@ -379,18 +378,18 @@ fn a_debug_text_without_a_target_and_the_load_kind() {
     let goal = w.new_goal();
     let mut ints = [2i64, 0, 0, 0, 0, 0, 0, 0];
     let mut p = [0.0f32; 3];
-    body(EE_COMBAT_GOAL_NEW_HEAL, GOAL_HEAL_UNIT, goal, 0x100, 0, &mut ints, &mut p, &mut w, &mut |_| {});
+    body(GoalAction::NewHeal, GOAL_HEAL_UNIT, goal, 0x100, 0, &mut ints, &mut p, &mut w, &mut |_| {});
     assert_eq!(heal_of(goal), EeCombatHealGoal::default());
-    assert_eq!(run(OP_DEBUG_TEXT, goal, 0, 0, &mut w, &mut p).1, "Heal\n");
+    assert_eq!(run(GoalAction::DebugText, goal, 0, 0, &mut w, &mut p).1, "Heal\n");
     assert_eq!(
-        run(OP_DUMP, goal, 0, 0, &mut w, &mut p).1,
+        run(GoalAction::Dump, goal, 0, 0, &mut w, &mut p).1,
         "OUT OF SYNCH DUMP:  EEUGHealUnit - Healee unit id is #ffffffff\n\
          OUT OF SYNCH DUMP:  EEUGHealUnit - Elasped Time in Milliseconds 0\n"
     );
-    assert_eq!(run(OP_DEBUG_LINE, goal, 0, 0, &mut w, &mut p).1, "loc 0.00,0.00,0.00: auto(0)");
+    assert_eq!(run(GoalAction::DebugLine, goal, 0, 0, &mut w, &mut p).1, "loc 0.00,0.00,0.00: auto(0)");
     // the carrier landing's SetLocation
     ee_combat_heal_set_location(goal, 1.0f32.to_bits(), 0, 0);
-    assert_eq!(run(OP_DEBUG_LINE, goal, 0, 0, &mut w, &mut p).1, "loc 1.00,0.00,0.00: auto(0)");
+    assert_eq!(run(GoalAction::DebugLine, goal, 0, 0, &mut w, &mut p).1, "loc 1.00,0.00,0.00: auto(0)");
     let mut out = EeCombatHealGoal::default();
     ee_combat_heal_get(goal, &mut out);
     assert_eq!(out.location[0], 1.0f32.to_bits());

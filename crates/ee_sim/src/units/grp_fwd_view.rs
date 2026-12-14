@@ -192,11 +192,10 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
         }
         // goal `b`'s `GetPatrolGroup()`, `GetGatherResource()` (goal_obj.rs)
         EE_UNITS_UH_GOAL_PATROL_GROUP | EE_UNITS_UH_GATHER_RESOURCE => {
-            use crate::units::rust_goal::{EE_UNITS_GOAL_GATHER_FIELDS, EE_UNITS_GOAL_PATROL_GROUP};
             let what = if op == EE_UNITS_UH_GOAL_PATROL_GROUP {
-                EE_UNITS_GOAL_PATROL_GROUP
+                crate::units::rust_goal::GoalAction::PatrolGroup
             } else {
-                EE_UNITS_GOAL_GATHER_FIELDS
+                crate::units::rust_goal::GoalAction::GatherFields
             };
             crate::units::goal_obj::invoke(b, what, (0, 0))
         }

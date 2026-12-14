@@ -14,8 +14,6 @@
 use std::ffi::c_void;
 
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerHost};
-#[cfg(test)]
-use crate::units::player_units::EE_UNITS_PLAYER_NEXT_UNIT;
 
 /// `kind` of the area operations: the towns (`mTowns`) or the herds (`mHerds`)
 pub const EE_UNITS_PLAYER_TOWNS: i64 = 0;

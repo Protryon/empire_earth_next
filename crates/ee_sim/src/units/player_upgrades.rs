@@ -55,32 +55,6 @@ pub(super) fn class_slot(index: usize, player: u64) -> ClassSlot {
     })
 }
 
-/// The body host's statement `op` of player `p`.
-pub fn body(op: i32, p: u64, b: i64) -> Option<i64> {
-    if !crate::world::game_hooks::is_installed() {
-        return None;
-    }
-    use crate::units::player_body::{
-        EE_UNITS_PLAYER_BODY_CLASS_STATS, EE_UNITS_PLAYER_BODY_UPGRADES_CLEAR, EE_UNITS_PLAYER_BODY_UPGRADES_RESIZE,
-    };
-    Some(match op {
-        EE_UNITS_PLAYER_BODY_UPGRADES_RESIZE => {
-            resize(p, b as usize);
-            0
-        }
-        EE_UNITS_PLAYER_BODY_UPGRADES_CLEAR => {
-            clear(p);
-            0
-        }
-        // the class's upgrade, none past the classes (EEPlayer.cpp's EEPlayerClassStats)
-        EE_UNITS_PLAYER_BODY_CLASS_STATS => {
-            let class = b as u32 as usize;
-            class_slot(class, p).upgrade as i64
-        }
-        _ => return None,
-    })
-}
-
 use super::player::{Class, Improvement, PlayerQuery};
 
 /// Lookup by class table position. The linked class of an upgrade may differ

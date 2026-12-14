@@ -150,8 +150,6 @@ pub const EE_UNITS_GOAL_HOST_X_CURRENT_PLAYER: i32 = 678;
 pub const EE_UNITS_GOAL_HOST_X_CREATION_SOUND: i32 = 679;
 /// `gSoundManager->Play(sound a's sample, its volume, 0, 1, false, NULL)`
 pub const EE_UNITS_GOAL_HOST_X_PLAY_SAMPLE: i32 = 680;
-/// `gUIManager->GetMainGameForm()`
-pub const EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM: i32 = 681;
 /// `gUIManager->GetMainGameForm()->mRefreshGroup = true`
 pub const EE_UNITS_GOAL_HOST_X_REFRESH_GROUP: i32 = 682;
 /// `a->mNextPart`
@@ -522,9 +520,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: i32, a: u64, b: u64, io: 
                     op0(h, EE_UNITS_GOAL_HOST_X_PLAY_SAMPLE, sound, 0);
                 }
             }
-            if op0(h, EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM, 0, 0) != 0 {
-                op0(h, EE_UNITS_GOAL_HOST_X_REFRESH_GROUP, 0, 0);
-            }
+            op0(h, EE_UNITS_GOAL_HOST_X_REFRESH_GROUP, 0, 0);
             0
         }
         EE_UNITS_GOAL_HOST_FILL_PARTS => {
@@ -646,7 +642,31 @@ impl GoalSplitHost for FfiSplit<'_> {
         if let Some(v) = crate::units::goal_view::goal_view(op, a, b, io) {
             return v;
         }
-        (self.0.op)(&self.0.context, op, [a, b], io)
+        let context = &self.0.context;
+        let request = match op {
+            EE_UNITS_GOAL_HOST_X_HAS_TEXT => return i64::from(!context.text.is_null()),
+            EE_UNITS_GOAL_HOST_X_APPEND_TEXT => {
+                GoalService::AppendText { buffer: context.text as usize, text: &io.text }
+            }
+            EE_UNITS_GOAL_HOST_X_APPEND_DUMP => {
+                context.dump.borrow_mut().push_str(&io.text);
+                return 0;
+            }
+            EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME => {
+                GoalService::AppendClassName { buffer: context.text as usize, unit: a }
+            }
+            EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT => GoalService::RandomContinent,
+            EE_UNITS_GOAL_HOST_X_NODE_NEW_CLASS => GoalService::ResearchedClass { node: a },
+            EE_UNITS_GOAL_HOST_X_REPLACE_UNIT => GoalService::ReplaceUnit { unit: a, class: b },
+            EE_UNITS_GOAL_HOST_X_SET_BUILT => GoalService::FinishBuilding { building: a },
+            EE_UNITS_GOAL_HOST_X_REFRESH_GROUP => GoalService::RefreshGroup,
+            EE_UNITS_GOAL_HOST_X_WONDER_CHAT => GoalService::WonderChat { unit: a, building: b },
+            crate::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET => {
+                GoalService::VerifyTarget { attacker: a, target: io.i[0] as u64 }
+            }
+            _ => return 0,
+        };
+        (self.0.op)(request)
     }
     fn read(&mut self, unit: u64, what: UnitRead) -> i64 {
         crate::units::goal_obj::with_world_read(|token| {

@@ -3,7 +3,6 @@
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeColor, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2, um_cos};
@@ -100,7 +99,7 @@ fn forward(t: &GeTransformation) -> (GeVector, f32) {
 pub(crate) fn projectile_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64, location: [f32; 3]) -> bool {
     let mut s = S { h, class, unit };
     let mut t = GeTransformation::IDENTITY;
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+    s.h.read_transform(unit, &mut t.m);
     let (result, angle) = s.h.pitch(unit, position(&t), location);
     let (_, yaw) = forward(&t);
     let speed = s.h.launch_speed(unit);
@@ -113,7 +112,7 @@ pub(crate) fn projectile_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, uni
 pub(crate) fn bomb_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let mut s = S { h, class, unit };
     let mut t = GeTransformation::IDENTITY;
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+    s.h.read_transform(unit, &mut t.m);
     let speed = s.h.launch_speed(unit);
     let (direction, yaw) = forward(&t);
     let tilt = s.h.launcher(unit).1;
@@ -131,7 +130,7 @@ pub(crate) fn missile_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: 
     let pitch = s.h.launcher(unit).1;
     rotation.set_orientation(RotationOrder::Ypr, 0.0, pitch, 0.0);
     let mut here = GeTransformation::IDENTITY;
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut here.m);
+    s.h.read_transform(unit, &mut here.m);
     let t = here.compose(&rotation);
     s.update_tile(&t.m);
     s.h.edit_unit(unit, UnitEdit::LaunchTimers);
@@ -163,7 +162,7 @@ pub(crate) fn bomb_update<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64
     if s.h.unit_type(unit) == UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
         let goal = s.h.current_goal(s.unit);
         if goal != 0 && s.h.goal_type(goal) == GOAL_ATTACK_UNIT {
-            let attacked = s.a(EE_UNITS_UC_ATTACK_TARGET, goal) as u64;
+            let attacked = s.h.attack_unit_target(goal);
             if attacked != 0 && s.h.is_complex(attacked) {
                 let target = attacked;
                 let time = (s.h.flight(unit).0 as u32) % 1000;
@@ -222,7 +221,7 @@ pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(h: &mut H, unit: u64, target
                 let mut y = ty as u32;
                 let end_y = y.wrapping_add(size as u32);
                 while y < end_y && !result {
-                    result = tile == s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x as i32), i64::from(y as i32)) as u64;
+                    result = tile == s.h.tile_at([x as i32, y as i32]);
                     y = y.wrapping_add(1);
                 }
                 x = x.wrapping_add(1);

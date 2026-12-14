@@ -9,41 +9,20 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::cu_body::*;
-use crate::units::cu_cargo::*;
 use crate::units::cu_records::{Change, ClassField, Field, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
 // ---- the statements (`op`; `a` the other unit unless noted)
-/// `SetAnimationFrame(a->mPhysicalModel.GetFrame())`
-pub const EE_UNITS_CU_COPY_ANIMATION_FRAME: i32 = 501;
-/// `SetAnimation(a->mAnimation, -1, 0)`
-pub const EE_UNITS_CU_COPY_ANIMATION: i32 = 502;
 
 /// `mPhysicalModel.SetLocation(a->mPhysicalModel.GetLocation())`
 pub const EE_UNITS_CU_COPY_LOCATION: i32 = 504;
 
-/// `SetOwner(a)`
-pub const EE_UNITS_CU_SET_OWNER: i32 = 519;
-
-/// `SetSound(a->mSound)`
-pub const EE_UNITS_CU_COPY_SOUND: i32 = 527;
-
-/// `gCivPowersManager.HasPower(GetPlayer(), kCivPowerCamouflage)`
-pub const EE_UNITS_CU_HAS_CAMOUFLAGE_POWER: i32 = 533;
-/// `gUnitSetManager.GetSet(gCivPowersManager.GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
-pub const EE_UNITS_CU_CAMOUFLAGE_POWER_SET: i32 = 534;
 /// set `a`'s `Contains(unit b's GetUnitClass()->GetUnitType())`
 pub const EE_UNITS_CU_SET_CONTAINS_UNIT: i32 = 535;
-/// `UpdateCamouflage(mCommand != NULL ? mCommand->mType : 0)`
-pub const EE_UNITS_CU_UPDATE_CAMOUFLAGE_COMMAND: i32 = 537;
+
 /// `EETakeOverLoad(this, a)`
 pub const EE_UNITS_CU_TAKE_OVER_LOAD: i32 = 542;
-
-/// unit `a`'s `mGoalQueues[b].mGoals.size()`
-pub const EE_UNITS_CU_UNIT_GOAL_COUNT: i32 = 544;
-/// unit `a`'s `mGoalQueues[b].mGoals[c]`
-pub const EE_UNITS_CU_UNIT_GOAL_AT: i32 = 545;
 
 /// `mGoalQueues[b].mGoals.push_back(goal a)`
 pub const EE_UNITS_CU_QUEUE_PUSH_GOAL: i32 = 550;
@@ -54,10 +33,7 @@ pub const EE_UNITS_CU_GOAL_SET_QUEUE_OWNER: i32 = 551;
 pub const EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS: i32 = 554;
 /// `a->mAffectingAreaEffects = a->mAffectingAreaEffects`
 pub const EE_UNITS_CU_SELF_ASSIGN_AFFECTING: i32 = 555;
-/// unit `a`'s `ReplaceCargo((EEComplexUnit*)b, this)`
-pub const EE_UNITS_CU_REPLACE_CARGO_WITH_THIS: i32 = 558;
-/// `EEUnit::CopyFrom(a)` (`a` the `RTSUnit*`)
-pub const EE_UNITS_CU_UNIT_COPY_FROM: i32 = 559;
+
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
 
 /// `mPhysicalModel.SetModel(NULL)`
@@ -71,29 +47,11 @@ pub const EE_UNITS_CU_PM_RESET_FRAME: i32 = 586;
 // FreeNode's
 
 // ClearGoals'
-/// `SetGatheredResource(NULL)`
-pub const EE_UNITS_CU_CLEAR_GATHERED_RESOURCE: i32 = 604;
-/// `mGoalQueues[b].mGoals.size()`
-pub const EE_UNITS_CU_QUEUE_GOAL_COUNT: i32 = 605;
-
-/// `mGoalQueues[b].GetFront()`
-pub const EE_UNITS_CU_QUEUE_FRONT_GOAL: i32 = 608;
 
 // SwapGraphic's (`a` the old graphic, `b` the new one's handle where noted)
-/// graphic `a`'s `mStartFrames[b]`
-pub const EE_UNITS_CU_GRAPHIC_START_FRAME: i32 = 611;
-/// graphic `a`'s `mFrameCounts[b]`
-pub const EE_UNITS_CU_GRAPHIC_FRAME_COUNT: i32 = 612;
-/// graphic `a`'s `mLastFrames[b]`
-pub const EE_UNITS_CU_GRAPHIC_LAST_FRAME: i32 = 613;
-
-/// `SetAnimationFrame(b)`
-pub const EE_UNITS_CU_SET_ANIMATION_FRAME: i32 = 615;
 
 // StepAside's
 
-/// `ee_units_uu_can_stand_on(b, c, this)`
-pub const EE_UNITS_CU_CAN_STAND_ON: i32 = 648;
 /// `EEUGRust::NewLocation(GE2DPoint(f[0], f[1]), false, true, false, 0.0f, false, 0)`
 pub const EE_UNITS_CU_NEW_LOCATION_GOAL: i32 = 649;
 /// `SetGoal(goal a, b, c)`
@@ -121,8 +79,7 @@ pub const EE_UNITS_CU_GOAL_CHECKSUM: i32 = 668;
 
 /// `mAffectingAreaEffects.mItems[b]->Checksum()`
 pub const EE_UNITS_CU_AFFECTING_CHECKSUM: i32 = 670;
-/// `mAreaEffects.mItems.size()`
-pub const EE_UNITS_CU_AREA_EFFECT_COUNT: i32 = 671;
+
 /// `mAreaEffects.mItems[b]->Checksum()`
 pub const EE_UNITS_CU_AREA_EFFECT_CHECKSUM: i32 = 672;
 /// `EEUnit::GetChecksum(b)`
@@ -136,10 +93,6 @@ pub const EE_UNITS_CU_INIT_COLLIDABLE: i32 = 675;
 /// `mCanBeHidden =` class `a`'s hiding rule
 pub const EE_UNITS_CU_INIT_CAN_BE_HIDDEN: i32 = 676;
 
-/// `MoveTo(b, c, false)`
-pub const EE_UNITS_CU_MOVE_TO: i32 = 678;
-/// `UpdateWaterState(false)`
-pub const EE_UNITS_CU_UPDATE_WATER_STATE_OFF: i32 = 679;
 /// `*(GETransformation*)b = *(const GETransformation*)a` (a copy into the body's own; answered in Rust:
 /// cu_view.rs)
 pub const EE_UNITS_CU_TRANSFORMATION_COPY: i32 = 681;
@@ -312,12 +265,6 @@ impl<H: CuHost + ?Sized> S<'_, H> {
     fn qf(&mut self, op: i32, a: u64, f: &mut [f32; 4]) -> i64 {
         self.h.cu(op, self.unit, a, 0, 0, f)
     }
-    fn yes(&mut self, op: i32) -> bool {
-        self.q(op) != 0
-    }
-    fn obj(&mut self, op: i32) -> u64 {
-        self.q(op) as u64
-    }
 }
 
 fn bits(v: f32) -> i64 {
@@ -336,8 +283,8 @@ pub fn copy_from<H: CuHost + ?Sized>(
     let s = &mut S { h, unit };
     let pair = [unit, other];
     s.h.copy_step(pair, CopyStep::ProjectileStart);
-    s.qa(EE_UNITS_CU_COPY_ANIMATION_FRAME, other);
-    s.qa(EE_UNITS_CU_COPY_ANIMATION, other);
+    s.h.copy_animation_frame(s.unit, other);
+    s.h.copy_animation(s.unit, other);
     let same_size = s.h.read_record(s.unit, Query::SameTileSize(other)) != 0;
     if same_size {
         s.qa(EE_UNITS_CU_COPY_LOCATION, other);
@@ -352,7 +299,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.h.copy_step(pair, CopyStep::Height);
     let owner = s.h.read_peer(s.unit, other, Query::Owner) as u64;
     if owner != 0 {
-        s.qa(EE_UNITS_CU_SET_OWNER, owner);
+        s.h.set_owner(s.unit, owner);
     }
     if s.h.read_record(s.unit, Query::SameType(other)) != 0 {
         let src_parts = s.h.unit_model_parts(s.unit, other);
@@ -362,11 +309,11 @@ pub fn copy_from<H: CuHost + ?Sized>(
     if s.h.read_record(s.unit, Query::Sound) as u64 != 0 {
         s.q(EE_UNITS_CU_SOUND_STOP);
     }
-    s.qa(EE_UNITS_CU_COPY_SOUND, other);
+    s.h.copy_sound(s.unit, other);
     // the record's copies and the fractions scaled to this unit's maxima (unit_bulk.rs copy_first)
     let stats = s.h.unit_upgrade(s.unit, unit);
     let other_stats = s.h.unit_upgrade(s.unit, other);
-    let camouflage = if s.yes(EE_UNITS_CU_HAS_CAMOUFLAGE_POWER) { s.obj(EE_UNITS_CU_CAMOUFLAGE_POWER_SET) } else { 0 };
+    let camouflage = if s.h.has_camouflage(s.unit) { s.h.camouflage_set(s.unit) as u64 } else { 0 };
     let src = s.h.upgrade_limits(other_stats);
     let dst = s.h.upgrade_limits(stats);
     let input = EeUnitsComplexCopyIn {
@@ -383,7 +330,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
             && s.qab(EE_UNITS_CU_SET_CONTAINS_UNIT, camouflage, unit as i64) != 0,
     };
     s.h.copy_step(pair, CopyStep::Scaled(input));
-    s.q(EE_UNITS_CU_UPDATE_CAMOUFLAGE_COMMAND);
+    s.h.update_camouflage_command(s.unit);
     s.h.copy_step(pair, CopyStep::Movement);
     transfer_passengers(s.h);
     s.qa(EE_UNITS_CU_TAKE_OVER_LOAD, other);
@@ -391,8 +338,8 @@ pub fn copy_from<H: CuHost + ?Sized>(
     while i < s.h.unit_goal_queue_count(s.unit, other) && i < s.h.unit_goal_queue_count(s.unit, unit) {
         s.h.goal_queue_clear(s.unit, i);
         let mut j = 0;
-        while j < s.qab(EE_UNITS_CU_UNIT_GOAL_COUNT, other, i) {
-            let mut goal = s.qabc(EE_UNITS_CU_UNIT_GOAL_AT, other, i, j) as u64;
+        while j < s.h.unit_goal_count(other, i) {
+            let mut goal = s.h.unit_goal_at(other, (i, j));
             if s.h.goal_kind_of(s.unit, goal) == GOAL_UNLOAD_TRANSPORT
                 && s.h.read_record(s.unit, Query::SamePlayer(other)) != 0
             {
@@ -408,24 +355,24 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.h.copy_waypoints(s.unit, other);
     s.h.copy_step(pair, CopyStep::BuildQueue);
     let research = s.h.read_peer(s.unit, other, Query::Research);
-    s.qb(EE_UNITS_CU_PLAY_EFFECT, research);
+    s.h.play_effect(s.unit, research);
     // the original assigns each of the other unit's containers to itself, which clears them
     s.qa(EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS, other);
     s.qa(EE_UNITS_CU_SELF_ASSIGN_AFFECTING, other);
     s.h.copy_step(pair, CopyStep::Production);
     let base = s.h.read_record(s.unit, Query::HomeBase) as u64;
     if base != 0 {
-        s.qa(EE_UNITS_CU_REFERENCE, base);
+        s.h.reference_other(s.unit, base);
     }
     s.h.copy_step(pair, CopyStep::Container);
     let container = s.h.read_record(s.unit, Query::Container) as u64;
     if container != 0 {
-        s.qa(EE_UNITS_CU_REFERENCE, container);
-        s.qab(EE_UNITS_CU_REPLACE_CARGO_WITH_THIS, container, other as i64);
+        s.h.reference_other(s.unit, container);
+        s.h.replace_cargo_with_this(s.unit, (container, other));
     }
     s.h.refresh_goals(s.unit);
     s.h.refresh_active_goal(s.unit);
-    s.qa(EE_UNITS_CU_UNIT_COPY_FROM, rts);
+    s.h.unit_copy_from(s.unit, rts);
 }
 
 /// A unit without a behaviour takes its class's, else the table's default.
@@ -494,8 +441,8 @@ pub fn init<H: CuHost + ?Sized>(h: &mut H, unit: u64, class: u64, placement: u64
     s.qa(EE_UNITS_CU_INIT_CAN_BE_HIDDEN, class);
     let tx = s.h.floor_coordinate(s.unit, x);
     let ty = s.h.floor_coordinate(s.unit, y);
-    s.qbc(EE_UNITS_CU_MOVE_TO, tx, ty);
-    s.q(EE_UNITS_CU_UPDATE_WATER_STATE_OFF);
+    s.h.move_to_tile(s.unit, (tx, ty));
+    s.h.update_water_state_off(s.unit);
     if s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) > 1 {
         let offset = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::TileSize)) as f32 * 0.5 - 0.5;
         t[0][3] += offset;
@@ -532,26 +479,25 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
     let s = &mut S { h, unit };
     let state = s.h.read_record(s.unit, Query::Animation);
     let frame = s.h.model_frame(s.unit) as u32;
-    let old_start = s.qab(EE_UNITS_CU_GRAPHIC_START_FRAME, old, state) as u32;
+    let old_start = s.h.graphic_start_frame(old, state) as u32;
     // (float)(unsigned long)(frame - start) / (float)count
-    let mut fraction =
-        frame.wrapping_sub(old_start) as f32 / s.qab(EE_UNITS_CU_GRAPHIC_FRAME_COUNT, old, state) as u32 as f32;
+    let mut fraction = frame.wrapping_sub(old_start) as f32 / s.h.graphic_frame_count(old, state) as u32 as f32;
     if fraction < 0.0 {
         fraction = 0.0;
     } else if fraction > 1.0 {
         fraction = 1.0;
     }
-    let count = s.qab(EE_UNITS_CU_GRAPHIC_FRAME_COUNT, new, state) as u32 as f32;
-    let start = s.qab(EE_UNITS_CU_GRAPHIC_START_FRAME, new, state) as u32;
+    let count = s.h.graphic_frame_count(new, state) as u32 as f32;
+    let start = s.h.graphic_start_frame(new, state) as u32;
     let mut frame = (s.h.float_to_long(s.unit, count * fraction) as u32).wrapping_add(start);
-    let last = s.qab(EE_UNITS_CU_GRAPHIC_LAST_FRAME, new, state) as u32;
+    let last = s.h.graphic_last_frame(new, state) as u32;
     if frame > last {
         frame = last;
     }
-    s.qb(EE_UNITS_CU_SET_ANIMATION_FRAME, i64::from(frame));
+    s.h.set_animation_frame(s.unit, i64::from(frame));
     frame = frame.wrapping_add(1);
-    if frame > s.qab(EE_UNITS_CU_GRAPHIC_LAST_FRAME, new, state) as u32 {
-        frame = s.qab(EE_UNITS_CU_GRAPHIC_START_FRAME, new, state) as u32;
+    if frame > s.h.graphic_last_frame(new, state) as u32 {
+        frame = s.h.graphic_start_frame(new, state) as u32;
     }
     s.qb(EE_UNITS_CU_SET_NEXT_FRAME, i64::from(frame));
     // Read the complete replacement before borrowing the unit to apply its old angles.
@@ -565,13 +511,13 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
 /// `ClearGoals(index)`: the queue's goals abandoned from the front until one that suits the unit starts.
 pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     let s = &mut S { h, unit };
-    s.q(EE_UNITS_CU_CLEAR_GATHERED_RESOURCE);
+    s.h.clear_gathered_resource(s.unit);
     // `mGoalQueues.size() <= (unsigned long)inIndex`
-    if (s.q(EE_UNITS_CU_GOAL_QUEUE_COUNT) as u64) <= index as i32 as u32 as u64 {
+    if (s.h.goal_queue_count(s.unit) as u64) <= index as i32 as u32 as u64 {
         return;
     }
     loop {
-        if s.qb(EE_UNITS_CU_QUEUE_GOAL_COUNT, index) <= 0 {
+        if s.h.queue_goal_count(s.unit, index) <= 0 {
             break;
         }
         s.h.queue_abandon_front(s.unit, index);
@@ -581,10 +527,10 @@ pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
         }
         s.h.refresh_goals(s.unit);
         s.h.refresh_active_goal(s.unit);
-        if s.qb(EE_UNITS_CU_QUEUE_GOAL_COUNT, index) <= 0 {
+        if s.h.queue_goal_count(s.unit, index) <= 0 {
             continue;
         }
-        let goal = s.qb(EE_UNITS_CU_QUEUE_FRONT_GOAL, index) as u64;
+        let goal = s.h.queue_front_goal(s.unit, index);
         if s.h.goal_suits(s.unit, goal) {
             s.h.goal_start(s.unit, goal);
             break;
@@ -606,7 +552,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
     force: bool,
 ) -> bool {
     let s = &mut S { h, unit };
-    let command = if s.h.read_record(s.unit, Query::HasCommand) != 0 { s.q(EE_UNITS_CU_COMMAND_KIND) } else { 0 };
+    let command = if s.h.read_record(s.unit, Query::HasCommand) != 0 { s.h.command_type(s.unit) } else { 0 };
     let unarmed = s.h.read_record(s.unit, Query::Class(ClassField::Family)) == FAMILY_ANIMAL
         && f32::from_bits(s.h.read_record(s.unit, Query::Attack) as u32) == 0.0;
     if !((command == ACTION_IDLE || command == ACTION_WAIT_FOR_OPEN_POSITION || command == ACTION_GATHER_RESOURCE)
@@ -620,8 +566,8 @@ pub fn step_aside<H: CuHost + ?Sized>(
         // (the port: a waiting unit whose goal is no longer a gather - the original dereferenced the null cast)
         let gather = s.h.gather_goal(s.unit) as u64;
         if gather != 0 && s.h.find_gather_spot(s.unit, gather) {
-            s.qb(EE_UNITS_CU_START_ACTION, ACTION_MOVE_TO_WAITING_AREA);
-            s.q(EE_UNITS_CU_ACTION_CHANGED);
+            s.h.start_action(s.unit, ACTION_MOVE_TO_WAITING_AREA);
+            s.h.action_changed(s.unit);
         }
         return false;
     }
@@ -645,7 +591,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
     let (mut fx, mut fy) = (0i64, 0i64);
     while let Some(tile) = tiles.pop() {
         (fx, fy) = (tile[0] as i64, tile[1] as i64);
-        found = s.qbc(EE_UNITS_CU_CAN_STAND_ON, fx, fy) != 0;
+        found = s.h.can_stand_on(s.unit, (fx, fy));
         if found {
             break;
         }
@@ -656,13 +602,10 @@ pub fn step_aside<H: CuHost + ?Sized>(
     let mut f = [fx as i32 as f32 + 0.5, fy as i32 as f32 + 0.5, 0.0, 0.0];
     let goal = s.qf(EE_UNITS_CU_NEW_LOCATION_GOAL, 0, &mut f) as u64;
     s.qabc(EE_UNITS_CU_SET_GOAL, goal, i64::from(command == ACTION_GATHER_RESOURCE), 0);
-    s.qb(EE_UNITS_CU_START_ACTION, ACTION_PREPARE_TO_MOVE);
-    s.q(EE_UNITS_CU_ACTION_CHANGED);
+    s.h.start_action(s.unit, ACTION_PREPARE_TO_MOVE);
+    s.h.action_changed(s.unit);
     true
 }
-
-/// `mCommand->mType`
-pub const EE_UNITS_CU_COMMAND_KIND: i32 = 693;
 
 /// `IsNextToTile(x, y)`: the unit's tile, or one of the side or corner tiles around its footprint.
 pub fn is_next_to_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
@@ -777,8 +720,8 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
     }
     if flags & 0x20 != 0 {
         let mut i = 0;
-        while i < s.q(EE_UNITS_CU_GOAL_QUEUE_COUNT) {
-            let count = s.qb(EE_UNITS_CU_QUEUE_GOAL_COUNT, i);
+        while i < s.h.goal_queue_count(s.unit) {
+            let count = s.h.queue_goal_count(s.unit, i);
             for j in 0..count {
                 add(&mut sum, s.qbc(EE_UNITS_CU_GOAL_CHECKSUM, i, j));
             }
@@ -792,7 +735,7 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
             k += 1;
         }
         let mut k = 0;
-        while k < s.q(EE_UNITS_CU_AREA_EFFECT_COUNT) {
+        while k < s.h.generated_count(s.unit) {
             add(&mut sum, s.qb(EE_UNITS_CU_AREA_EFFECT_CHECKSUM, k));
             k += 1;
         }

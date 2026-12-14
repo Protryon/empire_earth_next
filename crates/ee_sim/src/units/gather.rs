@@ -11,6 +11,7 @@
 //! Reentrancy: a host call may come back into this goal (the settlements' search sets the storage through the goal's
 //! accessor), so every body reads and writes the record around its host calls instead of holding a copy across them.
 
+use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::units::build::BuildHost;
@@ -863,15 +864,14 @@ pub(super) enum GatherRead {
 }
 
 impl GatherRead {
-    pub(super) fn for_action(action: i32) -> Option<Self> {
-        use crate::units::rust_goal::*;
+    pub(super) fn for_action(action: GoalAction) -> Option<Self> {
         Some(match action {
-            EE_UNITS_GOAL_EVALUATE => Self::Evaluate,
-            EE_UNITS_GOAL_GATHER_FIELDS => Self::Fields,
-            EE_UNITS_GOAL_WORK => Self::Work,
-            EE_UNITS_GOAL_START => Self::Start,
-            EE_UNITS_GOAL_START_ACTION => Self::StartAction,
-            EE_UNITS_GOAL_LOCATION => Self::Location,
+            GoalAction::Evaluate => Self::Evaluate,
+            GoalAction::GatherFields => Self::Fields,
+            GoalAction::Work => Self::Work,
+            GoalAction::Start => Self::Start,
+            GoalAction::StartAction => Self::StartAction,
+            GoalAction::Location => Self::Location,
             _ => return None,
         })
     }
@@ -901,17 +901,16 @@ impl GatherRead {
     }
 }
 
-/// The goal's body `op` (rust_goal.rs `EE_UNITS_GOAL_*`).
-pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn GatherHost) -> i64 {
-    use crate::units::rust_goal::*;
+/// The goal's body `op` (rust_goal.rs `GoalAction`).
+pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn GatherHost) -> i64 {
     if let Some(read) = GatherRead::for_action(op) {
         return read.run(get(goal), (a, b), io, host);
     }
     match op {
-        EE_UNITS_GOAL_NEW_GATHER => create(goal, a, b, host),
-        EE_UNITS_GOAL_GATHER_NEW_EMPTY => put(goal, Gather::empty()),
-        EE_UNITS_GOAL_DESTROY => destroy(goal, host),
-        EE_UNITS_GOAL_CLONE => {
+        GoalAction::NewGather => create(goal, a, b, host),
+        GoalAction::GatherNewEmpty => put(goal, Gather::empty()),
+        GoalAction::Destroy => destroy(goal, host),
+        GoalAction::Clone => {
             let g = get(goal);
             let copy = host.new_goal(GOAL_GATHER, b != 0);
             create(copy, g.resource.object(), g.storage.object(), host);
@@ -923,26 +922,26 @@ pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &m
             });
             return copy as i64;
         }
-        EE_UNITS_GOAL_CHECKSUM => return checksum(goal, host),
-        EE_UNITS_GOAL_DUMP => dump(goal, host),
-        EE_UNITS_GOAL_DEBUG_LINE => debug_line(goal, host),
-        EE_UNITS_GOAL_DEBUG_TEXT => debug_text(goal, host),
-        EE_UNITS_GOAL_DESTINATION => {
+        GoalAction::Checksum => return checksum(goal, host),
+        GoalAction::Dump => dump(goal, host),
+        GoalAction::DebugLine => debug_line(goal, host),
+        GoalAction::DebugText => debug_text(goal, host),
+        GoalAction::Destination => {
             let mut out = [io.f[0], io.f[1], io.f[2]];
             destination(goal, a, &mut out, host);
             io.f[..3].copy_from_slice(&out);
         }
-        EE_UNITS_GOAL_MAX_PATH_ATTEMPTS => return 3,
-        EE_UNITS_GOAL_SUITS => return i64::from(suits(a, host)),
-        EE_UNITS_GOAL_STEP => step(goal, a, host),
-        EE_UNITS_GOAL_PATH_TAKEN => path_taken(goal, a, host),
-        EE_UNITS_GOAL_SAVE => return i64::from(save(goal, a as u32, b as u32, host)),
-        EE_UNITS_GOAL_LOAD => return i64::from(load(goal, host)),
-        EE_UNITS_GOAL_REPAIR => return i64::from(repair(goal, host)),
-        EE_UNITS_GOAL_REPLACE_UNIT => replace_unit(goal, a, b, host),
-        EE_UNITS_GOAL_GATHER_SET_RESOURCE => set_resource(goal, a, host),
-        EE_UNITS_GOAL_GATHER_SET_STORAGE => set_storage(goal, a, host),
-        EE_UNITS_GOAL_GATHER_FIND_SPOT => return i64::from(find_gather_spot(goal, a, host)),
+        GoalAction::MaxPathAttempts => return 3,
+        GoalAction::Suits => return i64::from(suits(a, host)),
+        GoalAction::Step => step(goal, a, host),
+        GoalAction::PathTaken => path_taken(goal, a, host),
+        GoalAction::Save => return i64::from(save(goal, a as u32, b as u32, host)),
+        GoalAction::Load => return i64::from(load(goal, host)),
+        GoalAction::Repair => return i64::from(repair(goal, host)),
+        GoalAction::ReplaceUnit => replace_unit(goal, a, b, host),
+        GoalAction::GatherSetResource => set_resource(goal, a, host),
+        GoalAction::GatherSetStorage => set_storage(goal, a, host),
+        GoalAction::GatherFindSpot => return i64::from(find_gather_spot(goal, a, host)),
         // SetOwner, Abandon, AddCreatedUnit: the base's (empty)
         _ => {}
     }
@@ -1132,7 +1131,7 @@ mod tests {
         assert_eq!((w.refs[&R], w.refs[&B]), (1, 1));
         change(g, |s| s.gathering = true);
         let mut io = EeUnitsGoalIo::default();
-        let copy = body(EE_UNITS_GOAL_CLONE, g, 0, 1, &mut io, &mut w) as u64;
+        let copy = body(GoalAction::Clone, g, 0, 1, &mut io, &mut w) as u64;
         assert_eq!(get(copy), get(g));
         assert_eq!(w.refs[&R], 2);
         debug_line(g, &mut w);
@@ -1172,11 +1171,11 @@ mod tests {
         let mut w = gather_world();
         let g = goal(&mut w);
         let mut io = EeUnitsGoalIo::default();
-        assert_eq!(body(EE_UNITS_GOAL_GATHER_FIELDS, g, 0, 0, &mut io, &mut w), R as i64);
+        assert_eq!(body(GoalAction::GatherFields, g, 0, 0, &mut io, &mut w), R as i64);
         assert_eq!(&io.i[..3], &[B as i64, 0, 0]);
         assert_eq!(&io.f[..3], &get(g).destination);
-        assert_eq!(body(EE_UNITS_GOAL_EVALUATE, g, W, TRIGGER_STORAGE_FOUND as u64, &mut io, &mut w), 1);
-        for action in [EE_UNITS_GOAL_STEP, EE_UNITS_GOAL_PATH_TAKEN, EE_UNITS_GOAL_LOAD, EE_UNITS_GOAL_SAVE] {
+        assert_eq!(body(GoalAction::Evaluate, g, W, TRIGGER_STORAGE_FOUND as u64, &mut io, &mut w), 1);
+        for action in [GoalAction::Step, GoalAction::PathTaken, GoalAction::Load, GoalAction::Save] {
             assert!(GatherRead::for_action(action).is_none());
         }
         destroy(g, &mut w);

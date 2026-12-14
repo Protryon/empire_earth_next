@@ -174,7 +174,7 @@ pub(crate) fn missile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, uni
         s.h.place(s.unit, position);
         let mut t = GeTransformation::IDENTITY;
         let unit = s.unit;
-        s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+        s.h.read_transform(unit, &mut t.m);
         t.m[2][3] += out.offset;
         s.update_tile(&t.m);
     }
@@ -208,7 +208,7 @@ mod game {
         }
         fn goal_location(&mut self, unit: u64) -> [f32; 3] {
             let mut io = rust_goal::EeUnitsGoalIo::default();
-            goal_obj::invoke_io(self.current_goal(unit), rust_goal::EE_UNITS_GOAL_LOCATION, (0, 0), &mut io);
+            goal_obj::invoke_io(self.current_goal(unit), rust_goal::GoalAction::Location, (0, 0), &mut io);
             [io.f[0], io.f[1], io.f[2]]
         }
         fn same_tile(&mut self, unit: u64, x: f32, y: f32) -> bool {
@@ -245,9 +245,7 @@ mod game {
         fn location(&mut self, unit: u64) -> [f32; 3] {
             crate::units::host_fwd::unit_location(unit)
         }
-        fn tile_present(&mut self, [x, y]: [i32; 2]) -> bool {
-            rec::with_published_map(|map| map.tile(i64::from(x), i64::from(y)).is_some()).unwrap_or(false)
-        }
+        fn tile_present(&mut self, xy:[i32;2])->bool{self.tile_at(xy)!=0}
         fn shell_hole(&mut self, unit: u64) -> bool {
             rec::with_unit_class(unit, |_, c| !c.links.mShellHoleEffect.is_null()).unwrap_or(false)
         }

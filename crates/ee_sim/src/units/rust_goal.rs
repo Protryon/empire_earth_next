@@ -130,10 +130,24 @@ pub struct EeUnitsGoalContext {
     pub dump: std::cell::RefCell<String>,
 }
 
-/// The host: `op(context, operation, [a, b], io)` (`EE_UNITS_GOAL_HOST_*`).
+/// Only work requiring the game's UI, renderer or live application records
+/// crosses this boundary. Borrowed text must be consumed synchronously.
+#[derive(Debug)]
+pub enum GoalService<'a> {
+    AppendText { buffer: usize, text: &'a str },
+    AppendClassName { buffer: usize, unit: u64 },
+    RandomContinent,
+    ResearchedClass { node: u64 },
+    ReplaceUnit { unit: u64, class: u64 },
+    FinishBuilding { building: u64 },
+    RefreshGroup,
+    WonderChat { unit: u64, building: u64 },
+    VerifyTarget { attacker: u64, target: u64 },
+}
+
 pub struct EeUnitsGoalHost {
     pub context: EeUnitsGoalContext,
-    pub op: fn(&EeUnitsGoalContext, i32, [u64; 2], &mut EeUnitsGoalIo) -> i64,
+    pub op: fn(GoalService<'_>) -> i64,
 }
 
 // the operations: the common ones
@@ -373,9 +387,9 @@ impl OpHost<'_> {
     }
 
     /// the base record of a Save or Load (`a`, `b`: the version), before the kind's own; its status
-    fn base_record(&mut self, op: i32, goal: u64, a: u64, b: u64) -> i32 {
+    fn base_record(&mut self, op: GoalAction, goal: u64, a: u64, b: u64) -> i32 {
         let mut f = self.base_fields(goal);
-        if op == EE_UNITS_GOAL_SAVE {
+        if op == GoalAction::Save {
             return base_save(self, &f);
         }
         let result = base_load(self, a as u32, b as u32, &mut f);
@@ -1068,12 +1082,12 @@ impl crate::units::world::WorldHost for OpHost<'_> {
         // EEUGRust::NewBuildRepair(player, target, false): the object, then the build body's constructor
         let goal = self.new_goal(GOAL_BUILD_REPAIR, false);
         let mut io = EeUnitsGoalIo::default();
-        crate::units::build::body(EE_UNITS_GOAL_NEW_BUILD, goal, player, target, &mut io, self);
+        crate::units::build::body(GoalAction::NewBuild, goal, player, target, &mut io, self);
         goal
     }
     fn set_gather_storage(&mut self, goal: u64, storage: u64) {
         let mut io = EeUnitsGoalIo::default();
-        crate::units::gather::body(EE_UNITS_GOAL_GATHER_SET_STORAGE, goal, storage, 0, &mut io, self);
+        crate::units::gather::body(GoalAction::GatherSetStorage, goal, storage, 0, &mut io, self);
     }
 }
 
@@ -1703,125 +1717,136 @@ impl GatherHost for OpHost<'_> {
     }
 }
 
-// ---- the goal's bodies, by operation (`EEUGRust`'s virtuals and accessors)
-pub const EE_UNITS_GOAL_DESTROY: i32 = 1;
-/// `b`: the base goal's `GetB1C()`; the new goal's handle
-pub const EE_UNITS_GOAL_CLONE: i32 = 2;
-pub const EE_UNITS_GOAL_DUMP: i32 = 3;
-pub const EE_UNITS_GOAL_CHECKSUM: i32 = 4;
-pub const EE_UNITS_GOAL_DEBUG_LINE: i32 = 5;
-pub const EE_UNITS_GOAL_DEBUG_TEXT: i32 = 6;
-/// `io.f`: the location
-pub const EE_UNITS_GOAL_LOCATION: i32 = 7;
-/// `a`: the unit; `io.f`: the destination (the unit's active group told)
-pub const EE_UNITS_GOAL_DESTINATION: i32 = 8;
-pub const EE_UNITS_GOAL_START_ACTION: i32 = 9;
-pub const EE_UNITS_GOAL_SET_OWNER: i32 = 10;
-pub const EE_UNITS_GOAL_STEP: i32 = 11;
-pub const EE_UNITS_GOAL_LOAD: i32 = 12;
-/// `a`, `b`: the save's major and minor version
-pub const EE_UNITS_GOAL_SAVE: i32 = 13;
-pub const EE_UNITS_GOAL_REPAIR: i32 = 14;
-pub const EE_UNITS_GOAL_START: i32 = 15;
-/// `a`: the unit, `b`: the event; 0 or 1
-pub const EE_UNITS_GOAL_EVALUATE: i32 = 16;
-/// `a`: the old complex unit, `b`: the new one, `io.i[0]` the unit whose goal it is
-pub const EE_UNITS_GOAL_REPLACE_UNIT: i32 = 17;
-/// `GetMaxPathAttempts` (the base goal's 3 but for the unload's 9)
-pub const EE_UNITS_GOAL_MAX_PATH_ATTEMPTS: i32 = 18;
-/// `a`: the unit; `Suits` (true but for the unload)
-pub const EE_UNITS_GOAL_SUITS: i32 = 19;
-/// `a`: the new path attempt count (`SetPathAttempts`, after the base goal's; nothing more for these kinds)
-pub const EE_UNITS_GOAL_SET_PATH_ATTEMPTS: i32 = 22;
-/// `a`: the unit; `AddCreatedUnit` and `Abandon` (the base goal's do nothing)
-pub const EE_UNITS_GOAL_ADD_CREATED_UNIT: i32 = 20;
-pub const EE_UNITS_GOAL_ABANDON: i32 = 21;
-// the classes' own: creation (the goal made by `new EEUGRust(kind, arg)`) and accessors
-/// a patrol: `a` the group (0: a new empty one), `b` the point
-pub const EE_UNITS_GOAL_NEW_PATROL: i32 = 30;
-pub const EE_UNITS_GOAL_PATROL_TARGET: i32 = 31;
-pub const EE_UNITS_GOAL_PATROL_GROUP: i32 = 32;
-pub const EE_UNITS_GOAL_PATROL_SET_GROUP: i32 = 33;
-pub const EE_UNITS_GOAL_PATROL_NEW_EMPTY: i32 = 34;
-/// a cast: `a` the source, `b` the target, `io.i` the tile x, y and the technology
-pub const EE_UNITS_GOAL_NEW_CALAMITY: i32 = 40;
-/// `io.i`: the technology, the tile x, y; the target unit (the result)
-pub const EE_UNITS_GOAL_CALAMITY_FIELDS: i32 = 41;
-/// `io.f`: where the calamity goes
-pub const EE_UNITS_GOAL_CALAMITY_TARGET_LOCATION: i32 = 42;
-/// the load's empty cast
-pub const EE_UNITS_GOAL_CALAMITY_NEW_EMPTY: i32 = 43;
-pub const EE_UNITS_GOAL_NEW_EXPLORE: i32 = 50;
-/// `io.i`: the tile x, y (out; in for the set)
-pub const EE_UNITS_GOAL_EXPLORE_TILE: i32 = 51;
-pub const EE_UNITS_GOAL_EXPLORE_SET_TILE: i32 = 52;
-/// an unload: `a` the transport, `io.i` the tile
-pub const EE_UNITS_GOAL_NEW_UNLOAD: i32 = 60;
-pub const EE_UNITS_GOAL_UNLOAD_NEW_EMPTY: i32 = 61;
-pub const EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT: i32 = 62;
-pub const EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD: i32 = 63;
-/// the transport (the result), `io.i` the unload tile
-pub const EE_UNITS_GOAL_UNLOAD_FIELDS: i32 = 64;
-/// `io.i`: a new unload tile, the unload tiles found for it
-pub const EE_UNITS_GOAL_UNLOAD_SET_DESTINATION: i32 = 65;
-/// the transport dropped without its release
-pub const EE_UNITS_GOAL_UNLOAD_FORGET_TRANSPORT: i32 = 66;
-/// a load goal of the kind: `a` the container, `io.list` the units (already sorted by id, no duplicates)
-pub const EE_UNITS_GOAL_NEW_LOAD: i32 = 70;
-pub const EE_UNITS_GOAL_LOAD_NEW_EMPTY: i32 = 71;
-/// `a`: a unit to load (referenced, unless listed)
-pub const EE_UNITS_GOAL_LOAD_ADD_UNIT: i32 = 72;
-/// `a`: whether the unit is listed
-pub const EE_UNITS_GOAL_LOAD_HAS_UNIT: i32 = 73;
-pub const EE_UNITS_GOAL_LOAD_UNIT_COUNT: i32 = 74;
-/// `a`: the index; the unit
-pub const EE_UNITS_GOAL_LOAD_UNIT_AT: i32 = 75;
-/// the container (the result), `io.i`: the container and unit tiles, the garrison's valid flag, the unit count
-pub const EE_UNITS_GOAL_LOAD_FIELDS: i32 = 76;
+/// Goal bodies shared by unit and combat kinds. Kind identifiers remain
+/// part of saved games. These requests never cross the file boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GoalAction {
+    Destroy,
+    /// `b`: the base goal's `GetB1C()`; the new goal's handle
+    Clone,
+    Dump,
+    Checksum,
+    DebugLine,
+    DebugText,
+    /// `io.f`: the location
+    Location,
+    /// `a`: the unit; `io.f`: the destination (the unit's active group told)
+    Destination,
+    StartAction,
+    SetOwner,
+    Step,
+    Load,
+    /// `a`, `b`: the save's major and minor version
+    Save,
+    Repair,
+    Start,
+    /// `a`: the unit, `b`: the event; 0 or 1
+    Evaluate,
+    /// `a`: the old complex unit, `b`: the new one, `io.i[0]` the unit whose goal it is
+    ReplaceUnit,
+    /// `GetMaxPathAttempts` (the base goal's 3 but for the unload's 9)
+    MaxPathAttempts,
+    /// `a`: the unit; `Suits` (true but for the unload)
+    Suits,
+    /// `a`: the new path attempt count (`SetPathAttempts`, after the base goal's; nothing more for these kinds)
+    SetPathAttempts,
+    /// `a`: the unit; `AddCreatedUnit` and `Abandon` (the base goal's do nothing)
+    AddCreatedUnit,
+    Abandon,
+    /// a patrol: `a` the group (0: a new empty one), `b` the point
+    NewPatrol,
+    PatrolTarget,
+    PatrolGroup,
+    PatrolSetGroup,
+    PatrolNewEmpty,
+    /// a cast: `a` the source, `b` the target, `io.i` the tile x, y and the technology
+    NewCalamity,
+    /// `io.i`: the technology, the tile x, y; the target unit (the result)
+    CalamityFields,
+    /// `io.f`: where the calamity goes
+    CalamityTargetLocation,
+    /// the load's empty cast
+    CalamityNewEmpty,
+    NewExplore,
+    /// `io.i`: the tile x, y (out; in for the set)
+    ExploreTile,
+    ExploreSetTile,
+    /// an unload: `a` the transport, `io.i` the tile
+    NewUnload,
+    UnloadNewEmpty,
+    UnloadSetTransport,
+    UnloadCanUnload,
+    /// the transport (the result), `io.i` the unload tile
+    UnloadFields,
+    /// `io.i`: a new unload tile, the unload tiles found for it
+    UnloadSetDestination,
+    /// the transport dropped without its release
+    UnloadForgetTransport,
+    /// a load goal of the kind: `a` the container, `io.list` the units (already sorted by id, no duplicates)
+    NewLoad,
+    LoadNewEmpty,
+    /// `a`: a unit to load (referenced, unless listed)
+    LoadAddUnit,
+    /// `a`: whether the unit is listed
+    LoadHasUnit,
+    LoadUnitCount,
+    /// `a`: the index; the unit
+    LoadUnitAt,
+    /// the container (the result), `io.i`: the container and unit tiles, the garrison's valid flag, the unit count
+    LoadFields,
 
-// the round-19 operations (from 300: the combat goals' own take 200-299, their host's from 1000)
-/// `a`: the unit; `Work` (the base goal's does nothing)
-pub const EE_UNITS_GOAL_WORK: i32 = 300;
-/// `a`: the unit; `PathTaken` (the base goal's does nothing)
-pub const EE_UNITS_GOAL_PATH_TAKEN: i32 = 301;
-/// a build/repair goal: `a` the player, `b` the building
-pub const EE_UNITS_GOAL_NEW_BUILD: i32 = 310;
-pub const EE_UNITS_GOAL_BUILD_NEW_EMPTY: i32 = 311;
-/// the building (the result), `io.i`: its type, technology, tech tree node and class
-pub const EE_UNITS_GOAL_BUILD_FIELDS: i32 = 312;
-/// `IsBuildSiteTaken`
-pub const EE_UNITS_GOAL_BUILD_SITE_TAKEN: i32 = 313;
-/// a gather goal: `a` the resource, `b` the storage
-pub const EE_UNITS_GOAL_NEW_GATHER: i32 = 320;
-pub const EE_UNITS_GOAL_GATHER_NEW_EMPTY: i32 = 321;
-/// the resource (the result), `io.i`: the storage, the gathering and waiting flags; `io.f` the destination
-pub const EE_UNITS_GOAL_GATHER_FIELDS: i32 = 322;
-/// `a`: the new resource, storage (`SetResource`, `SetStorage`)
-pub const EE_UNITS_GOAL_GATHER_SET_RESOURCE: i32 = 323;
-pub const EE_UNITS_GOAL_GATHER_SET_STORAGE: i32 = 324;
-/// `a`: the unit; `FindGatherSpot`
-pub const EE_UNITS_GOAL_GATHER_FIND_SPOT: i32 = 325;
-// the round-21 operations (from 480)
-/// a location goal: `io.f` the location and yaw, `io.i` the forced-move, facing, auto-waypoint flags and the group
-/// path state (no group movement)
-pub const EE_UNITS_GOAL_NEW_LOCATION: i32 = 480;
-/// `a`: the unit; `FaceYaw` (0 or 1)
-pub const EE_UNITS_GOAL_FACE_YAW: i32 = 481;
-/// `a`: the unit; `FindUnfinishedFarm` (any kind; world.rs): the settlement or 0
-pub const EE_UNITS_GOAL_UNFINISHED_FARM: i32 = 482;
+    /// `a`: the unit; `Work` (the base goal's does nothing)
+    Work,
+    /// `a`: the unit; `PathTaken` (the base goal's does nothing)
+    PathTaken,
+    /// a build/repair goal: `a` the player, `b` the building
+    NewBuild,
+    BuildNewEmpty,
+    /// the building (the result), `io.i`: its type, technology, tech tree node and class
+    BuildFields,
+    /// `IsBuildSiteTaken`
+    BuildSiteTaken,
+    /// a gather goal: `a` the resource, `b` the storage
+    NewGather,
+    GatherNewEmpty,
+    /// the resource (the result), `io.i`: the storage, the gathering and waiting flags; `io.f` the destination
+    GatherFields,
+    /// `a`: the new resource, storage (`SetResource`, `SetStorage`)
+    GatherSetResource,
+    GatherSetStorage,
+    /// `a`: the unit; `FindGatherSpot`
+    GatherFindSpot,
+    /// a location goal: `io.f` the location and yaw, `io.i` the forced-move, facing, auto-waypoint flags and the group
+    /// path state (no group movement)
+    NewLocation,
+    /// `a`: the unit; `FaceYaw` (0 or 1)
+    FaceYaw,
+    /// `a`: the unit; `FindUnfinishedFarm` (any kind; world.rs): the settlement or 0
+    UnfinishedFarm,
 
+    /// a new attack on the ground at `io.f`
+    NewGround,
+    /// a new attack: `a` the attacker, `b` the target, `io.i[0]` the convert flag; `io.i[0]` 2: the load's empty one
+    NewAttack,
+    /// `SetTarget(a)`, `RetargetGatePart`, `UpdateTargetTile`
+    SetTarget,
+    RetargetGate,
+    UpdateTile,
+    /// a new heal goal on the healee `a`; `io.i[0]` 2: the load's empty one
+    NewHeal,
+}
 /// `kGoalUnloadTransport`, `kGoalPatrol`, `kGoalExplore`, `kGoalCastCalamity`
 pub const GOAL_UNLOAD_TRANSPORT: u8 = 8;
 pub const GOAL_PATROL: u8 = 9;
 pub const GOAL_EXPLORE: u8 = 10;
 pub const GOAL_CAST_CALAMITY: u8 = 11;
 
-/// One body of a Rust goal: `op` (`EE_UNITS_GOAL_*`) on the goal object `goal` of kind `kind` (`a`, `b`, `io` as
+/// One body of a Rust goal: `op` (`GoalAction`) on the goal object `goal` of kind `kind` (`a`, `b`, `io` as
 /// the operation takes them); its result (a handle, a status, a checksum or a flag; 0 otherwise).
 ///
 /// Safe internal dispatch for all Rust goal kinds (units + combat).
 pub fn run_goal(
-    dispatch: (i32, u8),
+    dispatch: (GoalAction, u8),
     goal: u64,
     targets: (u64, u64),
     io: &mut EeUnitsGoalIo,
@@ -1831,13 +1856,13 @@ pub fn run_goal(
     let (a, b) = targets;
     let table = host;
     // the base goal's record first (EEUnitGoal's Save and Load; not the heal goal's), for every kind
-    if (op == EE_UNITS_GOAL_LOAD || op == EE_UNITS_GOAL_SAVE) && kind != GOAL_HEAL_UNIT {
+    if (op == GoalAction::Load || op == GoalAction::Save) && kind != GOAL_HEAL_UNIT {
         let result = OpHost(table).base_record(op, goal, a, b);
         if result != 0 {
             return i64::from(result);
         }
     }
-    if op == EE_UNITS_GOAL_UNFINISHED_FARM {
+    if op == GoalAction::UnfinishedFarm {
         return crate::units::world::unfinished_farm(&mut OpHost(table), a) as i64;
     }
     if !matches!(
@@ -1863,8 +1888,8 @@ pub fn run_goal(
         && kind != GOAL_GATHER
     {
         match op {
-            EE_UNITS_GOAL_MAX_PATH_ATTEMPTS => return 3,
-            EE_UNITS_GOAL_SUITS => return 1,
+            GoalAction::MaxPathAttempts => return 3,
+            GoalAction::Suits => return 1,
             _ => {}
         }
     }

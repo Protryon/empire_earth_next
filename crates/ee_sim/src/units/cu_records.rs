@@ -176,6 +176,7 @@ pub enum Query {
     Cargo(usize),
     CargoId(usize),
     BuildTarget(usize),
+    Held(usize),
     HeldByUnit(usize),
     ContactMissing(u64),
     FindHeld(u64),
@@ -372,6 +373,7 @@ impl Query {
                 cx.mCargo[index].and_then(|id| units.get(id)).map_or(0, |u| i64::from(u.rts.mUnitID))
             }
             Self::BuildTarget(index) => linked(cx.mCitizenBuildQueue[index]),
+            Self::Held(index) => linked(cx.mHeldUnits[index]),
             Self::HeldByUnit(index) => i64::from(
                 cx.mHeldUnits[index].and_then(|id| units.get(id)).is_some_and(|held| held.complex.mHolder == Some(id)),
             ),
@@ -625,6 +627,91 @@ mod recording {
     #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
     pub enum Trace {
         Other(i32),
+        KeepStrongest,
+        ReleaseContainer,
+        HeldClearHolder,
+        HeldDereference,
+        BuildTargetDereference,
+        CitizenFrontDereference,
+        CargoDereferenceAt,
+        FirstQueueLen,
+        QueueFrontGoal,
+        QueueGoalCount,
+        UnitGoalCount,
+        QueueGoalAt,
+        UnitGoalAt,
+        GoalChanged,
+        StatsAreaTemplate,
+        ModelStartFrame,
+        ModelLastFrame,
+        ModelSound1Frame,
+        ModelSound2Frame,
+        GraphicStartFrame,
+        GraphicFrameCount,
+        GraphicLastFrame,
+        RefundTotal,
+        Resource,
+        SetRefundTotal,
+        AddContact,
+        ReplaceCargoWithThis,
+        UnitStartAction,
+        PartAtcAddAirport,
+        CargoAdded,
+        CargoRemoved,
+        CargoUnloaded,
+        MapTile,
+        CanStandOn,
+        MoveToTile,
+        MoveToUpdate,
+        TileDestination,
+        MoveToLocation,
+        CommandType,
+        UnitTile,
+        GoalQueueCount,
+        HoldPeer,
+        CreateDeathUnit,
+        StartAction,
+        PlayEffect,
+        ClearGoals,
+        UpdateJit,
+        KillCargo,
+        CancelQueuedProduction,
+        ReleaseFireEffect,
+        ReleaseConversionEffect,
+        UpdateCamouflage,
+        UpdateCamouflageCommand,
+        LinkPartTo,
+        AddBuildTargetUnit,
+        ReleaseCargo,
+        TakeOffMap,
+        SetAnimationState,
+        UpdateWaterStateOff,
+        SetHitPoints,
+        ClearGatheredResource,
+        ClearGoalQueue,
+        PayInsurance,
+        CopyAnimation,
+        ClearHolder,
+        SetOwner,
+        ReleaseHealEffect,
+        ReleaseSound,
+        CopySound,
+        SetAnimationFrame,
+        CopyAnimationFrame,
+        PatrolRemove,
+        PatrolDereference,
+        ReferenceOther,
+        ClearReferences,
+        ResetComplex,
+        FreeNode,
+        ResetRts,
+        GeneratedCount,
+        ResetUnit,
+        ActionChanged,
+        UnitActionChanged,
+        UnitCopyFrom,
+        HasCamouflage,
+        CamouflageSet,
         AtcRemoveAirport,
         AtcRemoveCargo,
         AtcAddAirport,
@@ -835,6 +922,31 @@ mod recording {
         SetQueueTechnology,
         SetAddContact,
         SetRemoveContact,
+    }
+    impl Trace {
+        /// Operations on an explicit graphic, player, peer or tile do not receive the caller's unit.
+        pub(in crate::units) fn subject(self, caller: u64) -> u64 {
+            match self {
+                Self::UnitGoalCount
+                | Self::UnitGoalAt
+                | Self::ModelStartFrame
+                | Self::ModelLastFrame
+                | Self::ModelSound1Frame
+                | Self::ModelSound2Frame
+                | Self::GraphicStartFrame
+                | Self::GraphicFrameCount
+                | Self::GraphicLastFrame
+                | Self::RefundTotal
+                | Self::Resource
+                | Self::SetRefundTotal
+                | Self::AddContact
+                | Self::UnitStartAction
+                | Self::PartAtcAddAirport
+                | Self::MapTile
+                | Self::TileDestination => 0,
+                _ => caller,
+            }
+        }
     }
     impl Query {
         pub(in crate::units) fn trace(self, peer: Option<u64>) -> (Trace, u64, i64) {

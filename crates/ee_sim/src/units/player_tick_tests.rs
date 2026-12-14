@@ -249,7 +249,7 @@ fn reset_sets_the_records_fields_in_two_parts() {
         mHealTimer: 9.0,
         ..Default::default()
     };
-    reset(&mut r, 2, 0);
+    reset(&mut r, 2);
     assert_eq!(r.mResourceCaps, [0; 7], "all seven (0 and 1 too: the checksum sums them)");
     let mut enemies = [1; 17];
     enemies[2] = 0;
@@ -258,6 +258,6 @@ fn reset_sets_the_records_fields_in_two_parts() {
     assert!(r.mSharedLOS && r.mSendChatMessage.iter().all(|&s| s));
     assert_eq!(r.mTributes, [0; 10]);
     assert_eq!((r.mResourceTrade, r.mNumVitalBuildings), ([4; 5], 2));
-    reset(&mut r, 2, 1);
+    reset_trade_and_buildings(&mut r);
     assert_eq!((r.mResourceTrade, r.mInsuranceRefunds, r.mNumVitalBuildings), ([0; 5], [0; 5], 0));
 }

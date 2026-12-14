@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_NODE, EE_UNITS_PLAYER_NODE_INFO};
+use crate::units::player::{EeUnitsPlayerIo, Node};
 use crate::units::player_stats::EeUnitsPlayerStats;
 
 /// A player's world: its units by address (1..), their order, the tech nodes (id -> node kind, made class), the
@@ -30,6 +30,79 @@ struct World {
 }
 
 impl PlayerHost for World {
+    fn next_unit(&mut self, previous: i64) -> i64 {
+        let index = if previous == 0 { 0 } else { self.order.iter().position(|&u| u == previous).map_or(0, |i| i + 1) };
+        self.order.get(index).copied().unwrap_or(0)
+    }
+    fn next_complex(&mut self, previous: i64) -> i64 {
+        let mut unit = self.next_unit(previous);
+        while unit != 0 && self.units[unit as usize - 1].complex == 0 {
+            unit = self.next_unit(unit)
+        }
+        unit
+    }
+    fn player_count(&mut self) -> i64 {
+        self.players
+    }
+    fn player_id(&mut self) -> i64 {
+        self.me
+    }
+    fn player_at(&mut self, index: i64) -> i64 {
+        100 + index
+    }
+    fn swapped_out(&mut self, _: u64) -> bool {
+        false
+    }
+    fn queue_tech(&mut self, _: u64, i: usize) -> i32 {
+        self.queue[i]
+    }
+    fn pending_population(&mut self) -> i32 {
+        self.pending.iter().copied().fold(0, i32::wrapping_add)
+    }
+    fn set_contains(&mut self, _: i32, t: u32) -> bool {
+        self.set.contains(&i64::from(t))
+    }
+    fn container_category(&mut self, u: u64) -> i32 {
+        if u == 99 {
+            CATEGORY_FORTRESS
+        } else {
+            0
+        }
+    }
+    fn complex_values(&mut self, _: u64) -> [i32; 2] {
+        [self.values.0, self.values.1]
+    }
+    fn generate(&mut self) -> f32 {
+        self.draws.remove(0)
+    }
+    fn node(&mut self, tech: i32) -> i64 {
+        self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as i64 + 1)
+    }
+    fn node_info(&mut self, node: i64) -> Node {
+        let n = self.nodes[node as usize - 1];
+        Node::for_test(n.1, n.2)
+    }
+    fn availability_flag(&mut self, _: i64) -> bool {
+        false
+    }
+    fn citizen_contains(&mut self, unit_type: u32) -> bool {
+        self.citizens.contains(&unit_type)
+    }
+    fn obsolete(&mut self, _: i64) -> bool {
+        self.obsolete
+    }
+    fn civ_power(&mut self, _: i32) -> bool {
+        false
+    }
+    fn allow(&mut self, tech: i64, on: bool) {
+        self.log.push(format!("allow {tech} {on}"));
+    }
+    fn set_available(&mut self, tech: i32, on: bool) {
+        self.log.push(format!("available {tech} {on}"));
+    }
+    fn research(&mut self, tech: i32) {
+        self.log.push(format!("research {tech}"));
+    }
     fn local(&self) -> bool {
         true
     }
@@ -89,45 +162,7 @@ impl PlayerHost for World {
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
         let a = io.i;
         match op {
-            EE_UNITS_PLAYER_NEXT_UNIT | EE_UNITS_PLAYER_NEXT_COMPLEX => {
-                let at = self.order.iter().position(|&u| u == a[0]).map_or(0, |p| p + 1);
-                let mut rest = self.order.iter().skip(if a[0] == 0 { 0 } else { at });
-                if op == EE_UNITS_PLAYER_NEXT_COMPLEX {
-                    rest.find(|&&u| self.units[u as usize - 1].complex != 0).copied().unwrap_or(0)
-                } else {
-                    rest.next().copied().unwrap_or(0)
-                }
-            }
-            EE_UNITS_PLAYER_NUM_PLAYERS => self.players,
-            EE_UNITS_PLAYER_ID => self.me,
-            EE_UNITS_PLAYER_AT => 100 + a[0],
-            EE_UNITS_PLAYER_NODE => self.nodes.iter().position(|n| n.0 == a[0] as i32).map_or(0, |p| p as i64 + 1),
-            EE_UNITS_PLAYER_NODE_INFO => {
-                let n = self.nodes[a[0] as usize - 1];
-                io.i = [0; 8];
-                io.i[1] = n.2;
-                io.i[5] = n.1 as i64;
-                0
-            }
-            EE_UNITS_PLAYER_NODE_IS_AVAILABLE => 0,
-            EE_UNITS_PLAYER_CITIZEN_CONTAINS => i64::from(self.citizens.contains(&(a[0] as u32))),
-            EE_UNITS_PLAYER_TECH_OBSOLETE => i64::from(self.obsolete),
-            EE_UNITS_PLAYER_SWAP_KIND | EE_UNITS_PLAYER_CIV_POWER => 0,
-            EE_UNITS_PLAYER_BUILD_QUEUE_TECH => self.queue[a[1] as usize] as i64,
-            EE_UNITS_PLAYER_PENDING_COUNT => self.pending.len() as i64,
-            EE_UNITS_PLAYER_PENDING_POPULATION => self.pending[a[0] as usize] as i64,
-            EE_UNITS_PLAYER_SET_CONTAINS => i64::from(self.set.contains(&a[1])),
             EE_UNITS_PLAYER_DEAD_STATISTIC => 7,
-            EE_UNITS_PLAYER_CONTAINER_CATEGORY => i64::from(a[0] == 99) * CATEGORY_FORTRESS as i64,
-            EE_UNITS_PLAYER_COMPLEX_VALUES => {
-                io.i[0] = self.values.0 as i64;
-                io.i[1] = self.values.1 as i64;
-                0
-            }
-            EE_UNITS_PLAYER_GENERATE => {
-                io.f[0] = self.draws.remove(0);
-                0
-            }
             EE_UNITS_PLAYER_SET_VALUE => {
                 self.log.push(format!("{op} {} {} {}", a[0], a[1], a[2]));
                 0
@@ -204,16 +239,16 @@ fn add_unit_counts_population_vital_units_and_the_first_capitol() {
         [
             "29 1 0", // RTSPlayer::AddUnit
             "30 1 0", // activated (active class, first part, on the map)
-            "32 500 1",
-            "33 500 0", // built: researched
-            "32 500 0", // made unavailable again (it was)
-            "35 1 0",   // UnitPlaced
-            "jit",      // the first capitol: the JIT buttons
-            "38 1028 1",
-            "38 1025 0",
+            "available 500 true",
+            "research 500",        // built: researched
+            "available 500 false", // made unavailable again (it was)
+            "35 1 0",              // UnitPlaced
+            "jit",                 // the first capitol: the JIT buttons
+            "allow 1028 true",
+            "allow 1025 false",
         ]
     );
-    assert_eq!(w.log[9], "38 1053 0");
+    assert_eq!(w.log[9], "allow 1053 false");
     assert_eq!(w.log[10], "41 7 1", "the dead units' statistic");
 }
 
@@ -223,8 +258,8 @@ fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
     w.units = vec![unit(TYPE_CAPITOL)];
     let mut r = Records::new();
     r.run(&mut w, |p| p.add_unit(1, false));
-    let allows: Vec<&String> = w.log.iter().filter(|l| l.starts_with("38 ")).collect();
-    assert_eq!(allows, ["38 1025 1", "38 1053 0"]);
+    let allows: Vec<&String> = w.log.iter().filter(|l| l.starts_with("allow ")).collect();
+    assert_eq!(allows, ["allow 1025 true", "allow 1053 false"]);
     assert!(!w.log.iter().any(|l| l.starts_with("41 ")), "no complex unit: no statistic");
     // the shutdown skips it
     let mut w = World {
@@ -236,7 +271,7 @@ fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
     w.units = vec![unit(TYPE_CAPITOL)];
     r.run(&mut w, |p| p.add_unit(1, false));
     assert_eq!(r.saved.mNumCapitols, 2);
-    assert!(!w.log.iter().any(|l| l.starts_with("38 ")));
+    assert!(!w.log.iter().any(|l| l.starts_with("allow ")));
 }
 
 #[test]
@@ -294,8 +329,8 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
             "50 1 0", // out of its town
             "51 1 0", // and its herd
             "jit",    // the last capitol: the JIT buttons
-            "38 1053 1",
-            "38 1028 0",
+            "allow 1053 true",
+            "allow 1028 false",
             "47 1 1", // the walls
         ]
     );
@@ -549,6 +584,12 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     struct Slavery(World);
     impl PlayerHost for Slavery {
+        fn next_unit(&mut self, previous: i64) -> i64 {
+            self.0.next_unit(previous)
+        }
+        fn generate(&mut self) -> f32 {
+            self.0.generate()
+        }
         fn local(&self) -> bool {
             true
         }
@@ -562,10 +603,10 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
         fn unit_info(&mut self, unit: u64) -> EeUnitsPlayerUnit {
             self.0.unit_info(unit)
         }
+        fn civ_power(&mut self, power: i32) -> bool {
+            power == POWER_SLAVERY
+        }
         fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-            if op == EE_UNITS_PLAYER_CIV_POWER {
-                return i64::from(io.i[0] == POWER_SLAVERY);
-            }
             self.0.call(op, io)
         }
     }

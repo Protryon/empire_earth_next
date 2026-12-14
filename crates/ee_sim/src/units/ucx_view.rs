@@ -5,14 +5,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::rec::with_unit_mut;
-use crate::units::uc_body::game::uc_host;
 use crate::units::uc_view::Ctx;
-use crate::units::ucg_ground::{EE_UNITS_UCG_TILE_ADD, EE_UNITS_UCG_TILE_REMOVE};
 use crate::units::ucx_transports::*;
-
-fn host(x: &Ctx<'_>, op: i32, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-    uc_host(op, [x.class, x.unit, a], [b, c], f)
-}
 
 /// The transports' statement `op` when it is one of these.
 pub(crate) fn transports_view(
@@ -20,7 +14,7 @@ pub(crate) fn transports_view(
     x: &Ctx<'_>,
     op: i32,
     b: i64,
-    c: i64,
+    _: i64,
     f: &mut [f32; 4],
 ) -> Option<i64> {
     Some(match op {
@@ -56,8 +50,10 @@ pub(crate) fn transports_view(
         }
         EE_UNITS_UCX_COMPLEX_FIELD_OF => x.o()?.complex_unit_handle() as i64,
         EE_UNITS_UCX_CARGO_OF => x.o()?.cargo_handle(b as u32 as usize) as i64,
-        EE_UNITS_UCX_TILE_ADD => host(x, EE_UNITS_UCG_TILE_ADD, x.a, b, c, f),
-        EE_UNITS_UCX_TILE_REMOVE => host(x, EE_UNITS_UCG_TILE_REMOVE, x.a, b, c, f),
+        EE_UNITS_UCX_TILE_ADD | EE_UNITS_UCX_TILE_REMOVE => {
+            crate::units::ucg_ground::tile_membership(x.a, b as u64, op == EE_UNITS_UCX_TILE_ADD);
+            0
+        }
         _ => return None,
     })
 }
