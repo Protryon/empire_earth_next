@@ -7,24 +7,6 @@ use crate::units::cu_body::*;
 use crate::units::cu_life::*;
 
 // ---- the statements (`op`; the report owns its output buffer)
-// the dump's input record (`EeUnitsComplexDumpIn`, the host's `sCuDumpIn`) filled from the unit by [`dump_fill`],
-// one statement each
-/// `mPlayer->mPlayerID`
-pub const EE_UNITS_CU_DUMP_PLAYER_ID: i32 = 4042;
-/// `GetTileX()`, `GetTileY()` (`b` 0, 1)
-pub const EE_UNITS_CU_DUMP_TILE: i32 = 4043;
-/// `mAngularVelocity`'s `GetYaw()`, `GetPitch()`, `GetRoll()` (`b` 0, 1, 2) into `f[0]`
-pub const EE_UNITS_CU_DUMP_ANGULAR_VELOCITY: i32 = 4044;
-/// `mBuildQueue.size()`, `mCitizenBuildQueue.size()` (`b` 0, 1)
-pub const EE_UNITS_CU_DUMP_QUEUE_SIZE: i32 = 4045;
-/// `mCollisionTile.mX`, `.GetY()` (`b` 0, 1)
-pub const EE_UNITS_CU_DUMP_COLLISION_TILE: i32 = 4046;
-/// `mPhysicalModel.GetFrame()`
-pub const EE_UNITS_CU_DUMP_FRAME: i32 = 4047;
-/// `mProjectileStart`'s `GetX()`, `GetY()`, `GetZ()` (`b` 0, 1, 2) into `f[0]`
-pub const EE_UNITS_CU_DUMP_PROJECTILE_START: i32 = 4048;
-/// `mPhysicalModel.GetLocation().GetElement(b, c)` into `f[0]`
-pub const EE_UNITS_CU_DUMP_LOCATION_ELEMENT: i32 = 4049;
 /// Part b of the formatted unit record.
 pub const EE_UNITS_CU_DUMP_PART: i32 = 901;
 /// the action line
@@ -91,37 +73,23 @@ fn locations<H: CuHost + ?Sized>(h: &mut H, unit: u64, location: &mut [f32; 4]) 
     }
 }
 
-/// The dump's input record filled from the unit: its player, tile, physics and queues.
-pub fn dump_fill<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> crate::units::unit_bulk::EeUnitsComplexDumpIn {
-    let mut f = [0.0f32; 4];
-    let mut q = |h: &mut H, op: i32, b: i64, c: i64| h.cu(op, unit, 0, b, c, &mut f);
-    let mut d = crate::units::unit_bulk::EeUnitsComplexDumpIn {
-        player_id: q(h, EE_UNITS_CU_DUMP_PLAYER_ID, 0, 0) as _,
-        tile_x: q(h, EE_UNITS_CU_DUMP_TILE, 0, 0) as _,
-        tile_y: q(h, EE_UNITS_CU_DUMP_TILE, 1, 0) as _,
-        ..Default::default()
-    };
-    for i in 0..3 {
-        h.cu(EE_UNITS_CU_DUMP_ANGULAR_VELOCITY, unit, 0, i as i64, 0, &mut f);
-        d.angular_velocity[i] = f[0];
+/// Snapshot the fixed fields of the dump from the same world as its two text sections.
+fn dump_fill(w: &crate::World, record: &crate::world::Unit) -> crate::units::unit_bulk::EeUnitsComplexDumpIn {
+    let c = &record.complex;
+    let a = c.mAngularVelocity;
+    let point = c.mProjectileStart;
+    crate::units::unit_bulk::EeUnitsComplexDumpIn {
+        player_id: record.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.rts.mPlayerID),
+        tile_x: record.rts.mTileX,
+        tile_y: record.rts.mTileY,
+        angular_velocity: [a.yaw, a.pitch, a.roll],
+        build_queue: c.mBuildQueue.len(),
+        citizen_build_queue: c.mCitizenBuildQueue.len(),
+        collision_tile: [c.mCollisionTile.mX, c.mCollisionTile.mY],
+        frame: record.physical_model.frame as i32,
+        projectile_start: [point.x, point.y, point.z],
+        location: record.physical_model.location.m,
     }
-    d.build_queue = h.cu(EE_UNITS_CU_DUMP_QUEUE_SIZE, unit, 0, 0, 0, &mut f) as usize;
-    d.citizen_build_queue = h.cu(EE_UNITS_CU_DUMP_QUEUE_SIZE, unit, 0, 1, 0, &mut f) as usize;
-    for i in 0..2 {
-        d.collision_tile[i] = h.cu(EE_UNITS_CU_DUMP_COLLISION_TILE, unit, 0, i as i64, 0, &mut f) as _;
-    }
-    d.frame = h.cu(EE_UNITS_CU_DUMP_FRAME, unit, 0, 0, 0, &mut f) as _;
-    for i in 0..3 {
-        h.cu(EE_UNITS_CU_DUMP_PROJECTILE_START, unit, 0, i as i64, 0, &mut f);
-        d.projectile_start[i] = f[0];
-    }
-    for r in 0..4 {
-        for c in 0..4 {
-            h.cu(EE_UNITS_CU_DUMP_LOCATION_ELEMENT, unit, 0, r as i64, c as i64, &mut f);
-            d.location[r][c] = f[0];
-        }
-    }
-    d
 }
 
 fn out_of_synch_dump<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
@@ -221,11 +189,11 @@ pub mod game {
         if !crate::units::cu_fwd_view::is_complex(unit) {
             return None;
         }
-        let input = dump_fill(&mut Game::default(), unit);
         let mut report = crate::world::game_hooks::with_world(|w| {
             let record = crate::units::rec::unit_in(w, unit)?;
             let class = w.class(record.unit.mUnitClass?)?;
             let stats = w.upgrade(record.unit.mStats?.raw_u64())?;
+            let input = dump_fill(w, record);
             let parts = std::array::from_fn(|part| {
                 crate::units::unit_bulk::dump(
                     part as u32,
@@ -429,16 +397,29 @@ mod tests {
     }
 
     #[test]
-    fn the_dump_record_is_filled_field_by_field() {
-        let mut h = Mock::default();
-        dump_fill(&mut h, 1);
-        assert_eq!(h.count(EE_UNITS_CU_DUMP_ANGULAR_VELOCITY), 3);
-        assert_eq!(h.count(EE_UNITS_CU_DUMP_QUEUE_SIZE), 2);
-        assert_eq!(h.count(EE_UNITS_CU_DUMP_COLLISION_TILE), 2);
-        assert_eq!(h.count(EE_UNITS_CU_DUMP_PROJECTILE_START), 3);
-        let cells: Vec<(i64, i64)> =
-            h.log.iter().filter(|e| e.0 == EE_UNITS_CU_DUMP_LOCATION_ELEMENT).map(|e| (e.1, e.2)).collect();
-        assert_eq!(cells.len(), 16);
-        assert_eq!((cells[0], cells[5], cells[15]), ((0, 0), (1, 1), (3, 3)));
+    fn dump_includes_both_queues_and_the_full_transform() {
+        let mut unit = crate::world::Unit::new(true);
+        unit.rts.mTileX = 13;
+        unit.rts.mTileY = -9;
+        unit.complex.mBuildQueue.push(Default::default());
+        unit.complex.mCitizenBuildQueue = vec![None, None];
+        unit.complex.mCollisionTile.mX = 41;
+        unit.complex.mCollisionTile.mY = -2;
+        unit.complex.mAngularVelocity.yaw = 1.;
+        unit.complex.mAngularVelocity.pitch = 2.;
+        unit.complex.mAngularVelocity.roll = 3.;
+        unit.complex.mProjectileStart.x = 4.;
+        unit.complex.mProjectileStart.y = 5.;
+        unit.complex.mProjectileStart.z = 6.;
+        unit.physical_model.frame = u32::MAX;
+        let matrix = std::array::from_fn(|r| std::array::from_fn(|c| (4 * r + c) as f32));
+        unit.physical_model.location.m = matrix;
+        let input = dump_fill(&crate::World::new(), &unit);
+        assert_eq!((input.tile_x, input.tile_y, input.frame, input.player_id), (13, -9, -1, 0));
+        assert_eq!((input.build_queue, input.citizen_build_queue), (1, 2));
+        assert_eq!(input.collision_tile, [41, -2]);
+        assert_eq!(input.angular_velocity, [1., 2., 3.]);
+        assert_eq!(input.projectile_start, [4., 5., 6.]);
+        assert_eq!(input.location, matrix);
     }
 }
