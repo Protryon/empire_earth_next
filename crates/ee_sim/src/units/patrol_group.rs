@@ -629,7 +629,7 @@ impl PatrolGroupHost for Ffi {
         crate::units::player_rest::remove_patrol_group(&mut crate::units::player_rest::game::Game, player, group);
     }
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
-        crate::units::group_host::selection_call(player, 1, (unit, 0), &[], (flag, false))
+        crate::units::selection::try_select_unit(&mut crate::units::group_host::GameGroups, player, unit, flag)
     }
     // `c_ulong` is 64 bits off Windows: the cast is needed there
     #[allow(clippy::unnecessary_cast)]

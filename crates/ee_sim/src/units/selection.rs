@@ -18,8 +18,7 @@ pub trait SelectionHost: GroupHost {
     fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool;
     /// `gWorld.mExecutingLocalSelection`
     fn executing_local_selection(&mut self) -> bool;
-    /// `EEPlayForLocalPlayer(player, unit->mStats->GetSelectionSound(-1))` (0) or `GetAcknowledgeSound(-1)` (1)
-    fn play_sound(&mut self, player: u64, unit: u64, which: u32);
+    fn play_sound(&mut self, player: u64, unit: u64, cue: Sound);
     /// the world table's acknowledgement delay
     fn acknowledgement_delay(&mut self) -> u32;
     /// the player's `mViewedUnit` and its store (no reference counted)
@@ -38,11 +37,14 @@ pub trait SelectionHost: GroupHost {
 const TYPE_PATH_POINT: i64 = 0xdf;
 const TYPE_VOLCANO: i64 = 0x16e;
 const TYPE_FARM: i64 = 0x2a;
-const SELECTION_SOUND: u32 = 0;
-const ACKNOWLEDGE_SOUND: u32 = 1;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sound {
+    Selection,
+    Acknowledgement,
+}
 
 fn active<H: SelectionHost>(h: &mut H, player: u64) -> G {
-    h.player_selection(player, 0) as G
+    h.player_selection(player).active as G
 }
 
 /// `UpdateSelection(unit, flag)`: a unit with the flag empties the selection first; the unit becomes the viewed one
@@ -116,7 +118,7 @@ pub fn select_unit<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool
             let owner = u.player;
             if owner == player || h.player_id(owner) == 0 {
                 if h.executing_local_selection() && owner == player {
-                    h.play_sound(player, unit, SELECTION_SOUND);
+                    h.play_sound(player, unit, Sound::Selection);
                 }
                 return;
             }
@@ -168,7 +170,7 @@ pub fn add_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32], toggle: 
         }
     }
     if last != 0 && h.executing_local_selection() {
-        h.play_sound(player, last, SELECTION_SOUND);
+        h.play_sound(player, last, Sound::Selection);
     }
 }
 
@@ -187,7 +189,7 @@ pub fn select_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32]) {
         last = complex;
     }
     if last != 0 && h.executing_local_selection() {
-        h.play_sound(player, last, SELECTION_SOUND);
+        h.play_sound(player, last, Sound::Selection);
     }
 }
 
@@ -196,7 +198,10 @@ pub fn deselect_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
     let viewed = h.viewed_unit(player);
     let complex = h.unit(unit).complex;
     if unit != viewed && complex != 0 {
-        let (a, s) = (h.player_selection(player, 0), h.player_selection(player, 1));
+        let (a, s) = {
+            let groups = h.player_selection(player);
+            (groups.active, groups.selected)
+        };
         go::remove_unit(h, a as G, complex);
         go::remove_unit(h, s as G, complex);
     } else if viewed != 0 {
@@ -228,7 +233,7 @@ pub fn play_acknowledgement<H: SelectionHost>(h: &mut H, player: u64, unit: u64)
     }
     let now = h.time();
     h.set_acknowledged(player, group, now);
-    h.play_sound(player, unit, ACKNOWLEDGE_SOUND);
+    h.play_sound(player, unit, Sound::Acknowledgement);
 }
 
 /// The player calls of `RefreshUpgrades` beyond the selection's.

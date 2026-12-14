@@ -36,8 +36,8 @@ use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
 use ee_sim::unit_ids::EEUnitGoalKind as GK;
 
-use ee_sim::units::group_host::{self as gh, ee_units_selection};
 use ee_sim::units::group_obj::EeUnitsGroup;
+use ee_sim::units::{group_host as gh, group_obj, selection};
 use ee_sim::world::view::PlayerView;
 
 // ---- the constants the bodies pass (EEMessage.cpp static_asserts them)
@@ -108,20 +108,6 @@ pub(crate) fn group_unit(g: P, i: i32) -> P {
 pub(crate) fn group_contains(g: P, unit: P) -> bool {
     // SAFETY: as group_len
     gh::ee_units_group_contains(group(g), unit as *mut c_void)
-}
-
-/// The members between two groups (`ee_units_group_with`'s `op`: 2 `CopySelection`, 3 `Assign`, 4
-/// `SelectSavedGroup(other, true)`).
-pub(crate) fn group_with(g: P, op: i32, other: P) {
-    // SAFETY: two live groups
-    gh::ee_units_group_with(group(g), op, group(other))
-}
-
-/// The members that answer a value (`ee_units_group_get`'s `op`; the game actions' host's, absent from a test build).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn group_get(g: P, op: i32, a: i64) -> i64 {
-    // SAFETY: as group_len
-    gh::ee_units_group_get(group(g), op, a)
 }
 
 /// Selection and viewed unit are read together before copying the group.
@@ -630,7 +616,12 @@ fn saved_group_select(m: P) {
     let main_group = crate::screens::main_form_fields::main_group_key(form);
     let slot = i64::from(crate::lle::nemsg::originating_slot(m));
     let local_slot = prts(current()).mSlot as i64;
-    group_with(pobj(pl).mActiveGroup.raw(), 4, md::saved_group(pl, get_byte(m, 1) as i64));
+    group_obj::select_saved_group(
+        &mut gh::GameGroups,
+        group(pobj(pl).mActiveGroup.raw()),
+        group(md::saved_group(pl, get_byte(m, 1) as i64)),
+        true,
+    );
     if slot == local_slot && crate::gamecpp::records::world(world()).mExecutingLocalSelection {
         ee_render::gfx::input_views::set_mouse_pointer(0);
         md::game_ui_show_commands(main_group);
@@ -1022,31 +1013,27 @@ pub fn msg_sound(cue: MessageSound) {
     }
 }
 
-/// the ids added to and removed from (0), added to (1) or made (2) the player's selection.
+/// EE_NETMSG_OP_SELECT_LIST: the ids added to and removed from (0), added to (1) or made (2) the player's selection.
 pub fn msg_select_list(pl: P, how: SelectionList, ids: &[i32]) {
-    // AddAndRemoveUnitsFromSelectedGroup, AddUnitsToSelectedGroup, SelectUnits
-    let op = match how {
-        SelectionList::Toggle => 5,
-        SelectionList::Add => 4,
-        SelectionList::Replace => 6,
-    };
-    ee_units_selection(pl as *mut c_void, op, core::ptr::null_mut(), 0, ids, false, false);
-}
-
-/// one unit removed from (0), added to (1) or made (2) the selection, or none selected.
-pub fn msg_select(pl: P, how: SingleSelection, id: i64) {
-    // RemoveUnitFromSelectedGroup's long id, AddUnitToSelectedGroup's and SelectUnit's unsigned long
     match how {
-        SingleSelection::Remove => select(pl, 8, id as i32 as i64, false, false),
-        SingleSelection::Add => select(pl, 3, id as u32 as i64, true, false),
-        SingleSelection::Replace => select(pl, 2, id as u32 as i64, true, true),
-        SingleSelection::Clear => unselect_all(pl),
+        SelectionList::Toggle => selection::add_units(&mut gh::GameGroups, pl as u64, ids, true),
+        SelectionList::Add => selection::add_units(&mut gh::GameGroups, pl as u64, ids, false),
+        SelectionList::Replace => selection::select_units(&mut gh::GameGroups, pl as u64, ids),
     }
 }
 
-/// EEPlayer's one-unit selection members by id (ee_sim group_host.rs `ee_units_selection`).
-fn select(pl: P, op: i32, id: i64, flag: bool, flag2: bool) {
-    ee_units_selection(pl as *mut c_void, op, core::ptr::null_mut(), id, &[], flag, flag2);
+/// The network message uses a signed ID for removal and an unsigned ID for addition.
+pub fn msg_select(pl: P, how: SingleSelection, id: i64) {
+    match how {
+        SingleSelection::Remove => {
+            selection::remove_unit_from_selected(&mut gh::GameGroups, pl as u64, id as i32 as i64)
+        }
+        SingleSelection::Add => selection::add_unit_to_selected(&mut gh::GameGroups, pl as u64, id as u32 as i64, true),
+        SingleSelection::Replace => {
+            selection::select_unit(&mut gh::GameGroups, pl as u64, id as u32 as i64, true, true)
+        }
+        SingleSelection::Clear => unselect_all(pl),
+    }
 }
 
 /// EEPlayer::SetGameResult.
@@ -1284,10 +1271,14 @@ pub fn msg_player_act(command: PlayerCommand, pl: P) {
             );
         }
         PlayerCommand::AssignSaved { index } => {
-            group_with(md::saved_group(pl, index), 3, crate::gamecpp::pobj(pl).mActiveGroup.raw());
+            group_obj::assign(
+                &mut gh::GameGroups,
+                group(md::saved_group(pl, index)),
+                group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
+            );
         }
         PlayerCommand::Acknowledge { unit } => {
-            ee_units_selection(pl as *mut c_void, 9, unit as P as *mut c_void, 0, &[], false, false);
+            selection::play_acknowledgement(&mut gh::GameGroups, pl as u64, unit as u64);
         }
         PlayerCommand::LockCiv => psaved(pl).mCivilizationLocked = true,
         PlayerCommand::Remove => {
@@ -1352,7 +1343,11 @@ pub fn msg_selection(command: FastSelection, pl: P) -> i64 {
         }
         FastSelection::Copy => {
             let (selection, viewed) = selected_group_and_viewed(pl);
-            group_with(selection, 2, crate::gamecpp::pobj(pl).mActiveGroup.raw());
+            group_obj::copy_selection(
+                &mut gh::GameGroups,
+                group(selection),
+                group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
+            );
             ee_sim::units::player_body::set_selected_viewed_unit(
                 &mut ee_sim::units::group_host::GameGroups,
                 pl as u64,
@@ -1361,7 +1356,11 @@ pub fn msg_selection(command: FastSelection, pl: P) -> i64 {
         }
         FastSelection::Reset => {
             unselect_all(pl);
-            group_with(selected_group(pl), 2, crate::gamecpp::pobj(pl).mActiveGroup.raw());
+            group_obj::copy_selection(
+                &mut gh::GameGroups,
+                group(selected_group(pl)),
+                group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
+            );
         }
         FastSelection::JitOff => {
             if pfields(pl).mJITManufacturing {
