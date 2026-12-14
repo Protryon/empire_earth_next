@@ -34,11 +34,6 @@ fn pc<T>(h: u64) -> *const T {
     std::ptr::with_exposed_provenance(h as usize)
 }
 
-/// An `Option<UnitId>` as the host's transitional `u64` handle answer (`0` when `None`).
-fn uh(id: Option<crate::ids::UnitId>) -> i64 {
-    rec::unit_handle(id) as i64
-}
-
 /// Reads a saved unit ID from `unit`'s load-time pending refs (`0` when none were loaded).
 fn pending_ref(unit: u64, f: impl FnOnce(&crate::world::unit::PendingComplexUnitRefs) -> u32) -> u32 {
     rec::with_unit(unit, |u| u.pending_load_refs().map_or(0, f)).unwrap_or(0)
@@ -69,10 +64,6 @@ fn bits(v: f32) -> i64 {
 #[allow(clippy::unnecessary_cast)]
 fn low32(v: u32) -> u32 {
     v as u32
-}
-
-fn float(b: i64) -> f32 {
-    f32::from_bits(b as u32)
 }
 
 /// Tile `tile`'s visibility count for `player` above `above` or the player's `mSeesAll` (`EETile::IsVisibleTo`: 0,
@@ -1534,42 +1525,6 @@ pub(crate) fn wp_view(op: i32, unit: u64) -> Option<i64> {
         }
         _ => return None,
     })
-}
-
-/// The answer of `EEUpdateAct`'s operation `code` (EEUnitUpdate.cpp) when it is a record read or store or one Rust
-/// call (None: the game's host does it); the C++ statement's answer (0 for a statement).
-pub(crate) fn upd_act_view(
-    ctx_ref: &mut crate::units::upd_entry::EeUnitsUpdateContext,
-    code: i32,
-    a: i64,
-    b: i64,
-) -> Option<i64> {
-    use crate::units::upd_split::*;
-    {
-        let u = U(ctx_ref.mUnit as u64);
-        let unit = u.0;
-        Some(match code {
-            // units round 16: the goal's start time (its head record)
-            EE_UNITS_UPD_X_START_ACTION_OF => body(EE_UNITS_CU_DO_START_ACTION, a as u64, b as u32 as i32 as i64, 0, 0),
-            EE_UNITS_UPD_X_STORE_CONTACT_HEADING => {
-                with_unit_mut(unit, |x| x.complex.mInitialContactHeading = float(a));
-                0
-            }
-            EE_UNITS_UPD_X_CONTACT_HEADING => {
-                bits(with_unit(unit, |x| x.complex.mInitialContactHeading).unwrap_or(0.0))
-            }
-            EE_UNITS_UPD_X_UNIT => unit as i64,
-            EE_UNITS_UPD_X_NEXT_PART_OF => uh(with_unit(a as u64, |x| x.complex.mNextPart).flatten()),
-            EE_UNITS_UPD_X_CLEAR_HEALEE => {
-                ctx_ref.mHealee = std::ptr::null_mut();
-                0
-            }
-            EE_UNITS_UPD_X_DEATH_SOUND => {
-                rec::with_unit_upgrade(unit, |upg| upg.links.mDeathSound.raw() as i64).unwrap_or(0)
-            }
-            _ => return None,
-        })
-    }
 }
 
 /// The answer of `ee_units_cls_cond_host`'s statement `op` (EEUnitAI.cpp; the trigger answers' and uai_cond.rs's

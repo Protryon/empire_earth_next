@@ -85,8 +85,7 @@ fn ground_height_is_never_below_sea_level() {
 #[test]
 fn the_carrier_boards_its_plane_in_order() {
     let mut h = Mock::default().answer(EE_UNITS_UCA_ATC, 7);
-    let mut airport = 0;
-    landable_op(&mut h, EE_UNITS_ACT_BOARD_CARRIER, 1, 2, 0, &mut airport);
+    board_carrier(&mut h, (1, 2));
     let ops: Vec<i32> =
         h.ops().into_iter().filter(|&op| op != EE_UNITS_UCA_LOCATION && op != EE_UNITS_UCA_GOAL_STATE).collect();
     assert_eq!(
@@ -105,10 +104,9 @@ fn the_carrier_boards_its_plane_in_order() {
 #[test]
 fn the_nearest_airport_is_kept_for_the_next_operation() {
     let mut h = Mock::default().answer(EE_UNITS_UCA_FIND_NEAREST_AIRPORT, 44);
-    let mut airport = 0;
-    assert_eq!(landable_op(&mut h, EE_UNITS_ACT_FIND_NEAREST_AIRPORT, 1, 2, 0, &mut airport), 1);
+    let airport = find_nearest_airport(&mut h, (1, 2));
     assert_eq!(airport, 44);
-    landable_op(&mut h, EE_UNITS_ACT_SET_HOME_BASE_FOUND, 1, 2, 0, &mut airport);
+    set_home_base_found(&mut h, (1, 2), airport);
     assert_eq!(h.args(EE_UNITS_UCA_SET_HOME_BASE), [(44, 0, 0)]);
 }
 
@@ -120,8 +118,7 @@ fn a_takeoff_without_a_home_base_finds_its_container_airport() {
         .answer(EE_UNITS_UCA_ATC_SLOT_COUNT, 2)
         .answer(EE_UNITS_UCA_CONTAINER, 51)
         .sequence(EE_UNITS_UCA_ATC_SLOT_AIRPORT, &[50, 51, 51]);
-    let mut airport = 0;
-    landable_op(&mut h, EE_UNITS_ACT_TAKEOFF, 1, 2, 0, &mut airport);
+    takeoff(&mut h, (1, 2));
     assert_eq!(h.args(EE_UNITS_UCA_SET_HOME_BASE), [(51, 0, 0)]);
     assert!(h.has(EE_UNITS_UCA_RETURN_TO_AIRPORT));
     assert!(!h.has(EE_UNITS_UCA_SET_STATS_FLIGHT_TIME));
@@ -134,8 +131,7 @@ fn a_takeoff_from_a_runway_sets_flight_ammunition_and_height() {
         .answer(EE_UNITS_UCA_AIR_TRAFFIC_TYPE, 3)
         .answer(EE_UNITS_UCA_HOME_FACING, 2)
         .float(EE_UNITS_UCA_HEIGHT_AT, [4.5, 0.0, 0.0, 0.0]);
-    let mut airport = 0;
-    landable_op(&mut h, EE_UNITS_ACT_TAKEOFF, 1, 2, 0, &mut airport);
+    takeoff(&mut h, (1, 2));
     assert_eq!(h.args(EE_UNITS_UCA_TAKE_OFF_RUNWAY), [(0, 1, 0)]);
     assert!(h.has(EE_UNITS_UCA_SET_AMMUNITION));
     assert_eq!(h.args(EE_UNITS_UCA_SET_ANIMATION), [(0, 0xd, 0)]);
@@ -151,8 +147,7 @@ fn a_secondary_target_near_the_first_is_taken() {
         .answer(EE_UNITS_UCA_TILE_Y_OF, 5)
         .answer(EE_UNITS_UCA_FIND_TARGET_NEAR, 31)
         .answer(EE_UNITS_UCA_TARGETS_ENEMIES, 1);
-    let mut airport = 0;
-    landable_op(&mut h, EE_UNITS_ACT_SECONDARY_TARGET, 1, 2, 0, &mut airport);
+    choose_secondary_target(&mut h, (1, 2));
     assert_eq!(h.args(EE_UNITS_UCA_FIND_TARGET_NEAR), [(0, 4, 5)]);
     assert_eq!(h.floats_of(EE_UNITS_UCA_FIND_TARGET_NEAR)[0][0], 3.0);
     assert_eq!(h.args(EE_UNITS_UCA_SET_ATTACK_TARGET), [(8, 31, 0)]);
@@ -163,7 +158,7 @@ fn a_secondary_target_near_the_first_is_taken() {
         .answer(EE_UNITS_UCA_TILE_X_OF, 4)
         .answer(EE_UNITS_UCA_TILE_Y_OF, 5)
         .answer(EE_UNITS_UCA_NEW_LOCATION, 60);
-    landable_op(&mut h, EE_UNITS_ACT_SECONDARY_TARGET, 1, 2, 0, &mut airport);
+    choose_secondary_target(&mut h, (1, 2));
     assert_eq!(h.floats_of(EE_UNITS_UCA_NEW_LOCATION)[0], [4.5, 5.5, 0.0, 0.0]);
     assert_eq!(h.args(EE_UNITS_UCA_SET_GOAL), [(60, 0, 0)]);
     assert!(h.at(EE_UNITS_UCA_START_ACTION) < h.at(EE_UNITS_UCA_ACTION_CHANGED));
@@ -172,7 +167,7 @@ fn a_secondary_target_near_the_first_is_taken() {
 #[test]
 fn the_death_roll_copies_the_yaw_into_the_roll() {
     let mut h = Mock::default();
-    landable_op(&mut h, EE_UNITS_ACT_DEATH_ROLL, 1, 2, 0, &mut 0);
+    death_roll(&mut h, 1, 2, false);
     assert!(matches!(
         h.edits.as_slice(),
         [
