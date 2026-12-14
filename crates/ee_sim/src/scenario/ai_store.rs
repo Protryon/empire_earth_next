@@ -7,7 +7,6 @@
 
 use crate::cp::fields::EeCpFields;
 use crate::scenario::aivar::*;
-use crate::scenario::world_route::WorldOp;
 
 /// `EE_SM_AI_LONGS`' field `k` (aivar.rs `long`).
 fn long_field(f: &mut EeCpFields, k: u32) -> Option<&mut i32> {
@@ -236,29 +235,9 @@ pub fn store(fields: &mut EeCpFields, write: &EeScenarioAiWrite, next_attack_now
     }
 }
 
-/// Update a computer player, handling the clock-dependent operation outside the fields borrow.
-pub fn compose(
-    cpp: &mut dyn FnMut(WorldOp) -> i64,
-    with_fields: impl FnOnce(i64, &mut dyn FnMut(&mut EeCpFields)),
-    op: WorldOp,
-) -> Option<i64> {
-    let WorldOp::AiStore(player, write) = op else {
-        return None;
-    };
-    if write.kind == EE_SCENARIO_AI_KIND_CALL && write.field == EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW {
-        cpp(WorldOp::AiNextAttackNow(player));
-        return Some(0);
-    }
-    with_fields(i64::from(player), &mut |fields| {
-        store(fields, &write, &mut || {});
-    });
-    Some(0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::world_route::Trace;
 
     fn write(kind: u32, field: u32, long_value: i32, float_value: f32) -> EeScenarioAiWrite {
         EeScenarioAiWrite { kind, field, long_value, float_value }
@@ -309,35 +288,5 @@ mod tests {
             assert_eq!(*building_field(&mut f, k, true).unwrap(), 1000 + k as i32);
             assert_eq!(*building_field(&mut f, k, false).unwrap(), 2000 + k as i32);
         }
-    }
-
-    #[test]
-    fn the_world_op_reads_the_record_then_stores() {
-        let mut f = EeCpFields::default();
-        let w = write(EE_SCENARIO_AI_KIND_LONG, long::MAX_FLAME_THROWERS, 12, 0.0);
-        let now = write(EE_SCENARIO_AI_KIND_CALL, EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW, 0, 0.0);
-        let ops = std::cell::RefCell::new(Vec::new());
-        {
-            let mut cpp = |request: WorldOp| -> i64 {
-                let (op, a) = request.trace();
-                ops.borrow_mut().push((op, a[0]));
-                0
-            };
-            assert_eq!(
-                compose(
-                    &mut cpp,
-                    |p, cb| {
-                        ops.borrow_mut().push((Trace::AiFields, p));
-                        cb(&mut f);
-                    },
-                    WorldOp::AiStore(4, w)
-                ),
-                Some(0)
-            );
-            assert_eq!(compose(&mut cpp, |_, _| {}, WorldOp::AddPendingPlayer(0)), None);
-            compose(&mut cpp, |_, _| {}, WorldOp::AiStore(4, now));
-        }
-        assert_eq!(ops.into_inner(), vec![(Trace::AiFields, 4), (Trace::AiNextAttackNow, 4)]);
-        assert_eq!(f.mMaxFlameThrowers, 12);
     }
 }

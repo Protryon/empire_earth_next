@@ -7,12 +7,14 @@
 use crate::scenario::aivar::{ai_variable, EeScenarioAiWrite};
 use crate::scenario::class_attribute::modify_unit_attribute;
 use crate::scenario::condition::{choose_player_recorded, shuffle};
+use crate::scenario::effect_types::{AiToggle, Favorite};
 use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::placement::TileQuery;
 use crate::scenario::player::PlayerChange;
-use crate::scenario::world_route::{AiToggle, Favorite, WorldOp};
+use crate::tech::calamity_class::{EE_CALAMITY_TARGET_GLOBAL, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
+use crate::tech::calamity_record::CastTarget;
 
 /// One read of an effect target. Release the World borrow before an
 /// action, then fetch the unit again if that action may have changed it.
@@ -81,7 +83,6 @@ impl GraphicKind {
 pub(crate) const EE_SCENARIO_K_ACTION_IDLE: i64 = 5000;
 pub(crate) const EE_SCENARIO_K_ACTION_CIRCLE: i64 = 1008;
 pub(crate) const EE_SCENARIO_K_ACTION_CLOSING: i64 = 15003;
-pub(crate) const EE_SCENARIO_K_ACTION_PREPARE_TO_MOVE: i64 = 8000;
 pub(crate) const EE_SCENARIO_K_ACTION_RESOURCES_ROTTING: i64 = 6001;
 pub(crate) const EE_SCENARIO_K_ACTION_UNIT_ROTTING: i64 = 6002;
 pub(crate) const EE_SCENARIO_K_ACTION_DEAD: i64 = 6003;
@@ -102,17 +103,17 @@ const ATTRIBUTE_CLASS_FIRST: u32 = 20;
 /// `(unsigned long)-1`.
 const NONE: u32 = u32::MAX;
 
-pub(crate) fn unit<H: Host>(h: &mut H, id: i64) -> EffectUnit {
+pub(crate) fn unit<H: EffectHost>(h: &mut H, id: i64) -> EffectUnit {
     h.effect_unit(id as u32).unwrap_or_default()
 }
 
-pub(crate) fn exists<H: Host>(h: &mut H, id: i64) -> bool {
+pub(crate) fn exists<H: EffectHost>(h: &mut H, id: i64) -> bool {
     h.effect_unit(id as u32).is_some()
 }
-pub(crate) fn alive_complex<H: Host>(h: &mut H, id: i64) -> bool {
+pub(crate) fn alive_complex<H: EffectHost>(h: &mut H, id: i64) -> bool {
     unit(h, id).alive_complex()
 }
-pub(crate) fn tile<H: Host>(h: &mut H, id: i64) -> (i64, i64) {
+pub(crate) fn tile<H: EffectHost>(h: &mut H, id: i64) -> (i64, i64) {
     let (x, y) = unit(h, id).tile;
     (x.into(), y.into())
 }
@@ -123,42 +124,42 @@ pub(crate) fn flies(category: i64) -> bool {
 }
 
 /// The object's unit count (`mUnits.size()`).
-pub(crate) fn count<H: Host>(h: &mut H, object: u32) -> u32 {
+pub(crate) fn count<H: EffectHost>(h: &mut H, object: u32) -> u32 {
     h.read(ScenarioRead::ObjectUnitCount(object as i32)) as u32
 }
 
 /// The object's unit `i` (`mUnits[i]`).
-pub(crate) fn unit_at<H: Host>(h: &mut H, object: u32, i: u32) -> i64 {
+pub(crate) fn unit_at<H: EffectHost>(h: &mut H, object: u32, i: u32) -> i64 {
     h.read(ScenarioRead::ObjectUnitAt(object as i32, i as i32))
 }
 
-/// `GetScenarioObject(object)->Evaluate(false)` (-1 for no object).
-pub(crate) fn evaluate<H: Host>(h: &mut H, object: u32) -> i64 {
-    h.world(WorldOp::ObjectEvaluate(object))
+/// A missing object never satisfies the check.
+pub(crate) fn evaluate<H: EffectHost>(h: &mut H, object: u32) -> bool {
+    h.evaluate_object(object).unwrap_or(false)
 }
 
 /// `GetArea(area)`: `None` for no area, else (unset, off the map).
-pub(crate) fn area_state<H: Host>(h: &mut H, area: u32) -> Option<(bool, bool)> {
+pub(crate) fn area_state<H: EffectHost>(h: &mut H, area: u32) -> Option<(bool, bool)> {
     h.area_state(area)
 }
 
 /// Whether area `area` exists, is set and is on the map.
-pub(crate) fn area_usable<H: Host>(h: &mut H, area: u32) -> bool {
+pub(crate) fn area_usable<H: EffectHost>(h: &mut H, area: u32) -> bool {
     area_state(h, area) == Some((false, false))
 }
 
 /// The chosen players of a choice that takes them (`ChoosePlayer(kind, &players, true)`).
-pub(crate) fn players<H: Host>(h: &mut H, kind: u32) -> Vec<i32> {
+pub(crate) fn players<H: EffectHost>(h: &mut H, kind: u32) -> Vec<i32> {
     choose_player_recorded(h, kind as i32, true, true).1
 }
 
 /// `EESMEffect::Execute`'s body: the effect `e` (its numbers as on entry; `cinematic` whether it runs in a
 /// cinematic).
-pub fn execute<H: Host>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool) {
+pub fn execute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool) {
     match e.mType {
         1 => match e.mObjectAction {
             0 => {
-                h.world(WorldOp::CreateUnits);
+                h.create_effect_units();
             }
             1 => freeze_units(h, e, true),
             2 => freeze_units(h, e, false),
@@ -175,9 +176,9 @@ pub fn execute<H: Host>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool) 
         },
         2 => player_effect(h, e),
         3 => {
-            use crate::scenario::world_route::TriggerChange::*;
+            use crate::scenario::effect_types::TriggerChange::*;
             let mut set = |change| {
-                h.world(WorldOp::TriggerSet(e.mTrigger, change));
+                h.change_trigger(e.mTrigger, change);
             };
             match e.mTriggerState {
                 0 => {
@@ -205,24 +206,23 @@ pub fn execute<H: Host>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool) 
     }
 }
 
-fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
+fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let list = players(h, e.mPlayer);
     for &p in &list {
-        let p64 = p as i64;
         let exists = |h: &mut H| h.read(ScenarioRead::PlayerExists(p)) != 0;
         match e.mPlayerAction {
             1 => {
-                if h.world(WorldOp::CurrentPlayer) == p64 {
+                if h.current_player() == p {
                     script_camera(h, e);
                 }
             }
             0 | 2 => {
                 if p != 0 && exists(h) {
-                    if h.world(WorldOp::PlayerObserver(p)) == 0 {
-                        h.world(WorldOp::PlayerResult(p, e.mPlayerAction == 0));
+                    if !h.player_observer(p) {
+                        h.player_result(p, e.mPlayerAction == 0);
                     }
                     if h.read(ScenarioRead::PlayerComputer(p)) != 0 {
-                        h.world(WorldOp::ComputerSetActive(p, false));
+                        h.set_computer_active(p, false);
                     }
                 }
             }
@@ -234,21 +234,21 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                             continue;
                         }
                         let id = h.read(ScenarioRead::PlayerId(p));
-                        h.world(WorldOp::SetStance(id as i32, o, e.mDiplomacy as u32));
+                        h.set_stance([id as i32, o], e.mDiplomacy as u32);
                         if e.mDiplomacy != 1 {
-                            h.world(WorldOp::NoticeTarget(p, o));
+                            h.notice_target(p, o);
                         }
                     }
                 }
             }
             7 => {
-                if p64 == h.world(WorldOp::CurrentPlayer) {
-                    h.world(WorldOp::FadeIn);
+                if p == h.current_player() {
+                    h.fade_screen(true);
                 }
             }
             8 => {
-                if h.world(WorldOp::InCinematic) != 0 && p64 == h.world(WorldOp::CurrentPlayer) {
-                    h.world(WorldOp::FadeOut);
+                if h.in_cinematic() && p == h.current_player() {
+                    h.fade_screen(false);
                 }
             }
             4 => h.change_player(
@@ -261,25 +261,28 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             ),
             5 => {
                 if exists(h) {
-                    let op = if e.mIsAddTechnology { WorldOp::TechAdd } else { WorldOp::TechRemove };
-                    h.world(op(p));
-                    h.world(WorldOp::AddPending);
+                    if e.mIsAddTechnology {
+                        h.add_technology(p);
+                    } else {
+                        h.remove_technology(p);
+                    }
+                    h.queue_technology_effect();
                 }
             }
             9 | 10 => {
                 if exists(h) {
-                    h.world(WorldOp::SeesAll(p, e.mPlayerAction == 9));
+                    h.set_sees_all(p, e.mPlayerAction == 9);
                 }
             }
             6 => {
                 if exists(h) {
-                    h.world(WorldOp::CivPoints(p, e.mCivPoints));
+                    h.award_civ_points(p, e.mCivPoints);
                 }
             }
             11 => {
                 if exists(h) {
-                    if let Some((x, y)) = flare_tile(h, e) {
-                        h.world(WorldOp::Flare(p, x, y));
+                    if let Some(tile) = flare_tile(h, e) {
+                        h.flare(p, tile);
                     }
                 }
             }
@@ -290,7 +293,7 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 
 /// The mini map flare's tile: the location area's centre (a map tile) or the location object's first existing unit's
 /// (or its container's); `None` for no flare. (The original read through a missing area; none is skipped.)
-fn flare_tile<H: Host>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i32, i32)> {
+fn flare_tile<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i32, i32)> {
     if e.mUsesLocationArea {
         let (unset, off) = area_state(h, e.mLocationArea)?;
         if off || unset {
@@ -312,34 +315,37 @@ fn flare_tile<H: Host>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i32, i3
     h.flare_unit_tile(found? as u32)
 }
 
-fn media_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool) {
+fn media_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool) {
     match e.mMediaAction {
         0 => {
-            h.world(WorldOp::PlaySound);
+            h.play_sound();
         }
         1 => {
-            h.world(WorldOp::ChangeText(e.mTextObject, e.mIsClearText));
+            h.change_text(e.mTextObject, e.mIsClearText);
         }
         2 => {
-            h.world(WorldOp::ExpandMessage);
+            h.expand_message();
             let list = players(h, e.mMessagePlayer);
             for &p in &list {
-                if p as i64 == h.world(WorldOp::CurrentPlayer) {
-                    h.world(WorldOp::Dialogue(cinematic));
+                if p == h.current_player() {
+                    h.dialogue(cinematic);
                 } else {
-                    h.world(WorldOp::DisplayEmpty);
+                    h.display_empty();
                 }
             }
         }
         3 => {
-            h.world(WorldOp::ExpandMessage);
+            h.expand_message();
             let list = players(h, e.mMessagePlayer);
             for &p in &list {
-                if p as i64 != h.world(WorldOp::CurrentPlayer) {
+                if p != h.current_player() {
                     continue;
                 }
-                let op = if e.mDuration > 0 { WorldOp::ChatLog } else { WorldOp::ChatBox };
-                h.world(op);
+                if e.mDuration > 0 {
+                    h.chat_log();
+                } else {
+                    h.chat_box();
+                }
             }
         }
         _ => {}
@@ -349,33 +355,33 @@ fn media_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool)
 /// `1.0f / 24.0f` (the original's .rdata float).
 const HOUR_FRACTION: f32 = 1.0 / 24.0;
 
-fn game_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
+fn game_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     match e.mGameAction {
         0 => {
             let hour = (e.mDaylightHour.wrapping_add(18) % 24) as f32;
-            h.world(WorldOp::SetTimeOfDay(hour * HOUR_FRACTION));
+            h.set_time_of_day(hour * HOUR_FRACTION);
         }
         1 => {
-            h.world(WorldOp::TimeOfDayRuns(e.mCycleTime > 0));
+            h.set_time_of_day_running(e.mCycleTime > 0);
         }
         2 => calamity(h, e),
         3 => graphic_effect(h, e),
         4 => {
-            h.world(WorldOp::StartCinematic);
+            h.start_cinematic();
             // the original rounds x * 0.1f, then adds 0.1f
             let mut speed = e.mDaylightHour as f32 * 0.1f32;
             speed += 0.1f32;
-            h.world(WorldOp::SetGameSpeed(speed));
+            h.set_game_speed(speed);
         }
         5 => {
-            if h.world(WorldOp::DialogIdle) != 0 {
-                h.world(WorldOp::EndCinematic);
+            if h.dialog_idle() {
+                h.end_cinematic();
             } else {
-                h.world(WorldOp::TimedNotRun);
+                h.timed_not_run();
             }
         }
         6 => {
-            h.world(WorldOp::Weather(e.mIsOn));
+            h.set_ambient_weather(e.mIsOn);
         }
         _ => {}
     }
@@ -383,60 +389,57 @@ fn game_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 
 /// The Calamity game action: a global calamity, one at a random tile of the place area or at the place object's
 /// units (location kinds), or on the place object's units or every unit in the place area (unit kinds).
-fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
+fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let mut kind = e.mPlacedEffect;
     if kind == 0 {
         kind = h.read(ScenarioRead::Random(1, 0x21)) as u32;
     }
-    if h.world(WorldOp::CalClass(kind)) == 0 {
-        return;
-    }
-    let ty = h.world(WorldOp::CalType(kind));
-    let can_cast = |h: &mut H, x, y, target| h.world(WorldOp::CalCanCast(x, y, target)) != 0;
+    let kind = super::calamity_effects::CalamityIndex(kind);
+    let Some(ty) = h.select_calamity(kind) else { return };
     let object = e.mPlaceObject;
     let object_exists = |h: &mut H| h.read(ScenarioRead::ObjectExists(object as i32)) != 0;
     match ty {
-        1 => {
-            if can_cast(h, 0, 0, None) {
-                h.world(WorldOp::CalGlobal(kind));
+        EE_CALAMITY_TARGET_GLOBAL => {
+            if h.can_cast_calamity([0, 0], None) {
+                h.cast_calamity(kind, CastTarget::Global);
             }
         }
-        2 => {
+        EE_CALAMITY_TARGET_LOCATION => {
             let area = area_state(h, e.mPlaceArea);
             if e.mUsesPlaceArea && area.is_some() {
                 if area == Some((false, false)) {
                     let mut tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
                     shuffle(h, &mut tiles);
                     if let Some(&(x, y)) = tiles.first() {
-                        if can_cast(h, x, y, None) {
-                            h.world(WorldOp::CalLocation(kind, x, y));
+                        if h.can_cast_calamity([x, y], None) {
+                            h.cast_calamity(kind, CastTarget::Location(x, y));
                         }
                     }
                 }
-            } else if !e.mUsesPlaceArea && object_exists(h) && evaluate(h, object) == 1 {
+            } else if !e.mUsesPlaceArea && object_exists(h) && evaluate(h, object) {
                 let mut i = 0;
                 while i < count(h, object) {
                     let id = unit_at(h, object, i);
                     if exists(h, id) {
                         let (x, y) = tile(h, id);
-                        if can_cast(h, x as i32, y as i32, u32::try_from(id).ok()) {
-                            h.world(WorldOp::CalLocation(kind, x as i32, y as i32));
+                        if h.can_cast_calamity([x as i32, y as i32], u32::try_from(id).ok()) {
+                            h.cast_calamity(kind, CastTarget::Location(x as i32, y as i32));
                         }
                     }
                     i += 1;
                 }
             }
         }
-        3 => {
-            if object_exists(h) && !e.mUsesPlaceArea && evaluate(h, object) == 1 {
+        EE_CALAMITY_TARGET_UNIT => {
+            if object_exists(h) && !e.mUsesPlaceArea && evaluate(h, object) {
                 let mut i = 0;
                 while i < count(h, object) {
                     let id = unit_at(h, object, i);
                     if exists(h, id) {
                         let (x, y) = tile(h, id);
-                        if can_cast(h, x as i32, y as i32, u32::try_from(id).ok()) {
+                        if h.can_cast_calamity([x as i32, y as i32], u32::try_from(id).ok()) {
                             let target = unit_at(h, object, i);
-                            h.world(WorldOp::CalUnit(kind, target as u32));
+                            h.cast_calamity(kind, CastTarget::Unit(target as u32));
                         }
                     }
                     i += 1;
@@ -447,7 +450,7 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 let mut seen = std::collections::BTreeSet::new();
                 for (x, y) in tiles {
                     for unit in h.tile_units(x, y) {
-                        if unit != 0 && !seen.contains(&unit) && h.world(WorldOp::CalTryUnit(kind, unit)) != 0 {
+                        if unit != 0 && !seen.contains(&unit) && h.try_unit_calamity(kind, unit) {
                             seen.insert(unit);
                         }
                     }
@@ -460,7 +463,7 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 
 /// The Graphic Effect game action: at a random tile of the place area (weather over all of it), or on (or between)
 /// the place object's units.
-fn graphic_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
+fn graphic_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let Some((graphic, kind)) = h.load_graphic(e.mPlacedEffect) else { return };
     if e.mUsesPlaceArea {
         if area_usable(h, e.mPlaceArea) {
@@ -479,7 +482,7 @@ fn graphic_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         }
     } else {
         let object = e.mPlaceObject;
-        if h.read(ScenarioRead::ObjectExists(object as i32)) != 0 && evaluate(h, object) == 1 {
+        if h.read(ScenarioRead::ObjectExists(object as i32)) != 0 && evaluate(h, object) {
             let mut i = 0;
             while i < count(h, object) {
                 let id = unit_at(h, object, i);
@@ -510,7 +513,7 @@ fn graphic_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 }
 
 /// Evaluates the object when the original did (a pick-on-map object only when dynamic or empty).
-fn evaluate_for_units<H: Host>(h: &mut H, object: u32) -> bool {
+fn evaluate_for_units<H: EffectHost>(h: &mut H, object: u32) -> bool {
     let Some(f) = h.object(object as i32) else { return false };
     if !f.mIsSelectOnMap && (f.mIsDynamic || count(h, object) == 0) {
         evaluate(h, object);
@@ -520,7 +523,7 @@ fn evaluate_for_units<H: Host>(h: &mut H, object: u32) -> bool {
 
 /// Freeze (stopped, aircraft circle, gates close; disabled, not commandable or deletable) or Unfreeze the object's
 /// living units.
-fn freeze_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields, freeze: bool) {
+fn freeze_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, freeze: bool) {
     if !evaluate_for_units(h, e.mObject) {
         return;
     }
@@ -531,28 +534,28 @@ fn freeze_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields, freeze: bool) {
             continue;
         }
         if freeze {
-            h.world(WorldOp::ClearGoals(id as u32, 0));
+            h.clear_goals(id as u32, 0);
             let target = unit(h, id);
             let category = i64::from(target.category);
             if flies(category) && i64::from(target.command) != EE_SCENARIO_K_ACTION_IDLE {
-                h.world(WorldOp::Action(id as u32, EE_SCENARIO_K_ACTION_CIRCLE as i32));
+                h.unit_action(id as u32, EE_SCENARIO_K_ACTION_CIRCLE as i32);
             } else if category == EE_SCENARIO_K_CATEGORY_GATE {
-                h.world(WorldOp::Action(id as u32, EE_SCENARIO_K_ACTION_CLOSING as i32));
+                h.unit_action(id as u32, EE_SCENARIO_K_ACTION_CLOSING as i32);
             } else if !target.wall {
-                h.world(WorldOp::Action(id as u32, EE_SCENARIO_K_ACTION_IDLE as i32));
+                h.unit_action(id as u32, EE_SCENARIO_K_ACTION_IDLE as i32);
             }
-            h.world(WorldOp::SetDeletable(id as u32, false));
+            h.set_deletable(id as u32, false);
         } else {
             let deletable = unit(h, id).deletable;
-            h.world(WorldOp::SetDeletable(id as u32, deletable));
+            h.set_deletable(id as u32, deletable);
         }
-        h.world(WorldOp::SetDisabled(id as u32, freeze));
-        h.world(WorldOp::SetCommandable(id as u32, !freeze));
+        h.set_disabled(id as u32, freeze);
+        h.set_commandable(id as u32, !freeze);
     }
 }
 
 /// Kill (or Remove) the object's living units.
-fn kill_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) {
+fn kill_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) {
     if !evaluate_for_units(h, e.mObject) {
         return;
     }
@@ -560,14 +563,14 @@ fn kill_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) {
     for i in 0..n {
         let id = unit_at(h, e.mObject, i);
         if unit(h, id).hit_points > 0 {
-            h.world(WorldOp::Kill(id as u32, kill));
+            h.kill_unit(id as u32, kill);
         }
     }
 }
 
 /// Set Units Owner: the object's living units (farms last, the newest first) converted, each to a player picked from
 /// the new-owner setting (nature never).
-fn set_units_owner<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
+fn set_units_owner<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     if h.object(e.mObject as i32).is_none() {
         return; // (the original read through a missing object)
     }
@@ -590,7 +593,7 @@ fn set_units_owner<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         }
         let player = choose_player_recorded(h, e.mNewOwner as i32, true, false).0;
         if player != -1 && player != 0 {
-            h.world(WorldOp::Convert(id as u32, player));
+            h.convert_unit(id as u32, player);
         }
     }
 }
@@ -599,7 +602,7 @@ fn set_units_owner<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 const DEGREE: f32 = 0.017_453_292;
 
 /// Face Object: the object's idle living units turned to `mAttributeAmount` degrees.
-fn face_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
+fn face_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     if h.object(e.mObject as i32).is_none() {
         return; // (the original read through a missing object)
     }
@@ -616,11 +619,14 @@ fn face_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         }
         let yaw = e.mAttributeAmount as f32 * DEGREE;
         let id = id as u32;
-        if h.world(WorldOp::FaceTest(id, yaw)) == 0 {
+        if !h.needs_turn(id, yaw) {
             continue;
         }
-        let op = if e.mUsesPercent { WorldOp::FaceSet } else { WorldOp::FaceGoal };
-        h.world(op(id, yaw));
+        if e.mUsesPercent {
+            h.turn_now(id, yaw);
+        } else {
+            h.turn_goal(id, yaw);
+        }
     }
 }
 
@@ -637,7 +643,7 @@ fn selects(f: &crate::scenario::fields::EeScenarioObjectFields) -> bool {
 }
 
 /// Class-Name: the object's living units take the new name, or with no units each owner's upgrade of a picked type.
-fn set_class_name<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
+fn set_class_name<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let Some(f) = h.object(e.mObject as i32) else { return };
     if selects(&f) {
         evaluate(h, e.mObject);
@@ -647,23 +653,22 @@ fn set_class_name<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         for i in 0..n {
             let id = unit_at(h, e.mObject, i);
             if unit(h, id).hit_points > 0 {
-                h.world(WorldOp::RenameUnit(id as u32));
+                h.rename_unit(id as u32);
             }
         }
     } else {
         let list = players(h, f.mOwner);
         for &p in &list {
-            let class = h.world(WorldOp::ObjectPick(e.mObject));
-            if class >= 0 {
-                h.world(WorldOp::RenameClass(p, class as u32));
+            if let Some(class) = h.pick_object_class(e.mObject) {
+                h.rename_class(p, class);
             }
         }
     }
-    h.world(WorldOp::RefreshPanel);
+    h.refresh_panel();
 }
 
 /// Stance: explore, stop, lock or unlock (gates), patrol the town, or a behaviour.
-fn set_units_stance<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
+fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     if h.object(e.mObject as i32).is_none() {
         return;
     }
@@ -676,21 +681,21 @@ fn set_units_stance<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         }
         match e.mStance {
             0 => {
-                h.world(WorldOp::StanceExplore(id as u32));
+                h.explore(id as u32);
             }
             1 => {
-                h.world(WorldOp::ClearQueue(id as u32, 0));
+                h.clear_queue(id as u32, 0);
                 let action = if flies(i64::from(unit(h, id).category)) { 0x3f0 } else { 0x1388 };
-                h.world(WorldOp::Action(id as u32, action));
+                h.unit_action(id as u32, action);
             }
             2 | 3 => {
-                h.world(WorldOp::Lock(id as u32, e.mStance == 2));
+                h.set_lock(id as u32, e.mStance == 2);
             }
             4 => {
-                h.world(WorldOp::StanceTownPatrol(id as u32));
+                h.patrol_town(id as u32);
             }
             5..=10 => {
-                h.world(WorldOp::Behavior(id as u32, (e.mStance - 5) as usize));
+                h.change_behavior(id as u32, (e.mStance - 5) as usize);
             }
             _ => {}
         }
@@ -699,11 +704,13 @@ fn set_units_stance<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 
 /// Unit-Attribute / Class-Attribute: the object's units' attribute, or a class attribute of each (type, player) the
 /// object covers; without an object, the effect's own unit or the player's class upgrade.
-fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
-    let attr = e.mAttribute;
-    let percent = e.mUsesPercent;
-    let amount = e.mAttributeAmount as i32;
-    let mode = e.mAttributeMode as i32;
+fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
+    let change = super::effect_types::AttributeChange {
+        attribute: e.mAttribute,
+        percent: e.mUsesPercent,
+        amount: e.mAttributeAmount as i32,
+        mode: e.mAttributeMode as i32,
+    };
     let object = h.object(e.mObject as i32);
     match object {
         Some(f) if e.mAttributeUnit == NONE && e.mAttributeUnitType == 0 => {
@@ -713,7 +720,7 @@ fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 for i in 0..n {
                     let id = unit_at(h, e.mObject, i);
                     if h.effect_unit(id as u32).is_some_and(|u| !f.mIsSelectOnMap || u.hit_points > 0 || u.tree) {
-                        h.world(WorldOp::ChangeUnit(u32::try_from(id).ok(), attr, percent, amount, mode));
+                        h.change_unit_attribute(u32::try_from(id).ok(), change);
                     }
                 }
                 return;
@@ -722,7 +729,7 @@ fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             if !selects(&f) {
                 let list = players(h, f.mOwner);
                 for &p in &list {
-                    let Ok(class) = u32::try_from(h.world(WorldOp::ObjectPick(e.mObject))) else { continue };
+                    let Some(class) = h.pick_object_class(e.mObject) else { continue };
                     if !targets.contains(&(Some(class), p)) {
                         targets.push((Some(class), p));
                     }
@@ -743,7 +750,7 @@ fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 }
             }
             for &(class, p) in &targets {
-                modify_unit_attribute(h, p, class, attr, percent, amount, mode);
+                modify_unit_attribute(h, p, class, change);
             }
         }
         _ => {
@@ -751,31 +758,31 @@ fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 // the effect's own player (none below 0) and its upgrade of the unit type (none for type 0)
                 let p = e.mAttributePlayer;
                 let class = (p >= 0 && e.mAttributeUnitType != 0).then_some(e.mAttributeUnitType);
-                modify_unit_attribute(h, p, class, attr, percent, amount, mode);
+                modify_unit_attribute(h, p, class, change);
             } else {
                 let id = (e.mAttributeUnit != NONE).then_some(e.mAttributeUnit);
-                h.world(WorldOp::ChangeUnit(id, attr, percent, amount, mode));
+                h.change_unit_attribute(id, change);
             }
         }
     }
 }
 
 /// The chosen players that are computer players (`!IsHuman()`), in the choice's order.
-fn computer_players<H: Host>(h: &mut H, kind: u32) -> Vec<i32> {
+fn computer_players<H: EffectHost>(h: &mut H, kind: u32) -> Vec<i32> {
     let list = players(h, kind);
     let mut out = Vec::new();
     for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) != 0 && h.world(WorldOp::PlayerIsHuman(p)) == 0 {
+        if h.read(ScenarioRead::PlayerExists(p)) != 0 && !h.player_is_human(p) {
             out.push(p);
         }
     }
     out
 }
 
-fn set_ai_toggle<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
+fn set_ai_toggle<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let list = players(h, e.mPlayer);
     for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.world(WorldOp::PlayerIsHuman(p)) != 0 {
+        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.player_is_human(p) {
             continue;
         }
         let toggle = match e.mAIToggle {
@@ -789,39 +796,39 @@ fn set_ai_toggle<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             7 => AiToggle::Gathering,
             _ => continue,
         };
-        h.world(WorldOp::AiToggle(p, toggle, e.mIsOn));
+        h.set_ai_toggle(p, toggle, e.mIsOn);
     }
 }
 
 /// Set AI Variable: the stores of [`crate::aivar`] on each chosen computer player; a deferred behaviour also queues a
 /// copy of the effect for that player (player value id + 6).
-fn set_ai_variable<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
+fn set_ai_variable<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let mut writes: Vec<EeScenarioAiWrite> = Vec::new();
     let deferred = ai_variable(e, &mut writes);
     let list = players(h, e.mPlayer);
     for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.world(WorldOp::PlayerIsHuman(p)) != 0 {
+        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.player_is_human(p) {
             continue;
         }
         for write in &writes {
-            h.world(WorldOp::AiStore(p, *write));
+            h.store_ai_variable(p, *write);
         }
         if deferred {
             let id = h.read(ScenarioRead::PlayerId(p));
-            h.world(WorldOp::AddPendingPlayer((id + 6) as u32));
+            h.queue_ai_effect((id + 6) as u32);
         }
     }
 }
 
 /// Set Favorite Units: the air (`mObject`), land (`mIntValue1`) and sea (`mIntValue2`) unit types, each only when the
 /// class is a moving unit of that kind (air and sea ones must attack).
-fn set_favorite_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
+fn set_favorite_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     for p in computer_players(h, e.mPlayer) {
         for (slot, class) in
             [(Favorite::Air, e.mObject as i32), (Favorite::Land, e.mIntValue1), (Favorite::Sea, e.mIntValue2)]
         {
             if h.can_favor(slot, class) {
-                h.world(WorldOp::AiFavorite(p, slot, class as u32));
+                h.set_ai_favorite(p, slot, class as u32);
             }
         }
     }
@@ -834,7 +841,7 @@ const NO_POINT: (f32, f32, f32) = (-10000.0, 0.0, 0.0);
 
 /// Script-Camera: along an object's camera-object units, else from the start area or unit to the end area or unit
 /// over `mIntValue1`, at zoom level `mIntValue2`.
-pub fn script_camera<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
+pub fn script_camera<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let exists_object = |h: &mut H, o: u32| h.read(ScenarioRead::ObjectExists(o as i32)) != 0;
     let start_object = exists_object(h, e.mTargetObject);
     let end_object = exists_object(h, e.mLocationObject);
@@ -842,7 +849,7 @@ pub fn script_camera<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     let mut zoom = e.mIntValue2;
     let start_is_area = e.mUsesTargetArea;
     let tracking = [e.mIsAttack, e.mUsesFavorites];
-    h.world(WorldOp::CameraReset);
+    h.camera_reset();
     if !start_is_area
         && start_object
         && e.mTargetObject != 0
@@ -861,16 +868,16 @@ pub fn script_camera<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
         }
         if all {
-            h.world(WorldOp::CameraTurnReset);
+            h.camera_turn_reset();
             if zoom != 0 {
                 let level = zoom.wrapping_sub(1) as f32 * ZOOM_STEP - 1.0;
-                h.world(WorldOp::CameraZoom(if level > 0.0 { level } else { 0.0 }));
+                h.camera_zoom(if level > 0.0 { level } else { 0.0 });
             }
             for (j, &id) in units.iter().enumerate() {
                 let step = if units.len() == 1 || j != 0 { duration } else { 0 };
-                h.world(WorldOp::CameraKey(id as u32, step));
+                h.camera_key(id as u32, step);
             }
-            h.world(WorldOp::CameraStart);
+            h.camera_start();
             return;
         }
     }
@@ -905,18 +912,18 @@ pub fn script_camera<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     } else {
         zoom = zoom.wrapping_sub(1);
         let level = zoom as f32 * ZOOM_STEP - 1.0;
-        h.world(WorldOp::CameraMode);
+        h.camera_mode();
         level
     };
     for (is_start, p) in [(false, end), (true, start)] {
         h.camera_point(is_start, ee_base::math::types::Ge3DPoint { x: p.0, y: p.1, z: p.2 });
     }
-    h.world(WorldOp::CameraMove(end_unit, start_unit, tracking, duration, level));
+    h.camera_move(end_unit, start_unit, tracking, duration, level);
 }
 
 /// A set, on-map area's centre tile as a camera point (its middle, at the tile's height), `None` for no map tile.
 /// (The original read through a missing area; none gives no point.)
-fn area_point<H: Host>(h: &mut H, area: u32) -> Option<(f32, f32, f32)> {
+fn area_point<H: EffectHost>(h: &mut H, area: u32) -> Option<(f32, f32, f32)> {
     if !area_usable(h, area) {
         return None;
     }

@@ -1,4 +1,4 @@
-"""Find retired numeric selector families in production ee_sim source.
+"""Find retired selector families in production ee_sim source.
 
 Counts literal first arguments and match arm endings, as in unit_opcodes.py.
 The check also covers other positions, imports and definitions by looking for
@@ -43,7 +43,7 @@ DATA = frozenset({
 # The flag names Air and Sea also named distinct attribute selectors.
 FLAGS = frozenset("EE_SCENARIO_CLASS_" + key for key in
                   "EXISTS AIR SEA PROJECTILE LAND_BUILDING ATTACKS MOVES FLIES_OVER NOT_LAND".split())
-NAME = re.compile(r"\b(?:EE_([A-Z0-9]+)_\w+|TARGET_TEST_\w+)\b")
+NAME = re.compile(r"\b(?:EE_([A-Z0-9]+)_\w+|TARGET_TEST_\w+|WorldOp)\b")
 FIRST = re.compile(r"\(\s*(?:[a-zA-Z_]\w*::)*(\w+)\s*(?=[,)])")
 ARM = re.compile(r"\b(\w+)\s*=>")
 
@@ -58,7 +58,7 @@ def simulation_sources(files):
 
 def routing_counts(files):
     """Count source patterns independently of the retired selector check."""
-    counts = collections.Counter()
+    counts = collections.Counter({"WorldOp variants": 0, "WorldOp references": 0})
     for _, source in simulation_sources(files):
         if not any(token in source for token in ("i64", "WorldOp", "ScenarioRead")):
             continue
@@ -75,7 +75,7 @@ def routing_counts(files):
 
 def sites(files):
     for path, source in simulation_sources(files):
-        if "EE_" not in source and "TARGET_TEST_" not in source:
+        if "EE_" not in source and "TARGET_TEST_" not in source and "WorldOp" not in source:
             continue
         code = COMMENTS.sub(lambda m: "\n" * m[0].count("\n"), census.strip_cfg_test(source))
         first = {m.start(1) for m in FIRST.finditer(code)}
@@ -83,14 +83,14 @@ def sites(files):
         lineno, prev = 1, 0
         for match in NAME.finditer(code):
             symbol = match[0]
-            if not symbol.startswith(PREFIXES) and not symbol.startswith("TARGET_TEST_"):
+            if symbol != "WorldOp" and not symbol.startswith((*PREFIXES, "TARGET_TEST_")):
                 continue
-            if symbol in DATA or (symbol in FLAGS and path.name in {"effect.rs", "world_compose.rs"}):
+            if symbol in DATA or (symbol in FLAGS and path.name == "effect.rs"):
                 continue
             pos = match.start()
             lineno += code.count("\n", prev, pos)
             prev = pos
-            yield match[1] or "TARGET", str(path), lineno, symbol, pos in first, pos in arms
+            yield match[1] or ("SCENARIO" if symbol == "WorldOp" else "TARGET"), str(path), lineno, symbol, pos in first, pos in arms
 
 
 def main(argv=None):

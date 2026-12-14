@@ -5,7 +5,6 @@ use crate::scenario::objeval::ObjectEdit;
 use crate::scenario::placement::TileQuery;
 use crate::scenario::player::PlayerChange;
 /// The inputs to a single scenario query. No query holds a world borrow.
-use crate::scenario::world_route::WorldOp;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum ScenarioRead {
     NumPlayers,
@@ -94,6 +93,26 @@ pub struct TriggerState {
     pub on: bool,
 }
 
+/// Only running effects can issue orders. Object queries need just `Host`.
+pub trait EffectHost:
+    Host
+    + super::class_effects::ClassEffects
+    + super::player_effects::PlayerEffects
+    + super::group_orders::GroupOrders
+    + super::placement_effects::PlacementEffects
+    + super::transport_orders::TransportOrders
+    + super::unit_effects::UnitEffects
+    + super::technology_effects::TechnologyEffects
+    + super::media_effects::MediaEffects
+    + super::calamity_effects::CalamityEffects
+    + super::object_effects::ObjectEffects
+{
+}
+#[cfg(not(test))]
+impl<G: super::entry::ScenarioGame> EffectHost for EeScenarioHost<'_, G> {}
+#[cfg(test)]
+impl<T: Host> EffectHost for T {}
+
 pub trait Host {
     fn trigger_state(&mut self, _index: u32) -> Option<TriggerState> {
         panic!("unexpected trigger query")
@@ -180,7 +199,7 @@ pub trait Host {
         [0; 2]
     }
     fn camera_point(&mut self, _start: bool, _point: ee_base::math::types::Ge3DPoint) {}
-    fn can_favor(&mut self, _slot: crate::scenario::world_route::Favorite, _class: i32) -> bool {
+    fn can_favor(&mut self, _slot: crate::scenario::effect_types::Favorite, _class: i32) -> bool {
         false
     }
     fn load_graphic(&mut self, _index: u32) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
@@ -194,8 +213,9 @@ pub trait Host {
     fn effect_unit(&mut self, _id: u32) -> Option<crate::scenario::effect::EffectUnit> {
         None
     }
-    /// Execute a world operation for the current effect run.
-    fn world(&mut self, _op: WorldOp) -> i64 {
+    /// Record a call in the legacy scenario replay fixture.
+    #[cfg(test)]
+    fn record(&mut self, _tag: super::effect_trace::Trace, _args: &[i64]) -> i64 {
         0
     }
     /// `GetScenarioObject(index)`'s numbers, `None` for no object.
@@ -218,6 +238,7 @@ impl ScenarioHostTarget<'_> {
             Self::Run(r) => &r.ctx,
         }
     }
+
     #[inline]
     pub fn host_mut(&mut self) -> &mut crate::scenario::entry::EeScenarioHostContext {
         match self {
@@ -249,10 +270,6 @@ pub struct EeScenarioHost<'a, G> {
 impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
     fn call_read(&mut self, op: ScenarioRead) -> i64 {
         crate::scenario::entry::read::<G>(&mut self.ctx, op)
-    }
-
-    pub(super) fn call_world(&mut self, op: WorldOp) -> i64 {
-        crate::scenario::entry::world::<G>(&mut self.ctx, op)
     }
 }
 
@@ -360,29 +377,17 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn read(&mut self, op: ScenarioRead) -> i64 {
-        let mut cpp = |op| self.call_read(op);
-        // the members the world views hold (unit_views.rs); the host answers the rest
-        #[cfg(not(test))]
-        if let Some(value) = crate::scenario::unit_views::read(&mut cpp, op) {
+        use crate::scenario::{entry, object_reads, read_compose, unit_views, world_views};
+        if let Some(value) = unit_views::read(&mut |op| self.call_read(op), op) {
             return value;
         }
-        let _ = &mut cpp;
-        // the sequences composed in Rust over the world channel's statements (read_compose.rs)
-        #[cfg(not(test))]
-        let object_fn = crate::scenario::entry::host_object;
-        let mut w = |op: WorldOp| self.call_world(op);
-        // the world's members the views answer (world_views.rs read)
-        #[cfg(not(test))]
-        {
-            let mut unit = |id: i64| w(WorldOp::ReadUnit(id as u32)) as u64;
-            if let Some(value) = crate::scenario::world_views::read(op, &mut unit, &object_fn) {
-                return value;
-            }
-        }
-        if let Some(value) = crate::scenario::read_compose::compose(&mut w, op) {
+        if let Some(value) = world_views::read(op, &mut entry::unit_by_id, &entry::host_object) {
             return value;
         }
-        if let Some(value) = crate::scenario::object_reads::compose(&mut w, op) {
+        if let Some(value) = read_compose::compose::<G>(op, self.ctx.host().difficulty) {
+            return value;
+        }
+        if let Some(value) = object_reads::compose::<G>(op) {
             return value;
         }
         self.call_read(op)
@@ -392,7 +397,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::sm_capture_game::ee_scenario_cap_players::<G>(kind, single, result, players, seed)
     }
     fn create_unit(&mut self, player: i32, unit_type: i32, create: bool, index: u32) {
-        crate::scenario::world_compose::create_unit(self, player, unit_type, (!create).then_some(index));
+        crate::scenario::placement_effects::create_unit(self, player, unit_type, (!create).then_some(index));
     }
     fn edit_object(&mut self, edit: ObjectEdit) {
         crate::scenario::entry::object_write::<G>(self.ctx.host_mut().object, edit);
@@ -412,8 +417,17 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
                 )
             }
             PlayerChange::PendingPopulation(id, amount) => {
-                let mut world = |op| self.call_world(op);
-                crate::scenario::read_compose::pending_population(&mut world, id, amount);
+                let source = crate::scenario::entry::opt_elem_id(self.ctx.host().effect);
+                crate::scenario::world_views::write_world(|world| {
+                    let manager = crate::scenario::entry::current_manager_in(world).expect("live manager");
+                    crate::scenario::read_compose::pending_population(
+                        world.scenario_mut(),
+                        manager,
+                        source,
+                        id,
+                        amount,
+                    );
+                });
             }
             PlayerChange::AddTribute(direction, resource, amount) => {
                 if let Some(handle) = player_handle(slot) {
@@ -455,18 +469,15 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         }
     }
     fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
-        #[cfg(not(test))]
-        if let TileQuery::Area(a) = op {
-            let area = self.call_world(WorldOp::Area(a));
-            if area == 0 {
+        if let TileQuery::Area(index) = op {
+            use crate::scenario::{entry, lists::ScenarioElementKind};
+            let Some(area) = entry::current_element(ScenarioElementKind::Areas, index as u32 as usize) else {
                 return Vec::new();
-            }
-            return crate::scenario::entry::ee_scenario_en_area_tiles::<G>(core::ptr::with_exposed_provenance_mut(
-                area as usize,
-            ))
-            .into_iter()
-            .map(|[x, y]| (x, y))
-            .collect();
+            };
+            return entry::ee_scenario_en_area_tiles::<G>(entry::elem_ptr(area))
+                .into_iter()
+                .map(|[x, y]| (x, y))
+                .collect();
         }
         crate::scenario::object_reads::tiles(op)
     }
@@ -489,7 +500,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn camera_point(&mut self, start: bool, point: ee_base::math::types::Ge3DPoint) {
         self.ctx.run_state_mut().expect("effect run").set_camera_point(start, point);
     }
-    fn can_favor(&mut self, slot: crate::scenario::world_route::Favorite, class: i32) -> bool {
+    fn can_favor(&mut self, slot: crate::scenario::effect_types::Favorite, class: i32) -> bool {
         crate::scenario::world_views::can_favor(slot, class)
     }
     fn load_graphic(&mut self, index: u32) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
@@ -521,32 +532,6 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn effect_unit(&mut self, id: u32) -> Option<crate::scenario::effect::EffectUnit> {
         crate::scenario::world_views::effect_unit(id)
-    }
-    fn world(&mut self, op: WorldOp) -> i64 {
-        let mut cpp = |op: WorldOp| self.call_world(op);
-        // the statement sequences composed in Rust (world_compose.rs, ca_compose.rs, ai_store.rs); the host's the rest
-        if let Some(value) = crate::scenario::ca_compose::compose(
-            &mut cpp,
-            crate::scenario::world_views::with_class_fields,
-            |up, f| {
-                crate::world::unit_class_upgrade::with_upgrade_mut(up, |u| f(&mut u.fields));
-            },
-            op,
-        ) {
-            return value;
-        }
-        if let Some(value) =
-            crate::scenario::ai_store::compose(&mut cpp, crate::scenario::world_views::with_cp_fields_by_index_mut, op)
-        {
-            return value;
-        }
-        if let Some(value) = crate::scenario::effect_text::compose(&mut cpp, op) {
-            return value;
-        }
-        if let Some(value) = crate::scenario::world_compose::compose(self, op) {
-            return value;
-        }
-        self.call_world(op)
     }
     fn object(&mut self, index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
         crate::scenario::entry::host_object(index)

@@ -1,8 +1,8 @@
 //! effect.rs, effect_ai.rs and task.rs over a world that logs its calls.
 
+use crate::scenario::effect_trace::Trace;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::placement::TileQuery;
-use crate::scenario::world_route::{Trace, WorldOp};
 use std::collections::BTreeMap;
 
 use super::*;
@@ -143,8 +143,7 @@ impl Host for World {
             ..Default::default()
         })
     }
-    fn world(&mut self, request: WorldOp) -> i64 {
-        let (op, a) = request.trace();
+    fn record(&mut self, op: Trace, a: &[i64]) -> i64 {
         match op {
             Trace::CurrentPlayer => return self.current,
             Trace::ObjectEvaluate => {

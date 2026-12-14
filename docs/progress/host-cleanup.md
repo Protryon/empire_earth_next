@@ -116,8 +116,8 @@ The scanner covers the named selector families listed in the script.
 Review bare numbers and aliases separately. That review also replaced
 queue, diplomacy and attack-goal selectors with named methods.
 
-Scenario world operations now carry typed arguments in `WorldOp`.
-The duplicate routing table is gone. Some reads still encode results in
+This stage moved scenario arguments into `WorldOp` and removed the duplicate
+routing table. The direct effects pass below subsequently removed the enum. Some reads still encode results in
 `i64`. Camera commands have dedicated variants. Saved data, network
 identifiers and trace tags retain their numeric values. The signature
 heuristic includes legitimate data fields, so inspect each remaining
@@ -156,8 +156,40 @@ The routing report excludes comments, strings and recognized test code.
 Return counts include trait declarations, implementations and callbacks.
 Qualified references include match arms and construction sites. The counts
 help locate remaining work. Some signed values are genuine 64-bit data.
-The scenario host still returns widened scalars through `read` and `world`.
-The zero check applies only to the retired selector families.
+At this point the scenario host returned widened scalars through both
+`read` and `world`.
+
+## Direct scenario effects
+
+The pass based on `0d85af4b9` deleted `WorldOp`, `Host::world`, the
+fallback chain and the intermediate statement tables. Effects use
+`EffectHost` with typed methods for each domain. Query-only hosts such
+as `ObjectTable` need no order or effect methods. The remaining
+`Host::read(ScenarioRead)` interface is independent.
+
+| Static measure in ee_sim | Before | After |
+| --- | ---: | ---: |
+| WorldOp variants | 399 | 0 |
+| WorldOp qualified references | 979 | 0 |
+| ScenarioRead variants | 70 | 70 |
+| ScenarioRead qualified references | 217 | 217 |
+| Literal `-> i64` returns | 298 | 282 |
+| Indirect World access sites | 760 | 758 |
+
+Use `python3 -I tools/port/dispatch_sites.py --routing --check` to
+check production definitions, imports and calls. The test-only
+`effect_trace.rs` retains historical tags for comparing call order and
+arguments. No gameplay method consumes these tags.
+
+Read manager IDs in the same World borrow as the record update when
+possible. Resolve IDs again after callbacks that can run other effects.
+The aircraft placement code also reads map size while updating the unit.
+
+One discrepancy remains in adding technology. The previous live route
+returned zero for the epoch bound. The composition fixture supplied 15.
+`technology_effects.rs` retains the live bound and tests the range logic
+separately. Changing the bound would change which technologies are
+researched, so compare gameplay against a reference before changing it.
 
 ## Original work plan at `83cc2cf10`
 

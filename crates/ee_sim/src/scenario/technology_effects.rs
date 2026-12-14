@@ -1,0 +1,380 @@
+//! Scenario changes to a player's technology tree and computer-player behavior.
+
+use super::aivar::{EeScenarioAiWrite, EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW, EE_SCENARIO_AI_KIND_CALL};
+use super::effect_types::{AiToggle, Favorite};
+use crate::cp::fields::EeCpFields;
+use crate::ids::{ScenarioElementId, ScenarioManagerId};
+
+pub trait TechnologyEffects {
+    fn add_technology(&mut self, player: i32);
+    fn remove_technology(&mut self, player: i32);
+    fn queue_technology_effect(&mut self);
+    fn player_is_human(&mut self, player: i32) -> bool;
+    fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool);
+    fn set_ai_favorite(&mut self, player: i32, slot: Favorite, class: u32);
+    fn store_ai_variable(&mut self, player: i32, write: EeScenarioAiWrite);
+    fn queue_ai_effect(&mut self, player_choice: u32);
+}
+
+// The production world route had no EpochCount handler and returned zero.
+// Keep that comparison separate from the real obsolete epoch stored on a node.
+const ADD_EPOCH_BOUND: i32 = 0;
+
+fn unlock_epoch(
+    tech: i32,
+    epoch_bound: i32,
+    tree: impl FnOnce() -> usize,
+    reset: impl FnOnce(usize, i32, i32),
+) -> bool {
+    use crate::tech::tree_objects as trees;
+    if tech >= epoch_bound {
+        return false;
+    }
+    let tree = tree();
+    let (start, end) = trees::with_tree(tree, |t| (t.mStartEpoch, t.mEndEpoch));
+    if end < tech {
+        reset(tree, start, tech);
+    }
+    true
+}
+
+fn allow_wonders(tree: usize, data: &crate::tech::nodes::EeTechNodeDataFields) {
+    const NODE_WONDER: i32 = 4;
+    if data.mKind == NODE_WONDER {
+        crate::tech::tree_objects::with_tree_mut(tree, |t| t.mEpochsBeforeWonders = 0);
+    }
+}
+
+fn update_toggle(fields: &mut EeCpFields, toggle: AiToggle, on: bool) {
+    match toggle {
+        AiToggle::Active => unreachable!("activation runs the computer player's setter"),
+        AiToggle::Cheating => fields.mIsCheating = on,
+        AiToggle::Attack => fields.mCanAttack = on,
+        AiToggle::Defense => fields.mCanDefend = on,
+        AiToggle::Building => fields.mCanBuild = on,
+        AiToggle::Exploration => fields.mCanExplore = on,
+        AiToggle::IgnoreOthers => fields.mIgnoreOthers = on,
+        AiToggle::Gathering => fields.mCanGather = on,
+    }
+}
+
+fn update_favorite(fields: &mut EeCpFields, slot: Favorite, class: u32) {
+    match slot {
+        Favorite::Air => fields.mFavoriteAirType = class,
+        Favorite::Land => fields.mFavoriteLandType = class,
+        Favorite::Sea => fields.mFavoriteSeaType = class,
+    }
+}
+
+/// The clock setter can re-enter the world. Never acquire a fields borrow for it.
+fn apply_ai_write(
+    write: EeScenarioAiWrite,
+    next_attack_now: impl FnOnce(),
+    update: impl FnOnce(&mut dyn FnMut(&mut EeCpFields)),
+) {
+    if write.kind == EE_SCENARIO_AI_KIND_CALL && write.field == EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW {
+        next_attack_now();
+    } else {
+        update(&mut |fields| super::ai_store::store(fields, &write, &mut || {}));
+    }
+}
+
+/// Preserve the temporary effect's allocation and lifetime. The pending list
+/// takes a second, independent copy and may decline it while the manager is busy.
+fn queue_for_player(
+    s: &mut super::store::ScenarioStore,
+    manager: ScenarioManagerId,
+    source: Option<ScenarioElementId>,
+    player_choice: u32,
+) {
+    use super::lists::ScenarioElementKind;
+    let copy = s.new_element(ScenarioElementKind::Effects);
+    if let Some((dst, src)) = source.filter(|&id| id != copy).and_then(|id| s.get2_mut(copy, id)) {
+        dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
+    }
+    s.element_mut(copy).unwrap().as_effect_mut().unwrap().mFields.mPlayer = player_choice;
+    s.add_pending_copy(manager, Some(copy));
+    s.remove_element(copy);
+}
+
+#[cfg(not(test))]
+mod live {
+    use super::*;
+    use crate::cp::player_game::{ee_cp_pl_set_active, ee_cp_pl_set_next_attack_time};
+    use crate::ids::TechNodeId;
+    use crate::scenario::{effect_bindings, entry, host::EeScenarioHost, world_views};
+    use crate::tech::{
+        nodes::{EeTechNodeOp, EeTechTreeOp},
+        store, tree_objects as trees,
+    };
+    use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+
+    fn player_handle(index: i32) -> u64 {
+        world_views::player_handle(i64::from(index)).unwrap_or(0)
+    }
+
+    // A tree walk or media load can call into the game. Resolve the current
+    // player tree and generation-checked node again after each such call.
+    struct Technology {
+        player: i32,
+        source: Option<ScenarioElementId>,
+    }
+
+    impl Technology {
+        fn technology(&self) -> i32 {
+            effect_bindings::effect_technology(self.source).unwrap_or_default()
+        }
+
+        fn tree(&self) -> usize {
+            trees::player_tree(player_handle(self.player) as usize)
+        }
+
+        fn node(&self) -> TechNodeId {
+            trees::tree_get(self.tree(), self.technology()).expect("the tree's tech node")
+        }
+
+        fn media_node(&self) -> TechNodeId {
+            let tech = effect_bindings::effect_technology(self.source).expect("the running effect");
+            trees::tree_get(self.tree(), tech).expect("the tree's tech node")
+        }
+
+        fn make_available(&self) {
+            trees::walk_node(self.node(), EeTechNodeOp::MakeAvailable, 0, false, 0);
+        }
+
+        fn add<G: entry::ScenarioGame>(&self) {
+            if unlock_epoch(
+                self.technology(),
+                ADD_EPOCH_BOUND,
+                || self.tree(),
+                |tree, start, tech| {
+                    trees::walk_tree(tree, EeTechTreeOp::ResetEpochRange, start, tech, 0);
+                },
+            ) {
+                self.make_available();
+                return;
+            }
+            self.make_available();
+            let count = crate::tech::tech_ids::epoch_count();
+            trees::with_node_mut(self.node(), |node| {
+                node.mEpoch = 0;
+                node.mObsoleteEpoch = count;
+            });
+            trees::walk_node(self.node(), EeTechNodeOp::SetEditorObsoleted, 0, false, 0);
+            trees::walk_node(self.node(), EeTechNodeOp::SetObsolete, 0, false, 0);
+            let node = self.media_node();
+            if G::needs_media(node) && !store::fields(node).mIsUnitMediaLoaded {
+                let class = store::data_fields(self.media_node()).expect("a loaded tech node").mUnitClass;
+                crate::units::host_fwd::player_class_media(
+                    player_handle(self.player),
+                    class,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                );
+                trees::with_node_mut(self.node(), |nd| nd.mIsUnitMediaLoaded = true);
+            }
+            let data = store::data_fields(self.node()).expect("live node data");
+            let tree = self.tree();
+            allow_wonders(tree, &data);
+            trees::walk_tree(tree, EeTechTreeOp::Research, self.technology(), 0, 0);
+        }
+
+        fn remove(&self) {
+            let data = store::data_fields(self.node()).expect("live node data");
+            if data.mMakesUnit {
+                if let Some(class) =
+                    usize::try_from(data.mUnitClass).ok().and_then(crate::world::unit_class::class_handle_at)
+                {
+                    crate::units::uu_body::replace_queued_technology(
+                        &mut crate::units::uu_body::game::host(),
+                        player_handle(self.player),
+                        class,
+                        100000,
+                    );
+                }
+            }
+            trees::walk_tree(self.tree(), EeTechTreeOp::MakeObsolete, self.technology(), 0, 0);
+        }
+    }
+
+    impl<G: entry::ScenarioGame> TechnologyEffects for EeScenarioHost<'_, G> {
+        fn add_technology(&mut self, player: i32) {
+            Technology { player, source: ScenarioElementId::from_raw(self.ctx.host().effect as usize as u64) }
+                .add::<G>();
+        }
+        fn remove_technology(&mut self, player: i32) {
+            Technology { player, source: ScenarioElementId::from_raw(self.ctx.host().effect as usize as u64) }.remove();
+        }
+        fn queue_technology_effect(&mut self) {
+            let source = entry::opt_elem_id(self.ctx.host().effect);
+            entry::edit_current_scenario(|s, manager| s.add_pending_copy(manager, source));
+        }
+        fn player_is_human(&mut self, player: i32) -> bool {
+            kind_of(player_handle(player)) == EeUnitsPlayerKindTag::Human
+        }
+        fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool) {
+            if toggle == AiToggle::Active {
+                ee_cp_pl_set_active(player_handle(player), on);
+            } else {
+                world_views::with_cp_fields_by_index_mut(player.into(), &mut |fields| {
+                    update_toggle(fields, toggle, on)
+                });
+            }
+        }
+        fn set_ai_favorite(&mut self, player: i32, slot: Favorite, class: u32) {
+            world_views::with_cp_fields_by_index_mut(player.into(), &mut |fields| update_favorite(fields, slot, class));
+        }
+        fn store_ai_variable(&mut self, player: i32, write: EeScenarioAiWrite) {
+            apply_ai_write(
+                write,
+                || {
+                    let time = crate::units::goal_obj::game_time();
+                    ee_cp_pl_set_next_attack_time(player_handle(player), time);
+                },
+                |edit| world_views::with_cp_fields_by_index_mut(player.into(), edit),
+            );
+        }
+        fn queue_ai_effect(&mut self, player_choice: u32) {
+            let source = entry::opt_elem_id(self.ctx.host().effect);
+            entry::edit_current_scenario(|s, manager| queue_for_player(s, manager, source, player_choice));
+        }
+    }
+}
+
+#[cfg(test)]
+use super::effect_trace::Trace;
+#[cfg(test)]
+impl<T: super::host::Host> TechnologyEffects for T {
+    fn add_technology(&mut self, player: i32) {
+        self.record(Trace::TechAdd, &[i64::from(player)]);
+    }
+    fn remove_technology(&mut self, player: i32) {
+        self.record(Trace::TechRemove, &[i64::from(player)]);
+    }
+    fn queue_technology_effect(&mut self) {
+        self.record(Trace::AddPending, &[]);
+    }
+    fn player_is_human(&mut self, player: i32) -> bool {
+        self.record(Trace::PlayerIsHuman, &[i64::from(player)]) != 0
+    }
+    fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool) {
+        self.record(Trace::AiToggle, &[i64::from(player), toggle as i64, i64::from(on)]);
+    }
+    fn set_ai_favorite(&mut self, player: i32, slot: Favorite, class: u32) {
+        self.record(Trace::AiFavorite, &[i64::from(player), slot as i64, i64::from(class)]);
+    }
+    fn store_ai_variable(&mut self, player: i32, write: EeScenarioAiWrite) {
+        self.record(
+            Trace::AiStore,
+            &[
+                i64::from(player),
+                i64::from(write.kind),
+                i64::from(write.field),
+                i64::from(write.long_value),
+                i64::from(write.float_value.to_bits()),
+            ],
+        );
+    }
+    fn queue_ai_effect(&mut self, player_choice: u32) {
+        self.record(Trace::AddPendingPlayer, &[i64::from(player_choice)]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scenario::{aivar, lists::ScenarioElementKind, store};
+
+    #[test]
+    fn epochs_and_wonders_use_separate_unlock_rules() {
+        use crate::tech::{store as tech, tree_objects as trees};
+        let id = tech::new_tree();
+        let tree = trees::tree_raw(Some(id));
+        trees::with_tree_mut(tree, |t| {
+            t.mEndEpoch = 1;
+            t.mEpochsBeforeWonders = 4;
+        });
+        let no_reset = |_, _, _| panic!("unexpected epoch range change");
+        assert!(!unlock_epoch(3, ADD_EPOCH_BOUND, || panic!("non-epoch read"), no_reset));
+        let mut reset = None;
+        assert!(unlock_epoch(3, 15, || tree, |handle, start, end| reset = Some((handle, start, end))));
+        assert_eq!(reset, Some((tree, 0, 3)));
+        assert!(unlock_epoch(1, 15, || tree, no_reset));
+        assert!(!unlock_epoch(300, 15, || panic!("non-epoch read"), no_reset));
+        allow_wonders(tree, &Default::default());
+        assert_eq!(trees::with_tree(tree, |t| t.mEpochsBeforeWonders), 4);
+        allow_wonders(tree, &crate::tech::nodes::EeTechNodeDataFields { mKind: 4, ..Default::default() });
+        assert_eq!(trees::with_tree(tree, |t| t.mEpochsBeforeWonders), 0);
+        tech::remove_tree(id);
+    }
+
+    #[test]
+    fn attack_time_uses_the_clock_without_borrowing_fields() {
+        let mut fields = EeCpFields::default();
+        let value = EeScenarioAiWrite {
+            kind: aivar::EE_SCENARIO_AI_KIND_LONG,
+            field: aivar::long::MAX_FLAME_THROWERS,
+            long_value: 12,
+            ..Default::default()
+        };
+        apply_ai_write(value, || panic!("unexpected clock"), |edit| edit(&mut fields));
+        assert_eq!(fields.mMaxFlameThrowers, 12);
+        let now = EeScenarioAiWrite {
+            kind: EE_SCENARIO_AI_KIND_CALL,
+            field: EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW,
+            ..Default::default()
+        };
+        let mut called = false;
+        apply_ai_write(now, || called = true, |_| panic!("unexpected fields borrow"));
+        assert!(called);
+    }
+
+    #[test]
+    fn toggles_and_favorites_update_only_the_chosen_setting() {
+        let mut f = EeCpFields::default();
+        let settings = [
+            AiToggle::Cheating,
+            AiToggle::Attack,
+            AiToggle::Defense,
+            AiToggle::Building,
+            AiToggle::Exploration,
+            AiToggle::IgnoreOthers,
+            AiToggle::Gathering,
+        ];
+        for toggle in settings {
+            update_toggle(&mut f, toggle, false);
+        }
+        for (i, toggle) in settings.into_iter().enumerate() {
+            update_toggle(&mut f, toggle, true);
+            let actual =
+                [f.mIsCheating, f.mCanAttack, f.mCanDefend, f.mCanBuild, f.mCanExplore, f.mIgnoreOthers, f.mCanGather];
+            assert_eq!(actual, std::array::from_fn(|j| i == j));
+            update_toggle(&mut f, toggle, false);
+        }
+        for (slot, class) in [(Favorite::Air, 8), (Favorite::Land, 12), (Favorite::Sea, 24)] {
+            update_favorite(&mut f, slot, class);
+        }
+        assert_eq!((f.mFavoriteAirType, f.mFavoriteLandType, f.mFavoriteSeaType), (8, 12, 24));
+    }
+
+    #[test]
+    fn deferred_ai_effect_overrides_only_its_own_player_choice() {
+        let manager = store::new_manager();
+        let source = store::new_element(ScenarioElementKind::Effects);
+        store::with_effect_mut(source, |e| {
+            e.mFields.mPlayer = 4;
+            e.mFields.mIntValue1 = 39;
+        });
+        store::with_mut(|s| queue_for_player(s, manager, Some(source), 7));
+        store::with_mut(|s| queue_for_player(s, manager, Some(source), 9));
+        store::with_manager_mut(manager, |m| m.fields.mB234 = true);
+        store::with_mut(|s| queue_for_player(s, manager, Some(source), 10));
+        assert_eq!(store::with_effect(source, |e| e.mFields.mPlayer), Some(4));
+        store::remove_element(source);
+        let pending = store::with_manager(manager, |m| m.lists.list(ScenarioElementKind::Pending).to_vec()).unwrap();
+        assert_eq!(pending.len(), 2);
+        for (id, choice) in pending.into_iter().zip([7, 9]) {
+            assert_eq!(store::with_effect(id, |e| (e.mFields.mPlayer, e.mFields.mIntValue1)), Some((choice, 39)));
+        }
+        store::remove_manager(manager);
+    }
+}

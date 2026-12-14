@@ -25,6 +25,18 @@ fn check() -> i64 { call(WorldOp::Stop) }"""
         self.assertEqual(counts["WorldOp references"], 1)
         self.assertEqual(counts["-> i64"], 1)
 
+    def test_retired_world_dispatch_includes_imports_and_private_definitions(self):
+        name = "ee_sim/src/scenario/host.rs"
+        code = """// WorldOp
+enum WorldOp { Sample }
+use crate::scenario::WorldOp as Request;
+#[cfg(test)]
+fn test_only() { check(WorldOp::Sample); }
+"""
+        self.assertEqual([(line, symbol) for _, _, line, symbol, *_ in sites([("ee_sim", name, code)])],
+                         [(2, "WorldOp"), (3, "WorldOp")])
+        self.assertIn("WorldOp variants", routing_counts([]))
+
     def test_literals_and_indirect_references(self):
         name = "ee_sim/src/scenario/host.rs"
         source = """// x.call(EE_SCENARIO_WORLD_COMMENT);

@@ -1,191 +1,206 @@
-//! Compose scenario reads and pending population writes. Object and
-//! condition evaluation can reenter the simulation, so preserve the
-//! order of field reads, updates and restoration.
+//! Resolve indexed scenario elements and text tokens. A token uses a saved
+//! element ID, not its position in a list. Release the store before evaluation.
 
-use crate::scenario::host::ScenarioRead;
+use super::{
+    lists::ScenarioElementKind as Kind,
+    store::{self, ScenarioStore},
+};
+use crate::ids::{ScenarioElementId, ScenarioManagerId};
+use crate::world::unit_arrays::VecMember;
 
-use crate::scenario::world_route::WorldOp;
+/// A text token names the first element with the requested saved ID.
+fn find(store: &ScenarioStore, manager: ScenarioManagerId, kind: Kind, number: i32) -> Option<ScenarioElementId> {
+    store
+        .manager(manager)?
+        .lists
+        .list(kind)
+        .iter()
+        .copied()
+        .find(|&id| store.element(id).is_some_and(|element| element.id() == number as u32))
+}
 
-/// `kSMConditionPlayerAttribute`
-const CONDITION_PLAYER_ATTRIBUTE: i64 = 2;
+fn first_unit_type(object: Option<ScenarioElementId>, resolve: impl FnOnce(u32) -> Option<i32>) -> i32 {
+    let id = object.and_then(|id| store::with_object(id, |o| o.mUnits.as_slice().first().copied())).flatten();
+    id.and_then(resolve).unwrap_or(-1)
+}
 
-/// The read `op` composed of the world channel's statements `w`, or `None` for the C++'s.
-pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i64> {
-    let x = w;
+fn token_object(
+    store: &ScenarioStore,
+    manager: ScenarioManagerId,
+    number: i32,
+    require_attribute: bool,
+) -> Option<ScenarioElementId> {
+    let id = find(store, manager, Kind::Objects, number)?;
+    if require_attribute && store.element(id)?.as_object()?.mFields.mHasAttributeCheck == 0 {
+        return None;
+    }
+    Some(id)
+}
 
+/// Evaluation can replace the object's units, so count only after it returns.
+fn token_count(id: Option<ScenarioElementId>, evaluate: impl FnOnce(ScenarioElementId) -> bool) -> Option<usize> {
+    let id = id?;
+    evaluate(id);
+    store::with_object(id, |o| o.mUnits.len())
+}
+
+fn token_value(store: &ScenarioStore, manager: ScenarioManagerId, number: i32) -> (u32, bool, u32) {
+    let id = find(store, manager, Kind::Objects, number).expect("live object");
+    let object = store.element(id).and_then(|e| e.as_object()).expect("live object");
+    (object.mFields.mAttribute, object.mFields.mIsAttributePercent, object.mUnits.as_slice()[0])
+}
+
+fn token_condition(store: &ScenarioStore, manager: ScenarioManagerId, number: i32, attribute: bool) -> Option<u32> {
+    const PLAYER_ATTRIBUTE: u32 = 2;
+    let id = find(store, manager, Kind::Conditions, number)?;
+    let condition = &store.element(id)?.as_condition()?.mFields;
+    (condition.mType == PLAYER_ATTRIBUTE).then_some(if attribute { condition.mAttribute } else { condition.mPlayer })
+}
+
+#[cfg(not(test))]
+pub(super) fn compose<G: super::entry::ScenarioGame>(op: super::host::ScenarioRead, difficulty: i32) -> Option<i64> {
+    use super::{entry, host::ScenarioRead, object_effects};
+    let manager = |world: &crate::World| entry::current_manager_in(world).expect("live manager");
     Some(match op {
-        ScenarioRead::Object(a) => {
-            let object = x(WorldOp::Object(a)) as u64;
-            if object == 0 {
-                -1
+        ScenarioRead::Object(index) => {
+            object_effects::evaluate_indexed(index as u32, entry::current_element, object_effects::evaluate::<G>)
+                .map_or(-1, i64::from)
+        }
+        ScenarioRead::ObjectFirstUnitType(index) => {
+            let id = entry::current_element(Kind::Objects, index as u32 as usize);
+            i64::from(first_unit_type(id, |id| {
+                let unit = entry::unit_by_id(i64::from(id));
+                if unit == 0 {
+                    return None;
+                }
+                Some(super::world_views::read_world(|w| {
+                    crate::world::UnitView::from_world_handle(w, unit)
+                        .and_then(|u| u.class_in(w))
+                        .map_or(0, |k| k.unit_type() as i32)
+                }))
+            }))
+        }
+        ScenarioRead::TokenObject(number, check) => {
+            let id = super::world_views::read_world(|w| token_object(w.scenario(), manager(w), number, check != 0));
+            token_count(id, object_effects::evaluate::<G>).map_or(-1, |n| n as i64)
+        }
+        ScenarioRead::TokenValue(number) => {
+            let (attribute, percent, id) =
+                super::world_views::read_world(|w| token_value(w.scenario(), manager(w), number));
+            let unit = entry::unit_by_id(i64::from(id));
+            if unit == 0 {
+                0
             } else {
-                x(WorldOp::ReadObjectEvaluate(object))
+                i64::from(super::unit_views::read_attribute(unit, attribute, percent))
             }
         }
-        ScenarioRead::ObjectFirstUnitType(a) => {
-            let object = x(WorldOp::Object(a)) as u64;
-            let id = x(WorldOp::ObjectFirstUnit(object));
-            let unit = if id < 0 { 0 } else { x(WorldOp::ReadUnit(id as u32)) as u64 };
-            if unit != 0 {
-                x(WorldOp::UnitType(unit))
-            } else {
-                -1
-            }
+        ScenarioRead::TokenCondition(number, field) => {
+            super::world_views::read_world(|w| token_condition(w.scenario(), manager(w), number, field != 0))
+                .map_or(-1, i64::from)
         }
-        ScenarioRead::TokenObject(a, b) => {
-            let object = x(WorldOp::FindObject(a)) as u64;
-            if object == 0 || (b != 0 && x(WorldOp::ObjectHasAttributeCheck(object)) == 0) {
-                return Some(-1);
-            }
-            x(WorldOp::ReadObjectEvaluate(object));
-            x(WorldOp::ObjectUnitCount(object))
-        }
-        ScenarioRead::TokenValue(a) => {
-            let object = x(WorldOp::FindObject(a)) as u64;
-            let attribute = x(WorldOp::ObjectAttribute(object));
-            let percent = x(WorldOp::ObjectAttributePercent(object));
-            let id = x(WorldOp::ObjectUnitAt(object, 0));
-            let unit = x(WorldOp::ReadUnit(id as u32)) as u64;
-            x(WorldOp::ObjectUnitAttribute(attribute as u32, percent != 0, unit))
-        }
-        ScenarioRead::TokenCondition(a, b) => {
-            let condition = x(WorldOp::FindCondition(a)) as u64;
-            if condition == 0 || x(WorldOp::ConditionType(condition)) != CONDITION_PLAYER_ATTRIBUTE {
-                return Some(-1);
-            }
-            let field = if b == 0 { WorldOp::ConditionPlayer } else { WorldOp::ConditionAttribute };
-            x(field(condition))
-        }
-        ScenarioRead::Condition(a) => {
-            let condition = x(WorldOp::Condition(a)) as u64;
-            if condition == 0 {
-                -1
-            } else {
-                x(WorldOp::ConditionEvaluate(condition))
-            }
-        }
+        ScenarioRead::Condition(index) => entry::current_element(Kind::Conditions, index as u32 as usize)
+            .map_or(-1, |id| i64::from(entry::ee_scenario_en_condition_evaluate::<G>(entry::elem_ptr(id), difficulty))),
         _ => return None,
     })
 }
 
-/// Queue a copy of the effect so a saved game replays the new population cap.
-pub fn pending_population(w: &mut dyn FnMut(WorldOp) -> i64, player: u32, amount: u32) {
-    let effect = w(WorldOp::EffectNew) as u64;
-    w(WorldOp::EffectCopy(effect));
-    let eid = crate::ids::ScenarioElementId::from_raw(effect).expect("live effect id");
-    crate::scenario::store::with_effect_mut(eid, |ef| {
-        let e = &mut ef.mFields;
-        e.mPlayer = player;
-        e.mPlayerAttributeMode = 0;
-        e.mPlayerAttributeAmount = amount;
-    });
-    w(WorldOp::EffectAdd(effect));
-    w(WorldOp::EffectFree(effect));
+/// Preserve the temporary allocation and queue-copy order, including when
+/// loading an old save suppresses the append. No callback runs in this borrow.
+pub(super) fn pending_population(
+    store: &mut ScenarioStore,
+    manager: ScenarioManagerId,
+    source: Option<ScenarioElementId>,
+    player: u32,
+    amount: u32,
+) {
+    let effect = store.new_element(Kind::Effects);
+    if let Some((dst, src)) = source.and_then(|id| store.get2_mut(effect, id)) {
+        dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
+    }
+    let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
+    fields.mPlayer = player;
+    fields.mPlayerAttributeMode = 0;
+    fields.mPlayerAttributeAmount = amount;
+    store.add_pending_copy(manager, Some(effect));
+    store.remove_element(effect);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::world_route::Trace;
-
-    /// A fake world: handles 200 (object), 500 (condition), 600 (unit); the
-    /// statements in order.
-    fn run(op: ScenarioRead, answer: &dyn Fn(Trace, &[i64; 6]) -> Option<i64>) -> (Option<i64>, Vec<(Trace, i64)>) {
-        let mut ops = Vec::new();
-        let r = {
-            let mut w = |request: WorldOp| -> i64 {
-                let (op, v) = request.trace();
-                ops.push((op, v[0]));
-                answer(op, &v).unwrap_or(match op {
-                    Trace::Object | Trace::FindObject => 200,
-                    Trace::Condition | Trace::FindCondition => 500,
-                    Trace::ReadUnit => 600,
-                    _ => 1,
-                })
-            };
-            compose(&mut w, op)
-        };
-        (r, ops)
-    }
-
-    fn none(_: Trace, _: &[i64; 6]) -> Option<i64> {
-        None
-    }
 
     #[test]
-    fn objects_and_conditions() {
-        assert_eq!(run(ScenarioRead::Object(2), &|op, _| (op == Trace::ReadObjectEvaluate).then_some(4)).0, Some(4));
-        assert_eq!(run(ScenarioRead::Object(2), &|op, _| (op == Trace::Object).then_some(0)).0, Some(-1));
-        assert_eq!(run(ScenarioRead::Condition(2), &|op, _| (op == Trace::Condition).then_some(0)).0, Some(-1));
-        assert_eq!(run(ScenarioRead::Difficulty, &none).0, None);
-    }
-
-    #[test]
-    fn first_unit_type() {
-        let (r, ops) = run(ScenarioRead::ObjectFirstUnitType(2), &|op, _| match op {
-            Trace::ObjectFirstUnit => Some(55),
-            Trace::UnitType => Some(17),
-            _ => None,
+    fn object_tokens_evaluate_by_saved_id_before_reading_units() {
+        let manager = store::new_manager();
+        let id = store::new_element(Kind::Objects);
+        store::with_manager_mut(manager, |m| m.lists.list_mut(Kind::Objects).push(id));
+        store::set_element_id(id, 42);
+        let lookup = |number, check| store::with(|s| token_object(s, manager, number, check));
+        assert_eq!(token_count(lookup(0, false), |_| unreachable!()), None);
+        assert_eq!(token_count(lookup(42, true), |_| unreachable!()), None);
+        assert_eq!(first_unit_type(None, |_| unreachable!()), -1);
+        assert_eq!(first_unit_type(Some(id), |_| unreachable!()), -1);
+        store::with_object_mut(id, |o| o.mFields.mHasAttributeCheck = 1);
+        let count = token_count(lookup(42, true), |object| {
+            assert_eq!(object, id);
+            store::with_object_mut(object, |o| {
+                o.mFields.mAttribute = 12;
+                o.mFields.mIsAttributePercent = true;
+                o.mUnits.push(0x8000_0055);
+                o.mUnits.push(9);
+            });
+            false
         });
-        assert_eq!(r, Some(17));
-        assert!(ops.contains(&(Trace::ReadUnit, 55)));
-        assert_eq!(ops[0], (Trace::Object, 2));
-        let empty = run(ScenarioRead::ObjectFirstUnitType(2), &|op, _| (op == Trace::ObjectFirstUnit).then_some(-1));
-        assert_eq!(empty.0, Some(-1));
-        assert!(!empty.1.iter().any(|&(op, _)| op == Trace::ReadUnit));
-    }
-
-    #[test]
-    fn tokens() {
-        let (r, ops) = run(ScenarioRead::TokenObject(5, 1), &|op, _| match op {
-            Trace::ObjectUnitCount => Some(3),
-            _ => None,
-        });
-        assert_eq!(r, Some(3));
-        assert!(ops.iter().any(|o| o.0 == Trace::ReadObjectEvaluate));
+        assert_eq!(count, Some(2));
+        assert_eq!(store::with(|s| token_value(s, manager, 42)), (12, true, 0x8000_0055));
         assert_eq!(
-            run(ScenarioRead::TokenObject(5, 1), &|op, _| (op == Trace::ObjectHasAttributeCheck).then_some(0)).0,
-            Some(-1)
+            first_unit_type(Some(id), |unit| {
+                assert_eq!(unit, 0x8000_0055);
+                Some(17)
+            }),
+            17
         );
-        let (r, ops) = run(ScenarioRead::TokenValue(5), &|op, v| match op {
-            Trace::ObjectAttribute => Some(12),
-            Trace::ObjectUnitAttribute => Some(v[0] * 10 + v[1] + v[2]),
-            _ => None,
-        });
-        assert_eq!(r, Some(120 + 1 + 600));
-        assert_eq!(ops.last().unwrap().0, Trace::ObjectUnitAttribute);
-        let cond = |op: Trace, _: &[i64; 6]| match op {
-            Trace::ConditionType => Some(CONDITION_PLAYER_ATTRIBUTE),
-            Trace::ConditionPlayer => Some(4),
-            Trace::ConditionAttribute => Some(9),
-            _ => None,
-        };
-        assert_eq!(run(ScenarioRead::TokenCondition(5, 0), &cond).0, Some(4));
-        assert_eq!(run(ScenarioRead::TokenCondition(5, 1), &cond).0, Some(9));
-        assert_eq!(run(ScenarioRead::TokenCondition(5, 1), &none).0, Some(-1));
+        assert_eq!(first_unit_type(Some(id), |_| None), -1);
+        store::remove_manager(manager);
+    }
+
+    #[test]
+    fn token_fields_require_a_player_attribute_condition() {
+        let mut store = ScenarioStore::new();
+        let manager = store.new_manager();
+        let id = store.new_element(Kind::Conditions);
+        store.manager_mut(manager).unwrap().lists.list_mut(Kind::Conditions).push(id);
+        *store.element_mut(id).unwrap().id_mut() = 5;
+        let condition = &mut store.element_mut(id).unwrap().as_condition_mut().unwrap().mFields;
+        condition.mType = 2;
+        condition.mPlayer = 4;
+        condition.mAttribute = 9;
+        assert_eq!(token_condition(&store, manager, 5, false), Some(4));
+        assert_eq!(token_condition(&store, manager, 5, true), Some(9));
+        assert_eq!(token_condition(&store, manager, 0, false), None);
+        store.element_mut(id).unwrap().as_condition_mut().unwrap().mFields.mType = 1;
+        assert_eq!(token_condition(&store, manager, 5, false), None);
     }
 
     #[test]
     fn pending_population_copies_the_effect() {
-        let eid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Effects);
-        crate::scenario::store::with_effect_mut(eid, |ef| ef.mFields.mPlayerAttributeMode = 3);
-        let ep = eid.to_raw() as i64;
-        let mut ops = Vec::new();
-        {
-            let mut w = |request: WorldOp| -> i64 {
-                let (op, v) = request.trace();
-                ops.push((op, v[0]));
-                match op {
-                    Trace::EffectNew => ep,
-                    _ => 0,
-                }
-            };
-            pending_population(&mut w, 2, 150);
-        }
-        let e = crate::scenario::store::with_effect(eid, |ef| ef.mFields).unwrap();
-        crate::scenario::store::remove_element(eid);
+        let mut store = ScenarioStore::new();
+        let manager = store.new_manager();
+        let source = store.new_element(Kind::Effects);
+        let effect = store.element_mut(source).unwrap().as_effect_mut().unwrap();
+        effect.mFields.mPlayerAttributeMode = 3;
+        effect.mObjects.push(49);
+        pending_population(&mut store, manager, Some(source), 2, 150);
+        let id = store.manager(manager).unwrap().lists.list(Kind::Pending)[0];
+        assert_ne!(id, source);
+        assert_eq!(store.element(source).unwrap().as_effect().unwrap().mFields.mPlayerAttributeMode, 3);
+        store.remove_element(source);
+        let queued = store.element(id).unwrap().as_effect().unwrap();
+        assert_eq!(queued.mObjects.as_slice(), [49]);
+        let e = &queued.mFields;
         assert_eq!((e.mPlayer, e.mPlayerAttributeMode, e.mPlayerAttributeAmount), (2, 0, 150));
-        let order: Vec<Trace> = ops.iter().map(|o| o.0).collect();
-        assert_eq!(order, vec![Trace::EffectNew, Trace::EffectCopy, Trace::EffectAdd, Trace::EffectFree]);
+        store.manager_mut(manager).unwrap().fields.mB234 = true;
+        pending_population(&mut store, manager, None, 3, 10);
+        assert_eq!(store.manager(manager).unwrap().lists.list(Kind::Pending).as_slice(), [id]);
     }
 }

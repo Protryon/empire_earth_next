@@ -1,49 +1,9 @@
 //! The world channel's view answers over the world views' fake objects (world/view_tests.rs' fixture).
 
 use crate::scenario::host::ScenarioRead;
-use crate::scenario::world_route::WorldOp;
-use std::ffi::c_void;
 
 use super::*;
 use crate::world::view_tests::{fixture, Fixture};
-
-/// The fixture's units by id; one effect record.
-struct Look<'f> {
-    f: &'f Fixture,
-    effect: EeScenarioEffectFields,
-}
-
-impl Lookups for Look<'_> {
-    fn unit(&self, id: i64) -> u64 {
-        match id as u32 {
-            0x0100_0001 => self.f.tree_addr as u64,
-            0x0100_0002 => self.f.soldier_addr as u64,
-            _ => 0,
-        }
-    }
-    fn effect(&self, _: *mut c_void) -> Option<EeScenarioEffectFields> {
-        Some(self.effect)
-    }
-    fn area(&self, _: u32) -> Option<crate::ids::ScenarioElementId> {
-        None
-    }
-    fn object(&self, _: u32) -> Option<crate::ids::ScenarioElementId> {
-        None
-    }
-    fn trigger(&self, _: u32) -> Option<crate::ids::ScenarioElementId> {
-        None
-    }
-    fn change_unit(&self, _: u32, _: bool, _: u64, _: i32, _: u32, _: bool, _: i32) {}
-}
-
-/// `answer(op, a)` over the fixture, on a context whose unit is `unit`.
-fn ask(f: &Fixture, unit: usize, op: WorldOp) -> Option<i64> {
-    let look =
-        Look { f, effect: EeScenarioEffectFields { mTechnology: -3, mTaskArea: 0xffff_fff0, ..Default::default() } };
-    let mut ctx = crate::scenario::entry::EeScenarioHostContext { unit: unit as *mut c_void, ..Default::default() };
-    let mut target = crate::scenario::host::ScenarioHostTarget::Host(&mut ctx);
-    answer_from(Some(WorldView::fixture(&f.world)), op, &mut target, &look)
-}
 
 const SOLDIER: i64 = 0x0100_0002;
 const TREE: i64 = 0x0100_0001;
@@ -63,7 +23,7 @@ impl ArenaContainerGuard {
 
 #[test]
 fn favorite_units_require_movement_and_air_and_sea_require_attack() {
-    use crate::scenario::world_route::Favorite::*;
+    use crate::scenario::effect_types::Favorite::*;
     let mut fields = crate::world::unit_class_fields::EeUnitsUnitClassFields {
         mMaxVelocity: 1.,
         mCategory: 6,
@@ -130,11 +90,13 @@ fn a_unit_s_values_by_id() {
 fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     let mut f = fixture();
     let _container = ArenaContainerGuard::install(&mut f);
-    let x = |op| ask(&f, 0, op);
-    assert_eq!(x(WorldOp::ContainerNull(SOLDIER as u32)), Some(0));
-
-    assert_eq!(x(WorldOp::Category(SOLDIER as u32)), Some(6));
-    assert_eq!(x(WorldOp::GoalKind(SOLDIER as u32)), Some(11));
+    with_read(|t| {
+        let unit = UnitView::of(t, f.soldier_addr as u64).unwrap();
+        let complex = unit.complex_unit().unwrap();
+        assert!(complex.container_id().is_some());
+        assert_eq!(unit.class().unwrap().category(), 6);
+        assert_eq!(complex.goal().unwrap().0, 11);
+    });
     let transform = unit_transform(f.soldier_addr as u64).unwrap();
     assert_eq!(transform.m[1][3], 20.0);
     assert_eq!(transform.m[2][3], 30.0);
@@ -147,32 +109,29 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     assert_eq!(placement_point(0, 0, 2.5, water.terrain_type() as i32).z, 0.);
     assert_eq!(placement_point(3, 4, 2.5, 0), ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 });
     assert_eq!(map.tile(1, 1).unwrap().height(), 1.0);
-    assert_eq!(x(WorldOp::EffectTech), Some(-3));
-    assert_eq!(x(WorldOp::EffectTaskArea), Some(0xffff_fff0));
-    assert_eq!(x(WorldOp::PlayerIsCurrent(1)), Some(1));
-    assert_eq!(x(WorldOp::PlayerIsCurrent(0)), Some(0));
-    use crate::scenario::world_route::Favorite;
+    assert_eq!(WorldView::fixture(&f.world).current_player_index(), 1);
+    use crate::scenario::effect_types::Favorite;
     for slot in [Favorite::Air, Favorite::Land, Favorite::Sea] {
         assert!(!can_favor(slot, -1));
         assert!(!can_favor(slot, 1));
     }
-    // a statement on C++ objects stays the C++ host's
-    assert_eq!(x(WorldOp::Detach(SOLDIER as u32)), None);
 }
 
 #[test]
 fn the_class_attribute_reads_on_handles_and_the_world_s() {
     let f = fixture();
-    let k = |op| ask(&f, 0, op);
-    assert_eq!(k(WorldOp::Player(1)), Some(f.player_addr as i64));
-    assert_eq!(k(WorldOp::PlayerId(f.player_addr as u64)), Some(1));
-    assert_eq!(k(WorldOp::AttributeFirstUnit(f.player_addr as u64)), Some(f.tree_addr as i64));
-    assert_eq!(k(WorldOp::AttributeNextUnit(f.tree_addr as u64)), Some(f.soldier_addr as i64));
-    assert_eq!(k(WorldOp::UnitClass(f.soldier_addr as u64)), Some(f.class_addr as i64));
-    assert_eq!(k(WorldOp::AttributeUnitComplex(f.tree_addr as u64)), Some(0));
-    assert_eq!(k(WorldOp::CurrentPlayer), Some(1));
-    assert_eq!(k(WorldOp::MapSize), Some(2));
-    assert_eq!(k(WorldOp::UnitId(f.soldier_addr as u64)), Some(SOLDIER));
+    let world = WorldView::fixture(&f.world);
+    let owner = world.player(1).unwrap();
+    assert_eq!(owner.handle(), f.player_addr as u64);
+    assert_eq!(owner.id(), 1);
+    let tree = owner.first_unit().unwrap();
+    assert_eq!(tree.handle(), f.tree_addr as u64);
+    assert_eq!(tree.complex_unit_handle(), 0);
+    let soldier = tree.next().unwrap();
+    assert_eq!(soldier.handle(), f.soldier_addr as u64);
+    assert_eq!(soldier.class().unwrap().handle(), f.class_addr as u64);
+    assert_eq!(soldier.id() as i64, SOLDIER);
+    assert_eq!(world.map().unwrap().size(), 2);
 }
 
 #[test]
@@ -184,14 +143,6 @@ fn the_unit_change_reads_the_context_s_unit() {
     assert_eq!((u.hp, u.max_hp), (90, 150));
     assert_eq!(u.power.1, -2);
     assert!(!u.resource);
-}
-
-#[test]
-fn the_camera_statements_of_effects() {
-    use ScenarioCameraCommand as Cmd;
-    assert!(matches!(effect_camera_op(WorldOp::CameraMode), Some(Cmd::SetMode(3))));
-    assert!(matches!(effect_camera_op(WorldOp::CameraSetZoom(0.75)), Some(Cmd::SetZoom(0.75))));
-    assert!(effect_camera_op(WorldOp::Detach(0)).is_none());
 }
 
 #[test]
@@ -277,11 +228,12 @@ fn the_events_rounds_and_host_reads_from_the_views() {
 fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answered() {
     let f = fixture();
     let soldier = f.soldier_addr as i64;
-    assert_eq!(ask(&f, 0, WorldOp::PartLocked(soldier as u64)), Some(0));
+    let locked = || with_read(|t| UnitView::of(t, soldier as u64).unwrap().complex_fields().mIsLocked);
+    assert!(!locked());
     crate::scenario::world_views::write_world(|w| {
         w.units_mut().get_mut(f.soldier_id).unwrap().complex.mIsLocked = true;
     });
-    assert_eq!(ask(&f, 0, WorldOp::PartLocked(soldier as u64)), Some(1));
+    assert!(locked());
     // Detached effects remain usable by their owners but cease to be scenario rows.
     let shared = crate::world::game_hooks::shared();
     let records = &shared.graphic_effects;

@@ -103,7 +103,6 @@ pub use game::*;
 #[cfg(not(test))]
 pub mod game {
     use crate::scenario::host::ScenarioRead;
-    use crate::scenario::world_route::WorldOp;
     use std::ffi::c_void;
 
     use super::*;
@@ -111,7 +110,6 @@ pub mod game {
     use crate::scenario::area_fields::EeScenarioAreaFields;
     use crate::scenario::area_fields::{self, EeScenarioAreaRect};
     use crate::scenario::elements::{self, EESMArea, EESMObject};
-    use crate::scenario::fields::EeScenarioEffectFields;
     use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists::{self, LiveLists};
     use crate::scenario::round::EeScenarioRoundHost;
@@ -155,17 +153,34 @@ pub mod game {
 
     /// The manager ID belongs to the currently registered world. Do not cache it across callbacks.
     pub fn current_manager() -> Option<crate::ids::ScenarioManagerId> {
-        v::with_read(|t| {
-            crate::ids::ScenarioManagerId::from_raw(
-                crate::world::view::WorldView::global(t)?.fields().get().mScenarioManager as usize as u64,
-            )
+        v::with_read(|token| {
+            let view = crate::world::WorldView::global(token)?;
+            crate::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
         })
     }
+    /// Read the manager alongside its store without re-entering global World access.
+    pub(crate) fn current_manager_in(world: &crate::World) -> Option<crate::ids::ScenarioManagerId> {
+        let view = crate::world::view::WorldView::from_world(world)?;
+        crate::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
+    }
+    /// Resolve the active manager in the same borrow as its queued changes.
+    /// Finish all game callbacks before entering this scope.
+    pub(crate) fn edit_current_scenario(edit: impl FnOnce(&mut store::ScenarioStore, crate::ids::ScenarioManagerId)) {
+        v::write_world(|world| {
+            if let Some(manager) = current_manager_in(world) {
+                edit(world.scenario_mut(), manager);
+            }
+        });
+    }
+
     pub(crate) fn current_element(
         kind: lists::ScenarioElementKind,
         index: usize,
     ) -> Option<crate::ids::ScenarioElementId> {
-        store::with_manager(current_manager()?, |m| m.lists.list(kind).get(index).copied()).flatten()
+        v::read_world(|world| {
+            let manager = world.scenario().manager(current_manager_in(world)?)?;
+            manager.lists.list(kind).get(index).copied()
+        })
     }
     fn unit_id(unit: *mut c_void) -> i32 {
         if unit.is_null() {
@@ -176,10 +191,10 @@ pub mod game {
     fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
     }
-    fn opt_elem_id(p: *mut c_void) -> Option<crate::ids::ScenarioElementId> {
+    pub(crate) fn opt_elem_id(p: *mut c_void) -> Option<crate::ids::ScenarioElementId> {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64)
     }
-    fn elem_ptr(id: crate::ids::ScenarioElementId) -> *mut c_void {
+    pub(crate) fn elem_ptr(id: crate::ids::ScenarioElementId) -> *mut c_void {
         core::ptr::with_exposed_provenance_mut(id.to_raw() as usize)
     }
     fn mgr_id(m: *mut c_void) -> crate::ids::ScenarioManagerId {
@@ -205,151 +220,6 @@ pub mod game {
     }
     fn version(major: u32, minor: u32) -> EeScenarioCapVersion {
         ((major as u64 as i64) << 32) | (minor as u32 as i64)
-    }
-
-    /// Resolve a scenario request before handing remaining effects to the game.
-    pub(crate) fn world<G: ScenarioGame>(ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>, op: WorldOp) -> i64 {
-        {
-            if let Some(v) = crate::scenario::tech_native::world(op, &mut || world::<G>(ctx, WorldOp::EffectTech)) {
-                return v;
-            }
-            {
-                match op {
-                    WorldOp::MsgNew => return crate::scenario::store::new_message().to_raw() as i64,
-                    WorldOp::MsgFree(id) => {
-                        crate::scenario::store::remove_message(id);
-                        return 0;
-                    }
-                    _ => {}
-                }
-            }
-            {
-                use crate::ids::ScenarioElementId;
-                match op {
-                    WorldOp::EffectNew => {
-                        return crate::scenario::store::new_element(lists::ScenarioElementKind::Effects).to_raw() as i64
-                    }
-                    WorldOp::EffectFree(arg0) => {
-                        if let Some(id) = ScenarioElementId::from_raw(arg0) {
-                            crate::scenario::store::remove_element(id);
-                        }
-                        return 0;
-                    }
-                    WorldOp::EffectCopy(arg0) => {
-                        let src_p = ctx.host().effect;
-                        if let (Some(to), Some(from)) = (ScenarioElementId::from_raw(arg0), opt_elem_id(src_p)) {
-                            crate::scenario::store::with_two_elements(to, from, |dst, src| {
-                                dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
-                            });
-                        }
-                        return 0;
-                    }
-                    _ => {}
-                }
-            }
-            {
-                let obj_ptr = |obj: u64| core::ptr::with_exposed_provenance_mut(obj as usize);
-                match op {
-                    WorldOp::ObjectFirstUnit(arg0) => {
-                        return opt_elem_id(obj_ptr(arg0))
-                            .and_then(|id| {
-                                crate::scenario::store::with_object(id, |o| o.mUnits.as_slice().first().copied())
-                            })
-                            .flatten()
-                            .map_or(-1, i64::from);
-                    }
-                    WorldOp::ObjectUnitCount(arg0) => return with_object(obj_ptr(arg0), |o| o.mUnits.len() as i64),
-                    WorldOp::ObjectUnitAt(arg0, arg1) => {
-                        return with_object(obj_ptr(arg0), |o| o.mUnits.as_slice()[arg1] as i64)
-                    }
-                    WorldOp::ObjectAttribute(arg0) => {
-                        return with_object(obj_ptr(arg0), |o| o.mFields.mAttribute as i64)
-                    }
-                    WorldOp::ObjectAttributePercent(arg0) => {
-                        return with_object(obj_ptr(arg0), |o| o.mFields.mIsAttributePercent as i64)
-                    }
-                    _ => {}
-                }
-                let at = |list: lists::ScenarioElementKind, index: i32| {
-                    current_element(list, index as u32 as usize).map_or(0, |id| id.to_raw() as i64)
-                };
-                match op {
-                    WorldOp::Object(arg0) => return at(lists::ScenarioElementKind::Objects, arg0),
-                    WorldOp::Condition(arg0) => return at(lists::ScenarioElementKind::Conditions, arg0),
-                    WorldOp::ReadObjectEvaluate(arg0) => {
-                        return ee_scenario_en_object_evaluate::<G>(
-                            core::ptr::with_exposed_provenance_mut(arg0 as usize),
-                            false,
-                        ) as i64
-                    }
-                    WorldOp::ConditionEvaluate(arg0) => {
-                        return ee_scenario_en_condition_evaluate::<G>(
-                            core::ptr::with_exposed_provenance_mut(arg0 as usize),
-                            ctx.host().difficulty,
-                        ) as i64
-                    }
-                    WorldOp::ObjectUnitAttribute(attribute, percent, unit) => {
-                        return ee_scenario_en_unit_attribute(
-                            attribute,
-                            percent,
-                            core::ptr::with_exposed_provenance_mut(unit as usize),
-                        ) as i64
-                    }
-                    _ => {}
-                }
-            }
-            if let Some(value) = crate::scenario::world_views::answer(ctx, op, &Look::<G>(std::marker::PhantomData)) {
-                return value;
-            }
-            if let Some(value) = crate::scenario::host_native::world::<G>(ctx, op, &unit_by_id) {
-                return value;
-            }
-            if matches!(op, WorldOp::ExpandMessage) {
-                expand_message::<G>(ctx.run_mut().expect("effect run"));
-                return 0;
-            }
-            crate::scenario::effect_bindings::apply::<G>(ctx, op, current_manager)
-        }
-    }
-
-    /// The world views' lookups through the C++ host: `gWorld.GetUnit(id)`, an effect's record.
-    struct Look<G>(std::marker::PhantomData<G>);
-    impl<G: ScenarioGame> crate::scenario::world_views::Lookups for Look<G> {
-        fn unit(&self, id: i64) -> u64 {
-            unit_by_id(id)
-        }
-        fn effect(&self, effect: *mut c_void) -> Option<EeScenarioEffectFields> {
-            opt_elem_id(effect).and_then(|id| crate::scenario::store::with_effect(id, |e| e.mFields))
-        }
-        fn area(&self, index: u32) -> Option<crate::ids::ScenarioElementId> {
-            current_element(lists::ScenarioElementKind::Areas, index as usize)
-        }
-        fn object(&self, index: u32) -> Option<crate::ids::ScenarioElementId> {
-            current_element(lists::ScenarioElementKind::Objects, index as usize)
-        }
-        fn trigger(&self, index: u32) -> Option<crate::ids::ScenarioElementId> {
-            current_element(lists::ScenarioElementKind::Triggers, index as usize)
-        }
-        fn change_unit(
-            &self,
-            attribute: u32,
-            percent: bool,
-            unit: u64,
-            minimum: i32,
-            maximum: u32,
-            random: bool,
-            mode: i32,
-        ) {
-            ee_scenario_en_change_unit::<G>(
-                attribute,
-                percent,
-                core::ptr::with_exposed_provenance_mut(unit as usize),
-                minimum,
-                maximum,
-                random,
-                mode,
-            );
-        }
     }
 
     pub(crate) fn area_center<G: ScenarioGame>(index: u32) -> (i32, i32) {
@@ -731,7 +601,7 @@ pub mod game {
 
     // --------------------------------------------------------------------------------------- the condition
     /// `EESMCondition::Evaluate` (with the SMCE record).
-    fn ee_scenario_en_condition_evaluate<G: ScenarioGame>(c: *mut c_void, difficulty: i32) -> bool {
+    pub(crate) fn ee_scenario_en_condition_evaluate<G: ScenarioGame>(c: *mut c_void, difficulty: i32) -> bool {
         let mut run = || {
             let mut ctx = EeScenarioHostContext { condition: c, difficulty, ..Default::default() };
             let mut h = host::<G>(&mut ctx);
@@ -961,10 +831,9 @@ pub mod game {
     /// `EESMEffect::CreateUnits`: on its own effect run, the effect's object (none: nothing); create.rs's units, which
     /// become the object's units when it made any.
     pub fn ee_scenario_en_effect_create_units<G: ScenarioGame>(e: *mut c_void) {
-        use crate::scenario::world_views::Lookups;
         with_run::<G>(e, |h| {
             let index = crate::scenario::store::with_effect(elem_id(e), |ef| ef.mFields.mObject).expect("live effect");
-            let Some(object) = Look::<G>(std::marker::PhantomData).object(index) else {
+            let Some(object) = current_element(lists::ScenarioElementKind::Objects, index as usize) else {
                 return;
             };
             h.ctx.host_mut().object = core::ptr::with_exposed_provenance_mut(object.to_raw() as usize);
@@ -979,7 +848,7 @@ pub mod game {
     }
 
     /// Snapshot the source before expanding tokens, since expansion can call back into the scenario store.
-    fn expand_message<G: ScenarioGame>(run: &mut crate::scenario::run_state::EeScenarioRun) {
+    pub(crate) fn expand_message<G: ScenarioGame>(run: &mut crate::scenario::run_state::EeScenarioRun) {
         let effect = run.ctx.effect;
         let Some(kept) =
             opt_elem_id(effect).and_then(|id| crate::scenario::store::with_effect(id, |e| e.mMessage.bytes_vec()))
@@ -1241,18 +1110,21 @@ pub mod game {
     /// The scenario manager's areas as the continent manager's `BuildRegions` reads them (`EEAIContinentManager`:
     /// for each area, [`area_fields::region_input`]), with their ids; empty without a manager.
     pub fn region_inputs() -> (Vec<crate::astar::manager::EeScenarioArea>, Vec<i32>) {
-        let Some(mid) = current_manager() else {
-            return Default::default();
-        };
-        let areas =
-            store::with_manager(mid, |m| m.lists.list(lists::ScenarioElementKind::Areas).to_vec()).unwrap_or_default();
-        areas
-            .into_iter()
-            .map(|area| {
-                let fields = store::with_area(area, |a| a.mFields);
-                area_fields::region_input(fields.as_ref())
-            })
-            .unzip()
+        v::read_world(|world| {
+            let store = world.scenario();
+            let Some(manager) = current_manager_in(world).and_then(|id| store.manager(id)) else {
+                return Default::default();
+            };
+            manager
+                .lists
+                .list(lists::ScenarioElementKind::Areas)
+                .iter()
+                .map(|&area| {
+                    let fields = store.element(area).and_then(|element| element.as_area()).map(|a| &a.mFields);
+                    area_fields::region_input(fields)
+                })
+                .unzip()
+        })
     }
 }
 

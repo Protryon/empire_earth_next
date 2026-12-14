@@ -4,39 +4,60 @@
 // c_long/c_ulong are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+#[cfg(not(test))]
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::placement::TileQuery;
-use crate::scenario::world_route::WorldOp;
 
 /// `kTerrainDeepWater`, `kTerrainShallowWater`.
 pub(crate) const TERRAIN_DEEP_WATER: i64 = 1;
 pub(crate) const TERRAIN_SHALLOW_WATER: i64 = 10;
 
-/// The read `op` composed of the world channel's statements `w`, or `None` for the C++'s.
-pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i64> {
-    let x = w;
+/// Selection uses the complex unit in an active group but the original
+/// unit for the viewed-unit comparison.
+fn selected_by(world: &crate::World, player: u64, unit: u64) -> bool {
+    let Some(p) = world.player_by_handle(player) else {
+        return false;
+    };
+    let complex = world
+        .unit_id_of_handle(unit)
+        .and_then(|id| world.units().get(id))
+        .map_or(0, |u| world.units().handle_of_opt(u.unit.mComplexUnit));
+    world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).is_some_and(|group| group.units.contains(&complex))
+        || p.objects.mViewedUnit.raw() as u64 == unit
+}
 
+fn dry_tile(terrain: Option<i32>) -> bool {
+    terrain.is_some_and(|t| !matches!(i64::from(t), TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER))
+}
+
+fn area_contains_unit(
+    area: Option<crate::ids::ScenarioElementId>,
+    test: impl FnOnce(crate::ids::ScenarioElementId) -> bool,
+) -> i64 {
+    area.map_or(-1, |id| i64::from(test(id)))
+}
+
+#[cfg(not(test))]
+pub(super) fn compose<G: super::entry::ScenarioGame>(op: ScenarioRead) -> Option<i64> {
+    use super::{entry, lists::ScenarioElementKind, world_views};
     Some(match op {
-        ScenarioRead::UnitSelectedBy(a, b) => {
-            let player = x(WorldOp::PlayerSlot(a)) as u64;
-            let unit = x(WorldOp::ObjectUnit(b as u32)) as u64;
-            (x(WorldOp::GroupContains(player, unit)) != 0 || x(WorldOp::ViewedUnit(player, unit)) != 0) as i64
+        ScenarioRead::UnitSelectedBy(slot, unit) => {
+            let player = world_views::player_handle(i64::from(slot)).unwrap_or_default();
+            let handle = entry::unit_by_id(i64::from(unit));
+            i64::from(world_views::read_world(|w| selected_by(w, player, handle)))
         }
-        ScenarioRead::AreaContainsUnit(a, b) => {
-            let area = x(WorldOp::Area(a)) as u64;
-            if area == 0 {
-                -1
-            } else {
-                let unit = x(WorldOp::ObjectUnit(b as u32)) as u64;
-                x(WorldOp::AreaContainsUnit(area, unit))
-            }
+        ScenarioRead::AreaContainsUnit(index, unit) => {
+            let area = entry::current_element(ScenarioElementKind::Areas, index as u32 as usize);
+            area_contains_unit(area, |id| {
+                let handle = entry::unit_by_id(i64::from(unit));
+                entry::ee_scenario_en_area_contains_unit::<G>(
+                    entry::elem_ptr(id),
+                    core::ptr::with_exposed_provenance_mut(handle as usize),
+                )
+            })
         }
-        ScenarioRead::MapTileDry(a, b) => {
-            let tile = x(WorldOp::Tile(a, b)) as u64;
-            (tile != 0 && {
-                let t = x(WorldOp::TileTerrain(tile));
-                t != TERRAIN_DEEP_WATER && t != TERRAIN_SHALLOW_WATER
-            }) as i64
+        ScenarioRead::MapTileDry(x, y) => {
+            i64::from(dry_tile(world_views::read_tile(x, y, crate::world::Tile::terrain_type)))
         }
         _ => return None,
     })
@@ -107,7 +128,6 @@ pub fn ee_scenario_tiles_hash(tiles: &[(i32, i32)]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::world_route::Trace;
 
     #[test]
     fn tile_queries_keep_geometry_order_without_sharing_a_scratch_list() {
@@ -134,58 +154,34 @@ mod tests {
         assert_eq!(h, want);
     }
 
-    /// Units 1.. are handles 100 + id; player slot a is 50 + a.
-    fn run(
-        op: ScenarioRead,
-        answer: &dyn Fn(Trace, &[i64; 6]) -> Option<i64>,
-    ) -> (Option<i64>, Vec<(Trace, [i64; 6])>) {
-        let mut ops = Vec::new();
-        let r = {
-            let mut w = |request: WorldOp| -> i64 {
-                let (op, v) = request.trace();
-                ops.push((op, v));
-                answer(op, &v).unwrap_or(match op {
-                    Trace::ObjectUnit => 100 + v[0],
-                    Trace::PlayerSlot => 50 + v[0],
-                    _ => 0,
-                })
-            };
-            compose(&mut w, op)
-        };
-        (r, ops)
-    }
-
-    fn none(_: Trace, _: &[i64; 6]) -> Option<i64> {
-        None
+    #[test]
+    fn selection_checks_the_active_group_and_viewed_unit() {
+        use crate::world::group::Group;
+        let f = crate::world::view_tests::fixture();
+        let player = f.player_addr as u64;
+        let unit = f.soldier_addr as u64;
+        super::super::world_views::write_world(|world| {
+            assert!(!selected_by(world, player, unit));
+            assert!(selected_by(world, player, 0x55));
+            let id = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
+            world.player_by_handle_mut(player).unwrap().objects.mActiveGroup =
+                crate::units::player_objects::SelectedGroupHandle::from_raw(id.to_raw() as usize);
+            assert!(selected_by(world, player, unit));
+            world.groups_mut().remove(id);
+            assert!(!selected_by(world, player, unit));
+        });
     }
 
     #[test]
-    fn selection_area_and_tiles() {
-        assert_eq!(run(ScenarioRead::UnitSelectedBy(2, 7), &none).0, Some(0));
-        let viewed = |op: Trace, v: &[i64; 6]| (op == Trace::ViewedUnit).then_some((v[1] == 107) as i64);
-        assert_eq!(run(ScenarioRead::UnitSelectedBy(2, 7), &viewed).0, Some(1));
-        let (r, ops) = run(ScenarioRead::UnitSelectedBy(2, 7), &|op, _| (op == Trace::GroupContains).then_some(1));
-        assert_eq!(r, Some(1));
-        assert!(!ops.iter().any(|o| o.0 == Trace::ViewedUnit));
-        assert_eq!(run(ScenarioRead::AreaContainsUnit(2, 7), &none).0, Some(-1));
-        let (r, ops) = run(ScenarioRead::AreaContainsUnit(2, 7), &|op, _| match op {
-            Trace::Area => Some(9),
-            Trace::AreaContainsUnit => Some(1),
-            _ => None,
-        });
-        assert_eq!(r, Some(1));
-        assert_eq!(ops.last().unwrap().1[..2], [9, 107]);
-        let dry = |t: i64| {
-            move |op: Trace, _: &[i64; 6]| match op {
-                Trace::Tile => Some(1),
-                Trace::TileTerrain => Some(t),
-                _ => None,
-            }
-        };
-        assert_eq!(run(ScenarioRead::MapTileDry(1, 1), &dry(4)).0, Some(1));
-        assert_eq!(run(ScenarioRead::MapTileDry(1, 1), &dry(TERRAIN_DEEP_WATER)).0, Some(0));
-        assert_eq!(run(ScenarioRead::MapTileDry(1, 1), &dry(TERRAIN_SHALLOW_WATER)).0, Some(0));
-        assert_eq!(run(ScenarioRead::MapTileDry(1, 1), &none).0, Some(0));
+    fn missing_area_and_water_tiles_are_distinct() {
+        let area = crate::ids::ScenarioElementId::from_parts(42, 3);
+        assert_eq!(area_contains_unit(None, |_| unreachable!()), -1);
+        assert_eq!(area_contains_unit(Some(area), |id| id == area), 1);
+        assert_eq!(area_contains_unit(Some(area), |_| false), 0);
+        assert!(dry_tile(Some(4)));
+        assert!(!dry_tile(Some(TERRAIN_DEEP_WATER as i32)));
+        assert!(!dry_tile(Some(TERRAIN_SHALLOW_WATER as i32)));
+        assert!(!dry_tile(None));
     }
 
     #[test]
@@ -194,6 +190,5 @@ mod tests {
         assert!(!chat_contains(b"missing".to_vec(), b"word".to_vec()));
         assert!(chat_contains(Vec::new(), b"word".to_vec()));
         assert!(!chat_contains(Vec::new(), Vec::new()));
-        assert_eq!(run(ScenarioRead::Difficulty, &none).0, None);
     }
 }
