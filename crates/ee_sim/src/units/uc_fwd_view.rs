@@ -46,7 +46,6 @@ use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_produce::game::ee_units_uc_produce;
 use crate::units::uck_dispatch::game::run_dispatch;
 use crate::units::uck_kinds::game::ee_units_uck_call;
-use crate::units::ucp_people::game::ee_units_ucp_call;
 
 fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -150,7 +149,8 @@ pub(crate) fn fwd_view(
                 done(ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE_EFFECTS, k, u, 0, 0, 0, 0.0))
             }
             (_, EE_UNITS_UC_UPDATE_RESOURCES_ROTTING) | (Kind::Ground, EE_UNITS_UCG_RESOURCES_ROTTING) => {
-                done(ee_units_ucp_call(EE_UNITS_UCP_DO_RESOURCES_ROTTING, n, u, 0, 0))
+                crate::units::ucp_people::game::resources_rotting(unit);
+                0
             }
             (_, EE_UNITS_UC_SET_OWNER) => done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, o, u, 0, 0, 0.0, 0.0, 0.0)),
             (_, EE_UNITS_UC_START_ACTION) => done(ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, o, long(b), 0, 0)),
@@ -250,7 +250,8 @@ pub(crate) fn fwd_view(
                 done(ee_units_cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, o, unit as i64, 0, 0))
             }
             (Kind::Buildings, EE_UNITS_UCB_UPDATE_HEAL_SEARCH) => {
-                done(ee_units_ucp_call(EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER, n, u, 0, 0))
+                crate::units::ucp_people::game::heal_search(unit);
+                0
             }
             (Kind::Buildings, EE_UNITS_UCB_REGENERATE_POWER) => {
                 ee_units_st_power(class, unit);
@@ -260,7 +261,8 @@ pub(crate) fn fwd_view(
                 done(ee_units_cu_body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, u, 0, 0, 0))
             }
             (Kind::Buildings, EE_UNITS_UCB_HIDE_CONVERSION) => {
-                done(ee_units_ucp_call(EE_UNITS_UCP_DO_HIDE_CONVERSION, k, u, 0, 0))
+                crate::units::ucp_people::game::hide_effects(class, unit);
+                0
             }
             (Kind::Buildings, EE_UNITS_UCB_CAN_GATHER) => {
                 // SAFETY: the resource the body handed over

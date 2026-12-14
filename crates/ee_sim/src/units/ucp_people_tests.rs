@@ -139,8 +139,15 @@ fn area_conversion_walks_the_seen_units_backwards() {
         .answer(EE_UNITS_UCP_TILE_SEEN, 1);
     convert_target(&mut h, 1, 2, 7, convert);
     // the can-convert decision ran for each (the second listed first); none converts with no faith
-    assert_eq!(h.count(EE_UNITS_UCP_CAN_CONVERT_CAPTURE), 2);
+    assert_eq!(h.conversion_records.len(), 2);
     assert_eq!(h.args(EE_UNITS_UC_COMPLEX_OF)[0].0, 12);
+}
+
+impl ConversionHost for Mock {
+    fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn {
+        assert_eq!(priest, 2);
+        EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() }
+    }
 }
 
 #[test]
@@ -148,14 +155,21 @@ fn can_convert_records_its_decision() {
     let mut h = Mock::default();
     let (result, _) = can_convert(&mut h, 2, 7);
     assert!(!result);
-    assert!(h.has(EE_UNITS_UCP_CAN_CONVERT_CAPTURE));
-    // the damage is read only for a valid ammunition column
-    let reads: Vec<i64> = h.args(EE_UNITS_UCP_CAN_CONVERT_READ).iter().map(|e| e.1).collect();
-    assert!(reads.contains(&EE_UNITS_UCP_CC_DAMAGE));
-    let mut h = Mock::default().answer(EE_UNITS_UCP_CAN_CONVERT_READ, -1);
-    can_convert(&mut h, 2, 7);
-    let reads: Vec<i64> = h.args(EE_UNITS_UCP_CAN_CONVERT_READ).iter().map(|e| e.1).collect();
-    assert!(!reads.contains(&EE_UNITS_UCP_CC_DAMAGE));
+    let [(input, output)] = h.conversion_records.as_slice() else { panic!("expected a single CBCN record") };
+    assert_eq!(input.target_hit_points, 7);
+    assert_eq!(*output, decide_can_convert(input));
+}
+
+#[test]
+fn missing_ammo_skips_the_damage_table() {
+    assert_eq!(conversion_damage(-1, |_| panic!("invalid column")), 0.);
+    assert_eq!(
+        conversion_damage(0, |ammo| {
+            assert_eq!(ammo, 0);
+            1.25
+        }),
+        1.25
+    );
 }
 
 #[test]
