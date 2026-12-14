@@ -21,7 +21,6 @@ use crate::units::uc_rest::{
 };
 use crate::units::uc_view::Ctx;
 use crate::units::ucs_impact::EE_UNITS_UCS_GROUND_POINT;
-use crate::units::ucx_transports::EE_UNITS_UCX_UNLOAD_COST;
 use crate::world::unit_fields::EeUnitsEffectHandle;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
@@ -34,7 +33,7 @@ pub(crate) struct Scratch {
     regenerate: EeCombatRegenerateOut,
     handle: EeUnitsEffectHandle,
     tile: Tile,
-    pub(super) boarding: Vec<Tile>,
+    line: Vec<Tile>,
     pub(super) surrounding: Vec<Tile>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.
     pub(super) tags: Vec<crate::geom::graphic::Tag>,
@@ -311,7 +310,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             f[..3].copy_from_slice(&out);
             0
         }
-        EE_UNITS_UCX_UNLOAD_COST => i64::from(crate::units::ucx_transports::FORTRESS_UNLOAD_COST),
         // `gWorld.mTimeOfDay`
         EE_UNITS_UC_TIME_OF_DAY => {
             f[0] = x.world()?.fields().get().mTimeOfDay;
