@@ -210,12 +210,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         apply_unit_edit(target, edit);
         return Some(0);
     }
-    use crate::ids::ClassId;
     Some(match op {
-        EE_UNITS_UC_R_TABLE_SET => {
-            crate::world::game_hooks::with_world_mut(|w| w.unit_classes_mut().set_slot(ClassId::new(b as u16), a));
-            0
-        }
         EE_UNITS_UC_IN_VIEW => {
             // Query at the sound refresh point, after its tick filters. Never
             // hold the unit arena while taking camera or model reader locks.
@@ -288,19 +283,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             0
         }
-        EE_UNITS_UC_R_RTS_TILE_ADD | EE_UNITS_UC_R_RTS_TILE_REMOVE => {
-            crate::units::ucg_ground::tile_membership(a, b as u64, op == EE_UNITS_UC_R_RTS_TILE_ADD);
-            0
-        }
         EE_UNITS_UC_R_CONTINENT_IS_LAND => i64::from(
             crate::astar::objects::with_continent(a, |c| c.category).unwrap_or(0)
                 == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8,
         ),
-        EE_UNITS_UC_PHYSICS_STEP => {
-            let kind = crate::units::uc_view::physics_model_kind(class_links(class)?.mPhysicsModel.raw())?;
-            crate::units::pm::ee_units_pm_step(kind, p(unit));
-            0
-        }
         EE_UNITS_UC_SOUND_PARAMETERS => {
             let [v, pan, pitch, _] = f;
             let mut outs = crate::units::uc_rest::SoundOuts { volume: v, pan, pitch };
@@ -361,7 +347,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         // more Rust bodies (round 21, fork D's second pass)
-        EE_UNITS_UC_UPDATE_ROTTING => crate::units::ucp_people::game::rotting_time(unit) as i64,
         EE_UNITS_UC_CONTINUE_PRODUCTION => {
             let ready = with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
                 .unwrap_or(false);
@@ -369,16 +354,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 crate::units::cu_body::start_production(&mut crate::units::cu_body::game::Game::default(), unit);
             }
             0
-        }
-        EE_UNITS_UC_IS_FOUNDATION => {
-            let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
-            let found = with_unit(unit, |u| {
-                let complex =
-                    kinds[u.rts.mObjectKind.mValue as usize] & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0;
-                complex && u.complex.mIsFoundation
-            })
-            .unwrap_or(false);
-            i64::from(found)
         }
         EE_UNITS_UC_CAN_PRODUCE => {
             let tech = crate::units::host_fwd::with_class(b as u64, |k| k.fields.mTechnology)?;
@@ -429,8 +404,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             i64::from(crate::units::cu_wheel::ee_units_cu_attack_frame_set(special, unit_type, over_walls, firing_high))
                 as i32 as i64
         }
-        // the empty UpdateDone, the queue's front, the target tests, the stats' scale
-        EE_UNITS_UC_UPDATE_DONE => 0,
         // the players' tech trees (tech_view.rs: `mTechnologies->Get(id)`)
         EE_UNITS_UC_FARM_TYPE => {
             let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i64;

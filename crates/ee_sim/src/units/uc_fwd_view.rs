@@ -13,18 +13,15 @@ use crate::units::uc_view::{Ctx, Kind};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
-use crate::units::cls_status_host::*;
 use crate::units::cu_small::*;
 use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_rest::*;
-use crate::units::uck_kinds::*;
 
 use crate::units::cu_small::game::ee_units_cu_small;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
-use crate::units::uck_kinds::game::ee_units_uck_call;
 
 fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -50,7 +47,7 @@ pub(crate) fn fwd_view(
     f: &mut [f32; 4],
 ) -> Option<i64> {
     let (class, unit, a) = (x.class, x.unit, x.a);
-    let (k, u, o, n) = (p(class), p(unit), p(a), null_mut::<c_void>());
+    let (u, o, n) = (p(unit), p(a), null_mut::<c_void>());
     {
         let v = match (kind, op) {
             // the class host's (every kind's host passes them on)
@@ -63,21 +60,6 @@ pub(crate) fn fwd_view(
                 i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
             }
 
-            (_, EE_UNITS_UC_UPDATE_ORBITALS) => {
-                update_orbitals(&mut crate::units::uc_body::game::Game::default(), unit);
-                0
-            }
-            (_, EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER) => {
-                ee_units_st_camouflage(class, unit);
-                0
-            }
-            (_, EE_UNITS_UC_UPDATE_EFFECTS) => {
-                done(ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE_EFFECTS, k, u, 0, 0, 0, 0.0))
-            }
-            (_, EE_UNITS_UC_UPDATE_RESOURCES_ROTTING) => {
-                crate::units::ucp_people::game::resources_rotting(unit);
-                0
-            }
             (_, EE_UNITS_UC_SET_OWNER) => done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, o, u, 0, 0, 0.0, 0.0, 0.0)),
             (_, EE_UNITS_UC_SET_GOAL) => {
                 crate::units::goals::ee_units_unit_set_goal(a, b as u64, false, 0);

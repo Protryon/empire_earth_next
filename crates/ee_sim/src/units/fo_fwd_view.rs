@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::uai_fwd_view::{action_changed, start_action};
-use crate::units::uc_is::{ee_units_uc_is, EE_UNITS_UC_IS_CRUSADER};
 use crate::units::uu_body::*;
 
 fn long(v: i64) -> i64 {
@@ -26,7 +25,6 @@ pub(crate) fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<
             crate::units::rec::with_unit_mut(a, |u| u.complex.mBuildQueue.clear());
             0
         }
-        EE_UNITS_UB_IS_CRUSADER => i64::from(ee_units_uc_is(a, EE_UNITS_UC_IS_CRUSADER)),
         EE_UNITS_UB_START_ACTION => start_action(a, c),
         EE_UNITS_UB_ACTION_CHANGED => action_changed(a, b),
         // `class a->CreateUnit(c, d, e, b != 0, NULL)`

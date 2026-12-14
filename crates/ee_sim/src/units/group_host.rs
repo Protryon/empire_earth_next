@@ -369,11 +369,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         // `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player's id)` (dm_body.rs)
         let tile = crate::units::rec::unit_tile_handle(unit);
         let id = self.player_id(player);
-        crate::units::dm_body::game::run_dm(
-            crate::units::dm_body::EE_UNITS_DM_DO_HAS_OF_PLAYER,
-            tile,
-            (unit as i64, id, 0),
-        ) != 0
+        crate::units::dm_body::has_doppelganger_of(&mut crate::units::dm_body::game::Game::default(), tile, unit, id)
     }
     fn executing_local_selection(&mut self) -> bool {
         read(|t| WorldView::global(t).is_some_and(|w| w.fields().get().mExecutingLocalSelection))

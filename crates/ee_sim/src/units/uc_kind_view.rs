@@ -28,7 +28,7 @@ pub(crate) fn kind_view(
 ) -> Option<i64> {
     match kind {
         Kind::Class => None,
-        Kind::Kinds => kinds(x, op, b).or_else(|| kinds_call(scratch, x, op, b, c, f)),
+        Kind::Kinds => kinds(x, op).or_else(|| kinds_call(scratch, x, op, b, c, f)),
     }
 }
 
@@ -69,7 +69,7 @@ fn effects_due(x: &Ctx<'_>, op: i32) -> Option<bool> {
     Some(due && effect_detailed(ripple.raw() as u64))
 }
 
-fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
+fn kinds(x: &Ctx<'_>, op: i32) -> Option<i64> {
     Some(match op {
         // the ripples' and trail's tests (`UpdateEffects`): the effect, the unit's hit points, its detail level
         EE_UNITS_UCK_RIPPLES_DUE
@@ -82,14 +82,6 @@ fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
             let category = x.cls()?.category();
             if category < 256 {
                 crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] as i64
-            } else {
-                0
-            }
-        }
-        EE_UNITS_UCK_BODY => {
-            let category = x.cls()?.category();
-            if category < 256 {
-                i64::from(crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[b as usize][category as usize])
             } else {
                 0
             }

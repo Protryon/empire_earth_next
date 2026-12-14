@@ -176,7 +176,7 @@ pub(crate) fn missile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, uni
         let unit = s.unit;
         s.h.read_transform(unit, &mut t.m);
         t.m[2][3] += out.offset;
-        s.update_tile(&t.m);
+        s.h.update_unit_tile(unit, &t.m);
     }
     if out.decal != 0 {
         s.h.decal(s.unit, position);
@@ -213,12 +213,16 @@ mod game {
         }
         fn same_tile(&mut self, unit: u64, x: f32, y: f32) -> bool {
             let (tx, ty) = (ee_base::random::float_to_long(x), ee_base::random::float_to_long(y));
-            let Some(tile) =
-                rec::with_published_map(|map| map.tile(i64::from(tx), i64::from(ty)).map_or(0, |tile| tile.handle()))
-            else {
+            let map = self.world_map();
+            if map == 0 {
                 return false;
-            };
-            rec::with_read(|t| rec::unit_view(t, unit).is_some_and(|u| u.tile().map_or(0, |t| t.handle()) == tile))
+            }
+            rec::with_world_unit(unit, |w, u| {
+                let Some(active) = w.map().filter(|m| m.as_handle() == map) else { return false };
+                let tile = active.tile(i64::from(tx), i64::from(ty)).map_or(0, |t| t.as_handle());
+                rec::tile_handle_in(w, u.rts.mTile) == tile
+            })
+            .unwrap_or(false)
         }
         fn can_move(&mut self, class: u64, unit: u64) -> bool {
             rec::with_read(|t| {
@@ -246,7 +250,9 @@ mod game {
             crate::units::host_fwd::unit_location(unit)
         }
         fn tile_present(&mut self, xy: [i32; 2]) -> bool {
-            self.tile_at(xy) != 0
+            use crate::units::{uu::UuHost, uu_host::Game as UnitMap};
+            let map = self.world_map();
+            map != 0 && UnitMap.map_tile(map, xy[0], xy[1]) != 0
         }
         fn shell_hole(&mut self, unit: u64) -> bool {
             rec::with_unit_class(unit, |_, c| !c.links.mShellHoleEffect.is_null()).unwrap_or(false)

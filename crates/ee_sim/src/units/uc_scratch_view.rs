@@ -9,9 +9,8 @@ use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_rest::{
-    EE_UNITS_UC_R_CLASS_DEREFERENCE, EE_UNITS_UC_R_ELEVATION_ATTACKER, EE_UNITS_UC_R_ELEVATION_LAUNCHER,
-    EE_UNITS_UC_R_ELEVATION_TARGET, EE_UNITS_UC_R_SET_GONE_TIME, EE_UNITS_UC_R_VEC_TILES_CLEAR,
-    EE_UNITS_UC_R_VEC_TILES_SIZE,
+    EE_UNITS_UC_R_ELEVATION_ATTACKER, EE_UNITS_UC_R_ELEVATION_LAUNCHER, EE_UNITS_UC_R_ELEVATION_TARGET,
+    EE_UNITS_UC_R_VEC_TILES_CLEAR, EE_UNITS_UC_R_VEC_TILES_SIZE,
 };
 use crate::units::uc_view::Ctx;
 use crate::world::unit_fields::EeUnitsEffectHandle;
@@ -29,12 +28,8 @@ pub(crate) struct Scratch {
 type Tile = [i32; 2];
 
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
-pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
+pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
     match op {
-        UcTypedOp::CombatTimers { unit, .. } => {
-            crate::units::ucp_people::game::combat_timers(unit);
-            0
-        }
         UcTypedOp::TickStart { unit, remember, out } => {
             *out = if remember {
                 crate::units::rec::with_unit_mut(unit, UnitTick::read_and_remember)
@@ -97,10 +92,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             *out = [point.x, point.y, point.z];
             0
         }
-        UcTypedOp::UpdateUnitTile { unit, matrix, .. } => {
-            scratch.tile = crate::units::uu_body::game::update_tile(unit, matrix);
-            0
-        }
     }
 }
 
@@ -157,9 +148,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
         }
         EE_UNITS_UC_TILE_OUT_X => scratch.tile[0] as i64,
         EE_UNITS_UC_TILE_OUT_Y => scratch.tile[1] as i64,
-        // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
-        EE_UNITS_UC_R_CLASS_DEREFERENCE => 0,
-        // The unit arena and effect registry each own their references.
         // `gWorld.mTimeOfDay`
         EE_UNITS_UC_TIME_OF_DAY => {
             f[0] = x.world()?.fields().get().mTimeOfDay;
@@ -174,13 +162,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
                 _ => &combat.elevation_targets,
             };
             i64::from(list.contains(&(b as i32 as i32)))
-        }
-        // `class->mLastUnitGoneTime = TMGetTime()`
-        EE_UNITS_UC_R_SET_GONE_TIME => {
-            crate::units::uc_view::with_class_mut(&x.cls()?, |c| {
-                c.mLastUnitGoneTime = ee_base::time::ee_time_get() as i32;
-            });
-            0
         }
         // `ee_units_group_contains(theUnit->GetPlayer()->mActiveGroup, theUnit)` (group_obj.rs)
         // `EECanHeal(theUnit, theOther)` (uu_fill.rs)

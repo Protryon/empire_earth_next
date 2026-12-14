@@ -2,8 +2,7 @@
 //! `CopyFrom`, `ResetEEComplexUnit`, `Init`, `FreeNode`, `SwapGraphic`, `ClearGoals`, `StepAside`, `IsNextToTile`,
 //! `UpdateFanaticismColor`, `GetChecksum`. The host operations keep the original callback order.
 //! Consecutive record writes share a borrow between callbacks. The choices, loops and arithmetic
-//! are here. `unit` is the `EEComplexUnit*`, `a` an object,
-//! `b`, `c` values, `f` floats in and out.
+//! are here.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -13,20 +12,7 @@ use crate::units::cu_records::{Change, ClassField, Field, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
-// ---- the statements (`op`; `a` the other unit unless noted)
-
-/// `EETakeOverLoad(this, a)`
-pub const EE_UNITS_CU_TAKE_OVER_LOAD: i32 = 542;
-
-/// `mGoalQueues[b].mGoals.push_back(goal a)`
-pub const EE_UNITS_CU_QUEUE_PUSH_GOAL: i32 = 550;
-/// goal `a`'s `SetOwner(mGoalQueues[b].GetUnit())`
-pub const EE_UNITS_CU_GOAL_SET_QUEUE_OWNER: i32 = 551;
-
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
-
-/// `mPhysicalModel.SetModel(NULL)`
-pub const EE_UNITS_CU_PM_CLEAR_MODEL: i32 = 583;
 
 // FreeNode's
 
@@ -36,24 +22,11 @@ pub const EE_UNITS_CU_PM_CLEAR_MODEL: i32 = 583;
 
 // StepAside's
 
-/// `EEUGRust::NewLocation(GE2DPoint(f[0], f[1]), false, true, false, 0.0f, false, 0)`
-pub const EE_UNITS_CU_NEW_LOCATION_GOAL: i32 = 649;
-/// `SetGoal(goal a, b, c)`
-pub const EE_UNITS_CU_SET_GOAL: i32 = 650;
 // IsNextToTile's
 
 // UpdateFanaticismColor's
 
 // GetChecksum's
-
-/// goal `mGoalQueues[b].mGoals[c]`'s `GetOutOfSynchChecksum()`
-pub const EE_UNITS_CU_GOAL_CHECKSUM: i32 = 668;
-
-/// `mAffectingAreaEffects.mItems[b]->Checksum()`
-pub const EE_UNITS_CU_AFFECTING_CHECKSUM: i32 = 670;
-
-/// `mAreaEffects.mItems[b]->Checksum()`
-pub const EE_UNITS_CU_AREA_EFFECT_CHECKSUM: i32 = 672;
 
 // Init's
 
@@ -200,30 +173,6 @@ struct S<'h, H: CuHost + ?Sized> {
     unit: u64,
 }
 
-impl<H: CuHost + ?Sized> S<'_, H> {
-    fn q(&mut self, op: i32) -> i64 {
-        self.h.cu(op, self.unit, 0, 0, 0, &mut [0.0; 4])
-    }
-    fn qa(&mut self, op: i32, a: u64) -> i64 {
-        self.h.cu(op, self.unit, a, 0, 0, &mut [0.0; 4])
-    }
-    fn qb(&mut self, op: i32, b: i64) -> i64 {
-        self.h.cu(op, self.unit, 0, b, 0, &mut [0.0; 4])
-    }
-    fn qab(&mut self, op: i32, a: u64, b: i64) -> i64 {
-        self.h.cu(op, self.unit, a, b, 0, &mut [0.0; 4])
-    }
-    fn qbc(&mut self, op: i32, b: i64, c: i64) -> i64 {
-        self.h.cu(op, self.unit, 0, b, c, &mut [0.0; 4])
-    }
-    fn qabc(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64 {
-        self.h.cu(op, self.unit, a, b, c, &mut [0.0; 4])
-    }
-    fn qf(&mut self, op: i32, a: u64, f: &mut [f32; 4]) -> i64 {
-        self.h.cu(op, self.unit, a, 0, 0, f)
-    }
-}
-
 #[cfg(test)]
 fn bits(v: f32) -> i64 {
     i64::from(v.to_bits())
@@ -265,7 +214,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
         s.h.copy_step(pair, CopyStep::Angles { turrets: common_parts as usize });
     }
     if s.h.read_record(s.unit, Query::Sound) as u64 != 0 {
-        s.q(EE_UNITS_CU_SOUND_STOP);
+        s.h.stop_sound(s.unit, false);
     }
     s.h.copy_sound(s.unit, other);
     // the record's copies and the fractions scaled to this unit's maxima (unit_bulk.rs copy_first)
@@ -291,7 +240,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.h.update_camouflage_command(s.unit);
     s.h.copy_step(pair, CopyStep::Movement);
     transfer_passengers(s.h);
-    s.qa(EE_UNITS_CU_TAKE_OVER_LOAD, other);
+    s.h.take_over_load(s.unit, other);
     let mut i = 0;
     while i < s.h.unit_goal_queue_count(s.unit, other) && i < s.h.unit_goal_queue_count(s.unit, unit) {
         s.h.goal_queue_clear(s.unit, i);
@@ -304,8 +253,8 @@ pub fn copy_from<H: CuHost + ?Sized>(
                 s.h.set_unload_transport(s.unit, goal);
             }
             goal = s.h.goal_clone(s.unit, goal) as u64;
-            s.qab(EE_UNITS_CU_QUEUE_PUSH_GOAL, goal, i);
-            s.qab(EE_UNITS_CU_GOAL_SET_QUEUE_OWNER, goal, i);
+            s.h.queue_push_goal(s.unit, (goal, i));
+            s.h.goal_set_queue_owner(s.unit, (goal, i));
             j += 1;
         }
         i += 1;
@@ -370,7 +319,7 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     };
     s.h.set_behavior(s.unit, behavior);
     s.h.update_life(unit, LifeUpdate::ResetLinks);
-    s.q(EE_UNITS_CU_PM_CLEAR_MODEL);
+    s.h.clear_model(s.unit);
     s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(1.0));
     s.h.edit_unit(
         unit,
@@ -427,7 +376,7 @@ pub fn init<H: CuHost + ?Sized>(
 pub fn free_node<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let s = &mut S { h, unit };
     s.h.update_life(unit, LifeUpdate::FreeParts);
-    s.q(EE_UNITS_CU_PM_CLEAR_MODEL);
+    s.h.clear_model(s.unit);
     s.h.unit_free_node(s.unit);
 }
 
@@ -558,9 +507,8 @@ pub fn step_aside<H: CuHost + ?Sized>(
     if !found {
         return false;
     }
-    let mut f = [fx as i32 as f32 + 0.5, fy as i32 as f32 + 0.5, 0.0, 0.0];
-    let goal = s.qf(EE_UNITS_CU_NEW_LOCATION_GOAL, 0, &mut f) as u64;
-    s.qabc(EE_UNITS_CU_SET_GOAL, goal, i64::from(command == ACTION_GATHER_RESOURCE), 0);
+    let goal = s.h.new_location_goal([fx as i32 as f32 + 0.5, fy as i32 as f32 + 0.5]);
+    s.h.set_goal(s.unit, goal, (command == ACTION_GATHER_RESOURCE, 0));
     s.h.start_action(s.unit, ACTION_PREPARE_TO_MOVE);
     s.h.action_changed(s.unit);
     true
@@ -688,7 +636,7 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
         while i < s.h.goal_queue_count(s.unit) {
             let count = s.h.queue_goal_count(s.unit, i);
             for j in 0..count {
-                add(&mut sum, s.qbc(EE_UNITS_CU_GOAL_CHECKSUM, i, j));
+                add(&mut sum, s.h.goal_checksum(s.unit, (i, j)));
             }
             i += 1;
         }
@@ -696,12 +644,12 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
     if flags & 8 != 0 {
         let mut k = 0;
         while k < s.h.affecting_count(s.unit) {
-            add(&mut sum, s.qb(EE_UNITS_CU_AFFECTING_CHECKSUM, k));
+            add(&mut sum, s.h.affecting_checksum(s.unit, k));
             k += 1;
         }
         let mut k = 0;
         while k < s.h.generated_count(s.unit) {
-            add(&mut sum, s.qb(EE_UNITS_CU_AREA_EFFECT_CHECKSUM, k));
+            add(&mut sum, s.h.area_effect_checksum(s.unit, k));
             k += 1;
         }
     }
