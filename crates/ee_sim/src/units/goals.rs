@@ -198,13 +198,6 @@ pub fn game_time_now() -> u32 {
     goal_obj::game_time()
 }
 
-/// Clears and drops every owned goal queue on `u` (deleting its goals first).
-pub fn clear_unit_goal_queues(u: &mut crate::world::unit::Unit) {
-    for mut q in u.drain_owned_goal_queues() {
-        q.clear_owned(&mut Goals);
-    }
-}
-
 /// Resizes `u`'s owned goal queues to `new_len` (deleting dropped queues' goals or allocating empty queues).
 pub fn resize_unit_goal_queues(u: &mut crate::world::unit::Unit, new_len: usize) {
     let cur = u.goal_queues().len();

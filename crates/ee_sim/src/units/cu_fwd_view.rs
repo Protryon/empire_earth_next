@@ -86,23 +86,6 @@ pub fn unit_dereference(unit: u64) {
     release_unit_ref(unit);
 }
 
-/// Finish the simple unit destructor. Keep the record visible for verification
-/// and store removal, but do not retain a unit borrow across either call.
-pub(super) fn retire_simple_unit(unit: u64) {
-    let Some((id, valid)) = with_unit_id_mut(unit, |units, id| {
-        let record = units.get_mut(id).expect("live unit");
-        record.rts.mObjectKind.mValue = 0;
-        (id, record.rts.mIsValid)
-    }) else {
-        return;
-    };
-    if valid {
-        ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
-    }
-    crate::units::us_fill::game::ee_units_store_remove_object(unit);
-    drop(with_units_mut(|units| crate::units::eu_more::unlink_unit(units, id)));
-}
-
 /// Sets the arena holder count of `unit` to `value`, returning `true` if `unit` is in the arena.
 fn set_arena_holders(unit: u64, value: u32) -> bool {
     with_unit_id_mut(unit, |units, id| units.set_holders(id, value)).unwrap_or(false)

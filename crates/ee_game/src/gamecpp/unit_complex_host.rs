@@ -37,16 +37,6 @@ pub(crate) fn dump_unit_leaks(file: *mut EeFsSpec) {
 
 pub(crate) fn service(request: ComplexService<'_>) {
     match request {
-        ComplexService::Create { heap, unit } => {
-            #[cfg(not(test))]
-            {
-                *unit = super::unit_objs::create_complex(heap);
-            }
-        }
-        ComplexService::Delete { unit } => {
-            #[cfg(not(test))]
-            super::unit_objs::delete_complex(unit);
-        }
         ComplexService::UpdateJit => super::msg_direct::ui_update_jit(),
         ComplexService::Template { effect, result } => {
             *result = crate::screens::area_effect_obj::affecting_template(effect.raw());

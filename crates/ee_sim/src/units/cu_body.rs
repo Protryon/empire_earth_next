@@ -399,8 +399,6 @@ const MINIMUM_FOOTPRINT: f32 = 1.0;
 /// Only game-owned services cross the simulation boundary. Outputs borrow
 /// the caller's result and all inputs are detached before a service runs.
 pub enum ComplexService<'a> {
-    Create { heap: bool, unit: &'a mut u64 },
-    Delete { unit: u64 },
     UpdateJit,
     Template { effect: crate::ids::AreaEffectHandle, result: &'a mut (i32, usize) },
 }

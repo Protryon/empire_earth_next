@@ -6,6 +6,7 @@
 //! records or its location: `ClearGarrison`, `ClearCollisionState`, the squared distances.
 
 use crate::combat::cg_query::CaptureScope;
+#[cfg(test)]
 use crate::units::cu_body::ComplexService;
 use crate::units::cu_body::{
     CuHost, EE_UNITS_CU_CLEAR_HOLDER_FIELD, EE_UNITS_CU_DEREFERENCE, EE_UNITS_CU_HOLDER, EE_UNITS_CU_OWNER,
@@ -42,10 +43,8 @@ fn q<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64, c: i64) 
     h.cu(op, unit, a, b, c, &mut [0.0; 4])
 }
 
-fn allocate<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
-    let mut unit = 0;
-    h.service(ComplexService::Create { heap, unit: &mut unit });
-    unit
+fn allocate(heap: bool) -> u64 {
+    crate::units::eu_more::allocate_unit(true, !heap)
 }
 
 fn move_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tiles: bool) {
@@ -79,7 +78,7 @@ pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64) {
 
 /// `EEComplexUnit::Create()`: a pool unit reset to its defaults.
 pub fn create<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
-    let unit = allocate(h, heap);
+    let unit = allocate(heap);
     for op in [EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_RESET_UNIT, EE_UNITS_CU_S_RESET_COMPLEX] {
         q(h, op, unit, 0, 0, 0);
     }
@@ -89,7 +88,7 @@ pub fn create<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
 /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: a pool unit initialised (`args` the
 /// four words).
 pub fn create_init<H: CuHost + ?Sized>(h: &mut H, heap: bool, args: u64) -> u64 {
-    let unit = allocate(h, heap);
+    let unit = allocate(heap);
     q(h, EE_UNITS_CU_T_INIT, unit, args, 0, 0);
     unit
 }
@@ -266,7 +265,7 @@ pub mod game {
 
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
     pub fn cu_create_init(class: u64, transformation: u64, player: u64, goal_queues: u32) -> u64 {
-        let unit = allocate(&mut Game::default(), heap());
+        let unit = allocate(heap());
         crate::units::cu_life::game::ee_units_cu_init(unit, (class, transformation, player, goal_queues));
         unit
     }
@@ -289,7 +288,6 @@ mod tests {
 
     #[derive(Default)]
     struct Rec {
-        allocations: Vec<(bool, usize)>,
         templates: Vec<usize>,
         log: Vec<(i32, u64, u64, i64, i64, [f32; 3])>,
         answers: Vec<(i32, i64)>,
@@ -301,10 +299,6 @@ mod tests {
         }
         fn service(&mut self, request: ComplexService<'_>) {
             match request {
-                ComplexService::Create { heap, unit } => {
-                    self.allocations.push((heap, self.log.len()));
-                    *unit = 0x500;
-                }
                 ComplexService::Template { effect, result } => {
                     self.templates.push(effect.raw());
                     *result = (5, 0);
@@ -361,14 +355,23 @@ mod tests {
     #[test]
     fn the_pool_bodies_in_the_originals_order() {
         let mut r = Rec::default();
-        assert_eq!(create(&mut r, true), 0x500);
-        assert_eq!(r.allocations, [(true, 0)]);
+        let heap = create(&mut r, true);
         assert_eq!(ops(&r), [EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_RESET_UNIT, EE_UNITS_CU_S_RESET_COMPLEX]);
-        assert!(r.log.iter().all(|e| e.1 == 0x500));
+        assert!(r.log.iter().all(|e| e.1 == heap));
         let mut r = Rec::default();
-        assert_eq!(create_init(&mut r, false, 0x90), 0x500);
-        assert_eq!(r.allocations, [(false, 0)]);
-        assert_eq!(r.log[0], (EE_UNITS_CU_T_INIT, 0x500, 0x90, 0, 0, [0.0; 3]));
+        let pool = create_init(&mut r, false, 0x90);
+        assert_eq!(r.log[0], (EE_UNITS_CU_T_INIT, pool, 0x90, 0, 0, [0.0; 3]));
+        crate::units::rec::with_units_mut(|arena| {
+            for (handle, pooled) in [(heap, false), (pool, true)] {
+                let entry = arena.remove_by_handle(handle).unwrap();
+                assert_eq!(entry.pooled, pooled);
+                assert!(entry.unit.is_complex_alloc());
+                assert!(entry.unit.waypoints.is_some());
+                assert_eq!(entry.unit.rts.mUnitID, u32::MAX);
+                assert_eq!((entry.unit.rts.mTileX, entry.unit.rts.mTileY), (-10000, -10000));
+                assert!(entry.unit.rts.mIsNodeFreed);
+            }
+        });
         assert!(pool_off(Some(b"0")) && pool_off(Some(b"0x")) && !pool_off(Some(b"1")) && !pool_off(None));
         assert!(!pool_off(Some(b"")));
     }
