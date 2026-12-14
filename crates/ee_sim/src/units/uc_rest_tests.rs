@@ -77,7 +77,7 @@ fn a_new_helicopter_priest_takes_its_height() {
     helicopter_priest_created(&mut h, 1, 2);
     let (unit, completed, _) = h.transform_reads[0];
     assert_eq!(unit, 2);
-    assert!(completed <= h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED));
+    assert!(completed <= h.class_actions[0].2);
     let (at, id, z) = h.transform_writes[0];
     assert!(h.at(EE_UNITS_UC_R_HEIGHT_AT) < at);
     assert_eq!((id, z), (2, 4.5));

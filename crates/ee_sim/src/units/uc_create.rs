@@ -218,10 +218,6 @@ pub const EE_UNITS_UC_UNIT_IS_WALL: i32 = 391;
 pub const EE_UNITS_UC_COMPUTER_PLAYER: i32 = 393;
 /// `unit->SetGoal(goal a, 0, 0)`
 pub const EE_UNITS_UC_SET_GOAL_SELF: i32 = 395;
-/// `unit->StartAction(b)`
-pub const EE_UNITS_UC_START_ACTION_SELF: i32 = 376;
-/// `unit->mUnitClass->ActionChanged(unit)`
-pub const EE_UNITS_UC_ACTION_CHANGED_SELF: i32 = 396;
 /// `unit->mUnitClass->mCanFly`
 pub const EE_UNITS_UC_CAN_FLY: i32 = 398;
 /// `f[0] = unit->mHeight`
@@ -232,8 +228,6 @@ pub const EE_UNITS_UC_WORLD_FLOAT: i32 = 401;
 pub const EE_UNITS_UC_UPDATE_UNIT_TILE: i32 = 402;
 /// `unit->SetHitPoints(unit->mStats->mMaxHitPoints)`
 pub const EE_UNITS_UC_SET_FULL_HIT_POINTS: i32 = 404;
-/// `class->ActionChanged(unit)`
-pub const EE_UNITS_UC_CLASS_ACTION_CHANGED: i32 = 408;
 
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
@@ -918,7 +912,7 @@ pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     let goal = s.h.new_location_2d(point);
     s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
     s.h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE);
-    s.s(EE_UNITS_UC_ACTION_CHANGED_SELF);
+    s.h.unit_action_changed(unit);
 }
 
 /// `MoveToTileCentre(unit)`: a goalless unit sent to the centre of its tile; with a goal, faced to the centre and
@@ -966,7 +960,7 @@ pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     s.h.edit_unit(unit, UnitEdit::Velocity(0.));
     s.h.edit_unit(s.unit, UnitEdit::LoadoutFrom(s.class));
     s.h.start_unit_action(unit, ACTION_IDLE);
-    s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
+    s.h.class_action_changed(s.class, s.unit);
 }
 
 #[cfg(not(test))]

@@ -106,10 +106,6 @@ pub const EE_UNITS_UC_NEW_ATTACK_GROUND: i32 = 63;
 pub const EE_UNITS_UC_SET_OWNER: i32 = 66;
 /// complex unit `a`'s `SetGoal(goal b, 0, 0)`
 pub const EE_UNITS_UC_SET_GOAL: i32 = 68;
-/// complex unit `a`'s `StartAction(b)`
-pub const EE_UNITS_UC_START_ACTION: i32 = 69;
-/// complex unit `a`'s `mUnitClass->ActionChanged(a)`
-pub const EE_UNITS_UC_ACTION_CHANGED: i32 = 70;
 /// complex unit `a`'s `mUnitClass->mMuzzleFlashEffect`
 pub const EE_UNITS_UC_MUZZLE_FLASH: i32 = 71;
 /// `gEffectManager->CreatePlacedEffect(f[0..3], effect a, NULL)`
@@ -840,20 +836,18 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected action {action} for unit {unit}");
     }
-    fn unit_action_changed(&mut self, unit: u64) {
+    /// Initiating class is explicit at creation, even when the unit record differs.
+    fn class_action_changed(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
-        {
-            let class = self.class_of_unit(unit);
-            if class != 0 {
-                crate::units::uck_kinds::action_changed(
-                    &mut crate::units::uck_kinds::game::GameK::default(),
-                    class,
-                    unit,
-                );
-            }
-        }
+        crate::units::uck_kinds::action_changed(&mut crate::units::uck_kinds::game::GameK::default(), class, unit);
         #[cfg(test)]
-        panic!("unexpected action change for unit {unit}");
+        panic!("unexpected action change for class {class} unit {unit}");
+    }
+    fn unit_action_changed(&mut self, unit: u64) {
+        let class = crate::units::rec::unit_class_handle(unit);
+        if class != 0 {
+            self.class_action_changed(class, unit);
+        }
     }
     fn human_owner(&mut self, unit: u64) -> bool {
         use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
@@ -1273,8 +1267,8 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     b.sa(EE_UNITS_UC_SET_OWNER, created);
     b.h.edit_unit(created, UnitEdit::ProjectileStart([point[0], point[1], point[2]]));
     b.sab(EE_UNITS_UC_SET_GOAL, created, goal);
-    b.sab(EE_UNITS_UC_START_ACTION, created, ACTION_ADVANCE);
-    b.sa(EE_UNITS_UC_ACTION_CHANGED, created);
+    b.h.start_unit_action(created, ACTION_ADVANCE);
+    b.h.unit_action_changed(created);
     let flash = b.sa(EE_UNITS_UC_MUZZLE_FLASH, created) as u64;
     if flash != 0 {
         b.sf(EE_UNITS_UC_PLACED_EFFECT, flash, &mut point.clone());
