@@ -17,7 +17,7 @@ use crate::units::goal_calls::{
     ee_units_goal_new_point, ee_units_goal_point, ee_units_location_goal_set_point,
 };
 use crate::units::host_fwd::{destroy_effect, graphic_effect, unit_model_state, world_float};
-use crate::units::rec::{with_tile_mut, with_unit};
+use crate::units::rec::with_unit;
 use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
@@ -29,7 +29,6 @@ use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::ucg_ground::*;
 use crate::units::ucp_people::*;
 use crate::units::ucs_impact::*;
 use crate::units::ucs_shots::*;
@@ -499,20 +498,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             audio::play(snd, Playback::Once([f[0], f[1], f[2]]));
             0
         }
-        EE_UNITS_UC_R_RTS_TILE_ADD | EE_UNITS_UCG_TILE_ADD => {
-            // Never take a second world borrow via reference while the tile is live.
-            if with_tile_mut(a, |t| t.add_unit_raw(b as u64)).is_some() && b != 0 {
-                crate::units::unit_calls::shims::reference(b as usize);
-            }
-            0
-        }
-        EE_UNITS_UC_R_RTS_TILE_REMOVE | EE_UNITS_UCG_TILE_REMOVE => {
-            if a != 0 {
-                let removed = with_tile_mut(a, |t| t.remove_unit_raw(b as u64)).unwrap_or(false);
-                if removed && b != 0 {
-                    crate::units::unit_calls::shims::dereference(b as usize);
-                }
-            }
+        EE_UNITS_UC_R_RTS_TILE_ADD | EE_UNITS_UC_R_RTS_TILE_REMOVE => {
+            crate::units::ucg_ground::tile_membership(a, b as u64, op == EE_UNITS_UC_R_RTS_TILE_ADD);
             0
         }
         EE_UNITS_UC_R_CONTINENT_IS_LAND => i64::from(
@@ -654,7 +641,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             ee_units_goal_new_call(K::kGoalAttackUnit as u8, false, EE_COMBAT_GOAL_NEW_ATTACK, other, b as u64, 0, 0, 0)
                 as i64
         }
-        EE_UNITS_UCG_NEW_UNLOAD_TRANSPORT => new_unload(other, [b as i32, c as i32]) as i64,
         EE_UNITS_UCS_ATTACK_GROUND => set_goal(unit, new_ground(f, false)),
         // the unit's Rust bodies on a goal's answer
         EE_UNITS_UC_ADD_BUILD_TARGET => {

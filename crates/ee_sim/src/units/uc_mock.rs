@@ -19,6 +19,7 @@ pub struct Mock {
     pub model_reads: Vec<(u64, u32)>,
     pub conversion_records:
         Vec<(crate::combat::decide::EeCombatCanConvertIn, crate::combat::decide::EeCombatCanConvertOut)>,
+    pub ground: crate::units::ucg_ground::tests::Ground,
     pub volcano_missing: bool,
     pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
