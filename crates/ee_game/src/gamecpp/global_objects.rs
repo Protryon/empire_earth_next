@@ -154,9 +154,9 @@ pub fn set_minimap_transformation(t: ee_base::math::types::GeTransformation) {
 /// intelligence files, main's next engine state block (EESaveHasLuaOnlyComputers); 282 the players' tech nodes that
 /// are not allowed (EESaveHasTechAllowed), the location goals' group path state; 283 every map tile's terrain type
 /// (EESaveHasTileTypes).
-pub static kSaveGameMajorVersion: u32 = 0;
+pub static kSaveGameMajorVersion: u32 = ee_sim::save_versions::CURRENT.0;
 /// See [`kSaveGameMajorVersion`].
-pub static kSaveGameMinorVersion: u32 = 283;
+pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
 
 // ---- the members' paths: C-layout mirrors of the C++ classes, for the offsets only (never instantiated)
 

@@ -28,9 +28,9 @@ pub const EE_SCENARIO_WORLD_RUN_SET_UNITS: u32 = 3004;
 /// The C++ host of a world operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EeScenarioWorldRoute {
-    /// `ee_scenariocpp_world_cu`: EEChangeUnit's calls on the context's unit (no effect run).
+    /// EEChangeUnit's calls on the context's unit (no effect run).
     ChangeUnit,
-    /// `ee_scenariocpp_world_class`: a class attribute's and Set AI Variable's calls (ca_compose.rs, ai_store.rs).
+    /// A class attribute's and Set AI Variable's calls (ca_compose.rs, ai_store.rs).
     Class,
     /// Simulation-only read statements (read_compose.rs), with zero for an unsupported query.
     Read,

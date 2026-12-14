@@ -40,14 +40,6 @@ pub const EE_SCENARIO_WK_UNIT_COMPLEX: u32 = 755;
 pub const EE_SCENARIO_WK_UNIT_CLASS: u32 = 756;
 pub const EE_SCENARIO_WK_SIGHT_OFF: u32 = 757;
 pub const EE_SCENARIO_WK_SIGHT_ON: u32 = 758;
-/// The herd list (the C++'s local vector) cleared; player a0's `GetHerdsOfType(it, a1)` (it appends); its size; herd
-/// a0's `mIsActive = a1 != 0`.
-pub const EE_SCENARIO_WK_HERDS_CLEAR: u32 = 759;
-pub const EE_SCENARIO_WK_HERDS: u32 = 760;
-pub const EE_SCENARIO_WK_HERD_COUNT: u32 = 761;
-pub const EE_SCENARIO_WK_HERD_AT: u32 = 762;
-pub const EE_SCENARIO_WK_HERD_ACTIVE: u32 = 763;
-
 // the attributes (kSMUnitAttribute*)
 const SHOCK_ARMOR_PLUS: i64 = 20;
 const RELOAD_TIME_PLUS: i64 = 26;
@@ -69,6 +61,15 @@ const CAMERA_FOCUS_PLUS: i64 = 41;
 // kSMEffectObject, kSMObjectActionUnitAttribute
 const EFFECT_OBJECT: u32 = 1;
 const OBJECT_ACTION_UNIT_ATTRIBUTE: u32 = 8;
+
+fn set_herd_activity(world: &mut crate::World, herds: &[usize], active: bool) {
+    let areas = world.areas_mut();
+    for &herd in herds.iter().rev() {
+        if let Some(fields) = areas.herd_fields_mut(herd as u64) {
+            fields.mIsActive = active;
+        }
+    }
+}
 
 fn bits(v: f32) -> i64 {
     v.to_bits() as i64
@@ -236,17 +237,14 @@ pub fn compose(
         }
         ANIMAL_AI_ACTIVE_PLUS => {
             with_upgrade_fields(upgrade, &mut |u| u.mIsInitialized = a[3] != 0);
-            w(EE_SCENARIO_WK_HERDS_CLEAR, &[]);
             let mut unit_type = 0;
             with_class_fields(class, &mut |c| unit_type = c.mUnitType as i32);
-            w(EE_SCENARIO_WK_HERDS, &[player, unit_type as i64]);
-            let mut j = w(EE_SCENARIO_WK_HERD_COUNT, &[]) as i32 - 1;
-            while j >= 0 {
-                let herd = w(EE_SCENARIO_WK_HERD_AT, &[j as i64]);
-                let mut active = false;
-                with_upgrade_fields(upgrade, &mut |u| active = u.mIsInitialized);
-                w(EE_SCENARIO_WK_HERD_ACTIVE, &[herd, active as i64]);
-                j -= 1;
+            let herds = crate::units::player_lists::herds_of_type(player as u64, unit_type);
+            // The snapshot outlives the player borrow. Read the flag after resolving the class.
+            let mut active = false;
+            with_upgrade_fields(upgrade, &mut |u| active = u.mIsInitialized);
+            if !herds.is_empty() {
+                crate::scenario::world_views::write_world(|world| set_herd_activity(world, &herds, active));
             }
         }
         _ => {
