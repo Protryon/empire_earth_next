@@ -37,14 +37,12 @@ fn a_submarine_stays_over_the_sea_floor() {
 
 #[test]
 fn a_submarine_tile_asks_the_ground_under_the_cruise_depth() {
-    let mut h = Mock::default()
-        .float(EE_UNITS_UCG_CRUISE_ALTITUDE_OF, [1.0, 0.0, 0.0, 0.0])
-        .float(EE_UNITS_UCG_GROUND_POINT, [0.0, 0.0, 0.5, 0.0]);
+    let mut h = Mock::default().cruise(1.0).float(EE_UNITS_UCG_GROUND_POINT, [0.0, 0.0, 0.5, 0.0]);
     let mut out: [i32; 2] = [-1, -1];
     let (x, y) = out.split_at_mut(1);
     submerged_location_to_tile(&mut h, 1, [6.5, 7.5, 3.0], OutTile { x: &mut x[0], y: &mut y[0] });
     assert_eq!(out, [0, 0]);
-    assert_eq!(h.ops(), [EE_UNITS_UCG_CRUISE_ALTITUDE_OF, EE_UNITS_UCG_WORLD_LINE, EE_UNITS_UCG_GROUND_POINT]);
+    assert_eq!(h.ops(), [EE_UNITS_UCG_WORLD_LINE, EE_UNITS_UCG_GROUND_POINT]);
 }
 
 #[test]
@@ -76,22 +74,23 @@ fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
 fn a_submarine_joins_its_tile_as_its_complex_unit() {
     let mut h = Mock::default().answer(EE_UNITS_UC_COMPLEX_OF, 8).answer(EE_UNITS_UC_GET_TILE, 5);
     submerged_add_to_tile(&mut h, 1, 7);
-    assert_eq!(h.args(EE_UNITS_UCG_TILE_ADD), [(5, 8, 0)]);
+    assert_eq!(h.ground.tiles, [(5, 8, true)]);
     let mut h = Mock::default().answer(EE_UNITS_UC_COMPLEX_OF, 8);
     submerged_add_to_tile(&mut h, 1, 7);
-    assert!(!h.has(EE_UNITS_UCG_TILE_ADD));
+    assert!(h.ground.tiles.is_empty());
 }
 
 #[test]
 fn a_submarine_arrives_when_slow_or_sinking() {
-    let mut h = Mock::default().answer(EE_UNITS_UCG_COLLISION_STATE, 8);
+    let mut h = Mock::default();
+    h.ground.hull.sinking = true;
     assert!(submerged_has_arrived(&mut h, 1, 2, 9.0));
     let mut h = Mock::default().answer(EE_UNITS_UC_PRODUCER_TILE_X, 3);
     assert!(submerged_has_arrived(&mut h, 1, 2, 0.05));
     assert!(!submerged_has_arrived(&mut h, 1, 2, 0.06));
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCG_WAYPOINT_COUNT, 2)
-        .float(EE_UNITS_UCG_COLLISION_RADIUS, [1.0, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default();
+    h.ground.waypoints.0 = 2;
+    h.ground.hull.radius = 1.0;
     assert!(submerged_has_arrived(&mut h, 1, 2, 1.0));
     assert!(!submerged_has_arrived(&mut h, 1, 2, 1.5));
 }
@@ -153,15 +152,15 @@ fn each_wheel_updates() {
 
 #[test]
 fn the_water_and_cruise_tiles() {
-    let mut h = Mock::default().float(EE_UNITS_UCG_CRUISE_ALTITUDE_OF, [3.0, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default().cruise(3.0);
     let mut out: [i32; 2] = [-1, -1];
     let (x, y) = out.split_at_mut(1);
     location_to_tile_at(&mut h, 1, [6.5, 7.5, 3.0], OutTile { x: &mut x[0], y: &mut y[0] }, true);
-    assert!(h.has(EE_UNITS_UCG_CRUISE_ALTITUDE_OF));
+    assert_eq!(h.creation_reads.len(), 1);
     let mut h = Mock::default();
     let (x, y) = out.split_at_mut(1);
     location_to_tile_at(&mut h, 1, [6.5, 7.5, 3.0], OutTile { x: &mut x[0], y: &mut y[0] }, false);
-    assert!(!h.has(EE_UNITS_UCG_CRUISE_ALTITUDE_OF));
+    assert!(h.creation_reads.is_empty());
     assert_eq!(out, [0, 0]);
 }
 

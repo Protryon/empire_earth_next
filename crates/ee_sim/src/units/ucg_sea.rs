@@ -120,7 +120,7 @@ pub fn location_to_tile_at<H: UcHost + ?Sized>(
     let mut s = S { h, class, unit: 0 };
     let mut point = Ge3DPoint::default();
     let line = line_from(&mut s, location);
-    let z = if cruise { s.float(EE_UNITS_UCG_CRUISE_ALTITUDE_OF, class, 0) } else { 0.0 };
+    let z = if cruise { s.h.class_profile(class).cruise } else { 0.0 };
     solve_z(&line, z, &mut point);
     write_tile(out, &point);
 }
@@ -183,7 +183,7 @@ pub fn submerged_ground_location<H: UcHost + ?Sized>(h: &mut H, class: u64, loca
 pub fn submerged_location_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, location: [f32; 3], out: OutTile<'_>) {
     let mut s = S { h, class, unit: 0 };
     let mut point = Ge3DPoint::default();
-    let z = -s.float(EE_UNITS_UCG_CRUISE_ALTITUDE_OF, class, 0);
+    let z = -s.h.class_profile(class).cruise;
     let line = line_from(&mut s, location);
     solve_z(&line, z, &mut point);
     let mut ground = [point.x, point.y, point.z];
@@ -268,14 +268,13 @@ pub fn submerged_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
 }
 
 /// `SubmergedNavalAddToTile(unit)`: the unit's complex unit on its map tile.
-pub fn submerged_add_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn submerged_add_to_tile<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit: 0 };
     let complex = s.a(EE_UNITS_UC_COMPLEX_OF, unit);
-    let x = s.a(EE_UNITS_UCG_TILE_X_OF, unit) as i32;
-    let y = s.a(EE_UNITS_UCG_TILE_Y_OF, unit) as i32;
+    let ([x, y], _) = s.h.tile_status(unit);
     let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x), i64::from(y)) as u64;
     if tile != 0 {
-        s.ab(EE_UNITS_UCG_TILE_ADD, tile, complex);
+        s.h.tile_membership(tile, complex as u64, true);
     }
 }
 
@@ -283,14 +282,13 @@ pub fn submerged_add_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u6
 /// its speed reached, or slow enough).
 // the original's `!(mCollisionRadius < inValue)` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-pub fn submerged_has_arrived<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
+pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
     let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UCG_COLLISION_STATE) == 8 {
+    let hull = s.h.hull(unit);
+    if hull.sinking {
         return true;
     }
-    let count = s.s(EE_UNITS_UCG_WAYPOINT_COUNT) as u32;
-    let mut position = [0.0f32; 3];
-    s.point(EE_UNITS_UCG_NEXT_WAYPOINT, 0, 0, 0, &mut position);
+    let (count, position) = s.h.waypoints(unit);
     if s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 == floor(position[0]) as i32
         && s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as i32 == floor(position[1]) as i32
         && (count > 1
@@ -299,7 +297,7 @@ pub fn submerged_has_arrived<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u6
                 goal != 0 && s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_LOCATION
             }))
     {
-        return !(s.float(EE_UNITS_UCG_COLLISION_RADIUS, 0, 0) < value);
+        return !(hull.radius < value);
     }
     value <= 0.05
 }

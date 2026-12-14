@@ -29,7 +29,6 @@ use crate::units::uc_class::EE_UNITS_UC_REGISTER_CLASS;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
 use crate::units::ucp_people::*;
@@ -148,7 +147,7 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_UPDATE_EFFECTS) => {
                 done(ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE_EFFECTS, k, u, 0, 0, 0, 0.0))
             }
-            (_, EE_UNITS_UC_UPDATE_RESOURCES_ROTTING) | (Kind::Ground, EE_UNITS_UCG_RESOURCES_ROTTING) => {
+            (_, EE_UNITS_UC_UPDATE_RESOURCES_ROTTING) => {
                 done(ee_units_ucp_call(EE_UNITS_UCP_DO_RESOURCES_ROTTING, n, u, 0, 0))
             }
             (_, EE_UNITS_UC_SET_OWNER) => done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, o, u, 0, 0, 0.0, 0.0, 0.0)),
@@ -230,7 +229,6 @@ pub(crate) fn fwd_view(
                 done(ee_units_cu_body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, u, 0, 0, 0))
             }
             // the ground classes'
-            (Kind::Ground, EE_UNITS_UCG_SET_TRANSFORMATION) => set_transformation(unit, a),
             (Kind::Ground, EE_UNITS_UCG_SET_LOCATION_OF) => {
                 done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_LOCATION, o, null(), 1, 0, f[0], f[1], f[2]))
             }
@@ -280,7 +278,7 @@ pub(crate) fn fwd_view(
                 crate::units::atc::host_free_cargo_weight(player_atc(x.u()?.player()?.handle(), b)?, u) as i64
             }
             (_, EE_UNITS_UC_CARRIER_AIRCRAFT) => carrier_aircraft(a, -1),
-            (_, EE_UNITS_UCG_CARRIER_AIRCRAFT) => carrier_aircraft(a, i64::from(x.u()?.player()?.id())),
+
             (_, EE_UNITS_UC_R_LANDING_POINT) => {
                 let mut pt = [f[0], f[1], f[2]];
                 crate::units::landing::ee_units_find_landing_point(unit, &mut pt);
@@ -302,11 +300,6 @@ pub(crate) fn fwd_view(
             }
             (_, EE_UNITS_UC_CREATE_UNIT_FOR) => create_unit(a, 0, b, long(c), false),
             (_, EE_UNITS_UC_CREATE_UNIT_BY) => create_unit(a, unit, b, long(c), false),
-            (_, EE_UNITS_UCG_BASE_SIMPLE_CREATED) => {
-                let max = x.o()?.stats()?.max_hit_points();
-                crate::units::eu_body::game::set_hit_points(a, max);
-                0
-            }
             _ => return None,
         };
         Some(v)

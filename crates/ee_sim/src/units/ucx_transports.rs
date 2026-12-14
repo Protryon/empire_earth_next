@@ -12,7 +12,7 @@
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
-use crate::units::ucg_ground::UcgRust;
+use crate::units::ucg_ground::PathToward;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor_unsigned, lrintf};
 
@@ -103,7 +103,7 @@ const UNIT_TYPE_TELEPORTER: i64 = 0x313;
 const GOAL_EXPLORE: i64 = 10;
 
 /// The searches and the landing point these bodies call (the unit utilities' FFI functions, as the C++ called them).
-pub trait UcxRust: UcRust + UcgRust {
+pub trait UcxRust: UcRust + PathToward {
     /// `ee_units_find_landing_point(unit, target)`
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]);
 }
@@ -378,7 +378,7 @@ pub(crate) mod game {
         }
     }
 
-    impl UcgRust for GameX {
+    impl PathToward for GameX {
         fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
             crate::units::cls_move_host::ee_units_mv_path_toward(
                 unit,
