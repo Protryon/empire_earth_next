@@ -1375,7 +1375,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::FaceOrient => {
-                    ctx_run.as_deref_mut()?.mFace.set_orientation(
+                    ctx_run?.mFace.set_orientation(
                         ee_base::math::transform::RotationOrder::Ypr,
                         fb(a[0]),
                         fb(a[1]),
