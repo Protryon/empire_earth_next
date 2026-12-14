@@ -26,6 +26,7 @@ use ee_sim::tech::tree::{SumCostsNode, SumCostsView};
 use super::load;
 use super::objects as ob;
 use crate::gamecpp::{h, O, P};
+#[cfg(not(test))]
 use ee_data::tables::EeDataGameVariantFields;
 use ee_sim::tech::node_media::cost_string;
 use ee_sim::tech::nodes::EeTechNodeOp;
@@ -141,6 +142,7 @@ fn verify_failed(line: i64) {
 }
 
 /// The active variant's record.
+#[cfg(not(test))]
 pub(crate) fn world_variant() -> EeDataGameVariantFields {
     ee_data::tables::game_variant(ee_sim::world::view::world_options(false).mVariant as usize)
         .expect("active world game variant")
