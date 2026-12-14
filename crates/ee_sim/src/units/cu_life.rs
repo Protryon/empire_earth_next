@@ -148,7 +148,7 @@ pub(crate) fn reset_after_release(cx: &mut EeUnitsComplexUnitFields) {
 }
 
 /// `kGoalUnloadTransport`
-const GOAL_UNLOAD_TRANSPORT: i64 = 8;
+const GOAL_UNLOAD_TRANSPORT: u8 = 8;
 /// the behaviour table's harass, cautious and default entries
 const BEHAVIOR_HARASS: i64 = 3;
 const BEHAVIOR_CAUTIOUS: i64 = 4;
@@ -386,7 +386,7 @@ pub fn free_node<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
     let s = &mut S { h, unit };
     let state = s.h.read_record(s.unit, Query::Animation);
-    let frame = s.h.model_frame(s.unit) as u32;
+    let frame = s.h.model_frame(s.unit);
     let old_start = s.h.graphic_start_frame(old, state);
     // (float)(unsigned long)(frame - start) / (float)count
     let mut fraction = frame.wrapping_sub(old_start) as f32 / s.h.graphic_frame_count(old, state) as f32;
@@ -421,21 +421,22 @@ pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     let s = &mut S { h, unit };
     s.h.clear_gathered_resource(s.unit);
     // `mGoalQueues.size() <= (unsigned long)inIndex`
-    if (s.h.goal_queue_count(s.unit) as u64) <= index as i32 as u32 as u64 {
+    let index = index as u32 as usize;
+    if s.h.goal_queue_count(s.unit) <= index {
         return;
     }
     loop {
-        if s.h.queue_goal_count(s.unit, index) <= 0 {
+        if s.h.queue_goal_count(s.unit, index) == 0 {
             break;
         }
         s.h.queue_abandon_front(s.unit, index);
         s.h.queue_pop_front_goal(s.unit, index);
-        if (index as i32 as u32) < 1 {
+        if index == 0 {
             s.h.write_record(s.unit, Change::Field(Field::ClearActiveGoal));
         }
         s.h.refresh_goals(s.unit);
         s.h.refresh_active_goal(s.unit);
-        if s.h.queue_goal_count(s.unit, index) <= 0 {
+        if s.h.queue_goal_count(s.unit, index) == 0 {
             continue;
         }
         let goal = s.h.queue_front_goal(s.unit, index);
@@ -460,7 +461,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
     force: bool,
 ) -> bool {
     let s = &mut S { h, unit };
-    let command = if s.h.read_record(s.unit, Query::HasCommand) != 0 { s.h.command_type(s.unit) } else { 0 };
+    let command = if s.h.read_record(s.unit, Query::HasCommand) != 0 { i64::from(s.h.command_type(s.unit)) } else { 0 };
     let unarmed = s.h.read_record(s.unit, Query::Class(ClassField::Family)) == FAMILY_ANIMAL
         && s.h.read_record(s.unit, FloatField::Attack) == 0.0;
     if !((command == ACTION_IDLE || command == ACTION_WAIT_FOR_OPEN_POSITION || command == ACTION_GATHER_RESOURCE)
@@ -568,7 +569,7 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
     if s.h.read_record(s.unit, Query::HasCloakTime) == 0 {
         return None;
     }
-    let now = s.h.game_time(s.unit) as u32;
+    let now = s.h.game_time(s.unit);
     if now > s.h.read_record(s.unit, Query::CloakTime) as u32 {
         s.h.write_record(s.unit, Change::Field(Field::Tinted(false)));
         s.h.write_record(s.unit, Change::Field(Field::ClearCloakedTime));
@@ -577,7 +578,7 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
     let mut c = load();
     let changed = now != c.time;
     if changed {
-        let period = s.h.fanaticism_period() as i32;
+        let period = s.h.fanaticism_period();
         let mut p = [0.0f32; 6];
         for (k, v) in p.iter_mut().enumerate() {
             *v = s.h.fanaticism_param(k as i64 + 1);
@@ -585,7 +586,7 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
         c.cloaked = [p[0], p[1], p[2]];
         c.base = [p[3], p[4], p[5]];
         // (mCloaked - mGameTime) % (unsigned long)(period * 2), as a long
-        let left = (s.h.read_record(s.unit, Query::CloakTime) as u32).wrapping_sub(s.h.game_time(s.unit) as u32);
+        let left = (s.h.read_record(s.unit, Query::CloakTime) as u32).wrapping_sub(s.h.game_time(s.unit));
         let mut phase = (left % (period.wrapping_mul(2) as u32)) as i32;
         if phase > period {
             phase = period * 2 - phase;
@@ -640,13 +641,13 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
     let s = &mut S { h, unit };
     let [tile, physics] = record_checksums(flags, |q| s.h.read_record(s.unit, q));
     let mut sum = tile.wrapping_add(physics) as i32;
-    let add = |sum: &mut i32, v: i64| *sum = sum.wrapping_add(v as i32);
+
     if flags & 0x20 != 0 {
         let mut i = 0;
         while i < s.h.goal_queue_count(s.unit) {
             let count = s.h.queue_goal_count(s.unit, i);
             for j in 0..count {
-                add(&mut sum, s.h.goal_checksum(s.unit, (i, j)));
+                sum = sum.wrapping_add(s.h.goal_checksum(s.unit, (i, j)));
             }
             i += 1;
         }
@@ -654,16 +655,16 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
     if flags & 8 != 0 {
         let mut k = 0;
         while k < s.h.affecting_count(s.unit) {
-            add(&mut sum, s.h.affecting_checksum(s.unit, k));
+            sum = sum.wrapping_add(s.h.affecting_checksum(s.unit, k));
             k += 1;
         }
         let mut k = 0;
         while k < s.h.generated_count(s.unit) {
-            add(&mut sum, s.h.area_effect_checksum(s.unit, k));
+            sum = sum.wrapping_add(s.h.area_effect_checksum(s.unit, k));
             k += 1;
         }
     }
-    (s.h.unit_checksum(i64::from(flags)) as i32).wrapping_add(sum) as i64
+    s.h.unit_checksum(i64::from(flags)).wrapping_add(sum) as i64
 }
 
 /// Skip the world color read entirely when a unit is not pulsing.

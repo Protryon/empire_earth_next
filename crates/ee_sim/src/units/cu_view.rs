@@ -77,9 +77,9 @@ impl U {
         U(rec::complex_handle(self.0))
     }
     /// `mCommand ? mCommand->mType : 0`
-    fn command_type(self) -> i64 {
+    fn command_type(self) -> u32 {
         crate::units::goal_obj::with_world_read(|t| {
-            crate::units::rec::unit_view(t, self.0).map_or(0, |u| i64::from(u.command_type()))
+            crate::units::rec::unit_view(t, self.0).map_or(0, |u| u.command_type())
         })
     }
     /// `mGoalState` (0: none) and its `mKind`
@@ -198,8 +198,8 @@ pub(crate) fn current_player() -> Option<u64> {
 }
 
 /// `mGoalQueues[queue].mGoals[index]` of a unit (None past the queues; 0 past the goals)
-fn goal_at(unit: u64, queue: i64, index: usize) -> Option<u64> {
-    goals::with_queue(unit, queue as usize, |q| q.goal(index).unwrap_or(0))
+fn goal_at(unit: u64, queue: usize, index: usize) -> Option<u64> {
+    goals::with_queue(unit, queue, |q| q.goal(index).unwrap_or(0))
 }
 
 fn traffic_for(unit: u64) -> Option<crate::ids::AtcId> {
@@ -482,47 +482,44 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let target = crate::units::cu_records::Query::Cargo(index as usize).live(unit) as u64;
         crate::units::cu_fwd_view::unit_dereference(target);
     }
-    fn first_queue_len(&mut self, unit: u64) -> i64 {
-        goals::queue_len(unit, 0).unwrap_or(0) as i64
+    fn first_queue_len(&mut self, unit: u64) -> usize {
+        goals::queue_len(unit, 0).unwrap_or(0)
     }
-    fn queue_front_goal(&mut self, unit: u64, queue: i64) -> u64 {
+    fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64 {
         goal_at(unit, queue, 0).unwrap_or(0)
     }
-    fn queue_goal_count(&mut self, unit: u64, queue: i64) -> i64 {
-        goals::queue_len(unit, queue as usize).unwrap_or(0) as i64
+    fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize {
+        goals::queue_len(unit, queue).unwrap_or(0)
     }
-    fn unit_goal_count(&mut self, other: u64, queue: i64) -> i64 {
-        goals::queue_len(other, queue as usize).unwrap_or(0) as i64
+    fn unit_goal_count(&mut self, other: u64, queue: usize) -> usize {
+        goals::queue_len(other, queue).unwrap_or(0)
     }
-    fn queue_goal_at(&mut self, unit: u64, slot: (i64, i64)) -> u64 {
+    fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize)) -> u64 {
         let (queue, index) = slot;
-        goal_at(unit, queue, index as usize).unwrap_or(0)
+        goal_at(unit, queue, index).unwrap_or(0)
     }
-    fn unit_goal_at(&mut self, other: u64, slot: (i64, i64)) -> u64 {
+    fn unit_goal_at(&mut self, other: u64, slot: (usize, usize)) -> u64 {
         let (queue, index) = slot;
-        goal_at(other, queue, index as usize).unwrap_or(0)
+        goal_at(other, queue, index).unwrap_or(0)
     }
-    fn goal_changed(&mut self, unit: u64, goal: u64, slot: (i64, i64)) -> bool {
+    fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool {
         let (queue, index) = slot;
-        goals::with_queue(unit, queue as usize, |q| q.goal(index as usize) != Some(goal)).unwrap_or(false)
+        goals::with_queue(unit, queue, |q| q.goal(index) != Some(goal)).unwrap_or(false)
     }
-    fn stats_area_template(&mut self, unit: u64, index: i64) -> i64 {
-        rec::with_unit_stats(unit, |s| s.mAreaEffectTemplates.get(index as usize).copied())
-            .flatten()
-            .map(long)
-            .unwrap_or(0)
+    fn stats_area_template(&mut self, unit: u64, index: i64) -> i32 {
+        rec::with_unit_stats(unit, |s| s.mAreaEffectTemplates.get(index as usize).copied()).flatten().unwrap_or(0)
     }
-    fn model_start_frame(&mut self, graphic: u64, part: i64) -> i64 {
-        rec::with_graphic_fields(graphic, |g| long(g.mStartFrames[part as usize] as i32)).unwrap_or(0)
+    fn model_start_frame(&mut self, graphic: u64, part: i64) -> i32 {
+        rec::with_graphic_fields(graphic, |g| g.mStartFrames[part as usize] as i32).unwrap_or(0)
     }
-    fn model_last_frame(&mut self, graphic: u64, part: i64) -> i64 {
-        rec::with_graphic_fields(graphic, |g| long(g.mLastFrames[part as usize] as i32)).unwrap_or(0)
+    fn model_last_frame(&mut self, graphic: u64, part: i64) -> i32 {
+        rec::with_graphic_fields(graphic, |g| g.mLastFrames[part as usize] as i32).unwrap_or(0)
     }
-    fn model_sound1_frame(&mut self, graphic: u64, part: i64) -> i64 {
-        rec::with_graphic_fields(graphic, |g| long(g.mSound1Frames[part as usize] as i32)).unwrap_or(0)
+    fn model_sound1_frame(&mut self, graphic: u64, part: i64) -> u32 {
+        rec::with_graphic_fields(graphic, |g| g.mSound1Frames[part as usize]).unwrap_or(0)
     }
-    fn model_sound2_frame(&mut self, graphic: u64, part: i64) -> i64 {
-        rec::with_graphic_fields(graphic, |g| long(g.mSound2Frames[part as usize] as i32)).unwrap_or(0)
+    fn model_sound2_frame(&mut self, graphic: u64, part: i64) -> u32 {
+        rec::with_graphic_fields(graphic, |g| g.mSound2Frames[part as usize]).unwrap_or(0)
     }
     fn graphic_start_frame(&mut self, graphic: u64, part: i64) -> u32 {
         rec::with_graphic_fields(graphic, |g| g.mStartFrames[part as usize]).unwrap_or(0)
@@ -590,13 +587,13 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let (x, y) = tile;
         crate::units::uu_ffi::ee_units_uu_can_stand_on(x as i32, y as i32, unit) != 0
     }
-    fn move_to_tile(&mut self, unit: u64, tile: (i64, i64)) {
+    fn move_to_tile(&mut self, unit: u64, tile: (i32, i32)) {
         let (x, y) = tile;
-        crate::units::eu_body::game::move_to(unit, (x as i32 as i64, y as i32 as i64), false);
+        crate::units::eu_body::game::move_to(unit, (i64::from(x), i64::from(y)), false);
     }
-    fn move_to_update(&mut self, unit: u64, update: bool, tile: (i64, i64)) {
+    fn move_to_update(&mut self, unit: u64, update: bool, tile: (i32, i32)) {
         let (x, y) = tile;
-        crate::units::eu_body::game::move_to(unit, (x as i32 as i64, y as i32 as i64), update);
+        crate::units::eu_body::game::move_to(unit, (i64::from(x), i64::from(y)), update);
     }
     fn tile_destination(&mut self, x: i64, y: i64, dest: &mut [f32; 4]) {
         let tile = map_tile(x, y);
@@ -616,14 +613,14 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         );
     }
 
-    fn command_type(&mut self, unit: u64) -> i64 {
+    fn command_type(&mut self, unit: u64) -> u32 {
         U(unit).command_type()
     }
     fn unit_tile(&mut self, unit: u64) -> u64 {
         U(unit).tile()
     }
-    fn goal_queue_count(&mut self, unit: u64) -> i64 {
-        goals::unit_queues(unit).len() as i64
+    fn goal_queue_count(&mut self, unit: u64) -> usize {
+        goals::unit_queues(unit).len()
     }
     fn hold_peer(&mut self, unit: u64, other: u64) {
         crate::units::cu_world::set_holder(&mut crate::units::cu_body::game::Game::default(), other, unit);
@@ -711,7 +708,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn clear_gathered_resource(&mut self, unit: u64) {
         crate::units::cu_misc::set_gathered_resource(&mut crate::units::cu_body::game::Game::default(), unit, 0);
     }
-    fn clear_goal_queue(&mut self, unit: u64, index: i64) {
+    fn clear_goal_queue(&mut self, unit: u64, index: usize) {
         crate::units::cu_misc::clear_goal_queue(
             &mut crate::units::cu_body::game::Game::default(),
             unit,
@@ -788,8 +785,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn approach_attach(&mut self, unit: u64) {
         crate::units::uu_fill::game::ee_units_lf_attach_point(unit, &mut [0.0; 3]);
     }
-    fn model_frame(&mut self, unit: u64) -> i64 {
-        long(U(unit).frame() as i32)
+    fn model_frame(&mut self, unit: u64) -> u32 {
+        U(unit).frame()
     }
     fn unit_player(&mut self, unit: u64) -> u64 {
         U(unit).player()
@@ -803,14 +800,14 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn location_y(&mut self, unit: u64) -> f32 {
         U(unit).location(1)
     }
-    fn goal_kind_of(&mut self, _unit: u64, goal: u64) -> i64 {
-        i64::from(crate::units::goal_obj::goal_kind_at(goal as usize))
+    fn goal_kind_of(&mut self, _unit: u64, goal: u64) -> u8 {
+        crate::units::goal_obj::goal_kind_at(goal as usize)
     }
     fn goal_is_build(&mut self, unit: u64) -> bool {
         U(unit).goal_kind() == Some(CU_VIEW_GOAL_BUILD_REPAIR)
     }
-    fn goal_kind(&mut self, unit: u64) -> i64 {
-        i64::from(U(unit).goal_kind().unwrap_or(0))
+    fn goal_kind(&mut self, unit: u64) -> u8 {
+        U(unit).goal_kind().unwrap_or(0)
     }
     fn behavior(&mut self, unit: u64) -> u64 {
         with_unit(unit, |x| crate::world::unit_fields::behavior_handle(x.complex.mBehavior)).unwrap_or(0)
@@ -867,20 +864,20 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
             }
         });
     }
-    fn tile_terrain(&mut self, _unit: u64, tile: u64) -> i64 {
-        rec::with_tile_mut(tile, |t| i64::from(t.terrain_type())).unwrap_or(0)
+    fn tile_terrain(&mut self, _unit: u64, tile: u64) -> i32 {
+        rec::with_tile_mut(tile, |t| t.terrain_type()).unwrap_or(0)
     }
-    fn tile_level(&mut self, _unit: u64, tile: u64) -> i64 {
-        rec::with_tile_mut(tile, |t| i64::from(t.ai_value())).unwrap_or(0)
+    fn tile_level(&mut self, _unit: u64, tile: u64) -> i8 {
+        rec::with_tile_mut(tile, |t| t.ai_value()).unwrap_or(0)
     }
     fn complex_unit(&mut self, _unit: u64, other: u64) -> u64 {
         U(other).complex().0
     }
-    fn game_time(&mut self, _unit: u64) -> i64 {
-        game_time()
+    fn game_time(&mut self, _unit: u64) -> u32 {
+        game_time() as u32
     }
-    fn unit_goal_queue_count(&mut self, _unit: u64, other: u64) -> i64 {
-        goals::unit_queues(other).len() as i64
+    fn unit_goal_queue_count(&mut self, _unit: u64, other: u64) -> usize {
+        goals::unit_queues(other).len()
     }
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64 {
         goals::queued_goal(unit, index as u32 as usize)

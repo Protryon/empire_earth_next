@@ -601,12 +601,12 @@ pub enum Field {
 
 impl Change {
     #[cfg(not(test))]
-    pub(super) fn commit(self, unit: u64) -> i64 {
+    pub(super) fn commit(self, unit: u64) -> bool {
         crate::world::game_hooks::with_world_mut(|world| self.apply(world, unit))
     }
 
-    pub(super) fn apply(self, world: &mut World, handle: u64) -> i64 {
-        let Some(id) = rec::unit_id_in(world, handle) else { return 0 };
+    pub(super) fn apply(self, world: &mut World, handle: u64) -> bool {
+        let Some(id) = rec::unit_id_in(world, handle) else { return false };
         // Resolve links and stats before taking the mutable unit reference.
         // This permits self-links without aliasing and avoids a nested World read.
         match self {
@@ -619,7 +619,7 @@ impl Change {
             }
             Self::Link(field, target) => {
                 let link = rec::unit_id_in(world, target);
-                let Some(x) = world.units_mut().get_mut(id) else { return 0 };
+                let Some(x) = world.units_mut().get_mut(id) else { return false };
                 let cx = &mut x.complex;
                 match field {
                     Link::Owner => cx.mOwner = link,
@@ -660,12 +660,12 @@ impl Change {
                 }
             }
         }
-        0
+        false
     }
 }
 
 impl Field {
-    fn apply(self, record: &mut crate::world::Unit) -> i64 {
+    fn apply(self, record: &mut crate::world::Unit) -> bool {
         let cx = &mut record.complex;
         match self {
             Self::Sound(value) => cx.mSound = value,
@@ -732,9 +732,9 @@ impl Field {
             Self::AppendProduction(value) => cx.mBuildQueue.push(value),
             Self::QueueTechnology(index, tech) => cx.mBuildQueue[index].mTechnology = tech,
             Self::AddContact(value) => record.add_contact_head(value),
-            Self::RemoveContact(value) => return i64::from(record.remove_contact(value)),
+            Self::RemoveContact(value) => return record.remove_contact(value),
         }
-        0
+        false
     }
 }
 
@@ -1407,6 +1407,19 @@ pub use recording::Trace;
 mod tests {
     use super::*;
     use crate::world::{Unit, UnitClassUpgrade};
+
+    #[test]
+    fn removing_a_contact_reports_only_the_first_release() {
+        let mut world = World::new();
+        let (_, source) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (_, peer) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        Change::Field(Field::AddContact(peer)).apply(&mut world, source);
+        let remove = || Change::Field(Field::RemoveContact(peer));
+        assert!(!remove().apply(&mut world, 0));
+        assert!(remove().apply(&mut world, source));
+        assert!(!remove().apply(&mut world, source));
+    }
+
     #[test]
     fn class_queries_resolve_explicit_handles_without_requiring_a_source_unit() {
         let mut world = World::new();

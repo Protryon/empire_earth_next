@@ -203,7 +203,8 @@ pub fn is_passable_by<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> b
         if s.h.gate_is_side_part(s.unit) {
             return false;
         }
-        let command = if s.h.read_record(s.unit, Query::HasCommand) != 0 { s.h.command_type(s.unit) } else { 0 };
+        let command =
+            if s.h.read_record(s.unit, Query::HasCommand) != 0 { i64::from(s.h.command_type(s.unit)) } else { 0 };
         if command == ACTION_CLOSED {
             if other == 0 {
                 return false;
@@ -378,7 +379,8 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
     let tx = s.h.floor_coordinate(s.unit, x);
     let ty = s.h.floor_coordinate(s.unit, y);
     let moved = (s.h.read_record(s.unit, Query::Collidable) != 0)
-        && (tx != s.h.read_record(s.unit, Query::TileX) || ty != s.h.read_record(s.unit, Query::TileY));
+        && (i64::from(tx) != s.h.read_record(s.unit, Query::TileX)
+            || i64::from(ty) != s.h.read_record(s.unit, Query::TileY));
     s.h.move_to_update(s.unit, update, (tx, ty));
     if moved {
         clear_contacts(s.h, unit);
@@ -440,7 +442,7 @@ pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         if template <= 0 {
             continue;
         }
-        let effect = s.h.create_area_effect(s.unit, template);
+        let effect = s.h.create_area_effect(s.unit, i64::from(template));
         s.h.add_generated_effect(unit, effect);
         s.h.effect_dereference(s.unit, effect);
         s.h.write_record(s.unit, Change::Field(Field::CountEffect));
@@ -476,7 +478,7 @@ pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, c
     for i in 1..=last {
         clear_goals(h, unit, i);
         let s = &mut S { h: &mut *h, unit };
-        s.h.clear_goal_queue(s.unit, i);
+        s.h.clear_goal_queue(s.unit, i as usize);
         if !clone && i <= 1 {
             s.h.set_goal(s.unit, goal, (false, i));
         } else {
@@ -493,7 +495,7 @@ fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::
     let s = &mut S { h, unit };
     let mut radius = 0.0f32;
     let player = s.h.read_record(s.unit, Query::PlayerId);
-    if s.h.generated_count(s.unit) <= 0 || s.h.read_record(s.unit, Query::Built) == 0 {
+    if s.h.generated_count(s.unit) == 0 || s.h.read_record(s.unit, Query::Built) == 0 {
         return None;
     }
     let mut k = 0;
@@ -625,7 +627,7 @@ pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// `RemoveContactUnit(other)`: a unit removed from this unit's contact list.
 pub fn remove_contact_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     let s = &mut S { h, unit };
-    if other != 0 && s.h.write_record(s.unit, Change::Field(Field::RemoveContact(other))) != 0 {
+    if other != 0 && s.h.write_record(s.unit, Change::Field(Field::RemoveContact(other))) {
         s.h.dereference(s.unit, other);
     }
 }
@@ -745,7 +747,7 @@ pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, loc
     let count = s.h.read_record(s.unit, Query::CargoCount);
     for i in 0..count {
         if id == s.h.read_record(s.unit, Query::CargoId(i as u32 as usize)) {
-            return s.h.unload_cargo_at_index(unit, i, location) as u64;
+            return s.h.unload_cargo_at_index(unit, i, location);
         }
     }
     0

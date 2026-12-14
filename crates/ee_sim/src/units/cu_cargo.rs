@@ -431,7 +431,7 @@ fn drop_container<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
 /// `UnloadCargoAt(index, location)`: the living cargo placed (an aircraft at cruise altitude unless at an air base),
 /// activated, idle; it leaves the list and its container; the answer is the cargo when something else still
 /// references it, else 0.
-pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
+pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
     let cargo = h.read_record(unit, Query::Cargo(index as u32 as usize)) as u64;
     if long(h.read_peer(unit, cargo, Query::HitPoints)) > 0 {
         h.cargo_unloaded(unit, cargo);
@@ -481,7 +481,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
     notice_if_selected(h, unit, 0);
     h.dereference(unit, cargo);
     if references > 1 {
-        cargo as i64
+        cargo
     } else {
         0
     }
