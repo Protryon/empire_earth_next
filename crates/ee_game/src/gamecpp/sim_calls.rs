@@ -15,18 +15,13 @@ mod sys {
     pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
 }
 
-/// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_POOL_SIZE, NULL, NULL, units, goals, 0, 0, 0)`
-pub fn cu_set_pool_size(units: i64, goals: i64) {
-    use ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_SET_POOL_SIZE as OP;
-    // SAFETY: the units' pool (main thread)
-    sys::ee_units_cu_tiny(OP, std::ptr::null_mut(), std::ptr::null(), units, goals, 0.0, 0.0, 0.0);
+pub fn cu_set_pool_size(chunk_size: u32, max_chunks: u32) {
+    super::records::with_units_mut(|units| units.set_pool_size(chunk_size, max_chunks));
 }
 
-/// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_RELEASE_POOL, ...)`
 pub fn cu_release_pool() {
-    use ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_RELEASE_POOL as OP;
-    // SAFETY: as cu_set_pool_size
-    sys::ee_units_cu_tiny(OP, std::ptr::null_mut(), std::ptr::null(), 0, 0, 0.0, 0.0, 0.0);
+    #[cfg(not(test))]
+    super::unit_objs::release_pool();
 }
 
 /// `EEUnitClass::CreateUnitClasses()`

@@ -669,14 +669,7 @@ pub fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: boo
     super::db_media::ee_gamecpp_db_terrain_dump(file as *mut c_void);
     super::app_direct::dump_textures_and_models(file);
     if leaks == true {
-        // EEDumpLeakedUnits(file) (ee_sim cu_small.rs; units round 21: was EEComplexUnit.cpp's)
-        // SAFETY: the dump's open file spec
-        ee_sim::units::cu_small::game::ee_units_cu_small(
-            ee_sim::units::cu_small::EE_UNITS_CU_S_DO_DUMP_LEAKED,
-            std::ptr::null_mut(),
-            file as *mut std::ffi::c_void,
-            0,
-        );
+        super::unit_complex_host::dump_unit_leaks(file as *mut _);
         dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n");
     }
 }

@@ -791,9 +791,18 @@ impl Units {
         self.arena.iter()
     }
 
-    /// Returns transitional handles of all currently allocated pooled complex units (`EE_UNITS_CU_S_LEAKED_GET`).
+    /// Returns transitional handles of all currently allocated pooled complex units.
     pub fn pooled_handles(&self) -> Vec<u64> {
         self.arena.values().filter(|e| e.pooled).map(UnitEntry::handle).collect()
+    }
+
+    /// Clear references only for pool allocations, last used slot first.
+    pub fn clear_pooled_holders(&mut self) {
+        for handle in self.pooled_handles().into_iter().rev() {
+            if let Some(id) = self.id_of_handle(handle) {
+                self.set_holders(id, 0);
+            }
+        }
     }
 
     /// Drains and returns all entries in ascending slot order, clearing the arena and indices.
@@ -990,6 +999,21 @@ mod tests {
         units.drain_all();
         let (f, _) = units.insert(Box::new(Unit::new(true)), true);
         assert_eq!(units.get(f).unwrap().complex.mInitialContactLocation, Ge3DPoint::default());
+    }
+
+    #[test]
+    fn leak_reporting_keeps_heap_units_and_clears_both_reference_counts() {
+        let mut units = Units::new();
+        let (first, first_handle) = units.insert(Box::new(Unit::new(true)), true);
+        let (heap, _) = units.insert(Box::new(Unit::new(true)), false);
+        let (last, last_handle) = units.insert(Box::new(Unit::new(true)), true);
+        units.add_holder(last);
+        assert_eq!(units.pooled_handles(), [first_handle, last_handle]);
+        units.clear_pooled_holders();
+        for (id, count) in [(first, 0), (last, 0), (heap, 1)] {
+            assert_eq!(units.holders(id), Some(count));
+            assert_eq!(units.get(id).unwrap().reference_count, count);
+        }
     }
 
     #[test]

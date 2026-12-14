@@ -16,7 +16,6 @@ use ee_sim::world::unit::Unit;
 mod runtime {
     use super::*;
 
-    use crate::gamecpp::unit_complex_host::cu_leaked_push as ee_units_cu_leaked_push;
     use crate::rts::units::ffi::ee_rts_unit_construct;
     use crate::screens::ae_direct::effect_dereference;
     use ee_sim::units::eu_more::game::ee_units_eu_more;
@@ -121,6 +120,18 @@ mod runtime {
         u as usize as u64
     }
 
+    pub(crate) fn release_pool() {
+        let mut entries = crate::gamecpp::records::with_units_mut(|units| units.drain_all());
+        // Release the arena borrow before destructors re-enter simulation code.
+        for entry in entries.iter_mut().rev() {
+            if entry.unit.is_complex_alloc() {
+                drop_complex(&mut entry.unit);
+            } else {
+                drop_unit(&mut entry.unit);
+            }
+        }
+    }
+
     pub(crate) fn complex_pool_op(op: i32, unit: *mut c_void, b: i64, c: i64) -> i64 {
         use ee_sim::units::cu_life::*;
         use ee_sim::units::cu_small::*;
@@ -131,29 +142,6 @@ mod runtime {
                 let new_handle = alloc_unit(true, b == 0);
                 init_complex(crate::gamecpp::records::at_head_mut::<Unit>(new_handle as usize, 0));
                 new_handle as i64
-            }
-            EE_UNITS_CU_T_NODE_POOL_SET_SIZE | EE_UNITS_CU_T_NODE_POOL_DUMP_STATS | EE_UNITS_CU_T_POOL_DUMP_STATS => 0,
-            EE_UNITS_CU_T_POOL_SET_SIZE => crate::gamecpp::records::with_units_mut(|units| {
-                i64::from(units.set_pool_size(b.max(0) as u32, c.max(0) as u32))
-            }),
-            EE_UNITS_CU_T_POOL_RELEASE => {
-                let mut entries = crate::gamecpp::records::with_units_mut(|u| u.drain_all());
-                for entry in entries.iter_mut().rev() {
-                    if entry.unit.is_complex_alloc() {
-                        drop_complex(&mut entry.unit);
-                    } else {
-                        drop_unit(&mut entry.unit);
-                    }
-                }
-                drop(entries);
-                0
-            }
-            EE_UNITS_CU_S_LEAKED_GET => {
-                let handles = crate::gamecpp::records::with_units(|u| u.pooled_handles());
-                for h in handles {
-                    ee_units_cu_leaked_push(h as usize);
-                }
-                0
             }
             EE_UNITS_CU_S_POOL_DELETE => {
                 if !unit.is_null() {
