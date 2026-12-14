@@ -135,12 +135,12 @@ pub fn own_clear(p: u64) {
 /// `EEPlayer::RepairPointers`.
 pub fn own_repair_pointers(p: u64, major: u32, minor: u32) -> i32 {
     #[cfg(not(test))]
-    return crate::units::player_body::game::run_body(
+    return crate::units::player_body::repair_pointers(
+        &mut crate::units::group_host::GameGroups,
         p,
-        crate::units::player_body::EE_UNITS_PLAYER_DO_REPAIR_POINTERS,
-        (major as u64, minor as i64, 0),
-        0.0,
-    ) as i32;
+        major as i32,
+        minor as i32,
+    );
     #[cfg(test)]
     0
 }

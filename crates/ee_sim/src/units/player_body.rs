@@ -83,8 +83,6 @@ pub const EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD: i32 = 38;
 pub const EE_UNITS_PLAYER_BODY_QUEUED_FREE: i32 = 43;
 /// `RTSPlayer::Clear()`
 pub const EE_UNITS_PLAYER_BODY_RTS_CLEAR: i32 = 44;
-/// `mCivilization.Reapply(this, b, c)`
-pub const EE_UNITS_PLAYER_BODY_CIV_REAPPLY: i32 = 45;
 /// `RTSPlayer::RepairPointers(b, c)`
 pub const EE_UNITS_PLAYER_BODY_RTS_REPAIR: i32 = 46;
 /// `EEMakeSavedTowns(this)`
@@ -634,14 +632,13 @@ fn each_unit<H: PlayerBodyHost>(h: &mut H, p: u64, mut f: impl FnMut(&mut H, u64
     }
 }
 
-/// `RepairPointers(first, second)` after a load: the civilization, the base player, the patrols, the air traffic,
+/// `RepairPointers(first, second)` after civilization effects: the base player, the patrols, the air traffic,
 /// the towns (as saved, else rebuilt from the buildings), the construction sites and wonders by id, the groups, the
 /// herds, the events, the queued improvements, the town buildings' technologies, the towns' patrols and the off-map
 /// units; the air traffic's last answer, the blink's, then the events'.
 pub fn repair_pointers<H: PlayerBodyHost>(h: &mut H, p: u64, first: i32, second: i32) -> i32 {
     let (b, c) = (first as i64, second as i64);
     let mut result: i32 = OK;
-    op(h, EE_UNITS_PLAYER_BODY_CIV_REAPPLY, p, 0, b, c);
     op(h, EE_UNITS_PLAYER_BODY_RTS_REPAIR, p, 0, b, c);
     let mut i = 0;
     while i < h.list_len(p, EE_UNITS_LISTS_PATROLS) {
@@ -1017,8 +1014,6 @@ pub fn construct<H: PlayerBodyHost>(h: &mut H, p: u64, named: bool, id: i64) {
 pub const EE_UNITS_PLAYER_DO_DESTROY: u32 = 0;
 pub const EE_UNITS_PLAYER_DO_RESET: u32 = 1;
 pub const EE_UNITS_PLAYER_DO_CLEAR: u32 = 2;
-/// `RepairPointers(a, b)` (the answer)
-pub const EE_UNITS_PLAYER_DO_REPAIR_POINTERS: u32 = 3;
 /// `ExecuteSelectionMessage(message a)`
 pub const EE_UNITS_PLAYER_DO_EXECUTE_SELECTION: u32 = 4;
 /// `SetSelectedViewedUnit(unit a)`
@@ -1059,7 +1054,6 @@ pub fn run<H: PlayerBodyHost>(h: &mut H, player: u64, what: u32, a: u64, b: i64,
         EE_UNITS_PLAYER_DO_DESTROY => destroy(h, player),
         EE_UNITS_PLAYER_DO_RESET => reset(h, player),
         EE_UNITS_PLAYER_DO_CLEAR => clear(h, player),
-        EE_UNITS_PLAYER_DO_REPAIR_POINTERS => return repair_pointers(h, player, a as i32, b as i32) as i64,
         EE_UNITS_PLAYER_DO_EXECUTE_SELECTION => execute_selection_message(h, player, a),
         EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED => set_selected_viewed_unit(h, player, a),
         EE_UNITS_PLAYER_DO_UNSELECT_ALL => unselect_all_units(h, player),
