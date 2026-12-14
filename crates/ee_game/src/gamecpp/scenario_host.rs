@@ -1088,24 +1088,8 @@ pub(crate) fn world_class(op: u32, a: &[i64; 6]) -> i64 {
             0
         }
         EE_SCENARIO_WK_HERDS => {
-            let pl = a[0] as usize;
-            if let Some(animal) = ee_data::db_tables::find_animal_id(a[1] as i32) {
-                let herd_handles = ee_sim::units::player_lists::with_player_lists(pl as u64, |lists| {
-                    lists.lists[ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS as usize].clone()
-                })
-                .unwrap_or_default();
-                WK_HERDS.with(|h| {
-                    let mut herds = h.borrow_mut();
-                    for &herd_raw in herd_handles.iter().rev() {
-                        let herd = herd_raw as usize;
-                        if crate::gamecpp::records::at_head_mut::<ee_sim::cp::herd::EeHerdFields>(herd, 0).mAnimalID
-                            == animal as u32
-                        {
-                            herds.push(herd);
-                        }
-                    }
-                });
-            }
+            let matching = ee_sim::units::player_rest::game::herds_of_type(a[0] as u64, a[1] as i32);
+            WK_HERDS.with(|h| h.borrow_mut().extend(matching));
             0
         }
         EE_SCENARIO_WK_HERD_COUNT => WK_HERDS.with(|h| h.borrow().len() as i64),
