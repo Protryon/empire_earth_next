@@ -1222,7 +1222,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::SetStance(arg0, arg1, arg2) => {
                     crate::units::player_diplomacy::set_world_stance(
                         [arg0 as u32, arg1 as u32],
-                        [player_at(arg0),player_at(arg1)],
+                        [player_at(arg0), player_at(arg1)],
                         arg2,
                         w.is_some_and(|view| view.map().is_some()),
                     );
