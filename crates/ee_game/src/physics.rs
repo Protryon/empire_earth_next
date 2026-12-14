@@ -884,7 +884,7 @@ fn auto_save(_p: P) {
 fn flush_world(_p: P) {
     let players = num_players();
     h0(O::CheckUnitList);
-    crate::gamecpp::world::rts_flush_queued(world());
+    ee_sim::units::placement::flush();
     for i in 0..players {
         let player = player_at(i);
         if player != 0 {

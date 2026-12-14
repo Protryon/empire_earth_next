@@ -458,10 +458,6 @@ mod screens_sys {
         let _ = gate;
         fwd!(crate::screens::placement_ffi::ee_screens_gate_cancel(gate))
     }
-    pub fn ee_rts_world_flush_queued_placements(world: usize) {
-        let _ = world;
-        fwd!(crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world as *mut c_void))
-    }
 }
 
 fn c_text(text: &[u8]) -> CString {
