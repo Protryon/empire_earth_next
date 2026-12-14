@@ -25,7 +25,6 @@ use crate::world::view::WorldView;
 
 // the exports the statements called
 mod sys {
-    pub use crate::ai::next_game::trace::ee_ai_out_of_synch_checksum;
     pub use crate::cp::player_game::{ee_cp_pl_set_active, ee_cp_pl_set_next_attack_time};
 
     pub use crate::units::player_kind::{detach_unit, unit_taken};
@@ -1412,35 +1411,6 @@ pub(super) fn round<G: crate::scenario::entry::ScenarioGame>(
             0
         }
         _ => return None,
-    })
-}
-
-/// The capture read `op` (`EE_SCENARIO_CAP_*` on `object`) answered from a record or a Rust export, or None for the
-/// C++ host's. TEST ONLY.
-pub fn capture(op: u32, object: u64) -> Option<i64> {
-    use crate::scenario::sm_capture::*;
-    with_read(|t| {
-        let objects = || crate::world::view::PlayerView::of(t, object).map(|pl| &pl.player().objects);
-        let computer = || objects().map_or(0, |o| o.mComputerPlayer.raw() as i64);
-        Some(match op {
-            EE_SCENARIO_CAP_MESSAGES => crate::ids::ScenarioManagerId::from_raw(object)
-                .and_then(|mid| crate::scenario::store::with_manager(mid, |mgr| mgr.messages.items.len() as i64))
-                .unwrap_or(0),
-            EE_SCENARIO_CAP_TIMED => object as i64,
-            EE_SCENARIO_CAP_PLAYER_COMPUTER => computer(),
-            EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS | EE_SCENARIO_CAP_PLAYER_RUNNING_GROUPS => {
-                crate::units::group_host::with_lists(object, |gl| {
-                    if op == EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS {
-                        gl.pending.len() as i64
-                    } else {
-                        gl.running.len() as i64
-                    }
-                })
-            }
-            EE_SCENARIO_CAP_UNIT_CHECKSUM => crate::units::unit_calls::game::checksum(object, 3) as i32 as i64,
-            EE_SCENARIO_CAP_CP_SUM => sys::ee_ai_out_of_synch_checksum() as i64,
-            _ => return None,
-        })
     })
 }
 
