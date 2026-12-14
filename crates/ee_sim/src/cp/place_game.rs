@@ -105,7 +105,8 @@ pub const EE_CP_PLACE_CLASS_EXISTS: i32 = 18;
 pub const EE_CP_PLACE_CLASS_TILE_SIZE: i32 = 19;
 pub const EE_CP_PLACE_CLASS_TERRAIN: i32 = 20;
 pub const EE_CP_PLACE_CLASS_TECHNOLOGY: i32 = 21;
-pub const EE_CP_PLACE_HAS_MAP: i32 = 22;
+/// The map characteristics, or -1 without a map (zero flags are valid).
+pub const EE_CP_PLACE_MAP_FLAGS: i32 = 22;
 /// `GetTileAtLocation(v0, v1)`'s terrain (-1: no tile)
 pub const EE_CP_PLACE_TILE_TERRAIN: i32 = 24;
 /// `GetTile(v0, v1)`'s terrain (-1: no tile)
@@ -166,11 +167,8 @@ pub const EE_CP_CENTER_WORLD_COMPLEX: i32 = 115;
 pub const EE_CP_PLAYER_BEHAVIOR_FLOAT: i32 = 300;
 pub const EE_CP_PLAYER_BASE_POP_LIMIT: i32 = 301;
 pub const EE_CP_PLAYER_TEAM_WONDERS: i32 = 305;
-pub const EE_CP_PLAYER_NUM_PLAYERS: i32 = 307;
 /// player `v0`: -1 none, else `IsHuman()`
 pub const EE_CP_PLAYER_HUMAN: i32 = 308;
-pub const EE_CP_PLAYER_POPULATION: i32 = 309;
-pub const EE_CP_PLAYER_HANDLE: i32 = 310;
 pub const EE_CP_PLAYER_PATH_AREA_ID: i32 = 311;
 pub const EE_CP_PLAYER_UNIT_CONTINENT_AT: i32 = 312;
 pub const EE_CP_PLAYER_IS_EPOCH: i32 = 325;
@@ -450,11 +448,8 @@ impl PlaceHost for Game<'_> {
     fn class_technology(&mut self, class: i32) -> i32 {
         self.q(EE_CP_PLACE_CLASS_TECHNOLOGY, 0, &[class as i64]) as i32
     }
-    fn has_map(&mut self) -> bool {
-        self.q(EE_CP_PLACE_HAS_MAP, 0, &[]) != 0
-    }
-    fn map_flags(&mut self) -> u32 {
-        map_characteristics().unwrap_or(0)
+    fn map_flags(&mut self) -> Option<u32> {
+        u32::try_from(self.q(EE_CP_PLACE_MAP_FLAGS, 0, &[])).ok()
     }
     fn tile_terrain(&mut self, t: Tile) -> Option<i32> {
         let r = self.q(EE_CP_PLACE_TILE_TERRAIN, 0, &xy(t));
@@ -646,21 +641,12 @@ impl PlayerHost for Game<'_> {
     fn team_contains(&mut self, team: u32, player: u32) -> bool {
         crate::app::teams_ffi::ee_app_teams_contains(team as usize, player)
     }
-    fn num_players(&mut self) -> u32 {
-        self.q(EE_CP_PLAYER_NUM_PLAYERS, 0, &[]) as u32
+    fn human_players(&mut self) -> Vec<u64> {
+        let count = super::player_game::player_count();
+        super::cp_world(|w| super::place_world::human_players_in(w, count))
     }
-    fn num_world_players(&mut self) -> u32 {
-        self.q(EE_CP_PLAYER_NUM_PLAYERS, 0, &[]) as u32
-    }
-    fn player_human(&mut self, i: u32) -> Option<bool> {
-        let r = self.q(EE_CP_PLAYER_HUMAN, 0, &[i as i64]);
-        (r >= 0).then_some(r != 0)
-    }
-    fn player_population(&mut self, i: u32) -> i32 {
-        self.q(EE_CP_PLAYER_POPULATION, 0, &[i as i64]) as i32
-    }
-    fn player_handle_at(&mut self, i: u32) -> u64 {
-        self.q(EE_CP_PLAYER_HANDLE, 0, &[i as i64]) as u64
+    fn player_population(&mut self, player: u64) -> i32 {
+        super::player_world::total_population(player, true, true) as i32
     }
     fn path_area_id(&mut self, t: Tile) -> u16 {
         self.q(EE_CP_PLAYER_PATH_AREA_ID, 0, &xy(t)) as u16
@@ -980,9 +966,4 @@ pub fn pending_epoch(ctx: &EeCpPlaceCtx) -> i32 {
 /// `AvoidsEnemies`
 pub fn avoids_enemies(ctx: &EeCpPlaceCtx, unit: u64) -> bool {
     ev::avoids_enemies(&mut game(ctx), unit)
-}
-
-/// Read the map and its characteristics together. A zero flag word can still describe a live map.
-pub(crate) fn map_characteristics() -> Option<u32> {
-    crate::cp::cp_world(|w| w.map().map(|m| m.fields.mMapCharacteristics))
 }

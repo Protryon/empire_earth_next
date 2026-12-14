@@ -130,24 +130,6 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
         EE_CP_PLAYER_BASE_CAN_AFFORD => {
             b(base_virtual(me, crate::units::player::EE_UNITS_PLAYER_CAN_AFFORD, a, v0 as i64, v1 as i64) != 0)
         }
-        EE_CP_PLAYER_NUM_PLAYERS => i64::from(player_count()),
-        EE_CP_PLAYER_HUMAN | EE_CP_PLAYER_POPULATION | EE_CP_PLAYER_HANDLE | EE_CP_PLACE_HAS_PLAYER0 => {
-            let index = match op {
-                EE_CP_PLACE_HAS_PLAYER0 => 0,
-                EE_CP_PLAYER_HANDLE => v[0] as u32 as usize,
-                _ => v[0] as usize,
-            };
-            let (handle, human) = crate::cp::cp_world(|w| {
-                let owner = crate::ids::PlayerId::from_index(index).and_then(|id| w.player(id));
-                (owner.map_or(0, |p| p.as_handle()), owner.map(|p| p.is_human()))
-            });
-            match op {
-                EE_CP_PLAYER_HUMAN => human.map_or(-1, b),
-                EE_CP_PLAYER_POPULATION => total_population(handle, true, true),
-                EE_CP_PLACE_HAS_PLAYER0 => b(handle != 0),
-                _ => handle as i64,
-            }
-        }
         EE_CP_PLAYER_TOTAL_POPULATION => total_population(me, v[0] != 0, v[1] != 0),
         EE_CP_PLAYER_UNIT_CONTINENT_AT => cm().unit_continent_at(a) as i64,
         EE_CP_PLAYER_IS_EPOCH => b(v0 >= 0 && v0 < crate::tech::tech_ids::ee_tech_epoch_count() as i32),
@@ -361,8 +343,7 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
         | EE_CP_PLACE_CLASS_EXISTS
         | EE_CP_PLACE_CLASS_TILE_SIZE
         | EE_CP_PLACE_CLASS_TERRAIN
-        | EE_CP_PLACE_CLASS_TECHNOLOGY
-        | EE_CP_PLACE_HAS_MAP => crate::cp::cp_world(|w| {
+        | EE_CP_PLACE_CLASS_TECHNOLOGY => crate::cp::cp_world(|w| {
             if op == EE_CP_PLAYER_SET_EMPTY {
                 return b(crate::app::unit_sets::is_empty_in(w, v0 as usize));
             }
@@ -371,9 +352,6 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
             }
             if op == EE_CP_PLACE_CLASS_COUNT {
                 return w.class_count() as i64;
-            }
-            if op == EE_CP_PLACE_HAS_MAP {
-                return b(w.map().is_some());
             }
             let Some(c) = u16::try_from(v0).ok().and_then(|index| w.class(crate::ids::ClassId::new(index))) else {
                 return 0;

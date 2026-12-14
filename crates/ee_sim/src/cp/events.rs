@@ -68,14 +68,9 @@ pub trait PlayerHost: PlaceHost {
     fn num_teams(&mut self) -> u32;
     fn team_has_wonders(&mut self, team: u32) -> bool;
     fn team_contains(&mut self, team: u32, player: u32) -> bool;
-    /// `gWorld.GetNumPlayers()`; player `i`'s `IsHuman()` (None: no player), `GetTotalPopulation(true, true)`, the
-    /// player (`gWorld.GetPlayer(i)`)
-    fn num_players(&mut self) -> u32;
-    /// `gWorld.mNumPlayers`
-    fn num_world_players(&mut self) -> u32;
-    fn player_human(&mut self, i: u32) -> Option<bool>;
-    fn player_population(&mut self, i: u32) -> i32;
-    fn player_handle_at(&mut self, i: u32) -> u64;
+    /// Occupied human slots in ascending slot order, excluding nature.
+    fn human_players(&mut self) -> Vec<u64>;
+    fn player_population(&mut self, player: u64) -> i32;
     /// the id of `GetPathAreaAt(tile)` (0: none); `GetContinentAt(unit)`
     fn path_area_id(&mut self, t: Tile) -> u16;
     fn unit_continent_at(&mut self, unit: u64) -> u64;
@@ -141,18 +136,8 @@ pub fn work_out_population<H: PlayerHost + ?Sized>(h: &mut H) {
         i += 1;
     }
     let cap = if !found && !deathmatch {
-        let mut j = 1;
-        while j < h.num_players() {
-            if h.player_human(j) == Some(true) {
-                let mut count = h.player_population(j);
-                if count >= own {
-                    count = own;
-                }
-                if max <= count {
-                    max = count;
-                }
-            }
-            j += 1;
+        for player in h.human_players() {
+            max = max.max(h.player_population(player).min(own));
         }
         if !h.cheat_on(CP_CHEAT_POP_BAND) {
             max = own;
@@ -195,11 +180,16 @@ pub fn object_region<H: PlayerHost + ?Sized>(h: &mut H, unit: u64) -> u16 {
 /// `GetObjectsToGroup`: nature's stone, gold, iron and forage reachable from the town centre (all on island and planet
 /// maps), and the number of fish.
 pub fn objects_to_group<H: PlayerHost + ?Sized>(h: &mut H) -> (Vec<u64>, i32) {
-    let any = h.has_map() && {
-        let flags = h.map_flags();
-        flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS || flags & CP_MAP_PLANETS == CP_MAP_PLANETS
-    };
+    let flags = h.map_flags().unwrap_or_default();
     let town = h.town();
+    resources_near_town(h, town, water_map(flags))
+}
+
+fn water_map(flags: u32) -> bool {
+    flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS || flags & CP_MAP_PLANETS == CP_MAP_PLANETS
+}
+
+fn resources_near_town<H: PlayerHost + ?Sized>(h: &mut H, town: Tile, any: bool) -> (Vec<u64>, i32) {
     let mut out = Vec::new();
     let mut count = 0;
     for u in h.nature_units().unwrap_or_default() {
@@ -236,14 +226,13 @@ pub fn objects_to_group<H: PlayerHost + ?Sized>(h: &mut H) -> (Vec<u64>, i32) {
 /// fishes.
 pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
     let range = h.drop_off_distance();
-    let has_map = h.has_map();
-    let flags = if has_map { h.map_flags() } else { 0 };
-    let water = has_map && (flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS || flags & CP_MAP_PLANETS == CP_MAP_PLANETS);
+    let flags = h.map_flags().unwrap_or_default();
+    let water = water_map(flags);
     let town = h.town();
     if !h.has_player0() || town[0] == CP_NO_TILE || town[1] == CP_NO_TILE {
         return;
     }
-    let (units, count) = objects_to_group(h);
+    let (units, count) = resources_near_town(h, town, water);
     for u in units {
         let mut found = false;
         for c in h.centers() {
@@ -296,7 +285,7 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
             });
         h.center_set_active(c, active);
     }
-    let fishing = count >= 10 && has_map && flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS;
+    let fishing = count >= 10 && flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS;
     rec_mut(h, |f| f.mUsesFishing = fishing);
 }
 
@@ -540,14 +529,7 @@ pub fn retire_obsolete_units<H: PlayerHost + ?Sized>(h: &mut H) {
     if !h.cheat_on(CP_CHEAT_RETIRE) || epoch < CP_EPOCH_WW1 {
         return;
     }
-    let mut humans = Vec::new();
-    let mut i = h.num_world_players() as i64 - 1;
-    while i > 0 {
-        if h.player_human(i as u32) == Some(true) {
-            humans.push(h.player_handle_at(i as u32));
-        }
-        i -= 1;
-    }
+    let humans = h.human_players();
     if humans.is_empty() {
         return;
     }
@@ -561,13 +543,7 @@ pub fn retire_obsolete_units<H: PlayerHost + ?Sized>(h: &mut H) {
         if !CP_RETIRED_TYPES.contains(&ci.unit_type) {
             continue;
         }
-        let mut found = ci.hit_points > 0;
-        let mut k = humans.len() as i64 - 1;
-        while k >= 0 && found {
-            found = !h.seen_by(c, humans[k as usize]);
-            k -= 1;
-        }
-        if found {
+        if ci.hit_points > 0 && !humans.iter().any(|&player| h.seen_by(c, player)) {
             doomed.push(c);
         }
     }

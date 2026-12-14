@@ -246,8 +246,10 @@ pub trait PlaceHost {
 
     // ---- the map
     /// `gWorld.mMap != NULL`, its `mMapCharacteristics`
-    fn has_map(&mut self) -> bool;
-    fn map_flags(&mut self) -> u32;
+    fn has_map(&mut self) -> bool {
+        self.map_flags().is_some()
+    }
+    fn map_flags(&mut self) -> Option<u32>;
     /// `GetTileAtLocation(tile)`'s `mTerrainType` (None: no tile)
     fn tile_terrain(&mut self, t: Tile) -> Option<i32>;
     /// `GetTile(x, y)`'s `mTerrainType` (None: no tile)

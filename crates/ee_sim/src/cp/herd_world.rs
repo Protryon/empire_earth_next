@@ -423,20 +423,6 @@ pub mod game {
                     io.f[0] = crate::units::u12a_small::game::cu_distance_squared(&ma, &mb);
                 }
             }
-            EE_CP_HERD_MAP_Z | EE_CP_HERD_MAP_SIZE => {
-                let (map, size) = crate::cp::cp_world(|w| w.map().map_or((0, 0), |m| (m.as_handle(), m.size())));
-                if op == EE_CP_HERD_MAP_Z {
-                    io.f[0] = crate::units::uu::UuHost::mesh_z(
-                        &mut crate::units::uu_host::Game,
-                        map,
-                        v[0] as i32,
-                        v[1] as i32,
-                    );
-                } else {
-                    let (width, height) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width, r.height));
-                    io.v[..3].copy_from_slice(&[i64::from(width), i64::from(height), size]);
-                }
-            }
             EE_CP_HERD_FIELDS_OF => {
                 return if a == 0 { 0 } else { crate::astar::objects::herd_fields_ptr(a) as usize as i64 };
             }
@@ -584,9 +570,25 @@ pub mod game {
                         .unwrap_or(false),
                 )
             }
-            EE_CP_HERD_HAS_MAP | EE_CP_HERD_MAP_TILE_AT | EE_CP_HERD_MAP_TILE => crate::cp::cp_world(|w| {
-                i64::from(w.map().is_some_and(|m| op == EE_CP_HERD_HAS_MAP || m.tile(io.v[0], io.v[1]).is_some()))
-            }),
+            EE_CP_HERD_HAS_MAP | EE_CP_HERD_MAP_TILE_AT | EE_CP_HERD_MAP_TILE | EE_CP_HERD_MAP_Z => {
+                let [x, y, ..] = io.v;
+                // Resolve the tile and map together, then release the World
+                // before calling the game's terrain mesh.
+                let map = crate::cp::cp_world(|w| {
+                    let map = w.map()?;
+                    if op != EE_CP_HERD_HAS_MAP {
+                        map.tile(x, y)?;
+                    }
+                    Some(map.as_handle())
+                });
+                if op == EE_CP_HERD_MAP_Z {
+                    io.f[0] =
+                        map.map_or(0.0, |m| crate::units::uu_host::ee_units_uu_host_mesh_z(m, x as i32, y as i32));
+                    0
+                } else {
+                    i64::from(map.is_some())
+                }
+            }
             EE_CP_HERD_BASE_POINT => {
                 // the area's own random point (`EEAIArea::AreaRandomPoint`), x high, y low
                 let p = crate::astar::cm_world::ee_astar_area_random_point(area);

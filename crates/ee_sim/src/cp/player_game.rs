@@ -1159,7 +1159,7 @@ fn civ_name(cp: &Cp) -> Vec<u8> {
 fn choose_civilization(cp: &Cp) {
     let s = cp.scope(cpev::CHOOSE_CIVILIZATION);
     let epoch = cp.current_epoch().unwrap_or(100000) as i32;
-    let flags = pg::map_characteristics();
+    let flags = u32::try_from(cp.q(pg::EE_CP_PLACE_MAP_FLAGS, 0, 0, &[])).ok();
     let waterless = flags.is_some_and(|bits| i64::from(bits) & ops::MAP_WATERLESS == ops::MAP_WATERLESS);
     let space = flags.is_some() && cp.on(EE_CP_PLAYER_SPACE_MAP);
     if let Some(name) = pg::choose_civilization(&cp.ctx, epoch, waterless, space) {
@@ -1614,27 +1614,9 @@ pub(super) fn player_count() -> u32 {
     world_read(|t| WorldView::global(t).map_or(0, |w| w.num_players() as u32))
 }
 
-/// `gWorld.mPlayers[id]`'s `mComputerPlayer` (0: none or past the players; was EEComputerPlayer.cpp's)
-fn computer_player_at(id: u32) -> u64 {
-    world_read(|t| {
-        crate::world::WorldView::global(t)
-            .filter(|w| u64::from(id) < w.num_players())
-            .and_then(|w| w.player(id as usize))
-            .map_or(0, |p| p.computer_player_handle())
-    })
-}
-
 /// `EEAfterLoad(f)` with `&mut World`: the game's first after-load list (ee_game physics.rs)
 fn world_after_load(f: Box<dyn FnOnce(&mut crate::World) + Send>) {
     crate::world::game_hooks::after_load_world(f);
-}
-
-/// The world's computer player `id` (its `EEPlayer*`; 0: none or past the players).
-///
-/// # Safety
-/// On the simulation thread.
-pub fn computer_at(id: u32) -> u64 {
-    computer_player_at(id)
 }
 
 struct StateCtx<'a> {

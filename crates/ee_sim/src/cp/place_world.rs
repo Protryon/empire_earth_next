@@ -41,6 +41,15 @@ pub fn sort_order(keys: &[i64]) -> Vec<u32> {
     pairs.into_iter().map(|p| p.1).collect()
 }
 
+/// Snapshot only handles. Population and visibility queries can enter the world again.
+pub(super) fn human_players_in(world: &crate::World, count: u32) -> Vec<u64> {
+    world
+        .players()
+        .filter(|(id, p)| id.index() > 0 && id.index() < count as usize && p.is_human())
+        .map(|(_, p)| p.as_handle())
+        .collect()
+}
+
 fn tile_answer(world: &crate::World, x: i64, y: i64, free: bool) -> i64 {
     let Some(tile) = world.map().and_then(|map| map.tile(x, y)) else { return -1 };
     if free {
@@ -161,8 +170,15 @@ mod game {
             | pg::EE_CP_PLACE_TECH_KIND
             | pg::EE_CP_PLACE_OWN_UNITS
             | pg::EE_CP_PLACE_NATURE_UNITS
+            | pg::EE_CP_PLACE_HAS_PLAYER0
+            | pg::EE_CP_PLAYER_HUMAN
             | pg::EE_CP_PLACE_TOWNS => crate::cp::cp_world(|w| {
-                let nature = op == pg::EE_CP_PLACE_NATURE_UNITS;
+                if op == pg::EE_CP_PLAYER_HUMAN {
+                    return crate::ids::PlayerId::from_index(v0 as usize)
+                        .and_then(|id| w.player(id))
+                        .map_or(-1, |p| i64::from(p.is_human()));
+                }
+                let nature = matches!(op, pg::EE_CP_PLACE_NATURE_UNITS | pg::EE_CP_PLACE_HAS_PLAYER0);
                 let owner = if nature {
                     crate::ids::PlayerId::from_index(0).and_then(|id| w.player(id))
                 } else {
@@ -170,6 +186,7 @@ mod game {
                 };
                 let tree = owner.and_then(|p| p.objects.mTechnologies);
                 match op {
+                    pg::EE_CP_PLACE_HAS_PLAYER0 => i64::from(owner.is_some()),
                     pg::EE_CP_PLACE_EPOCH => {
                         tree.and_then(|id| w.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch as i64)
                     }
@@ -226,9 +243,11 @@ mod game {
             }),
             pg::EE_CP_PLACE_UNIT_INFO
             | pg::EE_CP_PLACE_UNITS_IN_RECT
+            | pg::EE_CP_PLACE_MAP_FLAGS
             | pg::EE_CP_PLACE_TILE_TERRAIN
             | pg::EE_CP_PLACE_MAP_TILE_TERRAIN
             | pg::EE_CP_PLACE_TILE_FREE => crate::cp::cp_world(|w| match op {
+                pg::EE_CP_PLACE_MAP_FLAGS => w.map().map_or(-1, |m| i64::from(m.fields.mMapCharacteristics)),
                 pg::EE_CP_PLACE_UNIT_INFO => {
                     io.unit = unit_info_in(w, a);
                     0
@@ -385,6 +404,24 @@ mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn human_roster_excludes_nature_computers_and_unloaded_slots() {
+        use crate::ids::PlayerId;
+        use crate::units::player_kind::EeUnitsPlayerKindTag;
+        use crate::world::Player;
+
+        let mut world = crate::World::new();
+        for slot in [4, 2, 0, 6, 3] {
+            let mut player = Box::new(Player::new());
+            player.kind.mKind = if slot == 3 { EeUnitsPlayerKindTag::Computer } else { EeUnitsPlayerKindTag::Human };
+            world.set_player(PlayerId::new(slot).unwrap(), player);
+        }
+        let handle = |slot| world.player_handle(PlayerId::new(slot).unwrap());
+        assert_eq!(human_players_in(&world, 5), [handle(2), handle(4)]);
+        assert_eq!(human_players_in(&world, 7), [handle(2), handle(4), handle(6)]);
+        assert!(human_players_in(&world, 0).is_empty());
+    }
 
     #[test]
     fn house_search_keeps_input_and_deduplicates_large_buildings_by_id() {

@@ -24,6 +24,8 @@ struct World {
     hull: Vec<(i64, i64)>,
     media: BTreeMap<u64, i64>,
     off_map: bool,
+    height: f32,
+    formation_center: [f32; 3],
     /// the goals given: (op, unit, target or the slot's x bits)
     goals: Vec<(i32, u64, u64)>,
     fled: Vec<u64>,
@@ -139,6 +141,7 @@ impl HerdHost for World {
                 0
             }
             EE_CP_HERD_FORMATION => {
+                self.formation_center.copy_from_slice(&io.f[..3]);
                 for &u in &io.input {
                     io.list2.push([u as i64, 0, 0, 0]);
                 }
@@ -178,6 +181,10 @@ impl HerdHost for World {
                 let u = self.units[&a];
                 io.f[0] = u.tile_x as f32 + 0.5;
                 io.f[1] = u.tile_y as f32 + 0.5;
+                0
+            }
+            EE_CP_HERD_MAP_Z => {
+                io.f[0] = if self.off_map { 0.0 } else { self.height };
                 0
             }
             EE_CP_HERD_MAP_TILE => i64::from(!self.off_map),
@@ -248,6 +255,18 @@ fn herd_of(w: &mut World, units: &[u64]) -> EeHerdFields {
         h.add_unit(u);
     }
     f
+}
+
+#[test]
+fn move_center_uses_half_depth_only_at_submerged_tiles() {
+    let mut world = World::new();
+    let mut fields = herd_of(&mut world, &[]);
+    for (off_map, height, z) in [(false, -6.0, -3.0), (false, 2.0, 0.0), (true, -6.0, 0.0)] {
+        world.off_map = off_map;
+        world.height = height;
+        Herd::new(&mut world, &mut fields).move_to(7, 2, 3);
+        assert_eq!(world.formation_center, [7.5, 2.5, z]);
+    }
 }
 
 #[test]

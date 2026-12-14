@@ -429,10 +429,9 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     if !(result && strict) {
         return result;
     }
-    let open = h.has_map() && {
-        let flags = h.map_flags();
-        flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS || flags & CP_MAP_PLANETS == CP_MAP_PLANETS
-    };
+    let open = h
+        .map_flags()
+        .is_some_and(|flags| flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS || flags & CP_MAP_PLANETS == CP_MAP_PLANETS);
     if !open {
         result = !h.choke_at(t);
     }
@@ -1053,7 +1052,7 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
     let town = h.town();
     let mut sites: Vec<Tile> = Vec::new();
     if class == CP_TYPE_SPACE_TURRET {
-        if h.map_flags() & CP_MAP_PLANETS == CP_MAP_PLANETS {
+        if h.map_flags().is_some_and(|f| f & CP_MAP_PLANETS == CP_MAP_PLANETS) {
             for (c, center) in town_continents(h, town) {
                 let mut tiles = h.shore_tiles(c);
                 sort_by_key(h, &mut tiles, |t| distance_squared(center, *t));
@@ -1127,7 +1126,7 @@ fn near_tower_or_priest<H: PlaceHost + ?Sized>(h: &mut H, class: i32, t: Tile, r
 /// first, nearest the town centre first), then near an open gate, then at a choke point near a town not yet guarded
 /// by that class.
 pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, out: &mut Tile) -> bool {
-    let has_map = h.has_map();
+    let flags = h.map_flags();
     let class_exists = h.class_exists(class);
     let epoch = h.epoch();
     let gate_type = gate_class(epoch);
@@ -1140,7 +1139,7 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
     let r = h.range(class);
     let r2 = h.range(class);
     let range = (r * 1.5) * (r2 * 1.5);
-    if has_map && h.map_flags() & CP_MAP_ISLANDS == CP_MAP_ISLANDS {
+    if flags.is_some_and(|f| f & CP_MAP_ISLANDS == CP_MAP_ISLANDS) {
         for (c, hull) in town_continents(h, town) {
             if result {
                 break;

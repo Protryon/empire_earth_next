@@ -385,9 +385,9 @@ pub const EE_CP_HERD_DISTANCE: i32 = 43;
 pub const EE_CP_HERD_MAP_TILE: i32 = 44;
 /// `gWorld.mMap->GetTileAtLocation((v0, v1)) != NULL`; -1: no map
 pub const EE_CP_HERD_MAP_TILE_AT: i32 = 45;
-/// `gWorld.mMap->mTerrainMesh.GetZ(v0, v1)` into `f0`
+/// The tile’s terrain mesh height in `f0`, zero if the tile is missing.
 pub const EE_CP_HERD_MAP_Z: i32 = 46;
-/// `gWorld.GetMap()->GetSize()`; `gMapWidth`, `gMapHeight` into `v0`, `v1`
+/// Continent grid width and height in `v0`, `v1`.
 pub const EE_CP_HERD_MAP_SIZE: i32 = 47;
 /// a young one of animal `b` born by parent `a` (`CreateUnit`, its growth, grow time, search timer, `HoldUnit`)
 pub const EE_CP_HERD_BIRTH: i32 = 48;
@@ -943,15 +943,9 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     pub fn move_to(&mut self, x: i32, y: i32, radius: u32) -> bool {
         let mut result = false;
         let mut center = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: 0.0 };
-        if self.map_tile(x, y) {
-            let mut io = EeHerdIo::default();
-            io.v[0] = i64::from(x);
-            io.v[1] = i64::from(y);
-            self.h.call(EE_CP_HERD_MAP_Z, 0, 0, &mut io);
-            let z = io.f[0];
-            if z < 0.0 {
-                center.z = z * 0.5;
-            }
+        let z = self.opv(EE_CP_HERD_MAP_Z, 0, &[i64::from(x), i64::from(y)]).1.f[0];
+        if z < 0.0 {
+            center.z = z * 0.5;
         }
         let (_, dims) = self.opv(EE_CP_HERD_MAP_SIZE, 0, &[]);
         let on_map = (x as u32 as u64) < dims.v[0] as u64 && (y as u32 as u64) < dims.v[1] as u64;
