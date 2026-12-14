@@ -97,30 +97,6 @@ pub const EE_UNITS_EU_CLEAR_CAMERA_UNIT: i32 = 141;
 pub const EE_UNITS_EU_CLEAR_CAMERA_UNIT_B: i32 = 167;
 /// `mPlayer->UnitTaken(this, b != 0)`
 pub const EE_UNITS_EU_UNIT_TAKEN: i32 = 142;
-/// `gWorld.mMap->GetTile(b, c)->IsVisibleTo(GetPlayer())`
-pub const EE_UNITS_EU_TILE_VISIBLE: i32 = 143;
-/// `GetStats()->mCarryAmount > 0`
-pub const EE_UNITS_EU_CARRIES: i32 = 144;
-/// unit `a`'s `mResourceAmount`
-pub const EE_UNITS_EU_RESOURCE_AMOUNT_OF: i32 = 145;
-/// unit `a`'s `mResourceType`
-pub const EE_UNITS_EU_RESOURCE_TYPE_OF: i32 = 146;
-/// unit `a`'s `GetUnitClass()->GetCategory()` (0: this unit's)
-pub const EE_UNITS_EU_CATEGORY_OF: i32 = 147;
-/// unit `a`'s `GetUnitClass()->GetUnitType()`
-pub const EE_UNITS_EU_UNIT_TYPE_OF: i32 = 148;
-/// unit `a`'s `GetPlayer() == GetPlayer()`
-pub const EE_UNITS_EU_SAME_PLAYER: i32 = 149;
-/// unit `a`'s `GetComplexUnit()->mIsBuilt`
-pub const EE_UNITS_EU_IS_BUILT_OF: i32 = 150;
-/// unit `a`'s `GetHitPoints() == GetStats()->mMaxHitPoints`
-pub const EE_UNITS_EU_FULL_HEALTH_OF: i32 = 151;
-/// unit `a`'s `mTile->mTerrainType`
-pub const EE_UNITS_EU_TERRAIN_OF: i32 = 152;
-/// `GetPlayer()->GetEnemy(unit a's GetPlayer()->mPlayerID) != 0`
-pub const EE_UNITS_EU_ENEMY_OF: i32 = 153;
-/// unit `a`'s `GetHitPoints()`
-pub const EE_UNITS_EU_HIT_POINTS_OF: i32 = 154;
 /// `gContinentManager.GetContinentAt(this)`
 pub const EE_UNITS_EU_CONTINENT_AT: i32 = 155;
 /// continent `a`'s `GetCategory()`
@@ -344,54 +320,61 @@ pub fn kill<H: EuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     }
 }
 
-/// `CanGather(resource, x, y, visible, ignore_amount)`: whether the unit may gather from another (a visible tile,
-/// resource left unless ignored): a land citizen takes its own fully repaired farm or a dead or enemy non-citizen
-/// off deep water; a naval citizen enemy naval units.
-pub fn can_gather<H: EuHost + ?Sized>(
-    h: &mut H,
-    unit: u64,
-    other: u64,
-    x: i64,
-    y: i64,
-    visible: bool,
-    ignore: bool,
+/// All gather decisions are reads. Keep the source, target, classes and
+/// players in the same world borrow, including the staged owner handles.
+fn can_gather(
+    world: &crate::World,
+    unit: &crate::world::Unit,
+    category: i64,
+    target: &crate::world::Unit,
+    (x, y): (i64, i64),
+    (visible, ignore_amount): (bool, bool),
 ) -> bool {
-    let s = &mut S { h, unit };
-    let mut visible = visible;
-    if !visible && s.yes(EE_UNITS_EU_HAS_MAP) && s.qbc(EE_UNITS_EU_MAP_TILE_EXISTS, x, y) != 0 {
-        visible = s.qbc(EE_UNITS_EU_TILE_VISIBLE, x, y) != 0;
-    }
-    if !s.yes(EE_UNITS_EU_CARRIES) || !visible {
-        return false;
-    }
-    if !ignore && s.qa(EE_UNITS_EU_RESOURCE_AMOUNT_OF, other) <= 0 {
-        return false;
-    }
-    let kind = s.qa(EE_UNITS_EU_RESOURCE_TYPE_OF, other);
-    if kind <= RESOURCE_ANY || kind >= RESOURCES_END {
-        return false;
-    }
-    let category = s.qa(EE_UNITS_EU_CATEGORY_OF, 0);
-    if category == CATEGORY_LAND_CITIZEN {
-        if s.qa(EE_UNITS_EU_UNIT_TYPE_OF, other) == UNIT_TYPE_FARM {
-            return s.qa(EE_UNITS_EU_SAME_PLAYER, other) != 0
-                && s.qa(EE_UNITS_EU_IS_BUILT_OF, other) != 0
-                && s.qa(EE_UNITS_EU_FULL_HEALTH_OF, other) != 0;
-        }
-        if s.qa(EE_UNITS_EU_TERRAIN_OF, other) == TERRAIN_DEEP_WATER {
+    use crate::units::rec::player_handle_in;
+    let player = unit.rts.mPlayer.and_then(|id| world.player(id));
+    if !visible {
+        if crate::world::WorldView::from_world(world).is_none_or(|w| w.rts().get().mMap.is_null()) {
             return false;
         }
-        let other_category = s.qa(EE_UNITS_EU_CATEGORY_OF, other);
-        if other_category == CATEGORY_LAND_CITIZEN || other_category == CATEGORY_NAVAL_CITIZEN {
+        let tile = world.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)));
+        if !tile.zip(player).is_some_and(|(t, p)| t.visibility(p.raw_id() as usize) > 0 || p.rts.mSeesAll) {
             return false;
         }
-        return (s.qa(EE_UNITS_EU_SAME_PLAYER, other) == 0 && s.qa(EE_UNITS_EU_ENEMY_OF, other) != 0)
-            || s.qa(EE_UNITS_EU_HIT_POINTS_OF, other) == 0;
     }
-    category == CATEGORY_NAVAL_CITIZEN
-        && s.qa(EE_UNITS_EU_CATEGORY_OF, other) == CATEGORY_NAVAL
-        && s.qa(EE_UNITS_EU_SAME_PLAYER, other) == 0
-        && s.qa(EE_UNITS_EU_ENEMY_OF, other) != 0
+    let stats = |u: &crate::world::Unit| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+    let kind = i64::from(target.unit.mResourceType);
+    if stats(unit).is_none_or(|s| s.fields.mCarryAmount <= 0)
+        || (!ignore_amount && target.unit.mResourceAmount <= 0)
+        || kind <= RESOURCE_ANY
+        || kind >= RESOURCES_END
+    {
+        return false;
+    }
+
+    let class = target.unit.mUnitClass.and_then(|id| world.class(id));
+    let target_category = class.map_or(0, |c| i64::from(c.fields.mCategory));
+    let same_player = player_handle_in(world, unit.rts.mPlayer) == player_handle_in(world, target.rts.mPlayer);
+    let enemy = || {
+        !same_player
+            && player
+                .zip(target.rts.mPlayer.and_then(|id| world.player(id)))
+                .is_some_and(|(mine, theirs)| mine.saved.mEnemies[theirs.raw_id() as usize] != 0)
+    };
+    match category {
+        CATEGORY_LAND_CITIZEN if class.is_some_and(|c| i64::from(c.fields.mUnitType) == UNIT_TYPE_FARM) => {
+            same_player
+                && target.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|cx| cx.complex.mIsBuilt)
+                && stats(target).is_some_and(|s| target.unit.mHitPoints == s.fields.mMaxHitPoints)
+        }
+        CATEGORY_LAND_CITIZEN => {
+            let tile = target.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos));
+            !tile.is_some_and(|t| i64::from(t.terrain_type()) == TERRAIN_DEEP_WATER)
+                && !matches!(target_category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+                && (enemy() || target.unit.mHitPoints == 0)
+        }
+        CATEGORY_NAVAL_CITIZEN => target_category == CATEGORY_NAVAL && enemy(),
+        _ => false,
+    }
 }
 
 /// `FindAreaTile(land, range)`: the unit's tile, or for a multi-tile unit off a continent of the wanted kind the
@@ -537,7 +520,13 @@ pub mod game {
 
     /// Safe internal entry for `EEUnit::CanGather`.
     pub(crate) fn run_can_gather(units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> bool {
-        can_gather(&mut Game::default(), units.0, units.1, tile.0, tile.1, flags.0, flags.1)
+        crate::units::rec::with_unit_and_class(units.0, |world, unit, class| {
+            let target = if units.1 == 0 { Some(unit) } else { crate::units::rec::unit_in(world, units.1) };
+            target.is_some_and(|target| {
+                can_gather(world, unit, class.map_or(0, |c| i64::from(c.fields.mCategory)), target, tile, flags)
+            })
+        })
+        .unwrap_or(false)
     }
 
     /// `EEUnit`'s body `what` (`EE_UNITS_EU_DO_*`) on `unit`.
@@ -560,15 +549,7 @@ pub mod game {
         visible: u8,
         ignore: u8,
     ) -> u8 {
-        u8::from(can_gather(
-            &mut Game::default(),
-            unit as usize as u64,
-            other as usize as u64,
-            x,
-            y,
-            visible != 0,
-            ignore != 0,
-        ))
+        u8::from(run_can_gather((unit as usize as u64, other as usize as u64), (x, y), (visible != 0, ignore != 0)))
     }
 
     /// Safe internal entry for `ee_units_eu_nearest_footprint_tile`.

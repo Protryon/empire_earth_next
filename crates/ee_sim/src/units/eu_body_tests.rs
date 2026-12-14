@@ -109,51 +109,77 @@ fn a_simple_units_death_plays_its_effects_and_reports_it() {
 }
 
 #[test]
-fn a_citizen_gathers_its_own_repaired_farm_only() {
-    let farm = 9;
-    let base = || {
-        Mock::default()
-            .answer(EE_UNITS_EU_CARRIES, 0, 0, 1)
-            .answer(EE_UNITS_EU_RESOURCE_AMOUNT_OF, farm, 0, 10)
-            .answer(EE_UNITS_EU_RESOURCE_TYPE_OF, farm, 0, 2)
-            .answer(EE_UNITS_EU_CATEGORY_OF, 0, 0, CATEGORY_LAND_CITIZEN)
-            .answer(EE_UNITS_EU_UNIT_TYPE_OF, farm, 0, UNIT_TYPE_FARM)
-            .answer(EE_UNITS_EU_SAME_PLAYER, farm, 0, 1)
-            .answer(EE_UNITS_EU_IS_BUILT_OF, farm, 0, 1)
-    };
-    assert!(!can_gather(&mut base(), 1, farm, 0, 0, true, false));
-    assert!(can_gather(&mut base().answer(EE_UNITS_EU_FULL_HEALTH_OF, farm, 0, 1), 1, farm, 0, 0, true, false));
-    // not visible: its tile asked
-    let mut h = base().answer(EE_UNITS_EU_HAS_MAP, 0, 0, 1);
-    assert!(!can_gather(&mut h, 1, farm, 4, 5, false, false));
-    assert_eq!(h.count(EE_UNITS_EU_MAP_TILE_EXISTS), 1);
-}
+fn gathering_uses_the_current_target_and_player_records() {
+    use crate::ids::{ClassId, PlayerId, StatsHandle, TilePos};
+    use crate::world::{unit_class_upgrade::UnitClassUpgrade, Map, Player, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let mine = PlayerId::new(1).unwrap();
+    let theirs = PlayerId::new(2).unwrap();
+    let mut p = Box::new(Player::new());
+    p.rts.mPlayerID = 1;
+    p.saved.mEnemies[2] = 1;
+    world.set_player(mine, p);
+    let mut p = Box::new(Player::new());
+    p.rts.mPlayerID = 2;
+    world.set_player(theirs, p);
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.fields.mMaxHitPoints = 10;
+    stats.fields.mCarryAmount = 1;
+    let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+    let mut citizen = Unit::new(true);
+    citizen.rts.mPlayer = Some(mine);
+    citizen.unit.mStats = stats;
 
-#[test]
-fn a_citizen_gathers_a_dead_animal_or_an_enemy() {
-    let other = 9;
-    let base = || {
-        Mock::default()
-            .answer(EE_UNITS_EU_CARRIES, 0, 0, 1)
-            .answer(EE_UNITS_EU_RESOURCE_AMOUNT_OF, other, 0, 10)
-            .answer(EE_UNITS_EU_RESOURCE_TYPE_OF, other, 0, 3)
-            .answer(EE_UNITS_EU_CATEGORY_OF, 0, 0, CATEGORY_LAND_CITIZEN)
-            .answer(EE_UNITS_EU_HIT_POINTS_OF, other, 0, 4)
-    };
-    // a living friend: no
-    assert!(!can_gather(&mut base().answer(EE_UNITS_EU_SAME_PLAYER, other, 0, 1), 1, other, 0, 0, true, false));
-    // an enemy: yes
-    assert!(can_gather(&mut base().answer(EE_UNITS_EU_ENEMY_OF, other, 0, 1), 1, other, 0, 0, true, false));
-    // on deep water: no
-    assert!(!can_gather(
-        &mut base().answer(EE_UNITS_EU_TERRAIN_OF, other, 0, TERRAIN_DEEP_WATER),
-        1,
-        other,
-        0,
-        0,
-        true,
-        false
-    ));
+    let class = ClassId::new(2);
+    let mut farm = UnitClass::new();
+    farm.fields.mUnitType = UNIT_TYPE_FARM as u32;
+    world.unit_classes_mut().insert(class, farm);
+    let mut resource = Unit::new(true);
+    resource.unit.mStats = stats;
+    resource.unit.mResourceAmount = 10;
+    resource.unit.mResourceType = 2;
+    resource.unit.mUnitClass = Some(class);
+    resource.rts.mPlayer = Some(mine);
+    let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    resource.unit.mComplexUnit = Some(id);
+    let land = |w: &crate::World, r: &Unit| can_gather(w, &citizen, CATEGORY_LAND_CITIZEN, r, (4, 5), (true, false));
+    resource.unit.mHitPoints = 10;
+    assert!(!land(&world, &resource));
+    world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true;
+    assert!(land(&world, &resource));
+    assert!(!can_gather(&world, &citizen, CATEGORY_LAND_CITIZEN, &resource, (4, 5), (false, false)));
+    resource.unit.mHitPoints = 4;
+    assert!(!land(&world, &resource));
+    resource.unit.mUnitClass = None;
+    assert!(!land(&world, &resource));
+    resource.unit.mHitPoints = 0;
+    assert!(land(&world, &resource));
+    resource.unit.mHitPoints = 4;
+    resource.rts.mPlayer = Some(theirs);
+    assert!(land(&world, &resource));
+
+    let mut map = Box::new(Map::new(1.0));
+    map.rts.mSize = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    let (idx, _) = map.take_next_tile(0.0).unwrap();
+    map.set_grid_slot(0, 0, Some(idx));
+    map.tile_mut(0, 0).unwrap().set_terrain_type(TERRAIN_DEEP_WATER as i32);
+    world.install_map(map);
+    resource.rts.mTile = Some(TilePos::new(0, 0));
+    assert!(!land(&world, &resource));
+
+    let ship = ClassId::new(3);
+    let mut naval = UnitClass::new();
+    naval.fields.mCategory = CATEGORY_NAVAL as u32;
+    world.unit_classes_mut().insert(ship, naval);
+    resource.unit.mUnitClass = Some(ship);
+    resource.unit.mResourceAmount = 0;
+    let sea = |r: &Unit, ignore| can_gather(&world, &citizen, CATEGORY_NAVAL_CITIZEN, r, (0, 0), (true, ignore));
+    assert!(!sea(&resource, false));
+    assert!(sea(&resource, true));
+    resource.rts.mPlayer = Some(mine);
+    assert!(!sea(&resource, true));
 }
 
 #[test]

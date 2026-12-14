@@ -951,19 +951,11 @@ pub(crate) fn eu_view(
                             x.complex.mIsDisabled && !matches!(x.complex.mDisabledReason, 0x1a | 0x1c)
                         }))
                     }
-                    EE_UNITS_EU_TILE_VISIBLE => i64::from(
-                        tile()
-                            .zip(player())
-                            .is_some_and(|(t, p)| t.visibility(p.raw_id() as usize) > 0 || p.rts.mSeesAll),
-                    ),
                     EE_UNITS_EU_COMPLEX => units.handle_of_opt(u.and_then(|x| x.unit.mComplexUnit)) as i64,
                     EE_UNITS_EU_IN_CINEMATIC => {
                         crate::world::WorldView::from_world(w).map_or(0, |v| i64::from(v.fields().get().mInCinematic))
                     }
                     EE_UNITS_EU_MAP_TILE_EXISTS => i64::from(tile().is_some()),
-                    EE_UNITS_EU_TERRAIN_OF => other()
-                        .and_then(|x| w.map()?.tile_at_pos(x.rts.mTile?))
-                        .map_or(0, |t| i64::from(t.terrain_type())),
                     EE_UNITS_EU_PREVIOUS_PART => units.handle_of_opt(cx().and_then(|x| x.complex.mPreviousPart)) as i64,
                     EE_UNITS_EU_NO_PREVIOUS_PART => i64::from(cx().is_none_or(|x| x.complex.mPreviousPart.is_none())),
                     EE_UNITS_EU_ON_MAP => i64::from(other().is_some_and(|x| x.rts.mTileNode.is_some())),
@@ -971,15 +963,11 @@ pub(crate) fn eu_view(
                     EE_UNITS_EU_SHOWS_DAMAGE => i64::from(
                         u.is_none_or(|x| x.rts.mTileNode.is_none()) || cx().is_some_and(|x| x.complex.mIsBuilt),
                     ),
-                    EE_UNITS_EU_IS_ENEMY | EE_UNITS_EU_ENEMY_OF => {
+                    EE_UNITS_EU_IS_ENEMY => {
                         let theirs = other().and_then(|x| w.player(x.rts.mPlayer?));
                         i64::from(player().zip(theirs).is_some_and(|(mine, theirs)| {
-                            (op == EE_UNITS_EU_ENEMY_OF || !std::ptr::eq(mine, theirs))
-                                && mine.saved.mEnemies[theirs.raw_id() as usize] != 0
+                            !std::ptr::eq(mine, theirs) && mine.saved.mEnemies[theirs.raw_id() as usize] != 0
                         }))
-                    }
-                    EE_UNITS_EU_SAME_PLAYER => {
-                        i64::from(player_handle() == rec::player_handle_in(w, other().and_then(|x| x.rts.mPlayer)))
                     }
                     EE_UNITS_EU_OWNER => units.handle_of_opt(other_cx().and_then(|x| x.complex.mOwner)) as i64,
                     EE_UNITS_EU_COMPLEX_OF => units.handle_of_opt(other().and_then(|x| x.unit.mComplexUnit)) as i64,
@@ -1012,18 +1000,12 @@ pub(crate) fn eu_view(
                     EE_UNITS_EU_AMMUNITION => cx().map_or(0, |x| ulong(x.complex.mAmmunition)),
                     EE_UNITS_EU_FLIGHT_TIME => cx().map_or(0, |x| long(x.complex.mFlightTime)),
                     EE_UNITS_EU_PLAYER_ID => player().map_or(0, |p| ulong(p.rts.mPlayerID)),
-                    EE_UNITS_EU_IS_BUILT_OF => i64::from(other_cx().is_some_and(|x| x.complex.mIsBuilt)),
                     EE_UNITS_EU_REGIONS_SIZE => w
                         .map()
                         .filter(|m| m.unit_regions_handle() == a as usize)
                         .and_then(|m| m.unit_regions_ref())
                         .map_or(0, |r| i64::from(r.size())),
                     EE_UNITS_EU_HAS_DEATH_SOUND => i64::from(upgrade().is_some_and(|s| !s.links.mDeathSound.is_null())),
-                    EE_UNITS_EU_CARRIES => i64::from(upgrade().is_some_and(|s| s.fields.mCarryAmount > 0)),
-                    EE_UNITS_EU_FULL_HEALTH_OF => i64::from(other().is_some_and(|x| {
-                        w.upgrade(crate::ids::StatsHandle::opt_u64(x.unit.mStats))
-                            .is_some_and(|s| x.unit.mHitPoints == s.fields.mMaxHitPoints)
-                    })),
                     EE_UNITS_EU_HIT_POINTS => u.map_or(0, |x| long(x.unit.mHitPoints)),
                     EE_UNITS_EU_HAS_SPARKS => {
                         class().map_or(0, |cls| i64::from(!cls.links.mImpactSparksEffect.is_null()))
@@ -1051,12 +1033,7 @@ pub(crate) fn eu_view(
                         )
                     }),
                     EE_UNITS_EU_RESOURCE_AMOUNT => u.map_or(0, |x| long(x.unit.mResourceAmount)),
-                    EE_UNITS_EU_RESOURCE_AMOUNT_OF => other().map_or(0, |x| long(x.unit.mResourceAmount)),
-                    EE_UNITS_EU_RESOURCE_TYPE_OF => other().map_or(0, |x| ulong(x.unit.mResourceType)),
-                    EE_UNITS_EU_CATEGORY_OF => other_class().map_or(0, |cls| ulong(cls.fields.mCategory)),
-                    EE_UNITS_EU_UNIT_TYPE_OF => other_class().map_or(0, |cls| long(cls.fields.mUnitType as i32)),
                     EE_UNITS_EU_TILE_SIZE_OF => other_class().map_or(0, |cls| long(cls.fields.mTileSize)),
-                    EE_UNITS_EU_HIT_POINTS_OF => other().map_or(0, |x| long(x.unit.mHitPoints)),
                     _ => return None,
                 };
                 Some(v)
