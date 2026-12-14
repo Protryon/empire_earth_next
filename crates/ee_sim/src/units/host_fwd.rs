@@ -740,10 +740,6 @@ pub(in crate::units) fn cu(
             0
         }
         EE_UNITS_CU_MODEL => unit_model(unit) as i64,
-        EE_UNITS_CU_DUMP_LOCATION_ELEMENT => {
-            f[0] = unit_transform(unit)[b as usize][c as usize];
-            0
-        }
         EE_UNITS_CU_PM_CLEAR_MODEL => {
             set_unit_pm_model(unit, None);
             0

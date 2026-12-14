@@ -8,7 +8,6 @@
 use crate::units::atc;
 use crate::units::cu_body::*;
 use crate::units::cu_cargo::*;
-use crate::units::cu_dump::*;
 use crate::units::cu_life::*;
 use crate::units::cu_misc::*;
 use crate::units::cu_more::*;
@@ -294,25 +293,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
     let u = U(unit);
     let o = U(a);
     let v = match op {
-        // units round 17 (fork A): the math members are the record's (cu_dump.rs, cu_life.rs, cu_misc.rs)
-        EE_UNITS_CU_DUMP_ANGULAR_VELOCITY => {
-            let v = with_unit(unit, |x| x.complex.mAngularVelocity).unwrap_or_default();
-            f[0] = match b {
-                0 => v.yaw,
-                1 => v.pitch,
-                _ => v.roll,
-            };
-            0
-        }
-        EE_UNITS_CU_DUMP_PROJECTILE_START => {
-            let v = with_unit(unit, |x| x.complex.mProjectileStart).unwrap_or_default();
-            f[0] = match b {
-                0 => v.x,
-                1 => v.y,
-                _ => v.z,
-            };
-            0
-        }
         // units round 16 (fork C): the air traffic calls on the unit's player's controller
         EE_UNITS_CU_ATC_REMOVE_AIRPORT => {
             if let Some(c) = player_atc(u.player(), b) {
@@ -364,7 +344,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // the unit's own members
         EE_UNITS_CU_COMMAND_TYPE | EE_UNITS_CU_COMMAND_KIND => u.command_type(),
         EE_UNITS_CU_PM_FRAME => long(u.frame() as i32),
-        EE_UNITS_CU_DUMP_FRAME => ulong(u.frame()),
         EE_UNITS_CU_PLAYER => u.player() as i64,
         EE_UNITS_CU_HAS_PLAYER => i64::from(u.player() != 0),
         EE_UNITS_CU_LOCATION_X => bits(u.location(0)),
