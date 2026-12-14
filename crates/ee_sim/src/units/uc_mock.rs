@@ -54,10 +54,6 @@ impl Mock {
         self.creation.weight = weight;
         self
     }
-    pub fn family(mut self, family: i64) -> Self {
-        self.creation.family = family;
-        self
-    }
     pub fn cruise(mut self, altitude: f32) -> Self {
         self.creation.cruise = altitude;
         self

@@ -32,7 +32,6 @@ use crate::units::uc_media::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 use crate::units::uca_air::*;
-use crate::units::ucb_release::*;
 use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
@@ -285,23 +284,6 @@ pub(crate) fn fwd_view(
                 crate::units::cu_body::game::clear_built(unit);
                 0
             }
-            (Kind::Buildings, EE_UNITS_UCB_REFRESH_GOALS) => {
-                crate::units::goals::ee_units_unit_refresh_goals(a);
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_REFRESH_ACTIVE) => {
-                crate::units::goals::ee_units_unit_refresh_active_goal(a);
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_FIND_PASSENGER) => {
-                ee_units_cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, u, b as u32 as i64, 0, 0)
-            }
-            (Kind::Buildings, EE_UNITS_UCB_LOAD_CARGO) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, u, a as i64, 0, 0))
-            }
-            (Kind::Buildings, EE_UNITS_UCB_SET_HOME_BASE) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, o, unit as i64, 0, 0))
-            }
             (Kind::People, EE_UNITS_UCP_RELEASE_CONVERSION) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, u, 0, 0, 0))
             }
@@ -366,11 +348,6 @@ pub(crate) fn fwd_view(
                 let mut pt = [f[0], f[1], f[2]];
                 crate::units::landing::ee_units_find_landing_point(unit, &mut pt);
                 f[..3].copy_from_slice(&pt);
-                0
-            }
-            (_, EE_UNITS_UCB_ATC_REMOVE_TAKEOFF) => {
-                let atc = crate::units::uc_view::air_traffic(&x.o()?)?;
-                crate::units::atc::host_remove_from_takeoff_queues(atc, o);
                 0
             }
             (_, EE_UNITS_UCA_ATC_REMOVE_PLANE) => {

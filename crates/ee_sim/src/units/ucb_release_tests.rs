@@ -3,6 +3,16 @@ use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
 pub(crate) struct Building {
+    passengers: Vec<(u64, Passenger)>,
+    queues: std::collections::BTreeMap<(u64, usize), Vec<u64>>,
+    kind: Rally,
+    exit: Exit,
+    clears: Vec<(u64, bool)>,
+    returned: Option<(u64, u64)>,
+    home: Option<(u64, u64, usize)>,
+    scale: Option<(u64, f32)>,
+    unloaded: Option<(u64, u32, [f32; 3])>,
+    drop: Option<(u64, [i32; 2])>,
     built: Option<u64>,
     quarter: i32,
     disabled: bool,
@@ -16,6 +26,61 @@ pub(crate) struct Building {
     rings: Vec<(i32, [i32; 4], bool)>,
 }
 impl UcbRust for Mock {
+    fn passenger_at(&self, _: u64, index: usize) -> u64 {
+        self.building.passengers[index].0
+    }
+    fn passenger(&self, cargo: u64) -> Passenger {
+        self.building.passengers.iter().find(|p| p.0 == cargo).unwrap().1
+    }
+    fn computer_player(&self, _: u64) -> bool {
+        false
+    }
+    fn shift_mode(&self, _: u64, _: usize) -> bool {
+        false
+    }
+    fn clear_orders(&mut self, cargo: u64, refresh: bool) {
+        self.building.clears.push((cargo, refresh))
+    }
+    fn queue_length(&self, unit: u64, queue: usize) -> usize {
+        self.building.queues.get(&(unit, queue)).map_or(0, Vec::len)
+    }
+    fn queued(&self, unit: u64, queue: usize, index: usize) -> u64 {
+        self.building.queues.get(&(unit, queue)).and_then(|v| v.get(index)).copied().unwrap_or(0)
+    }
+    fn rally(&self, _: u64) -> Rally {
+        self.building.kind
+    }
+    fn alive(&self, _: u64) -> bool {
+        true
+    }
+    fn unload_goal(&mut self, cargo: u64, at: [i32; 2]) -> u64 {
+        self.building.drop = Some((cargo, at));
+        66
+    }
+    fn exit(&self, _: u64) -> Exit {
+        self.building.exit
+    }
+    fn find_passenger(&mut self, _: u64, id: u32) -> u64 {
+        self.building.passengers.iter().find(|p| p.1.id == id as i32).unwrap().0
+    }
+    fn project_exit(&self, unit: u64, cargo: u64, _: &mut GeTransformation) -> Option<[f32; 3]> {
+        assert_eq!((unit, cargo), (2, 70));
+        Some([4.0, 5.0, 2.75])
+    }
+    fn scale_passenger(&mut self, cargo: u64, height: f32) {
+        self.building.scale = Some((cargo, height))
+    }
+    fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation) -> u64 {
+        self.building.unloaded = Some((unit, id, [location.m[0][3], location.m[1][3], location.m[2][3]]));
+        self.find_passenger(unit, id)
+    }
+    fn return_to_base(&mut self, unit: u64, cargo: u64) {
+        self.building.returned = Some((unit, cargo))
+    }
+    fn set_home(&mut self, cargo: u64, base: u64) {
+        self.building.home = Some((cargo, base, self.log.len()))
+    }
+
     fn clear_built(&mut self, unit: u64) {
         self.building.built = Some(unit);
     }
@@ -77,28 +142,24 @@ impl UcbRust for Mock {
 }
 #[test]
 fn a_healed_unit_with_a_goal_is_picked_to_leave() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCB_CARGO_SIZE, 2)
-        .sequence(EE_UNITS_UCB_CARGO_INDEX, &[70, 71])
-        .sequence(EE_UNITS_UCB_HIT_POINTS_OF, &[5, 10])
-        .answer(EE_UNITS_UCB_MAX_HIT_POINTS_OF, 10)
-        .answer(EE_UNITS_UCB_GOAL_STATE_OF, 9)
-        .answer(EE_UNITS_UCB_UNIT_ID_OF, 333);
+    let mut h = Mock::default().answer(EE_UNITS_UC_CARGO_COUNT, 2);
+    h.building.passengers = vec![
+        (70, Passenger { goal: 8, ..Default::default() }),
+        (71, Passenger { id: 333, goal: 9, healed: true, ..Default::default() }),
+    ];
     assert!(select_to_release(&mut h, 1, 2));
     assert!(h.edited(2, UnitEdit::ExitingUnit(333)));
     // a computer player's unit keeps its goals
-    assert!(!h.has(EE_UNITS_UCB_CLEAR_QUEUE0));
+    assert!(h.building.clears.is_empty());
 }
 
 #[test]
 fn a_human_bomber_leaves_by_its_rally_queue() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCB_CARGO_SIZE, 1)
-        .answer(EE_UNITS_UCB_CARGO_INDEX, 70)
-        .answer(EE_UNITS_UCB_HUMAN_OF, 1)
-        .family(FAMILY_BOMBER)
-        .answer(EE_UNITS_UC_PARATROOPER_BOMBER, 1)
-        .answer(EE_UNITS_UC_QUEUED_GOAL, 5);
+    let mut h = Mock::default().answer(EE_UNITS_UC_CARGO_COUNT, 1).answer(EE_UNITS_UC_QUEUED_GOAL, 5);
+    h.building.passengers.push((
+        70,
+        Passenger { healed: true, human: true, family: FAMILY_BOMBER, paratrooper: true, ..Default::default() },
+    ));
     assert!(select_to_release(&mut h, 1, 2));
     assert_eq!(h.args(EE_UNITS_UC_QUEUED_GOAL), [(0, 4, 0)]);
 }
@@ -112,86 +173,77 @@ fn nobody_leaves_an_empty_building() {
 
 #[test]
 fn a_human_ship_with_a_move_goal_leaves_the_dock() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_CARGO_COUNT, 1)
-        .answer(EE_UNITS_UCB_CARGO_INDEX, 70)
-        .answer(EE_UNITS_UCB_PLAYER_HUMAN_OF, 1)
-        .answer(EE_UNITS_UCB_QUEUE_LEN_OF, 1)
-        .answer(EE_UNITS_UCB_QUEUE_FRONT_OF, 44)
-        .answer(EE_UNITS_UCB_HAS_LOCATION, 1)
-        .answer(EE_UNITS_UCB_UNIT_ID_OF, 7);
+    let mut h = Mock::default().answer(EE_UNITS_UC_CARGO_COUNT, 1);
+    h.building.passengers.push((70, Passenger { id: 7, healed: true, human: true, ..Default::default() }));
+    h.building.queues.insert((70, 1), vec![44]);
+    h.building.kind = Rally::Location;
     assert!(naval_select_to_release(&mut h, 1, 2));
     assert!(h.edited(2, UnitEdit::ExitingUnit(7)));
 }
 
 #[test]
 fn no_exiting_unit_releases_nothing() {
-    let mut h = Mock::default().answer(EE_UNITS_UCB_EXITING_ID, 0xffff_ffff);
+    let mut h = Mock::default();
+    h.building.exit.id = u32::MAX;
     release_unit(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UCB_UNLOAD_BY_ID));
+    assert!(h.building.unloaded.is_none());
 }
 
+fn airfield(mut h: Mock) -> Mock {
+    h.building.exit = Exit { id: 12, traffic: 1, ..Default::default() };
+    h.building.passengers.push((70, Passenger { id: 12, ..Default::default() }));
+    h
+}
 #[test]
 fn a_release_uses_the_passenger_frame_and_the_projected_height() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCB_EXITING_ID, 12)
-        .answer(EE_UNITS_UC_TAG_LIST, 42)
-        .answer(EE_UNITS_UCB_FIND_PASSENGER, 70)
-        .float(EE_UNITS_UCB_TAG0_POINT, [4.0, 5.0, 2.75, 0.0]);
+    let mut h = airfield(Mock::default().answer(EE_UNITS_UC_TAG_LIST, 42));
+    h.building.exit.traffic = 0;
     release_unit(&mut h, 1, 2);
-    assert!(h.at(EE_UNITS_UCB_TAGS_SCALE_STATS) < h.at(EE_UNITS_UCB_TAG0_POINT));
-    assert_eq!(h.args(EE_UNITS_UCB_TAG0_POINT), [(42, 70, 0)]);
-    assert_eq!(h.floats_of(EE_UNITS_UCB_SET_CARGO_SCALE)[0][0], 2.75);
+    assert_eq!(h.building.scale, Some((70, 2.75)));
+    assert_eq!(h.building.unloaded, Some((2, 12, [4.0, 5.0, 2.75])));
 }
 
 #[test]
 fn a_released_unit_without_goals_goes_back_in() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCB_EXITING_ID, 12)
-        .answer(EE_UNITS_UCB_AIR_TRAFFIC_SELF, 1)
-        .answer(EE_UNITS_UCB_UNLOAD_BY_ID, 70);
+    let mut h = airfield(Mock::default());
     release_unit(&mut h, 1, 2);
-    assert_eq!(h.args(EE_UNITS_UCB_LOAD_CARGO), [(70, 0, 0)]);
+    assert_eq!(h.building.returned, Some((2, 70)));
     assert_eq!(h.edits.last(), Some(&(h.log.len(), 2, UnitEdit::ExitingUnit(-1))));
-    assert!(!h.has(EE_UNITS_UCB_SET_HOME_BASE));
+    assert!(h.building.home.is_none());
 }
 
 #[test]
 fn a_released_unit_copies_its_own_queue_and_takes_off() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCB_EXITING_ID, 12)
-        .answer(EE_UNITS_UCB_AIR_TRAFFIC_SELF, 1)
-        .answer(EE_UNITS_UCB_FACING, 1)
-        .answer(EE_UNITS_UCB_UNLOAD_BY_ID, 70)
-        .sequence(EE_UNITS_UCB_QUEUE_LEN_OF, &[2, 2, 2, 2])
-        .answer(EE_UNITS_UC_GOAL_SUITS, 1)
-        .answer(EE_UNITS_UC_GOAL_CLONE, 88);
+    let mut h = airfield(Mock::default().answer(EE_UNITS_UC_GOAL_SUITS, 1).answer(EE_UNITS_UC_GOAL_CLONE, 88));
+    h.building.exit.facing = 1;
+    h.building.queues.insert((70, 1), vec![42, 43]);
     release_unit(&mut h, 1, 2);
     assert_eq!(h.orientation(70).yaw, std::f32::consts::PI);
     assert_eq!(h.args(EE_UNITS_UC_QUEUE_GOAL_ON), [(70, 88, 0), (70, 88, 0)]);
     assert_eq!(h.args(EE_UNITS_UC_START_ACTION), [(70, ACTION_TAKEOFF, 0)]);
-    assert!(h.at(EE_UNITS_UCB_SET_HOME_BASE) < h.at(EE_UNITS_UC_START_ACTION));
+    assert_eq!(h.building.home, Some((70, 2, h.at(EE_UNITS_UC_START_ACTION))));
 }
 
 #[test]
 fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCB_EXITING_ID, 12)
-        .answer(EE_UNITS_UCB_AIR_TRAFFIC_SELF, 1)
-        .answer(EE_UNITS_UCB_UNLOAD_BY_ID, 70)
-        .answer(EE_UNITS_UCB_CATEGORY_OF, CATEGORY_AIRPLANE)
-        .answer(EE_UNITS_UCB_FAMILY_OF, FAMILY_BOMBER)
-        .answer(EE_UNITS_UCB_PARATROOPER_OF, 1)
-        .answer(EE_UNITS_UC_QUEUED_GOAL, 5)
-        .answer(EE_UNITS_UCB_PLAYER_HUMAN_OF, 1)
-        .sequence(EE_UNITS_UCB_UNIT_QUEUE_LEN, &[2, 2, 2, 2, 2])
-        .sequence(EE_UNITS_UCB_UNIT_QUEUE_GOAL, &[40, 41])
-        .answer(EE_UNITS_UCB_TILE_FREE, 1)
-        .answer(EE_UNITS_UCB_NEW_UNLOAD_TRANSPORT, 66)
-        .answer(EE_UNITS_UC_NEW_LOCATION, 55);
+    let mut h = airfield(
+        Mock::default()
+            .answer(EE_UNITS_UC_QUEUED_GOAL, 5)
+            .answer(EE_UNITS_UC_GET_TILE, 9)
+            .answer(EE_UNITS_UC_NEW_LOCATION, 55),
+    );
+    h.building.passengers[0].1 = Passenger {
+        id: 12,
+        human: true,
+        category: CATEGORY_AIRPLANE,
+        family: FAMILY_BOMBER,
+        paratrooper: true,
+        ..Default::default()
+    };
+    h.building.queues.insert((2, 4), vec![40, 41]);
     release_unit(&mut h, 1, 2);
     assert_eq!(h.args(EE_UNITS_UC_QUEUE_GOAL_ON), [(70, 55, 0), (70, 66, 0)]);
-    assert_eq!(h.args(EE_UNITS_UCB_UNIT_QUEUE_GOAL)[0], (0, 4, 0));
+    assert_eq!(h.building.drop, Some((70, [0, 0])));
 }
 
 #[test]

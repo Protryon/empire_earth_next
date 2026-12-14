@@ -97,7 +97,6 @@ pub(crate) fn ulong(v: u32) -> i64 {
 pub(crate) enum Kind {
     Class,
     Air,
-    Buildings,
     Ground,
     Kinds,
     People,

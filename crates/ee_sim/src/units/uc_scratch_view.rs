@@ -174,25 +174,19 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             });
             0
         }
-        UcTypedOp::ScaleTags { unit, from_stats, matrix, .. } => {
-            let scale = if from_stats {
-                let scale = crate::units::rec::with_unit_stats(unit, |s| s.mScale);
-                let Some(scale) = scale else { return 0 };
-                scale
-            } else {
-                crate::units::host_fwd::unit_scale(unit)
-            };
+        UcTypedOp::ScaleTags { unit, matrix, .. } => {
+            let scale = crate::units::host_fwd::unit_scale(unit);
             crate::geom::graphic::scale(matrix, scale);
             0
         }
-        UcTypedOp::ProjectedTag { unit, list, index, cargo, matrix, out, .. } => {
+        UcTypedOp::ProjectedTag { unit, list, index, matrix, out, .. } => {
             let point = scratch
                 .tags
                 .get(index)
                 .copied()
                 .filter(|_| list != 0)
                 .map(|tag| {
-                    let frame = crate::units::host_fwd::unit_frame(cargo.unwrap_or(unit));
+                    let frame = crate::units::host_fwd::unit_frame(unit);
                     matrix.apply_point(crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset())
                 })
                 .unwrap_or_default();
@@ -262,9 +256,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 _ => 0,
             }
         }
-        UcTypedOp::UnloadById { unit, m, cargo_id, .. } => {
-            crate::units::cu_body::game::unload_cargo_by_id_matrix(unit, cargo_id as u32 as i64, m) as i64
-        }
     }
 }
 
@@ -278,7 +269,6 @@ pub(crate) fn scratch_view(
     f: &mut [f32; 4],
 ) -> Option<i64> {
     use crate::units::uca_air::{EE_UNITS_UCA_TAG_COUNT, EE_UNITS_UCA_TAG_LIST, EE_UNITS_UCA_TAG_OFFSET};
-    use crate::units::ucb_release::EE_UNITS_UCB_TAGS_EMPTY;
     let interval = || crate::tech::civ::rules().combat.regeneration_interval;
     Some(match op {
         EE_UNITS_UC_TAG_LIST | EE_UNITS_UCA_TAG_LIST | EE_UNITS_UC_RIPPLE_TAGS | EE_UNITS_UC_FIND_TURRET_PART => {
@@ -307,7 +297,6 @@ pub(crate) fn scratch_view(
                 scratch.tags.len() as i64
             }
         }
-        EE_UNITS_UCB_TAGS_EMPTY => i64::from(x.a == 0 || scratch.tags.is_empty()),
         EE_UNITS_UCA_TAG_OFFSET => {
             let (index, frame) =
                 crate::units::rec::with_unit(x.unit, |u| (u.complex.mWeaponTagPoint as usize, u.physical_model.frame))
