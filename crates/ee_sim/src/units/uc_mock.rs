@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub spawn_tiles: Vec<(u64, u64, [i32; 2], i32)>,
+    pub spawn_points: Vec<(u64, u64, [[f32; 4]; 4], i64)>,
     pub in_cinematic: bool,
     pub on_map: bool,
     pub visible_to_current: bool,
@@ -479,6 +481,17 @@ impl UcHost for Mock {
     fn new_location(&mut self, p: [f32; 3]) -> u64 {
         self.locations_3d.push(p);
         self.forced_move
+    }
+    fn is_land_building(&mut self, _: u64) -> bool {
+        false
+    }
+    fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i64) -> u64 {
+        self.spawn_points.push((class, creator.unwrap_or_default(), m, player));
+        self.new_unit
+    }
+    fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
+        self.spawn_tiles.push((class, creator.unwrap_or_default(), tile, player));
+        self.new_unit
     }
     fn allocate_unit(&mut self, class: u64, player: u64, placement: Placement) -> u64 {
         self.allocations.push((class, player, placement));

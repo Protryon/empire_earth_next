@@ -18,12 +18,10 @@ use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 
 use crate::units::cu_small::game::ee_units_cu_small;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
-use crate::units::uc_produce::game::ee_units_uc_produce;
 
 fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -38,29 +36,6 @@ fn long(v: i64) -> i64 {
     v as i32 as i64
 }
 
-/// `player->mAirTraffic[kind - 1]` (None for no control).
-/// `(int64_t)(uint32_t)x | (int64_t)((uint64_t)(uint32_t)y << 32)`: `CreateUnit`'s tile.
-fn xy(x: i64, y: i64) -> i64 {
-    (x as u32 as u64 | ((y as u32 as u64) << 32)) as i64
-}
-
-pub(crate) fn create_unit(class: u64, creator: u64, tile: i64, player: i64, foundation: bool) -> i64 {
-    crate::units::uck_dispatch::game::create_unit(
-        class,
-        creator,
-        [tile as i32, (tile >> 32) as i32],
-        player as i32,
-        foundation,
-    )
-}
-
-/// The new unit's `mComplexUnit` (`GetComplexUnit()`, the member read; 0 for no unit).
-///
-/// `unit->mComplexUnit` (0 when `unit` is 0 or not in the arena).
-pub(crate) fn complex_of(unit: i64) -> i64 {
-    crate::units::rec::complex_handle(unit as u64) as i64
-}
-
 /// The statement `op` of the host `kind` when it is such a call.
 pub(crate) fn fwd_view(
     scratch: &mut super::uc_scratch_view::Scratch,
@@ -72,7 +47,7 @@ pub(crate) fn fwd_view(
     f: &mut [f32; 4],
 ) -> Option<i64> {
     let (class, unit, a) = (x.class, x.unit, x.a);
-    let (k, u, o, n) = (p(class), p(unit), p(a), null_mut::<c_void>());
+    let (u, o, n) = (p(unit), p(a), null_mut::<c_void>());
     {
         let v = match (kind, op) {
             // the class host's (every kind's host passes them on)
@@ -84,14 +59,7 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_R_FACES_POINT) => {
                 i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
             }
-            (_, EE_UNITS_UC_CLASS_FLIES_OVER) => i64::from(crate::units::cls_dispatch::class_flies_over(a)),
-            (_, EE_UNITS_UC_IS_LAND_BUILDING) => i64::from(crate::units::cls_dispatch::class_is_land_building(a)),
-            (_, EE_UNITS_UC_CLOAKABLE_CHAIN) => {
-                crate::units::player_rest::game::ee_units_cloak_chain(a, 0, true);
-                0
-            }
 
-            (_, EE_UNITS_UC_PRODUCE_UNIT) => i64::from(ee_units_uc_produce(k, u, o, true)),
             (_, EE_UNITS_UC_SET_OWNER) => done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, o, u, 0, 0, 0.0, 0.0, 0.0)),
             (_, EE_UNITS_UC_SET_GOAL) => {
                 crate::units::goals::ee_units_unit_set_goal(a, b as u64, false, 0);
@@ -126,12 +94,6 @@ pub(crate) fn fwd_view(
                 f[0] = crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, f[0], f[1], f[2]);
                 0
             }
-            (_, EE_UNITS_UC_CREATE_UNIT) => {
-                let player = i64::from(x.u()?.player()?.id());
-                complex_of(create_unit(a, 0, xy(long(b), long(c)), player, false))
-            }
-            (_, EE_UNITS_UC_CREATE_UNIT_FOR) => create_unit(a, 0, b, long(c), false),
-            (_, EE_UNITS_UC_CREATE_UNIT_BY) => create_unit(a, unit, b, long(c), false),
             _ => return None,
         };
         Some(v)

@@ -71,7 +71,9 @@ fn replant_farm_plants_the_eight_plots_around_the_unit() {
     h.takes = true;
     replant_farm(&mut h, 1, 2, 3);
     // the 3x3 grid from (8, 22) by steps of 2; the centre plot (10, 20) is skipped
-    assert_eq!(h.count(EE_UNITS_UC_CREATE_UNIT_FOR), 8);
+    assert_eq!(h.spawn_tiles.len(), 8);
+    assert_eq!(h.spawn_tiles[0].2, [8, 22]);
+    assert_eq!(h.spawn_tiles[0].1, 0);
     assert_eq!(h.moves[0].1, [8, 22]);
     assert!(!h.has(EE_UNITS_UC_SET_PHYSICAL_LOCATION));
 }
@@ -81,7 +83,7 @@ fn replant_farm_stops_when_the_player_cannot_produce() {
     let mut h = Mock::default().tile_size(1);
     h.takes = true;
     replant_farm(&mut h, 1, 2, 3);
-    assert!(!h.has(EE_UNITS_UC_CREATE_UNIT_FOR));
+    assert!(h.spawn_tiles.is_empty());
 }
 
 #[test]
@@ -101,12 +103,14 @@ fn remains_rise_to_a_minimum_height() {
     create_remains_unit(&mut h, 1, 2);
     assert_eq!(h.placements[0].flags, [false, false, false, false]);
     assert_eq!(h.placements[0].target, 2);
-    assert!(h.has(EE_UNITS_UC_CREATE_AT_FOR));
+    assert_eq!(h.spawn_points.len(), 1);
+    let (class, creator, m, _) = h.spawn_points[0];
+    assert_eq!((class, creator, m[2][3]), (40, 0, 0.3));
 }
 
 #[test]
 fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
-    let mut h = Mock::default().with_tile(1).answer(EE_UNITS_UC_CREATE_UNIT_BY, 90).with_complex(91);
+    let mut h = Mock::default().with_tile(1).allocating(90).with_complex(91);
     h.projectile = 30;
     h.attack_goal = 92;
     h.creation.creation_effect = 1;
@@ -131,7 +135,7 @@ fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
     h.velocity = 2.5;
     launch_shot(&mut h, 1, 2, 0, [5.0, 6.0, 0.0], 77);
     assert!(!h.projections_to_tile.is_empty());
-    assert!(!h.has(EE_UNITS_UC_CREATE_UNIT_BY));
+    assert!(h.spawn_tiles.is_empty());
     assert_eq!(h.args(EE_UNITS_UC_LAUNCH_PROJECTILE)[0].0, 33);
     assert!(h.has(EE_UNITS_UC_NEW_ATTACK_GROUND));
 }
@@ -147,10 +151,11 @@ fn without_a_turret_part_the_turret_launch_is_a_plain_shot() {
 
 #[test]
 fn the_turret_launch_fires_from_the_part() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CREATE_AT_BY, 90);
+    let mut h = Mock::default().allocating(90);
     h.turret = Some(2);
     h.velocity = 2.5;
     launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0]);
+    assert_eq!(h.spawn_points[0].1, 2);
     assert_eq!(h.turret_reads, [2]);
     assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLT);
     assert!(h.notices.is_empty());
@@ -227,10 +232,15 @@ fn a_created_unit_is_set_up_in_order() {
 }
 
 #[test]
-fn tile_pairs_round_trip_negative_tiles() {
-    let p = tile_pair(-10000, 7);
-    assert_eq!(p as i32, -10000);
-    assert_eq!((p >> 32) as i32, 7);
+fn a_farm_placement_preserves_signed_tile_coordinates() {
+    let mut h = Mock::default()
+        .answer(EE_UNITS_UC_FARM_TYPE, 0x2a)
+        .tile_size(2)
+        .with_coords(-9998, 5)
+        .answer(EE_UNITS_UC_CAN_PRODUCE, 1);
+    h.takes = true;
+    replant_farm(&mut h, 1, 2, 3);
+    assert_eq!(h.spawn_tiles[0].2, [-10000, 7]);
 }
 
 #[test]

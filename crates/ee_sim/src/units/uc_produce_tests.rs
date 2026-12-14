@@ -25,8 +25,10 @@ struct Mock {
     queued: u64,
     targets: BTreeMap<u64, u64>,
     goal_kinds: BTreeMap<u64, u8>,
-    log: Vec<(i32, u64, i64, i64)>,
-    answers: BTreeMap<(i32, u64), i64>,
+    created: Vec<(u64, u64)>,
+    aligned: Vec<u64>,
+    cloaked: Vec<u64>,
+    sounds: Vec<(u64, u64)>,
     finds: Vec<FindPlacement>,
     classes: BTreeMap<u64, crate::units::uc_create::ClassProfile>,
     docks: Vec<bool>,
@@ -62,16 +64,32 @@ impl Mock {
         self.classes.entry(id).or_default().tile_size = size;
         self
     }
-    fn answer(mut self, op: i32, a: u64, value: i64) -> Self {
-        self.answers.insert((op, a), value);
-        self
-    }
-    fn count(&self, op: i32) -> usize {
-        self.log.iter().filter(|e| e.0 == op).count()
-    }
 }
 
 impl Production for Mock {
+    fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64 {
+        if self.aircraft {
+            assert_eq!([m[0][3], m[1][3]], [-10000., -10000.])
+        }
+        self.created.push((unit, class));
+        9
+    }
+    fn align_yaw(&mut self, unit: u64, _: [[f32; 4]; 4], _: &mut [[f32; 4]; 4]) {
+        self.aligned.push(unit);
+    }
+    fn container_of(&mut self, _: u64) -> u64 {
+        0
+    }
+    fn flies_over(&mut self, _: u64) -> bool {
+        false
+    }
+    fn cloak_at_spawn(&mut self, created: u64) {
+        self.cloaked.push(created)
+    }
+    fn creation_sound(&mut self, producer: u64, created: u64) {
+        self.sounds.push((producer, created))
+    }
+
     fn inherit_build_target(&mut self, created: u64, goal: u64) {
         self.buildings.push((created, goal));
         self.orders.push(72);
@@ -95,7 +113,8 @@ impl Production for Mock {
     fn is_citizen(&mut self, _: u64) -> bool {
         true
     }
-    fn gather_instead(&mut self, created: u64, target: u64, attack: u64) -> Option<u64> {
+    fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64> {
+        let target = self.attack_unit_target(attack);
         self.gather.push((created, target, attack));
         Some(82)
     }
@@ -212,11 +231,8 @@ impl UcHost for Mock {
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
         self.classes.get(&class).copied().unwrap_or_default()
     }
-    #[allow(clippy::too_many_arguments)]
-    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, _f: &mut [f32; 4]) -> i64 {
-        assert_eq!((class, unit), (100, 1));
-        self.log.push((op, a, b, c));
-        *self.answers.get(&(op, a)).unwrap_or(&0)
+    fn uc(&mut self, op: i32, _: u64, _: u64, _: u64, _: i64, _: i64, _: &mut [f32; 4]) -> i64 {
+        panic!("unexpected operation {op}")
     }
 }
 
@@ -252,12 +268,12 @@ fn base() -> Mock {
 fn no_room_in_the_population_produces_nothing() {
     let mut h = Mock { population: 3, ..Mock::default() };
     assert!(!produce_unit(&mut h, 100, 1, 40, false));
-    assert_eq!(h.count(EE_UNITS_UC_CREATE_AT), 0);
+    assert!(h.created.is_empty());
 }
 
 #[test]
 fn an_aircraft_is_loaded_into_the_air_traffic() {
-    let mut h = base().aircraft(40, 2, 3).answer(EE_UNITS_UC_CREATE_AT, 40, 9);
+    let mut h = base().aircraft(40, 2, 3);
     assert!(produce_unit(&mut h, 100, 1, 40, true));
     assert_eq!(h.loaded, [(1, 9)]);
     assert_eq!(h.free_checks, 1);
@@ -274,7 +290,7 @@ fn an_aircraft_is_loaded_into_the_air_traffic() {
 
 #[test]
 fn the_extra_population_slot_and_local_hold_both_allow_exact_fits() {
-    let mut h = base().aircraft(40, 0, 3).answer(EE_UNITS_UC_CREATE_AT, 40, 9);
+    let mut h = base().aircraft(40, 0, 3);
     h.population = 8;
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     assert_eq!(h.loaded, [(1, 9)]);
@@ -288,12 +304,14 @@ fn the_extra_population_slot_and_local_hold_both_allow_exact_fits() {
 
 #[test]
 fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
-    let mut h = base().answer(EE_UNITS_UC_CREATE_AT, 40, 9);
+    let mut h = base();
     h.classes.entry(40).or_default().domains = 4;
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     assert_eq!(h.docks, [true]);
-    assert_eq!(h.count(EE_UNITS_UC_ALIGN_YAW), 1);
-    let mut h = base().with_coords(12, 0).tile_size(100, 2).answer(EE_UNITS_UC_CREATE_AT, 40, 9);
+    assert_eq!(h.aligned, [9]);
+    assert_eq!(h.cloaked, [9]);
+    assert_eq!(h.sounds, [(1, 9)]);
+    let mut h = base().with_coords(12, 0).tile_size(100, 2);
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     let find = h.finds[0];
     assert_eq!((find.x, find.size, find.rings, find.target, find.class), (12, 2, 5, 1, 40));
@@ -306,8 +324,7 @@ fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
 #[test]
 fn the_queued_goals_are_handed_on() {
     // two queued goals: a build target (kept as such) and a location moved onto standable ground
-    let mut h =
-        base().answer(EE_UNITS_UC_CREATE_AT, 40, 9).with_first_goal(70).with_goal_kind(71, 4).with_goal_kind(80, 1);
+    let mut h = base().with_first_goal(70).with_goal_kind(71, 4).with_goal_kind(80, 1);
     h.orders.push(71);
     h.current = 1;
     h.standable.extend([(1, 0), (3, 0)]);
@@ -326,8 +343,7 @@ fn the_queued_goals_are_handed_on() {
 
 #[test]
 fn a_citizens_attack_becomes_gathering() {
-    let mut h =
-        base().answer(EE_UNITS_UC_CREATE_AT, 40, 9).with_first_goal(70).with_goal_kind(81, 2).with_target(81, 50);
+    let mut h = base().with_first_goal(70).with_goal_kind(81, 2).with_target(81, 50);
     h.orders.push(71);
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     assert_eq!(h.gather, [(9, 50, 81)]);
@@ -337,11 +353,8 @@ fn a_citizens_attack_becomes_gathering() {
 
 #[test]
 fn garrison_notifies_the_cloned_goal_and_the_active_load() {
-    let mut h = base()
-        .answer(EE_UNITS_UC_CREATE_AT, 40, 9)
-        .with_first_goal(71)
-        .with_goal_kind(71, GOAL_LOAD_GARRISON)
-        .with_goal_kind(81, GOAL_LOAD_GARRISON);
+    let mut h =
+        base().with_first_goal(71).with_goal_kind(71, GOAL_LOAD_GARRISON).with_goal_kind(81, GOAL_LOAD_GARRISON);
     h.orders.push(71);
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     assert_eq!(h.garrison, [(81, 9), (42, 9)]);

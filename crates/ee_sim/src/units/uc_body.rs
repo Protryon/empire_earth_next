@@ -28,10 +28,6 @@ pub const EE_UNITS_UC_DISABLED: i32 = 11;
 pub const EE_UNITS_UC_RESEARCH_MAKES_UNIT: i32 = 17;
 /// `gUnitClassTable[unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mUnitClass]`
 pub const EE_UNITS_UC_RESEARCH_CLASS: i32 = 18;
-/// class `a`'s `IsLandBuilding()`
-pub const EE_UNITS_UC_IS_LAND_BUILDING: i32 = 19;
-/// `class->ProduceUnit(unit, class a, true)`
-pub const EE_UNITS_UC_PRODUCE_UNIT: i32 = 20;
 /// `unit->mPlayer->mTechnologies->Research(unit->mCurrentResearch, unit)`
 pub const EE_UNITS_UC_RESEARCH: i32 = 21;
 /// unit `a`'s `mNextPart` (0: the unit's)
@@ -60,8 +56,6 @@ pub const EE_UNITS_UC_SET_SOUND_PARAMETERS: i32 = 56;
 pub const EE_UNITS_UC_DEATH_SPAWN_CLASS: i32 = 57;
 /// `unit->mContainer`
 pub const EE_UNITS_UC_CONTAINER: i32 = 58;
-/// `class a->CreateUnit(b, c, unit->mPlayer->GetPlayerID(), false, NULL)->GetComplexUnit()`
-pub const EE_UNITS_UC_CREATE_UNIT: i32 = 62;
 /// `EEUGRust::NewAttackGround(f[0..3], false)`
 pub const EE_UNITS_UC_NEW_ATTACK_GROUND: i32 = 63;
 /// complex unit `a`'s `SetOwner(unit)`
@@ -210,21 +204,6 @@ pub enum UcTypedOp<'a> {
         index: usize,
         matrix: &'a ee_base::math::types::GeTransformation,
         out: &'a mut [f32; 3],
-    },
-    AlignYaw {
-        class: u64,
-        unit: u64,
-        target: u64,
-        placement: &'a [[f32; 4]; 4],
-        adjusted: &'a mut [[f32; 4]; 4],
-    },
-    CreateUnitAt {
-        op: i32,
-        class: u64,
-        unit: u64,
-        target_class: u64,
-        m: [[f32; 4]; 4],
-        player: i64,
     },
 }
 
@@ -808,6 +787,35 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected sound {sound} {parameters:?}")
     }
+    fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::units::uc_produce::produce_unit(&mut game::Game::default(), class, unit, made, true)
+        }
+        #[cfg(test)]
+        panic!("unexpected production {class} {unit} {made}")
+    }
+    fn is_land_building(&mut self, class: u64) -> bool {
+        crate::units::cls_dispatch::class_is_land_building(class)
+    }
+    fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i64) -> u64 {
+        #[cfg(not(test))]
+        {
+            crate::units::uck_dispatch::game::create_unit_at(class, creator.unwrap_or_default(), Some(m), player, 0)
+                as u64
+        }
+        #[cfg(test)]
+        panic!("unexpected placement {class} {creator:?} {m:?} {player}")
+    }
+    fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
+        #[cfg(not(test))]
+        {
+            crate::units::uck_dispatch::game::create_unit(class, creator.unwrap_or_default(), tile, player, false)
+                as u64
+        }
+        #[cfg(test)]
+        panic!("unexpected tile placement {class} {creator:?} {tile:?} {player}")
+    }
     fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
         #[cfg(not(test))]
         match placement {
@@ -970,9 +978,11 @@ pub trait UcHost {
         })
     }
     /// Resolve the staged player too. Its gameplay ID can differ from the table slot.
-    fn unit_player_id(&mut self, unit: u64) -> u32 {
+    fn spawn_owner(&mut self, unit: u64) -> Option<u32> {
         crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.player()?.id()))
-            .unwrap_or_default()
+    }
+    fn unit_player_id(&mut self, unit: u64) -> u32 {
+        self.spawn_owner(unit).unwrap_or_default()
     }
     fn stop_unit_effect(&mut self, unit: u64) {
         #[cfg(not(test))]
@@ -1233,12 +1243,6 @@ pub trait UcHost {
                 out.copy_from_slice(&coords[..3]);
                 result
             }
-            UcTypedOp::AlignYaw { class, unit, target, .. } => {
-                self.uc(crate::units::uc_produce::EE_UNITS_UC_ALIGN_YAW, class, unit, target, 0, 0, &mut [0.0; 4])
-            }
-            UcTypedOp::CreateUnitAt { op, class, unit, target_class, player, .. } => {
-                self.uc(op, class, unit, target_class, 0, player, &mut [0.0; 4])
-            }
         }
     }
 }
@@ -1338,7 +1342,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             left = 0;
             if b.s(EE_UNITS_UC_RESEARCH_MAKES_UNIT) != 0 {
                 let made = b.s(EE_UNITS_UC_RESEARCH_CLASS) as u64;
-                if b.sa(EE_UNITS_UC_IS_LAND_BUILDING, made) == 0 && b.sa(EE_UNITS_UC_PRODUCE_UNIT, made) == 0 {
+                if !b.h.is_land_building(made) && !b.h.finish_production(class, unit, made) {
                     left = 5000;
                 }
             } else {
@@ -1432,11 +1436,16 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let at = if container == 0 { unit } else { container };
     let [px, py, pz] = b.h.physical_position(at);
     let mut point = [px, py, pz, 0.];
-    let [x, y] = b.h.tile_coords(at).map(i64::from);
+    let tile = b.h.tile_coords(at);
     if !(point[2] > 0.0) {
         point[2] = 0.3;
     }
-    let created = b.h.uc(EE_UNITS_UC_CREATE_UNIT, class, unit, spawn, x, y, &mut [0.0; 4]) as u64;
+    let created = if let Some(id) = b.h.spawn_owner(unit) {
+        let new_unit = b.h.spawn_on_tile(spawn, None, tile, id as i32);
+        b.h.complex_handle(new_unit)
+    } else {
+        0
+    };
     let goal = b.sf(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, &mut point.clone());
     b.h.edit_unit(created, UnitEdit::Velocity(0.));
     b.h.edit_unit(created, UnitEdit::OwnLauncher);

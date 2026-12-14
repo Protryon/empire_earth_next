@@ -39,8 +39,7 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
         EE_UNITS_UH_CREATE_BUILDING => {
             let t = crate::world::view::WorldRead::begin();
             let class = crate::world::view::ClassView::by_index(&t, a as i32 as usize)?.handle();
-            let tile = (long(c) as u32 as u64 | ((long(d) as u32 as u64) << 32)) as i64;
-            crate::units::uc_fwd_view::create_unit(class, 0, tile, long(b as i64), false)
+            crate::units::uck_dispatch::game::create_unit(class, 0, [c as i32, d as i32], b as i32, false)
         }
         EE_UNITS_UH_IS_TRANSPORT => {
             let w = crate::units::uc_is::EE_UNITS_UC_IS_TRANSPORT;
