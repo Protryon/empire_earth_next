@@ -279,15 +279,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[0] = f32::from_bits(world_float(b as u32, false) as u32);
             0
         }
-        // more Rust bodies (round 21, fork D's second pass)
-        EE_UNITS_UC_CONTINUE_PRODUCTION => {
-            let ready = with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
-                .unwrap_or(false);
-            if ready {
-                crate::units::cu_body::start_production(&mut crate::units::cu_body::game::Game::default(), unit);
-            }
-            0
-        }
         EE_UNITS_UC_R_CAN_GET_TO_UNIT => i64::from(crate::astar::cm_inline::can_get_to_unit(a, unit)),
         EE_UNITS_UC_R_FIND_DROP_LOCATION => {
             let mut at = [f[0], f[1], f[2]];

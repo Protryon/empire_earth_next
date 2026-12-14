@@ -13,7 +13,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::uc_anim::*;
-use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_rest::*;
 use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
@@ -201,7 +200,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_R_TILE_HEIGHT_OF
         | EE_UNITS_UC_R_NEXT_PART
         | EE_UNITS_UC_R_PREVIOUS_PART
-        | EE_UNITS_UC_NEXT_PART
         | EE_UNITS_UC_UNIT_IS_WALL
         | EE_UNITS_UC_CAN_FLY
         | EE_UNITS_UC_IS_PATH_MARKER => {
@@ -213,7 +211,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 | EE_UNITS_UC_R_LAUNCHER_CATEGORY
                 | EE_UNITS_UC_UNIT_IS_WALL
                 | EE_UNITS_UC_CAN_FLY => unit,
-                EE_UNITS_UC_NEXT_PART if a == 0 => unit,
                 _ => a,
             };
             crate::units::host_fwd::with_world_unit(source, |w, u| {
@@ -240,9 +237,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                         f[0] = tile()?.height();
                         0
                     }
-                    EE_UNITS_UC_R_NEXT_PART | EE_UNITS_UC_NEXT_PART => {
-                        w.units().handle_of_opt(u.complex.mNextPart) as i64
-                    }
+                    EE_UNITS_UC_R_NEXT_PART => w.units().handle_of_opt(u.complex.mNextPart) as i64,
                     EE_UNITS_UC_R_PREVIOUS_PART => w.units().handle_of_opt(u.complex.mPreviousPart) as i64,
                     EE_UNITS_UC_UNIT_IS_WALL => i64::from(class()?.fields.mIsWall),
                     EE_UNITS_UC_CAN_FLY => i64::from(class()?.fields.mCanFly),
@@ -279,8 +274,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         }
         EE_UNITS_UC_R_CAMOUFLAGE_TIMER => ulong(u()?.complex_fields().mCamouflageTimer),
         EE_UNITS_UC_R_TERRAIN_OF | EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
-        // UpdateBuilding's
-        EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
         // the per-tick bodies'
         EE_UNITS_UC_ANIMATION => ulong(u()?.complex_fields().mAnimation),
         EE_UNITS_UC_PAUSED => i64::from(u()?.complex_fields().mIsAnimationPaused),

@@ -3,18 +3,6 @@
 
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 
-/// `unit->mIsDisabled`
-pub const EE_UNITS_UC_DISABLED: i32 = 11;
-/// `unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mMakesUnit`
-pub const EE_UNITS_UC_RESEARCH_MAKES_UNIT: i32 = 17;
-/// `gUnitClassTable[unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mUnitClass]`
-pub const EE_UNITS_UC_RESEARCH_CLASS: i32 = 18;
-/// `unit->mPlayer->mTechnologies->Research(unit->mCurrentResearch, unit)`
-pub const EE_UNITS_UC_RESEARCH: i32 = 21;
-/// unit `a`'s `mNextPart` (0: the unit's)
-pub const EE_UNITS_UC_NEXT_PART: i32 = 29;
-/// `unit->ContinueProduction()`
-pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
 /// The effect kinds `Heal` draws between the healer and its target, and those it puts on the target.
 const HEAL_BETWEEN_KINDS: [u32; 5] = [0x14, 0x16, 0x21, 0x26, 0x40];
 const HEAL_ON_TARGET_KINDS: [u32; 24] = [
@@ -774,6 +762,30 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected sound {sound} {parameters:?}")
     }
+    fn building_disabled(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit(unit, |u| u.complex.mIsDisabled).unwrap_or(false)
+    }
+    fn complete_research(&mut self, unit: u64) -> Option<u64> {
+        crate::units::tech_cases::complete_research(unit)
+    }
+    fn next_building_part(&mut self, unit: u64) -> u64 {
+        #[cfg(not(test))]
+        {
+            crate::units::cu_records::Query::NextPart.live(unit) as u64
+        }
+        #[cfg(test)]
+        panic!("unexpected building part lookup {unit}")
+    }
+    fn continue_production(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        if crate::units::rec::with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
+            .unwrap_or(false)
+        {
+            crate::units::cu_body::start_production(&mut crate::units::cu_body::game::Game::default(), unit);
+        }
+        #[cfg(test)]
+        panic!("unexpected production queue {unit}")
+    }
     fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
         #[cfg(not(test))]
         {
@@ -1357,22 +1369,6 @@ pub trait UcHost {
     }
 }
 
-/// One body's statements on its class and unit.
-struct Body<'h, H: UcHost + ?Sized> {
-    h: &'h mut H,
-    class: u64,
-    unit: u64,
-}
-
-impl<H: UcHost + ?Sized> Body<'_, H> {
-    fn s(&mut self, op: i32) -> i64 {
-        self.h.uc(op, self.class, self.unit, 0, 0, 0, &mut [0.0; 4])
-    }
-    fn sa(&mut self, op: i32, a: u64) -> i64 {
-        self.h.uc(op, self.class, self.unit, a, 0, 0, &mut [0.0; 4])
-    }
-}
-
 /// `Heal(unit)`: the healer's path dropped; in range of its heal goal's target, the heal animation and the class's
 /// heal effect (between the two or on the target, by the effect's kind), kept as the unit's heal effect.
 pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
@@ -1410,8 +1406,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
 /// technology researched), the orbitals, camouflage, effects, the rotting parts, the production queue and the
 /// garrison's healing.
 pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut b = Body { h, class, unit };
-    let production = if let Some(start) = UnitTick::snapshot(b.h, unit) {
+    let production = if let Some(start) = UnitTick::snapshot(h, unit) {
         if start.disabled && start.alive {
             return;
         }
@@ -1421,52 +1416,50 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             0
         }
     } else {
-        if b.s(EE_UNITS_UC_DISABLED) != 0 && b.h.living(unit) {
+        if h.building_disabled(unit) && h.living(unit) {
             return;
         }
-        let time = b.h.production_time(unit);
-        if time > 0 && b.h.living(unit) {
+        let time = h.production_time(unit);
+        if time > 0 && h.living(unit) {
             time
         } else {
             0
         }
     };
-    if production > 0 && !b.h.cinematic() {
-        let mut step = b.h.tick_ms();
+    if production > 0 && !h.cinematic() {
+        let mut step = h.tick_ms();
         if step == 0 {
             step = 1;
         }
         let mut left = production.wrapping_sub(step);
-        if b.h.instant_build(unit) && left >= 0 {
+        if h.instant_build(unit) && left >= 0 {
             left = -1;
         }
         if left <= 0 {
             left = 0;
-            if b.s(EE_UNITS_UC_RESEARCH_MAKES_UNIT) != 0 {
-                let made = b.s(EE_UNITS_UC_RESEARCH_CLASS) as u64;
-                if !b.h.is_land_building(made) && !b.h.finish_production(class, unit, made) {
+            if let Some(made) = h.complete_research(unit) {
+                if !h.is_land_building(made) && !h.finish_production(class, unit, made) {
                     left = 5000;
                 }
             } else {
-                b.s(EE_UNITS_UC_RESEARCH);
-                b.h.stop_unit_effect(unit);
+                h.stop_unit_effect(unit);
             }
         }
-        b.h.edit_unit(b.unit, UnitEdit::ProductionTime(left));
+        h.edit_unit(unit, UnitEdit::ProductionTime(left));
     }
-    b.h.advance_orbitals(unit);
-    b.h.advance_camouflage(class, unit);
-    b.h.advance_effects(class, unit);
-    if b.h.unit_command(unit) == ACTION_UNIT_ROTTING {
-        let time = b.h.advance_rot(unit);
-        let mut linked = b.sa(EE_UNITS_UC_NEXT_PART, 0) as u64;
+    h.advance_orbitals(unit);
+    h.advance_camouflage(class, unit);
+    h.advance_effects(class, unit);
+    if h.unit_command(unit) == ACTION_UNIT_ROTTING {
+        let time = h.advance_rot(unit);
+        let mut linked = h.next_building_part(unit);
         while linked != 0 {
-            b.h.edit_unit(linked, UnitEdit::RottingTime(time));
-            linked = b.sa(EE_UNITS_UC_NEXT_PART, linked) as u64;
+            h.edit_unit(linked, UnitEdit::RottingTime(time));
+            linked = h.next_building_part(linked);
         }
     }
-    b.s(EE_UNITS_UC_CONTINUE_PRODUCTION);
-    crate::units::uc_anim::heal_garrison(b.h, class, unit);
+    h.continue_production(unit);
+    crate::units::uc_anim::heal_garrison(h, class, unit);
 }
 
 /// `UpdateAnimal(unit)`: physics, effects, timers and animation; fires on attack frames and lets its carcass rot.
@@ -1570,9 +1563,6 @@ pub(crate) mod game {
         }
         #[allow(clippy::too_many_arguments)]
         fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
-                return v;
-            }
             if let Some(v) = crate::units::uc_view::uc_view(
                 &mut self.scratch,
                 crate::units::uc_view::Kind::Class,
