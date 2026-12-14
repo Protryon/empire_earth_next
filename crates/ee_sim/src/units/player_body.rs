@@ -1131,12 +1131,12 @@ pub mod game {
         }
         fn recount_population(&mut self, player: u64) {
             if let Some(refs) = player::refs_of(player) {
-                player_units::run_units(&refs, 4, 0, (false, false));
+                player::with_ref(&refs, |p| p.recount_population());
             }
         }
         fn recount_heroes(&mut self, player: u64) {
             if let Some(refs) = player::refs_of(player) {
-                player_units::run_units(&refs, 5, 0, (false, false));
+                player::with_ref(&refs, |p| p.recount_heroes_and_teleporters());
             }
         }
         fn herd_repair(&mut self, herd: u64, version: (u32, u32)) {

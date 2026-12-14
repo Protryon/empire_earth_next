@@ -546,7 +546,6 @@ mod imp {
     use ee_sim::units::group_host::ee_units_group_tell;
     use ee_sim::units::group_host::ee_units_selection;
     use ee_sim::units::player_kind::ee_units_player_pay;
-    use ee_sim::units::player_units::ee_units_player_units;
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
@@ -1436,7 +1435,7 @@ mod imp {
     pub(crate) fn pl_add_wonder(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, _f) = pad(a, f);
         let r = refs(p);
-        ee_units_player_units(&r, 7, core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize), b(a[1]), false);
+        ee_sim::units::player::with_ref(&r, |p| p.add_wonder(a[0], b(a[1])));
         0
     }
 
