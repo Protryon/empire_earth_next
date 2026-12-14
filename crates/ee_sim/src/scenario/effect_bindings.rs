@@ -262,8 +262,8 @@ mod live {
                 head.state.mUnitGoal = goal;
                 return goal as i64;
             }
-            WorldOp::UgoalFace(arg0, arg1) => {
-                let Some(loc) = rec::with_unit(cx_of(arg0), |u| u.physical_model.location) else { return 0 };
+            WorldOp::UgoalFace(id, yaw) => {
+                let Some(loc) = rec::with_unit(cx_of(i64::from(id)), |u| u.physical_model.location) else { return 0 };
                 let goal = crate::units::goal_calls::ee_units_goal_new_location(
                     true,
                     loc.m[0][3],
@@ -271,7 +271,7 @@ mod live {
                     loc.m[2][3],
                     true,
                     true,
-                    crate::scenario::world_route::ee_scenario_bits_f32(arg1),
+                    yaw,
                     false,
                     0,
                 );

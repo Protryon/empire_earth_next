@@ -314,25 +314,25 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             }
             0
         }
-        WorldOp::FaceTest(arg0, arg1) => {
-            let y = w(WorldOp::LocationAt(arg0, 1, 0));
-            let x = w(WorldOp::LocationAt(arg0, 0, 0));
+        WorldOp::FaceTest(id, yaw) => {
+            let y = w(WorldOp::LocationAt(id, 1, 0));
+            let x = w(WorldOp::LocationAt(id, 0, 0));
             let heading = um_arctan2(float(y), float(x));
-            ((float(arg1) - heading).abs() >= ONE_DEGREE) as i64
+            ((yaw - heading).abs() >= ONE_DEGREE) as i64
         }
-        WorldOp::FaceSet(arg0, arg1) => {
-            w(WorldOp::FaceFromUnit(arg0));
-            w(WorldOp::FaceOrient(arg1, bits(0.0), bits(0.0)));
-            w(WorldOp::FaceApply(arg0));
+        WorldOp::FaceSet(id, yaw) => {
+            w(WorldOp::FaceFromUnit(id));
+            w(WorldOp::FaceOrient(yaw, 0.0, 0.0));
+            w(WorldOp::FaceApply(id));
             w(WorldOp::FacePoint);
-            w(WorldOp::ApplyPlaceOnGround(arg0));
+            w(WorldOp::ApplyPlaceOnGround(id));
             0
         }
-        WorldOp::FaceGoal(arg0, arg1) => {
-            w(WorldOp::ClearGoals(arg0, 0));
-            w(WorldOp::UgoalFace(arg0, arg1));
-            w(WorldOp::UnitSetGoal(arg0));
-            action(w, arg0, ACTION_PREPARE_TO_MOVE);
+        WorldOp::FaceGoal(id, yaw) => {
+            w(WorldOp::ClearGoals(i64::from(id), 0));
+            w(WorldOp::UgoalFace(id, yaw));
+            w(WorldOp::UnitSetGoal(i64::from(id)));
+            action(w, i64::from(id), ACTION_PREPARE_TO_MOVE);
             0
         }
         WorldOp::RefreshPanel => {
@@ -465,9 +465,9 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::PlacedCreate);
             0
         }
-        WorldOp::Weather(arg0) => {
+        WorldOp::Weather(enabled) => {
             if w(WorldOp::EnvExists) != 0 {
-                w(WorldOp::EnvSet(arg0));
+                w(WorldOp::EnvSet(enabled));
             }
             0
         }

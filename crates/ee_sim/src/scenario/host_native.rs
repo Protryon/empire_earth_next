@@ -766,7 +766,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     let (u, t) = match op {
                         WorldOp::CreationTApply(arg0) => (complex_of(arg0), &s.mCreateTransform),
                         WorldOp::ApplyTApply(arg0) => (complex_of(unit(arg0)), &s.mTransformation),
-                        WorldOp::FaceApply(id) => (complex_of(unit(id)), &s.mFace),
+                        WorldOp::FaceApply(id) => (complex_of(unit(i64::from(id))), &s.mFace),
                         _ => unreachable!(),
                     };
                     crate::units::u12a_small::game::ee_units_cu_set_transformation(u, &t.m, true);
@@ -965,11 +965,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::ApplyObjectEvaluate(arg0) => {
                     crate::scenario::entry::ee_scenario_en_object_evaluate::<G>(p(object_at(arg0)), false) as i64
                 }
-                WorldOp::ApplyPlaceOnGround(arg0) => {
+                WorldOp::ApplyPlaceOnGround(id) => {
                     let f = ctx_run.as_deref_mut().expect("effect run").mFacePoint;
                     crate::units::cu_more::place_on_ground(
                         &mut crate::units::cu_body::game::Game::default(),
-                        complex_of(unit(arg0)),
+                        complex_of(unit(i64::from(id))),
                         [f.x, f.y, f.z],
                     );
                     0
@@ -1284,8 +1284,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     G::blink_civilization();
                     0
                 }
-                WorldOp::EnvSet(arg0) => {
-                    G::enable_environment(arg0 != 0);
+                WorldOp::EnvSet(enabled) => {
+                    G::enable_environment(enabled);
                     0
                 }
                 WorldOp::UpdateActive => {
@@ -1301,12 +1301,12 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     );
                     0
                 }
-                WorldOp::SetTimeOfDay(arg0) => {
-                    G::set_time_of_day(fb(arg0));
+                WorldOp::SetTimeOfDay(hour) => {
+                    G::set_time_of_day(hour);
                     0
                 }
-                WorldOp::SetGameSpeed(arg0) => {
-                    G::set_game_speed(fb(arg0));
+                WorldOp::SetGameSpeed(speed) => {
+                    G::set_game_speed(speed);
                     0
                 }
                 WorldOp::CameraMove(end_unit, start_unit, tracking, duration, level) => {
@@ -1324,13 +1324,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     );
                     0
                 }
-                WorldOp::FaceOrient(arg0, arg1, arg2) => {
-                    ctx_run?.mFace.set_orientation(
-                        ee_base::math::transform::RotationOrder::Ypr,
-                        fb(arg0),
-                        fb(arg1),
-                        fb(arg2),
-                    );
+                WorldOp::FaceOrient(yaw, pitch, roll) => {
+                    ctx_run?.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, pitch, roll);
                     0
                 }
                 WorldOp::MainForm => i64::from(G::has_main_form()),
