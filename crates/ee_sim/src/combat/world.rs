@@ -38,29 +38,8 @@ pub const EE_COMBAT_SHOT_CLASS_SHOT_EFFECT: u32 = 8;
 
 /// `object->IsOnOtherContinentThan(other)`.
 pub const EE_COMBAT_W_OTHER_CONTINENT: i32 = 10;
-/// `EEIsSeenByOwnerOf(object, other)`.
-pub const EE_COMBAT_W_SEEN_BY_OWNER: i32 = 12;
-/// `Attacked`'s goal on `object` against `other` (`args[0]`: a location goal at its x, y, else an attack goal), set
-/// (`SetGoal(goal, 1, 0)`) and kept for the helpers.
-pub const EE_COMBAT_W_ATTACKED_GOAL: i32 = 13;
-/// `EEGetUnitsNear(<object's location>, kCallForHelpRadius, units)` kept; answers their count.
-pub const EE_COMBAT_W_UNITS_NEAR: i32 = 14;
-/// the kept units' `args[0]`th.
-pub const EE_COMBAT_W_NEAR_UNIT: i32 = 15;
 /// `object->CanAttackClass(other->GetUnitClass())`.
 pub const EE_COMBAT_W_CAN_ATTACK_CLASS: i32 = 16;
-/// `object->IsTargetIgnored(other, true)`.
-pub const EE_COMBAT_W_IS_IGNORED: i32 = 17;
-/// `EEIsAttackReachable(object, other, &tile)`.
-pub const EE_COMBAT_W_ATTACK_REACHABLE: i32 = 18;
-/// the kept goal's clone on `object`, when its class has the goal's start action: set, started, `ActionChanged`.
-pub const EE_COMBAT_W_HELP: i32 = 19;
-/// `object->IgnoreTarget(other)`.
-pub const EE_COMBAT_W_IGNORE: i32 = 20;
-/// `object`'s `mLastAttacker` dereferenced and cleared.
-pub const EE_COMBAT_W_RELEASE_ATTACKER: i32 = 21;
-/// `object`'s `mLastAttacker`.
-pub const EE_COMBAT_W_LAST_ATTACKER: i32 = 22;
 /// the class's `LaunchStoredMissile(object)`.
 pub const EE_COMBAT_W_LAUNCH_STORED_MISSILE: i32 = 23;
 /// `object->SetRandomReloadTimer(args[0])`.
@@ -109,6 +88,102 @@ const W_PATH_LIMIT: i32 = 0x23;
 
 /// The world of the bodies here: the reads plus the operations (`EeCombatWorldHost` over the C++, a mock in the tests).
 pub trait WorldHost: QueryHost {
+    fn last_attacker(&mut self, unit: u64) -> u64 {
+        #[cfg(not(test))]
+        {
+            crate::combat::world_views::last_attacker(unit)
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit,);
+            panic!("unexpected last_attacker")
+        }
+    }
+    fn retaliate(&mut self, unit: u64, target: u64, location: bool) -> u64 {
+        #[cfg(not(test))]
+        {
+            crate::combat::cg_context::retaliate(unit, target, location)
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit, target, location);
+            panic!("unexpected retaliate")
+        }
+    }
+    fn nearby_allies(&mut self, unit: u64) -> Vec<u64> {
+        #[cfg(not(test))]
+        {
+            let m = self.location(unit);
+            crate::units::uu_ffi::units_near([m.x(), m.y(), m.z()], 5.)
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit,);
+            panic!("unexpected nearby_allies")
+        }
+    }
+    fn helper_ignores(&mut self, unit: u64, target: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::units::cu_small::is_target_ignored(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                target,
+                true,
+            )
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit, target);
+            panic!("unexpected helper_ignores")
+        }
+    }
+    fn helper_can_reach(&mut self, unit: u64, target: u64, tile: &mut [i32; 2]) -> bool {
+        #[cfg(not(test))]
+        {
+            let [x, y] = tile;
+            crate::combat::cg_query::cgq_is_attack_reachable(unit, target, x, y)
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit, target, tile);
+            panic!("unexpected helper_can_reach")
+        }
+    }
+    fn assist(&mut self, helper: u64, goal: u64) {
+        #[cfg(not(test))]
+        {
+            crate::combat::cg_context::assist(helper, goal)
+        }
+        #[cfg(test)]
+        {
+            let _ = (helper, goal);
+            panic!("unexpected assist")
+        }
+    }
+    fn ignore_attacker(&mut self, unit: u64, target: u64) {
+        #[cfg(not(test))]
+        {
+            crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), unit, target);
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit, target);
+            panic!("unexpected ignore_attacker")
+        }
+    }
+    fn release_attacker(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            crate::combat::world_views::release_attacker(unit)
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit,);
+            panic!("unexpected release_attacker")
+        }
+    }
+
     fn damage_inputs(
         &mut self,
         unit: u64,
@@ -585,11 +660,9 @@ fn distance_squared(a: (i32, i32), b: (i32, i32)) -> i32 {
 /// attacker) calls the idle soldiers near it that may attack the attacker to the same goal, or makes them ignore it when they cannot
 /// reach it. The last attacker is released.
 pub fn attacked<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
-    let target = op(h, EE_COMBAT_W_LAST_ATTACKER, unit, 0);
-    let location = op(h, EE_COMBAT_W_SEEN_BY_OWNER, target, unit) == 0 && h.stats_max_velocity(unit) != 0.0;
-    let mut a = [0; 12];
-    a[0] = i64::from(location);
-    h.op(EE_COMBAT_W_ATTACKED_GOAL, unit, target, &mut a);
+    let target = h.last_attacker(unit);
+    let location = !h.seen_by_attacker(target) && h.stats_max_velocity(unit) != 0.;
+    let goal = h.retaliate(unit, target, location);
     let player = h.handle(EE_COMBAT_H_PLAYER, unit, 0);
     if h.player_id(player) != 0 && {
         let category = h.category(unit);
@@ -598,20 +671,19 @@ pub fn attacked<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
             h.player_id(other) != 0
         }
     } {
-        let count = op(h, EE_COMBAT_W_UNITS_NEAR, unit, 0) as i32;
-        for i in (0..count).rev() {
-            let near = op1(h, EE_COMBAT_W_NEAR_UNIT, 0, i64::from(i));
+        let mut tile = [0; 2];
+        for near in h.nearby_allies(unit).into_iter().rev() {
             if !helps(h, near, player, target) {
                 continue;
             }
-            if op(h, EE_COMBAT_W_ATTACK_REACHABLE, near, target) != 0 {
-                op(h, EE_COMBAT_W_HELP, near, 0);
+            if h.helper_can_reach(near, target, &mut tile) {
+                h.assist(near, goal);
             } else {
-                op(h, EE_COMBAT_W_IGNORE, near, target);
+                h.ignore_attacker(near, target);
             }
         }
     }
-    op(h, EE_COMBAT_W_RELEASE_ATTACKER, unit, 0);
+    h.release_attacker(unit);
 }
 
 /// `Attacked`'s screen of a unit near: alive, the same player's, free to target enemies and move, no projectile or
@@ -624,7 +696,7 @@ fn helps<H: WorldHost>(h: &mut H, near: EeCombatHandle, player: EeCombatHandle, 
         || h.class_flags(near) & EE_COMBAT_CLASS_PROJECTILE != 0
         || h.category(near) == W_CATEGORY_LAND_CITIZEN
         || op(h, EE_COMBAT_W_CAN_ATTACK_CLASS, near, target) == 0
-        || op(h, EE_COMBAT_W_IS_IGNORED, near, target) != 0
+        || h.helper_ignores(near, target)
     {
         return false;
     }

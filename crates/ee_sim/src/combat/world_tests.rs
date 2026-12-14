@@ -14,6 +14,11 @@ pub(crate) struct World {
     answers: HashMap<(i32, u64, u64), u64>,
     outs: HashMap<(i32, u64, u64), EeCombatWorldArgs>,
     footprint: (i32, i32),
+    attacker: u64,
+    neighbors: Vec<u64>,
+    reachable_helper: Option<u64>,
+    ignoring_helper: Option<u64>,
+    response: Vec<Response>,
     direct_reach: bool,
     continents: HashMap<u64, u64>,
     continent_reads: Vec<u64>,
@@ -82,7 +87,44 @@ impl QueryHost for World {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Response {
+    Retaliate(u64, u64, bool),
+    Nearby,
+    Check(u64),
+    Assist(u64, u64),
+    Ignore(u64, u64),
+    Release(u64),
+}
 impl WorldHost for World {
+    fn last_attacker(&mut self, _: u64) -> u64 {
+        self.attacker
+    }
+    fn retaliate(&mut self, unit: u64, target: u64, location: bool) -> u64 {
+        self.response.push(Response::Retaliate(unit, target, location));
+        987
+    }
+    fn nearby_allies(&mut self, _: u64) -> Vec<u64> {
+        self.response.push(Response::Nearby);
+        self.neighbors.clone()
+    }
+    fn helper_ignores(&mut self, unit: u64, _: u64) -> bool {
+        self.response.push(Response::Check(unit));
+        self.ignoring_helper == Some(unit)
+    }
+    fn helper_can_reach(&mut self, unit: u64, _: u64, _: &mut [i32; 2]) -> bool {
+        self.reachable_helper == Some(unit)
+    }
+    fn assist(&mut self, unit: u64, goal: u64) {
+        self.response.push(Response::Assist(unit, goal));
+    }
+    fn ignore_attacker(&mut self, unit: u64, target: u64) {
+        self.response.push(Response::Ignore(unit, target));
+    }
+    fn release_attacker(&mut self, unit: u64) {
+        self.response.push(Response::Release(unit));
+    }
+
     fn hit_class(&mut self, _: u64) -> HitClass {
         HitClass::default()
     }
@@ -210,8 +252,7 @@ fn ignoring_pushes_a_new_entry_at_the_front_or_renews_the_old_one() {
 #[test]
 fn reach_tries_the_direct_test_the_link_then_the_connection_with_the_target() {
     let (from, to) = (0x10, 0x20);
-    let mut w = World::default();
-    w.direct_reach = true;
+    let mut w = World { direct_reach: true, ..Default::default() };
     assert!(can_reach_unit(&mut w, UNIT, TARGET));
     assert!(w.continent_reads.is_empty());
     w.direct_reach = false;
@@ -387,8 +428,8 @@ const ENEMY: u64 = 0x2;
 const GOAL_TARGET: u64 = 0x300;
 
 fn attacked_world() -> World {
-    let mut w = World::default();
-    w.answer(EE_COMBAT_W_LAST_ATTACKER, UNIT, 0, TARGET).answer(EE_COMBAT_W_SEEN_BY_OWNER, TARGET, UNIT, 1);
+    let mut w = World { attacker: TARGET, ..Default::default() };
+    w.set(Field::Seen, TARGET, 1);
     w.handles.insert((EE_COMBAT_H_PLAYER, UNIT), PLAYER);
     w.handles.insert((EE_COMBAT_H_PLAYER, TARGET), ENEMY);
     w.set(Field::PlayerId, PLAYER, 2).set(Field::PlayerId, ENEMY, 3);
@@ -407,26 +448,15 @@ fn an_attacked_unit_attacks_a_seen_attacker_and_goes_to_an_unseen_one() {
     let mut w = attacked_world();
     w.set(Field::PlayerId, PLAYER, 0);
     attacked(&mut w);
-    assert_eq!(
-        w.ops(),
-        vec![
-            EE_COMBAT_W_LAST_ATTACKER,
-            EE_COMBAT_W_SEEN_BY_OWNER,
-            EE_COMBAT_W_ATTACKED_GOAL,
-            EE_COMBAT_W_RELEASE_ATTACKER
-        ]
-    );
-    assert_eq!(w.log[2].3[0], 0);
-    let mut w = attacked_world();
-    w.set(Field::PlayerId, PLAYER, 0).answer(EE_COMBAT_W_SEEN_BY_OWNER, TARGET, UNIT, 0);
+    assert_eq!(w.response, [Response::Retaliate(UNIT, TARGET, false), Response::Release(UNIT)]);
+    w.set(Field::Seen, TARGET, 0);
+    w.response.clear();
     attacked(&mut w);
-    assert_eq!(w.log[2].3[0], 0, "an unseen attacker of a unit that does not move: attacked");
+    assert_eq!(w.response[0], Response::Retaliate(UNIT, TARGET, false));
     w.real(Field::StatsMaxVelocity, UNIT, 1.5);
-    w.log.clear();
+    w.response.clear();
     attacked(&mut w);
-    assert_eq!(w.log[2].3[0], 1);
-    let (goal, unit, target) = (w.log[2].0, w.log[2].1, w.log[2].2);
-    assert_eq!((goal, unit, target), (EE_COMBAT_W_ATTACKED_GOAL, UNIT, TARGET));
+    assert_eq!(w.response[0], Response::Retaliate(UNIT, TARGET, true));
 }
 
 fn attacked(w: &mut World) {
@@ -438,78 +468,37 @@ fn a_citizen_calls_for_help_only_against_a_player_not_nature() {
     let mut w = attacked_world();
     w.set(Field::Category, UNIT, W_CATEGORY_NAVAL_CITIZEN).set(Field::PlayerId, ENEMY, 0);
     attacked(&mut w);
-    assert!(!w.ops().contains(&EE_COMBAT_W_UNITS_NEAR));
+    assert!(!w.response.contains(&Response::Nearby));
     w.set(Field::PlayerId, ENEMY, 3);
     attacked(&mut w);
-    assert!(w.ops().contains(&EE_COMBAT_W_UNITS_NEAR));
+    assert!(w.response.contains(&Response::Nearby));
 }
 
 #[test]
 fn the_helpers_go_backwards_and_join_or_ignore_by_reach() {
     let (a, b, c) = (0x401, 0x402, 0x403);
     let mut w = attacked_world();
-    w.answer(EE_COMBAT_W_UNITS_NEAR, UNIT, 0, 3);
+    w.neighbors = vec![a, b, c];
     for near in [a, b, c] {
         helper(&mut w, near);
     }
-    // the near units by index: the mock answers NEAR_UNIT by object 0 and other 0, so chain them through a log check
-    struct Near<'a> {
-        w: &'a mut World,
-        units: [u64; 3],
-    }
-    impl FixtureReads for Near<'_> {
-        fn sample(&mut self, c: Field, o: u64, a: i32) -> u32 {
-            self.w.sample(c, o, a)
-        }
-    }
-    impl QueryHost for Near<'_> {
-        fn handle(&mut self, c: i32, o: u64, a: i32) -> u64 {
-            self.w.handle(c, o, a)
-        }
-        fn act(&mut self, c: i32, o: u64, a: i32) {
-            self.w.act(c, o, a)
-        }
-        fn location(&mut self, o: u64) -> GeTransformation {
-            self.w.location(o)
-        }
-        fn intersects(&mut self, c: u64, l: &Ge3DLine, s: bool, lod: u32, sc: f32) -> bool {
-            self.w.intersects(c, l, s, lod, sc)
-        }
-        fn footprint_tile(&mut self, o: u64) -> (i32, i32) {
-            self.w.footprint_tile(o)
-        }
-    }
-    impl WorldHost for Near<'_> {
-        fn op(&mut self, code: i32, o: u64, other: u64, args: &mut EeCombatWorldArgs) -> u64 {
-            let index = args[0];
-            let r = self.w.op(code, o, other, args);
-            if code == EE_COMBAT_W_NEAR_UNIT {
-                return self.units[index as usize];
-            }
-            r
-        }
-    }
-    // b cannot reach: it ignores the attacker; c is ignoring it already; a joins
-    w.answer(EE_COMBAT_W_ATTACK_REACHABLE, a, TARGET, 1).answer(EE_COMBAT_W_IS_IGNORED, c, TARGET, 1);
-    let mut n = Near { w: &mut w, units: [a, b, c] };
-    super::attacked(&mut n, UNIT);
-    let done: Vec<(i32, u64)> = w
-        .log
-        .iter()
-        .filter(|l| matches!(l.0, EE_COMBAT_W_NEAR_UNIT | EE_COMBAT_W_HELP | EE_COMBAT_W_IGNORE))
-        .map(|l| (l.0, if l.0 == EE_COMBAT_W_NEAR_UNIT { l.3[0] as u64 } else { l.1 }))
-        .collect();
+    w.reachable_helper = Some(a);
+    w.ignoring_helper = Some(c);
+    attacked(&mut w);
+    use Response::*;
     assert_eq!(
-        done,
-        vec![
-            (EE_COMBAT_W_NEAR_UNIT, 2),
-            (EE_COMBAT_W_NEAR_UNIT, 1),
-            (EE_COMBAT_W_IGNORE, b),
-            (EE_COMBAT_W_NEAR_UNIT, 0),
-            (EE_COMBAT_W_HELP, a),
+        w.response,
+        [
+            Retaliate(UNIT, TARGET, false),
+            Nearby,
+            Check(c),
+            Check(b),
+            Ignore(b, TARGET),
+            Check(a),
+            Assist(a, 987),
+            Release(UNIT)
         ]
     );
-    assert_eq!(*w.ops().last().unwrap(), EE_COMBAT_W_RELEASE_ATTACKER);
 }
 
 #[test]
@@ -518,7 +507,6 @@ fn a_helper_must_be_idle_or_besieging_an_unarmed_building() {
     let screen = |setup: &dyn Fn(&mut World)| {
         let mut w = attacked_world();
         helper(&mut w, near);
-        w.answer(EE_COMBAT_W_ATTACK_REACHABLE, near, TARGET, 1);
         setup(&mut w);
         helps(&mut w, near, PLAYER, TARGET)
     };
