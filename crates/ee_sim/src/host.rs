@@ -48,7 +48,6 @@ pub struct GameHost {
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
     pub player_chat_result: fn(&[u8], &[u8]),
-    pub execute_player_message: fn(usize),
     pub player_effect_media: fn(u32) -> usize,
     pub move_unit_to: fn(usize, [f32; 3]),
     pub ee_screens_ui_in_scenario_editor: fn() -> bool,

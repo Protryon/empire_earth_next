@@ -980,7 +980,10 @@ fn a_selection_message_runs_on_the_network_selection() {
     let viewed = w.unit(0x10, 1, 7, 0);
     w.viewed = viewed;
     w.log.clear();
-    execute_selection_message(&mut w, PLAYER, 0x777);
+    execute_selection_message(&mut w, PLAYER, |w| {
+        assert_eq!(w.selections, [selected as u64; 2]);
+        w.log.push("body execute".into());
+    });
     assert_eq!(w.selections, [active as u64, selected as u64]);
     let (a, s) = (active as u64, selected as u64);
     assert_eq!(
@@ -989,7 +992,7 @@ fn a_selection_message_runs_on_the_network_selection() {
             format!("body {EE_UNITS_PLAYER_BODY_UNIT_REFERENCE} 0x10 0 0"),
             format!("body {EE_UNITS_PLAYER_BODY_SET_ACTIVE} {s:#x} 0 0"),
             format!("body {EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL} 0x0 1 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_EXECUTE} 0x777 0 0"),
+            "body execute".into(),
             format!("body {EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL} 0x0 0 0"),
             format!("body {EE_UNITS_PLAYER_BODY_SET_SELECTED} {s:#x} 0 0"),
             format!("body {EE_UNITS_PLAYER_BODY_SET_ACTIVE} {a:#x} 0 0"),
