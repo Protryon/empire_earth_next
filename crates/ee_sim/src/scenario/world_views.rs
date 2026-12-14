@@ -205,17 +205,12 @@ fn epoch_count() -> i64 {
 
 /// `EEComplexUnit::GetMaxAngularVelocity()` of the complex unit `unit`.
 #[cfg(not(test))]
-fn max_angular_velocity(unit: u64) -> f32 {
+pub(super) fn max_angular_velocity(unit: u64) -> f32 {
     crate::units::pm_flight::unit_rates(unit).angular.max
 }
 #[cfg(test)]
-fn max_angular_velocity(unit: u64) -> f32 {
+pub(super) fn max_angular_velocity(unit: u64) -> f32 {
     (unit & 1) as f32
-}
-
-/// `SMEID(unit)`: its id as 32 bits, -1 for none.
-fn id_or_none(u: Option<UnitView>) -> i64 {
-    u.map_or(-1, |u| u.id() as i64)
 }
 
 /// `GetUnitType()` (a `long`).
@@ -258,77 +253,60 @@ fn favorite_eligible(
 }
 
 /// `gWorld.GetPlayerIndex(player)`: the last world slot below `mNumPlayers` holding it, -1 for none.
-fn player_index(w: &WorldView, player: u64) -> i64 {
+fn player_index(w: &WorldView, player: u64) -> i32 {
     let mut result = -1;
     for i in 0..w.num_players() as usize {
         if w.player(i).map_or(0, |p| p.handle()) == player {
-            result = i as i64;
+            result = i as i32;
         }
     }
     result
 }
 
-/// External queries may borrow World themselves. Only carry their arguments out
-/// of the unit lookup, never a borrowed class, player or unit.
-enum UnitAnswer {
-    Value(i64),
-    PlayerIndex(u64),
-    Turns(u64),
+#[cfg(not(test))]
+pub(super) fn effect_unit(id: u32) -> Option<EffectUnit> {
+    read_world(|world| {
+        let handle = crate::units::uu_cases::world_unit_in(world, id);
+        let view = WorldView::from_world(world)?;
+        effect_unit_in(world, &view, handle)
+    })
 }
 
-impl UnitAnswer {
-    fn finish(self, w: &WorldView) -> i64 {
-        match self {
-            Self::Value(v) => v,
-            Self::PlayerIndex(player) => player_index(w, player),
-            Self::Turns(handle) => (max_angular_velocity(handle) > 0.0) as i64,
-        }
-    }
-}
-
-/// `SMEUnitValue(id, field)`. A missing source yields zero.
-fn unit_value(world: &crate::World, handle: u64, field: EffectUnitField) -> Option<UnitAnswer> {
+fn effect_unit_in(world: &crate::World, view: &WorldView, handle: u64) -> Option<EffectUnit> {
     let u = UnitView::from_world_handle(world, handle)?;
-    if field == EffectUnitField::Exists {
-        return Some(UnitAnswer::Value(1));
-    }
-    let c = u.complex_unit_in(world);
-    let k = u.class_in(world);
-    let container = |complex: UnitView| UnitView::from_world_id(world, complex.container_id()?);
-    let value = match field {
-        EffectUnitField::Complex => c.is_some() as i64,
-        EffectUnitField::HitPoints => u.hit_points(),
-        EffectUnitField::Damaged => (u.hit_points() < u.stats()?.max_hit_points()) as i64,
-        EffectUnitField::TileX => u.tile_xy().0,
-        EffectUnitField::TileY => u.tile_xy().1,
-        EffectUnitField::OnTile => u.tile_in(world).is_some() as i64,
-        EffectUnitField::Player => u.player_in(world).map_or(-1, |p| p.id() as i64),
-        EffectUnitField::PlayerIndex => {
-            return Some(UnitAnswer::PlayerIndex(u.player_in(world).map_or(0, |p| p.handle())))
-        }
-        EffectUnitField::Type => unit_type(k?),
-        EffectUnitField::Category => k?.category() as i64,
-        EffectUnitField::Command => c?.command_type() as i64,
-        EffectUnitField::Disabled => c?.complex_fields().mIsDisabled as i64,
-        EffectUnitField::Commandable => c?.complex_fields().mIsCommandable as i64,
-        EffectUnitField::ClassDeletable => k?.unit_class().fields.mIsDeletable as i64,
-        EffectUnitField::Wall => k?.wall() as i64,
-        EffectUnitField::HasGoal => (c?.goal_handle() != 0) as i64,
-        EffectUnitField::Turns => return Some(UnitAnswer::Turns(c?.handle())),
-        EffectUnitField::Tree => k?.tree() as i64,
-        EffectUnitField::Id => u.id() as i64,
-        EffectUnitField::Container => id_or_none(container(c?)),
-        EffectUnitField::ContainerType => unit_type(container(c?)?.class_in(world)?),
-        EffectUnitField::Air => domains(k?, kMovementAir as u8) as i64,
-        EffectUnitField::LandBuilding => k?.land_building() as i64,
-        EffectUnitField::Transport => i64::from(k?.unit_class().fields.is_transport()),
-        EffectUnitField::DropSite => i64::from(k?.unit_class().fields.is_drop_site()),
-        EffectUnitField::Garrison => k?.unit_class().fields.mGarrisonCapacity as i64,
-        EffectUnitField::Detached => c?.complex_fields().mIsDetachedFromAI as i64,
-        EffectUnitField::Cargo => c?.cargo_len() as i64,
-        EffectUnitField::Exists => 1,
-    };
-    Some(UnitAnswer::Value(value))
+    let complex = u.complex_unit_in(world);
+    let class = u.class_in(world);
+    let player = u.player_in(world);
+    let container = complex.and_then(|c| UnitView::from_world_id(world, c.container_id()?));
+    let (x, y) = u.tile_xy();
+    Some(EffectUnit {
+        id: u.id(),
+        complex_handle: complex.map_or(0, |c| c.handle()),
+        hit_points: u.unit_fields().mHitPoints,
+        damaged: u.stats().is_some_and(|s| u.hit_points() < s.max_hit_points()),
+        tile: (x as i32, y as i32),
+        on_tile: u.tile_in(world).is_some(),
+        player: player.map_or(-1, |p| p.id() as i32),
+        player_index: player_index(view, player.map_or(0, |p| p.handle())),
+        unit_type: class.map_or(0, |k| k.unit_type() as i32),
+        category: class.map_or(0, |k| k.category() as u32),
+        command: complex.map_or(0, |c| c.command_type()),
+        disabled: complex.is_some_and(|c| c.complex_fields().mIsDisabled),
+        commandable: complex.is_some_and(|c| c.complex_fields().mIsCommandable),
+        deletable: class.is_some_and(|k| k.unit_class().fields.mIsDeletable),
+        wall: class.is_some_and(|k| k.wall()),
+        has_goal: complex.is_some_and(|c| c.goal_handle() != 0),
+        tree: class.is_some_and(|k| k.tree()),
+        // Plain units historically answered 0 for a missing complex record.
+        container: if complex.is_none() { Some(0) } else { container.map(|c| c.id()) },
+        container_type: container.and_then(|c| c.class_in(world)).map_or(0, |k| k.unit_type() as i32),
+        air: class.is_some_and(|k| domains(k, kMovementAir as u8)),
+        land_building: class.is_some_and(|k| k.land_building()),
+        transport: class.is_some_and(|k| k.unit_class().fields.is_transport()),
+        drop_site: class.is_some_and(|k| k.unit_class().fields.is_drop_site()),
+        garrison: class.map_or(0, |k| k.unit_class().fields.mGarrisonCapacity),
+        cargo: complex.map_or(0, |c| c.cargo_len()),
+    })
 }
 
 /// Read one unit and its linked records under a single world borrow. The part
@@ -487,12 +465,6 @@ fn answer_from(
                 WorldOp::AttributeUnitComplex(arg0) => b(by(arg0).is_some_and(|u| u.complex_unit_handle() != 0)),
                 WorldOp::UnitClass(arg0) => Some(h(by(arg0).and_then(|u| u.class()).map(|k| k.handle()))),
                 // the run host's (effect.rs)
-                WorldOp::Unit(id, field) => {
-                    let handle = look.unit(i64::from(id));
-                    let answer = read_world(|world| unit_value(world, handle, field));
-                    Some(answer.map_or(0, |a| a.finish(&w)))
-                }
-
                 WorldOp::CurrentPlayer => Some(w.current_player_index()),
                 WorldOp::InCinematic => b(w.in_cinematic()),
                 // Create Units' unit's (world_compose.rs create_unit; on handles)

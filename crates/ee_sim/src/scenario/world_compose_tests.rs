@@ -7,6 +7,7 @@ use super::*;
 
 #[derive(Default)]
 struct Scene {
+    unit: EffectUnit,
     state: EeScenarioRunState,
     transform: Option<GeTransformation>,
     height: Option<f32>,
@@ -18,6 +19,9 @@ struct Script<'a> {
     answer: &'a mut dyn FnMut(WorldOp) -> i64,
 }
 impl EffectWorld for Script<'_> {
+    fn unit(&mut self, _id: u32) -> EffectUnit {
+        self.scene.unit
+    }
     fn state(&mut self) -> &mut EeScenarioRunState {
         &mut self.scene.state
     }
@@ -64,14 +68,18 @@ fn ops(seen: &[(Trace, Vec<i64>)]) -> Vec<Trace> {
 
 #[test]
 fn an_operation_the_cpp_answers_is_not_composed() {
-    let (r, seen) = run(WorldOp::Unit(1, EffectUnitField::HitPoints), &[]);
+    let (r, seen) = run(WorldOp::CurrentPlayer, &[]);
     assert_eq!(r, None);
     assert!(seen.is_empty());
 }
 
 #[test]
 fn a_task_preparation_detaches_enables_and_copies_the_class_deletable_flag() {
-    let (r, seen) = run(WorldOp::TaskPrepare(7), &[(Trace::Unit, 1)]);
+    let (r, seen) = run_in(
+        &mut Scene { unit: EffectUnit { deletable: true, ..Default::default() }, ..Default::default() },
+        WorldOp::TaskPrepare(7),
+        &[],
+    );
     assert_eq!(r, Some(0));
     assert_eq!(
         seen,
@@ -79,7 +87,6 @@ fn a_task_preparation_detaches_enables_and_copies_the_class_deletable_flag() {
             (Trace::Detach, vec![7]),
             (Trace::SetDisabled, vec![7]),
             (Trace::SetCommandable, vec![7, 1]),
-            (Trace::Unit, vec![7, 14]),
             (Trace::SetDeletable, vec![7, 1]),
         ]
     );
@@ -122,9 +129,13 @@ fn a_gather_test_searches_both_kinds_before_testing_either() {
 
 #[test]
 fn a_load_goal_reuses_a_current_goal_of_its_kind() {
-    let (r, seen) = run(WorldOp::LoadGoal(LoadKind::Transport, 9), &[(Trace::Unit, 1), (Trace::GoalKind, 7)]);
+    let (r, seen) = run_in(
+        &mut Scene { unit: EffectUnit { has_goal: true, ..Default::default() }, ..Default::default() },
+        WorldOp::LoadGoal(LoadKind::Transport, 9),
+        &[(Trace::GoalKind, 7)],
+    );
     assert_eq!(r, Some(0));
-    assert_eq!(ops(&seen)[2..], [Trace::GoalCastTransport, Trace::GoalAddLoad]);
+    assert_eq!(ops(&seen)[1..], [Trace::GoalCastTransport, Trace::GoalAddLoad]);
     let (r, seen) = run(WorldOp::LoadGoal(LoadKind::Garrison, 9), &[]);
     assert_eq!(r, Some(1));
     assert_eq!(seen.last().unwrap(), &(Trace::GoalNewLoad, vec![12, 9]));
@@ -132,13 +143,15 @@ fn a_load_goal_reuses_a_current_goal_of_its_kind() {
 
 #[test]
 fn an_unload_falls_back_to_a_move_when_the_transport_cannot_unload() {
-    let (_, seen) = run(WorldOp::Unload(4, f32::from_bits(10), f32::from_bits(11)), &[(Trace::Unit, 1)]);
+    let (_, seen) = run_in(
+        &mut Scene { unit: EffectUnit { transport: true, cargo: 1, ..Default::default() }, ..Default::default() },
+        WorldOp::Unload(4, f32::from_bits(10), f32::from_bits(11)),
+        &[],
+    );
     assert_eq!(
         ops(&seen),
         vec![
             Trace::UgoalUnload,
-            Trace::Unit,
-            Trace::Unit,
             Trace::UgoalCanUnload,
             Trace::UgoalDelete,
             Trace::ClearGoals,

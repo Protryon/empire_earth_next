@@ -107,10 +107,7 @@ impl World {
 fn other_ops_are_the_cpps() {
     let mut cpp = |_: WorldOp| -> i64 { panic!("no statement") };
     assert_eq!(compose(&mut cpp, |_, _| {}, |_, _| {}, WorldOp::CurrentPlayer), None);
-    assert_eq!(
-        compose(&mut cpp, |_, _| {}, |_, _| {}, WorldOp::Unit(0, crate::scenario::effect::EffectUnitField::Exists)),
-        None
-    );
+    assert_eq!(compose(&mut cpp, |_, _| {}, |_, _| {}, WorldOp::CurrentPlayer), None);
 }
 
 #[test]

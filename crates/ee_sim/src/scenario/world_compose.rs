@@ -41,6 +41,7 @@ const CALAMITY_TARGET_LOCATION: i64 = crate::tech::calamity_class::EE_CALAMITY_T
 /// Run-local placement and orientation use native coordinates. Only actions
 /// owned by another subsystem need to pass through the statement handler.
 pub(super) trait EffectWorld {
+    fn unit(&mut self, id: u32) -> EffectUnit;
     fn apply(&mut self, op: WorldOp) -> i64;
     fn state(&mut self) -> &mut EeScenarioRunState;
     fn transform(&self, id: u32) -> Option<GeTransformation>;
@@ -58,6 +59,9 @@ pub(super) trait EffectWorld {
 
 #[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> EffectWorld for crate::scenario::host::EeScenarioHost<'_, G> {
+    fn unit(&mut self, id: u32) -> EffectUnit {
+        crate::scenario::world_views::effect_unit(id).unwrap_or_default()
+    }
     fn apply(&mut self, op: WorldOp) -> i64 {
         self.call_world(op)
     }
@@ -99,7 +103,6 @@ pub(super) fn compose(w: &mut dyn EffectWorld, op: WorldOp) -> Option<i64> {
         w.apply(WorldOp::GroupAction(act as i32));
         w.apply(WorldOp::GroupPlan);
     };
-    let unit = |w: &mut dyn EffectWorld, id: i64, field: EffectUnitField| w.apply(WorldOp::Unit(id as u32, field));
     Some(match op {
         WorldOp::Action(arg0, arg1) => {
             action(w, arg0, arg1);
@@ -109,8 +112,8 @@ pub(super) fn compose(w: &mut dyn EffectWorld, op: WorldOp) -> Option<i64> {
             w.apply(WorldOp::Detach(arg0));
             w.apply(WorldOp::SetDisabled(arg0, false));
             w.apply(WorldOp::SetCommandable(arg0, true));
-            let deletable = unit(w, arg0.into(), EffectUnitField::ClassDeletable);
-            w.apply(WorldOp::SetDeletable(arg0, deletable != 0));
+            let deletable = w.unit(arg0).deletable;
+            w.apply(WorldOp::SetDeletable(arg0, deletable));
             0
         }
         WorldOp::GroupNew(arg0) => {
@@ -119,10 +122,10 @@ pub(super) fn compose(w: &mut dyn EffectWorld, op: WorldOp) -> Option<i64> {
             0
         }
         WorldOp::GroupAddTasked(arg0) => {
-            if w.apply(WorldOp::HasComplex(arg0)) != 0
-                && unit(w, arg0.into(), EffectUnitField::Air) != 0
-                && unit(w, arg0.into(), EffectUnitField::Command) == ACTION_IDLE
-            {
+            if w.apply(WorldOp::HasComplex(arg0)) != 0 && {
+                let u = w.unit(arg0);
+                u.air && i64::from(u.command) == ACTION_IDLE
+            } {
                 w.apply(WorldOp::ApplyRefuel(arg0));
                 w.apply(WorldOp::ApplyRearm(arg0));
             }
@@ -166,9 +169,7 @@ pub(super) fn compose(w: &mut dyn EffectWorld, op: WorldOp) -> Option<i64> {
                 LoadKind::Garrison => (kGoalLoadGarrison, WorldOp::GoalCastGarrison(target)),
                 LoadKind::Transport => (kGoalLoadTransport, WorldOp::GoalCastTransport(target)),
             };
-            if unit(w, target.into(), EffectUnitField::HasGoal) != 0
-                && w.apply(WorldOp::GoalKind(target)) == kind as i64
-            {
+            if w.unit(target).has_goal && w.apply(WorldOp::GoalKind(target)) == kind as i64 {
                 w.apply(cast);
                 w.apply(WorldOp::GoalAddLoad);
                 return Some(0);
@@ -248,7 +249,7 @@ pub(super) fn compose(w: &mut dyn EffectWorld, op: WorldOp) -> Option<i64> {
             w.apply(WorldOp::UgoalLocation(arg1, arg2, arg3));
             w.apply(WorldOp::ClearGoals(arg0, 0));
             w.apply(WorldOp::UnitSetGoal(arg0));
-            if !arg4 || unit(w, arg0.into(), EffectUnitField::Container) < 0 {
+            if !arg4 || w.unit(arg0).container.is_none() {
                 action(w, arg0, ACTION_TAKEOFF as i32);
             }
             0
@@ -298,10 +299,8 @@ pub(super) fn compose(w: &mut dyn EffectWorld, op: WorldOp) -> Option<i64> {
         }
         WorldOp::Unload(arg0, arg1, arg2) => {
             w.apply(WorldOp::UgoalUnload(arg0, arg1, arg2));
-            if unit(w, arg0.into(), EffectUnitField::Transport) != 0
-                && unit(w, arg0.into(), EffectUnitField::Cargo) > 0
-                && w.apply(WorldOp::UgoalCanUnload) != 0
-            {
+            let target = w.unit(arg0);
+            if target.transport && target.cargo > 0 && w.apply(WorldOp::UgoalCanUnload) != 0 {
                 w.apply(WorldOp::ClearGoals(arg0, 0));
                 w.apply(WorldOp::UnitSetGoal(arg0));
             } else {

@@ -52,8 +52,6 @@ pub struct ClassChange {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WorldOp {
-    /// A unit's value (`a` the unit id, `b` the requested property); the unit must exist except for `EXISTS`.
-    Unit(u32, crate::scenario::effect::EffectUnitField),
     /// `gWorld.mCurrentPlayer`.
     CurrentPlayer,
     /// `gInCinematic` (the free camera's cinematic flag).
@@ -817,41 +815,6 @@ mod trace {
             self.to_raw() as i64
         }
     }
-    impl TraceValue for crate::scenario::effect::EffectUnitField {
-        fn trace_value(self) -> i64 {
-            match self {
-                Self::Exists => 0,
-                Self::Complex => 1,
-                Self::HitPoints => 2,
-                Self::Damaged => 3,
-                Self::TileX => 4,
-                Self::TileY => 5,
-                Self::OnTile => 6,
-                Self::Player => 7,
-                Self::PlayerIndex => 8,
-                Self::Type => 9,
-                Self::Category => 10,
-                Self::Command => 11,
-                Self::Disabled => 12,
-                Self::Commandable => 13,
-                Self::ClassDeletable => 14,
-                Self::Wall => 15,
-                Self::HasGoal => 16,
-                Self::Turns => 17,
-                Self::Tree => 18,
-                Self::Id => 19,
-                Self::Container => 20,
-                Self::ContainerType => 21,
-                Self::Air => 22,
-                Self::LandBuilding => 23,
-                Self::Transport => 24,
-                Self::DropSite => 25,
-                Self::Garrison => 26,
-                Self::Detached => 27,
-                Self::Cargo => 28,
-            }
-        }
-    }
     impl TraceValue for super::AiToggle {
         fn trace_value(self) -> i64 {
             match self {
@@ -955,7 +918,6 @@ mod trace {
         };
     }
     trace_ids! {
-        Unit(v0,v1) = 0,
         CurrentPlayer = 1,
         InCinematic = 2,
         PlayerObserver(v0) = 3,

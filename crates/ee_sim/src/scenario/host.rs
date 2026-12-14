@@ -191,6 +191,9 @@ pub trait Host {
     fn place_graphic(&mut self, _graphic: usize, _tile: (i32, i32)) {}
     fn graphic_between(&mut self, _graphic: usize, _ids: [u32; 2]) {}
     fn graphic_on_unit(&mut self, _graphic: usize, _id: u32) {}
+    fn effect_unit(&mut self, _id: u32) -> Option<crate::scenario::effect::EffectUnit> {
+        None
+    }
     /// Execute a world operation for the current effect run.
     fn world(&mut self, _op: WorldOp) -> i64 {
         0
@@ -515,6 +518,9 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn graphic_on_unit(&mut self, graphic: usize, id: u32) {
         G::on_unit(crate::world::game_hooks::world_unit(id), graphic)
+    }
+    fn effect_unit(&mut self, id: u32) -> Option<crate::scenario::effect::EffectUnit> {
+        crate::scenario::world_views::effect_unit(id)
     }
     fn world(&mut self, op: WorldOp) -> i64 {
         let mut cpp = |op: WorldOp| self.call_world(op);
