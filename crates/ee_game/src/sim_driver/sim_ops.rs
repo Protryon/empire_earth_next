@@ -176,8 +176,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         }
         // the map's sight (EEMap::AddSight, RemoveSight, FogSeen of the world's map)
         O::MapAddSight | O::MapRemoveSight => {
-            let map = gc::map::world_map() as *mut c_void;
-            gc::map_more::ee_gamecpp_mx_sight(map, cpp, f[0], f[1], f[2], a[0] != 0, op == O::MapAddSight);
+            ee_sim::units::tile_sight_host::sight_near(p as u64, [f[0], f[1]], f[2], a[0] != 0, op == O::MapAddSight);
             0
         }
         O::MapFogSeen => {

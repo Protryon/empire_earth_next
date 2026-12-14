@@ -150,14 +150,11 @@ pub fn whole(kind: Sight, player: u64, run: impl FnOnce()) {
     Scope { kind, player, tile: 0, at: [-1, -1], value: 0, args: [0.; 5] }.run(run)
 }
 
-pub fn map_sight(player: u64, at: [f32; 2], radius: f32, shared: bool, add: bool, run: impl FnOnce()) {
-    let kind = if add { MapAdd } else { MapRemove };
-    let mut scope = Scope::circle(kind, player, [at[0], at[1], 0., 0., radius]);
-    scope.value = u32::from(shared);
-    scope.run(run)
-}
-
 impl Scope {
+    pub(crate) fn near(player: u64, [x, y]: [f32; 2], radius: f32, shared: bool, add: bool) -> Self {
+        let kind = if add { MapAdd } else { MapRemove };
+        Self { value: u32::from(shared), ..Self::circle(kind, player, [x, y, 0., 0., radius]) }
+    }
     pub(crate) fn tile(kind: Sight, player: u64, tile: u64, at: [i32; 2]) -> Self {
         Self { kind, player, tile, at, value: 0, args: [0.; 5] }
     }
@@ -257,7 +254,10 @@ mod tests {
         assert_eq!((tile.kind, tile.at), (TileAdd, [2, 3]));
         drop(first);
         assert!(scopes.enter().is_some());
-        assert_eq!(Scope::circle(MapAdd, 0, [1., 2., 0., 0., 3.]).args, [1., 2., 0., 0., 3.]);
+        let add = Scope::near(4, [1., 2.], 3., true, true);
+        assert_eq!((add.kind, add.player, add.args, add.value), (MapAdd, 4, [1., 2., 0., 0., 3.], 1));
+        let remove = Scope::near(4, [1., 2.], 3., false, false);
+        assert_eq!((remove.kind, remove.args, remove.value), (MapRemove, add.args, 0));
     }
 
     #[test]

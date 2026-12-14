@@ -19,9 +19,8 @@ use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, Textu
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::terrain::TerrainField;
 use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
-use ee_sim::units::uu_ffi::tiles_near_point;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
-use ee_sim::world::view::{MapView, PlayerView, WorldView};
+use ee_sim::world::view::{MapView, WorldView};
 
 use crate::app::world_capture::ee_app_capture_map_checksum;
 use ee_sim::terrain::ground::SlopeAxis;
@@ -591,15 +590,8 @@ fn terrain_type_color_set(color_type: i32) -> i64 {
 /// Direct Rust [`MapHost`] implementation for `EEMap`.
 struct MapIoHost {
     map: P,
-    player: P,
-    tiles: Vec<[i32; 2]>,
 }
-
 impl MapIoHost {
-    fn new(map: P, player: P) -> Self {
-        Self { map, player, tiles: Vec::new() }
-    }
-
     /// The map's terrain.
     fn field<'a>(&self) -> &'a mut TerrainField {
         super::rast::terrain_of_mut(self.map)
@@ -653,9 +645,6 @@ impl MapHost for MapIoHost {
     fn valid_point(&mut self, x: u32, y: u32) -> bool {
         self.field().is_valid_point(x, y)
     }
-    fn water_tile(&mut self, x: u32, y: u32) -> bool {
-        self.field().is_water_tile(x, y)
-    }
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
         self.field().is_space_tile(x, y)
     }
@@ -665,43 +654,6 @@ impl MapHost for MapIoHost {
     fn set_water_color_set(&mut self, x: u32, y: u32) {
         self.field().set_water_color_set(x, y)
     }
-    fn reference_tile(&mut self, x: u32, y: u32, on: bool) {
-        if on {
-            self.field().reference_tile(x, y)
-        } else {
-            self.field().dereference_tile(x, y)
-        }
-    }
-    fn sight_enabled(&mut self) -> bool {
-        let _guard = super::WorldReadGuard::acquire();
-        ee_sim::units::uu_cases::sight_updates_enabled()
-    }
-    fn local_sees(&mut self, shared: bool) -> bool {
-        let local = local_player();
-        if local == self.player {
-            return true;
-        }
-        if !shared || !ee_sim::world::player_fields::allied_with(local as u64, self.player as u64) {
-            return false;
-        }
-        let token = super::records::world_read();
-        [local, self.player].into_iter().all(|p| PlayerView::of(&token, p as u64).is_some_and(|pl| pl.shared_los()))
-    }
-    fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<(i32, i32)>) {
-        let point: [f32; 3] = [x, y, 0.0];
-        self.tiles.clear();
-        tiles_near_point(point, radius, &mut self.tiles);
-        for &[tx, ty] in self.tiles.as_slice() {
-            out.push((tx, ty));
-        }
-    }
-    fn sight_at(&mut self, x: i32, y: i32, add: bool, shared: bool) {
-        use ee_sim::units::tile_sight_host as ts;
-        ts::player_sight_at(self.player as u64, [x, y], shared, add);
-    }
-    fn count_cell(&mut self, x: i32, y: i32, on: bool) {
-        ee_sim::app::minimap::live::count_cell(x, y, on);
-    }
 }
 
 /// One of the map's edits (0 the water, 1 the base terrain's fill, 2 the cliffs, 3 the flat cliffs, 4 a tile's
@@ -710,7 +662,7 @@ impl MapHost for MapIoHost {
 pub fn ee_gamecpp_map_edit(map: *mut c_void, what: u32, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) {
     let m = map as P;
     let dm = dims(m);
-    let mut host = MapIoHost::new(m, 0);
+    let mut host = MapIoHost { map: m };
     match what {
         0 => app_map::update_water(&mut host, &dm, a, b),
         1 => app_map::fill_base_terrain(&mut host, &dm),
@@ -722,27 +674,12 @@ pub fn ee_gamecpp_map_edit(map: *mut c_void, what: u32, a: i32, b: i32, c: i32, 
     }
 }
 
-/// EEMap::AddSight / RemoveSight's body (between their capture scopes): a player's own or shared sight of the
-/// mesh-flagged tiles within a radius (ee_app map.rs).
-pub fn ee_gamecpp_map_sight(
-    map: *mut c_void,
-    player: *mut c_void,
-    x: f32,
-    y: f32,
-    radius: f32,
-    shared: bool,
-    add: bool,
-) {
-    let mut host = MapIoHost::new(map as P, player as P);
-    app_map::sight(&mut host, x, y, radius, shared, add);
-}
-
 /// EEMap::ComputeChecksum: the next 64 x 64 window's tile and corner-height checksums, the window advanced (MAPK).
 pub fn ee_gamecpp_map_checksum(map: *mut c_void) -> i32 {
     let m = map as P;
     let before = fields(m).mChecksumCursor;
     let dm = dims(m);
-    let mut host = MapIoHost::new(m, 0);
+    let mut host = MapIoHost { map: m };
     // SAFETY: the map's record (read and written by the checksum in place)
     let sum = app_map::compute_checksum(&mut host, &dm, &mut fields(m).mChecksumCursor);
     ee_app_capture_map_checksum(before, sum, fields(m).mChecksumCursor); // MAPK (TEST ONLY)
