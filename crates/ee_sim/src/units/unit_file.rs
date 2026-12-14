@@ -167,11 +167,6 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
         // `mHerd->HasUnit(this)`: a read whose answer the original dropped
         EE_UNITS_DOPS_HERD_HAS_UNIT => 0,
         EE_UNITS_DOPS_LOCATION_LOAD => ee_data::value_codecs::transform_load(&mut ctx.location, CppFile(file)),
-        EE_UNITS_DOPS_SET_LOCATION => {
-            let t = ctx.location;
-            with_unit_mut(unit, |u| u.physical_model.location = t);
-            0
-        }
         EE_UNITS_DOPS_TILE_LOAD => {
             let tile = ctx.goal_tile;
             let mut pair = [tile.x, tile.y];
@@ -192,10 +187,6 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
             io.i = i64::from(ctx.loading_scenario);
             0
         }
-        EE_UNITS_DOPS_SET_SCALE => {
-            with_unit_mut(unit, |u| u.physical_model.scale = io.f);
-            0
-        }
         EE_UNITS_DOPS_DEREFERENCE_LAST_ATTACKER => {
             let attacker = with_unit(unit, |u| u.complex.mLastAttacker).flatten();
             crate::units::cu_fwd_view::unit_dereference(crate::units::rec::unit_handle(attacker));
@@ -204,18 +195,6 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
         EE_UNITS_DOPS_DEREFERENCE_OWNER => {
             let owner = with_unit(unit, |u| u.complex.mOwner).flatten();
             crate::units::cu_fwd_view::unit_dereference(crate::units::rec::unit_handle(owner));
-            0
-        }
-        EE_UNITS_DOPS_WAYPOINTS_CLEAR | EE_UNITS_DOPS_WAYPOINT_PUSH => {
-            with_unit_mut(unit, |u| {
-                if let Some(ws) = u.waypoints.as_deref_mut() {
-                    if op == EE_UNITS_DOPS_WAYPOINT_PUSH {
-                        ws.push_back(ctx.waypoint);
-                    } else {
-                        ws.clear();
-                    }
-                }
-            });
             0
         }
         EE_UNITS_DOPS_WAYPOINT_LOAD_LOCATION => {
@@ -268,6 +247,10 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
             // Seed each codec with the existing field. The file can re-enter
             // the game, so only commit the decoded field after it returns.
             let (status, edit) = match op {
+                EE_UNITS_DOPS_SET_LOCATION => (0, UnitEdit::Location(ctx.location)),
+                EE_UNITS_DOPS_SET_SCALE => (0, UnitEdit::Scale(io.f)),
+                EE_UNITS_DOPS_WAYPOINTS_CLEAR => (0, UnitEdit::ClearWaypoints),
+                EE_UNITS_DOPS_WAYPOINT_PUSH => (0, UnitEdit::PushWaypoint(ctx.waypoint)),
                 EE_UNITS_DOPS_READ_CONVERSION_EFFECT => {
                     let mut v = with_unit(unit, |u| u.complex.mConversionEffect.mValue).unwrap_or(0);
                     let r = f.read_u32(&mut v) as i32;

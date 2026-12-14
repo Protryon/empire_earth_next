@@ -446,6 +446,12 @@ impl AreaRecords {
         ae::covers(&mut target, &e, &t, player, other, point)
     }
 
+    /// Match the kind even if the live template has no graphic.
+    pub fn affecting_template(&self, effect: AreaEffectHandle) -> (i32, Option<AreaGraphicHandle>) {
+        let template = self.fields(effect.raw()).mTemplate.expect("affecting effect has a template");
+        self.templates.read(template.raw(), |t| (t.fields.mKind, t.links.mGraphicEffect))
+    }
+
     pub fn template_radius(&self, index: u32) -> f32 {
         let t = self.manager.lock().unwrap().mTemplates[index as usize].expect("live area template");
         self.templates.read(t.raw(), |t| t.fields.mRadius)

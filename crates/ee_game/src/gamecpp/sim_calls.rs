@@ -20,7 +20,7 @@ pub fn cu_set_pool_size(chunk_size: u32, max_chunks: u32) {
 
 pub fn cu_release_pool() {
     #[cfg(not(test))]
-    super::unit_objs::release_pool();
+    ee_sim::units::cu_small::game::release_pool();
 }
 
 /// `EEUnitClass::CreateUnitClasses()`

@@ -27,31 +27,9 @@ pub(crate) fn air_view(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) 
         }
         EE_UNITS_UCA_CRUISE => set_f(f, x.cls()?.unit_class().fields.mCruiseAltitude),
         EE_UNITS_UCA_CLOSEST_TILE => crate::terrain::ground::closest_tile([f[0], f[1], f[2]]).0 as i64,
-        EE_UNITS_UCA_SET_COMMANDABLE => {
-            with_unit_mut(x.unit, |u| u.complex.mIsCommandable = b != 0)?;
-            0
-        }
-        EE_UNITS_UCA_SET_HEIGHT => {
-            with_unit_mut(x.unit, |u| u.complex.mHeight = f[0])?;
-            0
-        }
-        EE_UNITS_UCA_SET_STATS_FLIGHT_TIME => {
-            let time: i32 = u()?.stats()?.upgrade().fields.mFlightTime;
-            with_unit_mut(x.unit, |u| u.complex.mFlightTime = time)?;
-            0
-        }
-        EE_UNITS_UCA_SET_AMMUNITION => {
-            let ammunition: i32 = x.cls()?.unit_class().fields.mAmmunition;
-            with_unit_mut(x.unit, |u| u.complex.mAmmunition = ammunition as u32)?;
-            0
-        }
         EE_UNITS_UCA_RANGE => set_f(f, u()?.stats()?.range()),
         EE_UNITS_UCA_LAUNCH_SPEED => set_f(f, u()?.stats()?.upgrade().fields.mLaunchSpeed),
         EE_UNITS_UCA_AREA_EFFECT => set_f(f, u()?.stats()?.upgrade().fields.mAreaEffect),
-        EE_UNITS_UCA_SET_FLIGHT_TIME_OF => {
-            with_unit_mut(x.a, |u| u.complex.mFlightTime = b as i32)?;
-            0
-        }
         EE_UNITS_UCA_TILE_HEIGHT => set_f(f, u()?.tile()?.height()),
         EE_UNITS_UCA_HOME_FACING => {
             let home = unit_view(x.t, u()?.home_base_handle())?;
@@ -61,6 +39,33 @@ pub(crate) fn air_view(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) 
             let b = crate::world::unit_fields::behavior_fields(u()?.behavior_id())?;
             i64::from(b.mCanTargetEnemies)
         }
-        _ => return None,
+        _ => {
+            // Resolve source class and stats before borrowing the destination.
+            enum Edit {
+                Commandable(bool),
+                Height(f32),
+                FlightTime(i32),
+                Ammunition(u32),
+            }
+            let (unit, edit) = match op {
+                EE_UNITS_UCA_SET_COMMANDABLE => (x.unit, Edit::Commandable(b != 0)),
+                EE_UNITS_UCA_SET_HEIGHT => (x.unit, Edit::Height(f[0])),
+                EE_UNITS_UCA_SET_STATS_FLIGHT_TIME => {
+                    (x.unit, Edit::FlightTime(u()?.stats()?.upgrade().fields.mFlightTime))
+                }
+                EE_UNITS_UCA_SET_AMMUNITION => {
+                    (x.unit, Edit::Ammunition(x.cls()?.unit_class().fields.mAmmunition as u32))
+                }
+                EE_UNITS_UCA_SET_FLIGHT_TIME_OF => (x.a, Edit::FlightTime(b as i32)),
+                _ => return None,
+            };
+            with_unit_mut(unit, |u| match edit {
+                Edit::Commandable(v) => u.complex.mIsCommandable = v,
+                Edit::Height(v) => u.complex.mHeight = v,
+                Edit::FlightTime(v) => u.complex.mFlightTime = v,
+                Edit::Ammunition(v) => u.complex.mAmmunition = v,
+            })?;
+            0
+        }
     })
 }

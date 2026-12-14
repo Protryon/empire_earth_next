@@ -39,14 +39,13 @@ impl CuHost for Mock {
     fn affecting_effects(&mut self, _: u64) -> Vec<crate::ids::AreaEffectHandle> {
         (1..=3).filter_map(crate::ids::AreaEffectHandle::from_raw).collect()
     }
-    fn service(&mut self, request: ComplexService<'_>) {
-        match request {
-            ComplexService::Template { effect, result } => {
-                self.templates.push(effect.raw());
-                *result = [(1, 42), (3, 0), (3, 99)][effect.raw() - 1];
-            }
-            _ => unreachable!(),
-        }
+    fn affecting_template(
+        &mut self,
+        effect: crate::ids::AreaEffectHandle,
+    ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
+        self.templates.push(effect.raw());
+        let (kind, graphic) = [(1, 42), (3, 0), (3, 99)][effect.raw() - 1];
+        (kind, crate::ids::AreaGraphicHandle::from_raw(graphic))
     }
 
     fn take_contacts(&mut self, unit: u64) -> Vec<u64> {

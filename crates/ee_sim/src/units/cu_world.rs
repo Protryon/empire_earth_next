@@ -807,10 +807,9 @@ pub fn apply_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// The first matching effect can grant immunity even if its graphic is zero.
 pub(super) fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> Option<usize> {
     for effect in h.affecting_effects(unit) {
-        let mut result = (0, 0);
-        h.service(crate::units::cu_body::ComplexService::Template { effect, result: &mut result });
-        if i64::from(result.0) == kind {
-            return Some(result.1);
+        let (effect_kind, graphic) = h.affecting_template(effect);
+        if i64::from(effect_kind) == kind {
+            return Some(crate::ids::AreaGraphicHandle::opt_raw(graphic));
         }
     }
     None

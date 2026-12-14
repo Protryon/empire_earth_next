@@ -27,7 +27,6 @@ pub struct GameHost {
     pub ee_units_fx_media: fn(u64, FxMediaOp),
     pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRef, bool) -> i32,
     pub ee_units_g_calamity_create: fn(crate::tech::calamity_record::ResolvedCast),
-    pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction),
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
