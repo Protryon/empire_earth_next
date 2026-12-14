@@ -12,7 +12,7 @@ use crate::combat::cg_goal::*;
 use crate::combat::cg_query::*;
 use crate::combat::cg_world::*;
 use crate::combat::world::*;
-use crate::combat::world_views::{read_unit, read_world, stats_in, write_unit};
+use crate::combat::world_views::{read_world, stats_in, write_unit};
 use crate::world::view::UnitView;
 use std::cell::RefCell;
 use std::os::raw::c_void;
