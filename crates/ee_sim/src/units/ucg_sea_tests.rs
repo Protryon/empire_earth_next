@@ -51,7 +51,7 @@ fn a_submarine_tile_asks_the_ground_under_the_cruise_depth() {
 fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UCG_BASE_CREATE_AT, 40)
-        .answer(EE_UNITS_UC_COMPLEX_OF, 41)
+        .with_complex(41)
         .float(EE_UNITS_UC_GROUND_LOCATION, [1.0, 2.0, -0.5, 0.0]);
     let mut m = [[0.0f32; 4]; 4];
     m[0][3] = 1.0;
@@ -74,10 +74,10 @@ fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
 
 #[test]
 fn a_submarine_joins_its_tile_as_its_complex_unit() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_COMPLEX_OF, 8).answer(EE_UNITS_UC_GET_TILE, 5);
+    let mut h = Mock::default().with_complex(8).answer(EE_UNITS_UC_GET_TILE, 5);
     submerged_add_to_tile(&mut h, 1, 7);
     assert_eq!(h.args(EE_UNITS_UCG_TILE_ADD), [(5, 8, 0)]);
-    let mut h = Mock::default().answer(EE_UNITS_UC_COMPLEX_OF, 8);
+    let mut h = Mock::default().with_complex(8);
     submerged_add_to_tile(&mut h, 1, 7);
     assert!(!h.has(EE_UNITS_UCG_TILE_ADD));
 }

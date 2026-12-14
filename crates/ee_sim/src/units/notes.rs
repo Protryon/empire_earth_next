@@ -186,16 +186,6 @@ pub fn action(op: i32, a: i64, b: i64) {
     }
 }
 
-/// The update or action note of a host operation (`code` at or past `first_action`: an action's; the C++ host's
-/// split).
-pub fn host_op(code: i32, first_action: i32, a: i64, b: i64) {
-    if code >= first_action {
-        action(code, a, b);
-    } else {
-        update(code, a, b);
-    }
-}
-
 /// `EEUnitUpdateCommit(id)`: after a unit's step
 pub fn ee_units_note_update_commit(id: u32) {
     if noting() {

@@ -6,6 +6,13 @@ const VOLCANO_DRAW: i32 = -72;
 const VOLCANO_TILE: i32 = -73;
 
 impl UcRestRust for Mock {
+    fn missing_volcano(&mut self) {
+        self.volcano_missing = true;
+    }
+    fn erupt_at(&mut self, unit: u64, point: [f32; 3]) {
+        self.eruption = Some((unit, point));
+    }
+
     fn volcano_radii(&mut self) -> Option<[f32; 2]> {
         self.log.push((VOLCANO_RADII, 0, 0, 0));
         self.floats.get(&VOLCANO_RADII).map(|f| [f[0], f[1]])
@@ -49,18 +56,17 @@ impl UcRestRust for Mock {
 
 #[test]
 fn a_helicopter_priest_aims_at_its_attack_and_lands() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_GOAL_STATE_SELF, 9).answer(EE_UNITS_UC_GOAL_KIND, GOAL_ATTACK_UNIT);
+    let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_ATTACK_UNIT);
     helicopter_priest_path(&mut h, 1, 2);
     let ops = h.ops();
     let find = h.at(EE_UNITS_UC_R_FIND_DROP_LOCATION);
     assert_eq!(ops[find + 1], -4);
     assert!(h.at(EE_UNITS_UC_R_LANDING_POINT) < h.at(-3));
     assert_eq!(h.args(-3), [(2, 3, 0)]);
-    let mut h =
-        Mock::default().answer(EE_UNITS_UC_GOAL_STATE_SELF, 9).answer(EE_UNITS_UC_GOAL_KIND, GOAL_CAST_CALAMITY);
+    let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_CAST_CALAMITY);
     helicopter_priest_path(&mut h, 1, 2);
     assert!(h.at(EE_UNITS_UC_R_GOAL_DESTINATION) < h.at(EE_UNITS_UC_R_PRIEST_DESTINATION));
-    let mut h = Mock::default().answer(EE_UNITS_UC_GOAL_KIND, GOAL_EXPLORE).cruise(7.0);
+    let mut h = Mock::default().with_goal_kind(GOAL_EXPLORE).cruise(7.0);
     helicopter_priest_path(&mut h, 1, 2);
     assert_eq!(h.floats_of(EE_UNITS_UC_R_LANDING_POINT)[0][2], 7.0);
 }
@@ -77,8 +83,8 @@ fn a_new_helicopter_priest_takes_its_height() {
 #[test]
 fn the_next_resource_is_searched_around_the_storage_first() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_GOAL_STATE_SELF, 9)
-        .answer(EE_UNITS_UC_GOAL_KIND, GOAL_GATHER)
+        .with_goal(9)
+        .with_goal_kind(GOAL_GATHER)
         .answer(EE_UNITS_UC_R_GATHER_RESOURCE, 30)
         .answer(EE_UNITS_UC_R_CAN_GET_TO_UNIT, 1)
         .float(EE_UNITS_UC_R_LINE_OF_SIGHT, [2.5, 0.0, 0.0, 0.0]);
@@ -125,24 +131,45 @@ fn a_simple_unit_sounds_at_its_tile_corner() {
         .float(EE_UNITS_UC_R_COMPUTE_SOUND, [0.1, 0.2, 0.3, 0.0]);
     let (mut v, mut p, mut q) = (9.0f32, 9.0f32, 9.0f32);
     let mut outs = SoundOuts { volume: &mut v, pan: &mut p, pitch: &mut q };
-    sound(&mut h, EE_UNITS_UC_SOUND_BASE, 1, 2, 0, &mut outs);
+    base_sound(&mut h, 1, 2, 0, &mut outs);
     assert_eq!((*outs.volume, *outs.pan, *outs.pitch), (0.1, 0.2, 0.3));
     assert_eq!(h.floats_of(EE_UNITS_UC_R_COMPUTE_SOUND)[0], [4.0, 5.0, 0.5, 1.0]);
-    let mut h = Mock::default().answer(EE_UNITS_UC_COMPLEX_OF, 8).answer(EE_UNITS_UC_R_HAS_TILE_NODE, 1);
-    sound(&mut h, EE_UNITS_UC_SOUND_HELICOPTER_PRIEST, 1, 2, 0, &mut outs);
+    let mut h = Mock::default().with_complex(8).answer(EE_UNITS_UC_R_HAS_TILE_NODE, 1);
+    helicopter_priest_sound(&mut h, 1, 2, 0, &mut outs);
     assert!(h.at(EE_UNITS_UC_R_DOPPLER_PITCH) < h.at(EE_UNITS_UC_R_IS_SEEN));
     assert_eq!(v, 0.0);
 }
 
 #[test]
-fn the_class_table_references_and_releases() {
-    let mut h = Mock::default().unit_type(17);
-    register_class(&mut h, 5);
-    assert_eq!(h.args(EE_UNITS_UC_R_TABLE_SET), [(5, 17, 0)]);
-    assert_eq!(h.args(EE_UNITS_UC_R_TYPES_PUSH), [(0, 17, 0)]);
-    let mut h = Mock::default();
-    register_class(&mut h, 0);
-    assert!(h.log.is_empty());
+fn registration_reads_pending_types_before_publishing_their_slots() {
+    use crate::ids::ClassId;
+    use crate::world::game_hooks::with_world_mut;
+    let handles = with_world_mut(|world| {
+        let table = world.unit_classes_mut();
+        table.assign_slots(10);
+        let handles = [table.alloc_pending(), table.alloc_pending()];
+        for (handle, kind) in handles.into_iter().zip([4, 7]) {
+            assert!(table.by_handle(handle).is_none());
+            table.by_handle_mut(handle).unwrap().fields.mUnitType = kind;
+        }
+        handles
+    });
+    register_class(0);
+    for handle in handles {
+        register_class(handle);
+    }
+    with_world_mut(|world| {
+        let table = world.unit_classes_mut();
+        assert_eq!(table.sorted_types(), &[ClassId::new(4), ClassId::new(7)]);
+        assert_eq!(table.handle_at(0), None);
+        assert_eq!(table.handle_at(4), Some(handles[0]));
+        assert_eq!(table.handle_at(7), Some(handles[1]));
+        table.clear();
+    });
+}
+
+#[test]
+fn the_class_table_releases() {
     let mut h =
         Mock::default().sequence(EE_UNITS_UC_R_CLASS_COUNT, &[2, 2, 2]).sequence(EE_UNITS_UC_R_TABLE_GET, &[0, 6]);
     release_classes(&mut h);
@@ -185,18 +212,9 @@ fn the_parts_follow_their_links() {
 fn the_volcano_erupts_toward_a_random_point() {
     let mut h = Mock::default();
     assert!(erupt_volcano(&mut h, 1, 2));
-    assert_eq!(
-        h.ops(),
-        [
-            VOLCANO_RADII,
-            EE_UNITS_UCB_R_VOLCANO_VERIFY,
-            EE_UNITS_UC_POSITION,
-            VOLCANO_DRAW,
-            VOLCANO_DRAW,
-            VOLCANO_TILE,
-            EE_UNITS_UCB_R_ATTACK_GROUND
-        ]
-    );
+    assert!(h.volcano_missing);
+    assert_eq!(h.eruption, Some((2, [0., 0., 3.5])));
+    assert_eq!(h.ops(), [VOLCANO_RADII, EE_UNITS_UC_POSITION, VOLCANO_DRAW, VOLCANO_DRAW, VOLCANO_TILE,]);
 }
 
 #[test]
@@ -289,11 +307,12 @@ fn volcano_retries_off_map_after_two_draws_and_uses_the_accepted_tile_height() {
         .float(EE_UNITS_UC_POSITION, [1.25, 4.25, 8.0, 0.0])
         .float(VOLCANO_DRAW, [0.0, 0.0, 0.5, 0.75]);
     assert!(erupt_volcano(&mut h, 1, 2));
-    assert!(!h.has(EE_UNITS_UCB_R_VOLCANO_VERIFY));
+    assert!(!h.volcano_missing);
     assert_eq!(h.args(VOLCANO_RADII).len(), 1);
     assert_eq!(h.args(VOLCANO_DRAW).len(), 4);
     assert_eq!(h.args(VOLCANO_TILE), [(0, -1, 4), (0, 6, 4)]);
-    let [x, y, z, _] = h.floats_of(EE_UNITS_UCB_R_ATTACK_GROUND)[0];
+    let (u, [x, y, z]) = h.eruption.unwrap();
+    assert_eq!(u, 2);
     assert!((x - 6.25).abs() < 0.001 && (y - 4.25).abs() < 0.001);
     assert_eq!(z, 3.5);
 }

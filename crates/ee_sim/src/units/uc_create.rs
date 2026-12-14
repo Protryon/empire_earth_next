@@ -229,8 +229,6 @@ pub const EE_UNITS_UC_NEW_LOCATION_2D: i32 = 394;
 pub const EE_UNITS_UC_SET_GOAL_SELF: i32 = 395;
 /// `unit->mUnitClass->ActionChanged(unit)`
 pub const EE_UNITS_UC_ACTION_CHANGED_SELF: i32 = 396;
-/// `unit->mGoalState`
-pub const EE_UNITS_UC_GOAL_STATE_SELF: i32 = 397;
 /// `unit->mUnitClass->mCanFly`
 pub const EE_UNITS_UC_CAN_FLY: i32 = 398;
 /// `f[0] = unit->mHeight`
@@ -245,18 +243,6 @@ pub const EE_UNITS_UC_UPDATE_UNIT_TILE: i32 = 402;
 pub const EE_UNITS_UC_SET_FULL_HIT_POINTS: i32 = 404;
 /// `class->ActionChanged(unit)`
 pub const EE_UNITS_UC_CLASS_ACTION_CHANGED: i32 = 408;
-
-// ---- the bodies (`ee_units_uc_call`'s `what`)
-pub const EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT: i32 = 21;
-pub const EE_UNITS_UC_DO_BASE_CREATE_UNIT: i32 = 22;
-pub const EE_UNITS_UC_DO_REPLANT_FARM: i32 = 23;
-pub const EE_UNITS_UC_DO_CREATE_REMAINS_UNIT: i32 = 24;
-pub const EE_UNITS_UC_DO_LAUNCH_SHOT: i32 = 25;
-pub const EE_UNITS_UC_DO_LAUNCH_FROM_TURRET: i32 = 26;
-pub const EE_UNITS_UC_DO_UNIT_DIED: i32 = 27;
-pub const EE_UNITS_UC_DO_FIND_SAFE_LOCATION: i32 = 28;
-pub const EE_UNITS_UC_DO_MOVE_TO_TILE_CENTRE: i32 = 29;
-pub const EE_UNITS_UC_DO_BASE_UNIT_CREATED: i32 = 30;
 
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
@@ -348,11 +334,6 @@ impl<H: UcHost + ?Sized> S<'_, H> {
         let mut f = [0.0; 4];
         self.h.uc(op, self.class, self.unit, a, b, 0, &mut f);
         f[0]
-    }
-    /// a statement taking one float (`f[0]`)
-    pub(crate) fn with_float(&mut self, op: i32, a: u64, value: f32) -> i64 {
-        let mut f = [value, 0.0, 0.0, 0.0];
-        self.h.uc(op, self.class, self.unit, a, 0, 0, &mut f)
     }
     /// a statement taking (or answering) a point (`f[0..3]`)
     pub(crate) fn point(&mut self, op: i32, a: u64, b: i64, c: i64, p: &mut [f32; 3]) -> i64 {
@@ -654,14 +635,14 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
                 if farm_type == UNIT_TYPE_ROBOTIC_FARM {
                     let (piece, corner) = crate::units::ucb_release::wall_piece_part(row + column);
                     if corner {
-                        let complex = s.a(EE_UNITS_UC_COMPLEX_OF, wall) as u64;
+                        let complex = s.h.complex_handle(wall);
                         s.ab(EE_UNITS_UC_SET_ANIMATION_OF, complex, 0xb);
                     }
                     let mut t = GeTransformation::IDENTITY;
-                    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, wall) as u64;
+                    let complex = s.h.complex_handle(wall);
                     s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, complex, &mut t.m);
                     t.set_orientation(RotationOrder::Ypr, WALL_ROTATIONS[piece as usize], 0.0, 0.0);
-                    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, wall) as u64;
+                    let complex = s.h.complex_handle(wall);
                     s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
                         class: s.class,
                         unit: s.unit,
@@ -757,28 +738,26 @@ fn arm_shot<H: UcHost + ?Sized>(
         let op = if world_effect { EE_UNITS_UC_WORLD_CREATION_EFFECT_ON } else { EE_UNITS_UC_CREATION_EFFECT_ON };
         s.a(op, shot);
     }
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
+    let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Launcher(s.class));
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
     s.a(EE_UNITS_UC_SET_OWNER, complex);
     let goal = if target != 0 {
-        let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
+        let complex = s.h.complex_handle(shot);
         s.ab(EE_UNITS_UC_NEW_ATTACK_UNIT, complex, target as i64)
     } else {
         let mut p = location;
         s.point(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, 0, 0, &mut p)
     };
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
+    let complex = s.h.complex_handle(shot);
     s.ab(EE_UNITS_UC_SET_GOAL, complex, goal);
     let velocity = s.float(velocity_op, 0, 0);
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
+    let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Velocity(velocity));
     let mut here = [0.0f32; 3];
     let unit = s.unit;
     s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut here);
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
+    let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Height(here[2]));
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
     let mut p = location;
     s.point(EE_UNITS_UC_LAUNCH_PROJECTILE, shot_class, complex as i64, 0, &mut p);
 }
@@ -878,10 +857,10 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         shot_class = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
     }
     if s.a(EE_UNITS_UC_PARATROOPER_BOMBER, unit) != 0 {
-        let complex = s.a(EE_UNITS_UC_COMPLEX_OF, created) as u64;
+        let complex = s.h.complex_handle(created);
         s.a(EE_UNITS_UC_MOVE_PASSENGERS, complex);
     }
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, created) as u64;
+    let complex = s.h.complex_handle(created);
     s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
         class: s.class,
         unit: s.unit,
@@ -975,7 +954,7 @@ pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
 /// placed there (short of it by the stray distance).
 pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_GOAL_STATE_SELF) == 0 {
+    if s.h.current_goal(s.unit) == 0 {
         s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(0));
         s.s(EE_UNITS_UC_DROP_PATH);
         let x = s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 as f32 + 0.5;
@@ -1024,82 +1003,6 @@ pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
 }
 
-/// Runs body `what` of `class` on `unit` (`a`, `b`, `c` and the floats its arguments, as `ee_units_uc_call`
-/// documents them); the created unit for the creations, else 0.
-#[allow(clippy::too_many_arguments)]
-pub fn run<H: UcCreateRust + ?Sized>(
-    h: &mut H,
-    what: i32,
-    class: u64,
-    unit: u64,
-    a: u64,
-    b: i64,
-    c: i64,
-    f: [f32; 4],
-    m: Option<[[f32; 4]; 4]>,
-) -> Option<i64> {
-    let p = [f[0], f[1], f[2]];
-    Some(match what {
-        EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT => {
-            base_create_unit_at(h, class, m.unwrap_or(GeTransformation::IDENTITY.m), b, c & 1 != 0, a) as i64
-        }
-        EE_UNITS_UC_DO_BASE_CREATE_UNIT => {
-            base_create_unit(h, class, (b as i32) as i64, (b >> 32) as i32 as i64, c >> 1, c & 1 != 0, a) as i64
-        }
-        EE_UNITS_UC_DO_REPLANT_FARM => {
-            replant_farm(h, class, unit, a);
-            0
-        }
-        EE_UNITS_UC_DO_CREATE_REMAINS_UNIT => {
-            create_remains_unit(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_LAUNCH_SHOT => {
-            launch_shot(h, class, unit, a, p, b as u64);
-            0
-        }
-        EE_UNITS_UC_DO_LAUNCH_FROM_TURRET => {
-            launch_from_turret(h, class, unit, a, p);
-            0
-        }
-        EE_UNITS_UC_DO_UNIT_DIED => {
-            unit_died(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_FIND_SAFE_LOCATION => {
-            find_safe_location(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_MOVE_TO_TILE_CENTRE => {
-            move_to_tile_centre(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_BASE_UNIT_CREATED => {
-            base_unit_created(h, class, unit);
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// Every body of `ee_units_uc_call` (this module's, uc_anim.rs's).
-#[allow(clippy::too_many_arguments)]
-pub fn dispatch<H: UcCreateRust + crate::units::uc_anim::UcRegions + ?Sized>(
-    h: &mut H,
-    what: i32,
-    class: u64,
-    unit: u64,
-    a: u64,
-    b: i64,
-    c: i64,
-    f: [f32; 4],
-    m: Option<[[f32; 4]; 4]>,
-) -> i64 {
-    run(h, what, class, unit, a, b, c, f, m)
-        .or_else(|| crate::units::uc_anim::run(h, what, class, unit, a, b, c, f))
-        .unwrap_or(0)
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -1123,13 +1026,8 @@ pub mod game {
         }
     }
 
-    /// `EEUnitClass`'s body `what` (`EE_UNITS_UC_DO_*` from 20) of `class` on `unit`: `a` an object, `b`, `c`
-    /// values, `f` a point (three floats, or NULL), `m` a transformation (or NULL); the created unit or 0.
-    ///
-    /// Safe handle-based entry point for [`dispatch`].
-    pub fn call(what: i32, objs: [u64; 3], args: [i64; 2], f: Option<[f32; 3]>, m: Option<[[f32; 4]; 4]>) -> i64 {
-        let floats = f.map_or([0.0; 4], |[x, y, z]| [x, y, z, 0.0]);
-        dispatch(&mut Game::default(), what, objs[0], objs[1], objs[2], args[0], args[1], floats, m)
+    pub fn replant(class: u64, unit: u64, player: u64) {
+        replant_farm(&mut Game::default(), class, unit, player);
     }
 
     /// `CreateUnitAtTile`/`CreateUnitAtPoint` of `class`: a unit for `player` at (`x`, `y`) (its tile `tile_x`,

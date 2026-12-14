@@ -42,6 +42,23 @@ impl World {
 }
 
 impl PlayerHost for World {
+    fn population_limit(&mut self) -> i32 {
+        self.limit
+    }
+    fn extra_population(&mut self, _: i64) -> i32 {
+        self.extra
+    }
+    fn hero_count(&mut self, _: bool, _: bool) -> i32 {
+        self.heroes
+    }
+    fn can_afford(&mut self, _: u64, _: i32, _: i32) -> bool {
+        self.log.push("can afford".into());
+        true
+    }
+
+    fn local(&self) -> bool {
+        self.local
+    }
     fn class(&mut self, t: i64) -> Option<Class> {
         let c = self.classes.iter().find(|c| c.0 == t)?;
         Some(Class {
@@ -114,13 +131,6 @@ impl PlayerHost for World {
                 self.log.push(format!("{} {} {}", if sign < 0 { "take" } else { "add" }, a[0], a[1]));
                 0
             }
-            EE_UNITS_PLAYER_EXTRA_POPULATION => self.extra as i64,
-            EE_UNITS_PLAYER_POPULATION_LIMIT => self.limit as i64,
-            EE_UNITS_PLAYER_HERO_COUNT => self.heroes as i64,
-            EE_UNITS_PLAYER_CAN_AFFORD => {
-                self.log.push("can afford".into());
-                1
-            }
             EE_UNITS_PLAYER_REASON => {
                 self.log.push(format!("reason {}", a[1]));
                 0
@@ -129,7 +139,6 @@ impl PlayerHost for World {
                 self.log.push(format!("lower {} {}", a[0], a[1]));
                 0
             }
-            EE_UNITS_PLAYER_IS_LOCAL => i64::from(self.local),
             _ => panic!("op {op}"),
         }
     }
@@ -404,26 +413,32 @@ fn pay_and_refund_improvement_at_the_queued_level() {
 
 #[test]
 fn the_list_io_reads_into_the_last_value_and_writes_until_a_failure() {
-    let words = std::cell::RefCell::new(vec![2i64, 7, 9]);
+    use crate::units::save_prim::{Primitive, WordFile};
+    let mut words = WordFile { words: vec![2, 7, 9], at: 0 };
     let mut list = vec![1];
-    let r = load_list(&mut list, |_, io| {
-        let mut w = words.borrow_mut();
-        if w.is_empty() {
-            return 5;
+    assert_eq!(load_list(&mut list, &mut words), 0);
+    assert_eq!(list, [1, 7, 9]);
+    let mut short = WordFile { words: vec![3, 4], at: 0 };
+    assert_eq!(load_list(&mut list, &mut short), 5);
+    assert_eq!(list, [1, 7, 9, 4, 4, 4]);
+    let mut out = WordFile::default();
+    assert_eq!(save_list(&[4, 5], &mut out), 0);
+    assert_eq!(out.words, [2, 4, 5]);
+    struct Fails(usize);
+    impl SaveIo for Fails {
+        fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+            assert!(matches!(field, Primitive::WriteU32(_)));
+            self.0 += 1;
+            if self.0 == 2 {
+                5
+            } else {
+                0
+            }
         }
-        io.i = w.remove(0);
-        0
-    });
-    assert_eq!((r, list), (0, vec![1, 7, 9]));
-    let mut out = Vec::new();
-    assert_eq!(
-        save_list(&[4, 5], |_, io| {
-            out.push(io.i);
-            0
-        }),
-        0
-    );
-    assert_eq!(out, [2, 4, 5]);
+    }
+    let mut fails = Fails(0);
+    assert_eq!(save_list(&[4, 5], &mut fails), 5);
+    assert_eq!(fails.0, 2);
 }
 
 #[test]

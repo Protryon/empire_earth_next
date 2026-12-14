@@ -1,25 +1,10 @@
-//! The classes' `Update` as Rust sequences (RUST_PLAN R5b.4 leaf 6, the twelfth and thirteenth rounds): which of a
-//! unit's per-tick leaves run, in which order, decided over the unit store (the herd, the owner, the tile, the command,
-//! the goal, the hit points, the family, the flight time), the leaves themselves host calls (the physics step, the
-//! turrets, the timers, the animation, the sound, the attack frame, the rotting countdown, the heal work, the
-//! regeneration, the citizens' and priests' updates, the buildings'), and the small arithmetic between them in Rust
-//! (the flight time and flight state, the gate's opening, the mine's work timer, the robotic farm's graze time, the
-//! fade out in space). Every class with a body of its own but the shots (combat's: `EEUCProjectile`, `EEUCMissile`,
-//! `EEUCTorpedo`, `EEUCBomb`), `EEUCBasicCitizen` (one call) and `EEUCBuildingPriest` (one test); the host
-//! (EEUnitUpdate.cpp) is one table for all of them. The classes whose `Update` only called a base's are gone (the
-//! base's is their virtual).
-//!
-//! The record is read again after the host calls that can change what it holds (the command after the animation, the
-//! goal after the heal search), and never held across a host call. A unit with no record (a stepped unit killed
-//! this tick: RUST_PLAN's tenth round) reads the same fields from the host.
-//!
-//! Determinism (RUST_PLAN 2.1): the host calls in the original's order, so the random draws they make keep their
-//! order; the integers as the Windows build's 32-bit `long`s (wrapping), the floats as the original's `f32`
-//! operations in order, `UMFloatToLong` as `lrintf`.
+//! The class update sequences preserve the order of physics, animation, combat,
+//! resource and class-specific work. Each read copies the current record so that
+//! reentrant operations can change the next decision. Missing records fall back
+//! to live unit queries. Timer arithmetic uses the original 32-bit widths.
 
 use crate::units::physics::lrintf;
-#[cfg(not(test))]
-use crate::units::store::with_store;
+
 use crate::units::store::EeUnitRecord;
 
 // ---- the classes (`ee_units_update`'s `kind`)
@@ -84,17 +69,9 @@ const GATE_STEP: f32 = 0.2;
 /// `mTileX` of a unit off the map
 const OFF_MAP: i64 = -10000;
 
-/// The C++ side of a unit's `Update` (`ctx`: the host's: the class and the unit).
-pub struct EeUnitsUpdateHost<'a> {
-    pub ctx: &'a std::cell::Cell<crate::units::upd_entry::EeUnitsUpdateContext>,
-    pub act: fn(&mut crate::units::upd_entry::EeUnitsUpdateContext, i32, i64, i64) -> i64,
-    /// the class whose sequence runs (an `EEUnitClass*`: the host's `theClass`, for update_views.rs's reads)
-    pub class: u64,
-}
-
 /// Typed unit work performed at each point of the sequence. The operation numbers in
 /// the live implementation are the USST trace format, never dispatch selectors.
-pub trait UpdateSteps {
+pub(super) trait UpdateSteps {
     fn animal_on_map(&self) -> bool;
     fn physics_model(&self) -> bool;
     fn medic(&self) -> bool;
@@ -130,48 +107,27 @@ pub trait UpdateSteps {
     fn first_part(&self) -> bool;
     fn has_next_part(&self) -> bool;
     fn open_fraction(&self) -> f32;
-
     fn combat_timers(&mut self);
     fn clear_conversion_start(&mut self);
-
     fn set_work_timer(&mut self, time: i32);
-
     fn set_graze_time(&mut self, time: u32);
-
     fn set_flight_time(&mut self, time: i32);
-
     fn set_physics_order(&mut self, order: u32);
-
     fn set_parts_rotting(&mut self, time: i32);
-
     fn last_hit_points(&mut self);
-
     fn saved_groups_reset(&mut self);
-
     fn opacity_chain(&mut self, opacity: f32);
-
     fn goal_queues(&mut self);
-
     fn hide_conversion_effects(&mut self);
-
     fn release_conversion_effect(&mut self);
-
     fn continue_production(&mut self);
-
     fn done(&mut self);
-
     fn goal_work(&mut self);
-
     fn rotting(&mut self) -> i32;
-
     fn regenerate_power(&mut self);
-
     fn refresh_sound(&mut self);
-
     fn turrets(&mut self);
-
     fn physics_step(&mut self);
-
     fn wheels(&mut self);
     fn orbitals(&mut self);
     fn effects(&mut self);
@@ -205,18 +161,13 @@ pub(super) fn open_gate(value: f32, mut set: impl FnMut(GatePart, f32)) {
     }
 }
 
-/// The calls as a trait (the FFI table; the tests' mock).
-pub trait UpdateHost {
-    fn act(&mut self, code: i32, a: i64, b: i64) -> i64;
-}
-
 /// A unit's store fields, read at a point of the sequence: the record (`record`, a copy) or the host's.
-struct UpdateReads<'a> {
-    host: &'a mut dyn UpdateSteps,
+struct UpdateReads<'a, H: UpdateSteps> {
+    host: &'a mut H,
     record: &'a mut dyn FnMut() -> Option<EeUnitRecord>,
 }
 
-impl UpdateReads<'_> {
+impl<H: UpdateSteps> UpdateReads<'_, H> {
     fn regenerates(&mut self) -> bool {
         (self.record)()
             .and_then(|r| crate::units::stats::stats_of(r.stats))
@@ -367,7 +318,7 @@ fn flight_left(time: i32, tick_ms: i32) -> i32 {
 /// `EEUCLandable::UpdateFlightState` (`face_check`: the landable's, whose facing an enemy holds the state; the air
 /// animal's inline copy has no such test): the next flight state over the circling commands, state 5 and the second
 /// the flight time crossed.
-fn flight_state(u: &mut UpdateReads<'_>, time: i32, left: i32, face_check: bool) {
+fn flight_state(u: &mut UpdateReads<'_, impl UpdateSteps>, time: i32, left: i32, face_check: bool) {
     let command = u.command();
     if command == ACTION_CIRCLE
         || command == ACTION_WAIT_FOR_LANDING_CLEARANCE
@@ -395,7 +346,7 @@ fn flight_state(u: &mut UpdateReads<'_>, time: i32, left: i32, face_check: bool)
 /// `EEUCLand::Update`: a herd member, nature's unit (player 0) or a map animal updates as an animal; else the
 /// physics step and turrets, the wheels, effects, the timers, the animation, sound, power, the fanaticism colour, the
 /// attack frame or the rotting, a medic's heal search and work, the regeneration, and the class's last call.
-fn land(u: &mut UpdateReads<'_>, frame: u32) {
+fn land(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     if u.herd_or_nature() || u.host.animal_on_map() {
         u.host.animal();
         return;
@@ -416,7 +367,7 @@ fn land(u: &mut UpdateReads<'_>, frame: u32) {
 
 /// `EEUCNaval::Update`: a fish updates as a resource; else the step and turrets, the orbitals, effects, the timers,
 /// the animation, sound, the attack frame or the rotting, and the class's last call.
-fn naval(u: &mut UpdateReads<'_>, frame: u32) {
+fn naval(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     if u.unit_type() == UNIT_TYPE_RES_FISH {
         u.host.resource_unit();
         return;
@@ -433,7 +384,7 @@ fn naval(u: &mut UpdateReads<'_>, frame: u32) {
 
 /// `EEUCLandCitizen::Update` (0x616c48): the step, effects, the timers, the animation, sound, the attack frame or the
 /// rotting, the production and the citizen's update.
-fn land_citizen(u: &mut UpdateReads<'_>, frame: u32) {
+fn land_citizen(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.host.last_hit_points();
     u.step(false);
     u.host.effects();
@@ -446,7 +397,7 @@ fn land_citizen(u: &mut UpdateReads<'_>, frame: u32) {
 
 /// `EEUCNavalCitizen::Update` (0x618767): the step, effects, the camouflage, the animation, sound, the rotting and
 /// the citizen's update.
-fn naval_citizen(u: &mut UpdateReads<'_>) {
+fn naval_citizen(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     u.host.last_hit_points();
     u.step(false);
     u.host.effects();
@@ -459,7 +410,7 @@ fn naval_citizen(u: &mut UpdateReads<'_>) {
 /// `EEUCBasicPriest::Update` (0x60df05): the step with the turrets and orbitals, effects, the timers, the animation,
 /// sound, a medic's heal, the regeneration, power; then the attack frame, the conversion (which ends the update), the
 /// resources' rotting (likewise) or the unit's; else the conversion's start time, effect and effects cleared.
-fn basic_priest(u: &mut UpdateReads<'_>, frame: u32) {
+fn basic_priest(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.host.last_hit_points();
     if u.can_step() {
         u.host.physics_step();
@@ -496,7 +447,7 @@ fn basic_priest(u: &mut UpdateReads<'_>, frame: u32) {
 
 /// `EEUCSpaceship::Update` (0x61a5dd): the step and turrets, the orbitals, the timers, the animation, sound, power,
 /// the attack frame or the rotting, the regeneration and the class's last call.
-fn spaceship(u: &mut UpdateReads<'_>, frame: u32) {
+fn spaceship(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.host.last_hit_points();
     u.step(true);
     u.host.orbitals();
@@ -510,7 +461,7 @@ fn spaceship(u: &mut UpdateReads<'_>, frame: u32) {
 
 /// `EEUCSubmergedNaval::Update` (0x61b085): the step, effects, the timers, the animation, sound, the attack frame or
 /// the rotting and the class's last call.
-fn submerged_naval(u: &mut UpdateReads<'_>, frame: u32) {
+fn submerged_naval(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.host.last_hit_points();
     u.step(false);
     u.host.effects();
@@ -522,7 +473,7 @@ fn submerged_naval(u: &mut UpdateReads<'_>, frame: u32) {
 
 /// `EEUCHelicopter::Update` (0x612deb): the step, the orbitals, the timers, the animation, sound, the attack frame or
 /// the rotting, the regeneration and the class's last call.
-fn helicopter(u: &mut UpdateReads<'_>, frame: u32) {
+fn helicopter(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.host.last_hit_points();
     u.step(false);
     u.host.orbitals();
@@ -535,7 +486,7 @@ fn helicopter(u: &mut UpdateReads<'_>, frame: u32) {
 
 /// `EEUCTransport::Update` (0x61c92c): the step, effects, the camouflage, the animation, sound, the rotting and the
 /// regeneration.
-fn transport(u: &mut UpdateReads<'_>) {
+fn transport(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     u.host.last_hit_points();
     u.step(false);
     u.host.effects();
@@ -548,7 +499,7 @@ fn transport(u: &mut UpdateReads<'_>) {
 /// `EEUCLandable::Update` (0x616a11): the flight time down by the tick (not in a cinematic or for nature's units) and
 /// the flight state, unless idle; the goal queues; the step, the orbitals, effects, the timers, the animation, sound;
 /// the attack frame, the rotting or the fade out below the ground in space; the class's last call.
-fn landable(u: &mut UpdateReads<'_>, frame: u32) {
+fn landable(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     if let Some(time) = u.active_flight_time() {
         let left = flight_left(time, u.host.tick_ms() as i32);
         if !u.host.cinematic() && u.owner() != 0 {
@@ -583,7 +534,7 @@ fn landable(u: &mut UpdateReads<'_>, frame: u32) {
 
 /// `EEUCAirAnimal::Update` (0x60aff5): the flight time down by the tick (not in a cinematic) and the flight state,
 /// unless idle; the step, the animation, sound; the resources' or the unit's rotting.
-fn air_animal(u: &mut UpdateReads<'_>) {
+fn air_animal(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     if let Some(time) = u.active_flight_time() {
         let left = flight_left(time, u.host.tick_ms() as i32);
         if !u.host.cinematic() {
@@ -608,7 +559,7 @@ fn air_animal(u: &mut UpdateReads<'_>) {
 /// unarmed building (or the missile base) steps while its physics action is 2, a capitol with power regenerates it,
 /// then the building's update; an armed one the armed update. A built robotic farm then harvests one food when its
 /// graze time has come, and the next in its gather time scaled by the work time factor.
-fn building(u: &mut UpdateReads<'_>) {
+fn building(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     let (unit_type, standing) = u.building_type_and_standing();
     if standing {
         if u.host.calamity_camouflage() {
@@ -645,7 +596,7 @@ fn building(u: &mut UpdateReads<'_>) {
 
 /// `EEUCGate::Update` (0x611dc9): a gate's first part with a next one opens or closes a step (clamped), on itself and
 /// its last linked carrier and part; then the building's update.
-fn gate(u: &mut UpdateReads<'_>) {
+fn gate(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     let command = u.command();
     if u.host.first_part() && u.host.has_next_part() && (command == ACTION_OPENING || command == ACTION_CLOSING) {
         let mut open = u.host.open_fraction();
@@ -668,7 +619,7 @@ fn gate(u: &mut UpdateReads<'_>) {
 /// `EEUCMiningBuilding::Update` (0x6172a5): the building's update; then, while gathering, the work timer down by the
 /// tick (at least 1 ms, at least 0), and when it was 0 with a mine, one resource out of the mine into the player's and
 /// the timer again.
-fn mining_building(u: &mut UpdateReads<'_>) {
+fn mining_building(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     building(u);
     if u.command() != ACTION_GATHER_RESOURCE {
         return;
@@ -698,7 +649,7 @@ fn mining_building(u: &mut UpdateReads<'_>) {
 
 /// `EEUCNavalBuilding::Update` (0x61845a) and `EEUCSpaceBuilding::Update` (0x61a1cb, `space`: with the
 /// regeneration): the step, sound, then the building's update.
-fn floating_building(u: &mut UpdateReads<'_>, space: bool) {
+fn floating_building(u: &mut UpdateReads<'_, impl UpdateSteps>, space: bool) {
     if u.can_step() {
         u.host.physics_step();
     }
@@ -710,7 +661,7 @@ fn floating_building(u: &mut UpdateReads<'_>, space: bool) {
 }
 
 /// `EEUCAmbient::Update` (0x60bc8e): a rotting ambient unit counts down and hands the time to its next parts.
-fn ambient(u: &mut UpdateReads<'_>) {
+fn ambient(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     if u.command() != ACTION_UNIT_ROTTING {
         return;
     }
@@ -720,7 +671,7 @@ fn ambient(u: &mut UpdateReads<'_>) {
 
 /// A class's `Update` (`kind`: `EE_UNITS_UPDATE_*`) over `record` (the unit's record now, or none). False for a kind
 /// it does not know (nothing called).
-pub fn update(
+pub(super) fn update(
     kind: i32,
     frame: u32,
     host: &mut impl UpdateSteps,
@@ -764,19 +715,6 @@ pub fn update(
         _ => return false,
     }
     true
-}
-
-/// A class's `Update` of the unit `id` (`object`: its address, the record's check) over the store and `host`.
-#[cfg(not(test))]
-pub fn ee_units_update(kind: i32, target: crate::units::upd_entry::UpdateTarget, host: &EeUnitsUpdateHost<'_>) -> bool {
-    let crate::units::upd_entry::UpdateTarget { unit: object, id, frame } = target;
-    let mut h = crate::units::update_views::ViewUpdateHost {
-        host,
-        unit: object,
-        queries: crate::units::unit_queries::UnitQueries { unit: object, class: host.class },
-    };
-    let mut record = || with_store(|s| crate::units::step::record_of(s, id, object).copied());
-    update(kind, frame, &mut h, &mut record)
 }
 
 #[cfg(test)]
@@ -1146,10 +1084,7 @@ mod tests {
     }
 
     fn soldier() -> Mock {
-        let mut m = Mock::default();
-        m.owner = 2;
-        m.physics_model = true;
-        m
+        Mock { owner: 2, physics_model: true, ..Default::default() }
     }
 
     #[test]
@@ -1398,10 +1333,7 @@ mod tests {
     }
 
     fn building_mock() -> Mock {
-        let mut m = Mock::default();
-        m.owner = 2;
-        m.hit_points = 100;
-        m
+        Mock { owner: 2, hit_points: 100, ..Default::default() }
     }
 
     #[test]

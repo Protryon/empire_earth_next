@@ -1,104 +1,86 @@
 use super::*;
-use crate::units::player_save::is_save_read;
+use crate::units::save_prim::Primitive;
+use crate::world::Unit;
 
-/// A file of values read in turn (a read past the end fails, leaving the old value); every operation recorded as
-/// (op, index, io.i); the gets answer from `turrets` and `contacts_empty`.
 #[derive(Default)]
 struct File {
     data: std::collections::VecDeque<i64>,
     floats: std::collections::VecDeque<f32>,
-    log: Vec<(i32, u32, i64)>,
     turrets: Vec<f32>,
-    contacts_empty: bool,
     registered: Vec<EeUnitsLiveState>,
+    unit: Option<Box<Unit>>,
+    reads: Vec<char>,
+    nested: Option<Box<File>>,
 }
-
-impl SaveHost for File {
-    fn register_live_state(&mut self, state: EeUnitsLiveState) {
-        self.registered.push(state);
-        self.log.push((EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_LIVE_REGISTER, 0));
-    }
-    fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
-        self.log.push((op, index, io.i));
-        if op == EE_UNITS_UNIT_LOAD_GET {
-            match index {
-                EE_UNITS_UNIT_LOAD_GET_TURRET_COUNT => io.i = self.turrets.len() as i64,
-                EE_UNITS_UNIT_LOAD_GET_TURRET_ANGLE => io.f = self.turrets[io.i as usize],
-                _ => io.i = i64::from(self.contacts_empty),
-            }
-            return 0;
-        }
-        if is_save_read(op) {
-            if op == EE_UNITS_UNIT_LOAD_READ_FLOAT {
-                return match self.floats.pop_front() {
-                    Some(f) => {
-                        io.f = f;
-                        0
-                    }
-                    None => 1,
-                };
-            }
-            return match self.data.pop_front() {
-                Some(v) => {
-                    io.i = v;
-                    0
-                }
-                None => 1,
-            };
-        }
-        0
-    }
-}
-
 impl File {
-    fn sets(&self) -> Vec<(u32, i64)> {
-        self.log.iter().filter(|e| e.0 == EE_UNITS_UNIT_LOAD_SET).map(|e| (e.1, e.2)).collect()
+    fn unit(&mut self) -> &mut Unit {
+        self.unit.get_or_insert_with(|| Box::new(Unit::new(true)))
     }
-    fn reads(&self) -> Vec<i32> {
-        self.log.iter().filter(|e| is_save_read(e.0)).map(|e| e.0).collect()
+}
+impl SaveIo for File {
+    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        let value = match field {
+            Primitive::ReadI32(v) => {
+                self.reads.push('i');
+                self.data.pop_front().map(|x| *v = x as i32)
+            }
+            Primitive::ReadU32(v) => {
+                self.reads.push('u');
+                if let Some(inner) = self.nested.as_deref_mut() {
+                    assert_eq!(build_queue(inner, 0xf8), 0);
+                }
+                self.data.pop_front().map(|x| *v = x as u32)
+            }
+            Primitive::ReadF32(v) => self.floats.pop_front().map(|x| *v = x),
+            _ => panic!("unexpected field {field:?}"),
+        };
+        i32::from(value.is_none())
+    }
+}
+impl Restore for File {
+    fn edit(&mut self, edit: UnitEdit) {
+        edit.apply(self.unit());
+    }
+    fn turrets(&self) -> Vec<f32> {
+        self.turrets.clone()
+    }
+    fn defer(&mut self, state: EeUnitsLiveState) {
+        self.registered.push(state)
     }
 }
 
 #[test]
-fn the_build_queue_reads_its_flags_from_0xf8() {
-    let mut f = File { data: [2, 10, 1, 11, 0].into(), ..Default::default() };
+fn build_flags_are_local_to_each_load_and_absent_before_0xf8() {
+    let mut f = File {
+        data: [1, 44, -1].into(),
+        nested: Some(Box::new(File { data: [1, 33, 7].into(), ..Default::default() })),
+        ..Default::default()
+    };
     assert_eq!(build_queue(&mut f, 0xf8), 0);
-    assert_eq!(
-        f.sets(),
-        [
-            (EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR, 0),
-            (EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND, 1),
-            (EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH, 10),
-            (EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND, 0),
-            (EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH, 11),
-        ]
-    );
-    let (l, u) = (EE_UNITS_UNIT_LOAD_READ_LONG, EE_UNITS_UNIT_LOAD_READ_ULONG);
-    assert_eq!(f.reads(), [l, l, u, l, u]);
-    // before 0xf8 no flag: two entries of one long each
-    let mut f = File { data: [2, 10, 11].into(), ..Default::default() };
+    let entry = |tech, flag| EeUnitsProductionEntry { mTechnology: tech, mFlag: flag };
+    assert_eq!(f.unit().complex.mBuildQueue, [entry(44, -1)]);
+    assert_eq!(f.nested.as_mut().unwrap().unit().complex.mBuildQueue, [entry(33, 7)]);
+    assert_eq!(f.reads, ['i', 'i', 'u']);
+    f.data = [2, 10, 11].into();
     assert_eq!(build_queue(&mut f, 0xf7), 0);
-    assert_eq!(f.sets().iter().filter(|s| s.0 == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH).count(), 2);
-    // a failed entry read ends the loop with its error, nothing pushed
-    let mut f = File { data: [3, 10].into(), ..Default::default() };
+    assert_eq!(f.unit().complex.mBuildQueue, [entry(10, 0), entry(11, 0)]);
+    f.nested = None;
+    f.data = [3, 10].into();
     assert_eq!(build_queue(&mut f, 0xf8), 1);
-    assert!(!f.sets().iter().any(|s| s.0 == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH));
+    assert!(f.unit().complex.mBuildQueue.is_empty());
 }
 
 #[test]
 fn the_id_lists_carry_the_value_through() {
     let mut f = File { data: [2, 7, 8].into(), ..Default::default() };
     let mut value = 99;
-    let clear = EE_UNITS_UNIT_LOAD_SET_CARGO_CLEAR;
-    let push = EE_UNITS_UNIT_LOAD_SET_CARGO_PUSH;
-    assert_eq!(ids(&mut f, clear, push, &mut value), 0);
+    assert_eq!(ids(&mut f, UnitEdit::ClearCargo, UnitEdit::PushCargo, &mut value), 0);
     assert_eq!(value, 8);
-    assert_eq!(f.sets(), [(clear, 0), (push, 7), (push, 8)]);
-    // a failed id read keeps the old value and pushes nothing
-    let mut f = File { data: [2].into(), ..Default::default() };
-    let mut value = 5;
-    assert_eq!(ids(&mut f, clear, push, &mut value), 1);
-    assert_eq!((value, f.sets().len()), (5, 1));
+    assert_eq!(f.unit().pending_load_refs().unwrap().cargo, [7, 8]);
+    f.data = [2].into();
+    assert_eq!(ids(&mut f, UnitEdit::ClearCargo, UnitEdit::PushCargo, &mut value), 1);
+    assert_eq!(value, 8);
+    assert!(f.unit().pending_load_refs().unwrap().cargo.is_empty());
 }
 
 #[test]
@@ -106,36 +88,22 @@ fn the_held_units_set_even_a_failed_read_and_leave_on_the_next() {
     let mut f = File { data: [3, 7].into(), ..Default::default() };
     let mut value = 4;
     assert_eq!(held_units(&mut f, &mut value), (1, true));
-    assert_eq!(
-        f.sets(),
-        [
-            (EE_UNITS_UNIT_LOAD_SET_HELD_RESIZE, 3),
-            (EE_UNITS_UNIT_LOAD_SET_SLOT, 0),
-            (EE_UNITS_UNIT_LOAD_SET_HELD_UNIT, 7),
-            (EE_UNITS_UNIT_LOAD_SET_SLOT, 1),
-            (EE_UNITS_UNIT_LOAD_SET_HELD_UNIT, 7),
-        ]
-    );
-    // the last read failing does not leave
-    let mut f = File { data: [1].into(), ..Default::default() };
+    let ids = &f.unit().pending_load_refs().unwrap().held_units;
+    assert_eq!(ids.len(), 3);
+    assert_eq!(&ids[..2], &[7, 7]);
+    f.data = [1].into();
     assert_eq!(held_units(&mut f, &mut value), (1, false));
+    assert_eq!(f.unit().pending_load_refs().unwrap().held_units, [7]);
 }
 
 #[test]
 fn the_unit_variables_go_to_their_slots() {
     let mut f = File { data: [2, 30, 31].into(), ..Default::default() };
+    f.unit().complex.mUnitVariables = vec![0, 0, 9];
     let mut state = 0;
     assert_eq!(unit_variables(&mut f, &mut state), 0);
     assert_eq!(state, 31);
-    assert_eq!(
-        f.sets(),
-        [
-            (EE_UNITS_UNIT_LOAD_SET_SLOT, 0),
-            (EE_UNITS_UNIT_LOAD_SET_UNIT_VARIABLE, 30),
-            (EE_UNITS_UNIT_LOAD_SET_SLOT, 1),
-            (EE_UNITS_UNIT_LOAD_SET_UNIT_VARIABLE, 31),
-        ]
-    );
+    assert_eq!(f.unit().complex.mUnitVariables, [30, 31, 9]);
 }
 
 #[test]
@@ -146,38 +114,27 @@ fn the_live_state_registers_its_contacts_and_itself() {
         data: longs.into(),
         floats: [0.5, 1.0, 0.25, 0.75, 2.0].into(),
         turrets: vec![0.5],
-        contacts_empty: true,
+
         ..Default::default()
     };
-    // Match ee_units_unit_load's wrapper order. Both adapters must forward the first-tick fixup.
-    let mut sections = crate::units::dop_save::DopSaveHost { inner: &mut f };
-    let mut view = crate::units::unit_save_views::ViewLoadHost { inner: &mut sections, unit: 0 };
-    assert_eq!(live_state(&mut view, true), 0);
+    assert_eq!(live_state(&mut f, true), 0);
     assert_eq!(f.registered.len(), 1);
     let state = &f.registered[0];
     assert!(state.running);
     assert_eq!(state.frame, 100);
     assert_eq!(state.bounded_path_tiles, [(8, 9)]);
     assert!(f.data.is_empty() && f.floats.is_empty());
-    let sets = f.sets();
-    assert_eq!(
-        sets,
-        [
-            (EE_UNITS_UNIT_LOAD_SET_CONTACTS_REGISTER, 0),
-            (EE_UNITS_UNIT_LOAD_SET_CONTACTS_BEGIN, 0),
-            (EE_UNITS_UNIT_LOAD_SET_CONTACT_ID, 71),
-            (EE_UNITS_UNIT_LOAD_SET_CONTACT_ID, 72),
-            (EE_UNITS_UNIT_LOAD_SET_LIVE_REGISTER, 0),
-        ]
-    );
+    assert_eq!(state.turret_angles, [0.5]);
+    assert_eq!(state.contacts.as_deref(), Some(&[71u32, 72][..]));
     // a later unit does not register the restore again; no running state, no contacts
     let mut f = File { data: [5, 6, 7, 0, 0].into(), floats: [0.0; 5].into(), ..Default::default() };
     assert_eq!(live_state(&mut f, false), 0);
-    assert_eq!(f.sets().len(), 1);
+    assert_eq!(f.registered.len(), 1);
+    assert_eq!(f.registered[0].contacts, None);
     // a failed read registers nothing
     let mut f = File { data: [5].into(), floats: [0.0; 5].into(), ..Default::default() };
     assert_eq!(live_state(&mut f, true), 1);
-    assert!(f.sets().is_empty());
+    assert!(f.registered.is_empty());
 }
 
 #[test]
@@ -190,6 +147,7 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
         w.units_mut().insert(u, false).1
     });
     let mut s = EeUnitsLiveState {
+        contacts: None,
         animation_fraction: 0.75,
         next_frame: -1,
         collision_radius: 2.5,

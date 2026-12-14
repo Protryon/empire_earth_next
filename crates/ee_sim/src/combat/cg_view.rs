@@ -91,9 +91,13 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             i64::from(r != 0)
         }
         EE_UNITS_CG_CAN_REACH_TILE => {
-            use crate::units::{cu_body::game::ee_units_cu_body, cu_world::EE_UNITS_CU_DO_CAN_REACH_TILE};
-            let r = ee_units_cu_body(EE_UNITS_CU_DO_CAN_REACH_TILE, p(unit), b as i32 as i64, c as i32 as i64, 0);
-            i64::from(r != 0)
+            let r = crate::units::cu_world::can_reach_tile(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                b as i32 as i64,
+                c as i32 as i64,
+            );
+            i64::from(r)
         }
         // units round 16 (fork C): the one-call statements
         EE_UNITS_CG_DISTANCE_SQUARED => {
@@ -139,12 +143,12 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             read_world(|w| Some(UnitView::from_world_handle(w, unit)?.complex_fields().mAnimation as i32 as i64))?
         }
         EE_UNITS_CG_SET_ANIMATION => {
-            crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION,
-                p(unit),
+            crate::units::cu_body::set_animation(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
                 b as i32 as i64,
                 -1,
-                0,
+                false,
             );
             0
         }
@@ -182,9 +186,11 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             0
         }
         EE_UNITS_CG_RELOAD_TIMER => {
-            use crate::units::cu_body::game::ee_units_cu_body;
-            use crate::units::cu_world::EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER;
-            ee_units_cu_body(EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER, p(unit), b as i32 as i64, 0, 0);
+            crate::units::cu_world::refresh_reload_timer(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                b as i32 as i64,
+            );
             0
         }
         _ => return None,
@@ -252,10 +258,7 @@ pub(crate) fn query_context_read(ctx: &RefCell<QueryContext>, code: i32, object:
             let unit_type = w.class(cid)?.fields.mUnitType as u32;
             Some(u32::from(crate::app::unit_sets::contains_in(w, arg as u32 as usize, unit_type)))
         })?,
-        EE_COMBAT_Q_PASSABLE => {
-            use crate::units::unit_calls::{game::ee_units_unit_call, EE_UNITS_VC_IS_PASSABLE_BY};
-            u32::from(ee_units_unit_call(EE_UNITS_VC_IS_PASSABLE_BY, p(object), unit as i64, 0, 0, 0) != 0)
-        }
+        EE_COMBAT_Q_PASSABLE => u32::from(crate::units::unit_calls::game::is_passable_by(object, unit)),
         EE_COMBAT_Q_IGNORED => u32::from(
             crate::units::cu_small::game::ee_units_cu_small(
                 crate::units::cu_small::EE_UNITS_CU_S_DO_IS_TARGET_IGNORED,
@@ -373,10 +376,11 @@ pub(crate) fn world_context(
                     1,
                 ) != 0,
             ),
-            EE_COMBAT_W_OTHER_CONTINENT => {
-                let what = crate::units::cu_world::EE_UNITS_CU_DO_IS_ON_OTHER_CONTINENT_THAN;
-                u64::from(crate::units::cu_body::game::ee_units_cu_body(what, p(object), other as i64, 0, 0) != 0)
-            }
+            EE_COMBAT_W_OTHER_CONTINENT => u64::from(crate::units::cu_world::is_on_other_continent_than(
+                &mut crate::units::cu_body::game::Game::default(),
+                object,
+                other as u64,
+            )),
             EE_COMBAT_W_DEREFERENCE_LAST_ATTACKER => {
                 let r = crate::combat::world_views::read_world(|w| {
                     let units = w.units();
@@ -411,8 +415,11 @@ pub(crate) fn world_context(
                 0
             }
             EE_COMBAT_W_RELOAD => {
-                let what = crate::units::cu_world::EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER;
-                crate::units::cu_body::game::ee_units_cu_body(what, p(object), a[0] as i32 as i64, 0, 0);
+                crate::units::cu_world::refresh_reload_timer(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    object,
+                    a[0] as i32 as i64,
+                );
                 0
             }
             EE_COMBAT_W_FIND_DROP => {
@@ -434,20 +441,26 @@ pub(crate) fn world_context(
                 u64::from(blocked)
             }
             EE_COMBAT_W_LAUNCH_SHOT | EE_COMBAT_W_LAUNCH_FROM_TURRET => {
-                let what = if code == EE_COMBAT_W_LAUNCH_SHOT {
-                    crate::units::uc_create::EE_UNITS_UC_DO_LAUNCH_SHOT
-                } else {
-                    crate::units::uc_create::EE_UNITS_UC_DO_LAUNCH_FROM_TURRET
-                };
                 let pt = ctx.borrow().point;
-                let arr = [pt.x, pt.y, pt.z];
-                crate::units::uc_create::game::call(
-                    what,
-                    [class as usize as u64, object, other],
-                    [0, 0],
-                    Some(arr),
-                    None,
-                );
+                let location = [pt.x, pt.y, pt.z];
+                if code == EE_COMBAT_W_LAUNCH_SHOT {
+                    crate::units::uc_create::launch_shot(
+                        &mut crate::units::uc_body::game::Game::default(),
+                        class as usize as u64,
+                        object,
+                        other,
+                        location,
+                        0,
+                    );
+                } else {
+                    crate::units::uc_create::launch_from_turret(
+                        &mut crate::units::uc_body::game::Game::default(),
+                        class as usize as u64,
+                        object,
+                        other,
+                        location,
+                    );
+                }
                 0
             }
             EE_COMBAT_W_ATTACK_REACHABLE => {
@@ -646,12 +659,10 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
                 0
             }
             EE_COMBAT_W_START_ACTION => {
-                crate::units::cu_body::game::ee_units_cu_body(
-                    crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
-                    p(object),
+                crate::units::cu_body::start_action(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    object,
                     args[0] as u32 as i32 as i64,
-                    0,
-                    0,
                 );
                 0
             }

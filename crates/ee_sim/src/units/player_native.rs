@@ -46,11 +46,6 @@ pub(super) fn refresh_town(town: u64) {
 
 use crate::cp::town_world::game::ee_cp_town_is_town_unit as g_cp_town_is_town_unit;
 
-/// Unit `u`'s `mComplexUnit` (an `EEUnit*`'s).
-fn complex_of(u: u64) -> u64 {
-    crate::units::rec::complex_handle(u)
-}
-
 /// Unit `u`'s owner (`mPlayer`).
 fn owner_of(u: u64) -> u64 {
     crate::units::rec::unit_player_handle(u)
@@ -140,7 +135,6 @@ enum PlayerRead {
     TileX,
     TileY,
     Resource,
-    LandBuilding,
     Holder,
     Complex,
 }
@@ -171,7 +165,6 @@ impl PlayerRead {
             Self::TileX => unit()?.tile_xy().0,
             Self::TileY => unit()?.tile_xy().1,
             Self::Resource => unit()?.resource_amount(),
-            Self::LandBuilding => i64::from(unit()?.class_in(world)?.land_building()),
             Self::Holder => world.units().handle_of_opt(unit()?.holder_id()) as i64,
             Self::Complex => unit()?.complex_unit_handle_in(world) as i64,
         }))
@@ -187,7 +180,6 @@ pub fn player(
     io: &mut crate::units::player::EeUnitsPlayerIo,
     host: (&'static dyn crate::units::player::PlayerServices, usize),
 ) -> Option<i64> {
-    use crate::units::player_diplomacy::EE_UNITS_PLAYER_RESET_WONDER_TIMERS;
     use crate::units::player_split::*;
     use crate::units::player_split_more::*;
     use crate::units::player_units::{EE_UNITS_PLAYER_CLEAR_FOOTPRINT, EE_UNITS_PLAYER_NEXT_COMPLEX};
@@ -205,7 +197,6 @@ pub fn player(
         EE_UNITS_PLAYER_X_TILE_X => Some(PlayerRead::TileX),
         EE_UNITS_PLAYER_X_TILE_Y => Some(PlayerRead::TileY),
         EE_UNITS_PLAYER_X_RESOURCE => Some(PlayerRead::Resource),
-        EE_UNITS_PLAYER_X_LAND_BUILDING => Some(PlayerRead::LandBuilding),
         crate::units::player_areas::EE_UNITS_PLAYER_HOLDER => Some(PlayerRead::Holder),
         EE_UNITS_PLAYER_X_COMPLEX => Some(PlayerRead::Complex),
         _ => None,
@@ -228,8 +219,6 @@ pub fn player(
             let a = io.i;
             let (u0, a1) = (a[0] as u64, a[1]);
             let uv = ptr(u0);
-            let unit_call =
-                |what: i32, unit: u64, x: i64, y: i64| vc::game::ee_units_unit_call(what, ptr(unit), x, y, 0, 0);
             match op {
                 EE_UNITS_PLAYER_METALLURGY | pu::EE_UNITS_PLAYER_CIV_POWER => {
                     let id = if op == EE_UNITS_PLAYER_METALLURGY {
@@ -260,48 +249,12 @@ pub fn player(
                     crate::units::player_units::ee_units_player_units(&refs, 7, uv, false, false);
                     return Some(0);
                 }
-                EE_UNITS_PLAYER_X_SHARER_ADD | EE_UNITS_PLAYER_X_SHARER_REMOVE => {
-                    let other = if u0 != 0 { u0 } else { p };
-                    let refs = crate::units::player::refs_of(other)?;
-                    let what = if op == EE_UNITS_PLAYER_X_SHARER_ADD { 1 } else { 2 };
-                    crate::units::player_diplomacy::ee_units_player_diplomacy(&refs, what, pv, 0, false);
-                    return Some(0);
-                }
                 pu::EE_UNITS_PLAYER_SWAP_KIND => return Some(crate::app::active::swap_kind(u0)),
                 crate::units::player_areas::EE_UNITS_PLAYER_RANDOM => {
                     return Some(crate::units::uc_view::physics_random_range(u0 as i32, a1 as i32) as i64)
                 }
                 pu::EE_UNITS_PLAYER_GENERATE => {
                     io.f[0] = crate::units::uc_view::physics_generate();
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_EVENTS_SHOW | EE_UNITS_PLAYER_X_EVENTS_HIDE => {
-                    use crate::units::player_events::{
-                        player_call, EE_UNITS_EVENTS_HIDE_ALL, EE_UNITS_EVENTS_SHOW_ALL,
-                    };
-                    let other = if u0 != 0 { u0 } else { p };
-                    let what = if op == EE_UNITS_PLAYER_X_EVENTS_SHOW {
-                        EE_UNITS_EVENTS_SHOW_ALL
-                    } else {
-                        EE_UNITS_EVENTS_HIDE_ALL
-                    };
-                    player_call(other, other, what, 0.0)?;
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_COMPLEX_SIGHT_ON => {
-                    unit_call(vc::EE_UNITS_VC_SIGHT_ON_HERE, complex_of(u0), 0, 0);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_COMPLEX_SIGHT_OFF => {
-                    unit_call(vc::EE_UNITS_VC_SIGHT_OFF_HERE, complex_of(u0), 0, 0);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_SIGHT_ON => {
-                    unit_call(vc::EE_UNITS_VC_SIGHT_ON_HERE, u0, 0, 0);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_SIGHT_OFF => {
-                    unit_call(vc::EE_UNITS_VC_SIGHT_OFF_HERE, u0, 0, 0);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_SET_FLIGHT_TIME => {
@@ -335,12 +288,11 @@ pub fn player(
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_UNPATROL => {
-                    let what = crate::units::cu_world::EE_UNITS_CU_DO_SET_PATROL_GROUP;
-                    crate::units::cu_body::game::ee_units_cu_body(what, uv, 0, 0, 0);
+                    crate::units::cu_world::set_patrol_group(&mut crate::units::cu_body::game::Game::default(), u0, 0);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_KILL => {
-                    unit_call(vc::EE_UNITS_VC_KILL, u0, 1, 0);
+                    vc::game::kill(u0, true, false, false);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_KILL_UNIT => {
@@ -348,8 +300,8 @@ pub fn player(
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_FIND_AREA_TILE => {
-                    let t = unit_call(vc::EE_UNITS_VC_FIND_AREA_TILE, u0, 1, 1) as u64;
-                    return Some(t.rotate_left(32) as i64);
+                    let (x, y) = vc::game::area_tile(u0, true, 1);
+                    return Some((i64::from(x as u32) << 32) | i64::from(y as u32));
                 }
                 #[cfg(not(test))]
                 crate::units::player::EE_UNITS_PLAYER_STATS_LOWER
@@ -390,19 +342,6 @@ pub fn player(
                 crate::units::player_body::camouflage(&mut crate::units::group_host::GameGroups, p, on != 0);
                 return Some(0);
             }
-            EE_UNITS_PLAYER_RESET_WONDER_TIMERS => {
-                let other = if a0 != 0 { a0 as u64 } else { p };
-                crate::units::player_rest::reset_wonder_timers(&mut crate::units::player_rest::game::Game, p, other);
-                return Some(0);
-            }
-            crate::units::player_diplomacy::EE_UNITS_PLAYER_UNVIEW => {
-                crate::units::group_host::selection_call(p, 0, (0, 0), &[], (true, false));
-                return Some(0);
-            }
-            crate::units::player_diplomacy::EE_UNITS_PLAYER_STORE_TABLE => {
-                crate::units::us_fill::game::ee_units_store_player_table(p);
-                return Some(0);
-            }
             EE_UNITS_PLAYER_X_CLOAKED_CLEAR => {
                 edit_unit(a0 as u64, |u| u.complex.mCloaked = 0);
                 return Some(0);
@@ -434,35 +373,6 @@ pub fn player(
                 crate::units::player_rest::clear_footprint(&mut crate::units::player_rest::game::Game, a0 as u64);
                 return Some(0);
             }
-            // the virtuals EEComputerPlayer overrides, dispatched here on the player's `mComputerPlayer`
-            // (ee/EEComputerPlayer.h): ScaleCost, TakeResource; GetExtraPopulation is 1 and WonderStarted empty for
-            // every player
-            // EEPlayer's virtuals that EEComputerPlayer overrides, dispatched on `mComputerPlayer` (player_econ.rs)
-            #[cfg(not(test))]
-            crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT
-            | crate::units::player::EE_UNITS_PLAYER_HERO_COUNT
-            | crate::units::player::EE_UNITS_PLAYER_CAN_AFFORD => {
-                let refs = crate::units::player::EeUnitsPlayerRefs {
-                    player: pv,
-                    host: host.0,
-                    stats: std::ptr::with_exposed_provenance(host.1),
-                };
-                let (object, a, b) = match op {
-                    crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT => (0, 0, 0),
-                    crate::units::player::EE_UNITS_PLAYER_HERO_COUNT => {
-                        (0, i64::from(a0 != 0), i64::from(io.i[1] != 0))
-                    }
-                    _ => (a0, io.i[1] as i32 as i64, io.i[2] as i32 as i64),
-                };
-                return Some(crate::units::player_econ::ee_units_player_virtual(
-                    &refs,
-                    op,
-                    object as usize as *mut c_void,
-                    a,
-                    b,
-                    false,
-                ));
-            }
             crate::units::player::EE_UNITS_PLAYER_SCALE_COST => {
                 return Some(
                     crate::units::host_fwd::with_player(p as u64, |pl| {
@@ -479,7 +389,6 @@ pub fn player(
                 }
                 return Some(0);
             }
-            crate::units::player::EE_UNITS_PLAYER_EXTRA_POPULATION => return Some(1),
             EE_UNITS_PLAYER_X_WONDER_STARTED => return Some(0),
             // the dead unit's statistic (player_rest.rs)
             #[cfg(not(test))]
@@ -689,138 +598,17 @@ pub fn player(
                 _ => {}
             }
         }
+        if !matches!(op, EE_UNITS_PLAYER_X_IS_SELF | EE_UNITS_PLAYER_X_CLOAKED_NOW) {
+            return None;
+        }
         let t = WorldRead::begin();
-        Some(match op {
-            EE_UNITS_PLAYER_X_IS_SELF
-            | EE_UNITS_PLAYER_X_CLOAKED_NOW
-            | crate::units::player_diplomacy::EE_UNITS_PLAYER_REFRESH_TERRAIN => {
-                let world = WorldView::global(&t)?;
-                match op {
-                    EE_UNITS_PLAYER_X_IS_SELF => i64::from(world.player(a0 as usize).is_some_and(|o| o.handle() == p)),
-                    EE_UNITS_PLAYER_X_CLOAKED_NOW => {
-                        let gt = world.game_time() as _;
-                        drop(t);
-                        edit_unit(a0 as u64, |u| u.complex.mCloaked = gt);
-                        0
-                    }
-                    _ => {
-                        let current = world.current_player().map_or(0, |c| c.handle());
-                        drop(t);
-                        crate::units::player_body::refresh_terrain_visibility(
-                            &mut crate::units::group_host::GameGroups,
-                            current,
-                        );
-                        0
-                    }
-                }
-            }
-            _ => return None,
-        })
-    }
-}
-
-/// The answer of save operation `op` (`EEPlayerSaveOperation`'s) of player `p` that is a call of another Rust export
-/// or a read of the player or the unit classes (None: the C++ does it).
-///
-/// # Safety
-/// As [`body`]; `io` the operation's operands.
-pub fn save(
-    op: i32,
-    p: u64,
-    index: u32,
-    io: &mut crate::units::player_save::EeUnitsPlayerSaveIo,
-    file: crate::units::player_save::SaveFile,
-) -> Option<i32> {
-    use crate::units::player_save::{EE_UNITS_PLAYER_SAVE_STORE_PLAYER_TABLE, EE_UNITS_PLAYER_SAVE_TECH_PRESENT};
-    use crate::units::player_save_split::*;
-    use crate::units::player_upgrades::class_slot;
-    if !crate::world::game_hooks::is_installed() {
-        return None;
-    }
-    // Unit saves have no player. Resolve a slot without borrowing a player or retaining a class view.
-    if op == EE_UNITS_PLAYER_SAVE_X_UNIT_QUEUED_DELETE {
-        return crate::units::rec::with_unit(io.i as u64, |u| i32::from(u.rts.mIsQueuedForDelete));
-    }
-    if matches!(
-        op,
-        EE_UNITS_PLAYER_SAVE_X_CLASS_THERE | EE_UNITS_PLAYER_SAVE_X_CLASS_TYPE | EE_UNITS_PLAYER_SAVE_X_CLASS_COMPLEX
-    ) {
-        let slot = class_slot(io.i as usize, 0);
-        return Some(match op {
-            EE_UNITS_PLAYER_SAVE_X_CLASS_THERE => i32::from(slot.handle != 0),
-            EE_UNITS_PLAYER_SAVE_X_CLASS_TYPE => slot.details?.0 as i32,
-            _ => slot.details?.1,
-        });
-    }
-    if p == 0 {
-        return None;
-    }
-    match op {
-        EE_UNITS_PLAYER_SAVE_STORE_PLAYER_TABLE => crate::units::us_fill::game::ee_units_store_player_table(p),
-        EE_UNITS_PLAYER_SAVE_X_TECH_NULL => {
-            crate::units::player::with_player_mut(p, |pl| {
-                pl.objects.mTechnologies = None;
-            });
+        let world = WorldView::global(&t)?;
+        if op == EE_UNITS_PLAYER_X_IS_SELF {
+            return Some(i64::from(world.player(a0 as usize).is_some_and(|o| o.handle() == p)));
         }
-        EE_UNITS_PLAYER_SAVE_X_TECH_INDEX | EE_UNITS_PLAYER_SAVE_X_TECH_PLAYER => {
-            // SetPlayerIndex(mPlayerID), SetPlayer(this) (its index too)
-            let (tree_h, id) = crate::units::player::with_player(p, |pl| {
-                (crate::tech::tree_objects::tree_raw(pl.objects.mTechnologies), pl.rts.mPlayerID as i32)
-            })?;
-            crate::tech::tree_objects::with_tree_mut(tree_h, |t| {
-                if op == EE_UNITS_PLAYER_SAVE_X_TECH_PLAYER {
-                    t.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_ptr(ptr(p));
-                }
-                t.mPlayerIndex = id;
-            });
-        }
-        // the player's tree made, copied from gTechTree, loaded, saved and freed (ee_game's bodies)
-        EE_UNITS_PLAYER_SAVE_X_TECH_NEW
-        | EE_UNITS_PLAYER_SAVE_X_TECH_COPY
-        | EE_UNITS_PLAYER_SAVE_X_TECH_DELETE
-        | EE_UNITS_PLAYER_SAVE_X_TECH_LOAD
-        | EE_UNITS_PLAYER_SAVE_X_TECH_SAVE => {
-            let tb = crate::tech::tree_objects::tree_bodies()?;
-            match op {
-                EE_UNITS_PLAYER_SAVE_X_TECH_NEW => {
-                    let new_tree = (tb.new)();
-                    crate::units::player::with_player_mut(p, |pl| {
-                        // the new tree's id crosses the bodies' integer answer (`to_raw`)
-                        pl.objects.mTechnologies = crate::ids::TechTreeId::from_raw(new_tree as u64);
-                    });
-                }
-                _ => {
-                    let tree = crate::units::player::with_player(p, |pl| {
-                        crate::tech::tree_objects::tree_raw(pl.objects.mTechnologies)
-                    })?;
-                    match op {
-                        EE_UNITS_PLAYER_SAVE_X_TECH_COPY => (tb.copy_global)(tree),
-                        EE_UNITS_PLAYER_SAVE_X_TECH_DELETE => (tb.delete)(tree),
-                        _ => {
-                            let load = op == EE_UNITS_PLAYER_SAVE_X_TECH_LOAD;
-                            let (major, minor) = (file.major as u32, file.minor as u32);
-                            return Some((tb.file)(tree, file.file, load, major, minor) as i32);
-                        }
-                    }
-                }
-            }
-        }
-        EE_UNITS_PLAYER_SAVE_TECH_PRESENT => {
-            return Some(i32::from(
-                crate::units::player::with_player(p, |pl| pl.objects.mTechnologies.is_some()).unwrap_or(false),
-            ));
-        }
-        EE_UNITS_PLAYER_SAVE_X_PATROL_NEW => io.i = crate::units::patrol_group::ee_units_pg_new() as i64,
-        EE_UNITS_PLAYER_SAVE_X_PATROL_RELEASE => crate::units::patrol_group::game_dereference(io.i as u64),
-        EE_UNITS_PLAYER_SAVE_X_CLASS_COUNT | EE_UNITS_PLAYER_SAVE_X_CLASS_PRESENT => {
-            let slot = class_slot(index as usize, 0);
-            return Some(if op == EE_UNITS_PLAYER_SAVE_X_CLASS_COUNT {
-                slot.count as i32
-            } else {
-                i32::from(slot.handle != 0)
-            });
-        }
-        _ => return None,
+        let gt = world.game_time() as _;
+        drop(t);
+        edit_unit(a0 as u64, |u| u.complex.mCloaked = gt);
+        Some(0)
     }
-    Some(0)
 }

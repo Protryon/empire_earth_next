@@ -1188,11 +1188,7 @@ pub mod game {
             rec::with_unit(unit, |u| u.complex.mIsDisabled).unwrap_or(false)
         }
         fn nearest_town(&mut self, unit: u64) -> u64 {
-            crate::units::cu_body::game::run_body(
-                crate::units::cu_world::EE_UNITS_CU_DO_FIND_NEAREST_TOWN,
-                unit,
-                (0, 0, 0),
-            ) as u64
+            crate::units::cu_world::find_nearest_town(&mut crate::units::cu_body::game::Game::default(), unit)
         }
         fn patrol_nearest(&mut self, patrol: u64, tile: (i32, i32)) -> u64 {
             crate::units::patrol_group::ee_units_pg_nearest(patrol, tile) as u64
@@ -1218,7 +1214,7 @@ pub mod game {
             crate::units::ag_host::ee_units_ag_plan(group);
         }
         fn kill_stranded(&mut self, unit: u64) {
-            vc::game::call(vc::EE_UNITS_VC_KILL, unit, [0; 4]);
+            vc::game::kill(unit, false, false, false);
         }
         fn kill_unit(&mut self, player: u64, unit: u64) {
             player_units::kill_unit(player, unit, false);
@@ -1237,7 +1233,7 @@ pub mod game {
             rec::with_unit_upgrade(unit, |u| u.fields.mLineOfSight).unwrap_or_default()
         }
         fn complex_sight_off(&mut self, unit: u64) {
-            vc::game::call(vc::EE_UNITS_VC_SIGHT_OFF_HERE, rec::complex_handle(unit), [0; 4]);
+            vc::game::sight_here(rec::complex_handle(unit), false);
         }
         fn set_sight(&mut self, unit: u64, value: f32) {
             native::PlayerEdit::Sight { unit, value: Some(value) }.apply();
@@ -1246,7 +1242,7 @@ pub mod game {
             native::PlayerEdit::Sight { unit, value: None }.apply();
         }
         fn sight_on(&mut self, unit: u64) {
-            vc::game::call(vc::EE_UNITS_VC_SIGHT_ON_HERE, unit, [0; 4]);
+            vc::game::sight_here(unit, true);
         }
         fn is_local(&mut self, player: u64) -> bool {
             crate::units::cu_view::current_player() == Some(player)

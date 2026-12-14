@@ -1,33 +1,58 @@
 use super::*;
-use std::collections::BTreeMap;
-
 #[derive(Default)]
 struct Mock {
-    log: Vec<(i32, u64, i64, i64)>,
-    answers: BTreeMap<(i32, u64, i64), i64>,
+    hp: i32,
+    amount: i32,
+    category: i64,
+    kind: i64,
+    complex: bool,
+    log: Vec<&'static str>,
 }
-
-impl Mock {
-    fn answer(mut self, op: i32, a: u64, b: i64, value: i64) -> Self {
-        self.answers.insert((op, a, b), value);
-        self
+impl UnitLife for Mock {
+    fn points(&self) -> i64 {
+        i64::from(self.hp)
     }
-    fn ops(&self) -> Vec<i32> {
-        self.log.iter().map(|e| e.0).collect()
+    fn write_points(&mut self, v: i32) {
+        self.hp = v;
+        self.log.push("write")
     }
-    fn count(&self, op: i32) -> usize {
-        self.log.iter().filter(|e| e.0 == op).count()
+    fn refresh(&mut self) {
+        self.log.push("refresh")
     }
-    fn at(&self, op: i32) -> usize {
-        self.log.iter().position(|e| e.0 == op).unwrap()
+    fn begin_death(&mut self) {
+        self.log.push("sight off")
     }
-}
-
-impl EuHost for Mock {
-    fn eu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
-        assert_eq!(unit, 1);
-        self.log.push((op, a, b, c));
-        *self.answers.get(&(op, a, b)).unwrap_or(&0)
+    fn complex(&self) -> bool {
+        self.complex
+    }
+    fn death_effects(&mut self) {
+        self.log.push("effects")
+    }
+    fn class(&self) -> (i64, i64) {
+        (self.category, self.kind)
+    }
+    fn clear_resource(&mut self) {
+        self.amount = 0;
+        self.log.push("clear")
+    }
+    fn take(&mut self, v: i32) -> i32 {
+        self.amount -= v;
+        self.amount
+    }
+    fn restore_sight(&mut self) {
+        self.log.push("sight on")
+    }
+    fn leave_minimap(&mut self) {
+        self.log.push("minimap")
+    }
+    fn release_camera(&mut self) {
+        self.log.push("camera")
+    }
+    fn taken(&mut self, keep: bool) {
+        self.log.push(if keep { "keep" } else { "taken" })
+    }
+    fn remove(&mut self) {
+        self.log.push("remove")
     }
 }
 
@@ -80,23 +105,17 @@ fn a_move_into_another_region_updates_the_influence() {
 
 #[test]
 fn a_simple_units_death_plays_its_effects_and_reports_it() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_EU_HIT_POINTS, 0, 0, 5)
-        .answer(EE_UNITS_EU_HAS_DEATH_EFFECT, 0, 0, 1)
-        .answer(EE_UNITS_EU_HAS_DEATH_SOUND, 0, 0, 1)
-        .answer(EE_UNITS_EU_UNIT_TYPE, 0, 0, UNIT_TYPE_FARM)
-        .answer(EE_UNITS_EU_CAMERA_UNIT_IS_THIS, 0, 1, 1);
-    kill(&mut h, 1, true, false, true);
-    assert_eq!(h.count(EE_UNITS_EU_DEATH_EFFECT), 1);
-    assert!(h.at(EE_UNITS_EU_DEATH_SOUND_PARAMETERS) < h.at(EE_UNITS_EU_DEATH_SOUND_PLAY));
-    assert!(h.log.contains(&(EE_UNITS_EU_SET_RESOURCE_AMOUNT, 0, 0, 0)));
-    assert_eq!(h.count(EE_UNITS_EU_CLEAR_CAMERA_UNIT_B), 1);
-    assert_eq!(h.count(EE_UNITS_EU_CLEAR_CAMERA_UNIT), 0);
-    assert_eq!(h.log.last(), Some(&(EE_UNITS_EU_UNIT_TAKEN, 0, 1, 0)));
-    // dead already: nothing more
-    let mut h = Mock::default();
-    kill(&mut h, 1, true, false, false);
-    assert_eq!(h.ops(), [EE_UNITS_EU_TILE, EE_UNITS_EU_HIT_POINTS]);
+    let mut h = Mock { hp: 5, kind: UNIT_TYPE_FARM, amount: 3, ..Default::default() };
+    kill(&mut h, true, false, true);
+    assert_eq!(h.log, ["sight off", "write", "effects", "clear", "sight on", "minimap", "camera", "keep"]);
+    assert_eq!((h.hp, h.amount), (0, 0));
+    h.log.clear();
+    kill(&mut h, true, false, false);
+    assert!(h.log.is_empty());
+    h.hp = 10;
+    h.complex = true;
+    kill(&mut h, true, false, false);
+    assert_eq!(h.log, ["sight off", "write", "clear", "sight on", "minimap", "camera"]);
 }
 
 #[test]
@@ -195,24 +214,16 @@ fn the_area_tile_of_a_large_unit_is_found_around_it() {
 
 #[test]
 fn hit_points_set_and_an_exhausted_resource_leaves() {
-    let mut h = Mock::default().answer(EE_UNITS_EU_HIT_POINTS, 0, 0, 5);
-    set_hit_points(&mut h, 1, 5);
-    assert_eq!(h.count(EE_UNITS_EU_SET_HIT_POINTS), 0);
-    let mut h = Mock::default().answer(EE_UNITS_EU_CATEGORY, 0, 0, CATEGORY_RESOURCE);
-    deplete_resource(&mut h, 1, 10);
-    assert_eq!(
-        h.ops(),
-        [
-            EE_UNITS_EU_TAKE_RESOURCE,
-            EE_UNITS_EU_RESOURCE_AMOUNT,
-            EE_UNITS_EU_SET_RESOURCE_AMOUNT,
-            EE_UNITS_EU_CATEGORY,
-            EE_UNITS_EU_CLOAKED_ENEMY,
-            EE_UNITS_EU_MINIMAP_MOVE,
-            EE_UNITS_EU_UNIT_TAKEN,
-            EE_UNITS_EU_KILL_UNIT
-        ]
-    );
+    let mut h = Mock { hp: 5, category: CATEGORY_RESOURCE, amount: 12, ..Default::default() };
+    set_hit_points(&mut h, 5);
+    assert_eq!(h.log, ["refresh"]);
+    h.log.clear();
+    deplete_resource(&mut h, 10);
+    assert_eq!(h.amount, 2);
+    assert!(h.log.is_empty());
+    deplete_resource(&mut h, 10);
+    assert_eq!(h.amount, 0);
+    assert_eq!(h.log, ["clear", "minimap", "taken", "remove"]);
 }
 
 #[test]

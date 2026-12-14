@@ -544,7 +544,6 @@ mod imp {
     use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     use ee_sim::app::unit_sets::ee_unit_sets_contains;
     use ee_sim::combat::cg_query::ee_units_cgq_find_drop_location;
-    use ee_sim::units::cu_body::game::ee_units_cu_body;
     use ee_sim::units::cu_inline::ee_units_cu_outermost_carrier;
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
     use ee_sim::units::cu_more::game::ee_units_cu_more;
@@ -555,16 +554,12 @@ mod imp {
     use ee_sim::units::goals::ee_units_unit_set_goal;
     use ee_sim::units::group_host::ee_units_group_tell;
     use ee_sim::units::group_host::ee_units_selection;
-    use ee_sim::units::player_econ::game::ee_units_player_virtual;
     use ee_sim::units::player_kind::ee_units_player_pay;
     use ee_sim::units::player_lists::ee_units_off_map_info;
     use ee_sim::units::player_units::ee_units_player_units;
     use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
-    use ee_sim::units::uc_rest::game::call as uc_rest_call;
     use ee_sim::units::uck_kinds::game::ee_units_uck_call;
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
-    use ee_sim::units::ucp_people::game::ee_units_ucp_call;
-    use ee_sim::units::unit_calls::game::ee_units_unit_call;
     use ee_sim::units::uu_body::game::ee_units_ub_body;
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
@@ -575,21 +570,11 @@ mod imp {
     use ee_sim::units::cls_dispatch::{
         EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_GROUND_LOCATION, EE_UNITS_BODY_IS_LAND_BUILDING,
     };
-    use ee_sim::units::cu_body::EE_UNITS_CU_DO_START_ACTION;
-    use ee_sim::units::cu_life::EE_UNITS_CU_DO_CLEAR_GOALS;
-    use ee_sim::units::cu_misc::{
-        EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, EE_UNITS_CU_DO_HALT, EE_UNITS_CU_DO_PLAY_EFFECT, EE_UNITS_CU_DO_SET_DISABLED,
-        EE_UNITS_CU_DO_TAKE_OFF_MAP,
-    };
+
     use ee_sim::units::cu_more::EE_UNITS_CUM_DO_EFFECT_HEIGHT;
-    use ee_sim::units::cu_world::EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS;
-    use ee_sim::units::player::EE_UNITS_PLAYER_CAN_AFFORD;
     use ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_CALAMITY;
     use ee_sim::units::u12a_small::{EE_UNITS_CU_T_DO_SET_LOCATION, EE_UNITS_CU_T_DO_SET_OWNER};
-    use ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED;
     use ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-    use ee_sim::units::ucp_people::EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT;
-    use ee_sim::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_SIGHT_OFF_HERE, EE_UNITS_VC_SIGHT_ON_HERE};
     use ee_sim::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC;
 
     /// `kGoalAttackGround` (rust/sim/unit_ids.h)
@@ -757,14 +742,8 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
-            ee_units_unit_call(
-                EE_UNITS_VC_KILL,
-                v(p),
-                (b(a[0]) as i64) | (b(a[1]) as i64) << 1 | (b(a[2]) as i64) << 2,
-                0,
-                0,
-                0,
-            )
+            ee_sim::units::unit_calls::game::kill(p as u64, b(a[0]), b(a[1]), b(a[2]));
+            0
         }
     }
 
@@ -857,7 +836,10 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS, v(p), 0, 0, 0);
+                ee_sim::units::cu_world::clear_build_targets(
+                    &mut ee_sim::units::cu_body::game::Game::default(),
+                    p as u64,
+                );
                 0
             }
         }
@@ -883,7 +865,11 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, v(p), a[0] as u32 as i64, 0, 0);
+                ee_sim::units::cu_misc::clear_goal_queue(
+                    &mut ee_sim::units::cu_body::game::Game::default(),
+                    p as u64,
+                    a[0] as u32 as i64,
+                );
                 0
             }
         }
@@ -896,7 +882,11 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, v(p), l(a[0]) as i64, 0, 0);
+                ee_sim::units::cu_life::clear_goals(
+                    &mut ee_sim::units::cu_body::game::Game::default(),
+                    p as u64,
+                    l(a[0]) as i64,
+                );
                 0
             }
         }
@@ -909,7 +899,12 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_cu_body(EE_UNITS_CU_DO_SET_DISABLED, v(p), b(a[0]) as i64, l(a[1]) as i64, 0);
+                ee_sim::units::cu_misc::set_disabled(
+                    &mut ee_sim::units::cu_body::game::Game::default(),
+                    p as u64,
+                    b(a[0]),
+                    l(a[1]) as i64,
+                );
                 0
             }
         }
@@ -922,7 +917,11 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, v(p), l(a[0]) as i64, 0, 0);
+                ee_sim::units::cu_body::start_action(
+                    &mut ee_sim::units::cu_body::game::Game::default(),
+                    p as u64,
+                    l(a[0]) as i64,
+                );
                 0
             }
         }
@@ -935,7 +934,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_cu_body(EE_UNITS_CU_DO_HALT, v(p), 0, 0, 0);
+                ee_sim::units::cu_misc::halt(&mut ee_sim::units::cu_body::game::Game::default(), p as u64);
                 0
             }
         }
@@ -975,7 +974,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_cu_body(EE_UNITS_CU_DO_TAKE_OFF_MAP, v(p), 0, 0, 0);
+                ee_sim::units::cu_misc::take_off_map(&mut ee_sim::units::cu_body::game::Game::default(), p as u64);
                 0
             }
         }
@@ -1241,7 +1240,11 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_cu_body(EE_UNITS_CU_DO_PLAY_EFFECT, v(p), l(a[0]) as i64, 0, 0);
+                ee_sim::units::cu_misc::play_effect(
+                    &mut ee_sim::units::cu_body::game::Game::default(),
+                    p as u64,
+                    l(a[0]) as i64,
+                );
                 0
             }
         }
@@ -1254,7 +1257,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_ucp_call(EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT, std::ptr::null_mut(), v(p), 0, l(a[0]) as i64);
+                ee_sim::units::ucp_people::game::play_effect(p as u64, l(a[0]) as i32);
                 0
             }
         }
@@ -1267,7 +1270,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, v(p), 0, 0, 0, 0);
+                ee_sim::units::unit_calls::game::sight_here(p as u64, false);
                 0
             }
         }
@@ -1280,7 +1283,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, v(p), 0, 0, 0, 0);
+                ee_sim::units::unit_calls::game::sight_here(p as u64, true);
                 0
             }
         }
@@ -1484,7 +1487,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn uc_last_linked_carrier(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let last = uc_rest_call(EE_UNITS_UC_DO_R_LAST_LINKED, (p as u64, 0), (a[0] as u64, 0, 0));
+        let last = ee_sim::units::uc_rest::game::last_linked(a[0] as u64) as i64;
         rec::unit_handle_opt(rec::cx(last as P).mPreviousPart) as i64
     }
 
@@ -1492,7 +1495,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn uc_last_linked(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        uc_rest_call(EE_UNITS_UC_DO_R_LAST_LINKED, (p as u64, 0), (a[0] as u64, 0, 0))
+        ee_sim::units::uc_rest::game::last_linked(a[0] as u64) as i64
     }
 
     /// `PlCanAfford`.
@@ -1500,14 +1503,7 @@ mod imp {
     pub(crate) fn pl_can_afford(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let r = refs(p);
-        (ee_units_player_virtual(
-            &r,
-            EE_UNITS_PLAYER_CAN_AFFORD,
-            core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-            l(a[1]) as i64,
-            l(a[2]) as i64,
-            false,
-        ) != 0) as i64
+        i64::from(r.can_afford(a[0] as u64, l(a[1]), l(a[2])))
     }
 
     /// `PlPay`.

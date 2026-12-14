@@ -37,11 +37,10 @@ use crate::world::view::WorldView;
 mod sys {
     pub use crate::ai::next_game::trace::ee_ai_out_of_synch_checksum;
     pub use crate::cp::player_game::{ee_cp_pl_set_active, ee_cp_pl_set_next_attack_time};
-    pub use crate::units::cu_body::game::ee_units_cu_body;
+
     pub use crate::units::player_kind::{detach_unit, unit_taken};
     pub use crate::units::u12a_small::game::ee_units_cu_tiny;
     pub use crate::units::uck_kinds::game::ee_units_uck_call;
-    pub use crate::units::unit_calls::game::ee_units_unit_call;
 }
 
 fn p(h: u64) -> *mut c_void {
@@ -103,14 +102,9 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
         crate::scenario::host::ScenarioHostTarget::Run(r) => (&mut r.ctx, Some(&mut r.state)),
     };
     use crate::units::cls_dispatch::EE_UNITS_BODY_FLIES_OVER;
-    use crate::units::cu_body::{game::set_built_with_input, EE_UNITS_CU_DO_START_ACTION};
-    use crate::units::cu_cargo::{EE_UNITS_CU_DO_ADD_GARRISON, EE_UNITS_CU_DO_ORDER_REPAIR};
-    use crate::units::cu_life::EE_UNITS_CU_DO_CLEAR_GOALS;
-    use crate::units::cu_misc::{
-        EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, EE_UNITS_CU_DO_SET_DISABLED, EE_UNITS_CU_DO_TAKE_OFF_MAP,
-    };
+    use crate::units::cu_body::game::set_built_with_input;
+
     use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-    use crate::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_SIGHT_OFF_HERE, EE_UNITS_VC_SIGHT_ON_HERE};
     use crate::units::uu_body::UnitAction;
     let replant = |unit_id| G::unit_action(UnitAction::Replant { unit_id });
     with_read(|t| {
@@ -166,18 +160,23 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                         let (c, anim, frame) = read_complex(u, |_, c, unit| {
                             (c, unit.complex.mAnimation as i64, unit.physical_model.frame as i64)
                         });
-                        sys::ee_units_cu_body(
-                            crate::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION,
-                            p(c),
+                        crate::units::cu_body::set_animation(
+                            &mut crate::units::cu_body::game::Game::default(),
+                            c,
                             anim,
                             frame,
-                            i64::from(a[1] != 0),
+                            a[1] != 0,
                         );
                     }
                     EE_SCENARIO_CU_GARRISON => {
                         let (c, population) =
                             read_complex(u, |_, c, unit| (c, unit.complex.mGarrisonPopulation as i64));
-                        sys::ee_units_cu_body(EE_UNITS_CU_DO_ADD_GARRISON, p(c), a[1] as i32 as i64, population, 0);
+                        crate::units::cu_cargo::add_garrison(
+                            &mut crate::units::cu_body::game::Game::default(),
+                            c,
+                            a[1] as i32 as i64,
+                            population,
+                        );
                     }
                     EE_SCENARIO_CU_BUILT => {
                         let c = complex_of(u);
@@ -211,11 +210,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 EE_SCENARIO_WK_SIGHT_OFF => {
-                    sys::ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, p(complex_of(a[0] as u64)), 0, 0, 0, 0);
+                    crate::units::unit_calls::game::sight_here(complex_of(a[0] as u64), false);
                     0
                 }
                 EE_SCENARIO_WK_SIGHT_ON => {
-                    sys::ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, p(a[0] as u64), 0, 0, 0, 0);
+                    crate::units::unit_calls::game::sight_here(a[0] as u64, true);
                     0
                 }
                 EE_SCENARIO_WK_AI_FIELDS => {
@@ -252,12 +251,20 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 EE_SCENARIO_WX_ORDER_REPAIR => {
                     let c = complex_of(unit(a[0]));
-                    sys::ee_units_cu_body(EE_UNITS_CU_DO_ORDER_REPAIR, p(c), unit(a[1]) as i64, 0, 0);
+                    crate::units::cu_cargo::order_repair(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        c,
+                        unit(a[1]) as u64,
+                    );
                     0
                 }
                 EE_SCENARIO_WX_START_ACTION => {
                     let c = complex_of(unit(a[0]));
-                    sys::ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(c), a[1] as i32 as i64, 0, 0);
+                    crate::units::cu_body::start_action(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        c,
+                        a[1] as i32 as i64,
+                    );
                     0
                 }
                 EE_SCENARIO_WX_ACTION_CHANGED => {
@@ -268,7 +275,10 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 EE_SCENARIO_WX_TAKE_OFF_MAP => {
-                    sys::ee_units_cu_body(EE_UNITS_CU_DO_TAKE_OFF_MAP, p(complex_of(unit(a[0]))), 0, 0, 0);
+                    crate::units::cu_misc::take_off_map(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        complex_of(unit(a[0])),
+                    );
                     0
                 }
                 x if (EE_SCENARIO_WX_AI_TOGGLE..EE_SCENARIO_WX_AI_TOGGLE + 8).contains(&x) => {
@@ -328,7 +338,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 // the effect run's texts' Change Unit statements (effect_text.rs) on the context's unit
                 EE_SCENARIO_WY_CU_START_ACTION => {
                     let c = complex_of(ctx_host.unit as u64);
-                    sys::ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(c), a[0] as i32 as i64, 0, 0);
+                    crate::units::cu_body::start_action(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        c,
+                        a[0] as i32 as i64,
+                    );
                     0
                 }
                 EE_SCENARIO_WY_CU_ACTION_CHANGED => {
@@ -339,7 +353,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 EE_SCENARIO_WY_CU_KILL => {
-                    sys::ee_units_unit_call(EE_UNITS_VC_KILL, ctx_host.unit, 0, 0, 0, 0);
+                    crate::units::unit_calls::game::kill(ctx_host.unit as usize as u64, false, false, false);
                     0
                 }
                 EE_SCENARIO_WY_CU_RESOURCE_ZERO => {
@@ -364,17 +378,30 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 EE_SCENARIO_WORLD_CLEAR_GOALS => {
                     let c = complex_of(unit(a[0]));
-                    sys::ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, p(c), a[1] as u32 as i32 as i64, 0, 0);
+                    crate::units::cu_life::clear_goals(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        c,
+                        a[1] as u32 as i32 as i64,
+                    );
                     0
                 }
                 EE_SCENARIO_WORLD_CLEAR_QUEUE => {
                     let c = complex_of(unit(a[0]));
-                    sys::ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, p(c), a[1] as u32 as i64, 0, 0);
+                    crate::units::cu_misc::clear_goal_queue(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        c,
+                        a[1] as u32 as i64,
+                    );
                     0
                 }
                 EE_SCENARIO_WORLD_SET_DISABLED => {
                     let c = complex_of(unit(a[0]));
-                    sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_DISABLED, p(c), (a[1] != 0) as i64, 0, 0);
+                    crate::units::cu_misc::set_disabled(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        c,
+                        a[1] != 0,
+                        0,
+                    );
                     0
                 }
                 EE_SCENARIO_WORLD_COMPUTER_SET_ACTIVE => {
@@ -565,13 +592,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     ctx_run.as_deref_mut().expect("effect run").mHeld as i64
                 }
                 EE_SCENARIO_WX_HELD_KILL => {
-                    sys::ee_units_unit_call(
-                        EE_UNITS_VC_KILL,
-                        ctx_run.as_deref_mut().expect("effect run").mHeld,
-                        (a[0] != 0) as i64,
-                        0,
-                        0,
-                        0,
+                    crate::units::unit_calls::game::kill(
+                        ctx_run.as_deref_mut().expect("effect run").mHeld as usize as u64,
+                        a[0] != 0,
+                        false,
+                        false,
                     );
                     0
                 }
@@ -1037,12 +1062,9 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // the town patrol: the complex unit's nearest town, its patrol group, the group's nearest unit
                 EE_SCENARIO_WX_TOWN_FIND => {
-                    let town = sys::ee_units_cu_body(
-                        crate::units::cu_world::EE_UNITS_CU_DO_FIND_NEAREST_TOWN,
-                        p(complex_of(unit(a[0]))),
-                        0,
-                        0,
-                        0,
+                    let town = crate::units::cu_world::find_nearest_town(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        complex_of(unit(a[0])),
                     );
                     ctx_run.as_deref_mut().expect("effect run").mTown =
                         core::ptr::with_exposed_provenance_mut(town as usize);
@@ -1212,18 +1234,14 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     let (c, target) = read_world(|w| (complex_in(w, u0), complex_in(w, u1)));
                     (crate::units::uu_fill::game::ee_units_lf_can_heal(c, target) != 0) as i64
                 }
-                // the gate's other parts (the class NULL for a class of another kind, as the C++ cast's)
+                // The linked parts are resolved directly from the gate unit.
                 EE_SCENARIO_WX_GATE_SECOND | EE_SCENARIO_WX_GATE_FOURTH => {
-                    let (c, class) = read_complex(unit(a[0]), |w, c, u| {
-                        let class = u.unit.mUnitClass.and_then(|cid| w.class(cid));
-                        (c, class_of_kind(class, crate::units::kinds::EE_CLASS_KIND_GATE))
-                    });
-                    let what = if op == EE_SCENARIO_WX_GATE_SECOND {
-                        crate::units::uc_rest::EE_UNITS_UC_DO_R_SECOND_PART
+                    let c = read_complex(unit(a[0]), |_, c, _| c);
+                    if op == EE_SCENARIO_WX_GATE_SECOND {
+                        crate::units::uc_rest::game::second_part(c) as i64
                     } else {
-                        crate::units::uc_rest::EE_UNITS_UC_DO_R_FOURTH_PART
-                    };
-                    crate::units::uc_rest::game::call(what, (class, 0), (c, 0, 0))
+                        crate::units::uc_rest::game::fourth_part(c) as i64
+                    }
                 }
                 // Create Units' object's unit's class
                 EE_SCENARIO_WC_OBJECT_UNIT_CLASS => {
@@ -1272,7 +1290,7 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
     use crate::scenario::lists::EE_SCENARIO_LIST_AREAS;
     use crate::scenario::objeval::*;
     use crate::scenario::placement::*;
-    use crate::units::cu_world::EE_UNITS_CU_DO_CAN_REACH_TILE;
+
     use crate::units::u12a_small::EE_UNITS_CU_T_DO_IS_IN_REACH;
     // `gWorld.GetUnit((unsigned long)(uint32_t)id)`
     let by_id = |id: i32| unit(id as u32 as i64);
@@ -1309,14 +1327,7 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
                     null_mut(),
                 )
             } else {
-                player_econ::ee_units_player_virtual(
-                    &refs,
-                    player::EE_UNITS_PLAYER_POPULATION_LIMIT,
-                    null_mut(),
-                    0,
-                    0,
-                    false,
-                )
+                i64::from(refs.population_limit(0))
             };
             value as i32 as i64
         }
@@ -1382,7 +1393,13 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
         EE_SCENARIO_READ_BLOCK_TAKES => crate::units::uu_ffi::ee_units_uu_block_takes(0, a, b, c, d, d, 0) as i64,
         EE_SCENARIO_READ_UNIT_CAN_REACH_TILE => {
             let cu = complex_of(by_id(a));
-            (cu != 0 && sys::ee_units_cu_body(EE_UNITS_CU_DO_CAN_REACH_TILE, p(cu), b as i64, c as i64, 0) != 0) as i64
+            (cu != 0
+                && crate::units::cu_world::can_reach_tile(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    cu,
+                    b as i64,
+                    c as i64,
+                )) as i64
         }
         EE_SCENARIO_READ_UNIT_IN_REACH => {
             let cu = complex_of(by_id(a));
@@ -1505,7 +1522,6 @@ pub fn capture(op: u32, object: u64) -> Option<i64> {
     use crate::units::group_obj::{
         ee_units_player_groups_len, EE_UNITS_PLAYER_GROUPS_PENDING, EE_UNITS_PLAYER_GROUPS_RUNNING,
     };
-    use crate::units::unit_calls::EE_UNITS_VC_GET_CHECKSUM;
     with_read(|t| {
         let objects = || crate::world::view::PlayerView::of(t, object).map(|pl| &pl.player().objects);
         let computer = || objects().map_or(0, |o| o.mComputerPlayer.raw() as i64);
@@ -1523,9 +1539,7 @@ pub fn capture(op: u32, object: u64) -> Option<i64> {
                 };
                 crate::units::group_host::with_lists(object, |gl| ee_units_player_groups_len(gl, list) as i64)
             }
-            EE_SCENARIO_CAP_UNIT_CHECKSUM => {
-                sys::ee_units_unit_call(EE_UNITS_VC_GET_CHECKSUM, p(object), 3, 0, 0, 0) as i32 as i64
-            }
+            EE_SCENARIO_CAP_UNIT_CHECKSUM => crate::units::unit_calls::game::checksum(object, 3) as i32 as i64,
             EE_SCENARIO_CAP_CP_SUM => sys::ee_ai_out_of_synch_checksum() as i64,
             _ => return None,
         })

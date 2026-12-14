@@ -1,4 +1,5 @@
 use super::*;
+use crate::units::cu_records::{ClassField, Link, Query, Trace};
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b, c, f), its answer from `answers` keyed by (op, a, b) (0 else);
@@ -7,27 +8,27 @@ use std::collections::BTreeMap;
 struct Mock {
     templates: Vec<usize>,
     contacts_taken: Vec<u64>,
-    log: Vec<(i32, u64, i64, i64, [f32; 4])>,
-    answers: BTreeMap<(i32, u64, i64), i64>,
-    sequences: BTreeMap<(i32, u64, i64), Vec<i64>>,
+    log: Vec<(Trace, u64, i64, i64, [f32; 4])>,
+    answers: BTreeMap<(Trace, u64, i64), i64>,
+    sequences: BTreeMap<(Trace, u64, i64), Vec<i64>>,
 }
 
 impl Mock {
-    fn answer(mut self, op: i32, a: u64, b: i64, value: i64) -> Self {
+    fn answer(mut self, op: Trace, a: u64, b: i64, value: i64) -> Self {
         self.answers.insert((op, a, b), value);
         self
     }
-    fn sequence(mut self, op: i32, a: u64, b: i64, values: &[i64]) -> Self {
+    fn sequence(mut self, op: Trace, a: u64, b: i64, values: &[i64]) -> Self {
         self.sequences.insert((op, a, b), values.to_vec());
         self
     }
-    fn count(&self, op: i32) -> usize {
+    fn count(&self, op: Trace) -> usize {
         self.log.iter().filter(|e| e.0 == op).count()
     }
-    fn asked(&self, op: i32, a: u64, b: i64) -> bool {
+    fn asked(&self, op: Trace, a: u64, b: i64) -> bool {
         self.log.iter().any(|e| e.0 == op && e.1 == a && e.2 == b)
     }
-    fn ops(&self) -> Vec<i32> {
+    fn ops(&self) -> Vec<Trace> {
         self.log.iter().map(|e| e.0).collect()
     }
 }
@@ -53,7 +54,7 @@ impl CuHost for Mock {
         Vec::new()
     }
 
-    fn cu(&mut self, op: i32, _unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
+    fn record(&mut self, op: Trace, _unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
         self.log.push((op, a, b, c, *f));
         if let Some(values) = self.sequences.get_mut(&(op, a, b)) {
             if !values.is_empty() {
@@ -69,30 +70,30 @@ const U: u64 = 1;
 #[test]
 fn the_condition_target_is_kept_while_it_attacks_in_reach() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_CU_LAST_ATTACKER, 0, 0, 20)
-        .answer(EE_UNITS_CU_ATTACK_GOAL_OF, 20, 0, 21)
-        .answer(EE_UNITS_CU_ATTACK_TARGET_IS_THIS, 21, 0, 1)
-        .answer(EE_UNITS_CU_IN_REACH_OF, 20, 0, 1);
+        .answer(Trace::Read(Query::LastAttacker), 0, 0, 20)
+        .answer(Trace::AttackGoalOf, 20, 0, 21)
+        .answer(Trace::AttackTargetIsThis, 21, 0, 1)
+        .answer(Trace::Other(EE_UNITS_CU_IN_REACH_OF), 20, 0, 1);
     assert_eq!(condition_target(&mut h, U), 20);
-    assert_eq!(h.count(EE_UNITS_CU_LINE_FROM_BLOCKED), 1);
+    assert_eq!(h.count(Trace::LineFromBlocked), 1);
     // out of reach: forgotten
     let mut h = Mock::default()
-        .sequence(EE_UNITS_CU_LAST_ATTACKER, 0, 0, &[20, 20, 0])
-        .answer(EE_UNITS_CU_ATTACK_GOAL_OF, 20, 0, 21)
-        .answer(EE_UNITS_CU_ATTACK_TARGET_IS_THIS, 21, 0, 1);
+        .sequence(Trace::Read(Query::LastAttacker), 0, 0, &[20, 20, 0])
+        .answer(Trace::AttackGoalOf, 20, 0, 21)
+        .answer(Trace::AttackTargetIsThis, 21, 0, 1);
     assert_eq!(condition_target(&mut h, U), 0);
-    assert!(h.asked(EE_UNITS_CU_DEREFERENCE, 20, 0));
-    assert_eq!(h.count(EE_UNITS_CU_CLEAR_LAST_ATTACKER), 1);
+    assert!(h.asked(Trace::Dereference, 20, 0));
+    assert_eq!(h.count(Trace::Link(Link::LastAttacker)), 1);
 }
 
 #[test]
 fn a_ground_attack_covering_the_unit_keeps_its_attacker() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_CU_LAST_ATTACKER, 0, 0, 20)
-        .answer(EE_UNITS_CU_GROUND_GOAL_OF, 20, 0, 22)
-        .answer(EE_UNITS_CU_LOCATION_X, 0, 0, bits(3.0))
-        .answer(EE_UNITS_CU_LOCATION_Y, 0, 0, bits(4.0))
-        .answer(EE_UNITS_CU_AREA_EFFECT_OF, 20, 0, bits(5.0));
+        .answer(Trace::Read(Query::LastAttacker), 0, 0, 20)
+        .answer(Trace::GroundGoalOf, 20, 0, 22)
+        .answer(Trace::LocationX, 0, 0, bits(3.0))
+        .answer(Trace::LocationY, 0, 0, bits(4.0))
+        .answer(Trace::Peer(Query::AreaEffect), 20, 0, bits(5.0));
     assert_eq!(condition_target(&mut h, U), 20);
 }
 
@@ -100,75 +101,86 @@ fn a_ground_attack_covering_the_unit_keeps_its_attacker() {
 fn replace_unit_swaps_the_cargo_and_the_part() {
     let (old, new) = (30u64, 31u64);
     let mut h = Mock::default()
-        .answer(EE_UNITS_CU_CARGO_SIZE, 0, 0, 2)
-        .answer(EE_UNITS_CU_CARGO_AT, 0, 1, old as i64)
-        .answer(EE_UNITS_CU_UNIT_CONTAINER, new, 0, 40)
-        .answer(EE_UNITS_CU_PREVIOUS_PART, 0, 0, old as i64);
+        .answer(Trace::Read(Query::CargoCount), 0, 0, 2)
+        .answer(Trace::Read(Query::Cargo(0)), 0, 1, old as i64)
+        .answer(Trace::Peer(Query::Container), new, 0, 40)
+        .answer(Trace::Read(Query::PreviousPart), 0, 0, old as i64);
     replace_unit(&mut h, U, old, new);
-    assert!(h.asked(EE_UNITS_CU_CARGO_DEREFERENCE_AT, 0, 1));
-    assert!(h.asked(EE_UNITS_CU_CARGO_SET_AT, new, 1));
-    assert!(h.asked(EE_UNITS_CU_DEREFERENCE, 40, 0));
-    assert_eq!(h.count(EE_UNITS_CU_REFERENCE_THIS), 1);
-    assert!(h.asked(EE_UNITS_CU_LINK_PART_TO, new, 0));
-    assert_eq!(h.count(EE_UNITS_CU_DEACTIVATE_THIS), 1);
+    assert!(h.asked(Trace::Other(EE_UNITS_CU_CARGO_DEREFERENCE_AT), 0, 1));
+    assert!(h.asked(Trace::Link(Link::CargoAt(0)), new, 1));
+    assert!(h.asked(Trace::Dereference, 40, 0));
+    assert_eq!(h.count(Trace::ReferenceUnit), 1);
+    assert!(h.asked(Trace::Other(EE_UNITS_CU_LINK_PART_TO), new, 0));
+    assert_eq!(h.count(Trace::DeactivateThis), 1);
 }
 
 #[test]
 fn replace_units_skips_empty_swaps_and_stops_if_a_goal_changes() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_CU_GOAL_QUEUE_COUNT, 0, 0, 1)
-        .answer(EE_UNITS_CU_QUEUE_GOAL_COUNT, 0, 0, 1)
-        .answer(EE_UNITS_CU_QUEUE_GOAL_AT, 0, 0, 42)
-        .sequence(EE_UNITS_CU_GOAL_CHANGED, 42, 0, &[0, 1]);
+        .answer(Trace::Other(EE_UNITS_CU_GOAL_QUEUE_COUNT), 0, 0, 1)
+        .answer(Trace::Other(EE_UNITS_CU_QUEUE_GOAL_COUNT), 0, 0, 1)
+        .answer(Trace::Other(EE_UNITS_CU_QUEUE_GOAL_AT), 0, 0, 42)
+        .sequence(Trace::Other(EE_UNITS_CU_GOAL_CHANGED), 42, 0, &[0, 1]);
     replace_units(&mut h, U, &[]);
     assert!(h.log.is_empty());
     let pairs = [(0, 10), (u64::MAX, 20), (30, 40)];
     replace_units(&mut h, U, &pairs);
-    let replaced: Vec<_> =
-        h.log.iter().filter(|e| e.0 == EE_UNITS_CU_GOAL_REPLACE).map(|e| (e.2 as u64, e.3 as u64)).collect();
+    let replaced: Vec<_> = h
+        .log
+        .iter()
+        .filter(|e| e.0 == Trace::Other(EE_UNITS_CU_GOAL_REPLACE))
+        .map(|e| (e.2 as u64, e.3 as u64))
+        .collect();
     assert_eq!(replaced, pairs[..2]);
 }
 
 #[test]
 fn replace_units_renames_the_build_targets_once_using_the_first_match() {
     let mut h = Mock::default()
-        .sequence(EE_UNITS_CU_BUILD_TARGET_COUNT, 0, 0, &[2, 1, 0])
-        .sequence(EE_UNITS_CU_CITIZEN_FRONT, 0, 0, &[60, 61])
-        .answer(EE_UNITS_CU_UNIT_VALID, 60, 0, 1)
-        .answer(EE_UNITS_CU_UNIT_VALID, 61, 0, 1);
+        .sequence(Trace::Read(Query::TargetCount), 0, 0, &[2, 1, 0])
+        .sequence(Trace::Read(Query::BuildTarget(0)), 0, 0, &[60, 61])
+        .answer(Trace::Peer(Query::Valid), 60, 0, 1)
+        .answer(Trace::Peer(Query::Valid), 61, 0, 1);
     replace_units(&mut h, U, &[(60, 70), (60, 71), (70, 72)]);
-    let added: Vec<u64> = h.log.iter().filter(|e| e.0 == EE_UNITS_CU_ADD_BUILD_TARGET_UNIT).map(|e| e.1).collect();
+    let added: Vec<u64> =
+        h.log.iter().filter(|e| e.0 == Trace::Other(EE_UNITS_CU_ADD_BUILD_TARGET_UNIT)).map(|e| e.1).collect();
     assert_eq!(added, [70, 61]);
 }
 
 #[test]
 fn the_sight_moves_or_is_added_and_removed() {
-    let mut h = Mock::default().answer(EE_UNITS_CU_SIGHT_READY, 0, 0, 1).answer(EE_UNITS_CU_HIT_POINTS, 0, 0, 5);
+    let mut h = Mock::default().answer(Trace::SightReady, 0, 0, 1).answer(Trace::Read(Query::HitPoints), 0, 0, 5);
     sight_moved(&mut h, U, 2, 3, 4, 5);
-    let m = h.log.iter().find(|e| e.0 == EE_UNITS_CU_MOVE_SIGHT_CIRCLE).unwrap();
+    let m = h.log.iter().find(|e| e.0 == Trace::Other(EE_UNITS_CU_MOVE_SIGHT_CIRCLE)).unwrap();
     assert_eq!(m.4, [2.5, 3.5, 4.5, 5.5]);
-    let mut h = Mock::default().answer(EE_UNITS_CU_SIGHT_READY, 0, 0, 1);
+    let mut h = Mock::default().answer(Trace::SightReady, 0, 0, 1);
     sight_moved(&mut h, U, OFF_MAP, OFF_MAP, 4, 5);
-    assert_eq!(h.ops(), [EE_UNITS_CU_TILE_SIZE, EE_UNITS_CU_SIGHT_READY, EE_UNITS_CU_SIGHT_ON]);
+    assert_eq!(
+        h.ops(),
+        [Trace::Read(Query::Class(ClassField::TileSize)), Trace::SightReady, Trace::Other(EE_UNITS_CU_SIGHT_ON)]
+    );
     // a dead unit: on at the new tile, off at the old
-    let mut h = Mock::default().answer(EE_UNITS_CU_SIGHT_READY, 0, 0, 1);
+    let mut h = Mock::default().answer(Trace::SightReady, 0, 0, 1);
     sight_moved(&mut h, U, 2, 3, 4, 5);
-    assert_eq!(&h.ops()[2..], [EE_UNITS_CU_HIT_POINTS, EE_UNITS_CU_SIGHT_ON, EE_UNITS_CU_SIGHT_OFF]);
+    assert_eq!(
+        &h.ops()[2..],
+        [Trace::Read(Query::HitPoints), Trace::Other(EE_UNITS_CU_SIGHT_ON), Trace::Other(EE_UNITS_CU_SIGHT_OFF)]
+    );
 }
 
 #[test]
 fn a_closed_gate_lets_only_friends_and_trojans_pass() {
     let gate = || {
         Mock::default()
-            .answer(EE_UNITS_CU_CATEGORY, 0, 0, CATEGORY_GATE)
-            .answer(EE_UNITS_CU_HIT_POINTS, 0, 0, 10)
-            .answer(EE_UNITS_CU_HAS_COMMAND, 0, 0, 1)
-            .answer(EE_UNITS_CU_COMMAND_KIND, 0, 0, ACTION_CLOSED)
+            .answer(Trace::Read(Query::Class(ClassField::Category)), 0, 0, CATEGORY_GATE)
+            .answer(Trace::Read(Query::HitPoints), 0, 0, 10)
+            .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
+            .answer(Trace::Other(EE_UNITS_CU_COMMAND_KIND), 0, 0, ACTION_CLOSED)
     };
     assert!(is_passable_by(&mut gate(), U, 5));
-    assert!(!is_passable_by(&mut gate().answer(EE_UNITS_CU_HOSTILE, 5, 0, 1), U, 5));
-    let mut h = gate().answer(EE_UNITS_CU_HOSTILE, 5, 0, 1).answer(
-        EE_UNITS_CU_UNIT_UNIT_TYPE,
+    assert!(!is_passable_by(&mut gate().answer(Trace::Read(Query::Hostile(0)), 5, 0, 1), U, 5));
+    let mut h = gate().answer(Trace::Read(Query::Hostile(0)), 5, 0, 1).answer(
+        Trace::Peer(Query::Class(ClassField::UnitType)),
         5,
         0,
         UNIT_TYPE_X04_TROJAN_HORSE,
@@ -176,21 +188,26 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
     assert!(is_passable_by(&mut h, U, 5));
     assert!(!is_passable_by(&mut gate(), U, 0));
     // a tile blocker that stands
-    let mut h = Mock::default().answer(EE_UNITS_CU_BLOCKS_TILE, 0, 0, 1).answer(EE_UNITS_CU_HIT_POINTS, 0, 0, 1);
+    let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::BlocksTile)), 0, 0, 1).answer(
+        Trace::Read(Query::HitPoints),
+        0,
+        0,
+        1,
+    );
     assert!(!is_passable_by(&mut h, U, 5));
 }
 
 #[test]
 fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
-    let mut h = Mock::default().answer(EE_UNITS_CU_STATS_RANGE, 0, 0, bits(3.0)).answer(
-        EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE,
+    let mut h = Mock::default().answer(Trace::Read(Query::Range), 0, 0, bits(3.0)).answer(
+        Trace::Other(EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE),
         0,
         4,
         bits(9.0),
     );
     assert!(can_reach_tile(&mut h, U, 4, 4));
-    let mut h = Mock::default().answer(EE_UNITS_CU_STATS_RANGE, 0, 0, bits(3.0)).answer(
-        EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE,
+    let mut h = Mock::default().answer(Trace::Read(Query::Range), 0, 0, bits(3.0)).answer(
+        Trace::Other(EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE),
         0,
         4,
         bits(9.5),
@@ -198,41 +215,43 @@ fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
     assert!(!can_reach_tile(&mut h, U, 4, 4));
     // a ballistic unit needs its pitch
     let mut h = Mock::default()
-        .answer(EE_UNITS_CU_PROJECTILE_CLASS, 0, 0, 80)
-        .answer(EE_UNITS_CU_CLASS_CATEGORY_OF, 80, 0, CATEGORY_BOMB)
-        .answer(EE_UNITS_CU_BALLISTIC_PITCH, 0, 0, 1);
+        .answer(Trace::Other(EE_UNITS_CU_PROJECTILE_CLASS), 0, 0, 80)
+        .answer(Trace::Read(Query::SelectedClass(0, ClassField::Category)), 80, 0, CATEGORY_BOMB)
+        .answer(Trace::BallisticPitch, 0, 0, 1);
     assert!(can_reach_tile(&mut h, U, 4, 4));
-    assert!(h.log.iter().any(|e| e.0 == EE_UNITS_CU_LINE_BLOCKED && e.1 != 0 && e.2 == 4));
+    assert!(h.log.iter().any(|e| e.0 == Trace::LineBlocked && e.1 != 0 && e.2 == 4));
 }
 
 #[test]
 fn an_air_unit_is_on_another_continent_when_it_cannot_get_there() {
-    let mut h = Mock::default().answer(EE_UNITS_CU_CLASS_DOMAINS, 0, 0, MOVEMENT_AIR);
+    let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 0, MOVEMENT_AIR);
     assert!(is_on_other_continent(&mut h, U, 1, 2));
-    let mut h = Mock::default()
-        .answer(EE_UNITS_CU_IS_SPACE_MAP, 0, 0, 1)
-        .answer(EE_UNITS_CU_CONTINENT_NON_SPACE, 0, 0, 3)
-        .answer(EE_UNITS_CU_TILE_CONTINENT_NON_SPACE, 0, 1, 4);
+    let mut h = Mock::default().answer(Trace::IsSpaceMap, 0, 0, 1).answer(Trace::ContinentNonSpace, 0, 0, 3).answer(
+        Trace::Other(EE_UNITS_CU_TILE_CONTINENT_NON_SPACE),
+        0,
+        1,
+        4,
+    );
     assert!(is_on_other_continent(&mut h, U, 1, 2));
 }
 
 #[test]
 fn a_large_unit_looks_for_a_tile_of_its_kind() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_CU_UNIT_TILE_SIZE, U, 0, 2)
-        .answer(EE_UNITS_CU_UNIT_TILE, U, 0, 10)
-        .answer(EE_UNITS_CU_UNIT_TILE, U, 1, 10)
-        .answer(EE_UNITS_CU_GET_TILE_X, 0, 0, 10)
-        .answer(EE_UNITS_CU_TILE_Y, 0, 0, 10)
-        .answer(EE_UNITS_CU_MAP_SIZE, 0, 0, 100)
-        .answer(EE_UNITS_CU_MAP_SIZE, 0, 1, 100)
-        .answer(EE_UNITS_CU_CONTINENT_ID, 0, 10, 7)
-        .answer(EE_UNITS_CU_CONTINENT_BY_ID, 0, 7, 90)
-        .answer(EE_UNITS_CU_CONTINENT_CATEGORY, 90, 0, 1);
+        .answer(Trace::Peer(Query::Class(ClassField::TileSize)), U, 0, 2)
+        .answer(Trace::Peer(Query::TileX), U, 0, 10)
+        .answer(Trace::Peer(Query::TileY), U, 0, 10)
+        .answer(Trace::Read(Query::TileX), 0, 0, 10)
+        .answer(Trace::Read(Query::TileY), 0, 0, 10)
+        .answer(Trace::MapSize, 0, 0, 100)
+        .answer(Trace::MapSize, 0, 1, 100)
+        .answer(Trace::Other(EE_UNITS_CU_CONTINENT_ID), 0, 10, 7)
+        .answer(Trace::ContinentById, 0, 7, 90)
+        .answer(Trace::ContinentCategory, 90, 0, 1);
     // the first tile of x 10 (y from 9) on a land continent
     assert_eq!(find_area_tile(&mut h, U, true, 1), (10, 9));
     // a one-tile unit keeps its tile
-    let mut h = Mock::default().answer(EE_UNITS_CU_UNIT_TILE, U, 0, 3).answer(EE_UNITS_CU_UNIT_TILE, U, 1, 4);
+    let mut h = Mock::default().answer(Trace::Peer(Query::TileX), U, 0, 3).answer(Trace::Peer(Query::TileY), U, 0, 4);
     assert_eq!(find_area_tile(&mut h, U, true, 1), (3, 4));
 }
 
@@ -250,12 +269,13 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
         t
     };
     let towns = [town(1), town(9), town(15)];
-    let mut h = Mock::default().answer(EE_UNITS_CU_NUM_TOWNS, 0, 0, 3).answer(EE_UNITS_CU_TILE_Y, 0, 0, 2);
+    let mut h =
+        Mock::default().answer(Trace::Read(Query::TownCount), 0, 0, 3).answer(Trace::Read(Query::TileY), 0, 0, 2);
     for (i, t) in towns.iter().enumerate() {
-        h = h.answer(EE_UNITS_CU_TOWN_AT, 0, i as i64, *t as i64);
+        h = h.answer(Trace::Read(Query::TownAt(0)), 0, i as i64, *t as i64);
     }
     for (x, expected) in [(8, 1), (11, 1), (7, 0), (17, 2)] {
-        h = h.answer(EE_UNITS_CU_GET_TILE_X, 0, 0, x);
+        h = h.answer(Trace::Read(Query::TileX), 0, 0, x);
         assert_eq!(find_nearest_town(&mut h, U), towns[expected]);
         assert_eq!(find_nearest_town_with_capture(&mut h, U, GameHost::for_sweep().town_capture), towns[expected]);
     }
@@ -267,54 +287,54 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
 #[test]
 fn a_move_refreshes_the_contacts_and_the_swim_animation() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_CU_UM_FLOOR, 0, bits(3.5), 3)
-        .answer(EE_UNITS_CU_IS_COLLIDABLE, 0, 0, 1)
-        .answer(EE_UNITS_CU_HAS_SWIM_ANIMATION, 0, 0, 1)
-        .answer(EE_UNITS_CU_ANIMATION, 0, 0, ANIMATION_WALK);
+        .answer(Trace::FloorCoordinate, 0, bits(3.5), 3)
+        .answer(Trace::Read(Query::Collidable), 0, 0, 1)
+        .answer(Trace::Other(EE_UNITS_CU_HAS_SWIM_ANIMATION), 0, 0, 1)
+        .answer(Trace::Read(Query::Animation), 0, 0, ANIMATION_WALK);
     move_to_location(&mut h, U, 3.5, 0.0, true);
-    assert!(h.asked(EE_UNITS_CU_MOVE_TO_UPDATE, 1, 3));
+    assert!(h.asked(Trace::Other(EE_UNITS_CU_MOVE_TO_UPDATE), 1, 3));
     assert_eq!(h.contacts_taken, [U]);
-    assert!(h.asked(EE_UNITS_CU_SET_ANIMATION_STATE, 0, ANIMATION_SWIM));
+    assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_ANIMATION_STATE), 0, ANIMATION_SWIM));
 }
 
 #[test]
 fn growth_scales_the_model_and_keeps_a_minimum_radius() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_CU_STATS_SCALE, 0, 0, bits(2.0))
-        .answer(EE_UNITS_CU_INNER_SPHERE, 0, 0, bits(0.5))
-        .answer(EE_UNITS_CU_GROWTH, 0, 0, bits(0.05))
-        .answer(EE_UNITS_CU_COLLISION_RADIUS, 0, 0, bits(0.025));
+        .answer(Trace::Read(Query::Scale), 0, 0, bits(2.0))
+        .answer(Trace::Read(Query::Class(ClassField::InnerSphere)), 0, 0, bits(0.5))
+        .answer(Trace::Read(Query::Growth), 0, 0, bits(0.05))
+        .answer(Trace::Read(Query::Radius), 0, 0, bits(0.025));
     set_growth(&mut h, U, 0.05);
-    assert!(h.asked(EE_UNITS_CU_PM_SET_SCALE, 0, bits(2.0 * 0.05)));
-    assert!(h.asked(EE_UNITS_CU_SET_COLLISION_RADIUS, 0, bits(0.5 * 0.05)));
-    assert!(h.asked(EE_UNITS_CU_SET_COLLISION_RADIUS, 0, bits(0.05)));
-    let mut h = Mock::default().answer(EE_UNITS_CU_GROWTH, 0, 0, bits(1.0));
+    assert!(h.asked(Trace::Other(EE_UNITS_CU_PM_SET_SCALE), 0, bits(2.0 * 0.05)));
+    assert!(h.asked(Trace::SetCollisionRadius, 0, bits(0.5 * 0.05)));
+    assert!(h.asked(Trace::SetCollisionRadius, 0, bits(0.05)));
+    let mut h = Mock::default().answer(Trace::Read(Query::Growth), 0, 0, bits(1.0));
     set_growth(&mut h, U, 1.0);
-    assert_eq!(h.count(EE_UNITS_CU_SET_GROWTH), 0);
+    assert_eq!(h.count(Trace::SetGrowth), 0);
 }
 
 #[test]
 fn the_squadron_goals_are_cloned_past_the_first() {
-    let mut h = Mock::default().answer(EE_UNITS_CU_GOAL_CLONE, 9, 0, 10).answer(EE_UNITS_CU_QUEUED_GOAL, 0, 2, 1);
+    let mut h = Mock::default().answer(Trace::GoalClone, 9, 0, 10).answer(Trace::QueuedGoal, 0, 2, 1);
     queue_squadron_goals(&mut h, U, 9, false);
-    assert!(h.asked(EE_UNITS_CU_SET_GOAL, 9, 0));
-    assert!(h.asked(EE_UNITS_CU_QUEUE_GOAL, 10, 2));
-    assert_eq!(h.count(EE_UNITS_CU_GOAL_CLONE), 2);
-    let mut h = Mock::default().answer(EE_UNITS_CU_HAS_PARATROOPERS, 0, 0, 1);
+    assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_GOAL), 9, 0));
+    assert!(h.asked(Trace::Other(EE_UNITS_CU_QUEUE_GOAL), 10, 2));
+    assert_eq!(h.count(Trace::GoalClone), 2);
+    let mut h = Mock::default().answer(Trace::HasParatroopers, 0, 0, 1);
     set_squadron_goals(&mut h, U, 9, true);
-    assert_eq!(h.count(EE_UNITS_CU_CLEAR_GOAL_QUEUE), 4);
-    assert_eq!(h.count(EE_UNITS_CU_GOAL_CLONE), 4);
+    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_CLEAR_GOAL_QUEUE)), 4);
+    assert_eq!(h.count(Trace::GoalClone), 4);
 }
 
 #[test]
 fn the_area_effects_use_the_largest_radius() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_CU_AREA_EFFECTS_SIZE, 0, 0, 2)
-        .answer(EE_UNITS_CU_IS_BUILT, 0, 0, 1)
-        .answer(EE_UNITS_CU_PLAYER_ID, 0, 0, 3)
-        .sequence(EE_UNITS_CU_AREA_EFFECT_COUNT, 0, 0, &[2, 2, 2])
-        .answer(EE_UNITS_CU_AREA_EFFECT_RADIUS, 0, 0, bits(4.0))
-        .answer(EE_UNITS_CU_AREA_EFFECT_RADIUS, 0, 1, bits(6.0));
+        .answer(Trace::Other(EE_UNITS_CU_AREA_EFFECTS_SIZE), 0, 0, 2)
+        .answer(Trace::Read(Query::Built), 0, 0, 1)
+        .answer(Trace::Read(Query::PlayerId), 0, 0, 3)
+        .sequence(Trace::Other(EE_UNITS_CU_AREA_EFFECT_COUNT), 0, 0, &[2, 2, 2])
+        .answer(Trace::Other(EE_UNITS_CU_AREA_EFFECT_RADIUS), 0, 0, bits(4.0))
+        .answer(Trace::Other(EE_UNITS_CU_AREA_EFFECT_RADIUS), 0, 1, bits(6.0));
     assert_eq!(
         collection(&mut h, U),
         Some(area_collect::Collection {
@@ -329,61 +349,62 @@ fn the_area_effects_use_the_largest_radius() {
 #[test]
 fn the_build_queue_pops_past_invalid_units() {
     let mut h = Mock::default()
-        .sequence(EE_UNITS_CU_BUILD_TARGET_COUNT, 0, 0, &[2, 1])
-        .sequence(EE_UNITS_CU_CITIZEN_FRONT, 0, 0, &[60, 61])
-        .answer(EE_UNITS_CU_UNIT_VALID, 61, 0, 1);
+        .sequence(Trace::Read(Query::TargetCount), 0, 0, &[2, 1])
+        .sequence(Trace::Read(Query::BuildTarget(0)), 0, 0, &[60, 61])
+        .answer(Trace::Peer(Query::Valid), 61, 0, 1);
     assert_eq!(pop_build_target(&mut h, U), 61);
-    assert_eq!(h.count(EE_UNITS_CU_DEREFERENCE), 2);
+    assert_eq!(h.count(Trace::Dereference), 2);
 }
 
 #[test]
 fn fanaticism_costs_hit_points_but_leaves_one() {
     let mut h =
-        Mock::default().answer(EE_UNITS_CU_FANATICISM_COST, 0, 0, bits(0.99)).answer(EE_UNITS_CU_HIT_POINTS, 0, 0, 50);
+        Mock::default().answer(Trace::FanaticismCost, 0, 0, bits(0.99)).answer(Trace::Read(Query::HitPoints), 0, 0, 50);
     go_fanatic(&mut h, U);
-    assert!(h.asked(EE_UNITS_CU_SET_HIT_POINTS, 0, 1));
+    assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_HIT_POINTS), 0, 1));
     let mut h =
-        Mock::default().answer(EE_UNITS_CU_FANATICISM_COST, 0, 0, bits(0.5)).answer(EE_UNITS_CU_HIT_POINTS, 0, 0, 50);
+        Mock::default().answer(Trace::FanaticismCost, 0, 0, bits(0.5)).answer(Trace::Read(Query::HitPoints), 0, 0, 50);
     go_fanatic(&mut h, U);
-    assert!(h.asked(EE_UNITS_CU_SET_HIT_POINTS, 0, 25));
-    assert!(h.asked(EE_UNITS_CU_SET_TINTED, 0, 1));
+    assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_HIT_POINTS), 0, 25));
+    assert!(h.asked(Trace::SetTinted, 0, 1));
 }
 
 #[test]
 fn links_move_their_references() {
-    let mut h = Mock::default().answer(EE_UNITS_CU_BLOCKING_UNIT, 0, 0, 5);
-    set_link(&mut h, U, 6, EE_UNITS_CU_BLOCKING_UNIT, EE_UNITS_CU_SET_BLOCKING_FIELD);
+    let mut h = Mock::default().answer(Trace::Read(Query::Blocking), 0, 0, 5);
+    set_link(&mut h, U, 6, Query::Blocking, Link::BlockingUnit);
     assert_eq!(
         h.ops(),
         [
-            EE_UNITS_CU_BLOCKING_UNIT,
-            EE_UNITS_CU_DEREFERENCE,
-            EE_UNITS_CU_SET_BLOCKING_FIELD,
-            EE_UNITS_CU_SET_BLOCKING_FIELD,
-            EE_UNITS_CU_REFERENCE
+            Trace::Read(Query::Blocking),
+            Trace::Dereference,
+            Trace::Link(Link::BlockingUnit),
+            Trace::Link(Link::BlockingUnit),
+            Trace::Other(EE_UNITS_CU_REFERENCE)
         ]
     );
-    let mut h = Mock::default().answer(EE_UNITS_CU_HOLDER, 0, 0, 6);
+    let mut h = Mock::default().answer(Trace::Read(Query::Holder), 0, 0, 6);
     set_holder(&mut h, U, 6);
     assert_eq!(h.log.len(), 1);
-    let mut h = Mock::default().answer(EE_UNITS_CU_HELD_FIND, 7, 0, 2);
+    let mut h = Mock::default().answer(Trace::Read(Query::FindHeld(0)), 7, 0, 2);
     assert!(release_held(&mut h, U, 7));
-    assert!(h.asked(EE_UNITS_CU_HELD_ERASE, 0, 2));
+    assert!(h.asked(Trace::SetRemoveHeld, 0, 2));
 }
 
 #[test]
 fn the_reload_range_is_read_once() {
-    let mut range = None;
+    let mut world = crate::World::new();
+    assert_eq!(world.reload_range, None);
     let mut h = Mock::default()
-        .answer(EE_UNITS_CU_RELOAD_RANGE, 0, 0, bits(0.5))
-        .answer(EE_UNITS_CU_RELOAD_RANGE, 0, 1, bits(1.5))
-        .answer(EE_UNITS_CU_RANDOM_BETWEEN, 0, bits(0.5), bits(2.0))
-        .answer(EE_UNITS_CU_FLOAT_TO_LONG, 0, bits(2.0 * 100.0), 200);
-    set_random_reload_timer(&mut h, U, 100, &mut range);
-    set_random_reload_timer(&mut h, U, 100, &mut range);
-    assert_eq!(h.count(EE_UNITS_CU_RELOAD_RANGE), 2);
-    assert_eq!(h.count(EE_UNITS_CU_SET_RELOAD_TIMER), 2);
-    assert!(h.asked(EE_UNITS_CU_SET_RELOAD_TIMER, 0, 200));
+        .answer(Trace::ReloadRange, 0, 0, bits(0.5))
+        .answer(Trace::ReloadRange, 0, 1, bits(1.5))
+        .answer(Trace::Other(EE_UNITS_CU_RANDOM_BETWEEN), 0, bits(0.5), bits(2.0))
+        .answer(Trace::FloatToLong, 0, bits(2.0 * 100.0), 200);
+    set_random_reload_timer(&mut h, U, 100, &mut world.reload_range);
+    set_random_reload_timer(&mut h, U, 100, &mut world.reload_range);
+    assert_eq!(h.count(Trace::ReloadRange), 2);
+    assert_eq!(h.count(Trace::SetReloadTimer), 2);
+    assert!(h.asked(Trace::SetReloadTimer, 0, 200));
 }
 
 #[test]
@@ -408,12 +429,10 @@ fn clearing_contacts_survives_recursive_releases_on_both_sides() {
             self.units.get_mut(&unit).unwrap().take_contacts()
         }
 
-        fn cu(&mut self, op: i32, unit: u64, other: u64, _: i64, _: i64, _: &mut [f32; 4]) -> i64 {
+        fn record(&mut self, op: Trace, unit: u64, other: u64, _: i64, _: i64, _: &mut [f32; 4]) -> i64 {
             match op {
-                EE_UNITS_CU_CONTACTS_REMOVE => {
-                    return i64::from(self.units.get_mut(&unit).unwrap().remove_contact(other))
-                }
-                EE_UNITS_CU_DEREFERENCE => {
+                Trace::SetRemoveContact => return i64::from(self.units.get_mut(&unit).unwrap().remove_contact(other)),
+                Trace::Dereference => {
                     self.released.push((unit, other));
                     if self.released.len() == 1 {
                         // The reciprocal release re-enters this unit and then clears a pending peer.
@@ -422,7 +441,7 @@ fn clearing_contacts_survives_recursive_releases_on_both_sides() {
                         self.units.get_mut(&U).unwrap().add_contact_head(4);
                     }
                 }
-                _ => panic!("unexpected contact operation {op}"),
+                _ => panic!("unexpected contact operation {op:?}"),
             }
             0
         }

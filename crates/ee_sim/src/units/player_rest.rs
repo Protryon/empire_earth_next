@@ -778,10 +778,10 @@ pub mod game {
             crate::units::goals::unit_queues(unit).len() as u32
         }
         fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
-            crate::units::cu_body::game::run_body(
-                crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE,
+            crate::units::cu_misc::clear_goal_queue(
+                &mut crate::units::cu_body::game::Game::default(),
                 unit,
-                (i64::from(queue), 0, 0),
+                i64::from(queue),
             );
         }
         fn next_unit(&mut self, player: u64, previous: u64) -> u64 {
@@ -789,7 +789,7 @@ pub mod game {
         }
         fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
             use crate::units::unit_calls as vc;
-            vc::game::call(vc::EE_UNITS_VC_FINISH_LOAD, unit, [major as i64, minor as i64, 0, 0]);
+            vc::game::finish_load(unit, major, minor);
         }
         fn class_count(&mut self) -> usize {
             crate::units::player_upgrades::class_slot(0, 0).count
@@ -917,11 +917,7 @@ pub mod game {
             crate::units::waypoints::ee_units_waypoints_drop(unit);
         }
         fn start_idle(&mut self, unit: u64) {
-            crate::units::cu_body::game::run_body(
-                crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
-                unit,
-                (5000, 0, 0),
-            );
+            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, 5000);
         }
         fn action_changed(&mut self, unit: u64) {
             use crate::units::uck_kinds as uc;
@@ -954,7 +950,7 @@ pub mod game {
         }
         fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
             use crate::units::unit_calls as vc;
-            vc::game::call(vc::EE_UNITS_VC_KILL, unit, [i64::from(killed), 0, 0, 0]);
+            vc::game::kill(unit, killed, false, false);
         }
         fn upgrade_count(&mut self, player: u64) -> usize {
             crate::units::player_upgrades::slots(player)

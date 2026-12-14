@@ -1,6 +1,5 @@
 //! The computer player's block of a saved game (`EEComputerPlayer::Load` 0x2fd50 and `Save` 0x3d677) as one
-//! sequence each over the record ([`EeCpFields`]) and a host ([`EeUnitsPlayerSaveFn`]): the file's primitives
-//! (`EESavePrimitive`'s operations, passed through) and the class's C++ parts by operation (the combat manager's and
+//! sequence each over the record ([`EeCpFields`]) and its stream ([`SaveFile`]), including
 //! the placement's blocks, the resource centres, the favourite types' history).
 //!
 //! Load and Save share their field order: the `seg_*` lists below are used by both. Between them sit the parts the

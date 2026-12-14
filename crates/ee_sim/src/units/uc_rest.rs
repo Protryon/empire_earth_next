@@ -77,26 +77,14 @@ pub const EE_UNITS_UC_R_RTS_TILE_OF: i32 = 3136;
 pub const EE_UNITS_UC_R_RTS_TILE_ADD: i32 = 3137;
 /// RTS tile `a`'s `RemoveUnit(unit b)`
 pub const EE_UNITS_UC_R_RTS_TILE_REMOVE: i32 = 3138;
-/// class `a`'s `Reference()`
-pub const EE_UNITS_UC_R_CLASS_REFERENCE: i32 = 3139;
 /// class `a`'s `Dereference()`
 pub const EE_UNITS_UC_R_CLASS_DEREFERENCE: i32 = 3140;
 /// `gUnitClassTable[b]`
 pub const EE_UNITS_UC_R_TABLE_GET: i32 = 3141;
 /// `gUnitClassTable[b] = class a`
 pub const EE_UNITS_UC_R_TABLE_SET: i32 = 3142;
-/// `EEUnitClass::sUnitTypes.push_back(b)`
-pub const EE_UNITS_UC_R_TYPES_PUSH: i32 = 3143;
 /// `EEUnitClassCount()`
 pub const EE_UNITS_UC_R_CLASS_COUNT: i32 = 3144;
-
-/// `sUnitTypes.push_back(unit_type)`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn unit_types_push(unit_type: u32) {
-    crate::world::game_hooks::with_world_mut(|w| {
-        w.unit_classes_mut().push_sorted_type(crate::ids::ClassId::new(unit_type as u16));
-    });
-}
 
 /// `std::sort(sUnitTypes, EEUnitClassNameLess())`: MSVC's sort over each class's localized name in byte order.
 #[cfg_attr(test, allow(dead_code))]
@@ -155,49 +143,12 @@ pub const EE_UNITS_UC_R_FACES_POINT: i32 = 3165;
 pub const EE_UNITS_UC_R_VEC_TILES_SIZE: i32 = 3166;
 /// tile vector `a`'s `clear()`
 pub const EE_UNITS_UC_R_VEC_TILES_CLEAR: i32 = 3167;
-// (the buildings' host, EEUnitClassBuildings.cpp: 3180..3199)
-/// the original's `ESVerify` of the volcano class
-pub const EE_UNITS_UCB_R_VOLCANO_VERIFY: i32 = 3181;
-/// `unit->SetGoal(EEUGRust::NewAttackGround(f[0..3], false), 0, 0)`
-pub const EE_UNITS_UCB_R_ATTACK_GROUND: i32 = 3183;
 
-// ---- the bodies (`ee_units_uc_rest`'s `what`)
-pub const EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_PATH: i32 = 3200;
-pub const EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_CREATED: i32 = 3201;
-pub const EE_UNITS_UC_DO_R_ELEVATION_FACTOR: i32 = 3203;
-pub const EE_UNITS_UC_DO_R_UPDATE_ORBITALS: i32 = 3204;
-pub const EE_UNITS_UC_DO_R_BASE_ADD_TO_TILE: i32 = 3207;
-pub const EE_UNITS_UC_DO_R_BASE_REMOVE_FROM_TILE: i32 = 3208;
-pub const EE_UNITS_UC_DO_R_REGISTER_CLASS: i32 = 3209;
-pub const EE_UNITS_UC_DO_R_RELEASE_CLASS: i32 = 3210;
-pub const EE_UNITS_UC_DO_R_RELEASE_CLASSES: i32 = 3211;
-pub const EE_UNITS_UC_DO_R_UNIT_REMOVED: i32 = 3212;
-pub const EE_UNITS_UC_DO_R_INVERSE_MAX_VELOCITY: i32 = 3213;
-pub const EE_UNITS_UC_DO_R_SET_CAMOUFLAGED: i32 = 3214;
-pub const EE_UNITS_UC_DO_R_ERUPT_VOLCANO: i32 = 3215;
-pub const EE_UNITS_UC_DO_R_LAST_LINKED: i32 = 3216;
-pub const EE_UNITS_UC_DO_R_FOURTH_PART: i32 = 3217;
-pub const EE_UNITS_UC_DO_R_SECOND_PART: i32 = 3218;
-pub const EE_UNITS_UC_DO_R_FIRST_PART: i32 = 3219;
-pub const EE_UNITS_UC_DO_R_FIND_TARGET_NEAR: i32 = 3220;
-pub const EE_UNITS_UC_DO_R_CONTAINER_CONTINENT: i32 = 3221;
-pub const EE_UNITS_UC_DO_R_DISTANCE_3D: i32 = 3222;
-pub const EE_UNITS_UC_DO_R_TILE_FREE: i32 = 3223;
-pub const EE_UNITS_UC_DO_R_FACES_TARGET: i32 = 3224;
-pub const EE_UNITS_UC_DO_R_BASE_SURROUNDING: i32 = 3225;
-pub const EE_UNITS_UC_DO_R_UPGRADE_INIT: i32 = 3226;
-
-// ---- the sound bodies (`ee_units_uc_rest_sound`'s `what`)
-pub const EE_UNITS_UC_SOUND_BASE: i32 = 3240;
-pub const EE_UNITS_UC_SOUND_LAND_PRIEST: i32 = 3241;
-pub const EE_UNITS_UC_SOUND_HELICOPTER_PRIEST: i32 = 3242;
-pub const EE_UNITS_UC_SOUND_SPACESHIP: i32 = 3243;
-
-const GOAL_ATTACK_UNIT: i64 = 2;
-const GOAL_GATHER: i64 = 6;
-const GOAL_EXPLORE: i64 = 10;
-const GOAL_CAST_CALAMITY: i64 = 11;
-const GOAL_HEAL_UNIT: i64 = 15;
+const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
+const GOAL_GATHER: u8 = crate::unit_ids::EEUnitGoalKind::kGoalGather as u8;
+const GOAL_EXPLORE: u8 = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
+const GOAL_CAST_CALAMITY: u8 = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
+const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
 const TERRAIN_DEEP_WATER: i64 = 1;
 const TERRAIN_CLIFF: i64 = 9;
 const TERRAIN_SPACE: i64 = 12;
@@ -208,6 +159,8 @@ pub const WORLD_ELEVATION_ROWS: [i64; 4] = [53, 54, 55, 56];
 /// The Rust these bodies call (as the C++ called it).
 pub trait UcRestRust {
     fn volcano_radii(&mut self) -> Option<[f32; 2]>;
+    fn missing_volcano(&mut self);
+    fn erupt_at(&mut self, unit: u64, point: [f32; 3]);
     fn volcano_draw(&mut self) -> f32;
     fn volcano_tile_height(&mut self, tile: [i32; 2]) -> Option<f32>;
 
@@ -242,9 +195,9 @@ fn position_of(t: &GeTransformation) -> [f32; 3] {
 pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h: &mut *h, class, unit };
     let position = position_of(&location(&mut s, unit));
-    let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
+    let goal = s.h.current_goal(s.unit);
     let mut target = [0.0f32; 3];
-    let kind = s.a(EE_UNITS_UC_GOAL_KIND, goal);
+    let kind = s.h.goal_type(goal);
     if kind == GOAL_ATTACK_UNIT {
         let mut enemy = [0.0f32; 3];
         s.point(EE_UNITS_UC_R_FIND_DROP_LOCATION, 0, 0, 0, &mut enemy);
@@ -258,7 +211,7 @@ pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class:
         s.point(EE_UNITS_UC_R_GOAL_DESTINATION, goal, 0, 0, &mut target);
     }
     let mut s = S { h: &mut *h, class, unit };
-    if s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_EXPLORE {
+    if s.h.goal_type(goal) == GOAL_EXPLORE {
         target[2] = s.h.class_profile(s.class).cruise;
     }
     s.point(EE_UNITS_UC_R_LANDING_POINT, 0, 0, 0, &mut target);
@@ -287,9 +240,9 @@ pub fn find_next_resource<H: UcHost + ?Sized>(
     mut search: impl FnMut(u64, i32) -> u64,
 ) -> u64 {
     let mut s = S { h, class, unit };
-    let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
+    let goal = s.h.current_goal(s.unit);
     let range = lrintf(s.float(EE_UNITS_UC_R_LINE_OF_SIGHT, 0, 0) * 5.0);
-    if goal != 0 && s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_GATHER {
+    if goal != 0 && s.h.goal_type(goal) == GOAL_GATHER {
         let storage = s.a(EE_UNITS_UC_R_GATHER_RESOURCE, goal) as u64;
         if storage != 0 && s.a(EE_UNITS_UC_R_CAN_GET_TO_UNIT, storage) != 0 {
             let found = search(storage, range);
@@ -358,7 +311,7 @@ impl SoundOuts<'_> {
 /// corner and height for a simple unit), with the class's distance factor 4.
 pub fn base_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
     let mut s = S { h, class, unit: 0 };
-    let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
+    let owner = s.h.complex_handle(unit);
     let point = if owner != 0 {
         position_of(&location(&mut s, owner))
     } else {
@@ -381,29 +334,35 @@ fn doppler<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, out
     outs.set(&f);
 }
 
-/// The sound body `what` (`EE_UNITS_UC_SOUND_*`) of `class` for `unit` and `sound`.
-pub fn sound<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
+/// The land priest is inaudible when its owner is hidden.
+pub fn land_priest_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
     base_sound(h, class, unit, sound, outs);
-    match what {
-        EE_UNITS_UC_SOUND_LAND_PRIEST => {
-            let mut s = S { h, class, unit: 0 };
-            let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
-            if owner != 0 && s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
-                *outs.volume = 0.0;
-            }
+    let mut s = S { h, class, unit: 0 };
+    let owner = s.h.complex_handle(unit);
+    if owner != 0 && s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
+        *outs.volume = 0.0;
+    }
+}
+
+pub fn moving_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
+    base_sound(h, class, unit, sound, outs);
+    doppler(h, class, unit, sound, outs);
+}
+
+pub fn helicopter_priest_sound<H: UcHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    sound: u64,
+    outs: &mut SoundOuts<'_>,
+) {
+    moving_sound(h, class, unit, sound, outs);
+    let mut s = S { h, class, unit: 0 };
+    if s.a(EE_UNITS_UC_R_HAS_TILE_NODE, unit) != 0 {
+        let owner = s.h.complex_handle(unit);
+        if s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
+            *outs.volume = 0.0;
         }
-        EE_UNITS_UC_SOUND_HELICOPTER_PRIEST => {
-            doppler(h, class, unit, sound, outs);
-            let mut s = S { h, class, unit: 0 };
-            if s.a(EE_UNITS_UC_R_HAS_TILE_NODE, unit) != 0 {
-                let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
-                if s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
-                    *outs.volume = 0.0;
-                }
-            }
-        }
-        EE_UNITS_UC_SOUND_SPACESHIP => doppler(h, class, unit, sound, outs),
-        _ => {}
     }
 }
 
@@ -423,17 +382,11 @@ pub fn base_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool
     }
 }
 
-/// `RegisterUnitClass(class)`: the class (referenced) in the table under its unit type, the type in the list.
-pub fn register_class<H: UcHost + ?Sized>(h: &mut H, class: u64) {
-    let mut s = S { h, class: 0, unit: 0 };
-    if class == 0 {
-        return;
+/// Register the pending class and publish its type in one world borrow.
+pub fn register_class(class: u64) {
+    if class != 0 {
+        crate::world::game_hooks::with_world_mut(|world| world.unit_classes_mut().register_pending(class));
     }
-    s.a(EE_UNITS_UC_R_CLASS_REFERENCE, class);
-    let unit_type = s.h.class_profile(class).signed_type();
-    s.ab(EE_UNITS_UC_R_TABLE_SET, class, unit_type);
-    let unit_type = s.h.class_profile(class).signed_type();
-    s.b(EE_UNITS_UC_R_TYPES_PUSH, unit_type);
 }
 
 /// `ReleaseUnitClass(type)`: the table's class for the type dereferenced and cleared.
@@ -491,13 +444,13 @@ pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, uni
     use ee_base::math::um::{floor, um_cos};
     let mut s = S { h, class, unit };
     let [min, max] = s.h.volcano_radii().unwrap_or_else(|| {
-        s.s(EE_UNITS_UCB_R_VOLCANO_VERIFY);
+        s.h.missing_volcano();
         [0.0; 2]
     });
     let mut center = [0.0; 3];
     s.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut center);
     // Each rejected tile consumes both draws, in the same order as GetRandomLocation.
-    let mut point = loop {
+    let point = loop {
         let angle = s.h.volcano_draw() * std::f32::consts::TAU - std::f32::consts::PI;
         let fraction = s.h.volcano_draw();
         let distance = (1.0 - fraction) * min + fraction * max;
@@ -507,7 +460,7 @@ pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, uni
             break [x, y, z];
         }
     };
-    s.point(EE_UNITS_UCB_R_ATTACK_GROUND, 0, 0, 0, &mut point);
+    s.h.erupt_at(unit, point);
     true
 }
 
@@ -632,7 +585,7 @@ pub fn tile_free<H: UcHost + ?Sized>(h: &mut H, x: u32, y: u32) -> bool {
 /// the target's point (its tile's centre for a simple unit).
 pub fn faces_target<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64, tolerance: bool) -> bool {
     let mut s = S { h, class, unit };
-    let owner = s.a(EE_UNITS_UC_COMPLEX_OF, target) as u64;
+    let owner = s.h.complex_handle(target);
     let mut f = [0.0f32; 4];
     if owner != 0 {
         let p = position_of(&location(&mut s, owner));
@@ -711,111 +664,32 @@ pub fn upgrade_init<H: UcHost + UcRestRust + ?Sized>(h: &mut H, upgrade: u64) {
     });
 }
 
-/// Runs body `what` (`EE_UNITS_UC_DO_R_*`) of `class` on `unit`: `a`, `b`, `c` its arguments, `f` its floats (a
-/// point in, a float out); the answer, or 0.
-/// Runs class body `what` (`EE_UNITS_UC_DO_R_*`) over `h`.
-#[allow(clippy::too_many_arguments)]
-pub fn run<H: UcHost + UcRestRust + ?Sized>(
-    h: &mut H,
-    what: i32,
-    class: u64,
-    unit: u64,
-    a: u64,
-    b: i64,
-    c: i64,
-    f: &mut [f32; 4],
-    out_target: Option<&mut u64>,
-) -> i64 {
-    match what {
-        EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_PATH => helicopter_priest_path(h, class, unit),
-        EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_CREATED => helicopter_priest_created(h, class, unit),
-        EE_UNITS_UC_DO_R_ELEVATION_FACTOR => f[0] = elevation_factor(h, class, unit, a),
-        EE_UNITS_UC_DO_R_UPDATE_ORBITALS => update_orbitals(h, unit),
-        EE_UNITS_UC_DO_R_BASE_ADD_TO_TILE => base_tile(h, class, a, true),
-        EE_UNITS_UC_DO_R_BASE_REMOVE_FROM_TILE => base_tile(h, class, a, false),
-        EE_UNITS_UC_DO_R_REGISTER_CLASS => register_class(h, a),
-        EE_UNITS_UC_DO_R_RELEASE_CLASS => release_class(h, b),
-        EE_UNITS_UC_DO_R_RELEASE_CLASSES => release_classes(h),
-        EE_UNITS_UC_DO_R_UNIT_REMOVED => unit_removed(h, class),
-        EE_UNITS_UC_DO_R_INVERSE_MAX_VELOCITY => f[0] = inverse_max_velocity(h, unit),
-        EE_UNITS_UC_DO_R_SET_CAMOUFLAGED => set_camouflaged(h, unit, b != 0),
-        EE_UNITS_UC_DO_R_ERUPT_VOLCANO => return i64::from(erupt_volcano(h, class, unit)),
-        EE_UNITS_UC_DO_R_LAST_LINKED => return last_linked(h, a) as i64,
-        EE_UNITS_UC_DO_R_FOURTH_PART => return fourth_part(h, a) as i64,
-        EE_UNITS_UC_DO_R_SECOND_PART => return second_part(h, a) as i64,
-        EE_UNITS_UC_DO_R_FIRST_PART => return first_part(h, a) as i64,
-        EE_UNITS_UC_DO_R_FIND_TARGET_NEAR => {
-            if let Some(out) = out_target {
-                return i64::from(find_target_near(h, class, unit, f32::from_bits(b as u32), out));
-            }
-        }
-        EE_UNITS_UC_DO_R_CONTAINER_CONTINENT => return container_continent(h, class, unit, a) as i64,
-        EE_UNITS_UC_DO_R_DISTANCE_3D => f[0] = distance_3d(h, unit, [f[0], f[1], f[2]]),
-        EE_UNITS_UC_DO_R_TILE_FREE => return i64::from(tile_free(h, b as u32, c as u32)),
-        EE_UNITS_UC_DO_R_FACES_TARGET => return i64::from(faces_target(h, class, unit, a, b != 0)),
-        EE_UNITS_UC_DO_R_BASE_SURROUNDING => base_surrounding(h, class, unit, a, b as i32, c != 0),
-        EE_UNITS_UC_DO_R_UPGRADE_INIT => upgrade_init(h, a),
-        _ => {}
-    }
-    0
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use std::os::raw::c_void;
 
-    /// The class host (EEUnitClass.cpp), or the buildings' for `EruptVolcano` (its statements pass on to the class
-    /// host's)
-    struct GameR {
-        base: crate::units::uc_body::game::Game,
-        buildings: bool,
-    }
+    use crate::units::uc_body::game::Game;
 
     /// Give the body the caller's tile buffer, preserving append order across nested calls.
     pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
-        let mut host = GameR { base: Default::default(), buildings: false };
-        host.base.scratch.surrounding = std::mem::take(tiles);
+        let mut host = Game::default();
+        host.scratch.surrounding = std::mem::take(tiles);
         base_surrounding(&mut host, objects.0, objects.1, 1, corners as i32, append);
-        *tiles = host.base.scratch.surrounding;
+        *tiles = host.scratch.surrounding;
     }
 
-    impl UcHost for GameR {
-        #[allow(clippy::too_many_arguments)]
-        fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            let tech = if self.buildings {
-                crate::units::tech_cases::ucb(op, unit, a, b)
-            } else {
-                crate::units::tech_cases::uc(op, unit, a)
-            };
-            if let Some(v) = tech {
-                return v;
-            }
-            if self.buildings {
-                if let Some(v) = crate::units::uc_view::uc_view(
-                    &mut self.base.scratch,
-                    crate::units::uc_view::Kind::Buildings,
-                    op,
-                    class,
-                    unit,
-                    a,
-                    b,
-                    c,
-                    f,
-                ) {
-                    return v;
-                }
-                crate::units::uc_body::game::uc_host(op, [class, unit, a], [b, c], f)
-            } else {
-                self.base.uc(op, class, unit, a, b, c, f)
-            }
+    impl UcRestRust for Game {
+        fn missing_volcano(&mut self) {
+            ee_base::error::verify(
+                "EEUnitClass.cpp",
+                261,
+                "EECalamityManager::Instance()->FindCalamityClass(keectVolcano, theVolcanoClass)",
+            );
         }
-        fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(&mut self.base.scratch, op)
+        fn erupt_at(&mut self, unit: u64, point: [f32; 3]) {
+            crate::units::uc_host_fwd::erupt_at(unit, point);
         }
-    }
 
-    impl UcRestRust for GameR {
         fn volcano_radii(&mut self) -> Option<[f32; 2]> {
             use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
             crate::tech::calamity_record::class_snapshot(ClassKey::Index(kind::VOLCANO as u32)).map(|c| c.radii)
@@ -861,50 +735,33 @@ pub mod game {
                 ring[1],
                 ring[2],
                 ring[3],
-                &mut self.base.scratch.surrounding,
+                &mut self.scratch.surrounding,
                 append,
                 true,
             );
         }
     }
 
-    /// Safe handle-based float entry point for Rust callers.
-    pub(crate) fn call_f(stmt: i32, objs: [u64; 3], pt: [f32; 3]) -> f32 {
-        let mut f = [pt[0], pt[1], pt[2], 0.0];
-        let mut h = GameR { base: Default::default(), buildings: stmt == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
-        run(&mut h, stmt, objs[0], objs[1], objs[2], 0, 0, &mut f, None);
-        f[0]
+    pub(crate) fn erupt_volcano(class: u64, unit: u64) -> bool {
+        super::erupt_volcano(&mut Game::default(), class, unit)
     }
-
-    /// Safe entry for `EE_UNITS_UC_DO_R_*` bodies that do not write an out-target pointer.
-    pub fn run_rest(action: i32, objs: (u64, u64), args: (u64, i64, i64), f: &mut [f32; 4]) -> i64 {
-        let mut h = GameR { base: Default::default(), buildings: action == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
-        run(&mut h, action, objs.0, objs.1, args.0, args.1, args.2, f, None)
-    }
-
-    /// Safe entry for `EE_UNITS_UC_DO_R_*` bodies that need neither float I/O nor an out-target pointer.
-    pub fn call(action: i32, objs: (u64, u64), args: (u64, i64, i64)) -> i64 {
-        let mut local = [0.0f32; 4];
-        run_rest(action, objs, args, &mut local)
-    }
-
-    /// Safe entry for `EE_UNITS_UC_DO_R_FIND_TARGET_NEAR`.
     pub(crate) fn find_target_near(objs: (u64, u64), sight_bits: i64, out_target: &mut u64) -> bool {
-        let mut local = [0.0f32; 4];
-        let mut h = GameR { base: Default::default(), buildings: false };
-        run(&mut h, EE_UNITS_UC_DO_R_FIND_TARGET_NEAR, objs.0, objs.1, 0, sight_bits, 0, &mut local, Some(out_target))
-            != 0
+        super::find_target_near(&mut Game::default(), objs.0, objs.1, f32::from_bits(sight_bits as u32), out_target)
     }
-
-    /// The class body `what` (`EE_UNITS_UC_DO_R_*`) of `class` on `unit` that answers a float (`a` its object,
-    /// (`x`, `y`, `z`) its point).
-    pub fn ee_units_uc_rest_f(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, x: f32, y: f32, z: f32) -> f32 {
-        call_f(what, [class as usize as u64, unit as usize as u64, a], [x, y, z])
+    pub fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
+        super::distance_3d(&mut Game::default(), unit, point)
     }
-
-    /// The sound body `stmt` (`EE_UNITS_UC_SOUND_*`) of `objs[0]` for `objs[1]` (an `EEUnit`) and `objs[2]`.
-    pub fn ee_units_uc_rest_sound(stmt: i32, objs: [u64; 3], outs: &mut SoundOuts<'_>) {
-        super::sound(&mut GameR { base: Default::default(), buildings: false }, stmt, objs[0], objs[1], objs[2], outs);
+    pub fn last_linked(unit: u64) -> u64 {
+        super::last_linked(&mut Game::default(), unit)
+    }
+    pub fn second_part(gate: u64) -> u64 {
+        super::second_part(&mut Game::default(), gate)
+    }
+    pub fn fourth_part(gate: u64) -> u64 {
+        super::fourth_part(&mut Game::default(), gate)
+    }
+    pub fn release_classes() {
+        super::release_classes(&mut Game::default());
     }
 }
 

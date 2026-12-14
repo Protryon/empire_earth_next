@@ -1,234 +1,98 @@
-//! Detached record operations for the complex unit host. Decoding does not
-//! touch the world. Only plain record operations may run under the borrow.
+//! Typed record operations. Only plain reads and stores run under the world borrow.
 use crate::ids::{PatrolGroupId, SoundInstanceHandle};
-use crate::units::{
-    cu_body::*, cu_cargo::*, cu_life::*, cu_misc::*, cu_more::*, cu_small::*, cu_world::*, rec, u12a_small::*,
-};
+use crate::units::rec;
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Player;
 use crate::World;
 
-pub(super) struct Statement {
-    pub op: i32,
-    pub unit: u64,
-    pub a: u64,
-    pub b: i64,
-    pub c: i64,
-}
-
-pub(super) enum Access {
-    Read(u64, Query),
-    Write(u64, Change),
-}
-
-fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionEntry {
+pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionEntry {
     EeUnitsProductionEntry { mTechnology: technology as i32, mFlag: i32::from(flag != 0) }
 }
 
-impl Statement {
-    pub(super) fn decode(self) -> Option<Access> {
-        use Access::{Read, Write};
-        let Self { op, unit, a, b, c } = self;
-        let edit = |handle, field| Write(handle, Change::Field(field));
-        Some(match op {
-            EE_UNITS_CU_S_SET_SOUND => edit(unit, Field::Sound(SoundInstanceHandle::from_u64(a))),
-            EE_UNITS_CU_CLEAR_SOUND => edit(unit, Field::Sound(None)),
-            EE_UNITS_CU_SET_PATROL_GROUP_FIELD => edit(unit, Field::PatrolGroup(PatrolGroupId::from_raw(a))),
-            EE_UNITS_CU_CLEAR_PATROL_GROUP => edit(unit, Field::PatrolGroup(None)),
-            EE_UNITS_CU_TIME_WARP_COLOR => edit(unit, Field::TimeWarp),
-            EE_UNITS_CU_S_CLEAR_HEAL_EFFECT => edit(unit, Field::ClearHeal),
-            EE_UNITS_CU_RESET_CONVERSION_EFFECT => edit(unit, Field::ClearConversion),
-            EE_UNITS_CU_CLEAR_FIRE_EFFECT => edit(unit, Field::ClearFire),
-            EE_UNITS_CU_S_SET_INVALID => edit(unit, Field::Invalidate),
-            EE_UNITS_CU_CLEAR_GOAL_STATE => edit(unit, Field::ClearGoal),
-            EE_UNITS_CU_CLEAR_ACTIVE_GOAL => edit(unit, Field::ClearActiveGoal),
-            EE_UNITS_CU_CLEAR_ANIMATION_TIME => edit(unit, Field::ClearAnimationTime),
-            EE_UNITS_CU_CLEAR_SHIFT_QUEUED => edit(unit, Field::ClearShiftQueued),
-            EE_UNITS_CUM_TURRETS_NULL | EE_UNITS_CUM_TURRETS_DELETE => edit(unit, Field::ClearTurrets),
-            EE_UNITS_CU_CLEAR_CLOAKED_TIME => edit(unit, Field::ClearCloakedTime),
-            EE_UNITS_CU_CLEAR_CLOAKABLE => edit(unit, Field::ClearCloakable),
-            EE_UNITS_CU_CLEAR_CLOAKED => edit(unit, Field::ClearCloaked),
-            EE_UNITS_CU_ZERO_NUM_AREA_EFFECTS => edit(unit, Field::ResetEffectCount),
-            EE_UNITS_CU_COUNT_AREA_EFFECT => edit(unit, Field::CountEffect),
-            EE_UNITS_CU_CLEAR_GARRISON => edit(unit, Field::ClearGarrison),
-            EE_UNITS_CU_CLEAR_COLLISION => edit(unit, Field::ClearCollision),
-            EE_UNITS_CU_HELD_CLEAR => edit(unit, Field::ClearHeld),
-            EE_UNITS_CU_BUILD_TARGETS_CLEAR => edit(unit, Field::ClearBuildTargets),
-            EE_UNITS_CU_IGNORED_CLEAR => edit(unit, Field::ClearIgnored),
-            EE_UNITS_CU_QUEUE_CLEAR => edit(unit, Field::ClearQueue),
-            EE_UNITS_CU_QUEUE_POP_BACK => edit(unit, Field::PopQueue),
-            EE_UNITS_CU_SET_CURRENT_RESEARCH => edit(unit, Field::Research(b as i32)),
-            EE_UNITS_CU_SET_FOUNDATION => edit(unit, Field::Foundation(b != 0)),
-            EE_UNITS_CU_SET_PRODUCTION_TIME | EE_UNITS_CU_SET_PRODUCTION_TIME_FIELD => {
-                edit(unit, Field::ProductionTime(b as i32))
+const CU_VIEW_CATEGORY_AIRPLANE: u32 = 3;
+const CU_VIEW_CATEGORY_PLANET_SPACESHIP: u32 = 34;
+const CU_VIEW_CATEGORY_SUBMERGED_NAVAL: u32 = 10;
+const CU_VIEW_CATEGORY_SEA_ANIMAL: u32 = 27;
+
+/// Fields shared between lookups by unit, class handle and class table slot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum ClassField {
+    Inactive,
+    UnitType,
+    UnsignedType,
+    Category,
+    Circles,
+    AirTrafficType,
+    HasDeathSpawn,
+    HasRemains,
+    Behavior,
+    IsProjectile,
+    GarrisonCapacity,
+    TileSize,
+    Domains,
+    WaterKind,
+    IsWall,
+    ShootsHigh,
+    BlocksTile,
+    IsMelee,
+    InnerSphere,
+    Family,
+    Pitches,
+    Rolls,
+    Weight,
+    CruiseAltitude,
+    Handle,
+    Technology,
+    AiKind,
+    Scale,
+    AirCategory,
+}
+impl ClassField {
+    fn get(self, cls: &crate::world::UnitClass) -> i64 {
+        match self {
+            Self::Inactive => i64::from(cls.fields.mIsInactive),
+            Self::UnitType => i64::from(cls.fields.mUnitType as i32),
+            Self::UnsignedType => i64::from(cls.fields.mUnitType),
+            Self::Category => i64::from(cls.fields.mCategory),
+            Self::Circles => {
+                i64::from(matches!(cls.fields.mCategory, CU_VIEW_CATEGORY_AIRPLANE | CU_VIEW_CATEGORY_PLANET_SPACESHIP))
             }
-            EE_UNITS_CU_SET_ANIMATION_FIELD => edit(unit, Field::Animation(b as u32)),
-            EE_UNITS_CU_SET_PAUSED => edit(unit, Field::PauseAnimation(b != 0)),
-            EE_UNITS_CU_SET_CARGO_ROOM => edit(unit, Field::CargoRoom(b as i32)),
-            EE_UNITS_CU_SET_GARRISON_COUNT => edit(unit, Field::GarrisonCount(b as i32)),
-            EE_UNITS_CU_SET_GARRISON_POPULATION => edit(unit, Field::GarrisonPopulation(b as i32)),
-            EE_UNITS_CU_SET_WATER_STATE => edit(unit, Field::WaterState(b as i32)),
-            EE_UNITS_CU_SET_DISABLED_FIELD => edit(unit, Field::Disabled(b != 0)),
-            EE_UNITS_CU_SET_DISABLED_REASON => edit(unit, Field::DisabledReason(b as u32)),
-            EE_UNITS_CU_SET_CAMOUFLAGE_TIMER => edit(unit, Field::CamouflageTimer(b as u32)),
-            EE_UNITS_CU_SET_U32C => edit(unit, Field::U32C(b as u32)),
-            EE_UNITS_CU_SET_GROWTH => edit(unit, Field::Growth(f32::from_bits(b as u32))),
-            EE_UNITS_CU_SET_COLLISION_RADIUS => edit(unit, Field::CollisionRadius(f32::from_bits(b as u32))),
-            EE_UNITS_CU_SET_RELOAD_TIMER => edit(unit, Field::ReloadTimer(b as i32)),
-            EE_UNITS_CU_SET_TINTED => edit(unit, Field::Tinted(b != 0)),
-            EE_UNITS_CU_CLEAR_FOUNDATION => edit(unit, Field::Foundation(false)),
-            EE_UNITS_CU_CLEAR_TINT => edit(unit, Field::Tinted(false)),
-            EE_UNITS_CU_PART_SET_BUILT => edit(a, Field::Built(b != 0)),
-            EE_UNITS_CU_PART_PAID => edit(a, Field::Paid),
-            EE_UNITS_CUM_TURRETS_NEW => edit(unit, Field::NewTurrets(b as u32 as usize)),
-            EE_UNITS_CUM_TURRET_ZERO => edit(unit, Field::ResetTurret(b as u32 as usize)),
-            EE_UNITS_CU_HELD_ERASE => edit(unit, Field::RemoveHeld(b as usize)),
-            EE_UNITS_CU_CARGO_ERASE_AT => edit(unit, Field::RemoveCargo(b as usize)),
-            EE_UNITS_CU_BUILD_QUEUE_ERASE_AT => edit(unit, Field::RemoveTarget(b as usize)),
-            EE_UNITS_CU_QUEUE_ERASE_AT => edit(unit, Field::RemoveProduction(b as usize)),
-            EE_UNITS_CU_QUEUE_POP_FRONT => edit(unit, Field::RemoveProduction(0)),
-            EE_UNITS_CU_CITIZEN_POP_FRONT => edit(unit, Field::RemoveTarget(0)),
-            EE_UNITS_CU_QUEUE_PUSH_FRONT => edit(unit, Field::PrependProduction(production_entry(b, c))),
-            EE_UNITS_CU_QUEUE_PUSH_BACK => edit(unit, Field::AppendProduction(production_entry(b, c))),
-            EE_UNITS_CU_QUEUE_SET_TECHNOLOGY_AT => edit(unit, Field::QueueTechnology(b as usize, c as i32)),
-            EE_UNITS_CU_CONTACT_ADD_HEAD => edit(unit, Field::AddContact(a)),
-            EE_UNITS_CU_CONTACTS_REMOVE => edit(unit, Field::RemoveContact(a)),
-            EE_UNITS_CU_STOP => Write(unit, Change::Stop),
-            EE_UNITS_CU_CLEAR_PREVIOUS_NEXT => Write(unit, Change::PreviousNext(false)),
-            EE_UNITS_CU_SET_PREVIOUS_NEXT_THIS => Write(unit, Change::PreviousNext(true)),
-            EE_UNITS_CU_PREVIOUS_PART => Read(unit, Query::PreviousPart),
-            EE_UNITS_CU_NEXT_PART => Read(unit, Query::NextPart),
-            EE_UNITS_CU_LAST_ATTACKER => Read(unit, Query::LastAttacker),
-            EE_UNITS_CU_OWNER => Read(unit, Query::Owner),
-            EE_UNITS_CU_HOLDER => Read(unit, Query::Holder),
-            EE_UNITS_CU_CONTAINER => Read(unit, Query::Container),
-            EE_UNITS_CU_HOME_BASE => Read(unit, Query::HomeBase),
-            EE_UNITS_CU_MINE => Read(unit, Query::Mine),
-            EE_UNITS_CU_GATHERED => Read(unit, Query::Gathered),
-            EE_UNITS_CU_BLOCKING_UNIT => Read(unit, Query::Blocking),
-            EE_UNITS_CU_LAST_RESOURCE => Read(unit, Query::LastResource),
-            EE_UNITS_CU_PART_NEXT => Read(a, Query::NextPart),
-            EE_UNITS_CU_UNIT_CONTAINER => Read(a, Query::Container),
-            EE_UNITS_CU_UNIT_PREVIOUS_PART => Read(a, Query::PreviousPart),
-            EE_UNITS_CU_OTHER_OWNER => Read(a, Query::Owner),
-            EE_UNITS_CU_T_SET_OWNER_FIELD => Write(unit, Change::Link(Link::Owner, a)),
-            EE_UNITS_CU_SET_GATHERED_FIELD => Write(unit, Change::Link(Link::GatheredResource, a)),
-            EE_UNITS_CU_SET_PREVIOUS_PART => Write(unit, Change::Link(Link::PreviousPart, a)),
-            EE_UNITS_CU_SET_BLOCKING_FIELD => Write(unit, Change::Link(Link::BlockingUnit, a)),
-            EE_UNITS_CU_SET_LAST_RESOURCE_FIELD => Write(unit, Change::Link(Link::LastResource, a)),
-            EE_UNITS_CU_SET_HOLDER_FIELD => Write(unit, Change::Link(Link::Holder, a)),
-            EE_UNITS_CU_SET_MINE_FIELD => Write(unit, Change::Link(Link::Mine, a)),
-            EE_UNITS_CU_SET_HOME_BASE_FIELD => Write(unit, Change::Link(Link::HomeBase, a)),
-            EE_UNITS_CU_CLEAR_LAST_ATTACKER => Write(unit, Change::Link(Link::LastAttacker, 0)),
-            EE_UNITS_CU_CLEAR_OWNER => Write(unit, Change::Link(Link::Owner, 0)),
-            EE_UNITS_CU_CLEAR_HOLDER_FIELD => Write(unit, Change::Link(Link::Holder, 0)),
-            EE_UNITS_CU_CLEAR_CONTAINER => Write(unit, Change::Link(Link::Container, 0)),
-            EE_UNITS_CU_CLEAR_PREVIOUS_PART => Write(unit, Change::Link(Link::PreviousPart, 0)),
-            EE_UNITS_CU_CLEAR_NEXT_PART => Write(unit, Change::Link(Link::NextPart, 0)),
-            EE_UNITS_CU_CLEAR_HOME_BASE => Write(unit, Change::Link(Link::HomeBase, 0)),
-            EE_UNITS_CU_CLEAR_MINE => Write(unit, Change::Link(Link::Mine, 0)),
-            EE_UNITS_CU_UNIT_CLEAR_CONTAINER => Write(a, Change::Link(Link::Container, 0)),
-            EE_UNITS_CU_SET_CONTAINER_THIS => Write(a, Change::Link(Link::Container, unit)),
-            EE_UNITS_CU_S_HELD_PUSH => Write(unit, Change::Link(Link::AppendHeld, a)),
-            EE_UNITS_CU_CARGO_PUSH => Write(unit, Change::Link(Link::AppendCargo, a)),
-            EE_UNITS_CU_CARGO_SET_AT => Write(unit, Change::Link(Link::CargoAt(b as usize), a)),
-            EE_UNITS_CU_BUILD_QUEUE_PUSH_BACK => Write(unit, Change::Link(Link::AppendTarget, a)),
-            EE_UNITS_CU_BUILD_QUEUE_PUSH_FRONT => Write(unit, Change::Link(Link::PrependTarget, a)),
-            EE_UNITS_CU_T_WEAPON_TAG => Read(unit, Query::WeaponTag),
-            EE_UNITS_CU_S_HAS_SOUND => Read(unit, Query::HasSound),
-            EE_UNITS_CU_S_HEAL_EFFECT_NONE => Read(unit, Query::NoHealEffect),
-            EE_UNITS_CU_CONVERSION_IS_NONE => Read(unit, Query::NoConversion),
-            EE_UNITS_CU_FIRE_EFFECT => Read(unit, Query::FireEffect),
-            EE_UNITS_CU_HIT_POINTS | EE_UNITS_CUM_HIT_POINTS => Read(unit, Query::HitPoints),
-            EE_UNITS_CU_IS_BUILT | EE_UNITS_CUM_IS_BUILT => Read(unit, Query::Built),
-            EE_UNITS_CU_CURRENT_RESEARCH => Read(unit, Query::Research),
-            EE_UNITS_CU_SOUND => Read(unit, Query::Sound),
-            EE_UNITS_CU_PATROL_GROUP => Read(unit, Query::PatrolGroup),
-            EE_UNITS_CU_FOUNDATION_FIELD => Read(unit, Query::Foundation),
-            EE_UNITS_CU_HAS_COMMAND => Read(unit, Query::HasCommand),
-            EE_UNITS_CU_ANIMATION => Read(unit, Query::Animation),
-            EE_UNITS_CU_QUEUE_SIZE | EE_UNITS_CUM_BUILD_QUEUE_SIZE => Read(unit, Query::QueueSize),
-            EE_UNITS_CU_QUEUE_EMPTY => Read(unit, Query::QueueEmpty),
-            EE_UNITS_CU_QUEUE_FRONT_FLAG => Read(unit, Query::FrontFlag),
-            EE_UNITS_CU_QUEUE_BACK_TECHNOLOGY => Read(unit, Query::BackTech),
-            EE_UNITS_CU_CARGO_ROOM => Read(unit, Query::CargoRoom),
-            EE_UNITS_CU_GARRISON_COUNT => Read(unit, Query::GarrisonCount),
-            EE_UNITS_CU_GARRISON_POPULATION => Read(unit, Query::GarrisonPopulation),
-            EE_UNITS_CU_CARGO_COUNT | EE_UNITS_CU_CARGO_SIZE | EE_UNITS_CU_NUM_CARGO_UNITS => {
-                Read(unit, Query::CargoCount)
-            }
-            EE_UNITS_CU_TILE_X_FIELD | EE_UNITS_CU_GET_TILE_X => Read(unit, Query::TileX),
-            EE_UNITS_CU_TILE_Y => Read(unit, Query::TileY),
-            EE_UNITS_CU_HAS_GOAL_STATE => Read(unit, Query::HasGoalState),
-            EE_UNITS_CU_DISABLED => Read(unit, Query::Disabled),
-            EE_UNITS_CU_IS_CLOAKED => Read(unit, Query::HasCloakTime),
-            EE_UNITS_CU_CLOAKED => Read(unit, Query::CloakTime),
-            EE_UNITS_CU_CLOAKABLE => Read(unit, Query::Cloakable),
-            EE_UNITS_CU_CLOAKED_FIELD => Read(unit, Query::Cloaked),
-            EE_UNITS_CU_GATHERED_VALID => Read(unit, Query::GatheredValid),
-            EE_UNITS_CU_PREVIOUS_NEXT => Read(unit, Query::PreviousNext),
-            EE_UNITS_CU_HAS_CLASS => Read(unit, Query::HasClass),
-            EE_UNITS_CU_IS_LOCKED => Read(unit, Query::Locked),
-            EE_UNITS_CU_IS_COLLIDABLE => Read(unit, Query::Collidable),
-            EE_UNITS_CU_GROWTH => Read(unit, Query::Growth),
-            EE_UNITS_CU_COLLISION_RADIUS => Read(unit, Query::Radius),
-            EE_UNITS_CU_IS_DELETABLE => Read(unit, Query::Deletable),
-            EE_UNITS_CU_HELD_COUNT => Read(unit, Query::HeldCount),
-            EE_UNITS_CU_BUILD_TARGET_COUNT => Read(unit, Query::TargetCount),
-            EE_UNITS_CUM_UNIT_ID => Read(unit, Query::UnitId),
-            EE_UNITS_CU_TIMES_UPDATED => Read(unit, Query::TimesUpdated),
-            EE_UNITS_CU_HAS_ACTIVE_GROUP => Read(unit, Query::HasActiveGroup),
-            EE_UNITS_CU_HEIGHT => Read(unit, Query::Height),
-            EE_UNITS_CU_PART_IS_BUILT => Read(a, Query::Built),
-            EE_UNITS_CU_OTHER_HIT_POINTS | EE_UNITS_CU_UNIT_HIT_POINTS => Read(a, Query::HitPoints),
-            EE_UNITS_CU_UNIT_TILE_X | EE_UNITS_CUM_TILE_X_OF => Read(a, Query::TileX),
-            EE_UNITS_CU_UNIT_TILE_Y | EE_UNITS_CUM_TILE_Y_OF => Read(a, Query::TileY),
-            EE_UNITS_CU_UNIT_CURRENT_RESEARCH => Read(a, Query::Research),
-            EE_UNITS_CU_UNIT_VALID => Read(a, Query::Valid),
-            EE_UNITS_CU_OTHER_COLLIDABLE => Read(a, Query::CollisionFlag),
-            EE_UNITS_CU_UNIT_PLANET => Read(a, Query::Planet),
-            EE_UNITS_CU_QUEUE_TECHNOLOGY_AT => Read(unit, Query::Technology(b as usize)),
-            EE_UNITS_CU_CARGO_AT => Read(unit, Query::Cargo(b as u32 as usize)),
-            EE_UNITS_CU_CARGO_ID_AT => Read(unit, Query::CargoId(b as u32 as usize)),
-            EE_UNITS_CU_CITIZEN_AT => Read(unit, Query::BuildTarget(b as usize)),
-            EE_UNITS_CU_HELD_HOLDER_IS_THIS => Read(unit, Query::HeldByUnit(b as usize)),
-            EE_UNITS_CU_CITIZEN_FRONT => Read(unit, Query::BuildTarget(0)),
-            EE_UNITS_CU_QUEUE_FRONT_TECHNOLOGY => Read(unit, Query::Technology(0)),
-            EE_UNITS_CU_UNIT_TILE => Read(a, if b == 0 { Query::TileX } else { Query::TileY }),
-            EE_UNITS_CU_CONTACT_MISSING => Read(unit, Query::ContactMissing(a)),
-            EE_UNITS_CU_HELD_FIND => Read(unit, Query::FindHeld(a)),
-            EE_UNITS_CU_STATS_RANGE => Read(unit, Query::Range),
-            EE_UNITS_CU_STATS_SCALE => Read(unit, Query::Scale),
-            EE_UNITS_CU_FIRES_OVER_WALLS => Read(unit, Query::FiresOverWalls),
-            EE_UNITS_CU_STATS_ATTACK => Read(unit, Query::Attack),
-            EE_UNITS_CU_STATS_MAX_VELOCITY => Read(unit, Query::MaxVelocity),
-            EE_UNITS_CUM_MAX_HIT_POINTS => Read(unit, Query::MaxHitPoints),
-            EE_UNITS_CU_AREA_EFFECT_OF => Read(a, Query::AreaEffect),
-            EE_UNITS_CU_VITAL_BUILDINGS => Read(unit, Query::VitalBuildings),
-            EE_UNITS_CU_NUM_CAPITOLS => Read(unit, Query::Capitols),
-            EE_UNITS_CU_HEROES_IN_PRODUCTION => Read(unit, Query::HeroesInProduction),
-            EE_UNITS_CU_HERO_LIMIT => Read(unit, Query::HeroLimit),
-            EE_UNITS_CU_JIT_MANUFACTURING => Read(unit, Query::JitManufacturing),
-            EE_UNITS_CU_INSTANT_BUILD => Read(unit, Query::InstantBuild),
-            EE_UNITS_CU_PLAYER_ID | EE_UNITS_CUM_PLAYER_ID => Read(unit, Query::PlayerId),
-            EE_UNITS_CU_ENEMY_STATE => Read(unit, Query::EnemyState(a)),
-            EE_UNITS_CU_HOSTILE => Read(unit, Query::Hostile(a)),
-            EE_UNITS_CU_PLAYER_IS_FRIEND => Read(unit, Query::Friend(a)),
-            EE_UNITS_CU_SET_HEROES_IN_PRODUCTION => Write(unit, Change::HeroesInProduction(b as i32)),
-            EE_UNITS_CU_HAS_COMPUTER_PLAYER => Read(unit, Query::HasComputer),
-            EE_UNITS_CU_UNIT_IS_HUMAN => Read(a, Query::IsHuman),
-            EE_UNITS_CU_PLAYER_IS_HUMAN => Read(unit, Query::IsHuman),
-            EE_UNITS_CU_NUM_TOWNS => Read(unit, Query::TownCount),
-            EE_UNITS_CU_TOWN_AT => Read(unit, Query::TownAt(b as u32 as usize)),
-            EE_UNITS_CU_SAME_PLAYER => Read(unit, Query::SamePlayer(a)),
-            EE_UNITS_CU_SAME_UNIT_TYPE => Read(unit, Query::SameType(a)),
-            EE_UNITS_CU_SAME_TILE_SIZE => Read(unit, Query::SameTileSize(a)),
-            _ => return None,
-        })
+            Self::AirTrafficType => i64::from(cls.fields.mAirTrafficType),
+            Self::HasDeathSpawn => i64::from(cls.links.mDeathSpawnClass.is_some()),
+            Self::HasRemains => i64::from(cls.links.mRemainsClass.is_some()),
+            Self::Behavior => crate::world::unit_fields::behavior_handle(cls.links.mBehavior) as i64,
+            Self::IsProjectile => i64::from(cls.fields.mIsProjectile),
+            Self::GarrisonCapacity => i64::from(cls.fields.mGarrisonCapacity),
+            Self::TileSize => i64::from(cls.fields.mTileSize),
+            Self::Domains => i64::from(cls.fields.mDomains),
+            Self::WaterKind => i64::from(cls.fields.mWaterKind),
+            Self::IsWall => i64::from(cls.fields.mIsWall),
+            Self::ShootsHigh => i64::from(cls.fields.mShootsHigh),
+            Self::BlocksTile => i64::from(cls.fields.mBlocksTile),
+            Self::IsMelee => i64::from(cls.fields.mIsMelee),
+            Self::InnerSphere => i64::from(cls.fields.mInnerCollisionSphere.to_bits()),
+            Self::Family => i64::from(cls.fields.mFamily),
+            Self::Pitches => i64::from(cls.fields.mPitchesWithTerrain),
+            Self::Rolls => i64::from(cls.fields.mRollsWithTerrain),
+            Self::Weight => i64::from(cls.fields.mWeight),
+            Self::CruiseAltitude => i64::from(cls.fields.mCruiseAltitude.to_bits()),
+            Self::Handle => cls.as_handle() as i64,
+            Self::Technology => i64::from(cls.fields.mTechnology),
+            Self::AiKind => i64::from(cls.fields.mAIKind),
+            Self::Scale => i64::from(cls.fields.mScale.to_bits()),
+            Self::AirCategory => i64::from(matches!(
+                cls.fields.mCategory,
+                CU_VIEW_CATEGORY_SUBMERGED_NAVAL | CU_VIEW_CATEGORY_SEA_ANIMAL
+            )),
+        }
     }
 }
-
-pub(super) enum Query {
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum Query {
+    Class(ClassField),
+    SelectedClass(u64, ClassField),
+    LookupClass(i32),
+    AtcCargo(u64, i32),
     Stance(u64),
     EnemyState(u64),
     StanceToward(u64),
@@ -334,10 +198,45 @@ fn stance(from: Option<&Player>, to: Option<&Player>) -> i64 {
 }
 
 impl Query {
+    #[cfg(not(test))]
+    pub(super) fn live(self, unit: u64) -> i64 {
+        crate::world::game_hooks::with_world(|world| self.get(world, unit))
+    }
+
     pub(super) fn get(self, world: &World, handle: u64) -> i64 {
+        // Explicit handles and table slots do not require a live source unit.
+        let source = || rec::unit_in(world, handle);
+        let selected = |other| {
+            if other != 0 {
+                world.unit_classes().by_handle(other)
+            } else {
+                world.class(source()?.unit.mUnitClass?)
+            }
+        };
         let player =
             |handle| rec::unit_in(world, handle).and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id));
         let units = world.units();
+        match self {
+            Self::Class(field) => return selected(0).map_or(0, |cls| field.get(cls)),
+            Self::SelectedClass(other, field) => return selected(other).map_or(0, |cls| field.get(cls)),
+            Self::LookupClass(index) => {
+                return u16::try_from(index)
+                    .ok()
+                    .and_then(|id| world.class(crate::ids::ClassId::new(id)))
+                    .map_or(0, |cls| cls.as_handle() as i64)
+            }
+            Self::AtcCargo(other, index) => {
+                return selected(other)
+                    .and_then(|cls| {
+                        let slot = usize::try_from(i64::from(cls.fields.mAirTrafficType) - 1).ok()?;
+                        let owner = world.player_by_handle(rec::player_handle_in(world, source()?.rts.mPlayer))?;
+                        let control = owner.objects.mAirTraffic.get(slot).copied().flatten()?;
+                        Some(i64::from(world.atcs().get(control)?.cargo(index)))
+                    })
+                    .unwrap_or(0)
+            }
+            _ => {}
+        }
         let Some((id, x)) = rec::unit_id_in(world, handle).and_then(|id| units.get(id).map(|x| (id, x))) else {
             return match self {
                 Self::SamePlayer(other) => i64::from(player(other) == 0),
@@ -362,6 +261,8 @@ impl Query {
             Some((left, right))
         };
         match self {
+            Self::Class(_) | Self::SelectedClass(..) | Self::LookupClass(_) | Self::AtcCargo(..) => unreachable!(),
+
             Self::Stance(other) => stance(owner(), other_owner(other)),
             Self::StanceToward(handle) => stance(owner(), explicit(handle)),
             Self::EnemyState(handle) => stance(explicit(handle), owner()),
@@ -490,7 +391,8 @@ impl Query {
     }
 }
 
-pub(super) enum Link {
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum Link {
     Owner,
     GatheredResource,
     PreviousPart,
@@ -509,7 +411,7 @@ pub(super) enum Link {
     PrependTarget,
 }
 
-pub(super) enum Change {
+pub enum Change {
     HeroesInProduction(i32),
     Link(Link, u64),
     PreviousNext(bool),
@@ -518,7 +420,7 @@ pub(super) enum Change {
 }
 
 /// Local edits require only the unit, including contact and queue changes.
-pub(super) enum Field {
+pub enum Field {
     Sound(Option<SoundInstanceHandle>),
     PatrolGroup(Option<PatrolGroupId>),
     TimeWarp,
@@ -577,6 +479,11 @@ pub(super) enum Field {
 }
 
 impl Change {
+    #[cfg(not(test))]
+    pub(super) fn commit(self, unit: u64) -> i64 {
+        crate::world::game_hooks::with_world_mut(|world| self.apply(world, unit))
+    }
+
     pub(super) fn apply(self, world: &mut World, handle: u64) -> i64 {
         let Some(id) = rec::unit_id_in(world, handle) else { return 0 };
         // Resolve links and stats before taking the mutable unit reference.
@@ -711,15 +618,412 @@ impl Field {
 }
 
 #[cfg(test)]
+mod recording {
+    use super::*;
+    /// Recorder keys are confined to the mock hosts. Indexed records log the
+    /// index as a separate argument so a test can queue answers for each slot.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+    pub enum Trace {
+        Other(i32),
+        AtcRemoveAirport,
+        AtcRemoveCargo,
+        AtcAddAirport,
+        AtcClearAirportQueue,
+        ApproachAttach,
+        ModelFrame,
+        UnitPlayer,
+        HasPlayer,
+        LocationX,
+        LocationY,
+        GoalKindOf,
+        GoalIsBuild,
+        GoalKind,
+        Behavior,
+        SetBehavior,
+        InReach,
+        PatrolReference,
+        CloakedEnemy,
+        NotCurrentPlayer,
+        CurrentPlayerHandle,
+        DropPath,
+        DropFinishedGoals,
+        UnitDisabledUnprotected,
+        IsTransport,
+        IsAirBase,
+        HeldSort,
+        TileTerrain,
+        TileLevel,
+        ComplexUnit,
+        GameTime,
+        UnitGoalQueueCount,
+        QueuedGoal,
+        RefreshGoals,
+        RefreshActiveGoal,
+        UnitTaken,
+        UpdateFreeUnitPower,
+        CanProduce,
+        Pay,
+        CanAfford,
+        HeroCount,
+        PartOwner,
+        OffMapInfo,
+        ActiveGroupHas,
+        Deselect,
+        IsLandBuilding,
+        PartIsLandBuilding,
+        AffectingCount,
+        ScenarioGame,
+        Random,
+        TransportClass,
+        TransportHasRoom,
+        DisbandEffect,
+        TeleportInEffect,
+        ReferenceUnit,
+        UnitReferenceCount,
+        SightOnHere,
+        PartSightOff,
+        PartSightOn,
+        OtherIsFoundation,
+        IsFoundationNow,
+        AddDeadStatistic,
+        UnitDeadStatistic,
+        Dereference,
+        UnitFreeNode,
+        ShuttingDown,
+        FloorCoordinate,
+        FloatToLong,
+        InsuranceSound,
+        PlayAtVolume,
+        Model,
+        EffectDereference,
+        Activate,
+        ActivateUnit,
+        DeactivateUnit,
+        DeactivateThis,
+        SwapKind,
+        HasInsurance,
+        HasParatroopers,
+        CamouflageTiming2,
+        CamouflageTiming,
+        ResetStatistics,
+        LowerStatistics,
+        PostProductionUpdate,
+        PostUnloadTechnology,
+        PostLoadTechnology,
+        ContinentCategory,
+        BehaviorIs,
+        BehaviorTable,
+        ContinentById,
+        FanaticismCost,
+        ReloadRange,
+        UnloadFailedText,
+        CaptureIgnore,
+        ContinentNonSpace,
+        ContinentAt,
+        MapSize,
+        IsSpaceMap,
+        AddEvent,
+        GoalQueueClear,
+        QueuePopFrontGoal,
+        WaypointCount,
+        CopyWaypoints,
+        AttackGoalOf,
+        AttackTargetIsThis,
+        GroundGoalOf,
+        BuildGoalTarget,
+        CastCalamityType,
+        GatherGoal,
+        FindGatherSpot,
+        SetUnloadTransport,
+        GoalClone,
+        GoalSuits,
+        GoalStart,
+        AbandonGoal,
+        QueueAbandonFront,
+        SightReady,
+        GateIsSidePart,
+        FreeCamera,
+        CreateAreaEffect,
+        UnitModelParts,
+        GraphicNumParts,
+        ScratchTilesShuffle,
+        SInsuranceChatLine,
+        TPmSetLocation,
+        UnitSetTransformation,
+        BallisticPitch,
+        LineBlocked,
+        UnloadCargoAt,
+        UnloadCargoAtIndex,
+        LineFromBlocked,
+        ScratchRingCorners,
+        ScratchSquareRing,
+        GetInsurance,
+        ResearchNode,
+        ClassTechNode,
+        CurrentNode,
+        UnloadResearchMedia,
+        CitizenTechHasType,
+        NodeAvailable,
+        NodeMakesUnit,
+        NodeUnitClass,
+        NodeBuildTime,
+        SetNodeAllowed,
+        NodeAllowed,
+        NodeKind,
+        UnitUpgrade,
+        BuildTimeScale,
+        UpgradeAreaTemplate,
+        Read(Query),
+        Peer(Query),
+        Link(Link),
+        PeerLink(Link),
+        PreviousNext,
+        HeroesInProduction,
+        Stop,
+        SetSound,
+        SetPatrolGroup,
+        SetTimeWarp,
+        SetClearHeal,
+        SetClearConversion,
+        SetClearFire,
+        SetInvalidate,
+        SetClearGoal,
+        SetClearActiveGoal,
+        SetClearAnimationTime,
+        SetClearShiftQueued,
+        SetClearTurrets,
+        SetClearCloakedTime,
+        SetClearCloakable,
+        SetClearCloaked,
+        SetReplaceAffecting,
+        SetResetEffectCount,
+        SetCountEffect,
+        SetClearGarrison,
+        SetClearCollision,
+        SetClearHeld,
+        SetClearBuildTargets,
+        SetClearIgnored,
+        SetClearQueue,
+        SetPopQueue,
+        SetResearch,
+        SetFoundation,
+        SetProductionTime,
+        SetAnimation,
+        SetPauseAnimation,
+        SetCargoRoom,
+        SetGarrisonCount,
+        SetGarrisonPopulation,
+        SetWaterState,
+        SetDisabled,
+        SetDisabledReason,
+        SetCamouflageTimer,
+        SetU32C,
+        SetGrowth,
+        SetCollisionRadius,
+        SetReloadTimer,
+        SetTinted,
+        SetBuilt,
+        SetPaid,
+        SetNewTurrets,
+        SetResetTurret,
+        SetRemoveHeld,
+        SetRemoveCargo,
+        SetRemoveTarget,
+        SetRemoveProduction,
+        SetPrependProduction,
+        SetAppendProduction,
+        SetQueueTechnology,
+        SetAddContact,
+        SetRemoveContact,
+    }
+    impl Query {
+        pub(in crate::units) fn trace(self, peer: Option<u64>) -> (Trace, u64, i64) {
+            let mut a = peer.unwrap_or(0);
+            let mut b = 0;
+            let key = match self {
+                Query::SelectedClass(handle, field) => {
+                    a = handle;
+                    Query::SelectedClass(0, field)
+                }
+                Query::AtcCargo(handle, slot) => {
+                    a = handle;
+                    b = i64::from(slot);
+                    Query::AtcCargo(0, 0)
+                }
+                Query::LookupClass(index) => {
+                    b = i64::from(index);
+                    Query::LookupClass(0)
+                }
+                Query::Stance(value) => {
+                    a = value;
+                    Query::Stance(0)
+                }
+                Query::EnemyState(value) => {
+                    a = value;
+                    Query::EnemyState(0)
+                }
+                Query::StanceToward(value) => {
+                    a = value;
+                    Query::StanceToward(0)
+                }
+                Query::Hostile(value) => {
+                    a = value;
+                    Query::Hostile(0)
+                }
+                Query::Friend(value) => {
+                    a = value;
+                    Query::Friend(0)
+                }
+                Query::TownAt(value) => {
+                    b = value as i64;
+                    Query::TownAt(0)
+                }
+                Query::SamePlayer(value) => {
+                    a = value;
+                    Query::SamePlayer(0)
+                }
+                Query::SameType(value) => {
+                    a = value;
+                    Query::SameType(0)
+                }
+                Query::SameTileSize(value) => {
+                    a = value;
+                    Query::SameTileSize(0)
+                }
+                Query::Technology(value) => {
+                    b = value as i64;
+                    Query::Technology(0)
+                }
+                Query::Cargo(value) => {
+                    b = value as i64;
+                    Query::Cargo(0)
+                }
+                Query::CargoId(value) => {
+                    b = value as i64;
+                    Query::CargoId(0)
+                }
+                Query::BuildTarget(value) => {
+                    b = value as i64;
+                    Query::BuildTarget(0)
+                }
+                Query::HeldByUnit(value) => {
+                    b = value as i64;
+                    Query::HeldByUnit(0)
+                }
+                Query::ContactMissing(value) => {
+                    a = value;
+                    Query::ContactMissing(0)
+                }
+                Query::FindHeld(value) => {
+                    a = value;
+                    Query::FindHeld(0)
+                }
+                _ => self,
+            };
+            (if peer.is_some() { Trace::Peer(key) } else { Trace::Read(key) }, a, b)
+        }
+    }
+    impl Change {
+        pub(in crate::units) fn trace(self, peer: Option<u64>) -> (Trace, u64, i64, i64) {
+            let (key, a, b, c) = match self {
+                Self::HeroesInProduction(x) => (Trace::HeroesInProduction, 0, i64::from(x), 0),
+                Self::PreviousNext(x) => (Trace::PreviousNext, 0, i64::from(x), 0),
+                Self::Stop => (Trace::Stop, 0, 0, 0),
+                Self::Link(Link::CargoAt(index), value) => (Trace::Link(Link::CargoAt(0)), value, index as i64, 0),
+                Self::Link(key, value) => {
+                    (if peer.is_some() { Trace::PeerLink(key) } else { Trace::Link(key) }, value, 0, 0)
+                }
+                Self::Field(field) => match field {
+                    Field::Sound(x) => (Trace::SetSound, SoundInstanceHandle::opt_raw(x) as u64, 0, 0),
+                    Field::PatrolGroup(x) => (Trace::SetPatrolGroup, x.map_or(0, PatrolGroupId::to_raw), 0, 0),
+                    Field::TimeWarp => (Trace::SetTimeWarp, 0, 0, 0),
+                    Field::ClearHeal => (Trace::SetClearHeal, 0, 0, 0),
+                    Field::ClearConversion => (Trace::SetClearConversion, 0, 0, 0),
+                    Field::ClearFire => (Trace::SetClearFire, 0, 0, 0),
+                    Field::Invalidate => (Trace::SetInvalidate, 0, 0, 0),
+                    Field::ClearGoal => (Trace::SetClearGoal, 0, 0, 0),
+                    Field::ClearActiveGoal => (Trace::SetClearActiveGoal, 0, 0, 0),
+                    Field::ClearAnimationTime => (Trace::SetClearAnimationTime, 0, 0, 0),
+                    Field::ClearShiftQueued => (Trace::SetClearShiftQueued, 0, 0, 0),
+                    Field::ClearTurrets => (Trace::SetClearTurrets, 0, 0, 0),
+                    Field::ClearCloakedTime => (Trace::SetClearCloakedTime, 0, 0, 0),
+                    Field::ClearCloakable => (Trace::SetClearCloakable, 0, 0, 0),
+                    Field::ClearCloaked => (Trace::SetClearCloaked, 0, 0, 0),
+                    Field::ReplaceAffecting(_) => (Trace::SetReplaceAffecting, 0, 0, 0),
+                    Field::ResetEffectCount => (Trace::SetResetEffectCount, 0, 0, 0),
+                    Field::CountEffect => (Trace::SetCountEffect, 0, 0, 0),
+                    Field::ClearGarrison => (Trace::SetClearGarrison, 0, 0, 0),
+                    Field::ClearCollision => (Trace::SetClearCollision, 0, 0, 0),
+                    Field::ClearHeld => (Trace::SetClearHeld, 0, 0, 0),
+                    Field::ClearBuildTargets => (Trace::SetClearBuildTargets, 0, 0, 0),
+                    Field::ClearIgnored => (Trace::SetClearIgnored, 0, 0, 0),
+                    Field::ClearQueue => (Trace::SetClearQueue, 0, 0, 0),
+                    Field::PopQueue => (Trace::SetPopQueue, 0, 0, 0),
+                    Field::Research(x) => (Trace::SetResearch, 0, i64::from(x), 0),
+                    Field::Foundation(x) => (Trace::SetFoundation, 0, i64::from(x), 0),
+                    Field::ProductionTime(x) => (Trace::SetProductionTime, 0, i64::from(x), 0),
+                    Field::Animation(x) => (Trace::SetAnimation, 0, i64::from(x), 0),
+                    Field::PauseAnimation(x) => (Trace::SetPauseAnimation, 0, i64::from(x), 0),
+                    Field::CargoRoom(x) => (Trace::SetCargoRoom, 0, i64::from(x), 0),
+                    Field::GarrisonCount(x) => (Trace::SetGarrisonCount, 0, i64::from(x), 0),
+                    Field::GarrisonPopulation(x) => (Trace::SetGarrisonPopulation, 0, i64::from(x), 0),
+                    Field::WaterState(x) => (Trace::SetWaterState, 0, i64::from(x), 0),
+                    Field::Disabled(x) => (Trace::SetDisabled, 0, i64::from(x), 0),
+                    Field::DisabledReason(x) => (Trace::SetDisabledReason, 0, i64::from(x), 0),
+                    Field::CamouflageTimer(x) => (Trace::SetCamouflageTimer, 0, i64::from(x), 0),
+                    Field::U32C(x) => (Trace::SetU32C, 0, i64::from(x), 0),
+                    Field::Growth(x) => (Trace::SetGrowth, 0, i64::from(x.to_bits()), 0),
+                    Field::CollisionRadius(x) => (Trace::SetCollisionRadius, 0, i64::from(x.to_bits()), 0),
+                    Field::ReloadTimer(x) => (Trace::SetReloadTimer, 0, i64::from(x), 0),
+                    Field::Tinted(x) => (Trace::SetTinted, 0, i64::from(x), 0),
+                    Field::Built(x) => (Trace::SetBuilt, 0, i64::from(x), 0),
+                    Field::Paid => (Trace::SetPaid, 0, 0, 0),
+                    Field::NewTurrets(x) => (Trace::SetNewTurrets, 0, x as i64, 0),
+                    Field::ResetTurret(x) => (Trace::SetResetTurret, 0, x as i64, 0),
+                    Field::RemoveHeld(x) => (Trace::SetRemoveHeld, 0, x as i64, 0),
+                    Field::RemoveCargo(x) => (Trace::SetRemoveCargo, 0, x as i64, 0),
+                    Field::RemoveTarget(x) => (Trace::SetRemoveTarget, 0, x as i64, 0),
+                    Field::RemoveProduction(x) => (Trace::SetRemoveProduction, 0, x as i64, 0),
+                    Field::PrependProduction(x) => {
+                        (Trace::SetPrependProduction, 0, i64::from(x.mTechnology), i64::from(x.mFlag))
+                    }
+                    Field::AppendProduction(x) => {
+                        (Trace::SetAppendProduction, 0, i64::from(x.mTechnology), i64::from(x.mFlag))
+                    }
+                    Field::QueueTechnology(x, y) => (Trace::SetQueueTechnology, 0, x as i64, i64::from(y)),
+                    Field::AddContact(x) => (Trace::SetAddContact, x, 0, 0),
+                    Field::RemoveContact(x) => (Trace::SetRemoveContact, x, 0, 0),
+                },
+            };
+            (key, peer.unwrap_or(a), b, c)
+        }
+    }
+}
+#[cfg(test)]
+pub use recording::Trace;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::world::{Unit, UnitClassUpgrade};
-
-    fn run(world: &mut World, statement: Statement) -> i64 {
-        match statement.decode().unwrap() {
-            Access::Read(handle, query) => query.get(world, handle),
-            Access::Write(handle, change) => change.apply(world, handle),
-        }
+    #[test]
+    fn class_queries_resolve_explicit_handles_without_requiring_a_source_unit() {
+        let mut world = World::new();
+        let id = crate::ids::ClassId::new(2);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = u32::MAX;
+        class.fields.mWeight = -7;
+        let handle = world.unit_classes_mut().insert(id, class);
+        assert_eq!(Query::LookupClass(2).get(&world, 0) as u64, handle);
+        assert_eq!(Query::LookupClass(-1).get(&world, 0), 0);
+        assert_eq!(Query::SelectedClass(handle, ClassField::Weight).get(&world, 0), -7);
+        assert_eq!(Query::SelectedClass(0, ClassField::Weight).get(&world, 0), 0);
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mUnitClass = Some(id);
+        let (_, source) = world.units_mut().insert(unit, true);
+        assert_eq!(Query::SelectedClass(0, ClassField::Weight).get(&world, source), -7);
+        assert_eq!(Query::Class(ClassField::UnitType).get(&world, source), -1);
+        assert_eq!(Query::Class(ClassField::UnsignedType).get(&world, source), i64::from(u32::MAX));
     }
 
     #[test]
@@ -747,20 +1051,19 @@ mod tests {
         };
         let (a, pa, _) = add(1);
         let (b, pb, second) = add(2);
-        let check = |world: &mut World, op, unit, a| run(world, Statement { op, unit, a, b: 0, c: 0 });
         assert_eq!(Query::Stance(b).get(&world, a), 7);
         assert_eq!(Query::StanceToward(pb).get(&world, a), 7);
         assert_eq!(Query::HasHuman.get(&world, a), 0);
-        assert_eq!(check(&mut world, EE_UNITS_CU_ENEMY_STATE, b, pa), 7);
-        assert_eq!(check(&mut world, EE_UNITS_CU_HOSTILE, a, b), 1);
-        assert_eq!(check(&mut world, EE_UNITS_CU_HOSTILE, b, a), 0);
-        assert_eq!(check(&mut world, EE_UNITS_CU_HOSTILE, b, b), 0);
-        assert_eq!(check(&mut world, EE_UNITS_CU_PLAYER_IS_FRIEND, b, pb), 1);
-        assert_eq!(check(&mut world, EE_UNITS_CU_PLAYER_IS_FRIEND, a, pb), 0);
+        assert_eq!(Query::EnemyState(pa).get(&world, b), 7);
+        assert_eq!(Query::Hostile(b).get(&world, a), 1);
+        assert_eq!(Query::Hostile(a).get(&world, b), 0);
+        assert_eq!(Query::Hostile(b).get(&world, b), 0);
+        assert_eq!(Query::Friend(pb).get(&world, b), 1);
+        assert_eq!(Query::Friend(pb).get(&world, a), 0);
         world.take_player(second);
         assert_eq!(Query::Stance(b).get(&world, a), 0);
-        assert_eq!(check(&mut world, EE_UNITS_CU_PLAYER_IS_FRIEND, a, pb), 1);
-        assert_eq!(check(&mut world, EE_UNITS_CU_PLAYER_IS_FRIEND, 0, pa), 1);
+        assert_eq!(Query::Friend(pb).get(&world, a), 1);
+        assert_eq!(Query::Friend(pa).get(&world, 0), 1);
     }
 
     #[test]
@@ -790,15 +1093,14 @@ mod tests {
         record.unit.mStats = crate::ids::StatsHandle::from_raw(stats as usize);
         record.complex.mVelocity = 8.0;
         let (id, unit) = world.units_mut().insert(record, true);
-        let statement = |op| Statement { op, unit, a: 0, b: 0, c: 0 };
-        assert_eq!(run(&mut world, statement(EE_UNITS_CU_STATS_RANGE)), i64::from(9.25f32.to_bits()));
-        run(&mut world, statement(EE_UNITS_CU_STOP));
+        assert_eq!(Query::Range.get(&world, unit), i64::from(9.25f32.to_bits()));
+        Change::Stop.apply(&mut world, unit);
         let cx = &world.units().get(id).unwrap().complex;
         assert_eq!((cx.mVelocity, cx.mF21C), (0.0, 3.5));
         world.remove_upgrade(stats);
-        run(&mut world, statement(EE_UNITS_CU_STOP));
+        Change::Stop.apply(&mut world, unit);
         assert_eq!(world.units().get(id).unwrap().complex.mF21C, 0.0);
-        assert_eq!(run(&mut world, statement(EE_UNITS_CU_STATS_RANGE)), 0);
+        assert_eq!(Query::Range.get(&world, unit), 0);
     }
 
     #[test]
@@ -806,32 +1108,29 @@ mod tests {
         let mut world = World::new();
         let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         let (other_id, other) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let statement = |op, a| Statement { op, unit, a, b: 0, c: 0 };
-        assert_eq!(run(&mut world, statement(EE_UNITS_CU_SAME_PLAYER, other)), 1);
-        run(&mut world, statement(EE_UNITS_CU_SET_PREVIOUS_PART, unit));
-        run(&mut world, statement(EE_UNITS_CU_SET_PREVIOUS_NEXT_THIS, 0));
-        assert_eq!(run(&mut world, statement(EE_UNITS_CU_PREVIOUS_NEXT, 0)) as u64, unit);
-        run(&mut world, statement(EE_UNITS_CU_SET_PREVIOUS_PART, other));
-        run(&mut world, statement(EE_UNITS_CU_SET_PREVIOUS_NEXT_THIS, 0));
-        assert_eq!(run(&mut world, statement(EE_UNITS_CU_PART_NEXT, other)) as u64, unit);
+        assert_eq!(Query::SamePlayer(other).get(&world, unit), 1);
+        Change::Link(Link::PreviousPart, unit).apply(&mut world, unit);
+        Change::PreviousNext(true).apply(&mut world, unit);
+        assert_eq!(Query::PreviousNext.get(&world, unit) as u64, unit);
+        Change::Link(Link::PreviousPart, other).apply(&mut world, unit);
+        Change::PreviousNext(true).apply(&mut world, unit);
+        assert_eq!(Query::NextPart.get(&world, other) as u64, unit);
         world.units_mut().remove(other_id);
-        assert_eq!(run(&mut world, statement(EE_UNITS_CU_PREVIOUS_PART, 0)), 0);
-        assert_eq!(run(&mut world, statement(EE_UNITS_CU_PREVIOUS_NEXT, 0)), 0);
-        assert!(statement(EE_UNITS_CU_HELD_DEREFERENCE, 0).decode().is_none());
+        assert_eq!(Query::PreviousPart.get(&world, unit), 0);
+        assert_eq!(Query::PreviousNext.get(&world, unit), 0);
     }
 
     #[test]
     fn queues_keep_signed_technology_and_normalize_flags() {
         let mut world = World::new();
         let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let statement = |op, b, c| Statement { op, unit, a: 0, b, c };
-        run(&mut world, statement(EE_UNITS_CU_QUEUE_PUSH_BACK, 22, 0));
-        run(&mut world, statement(EE_UNITS_CU_QUEUE_PUSH_FRONT, -77, -1));
-        assert_eq!(run(&mut world, statement(EE_UNITS_CU_QUEUE_FRONT_TECHNOLOGY, 0, 0)), -77);
-        assert_eq!(run(&mut world, statement(EE_UNITS_CU_QUEUE_FRONT_FLAG, 0, 0)), 1);
-        assert_eq!(run(&mut world, statement(EE_UNITS_CU_QUEUE_BACK_TECHNOLOGY, 0, 0)), 22);
-        run(&mut world, statement(EE_UNITS_CU_QUEUE_SET_TECHNOLOGY_AT, 1, 33));
-        assert_eq!(run(&mut world, statement(EE_UNITS_CU_QUEUE_BACK_TECHNOLOGY, 0, 0)), 33);
-        assert_eq!(run(&mut world, statement(EE_UNITS_CU_QUEUE_SIZE, 0, 0)), 2);
+        Change::Field(Field::AppendProduction(production_entry(22, 0))).apply(&mut world, unit);
+        Change::Field(Field::PrependProduction(production_entry(-77, -1))).apply(&mut world, unit);
+        assert_eq!(Query::Technology(0).get(&world, unit), -77);
+        assert_eq!(Query::FrontFlag.get(&world, unit), 1);
+        assert_eq!(Query::BackTech.get(&world, unit), 22);
+        Change::Field(Field::QueueTechnology(1 as usize, 33 as i32)).apply(&mut world, unit);
+        assert_eq!(Query::BackTech.get(&world, unit), 33);
+        assert_eq!(Query::QueueSize.get(&world, unit), 2);
     }
 }

@@ -6,10 +6,9 @@
 //! records or its location: `ClearGarrison`, `ClearCollisionState`, the squared distances.
 
 use crate::combat::cg_query::CaptureScope;
-use crate::units::cu_body::{
-    CuHost, EE_UNITS_CU_CLEAR_HOLDER_FIELD, EE_UNITS_CU_DEREFERENCE, EE_UNITS_CU_HOLDER, EE_UNITS_CU_OWNER,
-};
+use crate::units::cu_body::CuHost;
 use crate::units::cu_cargo::EE_UNITS_CU_REFERENCE;
+use crate::units::cu_records::{Change, Link, Query};
 use crate::units::cu_small::{EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_RESET_COMPLEX, EE_UNITS_CU_S_RESET_UNIT};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
@@ -20,22 +19,14 @@ pub const EE_UNITS_CU_T_MOVE_TO_LOCATION: i32 = 12000;
 pub const EE_UNITS_CU_T_PM_SET_XY: i32 = 12001;
 /// `mPhysicalModel.SetLocationXYZ(GE3DPoint(f[0], f[1], f[2]))`
 pub const EE_UNITS_CU_T_PM_SET_XYZ: i32 = 12002;
-/// `mPhysicalModel.SetLocation(*(const GETransformation*)a)`
-pub const EE_UNITS_CU_T_PM_SET_LOCATION: i32 = 12003;
+
 /// `mPhysicalModel.SetModel((GEModel*)a)`
 pub const EE_UNITS_CU_T_PM_SET_MODEL: i32 = 12004;
 /// `mPhysicalModel.SetScale(GetUnitClass()->GetTileSize())`
 pub const EE_UNITS_CU_T_PM_SET_TILE_SCALE: i32 = 12005;
-/// `Init(class, transformation, player, goal queue count)`: `a` the four words
-pub const EE_UNITS_CU_T_INIT: i32 = 12007;
-/// `mWeaponTagPoint`
-pub const EE_UNITS_CU_T_WEAPON_TAG: i32 = 12013;
-/// `EECombatIsInReach(this, (EEUnit*)a)`
-pub const EE_UNITS_CU_T_IN_REACH: i32 = 12014;
+
 /// `EECombatCaptureHostRead(EE_COMBAT_HR_IN_REACH, this, a, b != 0, c, mWeaponTagPoint)` (TEST ONLY: CBQR)
 pub const EE_UNITS_CU_T_CAPTURE_IN_REACH: i32 = 12015;
-/// `mOwner = (EEComplexUnit*)a`
-pub const EE_UNITS_CU_T_SET_OWNER_FIELD: i32 = 12018;
 
 fn q<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
     h.cu(op, unit, a, b, c, &mut [0.0; 4])
@@ -61,11 +52,10 @@ pub fn set_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, p: [f32; 3], updat
     h.cu(EE_UNITS_CU_T_PM_SET_XYZ, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.0]);
 }
 
-/// `SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and y (`at`), then
-/// its model's transformation.
-pub fn set_transformation<H: CuHost + ?Sized>(h: &mut H, unit: u64, transformation: u64, at: [f32; 2], update: bool) {
-    move_to(h, unit, at[0], at[1], update);
-    q(h, EE_UNITS_CU_T_PM_SET_LOCATION, unit, transformation, 0, 0);
+/// Move to the matrix translation before applying the model transform.
+pub fn set_transformation<H: CuHost + ?Sized>(h: &mut H, unit: u64, m: &[[f32; 4]; 4], update: bool) {
+    move_to(h, unit, m[0][3], m[1][3], update);
+    h.pm_set_location(unit, m);
 }
 
 /// `SetScaledModel(model)`: the model, scaled by the class's tile size.
@@ -83,19 +73,18 @@ pub fn create<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
     unit
 }
 
-/// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: a pool unit initialised (`args` the
-/// four words).
-pub fn create_init<H: CuHost + ?Sized>(h: &mut H, heap: bool, args: u64) -> u64 {
+/// Initialize only after publishing the new unit to its arena.
+fn create_init(heap: bool, args: (u64, u64, u64, u32), init: impl FnOnce(u64, (u64, u64, u64, u32))) -> u64 {
     let unit = allocate(heap);
-    q(h, EE_UNITS_CU_T_INIT, unit, args, 0, 0);
+    init(unit, args);
     unit
 }
 
 /// `IsInReach(target)`: the combat reach inside a host-read scope; the outermost read is recorded with the weapon
 /// tag point before and after.
 pub(crate) fn is_in_reach<H: CuHost + ?Sized>(scope: CaptureScope, h: &mut H, unit: u64, target: u64) -> bool {
-    let tag_before = q(h, EE_UNITS_CU_T_WEAPON_TAG, unit, 0, 0, 0);
-    let reach = q(h, EE_UNITS_CU_T_IN_REACH, unit, target, 0, 0) != 0;
+    let tag_before = h.read_record(unit, Query::WeaponTag);
+    let reach = h.in_reach(unit, target);
     if !scope.query {
         q(h, EE_UNITS_CU_T_CAPTURE_IN_REACH, unit, target, i64::from(reach), tag_before);
     }
@@ -104,23 +93,23 @@ pub(crate) fn is_in_reach<H: CuHost + ?Sized>(scope: CaptureScope, h: &mut H, un
 
 /// `SetOwner(owner)`: a different owner replaces the old one (dereferenced) and is referenced.
 pub fn set_owner<H: CuHost + ?Sized>(h: &mut H, unit: u64, owner: u64) {
-    let old = q(h, EE_UNITS_CU_OWNER, unit, 0, 0, 0) as u64;
+    let old = h.read_record(unit, Query::Owner) as u64;
     if old != owner {
         if old != 0 {
-            q(h, EE_UNITS_CU_DEREFERENCE, unit, old, 0, 0);
+            h.dereference(unit, old);
         }
-        q(h, EE_UNITS_CU_T_SET_OWNER_FIELD, unit, owner, 0, 0);
+        h.write_record(unit, Change::Link(Link::Owner, owner));
         q(h, EE_UNITS_CU_REFERENCE, unit, owner, 0, 0);
     }
 }
 
 /// `ClearHolder()`: the holder dereferenced and forgotten.
 pub fn clear_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let holder = q(h, EE_UNITS_CU_HOLDER, unit, 0, 0, 0) as u64;
+    let holder = h.read_record(unit, Query::Holder) as u64;
     if holder != 0 {
-        q(h, EE_UNITS_CU_DEREFERENCE, unit, holder, 0, 0);
+        h.dereference(unit, holder);
     }
-    q(h, EE_UNITS_CU_CLEAR_HOLDER_FIELD, unit, 0, 0, 0);
+    h.write_record(unit, Change::Link(Link::Holder, 0));
 }
 
 /// `HasEffect(kind)`: whether an area effect of a kind acts on the unit (`GetEffect` into a dummy).
@@ -159,10 +148,10 @@ pub fn distance_squared_to_tile(from: [f32; 2], tile_x: i32, tile_y: i32) -> f32
 // ---- the bodies (`ee_units_cu_tiny`'s `what`)
 pub const EE_UNITS_CU_T_DO_SET_LOCATION_XY: i32 = 1;
 pub const EE_UNITS_CU_T_DO_SET_LOCATION: i32 = 2;
-pub const EE_UNITS_CU_T_DO_SET_TRANSFORMATION: i32 = 3;
+
 pub const EE_UNITS_CU_T_DO_SET_SCALED_MODEL: i32 = 4;
 pub const EE_UNITS_CU_T_DO_CREATE: i32 = 5;
-pub const EE_UNITS_CU_T_DO_CREATE_INIT: i32 = 6;
+
 pub const EE_UNITS_CU_T_DO_IS_IN_REACH: i32 = 10;
 pub const EE_UNITS_CU_T_DO_SET_OWNER: i32 = 11;
 pub const EE_UNITS_CU_T_DO_CLEAR_HOLDER: i32 = 12;
@@ -183,10 +172,8 @@ pub fn run<H: CuHost + ?Sized>(
     match what {
         EE_UNITS_CU_T_DO_SET_LOCATION_XY => set_location_xy(h, unit, f[0], f[1], b != 0),
         EE_UNITS_CU_T_DO_SET_LOCATION => set_location(h, unit, f, b != 0),
-        EE_UNITS_CU_T_DO_SET_TRANSFORMATION => set_transformation(h, unit, a, [f[0], f[1]], b != 0),
         EE_UNITS_CU_T_DO_SET_SCALED_MODEL => set_scaled_model(h, unit, a),
         EE_UNITS_CU_T_DO_CREATE => return create(h, heap) as i64,
-        EE_UNITS_CU_T_DO_CREATE_INIT => return create_init(h, heap, a) as i64,
         EE_UNITS_CU_T_DO_IS_IN_REACH => return i64::from(is_in_reach(CaptureScope::default(), h, unit, a)),
         EE_UNITS_CU_T_DO_SET_OWNER => set_owner(h, unit, a),
         EE_UNITS_CU_T_DO_CLEAR_HOLDER => clear_holder(h, unit),
@@ -239,8 +226,7 @@ pub mod game {
 
     /// Safe handle-based `EEComplexUnit::SetTransformation(m, update_tiles)`.
     pub(crate) fn set_transformation_of(unit: u64, m: &[[f32; 4]; 4], update_tiles: bool) {
-        move_to(&mut Game::default(), unit, m[0][3], m[1][3], update_tiles);
-        crate::units::host_fwd::set_unit_transform(unit, *m);
+        set_transformation(&mut Game::default(), unit, m, update_tiles);
     }
 
     /// `EEComplexUnit::SetTransformation(*m, update_tiles)` from a live transformation matrix handle.
@@ -263,9 +249,7 @@ pub mod game {
 
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
     pub fn cu_create_init(class: u64, transformation: u64, player: u64, goal_queues: u32) -> u64 {
-        let unit = allocate(heap());
-        crate::units::cu_life::game::ee_units_cu_init(unit, (class, transformation, player, goal_queues));
-        unit
+        create_init(heap(), (class, transformation, player, goal_queues), crate::units::cu_life::game::ee_units_cu_init)
     }
 
     /// `EEComplexUnit::DistanceSquaredTo`: between two transformations' positions (row-major 4 x 4: x and y are
@@ -282,13 +266,15 @@ pub mod game {
 
 #[cfg(test)]
 mod tests {
+    use crate::units::cu_records::{Link, Query, Trace};
+
     use super::*;
 
     #[derive(Default)]
     struct Rec {
         templates: Vec<usize>,
-        log: Vec<(i32, u64, u64, i64, i64, [f32; 3])>,
-        answers: Vec<(i32, i64)>,
+        log: Vec<(Trace, u64, u64, i64, i64, [f32; 3])>,
+        answers: Vec<(Trace, i64)>,
     }
 
     impl CuHost for Rec {
@@ -303,13 +289,13 @@ mod tests {
             (5, None)
         }
 
-        fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
+        fn record(&mut self, op: Trace, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
             self.log.push((op, unit, a, b, c, [f[0], f[1], f[2]]));
             self.answers.iter().find(|e| e.0 == op).map_or(0, |e| e.1)
         }
     }
 
-    fn ops(r: &Rec) -> Vec<i32> {
+    fn ops(r: &Rec) -> Vec<Trace> {
         r.log.iter().map(|e| e.0).collect()
     }
 
@@ -320,8 +306,8 @@ mod tests {
         assert_eq!(
             r.log,
             [
-                (EE_UNITS_CU_T_MOVE_TO_LOCATION, 1, 0, 1, 0, [2.5, 3.5, 0.0]),
-                (EE_UNITS_CU_T_PM_SET_XY, 1, 0, 0, 0, [2.5, 3.5, 0.0])
+                (Trace::Other(EE_UNITS_CU_T_MOVE_TO_LOCATION), 1, 0, 1, 0, [2.5, 3.5, 0.0]),
+                (Trace::Other(EE_UNITS_CU_T_PM_SET_XY), 1, 0, 0, 0, [2.5, 3.5, 0.0])
             ]
         );
         let mut r = Rec::default();
@@ -329,22 +315,25 @@ mod tests {
         assert_eq!(
             r.log,
             [
-                (EE_UNITS_CU_T_MOVE_TO_LOCATION, 1, 0, 0, 0, [4.0, 5.0, 0.0]),
-                (EE_UNITS_CU_T_PM_SET_XYZ, 1, 0, 0, 0, [4.0, 5.0, 6.0])
+                (Trace::Other(EE_UNITS_CU_T_MOVE_TO_LOCATION), 1, 0, 0, 0, [4.0, 5.0, 0.0]),
+                (Trace::Other(EE_UNITS_CU_T_PM_SET_XYZ), 1, 0, 0, 0, [4.0, 5.0, 6.0])
             ]
         );
         let mut r = Rec::default();
-        set_transformation(&mut r, 1, 0x70, [7.0, 8.0], true);
+        let mut matrix = [[0.0; 4]; 4];
+        matrix[0][3] = 7.0;
+        matrix[1][3] = 8.0;
+        set_transformation(&mut r, 1, &matrix, true);
         assert_eq!(
             r.log,
             [
-                (EE_UNITS_CU_T_MOVE_TO_LOCATION, 1, 0, 1, 0, [7.0, 8.0, 0.0]),
-                (EE_UNITS_CU_T_PM_SET_LOCATION, 1, 0x70, 0, 0, [0.0; 3])
+                (Trace::Other(EE_UNITS_CU_T_MOVE_TO_LOCATION), 1, 0, 1, 0, [7.0, 8.0, 0.0]),
+                (Trace::TPmSetLocation, 1, std::ptr::from_ref(&matrix) as usize as u64, 0, 0, [0.0; 3])
             ]
         );
         let mut r = Rec::default();
         set_scaled_model(&mut r, 1, 0x80);
-        assert_eq!(ops(&r), [EE_UNITS_CU_T_PM_SET_MODEL, EE_UNITS_CU_T_PM_SET_TILE_SCALE]);
+        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_T_PM_SET_MODEL), Trace::Other(EE_UNITS_CU_T_PM_SET_TILE_SCALE)]);
         assert_eq!(r.log[0].2, 0x80);
     }
 
@@ -352,11 +341,22 @@ mod tests {
     fn the_pool_bodies_in_the_originals_order() {
         let mut r = Rec::default();
         let heap = create(&mut r, true);
-        assert_eq!(ops(&r), [EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_RESET_UNIT, EE_UNITS_CU_S_RESET_COMPLEX]);
+        assert_eq!(
+            ops(&r),
+            [
+                Trace::Other(EE_UNITS_CU_S_RESET),
+                Trace::Other(EE_UNITS_CU_S_RESET_UNIT),
+                Trace::Other(EE_UNITS_CU_S_RESET_COMPLEX)
+            ]
+        );
         assert!(r.log.iter().all(|e| e.1 == heap));
-        let mut r = Rec::default();
-        let pool = create_init(&mut r, false, 0x90);
-        assert_eq!(r.log[0], (EE_UNITS_CU_T_INIT, pool, 0x90, 0, 0, [0.0; 3]));
+        let mut observed = None;
+        let args = (0x90, 0x91, 0x92, 3);
+        let pool = create_init(false, args, |unit, params| {
+            assert!(crate::units::rec::unit_id(unit).is_some());
+            observed = Some((unit, params));
+        });
+        assert_eq!(observed, Some((pool, args)));
         crate::units::rec::with_units_mut(|arena| {
             for (handle, pooled) in [(heap, false), (pool, true)] {
                 let entry = arena.remove_by_handle(handle).unwrap();
@@ -375,41 +375,44 @@ mod tests {
     #[test]
     fn the_reach_is_recorded_only_by_the_outermost_read() {
         let mut r =
-            Rec { answers: vec![(EE_UNITS_CU_T_WEAPON_TAG, 3), (EE_UNITS_CU_T_IN_REACH, 1)], ..Default::default() };
+            Rec { answers: vec![(Trace::Read(Query::WeaponTag), 3), (Trace::InReach, 1)], ..Default::default() };
         assert!(is_in_reach(CaptureScope::default(), &mut r, 1, 9));
-        assert_eq!(ops(&r), [EE_UNITS_CU_T_WEAPON_TAG, EE_UNITS_CU_T_IN_REACH, EE_UNITS_CU_T_CAPTURE_IN_REACH,]);
-        assert_eq!(r.log[2], (EE_UNITS_CU_T_CAPTURE_IN_REACH, 1, 9, 1, 3, [0.0; 3]));
+        assert_eq!(
+            ops(&r),
+            [Trace::Read(Query::WeaponTag), Trace::InReach, Trace::Other(EE_UNITS_CU_T_CAPTURE_IN_REACH),]
+        );
+        assert_eq!(r.log[2], (Trace::Other(EE_UNITS_CU_T_CAPTURE_IN_REACH), 1, 9, 1, 3, [0.0; 3]));
         let mut r = Rec::default();
         assert!(!is_in_reach(CaptureScope::default().in_query(), &mut r, 1, 9));
-        assert_eq!(ops(&r), [EE_UNITS_CU_T_WEAPON_TAG, EE_UNITS_CU_T_IN_REACH]);
+        assert_eq!(ops(&r), [Trace::Read(Query::WeaponTag), Trace::InReach]);
     }
 
     #[test]
     fn the_owner_and_the_holder_are_released_before_they_change() {
-        let mut r = Rec { answers: vec![(EE_UNITS_CU_OWNER, 0x30)], ..Default::default() };
+        let mut r = Rec { answers: vec![(Trace::Read(Query::Owner), 0x30)], ..Default::default() };
         set_owner(&mut r, 1, 0x40);
         assert_eq!(
             r.log.iter().map(|e| (e.0, e.2)).collect::<Vec<_>>(),
             [
-                (EE_UNITS_CU_OWNER, 0),
-                (EE_UNITS_CU_DEREFERENCE, 0x30),
-                (EE_UNITS_CU_T_SET_OWNER_FIELD, 0x40),
-                (EE_UNITS_CU_REFERENCE, 0x40)
+                (Trace::Read(Query::Owner), 0),
+                (Trace::Dereference, 0x30),
+                (Trace::Link(Link::Owner), 0x40),
+                (Trace::Other(EE_UNITS_CU_REFERENCE), 0x40)
             ]
         );
-        let mut r = Rec { answers: vec![(EE_UNITS_CU_OWNER, 0x40)], ..Default::default() };
+        let mut r = Rec { answers: vec![(Trace::Read(Query::Owner), 0x40)], ..Default::default() };
         set_owner(&mut r, 1, 0x40);
-        assert_eq!(ops(&r), [EE_UNITS_CU_OWNER]);
+        assert_eq!(ops(&r), [Trace::Read(Query::Owner)]);
         let mut r = Rec::default();
         set_owner(&mut r, 1, 0x40);
-        assert_eq!(ops(&r), [EE_UNITS_CU_OWNER, EE_UNITS_CU_T_SET_OWNER_FIELD, EE_UNITS_CU_REFERENCE]);
-        let mut r = Rec { answers: vec![(EE_UNITS_CU_HOLDER, 0x50)], ..Default::default() };
+        assert_eq!(ops(&r), [Trace::Read(Query::Owner), Trace::Link(Link::Owner), Trace::Other(EE_UNITS_CU_REFERENCE)]);
+        let mut r = Rec { answers: vec![(Trace::Read(Query::Holder), 0x50)], ..Default::default() };
         clear_holder(&mut r, 1);
-        assert_eq!(ops(&r), [EE_UNITS_CU_HOLDER, EE_UNITS_CU_DEREFERENCE, EE_UNITS_CU_CLEAR_HOLDER_FIELD]);
+        assert_eq!(ops(&r), [Trace::Read(Query::Holder), Trace::Dereference, Trace::Link(Link::Holder)]);
         assert_eq!(r.log[1].2, 0x50);
         let mut r = Rec::default();
         clear_holder(&mut r, 1);
-        assert_eq!(ops(&r), [EE_UNITS_CU_HOLDER, EE_UNITS_CU_CLEAR_HOLDER_FIELD]);
+        assert_eq!(ops(&r), [Trace::Read(Query::Holder), Trace::Link(Link::Holder)]);
         let mut r = Rec::default();
         assert!(has_effect(&mut r, 1, 5) && !has_effect(&mut r, 1, 6));
         assert_eq!(r.templates, [1, 1, 2]);

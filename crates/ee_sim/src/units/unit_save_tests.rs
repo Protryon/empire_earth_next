@@ -1,4 +1,5 @@
 use super::*;
+use crate::units::unit_save::stream::*;
 
 /// A recording host: every operation with its index and value, a write failing at a chosen call.
 #[derive(Default)]
@@ -8,6 +9,11 @@ struct Mock {
     writes: usize,
 }
 
+impl crate::units::save_prim::SaveIo for Mock {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        record(field, |tag, io| self.op(tag, 0, io))
+    }
+}
 impl SaveHost for Mock {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
         match op {
@@ -20,11 +26,11 @@ impl SaveHost for Mock {
         self.log.push((op, index, io.i, io.f.to_bits(), io.b));
         let writes = matches!(
             op,
-            EE_UNITS_UNIT_SAVE_WRITE_LONG
-                | EE_UNITS_UNIT_SAVE_WRITE_ULONG
-                | EE_UNITS_UNIT_SAVE_WRITE_FLOAT
-                | EE_UNITS_UNIT_SAVE_WRITE_BOOL
-                | EE_UNITS_UNIT_SAVE_WRITE_USHORT
+            WRITE_I32
+                | WRITE_U32
+                | WRITE_F32
+                | WRITE_BOOL
+                | WRITE_U16
                 | EE_UNITS_UNIT_SAVE_SECTION
                 | EE_UNITS_UNIT_SAVE_PART
         );
@@ -77,13 +83,13 @@ fn the_base_unit_writes_its_tile_id_and_flags() {
     assert_eq!(
         values,
         [
-            (EE_UNITS_UNIT_SAVE_WRITE_LONG, 12, 0),
-            (EE_UNITS_UNIT_SAVE_WRITE_LONG, -10000, 0),
-            (EE_UNITS_UNIT_SAVE_WRITE_ULONG, 0x0200_0031, 0),
-            (EE_UNITS_UNIT_SAVE_WRITE_BOOL, 0, 1),
+            (WRITE_I32, 12, 0),
+            (WRITE_I32, -10000, 0),
+            (WRITE_U32, 0x0200_0031, 0),
+            (WRITE_BOOL, 0, 1),
             // the editor selection: always false
-            (EE_UNITS_UNIT_SAVE_WRITE_BOOL, 0, 0),
-            (EE_UNITS_UNIT_SAVE_WRITE_BOOL, 0, 1),
+            (WRITE_BOOL, 0, 0),
+            (WRITE_BOOL, 0, 1),
         ]
     );
     // up to 0.6: the id, then the tile
@@ -104,11 +110,11 @@ fn the_unit_writes_its_hit_points_as_a_fraction() {
     let inp = EeUnitsUnitSaveIn { major: 0, minor: 0x100, ..Default::default() };
     assert_eq!(unit_save(&mut m, &rts, &unit, &inp), 0);
     let tail: Vec<_> = m.log[6..].to_vec();
-    assert_eq!(tail[0], (EE_UNITS_UNIT_SAVE_WRITE_ULONG, 0, 3, 0, 0));
+    assert_eq!(tail[0], (WRITE_U32, 0, 3, 0, 0));
     assert_eq!(tail[1].0, EE_UNITS_UNIT_SAVE_MAX);
-    assert_eq!(tail[2], (EE_UNITS_UNIT_SAVE_WRITE_FLOAT, 0, 0, 0.5f32.to_bits(), 0));
-    assert_eq!(tail[3], (EE_UNITS_UNIT_SAVE_WRITE_LONG, 0, 400, 0, 0));
-    assert_eq!(tail[4], (EE_UNITS_UNIT_SAVE_WRITE_LONG, 0, 0, 0, 0));
+    assert_eq!(tail[2], (WRITE_F32, 0, 0, 0.5f32.to_bits(), 0));
+    assert_eq!(tail[3], (WRITE_I32, 0, 400, 0, 0));
+    assert_eq!(tail[4], (WRITE_I32, 0, 0, 0, 0));
     assert_eq!(tail.len(), 5);
 }
 
@@ -129,14 +135,13 @@ fn the_complex_unit_writes_every_section_in_order() {
     let ids: Vec<u32> = o.iter().filter(|e| e.0 == EE_UNITS_UNIT_SAVE_ID).map(|e| e.1).collect();
     assert_eq!(ids, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 17, 12, 13, 14, 15, 0]);
     // the fractions: last hit points 10 / 50, flight 5 / 20, garrison 3 / 4, power over a zero maximum: 0
-    let floats: Vec<f32> =
-        m.log[base..].iter().filter(|e| e.0 == EE_UNITS_UNIT_SAVE_WRITE_FLOAT).map(|e| f32::from_bits(e.3)).collect();
+    let floats: Vec<f32> = m.log[base..].iter().filter(|e| e.0 == WRITE_F32).map(|e| f32::from_bits(e.3)).collect();
     assert!(floats.contains(&0.2) && floats.contains(&0.25) && floats.contains(&0.75));
-    let writes = m.log[base..].iter().filter(|e| crate::units::player_save::is_save_write(e.0)).count();
+    let writes = m.log[base..].iter().filter(|e| is_write(e.0)).count();
     // 116 primitive writes with the live and running state (counted by hand from the original's statements)
     assert_eq!(writes, 116);
     // the next trigger time crosses as the unsigned long it is
-    assert!(m.log[base..].iter().any(|e| e.0 == EE_UNITS_UNIT_SAVE_WRITE_ULONG && e.2 == 0xffff_0000));
+    assert!(m.log[base..].iter().any(|e| e.0 == WRITE_U32 && e.2 == 0xffff_0000));
 }
 
 #[test]
@@ -209,19 +214,5 @@ fn ignored_results_do_not_stop_the_save() {
     complex_save_rest(&mut m, &cx, &inp);
     assert_eq!(ops(&m.log), ops(&full.log));
     // without the live state the save ends after the unsigned long mU32C
-    assert_eq!(full.log.last().map(|e| (e.0, e.2)), Some((EE_UNITS_UNIT_SAVE_WRITE_ULONG, 77)));
-}
-
-#[test]
-fn load_cursor_belongs_to_a_single_callback_host() {
-    let mut outer_callback = |_, _, _: &mut EeUnitsUnitSaveIo| 0;
-    let mut inner_callback = |_, _, _: &mut EeUnitsUnitSaveIo| 0;
-    let mut outer = CallbackHost::new(&mut outer_callback, 1);
-    outer.cursor.build_flag = u32::MAX;
-    outer.cursor.slot = 7;
-    let inner = CallbackHost::new(&mut inner_callback, 2);
-    assert_eq!(inner.cursor.slot, 0);
-    assert_eq!(inner.cursor.entry(33).mFlag, 0);
-    let entry = outer.cursor.entry(44);
-    assert_eq!((outer.cursor.slot, entry.mTechnology, entry.mFlag), (7, 44, -1));
+    assert_eq!(full.log.last().map(|e| (e.0, e.2)), Some((WRITE_U32, 77)));
 }

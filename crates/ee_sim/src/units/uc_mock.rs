@@ -10,9 +10,19 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub goal_kind: u8,
+    pub goal_handle: u64,
+    pub goal_queries: Vec<u64>,
+    pub linked_unit: u64,
+    pub complex_reads: Vec<u64>,
+    pub animation_models: BTreeMap<u32, crate::units::animate::EeUnitsAnimateIn>,
+    pub model_reads: Vec<(u64, u32)>,
+    pub conversion_records:
+        Vec<(crate::combat::decide::EeCombatCanConvertIn, crate::combat::decide::EeCombatCanConvertOut)>,
+    pub volcano_missing: bool,
+    pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
     pub creation_reads: Vec<(usize, u64)>,
-    pub walls: crate::units::ucb_gate::tests::Walls,
     /// Number of host calls completed at each edit, target handle and value.
     pub edits: Vec<(usize, u64, UnitEdit)>,
     pub media_requests: Vec<(u64, u64, bool, bool)>,
@@ -36,20 +46,29 @@ pub struct Mock {
     pub escape: Option<[f32; 2]>,
     pub regions: Vec<(bool, u32, u32, u64)>,
     pub region_size: i64,
+    pub building: crate::units::ucb_release::tests::Building,
     pub rings: Vec<(i32, [i32; 4], u64, bool)>,
 }
 
 impl Mock {
+    pub fn with_goal(mut self, goal: u64) -> Self {
+        self.goal_handle = goal;
+        self
+    }
+    pub fn with_goal_kind(mut self, kind: u8) -> Self {
+        self.goal_kind = kind;
+        self
+    }
+    pub fn with_complex(mut self, unit: u64) -> Self {
+        self.linked_unit = unit;
+        self
+    }
     pub fn tile_size(mut self, size: i32) -> Self {
         self.creation.tile_size = size;
         self
     }
     pub fn weight(mut self, weight: i32) -> Self {
         self.creation.weight = weight;
-        self
-    }
-    pub fn family(mut self, family: i64) -> Self {
-        self.creation.family = family;
         self
     }
     pub fn cruise(mut self, altitude: f32) -> Self {
@@ -132,6 +151,23 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn complex_handle(&mut self, unit: u64) -> u64 {
+        self.complex_reads.push(unit);
+        self.linked_unit
+    }
+    fn current_goal(&mut self, _unit: u64) -> u64 {
+        self.goal_handle
+    }
+    fn goal_type(&mut self, goal: u64) -> u8 {
+        self.goal_queries.push(goal);
+        self.goal_kind
+    }
+    fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        self.model_reads.push((unit, input.state));
+        if let Some(frames) = self.animation_models.get(&input.state) {
+            *input = crate::units::animate::EeUnitsAnimateIn { state: input.state, paused: input.paused, ..*frames };
+        }
+    }
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
         self.creation_reads.push((self.log.len(), class));
         self.creation
@@ -167,7 +203,10 @@ impl UcHost for Mock {
             UnitCapture::Impact { water, .. } => {
                 (crate::units::ucs_impact::EE_UNITS_UCS_CAPTURE_IMPACT, 0, i64::from(water))
             }
-            UnitCapture::CanConvert { .. } => (crate::units::ucp_people::EE_UNITS_UCP_CAN_CONVERT_CAPTURE, 0, 0),
+            UnitCapture::CanConvert { input, output } => {
+                self.conversion_records.push((*input, *output));
+                return;
+            }
         };
         self.uc(op, 0, 0, a, b, 0, &mut [0.0; 4]);
     }
@@ -233,11 +272,5 @@ impl UcRegions for Mock {
     }
     fn regions_remove(&mut self, _table: u64, x: u32, y: u32, unit: u64) {
         self.regions.push((false, x, y, unit));
-    }
-}
-
-impl crate::units::ucb_release::UcbRust for Mock {
-    fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: u64, append: bool) {
-        self.rings.push((corners, ring, tiles, append));
     }
 }

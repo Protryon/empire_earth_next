@@ -79,13 +79,9 @@ pub(super) fn event(
 ) -> Option<i64> {
     Some(match op {
         EE_SCENARIO_EV_MAKE_AREA_EFFECTS => {
-            use crate::units::cu_world::EE_UNITS_CU_DO_MAKE_AREA_EFFECTS;
-            crate::units::cu_body::game::ee_units_cu_body(
-                EE_UNITS_CU_DO_MAKE_AREA_EFFECTS,
-                ptr(complex_of(a[0])),
-                0,
-                0,
-                0,
+            crate::units::cu_world::make_area_effects(
+                &mut crate::units::cu_body::game::Game::default(),
+                complex_of(a[0]) as u64,
             );
             0
         }
@@ -160,8 +156,12 @@ pub(super) fn event(
             UpgradeSource::Handle(a[0] as u64).read(|_, u| u.model_handle() as i64).unwrap_or(0)
         }
         EE_SCENARIO_EV_SWAP_GRAPHIC => {
-            use crate::units::cu_life::EE_UNITS_CU_DO_SWAP_GRAPHIC;
-            crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_SWAP_GRAPHIC, ptr(a[0]), a[1], a[2], 0);
+            crate::units::cu_life::swap_graphic(
+                &mut crate::units::cu_body::game::Game::default(),
+                a[0] as u64,
+                a[1] as u64,
+                a[2] as u64,
+            );
             0
         }
         // EESoundObject::Get(a0), its Play() (the effect run's same two statements)

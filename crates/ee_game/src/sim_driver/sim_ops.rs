@@ -93,7 +93,6 @@ use EeSimDriverSim as O;
 /// cbindgen:ignore
 mod sys {
 
-    pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
     pub(crate) use ee_sim::units::uck_dispatch::game::call as class_call;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
     pub(crate) use ee_sim::units::uu_search::game::ee_units_sr_search_along_list;
@@ -194,10 +193,18 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             if c == 0 {
                 0
             } else {
-                i64::from(sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, c as *mut c_void, a[0], 0, 0) as i32 as u32)
+                i64::from(ee_sim::units::cu_life::get_checksum(
+                    &mut ee_sim::units::cu_body::game::Game::default(),
+                    c as u64,
+                    a[0] as u32,
+                ) as i32 as u32)
             }
         }
-        O::DmComplexChecksum => i64::from(sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, cpp, a[0], 0, 0) as i32 as u32),
+        O::DmComplexChecksum => i64::from(ee_sim::units::cu_life::get_checksum(
+            &mut ee_sim::units::cu_body::game::Game::default(),
+            cpp as u64,
+            a[0] as u32,
+        ) as i32 as u32),
         O::DmUnitPlayerId => {
             let pl = rec::unit_player(p);
             if pl == 0 {
@@ -252,7 +259,6 @@ const UCK_WATER_IMPACT: usize = ee_sim::units::cls_dispatch::EE_UNITS_BODY_CHECK
 const UCK_CREATE_UNIT: usize = ee_sim::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT;
 const UCK_LAUNCH_PROJECTILE: usize = ee_sim::units::cls_dispatch::EE_UNITS_BODY_LAUNCH_PROJECTILE;
 const GOAL_CHECKSUM: i32 = ee_sim::units::rust_goal::EE_UNITS_GOAL_CHECKSUM;
-const CU_DO_GET_CHECKSUM: i32 = ee_sim::units::cu_life::EE_UNITS_CU_DO_GET_CHECKSUM;
 
 /// An operation with integer arguments.
 pub fn h(op: O, p: usize, a: &[i64]) -> i64 {

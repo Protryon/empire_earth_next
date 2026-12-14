@@ -75,8 +75,8 @@ fn a_still_projectile_leaves_no_trail() {
 fn an_sas_bomb_blinks_its_target() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UCS_UNIT_TYPE, UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT)
-        .answer(EE_UNITS_UC_GOAL_STATE_SELF, 5)
-        .answer(EE_UNITS_UC_GOAL_KIND, GOAL_ATTACK_UNIT)
+        .with_goal(5)
+        .with_goal_kind(GOAL_ATTACK_UNIT)
         .answer(EE_UNITS_UCS_COMPLEX_CAST, 8)
         .answer(EE_UNITS_UCS_FLIGHT_TIME, 1700);
     bomb_update(&mut h, 1, 2);

@@ -23,8 +23,6 @@ use ee_sim::combat::regions::{regions_order, regions_restore};
 use ee_sim::cp::player_game::{apply_loaded_zones, cp_state_block, LoadedCpBlock};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_save_active};
-use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
-use ee_sim::units::save_prim::game::ee_units_save_primitive;
 use ee_sim::units::world_save::*;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use ee_sim::world::view::MapView;
@@ -329,16 +327,6 @@ fn area_effects_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<
     Some(0)
 }
 
-/// `EESaveFilePrimitive`: the file primitives on the saved game's `FSFile` (the index unused).
-fn file_primitive(
-    file: ee_sim::units::player_save::SaveCtx,
-    op: i32,
-    _index: u32,
-    io: &mut EeUnitsPlayerSaveIo,
-) -> i32 {
-    ee_units_save_primitive(file, op, io)
-}
-
 /// The parts whose load and save are Rust's: the path manager's three (`EEPathManager::LoadRunningState` ..
 /// `SaveGraphSearches`), the computer players' two state blocks (`EECPLoad/SaveExperimentTimers`,
 /// `EECPLoad/SaveResourceState`), the continent regions (`EELoad/SaveContinentRegions`) and the active groups
@@ -354,9 +342,8 @@ fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
     };
     let state = |what: u32| {
         // SAFETY: the saved game's file and its primitives
-        let (r, loaded) = crate::sim_world::with_world_mut(|world| {
-            cp_state_block(world, file as u64, what + load as u32, file_primitive)
-        });
+        let (r, loaded) =
+            crate::sim_world::with_world_mut(|world| cp_state_block(world, file as u64, what + load as u32));
         if let Some(block) = loaded {
             ee_sim::world::game_hooks::after_load_world(Box::new(move |w| match block {
                 LoadedCpBlock::Timers => w.cp_timers.apply_loaded_timers(),
@@ -384,9 +371,9 @@ fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
             ee_sim::astar::world_view::registered().save_regions(file);
             0
         }
-        WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(file, file_primitive) }) as i64,
+        WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(file) }) as i64,
         WorldPart::ActiveGroups => {
-            ee_units_groups_save_active(file, file_primitive);
+            ee_units_groups_save_active(file);
             0
         }
         _ => return None,
@@ -432,9 +419,9 @@ fn part(ctx: &PwCtx, load: bool, which: WorldPart, town_areas: bool) -> i64 {
     }
 }
 
-impl ee_sim::units::player_save::PlayerSaveHost for PwCtx {
-    fn call(&mut self, op: i32, _index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(self.file), op, io)
+impl ee_sim::units::save_prim::SaveIo for PwCtx {
+    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
+        ee_sim::units::player_save::SaveCtx(self.file).transfer(field)
     }
 }
 impl WorldHost for PwCtx {

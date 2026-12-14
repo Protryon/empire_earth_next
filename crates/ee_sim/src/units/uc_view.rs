@@ -18,7 +18,6 @@ use crate::units::uc_class::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::ucp_people::{EE_UNITS_UCP_QUEUE0_KIND, EE_UNITS_UCP_QUEUE0_LEN};
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use ee_data::tables::DbUnitClass;
@@ -95,8 +94,6 @@ pub(crate) fn ulong(v: u32) -> i64 {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Kind {
     Class,
-    Air,
-    Buildings,
     Ground,
     Kinds,
     People,
@@ -181,17 +178,13 @@ pub(crate) fn uc_view(
     // Plain record writes need only the target and a typed edit. Decode them
     // before opening any read views. Host calls, including roll computation,
     // stay on the forwarding path and may re-enter the simulation.
-    use crate::units::uc_kind_view::{orientation, point};
-    use crate::units::uca_air::EE_UNITS_UCA_SET_ORIENTATION;
-    use crate::units::ucb_release::EE_UNITS_UCB_CLEAR_CONVERSION_START;
+    use crate::units::uc_kind_view::point;
     use crate::units::ucg_ground::EE_UNITS_UCG_SET_FLIGHT_TIME_OF;
     use crate::units::ucp_people::{EE_UNITS_UCP_CLEAR_CLOAKED, EE_UNITS_UCP_CLEAR_CONVERSION_START};
     use crate::units::ucs_shots::{
         EE_UNITS_UCS_FULL_SPEED, EE_UNITS_UCS_SET_CONTACT_LOCATION, EE_UNITS_UCS_SET_FLIGHT_TIME,
     };
     let edit = match (kind, op) {
-        (Kind::Air, EE_UNITS_UCA_SET_ORIENTATION) => Some((unit, UnitEdit::Orientation(orientation(f)))),
-        (Kind::Buildings, EE_UNITS_UCB_CLEAR_CONVERSION_START) => Some((unit, UnitEdit::ClearConversionStart)),
         (Kind::Ground, EE_UNITS_UCG_SET_FLIGHT_TIME_OF) => Some((a, UnitEdit::FlightTime(b as i32))),
         (Kind::People, EE_UNITS_UCP_CLEAR_CONVERSION_START) => Some((unit, UnitEdit::ClearConversionStart)),
         (Kind::People, EE_UNITS_UCP_CLEAR_CLOAKED) => Some((unit, UnitEdit::Cloaked(0))),
@@ -320,8 +313,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_HEAL_EFFECT
         | EE_UNITS_UC_YAW_VELOCITY
         | EE_UNITS_UC_CARGO_AT
-        | EE_UNITS_UCP_QUEUE0_LEN
-        | EE_UNITS_UCP_QUEUE0_KIND
         | EE_UNITS_UC_R_HIGH_GROUND_BONUS
         | EE_UNITS_UC_INSTANT_BUILD
         | EE_UNITS_UC_UNIT_PLAYER_ID
@@ -340,7 +331,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         | EE_UNITS_UC_R_RTS_TILE_OF
         | EE_UNITS_UC_R_NEXT_PART
         | EE_UNITS_UC_R_PREVIOUS_PART
-        | EE_UNITS_UC_COMPLEX_OF
         | EE_UNITS_UC_CONTAINER_OF
         | EE_UNITS_UC_CAN_GARRISON
         | EE_UNITS_UC_OUTER_SPHERE
@@ -357,8 +347,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
                 EE_UNITS_UC_HEAL_EFFECT
                 | EE_UNITS_UC_YAW_VELOCITY
                 | EE_UNITS_UC_CARGO_AT
-                | EE_UNITS_UCP_QUEUE0_LEN
-                | EE_UNITS_UCP_QUEUE0_KIND
                 | EE_UNITS_UC_R_HIGH_GROUND_BONUS
                 | EE_UNITS_UC_INSTANT_BUILD
                 | EE_UNITS_UC_UNIT_PLAYER_ID
@@ -398,8 +386,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
                         0
                     }
                     EE_UNITS_UC_TILE_NODE => crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode) as i64,
-                    EE_UNITS_UCP_QUEUE0_LEN => u.owned_goal_queue(0).map_or(0, |q| q.goals.len() as i64),
-                    EE_UNITS_UCP_QUEUE0_KIND => i64::from(crate::units::ucp_people::queued_kind(w, u, b as usize)),
                     EE_UNITS_UC_CARGO_AT => {
                         w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
                     }
@@ -424,7 +410,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
                         w.units().handle_of_opt(u.complex.mNextPart) as i64
                     }
                     EE_UNITS_UC_R_PREVIOUS_PART => w.units().handle_of_opt(u.complex.mPreviousPart) as i64,
-                    EE_UNITS_UC_COMPLEX_OF => w.units().handle_of_opt(u.unit.mComplexUnit) as i64,
                     EE_UNITS_UC_CONTAINER_OF | EE_UNITS_UC_CONTAINER => {
                         w.units().handle_of_opt(u.complex.mContainer) as i64
                     }
@@ -533,7 +518,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_DEATH_CLASS => crate::world::unit_class::class_id_to_handle(cls()?.links().mDeathClass) as i64,
         EE_UNITS_UC_DEATH_EFFECT => cls()?.links().mDeathEffect.raw() as i64,
         EE_UNITS_UC_DEATH_SOUND => u()?.stats()?.links().mDeathSound.raw() as i64,
-        EE_UNITS_UC_GOAL_STATE_SELF => u()?.goal_handle() as i64,
         // the per-tick bodies'
         EE_UNITS_UC_ANIMATION => ulong(u()?.complex_fields().mAnimation),
         EE_UNITS_UC_PAUSED => i64::from(u()?.complex_fields().mIsAnimationPaused),

@@ -22,32 +22,12 @@ use ee_base::math::um::{floor, um_arctan2};
 pub const EE_UNITS_UC_ANIMATION: i32 = 420;
 /// `unit->mIsAnimationPaused`
 pub const EE_UNITS_UC_PAUSED: i32 = 421;
-/// `unit->GetModel()->mLoops[b]`
-pub const EE_UNITS_UC_MODEL_LOOPS: i32 = 422;
-/// `unit->GetModel()->mIsSpeedScaled[b]`
-pub const EE_UNITS_UC_MODEL_SPEED_SCALED: i32 = 423;
-/// `unit->GetModel()->mSharesFrames[b]`
-pub const EE_UNITS_UC_MODEL_SHARES_FRAMES: i32 = 424;
 /// `unit->mStats->mCanFireOverWalls`
 pub const EE_UNITS_UC_CAN_FIRE_OVER_WALLS: i32 = 425;
 /// `unit->IsFoundation()`
 pub const EE_UNITS_UC_IS_FOUNDATION: i32 = 426;
 /// `unit->mAnimationTime`
 pub const EE_UNITS_UC_ANIMATION_TIME: i32 = 427;
-/// `unit->GetModel()->mHoldTimes[b]`
-pub const EE_UNITS_UC_MODEL_HOLD_TIME: i32 = 428;
-/// `unit->GetModel()->mStartFrames[b]`
-pub const EE_UNITS_UC_MODEL_START_FRAME: i32 = 429;
-/// `unit->GetModel()->mLastFrames[b]`
-pub const EE_UNITS_UC_MODEL_LAST_FRAME: i32 = 430;
-/// `unit->GetModel()->mFrameCounts[b]`
-pub const EE_UNITS_UC_MODEL_FRAME_COUNT: i32 = 431;
-/// `unit->GetModel()->mFrameTimes[b]`
-pub const EE_UNITS_UC_MODEL_FRAME_TIME: i32 = 432;
-/// `unit->GetModel()->mSound1Frames[b]`
-pub const EE_UNITS_UC_MODEL_SOUND1_FRAME: i32 = 433;
-/// `unit->GetModel()->mSound2Frames[b]`
-pub const EE_UNITS_UC_MODEL_SOUND2_FRAME: i32 = 434;
 /// `f[0] = class->GetMaxVelocity()`
 pub const EE_UNITS_UC_MAX_VELOCITY: i32 = 435;
 /// `f[0] = unit->mAngularVelocity.GetYaw()`
@@ -180,23 +160,10 @@ pub const EE_UNITS_UC_UNIT_REGIONS: i32 = 506;
 /// `EEUnitClassCount()`
 pub const EE_UNITS_UC_CLASS_COUNT: i32 = 508;
 
-// ---- the bodies (`ee_units_uc_call`'s `what`, from 40)
-pub const EE_UNITS_UC_DO_ANIMATE: i32 = 40;
-pub const EE_UNITS_UC_DO_FIRE_ON_ATTACK_FRAME: i32 = 41;
-pub const EE_UNITS_UC_DO_TURN_TURRETS: i32 = 42;
-pub const EE_UNITS_UC_DO_TURN_TURRETS_BACK: i32 = 43;
-pub const EE_UNITS_UC_DO_UPDATE_TRAIL: i32 = 44;
-pub const EE_UNITS_UC_DO_UPDATE_RIPPLES: i32 = 45;
-pub const EE_UNITS_UC_DO_CREATE_RIPPLES: i32 = 46;
-pub const EE_UNITS_UC_DO_HEAL_GARRISON: i32 = 47;
-pub const EE_UNITS_UC_DO_REGENERATE: i32 = 48;
-pub const EE_UNITS_UC_DO_ADD_TO_REGION: i32 = 49;
-pub const EE_UNITS_UC_DO_REMOVE_FROM_REGION: i32 = 50;
-
-const GOAL_ATTACK_UNIT: i64 = 2;
-const GOAL_ATTACK_GROUND: i64 = 3;
-const GOAL_CAST_CALAMITY: i64 = 11;
-const GOAL_HEAL_UNIT: i64 = 15;
+const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
+const GOAL_ATTACK_GROUND: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackGround as u8;
+const GOAL_CAST_CALAMITY: u8 = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
+const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
 const TERRAIN_SNOW: i64 = 5;
 const TERRAIN_DEEP_WATER: i64 = 1;
 const TERRAIN_SHALLOW_WATER: i64 = 10;
@@ -246,17 +213,7 @@ impl AnimationSnapshot {
 
     pub(super) fn input(self, graphic: &ee_data::tables::EeDataGraphicObjectFields) -> EeUnitsAnimateIn {
         let mut input = self.input;
-        let i = input.state as usize;
-        input.loops = graphic.mLoops[i];
-        input.speed_scaled = graphic.mIsSpeedScaled[i];
-        input.shares_frames = graphic.mSharesFrames[i];
-        input.hold_time = graphic.mHoldTimes[i];
-        input.start_frame = graphic.mStartFrames[i];
-        input.last_frame = graphic.mLastFrames[i];
-        input.frame_count = graphic.mFrameCounts[i];
-        input.frame_time = graphic.mFrameTimes[i];
-        input.sound1_frame = graphic.mSound1Frames[i];
-        input.sound2_frame = graphic.mSound2Frames[i];
+        apply_animation_model(&mut input, graphic);
         input.can_fire_over_walls &= input.paused && input.loops && input.state == 8;
         if input.paused || !input.speed_scaled {
             input.velocity = 0.0;
@@ -268,26 +225,63 @@ impl AnimationSnapshot {
     }
 }
 
+fn apply_animation_model(input: &mut EeUnitsAnimateIn, graphic: &ee_data::tables::EeDataGraphicObjectFields) {
+    let i = input.state as usize;
+    input.loops = graphic.mLoops[i];
+    input.speed_scaled = graphic.mIsSpeedScaled[i];
+    input.shares_frames = graphic.mSharesFrames[i];
+    input.hold_time = graphic.mHoldTimes[i];
+    input.start_frame = graphic.mStartFrames[i];
+    input.last_frame = graphic.mLastFrames[i];
+    input.frame_count = graphic.mFrameCounts[i];
+    input.frame_time = graphic.mFrameTimes[i];
+    input.sound1_frame = graphic.mSound1Frames[i];
+    input.sound2_frame = graphic.mSound2Frames[i];
+}
+
+#[cfg(not(test))]
+pub(super) fn animation_model(unit: u64, input: &mut EeUnitsAnimateIn) {
+    // Only a foundation uses the player-specific graphic. Release the unit borrow
+    // before looking up the player graphic, which can re-enter the simulation.
+    enum Source {
+        Foundation(u64, u64),
+        Model(u64),
+    }
+    let source = crate::world::game_hooks::with_world(|w| {
+        let view = crate::world::view::UnitView::from_world_handle(w, unit)?;
+        let u = crate::units::rec::unit_in(w, unit)?;
+        if view.is_complex() && u.complex.mIsFoundation {
+            let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
+            let class = u.unit.mUnitClass.and_then(|cid| w.class(cid)).map_or(0, crate::world::UnitClass::as_handle);
+            Some(Source::Foundation(player, class))
+        } else {
+            let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            Some(Source::Model(stats.links.mModel.raw() as u64))
+        }
+    });
+    let model = match source {
+        None => return,
+        Some(Source::Model(handle)) => handle,
+        Some(Source::Foundation(player, class)) => crate::units::uu_body::game::call(
+            crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
+            [player, class],
+            [0; 3],
+        ) as u64,
+    };
+    crate::units::rec::with_graphic_fields(model, |graphic| apply_animation_model(input, graphic));
+}
+
 fn animation_fields<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> EeUnitsAnimateIn {
     let state = s.s(EE_UNITS_UC_ANIMATION);
     let mut i = EeUnitsAnimateIn { paused: s.s(EE_UNITS_UC_PAUSED) != 0, ..Default::default() };
-    i.loops = s.b(EE_UNITS_UC_MODEL_LOOPS, state) != 0;
-    i.speed_scaled = s.b(EE_UNITS_UC_MODEL_SPEED_SCALED, state) != 0;
-    i.shares_frames = s.b(EE_UNITS_UC_MODEL_SHARES_FRAMES, state) != 0;
+    i.state = state as u32;
+    s.h.animation_model(s.unit, &mut i);
     i.can_fire_over_walls =
         if i.paused && i.loops && state == 8 { s.s(EE_UNITS_UC_CAN_FIRE_OVER_WALLS) != 0 } else { false };
     i.foundation = if !i.paused && !i.loops { s.s(EE_UNITS_UC_IS_FOUNDATION) != 0 } else { false };
-    i.state = state as u32;
     i.tick_ms = s.s(EE_UNITS_UC_TICK_MS) as u32;
     i.time = s.s(EE_UNITS_UC_ANIMATION_TIME) as u32;
     i.frame = s.s(EE_UNITS_UC_FRAME) as u32;
-    i.hold_time = s.b(EE_UNITS_UC_MODEL_HOLD_TIME, state) as u32;
-    i.start_frame = s.b(EE_UNITS_UC_MODEL_START_FRAME, state) as u32;
-    i.last_frame = s.b(EE_UNITS_UC_MODEL_LAST_FRAME, state) as u32;
-    i.frame_count = s.b(EE_UNITS_UC_MODEL_FRAME_COUNT, state) as u32;
-    i.frame_time = s.b(EE_UNITS_UC_MODEL_FRAME_TIME, state) as u32;
-    i.sound1_frame = s.b(EE_UNITS_UC_MODEL_SOUND1_FRAME, state) as u32;
-    i.sound2_frame = s.b(EE_UNITS_UC_MODEL_SOUND2_FRAME, state) as u32;
     if !i.paused && i.speed_scaled {
         i.velocity = s.float(EE_UNITS_UC_GET_VELOCITY, 0, 0);
         i.max_velocity = s.float(EE_UNITS_UC_MAX_VELOCITY, 0, 0);
@@ -385,8 +379,9 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
 pub fn fire_on_attack_frame<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, arg: i64, frame: i64) {
     let mut s = S { h, class, unit };
     let index = s.s(EE_UNITS_UC_ATTACK_FRAME_SET);
-    let first = s.b(EE_UNITS_UC_MODEL_SOUND1_FRAME, index) as u32;
-    let last = s.b(EE_UNITS_UC_MODEL_SOUND2_FRAME, index) as u32;
+    let mut frames = EeUnitsAnimateIn { state: index as u32, ..Default::default() };
+    s.h.animation_model(unit, &mut frames);
+    let (first, last) = (frames.sound1_frame, frames.sound2_frame);
     let old = s.s(EE_UNITS_UC_FRAME) as u32;
     let frame = frame as u32;
     if s.s(EE_UNITS_UC_ANIMATION) as u32 == index as u32
@@ -448,8 +443,8 @@ pub fn turn_turrets_back<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `TurnTurrets(unit)`: each turret turned toward the unit's attack, heal or calamity target; else back.
 pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h: &mut *h, class, unit };
-    let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
-    let kind = if goal != 0 { s.a(EE_UNITS_UC_GOAL_KIND, goal) } else { -1 };
+    let goal = s.h.current_goal(s.unit);
+    let kind = if goal != 0 { s.h.goal_type(goal) } else { 0 };
     if goal == 0
         || (kind != GOAL_ATTACK_UNIT
             && kind != GOAL_ATTACK_GROUND
@@ -462,7 +457,7 @@ pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut target = [0.0f32; 3];
     if kind == GOAL_ATTACK_UNIT {
         let attacked = s.a(EE_UNITS_UC_ATTACK_TARGET, goal) as u64;
-        let complex = s.a(EE_UNITS_UC_COMPLEX_OF, attacked) as u64;
+        let complex = s.h.complex_handle(attacked);
         if complex != 0 {
             s.point(EE_UNITS_UC_LOCATION, complex, 0, 0, &mut target);
         } else {
@@ -534,7 +529,7 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         return;
     }
     s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut model.m);
-    s.h.uc_typed(UcTypedOp::ScaleTags { class, unit, list: tags, from_stats: false, matrix: &mut model });
+    s.h.uc_typed(UcTypedOp::ScaleTags { class, unit, list: tags, matrix: &mut model });
     let mut i = 0i64;
     while (i as u64) < s.a(EE_UNITS_UC_TAGS_SIZE, tags) as u64 {
         let mut location = [0.0f32; 3];
@@ -543,7 +538,6 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             unit,
             list: tags,
             index: i as usize,
-            cargo: None,
             matrix: &model,
             out: &mut location,
         });
@@ -624,7 +618,7 @@ pub fn region<H: UcHost + UcRegions + ?Sized>(h: &mut H, class: u64, simple: u64
         }
         table = s.s(EE_UNITS_UC_UNIT_REGIONS) as u64;
         tile = (s.a(EE_UNITS_UC_UNIT_TILE_X, simple) as i32, s.a(EE_UNITS_UC_UNIT_TILE_Y, simple) as i32);
-        complex = s.a(EE_UNITS_UC_COMPLEX_OF, simple) as u64;
+        complex = s.h.complex_handle(simple);
     }
     let size = h.regions_size(table) as i32;
     let (x, y) = (tile.0.wrapping_div(size) as u32, tile.1.wrapping_div(size) as u32);
@@ -633,64 +627,6 @@ pub fn region<H: UcHost + UcRegions + ?Sized>(h: &mut H, class: u64, simple: u64
     } else {
         h.regions_remove(table, x, y, complex);
     }
-}
-
-/// Runs body `what` (`a`, `b`, `c` its arguments); `Animate`'s steps, else 0.
-#[allow(clippy::too_many_arguments)]
-pub fn run<H: UcHost + UcRegions + ?Sized>(
-    h: &mut H,
-    what: i32,
-    class: u64,
-    unit: u64,
-    a: u64,
-    b: i64,
-    c: i64,
-    _f: [f32; 4],
-) -> Option<i64> {
-    Some(match what {
-        EE_UNITS_UC_DO_ANIMATE => animate(h, class, unit),
-        EE_UNITS_UC_DO_FIRE_ON_ATTACK_FRAME => {
-            fire_on_attack_frame(h, class, unit, b, c);
-            0
-        }
-        EE_UNITS_UC_DO_TURN_TURRETS => {
-            turn_turrets(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_TURN_TURRETS_BACK => {
-            turn_turrets_back(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_UPDATE_TRAIL => {
-            update_trail(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_UPDATE_RIPPLES => {
-            update_ripples(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_CREATE_RIPPLES => {
-            create_ripples(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_HEAL_GARRISON => {
-            heal_garrison(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_REGENERATE => {
-            regenerate(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_ADD_TO_REGION => {
-            region(h, class, a, true);
-            0
-        }
-        EE_UNITS_UC_DO_REMOVE_FROM_REGION => {
-            region(h, class, a, false);
-            0
-        }
-        _ => return None,
-    })
 }
 
 #[cfg(not(test))]
