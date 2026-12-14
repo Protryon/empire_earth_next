@@ -1245,7 +1245,7 @@ fn fill_doppelganger_unit(d: ee_sim::ids::DoppelgangerId, out: P, map: i64, x: i
 /// EERenderObject::FillGhostRecords: a render record for every ghost unit, when the ghost units changed.
 fn fill_ghost_records() {
     let mut record = EeGfxListGhost::default();
-    super::ghost_lock(true);
+    let _guard = crate::sim_world::shared().ghost_units.lock();
     let (count, changed) = ee_sim::app::ghosts::status();
     if changed {
         for i in 0..count {
@@ -1297,7 +1297,6 @@ fn fill_ghost_records() {
             with_pools(|p| p.ghosts.push(record.clone()));
         }
     }
-    super::ghost_lock(false);
 }
 
 /// The unit picker's and the drawn set's questions of IsUnitDrawn (ee_gfx fill.rs, walk.rs).

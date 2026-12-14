@@ -343,7 +343,6 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     super::weather::install_manager(0);
     wf(w).mCalamityHelper = core::ptr::null_mut();
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, 0.35);
-    crate::gamecpp::app_direct::ghost_lock_create(w);
     for i in 0..10 {
         wf(w).mUB30[i] = 1;
     }
@@ -406,9 +405,10 @@ fn world_clear(w: P) {
         super::startup::ee_gamecpp_startup_data_paths();
     }
     world_unload_media(w);
-    crate::gamecpp::app_direct::ghost_lock(w, true);
-    ee_gamecpp_world_clear_ghosts(w as *mut c_void);
-    crate::gamecpp::app_direct::ghost_lock(w, false);
+    {
+        let _guard = crate::sim_world::shared().ghost_units.lock();
+        clear_ghosts();
+    }
     let env = wf(w).mEnvironmentManager as P;
     if env != 0 {
         super::weather::ee_gamecpp_env_set_enabled(env as *mut c_void, false);
@@ -575,15 +575,9 @@ fn world_remove_all_units(w: P) {
 }
 
 /// EEWorld::ClearGhostUnits: every ghost unit deleted, under the ghost lock.
-pub fn ee_gamecpp_world_clear_ghosts(w: *mut c_void) {
+pub fn clear_ghosts() {
     let _world = super::WorldReadGuard::acquire();
-    if ee_sim::app::ghosts::count() == 0 {
-        return;
-    }
-    let w = w as P;
-    crate::gamecpp::app_direct::ghost_lock(w, true);
-    ee_sim::app::ghosts::clear_locked();
-    crate::gamecpp::app_direct::ghost_lock(w, false);
+    ee_sim::app::ghosts::clear();
 }
 
 /// EEWorld::SetDiplomaticStance: the stance; the teams joined when the alliance becomes mutual, split when a mutual

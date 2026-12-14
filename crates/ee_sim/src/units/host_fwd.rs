@@ -583,12 +583,6 @@ fn behavior(i: i64) -> usize {
     ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, i as usize) as usize
 }
 
-/// `gWorld.mGhostUnitsLock->Enter()` / `Leave()` (owned by `ee_game`)
-fn ghost_lock(enter: bool) -> i64 {
-    (crate::host::game().g_ghost_lock)(enter);
-    0
-}
-
 /// `GetGoal()`: the unit's `mGoalState`
 fn state(unit: u64) -> u64 {
     with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0)
@@ -1909,7 +1903,6 @@ pub(crate) fn uh_map(
 /// Handles the remaining simulation placement statements.
 pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     match op {
-        crate::units::ghost_body::EE_UNITS_GHOST_LOCK_ENTER => Some(ghost_lock(true)),
         crate::units::ghost_make::EE_UNITS_GHOST_GATE_CLASS => {
             Some(class_of_kind(a, crate::units::kinds::EE_CLASS_KIND_GATE) as i64)
         }
@@ -1922,7 +1915,6 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             );
             Some(i64::from(r))
         }
-        crate::units::ghost_body::EE_UNITS_GHOST_LOCK_LEAVE => Some(ghost_lock(false)),
         // the unit a's Dereference()
         crate::units::ghost_body::EE_UNITS_GHOST_UNIT_DEREFERENCE => {
             crate::units::cu_fwd_view::release_unit_ref(a);
@@ -1944,11 +1936,7 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             Some(0)
         }
         crate::units::ghost_make::EE_UNITS_GHOST_CLEAR_GHOSTS => {
-            if crate::app::ghosts::count() != 0 {
-                ghost_lock(true);
-                crate::app::ghosts::clear_locked();
-                ghost_lock(false);
-            }
+            crate::app::ghosts::clear();
             Some(0)
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_FREE_CAMERA => Some(free_camera()),
