@@ -208,6 +208,12 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         Default::default(),
         crate::app::unit_sets::DbUnitSet { mID: 2, mUnitTypes: [9, 0, 0, 0, 0, 0, 0, 0], ..Default::default() },
     ]);
+    assert_eq!(rd(EE_SCENARIO_READ_UNIT_SET_COUNT, 0, 0), Some(3));
+    assert_eq!(rd(EE_SCENARIO_READ_CATEGORY_IN_SET, 9, 2), Some(1));
+    assert_eq!(rd(EE_SCENARIO_READ_CATEGORY_IN_SET, 8, 2), Some(0));
+    write_world(|w| w.player_by_handle_mut(f.player_addr as u64).unwrap().stats_store.raise(5, 19, 1, 0));
+    assert_eq!(rd(EE_SCENARIO_READ_STATISTIC, 1, 5), Some(19));
+    assert_eq!(rd(EE_SCENARIO_READ_STATISTIC, 0, 5), Some(0));
     assert_eq!(rd(EE_SCENARIO_READ_UNIT_SET_HAS, 1, 9), Some(-1));
     assert_eq!(rd(EE_SCENARIO_READ_UNIT_SET_HAS, 2, 9), Some(1));
     assert_eq!(rd(EE_SCENARIO_READ_UNIT_SET_HAS, 2, 8), Some(0));

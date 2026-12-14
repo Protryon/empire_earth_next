@@ -378,7 +378,7 @@ fn unit_call(what: i32, unit: P, a: i64, b: i64) -> i64 {
     sys::ee_units_unit_call(what, unit as *mut c_void, a, b, 0, 0)
 }
 
-/// `gWorld.mScenarioManager`'s `Update` or `ShowDialogMessage` (`EE_SCENARIO_MN_*`)
+/// `gWorld.mScenarioManager`'s `ShowDialogMessage` (`EE_SCENARIO_MN_*`)
 fn scenario_manager_op(op: u32) {
     let m = crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void;
     sys::ee_scenario_en_manager(m, op)
@@ -1349,15 +1349,14 @@ pub fn ticks_done() -> Option<u64> {
     (physics != 0).then(|| get!(physics, mNumTicksDone) as u64)
 }
 
-/// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
-/// effects, the units, the effects, the calamities, the AI, the scenario and the game over), then the timing averages
-/// and, on a server, the autosave clock.
+fn scenario_id() -> ee_sim::ids::ScenarioManagerId {
+    ee_sim::ids::ScenarioManagerId::from_raw(crate::gamecpp::records::g_fields().mScenarioManager as usize as u64)
+        .expect("live scenario manager")
+}
+
 /// Run `f` on `gWorld.mScenarioManager`'s fields in `ScenarioStore`.
 fn with_scenario<R>(f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R) -> R {
-    let mid =
-        ee_sim::ids::ScenarioManagerId::from_raw(crate::gamecpp::records::g_fields().mScenarioManager as usize as u64)
-            .expect("live scenario manager");
-    ee_sim::scenario::store::with_manager_mut(mid, |mgr| f(&mut mgr.fields)).expect("live scenario manager")
+    ee_sim::scenario::store::with_manager_mut(scenario_id(), |mgr| f(&mut mgr.fields)).expect("live scenario manager")
 }
 
 /// The world's live effect manager (its Rust object is the first member).
@@ -1365,6 +1364,9 @@ fn effect_manager() -> *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
     *crate::gamecpp::records::at_head_mut(crate::gamecpp::records::g_fields().mEffectManager as usize, 0)
 }
 
+/// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
+/// effects, the units, the effects, the calamities, the AI, the scenario and the game over), then the timing averages
+/// and, on a server, the autosave clock.
 fn tick(p: P) {
     if ee_sim::app::capture::ee_app_capture_active() {
         // TEST ONLY: the unit store equals the objects; the world views' check
@@ -1434,7 +1436,12 @@ fn tick(p: P) {
     if (view(|w| w.in_cinematic()) as i64) == 0 {
         result = with_scenario(|s| s.mGameResult) as i64;
     }
-    scenario_manager_op(ee_sim::scenario::entry::EE_SCENARIO_MN_UPDATE);
+    #[cfg(not(test))]
+    {
+        let manager = scenario_id();
+        let difficulty = crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel);
+        ee_sim::scenario::entry::update_manager(manager, difficulty);
+    }
     let mut new_result =
         if (view(|w| w.in_cinematic()) as i64) != 0 { 0 } else { with_scenario(|s| s.mGameResult) as i64 };
     if new_result == 0 {

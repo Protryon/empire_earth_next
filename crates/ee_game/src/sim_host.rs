@@ -46,7 +46,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gamecpp_tech_tree_player: crate::tech_tree::host::ee_gamecpp_tech_tree_player,
     ee_screens_aem_has_area_effect: crate::screens::civ_whole_ffi::ee_screens_aem_has_area_effect,
     ee_screens_aem_template_radius: crate::screens::civ_whole_ffi::ee_screens_aem_template_radius,
-    ee_scenariocpp_host_read: crate::gamecpp::scenario_host::host_read,
     ee_scenariocpp_host_world: crate::gamecpp::scenario_host::host_world,
     ee_scenariocpp_world_y: crate::gamecpp::scenario_host::world_y,
     ee_scenariocpp_world_create: crate::gamecpp::scenario_host::world_create,

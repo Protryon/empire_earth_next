@@ -1249,8 +1249,7 @@ fn pend(player: u64, group: *mut crate::units::group_obj::EeUnitsGroup) {
     });
 }
 
-/// The host read `op` (`EE_SCENARIO_READ_*`, EEScenarioManager.cpp's `ee_scenariocpp_host_read` and its object reads)
-/// answered from a record or a Rust export, or None for the C++ host's.
+/// Remaining reads after scenario composition and world queries.
 #[allow(clippy::too_many_arguments)]
 pub fn read(
     ctx: &EeScenarioHostContext,
@@ -1261,7 +1260,7 @@ pub fn read(
     d: i32,
     unit: &dyn Fn(i64) -> u64,
     manager: &dyn Fn() -> *mut c_void,
-) -> Option<i64> {
+) -> i64 {
     use crate::scenario::entry::{
         ee_scenario_en_area_contains_tile, ee_scenario_en_object_evaluate, ee_scenario_en_unit_attribute,
     };
@@ -1283,7 +1282,55 @@ pub fn read(
             })
             .unwrap_or(0)
     };
-    Some(match op {
+    match op {
+        EE_SCENARIO_READ_DIFFICULTY => ctx.difficulty as i64,
+        EE_SCENARIO_READ_RANDOM => crate::units::uc_view::physics_random_range(a, b) as i64,
+        EE_SCENARIO_READ_POPULATION | EE_SCENARIO_READ_POPULATION_LIMIT => {
+            use crate::units::{player, player_econ};
+            use std::ptr::null_mut;
+            let Some(refs) = crate::scenario::world_views::player_handle(a as i64).and_then(player::refs_of) else {
+                return 0;
+            };
+            let value = if op == EE_SCENARIO_READ_POPULATION {
+                player_econ::game::ee_units_player_econ(
+                    &refs,
+                    player_econ::EE_UNITS_ECON_TOTAL_POPULATION,
+                    null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0.0,
+                    null_mut(),
+                )
+            } else {
+                player_econ::ee_units_player_virtual(
+                    &refs,
+                    player::EE_UNITS_PLAYER_POPULATION_LIMIT,
+                    null_mut(),
+                    0,
+                    0,
+                    false,
+                )
+            };
+            value as i32 as i64
+        }
+        EE_SCENARIO_READ_CONTINENT => crate::astar::world_view::registered().continent_id_at(a, b) as i64,
+        EE_SCENARIO_READ_TOWN_CONTAINS => {
+            let pt = crate::astar::hull::EeHullPoint { x: c, y: d };
+            let inside = crate::scenario::world_views::player_handle(a as i64).and_then(|player| {
+                crate::units::player_lists::with_player_town(player, b as usize, |area| {
+                    crate::astar::area_ops::ee_astar_area_hull_contains(area, pt)
+                })
+            });
+            i64::from(inside.unwrap_or(false))
+        }
+        EE_SCENARIO_READ_UNIT_SEEN_BY => {
+            let u = by_id(a);
+            let player = crate::scenario::world_views::player_handle(b as i64).unwrap_or(0);
+            crate::combat::cg_query::ee_units_cgq_is_seen_by(u, player, false) as i64
+        }
         EE_SCENARIO_READ_CHAT_CONTAINS => {
             let mid = crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64);
             let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);
@@ -1337,8 +1384,8 @@ pub fn read(
                 && sys::ee_units_cu_tiny(EE_UNITS_CU_T_DO_IS_IN_REACH, p(cu), p(by_id(b)), 0, 0, 0.0, 0.0, 0.0) != 0)
                 as i64
         }
-        _ => return None,
-    })
+        _ => 0,
+    }
 }
 
 /// The host write `op` (`EE_SCENARIO_WRITE_*`) made in Rust, or false for the C++ host's.

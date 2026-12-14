@@ -19,7 +19,7 @@ pub enum EeScenarioYCtx<'a> {
     Run(&'a mut crate::scenario::run_state::EeScenarioRun),
 }
 
-/// The host context's record (`EESMHostContext`, ee/EEScenarioHost.h: the same pointers, C++-typed there).
+/// Records and preference inputs for one scenario operation.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeScenarioHostContext {
@@ -28,13 +28,13 @@ pub struct EeScenarioHostContext {
     pub effect: *mut c_void,
     pub object: *mut c_void,
     pub cursor: *mut c_void,
-    pub tiles: *mut c_void,
+    pub difficulty: i32,
 }
 
 impl Default for EeScenarioHostContext {
     fn default() -> Self {
         let n = std::ptr::null_mut();
-        EeScenarioHostContext { condition: n, unit: n, effect: n, object: n, cursor: n, tiles: n }
+        EeScenarioHostContext { condition: n, unit: n, effect: n, object: n, cursor: n, difficulty: 0 }
     }
 }
 
@@ -155,7 +155,6 @@ pub const EE_SCENARIO_LS_INDEX_OF: u32 = 8;
 pub const EE_SCENARIO_LS_OBJECT_CHANGED: u32 = 9;
 
 /// The manager's round entries (`ee_scenario_en_manager`).
-pub const EE_SCENARIO_MN_UPDATE: u32 = 0;
 pub const EE_SCENARIO_MN_SHOW_DIALOG: u32 = 1;
 /// `Prepare`: the media unloaded, then the players' media prepared.
 pub const EE_SCENARIO_MN_PREPARE: u32 = 2;
@@ -460,8 +459,10 @@ pub mod game {
                         ) as i64
                     }
                     EE_SCENARIO_RX_CONDITION_EVALUATE => {
-                        return ee_scenario_en_condition_evaluate(core::ptr::with_exposed_provenance_mut(a[0] as usize))
-                            as i64
+                        return ee_scenario_en_condition_evaluate(
+                            core::ptr::with_exposed_provenance_mut(a[0] as usize),
+                            ctx.host().difficulty,
+                        ) as i64
                     }
                     EE_SCENARIO_RX_OBJECT_UNIT_ATTRIBUTE => {
                         return ee_scenario_en_unit_attribute(
@@ -591,7 +592,8 @@ pub mod game {
 
     /// A round operation: a dialog message's record, the world views' answer (world_views.rs round), else the C++
     /// host's.
-    fn round_op(mid: crate::ids::ScenarioManagerId, op: u32, a: i64, b: i64, time: f32) -> i64 {
+    fn round_op(round: &EeScenarioRoundHost, op: u32, a: i64, b: i64, time: f32) -> i64 {
+        let mid = round.manager;
         use crate::scenario::cinematic::{EE_SCENARIO_ROUND_MESSAGE_SCROLL, EE_SCENARIO_ROUND_MESSAGE_UNIT};
         use crate::scenario::round::EE_SCENARIO_ROUND_MESSAGE_CINEMATIC;
         {
@@ -658,7 +660,7 @@ pub mod game {
                 _ => {}
             }
         }
-        if let Some(v) = round_list_op(mid, op, a, b, time)
+        if let Some(v) = round_list_op(round, op, a, b, time)
             .or_else(|| record_round_op(mid, op))
             .or_else(|| message_round_op(mid, op, a))
         {
@@ -759,7 +761,6 @@ pub mod game {
         let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         let hctx = ctx.host_mut();
         crate::scenario::host_native::read(hctx, op, a, b, c, d, &unit_by_id, &manager)
-            .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_host_read)(op, a, b, c, d))
     }
 
     /// A text host op: the player count is the world's record's (`gWorld.mNumPlayers`), the rest the host's.
@@ -1238,7 +1239,8 @@ pub mod game {
     }
 
     /// A round operation on the manager `mid`'s element lists (Rust's), else None.
-    fn round_list_op(mid: crate::ids::ScenarioManagerId, op: u32, a: i64, b: i64, time: f32) -> Option<i64> {
+    fn round_list_op(round: &EeScenarioRoundHost, op: u32, a: i64, b: i64, time: f32) -> Option<i64> {
+        let mid = round.manager;
         use crate::scenario::cinematic::{
             EE_SCENARIO_ROUND_OBJECT_COUNT, EE_SCENARIO_ROUND_OBJECT_REPLACE, EE_SCENARIO_ROUND_PENDING_COUNT,
             EE_SCENARIO_ROUND_PENDING_EXECUTE, EE_SCENARIO_ROUND_PENDING_EXISTS, EE_SCENARIO_ROUND_TRIGGER_FIELDS,
@@ -1265,7 +1267,11 @@ pub mod game {
             EE_SCENARIO_ROUND_TRIGGER_COUNT => len(EE_SCENARIO_LIST_TRIGGERS),
             EE_SCENARIO_ROUND_TRIGGER_FIELDS => at(EE_SCENARIO_LIST_TRIGGERS) as usize as i64,
             EE_SCENARIO_ROUND_EVALUATE_TRIGGER => {
-                ee_scenario_en_trigger_evaluate(at(EE_SCENARIO_LIST_TRIGGERS), time);
+                ee_scenario_en_trigger_evaluate(
+                    at(EE_SCENARIO_LIST_TRIGGERS),
+                    time,
+                    round.difficulty.expect("trigger evaluation during update"),
+                );
                 0
             }
             EE_SCENARIO_ROUND_EFFECTS => len(EE_SCENARIO_LIST_EFFECTS),
@@ -1349,7 +1355,7 @@ pub mod game {
 
     /// The round host over `manager` (`EESMRoundHost`).
     fn round_host(manager: *mut c_void) -> EeScenarioRoundHost {
-        EeScenarioRoundHost { manager: mgr_id(manager), op: round_op }
+        EeScenarioRoundHost { manager: mgr_id(manager), difficulty: None, op: round_op }
     }
 
     fn null() -> *mut c_void {
@@ -1361,9 +1367,9 @@ pub mod game {
 
     // --------------------------------------------------------------------------------------- the condition
     /// `EESMCondition::Evaluate` (with the SMCE record).
-    pub fn ee_scenario_en_condition_evaluate(c: *mut c_void) -> bool {
+    fn ee_scenario_en_condition_evaluate(c: *mut c_void, difficulty: i32) -> bool {
         let mut run = || {
-            let mut ctx = EeScenarioHostContext { condition: c, ..Default::default() };
+            let mut ctx = EeScenarioHostContext { condition: c, difficulty, ..Default::default() };
             let mut h = host(&mut ctx);
             let cond = crate::scenario::store::with_condition(elem_id(c), |cond| {
                 crate::scenario::condition::EeScenarioCondition::from(&cond.mFields)
@@ -1574,9 +1580,9 @@ pub mod game {
 
     // ----------------------------------------------------------------------------------------- the trigger
     /// `EESMTrigger::Evaluate` (with the SMTE record).
-    pub fn ee_scenario_en_trigger_evaluate(t: *mut c_void, time: f32) {
+    fn ee_scenario_en_trigger_evaluate(t: *mut c_void, time: f32, difficulty: i32) {
         let run = || {
-            let mut ctx = EeScenarioHostContext::default();
+            let mut ctx = EeScenarioHostContext { difficulty, ..Default::default() };
             let mut h = host(&mut ctx);
             trigger_members::ee_scenario_trigger_evaluate_member(&mut h, t, time);
         };
@@ -1815,11 +1821,16 @@ pub mod game {
         }
     }
 
-    /// `EEScenarioManager::Update`, `ShowDialogMessage`, `Prepare` (`EE_SCENARIO_MN_*`).
+    /// Run this tick with the same difficulty preference for every trigger.
+    pub fn update_manager(manager: crate::ids::ScenarioManagerId, difficulty: i32) {
+        let mut host = EeScenarioRoundHost { manager, difficulty: Some(difficulty), op: round_op };
+        crate::scenario::round::update(&mut host);
+    }
+
+    /// `ShowDialogMessage`, `Prepare` (`EE_SCENARIO_MN_*`).
     pub fn ee_scenario_en_manager(m: *mut c_void, op: u32) {
         let mut h = round_host(m);
         match op {
-            EE_SCENARIO_MN_UPDATE => crate::scenario::round::update(&mut h),
             EE_SCENARIO_MN_SHOW_DIALOG => crate::scenario::round::show_dialog(&mut h),
             EE_SCENARIO_MN_RESET => {
                 crate::scenario::store::with_manager_mut(h.manager, |mgr| {
@@ -2127,7 +2138,7 @@ mod tests {
     }
 
     #[test]
-    fn context_records_are_pointer_lists() {
+    fn context_record_sizes_and_defaults() {
         assert_eq!(std::mem::size_of::<EeScenarioHostContext>(), 6 * std::mem::size_of::<usize>());
         assert_eq!(std::mem::size_of::<EeScenarioTextContext>(), 2 * std::mem::size_of::<usize>());
         assert!(EeScenarioHostContext::default().unit.is_null());
