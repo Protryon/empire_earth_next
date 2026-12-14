@@ -4,8 +4,8 @@ On 2026-12-14, `83cc2cf10` removed the last entries and registration for
 `ee_sim::host::GameHost`. The last two operations were calamity creation
 and player commands. Farm replant orders now use the active network session.
 
-Other interfaces remain. The generic hosts in `units/host.rs` and
-`netmsg/bodies.rs` are distinct types. The simulation still uses
+Other interfaces remained at that point. The generic hosts in `units/host.rs` and
+`netmsg/bodies.rs` are distinct types. The simulation still used
 `world::GameHooks`, operation-specific callbacks such as aircraft departure,
 and integer dispatch between Rust modules.
 
@@ -79,7 +79,7 @@ Use `--rev 0a7be5593` to reproduce the baseline and `--dispatch` to
 exclude sentinel and idle-action data. The two source scans overlap.
 They miss variable arguments, selector aliases and other prefixes.
 For instance, `EE_COMBAT_SHOT_*` in `uc_host_fwd.rs` and the numeric
-player statistics API are separate work. The signature heuristic above
+player statistics API fell outside those scans. The signature heuristic above
 includes data parameters such as `kind`.
 
 Saved build queues now use a local vector in `dop_repair.rs`. Unit classes
@@ -87,6 +87,41 @@ use typed calls in place of `UcHost::uc` and `UcTypedOp`. Movement modes
 retain their capture values. The unit-copy media regression test preserves
 the earlier unit-handle lookup so that any change to its semantics can
 be evaluated separately against the gameplay traces.
+
+## Simulation selector removal
+
+The next pass covered combat shots, player statistics, pathfinding, AI,
+network message handling, technologies, calamities and scenario operations.
+The counts below compare production source at two revisions. The first
+argument and match counts are subsets of the reference count.
+
+| Static measure | 8301cdf54 | 057f72bbc |
+| --- | ---: | ---: |
+| Tracked selector references in ee_sim | 9,324 | 0 |
+| Tracked selectors as first arguments | 2,405 | 0 |
+| Tracked selectors immediately before match arrows | 1,930 | 0 |
+| Integer dispatch signature heuristic in ee_sim | 617 | 270 |
+| Indirect World access sites in ee_sim | 764 | 760 |
+| Indirect World access sites across the workspace | 925 | 915 |
+| Unsafe census total in ee_sim | 35 | 35 |
+
+```sh
+python3 -I tools/port/dispatch_sites.py --rev 8301cdf54
+python3 -I tools/port/dispatch_sites.py --check
+python3 -I tools/port/test_dispatch_sites.py
+python3 -I tools/port/unsafe_census.py --ratchet 8301cdf54
+```
+
+The scanner covers the named selector families listed in the script.
+Review bare numbers and aliases separately. That review also replaced
+queue, diplomacy and attack-goal selectors with named methods.
+
+Scenario world operations now carry typed arguments in `WorldOp`.
+The duplicate routing table is gone. Some reads still encode results in
+`i64`. Camera commands have dedicated variants. Saved data, network
+identifiers and trace tags retain their numeric values. The signature
+heuristic includes legitimate data fields, so inspect each remaining
+parameter before changing it.
 
 ## Original work plan at `83cc2cf10`
 
