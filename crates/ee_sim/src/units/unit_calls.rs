@@ -98,7 +98,6 @@ pub mod game {
     use crate::units::cu_small::{EE_UNITS_CU_S_DO_CLEAR, EE_UNITS_CU_S_DO_LAST_DEREFERENCE};
     use crate::units::cu_world::game::ee_units_cu_sight_moved;
     use crate::units::cu_world::{EE_UNITS_CU_DO_FIND_AREA_TILE, EE_UNITS_CU_DO_IS_PASSABLE_BY};
-    use crate::units::dop_repair::game::ee_units_dop_repair_pointers;
     use crate::units::eu_body::game::ee_units_eu_body;
     use crate::units::eu_body::{EE_UNITS_EU_DO_FIND_AREA_TILE, EE_UNITS_EU_DO_KILL};
     use crate::units::eu_more::game::ee_units_eu_more;
@@ -169,7 +168,9 @@ pub mod game {
             (EE_UNITS_VC_SIGHT_ON_HERE | EE_UNITS_VC_SIGHT_OFF_HERE, true) => {
                 ee_units_sight(u, tx, ty, u8::from(call == EE_UNITS_VC_SIGHT_ON_HERE));
             }
-            (EE_UNITS_VC_REPAIR_POINTERS, true) => return ee_units_dop_repair_pointers(unit, a as u32, b as u32),
+            (EE_UNITS_VC_REPAIR_POINTERS, true) => {
+                return crate::units::dop_repair::game::repair_pointers(u, a as u32, b as u32)
+            }
             (EE_UNITS_VC_CLEAR, true) => {
                 ee_units_cu_small(EE_UNITS_CU_S_DO_CLEAR, unit, null_mut(), 0);
             }
