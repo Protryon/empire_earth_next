@@ -261,6 +261,8 @@ const OFF_MAP: i64 = -10000;
 
 /// The C++ the player's bodies call beyond the groups and the selection.
 pub trait PlayerBodyHost: SelectionHost {
+    fn delete_town(&mut self, town: u64);
+    fn delete_herd(&mut self, herd: u64);
     /// one operation (`EE_UNITS_PLAYER_BODY_*`) on player `player`
     fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64;
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
@@ -539,16 +541,14 @@ pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
 
 /// The towns' (`towns`) or the herds' `EEDeletePointers`: each area deleted in order, then the list cleared.
 fn delete_areas<H: PlayerBodyHost>(h: &mut H, p: u64, towns: bool) {
-    use crate::units::player_rest::EE_UNITS_PLAYER_BODY_HERD_DELETE;
-    use crate::units::town_split::EE_UNITS_PLAYER_BODY_TOWN_DELETE;
-    let (list, delete) = if towns {
-        (EE_UNITS_LISTS_TOWNS, EE_UNITS_PLAYER_BODY_TOWN_DELETE)
-    } else {
-        (EE_UNITS_LISTS_HERDS, EE_UNITS_PLAYER_BODY_HERD_DELETE)
-    };
+    let list = if towns { EE_UNITS_LISTS_TOWNS } else { EE_UNITS_LISTS_HERDS };
     for i in 0..h.list_len(p, list) {
         let area = h.list_at(p, list, i);
-        op(h, delete, p, area, 0, 0);
+        if towns {
+            h.delete_town(area);
+        } else {
+            h.delete_herd(area);
+        }
     }
     h.list_clear(p, list, false);
 }
@@ -1087,6 +1087,12 @@ pub mod game {
     use crate::units::group_obj::GroupHost;
 
     impl PlayerBodyHost for GameGroups {
+        fn delete_town(&mut self, town: u64) {
+            crate::cp::town_game::delete_town(town);
+        }
+        fn delete_herd(&mut self, herd: u64) {
+            crate::cp::herd_game::delete_herd(herd);
+        }
         fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
             body_host(op, player, a, b, c)
         }
