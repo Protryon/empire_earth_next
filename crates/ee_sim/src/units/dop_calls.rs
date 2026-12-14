@@ -17,8 +17,6 @@ use crate::units::dm_dop::{
     EE_UNITS_DM_DG_DO_REPAIR_POINTERS, EE_UNITS_DM_DG_DO_SAVE,
 };
 use crate::units::dop_file::game as complex;
-use crate::units::dop_more::game::ee_units_dop_more;
-use crate::units::dop_more::{EE_UNITS_DOPX_DO_CLEAR, EE_UNITS_DOPX_DO_REPAIR_POINTERS};
 use crate::units::obj_fields::with_doppelganger;
 
 /// `Load(b, c, *a)` (`a` the `FSFile*`, `b`, `c` the versions)
@@ -48,7 +46,10 @@ pub fn ee_units_dop_call(what: i32, dop: u64, a: *mut c_void, b: i64, c: i64) ->
         (EE_UNITS_DC_LOAD, false) => ee_units_dm_dop(EE_UNITS_DM_DG_DO_LOAD, dop, a, null_mut(), null_mut()),
         (EE_UNITS_DC_SAVE, true) => complex::save(dop, ee_base::fs::CppFile(a)),
         (EE_UNITS_DC_SAVE, false) => ee_units_dm_dop(EE_UNITS_DM_DG_DO_SAVE, dop, a, null_mut(), null_mut()),
-        (EE_UNITS_DC_REPAIR_POINTERS, true) => ee_units_dop_more(EE_UNITS_DOPX_DO_REPAIR_POINTERS, dop, b, c),
+        (EE_UNITS_DC_REPAIR_POINTERS, true) => {
+            crate::units::dop_more::game::repair_pointers(dop);
+            0
+        }
         (EE_UNITS_DC_REPAIR_POINTERS, false) => {
             ee_units_dm_dop(EE_UNITS_DM_DG_DO_REPAIR_POINTERS, dop, null_mut(), null_mut(), null_mut())
         }
@@ -62,7 +63,10 @@ pub fn ee_units_dop_call(what: i32, dop: u64, a: *mut c_void, b: i64, c: i64) ->
             0
         }
         (EE_UNITS_DC_INITIALIZE_COPY, false) => ee_units_dm_dop(EE_UNITS_DM_DG_DO_INITIALIZE_COPY, dop, a, p(b), p(c)),
-        (EE_UNITS_DC_CLEAR, true) => ee_units_dop_more(EE_UNITS_DOPX_DO_CLEAR, dop, 0, 0),
+        (EE_UNITS_DC_CLEAR, true) => {
+            crate::units::dop_more::game::clear(dop);
+            0
+        }
         (EE_UNITS_DC_CLEAR, false) => ee_units_dm_dop(EE_UNITS_DM_DG_DO_CLEAR, dop, null_mut(), null_mut(), null_mut()),
         _ => 0,
     }

@@ -1873,11 +1873,6 @@ pub(crate) fn cond_host_view(
     })
 }
 
-/// `USavedID(p)`: a saved id held in a pointer member (its low 32 bits)
-fn saved_id<T>(p: *mut T) -> i64 {
-    i64::from(p as usize as u32)
-}
-
 /// Direct operations on the complex unit or doppelganger during repair, loading and saving.
 #[allow(clippy::unnecessary_cast)] // c_long/c_ulong are 32-bit on Windows, 64-bit on LP64
 pub(crate) fn dop_view(
@@ -1888,10 +1883,8 @@ pub(crate) fn dop_view(
     b: i64,
     c: i64,
 ) -> Option<i64> {
-    use crate::units::dop_more::*;
-    use crate::units::dop_records::{DopEdit, RecordEdit, UnitEdit};
+    use crate::units::dop_records::{RecordEdit, UnitEdit};
     use crate::units::dop_repair::*;
-    use crate::world::unit_class_fields::GraphicObjectHandle;
     let u = U(unit);
     let v = match op {
         // units round 16 (fork C): the old save's attack goal takes the unit as its attacker again
@@ -1928,23 +1921,6 @@ pub(crate) fn dop_view(
             crate::units::cu_fwd_view::unit_reference(a);
             0
         }
-        EE_UNITS_DOPX_BASE_CLEAR => {
-            crate::units::dm_dop::game::ee_units_dm_dop(
-                crate::units::dm_dop::EE_UNITS_DM_DG_DO_CLEAR,
-                unit,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            );
-            0
-        }
-        EE_UNITS_DOPX_BASE_REPAIR => crate::units::dm_dop::game::ee_units_dm_dop(
-            crate::units::dm_dop::EE_UNITS_DM_DG_DO_REPAIR_POINTERS,
-            unit,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        ) as i32 as i64,
         EE_UNITS_DOP_GOAL_QUEUE_CLEAR => {
             goals::clear_queue(unit, b as usize);
             0
@@ -1975,10 +1951,6 @@ pub(crate) fn dop_view(
         EE_UNITS_DOP_HAS_GHOSTS => i64::from(crate::save_versions::EESaveHasGhosts(b as u32, c as u32)),
         EE_UNITS_DOP_HAS_LIVE_STATE => i64::from(crate::save_versions::EESaveHasLiveState(b as u32, c as u32)),
         EE_UNITS_DOP_HAS_RUNNING_STATE => i64::from(crate::save_versions::EESaveHasRunningState(b as u32, c as u32)),
-        EE_UNITS_DOPX_FREE => {
-            crate::units::dm_body::game::ee_units_dm_body(crate::units::dm_body::EE_UNITS_DM_DO_FREE, p(unit), 0, 0, 0);
-            0
-        }
         EE_UNITS_DOP_CITIZEN_COUNT => with_unit(unit, |x| x.complex.mCitizenBuildQueue.len() as i64).unwrap_or(0),
         EE_UNITS_DOP_CITIZEN_REFERENCE | EE_UNITS_DOP_HELD_AT => {
             let target = rec::with_units(|units| {
@@ -2124,30 +2096,6 @@ pub(crate) fn dop_view(
             );
             0
         }
-        EE_UNITS_DOPX_ADD_TO_TILES => {
-            let (seen, tx, ty) = crate::units::obj_fields::with_doppelganger(unit, |d| {
-                (d.base.mUnit.raw() as u64, d.complex.mTileX as i64, d.complex.mTileY as i64)
-            })
-            .unwrap_or((0, 0, 0));
-            let airport = rec::with_unit_class(seen, |_, cls| cls.fields.mUnitType == 66).unwrap_or(false); // kUnitTypeAirport
-            crate::units::dm_body::game::ee_units_dm_body(
-                crate::units::dm_body::EE_UNITS_DM_DO_ADD_TO_TILES,
-                p(unit),
-                tx,
-                ty,
-                i64::from(airport),
-            );
-            0
-        }
-        EE_UNITS_DOPX_HAS_MODEL | EE_UNITS_DOPX_MODEL_SAVED_ID => {
-            let ptr = crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.as_ptr())
-                .unwrap_or(std::ptr::null_mut());
-            if op == EE_UNITS_DOPX_HAS_MODEL {
-                i64::from(!ptr.is_null())
-            } else {
-                saved_id(ptr.cast::<std::ffi::c_void>())
-            }
-        }
         _ => {
             let edit = match op {
                 EE_UNITS_DOP_CITIZEN_QUEUE_CLEAR => RecordEdit::Unit(UnitEdit::ClearCitizens),
@@ -2173,18 +2121,6 @@ pub(crate) fn dop_view(
                 EE_UNITS_DOP_SET_ROTTING_AWAY_TIME => RecordEdit::Unit(UnitEdit::RottingTime(b as i32)),
                 EE_UNITS_DOP_SET_RESOURCE_AMOUNT => RecordEdit::Unit(UnitEdit::Resource(b as i32)),
                 EE_UNITS_DOP_DELETABLE_FROM_CLASS => RecordEdit::ClassDeletability,
-                EE_UNITS_DOPX_FINISH_FRACTIONS => RecordEdit::FinishFractions,
-                EE_UNITS_DOPX_ZERO_FRAME => RecordEdit::Doppelganger(DopEdit::Frame(0)),
-                EE_UNITS_DOPX_ZERO_ANIMATION => RecordEdit::Doppelganger(DopEdit::Animation(0)),
-                EE_UNITS_DOPX_NOT_FOUNDATION => RecordEdit::Doppelganger(DopEdit::Foundation(false)),
-                EE_UNITS_DOPX_TILE_X_OFF => RecordEdit::Doppelganger(DopEdit::TileX(-10000)),
-                EE_UNITS_DOPX_TILE_Y_OFF => RecordEdit::Doppelganger(DopEdit::TileY(-10000)),
-                EE_UNITS_DOPX_ZERO_SCALE => RecordEdit::Doppelganger(DopEdit::Scale(0.0)),
-                EE_UNITS_DOPX_CLEAR_MODEL => RecordEdit::Doppelganger(DopEdit::Model(GraphicObjectHandle::NONE)),
-                EE_UNITS_DOPX_ZERO_HIT_POINTS => RecordEdit::Doppelganger(DopEdit::Packed(0)),
-                EE_UNITS_DOPX_SET_MODEL => {
-                    RecordEdit::Doppelganger(DopEdit::Model(GraphicObjectHandle::from_raw(a as usize)))
-                }
                 _ => return None,
             };
             edit.commit(unit);

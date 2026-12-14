@@ -147,14 +147,7 @@ impl UnitEdit<'_> {
 /// source before resolving the mutable target so self-copy is well defined.
 pub(super) enum DopEdit {
     Position([f32; 3]),
-    Foundation(bool),
     Packed(i32),
-    Frame(u32),
-    Animation(u32),
-    Scale(f32),
-    TileX(i32),
-    TileY(i32),
-    Model(GraphicObjectHandle),
 }
 
 impl DopEdit {
@@ -167,14 +160,7 @@ impl DopEdit {
                     row[3] = v;
                 }
             }
-            Self::Foundation(v) => x.mIsFoundation = v,
             Self::Packed(v) => x.mPackedHitPoints = v,
-            Self::Frame(v) => x.mFrame = v,
-            Self::Animation(v) => x.mAnimation = v,
-            Self::Scale(v) => x.mScale = v,
-            Self::TileX(v) => x.mTileX = v,
-            Self::TileY(v) => x.mTileY = v,
-            Self::Model(v) => x.mModel = v,
         }
     }
 }
@@ -482,14 +468,10 @@ mod tests {
         assert_eq!((d.mPackedHitPoints, d.mFrame, d.mAnimation, d.mScale), (i32::MIN | 55, 11, 48, 1.25));
         RecordEdit::PackAmount { source, resource: false }.apply(&mut w, h);
         crate::units::dop_file::place_simple(&mut w.doppelganger_mut(id).unwrap().complex, 0.);
-        for edit in [
-            DopEdit::TileX(-10000),
-            DopEdit::TileY(8),
-            DopEdit::Model(GraphicObjectHandle::NONE),
-            DopEdit::Position([1.0, 2.0, 3.0]),
-        ] {
-            RecordEdit::Doppelganger(edit).apply(&mut w, h);
-        }
+        let d = &mut w.doppelganger_mut(id).unwrap().complex;
+        d.mTileX = -10000;
+        d.mTileY = 8;
+        RecordEdit::Doppelganger(DopEdit::Position([1., 2., 3.])).apply(&mut w, h);
         RecordEdit::CopyView(h).apply(&mut w, h);
         let other = w.register_doppelganger(Default::default());
         RecordEdit::CopyView(h).apply(&mut w, other.to_raw());
