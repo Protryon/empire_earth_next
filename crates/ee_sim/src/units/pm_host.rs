@@ -110,20 +110,14 @@ fn goal_point(which: i32, goal: u64) -> Ge3DPoint {
     point(p)
 }
 
-/// A complex unit's statement through its C++ host (`EE_UNITS_CU_*`: cu_body.rs' game host).
-fn cu_host(op: i32, obj: u64, a: u64) -> i64 {
-    use crate::units::cu_body::CuHost;
-    crate::units::cu_body::game::Game::default().cu(op, obj, a, 0, 0, &mut [0.0; 4])
-}
-
 /// The unit's `GetModel()->GetNumParts()` (the update host's turret test reads it too: uai_fwd_view.rs).
 pub(crate) fn model_parts(obj: u64) -> i32 {
-    cu_host(crate::units::cu_life::EE_UNITS_CU_UNIT_MODEL_PARTS, obj, obj) as i32
+    crate::world::game_hooks::shared().graphics.turret_count(model_of(obj)) as i32
 }
 
 /// The unit's `GetModel()` (an `EEGraphicObject*`: its stats' model, a foundation's player graphic).
 fn model_of(obj: u64) -> u64 {
-    cu_host(crate::units::cu_body::EE_UNITS_CU_MODEL, obj, 0) as u64
+    crate::units::host_fwd::unit_model(obj)
 }
 
 /// A tiny complex unit call (`EE_UNITS_CU_T_DO_*`).

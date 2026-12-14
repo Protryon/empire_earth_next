@@ -44,12 +44,8 @@ pub const EE_UNITS_UC_IS_HUMAN: i32 = 119;
 pub const EE_UNITS_UC_QUEUED_GOAL: i32 = 120;
 /// goal `a`'s `GetGoalLocation` into `f[0..3]`
 pub const EE_UNITS_UC_GOAL_LOCATION: i32 = 122;
-/// goal `a`'s `mKind`
-pub const EE_UNITS_UC_GOAL_KIND: i32 = 123;
 /// `EEAttackUnitCast(goal a)->GetAttackTarget()`
 pub const EE_UNITS_UC_ATTACK_TARGET: i32 = 124;
-/// unit `a`'s `GetComplexUnit()`
-pub const EE_UNITS_UC_COMPLEX_OF: i32 = 125;
 /// complex unit `a`'s `mContainer`
 pub const EE_UNITS_UC_CONTAINER_OF: i32 = 126;
 /// unit `a`'s `GetPosition` into `f[0..3]`
@@ -142,10 +138,10 @@ const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 const FAMILY_HELICOPTER: i64 = 0x10;
 const MOVEMENT_SEA: i64 = 4;
 const MOVEMENT_SPACE: i64 = 8;
-const GOAL_LOCATION: i64 = 1;
-const GOAL_ATTACK_UNIT: i64 = 2;
-const GOAL_BUILD_REPAIR: i64 = 4;
-const GOAL_LOAD_GARRISON: i64 = 12;
+const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
+const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
+const GOAL_BUILD_REPAIR: u8 = crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair as u8;
+const GOAL_LOAD_GARRISON: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8;
 /// `k447AFC` (the location's rings per outer sphere)
 const RINGS_PER_SPHERE: f32 = 10.0;
 
@@ -306,7 +302,7 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
                 have_goal_point = true;
             } else {
                 let goal = p.b(EE_UNITS_UC_QUEUED_GOAL, queue) as u64;
-                if p.a(EE_UNITS_UC_GOAL_KIND, goal) != GOAL_ATTACK_UNIT {
+                if p.h.goal_type(goal) != GOAL_ATTACK_UNIT {
                     // the original does not set the flag on this branch
                     p.point(EE_UNITS_UC_GOAL_LOCATION, goal, &mut goal_point);
                 } else {
@@ -314,16 +310,9 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
                     if target == 0 {
                         have_goal_point = false;
                     } else {
-                        let complex = p.a(EE_UNITS_UC_COMPLEX_OF, target) as u64;
-                        let container = if complex != 0 {
-                            let complex = p.a(EE_UNITS_UC_COMPLEX_OF, target) as u64;
-                            p.a(EE_UNITS_UC_CONTAINER_OF, complex) as u64
-                        } else {
-                            0
-                        };
+                        let complex = p.h.complex_handle(target);
+                        let container = if complex != 0 { p.a(EE_UNITS_UC_CONTAINER_OF, complex) as u64 } else { 0 };
                         if container != 0 {
-                            let complex = p.a(EE_UNITS_UC_COMPLEX_OF, target) as u64;
-                            let container = p.a(EE_UNITS_UC_CONTAINER_OF, complex) as u64;
                             p.point(EE_UNITS_UC_POSITION, container, &mut goal_point);
                         } else {
                             p.point(EE_UNITS_UC_POSITION, target, &mut goal_point);
@@ -401,7 +390,7 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
             i += 1;
             let mut goal: u64;
             if p.ab(EE_UNITS_UC_GOAL_SUITS, queued, created as i64) != 0 {
-                let kind = p.a(EE_UNITS_UC_GOAL_KIND, queued);
+                let kind = p.h.goal_type(queued);
                 if kind == GOAL_BUILD_REPAIR {
                     p.ab(EE_UNITS_UC_ADD_BUILD_TARGET, created, queued as i64);
                     continue;
@@ -437,7 +426,7 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
             if goal == 0 {
                 continue;
             }
-            if p.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_LOCATION {
+            if p.h.goal_type(goal) == GOAL_LOCATION {
                 p.point(EE_UNITS_UC_GOAL_LOCATION, goal, &mut goal_position);
                 p.abc(
                     EE_UNITS_UC_TILE_LINE,
@@ -476,7 +465,7 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
                 }
             }
             let created_category = p.a(EE_UNITS_UC_UNIT_CATEGORY, created);
-            if p.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_ATTACK_UNIT
+            if p.h.goal_type(goal) == GOAL_ATTACK_UNIT
                 && (created_category == CATEGORY_LAND_CITIZEN
                     || p.a(EE_UNITS_UC_UNIT_CATEGORY, created) == CATEGORY_NAVAL_CITIZEN)
             {

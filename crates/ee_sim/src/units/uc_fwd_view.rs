@@ -24,7 +24,6 @@ use crate::units::uc_class::EE_UNITS_UC_REGISTER_CLASS;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::ucb_release::*;
 use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
@@ -35,7 +34,6 @@ use crate::units::ucx_transports::*;
 
 use crate::units::cu_more::game::ee_units_cu_more;
 use crate::units::cu_small::game::ee_units_cu_small;
-use crate::units::eu_body::game::ee_units_eu_can_gather;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_produce::game::ee_units_uc_produce;
 use crate::units::uck_dispatch::game::run_dispatch;
@@ -251,85 +249,20 @@ pub(crate) fn fwd_view(
                 0
             }
             // the air classes'
+            // Building and fortress creation both clear the built flag.
+            // Only the later completion operation may trigger replanting.
             (Kind::People, EE_UNITS_UCP_CLEAR_GOALS) => {
                 crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
                 0
             }
-            // the buildings'
-            (Kind::Buildings, EE_UNITS_UCB_BASE_SURROUNDING) => {
-                super::uc_rest::game::collect_surrounding((class, unit), long(b), c != 0, &mut scratch.surrounding);
-                0
-            }
-            // Building and fortress creation both clear the built flag.
-            // Only the later completion operation may trigger replanting.
-            (Kind::Buildings, EE_UNITS_UCB_SET_BUILT) | (Kind::Transports, EE_UNITS_UCX_SET_BUILT) => {
+            (Kind::Transports, EE_UNITS_UCX_SET_BUILT) => {
                 crate::units::cu_body::game::clear_built(unit);
                 0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_REFRESH_GOALS) => {
-                crate::units::goals::ee_units_unit_refresh_goals(a);
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_REFRESH_ACTIVE) => {
-                crate::units::goals::ee_units_unit_refresh_active_goal(a);
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_FIND_PASSENGER) => crate::units::cu_world::find_passenger(
-                &mut crate::units::cu_body::game::Game::default(),
-                unit,
-                b as u32 as i64,
-            ) as i64,
-            (Kind::Buildings, EE_UNITS_UCB_LOAD_CARGO) => {
-                crate::units::cu_cargo::load_cargo(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    unit,
-                    a as u64,
-                    false,
-                    false,
-                );
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_SET_HOME_BASE) => {
-                crate::units::cu_world::set_home_base(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    a,
-                    unit as u64,
-                );
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_UPDATE_HEAL_SEARCH) => {
-                crate::units::ucp_people::game::heal_search(unit);
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_REGENERATE_POWER) => {
-                ee_units_st_power(class, unit);
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_RELEASE_CONVERSION) | (Kind::People, EE_UNITS_UCP_RELEASE_CONVERSION) => {
-                crate::units::cu_world::release_conversion_effect(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    unit,
-                );
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_HIDE_CONVERSION) => {
-                crate::units::ucp_people::game::hide_effects(class, unit);
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_CAN_GATHER) => {
-                // SAFETY: the resource the body handed over
-                let (tx, ty) = crate::units::rec::unit_view(x.t, b as u64)?.tile_xy();
-                i64::from(ee_units_eu_can_gather(o, p(b as u64), tx, ty, 0, 0) != 0)
             }
             // the ground classes'
             (Kind::Ground, EE_UNITS_UCG_SET_TRANSFORMATION) => set_transformation(unit, a),
             (Kind::Ground, EE_UNITS_UCG_SET_LOCATION_OF) => {
                 done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_LOCATION, o, null(), 1, 0, f[0], f[1], f[2]))
-            }
-            // the people's
-            (Kind::People, EE_UNITS_UCP_UPDATE_FANATICISM) => {
-                crate::units::cu_life::pulse_live_colors(&mut crate::units::cu_body::game::Game::default(), unit);
-                0
             }
             // the shots'
             (Kind::Shots, EE_UNITS_UCS_PLACE_ON_GROUND) => {
@@ -406,30 +339,6 @@ pub(crate) fn fwd_view(
                 let mut pt = [f[0], f[1], f[2]];
                 crate::units::landing::ee_units_find_landing_point(unit, &mut pt);
                 f[..3].copy_from_slice(&pt);
-                0
-            }
-            (_, EE_UNITS_UCB_ATC_REMOVE_TAKEOFF) => {
-                let atc = crate::units::uc_view::air_traffic(&x.o()?)?;
-                crate::units::atc::host_remove_from_takeoff_queues(atc, o);
-                0
-            }
-            (_, EE_UNITS_UCB_NAVY_YARD_FACING) => {
-                let (tx, ty) = x.u()?.tile_xy();
-                i64::from(crate::units::ucn_noted::ee_units_ucn_facing(1, tx as i32, ty as i32))
-            }
-            (_, EE_UNITS_UCB_SPACE_DOCK_YAW) => {
-                let (tx, ty) = x.u()?.tile_xy();
-                let w = crate::units::uu_cloak::EE_UNITS_CK_DO_SPACE_DOCK_YAW;
-                let r = crate::units::uu_cloak::game::ee_units_ck_body(w, 0, 0, long(tx + 1), long(ty + 1));
-                f[0] = f32::from_bits(r as u32);
-                0
-            }
-            (_, EE_UNITS_UCB_SET_MINE) => {
-                crate::units::cu_world::set_mine(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    x.o()?.complex_unit_handle(),
-                    b as u64,
-                );
                 0
             }
             // the one-call statements of round 17 (fork B): the members' Rust bodies, as the members called them

@@ -231,11 +231,7 @@ pub mod game {
             (target != 0).then_some(target)
         }
         fn remember_attacker(&mut self, target: u64) -> bool {
-            eu_more::game::run_eu_more(
-                eu_more::EE_UNITS_EUM_DO_SET_LAST_ATTACKER,
-                rec::complex_handle(self.0),
-                (target, 0, 0),
-            );
+            eu_more::set_last_attacker(&mut eu_more::game::Game, rec::complex_handle(self.0), target);
             react_if_idle(self.0);
             rec::with_unit_and_class(target, |w, _, cls| {
                 cls.and_then(|c| w.shared.graphic_effects.active_fields(c.links.mShotEffect.raw() as u64))

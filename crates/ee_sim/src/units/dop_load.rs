@@ -1,115 +1,58 @@
-//! The sections of `EEComplexUnit::Load` that were C++ loops (the units' lane, round 7; were
-//! EEComplexDoppelganger.cpp's `EEComplexUnitLoadSection`): the build queue, the citizen queue, the cargo, the held
-//! units, the unit variables and the port's live state. The reads go through the saves' host primitives with the
-//! overload the original called; each container statement is one `EE_UNITS_UNIT_LOAD_SET` case of the host
-//! (`EEUnitSaveOperation`), asked in the original's order. The waypoints (the Paths lane's list) and the goal
-//! queues (each queue's own `Load`) stay host sections.
-//!
-//! The first tick restores saved counters and contacts only on the original live unit.
+//! Complex unit load sections. Slot indices and build flags belong to one
+//! entry at a time. File transfers may synchronously load another unit.
 
-#![allow(clippy::unnecessary_cast)]
+use crate::units::dop_records::UnitEdit;
+use crate::units::save_prim::SaveIo;
+use crate::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsProductionEntry, EeUnitsTilePoint};
+pub(super) trait Restore: SaveIo {
+    fn edit(&mut self, edit: UnitEdit);
+    fn turrets(&self) -> Vec<f32>;
+    fn defer(&mut self, state: EeUnitsLiveState);
+}
 
-use crate::units::unit_load::*;
-use crate::units::unit_save::{EeUnitsUnitSaveIo, SaveHost};
-use crate::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsTilePoint};
-
-/// a value of the unit being loaded (`index`: `EE_UNITS_UNIT_LOAD_GET_*`; io.i in an argument, the answer in io)
-pub const EE_UNITS_UNIT_LOAD_GET: i32 = 114;
-/// `mTurretAngles != NULL ? mNumTurretAngles : 0` (io.i)
-pub const EE_UNITS_UNIT_LOAD_GET_TURRET_COUNT: u32 = 0;
-/// `mTurretAngles[io.i]` (io.f)
-pub const EE_UNITS_UNIT_LOAD_GET_TURRET_ANGLE: u32 = 1;
-/// `sLoadedContacts.empty()` (io.i)
-pub const EE_UNITS_UNIT_LOAD_GET_CONTACTS_EMPTY: u32 = 2;
-
-// ---- the sections' statements (`EE_UNITS_UNIT_LOAD_SET`'s index; io.i the value)
-/// `mBuildQueue.clear()`
-pub const EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR: u32 = 24;
-/// the build queue entry's second (`theSecond = io.i`)
-pub const EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND: u32 = 25;
-/// `mBuildQueue.push_back({io.i, theSecond})`
-pub const EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH: u32 = 26;
-/// `mCitizenBuildQueue.clear()`
-pub const EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_CLEAR: u32 = 27;
-/// `mCitizenBuildQueue.push_back(reinterpret_cast<EEUnit*>(io.i))`
-pub const EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_PUSH: u32 = 28;
-/// `mCargo.clear()`
-pub const EE_UNITS_UNIT_LOAD_SET_CARGO_CLEAR: u32 = 29;
-/// `mCargo.push_back(reinterpret_cast<EEComplexUnit*>(io.i))`
-pub const EE_UNITS_UNIT_LOAD_SET_CARGO_PUSH: u32 = 30;
-/// `mHeldUnits.resize(io.i, NULL)`
-pub const EE_UNITS_UNIT_LOAD_SET_HELD_RESIZE: u32 = 31;
-/// the slot of the next element set (`theSlot = io.i`)
-pub const EE_UNITS_UNIT_LOAD_SET_SLOT: u32 = 32;
-/// `mHeldUnits[theSlot] = reinterpret_cast<EEComplexUnit*>(io.i)`
-pub const EE_UNITS_UNIT_LOAD_SET_HELD_UNIT: u32 = 33;
-/// `mUnitVariables[theSlot] = io.i`
-pub const EE_UNITS_UNIT_LOAD_SET_UNIT_VARIABLE: u32 = 34;
-/// `EEAfterLoad` of the live state io.i (its apply at the first tick, its free with the fix-up)
-pub const EE_UNITS_UNIT_LOAD_SET_LIVE_REGISTER: u32 = 35;
-/// `EEAfterLoad(RestoreLoadedContacts)`
-pub const EE_UNITS_UNIT_LOAD_SET_CONTACTS_REGISTER: u32 = 36;
-/// `sLoadedContacts.push_back(((this, mUnitID), {}))`
-pub const EE_UNITS_UNIT_LOAD_SET_CONTACTS_BEGIN: u32 = 37;
-/// `sLoadedContacts.back().second.push_back(io.i)`
-pub const EE_UNITS_UNIT_LOAD_SET_CONTACT_ID: u32 = 38;
-
-fn signed(h: &mut (impl SaveHost + ?Sized), old: i64) -> (i32, i64) {
+fn signed(h: &mut (impl SaveIo + ?Sized), old: i64) -> (i32, i64) {
     let mut v = old as i32;
     (h.read_long(&mut v), i64::from(v))
 }
-fn unsigned(h: &mut (impl SaveHost + ?Sized), old: i64) -> (i32, i64) {
+fn unsigned(h: &mut (impl SaveIo + ?Sized), old: i64) -> (i32, i64) {
     let mut v = old as u32;
     (h.read_ulong(&mut v), i64::from(v))
 }
-fn read_float(h: &mut (impl SaveHost + ?Sized), mut v: f32) -> (i32, f32) {
+fn read_float(h: &mut (impl SaveIo + ?Sized), mut v: f32) -> (i32, f32) {
     (h.read_float(&mut v), v)
 }
-fn set<H: SaveHost + ?Sized>(h: &mut H, index: u32, i: i64) {
-    h.op(EE_UNITS_UNIT_LOAD_SET, index, &mut EeUnitsUnitSaveIo { i, ..Default::default() });
-}
-
-fn get<H: SaveHost + ?Sized>(h: &mut H, index: u32, i: i64) -> EeUnitsUnitSaveIo {
-    let mut io = EeUnitsUnitSaveIo { i, ..Default::default() };
-    h.op(EE_UNITS_UNIT_LOAD_GET, index, &mut io);
-    io
-}
-
 /// The build queue: a `long` count, then (`long` technology, `unsigned long` flag from 0xf8 on, else 0); each
 /// entry pushed when its reads succeed. The result.
-pub fn build_queue<H: SaveHost + ?Sized>(h: &mut H, minor: u32) -> i32 {
-    set(h, EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR, 0);
-    let (mut r, count) = signed(h, 0);
-    let (mut first, mut second) = (0i64, 0i64);
-    let mut i = 0i64;
-    while i < count && r == 0 {
-        (r, first) = signed(h, first);
-        if r == 0 {
-            if minor < 0xf8 {
-                second = 0;
-            } else {
-                (r, second) = unsigned(h, second);
-            }
-            if r == 0 {
-                set(h, EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND, second);
-                set(h, EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH, first);
-            }
+pub(super) fn build_queue<H: Restore + ?Sized>(h: &mut H, minor: u32) -> i32 {
+    h.edit(UnitEdit::BuildQueue(Vec::new()));
+    let mut count = 0;
+    let mut r = h.read_long(&mut count);
+    let (mut tech, mut flag) = (0, 0);
+    for _ in 0..count {
+        if r != 0 {
+            break;
         }
-        i += 1;
+        r = h.read_long(&mut tech);
+        if r == 0 && minor >= 0xf8 {
+            r = h.read_ulong(&mut flag);
+        }
+        if r == 0 {
+            h.edit(UnitEdit::PushBuild(EeUnitsProductionEntry { mTechnology: tech, mFlag: flag as i32 }));
+        }
     }
     r
 }
 
 /// The citizen queue or the cargo (`clear`, `push`): a `long` count, then the `unsigned long` ids read into the
 /// original's `theValue` (`value`, carried in and out). The result.
-pub fn ids<H: SaveHost + ?Sized>(h: &mut H, clear: u32, push: u32, value: &mut i64) -> i32 {
-    set(h, clear, 0);
+pub(super) fn ids<H: Restore + ?Sized>(h: &mut H, clear: UnitEdit, push: fn(u32) -> UnitEdit, value: &mut i64) -> i32 {
+    h.edit(clear);
     let (mut r, count) = signed(h, 0);
     let mut j = 0i64;
     while j < count && r == 0 {
         (r, *value) = unsigned(h, *value);
         if r == 0 {
-            set(h, push, *value);
+            h.edit(push(*value as u32));
         }
         j += 1;
     }
@@ -118,29 +61,27 @@ pub fn ids<H: SaveHost + ?Sized>(h: &mut H, clear: u32, push: u32, value: &mut i
 
 /// The held units: a `long` count (the vector resized to it), then the ids into `theValue`; a failed read with
 /// elements left leaves for `LoadLateVersions` (the bool). The result.
-pub fn held_units<H: SaveHost + ?Sized>(h: &mut H, value: &mut i64) -> (i32, bool) {
+pub(super) fn held_units<H: Restore + ?Sized>(h: &mut H, value: &mut i64) -> (i32, bool) {
     let (mut r, count) = signed(h, 0);
-    set(h, EE_UNITS_UNIT_LOAD_SET_HELD_RESIZE, count);
+    h.edit(UnitEdit::ResizeHeld(count as i32 as usize));
     for n in 0..count.max(0) {
         if r != 0 {
             return (r, true);
         }
         (r, *value) = unsigned(h, *value);
-        set(h, EE_UNITS_UNIT_LOAD_SET_SLOT, n);
-        set(h, EE_UNITS_UNIT_LOAD_SET_HELD_UNIT, *value);
+        h.edit(UnitEdit::Held(n as usize, *value as u32));
     }
     (r, false)
 }
 
 /// The unit variables: a `long` count, then `long`s read into the original's `theState` (`state`). The result.
-pub fn unit_variables<H: SaveHost + ?Sized>(h: &mut H, state: &mut i64) -> i32 {
+pub(super) fn unit_variables<H: Restore + ?Sized>(h: &mut H, state: &mut i64) -> i32 {
     let (mut r, count) = signed(h, 0);
     let mut k = 0i64;
     while k < count && r == 0 {
         (r, *state) = signed(h, *state);
         if r == 0 {
-            set(h, EE_UNITS_UNIT_LOAD_SET_SLOT, k);
-            set(h, EE_UNITS_UNIT_LOAD_SET_UNIT_VARIABLE, *state);
+            h.edit(UnitEdit::Variable(k as usize, *state as i32));
         }
         k += 1;
     }
@@ -150,6 +91,7 @@ pub fn unit_variables<H: SaveHost + ?Sized>(h: &mut H, state: &mut i64) -> i32 {
 /// The live state read at the load, put back at the first tick.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeUnitsLiveState {
+    pub(super) contacts: Option<Vec<u32>>,
     animation_fraction: f32,
     next_frame: i64,
     collision_radius: f32,
@@ -176,13 +118,8 @@ pub struct EeUnitsLiveState {
 /// The port's live state (0.254; 0.256's running state when `running`): the floats and counters, the ignored
 /// targets, the bounded path tiles, then the running counters and the contacts' ids; on success the contacts go to
 /// `sLoadedContacts` and the state to `EEAfterLoad`. The result.
-pub fn live_state<H: SaveHost + ?Sized>(h: &mut H, running: bool) -> i32 {
-    let mut s = EeUnitsLiveState::default();
-    let turrets = get(h, EE_UNITS_UNIT_LOAD_GET_TURRET_COUNT, 0).i;
-    for q in 0..turrets.max(0) {
-        let angle = get(h, EE_UNITS_UNIT_LOAD_GET_TURRET_ANGLE, q).f;
-        s.turret_angles.push(angle);
-    }
+pub(super) fn live_state<H: Restore + ?Sized>(h: &mut H, running: bool) -> i32 {
+    let mut s = EeUnitsLiveState { turret_angles: h.turrets(), ..Default::default() };
     let mut live_count = 0i64;
     let mut r;
     macro_rules! long {
@@ -280,23 +217,16 @@ pub fn live_state<H: SaveHost + ?Sized>(h: &mut H, running: bool) -> i32 {
             let mut id = 0i64;
             r = long!(unsigned, id);
             if r == 0 {
-                contacts.push(id);
+                contacts.push(id as u32);
             }
             k += 1;
         }
         if r == 0 {
-            // once per load (the first unit read registers it; it runs at the first tick)
-            if get(h, EE_UNITS_UNIT_LOAD_GET_CONTACTS_EMPTY, 0).i != 0 {
-                set(h, EE_UNITS_UNIT_LOAD_SET_CONTACTS_REGISTER, 0);
-            }
-            set(h, EE_UNITS_UNIT_LOAD_SET_CONTACTS_BEGIN, 0);
-            for id in contacts {
-                set(h, EE_UNITS_UNIT_LOAD_SET_CONTACT_ID, id);
-            }
+            s.contacts = Some(contacts);
         }
     }
     if r == 0 {
-        h.register_live_state(s);
+        h.defer(s);
     }
     r
 }

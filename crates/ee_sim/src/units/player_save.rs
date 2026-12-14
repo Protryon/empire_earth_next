@@ -47,34 +47,6 @@ impl SaveCtx {
     }
 }
 
-// ---- the operations (the callback's `op`)
-// the file's primitives: io holds the old value in, the read value out
-pub const EE_UNITS_PLAYER_SAVE_READ_ULONG: i32 = 1;
-pub const EE_UNITS_PLAYER_SAVE_READ_LONG: i32 = 2;
-pub const EE_UNITS_PLAYER_SAVE_READ_FLOAT: i32 = 3;
-pub const EE_UNITS_PLAYER_SAVE_READ_BOOL: i32 = 4;
-pub const EE_UNITS_PLAYER_SAVE_WRITE_ULONG: i32 = 5;
-pub const EE_UNITS_PLAYER_SAVE_WRITE_LONG: i32 = 6;
-pub const EE_UNITS_PLAYER_SAVE_WRITE_FLOAT: i32 = 7;
-pub const EE_UNITS_PLAYER_SAVE_WRITE_BOOL: i32 = 8;
-/// a record's 16 levels as 0x40 raw bytes (`FSFile::Read(char*, 0x40, read)`; io.i their address: improvement.rs)
-pub const EE_UNITS_PLAYER_SAVE_READ_LEVELS: i32 = 96;
-pub const EE_UNITS_PLAYER_SAVE_WRITE_LEVELS: i32 = 97;
-/// the units' `unsigned short` (unit_save.rs, unit_load.rs)
-pub const EE_UNITS_PLAYER_SAVE_READ_USHORT: i32 = 98;
-pub const EE_UNITS_PLAYER_SAVE_WRITE_USHORT: i32 = 99;
-
-/// Whether `op` is one of `EESavePrimitive`'s reads.
-pub fn is_save_read(op: i32) -> bool {
-    (EE_UNITS_PLAYER_SAVE_READ_ULONG..=EE_UNITS_PLAYER_SAVE_READ_BOOL).contains(&op)
-        || op == EE_UNITS_PLAYER_SAVE_READ_USHORT
-}
-
-/// Whether `op` is one of `EESavePrimitive`'s writes.
-pub fn is_save_write(op: i32) -> bool {
-    (EE_UNITS_PLAYER_SAVE_WRITE_ULONG..=EE_UNITS_PLAYER_SAVE_WRITE_BOOL).contains(&op)
-        || op == EE_UNITS_PLAYER_SAVE_WRITE_USHORT
-}
 const OK: i32 = 0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Patrol {

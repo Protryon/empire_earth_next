@@ -260,12 +260,7 @@ impl UpdateSteps for LiveUpdate {
 
     fn wheels(&mut self) {
         notes::update(23, 0, 0);
-        crate::units::ucg_sea::game::call(
-            EE_UNITS_UCG_DO_UPDATE_WHEELS,
-            [0, self.queries.unit, 0],
-            [0, 0],
-            crate::units::ucg_sea::SeaArg::None,
-        );
+        update_wheels(&mut GameG::default(), self.queries.unit);
     }
     fn orbitals(&mut self) {
         notes::update(24, 0, 0);
@@ -344,7 +339,11 @@ impl UpdateSteps for LiveUpdate {
     }
     fn update_armed(&mut self) {
         notes::update(54, 0, 0);
-        ucb_release::update_armed(&mut ucb_release::game::GameB::default(), self.queries.class, self.queries.unit);
+        ucb_release::update_armed(
+            &mut crate::units::uc_body::game::Game::default(),
+            self.queries.class,
+            self.queries.unit,
+        );
     }
     fn deplete_mine(&mut self) {
         notes::update(60, 0, 0);

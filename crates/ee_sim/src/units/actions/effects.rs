@@ -9,7 +9,7 @@ use crate::units::{
     cu_small::EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT,
     cu_view::game_time,
     rec::{with_unit, with_unit_mut},
-    uai_fwd_view::{action_changed, goal_state_call, p},
+    uai_fwd_view::{action_changed, goal_state_call},
     uca_air, ucb_release,
 };
 impl ActionReads<'_> {
@@ -43,7 +43,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            ucb_release::release_unit(&mut ucb_release::game::GameB::default(), class, unit);
+            ucb_release::release_unit(&mut crate::units::uc_body::game::Game::default(), class, unit);
         }
     }
     pub(super) fn attacked(&mut self) {

@@ -42,6 +42,23 @@ impl World {
 }
 
 impl PlayerHost for World {
+    fn population_limit(&mut self) -> i32 {
+        self.limit
+    }
+    fn extra_population(&mut self, _: i64) -> i32 {
+        self.extra
+    }
+    fn hero_count(&mut self, _: bool, _: bool) -> i32 {
+        self.heroes
+    }
+    fn can_afford(&mut self, _: u64, _: i32, _: i32) -> bool {
+        self.log.push("can afford".into());
+        true
+    }
+
+    fn local(&self) -> bool {
+        self.local
+    }
     fn class(&mut self, t: i64) -> Option<Class> {
         let c = self.classes.iter().find(|c| c.0 == t)?;
         Some(Class {
@@ -114,13 +131,6 @@ impl PlayerHost for World {
                 self.log.push(format!("{} {} {}", if sign < 0 { "take" } else { "add" }, a[0], a[1]));
                 0
             }
-            EE_UNITS_PLAYER_EXTRA_POPULATION => self.extra as i64,
-            EE_UNITS_PLAYER_POPULATION_LIMIT => self.limit as i64,
-            EE_UNITS_PLAYER_HERO_COUNT => self.heroes as i64,
-            EE_UNITS_PLAYER_CAN_AFFORD => {
-                self.log.push("can afford".into());
-                1
-            }
             EE_UNITS_PLAYER_REASON => {
                 self.log.push(format!("reason {}", a[1]));
                 0
@@ -129,7 +139,6 @@ impl PlayerHost for World {
                 self.log.push(format!("lower {} {}", a[0], a[1]));
                 0
             }
-            EE_UNITS_PLAYER_IS_LOCAL => i64::from(self.local),
             _ => panic!("op {op}"),
         }
     }

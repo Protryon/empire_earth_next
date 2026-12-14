@@ -127,7 +127,7 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
         .answer(EE_UNITS_UC_PROJECTILE_CLASS, 30)
         .answer(EE_UNITS_UC_GET_TILE, 1)
         .answer(EE_UNITS_UC_CREATE_UNIT_BY, 90)
-        .answer(EE_UNITS_UC_COMPLEX_OF, 91)
+        .with_complex(91)
         .answer(EE_UNITS_UC_NEW_ATTACK_UNIT, 92)
         .answer(EE_UNITS_UC_CREATION_EFFECT, 1);
     launch_shot(&mut h, 1, 2, 60, [5.0, 6.0, 0.0], 0);
@@ -145,7 +145,7 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
 
 #[test]
 fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CLASS_OF, 33).answer(EE_UNITS_UC_COMPLEX_OF, 77);
+    let mut h = Mock::default().answer(EE_UNITS_UC_CLASS_OF, 33).with_complex(77);
     launch_shot(&mut h, 1, 2, 0, [5.0, 6.0, 0.0], 77);
     assert!(h.has(EE_UNITS_UC_CLOSEST_TILE));
     assert!(!h.has(EE_UNITS_UC_CREATE_UNIT_BY));
@@ -219,7 +219,7 @@ fn a_goalless_unit_walks_to_its_tile_centre() {
 #[test]
 fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_GOAL_STATE_SELF, 3)
+        .with_goal(3)
         .answer(EE_UNITS_UC_PRODUCER_TILE_X, 4)
         .answer(EE_UNITS_UC_PRODUCER_TILE_Y, 5)
         .float(EE_UNITS_UC_LOCATION, [4.5, 4.0, 0.0, 0.0])

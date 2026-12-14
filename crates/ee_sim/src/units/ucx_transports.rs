@@ -100,7 +100,7 @@ const RESOURCE_NONE: i64 = 0;
 const UNIT_TYPE_SIEGE04_TOWER: i64 = 0x67;
 const UNIT_TYPE_SIEGE06_HEAVY_TOWER: i64 = 0x134;
 const UNIT_TYPE_TELEPORTER: i64 = 0x313;
-const GOAL_EXPLORE: i64 = 10;
+const GOAL_EXPLORE: u8 = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
 
 /// The searches and the landing point these bodies call (the unit utilities' FFI functions, as the C++ called them).
 pub trait UcxRust: UcRust + UcgRust {
@@ -244,10 +244,10 @@ pub fn helicopter_path<H: UcHost + UcxRust + ?Sized>(h: &mut H, class: u64, unit
     let mut s = S { h: &mut *h, class, unit };
     let mut position = [0.0f32; 3];
     s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut position);
-    let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
+    let goal = s.h.current_goal(s.unit);
     let mut target = [0.0f32; 3];
     s.point(EE_UNITS_UCX_DESTINATION, goal, 0, 0, &mut target);
-    if s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_EXPLORE {
+    if s.h.goal_type(goal) == GOAL_EXPLORE {
         target[2] = s.float(EE_UNITS_UCX_CRUISE_ALTITUDE, 0, 0);
     }
     h.landing_point(unit, &mut target);
