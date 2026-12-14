@@ -254,6 +254,7 @@ pub(crate) mod upd_calls;
 pub mod upd_entry;
 pub mod upd_split;
 pub mod update;
+mod update_steps;
 pub mod update_views;
 pub mod upgrade_media;
 pub mod us_check;

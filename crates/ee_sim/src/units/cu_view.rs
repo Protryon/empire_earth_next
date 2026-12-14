@@ -1687,15 +1687,8 @@ pub(crate) fn upd_act_view(
                 );
                 0
             }
-            EE_UNITS_UPD_X_OPEN_FRACTION | EE_UNITS_UPD_X_STORE_CONTACT_HEADING => {
-                let v = float(a);
-                with_unit_mut(unit, |x| {
-                    if code == EE_UNITS_UPD_X_STORE_CONTACT_HEADING {
-                        x.complex.mInitialContactHeading = v;
-                    } else if x.complex.mOpenFraction != v {
-                        x.complex.mOpenFraction = v;
-                    }
-                });
+            EE_UNITS_UPD_X_STORE_CONTACT_HEADING => {
+                with_unit_mut(unit, |x| x.complex.mInitialContactHeading = float(a));
                 0
             }
             EE_UNITS_UPD_X_CONTACT_HEADING => {

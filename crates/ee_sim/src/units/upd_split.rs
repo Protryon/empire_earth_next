@@ -6,17 +6,10 @@
 //! `EELandableActionOperation(code, ...)` reach it through one case with the code as its argument.
 
 use crate::units::actions::*;
-use crate::units::update::EE_UNITS_UPD_SET_OPEN_FRACTION;
 use ee_base::math::types::GeVector;
 use ee_base::math::um::um_arctan2;
 
 // ---- the statements (`a`, `b` the act's arguments; units and objects as their pointers)
-/// `theUnit->SetOpenFraction(the float of bits a)`
-pub const EE_UNITS_UPD_X_OPEN_FRACTION: i32 = 340;
-/// `theClass->GetLastLinkedCarrier(theUnit)->SetOpenFraction(the float of bits a)`
-pub const EE_UNITS_UPD_X_CARRIER_OPEN_FRACTION: i32 = 341;
-/// `theClass->GetLastLinked(theUnit)->SetOpenFraction(the float of bits a)`
-pub const EE_UNITS_UPD_X_LINKED_OPEN_FRACTION: i32 = 342;
 /// `theUnit->SetGoal(EEUGRust::NewLocation(&mInitialContactLocation, false, false, true, mInitialContactHeading,
 /// false, false), a != 0, 0)`
 pub const EE_UNITS_UPD_X_RETURN_TO_CONTACT: i32 = 343;
@@ -157,11 +150,6 @@ fn update_contact<H: UpdSplitHost + ?Sized>(h: &mut H, through_setter: bool) {
 /// `code` with `a` as `EEUpdateAct`'s compound case did it; None for any other code.
 pub fn split<H: UpdSplitHost + ?Sized>(h: &mut H, code: i32, a: i64) -> Option<i64> {
     match code {
-        EE_UNITS_UPD_SET_OPEN_FRACTION => {
-            h.act(EE_UNITS_UPD_X_OPEN_FRACTION, a, 0);
-            h.act(EE_UNITS_UPD_X_CARRIER_OPEN_FRACTION, a, 0);
-            h.act(EE_UNITS_UPD_X_LINKED_OPEN_FRACTION, a, 0);
-        }
         EE_UNITS_ACT_CONTACT_CHECK_RANGE | EE_UNITS_ACT_CONTACT_FOLLOW => {
             update_contact(h, code == EE_UNITS_ACT_CONTACT_FOLLOW);
         }
