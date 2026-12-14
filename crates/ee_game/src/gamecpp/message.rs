@@ -293,31 +293,9 @@ fn replace_unit(unit: P, player: i64, class: P) -> P {
     ) as P
 }
 
-/// `EEUnitClassOfKind<EE_CLASS_KIND_GATE>(class)`: the class when it is a gate's, else 0.
-fn gate_class(class: P) -> P {
-    use ee_sim::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
-    let is_gate = class != 0 && {
-        let c = ucf(class).mCategory as u32;
-        c < 256 && EE_UNIT_CLASS_KINDS[c as usize] & EE_CLASS_KIND_GATE != 0
-    };
-    if is_gate {
-        class
-    } else {
-        0
-    }
-}
-
-/// A gate's second or fourth part of `unit` (`what`: `EE_UNITS_UC_DO_R_*_PART`), or 0.
-fn gate_part(what: i32, gate: P, unit: P) -> P {
-    units_sys::uc_rest_call(what, (gate as u64, 0), (unit as u64, 0, 0)) as P
-}
-
 /// ee_sim units' exports of private modules, and the C++ formation's.
 /// cbindgen:ignore
-mod units_sys {
-    pub(crate) use ee_sim::units::uc_create::game::call as ee_units_uc_call;
-    pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
-}
+mod units_sys {}
 
 fn unit_class(u: P) -> P {
     crate::gamecpp::records::unit_class(u)
@@ -1199,13 +1177,12 @@ pub fn msg_unit_act(i: &[i64], a: P, u: P) {
         }
         EE_NETMSG_ACT_LOCK_GATE => {
             // a gate built as one piece (scenario Create effect) has no second or fourth part
-            let gate = gate_class(unit_class(u));
             cf(u).mIsLocked = i[1] != 0;
-            let part = gate_part(ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_SECOND_PART, gate, u);
+            let part = ee_sim::units::uc_rest::game::second_part(u as u64) as P;
             if part != 0 {
                 cf(part).mIsLocked = i[1] != 0;
             }
-            let part = gate_part(ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_FOURTH_PART, gate, u);
+            let part = ee_sim::units::uc_rest::game::fourth_part(u as u64) as P;
             if part != 0 {
                 cf(part).mIsLocked = i[1] != 0;
             }
@@ -1223,13 +1200,7 @@ pub fn msg_unit_act(i: &[i64], a: P, u: P) {
             }
         }
         EE_NETMSG_ACT_REPLANT => {
-            units_sys::ee_units_uc_call(
-                ee_sim::units::uc_create::EE_UNITS_UC_DO_REPLANT_FARM,
-                [unit_class(u) as u64, u as u64, a as u64],
-                [0, 0],
-                None,
-                None,
-            );
+            ee_sim::units::uc_create::game::replant(unit_class(u) as u64, u as u64, a as u64);
         }
         EE_NETMSG_ACT_HOME_BASE => {
             cu(EE_UNITS_CU_DO_SET_HOME_BASE, u, pa(a));

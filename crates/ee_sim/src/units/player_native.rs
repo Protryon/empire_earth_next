@@ -15,15 +15,12 @@ use crate::units::player_rest::{
 use ee_base::sparse::EePoint;
 use std::ffi::c_void;
 
-/// The world table's row `row`: `GetLongValue` (`unsigned long`), `GetLongValue2`, `GetFloatValue`.
+/// The world table's row `row`: `GetLongValue` (`unsigned long`), `GetLongValue2`.
 fn world_long(row: i64) -> i64 {
     ee_data::tables::ee_data_world_entry(row as u32).mLongValue as u32 as i64
 }
 fn world_long2(row: i64) -> u32 {
     ee_data::tables::ee_data_world_entry(row as u32).mLongValue2 as u32
-}
-fn world_float(row: i64) -> f32 {
-    ee_data::tables::ee_data_world_entry(row as u32).mFloatValue
 }
 use ee_data::world_constants::EEWorldConstant as W;
 
@@ -472,8 +469,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 use crate::units::unit_calls as vc;
                 let pv = ptr(p);
                 let av = ptr(a);
-                let unit_call =
-                    |what: i32, unit: u64, x: i64, y: i64| vc::game::ee_units_unit_call(what, ptr(unit), x, y, 0, 0);
                 match op {
                     EE_UNITS_PLAYER_BODY_EVENTS_CLEAR => {
                         let player = if b != 0 { p } else { 0 };
@@ -586,17 +581,17 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     EE_UNITS_PLAYER_BODY_KEEP_MOBILE => crate::units::ag_host::ee_units_ag_keep_mobile(a),
                     EE_UNITS_PLAYER_BODY_PLAN => crate::units::ag_host::ee_units_ag_plan(a),
                     EE_UNITS_PLAYER_BODY_KILL => {
-                        unit_call(vc::EE_UNITS_VC_KILL, a, 0, 0);
+                        vc::game::kill(a, false, false, false);
                     }
                     pr::EE_UNITS_PLAYER_BODY_KILL_KILLED => {
-                        unit_call(vc::EE_UNITS_VC_KILL, a, i64::from(b != 0), 0);
+                        vc::game::kill(a, b != 0, false, false);
                     }
                     EE_UNITS_PLAYER_BODY_KILL_UNIT => crate::units::player_units::kill_unit(p, a, false),
                     EE_UNITS_PLAYER_BODY_COMPLEX_SIGHT_OFF => {
-                        unit_call(vc::EE_UNITS_VC_SIGHT_OFF_HERE, complex_of(a), 0, 0);
+                        vc::game::sight_here(complex_of(a), false);
                     }
                     EE_UNITS_PLAYER_BODY_SIGHT_ON => {
-                        unit_call(vc::EE_UNITS_VC_SIGHT_ON_HERE, a, 0, 0);
+                        vc::game::sight_here(a, true);
                     }
                     EE_UNITS_PLAYER_BODY_HAS_CAMOUFLAGE => {
                         let id = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
@@ -617,7 +612,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         crate::units::cu_body::game::ee_units_cu_body(what, av, b as u32 as i64, 0, 0);
                     }
                     pr::EE_UNITS_PLAYER_BODY_FINISH_LOAD => {
-                        unit_call(vc::EE_UNITS_VC_FINISH_LOAD, a, b as i32 as i64, c as i32 as i64);
+                        vc::game::finish_load(a, b as i32, c as i32);
                     }
                     pr::EE_UNITS_PLAYER_BODY_GROUP_REMOVE => {
                         crate::units::group_host::ee_units_group_do(ptr(a), 1, ptr(b as u64))
@@ -792,7 +787,7 @@ pub fn player(
     op: i32,
     p: u64,
     io: &mut crate::units::player::EeUnitsPlayerIo,
-    host: (crate::units::player::EeUnitsPlayerFn, usize),
+    host: (&'static dyn crate::units::player::PlayerServices, usize),
 ) -> Option<i64> {
     use crate::units::player_diplomacy::EE_UNITS_PLAYER_RESET_WONDER_TIMERS;
     use crate::units::player_split::*;
@@ -852,8 +847,6 @@ pub fn player(
             let a = io.i;
             let (u0, a1) = (a[0] as u64, a[1]);
             let uv = ptr(u0);
-            let unit_call =
-                |what: i32, unit: u64, x: i64, y: i64| vc::game::ee_units_unit_call(what, ptr(unit), x, y, 0, 0);
             match op {
                 EE_UNITS_PLAYER_METALLURGY | pu::EE_UNITS_PLAYER_CIV_POWER => {
                     let id = if op == EE_UNITS_PLAYER_METALLURGY {
@@ -913,19 +906,19 @@ pub fn player(
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_COMPLEX_SIGHT_ON => {
-                    unit_call(vc::EE_UNITS_VC_SIGHT_ON_HERE, complex_of(u0), 0, 0);
+                    vc::game::sight_here(complex_of(u0), true);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_COMPLEX_SIGHT_OFF => {
-                    unit_call(vc::EE_UNITS_VC_SIGHT_OFF_HERE, complex_of(u0), 0, 0);
+                    vc::game::sight_here(complex_of(u0), false);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_SIGHT_ON => {
-                    unit_call(vc::EE_UNITS_VC_SIGHT_ON_HERE, u0, 0, 0);
+                    vc::game::sight_here(u0, true);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_SIGHT_OFF => {
-                    unit_call(vc::EE_UNITS_VC_SIGHT_OFF_HERE, u0, 0, 0);
+                    vc::game::sight_here(u0, false);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_SET_FLIGHT_TIME => {
@@ -964,7 +957,7 @@ pub fn player(
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_KILL => {
-                    unit_call(vc::EE_UNITS_VC_KILL, u0, 1, 0);
+                    vc::game::kill(u0, true, false, false);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_KILL_UNIT => {
@@ -972,8 +965,8 @@ pub fn player(
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_FIND_AREA_TILE => {
-                    let t = unit_call(vc::EE_UNITS_VC_FIND_AREA_TILE, u0, 1, 1) as u64;
-                    return Some(t.rotate_left(32) as i64);
+                    let (x, y) = vc::game::area_tile(u0, true, 1);
+                    return Some((i64::from(x as u32) << 32) | i64::from(y as u32));
                 }
                 #[cfg(not(test))]
                 crate::units::player::EE_UNITS_PLAYER_STATS_LOWER
@@ -1267,10 +1260,6 @@ pub fn player(
             EE_UNITS_PLAYER_X_TOWN_REFRESH_PATROL => {
                 let (t, ar, f) = town_parts(a0 as u64);
                 crate::cp::town_game::ee_cp_town_refresh_patrol_group(t, ar, f);
-                return Some(0);
-            }
-            EE_UNITS_PLAYER_X_WONDER_HIT_POINT_BONUS => {
-                io.f[0] = world_float(W::kWorldWonderHitPointBonus as i64);
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_IMPROVEMENT_TIME1 | EE_UNITS_PLAYER_X_IMPROVEMENT_TIME2 => {

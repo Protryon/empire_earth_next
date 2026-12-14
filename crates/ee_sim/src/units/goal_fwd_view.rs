@@ -235,12 +235,11 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 let (x, y) = (io.i[0] as i32 as i32, io.i[1] as i32 as i32);
                 i64::from(crate::units::ucn_noted::ee_units_ucn_can_unload_at(class_of(a), a, x, y))
             }
-            goal_split::EE_UNITS_GOAL_HOST_X_TILE_FREE => {
-                let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_TILE_FREE;
-                let (x, y) = (io.i[0] as i32 as u32 as i64, io.i[1] as i32 as u32 as i64);
-                let r = crate::units::uc_rest::game::call(w, (0, a), (0, x, y));
-                i64::from(r != 0)
-            }
+            goal_split::EE_UNITS_GOAL_HOST_X_TILE_FREE => i64::from(crate::units::uc_rest::tile_free(
+                &mut crate::units::uc_body::game::Game::default(),
+                io.i[0] as u32,
+                io.i[1] as u32,
+            )),
             // `FindUnloadNear(unit, unit->GetCargo(0), &tiles[0], &tiles[1], &tiles[2])` (tiles in `io.i[0..6]`)
             goal_split::EE_UNITS_GOAL_HOST_X_CAN_UNLOAD_NEAR => {
                 let t0 = [io.i[0] as i32, io.i[1] as i32];
@@ -306,8 +305,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 0
             }
             goal_split::EE_UNITS_GOAL_HOST_X_LOAD_MEDIA => {
-                let w = crate::units::unit_calls::EE_UNITS_VC_LOAD_MEDIA;
-                crate::units::unit_calls::game::ee_units_unit_call(w, p(a), 0, 0, 0, 0);
+                crate::units::unit_calls::game::load_media(a, false);
                 0
             }
             rust_goal::EE_UNITS_GOAL_HOST_NEAREST_SITE => crate::units::player_body::nearest_construction_site(

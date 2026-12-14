@@ -144,14 +144,11 @@ pub(crate) struct ViewSaveHost<'a, H: SaveHost> {
 }
 
 impl<H: SaveHost> ViewSaveHost<'_, H> {
-    fn write(&mut self, op: i32, v: i64) -> i32 {
-        self.inner.op(op, 0, &mut EeUnitsUnitSaveIo { i: v, ..Default::default() })
-    }
     fn long(&mut self, v: i64) -> i32 {
-        self.write(EE_UNITS_UNIT_SAVE_WRITE_LONG, v)
+        self.inner.write_long(v as i32)
     }
     fn ulong(&mut self, v: i64) -> i32 {
-        self.write(EE_UNITS_UNIT_SAVE_WRITE_ULONG, v)
+        self.inner.write_ulong(v as u32)
     }
 
     /// A section with the original's loop: the count's result, then the elements while each result is 0.
@@ -233,6 +230,11 @@ enum Answer {
     Section(Section),
 }
 
+impl<H: SaveHost> crate::units::save_prim::SaveIo for ViewSaveHost<'_, H> {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        self.inner.transfer(field)
+    }
+}
 impl<H: SaveHost> SaveHost for ViewSaveHost<'_, H> {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
         if !matches!(
@@ -377,6 +379,11 @@ pub(crate) struct ViewLoadHost<'a, H: SaveHost> {
     pub(crate) unit: u64,
 }
 
+impl<H: SaveHost> crate::units::save_prim::SaveIo for ViewLoadHost<'_, H> {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        self.inner.transfer(field)
+    }
+}
 impl<H: SaveHost> SaveHost for ViewLoadHost<'_, H> {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
         if op == EE_UNITS_UNIT_LOAD_SET && load_set(self.unit, index, io) {

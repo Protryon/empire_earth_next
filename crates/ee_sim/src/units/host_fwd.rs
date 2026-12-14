@@ -742,9 +742,6 @@ pub(in crate::units) fn cu(
             set_unit_pm_model(unit, None);
             0
         }
-        EE_UNITS_CU_FANATICISM_FIELDS => {
-            graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32) as i64
-        }
         EE_UNITS_CU_AREA_EFFECT_RADIUS => {
             i64::from(crate::world::game_hooks::area_records().radius(area_item(b as usize).raw()).to_bits())
         }
@@ -873,12 +870,10 @@ pub(in crate::units) fn cu(
             None,
         ) as i32 as i64,
         EE_UNITS_CU_CREATE_REMAINS_UNIT => {
-            crate::units::uc_create::game::call(
-                crate::units::uc_create::EE_UNITS_UC_DO_CREATE_REMAINS_UNIT,
-                [crate::units::rec::unit_class_handle(unit), unit, 0],
-                [0, 0],
-                None,
-                None,
+            crate::units::uc_create::create_remains_unit(
+                &mut crate::units::uc_body::game::Game::default(),
+                crate::units::rec::unit_class_handle(unit),
+                unit,
             );
             0
         }
@@ -1551,8 +1546,6 @@ pub(in crate::units) fn ub<C>(
         crate::units::rec::with_player_ref(player, |pl| pl.objects.mGroups[i as usize].cast::<c_void>() as *mut _)
             .unwrap_or(null_mut())
     };
-    let unit_call =
-        |what: i32, u: u64, x: i64| crate::units::unit_calls::game::ee_units_unit_call(what, p(u), x, 0, 0, 0);
     let body = |what: i32, u: u64, x: i64, y: i64| crate::units::cu_body::game::ee_units_cu_body(what, p(u), x, y, 0);
     Some(match op {
         EE_UNITS_UB_DESELECT => {
@@ -1702,7 +1695,7 @@ pub(in crate::units) fn ub<C>(
             crate::tech::civ::ee_tech_civ_power_level(c as u32 as u32),
         )),
         EE_UNITS_UB_KILL => {
-            unit_call(crate::units::unit_calls::EE_UNITS_VC_KILL, a, c & 7);
+            crate::units::unit_calls::game::kill(a, c & 1 != 0, c & 2 != 0, c & 4 != 0);
             0
         }
         // the players' statistics (mSavedGroups' Reset and Lower, amount 1)
@@ -2097,14 +2090,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         }
         // Kill(), the player's KillUnit(a, false)
         32 => {
-            crate::units::unit_calls::game::ee_units_unit_call(
-                crate::units::unit_calls::EE_UNITS_VC_KILL,
-                p(a),
-                0,
-                0,
-                0,
-                0,
-            );
+            crate::units::unit_calls::game::kill(a, false, false, false);
             0
         }
         33 => {

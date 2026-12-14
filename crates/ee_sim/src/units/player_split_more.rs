@@ -9,16 +9,13 @@ use crate::units::player_areas::{
     EE_UNITS_PLAYER_TOWNS, EE_UNITS_PLAYER_TOWN_MERGE, EE_UNITS_PLAYER_TOWN_PATROL,
 };
 use crate::units::player_split::{EE_UNITS_PLAYER_X_FIRST_UNIT, EE_UNITS_PLAYER_X_NEXT_UNIT};
-use crate::units::player_units::{EE_UNITS_PLAYER_PULSE_EXPLORATION, EE_UNITS_PLAYER_WONDER_FACTORS};
+use crate::units::player_units::EE_UNITS_PLAYER_PULSE_EXPLORATION;
 
 // ---- the one-statement operations (EEPlayerHost's cases)
 /// the exploration power's `mAmount` into `f[0]` (answered in Rust: the civ powers' table)
 pub const EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT: i32 = 416;
 /// `PulseSight(true, f[0], unit i[0]'s mUnitID)`
 pub const EE_UNITS_PLAYER_X_PULSE_SIGHT: i32 = 417;
-/// `gWorld.GetGameVariant()->GetFactor(i[0])`, the world's `kWorldWonderHitPointBonus` (into `f[0]`)
-pub const EE_UNITS_PLAYER_X_VARIANT_FACTOR: i32 = 418;
-pub const EE_UNITS_PLAYER_X_WONDER_HIT_POINT_BONUS: i32 = 419;
 /// a new town (`new EETown(this, ++gWorld.mTownIDCounter)`), a new herd of unit `i[0]`'s animal (`new EEHerd(this,
 /// mAnimalID, ++gWorld.mHerdIDCounter)`)
 pub const EE_UNITS_PLAYER_X_TOWN_NEW: i32 = 424;
@@ -124,11 +121,6 @@ pub(crate) fn split(op: i32, io: &mut EeUnitsPlayerIo, f: Call) -> Option<i64> {
             call.i[0] = a[0];
             call.f[0] = amount;
             f(EE_UNITS_PLAYER_X_PULSE_SIGHT, &mut call);
-            Some(0)
-        }
-        EE_UNITS_PLAYER_WONDER_FACTORS => {
-            io.f[0] = askf(f, EE_UNITS_PLAYER_X_VARIANT_FACTOR, &[a[0]]);
-            io.f[1] = askf(f, EE_UNITS_PLAYER_X_WONDER_HIT_POINT_BONUS, &[]);
             Some(0)
         }
         EE_UNITS_PLAYER_AREA_NEW => {

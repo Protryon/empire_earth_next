@@ -188,9 +188,13 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
         }
         EE_COMBAT_W_RULE_FANATIC_FACTOR => bits(rule_float(&crate::tech::civ::rules().combat.fanatic_factor)),
         crate::combat::damage::EE_COMBAT_W_ELEVATION => {
-            use crate::units::uc_rest::{game::ee_units_uc_rest_f, EE_UNITS_UC_DO_R_ELEVATION_FACTOR};
             let class = ctx.borrow().class;
-            bits(ee_units_uc_rest_f(EE_UNITS_UC_DO_R_ELEVATION_FACTOR, p(class), p(object), other, 0.0, 0.0, 0.0))
+            bits(crate::units::uc_rest::elevation_factor(
+                &mut crate::units::uc_body::game::Game::default(),
+                class,
+                object,
+                other,
+            ))
         }
         EE_COMBAT_W_HC_SPECIAL_WEAPON => read_world(|w| w.unit_classes().handle_at(777).unwrap_or(0)),
         EE_COMBAT_W_HC_UPGRADE_ATTACK => bits(read_world(|w| w.upgrade(a[0] as u64).map_or(0.0, |s| s.fields.mAttack))),

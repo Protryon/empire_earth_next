@@ -126,11 +126,7 @@ impl UuHost for Game {
         crate::units::unit_geom::position_of(obj)
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
-        crate::units::unit_calls::game::call(
-            crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY,
-            obj,
-            [by as i64, 0, 0, 0],
-        ) != 0
+        crate::units::unit_calls::game::is_passable_by(obj, by)
     }
     fn is_foundation(&mut self, obj: u64) -> bool {
         with_unit(obj, |u| {
@@ -179,11 +175,7 @@ impl UuHost for Game {
             return 0;
         };
         let cls = crate::units::rec::class_handle(cls_id);
-        crate::units::uc_rest::game::call(
-            crate::units::uc_rest::EE_UNITS_UC_DO_R_CONTAINER_CONTINENT,
-            (cls, cx),
-            (unit, 0, 0),
-        ) as u64
+        crate::units::uc_rest::container_continent(&mut crate::units::uc_body::game::Game::default(), cls, cx, unit)
     }
     // the continent manager's lookups: its Rust record (ee_sim::astar), its entry points where the C++ called them
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {

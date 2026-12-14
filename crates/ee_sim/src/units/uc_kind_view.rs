@@ -388,7 +388,6 @@ fn kinds_call(
         ee_units_cls_condition, ee_units_cls_landing_has_arrived, ee_units_tr_naval_has_arrived,
     };
     use crate::units::cls_move_host::ee_units_mv_has_arrived;
-    use crate::units::uc_create::game::call as uc_call;
     use crate::units::ucg_ground::game::ee_units_ucg_call;
     use crate::units::ucg_sea::{game::call as sea_call, SeaArg};
     use crate::units::ucp_people::game::ee_units_ucp_call;
@@ -418,10 +417,10 @@ fn kinds_call(
                 ee_units_ucp_call(EE_UNITS_UCP_DO_UPDATE_CITIZEN, k, u, 0, 0);
             }
             EE_UNITS_UCK_UPDATE_RIPPLES => {
-                uc_call(EE_UNITS_UC_DO_UPDATE_RIPPLES, [class, unit, 0], [0, 0], None, None);
+                update_ripples(&mut crate::units::uc_body::game::Game::default(), class, unit);
             }
             EE_UNITS_UCK_UPDATE_TRAIL => {
-                uc_call(EE_UNITS_UC_DO_UPDATE_TRAIL, [class, unit, 0], [0, 0], None, None);
+                update_trail(&mut crate::units::uc_body::game::Game::default(), class, unit);
             }
             EE_UNITS_UCK_PROJECTILE_EFFECTS => {
                 ee_units_ucs_call(EE_UNITS_UCS_DO_PROJECTILE_EFFECTS, (k as usize as u64, u as usize as u64), 0, None);
@@ -465,7 +464,7 @@ fn kinds_call(
                 super::uc_rest::game::collect_surrounding((class, unit), lb, c != 0, &mut scratch.surrounding)
             }
             EE_UNITS_UCK_D_BASE_ADD_TO_REGION => {
-                uc_call(EE_UNITS_UC_DO_ADD_TO_REGION, [class, 0, a], [0, 0], None, None);
+                region(&mut crate::units::uc_body::game::Game::default(), class, a, true);
             }
             EE_UNITS_UCK_D_SPACE_TRANSPORT_ADD_TO_TILE => {
                 ee_units_ucx_call(EE_UNITS_UCX_DO_SPACE_ADD, k, n, a, 0, 0);
@@ -552,8 +551,15 @@ fn kinds_call(
                 return Some(sea_call(w, [class, 0, a], [b, player * 2 + found], SeaArg::None));
             }
             EE_UNITS_UCK_D_BASE_CREATE_UNIT => {
-                let w = EE_UNITS_UC_DO_BASE_CREATE_UNIT;
-                return Some(uc_call(w, [class, 0, a], [b, player * 2 + found], None, None));
+                return Some(base_create_unit(
+                    &mut crate::units::uc_body::game::Game::default(),
+                    class,
+                    i64::from(b as i32),
+                    i64::from((b >> 32) as i32),
+                    player,
+                    found != 0,
+                    a,
+                ) as i64);
             }
             EE_UNITS_UCK_D_BUILDING_GROUND_LOCATION => {
                 let mut pt = [f[0], f[1], f[2]];
@@ -591,7 +597,7 @@ fn kinds_call(
                 )));
             }
             EE_UNITS_UCK_D_BASE_REMOVE_FROM_REGION => {
-                uc_call(EE_UNITS_UC_DO_REMOVE_FROM_REGION, [class, 0, a], [0, 0], None, None);
+                region(&mut crate::units::uc_body::game::Game::default(), class, a, false);
             }
             EE_UNITS_UCK_D_SPACE_TRANSPORT_REMOVE => {
                 ee_units_ucx_call(EE_UNITS_UCX_DO_SPACE_REMOVE, k, n, a, 0, 0);

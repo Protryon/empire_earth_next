@@ -246,18 +246,6 @@ pub const EE_UNITS_UC_SET_FULL_HIT_POINTS: i32 = 404;
 /// `class->ActionChanged(unit)`
 pub const EE_UNITS_UC_CLASS_ACTION_CHANGED: i32 = 408;
 
-// ---- the bodies (`ee_units_uc_call`'s `what`)
-pub const EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT: i32 = 21;
-pub const EE_UNITS_UC_DO_BASE_CREATE_UNIT: i32 = 22;
-pub const EE_UNITS_UC_DO_REPLANT_FARM: i32 = 23;
-pub const EE_UNITS_UC_DO_CREATE_REMAINS_UNIT: i32 = 24;
-pub const EE_UNITS_UC_DO_LAUNCH_SHOT: i32 = 25;
-pub const EE_UNITS_UC_DO_LAUNCH_FROM_TURRET: i32 = 26;
-pub const EE_UNITS_UC_DO_UNIT_DIED: i32 = 27;
-pub const EE_UNITS_UC_DO_FIND_SAFE_LOCATION: i32 = 28;
-pub const EE_UNITS_UC_DO_MOVE_TO_TILE_CENTRE: i32 = 29;
-pub const EE_UNITS_UC_DO_BASE_UNIT_CREATED: i32 = 30;
-
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
 const UNIT_TYPE_SPACE_TURRET: i64 = 0x302;
@@ -1024,82 +1012,6 @@ pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
 }
 
-/// Runs body `what` of `class` on `unit` (`a`, `b`, `c` and the floats its arguments, as `ee_units_uc_call`
-/// documents them); the created unit for the creations, else 0.
-#[allow(clippy::too_many_arguments)]
-pub fn run<H: UcCreateRust + ?Sized>(
-    h: &mut H,
-    what: i32,
-    class: u64,
-    unit: u64,
-    a: u64,
-    b: i64,
-    c: i64,
-    f: [f32; 4],
-    m: Option<[[f32; 4]; 4]>,
-) -> Option<i64> {
-    let p = [f[0], f[1], f[2]];
-    Some(match what {
-        EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT => {
-            base_create_unit_at(h, class, m.unwrap_or(GeTransformation::IDENTITY.m), b, c & 1 != 0, a) as i64
-        }
-        EE_UNITS_UC_DO_BASE_CREATE_UNIT => {
-            base_create_unit(h, class, (b as i32) as i64, (b >> 32) as i32 as i64, c >> 1, c & 1 != 0, a) as i64
-        }
-        EE_UNITS_UC_DO_REPLANT_FARM => {
-            replant_farm(h, class, unit, a);
-            0
-        }
-        EE_UNITS_UC_DO_CREATE_REMAINS_UNIT => {
-            create_remains_unit(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_LAUNCH_SHOT => {
-            launch_shot(h, class, unit, a, p, b as u64);
-            0
-        }
-        EE_UNITS_UC_DO_LAUNCH_FROM_TURRET => {
-            launch_from_turret(h, class, unit, a, p);
-            0
-        }
-        EE_UNITS_UC_DO_UNIT_DIED => {
-            unit_died(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_FIND_SAFE_LOCATION => {
-            find_safe_location(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_MOVE_TO_TILE_CENTRE => {
-            move_to_tile_centre(h, class, unit);
-            0
-        }
-        EE_UNITS_UC_DO_BASE_UNIT_CREATED => {
-            base_unit_created(h, class, unit);
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// Every body of `ee_units_uc_call` (this module's, uc_anim.rs's).
-#[allow(clippy::too_many_arguments)]
-pub fn dispatch<H: UcCreateRust + crate::units::uc_anim::UcRegions + ?Sized>(
-    h: &mut H,
-    what: i32,
-    class: u64,
-    unit: u64,
-    a: u64,
-    b: i64,
-    c: i64,
-    f: [f32; 4],
-    m: Option<[[f32; 4]; 4]>,
-) -> i64 {
-    run(h, what, class, unit, a, b, c, f, m)
-        .or_else(|| crate::units::uc_anim::run(h, what, class, unit, a, b, c, f))
-        .unwrap_or(0)
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -1123,13 +1035,8 @@ pub mod game {
         }
     }
 
-    /// `EEUnitClass`'s body `what` (`EE_UNITS_UC_DO_*` from 20) of `class` on `unit`: `a` an object, `b`, `c`
-    /// values, `f` a point (three floats, or NULL), `m` a transformation (or NULL); the created unit or 0.
-    ///
-    /// Safe handle-based entry point for [`dispatch`].
-    pub fn call(what: i32, objs: [u64; 3], args: [i64; 2], f: Option<[f32; 3]>, m: Option<[[f32; 4]; 4]>) -> i64 {
-        let floats = f.map_or([0.0; 4], |[x, y, z]| [x, y, z, 0.0]);
-        dispatch(&mut Game::default(), what, objs[0], objs[1], objs[2], args[0], args[1], floats, m)
+    pub fn replant(class: u64, unit: u64, player: u64) {
+        replant_farm(&mut Game::default(), class, unit, player);
     }
 
     /// `CreateUnitAtTile`/`CreateUnitAtPoint` of `class`: a unit for `player` at (`x`, `y`) (its tile `tile_x`,

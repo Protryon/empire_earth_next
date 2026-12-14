@@ -369,7 +369,7 @@ fn not_flare_or_volcano<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> bool {
 ///
 pub fn sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
     let chosen = body(&mut S { h: &mut *h, class, unit: 0 }, EE_UNITS_BODY_GET_SOUND_PARAMETERS);
-    let what = match chosen {
+    match chosen {
         1 | 6 => {
             h.uc_typed(crate::units::uc_body::UcTypedOp::AirSound {
                 class,
@@ -379,14 +379,12 @@ pub fn sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, o
                 pan: outs.pan,
                 pitch: outs.pitch,
             });
-            return;
         }
-        2 => uc_rest::EE_UNITS_UC_SOUND_HELICOPTER_PRIEST,
-        3 | 5 => uc_rest::EE_UNITS_UC_SOUND_SPACESHIP,
-        4 => uc_rest::EE_UNITS_UC_SOUND_LAND_PRIEST,
-        _ => uc_rest::EE_UNITS_UC_SOUND_BASE,
-    };
-    uc_rest::sound(h, what, class, unit, sound, outs);
+        2 => uc_rest::helicopter_priest_sound(h, class, unit, sound, outs),
+        3 | 5 => uc_rest::moving_sound(h, class, unit, sound, outs),
+        4 => uc_rest::land_priest_sound(h, class, unit, sound, outs),
+        _ => uc_rest::base_sound(h, class, unit, sound, outs),
+    }
 }
 
 #[cfg(not(test))]
@@ -422,7 +420,6 @@ pub mod game {
 
     /// Typed `CreateUnitAt` dispatch: passes `mat` by value instead of packing a raw matrix pointer into `b`.
     pub fn create_unit_at(class: u64, creator: u64, mat: Option<[[f32; 4]; 4]>, player: i64, found: i64) -> i64 {
-        use crate::units::uc_create::{game::call as uc_call, EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT};
         use crate::units::ucb_release::{self, game::GameB};
         use crate::units::ucg_sea::{
             game::call as sea_call, SeaArg, EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT,
@@ -455,7 +452,14 @@ pub mod game {
                 [player * 2 + found, 0],
                 SeaArg::Matrix(&m),
             ),
-            _ => uc_call(EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT, [class, 0, creator], [player, found], None, mat),
+            _ => crate::units::uc_create::base_create_unit_at(
+                &mut crate::units::uc_body::game::Game::default(),
+                class,
+                mat.unwrap_or(ee_base::math::types::GeTransformation::IDENTITY.m),
+                player,
+                found & 1 != 0,
+                creator,
+            ) as i64,
         }
     }
 

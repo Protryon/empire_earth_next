@@ -33,7 +33,6 @@ mod sys {
     pub(crate) use ee_sim::units::group_sweep::game::ee_units_group_command_sweep;
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
     pub(crate) use ee_sim::units::script::ee_units_script_find;
-    pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest_f;
 }
 
 #[inline]
@@ -52,7 +51,6 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
     use ee_sim::units::cu_world::{EE_UNITS_CU_DO_CAN_DELETE, EE_UNITS_CU_DO_FIND_NEAREST_TOWN};
     use ee_sim::units::goal_obj;
     use ee_sim::units::rust_goal::{EE_UNITS_GOAL_PATROL_GROUP, EE_UNITS_GOAL_PATROL_TARGET};
-    use ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_DISTANCE_3D;
     use gc::records as rec;
     use EeFixtureOp as Op;
 
@@ -185,17 +183,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            c.f[0] = {
-                sys::ee_units_uc_rest_f(
-                    EE_UNITS_UC_DO_R_DISTANCE_3D,
-                    null_mut(),
-                    ptr(c.h as usize),
-                    0,
-                    c.f[0],
-                    c.f[1],
-                    c.f[2],
-                )
-            };
+            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(c.h as u64, [c.f[0], c.f[1], c.f[2]]);
             0
         }
         Op::PatrolAction => {
