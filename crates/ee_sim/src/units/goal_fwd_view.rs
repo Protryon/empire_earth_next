@@ -244,17 +244,6 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             goal_split::EE_UNITS_GOAL_HOST_X_IN_CONTACT_RANGE => {
                 i64::from(crate::combat::cg_query::cgq_in_contact_range(a, b, io.f[0]))
             }
-            goal_split::EE_UNITS_GOAL_HOST_X_CAN_MOVE_ON_TERRAIN => {
-                let t = rec::read_token();
-                let stats = rec::unit_view(&t, a).and_then(|u| u.stats());
-                let Some(class) = rec::class_view(&t, rec::unit_class_handle(a)) else { return Some(0) };
-                let ok = crate::units::cls_answers::ee_units_cls_can_move_on_terrain(
-                    class.fields().get(),
-                    stats.map(|s| s.fields().get()),
-                    io.i[0] as i32,
-                );
-                i64::from(ok != 0)
-            }
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_NEARBY_TARGET => {
                 let w = crate::units::uu_body::EE_UNITS_UB_DO_FIND_NEARBY_TARGET;
                 crate::units::uu_body::game::ee_units_ub_body(w, a, 0, 0, 0, 0)

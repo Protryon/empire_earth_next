@@ -285,8 +285,12 @@ impl AtcRef {
 
 /// The destructor (0x54e8d3): every queued plane and every airport dereferenced, the airports dropped.
 pub fn destroy<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) {
+    destroy_slots(p, h, p.slot_count());
+}
+
+fn destroy_slots<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, mut count: usize) {
     let mut s = 0;
-    while s < p.slot_count() {
+    while s < count {
         for takeoff in [true, false] {
             let mut i = 0;
             while let Some(item) = p.item(s, takeoff, i) {
@@ -294,12 +298,15 @@ pub fn destroy<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) {
                 i += 1;
             }
         }
-        p.with(|a| {
-            a.slots[s].landing.clear();
-            a.slots[s].takeoff.clear();
+        let airport = p.with(|a| {
+            let slot = &mut a.slots[s];
+            slot.landing.clear();
+            slot.takeoff.clear();
+            slot.airport_ptr()
         });
-        let airport = p.airport(s);
         h.dereference(airport);
+        // The callback may have changed the remaining slots.
+        count = p.slot_count();
         s += 1;
     }
     p.with(|a| a.slots.clear());
@@ -933,16 +940,14 @@ mod game {
         match op {
             EE_UNITS_ATC_REFERENCE => crate::units::cu_fwd_view::add_unit_ref(unit_h),
             EE_UNITS_ATC_DEREFERENCE => crate::units::cu_fwd_view::release_unit_ref(unit_h),
-            EE_UNITS_ATC_SET_CLEARANCE => {
-                crate::units::rec::with_unit_mut(unit_h, |u| u.complex.mIsClearanceGranted = io.a != 0);
-            }
             EE_UNITS_ATC_FIND_PASSENGER => {
                 return cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, unit, io.a as u32 as i64, 0, 0);
             }
-            // `SetExitingUnitID(-1)`: written when it differs
-            EE_UNITS_ATC_CLEAR_EXITING => {
+            EE_UNITS_ATC_SET_CLEARANCE | EE_UNITS_ATC_CLEAR_EXITING => {
                 crate::units::rec::with_unit_mut(unit_h, |u| {
-                    if u.complex.mExitingUnitID != -1 {
+                    if op == EE_UNITS_ATC_SET_CLEARANCE {
+                        u.complex.mIsClearanceGranted = io.a != 0;
+                    } else if u.complex.mExitingUnitID != -1 {
                         u.complex.mExitingUnitID = -1;
                     }
                 });
@@ -990,10 +995,8 @@ mod game {
 /// The destructor's body over the registered host (every queued plane and airport released), then the state
 /// removed from the arena. A control that is gone does nothing.
 pub fn delete(id: AtcId) {
-    if crate::world::game_hooks::with_world(|w| w.atcs().get(id).is_none()) {
-        return;
-    }
-    destroy(AtcRef(id), &mut host());
+    let Some(count) = with_atc(id, |a| a.slots.len()) else { return };
+    destroy_slots(AtcRef(id), &mut host(), count);
     crate::world::game_hooks::with_world_mut(|w| w.atcs_mut().remove(id));
 }
 

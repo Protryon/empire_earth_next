@@ -186,10 +186,14 @@ pub fn clone(goal: u64) -> u64 {
 /// The unload goal's `SetUnloadTransport(unit's mComplexUnit)` (`unit` by id).
 #[cfg(not(test))]
 pub fn set_transport(goal: u64, unit: u32) {
-    let handle = resolve(unit);
-    let complex = crate::units::rec::with_units(|units| {
-        units.get_by_handle(handle).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
-    });
+    let complex = if unit == EE_UNIT_ID_NONE {
+        0
+    } else {
+        crate::units::ffi::with_resolved_id(unit, false, |world, handle| {
+            let units = world.units();
+            units.get_by_handle(handle as u64).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
+        })
+    };
     crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT, (complex, 0));
 }
 

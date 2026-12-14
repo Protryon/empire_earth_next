@@ -233,6 +233,22 @@ fn take_waypoints(unit: &mut crate::world::Unit, removal: PathRemoval) -> i32 {
 #[cfg(not(test))]
 pub use game::*;
 
+/// Scan the contiguous on-map part of the path. Stop at the first point
+/// needing a closest-tile callback, which must run outside the map borrow.
+fn scan_tiles(points: &[[f32; 3]], index: &mut usize, target: (i64, i64), on_map: impl Fn(i64, i64) -> bool) -> bool {
+    while let Some(point) = points.get(*index) {
+        let tile = (i64::from(um::floor(point[0])), i64::from(um::floor(point[1])));
+        if !on_map(tile.0, tile.1) {
+            break;
+        }
+        if tile == target {
+            return true;
+        }
+        *index += 1;
+    }
+    false
+}
+
 #[cfg(not(test))]
 mod game {
     use super::*;
@@ -452,17 +468,21 @@ mod game {
     /// `FindWaypointAtTile(x, y)`: the first waypoint on the tile (an off-map one at its closest tile).
     pub fn at_tile(unit: u64, x: i64, y: i64) -> Option<usize> {
         let points = with_list(unit, |l| l.locations())?;
-        for (i, p) in points.iter().enumerate() {
-            let (mut wx, mut wy) = (i64::from(um::floor(p[0])), i64::from(um::floor(p[1])));
-            let on = read(|t| WorldView::global(t).and_then(|w| w.map()).is_some_and(|m| m.tile(wx, wy).is_some()));
-            if !on {
-                let (_, qx, qy) = (crate::host::game().ee_units_map_closest_tile)(0, [p[0], p[1], p[2]]);
-                wx = i64::from(qx);
-                wy = i64::from(qy);
-            }
-            if wx == x && wy == y {
+        let mut i = 0;
+        while i < points.len() {
+            if crate::units::host_fwd::with_map(|map| {
+                scan_tiles(&points, &mut i, (x, y), |tx, ty| map.tile(tx, ty).is_some())
+            })
+            .unwrap_or(false)
+            {
                 return Some(i);
             }
+            let point = *points.get(i)?;
+            let (_, qx, qy) = (crate::host::game().ee_units_map_closest_tile)(0, point);
+            if (i64::from(qx), i64::from(qy)) == (x, y) {
+                return Some(i);
+            }
+            i += 1;
         }
         None
     }

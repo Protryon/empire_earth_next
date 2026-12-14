@@ -23,7 +23,7 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) -> Option
         0
     })
 }
-use crate::world::view::{ClassView, PlayerView, WorldRead, WorldView};
+use crate::world::{UnitView, WorldView};
 use std::os::raw::c_void;
 
 /// `kResourceAny`
@@ -54,40 +54,41 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
             }
             _ => {}
         }
-        let t = WorldRead::begin();
-        let u = || crate::units::rec::unit_view(&t, a);
-        let o = || crate::units::rec::unit_view(&t, b);
         let p = |h: u64| h as usize as *mut c_void;
         let i0 = io.i[0];
         Some(match op {
-            EE_UNITS_GOAL_HOST_X_UNIT_PLAYER_ID => i64::from(u()?.player()?.id()),
-            EE_UNITS_GOAL_HOST_X_CLASS_DOMAINS => i64::from(u()?.class()?.domains()),
-            EE_UNITS_GOAL_HOST_X_CLASS_UNIT_TYPE => u()?.class()?.unit_type() as i64,
-            EE_UNITS_GOAL_HOST_X_CLASS_TABLE => {
-                ClassView::by_index(&t, i0 as i32 as usize).map_or(0, |k| k.handle() as i64)
+            EE_UNITS_GOAL_HOST_X_CLASS_TECHNOLOGY => crate::units::rec::with_class(a, |c| c.technology())?,
+            EE_UNITS_GOAL_HOST_X_PLAYER_HAS_TECH => {
+                crate::units::rec::with_player(a, |p| i64::from(p.tech_tree().is_some()))?
             }
-            EE_UNITS_GOAL_HOST_X_CLASS_TECHNOLOGY => ClassView::of(&t, a)?.technology(),
-            EE_UNITS_GOAL_HOST_X_UNIT_PLAYER => u()?.player().map_or(0, |q| q.handle() as i64),
-            EE_UNITS_GOAL_HOST_X_PLAYER_HAS_TECH => i64::from(PlayerView::of(&t, a)?.tech_tree().is_some()),
-            EE_UNITS_GOAL_HOST_X_CURRENT_PLAYER => {
-                let w = WorldView::global(&t)?;
-                w.player(w.current_player_index() as usize).map_or(0, |q| q.handle() as i64)
-            }
-            EE_UNITS_GOAL_HOST_X_CREATION_SOUND => u()?.stats()?.links().mCreationSound.raw() as i64,
-            EE_UNITS_GOAL_HOST_X_NEXT_PART => u()?.next_part_handle() as i64,
-            EE_UNITS_GOAL_HOST_X_COMPUTER_PLAYER => u()?.player()?.computer_player_handle() as i64,
-            EE_UNITS_GOAL_HOST_X_GATHER_TIME => *u()?.stats()?.upgrade().fields.mGatherTimes.get(i0 as usize)? as i64,
             EE_UNITS_GOAL_HOST_X_SET_WORK_TIMER => edit_unit(a, |u| u.complex.mWorkTimer = i0 as i32)?,
             EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT => edit_unit(a, |u| u.complex.mFireEffect.mValue = b as u32)?,
             EE_UNITS_GOAL_HOST_X_ADD_RESOURCE_AMOUNT => edit_unit(a, |u| u.unit.mResourceAmount += 1)?,
-            EE_UNITS_GOAL_HOST_HAS_CARGO => {
-                let u = u()?;
-                i64::from((0..u.cargo_len()).any(|i| u.cargo_handle(i) == b))
+            EE_UNITS_GOAL_HOST_X_CAN_MOVE_ON_TERRAIN => Query::CanMoveOnTerrain(i0 as i32).read(a).unwrap_or(0),
+            EE_UNITS_GOAL_HOST_X_UNIT_PLAYER_ID => Query::PlayerId.read(a)?,
+            EE_UNITS_GOAL_HOST_X_CLASS_DOMAINS => Query::Domains.read(a)?,
+            EE_UNITS_GOAL_HOST_X_CLASS_UNIT_TYPE => Query::UnitType.read(a)?,
+            EE_UNITS_GOAL_HOST_X_CLASS_TABLE => Query::ClassAt(i0 as i32 as usize).read(a)?,
+            EE_UNITS_GOAL_HOST_X_UNIT_PLAYER => Query::Player.read(a)?,
+            EE_UNITS_GOAL_HOST_X_CURRENT_PLAYER => Query::CurrentPlayer.read(a)?,
+            EE_UNITS_GOAL_HOST_X_CREATION_SOUND => Query::CreationSound.read(a)?,
+            EE_UNITS_GOAL_HOST_X_NEXT_PART => Query::NextPart.read(a)?,
+            EE_UNITS_GOAL_HOST_X_COMPUTER_PLAYER => Query::ComputerPlayer.read(a)?,
+            EE_UNITS_GOAL_HOST_X_GATHER_TIME => Query::GatherTime(i0 as usize).read(a)?,
+            EE_UNITS_GOAL_HOST_HAS_CARGO => Query::HasCargo(b).read(a)?,
+            EE_UNITS_GOAL_HOST_X_CAN_TAKE => Query::CanTake(i0 as u32 as u64).read(b)?,
+            EE_UNITS_GOAL_HOST_FIRE_CARGO => {
+                let class = Query::Class.read(a)? as u64;
+                crate::units::ucn_noted::ee_units_ucn_fire_shot(class, a);
+                0
             }
-            EE_UNITS_GOAL_HOST_X_CAN_TAKE => {
-                let kind = o()?.resource_type();
-                i64::from(kind == RESOURCE_ANY || kind == i0 as u32 as u64)
+            EE_UNITS_GOAL_HOST_ACTION_CHANGED => {
+                let class = Query::Class.read(a)? as u64;
+                let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
+                crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(a), 0, 0, 0, 0.0);
+                0
             }
+            EE_UNITS_GOAL_HOST_X_FULL_HIT_POINTS => set_hit_points(a, Query::MaxHitPoints.read(a)?),
             // the one-call members
             EE_UNITS_GOAL_HOST_X_START_ACTION => {
                 let action = i0 as u32 as i32 as i64;
@@ -96,17 +97,6 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
             }
             EE_UNITS_GOAL_HOST_DROP_PATH => {
                 crate::units::waypoints::ee_units_waypoints_drop(a);
-                0
-            }
-            EE_UNITS_GOAL_HOST_FIRE_CARGO => {
-                let class = u()?.class()?.handle();
-                crate::units::ucn_noted::ee_units_ucn_fire_shot(class, a);
-                0
-            }
-            EE_UNITS_GOAL_HOST_ACTION_CHANGED => {
-                let class = u()?.class()?.handle();
-                let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-                crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(a), 0, 0, 0, 0.0);
                 0
             }
             EE_UNITS_GOAL_HOST_CLEAR_GOALS => {
@@ -119,10 +109,6 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
             EE_UNITS_GOAL_HOST_X_SET_BUILT => done(ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, p(a), 1, 1, 1)),
             EE_UNITS_GOAL_HOST_PLAY_EFFECT => done(ee_units_cu_body(EE_UNITS_CU_DO_PLAY_EFFECT, p(a), long(i0), 0, 0)),
             EE_UNITS_GOAL_HOST_X_KILL => done(ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(a), 0, 0, 0)),
-            EE_UNITS_GOAL_HOST_X_FULL_HIT_POINTS => {
-                let max = u()?.stats()?.max_hit_points();
-                set_hit_points(a, max)
-            }
             EE_UNITS_GOAL_HOST_SET_HIT_POINTS => set_hit_points(a, long(i0)),
             EE_UNITS_GOAL_HOST_FACE_TARGET => {
                 let w = crate::units::cu_more::EE_UNITS_CUM_DO_FACE_TARGET;
@@ -171,37 +157,99 @@ fn set_hit_points(unit: u64, value: i64) -> i64 {
 /// `ee_units_gt_host`'s plain statements (the tree gathering's: `a` a unit or a tile node, `b` a unit; EEUGRust.cpp).
 pub(crate) fn gt_view(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
     use crate::units::uu_gather_tree::*;
-    crate::units::goal_obj::with_world_read(|t| {
-        let u = || crate::units::rec::unit_view(t, a);
-        Some(match op {
-            EE_UNITS_GT_RESOURCE_AMOUNT => u()?.resource_amount(),
-            EE_UNITS_GT_RESOURCE_TYPE => u()?.resource_type() as i64,
-            EE_UNITS_GT_CLEAR_RESOURCE_AMOUNT => edit_unit(a, |u| u.unit.mResourceAmount = 0)?,
-            EE_UNITS_GT_TILE_X => u()?.tile_xy().0,
-            EE_UNITS_GT_TILE_Y => u()?.tile_xy().1,
-            EE_UNITS_GT_LINE_OF_SIGHT => {
-                let u = u()?;
-                let sight: f32 = u.stats()?.upgrade().fields.mLineOfSight;
-                i64::from((sight + u.sight()).to_bits())
-            }
-            EE_UNITS_GT_PLAYER => u()?.player().map_or(0, |q| q.handle() as i64),
-            // `CanTake(b, kResourceWood)` asks the unit's own resource type
-            EE_UNITS_GT_CAN_TAKE => {
-                let kind = u()?.resource_type();
-                i64::from(kind == RESOURCE_ANY || kind == 3)
-            }
-            EE_UNITS_GT_MAP_TILE => {
-                let map = WorldView::global(t)?.map()?;
-                map.tile(c as i32 as i64, d as i32 as i64).map_or(0, |k| k.handle() as i64)
-            }
-            EE_UNITS_GT_SET_GATHERED => {
-                // SAFETY: the member's call on the live unit
-                done({
-                    ee_units_cu_body(EE_UNITS_CU_DO_SET_GATHERED_RESOURCE, a as usize as *mut c_void, b as i64, 0, 0)
-                })
-            }
-            EE_UNITS_GT_FAMILY => u()?.class()?.family() as i64,
-            _ => return None,
-        })
+    Some(match op {
+        EE_UNITS_GT_RESOURCE_AMOUNT => Query::ResourceAmount.read(a)?,
+        EE_UNITS_GT_RESOURCE_TYPE => Query::ResourceType.read(a)?,
+        EE_UNITS_GT_CLEAR_RESOURCE_AMOUNT => edit_unit(a, |u| u.unit.mResourceAmount = 0)?,
+        EE_UNITS_GT_TILE_X => Query::TileX.read(a)?,
+        EE_UNITS_GT_TILE_Y => Query::TileY.read(a)?,
+        EE_UNITS_GT_LINE_OF_SIGHT => Query::LineOfSight.read(a)?,
+        EE_UNITS_GT_PLAYER => Query::Player.read(a)?,
+        // CanTake(b, kResourceWood) asks the unit's own resource type.
+        EE_UNITS_GT_CAN_TAKE => Query::CanTake(3).read(a)?,
+        EE_UNITS_GT_MAP_TILE => Query::MapTile(c as i32 as i64, d as i32 as i64).read(a)?,
+        EE_UNITS_GT_SET_GATHERED => {
+            done(ee_units_cu_body(EE_UNITS_CU_DO_SET_GATHERED_RESOURCE, a as usize as *mut c_void, b as i64, 0, 0))
+        }
+        EE_UNITS_GT_FAMILY => Query::Family.read(a)?,
+        _ => return None,
     })
+}
+
+/// Read-only questions shared by the goal and tree-gathering hosts.
+enum Query {
+    CanMoveOnTerrain(i32),
+    PlayerId,
+    Domains,
+    UnitType,
+    ClassAt(usize),
+    Player,
+    CurrentPlayer,
+    CreationSound,
+    NextPart,
+    ComputerPlayer,
+    GatherTime(usize),
+    HasCargo(u64),
+    CanTake(u64),
+    Class,
+    MaxHitPoints,
+    ResourceAmount,
+    ResourceType,
+    TileX,
+    TileY,
+    LineOfSight,
+    MapTile(i64, i64),
+    Family,
+}
+
+impl Query {
+    /// Resolve linked records in the unit's world. Only scalar answers cross the
+    /// borrow boundary, so the caller can safely dispatch a follow-up action.
+    fn read(self, unit: u64) -> Option<i64> {
+        crate::world::game_hooks::with_world(|world| {
+            let u = || UnitView::from_world_handle(world, unit);
+            Some(match self {
+                Self::CanMoveOnTerrain(terrain) => {
+                    let u = u()?;
+                    let class = u.class_in(world)?;
+                    i64::from(crate::units::cls_answers::can_move_on_terrain(
+                        &class.unit_class().fields,
+                        u.stats().map(|s| &s.upgrade().fields),
+                        terrain,
+                    ))
+                }
+                Self::PlayerId => i64::from(u()?.player_in(world)?.id()),
+                Self::Domains => i64::from(u()?.class_in(world)?.domains()),
+                Self::UnitType => u()?.class_in(world)?.unit_type() as i64,
+                Self::ClassAt(index) => world.unit_classes().handle_at(index).unwrap_or(0) as i64,
+                Self::Player => u()?.player_in(world).map_or(0, |q| q.handle() as i64),
+                Self::CurrentPlayer => WorldView::from_world(world)?.current_player().map_or(0, |q| q.handle() as i64),
+                Self::CreationSound => u()?.stats()?.links().mCreationSound.raw() as i64,
+                Self::NextPart => world.units().handle_of_opt(u()?.next_part_id()) as i64,
+                Self::ComputerPlayer => u()?.player_in(world)?.computer_player_handle() as i64,
+                Self::GatherTime(index) => *u()?.stats()?.upgrade().fields.mGatherTimes.get(index)? as i64,
+                Self::HasCargo(handle) => {
+                    let u = u()?;
+                    i64::from((0..u.cargo_len()).any(|i| world.units().handle_of_opt(u.cargo_id(i)) == handle))
+                }
+                Self::CanTake(resource) => {
+                    let kind = u()?.resource_type();
+                    i64::from(kind == RESOURCE_ANY || kind == resource)
+                }
+                Self::Class => u()?.class_in(world)?.handle() as i64,
+                Self::MaxHitPoints => u()?.stats()?.max_hit_points(),
+                Self::ResourceAmount => u()?.resource_amount(),
+                Self::ResourceType => u()?.resource_type() as i64,
+                Self::TileX => u()?.tile_xy().0,
+                Self::TileY => u()?.tile_xy().1,
+                Self::LineOfSight => {
+                    let u = u()?;
+                    let sight: f32 = u.stats()?.upgrade().fields.mLineOfSight;
+                    i64::from((sight + u.sight()).to_bits())
+                }
+                Self::MapTile(x, y) => world.map()?.tile(x, y).map_or(0, |k| k.as_handle() as i64),
+                Self::Family => u()?.class_in(world)?.family() as i64,
+            })
+        })
+    }
 }

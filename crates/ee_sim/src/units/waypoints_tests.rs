@@ -125,3 +125,16 @@ fn taking_waypoints_resets_collisions_even_without_a_list() {
     assert_eq!(unit.complex.mCollisionResolutionCount, 0.0);
     assert!(unit.waypoints.as_deref().unwrap().is_empty());
 }
+
+#[test]
+fn tile_scan_stops_before_off_map_points_and_resumes_in_order() {
+    let points = [[1.0, 2.0, 0.0], [-0.5, 2.0, 0.0], [3.7, 2.0, 0.0], [3.0, 2.0, 0.0]];
+    let mut index = 0;
+    assert!(!scan_tiles(&points, &mut index, (3, 2), |x, _| x >= 0));
+    assert_eq!(index, 1);
+    index += 1;
+    assert!(scan_tiles(&points, &mut index, (3, 2), |x, _| x >= 0));
+    assert_eq!(index, 2);
+    assert!(!scan_tiles(&points, &mut index, (4, 2), |_, _| true));
+    assert_eq!(index, points.len());
+}
