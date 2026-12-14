@@ -159,7 +159,7 @@ pub struct World {
     /// Fanaticism pulsing color cache (moved from `units::cu_life::FANATICISM`).
     pub(crate) fanaticism_colors: crate::units::cu_life::FanaticismColors,
     /// Cached world-table reload time random range (outlives a game; moved from `units::cu_world::RELOAD_RANGE`).
-    pub(crate) reload_range: Option<(i64, i64)>,
+    pub(crate) reload_range: Option<(f32, f32)>,
 
     // ---- Wave 5 Lane 1: remaining sim/AI/netmsg/scenario state ----
     /// Per-player AI citizen loss traces (`EECPNextArmy`; moved from `ai::next_game::LOSSES`).

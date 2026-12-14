@@ -353,7 +353,7 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
         .answer(Trace::CommandType, 0, 0, ACTION_IDLE)
-        .answer(Trace::Read(Query::MaxVelocity), 0, 0, bits(2.0))
+        .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0))
         .answer(Trace::Read(Query::Friend(0)), 9, 0, 1)
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::TileSize)), 50, 0, 1)
         .answer(Trace::NewLocationGoal, 0, 0, 77);
@@ -371,7 +371,7 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
         .answer(Trace::CommandType, 0, 0, ACTION_IDLE)
-        .answer(Trace::Read(Query::MaxVelocity), 0, 0, bits(2.0));
+        .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0));
     assert!(!step_aside(&mut h, 1, 9, 50, 10, 10, false));
     assert_eq!(h.count(Trace::ScratchTilesShuffle), 0);
 }

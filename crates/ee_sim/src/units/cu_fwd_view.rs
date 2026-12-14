@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
@@ -104,17 +105,16 @@ pub(super) fn mark_dying_is_complex(unit: u64) -> bool {
 }
 
 /// The virtual `SightOn(x, y)` / `SightOff(x, y)` (an `EEUnit`'s are empty).
-fn sight(unit: u64, x: i64, y: i64, on: bool) -> i64 {
+fn sight(unit: u64, x: i64, y: i64, on: bool) {
     if is_complex(unit) {
         crate::units::sight_host::ee_units_sight(unit, x as u32, y as u32, u8::from(on));
     }
-    0
 }
 
 /// `SightOn`/`SightOff` at the unit's own tile.
-fn sight_here(unit: u64, on: bool) -> i64 {
+fn sight_here(unit: u64, on: bool) {
     let Some((x, y)) = with_unit(unit, |u| (u.rts.mTileX as i64, u.rts.mTileY as i64)) else {
-        return 0;
+        return;
     };
     sight(unit, x, y, on)
 }
@@ -250,14 +250,14 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
             refs.economy(|e| e.refund(node, kind as i32, fraction));
         }
     }
-    fn part_unit_completed(&mut self, part: u64, player: i64) {
-        crate::units::player_kind::unit_completed(player as u64, part);
+    fn part_unit_completed(&mut self, part: u64, player: u64) {
+        crate::units::player_kind::unit_completed(player, part);
     }
-    fn player_views(&mut self, part: u64, player: i64) -> i64 {
-        i64::from(with_player_objects(player as u64, |o| o.mViewedUnit.raw() as u64 == part).unwrap_or(false))
+    fn player_views(&mut self, part: u64, player: i64) -> bool {
+        with_player_objects(player as u64, |o| o.mViewedUnit.raw() as u64 == part).unwrap_or(false)
     }
-    fn player_selected_views(&mut self, part: u64, player: i64) -> i64 {
-        i64::from(with_player_objects(player as u64, |o| o.mSelectedViewedUnit.raw() as u64 == part).unwrap_or(false))
+    fn player_selected_views(&mut self, part: u64, player: i64) -> bool {
+        with_player_objects(player as u64, |o| o.mSelectedViewedUnit.raw() as u64 == part).unwrap_or(false)
     }
     fn player_update_selection(&mut self, _part: u64, player: i64) {
         crate::units::selection::update_selection(&mut crate::units::group_host::GameGroups, player as u64, 0, true);
@@ -285,8 +285,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn transport_domains(&mut self, unit: u64) -> i64 {
         crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mDomains)).unwrap_or(0)
     }
-    fn transport_unload_range(&mut self, unit: u64) -> i64 {
-        crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnloadRange.to_bits())).unwrap_or(0)
+    fn transport_unload_range(&mut self, unit: u64) -> f32 {
+        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnloadRange).unwrap_or(0.0)
     }
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64)) {
         let (reach, before) = result;
@@ -361,12 +361,12 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn remove_cloak_effect(&mut self, unit: u64) {
         crate::units::uu_cloak::remove_cloak_effect(&mut crate::units::uu_cloak::game::Game, unit);
     }
-    fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> i64 {
+    fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> bool {
         let mut out = [0.0f32; 2];
         let r = crate::units::landing::ee_units_random_point_ahead(unit, &mut out);
         point[0] = out[0];
         point[1] = out[1];
-        i64::from(r)
+        r
     }
     fn part_set_away(&mut self, part: u64) {
         let z = location(part)[2];
@@ -384,11 +384,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         let l = location(unit);
         position[..3].copy_from_slice(&l);
     }
-    fn distance_squared_to_tile(&mut self, unit: u64, tile: (i64, i64)) -> i64 {
+    fn distance_squared_to_tile(&mut self, unit: u64, tile: (i64, i64)) -> f32 {
         let (x, y) = tile;
         let m = with_unit(unit, |u| u.physical_model.location.m).unwrap_or([[0.0; 4]; 4]);
-        let d = crate::units::u12a_small::game::cu_distance_squared_to_tile(&m, x as i32, y as i32);
-        i64::from(d.to_bits())
+        crate::units::u12a_small::game::cu_distance_squared_to_tile(&m, x as i32, y as i32)
     }
     fn unit_container_dereference(&mut self, other: u64) {
         let link = crate::units::cu_records::Query::Container.live(other) as u64;
@@ -491,20 +490,20 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         let (player, kind) = owner_and_type(unit);
         crate::units::player::refs_of(player).is_some_and(|r| r.can_afford(node, kind, 1))
     }
-    fn hero_count(&mut self, unit: u64) -> i64 {
-        crate::units::player::refs_of(owner(unit)).map_or(0, |r| i64::from(r.hero_count(true, true)))
+    fn hero_count(&mut self, unit: u64) -> i32 {
+        crate::units::player::refs_of(owner(unit)).map_or(0, |r| r.hero_count(true, true))
     }
-    fn part_owner(&mut self, _unit: u64, part: u64) -> i64 {
-        owner(part) as i64
+    fn part_owner(&mut self, _unit: u64, part: u64) -> u64 {
+        owner(part)
     }
-    fn off_map_info(&mut self, _unit: u64, cargo: u64) -> i64 {
+    fn off_map_info(&mut self, _unit: u64, cargo: u64) -> u64 {
         let found = cargo != 0
             && crate::units::player_lists::with_player_lists(owner(cargo), |l| {
                 l.off_map.iter().rev().any(|r| r.mUnit.raw() as u64 == cargo)
             })
             .unwrap_or(false);
         if found {
-            cargo as i64
+            cargo
         } else {
             0
         }
@@ -531,8 +530,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn random(&mut self, _unit: u64) -> f32 {
         crate::units::uc_view::physics_generate()
     }
-    fn transport_class(&mut self, unit: u64) -> i64 {
-        transport_class(unit) as i64
+    fn transport_class(&mut self, unit: u64) -> u64 {
+        transport_class(unit)
     }
     fn transport_has_room(&mut self, unit: u64, cargo: u64) -> bool {
         let (transport, complex_a) = crate::world::game_hooks::with_world(|w| {
@@ -558,17 +557,17 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn reference_unit(&mut self, unit: u64) {
         unit_reference(unit);
     }
-    fn unit_reference_count(&mut self, _unit: u64, cargo: u64) -> i64 {
-        reference_count(cargo) as u64 as i64
+    fn unit_reference_count(&mut self, _unit: u64, cargo: u64) -> u32 {
+        reference_count(cargo)
     }
-    fn sight_on_here(&mut self, unit: u64) -> i64 {
-        sight_here(unit, true)
+    fn sight_on_here(&mut self, unit: u64) {
+        sight_here(unit, true);
     }
-    fn part_sight_off(&mut self, _unit: u64, part: u64) -> i64 {
-        sight_here(part, false)
+    fn part_sight_off(&mut self, _unit: u64, part: u64) {
+        sight_here(part, false);
     }
-    fn part_sight_on(&mut self, _unit: u64, part: u64) -> i64 {
-        sight_here(part, true)
+    fn part_sight_on(&mut self, _unit: u64, part: u64) {
+        sight_here(part, true);
     }
     fn other_is_foundation(&mut self, _unit: u64, other: u64) -> bool {
         is_foundation(other) != 0
@@ -594,8 +593,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn floor_coordinate(&mut self, _unit: u64, value: f32) -> i64 {
         i64::from(ee_base::math::um::floor(value))
     }
-    fn float_to_long(&mut self, _unit: u64, value: f32) -> i64 {
-        i64::from(ee_base::math::um::lrintf(value))
+    fn float_to_long(&mut self, _unit: u64, value: f32) -> i32 {
+        ee_base::math::um::lrintf(value)
     }
 }
 

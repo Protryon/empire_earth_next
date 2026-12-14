@@ -14,7 +14,7 @@ use crate::units::host::{
 };
 
 const NONE: u32 = u32::MAX;
-const UNIT_TYPE_FARM: i64 = 0x2a;
+const UNIT_TYPE_FARM: u32 = 0x2a;
 const GOAL_LOAD_GARRISON: u8 = 12;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
@@ -26,17 +26,17 @@ pub trait UnitProperties {
     fn object_id(&mut self, unit: u64) -> u32;
     fn set_shift_queued(&mut self, unit: u32);
     fn player_id(&mut self, player: u64) -> u32;
-    fn unit_type_of(&mut self, unit: u64) -> i64;
+    fn unit_type_of(&mut self, unit: u64) -> u32;
     fn complex_of_unit(&mut self, unit: u64) -> u64;
     fn resolve_unit(&mut self, unit: u32) -> u64;
     fn max_velocity(&mut self, unit: u32) -> f32;
     fn goal_state(&mut self, unit: u32) -> u64;
-    fn goal_kind(&mut self, goal: u64) -> i64;
+    fn goal_kind(&mut self, goal: u64) -> u8;
     fn has_tile_node(&mut self, unit: u64) -> bool;
     fn stats_creation_sound(&mut self, unit: u64) -> u64;
     fn can_garrison(&mut self, unit: u32) -> bool;
     fn node_bundeswehr(&mut self, node: u64) -> bool;
-    fn current_player_id(&mut self) -> i64;
+    fn current_player_id(&mut self) -> u32;
 }
 
 pub trait ResearchQueries {
@@ -78,7 +78,7 @@ pub trait UnitOrders {
 pub trait PlacementServices {
     fn upgrade_creation_sound(&mut self, unit_type: i32, player: i64) -> u64;
     fn play_sound(&mut self, sound: u64);
-    fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i64;
+    fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32;
 }
 
 /// Services used by unit orders, placement, patrol and research.
@@ -352,7 +352,7 @@ pub fn calamity_of<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32) 
 }
 
 /// `ee_units_host_calamity_can_cast_at`: `CanCastAt` with the check (the location its unused out-value).
-pub fn calamity_can_cast_at<H: UhHost + ?Sized>(h: &mut H, class: u64, unit: u32, x: i32, y: i32, target: u32) -> i64 {
+pub fn calamity_can_cast_at<H: UhHost + ?Sized>(h: &mut H, class: u64, unit: u32, x: i32, y: i32, target: u32) -> i32 {
     h.can_cast_at(unit, class, [x, y], target)
 }
 
@@ -405,7 +405,7 @@ pub fn unit_load_traits<H: UhHost + ?Sized>(h: &mut H, unit: u32) -> u8 {
 /// `ee_units_host_unit_load_goal`: a garrison's `mGoalState`, a transport's `GetLoadGoal()`, when of the kind.
 pub fn unit_load_goal<H: UhHost + ?Sized>(h: &mut H, unit: u32, kind: u8) -> u64 {
     let goal = if kind == GOAL_LOAD_GARRISON { h.goal_state(unit) } else { h.load_goal(unit) };
-    if goal != 0 && h.goal_kind(goal) != i64::from(kind) {
+    if goal != 0 && h.goal_kind(goal) != kind {
         return 0;
     }
     goal
@@ -425,8 +425,8 @@ pub fn load_goal_new<H: UhHost + ?Sized>(h: &mut H, kind: u8, carrier: u32, unit
 }
 
 /// `ee_units_host_load_goal_fields`: `IsLoadGarrisonValid`, `GetLoadUnitTile`.
-pub fn load_goal_fields<H: UhHost + ?Sized>(h: &mut H, goal: u64) -> (bool, i64, i64) {
-    let [x, y] = h.load_tile(goal).map(i64::from);
+pub fn load_goal_fields<H: UhHost + ?Sized>(h: &mut H, goal: u64) -> (bool, i32, i32) {
+    let [x, y] = h.load_tile(goal);
     (h.load_valid(goal), x, y)
 }
 
@@ -476,7 +476,7 @@ pub fn hack_create_unit<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: f32, y
         h.restore_combat_readiness(unit);
     }
     let sound = h.upgrade_creation_sound(unit_type, player_id);
-    if player_id == h.current_player_id() && sound != 0 {
+    if player_id == i64::from(h.current_player_id()) && sound != 0 {
         h.play_sound(sound);
     }
 }
@@ -495,7 +495,7 @@ pub fn hack_create_building<H: UhHost + ?Sized>(
     if h.has_tile_node(unit) {
         complete(unit);
     }
-    if player_id == h.current_player_id() {
+    if player_id == i64::from(h.current_player_id()) {
         let sound = h.stats_creation_sound(unit);
         if sound != 0 {
             h.play_sound(sound);

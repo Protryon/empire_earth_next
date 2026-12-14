@@ -2,6 +2,7 @@
 
 use crate::units::atc;
 use crate::units::cu_records::Query;
+use crate::units::cu_records::RecordQuery;
 
 use crate::units::goals;
 use crate::units::rec;
@@ -142,8 +143,8 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
     fn player_id(&mut self, player: u64) -> u32 {
         rec::with_player(player, |p| p.rts().get().mPlayerID).unwrap_or_default()
     }
-    fn unit_type_of(&mut self, unit: u64) -> i64 {
-        rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnitType)).unwrap_or_default()
+    fn unit_type_of(&mut self, unit: u64) -> u32 {
+        rec::with_unit_class(unit, |_, c| c.fields.mUnitType).unwrap_or_default()
     }
     fn complex_of_unit(&mut self, unit: u64) -> u64 {
         rec::complex_handle(unit)
@@ -163,8 +164,8 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
         })
         .unwrap_or_default()
     }
-    fn goal_kind(&mut self, goal: u64) -> i64 {
-        i64::from(crate::units::goal_obj::goal_kind_at(goal as usize))
+    fn goal_kind(&mut self, goal: u64) -> u8 {
+        crate::units::goal_obj::goal_kind_at(goal as usize)
     }
     fn has_tile_node(&mut self, unit: u64) -> bool {
         U(unit).tile_node() != 0
@@ -183,8 +184,8 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
             crate::world::tech_view::NodeView::of(&t, node).and_then(|n| n.data()).map(|d| d.mPrerequisite1 as i64);
         crate::tech::civ::with_tables(|t| t.power(bundeswehr).is_some_and(|p| first == Some(i64::from(p.mTechnology))))
     }
-    fn current_player_id(&mut self) -> i64 {
-        rec::with_read(|t| crate::world::WorldView::global(t)?.current_player().map(|p| ulong(p.rts().get().mPlayerID)))
+    fn current_player_id(&mut self) -> u32 {
+        rec::with_read(|t| crate::world::WorldView::global(t)?.current_player().map(|p| p.rts().get().mPlayerID))
             .unwrap_or_default()
     }
 }
@@ -337,10 +338,9 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         };
         let pt = ee_base::math::types::Ge3DPoint { x: tx as f32 + 0.5, y: ty as f32 + 0.5, z: height };
         let dist = ee_base::math::types::GeTransformation { m }.distance_to_point(pt);
-        let max = f32::from_bits(crate::units::host_fwd::world_float(
+        let max = crate::units::host_fwd::world_float(
             ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32,
-            false,
-        ) as u32);
+        );
         dist > max
     }
     fn random(&mut self, low: f32, high: f32) -> f32 {
@@ -510,26 +510,20 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn model_sound2_frame(&mut self, graphic: u64, part: i64) -> i64 {
         rec::with_graphic_fields(graphic, |g| long(g.mSound2Frames[part as usize] as i32)).unwrap_or(0)
     }
-    fn graphic_start_frame(&mut self, graphic: u64, part: i64) -> i64 {
-        rec::with_graphic_fields(graphic, |g| ulong(g.mStartFrames[part as usize])).unwrap_or(0)
+    fn graphic_start_frame(&mut self, graphic: u64, part: i64) -> u32 {
+        rec::with_graphic_fields(graphic, |g| g.mStartFrames[part as usize]).unwrap_or(0)
     }
-    fn graphic_frame_count(&mut self, graphic: u64, part: i64) -> i64 {
-        rec::with_graphic_fields(graphic, |g| ulong(g.mFrameCounts[part as usize])).unwrap_or(0)
+    fn graphic_frame_count(&mut self, graphic: u64, part: i64) -> u32 {
+        rec::with_graphic_fields(graphic, |g| g.mFrameCounts[part as usize]).unwrap_or(0)
     }
-    fn graphic_last_frame(&mut self, graphic: u64, part: i64) -> i64 {
-        rec::with_graphic_fields(graphic, |g| ulong(g.mLastFrames[part as usize])).unwrap_or(0)
+    fn graphic_last_frame(&mut self, graphic: u64, part: i64) -> u32 {
+        rec::with_graphic_fields(graphic, |g| g.mLastFrames[part as usize]).unwrap_or(0)
     }
-    fn refund_total(&mut self, player: u64, index: i64) -> i64 {
-        rec::with_player_ref(player, |p| p.saved.mInsuranceRefunds.get(index as usize).copied())
-            .flatten()
-            .map(long)
-            .unwrap_or(0)
+    fn refund_total(&mut self, player: u64, index: i64) -> i32 {
+        rec::with_player_ref(player, |p| p.saved.mInsuranceRefunds.get(index as usize).copied()).flatten().unwrap_or(0)
     }
-    fn resource(&mut self, player: u64, index: i64) -> i64 {
-        rec::with_player_ref(player, |p| p.saved.mResourceCaps.get(index as usize).copied())
-            .flatten()
-            .map(long)
-            .unwrap_or(0)
+    fn resource(&mut self, player: u64, index: i64) -> i32 {
+        rec::with_player_ref(player, |p| p.saved.mResourceCaps.get(index as usize).copied()).flatten().unwrap_or(0)
     }
     fn set_refund_total(&mut self, player: u64, refund: (i64, i64)) {
         let (index, total) = refund;
@@ -558,9 +552,9 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
             action as i32 as i64,
         );
     }
-    fn part_atc_add_airport(&mut self, part: u64, controller: (i64, i64)) {
+    fn part_atc_add_airport(&mut self, part: u64, controller: (u64, i64)) {
         let (player, traffic) = controller;
-        if let Some(control) = player_atc(player as u64, traffic) {
+        if let Some(control) = player_atc(player, traffic) {
             atc::host_add_airport(control, p(part));
         }
     }
@@ -611,8 +605,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn command_type(&mut self, unit: u64) -> i64 {
         U(unit).command_type()
     }
-    fn unit_tile(&mut self, unit: u64) -> i64 {
-        U(unit).tile() as i64
+    fn unit_tile(&mut self, unit: u64) -> u64 {
+        U(unit).tile()
     }
     fn goal_queue_count(&mut self, unit: u64) -> i64 {
         goals::unit_queues(unit).len() as i64
@@ -804,8 +798,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn goal_kind(&mut self, unit: u64) -> i64 {
         i64::from(U(unit).goal_kind().unwrap_or(0))
     }
-    fn behavior(&mut self, unit: u64) -> i64 {
-        with_unit(unit, |x| crate::world::unit_fields::behavior_handle(x.complex.mBehavior) as i64).unwrap_or(0)
+    fn behavior(&mut self, unit: u64) -> u64 {
+        with_unit(unit, |x| crate::world::unit_fields::behavior_handle(x.complex.mBehavior)).unwrap_or(0)
     }
     fn set_behavior(&mut self, unit: u64, behavior: u64) {
         let beh = crate::world::unit_fields::behavior_id_from_handle(behavior);
@@ -874,8 +868,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn unit_goal_queue_count(&mut self, _unit: u64, other: u64) -> i64 {
         goals::unit_queues(other).len() as i64
     }
-    fn queued_goal(&mut self, unit: u64, index: i64) -> i64 {
-        goals::queued_goal(unit, index as u32 as usize) as i64
+    fn queued_goal(&mut self, unit: u64, index: i64) -> u64 {
+        goals::queued_goal(unit, index as u32 as usize)
     }
     fn refresh_goals(&mut self, unit: u64) {
         goals::refresh_goals(unit);

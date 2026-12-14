@@ -52,10 +52,7 @@ impl StatusHost for ClsGame {
         })
     }
     fn camouflage_timing(&mut self) -> f32 {
-        f32::from_bits(crate::units::host_fwd::world_float(
-            ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32,
-            false,
-        ) as u32)
+        crate::units::host_fwd::world_float(ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32)
     }
     fn position(&mut self, obj: u64) -> [f32; 3] {
         self.0.position(obj)

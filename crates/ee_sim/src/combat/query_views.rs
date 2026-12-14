@@ -458,7 +458,7 @@ mod live {
     pub(super) fn high_tech_tools(_: &Host<'_>, object: u64) -> bool {
         let player = crate::units::rec::unit_player_handle(object);
         let epoch = crate::units::host_fwd::player_epoch(player);
-        crate::units::host_fwd::epoch_high_tech_tools(epoch) as u32 != 0
+        crate::units::host_fwd::epoch_high_tech_tools(epoch)
     }
 
     pub(super) fn sparks_effect(_: &Host<'_>, object: u64) -> bool {

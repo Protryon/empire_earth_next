@@ -8,7 +8,7 @@
 
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
-use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
+use crate::units::cu_records::{Change, ClassField, Field, FloatField, Link, Query};
 
 /// `kUnitCategoryGate`, `kUnitCategoryProjectile`, `kUnitCategoryBomb`
 const CATEGORY_GATE: i64 = 0x19;
@@ -41,10 +41,6 @@ fn bits(v: f32) -> i64 {
     i64::from(v.to_bits())
 }
 
-fn float(b: i64) -> f32 {
-    f32::from_bits(b as u32)
-}
-
 /// `GetConditionTarget()`: the last attacker while it still attacks this unit (in reach with a clear line, or a
 /// ground attack covering it); otherwise it is forgotten. The attacker or 0.
 pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
@@ -53,7 +49,7 @@ pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
     if last == 0 {
         return 0;
     }
-    let attack = s.h.attack_goal_of(s.unit, last) as u64;
+    let attack = s.h.attack_goal_of(s.unit, last);
     if attack != 0 {
         if s.h.attack_target_is_this(s.unit, attack)
             && s.h.in_reach_of(s.unit, last)
@@ -64,11 +60,11 @@ pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
             return last;
         }
     } else {
-        let ground = s.h.ground_goal_of(s.unit, last) as u64;
+        let ground = s.h.ground_goal_of(s.unit, last);
         if ground != 0 {
             let dx = s.h.location_x(s.unit) - s.h.ground_target(ground, false);
             let dy = s.h.location_y(s.unit) - s.h.ground_target(ground, true);
-            let radius = float(s.h.read_peer(s.unit, last, Query::AreaEffect));
+            let radius = s.h.read_peer(s.unit, last, FloatField::AreaEffect);
             if dx * dx + dy * dy <= radius * radius {
                 return last;
             }
@@ -232,7 +228,7 @@ pub fn is_passable_by<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> b
 pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     let s = &mut S { h, unit };
     if s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
-        return s.h.can_get_to(s.unit, (x, y)) == 0;
+        return !s.h.can_get_to(s.unit, (x, y));
     }
     s.h.is_space_map(s.unit)
         && s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_SPACE == 0
@@ -252,7 +248,7 @@ pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, othe
     let kind = s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType));
     if kind == UNIT_TYPE_SPACE_DOCK || kind == UNIT_TYPE_SPACE_TURRET || kind == UNIT_TYPE_ORBITAL_SPACE_STATION {
         let planet = s.h.read_peer(s.unit, other, Query::Planet);
-        return s.h.continent_non_space(s.unit) != planet;
+        return i64::from(s.h.continent_non_space(s.unit)) != planet;
     }
     true
 }
@@ -286,8 +282,8 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
             return !s.h.line_blocked(unit, x, y);
         }
     }
-    let range = f32::from_bits(h.read_record(unit, Query::Range) as u32);
-    let distance = f32::from_bits(h.distance_squared_to_tile(unit, (x, y)) as u32);
+    let range = h.read_record(unit, FloatField::Range);
+    let distance = h.distance_squared_to_tile(unit, (x, y));
     if distance > range * range {
         return false;
     }
@@ -302,7 +298,7 @@ pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, rang
     if u == 0 {
         u = unit;
     }
-    let continent = s.h.continent_at(s.unit, u) as u64;
+    let continent = s.h.continent_at(s.unit, u);
     let size = s.h.read_peer(s.unit, u, Query::Class(ClassField::TileSize));
     let mut result = (s.h.read_peer(s.unit, u, Query::TileX), s.h.read_peer(s.unit, u, Query::TileY));
     let flag = i64::from(land);
@@ -314,14 +310,14 @@ pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, rang
             let mut y = s.h.read_record(s.unit, Query::TileY) - range;
             while y < end_y {
                 // `(unsigned long)x < gMapWidth`
-                if (x as u32 as u64) >= s.h.map_size(s.unit, 0) as u32 as u64
-                    || (y as u32 as u64) >= s.h.map_size(s.unit, 1) as u32 as u64
+                if (x as u32 as u64) >= s.h.map_size(s.unit, 0) as u64
+                    || (y as u32 as u64) >= s.h.map_size(s.unit, 1) as u64
                 {
                     y += 1;
                     continue;
                 }
                 let id = s.h.continent_id(x, y);
-                let other = if id != 0 { s.h.continent_by_id(s.unit, id) as u64 } else { 0 };
+                let other = if id != 0 { s.h.continent_by_id(s.unit, id) } else { 0 };
                 if other == 0 || s.h.continent_category(s.unit, other) != flag {
                     y += 1;
                     continue;
@@ -378,7 +374,7 @@ pub(super) fn find_nearest_town_with_capture<H: CuHost + ?Sized>(
 /// animation refreshed.
 pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update: bool) {
     let s = &mut S { h, unit };
-    let old_tile = s.h.unit_tile(s.unit) as u64;
+    let old_tile = s.h.unit_tile(s.unit);
     let tx = s.h.floor_coordinate(s.unit, x);
     let ty = s.h.floor_coordinate(s.unit, y);
     let moved = (s.h.read_record(s.unit, Query::Collidable) != 0)
@@ -388,7 +384,7 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
         clear_contacts(s.h, unit);
         crate::units::cu_body::find_contacts(s.h, unit);
     }
-    if old_tile != s.h.unit_tile(s.unit) as u64
+    if old_tile != s.h.unit_tile(s.unit)
         && s.h.waypoint_count(s.unit) != 0
         && (s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0
             || s.h.read_record(s.unit, Query::Class(ClassField::UnitType)) == UNIT_TYPE_SP15_SPACE_FIGHTER)
@@ -411,23 +407,22 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
 /// `SetGrowth(scale)`: the growth scale, scaling the model and the collision radius (at least 0.05).
 pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
     let s = &mut S { h, unit };
-    if scale == 1.0 && f32::from_bits(s.h.read_record(s.unit, Query::Growth) as u32) == 1.0 {
+    if scale == 1.0 && s.h.read_record(s.unit, FloatField::Growth) == 1.0 {
         return;
     }
     s.h.write_record(s.unit, Change::Field(Field::Growth(scale)));
     if scale >= 1.0 {
-        let model_scale = s.h.read_record(s.unit, Query::Scale);
-        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(f32::from_bits(model_scale as u32)));
-        let sphere = s.h.read_record(s.unit, Query::Class(ClassField::InnerSphere));
-        s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(f32::from_bits(sphere as u32))));
-    } else {
-        let model_scale = f32::from_bits(s.h.read_record(s.unit, Query::Scale) as u32) * scale;
+        let model_scale = s.h.read_record(s.unit, FloatField::Scale);
         s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(model_scale));
-        if f32::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::InnerSphere)) as u32) > 0.0 {
-            let radius = f32::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::InnerSphere)) as u32)
-                * f32::from_bits(s.h.read_record(s.unit, Query::Growth) as u32);
+        let sphere = s.h.read_record(s.unit, FloatField::InnerSphere);
+        s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(sphere)));
+    } else {
+        let model_scale = s.h.read_record(s.unit, FloatField::Scale) * scale;
+        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(model_scale));
+        if s.h.read_record(s.unit, FloatField::InnerSphere) > 0.0 {
+            let radius = s.h.read_record(s.unit, FloatField::InnerSphere) * s.h.read_record(s.unit, FloatField::Growth);
             s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(radius)));
-            if f32::from_bits(s.h.read_record(s.unit, Query::Radius) as u32) < 0.05 {
+            if s.h.read_record(s.unit, FloatField::Radius) < 0.05 {
                 s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(0.05)));
             }
         }
@@ -445,7 +440,7 @@ pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         if template <= 0 {
             continue;
         }
-        let effect = s.h.create_area_effect(s.unit, template) as u64;
+        let effect = s.h.create_area_effect(s.unit, template);
         s.h.add_generated_effect(unit, effect);
         s.h.effect_dereference(s.unit, effect);
         s.h.write_record(s.unit, Change::Field(Field::CountEffect));
@@ -466,7 +461,7 @@ pub fn queue_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64,
     let s = &mut S { h, unit };
     let last = last_squadron(s);
     for i in 1..=last {
-        let g = if !clone && i <= 1 { goal } else { s.h.goal_clone(s.unit, goal) as u64 };
+        let g = if !clone && i <= 1 { goal } else { s.h.goal_clone(s.unit, goal) };
         if s.h.queued_goal(s.unit, i) != 0 {
             s.h.queue_goal(s.unit, (g, i));
         } else {
@@ -485,7 +480,7 @@ pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, c
         if !clone && i <= 1 {
             s.h.set_goal(s.unit, goal, (false, i));
         } else {
-            let g = s.h.goal_clone(s.unit, goal) as u64;
+            let g = s.h.goal_clone(s.unit, goal);
             s.h.set_goal(s.unit, g, (false, i));
         }
     }
@@ -758,17 +753,12 @@ pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, loc
 
 /// `SetRandomReloadTimer(reload)`: the reload timer set to a reload time scaled by a random factor of the world
 /// table's range (read once per process, as the original's statics).
-pub fn set_random_reload_timer<H: CuHost + ?Sized>(h: &mut H, unit: u64, reload: i64, range: &mut Option<(i64, i64)>) {
+pub fn set_random_reload_timer<H: CuHost + ?Sized>(h: &mut H, unit: u64, reload: i64, range: &mut Option<(f32, f32)>) {
     let s = &mut S { h, unit };
-    if range.is_none() {
-        let minimum = s.h.reload_range(s.unit, 0);
-        let maximum = s.h.reload_range(s.unit, 1);
-        *range = Some((minimum, maximum));
-    }
-    let (minimum, maximum) = range.unwrap_or_default();
-    let factor = s.h.random_between(f32::from_bits(minimum as u32), f32::from_bits(maximum as u32));
+    let (minimum, maximum) = *range.get_or_insert_with(|| s.h.reload_range(s.unit));
+    let factor = s.h.random_between(minimum, maximum);
     let timer = s.h.float_to_long(s.unit, factor * reload as i32 as f32);
-    s.h.write_record(s.unit, Change::Field(Field::ReloadTimer(timer as i32)));
+    s.h.write_record(s.unit, Change::Field(Field::ReloadTimer(timer)));
 }
 
 /// Resolve the cached reload range before drawing the timer and persist it after callbacks.

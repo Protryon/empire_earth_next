@@ -10,9 +10,9 @@ use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_P
 use crate::units::host::{EeGoalSpec, GoalHandle, Host, HostRef, EE_UNIT_ID_NONE};
 
 /// `kUnitTypeCapitol`, `kUnitTypeGranary`, `kUnitTypeGranaryImproved` (ee/EEUnitClassIDs.h)
-pub const EE_UNIT_TYPE_CAPITOL: i64 = 0x29;
-pub const EE_UNIT_TYPE_GRANARY: i64 = 0x34;
-pub const EE_UNIT_TYPE_GRANARY_IMPROVED: i64 = 0x2ba;
+pub const EE_UNIT_TYPE_CAPITOL: i32 = 0x29;
+pub const EE_UNIT_TYPE_GRANARY: i32 = 0x34;
+pub const EE_UNIT_TYPE_GRANARY_IMPROVED: i32 = 0x2ba;
 /// `kGoalBuildRepair` (`EEUnitGoal::mKind`)
 pub const EE_GOAL_KIND_VALUE_BUILD_REPAIR: i32 = 4;
 /// `kActionIdle`, `kActionMoveToStorage`, `kActionCalamityPreCast` (ee/EEUnitAction.h)
@@ -25,7 +25,7 @@ pub const EE_TECH_CONQUISTADORS_SPELL: i32 = 7020;
 /// the calamity class whose cast every selected caster takes a copy of (`mClassEnum` 0x12)
 pub const EE_CALAMITY_CLASS_GROUP_CAST: i32 = 0x12;
 
-fn is_granary(unit_type: i64) -> bool {
+fn is_granary(unit_type: i32) -> bool {
     unit_type == EE_UNIT_TYPE_GRANARY || unit_type == EE_UNIT_TYPE_GRANARY_IMPROVED
 }
 
@@ -38,7 +38,7 @@ fn tile(host: &mut impl Host, id: u32) -> (i64, i64) {
 fn hit_points(host: &mut impl Host, id: u32) -> i64 {
     match host.unit(id) {
         Some(unit) => unit.hit_points,
-        None => host.object_hit_points(id),
+        None => i64::from(host.object_hit_points(id)),
     }
 }
 
@@ -292,12 +292,13 @@ pub fn cast_calamity(
                 if let Some(goal) = cast_goal(host, unit, target, x, y, technology) {
                     host.unit_set_goal(unit, goal);
                 }
-                let action =
-                    if unit_type(host, unit) == EE_UNIT_TYPE_CAPITOL || technology == EE_TECH_CONQUISTADORS_SPELL {
-                        EE_ACTION_CALAMITY_PRE_CAST
-                    } else {
-                        EE_ACTION_PREPARE_TO_MOVE
-                    };
+                let action = if unit_type(host, unit) == i64::from(EE_UNIT_TYPE_CAPITOL)
+                    || technology == EE_TECH_CONQUISTADORS_SPELL
+                {
+                    EE_ACTION_CALAMITY_PRE_CAST
+                } else {
+                    EE_ACTION_PREPARE_TO_MOVE
+                };
                 host.unit_start_action(unit, action);
                 host.group_add_member(group, unit);
                 break;
@@ -570,11 +571,11 @@ mod tests {
         let (caster, a, b) = (0x0100_0009, 0x0100_0001, 0x0100_0002);
         let mut host = host_with(&[a, b]);
         host.units.insert(caster, complex(caster));
-        host.units.get_mut(&b).unwrap().unit_type = EE_UNIT_TYPE_CAPITOL;
+        host.units.get_mut(&b).unwrap().unit_type = EE_UNIT_TYPE_CAPITOL.into();
         host.calamity = Some((0x77, 3, false));
         // a cannot cast there; b can and pays
         host.cast_at.insert(b, 0);
-        host.contains = vec![EE_UNIT_TYPE_CAPITOL];
+        host.contains = vec![EE_UNIT_TYPE_CAPITOL.into()];
         host.power.insert(b, 50);
         host.cost = 40;
         host.specs = true;
@@ -588,7 +589,7 @@ mod tests {
                 Call::NewGroup(r(0x9000), r(G)),
                 Call::CanCast(a, 5, 6, none),
                 Call::CanCast(b, 5, 6, none),
-                Call::Contains(EE_UNIT_TYPE_CAPITOL),
+                Call::Contains(EE_UNIT_TYPE_CAPITOL.into()),
                 Call::Power(b),
                 Call::Cost,
                 Call::GoalNew(12, 1),

@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
+use crate::units::cu_records::{Change, ClassField, Field, FloatField, Link, Query};
 
 /// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
 const TECH_NONE: i64 = 100000;
@@ -42,10 +42,6 @@ pub struct Placement {
 pub trait CuCargoHost: CuHost {
     /// `ee_units_uu_find_placement(&origin, p.unit, 0, p.x, p.y, p.size, p.rings, ..., m, 0)`
     fn find_placement(&mut self, p: &Placement, m: &mut [[f32; 4]; 4]) -> bool;
-}
-
-fn float(bits: i64) -> f32 {
-    f32::from_bits(bits as u32)
 }
 
 /// A `long` member's value as the C++ holds it.
@@ -230,7 +226,7 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
     let mut allowed = h.node_allowed(unit, node);
     if allowed && makes_hero(h, unit, node) && !h.scenario_game(unit) {
         let limit = long(h.read_record(unit, Query::HeroLimit));
-        allowed = long(h.hero_count(unit)) < limit;
+        allowed = h.hero_count(unit) < limit;
     }
     if !allowed {
         return;
@@ -279,7 +275,7 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
         h.reference_unit(unit);
     }
     h.take_off_map(unit, cargo);
-    let info = h.off_map_info(unit, cargo) as u64;
+    let info = h.off_map_info(unit, cargo);
     if info != 0 {
         if h.is_transport(unit) {
             let reason =
@@ -307,7 +303,7 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bo
     let population = long(h.read_record(unit, Query::GarrisonPopulation));
     h.write_record(unit, Change::Field(Field::GarrisonPopulation(population.wrapping_add(value))));
     h.take_off_map(unit, cargo);
-    let info = h.off_map_info(unit, cargo) as u64;
+    let info = h.off_map_info(unit, cargo);
     if info != 0 {
         h.set_off_map_reason(info, 7);
     }
@@ -446,7 +442,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
             if !h.is_air_base(unit) {
                 // a copy of the location at cruise altitude (units round 14: was EECuSetTransformationAtZ)
                 let mut t = *location;
-                t[2][3] += float(h.read_peer(unit, cargo, Query::Class(ClassField::CruiseAltitude)));
+                t[2][3] += h.read_peer(unit, cargo, FloatField::CruiseAltitude);
                 h.set_unit_transformation(unit, cargo, &t);
             }
         }
@@ -481,7 +477,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
         Query::Class(ClassField::Weight),
     )));
     h.write_record(unit, Change::Field(Field::CargoRoom(room)));
-    let references = h.unit_reference_count(unit, cargo) as u32;
+    let references = h.unit_reference_count(unit, cargo);
     notice_if_selected(h, unit, 0);
     h.dereference(unit, cargo);
     if references > 1 {
@@ -507,8 +503,8 @@ fn transport_class<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
 
 /// The rings of an unload search: the transport class's unload range, else the stats' range (`UMFloatToLong`).
 fn unload_rings<H: CuHost + ?Sized>(h: &mut H, unit: u64, transport: bool) -> i32 {
-    let range = if transport { h.transport_unload_range(unit) } else { h.read_record(unit, Query::Range) };
-    ee_base::math::um::lrintf(float(range))
+    let range = if transport { h.transport_unload_range(unit) } else { h.read_record(unit, FloatField::Range) };
+    ee_base::math::um::lrintf(range)
 }
 
 /// `UnloadCargoAtTile(x, y, corners)`: every cargo unit that fits near the tile unloaded (from the back; a
@@ -592,7 +588,7 @@ pub fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u6
 /// its build queue (referenced once).
 pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     if h.goal_is_build(unit) {
-        let current = h.build_goal_target(unit) as u64;
+        let current = h.build_goal_target(unit);
         h.reference_other(unit, current);
         h.write_record(unit, Change::Link(Link::PrependTarget, current));
     }

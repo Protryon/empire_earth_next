@@ -36,10 +36,10 @@ pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         let mut i: i64 = 1;
         while i < h.read_record(unit, Query::NumPlayers) {
             let player = h.read_record(unit, Query::PlayerAt(i as u16));
-            if h.player_views(part, player) != 0 {
+            if h.player_views(part, player) {
                 h.player_update_selection(part, player);
             }
-            if h.player_selected_views(part, player) != 0 {
+            if h.player_selected_views(part, player) {
                 h.player_clear_selected_viewed(part, player);
             }
             i += 1;
@@ -72,7 +72,7 @@ pub fn update_water_state<H: CuHost + ?Sized>(h: &mut H, unit: u64, on_tile: boo
         if h.read_record(unit, Query::Class(ClassField::Domains)) & MOVEMENT_SEA_OR_SPACE == 0 {
             return;
         }
-        let tile = h.unit_tile(unit) as u64;
+        let tile = h.unit_tile(unit);
         if tile == 0 {
             return;
         }
@@ -154,7 +154,7 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
 pub fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
     let action = action as i32;
     let camouflaged = h.has_camouflage(unit) && h.camouflage_set(unit) != 0 && {
-        let set = h.camouflage_set(unit) as u64;
+        let set = h.camouflage_set(unit);
         h.read_record(unit, Query::SetHasType(set)) != 0
     };
     if !camouflaged {
@@ -174,10 +174,10 @@ pub fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) 
     } else if h.command_type(unit) == ACTION_IDLE && action != 5000 {
         h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
         let timing = h.camouflage_timing2(unit);
-        h.write_record(unit, Change::Field(Field::U32C(timing as u32)));
+        h.write_record(unit, Change::Field(Field::U32C(timing)));
     } else if h.command_type(unit) != ACTION_IDLE && action == 5000 {
         let timing = h.camouflage_timing(unit);
-        h.write_record(unit, Change::Field(Field::CamouflageTimer(timing as u32)));
+        h.write_record(unit, Change::Field(Field::CamouflageTimer(timing)));
         h.write_record(unit, Change::Field(Field::U32C(0)));
     }
 }
@@ -270,7 +270,7 @@ pub fn flee_after_calamity<H: CuHost + ?Sized>(h: &mut H, unit: u64, stay: i64) 
             return;
         }
         let mut point = [0.0f32; 4];
-        if h.random_point_ahead(unit, &mut point) == 0 {
+        if !h.random_point_ahead(unit, &mut point) {
             return;
         }
         h.flee_goal(unit, &mut point);

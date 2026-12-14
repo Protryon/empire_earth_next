@@ -4,7 +4,7 @@
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
-use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
+use crate::units::cu_records::{Change, ClassField, Field, FloatField, Link, Query, RecordQuery};
 
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
@@ -49,16 +49,16 @@ pub trait UnitProperties {
     fn model_last_frame(&mut self, graphic: u64, part: i64) -> i64;
     fn model_sound1_frame(&mut self, graphic: u64, part: i64) -> i64;
     fn model_sound2_frame(&mut self, graphic: u64, part: i64) -> i64;
-    fn graphic_start_frame(&mut self, graphic: u64, part: i64) -> i64;
-    fn graphic_frame_count(&mut self, graphic: u64, part: i64) -> i64;
-    fn graphic_last_frame(&mut self, graphic: u64, part: i64) -> i64;
-    fn refund_total(&mut self, player: u64, index: i64) -> i64;
-    fn resource(&mut self, player: u64, index: i64) -> i64;
+    fn graphic_start_frame(&mut self, graphic: u64, part: i64) -> u32;
+    fn graphic_frame_count(&mut self, graphic: u64, part: i64) -> u32;
+    fn graphic_last_frame(&mut self, graphic: u64, part: i64) -> u32;
+    fn refund_total(&mut self, player: u64, index: i64) -> i32;
+    fn resource(&mut self, player: u64, index: i64) -> i32;
     fn set_refund_total(&mut self, player: u64, refund: (i64, i64));
     fn add_contact(&mut self, owner: u64, other: u64);
     fn replace_cargo_with_this(&mut self, unit: u64, replacement: (u64, u64));
     fn unit_start_action(&mut self, other: u64, action: i64);
-    fn part_atc_add_airport(&mut self, part: u64, controller: (i64, i64));
+    fn part_atc_add_airport(&mut self, part: u64, controller: (u64, i64));
     fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool);
     fn cargo_removed(&mut self, unit: u64, cargo: u64);
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64);
@@ -70,7 +70,7 @@ pub trait UnitProperties {
     fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2]);
 
     fn command_type(&mut self, unit: u64) -> i64;
-    fn unit_tile(&mut self, unit: u64) -> i64;
+    fn unit_tile(&mut self, unit: u64) -> u64;
     fn goal_queue_count(&mut self, unit: u64) -> i64;
     fn hold_peer(&mut self, unit: u64, other: u64);
     fn create_death_unit(&mut self, unit: u64);
@@ -118,7 +118,7 @@ pub trait UnitProperties {
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> i64;
     fn goal_is_build(&mut self, unit: u64) -> bool;
     fn goal_kind(&mut self, unit: u64) -> i64;
-    fn behavior(&mut self, unit: u64) -> i64;
+    fn behavior(&mut self, unit: u64) -> u64;
     fn set_behavior(&mut self, unit: u64, behavior: u64);
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn patrol_reference(&mut self, unit: u64, group: u64);
@@ -136,7 +136,7 @@ pub trait UnitProperties {
     fn complex_unit(&mut self, unit: u64, other: u64) -> u64;
     fn game_time(&mut self, unit: u64) -> i64;
     fn unit_goal_queue_count(&mut self, unit: u64, other: u64) -> i64;
-    fn queued_goal(&mut self, unit: u64, index: i64) -> i64;
+    fn queued_goal(&mut self, unit: u64, index: i64) -> u64;
     fn refresh_goals(&mut self, unit: u64);
     fn refresh_active_goal(&mut self, unit: u64);
 }
@@ -146,16 +146,16 @@ pub trait UnitServices {
     fn resolve_action(&mut self, unit: u64, action: i32) -> Option<crate::ids::ActionHandle>;
     fn land_continent(&mut self, unit: u64) -> u16;
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32);
-    fn part_unit_completed(&mut self, part: u64, player: i64);
-    fn player_views(&mut self, part: u64, player: i64) -> i64;
-    fn player_selected_views(&mut self, part: u64, player: i64) -> i64;
+    fn part_unit_completed(&mut self, part: u64, player: u64);
+    fn player_views(&mut self, part: u64, player: i64) -> bool;
+    fn player_selected_views(&mut self, part: u64, player: i64) -> bool;
     fn player_update_selection(&mut self, part: u64, player: i64);
     fn player_clear_selected_viewed(&mut self, part: u64, player: i64);
     fn set_off_map_reason(&mut self, other: u64, reason: i64);
     fn flies_over(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool;
     fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool;
     fn transport_domains(&mut self, unit: u64) -> i64;
-    fn transport_unload_range(&mut self, unit: u64) -> i64;
+    fn transport_unload_range(&mut self, unit: u64) -> f32;
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64));
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool);
     fn capture_bordering(&mut self, unit: u64, target: u64, result: bool);
@@ -167,11 +167,11 @@ pub trait UnitServices {
     fn unit_remove(&mut self, unit: u64);
     fn unit_load_media(&mut self, unit: u64, foundation: bool);
     fn remove_cloak_effect(&mut self, unit: u64);
-    fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> i64;
+    fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> bool;
     fn part_set_away(&mut self, part: u64);
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool;
     fn get_position(&mut self, unit: u64, position: &mut [f32; 4]);
-    fn distance_squared_to_tile(&mut self, unit: u64, tile: (i64, i64)) -> i64;
+    fn distance_squared_to_tile(&mut self, unit: u64, tile: (i64, i64)) -> f32;
     fn unit_container_dereference(&mut self, other: u64);
     fn holder_release(&mut self, unit: u64);
     fn unit_init(&mut self, unit: u64, identity: (u64, i64));
@@ -198,9 +198,9 @@ pub trait UnitServices {
     fn can_produce(&mut self, unit: u64, technology: i64) -> bool;
     fn pay(&mut self, unit: u64, node: u64);
     fn can_afford(&mut self, unit: u64, node: u64) -> bool;
-    fn hero_count(&mut self, unit: u64) -> i64;
-    fn part_owner(&mut self, unit: u64, part: u64) -> i64;
-    fn off_map_info(&mut self, unit: u64, cargo: u64) -> i64;
+    fn hero_count(&mut self, unit: u64) -> i32;
+    fn part_owner(&mut self, unit: u64, part: u64) -> u64;
+    fn off_map_info(&mut self, unit: u64, cargo: u64) -> u64;
     fn active_group_has(&mut self, unit: u64, other: u64) -> bool;
     fn deselect(&mut self, unit: u64, part: u64);
     fn is_land_building(&mut self, unit: u64) -> bool;
@@ -208,15 +208,15 @@ pub trait UnitServices {
     fn affecting_count(&mut self, unit: u64) -> i64;
     fn scenario_game(&mut self, unit: u64) -> bool;
     fn random(&mut self, unit: u64) -> f32;
-    fn transport_class(&mut self, unit: u64) -> i64;
+    fn transport_class(&mut self, unit: u64) -> u64;
     fn transport_has_room(&mut self, unit: u64, cargo: u64) -> bool;
     fn disband_effect(&mut self, unit: u64);
     fn teleport_in_effect(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
-    fn unit_reference_count(&mut self, unit: u64, cargo: u64) -> i64;
-    fn sight_on_here(&mut self, unit: u64) -> i64;
-    fn part_sight_off(&mut self, unit: u64, part: u64) -> i64;
-    fn part_sight_on(&mut self, unit: u64, part: u64) -> i64;
+    fn unit_reference_count(&mut self, unit: u64, cargo: u64) -> u32;
+    fn sight_on_here(&mut self, unit: u64);
+    fn part_sight_off(&mut self, unit: u64, part: u64);
+    fn part_sight_on(&mut self, unit: u64, part: u64);
     fn other_is_foundation(&mut self, unit: u64, other: u64) -> bool;
     fn is_foundation_now(&mut self, unit: u64) -> bool;
     fn add_dead_statistic(&mut self, unit: u64) -> i64;
@@ -225,7 +225,7 @@ pub trait UnitServices {
     fn unit_free_node(&mut self, unit: u64);
     fn shutting_down(&mut self, unit: u64) -> bool;
     fn floor_coordinate(&mut self, unit: u64, value: f32) -> i64;
-    fn float_to_long(&mut self, unit: u64, value: f32) -> i64;
+    fn float_to_long(&mut self, unit: u64, value: f32) -> i32;
 }
 
 pub trait UnitActions {
@@ -250,9 +250,9 @@ pub trait UnitActions {
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool;
     fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool);
-    fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> i64;
-    fn tile_continent_non_space(&mut self, x: i64, y: i64) -> i64;
-    fn continent_id(&mut self, x: i64, y: i64) -> i64;
+    fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool;
+    fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16;
+    fn continent_id(&mut self, x: i64, y: i64) -> u16;
     fn waiting_gatherer(&mut self, unit: u64) -> u64;
     fn queue_push_goal(&mut self, unit: u64, entry: (u64, i64));
     fn goal_set_queue_owner(&mut self, unit: u64, entry: (u64, i64));
@@ -288,9 +288,9 @@ pub trait UnitActions {
     fn world_bordering(&mut self, unit: u64, target: u64) -> bool;
 
     fn has_camouflage(&mut self, unit: u64) -> bool;
-    fn camouflage_set(&mut self, unit: u64) -> i64;
+    fn camouflage_set(&mut self, unit: u64) -> u64;
 
-    fn insurance_sound(&mut self, unit: u64) -> i64;
+    fn insurance_sound(&mut self, unit: u64) -> u64;
     fn play_at_volume(&mut self, unit: u64, sound: u64);
     fn model(&mut self, unit: u64) -> u64;
     fn effect_dereference(&mut self, unit: u64, effect: u64);
@@ -301,39 +301,39 @@ pub trait UnitActions {
     fn swap_kind(&mut self, unit: u64) -> i64;
     fn has_insurance(&mut self, unit: u64) -> bool;
     fn has_paratroopers(&mut self, unit: u64) -> bool;
-    fn camouflage_timing2(&mut self, unit: u64) -> i64;
-    fn camouflage_timing(&mut self, unit: u64) -> i64;
+    fn camouflage_timing2(&mut self, unit: u64) -> u32;
+    fn camouflage_timing(&mut self, unit: u64) -> u32;
     fn reset_statistics(&mut self, unit: u64, series: i64);
     fn lower_statistics(&mut self, unit: u64, series: i64);
-    fn post_production_update(&mut self, unit: u64) -> i64;
+    fn post_production_update(&mut self, unit: u64);
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
     fn continent_category(&mut self, unit: u64, continent: u64) -> i64;
     fn behavior_is(&mut self, unit: u64, behavior: i64) -> bool;
-    fn behavior_table(&mut self, unit: u64, behavior: i64) -> i64;
-    fn continent_by_id(&mut self, unit: u64, continent: i64) -> i64;
+    fn behavior_table(&mut self, unit: u64, behavior: i64) -> u64;
+    fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64;
     fn fanaticism_cost(&mut self, unit: u64) -> f32;
-    fn reload_range(&mut self, unit: u64, endpoint: i64) -> i64;
+    fn reload_range(&mut self, unit: u64) -> (f32, f32);
     fn unload_failed_text(&mut self, unit: u64) -> i64;
     fn capture_ignore(&mut self, unit: u64, target: u64);
-    fn continent_non_space(&mut self, unit: u64) -> i64;
-    fn continent_at(&mut self, unit: u64, other: u64) -> i64;
-    fn map_size(&mut self, unit: u64, axis: i64) -> i64;
+    fn continent_non_space(&mut self, unit: u64) -> u16;
+    fn continent_at(&mut self, unit: u64, other: u64) -> u64;
+    fn map_size(&mut self, unit: u64, axis: i64) -> u32;
     fn is_space_map(&mut self, unit: u64) -> bool;
-    fn add_event(&mut self, unit: u64, event: i64) -> i64;
+    fn add_event(&mut self, unit: u64, event: i64);
     fn goal_queue_clear(&mut self, unit: u64, index: i64);
     fn queue_pop_front_goal(&mut self, unit: u64, index: i64);
-    fn waypoint_count(&mut self, unit: u64) -> i64;
+    fn waypoint_count(&mut self, unit: u64) -> usize;
     fn copy_waypoints(&mut self, unit: u64, other: u64);
-    fn attack_goal_of(&mut self, unit: u64, other: u64) -> i64;
+    fn attack_goal_of(&mut self, unit: u64, other: u64) -> u64;
     fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool;
-    fn ground_goal_of(&mut self, unit: u64, other: u64) -> i64;
-    fn build_goal_target(&mut self, unit: u64) -> i64;
+    fn ground_goal_of(&mut self, unit: u64, other: u64) -> u64;
+    fn build_goal_target(&mut self, unit: u64) -> u64;
     fn cast_calamity_type(&mut self, unit: u64) -> i64;
-    fn gather_goal(&mut self, unit: u64) -> i64;
+    fn gather_goal(&mut self, unit: u64) -> u64;
     fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool;
     fn set_unload_transport(&mut self, unit: u64, goal: u64);
-    fn goal_clone(&mut self, unit: u64, goal: u64) -> i64;
+    fn goal_clone(&mut self, unit: u64, goal: u64) -> u64;
     fn goal_suits(&mut self, unit: u64, goal: u64) -> bool;
     fn goal_start(&mut self, unit: u64, goal: u64);
     fn abandon_goal(&mut self, unit: u64, index: i64);
@@ -341,9 +341,9 @@ pub trait UnitActions {
     fn sight_ready(&mut self, unit: u64) -> bool;
     fn gate_is_side_part(&mut self, unit: u64) -> bool;
     fn free_camera(&mut self, unit: u64) -> bool;
-    fn create_area_effect(&mut self, unit: u64, template: i64) -> i64;
-    fn unit_model_parts(&mut self, unit: u64, other: u64) -> i64;
-    fn graphic_num_parts(&mut self, unit: u64, other: u64) -> i64;
+    fn create_area_effect(&mut self, unit: u64, template: i64) -> u64;
+    fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize;
+    fn graphic_num_parts(&mut self, unit: u64, other: u64) -> usize;
 }
 
 pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::tech_cases::ResearchHost {
@@ -527,26 +527,26 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         c: i64,
         f: &mut [f32; 4],
     ) -> i64;
-    #[cfg(not(test))]
-    fn read_record(&mut self, unit: u64, query: Query) -> i64 {
-        query.live(unit)
+    fn read_record<Q: RecordQuery>(&mut self, unit: u64, query: Q) -> Q::Value {
+        #[cfg(not(test))]
+        {
+            query.live(unit)
+        }
+        #[cfg(test)]
+        {
+            query.recorded(None, |key, a, b| self.record(key, unit, a, b, 0, &mut [0.0; 4]))
+        }
     }
-    #[cfg(test)]
-    fn read_record(&mut self, unit: u64, query: Query) -> i64 {
-        let (key, a, b) = query.trace(None);
-        self.record(key, unit, a, b, 0, &mut [0.0; 4])
+    fn read_peer<Q: RecordQuery>(&mut self, _unit: u64, peer: u64, query: Q) -> Q::Value {
+        #[cfg(not(test))]
+        {
+            query.live(peer)
+        }
+        #[cfg(test)]
+        {
+            query.recorded(Some(peer), |key, a, b| self.record(key, _unit, a, b, 0, &mut [0.0; 4]))
+        }
     }
-
-    #[cfg(not(test))]
-    fn read_peer(&mut self, _unit: u64, peer: u64, query: Query) -> i64 {
-        query.live(peer)
-    }
-    #[cfg(test)]
-    fn read_peer(&mut self, unit: u64, peer: u64, query: Query) -> i64 {
-        let (key, a, b) = query.trace(Some(peer));
-        self.record(key, unit, a, b, 0, &mut [0.0; 4])
-    }
-
     #[cfg(not(test))]
     fn write_record(&mut self, unit: u64, change: Change) -> i64 {
         change.commit(unit)
@@ -733,10 +733,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
             &mut [0.0; 4],
         ) != 0
     }
-}
-
-fn float(bits: i64) -> f32 {
-    f32::from_bits(bits as u32)
 }
 
 #[cfg(test)]
@@ -1200,15 +1196,15 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
     let mut old_totals = [0i32; 5];
     let mut old_resources = [0i32; 5];
     for i in 0..5 {
-        old_totals[i] = h.refund_total(player, i as i64) as i32;
+        old_totals[i] = h.refund_total(player, i as i64);
     }
     for i in 0..5 {
-        old_resources[i] = h.resource(player, i as i64 + 2) as i32;
+        old_resources[i] = h.resource(player, i as i64 + 2);
     }
     h.refund_technology(unit, node, fraction);
     for i in 0..5 {
-        let total = h.refund_total(player, i as i64) as i32;
-        let resource = h.resource(player, i as i64 + 2) as i32;
+        let total = h.refund_total(player, i as i64);
+        let resource = h.resource(player, i as i64 + 2);
         let value = total.wrapping_add(resource.wrapping_sub(old_resources[i]));
         h.set_refund_total(player, (i as i64, i64::from(value)));
     }
@@ -1219,7 +1215,7 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
     h.disband_effect(unit);
     for resource in 2..7i64 {
         let k = (resource - 2) as usize;
-        let value = h.refund_total(player, resource - 2) as i32;
+        let value = h.refund_total(player, resource - 2);
         if value == old_totals[k] {
             continue;
         }
@@ -1237,7 +1233,7 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
             }
         }
         crate::units::cu_small::insurance_chat(h, unit, player, resource, i64::from(shown));
-        let sound = h.insurance_sound(unit) as u64;
+        let sound = h.insurance_sound(unit);
         if sound != 0 {
             h.play_at_volume(unit, sound);
         }
@@ -1248,7 +1244,7 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
 /// fliers, the air category with itself, the same sea and space domains, no planet spaceship in space) become
 /// mutual contacts.
 pub fn find_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let size = float(h.read_record(unit, Query::Class(ClassField::InnerSphere)));
+    let size = h.read_record(unit, FloatField::InnerSphere);
     let mut radius = size;
     let flies = h.flies_over(unit, None);
     let air = h.read_record(unit, Query::SelectedClass(0, ClassField::AirCategory)) != 0;
