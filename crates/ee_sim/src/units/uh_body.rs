@@ -14,8 +14,7 @@ use crate::units::host::{
 };
 
 // ---- the statements (`a` an id or object, `b` an object, `c`, `d` values, `f` floats)
-/// `f[0] = gWorld.GetMap()->GetHeight(GE3DPoint(f[0], f[1], 0))`
-pub const EE_UNITS_UH_MAP_HEIGHT: i32 = 1;
+
 /// town `b`'s `mPatrolGroup`
 pub const EE_UNITS_UH_TOWN_PATROL_GROUP: i32 = 3;
 /// unit `a`'s `GetTileX()`, `GetTileY()`
@@ -47,15 +46,10 @@ pub const EE_UNITS_UH_PATROL_GOAL: i32 = 16;
 pub const EE_UNITS_UH_GOAL_PATROL_GROUP: i32 = 17;
 /// `gWorld.GetMap()->GetTile(c, d)`
 pub const EE_UNITS_UH_MAP_TILE: i32 = 18;
-/// `gWorld.GetMap()->GetClosestTile(&(` the point `= GE3DPoint(f[0], f[1], 0)), &(` x `= c), &(` y `= d))`
-pub const EE_UNITS_UH_CLOSEST_TILE: i32 = 19;
-/// the shared x, y
-pub const EE_UNITS_UH_X: i32 = 20;
-pub const EE_UNITS_UH_Y: i32 = 21;
+
 /// unit `b` is a building unit `a` cannot pass
 pub const EE_UNITS_UH_UNIT_BLOCKS: i32 = 24;
-/// `ComplexOf(a)->GetNearestFootprintTile(` node `b`'s unit`, &(` x `= c), &(` y `= d))`
-pub const EE_UNITS_UH_NEAREST_FOOTPRINT: i32 = 25;
+
 /// `f[0] = ` tile `b`'s `mHeight`
 pub const EE_UNITS_UH_TILE_HEIGHT: i32 = 26;
 /// `gUnitClassTable[` player `a`'s `mTechnologies->Get(c)->mData->mUnitClass]`
@@ -117,16 +111,7 @@ pub const EE_UNITS_UH_NODE_BUNDESWEHR: i32 = 82;
 pub const EE_UNITS_UH_NODE_MAKES_UNIT: i32 = 83;
 /// `EEIsEpochID(c)`
 pub const EE_UNITS_UH_IS_EPOCH: i32 = 84;
-/// `gWorld.GetMap()->GetGroundPoint(GE3DPoint(f[0], f[1], 0), ` the ground `)`
-pub const EE_UNITS_UH_GROUND_POINT: i32 = 86;
-/// the transformation `= GETransformation()`
-pub const EE_UNITS_UH_RESET_TRANSFORMATION: i32 = 87;
-/// the transformation's `SetOrientationYPR(3.1415927f, 0, 0)`
-pub const EE_UNITS_UH_FACE_PI: i32 = 88;
-/// the transformation's `SetPosition(` the ground `)`
-pub const EE_UNITS_UH_POSITION_AT_GROUND: i32 = 89;
-/// `gUnitClassTable[c]->CreateUnitAt(` the transformation`, d, false, NULL)`
-pub const EE_UNITS_UH_CREATE_AT: i32 = 90;
+
 /// unit `b`'s `mTileNode != NULL`
 pub const EE_UNITS_UH_HAS_TILE_NODE: i32 = 91;
 /// unit `b`'s `mComplexUnit->SetReloadTimer(0)`
@@ -156,7 +141,7 @@ const GOAL_LOAD_GARRISON: u8 = 12;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
 
-/// The C++ statements and the Rust the bodies call.
+/// Services used by unit orders, placement, patrol and research.
 pub trait UhHost {
     /// The node's class and command metadata in one manager lookup.
     fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot>;
@@ -165,6 +150,11 @@ pub trait UhHost {
         Vec::new()
     }
 
+    fn mesh_height(&mut self, point: [f32; 2]) -> f32;
+    fn closest_tile(&mut self, tile: [i32; 2]) -> (u64, i32, i32);
+    fn nearest_footprint(&mut self, first: u32, other: u64, tile: [i32; 2]) -> [i32; 2];
+    fn ground_point(&mut self, point: [f32; 2]) -> [f32; 3];
+    fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64;
     /// one statement (`EE_UNITS_UH_*`)
     fn uh(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64;
     /// `ee_units_pg_nearest(group, x, y)`
@@ -252,7 +242,7 @@ fn id(unit: u32) -> u64 {
 
 /// `ee_units_host_map_height`: the map's height at (x, y).
 pub fn map_height<H: UhHost + ?Sized>(h: &mut H, x: f32, y: f32) -> f32 {
-    qf(h, EE_UNITS_UH_MAP_HEIGHT, 0, 0, [x, y, 0.0, 0.0])
+    h.mesh_height([x, y])
 }
 
 /// The nearest town's patrol point nearest to the unit's tile, if it has a patrol group.
@@ -323,18 +313,13 @@ pub fn path_to_point<H: UhHost + ?Sized>(h: &mut H, first: u32, x: f32, y: f32) 
     let mut ty = py as i32;
     let mut tile = q(h, EE_UNITS_UH_MAP_TILE, 0, 0, i64::from(tx), i64::from(ty)) as u64;
     if tile == 0 {
-        let mut f = [tx as f32 + 0.5, ty as f32 + 0.5, 0.0, 0.0];
-        tile = h.uh(EE_UNITS_UH_CLOSEST_TILE, 0, 0, i64::from(tx), i64::from(ty), &mut f) as u64;
-        tx = q(h, EE_UNITS_UH_X, 0, 0, 0, 0) as i32;
-        ty = q(h, EE_UNITS_UH_Y, 0, 0, 0, 0) as i32;
+        (tile, tx, ty) = h.closest_tile([tx, ty]);
         px = tx as f32 + 0.5;
         py = ty as f32 + 0.5;
     }
     for unit in h.snapshot_units(tile) {
         if q(h, EE_UNITS_UH_UNIT_BLOCKS, id(first), unit, 0, 0) != 0 {
-            q(h, EE_UNITS_UH_NEAREST_FOOTPRINT, id(first), unit, i64::from(tx), i64::from(ty));
-            tx = q(h, EE_UNITS_UH_X, 0, 0, 0, 0) as i32;
-            ty = q(h, EE_UNITS_UH_Y, 0, 0, 0, 0) as i32;
+            [tx, ty] = h.nearest_footprint(first, unit, [tx, ty]);
             tile = q(h, EE_UNITS_UH_MAP_TILE, 0, 0, i64::from(tx), i64::from(ty)) as u64;
             if tile != 0 {
                 px = tx as f32 + 0.5;
@@ -576,11 +561,13 @@ pub fn research_node<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32
 /// power full; the creation sound for the current player.
 pub fn hack_create_unit<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: f32, y: f32, player_id: i64) {
     let t = i64::from(unit_type);
-    q(h, EE_UNITS_UH_RESET_TRANSFORMATION, 0, 0, 0, 0);
-    h.uh(EE_UNITS_UH_GROUND_POINT, 0, 0, 0, 0, &mut [x, y, 0.0, 0.0]);
-    q(h, EE_UNITS_UH_FACE_PI, 0, 0, 0, 0);
-    q(h, EE_UNITS_UH_POSITION_AT_GROUND, 0, 0, 0, 0);
-    let unit = q(h, EE_UNITS_UH_CREATE_AT, 0, 0, t, player_id) as u64;
+    let mut transform = ee_base::math::types::GeTransformation::default();
+    let point = h.ground_point([x, y]);
+    transform.set_orientation(ee_base::math::transform::RotationOrder::Ypr, std::f32::consts::PI, 0.0, 0.0);
+    for (row, coordinate) in transform.m.iter_mut().zip(point) {
+        row[3] = coordinate;
+    }
+    let unit = h.create_at(unit_type, player_id as i32, transform.m);
     if qb(h, EE_UNITS_UH_HAS_TILE_NODE, unit) != 0 {
         qb(h, EE_UNITS_UH_CLEAR_RELOAD, unit);
         qb(h, EE_UNITS_UH_FULL_POWER, unit);
@@ -620,9 +607,6 @@ pub(crate) mod game {
     /// Unit helpers, patrol groups and unit utilities.
     #[derive(Default)]
     pub(crate) struct UhGame {
-        pub(in crate::units) ground: [f32; 3],
-        pub(in crate::units) transform: ee_base::math::types::GeTransformation,
-        pub(in crate::units) xy: [i32; 2],
         pub(in crate::units) load_tile: [i32; 2],
         pub(in crate::units) ring: i32,
     }
@@ -636,6 +620,34 @@ pub(crate) mod game {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
         }
 
+        fn mesh_height(&mut self, [x, y]: [f32; 2]) -> f32 {
+            crate::terrain::ground::mesh_z(x, y)
+        }
+        fn closest_tile(&mut self, [x, y]: [i32; 2]) -> (u64, i32, i32) {
+            crate::terrain::ground::closest_tile([x as f32 + 0.5, y as f32 + 0.5, 0.0])
+        }
+        fn nearest_footprint(&mut self, first: u32, other: u64, mut tile: [i32; 2]) -> [i32; 2] {
+            let [x, y] = &mut tile;
+            crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(
+                crate::units::goal_spec::resolve(first),
+                other,
+                x,
+                y,
+            );
+            tile
+        }
+        fn ground_point(&mut self, [x, y]: [f32; 2]) -> [f32; 3] {
+            crate::terrain::ground::project(0, [x, y, 0.0])
+        }
+        fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64 {
+            crate::units::uck_dispatch::game::create_unit_at(
+                crate::units::host_fwd::class_at(unit_type as usize),
+                0,
+                Some(transform),
+                i64::from(player),
+                0,
+            ) as u64
+        }
         fn uh(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
             if let Some(v) = crate::units::tech_cases::uh(op, a, b, c) {
                 return v;
@@ -649,7 +661,7 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::grp_fwd_view::uh_fwd(self, op, a, b, c, d) {
                     return v;
                 }
-                crate::units::host_fwd::uh_map(self, op, a, b, c, d, f).unwrap_or(0)
+                crate::units::host_fwd::uh_map(op, a, b, c, d).unwrap_or(0)
             }
         }
         fn pg_nearest(&mut self, group: u64, x: i32, y: i32) -> u64 {

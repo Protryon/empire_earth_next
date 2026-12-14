@@ -1,10 +1,19 @@
 use super::*;
+pub const EE_UNITS_UH_MAP_HEIGHT: i32 = 1;
+pub const EE_UNITS_UH_CLOSEST_TILE: i32 = 19;
+pub const EE_UNITS_UH_X: i32 = 20;
+pub const EE_UNITS_UH_Y: i32 = 21;
+pub const EE_UNITS_UH_NEAREST_FOOTPRINT: i32 = 25;
+pub const EE_UNITS_UH_GROUND_POINT: i32 = 86;
+pub const EE_UNITS_UH_CREATE_AT: i32 = 90;
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b, c, d); its answer from `answers` keyed by (op, a, b, c) (0
 /// else); `floats` set `f[0]` for an op.
 #[derive(Default)]
 struct Mock {
+    farm_limit: Option<usize>,
+    created: Option<[[f32; 4]; 4]>,
     log: Vec<(i32, u64, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64, u64, i64), i64>,
     floats: BTreeMap<i32, f32>,
@@ -47,7 +56,34 @@ impl UhHost for Mock {
             Vec::new()
         }
     }
+    fn mesh_height(&mut self, _point: [f32; 2]) -> f32 {
+        self.floats[&EE_UNITS_UH_MAP_HEIGHT]
+    }
+    fn closest_tile(&mut self, [x, y]: [i32; 2]) -> (u64, i32, i32) {
+        let tile = self.uh(EE_UNITS_UH_CLOSEST_TILE, 0, 0, x.into(), y.into(), &mut [0.; 4]);
+        (tile as u64, self.answers[&(EE_UNITS_UH_X, 0, 0, 0)] as i32, self.answers[&(EE_UNITS_UH_Y, 0, 0, 0)] as i32)
+    }
+    fn nearest_footprint(&mut self, first: u32, other: u64, [x, y]: [i32; 2]) -> [i32; 2] {
+        self.uh(EE_UNITS_UH_NEAREST_FOOTPRINT, first.into(), other, x.into(), y.into(), &mut [0.; 4]);
+        [self.answers[&(EE_UNITS_UH_X, 0, 0, 0)] as i32, self.answers[&(EE_UNITS_UH_Y, 0, 0, 0)] as i32]
+    }
+    fn ground_point(&mut self, [x, y]: [f32; 2]) -> [f32; 3] {
+        self.log.push((EE_UNITS_UH_GROUND_POINT, 0, 0, 0, 0));
+        [x + 1., y + 2., 7.]
+    }
+    fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64 {
+        self.created = Some(transform);
+        self.uh(EE_UNITS_UH_CREATE_AT, 0, 0, unit_type.into(), player.into(), &mut [0.; 4]) as u64
+    }
     fn uh(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
+        if op == EE_UNITS_UH_FIND_FREE_FARM {
+            if let Some(left) = &mut self.farm_limit {
+                if *left == 0 {
+                    return 0;
+                }
+                *left -= 1;
+            }
+        }
         self.log.push((op, a, b, c, d));
         if let Some(v) = self.floats.get(&op) {
             f[0] = *v;
@@ -156,55 +192,8 @@ fn farms_lists_and_sorting() {
         .answer(EE_UNITS_UH_OBJECT_ID, 0, 81, 0, 9);
     // the mock finds the same farm forever: stop it after two
     let mut out = Vec::new();
-    h.answers.insert((EE_UNITS_UH_FIND_FREE_FARM, 0, 80, 0), 81);
-    let mut calls = 0;
-    // a host whose search ends: count the asks through a wrapper
-    struct Ending<'a>(&'a mut Mock, &'a mut i32);
-    impl UhHost for Ending<'_> {
-        fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot> {
-            self.0.node_calamity(node)
-        }
-        fn uh(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
-            if op == EE_UNITS_UH_FIND_FREE_FARM {
-                *self.1 += 1;
-                if *self.1 > 2 {
-                    return 0;
-                }
-            }
-            self.0.uh(op, a, b, c, d, f)
-        }
-        fn pg_nearest(&mut self, g: u64, x: i32, y: i32) -> u64 {
-            self.0.pg_nearest(g, x, y)
-        }
-        fn pg_new(&mut self) -> u64 {
-            self.0.pg_new()
-        }
-        fn pg_add_point(&mut self, g: u64, x: f32, y: f32, p: u32) {
-            self.0.pg_add_point(g, x, y, p)
-        }
-        fn pg_dereference(&mut self, g: u64) {
-            self.0.pg_dereference(g)
-        }
-        fn plan_wall(&mut self, s: (f32, f32), e: (f32, f32), c: u64, p: u64) -> Vec<u64> {
-            self.0.plan_wall(s, e, c, p)
-        }
-        fn farm_drop_sites(&mut self, f: u64) -> (bool, Vec<u64>) {
-            self.0.farm_drop_sites(f)
-        }
-        fn farm_key(&mut self, u: u64) -> FarmKey {
-            self.0.farm_key(u)
-        }
-        fn new_load(&mut self, k: u8, c: u64, u: &mut Vec<u64>, a: bool) -> u64 {
-            self.0.new_load(k, c, u, a)
-        }
-        fn add_load_units(&mut self, g: u64, u: &[u64]) {
-            self.0.add_load_units(g, u)
-        }
-        fn filter_loadable(&mut self, t: u64, u: &mut Vec<u64>, r: &mut Vec<u64>) {
-            self.0.filter_loadable(t, u, r)
-        }
-    }
-    free_farms(&mut Ending(&mut h, &mut calls), 8, &mut out);
+    h.farm_limit = Some(2);
+    free_farms(&mut h, 8, &mut out);
     assert_eq!(out, vec![9, 9]);
     assert_eq!(h.asked(EE_UNITS_UH_RESET_RING).len(), 1);
     // an unknown farm leaves the order
@@ -354,13 +343,16 @@ fn the_cheats_units() {
         .answer(EE_UNITS_UH_UPGRADE_CREATION_SOUND, 0, 0, 7, 41)
         .answer(EE_UNITS_UH_CURRENT_PLAYER_ID, 0, 0, 0, 2);
     hack_create_unit(&mut h, 7, 1.0, 2.0, 2);
+    let mut expected = ee_base::math::types::GeTransformation::default();
+    expected.set_orientation(ee_base::math::transform::RotationOrder::Ypr, std::f32::consts::PI, 0., 0.);
+    expected.m[0][3] = 2.;
+    expected.m[1][3] = 4.;
+    expected.m[2][3] = 7.;
+    assert_eq!(h.created, Some(expected.m));
     assert_eq!(
         h.ops(),
         vec![
-            EE_UNITS_UH_RESET_TRANSFORMATION,
             EE_UNITS_UH_GROUND_POINT,
-            EE_UNITS_UH_FACE_PI,
-            EE_UNITS_UH_POSITION_AT_GROUND,
             EE_UNITS_UH_CREATE_AT,
             EE_UNITS_UH_HAS_TILE_NODE,
             EE_UNITS_UH_CLEAR_RELOAD,
