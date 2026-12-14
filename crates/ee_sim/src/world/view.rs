@@ -504,9 +504,7 @@ impl<'t> UnitView<'t> {
     pub fn command_type(&self) -> u32 {
         match self.command_handle() as usize {
             0 => 0,
-            action => {
-                *Record::<'t, u32>::at(action, std::mem::offset_of!(crate::units::script::Action, kind) as u64).get()
-            }
+            action => Record::<'t, crate::units::script::Action>::at(action, 0).get().kind,
         }
     }
     /// Number of queued waypoints in the unit's movement path.
