@@ -57,12 +57,6 @@ fn cast(goal: u64, k: K) -> u64 {
     }
 }
 
-/// `EEGoalHasLocation(goal)`: a location or heal goal
-fn has_location(goal: u64) -> i64 {
-    let k = kind(goal);
-    i64::from(goal != 0 && (k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8))
-}
-
 /// `goal->Call(op, a, b)` (no answer block)
 fn call(op: i32, goal: u64, a: u64, b: u64) -> i64 {
     crate::units::goal_obj::invoke(goal, op, (a, b))
