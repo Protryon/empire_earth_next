@@ -12,24 +12,16 @@
 
 use crate::app::capture_record::Record;
 use crate::units::cu_body::CuHost;
+use crate::units::cu_records::{Change, Field, Query};
 use ee_base::math::um::{floor, um_arctan2};
 
 // ---- the statements (`op`; `a` an object, `b`, `c` values, `f` floats)
-/// `mPlayer->mPlayerID`, `mUnitID`, `GetUnitClass()->GetUnitType()`, `mBuildQueue.size()`
-pub const EE_UNITS_CUM_PLAYER_ID: i32 = 1000;
-pub const EE_UNITS_CUM_UNIT_ID: i32 = 1001;
+
 pub const EE_UNITS_CUM_UNIT_TYPE: i32 = 1002;
-pub const EE_UNITS_CUM_BUILD_QUEUE_SIZE: i32 = 1003;
+
 /// `QueueResearchUncaptured(b, c != 0)`
 pub const EE_UNITS_CUM_QUEUE_UNCAPTURED: i32 = 1004;
-/// `delete[] mTurretAngles`
-pub const EE_UNITS_CUM_TURRETS_DELETE: i32 = 1005;
-/// `mTurretAngles = NULL`
-pub const EE_UNITS_CUM_TURRETS_NULL: i32 = 1006;
-/// `mTurretAngles = new float[b]`
-pub const EE_UNITS_CUM_TURRETS_NEW: i32 = 1007;
-/// `mTurretAngles[b] = 0.0f`
-pub const EE_UNITS_CUM_TURRET_ZERO: i32 = 1008;
+
 /// `GetUnitClass()->GetTileSize()`
 pub const EE_UNITS_CUM_TILE_SIZE: i32 = 1009;
 /// `mPhysicalModel.GetLocation().Apply(` the model's bounding box (frame: the current if `b`, else 0) top right
@@ -39,10 +31,7 @@ pub const EE_UNITS_CUM_EFFECT_TOP: i32 = 1010;
 pub const EE_UNITS_CUM_POINT_OUT: i32 = 1011;
 /// `f[0] = GetStats()->GetScale()`
 pub const EE_UNITS_CUM_STATS_SCALE: i32 = 1012;
-/// `mIsBuilt`, `mHitPoints`, `GetStats()->mMaxHitPoints`
-pub const EE_UNITS_CUM_IS_BUILT: i32 = 1013;
-pub const EE_UNITS_CUM_HIT_POINTS: i32 = 1014;
-pub const EE_UNITS_CUM_MAX_HIT_POINTS: i32 = 1015;
+
 /// the transformation `= mPhysicalModel.GetLocation()`
 pub const EE_UNITS_CUM_LOAD_LOCATION: i32 = 1016;
 /// `f[0..3] = ` the transformation's x, y, z
@@ -70,8 +59,7 @@ pub const EE_UNITS_CUM_TERRAIN_ROLL: i32 = 1028;
 pub const EE_UNITS_CUM_SET_LOCATION: i32 = 1029;
 /// unit `a`'s `mUnitClass->mTileSize`, `GetTileX()`, `GetTileY()`
 pub const EE_UNITS_CUM_TILE_SIZE_OF: i32 = 1030;
-pub const EE_UNITS_CUM_TILE_X_OF: i32 = 1031;
-pub const EE_UNITS_CUM_TILE_Y_OF: i32 = 1032;
+
 /// Return true for a complex unit with a main model, writing its top point to `f[0..3]`.
 pub const EE_UNITS_CUM_TOP_POINT_OF: i32 = 1034;
 /// `f[0] = ` unit `a`'s `GetComplexUnit()->mPhysicalModel.GetScale()`
@@ -135,26 +123,26 @@ pub fn queue_research<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, technology: 
         return;
     }
     let mut r = Record::new(TQRS);
-    r.i32(q(h, EE_UNITS_CUM_PLAYER_ID, unit) as i32);
-    r.i32(q(h, EE_UNITS_CUM_UNIT_ID, unit) as i32);
+    r.i32(h.read_record(unit, Query::PlayerId) as i32);
+    r.i32(h.read_record(unit, Query::UnitId) as i32);
     r.i32(q(h, EE_UNITS_CUM_UNIT_TYPE, unit) as i32);
     r.i32(technology as i32);
     r.u32(u32::from(front));
-    r.u32(q(h, EE_UNITS_CUM_BUILD_QUEUE_SIZE, unit) as u32);
+    r.u32(h.read_record(unit, Query::QueueSize) as u32);
     h.cu(EE_UNITS_CUM_QUEUE_UNCAPTURED, unit, 0, i64::from(technology), i64::from(front), &mut [0.0; 4]);
-    r.u32(q(h, EE_UNITS_CUM_BUILD_QUEUE_SIZE, unit) as u32);
+    r.u32(h.read_record(unit, Query::QueueSize) as u32);
     h.commit(&r);
 }
 
 /// `ResizeTurretAngles(count)`: a new array of `count` zeros (none for 0).
 pub fn resize_turret_angles<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, count: u32) {
-    q(h, EE_UNITS_CUM_TURRETS_DELETE, unit);
+    h.write_record(unit, Change::Field(Field::ClearTurrets));
     if count == 0 {
-        q(h, EE_UNITS_CUM_TURRETS_NULL, unit);
+        h.write_record(unit, Change::Field(Field::ClearTurrets));
     } else {
-        qb(h, EE_UNITS_CUM_TURRETS_NEW, unit, i64::from(count));
+        h.write_record(unit, Change::Field(Field::NewTurrets(count as usize)));
         for i in 0..count {
-            qb(h, EE_UNITS_CUM_TURRET_ZERO, unit, i64::from(i));
+            h.write_record(unit, Change::Field(Field::ResetTurret(i as usize)));
         }
     }
 }
@@ -177,9 +165,9 @@ pub fn effect_height<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, current_frame
     let z = floats(h, EE_UNITS_CUM_POINT_OUT, unit, 0)[2];
     let scale = floats(h, EE_UNITS_CUM_STATS_SCALE, unit, 0)[0];
     let mut height = scale * z;
-    if q(h, EE_UNITS_CUM_IS_BUILT, unit) == 0 {
-        let hit_points = q(h, EE_UNITS_CUM_HIT_POINTS, unit) as i32;
-        let max = q(h, EE_UNITS_CUM_MAX_HIT_POINTS, unit) as i32;
+    if h.read_record(unit, Query::Built) == 0 {
+        let hit_points = h.read_record(unit, Query::HitPoints) as i32;
+        let max = h.read_record(unit, Query::MaxHitPoints) as i32;
         height *= hit_points as f32 / max as f32;
     }
     height
@@ -233,8 +221,8 @@ pub fn face_toward_square<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, x: i32, 
 pub fn face_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     let size = qa(h, EE_UNITS_CUM_TILE_SIZE_OF, unit, target) as i32;
     if size > 1 {
-        let x = qa(h, EE_UNITS_CUM_TILE_X_OF, unit, target) as i32;
-        let y = qa(h, EE_UNITS_CUM_TILE_Y_OF, unit, target) as i32;
+        let x = h.read_peer(unit, target, Query::TileX) as i32;
+        let y = h.read_peer(unit, target, Query::TileY) as i32;
         face_toward_square(h, unit, x, y, size);
         return;
     }

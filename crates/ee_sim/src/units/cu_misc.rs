@@ -10,6 +10,7 @@ use crate::units::cu_body::*;
 use crate::units::cu_cargo::{
     CuCargoHost, EE_UNITS_CU_REFERENCE, EE_UNITS_CU_UNIT_ACTION_CHANGED, EE_UNITS_CU_UNIT_START_ACTION,
 };
+use crate::units::cu_records::{Change, Field, Link, Query};
 
 // ---- the statements (from 300)
 /// `GetPosition(mLastMapPosition)`
@@ -28,14 +29,12 @@ pub const EE_UNITS_CU_PLAYER_CLEAR_SELECTED_VIEWED: i32 = 305;
 pub const EE_UNITS_CU_PART_KEEP_MAP_POSITION: i32 = 306;
 /// complex unit `a`'s `SetLocation((-10000, -10000, its location's Z), true)`
 pub const EE_UNITS_CU_PART_SET_AWAY: i32 = 307;
-/// `mGoalState != NULL`
-pub const EE_UNITS_CU_HAS_GOAL_STATE: i32 = 308;
+
 /// `mGoalState->mKind`
 pub const EE_UNITS_CU_GOAL_KIND: i32 = 309;
 /// `EECastCalamityGoalCast(GetGoal())->GetCalamityType()`
 pub const EE_UNITS_CU_CAST_CALAMITY_TYPE: i32 = 310;
-/// `SetVelocity(0.0f)`
-pub const EE_UNITS_CU_STOP: i32 = 311;
+
 /// `GetUnitClass()->mDomains`
 pub const EE_UNITS_CU_CLASS_DOMAINS: i32 = 312;
 /// `mTile` (0: none)
@@ -46,112 +45,75 @@ pub const EE_UNITS_CU_TILE_TERRAIN: i32 = 314;
 pub const EE_UNITS_CU_TILE_LEVEL: i32 = 315;
 /// `GetUnitClass()->mWaterKind`
 pub const EE_UNITS_CU_WATER_KIND: i32 = 316;
-/// `mWaterState = b`
-pub const EE_UNITS_CU_SET_WATER_STATE: i32 = 317;
+
 /// `EEUnit::LoadMedia(b != 0)`
 pub const EE_UNITS_CU_UNIT_LOAD_MEDIA: i32 = 318;
 /// `GetPlayer()->LoadUnitClassButtons(GetUnitClass()->GetUnitType())`
 pub const EE_UNITS_CU_LOAD_BUTTONS: i32 = 319;
-/// `mIsFoundation = b != 0`
-pub const EE_UNITS_CU_SET_FOUNDATION: i32 = 320;
+
 /// `mPhysicalModel.SetModel(EEGetPlayerClassGraphic(GetPlayer(), GetUnitClass())->mModel)`
 pub const EE_UNITS_CU_PM_SET_FOUNDATION_MODEL: i32 = 321;
 /// `mPhysicalModel.SetModel(model a's mModels[mAnimation])`
 pub const EE_UNITS_CU_PM_SET_ANIMATION_MODEL: i32 = 322;
-/// `mIsDisabled`
-pub const EE_UNITS_CU_DISABLED: i32 = 336;
-/// `mIsDisabled = b != 0`
-pub const EE_UNITS_CU_SET_DISABLED_FIELD: i32 = 337;
-/// `mDisabledReason = b`
-pub const EE_UNITS_CU_SET_DISABLED_REASON: i32 = 338;
+
 /// `ee_units_atc_add_airport(mPlayer->mAirTraffic[b - 1], this)`
 pub const EE_UNITS_CU_ATC_ADD_AIRPORT: i32 = 339;
-/// `SetIsTinted(b != 0)`
-pub const EE_UNITS_CU_SET_TINTED: i32 = 340;
-/// `SetColor(kTimeWarpColor)`
-pub const EE_UNITS_CU_TIME_WARP_COLOR: i32 = 341;
-/// `IsCloaked()`
-pub const EE_UNITS_CU_IS_CLOAKED: i32 = 342;
+
 /// `gCivPowersManager.HasPower(GetPlayer(), kCivPowerCamouflage)`
 pub const EE_UNITS_CU_HAS_CAMOUFLAGE: i32 = 343;
 /// `gUnitSetManager.GetSet(gCivPowersManager.GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
 pub const EE_UNITS_CU_CAMOUFLAGE_SET: i32 = 344;
-/// `mPlayer->mNumVitalBuildings`
-pub const EE_UNITS_CU_VITAL_BUILDINGS: i32 = 345;
-/// `mIsCloakable`
-pub const EE_UNITS_CU_CLOAKABLE: i32 = 346;
-/// `mIsCloaked`
-pub const EE_UNITS_CU_CLOAKED_FIELD: i32 = 347;
+
 /// `ee_units_uu_cloaked_enemy(this, gWorld.GetCurrentPlayer())`
 pub const EE_UNITS_CU_CLOAKED_ENEMY: i32 = 348;
 /// `gMiniMap->MoveUnit(this, -10000, -10000, GetTileX(), GetTileY())`
 pub const EE_UNITS_CU_MINIMAP_REMOVE: i32 = 349;
-/// `mIsCloakable = false; mIsCloaked = false` (the two stores in order)
-pub const EE_UNITS_CU_CLEAR_CLOAKABLE: i32 = 350;
-pub const EE_UNITS_CU_CLEAR_CLOAKED: i32 = 351;
-/// `mCamouflageTimer = b`
-pub const EE_UNITS_CU_SET_CAMOUFLAGE_TIMER: i32 = 352;
-/// `mU32C = b`
-pub const EE_UNITS_CU_SET_U32C: i32 = 353;
+
 /// `gWorldTable.GetLongValue2(kWorldCamouflageTiming)`
 pub const EE_UNITS_CU_CAMOUFLAGE_TIMING2: i32 = 354;
 /// `gWorldTable.GetLongValue(kWorldCamouflageTiming)`
 pub const EE_UNITS_CU_CAMOUFLAGE_TIMING: i32 = 355;
-/// `mGatheredResource`
-pub const EE_UNITS_CU_GATHERED: i32 = 356;
+
 /// `gWorld.ReleaseResourceUser(mGatheredResource)`
 pub const EE_UNITS_CU_RELEASE_RESOURCE_USER: i32 = 357;
-/// `mGatheredResource->mIsValid`
-pub const EE_UNITS_CU_GATHERED_VALID: i32 = 358;
+
 /// `EEGetWaitingGatherer(mGatheredResource)`
 pub const EE_UNITS_CU_WAITING_GATHERER: i32 = 359;
-/// `mGatheredResource = unit a` (0: NULL)
-pub const EE_UNITS_CU_SET_GATHERED_FIELD: i32 = 360;
+
 /// `gWorld.AddResourceUser(mGatheredResource)`
 pub const EE_UNITS_CU_ADD_RESOURCE_USER: i32 = 361;
 /// `gDataPreLoading->PostUnloadTechnology(mPlayer->mPlayerID, mCurrentResearch)`
 pub const EE_UNITS_CU_POST_UNLOAD_TECHNOLOGY: i32 = 362;
 /// `GetPlayer()->GetTechTree()->Get(mCurrentResearch)->UnloadMedia(GetPlayer())`
 pub const EE_UNITS_CU_UNLOAD_TECHNOLOGY_MEDIA: i32 = 363;
-/// `mCurrentResearch = b`
-pub const EE_UNITS_CU_SET_CURRENT_RESEARCH: i32 = 364;
+
 /// `gDataPreLoading->PostLoadTechnology(mPlayer->mPlayerID, b)`
 pub const EE_UNITS_CU_POST_LOAD_TECHNOLOGY: i32 = 365;
 /// `GetUnitClass()->mIsWall`
 pub const EE_UNITS_CU_IS_WALL: i32 = 366;
-/// `mFireEffect.mValue`
-pub const EE_UNITS_CU_FIRE_EFFECT: i32 = 367;
+
 /// `gEffectManager->DestroyEffect(mFireEffect)`; `mFireEffect.mValue = 0` (in order)
 pub const EE_UNITS_CU_DESTROY_FIRE_EFFECT: i32 = 368;
-pub const EE_UNITS_CU_CLEAR_FIRE_EFFECT: i32 = 369;
+
 /// `GetUnitClass()->mUnitType`
 pub const EE_UNITS_CU_CLASS_TYPE_FIELD: i32 = 370;
 /// `EERemoveCloakEffect(this)`
 pub const EE_UNITS_CU_REMOVE_CLOAK_EFFECT: i32 = 371;
 /// `ee_units_atc_clear_airport_queue(mPlayer->mAirTraffic[GetUnitClass()->mAirTrafficType - 1], this, b)`
 pub const EE_UNITS_CU_ATC_CLEAR_AIRPORT_QUEUE: i32 = 373;
-/// `mPlayer->mComputerPlayer != NULL`
-pub const EE_UNITS_CU_HAS_COMPUTER_PLAYER: i32 = 374;
+
 /// `EEGetRandomPointAhead(this, &point)` (the point into `f[0..2]`)
 pub const EE_UNITS_CU_RANDOM_POINT_AHEAD: i32 = 375;
 /// `SetGoal(EEUGRust::NewLocation(GE2DPoint(f[0], f[1]), true, true, false, 0.0f, false, false), 0, 0)`
 pub const EE_UNITS_CU_FLEE_GOAL: i32 = 376;
-/// `mPreviousPart->mNextPart`
-pub const EE_UNITS_CU_PREVIOUS_NEXT: i32 = 377;
-/// `mPreviousPart->mNextPart = NULL`
-pub const EE_UNITS_CU_CLEAR_PREVIOUS_NEXT: i32 = 378;
-/// `mPreviousPart = complex unit a`
-pub const EE_UNITS_CU_SET_PREVIOUS_PART: i32 = 379;
-/// `mPreviousPart->mNextPart = this`
-pub const EE_UNITS_CU_SET_PREVIOUS_NEXT_THIS: i32 = 380;
+
 /// `mGoalQueues[0].mGoals.size()`
 pub const EE_UNITS_CU_FIRST_QUEUE_LEN: i32 = 381;
 /// `mGoalQueues[0].GetGoalAt(b)->Abandon(this)`
 pub const EE_UNITS_CU_ABANDON_GOAL: i32 = 382;
 /// `mGoalQueues[b].Clear()`
 pub const EE_UNITS_CU_GOAL_QUEUE_CLEAR: i32 = 383;
-/// `GetUnitClass() != NULL`
-pub const EE_UNITS_CU_HAS_CLASS: i32 = 384;
+
 /// `RefreshGoals()`; `RefreshActiveGoal()`
 pub const EE_UNITS_CU_REFRESH_GOALS: i32 = 385;
 pub const EE_UNITS_CU_REFRESH_ACTIVE_GOAL: i32 = 386;
@@ -208,7 +170,7 @@ fn sab<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64) -> i64
 pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     s(h, EE_UNITS_CU_KEEP_MAP_POSITION, unit);
     s(h, EE_UNITS_CU_DROP_PATH, unit);
-    s(h, EE_UNITS_CU_CLEAR_COLLISION, unit);
+    h.write_record(unit, Change::Field(Field::ClearCollision));
     let mut part = unit;
     while part != 0 {
         sa(h, EE_UNITS_CU_DESELECT, unit, part);
@@ -226,31 +188,27 @@ pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         sa(h, EE_UNITS_CU_PART_KEEP_MAP_POSITION, unit, part);
         sa(h, EE_UNITS_CU_PART_SET_AWAY, unit, part);
         sa(h, crate::units::cu_cargo::EE_UNITS_CU_DEACTIVATE_UNIT, unit, part);
-        part = sa(h, EE_UNITS_CU_PART_NEXT, unit, part) as u64;
+        part = h.read_peer(unit, part, Query::NextPart) as u64;
     }
-    if s(h, EE_UNITS_CU_HAS_GOAL_STATE, unit) != 0
+    if h.read_record(unit, Query::HasGoalState) != 0
         && (s(h, EE_UNITS_CU_GOAL_KIND, unit) != GOAL_CAST_CALAMITY
             || s(h, EE_UNITS_CU_CAST_CALAMITY_TYPE, unit) != 0x77c)
     {
         sb(h, EE_UNITS_CU_START_ACTION, unit, ACTION_IDLE);
         s(h, EE_UNITS_CU_ACTION_CHANGED, unit);
     }
-    for op in [
-        EE_UNITS_CU_STOP,
-        EE_UNITS_CU_RELEASE_CONVERSION_EFFECT,
-        EE_UNITS_CU_RELEASE_HEAL_EFFECT,
-        EE_UNITS_CU_CLEAR_TINT,
-        EE_UNITS_CU_RELEASE_FIRE_EFFECT,
-    ] {
-        s(h, op, unit);
-    }
+    h.write_record(unit, Change::Stop);
+    s(h, EE_UNITS_CU_RELEASE_CONVERSION_EFFECT, unit);
+    s(h, EE_UNITS_CU_RELEASE_HEAL_EFFECT, unit);
+    h.write_record(unit, Change::Field(Field::Tinted(false)));
+    s(h, EE_UNITS_CU_RELEASE_FIRE_EFFECT, unit);
 }
 
 /// `UpdateWaterState(on_tile)`: a sea or space unit's water state from its tile's water level (`on_tile`) or its
 /// class's water kind; 0 for the others.
 pub fn update_water_state<H: CuHost + ?Sized>(h: &mut H, unit: u64, on_tile: bool) {
     let set = |h: &mut H, state: i64| {
-        sb(h, EE_UNITS_CU_SET_WATER_STATE, unit, state);
+        h.write_record(unit, Change::Field(Field::WaterState(state as i32)));
     };
     if on_tile {
         if s(h, EE_UNITS_CU_CLASS_DOMAINS, unit) & MOVEMENT_SEA_OR_SPACE == 0 {
@@ -295,7 +253,7 @@ pub fn load_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
     if s(h, EE_UNITS_CU_IS_LAND_BUILDING, unit) == 0 {
         s(h, EE_UNITS_CU_LOAD_BUTTONS, unit);
     }
-    sb(h, EE_UNITS_CU_SET_FOUNDATION, unit, i64::from(foundation));
+    h.write_record(unit, Change::Field(Field::Foundation(foundation)));
     if foundation {
         s(h, EE_UNITS_CU_PM_SET_FOUNDATION_MODEL, unit);
         return;
@@ -309,14 +267,14 @@ pub fn load_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
 /// `SetDisabled(away, reason)`: the flag and reason (an air base leaves or rejoins the air traffic), the time warp's
 /// tint, or the tint cleared when not cloaked.
 pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason: i64) {
-    if (s(h, EE_UNITS_CU_DISABLED, unit) != 0) == away {
+    if (h.read_record(unit, Query::Disabled) != 0) == away {
         return;
     }
     let airport = s(h, EE_UNITS_CU_AIR_TRAFFIC_TYPE, unit);
-    sb(h, EE_UNITS_CU_SET_DISABLED_FIELD, unit, i64::from(away));
-    sb(h, EE_UNITS_CU_SET_DISABLED_REASON, unit, reason);
+    h.write_record(unit, Change::Field(Field::Disabled(away)));
+    h.write_record(unit, Change::Field(Field::DisabledReason(reason as u32)));
     if airport != 0 && s(h, EE_UNITS_CU_IS_AIR_BASE, unit) != 0 {
-        if s(h, EE_UNITS_CU_DISABLED, unit) != 0 {
+        if h.read_record(unit, Query::Disabled) != 0 {
             sb(h, EE_UNITS_CU_ATC_REMOVE_AIRPORT, unit, airport);
         } else {
             sb(h, EE_UNITS_CU_ATC_ADD_AIRPORT, unit, airport);
@@ -325,11 +283,11 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
     let reason = reason as i32;
     if away {
         if reason == 0x1a || reason == 0x1c {
-            sb(h, EE_UNITS_CU_SET_TINTED, unit, 1);
-            s(h, EE_UNITS_CU_TIME_WARP_COLOR, unit);
+            h.write_record(unit, Change::Field(Field::Tinted(true)));
+            h.write_record(unit, Change::Field(Field::TimeWarp));
         }
-    } else if s(h, EE_UNITS_CU_IS_CLOAKED, unit) == 0 {
-        sb(h, EE_UNITS_CU_SET_TINTED, unit, 0);
+    } else if h.read_record(unit, Query::HasCloakTime) == 0 {
+        h.write_record(unit, Change::Field(Field::Tinted(false)));
     }
 }
 
@@ -342,38 +300,38 @@ pub fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) 
         sa(h, EE_UNITS_CU_SET_HAS_TYPE, unit, set) != 0
     };
     if !camouflaged {
-        sb(h, EE_UNITS_CU_SET_CAMOUFLAGE_TIMER, unit, 0);
-        sb(h, EE_UNITS_CU_SET_U32C, unit, 0);
+        h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
+        h.write_record(unit, Change::Field(Field::U32C(0)));
         return;
     }
-    if (s(h, EE_UNITS_CU_VITAL_BUILDINGS, unit) as i32) < 1 {
-        let cloaked = s(h, EE_UNITS_CU_CLOAKABLE, unit) != 0 && s(h, EE_UNITS_CU_CLOAKED_FIELD, unit) != 0;
+    if (h.read_record(unit, Query::VitalBuildings) as i32) < 1 {
+        let cloaked = h.read_record(unit, Query::Cloakable) != 0 && h.read_record(unit, Query::Cloaked) != 0;
         if cloaked && s(h, EE_UNITS_CU_CLOAKED_ENEMY, unit) != 0 {
             s(h, EE_UNITS_CU_MINIMAP_REMOVE, unit);
         }
-        s(h, EE_UNITS_CU_CLEAR_CLOAKABLE, unit);
-        s(h, EE_UNITS_CU_CLEAR_CLOAKED, unit);
-        sb(h, EE_UNITS_CU_SET_CAMOUFLAGE_TIMER, unit, 0);
-        sb(h, EE_UNITS_CU_SET_U32C, unit, 0);
+        h.write_record(unit, Change::Field(Field::ClearCloakable));
+        h.write_record(unit, Change::Field(Field::ClearCloaked));
+        h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
+        h.write_record(unit, Change::Field(Field::U32C(0)));
     } else if s(h, EE_UNITS_CU_COMMAND_TYPE, unit) == ACTION_IDLE && action != 5000 {
-        sb(h, EE_UNITS_CU_SET_CAMOUFLAGE_TIMER, unit, 0);
+        h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
         let timing = s(h, EE_UNITS_CU_CAMOUFLAGE_TIMING2, unit);
-        sb(h, EE_UNITS_CU_SET_U32C, unit, timing);
+        h.write_record(unit, Change::Field(Field::U32C(timing as u32)));
     } else if s(h, EE_UNITS_CU_COMMAND_TYPE, unit) != ACTION_IDLE && action == 5000 {
         let timing = s(h, EE_UNITS_CU_CAMOUFLAGE_TIMING, unit);
-        sb(h, EE_UNITS_CU_SET_CAMOUFLAGE_TIMER, unit, timing);
-        sb(h, EE_UNITS_CU_SET_U32C, unit, 0);
+        h.write_record(unit, Change::Field(Field::CamouflageTimer(timing as u32)));
+        h.write_record(unit, Change::Field(Field::U32C(0)));
     }
 }
 
 /// `SetGatheredResource(resource)`: the old resource released (a gatherer waiting for it sent there, unless this
 /// one waits), the new one referenced and used.
 pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource: u64) {
-    let old = s(h, EE_UNITS_CU_GATHERED, unit) as u64;
+    let old = h.read_record(unit, Query::Gathered) as u64;
     if old != 0 {
         s(h, EE_UNITS_CU_RELEASE_RESOURCE_USER, unit);
-        if s(h, EE_UNITS_CU_GATHERED_VALID, unit) != 0
-            && s(h, EE_UNITS_CU_HAS_COMMAND, unit) != 0
+        if h.read_record(unit, Query::GatheredValid) != 0
+            && h.read_record(unit, Query::HasCommand) != 0
             && s(h, EE_UNITS_CU_COMMAND_TYPE, unit) != ACTION_WAIT_FOR_OPEN_POSITION
         {
             let waiting = s(h, EE_UNITS_CU_WAITING_GATHERER, unit) as u64;
@@ -382,14 +340,14 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource:
                 sa(h, EE_UNITS_CU_UNIT_ACTION_CHANGED, unit, waiting);
             }
         }
-        let old = s(h, EE_UNITS_CU_GATHERED, unit) as u64;
+        let old = h.read_record(unit, Query::Gathered) as u64;
         sa(h, EE_UNITS_CU_DEREFERENCE, unit, old);
-        sa(h, EE_UNITS_CU_SET_GATHERED_FIELD, unit, 0);
+        h.write_record(unit, Change::Link(Link::GatheredResource, 0));
     }
     if resource == 0 {
         return;
     }
-    sa(h, EE_UNITS_CU_SET_GATHERED_FIELD, unit, resource);
+    h.write_record(unit, Change::Link(Link::GatheredResource, resource));
     sa(h, EE_UNITS_CU_REFERENCE, unit, resource);
     s(h, EE_UNITS_CU_ADD_RESOURCE_USER, unit);
 }
@@ -397,7 +355,7 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource:
 /// `PlayEffect(technology)`: the current research's media released (a hero's slot given back), the new research
 /// set and its media loaded.
 pub fn play_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64) {
-    if s(h, EE_UNITS_CU_CURRENT_RESEARCH, unit) != 100000 {
+    if h.read_record(unit, Query::Research) != 100000 {
         let node = s(h, crate::units::cu_cargo::EE_UNITS_CU_CURRENT_NODE, unit) as u64;
         if node != 0 {
             crate::units::cu_cargo::release_queued_hero(h, unit, node);
@@ -408,7 +366,7 @@ pub fn play_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64) {
             s(h, EE_UNITS_CU_UNLOAD_TECHNOLOGY_MEDIA, unit);
         }
     }
-    sb(h, EE_UNITS_CU_SET_CURRENT_RESEARCH, unit, technology);
+    h.write_record(unit, Change::Field(Field::Research(technology as i32)));
     if technology as i32 != 100000 {
         sb(h, EE_UNITS_CU_POST_LOAD_TECHNOLOGY, unit, technology);
     }
@@ -418,9 +376,9 @@ pub fn play_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64) {
 pub fn release_fire_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let category = s(h, EE_UNITS_CU_CATEGORY, unit);
     if category == CATEGORY_LAND_CITIZEN || category == CATEGORY_GATE || s(h, EE_UNITS_CU_IS_WALL, unit) != 0 {
-        if s(h, EE_UNITS_CU_FIRE_EFFECT, unit) as u32 > 0 {
+        if h.read_record(unit, Query::FireEffect) as u32 > 0 {
             s(h, EE_UNITS_CU_DESTROY_FIRE_EFFECT, unit);
-            s(h, EE_UNITS_CU_CLEAR_FIRE_EFFECT, unit);
+            h.write_record(unit, Change::Field(Field::ClearFire));
         }
     } else if s(h, EE_UNITS_CU_CLASS_TYPE_FIELD, unit) == UNIT_TYPE_MARKET_CP {
         s(h, EE_UNITS_CU_REMOVE_CLOAK_EFFECT, unit);
@@ -444,7 +402,7 @@ pub fn halt<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// `FleeAfterCalamity(stay)`: a computer's unit goes idle; a human's (unless `stay`, a byte) runs to a random point
 /// ahead.
 pub fn flee_after_calamity<H: CuHost + ?Sized>(h: &mut H, unit: u64, stay: i64) {
-    if s(h, EE_UNITS_CU_HAS_COMPUTER_PLAYER, unit) != 0 {
+    if h.read_record(unit, Query::HasComputer) != 0 {
         sb(h, EE_UNITS_CU_START_ACTION, unit, ACTION_IDLE);
     } else {
         if stay as u8 != 0 {
@@ -463,21 +421,21 @@ pub fn flee_after_calamity<H: CuHost + ?Sized>(h: &mut H, unit: u64, stay: i64) 
 /// `LinkPart(previous)`: the unit unlinked from its previous part and linked after `previous` (both references
 /// counted).
 pub fn link_part<H: CuHost + ?Sized>(h: &mut H, unit: u64, previous: u64) {
-    let old = s(h, EE_UNITS_CU_PREVIOUS_PART, unit) as u64;
+    let old = h.read_record(unit, Query::PreviousPart) as u64;
     if old != 0 {
-        let next = s(h, EE_UNITS_CU_PREVIOUS_NEXT, unit) as u64;
+        let next = h.read_record(unit, Query::PreviousNext) as u64;
         if next != 0 {
             sa(h, EE_UNITS_CU_DEREFERENCE, unit, next);
         }
-        s(h, EE_UNITS_CU_CLEAR_PREVIOUS_NEXT, unit);
+        h.write_record(unit, Change::PreviousNext(false));
         sa(h, EE_UNITS_CU_DEREFERENCE, unit, old);
     }
-    sa(h, EE_UNITS_CU_SET_PREVIOUS_PART, unit, previous);
+    h.write_record(unit, Change::Link(Link::PreviousPart, previous));
     if previous == 0 {
         return;
     }
     sa(h, EE_UNITS_CU_REFERENCE, unit, previous);
-    s(h, EE_UNITS_CU_SET_PREVIOUS_NEXT_THIS, unit);
+    h.write_record(unit, Change::PreviousNext(true));
     sa(h, EE_UNITS_CU_REFERENCE, unit, unit);
 }
 
@@ -494,7 +452,7 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     }
     sb(h, EE_UNITS_CU_GOAL_QUEUE_CLEAR, unit, i64::from(index));
     s(h, EE_UNITS_CU_CLEAR_GATHERED, unit);
-    if s(h, EE_UNITS_CU_HAS_CLASS, unit) != 0 {
+    if h.read_record(unit, Query::HasClass) != 0 {
         if s(h, EE_UNITS_CU_IS_AIR_BASE, unit) != 0 && s(h, EE_UNITS_CU_AIR_TRAFFIC_TYPE, unit) != 0 {
             sb(h, EE_UNITS_CU_ATC_CLEAR_AIRPORT_QUEUE, unit, i64::from(index));
         }
