@@ -776,9 +776,9 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 as i32 as i64
         }
         EE_UNITS_UCS_ON_TARGET_TILES => {
-            use crate::units::ucs_shots::{game::ee_units_ucs_call, EE_UNITS_UCS_DO_ON_TARGET_TILES};
+            use crate::units::ucs_shots::{game::GameS, on_target_tiles};
             let target = attack_of(state()).target;
-            i64::from(ee_units_ucs_call(EE_UNITS_UCS_DO_ON_TARGET_TILES, (0, unit), target, None) != 0)
+            i64::from(on_target_tiles(&mut GameS::default(), unit, target))
         }
         EE_UNITS_UCS_FIND_DROP => {
             let mut at = [f[0], f[1], f[2]];
