@@ -4,7 +4,6 @@ use crate::units::atc;
 use crate::units::cu_records::Query;
 use crate::units::goals;
 use crate::units::rec;
-use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
 
 /// `kGoalBuildRepair` (an `EEUnitGoal`'s `mKind`)
 const CU_VIEW_GOAL_BUILD_REPAIR: u8 = 4;
@@ -1064,10 +1063,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         disabled_unprotected(U(carrier))
     }
     fn is_transport(&mut self, unit: u64) -> bool {
-        crate::units::uc_is::ee_units_uc_is(rec::unit_class_handle(unit), EE_UNITS_UC_IS_TRANSPORT)
+        rec::with_unit_class(unit, |_, c| c.fields.is_transport()).unwrap_or(false)
     }
     fn is_air_base(&mut self, unit: u64) -> bool {
-        crate::units::uc_is::ee_units_uc_is(rec::unit_class_handle(unit), EE_UNITS_UC_IS_AIR_BASE)
+        rec::with_unit_class(unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
     }
     fn held_sort(&mut self, unit: u64) {
         rec::with_units_mut(|units| {

@@ -13,9 +13,7 @@ use core::ffi::c_void;
 
 use ee_base::time::{EeTimePoll, PlatClock, TIME};
 use ee_sim::message_ids::EEMessageID as M;
-use ee_sim::units::uc_is::{
-    ee_units_uc_is, EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_CRUSADER, EE_UNITS_UC_IS_PRIEST, EE_UNITS_UC_IS_TRANSPORT,
-};
+use ee_sim::units::uc_is;
 
 use super::main_form_fields::{main_group_key, with_group, with_objects};
 use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
@@ -91,10 +89,6 @@ fn id_of(unit: usize) -> V<'static> {
 fn selected(ctx: &CursorRead, i: u32) -> usize {
     crate::gamecpp::message::group_unit(ctx.group as usize, i as i32)
 }
-/// `ee_units_uc_is(EEUnitClass::H(unit->GetUnitClass()), which)`.
-fn unit_is(unit: usize, which: i32) -> bool {
-    ee_units_uc_is(class_of(unit) as u64, which)
-}
 /// A `(long)` message value of a 64-bit argument.
 fn long(v: i64) -> V<'static> {
     V::integer(v as i32 as i64)
@@ -129,13 +123,13 @@ pub(crate) fn cur_t_tile_y(ctx: &CursorRead) -> i32 {
     r::rts(ctx.target as usize).mTileY as i32
 }
 pub(crate) fn cur_sel_air_base(ctx: &CursorRead, index: u32) -> bool {
-    unit_is(selected(ctx, index), EE_UNITS_UC_IS_AIR_BASE)
+    uc_is::is_air_base(class_of(selected(ctx, index)) as u64)
 }
 pub(crate) fn cur_sel_crusader(ctx: &CursorRead, index: u32) -> bool {
-    unit_is(selected(ctx, index), EE_UNITS_UC_IS_CRUSADER)
+    uc_is::is_crusader(class_of(selected(ctx, index)) as u64)
 }
 pub(crate) fn cur_sel_priest(ctx: &CursorRead, index: u32) -> bool {
-    unit_is(selected(ctx, index), EE_UNITS_UC_IS_PRIEST)
+    uc_is::is_priest(class_of(selected(ctx, index)) as u64)
 }
 
 // ---- the main game form's calls (main_form_calls.rs)
@@ -302,7 +296,7 @@ pub(crate) fn sbt_unit_cloaked(unit: usize) -> bool {
     r::cx(unit).mCloaked > 0
 }
 pub(crate) fn sbt_unit_is_priest(unit: usize) -> bool {
-    unit_is(unit, EE_UNITS_UC_IS_PRIEST)
+    uc_is::is_priest(class_of(unit) as u64)
 }
 pub(crate) fn sbt_first_category(rec: &FormCallHead) -> i64 {
     r::uc(class_of(r::unit_handle_opt(rec.o.mFirst))).mCategory as i64
@@ -358,10 +352,10 @@ pub(crate) fn mg_player_human(player: usize) -> bool {
 // ---- the icon bar's (EEUICUnitIconBar.cpp)
 
 pub(crate) fn ib_class_transport(unit: usize) -> bool {
-    unit_is(unit, EE_UNITS_UC_IS_TRANSPORT)
+    uc_is::is_transport(class_of(unit) as u64)
 }
 pub(crate) fn ib_class_air_base(unit: usize) -> bool {
-    unit_is(unit, EE_UNITS_UC_IS_AIR_BASE)
+    uc_is::is_air_base(class_of(unit) as u64)
 }
 pub(crate) fn ib_class_paratrooper_bomber(unit: usize) -> bool {
     r::uc(class_of(unit)).mIsParatrooperBomber

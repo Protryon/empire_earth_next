@@ -62,7 +62,6 @@ fn tile_answer(world: &crate::World, x: i64, y: i64, free: bool) -> i64 {
 /// Read the unit, class and complex-unit links from one arena. The drop-site
 /// rule dispatches by category, independently of the class's placement flag.
 fn unit_info_in(w: &crate::World, handle: u64) -> super::place_host::EeCpUnitInfo {
-    use crate::units::{cls_dispatch, uc_is};
     let Some(u) = crate::world::UnitView::from_world_handle(w, handle) else { return Default::default() };
     let (x, y) = u.tile_xy();
     let mut i = super::place_host::EeCpUnitInfo {
@@ -87,9 +86,7 @@ fn unit_info_in(w: &crate::World, handle: u64) -> super::place_host::EeCpUnitInf
         i.technology = fields.mTechnology;
         i.land_building = u8::from(fields.mIsLandBuildingClass);
         i.wall = u8::from(fields.mIsWall);
-        i.drop_site = u8::from(uc_is::is(uc_is::EE_UNITS_UC_IS_DROP_SITE, fields, || {
-            cls_dispatch::is_land_building(fields.mCategory as usize)
-        }));
+        i.drop_site = u8::from(fields.is_drop_site());
     }
     if let Some(c) = u.complex_unit_in(w) {
         i.complex = c.handle();

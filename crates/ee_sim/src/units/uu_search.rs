@@ -594,7 +594,7 @@ pub mod game {
             uck_dispatch::game::part_left_out(rec::unit_class_handle(t), complex)
         }
         fn priest(&mut self, class: u64) -> bool {
-            uc_is::ee_units_uc_is(class, uc_is::EE_UNITS_UC_IS_PRIEST)
+            uc_is::is_priest(class)
         }
         fn can_convert(&mut self, unit: u64, t: u64) -> bool {
             uu_body::game::can_priest_convert(unit, t)
