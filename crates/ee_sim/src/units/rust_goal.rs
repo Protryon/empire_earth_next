@@ -2006,14 +2006,20 @@ pub enum GoalAction {
 
     /// a new attack on the ground at `io.f`
     NewGround,
-    /// a new attack: `a` the attacker, `b` the target, `io.i[0]` the convert flag; `io.i[0]` 2: the load's empty one
-    NewAttack,
+    /// Attack target `b` with unit `a`.
+    NewAttack {
+        convert: bool,
+    },
+    /// Allocate an empty attack record for a saved game.
+    AttackNewEmpty,
     /// `SetTarget(a)`, `RetargetGatePart`, `UpdateTargetTile`
     SetTarget,
     RetargetGate,
     UpdateTile,
-    /// a new heal goal on the healee `a`; `io.i[0]` 2: the load's empty one
+    /// Heal unit `a`.
     NewHeal,
+    /// Allocate an empty heal record for a saved game.
+    HealNewEmpty,
 }
 /// `kGoalUnloadTransport`, `kGoalPatrol`, `kGoalExplore`, `kGoalCastCalamity`
 pub const GOAL_UNLOAD_TRANSPORT: u8 = 8;

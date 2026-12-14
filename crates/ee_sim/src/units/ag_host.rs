@@ -399,7 +399,13 @@ impl AgHost for AgGame {
     fn new_attack_unit(&mut self, first: u64, target: u64) -> u64 {
         // `NewAttackUnit(first, target, true, false)`
         let goal = crate::units::goal_obj::goal_new(GOAL_ATTACK_UNIT, true);
-        goal_call(crate::units::rust_goal::GoalAction::NewAttack, goal, first, target, &mut EeUnitsGoalIo::default());
+        goal_call(
+            crate::units::rust_goal::GoalAction::NewAttack { convert: false },
+            goal,
+            first,
+            target,
+            &mut EeUnitsGoalIo::default(),
+        );
         goal
     }
 }

@@ -39,7 +39,7 @@ fn units_resolved_or_none() {
     let p = plan_of(&s).unwrap();
     assert_eq!(
         (p.kind, p.arg, p.op, p.a, p.b, p.i[0]),
-        (GOAL_ATTACK_UNIT, true, GoalAction::NewAttack, 0x700, 0x800, 1)
+        (GOAL_ATTACK_UNIT, true, GoalAction::NewAttack { convert: true }, 0x700, 0x800, 0)
     );
     let s = EeGoalSpec::AttackUnit { attacker: 7, target: 9, b1c: true, convert: true }; // gone
     assert_eq!(plan_of(&s), None);

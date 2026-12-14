@@ -131,13 +131,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 0
             }
             GoalOp::NotifyGroup => {
-                let active_group = read_unit(a, |u| u.complex.mActiveGroup).flatten();
-                let at = [io.f[0], io.f[1], io.f[2]];
-                crate::units::group_host::ee_units_group_tell(
-                    p(active_group.map_or(0, crate::ids::GroupId::to_raw)).cast(),
-                    a as usize as *mut _,
-                    at,
-                );
+                crate::units::group_host::notify_group(a, [io.f[0], io.f[1], io.f[2]]);
                 0
             }
             GoalOp::Dereference => {

@@ -54,9 +54,8 @@ impl GoalHost for Log {
 }
 
 fn run(op: GoalAction, kind: u8, goal: u64, a: u64, b: u64, h: &mut Log, point: &mut [f32; 3]) -> (i64, String) {
-    let mut ints = [0i64; 8];
     let mut text = String::new();
-    let r = body(op, kind, goal, a, b, &mut ints, point, h, &mut |t: &str| text.push_str(t));
+    let r = body(op, kind, goal, a, b, point, h, &mut |t: &str| text.push_str(t));
     (r, text)
 }
 
@@ -100,8 +99,7 @@ fn the_attack_goal_through_the_dispatch() {
     let goal = 0x9101;
     let mut h = Log::default();
     let mut p = [0.0f32; 3];
-    let mut ints = [2i64, 0, 0, 0, 0, 0, 0, 0];
-    body(GoalAction::NewAttack, GOAL_ATTACK_UNIT, goal, 0, 0, &mut ints, &mut p, &mut h, &mut |_| {});
+    body(GoalAction::AttackNewEmpty, GOAL_ATTACK_UNIT, goal, 0, 0, &mut p, &mut h, &mut |_| {});
     let mut x = attack_of(goal);
     x.sidestep = 4;
     x.target = 0x77;
