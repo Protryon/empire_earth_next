@@ -8,12 +8,7 @@
 use std::ffi::c_void;
 
 use crate::units::player_save::{EeUnitsPlayerSaveIo, SaveFile};
-use crate::units::rts_player_save::{
-    ee_units_rts_player_load, ee_units_rts_player_save, EE_UNITS_RTS_PLAYER_SAVE_ADD_PENDING,
-    EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD, EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE, EE_UNITS_RTS_PLAYER_SAVE_LOAD_UNIT,
-    EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD, EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE, EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS,
-    EE_UNITS_RTS_PLAYER_SAVE_SHADE,
-};
+use crate::units::rts_player_save::{ee_units_rts_player_load, ee_units_rts_player_save};
 
 /// cbindgen:ignore
 mod game_calls {
@@ -122,60 +117,4 @@ pub(super) fn transfer(p: u64, file: SaveFile, section: Section, save: bool) -> 
         })
         .unwrap_or(0),
     }
-}
-/// The answer of `RTSPlayer::Load`'s or `Save`'s part `op` (rts_player_save.rs) of player `p` over `file`.
-///
-/// # Safety
-/// `p` is the live player being loaded or saved; `file` its saved game's open file.
-pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile) -> Option<i32> {
-    let f = file.file as *mut c_void;
-    if op == EE_UNITS_RTS_PLAYER_SAVE_ADD_PENDING {
-        crate::units::player_units::add_pending_units(p, true, false);
-        return Some(0);
-    }
-    // the units' save, a unit's load and the file's primitives outside the player's borrow (the units' save reads
-    // the units through the World)
-    match op {
-        EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS => return Some(crate::units::rts_player_save::save_units(p, file)),
-        EE_UNITS_RTS_PLAYER_SAVE_LOAD_UNIT => return Some(crate::units::player_save::player_unit(p, file, None)),
-        EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD
-        | EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE
-        | EE_UNITS_RTS_PLAYER_SAVE_SHADE
-        | EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD
-        | EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE => {}
-        _ => {
-            return Some(crate::units::save_prim::game::ee_units_save_primitive(
-                crate::units::player_save::SaveCtx::from_ptr(f),
-                op,
-                io,
-            ))
-        }
-    }
-    crate::units::player::with_player_mut(p, |pl| {
-        Some(match op {
-            EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD => {
-                let mut rgb = [pl.objects.mColor.red, pl.objects.mColor.green, pl.objects.mColor.blue];
-                let r = ee_data::value_codecs::color_load(&mut rgb, ee_base::fs::CppFile(f));
-                pl.objects.mColor.red = rgb[0];
-                pl.objects.mColor.green = rgb[1];
-                pl.objects.mColor.blue = rgb[2];
-                r
-            }
-            EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE => {
-                let rgb = [pl.objects.mColor.red, pl.objects.mColor.green, pl.objects.mColor.blue];
-                ee_data::value_codecs::color_save(&rgb, ee_base::fs::CppFile(f))
-            }
-            EE_UNITS_RTS_PLAYER_SAVE_SHADE => {
-                let c = pl.objects.mColor;
-                pl.objects.mShadeColor.red = c.red * 0.6;
-                pl.objects.mShadeColor.green = c.green * 0.6;
-                pl.objects.mShadeColor.blue = c.blue * 0.6;
-                0
-            }
-            EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD => pl.names.mName.load(&mut ee_base::fs::CppFile(f)),
-            EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE => pl.names.mName.save(&mut ee_base::fs::CppFile(f)),
-            _ => return None,
-        })
-    })
-    .flatten()
 }

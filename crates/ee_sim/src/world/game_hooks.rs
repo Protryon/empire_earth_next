@@ -19,7 +19,7 @@ pub struct SharedWorld {
     pub preload: super::preload::PreloadQueue,
     pub editor: super::ui_posts::EditorRegistration,
     pub log: Arc<super::game_log::GameLog>,
-    pub graphic_effects: super::graphic_effects::GraphicEffects,
+    pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
     pub graphics: crate::geom::graphic_store::GraphicLibrary,
     pub models: crate::geom::model_library::ModelReader,
     pub areas: Arc<AreaRecords>,

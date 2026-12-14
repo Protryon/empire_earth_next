@@ -79,7 +79,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS => {
             let g = unit_gate(p[0]).snapshot();
             let player = g_player(g.player as u32 as usize) as u64;
-            ucb_gate::clear_gate_highlights(&mut GameG::default(), player, g.wall_type as i32 as i64);
+            ucb_gate::clear_gate_highlights(&mut GameG, player, g.wall_type as i32 as i64);
         }
         EE_SCREENS_SEUN_OP_GATE_PLAYER => {
             let g = unit_gate(p[1]).snapshot();
@@ -133,7 +133,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => sys::preview_at(mouse()),
         EE_SCREENS_SEUNX_PREVIEW_GATE => sys::preview_gate_at(mouse(), &mut i[2]),
         EE_SCREENS_SEUNX_FIND_GATE_WALL => {
-            let Some(dir) = ucb_gate::find_gate_wall(&mut GameG::default(), [i[0], i[1]]).filter(|d| *d >= 0) else {
+            let Some(dir) = ucb_gate::find_gate_wall(&mut GameG, [i[0], i[1]]).filter(|d| *d >= 0) else {
                 return Some(0);
             };
             i[2] = dir as i32;

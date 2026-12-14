@@ -31,7 +31,16 @@ pub(crate) fn load_op(unit: u64, op: i32, index: u32, value: i64) -> Option<i64>
             game_hooks::after_load(
                 crate::world::game_hooks::LoadPhase::Restore,
                 Box::new(|| {
-                    restore_loaded_contacts(&mut crate::units::dop_repair::game::Game::default());
+                    // Detach before clearing peers: releases may re-enter the world.
+                    let saved = game_hooks::with_world_mut(|w| std::mem::take(&mut w.dop_contacts_loaded));
+                    use crate::units::cu_body::game::Game;
+                    restore_loaded_contacts(
+                        saved,
+                        game_hooks::world_unit,
+                        game_hooks::world_complex,
+                        |unit| crate::units::cu_world::clear_contacts(&mut Game::default(), unit),
+                        |unit, peer| crate::units::cu_cargo::add_contact(&mut Game::default(), unit, peer),
+                    );
                 }),
             );
             return Some(0);
@@ -65,57 +74,4 @@ pub(crate) fn register_live_state(unit: u64, state: crate::units::dop_load::EeUn
             crate::units::dop_load::game::apply(unit, id, &state);
         }),
     );
-}
-
-/// The first tick's statements on the lists being restored (`EE_UNITS_DOP_CONTACTS_*`; None: not one of them).
-pub(crate) fn restore_op(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
-    // Copy only the requested identifier. Calling unit operations while borrowing
-    // the world would re-enter it, and cloning all contacts per ID was quadratic.
-    enum Restore {
-        Answer(i64),
-        Validate(u64, u32),
-        Resolve(u32),
-        Clear(u64),
-        Add(u64),
-    }
-    let action = game_hooks::with_world_mut(|w| {
-        let index = b as usize;
-        Some(match op {
-            EE_UNITS_DOP_CONTACTS_TAKE => {
-                w.dop_contacts_taken = std::mem::take(&mut w.dop_contacts_loaded);
-                Restore::Answer(0)
-            }
-            EE_UNITS_DOP_CONTACTS_COUNT => Restore::Answer(w.dop_contacts_taken.len() as i64),
-            EE_UNITS_DOP_CONTACTS_VALID => {
-                let (unit, id, _) = &w.dop_contacts_taken[index];
-                Restore::Validate(*unit, *id)
-            }
-            EE_UNITS_DOP_CONTACTS_ID_COUNT => Restore::Answer(w.dop_contacts_taken[index].2.len() as i64),
-            EE_UNITS_DOP_CONTACTS_UNIT => Restore::Resolve(w.dop_contacts_taken[index].2[c as usize]),
-            EE_UNITS_DOP_CONTACTS_CLEAR => Restore::Clear(w.dop_contacts_taken[index].0),
-            EE_UNITS_DOP_CONTACTS_ADD => Restore::Add(w.dop_contacts_taken[index].0),
-            _ => return None,
-        })
-    })?;
-    Some(match action {
-        Restore::Answer(value) => value,
-        Restore::Validate(unit, id) => i64::from(game_hooks::world_unit(id) == unit),
-        Restore::Resolve(id) => game_hooks::world_complex(id) as i64,
-        Restore::Clear(unit) => {
-            crate::units::cu_body::game::run_body(
-                crate::units::cu_world::EE_UNITS_CU_DO_CLEAR_CONTACTS,
-                unit,
-                (0, 0, 0),
-            );
-            0
-        }
-        Restore::Add(unit) => {
-            crate::units::cu_body::game::run_body(
-                crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_CONTACT,
-                unit,
-                (a as i64, 0, 0),
-            );
-            0
-        }
-    })
 }

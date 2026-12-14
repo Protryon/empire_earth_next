@@ -30,11 +30,6 @@ pub const EE_UNITS_PLAYER_BODY_RTS_CHECKSUM: i32 = 203;
 pub const EE_UNITS_PLAYER_BODY_TECH_CHECKSUM: i32 = 204;
 /// `a->AddChecksum(UString("EEPlayer"), b)`
 pub const EE_UNITS_PLAYER_BODY_ADD_CHECKSUM: i32 = 205;
-/// town `a`'s `SetSerial(gContinentManager.NewSerial())`, `gContinentManager.AddArea(town a)`; the herds' two
-pub const EE_UNITS_PLAYER_BODY_TOWN_SERIAL: i32 = 209;
-pub const EE_UNITS_PLAYER_BODY_TOWN_ADD_AREA: i32 = 210;
-pub const EE_UNITS_PLAYER_BODY_HERD_SERIAL: i32 = 242;
-pub const EE_UNITS_PLAYER_BODY_HERD_ADD_AREA: i32 = 243;
 /// complex unit `a`'s `GetNumGoalQueues()`
 pub const EE_UNITS_PLAYER_BODY_GOAL_QUEUES: i32 = 211;
 /// complex unit `a`'s `ClearGoalQueue(b)`
@@ -74,9 +69,6 @@ pub const EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE: i32 = 234;
 pub const EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT: i32 = 235;
 pub const EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT: i32 = 236;
 // (237: the result line's chat entry, now `announce_result`)
-/// town `a`'s `GetHullPointCount()`, `GetHullPoint(b)` (packed as the closest point)
-pub const EE_UNITS_PLAYER_BODY_HULL_COUNT: i32 = 238;
-pub const EE_UNITS_PLAYER_BODY_HULL_POINT: i32 = 239;
 /// town `a`'s `mPatrolGroup = b`
 pub const EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL: i32 = 240;
 
@@ -102,8 +94,7 @@ pub const EE_UNITS_PLAYER_BODY_TECH_LOAD: i32 = 285;
 pub const EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE: i32 = 286;
 pub const EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED: i32 = 287;
 pub const EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA: i32 = 288;
-/// `delete` herd `a` (the areas' delete: `EEDeletePointers`)
-pub const EE_UNITS_PLAYER_BODY_HERD_DELETE: i32 = 292;
+
 /// complex unit `a`'s `Kill(b, 0, 0)`
 pub const EE_UNITS_PLAYER_BODY_KILL_KILLED: i32 = 299;
 /// Class upgrade slots and lookup by index.
@@ -116,6 +107,9 @@ const IDS_PLAYER_IS_VICTORIOUS: i64 = 31815;
 
 /// The C++ and the views these bodies read.
 pub trait RestHost {
+    fn register_area(&mut self, area: u64);
+    fn on_town_hull(&self, town: u64, point: (i32, i32)) -> bool;
+
     /// one operation of the player's body host on player `p`
     fn body(&mut self, op: i32, p: u64, a: u64, b: i64, c: i64) -> i64;
     /// the player's lists (player_lists.rs): one operation
@@ -252,13 +246,7 @@ pub fn register<H: RestHost + ?Sized>(h: &mut H, p: u64, kind: i64) {
         if area == 0 {
             continue;
         }
-        let (serial, add) = if kind == 0 {
-            (EE_UNITS_PLAYER_BODY_TOWN_SERIAL, EE_UNITS_PLAYER_BODY_TOWN_ADD_AREA)
-        } else {
-            (EE_UNITS_PLAYER_BODY_HERD_SERIAL, EE_UNITS_PLAYER_BODY_HERD_ADD_AREA)
-        };
-        h.body(serial, p, area, 0, 0);
-        h.body(add, p, area, 0, 0);
+        h.register_area(area);
     }
 }
 
@@ -459,16 +447,14 @@ pub fn adopt_town_patrol<H: RestHost + ?Sized>(h: &mut H, p: u64, town: u64) -> 
             continue;
         }
         for point in h.pg_points(group) {
-            let hulls = h.body(EE_UNITS_PLAYER_BODY_HULL_COUNT, p, town, 0, 0) as u32;
-            for v in 0..hulls {
-                let (hx, hy) = unpack(h.body(EE_UNITS_PLAYER_BODY_HULL_POINT, p, town, v as i64, 0));
-                if h.body(EE_UNITS_PLAYER_BODY_TILE_X, p, point, 0, 0) as i32 == hx
-                    && h.body(EE_UNITS_PLAYER_BODY_TILE_Y, p, point, 0, 0) as i32 == hy
-                {
-                    h.body(EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL, p, town, group as i64, 0);
-                    h.pg_reference(group);
-                    return true;
-                }
+            let tile = (
+                h.body(EE_UNITS_PLAYER_BODY_TILE_X, p, point, 0, 0) as i32,
+                h.body(EE_UNITS_PLAYER_BODY_TILE_Y, p, point, 0, 0) as i32,
+            );
+            if h.on_town_hull(town, tile) {
+                h.body(EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL, p, town, group as i64, 0);
+                h.pg_reference(group);
+                return true;
             }
         }
     }
@@ -800,6 +786,13 @@ pub mod game {
     }
 
     impl RestHost for Game {
+        fn register_area(&mut self, area: u64) {
+            crate::astar::cm_passes::register_player_area(area);
+        }
+        fn on_town_hull(&self, town: u64, point: (i32, i32)) -> bool {
+            crate::astar::objects::with_area(town, |area, _| area.hull_points().iter().any(|p| (p.x, p.y) == point))
+                .unwrap_or(false)
+        }
         fn body(&mut self, op: i32, p: u64, a: u64, b: i64, c: i64) -> i64 {
             crate::units::player_body::body_host(op, p, a, b, c)
         }

@@ -1,249 +1,12 @@
-//! The update and `ActionChanged` hosts' plain reads over the world views (the units' round 1, branch rust-units1):
-//! every `EE_UNITS_UPD_R_*` read that is one member of the unit, its class, its stats, the
-//! world or the physics is answered here, in place, at the moment the sequence asks; the C++ host
-//! (EEUnitUpdate.cpp `EEUpdateRead`) keeps only the reads that call a method or reach an object the views do not
-//! cover. [`ViewUpdateHost`] wraps the C++ table for both entry points (update.rs, actions.rs).
+//! World-backed class operations and atomic edits to unit fields.
 
 use crate::units::actions::*;
 use crate::units::rec::with_units_mut;
-use crate::units::update::*;
-use crate::world::view::{UnitView, WorldRead, WorldView};
+
+use crate::world::view::{UnitView, WorldView};
 
 /// `kUnitAINoHeading`: no initial contact heading
 const NO_HEADING: f32 = -10000.0;
-
-fn b(v: bool) -> i64 {
-    i64::from(v)
-}
-
-fn bits(v: f32) -> i64 {
-    i64::from(v.to_bits())
-}
-
-fn class_view<'t>(t: &'t WorldRead, class_handle: u64) -> Option<crate::world::view::ClassView<'t>> {
-    crate::units::rec::class_view(t, class_handle)
-}
-
-fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    crate::units::rec::with_read(f)
-}
-
-/// The plain read `code` of the complex unit `unit` (an `EEComplexUnit*`) whose class `class` (the host's
-/// `EEUnitClass*`, the one the C++ host read as `theClass`) runs the sequence; None for a read the C++ host answers
-/// (or one whose object the unit lacks: the C++ expression's own outcome).
-pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Option<i64> {
-    // These reads belong to the fallback host. Do not fetch a unit or class just to delegate.
-    if matches!(
-        code,
-        EE_UNITS_UPD_R_PHYSICS_MODEL
-            | EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE
-            | EE_UNITS_UPD_R_IS_PRIEST
-            | EE_UNITS_UPD_R_WORK_TIME_FACTOR
-            | EE_UNITS_UPD_R_MINE
-            | EE_UNITS_UPD_R_MINE_RESOURCE_TYPE
-    ) {
-        return None;
-    }
-    // Resolve the unit's own class with it. The host class can differ.
-    // Only fetch a goal for the read that needs it, in the same world.
-    let (u, class, linked_read) = crate::units::rec::with_unit_view(t, unit, |w, u| {
-        if !u.is_complex() {
-            return None;
-        }
-        let class = u.class_in(w)?;
-        let world = || WorldView::from_world(w);
-        let cx = u.complex_fields();
-        let read = match code {
-            EE_UNITS_UPD_R_CINEMATIC => Some(b(world()?.in_cinematic())),
-            EE_UNITS_UPD_R_TICK_MS => Some(world()?.tick_ms()),
-            EE_UNITS_UPD_R_GAME_TIME => Some(world()?.game_time()),
-            EE_UNITS_UPD_R_OWNER => Some(i64::from(u.player_in(w)?.id())),
-            EE_UNITS_UPD_R_FIRST_PART => Some(b(w.units().handle_of_opt(cx.mPreviousPart) == 0)),
-            EE_UNITS_UPD_R_HAS_NEXT_PART => Some(b(w.units().handle_of_opt(cx.mNextPart) != 0)),
-            EE_UNITS_UPD_R_GOAL_KIND => Some(u.goal_in(w).map_or(-1, |g| i64::from(g.0))),
-            _ => None,
-        };
-        Some((u, class, read))
-    })??;
-    if let Some(value) = linked_read {
-        return Some(value);
-    }
-    let host_class = class_view(t, class_handle);
-    let hf = || host_class.map(|h| &h.unit_class().fields);
-    let c = u.complex_fields();
-    let stats = || u.stats().map(|s| &s.upgrade().fields);
-    Some(match code {
-        EE_UNITS_UPD_R_MEDIC => b(hf()?.mIsMedic),
-        // units round 22 (was the C++ host's): `EEHerd::IsAnimalOnMap(theUnit)` (cp herd_world.rs)
-        #[cfg(not(test))]
-        EE_UNITS_UPD_R_ANIMAL_ON_MAP => b(crate::cp::herd_world::game::ee_cp_is_animal_on_map(unit)),
-        // theUnit->GetPosition(): the complex unit's location's z
-        EE_UNITS_UPD_R_POSITION_Z => bits(crate::units::unit_geom::position(&u)[2]),
-        EE_UNITS_UPD_R_REGENERATES => match stats() {
-            Some(s) => b(s.mRegeneration > 0),
-            None => 0,
-        },
-        EE_UNITS_UPD_R_HERD => b(u.herd_handle() != 0),
-        EE_UNITS_UPD_R_TILE_X => u.tile_xy().0,
-        EE_UNITS_UPD_R_COMMAND => i64::from(u.command_type()),
-        EE_UNITS_UPD_R_UNIT_TYPE => class.unit_type() as i64,
-        EE_UNITS_UPD_R_HIT_POINTS => u.hit_points(),
-        EE_UNITS_UPD_R_FAMILY => class.family() as i64,
-        EE_UNITS_UPD_R_BUILT => b(u.is_built()),
-        EE_UNITS_UPD_R_FLIGHT_TIME => c.mFlightTime as i64,
-        EE_UNITS_UPD_R_CONVERSION_START => c.mConversionStartTime as i64,
-        EE_UNITS_UPD_R_PHYSICS_ORDER => c.mCurrentPhysicsOrder as i64,
-        EE_UNITS_UPD_R_PHYSICS_ACTION => c.mCurrentPhysicsAction as i64,
-        EE_UNITS_UPD_R_CLASS_UNARMED => b(hf()?.mAttack == 0),
-        EE_UNITS_UPD_R_STATS_POWER => stats()?.mPower as i64,
-        EE_UNITS_UPD_R_GRAZE_TIME => c.mGrazeTime as i64,
-        EE_UNITS_UPD_R_GATHER_TIME_2 => stats()?.mGatherTimes[2] as i64,
-        EE_UNITS_UPD_R_GATHER_TIME_6 => stats()?.mGatherTimes[6] as i64,
-        EE_UNITS_UPD_R_WORK_TIMER => c.mWorkTimer as i64,
-        EE_UNITS_UPD_R_OPEN_FRACTION => bits(c.mOpenFraction),
-        _ => return None,
-    })
-}
-
-/// The C++ update host with its plain reads answered by [`view_read`] (`unit`: the host's unit; the class is the
-/// table's).
-pub struct ViewUpdateHost<'h> {
-    pub host: &'h EeUnitsUpdateHost<'h>,
-    pub unit: u64,
-    #[cfg(not(test))]
-    pub(crate) queries: crate::units::unit_queries::UnitQueries,
-}
-
-#[cfg(not(test))]
-impl std::ops::Deref for ViewUpdateHost<'_> {
-    type Target = crate::units::unit_queries::UnitQueries;
-    fn deref(&self) -> &Self::Target {
-        &self.queries
-    }
-}
-
-impl UpdateHost for ViewUpdateHost<'_> {
-    fn read(&mut self, code: i32) -> i64 {
-        if let Some(v) = with_read(|t| view_read(t, self.unit, self.host.class, code)) {
-            return v;
-        }
-        #[cfg(not(test))]
-        if let Some(v) = crate::units::cu_view::upd_read_view((self.unit, self.host.class), code) {
-            return v;
-        }
-        let c = self.host.ctx.get();
-        (self.host.read)(&c, code)
-    }
-    fn act(&mut self, code: i32, a: i64, b: i64) -> i64 {
-        #[cfg(not(test))]
-        match code {
-            // the unit's path (the paths lane's round 1: waypoints.rs), noted first as the C++ act host noted them
-            EE_UNITS_ACT_CANCEL_PATHS | EE_UNITS_ACT_FLY_CHECK_PATH | EE_UNITS_ACT_UNIT_NEXT_WAYPOINT => {
-                crate::units::notes::host_op(code, ActionNote::ReleaseHealEffect as i32, a, b);
-                path_act(self.unit, code);
-                return 0;
-            }
-            // the unit's herd's AttackBack(unit, true) / HandleUnitHit(unit) (ee_cp herd_game.rs; player/tech round 11)
-            EE_UNITS_ACT_HERD_ATTACK_BACK | EE_UNITS_ACT_HERD_UNIT_HIT => {
-                crate::units::notes::host_op(code, ActionNote::ReleaseHealEffect as i32, a, b);
-                // SAFETY: the update's live complex unit, in a herd (actions.rs `base`)
-                crate::cp::herd_game::unit_herd_act(self.unit, code == EE_UNITS_ACT_HERD_ATTACK_BACK);
-                return 0;
-            }
-            _ => {}
-        }
-        if with_read(|t| view_act(t, self.unit, self.host.class, code, a, b)) {
-            return 0;
-        }
-        // the C++ host's note of every operation (TEST ONLY: USST kinds 12, 13), then its compound cases split into
-        // their statements (upd_split.rs), which are not noted
-        crate::units::notes::host_op(code, ActionNote::ReleaseHealEffect as i32, a, b);
-        if let Some(r) = crate::units::upd_split::split(&mut RawUpdateHost(self.host), code, a) {
-            return r;
-        }
-        crate::units::upd_split::UpdSplitHost::act(&mut RawUpdateHost(self.host), code, a, b)
-    }
-}
-
-/// The C++ update host's operations as they are (upd_split.rs's statements).
-struct RawUpdateHost<'h>(&'h EeUnitsUpdateHost<'h>);
-
-impl crate::units::upd_split::UpdSplitHost for RawUpdateHost<'_> {
-    fn act(&mut self, code: i32, a: i64, b: i64) -> i64 {
-        let mut c = self.0.ctx.get();
-        // the record reads and stores and the one-call members first (cu_view.rs)
-        #[cfg(not(test))]
-        if let Some(v) = crate::units::cu_view::upd_act_view(&mut c, code, a, b) {
-            self.0.ctx.set(c);
-            return v;
-        }
-        let r = (self.0.act)(&mut c, code, a, b);
-        self.0.ctx.set(c);
-        r
-    }
-
-    #[cfg(not(test))]
-    fn location_matrix(&mut self) -> [f32; 16] {
-        let unit = self.0.ctx.get().mUnit as u64;
-        let m = crate::units::rec::with_unit(unit, |u| u.physical_model.location.m).unwrap_or_default();
-        [
-            m[0][0], m[0][1], m[0][2], m[0][3], m[1][0], m[1][1], m[1][2], m[1][3], m[2][0], m[2][1], m[2][2], m[2][3],
-            m[3][0], m[3][1], m[3][2], m[3][3],
-        ]
-    }
-
-    #[cfg(not(test))]
-    fn location(&mut self) -> [f32; 3] {
-        let unit = self.0.ctx.get().mUnit as u64;
-        crate::units::rec::with_unit(unit, |u| {
-            let m = &u.physical_model.location.m;
-            [m[0][3], m[1][3], m[2][3]]
-        })
-        .unwrap_or([0.0; 3])
-    }
-
-    #[cfg(not(test))]
-    fn set_contact_location(&mut self, point: [f32; 3]) {
-        let unit = self.0.ctx.get().mUnit as u64;
-        crate::units::rec::with_unit_mut(unit, |x| {
-            let cur = &mut x.complex.mInitialContactLocation;
-            if !(cur.x == point[0] && cur.y == point[1] && cur.z == point[2]) {
-                (cur.x, cur.y, cur.z) = (point[0], point[1], point[2]);
-            }
-        });
-    }
-
-    #[cfg(not(test))]
-    fn contact_location(&mut self) -> [f32; 3] {
-        let unit = self.0.ctx.get().mUnit as u64;
-        let cur = crate::units::rec::with_unit(unit, |x| x.complex.mInitialContactLocation).unwrap_or_default();
-        [cur.x, cur.y, cur.z]
-    }
-
-    #[cfg(not(test))]
-    fn store_contact_location(&mut self, point: [f32; 3]) {
-        let unit = self.0.ctx.get().mUnit as u64;
-        crate::units::rec::with_unit_mut(unit, |x| {
-            x.complex.mInitialContactLocation =
-                ee_base::math::types::Ge3DPoint { x: point[0], y: point[1], z: point[2] };
-        });
-    }
-}
-
-/// The update host's path statements (waypoints.rs): `CancelPaths(unit, true)`, the landing aircraft's path check,
-/// `NextWaypoint()`.
-#[cfg(not(test))]
-fn path_act(unit: u64, code: i32) {
-    use crate::units::waypoints;
-    // SAFETY: the update's live complex unit
-    match code {
-        EE_UNITS_ACT_CANCEL_PATHS => waypoints::cancel_paths(unit),
-        EE_UNITS_ACT_FLY_CHECK_PATH => waypoints::fly_check_path(unit),
-        _ => {
-            waypoints::next_safe(unit);
-        }
-    }
-}
 
 fn halt_unit(unit: &mut crate::world::unit::Unit, bc: f32, action: Option<u32>) {
     let cx = &mut unit.complex;
@@ -319,28 +82,6 @@ impl UnitStore {
         }
     }
 
-    fn decode(code: i32, value: i64) -> Option<Self> {
-        Some(match code {
-            EE_UNITS_ACT_SET_PHYSICS_ORDER => Self::PhysicsOrder(value as u32),
-            EE_UNITS_ACT_SET_WORK_TIMER => Self::WorkTimer(value as i32),
-            EE_UNITS_ACT_SET_PHYSICS_ACTION => Self::PhysicsAction(value as u32),
-            EE_UNITS_ACT_SET_TARGET_SEARCH_TIMER => Self::SearchTimer(value as i32),
-            EE_UNITS_ACT_SET_NEXT_TRIGGER_TIME => Self::NextTrigger(value as i32 as u32),
-            EE_UNITS_ACT_PAUSE_ANIMATION => Self::Pause,
-            EE_UNITS_ACT_CLEAR_HEADING => Self::ClearHeading,
-            EE_UNITS_ACT_SET_ROTTING => Self::Rotting(value as i32),
-            EE_UNITS_ACT_CLEAR_ARRIVED => Self::ClearArrived,
-            EE_UNITS_ACT_SET_RESOURCE_AMOUNT => Self::ResourceAmount(value as i32),
-            EE_UNITS_ACT_SET_PRODUCTION_TIME => Self::ProductionTime(value as i32),
-            EE_UNITS_ACT_CLEAR_SHIFT_QUEUED => Self::ClearShiftQueued,
-            EE_UNITS_ACT_SET_EXITING_UNIT => Self::ExitingUnit(value as i32),
-            EE_UNITS_ACT_CLEAR_F220 => Self::ClearF220,
-            EE_UNITS_ACT_SET_COMMANDABLE => Self::Commandable(value != 0),
-            EE_UNITS_ACT_MAKE_COMMANDABLE => Self::Commandable(true),
-            _ => return None,
-        })
-    }
-
     fn apply_in(self, world: &mut crate::World, unit: u64, note: Option<(i32, i64, i64)>) -> bool {
         let Some(id) = world.units().id_of_handle(unit) else { return false };
         if world.units().get(id).is_none_or(|u| u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
@@ -402,7 +143,7 @@ impl UnitStore {
 
 /// Operations that read the dispatching class or live stats resolve their
 /// arguments under the same borrow as the store.
-enum PendingStore {
+pub(super) enum PendingStore {
     Ready(UnitStore),
     HealDelay,
     Ammunition,
@@ -412,7 +153,8 @@ enum PendingStore {
 }
 
 impl PendingStore {
-    fn commit(self, unit: u64, class_handle: u64, note: Option<(i32, i64, i64)>) -> bool {
+    #[cfg(not(test))]
+    pub(super) fn commit(self, unit: u64, class_handle: u64, note: Option<(i32, i64, i64)>) -> bool {
         crate::world::game_hooks::with_world_mut(|world| {
             self.resolve(world, unit, class_handle).is_some_and(|edit| edit.apply_in(world, unit, note))
         })
@@ -440,42 +182,6 @@ impl PendingStore {
     }
 }
 
-/// The operations of the update and `ActionChanged` hosts that are a store of the unit's records or one effect (the
-/// units' behaviour lane, round 2; they were EEUnitUpdate.cpp `EEUpdateAct`'s cases): done here with the host's note
-/// (USST kinds 12 and 13, noted first as the C++ host did); false for an operation the C++ host does. Each store is
-/// the inline setter's member store (an integer setter's "when it differs" test changes nothing observable; a
-/// float's keeps a -0.0, so it is kept).
-pub fn view_act(t: &WorldRead, unit: u64, class_handle: u64, code: i32, a: i64, b: i64) -> bool {
-    if code == EE_UNITS_ACT_DEATH_EFFECT {
-        use crate::world::effects::{effects, EffectPlace, EffectRequest};
-        let Some(u) = crate::units::rec::unit_view(t, unit) else { return false };
-        if !u.is_complex() {
-            return false;
-        }
-        let Some(class) = class_view(t, class_handle) else { return false };
-        let graphic_effect = class.effect_handle(1);
-        crate::units::notes::host_op(code, ActionNote::ReleaseHealEffect as i32, a, b);
-        effects().create(&EffectRequest {
-            graphic_effect,
-            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
-        });
-        return true;
-    }
-    let pending = match code {
-        EE_UNITS_ACT_RESET_HEAL_SEARCH => PendingStore::HealDelay,
-        EE_UNITS_ACT_SET_CONVERSION_START => PendingStore::ConversionStart,
-        EE_UNITS_ACT_SET_FLIGHT_TIME_STATS => PendingStore::FlightTime,
-        EE_UNITS_ACT_SET_AMMUNITION => PendingStore::Ammunition,
-        EE_UNITS_ACT_STOP => PendingStore::Halt,
-        _ => {
-            let Some(edit) = UnitStore::decode(code, a) else { return false };
-            PendingStore::Ready(edit)
-        }
-    };
-    let note = crate::units::notes::noting().then_some((code, a, b));
-    pending.commit(unit, class_handle, note)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,18 +202,18 @@ mod tests {
         world.unit_diagnostics.notes.action_begin(47);
         for (edit, code, a, b) in [
             (UnitStore::LastHitPoints, 20, 0, 1),
-            (UnitStore::WorkTimer(-3), EE_UNITS_ACT_SET_WORK_TIMER, -3, 0),
+            (UnitStore::WorkTimer(-3), ActionNote::SetWorkTimer as i32, -3, 0),
             (UnitStore::WorkTimer(77), 59, 77, 8),
-            (UnitStore::ClearF220, EE_UNITS_ACT_CLEAR_F220, 5, -1),
+            (UnitStore::ClearF220, ActionNote::ClearF220 as i32, 5, -1),
         ] {
             let note = Some((code, a, b));
             assert!(!edit.apply_in(&mut world, plain, note));
             assert!(edit.apply_in(&mut world, handle, note));
         }
         expected.update(20, 0, 1);
-        expected.action(EE_UNITS_ACT_SET_WORK_TIMER, -3, 0);
+        expected.action(ActionNote::SetWorkTimer as i32, -3, 0);
         expected.update(59, 77, 8);
-        expected.action(EE_UNITS_ACT_CLEAR_F220, 5, -1);
+        expected.action(ActionNote::ClearF220 as i32, 5, -1);
         let target = &world.units().get(id).unwrap().complex;
         assert_eq!(target.mLastHitPoints, 37);
         assert_eq!(target.mWorkTimer, 77);
@@ -555,16 +261,13 @@ mod tests {
     }
 
     #[test]
-    fn no_unit_reads_nothing() {
-        with_read(|t| {
-            assert_eq!(view_read(t, 0, 0, EE_UNITS_UPD_R_HIT_POINTS), None);
-        });
-    }
-
-    #[test]
-    fn bits_and_flags() {
-        assert_eq!(bits(1.0), 0x3f80_0000);
-        assert_eq!(b(true), 1);
-        assert_eq!(b(false), 0);
+    fn graze_time_preserves_unsigned_time_and_ignores_missing_units() {
+        let mut world = crate::World::new();
+        assert!(!UnitStore::GrazeTime(100).apply_in(&mut world, 0, None));
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (id, handle) = world.units_mut().insert(unit, true);
+        assert!(UnitStore::GrazeTime(u32::MAX).apply_in(&mut world, handle, None));
+        assert_eq!(world.units().get(id).unwrap().complex.mGrazeTime, u32::MAX);
     }
 }

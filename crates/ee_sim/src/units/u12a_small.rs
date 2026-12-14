@@ -6,10 +6,9 @@
 //! records or its location: `ClearGarrison`, `ClearCollisionState`, the squared distances.
 
 use crate::combat::cg_query::CaptureScope;
-use crate::units::cu_body::{
-    CuHost, EE_UNITS_CU_CLEAR_HOLDER_FIELD, EE_UNITS_CU_DEREFERENCE, EE_UNITS_CU_HOLDER, EE_UNITS_CU_OWNER,
-};
+use crate::units::cu_body::{CuHost, EE_UNITS_CU_DEREFERENCE};
 use crate::units::cu_cargo::EE_UNITS_CU_REFERENCE;
+use crate::units::cu_records::{Change, Link, Query};
 use crate::units::cu_small::{EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_RESET_COMPLEX, EE_UNITS_CU_S_RESET_UNIT};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
@@ -28,14 +27,11 @@ pub const EE_UNITS_CU_T_PM_SET_MODEL: i32 = 12004;
 pub const EE_UNITS_CU_T_PM_SET_TILE_SCALE: i32 = 12005;
 /// `Init(class, transformation, player, goal queue count)`: `a` the four words
 pub const EE_UNITS_CU_T_INIT: i32 = 12007;
-/// `mWeaponTagPoint`
-pub const EE_UNITS_CU_T_WEAPON_TAG: i32 = 12013;
+
 /// `EECombatIsInReach(this, (EEUnit*)a)`
 pub const EE_UNITS_CU_T_IN_REACH: i32 = 12014;
 /// `EECombatCaptureHostRead(EE_COMBAT_HR_IN_REACH, this, a, b != 0, c, mWeaponTagPoint)` (TEST ONLY: CBQR)
 pub const EE_UNITS_CU_T_CAPTURE_IN_REACH: i32 = 12015;
-/// `mOwner = (EEComplexUnit*)a`
-pub const EE_UNITS_CU_T_SET_OWNER_FIELD: i32 = 12018;
 
 fn q<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
     h.cu(op, unit, a, b, c, &mut [0.0; 4])
@@ -94,7 +90,7 @@ pub fn create_init<H: CuHost + ?Sized>(h: &mut H, heap: bool, args: u64) -> u64 
 /// `IsInReach(target)`: the combat reach inside a host-read scope; the outermost read is recorded with the weapon
 /// tag point before and after.
 pub(crate) fn is_in_reach<H: CuHost + ?Sized>(scope: CaptureScope, h: &mut H, unit: u64, target: u64) -> bool {
-    let tag_before = q(h, EE_UNITS_CU_T_WEAPON_TAG, unit, 0, 0, 0);
+    let tag_before = h.read_record(unit, Query::WeaponTag);
     let reach = q(h, EE_UNITS_CU_T_IN_REACH, unit, target, 0, 0) != 0;
     if !scope.query {
         q(h, EE_UNITS_CU_T_CAPTURE_IN_REACH, unit, target, i64::from(reach), tag_before);
@@ -104,23 +100,23 @@ pub(crate) fn is_in_reach<H: CuHost + ?Sized>(scope: CaptureScope, h: &mut H, un
 
 /// `SetOwner(owner)`: a different owner replaces the old one (dereferenced) and is referenced.
 pub fn set_owner<H: CuHost + ?Sized>(h: &mut H, unit: u64, owner: u64) {
-    let old = q(h, EE_UNITS_CU_OWNER, unit, 0, 0, 0) as u64;
+    let old = h.read_record(unit, Query::Owner) as u64;
     if old != owner {
         if old != 0 {
             q(h, EE_UNITS_CU_DEREFERENCE, unit, old, 0, 0);
         }
-        q(h, EE_UNITS_CU_T_SET_OWNER_FIELD, unit, owner, 0, 0);
+        h.write_record(unit, Change::Link(Link::Owner, owner));
         q(h, EE_UNITS_CU_REFERENCE, unit, owner, 0, 0);
     }
 }
 
 /// `ClearHolder()`: the holder dereferenced and forgotten.
 pub fn clear_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let holder = q(h, EE_UNITS_CU_HOLDER, unit, 0, 0, 0) as u64;
+    let holder = h.read_record(unit, Query::Holder) as u64;
     if holder != 0 {
         q(h, EE_UNITS_CU_DEREFERENCE, unit, holder, 0, 0);
     }
-    q(h, EE_UNITS_CU_CLEAR_HOLDER_FIELD, unit, 0, 0, 0);
+    h.write_record(unit, Change::Link(Link::Holder, 0));
 }
 
 /// `HasEffect(kind)`: whether an area effect of a kind acts on the unit (`GetEffect` into a dummy).
@@ -282,13 +278,15 @@ pub mod game {
 
 #[cfg(test)]
 mod tests {
+    use crate::units::cu_records::{Link, Query, Trace};
+
     use super::*;
 
     #[derive(Default)]
     struct Rec {
         templates: Vec<usize>,
-        log: Vec<(i32, u64, u64, i64, i64, [f32; 3])>,
-        answers: Vec<(i32, i64)>,
+        log: Vec<(Trace, u64, u64, i64, i64, [f32; 3])>,
+        answers: Vec<(Trace, i64)>,
     }
 
     impl CuHost for Rec {
@@ -303,13 +301,13 @@ mod tests {
             (5, None)
         }
 
-        fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
+        fn record(&mut self, op: Trace, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
             self.log.push((op, unit, a, b, c, [f[0], f[1], f[2]]));
             self.answers.iter().find(|e| e.0 == op).map_or(0, |e| e.1)
         }
     }
 
-    fn ops(r: &Rec) -> Vec<i32> {
+    fn ops(r: &Rec) -> Vec<Trace> {
         r.log.iter().map(|e| e.0).collect()
     }
 
@@ -320,8 +318,8 @@ mod tests {
         assert_eq!(
             r.log,
             [
-                (EE_UNITS_CU_T_MOVE_TO_LOCATION, 1, 0, 1, 0, [2.5, 3.5, 0.0]),
-                (EE_UNITS_CU_T_PM_SET_XY, 1, 0, 0, 0, [2.5, 3.5, 0.0])
+                (Trace::Other(EE_UNITS_CU_T_MOVE_TO_LOCATION), 1, 0, 1, 0, [2.5, 3.5, 0.0]),
+                (Trace::Other(EE_UNITS_CU_T_PM_SET_XY), 1, 0, 0, 0, [2.5, 3.5, 0.0])
             ]
         );
         let mut r = Rec::default();
@@ -329,8 +327,8 @@ mod tests {
         assert_eq!(
             r.log,
             [
-                (EE_UNITS_CU_T_MOVE_TO_LOCATION, 1, 0, 0, 0, [4.0, 5.0, 0.0]),
-                (EE_UNITS_CU_T_PM_SET_XYZ, 1, 0, 0, 0, [4.0, 5.0, 6.0])
+                (Trace::Other(EE_UNITS_CU_T_MOVE_TO_LOCATION), 1, 0, 0, 0, [4.0, 5.0, 0.0]),
+                (Trace::Other(EE_UNITS_CU_T_PM_SET_XYZ), 1, 0, 0, 0, [4.0, 5.0, 6.0])
             ]
         );
         let mut r = Rec::default();
@@ -338,13 +336,13 @@ mod tests {
         assert_eq!(
             r.log,
             [
-                (EE_UNITS_CU_T_MOVE_TO_LOCATION, 1, 0, 1, 0, [7.0, 8.0, 0.0]),
-                (EE_UNITS_CU_T_PM_SET_LOCATION, 1, 0x70, 0, 0, [0.0; 3])
+                (Trace::Other(EE_UNITS_CU_T_MOVE_TO_LOCATION), 1, 0, 1, 0, [7.0, 8.0, 0.0]),
+                (Trace::Other(EE_UNITS_CU_T_PM_SET_LOCATION), 1, 0x70, 0, 0, [0.0; 3])
             ]
         );
         let mut r = Rec::default();
         set_scaled_model(&mut r, 1, 0x80);
-        assert_eq!(ops(&r), [EE_UNITS_CU_T_PM_SET_MODEL, EE_UNITS_CU_T_PM_SET_TILE_SCALE]);
+        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_T_PM_SET_MODEL), Trace::Other(EE_UNITS_CU_T_PM_SET_TILE_SCALE)]);
         assert_eq!(r.log[0].2, 0x80);
     }
 
@@ -352,11 +350,18 @@ mod tests {
     fn the_pool_bodies_in_the_originals_order() {
         let mut r = Rec::default();
         let heap = create(&mut r, true);
-        assert_eq!(ops(&r), [EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_RESET_UNIT, EE_UNITS_CU_S_RESET_COMPLEX]);
+        assert_eq!(
+            ops(&r),
+            [
+                Trace::Other(EE_UNITS_CU_S_RESET),
+                Trace::Other(EE_UNITS_CU_S_RESET_UNIT),
+                Trace::Other(EE_UNITS_CU_S_RESET_COMPLEX)
+            ]
+        );
         assert!(r.log.iter().all(|e| e.1 == heap));
         let mut r = Rec::default();
         let pool = create_init(&mut r, false, 0x90);
-        assert_eq!(r.log[0], (EE_UNITS_CU_T_INIT, pool, 0x90, 0, 0, [0.0; 3]));
+        assert_eq!(r.log[0], (Trace::Other(EE_UNITS_CU_T_INIT), pool, 0x90, 0, 0, [0.0; 3]));
         crate::units::rec::with_units_mut(|arena| {
             for (handle, pooled) in [(heap, false), (pool, true)] {
                 let entry = arena.remove_by_handle(handle).unwrap();
@@ -374,42 +379,54 @@ mod tests {
 
     #[test]
     fn the_reach_is_recorded_only_by_the_outermost_read() {
-        let mut r =
-            Rec { answers: vec![(EE_UNITS_CU_T_WEAPON_TAG, 3), (EE_UNITS_CU_T_IN_REACH, 1)], ..Default::default() };
+        let mut r = Rec {
+            answers: vec![(Trace::Read(Query::WeaponTag), 3), (Trace::Other(EE_UNITS_CU_T_IN_REACH), 1)],
+            ..Default::default()
+        };
         assert!(is_in_reach(CaptureScope::default(), &mut r, 1, 9));
-        assert_eq!(ops(&r), [EE_UNITS_CU_T_WEAPON_TAG, EE_UNITS_CU_T_IN_REACH, EE_UNITS_CU_T_CAPTURE_IN_REACH,]);
-        assert_eq!(r.log[2], (EE_UNITS_CU_T_CAPTURE_IN_REACH, 1, 9, 1, 3, [0.0; 3]));
+        assert_eq!(
+            ops(&r),
+            [
+                Trace::Read(Query::WeaponTag),
+                Trace::Other(EE_UNITS_CU_T_IN_REACH),
+                Trace::Other(EE_UNITS_CU_T_CAPTURE_IN_REACH),
+            ]
+        );
+        assert_eq!(r.log[2], (Trace::Other(EE_UNITS_CU_T_CAPTURE_IN_REACH), 1, 9, 1, 3, [0.0; 3]));
         let mut r = Rec::default();
         assert!(!is_in_reach(CaptureScope::default().in_query(), &mut r, 1, 9));
-        assert_eq!(ops(&r), [EE_UNITS_CU_T_WEAPON_TAG, EE_UNITS_CU_T_IN_REACH]);
+        assert_eq!(ops(&r), [Trace::Read(Query::WeaponTag), Trace::Other(EE_UNITS_CU_T_IN_REACH)]);
     }
 
     #[test]
     fn the_owner_and_the_holder_are_released_before_they_change() {
-        let mut r = Rec { answers: vec![(EE_UNITS_CU_OWNER, 0x30)], ..Default::default() };
+        let mut r = Rec { answers: vec![(Trace::Read(Query::Owner), 0x30)], ..Default::default() };
         set_owner(&mut r, 1, 0x40);
         assert_eq!(
             r.log.iter().map(|e| (e.0, e.2)).collect::<Vec<_>>(),
             [
-                (EE_UNITS_CU_OWNER, 0),
-                (EE_UNITS_CU_DEREFERENCE, 0x30),
-                (EE_UNITS_CU_T_SET_OWNER_FIELD, 0x40),
-                (EE_UNITS_CU_REFERENCE, 0x40)
+                (Trace::Read(Query::Owner), 0),
+                (Trace::Other(EE_UNITS_CU_DEREFERENCE), 0x30),
+                (Trace::Link(Link::Owner), 0x40),
+                (Trace::Other(EE_UNITS_CU_REFERENCE), 0x40)
             ]
         );
-        let mut r = Rec { answers: vec![(EE_UNITS_CU_OWNER, 0x40)], ..Default::default() };
+        let mut r = Rec { answers: vec![(Trace::Read(Query::Owner), 0x40)], ..Default::default() };
         set_owner(&mut r, 1, 0x40);
-        assert_eq!(ops(&r), [EE_UNITS_CU_OWNER]);
+        assert_eq!(ops(&r), [Trace::Read(Query::Owner)]);
         let mut r = Rec::default();
         set_owner(&mut r, 1, 0x40);
-        assert_eq!(ops(&r), [EE_UNITS_CU_OWNER, EE_UNITS_CU_T_SET_OWNER_FIELD, EE_UNITS_CU_REFERENCE]);
-        let mut r = Rec { answers: vec![(EE_UNITS_CU_HOLDER, 0x50)], ..Default::default() };
+        assert_eq!(ops(&r), [Trace::Read(Query::Owner), Trace::Link(Link::Owner), Trace::Other(EE_UNITS_CU_REFERENCE)]);
+        let mut r = Rec { answers: vec![(Trace::Read(Query::Holder), 0x50)], ..Default::default() };
         clear_holder(&mut r, 1);
-        assert_eq!(ops(&r), [EE_UNITS_CU_HOLDER, EE_UNITS_CU_DEREFERENCE, EE_UNITS_CU_CLEAR_HOLDER_FIELD]);
+        assert_eq!(
+            ops(&r),
+            [Trace::Read(Query::Holder), Trace::Other(EE_UNITS_CU_DEREFERENCE), Trace::Link(Link::Holder)]
+        );
         assert_eq!(r.log[1].2, 0x50);
         let mut r = Rec::default();
         clear_holder(&mut r, 1);
-        assert_eq!(ops(&r), [EE_UNITS_CU_HOLDER, EE_UNITS_CU_CLEAR_HOLDER_FIELD]);
+        assert_eq!(ops(&r), [Trace::Read(Query::Holder), Trace::Link(Link::Holder)]);
         let mut r = Rec::default();
         assert!(has_effect(&mut r, 1, 5) && !has_effect(&mut r, 1, 6));
         assert_eq!(r.templates, [1, 1, 2]);
