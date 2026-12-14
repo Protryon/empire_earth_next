@@ -322,7 +322,6 @@ pub(in crate::units) fn cu_fwd(
                 pk::unit_completed(b as u64, a);
                 0
             }
-
             // the player's objects record
             EE_UNITS_CU_SET_OFF_MAP_REASON => {
                 let _ = crate::units::player_lists::with_player_lists_mut(owner(a), |l| {
@@ -634,29 +633,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     }
     fn can_afford(&mut self, unit: u64, node: u64) -> bool {
         let (player, kind) = owner_and_type(unit);
-        let v = crate::units::player::refs_of(player).map_or(0, |refs| {
-            crate::units::player_econ::ee_units_player_virtual(
-                &refs,
-                crate::units::player::EE_UNITS_PLAYER_CAN_AFFORD,
-                p(node),
-                i64::from(kind),
-                1,
-                false,
-            )
-        });
-        v != 0
+        crate::units::player::refs_of(player).is_some_and(|r| r.can_afford(node, kind, 1))
     }
     fn hero_count(&mut self, unit: u64) -> i64 {
-        crate::units::player::refs_of(owner(unit)).map_or(0, |refs| {
-            crate::units::player_econ::ee_units_player_virtual(
-                &refs,
-                crate::units::player::EE_UNITS_PLAYER_HERO_COUNT,
-                null_mut(),
-                1,
-                1,
-                false,
-            )
-        }) as i32 as i64
+        crate::units::player::refs_of(owner(unit)).map_or(0, |r| i64::from(r.hero_count(true, true)))
     }
     fn part_owner(&mut self, _unit: u64, part: u64) -> i64 {
         owner(part) as i64

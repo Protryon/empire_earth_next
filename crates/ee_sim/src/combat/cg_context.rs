@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::cell::RefCell;
-use std::ffi::c_void;
 
 use crate::combat::cg_query::QueryContext;
 use crate::combat::cg_world::*;
@@ -17,10 +16,6 @@ use crate::combat::reads::*;
 use crate::combat::world::*;
 use crate::combat::world_views::{read_unit, read_world};
 use crate::world::view::{ClassView, TileView, UnitView};
-
-fn p(h: u64) -> *mut c_void {
-    core::ptr::with_exposed_provenance_mut(h as usize)
-}
 
 /// `object` read through the world views (a live unit the query was handed).
 fn unit<R>(object: u64, f: impl FnOnce(&crate::World, &UnitView<'_>) -> Option<R>) -> Option<R> {

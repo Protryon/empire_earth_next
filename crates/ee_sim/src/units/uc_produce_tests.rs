@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 /// `sequences`; the searches answer `placed` and record their arguments.
 #[derive(Default)]
 struct Mock {
+    goal_kinds: BTreeMap<u64, u8>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
     sequences: BTreeMap<(i32, u64), Vec<i64>>,
@@ -16,6 +17,10 @@ struct Mock {
 }
 
 impl Mock {
+    fn with_goal_kind(mut self, goal: u64, kind: u8) -> Self {
+        self.goal_kinds.insert(goal, kind);
+        self
+    }
     fn aircraft(mut self, id: u64, traffic: i32, weight: i32) -> Self {
         let c = self.classes.entry(id).or_default();
         c.traffic = traffic;
@@ -40,6 +45,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn goal_type(&mut self, goal: u64) -> u8 {
+        self.goal_kinds.get(&goal).copied().unwrap_or_default()
+    }
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
         self.classes.get(&class).copied().unwrap_or_default()
     }
@@ -142,9 +150,9 @@ fn the_queued_goals_are_handed_on() {
         .sequence(EE_UNITS_UC_QUEUE_LEN, 0, &[2, 2, 2])
         .sequence(EE_UNITS_UC_QUEUE_GOAL, 0, &[71, 72])
         .answer(EE_UNITS_UC_GOAL_SUITS, 71, 1)
-        .answer(EE_UNITS_UC_GOAL_KIND, 71, 4)
+        .with_goal_kind(71, 4)
         .answer(EE_UNITS_UC_NEW_LOCATION, 0, 80)
-        .answer(EE_UNITS_UC_GOAL_KIND, 80, 1)
+        .with_goal_kind(80, 1)
         .answer(EE_UNITS_UC_LINE_LEN, 0, 2)
         .answer(EE_UNITS_UC_LINE_X, 0, 3)
         .answer(EE_UNITS_UC_OUTER_SPHERE, 9, i64::from(0.25f32.to_bits()))
@@ -170,7 +178,7 @@ fn a_citizens_attack_becomes_gathering() {
         .answer(EE_UNITS_UC_QUEUE_GOAL, 0, 71)
         .answer(EE_UNITS_UC_GOAL_SUITS, 71, 1)
         .answer(EE_UNITS_UC_GOAL_CLONE, 71, 81)
-        .answer(EE_UNITS_UC_GOAL_KIND, 81, 2)
+        .with_goal_kind(81, 2)
         .answer(EE_UNITS_UC_UNIT_CATEGORY, 9, 6)
         .answer(EE_UNITS_UC_ATTACK_TARGET, 81, 50)
         .answer(EE_UNITS_UC_CAN_GATHER, 9, 1)

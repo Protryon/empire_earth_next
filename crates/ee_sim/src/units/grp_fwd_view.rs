@@ -5,7 +5,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
 
 use crate::units::ag_host::{EE_UNITS_AG_ADD_TIME, EE_UNITS_AG_CAN_GET_TO, EE_UNITS_AG_HAS_ACTION};
 use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
@@ -44,7 +43,6 @@ pub(crate) fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
 
 /// The answer of the unit bodies' host's statement `op` when its member's body is Rust (None: the C++ host's).
 pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
-    let p = |h: u64| h as usize as *mut c_void;
     // `UnitOf(a)` / `ComplexOf(a)` (the registry's unit of the id a; None for none)
     let id = || match crate::units::goal_spec::resolve(a as u32) {
         0 => None,

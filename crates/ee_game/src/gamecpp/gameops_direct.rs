@@ -554,7 +554,6 @@ mod imp {
     use ee_sim::units::goals::ee_units_unit_set_goal;
     use ee_sim::units::group_host::ee_units_group_tell;
     use ee_sim::units::group_host::ee_units_selection;
-    use ee_sim::units::player_econ::game::ee_units_player_virtual;
     use ee_sim::units::player_kind::ee_units_player_pay;
     use ee_sim::units::player_lists::ee_units_off_map_info;
     use ee_sim::units::player_units::ee_units_player_units;
@@ -573,8 +572,6 @@ mod imp {
     };
 
     use ee_sim::units::cu_more::EE_UNITS_CUM_DO_EFFECT_HEIGHT;
-
-    use ee_sim::units::player::EE_UNITS_PLAYER_CAN_AFFORD;
     use ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_CALAMITY;
     use ee_sim::units::u12a_small::{EE_UNITS_CU_T_DO_SET_LOCATION, EE_UNITS_CU_T_DO_SET_OWNER};
     use ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
@@ -1506,14 +1503,7 @@ mod imp {
     pub(crate) fn pl_can_afford(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let r = refs(p);
-        (ee_units_player_virtual(
-            &r,
-            EE_UNITS_PLAYER_CAN_AFFORD,
-            core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-            l(a[1]) as i64,
-            l(a[2]) as i64,
-            false,
-        ) != 0) as i64
+        i64::from(r.can_afford(a[0] as u64, l(a[1]), l(a[2])))
     }
 
     /// `PlPay`.

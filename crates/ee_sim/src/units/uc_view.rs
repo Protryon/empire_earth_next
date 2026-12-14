@@ -327,7 +327,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         | EE_UNITS_UC_R_RTS_TILE_OF
         | EE_UNITS_UC_R_NEXT_PART
         | EE_UNITS_UC_R_PREVIOUS_PART
-        | EE_UNITS_UC_COMPLEX_OF
         | EE_UNITS_UC_CONTAINER_OF
         | EE_UNITS_UC_CAN_GARRISON
         | EE_UNITS_UC_OUTER_SPHERE
@@ -407,7 +406,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
                         w.units().handle_of_opt(u.complex.mNextPart) as i64
                     }
                     EE_UNITS_UC_R_PREVIOUS_PART => w.units().handle_of_opt(u.complex.mPreviousPart) as i64,
-                    EE_UNITS_UC_COMPLEX_OF => w.units().handle_of_opt(u.unit.mComplexUnit) as i64,
                     EE_UNITS_UC_CONTAINER_OF | EE_UNITS_UC_CONTAINER => {
                         w.units().handle_of_opt(u.complex.mContainer) as i64
                     }
@@ -516,7 +514,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_DEATH_CLASS => crate::world::unit_class::class_id_to_handle(cls()?.links().mDeathClass) as i64,
         EE_UNITS_UC_DEATH_EFFECT => cls()?.links().mDeathEffect.raw() as i64,
         EE_UNITS_UC_DEATH_SOUND => u()?.stats()?.links().mDeathSound.raw() as i64,
-        EE_UNITS_UC_GOAL_STATE_SELF => u()?.goal_handle() as i64,
         // the per-tick bodies'
         EE_UNITS_UC_ANIMATION => ulong(u()?.complex_fields().mAnimation),
         EE_UNITS_UC_PAUSED => i64::from(u()?.complex_fields().mIsAnimationPaused),

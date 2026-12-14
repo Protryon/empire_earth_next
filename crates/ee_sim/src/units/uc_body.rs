@@ -663,6 +663,16 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn complex_handle(&mut self, unit: u64) -> u64 {
+        crate::units::rec::complex_handle(unit)
+    }
+    fn current_goal(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw))
+            .unwrap_or_default()
+    }
+    fn goal_type(&mut self, goal: u64) -> u8 {
+        crate::units::goal_obj::goal_kind_at(goal as usize)
+    }
     /// Read one animation state from the current graphic, including both sound cues.
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         #[cfg(not(test))]

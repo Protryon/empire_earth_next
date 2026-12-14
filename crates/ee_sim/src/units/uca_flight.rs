@@ -11,7 +11,7 @@ use crate::units::{atc, goal_calls, goal_obj, host_fwd, rec, uc_view, ucn_noted}
 
 impl UcaRust for crate::units::uc_body::game::Game {
     fn goal(&mut self, unit: u64) -> u64 {
-        rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or_default()
+        crate::units::uc_body::UcHost::current_goal(self, unit)
     }
     fn goal_kind(&mut self, goal: u64) -> u8 {
         if goal == 0 {

@@ -17,6 +17,9 @@ struct Citizen {
 }
 
 impl UcHost for Citizen {
+    fn current_goal(&mut self, unit: u64) -> u64 {
+        self.base.current_goal(unit)
+    }
     fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
         self.base.uc(op, class, unit, a, b, c, f)
     }
@@ -106,7 +109,7 @@ fn the_work_timer_counts_down_and_a_due_gather_is_worked() {
         base: Mock::default()
             .answer(EE_UNITS_UC_TICK_MS, 100)
             .answer(EE_UNITS_UC_COMMAND_KIND, ACTION_GATHER_RESOURCE)
-            .answer(EE_UNITS_UC_GOAL_STATE_SELF, 9),
+            .with_goal(9),
         timer: 50,
         research: TECH_NONE,
         ..Default::default()
@@ -172,6 +175,12 @@ enum Event {
 }
 use Event::*;
 impl UcHost for Priest {
+    fn current_goal(&mut self, unit: u64) -> u64 {
+        self.base.current_goal(unit)
+    }
+    fn complex_handle(&mut self, unit: u64) -> u64 {
+        self.base.complex_handle(unit)
+    }
     fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
         self.base.uc(op, class, unit, a, b, c, f)
     }
@@ -328,10 +337,10 @@ fn a_conversion_converts_and_spends_the_faith() {
 }
 #[test]
 fn area_conversion_walks_the_seen_units_backwards() {
-    let mut h = Priest { area: true, base: Mock::default().answer(EE_UNITS_UC_COMPLEX_OF, 13), ..Default::default() };
+    let mut h = Priest { area: true, base: Mock::default().with_complex(13), ..Default::default() };
     convert_target(&mut h, 1, 2, 7, convert);
     assert_eq!(h.base.conversion_records.len(), 2);
-    assert_eq!(h.base.args(EE_UNITS_UC_COMPLEX_OF)[0].0, 12);
+    assert_eq!(h.base.complex_reads, [12, 11]);
     assert_eq!(h.conversion_checks, [13, 13]);
 }
 #[test]

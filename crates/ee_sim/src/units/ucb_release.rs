@@ -39,7 +39,7 @@ const CATEGORY_NAVAL_BUILDING: i64 = 0x15;
 const CATEGORY_SPACE_BUILDING: i64 = 0x20;
 const CATEGORY_AIRPLANE: i64 = 3;
 const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
-const GOAL_HEAL_UNIT: i64 = 15;
+const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
 /// the yaws of the four map quarters (kQuarterYaws; the exiting unit's by its base's facing)
@@ -456,8 +456,8 @@ pub fn priest_update<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: 
     crate::units::uc_body::refresh_sound(s.h, class, unit);
     if s.h.is_medic(class) {
         s.h.heal_search(unit);
-        let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
-        if goal != 0 && s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_HEAL_UNIT {
+        let goal = s.h.current_goal(s.unit);
+        if goal != 0 && s.h.goal_type(goal) == GOAL_HEAL_UNIT {
             s.h.work(unit, goal);
         }
     }

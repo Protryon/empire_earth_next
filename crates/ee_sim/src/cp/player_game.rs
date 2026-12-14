@@ -504,7 +504,7 @@ pub fn ee_cp_pl_refresh_resource_centers(player: u64) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_population_limit(player: u64, arg: i32) -> i32 {
+pub fn ee_cp_pl_population_limit(player: u64, _arg: i32) -> i32 {
     let (ignore_others, pop_cap, active) = crate::units::player::with_player(player, |p| {
         let f = &p.computer().expect("ee_sim::cp: player is not a computer player").fields;
         (f.mIgnoreOthers, f.mPopulationCap, f.mActive)
@@ -512,14 +512,7 @@ pub fn ee_cp_pl_population_limit(player: u64, arg: i32) -> i32 {
     .expect("ee_sim::cp: null player handle");
     if ignore_others {
         let Some(refs) = crate::units::player::refs_of(player) else { return 0 };
-        return crate::units::player_econ::ee_units_player_virtual(
-            &refs,
-            crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
-            std::ptr::null_mut(),
-            arg as i64,
-            0,
-            true,
-        ) as i32;
+        return refs.base_population_limit();
     }
     if pop_cap == 0 && !active {
         let cp = Cp::of(player);
@@ -577,14 +570,7 @@ pub fn ee_cp_pl_can_afford(player: u64, node: u64, unit_type: i32, count: i32) -
         return true;
     }
     let Some(refs) = crate::units::player::refs_of(player) else { return false };
-    crate::units::player_econ::ee_units_player_virtual(
-        &refs,
-        crate::units::player::EE_UNITS_PLAYER_CAN_AFFORD,
-        ptr_mut(node),
-        unit_type as i64,
-        count as i64,
-        true,
-    ) != 0
+    refs.base_can_afford(node, unit_type, count)
 }
 
 /// `CanProduce`: an epoch technology always; else EEPlayer's answer, refusing a missing node or one of kind 5.

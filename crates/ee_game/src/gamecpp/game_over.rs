@@ -68,7 +68,7 @@ impl GameOverHost for Game<'_> {
         }
     }
     fn can_train(&mut self, player: u64) -> bool {
-        use ee_sim::units::{player, player_econ};
+        use ee_sim::units::player;
         let Some(p) = self.player(player) else { return false };
         let Some(citizen) = p.player().objects.mTechnologies.and_then(|tree| {
             ee_sim::tech::tree_objects::tree_get(
@@ -79,14 +79,7 @@ impl GameOverHost for Game<'_> {
             return true;
         };
         let Some(refs) = player::refs_of(p.handle()) else { return false };
-        player_econ::ee_units_player_virtual(
-            &refs,
-            player::EE_UNITS_PLAYER_CAN_AFFORD,
-            citizen.to_raw() as *mut _,
-            ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i64,
-            1,
-            true,
-        ) != 0
+        refs.base_can_afford(citizen.to_raw(), ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i32, 1)
     }
     fn complex_units(&mut self, player: u64) -> Vec<u64> {
         // `GetNextComplexUnit`'s walk: each unit's complex unit, in list order
