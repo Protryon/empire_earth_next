@@ -46,22 +46,9 @@ pub(crate) use crate::units::physics::MotionMode;
 use crate::units::physics::{self, EeUnitsPitchIn, EeUnitsSpeedIn, EeUnitsTurnIn};
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 
-/// The kinds, as `gPhysicsModels[]` holds them (`EEInitPhysicsModels`).
-pub const EE_UNITS_PM_LAND: i32 = 0;
-pub const EE_UNITS_PM_AIRPLANE: i32 = 1;
-pub const EE_UNITS_PM_HELICOPTER: i32 = 2;
-pub const EE_UNITS_PM_HOVERCRAFT: i32 = 3;
-pub const EE_UNITS_PM_NAVAL: i32 = 4;
-pub const EE_UNITS_PM_SUBMERGED_NAVAL: i32 = 5;
-pub const EE_UNITS_PM_PROJECTILE: i32 = 6;
-pub const EE_UNITS_PM_MISSILE: i32 = 7;
-pub const EE_UNITS_PM_BUILDING: i32 = 8;
-pub const EE_UNITS_PM_SEA_ANIMAL: i32 = 9;
-pub const EE_UNITS_PM_AIR_ANIMAL: i32 = 10;
-pub const EE_UNITS_PM_SPACESHIP: i32 = 11;
-
 /// A physics model's kind (its `gPhysicsModels[]` index).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
 pub enum Kind {
     Land,
     Airplane,
@@ -79,21 +66,7 @@ pub enum Kind {
 
 impl Kind {
     pub fn from_index(index: i32) -> Option<Kind> {
-        Some(match index {
-            EE_UNITS_PM_LAND => Kind::Land,
-            EE_UNITS_PM_AIRPLANE => Kind::Airplane,
-            EE_UNITS_PM_HELICOPTER => Kind::Helicopter,
-            EE_UNITS_PM_HOVERCRAFT => Kind::Hovercraft,
-            EE_UNITS_PM_NAVAL => Kind::Naval,
-            EE_UNITS_PM_SUBMERGED_NAVAL => Kind::SubmergedNaval,
-            EE_UNITS_PM_PROJECTILE => Kind::Projectile,
-            EE_UNITS_PM_MISSILE => Kind::Missile,
-            EE_UNITS_PM_BUILDING => Kind::Building,
-            EE_UNITS_PM_SEA_ANIMAL => Kind::SeaAnimal,
-            EE_UNITS_PM_AIR_ANIMAL => Kind::AirAnimal,
-            EE_UNITS_PM_SPACESHIP => Kind::Spaceship,
-            _ => return None,
-        })
+        MODELS.get(index as usize).copied()
     }
 
     /// The submarine's bodies (`EEPMSeaAnimal` derives from `EEPMSubmergedNaval`).
@@ -1821,23 +1794,36 @@ pub fn ee_units_pm_compute_roll(kind: i32, obj: *mut std::ffi::c_void, value: f3
 
 /// The twelve physics model singletons (the original's `gPhysicsModels[12]` of `new EEPM*`; game core round 27:
 /// Rust's): an `EEPhysicsModel` is its kind, its only member (a `long`), so each is that kind's index here.
-static MODELS: [i32; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+static MODELS: [Kind; 12] = [
+    Kind::Land,
+    Kind::Airplane,
+    Kind::Helicopter,
+    Kind::Hovercraft,
+    Kind::Naval,
+    Kind::SubmergedNaval,
+    Kind::Projectile,
+    Kind::Missile,
+    Kind::Building,
+    Kind::SeaAnimal,
+    Kind::AirAnimal,
+    Kind::Spaceship,
+];
 
 /// `gPhysicsModels[kind]`: the kind's singleton (an `EEPhysicsModel*`, never written; `EEUnitClass::mPhysicsModel`
 /// points at one), NULL past the twelve.
 pub fn ee_units_pm_model(kind: i32) -> *mut std::ffi::c_void {
-    MODELS.get(kind as usize).map_or(std::ptr::null_mut(), |m| m as *const i32 as *mut std::ffi::c_void)
+    MODELS.get(kind as usize).map_or(std::ptr::null_mut(), |m| std::ptr::from_ref(m).cast_mut().cast())
 }
 
 /// Resolves a physics model singleton address (`ee_units_pm_model`) back to its kind index without dereferencing.
 pub fn model_kind_of_raw(raw: usize) -> Option<i32> {
     let base = MODELS.as_ptr() as usize;
     let offset = raw.checked_sub(base)?;
-    let stride = std::mem::size_of::<i32>();
+    let stride = std::mem::size_of::<Kind>();
     if offset % stride != 0 {
         return None;
     }
-    MODELS.get(offset / stride).copied()
+    MODELS.get(offset / stride).map(|&k| k as i32)
 }
 
 /// `class->mPhysicsModel->Step(unit)`: the step of the class's model (its kind, the singleton's member).

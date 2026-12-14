@@ -30,12 +30,6 @@ fn ulong(v: u32) -> i64 {
     v as u64 as i64
 }
 
-/// The low 32 bits of an `unsigned long` (the C++ `(uint32_t)` cast; a no-op where `long` is 32-bit)
-#[allow(clippy::unnecessary_cast)]
-fn low32(v: u32) -> u32 {
-    v as u32
-}
-
 /// Tile `tile`'s visibility count for `player` above `above` or the player's `mSeesAll` (`EETile::IsVisibleTo`: 0,
 /// `IsSeenBy`: 1; false for no tile).
 pub(crate) fn tile_seen(tile: u64, player: u64, above: u32) -> bool {
@@ -128,10 +122,6 @@ pub(crate) fn game_time() -> i64 {
 }
 
 pub(super) use crate::units::eu_more::record::UnitEdit;
-/// Resolve a player slot before invoking any game callback.
-fn player_slot_handle(w: &crate::World, index: usize) -> u64 {
-    crate::ids::PlayerId::from_index(index).and_then(|id| w.player(id)).map_or(0, |p| p.as_handle())
-}
 
 impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame {
     fn map_tile(&mut self, x: i64, y: i64) -> u64 {

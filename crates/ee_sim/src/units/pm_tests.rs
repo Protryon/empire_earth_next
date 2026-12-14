@@ -438,6 +438,13 @@ fn the_kinds_are_the_singletons_order() {
     assert_eq!(Kind::from_index(9), Some(Kind::SeaAnimal));
     assert_eq!(Kind::from_index(11), Some(Kind::Spaceship));
     assert_eq!(Kind::from_index(12), None);
+    assert_eq!(Kind::from_index(-1), None);
+    for index in 0..12 {
+        let address = ee_units_pm_model(index) as usize;
+        assert_eq!(Kind::from_index(index).map(|k| k as i32), Some(index));
+        assert_eq!(model_kind_of_raw(address), Some(index));
+        assert_eq!(model_kind_of_raw(address + 1), None);
+    }
     assert!(Kind::SeaAnimal.is_submerged() && Kind::SubmergedNaval.is_submerged() && !Kind::Naval.is_submerged());
 }
 
