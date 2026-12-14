@@ -5,7 +5,7 @@
 use crate::app::capture_record::Record;
 use crate::terrain::ground::SlopeAxis;
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Change, ClassField, Field, Query};
+use crate::units::cu_records::{Change, ClassField, Field, FloatField, Query};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, um_arctan2};
@@ -80,7 +80,7 @@ pub fn add_center_offset<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, x: f32, y
 /// `GetEffectHeight(current_frame)`: the model's top for effects, scaled by build progress while unbuilt.
 pub fn effect_height<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, current_frame: bool) -> f32 {
     let z = h.effect_top(unit, current_frame);
-    let scale = f32::from_bits(h.read_record(unit, Query::Scale) as u32);
+    let scale = h.read_record(unit, FloatField::Scale);
     let mut height = scale * z;
     if h.read_record(unit, Query::Built) == 0 {
         let hit_points = h.read_record(unit, Query::HitPoints) as i32;
@@ -141,7 +141,7 @@ pub fn face_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
         return;
     }
     let point = if let Some(top) = h.top_point_of(target) {
-        let scale = f32::from_bits(h.read_peer(unit, target, Query::ComplexScale) as u32);
+        let scale = h.read_peer(unit, target, FloatField::ComplexScale);
         h.project_target(target, [top[0] * scale, top[1] * scale, top[2]])
     } else {
         h.target_position(target)

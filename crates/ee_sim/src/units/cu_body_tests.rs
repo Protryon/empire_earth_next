@@ -308,7 +308,7 @@ fn insurance_notices_pass_the_thresholds() {
 #[test]
 fn contacts_are_mutual_and_in_one_layer() {
     let mut h = Mock::default()
-        .answer(Trace::Read(Query::Class(ClassField::InnerSphere)), 0, bits(0.5))
+        .answer(Trace::ReadFloat(FloatField::InnerSphere), 0, bits(0.5))
         .answer(Trace::LocationX, 0, bits(10.5))
         .answer(Trace::LocationY, 0, bits(20.5))
         .answer(Trace::MapTile, 0, 5)

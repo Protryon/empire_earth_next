@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::cu_body::*;
-use crate::units::cu_records::{Change, ClassField, Field, Query};
+use crate::units::cu_records::{Change, ClassField, Field, FloatField, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
@@ -210,8 +210,8 @@ pub fn copy_from<H: CuHost + ?Sized>(
     }
     if s.h.read_record(s.unit, Query::SameType(other)) != 0 {
         let src_parts = s.h.unit_model_parts(s.unit, other);
-        let common_parts = if src_parts > 0 { src_parts.min(s.h.unit_model_parts(s.unit, unit)).max(0) } else { 0 };
-        s.h.copy_step(pair, CopyStep::Angles { turrets: common_parts as usize });
+        let common_parts = if src_parts > 0 { src_parts.min(s.h.unit_model_parts(s.unit, unit)) } else { 0 };
+        s.h.copy_step(pair, CopyStep::Angles { turrets: common_parts });
     }
     if s.h.read_record(s.unit, Query::Sound) as u64 != 0 {
         s.h.stop_sound(s.unit, false);
@@ -220,7 +220,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     // the record's copies and the fractions scaled to this unit's maxima (unit_bulk.rs copy_first)
     let stats = s.h.unit_upgrade(s.unit, unit);
     let other_stats = s.h.unit_upgrade(s.unit, other);
-    let camouflage = if s.h.has_camouflage(s.unit) { s.h.camouflage_set(s.unit) as u64 } else { 0 };
+    let camouflage = if s.h.has_camouflage(s.unit) { s.h.camouflage_set(s.unit) } else { 0 };
     let src = s.h.upgrade_limits(other_stats);
     let dst = s.h.upgrade_limits(stats);
     let input = EeUnitsComplexCopyIn {
@@ -252,7 +252,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
             {
                 s.h.set_unload_transport(s.unit, goal);
             }
-            goal = s.h.goal_clone(s.unit, goal) as u64;
+            goal = s.h.goal_clone(s.unit, goal);
             s.h.queue_push_goal(s.unit, (goal, i));
             s.h.goal_set_queue_owner(s.unit, (goal, i));
             j += 1;
@@ -284,13 +284,13 @@ pub fn copy_from<H: CuHost + ?Sized>(
 
 /// A unit without a behaviour takes its class's, else the table's default.
 fn default_behavior<H: CuHost + ?Sized>(s: &mut S<'_, H>) {
-    if s.h.behavior(s.unit) as u64 == 0 {
+    if s.h.behavior(s.unit) == 0 {
         if s.h.read_record(s.unit, Query::HasClass) != 0 {
             let b = s.h.read_record(s.unit, Query::Class(ClassField::Behavior)) as u64;
             s.h.set_behavior(s.unit, b);
         }
-        if s.h.behavior(s.unit) as u64 == 0 {
-            let b = s.h.behavior_table(s.unit, BEHAVIOR_DEFAULT) as u64;
+        if s.h.behavior(s.unit) == 0 {
+            let b = s.h.behavior_table(s.unit, BEHAVIOR_DEFAULT);
             s.h.set_behavior(s.unit, b);
         }
     }
@@ -315,7 +315,7 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     let behavior = if has_class {
         s.h.read_record(s.unit, Query::Class(ClassField::Behavior)) as u64
     } else {
-        s.h.behavior_table(s.unit, BEHAVIOR_DEFAULT) as u64
+        s.h.behavior_table(s.unit, BEHAVIOR_DEFAULT)
     };
     s.h.set_behavior(s.unit, behavior);
     s.h.update_life(unit, LifeUpdate::ResetLinks);
@@ -357,8 +357,8 @@ pub fn init<H: CuHost + ?Sized>(
         t[1][3] += offset;
     }
     s.h.pm_set_location(unit, &t);
-    let scale = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::Scale));
-    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(f32::from_bits(scale as u32)));
+    let scale = s.h.read_record(s.unit, FloatField::ClassScale(class));
+    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(scale));
     let properties = s.h.initial_properties(unit, class);
     s.h.update_life(unit, LifeUpdate::Initialize(properties));
     for i in 0..4 {
@@ -366,7 +366,7 @@ pub fn init<H: CuHost + ?Sized>(
         if template <= 0 {
             continue;
         }
-        let effect = s.h.create_area_effect(s.unit, template) as u64;
+        let effect = s.h.create_area_effect(s.unit, template);
         s.h.add_generated_effect(unit, effect);
         s.h.effect_dereference(s.unit, effect);
     }
@@ -387,30 +387,30 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
     let s = &mut S { h, unit };
     let state = s.h.read_record(s.unit, Query::Animation);
     let frame = s.h.model_frame(s.unit) as u32;
-    let old_start = s.h.graphic_start_frame(old, state) as u32;
+    let old_start = s.h.graphic_start_frame(old, state);
     // (float)(unsigned long)(frame - start) / (float)count
-    let mut fraction = frame.wrapping_sub(old_start) as f32 / s.h.graphic_frame_count(old, state) as u32 as f32;
+    let mut fraction = frame.wrapping_sub(old_start) as f32 / s.h.graphic_frame_count(old, state) as f32;
     if fraction < 0.0 {
         fraction = 0.0;
     } else if fraction > 1.0 {
         fraction = 1.0;
     }
-    let count = s.h.graphic_frame_count(new, state) as u32 as f32;
-    let start = s.h.graphic_start_frame(new, state) as u32;
+    let count = s.h.graphic_frame_count(new, state) as f32;
+    let start = s.h.graphic_start_frame(new, state);
     let mut frame = (s.h.float_to_long(s.unit, count * fraction) as u32).wrapping_add(start);
-    let last = s.h.graphic_last_frame(new, state) as u32;
+    let last = s.h.graphic_last_frame(new, state);
     if frame > last {
         frame = last;
     }
     s.h.set_animation_frame(s.unit, i64::from(frame));
     frame = frame.wrapping_add(1);
-    if frame > s.h.graphic_last_frame(new, state) as u32 {
-        frame = s.h.graphic_start_frame(new, state) as u32;
+    if frame > s.h.graphic_last_frame(new, state) {
+        frame = s.h.graphic_start_frame(new, state);
     }
     s.h.edit_unit(s.unit, crate::units::uc_body::UnitEdit::NextFrame(frame as i32));
     // Read the complete replacement before borrowing the unit to apply its old angles.
     let GraphicComponents { turrets: count, orbitals, wheels } = s.h.graphic_components(new);
-    let old_count = if count == 0 { 0 } else { s.h.graphic_num_parts(s.unit, old) as u32 as usize };
+    let old_count = if count == 0 { 0 } else { s.h.graphic_num_parts(s.unit, old) };
     s.h.update_life(unit, LifeUpdate::Turrets { count, old_count });
     s.h.update_life(unit, LifeUpdate::Orbitals(orbitals));
     s.h.update_life(unit, LifeUpdate::Wheels(wheels));
@@ -462,9 +462,9 @@ pub fn step_aside<H: CuHost + ?Sized>(
     let s = &mut S { h, unit };
     let command = if s.h.read_record(s.unit, Query::HasCommand) != 0 { s.h.command_type(s.unit) } else { 0 };
     let unarmed = s.h.read_record(s.unit, Query::Class(ClassField::Family)) == FAMILY_ANIMAL
-        && f32::from_bits(s.h.read_record(s.unit, Query::Attack) as u32) == 0.0;
+        && s.h.read_record(s.unit, FloatField::Attack) == 0.0;
     if !((command == ACTION_IDLE || command == ACTION_WAIT_FOR_OPEN_POSITION || command == ACTION_GATHER_RESOURCE)
-        && f32::from_bits(s.h.read_record(s.unit, Query::MaxVelocity) as u32) > 0.0
+        && s.h.read_record(s.unit, FloatField::MaxVelocity) > 0.0
         && player != 0
         && (s.h.read_record(s.unit, Query::Friend(player)) != 0 || unarmed || force))
     {
@@ -472,7 +472,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
     }
     if command == ACTION_WAIT_FOR_OPEN_POSITION {
         // (the port: a waiting unit whose goal is no longer a gather - the original dereferenced the null cast)
-        let gather = s.h.gather_goal(s.unit) as u64;
+        let gather = s.h.gather_goal(s.unit);
         if gather != 0 && s.h.find_gather_spot(s.unit, gather) {
             s.h.start_action(s.unit, ACTION_MOVE_TO_WAITING_AREA);
             s.h.action_changed(s.unit);

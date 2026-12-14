@@ -195,7 +195,7 @@ fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
         .answer(Trace::Read(Query::CargoCount), 0, 2)
         .answer(Trace::Read(Query::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
-        .answer(Trace::Read(Query::Range), 0, i64::from(2.5f32.to_bits()));
+        .answer(Trace::ReadFloat(FloatField::Range), 0, i64::from(2.5f32.to_bits()));
     unload_cargo_at_tile(&mut h, 1, 10, 11, true);
     assert_eq!(h.placements.len(), 2);
     assert_eq!(h.placements[0].rings, 2, "2.5 rounds to even");
