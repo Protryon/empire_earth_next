@@ -15,6 +15,7 @@ pub struct Mock {
     pub ground_calls: Vec<(u64, [f32; 3])>,
     pub locations_2d: Vec<[f32; 2]>,
     pub locations_3d: Vec<[f32; 3]>,
+    pub forced_move: u64,
     pub new_goal_2d: u64,
     pub start_actions: Vec<(u64, i64)>,
     pub changed_actions: Vec<u64>,
@@ -224,7 +225,7 @@ impl Mock {
 impl UcHost for Mock {
     fn new_location(&mut self, p: [f32; 3]) -> u64 {
         self.locations_3d.push(p);
-        0
+        self.forced_move
     }
     fn allocate_unit(&mut self, class: u64, player: u64, placement: Placement) -> u64 {
         self.allocations.push((class, player, placement));

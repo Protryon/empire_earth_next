@@ -429,10 +429,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_R_GOAL_DESTINATION => point(crate::units::rust_goal::GoalAction::Destination, a, unit, f),
         EE_UNITS_UCS_ATTACK_TARGET => attack_of(state()).target as i64,
 
-        EE_UNITS_UC_GOAL_SUITS => i64::from(call(crate::units::rust_goal::GoalAction::Suits, a, b as u64, 0) != 0),
-        EE_UNITS_UC_GOAL_CLONE => {
-            call(crate::units::rust_goal::GoalAction::Clone, a, 0, u64::from(crate::units::goal_obj::goal_b1c(a)))
-        }
         EE_UNITS_UC_GOAL_IS_LOAD => i64::from(kind(a) == 7 || kind(a) == 12),
         EE_UNITS_UC_GOAL_ADD_CREATED => {
             call(crate::units::rust_goal::GoalAction::AddCreatedUnit, a, b as u64, 0);
@@ -462,9 +458,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // the new goals (EEUGRust::New*)
         EE_UNITS_UC_NEW_LOCATION => {
             ee_units_goal_new_location(false, f[0], f[1], f[2], true, false, 0.0, false, 0) as i64
-        }
-        EE_UNITS_UC_NEW_LOCATION_2D => {
-            ee_units_goal_new_location(false, f[0], f[1], 0.0, true, false, 0.0, false, 0) as i64
         }
         EE_UNITS_UC_NEW_GATHER => crate::units::goal_calls::gather(true, a, 0) as i64,
         EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,

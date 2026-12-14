@@ -127,10 +127,7 @@ pub(crate) fn fwd_view(
                 crate::units::player_rest::game::ee_units_cloak_chain(a, 0, true);
                 0
             }
-            (_, EE_UNITS_UC_CLEAR_GOAL_QUEUE) => {
-                crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), a, 0);
-                0
-            }
+
             (_, EE_UNITS_UC_PRODUCE_UNIT) => i64::from(ee_units_uc_produce(k, u, o, true)),
             (_, EE_UNITS_UC_PLAY_NO_EFFECT) => {
                 crate::units::cu_misc::play_effect(&mut crate::units::cu_body::game::Game::default(), unit, 100000);
@@ -164,12 +161,6 @@ pub(crate) fn fwd_view(
                 crate::units::goals::ee_units_unit_set_goal(unit, a, false, 0);
                 0
             }
-            (_, EE_UNITS_UC_GROUND_LOCATION) => {
-                let mut pt = [f[0], f[1], f[2]];
-                let r =
-                    done(run_dispatch(EE_UNITS_BODY_GROUND_LOCATION as usize, (class, 0), (0, 0, 0), Some(&mut pt)));
-                f[..3].copy_from_slice(&pt);
-                r
             }
             (_, EE_UNITS_UC_SET_HIT_POINTS_OF) => {
                 crate::units::eu_body::game::set_hit_points(a, long(b));
@@ -222,7 +213,6 @@ pub(crate) fn fwd_view(
                 crate::units::ucn_noted::ee_units_ucn_fire_shot(class, unit);
                 0
             }
-            // the air classes'
             // the shots'
             (Kind::Shots, EE_UNITS_UCS_PLACE_ON_GROUND) => {
                 ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, unit, 0, 0, 0, f[0], f[1], f[2], None, None);

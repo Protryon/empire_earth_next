@@ -751,7 +751,7 @@ pub trait UcHost {
         panic!("unexpected ground projection on {class}: {at:?}");
     }
     fn new_location_2d(&mut self, [x, y]: [f32; 2]) -> u64 {
-        crate::units::goal_calls::ee_units_goal_new_location(false, x, y, 0.0, true, false, 0.0, false, 0)
+        self.new_location([x, y, 0.0])
     }
     fn start_unit_action(&mut self, unit: u64, action: i64) {
         #[cfg(not(test))]

@@ -323,11 +323,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             });
             0
         }
-        // unit a's first goal queue's new goal b (goals.rs)
-        EE_UNITS_UC_QUEUE_GOAL_ON => {
-            crate::units::goals::ee_units_unit_queue_goal(x.a, b as u64, 0);
-            0
-        }
         // `ee_units_group_contains(theUnit->GetPlayer()->mActiveGroup, theUnit)` (group_obj.rs)
         EE_UNITS_UC_GROUP_CONTAINS | EE_UNITS_UC_PLAYER_GROUP_CONTAINS => {
             let group = x.u()?.player()?.active_group_handle();

@@ -148,16 +148,12 @@ impl CreationEvent {
 }
 
 // ---- the statements (from 300; `class` the body's class, `unit` its unit, `a` an object, `b`, `c` values)
-/// `class->GroundLocation(f[0..3])`
-pub const EE_UNITS_UC_GROUND_LOCATION: i32 = 306;
 /// `f[0] = ` map `a`'s `GetTerrainPitch(the supplied transformation)`
 #[cfg(test)]
 pub const EE_UNITS_UC_TERRAIN_PITCH: i32 = 307;
 /// `f[0] = ` map `a`'s `GetTerrainRoll(the supplied transformation)`
 #[cfg(test)]
 pub const EE_UNITS_UC_TERRAIN_ROLL: i32 = 308;
-/// `gWorld.mMap`
-pub const EE_UNITS_UC_WORLD_MAP: i32 = 317;
 /// complex unit `a`'s `mPlanetID = EEGetLandContinentOf(a)`
 pub const EE_UNITS_UC_SET_PLANET: i32 = 321;
 /// `EEGetFarmType(player a)`
@@ -254,8 +250,6 @@ pub const EE_UNITS_UC_PLAY_SOUND: i32 = 389;
 pub const EE_UNITS_UC_UNIT_IS_WALL: i32 = 391;
 /// `unit->mPlayer->mComputerPlayer`
 pub const EE_UNITS_UC_COMPUTER_PLAYER: i32 = 393;
-/// `EEUGRust::NewLocation(GE2DPoint(f[0], f[1]), false, true, false, 0.0f, false, false)`
-pub const EE_UNITS_UC_NEW_LOCATION_2D: i32 = 394;
 /// `unit->SetGoal(goal a, 0, 0)`
 pub const EE_UNITS_UC_SET_GOAL_SELF: i32 = 395;
 /// `unit->StartAction(b)`
