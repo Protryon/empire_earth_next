@@ -85,7 +85,7 @@ pub struct EeCalamityTail {
 use super::calamity_class as cc;
 use super::calamity_class::{ClassKey, ClassSnapshot};
 use ee_base::math::types::Ge3DPoint;
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 /// Database and unit IDs as received from a goal or scenario command.
 #[derive(Clone, Copy, Debug)]
@@ -112,7 +112,6 @@ pub enum Destination {
 }
 
 pub struct ResolvedCast {
-    pub class: u64,
     pub caster: u64,
     pub player: u32,
     pub target: Destination,
@@ -144,29 +143,29 @@ impl CastOrder {
         if caster == 0 && (self.caster != u32::MAX || matches!(target, Destination::Global)) {
             return None;
         }
-        Some(ResolvedCast { class: class.handle, caster, player: self.player, target })
+        Some(ResolvedCast { caster, player: self.player, target })
     }
 
     /// CALC records successful creation even if the subsequent Start failed.
     /// Start emits its own CALT and CALS records before CALC.
-    pub fn execute(self, start: impl FnOnce(ResolvedCast)) -> bool {
-        Self::execute_from(|_| self, start)
+    pub fn execute(self) -> bool {
+        Self::execute_from(|_| self)
     }
 
     /// Build projectile orders under the same borrow used to resolve IDs.
-    pub(crate) fn execute_from(order: impl FnOnce(&crate::World) -> Self, start: impl FnOnce(ResolvedCast)) -> bool {
+    pub(crate) fn execute_from(order: impl FnOnce(&crate::World) -> Self) -> bool {
         let Some(env) = crate::world::game_hooks::environment() else { return false };
         if !env.calamities.loaded() {
             return false;
         }
         let (order, cast) = crate::scenario::world_views::read_world(|world| {
             let order = order(world);
-            let cast = env.calamities.class(ClassKey::Index(order.class)).and_then(|class| order.resolve(world, class));
+            let cast = env.calamities.prepare(world, order);
             (order, cast)
         });
         let ok = cast.is_some();
-        if let Some(cast) = cast {
-            start(cast);
+        if let Some((row, cast)) = cast {
+            row.start(cast);
         }
         if crate::app::capture::ee_app_capture_active() {
             let (kind, id, x, y) = match order.target {
@@ -180,13 +179,32 @@ impl CastOrder {
     }
 }
 
-/// World-owned index. Class data survives game resets until the database is
-/// unloaded. The game owns the media, and registers active instances only
-/// after a successful Start or Restore. No game code runs under either lock.
+/// A live class owns the native class record, its sounds, effects and functor.
+/// The record is released on the game's explicit database destruction pass.
+pub trait CalamityClass: std::fmt::Debug + Send + Sync {
+    fn snapshot(&self) -> ClassSnapshot;
+    fn start(&self, request: ResolvedCast);
+}
+
+/// Only the simulation can borrow a class for a synchronous cast. All other
+/// readers receive a numeric snapshot, never a reference to game resources.
+#[derive(Debug)]
+pub struct LoadedClass {
+    snapshot: ClassSnapshot,
+    owner: Arc<dyn CalamityClass>,
+}
+
+impl LoadedClass {
+    pub fn new(class: impl CalamityClass + 'static) -> Self {
+        Self { snapshot: class.snapshot(), owner: Arc::new(class) }
+    }
+}
+
+/// World-owned class database and active instances. No game code runs under either lock.
 #[derive(Debug, Default)]
 pub struct Calamities {
     pub(super) cast_depth: std::sync::atomic::AtomicUsize,
-    classes: RwLock<Option<Vec<Option<ClassSnapshot>>>>,
+    classes: RwLock<Option<Vec<Option<LoadedClass>>>>,
     active: RwLock<Vec<(usize, i32)>>,
 }
 
@@ -195,12 +213,41 @@ impl Calamities {
         self.classes.read().unwrap().is_some()
     }
 
-    pub fn unload(&self) {
-        *self.classes.write().unwrap() = None;
+    /// Release in database order, outside the write lock. A cast holds its
+    /// lease only through synchronous Start. Destruction runs after simulation
+    /// shutdown and must never defer the final release to another thread.
+    fn replace(&self, rows: Option<Vec<Option<LoadedClass>>>) -> u32 {
+        let old = {
+            let mut db = self.classes.write().unwrap();
+            if let Some(previous) = db.as_ref() {
+                assert!(
+                    previous.iter().flatten().all(|row| Arc::strong_count(&row.owner) == 1),
+                    "cannot unload during a cast"
+                );
+            }
+            std::mem::replace(&mut *db, rows)
+        };
+        let Some(previous) = old else { return 0 };
+        let count = previous.len() as u32;
+        for row in previous {
+            drop(row);
+        }
+        count
     }
 
-    pub fn replace_classes(&self, rows: Vec<Option<ClassSnapshot>>) {
-        *self.classes.write().unwrap() = Some(rows);
+    pub fn unload(&self) -> u32 {
+        self.replace(None)
+    }
+
+    pub fn replace_classes(&self, rows: Vec<Option<LoadedClass>>) {
+        self.replace(Some(rows));
+    }
+
+    fn prepare(&self, world: &crate::World, order: CastOrder) -> Option<(Arc<dyn CalamityClass>, ResolvedCast)> {
+        let db = self.classes.read().unwrap();
+        let row = db.as_ref()?.get(order.class as usize)?.as_ref()?;
+        let cast = order.resolve(world, row.snapshot)?;
+        Some((Arc::clone(&row.owner), cast))
     }
 
     pub fn class_count(&self) -> u32 {
@@ -211,13 +258,18 @@ impl Calamities {
         let db = self.classes.read().unwrap();
         let rows = db.as_ref()?;
         match key {
-            ClassKey::Index(i) => *rows.get(i as usize)?,
-            ClassKey::Handle(h) => rows.iter().flatten().find(|row| h != 0 && h == row.handle).copied(),
+            ClassKey::Index(i) => rows.get(i as usize)?.as_ref().map(|row| row.snapshot),
+            ClassKey::Handle(h) => rows.iter().flatten().map(|row| row.snapshot).find(|row| h != 0 && h == row.handle),
         }
     }
 
     pub fn class_index(&self, handle: u64) -> Option<usize> {
-        self.classes.read().unwrap().as_ref()?.iter().position(|row| row.map_or(0, |c| c.handle) == handle)
+        self.classes
+            .read()
+            .unwrap()
+            .as_ref()?
+            .iter()
+            .position(|row| row.as_ref().map_or(0, |c| c.snapshot.handle) == handle)
     }
 
     pub fn active_index(&self, handle: usize) -> Option<usize> {
@@ -264,7 +316,17 @@ fn calamities_keep_database_holes_and_restore_order_per_world() {
     let b = crate::World::new();
     let index = &a.shared.environment.calamities;
     let row = ClassSnapshot { handle: 17, kind: 23, ..Default::default() };
-    index.replace_classes(vec![None, Some(row)]);
+    impl CalamityClass for FakeClass {
+        fn snapshot(&self) -> ClassSnapshot {
+            self.0
+        }
+        fn start(&self, _: ResolvedCast) {
+            unreachable!()
+        }
+    }
+    #[derive(Debug)]
+    struct FakeClass(ClassSnapshot);
+    index.replace_classes(vec![None, Some(LoadedClass::new(FakeClass(row)))]);
     assert!(index.class(ClassKey::Index(0)).is_none());
     assert_eq!(index.class_index(0), Some(0));
     assert_eq!(index.class_index(17), Some(1));
@@ -289,7 +351,7 @@ fn calamities_keep_database_holes_and_restore_order_per_world() {
 
     let owner = crate::world::game_hooks::WorldAccess::new(a);
     owner.update(|w| {
-        w.shared.environment.calamities.replace_classes(vec![Some(row)]);
+        w.shared.environment.calamities.replace_classes(vec![Some(LoadedClass::new(FakeClass(row)))]);
         assert_eq!(owner.shared().environment.calamities.class_count(), 1);
     });
 }

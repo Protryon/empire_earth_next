@@ -99,8 +99,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                 {
                     return Some(0);
                 }
-                CastOrder { class: a[0] as u32, caster: u32::MAX, player: 0, target: CastTarget::Unit(id) }
-                    .execute(cal::start_cast);
+                CastOrder { class: a[0] as u32, caster: u32::MAX, player: 0, target: CastTarget::Unit(id) }.execute();
                 return Some(1);
             }
             EE_SCENARIO_WORLD_CAL_CAN_CAST => {
@@ -120,7 +119,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                     EE_SCENARIO_WORLD_CAL_LOCATION => (u32::MAX, CastTarget::Location(a[1] as i32, a[2] as i32)),
                     _ => (u32::MAX, CastTarget::Unit(a[1] as u32)),
                 };
-                CastOrder { class: a[0] as u32, caster, player: 0, target }.execute(cal::start_cast);
+                CastOrder { class: a[0] as u32, caster, player: 0, target }.execute();
             }
             EE_SCENARIO_WY_CAL_CLASS => {
                 let class = cal::ee_gamecpp_calamity_class_of(manager, a[0] as i32 as u32);

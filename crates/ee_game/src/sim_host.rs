@@ -4,7 +4,6 @@ use ee_sim::host::GameHost;
 
 /// The table (crates/ee_sim/src/host.rs).
 pub(crate) static GAME_HOST: GameHost = GameHost {
-    ee_units_g_calamity_create: crate::gamecpp::calamity_objects::start_cast,
     apply_unit_action: crate::gamecpp::unit_ai_host::apply_unit_action,
 };
 
