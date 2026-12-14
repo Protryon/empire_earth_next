@@ -143,14 +143,6 @@ impl U {
     fn complex(self) -> U {
         U(rec::complex_handle(self.0))
     }
-    /// `mBuildQueue.size()`
-    fn queue_len(self) -> u64 {
-        with_unit(self.0, |u| u.complex.mBuildQueue.len() as u64).unwrap_or(0)
-    }
-    /// `mBuildQueue[i]`
-    fn queue_entry(self, i: u64) -> crate::world::unit_fields::EeUnitsProductionEntry {
-        with_unit(self.0, |u| u.complex.mBuildQueue[i as usize]).unwrap_or_default()
-    }
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(self) -> i64 {
         crate::units::goal_obj::with_world_read(|t| {
@@ -1916,26 +1908,6 @@ pub(crate) fn dop_view(
             crate::combat::goal_attack::ee_combat_attack_set_field(a, 0, unit);
             0
         }
-        // units round 16: a tech node's and its data's members
-        EE_UNITS_DOP_NODE_DISALLOW => {
-            rec::update_node(a, |n| n.mIsAllowed = false);
-            0
-        }
-        EE_UNITS_DOP_NODE_KIND => long(rec::with_node_data(a, |d| d.fields.mKind).unwrap_or(0)),
-        // the complex unit's
-        EE_UNITS_DOP_COMMAND_IS_NULL => with_unit(unit, |x| i64::from(x.complex.mCommand.is_none())).unwrap_or(0),
-        EE_UNITS_DOP_HAS_CLASS => with_unit(unit, |x| i64::from(x.unit.mUnitClass.is_some())).unwrap_or(0),
-        // the cargo (units round 18: a Rust-owned array; RepairPointers' kept cargo a scratch list)
-        EE_UNITS_DOP_SCRATCH_RESEARCH_CLEAR => {
-            repair.research.clear();
-            0
-        }
-        EE_UNITS_DOP_SCRATCH_RESEARCH_PUSH => {
-            if let Some(entry) = with_unit(unit, |x| x.complex.mBuildQueue[b as usize]) {
-                repair.research.push(entry);
-            }
-            0
-        }
         // units round 18: the repair's statements that were one Rust call
         EE_UNITS_DOP_HAS_LOADED_ID => crate::units::player_lists::player_op(
             u.player(),
@@ -2148,8 +2120,6 @@ pub(crate) fn dop_view(
             rec::with_unit_class(a, |_, cls| long(cls.fields.mTransportCapacity)).unwrap_or(0)
         }
         EE_UNITS_DOP_CURRENT_RESEARCH => with_unit(unit, |x| long(x.complex.mCurrentResearch)).unwrap_or(0),
-        EE_UNITS_DOP_BUILD_QUEUE_COUNT => u.queue_len() as i64,
-        EE_UNITS_DOP_BUILD_QUEUE_TECH => long(u.queue_entry(b as u64).mTechnology),
         EE_UNITS_DOP_NUM_TURRET_ANGLES => with_unit(unit, |x| long(x.complex.mNumTurretAngles)).unwrap_or(0),
         EE_UNITS_DOP_TURRET_ANGLE => with_unit(unit, |x| bits(x.complex.mTurretAngles[b as usize])).unwrap_or(0),
         EE_UNITS_DOP_HAS_TURRET_ANGLES => {
@@ -2261,8 +2231,6 @@ pub(crate) fn dop_view(
         }
         _ => {
             let edit = match op {
-                EE_UNITS_DOP_BUILD_QUEUE_CLEAR => RecordEdit::Unit(UnitEdit::ClearBuild),
-                EE_UNITS_DOP_BUILD_QUEUE_ASSIGN => RecordEdit::Unit(UnitEdit::RestoreResearch(repair)),
                 EE_UNITS_DOP_CITIZEN_QUEUE_CLEAR => RecordEdit::Unit(UnitEdit::ClearCitizens),
                 EE_UNITS_DOP_IGNORED_TARGETS_CLEAR => RecordEdit::Unit(UnitEdit::ClearIgnored),
                 EE_UNITS_DOP_CARGO_CLEAR => RecordEdit::Unit(UnitEdit::ClearCargo),
@@ -2351,7 +2319,7 @@ pub(crate) fn dop_view(
                 }
                 _ => return None,
             };
-            crate::world::game_hooks::with_world_mut(|world| edit.apply(world, unit));
+            edit.commit(unit);
             0
         }
     };
@@ -2396,7 +2364,7 @@ pub(crate) fn save_view(
             }
             EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_CLEAR => UnitEdit::ClearCitizens,
             EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_PUSH => UnitEdit::PushCitizen(io.i as u32),
-            EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR => UnitEdit::ClearBuild,
+            EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR => UnitEdit::BuildQueue(Vec::new()),
             EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH => UnitEdit::PushBuild(cursor.entry(io.i as i32)),
             EE_UNITS_UNIT_LOAD_SET_HELD_RESIZE => UnitEdit::ResizeHeld(io.i as i32 as usize),
             EE_UNITS_UNIT_LOAD_SET_HELD_UNIT => UnitEdit::Held(cursor.slot, io.i as u32),
