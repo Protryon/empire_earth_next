@@ -46,7 +46,6 @@ mod sys {
     pub(crate) use crate::screens::area_effect_ffi::ee_screens_ae_covers;
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
     pub(crate) use ee_sim::units::pm::ee_units_pm_model;
-    pub(crate) use ee_sim::units::script::game::ee_units_script_get;
     pub(crate) use ee_sim::units::uc_class::game::ee_units_uc_class;
 }
 
@@ -199,7 +198,10 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
                 // Use the same NUL and UTF-8 conversion as UnitClass's name copy.
                 // Script loading can call back into the world.
                 let bytes = row.script().split(|&b| b == 0).next().unwrap_or_default();
-                let script = sys::ee_units_script_get(String::from_utf8_lossy(bytes).as_bytes());
+                let script = ee_sim::units::script::get_script(
+                    String::from_utf8_lossy(bytes).as_bytes(),
+                    &mut super::unit_ai_host::UnitScript::default(),
+                );
                 class_op(ClassOp::Script(script as usize));
             }
             0

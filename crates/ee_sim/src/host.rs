@@ -79,7 +79,6 @@ pub struct GameHost {
     pub ui_post_background_media: fn(),
     pub scenario_capture_physics: fn(crate::scenario::sm_capture::CapturePhysics) -> u32,
     pub ee_contagion_world: fn(u32, u64, u64, u64, f32, crate::tech::contagion_store::EeContagionWorldIo<'_>) -> i64,
-    pub load_unit_script: fn(&[u8]) -> Option<Vec<u8>>,
     pub ee_units_game_over_host: fn(i32, i64, i64) -> i64,
     pub ee_units_ghost_host: fn(u64, crate::units::ghost_body::GhostRequest<'_>) -> i64,
     /// The calamity manager's and the weather's answers (ee_game gamecpp unit_map.rs)

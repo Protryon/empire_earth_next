@@ -5,6 +5,7 @@
 use core::cell::RefCell;
 use core::ffi::{c_void, CStr};
 
+#[cfg(not(test))]
 use ee_base::fs::path_obj::FoundFile;
 use ee_base::ustring::EeUWideStringObj;
 use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
@@ -14,7 +15,8 @@ use ee_sim::units::rust_goal::{
     run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DEBUG_LINE, EE_UNITS_GOAL_DUMP,
     EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
 };
-use ee_sim::units::script::{read_script, ScriptFile};
+#[cfg(not(test))]
+use ee_sim::units::script::{read_script, ScriptFile, ScriptSource};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records::{self as rec};
@@ -22,6 +24,7 @@ use crate::gamecpp::{wstr, P};
 
 /// `IDS_HAS_STARTED_CONSTRUCTING_WONDER` (ee/EEStringIDs.h).
 const IDS_HAS_STARTED_CONSTRUCTING_WONDER: i64 = 30478;
+#[cfg(not(test))]
 /// `kFileAccessRead` (lle/FSFile.h).
 const FILE_ACCESS_READ: u32 = 1;
 /// `keeucwTotal` (ee/EEUnitClassKinds.h).
@@ -36,7 +39,10 @@ mod sys {
     pub(crate) use ee_sim::units::uu_search::game::ee_units_sr_search_target;
 }
 
-struct UnitScript(Option<FoundFile>);
+#[cfg(not(test))]
+#[derive(Default)]
+pub(super) struct UnitScript(Option<FoundFile>);
+#[cfg(not(test))]
 impl ScriptFile for UnitScript {
     fn find(&mut self, name: &[u8]) -> bool {
         self.0 = super::startup::with_data_path(|path| path.find_owned(name).ok()).flatten();
@@ -62,8 +68,11 @@ impl ScriptFile for UnitScript {
     }
 }
 
-pub fn load_unit_script(name: &[u8]) -> Option<Vec<u8>> {
-    read_script(&mut UnitScript(None), name)
+#[cfg(not(test))]
+impl ScriptSource for UnitScript {
+    fn read(&mut self, name: &[u8]) -> Option<Vec<u8>> {
+        read_script(self, name)
+    }
 }
 
 /// `WonderStartedChat`: notice of another player's wonder in the chat log.
