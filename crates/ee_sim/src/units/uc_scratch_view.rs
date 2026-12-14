@@ -31,13 +31,6 @@ pub(crate) struct Scratch {
 
 type Tile = [i32; 2];
 
-// the map's C++ reads (EEPhysics.cpp, EEFOFindNewTargetNearOldTarget.cpp)
-
-#[inline]
-fn ptr_mut<T>(h: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
 pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
     match op {

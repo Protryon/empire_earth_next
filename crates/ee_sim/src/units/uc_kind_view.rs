@@ -13,7 +13,6 @@ use crate::units::uc_anim::*;
 use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
-use crate::units::ucs_impact::*;
 use crate::units::ucs_shots::*;
 use crate::units::ucx_transports::*;
 
