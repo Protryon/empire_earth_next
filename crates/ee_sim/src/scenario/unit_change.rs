@@ -72,15 +72,15 @@ const MODE_INCREASE: i32 = 0;
 const MODE_DECREASE: i32 = 1;
 
 fn value<H: Host>(h: &mut H, field: i64) -> i64 {
-    h.world(WorldOp::CuValue, [field, 0, 0, 0, 0, 0])
+    h.world(WorldOp::CuValue(field))
 }
 
 fn set<H: Host>(h: &mut H, field: i64, v: i64) {
-    h.world(WorldOp::CuSet, [field, v, 0, 0, 0, 0]);
+    h.world(WorldOp::CuSet(field, v));
 }
 
 fn random<H: Host>(h: &mut H, low: i32, high: i32) -> i32 {
-    h.world(WorldOp::CuRandom, [low as i64, high as i64, 0, 0, 0, 0]) as i32
+    h.world(WorldOp::CuRandom(low as i64, high as i64)) as i32
 }
 
 fn float(bits: i64) -> f32 {
@@ -243,6 +243,7 @@ pub fn change_unit<H: Host>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::world_route::Trace;
     use std::collections::BTreeMap;
 
     /// One unit's values, the draws the world hands out in order, and the log of the calls.
@@ -257,14 +258,15 @@ mod tests {
         fn read(&mut self, _op: ScenarioRead) -> i64 {
             0
         }
-        fn world(&mut self, op: WorldOp, args: [i64; 6]) -> i64 {
+        fn world(&mut self, request: WorldOp) -> i64 {
+            let (op, args) = request.trace();
             match op {
-                WorldOp::CuRandom => {
+                Trace::CuRandom => {
                     self.log.push(format!("random {} {}", args[0], args[1]));
                     self.draws.remove(0)
                 }
-                WorldOp::CuValue => *self.values.get(&args[0]).unwrap_or(&0),
-                WorldOp::CuSet => {
+                Trace::CuValue => *self.values.get(&args[0]).unwrap_or(&0),
+                Trace::CuSet => {
                     self.log.push(format!("set {} {}", args[0], args[1]));
                     if args[0] == EE_SCENARIO_CU_GARRISON {
                         *self.values.entry(args[0]).or_insert(0) += args[1];

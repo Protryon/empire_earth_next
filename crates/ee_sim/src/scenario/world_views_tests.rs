@@ -40,12 +40,12 @@ impl Lookups for Look<'_> {
 }
 
 /// `answer(op, a)` over the fixture, on a context whose unit is `unit`.
-fn ask(f: &Fixture, unit: usize, op: WorldOp, a: [i64; 6]) -> Option<i64> {
+fn ask(f: &Fixture, unit: usize, op: WorldOp) -> Option<i64> {
     let look =
         Look { f, effect: EeScenarioEffectFields { mTechnology: -3, mTaskArea: 0xffff_fff0, ..Default::default() } };
     let mut ctx = crate::scenario::entry::EeScenarioHostContext { unit: unit as *mut c_void, ..Default::default() };
     let mut target = crate::scenario::host::ScenarioHostTarget::Host(&mut ctx);
-    answer_from(Some(WorldView::fixture(&f.world)), (op, &a), &mut target, &look)
+    answer_from(Some(WorldView::fixture(&f.world)), op, &mut target, &look)
 }
 
 const SOLDIER: i64 = 0x0100_0002;
@@ -69,7 +69,7 @@ fn a_transport_is_identified_by_its_class() {
     let f = crate::world::view_tests::fixture_with_category(
         crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32,
     );
-    assert_eq!(ask(&f, 0, WorldOp::Unit, [SOLDIER, EE_SCENARIO_UV_TRANSPORT, 0, 0, 0, 0]), Some(1));
+    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER, EE_SCENARIO_UV_TRANSPORT)), Some(1));
 }
 
 #[test]
@@ -78,11 +78,11 @@ fn a_unit_s_values_by_id() {
     write_world(|world| world.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = None);
     // A complex unit without a container reports -1. A plain unit has no
     // complex record and follows the missing-field fallback instead.
-    assert_eq!(ask(&f, 0, WorldOp::Unit, [SOLDIER, EE_SCENARIO_UV_CONTAINER, 0, 0, 0, 0]), Some(-1));
+    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER, EE_SCENARIO_UV_CONTAINER)), Some(-1));
     let _container = ArenaContainerGuard::install(&mut f);
-    let v = |field| ask(&f, 0, WorldOp::Unit, [SOLDIER, field, 0, 0, 0, 0]);
+    let v = |field| ask(&f, 0, WorldOp::Unit(SOLDIER, field));
     assert_eq!(v(EE_SCENARIO_UV_EXISTS), Some(1));
-    assert_eq!(ask(&f, 0, WorldOp::Unit, [7, EE_SCENARIO_UV_EXISTS, 0, 0, 0, 0]), Some(0));
+    assert_eq!(ask(&f, 0, WorldOp::Unit(7, EE_SCENARIO_UV_EXISTS)), Some(0));
     assert_eq!(v(EE_SCENARIO_UV_COMPLEX), Some(1));
     assert_eq!(v(EE_SCENARIO_UV_HIT_POINTS), Some(90));
     assert_eq!(v(EE_SCENARIO_UV_DAMAGED), Some(1));
@@ -97,7 +97,7 @@ fn a_unit_s_values_by_id() {
     assert_eq!(v(EE_SCENARIO_UV_CARGO), Some(2));
     assert_eq!(v(EE_SCENARIO_UV_TRANSPORT), Some(0));
     // the tree is an EEUnit without a class: the class's values are 0, as no read reached them
-    let tree = |field| ask(&f, 0, WorldOp::Unit, [TREE, field, 0, 0, 0, 0]);
+    let tree = |field| ask(&f, 0, WorldOp::Unit(TREE, field));
     assert_eq!(tree(EE_SCENARIO_UV_CONTAINER), Some(0));
     assert_eq!(
         (tree(EE_SCENARIO_UV_COMPLEX), tree(EE_SCENARIO_UV_TYPE), tree(EE_SCENARIO_UV_HIT_POINTS)),
@@ -109,53 +109,53 @@ fn a_unit_s_values_by_id() {
 fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     let mut f = fixture();
     let _container = ArenaContainerGuard::install(&mut f);
-    let x = |op, a0| ask(&f, 0, op, [a0, 0, 0, 0, 0, 0]);
-    assert_eq!((x(WorldOp::UnitTileX, SOLDIER), x(WorldOp::UnitOnTile, SOLDIER)), (Some(1), Some(1)));
-    assert_eq!(x(WorldOp::UnitInContainer, SOLDIER), Some(1));
-    assert_eq!(x(WorldOp::ContainerNull, SOLDIER), Some(0));
-    assert_eq!(x(WorldOp::ContainerOnTile, SOLDIER), Some(1));
-    assert_eq!(x(WorldOp::Category, SOLDIER), Some(6));
-    assert_eq!(x(WorldOp::GoalKind, SOLDIER), Some(11));
-    assert_eq!(x(WorldOp::UnitZ, SOLDIER), Some(bits(30.0)));
-    assert_eq!(ask(&f, 0, WorldOp::LocationAt, [SOLDIER, 1, 3, 0, 0, 0]), Some(bits(20.0)));
-    assert_eq!(ask(&f, 0, WorldOp::LocationAt, [SOLDIER, 4, 0, 0, 0, 0]), None);
+    let x = |op| ask(&f, 0, op);
+    assert_eq!((x(WorldOp::UnitTileX(SOLDIER)), x(WorldOp::UnitOnTile(SOLDIER))), (Some(1), Some(1)));
+    assert_eq!(x(WorldOp::UnitInContainer(SOLDIER)), Some(1));
+    assert_eq!(x(WorldOp::ContainerNull(SOLDIER)), Some(0));
+    assert_eq!(x(WorldOp::ContainerOnTile(SOLDIER)), Some(1));
+    assert_eq!(x(WorldOp::Category(SOLDIER)), Some(6));
+    assert_eq!(x(WorldOp::GoalKind(SOLDIER)), Some(11));
+    assert_eq!(x(WorldOp::UnitZ(SOLDIER)), Some(bits(30.0)));
+    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER, 1, 3)), Some(bits(20.0)));
+    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER, 4, 0)), None);
     // the map: tile (1, 0) missing, (0, 0) deep water (terrain 1)
-    let tile = |op, x, y| ask(&f, 0, op, [x, y, 0, 0, 0, 0]);
-    assert_eq!((tile(WorldOp::TileExists, 0, 0), tile(WorldOp::TileExists, 1, 0)), (Some(1), Some(0)));
-    assert_eq!(tile(WorldOp::TileWater, 0, 0), Some(1));
-    assert_eq!(tile(WorldOp::ApplyTileHeight, 1, 1), Some(bits(1.0)));
-    assert_eq!(x(WorldOp::EffectTech, 0), Some(-3));
-    assert_eq!(x(WorldOp::EffectTaskArea, 0), Some(0xffff_fff0));
-    assert_eq!(x(WorldOp::PlayerIsCurrent, 1), Some(1));
-    assert_eq!(x(WorldOp::PlayerIsCurrent, 0), Some(0));
-    assert_eq!(x(WorldOp::ClassCount, 0), Some(1));
+    let tile = |op| ask(&f, 0, op);
+    assert_eq!((tile(WorldOp::TileExists(0, 0)), tile(WorldOp::TileExists(1, 0))), (Some(1), Some(0)));
+    assert_eq!(tile(WorldOp::TileWater(0, 0)), Some(1));
+    assert_eq!(tile(WorldOp::ApplyTileHeight(1, 1)), Some(bits(1.0)));
+    assert_eq!(x(WorldOp::EffectTech), Some(-3));
+    assert_eq!(x(WorldOp::EffectTaskArea), Some(0xffff_fff0));
+    assert_eq!(x(WorldOp::PlayerIsCurrent(1)), Some(1));
+    assert_eq!(x(WorldOp::PlayerIsCurrent(0)), Some(0));
+    assert_eq!(x(WorldOp::ClassCount), Some(1));
     // a statement on C++ objects stays the C++ host's
-    assert_eq!(x(WorldOp::Detach, SOLDIER), None);
+    assert_eq!(x(WorldOp::Detach(SOLDIER)), None);
 }
 
 #[test]
 fn the_class_attribute_reads_on_handles_and_the_world_s() {
     let f = fixture();
-    let k = |op, a0: usize| ask(&f, 0, op, [a0 as i64, 0, 0, 0, 0, 0]);
-    assert_eq!(k(WorldOp::Player, 1), Some(f.player_addr as i64));
-    assert_eq!(k(WorldOp::PlayerId, f.player_addr), Some(1));
-    assert_eq!(k(WorldOp::AttributeFirstUnit, f.player_addr), Some(f.tree_addr as i64));
-    assert_eq!(k(WorldOp::AttributeNextUnit, f.tree_addr), Some(f.soldier_addr as i64));
-    assert_eq!(k(WorldOp::UnitClass, f.soldier_addr), Some(f.class_addr as i64));
-    assert_eq!(k(WorldOp::AttributeUnitComplex, f.tree_addr), Some(0));
-    assert_eq!(k(WorldOp::ClassFields, f.class_addr), Some(f.class_fields_addr as i64));
-    assert_eq!(k(WorldOp::UpgradeFields, addr(&*f.stats)), Some(addr(&f.stats.fields) as i64));
-    assert_eq!(k(WorldOp::CurrentPlayer, 0), Some(1));
-    assert_eq!(k(WorldOp::MapSize, 0), Some(2));
-    assert_eq!(k(WorldOp::UnitId, f.soldier_addr), Some(SOLDIER));
-    assert_eq!(k(WorldOp::AreaCenter, 4), Some(5));
+    let k = |op| ask(&f, 0, op);
+    assert_eq!(k(WorldOp::Player(1 as i64)), Some(f.player_addr as i64));
+    assert_eq!(k(WorldOp::PlayerId(f.player_addr as i64)), Some(1));
+    assert_eq!(k(WorldOp::AttributeFirstUnit(f.player_addr as i64)), Some(f.tree_addr as i64));
+    assert_eq!(k(WorldOp::AttributeNextUnit(f.tree_addr as i64)), Some(f.soldier_addr as i64));
+    assert_eq!(k(WorldOp::UnitClass(f.soldier_addr as i64)), Some(f.class_addr as i64));
+    assert_eq!(k(WorldOp::AttributeUnitComplex(f.tree_addr as i64)), Some(0));
+    assert_eq!(k(WorldOp::ClassFields(f.class_addr as i64)), Some(f.class_fields_addr as i64));
+    assert_eq!(k(WorldOp::UpgradeFields(addr(&*f.stats) as i64)), Some(addr(&f.stats.fields) as i64));
+    assert_eq!(k(WorldOp::CurrentPlayer), Some(1));
+    assert_eq!(k(WorldOp::MapSize), Some(2));
+    assert_eq!(k(WorldOp::UnitId(f.soldier_addr as i64)), Some(SOLDIER));
+    assert_eq!(k(WorldOp::AreaCenter(4 as i64)), Some(5));
 }
 
 #[test]
 fn the_unit_change_reads_the_context_s_unit() {
     let f = fixture();
     let soldier = f.soldier_addr;
-    let cu = |unit, field| ask(&f, unit, WorldOp::CuValue, [field, 0, 0, 0, 0, 0]);
+    let cu = |unit, field| ask(&f, unit, WorldOp::CuValue(field));
     assert_eq!(cu(soldier, EE_SCENARIO_CU_EXISTS), Some(1));
     assert_eq!(cu(0, EE_SCENARIO_CU_EXISTS), Some(0));
     assert_eq!(
@@ -172,10 +172,10 @@ fn the_camera_statements_of_the_rounds_and_the_effects() {
     use crate::scenario::manager_compose::EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD;
     assert_eq!(round_camera_op(EE_SCENARIO_ROUND_CAMERA_SET_MODE, 2), Some((EE_SCENARIO_CAMERA_SET_MODE, 2)));
     assert_eq!(round_camera_op(EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD, 0), Some((EE_SCENARIO_CAMERA_ZOOM, 0)));
-    assert_eq!(effect_camera_op(WorldOp::CameraMode, 0), Some((EE_SCENARIO_CAMERA_SET_MODE, 3)));
-    assert_eq!(effect_camera_op(WorldOp::CameraSetZoom, 7), Some((EE_SCENARIO_CAMERA_SET_ZOOM, 7)));
+    assert_eq!(effect_camera_op(WorldOp::CameraMode), Some((EE_SCENARIO_CAMERA_SET_MODE, 3)));
+    assert_eq!(effect_camera_op(WorldOp::CameraSetZoom(7)), Some((EE_SCENARIO_CAMERA_SET_ZOOM, 7)));
     assert_eq!(round_camera_op(EE_SCENARIO_ROUND_NUM_PLAYERS, 0), None);
-    assert_eq!(effect_camera_op(WorldOp::Detach, 0), None);
+    assert_eq!(effect_camera_op(WorldOp::Detach(0)), None);
 }
 
 #[test]
@@ -250,11 +250,11 @@ fn the_events_rounds_and_host_reads_from_the_views() {
 fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answered() {
     let f = fixture();
     let soldier = f.soldier_addr as i64;
-    assert_eq!(ask(&f, 0, WorldOp::PartLocked, [soldier, 0, 0, 0, 0, 0]), Some(0));
+    assert_eq!(ask(&f, 0, WorldOp::PartLocked(soldier)), Some(0));
     crate::scenario::world_views::write_world(|w| {
         w.units_mut().get_mut(f.soldier_id).unwrap().complex.mIsLocked = true;
     });
-    assert_eq!(ask(&f, 0, WorldOp::PartLocked, [soldier, 0, 0, 0, 0, 0]), Some(1));
+    assert_eq!(ask(&f, 0, WorldOp::PartLocked(soldier)), Some(1));
     // Detached effects remain usable by their owners but cease to be scenario rows.
     let shared = crate::world::game_hooks::shared();
     let records = &shared.graphic_effects;
@@ -265,12 +265,12 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     })]);
     let row = records.get(0);
     records.retain(row);
-    assert_eq!(ask(&f, 0, WorldOp::GfxKind, [row as i64, 0, 0, 0, 0, 0]), Some(23));
+    assert_eq!(ask(&f, 0, WorldOp::GfxKind(row as i64)), Some(23));
     records.replace(Vec::new());
-    assert_eq!(ask(&f, 0, WorldOp::GfxKind, [row as i64, 0, 0, 0, 0, 0]), Some(0));
+    assert_eq!(ask(&f, 0, WorldOp::GfxKind(row as i64)), Some(0));
     assert_eq!(records.read(row, |r| r.fields.mKind), Some(23));
     records.release(row);
-    assert_eq!(ask(&f, 0, WorldOp::GfxKind, [0, 0, 0, 0, 0, 0]), Some(0));
+    assert_eq!(ask(&f, 0, WorldOp::GfxKind(0)), Some(0));
 }
 
 #[test]

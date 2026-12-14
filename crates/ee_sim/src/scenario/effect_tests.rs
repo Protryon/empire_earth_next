@@ -2,7 +2,7 @@
 
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::placement::TileQuery;
-use crate::scenario::world_route::WorldOp;
+use crate::scenario::world_route::{Trace, WorldOp};
 use std::collections::BTreeMap;
 
 use super::*;
@@ -45,7 +45,7 @@ struct World {
     players: i32,
     current: i64,
     draws: Vec<i64>,
-    answers: BTreeMap<WorldOp, i64>,
+    answers: BTreeMap<Trace, i64>,
     tiles: Vec<(i32, i32)>,
     occupants: BTreeMap<(i32, i32), Vec<u64>>,
     refused_once: Option<u64>,
@@ -110,10 +110,11 @@ impl Host for World {
     fn object(&mut self, index: i32) -> Option<EeScenarioObjectFields> {
         self.objects.get(&index).map(|o| o.0)
     }
-    fn world(&mut self, op: WorldOp, a: [i64; 6]) -> i64 {
+    fn world(&mut self, request: WorldOp) -> i64 {
+        let (op, a) = request.trace();
         let u = self.units.get(&a[0]).cloned();
         match op {
-            WorldOp::Unit => {
+            Trace::Unit => {
                 let Some(u) = u else {
                     assert_eq!(a[1], EE_SCENARIO_UV_EXISTS, "a missing unit's value {}", a[1]);
                     return 0;
@@ -135,22 +136,22 @@ impl Host for World {
                     f => u.flags.get(&f).copied().unwrap_or(0),
                 };
             }
-            WorldOp::CurrentPlayer => return self.current,
-            WorldOp::ObjectEvaluate => {
+            Trace::CurrentPlayer => return self.current,
+            Trace::ObjectEvaluate => {
                 self.log.push(format!("evaluate {}", a[0]));
                 return self.objects.contains_key(&(a[0] as i32)) as i64;
             }
-            WorldOp::GroupNew => self.group.clear(),
-            WorldOp::GroupAdd | WorldOp::GroupAddTasked => self.group.push(a[0]),
-            WorldOp::GroupCount => return self.group.len() as i64,
-            WorldOp::GroupUnit => return self.group[a[0] as usize],
-            WorldOp::GroupFirst => return self.group.first().copied().unwrap_or(-1),
+            Trace::GroupNew => self.group.clear(),
+            Trace::GroupAdd | Trace::GroupAddTasked => self.group.push(a[0]),
+            Trace::GroupCount => return self.group.len() as i64,
+            Trace::GroupUnit => return self.group[a[0] as usize],
+            Trace::GroupFirst => return self.group.first().copied().unwrap_or(-1),
             _ => {}
         }
         let args: Vec<String> = a.iter().rev().skip_while(|&&v| v == 0).map(|v| v.to_string()).collect();
         let args: Vec<String> = args.into_iter().rev().collect();
         self.log.push(format!("{op} {}", args.join(" ")).trim_end().to_string());
-        if op == WorldOp::CalTryUnit && self.refused_once == Some(a[1] as u64) {
+        if op == Trace::CalTryUnit && self.refused_once == Some(a[1] as u64) {
             self.refused_once = None;
             return 0;
         }
@@ -165,7 +166,7 @@ fn effect(ty: u32) -> EeScenarioEffectFields {
 }
 
 /// The log's world calls of `op` (as "op args").
-fn of(w: &World, op: WorldOp) -> Vec<String> {
+fn of(w: &World, op: Trace) -> Vec<String> {
     let prefix = format!("{op}");
     w.log.iter().filter(|l| l.split(' ').next() == Some(&prefix)).cloned().collect()
 }
@@ -173,13 +174,13 @@ fn of(w: &World, op: WorldOp) -> Vec<String> {
 #[test]
 fn victory_ends_the_chosen_players_game_and_stops_their_ai() {
     let mut w = World::new(4);
-    w.answers.insert(WorldOp::PlayerObserver, 0);
+    w.answers.insert(Trace::PlayerObserver, 0);
     let mut e = effect(2);
     e.mPlayerAction = 0;
     e.mPlayer = 4; // every computer player
     execute(&mut w, &e, false);
-    let r = WorldOp::PlayerResult;
-    let a = WorldOp::ComputerSetActive;
+    let r = Trace::PlayerResult;
+    let a = Trace::ComputerSetActive;
     assert_eq!(of(&w, r), vec![format!("{r} 2 1"), format!("{r} 3 1")]);
     assert_eq!(of(&w, a), vec![format!("{a} 2"), format!("{a} 3")]);
 }
@@ -193,8 +194,8 @@ fn diplomacy_skips_the_player_itself_and_notices_only_enemies() {
     e.mDiplomacyPlayer = 4; // every computer player: 2 and 3
     e.mDiplomacy = 0;
     execute(&mut w, &e, false);
-    let s = WorldOp::SetStance;
-    let n = WorldOp::NoticeTarget;
+    let s = Trace::SetStance;
+    let n = Trace::NoticeTarget;
     assert_eq!(of(&w, s), vec![format!("{s} 2 3")]);
     assert_eq!(of(&w, n), vec![format!("{n} 2 3")]);
 }
@@ -238,7 +239,7 @@ fn end_cinematic_waits_for_the_dialogue() {
     execute(&mut w, &e, false);
     assert_eq!(w.calls(), vec!["9", "80"]);
     let mut w = World::new(2);
-    w.answers.insert(WorldOp::DialogIdle, 1);
+    w.answers.insert(Trace::DialogIdle, 1);
     execute(&mut w, &e, false);
     assert_eq!(w.calls(), vec!["9", "79"]);
 }
@@ -267,13 +268,13 @@ fn freeze_circles_aircraft_closes_gates_and_leaves_walls() {
     let mut e = effect(1);
     e.mObjectAction = 1;
     execute(&mut w, &e, false);
-    let actions = of(&w, WorldOp::Action);
+    let actions = of(&w, Trace::Action);
     assert_eq!(
         actions,
         vec![format!("24 1 {EE_SCENARIO_K_ACTION_CIRCLE}"), format!("24 2 {EE_SCENARIO_K_ACTION_CLOSING}")]
     );
-    assert_eq!(of(&w, WorldOp::SetDisabled), vec!["26 1 1", "26 2 1", "26 3 1"]);
-    assert_eq!(of(&w, WorldOp::SetCommandable), vec!["27 1", "27 2", "27 3"]);
+    assert_eq!(of(&w, Trace::SetDisabled), vec!["26 1 1", "26 2 1", "26 3 1"]);
+    assert_eq!(of(&w, Trace::SetCommandable), vec!["27 1", "27 2", "27 3"]);
 }
 
 #[test]
@@ -289,7 +290,7 @@ fn owner_converts_farms_last_and_the_newest_first() {
     e.mObjectAction = 9;
     e.mNewOwner = 8; // player 2
     execute(&mut w, &e, false);
-    let c = WorldOp::Convert;
+    let c = Trace::Convert;
     assert_eq!(of(&w, c), vec![format!("{c} 8 2"), format!("{c} 7 2"), format!("{c} 9 2"), format!("{c} 5 2")]);
 }
 
@@ -305,9 +306,9 @@ fn class_attributes_go_once_to_each_type_and_player() {
     e.mObjectAction = 12;
     e.mAttribute = 25;
     e.mAttributeAmount = 5;
-    w.answers.insert(WorldOp::CaUpgrade, 1);
+    w.answers.insert(Trace::CaUpgrade, 1);
     execute(&mut w, &e, false);
-    let m = WorldOp::CaPending;
+    let m = Trace::CaPending;
     assert_eq!(of(&w, m), vec![format!("{m} 2 40 25 0 5"), format!("{m} 3 41 25 0 5")]);
 }
 
@@ -319,17 +320,17 @@ fn area_calamity_preserves_tile_order_and_retries_only_refused_casts() {
     w.occupants.insert((2, 1), vec![19, 21, 9]);
     w.occupants.insert((3, 1), vec![19, 9]);
     w.refused_once = Some(19);
-    w.answers.insert(WorldOp::CalClass, 1);
-    w.answers.insert(WorldOp::CalType, 3);
-    w.answers.insert(WorldOp::CalTryUnit, 1);
-    w.answers.insert(WorldOp::AreaState, 0);
+    w.answers.insert(Trace::CalClass, 1);
+    w.answers.insert(Trace::CalType, 3);
+    w.answers.insert(Trace::CalTryUnit, 1);
+    w.answers.insert(Trace::AreaState, 0);
     let mut e = effect(5);
     e.mGameAction = 2;
     e.mPlacedEffect = 4;
     e.mUsesPlaceArea = true;
     e.mPlaceArea = 6;
     execute(&mut w, &e, false);
-    assert_eq!(of(&w, WorldOp::CalTryUnit), ["70 4 21", "70 4 19", "70 4 19", "70 4 9"]);
+    assert_eq!(of(&w, Trace::CalTryUnit), ["70 4 21", "70 4 19", "70 4 19", "70 4 9"]);
 }
 
 #[test]
@@ -337,17 +338,17 @@ fn a_location_calamity_strikes_the_first_shuffled_tile() {
     let mut w = World::new(2);
     w.tiles = vec![(1, 1), (2, 2), (3, 3)];
     w.draws = vec![0, 2]; // the shuffle: (2,2) to the front, then (3,3) stays
-    w.answers.insert(WorldOp::CalClass, 1);
-    w.answers.insert(WorldOp::CalType, 2);
-    w.answers.insert(WorldOp::CalCanCast, 1);
-    w.answers.insert(WorldOp::AreaState, 0);
+    w.answers.insert(Trace::CalClass, 1);
+    w.answers.insert(Trace::CalType, 2);
+    w.answers.insert(Trace::CalCanCast, 1);
+    w.answers.insert(Trace::AreaState, 0);
     let mut e = effect(5);
     e.mGameAction = 2;
     e.mPlacedEffect = 4;
     e.mUsesPlaceArea = true;
     e.mPlaceArea = 6;
     execute(&mut w, &e, false);
-    assert_eq!(of(&w, WorldOp::CalLocation), vec!["68 4 2 2"]);
+    assert_eq!(of(&w, Trace::CalLocation), vec!["68 4 2 2"]);
 }
 
 #[test]
@@ -367,11 +368,11 @@ fn task_object_deals_units_round_robin_and_moves_each_player_group() {
     e.mTaskAction = 0;
     execute(&mut w, &e, false);
     // target 20 takes sources 1 and 3 (players 2 and 3), target 21 takes source 2 (player 2)
-    assert_eq!(of(&w, WorldOp::GroupNew), vec!["141 2", "141 3", "141 2"]);
+    assert_eq!(of(&w, Trace::GroupNew), vec!["141 2", "141 3", "141 2"]);
     // another player's target is attacked, an own unit moved to
-    assert_eq!(of(&w, WorldOp::GroupAttack), vec!["150 20", "150 21"]);
+    assert_eq!(of(&w, Trace::GroupAttack), vec!["150 20", "150 21"]);
     let (x5, y6) = (5.0f32.to_bits(), 6.0f32.to_bits());
-    assert_eq!(of(&w, WorldOp::GroupMove), vec![format!("174 {x5} {y6} 1")]);
+    assert_eq!(of(&w, Trace::GroupMove), vec![format!("174 {x5} {y6} 1")]);
 }
 
 #[test]
@@ -379,23 +380,23 @@ fn task_area_places_off_map_units_and_groups_the_rest() {
     let mut w = World::new(4).object(0, &[1, 2]).unit(1, living(2, 4, 4)).unit(2, living(2, -10000, -10000));
     w.tiles = vec![(9, 9), (10, 11)];
     w.draws = vec![1];
-    w.answers.insert(WorldOp::AreaState, 0);
+    w.answers.insert(Trace::AreaState, 0);
     let mut e = effect(1);
     e.mObjectAction = 6;
     e.mTaskArea = 2;
     e.mTaskAction = 1;
     execute(&mut w, &e, false);
     let (x, y) = (10.0f32.to_bits(), 11.0f32.to_bits());
-    assert_eq!(of(&w, WorldOp::AreaLocation), vec![format!("184 {x} {y}")]);
-    assert_eq!(of(&w, WorldOp::AreaPlace), vec!["181 2"]);
-    assert_eq!(of(&w, WorldOp::GroupPatrolTo), vec![format!("171 2 {x} {y} 1")]);
+    assert_eq!(of(&w, Trace::AreaLocation), vec![format!("184 {x} {y}")]);
+    assert_eq!(of(&w, Trace::AreaPlace), vec!["181 2"]);
+    assert_eq!(of(&w, Trace::GroupPatrolTo), vec![format!("171 2 {x} {y} 1")]);
     assert_eq!(w.log.last().unwrap(), "183");
 }
 
 #[test]
 fn task_area_with_no_tiles_does_nothing_more() {
     let mut w = World::new(4).object(0, &[1]).unit(1, living(2, 4, 4));
-    w.answers.insert(WorldOp::AreaState, 0);
+    w.answers.insert(Trace::AreaState, 0);
     let mut e = effect(1);
     e.mObjectAction = 6;
     execute(&mut w, &e, false);
@@ -407,7 +408,7 @@ fn the_ai_military_effects_do_nothing() {
     // main's stage 5 deleted the C++ attack groups these effects raised and aimed
     for action in 0..3 {
         let mut w = World::new(4).object(5, &[30]).unit(30, living(1, 3, 3));
-        w.answers.insert(WorldOp::PlayerIsComputer, 1);
+        w.answers.insert(Trace::PlayerIsComputer, 1);
         let mut e = effect(6);
         e.mAIAction = action;
         e.mPlayer = 4;
@@ -433,9 +434,9 @@ fn script_camera_follows_camera_objects() {
     e.mUsesLocationArea = false;
     execute(&mut w, &e, false);
     // (zoom 3: level 2 * 0.02 - 1 is below 0, so the zoom's argument is 0)
-    let keys = of(&w, WorldOp::CameraKey);
+    let keys = of(&w, Trace::CameraKey);
     assert_eq!(keys, vec!["89 1".to_string(), "89 2 500".to_string()]);
-    assert_eq!(of(&w, WorldOp::CameraZoom), vec!["88"]);
+    assert_eq!(of(&w, Trace::CameraZoom), vec!["88"]);
     assert_eq!(w.log.last().unwrap(), "90");
 }
 
@@ -452,7 +453,7 @@ fn script_camera_moves_between_units_without_camera_objects() {
     e.mUsesLocationArea = false;
     execute(&mut w, &e, false);
     let level = (-1.1f32).to_bits();
-    assert_eq!(of(&w, WorldOp::CameraMove), vec![format!("93 2 1 0 100 {level}")]);
+    assert_eq!(of(&w, Trace::CameraMove), vec![format!("93 2 1 0 100 {level}")]);
 }
 
 #[test]
@@ -463,11 +464,11 @@ fn set_ai_variable_stores_on_computers_and_defers_per_player() {
     e.mPlayer = 4;
     e.mAIAttribute = 0;
     execute(&mut w, &e, false);
-    let stores = of(&w, WorldOp::AiStore);
+    let stores = of(&w, Trace::AiStore);
     let mut writes = Vec::new();
     let deferred = crate::scenario::aivar::ai_variable(&e, &mut writes);
     assert_eq!(stores.len(), writes.len() * 2);
-    assert_eq!(of(&w, WorldOp::AddPendingPlayer).len(), if deferred { 2 } else { 0 });
+    assert_eq!(of(&w, Trace::AddPendingPlayer).len(), if deferred { 2 } else { 0 });
 }
 
 #[test]
