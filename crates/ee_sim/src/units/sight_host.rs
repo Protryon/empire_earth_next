@@ -1,5 +1,4 @@
-//! `EEComplexUnit::SightOn`/`SightOff`'s host in the game (`ee_units_sight_host`, EEComplexUnit.cpp) and the entry
-//! point (sight.rs). Absent from a test binary.
+//! Sight transitions for complex units, using the shared tile and player visibility rules.
 
 #![cfg(not(test))]
 
@@ -9,72 +8,41 @@ use crate::units::tile_sight_host as ts;
 use crate::world::view::PlayerView;
 use ts::Game;
 
-/// unit `a`'s `GetTechTreeNode() != NULL ? GetTechTreeNode()->mData->mKind : -1`
-pub const EE_UNITS_SIGHT_U_NODE_KIND: i32 = 4008;
-/// `gSightUpdatesEnabled`
-pub const EE_UNITS_SIGHT_ENABLED: i32 = 2;
-/// unit `a`'s `AddCenterOffset(f[0], f[1])`
-pub const EE_UNITS_SIGHT_CENTER: i32 = 4;
-/// `gMiniMap->CountCellOn/Off(c, d)`, the terrain mesh's `ReferenceTile/DereferenceTile(c, d)`
-pub const EE_UNITS_SIGHT_SHOW: i32 = 14;
-/// `gWorld.mMap->AddSight/RemoveSight(player a, f[0], f[1], the wonder sight radius, false)`
-pub const EE_UNITS_SIGHT_WONDER: i32 = 15;
-/// the terrain mesh's `ReferenceTile(c, d)` (`EE_UNITS_SIGHT_SHOW` is the minimap's `CountCellOn`)
-pub const EE_UNITS_SIGHT_SHOW_TILE: i32 = 23;
-/// `gMiniMap->CountCellOff(c, d)`
-pub const EE_UNITS_SIGHT_SHOW_OFF: i32 = 24;
-/// the terrain mesh's `DereferenceTile(c, d)`
-pub const EE_UNITS_SIGHT_SHOW_TILE_OFF: i32 = 25;
-/// `gWorld.mMap->RemoveSight(player a, f[0], f[1], the wonder sight radius, false)` (`EE_UNITS_SIGHT_WONDER` the add)
-pub const EE_UNITS_SIGHT_WONDER_OFF: i32 = 26;
-
 /// `f` over the live player `player`'s view.
 fn with_player<R: Default>(player: u64, f: impl FnOnce(&PlayerView<'_>) -> R) -> R {
     crate::units::uu_host::player_read(player, |p| f(&p))
 }
 
-impl Game<'_> {
-    #[allow(clippy::too_many_arguments)] // the switch's operands
-    fn op(&mut self, op: i32, _on: bool, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -> i64 {
-        // SAFETY: the Rust host answers all remaining sight ops
-        crate::units::host_fwd::sight(op, a, b, c, d, f).unwrap_or(0)
-    }
-    fn q(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
-        self.op(op, false, a, b, c, d, &mut [0.0; 3])
-    }
-}
-
 impl SightHost for Game<'_> {
     fn unit(&mut self, u: u64) -> EeUnitsSightUnit {
-        // the records' members read here; the class's land building test and the tech node's kind are the host's
-        let mut out = {
-            let t = self.token;
-            let view = crate::units::rec::unit_view(t, u).expect("ee_units::sight: a unit");
-            let class = view.class().expect("ee_units::sight: the unit's class");
-            let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
-            let player = view.player();
-            let hit_points: i32 = view.hit_points() as i32;
-            let wonder_bonus: i32 = class.unit_class().fields.mWonderBonus;
-            EeUnitsSightUnit {
-                line_of_sight: stats + view.sight(),
-                player: player.map_or(0, |p| p.handle()),
-                save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
-                hit_points,
-                is_built: u8::from(view.is_built()),
-                land_building: u8::from({
-                    let cat = class.category();
-                    crate::units::cls_dispatch::is_land_building(cat as usize)
-                }),
-                tile_size: class.tile_size() as i32,
-                wonder_bonus,
-                node_kind: 0,
-            }
-        };
-        out.node_kind = self.q(EE_UNITS_SIGHT_U_NODE_KIND, u, 0, 0, 0) as i32;
-        out
+        let t = self.token;
+        let view = crate::units::rec::unit_view(t, u).expect("ee_units::sight: a unit");
+        let class = view.class().expect("ee_units::sight: the unit's class");
+        let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
+        let player = view.player();
+        let hit_points: i32 = view.hit_points() as i32;
+        let wonder_bonus: i32 = class.unit_class().fields.mWonderBonus;
+        EeUnitsSightUnit {
+            line_of_sight: stats + view.sight(),
+            player: player.map_or(0, |p| p.handle()),
+            save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
+            hit_points,
+            is_built: u8::from(view.is_built()),
+            land_building: u8::from({
+                let cat = class.category();
+                crate::units::cls_dispatch::is_land_building(cat as usize)
+            }),
+            tile_size: class.tile_size() as i32,
+            wonder_bonus,
+            node_kind: player
+                .and_then(|p| p.tech_tree())
+                .and_then(|tree| tree.node(class.technology() as i64))
+                .and_then(|node| node.data().map(|d| d.mKind as i32))
+                .unwrap_or(-1),
+        }
     }
     fn updates_enabled(&mut self) -> bool {
-        self.q(EE_UNITS_SIGHT_ENABLED, 0, 0, 0, 0) != 0
+        crate::units::uu_cases::sight_updates_enabled()
     }
     fn is_foundation(&mut self, u: u64) -> bool {
         crate::units::rec::with_unit(u, |u| {
@@ -83,9 +51,7 @@ impl SightHost for Game<'_> {
         .unwrap_or(false)
     }
     fn center_offset(&mut self, u: u64, x: f32, y: f32) -> (f32, f32) {
-        let mut f = [x, y, 0.0];
-        self.op(EE_UNITS_SIGHT_CENTER, false, u, 0, 0, 0, &mut f);
-        (f[0], f[1])
+        crate::units::cu_more::game::center_offset(u, x, y)
     }
     fn current_player(&mut self) -> u64 {
         self.world.map_or(0, |w| w.current_player().map_or(0, |p| p.handle()))
@@ -120,17 +86,12 @@ impl SightHost for Game<'_> {
         ts::player_change(self, player, tile, [x, y], true, on);
     }
     fn show(&mut self, on: bool, x: i32, y: i32) {
-        let (cell, mesh) = if on {
-            (EE_UNITS_SIGHT_SHOW, EE_UNITS_SIGHT_SHOW_TILE)
-        } else {
-            (EE_UNITS_SIGHT_SHOW_OFF, EE_UNITS_SIGHT_SHOW_TILE_OFF)
-        };
-        self.op(cell, on, 0, 0, x as i64, y as i64, &mut [0.0; 3]);
-        self.op(mesh, on, 0, 0, x as i64, y as i64, &mut [0.0; 3]);
+        self.show_tile(x, y, on);
     }
     fn wonder_sight(&mut self, on: bool, player: u64, x: f32, y: f32) {
-        let op = if on { EE_UNITS_SIGHT_WONDER } else { EE_UNITS_SIGHT_WONDER_OFF };
-        self.op(op, on, player, 0, 0, 0, &mut [x, y, 0.0]);
+        use ee_data::world_constants::EEWorldConstant;
+        let radius = ee_data::tables::ee_data_world_entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue;
+        ts::sight_near(player, [x, y], radius, false, on);
     }
     fn num_players(&mut self) -> u32 {
         self.world.map_or(0, |w| w.num_players() as u32)

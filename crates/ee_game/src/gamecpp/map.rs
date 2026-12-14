@@ -18,19 +18,11 @@ use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regio
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::terrain::TerrainField;
-use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use ee_sim::world::view::{MapView, WorldView};
 
 use crate::app::world_capture::ee_app_capture_map_checksum;
 use ee_sim::terrain::ground::SlopeAxis;
-
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-
-    pub(crate) use ee_sim::units::dm_body::game::ee_units_dm_body;
-}
 
 use super::db_media;
 use super::{fwrite_bytes, P};
@@ -364,12 +356,11 @@ pub fn ee_gamecpp_map_sight_pass(map: *mut c_void, pass: u32, player: *mut c_voi
         ee_sim::units::tile_sight_host::map_sight(KINDS[pass as usize], player as u64);
         if pass == 2 {
             for i in 1..rts(map as P).mU19561C as usize {
-                let player = crate::gamecpp::records::g_player(i) as *mut c_void;
-                // SAFETY: a live player of the world, on the simulation thread
-                #[cfg(not(test))]
-                sys::ee_units_dm_body(ee_sim::units::dm_body::EE_UNITS_DM_DO_UNREGISTER_PLAYER, player, 0, 0, 0);
-                #[cfg(test)]
-                let _ = player;
+                let player = crate::gamecpp::records::g_player(i);
+                ee_sim::units::dm_body::unregister_player(
+                    &mut ee_sim::units::dm_body::game::Game::default(),
+                    player as u64,
+                );
             }
         }
     });
@@ -518,10 +509,9 @@ pub fn map_save_tile(m: P, file: P, x: i32, y: i32) -> i32 {
     super::tile::tile_save(tile, file, rts(m).mU19561C) as i32
 }
 
-/// PICK_DEFAULT: the load's default terrain (the map's base terrain when saved, made valid; else the default).
-pub fn ee_gamecpp_map_pick_default(map: *mut c_void, default: *mut usize, saved: u8) -> i32 {
-    let m = map as P;
-    let d = if saved != 0 {
+/// Resolve the saved terrain or select the configured default.
+pub(super) fn pick_default_terrain(m: P, saved: bool) -> P {
+    if saved {
         if db_media::terrain_get(fields(m).mU195650 as i32) == 0 {
             fields(m).mU195650 = db_media::default_terrain() as i32 as u32;
         }
@@ -533,28 +523,13 @@ pub fn ee_gamecpp_map_pick_default(map: *mut c_void, default: *mut usize, saved:
         } else {
             0
         }
-    };
-    // SAFETY: the save context's member
-    *super::records::at_head_mut(default as usize, 0) = d;
-    0
+    }
 }
 
-/// TERRAIN_TYPE: the tile's terrain table (kept for TERRAIN_LOAD), whether there is one and its type.
-pub fn ee_gamecpp_map_save_terrain_type(
-    map: *mut c_void,
-    terrain: *mut usize,
-    x: i32,
-    y: i32,
-    io: *mut EeUnitsPlayerSaveIo,
-) -> i32 {
-    let m = map as P;
-    let t = db_media::terrain_get(texture_set_id(m, x as u32, y as u32) as i32);
-    let kind = if t != 0 { crate::gamecpp::records::terrain(t).mTerrainType as i64 } else { 0 };
-    *super::records::ref_mut(terrain) = t;
-    let io_ref = super::records::ref_mut(io);
-    io_ref.b = (t != 0) as u8;
-    io_ref.i = kind;
-    0
+/// The tile's texture table and its terrain type, if available.
+pub(super) fn tile_terrain(m: P, x: i32, y: i32) -> Option<(P, i32)> {
+    let table = db_media::terrain_get(texture_set_id(m, x as u32, y as u32) as i32);
+    (table != 0).then(|| (table, crate::gamecpp::records::terrain(table).mTerrainType))
 }
 
 /// SET_TYPE (and the map host's SET_TERRAIN_TYPE): the tile's terrain type.

@@ -37,27 +37,6 @@ pub struct EeUnitsWaypoints {
 /// `GetPathStart`'s and the others' "no path" answer.
 pub const EE_UNITS_WAYPOINTS_NONE: i32 = 7;
 
-// ---- the path bodies' C++ calls (EEComplexUnit.cpp: statements of `ee_units_cu_host` since units round 14, one
-// each; `unit` the unit, `arg` (the host's `a`) a goal or a value)
-/// `SetGoal(arg, 1, 0)`, `mGoalQueues[0].Insert(1, arg)`, `RefreshGoals()`, `RefreshActiveGoal()`
-pub const EE_UNITS_WP_SET_GOAL: i32 = 15000;
-pub const EE_UNITS_WP_INSERT_GOAL: i32 = 15001;
-pub const EE_UNITS_WP_REFRESH_GOALS: i32 = 15002;
-pub const EE_UNITS_WP_REFRESH_ACTIVE_GOAL: i32 = 15003;
-/// `StartAction(arg)`, the class's `ActionChanged(unit)`
-pub const EE_UNITS_WP_START_ACTION: i32 = 15004;
-pub const EE_UNITS_WP_ACTION_CHANGED: i32 = 15005;
-/// the first goal queue's length and last goal
-pub const EE_UNITS_WP_QUEUE_LENGTH: i32 = 15006;
-pub const EE_UNITS_WP_QUEUE_BACK: i32 = 15007;
-/// the player's `IsHuman()`; `mBoundedPathTiles.clear()`; `gEEAIRegionSize`
-pub const EE_UNITS_WP_IS_HUMAN: i32 = 15008;
-pub const EE_UNITS_WP_CLEAR_BOUNDED: i32 = 15009;
-// (10 was RefreshPath: refresh_path)
-pub const EE_UNITS_WP_REGION_SIZE: i32 = 15011;
-/// `EELocationGoalPoint(arg)` into the point; the world map's closest tile to the point (x | y << 32)
-pub const EE_UNITS_WP_GOAL_POINT: i32 = 15012;
-
 /// `kGoalHealUnit`; `kMovementSea`; `kPathSpeedScale` (0x446dbc)
 #[cfg_attr(test, allow(dead_code))]
 const GOAL_HEAL_UNIT: u8 = 15;
@@ -255,69 +234,27 @@ fn scan_tiles(points: &[[f32; 3]], index: &mut usize, target: (i64, i64), on_map
 mod game {
     use super::*;
     use crate::astar::pm::{self, PathCall};
-    use crate::units::cls_dispatch::{EE_UNITS_BODY_ADJUST_PATH, EE_UNIT_CLASS_BODIES};
     use crate::units::goal_obj;
+    use crate::units::kinds::*;
     use crate::units::rec::{unit_view, with_unit_mut};
     use crate::units::rust_goal::EeUnitsGoalIo;
     use crate::world::{WorldRead, WorldView};
-
-    /// the path bodies' calls (`EE_UNITS_WP_*`)
-    fn ee_units_wp_host(op: i32, unit: u64, arg: u64, point: Option<&mut [f32; 3]>) -> i64 {
-        match op {
-            EE_UNITS_WP_REGION_SIZE => {
-                let mut io = crate::astar::cm_io::EeAStarCmIo::default();
-                crate::astar::cm_io::call_host(crate::astar::cm_io::EE_ASTAR_CM_REGION_SIZE, &mut io)
-            }
-            EE_UNITS_WP_SET_GOAL => {
-                crate::units::goals::ee_units_unit_set_goal(unit, arg, true, 0);
-                0
-            }
-            EE_UNITS_WP_INSERT_GOAL => {
-                crate::units::goals::add_goal(unit, 0, 1, arg);
-                0
-            }
-            EE_UNITS_WP_GOAL_POINT => {
-                let pt = crate::units::goal_calls::ee_units_goal_location_point_any(arg);
-                if let Some(p) = point {
-                    *p = [pt.x, pt.y, pt.z];
-                }
-                0
-            }
-            _ => 0,
-        }
-    }
 
     fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
         crate::units::uu_host::read(f)
     }
 
-    /// One of the path bodies' C++ calls (`EE_UNITS_WP_*`).
-    pub fn host(op: i32, unit: u64, arg: u64) -> i64 {
-        if let Some(v) = crate::units::cu_view::wp_view(op, unit) {
-            return v;
-        }
-        match op {
-            EE_UNITS_WP_START_ACTION => {
-                crate::units::uai_fwd_view::start_action(unit, arg as u32 as i32 as i64);
-                return 0;
-            }
-            EE_UNITS_WP_ACTION_CHANGED => {
-                let class = crate::units::rec::unit_class_handle(unit);
-                crate::units::uck_kinds::game::call(
-                    crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    [class, unit, 0],
-                    [0, 0],
-                    0.0,
-                );
-                return 0;
-            }
-            // units round 20 (fork C): `GetPlayer()->IsHuman()` (the player's kind tag)
-            EE_UNITS_WP_IS_HUMAN => {
-                return crate::units::cu_fwd_view::human(crate::units::cu_fwd_view::owner(unit));
-            }
-            _ => {}
-        }
-        ee_units_wp_host(op, unit, arg, None)
+    /// Starting the action may change the unit's class. Resolve it afterwards.
+    pub(crate) fn prepare_to_move(unit: u64) {
+        crate::units::uai_fwd_view::start_action(unit, crate::units::location::ACTION_PREPARE_TO_MOVE);
+        let class = crate::units::rec::unit_class_handle(unit);
+        crate::units::uck_kinds::action_changed(&mut crate::units::uck_kinds::game::GameK::default(), class, unit);
+    }
+
+    /// Capture both facts while holding the queue. No goal callback may run inside that borrow.
+    pub(crate) fn main_queue(unit: u64) -> (usize, u64) {
+        crate::units::goals::with_queue(unit, 0, |q| (q.len(), q.goal(q.len().wrapping_sub(1)).unwrap_or(0)))
+            .unwrap_or_default()
     }
 
     /// `EEComplexUnit::RefreshPath`: the unit's pending group path completed (`CompleteAutoPath` of its active
@@ -384,13 +321,14 @@ mod game {
         .flatten() else {
             return false;
         };
-        if queued.map_or_else(|| host(EE_UNITS_WP_QUEUE_LENGTH, unit, 0), |n| n as i64) <= 1
-            || !is_path_done(unit)
-            || has_auto_path(unit)
-        {
+        if queued.unwrap_or_default() <= 1 || !is_path_done(unit) || has_auto_path(unit) {
             return false;
         }
-        let region_size = host(EE_UNITS_WP_REGION_SIZE, unit, 0) as i32;
+        // The archived region size can differ from the live influence map.
+        let region_size = crate::astar::cm_io::call_host(
+            crate::astar::cm_io::EE_ASTAR_CM_REGION_SIZE,
+            &mut crate::astar::cm_io::EeAStarCmIo::default(),
+        ) as i32;
         let Some((n, back)) = with_list(unit, |l| (l.len() as i32, l.back().map(|w| w.location))) else {
             return false;
         };
@@ -570,7 +508,7 @@ mod game {
                 }
             } else if !goal_obj::goal_b1c(goal) {
                 keep_attack = true;
-                if host(EE_UNITS_WP_QUEUE_LENGTH, unit, 0) < 2 {
+                if crate::units::goals::queue_len(unit, 0).unwrap_or_default() < 2 {
                     return finish(unit);
                 }
             }
@@ -578,10 +516,11 @@ mod game {
             set_group_path_state(goal, 3);
         }
         if !keep_attack {
-            if host(EE_UNITS_WP_QUEUE_LENGTH, unit, 0) == 0 {
+            let (queued, back) = main_queue(unit);
+            if queued == 0 {
                 return finish(unit);
             }
-            let back = host(EE_UNITS_WP_QUEUE_BACK, unit, 0) as u64;
+
             if goal_kind(back) == GOAL_LOCATION && crate::units::location::get(back).auto_waypoint {
                 return finish(unit);
             }
@@ -597,10 +536,10 @@ mod game {
                 let forced = location && crate::units::location::get(goal).forced_move;
                 let g = new_auto_waypoint(*p, arg, forced);
                 if !keep_attack {
-                    host(EE_UNITS_WP_SET_GOAL, unit, g);
+                    crate::units::goals::ee_units_unit_set_goal(unit, g, true, 0);
                     replaced = true;
                 } else {
-                    host(EE_UNITS_WP_INSERT_GOAL, unit, g);
+                    crate::units::goals::add_goal(unit, 0, 1, g);
                 }
             }
         }
@@ -611,9 +550,8 @@ mod game {
             if !(k == GOAL_LOCATION || k == GOAL_HEAL_UNIT) {
                 return finish(unit);
             }
-            let mut at = [0.0f32; 3];
-            ee_units_wp_host(EE_UNITS_WP_GOAL_POINT, unit, current, Some(&mut at));
-            let (x, y) = (i64::from(um::floor(at[0])), i64::from(um::floor(at[1])));
+            let at = crate::units::goal_calls::ee_units_goal_location_point_any(current);
+            let (x, y) = (i64::from(um::floor(at.x)), i64::from(um::floor(at.y)));
             let tile = read(|t| unit_view(t, unit).map_or((0, 0), |u| u.tile_xy()));
             if tile == (x, y) {
                 return finish(unit);
@@ -627,8 +565,7 @@ mod game {
                 set_group_path_state(current, 4);
             }
         }
-        host(EE_UNITS_WP_START_ACTION, unit, crate::units::location::ACTION_PREPARE_TO_MOVE as u64);
-        host(EE_UNITS_WP_ACTION_CHANGED, unit, 0);
+        prepare_to_move(unit);
         finish(unit);
     }
 
@@ -723,37 +660,28 @@ mod game {
 
     /// `EEUnitClass::AdjustPath(unit, path, smooth)`: the naval classes' bodies (ee_sim::units cls_dispatch.rs).
     pub fn adjust_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
-        let Some((body, sphere, class)) = read(|t| {
+        let Some((kinds, sphere, class)) = read(|t| {
             let u = unit_view(t, unit)?;
             let c = u.class()?;
-            let category = c.category();
-            let body =
-                if category < 256 { EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_ADJUST_PATH][category as usize] } else { 0 };
-            Some((body, c.unit_class().fields.mInnerCollisionSphere, c.handle()))
+            Some((class_kinds_of(c.category() as u32), c.unit_class().fields.mInnerCollisionSphere, c.handle()))
         }) else {
             return;
         };
-        match body {
-            // the naval citizen's (a step under 1 is 1), the priest ship's (a step of 0 is 1)
-            1 | 2 | 5 => {
-                if !smooth {
-                    return;
-                }
-                let mut step = um::lrintf(sphere);
-                if (body == 1 && step <= 0) || step == 0 {
-                    step = 1;
-                }
-                *path = thin_path(path, step);
+        if kinds & EE_CLASS_KIND_SEA_ANIMAL != 0 {
+            crate::units::ucg_sea::sea_animal_path(class, unit, path);
+        } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
+            let kept = crate::units::uu_ffi::naval_path(unit, path, smooth);
+            if smooth {
+                *path = kept.iter().map(|&i| path[i as usize]).collect();
             }
-            3 => {
-                // EEAdjustNavalPath (its UUNT note)
-                let kept = crate::units::uu_ffi::naval_path(unit, path, smooth);
-                if smooth {
-                    *path = kept.iter().map(|&i| path[i as usize]).collect();
-                }
+        } else if smooth
+            && kinds & (EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_PRIEST | EE_CLASS_KIND_SUBMERGED_NAVAL) != 0
+        {
+            let mut step = um::lrintf(sphere);
+            if (kinds & EE_CLASS_KIND_NAVAL_CITIZEN != 0 && step < 0) || step == 0 {
+                step = 1;
             }
-            4 => crate::units::ucg_sea::sea_animal_path(class, unit, path),
-            _ => {}
+            *path = thin_path(path, step);
         }
     }
 

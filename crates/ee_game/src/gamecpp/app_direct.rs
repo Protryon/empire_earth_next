@@ -12,17 +12,6 @@ use super::{records as rec, P};
 
 /// ee_sim's exports that are absent from its test build
 /// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-
-    pub(crate) use ee_sim::units::dm_dop::game::ee_units_dm_dop;
-}
-#[cfg(not(test))]
-use sys::ee_units_dm_dop;
-#[cfg(test)]
-fn ee_units_dm_dop(_: i32, _: u64, _: *mut c_void, _: *mut c_void, _: *mut c_void) -> i64 {
-    unreachable!("ee_units_dm_dop: no game in the tests")
-}
 #[cfg(test)]
 pub(crate) fn upgrade_hit_points(_: P, _: i64, _: f32, _: P) {
     unreachable!("upgrade_hit_points: no game in the tests")
@@ -173,9 +162,7 @@ pub(crate) fn continents_shutdown() {
 
 /// `gDoppelgangerManager.Release()`: each pool's statistics, then its release.
 pub(crate) fn doppelgangers_release() {
-    let null = std::ptr::null_mut();
-    // SAFETY: the manager's own walk (no object)
-    ee_units_dm_dop(ee_sim::units::dm_dop::EE_UNITS_DM_DG_DO_MANAGER_RELEASE, 0, null, null, null);
+    ee_sim::units::dm_dop::release(&mut ee_sim::units::dm_body::game::Game::default());
 }
 
 /// `gWorld.mScenarioManager->Prepare()`.

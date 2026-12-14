@@ -693,7 +693,53 @@ mod recording {
     /// index as a separate argument so a test can queue answers for each slot.
     #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
     pub enum Trace {
-        Other(i32),
+        SetPlacedModel,
+        DereferenceSound,
+        ReferenceSound,
+        StopSound,
+        PlayFrameSound,
+        ClearModel,
+        AreaEffectRadius,
+        AffectingRemovedFrom,
+        AffectingChecksum,
+        AreaEffectChecksum,
+        DestroyHealEffect,
+        DestroyFireEffect,
+        DestroyConversionEffect,
+        UnitStatsReset,
+        UnitStatsLower,
+        TakeOverLoad,
+        RandomBetween,
+        CreateRemainsUnit,
+        IgnoreTarget,
+        TargetIgnored,
+        CaptureIgnored,
+        CanGetTo,
+        TileContinentNonSpace,
+        ContinentId,
+        WaitingGatherer,
+        QueuePushGoal,
+        GoalSetQueueOwner,
+        QueueGoal,
+        NextWaypointPoint,
+        SetGoal,
+        FleeGoal,
+        NewLocationGoal,
+        GroundTarget,
+        GoalReplace,
+        GoalChecksum,
+        MoveSightCircle,
+        ShowOnMinimap,
+        SetGathering,
+        UnloadButtons,
+        LoadButtons,
+        PartLoadButtons,
+        SetAnimationModel,
+        SetPartModel,
+        ModelSound1,
+        ModelSound2,
+        SetFoundationModel,
+        SetGraphicModel,
         AddGeneratedEffect,
         ClearAffecting,
         ClearGenerated,
@@ -1065,7 +1111,17 @@ mod recording {
         /// Operations on an explicit graphic, player, peer or tile do not receive the caller's unit.
         pub(in crate::units) fn subject(self, caller: u64) -> u64 {
             match self {
-                Self::ClearGenerated
+                Self::ContinentId
+                | Self::GroundTarget
+                | Self::ModelSound1
+                | Self::ModelSound2
+                | Self::NewLocationGoal
+                | Self::PartLoadButtons
+                | Self::RandomBetween
+                | Self::TileContinentNonSpace
+                | Self::UnitStatsLower
+                | Self::UnitStatsReset
+                | Self::ClearGenerated
                 | Self::ClearAffecting
                 | Self::FanaticismParam
                 | Self::FanaticismPeriod

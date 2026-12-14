@@ -310,11 +310,7 @@ impl UnitArchive for PlayerFile<'_> {
         }
         // Missing class or incompatible record. Consume the original bytes, remember
         // its id and release the temporary object even if the read failed.
-        let unit = if complex {
-            u12a_small::game::call(u12a_small::EE_UNITS_CU_T_DO_CREATE, [0; 2], [0; 2], [0.0; 3]) as u64
-        } else {
-            crate::units::eu_more::game::new_unit()
-        };
+        let unit = if complex { u12a_small::game::create_unit() } else { crate::units::eu_more::game::new_unit() };
         let result = self.unit_file(unit, true);
         player_op(self.player, PlayerList::LoadedIds, ListOp::Add(unit_id(unit)));
         unit_calls::game::repair_pointers(unit, self.file.major, self.file.minor);

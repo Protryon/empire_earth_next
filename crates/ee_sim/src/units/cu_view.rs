@@ -2,10 +2,8 @@
 
 use crate::units::atc;
 use crate::units::cu_records::Query;
-use crate::units::cu_small::*;
 use crate::units::goals;
 use crate::units::rec;
-use crate::units::u12a_small::*;
 use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
 
 /// `kGoalBuildRepair` (an `EEUnitGoal`'s `mKind`)
@@ -203,49 +201,6 @@ pub(crate) fn current_player() -> Option<u64> {
     })
 }
 
-/// The answer of the AI step's statement `op` (ai.rs's statements; the calls: EEUnitAI.cpp) when it is a plain
-/// record read or store (None: the game's host answers it).
-pub(crate) fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
-    use crate::units::ai::*;
-    let u = U(unit);
-    let v = match op {
-        // units round 15 (fork D): the statements that were one Rust call
-        EE_UNITS_AI_H_DROP_FINISHED_GOALS => {
-            goals::ee_units_unit_drop_finished_goals(unit, false);
-            0
-        }
-        EE_UNITS_AI_H_UPDATE_CAMOUFLAGE => {
-            crate::units::cu_misc::update_camouflage(
-                &mut crate::units::cu_body::game::Game::default(),
-                unit,
-                b as i32 as i64,
-            );
-            0
-        }
-        EE_UNITS_AI_H_COMMAND_TYPE => u.command_type(),
-        EE_UNITS_AI_H_NEXT_TRIGGER_TIME => ulong(with_unit(unit, |x| x.complex.mNextTriggerTime).unwrap_or(0)),
-        EE_UNITS_AI_H_GOAL_KIND => u.goal_kind().map_or(-1, i64::from),
-        EE_UNITS_AI_H_COMMAND => {
-            with_unit(unit, |x| crate::ids::ActionHandle::opt_raw(x.complex.mCommand) as i64).unwrap_or(0)
-        }
-        EE_UNITS_AI_H_HAS_GOAL => i64::from(with_unit(unit, |x| x.complex.mGoalState.is_some()).unwrap_or(false)),
-        EE_UNITS_AI_H_ACTION_TYPE => i64::from(crate::units::script::action_kind(a).unwrap_or(0)),
-        EE_UNITS_AI_H_SET_COMMAND => {
-            UnitEdit::Command(a).apply(unit);
-            0
-        }
-        EE_UNITS_AI_H_SET_NEXT_TRIGGER_TIME => {
-            UnitEdit::NextTriggerTime(b as u32).apply(unit);
-            0
-        }
-        EE_UNITS_AI_H_UNIT_ID => ulong(with_unit(unit, |x| x.rts.mUnitID).unwrap_or(0)),
-        EE_UNITS_AI_H_IS_CITIZEN => i64::from(with_unit(unit, |x| x.complex.mIsCitizen).unwrap_or(false)),
-        EE_UNITS_AI_H_GAME_TIME => game_time(),
-        _ => return None,
-    };
-    Some(v)
-}
-
 /// The answer of the cloaking utilities' statement `op` (uu_cloak.rs's statements) when it is a plain record read or
 /// store (None: a world call, the sight host's: EEComplexUnit.cpp). Units round 14: EECloakingUtilities.cpp is gone.
 pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
@@ -437,30 +392,6 @@ pub(crate) fn us_view(
 /// `mGoalQueues[queue].mGoals[index]` of a unit (None past the queues; 0 past the goals)
 fn goal_at(unit: u64, queue: i64, index: usize) -> Option<u64> {
     goals::with_queue(unit, queue as usize, |q| q.goal(index).unwrap_or(0))
-}
-
-/// The answer of `ee_units_wp_host`'s statement `op` (EEComplexUnit.cpp; waypoints.rs's and the path manager's
-/// statements on the unit's goals) when the goal queues answer it (None: the game's host answers it).
-pub(crate) fn wp_view(op: i32, unit: u64) -> Option<i64> {
-    use crate::units::waypoints::*;
-    Some(match op {
-        EE_UNITS_WP_QUEUE_LENGTH => goals::queue_len(unit, 0)? as i64,
-        EE_UNITS_WP_QUEUE_BACK => goals::with_queue(unit, 0, |q| q.goal(q.len().wrapping_sub(1)).unwrap_or(0))? as i64,
-        EE_UNITS_WP_REFRESH_GOALS => {
-            goals::refresh_goals(unit);
-            0
-        }
-        EE_UNITS_WP_REFRESH_ACTIVE_GOAL => {
-            goals::refresh_active_goal(unit);
-            0
-        }
-        // units round 18: the bounded path tiles are a Rust-owned array of the unit's record
-        EE_UNITS_WP_CLEAR_BOUNDED => {
-            UnitEdit::ClearBoundedPath.apply(unit);
-            0
-        }
-        _ => return None,
-    })
 }
 
 fn traffic_for(unit: u64) -> Option<crate::ids::AtcId> {
@@ -720,27 +651,14 @@ pub(crate) fn cond_host_view(op: i32, a: u64, b: u64) -> Option<i64> {
         EE_UNITS_COND_CONDITION_TARGET => {
             crate::units::cu_world::condition_target(&mut crate::units::cu_body::game::Game::default(), a) as i64
         }
-        EE_UNITS_COND_IN_REACH => {
-            let r = crate::units::u12a_small::game::ee_units_cu_tiny(
-                EE_UNITS_CU_T_DO_IS_IN_REACH,
-                a as usize as _,
-                b as usize as _,
-                0,
-                0,
-                0.0,
-                0.0,
-                0.0,
-            );
-            i64::from(r != 0)
-        }
+        EE_UNITS_COND_IN_REACH => i64::from(crate::units::u12a_small::is_in_reach(
+            Default::default(),
+            &mut crate::units::cu_body::game::Game::default(),
+            a,
+            b,
+        )),
         EE_UNITS_COND_CAN_REACH => {
-            let r = crate::units::cu_small::game::ee_units_cu_small(
-                EE_UNITS_CU_S_DO_CAN_REACH_UNIT,
-                a as usize as _,
-                b as usize as _,
-                0,
-            );
-            i64::from(r != 0)
+            i64::from(crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::default(), a, b, false))
         }
         _ => return None,
     })

@@ -939,10 +939,9 @@ pub mod game {
             )
         }
         fn unit_clear_all_goal_queues(&mut self, unit: u32) {
-            crate::units::cu_small::game::run_small(
-                crate::units::cu_small::EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES,
+            crate::units::cu_small::clear_all_goal_queues(
+                &mut crate::units::cu_body::game::Game::default(),
                 by_id(unit) as u64,
-                (0, 0),
             );
         }
         fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {

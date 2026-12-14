@@ -4,12 +4,10 @@ use ee_sim::ids::{AreaEffectHandle, AreaOwnerHandle, AreaTemplateHandle};
 use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectFields};
 use ee_sim::units::cu_fwd_view::{unit_dereference, unit_reference};
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-use ee_sim::units::u12a_small::{game::ee_units_cu_tiny, EE_UNITS_CU_T_DO_CREATE};
 use ee_sim::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
 
 fn create_complex() -> u64 {
-    let unit =
-        ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, std::ptr::null_mut(), std::ptr::null(), 0, 0, 0.0, 0.0, 0.0) as u64;
+    let unit = ee_sim::units::u12a_small::game::create_unit();
     sim_world::with_world(|world| {
         let record = world.units().get_by_handle(unit).unwrap();
         assert_eq!(record.rts.mObjectKind.mValue, EE_OBJECT_COMPLEX_UNIT);

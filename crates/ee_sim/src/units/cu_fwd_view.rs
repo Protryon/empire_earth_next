@@ -9,7 +9,6 @@
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
-use crate::units::cu_small::*;
 use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple};
 use crate::units::host_fwd::graphic_effect;
@@ -62,7 +61,7 @@ pub(crate) fn release_unit_ref(unit: u64) {
         return;
     }
     if complex {
-        crate::units::cu_small::game::run_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, unit, (0, 0));
+        crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit);
     } else {
         eu_more::last_dereference(&mut Simple, unit);
     }
@@ -815,15 +814,14 @@ impl UnitLife for LiveUnit {
         sight_here(unit, false);
         if is_foundation(unit) != 0 {
             let id = crate::units::unit_geom::with_unit(unit, |u| u.player().map_or(0, |p| p.id() as i32)).unwrap_or(0);
-            if dm_body::game::ee_units_dm_body(dm_body::EE_UNITS_DM_DO_GET, p(tile), unit as i64, i64::from(id), 0) != 0
-            {
+            if dm_body::get_doppelganger(&mut dm_body::game::Game::default(), tile, unit, i64::from(id)) != 0 {
                 let (x, y) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
-                dm_body::game::ee_units_dm_body(
-                    dm_body::EE_UNITS_DM_DO_TILE_SHOWN,
-                    p(tile),
+                dm_body::tile_shown(
+                    &mut dm_body::game::Game::default(),
+                    tile,
                     i64::from(x),
                     i64::from(y),
-                    rec::unit_player_handle(unit) as i64,
+                    rec::unit_player_handle(unit),
                 );
             }
         }

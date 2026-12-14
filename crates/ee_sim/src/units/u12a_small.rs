@@ -1,23 +1,12 @@
 //! `EEComplexUnit`'s last small bodies (the units' lane, round 12; were EEComplexUnit.cpp, ee/EEUnit.h and
 //! EEWorld.cpp): the pool's `Create`s, `SetPoolSize`, `ReleasePool` and `EEReportLeakingUnits`, the location setters
 //! (`SetLocationXY`, `SetLocation`, `SetTransformation`), `SetScaledModel`, `IsInReach` with its CBQR record,
-//! `SetOwner` and `ClearHolder`, as statements of the unit's host ([`CuHost::cu`], `ee_units_cu_host`: the
-//! `EE_UNITS_CU_T_*` below) asked in the original's order; and the bodies that only read or write the unit's
-//! records or its location: `ClearGarrison`, `ClearCollisionState`, the squared distances.
+//! `SetOwner` and `ClearHolder`. The record functions also cover garrison, collision and squared distances.
 
 use crate::combat::cg_query::CaptureScope;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{Change, Link, Query};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
-
-// ---- the statements (`op`; the answer). `a` is another object, `b`, `c` values, `f` floats.
-
-/// `mPhysicalModel.SetModel((GEModel*)a)`
-pub const EE_UNITS_CU_T_PM_SET_MODEL: i32 = 12004;
-
-fn q<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
-    h.cu(op, unit, a, b, c, &mut [0.0; 4])
-}
 
 fn allocate(heap: bool) -> u64 {
     crate::units::eu_more::allocate_unit(true, !heap)
@@ -47,7 +36,7 @@ pub fn set_transformation<H: CuHost + ?Sized>(h: &mut H, unit: u64, m: &[[f32; 4
 
 /// `SetScaledModel(model)`: the model, scaled by the class's tile size.
 pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64) {
-    q(h, EE_UNITS_CU_T_PM_SET_MODEL, unit, model, 0, 0);
+    h.set_placed_model(unit, model);
     h.set_tile_scale(unit);
 }
 
@@ -132,44 +121,6 @@ pub fn distance_squared_to_tile(from: [f32; 2], tile_x: i32, tile_y: i32) -> f32
     dy * dy + dx * dx
 }
 
-// ---- the bodies (`ee_units_cu_tiny`'s `what`)
-pub const EE_UNITS_CU_T_DO_SET_LOCATION_XY: i32 = 1;
-pub const EE_UNITS_CU_T_DO_SET_LOCATION: i32 = 2;
-
-pub const EE_UNITS_CU_T_DO_SET_SCALED_MODEL: i32 = 4;
-pub const EE_UNITS_CU_T_DO_CREATE: i32 = 5;
-
-pub const EE_UNITS_CU_T_DO_IS_IN_REACH: i32 = 10;
-pub const EE_UNITS_CU_T_DO_SET_OWNER: i32 = 11;
-pub const EE_UNITS_CU_T_DO_CLEAR_HOLDER: i32 = 12;
-pub const EE_UNITS_CU_T_DO_HAS_EFFECT: i32 = 13;
-
-/// Runs body `what` on `unit` (`a` another object, `b`, `c` values, `f` floats); `heap`: `EE_UNIT_POOL=0`.
-#[allow(clippy::too_many_arguments)]
-pub fn run<H: CuHost + ?Sized>(
-    h: &mut H,
-    what: i32,
-    unit: u64,
-    a: u64,
-    b: i64,
-    _c: i64,
-    f: [f32; 3],
-    heap: bool,
-) -> i64 {
-    match what {
-        EE_UNITS_CU_T_DO_SET_LOCATION_XY => set_location_xy(h, unit, f[0], f[1], b != 0),
-        EE_UNITS_CU_T_DO_SET_LOCATION => set_location(h, unit, f, b != 0),
-        EE_UNITS_CU_T_DO_SET_SCALED_MODEL => set_scaled_model(h, unit, a),
-        EE_UNITS_CU_T_DO_CREATE => return create(h, heap) as i64,
-        EE_UNITS_CU_T_DO_IS_IN_REACH => return i64::from(is_in_reach(CaptureScope::default(), h, unit, a)),
-        EE_UNITS_CU_T_DO_SET_OWNER => set_owner(h, unit, a),
-        EE_UNITS_CU_T_DO_CLEAR_HOLDER => clear_holder(h, unit),
-        EE_UNITS_CU_T_DO_HAS_EFFECT => return i64::from(has_effect(h, unit, b)),
-        _ => {}
-    }
-    0
-}
-
 /// Whether `EE_UNIT_POOL` asks for heap units (its value starts with `0`): a debugging aid (a pool slot is reused
 /// at once, so AddressSanitizer cannot see a unit released one reference too early).
 pub fn pool_off(value: Option<&[u8]>) -> bool {
@@ -180,7 +131,6 @@ pub fn pool_off(value: Option<&[u8]>) -> bool {
 pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
-    use std::os::raw::c_void;
     use std::sync::OnceLock;
 
     fn heap() -> bool {
@@ -188,27 +138,9 @@ pub mod game {
         *OFF.get_or_init(|| pool_off(std::env::var_os("EE_UNIT_POOL").as_ref().map(|v| v.as_encoded_bytes())))
     }
 
-    /// Safe handle-based entry point for Rust callers.
-    pub(crate) fn call(stmt: i32, objs: [u64; 2], args: [i64; 2], pt: [f32; 3]) -> i64 {
-        run(&mut Game::default(), stmt, objs[0], objs[1], args[0], args[1], pt, heap())
-    }
-
-    /// `EEComplexUnit`'s body `what` (`EE_UNITS_CU_T_DO_*`) on `unit` (NULL for the pool's).
-    ///
-    /// # Safety
-    /// `unit` is a live `EEComplexUnit` or NULL as the body needs it, `a` live likewise; the simulation thread.
-    #[allow(clippy::too_many_arguments)]
-    pub fn ee_units_cu_tiny(
-        what: i32,
-        unit: *mut c_void,
-        a: *const c_void,
-        b: i64,
-        c: i64,
-        x: f32,
-        y: f32,
-        z: f32,
-    ) -> i64 {
-        call(what, [unit as usize as u64, a as usize as u64], [b, c], [x, y, z])
+    /// Allocate a complex unit according to the pool debugging setting.
+    pub fn create_unit() -> u64 {
+        create(&mut Game::default(), heap())
     }
 
     /// Safe handle-based `EEComplexUnit::SetTransformation(m, update_tiles)`.
@@ -316,7 +248,7 @@ mod tests {
         );
         let mut r = Rec::default();
         set_scaled_model(&mut r, 1, 0x80);
-        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_T_PM_SET_MODEL), Trace::SetTileScale]);
+        assert_eq!(ops(&r), [Trace::SetPlacedModel, Trace::SetTileScale]);
         assert_eq!(r.log[0].2, 0x80);
     }
 

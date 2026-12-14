@@ -21,8 +21,6 @@ pub const EE_UNITS_UC_ANIMATION: i32 = 420;
 pub const EE_UNITS_UC_PAUSED: i32 = 421;
 /// `unit->mStats->mCanFireOverWalls`
 pub const EE_UNITS_UC_CAN_FIRE_OVER_WALLS: i32 = 425;
-/// `unit->IsFoundation()`
-pub const EE_UNITS_UC_IS_FOUNDATION: i32 = 426;
 /// `unit->mAnimationTime`
 pub const EE_UNITS_UC_ANIMATION_TIME: i32 = 427;
 /// `f[0] = class->GetMaxVelocity()`
@@ -33,12 +31,6 @@ pub const EE_UNITS_UC_YAW_VELOCITY: i32 = 436;
 pub const EE_UNITS_UC_MAX_ANGULAR_VELOCITY: i32 = 437;
 /// `unit->SetAnimationFrame(b)`
 pub const EE_UNITS_UC_SET_ANIMATION_FRAME: i32 = 439;
-/// `unit->mSound`
-pub const EE_UNITS_UC_SOUND_INSTANCE: i32 = 441;
-/// `gSoundManager->Stop(instance a, !gSoundManager->GetIsLooping(instance a))`
-pub const EE_UNITS_UC_STOP_SOUND: i32 = 442;
-/// `unit->ReleaseSound()`
-pub const EE_UNITS_UC_RELEASE_SOUND: i32 = 443;
 /// `f[0] = gPhysics->GetRandom()`
 pub const EE_UNITS_UC_RANDOM: i32 = 444;
 /// `unit->GetModel()->GetTagPoints(b, c)`
@@ -51,19 +43,6 @@ pub const EE_UNITS_UC_TILE_TERRAIN: i32 = 448;
 pub const EE_UNITS_UC_IN_STORM: i32 = 449;
 /// `gEffectManager->CreateEffectBetweenUnits(unit, unit, EEGraphicEffect::Get(kGraphicEffectHorseBreathUnits), NULL)`
 pub const EE_UNITS_UC_HORSE_BREATH: i32 = 451;
-/// `unit->GetModel()->mSounds1[b]`
-pub const EE_UNITS_UC_MODEL_SOUNDS1_AT: i32 = 452;
-/// `unit->GetModel()->mSounds2[b]`
-pub const EE_UNITS_UC_MODEL_SOUNDS2_AT: i32 = 453;
-/// `gSoundManager->GetIsLooping(instance a)`
-pub const EE_UNITS_UC_IS_LOOPING: i32 = 457;
-/// `gSoundManager->PlayAndReturnReferencedNode(sound a->GetSampleID(), f[0], f[1], f[2], sound a->GetLooping(),
-/// class->mName)`
-pub const EE_UNITS_UC_PLAY_REFERENCED: i32 = 458;
-/// `unit->SetSound(instance a)`
-pub const EE_UNITS_UC_SET_SOUND: i32 = 459;
-/// instance `a`'s `Dereference()`
-pub const EE_UNITS_UC_NODE_DEREFERENCE: i32 = 460;
 /// `EEGetAttackFrameSet(unit)`
 pub const EE_UNITS_UC_ATTACK_FRAME_SET: i32 = 461;
 /// `class->FireShot(unit)`
@@ -227,10 +206,10 @@ fn animation_fields<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> EeUnitsAnimateIn {
     s.h.animation_model(s.unit, &mut i);
     i.can_fire_over_walls =
         if i.paused && i.loops && state == 8 { s.s(EE_UNITS_UC_CAN_FIRE_OVER_WALLS) != 0 } else { false };
-    i.foundation = if !i.paused && !i.loops { s.s(EE_UNITS_UC_IS_FOUNDATION) != 0 } else { false };
+    i.foundation = if !i.paused && !i.loops { s.h.foundation(s.unit) } else { false };
     i.tick_ms = s.h.tick_ms() as u32;
     i.time = s.s(EE_UNITS_UC_ANIMATION_TIME) as u32;
-    i.frame = s.s(EE_UNITS_UC_FRAME) as u32;
+    i.frame = s.h.animation_frame(s.unit) as u32;
     if !i.paused && i.speed_scaled {
         i.velocity = s.h.unit_velocity(s.unit);
         i.max_velocity = s.float(EE_UNITS_UC_MAX_VELOCITY, 0, 0);
@@ -259,10 +238,8 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
         s.h.edit_unit(s.unit, UnitEdit::AnimationTime(o.time));
     }
     if o.stop_sound {
-        let instance = s.s(EE_UNITS_UC_SOUND_INSTANCE) as u64;
-        if instance != 0 {
-            s.a(EE_UNITS_UC_STOP_SOUND, instance);
-            s.s(EE_UNITS_UC_RELEASE_SOUND);
+        if let Some(id) = s.h.unit_sound(unit) {
+            s.h.stop_unit_sound(unit, id);
         }
     }
     if o.idle_pick {
@@ -288,8 +265,7 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
         }
     }
     let sound = match o.sound {
-        1 => s.b(EE_UNITS_UC_MODEL_SOUNDS1_AT, state) as u64,
-        2 => s.b(EE_UNITS_UC_MODEL_SOUNDS2_AT, state) as u64,
+        1 | 2 => s.h.model_sounds(unit, Some(state as usize))[o.sound as usize - 1],
         _ => 0,
     };
     if !i.paused {
@@ -299,26 +275,19 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
     if sound == 0 {
         return steps;
     }
-    let instance = s.s(EE_UNITS_UC_SOUND_INSTANCE) as u64;
-    let sample = s.a(EE_UNITS_UC_SAMPLE_ID, sound);
-    let mut f = [0.0f32; 4];
-    if sample == s.s(EE_UNITS_UC_SOUND_SAMPLE) {
-        s.f(EE_UNITS_UC_SOUND_PARAMETERS, sound, 0, 0, &mut f);
-        if s.a(EE_UNITS_UC_IS_LOOPING, instance) != 0 {
-            s.f(EE_UNITS_UC_SET_SOUND_PARAMETERS, 0, 0, 0, &mut f);
-            return steps;
+    let instance = s.h.unit_sound(unit);
+    let same = s.h.sample_id(sound) == s.h.playing_sample(unit);
+    if !same {
+        if let Some(id) = instance {
+            s.h.stop_unit_sound(unit, id);
         }
-    } else {
-        if instance != 0 {
-            s.a(EE_UNITS_UC_STOP_SOUND, instance);
-            s.s(EE_UNITS_UC_RELEASE_SOUND);
-        }
-        s.f(EE_UNITS_UC_SOUND_PARAMETERS, sound, 0, 0, &mut f);
     }
-    let played = s.f(EE_UNITS_UC_PLAY_REFERENCED, sound, 0, 0, &mut f) as u64;
-    s.a(EE_UNITS_UC_SET_SOUND, played);
-    if played != 0 {
-        s.a(EE_UNITS_UC_NODE_DEREFERENCE, played);
+    let params = s.h.sound_parameters(UnitSound { class, unit, sound });
+    if same && instance.and_then(|id| crate::world::game_hooks::shared().sounds.voice(id)).is_some_and(|n| n.looping())
+    {
+        s.h.adjust_sound(unit, params);
+    } else {
+        s.h.play_animation_sound(unit, sound, params);
     }
     steps
 }
@@ -331,7 +300,7 @@ pub fn fire_on_attack_frame<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64
     let mut frames = EeUnitsAnimateIn { state: index as u32, ..Default::default() };
     s.h.animation_model(unit, &mut frames);
     let (first, last) = (frames.sound1_frame, frames.sound2_frame);
-    let old = s.s(EE_UNITS_UC_FRAME) as u32;
+    let old = s.h.animation_frame(s.unit) as u32;
     let frame = frame as u32;
     if s.s(EE_UNITS_UC_ANIMATION) as u32 == index as u32
         && arg != 0
@@ -354,7 +323,7 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
         alive: s.h.living(unit),
         turn_rate: s.float(EE_UNITS_UC_TURRET_RATE, 0, 0),
         tick_seconds: s.h.tick_seconds(),
-        scale: s.float(EE_UNITS_UC_STATS_SCALE, 0, 0),
+        scale: s.h.unit_stats_scale(s.unit),
         ..Default::default()
     };
     s.h.read_transform(unit, &mut i.location);
@@ -374,11 +343,11 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
             index: k as usize,
             out: &mut part.transform,
         });
-        part.angle = s.float(EE_UNITS_UC_TURRET_ANGLE, 0, k);
+        part.angle = s.h.turret_yaw(s.unit, k as usize);
     }
     turn(&i, &mut parts);
     for (k, part) in parts.iter().enumerate() {
-        if s.float(EE_UNITS_UC_TURRET_ANGLE, 0, k as i64) != part.angle {
+        if s.h.turret_yaw(s.unit, k as usize) != part.angle {
             s.h.edit_unit(s.unit, UnitEdit::TurretAngle(k, part.angle));
         }
     }
