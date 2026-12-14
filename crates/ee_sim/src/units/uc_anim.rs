@@ -232,7 +232,7 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
         s.h.edit_unit(s.unit, UnitEdit::AnimationPaused(o.paused));
     }
     if o.set_frame {
-        s.b(EE_UNITS_UC_SET_ANIMATION_FRAME, i64::from(o.frame));
+        s.h.set_model_frame(unit, o.frame);
     }
     if o.set_time {
         s.h.edit_unit(s.unit, UnitEdit::AnimationTime(o.time));

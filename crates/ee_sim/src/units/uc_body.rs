@@ -491,6 +491,14 @@ pub trait UcHost {
         crate::units::rec::with_read(|t| crate::units::rec::tile_view(t, tile).map(|v| v.terrain_type()))
             .unwrap_or_default()
     }
+    fn set_model_frame(&mut self, unit: u64, frame: u32) {
+        #[cfg(not(test))]
+        crate::units::cu_small::set_animation_frame(
+            &mut crate::units::cu_body::game::Game::default(), unit, i64::from(frame),
+        );
+        #[cfg(test)]
+        self.edit_unit(unit, UnitEdit::ModelFrame(frame));
+    }
     fn animation_frame(&mut self, unit: u64) -> i64 {
         crate::units::rec::with_unit(unit, |u| i64::from(u.physical_model.frame)).unwrap_or_default()
     }
