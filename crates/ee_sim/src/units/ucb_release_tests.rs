@@ -22,7 +22,7 @@ fn a_human_bomber_leaves_by_its_rally_queue() {
         .answer(EE_UNITS_UCB_CARGO_SIZE, 1)
         .answer(EE_UNITS_UCB_CARGO_INDEX, 70)
         .answer(EE_UNITS_UCB_HUMAN_OF, 1)
-        .answer(EE_UNITS_UC_CLASS_FAMILY, FAMILY_BOMBER)
+        .family(FAMILY_BOMBER)
         .answer(EE_UNITS_UC_PARATROOPER_BOMBER, 1)
         .answer(EE_UNITS_UC_QUEUED_GOAL, 5);
     assert!(select_to_release(&mut h, 1, 2));
@@ -144,8 +144,7 @@ fn a_disabled_armed_building_skips_its_tick() {
 
 #[test]
 fn an_armed_building_ticks_and_rots() {
-    let mut h =
-        Mock::default().answer(EE_UNITS_UC_HAS_PHYSICS_MODEL, 1).answer(EE_UNITS_UC_COMMAND_KIND, ACTION_UNIT_ROTTING);
+    let mut h = Mock::default().physics().answer(EE_UNITS_UC_COMMAND_KIND, ACTION_UNIT_ROTTING);
     update_armed(&mut h, 1, 2);
     assert!(h.has(EE_UNITS_UC_PHYSICS_STEP));
     assert!(h.has(EE_UNITS_UCB_UPDATE_TURRETS));

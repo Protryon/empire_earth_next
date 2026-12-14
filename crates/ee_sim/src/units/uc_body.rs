@@ -64,8 +64,6 @@ pub const EE_UNITS_UC_NEXT_PART: i32 = 29;
 pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
 /// `unit->mPhysicalModel.GetFrame()`
 pub const EE_UNITS_UC_FRAME: i32 = 33;
-/// `class->mPhysicsModel != NULL`
-pub const EE_UNITS_UC_HAS_PHYSICS_MODEL: i32 = 35;
 /// `unit->GetTileX()`
 pub const EE_UNITS_UC_TILE_X: i32 = 36;
 /// `class->mPhysicsModel->Step(unit)`
@@ -667,8 +665,8 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
-    fn creation_class(&mut self, class: u64) -> crate::units::uc_create::CreationClass {
-        crate::units::uc_create::CreationClass::read(class).unwrap_or_default()
+    fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
+        crate::units::uc_create::ClassProfile::read(class).unwrap_or_default()
     }
 
     fn terrain_tilt(
@@ -963,8 +961,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut b = Body { h, class, unit };
     let (frame, start) = UnitTick::remember(b.h, class, unit);
-    if b.s(EE_UNITS_UC_HAS_PHYSICS_MODEL) != 0 && start.map_or_else(|| b.s(EE_UNITS_UC_TILE_X) != -10000, |t| t.on_map)
-    {
+    if b.h.class_profile(class).physics && start.map_or_else(|| b.s(EE_UNITS_UC_TILE_X) != -10000, |t| t.on_map) {
         b.s(EE_UNITS_UC_PHYSICS_STEP);
     }
     b.s(EE_UNITS_UC_UPDATE_EFFECTS);

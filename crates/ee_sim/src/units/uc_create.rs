@@ -20,26 +20,48 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 /// Construction inputs read together. Re-read after callbacks such as UnitCreated.
 #[derive(Default, Clone, Copy)]
-pub struct CreationClass {
+pub struct ClassProfile {
     pub complex: i32,
+    pub category: i64,
+    pub family: i64,
+    pub tile_size: i32,
+    pub weight: i32,
+    pub traffic: i32,
+    pub cruise: f32,
+    pub horse: bool,
+    pub special_attack: bool,
+    pub physics: bool,
     pub unit_type: i64,
     pub domains: u8,
     pub pitch: bool,
     pub roll: bool,
 }
 
-impl CreationClass {
+impl ClassProfile {
     pub(crate) fn read(class: u64) -> Option<Self> {
         crate::units::rec::with_class_ref(class, |record| {
             let k = &record.fields;
             Self {
                 complex: k.mIsComplex,
+                category: i64::from(k.mCategory),
+                family: i64::from(k.mFamily),
+                tile_size: k.mTileSize,
+                weight: k.mWeight,
+                traffic: k.mAirTrafficType,
+                cruise: k.mCruiseAltitude,
+                horse: k.mIsHorse,
+                special_attack: k.mHasSpecialAttack,
+                physics: !record.links.mPhysicsModel.is_null(),
                 unit_type: i64::from(k.mUnitType),
                 domains: k.mDomains,
                 pitch: k.mPitchesWithTerrain,
                 roll: k.mRollsWithTerrain,
             }
         })
+    }
+    // The production and transport code reads the unsigned type field as a signed long.
+    pub fn signed_type(self) -> i64 {
+        i64::from(self.unit_type as i32)
     }
     fn reaches_planet(self) -> bool {
         reaches_planet(i64::from(self.domains), self.unit_type)
@@ -105,8 +127,6 @@ pub const EE_UNITS_UC_INSERT_UNLISTED: i32 = 329;
 pub const EE_UNITS_UC_FARM_TYPE: i32 = 330;
 /// `gUnitClassTable[b]`
 pub const EE_UNITS_UC_CLASS_AT: i32 = 331;
-/// class `a`'s `mTileSize`
-pub const EE_UNITS_UC_CLASS_TILE_SIZE: i32 = 332;
 /// player `a`'s `GetPlayerID()`
 pub const EE_UNITS_UC_PLAYER_ID: i32 = 333;
 /// player `a`'s `CanProduce(class b->GetTechnology(), 0x20, 1, false, 3, NULL)`
@@ -155,8 +175,6 @@ pub const EE_UNITS_UC_TAG_LIST: i32 = 359;
 pub const EE_UNITS_UC_TAG_COUNT: i32 = 360;
 /// `unit->mIsSpecialAttack`
 pub const EE_UNITS_UC_SPECIAL_ATTACK: i32 = 361;
-/// `class->mHasSpecialAttack`
-pub const EE_UNITS_UC_HAS_SPECIAL_ATTACK: i32 = 362;
 /// `unit->mWeaponTagPoint`
 pub const EE_UNITS_UC_WEAPON_TAG: i32 = 363;
 /// `f[0] = unit->mStats->GetScale()`
@@ -407,7 +425,7 @@ pub fn create_at_point<H: UcHost + ?Sized>(
 ) -> u64 {
     let mut s = S { h, class, unit: 0 };
     let unit;
-    let kind = s.h.creation_class(class);
+    let kind = s.h.class_profile(class);
     if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         unit = s.abc(EE_UNITS_UC_SIMPLE_CREATE, player, x, y) as u64;
         if map != 0 {
@@ -421,7 +439,7 @@ pub fn create_at_point<H: UcHost + ?Sized>(
             s.point(EE_UNITS_UC_GROUND_POINT, map, 0, 0, &mut ground);
             s.point(EE_UNITS_UC_GROUND_LOCATION, 0, 0, 0, &mut ground);
             set_position(&mut t, ground);
-            if !is_building_category(s.a(EE_UNITS_UC_CLASS_CATEGORY_FIELD, class)) {
+            if !is_building_category(s.h.class_profile(class).category) {
                 orient(&mut s, &mut t, map, heading);
             }
         }
@@ -448,7 +466,7 @@ fn orient<H: UcHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation, map: u
     let mut pitch = 0.0f32;
     let mut roll = 0.0f32;
     t.set_orientation(RotationOrder::Ypr, heading, 0.0, 0.0);
-    let kind = s.h.creation_class(s.class);
+    let kind = s.h.class_profile(s.class);
     if kind.pitch {
         pitch = s.h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Pitch);
     }
@@ -477,7 +495,7 @@ fn add_created<H: UcHost + ?Sized>(
     s.ab(EE_UNITS_UC_UNIT_LOAD_MEDIA, unit, i64::from(foundation));
     push_pending(s, player, unit);
     s.ab(EE_UNITS_UC_ADD_UNIT_ENTRY, unit, creator as i64);
-    if s.h.creation_class(s.class).unit_type == UNIT_TYPE_AIRPORT {
+    if s.h.class_profile(s.class).unit_type == UNIT_TYPE_AIRPORT {
         s.abc(EE_UNITS_UC_CREATE_RUNWAYS, complex, player as i64, i64::from(foundation));
     }
     if s.s(EE_UNITS_UC_ATTACHED_EFFECT) != 0 {
@@ -508,7 +526,7 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
     let player = s.b(EE_UNITS_UC_PLAYER_AT, player_id) as u64;
     check_buttons(&mut s, class, player);
     let unit;
-    let kind = s.h.creation_class(class);
+    let kind = s.h.class_profile(class);
     if kind.complex != 1 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
@@ -525,7 +543,7 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
         complex = s.abc(EE_UNITS_UC_COMPLEX_CREATE, addr(&mut t.m), player as i64, id) as u64;
         unit = complex;
         s.a(EE_UNITS_UC_UNIT_CREATED, complex);
-        if s.h.creation_class(class).reaches_planet() {
+        if s.h.class_profile(class).reaches_planet() {
             s.a(EE_UNITS_UC_SET_PLANET, complex);
         }
     }
@@ -557,7 +575,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
     let player = s.b(EE_UNITS_UC_PLAYER_AT, player_id) as u64;
     check_buttons(&mut s, class, player);
     let unit;
-    let kind = s.h.creation_class(class);
+    let kind = s.h.class_profile(class);
     if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         unit = s.abc(EE_UNITS_UC_SIMPLE_CREATE, player, x, y) as u64;
         s.a(EE_UNITS_UC_SIMPLE_UNIT_CREATED, unit);
@@ -569,7 +587,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
         set_position(&mut t, ground);
         let mut pitch = 0.0f32;
         let mut roll = 0.0f32;
-        if !is_building_category(s.a(EE_UNITS_UC_CLASS_CATEGORY_FIELD, class)) {
+        if !is_building_category(s.h.class_profile(class).category) {
             (pitch, roll) = orient(&mut s, &mut t, map, YAW_PI);
         }
         let goal_count = s.s(EE_UNITS_UC_NUM_GOAL_QUEUES);
@@ -580,7 +598,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
         complex = s.abc(EE_UNITS_UC_COMPLEX_CREATE, addr(&mut t.m), player as i64, goal_count) as u64;
         unit = complex;
         s.a(EE_UNITS_UC_UNIT_CREATED, complex);
-        if s.h.creation_class(class).reaches_planet() {
+        if s.h.class_profile(class).reaches_planet() {
             s.a(EE_UNITS_UC_SET_PLANET, complex);
         }
         s.h.edit_unit(complex, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch, roll }));
@@ -606,7 +624,7 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
         farm_class = s.b(EE_UNITS_UC_CLASS_AT, farm_type) as u64;
         center_x = s.s(EE_UNITS_UC_PRODUCER_TILE_X);
         center_y = s.s(EE_UNITS_UC_PRODUCER_TILE_Y);
-        size = s.a(EE_UNITS_UC_CLASS_TILE_SIZE, farm_class);
+        size = i64::from(s.h.class_profile(farm_class).tile_size);
         player_id = s.a(EE_UNITS_UC_PLAYER_ID, player);
         if s.ab(EE_UNITS_UC_CAN_PRODUCE, player, farm_class as i64) == 0 {
             return;
@@ -675,7 +693,7 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
             return;
         }
         tile = (s.s(EE_UNITS_UC_PRODUCER_TILE_X), s.s(EE_UNITS_UC_PRODUCER_TILE_Y));
-        size = s.s(EE_UNITS_UC_TILE_SIZE);
+        size = i64::from(s.h.class_profile(s.class).tile_size);
         human = s.s(EE_UNITS_UC_IS_HUMAN) != 0;
     }
     let p = FindPlacement {
@@ -810,15 +828,15 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         let unit_type = s.s(EE_UNITS_UC_PRODUCER_TYPE);
         input.kind = LAUNCH_KIND_SHOT;
         input.special = s.s(EE_UNITS_UC_SPECIAL_ATTACK) as i32;
-        input.has_special = s.s(EE_UNITS_UC_HAS_SPECIAL_ATTACK) as i32;
+        input.has_special = i32::from(s.h.class_profile(s.class).special_attack);
         input.capital =
             i32::from(unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO);
         input.legionnaire = i32::from(unit_type == UNIT_TYPE_X04_ROMAN_LEGIONNAIRE);
         input.point_count = if list != 0 { s.a(EE_UNITS_UC_TAG_COUNT, list) as i32 } else { 0 };
         input.weapon_index = s.s(EE_UNITS_UC_WEAPON_TAG) as i32;
-        input.building = i32::from(s.a(EE_UNITS_UC_CLASS_CATEGORY_FIELD, class) == CATEGORY_BUILDING);
+        input.building = i32::from(s.h.class_profile(class).category == CATEGORY_BUILDING);
         let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
-        input.turn = i32::from(projectile == 0 || s.a(EE_UNITS_UC_CLASS_CATEGORY_FIELD, projectile) != CATEGORY_BOMB);
+        input.turn = i32::from(projectile == 0 || s.h.class_profile(projectile).category != CATEGORY_BOMB);
         let mut here = GeTransformation::IDENTITY;
         s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut here.m);
         input.location = flatten(&here);
@@ -1005,9 +1023,6 @@ pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     s.ab(EE_UNITS_UC_START_ACTION, unit, ACTION_IDLE);
     s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
 }
-
-/// `class a`'s `mCategory` (the creations read the field, as `GetCategory()` does)
-pub const EE_UNITS_UC_CLASS_CATEGORY_FIELD: i32 = 410;
 
 /// Runs body `what` of `class` on `unit` (`a`, `b`, `c` and the floats its arguments, as `ee_units_uc_call`
 /// documents them); the created unit for the creations, else 0.

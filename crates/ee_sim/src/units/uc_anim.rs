@@ -64,8 +64,6 @@ pub const EE_UNITS_UC_STOP_SOUND: i32 = 442;
 pub const EE_UNITS_UC_RELEASE_SOUND: i32 = 443;
 /// `f[0] = gPhysics->GetRandom()`
 pub const EE_UNITS_UC_RANDOM: i32 = 444;
-/// `class->mIsHorse`
-pub const EE_UNITS_UC_IS_HORSE: i32 = 445;
 /// `unit->GetModel()->GetTagPoints(b, c)`
 pub const EE_UNITS_UC_MODEL_TAGS: i32 = 446;
 /// `f[0] = gWorld.mTimeOfDay`
@@ -331,7 +329,7 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
         } else {
             s.b(EE_UNITS_UC_SET_ANIMATION, 8);
         }
-        if s.s(EE_UNITS_UC_IS_HORSE) != 0 && s.abc(EE_UNITS_UC_MODEL_TAGS, 0, state, TAGS_HORSE_BREATH) != 0 {
+        if s.h.class_profile(s.class).horse && s.abc(EE_UNITS_UC_MODEL_TAGS, 0, state, TAGS_HORSE_BREATH) != 0 {
             let mut allowed = true;
             let tile = s.s(EE_UNITS_UC_UNIT_TILE) as u64;
             let time_of_day = s.float(EE_UNITS_UC_TIME_OF_DAY, 0, 0);

@@ -77,7 +77,7 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
 fn replant_farm_plants_the_eight_plots_around_the_unit() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_FARM_TYPE, 0x2a)
-        .answer(EE_UNITS_UC_CLASS_TILE_SIZE, 2)
+        .tile_size(2)
         .answer(EE_UNITS_UC_PRODUCER_TILE_X, 10)
         .answer(EE_UNITS_UC_PRODUCER_TILE_Y, 20)
         .answer(EE_UNITS_UC_CAN_PRODUCE, 1);
@@ -92,7 +92,7 @@ fn replant_farm_plants_the_eight_plots_around_the_unit() {
 
 #[test]
 fn replant_farm_stops_when_the_player_cannot_produce() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CLASS_TILE_SIZE, 1);
+    let mut h = Mock::default().tile_size(1);
     h.takes = true;
     replant_farm(&mut h, 1, 2, 3);
     assert!(!h.has(EE_UNITS_UC_CREATE_UNIT_FOR));
@@ -102,7 +102,7 @@ fn replant_farm_stops_when_the_player_cannot_produce() {
 fn a_wall_farm_turns_its_pieces() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_FARM_TYPE, UNIT_TYPE_ROBOTIC_FARM)
-        .answer(EE_UNITS_UC_CLASS_TILE_SIZE, 1)
+        .tile_size(1)
         .answer(EE_UNITS_UC_CAN_PRODUCE, 1);
     h.takes = true;
     replant_farm(&mut h, 1, 2, 3);

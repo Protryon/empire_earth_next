@@ -79,7 +79,7 @@ fn the_ground_location_lifts_or_drops_the_point() {
     let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2);
     dispatch(&mut h, EE_UNITS_BODY_GROUND_LOCATION, 1, 0, 0, 0, 0, Some(&mut p));
     assert_eq!(p[2], 0.0);
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 3).float(EE_UNITS_UC_R_CRUISE_ALTITUDE, [9.0, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 3).cruise(9.0);
     dispatch(&mut h, EE_UNITS_BODY_GROUND_LOCATION, 1, 0, 0, 0, 0, Some(&mut p));
     assert_eq!(p[2], 9.0);
 }
