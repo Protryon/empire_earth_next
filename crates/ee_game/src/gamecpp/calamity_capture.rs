@@ -978,16 +978,17 @@ pub fn ee_gamecpp_capture_cast_calamities(call: i32) {
             // SAFETY: the live player's record
             let player = crate::gamecpp::records::pl_rts_mut(pl).mPlayerID;
             let cid = unit_id(caster) as u32;
-            let create = super::calamity_objects::ee_gamecpp_calamity_create;
-            if kind == 3 {
-                create(m as *mut c_void, 2, row, cid, unit_id(target) as u32, 0, 0, player);
-            } else if kind == 2 {
-                // SAFETY: a live unit's record
-                let t = *crate::gamecpp::records::rts(target);
-                create(m as *mut c_void, 1, row, cid, 0, t.mTileX, t.mTileY, player);
-            } else if kind == 1 {
-                create(m as *mut c_void, 0, row, cid, 0, 0, 0, player);
-            }
+            use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
+            let target = match kind {
+                3 => CastTarget::Unit(unit_id(target) as u32),
+                2 => {
+                    let t = *crate::gamecpp::records::rts(target);
+                    CastTarget::Location(t.mTileX, t.mTileY)
+                }
+                1 => CastTarget::Global,
+                _ => continue,
+            };
+            CastOrder { class: row, caster: cid, player, target }.execute(super::calamity_objects::start_cast);
         }
     }
 }

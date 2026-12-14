@@ -1490,14 +1490,27 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             0
         }
         EE_COMBAT_SHOT_CREATE_CALAMITY => {
-            let cx_h = crate::units::rec::complex_handle(unit);
-            let goal =
-                crate::units::rec::with_unit(cx_h, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw))
-                    .unwrap_or(0);
-            let target = attack_of(goal).target;
-            let tid = crate::units::rec::with_unit(target, |u| u.rts.mUnitID as u32).unwrap_or(0);
-            let pid = crate::units::host_fwd::player_id_of(crate::units::rec::unit_player_handle(unit));
-            (crate::host::game().ee_units_g_calamity_create)(2, 0x18, u32::MAX, tid, 0, 0, pid);
+            use crate::tech::calamity_record::{CastOrder, CastTarget};
+            use crate::world::goal::GoalKind;
+            // The owner and attack target must refer to the same world as the cast.
+            CastOrder::execute_from(
+                |w| {
+                    let source = crate::units::rec::unit_in(w, unit);
+                    let player =
+                        source.and_then(|s| s.rts.mPlayer).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id());
+                    let goal = source
+                        .and_then(|s| s.unit.mComplexUnit)
+                        .and_then(|id| w.units().get(id))
+                        .and_then(|cx| cx.complex.mGoalState);
+                    let target = match w.goals().kind_state(goal.map_or(0, crate::ids::GoalId::to_raw)) {
+                        Some(GoalKind::AttackUnit(a)) => a.target,
+                        _ => 0,
+                    };
+                    let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID as u32);
+                    CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }
+                },
+                crate::host::game().ee_units_g_calamity_create,
+            );
             0
         }
         EE_COMBAT_SHOT_STEP_PHYSICS => {

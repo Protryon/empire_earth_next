@@ -64,36 +64,22 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 );
                 0
             }
-            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY => i64::from((crate::host::game()
-                .ee_units_g_calamity_create)(
-                2,
-                io.i[0] as u32,
-                io.i[1] as u32,
-                io.i[2] as u32,
-                0,
-                0,
-                io.i[3] as u32,
-            )),
-            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_LOCATION_CALAMITY => i64::from((crate::host::game()
-                .ee_units_g_calamity_create)(
-                1,
-                io.i[0] as u32,
-                io.i[1] as u32,
-                0,
-                io.i[2] as i32,
-                io.i[3] as i32,
-                io.i[4] as u32,
-            )),
-            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_GLOBAL_CALAMITY => i64::from((crate::host::game()
-                .ee_units_g_calamity_create)(
-                0,
-                io.i[0] as u32,
-                io.i[1] as u32,
-                0,
-                0,
-                0,
-                io.i[3] as u32,
-            )),
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY
+            | crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_LOCATION_CALAMITY
+            | crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_GLOBAL_CALAMITY => {
+                use crate::tech::calamity_record::{CastOrder, CastTarget};
+                let (target, player) = match op {
+                    crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY => {
+                        (CastTarget::Unit(io.i[2] as u32), io.i[3])
+                    }
+                    crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_LOCATION_CALAMITY => {
+                        (CastTarget::Location(io.i[2] as i32, io.i[3] as i32), io.i[4])
+                    }
+                    _ => (CastTarget::Global, io.i[3]),
+                };
+                let order = CastOrder { class: io.i[0] as u32, caster: io.i[1] as u32, player: player as u32, target };
+                i64::from(order.execute(crate::host::game().ee_units_g_calamity_create))
+            }
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_RESET_SAVED_GROUP => {
                 crate::units::player_stats::player_record(rec::unit_player_handle(a), 1, 6, 1);
                 0

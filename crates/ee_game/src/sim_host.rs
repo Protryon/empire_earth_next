@@ -17,7 +17,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ui_post_saved_group: |group| crate::screens::ui_objects::UiSignal::SavedGroup(group).post(),
     ui_post_background_media: || crate::screens::ui_objects::UiSignal::BackgroundMedia.post(),
     scenario_capture_physics: crate::gamecpp::scenario_host::capture_physics,
-    ee_units_g_calamity_create: crate::gamecpp::unit_map::ee_units_g_calamity_create,
+    ee_units_g_calamity_create: crate::gamecpp::calamity_objects::start_cast,
     ee_gamecpp_play_for_local: crate::gamecpp::utilities::ee_gamecpp_play_for_local,
     ee_gamecpp_civ_add_upgrades: crate::civilization::ee_gamecpp_civ_add_upgrades,
     ee_gamecpp_fx_place_impact_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_impact_decal,

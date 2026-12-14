@@ -131,53 +131,15 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             }
             gc::calamity_objects::ee_gamecpp_calamity_class_of(m, i[0] as u32) as usize as i64
         }
-        Op::FxCastAtUnit => {
-            let m = ptr::<c_void>(gc::calamity_objects::calamity_manager());
-            if m.is_null() {
-                return Some(0);
-            }
-            i64::from(gc::calamity_objects::ee_gamecpp_calamity_create(
-                m,
-                2,
-                i[0] as u32,
-                i[1] as u32,
-                i[3] as u32,
-                0,
-                0,
-                i[2] as u32,
-            ))
-        }
-        Op::FxCastAtLocation => {
-            let m = ptr::<c_void>(gc::calamity_objects::calamity_manager());
-            if m.is_null() {
-                return Some(0);
-            }
-            i64::from(gc::calamity_objects::ee_gamecpp_calamity_create(
-                m,
-                1,
-                i[0] as u32,
-                i[1] as u32,
-                0,
-                i[3] as i32,
-                i[4] as i32,
-                i[2] as u32,
-            ))
-        }
-        Op::FxCastGlobal => {
-            let m = ptr::<c_void>(gc::calamity_objects::calamity_manager());
-            if m.is_null() {
-                return Some(0);
-            }
-            i64::from(gc::calamity_objects::ee_gamecpp_calamity_create(
-                m,
-                0,
-                i[0] as u32,
-                i[1] as u32,
-                0,
-                0,
-                0,
-                i[2] as u32,
-            ))
+        Op::FxCastAtUnit | Op::FxCastAtLocation | Op::FxCastGlobal => {
+            use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
+            let target = match c.op {
+                Op::FxCastAtUnit => CastTarget::Unit(i[3] as u32),
+                Op::FxCastAtLocation => CastTarget::Location(i[3] as i32, i[4] as i32),
+                _ => CastTarget::Global,
+            };
+            let order = CastOrder { class: i[0] as u32, caster: i[1] as u32, player: i[2] as u32, target };
+            i64::from(order.execute(gc::calamity_objects::start_cast))
         }
         Op::FxCalamityCount => {
             let m = gc::calamity_objects::calamity_manager();
