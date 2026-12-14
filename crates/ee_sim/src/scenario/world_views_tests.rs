@@ -155,21 +155,17 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
 fn the_unit_change_reads_the_context_s_unit() {
     let f = fixture();
     let soldier = f.soldier_addr;
-    let cu = |unit, field| ask(&f, unit, WorldOp::CuValue(field));
-    assert_eq!(cu(soldier, EE_SCENARIO_CU_EXISTS), Some(1));
-    assert_eq!(cu(0, EE_SCENARIO_CU_EXISTS), Some(0));
-    assert_eq!(
-        (cu(soldier, EE_SCENARIO_CU_HIT_POINTS), cu(soldier, EE_SCENARIO_CU_MAX_HIT_POINTS)),
-        (Some(90), Some(150))
-    );
-    assert_eq!(cu(soldier, EE_SCENARIO_CU_POWER), Some(-2));
-    assert_eq!(cu(soldier, EE_SCENARIO_CU_CATEGORY), Some(6));
+    let u = read_world(|w| change_state(w, soldier as u64)).unwrap();
+    assert!(read_world(|w| change_state(w, 0)).is_none());
+    assert_eq!((u.hp, u.max_hp), (90, 150));
+    assert_eq!(u.power.1, -2);
+    assert!(!u.resource);
 }
 
 #[test]
 fn the_camera_statements_of_effects() {
     assert_eq!(effect_camera_op(WorldOp::CameraMode), Some((EE_SCENARIO_CAMERA_SET_MODE, 3)));
-    assert_eq!(effect_camera_op(WorldOp::CameraSetZoom(7)), Some((EE_SCENARIO_CAMERA_SET_ZOOM, 7)));
+    assert_eq!(effect_camera_op(WorldOp::CameraSetZoom(0.75)), Some((EE_SCENARIO_CAMERA_SET_ZOOM, bits(0.75))));
     assert_eq!(effect_camera_op(WorldOp::Detach(0)), None);
 }
 
@@ -258,9 +254,9 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     })]);
     let row = records.get(0);
     records.retain(row);
-    assert_eq!(ask(&f, 0, WorldOp::GfxKind(row as i64)), Some(23));
+    assert_eq!(ask(&f, 0, WorldOp::GfxKind(row as u64)), Some(23));
     records.replace(Vec::new());
-    assert_eq!(ask(&f, 0, WorldOp::GfxKind(row as i64)), Some(0));
+    assert_eq!(ask(&f, 0, WorldOp::GfxKind(row as u64)), Some(0));
     assert_eq!(records.read(row, |r| r.fields.mKind), Some(23));
     records.release(row);
     assert_eq!(ask(&f, 0, WorldOp::GfxKind(0)), Some(0));
@@ -367,25 +363,24 @@ fn change_unit_keeps_resource_writes_on_the_part_and_complex_writes_on_its_owner
     part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     part.unit.mComplexUnit = Some(cid);
     let (uid, handle) = world.units_mut().insert(part, false);
-    for (field, value, expected) in [
-        (EE_SCENARIO_CU_RESOURCE_AMOUNT, -5, -5),
-        (EE_SCENARIO_CU_FLIGHT_TIME, 4000, 4000),
-        (EE_SCENARIO_CU_VARIABLE + 1, -12, -12),
-        (EE_SCENARIO_CU_VARIABLE + 2, 17, 0),
-        (EE_SCENARIO_CU_AMMUNITION, -1, i64::from(u32::MAX)),
-        (EE_SCENARIO_CU_POWER, 8, 8),
-        (EE_SCENARIO_CU_ROTTING, 91, 91),
-        (EE_SCENARIO_CU_RELOAD_TIMER, 7, 7),
+    for edit in [
+        UnitEdit::ResourceAmount(-5),
+        UnitEdit::FlightTime(4000),
+        UnitEdit::Variable(1, -12),
+        UnitEdit::Variable(2, 17),
+        UnitEdit::Ammunition(u32::MAX),
+        UnitEdit::Power(8),
+        UnitEdit::Rotting(91),
+        UnitEdit::ReloadTimer(7),
+        UnitEdit::ResourceType(5),
     ] {
-        assert_eq!(UnitEdit::from_field(field, value).unwrap().apply(&mut world, handle), Some(0));
-        assert_eq!(change_unit_value(&world, handle, field), expected);
+        assert_eq!(edit.apply(&mut world, handle), Some(0));
     }
-    UnitEdit::from_field(EE_SCENARIO_CU_RESOURCE_TYPE, 5).unwrap().apply(&mut world, handle).unwrap();
+    let state = change_state(&world, handle).unwrap();
+    assert_eq!((state.amount, state.flight, state.variables, state.ammo), (-5, 4000, [8, -12, 0], u32::MAX));
+    assert_eq!((state.power.1, state.rotting.1, state.reload.1), (8, 91, 7));
     assert_eq!(world.units().get(uid).unwrap().unit.mResourceType, 5);
     assert_eq!(world.units().get(cid).unwrap().complex.mUnitVariables, [8, -12]);
     assert_eq!(UnitEdit::Power(0).apply(&mut world, 0), None);
     assert_eq!(UnitEdit::FlightTime(0).apply(&mut world, 0), Some(0));
-    for field in [EE_SCENARIO_CU_GARRISON, EE_SCENARIO_CU_BUILT, EE_SCENARIO_CU_HIT_POINTS, EE_SCENARIO_CU_KILL] {
-        assert!(UnitEdit::from_field(field, 0).is_none());
-    }
 }

@@ -67,14 +67,6 @@ pub fn tech_by_name(session: &super::Session, name: &[u8]) -> i64 {
     lookup(session, 1, |table| table.key_of(name))
 }
 
-/// Copy a class (op 0) or technology name into the order log's bounded buffer.
-pub fn name_copy(session: &super::Session, op: u8, key: i64, buf: &mut [u8]) -> usize {
-    let name = if op != 0 { tech_name(session, key) } else { class_name(session, key) };
-    let n = name.len().min(buf.len());
-    buf[..n].copy_from_slice(&name[..n]);
-    n
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,9 +86,7 @@ mod tests {
         a.clear();
         assert_eq!(class_name(&a.ai_session, 1), b"worker");
         assert_eq!(class_name(&b.ai_session, 1), b"dbobjects_1");
-        let mut out = [0; 3];
-        assert_eq!(name_copy(&a.ai_session, 0, 1, &mut out), out.len());
-        assert_eq!(&out, b"wor");
+        assert_eq!(tech_name(&a.ai_session, 1), b"dbtechtree_1");
         assert_eq!(a.ai_session.names.0.read().unwrap()[0].key_of(b"worker"), 1);
         assert_eq!(b.ai_session.names.0.read().unwrap()[0].key_of(b"worker"), -1);
     }

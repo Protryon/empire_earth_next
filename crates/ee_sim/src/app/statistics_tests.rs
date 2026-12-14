@@ -22,13 +22,14 @@ impl StatsHost for Fake {
         let t = if self.draws.is_empty() { 0.5 } else { self.draws.remove(0) };
         lo + (hi - lo) * t
     }
-    fn value(&self, slot: usize, what: u32, series: u32) -> u32 {
-        let v = self.values.get(&(slot, series)).copied().unwrap_or_default();
-        match what {
-            0 => v.0,
-            1 => v.1,
-            _ => v.2,
-        }
+    fn max(&self, slot: usize, series: u32) -> u32 {
+        self.values.get(&(slot, series)).map_or(0, |v| v.0)
+    }
+    fn last(&self, slot: usize, series: u32) -> u32 {
+        self.values.get(&(slot, series)).map_or(0, |v| v.1)
+    }
+    fn count_increases(&self, slot: usize, series: u32) -> u32 {
+        self.values.get(&(slot, series)).map_or(0, |v| v.2)
     }
     fn points(&self, slot: usize, series: u32) -> Vec<(u32, u32)> {
         self.points.get(&(slot, series)).cloned().unwrap_or_else(|| vec![(0, 0)])

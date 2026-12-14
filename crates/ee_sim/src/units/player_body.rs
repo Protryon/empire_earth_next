@@ -4,9 +4,10 @@
 //! media's loads and unloads. Group and selection operations share their original sequencing with
 //! the other player actions exposed by [`PlayerBodyHost`].
 
-use crate::units::group_obj::{self as go, EE_UNITS_GROUP_KIND_SAVED, EE_UNITS_GROUP_KIND_SELECTED, G};
+use crate::units::group_obj::{self as go, G};
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::selection::{self as sel, SelectionHost};
+use crate::world::group::GroupKind;
 
 /// `kActionMoveToNextPatrolPoint`
 const ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
@@ -182,16 +183,16 @@ pub fn set_selected_viewed_unit<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64)
 /// the local selection flag up); the viewed unit is kept across it.
 pub fn execute_selection_message<H: PlayerBodyHost>(h: &mut H, p: u64, execute: impl FnOnce(&mut H)) {
     let unit = h.viewed_unit(p);
-    let group = h.player_selection(p, 0);
+    let group = h.player_selection(p).active;
     if unit != 0 {
         h.retain_view(unit);
     }
-    let selected = h.player_selection(p, 1);
+    let selected = h.player_selection(p).selected;
     h.set_active(p, selected);
     h.set_executing_local(true);
     execute(h);
     h.set_executing_local(false);
-    let active = h.player_selection(p, 0);
+    let active = h.player_selection(p).active;
     h.set_selected(p, active);
     h.set_active(p, group);
     let viewed = h.viewed_unit(p);
@@ -207,7 +208,7 @@ pub fn execute_selection_message<H: PlayerBodyHost>(h: &mut H, p: u64, execute: 
 /// the old one's player), the interface is told for the local player, an unbuilt wall becomes a construction site
 /// and a wonder is replaced.
 pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)]) {
-    let group = h.player_selection(p, 0) as G;
+    let group = h.player_selection(p).active as G;
     let mut u = h.next_complex(p, 0);
     while u != 0 {
         h.replace_complex(u, swaps);
@@ -224,7 +225,8 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)])
             if same_player {
                 go::add(h, group, new);
             }
-            let (selected, active) = (h.player_selection(p, 1) as G, h.player_selection(p, 0) as G);
+            let groups = h.player_selection(p);
+            let (selected, active) = (groups.selected as G, groups.active as G);
             go::copy_selection(h, selected, active);
         }
         for i in 0..20 {
@@ -257,7 +259,7 @@ pub fn add_construction_site<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64) {
 /// `UnselectAllUnits()`: no viewed unit, the selection emptied.
 pub fn unselect_all_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
     sel::update_selection(h, p, 0, true);
-    let g = h.player_selection(p, 0) as G;
+    let g = h.player_selection(p).active as G;
     go::clear(h, g);
 }
 
@@ -344,7 +346,7 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
         if point_patrol == 0 {
             continue;
         }
-        let g = go::new(h, crate::units::group_obj::EE_UNITS_GROUP_KIND_ACTIVE, p, 0);
+        let g = go::new(h, GroupKind::Active, p, 0);
         // SAFETY (below): the new live group
         go::add(h, g, unit);
         h.player_groups_push(p, go::GroupList::Pending, g as u64);
@@ -362,12 +364,12 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
 /// cleared, an upgrade per unit class, the tech tree copied from the game's, the air traffic, the fields and the
 /// events reset, the player effects loaded.
 pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    let active = go::new(h, EE_UNITS_GROUP_KIND_SELECTED, p, 0);
+    let active = go::new(h, GroupKind::Selected, p, 0);
     h.set_active(p, active as u64);
-    let selected = go::new(h, EE_UNITS_GROUP_KIND_SELECTED, p, 0);
+    let selected = go::new(h, GroupKind::Selected, p, 0);
     h.set_selected(p, selected as u64);
     for i in 0..20 {
-        let g = go::new(h, EE_UNITS_GROUP_KIND_SAVED, p, i + 1);
+        let g = go::new(h, GroupKind::Saved, p, i + 1);
         h.set_hot_key(p, g as u64, i as usize);
     }
     go::release_running(h, p);
@@ -544,7 +546,7 @@ impl PlayerRepair {
         }
         h.recount_population(p);
         if result == OK {
-            let g = h.player_selection(p, 0) as G;
+            let g = h.player_selection(p).active as G;
             go::repair_pointers(h, g);
         }
         for i in 0..20 {
@@ -560,7 +562,8 @@ impl PlayerRepair {
         h.register_herds(p);
         result = h.events_repair(p, version);
         h.requeue(p);
-        let (selected, active) = (h.player_selection(p, 1) as G, h.player_selection(p, 0) as G);
+        let groups = h.player_selection(p);
+        let (selected, active) = (groups.selected as G, groups.active as G);
         go::copy_selection(h, selected, active);
         let capitols = h.capitols(p);
         h.allow_tech(p, TECH_CAPITOL, capitols == 0);

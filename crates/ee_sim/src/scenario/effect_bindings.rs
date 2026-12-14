@@ -52,7 +52,7 @@ pub trait EffectBindings {
 
 use crate::ids::ScenarioElementId;
 #[cfg(not(test))]
-use crate::ids::{ScenarioMessageId, StatsHandle};
+use crate::ids::StatsHandle;
 fn effect_technology(id: Option<ScenarioElementId>) -> Option<i32> {
     crate::scenario::store::with_effect(id?, |e| e.mFields.mTechnology)
 }
@@ -87,24 +87,9 @@ mod live {
         op: WorldOp,
         manager: impl FnOnce() -> Option<crate::ids::ScenarioManagerId>,
     ) -> i64 {
-        match op {
-            WorldOp::TextFlare(arg0, arg1, arg2) => {
-                let pl = arg0 as u64;
-                crate::units::player_events::player_add(pl, (arg1 as i32, arg2 as i32), 3, pl, -1, true);
-                return 0;
-            }
-            WorldOp::CuQueueGarrison => {
-                let cx = rec::complex_handle(ctx.host().unit as u64);
-                let goal = crate::units::goal_calls::new_load(
-                    crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8,
-                    false,
-                    cx,
-                    &[],
-                );
-                crate::units::goals::ee_units_unit_queue_goal(cx, goal as u64, 0);
-                return 0;
-            }
-            _ => {}
+        if let WorldOp::TextFlare(arg0, arg1, arg2) = op {
+            crate::units::player_events::player_add(arg0, (arg1, arg2), 3, arg0, -1, true);
+            return 0;
         }
         let Some(head) = ctx.run_mut() else { return 0 };
         let file_name =
@@ -124,7 +109,7 @@ mod live {
                     .unwrap_or_default();
                 if let Some(mid) = manager() {
                     store::with_manager_mut(mid, |mgr| {
-                        let sec = mgr.media_strings.section(arg0 as usize);
+                        let sec = mgr.media_strings.section(arg0);
                         let mut text = sec.bytes_vec();
                         text.push(b'\n');
                         text.extend_from_slice(&desc);
@@ -132,25 +117,21 @@ mod live {
                     });
                 }
             }
-            WorldOp::MsgText(arg0) => {
-                if let Some(mid) = ScenarioMessageId::from_raw(arg0 as u64) {
-                    let head_text = head.text.bytes_vec();
-                    store::with_message_mut(mid, |msg| {
-                        let mut text = msg.mText.bytes_vec();
-                        text.extend_from_slice(&head_text);
-                        msg.mText.assign_bytes(&text);
-                    });
-                }
+            WorldOp::MsgText(mid) => {
+                let head_text = head.text.bytes_vec();
+                store::with_message_mut(mid, |msg| {
+                    let mut text = msg.mText.bytes_vec();
+                    text.extend_from_slice(&head_text);
+                    msg.mText.assign_bytes(&text);
+                });
             }
-            WorldOp::MsgSound(arg0) => {
-                if let Some(mid) = ScenarioMessageId::from_raw(arg0 as u64) {
-                    let file_name = file_name();
-                    let mut text = G::sound_path();
-                    text.extend_from_slice(&file_name);
-                    store::with_message_mut(mid, |msg| msg.mSound.assign_bytes(&text));
-                }
+            WorldOp::MsgSound(mid) => {
+                let file_name = file_name();
+                let mut text = G::sound_path();
+                text.extend_from_slice(&file_name);
+                store::with_message_mut(mid, |msg| msg.mSound.assign_bytes(&text));
             }
-            WorldOp::TextChatLog(arg0) => G::chat_log(&head.text.bytes_vec(), arg0 as u32),
+            WorldOp::TextChatLog(arg0) => G::chat_log(&head.text.bytes_vec(), arg0),
             WorldOp::TextChatBox => G::display(&head.text.bytes_vec()),
             _ => {}
         }
@@ -177,8 +158,8 @@ mod live {
                     loc.y,
                     loc.x,
                     loc.y,
-                    arg0 as u64,
-                    player(arg1),
+                    arg0,
+                    player(arg1.into()),
                     crate::units::uu_world::WallPlacement::Complete(&mut |unit| {
                         crate::units::cu_body::game::set_built_with_input(unit, true, false, true, |unit_id| {
                             G::unit_action(crate::units::uu_body::UnitAction::Replant { unit_id });
@@ -191,10 +172,10 @@ mod live {
             WorldOp::PiecesFirst => return head.wall_pieces[0] as i64,
             WorldOp::PiecesClear => head.wall_pieces.clear(),
             WorldOp::Pending(arg0) => {
-                crate::units::player_units::add_pending_units(player(arg0), false, true);
+                crate::units::player_units::add_pending_units(player(arg0.into()), false, true);
             }
             WorldOp::Sound(arg0) | WorldOp::CreationSoundPlay(arg0) => {
-                let sound = rec::with_unit_upgrade(arg0 as u64, |u| u.links.mCreationSound.raw()).unwrap_or(0);
+                let sound = rec::with_unit_upgrade(arg0, |u| u.links.mCreationSound.raw()).unwrap_or(0);
                 if matches!(op, WorldOp::Sound(..)) {
                     return i64::from(sound != 0);
                 }
@@ -205,10 +186,13 @@ mod live {
             WorldOp::Convert(arg0, arg1) => {
                 crate::units::uu_body::game::convert(resolve_unit(arg0), arg1, false, G::unit_action);
             }
-            WorldOp::GfxBetween(arg0, arg1) => {
-                G::between([resolve_unit(arg0), resolve_unit(arg1)], head.state.lists().graphic)
+            WorldOp::GfxBetween(arg0, arg1) => G::between(
+                [crate::world::game_hooks::world_unit(arg0), crate::world::game_hooks::world_unit(arg1)],
+                head.state.lists().graphic,
+            ),
+            WorldOp::GfxUnit(arg0) => {
+                G::on_unit(crate::world::game_hooks::world_unit(arg0), head.state.lists().graphic)
             }
-            WorldOp::GfxUnit(arg0) => G::on_unit(resolve_unit(arg0), head.state.lists().graphic),
             WorldOp::GfxEnd => G::unload_graphic(head.state.lists().graphic),
             WorldOp::RenameUnit(arg0) | WorldOp::RenameClass(arg0, _) => {
                 let Some(eid) = effect_id(head) else { return 0 };
@@ -242,10 +226,10 @@ mod live {
             }
             WorldOp::DisplayEmpty => G::display(&[]),
             WorldOp::FoundCanGather(arg0, arg1) => {
-                let u = resolve_unit(arg1);
+                let u = resolve_unit(arg1.into());
                 let Some((x, y)) = rec::with_unit(u, |u| (u.rts.mTileX, u.rts.mTileY)) else { return 0 };
                 return i64::from(crate::units::eu_body::game::run_can_gather(
-                    (head.state.mFound[arg0 as usize] as u64, u),
+                    (head.state.mFound[arg0] as u64, u),
                     (x as i64, y as i64),
                     (true, false),
                 ));
@@ -284,12 +268,12 @@ mod live {
                     return 0;
                 };
                 let sound = crate::units::upgrade_media::game::sound(stats, false, -1);
-                G::acknowledge(player(arg0), sound);
+                G::acknowledge(player(arg0.into()), sound);
             }
             WorldOp::QueueAddTime(arg0, arg1, arg2) => {
-                let cx = cx_of(arg0);
+                let cx = cx_of(arg0.into());
                 let now = crate::units::goal_obj::game_time();
-                crate::units::goals::with_queue(cx, arg1 as usize, |queue| queue.add_time(arg2 as i32, now));
+                crate::units::goals::with_queue(cx, arg1, |queue| queue.add_time(arg2, now));
             }
             WorldOp::CalClear => head.state.lists().calamities.clear(),
             WorldOp::NodeIds(arg0) => {
@@ -355,7 +339,7 @@ mod live {
                 );
             }
             WorldOp::TechReplaceQueued(arg0) | WorldOp::TechNeedsMedia(arg0) | WorldOp::TechLoadMedia(arg0) => {
-                let n = node(arg0, effect_tech());
+                let n = node(i64::from(arg0), effect_tech());
                 if matches!(op, WorldOp::TechNeedsMedia(..)) {
                     return i64::from(G::needs_media(n) && !tech::fields(n).mIsUnitMediaLoaded);
                 }
@@ -367,26 +351,26 @@ mod live {
                     .unwrap_or(0);
                     crate::units::uu_body::replace_queued_technology(
                         &mut crate::units::uu_body::game::host(),
-                        player(arg0),
+                        player(i64::from(arg0)),
                         cls,
                         100000,
                     );
                 } else {
                     crate::units::host_fwd::player_class_media(
-                        player(arg0),
+                        player(i64::from(arg0)),
                         class,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                     );
                 }
             }
             WorldOp::GfxGet(arg0) => {
-                let eff = G::graphic(arg0 as u32);
+                let eff = G::graphic(arg0);
                 head.state.lists().graphic = eff;
                 return eff as i64;
             }
             WorldOp::GfxLoad => G::load_graphic(head.state.lists().graphic),
             WorldOp::TilesClear => head.state.lists().tiles.clear(),
-            WorldOp::TilesPush(arg0, arg1) => head.state.lists().tiles.push([arg0 as i32, arg1 as i32]),
+            WorldOp::TilesPush(arg0, arg1) => head.state.lists().tiles.push([arg0, arg1]),
             WorldOp::WeatherCreate => {
                 let lists = head.state.lists();
                 G::weather(&lists.tiles, lists.graphic);

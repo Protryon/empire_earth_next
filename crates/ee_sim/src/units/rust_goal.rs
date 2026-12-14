@@ -1268,8 +1268,7 @@ impl ExploreHost for OpHost<'_> {
         {
             let group = read_unit(unit, |u| u.active_group_handle());
             let cell = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
-            // SAFETY: a live point
-            group != 0 && crate::units::ag_host::ee_units_ag_reserved(group, &cell, 1) != 0
+            group != 0 && crate::units::ag::is_cell_taken(&mut crate::units::ag_host::AgGame, group, cell)
         }
         #[cfg(test)]
         {

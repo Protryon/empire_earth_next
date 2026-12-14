@@ -203,7 +203,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         // the world's members the views answer (world_views.rs read)
         #[cfg(not(test))]
         {
-            let mut unit = |id: i64| w(WorldOp::ReadUnit(id)) as u64;
+            let mut unit = |id: i64| w(WorldOp::ReadUnit(id as u32)) as u64;
             if let Some(value) = crate::scenario::world_views::read(op, &mut unit, &object_fn) {
                 return value;
             }
@@ -222,7 +222,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn create_unit(&mut self, player: i32, unit_type: i32, create: bool, index: u32) {
         let mut world = |op| self.call_world(op);
-        crate::scenario::world_compose::create_unit(&mut world, player.into(), unit_type.into(), create, index.into());
+        crate::scenario::world_compose::create_unit(&mut world, player, unit_type, create, index);
     }
     fn edit_object(&mut self, edit: ObjectEdit) {
         crate::scenario::entry::object_write::<G>(self.ctx.host_mut().object, edit);
@@ -287,7 +287,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
         #[cfg(not(test))]
         if let TileQuery::Area(a) = op {
-            let area = self.call_world(WorldOp::Area(a as i64));
+            let area = self.call_world(WorldOp::Area(a));
             if area == 0 {
                 return Vec::new();
             }

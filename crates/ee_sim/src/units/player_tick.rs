@@ -277,7 +277,7 @@ impl PlayerTickHost for LivePlayer {
         })
     }
     fn unview(&mut self) {
-        crate::units::group_host::selection_call(self.player, 0, (0, 0), &[], (true, false));
+        crate::units::selection::update_selection(&mut crate::units::group_host::GameGroups, self.player, 0, true);
     }
     fn unselect_viewed(&mut self) {
         crate::units::player_body::set_selected_viewed_unit(&mut crate::units::group_host::GameGroups, self.player, 0);

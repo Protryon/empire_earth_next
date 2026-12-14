@@ -182,7 +182,7 @@ pub mod game {
             crate::units::rec::with_world_unit(unit, super::chain_entry).unwrap_or_default()
         }
         fn update_order(&mut self) -> Vec<u32> {
-            crate::app::active_ffi::active_list(0)
+            crate::app::active_ffi::active_list(crate::app::active::StepList::Update)
         }
         fn tick(&mut self) -> u32 {
             crate::units::rec::current_tick().number

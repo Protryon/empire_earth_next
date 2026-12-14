@@ -27,8 +27,8 @@ mod ag_host {
     pub fn ee_units_ag_spread_around_tile(_g: u64, _x: i32, _y: i32, _u: u8) {}
     pub fn ee_units_ag_keep_attackers(_g: u64) {}
     pub fn ee_units_ag_keep_mobile(_g: u64) {}
-    pub fn ee_units_ag_reserved(_g: u64, _p: &[f32; 3], _w: u8) -> u8 {
-        0
+    pub fn reservations(_g: u64, _p: [f32; 3]) -> (bool, bool) {
+        (false, false)
     }
 }
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
@@ -288,8 +288,13 @@ pub fn sweep(h: &mut dyn ActiveGroups) {
                 let at = position(&view(u));
                 for o in [0.0f32, 0.2, 7.0] {
                     let probe = [at[0] + o, at[1] + o, at[2]];
-                    let reserved = ag_host::ee_units_ag_reserved(g, &probe, 0) != 0;
-                    let taken = ag_host::ee_units_ag_reserved(g, &probe, 1) != 0;
+                    #[cfg(not(test))]
+                    let (reserved, taken) = (
+                        crate::units::ag::is_reserved(&mut ag_host::AgGame, g, probe),
+                        crate::units::ag::is_cell_taken(&mut ag_host::AgGame, g, probe),
+                    );
+                    #[cfg(test)]
+                    let (reserved, taken) = ag_host::reservations(g, probe);
                     answers = answers << 2 | u32::from(reserved) | u32::from(taken) << 1;
                 }
             }

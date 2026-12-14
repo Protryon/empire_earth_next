@@ -6,6 +6,7 @@ use super::group_obj::*;
 use crate::formations::units::FormationSource;
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::save_prim::{Primitive, SaveIo};
+use crate::world::group::GroupKind;
 use std::collections::{BTreeMap, VecDeque};
 
 const PLAYER: u64 = 0x5000;
@@ -251,8 +252,8 @@ impl GroupHost for World {
             l.remove(i);
         }
     }
-    fn player_selection(&mut self, _player: u64, which: u32) -> u64 {
-        self.selections[which as usize]
+    fn player_selection(&mut self, _player: u64) -> SelectionPair {
+        SelectionPair { active: self.selections[0], selected: self.selections[1] }
     }
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
         self.lists.entry((player, list)).or_default().push(group);
@@ -304,7 +305,7 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
     let a = w.unit(0x10, 1, 7, 0b01);
     let b = w.unit(0x20, 2, 7, 0b10);
     let c = w.unit(0x30, 3, 9, 0b100);
-    let g = new(&mut w, EE_UNITS_GROUP_KIND_SAVED, PLAYER, 4);
+    let g = new(&mut w, GroupKind::Saved, PLAYER, 4);
     {
         assert_eq!(formation_of(g as usize as u64), 0x9001);
         add(&mut w, g, a);
@@ -348,7 +349,7 @@ fn a_selection_adds_once_sorts_and_stamps_its_changes() {
     let c = w.unit(0x30, 3, 9, 0);
     w.u(c).range = 4.0;
     w.u(b).hit_points = 1; // wounded: after the healthy one of its class
-    let g = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+    let g = new(&mut w, GroupKind::Selected, PLAYER, 0);
     w.current = PLAYER;
     w.selected = g as u64;
     {
@@ -365,7 +366,7 @@ fn a_selection_adds_once_sorts_and_stamps_its_changes() {
         assert_eq!(units(g), vec![a, b, c]);
         assert!(!needs_sort_of(g as usize as u64));
         // a copy moves the references and keeps the counts
-        let copy = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+        let copy = new(&mut w, GroupKind::Selected, PLAYER, 0);
         copy_selection(&mut w, copy, g);
         assert_eq!(units(copy), units(g));
         assert_eq!(w.refs(a), 2);
@@ -447,10 +448,10 @@ fn a_selection_saves_and_repairs_as_the_original() {
     let mut w = World::default();
     let a = w.unit(0x10, 11, 7, 0);
     let b = w.unit(0x20, 12, 7, 0);
-    let hot = new(&mut w, EE_UNITS_GROUP_KIND_SAVED, PLAYER, 1);
-    let hot2 = new(&mut w, EE_UNITS_GROUP_KIND_SAVED, PLAYER, 2);
+    let hot = new(&mut w, GroupKind::Saved, PLAYER, 1);
+    let hot2 = new(&mut w, GroupKind::Saved, PLAYER, 2);
     w.hot_keys = vec![hot as u64, hot2 as u64];
-    let g = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+    let g = new(&mut w, GroupKind::Selected, PLAYER, 0);
     let mut f = File::default();
     {
         add(&mut w, g, a);
@@ -460,7 +461,7 @@ fn a_selection_saves_and_repairs_as_the_original() {
         let v: Vec<i64> = f.values.iter().map(|x| x.1).collect();
         // the formation kind 0, two ids, the saved group's slot
         assert_eq!(v, vec![0, 2, 11, 12, 1]);
-        let l = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+        let l = new(&mut w, GroupKind::Selected, PLAYER, 0);
         assert_eq!(load(&mut w, l, &mut f), 0);
         assert_eq!(units(l), vec![11, 12], "ids until RepairPointers");
         assert_eq!(saved_group_of(l as usize as u64) as usize, 1);
@@ -469,11 +470,11 @@ fn a_selection_saves_and_repairs_as_the_original() {
         // the adds forgot the saved group (AddIfAbsent): the repair reads index 0, as the original did
         assert_eq!(saved_group_of(l as usize as u64), hot as usize as u64);
         // none saved: -1; an empty selection keeps it
-        let e = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+        let e = new(&mut w, GroupKind::Selected, PLAYER, 0);
         let mut f2 = File::default();
         save(&mut w, e, &mut f2);
         assert_eq!(f2.values.back().unwrap().1, u32::MAX as i64);
-        let e2 = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+        let e2 = new(&mut w, GroupKind::Selected, PLAYER, 0);
         load(&mut w, e2, &mut f2);
         repair_pointers(&mut w, e2);
         assert_eq!(saved_group_of(e2 as usize as u64), 0);
@@ -490,8 +491,8 @@ fn an_active_group_fills_moves_members_and_finishes() {
     let a = w.unit(0x10, 1, 7, 0);
     let b = w.unit(0x20, 2, 8, 0);
     let c = w.unit(0x30, 3, 9, 0);
-    let sel = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
-    let g = new(&mut w, EE_UNITS_GROUP_KIND_ACTIVE, PLAYER, 0);
+    let sel = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    let g = new(&mut w, GroupKind::Active, PLAYER, 0);
     {
         assert_eq!(active_group_fields(g as usize as u64).mAction, 5000);
         for u in [c, b, a] {
@@ -503,7 +504,7 @@ fn an_active_group_fills_moves_members_and_finishes() {
         assert_eq!(w.u(a).active_group, g as u64);
         assert_eq!(references(g), 3, "its own and its two units'");
         // a second group taking the unit takes it out of the first
-        let g2 = new(&mut w, EE_UNITS_GROUP_KIND_ACTIVE, PLAYER, 0);
+        let g2 = new(&mut w, GroupKind::Active, PLAYER, 0);
         w.lists.insert((PLAYER, GroupList::Running), vec![g as u64]);
         add_member(&mut w, g2, a, true);
         assert_eq!(units(g), vec![c]);
@@ -570,7 +571,7 @@ fn path_requests_wait_follow_and_cancel() {
     let mut w = World::default();
     let a = w.unit(0x10, 1, 7, 0);
     let b = w.unit(0x20, 2, 7, 0);
-    let g = new(&mut w, EE_UNITS_GROUP_KIND_ACTIVE, PLAYER, 0);
+    let g = new(&mut w, GroupKind::Active, PLAYER, 0);
     {
         add(&mut w, g, a);
         add(&mut w, g, b);
@@ -612,7 +613,7 @@ fn active_groups_save_load_and_restore() {
     let mut w = World::default();
     let a = w.unit(0x10, 1, 7, 0b1);
     let b = w.unit(0x20, 2, 9, 0b10);
-    let g = new(&mut w, EE_UNITS_GROUP_KIND_ACTIVE, PLAYER, 0);
+    let g = new(&mut w, GroupKind::Active, PLAYER, 0);
     {
         add_member(&mut w, g, a, false);
         base_add(&mut w, g, b);
@@ -671,8 +672,8 @@ fn active_groups_save_load_and_restore() {
 fn the_players_groups_finish_release_and_validate() {
     let mut w = World::default();
     let a = w.unit(0x10, 1, 7, 0);
-    let empty = new(&mut w, EE_UNITS_GROUP_KIND_ACTIVE, PLAYER, 0);
-    let busy = new(&mut w, EE_UNITS_GROUP_KIND_ACTIVE, PLAYER, 0);
+    let empty = new(&mut w, GroupKind::Active, PLAYER, 0);
+    let busy = new(&mut w, GroupKind::Active, PLAYER, 0);
     {
         add_member(&mut w, busy, a, false);
         w.lists.insert((PLAYER, GroupList::Running), vec![empty as u64, busy as u64]);
@@ -682,11 +683,9 @@ fn the_players_groups_finish_release_and_validate() {
         assert!(!w.lists.contains_key(&(PLAYER, GroupList::Finished)));
         assert_eq!(references(busy), 2);
         // validation: a dead unit leaves the running group, which finishes
-        w.selections = [
-            new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0) as u64,
-            new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0) as u64,
-        ];
-        w.hot_keys = (0..20).map(|i| new(&mut w, EE_UNITS_GROUP_KIND_SAVED, PLAYER, i + 1) as u64).collect();
+        w.selections =
+            [new(&mut w, GroupKind::Selected, PLAYER, 0) as u64, new(&mut w, GroupKind::Selected, PLAYER, 0) as u64];
+        w.hot_keys = (0..20).map(|i| new(&mut w, GroupKind::Saved, PLAYER, i + 1) as u64).collect();
         w.u(a).hit_points = 0;
         validate_player(&mut w, PLAYER);
         assert_eq!(w.slot_reads, 1);
@@ -715,8 +714,8 @@ impl crate::units::selection::SelectionHost for World {
     fn executing_local_selection(&mut self) -> bool {
         true
     }
-    fn play_sound(&mut self, _player: u64, unit: u64, which: u32) {
-        self.log.push(format!("sound {which} {unit:#x}"));
+    fn play_sound(&mut self, _player: u64, unit: u64, cue: crate::units::selection::Sound) {
+        self.log.push(format!("sound {cue:?} {unit:#x}"));
     }
     fn acknowledgement_delay(&mut self) -> u32 {
         5
@@ -754,16 +753,14 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
     }
     let foreign = w.unit(0x40, 4, 7, 0);
     w.u(foreign).player = OTHER_PLAYER;
-    w.selections = [
-        new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0) as u64,
-        new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0) as u64,
-    ];
+    w.selections =
+        [new(&mut w, GroupKind::Selected, PLAYER, 0) as u64, new(&mut w, GroupKind::Selected, PLAYER, 0) as u64];
     let g = w.selections[0] as G;
     {
         // the pick keeps the odd ids; the last plays its sound
         sel::select_units(&mut w, PLAYER, &[1, 2, 3]);
         assert_eq!(units(g), vec![a, c]);
-        assert_eq!(w.log.last().unwrap(), &format!("sound 0 {c:#x}"));
+        assert_eq!(w.log.last().unwrap(), &format!("sound Selection {c:#x}"));
         // toggling removes the selected ones and adds the others
         sel::add_units(&mut w, PLAYER, &[1, 2], true);
         assert_eq!(units(g), vec![c, b]);
@@ -792,7 +789,7 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
         assert!(w.log.is_empty(), "within the delay");
         w.acks = (change - 1, 0);
         sel::play_acknowledgement(&mut w, PLAYER, a);
-        assert_eq!(w.log, vec![format!("sound 1 {a:#x}")]);
+        assert_eq!(w.log, vec![format!("sound Acknowledgement {a:#x}")]);
         assert_eq!(w.acks.0, change);
         for s in w.selections {
             dereference(&mut w, s as G);
@@ -1289,8 +1286,8 @@ fn bodies(log: &[String]) -> Vec<String> {
 fn a_selection_message_runs_on_the_network_selection() {
     use crate::units::player_body::*;
     let mut w = World::default();
-    let active = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
-    let selected = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+    let active = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    let selected = new(&mut w, GroupKind::Selected, PLAYER, 0);
     w.selections = [active as u64, selected as u64];
     let viewed = w.unit(0x10, 1, 7, 0);
     w.viewed = viewed;
@@ -1336,10 +1333,10 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     w.u(old).player = PLAYER;
     w.u(new_unit).player = PLAYER;
     w.u(foreign).player = OTHER_PLAYER;
-    let active = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
-    let selected = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+    let active = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    let selected = new(&mut w, GroupKind::Selected, PLAYER, 0);
     w.selections = [active as u64, selected as u64];
-    w.hot_keys = (0..20).map(|i| new(&mut w, EE_UNITS_GROUP_KIND_SAVED, PLAYER, i + 1) as u64).collect();
+    w.hot_keys = (0..20).map(|i| new(&mut w, GroupKind::Saved, PLAYER, i + 1) as u64).collect();
     let (h3, h4, h5) = (w.hot_keys[3] as G, w.hot_keys[4] as G, w.hot_keys[5] as G);
     {
         add(&mut w, active, old);
@@ -1461,10 +1458,10 @@ fn reset_makes_the_groups_and_runs_the_record_in_order() {
 fn repair_pointers_answers_the_air_traffic_then_the_events() {
     use crate::units::player_body::*;
     let mut w = World::default();
-    let active = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
-    let selected = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+    let active = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    let selected = new(&mut w, GroupKind::Selected, PLAYER, 0);
     w.selections = [active as u64, selected as u64];
-    w.hot_keys = (0..20).map(|i| new(&mut w, EE_UNITS_GROUP_KIND_SAVED, PLAYER, i + 1) as u64).collect();
+    w.hot_keys = (0..20).map(|i| new(&mut w, GroupKind::Saved, PLAYER, i + 1) as u64).collect();
     let site = w.unit(0x40, 9, 7, 0);
     w.u(site).has_tile_node = true;
     w.u(site).complex = 0x40;
@@ -1506,10 +1503,10 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
     let b = bodies(&w.log);
     assert_eq!(b.last().unwrap(), &"body civ_points 0x0 0 0".to_owned());
     assert!(!b.contains(&"body recount_population 0x0 0 0".to_owned()));
-    let active = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
-    let selected = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+    let active = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    let selected = new(&mut w, GroupKind::Selected, PLAYER, 0);
     w.selections = [active as u64, selected as u64];
-    w.hot_keys = (0..20).map(|i| new(&mut w, EE_UNITS_GROUP_KIND_SAVED, PLAYER, i + 1) as u64).collect();
+    w.hot_keys = (0..20).map(|i| new(&mut w, GroupKind::Saved, PLAYER, i + 1) as u64).collect();
     w.body_answers.insert("events_repair", [9].into());
     set_saved_group(active as u64, 2);
     assert_eq!(repair.finish(&mut w, Some(0)), 9);
@@ -1691,7 +1688,7 @@ fn clearing_a_group_observes_members_appended_by_a_release_callback() {
     let mut w = World::default();
     let a = w.unit(0x10, 1, 7, 1);
     let b = w.unit(0x20, 2, 9, 2);
-    let g = new(&mut w, EE_UNITS_GROUP_KIND_SAVED, PLAYER, 0);
+    let g = new(&mut w, GroupKind::Saved, PLAYER, 0);
     add(&mut w, g, a);
     w.append_on_release = Some((g, b));
     clear(&mut w, g);
@@ -1742,7 +1739,7 @@ fn selection_outlines_clear_once_when_the_building_loses_its_template() {
     u.built = true;
     u.ae_templates[0] = 1;
     u.ae_scale = 1.0;
-    let g = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+    let g = new(&mut w, GroupKind::Selected, PLAYER, 0);
     add(&mut w, g, building);
     w.current = PLAYER;
     w.selected = g as u64;

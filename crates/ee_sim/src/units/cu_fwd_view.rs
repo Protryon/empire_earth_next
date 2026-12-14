@@ -260,7 +260,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         i64::from(with_player_objects(player as u64, |o| o.mSelectedViewedUnit.raw() as u64 == part).unwrap_or(false))
     }
     fn player_update_selection(&mut self, _part: u64, player: i64) {
-        crate::units::group_host::selection_call(player as u64, 0, (0, 0), &[], (true, false));
+        crate::units::selection::update_selection(&mut crate::units::group_host::GameGroups, player as u64, 0, true);
     }
     fn player_clear_selected_viewed(&mut self, _part: u64, player: i64) {
         crate::units::player_body::set_selected_viewed_unit(
@@ -514,7 +514,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         crate::units::group_host::ee_units_group_contains(group, p(other))
     }
     fn deselect(&mut self, unit: u64, part: u64) {
-        crate::units::group_host::selection_call(owner(unit), 7, (part, 0), &[], (false, false));
+        crate::units::selection::deselect_unit(&mut crate::units::group_host::GameGroups, owner(unit), part);
     }
     fn is_land_building(&mut self, unit: u64) -> bool {
         crate::units::cls_dispatch::class_is_land_building(class(unit))

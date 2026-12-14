@@ -657,7 +657,7 @@ pub fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: u32) {
     let t = ee_sim::world::WorldRead::begin();
     let now = ee_sim::world::WorldView::global(&t).map_or(0, |w| w.game_time());
     super::records::ref_mut(statistics).mEndTime = now as i32 as u32;
-    direct::scenario_round(ee_sim::scenario::entry::EE_SCENARIO_MN_END_CINEMATIC);
+    direct::end_cinematic();
     if pl == player(w, current(w) as u32) {
         super::minimap::ee_gamecpp_minimap_redraw();
         crate::gamecpp::globals::set!(gLocalPlayerOut, true);
@@ -1007,7 +1007,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     if !crate::screens::ui_objects::in_scenario_editor() {
         super::app_direct::scenario_prepare();
     }
-    direct::scenario_round(ee_sim::scenario::entry::EE_SCENARIO_MN_APPLY_PENDING);
+    direct::apply_pending();
     progress(29);
     ee_gamecpp_world_rebuild_active(w as *mut c_void);
     if crate::screens::ui_objects::in_scenario_editor() && wf(w).mGameScreenActive == true {
@@ -1562,20 +1562,23 @@ pub(crate) mod direct {
         panic!("no C++ in the tests (the tile of {unit:#x} {map:#x})")
     }
 
-    /// The world's scenario manager's round `op` (ee_sim scenario entry: `EE_SCENARIO_MN_*`).
-    pub fn scenario_round(op: u32) {
-        #[cfg(not(test))]
-        ee_sim::scenario::entry::ee_scenario_en_round::<crate::gamecpp::scenario_host::Game>(
-            crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void,
-            op,
-            std::ptr::null(),
-            0,
-            0,
-        );
-        #[cfg(test)]
-        panic!("no C++ in the tests (the scenario round {op})")
+    #[cfg(not(test))]
+    pub(crate) fn scenario_host() -> ee_sim::scenario::round::EeScenarioRoundHost<crate::gamecpp::scenario_host::Game> {
+        let m = crate::gamecpp::records::g_fields().mScenarioManager;
+        ee_sim::scenario::entry::round_host(ee_sim::ids::ScenarioManagerId::from_raw(m as u64).expect("live manager"))
     }
-
+    pub fn apply_pending() {
+        #[cfg(not(test))]
+        ee_sim::scenario::cinematic::apply_pending(&mut scenario_host());
+        #[cfg(test)]
+        panic!("no scenario manager in the tests")
+    }
+    pub fn end_cinematic() {
+        #[cfg(not(test))]
+        ee_sim::scenario::cinematic::end_cinematic(&mut scenario_host());
+        #[cfg(test)]
+        panic!("no scenario manager in the tests")
+    }
     /// `EEUpdateLandContinents()`.
     pub fn update_land_continents() {
         #[cfg(not(test))]

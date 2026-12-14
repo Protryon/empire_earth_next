@@ -14,22 +14,22 @@ use crate::tech::tree_objects as to;
 pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
     let data_of = |n| to::with_node_data(n, |d| d.fields).expect("live node data");
     // the tree's node of an id (the statements' trees have it)
-    let get = |t: usize, id: i64| to::tree_get(t, id as i32).expect("the tree's tech node");
+    let get = |t: usize, id| to::tree_get(t, id).expect("the tree's tech node");
     // a node statement's node (the read passes a live one)
     let node = |a0| to::from_handle(a0).expect("a live tech node");
     match op {
         WorldOp::ReadTechNode(a0, a1) => {
-            let p = if (0..17).contains(&(a0 as i32)) { to::world_player(a0 as i32 as i64) } else { 0 };
-            return Some(to::handle(to::tree_get(to::player_tree(p), a1 as i32)));
+            let p = if (0..17).contains(&a0) { to::world_player(i64::from(a0)) } else { 0 };
+            return Some(to::handle(to::tree_get(to::player_tree(p), a1)));
         }
-        WorldOp::NodeMakesUnit(a0) => return Some(i64::from(data_of(node(a0)).mMakesUnit)),
-        WorldOp::NodeResearched(a0) => return Some(i64::from(to::with_node(node(a0), |n| n.mIsResearched))),
+        WorldOp::NodeMakesUnit(a0) => return Some(i64::from(data_of(node(a0 as i64)).mMakesUnit)),
+        WorldOp::NodeResearched(a0) => return Some(i64::from(to::with_node(node(a0 as i64), |n| n.mIsResearched))),
         WorldOp::NodeSetResearched(a0, a1) => {
-            to::with_node_mut(node(a0), |n| n.mIsResearched = a1 != 0);
-            return Some(i64::from(a1 != 0));
+            to::with_node_mut(node(a0 as i64), |n| n.mIsResearched = a1);
+            return Some(i64::from(a1));
         }
         WorldOp::ReadNodeAvailable(a0) => {
-            return Some(to::walk_node(node(a0), EeTechNodeOp::IsAvailable, 0, false, 0) as i64)
+            return Some(to::walk_node(node(a0 as i64), EeTechNodeOp::IsAvailable, 0, false, 0) as i64)
         }
         WorldOp::Upgrade(a0, a1) => {
             return Some(crate::units::player_upgrades::at(a0 as u64, a1 as i32 as usize) as i64);
@@ -45,8 +45,8 @@ pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
             return Some(crate::units::rec::with_player(p, |pl| i64::from(pl.rts().get().mObserverMode)).unwrap_or(0));
         }
         WorldOp::CreationTechNode(a0, a1) | WorldOp::CreationTechKind(a0, a1) => {
-            let tech = crate::units::rec::with_class(a1 as u64, |c| c.unit_class().fields.mTechnology).unwrap_or(0);
-            let n = to::tree_get(to::player_tree(to::world_player(a0 as i32 as i64)), tech);
+            let tech = crate::units::rec::with_class(a1, |c| c.unit_class().fields.mTechnology).unwrap_or(0);
+            let n = to::tree_get(to::player_tree(to::world_player(a0.into())), tech);
             return Some(if matches!(op, WorldOp::CreationTechNode(..)) {
                 to::handle(n)
             } else {
@@ -72,7 +72,7 @@ pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
         | WorldOp::TechClassExists(player) => player,
         _ => return None,
     };
-    let t = to::player_tree(to::world_player(player));
+    let t = to::player_tree(to::world_player(i64::from(player)));
     match op {
         WorldOp::TreeEndEpoch(..) => return Some(to::with_tree_mut(t, |tr| tr.mEndEpoch as i64)),
         WorldOp::TreeWondersZero(..) => {
@@ -82,7 +82,7 @@ pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
         _ => {}
     }
     let tech = effect_tech() as i32;
-    let n = || get(t, tech as i64);
+    let n = || get(t, tech);
     Some(match op {
         WorldOp::TechMakesUnit(..) => i64::from(data_of(n()).mMakesUnit),
         WorldOp::TechObsolete(..) => {

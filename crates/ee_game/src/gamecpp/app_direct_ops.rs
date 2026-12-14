@@ -114,7 +114,6 @@ mod imp {
         pub(crate) use ee_base::plat_winit::exports::PlatWindowGetDisplayLogicalSize;
         pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_sort_media;
         pub(crate) use ee_render::gx::ffi::gx_game_size;
-        pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
     }
 
     #[inline]
@@ -422,13 +421,9 @@ mod imp {
                     let target =
                         if matches!(cmd, AppCmd::WDeleteScenario(_)) { rec::world(p).mScenarioManager as P } else { p };
                     if let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(target as u64) {
-                        sys::ee_scenario_en_round::<crate::gamecpp::scenario_host::Game>(
-                            id.to_raw() as usize as *mut c_void,
-                            ee_sim::scenario::entry::EE_SCENARIO_MN_DESTROY,
-                            core::ptr::null(),
-                            0,
-                            0,
-                        );
+                        ee_sim::scenario::manager_compose::destroy(&mut ee_sim::scenario::entry::round_host::<
+                            crate::gamecpp::scenario_host::Game,
+                        >(id));
                         ee_sim::scenario::store::remove_manager(id);
                     }
                     0

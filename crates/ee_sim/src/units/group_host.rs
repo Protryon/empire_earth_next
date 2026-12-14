@@ -284,11 +284,12 @@ impl GroupHost for GameGroups {
     fn player_groups_erase(&mut self, player: u64, list: go::GroupList, group: u64) {
         with_lists(player, |l| l.erase_first(list, group))
     }
-    fn player_selection(&mut self, player: u64, which: u32) -> u64 {
-        crate::units::player::with_player(player, |pl| {
-            (if which == 0 { pl.objects.mActiveGroup } else { pl.objects.mSelectedGroup }).raw() as u64
+    fn player_selection(&mut self, player: u64) -> go::SelectionPair {
+        crate::units::player::with_player(player, |pl| go::SelectionPair {
+            active: pl.objects.mActiveGroup.raw() as u64,
+            selected: pl.objects.mSelectedGroup.raw() as u64,
         })
-        .unwrap_or(0)
+        .unwrap_or_default()
     }
     fn player_groups_push(&mut self, player: u64, list: go::GroupList, group: u64) {
         with_lists(player, |l| l.get_mut(list).push(group))
@@ -374,9 +375,9 @@ impl crate::units::selection::SelectionHost for GameGroups {
     fn executing_local_selection(&mut self) -> bool {
         read(|t| WorldView::global(t).is_some_and(|w| w.fields().get().mExecutingLocalSelection))
     }
-    fn play_sound(&mut self, player: u64, unit: u64, which: u32) {
+    fn play_sound(&mut self, player: u64, unit: u64, cue: crate::units::selection::Sound) {
         let sound = crate::world::game_hooks::with_world_mut(|w| {
-            let slot = w.sound_turns.next(which == 0);
+            let slot = w.sound_turns.next(cue == crate::units::selection::Sound::Selection);
             let unit = w.units().get_by_handle(unit)?;
             let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
             // Advance the sound turn even for a remote player. Only playback
@@ -460,43 +461,6 @@ impl crate::units::selection::UpgradesHost for GameGroups {
     fn make_area_effects(&mut self, complex: u64) {
         crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::default(), complex);
     }
-}
-
-/// Safe internal entry for player selection actions (`ee_units_selection`).
-pub(crate) fn selection_call(player: u64, what: i32, target: (u64, i64), list: &[i32], flags: (bool, bool)) -> bool {
-    use crate::units::selection as sel;
-    let (h, p, (u, id), (flag, flag2)) = (&mut GameGroups, player, target, flags);
-    match what {
-        0 => sel::update_selection(h, p, u, flag),
-        1 => return sel::try_select_unit(h, p, u, flag),
-        2 => sel::select_unit(h, p, id, flag, flag2),
-        3 => sel::add_unit_to_selected(h, p, id, flag),
-        4 | 5 => sel::add_units(h, p, list, what == 5),
-        6 => sel::select_units(h, p, list),
-        7 => sel::deselect_unit(h, p, u),
-        8 => sel::remove_unit_from_selected(h, p, id),
-        9 => sel::play_acknowledgement(h, p, u),
-        _ => {}
-    }
-    false
-}
-
-/// The player's selection members (`op`, ee_units selection.rs): 0 `UpdateSelection(unit, flag)`, 1
-/// `TrySelectUnit(unit, flag)`, 2 `SelectUnit(id, flag, flag2)`, 3 `AddUnitToSelectedGroup(id, flag)`, 4
-/// `AddUnitsToSelectedGroup(ids)`, 5 `AddAndRemoveUnitsFromSelectedGroup(ids)`, 6 `SelectUnits(ids)`, 7
-/// `DeselectUnit(unit)`, 8 `RemoveUnitFromSelectedGroup(id)`, 9 `PlayAcknowledgement(unit)`;
-/// TrySelectUnit's answer.
-#[allow(clippy::too_many_arguments)]
-pub fn ee_units_selection(
-    player: *mut c_void,
-    op: i32,
-    unit: *mut c_void,
-    id: i64,
-    list: &[i32],
-    flag: bool,
-    flag2: bool,
-) -> bool {
-    selection_call(player as u64, op, (unit as u64, id), list, (flag, flag2))
 }
 
 impl PathWaits for GameGroups {
@@ -588,11 +552,6 @@ impl SavedPaths for SaveFile {
 
 // ---- the entry points (the C++ names' members; `g` the group)
 
-/// `new EESavedGroup(player, index)` (kind 0), `new EESelectedGroup(player)` (1), `new EEActiveGroup(player)` (2).
-pub fn ee_units_group_new(kind: u8, player: *mut c_void, index: i32) -> *mut EeUnitsGroup {
-    go::new(&mut GameGroups, kind, player as u64, index)
-}
-
 /// `GetNumUnits()`.
 ///
 /// # Safety
@@ -615,46 +574,6 @@ pub fn ee_units_group_unit(g: *mut EeUnitsGroup, i: i32) -> *mut c_void {
 /// As [`ee_units_group_reference`].
 pub fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -> bool {
     go::contains(g, unit as u64)
-}
-
-/// The members between two groups (`op`): 0 `CopyUnits(other)`, 1
-/// `CopyGroup(other)`, 2 `CopySelection(other)`, 3 `EESavedGroup::Assign(selection other)`, 4
-/// `SelectSavedGroup(other, true)`, 5 `SelectSavedGroup(other, false)`.
-///
-/// # Safety
-/// `g` and `other` are live groups.
-pub fn ee_units_group_with(g: *mut EeUnitsGroup, op: i32, other: *mut EeUnitsGroup) {
-    let h = &mut GameGroups;
-    match op {
-        0 => go::copy_units(h, g, other),
-        1 => go::copy_group(h, g, other),
-        2 => go::copy_selection(h, g, other),
-        3 => go::assign(h, g, other),
-        4 | 5 => go::select_saved_group(h, g, other, op == 4),
-        _ => {}
-    }
-}
-
-/// The members that answer a value (`op`, argument `a`): 0 `CountUnitsOfKind(a)`, 1 `HasUnitType(a)`, 2
-/// `GetUnitTypeCount(a)`, 3 `FindUnitOfCategory(a)`, 4 `FindUnitWithFlags(a)`, 5 `GetContinent()`, 6 the path of the
-/// request carrying unit id `a` (`FindPathRequest(unit)->mPath`), 7 `RepairPointers()`, 8 the kind.
-///
-/// # Safety
-/// As [`ee_units_group_reference`].
-pub fn ee_units_group_get(g: *mut EeUnitsGroup, op: i32, a: i64) -> i64 {
-    let h = &mut GameGroups;
-    match op {
-        0 => go::count_units_of_kind(h, g, a) as i64,
-        1 => go::has_unit_type(g, a) as i64,
-        2 => go::unit_type_count(g, a),
-        3 => go::find_unit_of_category(h, g, a) as i64,
-        4 => go::find_unit_with_flags(h, g, a as u32) as i64,
-        5 => go::continent(h, g) as i64,
-        6 => go::path_of_unit(g, a as u32) as i64,
-        7 => go::repair_pointers(h, g) as i64,
-        8 => go::kind_of(g as usize as u64) as i64,
-        _ => 0,
-    }
 }
 
 /// `SetFormation(formation)`.
@@ -693,24 +612,6 @@ pub fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: u64, queued: bool) {
 /// `TellGroup(unit, location)`.
 pub fn ee_units_group_tell(g: *mut EeUnitsGroup, unit: *mut c_void, location: [f32; 3]) {
     go::tell_group(&mut GameGroups, g, unit as u64, location)
-}
-
-/// The player's groups (`op`): 0 the running groups emptied, released and cleared (`~EEPlayer`, `Reset`, `Clear`), 1
-/// `~EEPlayer`'s other groups released, 2 `Reset`'s and `Clear`'s selection and hot-key groups emptied, 3
-/// `RemovalsDone`'s, 4 the tick's validation.
-///
-/// # Safety
-/// `player` a live player whose groups are live.
-pub fn ee_units_groups_player(player: *mut c_void, op: i32) {
-    let (h, p) = (&mut GameGroups, player as u64);
-    match op {
-        0 => go::release_running(h, p),
-        1 => go::release_others(h, p),
-        2 => go::clear_selections(h, p),
-        3 => go::removals_done(h, p),
-        4 => go::validate_player(h, p),
-        _ => {}
-    }
 }
 
 /// `EESaveActiveGroups(file)` using the active save file.
