@@ -363,7 +363,9 @@ mod live {
 
     pub(super) fn in_range_to_hit(h: &Host<'_>, object: u64) -> bool {
         source(h).is_some_and(|unit| {
-            cgq_world(crate::combat::world::EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, object, 0, None, None) != 0
+            crate::combat::cg_context::with_stored_query(unit, 0, |h| {
+                crate::combat::leaves::in_range_to_hit(h, unit, object)
+            })
         })
     }
 

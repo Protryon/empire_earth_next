@@ -789,7 +789,7 @@ fn the_ammunition_runs_down_and_the_last_round_ends_the_flight() {
 }
 
 #[test]
-fn the_world_entry_point_dispatches_and_writes_the_tile_only_when_set() {
+fn stored_queries_distinguish_an_unset_tile_from_zero_and_remember_ignored_targets() {
     // Exercise the complete callback table with a world owned by this invocation.
     use crate::combat::cg_query::QueryContext;
     use std::cell::RefCell;
@@ -810,24 +810,20 @@ fn the_world_entry_point_dispatches_and_writes_the_tile_only_when_set() {
         query: EeCombatQueryHost { ctx: Some(&ctx), location, intersects, footprint_tile: footprint },
         class: 0,
     };
-    let mut tile = [7, 7];
-    assert_eq!(combat_world(EE_COMBAT_WORLD_ATTACK_REACHABLE, UNIT, TARGET, &host, &mut tile), 0);
-    assert_eq!(tile, [0, 0]);
+    let mut host = host;
+    let h = &mut Stored::new(&mut host);
+    assert_eq!(attack_reachable(h, UNIT, TARGET), (false, Some((0, 0))));
     *fixture(Some(&ctx)) =
         World { reads: reachable_world().tile(TARGET, -10000, 0).reads.clone(), ..Default::default() };
-    let mut tile = [7, 7];
-    assert_eq!(combat_world(EE_COMBAT_WORLD_ATTACK_REACHABLE, UNIT, TARGET, &host, &mut tile), 0);
-    assert_eq!(tile, [7, 7]);
+    assert_eq!(attack_reachable(h, UNIT, TARGET), (false, None));
     {
         let mut w = fixture(Some(&ctx));
         *w = World::default();
         w.ignored.insert(UNIT, vec![entry((0, 0), (0, 0), TARGET as u32, 10)]);
         w.set(Field::GameTime, 0, 5);
     }
-    assert_eq!(combat_world(EE_COMBAT_WORLD_IS_IGNORED_ANYWHERE, UNIT, TARGET, &host, &mut tile), 1);
-    // with the location: the tiles (0, 0) match
-    assert_eq!(combat_world(EE_COMBAT_WORLD_IS_IGNORED, UNIT, TARGET, &host, &mut tile), 1);
-    assert_eq!(combat_world(EE_COMBAT_WORLD_IGNORE, UNIT, 0x999, &host, &mut tile), 0);
+    assert!(is_target_ignored(h, UNIT, TARGET, false));
+    assert!(is_target_ignored(h, UNIT, TARGET, true));
+    ignore_target(h, UNIT, 0x999);
     assert_eq!(fixture(Some(&ctx)).ignored[&UNIT].len(), 2);
-    assert_eq!(combat_world(99, UNIT, TARGET, &host, &mut tile), 0);
 }

@@ -551,14 +551,7 @@ pub mod game {
             rec::unit_class_handle(unit)
         }
         fn attacked_by(&mut self, unit: u64, t: u64) -> bool {
-            crate::combat::cg_query::cgq_world(
-                crate::combat::world::EE_COMBAT_WORLD_ATTACKED_BY,
-                unit,
-                t,
-                0,
-                None,
-                None,
-            ) != 0
+            crate::combat::cg_context::with_stored_query(unit, 0, |h| crate::combat::leaves::is_attacked_by(h, unit, t))
         }
         fn foundation(&mut self, t: u64) -> bool {
             cu_fwd_view::is_foundation(t) != 0

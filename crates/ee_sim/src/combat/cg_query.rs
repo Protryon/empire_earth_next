@@ -119,10 +119,9 @@ pub fn ee_combat_capture_read_of(
     let _ = (which, func, unit, target, result, e0, e1, e2);
 }
 
-/// The world the queries ask: ee_combat's functions over the call's C++ host (the trampoline), the reads the
-/// captures take and the captures.
+/// Combat decisions and the reads recorded alongside them.
 pub trait Queries {
-    fn world(&mut self, function: i32, unit: u64, target: u64, class: u64, tile: &mut [i32; 2]) -> i32;
+    fn attack_reachable(&mut self, unit: u64, target: u64) -> (bool, Option<(i32, i32)>);
     fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool;
     fn attack_position(&mut self, firing: bool, attacker: u64, target: u64, point: &mut [f32; 3]);
     fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3]) -> u64;
@@ -298,14 +297,6 @@ pub fn in_gather_reach<Q: Queries + ?Sized>(q: &mut Q, distance_squared: f32, un
     out != 0
 }
 
-/// `EEIsInContactRange(unit, target, distance)`: the world's contact range, the distance's bits handed as both of
-/// the tile's coordinates (ee_combat leaves.rs in_contact_range).
-pub fn in_contact_range<Q: Queries + ?Sized>(q: &mut Q, unit: u64, target: u64, distance_squared: f32) -> bool {
-    let bits = distance_squared.to_bits() as i32;
-    let mut tile = [bits, bits];
-    q.world(crate::combat::world::EE_COMBAT_WORLD_CONTACT_RANGE, unit, target, 0, &mut tile) != 0
-}
-
 /// "CBFS", as `EE_COMBAT_TAG` builds it (the first letter in the low byte)
 const CBFS: u32 = u32::from_le_bytes(*b"CBFS");
 
@@ -326,28 +317,6 @@ pub fn near_old_screen<Q: Queries + ?Sized>(q: &mut Q, candidate: u64, target: u
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     q.capture(CBFS, &bytes);
     accepted
-}
-
-/// `EECombatWorld(function, unit, target, class, ioX, ioY)`: the tile in from the pointers (0 for none), out to
-/// them when `io_x` is set (both written, as the original).
-pub fn world<Q: Queries + ?Sized>(
-    q: &mut Q,
-    function: i32,
-    unit: u64,
-    target: u64,
-    class: u64,
-    io_x: Option<&mut i32>,
-    io_y: Option<&mut i32>,
-) -> i32 {
-    let mut tile = [io_x.as_deref().map_or(0, |x| *x as i32), io_y.as_deref().map_or(0, |y| *y as i32)];
-    let r = q.world(function, unit, target, class, &mut tile);
-    if let Some(x) = io_x {
-        *x = tile[0] as i32;
-        if let Some(y) = io_y {
-            *y = tile[1] as i32;
-        }
-    }
-    r
 }
 
 /// `EECombatComputeDamage`: the amount written only when the call answers true.
@@ -409,9 +378,11 @@ pub(crate) fn is_enemy_within_range<Q: Queries + ?Sized>(scope: CaptureScope, q:
 /// `EEIsAttackReachable(unit, target, outTile)` (EEFOFindNewTargetNearOldTarget.cpp): the world's attack-reachable
 /// test from the tile and into it, its CBXR record (the tile after).
 pub fn is_attack_reachable<Q: Queries + ?Sized>(q: &mut Q, unit: u64, target: u64, x: &mut i32, y: &mut i32) -> bool {
-    let reachable =
-        world(q, crate::combat::world::EE_COMBAT_WORLD_ATTACK_REACHABLE, unit, target, 0, Some(&mut *x), Some(&mut *y))
-            != 0;
+    let (reachable, tile) = q.attack_reachable(unit, target);
+    if let Some((tx, ty)) = tile {
+        *x = tx;
+        *y = ty;
+    }
     q.capture_read(1, EE_COMBAT_XR_ATTACK_REACHABLE, unit, target, reachable, [*x as u32, *y as u32]);
     reachable
 }
@@ -488,22 +459,15 @@ pub fn ee_units_cgq_faces_point(class: u64, unit: u64, x: f32, y: f32, use_toler
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::combat::world::EeCombatWorldHost;
-
-    /// `f` over a query context and host of `unit`, `goal` and `class` (cg_context.rs: one per call).
-    fn with<R>(unit: u64, goal: u64, class: u64, f: impl FnOnce(&EeCombatWorldHost<'_>) -> R) -> R {
-        let mut f = Some(f);
-        let mut r = None;
-        let body = &mut |h: &EeCombatWorldHost<'_>| r = Some((f.take().expect("called once"))(h));
-        crate::combat::cg_context::with_context(unit, goal, class, body);
-        r.expect("the trampoline called the body")
-    }
+    use crate::combat::cg_context::with_context as with;
 
     pub struct Game;
 
     impl Queries for Game {
-        fn world(&mut self, function: i32, unit: u64, target: u64, class: u64, tile: &mut [i32; 2]) -> i32 {
-            with(unit, 0, class, |h| crate::combat::world::combat_world(function, unit, target, h, tile))
+        fn attack_reachable(&mut self, unit: u64, target: u64) -> (bool, Option<(i32, i32)>) {
+            crate::combat::cg_context::with_stored_query(unit, 0, |h| {
+                crate::combat::world::attack_reachable(h, unit, target)
+            })
         }
         fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool {
             with(unit, 0, class, |h| crate::combat::damage::ee_combat_compute_damage(call, unit, target, h))
@@ -616,19 +580,6 @@ mod game {
 
 // Internal entry points (each the query's whole body over `game::Game`).
 
-/// `EECombatWorld(function, unit, target, class, ioX, ioY)`
-#[cfg(not(test))]
-pub fn cgq_world(
-    function: i32,
-    unit: u64,
-    target: u64,
-    class: u64,
-    io_x: Option<&mut i32>,
-    io_y: Option<&mut i32>,
-) -> i32 {
-    world(&mut game::Game, function, unit, target, class, io_x, io_y)
-}
-
 /// `EECombatComputeDamage(form, unit, target, attack, ammo, weapon, friendly, outAmount)` (`class` the unit's)
 #[cfg(not(test))]
 #[allow(clippy::too_many_arguments)]
@@ -729,7 +680,9 @@ pub fn cgq_in_gather_reach(distance_squared: f32, unit: u64, target: u64) -> boo
 /// `EEIsInContactRange(unit, target, distance)`
 #[cfg(not(test))]
 pub fn cgq_in_contact_range(unit: u64, target: u64, distance_squared: f32) -> bool {
-    in_contact_range(&mut game::Game, unit, target, distance_squared)
+    crate::combat::cg_context::with_stored_query(unit, 0, |h| {
+        crate::combat::leaves::in_contact_range(h, unit, target, distance_squared)
+    })
 }
 
 /// `EECombatCaptureIgnored(func, unit, target, result, checkLocation)` (CBXR's fold)
@@ -764,7 +717,7 @@ mod tests {
     #[derive(Default)]
     struct Mock {
         log: Vec<String>,
-        tile_out: [i32; 2],
+        tile_out: Option<(i32, i32)>,
         answer: bool,
         ignored: u32,
         damage: Option<i32>,
@@ -774,10 +727,9 @@ mod tests {
     }
 
     impl Queries for Mock {
-        fn world(&mut self, function: i32, unit: u64, target: u64, class: u64, tile: &mut [i32; 2]) -> i32 {
-            self.log.push(format!("world {function} {unit} {target} {class} {tile:?}"));
-            *tile = self.tile_out;
-            7
+        fn attack_reachable(&mut self, unit: u64, target: u64) -> (bool, Option<(i32, i32)>) {
+            self.log.push(format!("reachable {unit} {target}"));
+            (self.answer, self.tile_out)
         }
         fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool {
             self.log.push(format!("damage {unit} {target} {class} {} {} {}", call.form, call.ammo, call.weapon));
@@ -874,16 +826,12 @@ mod tests {
     }
 
     #[test]
-    fn the_world_call_reads_and_writes_the_tile_through_the_pointers() {
-        let mut m = Mock { tile_out: [4, 5], ..Default::default() };
-        let (mut x, mut y): (i32, i32) = (1, 2);
-        assert_eq!(world(&mut m, 9, 10, 11, 12, Some(&mut x), Some(&mut y)), 7);
-        assert_eq!((x, y), (4, 5));
-        assert_eq!(m.log, ["world 9 10 11 12 [1, 2]"]);
-        // no pointers: a zero tile in, nothing written
-        let mut m = Mock { tile_out: [4, 5], ..Default::default() };
-        assert_eq!(world(&mut m, 1, 2, 0, 0, None, None), 7);
-        assert_eq!(m.log, ["world 1 2 0 0 [0, 0]"]);
+    fn no_reachable_tile_preserves_and_captures_the_input_coordinates() {
+        let mut m = Mock::default();
+        let (mut x, mut y) = (3, 4);
+        assert!(!is_attack_reachable(&mut m, 8, 9, &mut x, &mut y));
+        assert_eq!((x, y), (3, 4));
+        assert_eq!(m.log, ["reachable 8 9", "xcapture 4 8 9 false [3, 4]"]);
     }
 
     #[test]
@@ -926,11 +874,11 @@ mod tests {
 
     #[test]
     fn attack_reachable_asks_the_world_from_the_tile_and_records_it_after() {
-        let mut m = Mock { tile_out: [12, 13], ..Default::default() };
+        let mut m = Mock { answer: true, tile_out: Some((12, 13)), ..Default::default() };
         let (mut x, mut y): (i32, i32) = (3, 4);
         assert!(is_attack_reachable(&mut m, 8, 9, &mut x, &mut y));
         assert_eq!((x, y), (12, 13));
-        assert_eq!(m.log, ["world 6 8 9 0 [3, 4]", "xcapture 4 8 9 true [12, 13]"]);
+        assert_eq!(m.log, ["reachable 8 9", "xcapture 4 8 9 true [12, 13]"]);
     }
 
     #[test]
@@ -966,14 +914,6 @@ mod tests {
         assert_eq!(*tag, CBRT);
         assert_eq!(words(b)[..6], [100.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1]);
         assert_eq!(words(b)[6], u32::from(r));
-    }
-
-    #[test]
-    fn the_contact_range_hands_the_distance_bits_as_the_tile() {
-        let mut m = Mock::default();
-        assert!(in_contact_range(&mut m, 3, 4, 2.0));
-        let b = 2.0f32.to_bits() as i32;
-        assert_eq!(m.log, [format!("world 10 3 4 0 [{b}, {b}]")]);
     }
 
     #[test]

@@ -992,13 +992,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         );
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
-        crate::combat::cg_query::cgq_world(crate::combat::world::EE_COMBAT_WORLD_IGNORE, unit, target, 0, None, None);
+        crate::combat::cg_context::with_stored_query(unit, 0, |h| crate::combat::world::ignore_target(h, unit, target));
     }
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool {
-        use crate::combat::world as cw;
-        let mode =
-            if check_location { cw::EE_COMBAT_WORLD_IS_IGNORED } else { cw::EE_COMBAT_WORLD_IS_IGNORED_ANYWHERE };
-        crate::combat::cg_query::cgq_world(mode, unit, target, 0, None, None) != 0
+        crate::combat::cg_context::with_stored_query(unit, 0, |h| {
+            crate::combat::world::is_target_ignored(h, unit, target, check_location)
+        })
     }
     fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool) {
         use crate::combat::cg_query::{cgq_capture_ignored, EE_COMBAT_XR_IS_IGNORED};
@@ -1181,18 +1180,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
 
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
-        crate::combat::cg_query::cgq_world(
-            crate::combat::world::EE_COMBAT_WORLD_CAN_REACH_UNIT,
-            unit,
-            target,
-            0,
-            None,
-            None,
-        ) != 0
+        crate::combat::cg_context::with_stored_query(unit, 0, |h| crate::combat::world::can_reach_unit(h, unit, target))
     }
     fn world_bordering(&mut self, unit: u64, target: u64) -> bool {
-        crate::combat::cg_query::cgq_world(crate::combat::world::EE_COMBAT_WORLD_BORDERING, unit, target, 0, None, None)
-            != 0
+        crate::combat::cg_context::with_stored_query(unit, 0, |h| {
+            crate::combat::world::on_tile_bordering(h, unit, target)
+        })
     }
 
     fn has_camouflage(&mut self, unit: u64) -> bool {

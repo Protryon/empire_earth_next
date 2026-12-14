@@ -141,7 +141,12 @@ fn start_action(help_goal: u64) -> i32 {
 }
 
 /// `body` over a new context and host of `unit`, `goal` and `class` (the call's).
-pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMut(&EeCombatWorldHost<'_>)) {
+pub(super) fn with_context<R>(
+    unit: u64,
+    goal: u64,
+    class: u64,
+    body: impl FnOnce(&mut EeCombatWorldHost<'_>) -> R,
+) -> R {
     let c = RefCell::new(QueryContext { unit, goal });
     fn intersects(
         ctx: Option<&RefCell<QueryContext>>,
@@ -164,5 +169,14 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
         intersects,
         footprint_tile: crate::combat::cg_query::footprint_tile,
     };
-    body(&EeCombatWorldHost { query, class });
+    body(&mut EeCombatWorldHost { query, class })
+}
+
+/// Give one attack or reachability query its own query context, including on reentry.
+pub(crate) fn with_stored_query<R>(
+    unit: u64,
+    class: u64,
+    body: impl FnOnce(&mut Stored<'_, EeCombatWorldHost<'_>>) -> R,
+) -> R {
+    with_context(unit, 0, class, |host| body(&mut Stored::new(host)))
 }
