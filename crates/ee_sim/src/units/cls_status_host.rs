@@ -123,10 +123,10 @@ impl StatusHost for ClsGame {
         move_unit(unit, if show { Movement::Show } else { Movement::Hide });
     }
     fn set_cloakable_chain(&mut self, unit: u64, on: bool) {
-        crate::units::player_rest::game::ee_units_cloak_chain(unit, 0, on);
+        crate::units::player_rest::game::CloakChange::Cloakable(on).apply(unit);
     }
     fn set_cloaked_chain(&mut self, unit: u64, on: bool) {
-        crate::units::player_rest::game::ee_units_cloak_chain(unit, 1, on);
+        crate::units::player_rest::game::CloakChange::Cloaked(on).apply(unit);
     }
     fn set_opacity_chain(&mut self, unit: u64, opacity: f32) {
         crate::units::uca_air::opacity_chain(unit, opacity);
