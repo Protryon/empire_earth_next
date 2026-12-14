@@ -336,7 +336,14 @@ pub(crate) mod game {
             crate::units::u12a_small::game::cu_set_location(unit, x, y, z, true);
         }
         fn create_at(&mut self, class: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64 {
-            base_create_unit_at(&mut Game::default(), class, t.m, i64::from(player), foundation, creator)
+            crate::units::uc_create::base_create_unit_at(
+                &mut Game::default(),
+                class,
+                t.m,
+                i64::from(player),
+                foundation,
+                creator,
+            )
         }
         fn random(&mut self) -> f32 {
             crate::units::uc_view::physics_generate()
