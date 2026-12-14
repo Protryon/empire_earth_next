@@ -35,7 +35,7 @@ use ee_sim::tech::store;
 /// `kErrorOK`.
 const TK_OK: i64 = 0;
 /// The statistics series OnResearched resets (EEPlayer::mSavedGroups' 0x13).
-const TK_STAT_EPOCHS: i64 = 0x13;
+const TK_STAT_EPOCHS: i32 = 0x13;
 
 fn node_data(node: TechNodeId) -> EeTechNodeDataFields {
     ob::nd(node)
@@ -186,15 +186,18 @@ pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mu
                 // SAFETY: a live player
                 ee_sim::units::player_kind::ee_units_player_epoch_reached(player as *mut c_void, v[0] as i32);
                 // SAFETY: as above (`mSavedGroups.Reset(0x13, 1)`)
-                ee_sim::units::player_stats::player_record(player as u64, 1, TK_STAT_EPOCHS, 1);
+                ee_sim::units::player_stats::series(player as u64, TK_STAT_EPOCHS).raise(1);
             }
         }
         EE_TECH_HOST_STATISTIC => {
             // `mSavedGroups.Set(series, value)` (v[0] 2) or `Reset(series, 1)` of the tree's player
             let player = if v[0] == 1 { tree_player(tree) } else { load::player_pointer(tree) };
-            let (what, value) = if v[0] == 2 { (0, v[2] as i64) } else { (1, 1) };
-            // SAFETY: the tree's live player
-            ee_sim::units::player_stats::player_record(player as u64, what, v[1] as i64, value);
+            let statistic = ee_sim::units::player_stats::series(player as u64, v[1]);
+            if v[0] == 2 {
+                statistic.set(v[2]);
+            } else {
+                statistic.raise(1);
+            }
         }
         EE_TECH_HOST_UNLOAD_UNIT_MEDIA => {
             let player = tree_player(tree);

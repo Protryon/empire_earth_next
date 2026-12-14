@@ -367,7 +367,7 @@ pub mod game {
             let Some(pid) = u8::try_from(player).ok().and_then(crate::ids::PlayerId::new) else { return };
             let handle = crate::world::game_hooks::with_world(|w| w.player_handle(pid));
             if handle != 0 {
-                crate::units::player_stats::player_record(handle, 1, i64::from(series), 1);
+                crate::units::player_stats::series(handle, series).raise(1);
             }
         }
         fn kill(&mut self) {

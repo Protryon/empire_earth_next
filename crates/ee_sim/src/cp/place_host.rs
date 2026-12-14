@@ -1,14 +1,10 @@
-//! The world the placement searches and resource centres ask ([`PlaceHost`]): one trait for both modules
-//! (`placement`, `resource_center`), served in the game by the C++ host functions `ee_cp_place_host`
-//! and `ee_cp_center_host` (EEComputerPlayer.cpp) through `place_game`, and by a fake world in
-//! the unit tests.
+//! Placement searches and resource centers share [`PlaceHost`]. The game implementation in
+//! `place_game` queries the simulation directly. Tests provide a fake world.
 //!
-//! What the original asked of C++ calls with a TEST ONLY note (the UUTL record of `EEGetSquareRingTiles` and its
-//! family) is the trait's tile lists: their default bodies are the pure tile math (`units::uu_tiles`); the game host
-//! takes the noted entry points (`units::uu_ffi`, the same math) only while the simulation capture records, so the
-//! notes stay. The sorts whose comparator has ties (`std::sort` is not stable) go back to the C++ `std::sort` through
-//! [`PlaceHost::sort_order`], with the comparator's key: the permutation a comparison sort makes depends only on the
-//! comparisons' outcomes.
+//! Tile lists use the pure math in `units::uu_tiles`. During simulation capture the game instead
+//! calls the corresponding `units::uu_ffi` entry points to preserve the UUTL records.
+//! Searches with tied keys use [`PlaceHost::sort_order`] to reproduce the original unstable MSVC
+//! sort permutation, since it determines which equally scored candidate is chosen.
 
 use crate::units::uu_tiles;
 

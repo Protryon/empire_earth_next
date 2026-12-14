@@ -38,6 +38,7 @@ pub(super) use live::{apply, text};
 #[cfg(not(test))]
 mod live {
     use super::*;
+    use crate::scenario::world_route::WorldOp;
     use crate::scenario::world_views::{mutate_complex, player_handle};
     use crate::scenario::{run_state::EeScenarioRun, store};
     use crate::units::rec;
@@ -58,18 +59,17 @@ mod live {
     /// The published text belongs to this run. Nested effects have their own buffers.
     pub(crate) fn text<G: EffectBindings>(
         ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
-        op: u32,
+        op: WorldOp,
         a: &[i64; 6],
         manager: impl FnOnce() -> Option<crate::ids::ScenarioManagerId>,
     ) -> i64 {
-        use crate::scenario::effect_text::*;
         match op {
-            EE_SCENARIO_WY_FLARE => {
+            WorldOp::TextFlare => {
                 let pl = a[0] as u64;
                 crate::units::player_events::player_add(pl, (a[1] as i32, a[2] as i32), 3, pl, -1, true);
                 return 0;
             }
-            EE_SCENARIO_WY_CU_QUEUE_GARRISON => {
+            WorldOp::CuQueueGarrison => {
                 let cx = rec::complex_handle(ctx.host().unit as u64);
                 let goal = crate::units::goal_calls::new_load(
                     crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8,
@@ -86,7 +86,7 @@ mod live {
         let file_name =
             || effect_id(head).and_then(|id| store::with_effect(id, |e| e.mFileName.bytes_vec())).unwrap_or_default();
         match op {
-            EE_SCENARIO_WY_SOUND_LOAD => {
+            WorldOp::SoundLoad => {
                 let file_name = file_name();
                 let mut path = b"Sounds\\".to_vec();
                 path.extend_from_slice(&G::sound_path());
@@ -94,7 +94,7 @@ mod live {
                 let (sample, instance) = G::load_sound(&path);
                 return ((sample as u64) | ((instance as u64) << 32)) as i64;
             }
-            EE_SCENARIO_WY_SECTION_APPEND => {
+            WorldOp::SectionAppend => {
                 let desc = effect_id(head)
                     .and_then(|id| store::with_effect(id, |e| e.mDescription.bytes_vec()))
                     .unwrap_or_default();
@@ -108,7 +108,7 @@ mod live {
                     });
                 }
             }
-            EE_SCENARIO_WY_MSG_TEXT => {
+            WorldOp::MsgText => {
                 if let Some(mid) = ScenarioMessageId::from_raw(a[0] as u64) {
                     let head_text = head.text.bytes_vec();
                     store::with_message_mut(mid, |msg| {
@@ -118,7 +118,7 @@ mod live {
                     });
                 }
             }
-            EE_SCENARIO_WY_MSG_SOUND => {
+            WorldOp::MsgSound => {
                 if let Some(mid) = ScenarioMessageId::from_raw(a[0] as u64) {
                     let file_name = file_name();
                     let mut text = G::sound_path();
@@ -126,8 +126,8 @@ mod live {
                     store::with_message_mut(mid, |msg| msg.mSound.assign_bytes(&text));
                 }
             }
-            EE_SCENARIO_WY_CHAT_LOG => G::chat_log(&head.text.bytes_vec(), a[0] as u32),
-            EE_SCENARIO_WY_CHAT_BOX => G::display(&head.text.bytes_vec()),
+            WorldOp::TextChatLog => G::chat_log(&head.text.bytes_vec(), a[0] as u32),
+            WorldOp::TextChatBox => G::display(&head.text.bytes_vec()),
             _ => {}
         }
         0
@@ -141,14 +141,12 @@ mod live {
         crate::tech::tree_objects::tree_get(tree(player_index), id).expect("the tree's tech node")
     }
 
-    pub(crate) fn apply<G: EffectBindings>(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64 {
-        use crate::scenario::effect::*;
-        use crate::scenario::world_compose::*;
+    pub(crate) fn apply<G: EffectBindings>(head: &mut EeScenarioRun, op: WorldOp, a: &[i64; 6]) -> i64 {
         use crate::tech::{store as tech, tree_objects};
         let cx_of = |id| rec::complex_handle(resolve_unit(id));
         let effect_tech = || effect_technology(effect_id(head)).expect("the running effect");
         match op {
-            EE_SCENARIO_WC_PLAN_WALL => {
+            WorldOp::PlanWall => {
                 let loc = head.state.mCreateLocation;
                 crate::units::uu_ffi::plan_wall(
                     loc.x,
@@ -166,34 +164,32 @@ mod live {
                     &mut head.wall_pieces,
                 );
             }
-            EE_SCENARIO_WC_PIECES_FIRST => return head.wall_pieces[0] as i64,
-            EE_SCENARIO_WC_PIECES_CLEAR => head.wall_pieces.clear(),
-            EE_SCENARIO_WC_PENDING => {
+            WorldOp::PiecesFirst => return head.wall_pieces[0] as i64,
+            WorldOp::PiecesClear => head.wall_pieces.clear(),
+            WorldOp::Pending => {
                 crate::units::player_units::add_pending_units(player(a[0]), false, true);
             }
-            EE_SCENARIO_WC_SOUND | EE_SCENARIO_WC_SOUND_PLAY => {
+            WorldOp::Sound | WorldOp::CreationSoundPlay => {
                 let sound = rec::with_unit_upgrade(a[0] as u64, |u| u.links.mCreationSound.raw()).unwrap_or(0);
-                if op == EE_SCENARIO_WC_SOUND {
+                if op == WorldOp::Sound {
                     return i64::from(sound != 0);
                 }
                 if sound != 0 {
                     G::play_creation_sound(sound as u64);
                 }
             }
-            EE_SCENARIO_WORLD_CONVERT => {
+            WorldOp::Convert => {
                 crate::units::uu_body::game::convert(resolve_unit(a[0]), a[1], false, G::unit_action);
             }
-            EE_SCENARIO_WORLD_GFX_BETWEEN => {
-                G::between([resolve_unit(a[0]), resolve_unit(a[1])], head.state.lists().graphic)
-            }
-            EE_SCENARIO_WORLD_GFX_UNIT => G::on_unit(resolve_unit(a[0]), head.state.lists().graphic),
-            EE_SCENARIO_WORLD_GFX_END => G::unload_graphic(head.state.lists().graphic),
-            EE_SCENARIO_WORLD_RENAME_UNIT | EE_SCENARIO_WORLD_RENAME_CLASS => {
+            WorldOp::GfxBetween => G::between([resolve_unit(a[0]), resolve_unit(a[1])], head.state.lists().graphic),
+            WorldOp::GfxUnit => G::on_unit(resolve_unit(a[0]), head.state.lists().graphic),
+            WorldOp::GfxEnd => G::unload_graphic(head.state.lists().graphic),
+            WorldOp::RenameUnit | WorldOp::RenameClass => {
                 let Some(eid) = effect_id(head) else { return 0 };
                 let Some(name) = store::with_effect(eid, |eff| eff.mNewName.clone()) else {
                     return 0;
                 };
-                let rename_unit = op == EE_SCENARIO_WORLD_RENAME_UNIT;
+                let rename_unit = op == WorldOp::RenameUnit;
                 let target = if rename_unit { resolve_unit(a[0]) } else { player(a[0]) };
                 crate::scenario::world_views::write_world(|world| {
                     let stats = if rename_unit {
@@ -215,8 +211,8 @@ mod live {
                     }
                 });
             }
-            EE_SCENARIO_WORLD_DISPLAY_EMPTY => G::display(&[]),
-            EE_SCENARIO_WX_FOUND_CAN_GATHER => {
+            WorldOp::DisplayEmpty => G::display(&[]),
+            WorldOp::FoundCanGather => {
                 let u = resolve_unit(a[1]);
                 let Some((x, y)) = rec::with_unit(u, |u| (u.rts.mTileX, u.rts.mTileY)) else { return 0 };
                 return i64::from(crate::units::eu_body::game::run_can_gather(
@@ -225,7 +221,7 @@ mod live {
                     (true, false),
                 ));
             }
-            EE_SCENARIO_WX_UGOAL_CAST => {
+            WorldOp::UgoalCast => {
                 let cal = head.state.lists().calamities[a[4] as usize];
                 let goal = crate::units::goal_calls::calamity(
                     true,
@@ -237,7 +233,7 @@ mod live {
                 head.state.mUnitGoal = goal;
                 return goal as i64;
             }
-            EE_SCENARIO_WX_UGOAL_FACE => {
+            WorldOp::UgoalFace => {
                 let Some(loc) = rec::with_unit(cx_of(a[0]), |u| u.physical_model.location) else { return 0 };
                 let goal = crate::units::goal_calls::ee_units_goal_new_location(
                     true,
@@ -253,7 +249,7 @@ mod live {
                 head.state.mUnitGoal = goal;
                 return goal as i64;
             }
-            EE_SCENARIO_WX_ACKNOWLEDGE => {
+            WorldOp::ApplyAcknowledge => {
                 let u = crate::units::group_host::ee_units_group_unit(head.state.mGroup, 0) as u64;
                 let Some(stats) = rec::with_unit(u, |u| StatsHandle::opt_u64(u.unit.mStats)) else {
                     return 0;
@@ -261,13 +257,13 @@ mod live {
                 let sound = crate::units::upgrade_media::game::sound(stats, false, -1);
                 G::acknowledge(player(a[0]), sound);
             }
-            EE_SCENARIO_WX_QUEUE_ADD_TIME => {
+            WorldOp::QueueAddTime => {
                 let cx = cx_of(a[0]);
                 let now = crate::units::goal_obj::game_time();
                 crate::units::goals::with_queue(cx, a[1] as usize, |queue| queue.add_time(a[2] as i32, now));
             }
-            EE_SCENARIO_WX_CAL_CLEAR => head.state.lists().calamities.clear(),
-            EE_SCENARIO_WX_NODE_IDS => {
+            WorldOp::CalClear => head.state.lists().calamities.clear(),
+            WorldOp::NodeIds => {
                 let Some(tid) = crate::ids::TechTreeId::from_raw(tree(a[0]) as u64) else { return 0 };
                 let ids = tech::with(|s| {
                     let mut ids = Vec::new();
@@ -280,23 +276,23 @@ mod live {
                 });
                 head.state.lists().node_ids.extend(ids);
             }
-            EE_SCENARIO_WX_NODE_COUNT => return head.state.lists().node_ids.len() as i64,
-            EE_SCENARIO_WX_NODE_CALAMITY | EE_SCENARIO_WX_NODE_AVAILABLE => {
+            WorldOp::NodeCount => return head.state.lists().node_ids.len() as i64,
+            WorldOp::NodeCalamity | WorldOp::ApplyNodeAvailable => {
                 let id = head.state.lists().node_ids[a[1] as usize];
                 let n = node(a[0], id);
-                if op == EE_SCENARIO_WX_NODE_CALAMITY {
+                if op == WorldOp::NodeCalamity {
                     return tech::data_fields(n).expect("a loaded tech node").mCalamity as i64;
                 }
                 return i64::from(
                     tree_objects::walk_node(n, crate::tech::nodes::EeTechNodeOp::IsAvailable, 0, false, 0) != 0,
                 );
             }
-            EE_SCENARIO_WX_CAL_PUSH => {
+            WorldOp::CalPush => {
                 let lists = head.state.lists();
                 lists.calamities.push(lists.node_ids[a[0] as usize]);
             }
-            EE_SCENARIO_WX_CAL_COUNT => return head.state.lists().calamities.len() as i64,
-            EE_SCENARIO_WX_CAL_CONTAINS => {
+            WorldOp::CalCount => return head.state.lists().calamities.len() as i64,
+            WorldOp::CalContains => {
                 let id = head.state.lists().calamities[a[2] as usize];
                 let n = node(a[1], id);
                 let Some(ut) = rec::with_unit_class(cx_of(a[0]), |_, k| k.fields.mUnitType as i32) else {
@@ -306,9 +302,9 @@ mod live {
                     tree_objects::with_node_data(n, |d| d.contains_class(ut)).expect("a loaded tech node's data"),
                 );
             }
-            EE_SCENARIO_WX_BEHAVIOR_IS | EE_SCENARIO_WX_SET_BEHAVIOR => {
+            WorldOp::BehaviorIs | WorldOp::SetBehavior => {
                 let b = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a[1] as usize);
-                if op == EE_SCENARIO_WX_BEHAVIOR_IS {
+                if op == WorldOp::BehaviorIs {
                     return i64::from(
                         rec::with_unit(cx_of(a[0]), |u| {
                             crate::world::unit_fields::behavior_ptr(u.complex.mBehavior).cast::<c_void>()
@@ -322,20 +318,20 @@ mod live {
                 });
                 return b as usize as i64;
             }
-            EE_SCENARIO_WX_SET_GAME_RESULT => {
+            WorldOp::SetGameResult => {
                 crate::units::player_rest::set_game_result(
                     &mut crate::units::player_rest::game::Game,
                     player(a[0]),
                     a[1] as i32,
                 );
             }
-            EE_SCENARIO_WX_TECH_REPLACE_QUEUED | EE_SCENARIO_WX_TECH_NEEDS_MEDIA | EE_SCENARIO_WX_TECH_LOAD_MEDIA => {
+            WorldOp::TechReplaceQueued | WorldOp::TechNeedsMedia | WorldOp::TechLoadMedia => {
                 let n = node(a[0], effect_tech());
-                if op == EE_SCENARIO_WX_TECH_NEEDS_MEDIA {
+                if op == WorldOp::TechNeedsMedia {
                     return i64::from(G::needs_media(n) && !tech::fields(n).mIsUnitMediaLoaded);
                 }
                 let class = tech::data_fields(n).expect("a loaded tech node").mUnitClass;
-                if op == EE_SCENARIO_WX_TECH_REPLACE_QUEUED {
+                if op == WorldOp::TechReplaceQueued {
                     let cls = crate::scenario::world_views::read_world(|world| {
                         world.unit_classes().handle_at(class as usize)
                     })
@@ -354,23 +350,23 @@ mod live {
                     );
                 }
             }
-            EE_SCENARIO_WX_GFX_GET => {
+            WorldOp::GfxGet => {
                 let eff = G::graphic(a[0] as u32);
                 head.state.lists().graphic = eff;
                 return eff as i64;
             }
-            EE_SCENARIO_WX_GFX_LOAD => G::load_graphic(head.state.lists().graphic),
-            EE_SCENARIO_WX_TILES_CLEAR => head.state.lists().tiles.clear(),
-            EE_SCENARIO_WX_TILES_PUSH => head.state.lists().tiles.push([a[0] as i32, a[1] as i32]),
-            EE_SCENARIO_WX_WEATHER_CREATE => {
+            WorldOp::GfxLoad => G::load_graphic(head.state.lists().graphic),
+            WorldOp::TilesClear => head.state.lists().tiles.clear(),
+            WorldOp::TilesPush => head.state.lists().tiles.push([a[0] as i32, a[1] as i32]),
+            WorldOp::WeatherCreate => {
                 let lists = head.state.lists();
                 G::weather(&lists.tiles, lists.graphic);
             }
-            EE_SCENARIO_WX_PLACED_CREATE => {
+            WorldOp::PlacedCreate => {
                 let graphic = head.state.lists().graphic;
                 G::placed(&head.state.mPoint, graphic);
             }
-            EE_SCENARIO_WX_SET_2D_FROM_T => {
+            WorldOp::Set2DFromT => {
                 let nx = head.state.mTransformation.m[0][3];
                 let ny = head.state.mTransformation.m[1][3];
                 mutate_complex(resolve_unit(a[0]), |u| {
@@ -381,7 +377,7 @@ mod live {
                     }
                 });
             }
-            EE_SCENARIO_WX_SELECTED_LOCALLY => {
+            WorldOp::SelectedLocally => {
                 let cx = cx_of(a[0]);
                 let pl = rec::unit_player_handle(cx);
                 if Some(pl) == crate::units::cu_view::current_player() {
@@ -389,7 +385,7 @@ mod live {
                     return i64::from(crate::units::group_obj::contains(grp.cast(), cx));
                 }
             }
-            EE_SCENARIO_WX_T_ORIENT_HEADING => {
+            WorldOp::TOrientHeading => {
                 let Some(loc) = rec::with_unit(cx_of(a[0]), |u| u.physical_model.location) else { return 0 };
                 let yaw = ee_base::math::ffi::ee_ge_um_arctan2(loc.m[1][0], loc.m[0][0]);
                 head.state.mTransformation.set_orientation(
@@ -399,7 +395,7 @@ mod live {
                     head.state.mRoll,
                 );
             }
-            EE_SCENARIO_WX_T_SET_LOCATION => {
+            WorldOp::TSetLocation => {
                 mutate_complex(resolve_unit(a[0]), |u| u.physical_model.location = head.state.mTransformation)
             }
             _ => {}

@@ -11,8 +11,17 @@ const HERD: u64 = 0x5000;
 const PLAYER: u64 = 0x7000;
 const ANIMAL: u64 = 0x9000;
 
+use ee_base::math::types::Ge3DPoint;
+
+#[derive(Debug, PartialEq)]
+enum Goal {
+    Attack(u64, u64),
+    Move(u64, f32),
+}
+
 #[derive(Default)]
 struct World {
+    tries: usize,
     units: BTreeMap<u64, EeHerdUnit>,
     refs: BTreeMap<u64, i64>,
     /// the draws `RANDOM_LONG` hands out in turn (then the minimum)
@@ -26,8 +35,7 @@ struct World {
     off_map: bool,
     height: f32,
     formation_center: [f32; 3],
-    /// the goals given: (op, unit, target or the slot's x bits)
-    goals: Vec<(i32, u64, u64)>,
+    goals: Vec<Goal>,
     fled: Vec<u64>,
     generate: f32,
     /// the record FIELDS_OF hands out
@@ -71,132 +79,197 @@ impl World {
     }
 }
 
+impl AreaHost for World {
+    fn has_map(&mut self) -> bool {
+        true
+    }
+    fn hull_bounds(&mut self) -> EeHerdRect {
+        let xs = self.hull.iter().map(|t| t.0 as i32);
+        let ys = self.hull.iter().map(|t| t.1 as i32);
+        EeHerdRect {
+            mLeft: xs.clone().min().unwrap_or(0),
+            mRight: xs.max().unwrap_or(0),
+            mTop: ys.clone().min().unwrap_or(0),
+            mBottom: ys.max().unwrap_or(0),
+        }
+    }
+    fn random_long(&mut self, min: i32, max: i32) -> i32 {
+        self.asked.push((min as i64, max as i64));
+        if self.draws.is_empty() {
+            min
+        } else {
+            self.draws.remove(0) as i32
+        }
+    }
+    fn map_tile(&mut self, _: i32, _: i32) -> bool {
+        self.tries += 1;
+        !self.off_map
+    }
+    fn hull_contains(&mut self, x: i32, y: i32) -> bool {
+        self.hull.contains(&(i64::from(x), i64::from(y)))
+    }
+    fn base_point(&mut self) -> EeHerdPoint {
+        EeHerdPoint { mX: 5, mY: 6 }
+    }
+}
 impl HerdHost for World {
     fn this(&self) -> u64 {
         HERD
     }
-    fn call(&mut self, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> i64 {
-        match op {
-            EE_CP_HERD_UNIT => {
-                io.unit = self.units[&a];
-                0
-            }
-            EE_CP_HERD_RESOLVE => {
-                self.units.iter().find(|(_, u)| u.handle == io.v[0] as u32).map_or(0, |(&p, _)| p as i64)
-            }
-            EE_CP_HERD_REF => {
-                *self.refs.entry(a).or_default() += 1;
-                0
-            }
-            EE_CP_HERD_DEREF => {
-                *self.refs.entry(a).or_default() -= 1;
-                0
-            }
-            EE_CP_HERD_SET_HERD => {
-                self.units.get_mut(&a).unwrap().herd = b;
-                0
-            }
-            EE_CP_HERD_SET_GRAZE => {
-                self.units.get_mut(&a).unwrap().graze_time = io.v[0] as _;
-                0
-            }
-            EE_CP_HERD_RANDOM_LONG => {
-                self.asked.push((io.v[0], io.v[1]));
-                if self.draws.is_empty() {
-                    io.v[0]
-                } else {
-                    self.draws.remove(0)
-                }
-            }
-            EE_CP_HERD_GAME_TIME => 1000,
-            EE_CP_HERD_GENERATE => {
-                io.f[0] = self.generate;
-                0
-            }
-            EE_CP_HERD_FIELDS_OF => 0,
-            EE_CP_HERD_DAMAGE_FACTOR => {
-                io.f[0] = 1.0;
-                0
-            }
-            EE_CP_HERD_FLEE => {
-                self.fled.push(a);
-                0
-            }
-            EE_CP_HERD_CLEAR_ATTACKER => {
-                self.units.get_mut(&a).unwrap().last_attacker = 0;
-                0
-            }
-            EE_CP_HERD_GOAL_ATTACK => {
-                self.goals.push((op, a, b));
-                1
-            }
-            EE_CP_HERD_GOAL_MOVE => {
-                self.goals.push((op, a, u64::from(io.f[0].to_bits())));
-                1
-            }
-            EE_CP_HERD_POSITION => {
-                let u = self.units[&a];
-                io.f[0] = u.tile_x as f32;
-                io.f[1] = u.tile_y as f32;
-                0
-            }
-            EE_CP_HERD_FORMATION => {
-                self.formation_center.copy_from_slice(&io.f[..3]);
-                for &u in &io.input {
-                    io.list2.push([u as i64, 0, 0, 0]);
-                }
-                for s in &self.slots {
-                    let b = |f: f32| i64::from(f.to_bits());
-                    io.list.push([b(s[0]), b(s[1]), b(s[2]), b(s[3])]);
-                }
-                0
-            }
-            EE_CP_HERD_CONTINENT_OF | EE_CP_HERD_CONTINENT_AT => 1,
-            EE_CP_HERD_ANIMAL => ANIMAL as i64,
-            EE_CP_HERD_ANIMAL_ON_MAP => 1,
-            EE_CP_HERD_NUM_TILES => self.tiles,
-            EE_CP_HERD_AREA_CREATE => {
-                self.hull = io.input.as_chunks::<2>().0.iter().map(|c| (c[0] as i64, c[1] as i64)).collect();
-                self.tiles = self.hull.len() as i64;
-                0
-            }
-            EE_CP_HERD_HULL_BOUNDS => {
-                let xs = self.hull.iter().map(|t| t.0);
-                let ys = self.hull.iter().map(|t| t.1);
-                let (l, r) = (xs.clone().min().unwrap_or(0), xs.max().unwrap_or(0));
-                let (t, b) = (ys.clone().min().unwrap_or(0), ys.max().unwrap_or(0));
-                io.v[..4].copy_from_slice(&[b, l, r, t]);
-                0
-            }
-            EE_CP_HERD_MEDIA_LOAD => {
-                *self.media.entry(a).or_default() += 1;
-                0
-            }
-            EE_CP_HERD_MEDIA_UNLOAD => {
-                *self.media.entry(a).or_default() -= 1;
-                0
-            }
-            EE_CP_HERD_PHYSICAL => {
-                let u = self.units[&a];
-                io.f[0] = u.tile_x as f32 + 0.5;
-                io.f[1] = u.tile_y as f32 + 0.5;
-                0
-            }
-            EE_CP_HERD_MAP_Z => {
-                io.f[0] = if self.off_map { 0.0 } else { self.height };
-                0
-            }
-            EE_CP_HERD_MAP_TILE => i64::from(!self.off_map),
-            EE_CP_HERD_PLAYER_ID => 4,
-            EE_CP_HERD_SAVE_FLAGS => 3,
-            EE_CP_HERD_TILES => {
-                for &(x, y) in &self.hull {
-                    io.list.push([x, y, 0, 0]);
-                }
-                0
-            }
-            _ => 0,
+    fn unit(&mut self, u: u64) -> EeHerdUnit {
+        self.units[&u]
+    }
+    fn resolve(&mut self, id: u32) -> u64 {
+        self.units.iter().find(|(_, u)| u.handle == id).map_or(0, |(&p, _)| p)
+    }
+    fn reference(&mut self, u: u64) {
+        *self.refs.entry(u).or_default() += 1;
+    }
+    fn dereference(&mut self, u: u64) {
+        *self.refs.entry(u).or_default() -= 1;
+    }
+    fn set_herd(&mut self, u: u64, herd: u64) {
+        self.units.get_mut(&u).unwrap().herd = herd
+    }
+    fn set_graze(&mut self, u: u64, t: u32) {
+        self.units.get_mut(&u).unwrap().graze_time = t
+    }
+    fn set_grow_time(&mut self, u: u64, t: u32) {
+        self.units.get_mut(&u).unwrap().grow_time = t
+    }
+    fn set_growth(&mut self, u: u64, growth: f32) {
+        self.units.get_mut(&u).unwrap().growth = growth
+    }
+    fn draw(&mut self) -> f32 {
+        self.generate
+    }
+    fn game_time(&mut self) -> i32 {
+        1000
+    }
+    fn continent_of(&mut self, _: u64) -> u16 {
+        1
+    }
+    fn continent_at(&mut self, _: i32, _: i32) -> u16 {
+        1
+    }
+    fn continent(&mut self, _: u16) -> Option<(i64, EeHerdRect)> {
+        None
+    }
+    fn area_point(&mut self, _: u64) -> EeHerdPoint {
+        EeHerdPoint::default()
+    }
+    fn area(&mut self, _: u32) -> u64 {
+        0
+    }
+    fn map_edge(&mut self) -> u64 {
+        0
+    }
+    fn area_create(&mut self, tiles: &[EeHerdPoint]) {
+        self.hull = tiles.iter().map(|t| (t.mX as i64, t.mY as i64)).collect();
+        self.tiles = tiles.len() as i64;
+    }
+    fn num_tiles(&mut self) -> i64 {
+        self.tiles
+    }
+    fn closest_hull(&mut self, _: i32, _: i32) -> (i32, i32) {
+        (0, 0)
+    }
+    fn hull_distance(&mut self, _: u64, _: u64) -> f32 {
+        0.
+    }
+    fn tiles(&mut self) -> Vec<EeHerdPoint> {
+        self.hull.iter().map(|&(x, y)| EeHerdPoint { mX: x as i32, mY: y as i32 }).collect()
+    }
+    fn units_in_rect(&mut self, _: EeHerdRect, _: u16, _: bool, _: bool) -> Vec<u64> {
+        vec![]
+    }
+    fn formation(&mut self, _: Formation, center: Ge3DPoint, _: &[u64]) -> Vec<Slot> {
+        self.formation_center = [center.x, center.y, center.z];
+        self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect()
+    }
+    fn stand(&mut self, _: u64, _: i32, _: i32, _: &[u64]) -> bool {
+        false
+    }
+    fn media(&mut self, media: u64, load: bool) {
+        *self.media.entry(media).or_default() += if load { 1 } else { -1 };
+    }
+    fn animal(&mut self, _: i32) -> u64 {
+        ANIMAL
+    }
+    fn animal_media(&mut self, _: u64) -> u64 {
+        0
+    }
+    fn flee(&mut self, u: u64) {
+        self.fled.push(u)
+    }
+    fn damage_factor(&mut self, _: i32, _: i32) -> f32 {
+        1.
+    }
+    fn clear_attacker(&mut self, u: u64) {
+        self.units.get_mut(&u).unwrap().last_attacker = 0
+    }
+    fn release_holder(&mut self, u: u64) {
+        self.units.get_mut(&u).unwrap().holder = 0
+    }
+    fn held(&mut self, _: u64, _: usize) -> u64 {
+        0
+    }
+    fn waypoint(&mut self, _: u64, _: usize) -> Ge3DPoint {
+        Ge3DPoint::default()
+    }
+    fn position(&mut self, u: u64) -> Ge3DPoint {
+        let u = self.units[&u];
+        Ge3DPoint { x: u.tile_x as f32, y: u.tile_y as f32, z: 0. }
+    }
+    fn distance_squared(&mut self, _: u64, _: u64) -> f32 {
+        0.
+    }
+    fn map_z(&mut self, _: i32, _: i32) -> f32 {
+        if self.off_map {
+            0.
+        } else {
+            self.height
         }
+    }
+    fn map_size(&mut self) -> MapSize {
+        MapSize::default()
+    }
+    fn birth(&mut self, _: u64, _: u64) {}
+    fn player_herds(&mut self, _: u64) -> Vec<u64> {
+        vec![]
+    }
+    fn goals(&mut self, _: u64) -> usize {
+        0
+    }
+    fn goal_location(&mut self, _: u64, _: usize) -> Option<[f32; 2]> {
+        None
+    }
+    fn physical(&mut self, u: u64) -> [f32; 2] {
+        let u = self.units[&u];
+        [u.tile_x as f32 + 0.5, u.tile_y as f32 + 0.5]
+    }
+    fn flags(&mut self) -> (bool, bool) {
+        (false, false)
+    }
+    fn goal_attack(&mut self, u: u64, target: u64) -> bool {
+        self.goals.push(Goal::Attack(u, target));
+        true
+    }
+    fn goal_move(&mut self, u: u64, at: Ge3DPoint, _: MoveGoal) -> bool {
+        self.goals.push(Goal::Move(u, at.x));
+        true
+    }
+    fn player(&mut self, _: u32) -> u64 {
+        0
+    }
+    fn player_id(&mut self, _: u64) -> u32 {
+        4
+    }
+    fn unit_by_id(&mut self, _: u32) -> u64 {
+        0
+    }
+    fn animal_on_map(&mut self, _: u64) -> bool {
+        true
     }
     fn animal_fields(&mut self, _animal: u64) -> EeDataAnimalFields {
         *self.animal
@@ -214,8 +287,8 @@ fn record() -> EeHerdFields {
         mAnimal: 0,
         mPathRequest: 0,
         mPlayer: 0,
-        mLeader: EE_CP_HERD_NONE,
-        mTarget: EE_CP_HERD_NONE,
+        mLeader: NO_UNIT,
+        mTarget: NO_UNIT,
         mFB8: 0.0,
         mAnimalID: 0,
         mGrazeAreaID: 0,
@@ -300,7 +373,7 @@ fn units_join_lead_and_leave() {
     assert!(!h.remove_unit(0x200));
     assert!(!h.has_unit(0x200));
     assert_eq!(units_of(&f), vec![11]);
-    assert_eq!(f.mLeader, EE_CP_HERD_NONE);
+    assert_eq!(f.mLeader, NO_UNIT);
     assert_eq!(w.refs[&0x200], 0);
     assert_eq!(w.units[&0x200].herd, 0);
     // every look loaded was unloaded but the one of the unit still in the herd
@@ -335,7 +408,7 @@ fn save_and_load_keep_the_record() {
     assert_eq!(Herd::new(&mut w, &mut g).load(0, 300, &mut test_file::file(&mut bytes)), 0);
     assert_eq!(bytes.at, bytes.data.len());
     // the animal and player as their saved ids, the leader as its unit id
-    assert_eq!((g.mAnimal, g.mPlayer, g.mLeader, g.mTarget), (3, 4, 11, EE_CP_HERD_NONE));
+    assert_eq!((g.mAnimal, g.mPlayer, g.mLeader, g.mTarget), (3, 4, 11, NO_UNIT));
     assert_eq!((g.mState, g.mCenter, g.mFB8, g.mID), (7, EeHerdPoint { mX: 3, mY: 4 }, 1.5, 1));
     assert_eq!((g.mBounds2, g.mMaxUnits, g.mBreeds), (f.mBounds2, f.mMaxUnits, f.mBreeds));
     assert_eq!(units_of(&g), vec![11]);
@@ -373,22 +446,20 @@ fn a_leaving_herd_is_gone_once_every_unit_is_off_the_map() {
 }
 
 #[test]
+fn random_points_keep_signed_coordinates_and_draw_x_then_y() {
+    let mut w = World { hull: vec![(-5, 3), (-3, 7)], draws: vec![2, 4], ..World::new() };
+    assert_eq!(random_area_point(&mut w), EeHerdPoint { mX: -3, mY: 7 });
+    assert_eq!(w.asked, [(0, 2), (0, 4)]);
+    assert_eq!(w.tries, 1);
+}
+
+#[test]
 fn the_random_point_falls_back_to_the_area_after_sixteen_tries() {
-    let mut tries = 0;
-    let p = random_area_point(|op, _| {
-        let io = EeHerdIo::default();
-        let r = match op {
-            EE_CP_HERD_HAS_MAP => 1,
-            EE_CP_HERD_MAP_TILE_AT => {
-                tries += 1;
-                0
-            }
-            EE_CP_HERD_BASE_POINT => (5 << 32) | 6,
-            _ => 0,
-        };
-        (r, io)
-    });
-    assert_eq!((tries, p), (16, EeHerdPoint { mX: 5, mY: 6 }));
+    let mut w = World { off_map: true, ..World::new() };
+    let point = random_area_point(&mut w);
+    assert_eq!(w.tries, 16);
+    assert_eq!(w.asked.len(), 32);
+    assert_eq!(point, EeHerdPoint { mX: 5, mY: 6 });
 }
 
 #[test]
@@ -409,7 +480,7 @@ fn a_hit_animal_flees_unless_a_predator_strikes_back() {
     w.generate = 0.8;
     w.units.get_mut(&0x100).unwrap().last_attacker = 0x900;
     Herd::new(&mut w, &mut f).handle_unit_hit(0x100);
-    assert_eq!(w.goals, vec![(EE_CP_HERD_GOAL_ATTACK, 0x100, 0x900)]);
+    assert_eq!(w.goals, vec![Goal::Attack(0x100, 0x900)]);
     assert_eq!(w.fled.len(), 1);
     free(&f);
 }
@@ -425,7 +496,7 @@ fn the_whole_herd_attacks_back_from_the_last() {
     w.units.get_mut(&0x100).unwrap().last_attacker = 0x900;
     w.units.get_mut(&0x100).unwrap().attack = 5;
     Herd::new(&mut w, &mut f).attack_back(0x100, true);
-    assert_eq!(w.goals, vec![(EE_CP_HERD_GOAL_ATTACK, 0x200, 0x900), (EE_CP_HERD_GOAL_ATTACK, 0x100, 0x900)]);
+    assert_eq!(w.goals, vec![Goal::Attack(0x200, 0x900), Goal::Attack(0x100, 0x900)]);
     // an animal that cannot hurt does not
     w.goals.clear();
     w.units.get_mut(&0x100).unwrap().attack = 0;
@@ -448,13 +519,12 @@ fn a_surrounding_herd_attacks_when_its_follow_time_is_up() {
     f.mFollowTime = 9000;
     // the target moved: the herd surrounds it, the nearest animal to each slot from the last
     Herd::new(&mut w, &mut f).update(5000);
-    let moves: Vec<(u64, u64)> = w.goals.iter().map(|g| (g.1, g.2)).collect();
-    assert_eq!(moves, vec![(0x200, u64::from(20.0f32.to_bits())), (0x100, u64::from(10.0f32.to_bits()))]);
+    assert_eq!(w.goals, vec![Goal::Move(0x200, 20.), Goal::Move(0x100, 10.)]);
     assert_eq!((f.mCenter, f.mState, f.mNextUpdateTime), (EeHerdPoint { mX: 15, mY: 10 }, 2, 7000));
     // the follow time is up: every animal attacks (from the last), the state is the attack's
     w.goals.clear();
     Herd::new(&mut w, &mut f).update(9000);
-    assert_eq!(w.goals, vec![(EE_CP_HERD_GOAL_ATTACK, 0x200, 0x900), (EE_CP_HERD_GOAL_ATTACK, 0x100, 0x900)]);
+    assert_eq!(w.goals, vec![Goal::Attack(0x200, 0x900), Goal::Attack(0x100, 0x900)]);
     assert_eq!(f.mState, 3);
     free(&f);
 }

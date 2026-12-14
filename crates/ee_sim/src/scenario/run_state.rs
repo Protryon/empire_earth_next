@@ -6,6 +6,7 @@
 // the record keeps the C++ member names
 #![allow(non_snake_case)]
 
+use crate::scenario::world_route::WorldOp;
 use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
@@ -13,8 +14,6 @@ use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use crate::tech::calamity_record::EeCxxCalamityClass;
 use crate::units::group_obj::EeUnitsGroup;
 
-use crate::scenario::effect::EE_SCENARIO_WORLD_CAMERA_POINT;
-use crate::scenario::world_compose::*;
 use crate::scenario::world_route::{ee_scenario_bits_f32 as float, ee_scenario_f32_bits as bits};
 
 /// The run's values (`EESMEffectRun`'s second base): the calamity's point, the camera move's end and start, the task
@@ -147,72 +146,72 @@ fn position(t: &GeTransformation) -> [f32; 3] {
 }
 
 /// Whether [`op`] answers the world operation `op` (it is an effect run's).
-pub fn is_op(op: u32) -> bool {
+pub fn is_op(op: WorldOp) -> bool {
     matches!(
         op,
-        EE_SCENARIO_WC_LOCATION_X
-            | EE_SCENARIO_WC_LOCATION_Y
-            | EE_SCENARIO_WC_LOCATION_SET
-            | EE_SCENARIO_WC_T_FROM
-            | EE_SCENARIO_WX_PLACE_SET
-            | EE_SCENARIO_WX_PLACE_X
-            | EE_SCENARIO_WX_PLACE_Y
-            | EE_SCENARIO_WX_FACE_FROM_UNIT
-            | EE_SCENARIO_WX_FACE_POINT
-            | EE_SCENARIO_WX_POINT_SET
-            | EE_SCENARIO_WX_T_FROM_UNIT
-            | EE_SCENARIO_WX_T_SET_X
-            | EE_SCENARIO_WX_T_SET_Y
-            | EE_SCENARIO_WX_T_SET_Z
-            | EE_SCENARIO_WX_T_X
-            | EE_SCENARIO_WX_T_Y
-            | EE_SCENARIO_WX_GROUND_IDENTITY
-            | EE_SCENARIO_WX_GROUND_POSITION
-            | EE_SCENARIO_WORLD_CAMERA_POINT
+        WorldOp::LocationX
+            | WorldOp::LocationY
+            | WorldOp::LocationSet
+            | WorldOp::TFrom
+            | WorldOp::PlaceSet
+            | WorldOp::PlaceX
+            | WorldOp::PlaceY
+            | WorldOp::FaceFromUnit
+            | WorldOp::FacePoint
+            | WorldOp::PointSet
+            | WorldOp::TFromUnit
+            | WorldOp::TSetX
+            | WorldOp::TSetY
+            | WorldOp::TSetZ
+            | WorldOp::TX
+            | WorldOp::TY
+            | WorldOp::GroundIdentity
+            | WorldOp::GroundPosition
+            | WorldOp::CameraPoint
     )
 }
 
-/// The world operation `op` (`EE_SCENARIO_WX_*`, `_WC_*`, `_WORLD_CAMERA_POINT`) on the run's values `s` with the
+/// The world operation `op` on the run's values `s` with the
 /// arguments `a` (floats as their bits), or None for another operation. `location(op, a0)` is the unit's
 /// `mPhysicalModel.GetLocation()` the operation names (None: the C++'s NULL complex unit).
 pub fn op(
     s: &mut EeScenarioRunState,
-    op: u32,
+    op: WorldOp,
     a: &[i64; 6],
-    location: &mut dyn FnMut(u32, i64) -> Option<GeTransformation>,
+    location: &mut dyn FnMut(WorldOp, i64) -> Option<GeTransformation>,
 ) -> Option<i64> {
     let f = |i: usize| float(a[i]);
     match op {
-        EE_SCENARIO_WC_LOCATION_X => return Some(bits(s.mCreateLocation.x)),
-        EE_SCENARIO_WC_LOCATION_Y => return Some(bits(s.mCreateLocation.y)),
-        EE_SCENARIO_WC_LOCATION_SET => s.mCreateLocation = Ge2DPoint { x: f(0), y: f(1) },
-        EE_SCENARIO_WC_T_FROM => s.mCreateTransform = location(op, a[0])?,
-        EE_SCENARIO_WX_PLACE_SET => s.mPlace = Ge2DPoint { x: f(0), y: f(1) },
-        EE_SCENARIO_WX_PLACE_X => return Some(bits(s.mPlace.x)),
-        EE_SCENARIO_WX_PLACE_Y => return Some(bits(s.mPlace.y)),
-        EE_SCENARIO_WX_FACE_FROM_UNIT => s.mFace = location(op, a[0])?,
-        EE_SCENARIO_WX_FACE_POINT => {
+        WorldOp::LocationX => return Some(bits(s.mCreateLocation.x)),
+        WorldOp::LocationY => return Some(bits(s.mCreateLocation.y)),
+        WorldOp::LocationSet => s.mCreateLocation = Ge2DPoint { x: f(0), y: f(1) },
+        WorldOp::TFrom => s.mCreateTransform = location(op, a[0])?,
+        WorldOp::PlaceSet => s.mPlace = Ge2DPoint { x: f(0), y: f(1) },
+        WorldOp::PlaceX => return Some(bits(s.mPlace.x)),
+        WorldOp::PlaceY => return Some(bits(s.mPlace.y)),
+        WorldOp::FaceFromUnit => s.mFace = location(op, a[0])?,
+        WorldOp::FacePoint => {
             let [x, y, z] = position(&s.mFace);
             s.mFacePoint = Ge3DPoint { x, y, z };
         }
-        EE_SCENARIO_WX_POINT_SET => s.mPoint = Ge3DPoint { x: f(0), y: f(1), z: f(2) },
-        EE_SCENARIO_WX_T_FROM_UNIT => s.mTransformation = location(op, a[0])?,
-        EE_SCENARIO_WX_T_SET_X => s.mTransformation.m[0][3] = f(0),
-        EE_SCENARIO_WX_T_SET_Y => s.mTransformation.m[1][3] = f(0),
-        EE_SCENARIO_WX_T_SET_Z => {
+        WorldOp::PointSet => s.mPoint = Ge3DPoint { x: f(0), y: f(1), z: f(2) },
+        WorldOp::TFromUnit => s.mTransformation = location(op, a[0])?,
+        WorldOp::TSetX => s.mTransformation.m[0][3] = f(0),
+        WorldOp::TSetY => s.mTransformation.m[1][3] = f(0),
+        WorldOp::TSetZ => {
             s.mTransformation.m[2][3] = f(0);
             return Some(bits(s.mTransformation.m[2][3]));
         }
-        EE_SCENARIO_WX_T_X => return Some(bits(s.mTransformation.m[0][3])),
-        EE_SCENARIO_WX_T_Y => return Some(bits(s.mTransformation.m[1][3])),
-        EE_SCENARIO_WX_GROUND_IDENTITY => s.mGround = GeTransformation::IDENTITY,
-        EE_SCENARIO_WX_GROUND_POSITION => {
+        WorldOp::TX => return Some(bits(s.mTransformation.m[0][3])),
+        WorldOp::TY => return Some(bits(s.mTransformation.m[1][3])),
+        WorldOp::GroundIdentity => s.mGround = GeTransformation::IDENTITY,
+        WorldOp::GroundPosition => {
             let p = position(&s.mTransformation);
             for (row, v) in s.mGround.m.iter_mut().zip(p) {
                 row[3] = v;
             }
         }
-        EE_SCENARIO_WORLD_CAMERA_POINT => {
+        WorldOp::CameraPoint => {
             let p = Ge3DPoint { x: f(1), y: f(2), z: f(3) };
             if a[0] != 0 {
                 s.mStart = p;
@@ -243,27 +242,27 @@ mod tests {
         t.m[0][3] = 4.0;
         t.m[1][3] = 5.0;
         t.m[2][3] = 6.0;
-        let mut loc = |_: u32, id: i64| (id == 7).then_some(t);
+        let mut loc = |_: WorldOp, id: i64| (id == 7).then_some(t);
         let mut run = |s: &mut EeScenarioRunState, o, v: &[i64]| op(s, o, &args(v), &mut loc);
-        assert_eq!(run(&mut s, EE_SCENARIO_WX_PLACE_SET, &[bits(1.5), bits(2.5)]), Some(0));
-        assert_eq!(run(&mut s, EE_SCENARIO_WX_PLACE_Y, &[]), Some(bits(2.5)));
-        assert_eq!(run(&mut s, EE_SCENARIO_WX_T_FROM_UNIT, &[8]), None);
-        assert_eq!(run(&mut s, EE_SCENARIO_WX_T_FROM_UNIT, &[7]), Some(0));
-        assert_eq!(run(&mut s, EE_SCENARIO_WX_T_SET_Z, &[bits(9.0)]), Some(bits(9.0)));
-        assert_eq!(run(&mut s, EE_SCENARIO_WX_T_X, &[]), Some(bits(4.0)));
-        assert_eq!(run(&mut s, EE_SCENARIO_WX_GROUND_POSITION, &[]), Some(0));
+        assert_eq!(run(&mut s, WorldOp::PlaceSet, &[bits(1.5), bits(2.5)]), Some(0));
+        assert_eq!(run(&mut s, WorldOp::PlaceY, &[]), Some(bits(2.5)));
+        assert_eq!(run(&mut s, WorldOp::TFromUnit, &[8]), None);
+        assert_eq!(run(&mut s, WorldOp::TFromUnit, &[7]), Some(0));
+        assert_eq!(run(&mut s, WorldOp::TSetZ, &[bits(9.0)]), Some(bits(9.0)));
+        assert_eq!(run(&mut s, WorldOp::TX, &[]), Some(bits(4.0)));
+        assert_eq!(run(&mut s, WorldOp::GroundPosition, &[]), Some(0));
         assert_eq!(position(&s.mGround), [4.0, 5.0, 9.0]);
-        assert_eq!(run(&mut s, EE_SCENARIO_WX_FACE_FROM_UNIT, &[7]), Some(0));
-        assert_eq!(run(&mut s, EE_SCENARIO_WX_FACE_POINT, &[]), Some(0));
+        assert_eq!(run(&mut s, WorldOp::FaceFromUnit, &[7]), Some(0));
+        assert_eq!(run(&mut s, WorldOp::FacePoint, &[]), Some(0));
         assert_eq!(s.mFacePoint, Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 });
-        run(&mut s, EE_SCENARIO_WORLD_CAMERA_POINT, &[1, bits(1.0), bits(2.0), bits(3.0)]);
-        run(&mut s, EE_SCENARIO_WORLD_CAMERA_POINT, &[0, bits(4.0), bits(5.0), bits(6.0)]);
+        run(&mut s, WorldOp::CameraPoint, &[1, bits(1.0), bits(2.0), bits(3.0)]);
+        run(&mut s, WorldOp::CameraPoint, &[0, bits(4.0), bits(5.0), bits(6.0)]);
         assert_eq!((s.mStart.z, s.mEnd.x), (3.0, 4.0));
-        run(&mut s, EE_SCENARIO_WC_LOCATION_SET, &[bits(0.5), bits(0.25)]);
-        assert_eq!(run(&mut s, EE_SCENARIO_WC_LOCATION_X, &[]), Some(bits(0.5)));
-        assert_eq!(run(&mut s, EE_SCENARIO_WX_GROUND_IDENTITY, &[]), Some(0));
+        run(&mut s, WorldOp::LocationSet, &[bits(0.5), bits(0.25)]);
+        assert_eq!(run(&mut s, WorldOp::LocationX, &[]), Some(bits(0.5)));
+        assert_eq!(run(&mut s, WorldOp::GroundIdentity, &[]), Some(0));
         assert_eq!(s.mGround, GeTransformation::IDENTITY);
-        assert_eq!(run(&mut s, EE_SCENARIO_WX_DETACH, &[]), None);
-        assert!(is_op(EE_SCENARIO_WX_T_Y) && !is_op(EE_SCENARIO_WX_DETACH));
+        assert_eq!(run(&mut s, WorldOp::Detach, &[]), None);
+        assert!(is_op(WorldOp::TY) && !is_op(WorldOp::Detach));
     }
 }

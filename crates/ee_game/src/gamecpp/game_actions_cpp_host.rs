@@ -278,7 +278,7 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GA_OP_SAVED_GROUP_RESET => {
-            crate::gamecpp::msg_direct::statistics_record(cur_pl(), 1, 0x15, 1);
+            crate::gamecpp::msg_direct::with_statistics(cur_pl(), |s, time, flags| s.raise(0x15, 1, time, flags));
             0
         }
         EE_SCREENS_GA_OP_PICK => {

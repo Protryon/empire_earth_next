@@ -104,8 +104,6 @@ pub struct CpHandle(pub(crate) u64);
 
 #[cfg_attr(test, allow(dead_code))]
 impl CpHandle {
-    pub(crate) const NULL: Self = Self(0);
-
     #[inline]
     pub fn from_ptr(p: *mut std::ffi::c_void) -> Self {
         Self(p as u64)

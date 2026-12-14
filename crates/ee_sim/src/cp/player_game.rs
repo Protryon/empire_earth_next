@@ -16,7 +16,7 @@ use std::ffi::{c_void, CStr};
 use super::fields::EeCpFields;
 use super::lists::EeCpDangerZone;
 use super::place_capture::{self as pc, EeCpPlaceScope};
-use super::place_game::{self as pg, EeCpPlaceCtx, EeCpPlaceIo};
+use super::place_game::{self as pg, EeCpPlaceCtx};
 use super::player_ops::{self as ops, cpev, plce, FavoriteClass};
 use super::save::{self, EeCpLoaded};
 use super::timers::{EE_CP_STATE_PUSH_PLAYER, EE_CP_STATE_PUSH_ZONE, EE_CP_STATE_ZONE, EE_CP_STATE_ZONES};
@@ -28,57 +28,7 @@ use crate::world::tech_view::NodeView;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 
-// ---- the player host's operations (EEComputerPlayer.cpp; `a`, `b` units, players or C++ objects)
-/// the epoch `v0`'s kind-7 media loaded (`v1` 1) or unloaded
-pub const EE_CP_PLAYER_EPOCH_MEDIA: i32 = 354;
-/// the epoch `v0`'s `ResearchKind(7, true)` (an epoch node)
-pub const EE_CP_PLAYER_EPOCH_RESEARCH: i32 = 357;
-/// unit `a`'s class `CanMoveOnTerrain(a, v0)`; `AddStrandedUnit(a)`
-pub const EE_CP_PLAYER_CAN_MOVE_ON: i32 = 367;
-pub const EE_CP_PLAYER_ADD_STRANDED: i32 = 368;
-/// unit `a`'s `QueueGoal(NewLocation(f0, f1, f2, false, true, false, 0, false, false), 0)`
-pub const EE_CP_PLAYER_QUEUE_LOCATION: i32 = 369;
-/// the tech tree's current epoch's `mCurrentSOL = 0`
-pub const EE_CP_PLAYER_RESET_SOL: i32 = 371;
-/// `mEpochEnd - mEpochStart + 1`; `gPhysics->GetRandom(v0, v1)`
-pub const EE_CP_PLAYER_EPOCH_SPAN: i32 = 373;
-pub const EE_CP_PLAYER_RANDOM_RANGE: i32 = 374;
-pub const EE_CP_PLAYER_FILE_OPEN: i32 = 377;
-/// `EEEpochCount()`
-pub const EE_CP_PLAYER_EPOCH_COUNT: i32 = 380;
-/// class `a`'s `IsTransport()`, `IsDropSite()`, `IsPriest()`, `FliesOver()`
-pub const EE_CP_PLAYER_CLASS_IS_TRANSPORT: i32 = 388;
-pub const EE_CP_PLAYER_CLASS_IS_DROP_SITE: i32 = 389;
-pub const EE_CP_PLAYER_CLASS_IS_PRIEST: i32 = 390;
-pub const EE_CP_PLAYER_CLASS_FLIES_OVER: i32 = 391;
-/// `EEPlayer::GetPopulationLimit(v0)`, `EEPlayer::CanAfford((EETechTreeNode*)a, v0, v1)`
-pub const EE_CP_PLAYER_BASE_POP_LIMIT_OF: i32 = 392;
-pub const EE_CP_PLAYER_BASE_CAN_AFFORD: i32 = 393;
-/// `gCPBehaviors`; `EEDifficultyAILevel(gWorld.mLobbyOptions.mDifficulty)`
-pub const EE_CP_PLAYER_BEHAVIORS: i32 = 403;
-pub const EE_CP_PLAYER_AI_LEVEL: i32 = 404;
-/// unit `a`'s goal queue 0's size; `GetGoalState()`'s kind (-1: none); `IsRepairable()`
-pub const EE_CP_PLAYER_GOAL_COUNT: i32 = 407;
-pub const EE_CP_PLAYER_GOAL_STATE_KIND: i32 = 408;
-pub const EE_CP_PLAYER_REPAIRABLE: i32 = 409;
-/// unit `a`'s `ClearGoalQueue(0)`; `StartAction(v0)`; `mUnitClass->ActionChanged(a)`; `GetActiveGroup()->RemoveUnit(a)`
-pub const EE_CP_PLAYER_CLEAR_GOALS: i32 = 410;
-pub const EE_CP_PLAYER_START_ACTION: i32 = 411;
-pub const EE_CP_PLAYER_ACTION_CHANGED: i32 = 412;
-pub const EE_CP_PLAYER_GROUP_REMOVE: i32 = 413;
-/// unit `a`'s `UnloadCargoAtTile(v0, v1, true)`
-pub const EE_CP_PLAYER_UNLOAD_AT: i32 = 419;
-/// a new unload goal of `a` to (v0, v1); the goal `b`'s `CanUnloadAtDestination()`; unit `a`'s `QueueGoal(b, 0)`
-pub const EE_CP_PLAYER_NEW_UNLOAD: i32 = 422;
-pub const EE_CP_PLAYER_QUEUE_GOAL: i32 = 424;
-/// `gUnitSetManager.GetSet(v0)->IsEmpty()`, `->Contains(v1)`
-pub const EE_CP_PLAYER_SET_EMPTY: i32 = 425;
-pub const EE_CP_PLAYER_SET_HAS: i32 = 426;
-/// node `v0`'s `GetIsObsolete()` (the virtual)
-pub const EE_CP_PLAYER_NODE_OBSOLETE: i32 = 427;
-/// `GetTotalPopulation(v0, v1)`
-pub const EE_CP_PLAYER_TOTAL_POPULATION: i32 = 429;
-
+use super::player_world as pw;
 fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     crate::cp::cp_world_read(f)
 }
@@ -103,10 +53,6 @@ fn ptr_mut<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-fn io() -> EeCpPlaceIo {
-    EeCpPlaceIo::default()
-}
-
 /// The game of one call: the player's context and its operations.
 struct Cp {
     ctx: EeCpPlaceCtx,
@@ -115,17 +61,6 @@ struct Cp {
 impl Cp {
     fn of(player: u64) -> Cp {
         Cp { ctx: ctx_of(player) }
-    }
-    fn q(&self, op: i32, a: u64, b: u64, v: &[i64]) -> i64 {
-        let mut io = io();
-        io.v[..v.len()].copy_from_slice(v);
-        pg::host_call(&self.ctx, op, a, b, &mut io)
-    }
-    fn qf(&self, op: i32, a: u64, v: &[i64], f: &[f32]) -> i64 {
-        let mut io = io();
-        io.v[..v.len()].copy_from_slice(v);
-        io.f[..f.len()].copy_from_slice(f);
-        pg::host_call(&self.ctx, op, a, 0, &mut io)
     }
     fn me(&self) -> u64 {
         self.ctx.player
@@ -157,10 +92,9 @@ impl Cp {
     /// Collect the list in owner order. Subsequent callbacks can change units,
     /// so keep only generational keys and refresh facts as each key is visited.
     fn own_units(&self) -> Vec<crate::ids::UnitId> {
-        super::cp_world(|w| {
-            let Some(owner) = w.player_by_handle(self.me()) else { return Vec::new() };
-            PlayerView::from_player(owner).units_in(w).filter_map(|u| u.unit_id()).collect()
-        })
+        pw::Owner::Player(self.me())
+            .read(|w, owner| PlayerView::from_player(owner).units_in(w).filter_map(|u| u.unit_id()).collect())
+            .unwrap_or_default()
     }
     fn has_tree(&self) -> bool {
         self.with_player(|p| p.objects.mTechnologies.is_some())
@@ -176,7 +110,7 @@ impl Cp {
         self.world_view(|w| w.loading_saved_game()).unwrap_or(false)
     }
     fn is_epoch(&self, id: i64) -> bool {
-        self.q(pg::EE_CP_PLAYER_IS_EPOCH, 0, 0, &[id]) != 0
+        pw::is_epoch(id as i32)
     }
     fn cheat_on(&self, cheat: i64) -> bool {
         crate::ai::personality::cheat_on(self.id(), cheat as i32)
@@ -333,8 +267,12 @@ fn ee_cp_pl_init(player: u64) {
         }
     });
     drop(behaviors_guard);
-    let mut io_lvl = io();
-    let level = pg::host_call(&ctx, EE_CP_PLAYER_AI_LEVEL, 0, 0, &mut io_lvl) as i32;
+    let difficulty = crate::world::view::world_options(true).mDifficulty as u32;
+    let level = crate::tech::civ::rules()
+        .game_options
+        .difficulties
+        .get(difficulty as usize)
+        .map_or(difficulty as i32, |d| d.ai_level as i32);
     crate::ai::personality::initialize_trace(ctx.session.as_deref().expect("computer player context"));
     let cheat = crate::ai::personality::cheat_on(player_id as u64, ops::CHEAT_COST as i32);
     // The settings and cheat lookups above may access the World.
@@ -408,10 +346,13 @@ fn set_next_island_expansion_time(cp: &Cp) {
 /// As [`ee_cp_pl_set_combat_state`].
 pub fn ee_cp_pl_set_next_attack_time(player: u64, time: u32) {
     let cp = Cp::of(player);
-    let epochs = cp.q(EE_CP_PLAYER_EPOCH_SPAN, 0, 0, &[]) as i32;
+    let epochs = {
+        let o = crate::world::view::world_options(false);
+        (o.mEpochEnd - o.mEpochStart + 1) as i32
+    };
     let deathmatch = is_deathmatch();
     let (lo, hi) = cp.ctx.read_fields(EeCpFields::attack_interval);
-    let draw = cp.q(EE_CP_PLAYER_RANDOM_RANGE, 0, 0, &[lo as i64, hi as i64]) as i32;
+    let draw = super::herd_world::random_long(lo, hi);
     cp.ctx.edit_fields(|f| f.apply_attack_time(time, epochs, deathmatch, draw));
 }
 
@@ -593,10 +534,7 @@ pub fn ee_cp_pl_can_produce(
     if !(0..15).contains(&tech) {
         r = pk::own_can_produce(player, tech, class, count, check_cost, wonder_mode, reason);
         if r {
-            let mut io = io();
-            io.v[0] = tech as i64;
-            let found = pg::host_call(&cp.ctx, pg::EE_CP_PLACE_TECH_KIND, 0, 0, &mut io) != 0;
-            r = found && io.v[0] != 5;
+            r = pw::tech_kind(player, tech).is_some_and(|kind| kind != 5);
         }
     }
     s.i(r as i64);
@@ -717,7 +655,7 @@ pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[(u64, u64)]) {
     }
     for &(_, new) in swaps {
         let class = class_of(new, |c| c.handle()).unwrap_or(0);
-        if cp.q(EE_CP_PLAYER_CLASS_IS_DROP_SITE, class, 0, &[]) != 0 {
+        if crate::units::uc_is::is_drop_site(class) {
             // SAFETY: the player's context
             pg::centers_adopt(&cp.ctx, new);
         }
@@ -733,7 +671,7 @@ pub fn ee_cp_pl_unit_stranded(player: u64, unit: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNIT_STRANDED);
     s.u(unit);
-    cp.q(pg::EE_CP_CENTER_UNIT_REFERENCE, unit, 0, &[]);
+    crate::units::unit_calls::shims::reference(unit as usize);
     let id = read_unit(unit, |_, u| u.id()).unwrap_or(0xffff_ffff);
     cp.ctx.edit_fields(|f| f.lists_mut().kill.push(id));
 }
@@ -781,10 +719,10 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
                 return None;
             }
             let p = w.player(attacker as usize)?;
-            (p.handle() != player).then_some((p.handle(), p.id()))
+            (p.handle() != player).then(|| (p.player().is_human(), p.id()))
         })
         .flatten()
-        .and_then(|(handle, id)| cp.with_view(|me| me.enemy(id as usize) != 0).unwrap_or(false).then_some(handle))
+        .and_then(|(human, id)| cp.with_view(|me| me.enemy(id as usize) != 0).unwrap_or(false).then_some(human))
     };
     let complex = uid.and_then(|id| read_unit(id, |w, u| u.complex_unit_handle_in(w))).unwrap_or(0);
     if attacker > 0
@@ -804,10 +742,8 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
         }
         if attacker > 0
             && category == ops::CATEGORY_LAND_CITIZEN
-            && enemy().is_some()
-            && (cp.q(pg::EE_CP_PLAYER_HUMAN, 0, 0, &[attacker as i64]) == 1
-                || cp.experiment("flee")
-                || crate::ai::personality::militia_on(cp.id()))
+            && enemy()
+                .is_some_and(|human| human || cp.experiment("flee") || crate::ai::personality::militia_on(cp.id()))
             && cp.reflex_on(c"danger")
             && (!cp.holds(complex) || cp.reflex_on(c"held"))
         {
@@ -913,9 +849,8 @@ fn transport_idle(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
                 {
                     continue;
                 }
-                cp.q(EE_CP_PLAYER_CLEAR_GOALS, complex, 0, &[]);
-                cp.q(EE_CP_PLAYER_START_ACTION, complex, 0, &[ops::ACTION_IDLE]);
-                cp.q(EE_CP_PLAYER_ACTION_CHANGED, complex, 0, &[]);
+                pw::clear_goals(complex);
+                pw::start_action(complex, ops::ACTION_IDLE);
                 changed = true;
             }
             if changed {
@@ -934,9 +869,15 @@ fn transport_idle(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
                         &mut data,
                     );
                     let (x, y) = (data.i[0] as i32 as i64, data.i[1] as i32 as i64);
-                    cp.q(EE_CP_PLAYER_UNLOAD_AT, unit, 0, &[x, y]);
+                    crate::units::cu_cargo::unload_cargo_at_tile(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        unit,
+                        x,
+                        y,
+                        true,
+                    );
                 }
-                cp.q(EE_CP_PLAYER_CLEAR_GOALS, unit, 0, &[]);
+                pw::clear_goals(unit);
             }
         }
         (g, Some(ops::GOAL_UNLOAD_TRANSPORT)) => {
@@ -951,12 +892,11 @@ fn transport_idle(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
                     (0, 0),
                     &mut gio,
                 );
-                let (x, y) = (gio.i[0] as i32 as i64, gio.i[1] as i32 as i64);
-                let new = cp.q(EE_CP_PLAYER_NEW_UNLOAD, unit, 0, &[x, y]) as u64;
+                let new = crate::units::goal_calls::unload(true, unit, [gio.i[0] as i32, gio.i[1] as i32]);
                 if crate::units::goal_obj::invoke(new, crate::units::rust_goal::GoalAction::UnloadCanUnload, (0, 0))
                     != 0
                 {
-                    cp.q(EE_CP_PLAYER_QUEUE_GOAL, unit, new, &[]);
+                    crate::units::goals::ee_units_unit_queue_goal(unit, new, 0);
                 }
             }
         }
@@ -1007,7 +947,10 @@ fn send_to_nearest_base(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
     }
     let found = crate::units::uu_ffi::dock_ship_placement(point, class, sorted[0].0, false, true, &mut m);
     if found {
-        cp.qf(EE_CP_PLAYER_QUEUE_LOCATION, unit, &[], &[m[0][3], m[1][3], m[2][3]]);
+        let goal = crate::units::goal_calls::ee_units_goal_new_location(
+            false, m[0][3], m[1][3], m[2][3], true, false, 0.0, false, 0,
+        );
+        crate::units::goals::ee_units_unit_queue_goal(unit, goal, 0);
         ee_cp_pl_detach_unit(unit);
     }
 }
@@ -1022,27 +965,36 @@ pub fn ee_cp_pl_unit_goal_done(player: u64, unit: u64) {
     let s = cp.scope(cpev::UNIT_GOAL_DONE);
     s.u(unit);
     let uid = read_unit(unit, |_, u| u.unit_id()).flatten();
-    let goals = || cp.q(EE_CP_PLAYER_GOAL_COUNT, unit, 0, &[]);
+    let goals = || crate::units::goals::queue_len(unit, 0).unwrap_or(0);
     let cargo = || uid.and_then(|id| read_unit(id, |_, u| u.cargo_len())).unwrap_or(0);
     let mut count = goals();
     let class = uid.and_then(|id| class_of(id, |c| c.handle())).unwrap_or(0);
-    if cp.q(EE_CP_PLAYER_CLASS_IS_TRANSPORT, class, 0, &[]) != 0 && !cp.holds_id(uid) {
+    if crate::units::uc_is::is_transport(class) && !cp.holds_id(uid) {
         transport_idle(&cp, unit, uid);
-        if count == 1 && cp.q(EE_CP_PLAYER_REPAIRABLE, unit, 0, &[]) != 0 && cargo() == 0 {
+        if count == 1 && pw::repairable(unit) && cargo() == 0 {
             send_to_nearest_base(&cp, unit, uid);
         }
-        if cp.q(EE_CP_PLAYER_GOAL_STATE_KIND, unit, 0, &[]) == ops::GOAL_LOAD_TRANSPORT as i64 && cargo() == 0 {
-            cp.q(EE_CP_PLAYER_CLEAR_GOALS, unit, 0, &[]);
+        if read_unit(unit, |w, u| u.goal_in(w).map(|g| g.0)).flatten() == Some(ops::GOAL_LOAD_TRANSPORT) && cargo() == 0
+        {
+            pw::clear_goals(unit);
         }
     }
     count = goals();
     if count <= 1 {
         on_unit(&cp, 5, unit); // idle
     }
-    let in_group = || uid.and_then(|id| read_unit(id, |_, u| u.active_group_handle())).unwrap_or(0) != 0;
+    let leave_group = || {
+        if let Some(group) = uid.and_then(|id| read_unit(id, |_, u| u.active_group_id())).flatten() {
+            crate::units::group_obj::remove_unit(
+                &mut crate::units::group_host::GameGroups,
+                ptr_mut(group.to_raw()),
+                unit,
+            );
+        }
+    };
     if cp.holds_id(uid) {
-        if count <= 1 && in_group() {
-            cp.q(EE_CP_PLAYER_GROUP_REMOVE, unit, 0, &[]);
+        if count <= 1 {
+            leave_group();
         }
         return;
     }
@@ -1055,8 +1007,8 @@ pub fn ee_cp_pl_unit_goal_done(player: u64, unit: u64) {
             });
         }
     }
-    if count <= 1 && in_group() {
-        cp.q(EE_CP_PLAYER_GROUP_REMOVE, unit, 0, &[]);
+    if count <= 1 {
+        leave_group();
     }
 }
 
@@ -1067,7 +1019,11 @@ fn enter_epoch(cp: &Cp, epoch: i32) {
     let s = cp.scope(cpev::ENTER_EPOCH);
     s.i(epoch as i64);
     if cp.has_tree() {
-        cp.q(EE_CP_PLAYER_EPOCH_RESEARCH, 0, 0, &[epoch as i64]);
+        use crate::tech::tree_objects as to;
+        let tree = cp.with_player(|p| to::tree_raw(p.objects.mTechnologies));
+        if let Some(node) = to::tree_get(tree, epoch).filter(|&n| to::is_epoch(n)) {
+            to::walk_epoch(node, crate::tech::nodes::EeTechEpochOp::ResearchKind, 7, true, 0);
+        }
     }
     for kind in [
         super::events::EE_CP_FAVORITE_LAND,
@@ -1094,7 +1050,14 @@ pub fn ee_cp_pl_epoch_reached(player: u64, epoch: i32) {
     s.i(epoch as i64);
     let real = cp.is_epoch(epoch as i64);
     if real && !cp.loading() && cp.has_tree() {
-        cp.q(EE_CP_PLAYER_RESET_SOL, 0, 0, &[]);
+        super::cp_world_mut(|w| {
+            let tree = w.player_by_handle(player).and_then(|p| p.objects.mTechnologies).expect("the player's tree");
+            let tech = w.tech_mut();
+            let epoch = tech.tree_fields(tree).mCurrentEpoch;
+            if let Some(node) = tech.tree_get(tree, epoch) {
+                tech.fields_mut(node).mCurrentSOL = 0;
+            }
+        });
     }
     if real {
         enter_epoch(&cp, epoch);
@@ -1108,7 +1071,17 @@ pub fn ee_cp_pl_epoch_reached(player: u64, epoch: i32) {
 pub fn ee_cp_pl_epoch_media(player: u64, epoch: i32, loaded: bool) {
     let cp = Cp::of(player);
     if cp.is_epoch(epoch as i64) {
-        cp.q(EE_CP_PLAYER_EPOCH_MEDIA, 0, 0, &[epoch as i64, loaded as i64]);
+        use crate::tech::tree_objects as to;
+        let tree = cp.with_player(|p| to::tree_raw(p.objects.mTechnologies));
+        let node = to::tree_get(tree, epoch);
+        let owner = to::tree_player(tree);
+        to::walk_epoch(
+            node.expect("the epoch's node"),
+            crate::tech::nodes::EeTechEpochOp::MediaOfKind,
+            7,
+            loaded,
+            owner,
+        );
     }
 }
 
@@ -1277,9 +1250,9 @@ impl Update {
         let kills = cp.ctx.read_fields(|f| f.lists().kill.len());
         for i in (0..kills).rev() {
             let unit = resolve(cp.ctx.read_fields(|f| f.lists().kill[i]));
-            cp.q(pg::EE_CP_PLAYER_KILL, unit, 0, &[]);
+            crate::units::unit_calls::game::kill(unit, true, false, false);
             let unit = resolve(cp.ctx.read_fields(|f| f.lists().kill[i]));
-            cp.q(pg::EE_CP_CENTER_UNIT_DEREFERENCE, unit, 0, &[]);
+            crate::units::unit_calls::shims::dereference(unit as usize);
         }
         cp.ctx.edit_fields(|f| f.lists_mut().kill.clear());
         trace_manager(&cp, saved);
@@ -1391,9 +1364,10 @@ fn restore_managers(cp: &Cp, major: u32, minor: u32, result: i32) -> i32 {
         });
         let Some((unit, x, complex, terrain, unit_type, domains, projectile)) = facts else { continue };
         if ops::stranded(x, complex, terrain, unit_type, domains, projectile, || {
-            cp.q(EE_CP_PLAYER_CAN_MOVE_ON, unit, 0, &[ops::TERRAIN_CLIFF]) != 0
+            pw::can_move_on(unit, ops::TERRAIN_CLIFF as i32)
         }) {
-            cp.q(EE_CP_PLAYER_ADD_STRANDED, unit, 0, &[]);
+            use crate::units::player_lists::{player_op, ListOp, PlayerList};
+            player_op(cp.me(), PlayerList::Stranded, ListOp::Add(unit));
         }
     }
     cp.ctx.edit_fields(|f| f.old_expansion_timers(u32::from(major > 0), minor as u32));
@@ -1416,7 +1390,7 @@ fn placement_file(c: &SaveCtx, load: bool) -> i32 {
         s.state(placement.as_deref());
     }
     let mut result = 4;
-    if cp.q(EE_CP_PLAYER_FILE_OPEN, c.file, 0, &[]) != 0 {
+    if ee_base::fs::CppFile(ptr_mut(c.file)).is_open() {
         let mut file = Stream(c.file as usize);
         let mut sf = super::file::SaveFile::new(&mut file);
         for k in 0..2 {
@@ -1698,7 +1672,11 @@ pub(crate) fn favorite_screen(ctx: &EeCpPlaceCtx, class: u64, domain_kind: i32, 
     }) else {
         return false;
     };
-    let epoch = if (0..cp.q(EE_CP_PLAYER_EPOCH_COUNT, 0, 0, &[])).contains(&epoch) { epoch as i32 } else { 0 };
+    let epoch = if (0..i64::from(crate::tech::tech_ids::ee_tech_epoch_count() as i32)).contains(&epoch) {
+        epoch as i32
+    } else {
+        0
+    };
     if !ops::screen_class(&facts, epoch, 0) {
         return false;
     }
@@ -1714,14 +1692,14 @@ pub(crate) fn favorite_screen(ctx: &EeCpPlaceCtx, class: u64, domain_kind: i32, 
     }
     // the class's node live, its builder's node live or the builder present
     let node_live = |id: i64| -> Option<(bool, i64)> {
-        let (scen, first) = cp
+        let (scen, first, node) = cp
             .with_view(|p| {
                 let n = p.tech_tree()?.node(id)?;
                 let scen = n.fields().mScenEditorObsoleted;
-                Some((scen, n.unit_class(0)))
+                Some((scen, n.unit_class(0), n.node_id()))
             })
             .flatten()?;
-        let obsolete = cp.q(EE_CP_PLAYER_NODE_OBSOLETE, 0, 0, &[id]) != 0;
+        let obsolete = crate::tech::tree_objects::is_obsolete(node);
         Some((!obsolete && !scen, first))
     };
     let Some((true, first)) = node_live(technology) else { return false };
@@ -1734,19 +1712,18 @@ pub(crate) fn favorite_screen(ctx: &EeCpPlaceCtx, class: u64, domain_kind: i32, 
     if !builder_live && count_own(&cp, first as i32) <= 0 {
         return false;
     }
-    let class_test = |op: i32| cp.q(op, class, 0, &[]) != 0;
     let facts = FavoriteClass {
-        priest: d != ops::Domain::Land && class_test(EE_CP_PLAYER_CLASS_IS_PRIEST),
-        transport: class_test(EE_CP_PLAYER_CLASS_IS_TRANSPORT),
-        flies_over: d == ops::Domain::Land && class_test(EE_CP_PLAYER_CLASS_FLIES_OVER),
+        priest: d != ops::Domain::Land && crate::units::uc_is::is_priest(class),
+        transport: crate::units::uc_is::is_transport(class),
+        flies_over: d == ops::Domain::Land && crate::units::cls_dispatch::class_flies_over(class),
         ..facts
     };
-    ops::is_favorite(&facts, d, |set| {
-        if cp.q(EE_CP_PLAYER_SET_EMPTY, 0, 0, &[set]) != 0 {
-            None
-        } else {
-            Some(cp.q(EE_CP_PLAYER_SET_HAS, 0, 0, &[set, facts.unit_type as i64]) != 0)
-        }
+    super::cp_world(|w| {
+        ops::is_favorite(&facts, d, |set| {
+            let set = set as i32 as usize;
+            (!crate::app::unit_sets::is_empty_in(w, set))
+                .then(|| crate::app::unit_sets::contains_in(w, set, facts.unit_type))
+        })
     })
 }
 

@@ -1,13 +1,7 @@
-//! The continent state's host questions Rust answers itself (were EEAIContinentSave.cpp's host and
-//! EEAIContinentManager.cpp's tile kinds): an area's `Contains` and `RemoveTile` (a forest's with its wood count), the
-//! area kinds' `Create`, the map's size, a tile's presence, terrain, AI value, AI kind (`EEAIGetTileKind`), wall
-//! (`EEAIGetTileWallID`) and wood weight (`GetResourceWeight`), over the world's views and the objects' records.
-//! The rest (a town's or herd's owner, a herd's own `Create`, the region size global, the AI value's write, the
-//! random stream) stays the C++'s.
+//! Map and area operations for the continent manager.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::astar::cm_io::{self, EeAStarCmIo};
 use crate::astar::continent_grid::EePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
@@ -116,39 +110,22 @@ pub fn resource_weight(x: i32, y: i32) -> i64 {
     })
 }
 
-/// A host question Rust answers (None: the C++'s).
-pub(crate) fn answer(op: i32, io: &mut EeAStarCmIo) -> Option<i64> {
-    let (x, y) = (io.i[0] as i32, io.i[1] as i32);
-    Some(match op {
-        cm_io::EE_ASTAR_CM_CONTAINS => contains(io.h[0], x, y) as i64,
-        // a town's or herd's owner (cm_restore.rs; the game only: it reads the players)
-        #[cfg(not(test))]
-        cm_io::EE_ASTAR_CM_OWNER => {
-            crate::astar::cm_restore::owner(io.h[0], io);
-            0
-        }
-        cm_io::EE_ASTAR_CM_MAP_SIZE => read_world(|world| MapView::from_world(world).map_or(-1, |m| m.size())),
-        cm_io::EE_ASTAR_CM_SET_AI_VALUE => {
-            // `Tile::ai_value` of the map's tile (none off the map or without a map)
-            crate::world::game_hooks::with_world_mut(|w| {
-                if let Some(tile) = w.map_mut().and_then(|m| m.tile_mut(x as i64, y as i64)) {
-                    tile.set_ai_value(io.i[2] as i8);
-                }
-            });
-            0
-        }
-        cm_io::EE_ASTAR_CM_AI_VALUE => read_world(|world| tile(world, x, y).map_or(0, |tl| tl.ai_value() as i64)),
-        crate::astar::cm_query::EE_ASTAR_CM_HAS_TILE => read_world(|world| tile(world, x, y).is_some() as i64),
-        crate::astar::cm_query::EE_ASTAR_CM_FOREST_REMOVE_TILE
-        | crate::astar::cm_repair::EE_ASTAR_CM_AREA_REMOVE_TILE => remove_tile(io.h[0], x, y) as i64,
-        crate::astar::cm_repair::EE_ASTAR_CM_TILE_KIND => tile_kind(x, y) as i64,
-        crate::astar::cm_repair::EE_ASTAR_CM_WALL_ID => wall_id(x, y) as i64,
-        crate::astar::cm_repair::EE_ASTAR_CM_TERRAIN => {
-            read_world(|world| tile(world, x, y).map_or(-1, |tl| tl.terrain_type()))
-        }
-        crate::astar::cm_build::EE_ASTAR_CM_RESOURCE_WEIGHT => resource_weight(x, y),
-        _ => return None,
-    })
+pub(crate) fn map_size() -> i64 {
+    read_world(|world| MapView::from_world(world).map_or(-1, |m| m.size()))
+}
+pub(crate) fn has_tile(x: i32, y: i32) -> bool {
+    read_world(|world| tile(world, x, y).is_some())
+}
+pub(crate) fn terrain(x: i32, y: i32) -> i64 {
+    read_world(|world| tile(world, x, y).map_or(-1, |t| t.terrain_type()))
+}
+pub(crate) fn ai_value(world: &crate::World, x: i32, y: i32) -> i8 {
+    tile(world, x, y).map_or(0, |t| t.ai_value())
+}
+pub(crate) fn set_ai_value(world: &mut crate::World, x: i32, y: i32, value: i8) {
+    if let Some(tile) = world.map_mut().and_then(|m| m.tile_mut(i64::from(x), i64::from(y))) {
+        tile.set_ai_value(value);
+    }
 }
 
 /// Typed entry for `EEAIArea::Create(tiles)` called from `cm_repair::create`.
@@ -173,7 +150,7 @@ mod tests {
     #[test]
     fn tile_lookup_uses_only_the_supplied_world() {
         let mut first = crate::World::new();
-        let second = crate::World::new();
+        let mut second = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.0));
         map.rts.mSize = 2;
         map.reserve_tiles(1);
@@ -182,17 +159,12 @@ mod tests {
         map.set_grid_slot(0, 1, Some(index));
         map.tile_mut(0, 1).unwrap().set_ai_value(-7);
         first.install_map(map);
-        assert_eq!(tile(&first, 0, 1).unwrap().ai_value(), -7);
+        assert_eq!(ai_value(&first, 0, 1), -7);
+        set_ai_value(&mut first, 0, 1, 31);
+        set_ai_value(&mut second, 0, 1, 99);
+        assert_eq!(ai_value(&first, 0, 1), 31);
+        assert_eq!(ai_value(&second, 0, 1), 0);
         assert!(tile(&first, 1, 0).is_none());
         assert!(tile(&second, 0, 1).is_none());
-    }
-
-    #[test]
-    fn the_host_questions_rust_answers_are_the_tile_and_area_ones() {
-        // a town's or herd's owner, the region size global and the random stream stay C++
-        let mut io = EeAStarCmIo::default();
-        for op in [cm_io::EE_ASTAR_CM_OWNER, cm_io::EE_ASTAR_CM_REGION_SIZE, cm_io::EE_ASTAR_CM_SET_REGION_SIZE] {
-            assert_eq!(answer(op, &mut io), None);
-        }
     }
 }

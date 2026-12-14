@@ -12,23 +12,15 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
-use crate::astar::cm_io::{self, EeAStarCmIo};
+use crate::astar::cm_host;
 use crate::astar::continent_grid::{ContinentGrid, EePoint};
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
 use crate::astar::tile_values;
 
-/// tile (`i0`, `i1`)'s `GetResourceWeight` (10 per wood unit)
-pub const EE_ASTAR_CM_RESOURCE_WEIGHT: i32 = 40;
-
 const CATEGORY_LAND: u8 = 1;
 const CATEGORY_WATER: u8 = 2;
 const CATEGORY_SPACE: u8 = 4;
-
-fn host(op: i32, i: [i64; 4]) -> i64 {
-    let mut io = EeAStarCmIo { h: [0, 0], i };
-    cm_io::call_host(op, &mut io)
-}
 
 fn hull_point(p: EePoint) -> EeHullPoint {
     EeHullPoint { x: p.x as i32, y: p.y as i32 }
@@ -80,9 +72,9 @@ impl EeAStarCmRecord {
         for x in (0..size).rev() {
             for y in (0..size).rev() {
                 let at = (x * size + y) as usize;
-                terrain[at] = host(crate::astar::cm_repair::EE_ASTAR_CM_TERRAIN, [x, y, 0, 0]) as i32;
+                terrain[at] = cm_host::terrain(x as i32, y as i32) as i32;
                 if !water {
-                    weights[at] = host(EE_ASTAR_CM_RESOURCE_WEIGHT, [x, y, 0, 0]) as i32;
+                    weights[at] = cm_host::resource_weight(x as i32, y as i32) as i32;
                 }
             }
         }
@@ -103,21 +95,23 @@ impl EeAStarCmRecord {
         };
         tile_values::update_tile_values(&world, &mut values, &mut bytes);
         let width = self.width;
-        for x in (0..size).rev() {
-            for y in (0..size).rev() {
-                let at = (x * size + y) as usize;
-                if values[at] == 0 {
-                    continue;
-                }
-                let cell = width.wrapping_mul(x as u32).wrapping_add(y as u32) as usize;
-                if let Some(g) = self.tile_values.as_mut() {
-                    if let Some(v) = g.get_mut(cell) {
-                        *v = values[at] as i32;
+        crate::astar::world_view::write_world(|w| {
+            for x in (0..size).rev() {
+                for y in (0..size).rev() {
+                    let at = (x * size + y) as usize;
+                    if values[at] == 0 {
+                        continue;
                     }
+                    let cell = width.wrapping_mul(x as u32).wrapping_add(y as u32) as usize;
+                    if let Some(g) = self.tile_values.as_mut() {
+                        if let Some(v) = g.get_mut(cell) {
+                            *v = values[at] as i32;
+                        }
+                    }
+                    cm_host::set_ai_value(w, x as i32, y as i32, bytes[at] as i8);
                 }
-                host(cm_io::EE_ASTAR_CM_SET_AI_VALUE, [x, y, bytes[at] as i64, 0]);
             }
-        }
+        });
         self.tables_mut().shore[EeAStarCmShore::IceShore as usize].clear();
     }
 
@@ -138,7 +132,7 @@ impl EeAStarCmRecord {
         while x <= right {
             let mut y = top;
             while y <= bottom {
-                if host(crate::astar::cm_repair::EE_ASTAR_CM_TERRAIN, [x as i64, y as i64, 0, 0]) >= 0 {
+                if cm_host::terrain(x as i32, y as i32) >= 0 {
                     let id = self.continent_id_at(x, y);
                     let c = if id != 0 { self.table_at(EeAStarCmTable::Continents, id as usize) } else { 0 };
                     if let Some((cat, cid)) = objects::with_continent(c, |cr| (cr.category, cr.id)) {

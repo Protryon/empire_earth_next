@@ -8,11 +8,8 @@
 
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
+use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
-use crate::scenario::objeval::{
-    EE_SCENARIO_READ_UNIT_CLASS_TYPE, EE_SCENARIO_READ_UNIT_FLAGS, EE_SCENARIO_READ_UNIT_PLAYER,
-};
-use crate::scenario::placement::{EE_SCENARIO_READ_OBJECT_UNIT_AT, EE_SCENARIO_READ_OBJECT_UNIT_COUNT};
 
 /// One unit made for player `player` (the C++ `CreateUnits`' loop body): type `b`; `c` 1 for a created unit (the
 /// class `gUnitClassTable[b]`, the id kept for the object), 0 for a copy of the object's unit `d` (its class).
@@ -21,11 +18,11 @@ pub const EE_SCENARIO_WRITE_CREATE_UNIT: u32 = 18;
 /// `EESMEffect::CreateUnits` over object `object` (not NULL) with its numbers `f` (read on entry, as the original
 /// read them; its units are read live): whether it created units (the C++ then makes them the object's).
 pub fn create_units<H: Host>(h: &mut H, object: i32, f: &EeScenarioObjectFields) -> bool {
-    let create = !f.mIsSelectOnMap && (h.read(EE_SCENARIO_READ_OBJECT_UNIT_COUNT, object, 0) <= 0 || f.mIsDynamic);
+    let create = !f.mIsSelectOnMap && (h.read(ScenarioRead::ObjectUnitCount(object)) <= 0 || f.mIsDynamic);
     let count: u32 = if create {
-        h.read(EE_SCENARIO_READ_RANDOM, f.mMinCount as i32 as i32, f.mMaxCount as i32 as i32) as i32 as u32
+        h.read(ScenarioRead::Random(f.mMinCount as i32 as i32, f.mMaxCount as i32 as i32)) as i32 as u32
     } else {
-        h.read(EE_SCENARIO_READ_OBJECT_UNIT_COUNT, object, 0) as u32
+        h.read(ScenarioRead::ObjectUnitCount(object)) as u32
     };
     let mut i: u32 = 0;
     while i < count {
@@ -36,31 +33,31 @@ pub fn create_units<H: Host>(h: &mut H, object: i32, f: &EeScenarioObjectFields)
             let mut first = Vec::new();
             let mut j: u32 = 0;
             while j < count {
-                let unit = h.read(EE_SCENARIO_READ_OBJECT_UNIT_AT, object, j as i32) as i32;
+                let unit = h.read(ScenarioRead::ObjectUnitAt(object, j as i32)) as i32;
                 j += 1;
-                if h.read(EE_SCENARIO_READ_UNIT_FLAGS, unit, 0) & 1 != 0 {
-                    first.push(h.read(EE_SCENARIO_READ_UNIT_PLAYER, unit, 0) as i32);
+                if h.read(ScenarioRead::UnitFlags(unit)) & 1 != 0 {
+                    first.push(h.read(ScenarioRead::UnitPlayer(unit)) as i32);
                     break;
                 }
             }
             first
         };
         for &player in &players {
-            if h.read(EE_SCENARIO_READ_PLAYER_EXISTS, player, 0) == 0 {
+            if h.read(ScenarioRead::PlayerExists(player)) == 0 {
                 continue;
             }
             let unit_type;
             if create {
-                unit_type = h.read(EE_SCENARIO_READ_OBJECT_PICK, object, 0) as i32;
-                if unit_type < 0 || h.read(EE_SCENARIO_READ_CLASS_EXISTS, unit_type, 0) == 0 {
+                unit_type = h.read(ScenarioRead::ObjectPick(object)) as i32;
+                if unit_type < 0 || h.read(ScenarioRead::ClassExists(unit_type)) == 0 {
                     continue;
                 }
             } else {
-                let unit = h.read(EE_SCENARIO_READ_OBJECT_UNIT_AT, object, i as i32) as i32;
-                if h.read(EE_SCENARIO_READ_UNIT_FLAGS, unit, 0) & 3 != 3 {
+                let unit = h.read(ScenarioRead::ObjectUnitAt(object, i as i32)) as i32;
+                if h.read(ScenarioRead::UnitFlags(unit)) & 3 != 3 {
                     continue;
                 }
-                unit_type = h.read(EE_SCENARIO_READ_UNIT_CLASS_TYPE, unit, 0) as i32;
+                unit_type = h.read(ScenarioRead::UnitClassType(unit)) as i32;
             }
             h.write(EE_SCENARIO_WRITE_CREATE_UNIT, player as i32, unit_type as i64, create as i64, i as i64);
         }
@@ -83,26 +80,26 @@ mod tests {
     }
 
     impl Host for World {
-        fn read4(&mut self, op: u32, a: i32, b: i32, _c: i32, _d: i32) -> i64 {
-            let u = self.units.get(a.max(0) as usize).copied().unwrap_or((0, 0, 0));
+        fn read(&mut self, op: ScenarioRead) -> i64 {
+            let u = |a: i32| self.units.get(a.max(0) as usize).copied().unwrap_or((0, 0, 0));
             match op {
-                EE_SCENARIO_READ_OBJECT_UNIT_COUNT => self.list.len() as i64,
-                EE_SCENARIO_READ_OBJECT_UNIT_AT => self.list[b as usize] as i64,
-                EE_SCENARIO_READ_RANDOM => {
+                ScenarioRead::ObjectUnitCount(_a) => self.list.len() as i64,
+                ScenarioRead::ObjectUnitAt(_a, b) => self.list[b as usize] as i64,
+                ScenarioRead::Random(a, b) => {
                     self.log.push(format!("random {a} {b}"));
                     b as i64
                 }
-                EE_SCENARIO_READ_NUM_PLAYERS => 4,
-                EE_SCENARIO_READ_PLAYER_EXISTS => (1..=3).contains(&a) as i64,
-                EE_SCENARIO_READ_PLAYER_HUMAN => (a == 1) as i64,
-                EE_SCENARIO_READ_PLAYER_COMPUTER => (a >= 2) as i64,
-                EE_SCENARIO_READ_CAPTURE_SEED => -1,
-                EE_SCENARIO_READ_OBJECT_PICK => self.picks.remove(0),
-                EE_SCENARIO_READ_CLASS_EXISTS => (a != 9) as i64,
-                EE_SCENARIO_READ_UNIT_FLAGS => u.0,
-                EE_SCENARIO_READ_UNIT_CLASS_TYPE => u.1,
-                EE_SCENARIO_READ_UNIT_PLAYER => u.2,
-                _ => panic!("read {op}"),
+                ScenarioRead::NumPlayers => 4,
+                ScenarioRead::PlayerExists(a) => (1..=3).contains(&a) as i64,
+                ScenarioRead::PlayerHuman(a) => (a == 1) as i64,
+                ScenarioRead::PlayerComputer(a) => (a >= 2) as i64,
+                ScenarioRead::CaptureSeed => -1,
+                ScenarioRead::ObjectPick(_a) => self.picks.remove(0),
+                ScenarioRead::ClassExists(a) => (a != 9) as i64,
+                ScenarioRead::UnitFlags(a) => u(a).0,
+                ScenarioRead::UnitClassType(a) => u(a).1,
+                ScenarioRead::UnitPlayer(a) => u(a).2,
+                _ => panic!("read {op:?}"),
             }
         }
         fn write(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {

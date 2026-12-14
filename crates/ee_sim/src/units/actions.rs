@@ -10,7 +10,7 @@ type ActionHost<'a> = &'a mut tests::Mock;
 
 /// The class behavior selected before any callbacks run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ActionSequence {
+pub(crate) enum ActionSequence {
     Base,
     Land,
     Naval,
