@@ -12,18 +12,14 @@
 
 use crate::app::capture_record::Record;
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Change, Field, Query};
+use crate::units::cu_records::{Change, ClassField, Field, Query};
 use ee_base::math::um::{floor, um_arctan2};
 
 // ---- the statements (`op`; `a` an object, `b`, `c` values, `f` floats)
 
-pub const EE_UNITS_CUM_UNIT_TYPE: i32 = 1002;
-
 /// `QueueResearchUncaptured(b, c != 0)`
 pub const EE_UNITS_CUM_QUEUE_UNCAPTURED: i32 = 1004;
 
-/// `GetUnitClass()->GetTileSize()`
-pub const EE_UNITS_CUM_TILE_SIZE: i32 = 1009;
 /// `mPhysicalModel.GetLocation().Apply(` the model's bounding box (frame: the current if `b`, else 0) top right
 /// back`, ` the point `= GE3DPoint(0, 0, 0))`
 pub const EE_UNITS_CUM_EFFECT_TOP: i32 = 1010;
@@ -49,16 +45,12 @@ pub const EE_UNITS_CUM_POSITION_AT_POINT: i32 = 1022;
 /// the transformation's `Apply(GEVector(0, 1, 0), ` the vector `= GEVector(0, 0, 0))`; `f[0..3] = ` the vector
 pub const EE_UNITS_CUM_APPLY_UP: i32 = 1023;
 pub const EE_UNITS_CUM_VECTOR_OUT: i32 = 1024;
-/// `GetUnitClass()->mPitchesWithTerrain`, `->mRollsWithTerrain`
-pub const EE_UNITS_CUM_PITCHES: i32 = 1025;
-pub const EE_UNITS_CUM_ROLLS: i32 = 1026;
+
 /// `f[0] = gWorld.mMap->GetTerrainPitch(` the transformation `)`, `GetTerrainRoll`
 pub const EE_UNITS_CUM_TERRAIN_PITCH: i32 = 1027;
 pub const EE_UNITS_CUM_TERRAIN_ROLL: i32 = 1028;
 /// `mPhysicalModel.SetLocation(` the transformation `)`
 pub const EE_UNITS_CUM_SET_LOCATION: i32 = 1029;
-/// unit `a`'s `mUnitClass->mTileSize`, `GetTileX()`, `GetTileY()`
-pub const EE_UNITS_CUM_TILE_SIZE_OF: i32 = 1030;
 
 /// Return true for a complex unit with a main model, writing its top point to `f[0..3]`.
 pub const EE_UNITS_CUM_TOP_POINT_OF: i32 = 1034;
@@ -125,7 +117,7 @@ pub fn queue_research<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, technology: 
     let mut r = Record::new(TQRS);
     r.i32(h.read_record(unit, Query::PlayerId) as i32);
     r.i32(h.read_record(unit, Query::UnitId) as i32);
-    r.i32(q(h, EE_UNITS_CUM_UNIT_TYPE, unit) as i32);
+    r.i32(h.read_record(unit, Query::Class(ClassField::UnitType)) as i32);
     r.i32(technology as i32);
     r.u32(u32::from(front));
     r.u32(h.read_record(unit, Query::QueueSize) as u32);
@@ -149,12 +141,12 @@ pub fn resize_turret_angles<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, count:
 
 /// `AddCenterOffset(x, y)`: a tile position to the centre of the unit's footprint.
 pub fn add_center_offset<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32) -> (f32, f32) {
-    let size = q(h, EE_UNITS_CUM_TILE_SIZE, unit) as i32;
+    let size = h.read_record(unit, Query::Class(ClassField::TileSize)) as i32;
     if size <= 1 {
         (x + 0.5, y + 0.5)
     } else {
         let x = x + size as f32 * 0.5;
-        let size = q(h, EE_UNITS_CUM_TILE_SIZE, unit) as i32;
+        let size = h.read_record(unit, Query::Class(ClassField::TileSize)) as i32;
         (x, y + size as f32 * 0.5)
     }
 }
@@ -185,10 +177,10 @@ pub fn place_on_ground<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, point: [f32
     let yaw = um_arctan2(-up[0], up[1]);
     let mut pitch = 0.0;
     let mut roll = 0.0;
-    if q(h, EE_UNITS_CUM_PITCHES, unit) != 0 {
+    if h.read_record(unit, Query::Class(ClassField::Pitches)) != 0 {
         pitch = floats(h, EE_UNITS_CUM_TERRAIN_PITCH, unit, 0)[0];
     }
-    if q(h, EE_UNITS_CUM_ROLLS, unit) != 0 {
+    if h.read_record(unit, Query::Class(ClassField::Rolls)) != 0 {
         roll = floats(h, EE_UNITS_CUM_TERRAIN_ROLL, unit, 0)[0];
     }
     with(h, EE_UNITS_CUM_SET_YPR, unit, 0, [yaw, pitch, roll, 0.0]);
@@ -219,7 +211,7 @@ pub fn face_toward_square<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, x: i32, 
 
 /// `FaceTarget(target)`: a large target's footprint centre, else its scaled top point (or its position).
 pub fn face_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    let size = qa(h, EE_UNITS_CUM_TILE_SIZE_OF, unit, target) as i32;
+    let size = h.read_peer(unit, target, Query::Class(ClassField::TileSize)) as i32;
     if size > 1 {
         let x = h.read_peer(unit, target, Query::TileX) as i32;
         let y = h.read_peer(unit, target, Query::TileY) as i32;

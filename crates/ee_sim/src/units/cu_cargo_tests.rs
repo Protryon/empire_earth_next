@@ -1,6 +1,6 @@
 use super::*;
 use crate::units::cu_body::*;
-use crate::units::cu_records::{Link, Query, Trace};
+use crate::units::cu_records::{ClassField, Link, Query, Trace};
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) or
@@ -65,8 +65,8 @@ fn update_jit_releases_the_research_and_the_queue_from_the_back() {
         .sequence(Trace::Read(Query::BackTech), 0, &[301, 300])
         .answer(Trace::ResearchNode, 0, 41)
         .answer(Trace::NodeUnitClass, 41, 5)
-        .answer(Trace::Other(EE_UNITS_CU_CLASS_TABLE), 0, 50)
-        .answer(Trace::Other(EE_UNITS_CU_CLASS_AI_KIND), 50, 0x1b)
+        .answer(Trace::Read(Query::LookupClass(0)), 0, 50)
+        .answer(Trace::Read(Query::SelectedClass(0, ClassField::AiKind)), 50, 0x1b)
         .sequence(Trace::Read(Query::HeroesInProduction), 0, &[2, 2, 1, 1]);
     update_jit(&mut h, 1);
     // the current research is a technology (class index 0): allowed again, the JIT list told
@@ -113,8 +113,8 @@ fn queue_research_pays_and_counts_a_hero_within_the_limit() {
             .answer(Trace::Other(EE_UNITS_CU_CAN_AFFORD), 40, 1)
             .answer(Trace::NodeAllowed, 40, 1)
             .answer(Trace::NodeUnitClass, 40, 5)
-            .answer(Trace::Other(EE_UNITS_CU_CLASS_TABLE), 0, 50)
-            .answer(Trace::Other(EE_UNITS_CU_CLASS_AI_KIND), 50, 0x1b)
+            .answer(Trace::Read(Query::LookupClass(0)), 0, 50)
+            .answer(Trace::Read(Query::SelectedClass(0, ClassField::AiKind)), 50, 0x1b)
             .answer(Trace::Read(Query::HeroLimit), 0, 2)
     };
     let mut h = base().answer(Trace::Other(EE_UNITS_CU_HERO_COUNT), 0, 2);
@@ -131,16 +131,19 @@ fn queue_research_pays_and_counts_a_hero_within_the_limit() {
 
 #[test]
 fn load_cargo_takes_a_living_unit_that_fits() {
-    let mut h =
-        Mock::default().answer(Trace::Other(EE_UNITS_CU_UNIT_WEIGHT), 9, 3).answer(Trace::Read(Query::CargoRoom), 0, 2);
+    let mut h = Mock::default().answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 3).answer(
+        Trace::Read(Query::CargoRoom),
+        0,
+        2,
+    );
     assert_eq!(load_cargo(&mut h, 1, 9, false, false), 7);
     let mut h = Mock::default()
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_WEIGHT), 9, 3)
+        .answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 3)
         .answer(Trace::Read(Query::CargoRoom), 0, 5)
         .answer(Trace::Peer(Query::HitPoints), 9, 10)
         .answer(Trace::Other(EE_UNITS_CU_OFF_MAP_INFO), 9, 70)
         .answer(Trace::Other(EE_UNITS_CU_IS_TRANSPORT), 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_TYPE), 0, 0x2a0);
+        .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 0x2a0);
     assert_eq!(load_cargo(&mut h, 1, 9, false, true), 0);
     assert!(h.log.contains(&(Trace::SetCargoRoom, 0, 2, 0)));
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_SET_OFF_MAP_REASON), 70, 6, 0)), "a fortress' reason");
@@ -151,15 +154,15 @@ fn load_cargo_takes_a_living_unit_that_fits() {
 #[test]
 fn garrison_and_kill_cargo_count_the_dead() {
     let mut h = Mock::default()
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_WEIGHT), 9, 1)
-        .answer(Trace::Other(EE_UNITS_CU_GARRISON_CAPACITY), 0, 4)
+        .answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 1)
+        .answer(Trace::Read(Query::Class(ClassField::GarrisonCapacity)), 0, 4)
         .answer(Trace::Other(EE_UNITS_CU_UNIT_DEAD_STATISTIC), 9, 2);
     assert!(garrison_unit(&mut h, 1, 9));
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_STATS_LOWER), 0, 2, 0)));
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::CargoCount), 0, &[1, 1, 0])
         .answer(Trace::Read(Query::Cargo(0)), 0, 9)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_CATEGORY), 9, 2);
+        .answer(Trace::Peer(Query::Class(ClassField::Category)), 9, 2);
     kill_cargo(&mut h, 1);
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_KILL_UNIT), 9, 0, 0)));
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_UNIT_STATS_RESET), 9, 1, 0)));
@@ -170,7 +173,7 @@ fn release_and_replace_cargo() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::CargoCount), 0, 2)
         .sequence(Trace::Read(Query::Cargo(0)), 0, &[8, 9, 9])
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_WEIGHT), 9, 2)
+        .answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 2)
         .answer(Trace::Read(Query::CargoRoom), 0, 1);
     release_cargo(&mut h, 1, 9);
     assert!(h.log.contains(&(Trace::SetRemoveCargo, 0, 0, 0)));
@@ -179,8 +182,8 @@ fn release_and_replace_cargo() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::CargoCount), 0, 1)
         .answer(Trace::Read(Query::Cargo(0)), 0, 8)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_WEIGHT), 8, 2)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_WEIGHT), 7, 5);
+        .answer(Trace::Peer(Query::Class(ClassField::Weight)), 8, 2)
+        .answer(Trace::Peer(Query::Class(ClassField::Weight)), 7, 5);
     replace_cargo(&mut h, 1, 8, 7);
     assert!(h.log.contains(&(Trace::Link(Link::CargoAt(0)), 7, 0, 0)));
     let rooms: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::SetCargoRoom).map(|e| e.2).collect();
@@ -198,8 +201,7 @@ fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
     assert_eq!(h.placements.len(), 2);
     assert_eq!(h.placements[0].rings, 2, "2.5 rounds to even");
     assert!(h.placements[0].corners && h.placements[0].include_center);
-    let unloaded: Vec<i64> =
-        h.log.iter().filter(|e| e.0 == Trace::Other(EE_UNITS_CU_UNLOAD_CARGO_AT)).map(|e| e.2).collect();
+    let unloaded: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::UnloadCargoAt).map(|e| e.2).collect();
     assert_eq!(unloaded, [1, 0]);
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_ADD_EVENT), 0, -1, 0)), "still aboard: the event");
 }

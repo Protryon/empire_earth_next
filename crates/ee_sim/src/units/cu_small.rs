@@ -65,8 +65,6 @@ pub const EE_UNITS_CU_S_RESET: i32 = 4026;
 pub const EE_UNITS_CU_S_FREE_NODE: i32 = 4028;
 /// `mReferenceCount = 0`
 pub const EE_UNITS_CU_S_ZERO_REFERENCES: i32 = 4029;
-/// Marker for the insurance chat line sent to the player.
-pub const EE_UNITS_CU_S_INSURANCE_CHAT_LINE: i32 = 4040;
 
 /// `mPhysicalModel.SetModel(GetModel()->mModels[mAnimation])`
 pub const EE_UNITS_CU_S_ANIMATION_MODEL: i32 = 4050;
@@ -542,7 +540,7 @@ mod tests {
     fn the_insurance_line_is_built_in_the_originals_order() {
         let mut r = Rec::default();
         insurance_chat(&mut r, 1, 0x60, 3, 100);
-        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_S_INSURANCE_CHAT_LINE)]);
+        assert_eq!(ops(&r), [Trace::SInsuranceChatLine]);
         assert_eq!(r.log[0].1, 0x60);
         let text = insurance_text(3, 100);
         assert_eq!(text.last(), Some(&0));

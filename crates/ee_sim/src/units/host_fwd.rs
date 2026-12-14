@@ -742,9 +742,6 @@ pub(in crate::units) fn cu(
             set_unit_pm_model(unit, None);
             0
         }
-        EE_UNITS_CU_FANATICISM_FIELDS => {
-            graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32) as i64
-        }
         EE_UNITS_CU_AREA_EFFECT_RADIUS => {
             i64::from(crate::world::game_hooks::area_records().radius(area_item(b as usize).raw()).to_bits())
         }

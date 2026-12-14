@@ -22,8 +22,6 @@ use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
 /// `kGoalBuildRepair` (an `EEUnitGoal`'s `mKind`)
 const CU_VIEW_GOAL_BUILD_REPAIR: u8 = 4;
 /// `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`
-const CU_VIEW_CATEGORY_AIRPLANE: u32 = 3;
-const CU_VIEW_CATEGORY_PLANET_SPACESHIP: u32 = 34;
 
 fn pm<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -129,9 +127,6 @@ pub(crate) fn units_enemy_state(a: u64, b: u64) -> u32 {
     Query::Stance(b).live(a) as u32
 }
 
-/// `kUnitCategorySubmergedNaval`, `kUnitCategorySeaAnimal`
-const CU_VIEW_CATEGORY_SUBMERGED_NAVAL: u32 = 10;
-const CU_VIEW_CATEGORY_SEA_ANIMAL: u32 = 27;
 
 /// `ee_units_cu_body(what, unit, a, b, c)` (an `EEComplexUnit` member's Rust body); the host's 0
 fn body(what: i32, unit: u64, a: i64, b: i64, c: i64) -> i64 {
@@ -568,120 +563,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_CU_REFRESH_ACTIVE_GOAL => {
             goals::refresh_active_goal(unit);
             0
-        }
-        // the unit's class
-        EE_UNITS_CU_CLASS_INACTIVE => {
-            rec::with_unit_class(unit, |_, cls| i64::from(cls.fields.mIsInactive)).unwrap_or(0)
-        }
-        EE_UNITS_CU_UNIT_TYPE | EE_UNITS_CUM_UNIT_TYPE => {
-            rec::with_unit_class(unit, |_, cls| long(cls.fields.mUnitType as i32)).unwrap_or(0)
-        }
-        EE_UNITS_CU_CLASS_TYPE_FIELD => rec::with_unit_class(unit, |_, cls| ulong(cls.fields.mUnitType)).unwrap_or(0),
-        EE_UNITS_CU_CATEGORY => rec::with_unit_class(unit, |_, cls| ulong(cls.fields.mCategory)).unwrap_or(0),
-        EE_UNITS_CU_CIRCLES => rec::with_unit_class(unit, |_, cls| {
-            i64::from(matches!(cls.fields.mCategory, CU_VIEW_CATEGORY_AIRPLANE | CU_VIEW_CATEGORY_PLANET_SPACESHIP))
-        })
-        .unwrap_or(0),
-        EE_UNITS_CU_AIR_TRAFFIC_TYPE => {
-            rec::with_unit_class(unit, |_, cls| long(cls.fields.mAirTrafficType)).unwrap_or(0)
-        }
-        EE_UNITS_CU_HAS_DEATH_SPAWN => {
-            rec::with_unit_class(unit, |_, cls| i64::from(cls.links.mDeathSpawnClass.is_some())).unwrap_or(0)
-        }
-        EE_UNITS_CU_HAS_REMAINS => {
-            rec::with_unit_class(unit, |_, cls| i64::from(cls.links.mRemainsClass.is_some())).unwrap_or(0)
-        }
-        EE_UNITS_CU_CLASS_BEHAVIOR => {
-            rec::with_unit_class(unit, |_, cls| crate::world::unit_fields::behavior_handle(cls.links.mBehavior) as i64)
-                .unwrap_or(0)
-        }
-        EE_UNITS_CU_IS_PROJECTILE => {
-            rec::with_unit_class(unit, |_, cls| i64::from(cls.fields.mIsProjectile)).unwrap_or(0)
-        }
-        EE_UNITS_CU_GARRISON_CAPACITY => {
-            rec::with_unit_class(unit, |_, cls| long(cls.fields.mGarrisonCapacity)).unwrap_or(0)
-        }
-        EE_UNITS_CU_TILE_SIZE | EE_UNITS_CUM_TILE_SIZE => {
-            rec::with_unit_class(unit, |_, cls| long(cls.fields.mTileSize)).unwrap_or(0)
-        }
-        EE_UNITS_CU_CLASS_DOMAINS => rec::with_unit_class(unit, |_, cls| i64::from(cls.fields.mDomains)).unwrap_or(0),
-        EE_UNITS_CU_WATER_KIND => rec::with_unit_class(unit, |_, cls| long(cls.fields.mWaterKind)).unwrap_or(0),
-        EE_UNITS_CU_IS_WALL => rec::with_unit_class(unit, |_, cls| i64::from(cls.fields.mIsWall)).unwrap_or(0),
-        EE_UNITS_CU_SHOOTS_HIGH => rec::with_unit_class(unit, |_, cls| i64::from(cls.fields.mShootsHigh)).unwrap_or(0),
-        EE_UNITS_CU_BLOCKS_TILE => rec::with_unit_class(unit, |_, cls| i64::from(cls.fields.mBlocksTile)).unwrap_or(0),
-        EE_UNITS_CU_IS_MELEE => rec::with_unit_class(unit, |_, cls| i64::from(cls.fields.mIsMelee)).unwrap_or(0),
-        EE_UNITS_CU_INNER_SPHERE => {
-            rec::with_unit_class(unit, |_, cls| bits(cls.fields.mInnerCollisionSphere)).unwrap_or(0)
-        }
-        EE_UNITS_CU_CLASS_FAMILY => rec::with_unit_class(unit, |_, cls| ulong(cls.fields.mFamily)).unwrap_or(0),
-        EE_UNITS_CUM_PITCHES => {
-            rec::with_unit_class(unit, |_, cls| i64::from(cls.fields.mPitchesWithTerrain)).unwrap_or(0)
-        }
-        EE_UNITS_CUM_ROLLS => rec::with_unit_class(unit, |_, cls| i64::from(cls.fields.mRollsWithTerrain)).unwrap_or(0),
-        // `theClass` (the class `a`, else the unit's)
-        EE_UNITS_CU_CLASS_TABLE
-        | EE_UNITS_CU_CLASS_WEIGHT
-        | EE_UNITS_CU_CLASS_UNIT_TYPE
-        | EE_UNITS_CU_CLASS_TECHNOLOGY
-        | EE_UNITS_CU_DOMAINS
-        | EE_UNITS_CU_CLASS_CATEGORY
-        | EE_UNITS_CU_CLASS_CATEGORY_OF
-        | EE_UNITS_CU_CLASS_AI_KIND
-        | EE_UNITS_CU_CLASS_TILE_SIZE_OF
-        | EE_UNITS_CU_CLASS_SCALE
-        | EE_UNITS_CU_IS_AIR_CATEGORY
-        | EE_UNITS_CU_ATC_CARGO => crate::world::game_hooks::with_world(|w| {
-            let source = || rec::unit_in(w, unit);
-            let cls = if op == EE_UNITS_CU_CLASS_TABLE {
-                w.class(crate::ids::ClassId::new(u16::try_from(b as i32).ok()?))?
-            } else if a != 0 {
-                w.unit_classes().by_handle(a)?
-            } else {
-                w.class(source()?.unit.mUnitClass?)?
-            };
-            let fields = &cls.fields;
-            Some(match op {
-                EE_UNITS_CU_CLASS_TABLE => cls.as_handle() as i64,
-                EE_UNITS_CU_CLASS_WEIGHT => long(fields.mWeight),
-                EE_UNITS_CU_CLASS_UNIT_TYPE => ulong(fields.mUnitType),
-                EE_UNITS_CU_CLASS_TECHNOLOGY => long(fields.mTechnology),
-                EE_UNITS_CU_DOMAINS => i64::from(fields.mDomains),
-                EE_UNITS_CU_CLASS_CATEGORY | EE_UNITS_CU_CLASS_CATEGORY_OF => ulong(fields.mCategory),
-                EE_UNITS_CU_CLASS_AI_KIND => ulong(fields.mAIKind),
-                EE_UNITS_CU_CLASS_TILE_SIZE_OF => long(fields.mTileSize),
-                EE_UNITS_CU_CLASS_SCALE => bits(fields.mScale),
-                EE_UNITS_CU_IS_AIR_CATEGORY => i64::from(matches!(
-                    fields.mCategory,
-                    CU_VIEW_CATEGORY_SUBMERGED_NAVAL | CU_VIEW_CATEGORY_SEA_ANIMAL
-                )),
-                EE_UNITS_CU_ATC_CARGO => {
-                    let slot = usize::try_from(long(fields.mAirTrafficType) - 1).ok()?;
-                    let owner = w.player_by_handle(rec::player_handle_in(w, source()?.rts.mPlayer))?;
-                    let control = owner.objects.mAirTraffic.get(slot).copied().flatten()?;
-                    i64::from(w.atcs().get(control)?.cargo(b as i32))
-                }
-                _ => unreachable!(),
-            })
-        })
-        .unwrap_or(0),
-        // the other unit `a`'s
-        EE_UNITS_CU_PART_AIR_TRAFFIC_TYPE => {
-            rec::with_unit_class(a, |_, cls| long(cls.fields.mAirTrafficType)).unwrap_or(0)
-        }
-        EE_UNITS_CU_PART_UNIT_TYPE | EE_UNITS_CU_UNIT_UNIT_TYPE => {
-            rec::with_unit_class(a, |_, cls| long(cls.fields.mUnitType as i32)).unwrap_or(0)
-        }
-        EE_UNITS_CU_OTHER_CLASS => rec::unit_class_handle(a) as i64,
-        EE_UNITS_CU_UNIT_WEIGHT | EE_UNITS_CU_UNIT_POPULATION_COST => {
-            rec::with_unit_class(a, |_, cls| long(cls.fields.mWeight)).unwrap_or(0)
-        }
-        EE_UNITS_CU_UNIT_CATEGORY => rec::with_unit_class(a, |_, cls| ulong(cls.fields.mCategory)).unwrap_or(0),
-        EE_UNITS_CU_UNIT_DOMAINS => rec::with_unit_class(a, |_, cls| i64::from(cls.fields.mDomains)).unwrap_or(0),
-        EE_UNITS_CU_UNIT_CRUISE_ALTITUDE => {
-            rec::with_unit_class(a, |_, cls| bits(cls.fields.mCruiseAltitude)).unwrap_or(0)
-        }
-        EE_UNITS_CU_UNIT_TILE_SIZE | EE_UNITS_CUM_TILE_SIZE_OF => {
-            rec::with_unit_class(a, |_, cls| long(cls.fields.mTileSize)).unwrap_or(0)
         }
         // the players'
         EE_UNITS_CU_REFUND_TOTAL => {

@@ -19,14 +19,11 @@ pub const EE_UNITS_CU_T_MOVE_TO_LOCATION: i32 = 12000;
 pub const EE_UNITS_CU_T_PM_SET_XY: i32 = 12001;
 /// `mPhysicalModel.SetLocationXYZ(GE3DPoint(f[0], f[1], f[2]))`
 pub const EE_UNITS_CU_T_PM_SET_XYZ: i32 = 12002;
-/// `mPhysicalModel.SetLocation(*(const GETransformation*)a)`
-pub const EE_UNITS_CU_T_PM_SET_LOCATION: i32 = 12003;
+
 /// `mPhysicalModel.SetModel((GEModel*)a)`
 pub const EE_UNITS_CU_T_PM_SET_MODEL: i32 = 12004;
 /// `mPhysicalModel.SetScale(GetUnitClass()->GetTileSize())`
 pub const EE_UNITS_CU_T_PM_SET_TILE_SCALE: i32 = 12005;
-/// `Init(class, transformation, player, goal queue count)`: `a` the four words
-pub const EE_UNITS_CU_T_INIT: i32 = 12007;
 
 /// `EECombatIsInReach(this, (EEUnit*)a)`
 pub const EE_UNITS_CU_T_IN_REACH: i32 = 12014;
@@ -57,11 +54,10 @@ pub fn set_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, p: [f32; 3], updat
     h.cu(EE_UNITS_CU_T_PM_SET_XYZ, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.0]);
 }
 
-/// `SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and y (`at`), then
-/// its model's transformation.
-pub fn set_transformation<H: CuHost + ?Sized>(h: &mut H, unit: u64, transformation: u64, at: [f32; 2], update: bool) {
-    move_to(h, unit, at[0], at[1], update);
-    q(h, EE_UNITS_CU_T_PM_SET_LOCATION, unit, transformation, 0, 0);
+/// Move to the matrix translation before applying the model transform.
+pub fn set_transformation<H: CuHost + ?Sized>(h: &mut H, unit: u64, m: &[[f32; 4]; 4], update: bool) {
+    move_to(h, unit, m[0][3], m[1][3], update);
+    h.pm_set_location(unit, m);
 }
 
 /// `SetScaledModel(model)`: the model, scaled by the class's tile size.
@@ -79,11 +75,10 @@ pub fn create<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
     unit
 }
 
-/// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: a pool unit initialised (`args` the
-/// four words).
-pub fn create_init<H: CuHost + ?Sized>(h: &mut H, heap: bool, args: u64) -> u64 {
+/// Initialize only after publishing the new unit to its arena.
+fn create_init(heap: bool, args: (u64, u64, u64, u32), init: impl FnOnce(u64, (u64, u64, u64, u32))) -> u64 {
     let unit = allocate(heap);
-    q(h, EE_UNITS_CU_T_INIT, unit, args, 0, 0);
+    init(unit, args);
     unit
 }
 
@@ -155,10 +150,10 @@ pub fn distance_squared_to_tile(from: [f32; 2], tile_x: i32, tile_y: i32) -> f32
 // ---- the bodies (`ee_units_cu_tiny`'s `what`)
 pub const EE_UNITS_CU_T_DO_SET_LOCATION_XY: i32 = 1;
 pub const EE_UNITS_CU_T_DO_SET_LOCATION: i32 = 2;
-pub const EE_UNITS_CU_T_DO_SET_TRANSFORMATION: i32 = 3;
+
 pub const EE_UNITS_CU_T_DO_SET_SCALED_MODEL: i32 = 4;
 pub const EE_UNITS_CU_T_DO_CREATE: i32 = 5;
-pub const EE_UNITS_CU_T_DO_CREATE_INIT: i32 = 6;
+
 pub const EE_UNITS_CU_T_DO_IS_IN_REACH: i32 = 10;
 pub const EE_UNITS_CU_T_DO_SET_OWNER: i32 = 11;
 pub const EE_UNITS_CU_T_DO_CLEAR_HOLDER: i32 = 12;
@@ -179,10 +174,8 @@ pub fn run<H: CuHost + ?Sized>(
     match what {
         EE_UNITS_CU_T_DO_SET_LOCATION_XY => set_location_xy(h, unit, f[0], f[1], b != 0),
         EE_UNITS_CU_T_DO_SET_LOCATION => set_location(h, unit, f, b != 0),
-        EE_UNITS_CU_T_DO_SET_TRANSFORMATION => set_transformation(h, unit, a, [f[0], f[1]], b != 0),
         EE_UNITS_CU_T_DO_SET_SCALED_MODEL => set_scaled_model(h, unit, a),
         EE_UNITS_CU_T_DO_CREATE => return create(h, heap) as i64,
-        EE_UNITS_CU_T_DO_CREATE_INIT => return create_init(h, heap, a) as i64,
         EE_UNITS_CU_T_DO_IS_IN_REACH => return i64::from(is_in_reach(CaptureScope::default(), h, unit, a)),
         EE_UNITS_CU_T_DO_SET_OWNER => set_owner(h, unit, a),
         EE_UNITS_CU_T_DO_CLEAR_HOLDER => clear_holder(h, unit),
@@ -235,8 +228,7 @@ pub mod game {
 
     /// Safe handle-based `EEComplexUnit::SetTransformation(m, update_tiles)`.
     pub(crate) fn set_transformation_of(unit: u64, m: &[[f32; 4]; 4], update_tiles: bool) {
-        move_to(&mut Game::default(), unit, m[0][3], m[1][3], update_tiles);
-        crate::units::host_fwd::set_unit_transform(unit, *m);
+        set_transformation(&mut Game::default(), unit, m, update_tiles);
     }
 
     /// `EEComplexUnit::SetTransformation(*m, update_tiles)` from a live transformation matrix handle.
@@ -259,9 +251,7 @@ pub mod game {
 
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
     pub fn cu_create_init(class: u64, transformation: u64, player: u64, goal_queues: u32) -> u64 {
-        let unit = allocate(heap());
-        crate::units::cu_life::game::ee_units_cu_init(unit, (class, transformation, player, goal_queues));
-        unit
+        create_init(heap(), (class, transformation, player, goal_queues), crate::units::cu_life::game::ee_units_cu_init)
     }
 
     /// `EEComplexUnit::DistanceSquaredTo`: between two transformations' positions (row-major 4 x 4: x and y are
@@ -332,12 +322,15 @@ mod tests {
             ]
         );
         let mut r = Rec::default();
-        set_transformation(&mut r, 1, 0x70, [7.0, 8.0], true);
+        let mut matrix = [[0.0; 4]; 4];
+        matrix[0][3] = 7.0;
+        matrix[1][3] = 8.0;
+        set_transformation(&mut r, 1, &matrix, true);
         assert_eq!(
             r.log,
             [
                 (Trace::Other(EE_UNITS_CU_T_MOVE_TO_LOCATION), 1, 0, 1, 0, [7.0, 8.0, 0.0]),
-                (Trace::Other(EE_UNITS_CU_T_PM_SET_LOCATION), 1, 0x70, 0, 0, [0.0; 3])
+                (Trace::TPmSetLocation, 1, std::ptr::from_ref(&matrix) as usize as u64, 0, 0, [0.0; 3])
             ]
         );
         let mut r = Rec::default();
@@ -359,9 +352,13 @@ mod tests {
             ]
         );
         assert!(r.log.iter().all(|e| e.1 == heap));
-        let mut r = Rec::default();
-        let pool = create_init(&mut r, false, 0x90);
-        assert_eq!(r.log[0], (Trace::Other(EE_UNITS_CU_T_INIT), pool, 0x90, 0, 0, [0.0; 3]));
+        let mut observed = None;
+        let args = (0x90, 0x91, 0x92, 3);
+        let pool = create_init(false, args, |unit, params| {
+            assert!(crate::units::rec::unit_id(unit).is_some());
+            observed = Some((unit, params));
+        });
+        assert_eq!(observed, Some((pool, args)));
         crate::units::rec::with_units_mut(|arena| {
             for (handle, pooled) in [(heap, false), (pool, true)] {
                 let entry = arena.remove_by_handle(handle).unwrap();
