@@ -193,16 +193,19 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let f = fixture();
     let world = Some(WorldView::fixture(&f.world));
     let (player, tree, soldier) = (f.player_addr as i64, f.tree_addr as i64, f.soldier_addr as i64);
-    let ev = |op, a0, a1| event_from(world, (op, &[a0, a1, 0, 0]));
     let round = |op, a| round_from(world, (op, a));
-    assert_eq!(ev(EE_SCENARIO_EV_PLAYER, 1, 0), Some(player));
-    assert_eq!(ev(EE_SCENARIO_EV_PLAYER_ID, player, 0), Some(1));
-    assert_eq!(ev(EE_SCENARIO_EV_FIRST_UNIT, player, 0), Some(tree));
-    assert_eq!(ev(EE_SCENARIO_EV_NEXT_UNIT, tree, 0), Some(soldier));
-    assert_eq!(ev(EE_SCENARIO_EV_UNIT_TYPE, soldier, 0), Some(0x2e7));
-    assert_eq!(ev(EE_SCENARIO_EV_UNIT_COMPLEX, tree, 0), Some(0));
-    assert_eq!(ev(EE_SCENARIO_EV_COMPLEX_AS_UNIT, soldier, 0), Some(soldier));
-    assert_eq!(ev(EE_SCENARIO_EV_SOUND, 3, 0), None);
+    let owner = WorldView::fixture(&f.world).player(1).unwrap();
+    assert_eq!(owner.handle() as i64, player);
+    assert_eq!(owner.id(), 1);
+    assert_eq!(owner.first_unit().unwrap().handle() as i64, tree);
+    read_world(|w| {
+        let first = crate::scenario::event::EventUnit::read(w, tree);
+        assert_eq!(first.next, soldier);
+        assert_eq!(first.complex, 0);
+        let second = crate::scenario::event::EventUnit::read(w, soldier);
+        assert_eq!(second.view.unit_type, 0x2e7);
+        assert_eq!(second.complex, soldier);
+    });
     assert_eq!(round(EE_SCENARIO_ROUND_NUM_PLAYERS, 0), Some(2));
     assert_eq!(
         (round(EE_SCENARIO_ROUND_PLAYER_EXISTS, 1), round(EE_SCENARIO_ROUND_PLAYER_EXISTS, 0)),

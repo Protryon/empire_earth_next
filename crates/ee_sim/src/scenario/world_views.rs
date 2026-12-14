@@ -19,7 +19,6 @@ use std::ffi::c_void;
 use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
 use crate::scenario::cinematic::*;
 use crate::scenario::effect::*;
-use crate::scenario::event::*;
 use crate::scenario::fields::{EeScenarioEffectFields, EeScenarioObjectFields};
 
 use crate::scenario::manager_compose::EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD;
@@ -988,75 +987,6 @@ fn read_from(
 /// `gWorld.mInCinematic` (false before the world is registered).
 pub fn in_cinematic() -> bool {
     with_read(|t| WorldView::global(t).is_some_and(|w| w.in_cinematic()))
-}
-
-/// The answer to the events' statement `op` (`EE_SCENARIO_EV_*`, event.rs; pointers as integers) that reads the
-/// world (EEEvent.cpp's cases), or None for the C++ host's.
-pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
-    event_from(None, (op, a))
-}
-
-fn event_from(view: Option<WorldView<'_>>, (op, a): (u32, &[i64; 4])) -> Option<i64> {
-    with_read(|t| {
-        let w = match view {
-            Some(w) => w,
-            None => WorldView::global(t)?,
-        };
-        let by = |handle: i64| UnitView::of(t, handle as u64);
-        let player_of = |handle: i64| PlayerView::of(t, handle as u64);
-        let stats_of = |handle: i64| StatsView::of(t, handle as u64);
-        let class_of = |handle: i64| ClassView::of(t, handle as u64);
-        let node_of = |handle: i64| NodeView::of(t, handle as u64);
-        let h = |v: Option<u64>| v.unwrap_or(0) as i64;
-        let complex = |handle: i64| by(handle).filter(|u| u.is_complex());
-        Some(match op {
-            EE_SCENARIO_EV_LOADING => w.loading_saved_game() as i64,
-            EE_SCENARIO_EV_PLAYER => h(if a[0] < 0 { None } else { w.player(a[0] as usize) }.map(|p| p.handle())),
-            EE_SCENARIO_EV_CURRENT_PLAYER => h(w.current_player().map(|p| p.handle())),
-            EE_SCENARIO_EV_PLAYER_ID => player_of(a[0]).map_or(0, |p| p.id() as i64),
-            EE_SCENARIO_EV_PLAYER_FIELDS => h(player_of(a[0]).map(|p| p.fields().ptr() as u64)),
-            EE_SCENARIO_EV_CLASS => {
-                h(if a[0] < 0 { None } else { ClassView::by_index(t, a[0] as usize) }.map(|k| k.handle()))
-            }
-            EE_SCENARIO_EV_CLASS_FIELDS => h(class_of(a[0]).map(|k| k.fields().ptr() as u64)),
-            EE_SCENARIO_EV_CLASS_COUNT => ClassView::count(t) as i64,
-            EE_SCENARIO_EV_UPGRADE_FIELDS => h(stats_of(a[0]).map(|s| s.fields().ptr() as u64)),
-            EE_SCENARIO_EV_UPGRADE_CLASS => h(stats_of(a[0]).map(|s| s.class_handle())),
-            EE_SCENARIO_EV_FIRST_UNIT => h(player_of(a[0]).and_then(|p| p.first_unit()).map(|u| u.handle())),
-            EE_SCENARIO_EV_NEXT_UNIT => h(by(a[0]).and_then(|u| u.next()).map(|u| u.handle())),
-            EE_SCENARIO_EV_PENDING_COUNT => player_of(a[0]).map_or(0, |p| p.pending_units_len() as i64),
-            EE_SCENARIO_EV_PENDING_UNIT => h(player_of(a[0]).map(|p| p.pending_unit_handle(a[1] as u32 as usize))),
-            EE_SCENARIO_EV_UNIT_TYPE => by(a[0]).and_then(|u| u.class()).map_or(0, |k| k.unit_type() as i64),
-            EE_SCENARIO_EV_UNIT_HIT_POINTS => by(a[0]).map_or(0, |u| u.hit_points()),
-            EE_SCENARIO_EV_UNIT_COMPLEX | EE_SCENARIO_EV_GET_COMPLEX => h(by(a[0]).map(|u| u.complex_unit_handle())),
-            EE_SCENARIO_EV_COMPLEX_FLIGHT => complex(a[0]).map_or(0, |c| c.complex_fields().mFlightTime as i64),
-            EE_SCENARIO_EV_COMPLEX_BUILT => complex(a[0]).is_some_and(|c| c.is_built()) as i64,
-            EE_SCENARIO_EV_UNIT_ON_TILE => by(a[0]).is_some_and(|u| u.has_tile_node()) as i64,
-            EE_SCENARIO_EV_COMPLEX_CARRIED => complex(a[0]).is_some_and(|c| c.previous_part_handle() != 0) as i64,
-            EE_SCENARIO_EV_UNIT_ID => by(a[0]).map_or(0, |u| u.id() as i64),
-            EE_SCENARIO_EV_COMPLEX_CLASS | EE_SCENARIO_EV_UNIT_CLASS => {
-                h(by(a[0]).and_then(|u| u.class()).map(|k| k.handle()))
-            }
-            EE_SCENARIO_EV_COMPLEX_CLASS_TYPE => by(a[0]).and_then(|u| u.class()).map_or(0, |k| k.unit_type() as i64),
-            EE_SCENARIO_EV_COMPLEX_AS_UNIT => a[0],
-            EE_SCENARIO_EV_TREE_NODE => h(player_of(a[0]).and_then(|p| p.tech_tree()?.node(a[1])).map(|n| n.handle())),
-            EE_SCENARIO_EV_NODE_UNIT_CLASS => node_of(a[0]).and_then(|n| n.data()).map_or(0, |d| d.mUnitClass as i64),
-            EE_SCENARIO_EV_NODE_KIND => node_of(a[0]).and_then(|n| n.data()).map_or(0, |d| d.mKind as i64),
-            EE_SCENARIO_EV_NODE_DELAY => node_of(a[0])?.update(|f| {
-                let delay = f.mResearchDelay;
-                f.mResearchDelay = delay.wrapping_add(1);
-                delay
-            }) as i64,
-            EE_SCENARIO_EV_TREE_SET_MEDIA => {
-                let v = a[1] as i32;
-                player_of(a[0])?.tech_tree()?.update(|f| {
-                    f.mMediaID = v;
-                    v
-                }) as i64
-            }
-            _ => return None,
-        })
-    })
 }
 
 /// The answer to the scenario capture's read `op` (`EE_SCENARIO_CAP_*`, sm_capture.rs; `p` an object's address)
