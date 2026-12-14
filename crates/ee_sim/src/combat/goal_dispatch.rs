@@ -13,10 +13,7 @@ use crate::units::rust_goal::GoalOp;
 /// `kGoalAttackUnit`, `kGoalAttackGround`.
 pub const GOAL_ATTACK_UNIT: u8 = 2;
 pub const GOAL_ATTACK_GROUND: u8 = 3;
-// ee/EECombatGoals.h's kinds and CBGO functions
-const COMBAT_GOAL_ATTACK_UNIT: i64 = crate::combat::goals::EE_COMBAT_GOAL_ATTACK_UNIT as i64;
-const COMBAT_GOAL_ATTACK_GROUND: i64 = crate::combat::goals::EE_COMBAT_GOAL_ATTACK_GROUND as i64;
-const COMBAT_GOAL_HEAL: i64 = crate::combat::goals::EE_COMBAT_GOAL_HEAL as i64;
+use crate::combat::goals::CombatGoal;
 const GO_DESTINATION: i64 = 1;
 const GO_SUITS: i64 = 2;
 
@@ -238,12 +235,10 @@ fn heal_body<H: GoalHost>(
         }
         GoalAction::StartAction => ACTION_TURN_TO_FACE_HEALEE,
         GoalAction::Step => {
-            h.op(GoalOp::Step, a, &mut args(&[COMBAT_GOAL_HEAL, target as i64, goal as i64]));
+            h.step(CombatGoal::Heal, a, goal, target);
             0
         }
-        GoalAction::Evaluate => {
-            h.op(GoalOp::Evaluate, a, &mut args(&[COMBAT_GOAL_HEAL, b as i64, target as i64, goal as i64]))
-        }
+        GoalAction::Evaluate => i64::from(h.evaluate(CombatGoal::Heal, a, b as u32, target, goal)),
         GoalAction::Load => i64::from(heal::load(h, goal)),
         GoalAction::Save => i64::from(heal::save(h, goal)),
         GoalAction::Repair => i64::from(heal::repair(h, goal)),
@@ -288,7 +283,7 @@ pub fn body<H: GoalHost>(
         return heal_body(op, goal, a, b, ints, point, h, text);
     }
     let ground = kind == GOAL_ATTACK_GROUND;
-    let combat_kind = if ground { COMBAT_GOAL_ATTACK_GROUND } else { COMBAT_GOAL_ATTACK_UNIT };
+    let combat_kind = if ground { CombatGoal::AttackGround } else { CombatGoal::AttackUnit };
     match op {
         GoalAction::NewGround => {
             ground_create(goal, *point);
@@ -380,12 +375,12 @@ pub fn body<H: GoalHost>(
         }
         GoalAction::Step => {
             let target = if ground { 0 } else { attack_of(goal).target };
-            h.op(GoalOp::Step, a, &mut args(&[combat_kind, target as i64, goal as i64]));
+            h.step(combat_kind, a, goal, target);
             0
         }
         GoalAction::Evaluate => {
             let target = if ground { 0 } else { attack_of(goal).target };
-            h.op(GoalOp::Evaluate, a, &mut args(&[combat_kind, b as i64, target as i64, goal as i64]))
+            i64::from(h.evaluate(combat_kind, a, b as u32, target, goal))
         }
         GoalAction::Load => {
             if ground {

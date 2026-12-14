@@ -7,7 +7,7 @@
 //! ([`refresh`]): the plain members from the Rust records the unit classes derive from (round 26), the pointer
 //! members' derived values from the members at their places in the object (round 27; the world's layout,
 //! [`crate::world::game_hooks`], since the world views' lane); only
-//! the location and the on-map flag are still reported (`set`); the stats object (`mStats`) is read in place too
+//! the location and the on-map flag are still reported by set_location and set_on_map; the stats object (`mStats`) is read in place too
 //! (round 28).
 //!
 //! Determinism: the game only looks records up by id. The map is a `BTreeMap` (no hash order); the walks
@@ -16,93 +16,6 @@
 
 use std::collections::BTreeMap;
 
-/// The record's fields that a holder reports (`EEUnitStoreFieldID` in ee/EEUnitStore.h: the same values).
-pub const EE_UNIT_FIELD_TILE_X: u32 = 1;
-pub const EE_UNIT_FIELD_TILE_Y: u32 = 2;
-pub const EE_UNIT_FIELD_VALID: u32 = 3;
-pub const EE_UNIT_FIELD_HIT_POINTS: u32 = 4;
-/// `EEUnit::mUnitClass`: the value is the class's category, `EE_UNIT_FIELD_UNIT_TYPE` its type (both -1: none)
-pub const EE_UNIT_FIELD_CATEGORY: u32 = 5;
-pub const EE_UNIT_FIELD_UNIT_TYPE: u32 = 6;
-/// `EEUnit::mComplexUnit`: `EE_UNIT_COMPLEX_*`
-pub const EE_UNIT_FIELD_COMPLEX: u32 = 7;
-pub const EE_UNIT_FIELD_BUILT: u32 = 8;
-/// `EEComplexUnit::mGoalState`: the goal's `mKind`, -1 for none
-pub const EE_UNIT_FIELD_GOAL_KIND: u32 = 9;
-/// `EEUnit::mUnitClass` too: the class's `mDomains` (`kMovement*` bits) and whether it is a land building
-/// (`EEUnitClass::IsLandBuilding`), both fixed by the class's constructor (0: no class)
-pub const EE_UNIT_FIELD_DOMAINS: u32 = 10;
-pub const EE_UNIT_FIELD_LAND_BUILDING: u32 = 11;
-/// `EEComplexUnit::mIsCommandable`
-pub const EE_UNIT_FIELD_COMMANDABLE: u32 = 12;
-/// `EEComplexUnit::mFormationSlot` (the unit's place in its group's formation)
-pub const EE_UNIT_FIELD_FORMATION_SLOT: u32 = 13;
-/// `EEUnit::mUnitClass` too: the class's `mCanAttackGround`, fixed by its constructor (0: no class)
-pub const EE_UNIT_FIELD_CAN_ATTACK_GROUND: u32 = 14;
-/// `EEUnit::mResourceAmount` (what a resource has left)
-pub const EE_UNIT_FIELD_RESOURCE_AMOUNT: u32 = 15;
-/// on the map: linked into the world's unit chain (`gWorld.mUnits`, x-sorted, through `mTileNode`), reported by
-/// `RTSUnit::Link` and `Unlink`; the domain of the out-of-sync checksum's unit walk
-pub const EE_UNIT_FIELD_ON_MAP: u32 = 16;
-/// `EEComplexUnit::mPhysicalModel.GetLocation()`'s x, y and z, as their float bits (`EEUnitStoreModel`'s setters)
-pub const EE_UNIT_FIELD_LOCATION_X: u32 = 17;
-pub const EE_UNIT_FIELD_LOCATION_Y: u32 = 18;
-pub const EE_UNIT_FIELD_LOCATION_Z: u32 = 19;
-/// `EEComplexUnit::mHeight` (float bits)
-pub const EE_UNIT_FIELD_HEIGHT: u32 = 20;
-/// `EEComplexUnit::mTimesUpdated`
-pub const EE_UNIT_FIELD_TIMES_UPDATED: u32 = 21;
-/// `EEComplexUnit::mActiveGroup != NULL`
-pub const EE_UNIT_FIELD_ACTIVE_GROUP: u32 = 22;
-/// `EEComplexUnit::mCommand`'s `mType` (0: none; an action's type is fixed by its constructor)
-pub const EE_UNIT_FIELD_COMMAND: u32 = 23;
-/// `EEComplexUnit::mReloadTimer`
-pub const EE_UNIT_FIELD_RELOAD_TIMER: u32 = 24;
-/// `EEComplexUnit::mTargetSearchTimer`
-pub const EE_UNIT_FIELD_TARGET_SEARCH_TIMER: u32 = 25;
-/// `EEComplexUnit::mHealSearchTimer` (float bits)
-pub const EE_UNIT_FIELD_HEAL_SEARCH_TIMER: u32 = 26;
-/// `EEComplexUnit::mNextTriggerTime` (an `unsigned long`)
-pub const EE_UNIT_FIELD_NEXT_TRIGGER_TIME: u32 = 27;
-/// `EEComplexUnit::mRottingAwayTime`
-pub const EE_UNIT_FIELD_ROTTING_AWAY_TIME: u32 = 28;
-/// `EEComplexUnit::mPower`
-pub const EE_UNIT_FIELD_POWER: u32 = 29;
-/// `EEComplexUnit::mPowerRegenTimer`
-pub const EE_UNIT_FIELD_POWER_REGEN_TIMER: u32 = 30;
-/// `EEComplexUnit::mCamouflageTimer` (an `unsigned long`)
-pub const EE_UNIT_FIELD_CAMOUFLAGE_TIMER: u32 = 31;
-/// `EEComplexUnit::mVelocity` (float bits)
-pub const EE_UNIT_FIELD_VELOCITY: u32 = 32;
-/// `EEComplexUnit::mPushVelocityX` (float bits)
-pub const EE_UNIT_FIELD_PUSH_VELOCITY_X: u32 = 33;
-/// `EEComplexUnit::mPushVelocityY` (float bits)
-pub const EE_UNIT_FIELD_PUSH_VELOCITY_Y: u32 = 34;
-/// `EEComplexUnit::mRoll` (float bits)
-pub const EE_UNIT_FIELD_ROLL: u32 = 35;
-/// the combat lane's fields (its trigger record's fill, `EECombatFillCondition`; RUST_PLAN's combat row, store fields
-/// (1) and (8)): `EEComplexUnit::mFlightTime`, `mCloaked` (the cloak's timer, an `unsigned long`), `mIsCloakable`,
-/// `mIsCloaked`, `mHerd != NULL`, `mContainer != NULL`
-pub const EE_UNIT_FIELD_FLIGHT_TIME: u32 = 36;
-pub const EE_UNIT_FIELD_CLOAK_TIMER: u32 = 37;
-pub const EE_UNIT_FIELD_CLOAKABLE: u32 = 38;
-pub const EE_UNIT_FIELD_CLOAKED: u32 = 39;
-pub const EE_UNIT_FIELD_HERD: u32 = 40;
-pub const EE_UNIT_FIELD_CONTAINER: u32 = 41;
-/// `EEUnit::mUnitClass` too (reported with it, fixed once the db's classes are made): the class's `mFamily`,
-/// `mCloakRadius`, `IsCrusader()`, `mIsParatrooperBomber`, `GetHealThreshold()` (float bits)
-pub const EE_UNIT_FIELD_FAMILY: u32 = 42;
-pub const EE_UNIT_FIELD_CLOAK_RADIUS: u32 = 43;
-pub const EE_UNIT_FIELD_CRUSADER: u32 = 44;
-pub const EE_UNIT_FIELD_PARATROOPER_BOMBER: u32 = 45;
-pub const EE_UNIT_FIELD_HEAL_THRESHOLD: u32 = 46;
-/// `EEUnit::mUnitClass` too: the class's flags the combat reads test (`EE_UNIT_CLASS_*`: the combat lane's
-/// `EE_COMBAT_CLASS_*` bits), fixed once the db's classes are made
-pub const EE_UNIT_FIELD_CLASS_FLAGS: u32 = 47;
-/// the fourteenth round's: `mStats` (the `EEUnitClassUpgrade*`'s address: stats.rs; read in place from round 28)
-pub const EE_UNIT_FIELD_STATS: u32 = 48;
-/// the fifteenth round's: the active goal's id (`mGoalState->mID`; 0: no goal), beside its kind
-pub const EE_UNIT_FIELD_GOAL_ID: u32 = 49;
 /// The class flags: `mIsWall`, `mIsProjectile`, `mIsParatrooperBomber`, `mIsMelee`.
 pub const EE_UNIT_CLASS_WALL: u8 = 1;
 pub const EE_UNIT_CLASS_PROJECTILE: u8 = 2;
@@ -157,7 +70,7 @@ pub struct EeUnitRecord {
     pub formation_slot: i64,
     /// `EEUnit::mResourceAmount`
     pub resource_amount: i64,
-    /// in the world's unit chain (`EE_UNIT_FIELD_ON_MAP`)
+    /// in the world's unit chain
     pub on_map: u8,
     /// `EEComplexUnit::mActiveGroup != NULL`
     pub active_group: u8,
@@ -413,63 +326,6 @@ fn fresh_with_ctx(
 }
 
 impl EeUnitRecord {
-    /// Writes one reported field. False for a field this record does not know.
-    pub fn set(&mut self, field: u32, value: i64) -> bool {
-        match field {
-            EE_UNIT_FIELD_TILE_X => self.tile_x = value,
-            EE_UNIT_FIELD_TILE_Y => self.tile_y = value,
-            EE_UNIT_FIELD_VALID => self.valid = value as u8,
-            EE_UNIT_FIELD_HIT_POINTS => self.hit_points = value,
-            EE_UNIT_FIELD_CATEGORY => self.category = value,
-            EE_UNIT_FIELD_UNIT_TYPE => self.unit_type = value,
-            EE_UNIT_FIELD_COMPLEX => self.complex = value as u8,
-            EE_UNIT_FIELD_BUILT => self.built = value as u8,
-            EE_UNIT_FIELD_GOAL_KIND => self.goal_kind = value as i32,
-            EE_UNIT_FIELD_DOMAINS => self.domains = value as u8,
-            EE_UNIT_FIELD_LAND_BUILDING => self.land_building = value as u8,
-            EE_UNIT_FIELD_COMMANDABLE => self.commandable = value as u8,
-            EE_UNIT_FIELD_FORMATION_SLOT => self.formation_slot = value,
-            EE_UNIT_FIELD_CAN_ATTACK_GROUND => self.can_attack_ground = value as u8,
-            EE_UNIT_FIELD_RESOURCE_AMOUNT => self.resource_amount = value,
-            EE_UNIT_FIELD_ON_MAP => self.on_map = value as u8,
-            EE_UNIT_FIELD_LOCATION_X => self.location[0] = value as u32,
-            EE_UNIT_FIELD_LOCATION_Y => self.location[1] = value as u32,
-            EE_UNIT_FIELD_LOCATION_Z => self.location[2] = value as u32,
-            EE_UNIT_FIELD_HEIGHT => self.height = value as u32,
-            EE_UNIT_FIELD_TIMES_UPDATED => self.times_updated = value,
-            EE_UNIT_FIELD_ACTIVE_GROUP => self.active_group = value as u8,
-            EE_UNIT_FIELD_COMMAND => self.command = value,
-            EE_UNIT_FIELD_RELOAD_TIMER => self.reload_timer = value,
-            EE_UNIT_FIELD_TARGET_SEARCH_TIMER => self.target_search_timer = value,
-            EE_UNIT_FIELD_HEAL_SEARCH_TIMER => self.heal_search_timer = value as u32,
-            EE_UNIT_FIELD_NEXT_TRIGGER_TIME => self.next_trigger_time = value,
-            EE_UNIT_FIELD_ROTTING_AWAY_TIME => self.rotting_away_time = value,
-            EE_UNIT_FIELD_POWER => self.power = value,
-            EE_UNIT_FIELD_POWER_REGEN_TIMER => self.power_regen_timer = value,
-            EE_UNIT_FIELD_CAMOUFLAGE_TIMER => self.camouflage_timer = value,
-            EE_UNIT_FIELD_VELOCITY => self.velocity = value as u32,
-            EE_UNIT_FIELD_PUSH_VELOCITY_X => self.push_velocity_x = value as u32,
-            EE_UNIT_FIELD_PUSH_VELOCITY_Y => self.push_velocity_y = value as u32,
-            EE_UNIT_FIELD_ROLL => self.roll = value as u32,
-            EE_UNIT_FIELD_FLIGHT_TIME => self.flight_time = value,
-            EE_UNIT_FIELD_CLOAK_TIMER => self.cloak_timer = value,
-            EE_UNIT_FIELD_CLOAKABLE => self.cloakable = value as u8,
-            EE_UNIT_FIELD_CLOAKED => self.cloaked = value as u8,
-            EE_UNIT_FIELD_HERD => self.herd = value as u8,
-            EE_UNIT_FIELD_CONTAINER => self.container = value as u8,
-            EE_UNIT_FIELD_FAMILY => self.family = value,
-            EE_UNIT_FIELD_CLOAK_RADIUS => self.cloak_radius = value,
-            EE_UNIT_FIELD_CRUSADER => self.crusader = value as u8,
-            EE_UNIT_FIELD_PARATROOPER_BOMBER => self.paratrooper_bomber = value as u8,
-            EE_UNIT_FIELD_HEAL_THRESHOLD => self.heal_threshold = value as u32,
-            EE_UNIT_FIELD_CLASS_FLAGS => self.class_flags = value as u8,
-            EE_UNIT_FIELD_STATS => self.stats = value as u64,
-            EE_UNIT_FIELD_GOAL_ID => self.goal_id = value as u32,
-            _ => return false,
-        }
-        true
-    }
-
     /// This record's part of the checksum's flag 2 (`Store::checksum_flag2`).
     pub fn flag2(&self) -> i64 {
         let bits = |b: u32| i64::from(b as i32);
@@ -482,7 +338,8 @@ impl EeUnitRecord {
             .wrapping_add(bits(self.height))
     }
 
-    /// The first field (by `EE_UNIT_FIELD_*`, 0 for the key fields) where two records differ.
+    /// Desync reports use zero for a key mismatch and one-based field numbers
+    /// in the original EEUnitStoreFieldID order for the rest.
     pub fn first_difference(&self, other: &EeUnitRecord) -> Option<u32> {
         if self.id != other.id
             || self.owner != other.owner
@@ -495,58 +352,58 @@ impl EeUnitRecord {
         {
             return Some(0);
         }
-        let pairs = [
-            (EE_UNIT_FIELD_TILE_X, self.tile_x == other.tile_x),
-            (EE_UNIT_FIELD_TILE_Y, self.tile_y == other.tile_y),
-            (EE_UNIT_FIELD_VALID, self.valid == other.valid),
-            (EE_UNIT_FIELD_HIT_POINTS, self.hit_points == other.hit_points),
-            (EE_UNIT_FIELD_CATEGORY, self.category == other.category),
-            (EE_UNIT_FIELD_UNIT_TYPE, self.unit_type == other.unit_type),
-            (EE_UNIT_FIELD_COMPLEX, self.complex == other.complex),
-            (EE_UNIT_FIELD_BUILT, self.built == other.built),
-            (EE_UNIT_FIELD_GOAL_KIND, self.goal_kind == other.goal_kind),
-            (EE_UNIT_FIELD_DOMAINS, self.domains == other.domains),
-            (EE_UNIT_FIELD_LAND_BUILDING, self.land_building == other.land_building),
-            (EE_UNIT_FIELD_COMMANDABLE, self.commandable == other.commandable),
-            (EE_UNIT_FIELD_FORMATION_SLOT, self.formation_slot == other.formation_slot),
-            (EE_UNIT_FIELD_CAN_ATTACK_GROUND, self.can_attack_ground == other.can_attack_ground),
-            (EE_UNIT_FIELD_RESOURCE_AMOUNT, self.resource_amount == other.resource_amount),
-            (EE_UNIT_FIELD_ON_MAP, self.on_map == other.on_map),
-            (EE_UNIT_FIELD_LOCATION_X, self.location[0] == other.location[0]),
-            (EE_UNIT_FIELD_LOCATION_Y, self.location[1] == other.location[1]),
-            (EE_UNIT_FIELD_LOCATION_Z, self.location[2] == other.location[2]),
-            (EE_UNIT_FIELD_HEIGHT, self.height == other.height),
-            (EE_UNIT_FIELD_TIMES_UPDATED, self.times_updated == other.times_updated),
-            (EE_UNIT_FIELD_ACTIVE_GROUP, self.active_group == other.active_group),
-            (EE_UNIT_FIELD_COMMAND, self.command == other.command),
-            (EE_UNIT_FIELD_RELOAD_TIMER, self.reload_timer == other.reload_timer),
-            (EE_UNIT_FIELD_TARGET_SEARCH_TIMER, self.target_search_timer == other.target_search_timer),
-            (EE_UNIT_FIELD_HEAL_SEARCH_TIMER, self.heal_search_timer == other.heal_search_timer),
-            (EE_UNIT_FIELD_NEXT_TRIGGER_TIME, self.next_trigger_time == other.next_trigger_time),
-            (EE_UNIT_FIELD_ROTTING_AWAY_TIME, self.rotting_away_time == other.rotting_away_time),
-            (EE_UNIT_FIELD_POWER, self.power == other.power),
-            (EE_UNIT_FIELD_POWER_REGEN_TIMER, self.power_regen_timer == other.power_regen_timer),
-            (EE_UNIT_FIELD_CAMOUFLAGE_TIMER, self.camouflage_timer == other.camouflage_timer),
-            (EE_UNIT_FIELD_VELOCITY, self.velocity == other.velocity),
-            (EE_UNIT_FIELD_PUSH_VELOCITY_X, self.push_velocity_x == other.push_velocity_x),
-            (EE_UNIT_FIELD_PUSH_VELOCITY_Y, self.push_velocity_y == other.push_velocity_y),
-            (EE_UNIT_FIELD_ROLL, self.roll == other.roll),
-            (EE_UNIT_FIELD_FLIGHT_TIME, self.flight_time == other.flight_time),
-            (EE_UNIT_FIELD_CLOAK_TIMER, self.cloak_timer == other.cloak_timer),
-            (EE_UNIT_FIELD_CLOAKABLE, self.cloakable == other.cloakable),
-            (EE_UNIT_FIELD_CLOAKED, self.cloaked == other.cloaked),
-            (EE_UNIT_FIELD_HERD, self.herd == other.herd),
-            (EE_UNIT_FIELD_CONTAINER, self.container == other.container),
-            (EE_UNIT_FIELD_FAMILY, self.family == other.family),
-            (EE_UNIT_FIELD_CLOAK_RADIUS, self.cloak_radius == other.cloak_radius),
-            (EE_UNIT_FIELD_CRUSADER, self.crusader == other.crusader),
-            (EE_UNIT_FIELD_PARATROOPER_BOMBER, self.paratrooper_bomber == other.paratrooper_bomber),
-            (EE_UNIT_FIELD_HEAL_THRESHOLD, self.heal_threshold == other.heal_threshold),
-            (EE_UNIT_FIELD_CLASS_FLAGS, self.class_flags == other.class_flags),
-            (EE_UNIT_FIELD_STATS, self.stats == other.stats),
-            (EE_UNIT_FIELD_GOAL_ID, self.goal_id == other.goal_id),
+        let same = [
+            self.tile_x == other.tile_x,
+            self.tile_y == other.tile_y,
+            self.valid == other.valid,
+            self.hit_points == other.hit_points,
+            self.category == other.category,
+            self.unit_type == other.unit_type,
+            self.complex == other.complex,
+            self.built == other.built,
+            self.goal_kind == other.goal_kind,
+            self.domains == other.domains,
+            self.land_building == other.land_building,
+            self.commandable == other.commandable,
+            self.formation_slot == other.formation_slot,
+            self.can_attack_ground == other.can_attack_ground,
+            self.resource_amount == other.resource_amount,
+            self.on_map == other.on_map,
+            self.location[0] == other.location[0],
+            self.location[1] == other.location[1],
+            self.location[2] == other.location[2],
+            self.height == other.height,
+            self.times_updated == other.times_updated,
+            self.active_group == other.active_group,
+            self.command == other.command,
+            self.reload_timer == other.reload_timer,
+            self.target_search_timer == other.target_search_timer,
+            self.heal_search_timer == other.heal_search_timer,
+            self.next_trigger_time == other.next_trigger_time,
+            self.rotting_away_time == other.rotting_away_time,
+            self.power == other.power,
+            self.power_regen_timer == other.power_regen_timer,
+            self.camouflage_timer == other.camouflage_timer,
+            self.velocity == other.velocity,
+            self.push_velocity_x == other.push_velocity_x,
+            self.push_velocity_y == other.push_velocity_y,
+            self.roll == other.roll,
+            self.flight_time == other.flight_time,
+            self.cloak_timer == other.cloak_timer,
+            self.cloakable == other.cloakable,
+            self.cloaked == other.cloaked,
+            self.herd == other.herd,
+            self.container == other.container,
+            self.family == other.family,
+            self.cloak_radius == other.cloak_radius,
+            self.crusader == other.crusader,
+            self.paratrooper_bomber == other.paratrooper_bomber,
+            self.heal_threshold == other.heal_threshold,
+            self.class_flags == other.class_flags,
+            self.stats == other.stats,
+            self.goal_id == other.goal_id,
         ];
-        pairs.iter().find(|(_, same)| !same).map(|(f, _)| *f)
+        same.iter().position(|&equal| !equal).map(|index| index as u32 + 1)
     }
 }
 
@@ -779,9 +636,11 @@ impl Store {
         }
     }
 
-    /// A holder's write. Ignored when no record of that object is under the id (a pending unit, a removed one).
-    pub fn set(&mut self, id: u32, object: u64, field: u32, value: i64) -> bool {
-        self.record_mut(id, object).is_some_and(|r| r.set(field, value))
+    /// Reflect a tile-chain change only for the object that owns the record.
+    pub(crate) fn set_on_map(&mut self, id: u32, object: u64, linked: bool) -> bool {
+        let Some(record) = self.record_mut(id, object) else { return false };
+        record.on_map = u8::from(linked);
+        true
     }
 
     /// Mirror a physical-model translation in one lookup, preserving all three float bit patterns.
@@ -997,7 +856,7 @@ impl<'a> StoreCtx<'a> {
         let Some(u) = self.units.get_by_handle(object) else { return };
         if u.rts.mInUnitStore {
             let linked = crate::units::us_fill::tile_link(self.units, u).is_some_and(|link| link.prev != 0);
-            self.store.set(u.rts.mUnitID, object, EE_UNIT_FIELD_ON_MAP, i64::from(linked));
+            self.store.set_on_map(u.rts.mUnitID, object, linked);
         }
     }
 
@@ -1233,77 +1092,77 @@ mod tests {
     fn insert_set_remove() {
         let mut s = Store::new();
         s.insert(rec(0x0100_0001, 1));
-        assert!(s.set(0x0100_0001, 0x1000 + 0x0100_0001, EE_UNIT_FIELD_HIT_POINTS, -3));
-        assert_eq!(s.get(0x0100_0001).unwrap().hit_points, -3);
-        // another object under the same id: ignored
-        assert!(!s.set(0x0100_0001, 0x9999, EE_UNIT_FIELD_HIT_POINTS, 7));
-        assert_eq!(s.get(0x0100_0001).unwrap().hit_points, -3);
-        // an unknown id or field
-        assert!(!s.set(0x0100_0002, 0, EE_UNIT_FIELD_TILE_X, 1));
-        assert!(!s.set(0x0100_0001, 0x1000 + 0x0100_0001, 99, 1));
+        let object = 0x1000 + 0x0100_0001;
+        s.record_mut(0x0100_0001, object).unwrap().hit_points = -3;
+        assert!(s.set_on_map(0x0100_0001, object, false));
+        assert!(!s.set_on_map(0x0100_0001, 0x9999, true));
+        assert!(!s.set_on_map(0x0100_0002, 0, true));
+        let record = s.get(0x0100_0001).unwrap();
+        assert_eq!((record.hit_points, record.on_map), (-3, 0));
         assert!(!s.remove(0x0100_0001, 0x9999));
         assert!(s.remove(0x0100_0001, 0x1000 + 0x0100_0001));
         assert!(s.is_empty());
     }
 
     #[test]
-    fn every_field_round_trips() {
+    fn every_mismatch_keeps_its_report_number() {
         let mut r = rec(1, 0);
-        for (f, v) in [
-            (EE_UNIT_FIELD_TILE_X, -10000i64),
-            (EE_UNIT_FIELD_TILE_Y, 255),
-            (EE_UNIT_FIELD_VALID, 0),
-            (EE_UNIT_FIELD_HIT_POINTS, i64::from(i32::MIN)),
-            (EE_UNIT_FIELD_CATEGORY, -1),
-            (EE_UNIT_FIELD_UNIT_TYPE, 0xffff_ffff),
-            (EE_UNIT_FIELD_COMPLEX, EE_UNIT_COMPLEX_NONE as i64),
-            (EE_UNIT_FIELD_BUILT, 0),
-            (EE_UNIT_FIELD_GOAL_KIND, 15),
-            (EE_UNIT_FIELD_DOMAINS, 5),
-            (EE_UNIT_FIELD_LAND_BUILDING, 1),
-            (EE_UNIT_FIELD_COMMANDABLE, 0),
-            (EE_UNIT_FIELD_FORMATION_SLOT, 0xffff_ffff),
-            (EE_UNIT_FIELD_CAN_ATTACK_GROUND, 0),
-            (EE_UNIT_FIELD_RESOURCE_AMOUNT, 1500),
-            (EE_UNIT_FIELD_ON_MAP, 0),
-            (EE_UNIT_FIELD_LOCATION_X, i64::from(1.5f32.to_bits())),
-            (EE_UNIT_FIELD_LOCATION_Y, i64::from((-2.0f32).to_bits())),
-            (EE_UNIT_FIELD_LOCATION_Z, 3),
-            (EE_UNIT_FIELD_HEIGHT, 4),
-            (EE_UNIT_FIELD_TIMES_UPDATED, 0xffff_ffff),
-            (EE_UNIT_FIELD_ACTIVE_GROUP, 1),
-            (EE_UNIT_FIELD_COMMAND, 5000),
-            (EE_UNIT_FIELD_RELOAD_TIMER, 2500),
-            (EE_UNIT_FIELD_TARGET_SEARCH_TIMER, -1),
-            (EE_UNIT_FIELD_HEAL_SEARCH_TIMER, i64::from(0.5f32.to_bits())),
-            (EE_UNIT_FIELD_NEXT_TRIGGER_TIME, 0xffff_ffff),
-            (EE_UNIT_FIELD_ROTTING_AWAY_TIME, 9000),
-            (EE_UNIT_FIELD_POWER, 77),
-            (EE_UNIT_FIELD_POWER_REGEN_TIMER, 5000),
-            (EE_UNIT_FIELD_CAMOUFLAGE_TIMER, 0x8000_0100),
-            (EE_UNIT_FIELD_VELOCITY, i64::from(2.5f32.to_bits())),
-            (EE_UNIT_FIELD_PUSH_VELOCITY_X, i64::from((-0.25f32).to_bits())),
-            (EE_UNIT_FIELD_PUSH_VELOCITY_Y, i64::from(0.125f32.to_bits())),
-            (EE_UNIT_FIELD_ROLL, i64::from(0.3f32.to_bits())),
-            (EE_UNIT_FIELD_FLIGHT_TIME, 30000),
-            (EE_UNIT_FIELD_CLOAK_TIMER, 0xffff_ffff),
-            (EE_UNIT_FIELD_CLOAKABLE, 1),
-            (EE_UNIT_FIELD_CLOAKED, 1),
-            (EE_UNIT_FIELD_HERD, 1),
-            (EE_UNIT_FIELD_CONTAINER, 1),
-            (EE_UNIT_FIELD_FAMILY, 0x17),
-            (EE_UNIT_FIELD_CLOAK_RADIUS, 6),
-            (EE_UNIT_FIELD_CRUSADER, 1),
-            (EE_UNIT_FIELD_PARATROOPER_BOMBER, 1),
-            (EE_UNIT_FIELD_HEAL_THRESHOLD, i64::from(0.75f32.to_bits())),
-            (EE_UNIT_FIELD_CLASS_FLAGS, i64::from(EE_UNIT_CLASS_WALL | EE_UNIT_CLASS_MELEE)),
-            (EE_UNIT_FIELD_STATS, 0x7ff6_1234_5678),
-            (EE_UNIT_FIELD_GOAL_ID, 0x0001_2345),
-        ] {
-            let before = r;
-            assert!(r.set(f, v));
-            assert_eq!(before.first_difference(&r), Some(f), "field {f}");
+        macro_rules! check {
+            ($index:literal, $field:ident $([$axis:literal])?, $value:expr) => {{
+                let before = r;
+                r.$field $([$axis])? = $value;
+                assert_eq!(before.first_difference(&r), Some($index));
+            }};
         }
+        check!(1, tile_x, -10000i64);
+        check!(2, tile_y, 255);
+        check!(3, valid, 0);
+        check!(4, hit_points, i64::from(i32::MIN));
+        check!(5, category, -1);
+        check!(6, unit_type, 0xffff_ffff);
+        check!(7, complex, EE_UNIT_COMPLEX_NONE);
+        check!(8, built, 0);
+        check!(9, goal_kind, 15);
+        check!(10, domains, 5);
+        check!(11, land_building, 1);
+        check!(12, commandable, 0);
+        check!(13, formation_slot, 0xffff_ffff);
+        check!(14, can_attack_ground, 0);
+        check!(15, resource_amount, 1500);
+        check!(16, on_map, 0);
+        check!(17, location[0], 1.5f32.to_bits());
+        check!(18, location[1], (-2.0f32).to_bits());
+        check!(19, location[2], 3);
+        check!(20, height, 4);
+        check!(21, times_updated, 0xffff_ffff);
+        check!(22, active_group, 1);
+        check!(23, command, 5000);
+        check!(24, reload_timer, 2500);
+        check!(25, target_search_timer, -1);
+        check!(26, heal_search_timer, 0.5f32.to_bits());
+        check!(27, next_trigger_time, 0xffff_ffff);
+        check!(28, rotting_away_time, 9000);
+        check!(29, power, 77);
+        check!(30, power_regen_timer, 5000);
+        check!(31, camouflage_timer, 0x8000_0100);
+        check!(32, velocity, 2.5f32.to_bits());
+        check!(33, push_velocity_x, (-0.25f32).to_bits());
+        check!(34, push_velocity_y, 0.125f32.to_bits());
+        check!(35, roll, 0.3f32.to_bits());
+        check!(36, flight_time, 30000);
+        check!(37, cloak_timer, 0xffff_ffff);
+        check!(38, cloakable, 1);
+        check!(39, cloaked, 1);
+        check!(40, herd, 1);
+        check!(41, container, 1);
+        check!(42, family, 0x17);
+        check!(43, cloak_radius, 6);
+        check!(44, crusader, 1);
+        check!(45, paratrooper_bomber, 1);
+        check!(46, heal_threshold, 0.75f32.to_bits());
+        check!(47, class_flags, EE_UNIT_CLASS_WALL | EE_UNIT_CLASS_MELEE);
+        check!(48, stats, 0x7ff6_1234_5678);
+        check!(49, goal_id, 0x0001_2345);
         assert_eq!(r.tile_x, -10000);
         assert_eq!(r.unit_type, 0xffff_ffff);
         assert_eq!(r.goal_kind, 15);
@@ -1338,7 +1197,7 @@ mod tests {
         assert_eq!(s.check_on_map(&[(listed.id, listed.object)]), 1);
         assert_eq!(s.checksum_flag1(), before.wrapping_add(31));
         // off the map (an unlink's report): out of both
-        assert!(s.set(u32::MAX, 0x9000, EE_UNIT_FIELD_ON_MAP, 0));
+        assert!(s.set_on_map(u32::MAX, 0x9000, false));
         assert_eq!(s.checksum_flag1(), before);
         assert_eq!(s.check_on_map(&[(listed.id, listed.object)]), 0);
     }
@@ -1357,7 +1216,7 @@ mod tests {
         assert_eq!(s.check(&objects).mismatches, 0);
         assert_eq!(s.check_on_map(&[(u32::MAX, 0xa000), (u32::MAX, 0xb000), (u32::MAX, 0xc000), (7, 0x1007)]), 0);
         // one moved: its record by object follows, the others stay
-        assert!(s.set(u32::MAX, 0xb000, EE_UNIT_FIELD_TILE_X, 44));
+        s.record_mut(u32::MAX, 0xb000).unwrap().tile_x = 44;
         let moved = EeUnitRecord { tile_x: 44, ..point(0xb000) };
         assert_eq!(s.check(&[point(0xa000), moved, point(0xc000), rec(7, 1)]).mismatches, 0);
         assert_eq!(s.check(&objects).mismatches, 1);
@@ -1377,10 +1236,10 @@ mod tests {
         assert_eq!(s.unlisted_len(), 2);
         assert_eq!(s.by_object(0x6000).map(|r| r.hit_points), Some(1));
         // a holder's write reaches the object's record, not the other shot's
-        assert!(s.set(u32::MAX, 0x6000, EE_UNIT_FIELD_HIT_POINTS, 0));
+        s.record_mut(u32::MAX, 0x6000).unwrap().hit_points = 0;
         assert_eq!(s.by_object(0x6000).map(|r| r.hit_points), Some(0));
         assert_eq!(s.by_object(0x5000).map(|r| r.hit_points), Some(1));
-        assert!(!s.set(u32::MAX, 0x7000, EE_UNIT_FIELD_HIT_POINTS, 0));
+        assert!(!s.set_on_map(u32::MAX, 0x7000, false));
         // the check: equal, then a stale field, a missing record and an unnamed one
         let mut out = EeUnitStoreCheck::default();
         let objects = [*s.by_object(0x5000).unwrap(), *s.by_object(0x6000).unwrap()];
@@ -1529,7 +1388,7 @@ mod tests {
         let mut changed = objects.clone();
         changed[2].built = 0;
         let c = s.check(&changed);
-        assert_eq!((c.mismatches, c.first_id, c.first_field), (1, 2, EE_UNIT_FIELD_BUILT));
+        assert_eq!((c.mismatches, c.first_id, c.first_field), (1, 2, 8));
         // an object without a record
         let mut more = objects.clone();
         more.push(rec(9, 1));

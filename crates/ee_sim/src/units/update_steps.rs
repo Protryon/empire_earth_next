@@ -174,7 +174,7 @@ impl UpdateSteps for LiveUpdate {
     fn saved_groups_reset(&mut self) {
         notes::update(56, 0, 0);
         let player = crate::units::rec::unit_player_handle(self.queries.unit);
-        crate::units::player_stats::player_record(player, 1, 7, 1);
+        crate::units::player_stats::series(player, 7).raise(1);
     }
 
     fn opacity_chain(&mut self, opacity: f32) {

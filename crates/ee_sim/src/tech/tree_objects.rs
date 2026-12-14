@@ -205,7 +205,7 @@ pub fn unload_media(node: TechNodeId, player: usize) {
 }
 
 /// The tree's walks' host (`&EETechHost`, registered via `game_hooks`).
-fn host() -> Option<crate::tech::nodes::EeTechHostFn> {
+fn host() -> Option<&'static dyn crate::tech::nodes::TechGame> {
     crate::world::game_hooks::tech_host()
 }
 
@@ -213,49 +213,21 @@ fn host() -> Option<crate::tech::nodes::EeTechHostFn> {
 pub fn walk_node(n: TechNodeId, op: crate::tech::nodes::EeTechNodeOp, a: i32, b: bool, unit: usize) -> i32 {
     let Some(f) = host() else { return 0 };
     let Some(tid) = with_node(n, |nf| nf.mTree) else { return 0 };
-    let t_raw = tid.to_raw() as usize;
-    crate::tech::nodes::ee_tech_walk_node(
-        crate::tech::nodes::TechCtx(t_raw),
-        f,
-        op,
-        tid,
-        n,
-        a,
-        b,
-        core::ptr::with_exposed_provenance_mut(unit),
-    )
+    crate::tech::nodes::ee_tech_walk_node(f, op, tid, n, a, b, unit)
 }
 
 /// `epoch->EpochWalk(op, a, b, unit)` over its tree (0 without the layout).
 pub fn walk_epoch(e: TechNodeId, op: crate::tech::nodes::EeTechEpochOp, a: i32, b: bool, unit: usize) -> i32 {
     let Some(f) = host() else { return 0 };
     let Some(tid) = with_node(e, |nf| nf.mTree) else { return 0 };
-    let t_raw = tid.to_raw() as usize;
-    crate::tech::nodes::ee_tech_walk_epoch(
-        crate::tech::nodes::TechCtx(t_raw),
-        f,
-        op,
-        tid,
-        e,
-        a,
-        b,
-        core::ptr::with_exposed_provenance_mut(unit),
-    )
+    crate::tech::nodes::ee_tech_walk_epoch(f, op, tid, e, a, b, unit)
 }
 
 /// `tree->Walk(op, a, b, unit)`.
 pub fn walk_tree(t: usize, op: crate::tech::nodes::EeTechTreeOp, a: i32, b: i32, unit: usize) -> i32 {
     let Some(f) = host() else { return 0 };
     let Some(tid) = TechTreeId::from_raw(t as u64) else { return 0 };
-    crate::tech::nodes::ee_tech_walk_tree(
-        crate::tech::nodes::TechCtx(t),
-        f,
-        op,
-        tid,
-        a,
-        b,
-        core::ptr::with_exposed_provenance_mut(unit),
-    )
+    crate::tech::nodes::ee_tech_walk_tree(f, op, tid, a, b, crate::units::rec::unit_id(unit as u64))
 }
 
 /// The virtual `GetIsObsolete`: an epoch's flag, a node's walk.

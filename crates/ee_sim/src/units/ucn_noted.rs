@@ -533,7 +533,7 @@ pub fn ee_units_ucn_gate_part(class: u64, gate: u64, index: i32) -> u64 {
 /// with the shot's target.
 pub fn ee_units_ucn_fire_shot(class: u64, unit: u64) {
     use crate::combat::cg_query as q;
-    q::cgq_world(crate::combat::world::EE_COMBAT_WORLD_FIRE_SHOT, unit, 0, class, None, None);
+    crate::combat::cg_context::with_stored_query(unit, class, |h| crate::combat::world::fire_shot(h, unit));
     let target = q::cgq_shot_target(unit);
     crate::combat::capture_units::ee_combat_capture_x_action(q::EE_COMBAT_XA_FIRE_SHOT, unit, target, 0);
 }
@@ -544,6 +544,6 @@ pub fn ee_units_ucn_attacked(class: u64, unit: u64) {
     use crate::combat::cg_query as q;
     let attacker = read(|t| unit_view(t, unit).map_or(0, |u| u.last_attacker_handle()));
     let before = if attacker != 0 { W.unit_id(attacker) } else { 0 };
-    q::cgq_world(crate::combat::world::EE_COMBAT_WORLD_ATTACKED, unit, 0, class, None, None);
+    crate::combat::cg_context::with_stored_query(unit, class, |h| crate::combat::world::attacked(h, unit));
     crate::combat::capture_units::ee_combat_capture_x_action(q::EE_COMBAT_XA_ATTACKED, unit, 0, before);
 }

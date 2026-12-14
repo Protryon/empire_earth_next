@@ -10,7 +10,16 @@ use crate::combat::walks::*;
 /// `EEFindNewTarget`'s calls that are not reads of the views (see `TargetHost`): the screen and the tests.
 pub trait TargetCallbacks {
     fn screen(&mut self, unit: EeCombatHandle) -> bool;
-    fn test(&mut self, test: u32, unit: EeCombatHandle) -> bool;
+    fn tech_kind_6(&mut self, unit: EeCombatHandle) -> bool;
+    fn not_enemy(&mut self, unit: EeCombatHandle) -> bool;
+    fn disabled(&mut self, unit: EeCombatHandle) -> bool;
+    fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
+    fn can_target_class(&mut self, unit: EeCombatHandle) -> bool;
+    fn foundation(&mut self, unit: EeCombatHandle) -> bool;
+    fn seen(&mut self, unit: EeCombatHandle) -> bool;
+    fn part_left_out(&mut self, unit: EeCombatHandle) -> bool;
+    fn can_attack_class(&mut self, unit: EeCombatHandle) -> bool;
+    fn ignored(&mut self, unit: EeCombatHandle) -> bool;
 }
 
 /// `EEFindNewTarget`'s world: the map's unit regions (`gWorld.mMap->mUnitRegions`, regions.rs, live for the walk)
@@ -57,11 +66,37 @@ impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, '_, C> {
     fn unit_id(&mut self, unit: EeCombatHandle) -> u32 {
         crate::combat::world_views::read_world(|w| store::unit_of_in(w, unit)).map_or(0, |r| r.id)
     }
-    fn test(&mut self, test: u32, unit: EeCombatHandle) -> bool {
-        if test == TARGET_TEST_NATURE {
-            // the owner is nature (read in place)
-            return with_unit(unit, |w, u| u.player_in(w).expect("an owner").id() == 0);
-        }
-        self.calls.test(test, unit)
+    fn tech_kind_6(&mut self, t: u64) -> bool {
+        self.calls.tech_kind_6(t)
+    }
+    fn not_enemy(&mut self, t: u64) -> bool {
+        self.calls.not_enemy(t)
+    }
+    fn disabled(&mut self, t: u64) -> bool {
+        self.calls.disabled(t)
+    }
+    fn nature(&mut self, t: u64) -> bool {
+        with_unit(t, |w, u| u.player_in(w).expect("an owner").id() == 0)
+    }
+    fn attacked_by(&mut self, t: u64) -> bool {
+        self.calls.attacked_by(t)
+    }
+    fn can_target_class(&mut self, t: u64) -> bool {
+        self.calls.can_target_class(t)
+    }
+    fn foundation(&mut self, t: u64) -> bool {
+        self.calls.foundation(t)
+    }
+    fn seen(&mut self, t: u64) -> bool {
+        self.calls.seen(t)
+    }
+    fn part_left_out(&mut self, t: u64) -> bool {
+        self.calls.part_left_out(t)
+    }
+    fn can_attack_class(&mut self, t: u64) -> bool {
+        self.calls.can_attack_class(t)
+    }
+    fn ignored(&mut self, t: u64) -> bool {
+        self.calls.ignored(t)
     }
 }

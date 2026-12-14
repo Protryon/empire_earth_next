@@ -1,11 +1,32 @@
 use super::*;
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Field {
+    ReadUlong,
+    ReadLong,
+    ReadFloat,
+    ReadBool,
+    WriteUlong,
+    WriteLong,
+    WriteFloat,
+    WriteBool,
+    Rectangle,
+    TargetLocation,
+    ShakeLocation,
+    EffectGeneration,
+    Class,
+    TargetId,
+    CasterId,
+    TileX,
+    TileY,
+    EffectHandle,
+}
 
 /// A file of 4-byte words with the C++ parts as tagged words; `fail_at` makes the n-th operation fail.
 #[derive(Default)]
 struct MockIo {
-    words: Vec<(u32, u32)>,
+    words: Vec<(Field, u32)>,
     at: usize,
-    ops: Vec<u32>,
+    ops: Vec<Field>,
     fail_at: Option<usize>,
     loading: bool,
     target_id: u32,
@@ -13,7 +34,7 @@ struct MockIo {
 }
 
 impl MockIo {
-    fn record(&mut self, op: u32) -> i32 {
+    fn record(&mut self, op: Field) -> i32 {
         self.ops.push(op);
         if self.fail_at == Some(self.ops.len() - 1) {
             9
@@ -25,84 +46,112 @@ impl MockIo {
 
 impl CalamityIo for MockIo {
     fn read_ulong(&mut self, out: &mut u32) -> i32 {
-        let r = self.record(EE_CALAMITY_IO_READ_ULONG);
+        let r = self.record(Field::ReadUlong);
         if r == 0 {
-            *out = self.next(EE_CALAMITY_IO_READ_ULONG);
+            *out = self.next();
         }
         r
     }
     fn read_long(&mut self, out: &mut i32) -> i32 {
-        let r = self.record(EE_CALAMITY_IO_READ_LONG);
+        let r = self.record(Field::ReadLong);
         if r == 0 {
-            *out = self.next(EE_CALAMITY_IO_READ_LONG) as i32;
+            *out = self.next() as i32;
         }
         r
     }
     fn read_f32(&mut self, out: &mut f32) -> i32 {
-        let r = self.record(EE_CALAMITY_IO_READ_FLOAT);
+        let r = self.record(Field::ReadFloat);
         if r == 0 {
-            *out = f32::from_bits(self.next(EE_CALAMITY_IO_READ_FLOAT));
+            *out = f32::from_bits(self.next());
         }
         r
     }
     fn read_bool(&mut self, out: &mut bool) -> i32 {
-        let r = self.record(EE_CALAMITY_IO_READ_BOOL);
+        let r = self.record(Field::ReadBool);
         if r == 0 {
-            *out = self.next(EE_CALAMITY_IO_READ_BOOL) != 0;
+            *out = self.next() != 0;
         }
         r
     }
     fn write_ulong(&mut self, value: u32) -> i32 {
-        let r = self.record(EE_CALAMITY_IO_WRITE_ULONG);
+        let r = self.record(Field::WriteUlong);
         if r == 0 {
-            self.words.push((EE_CALAMITY_IO_WRITE_ULONG, value));
+            self.words.push((Field::WriteUlong, value));
         }
         r
     }
     fn write_long(&mut self, value: i32) -> i32 {
-        let r = self.record(EE_CALAMITY_IO_WRITE_LONG);
+        let r = self.record(Field::WriteLong);
         if r == 0 {
-            self.words.push((EE_CALAMITY_IO_WRITE_LONG, value as u32));
+            self.words.push((Field::WriteLong, value as u32));
         }
         r
     }
     fn write_f32(&mut self, value: f32) -> i32 {
-        let r = self.record(EE_CALAMITY_IO_WRITE_FLOAT);
+        let r = self.record(Field::WriteFloat);
         if r == 0 {
-            self.words.push((EE_CALAMITY_IO_WRITE_FLOAT, value.to_bits()));
+            self.words.push((Field::WriteFloat, value.to_bits()));
         }
         r
     }
     fn write_bool(&mut self, value: bool) -> i32 {
-        let r = self.record(EE_CALAMITY_IO_WRITE_BOOL);
+        let r = self.record(Field::WriteBool);
         if r == 0 {
-            self.words.push((EE_CALAMITY_IO_WRITE_BOOL, value as u32));
+            self.words.push((Field::WriteBool, value as u32));
         }
         r
     }
-    fn part(&mut self, op: u32) -> i32 {
+}
+impl MockIo {
+    fn linked_field(&mut self, op: Field) -> i32 {
         let r = self.record(op);
         if r == 0 {
             if self.loading {
-                self.next(op);
+                self.next();
             } else {
                 self.words.push((op, 0));
             }
         }
         r
     }
+}
+impl CalamityFile for MockIo {
+    fn rectangle(&mut self) -> i32 {
+        self.linked_field(Field::Rectangle)
+    }
+    fn target_location(&mut self) -> i32 {
+        self.linked_field(Field::TargetLocation)
+    }
+    fn shake_location(&mut self) -> i32 {
+        self.linked_field(Field::ShakeLocation)
+    }
+    fn effect_generation(&mut self) -> i32 {
+        self.linked_field(Field::EffectGeneration)
+    }
+    fn class(&mut self) -> i32 {
+        self.linked_field(Field::Class)
+    }
+    fn tile_x(&mut self) -> i32 {
+        self.linked_field(Field::TileX)
+    }
+    fn tile_y(&mut self) -> i32 {
+        self.linked_field(Field::TileY)
+    }
+    fn effect_handle(&mut self) -> i32 {
+        self.linked_field(Field::EffectHandle)
+    }
     fn target_id(&mut self) -> u32 {
-        self.record(EE_CALAMITY_IO_TARGET_ID);
+        self.record(Field::TargetId);
         self.target_id
     }
     fn caster_id(&mut self) -> u32 {
-        self.record(EE_CALAMITY_IO_CASTER_ID);
+        self.record(Field::CasterId);
         self.caster_id
     }
 }
 
 impl MockIo {
-    fn next(&mut self, _op: u32) -> u32 {
+    fn next(&mut self) -> u32 {
         let w = self.words[self.at].1;
         self.at += 1;
         w
@@ -184,33 +233,33 @@ fn save_writes_the_original_order_and_load_reads_it_back() {
     assert_eq!(
         io.ops,
         [
-            EE_CALAMITY_IO_RECTANGLE,
-            EE_CALAMITY_IO_TARGET_LOCATION,
-            EE_CALAMITY_IO_SHAKE_LOCATION,
-            EE_CALAMITY_IO_EFFECT_GENERATION,
-            EE_CALAMITY_IO_TARGET_ID,
-            EE_CALAMITY_IO_WRITE_ULONG,
-            EE_CALAMITY_IO_CLASS,
-            EE_CALAMITY_IO_WRITE_FLOAT,
-            EE_CALAMITY_IO_WRITE_FLOAT,
-            EE_CALAMITY_IO_WRITE_FLOAT,
-            EE_CALAMITY_IO_WRITE_FLOAT,
-            EE_CALAMITY_IO_WRITE_LONG,
-            EE_CALAMITY_IO_WRITE_LONG,
-            EE_CALAMITY_IO_WRITE_FLOAT,
-            EE_CALAMITY_IO_CASTER_ID,
-            EE_CALAMITY_IO_WRITE_ULONG,
-            EE_CALAMITY_IO_WRITE_ULONG,
-            EE_CALAMITY_IO_WRITE_FLOAT,
-            EE_CALAMITY_IO_WRITE_FLOAT,
-            EE_CALAMITY_IO_TILE_X,
-            EE_CALAMITY_IO_TILE_Y,
-            EE_CALAMITY_IO_EFFECT_HANDLE,
-            EE_CALAMITY_IO_WRITE_BOOL,
-            EE_CALAMITY_IO_WRITE_BOOL,
-            EE_CALAMITY_IO_WRITE_BOOL,
-            EE_CALAMITY_IO_WRITE_BOOL,
-            EE_CALAMITY_IO_WRITE_BOOL,
+            Field::Rectangle,
+            Field::TargetLocation,
+            Field::ShakeLocation,
+            Field::EffectGeneration,
+            Field::TargetId,
+            Field::WriteUlong,
+            Field::Class,
+            Field::WriteFloat,
+            Field::WriteFloat,
+            Field::WriteFloat,
+            Field::WriteFloat,
+            Field::WriteLong,
+            Field::WriteLong,
+            Field::WriteFloat,
+            Field::CasterId,
+            Field::WriteUlong,
+            Field::WriteUlong,
+            Field::WriteFloat,
+            Field::WriteFloat,
+            Field::TileX,
+            Field::TileY,
+            Field::EffectHandle,
+            Field::WriteBool,
+            Field::WriteBool,
+            Field::WriteBool,
+            Field::WriteBool,
+            Field::WriteBool,
         ]
     );
     let mut back = EeCalamityFields::default();

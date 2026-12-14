@@ -50,9 +50,12 @@ pub fn deposit_load(unit: u64, container: u64) {
     game!(ffi::ee_units_uu_deposit_load(unit, container))
 }
 
-/// `EEFindResourceSpot` (`which` 1), `EEFindNextFreeTile` (2): `io` in and out.
-pub fn spot(which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-    game!(ffi::spot(which, unit, target, io))
+pub fn find_resource_spot(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
+    game!(ffi::find_resource_spot(unit, target, io))
+}
+
+pub fn find_next_free_tile(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
+    game!(ffi::find_next_free_tile(unit, target, io))
 }
 
 /// `EEIsWithinReachOf`.
@@ -97,7 +100,7 @@ pub fn pick_tile_near(tiles: &[Tile], unit: u64, container: u64, ignore_blocked_
 pub fn footprint_tiles(unit: u64) -> Vec<Tile> {
     game!({
         let mut tiles = Vec::new();
-        ffi::unit_tiles(0, unit, &mut tiles);
+        ffi::footprint_tiles(unit, &mut tiles);
         tiles
     })
 }
@@ -159,7 +162,7 @@ pub fn ai_random_shuffle<T>(items: &mut [T], mut random: impl FnMut(i32, i32) ->
 pub fn resource_spots(resource: u64) -> Vec<Tile> {
     game!({
         let mut tiles = Vec::new();
-        ffi::unit_tiles(1, resource, &mut tiles);
+        ffi::resource_spots(resource, &mut tiles);
         tiles
     })
 }

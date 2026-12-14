@@ -26,11 +26,6 @@ pub(crate) fn town_unit_kind(u: &TownUnit, human: impl FnOnce() -> bool) -> bool
         && (!u.wall || human())
 }
 
-/// A packed tile (x in the high word, y in the low one) as two `long`s.
-pub(crate) fn unpack(v: i64) -> (i32, i32) {
-    ((v >> 32) as i32 as i32, v as i32 as i32)
-}
-
 /// Search the hull and its tiles in order. A path point can be a part of
 /// a complex unit. Only the first matching owner's patrol receives a reference.
 fn patrol_in(w: &crate::World, town: u64, player: u64) -> Option<crate::ids::PatrolGroupId> {
@@ -233,11 +228,5 @@ mod tests {
         assert!(!town_unit_kind(&TownUnit { has_tile: false, ..b }, || unreachable!()));
         assert!(town_unit_kind(&TownUnit { wall: true, ..b }, || true));
         assert!(!town_unit_kind(&TownUnit { wall: true, ..b }, || false));
-    }
-
-    #[test]
-    fn a_packed_tile_unpacks_signed() {
-        let v = ((-3i64 as u32 as i64) << 32) | (7u32 as i64);
-        assert_eq!(unpack(v), (-3, 7));
     }
 }
