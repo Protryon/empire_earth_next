@@ -141,7 +141,7 @@ impl U {
     }
     /// `mComplexUnit`
     fn complex(self) -> U {
-        U(rec::with_units(|units| units.get_by_handle(self.0).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))))
+        U(rec::complex_handle(self.0))
     }
     /// `mBuildQueue.size()`
     fn queue_len(self) -> u64 {
