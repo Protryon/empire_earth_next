@@ -666,7 +666,17 @@ pub(crate) mod game {
         }
         fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64) -> Vec<u64> {
             let mut pieces = Vec::new();
-            crate::units::uu_ffi::plan_wall(start.0, start.1, end.0, end.1, class, player, true, false, &mut pieces);
+            crate::units::uu_ffi::plan_wall(
+                start.0,
+                start.1,
+                end.0,
+                end.1,
+                class,
+                player,
+                crate::units::uu_world::WallPlacement::Foundation,
+                false,
+                &mut pieces,
+            );
             pieces
         }
         fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>) {

@@ -74,8 +74,6 @@ pub(crate) const UW_IS_WALL_NOT_TOWER: i32 = 49;
 pub(crate) const UW_ADD_CONSTRUCTION_SITE: i32 = 50;
 /// unit `a`'s `GetStats()->mMaxHitPoints`
 pub(crate) const UW_MAX_HIT_POINTS: i32 = 51;
-/// complex unit `a`'s `SetBuilt(1, 0, 1)`
-pub(crate) const UW_SET_BUILT: i32 = 52;
 /// player `b`'s `GetTechTree()->Get(kTechWallSpace)->GetIsAvailable()`
 pub(crate) const UW_SPACE_WALL_AVAILABLE: i32 = 53;
 /// `EECreateSpaceWallEnergyWall(complex unit a)`
@@ -216,31 +214,36 @@ pub fn make_wall_piece<H: UuOps + ?Sized>(
     x: i32,
     y: i32,
     corner: i32,
-    foundation: bool,
+    placement: &mut crate::units::uu_world::WallPlacement<'_>,
 ) -> u64 {
+    use crate::units::uu_world::WallPlacement;
+    let foundation = matches!(placement, WallPlacement::Foundation);
     let piece = h.world(UW_CREATE_UNIT, class, player, 0, x, y, if foundation { 1.0 } else { 0.0 });
     let complex = w(h, UW_COMPLEX, piece);
     let raised = h.world(UW_RAISED_CORNERS, 0, 0, 0, x, y, 0.0) as i32 as i32;
     h.shape_wall(complex, corner, raised);
-    if foundation {
-        h.world(UW_SET_HIT_POINTS, piece, 0, 0, 1, 0, 0.0);
-        // (the original calls RTSTile::GetVisibility out of line through a helper level, 0x2035cf)
-        let visibility = wab(h, UW_TILE_VISIBILITY, piece, player) as u32;
-        if visibility > 0 && wab(h, UW_TILE_VISIBILITY, piece, player) as u32 <= 1 {
-            w(h, UW_ADD_UNSEEN, piece);
+    match placement {
+        WallPlacement::Foundation => {
+            h.world(UW_SET_HIT_POINTS, piece, 0, 0, 1, 0, 0.0);
+            // (the original calls RTSTile::GetVisibility out of line through a helper level, 0x2035cf)
+            let visibility = wab(h, UW_TILE_VISIBILITY, piece, player) as u32;
+            if visibility > 0 && wab(h, UW_TILE_VISIBILITY, piece, player) as u32 <= 1 {
+                w(h, UW_ADD_UNSEEN, piece);
+            }
+            wab(h, UW_PAY, class, player);
+            if w(h, UW_IS_WALL_NOT_TOWER, complex) != 0 {
+                w(h, UW_ADD_CONSTRUCTION_SITE, complex);
+            }
         }
-        wab(h, UW_PAY, class, player);
-        if w(h, UW_IS_WALL_NOT_TOWER, complex) != 0 {
-            w(h, UW_ADD_CONSTRUCTION_SITE, complex);
-        }
-    } else {
-        let maximum = w(h, UW_MAX_HIT_POINTS, piece) as i32 as i32;
-        h.world(UW_SET_HIT_POINTS, piece, 0, 0, maximum, 0, 0.0);
-        w(h, UW_SET_BUILT, complex);
-        if w(h, UW_CLASS_TYPE, complex) as i32 as i64 == TYPE_WALL_SPACE
-            && wab(h, UW_SPACE_WALL_AVAILABLE, 0, player) != 0
-        {
-            w(h, UW_SPACE_ENERGY_WALL, complex);
+        WallPlacement::Complete(complete) => {
+            let maximum = w(h, UW_MAX_HIT_POINTS, piece) as i32 as i32;
+            h.world(UW_SET_HIT_POINTS, piece, 0, 0, maximum, 0, 0.0);
+            complete(complex);
+            if w(h, UW_CLASS_TYPE, complex) as i32 as i64 == TYPE_WALL_SPACE
+                && wab(h, UW_SPACE_WALL_AVAILABLE, 0, player) != 0
+            {
+                w(h, UW_SPACE_ENERGY_WALL, complex);
+            }
         }
     }
     if w(h, UW_PAID, complex) == 0 {

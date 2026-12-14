@@ -30,6 +30,13 @@ use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, floor_unsigned, lrintf, sqrt, um_arccos, um_arctan2, um_cos};
 use std::f32::consts::{FRAC_2_PI, FRAC_PI_2, PI, TAU};
 
+/// Builders place paid foundations. The editor and scenario scripts finish
+/// each piece immediately, before activating energy walls and marking it paid.
+pub enum WallPlacement<'a> {
+    Foundation,
+    Complete(&'a mut dyn FnMut(u64)),
+}
+
 /// The values the bodies test (the C++ enums').
 /// cbindgen:ignore
 pub mod k2 {
@@ -103,7 +110,15 @@ pub trait UuWorld: UuHost {
     fn can_produce(&mut self, player: u64, class: u64) -> bool;
     /// `EEPlanWall`'s new piece at (x, y): `CreateUnit`, `EEShapeWall` with the tile's raised corners, then a paid
     /// foundation of one hit point (`foundation`) or a finished piece (with a space wall's energy wall); paid for
-    fn make_wall_piece(&mut self, class: u64, player: u64, x: i32, y: i32, corner: i32, foundation: bool) -> u64;
+    fn make_wall_piece(
+        &mut self,
+        class: u64,
+        player: u64,
+        x: i32,
+        y: i32,
+        corner: i32,
+        placement: &mut WallPlacement<'_>,
+    ) -> u64;
     /// a wall piece's rise above its tile (`EEIsTileTopAbove`: its model box's top in its frame, 1.2 for a gate,
     /// times its stats' scale, times its health while not built)
     fn wall_rise(&mut self, wall: u64) -> f32;
@@ -713,7 +728,7 @@ pub fn plan_wall<H: UuWorld + ?Sized>(
     end: [f32; 2],
     class: u64,
     player: u64,
-    foundation: bool,
+    mut placement: WallPlacement<'_>,
     skip_player_checks: bool,
     out: &mut Vec<u64>,
 ) {
@@ -727,10 +742,10 @@ pub fn plan_wall<H: UuWorld + ?Sized>(
     let mut placed = Vec::new();
     for (i, &[x, y]) in tiles.iter().enumerate() {
         let mut flag = None;
-        if (!foundation || h.can_produce(player, class))
+        if (!matches!(placement, WallPlacement::Foundation) || h.can_produce(player, class))
             && can_place_unit_on_tile(h, player, 0, unit_type as i32, x, y, skip_player_checks, false, &mut flag)
         {
-            let piece = h.make_wall_piece(class, player, x, y, corners[i], foundation);
+            let piece = h.make_wall_piece(class, player, x, y, corners[i], &mut placement);
             placed.push([x, y]);
             out.push(piece);
         } else if h.map_tile(map, x, y) != 0 {

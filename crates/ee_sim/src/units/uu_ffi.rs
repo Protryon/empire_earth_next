@@ -720,10 +720,11 @@ pub fn plan_wall(
     end_y: f32,
     class: u64,
     player: u64,
-    foundation: bool,
+    placement: uu_world::WallPlacement<'_>,
     skip_player_checks: bool,
     pieces: &mut Vec<u64>,
 ) {
+    let foundation = matches!(placement, uu_world::WallPlacement::Foundation);
     let n = Note::begin(74);
     n.f(start_x).f(start_y).f(end_x).f(end_y).c(class).pl(player).i(i64::from(foundation));
     n.i(i64::from(skip_player_checks)).us(pieces);
@@ -733,7 +734,7 @@ pub fn plan_wall(
         [end_x, end_y],
         class,
         player,
-        foundation,
+        placement,
         skip_player_checks,
         pieces,
     );
