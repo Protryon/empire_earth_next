@@ -68,10 +68,9 @@ pub trait UpdEntry {
 /// The host table over `context` (the C++ read and act).
 pub fn host_of<'a>(
     context: &'a std::cell::Cell<EeUnitsUpdateContext>,
-    read: fn(&EeUnitsUpdateContext, i32) -> i64,
     act: fn(&mut EeUnitsUpdateContext, i32, i64, i64) -> i64,
 ) -> EeUnitsUpdateHost<'a> {
-    EeUnitsUpdateHost { ctx: context, read, act, class: context.get().mClass as usize as u64 }
+    EeUnitsUpdateHost { ctx: context, act, class: context.get().mClass as usize as u64 }
 }
 
 /// `EEUnitClassUpdate(kind, class, unit)`
@@ -110,9 +109,6 @@ pub fn class_action_changed<E: UpdEntry + ?Sized>(
 mod game {
     use super::*;
 
-    fn read(ctx: &EeUnitsUpdateContext, code: i32) -> i64 {
-        crate::units::uai_fwd_view::upd_read_fwd(ctx, code).unwrap_or(0)
-    }
     fn act(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> i64 {
         crate::units::upd_calls::upd_call(ctx, code, a, b)
             // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
@@ -121,7 +117,7 @@ mod game {
     }
 
     pub fn host<'a>(context: &'a std::cell::Cell<EeUnitsUpdateContext>) -> EeUnitsUpdateHost<'a> {
-        host_of(context, read, act)
+        host_of(context, act)
     }
 
     pub struct Game;
@@ -180,14 +176,11 @@ mod tests {
         }
     }
 
-    fn read(_: &EeUnitsUpdateContext, _: i32) -> i64 {
-        0
-    }
     fn act(_: &mut EeUnitsUpdateContext, _: i32, _: i64, _: i64) -> i64 {
         0
     }
     fn test_host<'a>(c: &'a std::cell::Cell<EeUnitsUpdateContext>) -> EeUnitsUpdateHost<'a> {
-        host_of(c, read, act)
+        host_of(c, act)
     }
 
     #[test]

@@ -1607,26 +1607,6 @@ pub(crate) fn wp_view(op: i32, unit: u64) -> Option<i64> {
     })
 }
 
-/// The answer of `EEUpdateRead`'s read `code` (EEUnitUpdate.cpp) when it is a plain record read (None: the game's
-/// host answers it).
-pub(crate) fn upd_read_view((unit, class): (u64, u64), code: i32) -> Option<i64> {
-    use crate::units::update::*;
-    crate::world::game_hooks::with_world(|w| {
-        let u = || rec::unit_in(w, unit);
-        let cls = || w.unit_classes().by_handle(class);
-        let flag = match code {
-            EE_UNITS_UPD_R_PHYSICS_MODEL => cls().is_some_and(|c| !c.links.mPhysicsModel.is_null()),
-            EE_UNITS_UPD_R_MINE => u().is_some_and(|u| u.complex.mMine.is_some()),
-            EE_UNITS_UPD_R_MINE_RESOURCE_TYPE => {
-                let mine = u().and_then(|u| w.units().get(u.complex.mMine?));
-                return Some(mine.map_or(0, |m| ulong(m.unit.mResourceType)));
-            }
-            _ => return None,
-        };
-        Some(i64::from(flag))
-    })
-}
-
 /// The answer of `EEUpdateAct`'s operation `code` (EEUnitUpdate.cpp) when it is a record read or store or one Rust
 /// call (None: the game's host does it); the C++ statement's answer (0 for a statement).
 pub(crate) fn upd_act_view(

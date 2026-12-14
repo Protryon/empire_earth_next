@@ -1,8 +1,4 @@
-//! The update and `ActionChanged` hosts' plain reads over the world views (the units' round 1, branch rust-units1):
-//! every `EE_UNITS_UPD_R_*` read that is one member of the unit, its class, its stats, the
-//! world or the physics is answered here, in place, at the moment the sequence asks; the C++ host
-//! (EEUnitUpdate.cpp `EEUpdateRead`) keeps only the reads that call a method or reach an object the views do not
-//! cover. [`ViewUpdateHost`] wraps the C++ table for both entry points (update.rs, actions.rs).
+//! World-backed class operations and atomic edits to unit fields.
 
 use crate::units::actions::*;
 use crate::units::rec::with_units_mut;
@@ -12,14 +8,6 @@ use crate::world::view::{UnitView, WorldRead, WorldView};
 /// `kUnitAINoHeading`: no initial contact heading
 const NO_HEADING: f32 = -10000.0;
 
-fn b(v: bool) -> i64 {
-    i64::from(v)
-}
-
-fn bits(v: f32) -> i64 {
-    i64::from(v.to_bits())
-}
-
 fn class_view<'t>(t: &'t WorldRead, class_handle: u64) -> Option<crate::world::view::ClassView<'t>> {
     crate::units::rec::class_view(t, class_handle)
 }
@@ -28,85 +16,6 @@ fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     crate::units::rec::with_read(f)
 }
 
-/// The plain read `code` of the complex unit `unit` (an `EEComplexUnit*`) whose class `class` (the host's
-/// `EEUnitClass*`, the one the C++ host read as `theClass`) runs the sequence; None for a read the C++ host answers
-/// (or one whose object the unit lacks: the C++ expression's own outcome).
-pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Option<i64> {
-    // These reads belong to the fallback host. Do not fetch a unit or class just to delegate.
-    if matches!(
-        code,
-        EE_UNITS_UPD_R_PHYSICS_MODEL
-            | EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE
-            | EE_UNITS_UPD_R_IS_PRIEST
-            | EE_UNITS_UPD_R_WORK_TIME_FACTOR
-            | EE_UNITS_UPD_R_MINE
-            | EE_UNITS_UPD_R_MINE_RESOURCE_TYPE
-    ) {
-        return None;
-    }
-    // Resolve the unit's own class with it. The host class can differ.
-    // Only fetch a goal for the read that needs it, in the same world.
-    let (u, class, linked_read) = crate::units::rec::with_unit_view(t, unit, |w, u| {
-        if !u.is_complex() {
-            return None;
-        }
-        let class = u.class_in(w)?;
-        let world = || WorldView::from_world(w);
-        let cx = u.complex_fields();
-        let read = match code {
-            EE_UNITS_UPD_R_CINEMATIC => Some(b(world()?.in_cinematic())),
-            EE_UNITS_UPD_R_TICK_MS => Some(world()?.tick_ms()),
-            EE_UNITS_UPD_R_GAME_TIME => Some(world()?.game_time()),
-            EE_UNITS_UPD_R_OWNER => Some(i64::from(u.player_in(w)?.id())),
-            EE_UNITS_UPD_R_FIRST_PART => Some(b(w.units().handle_of_opt(cx.mPreviousPart) == 0)),
-            EE_UNITS_UPD_R_HAS_NEXT_PART => Some(b(w.units().handle_of_opt(cx.mNextPart) != 0)),
-            EE_UNITS_UPD_R_GOAL_KIND => Some(u.goal_in(w).map_or(-1, |g| i64::from(g.0))),
-            _ => None,
-        };
-        Some((u, class, read))
-    })??;
-    if let Some(value) = linked_read {
-        return Some(value);
-    }
-    let host_class = class_view(t, class_handle);
-    let hf = || host_class.map(|h| &h.unit_class().fields);
-    let c = u.complex_fields();
-    let stats = || u.stats().map(|s| &s.upgrade().fields);
-    Some(match code {
-        EE_UNITS_UPD_R_MEDIC => b(hf()?.mIsMedic),
-        // units round 22 (was the C++ host's): `EEHerd::IsAnimalOnMap(theUnit)` (cp herd_world.rs)
-        #[cfg(not(test))]
-        EE_UNITS_UPD_R_ANIMAL_ON_MAP => b(crate::cp::herd_world::game::ee_cp_is_animal_on_map(unit)),
-        // theUnit->GetPosition(): the complex unit's location's z
-        EE_UNITS_UPD_R_POSITION_Z => bits(crate::units::unit_geom::position(&u)[2]),
-        EE_UNITS_UPD_R_REGENERATES => match stats() {
-            Some(s) => b(s.mRegeneration > 0),
-            None => 0,
-        },
-        EE_UNITS_UPD_R_HERD => b(u.herd_handle() != 0),
-        EE_UNITS_UPD_R_TILE_X => u.tile_xy().0,
-        EE_UNITS_UPD_R_COMMAND => i64::from(u.command_type()),
-        EE_UNITS_UPD_R_UNIT_TYPE => class.unit_type() as i64,
-        EE_UNITS_UPD_R_HIT_POINTS => u.hit_points(),
-        EE_UNITS_UPD_R_FAMILY => class.family() as i64,
-        EE_UNITS_UPD_R_BUILT => b(u.is_built()),
-        EE_UNITS_UPD_R_FLIGHT_TIME => c.mFlightTime as i64,
-        EE_UNITS_UPD_R_CONVERSION_START => c.mConversionStartTime as i64,
-        EE_UNITS_UPD_R_PHYSICS_ORDER => c.mCurrentPhysicsOrder as i64,
-        EE_UNITS_UPD_R_PHYSICS_ACTION => c.mCurrentPhysicsAction as i64,
-        EE_UNITS_UPD_R_CLASS_UNARMED => b(hf()?.mAttack == 0),
-        EE_UNITS_UPD_R_STATS_POWER => stats()?.mPower as i64,
-        EE_UNITS_UPD_R_GRAZE_TIME => c.mGrazeTime as i64,
-        EE_UNITS_UPD_R_GATHER_TIME_2 => stats()?.mGatherTimes[2] as i64,
-        EE_UNITS_UPD_R_GATHER_TIME_6 => stats()?.mGatherTimes[6] as i64,
-        EE_UNITS_UPD_R_WORK_TIMER => c.mWorkTimer as i64,
-        EE_UNITS_UPD_R_OPEN_FRACTION => bits(c.mOpenFraction),
-        _ => return None,
-    })
-}
-
-/// The C++ update host with its plain reads answered by [`view_read`] (`unit`: the host's unit; the class is the
-/// table's).
 pub struct ViewUpdateHost<'h> {
     pub host: &'h EeUnitsUpdateHost<'h>,
     pub unit: u64,
@@ -123,17 +32,6 @@ impl std::ops::Deref for ViewUpdateHost<'_> {
 }
 
 impl UpdateHost for ViewUpdateHost<'_> {
-    fn read(&mut self, code: i32) -> i64 {
-        if let Some(v) = with_read(|t| view_read(t, self.unit, self.host.class, code)) {
-            return v;
-        }
-        #[cfg(not(test))]
-        if let Some(v) = crate::units::cu_view::upd_read_view((self.unit, self.host.class), code) {
-            return v;
-        }
-        let c = self.host.ctx.get();
-        (self.host.read)(&c, code)
-    }
     fn act(&mut self, code: i32, a: i64, b: i64) -> i64 {
         // the C++ host's note of every operation (TEST ONLY: USST kinds 12, 13), then its compound cases split into
         // their statements (upd_split.rs), which are not noted
@@ -463,16 +361,13 @@ mod tests {
     }
 
     #[test]
-    fn no_unit_reads_nothing() {
-        with_read(|t| {
-            assert_eq!(view_read(t, 0, 0, EE_UNITS_UPD_R_HIT_POINTS), None);
-        });
-    }
-
-    #[test]
-    fn bits_and_flags() {
-        assert_eq!(bits(1.0), 0x3f80_0000);
-        assert_eq!(b(true), 1);
-        assert_eq!(b(false), 0);
+    fn graze_time_preserves_unsigned_time_and_ignores_missing_units() {
+        let mut world = crate::World::new();
+        assert!(!UnitStore::GrazeTime(100).apply_in(&mut world, 0, None));
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (id, handle) = world.units_mut().insert(unit, true);
+        assert!(UnitStore::GrazeTime(u32::MAX).apply_in(&mut world, handle, None));
+        assert_eq!(world.units().get(id).unwrap().complex.mGrazeTime, u32::MAX);
     }
 }
