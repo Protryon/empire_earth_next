@@ -12,13 +12,6 @@
 
 use std::ffi::c_void;
 
-/// Typed context passed to `ee_scenariocpp_world_y`.
-pub enum EeScenarioYCtx<'a> {
-    None,
-    Unit(u64),
-    Run(&'a mut crate::scenario::run_state::EeScenarioRun),
-}
-
 /// Records and preference inputs for one scenario operation.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -175,13 +168,6 @@ pub const EE_SCENARIO_MN_ADD_PENDING: u32 = 3006;
 pub const EE_SCENARIO_MN_SET_TIMED_HAS_RUN: u32 = 3007;
 /// `ReplaceUnit(a, b)` (cinematic.rs).
 pub const EE_SCENARIO_MN_REPLACE_UNIT: u32 = 3008;
-
-/// The text file host's context record (`EESMTextContext`, EEScenarioManager.cpp): the manager, the file.
-#[derive(Clone, Copy, Debug)]
-pub struct EeScenarioTextContext {
-    pub manager: *mut c_void,
-    pub file: *mut c_void,
-}
 
 /// The capture's wrapper of a run (the C++'s `if (!Active()) return run(); seed; r = run(); record(r, seed)`).
 pub fn captured<R: Copy>(
@@ -488,31 +474,14 @@ pub mod game {
                 R::ChangeUnit => 0,
                 // Read statements are handled above. Unrecognized ones historically returned zero.
                 R::Read | R::Class | R::Object => 0,
-                R::Text => {
-                    use crate::scenario::effect_text::*;
-                    let yctx = if op == EE_SCENARIO_WY_CU_QUEUE_GARRISON {
-                        EeScenarioYCtx::Unit(ctx.host().unit as usize as u64)
-                    } else if matches!(
-                        op,
-                        EE_SCENARIO_WY_FLARE | EE_SCENARIO_WY_CHAT_BOX | EE_SCENARIO_WY_CU_UNITS_CLEAR
-                    ) {
-                        EeScenarioYCtx::None
-                    } else {
-                        EeScenarioYCtx::Run(ctx.run_mut().expect("effect run"))
-                    };
-                    (crate::host::game().ee_scenariocpp_world_y)(yctx, op, args)
-                }
-                R::Create => {
-                    (crate::host::game().ee_scenariocpp_world_create)(ctx.run_mut().expect("effect run"), op, args)
-                }
-                R::Atom => {
-                    (crate::host::game().ee_scenariocpp_world_atom)(ctx.run_mut().expect("effect run"), op, args)
-                }
+                R::Text => crate::scenario::effect_bindings::text::<G>(ctx, op, args, || opt_mgr_id(manager())),
                 R::Run if op == crate::scenario::effect::EE_SCENARIO_WORLD_EXPAND_MESSAGE => {
                     expand_message(ctx.run_mut().expect("effect run"));
                     0
                 }
-                R::Run => (crate::host::game().ee_scenariocpp_host_world)(ctx.run_mut().expect("effect run"), op, args),
+                R::Create | R::Atom | R::Run => {
+                    crate::scenario::effect_bindings::apply::<G>(ctx.run_mut().expect("effect run"), op, args)
+                }
             }
         }
     }
@@ -763,72 +732,6 @@ pub mod game {
         crate::scenario::host_native::read(hctx, op, a, b, c, d, &unit_by_id, &manager)
     }
 
-    /// A text host op: the player count is the world's record's (`gWorld.mNumPlayers`), the rest the host's.
-    #[allow(clippy::too_many_arguments)]
-    fn text_op(
-        ctx: &mut EeScenarioTextContext,
-        op: u32,
-        slot: u32,
-        value: i32,
-        element: *mut c_void,
-        text: &std::ffi::CStr,
-        text2: &std::ffi::CStr,
-        out: &mut Vec<u8>,
-    ) -> i64 {
-        let get = op == text::EE_SCENARIO_TEXT_OP_GET;
-        if op == text::EE_SCENARIO_TEXT_OP_PLAYERS {
-            return crate::scenario::world_views::with_read(|t| {
-                crate::world::view::WorldView::global(t).map_or(0, |w| w.num_players())
-            }) as i64;
-        }
-        if slot == text::EE_SCENARIO_TEXT_CHAT && (get || op == text::EE_SCENARIO_TEXT_OP_SET) {
-            crate::scenario::store::with_condition_mut(elem_id(element), |c| {
-                if get {
-                    out.extend_from_slice(&c.mChatText.bytes_vec());
-                } else {
-                    c.mChatText.assign_bytes(text.to_bytes());
-                }
-            });
-            return 1;
-        }
-        if get || op == text::EE_SCENARIO_TEXT_OP_SET {
-            crate::scenario::store::with_effect_mut(elem_id(element), |e| {
-                let s = match slot {
-                    text::EE_SCENARIO_TEXT_MESSAGE => &mut e.mMessage,
-                    text::EE_SCENARIO_TEXT_NEW_NAME => &mut e.mNewName,
-                    _ => &mut e.mDescription,
-                };
-                if get {
-                    out.extend_from_slice(&s.bytes_vec());
-                } else {
-                    s.assign_bytes(text.to_bytes());
-                }
-            });
-            return 1;
-        }
-        if op == text::EE_SCENARIO_TEXT_OP_CLEAR_ERRORS {
-            crate::scenario::store::with_manager_mut(mgr_id(ctx.manager), |mgr| mgr.data.mImportErrors.clear());
-            return 0;
-        }
-        if op == text::EE_SCENARIO_TEXT_OP_MEDIA || op == text::EE_SCENARIO_TEXT_OP_SET_MEDIA {
-            crate::scenario::store::with_manager_mut(mgr_id(ctx.manager), |mgr| {
-                let sec = mgr.media_strings.section(slot as usize);
-                if op == text::EE_SCENARIO_TEXT_OP_MEDIA {
-                    out.extend_from_slice(&sec.bytes_vec());
-                } else {
-                    sec.assign_bytes(text.to_bytes());
-                }
-            });
-            return 1;
-        }
-        let ok = (crate::host::game().ee_scenariocpp_text_op)(ctx.file as usize as u64, op, value, text, text2, out);
-        if op == text::EE_SCENARIO_TEXT_OP_ERROR_PUSH {
-            crate::scenario::store::with_manager_mut(mgr_id(ctx.manager), |mgr| mgr.data.mImportErrors.push(out));
-            return 0;
-        }
-        i64::from(ok)
-    }
-
     fn host_object(index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
         let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         let id = opt_mgr_id(m).and_then(|mid| {
@@ -857,7 +760,7 @@ pub mod game {
         if let Some(value) = crate::scenario::host_native::world(&mut h.ctx, op, &args, &unit_by_id, &manager) {
             return value;
         }
-        (crate::host::game().ee_scenariocpp_host_world)(h.ctx.run_mut().expect("effect run"), op, &args)
+        0
     }
 
     /// `f` over a new effect run of effect `e` (the C++'s EESMEffectRun, the original's locals) and its host table;
@@ -1852,18 +1755,27 @@ pub mod game {
     }
 
     /// `EEScenarioManager::ExportText` (`export`) or `ImportTriggerText` (`kind`, `validate`) of the open `file`.
-    pub fn ee_scenario_en_text(m: *mut c_void, file: *mut c_void, export: bool, kind: u32, validate: bool) -> i32 {
-        let mut ctx = EeScenarioTextContext { manager: m, file };
+    pub fn transfer_text<F: crate::scenario::text_file::FormatError>(
+        m: *mut c_void,
+        mut stream: ee_base::fs::CppFile,
+        export: bool,
+        kind: u32,
+        validate: bool,
+    ) -> i32 {
+        let mut stream = stream.as_file_mut();
+        let file = stream.as_spec_mut();
+        let mut doc = crate::scenario::text_file::Document::<F> {
+            manager: mgr_id(m),
+            file,
+            eof: false,
+            format: std::marker::PhantomData,
+        };
         with_lists(m, None, |l| {
-            let mut op =
-                |op, slot, value, element, text: &std::ffi::CStr, text2: &std::ffi::CStr, out: &mut Vec<u8>| {
-                    text_op(&mut ctx, op, slot, value, element, text, text2, out)
-                };
-            let mut h = text::EeScenarioTextHost { op: &mut op };
+            let mut lists = lists::HostLists(l);
             if export {
-                text::ee_scenario_text_export(l, &mut h)
+                text::export(&mut lists, &mut doc)
             } else {
-                text::ee_scenario_text_import(l, &mut h, kind, validate)
+                text::import(&mut lists, &mut doc, kind, validate)
             }
         })
     }
@@ -2140,7 +2052,6 @@ mod tests {
     #[test]
     fn context_record_sizes_and_defaults() {
         assert_eq!(std::mem::size_of::<EeScenarioHostContext>(), 6 * std::mem::size_of::<usize>());
-        assert_eq!(std::mem::size_of::<EeScenarioTextContext>(), 2 * std::mem::size_of::<usize>());
         assert!(EeScenarioHostContext::default().unit.is_null());
     }
 }

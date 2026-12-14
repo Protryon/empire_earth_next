@@ -8,12 +8,7 @@ use ee_sim::host::GameHost;
 pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_ai_execute: crate::ai_host::exec,
     apply_computer_civilization: crate::gamecpp::player_hosts::hosts::apply_computer_civilization,
-    ee_scenariocpp_host_world: crate::gamecpp::scenario_host::host_world,
-    ee_scenariocpp_world_y: crate::gamecpp::scenario_host::world_y,
-    ee_scenariocpp_world_create: crate::gamecpp::scenario_host::world_create,
-    ee_scenariocpp_world_atom: crate::gamecpp::scenario_host::world_atom,
     ee_scenariocpp_round_op: crate::gamecpp::scenario_host::round_op,
-    ee_scenariocpp_text_op: crate::gamecpp::scenario_host::text_op,
     ui_post_saved_group: |group| crate::screens::ui_objects::UiSignal::SavedGroup(group).post(),
     ui_post_background_media: || crate::screens::ui_objects::UiSignal::BackgroundMedia.post(),
     scenario_capture_physics: crate::gamecpp::scenario_host::capture_physics,
