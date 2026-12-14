@@ -172,6 +172,21 @@ class CensusTests(unittest.TestCase):
                          ['once', 'once', 'ambiguous', 'ambiguous', 'mutable', 'mutable'])
         self.assertEqual(sites[-2]['tags'], ['rwlock'])
 
+    def test_only_callback_tables_are_immutable(self):
+        sites = rows("""
+            struct Services {
+                pub apply: fn(Command<'_>),
+                pub zoom: fn() -> f32,
+                pub progress: fn() -> (u32, u32),
+            }
+            struct Mixed { pub apply: fn(), pub state: Opaque }
+            struct Locked { pub zoom: fn() -> f32, pub state: Mutex<u32> }
+            static A: OnceLock<Services> = x;
+            static B: OnceLock<Mixed> = x;
+            static C: OnceLock<Locked> = x;
+        """)
+        self.assertEqual([s['category'] for s in sites], ['once', 'ambiguous', 'mutable'])
+
     def test_aliases_and_reviewed_wrappers(self):
         sites = rows("""
             use std::sync::Mutex as Guard;

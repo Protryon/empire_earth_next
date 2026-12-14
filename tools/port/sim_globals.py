@@ -234,6 +234,10 @@ def aliases_in(code):
         body = code[start + 1:end_of(code, start, '') - 1]
         fields[m[1]].update(storage_words(re.sub(r'\b\w+\s*:(?!:)', '', body)))
     for name in fields:
+        # A table of function pointers stores no data from their signatures.
+        # Keep mixed tables unresolved and continue checking nested storage.
+        if fields[name] - {'pub'} == {'callback'}:
+            aliases[name].add('callback')
         seen = set()
         pending = fields[name].copy()
         while pending:
