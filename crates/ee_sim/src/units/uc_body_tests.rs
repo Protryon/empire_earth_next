@@ -76,6 +76,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn cinematic(&self) -> bool {
+        false
+    }
     fn living(&mut self, unit: u64) -> bool {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)

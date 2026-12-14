@@ -24,8 +24,6 @@ pub const EE_UNITS_UC_HEAL_ON_TARGET: i32 = 8;
 pub const EE_UNITS_UC_HEAL_HANDLE: i32 = 9;
 /// `unit->mIsDisabled`
 pub const EE_UNITS_UC_DISABLED: i32 = 11;
-/// `gInCinematic`
-pub const EE_UNITS_UC_IN_CINEMATIC: i32 = 14;
 /// `unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mMakesUnit`
 pub const EE_UNITS_UC_RESEARCH_MAKES_UNIT: i32 = 17;
 /// `gUnitClassTable[unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mUnitClass]`
@@ -887,6 +885,21 @@ pub trait UcHost {
     fn goal_type(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_kind_at(goal as usize)
     }
+    fn cinematic(&self) -> bool {
+        crate::scenario::world_views::in_cinematic()
+    }
+    fn has_tile_node(&self, unit: u64) -> bool {
+        crate::units::rec::with_unit(unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
+    }
+    fn seen_by_current(&mut self, unit: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            let viewer = crate::units::cu_view::current_player().unwrap_or_default();
+            crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, viewer, true)
+        }
+        #[cfg(test)]
+        panic!("unexpected visibility query on unit {unit}");
+    }
     fn living(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit(unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }
@@ -1151,7 +1164,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             0
         }
     };
-    if production > 0 && b.s(EE_UNITS_UC_IN_CINEMATIC) == 0 {
+    if production > 0 && !b.h.cinematic() {
         let mut step = b.h.tick_ms();
         if step == 0 {
             step = 1;

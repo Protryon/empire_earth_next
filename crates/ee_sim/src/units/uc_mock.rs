@@ -10,6 +10,10 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub in_cinematic: bool,
+    pub on_map: bool,
+    pub visible_to_current: bool,
+    pub seen_reads: Vec<(usize, u64)>,
     pub life: std::collections::VecDeque<bool>,
     pub life_reads: Vec<u64>,
     pub production: i32,
@@ -125,6 +129,19 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn visible(mut self) -> Self {
+        self.visible_to_current = true;
+        self
+    }
+    pub fn placed(mut self) -> Self {
+        self.on_map = true;
+        self
+    }
+    pub fn during_cinematic(mut self) -> Self {
+        self.in_cinematic = true;
+        self
+    }
+
     pub fn with_life(mut self, living: &[bool]) -> Self {
         self.life = living.iter().copied().collect();
         self
@@ -306,6 +323,17 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn cinematic(&self) -> bool {
+        self.in_cinematic
+    }
+    fn seen_by_current(&mut self, u: u64) -> bool {
+        self.seen_reads.push((self.log.len(), u));
+        self.visible_to_current
+    }
+    fn has_tile_node(&self, _: u64) -> bool {
+        self.on_map
+    }
+
     fn living(&mut self, unit: u64) -> bool {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)

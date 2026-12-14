@@ -222,7 +222,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_R_HIGH_GROUND_BONUS
         | EE_UNITS_UC_COMPUTER_PLAYER
         | EE_UNITS_UC_PRODUCER_IS_CURRENT
-        | EE_UNITS_UC_TILE_NODE
         | EE_UNITS_UC_R_CATEGORY_OF
         | EE_UNITS_UC_R_LAUNCHER_CATEGORY
         | EE_UNITS_UC_R_TILE_HEIGHT_OF
@@ -268,7 +267,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                         f[0] = u.complex.mAngularVelocity.yaw;
                         0
                     }
-                    EE_UNITS_UC_TILE_NODE => crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode) as i64,
                     EE_UNITS_UC_CARGO_AT => {
                         w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
                     }
@@ -376,7 +374,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_TRAIL_TIMER => long(u()?.complex_fields().mTrailEffectTimer),
         EE_UNITS_UC_WAKE_TIMER => long(u()?.complex_fields().mWakeTimer),
         EE_UNITS_UC_HEALING_POINTS => long(u()?.stats()?.upgrade().fields.mHealingPoints),
-        EE_UNITS_UC_WORLD_IN_CINEMATIC => i64::from(world()?.in_cinematic()),
         EE_UNITS_UC_UNIT_REGIONS => world()?.map()?.unit_regions() as usize as i64,
         EE_UNITS_UC_RIPPLE_TIME1 | EE_UNITS_UC_RIPPLE_TIME2 => {
             let r = effect_fields(cls()?.links().mRippleEffect.raw() as u64);
