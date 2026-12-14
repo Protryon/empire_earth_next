@@ -27,7 +27,7 @@ pub struct SharedFrames<'a>(pub &'a [(u32, i32)]);
 
 impl SharedFrames<'_> {
     pub fn get(&self, frame: u32) -> Option<i32> {
-        self.0.binary_search_by_key(&frame, |e| e.0).ok().map(|i| self.0[i].1)
+        crate::order::search_by_key(self.0, &frame, |e| e.0).ok().map(|i| self.0[i].1)
     }
 }
 

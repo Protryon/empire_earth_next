@@ -123,7 +123,7 @@ impl ModelInfo {
         let mut sorted = shared.to_vec();
         sorted.sort_by_key(|e| e.0);
         sorted.dedup_by_key(|e| e.0);
-        let is_shared = |i: u32| sorted.binary_search_by_key(&i, |e| e.0).is_ok();
+        let is_shared = |i: u32| crate::order::search_by_key(&sorted, &i, |e| e.0).is_ok();
         let mut slots: Vec<Option<usize>> = vec![None; frame_count as usize];
         if tag_count > 0 {
             for (i, slot) in slots.iter_mut().enumerate() {
