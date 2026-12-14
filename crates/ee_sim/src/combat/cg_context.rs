@@ -16,7 +16,7 @@ use crate::combat::cg_world::*;
 use crate::combat::reads::*;
 use crate::combat::world::*;
 use crate::combat::world_views::{read_unit, read_world};
-use crate::world::view::{ClassView, TileView, UnitView};
+use crate::world::view::{TileView, UnitView};
 
 /// `object` read through the world views (a live unit the query was handed).
 fn unit<R>(object: u64, f: impl FnOnce(&crate::World, &UnitView<'_>) -> Option<R>) -> Option<R> {
@@ -44,50 +44,6 @@ pub(crate) fn moves_freely(object: u64) -> Option<bool> {
         let melee = w.class(u.unit.mUnitClass?)?.fields.mIsMelee;
         Some(b.mCanMoveFreely || (melee && b.mMeleeCanMoveFreely) || (!melee && b.mRangedCanMoveFreely))
     })
-}
-
-/// `EEQueryRead`'s reads left after the views' (reads.rs asks those first).
-fn read(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, _arg: i32) -> u32 {
-    let me = ctx.map_or(0, |c| c.borrow().unit);
-    let answer = match code {
-        EE_COMBAT_Q_DISTANCE_SQUARED => {
-            let (a, b) = read_world(|w| {
-                let transform = |h| UnitView::from_world_handle(w, h).map(|u| u.transform_in(w));
-                (transform(me), transform(object))
-            });
-            a.zip(b).map(|(a, b)| crate::units::u12a_small::game::cu_distance_squared(&a, &b).to_bits())
-        }
-        // the gate class's IsSidePart(object's complex unit): the last part with one before it, or the one before
-        EE_COMBAT_Q_SIDE_PART => side_part(object).map(u32::from),
-        EE_COMBAT_Q_GOAL_B1C => {
-            unit(object, |w, u| Some(u32::from(crate::units::goal_obj::goal_b1c_in(w, u.goal_handle()))))
-        }
-        EE_COMBAT_Q_MOVES_FREELY => moves_freely(object).map(u32::from),
-        // units round 22 (were the C++ host's): the unit's top speed (its pace in a group)
-        crate::combat::leaves::EE_COMBAT_Q_MAX_VELOCITY => {
-            use crate::units::pm_flight::unit_rates;
-            Some(unit_rates(object).linear.max.to_bits())
-        }
-        EE_COMBAT_Q_MODEL => Some(u32::from(crate::units::host_fwd::unit_has_model(object))),
-        EE_COMBAT_Q_DUMMY_HEAD => Some(u32::from(object == 0 || crate::units::host_fwd::is_dummy_head(object))),
-        EE_COMBAT_Q_HIGH_TECH_TOOLS => {
-            let player = crate::units::rec::unit_player_handle(object);
-            let epoch = crate::units::host_fwd::player_epoch(player);
-            Some(crate::units::host_fwd::epoch_high_tech_tools(epoch) as u32)
-        }
-        EE_COMBAT_Q_TAG_COUNT => {
-            let anim = read_unit(object, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let model = crate::units::host_fwd::unit_model(object);
-            let part = crate::world::game_hooks::shared().graphics.part(model, anim, crate::geom::graphic::Tags::Count);
-            Some(part.tag_count.unwrap_or(0) as u32)
-        }
-        EE_COMBAT_Q_TURRET_PARTS => {
-            let model = crate::units::host_fwd::unit_model(object);
-            Some(crate::world::game_hooks::shared().graphics.turret_count(model) as u32)
-        }
-        _ => None,
-    };
-    answer.unwrap_or(0)
 }
 
 /// `EEQueryHandle`: every read is the views' (cg_view.rs).
@@ -121,9 +77,38 @@ fn rule_float(n: &ee_data::rules::RuleNumber) -> f32 {
     }
 }
 
-/// `EEWorldOp`'s statements left after the views' (world.rs, cg_world.rs and cg_view.rs ask theirs first).
+pub(super) fn damage_inputs(
+    source: u64,
+    target: u64,
+    factors: Option<(i32, i32)>,
+    i: &mut crate::combat::EeCombatDamageIn,
+) {
+    if let Some((ammo, weapon)) = factors {
+        let player = |u: u64| unit(u, |w, v| v.player_in(w).map(|p| p.id())).unwrap_or(0) as u32;
+        let class = crate::units::rec::unit_class_handle(target);
+        i.attack_factor =
+            crate::combat::captured::ee_combat_attack_factor_of(ammo, class, player(source), player(target));
+        let column = unit(target, |w, u| u.class_in(w).map(|k| k.unit_class().fields.mWeapon)).unwrap_or(0);
+        i.weapon_factor = ee_data::tables::weapon_to_hit_factor(column as usize, weapon as usize);
+    }
+    let rules = &crate::tech::civ::rules().combat;
+    i.minimum_damage = rules.minimum_damage as i32;
+    i.fanatic_factor = rule_float(&rules.fanatic_factor);
+    i.elevation_step = rules.elevation_step;
+    i.ally_factor = rules.ally_factor;
+    i.herd_ally_factor = rules.herd_ally_factor;
+    i.trample_damage = rules.trample_damage as i32;
+    i.trample_threshold = rules.trample_threshold;
+}
+
+pub(super) fn notify_damage(victim: u64) {
+    let (class, complex) =
+        unit(victim, |w, u| Some((u.class_in(w).map_or(0, |k| k.handle()), u.complex_unit_handle_in(w))))
+            .unwrap_or_default();
+    crate::units::cls_status_host::ee_units_st_unit_damaged(class, complex);
+}
+
 fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a: &mut EeCombatWorldArgs) -> u64 {
-    let bits = |v: f32| u64::from(v.to_bits());
     let ctx = ctx.expect("query context");
     match code {
         EE_COMBAT_W_AG_NEW_LOCATION => {
@@ -171,29 +156,6 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
             effects().create(&EffectRequest { graphic_effect: effect, place });
             0
         }
-        EE_COMBAT_W_DI_WEAPON_FACTOR => {
-            let weapon = unit(other, |w, u| u.class_in(w).map(|k| weapon_of(&k))).unwrap_or(0);
-            bits(ee_data::tables::weapon_to_hit_factor(weapon as usize, a[0] as usize))
-        }
-        EE_COMBAT_W_RULE_FANATIC_FACTOR => bits(rule_float(&crate::tech::civ::rules().combat.fanatic_factor)),
-        crate::combat::damage::EE_COMBAT_W_ELEVATION => {
-            let class = ctx.borrow().class;
-            bits(crate::units::uc_rest::elevation_factor(
-                &mut crate::units::uc_body::game::Game::default(),
-                class,
-                object,
-                other,
-            ))
-        }
-        EE_COMBAT_W_HC_SPECIAL_WEAPON => read_world(|w| w.unit_classes().handle_at(777).unwrap_or(0)),
-        EE_COMBAT_W_HC_UPGRADE_ATTACK => bits(read_world(|w| w.upgrade(a[0] as u64).map_or(0.0, |s| s.fields.mAttack))),
-        crate::combat::damage::EE_COMBAT_W_UNIT_DAMAGED => {
-            let (class, complex) =
-                unit(object, |w, u| Some((u.class_in(w).map_or(0, |k| k.handle()), u.complex_unit_handle_in(w))))
-                    .unwrap_or((0, 0));
-            crate::units::cls_status_host::ee_units_st_unit_damaged(class, complex);
-            0
-        }
         EE_COMBAT_W_PATH_START_AT => {
             // `GetPathStart`: point bits into `a[0..3]`
             if let Some((point, _length)) =
@@ -228,13 +190,6 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
             let class = crate::units::rec::unit_class_handle(other);
             u64::from(crate::units::ag_host::can_attack_class(object, class))
         }
-        EE_COMBAT_W_DI_ATTACK_FACTOR => {
-            let player = |u: u64| unit(u, |w, v| v.player_in(w).map(|p| p.id())).unwrap_or(0) as u32;
-            let class = crate::units::rec::unit_class_handle(other);
-            let factor =
-                crate::combat::captured::ee_combat_attack_factor_of(a[0] as i32, class, player(object), player(other));
-            bits(factor)
-        }
         // (unsigned long)(long) and (unsigned long) of the int64s: the same low bits
         EE_COMBAT_W_TS_TILE_AT_LOCATION | EE_COMBAT_W_TS_TILE => crate::units::cu_view::map_tile(a[0], a[1]) as u64,
         EE_COMBAT_W_TS_SEEN => u64::from(crate::units::cu_view::tile_seen(a[0] as u64, object, 1)),
@@ -243,14 +198,6 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
             let tile = TileView::from_world_handle(w, a[0] as u64);
             u64::from(tile.is_some_and(|k| k.visibility(player) > 1))
         }),
-        EE_COMBAT_W_HC_UPGRADE => {
-            let Some(unit_type) = crate::combat::world_views::read_class(a[0] as u64, |c| c.fields.mUnitType as usize)
-            else {
-                return 0;
-            };
-            let player = crate::units::rec::unit_player_handle(object);
-            crate::units::player_upgrades::at(player, unit_type)
-        }
         EE_COMBAT_W_DM_DEFAULT_POINT => {
             let model = crate::units::host_fwd::unit_model(object);
             let part = crate::world::game_hooks::shared().graphics.part(model, 0, crate::geom::graphic::Tags::Count);
@@ -272,11 +219,6 @@ fn class_script(object: u64) -> u64 {
 /// `class->mShotEffect`
 fn shot_effect(class: u64) -> u64 {
     crate::combat::world_views::read_class(class, |k| k.links.mShotEffect.raw() as u64).unwrap_or(0)
-}
-
-/// the class's `mWeapon`
-fn weapon_of(k: &ClassView<'_>) -> i32 {
-    k.unit_class().fields.mWeapon
 }
 
 /// `mHelpGoal->GetStartAction()`
@@ -305,7 +247,6 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
     }
     let query = EeCombatQueryHost {
         ctx: Some(&c),
-        read,
         handle,
         act,
         location,
