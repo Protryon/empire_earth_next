@@ -423,7 +423,6 @@ fn the_ai_military_effects_do_nothing() {
     // main's stage 5 deleted the C++ attack groups these effects raised and aimed
     for action in 0..3 {
         let mut w = World::new(4).object(5, &[30]).unit(30, living(1, 3, 3));
-        w.answers.insert(Trace::PlayerIsComputer, 1);
         let mut e = effect(6);
         e.mAIAction = action;
         e.mPlayer = 4;

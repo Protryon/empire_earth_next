@@ -150,11 +150,11 @@ pub trait Lookups {
     /// The effect `effect`'s fields.
     fn effect(&self, effect: *mut c_void) -> Option<EeScenarioEffectFields>;
     /// `gWorld.mScenarioManager->GetArea(index)->GetCenterTile()`, packed (x low, y high).
-    fn area_center(&self, index: i64) -> i64;
+    fn area_center(&self, index: u32) -> i64;
     /// `GetArea(index)`'s typed id.
-    fn area(&self, index: i64) -> Option<crate::ids::ScenarioElementId>;
+    fn area(&self, index: u32) -> Option<crate::ids::ScenarioElementId>;
     /// `GetScenarioObject(index)`'s typed id.
-    fn object(&self, index: i64) -> Option<crate::ids::ScenarioElementId>;
+    fn object(&self, index: u32) -> Option<crate::ids::ScenarioElementId>;
     /// `GetTrigger(index)`'s typed id.
     fn trigger(&self, index: u32) -> Option<crate::ids::ScenarioElementId>;
     /// `EEChangeUnit(attribute, percent, unit, minimum, maximum, random, mode)` (entry.rs's).
@@ -386,7 +386,7 @@ fn answer_from(
             let stats_of = |handle: i64| StatsView::of(t, handle as u64);
             let class_of = |handle: i64| ClassView::of(t, handle as u64);
             let player_of = |handle: i64| PlayerView::of(t, handle as u64);
-            let class_at = |i: i64| if i < 0 { None } else { ClassView::by_index(t, i as usize) };
+            let class_at = |i: i32| if i < 0 { None } else { ClassView::by_index(t, i as usize) };
             let h = |v: Option<u64>| v.unwrap_or(0) as i64;
             let effect = || look.effect(ctx_host.effect);
             let b = |v: bool| Some(v as i64);
@@ -439,9 +439,9 @@ fn answer_from(
             let context_complex = || by(ctx_host.unit as u64).and_then(|u| u.complex_unit());
             let player = |i: i64| if i < 0 { None } else { w.player(i as usize) };
             let tile = |x: i32, y: i32| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y)));
-            let effect_object_id = || look.object(effect()?.mObject as i64);
+            let effect_object_id = || look.object(effect()?.mObject);
             let effect_object = || effect_object_id().and_then(|id| store::with_object(id, |o| o.mFields));
-            let area = |i: i64| look.area(i).and_then(|id| store::with_area(id, |r| r.mFields));
+            let area = |i| look.area(i).and_then(|id| store::with_area(id, |r| r.mFields));
             // the effect's technology's node in player slot `i`'s tree
             let effect_node = |i: i32| player(i64::from(i))?.tech_tree()?.node(effect()?.mTechnology as i64);
             match op {
@@ -466,9 +466,9 @@ fn answer_from(
                 WorldOp::AreaCenter(arg0) => Some(look.area_center(arg0)),
                 WorldOp::CurrentPlayer => Some(w.current_player_index()),
                 WorldOp::InCinematic => b(w.in_cinematic()),
-                WorldOp::PlayerObserver(arg0) => b(player(arg0).is_some_and(|p| p.observer())),
+                WorldOp::PlayerObserver(arg0) => b(player(i64::from(arg0)).is_some_and(|p| p.observer())),
                 // Create Units' unit's (world_compose.rs create_unit; on handles)
-                WorldOp::CreationClass(arg0) => Some(h(class_at(arg0.into()).map(|k| k.handle()))),
+                WorldOp::CreationClass(arg0) => Some(h(class_at(arg0).map(|k| k.handle()))),
                 WorldOp::IsLandBuilding(arg0) => b(ClassView::of(t, arg0).is_some_and(|k| k.land_building())),
                 WorldOp::OnNode(arg0) => b(by(arg0).is_some_and(|u| u.has_tile_node())),
                 WorldOp::Air(arg0) => {
@@ -605,7 +605,7 @@ fn answer_from(
                     b(effect_node(arg0).and_then(|n| n.data()).is_some_and(|d| d.mMakesUnit))
                 }
                 WorldOp::TechClassExists(arg0) => {
-                    b(effect_node(arg0).and_then(|n| n.data()).is_some_and(|d| class_at(d.mUnitClass as i64).is_some()))
+                    b(effect_node(arg0).and_then(|n| n.data()).is_some_and(|d| class_at(d.mUnitClass).is_some()))
                 }
                 WorldOp::ApplyTechKind(arg0) => {
                     Some(effect_node(arg0).and_then(|n| n.data()).map_or(0, |d| d.mKind as i64))
@@ -684,7 +684,7 @@ fn answer_from(
                 WorldOp::AreaExists(arg0) => b(area(arg0).is_some()),
                 WorldOp::AreaUnset(arg0) => b(area(arg0)?.is_unset()),
                 WorldOp::AreaOffMap(arg0) => b(area(arg0)?.is_off_map()),
-                WorldOp::TaskAreaOffMap => b(area(effect()?.mTaskArea as i64)?.is_off_map()),
+                WorldOp::TaskAreaOffMap => b(area(effect()?.mTaskArea)?.is_off_map()),
                 WorldOp::ClassCount => Some(ClassView::count(t) as i64),
                 WorldOp::ClassExists(arg0) => b(class_at(arg0).is_some()),
                 WorldOp::ClassAir(arg0) => b(class_at(arg0).is_some_and(|k| domains(k, kMovementAir as u8))),

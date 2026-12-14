@@ -331,11 +331,11 @@ pub mod game {
         fn effect(&self, effect: *mut c_void) -> Option<EeScenarioEffectFields> {
             opt_elem_id(effect).and_then(|id| crate::scenario::store::with_effect(id, |e| e.mFields))
         }
-        fn area(&self, index: i64) -> Option<crate::ids::ScenarioElementId> {
-            current_element(lists::ScenarioElementKind::Areas, index as u32 as usize)
+        fn area(&self, index: u32) -> Option<crate::ids::ScenarioElementId> {
+            current_element(lists::ScenarioElementKind::Areas, index as usize)
         }
-        fn object(&self, index: i64) -> Option<crate::ids::ScenarioElementId> {
-            current_element(lists::ScenarioElementKind::Objects, index as u32 as usize)
+        fn object(&self, index: u32) -> Option<crate::ids::ScenarioElementId> {
+            current_element(lists::ScenarioElementKind::Objects, index as usize)
         }
         fn trigger(&self, index: u32) -> Option<crate::ids::ScenarioElementId> {
             current_element(lists::ScenarioElementKind::Triggers, index as usize)
@@ -360,7 +360,7 @@ pub mod game {
                 mode,
             );
         }
-        fn area_center(&self, index: i64) -> i64 {
+        fn area_center(&self, index: u32) -> i64 {
             let (x, y) = area_center_tile::<G>(
                 current_element(lists::ScenarioElementKind::Areas, index as usize).map_or_else(null, elem_ptr),
             );
@@ -969,7 +969,7 @@ pub mod game {
         use crate::scenario::world_views::Lookups;
         with_run::<G>(e, |h| {
             let index = crate::scenario::store::with_effect(elem_id(e), |ef| ef.mFields.mObject).expect("live effect");
-            let Some(object) = Look::<G>(std::marker::PhantomData).object(index as i64) else {
+            let Some(object) = Look::<G>(std::marker::PhantomData).object(index) else {
                 return;
             };
             h.ctx.host_mut().object = core::ptr::with_exposed_provenance_mut(object.to_raw() as usize);
