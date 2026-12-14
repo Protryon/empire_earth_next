@@ -39,7 +39,7 @@ impl UcgSeaRust for Mock {
     }
     fn create_at(&mut self, _: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64 {
         self.sea.creation = Some((player, foundation, creator));
-        self.sea.created_at = self.log.len();
+        self.sea.created_at = self.ground_calls.len();
         self.sea.location = [t.m[0][3], t.m[1][3], t.m[2][3]];
         40
     }
@@ -93,7 +93,8 @@ fn a_submarine_tile_asks_the_ground_under_the_cruise_depth() {
 
 #[test]
 fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
-    let mut h = Mock::default().with_complex(41).float(EE_UNITS_UC_GROUND_LOCATION, [1.0, 2.0, -0.5, 0.0]);
+    let mut h = Mock::default().with_complex(41);
+    h.grounded = Some([1.0, 2.0, -0.5]);
     let mut m = [[0.0f32; 4]; 4];
     m[0][3] = 1.0;
     m[1][3] = 2.0;
@@ -104,9 +105,9 @@ fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
     assert_eq!(h.sea.placed, Some((41, [1.0, 2.0, -3.0])));
     let mut h = Mock::default();
     submerged_create_unit(&mut h, 1, [3.0, 4.0, -4.0], 2, false, 0);
-    assert_eq!(h.floats_of(EE_UNITS_UC_GROUND_LOCATION)[0][..3], [3.0, 4.0, -4.0]);
+    assert_eq!(h.ground_calls[0].1, [3.0, 4.0, -4.0]);
     assert_eq!(h.sea.creation, Some((2, false, 0)));
-    assert!(h.at(EE_UNITS_UC_GROUND_LOCATION) < h.sea.created_at);
+    assert_eq!(h.sea.created_at, 1);
 }
 
 #[test]

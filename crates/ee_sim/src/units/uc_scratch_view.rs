@@ -33,7 +33,6 @@ pub(crate) struct Scratch {
     regenerate: EeCombatRegenerateOut,
     handle: EeUnitsEffectHandle,
     tile: Tile,
-    line: Vec<Tile>,
     pub(super) surrounding: Vec<Tile>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.
     pub(super) tags: Vec<crate::geom::graphic::Tag>,
@@ -337,11 +336,6 @@ pub(crate) fn scratch_view(
             crate::units::uc_view::with_class_mut(&x.cls()?, |c| {
                 c.mLastUnitGoneTime = ee_base::time::ee_time_get() as i32;
             });
-            0
-        }
-        // unit a's first goal queue's new goal b (goals.rs)
-        EE_UNITS_UC_QUEUE_GOAL_ON => {
-            crate::units::goals::ee_units_unit_queue_goal(x.a, b as u64, 0);
             0
         }
         // `ee_units_group_contains(theUnit->GetPlayer()->mActiveGroup, theUnit)` (group_obj.rs)
