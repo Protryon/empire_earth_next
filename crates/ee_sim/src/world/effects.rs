@@ -39,6 +39,10 @@ pub enum EffectPlace<'a> {
     UnitToPoint { unit: u64, at: Ge3DPoint, goal_index: u32 },
     /// `CreatePlacedEffect`: at a point
     Placed { at: Ge3DPoint },
+    /// Scatter impact variants or renew a nearby shell hole immediately.
+    ImpactDecal { at: Ge3DPoint },
+    /// Place a blood stain, offset by the animal's heading for horses and giraffes.
+    TrackDecal { at: Ge3DPoint, unit_type: u32, heading: [f32; 2] },
     /// `CreateTransformationEffect`: at a transformation
     Transformation(GeTransformation),
     /// `CreateLineEffect`: along a line

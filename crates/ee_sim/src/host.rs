@@ -11,8 +11,6 @@
 use std::ffi::{c_void, CStr};
 use std::sync::OnceLock;
 
-use ee_base::math::types::Ge3DPoint;
-
 /// A graphic resource can be preloaded, unloaded, or released when its
 /// owning template is destroyed. Unloading alone does not release ownership.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,9 +38,7 @@ pub struct GameHost {
     pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
     pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,
     pub ee_gamecpp_civ_add_upgrades: fn(u64, &[u32], i32, bool),
-    /// The decals (gamecpp effect_host.rs), the map's sight (map_more.rs)
-    pub ee_gamecpp_fx_place_impact_decal: fn(*mut c_void, *const Ge3DPoint),
-    pub ee_gamecpp_fx_place_track_decal: fn(*mut c_void),
+    /// The map's sight (map_more.rs)
     pub ee_gamecpp_mx_sight: fn(*mut c_void, *mut c_void, f32, f32, f32, bool, bool),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
     /// A player's pending unit (rts units.rs), the physics' unit
@@ -63,7 +59,6 @@ pub struct GameHost {
     pub remove_share_bonus: fn(),
     pub ee_screens_cb_set_blinking: fn(bool) -> i32,
     pub ee_screens_ui_in_scenario_editor: fn() -> bool,
-    pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
     pub editor_unit_under_mouse: fn() -> i32,
     pub insurance_notice: fn(u64, &[u8]),
     pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
