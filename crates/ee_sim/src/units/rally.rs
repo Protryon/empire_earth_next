@@ -250,7 +250,7 @@ fn rally_goal(
         return location(host, rally);
     }
     let goal = if target.unit_type == UNIT_TYPE_FARM
-        || (target.land_building != 0 && target.hit_points < host.unit_max_hit_points(target.id))
+        || (target.land_building != 0 && target.hit_points < i64::from(host.unit_max_hit_points(target.id)))
     {
         let spec = EeGoalSpec::Build { target: target.id, b1c: true };
         host.goal_new(&spec)

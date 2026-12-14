@@ -519,7 +519,7 @@ impl<G: Host> Host for DryHost<G> {
         self.log_route(route);
         route
     }
-    fn object_unit_type(&mut self, unit: u32) -> i64 {
+    fn object_unit_type(&mut self, unit: u32) -> Option<u32> {
         self.game.object_unit_type(unit)
     }
     fn group_set_queued(&mut self, group: HostRef, queued: bool) {
@@ -616,12 +616,12 @@ impl<G: Host> Host for DryHost<G> {
     fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
         self.log(&[UNLOAD_WARNING, pid(player), x as u32, y as u32]);
     }
-    fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i64> {
+    fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i32> {
         let class = self.game.technology_unit_class(player, technology);
         self.log(&[TECH_CLASS, pid(player), technology as u32, u32::from(class.is_some()), class.unwrap_or(-1) as u32]);
         class
     }
-    fn player_num_capitols(&mut self, player: HostRef) -> i64 {
+    fn player_num_capitols(&mut self, player: HostRef) -> i32 {
         let n = self.game.player_num_capitols(player);
         self.log(&[CAPITOLS, pid(player), n as u32]);
         n
@@ -632,7 +632,7 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[CAN_PRODUCE, pid(player), technology as u32]);
         true
     }
-    fn can_place_on_tile(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> bool {
+    fn can_place_on_tile(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> bool {
         let r = self.game.can_place_on_tile(player, unit_type, x, y);
         self.log(&[CAN_PLACE, pid(player), unit_type as u32, x as u32, y as u32, u32::from(r)]);
         true
@@ -704,7 +704,7 @@ impl<G: Host> Host for DryHost<G> {
         ]);
         c
     }
-    fn calamity_can_cast_at(&mut self, _class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i64 {
+    fn calamity_can_cast_at(&mut self, _class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32 {
         // 0 ("can") without asking: CanCastAt is the tech capture's CCAS record, which the sweep must not add
         self.log(&[CAN_CAST, unit, x as u32, y as u32, target]);
         0
@@ -714,12 +714,12 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[CONTAINS, pid(player), technology as u32, unit_type as u32, u32::from(r)]);
         r
     }
-    fn unit_power(&mut self, unit: u32) -> i64 {
+    fn unit_power(&mut self, unit: u32) -> i32 {
         let p = self.game.unit_power(unit);
         self.log(&[POWER, unit, p as u32]);
         p
     }
-    fn calamity_cost(&mut self, class: HostRef) -> i64 {
+    fn calamity_cost(&mut self, class: HostRef) -> i32 {
         let c = self.game.calamity_cost(class);
         self.log(&[COST, c as u32]);
         c
@@ -771,7 +771,7 @@ impl<G: Host> Host for DryHost<G> {
     fn unit_clear_goals(&mut self, unit: u32) {
         self.log(&[CLEAR_GOALS, unit]);
     }
-    fn object_hit_points(&mut self, unit: u32) -> i64 {
+    fn object_hit_points(&mut self, unit: u32) -> i32 {
         self.game.object_hit_points(unit)
     }
     fn player_record(&mut self, player: u64) -> Option<crate::units::players::PlayerRecord> {
@@ -796,10 +796,10 @@ impl<G: Host> Host for DryHost<G> {
     fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
         self.game.unit_can_attack_class(unit, target)
     }
-    fn unit_max_hit_points(&mut self, unit: u32) -> i64 {
+    fn unit_max_hit_points(&mut self, unit: u32) -> i32 {
         self.game.unit_max_hit_points(unit)
     }
-    fn unit_garrison_capacity(&mut self, unit: u32) -> i64 {
+    fn unit_garrison_capacity(&mut self, unit: u32) -> i32 {
         self.game.unit_garrison_capacity(unit)
     }
     fn unit_has_tile_node(&mut self, unit: u32) -> bool {
@@ -808,7 +808,7 @@ impl<G: Host> Host for DryHost<G> {
     fn unit_shares_rally_point(&mut self, unit: u32, unit_type: i64) -> bool {
         self.game.unit_shares_rally_point(unit, unit_type)
     }
-    fn unit_num_goal_queues(&mut self, unit: u32) -> i64 {
+    fn unit_num_goal_queues(&mut self, unit: u32) -> usize {
         self.game.unit_num_goal_queues(unit)
     }
     fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
@@ -843,7 +843,7 @@ impl<G: Host> Host for DryHost<G> {
     fn object_record(&mut self, unit: u32) -> Option<crate::units::store::EeUnitRecord> {
         self.game.object_record(unit)
     }
-    fn unit_air_traffic_type(&mut self, unit: u32) -> i64 {
+    fn unit_air_traffic_type(&mut self, unit: u32) -> i32 {
         self.game.unit_air_traffic_type(unit)
     }
     fn unit_queue_clear(&mut self, unit: u32, queue: i64) {
@@ -886,12 +886,12 @@ impl<G: Host> Host for DryHost<G> {
         Self::log_ids(&mut self.log, units);
         HostRef(self.new_goal(DryGoal { ctor: CTOR_NEW_LOAD, kind, unit: carrier, real: std::ptr::null_mut() }))
     }
-    fn load_goal_fields(&mut self, goal: HostRef) -> (bool, i64, i64) {
+    fn load_goal_fields(&mut self, goal: HostRef) -> (bool, i32, i32) {
         // a load goal the dry host made is valid for an even carrier id and its tile is the carrier's
         let g = self.goal_of(goal.0);
         let (valid, x, y) = if g.real.is_null() {
             let (x, y) = reads::tile(g.unit);
-            (g.unit & 1 == 0, x, y)
+            (g.unit & 1 == 0, x as i32, y as i32)
         } else {
             self.game.load_goal_fields(HostRef(g.real))
         };
@@ -931,7 +931,7 @@ impl<G: Host> Host for DryHost<G> {
     fn unit_shares_research(&mut self, unit: u32, unit_type: i64) -> bool {
         self.game.unit_shares_research(unit, unit_type)
     }
-    fn unit_research_state(&mut self, unit: u32) -> (i64, i64, bool) {
+    fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
         self.game.unit_research_state(unit)
     }
     fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
@@ -940,10 +940,10 @@ impl<G: Host> Host for DryHost<G> {
     fn player_hack_class(&mut self, player: HostRef) -> i32 {
         self.game.player_hack_class(player)
     }
-    fn unit_class_count(&mut self) -> i64 {
+    fn unit_class_count(&mut self) -> usize {
         self.game.unit_class_count()
     }
-    fn unit_class_info(&mut self, unit_type: i32) -> Option<(i64, bool)> {
+    fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)> {
         self.game.unit_class_info(unit_type)
     }
     fn player_class_scale(&mut self, player_id: i64, unit_type: i32) -> f32 {
@@ -958,7 +958,7 @@ impl<G: Host> Host for DryHost<G> {
 }
 
 impl<G: Host> crate::units::host::ConstructionHost for DryHost<G> {
-    fn make_building(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> u32 {
+    fn make_building(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> u32 {
         self.log(&[MAKE_BUILDING, pid(player), unit_type as u32, x as u32, y as u32]);
         DRY_BUILDING
     }

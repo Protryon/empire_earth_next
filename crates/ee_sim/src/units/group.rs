@@ -110,7 +110,7 @@ pub fn world_complex_unit(host: &mut impl Host, id: u32) -> Option<u32> {
 pub fn unit_type(host: &mut impl Host, id: u32) -> i64 {
     match host.unit(id) {
         Some(unit) => unit.unit_type,
-        None => host.object_unit_type(id),
+        None => host.object_unit_type(id).map_or(-1, i64::from),
     }
 }
 
@@ -703,6 +703,15 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_object_class_is_distinct_from_all_unsigned_type_ids() {
+        let mut host = MockHost::default();
+        assert_eq!(unit_type(&mut host, 7), -1);
+        host.object_types.insert(7, u32::MAX);
+        assert_eq!(unit_type(&mut host, 7), i64::from(u32::MAX));
+        assert_eq!(host.calls, [Call::ObjectType(7), Call::ObjectType(7)]);
+    }
+
+    #[test]
     fn the_formation_slots() {
         let land = unit(1, EE_MOVEMENT_LAND);
         let air = unit(2, EE_MOVEMENT_AIR);
@@ -987,7 +996,7 @@ mod tests {
         assert_eq!(host.calls, vec![Call::AddUnitTile(first, 0x0100_0002, player)]);
         let mut host = base();
         host.units.remove(&first);
-        host.object_types.insert(first, EE_UNIT_TYPE_PATH_POINT);
+        host.object_types.insert(first, EE_UNIT_TYPE_PATH_POINT as u32);
         host.units.insert(0x0100_0002, complex(0x0100_0002, 3));
         patrol(&mut host, player, selection, 0x0100_0002);
         assert_eq!(host.calls, vec![Call::ObjectType(first), Call::AddUnitTile(first, 0x0100_0002, player)]);
@@ -1157,7 +1166,7 @@ mod tests {
             if in_store {
                 host.units.insert(first, complex(first, EE_UNIT_TYPE_PATH_POINT));
             } else {
-                host.object_types.insert(first, EE_UNIT_TYPE_PATH_POINT);
+                host.object_types.insert(first, EE_UNIT_TYPE_PATH_POINT as u32);
             }
             add_patrol_point(&mut host, player, selection, 4.0, 5.0);
             let tail = host.calls.last().unwrap();

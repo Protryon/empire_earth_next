@@ -107,8 +107,8 @@ pub trait Host {
     fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef);
     /// `unit->mPatrolGroup` (a route, for a goal spec's `object`)
     fn unit_patrol_group(&mut self, unit: u32) -> HostRef;
-    /// `unit->mUnitClass->mUnitType` read on the object (-1: no class), for a unit the store does not hold
-    fn object_unit_type(&mut self, unit: u32) -> i64;
+    /// `unit->mUnitClass->mUnitType` read on the object (None: no class), for a unit the store does not hold
+    fn object_unit_type(&mut self, unit: u32) -> Option<u32>;
     /// `group->mIsQueued = queued`
     fn group_set_queued(&mut self, group: HostRef, queued: bool);
     /// `EEActiveGroup::SpreadAroundResource(target)`
@@ -162,13 +162,13 @@ pub trait Host {
     /// `player->mEvents.AddEvent(U2DPoint<long>(x, y), 2, player, 0x7c3b, false)`: "cannot unload there"
     fn unload_warning(&mut self, player: HostRef, x: i64, y: i64);
     /// `player->mTechnologies->Get(technology)->mData->mUnitClass` (None: the player has no such node)
-    fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i64>;
+    fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i32>;
     /// `player->mNumCapitols`
-    fn player_num_capitols(&mut self, player: HostRef) -> i64;
+    fn player_num_capitols(&mut self, player: HostRef) -> i32;
     /// `player->CanProduce(technology, 0x20, 1, true, 3, NULL)`
     fn can_produce(&mut self, player: HostRef, technology: i32) -> bool;
     /// `EECanPlaceOnTile(player, unit_type, x, y, false, 1)`
-    fn can_place_on_tile(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> bool;
+    fn can_place_on_tile(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> bool;
     /// the farms `EEFindFreeFarm(unit, true, &ring)` finds from ring 1 on until it finds none, in order (unit: a
     /// complex unit's id; EE_UNIT_ID_NONE: none)
     fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>);
@@ -200,13 +200,13 @@ pub trait Host {
     /// the class, its `mClassEnum`, its `mIsCastByAllSelected` (None: no node, or no class)
     fn calamity_of(&mut self, player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)>;
     /// `class->CanCastAt(unit, location, x, y, true, target (EE_UNIT_ID_NONE: NULL))`: 0 when it can
-    fn calamity_can_cast_at(&mut self, class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i64;
+    fn calamity_can_cast_at(&mut self, class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32;
     /// `player->mTechnologies->Get(technology)->Contains(unit_type)`
     fn technology_contains(&mut self, player: HostRef, technology: i32, unit_type: i64) -> bool;
     /// `unit->mPower`, read on the object
-    fn unit_power(&mut self, unit: u32) -> i64;
+    fn unit_power(&mut self, unit: u32) -> i32;
     /// `class->GetCost()`
-    fn calamity_cost(&mut self, class: HostRef) -> i64;
+    fn calamity_cost(&mut self, class: HostRef) -> i32;
     /// `unit->mPlayer` (the player object, as the bodies' player references are)
     fn unit_player(&mut self, unit: u32) -> HostRef;
     /// `EEActiveGroup::SplitCalamityCasters(class, player's node of the technology, target)`
@@ -225,7 +225,7 @@ pub trait Host {
     /// `unit->ClearGoals(0)`
     fn unit_clear_goals(&mut self, unit: u32);
     /// `unit->mHitPoints` read on the object, for a unit the store does not hold
-    fn object_hit_points(&mut self, unit: u32) -> i64;
+    fn object_hit_points(&mut self, unit: u32) -> i32;
     /// A player object's diplomacy table (`players`), None when it has none.
     fn player_record(&mut self, player: u64) -> Option<PlayerRecord>;
     /// `player->mActiveGroup` (null: none)
@@ -241,15 +241,15 @@ pub trait Host {
     /// `unit->mComplexUnit->CanAttackClass(target->mUnitClass)`
     fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool;
     /// `unit->mStats->mMaxHitPoints`
-    fn unit_max_hit_points(&mut self, unit: u32) -> i64;
+    fn unit_max_hit_points(&mut self, unit: u32) -> i32;
     /// `unit->mUnitClass->mGarrisonCapacity`
-    fn unit_garrison_capacity(&mut self, unit: u32) -> i64;
+    fn unit_garrison_capacity(&mut self, unit: u32) -> i32;
     /// `unit->mTileNode != NULL`
     fn unit_has_tile_node(&mut self, unit: u32) -> bool;
     /// `unit->mUnitClass->SharesRallyPoint(unit_type)`
     fn unit_shares_rally_point(&mut self, unit: u32, unit_type: i64) -> bool;
     /// `unit->GetNumGoalQueues()`
-    fn unit_num_goal_queues(&mut self, unit: u32) -> i64;
+    fn unit_num_goal_queues(&mut self, unit: u32) -> usize;
     /// `unit->ClearGoalQueue(queue)`
     fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64);
     /// `unit->ClearAllGoalQueues()`
@@ -268,7 +268,7 @@ pub trait Host {
     /// points, class category and type (-1: no class), command and tile; None when no unit has the id.
     fn object_record(&mut self, unit: u32) -> Option<EeUnitRecord>;
     /// `unit->mUnitClass->mAirTrafficType`
-    fn unit_air_traffic_type(&mut self, unit: u32) -> i64;
+    fn unit_air_traffic_type(&mut self, unit: u32) -> i32;
     /// `unit->mGoalQueues[queue].Clear()` (the queue alone: not `ClearGoalQueue`)
     fn unit_queue_clear(&mut self, unit: u32, queue: i64);
     /// `unit->GetPlayer()->mAirTraffic[unit->mUnitClass->mAirTrafficType - 1]->ClearAirportQueue(unit, 0)`
@@ -293,7 +293,7 @@ pub trait Host {
     /// (the carrier takes it through `unit_take_load_goal`; an invalid garrison goal is never deleted, as the original)
     fn load_goal_new(&mut self, kind: u8, carrier: u32, units: &[u32], flag: bool) -> HostRef;
     /// A load goal's `IsLoadGarrisonValid()` and `GetLoadUnitTile()`
-    fn load_goal_fields(&mut self, goal: HostRef) -> (bool, i64, i64);
+    fn load_goal_fields(&mut self, goal: HostRef) -> (bool, i32, i32);
     /// `goal->Clone()` of a load goal
     fn load_goal_clone(&mut self, goal: HostRef) -> Option<GoalHandle>;
     /// `unit->SetGoal(goal, 0, 0)`: the carrier takes the new load goal
@@ -312,15 +312,15 @@ pub trait Host {
     /// `unit->mUnitClass->SharesResearch(unit_type)`
     fn unit_shares_research(&mut self, unit: u32, unit_type: i64) -> bool;
     /// `unit->GetBuildQueueSize()`, `mCurrentResearch`, `mIsDisabled`
-    fn unit_research_state(&mut self, unit: u32) -> (i64, i64, bool);
+    fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool);
     /// `unit->QueueResearch(technology, front)`
     fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool);
     /// `player->mHackUnitClass`
     fn player_hack_class(&mut self, player: HostRef) -> i32;
     /// `EEUnitClassCount()`
-    fn unit_class_count(&mut self) -> i64;
+    fn unit_class_count(&mut self) -> usize;
     /// `gUnitClassTable[unit_type]`'s `mCategory` and `IsLandBuilding()`, None for no class
-    fn unit_class_info(&mut self, unit_type: i32) -> Option<(i64, bool)>;
+    fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)>;
     /// `gWorld.mPlayers[player_id]->mUnitClassUpgrades[the class's type]->mScale`
     fn player_class_scale(&mut self, player_id: i64, unit_type: i32) -> f32;
     /// `gWorld.GetMap()->GetTile(x, y) != NULL`
@@ -334,7 +334,7 @@ pub trait Host {
 /// stream. Query-only hosts and ordinary selection commands need no such access.
 pub trait ConstructionHost: Host {
     /// `EEMakeBuilding(player, unit_type, x, y)` as an id (EE_UNIT_ID_NONE: none)
-    fn make_building(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> u32;
+    fn make_building(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> u32;
     /// The cheat's building of the class for the player at its lower left corner, built (the creation sound for the
     /// current player)
     fn hack_create_building(&mut self, unit_type: i32, x: i64, y: i64, player_id: i64);
@@ -546,8 +546,8 @@ pub mod game {
         fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
             href(view_of(unit, |u| u.patrol_group_handle()).unwrap_or(0))
         }
-        fn object_unit_type(&mut self, unit: u32) -> i64 {
-            view_of(unit, |u| u.class().map_or(-1, |c| c.unit_type() as i64)).unwrap_or(-1)
+        fn object_unit_type(&mut self, unit: u32) -> Option<u32> {
+            view_of(unit, |u| u.class().map(|c| c.unit_class().fields.mUnitType)).flatten()
         }
         fn group_set_queued(&mut self, group: HostRef, queued: bool) {
             group_fields(group, |f| f.mIsQueued = queued)
@@ -645,15 +645,15 @@ pub mod game {
         fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
             self.player_event(player, x, y, 0x7c3b)
         }
-        fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i64> {
+        fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i32> {
             with_player(player, |p| {
                 let node = p.tech_tree()?.node(i64::from(technology))?;
-                Some(node.data().map_or(-1, |d| d.mUnitClass as i64))
+                Some(node.data().map_or(-1, |d| d.mUnitClass))
             })
             .flatten()
         }
-        fn player_num_capitols(&mut self, player: HostRef) -> i64 {
-            with_player(player, |p| p.player().saved.mNumCapitols as i64).unwrap_or(0)
+        fn player_num_capitols(&mut self, player: HostRef) -> i32 {
+            with_player(player, |p| p.player().saved.mNumCapitols).unwrap_or(0)
         }
         // `c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there
         #[allow(clippy::unnecessary_cast)]
@@ -667,12 +667,12 @@ pub mod game {
                 None,
             )
         }
-        fn can_place_on_tile(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> bool {
+        fn can_place_on_tile(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> bool {
             // EECanPlaceOnTile(player, type, x, y, false, true) (uu_ffi.rs)
             crate::units::uu_ffi::ee_units_uu_can_place_unit_on_tile(
                 player.0 as usize as u64,
                 0,
-                unit_type as i32,
+                unit_type,
                 x as i32,
                 y as i32,
                 0,
@@ -762,7 +762,7 @@ pub mod game {
                 uh::calamity_of(&mut UhGame::default(), player.0 as usize as u64, technology);
             (class != 0).then_some((href(class), class_enum, all))
         }
-        fn calamity_can_cast_at(&mut self, class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i64 {
+        fn calamity_can_cast_at(&mut self, class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32 {
             uh::calamity_can_cast_at(&mut UhGame::default(), class.0 as usize as u64, unit, x, y, target)
         }
         fn technology_contains(&mut self, player: HostRef, technology: i32, unit_type: i64) -> bool {
@@ -774,14 +774,14 @@ pub mod game {
             })
             .unwrap_or(false)
         }
-        fn unit_power(&mut self, unit: u32) -> i64 {
-            view_of(unit, |u| u.power()).unwrap_or(0)
+        fn unit_power(&mut self, unit: u32) -> i32 {
+            view_of(unit, |u| u.complex_fields().mPower).unwrap_or(0)
         }
-        fn calamity_cost(&mut self, class: HostRef) -> i64 {
+        fn calamity_cost(&mut self, class: HostRef) -> i32 {
             crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Handle(
                 class.0 as usize as u64,
             ))
-            .map_or(0, |c| i64::from(c.cost))
+            .map_or(0, |c| c.cost)
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
             // the unit's mPlayer
@@ -816,8 +816,8 @@ pub mod game {
         fn unit_clear_goals(&mut self, unit: u32) {
             crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), by_id(unit) as u64, 0)
         }
-        fn object_hit_points(&mut self, unit: u32) -> i64 {
-            view_of(unit, |u| u.hit_points()).unwrap_or(0)
+        fn object_hit_points(&mut self, unit: u32) -> i32 {
+            view_of(unit, |u| u.unit_fields().mHitPoints).unwrap_or(0)
         }
         fn player_record(&mut self, player: u64) -> Option<PlayerRecord> {
             crate::units::players::with_players(|p| p.get(player).copied())
@@ -857,11 +857,11 @@ pub mod game {
             let class = view_of(target, |u| u.class().map_or(0, |c| c.handle())).unwrap_or(0);
             crate::units::ag_host::can_attack_class(by_id(unit) as u64, class)
         }
-        fn unit_max_hit_points(&mut self, unit: u32) -> i64 {
-            view_of(unit, |u| u.stats().map_or(0, |s| s.max_hit_points())).unwrap_or(0)
+        fn unit_max_hit_points(&mut self, unit: u32) -> i32 {
+            view_of(unit, |u| u.stats().map_or(0, |s| s.upgrade().fields.mMaxHitPoints)).unwrap_or(0)
         }
-        fn unit_garrison_capacity(&mut self, unit: u32) -> i64 {
-            view_of(unit, |u| u.class().map_or(0, |c| c.unit_class().fields.mGarrisonCapacity as i64)).unwrap_or(0)
+        fn unit_garrison_capacity(&mut self, unit: u32) -> i32 {
+            view_of(unit, |u| u.class().map_or(0, |c| c.unit_class().fields.mGarrisonCapacity)).unwrap_or(0)
         }
         fn unit_has_tile_node(&mut self, unit: u32) -> bool {
             view_of(unit, |u| u.has_tile_node()).unwrap_or(false)
@@ -874,9 +874,9 @@ pub mod game {
             })
             .unwrap_or(false)
         }
-        fn unit_num_goal_queues(&mut self, unit: u32) -> i64 {
+        fn unit_num_goal_queues(&mut self, unit: u32) -> usize {
             // mGoalQueues.size()
-            view_of(unit, |u| u.goal_queues().len() as i64).unwrap_or(0)
+            view_of(unit, |u| u.goal_queues().len()).unwrap_or(0)
         }
         fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
             // (the queue an `unsigned long`)
@@ -937,8 +937,8 @@ pub mod game {
                 }
             })
         }
-        fn unit_air_traffic_type(&mut self, unit: u32) -> i64 {
-            view_of(unit, |u| u.class().map_or(0, |c| c.unit_class().fields.mAirTrafficType as i64)).unwrap_or(0)
+        fn unit_air_traffic_type(&mut self, unit: u32) -> i32 {
+            view_of(unit, |u| u.class().map_or(0, |c| c.unit_class().fields.mAirTrafficType)).unwrap_or(0)
         }
         fn unit_queue_clear(&mut self, unit: u32, queue: i64) {
             crate::units::goals::clear_queue(crate::units::goal_spec::resolve(unit), queue as usize);
@@ -986,7 +986,7 @@ pub mod game {
         fn load_goal_new(&mut self, kind: u8, carrier: u32, units: &[u32], flag: bool) -> HostRef {
             href(uh::load_goal_new(&mut UhGame::default(), kind, carrier, units, flag))
         }
-        fn load_goal_fields(&mut self, goal: HostRef) -> (bool, i64, i64) {
+        fn load_goal_fields(&mut self, goal: HostRef) -> (bool, i32, i32) {
             uh::load_goal_fields(&mut UhGame::default(), goal.0 as usize as u64)
         }
         fn load_goal_clone(&mut self, goal: HostRef) -> Option<GoalHandle> {
@@ -1037,10 +1037,12 @@ pub mod game {
             })
             .unwrap_or(false)
         }
-        fn unit_research_state(&mut self, unit: u32) -> (i64, i64, bool) {
+        fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
             // GetBuildQueueSize(), mCurrentResearch, mIsDisabled
-            view_of(unit, |u| (u.build_queue_len() as i64, u.current_research(), u.complex_fields().mIsDisabled))
-                .unwrap_or((0, 0, false))
+            view_of(unit, |u| {
+                (u.build_queue_len(), u.complex_fields().mCurrentResearch, u.complex_fields().mIsDisabled)
+            })
+            .unwrap_or((0, 0, false))
         }
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
             crate::units::cu_more::queue_research(
@@ -1053,13 +1055,13 @@ pub mod game {
         fn player_hack_class(&mut self, player: HostRef) -> i32 {
             with_player(player, |p| p.player().fields.mHackUnitClass as i32).unwrap_or(0)
         }
-        fn unit_class_count(&mut self) -> i64 {
-            read_world_view(|t| crate::world::view::ClassView::count(t) as i64)
+        fn unit_class_count(&mut self) -> usize {
+            read_world_view(|t| crate::world::view::ClassView::count(t))
         }
-        fn unit_class_info(&mut self, unit_type: i32) -> Option<(i64, bool)> {
+        fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)> {
             read_world_view(|t| {
                 let c = crate::world::view::ClassView::by_index(t, usize::try_from(unit_type).ok()?)?;
-                Some((c.category() as i64, c.land_building()))
+                Some((c.unit_class().fields.mCategory, c.land_building()))
             })
         }
         fn player_class_scale(&mut self, player_id: i64, unit_type: i32) -> f32 {
@@ -1085,10 +1087,10 @@ pub mod game {
     }
 
     impl<C: FnMut(crate::units::uu_body::UnitAction)> ConstructionHost for GameHost<C> {
-        fn make_building(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> u32 {
+        fn make_building(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> u32 {
             let building = crate::units::uu_body::game::place(
                 player.0 as usize as u64,
-                unit_type as i32,
+                unit_type,
                 [x as i32, y as i32],
                 &mut self.commands,
             );
@@ -1178,8 +1180,8 @@ pub(crate) mod tests {
         TechClass(i32),
         Capitols,
         CanProduce(i32),
-        CanPlace(i64, i64, i64),
-        MakeBuilding(i64, i64, i64),
+        CanPlace(i32, i64, i64),
+        MakeBuilding(i32, i64, i64),
         FreeFarms(u32),
         SortFarms(Vec<u32>, i64, i64, bool),
         AddFarm(u32, u32),
@@ -1264,7 +1266,7 @@ pub(crate) mod tests {
         pub height: f32,
         pub town_point: Option<u32>,
         pub routes: BTreeMap<u32, usize>,
-        pub object_types: BTreeMap<u32, i64>,
+        pub object_types: BTreeMap<u32, u32>,
         /// KeepNonCitizens keeps these; the units' patrol goals' routes
         pub non_citizens: Vec<u32>,
         pub goal_routes: BTreeMap<u32, usize>,
@@ -1282,8 +1284,8 @@ pub(crate) mod tests {
         pub specs: bool,
         pub made: usize,
         /// the technologies' unit classes; the capitols; CanProduce's and EECanPlaceOnTile's answers; the new building
-        pub tech_classes: BTreeMap<i32, i64>,
-        pub capitols: i64,
+        pub tech_classes: BTreeMap<i32, i32>,
+        pub capitols: i32,
         pub produce: bool,
         pub place: bool,
         pub building: u32,
@@ -1297,11 +1299,11 @@ pub(crate) mod tests {
         /// the calamity (class, enum, cast by all); CanCastAt's answers by unit (absent: 1); the unit types the node
         /// contains; the units' power; the class's cost; hit points read on the objects
         pub calamity: Option<(usize, i32, bool)>,
-        pub cast_at: BTreeMap<u32, i64>,
+        pub cast_at: BTreeMap<u32, i32>,
         pub contains: Vec<i64>,
-        pub power: BTreeMap<u32, i64>,
-        pub cost: i64,
-        pub object_hp: BTreeMap<u32, i64>,
+        pub power: BTreeMap<u32, i32>,
+        pub cost: i32,
+        pub object_hp: BTreeMap<u32, i32>,
         /// the players' diplomacy tables by object; the players' selections (by object)
         pub players: BTreeMap<u64, PlayerRecord>,
         pub selections: BTreeMap<usize, usize>,
@@ -1312,32 +1314,32 @@ pub(crate) mod tests {
         pub targetable: Vec<u32>,
         /// the maximum hit points; the garrison capacities; the units without a tile node; the units that share a
         /// rally point; the goal queue counts (absent: 2); whether a garrison's load goal is valid
-        pub max_hp: BTreeMap<u32, i64>,
-        pub garrison_capacity: BTreeMap<u32, i64>,
+        pub max_hp: BTreeMap<u32, i32>,
+        pub garrison_capacity: BTreeMap<u32, i32>,
         pub off_tiles: Vec<u32>,
         pub shares_rally: Vec<u32>,
-        pub num_queues: BTreeMap<u32, i64>,
+        pub num_queues: BTreeMap<u32, usize>,
         pub garrison_valid: bool,
         /// the units read on the objects (absent from the store); the classes' air traffic types
         pub objects: BTreeMap<u32, EeUnitRecord>,
-        pub air_traffic: BTreeMap<u32, i64>,
+        pub air_traffic: BTreeMap<u32, i32>,
         /// the load orders: the units' class flags; the carriers' load goals (by address); the load goals' fields by
         /// address (new ones at 0x9001, ...: `new_load` gives their fields); the units a transport rejects
         pub load_traits: BTreeMap<u32, u8>,
         pub load_goals: BTreeMap<u32, usize>,
-        pub load_fields: BTreeMap<usize, (bool, i64, i64)>,
-        pub new_load: (bool, i64, i64),
+        pub load_fields: BTreeMap<usize, (bool, i32, i32)>,
+        pub new_load: (bool, i32, i32),
         pub unloadable: Vec<u32>,
         /// the research order: the technologies' nodes; the buildings' (queue, research, disabled) (absent: (0,
         /// kTechNone, false)); the units sharing the research; a scenario game
         pub research_nodes: BTreeMap<i32, crate::units::research::ResearchNode>,
-        pub research_states: BTreeMap<u32, (i64, i64, bool)>,
+        pub research_states: BTreeMap<u32, (usize, i32, bool)>,
         pub shares_research: Vec<u32>,
         pub scenario: bool,
         /// the cheat: the class table's size, its classes (category, land building), the sender's cheat class, the
         /// classes' scale, the map's size (tiles 0..size on both axes)
-        pub class_count: i64,
-        pub classes: BTreeMap<i32, (i64, bool)>,
+        pub class_count: usize,
+        pub classes: BTreeMap<i32, (u32, bool)>,
         pub hack_class: i32,
         pub scale: f32,
         pub map_size: i64,
@@ -1462,9 +1464,9 @@ pub(crate) mod tests {
             self.calls.push(Call::Route(unit));
             HostRef(self.routes.get(&unit).copied().unwrap_or(0) as *mut c_void)
         }
-        fn object_unit_type(&mut self, unit: u32) -> i64 {
+        fn object_unit_type(&mut self, unit: u32) -> Option<u32> {
             self.calls.push(Call::ObjectType(unit));
-            self.object_types.get(&unit).copied().unwrap_or(-1)
+            self.object_types.get(&unit).copied()
         }
         fn group_set_queued(&mut self, group: HostRef, queued: bool) {
             self.calls.push(Call::Queued(group, queued));
@@ -1571,11 +1573,11 @@ pub(crate) mod tests {
         fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
             self.calls.push(Call::UnloadWarning(player, x, y));
         }
-        fn technology_unit_class(&mut self, _player: HostRef, technology: i32) -> Option<i64> {
+        fn technology_unit_class(&mut self, _player: HostRef, technology: i32) -> Option<i32> {
             self.calls.push(Call::TechClass(technology));
             self.tech_classes.get(&technology).copied()
         }
-        fn player_num_capitols(&mut self, _player: HostRef) -> i64 {
+        fn player_num_capitols(&mut self, _player: HostRef) -> i32 {
             self.calls.push(Call::Capitols);
             self.capitols
         }
@@ -1583,7 +1585,7 @@ pub(crate) mod tests {
             self.calls.push(Call::CanProduce(technology));
             self.produce
         }
-        fn can_place_on_tile(&mut self, _player: HostRef, unit_type: i64, x: i64, y: i64) -> bool {
+        fn can_place_on_tile(&mut self, _player: HostRef, unit_type: i32, x: i64, y: i64) -> bool {
             self.calls.push(Call::CanPlace(unit_type, x, y));
             self.place
         }
@@ -1642,7 +1644,7 @@ pub(crate) mod tests {
             self.calls.push(Call::CalamityOf(technology));
             self.calamity.map(|(class, class_enum, all)| (HostRef(class as *mut c_void), class_enum, all))
         }
-        fn calamity_can_cast_at(&mut self, _class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i64 {
+        fn calamity_can_cast_at(&mut self, _class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32 {
             self.calls.push(Call::CanCast(unit, x, y, target));
             self.cast_at.get(&unit).copied().unwrap_or(1)
         }
@@ -1650,11 +1652,11 @@ pub(crate) mod tests {
             self.calls.push(Call::Contains(unit_type));
             self.contains.contains(&unit_type)
         }
-        fn unit_power(&mut self, unit: u32) -> i64 {
+        fn unit_power(&mut self, unit: u32) -> i32 {
             self.calls.push(Call::Power(unit));
             self.power.get(&unit).copied().unwrap_or(0)
         }
-        fn calamity_cost(&mut self, _class: HostRef) -> i64 {
+        fn calamity_cost(&mut self, _class: HostRef) -> i32 {
             self.calls.push(Call::Cost);
             self.cost
         }
@@ -1696,7 +1698,7 @@ pub(crate) mod tests {
         fn unit_clear_goals(&mut self, unit: u32) {
             self.calls.push(Call::ClearGoals(unit));
         }
-        fn object_hit_points(&mut self, unit: u32) -> i64 {
+        fn object_hit_points(&mut self, unit: u32) -> i32 {
             self.calls.push(Call::ObjectHitPoints(unit));
             self.object_hp.get(&unit).copied().unwrap_or(0)
         }
@@ -1728,11 +1730,11 @@ pub(crate) mod tests {
             self.calls.push(Call::CanAttackClass(unit, target));
             self.attackable.contains(&target)
         }
-        fn unit_max_hit_points(&mut self, unit: u32) -> i64 {
+        fn unit_max_hit_points(&mut self, unit: u32) -> i32 {
             self.calls.push(Call::MaxHitPoints(unit));
             self.max_hp.get(&unit).copied().unwrap_or(0)
         }
-        fn unit_garrison_capacity(&mut self, unit: u32) -> i64 {
+        fn unit_garrison_capacity(&mut self, unit: u32) -> i32 {
             self.calls.push(Call::GarrisonCapacity(unit));
             self.garrison_capacity.get(&unit).copied().unwrap_or(0)
         }
@@ -1744,7 +1746,7 @@ pub(crate) mod tests {
             self.calls.push(Call::SharesRally(unit, unit_type));
             self.shares_rally.contains(&unit)
         }
-        fn unit_num_goal_queues(&mut self, unit: u32) -> i64 {
+        fn unit_num_goal_queues(&mut self, unit: u32) -> usize {
             self.calls.push(Call::NumQueues(unit));
             self.num_queues.get(&unit).copied().unwrap_or(2)
         }
@@ -1780,7 +1782,7 @@ pub(crate) mod tests {
             self.calls.push(Call::ObjectRecord(unit));
             self.objects.get(&unit).copied()
         }
-        fn unit_air_traffic_type(&mut self, unit: u32) -> i64 {
+        fn unit_air_traffic_type(&mut self, unit: u32) -> i32 {
             self.air_traffic.get(&unit).copied().unwrap_or(0)
         }
         fn unit_queue_clear(&mut self, unit: u32, queue: i64) {
@@ -1817,7 +1819,7 @@ pub(crate) mod tests {
             self.load_fields.insert(at, self.new_load);
             HostRef(at as *mut c_void)
         }
-        fn load_goal_fields(&mut self, goal: HostRef) -> (bool, i64, i64) {
+        fn load_goal_fields(&mut self, goal: HostRef) -> (bool, i32, i32) {
             self.load_fields.get(&(goal.0 as usize)).copied().unwrap_or((false, 0, 0))
         }
         fn load_goal_clone(&mut self, _goal: HostRef) -> Option<GoalHandle> {
@@ -1850,7 +1852,7 @@ pub(crate) mod tests {
         fn unit_shares_research(&mut self, unit: u32, _unit_type: i64) -> bool {
             self.shares_research.contains(&unit)
         }
-        fn unit_research_state(&mut self, unit: u32) -> (i64, i64, bool) {
+        fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
             self.research_states.get(&unit).copied().unwrap_or((0, 100000, false))
         }
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
@@ -1859,10 +1861,10 @@ pub(crate) mod tests {
         fn player_hack_class(&mut self, _player: HostRef) -> i32 {
             self.hack_class
         }
-        fn unit_class_count(&mut self) -> i64 {
+        fn unit_class_count(&mut self) -> usize {
             self.class_count
         }
-        fn unit_class_info(&mut self, unit_type: i32) -> Option<(i64, bool)> {
+        fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)> {
             self.classes.get(&unit_type).copied()
         }
         fn player_class_scale(&mut self, _player_id: i64, _unit_type: i32) -> f32 {
@@ -1876,7 +1878,7 @@ pub(crate) mod tests {
         }
     }
     impl ConstructionHost for MockHost {
-        fn make_building(&mut self, _player: HostRef, unit_type: i64, x: i64, y: i64) -> u32 {
+        fn make_building(&mut self, _player: HostRef, unit_type: i32, x: i64, y: i64) -> u32 {
             self.calls.push(Call::MakeBuilding(unit_type, x, y));
             self.building
         }

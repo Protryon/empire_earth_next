@@ -9,8 +9,8 @@ use crate::units::host::{ConstructionHost, HostRef};
 /// `kNoUnitClass` as the message's `int32_t`
 const NO_UNIT_CLASS: i32 = -1;
 /// `kUnitCategoryAmbient`, `kUnitCategoryResource`
-const CATEGORY_AMBIENT: i64 = 0;
-const CATEGORY_RESOURCE: i64 = 1;
+const CATEGORY_AMBIENT: u32 = 0;
+const CATEGORY_RESOURCE: u32 = 1;
 
 /// `EEMHackANewUnit::Execute`: the class (`unit_type`, or the sender's cheat class for none; out of the table or
 /// without a class: nothing) makes a unit for the player (`player_id`; player 0 for an ambient or resource class) at
@@ -26,7 +26,7 @@ pub fn hack_new_unit(
     player_id: i64,
 ) -> i32 {
     let unit_type = if unit_type == NO_UNIT_CLASS { host.player_hack_class(sender) } else { unit_type };
-    if unit_type as u32 as i64 >= host.unit_class_count() {
+    if unit_type as u32 as usize >= host.unit_class_count() {
         return unit_type;
     }
     let Some((category, land_building)) = host.unit_class_info(unit_type) else { return unit_type };

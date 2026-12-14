@@ -202,7 +202,7 @@ pub fn load_transport(host: &mut impl Host, player: HostRef, selection: HostRef,
         };
         let (_, x, y) = host.load_goal_fields(goal);
         board(host, goal, &units);
-        (x, y)
+        (i64::from(x), i64::from(y))
     } else {
         selected(host, transport).map_or((0, 0), |t| (t.tile_x, t.tile_y))
     };

@@ -633,14 +633,14 @@ impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::U
     fn play_sound(&mut self, sound: u64) {
         audio::play(sound, Playback::DefaultVolume);
     }
-    fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i64 {
+    fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32 {
         let target = if target == u32::MAX { 0 } else { crate::units::goal_spec::resolve(target) };
-        i64::from(crate::tech::calamity_cast_world::check(
+        crate::tech::calamity_cast_world::check(
             [class, crate::units::goal_spec::resolve(unit), target],
             &[0.; 3],
             point.map(|v| v as u32),
             true,
-        ))
+        )
     }
 }
 

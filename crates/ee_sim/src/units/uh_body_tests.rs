@@ -491,8 +491,8 @@ impl UnitProperties for Mock {
     fn player_id(&mut self, player: u64) -> u32 {
         self.record(Trace::PlayerId, player, 0, 0, 0) as u32
     }
-    fn unit_type_of(&mut self, unit: u64) -> i64 {
-        self.record(Trace::UnitTypeOf, 0, unit, 0, 0)
+    fn unit_type_of(&mut self, unit: u64) -> u32 {
+        self.record(Trace::UnitTypeOf, 0, unit, 0, 0) as u32
     }
     fn complex_of_unit(&mut self, unit: u64) -> u64 {
         self.record(Trace::ComplexOfUnit, 0, unit, 0, 0) as u64
@@ -507,8 +507,8 @@ impl UnitProperties for Mock {
     fn goal_state(&mut self, unit: u32) -> u64 {
         self.record(Trace::GoalState, unit as u64, 0, 0, 0) as u64
     }
-    fn goal_kind(&mut self, goal: u64) -> i64 {
-        self.record(Trace::GoalKind, 0, goal, 0, 0)
+    fn goal_kind(&mut self, goal: u64) -> u8 {
+        self.record(Trace::GoalKind, 0, goal, 0, 0) as u8
     }
     fn has_tile_node(&mut self, unit: u64) -> bool {
         self.record(Trace::HasTileNode, 0, unit, 0, 0) != 0
@@ -522,8 +522,8 @@ impl UnitProperties for Mock {
     fn node_bundeswehr(&mut self, node: u64) -> bool {
         self.record(Trace::NodeBundeswehr, 0, node, 0, 0) != 0
     }
-    fn current_player_id(&mut self) -> i64 {
-        self.record(Trace::CurrentPlayerId, 0, 0, 0, 0)
+    fn current_player_id(&mut self) -> u32 {
+        self.record(Trace::CurrentPlayerId, 0, 0, 0, 0) as u32
     }
 }
 
@@ -640,14 +640,14 @@ impl PlacementServices for Mock {
     fn play_sound(&mut self, sound: u64) {
         self.record(Trace::PlaySound, 0, sound, 0, 0);
     }
-    fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i64 {
+    fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32 {
         self.record(
             Trace::CanCastAt,
             unit.into(),
             class,
             i64::from(point[0] as u32) | (i64::from(point[1] as u32) << 32),
             target.into(),
-        )
+        ) as i32
     }
 }
 

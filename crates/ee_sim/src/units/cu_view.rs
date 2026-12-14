@@ -142,8 +142,8 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
     fn player_id(&mut self, player: u64) -> u32 {
         rec::with_player(player, |p| p.rts().get().mPlayerID).unwrap_or_default()
     }
-    fn unit_type_of(&mut self, unit: u64) -> i64 {
-        rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnitType)).unwrap_or_default()
+    fn unit_type_of(&mut self, unit: u64) -> u32 {
+        rec::with_unit_class(unit, |_, c| c.fields.mUnitType).unwrap_or_default()
     }
     fn complex_of_unit(&mut self, unit: u64) -> u64 {
         rec::complex_handle(unit)
@@ -163,8 +163,8 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
         })
         .unwrap_or_default()
     }
-    fn goal_kind(&mut self, goal: u64) -> i64 {
-        i64::from(crate::units::goal_obj::goal_kind_at(goal as usize))
+    fn goal_kind(&mut self, goal: u64) -> u8 {
+        crate::units::goal_obj::goal_kind_at(goal as usize)
     }
     fn has_tile_node(&mut self, unit: u64) -> bool {
         U(unit).tile_node() != 0
@@ -183,8 +183,8 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
             crate::world::tech_view::NodeView::of(&t, node).and_then(|n| n.data()).map(|d| d.mPrerequisite1 as i64);
         crate::tech::civ::with_tables(|t| t.power(bundeswehr).is_some_and(|p| first == Some(i64::from(p.mTechnology))))
     }
-    fn current_player_id(&mut self) -> i64 {
-        rec::with_read(|t| crate::world::WorldView::global(t)?.current_player().map(|p| ulong(p.rts().get().mPlayerID)))
+    fn current_player_id(&mut self) -> u32 {
+        rec::with_read(|t| crate::world::WorldView::global(t)?.current_player().map(|p| p.rts().get().mPlayerID))
             .unwrap_or_default()
     }
 }
