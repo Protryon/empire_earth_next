@@ -888,6 +888,12 @@ fn the_player_group_lists_keep_the_vectors_order() {
 // ---- the player's bodies (player_body.rs) over the same world
 
 impl crate::units::player_body::PlayerBodyHost for World {
+    fn delete_town(&mut self, town: u64) {
+        self.log.push(format!("delete town {town:#x}"));
+    }
+    fn delete_herd(&mut self, herd: u64) {
+        self.log.push(format!("delete herd {herd:#x}"));
+    }
     fn body(&mut self, op: i32, _player: u64, a: u64, b: i64, c: i64) -> i64 {
         use crate::units::player_body::*;
         self.log.push(format!("body {op} {a:#x} {b} {c}"));

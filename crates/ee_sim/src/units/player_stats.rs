@@ -291,31 +291,49 @@ impl Tribute {
     }
 }
 
+/// Session state sampled after unit changes. An editor outside gameplay
+/// commits placements immediately and suppresses gameplay statistics.
+#[cfg(not(test))]
+#[derive(Default)]
+pub(super) struct Activity {
+    time: i64,
+    loading: bool,
+    active: bool,
+}
+#[cfg(not(test))]
+impl Activity {
+    pub(super) fn current() -> Self {
+        if !crate::world::game_hooks::is_installed() {
+            return Self::default();
+        }
+        crate::units::rec::with_read(|t| {
+            crate::world::WorldView::global(t)
+                .map(|w| Self { time: w.game_time(), loading: w.loading_saved_game(), active: w.game_screen_active() })
+                .unwrap_or_default()
+        })
+    }
+    pub(super) fn editing(&self) -> bool {
+        crate::world::game_hooks::shared().editor.in_editor() && !self.active
+    }
+}
+
 /// `EEPlayerStatistics::Record` (`Set` 0, `Reset` 1, `Lower` 2 of `series` by `value`) on player `player`'s
 /// statistics (`mSavedGroups`): Set's gate (a shutdown, a saved game loading, the scenario editor outside the game
 /// screen) and the game time (`gPhysics->mGameTime`, 0 without the physics), then [`ee_units_stats_set`].
 #[cfg(not(test))]
 pub fn player_record(player: u64, op: u32, series: i64, value: i64) {
-    let in_editor = || crate::world::game_hooks::shared().editor.in_editor();
-    let (time, loading, active) = if crate::world::game_hooks::is_installed() {
-        crate::units::rec::with_read(|t| {
-            crate::world::WorldView::global(t)
-                .map_or((0, false, false), |w| (w.game_time(), w.loading_saved_game(), w.game_screen_active()))
-        })
-    } else {
-        (0, false, false)
-    };
+    let state = Activity::current();
     let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
         EE_UNITS_STATS_SHUTDOWN
-    } else if loading {
+    } else if state.loading {
         EE_UNITS_STATS_LOADING
-    } else if in_editor() && !active {
+    } else if state.editing() {
         EE_UNITS_STATS_EDITOR
     } else {
         0
     };
     crate::units::player::with_player_mut(player, |pl| {
-        ee_units_stats_set(&mut pl.stats_store, op, series as i32, value as i32, time as i32 as u32, flags);
+        ee_units_stats_set(&mut pl.stats_store, op, series as i32, value as i32, state.time as i32 as u32, flags);
     });
 }
 

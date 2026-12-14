@@ -98,7 +98,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            uca_air::air_animal_return(&mut uca_air::game::GameA::default(), class, unit);
+            uca_air::air_animal_return(&mut crate::units::uc_body::game::Game::default(), class, unit);
         }
     }
     pub(super) fn air_animal_path(&mut self) {
@@ -107,7 +107,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            uca_air::air_animal_path(&mut uca_air::game::GameA::default(), class, unit);
+            uca_air::air_animal_path(&mut crate::units::uc_body::game::Game::default(), class, unit);
         }
     }
     pub(super) fn fly_off_map(&mut self) {

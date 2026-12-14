@@ -14,15 +14,13 @@ use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_class::*;
 use crate::units::uc_create::*;
-use crate::units::uc_media::{EE_UNITS_UC_CLASS_DEREFERENCE, EE_UNITS_UC_EFFECT_DEREFERENCE};
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::{
-    EE_UNITS_UC_R_CLASS_DEREFERENCE, EE_UNITS_UC_R_CLASS_REFERENCE, EE_UNITS_UC_R_ELEVATION_ATTACKER,
-    EE_UNITS_UC_R_ELEVATION_LAUNCHER, EE_UNITS_UC_R_ELEVATION_TARGET, EE_UNITS_UC_R_SET_GONE_TIME,
-    EE_UNITS_UC_R_VEC_TILES_CLEAR, EE_UNITS_UC_R_VEC_TILES_SIZE,
+    EE_UNITS_UC_R_CLASS_DEREFERENCE, EE_UNITS_UC_R_ELEVATION_ATTACKER, EE_UNITS_UC_R_ELEVATION_LAUNCHER,
+    EE_UNITS_UC_R_ELEVATION_TARGET, EE_UNITS_UC_R_SET_GONE_TIME, EE_UNITS_UC_R_VEC_TILES_CLEAR,
+    EE_UNITS_UC_R_VEC_TILES_SIZE,
 };
 use crate::units::uc_view::Ctx;
-use crate::units::ucb_gate::{EE_UNITS_UCB_MESH_Z, EE_UNITS_UCB_SORT_UNIQUE};
 use crate::units::ucb_release::EE_UNITS_UCB_TILES_CLEAR;
 use crate::units::ucg_sea::{EE_UNITS_UCG_GROUND_POINT, EE_UNITS_UCG_MESH_Z, EE_UNITS_UCG_TERRAIN_Z};
 use crate::units::ucp_people::{EE_UNITS_UCP_GET_BUNDESWEHR, EE_UNITS_UCP_POWER_IS_PREREQUISITE};
@@ -261,12 +259,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 _ => 0,
             }
         }
-        UcTypedOp::TurnGatePart { m, direction, index, .. } => {
-            let mut t = GeTransformation { m: *m };
-            let r = crate::units::ucn_noted::turn_gate_part(&mut t, direction as i32, index as i32) as i64;
-            *m = t.m;
-            r
-        }
         UcTypedOp::UnloadById { unit, m, cargo_id, .. } => {
             crate::units::cu_body::game::unload_cargo_by_id_matrix(unit, cargo_id as u32 as i64, m) as i64
         }
@@ -282,11 +274,10 @@ pub(crate) fn scratch_view(
     c: i64,
     f: &mut [f32; 4],
 ) -> Option<i64> {
-    use crate::units::uca_air::{EE_UNITS_UCA_TAG_COUNT, EE_UNITS_UCA_TAG_LIST, EE_UNITS_UCA_TAG_OFFSET};
     use crate::units::ucb_release::EE_UNITS_UCB_TAGS_EMPTY;
     let interval = || crate::tech::civ::rules().combat.regeneration_interval;
     Some(match op {
-        EE_UNITS_UC_TAG_LIST | EE_UNITS_UCA_TAG_LIST | EE_UNITS_UC_RIPPLE_TAGS | EE_UNITS_UC_FIND_TURRET_PART => {
+        EE_UNITS_UC_TAG_LIST | EE_UNITS_UC_RIPPLE_TAGS | EE_UNITS_UC_FIND_TURRET_PART => {
             use crate::geom::graphic::Tags;
             let model = crate::units::host_fwd::unit_model_state(x.unit);
             let (animation, selection) = if op == EE_UNITS_UC_RIPPLE_TAGS {
@@ -305,7 +296,7 @@ pub(crate) fn scratch_view(
             scratch.tags = part.points;
             result
         }
-        EE_UNITS_UC_TAG_COUNT | EE_UNITS_UC_TAGS_SIZE | EE_UNITS_UCA_TAG_COUNT => {
+        EE_UNITS_UC_TAG_COUNT | EE_UNITS_UC_TAGS_SIZE => {
             if x.a == 0 {
                 0
             } else {
@@ -313,19 +304,6 @@ pub(crate) fn scratch_view(
             }
         }
         EE_UNITS_UCB_TAGS_EMPTY => i64::from(x.a == 0 || scratch.tags.is_empty()),
-        EE_UNITS_UCA_TAG_OFFSET => {
-            let (index, frame) =
-                crate::units::rec::with_unit(x.unit, |u| (u.complex.mWeaponTagPoint as usize, u.physical_model.frame))
-                    .unwrap_or_default();
-            let pt = scratch
-                .tags
-                .get(index)
-                .filter(|_| x.a != 0)
-                .map(|&tag| crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset())
-                .unwrap_or_default();
-            f[..3].copy_from_slice(&[pt.x, pt.y, pt.z]);
-            0
-        }
         // `gPhysics->GetRandom()`
         EE_UNITS_UC_RANDOM => {
             f[0] = crate::units::uc_view::physics_generate();
@@ -421,7 +399,7 @@ pub(crate) fn scratch_view(
             i64::from(crate::world::game_hooks::area_records().covers_from_owner(x.a as usize, b as u64))
         }
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
-        EE_UNITS_UC_R_CLASS_REFERENCE | EE_UNITS_UC_R_CLASS_DEREFERENCE | EE_UNITS_UC_CLASS_DEREFERENCE => 0,
+        EE_UNITS_UC_R_CLASS_DEREFERENCE => 0,
         // The unit arena and effect registry each own their references.
         EE_UNITS_UC_REFERENCE => {
             crate::units::cu_fwd_view::unit_reference(x.a);
@@ -431,12 +409,8 @@ pub(crate) fn scratch_view(
             crate::units::cu_fwd_view::unit_dereference(x.a);
             0
         }
-        EE_UNITS_UC_EFFECT_REFERENCE | EE_UNITS_UC_EFFECT_DEREFERENCE => {
-            if op == EE_UNITS_UC_EFFECT_REFERENCE {
-                crate::world::effects::retain_media(x.a as usize);
-            } else {
-                crate::world::effects::release_media(x.a as usize);
-            }
+        EE_UNITS_UC_EFFECT_REFERENCE => {
+            crate::world::effects::retain_media(x.a as usize);
             0
         }
         // the world's map: the ground point of f, the mesh's height at f's x and y or at the vertex (b, c) (CreateUnit's
@@ -446,7 +420,7 @@ pub(crate) fn scratch_view(
             f[..3].copy_from_slice(&out);
             0
         }
-        EE_UNITS_UCG_MESH_Z | EE_UNITS_UCB_MESH_Z => {
+        EE_UNITS_UCG_MESH_Z => {
             f[0] = crate::terrain::ground::mesh_z(f[0], f[1]);
             0
         }
@@ -500,10 +474,6 @@ pub(crate) fn scratch_view(
         }
         // the registered unit types (uc_rest.rs): `sUnitTypes.push_back(b)`; sorted by their classes' names (the
         // language strings of `mNameStringID`, missing ones empty)
-        crate::units::uc_rest::EE_UNITS_UC_R_TYPES_PUSH => {
-            crate::units::uc_rest::unit_types_push(b as u32 as u32);
-            0
-        }
         EE_UNITS_UC_SORT_TYPES => {
             crate::units::uc_rest::unit_types_sort_by_resource_name();
             0
@@ -539,14 +509,7 @@ pub(crate) fn scratch_view(
             crate::world::game_hooks::shared().sounds.record(x.a as usize).map_or(0, |r| i64::from(r.snapshot().1))
         }
         // tile a's `GetHeight()`
-        crate::units::uca_air::EE_UNITS_UCA_TILE_HEIGHT_OF => {
-            f[0] = x.ot()?.height();
-            0
-        }
         // `gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive`
-        crate::units::ucb_gate::EE_UNITS_UCB_IN_EDITOR => {
-            i64::from(crate::world::game_hooks::shared().editor.in_editor() && !x.world()?.game_screen_active())
-        }
         crate::units::uc_rest::EE_UNITS_UC_R_PRIEST_DESTINATION => {
             crate::units::uu_body::game::priest_destination(x.unit, f.first_chunk_mut::<3>().unwrap());
             0
@@ -556,11 +519,6 @@ pub(crate) fn scratch_view(
             crate::units::uu_body::game::transfer_passengers(x.a, x.unit);
             0
         }
-        crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR => ub_body(
-            crate::units::uu_body::EE_UNITS_UB_DO_FIND_TARGET_NEAR,
-            [x.unit, 0],
-            [b as i32 as i64, c as i32 as i64, i64::from(f[0].to_bits())],
-        ),
         // the unit's epoch's removal media (the rules): the effects' count, the pitch offset, the thunder interval
         crate::units::ucp_people::EE_UNITS_UCP_REMOVAL_EFFECT_COUNT => {
             unit_epoch_media(x)?.removal_effects.len() as i64
@@ -591,12 +549,6 @@ pub(crate) fn scratch_view(
             0
         }
         EE_UNITS_UC_R_VEC_TILES_SIZE => scratch.surrounding.len() as i64,
-        EE_UNITS_UCB_SORT_UNIQUE => {
-            let tiles = &mut scratch.surrounding;
-            crate::units::msvc_sort::sort_by(tiles, |p, q| p[1] < q[1] || (p[1] == q[1] && p[0] > q[0]));
-            tiles.dedup();
-            0
-        }
         // ResearchTechnology's Bundeswehr test (`GetPower(kCivPowerBundeswehr, ...)`, then the power's technology is
         // node a's first prerequisite)
         EE_UNITS_UCP_GET_BUNDESWEHR => i64::from(bundeswehr().is_some()),

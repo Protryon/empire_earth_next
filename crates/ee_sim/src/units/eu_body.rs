@@ -1,115 +1,10 @@
-//! `EEUnit`'s bodies over its C++ statements (the units' lane, round 7; were EEUnit.cpp): `MoveTo`, `Kill`,
-//! `CanGather`, `FindAreaTile`, `GetNearestFootprintTile`, `SetHitPoints`, `DepleteResource`.
-//! [`EuHost::eu`] runs the original statements in order. `unit` is the unit handle,
-//! `a` an object (0 denotes the unit itself where noted), and `b`, `c` are values.
+//! EEUnit movement, life, gathering and footprint queries. Calls that can
+//! mutate or reenter the world run between short-lived record borrows.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::eu_hit::*;
-
-// ---- the statements (`op`; the answer), after eu_hit.rs's
-/// `gWorld.mMap ? gWorld.mMap->mUnitRegions : 0`
-pub const EE_UNITS_EU_REGIONS: i32 = 100;
-/// `mTile`
-pub const EE_UNITS_EU_TILE: i32 = 101;
-/// `mPlayer->AddOffMapUnit(this)`
-pub const EE_UNITS_EU_ADD_OFF_MAP: i32 = 102;
-/// `mPlayer->RemoveOffMapUnit(this)`
-pub const EE_UNITS_EU_REMOVE_OFF_MAP: i32 = 103;
-/// `mComplexUnit->mF24C = mComplexUnit->mCollisionResolutionCount`
-pub const EE_UNITS_EU_KEEP_COLLISION_COUNT: i32 = 104;
-/// `mComplexUnit->mCollisionResolutionCount = 0.0f`
-pub const EE_UNITS_EU_CLEAR_COLLISION_COUNT: i32 = 105;
-/// `ee_units_uu_cloaked_enemy(this, gWorld.GetCurrentPlayer())`
-pub const EE_UNITS_EU_CLOAKED_ENEMY: i32 = 106;
-/// `IsFoundation()`
-pub const EE_UNITS_EU_IS_FOUNDATION: i32 = 107;
-/// `gMiniMap->MoveUnit(this, mTileX, mTileY, b, c)`
-pub const EE_UNITS_EU_MINIMAP_MOVE: i32 = 108;
-/// `SightMoved(mTileX, mTileY, b, c)`
-pub const EE_UNITS_EU_SIGHT_MOVED: i32 = 109;
-/// `mUnitClass->mTileSize`
-pub const EE_UNITS_EU_CLASS_TILE_SIZE: i32 = 110;
-/// `ee_combat_regions_size(regions a)`
-pub const EE_UNITS_EU_REGIONS_SIZE: i32 = 111;
-/// `gWorld.mMap != NULL`
-pub const EE_UNITS_EU_HAS_MAP: i32 = 112;
-/// `gWorld.mMap->GetTile(b, c) != NULL`
-pub const EE_UNITS_EU_MAP_TILE_EXISTS: i32 = 113;
-/// `mUnitClass->RemoveFromRegion(this)`
-pub const EE_UNITS_EU_REMOVE_FROM_REGION: i32 = 114;
-/// `mUnitClass->mInfluence != 0`
-pub const EE_UNITS_EU_HAS_INFLUENCE: i32 = 115;
-/// `gWorld.mInfluenceTable->RemoveUnit(this, mTileX, mTileY)`
-pub const EE_UNITS_EU_INFLUENCE_REMOVE: i32 = 116;
-/// `mUnitClass->RemoveFromTile(this)`
-pub const EE_UNITS_EU_REMOVE_FROM_TILE: i32 = 117;
-/// `mHiddenFlags |= kHiddenFlagMoved`
-pub const EE_UNITS_EU_MARK_MOVED: i32 = 118;
-/// `mTileY = b`
-pub const EE_UNITS_EU_SET_TILE_Y: i32 = 119;
-/// `mTileX = b`
-pub const EE_UNITS_EU_SET_TILE_X: i32 = 120;
-/// the class hides its units (an obstacle, not air, not a projectile, standing: `mMaxVelocity == 0.0f`)
-pub const EE_UNITS_EU_CLASS_HIDES: i32 = 121;
-/// `UpdateHidden()`
-pub const EE_UNITS_EU_UPDATE_HIDDEN: i32 = 122;
-/// `mTile = gWorld.mMap->GetTile(b, c)`
-pub const EE_UNITS_EU_SET_TILE: i32 = 123;
-/// `mUnitClass->AddToTile(this)`
-pub const EE_UNITS_EU_ADD_TO_TILE: i32 = 124;
-/// `mUnitClass->AddToRegion(this)`
-pub const EE_UNITS_EU_ADD_TO_REGION: i32 = 125;
-/// `gWorld.mInfluenceTable->AddUnit(this, b, c)`
-pub const EE_UNITS_EU_INFLUENCE_ADD: i32 = 126;
-/// `mUnitClass->mIsInactive`
-pub const EE_UNITS_EU_CLASS_INACTIVE: i32 = 127;
-/// `gWorld.ActivateUnit(mComplexUnit)`
-pub const EE_UNITS_EU_ACTIVATE_COMPLEX: i32 = 128;
-/// `gWorld.ResortUnit(this)`
-pub const EE_UNITS_EU_RESORT: i32 = 129;
-/// `SightOff(mTileX, mTileY)`
-pub const EE_UNITS_EU_SIGHT_OFF_HERE: i32 = 130;
-/// `gDoppelgangerManager.GetDoppelganger((EETile*)a, this, mPlayer->mPlayerID) != NULL`
-pub const EE_UNITS_EU_HAS_DOPPELGANGER: i32 = 131;
-/// `gDoppelgangerManager.TileShown((EETile*)a, mTileX, mTileY, mPlayer)`
-pub const EE_UNITS_EU_DOPPELGANGER_TILE_SHOWN: i32 = 132;
-/// `mUnitClass->mDeathEffect != NULL`
-pub const EE_UNITS_EU_HAS_DEATH_EFFECT: i32 = 133;
-/// `gEffectManager->CreateUnitEffect(this, mUnitClass->mDeathEffect, NULL, 0, 0, 0)`
-pub const EE_UNITS_EU_DEATH_EFFECT: i32 = 134;
-/// `mStats->mDeathSound != NULL`
-pub const EE_UNITS_EU_HAS_DEATH_SOUND: i32 = 135;
-/// `mUnitClass->GetSoundParameters(this, mStats->mDeathSound, the floats a: volume, pan, pitch)`
-pub const EE_UNITS_EU_DEATH_SOUND_PARAMETERS: i32 = 136;
-/// `gSoundManager->Play(the death sound's mSampleID, the floats a, its mLooping, NULL)`
-pub const EE_UNITS_EU_DEATH_SOUND_PLAY: i32 = 137;
-/// `mResourceAmount = b`
-pub const EE_UNITS_EU_SET_RESOURCE_AMOUNT: i32 = 138;
-/// `SightOn(mTileX, mTileY)`
-pub const EE_UNITS_EU_SIGHT_ON_HERE: i32 = 139;
-/// `gWorld.mCameraControl.mUnitA == this` (b 0) / `mUnitB` (b 1)
-pub const EE_UNITS_EU_CAMERA_UNIT_IS_THIS: i32 = 140;
-/// `gWorld.mCameraControl.ClearUnitA()`
-pub const EE_UNITS_EU_CLEAR_CAMERA_UNIT: i32 = 141;
-/// `gWorld.mCameraControl.ClearUnitB()`
-pub const EE_UNITS_EU_CLEAR_CAMERA_UNIT_B: i32 = 167;
-/// `mPlayer->UnitTaken(this, b != 0)`
-pub const EE_UNITS_EU_UNIT_TAKEN: i32 = 142;
-/// `mTileNode != NULL`
-pub const EE_UNITS_EU_HAS_TILE_NODE: i32 = 162;
-/// `mPlayer->KillUnit(this, false)`
-pub const EE_UNITS_EU_KILL_UNIT: i32 = 163;
-/// `mResourceAmount -= b`
-pub const EE_UNITS_EU_TAKE_RESOURCE: i32 = 164;
-/// `mResourceAmount`
-pub const EE_UNITS_EU_RESOURCE_AMOUNT: i32 = 165;
-/// `mComplexUnit->mPreviousPart == NULL`
-pub const EE_UNITS_EU_NO_PREVIOUS_PART: i32 = 166;
-
 /// the off-map tile
-const OFF_MAP: i64 = -10000;
+pub(super) const OFF_MAP: i64 = -10000;
 /// `kUnitTypeFarm`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryNaval`,
 /// `kUnitCategoryResource`
 const UNIT_TYPE_FARM: i64 = 0x2a;
@@ -122,29 +17,6 @@ const RESOURCE_ANY: i64 = 1;
 const RESOURCES_END: i64 = 7;
 /// `kTerrainDeepWater`
 const TERRAIN_DEEP_WATER: i64 = 1;
-
-struct S<'h, H: EuHost + ?Sized> {
-    h: &'h mut H,
-    unit: u64,
-}
-
-impl<H: EuHost + ?Sized> S<'_, H> {
-    fn q(&mut self, op: i32) -> i64 {
-        self.h.eu(op, self.unit, 0, 0, 0)
-    }
-    fn qa(&mut self, op: i32, a: u64) -> i64 {
-        self.h.eu(op, self.unit, a, 0, 0)
-    }
-    fn qb(&mut self, op: i32, b: i64) -> i64 {
-        self.h.eu(op, self.unit, 0, b, 0)
-    }
-    fn qbc(&mut self, op: i32, b: i64, c: i64) -> i64 {
-        self.h.eu(op, self.unit, 0, b, c)
-    }
-    fn yes(&mut self, op: i32) -> bool {
-        self.q(op) != 0
-    }
-}
 
 /// Read together before any off-map, visibility or movement callback.
 #[derive(Default, Debug, PartialEq)]
@@ -176,133 +48,80 @@ pub(super) fn set_moved_coordinates(unit: &mut crate::world::Unit, (x, y): (i64,
     unit.rts.mTileX = x as i32;
 }
 
-/// `MoveTo(x, y, update_tiles)`: the unit to a tile; with `update_tiles` also the off-map list, the minimap, sight,
-/// the tile, region and influence tables, activation and the world's sort order.
-pub fn move_to<H: EuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, update: bool) {
-    let s = &mut S { h, unit };
-    let Some(MoveOrigin { coords: (old_x, old_y), regions, on_tile, complex }) = s.h.move_origin(unit, (x, y)) else {
+/// Each phase releases its world borrow before a callback can reenter movement.
+pub(super) trait Relocation {
+    fn prepare(&mut self, origin: &MoveOrigin, to: (i64, i64));
+    fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool;
+    fn relocate(&mut self, to: (i64, i64)) -> Option<bool>;
+    fn enter(&mut self, origin: &MoveOrigin, to: (i64, i64), same_region: bool);
+    fn resort(&mut self);
+}
+
+pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32) -> bool {
+    (ox as i32).wrapping_div(size) == (x as i32).wrapping_div(size)
+        && (oy as i32).wrapping_div(size) == (y as i32).wrapping_div(size)
+}
+
+fn move_to(h: &mut impl Relocation, origin: MoveOrigin, to: (i64, i64), update: bool) {
+    if origin.coords == to {
         return;
+    }
+    let same_region = if update {
+        h.prepare(&origin, to);
+        h.leave(&origin, to)
+    } else {
+        false
     };
-    let mut same_region = false;
-    if update {
-        if x == OFF_MAP {
-            s.q(EE_UNITS_EU_ADD_OFF_MAP);
-        } else if old_x == OFF_MAP {
-            s.q(EE_UNITS_EU_REMOVE_OFF_MAP);
-        }
-        if complex {
-            s.q(EE_UNITS_EU_KEEP_COLLISION_COUNT);
-            s.q(EE_UNITS_EU_CLEAR_COLLISION_COUNT);
-        }
-        if s.q(EE_UNITS_EU_HIT_POINTS) != 0
-            && !s.yes(EE_UNITS_EU_CLOAKED_ENEMY)
-            && (s.yes(EE_UNITS_EU_IS_CURRENT_PLAYER) || !s.yes(EE_UNITS_EU_IS_FOUNDATION))
-        {
-            s.qbc(EE_UNITS_EU_MINIMAP_MOVE, x, y);
-        }
-        s.qbc(EE_UNITS_EU_SIGHT_MOVED, x, y);
-        if s.q(EE_UNITS_EU_TILE) != 0 {
-            if s.q(EE_UNITS_EU_CLASS_TILE_SIZE) <= 1 {
-                let size = s.qa(EE_UNITS_EU_REGIONS_SIZE, regions) as i32;
-                let (ox, oy, nx, ny) = (old_x as i32, old_y as i32, x as i32, y as i32);
-                same_region = ox.wrapping_div(size) == nx.wrapping_div(size)
-                    && oy.wrapping_div(size) == ny.wrapping_div(size)
-                    && s.yes(EE_UNITS_EU_HAS_MAP)
-                    && s.qbc(EE_UNITS_EU_MAP_TILE_EXISTS, x, y) != 0;
-            }
-            if !same_region {
-                s.q(EE_UNITS_EU_REMOVE_FROM_REGION);
-                if s.yes(EE_UNITS_EU_HAS_INFLUENCE) {
-                    s.q(EE_UNITS_EU_INFLUENCE_REMOVE);
-                }
-            }
-            s.q(EE_UNITS_EU_REMOVE_FROM_TILE);
-        }
-    }
-    s.h.set_moved_coordinates(unit, (x, y));
-    if x != OFF_MAP && s.yes(EE_UNITS_EU_CLASS_HIDES) {
-        s.q(EE_UNITS_EU_UPDATE_HIDDEN);
-    }
-    if !s.yes(EE_UNITS_EU_HAS_MAP) {
-        return;
-    }
-    s.qbc(EE_UNITS_EU_SET_TILE, x, y);
+    let Some(on_tile) = h.relocate(to) else { return };
     if !update {
         return;
     }
-    if s.q(EE_UNITS_EU_TILE) != 0 {
-        s.q(EE_UNITS_EU_ADD_TO_TILE);
-        if !same_region {
-            s.q(EE_UNITS_EU_ADD_TO_REGION);
-            if s.yes(EE_UNITS_EU_HAS_INFLUENCE) {
-                s.qbc(EE_UNITS_EU_INFLUENCE_ADD, x, y);
-            }
-        }
-        if !on_tile
-            && complex
-            && s.yes(EE_UNITS_EU_NO_PREVIOUS_PART)
-            && (!s.yes(EE_UNITS_EU_CLASS_INACTIVE) || s.q(EE_UNITS_EU_HIT_POINTS) <= 0)
-        {
-            s.q(EE_UNITS_EU_ACTIVATE_COMPLEX);
-        }
+    if on_tile {
+        h.enter(&origin, to, same_region)
     }
-    if (on_tile || old_x == OFF_MAP) && old_x != x {
-        s.q(EE_UNITS_EU_RESORT);
+    if (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0 {
+        h.resort()
     }
 }
 
-/// `Kill(killed, keep_research, other)`: sight and doppelgangers updated, a simple unit's death effect and sound,
-/// farms and citizens emptied, off the minimap and the camera, a simple unit reported lost.
-pub fn kill<H: EuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_research: bool, other: bool) {
-    let s = &mut S { h, unit };
-    let tile = s.q(EE_UNITS_EU_TILE) as u64;
-    if s.q(EE_UNITS_EU_HIT_POINTS) == 0 {
+/// Changed hit points are separate from activation and selection callbacks,
+/// which also run when the value did not change.
+pub(super) trait UnitLife {
+    fn points(&self) -> i64;
+    fn write_points(&mut self, value: i32);
+    fn refresh(&mut self);
+    fn begin_death(&mut self);
+    fn complex(&self) -> bool;
+    fn death_effects(&mut self);
+    fn class(&self) -> (i64, i64);
+    fn clear_resource(&mut self);
+    fn take(&mut self, amount: i32) -> i32;
+    fn restore_sight(&mut self);
+    fn leave_minimap(&mut self);
+    fn release_camera(&mut self);
+    fn taken(&mut self, keep: bool);
+    fn remove(&mut self);
+}
+
+fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool) {
+    if h.points() == 0 {
         return;
     }
-    if s.qa(EE_UNITS_EU_TILE_X, 0) == OFF_MAP {
-        s.q(EE_UNITS_EU_REMOVE_OFF_MAP);
+    h.begin_death();
+    h.write_points(0);
+    let simple = !h.complex();
+    if simple && killed {
+        h.death_effects()
     }
-    s.q(EE_UNITS_EU_SIGHT_OFF_HERE);
-    if s.yes(EE_UNITS_EU_IS_FOUNDATION) && s.qa(EE_UNITS_EU_HAS_DOPPELGANGER, tile) != 0 {
-        s.qa(EE_UNITS_EU_DOPPELGANGER_TILE_SHOWN, tile);
+    let (category, kind) = h.class();
+    if kind == UNIT_TYPE_FARM || matches!(category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN) {
+        h.clear_resource()
     }
-    s.qb(EE_UNITS_EU_SET_HIT_POINTS, 0);
-    let complex = s.q(EE_UNITS_EU_COMPLEX);
-    if complex == 0 && killed {
-        if s.yes(EE_UNITS_EU_HAS_DEATH_EFFECT) {
-            s.q(EE_UNITS_EU_DEATH_EFFECT);
-        }
-        if s.yes(EE_UNITS_EU_HAS_DEATH_SOUND) {
-            // volume, pan, pitch (units round 14: the body's, was a C++ scratch static)
-            let mut sound = [0.0f32; 3];
-            s.h.death_sound_parameters(s.unit, &mut sound);
-            s.h.eu(
-                EE_UNITS_EU_DEATH_SOUND_PLAY,
-                s.unit,
-                u64::from(sound[0].to_bits()),
-                i64::from(sound[1].to_bits()),
-                i64::from(sound[2].to_bits()),
-            );
-        }
-    }
-    let category = s.q(EE_UNITS_EU_CATEGORY);
-    if s.q(EE_UNITS_EU_UNIT_TYPE) == UNIT_TYPE_FARM
-        || category == CATEGORY_LAND_CITIZEN
-        || category == CATEGORY_NAVAL_CITIZEN
-    {
-        s.qb(EE_UNITS_EU_SET_RESOURCE_AMOUNT, 0);
-    }
-    s.q(EE_UNITS_EU_SIGHT_ON_HERE);
-    if !s.yes(EE_UNITS_EU_CLOAKED_ENEMY) {
-        s.qbc(EE_UNITS_EU_MINIMAP_MOVE, OFF_MAP, OFF_MAP);
-    }
-    for camera in 0..2 {
-        if s.qb(EE_UNITS_EU_CAMERA_UNIT_IS_THIS, camera) != 0 {
-            s.q(if camera == 0 { EE_UNITS_EU_CLEAR_CAMERA_UNIT } else { EE_UNITS_EU_CLEAR_CAMERA_UNIT_B });
-        }
-    }
-    if complex == 0 {
-        s.qb(EE_UNITS_EU_UNIT_TAKEN, i64::from(keep_research | other));
+    h.restore_sight();
+    h.leave_minimap();
+    h.release_camera();
+    if simple {
+        h.taken(keep_research || other)
     }
 }
 
@@ -419,57 +238,43 @@ fn nearest_footprint_tile((mx, my): (i32, i32), (tx, ty): (i32, i32), size: i32)
     (best, out.0, out.1)
 }
 
-/// `SetHitPoints(hit_points)`: the hit points; a dead unit of an inactive class activated; the icon bar refreshed
-/// if the unit is selected.
-pub fn set_hit_points<H: EuHost + ?Sized>(h: &mut H, unit: u64, hit_points: i64) {
-    let s = &mut S { h, unit };
-    if s.q(EE_UNITS_EU_HIT_POINTS) != hit_points {
-        s.qb(EE_UNITS_EU_SET_HIT_POINTS, hit_points);
+fn set_hit_points(h: &mut impl UnitLife, points: i64) {
+    if h.points() != points {
+        h.write_points(points as i32)
     }
-    if s.yes(EE_UNITS_EU_CLASS_INACTIVE) && s.q(EE_UNITS_EU_HIT_POINTS) <= 0 && s.q(EE_UNITS_EU_COMPLEX) != 0 {
-        s.q(EE_UNITS_EU_ACTIVATE_COMPLEX);
-    }
-    if s.yes(EE_UNITS_EU_HAS_TILE_NODE) && s.yes(EE_UNITS_EU_IS_CURRENT_PLAYER) && s.yes(EE_UNITS_EU_SELECTED) {
-        s.q(EE_UNITS_EU_POST_424);
-    }
+    h.refresh();
 }
 
-/// `DepleteResource(amount)`: the amount taken from the resource; an exhausted resource unit leaves the minimap and
-/// the game.
-pub fn deplete_resource<H: EuHost + ?Sized>(h: &mut H, unit: u64, amount: i64) {
-    let s = &mut S { h, unit };
-    s.qb(EE_UNITS_EU_TAKE_RESOURCE, amount);
-    if s.q(EE_UNITS_EU_RESOURCE_AMOUNT) > 0 {
+fn deplete_resource(h: &mut impl UnitLife, amount: i64) {
+    if h.take(amount as i32) > 0 {
         return;
     }
-    s.qb(EE_UNITS_EU_SET_RESOURCE_AMOUNT, 0);
-    if s.q(EE_UNITS_EU_CATEGORY) != CATEGORY_RESOURCE {
-        return;
+    h.clear_resource();
+    if h.class().0 == CATEGORY_RESOURCE {
+        h.leave_minimap();
+        h.taken(false);
+        h.remove();
     }
-    if !s.yes(EE_UNITS_EU_CLOAKED_ENEMY) {
-        s.qbc(EE_UNITS_EU_MINIMAP_MOVE, OFF_MAP, OFF_MAP);
-    }
-    s.qb(EE_UNITS_EU_UNIT_TAKEN, 0);
-    s.q(EE_UNITS_EU_KILL_UNIT);
 }
 
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::eu_hit::game::Game;
+    use crate::units::cu_fwd_view::LiveUnit;
     use std::os::raw::c_void;
 
     pub fn move_to(unit: u64, (x, y): (i64, i64), update: bool) {
-        super::move_to(&mut Game::default(), unit, x, y, update)
+        let origin = crate::units::host_fwd::with_world_unit(unit, MoveOrigin::read).unwrap_or_default();
+        super::move_to(&mut LiveUnit(unit), origin, (x, y), update)
     }
     pub fn set_hit_points(unit: u64, points: i64) {
-        super::set_hit_points(&mut Game::default(), unit, points)
+        super::set_hit_points(&mut LiveUnit(unit), points)
     }
     pub(crate) fn kill(unit: u64, killed: bool, keep_research: bool, other: bool) {
-        super::kill(&mut Game::default(), unit, killed, keep_research, other)
+        super::kill(&mut LiveUnit(unit), killed, keep_research, other)
     }
     pub(crate) fn deplete_resource(unit: u64, amount: i64) {
-        super::deplete_resource(&mut Game::default(), unit, amount)
+        super::deplete_resource(&mut LiveUnit(unit), amount)
     }
 
     /// Safe internal entry for `EEUnit::CanGather`.

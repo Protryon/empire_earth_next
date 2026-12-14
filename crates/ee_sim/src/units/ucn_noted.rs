@@ -214,7 +214,7 @@ pub fn ee_units_ucn_route_dock_waypoint(class: u64, unit: u64) {
 pub fn ee_units_ucn_bomb_on_target(class: u64, unit: u64) -> bool {
     let mut n = note(17);
     n.c(&mut W, class).s(&mut W, unit);
-    let r = crate::units::uca_air::bomb_on_target(&mut crate::units::uca_air::game::GameA::default(), class, unit);
+    let r = crate::units::uca_air::bomb_on_target(&mut crate::units::uc_body::game::Game::default(), class, unit);
     n.i(i64::from(r));
     done(n);
     r
@@ -381,7 +381,7 @@ pub fn ee_units_ucn_facing(which: i32, x: i32, y: i32) -> i32 {
 pub fn ee_units_ucn_nearest_target_building(class: u64, unit: u64) -> u64 {
     let mut n = note(35);
     n.c(&mut W, class).u(&mut W, unit);
-    let r = super::ucb_gate::nearest_target_building(&mut super::ucb_gate::game::GameG::default(), class, unit);
+    let r = super::ucb_gate::nearest_target_building(&mut super::ucb_gate::game::GameG, class, unit);
     n.u(&mut W, r);
     done(n);
     r

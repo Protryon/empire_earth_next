@@ -16,7 +16,6 @@ use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_class::*;
 use crate::units::uc_create::*;
-use crate::units::uc_media::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 use crate::units::ucp_people::{EE_UNITS_UCP_QUEUE0_KIND, EE_UNITS_UCP_QUEUE0_LEN};
@@ -96,7 +95,6 @@ pub(crate) fn ulong(v: u32) -> i64 {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Kind {
     Class,
-    Air,
     Buildings,
     Ground,
     Kinds,
@@ -182,8 +180,7 @@ pub(crate) fn uc_view(
     // Plain record writes need only the target and a typed edit. Decode them
     // before opening any read views. Host calls, including roll computation,
     // stay on the forwarding path and may re-enter the simulation.
-    use crate::units::uc_kind_view::{orientation, point};
-    use crate::units::uca_air::EE_UNITS_UCA_SET_ORIENTATION;
+    use crate::units::uc_kind_view::point;
     use crate::units::ucb_release::EE_UNITS_UCB_CLEAR_CONVERSION_START;
     use crate::units::ucg_ground::EE_UNITS_UCG_SET_FLIGHT_TIME_OF;
     use crate::units::ucp_people::{EE_UNITS_UCP_CLEAR_CLOAKED, EE_UNITS_UCP_CLEAR_CONVERSION_START};
@@ -191,7 +188,6 @@ pub(crate) fn uc_view(
         EE_UNITS_UCS_FULL_SPEED, EE_UNITS_UCS_SET_CONTACT_LOCATION, EE_UNITS_UCS_SET_FLIGHT_TIME,
     };
     let edit = match (kind, op) {
-        (Kind::Air, EE_UNITS_UCA_SET_ORIENTATION) => Some((unit, UnitEdit::Orientation(orientation(f)))),
         (Kind::Buildings, EE_UNITS_UCB_CLEAR_CONVERSION_START) => Some((unit, UnitEdit::ClearConversionStart)),
         (Kind::Ground, EE_UNITS_UCG_SET_FLIGHT_TIME_OF) => Some((a, UnitEdit::FlightTime(b as i32))),
         (Kind::People, EE_UNITS_UCP_CLEAR_CONVERSION_START) => Some((unit, UnitEdit::ClearConversionStart)),
@@ -567,18 +563,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             f[0] = x.ot()?.height();
             0
         }
-        // the media and lifetime bodies'
-        EE_UNITS_UC_ACKNOWLEDGE_SOUND => cls()?.links().mAcknowledgeSounds[b as usize].raw() as i64,
-        EE_UNITS_UC_SELECTION_SOUND => cls()?.links().mSelectionSounds[b as usize].raw() as i64,
-        EE_UNITS_UC_CLASS_DEATH_SOUND => cls()?.links().mDeathSound.raw() as i64,
-        EE_UNITS_UC_CLASS_CREATION_SOUND => cls()?.links().mCreationSound.raw() as i64,
-        EE_UNITS_UC_CLASS_MODEL => cls()?.links().mModel.raw() as i64,
-        EE_UNITS_UC_CLASS_BUTTON => cls()?.links().mButton.raw() as i64,
-        EE_UNITS_UC_COMMAND => ulong(cls()?.unit_class().fields.mCommands[b as usize]),
-        EE_UNITS_UC_RELATED_CLASS => {
-            crate::world::unit_class::class_id_to_handle(cls()?.links().related_class(b as usize)) as i64
-        }
-        EE_UNITS_UC_EFFECT_AT => cls()?.effect_handle(b as usize) as i64,
         EE_UNITS_UC_CLEAR_AI_SCRIPT => {
             with_links_mut(&cls()?, |l| l.mAIScript = crate::world::unit_class_fields::AiScriptHandle::NONE);
             0

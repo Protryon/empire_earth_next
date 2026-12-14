@@ -1082,7 +1082,7 @@ pub fn run<H: UcCreateRust + ?Sized>(
     })
 }
 
-/// Every body of `ee_units_uc_call` (this module's, uc_anim.rs's, uc_media.rs's).
+/// Every body of `ee_units_uc_call` (this module's, uc_anim.rs's).
 #[allow(clippy::too_many_arguments)]
 pub fn dispatch<H: UcCreateRust + crate::units::uc_anim::UcRegions + ?Sized>(
     h: &mut H,
@@ -1097,7 +1097,6 @@ pub fn dispatch<H: UcCreateRust + crate::units::uc_anim::UcRegions + ?Sized>(
 ) -> i64 {
     run(h, what, class, unit, a, b, c, f, m)
         .or_else(|| crate::units::uc_anim::run(h, what, class, unit, a, b, c, f))
-        .or_else(|| crate::units::uc_media::run(h, what, class, unit, a, b, c))
         .unwrap_or(0)
 }
 

@@ -98,9 +98,6 @@ pub mod game {
     use crate::units::cu_small::{EE_UNITS_CU_S_DO_CLEAR, EE_UNITS_CU_S_DO_LAST_DEREFERENCE};
     use crate::units::cu_world::game::ee_units_cu_sight_moved;
     use crate::units::cu_world::{EE_UNITS_CU_DO_FIND_AREA_TILE, EE_UNITS_CU_DO_IS_PASSABLE_BY};
-    use crate::units::dop_more::game::ee_units_dop_more;
-    use crate::units::dop_more::EE_UNITS_DOPX_DO_FINISH_LOAD;
-    use crate::units::dop_repair::game::ee_units_dop_repair_pointers;
     use crate::units::eu_more::game::ee_units_eu_more;
     use crate::units::eu_more::{
         EE_UNITS_EUM_DO_CLEAR, EE_UNITS_EUM_DO_COPY_FROM, EE_UNITS_EUM_DO_LAST_DEREFERENCE, EE_UNITS_EUM_DO_LOAD_MEDIA,
@@ -169,7 +166,9 @@ pub mod game {
             (EE_UNITS_VC_SIGHT_ON_HERE | EE_UNITS_VC_SIGHT_OFF_HERE, true) => {
                 ee_units_sight(u, tx, ty, u8::from(call == EE_UNITS_VC_SIGHT_ON_HERE));
             }
-            (EE_UNITS_VC_REPAIR_POINTERS, true) => return ee_units_dop_repair_pointers(unit, a as u32, b as u32),
+            (EE_UNITS_VC_REPAIR_POINTERS, true) => {
+                return crate::units::dop_repair::game::repair_pointers(u, a as u32, b as u32)
+            }
             (EE_UNITS_VC_CLEAR, true) => {
                 ee_units_cu_small(EE_UNITS_CU_S_DO_CLEAR, unit, null_mut(), 0);
             }
@@ -211,7 +210,8 @@ pub mod game {
             }
             (EE_UNITS_VC_LOAD_MEDIA, false) => ee_units_eu_more(EE_UNITS_EUM_DO_LOAD_MEDIA, unit, null_mut(), a, 0),
             (EE_UNITS_VC_FINISH_LOAD, true) => {
-                return ee_units_dop_more(EE_UNITS_DOPX_DO_FINISH_LOAD, unit as usize as u64, a, b)
+                crate::units::dop_more::game::finish_load(u, a as u32, b as u32);
+                return unit_finish_load(u);
             }
             (EE_UNITS_VC_FINISH_LOAD, false) => return unit_finish_load(u),
             // EEUnit's empty bodies (SightOnHere, SightOffHere, SightOn, SightOff, SightMoved, OutOfSynchDump),
