@@ -1671,7 +1671,10 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             let model =
                 crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.raw() as u64).unwrap_or(0);
             if op != crate::units::dop_file::EE_UNITS_DOP_WRITE_MODEL_ID {
-                (crate::host::game().ee_units_media_load)(model, op == crate::units::dop_file::EE_UNITS_DOP_LOAD_MEDIA);
+                (crate::host::game().ee_units_media_load)(
+                    crate::units::upgrade_media::MediaRef::Object(model),
+                    op == crate::units::dop_file::EE_UNITS_DOP_LOAD_MEDIA,
+                );
                 return Some(0);
             }
             let media_id = crate::units::rec::with_graphic_fields(model, |g| g.mMediaIndex as i32).unwrap_or(0);
@@ -1683,9 +1686,11 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 &mut io,
             ))
         }
-        crate::units::dop_more::EE_UNITS_DOPX_MEDIA => (crate::host::game().ee_units_media_get)(b as u32) as u64 as i64,
+        crate::units::dop_more::EE_UNITS_DOPX_MEDIA => {
+            crate::world::unit_class_fields::GraphicObjectHandle::from_media_index(b as u32).raw() as i64
+        }
         crate::units::dop_more::EE_UNITS_DOPX_LOAD_MEDIA => {
-            i64::from((crate::host::game().ee_units_media_load)(a, true))
+            i64::from((crate::host::game().ee_units_media_load)(crate::units::upgrade_media::MediaRef::Object(a), true))
         }
         crate::units::dop_more::EE_UNITS_DOPX_UNLOAD_CLASS_MEDIA => {
             player_class_media(
@@ -1777,7 +1782,10 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
         crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA | crate::units::dm_dop::EE_UNITS_DM_DG_UNLOAD_MEDIA => {
             let unit = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mUnit.raw() as u64).unwrap_or(0);
             let model = unit_stats_model(unit) as usize as u64;
-            (crate::host::game().ee_units_media_load)(model, op == crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA);
+            (crate::host::game().ee_units_media_load)(
+                crate::units::upgrade_media::MediaRef::Object(model),
+                op == crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA,
+            );
             0
         }
         _ => return None,
@@ -1900,12 +1908,7 @@ pub(crate) fn uh_map(
 
 /// Handles the remaining simulation placement statements.
 pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    use crate::units::ghost_more::{
-        EE_UNITS_GHOST_M_POST_UNLOAD, EE_UNITS_GHOST_M_SET_CLASS_MEDIA, EE_UNITS_GHOST_M_UNLOAD_CLASS_MEDIA,
-        EE_UNITS_GHOST_M_WRITE_PLAYER_ID,
-    };
     match op {
-        // gDataPreLoading->PostLoadUnitClass(player a's id, b), PostUnloadUnitClass(the ghost's player's, its class's)
         crate::units::ghost_body::EE_UNITS_GHOST_LOCK_ENTER => Some(ghost_lock(true)),
         crate::units::ghost_make::EE_UNITS_GHOST_GATE_CLASS => {
             Some(class_of_kind(a, crate::units::kinds::EE_CLASS_KIND_GATE) as i64)
@@ -1918,40 +1921,6 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
                 &mut io,
             );
             Some(i64::from(r))
-        }
-        EE_UNITS_GHOST_M_SET_CLASS_MEDIA
-        | EE_UNITS_GHOST_M_UNLOAD_CLASS_MEDIA
-        | EE_UNITS_GHOST_M_POST_UNLOAD
-        | EE_UNITS_GHOST_M_WRITE_PLAYER_ID => {
-            let (player, unit_type, id) = crate::world::game_hooks::with_world(|w| {
-                let ghost = crate::units::obj_fields::ghost_id(ghost).and_then(|id| w.ghost(id));
-                let player = ghost.map_or(0, |g| g.fields.mPlayer.raw() as u64);
-                if op == EE_UNITS_GHOST_M_WRITE_PLAYER_ID {
-                    return (player, 0, w.player_by_handle(player).map_or(0, |p| p.raw_id()));
-                }
-                let ty = if op == EE_UNITS_GHOST_M_SET_CLASS_MEDIA {
-                    b as i32
-                } else {
-                    ghost.and_then(|g| w.class(g.fields.mUnitClass?)).map_or(0, |c| c.fields.mUnitType as i32)
-                };
-                (player, ty, 0)
-            });
-            match op {
-                EE_UNITS_GHOST_M_WRITE_PLAYER_ID => {
-                    let mut io = crate::units::player_save::EeUnitsPlayerSaveIo { i: id as i64, ..Default::default() };
-                    return Some(i64::from(crate::units::save_prim::game::ee_units_save_primitive(
-                        crate::units::player_save::SaveCtx(a as usize),
-                        crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-                        &mut io,
-                    )));
-                }
-                EE_UNITS_GHOST_M_POST_UNLOAD => preload_post(0x409, player, unit_type),
-                EE_UNITS_GHOST_M_SET_CLASS_MEDIA => {
-                    player_class_media(player, unit_type, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD)
-                }
-                _ => player_class_media(player, unit_type, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD),
-            }
-            Some(0)
         }
         crate::units::ghost_body::EE_UNITS_GHOST_LOCK_LEAVE => Some(ghost_lock(false)),
         // the unit a's Dereference()

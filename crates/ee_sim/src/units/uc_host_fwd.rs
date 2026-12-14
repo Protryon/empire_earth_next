@@ -19,8 +19,10 @@ use crate::units::goal_calls::{
 use crate::units::host_fwd::{destroy_effect, unit_model_state, world_float};
 use crate::units::rec::{with_tile_mut, with_unit, with_unit_mut};
 use crate::units::rust_goal::*;
+use crate::units::upgrade_media::MediaRef;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
+use crate::world::unit_class_fields::{ButtonHandle, SoundObjectHandle};
 use crate::world::view::{ClassView, WorldRead, WorldView};
 
 use crate::units::uc_anim::*;
@@ -137,8 +139,8 @@ fn node_unit_class(n: &crate::world::tech_view::NodeView<'_>) -> Option<i32> {
 }
 
 /// The live node `node`'s `mButton`
-fn node_button(node: u64) -> Option<*mut c_void> {
-    crate::units::rec::with_node(node, |n| n.fields().mButton.cast())
+fn node_button(node: u64) -> Option<ButtonHandle> {
+    crate::units::rec::with_node(node, |n| n.fields().mButton)
 }
 
 /// `player->IsHuman()`: its kind tag (player_kind.rs)
@@ -536,12 +538,9 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_IS_LOOPING => (crate::host::game().ee_units_snd_node_op)(a as usize, 4, 0.0, 0.0, 0.0),
         EE_UNITS_UC_PLAY_REFERENCED => (crate::host::game().ee_units_snd_play_node)(a, f[0], f[1], f[2]) as i64,
         EE_UNITS_UC_NODE_DEREFERENCE => (crate::host::game().ee_units_snd_node_op)(a as usize, 1, 0.0, 0.0, 0.0),
-        EE_UNITS_UC_SOUND_LOAD => {
-            (crate::host::game().ee_units_snd_media)(a, true);
-            0
-        }
-        EE_UNITS_UC_SOUND_UNLOAD => {
-            (crate::host::game().ee_units_snd_media)(a, false);
+        EE_UNITS_UC_SOUND_LOAD | EE_UNITS_UC_SOUND_UNLOAD => {
+            let sound = SoundObjectHandle::from_raw(a as usize);
+            (crate::host::game().ee_units_media_load)(MediaRef::Sound(sound), op == EE_UNITS_UC_SOUND_LOAD);
             0
         }
         EE_UNITS_UC_EFFECT_LOAD_ID => {
@@ -680,7 +679,9 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             i64::from(crate::units::uc_view::physics_model_kind(pm).is_some_and(|k| k == 1 || k == 10))
         }
         EE_UNITS_UC_LEVEL_GROUND => {
+            use crate::units::upgrade_media::MediaRef;
             use crate::units::uu::UuHost;
+            use crate::world::unit_class_fields::{ButtonHandle, SoundObjectHandle};
             let mesh = if a == 0 { crate::units::uu_host::Game.map() } else { a };
             crate::units::cls_level_host::ee_units_lv_level_ground(
                 class,
@@ -1174,30 +1175,26 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let class = tech_node(a, b as i32 as i64, node_unit_class)??;
             class_at(class as usize) as i64
         }
-        // the buttons' counts (ee_game gamecpp)
-        EE_UNITS_UC_BUTTON_ACQUIRE => {
-            (crate::host::game().ee_gamecpp_db_button_acquire)(p(a));
-            0
-        }
-        EE_UNITS_UC_BUTTON_RELEASE => {
-            (crate::host::game().ee_gamecpp_db_button_release)(p(a));
-            0
-        }
-        EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_RELEASE => {
-            let button = node_button(a)?;
-            if op == EE_UNITS_UC_NODE_BUTTON_ACQUIRE {
-                (crate::host::game().ee_gamecpp_db_button_acquire)(button);
-            } else {
-                (crate::host::game().ee_gamecpp_db_button_release)(button);
-            }
+        EE_UNITS_UC_BUTTON_ACQUIRE
+        | EE_UNITS_UC_BUTTON_RELEASE
+        | EE_UNITS_UC_NODE_BUTTON_ACQUIRE
+        | EE_UNITS_UC_NODE_BUTTON_RELEASE
+        | EE_UNITS_UC_COMMAND_ACQUIRE
+        | EE_UNITS_UC_COMMAND_RELEASE => {
+            let button = match op {
+                EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_RELEASE => node_button(a)?,
+                EE_UNITS_UC_COMMAND_ACQUIRE | EE_UNITS_UC_COMMAND_RELEASE => ButtonHandle::from_index(b as i32),
+                _ => ButtonHandle::from_raw(a as usize),
+            };
+            let load = matches!(
+                op,
+                EE_UNITS_UC_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_COMMAND_ACQUIRE
+            );
+            (crate::host::game().ee_units_media_load)(MediaRef::Button(button), load);
             0
         }
         EE_UNITS_UC_MODEL_LOAD | EE_UNITS_UC_MODEL_UNLOAD => {
-            (crate::host::game().ee_units_media_load)(a, op == EE_UNITS_UC_MODEL_LOAD);
-            0
-        }
-        EE_UNITS_UC_COMMAND_ACQUIRE | EE_UNITS_UC_COMMAND_RELEASE => {
-            (crate::host::game().ee_units_btn_acquire)(b as i32, op == EE_UNITS_UC_COMMAND_ACQUIRE);
+            (crate::host::game().ee_units_media_load)(MediaRef::Object(a), op == EE_UNITS_UC_MODEL_LOAD);
             0
         }
         EE_UNITS_UC_SET_CLASS_MEDIA => {

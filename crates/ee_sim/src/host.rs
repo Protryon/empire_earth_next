@@ -24,6 +24,8 @@ pub enum FxMediaOp {
 
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
+    pub ee_units_fx_media: fn(u64, FxMediaOp),
+    pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRef, bool) -> i32,
     /// The game executes the same message records as a human player.
     pub ee_ai_execute: fn(&crate::ai::units_command::Message, u8),
     #[cfg(not(test))]
@@ -62,17 +64,11 @@ pub struct GameHost {
     ) -> crate::geom::collision::CollisionModelId,
     pub ee_rts_minimap_ping: fn(&[f32; 2]),
     pub ee_units_snd_get: fn(u32) -> *mut c_void,
-    pub ee_units_snd_media: fn(u64, bool) -> i32,
     pub ee_units_snd_play: fn(u64, f32, f32, f32) -> i32,
     pub ee_units_snd_volume: fn(u64) -> f32,
     pub ee_units_snd_play_sample: fn(u64, f32, f32, f32, bool, bool),
     pub ee_units_snd_play_node: fn(u64, f32, f32, f32) -> u64,
     pub ee_units_snd_node_op: fn(usize, i32, f32, f32, f32) -> i64,
-    pub ee_units_fx_media: fn(u64, FxMediaOp),
-    pub ee_units_media_get: fn(u32) -> *mut c_void,
-    pub ee_units_media_load: fn(u64, bool) -> i32,
-    pub ee_units_btn_get: fn(i32) -> *mut c_void,
-    pub ee_units_btn_acquire: fn(i32, bool),
     pub graphic_part: fn(u64, usize, crate::geom::graphic::Tags) -> crate::geom::graphic::GraphicPart,
     pub graphic_turret: fn(u64, usize) -> Option<crate::geom::graphic::TurretPart>,
     pub ee_units_gobj_fields: fn(u64) -> Option<ee_data::tables::EeDataGraphicObjectFields>,
@@ -84,15 +80,11 @@ pub struct GameHost {
     pub remove_share_bonus: fn(),
     pub ee_gamecpp_civ_reapply: fn(u64) -> i32,
     pub ee_screens_cb_set_blinking: fn(bool) -> i32,
-    pub ee_gamecpp_db_button_release: fn(*mut c_void) -> i32,
-    pub ee_gamecpp_db_button_acquire: fn(*mut c_void) -> i32,
     pub ee_screens_ui_in_scenario_editor: fn() -> bool,
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
     pub ee_app_sight_open_tile: fn(u32, *const c_void, *const c_void, i32, i32, u32),
     pub ee_app_sight_open_circle: fn(u32, *const c_void, f32, f32, f32, f32, f32, u32),
     pub ee_app_sight_close: fn(),
-    pub upgrade_database: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
-    pub upgrade_buttons: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
     pub editor_unit_under_mouse: fn() -> i32,
     pub insurance_notice: fn(u64, &[u8]),
     /// Model parts copied into the caller's pending graphic, before the old angles are applied.

@@ -50,13 +50,10 @@ fn media(player: P, what: i32, id: i32, load: bool) {
     let id = id as i64;
     let op = match what {
         EE_TECH_MEDIA_BUTTON => {
-            // EEButtonObject::Get(id)->Acquire() / Release() (ee_game's bodies)
-            let button = ob::button_get(id) as *mut c_void;
-            if load {
-                crate::gamecpp::db_media::ee_gamecpp_db_button_acquire(button);
-            } else {
-                crate::gamecpp::db_media::ee_gamecpp_db_button_release(button);
-            }
+            crate::gamecpp::db_media::button_media(
+                ee_sim::world::unit_class_fields::ButtonHandle::from_index(id as i32),
+                load,
+            );
             return;
         }
         EE_TECH_MEDIA_AREA_EFFECT => {
