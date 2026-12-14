@@ -25,9 +25,7 @@ enum Field {
     SignedId,
     MaxHp,
     ComplexBuilt,
-    HitFraction,
     GateSidePart,
-    ProductionTime,
     Paid,
     LastResource,
     UnitType,
@@ -143,18 +141,12 @@ impl Field {
             SignedId => unit().map_or(0, |u| u.rts.mUnitID as i32 as i64),
             MaxHp => stats(a).map_or(0, |s| s.fields.mMaxHitPoints as i64),
             ComplexBuilt => i64::from(unit_in(w, complex()).is_some_and(|u| u.complex.mIsBuilt)),
-            HitFraction => {
-                let hp = unit().map_or(0, |u| u.unit.mHitPoints);
-                let max = stats(a).map_or(0, |s| s.fields.mMaxHitPoints);
-                (hp as f32 / max as f32).to_bits() as i64
-            }
             GateSidePart => i64::from(unit().is_some_and(|u| {
                 u.complex.mPreviousPart.is_some()
                     && u.complex
                         .mNextPart
                         .is_none_or(|id| w.units().get(id).is_some_and(|next| next.complex.mNextPart.is_none()))
             })),
-            ProductionTime => unit().map_or(0, |u| u.complex.mProductionTime as i64),
             Paid => i64::from(unit().is_some_and(|u| u.complex.mIsPaidFor)),
             LastResource => unit().map_or(0, |u| w.units().handle_of_opt(u.complex.mLastResource) as i64),
             UnitType => class().map_or(0, |c| c.fields.mUnitType as i64),
@@ -174,7 +166,6 @@ impl Field {
 enum Edit {
     Chain(super::placement::Change),
     SightEnabled(bool),
-    ClearProduction,
     Paid,
     ClearResource,
 }
@@ -191,15 +182,6 @@ pub(super) fn clear_garrison(unit: u64) {
 }
 
 impl Edit {
-    fn body(op: i32) -> Option<Self> {
-        use crate::units::uu_body::{EE_UNITS_UB_CLEAR_PRODUCTION_TIME, EE_UNITS_UB_SET_PAID_FOR};
-        Some(match op {
-            EE_UNITS_UB_CLEAR_PRODUCTION_TIME => Edit::ClearProduction,
-            EE_UNITS_UB_SET_PAID_FOR => Edit::Paid,
-            _ => return None,
-        })
-    }
-
     fn apply_in(self, w: &mut World, a: u64) {
         if let Self::Chain(change) = self {
             return change.apply_in(w, a);
@@ -212,7 +194,6 @@ impl Edit {
             return;
         };
         match self {
-            Self::ClearProduction => u.complex.mProductionTime = 0,
             Self::Paid => u.complex.mIsPaidFor = true,
             Self::ClearResource => u.unit.mResourceAmount = 0,
             Self::Chain(_) | Self::SightEnabled(_) => unreachable!(),
@@ -220,25 +201,9 @@ impl Edit {
     }
 }
 
-/// Unit-body record reads and edits.
-pub(crate) fn ub(op: i32, a: u64) -> Option<i64> {
-    use crate::units::uu_body::{
-        EE_UNITS_UB_HIT_FRACTION, EE_UNITS_UB_HIT_POINTS, EE_UNITS_UB_IS_BUILT, EE_UNITS_UB_IS_PAID_FOR,
-        EE_UNITS_UB_MAX_HIT_POINTS, EE_UNITS_UB_PRODUCTION_TIME,
-    };
-    if let Some(edit) = Edit::body(op) {
-        return Some(edit_field(edit, a));
-    }
-    let field = match op {
-        EE_UNITS_UB_IS_BUILT => Field::ComplexBuilt,
-        EE_UNITS_UB_HIT_FRACTION => Field::HitFraction,
-        EE_UNITS_UB_PRODUCTION_TIME => Field::ProductionTime,
-        EE_UNITS_UB_MAX_HIT_POINTS => Field::MaxHp,
-        EE_UNITS_UB_HIT_POINTS => Field::HitPoints,
-        EE_UNITS_UB_IS_PAID_FOR => Field::Paid,
-        _ => return None,
-    };
-    Some(read_field(field, a))
+#[cfg(not(test))]
+pub(super) fn mark_paid(unit: u64) {
+    edit_field(Edit::Paid, unit);
 }
 
 /// `ee_units_uu_host_world`'s record cases (the C++ switch's numbers).
@@ -296,41 +261,6 @@ pub(crate) fn spot(which: i32, unit: u64) -> Option<i32> {
 pub(crate) mod calls {
 
     use crate::units::dm_body;
-
-    /// Unit-body queries.
-    pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
-        use crate::units::uu_body::{
-            EE_UNITS_UB_ADD_FOR_UNSEEN, EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_UB_CLEAR_BUILD_TARGETS,
-            EE_UNITS_UB_DROP_UNSUITED_GOALS, EE_UNITS_UB_PLAY_EFFECT,
-        };
-        Some(match op {
-            EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES => {
-                crate::units::cu_small::clear_all_goal_queues(&mut crate::units::cu_body::game::Game::default(), a);
-                0
-            }
-            EE_UNITS_UB_CLEAR_BUILD_TARGETS => {
-                crate::units::cu_world::clear_build_targets(&mut crate::units::cu_body::game::Game::default(), a);
-                0
-            }
-            EE_UNITS_UB_PLAY_EFFECT => {
-                crate::units::cu_misc::play_effect(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    a,
-                    c as i32 as i64,
-                );
-                0
-            }
-            EE_UNITS_UB_DROP_UNSUITED_GOALS => {
-                crate::units::goals::ee_units_unit_drop_unsuited_goals(a, 0);
-                0
-            }
-            EE_UNITS_UB_ADD_FOR_UNSEEN => {
-                dm_body::add_for_unseen_unit(&mut dm_body::game::Game::default(), a);
-                0
-            }
-            _ => return None,
-        })
-    }
 
     /// `ee_units_uu_host_world`'s.
     pub(crate) fn world(which: i32, a: u64, b: u64) -> Option<u64> {
@@ -466,7 +396,7 @@ mod tests {
         assert_eq!(wall_state(&w, searcher, w.class(class).unwrap()), Some(WallState::Animation(7)));
         assert_eq!(wall_state(&w, searcher, &gate), Some(WallState::GateCommand(0)));
         assert_eq!(Field::ComplexMaxHp.read_in(&w, a), 60);
-        assert_eq!(Field::HitFraction.read_in(&w, b), i64::from(0.25_f32.to_bits()));
+        assert_eq!(crate::units::uu_body::Health::read(&w, b).fraction(), 0.25);
         w.units_mut().remove(second);
         Edit::Paid.apply_in(&mut w, b);
         assert_eq!(Field::HasComplex.read_in(&w, a), 1);
