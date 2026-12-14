@@ -241,39 +241,18 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // These operations need the live RTS world's camera or player slots.
         // Copy only the requested data before any callback can change them.
-        EE_UNITS_UC_IN_CINEMATIC
-        | EE_UNITS_UC_SEEN_BY_CURRENT
-        | EE_UNITS_UC_R_IS_SEEN
-        | EE_UNITS_UC_IS_SEEN
-        | EE_UNITS_UC_R_DOPPLER_PITCH => {
-            enum WorldData {
-                Cinematic(bool),
-                Viewer(u64),
-                Camera([f32; 3]),
-            }
-            let view = with_read(|t| {
+        EE_UNITS_UC_R_IS_SEEN => {
+            let viewer = crate::units::cu_view::current_player().unwrap_or_default();
+            i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, viewer, true))
+        }
+        EE_UNITS_UC_R_DOPPLER_PITCH => {
+            let position = with_read(|t| {
                 let w = WorldView::global(t)?;
-                Some(match op {
-                    EE_UNITS_UC_IN_CINEMATIC => WorldData::Cinematic(w.in_cinematic()),
-                    EE_UNITS_UC_R_DOPPLER_PITCH => {
-                        let m = &w.rts().get().mTransformation.m;
-                        WorldData::Camera([m[0][3], m[1][3], m[2][3]])
-                    }
-                    _ => WorldData::Viewer(w.current_player().map_or(0, |p| p.handle())),
-                })
+                let m = &w.rts().get().mTransformation.m;
+                Some([m[0][3], m[1][3], m[2][3]])
             })?;
-            match view {
-                WorldData::Cinematic(cinematic) => i64::from(cinematic),
-                WorldData::Viewer(player) => i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(
-                    if op == EE_UNITS_UC_R_IS_SEEN { a } else { unit },
-                    player,
-                    true,
-                )),
-                WorldData::Camera(position) => {
-                    crate::units::uu_adapt::doppler_pitch_of(a, f[0], position, &mut f[2]);
-                    0
-                }
-            }
+            crate::units::uu_adapt::doppler_pitch_of(a, f[0], position, &mut f[2]);
+            0
         }
         // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
         EE_UNITS_UC_R_SOUND_VOLUME => {
@@ -350,15 +329,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_LAUNCH_PROJECTILE => {
-            let mut pt = [f[0], f[1], f[2]];
-            i64::from(
-                crate::units::uck_dispatch::game::run_dispatch(
-                    crate::units::cls_dispatch::EE_UNITS_BODY_LAUNCH_PROJECTILE,
-                    (a, b as u64),
-                    (0, 0, 0),
-                    Some(&mut pt),
-                ) != 0,
-            )
+            i64::from(crate::units::uck_dispatch::game::launch_projectile(a, b as u64, [f[0], f[1], f[2]]))
         }
         EE_UNITS_UC_CAN_ATTACK_CLASS => {
             i64::from(crate::units::host_fwd::can_attack_class(unit, crate::units::rec::unit_class_handle(a)))

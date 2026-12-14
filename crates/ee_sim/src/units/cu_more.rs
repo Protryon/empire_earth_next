@@ -195,12 +195,7 @@ pub mod game {
         }
         fn ground_point(&mut self, unit: u64, point: [f32; 3]) -> [f32; 3] {
             let mut pt = crate::terrain::ground::project(0, point);
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_GROUND_LOCATION,
-                (crate::units::rec::unit_class_handle(unit), 0),
-                (0, 0, 0),
-                Some(&mut pt),
-            );
+            crate::units::uck_dispatch::game::ground_location(crate::units::rec::unit_class_handle(unit), &mut pt);
             pt
         }
         fn terrain_tilt(&mut self, transform: &GeTransformation, axis: SlopeAxis) -> f32 {
