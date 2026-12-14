@@ -2,7 +2,7 @@
 //! has none: the parent's units of the owner's players, or the owner's players' units of the object's classes),
 //! then kept or dropped by the state, attribute, selected-by, visible-by, area and nearness filters, shuffled and
 //! capped. The units stay the C++ object's list, read and changed by operation (`ScenarioRead`,
-//! `EE_SCENARIO_WRITE_OBJ_*`): a filter can evaluate another object, or this one again, in the middle of the loop,
+//! `ObjectEdit`): a filter can evaluate another object, or this one again, in the middle of the loop,
 //! as in the original. The object's numbers are read again at each use (the same reason).
 
 #![allow(clippy::unnecessary_cast)]
@@ -15,18 +15,15 @@ use crate::scenario::object::{accepts_class, EeScenarioObjectFilter};
 use crate::scenario::placement::near_unit;
 use crate::scenario::placement::TileQuery;
 
-/// The context object's `mUnits.clear()`.
-pub const EE_SCENARIO_WRITE_OBJ_CLEAR: u32 = 11;
-/// `GetScenarioObject(b)->GetUnits(mUnits)` (the context object's list replaced by the parent's).
-pub const EE_SCENARIO_WRITE_OBJ_COPY_PARENT: u32 = 12;
-/// `mUnits.erase(begin() + b)`.
-pub const EE_SCENARIO_WRITE_OBJ_ERASE: u32 = 13;
-/// `mUnits.push_back(b)`.
-pub const EE_SCENARIO_WRITE_OBJ_PUSH: u32 = 14;
-/// `EEAIRandomShuffle(mUnits.begin(), mUnits.end())` (the physics stream's draws).
-pub const EE_SCENARIO_WRITE_OBJ_SHUFFLE: u32 = 15;
-/// `mUnits.erase(begin() + b, end())`.
-pub const EE_SCENARIO_WRITE_OBJ_TRUNCATE: u32 = 16;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectEdit {
+    Clear,
+    CopyParent(usize),
+    Erase(usize),
+    Push(u32),
+    Shuffle,
+    Truncate(usize),
+}
 
 /// `kActionResourcesRotting`, `kActionUnitRotting`, `kActionDead`, `kActionResourcesDepleting`: states whose units
 /// are dead (the dead are included).
@@ -44,10 +41,6 @@ fn count<H: ObjectHost>(h: &mut H) -> i64 {
 
 fn unit_at<H: ObjectHost>(h: &mut H, i: i64) -> i32 {
     h.read(ScenarioRead::ContextUnitAt(i as i32)) as i32
-}
-
-fn obj_write<H: ObjectHost>(h: &mut H, op: u32, b: i64) {
-    h.write(op, 0, b, 0, 0);
 }
 
 fn filter<H: ObjectHost>(h: &mut H) -> EeScenarioObjectFilter {
@@ -69,13 +62,13 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
     let mut rebuilt = false;
     if !h.fields().mIsSelectOnMap {
         if h.fields().mIsDynamic {
-            obj_write(h, EE_SCENARIO_WRITE_OBJ_CLEAR, 0);
+            h.edit_object(ObjectEdit::Clear);
         }
         if count(h) == 0 {
             rebuilt = true;
             if h.fields().mParent != 0 {
                 h.read(ScenarioRead::EvaluateObject(parent, include as i32));
-                obj_write(h, EE_SCENARIO_WRITE_OBJ_COPY_PARENT, parent as i64);
+                h.edit_object(ObjectEdit::CopyParent(parent as usize));
                 let owners = players(h, |f| f.mOwner);
                 let mut i: i64 = 0;
                 while i < count(h) {
@@ -91,7 +84,7 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
                         keep = owners.contains(&player);
                     }
                     if !keep {
-                        obj_write(h, EE_SCENARIO_WRITE_OBJ_ERASE, i);
+                        h.edit_object(ObjectEdit::Erase(i as usize));
                         i -= 1;
                     }
                     i += 1;
@@ -103,14 +96,14 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
                         let (id, class) = (unit as u32, (unit >> 32) as u32);
                         let o = filter(h);
                         if accepts_class(h, &o, class) {
-                            obj_write(h, EE_SCENARIO_WRITE_OBJ_PUSH, id as i64);
+                            h.edit_object(ObjectEdit::Push(id as u32));
                         }
                         unit = h.read(ScenarioRead::PlayerUnit(p, 1));
                     }
                 }
             }
             if (count(h) as u64) < h.fields().mMinCount as u64 {
-                obj_write(h, EE_SCENARIO_WRITE_OBJ_CLEAR, 0);
+                h.edit_object(ObjectEdit::Clear);
             }
         }
     }
@@ -167,7 +160,7 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
             }
         }
         if !keep && rebuilt {
-            obj_write(h, EE_SCENARIO_WRITE_OBJ_ERASE, i);
+            h.edit_object(ObjectEdit::Erase(i as usize));
             i -= 1;
         } else {
             result = result || keep;
@@ -179,12 +172,12 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
     }
     if rebuilt {
         if (count(h) as u64) < h.fields().mMinCount as u64 {
-            obj_write(h, EE_SCENARIO_WRITE_OBJ_CLEAR, 0);
+            h.edit_object(ObjectEdit::Clear);
         } else {
-            obj_write(h, EE_SCENARIO_WRITE_OBJ_SHUFFLE, 0);
+            h.edit_object(ObjectEdit::Shuffle);
             let max = h.fields().mMaxCount;
             if count(h) as u64 > max as u64 {
-                obj_write(h, EE_SCENARIO_WRITE_OBJ_TRUNCATE, max as i64);
+                h.edit_object(ObjectEdit::Truncate(max as usize));
             }
         }
         result = count(h) > 0;
@@ -208,8 +201,8 @@ impl<H: Host> Host for ObjectTable<H> {
     fn players(&mut self, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
         self.host.players(kind, single, result, players, seed)
     }
-    fn write(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {
-        self.host.write(op, player, b, c, d)
+    fn edit_object(&mut self, edit: ObjectEdit) {
+        self.host.edit_object(edit)
     }
     fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
         self.host.tiles(op)
@@ -321,20 +314,19 @@ mod tests {
                 _ => panic!("read {op:?}"),
             }
         }
-        fn write(&mut self, op: u32, _player: i32, b: i64, _c: i64, _d: i64) {
+        fn edit_object(&mut self, op: ObjectEdit) {
             match op {
-                EE_SCENARIO_WRITE_OBJ_CLEAR => self.list.clear(),
-                EE_SCENARIO_WRITE_OBJ_COPY_PARENT => self.list = self.parent.clone(),
-                EE_SCENARIO_WRITE_OBJ_ERASE => {
-                    self.list.remove(b as usize);
+                ObjectEdit::Clear => self.list.clear(),
+                ObjectEdit::CopyParent(_) => self.list = self.parent.clone(),
+                ObjectEdit::Erase(b) => {
+                    self.list.remove(b);
                 }
-                EE_SCENARIO_WRITE_OBJ_PUSH => self.list.push(b as i32),
-                EE_SCENARIO_WRITE_OBJ_SHUFFLE => {
+                ObjectEdit::Push(b) => self.list.push(b as i32),
+                ObjectEdit::Shuffle => {
                     self.list.reverse();
                     self.log.push("shuffle".into());
                 }
-                EE_SCENARIO_WRITE_OBJ_TRUNCATE => self.list.truncate(b as usize),
-                _ => panic!("write {op}"),
+                ObjectEdit::Truncate(b) => self.list.truncate(b),
             }
         }
     }

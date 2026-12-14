@@ -16,9 +16,7 @@ use std::ffi::c_void;
 use ee_sim::ids::TechNodeId;
 use ee_sim::tech::ffi::ee_tech_needs_unit_media;
 use ee_sim::tech::nodes::{
-    assign as ee_tech_node_assign, ee_tech_walk_tree, fill_from_record, EeTechHostIo, EeTechNodeDataFields,
-    EeTechNodeFields, EeTechTreeOp, EeTechTreeRecord, EE_TECH_HOST_READ_BOOL, EE_TECH_HOST_READ_LONG,
-    EE_TECH_HOST_WRITE_BOOL, EE_TECH_HOST_WRITE_LONG,
+    assign as ee_tech_node_assign, fill_from_record, EeTechNodeDataFields, EeTechNodeFields, EeTechTreeRecord,
 };
 use ee_sim::tech::nodes_capture::ee_tech_capture_node_walk;
 use ee_sim::tech::store;
@@ -26,8 +24,7 @@ use ee_sim::tech::tech_ids::{ee_tech_epoch_count, ee_tech_epoch_of, ee_tech_regi
 use ee_sim::tech::tree::{class_cost_factor, class_costs};
 
 use super::host::{
-    ee_gamecpp_tech_epoch_delete_nodes, ee_gamecpp_tech_host, ee_gamecpp_tech_sum_costs, epoch_insert, epoch_nodes,
-    tree_player,
+    ee_gamecpp_tech_epoch_delete_nodes, ee_gamecpp_tech_sum_costs, epoch_insert, epoch_nodes, tree_player,
 };
 use super::objects as ob;
 use crate::gamecpp::persistent::Pf;
@@ -312,30 +309,19 @@ pub fn ee_gamecpp_tech_needs_unit_media(n: TechNodeId, captured: bool) -> bool {
     result
 }
 
-/// The saved game's walks' host: the file's long and bool (as EESavePrimitive reads and writes them), the rest the
-/// tech host's.
-fn tb_save_host(tree: ee_sim::tech::nodes::TechCtx, file: P, op: i32, io: &mut EeTechHostIo) -> i32 {
-    if !(EE_TECH_HOST_READ_LONG..=EE_TECH_HOST_WRITE_BOOL).contains(&op) {
-        return ee_gamecpp_tech_host(tree, op, io);
+impl ee_sim::tech::nodes::TechFile for Pf {
+    fn read_long(&mut self, v: &mut i32) -> i32 {
+        (*self).read_long(v) as i32
     }
-    let f = Pf(file);
-    let result = match op {
-        EE_TECH_HOST_READ_LONG => {
-            let mut v = io.v[0] as i32;
-            let r = f.read_long(&mut v);
-            io.v[0] = v as i32;
-            r
-        }
-        EE_TECH_HOST_READ_BOOL => {
-            let mut v = io.v[0] != 0;
-            let r = f.read_bool(&mut v);
-            io.v[0] = v as i32;
-            r
-        }
-        EE_TECH_HOST_WRITE_LONG => f.write_long(io.v[0] as i32),
-        _ => f.write_bool(io.v[0] != 0),
-    };
-    result as i32
+    fn read_bool(&mut self, v: &mut bool) -> i32 {
+        (*self).read_bool(v) as i32
+    }
+    fn write_long(&mut self, v: i32) -> i32 {
+        (*self).write_long(v) as i32
+    }
+    fn write_bool(&mut self, v: bool) -> i32 {
+        (*self).write_bool(v) as i32
+    }
 }
 
 /// EETechTree::Load (`load`: the saved research, obsolete and editor-obsoleted ids, the epochs and each epoch's
@@ -347,16 +333,14 @@ pub(crate) fn ee_gamecpp_tech_tree_save(
     major: u32,
     minor: u32,
 ) -> i32 {
-    let op = if load { EeTechTreeOp::Load } else { EeTechTreeOp::Save };
-    ee_tech_walk_tree(
-        ee_sim::tech::nodes::TechCtx(tree as P),
-        |tree, op, io| tb_save_host(tree, file as P, op, io),
-        op,
+    ee_sim::tech::nodes::transfer_tree(
+        &super::host::Game,
+        &mut Pf(file as P),
         ob::live_tree(tree as P),
-        major as i32,
-        minor as i32,
-        std::ptr::null_mut(),
-    ) as i32
+        load,
+        major,
+        minor,
+    )
 }
 
 /// A capture record (EESimCaptureRecord): the payload's bytes, committed whole.

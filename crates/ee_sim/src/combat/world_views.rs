@@ -6,14 +6,11 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::combat::damage::{
-    EE_COMBAT_W_EXPERIENCE, EE_COMBAT_W_HIT_CAPTURE, EE_COMBAT_W_SET_RESOURCE, EE_COMBAT_W_UNIT_COMPLEX,
-};
 use crate::combat::leaves::{EE_COMBAT_W_POSITION, EE_COMBAT_W_SEES_MAP, EE_COMBAT_W_TILE_AT, EE_COMBAT_W_TILE_HEIGHT};
 use crate::combat::world::{
-    EeCombatWorldArgs, EE_COMBAT_W_LAST_ATTACKER, EE_COMBAT_W_MUZZLE_FLASH, EE_COMBAT_W_SET_AMMUNITION,
-    EE_COMBAT_W_SET_FLIGHT_TIME, EE_COMBAT_W_SHOT_EFFECT_BETWEEN, EE_COMBAT_W_SPARKS_AT, EE_COMBAT_W_SPARKS_ON,
-    EE_COMBAT_W_SPECIAL_EFFECT, EE_COMBAT_W_SPECIAL_OFF,
+    EeCombatWorldArgs, EE_COMBAT_W_MUZZLE_FLASH, EE_COMBAT_W_SET_AMMUNITION, EE_COMBAT_W_SET_FLIGHT_TIME,
+    EE_COMBAT_W_SHOT_EFFECT_BETWEEN, EE_COMBAT_W_SPARKS_AT, EE_COMBAT_W_SPARKS_ON, EE_COMBAT_W_SPECIAL_EFFECT,
+    EE_COMBAT_W_SPECIAL_OFF,
 };
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
 use crate::world::view::UnitView;
@@ -81,23 +78,42 @@ pub fn answers(code: i32) -> bool {
             | EE_COMBAT_W_SPECIAL_EFFECT
             | EE_COMBAT_W_MUZZLE_FLASH
             | EE_COMBAT_W_SHOT_EFFECT_BETWEEN
-            | EE_COMBAT_W_EXPERIENCE
-            | EE_COMBAT_W_SET_RESOURCE
             | EE_COMBAT_W_SPECIAL_OFF
             | EE_COMBAT_W_SET_AMMUNITION
             | EE_COMBAT_W_SET_FLIGHT_TIME
-            | EE_COMBAT_W_UNIT_COMPLEX
-            | EE_COMBAT_W_LAST_ATTACKER
             | EE_COMBAT_W_SEES_MAP
             | EE_COMBAT_W_TILE_HEIGHT
             | EE_COMBAT_W_POSITION
             | EE_COMBAT_W_TILE_AT
-            | EE_COMBAT_W_HIT_CAPTURE
     )
 }
 
 /// `EE_COMBAT_XA_APPLY_HIT`, `EE_COMBAT_XA_AREA_DAMAGE` (ee/EECombatGoals.h)
+#[cfg(not(test))]
 const XA_APPLY_HIT: u32 = 3;
+#[cfg(not(test))]
+pub(super) fn last_attacker(unit: u64) -> u64 {
+    read_world(|w| {
+        UnitView::from_world_handle(w, unit)
+            .and_then(|u| u.last_attacker_id())
+            .and_then(|id| w.units().handle_of(id))
+            .unwrap_or(0)
+    })
+}
+#[cfg(not(test))]
+pub(super) fn release_attacker(unit: u64) {
+    let previous = read_world(|w| {
+        w.units().get_by_handle(unit)?.complex.mLastAttacker.map(|id| w.units().handle_of(id).unwrap_or(0))
+    });
+    if let Some(previous) = previous {
+        crate::units::cu_fwd_view::unit_dereference(previous);
+    }
+    write_unit(unit, |u| u.complex.mLastAttacker = None);
+}
+#[cfg(not(test))]
+pub(super) fn capture_hit(unit: u64, target: u64) {
+    x_action(XA_APPLY_HIT, unit, target, 0);
+}
 const XA_AREA_DAMAGE: u32 = 4;
 
 /// TEST ONLY: the area damage's records: CBAD (the attacker, the centre, the radius, the victims) and CBXA (the
@@ -211,31 +227,12 @@ pub fn world_op(code: i32, object: u64, other: u64, class: u64, a: &mut EeCombat
         EE_COMBAT_W_SPECIAL_EFFECT => between(object, other, host_class_effect(CLASS_EFFECT_SPECIAL_ATTACK)?),
         EE_COMBAT_W_MUZZLE_FLASH => unit_effect(object, host_class_effect(CLASS_EFFECT_MUZZLE_FLASH)?),
         EE_COMBAT_W_SHOT_EFFECT_BETWEEN => between(object, other, host_class_effect(CLASS_EFFECT_SHOT)?),
-        EE_COMBAT_W_EXPERIENCE
-        | EE_COMBAT_W_SET_RESOURCE
-        | EE_COMBAT_W_SPECIAL_OFF
-        | EE_COMBAT_W_SET_AMMUNITION
-        | EE_COMBAT_W_SET_FLIGHT_TIME => {
+        EE_COMBAT_W_SPECIAL_OFF | EE_COMBAT_W_SET_AMMUNITION | EE_COMBAT_W_SET_FLIGHT_TIME => {
             write_unit(object, |u| match code {
-                EE_COMBAT_W_EXPERIENCE => u.complex.mExperience = u.complex.mExperience.wrapping_add(1),
-                EE_COMBAT_W_SET_RESOURCE => u.unit.mResourceAmount = a[0] as i32,
                 EE_COMBAT_W_SPECIAL_OFF => u.complex.mIsSpecialAttack = false,
                 EE_COMBAT_W_SET_AMMUNITION => u.complex.mAmmunition = a[0] as u32,
                 _ => u.complex.mFlightTime = a[0] as i32,
             })?;
-        }
-        EE_COMBAT_W_UNIT_COMPLEX => {
-            return read_world(|w| Some(UnitView::from_world_handle(w, object)?.complex_unit_handle_in(w)));
-        }
-        EE_COMBAT_W_LAST_ATTACKER => {
-            return read_world(|w| {
-                Some(
-                    UnitView::from_world_handle(w, object)?
-                        .last_attacker_id()
-                        .and_then(|id| w.units().handle_of(id))
-                        .unwrap_or(0),
-                )
-            })
         }
         EE_COMBAT_W_SEES_MAP => {
             return read_world(|w| {
@@ -268,8 +265,6 @@ pub fn world_op(code: i32, object: u64, other: u64, class: u64, a: &mut EeCombat
             let (x, y) = (a[0] as i32 as i64, a[1] as i32 as i64);
             return read_world(|w| Some(u64::from(w.map()?.tile(x, y).is_some())));
         }
-        // TEST ONLY: CBXA of ApplyHit
-        EE_COMBAT_W_HIT_CAPTURE => x_action(XA_APPLY_HIT, object, other, 0),
         _ => return None,
     }
     Some(0)
@@ -281,9 +276,7 @@ mod tests {
 
     #[test]
     fn the_answered_operations() {
-        assert!(
-            answers(EE_COMBAT_W_MUZZLE_FLASH) && answers(EE_COMBAT_W_POSITION) && answers(EE_COMBAT_W_UNIT_COMPLEX)
-        );
+        assert!(answers(EE_COMBAT_W_MUZZLE_FLASH) && answers(EE_COMBAT_W_POSITION));
         assert!(!answers(crate::combat::world::EE_COMBAT_W_LAUNCH_SHOT));
     }
 
@@ -297,7 +290,6 @@ mod tests {
     #[test]
     fn missing_unit_and_unhandled_operations_return_none() {
         let mut a = [0i64; 12];
-        assert_eq!(world_op(EE_COMBAT_W_LAST_ATTACKER, 0, 0, 0, &mut a), None);
         assert_eq!(world_op(9999, 0, 0, 0, &mut a), None);
     }
 }

@@ -22,12 +22,7 @@ pub struct QueryContext {
     pub unit: u64,
     pub goal: u64,
     pub class: u64,
-    pub attacked_goal: u64,
-    pub help_goal: u64,
-    pub effect: u64,
-    pub tile: [i32; 2],
     pub point: ee_base::math::types::Ge3DPoint,
-    pub near: Vec<u64>,
     pub footprint: Vec<[i32; 2]>,
 }
 
@@ -554,21 +549,13 @@ mod game {
             with(unit, goal, 0, |h| {
                 let mut q = h.query;
                 let r = crate::combat::reads::host_still_reachable(unit, &mut q);
-                (
-                    r,
-                    crate::combat::reads::QueryHost::read(
-                        &mut q,
-                        crate::combat::world::EE_COMBAT_Q_IGNORED_COUNT,
-                        unit,
-                        0,
-                    ),
-                )
+                (r, crate::combat::query_views::QueryReads::ignored_count(&mut q, unit))
             })
         }
         fn gate_closed(&mut self, unit: u64, goal: u64) -> bool {
             with(unit, goal, 0, |h| {
                 let mut q = h.query;
-                crate::combat::reads::host_gate_closed(unit, &mut q)
+                crate::combat::reads::host_gate_closed(&mut q)
             })
         }
         fn heal_in_range(&mut self, healer: u64, target: u64) -> bool {
@@ -775,12 +762,6 @@ pub fn cgq_shot_target(unit: u64) -> u64 {
 pub fn cgq_attack_reachable_from_zero(unit: u64, target: u64) -> bool {
     let (mut x, mut y): (i32, i32) = (0, 0);
     is_attack_reachable(&mut game::Game, unit, target, &mut x, &mut y)
-}
-
-/// The query host's `CONTACT_RANGE` (`EEIsInContactRange` of the distance's bits)
-#[cfg(not(test))]
-pub fn cgq_in_contact_range_bits(unit: u64, target: u64, bits: i32) -> bool {
-    in_contact_range(&mut game::Game, unit, target, f32::from_bits(bits as u32))
 }
 
 /// `EECombatHealInRange(healer, target)`

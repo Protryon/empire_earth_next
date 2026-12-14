@@ -650,29 +650,11 @@ pub mod game {
         0
     }
 
-    /// Host writes left after the player record updates in `Host::write`.
-    pub(crate) fn write<G: ScenarioGame>(
-        ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
-        op: u32,
-        player: i32,
-        args: [i64; 3],
-    ) {
-        let [b, c, d] = args;
-        let hctx = ctx.host_mut();
-        if crate::scenario::host_native::write::<G>(hctx, op, player, b, c, d) {
-            return;
-        }
-        if (objeval::EE_SCENARIO_WRITE_OBJ_CLEAR..=objeval::EE_SCENARIO_WRITE_OBJ_TRUNCATE).contains(&op) {
-            object_write::<G>(hctx.object, op, b);
-        }
-    }
-
-    /// Evaluate's change `op` (objeval.rs `EE_SCENARIO_WRITE_OBJ_*`) of the object `o`'s unit list.
-    fn object_write<G: ScenarioGame>(o: *mut c_void, op: u32, b: i64) {
-        use crate::scenario::objeval::*;
-        if op == EE_SCENARIO_WRITE_OBJ_COPY_PARENT {
+    pub(crate) fn object_write<G: ScenarioGame>(o: *mut c_void, edit: objeval::ObjectEdit) {
+        use objeval::ObjectEdit;
+        if let ObjectEdit::CopyParent(index) = edit {
             let parent = manager_list(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0), lists::EE_SCENARIO_LIST_OBJECTS)
-                .get(b as usize)
+                .get(index)
                 .and_then(|&id| crate::scenario::store::with_object(id, |obj| obj.mUnits.as_slice().to_vec()))
                 .unwrap_or_default();
             with_object(o, |obj| obj.mUnits.assign(&parent));
@@ -680,16 +662,17 @@ pub mod game {
         }
         with_object(o, |obj| {
             let units = &mut obj.mUnits;
-            match op {
-                EE_SCENARIO_WRITE_OBJ_CLEAR => units.clear(),
-                EE_SCENARIO_WRITE_OBJ_ERASE => units.remove(b as usize),
-                EE_SCENARIO_WRITE_OBJ_PUSH => units.push(b as u32 as u32),
-                EE_SCENARIO_WRITE_OBJ_SHUFFLE => {
+            match edit {
+                ObjectEdit::CopyParent(_) => unreachable!(),
+                ObjectEdit::Clear => units.clear(),
+                ObjectEdit::Erase(index) => units.remove(index),
+                ObjectEdit::Push(id) => units.push(id),
+                ObjectEdit::Shuffle => {
                     let mut empty = EeScenarioHostContext::default();
                     let mut h = host::<G>(&mut empty);
                     crate::scenario::condition::shuffle(&mut h, units.as_mut_slice());
                 }
-                _ => units.with(|v| v.truncate(b as usize)),
+                ObjectEdit::Truncate(len) => units.with(|v| v.truncate(len)),
             }
         });
     }
@@ -889,7 +872,7 @@ pub mod game {
             }
             EE_SCENARIO_ROUND_OBJECT_COUNT => len(EE_SCENARIO_LIST_OBJECTS),
             EE_SCENARIO_ROUND_OBJECT_REPLACE => {
-                ee_scenario_en_object_replace_unit(at(EE_SCENARIO_LIST_OBJECTS), (b >> 32) as i32, b as i32 as i32);
+                ee_scenario_en_object_replace_unit(at(EE_SCENARIO_LIST_OBJECTS), (b >> 32) as i32, b as i32);
                 0
             }
             _ => return None,

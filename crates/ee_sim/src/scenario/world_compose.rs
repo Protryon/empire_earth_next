@@ -678,7 +678,7 @@ fn class_value(w: &mut dyn FnMut(WorldOp, &[i64]) -> i64, c: i64) -> i64 {
     v
 }
 
-/// `EESMCreateUnit`: Create Units' unit for player `player` (create.rs `EE_SCENARIO_WRITE_CREATE_UNIT`): of class
+/// `EESMCreateUnit`: Create Units' unit for player `player` (create.rs `Host::create_unit`): of class
 /// `gUnitClassTable[unit_type]` when `create`, else of the object's unit `index`'s class; placed, finished and kept
 /// when created.
 pub fn create_unit(

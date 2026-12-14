@@ -104,8 +104,8 @@ impl Host for World {
         self.log.push(format!("tiles {a}"));
         self.tiles.clone()
     }
-    fn write(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {
-        self.log.push(format!("write {op} {player} {b} {c} {d}"));
+    fn change_player(&mut self, player: i32, change: crate::scenario::player::PlayerChange) {
+        self.log.push(format!("player {player} {change:?}"));
     }
     fn object(&mut self, index: i32) -> Option<EeScenarioObjectFields> {
         self.objects.get(&index).map(|o| o.0)

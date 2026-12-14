@@ -1391,7 +1391,7 @@ pub mod game {
             }
             let mut tiles = Vec::new();
             let mut units = Vec::new();
-            crate::units::uu_ffi::unit_tiles(1, unit, &mut tiles);
+            crate::units::uu_ffi::resource_spots(unit, &mut tiles);
             crate::units::uu_ffi::units_on(&tiles, &mut units);
             // The random draw is required even when the list is empty.
             let random = crate::units::uc_view::physics_generate();

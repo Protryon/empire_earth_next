@@ -34,7 +34,7 @@ impl UpdateTarget {
         run.conversion_due
     }
 
-    pub(super) fn action_changed(self, class: u64, sequence: crate::units::actions::ActionSequence) {
+    pub(crate) fn action_changed(self, class: u64, sequence: crate::units::actions::ActionSequence) {
         action_scope(
             self,
             crate::units::notes::ee_units_note_action_begin,

@@ -11,7 +11,7 @@ use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::placement::TileQuery;
-use crate::scenario::player::EE_SCENARIO_WRITE_SET_ATTRIBUTE;
+use crate::scenario::player::PlayerChange;
 use crate::scenario::world_route::WorldOp;
 
 // ---- the world's reads ----
@@ -199,7 +199,7 @@ fn bits(v: f32) -> i64 {
 
 /// The chosen players of a choice that takes them (`ChoosePlayer(kind, &players, true)`).
 pub(crate) fn players<H: Host>(h: &mut H, kind: u32) -> Vec<i32> {
-    choose_player_recorded(h, kind as i32 as i32, true, true).1
+    choose_player_recorded(h, kind as i32, true, true).1
 }
 
 /// `EESMEffect::Execute`'s body: the effect `e` (its numbers as on entry; `cinematic` whether it runs in a
@@ -301,12 +301,13 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     w(h, WorldOp::Fade, &[0]);
                 }
             }
-            4 => h.write(
-                EE_SCENARIO_WRITE_SET_ATTRIBUTE,
+            4 => h.change_player(
                 p as i32,
-                e.mPlayerAttribute as i64,
-                e.mPlayerAttributeMode as i64,
-                e.mPlayerAttributeAmount as i64,
+                PlayerChange::SetAttribute(
+                    e.mPlayerAttribute,
+                    e.mPlayerAttributeMode as i32,
+                    e.mPlayerAttributeAmount as i32,
+                ),
             ),
             5 => {
                 if exists(h) {
@@ -642,7 +643,7 @@ fn set_units_owner<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         if !exists(h, id) || unit(h, id, EE_SCENARIO_UV_HIT_POINTS) <= 0 {
             continue;
         }
-        let player = choose_player_recorded(h, e.mNewOwner as i32 as i32, true, false).0;
+        let player = choose_player_recorded(h, e.mNewOwner as i32, true, false).0;
         if player != -1 && player != 0 {
             w(h, WorldOp::Convert, &[id, player as i64]);
         }

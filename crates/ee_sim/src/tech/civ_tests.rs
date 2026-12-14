@@ -684,37 +684,85 @@ fn a_keyed_file_reads_its_keys_until_one_is_not_an_upgrade() {
     });
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Load(bool),
+    State,
+    Name(i32),
+    Reset,
+    Buy(u32),
+    Finish,
+    CanBuy,
+    Purchased,
+    AcceptsCustom,
+    Afford,
+    Grant(i32),
+    Refuse,
+}
+
 /// A test file host: its name and upgrades, its loads' results, the steps logged.
 struct Files {
     name: Vec<u8>,
     upgrades: Vec<u32>,
     loads: Vec<(i64, Vec<u32>)>,
-    log: Vec<(u32, i64)>,
+    log: Vec<Step>,
     flags: [bool; 4],
 }
 
 impl CivFileHost for Files {
-    fn call(&mut self, op: u32, a: i64) -> EeTechCivFileReply {
-        self.log.push((op, a));
-        let mut r = EeTechCivFileReply::default();
-        match op {
-            EE_TECH_CIVF_OP_LOAD => {
-                let (result, ids) = self.loads.remove(0);
-                self.upgrades.extend(ids);
-                r.value = result;
-            }
-            EE_TECH_CIVF_OP_STATE => {
-                r.text = self.name.clone();
-                r.characters = self.name.len() as u32 - 1;
-                r.upgrades = self.upgrades.clone();
-            }
-            EE_TECH_CIVF_OP_CAN_BUY => r.value = self.flags[0] as i64,
-            EE_TECH_CIVF_OP_PURCHASED => r.value = self.flags[1] as i64,
-            EE_TECH_CIVF_OP_ANY_CIV => r.value = self.flags[2] as i64,
-            EE_TECH_CIVF_OP_CAN_AFFORD_ALL => r.value = self.flags[3] as i64,
-            _ => {}
+    fn load(&mut self, user: bool) -> i32 {
+        self.log.push(Step::Load(user));
+        let (result, ids) = self.loads.remove(0);
+        self.upgrades.extend(ids);
+        result as i32
+    }
+    fn state(&mut self) -> CivFileState {
+        self.log.push(Step::State);
+        CivFileState {
+            text: self.name.clone(),
+            characters: self.name.len() as u32 - 1,
+            upgrades: self.upgrades.clone(),
         }
-        r
+    }
+    fn localize_name(&mut self, id: i32) {
+        self.log.push(Step::Name(id))
+    }
+    fn reset(&mut self) {
+        self.log.push(Step::Reset)
+    }
+    fn buy_free(&mut self, u: u32) {
+        self.log.push(Step::Buy(u))
+    }
+    fn finish(&mut self) {
+        self.log.push(Step::Finish)
+    }
+}
+
+impl UpgradeRequest for Files {
+    fn can_buy(&mut self) -> bool {
+        self.log.push(Step::CanBuy);
+        self.flags[0]
+    }
+    fn purchased(&mut self) -> bool {
+        self.log.push(Step::Purchased);
+        self.flags[1]
+    }
+    fn accepts_custom(&mut self) -> bool {
+        self.log.push(Step::AcceptsCustom);
+        self.flags[2]
+    }
+    fn details(&self) -> (&[u8], u32, &[u32]) {
+        (&self.name, self.name.len() as u32 - 1, &self.upgrades)
+    }
+    fn can_afford_all(&mut self) -> bool {
+        self.log.push(Step::Afford);
+        self.flags[3]
+    }
+    fn grant(&mut self, id: i32) {
+        self.log.push(Step::Grant(id))
+    }
+    fn refuse(&mut self) {
+        self.log.push(Step::Refuse)
     }
 }
 
@@ -739,21 +787,21 @@ fn a_file_applied_buys_its_upgrades_at_no_cost() {
     assert_eq!(
         h.log,
         vec![
-            (EE_TECH_CIVF_OP_LOAD, 0),
-            (EE_TECH_CIVF_OP_STATE, 0),
-            (EE_TECH_CIVF_OP_NAME_STRING, 44),
-            (EE_TECH_CIVF_OP_CIV_RESET, 0),
-            (EE_TECH_CIVF_OP_STATE, 0),
-            (EE_TECH_CIVF_OP_CIV_BUY_FREE, 3),
-            (EE_TECH_CIVF_OP_CIV_BUY_FREE, 4),
-            (EE_TECH_CIVF_OP_CIV_DONE, 0)
+            Step::Load(false),
+            Step::State,
+            Step::Name(44),
+            Step::Reset,
+            Step::State,
+            Step::Buy(3),
+            Step::Buy(4),
+            Step::Finish
         ]
     );
     // the user's file after the game's failed (what the first load read is kept)
     let mut h = files(vec![(5, vec![9]), (0, vec![3])]);
     assert_eq!(apply_file(&mut h, b"Mine"), 0);
-    assert_eq!(h.log[1], (EE_TECH_CIVF_OP_LOAD, 1));
-    assert_eq!(h.log.iter().filter(|l| l.0 == EE_TECH_CIVF_OP_CIV_BUY_FREE).count(), 2);
+    assert_eq!(h.log[1], Step::Load(true));
+    assert!(h.log.ends_with(&[Step::Buy(9), Step::Buy(3), Step::Finish]));
     // neither: nothing changes
     let mut h = files(vec![(5, vec![]), (6, vec![])]);
     assert_eq!(apply_file(&mut h, b"None"), 6);
@@ -761,7 +809,7 @@ fn a_file_applied_buys_its_upgrades_at_no_cost() {
     // a game file that is not premade: no string
     let mut h = files(vec![(0, vec![])]);
     apply_file(&mut h, b"Other");
-    assert!(!h.log.iter().any(|l| l.0 == EE_TECH_CIVF_OP_NAME_STRING));
+    assert!(!h.log.iter().any(|l| matches!(l, Step::Name(_))));
 }
 
 #[test]
@@ -783,14 +831,14 @@ fn a_request_is_granted_only_when_allowed_valid_and_affordable() {
         (granted, h.log.last().copied().unwrap())
     };
     // premade and matching: granted with its name id
-    assert_eq!(grant([false, false, false, true], vec![7]), (true, (EE_TECH_CIVF_OP_GRANT, 55)));
+    assert_eq!(grant([false, false, false, true], vec![7]), (true, Step::Grant(55)));
     // not matching
-    assert_eq!(grant([false, false, false, true], vec![8]), (false, (EE_TECH_CIVF_OP_REFUSE, 0)));
+    assert_eq!(grant([false, false, false, true], vec![8]), (false, Step::Refuse));
     // any civilization: name id 0
-    assert_eq!(grant([false, false, true, true], vec![8]), (true, (EE_TECH_CIVF_OP_GRANT, 0)));
+    assert_eq!(grant([false, false, true, true], vec![8]), (true, Step::Grant(0)));
     // one purchase and done already
-    assert_eq!(grant([true, true, true, true], vec![8]), (false, (EE_TECH_CIVF_OP_REFUSE, 0)));
-    assert_eq!(grant([true, false, true, true], vec![8]), (true, (EE_TECH_CIVF_OP_GRANT, 0)));
+    assert_eq!(grant([true, true, true, true], vec![8]), (false, Step::Refuse));
+    assert_eq!(grant([true, false, true, true], vec![8]), (true, Step::Grant(0)));
     // not affordable
-    assert_eq!(grant([false, false, true, false], vec![8]), (false, (EE_TECH_CIVF_OP_REFUSE, 0)));
+    assert_eq!(grant([false, false, true, false], vec![8]), (false, Step::Refuse));
 }

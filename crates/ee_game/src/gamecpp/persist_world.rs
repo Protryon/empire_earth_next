@@ -20,7 +20,7 @@ use ee_sim::astar::cm_file::ee_astar_cm_load_regions;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
 use ee_sim::combat::regions::{regions_order, regions_restore};
-use ee_sim::cp::player_game::{apply_loaded_zones, cp_state_block, LoadedCpBlock};
+use ee_sim::cp::player_game::{apply_loaded_zones, experiment_timers, resource_state, LoadedCpBlock};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_save_active};
 use ee_sim::units::world_save::*;
@@ -340,10 +340,7 @@ fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
             0
         }
     };
-    let state = |what: u32| {
-        // SAFETY: the saved game's file and its primitives
-        let (r, loaded) =
-            crate::sim_world::with_world_mut(|world| cp_state_block(world, file as u64, what + load as u32));
+    let state = |(r, loaded): (i32, Option<LoadedCpBlock>)| {
         if let Some(block) = loaded {
             ee_sim::world::game_hooks::after_load_world(Box::new(move |w| match block {
                 LoadedCpBlock::Timers => w.cp_timers.apply_loaded_timers(),
@@ -364,8 +361,13 @@ fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
         WorldPart::PathRunning => path(SavedPart::Running),
         WorldPart::PathSearches => path(SavedPart::Searches),
         WorldPart::GraphSearches => path(SavedPart::GraphSearches),
-        WorldPart::ExperimentTimers => state(0),
-        WorldPart::ResourceState => state(2),
+        WorldPart::ExperimentTimers | WorldPart::ResourceState => state(crate::sim_world::with_world_mut(|world| {
+            if matches!(which, WorldPart::ExperimentTimers) {
+                experiment_timers(world, file as u64, load)
+            } else {
+                resource_state(world, file as u64, load)
+            }
+        })),
         WorldPart::ContinentRegions if load => ({ ee_astar_cm_load_regions(file) }) as i64,
         WorldPart::ContinentRegions => {
             ee_sim::astar::world_view::registered().save_regions(file);
