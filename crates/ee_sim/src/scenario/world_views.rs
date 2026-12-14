@@ -539,7 +539,7 @@ fn answer_from(
                     b(by(arg0).and_then(|u| u.player()).is_some_and(|p| p.id() == w.current_player_index() as u32))
                 }
                 // the effect run's texts' (effect_text.rs)
-                WorldOp::UnitId(arg0) => Some(by(arg0 as u64).map_or(0, |u| u.id() as i64)),
+                WorldOp::UnitId(arg0) => Some(by(arg0).map_or(0, |u| u.id() as i64)),
                 // the effect run's single statements' (world_compose.rs; units by id, players by index)
                 WorldOp::HasComplex(arg0) => b(complex(arg0).is_some_and(|c| c.complex_unit_handle() != 0)),
                 WorldOp::GoalKind(arg0) => Some(complex(arg0).and_then(|c| c.goal()).map_or(0, |g| g.0 as i64)),

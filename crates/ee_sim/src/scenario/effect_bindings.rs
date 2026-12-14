@@ -184,7 +184,12 @@ mod live {
                 }
             }
             WorldOp::Convert(arg0, arg1) => {
-                crate::units::uu_body::game::convert(resolve_unit(arg0), arg1, false, G::unit_action);
+                crate::units::uu_body::game::convert(
+                    resolve_unit(i64::from(arg0)),
+                    i64::from(arg1),
+                    false,
+                    G::unit_action,
+                );
             }
             WorldOp::GfxBetween(arg0, arg1) => G::between(
                 [crate::world::game_hooks::world_unit(arg0), crate::world::game_hooks::world_unit(arg1)],
@@ -194,20 +199,18 @@ mod live {
                 G::on_unit(crate::world::game_hooks::world_unit(arg0), head.state.lists().graphic)
             }
             WorldOp::GfxEnd => G::unload_graphic(head.state.lists().graphic),
-            WorldOp::RenameUnit(arg0) | WorldOp::RenameClass(arg0, _) => {
+            WorldOp::RenameUnit(_) | WorldOp::RenameClass(..) => {
                 let Some(eid) = effect_id(head) else { return 0 };
                 let Some(name) = store::with_effect(eid, |eff| eff.mNewName.clone()) else {
                     return 0;
                 };
-                let rename_unit = matches!(op, WorldOp::RenameUnit(..));
-                let target = if rename_unit { resolve_unit(arg0) } else { player(arg0) };
+                let (target, class) = match op {
+                    WorldOp::RenameUnit(id) => (resolve_unit(i64::from(id)), None),
+                    WorldOp::RenameClass(index, class) => (player(i64::from(index)), Some(class)),
+                    _ => unreachable!(),
+                };
                 crate::scenario::world_views::write_world(|world| {
-                    let stats = if rename_unit {
-                        rec::unit_in(world, target).map(|u| StatsHandle::opt_u64(u.unit.mStats))
-                    } else {
-                        let WorldOp::RenameClass(_, arg1) = op else {
-                            return;
-                        };
+                    let stats = if let Some(arg1) = class {
                         u16::try_from(arg1).ok().map(crate::ids::ClassId::new).and_then(|id| world.class(id)).and_then(
                             |cls| {
                                 world
@@ -218,6 +221,8 @@ mod live {
                                     .copied()
                             },
                         )
+                    } else {
+                        rec::unit_in(world, target).map(|u| StatsHandle::opt_u64(u.unit.mStats))
                     };
                     if let Some(upgrade) = stats.and_then(|h| world.upgrade_mut(h)) {
                         upgrade.name_mut().assign(&name);
@@ -316,26 +321,26 @@ mod live {
                 );
             }
             WorldOp::BehaviorIs(arg0, arg1) | WorldOp::SetBehavior(arg0, arg1) => {
-                let b = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, arg1 as usize);
+                let b = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, arg1);
                 if matches!(op, WorldOp::BehaviorIs(..)) {
                     return i64::from(
-                        rec::with_unit(cx_of(arg0), |u| {
+                        rec::with_unit(cx_of(i64::from(arg0)), |u| {
                             crate::world::unit_fields::behavior_ptr(u.complex.mBehavior).cast::<c_void>()
                                 == b.cast_const()
                         })
                         .unwrap_or(false),
                     );
                 }
-                mutate_complex(resolve_unit(arg0), |u| {
-                    u.complex.mBehavior = crate::world::unit_fields::behavior_id_from_index(arg1 as usize)
+                mutate_complex(resolve_unit(i64::from(arg0)), |u| {
+                    u.complex.mBehavior = crate::world::unit_fields::behavior_id_from_index(arg1)
                 });
                 return b as usize as i64;
             }
             WorldOp::SetGameResult(arg0, arg1) => {
                 crate::units::player_rest::set_game_result(
                     &mut crate::units::player_rest::game::Game,
-                    player(arg0),
-                    arg1 as i32,
+                    player(i64::from(arg0)),
+                    arg1,
                 );
             }
             WorldOp::TechReplaceQueued(arg0) | WorldOp::TechNeedsMedia(arg0) | WorldOp::TechLoadMedia(arg0) => {
@@ -382,7 +387,7 @@ mod live {
             WorldOp::Set2DFromT(arg0) => {
                 let nx = head.state.mTransformation.m[0][3];
                 let ny = head.state.mTransformation.m[1][3];
-                mutate_complex(resolve_unit(arg0), |u| {
+                mutate_complex(resolve_unit(i64::from(arg0)), |u| {
                     let p = &mut u.complex.mU0DC;
                     if p.x != nx || p.y != ny {
                         p.x = nx;
@@ -391,7 +396,7 @@ mod live {
                 });
             }
             WorldOp::SelectedLocally(arg0) => {
-                let cx = cx_of(arg0);
+                let cx = cx_of(i64::from(arg0));
                 let pl = rec::unit_player_handle(cx);
                 if Some(pl) == crate::units::cu_view::current_player() {
                     let grp = crate::units::player_lists::active_group(pl);
@@ -399,7 +404,7 @@ mod live {
                 }
             }
             WorldOp::TOrientHeading(arg0) => {
-                let Some(loc) = rec::with_unit(cx_of(arg0), |u| u.physical_model.location) else { return 0 };
+                let Some(loc) = rec::with_unit(cx_of(i64::from(arg0)), |u| u.physical_model.location) else { return 0 };
                 let yaw = ee_base::math::ffi::ee_ge_um_arctan2(loc.m[1][0], loc.m[0][0]);
                 head.state.mTransformation.set_orientation(
                     ee_base::math::transform::RotationOrder::Ypr,
@@ -408,9 +413,9 @@ mod live {
                     head.state.mRoll,
                 );
             }
-            WorldOp::TSetLocation(arg0) => {
-                mutate_complex(resolve_unit(arg0), |u| u.physical_model.location = head.state.mTransformation)
-            }
+            WorldOp::TSetLocation(arg0) => mutate_complex(resolve_unit(i64::from(arg0)), |u| {
+                u.physical_model.location = head.state.mTransformation
+            }),
             _ => {}
         }
         0

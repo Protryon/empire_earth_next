@@ -78,7 +78,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
                 let unit_type = w(WorldOp::UnitType(unit as u64));
                 w(WorldOp::MsgUnitType(m, unit_type as u32));
                 w(WorldOp::MsgScroll(m, e.mIntValue1));
-                let id = w(WorldOp::UnitId(unit));
+                let id = w(WorldOp::UnitId(unit as u64));
                 w(WorldOp::MsgUnitId(m, id as u32));
             } else {
                 w(WorldOp::MsgUnitType(m, 0));
@@ -98,8 +98,8 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::TextChatBox);
             0
         }
-        WorldOp::CalClass(arg0) => w(WorldOp::TextCalClass(arg0 as u32)),
-        WorldOp::CalType(arg0) => w(WorldOp::TextCalType(arg0 as u32)),
+        WorldOp::CalClass(arg0) => w(WorldOp::TextCalClass(arg0)),
+        WorldOp::CalType(arg0) => w(WorldOp::TextCalType(arg0)),
         WorldOp::CalTargetKind(arg0) => {
             if w(WorldOp::TextCalClass(arg0 as u32)) != 0 {
                 w(WorldOp::TextCalTargetKind)

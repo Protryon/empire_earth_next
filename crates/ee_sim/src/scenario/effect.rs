@@ -251,7 +251,7 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             0 | 2 => {
                 if p != 0 && exists(h) {
                     if h.world(WorldOp::PlayerObserver(p64)) == 0 {
-                        h.world(WorldOp::PlayerResult(p64, (e.mPlayerAction == 0) as i64));
+                        h.world(WorldOp::PlayerResult(p, e.mPlayerAction == 0));
                     }
                     if h.read(ScenarioRead::PlayerComputer(p)) != 0 {
                         h.world(WorldOp::ComputerSetActive(p64, 0));
@@ -417,9 +417,9 @@ fn game_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 /// The Calamity game action: a global calamity, one at a random tile of the place area or at the place object's
 /// units (location kinds), or on the place object's units or every unit in the place area (unit kinds).
 fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
-    let mut kind = e.mPlacedEffect as i64;
+    let mut kind = e.mPlacedEffect;
     if kind == 0 {
-        kind = h.read(ScenarioRead::Random(1, 0x21)) as u32 as i64;
+        kind = h.read(ScenarioRead::Random(1, 0x21)) as u32;
     }
     if h.world(WorldOp::CalClass(kind)) == 0 {
         return;
@@ -431,7 +431,7 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     match ty {
         1 => {
             if can_cast(h, 0, 0, None) {
-                h.world(WorldOp::CalGlobal(kind as u32));
+                h.world(WorldOp::CalGlobal(kind));
             }
         }
         2 => {
@@ -442,7 +442,7 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     shuffle(h, &mut tiles);
                     if let Some(&(x, y)) = tiles.first() {
                         if can_cast(h, x, y, None) {
-                            h.world(WorldOp::CalLocation(kind as u32, x, y));
+                            h.world(WorldOp::CalLocation(kind, x, y));
                         }
                     }
                 }
@@ -453,7 +453,7 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     if exists(h, id) {
                         let (x, y) = tile(h, id);
                         if can_cast(h, x as i32, y as i32, u32::try_from(id).ok()) {
-                            h.world(WorldOp::CalLocation(kind as u32, x as i32, y as i32));
+                            h.world(WorldOp::CalLocation(kind, x as i32, y as i32));
                         }
                     }
                     i += 1;
@@ -469,7 +469,7 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                         let (x, y) = tile(h, id);
                         if can_cast(h, x as i32, y as i32, u32::try_from(id).ok()) {
                             let target = unit_at(h, object, i);
-                            h.world(WorldOp::CalUnit(kind as u32, target as u32));
+                            h.world(WorldOp::CalUnit(kind, target as u32));
                         }
                     }
                     i += 1;
@@ -480,7 +480,7 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 let mut seen = std::collections::BTreeSet::new();
                 for (x, y) in tiles {
                     for unit in h.tile_units(x, y) {
-                        if unit != 0 && !seen.contains(&unit) && h.world(WorldOp::CalTryUnit(kind as u32, unit)) != 0 {
+                        if unit != 0 && !seen.contains(&unit) && h.world(WorldOp::CalTryUnit(kind, unit)) != 0 {
                             seen.insert(unit);
                         }
                     }
@@ -627,7 +627,7 @@ fn set_units_owner<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         }
         let player = choose_player_recorded(h, e.mNewOwner as i32, true, false).0;
         if player != -1 && player != 0 {
-            h.world(WorldOp::Convert(id, player as i64));
+            h.world(WorldOp::Convert(id as u32, player));
         }
     }
 }
@@ -683,7 +683,7 @@ fn set_class_name<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         for i in 0..n {
             let id = unit_at(h, e.mObject, i);
             if exists(h, id) && unit(h, id, EffectUnitField::HitPoints) > 0 {
-                h.world(WorldOp::RenameUnit(id));
+                h.world(WorldOp::RenameUnit(id as u32));
             }
         }
     } else {
@@ -691,7 +691,7 @@ fn set_class_name<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         for &p in &list {
             let class = h.world(WorldOp::ObjectPick(e.mObject as i64));
             if class >= 0 {
-                h.world(WorldOp::RenameClass(p as i64, class));
+                h.world(WorldOp::RenameClass(p, class as u32));
             }
         }
     }
@@ -726,7 +726,7 @@ fn set_units_stance<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 h.world(WorldOp::StanceTownPatrol(id));
             }
             5..=10 => {
-                h.world(WorldOp::Behavior(id, e.mStance as i64 - 5));
+                h.world(WorldOp::Behavior(id as u32, (e.mStance - 5) as usize));
             }
             _ => {}
         }

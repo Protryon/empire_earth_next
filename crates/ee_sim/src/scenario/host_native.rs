@@ -1112,7 +1112,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     bits(*field)
                 }
                 WorldOp::RemovePlayer(arg0, arg1) => {
-                    G::remove_player(arg0 != 0, arg1 as u32);
+                    G::remove_player(arg0, arg1 as u32);
                     0
                 }
                 WorldOp::CalIsValidTarget(arg0, arg1) => {
