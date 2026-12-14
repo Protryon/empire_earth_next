@@ -219,9 +219,9 @@ pub(crate) fn native(
             ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize).unwrap_or(0) as isize
         }
         EE_SCREENS_SEAX_ADD_UNIT_ENTRY => {
-            let unit =
-                ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize).unwrap_or(0) as *mut c_void;
-            crate::rts::world::ffi::ee_rts_world_add_unit_entry(g_world() as *mut c_void, unit, core::ptr::null_mut());
+            if let Some(unit) = ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize) {
+                ee_sim::units::placement::queue(unit, 0);
+            }
             0
         }
         EE_SCREENS_SEAX_UNIT_LOAD_MEDIA => {

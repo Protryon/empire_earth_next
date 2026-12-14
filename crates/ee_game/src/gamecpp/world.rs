@@ -185,16 +185,6 @@ mod rts {
     use super::{c_void, P};
     use crate::rts::{units::ffi as units, world::ffi as world};
 
-    /// `RTSWorld::FlushQueuedPlacements`.
-    pub fn flush_queued(w: P) {
-        world::ee_rts_world_flush_queued_placements(w as *mut c_void);
-    }
-
-    /// `RTSWorld::AddUnitEntry(unit, NULL)`.
-    pub fn add_unit_entry(w: P, u: P) {
-        world::ee_rts_world_add_unit_entry(w as *mut c_void, u as *mut c_void, std::ptr::null_mut());
-    }
-
     /// `RTSWorld::Clear`: the players and the map deleted.
     pub fn clear(w: P) {
         world::clear_direct(w);
@@ -229,12 +219,6 @@ mod rts {
 #[cfg(test)]
 mod rts {
     use super::P;
-    pub fn flush_queued(_: P) {
-        panic!("no host in the tests")
-    }
-    pub fn add_unit_entry(_: P, _: P) {
-        panic!("no host in the tests")
-    }
     pub fn clear(_: P) {
         panic!("no host in the tests")
     }
@@ -255,8 +239,8 @@ mod rts {
     }
 }
 
-use rts::{add_unit_entry as rts_add_unit_entry, kill_unit as rts_kill_unit, release_pending as rts_release_pending};
-pub(crate) use rts::{flush_queued as rts_flush_queued, remove_killed as rts_remove_killed};
+pub(crate) use rts::remove_killed as rts_remove_killed;
+use rts::{kill_unit as rts_kill_unit, release_pending as rts_release_pending};
 
 /// EEWorld::RemovePlayerFromTeams.
 fn remove_from_teams(w: P, id: u32) {
@@ -513,7 +497,7 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     let memory = super::persistent::MemFile::new(1000, 1);
     let file = memory.0;
     let old = player(w, index);
-    rts_flush_queued(w);
+    ee_sim::units::placement::flush();
     let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
     ee_sim::units::player_save::player_save(old as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
     super::mem_file_rewind(file);
@@ -551,7 +535,7 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     while k < super::app_direct::num_pending(new) {
         let u = direct::pending_unit(new, k);
         direct::update_tile(u, m as P);
-        rts_add_unit_entry(w, u);
+        ee_sim::units::placement::queue(u as u64, 0);
         k += 1;
     }
     rts_release_pending(new);
@@ -1106,7 +1090,7 @@ fn world_create_players(w: P, st: P) {
             if !sf(st).mIsLoadedGame && crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
                 direct::cu_body(ee_sim::units::cu_world::EE_UNITS_CU_DO_MAKE_AREA_EFFECTS, u);
             }
-            rts_add_unit_entry(w, u);
+            ee_sim::units::placement::queue(u as u64, 0);
             j += 1;
         }
         if sf(st).mIsLoadedGame {
@@ -1165,7 +1149,7 @@ fn world_create_players(w: P, st: P) {
         // SAFETY: the C++'s restore of the computer players' deferred managers, on the loading thread
         ee_sim::cp::player_game::ee_cp_pl_restore_deferred(major as u32, minor as u32);
     }
-    rts_flush_queued(w);
+    ee_sim::units::placement::flush();
     if sf(st).mInScenarioEditor == true {
         world_add_computers(w, st);
     }

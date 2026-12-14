@@ -1,6 +1,6 @@
 //! `RTSWorld`'s bodies (LLE round 8, from `src/RTS Engine/RTS Engine/RTSWorld.cpp`): the world's construction and
 //! teardown, the population limit split, the players' and the map's clearing, the checksum, the player and unit
-//! lookups, the placement queue and the player slots. Simulation code (the oracle's seeds run every one of them).
+//! lookups and the player slots. Simulation code (the oracle's seeds run every one of them).
 //!
 //! The class is `EEWorld` (`ee/EEWorld.h`: the original's pair EEWorld > RTSWorld folded into one class with no
 //! virtuals, scenario/RTS lane round 3); RTSWorld's plain members are the Rust record `EeRtsWorldFields` (ee_sim
@@ -302,15 +302,6 @@ pub(crate) mod ffi {
     /// `RTSWorld::GetChecksum`.
     pub fn checksum_direct(world: usize, checksum: usize) {
         super::checksum(&mut Ffi, world, checksum)
-    }
-
-    /// Placement is owned by the registered simulation world.
-    pub fn ee_rts_world_flush_queued_placements(_world: *mut c_void) {
-        ee_sim::units::placement::flush();
-    }
-
-    pub fn ee_rts_world_add_unit_entry(_world: *mut c_void, unit: *mut c_void, after: *mut c_void) {
-        ee_sim::units::placement::queue(unit as u64, after as u64);
     }
 
     /// `RTSWorld::SetPlayer`.

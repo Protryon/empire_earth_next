@@ -166,7 +166,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                 drop(Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAppCameraKey>(a[0] as usize)))
             }
             EE_SCENARIO_WC_FLUSH => {
-                crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world);
+                ee_sim::units::placement::flush();
             }
             // `gWorld.mMap->PlaceUnitOnGround(unit)` (a0 the unit)
             EE_SCENARIO_WC_PLACE_ON_GROUND => ee_sim::units::cu_more::game::place_unit_on_ground(a[0] as u64),

@@ -648,9 +648,7 @@ fn missile_sweep() {
                     crate::gamecpp::gameops_direct::cx_set_flight_time(m, &[300], &[]);
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
-                let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr();
-                // SAFETY: the live world, under the world lock
-                super::sed_host::ee_rts_world_flush_queued_placements(world as usize);
+                ee_sim::units::placement::flush();
                 h(O::PlayerAddPendingUnits, owner, &[]);
                 let mut t = 0;
                 while t < 120
