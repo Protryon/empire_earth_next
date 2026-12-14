@@ -214,19 +214,21 @@ fn a_released_unit_without_goals_goes_back_in() {
 
 #[test]
 fn a_released_unit_copies_its_own_queue_and_takes_off() {
-    let mut h = airfield(Mock::default().answer(EE_UNITS_UC_GOAL_SUITS, 1).answer(EE_UNITS_UC_GOAL_CLONE, 88));
+    let mut h = airfield(Mock::default());
+    h.copied_goal = 88;
     h.building.exit.facing = 1;
     h.building.queues.insert((70, 1), vec![42, 43]);
     release_unit(&mut h, 1, 2);
     assert_eq!(h.orientation(70).yaw, std::f32::consts::PI);
-    assert_eq!(h.args(EE_UNITS_UC_QUEUE_GOAL_ON), [(70, 88, 0), (70, 88, 0)]);
-    assert_eq!(h.args(EE_UNITS_UC_START_ACTION), [(70, ACTION_TAKEOFF, 0)]);
-    assert_eq!(h.building.home, Some((70, 2, h.at(EE_UNITS_UC_START_ACTION))));
+    assert_eq!(h.goals_queued, [(70, 88), (70, 88)]);
+    assert_eq!(h.start_actions, [(70, ACTION_TAKEOFF)]);
+    assert_eq!(h.building.home, Some((70, 2, h.action_at)));
 }
 
 #[test]
 fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
-    let mut h = airfield(Mock::default().with_first_goal(5).with_tile(9).answer(EE_UNITS_UC_NEW_LOCATION, 55));
+    let mut h = airfield(Mock::default().with_first_goal(5).with_tile(9));
+    h.forced_move = 55;
     h.building.passengers[0].1 = Passenger {
         id: 12,
         human: true,
@@ -237,7 +239,7 @@ fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
     };
     h.building.queues.insert((2, 4), vec![40, 41]);
     release_unit(&mut h, 1, 2);
-    assert_eq!(h.args(EE_UNITS_UC_QUEUE_GOAL_ON), [(70, 55, 0), (70, 66, 0)]);
+    assert_eq!(h.goals_queued, [(70, 55), (70, 66)]);
     assert_eq!(h.building.drop, Some((70, [0, 0])));
 }
 

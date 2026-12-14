@@ -112,10 +112,7 @@ pub(crate) fn fwd_view(
                 crate::units::player_rest::game::ee_units_cloak_chain(a, 0, true);
                 0
             }
-            (_, EE_UNITS_UC_CLEAR_GOAL_QUEUE) => {
-                crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), a, 0);
-                0
-            }
+
             (_, EE_UNITS_UC_PRODUCE_UNIT) => i64::from(ee_units_uc_produce(k, u, o, true)),
             (_, EE_UNITS_UC_PLAY_NO_EFFECT) => {
                 crate::units::cu_misc::play_effect(&mut crate::units::cu_body::game::Game::default(), unit, 100000);

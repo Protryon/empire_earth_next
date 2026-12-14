@@ -16,6 +16,7 @@ pub struct Mock {
     pub grounded: Option<[f32; 3]>,
     pub ground_calls: Vec<(u64, [f32; 3])>,
     pub locations_2d: Vec<[f32; 2]>,
+    pub forced_move: u64,
     pub new_goal_2d: u64,
     pub start_actions: Vec<(u64, i64)>,
     pub changed_actions: Vec<u64>,
@@ -236,6 +237,9 @@ impl UcHost for Mock {
         if let Some(p) = self.grounded {
             *at = p;
         }
+    }
+    fn new_location(&mut self, _: [f32; 3]) -> u64 {
+        self.forced_move
     }
     fn new_location_2d(&mut self, xy: [f32; 2]) -> u64 {
         self.locations_2d.push(xy);
