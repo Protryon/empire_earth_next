@@ -228,6 +228,60 @@ impl Default for EeCalamityData {
     }
 }
 
+/// Manager index for a fresh lookup or an existing class retained by a goal.
+#[derive(Clone, Copy, Debug)]
+pub enum ClassKey {
+    Index(u32),
+    Handle(u64),
+}
+
+/// Immutable simulation data, detached from the manager's media and functor pointers.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ClassSnapshot {
+    pub handle: u64,
+    pub kind: i32,
+    pub range: i32,
+    pub cost: i32,
+    pub cast_by_all: bool,
+    pub unit_set: u32,
+    pub unit_class: i32,
+    pub radii: [f32; 2],
+}
+
+impl ClassSnapshot {
+    pub fn read(handle: u64, fields: &EeCalamityClassFields) -> Self {
+        Self {
+            handle,
+            kind: fields.mClassEnum,
+            range: fields.mRange,
+            cost: fields.mCost,
+            cast_by_all: fields.mIsCastByAllSelected,
+            unit_set: fields.mUnitSet,
+            unit_class: fields.mUnitClassIndex,
+            radii: [fields.mMinimumRadius, fields.mMaximumRadius],
+        }
+    }
+}
+
+#[test]
+fn simulation_snapshot_uses_record_kind_not_manager_index() {
+    let fields = EeCalamityClassFields {
+        mClassEnum: kind::VOLCANO,
+        mCost: 75,
+        mRange: 12,
+        mUnitSet: 7,
+        mUnitClassIndex: 25,
+        mMinimumRadius: 2.5,
+        mMaximumRadius: 6.5,
+        mIsCastByAllSelected: true,
+        ..Default::default()
+    };
+    let class = ClassSnapshot::read(123, &fields);
+    assert_eq!((class.handle, class.kind, class.cost, class.range), (123, kind::VOLCANO, 75, 12));
+    assert_eq!((class.unit_set, class.unit_class, class.radii), (7, 25, [2.5, 6.5]));
+    assert!(class.cast_by_all);
+}
+
 /// A calamity class's numbers (`EECalamityClass` derives from it). The base members first, in their order; then
 /// (units round 15) its effects, sounds and contagion functor (owned), each set as its class's Initialize set it.
 #[derive(Clone, Copy, Debug, PartialEq)]

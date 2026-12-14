@@ -31,6 +31,15 @@ impl Mock {
 }
 
 impl UhHost for Mock {
+    fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot> {
+        self.rust.push("node_calamity");
+        (node == 50).then_some(crate::tech::calamity_class::ClassSnapshot {
+            handle: 51,
+            kind: 6,
+            cast_by_all: true,
+            ..Default::default()
+        })
+    }
     fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
         if tile == 60 {
             vec![61, 63]
@@ -152,6 +161,9 @@ fn farms_lists_and_sorting() {
     // a host whose search ends: count the asks through a wrapper
     struct Ending<'a>(&'a mut Mock, &'a mut i32);
     impl UhHost for Ending<'_> {
+        fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot> {
+            self.0.node_calamity(node)
+        }
         fn uh(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
             if op == EE_UNITS_UH_FIND_FREE_FARM {
                 *self.1 += 1;
@@ -366,11 +378,11 @@ fn the_cheats_units() {
 
 #[test]
 fn calamities_and_ghosts() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UH_TECH_NODE, 9, 0, 3, 50)
-        .answer(EE_UNITS_UH_NODE_CALAMITY_CLASS, 0, 50, 0, 51)
-        .answer(EE_UNITS_UH_CLASS_ENUM, 0, 51, 0, 6);
-    assert_eq!(calamity_of(&mut h, 9, 3), (51, 6, false));
+    let mut h = Mock::default().answer(EE_UNITS_UH_TECH_NODE, 9, 0, 3, 50);
+    assert_eq!(calamity_of(&mut h, 9, 4), (0, 0, false));
+    assert!(h.rust.is_empty());
+    assert_eq!(calamity_of(&mut h, 9, 3), (51, 6, true));
+    assert_eq!(h.rust, ["node_calamity"]);
     let mut h = Mock::default();
     calamity_can_cast_at(&mut h, 51, 1, -1, 2, NONE);
     let cast = h.asked(EE_UNITS_UH_CAN_CAST_AT)[0];

@@ -172,12 +172,8 @@ pub const EE_UNITS_UC_R_VEC_TILES_CLEAR: i32 = 3167;
 /// upgrade `a`'s `mImprovement.Reapply(mUnitClass, upgrade)`
 pub const EE_UNITS_UC_R_UPGRADE_REAPPLY: i32 = 3176;
 // (the buildings' host, EEUnitClassBuildings.cpp: 3180..3199)
-/// Volcano class handle, or zero if unavailable.
-pub const EE_UNITS_UCB_R_VOLCANO_CLASS: i32 = 3180;
 /// the original's `ESVerify` of the volcano class
 pub const EE_UNITS_UCB_R_VOLCANO_VERIFY: i32 = 3181;
-/// calamity class `a`'s `GetRandomLocation(f[0..3], f[0..3])`
-pub const EE_UNITS_UCB_R_RANDOM_LOCATION: i32 = 3182;
 /// `unit->SetGoal(EEUGRust::NewAttackGround(f[0..3], false), 0, 0)`
 pub const EE_UNITS_UCB_R_ATTACK_GROUND: i32 = 3183;
 
@@ -229,6 +225,10 @@ pub const WORLD_ELEVATION_ROWS: [i64; 4] = [53, 54, 55, 56];
 
 /// The Rust these bodies call (as the C++ called it).
 pub trait UcRestRust {
+    fn volcano_radii(&mut self) -> Option<[f32; 2]>;
+    fn volcano_draw(&mut self) -> f32;
+    fn volcano_tile_height(&mut self, tile: [i32; 2]) -> Option<f32>;
+
     /// Replace one media slot, releasing or loading the object as needed.
     fn set_upgrade_media(&mut self, upgrade: crate::ids::StatsHandle, slot: usize, value: u64);
 
@@ -518,15 +518,26 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
 
 /// `EruptVolcano(unit)`: an attack on a random point of the volcano calamity's around the unit (statements of the
 /// buildings' host).
-pub fn erupt_volcano<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
+pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
+    use ee_base::math::um::{floor, um_cos};
     let mut s = S { h, class, unit };
-    let volcano = s.s(EE_UNITS_UCB_R_VOLCANO_CLASS) as u64;
-    if volcano == 0 {
+    let [min, max] = s.h.volcano_radii().unwrap_or_else(|| {
         s.s(EE_UNITS_UCB_R_VOLCANO_VERIFY);
-    }
-    let mut point = [0.0f32; 3];
-    s.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut point);
-    s.point(EE_UNITS_UCB_R_RANDOM_LOCATION, volcano, 0, 0, &mut point);
+        [0.0; 2]
+    });
+    let mut center = [0.0; 3];
+    s.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut center);
+    // Each rejected tile consumes both draws, in the same order as GetRandomLocation.
+    let mut point = loop {
+        let angle = s.h.volcano_draw() * std::f32::consts::TAU - std::f32::consts::PI;
+        let fraction = s.h.volcano_draw();
+        let distance = (1.0 - fraction) * min + fraction * max;
+        let x = um_cos(angle) * distance + center[0];
+        let y = um_cos(std::f32::consts::FRAC_PI_2 - angle) * distance + center[1];
+        if let Some(z) = s.h.volcano_tile_height([floor(x), floor(y)]) {
+            break [x, y, z];
+        }
+    };
     s.point(EE_UNITS_UCB_R_ATTACK_GROUND, 0, 0, 0, &mut point);
     true
 }
@@ -844,6 +855,18 @@ pub mod game {
     }
 
     impl UcRestRust for GameR {
+        fn volcano_radii(&mut self) -> Option<[f32; 2]> {
+            use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
+            (crate::host::game().calamity_class)(ClassKey::Index(kind::VOLCANO as u32)).map(|c| c.radii)
+        }
+        fn volcano_draw(&mut self) -> f32 {
+            crate::units::uc_view::physics_generate()
+        }
+        fn volcano_tile_height(&mut self, [x, y]: [i32; 2]) -> Option<f32> {
+            crate::units::host_fwd::with_map(|m| m.tile(i64::from(x as u32), i64::from(y as u32)).map(|t| t.height()))
+                .flatten()
+        }
+
         fn set_upgrade_media(&mut self, upgrade: crate::ids::StatsHandle, slot: usize, value: u64) {
             crate::units::host_fwd::upgrade_set_media(upgrade.raw_u64(), slot, value);
         }

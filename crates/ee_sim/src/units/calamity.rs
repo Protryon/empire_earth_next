@@ -57,15 +57,24 @@ fn put(goal: u64, state: Cast) {
     with_goals_mut(|g| g.set_kind_state(goal, GoalKind::Calamity(state)));
 }
 
+/// One immutable class read per goal decision. The node's calamity index and the
+/// class record's kind are distinct in the original data.
+#[derive(Clone, Copy, Default)]
+pub struct CastClass {
+    pub handle: u64,
+    pub index: i64,
+    pub calamity: i64,
+    pub target: i64,
+    pub range: i32,
+    pub cost: i32,
+    pub volcano_unit: Option<i32>,
+}
+
 /// The calamity classes' and the units' calls (the FFI adapter; the tests' mock).
 pub trait CalamityHost: GoalHost {
-    /// the unit's player's technology's calamity class (0: no node or class), the node's `mCalamity` (twice: the
-    /// original read it as the field and through `GetCalamity()`)
-    fn calamity_class(&mut self, unit: u64, technology: i32) -> (u64, i64, i64);
-    /// the class's `Place(unit, x, y)`
-    fn calamity_place(&mut self, class: u64, unit: u64, x: i32, y: i32);
-    /// the class's `GetTargetKind()`, `GetCost()`, `mRange`
-    fn calamity_info(&mut self, class: u64) -> (i64, i32, i32);
+    /// The node index and the class registered at that index, if both exist.
+    fn calamity_class(&mut self, unit: u64, technology: i32) -> Option<CastClass>;
+    fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32);
     /// the manager's cast of a target kind (3: on the target unit, 2: at the tile, 1: global) by the source for the
     /// unit's player; whether it was made
     fn create_calamity(
@@ -194,9 +203,8 @@ pub fn target_location(goal: u64, host: &mut dyn CalamityHost) -> [f32; 3] {
 
 /// The pre-cast: the calamity's class places it at the tile.
 fn prepare(c: &Cast, unit: u64, host: &mut dyn CalamityHost) {
-    let (class, _, _) = host.calamity_class(unit, c.technology);
-    if class != 0 {
-        host.calamity_place(class, unit, c.x, c.y);
+    if let Some(index) = host.calamity_class(unit, c.technology).and_then(|class| class.volcano_unit) {
+        host.place_volcano(index, unit, c.x, c.y);
     }
 }
 
@@ -205,11 +213,7 @@ fn prepare(c: &Cast, unit: u64, host: &mut dyn CalamityHost) {
 fn cast(c: &Cast, unit: u64, host: &mut dyn CalamityHost) {
     host.set_physics_action(unit, 6);
     host.drop_path(unit);
-    let (class, _, calamity) = host.calamity_class(unit, c.technology);
-    if class == 0 {
-        return;
-    }
-    let (kind, cost, _) = host.calamity_info(class);
+    let Some(CastClass { target: kind, cost, calamity, .. }) = host.calamity_class(unit, c.technology) else { return };
     let made = match kind {
         1..=3 => host.create_calamity(kind, calamity, c.source.object(), c.target.object(), (c.x, c.y), unit),
         _ => false,
@@ -241,8 +245,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost) {
 
 /// Whether the unit can cast the calamity at the tile now.
 fn can_cast(c: &Cast, unit: u64, host: &mut dyn CalamityHost) -> bool {
-    let (class, _, _) = host.calamity_class(unit, c.technology);
-    class != 0 && host.can_cast_at(class, unit, c.x, c.y)
+    host.calamity_class(unit, c.technology).is_some_and(|class| host.can_cast_at(class.handle, unit, c.x, c.y))
 }
 
 /// `EvaluateCondition`: the casting triggers; the others the base goal's.
@@ -259,9 +262,8 @@ pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn CalamityHost) -
         },
         TRIGGER_UNIT_IN_WEAPON_RANGE => {
             let mut range: u32 = 1000;
-            let (class, calamity, _) = host.calamity_class(unit, c.technology);
-            if class != 0 {
-                let (_, _, class_range) = host.calamity_info(class);
+            if let Some(CastClass { range: class_range, index: calamity, .. }) = host.calamity_class(unit, c.technology)
+            {
                 range = if host.unit_in_set(unit, SET_RANGE_PLUS_WEAPON) {
                     class_range.wrapping_add(lrintf(host.stats_range(unit))) as u32
                 } else if calamity == CALAMITY_WEAPON_RANGE {
@@ -501,6 +503,7 @@ mod tests {
         class: (u64, i64, i64),
         /// GetTargetKind, GetCost, mRange
         info: (i64, i32, i32),
+        volcano_unit: Option<i32>,
         made: bool,
         in_set: bool,
         stats_range: f32,
@@ -608,15 +611,20 @@ mod tests {
     }
 
     impl CalamityHost for World {
-        fn calamity_class(&mut self, _u: u64, t: i32) -> (u64, i64, i64) {
+        fn calamity_class(&mut self, _u: u64, t: i32) -> Option<CastClass> {
             self.log.push(format!("class {t}"));
-            self.class
+            (self.class.0 != 0).then_some(CastClass {
+                handle: self.class.0,
+                index: self.class.1,
+                calamity: self.class.2,
+                target: self.info.0,
+                cost: self.info.1,
+                range: self.info.2,
+                volcano_unit: self.volcano_unit,
+            })
         }
-        fn calamity_place(&mut self, c: u64, u: u64, x: i32, y: i32) {
+        fn place_volcano(&mut self, c: i32, u: u64, x: i32, y: i32) {
             self.log.push(format!("place {c:x} {u:x} {x} {y}"));
-        }
-        fn calamity_info(&mut self, _c: u64) -> (i64, i32, i32) {
-            self.info
         }
         fn create_calamity(&mut self, k: i64, c: i64, s: u64, t: u64, (x, y): (i32, i32), u: u64) -> bool {
             self.log.push(format!("create {k} {c} {s:x} {t:x} {x} {y} {u:x}"));
@@ -669,7 +677,14 @@ mod tests {
     }
 
     fn world() -> World {
-        let mut w = World { class: (0xc1a5, 4, 40), info: (2, 75, 12), made: true, hp: 100, ..Default::default() };
+        let mut w = World {
+            class: (0xc1a5, 4, 40),
+            info: (2, 75, 12),
+            volcano_unit: Some(25),
+            made: true,
+            hp: 100,
+            ..Default::default()
+        };
         w.positions.insert(SOURCE, [10.0, 10.0, 0.0]);
         w.positions.insert(TARGET, [20.0, 10.0, 0.0]);
         w
@@ -684,7 +699,11 @@ mod tests {
         w.log.clear();
         w.command = ACTION_CALAMITY_PRE_CAST;
         step(goal, SOURCE, &mut w);
-        assert_eq!(w.log, ["class 1085", "place c1a5 1100 30 40"]);
+        assert_eq!(w.log, ["class 1085", "place 19 1100 30 40"]);
+        w.log.clear();
+        w.volcano_unit = None;
+        step(goal, SOURCE, &mut w);
+        assert_eq!(w.log, ["class 1085"]);
         w.log.clear();
         w.command = ACTION_CAST_CALAMITY;
         step(goal, SOURCE, &mut w);

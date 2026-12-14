@@ -95,13 +95,6 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
             crate::units::goals::ee_units_unit_set_goal(id()?, b, false, 0);
             0
         }
-        // calamity class `b`'s `mClassEnum`, `mIsCastByAllSelected`
-        EE_UNITS_UH_CLASS_ENUM => {
-            (crate::host::game().ee_units_g_calamity_class_fields)(b).map_or(0, |c| c.mClassEnum as i32 as i64)
-        }
-        EE_UNITS_UH_CAST_BY_ALL => {
-            i64::from((crate::host::game().ee_units_g_calamity_class_fields)(b).is_some_and(|c| c.mIsCastByAllSelected))
-        }
         // `ee_units_ag_split_calamity_casters(ActiveOf(a), b, node c, d == -1 ? NULL : UnitOf(d))`
         EE_UNITS_UH_SPLIT_CASTERS => {
             let target = if d as u32 != u32::MAX { crate::units::goal_spec::resolve(d as u32) } else { 0 };

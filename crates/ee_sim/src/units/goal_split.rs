@@ -30,12 +30,6 @@ pub const EE_UNITS_GOAL_HOST_X_PLAYER_TECH: i32 = 615;
 pub const EE_UNITS_GOAL_HOST_X_NODE_CALAMITY: i32 = 616;
 /// `EECalamityManager::GetInstance()->GetCalamityClass(i[0])`
 pub const EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF: i32 = 617;
-/// calamity class `a`'s `GetTargetKind()`
-pub const EE_UNITS_GOAL_HOST_X_CALAMITY_TARGET_KIND: i32 = 618;
-/// calamity class `a`'s `GetCost()`
-pub const EE_UNITS_GOAL_HOST_X_CALAMITY_COST: i32 = 619;
-/// calamity class `a`'s `mRange`
-pub const EE_UNITS_GOAL_HOST_X_CALAMITY_RANGE: i32 = 620;
 /// `a->mPlayer->GetPlayerID()`
 pub const EE_UNITS_GOAL_HOST_X_UNIT_PLAYER_ID: i32 = 621;
 /// `CreateUnitCalamity(i[0], i[1], i[2], i[3])`
@@ -324,15 +318,8 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: i32, a: u64, b: u64, io: 
                 return Some(0);
             }
             let calamity = op0(h, EE_UNITS_GOAL_HOST_X_NODE_CALAMITY, node, 0);
-            io.i[1] = calamity;
-            io.i[2] = calamity;
-            op_ints(h, EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF, 0, 0, &[calamity])
-        }
-        EE_UNITS_GOAL_HOST_CALAMITY_INFO => {
-            io.i[0] = op0(h, EE_UNITS_GOAL_HOST_X_CALAMITY_TARGET_KIND, a, 0);
-            io.i[1] = op0(h, EE_UNITS_GOAL_HOST_X_CALAMITY_COST, a, 0);
-            io.i[2] = op0(h, EE_UNITS_GOAL_HOST_X_CALAMITY_RANGE, a, 0);
-            0
+            io.i[0] = calamity;
+            h.raw(EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF, 0, 0, io)
         }
         EE_UNITS_GOAL_HOST_CREATE_CALAMITY => {
             let calamity = io.i[1];

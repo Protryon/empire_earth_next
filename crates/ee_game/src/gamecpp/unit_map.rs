@@ -97,16 +97,6 @@ pub fn ee_units_g_calamity_active(class_enum: i32) -> bool {
     m != 0 && super::calamity_objects::calamity_is_active(m, class_enum)
 }
 
-/// The manager's class of the enum (`ee_gamecpp_calamity_class_of`; NULL before the manager exists: a new manager has
-/// no class).
-pub fn ee_units_g_calamity_class(class_enum: u32) -> *mut c_void {
-    let m = super::calamity_objects::calamity_manager();
-    if m == 0 {
-        return std::ptr::null_mut();
-    }
-    super::calamity_objects::ee_gamecpp_calamity_class_of(m as *mut c_void, class_enum)
-}
-
 /// The manager's class's `LoadMedia` (`load`) or `UnloadMedia` for the player (`ee_gamecpp_calamity_class_media`).
 pub fn ee_units_g_calamity_media(player: *mut c_void, class_enum: u32, load: bool) {
     let m = super::calamity_objects::calamity_manager();

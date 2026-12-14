@@ -40,6 +40,9 @@ impl GoalSplitHost for Mock {
             EE_UNITS_GOAL_HOST_X_TRANSPORT_UNLOAD_TILES => {
                 io.i[2] = (io.i[2] as i32 + 10) as i64;
             }
+            EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF => {
+                io.i[1..6].copy_from_slice(&[2, 75, 12, 1, 25]);
+            }
             EE_UNITS_GOAL_HOST_X_AREA_RANDOM_POINT => {
                 io.i[0] = 7;
                 io.i[1] = 8;
@@ -135,7 +138,8 @@ fn the_calamity_class_of_a_technology() {
         .answer(EE_UNITS_GOAL_HOST_X_NODE_CALAMITY, 40, 23)
         .answer(EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF, 0, 230);
     assert_eq!(split(&mut h, EE_UNITS_GOAL_HOST_CALAMITY_CLASS, 4, 0, &mut io), Some(230));
-    assert_eq!((io.i[1], io.i[2]), (23, 23));
+    assert_eq!(&io.i[..6], &[23, 2, 75, 12, 1, 25]);
+    assert_eq!(h.log.len(), 3);
     assert_eq!(h.log[2].3[0], 23);
 }
 
