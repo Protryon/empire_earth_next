@@ -61,7 +61,7 @@ impl AgHost for AgGame {
     }
     fn new_group(&mut self, g: u64) -> u64 {
         let player = go::player_of(g);
-        go::new(&mut GameGroups, go::EE_UNITS_GROUP_KIND_ACTIVE, player, 0) as u64
+        go::new(&mut GameGroups, crate::world::group::GroupKind::Active, player, 0) as u64
     }
     fn add(&mut self, g: u64, u: u64) {
         go::add(&mut GameGroups, g as go::G, u)

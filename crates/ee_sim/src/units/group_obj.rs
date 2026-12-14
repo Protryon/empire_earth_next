@@ -7,7 +7,7 @@
 //! formation, the kind flags, the selection's saved group and change time, the active group's goal and plain
 //! record); `EEGroup` and its kinds are C++ names for it (ee/EEPlayer.h: no data of their own, every member one call
 //! here). The rest (the units, the type counts, the path requests, the destinations) is Rust's only. The original's
-//! virtuals dispatch on [`EeUnitsGroup::mGroupKind`]; a virtual call inside a body is the kind's, as it was.
+//! virtuals dispatch on [`GroupKind`]; a virtual call inside a body is the kind's, as it was.
 //!
 //! The bodies run over [`GroupHost`]: the units' reads, their reference counts and the world's C++ (the formation,
 //! the path manager, the continent manager, the user interface, the map's outlines); the game's host is
@@ -25,11 +25,6 @@ use crate::world::group::Groups;
 use crate::world::group::{Group, GroupKind};
 use crate::world::state::World;
 use std::collections::BTreeMap;
-
-/// A group's kind (`mGroupKind`): the class the original made.
-pub const EE_UNITS_GROUP_KIND_SAVED: u8 = 0;
-pub const EE_UNITS_GROUP_KIND_SELECTED: u8 = 1;
-pub const EE_UNITS_GROUP_KIND_ACTIVE: u8 = 2;
 
 /// Opaque handle marker for unit groups stored in [`crate::world::group::Groups`].
 ///
@@ -126,11 +121,6 @@ pub(super) fn set_mock_formation(group: u64, formation: u64) {
 /// Returns `mKindFlags` of group `g` (0 if none/stale).
 pub fn kind_flags_of(g: u64) -> i32 {
     try_group(g, |gr| gr.kind_flags).unwrap_or(0)
-}
-
-/// Returns the legacy kind tag (`EE_UNITS_GROUP_KIND_*`) of group `g` (0 if none/stale).
-pub fn kind_of(g: u64) -> u8 {
-    try_group(g, |gr| gr.kind.to_raw()).unwrap_or(0)
 }
 
 /// Returns the active group's owned goal handle (0 if none/stale).
@@ -379,9 +369,9 @@ const WOUNDED: f32 = 0.1;
 
 /// A new group of `kind` for `player` (`new EESavedGroup(player, index)`, `new EESelectedGroup(player)`, `new
 /// EEActiveGroup(player)`): one reference.
-pub fn new<H: GroupHost>(h: &mut H, kind: u8, player: u64, index: i32) -> G {
-    let mut group = Group { player, kind: GroupKind::from_raw(kind), index, references: 1, ..Group::default() };
-    if kind == EE_UNITS_GROUP_KIND_ACTIVE {
+pub fn new<H: GroupHost>(h: &mut H, kind: GroupKind, player: u64, index: i32) -> G {
+    let mut group = Group { player, kind, index, references: 1, ..Group::default() };
+    if kind == GroupKind::Active {
         group.fields.mAction = ACTION_IDLE;
         group.fields.mIsFinished = false;
         group.fields.mIsQueued = false;
@@ -390,7 +380,7 @@ pub fn new<H: GroupHost>(h: &mut H, kind: u8, player: u64, index: i32) -> G {
     }
     group.formation = h.acquire_formation(None, FormationSource::New(0));
     let g = alloc_group(group);
-    if kind == EE_UNITS_GROUP_KIND_ACTIVE {
+    if kind == GroupKind::Active {
         h.compute_values(g as u64);
     }
     g
@@ -1904,7 +1894,7 @@ pub trait PathWaits {
 /// `EERestoreActiveGroup`: a new active group of the player with the saved members; a running request waits for its
 /// graph search.
 pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut SavedGroup) -> G {
-    let g = new(h, EE_UNITS_GROUP_KIND_ACTIVE, player, 0);
+    let g = new(h, GroupKind::Active, player, 0);
     for &(id, member) in &s.units {
         let unit = h.world_unit(id as i64);
         if unit == 0 || !h.is_complex(unit) {
@@ -1978,7 +1968,7 @@ pub fn save_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, file: 
             let groups: Vec<u64> = if player != 0 {
                 h.player_groups(player, list)
                     .into_iter()
-                    .filter(|&g| g != 0 && kind_of(g) == EE_UNITS_GROUP_KIND_ACTIVE)
+                    .filter(|&g| g != 0 && try_group(g, |gr| gr.kind) == Some(GroupKind::Active))
                     .collect()
             } else {
                 Vec::new()

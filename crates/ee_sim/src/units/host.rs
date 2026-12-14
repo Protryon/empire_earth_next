@@ -537,7 +537,7 @@ pub mod game {
         // SAFETY (each call below): the references are objects the host handed out (the sender, its selection, a
         // group from active_group_new) and live for the body's call
         fn active_group_new(&mut self, player: HostRef) -> HostRef {
-            HostRef(go::new(&mut GameGroups, go::EE_UNITS_GROUP_KIND_ACTIVE, player.0 as u64, 0).cast())
+            HostRef(go::new(&mut GameGroups, crate::world::group::GroupKind::Active, player.0 as u64, 0).cast())
         }
         fn group_fill(&mut self, group: HostRef, selection: HostRef, sort: i32, slot: i32) {
             go::fill(&mut GameGroups, grp(group), grp(selection), sort as i64, slot as i64)

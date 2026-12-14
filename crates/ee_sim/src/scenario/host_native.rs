@@ -452,13 +452,22 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // the run's group, found units and held unit (run_state.rs: the record's)
                 EE_SCENARIO_WX_GROUP_CREATE => {
-                    ctx_run.as_deref_mut().expect("effect run").mGroup =
-                        go::ee_units_group_new(2, p(player_at(a[0])), 0);
+                    ctx_run.as_deref_mut().expect("effect run").mGroup = crate::units::group_obj::new(
+                        &mut go::GameGroups,
+                        crate::world::group::GroupKind::Active,
+                        player_at(a[0]) as u64,
+                        0,
+                    );
                     ctx_run.as_deref_mut().expect("effect run").mGroup as i64
                 }
                 EE_SCENARIO_WX_UNIT_GROUP_CREATE => {
                     let pl = read_complex(unit(a[0]), |w, _, u| crate::units::rec::player_handle_in(w, u.rts.mPlayer));
-                    ctx_run.as_deref_mut().expect("effect run").mGroup = go::ee_units_group_new(2, p(pl), 0);
+                    ctx_run.as_deref_mut().expect("effect run").mGroup = crate::units::group_obj::new(
+                        &mut go::GameGroups,
+                        crate::world::group::GroupKind::Active,
+                        pl as u64,
+                        0,
+                    );
                     ctx_run.as_deref_mut().expect("effect run").mGroup as i64
                 }
                 EE_SCENARIO_WX_GROUP_PEND => {

@@ -4,9 +4,10 @@
 //! media's loads and unloads. Group and selection operations share their original sequencing with
 //! the other player actions exposed by [`PlayerBodyHost`].
 
-use crate::units::group_obj::{self as go, EE_UNITS_GROUP_KIND_SAVED, EE_UNITS_GROUP_KIND_SELECTED, G};
+use crate::units::group_obj::{self as go, G};
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::selection::{self as sel, SelectionHost};
+use crate::world::group::GroupKind;
 
 /// `kActionMoveToNextPatrolPoint`
 const ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
@@ -345,7 +346,7 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
         if point_patrol == 0 {
             continue;
         }
-        let g = go::new(h, crate::units::group_obj::EE_UNITS_GROUP_KIND_ACTIVE, p, 0);
+        let g = go::new(h, GroupKind::Active, p, 0);
         // SAFETY (below): the new live group
         go::add(h, g, unit);
         h.player_groups_push(p, go::GroupList::Pending, g as u64);
@@ -363,12 +364,12 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
 /// cleared, an upgrade per unit class, the tech tree copied from the game's, the air traffic, the fields and the
 /// events reset, the player effects loaded.
 pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    let active = go::new(h, EE_UNITS_GROUP_KIND_SELECTED, p, 0);
+    let active = go::new(h, GroupKind::Selected, p, 0);
     h.set_active(p, active as u64);
-    let selected = go::new(h, EE_UNITS_GROUP_KIND_SELECTED, p, 0);
+    let selected = go::new(h, GroupKind::Selected, p, 0);
     h.set_selected(p, selected as u64);
     for i in 0..20 {
-        let g = go::new(h, EE_UNITS_GROUP_KIND_SAVED, p, i + 1);
+        let g = go::new(h, GroupKind::Saved, p, i + 1);
         h.set_hot_key(p, g as u64, i as usize);
     }
     go::release_running(h, p);

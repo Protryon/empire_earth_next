@@ -552,11 +552,6 @@ impl SavedPaths for SaveFile {
 
 // ---- the entry points (the C++ names' members; `g` the group)
 
-/// `new EESavedGroup(player, index)` (kind 0), `new EESelectedGroup(player)` (1), `new EEActiveGroup(player)` (2).
-pub fn ee_units_group_new(kind: u8, player: *mut c_void, index: i32) -> *mut EeUnitsGroup {
-    go::new(&mut GameGroups, kind, player as u64, index)
-}
-
 /// `GetNumUnits()`.
 ///
 /// # Safety
