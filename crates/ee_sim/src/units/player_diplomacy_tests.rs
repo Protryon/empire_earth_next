@@ -156,3 +156,20 @@ fn sight_sharers_and_the_shared_line_of_sight() {
     assert!(!r.saved.mSharedLOS);
     assert_eq!(w.log, ["72 0 0 0", "73 0 0 0", "72 0 1 0", "73 0 1 0"]);
 }
+
+#[test]
+fn only_mutual_stance_transitions_change_teams() {
+    let mut w = world(1);
+    let mut r = Records::new();
+    r.run(&mut w, |p| {
+        assert!(p.change_stance([1, 2], 7, 0, true).is_none());
+        assert!(p.change_stance([1, 2], 7, 1, true).is_none());
+    });
+    w.other_stance = 0;
+    r.run(&mut w, |p| {
+        assert!(matches!(p.change_stance([1, 2], 7, 0, true), Some(TeamChange::Ally(1, 2))));
+        assert!(p.change_stance([1, 2], 7, 0, true).is_none());
+        assert!(matches!(p.change_stance([1, 2], 7, 1, true), Some(TeamChange::Break(1, 2))));
+        assert!(p.change_stance([1, 2], 7, 2, true).is_none());
+    });
+}

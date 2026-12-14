@@ -1173,7 +1173,13 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let v = if ally { 0 } else { 1 };
-    (crate::host::game().ee_ai_stance)(g.me.id(), other, ally);
+    let target = g.world.player(other as usize).expect("validated target").handle();
+    crate::units::player_diplomacy::set_world_stance(
+        [g.me.id(), other as u32],
+        [g.me.handle(), target],
+        v as u32,
+        g.world.map().is_some(),
+    );
     trace_cmd(&g, s, "diplomacy", OK, 1, other, v as i32);
     result(l, OK, 1, 0)
 }

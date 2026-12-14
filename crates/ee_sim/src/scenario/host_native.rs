@@ -1404,15 +1404,7 @@ pub fn write(ctx: &EeScenarioHostContext, op: u32, player: i32, b: i64, c: i64, 
             };
             if op == EE_SCENARIO_WRITE_ADD_TRIBUTE {
                 let (direction, resource, amount) = (b as i32, c as i32, d as i32);
-                write_world(|world| {
-                    if let Some(pl) = world.player_by_handle_mut(player) {
-                        let at = (direction * 5 + resource - 2) as usize;
-                        let tribute = &mut pl.saved.mTributes[at];
-                        *tribute = tribute.wrapping_add(amount as u32);
-                    }
-                });
-                // Recording may query the editor and borrow the world again.
-                player_record(player, 1, 0x11 + i64::from(direction != 0), amount as i64);
+                crate::units::player_stats::Tribute { resource, amount }.record(player, direction != 0);
             } else {
                 player_record(player, u32::from(op == EE_SCENARIO_WRITE_STATISTIC_ADD), b, c);
             }

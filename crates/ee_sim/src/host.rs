@@ -24,8 +24,6 @@ pub struct GameHost {
     pub ee_ai_next_catalog: fn() -> &'static [crate::ai::manifest::Entry],
     /// The game executes the same message records as a human player.
     pub ee_ai_execute: fn(&crate::ai::units_command::Message, u8),
-    pub ee_ai_stance: fn(u32, i32, bool),
-    pub ee_ai_tribute: fn(usize, bool, i32, i32),
     #[cfg(not(test))]
     pub apply_computer_civilization: fn(u64, &[u8]),
     pub defer_computer_restore: fn() -> bool,

@@ -292,6 +292,28 @@ pub fn ee_units_stats_set(s: &mut EeUnitsPlayerStats, op: u32, series: i32, valu
     }
 }
 
+/// One resource transfer, recorded separately for the sender and recipient.
+#[derive(Clone, Copy, Debug)]
+pub struct Tribute {
+    pub resource: i32,
+    pub amount: i32,
+}
+
+impl Tribute {
+    /// The five resources start at food (id 2), followed by the same five received.
+    fn credit(self, tributes: &mut [u32; 10], received: bool) {
+        let at = (i32::from(received) * 5 + self.resource - 2) as usize;
+        tributes[at] = tributes[at].wrapping_add(self.amount as u32);
+    }
+
+    /// Release the player's record before consulting editor state for the statistics series.
+    #[cfg(not(test))]
+    pub fn record(self, player: u64, received: bool) {
+        crate::units::player::with_player_mut(player, |pl| self.credit(&mut pl.saved.mTributes, received));
+        player_record(player, 1, 0x11 + i64::from(received), i64::from(self.amount));
+    }
+}
+
 /// `EEPlayerStatistics::Record` (`Set` 0, `Reset` 1, `Lower` 2 of `series` by `value`) on player `player`'s
 /// statistics (`mSavedGroups`): Set's gate (a shutdown, a saved game loading, the scenario editor outside the game
 /// screen) and the game time (`gPhysics->mGameTime`, 0 without the physics), then [`ee_units_stats_set`].
