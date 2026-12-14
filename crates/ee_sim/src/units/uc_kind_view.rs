@@ -12,7 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::rec::{unit_view, with_unit};
-use crate::units::uc_view::{effect_detailed, long, physics_generate, physics_saved, ulong, Ctx, Kind};
+use crate::units::uc_view::{effect_detailed, long, physics_generate, ulong, Ctx, Kind};
 
 use crate::units::uc_anim::*;
 use crate::units::uc_create::*;
@@ -263,10 +263,6 @@ fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UCP_CLASS_CATEGORY => x.cls()?.category() as i64,
         EE_UNITS_UCP_CLOAKED => ulong(u()?.complex_fields().mCloaked),
-        EE_UNITS_UCP_TICK_TIME => {
-            f[0] = physics_saved(&x.world()?)?.mTickTime;
-            0
-        }
         EE_UNITS_UCP_RANDOM => {
             f[0] = physics_generate();
             0
@@ -391,7 +387,6 @@ fn kinds_call(
     use crate::units::uc_create::game::call as uc_call;
     use crate::units::ucg_ground::game::ee_units_ucg_call;
     use crate::units::ucg_sea::{game::call as sea_call, SeaArg};
-    use crate::units::ucp_people::game::ee_units_ucp_call;
     use crate::units::ucs_impact::game::ee_units_ucs_impact;
     use crate::units::ucs_shots::game::ee_units_ucs_call;
     use crate::units::ucx_transports::game::ee_units_ucx_call;
@@ -415,7 +410,7 @@ fn kinds_call(
                 return Some(i64::from(super::ucb_release::priest_update(&mut GameB::default(), class, unit)));
             }
             EE_UNITS_UCK_CITIZEN_UPDATE => {
-                ee_units_ucp_call(EE_UNITS_UCP_DO_UPDATE_CITIZEN, k, u, 0, 0);
+                crate::units::ucp_people::game::citizen(class, unit);
             }
             EE_UNITS_UCK_UPDATE_RIPPLES => {
                 uc_call(EE_UNITS_UC_DO_UPDATE_RIPPLES, [class, unit, 0], [0, 0], None, None);

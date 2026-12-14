@@ -169,8 +169,6 @@ pub const EE_UNITS_UCP_CLEAR_GROW_TIME: i32 = 1474;
 pub const EE_UNITS_UCP_CAN_CONVERT_READ: i32 = 1475;
 /// `EECombatCapture(EE_COMBAT_TAG('C', 'B', 'C', 'N'), the record at a, the outcome at b)`
 pub const EE_UNITS_UCP_CAN_CONVERT_CAPTURE: i32 = 1476;
-/// `f[0] = gPhysics->mTickTime`
-pub const EE_UNITS_UCP_TICK_TIME: i32 = 1480;
 /// the units list's `clear()`
 pub const EE_UNITS_UCP_UNITS_CLEAR: i32 = 1481;
 /// the units list's `size()`
@@ -201,16 +199,6 @@ pub const EE_UNITS_UCP_CC_RANGE: i64 = 21;
 pub const EE_UNITS_UCP_CC_PRIEST_CYBER: i64 = 22;
 pub const EE_UNITS_UCP_CC_TARGET_CYBER: i64 = 23;
 pub const EE_UNITS_UCP_CC_SHIELDED: i64 = 24;
-
-// ---- the bodies (`ee_units_ucp_call`'s `what`)
-pub const EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT: i32 = 1;
-pub const EE_UNITS_UCP_DO_UPDATE_CITIZEN: i32 = 2;
-pub const EE_UNITS_UCP_DO_CAN_CONVERT: i32 = 5;
-pub const EE_UNITS_UCP_DO_SHOW_CONVERSION: i32 = 6;
-pub const EE_UNITS_UCP_DO_HIDE_CONVERSION: i32 = 7;
-pub const EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER: i32 = 10;
-pub const EE_UNITS_UCP_DO_ROTTING_TIME: i32 = 11;
-pub const EE_UNITS_UCP_DO_RESOURCES_ROTTING: i32 = 12;
 
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_LOAD_TRANSPORT: i64 = 7;
@@ -666,41 +654,13 @@ impl TimerStep {
         Some(0)
     }
 
-    pub(super) fn apply(self, handle: u64) -> i64 {
+    #[cfg(not(test))]
+    fn apply(self, handle: u64) -> i32 {
         crate::world::game_hooks::with_world_mut(|w| {
             let capture = w.recording.active();
-            i64::from(self.apply_in(w, handle, capture).unwrap_or(0))
+            self.apply_in(w, handle, capture).unwrap_or(0)
         })
     }
-}
-
-/// Runs body `what` of `class` on `unit` (`a` an object, `b` a value); the body's answer, or 0.
-pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u64, b: i64) -> i64 {
-    match what {
-        EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT => play_unit_effect(h, class, unit, b),
-        EE_UNITS_UCP_DO_UPDATE_CITIZEN => update_citizen(h, class, unit),
-        EE_UNITS_UCP_DO_CAN_CONVERT => {
-            let (result, flag) = can_convert(h, unit, a);
-            // the answer: bit 0 the result, bit 1 a written flag, bit 2 its value
-            return i64::from(result) | flag.map_or(0, |f| 2 | (i64::from(f) << 2));
-        }
-        EE_UNITS_UCP_DO_SHOW_CONVERSION => show_conversion(h, class, unit),
-        EE_UNITS_UCP_DO_HIDE_CONVERSION => hide_conversion(h, class, unit),
-        EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER => {
-            let tick = S { h, class: 0, unit }.float(EE_UNITS_UCP_TICK_TIME, 0, 0);
-            return TimerStep::HealSearch(tick).apply(unit);
-        }
-        EE_UNITS_UCP_DO_ROTTING_TIME | EE_UNITS_UCP_DO_RESOURCES_ROTTING => {
-            let tick = S { h, class: 0, unit }.s(EE_UNITS_UC_TICK_MS) as i32;
-            let step = match what {
-                EE_UNITS_UCP_DO_ROTTING_TIME => TimerStep::Rotting(tick),
-                _ => TimerStep::ResourcesRotting(tick),
-            };
-            return step.apply(unit);
-        }
-        _ => {}
-    }
-    0
 }
 
 #[cfg(not(test))]
@@ -740,13 +700,34 @@ pub mod game {
         }
     }
 
-    /// The people's body `what` (`EE_UNITS_UCP_DO_*`) of `class` (or NULL) on `unit`: `a` an object, `b` a value;
-    /// the body's answer, or 0.
-    ///
-    /// # Safety
-    /// `class` NULL or a live `EEUnitClass`, `unit` a live `EEComplexUnit`, on the simulation thread.
-    pub fn ee_units_ucp_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64) -> i64 {
-        run(&mut GameP::default(), what, class as usize as u64, unit as usize as u64, a, b)
+    pub fn play_effect(unit: u64, technology: i32) {
+        play_unit_effect(&mut GameP::default(), 0, unit, i64::from(technology));
+    }
+
+    pub(crate) fn citizen(class: u64, unit: u64) {
+        update_citizen(&mut GameP::default(), class, unit);
+    }
+
+    pub(crate) fn hide_effects(class: u64, unit: u64) {
+        hide_conversion(&mut GameP::default(), class, unit);
+    }
+
+    pub(crate) fn heal_search(unit: u64) {
+        let tick =
+            crate::units::rec::with_read(|t| crate::world::WorldView::global(t)?.physics().map(|p| p.get().mTickTime));
+        TimerStep::HealSearch(tick.unwrap_or_default()).apply(unit);
+    }
+
+    fn tick_ms() -> i32 {
+        crate::units::rec::with_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.tick_ms() as i32))
+    }
+
+    pub(crate) fn rotting_time(unit: u64) -> i32 {
+        TimerStep::Rotting(tick_ms()).apply(unit)
+    }
+
+    pub(crate) fn resources_rotting(unit: u64) {
+        TimerStep::ResourcesRotting(tick_ms()).apply(unit);
     }
 
     /// Both temple and basic priest updates end with this action. Each target
@@ -763,8 +744,7 @@ pub mod game {
     /// The clock is sampled before the mutable borrow. No host statement can
     /// intervene between a unit's reload and target-search countdowns.
     pub(crate) fn combat_timers(unit: u64) {
-        let tick = S { h: &mut GameP::default(), class: 0, unit }.s(EE_UNITS_UC_TICK_MS) as i32;
-        TimerStep::Combat(tick).apply(unit);
+        TimerStep::Combat(tick_ms()).apply(unit);
     }
 
     /// The shield status belongs to this query. Cyber units skip the shield check.

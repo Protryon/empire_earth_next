@@ -9,7 +9,6 @@ use crate::units::ucb_release;
 use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
-use crate::units::ucp_people::*;
 
 use super::unit_queries::UnitQueries;
 use super::update::UpdateSteps;
@@ -18,8 +17,7 @@ use crate::units::cu_fwd_view::p;
 use crate::units::notes;
 use crate::units::uc_create::game::call as uc;
 
-use crate::units::ucp_people::game::ee_units_ucp_call as ucp;
-use std::ptr::null_mut;
+use crate::units::ucp_people::game as people;
 
 pub(super) struct LiveUpdate {
     pub queries: UnitQueries,
@@ -193,7 +191,7 @@ impl UpdateSteps for LiveUpdate {
 
     fn hide_conversion_effects(&mut self) {
         notes::update(46, 0, 0);
-        ucp(EE_UNITS_UCP_DO_HIDE_CONVERSION, p(self.queries.class), p(self.queries.unit), 0, 0);
+        people::hide_effects(self.queries.class, self.queries.unit);
     }
 
     fn release_conversion_effect(&mut self) {
@@ -231,7 +229,7 @@ impl UpdateSteps for LiveUpdate {
 
     fn rotting(&mut self) -> i32 {
         notes::update(34, 0, 0);
-        ucp(EE_UNITS_UCP_DO_ROTTING_TIME, null_mut(), p(self.queries.unit), 0, 0) as i32
+        people::rotting_time(self.queries.unit)
     }
 
     fn regenerate_power(&mut self) {
@@ -285,15 +283,15 @@ impl UpdateSteps for LiveUpdate {
     }
     fn heal_search_timer(&mut self) {
         notes::update(35, 0, 0);
-        ucp(EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER, null_mut(), p(self.queries.unit), 0, 0);
+        people::heal_search(self.queries.unit);
     }
     fn resources_rotting(&mut self) {
         notes::update(47, 0, 0);
-        ucp(EE_UNITS_UCP_DO_RESOURCES_ROTTING, null_mut(), p(self.queries.unit), 0, 0);
+        people::resources_rotting(self.queries.unit);
     }
     fn update_citizen(&mut self) {
         notes::update(42, 0, 0);
-        ucp(EE_UNITS_UCP_DO_UPDATE_CITIZEN, p(self.queries.class), p(self.queries.unit), 0, 0);
+        people::citizen(self.queries.class, self.queries.unit);
     }
     fn update_conversion(&mut self) {
         notes::update(43, 0, 0);

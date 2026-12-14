@@ -257,13 +257,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::ucp_people::game::ee_units_ucp_call(
-                crate::units::ucp_people::EE_UNITS_UCP_DO_HIDE_CONVERSION,
-                p(class),
-                p(unit),
-                0,
-                0,
-            );
+            crate::units::ucp_people::game::hide_effects(class, unit);
         }
     }
     pub(super) fn class_action_changed(&mut self) {
