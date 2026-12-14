@@ -187,12 +187,9 @@ fn pm<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-/// `gFreeCamera`, `gSightUpdatesEnabled`, `gMiniMap` (the game's globals)
+/// The game's free camera switch.
 pub(crate) fn free_camera() -> i64 {
     i64::from((crate::host::game().g_free_camera)())
-}
-fn sight_updates() -> i64 {
-    i64::from((crate::host::game().g_sight_updates_enabled)())
 }
 /// `EERustGoalCast(goal, kind)`: the goal when it is of the kind, else 0
 fn goal_cast(goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
@@ -1074,11 +1071,7 @@ pub(in crate::units) fn cu(
             invoke(g, rg::EE_UNITS_GOAL_CHECKSUM, (0, 0)) as i32 as i64
         }
         // the sight can move: mPlayer != NULL && mPlayer->mSaveVisMap && GetLineOfSight() > 0 && gSightUpdatesEnabled
-        EE_UNITS_CU_SIGHT_READY => {
-            use crate::units::unit_geom::{line_of_sight, with_unit};
-            let ready = with_unit(unit, |u| u.player().is_some_and(|p| p.save_vis_map()) && line_of_sight(u) > 0.0);
-            i64::from(ready == Some(true) && sight_updates() != 0)
-        }
+        EE_UNITS_CU_SIGHT_READY => crate::units::uu_cases::sight_ready(unit),
         // EEMoveSightCircle(f[0], f[1] -> f[2], f[3], GetLineOfSight(), mPlayer) (kSightCircleMove, 4)
         EE_UNITS_CU_MOVE_SIGHT_CIRCLE => {
             use crate::units::unit_geom::{line_of_sight, with_unit};
@@ -1549,7 +1542,7 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
             ee_units_dm_body(EE_UNITS_DM_DO_TILE_HIDDEN, p(a), b as i64, 0, 0);
             0
         }
-        crate::units::sight_host::EE_UNITS_SIGHT_ENABLED => sight_updates(),
+        crate::units::sight_host::EE_UNITS_SIGHT_ENABLED => i64::from(crate::units::uu_cases::sight_updates_enabled()),
         // the unit's tech tree node's kind (-1: none)
         crate::units::sight_host::EE_UNITS_SIGHT_U_NODE_KIND => node_kind(a) as i32 as i64,
         // the player a's first sighting: mSavedGroups.Reset(0x18, 1)
