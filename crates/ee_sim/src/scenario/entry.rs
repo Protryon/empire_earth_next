@@ -974,14 +974,7 @@ pub mod game {
             lists::EE_SCENARIO_LIST_AREAS => ee_scenario_en_area_copy(to, from),
             lists::EE_SCENARIO_LIST_OBJECTS => ee_scenario_en_object_copy(to, from),
             lists::EE_SCENARIO_LIST_TRIGGERS => {
-                trigger_members::ee_scenario_trigger_member(
-                    to,
-                    trigger_members::EE_SCENARIO_TRM_COPY,
-                    0,
-                    from as usize as i64,
-                    0,
-                    0,
-                );
+                crate::scenario::store::with_mut(|s| s.copy_trigger(elem_id(to), elem_id(from)));
             }
             lists::EE_SCENARIO_LIST_EFFECTS | lists::EE_SCENARIO_LIST_PENDING => {
                 crate::scenario::store::with_two_elements(elem_id(to), elem_id(from), |dst, src| {
@@ -1512,7 +1505,7 @@ pub mod game {
         let run = || {
             let mut ctx = EeScenarioHostContext { difficulty, ..Default::default() };
             let mut h = host::<G>(&mut ctx);
-            trigger_members::ee_scenario_trigger_evaluate_member(&mut h, t, time);
+            trigger_members::evaluate_trigger(&mut h, elem_id(t), time);
         };
         if !active() {
             run();
@@ -2066,11 +2059,9 @@ mod tests {
         assert_eq!(media_file("x", "<NONE>", 1, None, &mut |_| false), Err("x.wav".to_string()));
     }
 
-    /// The trigger statements' entry ranges and the end operator (once EESMObject.cpp's static_assert).
+    /// The trigger end operator (once EESMObject.cpp's static_assert).
     #[test]
     fn trigger_numbers() {
-        use crate::scenario::trigger_members::{EE_SCENARIO_TR_CONDITIONS, EE_SCENARIO_TR_EFFECTS};
-        assert_eq!(EE_SCENARIO_TR_EFFECTS - EE_SCENARIO_TR_CONDITIONS, 20);
         assert_eq!(crate::scenario::ids::EE_SCENARIO_SM_TRIGGER_OPERATOR_END, 0);
     }
 
