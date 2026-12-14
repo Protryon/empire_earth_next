@@ -5,10 +5,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::scenario::event::{
-    EE_SCENARIO_EV_IS_LATEST, EE_SCENARIO_EV_NODE_DELAY, EE_SCENARIO_EV_NODE_KIND, EE_SCENARIO_EV_NODE_UNIT_CLASS,
-    EE_SCENARIO_EV_RESEARCH_NODE, EE_SCENARIO_EV_TREE_NODE, EE_SCENARIO_EV_TREE_SET_MEDIA, EE_SCENARIO_EV_UPGRADE,
-};
 use crate::scenario::read_compose::{
     EE_SCENARIO_RX_NODE_AVAILABLE, EE_SCENARIO_RX_NODE_MAKES_UNIT, EE_SCENARIO_RX_NODE_RESEARCHED,
     EE_SCENARIO_RX_NODE_SET_RESEARCHED, EE_SCENARIO_RX_TECH_NODE,
@@ -16,47 +12,6 @@ use crate::scenario::read_compose::{
 use crate::scenario::world_compose::*;
 use crate::tech::nodes::{EeTechNodeOp, EeTechTreeOp};
 use crate::tech::tree_objects as to;
-
-/// The event host's statement `op` (EEEvent.cpp; `a` its arguments).
-pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
-    let p = a[0] as usize;
-    // a node statement's node (the event passes a live one)
-    let node = || to::from_handle(a[0]).expect("a live tech node");
-    let data_of = |n| to::with_node_data(n, |d| d.fields).expect("live node data");
-    Some(match op {
-        EE_SCENARIO_EV_TREE_NODE => to::handle(to::tree_get(to::player_tree(p), a[1] as i32)),
-        EE_SCENARIO_EV_UPGRADE => crate::units::player_upgrades::at(p as u64, a[1] as usize) as i64,
-        crate::scenario::event::EE_SCENARIO_EV_GET_UPGRADE => {
-            crate::units::player_upgrades::at(p as u64, a[1] as i32 as usize) as i64
-        }
-        EE_SCENARIO_EV_NODE_UNIT_CLASS => data_of(node()).mUnitClass as i64,
-        EE_SCENARIO_EV_NODE_KIND => data_of(node()).mKind as i64,
-        EE_SCENARIO_EV_NODE_DELAY => to::with_node_mut(node(), |n| {
-            let v = n.mResearchDelay;
-            n.mResearchDelay = v.wrapping_add(1);
-            v as i64
-        }),
-        EE_SCENARIO_EV_RESEARCH_NODE => to::walk_node(node(), EeTechNodeOp::Research, 0, false, 0) as i64,
-        EE_SCENARIO_EV_TREE_SET_MEDIA => to::with_tree_mut(to::player_tree(p), |t| {
-            t.mMediaID = a[1] as i32;
-            t.mMediaID as i64
-        }),
-        EE_SCENARIO_EV_IS_LATEST => {
-            let t = to::player_tree(p);
-            let tid = crate::ids::TechTreeId::from_raw(t as u64)?;
-            let host = crate::world::game_hooks::tech_host()?;
-            i64::from(crate::tech::nodes::ee_tech_is_latest_effect(
-                crate::tech::nodes::TechCtx(t),
-                host,
-                tid,
-                a[1] as i32,
-                a[2] as i32,
-                a[3] as i32,
-            ))
-        }
-        _ => return None,
-    })
-}
 
 /// The world statement `op` (`args` its arguments; `effect_tech` the run's effect's technology) of the read and the
 /// effect run hosts.
