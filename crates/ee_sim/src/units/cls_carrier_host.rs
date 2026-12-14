@@ -1,59 +1,13 @@
-//! The landing aircraft's flight plans' host in the game ([`CarrierHost`] over the movement bodies' host and the
-//! class bodies' C++ switch, `ee_units_cls_host`'s `EEUnitClassMoveOp`) and the entry points the `EEUnitClass`
-//! members and the airplane's action operations call (cls_carrier.rs). Absent from a test binary.
+//! Carrier operations for live aircraft.
 
 #![cfg(not(test))]
 
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 
 use crate::units::cls_carrier::{self as cr, CarrierHost};
-use crate::units::cls_host::{ClsGame, EeUnitsClsIo, EE_UNITS_CLS_COMMAND_TYPE};
-use crate::units::cls_host::{EE_UNITS_CLS_HOME_BASE, EE_UNITS_CLS_IS_SPACE_MAP, EE_UNITS_CLS_NEXT_WAYPOINT};
+use crate::units::cls_host::{self, ClsGame};
 use crate::units::uu_host::Game;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-
-/// unit `a`'s `mOrientation = (io.p[0], io.p[1], io.p[2])`
-pub const EE_UNITS_CLS_CR_SET_ORIENTATION: i32 = 74;
-/// unit `a`'s `mPhysicalModel.SetScale(io.f)`
-pub const EE_UNITS_CLS_CR_SET_SCALE: i32 = 76;
-/// class `b`'s `RouteDockWaypoint(unit a)`
-pub const EE_UNITS_CLS_CR_ROUTE_DOCK: i32 = 77;
-/// unit `a`'s player's air traffic control of its class is not NULL
-pub const EE_UNITS_CLS_CR_HAS_AIR_TRAFFIC: i32 = 78;
-/// `EEUGRust::NewLocation(&io.p, false, true, false, 0.0f, false, false)`
-pub const EE_UNITS_CLS_CR_DECK_GOAL: i32 = 79;
-/// `EELocationGoalPoint(unit a's goal)` into `io.p`
-pub const EE_UNITS_CLS_CR_LOCATION_GOAL_POINT: i32 = 80;
-/// unit `a`'s `SetHomeBase(` its air traffic control's first slot's airport `)`
-pub const EE_UNITS_CLS_CR_HOME_FIRST_SLOT: i32 = 81;
-/// class `b`'s `GetHeightAt(unit a, io.p)` into `io.f`
-pub const EE_UNITS_CLS_CR_HEIGHT_AT: i32 = 83;
-/// unit `a`'s `GetGoal()`
-pub const EE_UNITS_CLS_CR_GOAL: i32 = 220;
-/// `EEGoalHasLocation(goal b)`
-pub const EE_UNITS_CLS_CR_HAS_LOCATION: i32 = 221;
-/// unit `a`'s `ClearGoalQueue(0)`
-pub const EE_UNITS_CLS_CR_CLEAR_GOAL_QUEUE: i32 = 222;
-/// unit `a`'s `SetGoal(goal b, 0, 0)`
-pub const EE_UNITS_CLS_CR_SET_GOAL: i32 = 223;
-/// `EESetLocationGoalPoint(goal b, io.p)`
-pub const EE_UNITS_CLS_CR_SET_LOCATION_POINT: i32 = 224;
-/// `ee_units_atc_slot_count(a's air traffic control)`
-pub const EE_UNITS_CLS_CR_ATC_SLOTS: i32 = 225;
-/// unit `a`'s `Kill(true, false, false)`
-pub const EE_UNITS_CLS_CR_KILL: i32 = 226;
-
-impl ClsGame {
-    #[allow(clippy::too_many_arguments)] // the switch's operands
-    fn cr(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, p: Ge3DPoint, f: f32) -> (i64, EeUnitsClsIo) {
-        let mut io = EeUnitsClsIo { p: [p.x, p.y, p.z], f, ..Default::default() };
-        let r = self.call(op, a, b, c, d, &mut io);
-        (r, io)
-    }
-    fn cr0(&mut self, op: i32, a: u64, b: u64) -> (i64, EeUnitsClsIo) {
-        self.cr(op, a, b, 0, 0, Ge3DPoint::default(), 0.0)
-    }
-}
 
 fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
     crate::units::rec::with_unit(unit, f)
@@ -70,16 +24,12 @@ fn carrier_location(unit: u64, scaled: bool) -> GeTransformation {
     m
 }
 
-fn point(p: [f32; 3]) -> Ge3DPoint {
-    Ge3DPoint { x: p[0], y: p[1], z: p[2] }
-}
-
 impl CarrierHost for ClsGame {
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields {
         crate::units::host_fwd::unit_stats_fields(unit)
     }
     fn home_base(&mut self, unit: u64) -> u64 {
-        self.cr0(EE_UNITS_CLS_HOME_BASE, unit, 0).0 as u64
+        crate::units::cls_air::FlightHost::home_base(self, unit)
     }
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint> {
         // the carrier's tags at the plane's frame, the location scaled by the carrier's stats
@@ -99,10 +49,10 @@ impl CarrierHost for ClsGame {
         Some(location.apply_point(offset))
     }
     fn set_orientation(&mut self, unit: u64, o: GeOrientation) {
-        self.cr(EE_UNITS_CLS_CR_SET_ORIENTATION, unit, 0, 0, 0, Ge3DPoint { x: o.yaw, y: o.pitch, z: o.roll }, 0.0);
+        crate::units::cls_move::MoveHost::edit_cx(self, unit, &mut |cx| cx.mOrientation = o);
     }
     fn command_type(&mut self, unit: u64) -> i32 {
-        self.cr0(EE_UNITS_CLS_COMMAND_TYPE, unit, 0).0 as i32
+        crate::units::cls_air::ConditionHost::command_type(self, unit)
     }
     fn set_position(&mut self, unit: u64, p: Ge3DPoint) {
         // the location with the position p, then `SetTransformation(it, true)` (u12a_small.rs)
@@ -113,10 +63,11 @@ impl CarrierHost for ClsGame {
         crate::units::u12a_small::game::set_transformation_of(unit, &scratch.m, true);
     }
     fn set_scale(&mut self, unit: u64, s: f32) {
-        self.cr(EE_UNITS_CLS_CR_SET_SCALE, unit, 0, 0, 0, Ge3DPoint::default(), s);
+        use crate::units::uc_body::{UcHost, UnitEdit};
+        crate::units::uc_body::game::Game::default().edit_unit(unit, UnitEdit::ModelScale(s));
     }
     fn route_dock_waypoint(&mut self, class: u64, unit: u64) {
-        self.cr0(EE_UNITS_CLS_CR_ROUTE_DOCK, unit, class);
+        crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(class, unit);
     }
     fn fly_to_goal(&mut self, class: u64, p: Ge3DPoint, unit: u64) {
         #[cfg(not(test))]
@@ -130,48 +81,42 @@ impl CarrierHost for ClsGame {
         let _ = (class, unit, p);
     }
     fn has_air_traffic(&mut self, unit: u64) -> bool {
-        self.cr0(EE_UNITS_CLS_CR_HAS_AIR_TRAFFIC, unit, 0).0 != 0
+        cls_host::air_control(unit).is_some()
     }
     fn deck_goal(&mut self, unit: u64, deck: Ge3DPoint) {
-        // the location goal (or heal goal) moved to the deck, else a new move goal there
-        let mut location = 0;
-        if self.cr0(crate::units::cls_move_host::EE_UNITS_CLS_MV_GOAL, unit, 0).0 != 0 {
-            let goal = self.cr0(EE_UNITS_CLS_CR_GOAL, unit, 0).0 as u64;
-            if self.cr0(EE_UNITS_CLS_CR_HAS_LOCATION, unit, goal).0 != 0 {
-                location = self.cr0(EE_UNITS_CLS_CR_GOAL, unit, 0).0 as u64;
-            }
-        }
-        if location == 0 {
-            let goal = self.cr(EE_UNITS_CLS_CR_DECK_GOAL, unit, 0, 0, 0, deck, 0.0).0 as u64;
-            self.cr0(EE_UNITS_CLS_CR_CLEAR_GOAL_QUEUE, unit, 0);
-            self.cr0(EE_UNITS_CLS_CR_SET_GOAL, unit, goal);
+        let goal = cls_host::current_goal(unit);
+        if cls_host::has_location(goal) {
+            crate::units::goal_calls::ee_units_goal_set_location_point_any(goal, deck.x, deck.y, deck.z);
         } else {
-            self.cr(EE_UNITS_CLS_CR_SET_LOCATION_POINT, unit, location, 0, 0, deck, 0.0);
+            cls_host::set_flight_goal(unit, deck, false);
         }
     }
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint {
-        point(self.cr0(EE_UNITS_CLS_CR_LOCATION_GOAL_POINT, unit, 0).1.p)
+        crate::units::goal_calls::ee_units_goal_location_point_any(cls_host::current_goal(unit))
     }
     fn home_first_slot(&mut self, unit: u64) -> u64 {
-        if self.cr0(EE_UNITS_CLS_CR_ATC_SLOTS, unit, 0).0 as u32 > 0 {
-            self.cr0(EE_UNITS_CLS_CR_HOME_FIRST_SLOT, unit, 0);
+        let airport = cls_host::air_control(unit).and_then(|id| {
+            crate::units::atc::AtcRef::new(id).with(|a| (a.slot_count() as u32 > 0).then(|| a.slot_airport(0)))
+        });
+        let mut host = crate::units::cu_body::game::Game::default();
+        if let Some(airport) = airport {
+            crate::units::cu_world::set_home_base(&mut host, unit, airport as usize as u64);
         } else {
-            self.cr0(EE_UNITS_CLS_CR_KILL, unit, 0);
+            crate::units::cu_body::kill(&mut host, unit, true, false, false);
         }
         self.home_base(unit)
     }
     fn next_waypoint_at(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        let (r, io) = self.cr0(EE_UNITS_CLS_NEXT_WAYPOINT, unit, 0);
-        (r == 0).then_some(point(io.p))
+        crate::units::cls_air::ConditionHost::next_flight_point(self, unit)
     }
     fn random(&mut self) -> f32 {
         crate::units::uc_view::physics_generate()
     }
     fn height_at(&mut self, class: u64, unit: u64, p: Ge3DPoint) -> f32 {
-        self.cr(EE_UNITS_CLS_CR_HEIGHT_AT, unit, class, 0, 0, p, 0.0).1.f
+        crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, p.x, p.y, p.z)
     }
     fn is_space_map(&mut self) -> bool {
-        self.cr0(EE_UNITS_CLS_IS_SPACE_MAP, 0, 0).0 != 0
+        crate::units::host_fwd::is_space_map() != 0
     }
     fn can_get_to(&mut self, unit: u64, x: i32, y: i32) -> bool {
         crate::units::uu_host::can_get_to(unit, x, y)

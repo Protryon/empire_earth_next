@@ -16,6 +16,7 @@
 
 use crate::units::goal_obj::{with_goals, with_goals_mut};
 use crate::units::physics::lrintf;
+use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held, TRIGGER_UNIT_FACING_NOT_REQUIRED};
 use crate::world::goal::GoalKind;
 
@@ -964,47 +965,54 @@ pub fn repair(goal: u64, kind: u8, host: &mut dyn LoadHost) -> i32 {
     0
 }
 
-/// The goal's body `op` (rust_goal.rs `EE_UNITS_GOAL_*`).
-pub fn body(op: i32, kind: u8, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn LoadHost) -> i64 {
-    use crate::units::rust_goal::*;
+/// The goal's body `op` (rust_goal.rs `GoalAction`).
+pub fn body(
+    op: GoalAction,
+    kind: u8,
+    goal: u64,
+    a: u64,
+    b: u64,
+    io: &mut EeUnitsGoalIo,
+    host: &mut dyn LoadHost,
+) -> i64 {
     match op {
-        EE_UNITS_GOAL_NEW_LOAD => {
+        GoalAction::NewLoad => {
             create(goal, kind, a, &io.list, host);
         }
-        EE_UNITS_GOAL_LOAD_NEW_EMPTY => put(goal, Load::empty(kind)),
-        EE_UNITS_GOAL_DESTROY => destroy(goal, host),
-        EE_UNITS_GOAL_CLONE => return clone(goal, b != 0, host) as i64,
-        EE_UNITS_GOAL_CHECKSUM => return checksum(goal, host),
-        EE_UNITS_GOAL_DUMP => dump(goal, host),
-        EE_UNITS_GOAL_DEBUG_LINE => debug_line(goal, host),
-        EE_UNITS_GOAL_DEBUG_TEXT => debug_text(goal, host),
-        EE_UNITS_GOAL_LOCATION => {
+        GoalAction::LoadNewEmpty => put(goal, Load::empty(kind)),
+        GoalAction::Destroy => destroy(goal, host),
+        GoalAction::Clone => return clone(goal, b != 0, host) as i64,
+        GoalAction::Checksum => return checksum(goal, host),
+        GoalAction::Dump => dump(goal, host),
+        GoalAction::DebugLine => debug_line(goal, host),
+        GoalAction::DebugText => debug_text(goal, host),
+        GoalAction::Location => {
             let d = get_or(goal, kind).destination;
             io.f[..3].copy_from_slice(&d);
         }
-        EE_UNITS_GOAL_DESTINATION => {
+        GoalAction::Destination => {
             let mut out = [io.f[0], io.f[1], io.f[2]];
             destination(goal, a, &mut out, host);
             io.f[..3].copy_from_slice(&out);
         }
-        EE_UNITS_GOAL_START_ACTION => return ACTION_PREPARE_TO_MOVE,
-        EE_UNITS_GOAL_MAX_PATH_ATTEMPTS => return 6,
-        EE_UNITS_GOAL_SUITS => return 1,
-        EE_UNITS_GOAL_STEP => step(goal, a, host),
-        EE_UNITS_GOAL_START => start(goal, a, host),
-        EE_UNITS_GOAL_SAVE => return i64::from(save(goal, host)),
-        EE_UNITS_GOAL_LOAD => return i64::from(load(goal, kind, a as u32, b as u32, host)),
-        EE_UNITS_GOAL_REPAIR => return i64::from(repair(goal, kind, host)),
-        EE_UNITS_GOAL_EVALUATE => return i64::from(evaluate(goal, a, b as i64, host)),
-        EE_UNITS_GOAL_REPLACE_UNIT => replace_unit(goal, a, b, io.i[0] as u64, host),
-        EE_UNITS_GOAL_ADD_CREATED_UNIT | EE_UNITS_GOAL_LOAD_ADD_UNIT => add_unit(goal, kind, a, host),
-        EE_UNITS_GOAL_ABANDON => abandon(goal, a, host),
-        EE_UNITS_GOAL_LOAD_HAS_UNIT => return i64::from(has_unit(goal, a)),
-        EE_UNITS_GOAL_LOAD_UNIT_COUNT => return get(goal).map_or(0, |l| l.units.len() as i64),
-        EE_UNITS_GOAL_LOAD_UNIT_AT => {
+        GoalAction::StartAction => return ACTION_PREPARE_TO_MOVE,
+        GoalAction::MaxPathAttempts => return 6,
+        GoalAction::Suits => return 1,
+        GoalAction::Step => step(goal, a, host),
+        GoalAction::Start => start(goal, a, host),
+        GoalAction::Save => return i64::from(save(goal, host)),
+        GoalAction::Load => return i64::from(load(goal, kind, a as u32, b as u32, host)),
+        GoalAction::Repair => return i64::from(repair(goal, kind, host)),
+        GoalAction::Evaluate => return i64::from(evaluate(goal, a, b as i64, host)),
+        GoalAction::ReplaceUnit => replace_unit(goal, a, b, io.i[0] as u64, host),
+        GoalAction::AddCreatedUnit | GoalAction::LoadAddUnit => add_unit(goal, kind, a, host),
+        GoalAction::Abandon => abandon(goal, a, host),
+        GoalAction::LoadHasUnit => return i64::from(has_unit(goal, a)),
+        GoalAction::LoadUnitCount => return get(goal).map_or(0, |l| l.units.len() as i64),
+        GoalAction::LoadUnitAt => {
             return get(goal).and_then(|l| l.units.get(a as usize).copied()).unwrap_or(0) as i64;
         }
-        EE_UNITS_GOAL_LOAD_FIELDS => {
+        GoalAction::LoadFields => {
             let l = get_or(goal, kind);
             io.i[..6].copy_from_slice(&[
                 i64::from(l.container_tile.0),
@@ -1333,14 +1341,14 @@ mod tests {
         create(g, GOAL_LOAD_GARRISON, C, &[U1, U1, U2], &mut w);
         assert_eq!(get(g).unwrap().units, [U1, U2]);
         let mut io = EeUnitsGoalIo::default();
-        body(EE_UNITS_GOAL_LOAD_ADD_UNIT, GOAL_LOAD_GARRISON, g, U3, 0, &mut io, &mut w);
-        assert_eq!(body(EE_UNITS_GOAL_LOAD_UNIT_COUNT, GOAL_LOAD_GARRISON, g, 0, 0, &mut io, &mut w), 3);
-        assert_eq!(body(EE_UNITS_GOAL_LOAD_UNIT_AT, GOAL_LOAD_GARRISON, g, 2, 0, &mut io, &mut w), U3 as i64);
-        assert_eq!(body(EE_UNITS_GOAL_LOAD_HAS_UNIT, GOAL_LOAD_GARRISON, g, U2, 0, &mut io, &mut w), 1);
+        body(GoalAction::LoadAddUnit, GOAL_LOAD_GARRISON, g, U3, 0, &mut io, &mut w);
+        assert_eq!(body(GoalAction::LoadUnitCount, GOAL_LOAD_GARRISON, g, 0, 0, &mut io, &mut w), 3);
+        assert_eq!(body(GoalAction::LoadUnitAt, GOAL_LOAD_GARRISON, g, 2, 0, &mut io, &mut w), U3 as i64);
+        assert_eq!(body(GoalAction::LoadHasUnit, GOAL_LOAD_GARRISON, g, U2, 0, &mut io, &mut w), 1);
         // the base goal's answers the classes keep: Suits true (a replaced building's goal follows it), 6 attempts
-        assert_eq!(body(EE_UNITS_GOAL_SUITS, GOAL_LOAD_GARRISON, g, U2, 0, &mut io, &mut w), 1);
-        assert_eq!(body(EE_UNITS_GOAL_MAX_PATH_ATTEMPTS, GOAL_LOAD_TRANSPORT, g, 0, 0, &mut io, &mut w), 6);
-        assert_eq!(body(EE_UNITS_GOAL_LOAD_FIELDS, GOAL_LOAD_GARRISON, g, 0, 0, &mut io, &mut w), C as i64);
+        assert_eq!(body(GoalAction::Suits, GOAL_LOAD_GARRISON, g, U2, 0, &mut io, &mut w), 1);
+        assert_eq!(body(GoalAction::MaxPathAttempts, GOAL_LOAD_TRANSPORT, g, 0, 0, &mut io, &mut w), 6);
+        assert_eq!(body(GoalAction::LoadFields, GOAL_LOAD_GARRISON, g, 0, 0, &mut io, &mut w), C as i64);
         assert_eq!(io.i[..6], [12, 10, 12, 10, 1, 3]);
         assert_eq!(load_unit_tile(g), [12, 10]);
         assert!(is_valid(g));

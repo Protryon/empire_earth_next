@@ -13,6 +13,7 @@
 //! Reentrancy: no lock is held across a host call; `Start` and `FaceYaw` read the record before their host calls
 //! and write nothing.
 
+use crate::units::rust_goal::GoalAction;
 use std::f32::consts::{PI, TAU};
 
 use ee_base::math::transform::RotationOrder;
@@ -232,14 +233,13 @@ pub(super) enum LocationRead {
 }
 
 impl LocationRead {
-    pub(super) fn for_action(action: i32) -> Option<Self> {
-        use crate::units::rust_goal::*;
+    pub(super) fn for_action(action: GoalAction) -> Option<Self> {
         Some(match action {
-            EE_UNITS_GOAL_LOCATION => Self::Location,
-            EE_UNITS_GOAL_DESTINATION => Self::Destination,
-            EE_UNITS_GOAL_START => Self::Start,
-            EE_UNITS_GOAL_EVALUATE => Self::Evaluate,
-            EE_UNITS_GOAL_FACE_YAW => Self::FaceYaw,
+            GoalAction::Location => Self::Location,
+            GoalAction::Destination => Self::Destination,
+            GoalAction::Start => Self::Start,
+            GoalAction::Evaluate => Self::Evaluate,
+            GoalAction::FaceYaw => Self::FaceYaw,
             _ => return None,
         })
     }
@@ -359,13 +359,12 @@ pub fn load(goal: u64, major: u32, minor: u32, host: &mut dyn LocationHost) -> i
 }
 
 /// The location goal's bodies (`ee_units_rust_goal`'s dispatch for `kGoalLocation`).
-pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn LocationHost) -> i64 {
-    use crate::units::rust_goal::*;
+pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn LocationHost) -> i64 {
     if let Some(read) = LocationRead::for_action(op) {
         return read.run(get(goal), (a, b), io, host);
     }
     match op {
-        EE_UNITS_GOAL_NEW_LOCATION => create(
+        GoalAction::NewLocation => create(
             goal,
             EeUnitsLocationGoal {
                 location: [io.f[0], io.f[1], io.f[2]],
@@ -377,15 +376,15 @@ pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &m
                 group_path_state: io.i[3] as u8,
             },
         ),
-        EE_UNITS_GOAL_DESTROY => remove(goal),
-        EE_UNITS_GOAL_CLONE => return clone_goal(goal, b != 0, host) as i64,
-        EE_UNITS_GOAL_CHECKSUM => return checksum(goal),
-        EE_UNITS_GOAL_DUMP => dump(goal, host),
-        EE_UNITS_GOAL_DEBUG_LINE => debug_line(goal, host),
-        EE_UNITS_GOAL_DEBUG_TEXT => debug_text(goal, host),
-        EE_UNITS_GOAL_START_ACTION => return ACTION_PREPARE_TO_MOVE,
-        EE_UNITS_GOAL_SAVE => return i64::from(save(goal, host)),
-        EE_UNITS_GOAL_LOAD => return i64::from(load(goal, a as u32, b as u32, host)),
+        GoalAction::Destroy => remove(goal),
+        GoalAction::Clone => return clone_goal(goal, b != 0, host) as i64,
+        GoalAction::Checksum => return checksum(goal),
+        GoalAction::Dump => dump(goal, host),
+        GoalAction::DebugLine => debug_line(goal, host),
+        GoalAction::DebugText => debug_text(goal, host),
+        GoalAction::StartAction => return ACTION_PREPARE_TO_MOVE,
+        GoalAction::Save => return i64::from(save(goal, host)),
+        GoalAction::Load => return i64::from(load(goal, a as u32, b as u32, host)),
         // the base goal's: RepairPointers 0 (no pointers), Step, SetOwner, Abandon, AddCreatedUnit, Work,
         // PathTaken, ReplaceUnit do nothing (Suits and the path attempts are the dispatch's defaults)
         _ => {}

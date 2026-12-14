@@ -14,7 +14,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::goal_obj;
-use crate::units::rust_goal::{EE_UNITS_GOAL_SET_OWNER, EE_UNITS_GOAL_START, EE_UNITS_GOAL_SUITS};
+use crate::units::rust_goal::GoalAction;
 
 /// One goal queue: its unit (`mUnit`'s address), its goals' objects in queue order (0: a null entry) and its timer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -50,7 +50,7 @@ impl GoalWorld for Goals {
         goal_obj::clone_goal(goal)
     }
     fn set_owner(&mut self, goal: u64, unit: u64) {
-        goal_obj::invoke(goal, EE_UNITS_GOAL_SET_OWNER, (unit, 0));
+        goal_obj::invoke(goal, GoalAction::SetOwner, (unit, 0));
     }
     fn delete(&mut self, goal: u64) {
         goal_obj::delete_goal(goal);
@@ -418,7 +418,7 @@ struct FileRecords {
 }
 
 impl FileRecords {
-    fn body(&mut self, op: i32, goal: u64) -> i32 {
+    fn body(&mut self, op: GoalAction, goal: u64) -> i32 {
         let context = crate::units::rust_goal::EeUnitsGoalContext { file: self.file, ..Default::default() };
         goal_obj::call_in(op, goal, self.major as u64, self.minor as u64, context) as i32
     }
@@ -429,10 +429,10 @@ impl GoalRecords for FileRecords {
         crate::units::goal_calls::ee_units_goal_create(kind)
     }
     fn load(&mut self, goal: u64) -> i32 {
-        self.body(crate::units::rust_goal::EE_UNITS_GOAL_LOAD, goal)
+        self.body(GoalAction::Load, goal)
     }
     fn save(&mut self, goal: u64) -> i32 {
-        self.body(crate::units::rust_goal::EE_UNITS_GOAL_SAVE, goal)
+        self.body(GoalAction::Save, goal)
     }
     fn delete(&mut self, goal: u64) {
         goal_obj::delete_goal(goal);
@@ -616,7 +616,7 @@ pub fn drop_unsuited_goals(unit: u64, index: usize, w: &mut dyn GoalWorld) {
     }
     let mut popped = false;
     while let Some(front) = with_queue(unit, index, |q| q.goals.first().copied()).flatten() {
-        if goal_obj::invoke(front, crate::units::rust_goal::EE_UNITS_GOAL_SUITS, (unit, 0)) != 0 {
+        if goal_obj::invoke(front, GoalAction::Suits, (unit, 0)) != 0 {
             break;
         }
         pop_delete_unit_queue(unit, index, true, w);
@@ -650,7 +650,7 @@ pub fn ee_units_unit_queue_goal(unit: u64, goal: u64, index: u32) {
     }) else {
         return;
     };
-    goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_SET_OWNER, (owner, 0));
+    goal_obj::invoke(goal, GoalAction::SetOwner, (owner, 0));
     refresh_both(unit);
 }
 
@@ -681,9 +681,9 @@ pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
             }
             let auto = is_auto_waypoint(next);
             if start_all || !auto {
-                let suits = goal_obj::invoke(next, EE_UNITS_GOAL_SUITS, (unit, 0));
+                let suits = goal_obj::invoke(next, GoalAction::Suits, (unit, 0));
                 if suits != 0 {
-                    goal_obj::invoke(next, EE_UNITS_GOAL_START, (unit, 0));
+                    goal_obj::invoke(next, GoalAction::Start, (unit, 0));
                 }
             }
             if !auto {

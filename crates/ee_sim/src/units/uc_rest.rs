@@ -35,8 +35,6 @@ pub const EE_UNITS_UC_R_PRIEST_DESTINATION: i32 = 3106;
 pub const EE_UNITS_UC_R_LANDING_POINT: i32 = 3108;
 /// `f[0] = class->GetHeightAt(unit, f[0..3])`
 pub const EE_UNITS_UC_R_HEIGHT_AT: i32 = 3109;
-/// `unit->SetTransformation(the transformation at a, true)`
-pub const EE_UNITS_UC_R_SET_TRANSFORMATION: i32 = 3110;
 /// unit `a`'s `mUnitClass->mCategory`
 pub const EE_UNITS_UC_R_CATEGORY_OF: i32 = 3113;
 /// `EEGetRules().mCombat.IsElevationLauncher(b)`
@@ -55,10 +53,6 @@ pub const EE_UNITS_UC_R_WORLD_FLOAT: i32 = 3119;
 pub const EE_UNITS_UC_R_HIGH_GROUND_BONUS: i32 = 3120;
 /// `f[0] = EECombatElevation(the borrowed record)` (its CBEL record)
 pub const EE_UNITS_UC_R_ELEVATION: i32 = 3121;
-/// unit `a`'s `mTileX`
-pub const EE_UNITS_UC_R_TILE_X_OF: i32 = 3122;
-/// unit `a`'s `mTileY`
-pub const EE_UNITS_UC_R_TILE_Y_OF: i32 = 3123;
 /// `f[0] = ` unit `a`'s `mTile->mHeight`
 pub const EE_UNITS_UC_R_TILE_HEIGHT_OF: i32 = 3124;
 /// `f[0] = ` sound `a`'s `mVolume`
@@ -129,8 +123,6 @@ pub const EE_UNITS_UC_R_CAN_REACH: i32 = 3155;
 pub const EE_UNITS_UC_R_CONTINENT_OF: i32 = 3156;
 /// `gContinentManager.GetContinentAt(b, c)` (units round 21: the tile's x, y, no longer an index into a C++ list)
 pub const EE_UNITS_UC_R_CONTINENT_AT_TILE: i32 = 3160;
-/// `gWorld.mMap->GetTileAtLocation(EETileCoordinate(b, c))`
-pub const EE_UNITS_UC_R_MAP_TILE_AT_TILE: i32 = 3161;
 /// continent `a`'s `GetCategory() == kContinentCategoryLand`
 pub const EE_UNITS_UC_R_CONTINENT_IS_LAND: i32 = 3162;
 /// tile `a`'s `mTerrainType`
@@ -144,11 +136,11 @@ pub const EE_UNITS_UC_R_VEC_TILES_SIZE: i32 = 3166;
 /// tile vector `a`'s `clear()`
 pub const EE_UNITS_UC_R_VEC_TILES_CLEAR: i32 = 3167;
 
-const GOAL_ATTACK_UNIT: i64 = 2;
-const GOAL_GATHER: i64 = 6;
-const GOAL_EXPLORE: i64 = 10;
-const GOAL_CAST_CALAMITY: i64 = 11;
-const GOAL_HEAL_UNIT: i64 = 15;
+const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
+const GOAL_GATHER: u8 = crate::unit_ids::EEUnitGoalKind::kGoalGather as u8;
+const GOAL_EXPLORE: u8 = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
+const GOAL_CAST_CALAMITY: u8 = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
+const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
 const TERRAIN_DEEP_WATER: i64 = 1;
 const TERRAIN_CLIFF: i64 = 9;
 const TERRAIN_SPACE: i64 = 12;
@@ -182,7 +174,7 @@ pub trait UcRestRust {
 
 fn location<H: UcHost + ?Sized>(s: &mut S<'_, H>, unit: u64) -> GeTransformation {
     let mut t = GeTransformation::IDENTITY;
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+    s.h.read_transform(unit, &mut t.m);
     t
 }
 
@@ -195,9 +187,9 @@ fn position_of(t: &GeTransformation) -> [f32; 3] {
 pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h: &mut *h, class, unit };
     let position = position_of(&location(&mut s, unit));
-    let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
+    let goal = s.h.current_goal(s.unit);
     let mut target = [0.0f32; 3];
-    let kind = s.a(EE_UNITS_UC_GOAL_KIND, goal);
+    let kind = s.h.goal_type(goal);
     if kind == GOAL_ATTACK_UNIT {
         let mut enemy = [0.0f32; 3];
         s.point(EE_UNITS_UC_R_FIND_DROP_LOCATION, 0, 0, 0, &mut enemy);
@@ -206,12 +198,12 @@ pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class:
         s.point(EE_UNITS_UC_R_GOAL_DESTINATION, goal, 0, 0, &mut target);
         s.point(EE_UNITS_UC_R_PRIEST_DESTINATION, 0, 0, 0, &mut target);
     } else if kind == GOAL_HEAL_UNIT {
-        s.point(EE_UNITS_UC_GOAL_LOCATION, goal, 0, 0, &mut target);
+        s.h.read_goal_location(goal, &mut target);
     } else {
         s.point(EE_UNITS_UC_R_GOAL_DESTINATION, goal, 0, 0, &mut target);
     }
     let mut s = S { h: &mut *h, class, unit };
-    if s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_EXPLORE {
+    if s.h.goal_type(goal) == GOAL_EXPLORE {
         target[2] = s.h.class_profile(s.class).cruise;
     }
     s.point(EE_UNITS_UC_R_LANDING_POINT, 0, 0, 0, &mut target);
@@ -227,7 +219,7 @@ pub fn helicopter_priest_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit
     s.f(EE_UNITS_UC_R_HEIGHT_AT, 0, 0, 0, &mut f);
     let z = f[0];
     t.m[2][3] = z;
-    s.a(EE_UNITS_UC_R_SET_TRANSFORMATION, addr(&mut t.m));
+    s.h.apply_transform(unit, &t.m);
     s.h.edit_unit(s.unit, UnitEdit::Height(z));
 }
 
@@ -240,9 +232,9 @@ pub fn find_next_resource<H: UcHost + ?Sized>(
     mut search: impl FnMut(u64, i32) -> u64,
 ) -> u64 {
     let mut s = S { h, class, unit };
-    let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
+    let goal = s.h.current_goal(s.unit);
     let range = lrintf(s.float(EE_UNITS_UC_R_LINE_OF_SIGHT, 0, 0) * 5.0);
-    if goal != 0 && s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_GATHER {
+    if goal != 0 && s.h.goal_type(goal) == GOAL_GATHER {
         let storage = s.a(EE_UNITS_UC_R_GATHER_RESOURCE, goal) as u64;
         if storage != 0 && s.a(EE_UNITS_UC_R_CAN_GET_TO_UNIT, storage) != 0 {
             let found = search(storage, range);
@@ -311,15 +303,12 @@ impl SoundOuts<'_> {
 /// corner and height for a simple unit), with the class's distance factor 4.
 pub fn base_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
     let mut s = S { h, class, unit: 0 };
-    let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
+    let owner = s.h.complex_handle(unit);
     let point = if owner != 0 {
         position_of(&location(&mut s, owner))
     } else {
-        [
-            s.a(EE_UNITS_UC_R_TILE_X_OF, unit) as i32 as f32,
-            s.a(EE_UNITS_UC_R_TILE_Y_OF, unit) as i32 as f32,
-            s.float(EE_UNITS_UC_R_TILE_HEIGHT_OF, unit, 0),
-        ]
+        let [x, y] = s.h.tile_coords(unit);
+        [x as f32, y as f32, s.float(EE_UNITS_UC_R_TILE_HEIGHT_OF, unit, 0)]
     };
     let volume = if sound != 0 { s.float(EE_UNITS_UC_R_SOUND_VOLUME, sound, 0) } else { 1.0 };
     let mut f = [point[0], point[1], point[2], volume];
@@ -338,7 +327,7 @@ fn doppler<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, out
 pub fn land_priest_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
     base_sound(h, class, unit, sound, outs);
     let mut s = S { h, class, unit: 0 };
-    let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
+    let owner = s.h.complex_handle(unit);
     if owner != 0 && s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
         *outs.volume = 0.0;
     }
@@ -359,7 +348,7 @@ pub fn helicopter_priest_sound<H: UcHost + ?Sized>(
     moving_sound(h, class, unit, sound, outs);
     let mut s = S { h, class, unit: 0 };
     if s.a(EE_UNITS_UC_R_HAS_TILE_NODE, unit) != 0 {
-        let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
+        let owner = s.h.complex_handle(unit);
         if s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
             *outs.volume = 0.0;
         }
@@ -379,13 +368,6 @@ pub fn base_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool
     let tile = s.a(EE_UNITS_UC_R_RTS_TILE_OF, unit) as u64;
     if tile != 0 {
         s.ab(if add { EE_UNITS_UC_R_RTS_TILE_ADD } else { EE_UNITS_UC_R_RTS_TILE_REMOVE }, tile, unit as i64);
-    }
-}
-
-/// Register the pending class and publish its type in one world borrow.
-pub fn register_class(class: u64) {
-    if class != 0 {
-        crate::world::game_hooks::with_world_mut(|world| world.unit_classes_mut().register_pending(class));
     }
 }
 
@@ -549,7 +531,7 @@ pub fn container_continent<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u6
     while i >= 0 && !found {
         let [x, y] = tiles[i as usize];
         continent = s.abc(EE_UNITS_UC_R_CONTINENT_AT_TILE, 0, i64::from(x), i64::from(y)) as u64;
-        let tile = s.abc(EE_UNITS_UC_R_MAP_TILE_AT_TILE, 0, i64::from(x), i64::from(y)) as u64;
+        let tile = s.h.tile_at([x, y]);
         found = continent != 0
             && tile != 0
             && s.a(EE_UNITS_UC_R_CONTINENT_IS_LAND, continent) != 0
@@ -572,7 +554,7 @@ pub fn distance_3d<H: UcHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3]) ->
 /// `EEIsTileFree(unit, x, y)`: a map tile that is no cliff, deep water or space, and not on the map's edge.
 pub fn tile_free<H: UcHost + ?Sized>(h: &mut H, x: u32, y: u32) -> bool {
     let mut s = S { h, class: 0, unit: 0 };
-    let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x), i64::from(y)) as u64;
+    let tile = s.h.tile_at([x as i32, y as i32]);
     tile != 0
         && {
             let terrain = s.a(EE_UNITS_UC_R_TERRAIN_OF, tile);
@@ -585,15 +567,16 @@ pub fn tile_free<H: UcHost + ?Sized>(h: &mut H, x: u32, y: u32) -> bool {
 /// the target's point (its tile's centre for a simple unit).
 pub fn faces_target<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64, tolerance: bool) -> bool {
     let mut s = S { h, class, unit };
-    let owner = s.a(EE_UNITS_UC_COMPLEX_OF, target) as u64;
+    let owner = s.h.complex_handle(target);
     let mut f = [0.0f32; 4];
     if owner != 0 {
         let p = position_of(&location(&mut s, owner));
         f[0] = p[0];
         f[1] = p[1];
     } else {
-        f[0] = s.a(EE_UNITS_UC_R_TILE_X_OF, target) as i32 as f32 + 0.5;
-        f[1] = s.a(EE_UNITS_UC_R_TILE_Y_OF, target) as i32 as f32 + 0.5;
+        let [x, y] = s.h.tile_coords(target);
+        f[0] = x as f32 + 0.5;
+        f[1] = y as f32 + 0.5;
     }
     s.f(EE_UNITS_UC_R_FACES_POINT, 0, i64::from(tolerance), 0, &mut f) != 0
 }
@@ -612,8 +595,7 @@ pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
     if !append && s.a(EE_UNITS_UC_R_VEC_TILES_SIZE, tiles) > 0 {
         s.a(EE_UNITS_UC_R_VEC_TILES_CLEAR, tiles);
     }
-    let x = s.a(EE_UNITS_UC_R_TILE_X_OF, unit) as i32;
-    let y = s.a(EE_UNITS_UC_R_TILE_Y_OF, unit) as i32;
+    let [x, y] = s.h.tile_coords(unit);
     let size = s.h.class_profile(s.class).tile_size;
     let size2 = s.h.class_profile(s.class).tile_size;
     h.block_ring(corners, [x, y, size, size2], tiles, append);

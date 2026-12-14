@@ -8,8 +8,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::rust_goal::GoalAction;
 use std::cell::RefCell;
-use std::ffi::c_void;
 
 use crate::combat::cg_query::QueryContext;
 use crate::combat::cg_world::*;
@@ -17,10 +17,6 @@ use crate::combat::reads::*;
 use crate::combat::world::*;
 use crate::combat::world_views::{read_unit, read_world};
 use crate::world::view::{ClassView, TileView, UnitView};
-
-fn p(h: u64) -> *mut c_void {
-    core::ptr::with_exposed_provenance_mut(h as usize)
-}
 
 /// `object` read through the world views (a live unit the query was handed).
 fn unit<R>(object: u64, f: impl FnOnce(&crate::World, &UnitView<'_>) -> Option<R>) -> Option<R> {
@@ -138,17 +134,7 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
             0
         }
         EE_COMBAT_W_AG_NEW_ATTACK => {
-            use crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK;
-            let goal = crate::units::goal_calls::ee_units_goal_new_call(
-                2,
-                false,
-                EE_COMBAT_GOAL_NEW_ATTACK,
-                object,
-                other,
-                0,
-                0,
-                0,
-            );
+            let goal = crate::units::goal_calls::attack(false, object, other, false);
             ctx.borrow_mut().attacked_goal = goal;
             0
         }
@@ -229,10 +215,9 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
         EE_COMBAT_W_FOOTPRINT_X => ctx.borrow().footprint[a[0] as usize][0] as i32 as i64 as u64,
         EE_COMBAT_W_FOOTPRINT_Y => ctx.borrow().footprint[a[0] as usize][1] as i32 as i64 as u64,
         EE_COMBAT_W_GOAL_LOCATION_AT => {
-            use crate::units::rust_goal::EE_UNITS_GOAL_LOCATION;
             let goal = unit(object, |_, u| Some(u.active_goal_handle())).unwrap_or(0);
             let mut p = [0.0f32; 3];
-            crate::units::goal_calls::ee_units_goal_point(EE_UNITS_GOAL_LOCATION, goal, 0, &mut p, true);
+            crate::units::goal_calls::ee_units_goal_point(GoalAction::Location, goal, 0, &mut p, true);
             a[0] = i64::from(p[0].to_bits());
             a[1] = i64::from(p[1].to_bits());
             a[2] = i64::from(p[2].to_bits());
@@ -296,7 +281,7 @@ fn weapon_of(k: &ClassView<'_>) -> i32 {
 
 /// `mHelpGoal->GetStartAction()`
 fn start_action(help_goal: u64) -> i32 {
-    let what = crate::units::rust_goal::EE_UNITS_GOAL_START_ACTION;
+    let what = GoalAction::StartAction;
     crate::units::goal_obj::invoke(help_goal, what, (0, 0)) as i32
 }
 

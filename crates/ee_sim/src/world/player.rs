@@ -49,8 +49,8 @@ pub struct Player {
     pub events: EeUnitsPlayerEventList,
     /// Owned player lists (`objects.mLists` points to the heap `Box` for transitional FFI readers).
     pub lists: Option<Box<crate::units::player_lists::EeUnitsPlayerLists>>,
-    /// Owned player group-lists (`objects.mGroupLists` points to the heap `Box` for transitional FFI readers).
-    pub group_lists: Option<Box<crate::units::group_obj::EeUnitsPlayerGroups>>,
+    /// Running, pending and finished groups in command order.
+    pub group_lists: Option<crate::units::group_obj::EeUnitsPlayerGroups>,
     /// Present for computer players (`kind.mKind == EeUnitsPlayerKindTag::Computer`).
     pub computer: Option<Box<ComputerPlayer>>,
 }

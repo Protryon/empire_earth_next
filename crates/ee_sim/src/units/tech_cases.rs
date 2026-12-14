@@ -273,11 +273,16 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
 }
 
 /// The class host's statement `op` (EEUnitClass.cpp `ee_units_uc_host`; every class kind's host passes these on to
+pub(super) fn class_epoch(node: TechNodeId) -> i32 {
+    fields(Some(node)).mEpoch as i32
+}
+pub(super) fn is_calamity(node: TechNodeId) -> bool {
+    data(Some(node)).mKind == 5
+}
+
 /// it, so every class host's Rust caller asks here first).
-pub(crate) fn uc(op: i32, unit: u64, a: u64) -> Option<i64> {
+pub(crate) fn uc(op: i32, unit: u64, _a: u64) -> Option<i64> {
     use crate::units::uc_body::{EE_UNITS_UC_RESEARCH, EE_UNITS_UC_RESEARCH_CLASS, EE_UNITS_UC_RESEARCH_MAKES_UNIT};
-    use crate::units::uc_class::EE_UNITS_UC_NODE_EPOCH;
-    use crate::units::uc_class::EE_UNITS_UC_NODE_KIND;
     Some(match op {
         EE_UNITS_UC_RESEARCH_MAKES_UNIT => {
             i64::from(data(node_of(unit_player(unit)?, current_research(unit)?)).mMakesUnit)
@@ -289,8 +294,6 @@ pub(crate) fn uc(op: i32, unit: u64, a: u64) -> Option<i64> {
             research(tree(unit_player(unit)?), current_research(unit)?, unit as usize);
             0
         }
-        EE_UNITS_UC_NODE_EPOCH => fields(nd(a)).mEpoch as i64,
-        EE_UNITS_UC_NODE_KIND => data(nd(a)).mKind as i64,
         _ => return None,
     })
 }

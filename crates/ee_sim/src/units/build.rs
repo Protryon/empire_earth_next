@@ -11,6 +11,7 @@
 //! Determinism (RUST_PLAN 2.1): the amounts are the original's `f32` expressions, `UMCeil` and `UMFloatToLong` over
 //! `lrintf`; the visible-site test is `GE3DPoint::DistanceToSquared` (ee_ge's).
 
+use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::units::goal_obj::{with_goals, with_goals_mut};
@@ -931,42 +932,41 @@ fn suits(unit: u64, host: &mut dyn BuildHost) -> bool {
     category == CATEGORY_LAND_CITIZEN || category == CATEGORY_NAVAL_CITIZEN
 }
 
-/// The goal's body `op` (rust_goal.rs `EE_UNITS_GOAL_*`).
-pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn BuildHost) -> i64 {
-    use crate::units::rust_goal::*;
+/// The goal's body `op` (rust_goal.rs `GoalAction`).
+pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn BuildHost) -> i64 {
     match op {
-        EE_UNITS_GOAL_NEW_BUILD => create(goal, a, b, host),
-        EE_UNITS_GOAL_BUILD_NEW_EMPTY => put(goal, Build::empty()),
-        EE_UNITS_GOAL_DESTROY => destroy(goal, host),
-        EE_UNITS_GOAL_CLONE => {
+        GoalAction::NewBuild => create(goal, a, b, host),
+        GoalAction::BuildNewEmpty => put(goal, Build::empty()),
+        GoalAction::Destroy => destroy(goal, host),
+        GoalAction::Clone => {
             let s = get(goal);
             let copy = host.new_goal(GOAL_BUILD_REPAIR, b != 0);
             create(copy, s.player, s.target.object(), host);
             return copy as i64;
         }
-        EE_UNITS_GOAL_CHECKSUM => return checksum(goal, host),
-        EE_UNITS_GOAL_DUMP => dump(goal, host),
-        EE_UNITS_GOAL_DEBUG_LINE => debug_line(goal, host),
-        EE_UNITS_GOAL_DEBUG_TEXT => debug_text(goal, host),
-        EE_UNITS_GOAL_LOCATION => io.f[..3].copy_from_slice(&get(goal).location),
-        EE_UNITS_GOAL_DESTINATION => {
+        GoalAction::Checksum => return checksum(goal, host),
+        GoalAction::Dump => dump(goal, host),
+        GoalAction::DebugLine => debug_line(goal, host),
+        GoalAction::DebugText => debug_text(goal, host),
+        GoalAction::Location => io.f[..3].copy_from_slice(&get(goal).location),
+        GoalAction::Destination => {
             let mut out = [io.f[0], io.f[1], io.f[2]];
             destination(goal, a, &mut out, host);
             io.f[..3].copy_from_slice(&out);
         }
-        EE_UNITS_GOAL_START_ACTION => return ACTION_MOVE_TO_REPAIR_SITE,
-        EE_UNITS_GOAL_MAX_PATH_ATTEMPTS => return 3,
-        EE_UNITS_GOAL_SUITS => return i64::from(suits(a, host)),
-        EE_UNITS_GOAL_STEP => step(goal, a, host),
-        EE_UNITS_GOAL_WORK => work(goal, a, host),
-        EE_UNITS_GOAL_START => start(goal, a, host),
-        EE_UNITS_GOAL_SAVE => return i64::from(save(goal, a as u32, b as u32, host)),
-        EE_UNITS_GOAL_LOAD => return i64::from(load(goal, a as u32, b as u32, host)),
-        EE_UNITS_GOAL_REPAIR => return i64::from(repair(goal, a as u32, b as u32, host)),
-        EE_UNITS_GOAL_EVALUATE => return i64::from(evaluate(goal, a, b as i64, host)),
-        EE_UNITS_GOAL_REPLACE_UNIT => replace_unit(goal, a, b, host),
-        EE_UNITS_GOAL_ABANDON => abandon(goal, a, host),
-        EE_UNITS_GOAL_BUILD_FIELDS => {
+        GoalAction::StartAction => return ACTION_MOVE_TO_REPAIR_SITE,
+        GoalAction::MaxPathAttempts => return 3,
+        GoalAction::Suits => return i64::from(suits(a, host)),
+        GoalAction::Step => step(goal, a, host),
+        GoalAction::Work => work(goal, a, host),
+        GoalAction::Start => start(goal, a, host),
+        GoalAction::Save => return i64::from(save(goal, a as u32, b as u32, host)),
+        GoalAction::Load => return i64::from(load(goal, a as u32, b as u32, host)),
+        GoalAction::Repair => return i64::from(repair(goal, a as u32, b as u32, host)),
+        GoalAction::Evaluate => return i64::from(evaluate(goal, a, b as i64, host)),
+        GoalAction::ReplaceUnit => replace_unit(goal, a, b, host),
+        GoalAction::Abandon => abandon(goal, a, host),
+        GoalAction::BuildFields => {
             let s = get(goal);
             io.i[0] = i64::from(s.target_type);
             io.i[1] = i64::from(s.technology);
@@ -974,7 +974,7 @@ pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &m
             io.i[3] = s.class as i64;
             return s.target.object() as i64;
         }
-        EE_UNITS_GOAL_BUILD_SITE_TAKEN => {
+        GoalAction::BuildSiteTaken => {
             let s = get(goal);
             return i64::from(host.site_taken(s.target.object(), s.player, s.target_type));
         }
@@ -1369,7 +1369,7 @@ pub(crate) mod tests {
         assert!(get(r).repair);
         destroy(r, &mut w);
         let mut io = EeUnitsGoalIo::default();
-        let copy = body(EE_UNITS_GOAL_CLONE, g, 0, 1, &mut io, &mut w) as u64;
+        let copy = body(GoalAction::Clone, g, 0, 1, &mut io, &mut w) as u64;
         assert_eq!(get(copy).target, Held::Object(B));
         assert_eq!(w.refs[&B], 2);
         debug_line(g, &mut w);

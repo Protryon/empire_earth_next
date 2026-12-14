@@ -35,7 +35,7 @@ use crate::units::player::{trunc_long, EeUnitsPlayerFields, EeUnitsPlayerRefs, P
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::units::player_tick::EE_UNITS_PLAYER_HEAL_INTERVAL;
 
-/// One unit as the bookkeeping reads it (`EE_UNITS_PLAYER_UNIT_INFO`): its class's members, its own, and its
+/// One unit as the bookkeeping reads it: its class's members, its own, and its
 /// complex unit's (zeros without one).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPlayerUnit {
@@ -74,34 +74,12 @@ pub struct EeUnitsPlayerUnit {
 }
 
 // ---- the host's operations (the player's host, after player.rs's)
-/// unit `i[0]`'s [`EeUnitsPlayerUnit`] into the record at `i[1]`
-pub const EE_UNITS_PLAYER_UNIT_INFO: i32 = 25;
-/// the unit after `i[0]` in the player's list (`mFirstUnit` for 0; the result: the unit, 0 at the end)
-pub const EE_UNITS_PLAYER_NEXT_UNIT: i32 = 26;
-/// `GetNextComplexUnit(i[0])`
-pub const EE_UNITS_PLAYER_NEXT_COMPLEX: i32 = 27;
 /// `RTSPlayer::AddUnit(i[0], i[1])`
 pub const EE_UNITS_PLAYER_RTS_ADD_UNIT: i32 = 29;
 /// `gWorld.ActivateUnit(i[0])`
 pub const EE_UNITS_PLAYER_ACTIVATE: i32 = 30;
-/// node `i[0]`'s `mIsAvailable` (the member, not the virtual)
-pub const EE_UNITS_PLAYER_NODE_IS_AVAILABLE: i32 = 31;
-/// `mTechnologies->SetNodeAvailable(i[0], i[1])`
-pub const EE_UNITS_PLAYER_SET_NODE_AVAILABLE: i32 = 32;
-/// `mTechnologies->Research(i[0], NULL)`
-pub const EE_UNITS_PLAYER_RESEARCH: i32 = 33;
-/// `gWorld.mNumPlayers`
-pub const EE_UNITS_PLAYER_NUM_PLAYERS: i32 = 34;
 /// `UnitPlaced(i[0])` (virtual)
 pub const EE_UNITS_PLAYER_UNIT_PLACED: i32 = 35;
-/// `GetTechTree()->Get(kTechCitizen)->Contains(i[0])`
-pub const EE_UNITS_PLAYER_CITIZEN_CONTAINS: i32 = 36;
-/// technology `i[0]`'s node's `GetIsObsolete()` (virtual)
-pub const EE_UNITS_PLAYER_TECH_OBSOLETE: i32 = 37;
-/// technology `i[0]`'s node's `mIsAllowed = i[1]`
-pub const EE_UNITS_PLAYER_TECH_ALLOW: i32 = 38;
-/// `gPhysics->GetUnitSwapKind(i[0])`
-pub const EE_UNITS_PLAYER_SWAP_KIND: i32 = 39;
 /// `EEAddDeadUnitStatistic(i[0])` (the series, 0: none)
 pub const EE_UNITS_PLAYER_DEAD_STATISTIC: i32 = 40;
 /// `mSavedGroups.Reset(i[0], i[1])`
@@ -110,8 +88,6 @@ pub const EE_UNITS_PLAYER_STATS_RESET: i32 = 41;
 pub const EE_UNITS_PLAYER_ADD_TO_TOWN: i32 = 43;
 /// `AddUnitToHerd(i[0])`
 pub const EE_UNITS_PLAYER_ADD_TO_HERD: i32 = 44;
-/// `gCivPowersManager.HasPower(this, i[0])`
-pub const EE_UNITS_PLAYER_CIV_POWER: i32 = 45;
 /// the exploration power's pulse: `PulseSight(true, its amount, unit i[0]'s id)`
 pub const EE_UNITS_PLAYER_PULSE_EXPLORATION: i32 = 46;
 // (47 was UpdateWallUnit: ee_sim::astar cm_unit.rs; the tests' host still notes it under 47)
@@ -137,32 +113,14 @@ pub const EE_UNITS_PLAYER_OWNER_ADD_WONDER: i32 = 56;
 pub const EE_UNITS_PLAYER_WONDER_STARTED: i32 = 57;
 /// `ClearFootprint(i[0])`
 pub const EE_UNITS_PLAYER_CLEAR_FOOTPRINT: i32 = 58;
-/// complex unit `i[0]`'s build queue entry `i[1]`'s technology
-pub const EE_UNITS_PLAYER_BUILD_QUEUE_TECH: i32 = 59;
-/// `mPendingUnits.size()`
-pub const EE_UNITS_PLAYER_PENDING_COUNT: i32 = 60;
-/// pending unit `i[0]`'s class's `GetPopulationCost()`
-pub const EE_UNITS_PLAYER_PENDING_POPULATION: i32 = 61;
 /// the wonder list: `i[1]` 1 `mWonders->Add(i[0])`, its timer (`mCloaked`) at the game time, statistic 0x10 up;
 /// 0 `mWonders->Remove(i[0])`, its timer 0, statistic 0x10 down
 pub const EE_UNITS_PLAYER_WONDER_LIST: i32 = 62;
-/// `gUnitSetManager.GetSet(i[0])->Contains(i[1])` (0 without the set)
-pub const EE_UNITS_PLAYER_SET_CONTAINS: i32 = 64;
 /// `mHealedUnitSet = gUnitSetManager.GetSet(i[0])` (`i[1]` 1) or NULL
 pub const EE_UNITS_PLAYER_HEALED_SET: i32 = 69;
-/// `mPlayerID`
-pub const EE_UNITS_PLAYER_ID: i32 = 70;
-/// `gWorld.mPlayers[i[0]]` (0: none)
-pub const EE_UNITS_PLAYER_AT: i32 = 83;
-/// container `i[0]`'s class's `mCategory`
-pub const EE_UNITS_PLAYER_CONTAINER_CATEGORY: i32 = 111;
-/// complex unit `i[0]`'s `mFlightTime` (`i[0]`) and `mPower` (`i[1]`)
-pub const EE_UNITS_PLAYER_COMPLEX_VALUES: i32 = 106;
 /// complex unit `i[0]`'s `SetFlightTime(i[1])` (`i[2]` 0) or `SetPower(i[1])` (1); unit `i[0]`'s `SetHitPoints(i[1])`
 /// (2)
 pub const EE_UNITS_PLAYER_SET_VALUE: i32 = 107;
-/// `gPhysics->mRandom.Generate()` into `f[0]`
-pub const EE_UNITS_PLAYER_GENERATE: i32 = 108;
 
 /// `kAIKindHero`
 const AI_KIND_HERO: u32 = 0x1b;
@@ -180,8 +138,8 @@ const TECH_TOWN_CENTER: i64 = 1025;
 const TECH_CAPITOL: i64 = 1053;
 const TECH_NONE: i32 = 100_000;
 /// `kCivPowerExploration`, `kCivPowerSlavery`
-const POWER_EXPLORATION: i64 = 0x2c;
-const POWER_SLAVERY: i64 = 0x27;
+const POWER_EXPLORATION: i32 = 0x2c;
+const POWER_SLAVERY: i32 = 0x27;
 /// `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`
 const TYPE_CITIZEN: i64 = 0x20;
 const TYPE_FEMALE_CITIZEN: i64 = 0x1e0;
@@ -339,7 +297,7 @@ pub fn add_pending_units(player: u64, keep_id: bool, release: bool) {
 #[cfg(not(test))]
 pub fn release_pending_units(player: u64) {
     use crate::units::{group_obj, player_lists};
-    group_obj::with_player_groups_mut(player, |groups| groups.clear(group_obj::EE_UNITS_PLAYER_GROUPS_PENDING));
+    group_obj::with_player_groups_mut(player, |groups| groups.pending.clear());
     visit_pending(player, |unit| crate::units::unit_calls::shims::dereference(unit as usize));
     crate::units::player::with_player_mut(player, |pl| {
         if let Some(lists) = pl.lists.as_deref_mut() {
@@ -376,7 +334,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.h.unit_info(unit as u64)
     }
     fn container_category(&mut self, container: u64) -> i32 {
-        self.h.ask(EE_UNITS_PLAYER_CONTAINER_CATEGORY, &[container as i64]) as i32
+        self.h.container_category(container)
     }
     pub(crate) fn saved_ref<R>(&mut self, f: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
         match &self.backing {
@@ -417,15 +375,6 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub(crate) fn wonders<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerWonders) -> R) -> R {
         self.fields_mut(|fl| f(&mut fl.mWonderState))
     }
-    fn allow(&mut self, tech: i64, allowed: bool) {
-        self.h.ask(EE_UNITS_PLAYER_TECH_ALLOW, &[tech, i64::from(allowed)]);
-    }
-    fn obsolete(&mut self, tech: i64) -> bool {
-        self.h.ask(EE_UNITS_PLAYER_TECH_OBSOLETE, &[tech]) != 0
-    }
-    fn citizen_contains(&mut self, unit_type: u32) -> bool {
-        self.h.ask(EE_UNITS_PLAYER_CITIZEN_CONTAINS, &[unit_type as i64]) != 0
-    }
     fn update_wall(&mut self, unit: i64, flag: bool) {
         // `gContinentManager.UpdateWallUnit(unit, flag)` (cm_unit.rs)
         #[cfg(not(test))]
@@ -437,14 +386,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     /// the exploration power's pulse at a new town center or capitol
     fn exploration_pulse(&mut self, unit: i64, unit_type: u32) {
-        if self.h.ask(EE_UNITS_PLAYER_CIV_POWER, &[POWER_EXPLORATION]) != 0
-            && (unit_type == TYPE_TOWN_CENTER || unit_type == TYPE_CAPITOL)
-        {
+        if self.h.civ_power(POWER_EXPLORATION) && (unit_type == TYPE_TOWN_CENTER || unit_type == TYPE_CAPITOL) {
             self.h.ask(EE_UNITS_PLAYER_PULSE_EXPLORATION, &[unit]);
         }
     }
     fn is_wonder_node(&mut self, node: i64) -> bool {
-        node != 0 && self.node_info(node).kind == NODE_KIND_WONDER
+        node != 0 && self.h.node_info(node).kind == NODE_KIND_WONDER
     }
 
     /// `EEPlayer::AddUnit`: the population, `RTSPlayer::AddUnit`, the activation, the unit's technology made
@@ -462,39 +409,39 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         let tech = self.unit(x).technology;
-        let node = self.node(tech);
-        let was_unavailable = node != 0 && self.h.ask(EE_UNITS_PLAYER_NODE_IS_AVAILABLE, &[node]) == 0;
-        self.h.ask(EE_UNITS_PLAYER_SET_NODE_AVAILABLE, &[tech as i64, 1]);
+        let node = self.h.node(tech);
+        let was_unavailable = node != 0 && !self.h.availability_flag(node);
+        self.h.set_available(tech, true);
         let u = self.unit(x);
-        if u.complex != 0 && u.built && self.h.ask(EE_UNITS_PLAYER_NUM_PLAYERS, &[]) > 0 {
-            self.h.ask(EE_UNITS_PLAYER_RESEARCH, &[tech as i64]);
+        if u.complex != 0 && u.built && self.h.player_count() > 0 {
+            self.h.research(tech);
         }
         if was_unavailable {
-            self.h.ask(EE_UNITS_PLAYER_SET_NODE_AVAILABLE, &[tech as i64, 0]);
+            self.h.set_available(tech, false);
         }
         self.h.ask(EE_UNITS_PLAYER_UNIT_PLACED, &[x]);
         let u = self.unit(x);
         if !u.land_building && u.vital && (u.complex == 0 || u.first_part) {
             self.saved_mut(|s| s.mEndOfGameCount = s.mEndOfGameCount.wrapping_add(1));
         }
-        if self.citizen_contains(u.unit_type) {
+        if self.h.citizen_contains(u.unit_type) {
             let capitols = self.saved_mut(|s| {
                 s.mNumCapitols = s.mNumCapitols.wrapping_add(1);
                 s.mNumCapitols
             });
             if capitols == 1 && !self.h.play_state().shutdown {
                 self.h.refresh_group();
-                if self.obsolete(TECH_SETTLEMENT) {
-                    self.allow(TECH_TOWN_CENTER, true);
+                if self.h.obsolete(TECH_SETTLEMENT) {
+                    self.h.allow(TECH_TOWN_CENTER, true);
                 } else {
-                    self.allow(TECH_SETTLEMENT, true);
-                    self.allow(TECH_TOWN_CENTER, false);
+                    self.h.allow(TECH_SETTLEMENT, true);
+                    self.h.allow(TECH_TOWN_CENTER, false);
                 }
-                self.allow(TECH_CAPITOL, false);
+                self.h.allow(TECH_CAPITOL, false);
             }
         }
         let u = self.unit(x);
-        if u.complex == 0 || self.h.ask(EE_UNITS_PLAYER_SWAP_KIND, &[u.complex as i64]) == 3 {
+        if u.complex == 0 || self.h.swapped_out(u.complex) {
             return;
         }
         let series = self.h.ask(EE_UNITS_PLAYER_DEAD_STATISTIC, &[x]);
@@ -583,7 +530,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.h.ask(EE_UNITS_PLAYER_REMOVE_SITE, &[u.complex as i64]);
         }
         let u = self.unit(x);
-        if self.citizen_contains(u.unit_type) {
+        if self.h.citizen_contains(u.unit_type) {
             let capitols = self.saved_mut(|s| {
                 s.mNumCapitols = s.mNumCapitols.wrapping_sub(1);
                 s.mNumCapitols
@@ -592,11 +539,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 if self.h.play_state().interface {
                     self.h.refresh_group();
                 }
-                self.allow(TECH_CAPITOL, true);
-                if self.obsolete(TECH_SETTLEMENT) {
-                    self.allow(TECH_TOWN_CENTER, false);
+                self.h.allow(TECH_CAPITOL, true);
+                if self.h.obsolete(TECH_SETTLEMENT) {
+                    self.h.allow(TECH_TOWN_CENTER, false);
                 } else {
-                    self.allow(TECH_SETTLEMENT, false);
+                    self.h.allow(TECH_SETTLEMENT, false);
                 }
             }
         }
@@ -620,12 +567,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// site, then (outside a load, on the game screen) the town and the walls.
     pub fn unit_completed(&mut self, c: i64) {
         let tech = self.unit(c).technology;
-        let node = self.node(tech);
+        let node = self.h.node(tech);
         if self.is_wonder_node(node) {
             self.h.ask(EE_UNITS_PLAYER_OWNER_ADD_WONDER, &[c]);
             if self.h.play_state().victory {
                 let mut i = 0;
-                while i < self.h.ask(EE_UNITS_PLAYER_NUM_PLAYERS, &[]) {
+                while i < self.h.player_count() {
                     self.h.ask(EE_UNITS_PLAYER_WONDER_STARTED, &[i, c]);
                     i += 1;
                 }
@@ -667,7 +614,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// the end-of-game count (the first parts of the vital units, the buildings built) and the vital buildings.
     pub fn recount_population(&mut self) {
         let (mut population, mut count, mut buildings): (i32, i32, i32) = (0, 0, 0);
-        let mut x = self.h.ask(EE_UNITS_PLAYER_NEXT_COMPLEX, &[0]);
+        let mut x = self.h.next_complex(0);
         while x != 0 {
             let u = self.unit(x);
             if u.hit_points > 0 {
@@ -681,7 +628,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     buildings = buildings.wrapping_add(1);
                 }
             }
-            x = self.h.ask(EE_UNITS_PLAYER_NEXT_COMPLEX, &[x]);
+            x = self.h.next_complex(x);
         }
         self.saved_mut(|s| {
             s.mPopulationCount = population;
@@ -692,11 +639,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// a hero technology: the node of `tech` makes a unit class that is a hero
     fn makes_hero(&mut self, tech: i32) -> bool {
-        let node = self.node(tech);
+        let node = self.h.node(tech);
         if node == 0 {
             return false;
         }
-        let unit_class = self.node_info(node).unit_class;
+        let unit_class = self.h.node_info(node).unit_class;
         unit_class > 0 && self.h.class(unit_class).is_some_and(|c| c.hero)
     }
 
@@ -724,7 +671,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 }
                 let mut i = c.build_queue - 1;
                 while i >= 0 {
-                    let tech = self.h.ask(EE_UNITS_PLAYER_BUILD_QUEUE_TECH, &[u.complex as i64, i as i64]) as i32;
+                    let tech = self.h.queue_tech(u.complex, i as usize);
                     if self.makes_hero(tech) {
                         self.fields_mut(|f| f.mNumHeroesInProduction = f.mNumHeroesInProduction.wrapping_add(1));
                     }
@@ -739,11 +686,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn total_population(&mut self, pending: bool, garrisoned: bool) -> i32 {
         let mut result = self.saved_ref(|s| s.mPopulationCount);
         if pending {
-            let mut i = 0;
-            while i < self.h.ask(EE_UNITS_PLAYER_PENDING_COUNT, &[]) {
-                result = result.wrapping_add(self.h.ask(EE_UNITS_PLAYER_PENDING_POPULATION, &[i]) as i32);
-                i += 1;
-            }
+            result = result.wrapping_add(self.h.pending_population());
         }
         if !garrisoned {
             return result;
@@ -821,9 +764,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn wonder_hit_points(&mut self, set: i32, take: bool) {
         let mut i = 0;
         while let Some(kind) = self.h.upgrade_type(i) {
-            if let Some(ty) =
-                kind.filter(|t| self.h.ask(EE_UNITS_PLAYER_SET_CONTAINS, &[set as i64, i64::from(*t)]) != 0)
-            {
+            if let Some(ty) = kind.filter(|t| self.h.set_contains(set, *t)) {
                 let (factor, bonus) = self.h.wonder_factors(ty.into());
                 let value = (factor + 1.) * bonus;
                 self.h.upgrade_hit_points(i, if take { -value } else { value });
@@ -834,12 +775,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// each other player this player is at war with (stance 1), in id order from 1, shares its sight (`add`) or stops
     fn sight_sharers(&mut self, add: bool) {
-        let me = self.h.ask(EE_UNITS_PLAYER_ID, &[]);
+        let me = self.h.player_id();
         let mut p: i64 = 1;
-        while p < self.h.ask(EE_UNITS_PLAYER_NUM_PLAYERS, &[]) {
+        while p < self.h.player_count() {
             let enemy = usize::try_from(p).ok().and_then(|q| self.saved_ref(|s| s.mEnemies.get(q).copied()));
             if p != me {
-                let player = self.h.ask(EE_UNITS_PLAYER_AT, &[p]);
+                let player = self.h.player_at(p);
                 if player != 0 && enemy == Some(1) {
                     self.h.request_sharing(player, add);
                 }
@@ -970,8 +911,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     if u.complex == 0 {
                         continue;
                     }
-                    let (_, io) = self.h.info(EE_UNITS_PLAYER_COMPLEX_VALUES, &[u.complex as i64]);
-                    let scaled = trunc_long(io.i[what] as i32 as f32 / old as f32 * new as f32);
+                    let values = self.h.complex_values(u.complex);
+                    let scaled = trunc_long(values[what] as f32 / old as f32 * new as f32);
                     self.h.ask(EE_UNITS_PLAYER_SET_VALUE, &[u.complex as i64, scaled as i64, what as i64]);
                 }
             }
@@ -995,7 +936,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// or female by a draw per producer tried) at the first capitol that makes one, else the first town center; the
     /// local player hears it and the interval grows by one.
     pub fn update_free_unit_power(&mut self) {
-        if self.h.ask(EE_UNITS_PLAYER_CIV_POWER, &[POWER_SLAVERY]) == 0 {
+        if !self.h.civ_power(POWER_SLAVERY) {
             return;
         }
         let due = self.saved_mut(|s| {
@@ -1007,14 +948,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
         let mut created = false;
         for producer in [TYPE_CAPITOL, TYPE_TOWN_CENTER] {
-            let mut x = self.h.ask(EE_UNITS_PLAYER_NEXT_UNIT, &[0]);
+            let mut x = self.h.next_unit(0);
             while x != 0 && !created {
                 if self.unit(x).unit_type == producer {
-                    let (_, io) = self.h.info(EE_UNITS_PLAYER_GENERATE, &[]);
-                    let class = if io.f[0] >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
+                    let class = if self.h.generate() >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
                     created = self.h.produce(x as u64, class as usize);
                 }
-                x = self.h.ask(EE_UNITS_PLAYER_NEXT_UNIT, &[x]);
+                x = self.h.next_unit(x);
             }
         }
         if !created {

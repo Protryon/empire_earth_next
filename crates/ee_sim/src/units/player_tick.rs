@@ -163,15 +163,14 @@ pub fn update_player<H: PlayerTickHost + ?Sized>(h: &mut H) {
     tick_heal(h);
 }
 
-/// `Reset`'s fields of the record: part 0 those set before the events' clear (`player_id` makes `mEnemies`: every
-/// other player an enemy), part 1 those zeroed after it.
-pub fn reset(r: &mut EeUnitsPlayerSaved, player_id: u32, part: u32) {
-    if part == 1 {
-        r.mResourceTrade = [0; 5];
-        r.mInsuranceRefunds = [0; 5];
-        r.mNumVitalBuildings = 0;
-        return;
-    }
+/// The counters reset after clearing player events.
+pub fn reset_trade_and_buildings(r: &mut EeUnitsPlayerSaved) {
+    r.mResourceTrade = [0; 5];
+    r.mInsuranceRefunds = [0; 5];
+    r.mNumVitalBuildings = 0;
+}
+/// Initial reset before clearing player events. Every other player starts as an enemy.
+pub fn reset(r: &mut EeUnitsPlayerSaved, player_id: u32) {
     // port (the player lane, round 2; a deliberate change): all seven words, where the original set 2..6 and left 0
     // and 1 (never written) holding the memory the player was made in, which `EEPlayer::GetChecksum` sums
     r.mResourceCaps = [0; 7];

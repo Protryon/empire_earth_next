@@ -57,7 +57,9 @@ fn a_badly_hurt_transport_unloads_everyone() {
 fn a_transport_helicopter_lifts_off_after_its_set_up() {
     let mut h = Mock::default().float(EE_UNITS_UCX_HEIGHT_AT, [6.0, 0.0, 0.0, 0.0]);
     helicopter_created(&mut h, 1, 2);
-    assert!(h.at(EE_UNITS_UC_LOCATION_MATRIX) < h.edit_at(UnitEdit::HealDelayFrom(1)));
+    let (unit, _, completed) = h.transform_reads[0];
+    assert_eq!(unit, 2);
+    assert!(h.edits[completed..].iter().any(|e| e.2 == UnitEdit::HealDelayFrom(1)));
     assert!(h.at(EE_UNITS_UCX_SET_RESOURCE_TYPE) < h.at(EE_UNITS_UCX_HEIGHT_AT));
     assert!(h.edited(2, UnitEdit::Height(6.0)));
     let mut h = Mock::default();
@@ -68,18 +70,18 @@ fn a_transport_helicopter_lifts_off_after_its_set_up() {
 #[test]
 fn the_helicopter_paths_to_its_landing_point() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_GOAL_STATE_SELF, 5)
-        .answer(EE_UNITS_UC_GOAL_KIND, GOAL_EXPLORE)
+        .with_goal(5)
+        .with_goal_kind(GOAL_EXPLORE)
         .float(EE_UNITS_UCX_CRUISE_ALTITUDE, [3.0, 0.0, 0.0, 0.0]);
     helicopter_path(&mut h, 1, 2);
     assert!(h.has(EE_UNITS_UCX_CRUISE_ALTITUDE));
     assert_eq!(h.args(-4), [(2, 0, 0)]);
-    assert_eq!(h.args(-3), [(2, 0, 0)]);
+    assert_eq!(h.ground.path, Some((2, false)));
 }
 
 #[test]
 fn a_space_transport_sits_on_its_own_tile() {
-    let mut h = Mock::default().answer(EE_UNITS_UCX_COMPLEX_FIELD_OF, 8).answer(EE_UNITS_UC_GET_TILE, 4);
+    let mut h = Mock::default().answer(EE_UNITS_UCX_COMPLEX_FIELD_OF, 8).with_tile(4);
     space_tile(&mut h, 1, 2, true);
     space_tile(&mut h, 1, 2, false);
     assert_eq!(h.args(EE_UNITS_UCX_TILE_ADD), [(4, 8, 0)]);
