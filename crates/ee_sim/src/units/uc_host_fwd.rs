@@ -211,12 +211,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         apply_unit_edit(target, edit);
         return Some(0);
     }
-    use crate::ids::ClassId;
     Some(match op {
-        EE_UNITS_UC_R_TABLE_SET => {
-            crate::world::game_hooks::with_world_mut(|w| w.unit_classes_mut().set_slot(ClassId::new(b as u16), a));
-            0
-        }
         EE_UNITS_UC_EFFECT_OWNER => {
             crate::ids::AreaOwnerHandle::opt_raw(crate::world::game_hooks::area_records().fields(a as usize).mUnit)
                 as i64
@@ -295,10 +290,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             if let Some(id) = crate::ids::SoundInstanceHandle::from_u64(a) {
                 crate::world::game_hooks::shared().sounds.release(id);
             }
-            0
-        }
-        EE_UNITS_UC_R_RTS_TILE_ADD | EE_UNITS_UC_R_RTS_TILE_REMOVE => {
-            crate::units::ucg_ground::tile_membership(a, b as u64, op == EE_UNITS_UC_R_RTS_TILE_ADD);
             0
         }
         EE_UNITS_UC_R_CONTINENT_IS_LAND => i64::from(
