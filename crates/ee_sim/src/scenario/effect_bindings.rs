@@ -58,7 +58,7 @@ fn effect_technology(id: Option<ScenarioElementId>) -> Option<i32> {
 }
 
 #[cfg(not(test))]
-pub(super) use live::{apply, text};
+pub(super) use live::apply;
 
 #[cfg(not(test))]
 mod live {
@@ -79,7 +79,7 @@ mod live {
     }
 
     /// The published text belongs to this run. Nested effects have their own buffers.
-    pub(crate) fn text<G: EffectBindings>(
+    pub(crate) fn apply<G: EffectBindings>(
         ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
         op: WorldOp,
         manager: impl FnOnce() -> Option<crate::ids::ScenarioManagerId>,
@@ -130,7 +130,7 @@ mod live {
             }
             WorldOp::TextChatLog(arg0) => G::chat_log(&head.text.bytes_vec(), arg0),
             WorldOp::TextChatBox => G::display(&head.text.bytes_vec()),
-            _ => {}
+            _ => return run_effect::<G>(head, op),
         }
         0
     }
@@ -143,7 +143,7 @@ mod live {
         crate::tech::tree_objects::tree_get(tree(player_index), id).expect("the tree's tech node")
     }
 
-    pub(crate) fn apply<G: EffectBindings>(head: &mut EeScenarioRun, op: WorldOp) -> i64 {
+    fn run_effect<G: EffectBindings>(head: &mut EeScenarioRun, op: WorldOp) -> i64 {
         use crate::tech::{store as tech, tree_objects};
         let cx_of = |id| rec::complex_handle(world_unit(id));
         let effect_tech = || effect_technology(effect_id(head)).expect("the running effect");

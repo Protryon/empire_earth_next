@@ -207,10 +207,8 @@ pub mod game {
         ((major as u64 as i64) << 32) | (minor as u32 as i64)
     }
 
-    /// A world call: the host world_route.rs names for `op` (the dispatcher's range tests, in its order).
+    /// Resolve a scenario request before handing remaining effects to the game.
     pub(crate) fn world<G: ScenarioGame>(ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>, op: WorldOp) -> i64 {
-        use crate::scenario::world_route::{route, EeScenarioWorldRoute as R};
-
         {
             if let Some(v) = crate::scenario::tech_native::world(op, &mut || world::<G>(ctx, WorldOp::EffectTech)) {
                 return v;
@@ -307,18 +305,11 @@ pub mod game {
             if let Some(value) = crate::scenario::host_native::world::<G>(ctx, op, &unit_by_id) {
                 return value;
             }
-            match route(op) {
-                // Read statements are handled above. Unrecognized ones historically returned zero.
-                R::Read | R::Class | R::Object => 0,
-                R::Text => crate::scenario::effect_bindings::text::<G>(ctx, op, current_manager),
-                R::Run if op == WorldOp::ExpandMessage => {
-                    expand_message::<G>(ctx.run_mut().expect("effect run"));
-                    0
-                }
-                R::Create | R::Atom | R::Run => {
-                    crate::scenario::effect_bindings::apply::<G>(ctx.run_mut().expect("effect run"), op)
-                }
+            if matches!(op, WorldOp::ExpandMessage) {
+                expand_message::<G>(ctx.run_mut().expect("effect run"));
+                return 0;
             }
+            crate::scenario::effect_bindings::apply::<G>(ctx, op, current_manager)
         }
     }
 
