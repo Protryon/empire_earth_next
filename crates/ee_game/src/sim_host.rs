@@ -6,11 +6,9 @@ use ee_sim::host::GameHost;
 
 /// The table (crates/ee_sim/src/host.rs).
 pub(crate) static GAME_HOST: GameHost = GameHost {
-    ee_game_log_on: crate::game_log::ee_game_log_on,
     ee_ai_game_seed: || crate::gamecpp::records::user_interface().seed(),
     ee_ai_physics_counters: crate::ai_host::physics_counters,
     ee_game_log_line: crate::game_log::log_line_bytes,
-    ee_ai_engine_log: crate::cp_engine::log,
     ee_ai_next_catalog: crate::cp_engine::ais,
     ee_ai_execute: crate::ai_host::exec,
     ee_ai_stance: |player, other, ally| {
@@ -60,7 +58,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gamecpp_fx_place_track_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_track_decal,
     ee_gamecpp_mx_sight: crate::gamecpp::map_more::ee_gamecpp_mx_sight,
     ee_screens_ae_dereference: crate::screens::area_effect_ffi::ee_screens_ae_dereference,
-    goal_dump: crate::gamecpp::unit_ai_host::goal_dump,
     ee_screens_ae_removed_from: crate::screens::area_effect_ffi::ee_screens_ae_removed_from,
     ee_screens_ael_keep_strongest: crate::screens::area_effect_ffi::ee_screens_ael_keep_strongest,
     ee_gamecpp_world_resort: crate::gamecpp::world::ee_gamecpp_world_resort,

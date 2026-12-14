@@ -4,6 +4,22 @@
 
 use crate::ai::json::Value;
 
+/// The engine log uses a 900-byte C string buffer, including the terminator.
+/// Write the debugger and game line before mirroring it to the simulator.
+pub fn write_engine_log(text: &[u8], emit: impl FnOnce(&[u8])) {
+    let text = &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())];
+    let text = &text[..text.len().min(899)];
+    let line = [b"EE-AI engine ".as_slice(), text, b"\n"].concat();
+    emit(&line);
+    if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
+        use std::io::Write;
+        let mut e = std::io::stderr().lock();
+        let _ = e.write_all(b"SIM ");
+        let _ = e.write_all(&line);
+        let _ = e.flush();
+    }
+}
+
 /// The manifest's entries past this many are skipped (`kEECPMaxAIs`).
 pub(crate) const MAX_AIS: usize = 64;
 

@@ -105,22 +105,11 @@ fn cat(parts: &[&[u8]]) -> Vec<u8> {
 /// `EECPEngineLog`'s line of an already formatted text (`%s`: up to its first NUL, cut at 899 bytes as the C++'s
 /// 900-byte buffer): "EE-AI engine <text>" to the debug output, the game log when one is open, EE-SIM's stderr.
 pub fn log(text: &[u8]) {
-    let text = &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())];
-    let text = &text[..text.len().min(899)];
-    let line = cat(&[b"EE-AI engine ", text, b"\n"]);
-    // `ESDebugOut("%s", text)`: the Error System's filters and the debugger
-    #[cfg(not(test))]
-    ee_base::error::debug_out(&line);
-    if crate::game_log::ee_game_log_on() {
-        crate::game_log::log_line_bytes(&line);
-    }
-    if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
-        use std::io::Write;
-        let mut e = std::io::stderr().lock();
-        let _ = e.write_all(b"SIM ");
-        let _ = e.write_all(&line);
-        let _ = e.flush();
-    }
+    ee_sim::ai::manifest::write_engine_log(text, |line| {
+        #[cfg(not(test))]
+        ee_base::error::debug_out(line);
+        crate::game_log::log_line_bytes(line);
+    });
 }
 
 // ---- the manifest

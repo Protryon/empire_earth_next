@@ -208,7 +208,8 @@ pub mod game {
     use crate::units::cu_body::game::Game;
 
     use crate::ids::{AreaEffectHandle, GoalId, GroupId};
-    struct Report {
+    struct Report<F> {
+        format_goal: F,
         text: String,
         parts: [String; 2],
         goal: Option<GoalId>,
@@ -217,8 +218,8 @@ pub mod game {
         generated: Vec<AreaEffectHandle>,
     }
 
-    /// Format one live complex unit. Release the world before asking any game host for more text.
-    pub fn unit_dump(unit: u64) -> Option<String> {
+    /// Format one live complex unit. Release the world before formatting goals.
+    pub fn unit_dump(unit: u64, format_goal: impl Fn(usize) -> String) -> Option<String> {
         if !crate::units::cu_fwd_view::is_complex(unit) {
             return None;
         }
@@ -239,6 +240,7 @@ pub mod game {
                 )
             });
             Some(Report {
+                format_goal,
                 text: String::new(),
                 parts,
                 goal: record.complex.mGoalState,
@@ -251,7 +253,7 @@ pub mod game {
         Some(report.text)
     }
 
-    impl CuHost for Report {
+    impl<F: Fn(usize) -> String> CuHost for Report<F> {
         fn take_contacts(&mut self, unit: u64) -> Vec<u64> {
             Game::default().take_contacts(unit)
         }
@@ -323,7 +325,7 @@ pub mod game {
                 }
                 EE_UNITS_CU_DUMP_GOAL => {
                     let goal = crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);
-                    put(&(crate::host::game().goal_dump)(goal as usize))
+                    put(&(self.format_goal)(goal as usize))
                 }
                 EE_UNITS_CU_DUMP_WAYPOINT => {
                     let Some([x, y, z]) = crate::units::waypoints::with_list(unit, |w| w.get(b as usize).map(|wp| wp.location)).flatten() else { return 0 };

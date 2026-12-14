@@ -97,9 +97,7 @@ fn trace_line(me: CpHandle, manager: Option<&'static str>, event: &str, text: &[
 /// A trace line to the debug output and, when a game log is open, the log (EECPTraceOut's end).
 pub(crate) fn debug_and_log(line: &CStr) {
     debug_out(line);
-    if (crate::host::game().ee_game_log_on)() {
-        (crate::host::game().ee_game_log_line)(line.to_bytes());
-    }
+    (crate::host::game().ee_game_log_line)(line.to_bytes());
 }
 
 /// The binding trace's output (`ESDebugOut("%s", text)`).
@@ -1792,9 +1790,7 @@ fn error(me: CpHandle, s: Option<&mut NextState>, what: &str, status: u32, messa
     }
     let id = player_id(me);
     let t = now();
-    if !trace_line(me, NEXT, "next.error", format!("in={what} status={status} msg={message}").as_bytes())
-        && (crate::host::game().ee_game_log_on)()
-    {
+    if !trace_line(me, NEXT, "next.error", format!("in={what} status={status} msg={message}").as_bytes()) {
         let mut line = format!("EE-AI {t} p{id} next next.error in={what} status={status} msg={message}\n");
         truncate(&mut line, 699);
         let c = cstr(line.as_bytes());
@@ -1815,8 +1811,10 @@ fn truncate(s: &mut String, n: usize) {
 }
 
 fn engine_log(text: &str) {
-    let c = cstr(text.as_bytes());
-    (crate::host::game().ee_ai_engine_log)(c.to_bytes());
+    crate::ai::manifest::write_engine_log(text.as_bytes(), |line| {
+        ee_base::error::debug_out(line);
+        (crate::host::game().ee_game_log_line)(line);
+    });
 }
 
 /// TEST ONLY: EE_AI_NEXT_SCRIPT, the script per player (a comma or / list by player id from player 1)

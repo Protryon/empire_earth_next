@@ -1094,7 +1094,9 @@ fn dump_out_of_synch(p: P, flags: u32) {
     }
     let mut unit = crate::gamecpp::records::world_units_first();
     while unit != 0 {
-        if let Some(text) = ee_sim::units::cu_dump::game::unit_dump(unit as u64) {
+        if let Some(text) =
+            ee_sim::units::cu_dump::game::unit_dump(unit as u64, crate::gamecpp::unit_ai_host::goal_dump)
+        {
             put(file, &text);
         }
         unit = hp(O::UnitNext, unit, &[]);

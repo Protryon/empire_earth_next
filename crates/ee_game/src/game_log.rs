@@ -503,6 +503,9 @@ pub fn ee_game_log_tick(time: u32) {
 
 /// Safe whole-line game log writer (its newline included).
 pub fn log_line_bytes(text: &[u8]) {
+    if !ee_game_log_on() {
+        return;
+    }
     let _l = log();
     write(&String::from_utf8_lossy(text));
 }
