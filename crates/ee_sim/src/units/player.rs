@@ -1180,8 +1180,9 @@ impl PlayerHost for EeUnitsPlayerRefs {
     }
 }
 
-/// Runs `body` over the player of `r`.
-pub(crate) fn with_ref<R>(r: &EeUnitsPlayerRefs, body: impl FnOnce(&mut Player<EeUnitsPlayerRefs>) -> R) -> R {
+/// Run a synchronous operation with the player's typed bookkeeping and
+/// registered services. No world borrow spans the operation or its callbacks.
+pub fn with_ref<R>(r: &EeUnitsPlayerRefs, body: impl FnOnce(&mut Player<EeUnitsPlayerRefs>) -> R) -> R {
     let mut h = *r;
     body(&mut Player { h: &mut h, backing: PlayerBacking::World(r.player as usize as u64) })
 }

@@ -317,18 +317,12 @@ impl PlayerTickHost for LivePlayer {
         Self::clock().map_or(0., |clock| clock.2)
     }
     fn apply_improvement(&mut self, key: u32, improvement: u32) {
-        use crate::units::player_econ::{game::run_econ, EconArgs, EE_UNITS_ECON_APPLY_IMPROVEMENT};
         if let Some(refs) = crate::units::player::refs_of(self.player) {
-            let args = EconArgs { a: key as i32 as i64, b: improvement as i32 as i64, ..Default::default() };
-            run_econ(&refs, EE_UNITS_ECON_APPLY_IMPROVEMENT, &args);
+            refs.economy(|e| e.apply(key as i32, improvement as i32, false));
         }
     }
     fn advance_improvement(&mut self, key: u32) -> bool {
-        use crate::units::player_econ::{game::run_econ, EconArgs, EE_UNITS_ECON_ADVANCE_IMPROVEMENT};
-        crate::units::player::refs_of(self.player).is_some_and(|refs| {
-            let args = EconArgs { a: key as i32 as i64, ..Default::default() };
-            run_econ(&refs, EE_UNITS_ECON_ADVANCE_IMPROVEMENT, &args) != 0
-        })
+        crate::units::player::refs_of(self.player).is_some_and(|refs| refs.economy(|e| e.advance(key)))
     }
     fn tick_ms(&self) -> i32 {
         Self::clock().map_or(0, |clock| clock.1)

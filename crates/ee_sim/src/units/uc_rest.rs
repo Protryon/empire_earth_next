@@ -78,7 +78,12 @@ pub trait UcRestRust {
     fn volcano_tile_height(&mut self, tile: [i32; 2]) -> Option<f32>;
 
     /// Replace one media slot, releasing or loading the object as needed.
-    fn set_upgrade_media(&mut self, upgrade: crate::ids::StatsHandle, slot: usize, value: u64);
+    fn set_upgrade_media(
+        &mut self,
+        upgrade: crate::ids::StatsHandle,
+        slot: crate::units::upgrade_media::MediaSlot,
+        value: u64,
+    );
 
     /// `ee_units_mv_path_toward(unit, from, to, snap)` (`PathToward`'s one call)
     fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool);
@@ -487,13 +492,13 @@ pub fn upgrade_init<H: UcHost + UcRestRust + ?Sized>(h: &mut H, upgrade: u64) {
         let links = &base?.links;
         u.links.mButton = links.mButton;
         Some([
-            (EE_UNITS_MEDIA_MODEL, links.mModel.raw()),
-            (EE_UNITS_MEDIA_ACKNOWLEDGE, links.mAcknowledgeSounds[0].raw()),
-            (EE_UNITS_MEDIA_ACKNOWLEDGE + 1, links.mAcknowledgeSounds[1].raw()),
-            (EE_UNITS_MEDIA_CREATION, links.mCreationSound.raw()),
-            (EE_UNITS_MEDIA_DEATH, links.mDeathSound.raw()),
-            (EE_UNITS_MEDIA_SELECTION, links.mSelectionSounds[0].raw()),
-            (EE_UNITS_MEDIA_SELECTION + 1, links.mSelectionSounds[1].raw()),
+            (MediaSlot::Model, links.mModel.raw()),
+            (MediaSlot::AcknowledgeFirst, links.mAcknowledgeSounds[0].raw()),
+            (MediaSlot::AcknowledgeSecond, links.mAcknowledgeSounds[1].raw()),
+            (MediaSlot::Creation, links.mCreationSound.raw()),
+            (MediaSlot::Death, links.mDeathSound.raw()),
+            (MediaSlot::SelectionFirst, links.mSelectionSounds[0].raw()),
+            (MediaSlot::SelectionSecond, links.mSelectionSounds[1].raw()),
         ])
     })
     .flatten();
@@ -671,7 +676,12 @@ pub mod game {
                 .flatten()
         }
 
-        fn set_upgrade_media(&mut self, upgrade: crate::ids::StatsHandle, slot: usize, value: u64) {
+        fn set_upgrade_media(
+            &mut self,
+            upgrade: crate::ids::StatsHandle,
+            slot: crate::units::upgrade_media::MediaSlot,
+            value: u64,
+        ) {
             crate::units::upgrade_media::game::set_slot(upgrade, slot, value);
         }
 

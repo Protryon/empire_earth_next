@@ -499,7 +499,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         set_bool(l, c"plain_producer", plain);
         let first = if producers > 0 { node.unit_class(0) as i32 } else { TYPE_CITIZEN };
         push_cost(l, &g, &node, if class >= 0 { class } else { TYPE_CITIZEN });
-        let produce = |afford| crate::cp::player_game::ee_cp_pl_can_produce(me_ptr.0, did, first, 1, afford, 3, 0);
+        let produce = |afford| crate::cp::player_game::ee_cp_pl_can_produce(me_ptr.0, did, first, 1, afford, 3, None);
         set_bool(l, c"producible", produce(false));
         set_bool(l, c"affordable", produce(true));
         set_bool(
@@ -991,9 +991,9 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     };
     let improvement = int_at(l, 2);
     let unit_type = unit.class().map_or(0, |c| c.unit_type()) as i64;
-    use crate::units::player_econ::{game::run_econ, EconArgs, EE_UNITS_ECON_CAN_BUY};
-    let args = EconArgs { a: unit_type as i32 as i64, b: improvement as i64, ..Default::default() };
-    if !crate::units::player::refs_of(me_ptr.0).is_some_and(|refs| run_econ(&refs, EE_UNITS_ECON_CAN_BUY, &args) != 0) {
+    if !crate::units::player::refs_of(me_ptr.0)
+        .is_some_and(|refs| refs.economy(|e| e.can_buy(unit_type as u32, improvement as i32, None)))
+    {
         return result(l, CANNOT_AFFORD, 0, 0);
     }
     exec(&g, MODE_BORROWED, EE_AI_UNITS_MSG_IMPROVE, &[V::I(unit.id() as i64), V::I(improvement as i64)]);
