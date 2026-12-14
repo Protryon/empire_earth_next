@@ -114,10 +114,6 @@ impl<'t> Ctx<'t> {
     pub(crate) fn o(&self) -> Option<UnitView<'t>> {
         crate::units::rec::unit_view(self.t, self.a)
     }
-    /// `a` as a class
-    pub(crate) fn oc(&self) -> Option<ClassView<'t>> {
-        self.class_of(self.a)
-    }
     /// `a` as a player
     pub(crate) fn op(&self) -> Option<PlayerView<'t>> {
         crate::units::rec::player_view(self.t, self.a)
