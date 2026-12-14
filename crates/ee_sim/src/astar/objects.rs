@@ -411,8 +411,12 @@ impl AreaTable {
     }
 
     pub(crate) fn sub(&self, handle: u64) -> Option<&EeAStarSubSectorRecord> {
+        self.sub_object(handle).map(|area| &area.rec)
+    }
+
+    pub(super) fn sub_object(&self, handle: u64) -> Option<&EeAStarSubSectorObj> {
         match &self.get(self.id_of(handle)?)?.payload {
-            AreaPayload::SubSector(area) => Some(&area.rec),
+            AreaPayload::SubSector(area) => Some(area),
             _ => None,
         }
     }

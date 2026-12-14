@@ -23,8 +23,9 @@ use crate::astar::modifiers::{self, EeAStarStepGoal, EeAStarStorm, Unit};
 use crate::astar::path_search::EeAStarPathGoalRec;
 use crate::astar::pm::EePathSavedGraph;
 use crate::astar::storage::AStarRect;
-use crate::astar::world_view::{self, EeAStarWorldView, CATEGORY_GATE};
-use crate::world::{UnitView, WorldRead, WorldView};
+use crate::astar::sub_sector_pass::GateCheck;
+use crate::astar::world_view::{self, EeAStarWorldView};
+use crate::world::{WorldRead, WorldView};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr;
@@ -410,170 +411,97 @@ impl EeAStarModifier {
 
 // ---- the route planners (the graph searches: graph_search.rs)
 
-/// The center of sub sector `h`'s path sector.
-fn sector_center(h: u64) -> (i32, i32) {
-    let sec = crate::astar::objects::with_sub(h, |s, _| s.sector).unwrap_or(0);
-    crate::astar::objects::with_sector(sec, |s| (s.center.x, s.center.y)).unwrap_or((0, 0))
+/// Read both sub-sectors and their parents together. Storm hill queries and influence reads
+/// run after the area records have been released.
+struct SectorStep {
+    other: bool,
+    straight: bool,
+    kind: i32,
+    location: crate::astar::hull::EeHullPoint,
 }
 
-/// The default step between sub sectors: 1 inside one sector, else 10 straight or 14 diagonal between the
-/// sectors' centers (the wall planner's GetCost and the graph goal's, ICF-folded).
-pub(crate) fn sector_step(from: u64, to: u64) -> i32 {
-    let fs = crate::astar::objects::with_sub(from, |s, _| s.sector).unwrap_or(0);
-    let ts = crate::astar::objects::with_sub(to, |s, _| s.sector).unwrap_or(0);
-    if fs != ts {
-        let (a, b) = (sector_center(from), sector_center(to));
-        if a.0 == b.0 || a.1 == b.1 {
+impl SectorStep {
+    fn read(areas: &super::objects::AreaTable, from: u64, to: u64) -> Self {
+        let dest = areas.sub(to);
+        let a = areas.sub(from).map_or(0, |s| s.sector);
+        let b = dest.map_or(0, |s| s.sector);
+        let center = |h| areas.sector(h).map(|s| s.center).unwrap_or_default();
+        let straight = if a == b {
+            true
+        } else {
+            let (a, b) = (center(a), center(b));
+            a.x == b.x || a.y == b.y
+        };
+        Self {
+            other: a != b,
+            straight,
+            kind: dest.map_or(0, |s| s.kind),
+            location: dest.map(|s| s.location).unwrap_or_default(),
+        }
+    }
+
+    fn cost(&self) -> i32 {
+        if !self.other {
+            1
+        } else if self.straight {
             10
         } else {
             14
         }
-    } else {
-        1
     }
 }
 
-/// `EEAIGraphHasPassableLink`: no link of `sector` to `from`, or one with an end of a kind the goal's flags pass.
-pub(crate) fn has_passable_link(goal: &EeAStarGraphGoalRec, sector: u64, from: u64) -> bool {
-    let flags = goal.path_flags;
-    let id = crate::astar::objects::with_sub(from, |s, _| s.id).unwrap_or(0);
-    let links: Vec<_> =
-        crate::astar::objects::with_sub(sector, |s, _| s.lists.links_of(id).to_vec()).unwrap_or_default();
-    let mut result = links.is_empty();
-    for l in links.iter().rev() {
-        if result {
-            break;
-        }
-        let pass = |h: u64| {
-            let kind = crate::astar::objects::with_sub(h, |s, _| s.kind).unwrap_or(-1);
-            flags.get(kind as usize).copied().unwrap_or(false)
-        };
-        if pass(l.first) || pass(l.second) {
-            result = true;
-        }
-    }
-    result
+/// `EEAIGraphHasPassableLink`: no link of the destination to `from`, or one with a passable end.
+pub(super) fn has_passable_link(
+    areas: &super::objects::AreaTable,
+    flags: &[bool; 17],
+    sector: &super::sector_rec::EeAStarSubSectorRecord,
+    from: u64,
+) -> bool {
+    let id = areas.sub(from).map_or(0, |s| s.id);
+    let links = sector.lists.links_of(id);
+    let pass = |h| areas.sub(h).is_some_and(|s| flags.get(s.kind as usize).copied().unwrap_or(false));
+    links.is_empty() || links.iter().rev().any(|link| pass(link.first) || pass(link.second))
 }
 
-/// The first gate unit's complex unit on one of the tiles of sub sector `h`, from its last tile (`theGate` of the
-/// gate tests), and what the tests read of it; a tile with no gate keeps the gate before it (the C++'s variable).
-struct Gate {
-    alive: bool,
-    side_part: bool,
-    locked: bool,
-    player: u64,
-}
-
-fn gate_of(t: &WorldRead, u: &UnitView<'_>) -> Gate {
-    // `IsSidePart`: the last of several parts, or the middle one of three
-    let next = u.next_part_handle();
-    let prev = u.previous_part_handle();
-    let next_next = crate::astar::world_view::unit_view(t, next).map_or(0, |n| n.next_part_handle());
-    let middle = next != 0 && next_next == 0 && prev != 0;
-    Gate {
-        alive: u.hit_points() > 0,
-        side_part: (next == 0 && prev != 0) || middle,
-        locked: u.complex_fields().mIsLocked,
-        player: u.player().map_or(0, |p| p.handle()),
-    }
-}
-
-/// The sub sector's tiles from the last, each tile's first gate (its complex unit; None a tile without one, which
-/// keeps the gate before it), until `step` says stop.
-fn walk_gates(h: u64, mut step: impl FnMut(Option<&Gate>) -> Option<bool>) -> Option<bool> {
-    let points: Vec<_> = crate::astar::objects::with_sub(h, |_, tiles| {
-        let n = tiles.set.size();
-        (0..n).rev().map(|i| tiles.set.get(i)).collect()
+/// Resolve the destination, gate and link endpoints in one read. No path-manager callbacks run here.
+fn planner_can_enter(
+    goal: &EeAStarGraphGoalRec,
+    sector: u64,
+    from: u64,
+    check: GateCheck,
+    player: Option<crate::ids::PlayerId>,
+) -> bool {
+    world_view::read_world(|world| {
+        let areas = world.areas();
+        let Some(dest) = areas.sub_object(sector) else { return false };
+        let kind = dest.rec.kind;
+        let pass = goal.path_flags.get(kind as usize).copied().unwrap_or(false)
+            || (kind == TILE_GATE && check.allows(world, dest, player));
+        pass && (from == 0
+            || dest.rec.lists.links.is_empty()
+            || has_passable_link(areas, &goal.path_flags, &dest.rec, from))
     })
-    .unwrap_or_default();
-    with_read(|t| {
-        let map = WorldView::global(t).and_then(|w| w.map());
-        let mut gate: Option<Gate> = None;
-        for p in points {
-            let Some(tile) = map.and_then(|m| m.tile(i64::from(p.x), i64::from(p.y))) else { continue };
-            for u in tile.units().flatten() {
-                if u.class().map_or(0, |c| c.category()) != CATEGORY_GATE {
-                    continue;
-                }
-                // (a NULL complex unit: no gate)
-                gate = u.complex_unit().map(|g| gate_of(t, &g));
-                break;
-            }
-            if let Some(r) = step(gate.as_ref()) {
-                return Some(r);
-            }
-        }
-        None
-    })
-}
-
-fn player_at(index: u32) -> u64 {
-    with_read(|t| WorldView::global(t).and_then(|w| w.player(index as usize)).map_or(0, |p| p.handle()))
-}
-
-/// Whether `player` (a handle) is `owner` or not its enemy (`owner->mEnemies[player->mPlayerID] == 0`).
-fn friendly(player: u64, owner: u64) -> bool {
-    if player == owner {
-        return true;
-    }
-    if player == 0 || owner == 0 {
-        return false;
-    }
-    crate::astar::world_view::read_world(|w| {
-        let pid = w.player_id_of_addr(player as usize).and_then(|id| w.player(id))?.rts.mPlayerID as usize;
-        let o = w.player_id_of_addr(owner as usize).and_then(|id| w.player(id))?;
-        Some(o.saved.mEnemies.get(pid).copied().unwrap_or(0) == 0)
-    })
-    .unwrap_or(false)
-}
-
-/// `EEAIPathSubSector::IsPassable(player)`: whether the sub sector's gate lets the player (an index) through
-/// (sub_sector_pass.rs's walk over the sub sector's tiles).
-pub(crate) fn gate_passable(h: u64, player: u32) -> bool {
-    crate::astar::sub_sector_pass::sub_sector_is_passable(h, player as i32)
-}
-
-/// `EEAIGPGModifierComputerPlayerWallPlanner::IsGateOpen(sector, player)`: true when its gate is missing or
-/// destroyed, or is the player's or an ally's unlocked main part.
-pub(crate) fn gate_open(h: u64, player: u32) -> bool {
-    let me = player_at(player);
-    let mut blocked = false;
-    walk_gates(h, |g| {
-        let Some(g) = g.filter(|g| g.alive) else {
-            blocked = true;
-            return Some(true);
-        };
-        blocked = friendly(me, g.player) && !g.side_part && !g.locked;
-        blocked.then_some(true)
-    });
-    blocked
-}
-
-/// The planners' `CanEnter`: a kind the goal's flags pass, or a gate open to the player (`open`), then a passable
-/// link from `from`.
-fn planner_can_enter(goal: &EeAStarGraphGoalRec, sector: u64, from: u64, open: impl FnOnce() -> bool) -> bool {
-    let flags = goal.path_flags;
-    let (kind, links) =
-        crate::astar::objects::with_sub(sector, |s, _| (s.kind, s.lists.links.len())).unwrap_or((-1, 0));
-    let mut result = flags.get(kind as usize).copied().unwrap_or(false);
-    if !result {
-        if kind != TILE_GATE {
-            return result;
-        }
-        result = open();
-    }
-    if result && from != 0 && links > 0 {
-        result = has_passable_link(goal, sector, from);
-    }
-    result
 }
 
 impl Kind {
     /// The route planner's `CanEnter(sector, from)` (slot +0x08).
     pub(crate) fn graph_can_enter(&self, goal: &EeAStarGraphGoalRec, sector: u64, from: u64) -> bool {
         match *self {
-            Kind::EnemyAvoidance(i) => planner_can_enter(goal, sector, from, || gate_passable(sector, i.player)),
-            Kind::WallPlanner(i) => planner_can_enter(goal, sector, from, || gate_open(sector, i.player)),
+            Kind::EnemyAvoidance(i) => planner_can_enter(
+                goal,
+                sector,
+                from,
+                GateCheck::Path,
+                crate::ids::PlayerId::from_index(i.player as usize),
+            ),
+            Kind::WallPlanner(i) => planner_can_enter(
+                goal,
+                sector,
+                from,
+                GateCheck::Wall,
+                crate::ids::PlayerId::from_index(i.player as usize),
+            ),
             Kind::StormRain | Kind::StormSnow => true,
             _ => sector != 0,
         }
@@ -581,24 +509,20 @@ impl Kind {
 
     /// The route planner's `GetCost(parent, to)` (slot +0x04; `from` the parent node's sub sector).
     pub(crate) fn graph_cost(&self, from: u64, to: u64) -> i32 {
+        let step = || world_view::read_world(|world| SectorStep::read(world.areas(), from, to));
         match *self {
             Kind::EnemyAvoidance(i) => {
-                let loc = crate::astar::objects::with_sub(to, |s, _| s.location).unwrap_or_default();
-                let mut cost = sector_step(from, to);
-                if enemy_near(i.player, loc.x, loc.y) > 0 {
+                let route = step();
+                let mut cost = route.cost();
+                if enemy_near(i.player, route.location.x, route.location.y) > 0 {
                     cost += 350;
                 }
-                cost.max(1)
+                cost
             }
-            Kind::WallPlanner(_) => sector_step(from, to),
+            Kind::WallPlanner(_) => step().cost(),
             Kind::StormRain | Kind::StormSnow => {
                 let snow = *self == Kind::StormSnow;
-                let from_sec = crate::astar::objects::with_sub(from, |s, _| s.sector).unwrap_or(0);
-                let (to_sec, kind, loc) =
-                    crate::astar::objects::with_sub(to, |s, _| (s.sector, s.kind, s.location)).unwrap_or_default();
-                let other = from_sec != to_sec;
-                let (a, b) = (sector_center(from), sector_center(to));
-                let straight = a.0 == b.0 || a.1 == b.1;
+                let SectorStep { other, straight, kind, location: loc } = step();
                 let hill = snow
                     && (kind == TILE_LAND || kind == TILE_WALL || kind == TILE_GATE)
                     && view_hill_at(loc.x as i32, loc.y as i32) != 0;
@@ -665,29 +589,13 @@ pub(crate) fn from_saved(s: &EePathSavedGraph) -> Option<Modifier> {
 /// (not `this`) with links to `this` and none of them has an end of a kind `flags` passes.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn sub_sector_links_blocked(this: u64, other: u64, flags: &[bool; 17]) -> bool {
-    let Some((neighbor, id)) = crate::astar::objects::with_sub(this, |s, _| (s.lists.neighbors.contains(&other), s.id))
-    else {
-        return true;
-    };
-    if other == 0 || !neighbor || other == this {
-        return true;
-    }
-    let links: Vec<_> =
-        crate::astar::objects::with_sub(other, |s, _| s.lists.links_of(id).to_vec()).unwrap_or_default();
-    let mut result = links.is_empty();
-    for l in links.iter().rev() {
-        if result {
-            break;
+    world_view::read_world(|world| {
+        let areas = world.areas();
+        if other == 0 || other == this || areas.sub(this).is_none_or(|s| !s.lists.neighbors.contains(&other)) {
+            return true;
         }
-        let pass = |h: u64| {
-            let kind = crate::astar::objects::with_sub(h, |s, _| s.kind).unwrap_or(-1);
-            flags.get(kind as usize).copied().unwrap_or(false)
-        };
-        if pass(l.first) || pass(l.second) {
-            result = true;
-        }
-    }
-    result
+        areas.sub(other).is_none_or(|dest| has_passable_link(areas, flags, dest, this))
+    })
 }
 
 // ---- the makers (one reference, the caller's)

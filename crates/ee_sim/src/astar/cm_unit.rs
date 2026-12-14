@@ -143,12 +143,7 @@ mod game {
     use crate::astar::cm_capture::Query;
     use crate::astar::cm_queries::are_connected;
     use crate::astar::world_view::{cm, read_world};
-    use crate::world::{UnitView, WorldRead};
-
-    fn token() -> WorldRead {
-        // SAFETY: the simulation thread's reads of the live world
-        crate::astar::world_view::token()
-    }
+    use crate::world::UnitView;
 
     fn region(x: i32, y: i32, kind: i32) -> u16 {
         match cm() {
@@ -252,15 +247,14 @@ mod game {
             let info = u.map(|u| {
                 let foundation = u.is_complex() && u.complex_fields().mIsFoundation;
                 let c = u.class_in(world);
-                (foundation, c.is_some_and(|c| c.blocks_tile()), c.map_or(0, |c| c.category()))
+                (world.map().is_some(), foundation, c.is_some_and(|c| c.blocks_tile()), c.map_or(0, |c| c.category()))
             });
             (id, info)
         });
         q.i(id);
         q.i(now as i64);
-        if let Some((foundation, blocks, category)) = wall_info {
-            let map = crate::world::WorldView::global(&token()).and_then(|w| w.map()).is_some();
-            update_wall(unit, (map, foundation, blocks, category), now);
+        if let Some(info) = wall_info {
+            update_wall(unit, info, now);
         }
         if q.on() {
             if let Some(r) = cm() {
