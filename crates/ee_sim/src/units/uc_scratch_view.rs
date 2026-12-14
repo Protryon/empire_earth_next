@@ -16,9 +16,9 @@ use crate::units::uc_class::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::{
-    EE_UNITS_UC_R_CLASS_DEREFERENCE, EE_UNITS_UC_R_CLASS_REFERENCE, EE_UNITS_UC_R_ELEVATION_ATTACKER,
-    EE_UNITS_UC_R_ELEVATION_LAUNCHER, EE_UNITS_UC_R_ELEVATION_TARGET, EE_UNITS_UC_R_SET_GONE_TIME,
-    EE_UNITS_UC_R_VEC_TILES_CLEAR, EE_UNITS_UC_R_VEC_TILES_SIZE,
+    EE_UNITS_UC_R_CLASS_DEREFERENCE, EE_UNITS_UC_R_ELEVATION_ATTACKER, EE_UNITS_UC_R_ELEVATION_LAUNCHER,
+    EE_UNITS_UC_R_ELEVATION_TARGET, EE_UNITS_UC_R_SET_GONE_TIME, EE_UNITS_UC_R_VEC_TILES_CLEAR,
+    EE_UNITS_UC_R_VEC_TILES_SIZE,
 };
 use crate::units::uc_view::Ctx;
 use crate::units::ucb_release::EE_UNITS_UCB_TILES_CLEAR;
@@ -413,7 +413,7 @@ pub(crate) fn scratch_view(
             i64::from(crate::world::game_hooks::area_records().covers_from_owner(x.a as usize, b as u64))
         }
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
-        EE_UNITS_UC_R_CLASS_REFERENCE | EE_UNITS_UC_R_CLASS_DEREFERENCE => 0,
+        EE_UNITS_UC_R_CLASS_DEREFERENCE => 0,
         // The unit arena and effect registry each own their references.
         EE_UNITS_UC_REFERENCE => {
             crate::units::cu_fwd_view::unit_reference(x.a);
@@ -488,10 +488,6 @@ pub(crate) fn scratch_view(
         }
         // the registered unit types (uc_rest.rs): `sUnitTypes.push_back(b)`; sorted by their classes' names (the
         // language strings of `mNameStringID`, missing ones empty)
-        crate::units::uc_rest::EE_UNITS_UC_R_TYPES_PUSH => {
-            crate::units::uc_rest::unit_types_push(b as u32 as u32);
-            0
-        }
         EE_UNITS_UC_SORT_TYPES => {
             crate::units::uc_rest::unit_types_sort_by_resource_name();
             0
