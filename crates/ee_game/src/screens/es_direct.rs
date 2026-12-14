@@ -683,7 +683,7 @@ pub fn formation_new(kind: i32) -> usize {
 
 /// `formation->mB5C = true`.
 pub fn formation_set_b5c(formation: usize) {
-    crate::gamecpp::msg_direct::formation_set_b5c(formation, true);
+    ee_sim::formations::units::with_formation_fields(formation as u64, |f| f.mB5C = true);
 }
 
 /// `formation->Dereference()`.
