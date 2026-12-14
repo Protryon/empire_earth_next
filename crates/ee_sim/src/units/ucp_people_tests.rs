@@ -201,7 +201,7 @@ enum Event {
     Timer,
     Effect(u64, u32),
     Converted(u64),
-    Spend(i64),
+    Spend(i32),
     Play(u64),
     Tower,
     Destroy(u32),
@@ -258,10 +258,10 @@ impl UcHost for Priest {
     }
 }
 impl ConversionHost for Priest {
-    fn power(&self, _: u64) -> i64 {
+    fn power(&self, _: u64) -> i32 {
         5
     }
-    fn cost(&mut self, _: u64) -> i64 {
+    fn cost(&mut self, _: u64) -> i32 {
         5
     }
     fn target(&self, _: u64) -> u64 {
@@ -541,4 +541,15 @@ fn queued_goal_kinds_follow_the_first_queue_without_mutating_it() {
     assert_eq!(queued_kind(&world, &unit, 0), 1);
     assert_eq!(queued_kind(&world, &unit, 3), 0);
     assert_eq!(unit.owned_goal_queue(0).unwrap().goals, [a, 0, b]);
+}
+
+#[test]
+fn spending_faith_keeps_the_low_word_of_signed_subtraction() {
+    let mut world = crate::World::new();
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    for (power, cost) in [(20, 5), (0, 1), (i32::MIN, 1), (i32::MAX, -1)] {
+        UnitEdit::Power(power).apply_in(&mut world, handle).unwrap();
+        UnitEdit::SpendFaith(cost).apply_in(&mut world, handle).unwrap();
+        assert_eq!(world.units().get(id).unwrap().complex.mPower, (i64::from(power) - i64::from(cost)) as i32);
+    }
 }

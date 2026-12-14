@@ -249,8 +249,8 @@ fn convert_target<H: ConversionHost + ?Sized>(
 }
 
 trait ConversionHost: UcHost {
-    fn power(&self, unit: u64) -> i64;
-    fn cost(&mut self, unit: u64) -> i64;
+    fn power(&self, unit: u64) -> i32;
+    fn cost(&mut self, unit: u64) -> i32;
     fn target(&self, unit: u64) -> u64;
     fn is_enemy(&self, unit: u64, target: u64) -> bool;
     fn release(&mut self, unit: u64);
@@ -525,10 +525,10 @@ pub mod game {
     }
 
     impl ConversionHost for Game {
-        fn power(&self, unit: u64) -> i64 {
-            rec::with_unit(unit, |u| i64::from(u.complex.mPower)).unwrap_or_default()
+        fn power(&self, unit: u64) -> i32 {
+            rec::with_unit(unit, |u| u.complex.mPower).unwrap_or_default()
         }
-        fn cost(&mut self, unit: u64) -> i64 {
+        fn cost(&mut self, unit: u64) -> i32 {
             crate::units::uc_host_fwd::conversion_cost(unit)
         }
         fn target(&self, unit: u64) -> u64 {
@@ -673,7 +673,7 @@ pub mod game {
         }
         fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn {
             use crate::units::{host_fwd, rec, uc_host_fwd};
-            let cost = uc_host_fwd::conversion_cost(priest) as i32;
+            let cost = uc_host_fwd::conversion_cost(priest);
             let mut i = EeCombatCanConvertIn { cost, same_category: 1, ..Default::default() };
             // The class and player queries may call other simulation bodies. Keep
             // their order and never hold a mutable world borrow across them.

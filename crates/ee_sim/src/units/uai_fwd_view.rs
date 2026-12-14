@@ -18,20 +18,18 @@ pub(crate) fn class_of(unit: u64) -> u64 {
 }
 
 /// `class->ActionChanged(unit)` (its inline body's one call)
-pub(crate) fn action_changed(class: u64, unit: u64) -> i64 {
+pub(crate) fn action_changed(class: u64, unit: u64) {
     crate::units::uck_kinds::game::action_changed(class, unit);
-    0
 }
 
 /// `unit->StartAction(action)`
-pub(crate) fn start_action(unit: u64, action: i64) -> i64 {
+pub(crate) fn start_action(unit: u64, action: i64) {
     crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, action as i32 as i64);
-    0
 }
 
 /// `unit->FindPassenger(id)`
-pub(crate) fn find_passenger(unit: u64, id: u32) -> i64 {
-    crate::units::cu_world::find_passenger(&mut crate::units::cu_body::game::Game::default(), unit, id as i64) as i64
+pub(crate) fn find_passenger(unit: u64, id: u32) -> u64 {
+    crate::units::cu_world::find_passenger(&mut crate::units::cu_body::game::Game::default(), unit, i64::from(id))
 }
 
 /// `unit->DistanceSquared3D(point)`
@@ -92,12 +90,12 @@ pub(super) fn herd_animal_fields(herd: u64) -> ee_data::tables::EeDataAnimalFiel
 }
 
 /// `unit->mGoalState->Call(op, unit)` (`Work`, `Step`, the face-yaw call)
-pub(crate) fn goal_state_call(unit: u64, op: GoalAction) -> i64 {
+pub(crate) fn goal_state_call(unit: u64, op: GoalAction) -> bool {
     use crate::units::goal_obj::GoalCall;
     let call = crate::units::host_fwd::with_world_unit(unit, |world, u| {
         let goal = u.complex.mGoalState;
         GoalCall::from_record(goal.map_or(0, crate::ids::GoalId::to_raw), op, goal.and_then(|id| world.goals().get(id)))
     })
     .unwrap_or_else(|| GoalCall::from_record(0, op, None));
-    call.invoke((unit, 0))
+    call.invoke((unit, 0)) != 0
 }

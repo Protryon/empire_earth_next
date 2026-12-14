@@ -173,6 +173,19 @@ impl TriggerState {
     }
 }
 
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Owner {
+    pub computer: bool,
+    pub human: bool,
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct AttackGoal {
+    pub valid: bool,
+    pub conversion: bool,
+    pub friendly: bool,
+}
+
 /// The world the trigger answers ask.
 pub trait CondHost {
     /// a unit's snapshot
@@ -186,36 +199,37 @@ pub trait CondHost {
     /// unit `a`'s location (`mPhysicalModel.GetLocation()`'s x, y, z)
     fn location(&mut self, unit: u64) -> [f32; 3];
     fn trigger_state(&mut self, unit: u64, focus: Focus) -> TriggerState;
-    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: i64) -> bool;
+    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool;
     fn goal_target(&mut self, unit: u64, goal: u64) -> u64;
     fn auto_waypoint(&mut self, unit: u64) -> bool;
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool;
-    fn waypoints(&mut self, unit: u64) -> i64;
+    fn waypoints(&mut self, unit: u64) -> usize;
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn can_reach(&mut self, unit: u64, target: u64) -> bool;
     fn condition_target(&mut self, unit: u64) -> u64;
     fn distance_3d(&mut self, unit: u64, point: [f32; 3]) -> f32;
     fn move_freely(&mut self, unit: u64) -> bool;
-    fn conversion_cost(&mut self, unit: u64) -> i64;
+    fn conversion_cost(&mut self, unit: u64) -> i32;
     fn can_be_attacked(&mut self, class: u64) -> bool;
     fn damage_factor(&mut self, family: u32, ammo: i32) -> f32;
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32;
     fn enemy_in_range(&mut self, unit: u64) -> bool;
     fn max_velocity(&mut self, unit: u64) -> f32;
     fn can_convert(&mut self, unit: u64, target: u64) -> bool;
-    fn frame_count(&mut self, unit: u64) -> i64;
+    fn frame_count(&mut self, unit: u64) -> u32;
     fn sunk_top_z(&mut self, unit: u64) -> f32;
-    fn behavior_flags(&mut self, unit: u64) -> i64;
+    fn unit_behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields;
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]);
     fn response_range(&mut self, unit: u64) -> f32;
-    fn owner_flags(&mut self, unit: u64) -> i64;
+    fn owner(&mut self, unit: u64) -> Owner;
     fn map_test(&mut self, unit: u64, test: MapCheck) -> bool;
     fn obstacle(&mut self, unit: u64) -> bool;
-    fn herd_flags(&mut self, unit: u64) -> i64;
+    fn herd_behavior(&mut self, unit: u64) -> Option<ee_data::tables::EeDataAnimalFields>;
     fn attack_nearby(&mut self, unit: u64, class: u64, goal: u64) -> bool;
     fn ground_z(&mut self, unit: u64, point: [f32; 3]) -> f32;
-    fn build_queue(&mut self, unit: u64, pop: bool) -> i64;
-    fn attack_flags(&mut self, unit: u64) -> i64;
+    fn has_build_target(&mut self, unit: u64) -> bool;
+    fn start_next_build(&mut self, unit: u64) -> bool;
+    fn attack_goal_info(&mut self, unit: u64) -> Option<AttackGoal>;
     fn member(&mut self, unit: u64, class: u64, member: Member) -> bool;
     fn launch(&mut self, unit: u64, clearance: bool) -> bool;
     /// the landing kinds' answer (cls_air.rs; None: the common one)
@@ -614,8 +628,8 @@ fn submerged_naval<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
 /// `BasicCitizenEvaluateCondition`.
 fn citizen<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
     let flag = match x.event {
-        TRIGGER_BUILDING_IN_BUILD_QUEUE => h.build_queue(x.unit, false) > 0 && h.build_queue(x.unit, true) != 0,
-        TRIGGER_BUILD_QUEUE_EMPTY => h.build_queue(x.unit, false) == 0,
+        TRIGGER_BUILDING_IN_BUILD_QUEUE => h.has_build_target(x.unit) && h.start_next_build(x.unit),
+        TRIGGER_BUILD_QUEUE_EMPTY => !h.has_build_target(x.unit),
         // true while the citizen still has a goal (EEUnitClassPeople.cpp's note on the original's sense)
         TRIGGER_SMART_TASK_NOT_ASSIGNED => goal(h, x.unit, true).is_some(),
         TRIGGER_GOAL_IS_REPAIR_SITE => goal(h, x.unit, false).is_some_and(|g| g.kind == GOAL_BUILD_REPAIR),
@@ -641,31 +655,32 @@ fn priest<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
             attacker != 0 && h.can_convert(u, attacker)
         }
         TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION => {
-            h.trigger_state(u, Focus::Unit).last_attacker != 0 && rec(h, u).cx().mPower as i64 >= h.conversion_cost(u)
+            h.trigger_state(u, Focus::Unit).last_attacker != 0 && rec(h, u).cx().mPower >= h.conversion_cost(u)
         }
         TRIGGER_CONVERT_GOAL_STILL_VALID => {
             if goal(h, u, true).is_none() {
                 return 0;
             }
-            h.attack_flags(u) & 2 != 0
+            h.attack_goal_info(u).is_some_and(|g| g.valid)
         }
         TRIGGER_GOAL_IS_NOT_CONVERSION => match goal(h, u, true) {
             None => true,
             Some(g) if g.kind != GOAL_ATTACK_UNIT => true,
-            Some(_) => h.trigger_state(u, Focus::Contact).crusader && h.attack_flags(u) & 4 == 0,
+            Some(_) => {
+                h.trigger_state(u, Focus::Contact).crusader && !h.attack_goal_info(u).is_some_and(|g| g.conversion)
+            }
         },
         TRIGGER_GOAL_IS_CONVERSION => {
             if goal(h, u, true).is_none() {
                 return 0;
             }
-            let g = h.attack_flags(u);
-            g != 0 && (!h.trigger_state(u, Focus::Contact).crusader || g & 4 != 0)
+            h.attack_goal_info(u).is_some_and(|g| !h.trigger_state(u, Focus::Contact).crusader || g.conversion)
         }
         TRIGGER_ENEMY_UNIT_CONVERTED => {
             if goal(h, u, true).is_none() {
                 return 0;
             }
-            h.attack_flags(u) & 8 != 0
+            h.attack_goal_info(u).is_some_and(|g| g.friendly)
         }
         _ => return base_of(h, x),
     };
@@ -761,18 +776,9 @@ fn can_damage<H: CondHost + ?Sized>(h: &mut H, class: u64, family: u32, ammo: i3
     h.can_be_attacked(class) && h.damage_factor(family, ammo) != 0.0
 }
 
-fn behavior<H: CondHost + ?Sized>(h: &mut H, unit: u64, bit: i64) -> bool {
-    h.behavior_flags(unit) & bit != 0
-}
-
 fn queued<H: CondHost + ?Sized>(h: &mut H, unit: u64) -> bool {
     h.trigger_state(unit, Focus::Orders).location_queued
 }
-
-const CAN_TARGET: i64 = 1;
-const CAN_FLEE: i64 = 2;
-const CAN_PURSUE: i64 = 4;
-const RETURNS: i64 = 8;
 
 /// `EEUnitClass::BaseEvaluateCondition` (`class`, `cls`: the class it ran on): the active goal answers first (2
 /// when it is not the current goal), then the unit's triggers.
@@ -788,9 +794,9 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
     };
     let kind = g.map_or(0, |g| g.kind);
     let b1c = g.is_some_and(|g| g.b1c);
-    let elapsed = |h: &mut H, ms: i64| g.is_some_and(|g| h.goal_elapsed(u, g.obj, ms));
+    let elapsed = |h: &mut H, ms: u32| g.is_some_and(|g| h.goal_elapsed(u, g.obj, ms));
     let flag = match event {
-        TRIGGER_CAN_I_TARGET_ENEMIES => behavior(h, u, CAN_TARGET) || queued(h, u),
+        TRIGGER_CAN_I_TARGET_ENEMIES => h.unit_behavior(u).mCanTargetEnemies || queued(h, u),
         TRIGGER_AM_I_UNDER_ATTACK => h.trigger_state(u, Focus::Unit).last_attacker != 0 && h.condition_target(u) != 0,
         TRIGGER_ATTACK_MOVE_ENABLED => {
             kind == GOAL_LOCATION && can_attack_move(class_kinds(this)) && !g.is_some_and(|g| g.forced)
@@ -818,11 +824,17 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
                 can_damage(h, a.0.class_obj, a.class().mFamily as u32, ammo)
             }
         }
-        TRIGGER_CAN_FLEE => behavior(h, u, CAN_FLEE) && !queued(h, u),
+        TRIGGER_CAN_FLEE => h.unit_behavior(u).mCanFlee && !queued(h, u),
         TRIGGER_CAN_I_MOVE_FREELY => {
             let mut flag = h.move_freely(u) || queued(h, u);
             // port (EEUnitAI.cpp's note): a guard closes on the unit that hit it
-            if !flag && behavior(h, u, RETURNS) && behavior(h, u, CAN_TARGET) && kind == GOAL_ATTACK_UNIT {
+            if !flag
+                && {
+                    let b = h.unit_behavior(u);
+                    b.mReturnsToInitialContactLocation && b.mCanTargetEnemies
+                }
+                && kind == GOAL_ATTACK_UNIT
+            {
                 let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
                 if attacker != 0
                     && g.is_some_and(|g| h.goal_target(u, g.obj) == attacker)
@@ -833,7 +845,9 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
             }
             flag
         }
-        TRIGGER_CAN_I_PURSUE_PAST_INITIAL_CONTACT_LOS => behavior(h, u, CAN_PURSUE) || queued(h, u),
+        TRIGGER_CAN_I_PURSUE_PAST_INITIAL_CONTACT_LOS => {
+            h.unit_behavior(u).mCanPursuePastInitialContactLOS || queued(h, u)
+        }
         TRIGGER_ENEMY_INSIDE_INITIAL_CONTACT_LOS => {
             if kind != GOAL_ATTACK_UNIT && kind != GOAL_ATTACK_GROUND {
                 false
@@ -866,7 +880,9 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
                 h.trigger_state(u, Focus::Target(attacker)).distance_squared < range
             }
         }
-        TRIGGER_RETURNS_TO_INITIAL_CONTACT_LOCATION => behavior(h, u, RETURNS) && !queued(h, u),
+        TRIGGER_RETURNS_TO_INITIAL_CONTACT_LOCATION => {
+            h.unit_behavior(u).mReturnsToInitialContactLocation && !queued(h, u)
+        }
         TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING => idle_or_defenseless(h, u, g),
         TRIGGER_ATTACKER_IN_WEAPON_RANGE => {
             let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
@@ -882,8 +898,8 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         }
         TRIGGER_GOAL_IS_UNIT => g.is_some() && kind == GOAL_ATTACK_UNIT,
         TRIGGER_ENEMY_UNIT_IN_LOS => h.enemy_in_range(u),
-        TRIGGER_OWNER_IS_COMPUTER => h.owner_flags(u) & 1 != 0,
-        TRIGGER_OWNER_IS_HUMAN => h.owner_flags(u) & 2 != 0,
+        TRIGGER_OWNER_IS_COMPUTER => h.owner(u).computer,
+        TRIGGER_OWNER_IS_HUMAN => h.owner(u).human,
         TRIGGER_GOAL_IS_PLAYER_INITIATED => b1c,
         TRIGGER_ONE_SECOND_ELAPSED => elapsed(h, 1000),
         TRIGGER_GOAL_IS_ATTACK_LOCATION => g.is_some() && kind == GOAL_ATTACK_GROUND,
@@ -929,9 +945,9 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         TRIGGER_IS_BABY => rec(h, u).cx().mGrowth < 1.0,
         TRIGGER_HEAL_SEARCH_TIME_ELAPSED => this.mHealDelay != 0.0 && rec(h, u).cx().mHealSearchTimer == 0.0,
         TRIGGER_GOAL_IS_NOT_ATTACK => kind != GOAL_ATTACK_UNIT && kind != GOAL_ATTACK_GROUND,
-        TRIGGER_HAS_GROUP_ATTACK => h.herd_flags(u) & 2 != 0,
+        TRIGGER_HAS_GROUP_ATTACK => h.herd_behavior(u).is_some_and(|a| a.mHasGroupAttack),
         TRIGGER_CAN_I_SEE_ENEMY => {
-            if !behavior(h, u, CAN_TARGET) && !queued(h, u) {
+            if !h.unit_behavior(u).mCanTargetEnemies && !queued(h, u) {
                 false
             } else {
                 attack_nearby(h, class, u, g)
@@ -940,15 +956,17 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         TRIGGER_ENEMY_UNIT_SPOTTED => attack_nearby(h, class, u, g),
         TRIGGER_SHOULD_I_RETALIATE => should_retaliate(h, u, g),
         TRIGGER_SHOULD_I_RUN => {
-            behavior(h, u, CAN_FLEE)
+            h.unit_behavior(u).mCanFlee
                 && !queued(h, u)
                 && h.trigger_state(u, Focus::Unit).last_attacker != 0
                 && h.condition_target(u) != 0
                 && !b1c
         }
         TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED => !b1c,
-        TRIGGER_HAS_PARENTAL_VENGANCE => h.herd_flags(u) & 4 != 0 && rec(h, u).class().mAttack > 0,
-        TRIGGER_HAS_GROUP_FLEE => h.herd_flags(u) & 8 != 0,
+        TRIGGER_HAS_PARENTAL_VENGANCE => {
+            h.herd_behavior(u).is_some_and(|a| a.mHasParentalVengeance) && rec(h, u).class().mAttack > 0
+        }
+        TRIGGER_HAS_GROUP_FLEE => h.herd_behavior(u).is_some_and(|a| a.mHasGroupFlee),
         TRIGGER_ALWAYS_TRUE => true,
         _ => false,
     };
@@ -989,7 +1007,7 @@ fn should_retaliate<H: CondHost + ?Sized>(h: &mut H, u: u64, g: Option<Goal>) ->
         return false;
     }
     let attacker = h.condition_target(u);
-    if attacker == 0 || (!behavior(h, u, CAN_TARGET) && !queued(h, u)) || g.is_some_and(|g| g.b1c) {
+    if attacker == 0 || (!h.unit_behavior(u).mCanTargetEnemies && !queued(h, u)) || g.is_some_and(|g| g.b1c) {
         return false;
     }
     let a = rec(h, attacker);

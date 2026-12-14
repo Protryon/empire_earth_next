@@ -36,9 +36,7 @@ enum Step {
     Motion,
     ClearCollisionCount,
     Herd,
-    HerdGroupAttack,
-    HerdParental,
-    HerdGroupFlee,
+    AnimalFields,
     GroundPoint,
     CitizenQueueSize,
     PopBuildTarget,
@@ -109,9 +107,9 @@ impl UaiHost for Mock {
         self.conversion
     }
 
-    fn goal_kind(&mut self, goal: u64) -> i64 {
+    fn goal_kind(&mut self, goal: u64) -> u8 {
         self.log.push((Step::GoalKind, goal, 0, 0));
-        self.answers.get(&(Step::GoalKind, goal)).copied().unwrap_or(0)
+        self.answers.get(&(Step::GoalKind, goal)).copied().unwrap_or(0) as u8
     }
     fn goal_forced_move(&mut self, goal: u64) -> bool {
         self.log.push((Step::GoalForcedMove, goal, 0, 0));
@@ -121,10 +119,10 @@ impl UaiHost for Mock {
         self.log.push((Step::GoalB1C, goal, 0, 0));
         self.answers.get(&(Step::GoalB1C, goal)).copied().unwrap_or(0) != 0
     }
-    fn search_timer(&mut self, unit: u64) -> i64 {
+    fn search_timer(&mut self, unit: u64) -> i32 {
         assert_eq!(unit, 7);
         self.log.push((Step::SearchTimer, 0, 0, 0));
-        self.answers.get(&(Step::SearchTimer, 0)).copied().unwrap_or(0)
+        self.answers.get(&(Step::SearchTimer, 0)).copied().unwrap_or(0) as i32
     }
     fn contact_heading(&mut self, unit: u64) -> f32 {
         assert_eq!(unit, 7);
@@ -136,9 +134,9 @@ impl UaiHost for Mock {
         self.log.push((Step::ContactLocation, 0, 0, 0));
         self.point
     }
-    fn find_target_near(&mut self, unit: u64, x: i64, y: i64, radius: f32) -> u64 {
+    fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
         assert_eq!(unit, 7);
-        self.log.push((Step::FindTargetNear, 0, x, y));
+        self.log.push((Step::FindTargetNear, 0, i64::from(x), i64::from(y)));
         self.radius = Some(radius);
         self.answers.get(&(Step::FindTargetNear, 0)).copied().unwrap_or(0) as u64
     }
@@ -161,18 +159,18 @@ impl UaiHost for Mock {
         self.log.push((Step::ActiveGoal, 0, 0, 0));
         ObstacleState::Waiting { goal: self.answers.get(&(Step::ActiveGoal, 0)).copied().unwrap_or(0) as u64 }
     }
-    fn is_land_building(&mut self, target: u64) -> i64 {
+    fn is_land_building(&mut self, target: u64) -> bool {
         self.log.push((Step::IsLandBuilding, target, 0, 0));
-        self.answers.get(&(Step::IsLandBuilding, target)).copied().unwrap_or(0)
+        self.answers.get(&(Step::IsLandBuilding, target)).copied().unwrap_or(0) != 0
     }
     fn attack_of(&mut self, target: u64) -> f32 {
         self.log.push((Step::AttackOf, target, 0, 0));
         self.floats.get(&(Step::AttackOf, target)).copied().unwrap_or_default()
     }
-    fn category(&mut self, unit: u64) -> i64 {
+    fn category(&mut self, unit: u64) -> u32 {
         assert_eq!(unit, 7);
         self.log.push((Step::Category, 0, 0, 0));
-        self.answers.get(&(Step::Category, 0)).copied().unwrap_or(0)
+        self.answers.get(&(Step::Category, 0)).copied().unwrap_or(0) as u32
     }
     fn as_complex(&mut self, target: u64) -> u64 {
         self.log.push((Step::AsComplex, target, 0, 0));
@@ -195,12 +193,12 @@ impl UaiHost for Mock {
         assert_eq!(unit, 7);
         self.log.push((Step::RestartSearch, 0, 0, 0));
     }
-    fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> i64 {
+    fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
         assert_eq!(unit, 7);
         self.log.push((Step::FindDrop, 0, 0, 0));
         self.point_input = Some(*point);
         *point = self.point;
-        self.answers.get(&(Step::FindDrop, 0)).copied().unwrap_or(0)
+        self.answers.get(&(Step::FindDrop, 0)).copied().unwrap_or(0) as u64
     }
     fn has_computer(&mut self, unit: u64) -> bool {
         assert_eq!(unit, 7);
@@ -225,10 +223,10 @@ impl UaiHost for Mock {
         self.log.push((Step::SamePlayer, target, 0, 0));
         self.answers.get(&(Step::SamePlayer, target)).copied().unwrap_or(0) != 0
     }
-    fn stance(&mut self, unit: u64, target: u64) -> i64 {
+    fn friendly_stance(&mut self, unit: u64, target: u64) -> bool {
         assert_eq!(unit, 7);
         self.log.push((Step::Stance, target, 0, 0));
-        self.answers.get(&(Step::Stance, target)).copied().unwrap_or(0)
+        self.answers.get(&(Step::Stance, target)).copied().unwrap_or(0) == 0
     }
     fn cp_response_range(&mut self, unit: u64) -> Option<f32> {
         assert_eq!(unit, 7);
@@ -239,18 +237,18 @@ impl UaiHost for Mock {
         self.log.push((Step::DefaultResponseRange, 0, 0, 0));
         self.floats.get(&(Step::DefaultResponseRange, 0)).copied().unwrap_or_default()
     }
-    fn valid_tile(&mut self, x: i64, y: i64) -> bool {
-        self.log.push((Step::ValidTile, 0, x, y));
+    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
+        self.log.push((Step::ValidTile, 0, i64::from(x), i64::from(y)));
         self.answers.get(&(Step::ValidTile, 0)).copied().unwrap_or(0) != 0
     }
-    fn space_tile(&mut self, x: i64, y: i64) -> i64 {
-        self.log.push((Step::SpaceTile, 0, x, y));
-        self.answers.get(&(Step::SpaceTile, 0)).copied().unwrap_or(0)
+    fn space_tile(&mut self, x: u32, y: u32) -> bool {
+        self.log.push((Step::SpaceTile, 0, i64::from(x), i64::from(y)));
+        self.answers.get(&(Step::SpaceTile, 0)).copied().unwrap_or(0) != 0
     }
-    fn stray(&mut self, unit: u64) -> i64 {
+    fn stray(&mut self, unit: u64) -> bool {
         assert_eq!(unit, 7);
         self.log.push((Step::Stray, 0, 0, 0));
-        self.answers.get(&(Step::Stray, 0)).copied().unwrap_or(0)
+        self.answers.get(&(Step::Stray, 0)).copied().unwrap_or(0) != 0
     }
     fn random(&mut self, low: f32, high: f32) -> f32 {
         self.log.push((Step::Random, 0, 0, 0));
@@ -271,27 +269,22 @@ impl UaiHost for Mock {
         self.log.push((Step::Herd, 0, 0, 0));
         self.answers.get(&(Step::Herd, 0)).copied().unwrap_or(0) as u64
     }
-    fn herd_group_attack(&mut self, herd: u64) -> bool {
-        self.log.push((Step::HerdGroupAttack, herd, 0, 0));
-        self.answers.get(&(Step::HerdGroupAttack, herd)).copied().unwrap_or(0) != 0
-    }
-    fn herd_parental(&mut self, herd: u64) -> bool {
-        self.log.push((Step::HerdParental, herd, 0, 0));
-        self.answers.get(&(Step::HerdParental, herd)).copied().unwrap_or(0) != 0
-    }
-    fn herd_group_flee(&mut self, herd: u64) -> bool {
-        self.log.push((Step::HerdGroupFlee, herd, 0, 0));
-        self.answers.get(&(Step::HerdGroupFlee, herd)).copied().unwrap_or(0) != 0
+    fn animal_fields(&mut self, herd: u64) -> ee_data::tables::EeDataAnimalFields {
+        self.log.push((Step::AnimalFields, herd, 0, 0));
+        ee_data::tables::EeDataAnimalFields {
+            mHasGroupFlee: self.answers.get(&(Step::AnimalFields, herd)).copied().unwrap_or_default() != 0,
+            ..Default::default()
+        }
     }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
         self.log.push((Step::GroundPoint, 0, 0, 0));
         self.point_input = Some(point);
         self.floats.get(&(Step::GroundPoint, 0)).copied().unwrap_or_default()
     }
-    fn citizen_queue_size(&mut self, unit: u64) -> i64 {
+    fn has_queued_build(&mut self, unit: u64) -> bool {
         assert_eq!(unit, 7);
         self.log.push((Step::CitizenQueueSize, 0, 0, 0));
-        self.answers.get(&(Step::CitizenQueueSize, 0)).copied().unwrap_or(0)
+        self.answers.get(&(Step::CitizenQueueSize, 0)).copied().unwrap_or(0) > 0
     }
     fn pop_build_target(&mut self, unit: u64) -> u64 {
         assert_eq!(unit, 7);
@@ -303,9 +296,9 @@ impl UaiHost for Mock {
         self.log.push((Step::NewBuildRepair, site, 0, 0));
         self.answers.get(&(Step::NewBuildRepair, site)).copied().unwrap_or(0) as u64
     }
-    fn start_action(&mut self, unit: u64, action: i64) {
+    fn start_action(&mut self, unit: u64, action: i32) {
         assert_eq!(unit, 7);
-        self.log.push((Step::StartAction, 0, action, 0));
+        self.log.push((Step::StartAction, 0, i64::from(action), 0));
     }
     fn attack_goal(&mut self, unit: u64) -> u64 {
         assert_eq!(unit, 7);
@@ -324,56 +317,57 @@ impl UaiHost for Mock {
         self.log.push((Step::ConvertAttack, goal, 0, 0));
         self.answers.get(&(Step::ConvertAttack, goal)).copied().unwrap_or(0) != 0
     }
-    fn select_to_release(&mut self, unit: u64, class: u64) -> i64 {
+    fn select_to_release(&mut self, unit: u64, class: u64) -> bool {
         assert_eq!(unit, 7);
         self.log.push((Step::SelectToRelease, class, 0, 0));
-        self.answers.get(&(Step::SelectToRelease, class)).copied().unwrap_or(0)
+        self.answers.get(&(Step::SelectToRelease, class)).copied().unwrap_or(0) != 0
     }
-    fn erupt_volcano(&mut self, unit: u64, class: u64) -> i64 {
+    fn erupt_volcano(&mut self, unit: u64, class: u64) -> bool {
         assert_eq!(unit, 7);
         self.log.push((Step::EruptVolcano, class, 0, 0));
-        self.answers.get(&(Step::EruptVolcano, class)).copied().unwrap_or(0)
+        self.answers.get(&(Step::EruptVolcano, class)).copied().unwrap_or(0) != 0
     }
-    fn has_sunk(&mut self, unit: u64, class: u64) -> i64 {
+    fn has_sunk(&mut self, unit: u64, class: u64) -> bool {
         assert_eq!(unit, 7);
         self.log.push((Step::HasSunk, class, 0, 0));
-        self.answers.get(&(Step::HasSunk, class)).copied().unwrap_or(0)
+        self.answers.get(&(Step::HasSunk, class)).copied().unwrap_or(0) != 0
     }
-    fn enemies_near(&mut self, unit: u64, class: u64) -> i64 {
+    fn enemies_near(&mut self, unit: u64, class: u64) -> bool {
         assert_eq!(unit, 7);
         self.log.push((Step::EnemiesNear, class, 0, 0));
-        self.answers.get(&(Step::EnemiesNear, class)).copied().unwrap_or(0)
+        self.answers.get(&(Step::EnemiesNear, class)).copied().unwrap_or(0) != 0
     }
-    fn passer_near(&mut self, unit: u64, class: u64) -> i64 {
+    fn passer_near(&mut self, unit: u64, class: u64) -> bool {
         assert_eq!(unit, 7);
         self.log.push((Step::PasserNear, class, 0, 0));
-        self.answers.get(&(Step::PasserNear, class)).copied().unwrap_or(0)
+        self.answers.get(&(Step::PasserNear, class)).copied().unwrap_or(0) != 0
     }
-    fn traffic_queue_length(&mut self, unit: u64) -> i64 {
+    fn traffic_queue_length(&mut self, unit: u64) -> u32 {
         assert_eq!(unit, 7);
         self.log.push((Step::TrafficQueueLength, 0, 0, 0));
-        self.answers.get(&(Step::TrafficQueueLength, 0)).copied().unwrap_or(0)
+        self.answers.get(&(Step::TrafficQueueLength, 0)).copied().unwrap_or(0) as u32
     }
-    fn exiting_id(&mut self, unit: u64) -> i64 {
+    fn exiting_id(&mut self, unit: u64) -> Option<u32> {
         assert_eq!(unit, 7);
         self.log.push((Step::ExitingId, 0, 0, 0));
-        self.answers.get(&(Step::ExitingId, 0)).copied().unwrap_or(0)
+        let id = self.answers.get(&(Step::ExitingId, 0)).copied().unwrap_or(0) as i32;
+        (id != -1).then_some(id as u32)
     }
-    fn find_passenger(&mut self, unit: u64, id: i64) -> u64 {
+    fn find_passenger(&mut self, unit: u64, id: u32) -> u64 {
         assert_eq!(unit, 7);
-        self.log.push((Step::FindPassenger, 0, id, 0));
+        self.log.push((Step::FindPassenger, 0, i64::from(id), 0));
         self.answers.get(&(Step::FindPassenger, 0)).copied().unwrap_or(0) as u64
     }
-    fn clearance(&mut self, cargo: u64) -> i64 {
+    fn clearance(&mut self, cargo: u64) -> bool {
         self.log.push((Step::Clearance, cargo, 0, 0));
-        self.answers.get(&(Step::Clearance, cargo)).copied().unwrap_or(0)
+        self.answers.get(&(Step::Clearance, cargo)).copied().unwrap_or(0) != 0
     }
-    fn set_exiting(&mut self, unit: u64, id: i64) {
+    fn clear_exiting(&mut self, unit: u64) {
         assert_eq!(unit, 7);
-        self.log.push((Step::SetExiting, 0, id, 0));
+        self.log.push((Step::SetExiting, 0, -1, 0));
     }
-    fn world_unit(&mut self, id: i64) -> u64 {
-        self.log.push((Step::WorldUnit, 0, id, 0));
+    fn world_unit(&mut self, id: u32) -> u64 {
+        self.log.push((Step::WorldUnit, 0, i64::from(id), 0));
         self.answers.get(&(Step::WorldUnit, 0)).copied().unwrap_or(0) as u64
     }
     fn complex_of(&mut self, target: u64) -> u64 {
@@ -392,7 +386,7 @@ impl UaiHost for Mock {
 #[test]
 fn empty_queue_does_not_set_a_goal() {
     let mut h = Mock::default();
-    assert_eq!(build_queue(&mut h, 7, true), 0);
+    assert!(!start_next_build(&mut h, 7));
     assert_eq!(h.ops(), vec![Step::PopBuildTarget]);
 }
 
@@ -451,7 +445,7 @@ fn a_priest_does_not_attack_a_unit_it_cannot_convert() {
         .answer(Step::GoalKind, 30, 2)
         .answer(Step::IsLandBuilding, 55, 1)
         .float(Step::AttackOf, 55, 2.0)
-        .answer(Step::Category, 0, CATEGORY_BUILDING_PRIEST)
+        .answer(Step::Category, 0, i64::from(CATEGORY_BUILDING_PRIEST))
         .answer(Step::AsComplex, 55, 56);
     h.conversion = (true, Some(true));
     assert!(!attack_nearby(&mut h, 7, 0));
@@ -509,23 +503,14 @@ fn the_obstacle_wait_rounds_as_the_original() {
 }
 
 #[test]
-fn flags_and_ranges() {
-    let mut h = Mock::default();
-    for mask in 0..16 {
-        h.behavior.mCanTargetEnemies = mask & 1 != 0;
-        h.behavior.mCanFlee = mask & 2 != 0;
-        h.behavior.mCanPursuePastInitialContactLOS = mask & 4 != 0;
-        h.behavior.mReturnsToInitialContactLocation = mask & 8 != 0;
-        assert_eq!(behavior_flags(&mut h, 7), mask);
-        assert_eq!(h.ops(), vec![Step::Behavior]);
-        h.log.clear();
-    }
+fn owner_herd_and_ranges() {
     let mut h = Mock::default().answer(Step::HasHuman, 0, 1);
-    assert_eq!(owner_flags(&mut h, 7), 2);
+    assert_eq!(owner(&mut h, 7), Owner { computer: false, human: true });
     let mut h = Mock::default().float(Step::DefaultResponseRange, 0, 12.0);
     assert_eq!(response_range(&mut h, 7), 12.0);
-    let mut h = Mock::default().answer(Step::Herd, 0, 9).answer(Step::HerdGroupFlee, 9, 1);
-    assert_eq!(herd_flags(&mut h, 7), 9);
+    let mut h = Mock::default().answer(Step::Herd, 0, 9).answer(Step::AnimalFields, 9, 1);
+    let herd = herd_behavior(&mut h, 7).unwrap();
+    assert!(herd.mHasGroupFlee && !herd.mHasGroupAttack && !herd.mHasParentalVengeance);
     let mut h = Mock::default().answer(Step::EnemiesNear, 4, 1);
     assert!(member(&mut h, 7, 4, Member::EnemiesNear));
 }
@@ -558,12 +543,12 @@ fn drop_location_starts_clear_but_ground_height_uses_the_input_position() {
 #[test]
 fn the_build_queue_starts_the_next_site() {
     let mut h = Mock::default().answer(Step::PopBuildTarget, 0, 31).answer(Step::NewBuildRepair, 31, 32);
-    assert_eq!(build_queue(&mut h, 7, true), 1);
+    assert!(start_next_build(&mut h, 7));
     let set = *h.asked(Step::SetGoal).unwrap();
     assert_eq!((set.1, set.2), (32, 0));
     assert_eq!(h.asked(Step::StartAction).unwrap().2, 8017);
     let mut h = Mock::default().answer(Step::CitizenQueueSize, 0, 3);
-    assert_eq!(build_queue(&mut h, 7, false), 3);
+    assert!(h.has_queued_build(7));
 }
 
 #[test]
@@ -575,9 +560,11 @@ fn the_attack_goal_flags() {
         .answer(Step::Disabled, 21, 1)
         .answer(Step::Stance, 21, 1)
         .answer(Step::ConvertAttack, 20, 1);
-    assert_eq!(attack_flags(&mut h, 7), 5);
+    assert_eq!(attack_goal_info(&mut h, 7), Some(AttackGoal { valid: false, conversion: true, friendly: false }));
     let mut h = Mock::default();
-    assert_eq!(attack_flags(&mut h, 7), 0);
+    assert_eq!(attack_goal_info(&mut h, 7), None);
+    let mut h = Mock::default().answer(Step::AttackGoal, 0, 20);
+    assert_eq!(attack_goal_info(&mut h, 7), Some(AttackGoal::default()));
 }
 
 #[test]
@@ -589,4 +576,19 @@ fn a_launch_drops_a_vanished_exiting_unit() {
     assert_eq!(h.asked(Step::RemovePlane).unwrap().1, 14);
     let mut h = Mock::default().answer(Step::ExitingId, 0, -1).answer(Step::TrafficQueueLength, 0, 2);
     assert!(launch(&mut h, 7, false));
+}
+
+#[test]
+fn launch_preserves_high_passenger_ids_and_short_circuits_empty_traffic() {
+    let mut h = Mock::default().answer(Step::ExitingId, 0, -2).answer(Step::FindPassenger, 0, 42).answer(
+        Step::Clearance,
+        42,
+        1,
+    );
+    assert!(launch(&mut h, 7, true));
+    assert_eq!(h.asked(Step::FindPassenger).unwrap().2, i64::from(u32::MAX - 1));
+    assert_eq!(h.ops(), [Step::ExitingId, Step::FindPassenger, Step::Clearance]);
+    let mut h = Mock::default();
+    assert!(launch(&mut h, 7, false));
+    assert_eq!(h.ops(), [Step::TrafficQueueLength]);
 }

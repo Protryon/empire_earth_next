@@ -264,7 +264,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            goal_state_call(unit, crate::units::rust_goal::GoalAction::FaceYaw) != 0
+            goal_state_call(unit, crate::units::rust_goal::GoalAction::FaceYaw)
         }
     }
     pub(super) fn goal_start_time(&mut self) {

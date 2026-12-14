@@ -133,7 +133,7 @@ pub enum UnitEdit {
     Facing(u32),
     Tinted(bool),
     Power(i32),
-    SpendFaith(i64),
+    SpendFaith(i32),
     HealDelayFrom(u64),
     LoadoutFrom(u64),
     RestoreBehavior,
@@ -371,7 +371,7 @@ impl UnitEdit {
             Self::ExitingUnit(id) => c.mExitingUnitID = id,
             Self::Facing(facing) => c.mFacing = facing,
             Self::Tinted(tinted) => c.mIsTinted = tinted,
-            Self::SpendFaith(cost) => c.mPower = (i64::from(c.mPower) - cost) as i32,
+            Self::SpendFaith(cost) => c.mPower = c.mPower.wrapping_sub(cost),
             Self::Power(power) => c.mPower = power,
         }
         if matches!(self, Self::Transform(_) | Self::CopyTransform(_) | Self::Position(..)) {

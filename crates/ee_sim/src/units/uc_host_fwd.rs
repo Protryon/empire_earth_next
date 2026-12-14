@@ -102,7 +102,7 @@ pub(super) fn class_at(index: usize) -> u64 {
 }
 
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)
-pub(crate) fn conversion_cost(unit: u64) -> i64 {
+pub(crate) fn conversion_cost(unit: u64) -> i32 {
     use ee_data::world_constants::EEWorldConstant as W;
     let power = with_read(|t| {
         crate::units::rec::unit_view(t, unit).and_then(|u| u.stats()).map_or(0, |s| s.upgrade().fields.mPower)
@@ -111,7 +111,7 @@ pub(crate) fn conversion_cost(unit: u64) -> i64 {
         cost: crate::units::host_fwd::world_long(W::kWorldConversionFaithCost as u32) as i32,
         power: power as i32,
     };
-    i64::from(crate::combat::captured::ee_combat_conversion_cost_captured(&input))
+    crate::combat::captured::ee_combat_conversion_cost_captured(&input)
 }
 
 pub(super) fn air_sound(class: u64, unit: u64, sound: u64, outs: &mut crate::units::uc_rest::SoundOuts<'_>) {
