@@ -132,11 +132,11 @@ fn a_simple_unit_sounds_at_its_tile_corner() {
         .float(EE_UNITS_UC_R_COMPUTE_SOUND, [0.1, 0.2, 0.3, 0.0]);
     let (mut v, mut p, mut q) = (9.0f32, 9.0f32, 9.0f32);
     let mut outs = SoundOuts { volume: &mut v, pan: &mut p, pitch: &mut q };
-    sound(&mut h, EE_UNITS_UC_SOUND_BASE, 1, 2, 0, &mut outs);
+    base_sound(&mut h, 1, 2, 0, &mut outs);
     assert_eq!((*outs.volume, *outs.pan, *outs.pitch), (0.1, 0.2, 0.3));
     assert_eq!(h.floats_of(EE_UNITS_UC_R_COMPUTE_SOUND)[0], [4.0, 5.0, 0.5, 1.0]);
     let mut h = Mock::default().answer(EE_UNITS_UC_COMPLEX_OF, 8).answer(EE_UNITS_UC_R_HAS_TILE_NODE, 1);
-    sound(&mut h, EE_UNITS_UC_SOUND_HELICOPTER_PRIEST, 1, 2, 0, &mut outs);
+    helicopter_priest_sound(&mut h, 1, 2, 0, &mut outs);
     assert!(h.at(EE_UNITS_UC_R_DOPPLER_PITCH) < h.at(EE_UNITS_UC_R_IS_SEEN));
     assert_eq!(v, 0.0);
 }

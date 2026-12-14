@@ -369,7 +369,7 @@ fn not_flare_or_volcano<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> bool {
 ///
 pub fn sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
     let chosen = body(&mut S { h: &mut *h, class, unit: 0 }, EE_UNITS_BODY_GET_SOUND_PARAMETERS);
-    let what = match chosen {
+    match chosen {
         1 | 6 => {
             h.uc_typed(crate::units::uc_body::UcTypedOp::AirSound {
                 class,
@@ -379,14 +379,12 @@ pub fn sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, o
                 pan: outs.pan,
                 pitch: outs.pitch,
             });
-            return;
         }
-        2 => uc_rest::EE_UNITS_UC_SOUND_HELICOPTER_PRIEST,
-        3 | 5 => uc_rest::EE_UNITS_UC_SOUND_SPACESHIP,
-        4 => uc_rest::EE_UNITS_UC_SOUND_LAND_PRIEST,
-        _ => uc_rest::EE_UNITS_UC_SOUND_BASE,
-    };
-    uc_rest::sound(h, what, class, unit, sound, outs);
+        2 => uc_rest::helicopter_priest_sound(h, class, unit, sound, outs),
+        3 | 5 => uc_rest::moving_sound(h, class, unit, sound, outs),
+        4 => uc_rest::land_priest_sound(h, class, unit, sound, outs),
+        _ => uc_rest::base_sound(h, class, unit, sound, outs),
+    }
 }
 
 #[cfg(not(test))]

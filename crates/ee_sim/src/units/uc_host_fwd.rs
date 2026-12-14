@@ -197,11 +197,7 @@ pub(crate) fn conversion_cost(unit: u64) -> i64 {
 }
 
 pub(super) fn air_sound(class: u64, unit: u64, sound: u64, outs: &mut crate::units::uc_rest::SoundOuts<'_>) {
-    crate::units::uc_rest::game::ee_units_uc_rest_sound(
-        crate::units::uc_rest::EE_UNITS_UC_SOUND_BASE,
-        [class, unit, sound],
-        outs,
-    );
+    base_sound(&mut crate::units::uc_body::game::Game::default(), class, unit, sound, outs);
     let cam = crate::units::uu_host::sound_camera(None).unwrap_or_default();
     let (loc, vel) =
         crate::units::host_fwd::with_complex_unit(unit, |u| (u.physical_model.location.m, u.complex.mVelocity))

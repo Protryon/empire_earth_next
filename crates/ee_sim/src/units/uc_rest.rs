@@ -144,12 +144,6 @@ pub const EE_UNITS_UC_R_VEC_TILES_SIZE: i32 = 3166;
 /// tile vector `a`'s `clear()`
 pub const EE_UNITS_UC_R_VEC_TILES_CLEAR: i32 = 3167;
 
-// ---- the sound bodies (`ee_units_uc_rest_sound`'s `what`)
-pub const EE_UNITS_UC_SOUND_BASE: i32 = 3240;
-pub const EE_UNITS_UC_SOUND_LAND_PRIEST: i32 = 3241;
-pub const EE_UNITS_UC_SOUND_HELICOPTER_PRIEST: i32 = 3242;
-pub const EE_UNITS_UC_SOUND_SPACESHIP: i32 = 3243;
-
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_GATHER: i64 = 6;
 const GOAL_EXPLORE: i64 = 10;
@@ -340,29 +334,35 @@ fn doppler<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, out
     outs.set(&f);
 }
 
-/// The sound body `what` (`EE_UNITS_UC_SOUND_*`) of `class` for `unit` and `sound`.
-pub fn sound<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
+/// The land priest is inaudible when its owner is hidden.
+pub fn land_priest_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
     base_sound(h, class, unit, sound, outs);
-    match what {
-        EE_UNITS_UC_SOUND_LAND_PRIEST => {
-            let mut s = S { h, class, unit: 0 };
-            let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
-            if owner != 0 && s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
-                *outs.volume = 0.0;
-            }
+    let mut s = S { h, class, unit: 0 };
+    let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
+    if owner != 0 && s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
+        *outs.volume = 0.0;
+    }
+}
+
+pub fn moving_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
+    base_sound(h, class, unit, sound, outs);
+    doppler(h, class, unit, sound, outs);
+}
+
+pub fn helicopter_priest_sound<H: UcHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    sound: u64,
+    outs: &mut SoundOuts<'_>,
+) {
+    moving_sound(h, class, unit, sound, outs);
+    let mut s = S { h, class, unit: 0 };
+    if s.a(EE_UNITS_UC_R_HAS_TILE_NODE, unit) != 0 {
+        let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
+        if s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
+            *outs.volume = 0.0;
         }
-        EE_UNITS_UC_SOUND_HELICOPTER_PRIEST => {
-            doppler(h, class, unit, sound, outs);
-            let mut s = S { h, class, unit: 0 };
-            if s.a(EE_UNITS_UC_R_HAS_TILE_NODE, unit) != 0 {
-                let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
-                if s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
-                    *outs.volume = 0.0;
-                }
-            }
-        }
-        EE_UNITS_UC_SOUND_SPACESHIP => doppler(h, class, unit, sound, outs),
-        _ => {}
     }
 }
 
@@ -762,11 +762,6 @@ pub mod game {
     }
     pub fn release_classes() {
         super::release_classes(&mut Game::default());
-    }
-
-    /// The sound body `stmt` (`EE_UNITS_UC_SOUND_*`) of `objs[0]` for `objs[1]` (an `EEUnit`) and `objs[2]`.
-    pub fn ee_units_uc_rest_sound(stmt: i32, objs: [u64; 3], outs: &mut SoundOuts<'_>) {
-        super::sound(&mut Game::default(), stmt, objs[0], objs[1], objs[2], outs);
     }
 }
 
