@@ -546,7 +546,6 @@ mod imp {
     use ee_sim::combat::cg_query::ee_units_cgq_find_drop_location;
     use ee_sim::units::cu_inline::ee_units_cu_outermost_carrier;
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
-    use ee_sim::units::cu_more::game::ee_units_cu_more;
     use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
 
     use ee_sim::units::goal_calls::ee_units_goal_new_location;
@@ -567,8 +566,6 @@ mod imp {
     // the bodies' constants (ee_sim's, as the C++ passed them)
 
     use ee_sim::units::cls_dispatch::{EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_GROUND_LOCATION};
-
-    use ee_sim::units::cu_more::EE_UNITS_CUM_DO_EFFECT_HEIGHT;
 
     use ee_sim::units::u12a_small::{EE_UNITS_CU_T_DO_SET_LOCATION, EE_UNITS_CU_T_DO_SET_OWNER};
     use ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
@@ -1965,17 +1962,10 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_effect_height_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        f64::from(ee_units_cu_more(
-            EE_UNITS_CUM_DO_EFFECT_HEIGHT,
+        f64::from(ee_sim::units::cu_more::effect_height(
+            &mut ee_sim::units::cu_body::game::Game::default(),
             p as u64,
-            b(a[0]) as i64,
-            0,
-            0,
-            0.0,
-            0.0,
-            0.0,
-            None,
-            None,
+            b(a[0]),
         ))
     }
 
