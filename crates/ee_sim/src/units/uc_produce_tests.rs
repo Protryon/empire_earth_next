@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 /// `sequences`; the searches answer `placed` and record their arguments.
 #[derive(Default)]
 struct Mock {
+    queued: u64,
+    targets: BTreeMap<u64, u64>,
     goal_kinds: BTreeMap<u64, u8>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
@@ -17,6 +19,14 @@ struct Mock {
 }
 
 impl Mock {
+    fn with_first_goal(mut self, goal: u64) -> Self {
+        self.queued = goal;
+        self
+    }
+    fn with_target(mut self, goal: u64, target: u64) -> Self {
+        self.targets.insert(goal, target);
+        self
+    }
     fn with_goal_kind(mut self, goal: u64, kind: u8) -> Self {
         self.goal_kinds.insert(goal, kind);
         self
@@ -45,6 +55,15 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn first_queued_goal(&mut self, _: u64, _: usize) -> u64 {
+        self.queued
+    }
+    fn attack_unit_target(&mut self, goal: u64) -> u64 {
+        self.targets.get(&goal).copied().unwrap_or_default()
+    }
+    fn read_goal_location(&mut self, _goal: u64, point: &mut [f32; 3]) {
+        *point = [5.5, 6.5, 0.0];
+    }
     fn goal_type(&mut self, goal: u64) -> u8 {
         self.goal_kinds.get(&goal).copied().unwrap_or_default()
     }
@@ -52,12 +71,9 @@ impl UcHost for Mock {
         self.classes.get(&class).copied().unwrap_or_default()
     }
     #[allow(clippy::too_many_arguments)]
-    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
+    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, _f: &mut [f32; 4]) -> i64 {
         assert_eq!((class, unit), (100, 1));
         self.log.push((op, a, b, c));
-        if op == EE_UNITS_UC_GOAL_LOCATION {
-            *f = [5.5, 6.5, 0.0, 0.0];
-        }
         if let Some(values) = self.sequences.get_mut(&(op, a)) {
             if !values.is_empty() {
                 return values.remove(0);
@@ -146,7 +162,7 @@ fn the_queued_goals_are_handed_on() {
     // two queued goals: a build target (kept as such) and a location moved onto standable ground
     let mut h = base()
         .answer(EE_UNITS_UC_CREATE_AT, 40, 9)
-        .answer(EE_UNITS_UC_QUEUED_GOAL, 0, 70)
+        .with_first_goal(70)
         .sequence(EE_UNITS_UC_QUEUE_LEN, 0, &[2, 2, 2])
         .sequence(EE_UNITS_UC_QUEUE_GOAL, 0, &[71, 72])
         .answer(EE_UNITS_UC_GOAL_SUITS, 71, 1)
@@ -173,14 +189,14 @@ fn the_queued_goals_are_handed_on() {
 fn a_citizens_attack_becomes_gathering() {
     let mut h = base()
         .answer(EE_UNITS_UC_CREATE_AT, 40, 9)
-        .answer(EE_UNITS_UC_QUEUED_GOAL, 0, 70)
+        .with_first_goal(70)
         .sequence(EE_UNITS_UC_QUEUE_LEN, 0, &[1, 1])
         .answer(EE_UNITS_UC_QUEUE_GOAL, 0, 71)
         .answer(EE_UNITS_UC_GOAL_SUITS, 71, 1)
         .answer(EE_UNITS_UC_GOAL_CLONE, 71, 81)
         .with_goal_kind(81, 2)
         .answer(EE_UNITS_UC_UNIT_CATEGORY, 9, 6)
-        .answer(EE_UNITS_UC_ATTACK_TARGET, 81, 50)
+        .with_target(81, 50)
         .answer(EE_UNITS_UC_CAN_GATHER, 9, 1)
         .answer(EE_UNITS_UC_NEW_GATHER, 50, 82);
     assert!(produce_unit(&mut h, 100, 1, 40, false));

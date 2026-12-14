@@ -166,12 +166,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             scratch.tile = crate::units::uu_body::game::update_tile(unit, matrix);
             0
         }
-        UcTypedOp::LocationMatrix { target, out, .. } => {
-            if let Some(m) = crate::units::rec::with_unit(target, |u| u.physical_model.location.m) {
-                *out = m;
-            }
-            0
-        }
         UcTypedOp::AlignYaw { target, placement, adjusted, .. } => {
             let Some(m) = crate::units::rec::with_unit(target, |u| u.physical_model.location.m) else {
                 return 0;

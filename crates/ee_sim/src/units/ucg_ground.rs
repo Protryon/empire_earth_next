@@ -136,7 +136,7 @@ pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64,
     );
     let mut target = [0.0f32; 3];
     let goal = s.h.current_goal(s.unit);
-    s.point(EE_UNITS_UC_GOAL_LOCATION, goal, 0, 0, &mut target);
+    s.h.read_goal_location(goal, &mut target);
     let unload = s.h.unload_goal(plane, [target[0] as i32, target[1] as i32]);
     s.ab(EE_UNITS_UC_QUEUE_GOAL_ON, plane, unload as i64);
     s.h.edit_unit(plane, UnitEdit::FlightTime(1_000_000));
@@ -150,7 +150,7 @@ pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64,
 /// `NavalUnitCreated(unit)`: a new ship at sea level (z 0), with the class's resource type and amount.
 pub fn naval_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut t = GeTransformation::IDENTITY;
-    h.uc_typed(UcTypedOp::LocationMatrix { op: EE_UNITS_UC_LOCATION_MATRIX, class, unit, target: unit, out: &mut t.m });
+    h.read_transform(unit, &mut t.m);
     base_unit_created(&mut *h, class, unit);
     let mut s = S { h, class, unit };
     t.m[2][3] = 0.0;

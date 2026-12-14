@@ -155,13 +155,13 @@ fn a_healed_unit_with_a_goal_is_picked_to_leave() {
 
 #[test]
 fn a_human_bomber_leaves_by_its_rally_queue() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CARGO_COUNT, 1).answer(EE_UNITS_UC_QUEUED_GOAL, 5);
+    let mut h = Mock::default().answer(EE_UNITS_UC_CARGO_COUNT, 1).with_first_goal(5);
     h.building.passengers.push((
         70,
         Passenger { healed: true, human: true, family: FAMILY_BOMBER, paratrooper: true, ..Default::default() },
     ));
     assert!(select_to_release(&mut h, 1, 2));
-    assert_eq!(h.args(EE_UNITS_UC_QUEUED_GOAL), [(0, 4, 0)]);
+    assert_eq!(h.queue_reads, [(2, 4)]);
 }
 
 #[test]
@@ -227,10 +227,7 @@ fn a_released_unit_copies_its_own_queue_and_takes_off() {
 #[test]
 fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
     let mut h = airfield(
-        Mock::default()
-            .answer(EE_UNITS_UC_QUEUED_GOAL, 5)
-            .answer(EE_UNITS_UC_GET_TILE, 9)
-            .answer(EE_UNITS_UC_NEW_LOCATION, 55),
+        Mock::default().with_first_goal(5).answer(EE_UNITS_UC_GET_TILE, 9).answer(EE_UNITS_UC_NEW_LOCATION, 55),
     );
     h.building.passengers[0].1 = Passenger {
         id: 12,

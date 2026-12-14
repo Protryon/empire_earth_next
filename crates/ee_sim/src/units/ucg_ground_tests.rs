@@ -91,7 +91,7 @@ fn new_units_take_the_class_resource() {
 
 #[test]
 fn the_paratroop_plane_comes_in_beyond_the_map() {
-    let mut h = Mock::default().cruise(3.0).float(EE_UNITS_UC_GOAL_LOCATION, [7.5, 8.5, 0.0, 0.0]);
+    let mut h = Mock::default().cruise(3.0).with_location([7.5, 8.5, 0.0]);
     let start = approach_tile([1, 3], |x, y| x == 1 && (y == 3 || y == 4 || y == 6));
     call_paratroop_plane(&mut h, 1, 2, start);
     assert_eq!(h.ground.plane, Some([1.0, 4.0, 3.0]));
@@ -106,7 +106,9 @@ fn the_paratroop_plane_comes_in_beyond_the_map() {
 fn a_new_ship_sits_at_sea_level() {
     let mut h = Mock::default();
     naval_created(&mut h, 1, 2);
-    assert!(h.at(EE_UNITS_UC_LOCATION_MATRIX) < h.edit_at(UnitEdit::HealDelayFrom(1)));
+    let (unit, _, completed) = h.transform_reads[0];
+    assert_eq!(unit, 2);
+    assert!(h.edits[completed..].iter().any(|e| e.2 == UnitEdit::HealDelayFrom(1)));
     let (at, id, z) = h.ground.ship.unwrap();
     assert!(at > h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED));
     assert_eq!((id, z), (2, 0.0));

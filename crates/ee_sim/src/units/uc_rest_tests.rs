@@ -75,7 +75,9 @@ fn a_helicopter_priest_aims_at_its_attack_and_lands() {
 fn a_new_helicopter_priest_takes_its_height() {
     let mut h = Mock::default().float(EE_UNITS_UC_R_HEIGHT_AT, [4.5, 0.0, 0.0, 0.0]);
     helicopter_priest_created(&mut h, 1, 2);
-    assert!(h.at(EE_UNITS_UC_LOCATION_MATRIX) < h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED));
+    let (unit, completed, _) = h.transform_reads[0];
+    assert_eq!(unit, 2);
+    assert!(completed <= h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED));
     assert!(h.at(EE_UNITS_UC_R_HEIGHT_AT) < h.at(EE_UNITS_UC_R_SET_TRANSFORMATION));
     assert!(h.edited(2, UnitEdit::Height(4.5)));
 }

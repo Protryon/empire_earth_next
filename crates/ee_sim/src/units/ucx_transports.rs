@@ -205,7 +205,7 @@ fn lift<H: UcHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation) {
 /// height.
 pub fn helicopter_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut t = GeTransformation::IDENTITY;
-    h.uc_typed(UcTypedOp::LocationMatrix { op: EE_UNITS_UC_LOCATION_MATRIX, class, unit, target: unit, out: &mut t.m });
+    h.read_transform(unit, &mut t.m);
     transport_created(&mut *h, class, unit);
     lift(&mut S { h, class, unit }, &mut t);
 }
@@ -213,7 +213,7 @@ pub fn helicopter_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) 
 /// `SpaceshipVirtual78(unit)`: a new spaceship set up as any unit, lifted to its flying height.
 pub fn spaceship_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut t = GeTransformation::IDENTITY;
-    h.uc_typed(UcTypedOp::LocationMatrix { op: EE_UNITS_UC_LOCATION_MATRIX, class, unit, target: unit, out: &mut t.m });
+    h.read_transform(unit, &mut t.m);
     base_unit_created(&mut *h, class, unit);
     lift(&mut S { h, class, unit }, &mut t);
 }

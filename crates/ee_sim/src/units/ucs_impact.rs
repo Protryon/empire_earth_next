@@ -240,7 +240,7 @@ pub fn missile_ground<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> b
         s.point(EE_UNITS_UCS_PLACE_ON_GROUND, 0, 0, 0, &mut position);
         let mut t = GeTransformation::IDENTITY;
         let unit = s.unit;
-        s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+        s.h.read_transform(unit, &mut t.m);
         t.m[2][3] += out.offset;
         s.update_tile(&t.m);
     }
