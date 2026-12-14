@@ -7,6 +7,17 @@ use std::sync::{Mutex, RwLock};
 
 pub const KINDS: usize = 0x48;
 
+/// Database effect kinds can include modded values outside the stock enum.
+/// Only the first 72 kinds have a corresponding graphic media list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GraphicKind(pub i32);
+
+impl GraphicKind {
+    fn media_index(self) -> Option<usize> {
+        usize::try_from(self.0).ok().filter(|&i| i < KINDS)
+    }
+}
+
 /// The three follow-on effects are table indices until all rows exist.
 pub struct EffectRow {
     pub fields: EeDataGraphicEffectFields,
@@ -57,9 +68,9 @@ impl GraphicEffects {
     pub fn read<T>(&self, handle: usize, f: impl FnOnce(&GraphicEffectRecord) -> T) -> Option<T> {
         self.rows.read().unwrap().records.get(&handle).map(|r| f(r))
     }
-    pub fn set_kind(&self, handle: usize, kind: i32) {
+    pub fn set_kind(&self, handle: usize, kind: GraphicKind) {
         if let Some(record) = self.rows.write().unwrap().records.get_mut(&handle) {
-            record.fields.mKind = kind;
+            record.fields.mKind = kind.0;
         }
     }
     pub fn retain(&self, handle: usize) {
@@ -137,8 +148,9 @@ impl GraphicEffects {
             }
         }
     }
-    pub fn kind_list(&self, kind: i32) -> Vec<usize> {
-        self.by_kind.read().unwrap().get(kind as usize).cloned().unwrap_or_default()
+    pub fn kind_list(&self, kind: GraphicKind) -> Vec<usize> {
+        let Some(index) = kind.media_index() else { return Vec::new() };
+        self.by_kind.read().unwrap().get(index).cloned().unwrap_or_default()
     }
     pub fn ids(&self) -> Vec<u32> {
         self.ids.lock().unwrap().iter().copied().collect()
@@ -169,7 +181,7 @@ impl GraphicEffects {
         if object != 0 {
             apply(object, Some(id));
         } else {
-            for object in self.kind_list(kind) {
+            for object in self.kind_list(GraphicKind(kind)) {
                 apply(object, None);
             }
         }
