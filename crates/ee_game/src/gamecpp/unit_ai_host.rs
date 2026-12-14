@@ -172,63 +172,6 @@ fn _cstr_marker(_: &CStr) {}
 
 // ---- EEFOFindNewTargetNearOldTarget.cpp hosts
 
-/// `ee_units_uu_host_sound_view` (was `EEFOFindNewTargetNearOldTarget.cpp`).
-/// cbindgen:ignore
-pub fn uu_host_sound_view(which: i32, location: Option<&[f32; 3]>, out_values: Option<&mut [f32; 4]>) -> f32 {
-    use ee_sim::units::uu_world::{
-        EE_UNITS_UU_SOUND_CAMERA, EE_UNITS_UU_SOUND_CAMERA_POINT, EE_UNITS_UU_SOUND_SEEN, EE_UNITS_UU_SOUND_Y_CLIP,
-        EE_UNITS_UU_SOUND_ZOOM,
-    };
-    match which {
-        EE_UNITS_UU_SOUND_SEEN => {
-            let loc = *location.unwrap_or(&[0.0; 3]);
-            let x = loc[0].floor() as i32 as u32;
-            let y = loc[1].floor() as i32 as u32;
-            let token = rec::world_read();
-            let Some(world) = ee_sim::world::view::WorldView::global(&token) else { return 0.0 };
-            let Some(tile) = world.map().and_then(|map| map.tile(i64::from(x), i64::from(y))) else {
-                return 0.0;
-            };
-            if world
-                .current_player()
-                .is_some_and(|player| player.sees_all() || tile.visibility(player.id() as usize) > 1)
-            {
-                1.0
-            } else {
-                0.0
-            }
-        }
-        EE_UNITS_UU_SOUND_CAMERA_POINT => {
-            if let (Some(loc), Some(out)) = (location, out_values) {
-                let mut pt = ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 };
-                let mut dist = 0.0f32;
-                crate::gamecpp::utilities::ee_gamecpp_camera_point(
-                    loc.as_ptr().cast(),
-                    core::ptr::from_mut(&mut pt).cast(),
-                    &mut dist,
-                );
-                out[0] = pt.x;
-                out[1] = pt.y;
-                out[2] = pt.z;
-                out[3] = dist;
-            }
-            0.0
-        }
-        EE_UNITS_UU_SOUND_CAMERA => {
-            let t = rec::g_rts().mTransformation;
-            if let Some(out) = out_values {
-                out[0] = t.m[0][3];
-                out[1] = t.m[1][3];
-                out[2] = t.m[2][3];
-            }
-            0.0
-        }
-        EE_UNITS_UU_SOUND_Y_CLIP => rec::ref_of(crate::gamecpp::rast::game_viewport()).y_clipping_plane,
-        EE_UNITS_UU_SOUND_ZOOM => crate::gamecpp::camera_io::zoom(),
-        _ => 0.0,
-    }
-}
-
 /// The editor uses -1 when no unit is under the mouse.
 pub fn editor_unit_under_mouse() -> i32 {
     #[cfg(not(test))]

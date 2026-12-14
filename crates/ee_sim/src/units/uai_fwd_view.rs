@@ -9,6 +9,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::audio::{self, Command as SoundCommand, Playback};
 use ee_base::math::types::GeTransformation;
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -353,15 +354,15 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
         }
         EE_UNITS_UPD_X_PLAY_SAMPLE => {
             let fp = ctx.sound_params;
-            (crate::host::game().ee_units_snd_play_sample)(a as u64, fp[0], fp[1], fp[2], false, true);
+            audio::play(a as u64, Playback::Spatial([fp[0], fp[1], fp[2]]), None);
             0
         }
         EE_UNITS_UPD_X_GATE_SOUND => {
-            (crate::host::game().ee_units_snd_get)(crate::game_ids::EESoundID::kSoundGate as u32) as usize as i64
+            crate::world::game_hooks::shared().sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) as i64
         }
         EE_UNITS_UPD_X_PLAY_SOUND => {
             let fp = ctx.sound_params;
-            (crate::host::game().ee_units_snd_play)(a as u64, fp[0], fp[1], fp[2]);
+            audio::submit(SoundCommand::OneShot(a as usize, [fp[0], fp[1], fp[2]]));
             0
         }
         crate::units::actions::EE_UNITS_ACT_RANDOM_ANIMATION_TIME => {

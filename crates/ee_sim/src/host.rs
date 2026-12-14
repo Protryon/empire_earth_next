@@ -24,6 +24,8 @@ pub enum FxMediaOp {
 
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
+    pub ee_units_snd_play: fn(crate::units::audio::Command<'_>),
+    pub ee_units_uu_host_sound_view: fn([f32; 3]) -> crate::units::uu_world::SoundProjection,
     pub ee_units_fx_media: fn(u64, FxMediaOp),
     pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRef, bool) -> i32,
     /// The game executes the same message records as a human player.
@@ -45,12 +47,6 @@ pub struct GameHost {
         &mut Option<crate::geom::model_handle::ModelHandle>,
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
-    pub ee_units_snd_get: fn(u32) -> *mut c_void,
-    pub ee_units_snd_play: fn(u64, f32, f32, f32) -> i32,
-    pub ee_units_snd_volume: fn(u64) -> f32,
-    pub ee_units_snd_play_sample: fn(u64, f32, f32, f32, bool, bool),
-    pub ee_units_snd_play_node: fn(u64, f32, f32, f32) -> u64,
-    pub ee_units_snd_node_op: fn(usize, i32, f32, f32, f32) -> i64,
     pub player_chat_result: fn(&[u8], &[u8]),
     pub execute_player_message: fn(usize),
     pub player_effect_media: fn(u32) -> usize,
@@ -63,7 +59,6 @@ pub struct GameHost {
     pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
-    pub ee_units_uu_host_sound_view: fn(i32, Option<&[f32; 3]>, Option<&mut [f32; 4]>) -> f32,
     pub world_line: fn() -> ee_base::math::types::Ge3DLine,
     pub ee_units_uc_host: fn(crate::units::uc_class::UnitClassRequest<'_>) -> i64,
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),

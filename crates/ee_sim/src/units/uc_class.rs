@@ -427,8 +427,8 @@ pub mod game {
             use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle, SoundObjectHandle};
             let bytes = ee_data::tables::object_bytes_by_addr(record as usize).expect("live dbobjects class record");
             let media = ClassMedia::decode(&bytes);
-            let host = crate::host::game();
-            let sound = |id| SoundObjectHandle::from_ptr((host.ee_units_snd_get)(id).cast());
+            let shared = crate::world::game_hooks::shared();
+            let sound = |id| SoundObjectHandle::from_raw(shared.sounds.handle(id));
             // These are catalog lookups only. Complete them before borrowing the pending class.
             let button = ButtonHandle::from_index(media.button);
             let model = GraphicObjectHandle::from_media_index(media.graphic);

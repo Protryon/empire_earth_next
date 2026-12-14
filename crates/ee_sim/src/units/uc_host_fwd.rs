@@ -6,6 +6,7 @@
 // a constant not in scope would be a binding pattern: refuse it
 #![deny(unreachable_patterns, non_snake_case)]
 
+use crate::units::audio::{self, Command as SoundCommand, Playback};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
@@ -208,13 +209,7 @@ pub(super) fn air_sound(class: u64, unit: u64, sound: u64, outs: &mut crate::uni
         [class, unit, sound],
         outs,
     );
-    let mut cam_out = [0.0f32; 4];
-    (crate::host::game().ee_units_uu_host_sound_view)(
-        crate::units::uu_world::EE_UNITS_UU_SOUND_CAMERA,
-        Some(&[0.0; 3]),
-        Some(&mut cam_out),
-    );
-    let cam = [cam_out[0], cam_out[1], cam_out[2]];
+    let cam = crate::units::uu_host::sound_camera(None).unwrap_or_default();
     let (loc, vel) =
         crate::units::host_fwd::with_complex_unit(unit, |u| (u.physical_model.location.m, u.complex.mVelocity))
             .unwrap_or_default();
@@ -505,7 +500,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_R_SOUND_VOLUME => {
-            f[0] = (crate::host::game().ee_units_snd_volume)(a);
+            f[0] = audio::volume(a);
             0
         }
         EE_UNITS_UC_R_LOAD_INDICATOR => {
@@ -519,26 +514,46 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_PLAY_SAMPLE => {
-            (crate::host::game().ee_units_snd_play_sample)(a, 0.0, 0.0, 1.0, true, false);
+            audio::play(a, Playback::DefaultVolume, None);
             0
         }
         EE_UNITS_UC_SOUND_NONE | EE_UNITS_UC_SOUND_SAMPLE | EE_UNITS_UC_SET_SOUND_PARAMETERS => {
             let snd = with_unit(unit, |u| crate::ids::SoundInstanceHandle::opt_raw(u.complex.mSound)).unwrap_or(0);
-            let node = crate::host::game().ee_units_snd_node_op;
             match op {
-                EE_UNITS_UC_SOUND_NONE => node(snd, 5, 0.0, 0.0, 0.0),
-                EE_UNITS_UC_SOUND_SAMPLE => node(snd, 6, 0.0, 0.0, 0.0),
-                _ => node(snd, 7, f[0], f[1], f[2]),
+                EE_UNITS_UC_SOUND_NONE => {
+                    let mut id = u32::MAX;
+                    audio::submit(SoundCommand::Instance(snd, &mut id));
+                    i64::from(id == u32::MAX)
+                }
+                EE_UNITS_UC_SOUND_SAMPLE => {
+                    let mut id = u32::MAX;
+                    audio::submit(SoundCommand::SampleId(snd, &mut id));
+                    i64::from(id)
+                }
+                _ => {
+                    audio::submit(SoundCommand::Parameters(snd, [f[0], f[1], f[2]]));
+                    0
+                }
             }
         }
         EE_UNITS_UC_PLAY_SOUND => {
-            (crate::host::game().ee_units_snd_play_sample)(a, f[0], f[1], f[2], false, true);
+            audio::play(a, Playback::Spatial([f[0], f[1], f[2]]), None);
             0
         }
-        EE_UNITS_UC_STOP_SOUND => (crate::host::game().ee_units_snd_node_op)(a as usize, 3, 0.0, 0.0, 0.0),
-        EE_UNITS_UC_IS_LOOPING => (crate::host::game().ee_units_snd_node_op)(a as usize, 4, 0.0, 0.0, 0.0),
-        EE_UNITS_UC_PLAY_REFERENCED => (crate::host::game().ee_units_snd_play_node)(a, f[0], f[1], f[2]) as i64,
-        EE_UNITS_UC_NODE_DEREFERENCE => (crate::host::game().ee_units_snd_node_op)(a as usize, 1, 0.0, 0.0, 0.0),
+        EE_UNITS_UC_STOP_SOUND => {
+            audio::submit(SoundCommand::StopUnlessLooping(a as usize));
+            0
+        }
+        EE_UNITS_UC_IS_LOOPING => {
+            let mut looping = false;
+            audio::submit(SoundCommand::Looping(a as usize, &mut looping));
+            i64::from(looping)
+        }
+        EE_UNITS_UC_PLAY_REFERENCED => audio::referenced(a, [f[0], f[1], f[2]]) as i64,
+        EE_UNITS_UC_NODE_DEREFERENCE => {
+            audio::submit(SoundCommand::Release(a as usize));
+            0
+        }
         EE_UNITS_UC_SOUND_LOAD | EE_UNITS_UC_SOUND_UNLOAD => {
             let sound = SoundObjectHandle::from_raw(a as usize);
             (crate::host::game().ee_units_media_load)(MediaRef::Sound(sound), op == EE_UNITS_UC_SOUND_LOAD);
@@ -563,18 +578,18 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UCP_SOUND_PLAY => {
-            (crate::host::game().ee_units_snd_play)(a, f[0], f[1], f[2]);
+            audio::submit(SoundCommand::OneShot(a as usize, [f[0], f[1], f[2]]));
             0
         }
         EE_UNITS_UCP_PLAY_FULL => {
-            (crate::host::game().ee_units_snd_play_sample)(a, 1.0, 0.0, 1.0, false, false);
+            audio::play(a, Playback::Once([1.0, 0.0, 1.0]), None);
             0
         }
         EE_UNITS_UCP_TOWER_SOUND_AT => {
-            let snd =
-                (crate::host::game().ee_units_snd_get)(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32)
-                    as usize as u64;
-            let vol = (crate::host::game().ee_units_snd_volume)(snd);
+            let snd = crate::world::game_hooks::shared()
+                .sounds
+                .handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32) as u64;
+            let vol = audio::volume(snd);
             let loc = [f[0], f[1], f[2]];
             let out = crate::units::uu_ffi::compute_sound(vol, loc);
             f[0] = out[0];
@@ -583,10 +598,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UCP_PLAY_TOWER_SOUND => {
-            let snd =
-                (crate::host::game().ee_units_snd_get)(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32)
-                    as usize as u64;
-            (crate::host::game().ee_units_snd_play_sample)(snd, f[0], f[1], f[2], false, false);
+            let snd = crate::world::game_hooks::shared()
+                .sounds
+                .handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32) as u64;
+            audio::play(snd, Playback::Once([f[0], f[1], f[2]]), None);
             0
         }
         EE_UNITS_UC_R_RTS_TILE_ADD | EE_UNITS_UCG_TILE_ADD => {
@@ -1592,7 +1607,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
             0
         }
         EE_COMBAT_SHOT_X_PLAY => {
-            (crate::host::game().ee_units_snd_play_sample)(a, at[0], at[1], at[2], false, true);
+            audio::play(a, Playback::Spatial([at[0], at[1], at[2]]), None);
             0
         }
         _ => return None,

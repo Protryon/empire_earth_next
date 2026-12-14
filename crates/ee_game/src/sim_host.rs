@@ -4,6 +4,7 @@ use ee_sim::host::GameHost;
 
 /// The table (crates/ee_sim/src/host.rs).
 pub(crate) static GAME_HOST: GameHost = GameHost {
+    ee_units_uu_host_sound_view: crate::gamecpp::utilities::project_sound,
     ee_ai_execute: crate::ai_host::exec,
     ee_scenariocpp_host_world: crate::gamecpp::scenario_host::host_world,
     ee_scenariocpp_world_y: crate::gamecpp::scenario_host::world_y,
@@ -18,12 +19,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gamecpp_fx_place_track_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_track_decal,
     ee_gamecpp_state_doppelganger_push: crate::gamecpp::state::ee_gamecpp_state_doppelganger_push,
     ee_ge_pm_set_model: ee_render::model_cache::set_placed_model,
-    ee_units_snd_get: crate::gamecpp::unit_media::ee_units_snd_get,
     ee_units_snd_play: crate::gamecpp::unit_media::ee_units_snd_play,
-    ee_units_snd_volume: crate::gamecpp::unit_media::ee_units_snd_volume,
-    ee_units_snd_play_sample: crate::gamecpp::unit_media::ee_units_snd_play_sample,
-    ee_units_snd_play_node: crate::gamecpp::unit_media::ee_units_snd_play_node,
-    ee_units_snd_node_op: crate::gamecpp::unit_media::ee_units_snd_node_op,
     ee_units_fx_media: crate::gamecpp::unit_media::ee_units_fx_media,
     ee_units_media_load: crate::gamecpp::unit_media::ee_units_media_load,
     player_chat_result: crate::gamecpp::player_hosts::hosts::player_chat_result,
@@ -37,7 +33,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     insurance_notice: crate::gamecpp::unit_complex_host::insurance_notice,
     complex_service: crate::gamecpp::unit_complex_host::service,
     ee_gamecpp_calamity_class_can_cast: crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_can_cast,
-    ee_units_uu_host_sound_view: crate::gamecpp::unit_ai_host::uu_host_sound_view,
     world_line: || crate::gamecpp::records::g_rts().mLine,
     ee_units_uc_host: crate::gamecpp::unit_class_host::uc_host,
     apply_unit_action: crate::gamecpp::unit_ai_host::apply_unit_action,

@@ -24,6 +24,7 @@ pub struct SharedWorld {
     /// Recursive section shared by simulation placement, the editor and rendering.
     /// Never wait on it while borrowing the arena.
     pub ghost_units: std::sync::LazyLock<Arc<ee_base::ts::safe::OwnedSection>>,
+    pub sounds: crate::units::audio::Sounds,
 }
 
 /// Reading shared records or a recorder does not borrow the unit arena.
@@ -92,8 +93,6 @@ pub struct GameHooks {
     pub effect_detail: fn() -> u32,
     /// `EeDataGraphicEffectFields` of a live `EEGraphicEffect*`.
     pub graphic_effect_fields: fn(u64) -> *const ee_data::tables::EeDataGraphicEffectFields,
-    /// `((EESoundObject*)sound)->mSampleID`.
-    pub sound_sample_id: fn(u64) -> u32,
 }
 
 // The registration stores only immutable dispatch and whether capture is enabled.
@@ -404,11 +403,6 @@ pub fn effect_detail() -> u32 {
 /// `EeDataGraphicEffectFields` of a live `EEGraphicEffect*` (null if unregistered).
 pub fn graphic_effect_fields(effect: u64) -> *const ee_data::tables::EeDataGraphicEffectFields {
     hooks().map_or(std::ptr::null(), |h| (h.graphic_effect_fields)(effect))
-}
-
-/// `((EESoundObject*)sound)->mSampleID` (0 if unregistered).
-pub fn sound_sample_id(sound: u64) -> u32 {
-    hooks().map_or(0, |h| (h.sound_sample_id)(sound))
 }
 
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).
