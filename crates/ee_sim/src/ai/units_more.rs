@@ -1200,13 +1200,12 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         if n > 0 && c.is_built() && c.hit_points() > 0 && capacity > 0 {
             let fields = c.complex_fields();
             let count = (fields.mGarrisonCount as i32).wrapping_add(n);
-            done = crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_GARRISON,
-                std::ptr::with_exposed_provenance_mut(c.handle() as usize),
+            done = crate::units::cu_cargo::add_garrison(
+                &mut crate::units::cu_body::game::Game::default(),
+                c.handle() as u64,
                 count as i64,
                 fields.mGarrisonPopulation as i32 as i64,
-                0,
-            ) != 0;
+            );
         }
     }
     trace(me_ptr, c"next.garrison_fill", &format!("id={} n={} done={}", int_at(l, 1), n, done as i32));

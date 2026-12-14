@@ -1,4 +1,5 @@
 use super::*;
+use crate::units::unit_save::stream::*;
 use std::collections::BTreeMap;
 
 /// A recording callback: each operation (op, index, the io's i, f, b on the way in); answers from `ints`, `floats`
@@ -30,20 +31,17 @@ impl Mock {
     fn writes(&self) -> Vec<(i32, i64, f32, u8)> {
         self.log
             .iter()
-            .filter(|e| {
-                matches!(
-                    e.0,
-                    EE_UNITS_UNIT_SAVE_WRITE_LONG
-                        | EE_UNITS_UNIT_SAVE_WRITE_ULONG
-                        | EE_UNITS_UNIT_SAVE_WRITE_FLOAT
-                        | EE_UNITS_UNIT_SAVE_WRITE_BOOL
-                )
-            })
+            .filter(|e| matches!(e.0, WRITE_I32 | WRITE_U32 | WRITE_F32 | WRITE_BOOL))
             .map(|e| (e.0, e.2, e.3, e.4))
             .collect()
     }
 }
 
+impl crate::units::save_prim::SaveIo for Mock {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        record(field, |tag, io| self.op(tag, 0, io))
+    }
+}
 impl SaveHost for Mock {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
         self.log.push((op, index, io.i, io.f, io.b));
@@ -62,10 +60,10 @@ fn run(m: &mut Mock, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
     DopSaveHost { inner: m }.op(op, index, io)
 }
 
-const L: i32 = EE_UNITS_UNIT_SAVE_WRITE_LONG;
-const UL: i32 = EE_UNITS_UNIT_SAVE_WRITE_ULONG;
-const F: i32 = EE_UNITS_UNIT_SAVE_WRITE_FLOAT;
-const B: i32 = EE_UNITS_UNIT_SAVE_WRITE_BOOL;
+const L: i32 = WRITE_I32;
+const UL: i32 = WRITE_U32;
+const F: i32 = WRITE_F32;
+const B: i32 = WRITE_BOOL;
 
 #[test]
 fn other_operations_pass_through() {
@@ -153,12 +151,12 @@ fn a_path_without_a_goal_is_queued_pending() {
         m.ops(),
         vec![
             (EE_UNITS_DOPS_TILE_RESET, 0),
-            (EE_UNITS_PLAYER_SAVE_READ_BOOL, 0),
+            (READ_BOOL, 0),
             (EE_UNITS_DOPS_TILE_LOAD, 0),
             (EE_UNITS_DOPS_ADD_PENDING, 0)
         ]
     );
-    let mut m = Mock::default().int(EE_UNITS_PLAYER_SAVE_READ_BOOL, 0, 1);
+    let mut m = Mock::default().int(READ_BOOL, 0, 1);
     run(&mut m, EE_UNITS_UNIT_LOAD_PART, EE_UNITS_UNIT_LOAD_PART_PATH, &mut Default::default());
     assert!(!m.ops().contains(&(EE_UNITS_DOPS_ADD_PENDING, 0)));
     let mut m = Mock::default().result(EE_UNITS_DOPS_LOCATION_LOAD, 0, 2);
@@ -202,8 +200,7 @@ fn the_scale_and_action_sets() {
 
 #[test]
 fn the_load_sections() {
-    let mut m =
-        Mock::default().int(EE_UNITS_PLAYER_SAVE_READ_LONG, 0, 1).float(EE_UNITS_PLAYER_SAVE_READ_FLOAT, 0, 3.0);
+    let mut m = Mock::default().int(READ_I32, 0, 1).float(READ_F32, 0, 3.0);
     let r = run(&mut m, EE_UNITS_UNIT_LOAD_SECTION, EE_UNITS_UNIT_LOAD_SECTION_WAYPOINTS, &mut Default::default());
     assert_eq!(r, 0);
     let ops: Vec<i32> = m.ops().iter().map(|o| o.0).collect();
@@ -211,23 +208,23 @@ fn the_load_sections() {
         ops,
         vec![
             EE_UNITS_DOPS_WAYPOINTS_CLEAR,
-            EE_UNITS_PLAYER_SAVE_READ_LONG,
+            READ_I32,
             EE_UNITS_DOPS_WAYPOINT_LOAD_LOCATION,
-            EE_UNITS_PLAYER_SAVE_READ_FLOAT,
+            READ_F32,
             EE_UNITS_DOPS_SET_WAYPOINT_DISTANCE,
-            EE_UNITS_PLAYER_SAVE_READ_FLOAT,
+            READ_F32,
             EE_UNITS_DOPS_SET_WAYPOINT_START_DISTANCE,
             EE_UNITS_DOPS_WAYPOINT_PUSH,
         ]
     );
     // two saved queues, the unit has one: the second goes to the spare queue; then the effects
-    let mut m = Mock::default().int(EE_UNITS_PLAYER_SAVE_READ_ULONG, 0, 2).int(EE_UNITS_DOPS_GOAL_QUEUE_COUNT, 0, 1);
+    let mut m = Mock::default().int(READ_U32, 0, 2).int(EE_UNITS_DOPS_GOAL_QUEUE_COUNT, 0, 1);
     run(&mut m, EE_UNITS_UNIT_LOAD_SECTION, EE_UNITS_UNIT_LOAD_SECTION_GOAL_QUEUES, &mut Default::default());
     let ops: Vec<i32> = m.ops().iter().map(|o| o.0).collect();
     assert_eq!(
         ops,
         vec![
-            EE_UNITS_PLAYER_SAVE_READ_ULONG,
+            READ_U32,
             EE_UNITS_DOPS_GOAL_QUEUE_COUNT,
             EE_UNITS_DOPS_GOAL_QUEUE_LOAD,
             EE_UNITS_DOPS_GOAL_QUEUE_COUNT,

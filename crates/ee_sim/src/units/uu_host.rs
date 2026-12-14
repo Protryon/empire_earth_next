@@ -275,10 +275,12 @@ impl UuHost for Game {
         GeTransformation { m: read(|t| unit_view(t, complex).map(|u| u.transform())).unwrap_or_default() }
     }
     fn set_animation(&mut self, complex: u64, animation: i32) {
-        crate::units::uai_fwd_view::cu_body(
-            crate::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION,
+        crate::units::cu_body::set_animation(
+            &mut crate::units::cu_body::game::Game::default(),
             complex,
-            [animation as i64, -1],
+            animation as i64,
+            -1,
+            false,
         );
     }
     fn set_transformation(&mut self, complex: u64, m: &GeTransformation) {
@@ -575,11 +577,7 @@ impl UuWorld for Game {
         with_regions(|r| r.region(x as u32, y as u32).cloned().unwrap_or_default()).unwrap_or_default()
     }
     fn clear_resource_amount(&mut self, unit: u64) {
-        with_unit_mut(unit, |u| {
-            if u.unit.mResourceAmount != 0 {
-                u.unit.mResourceAmount = 0;
-            }
-        });
+        crate::units::cu_view::UnitEdit::ResourceAmount(0).apply(unit);
     }
 }
 

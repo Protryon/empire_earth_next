@@ -923,8 +923,6 @@ pub fn ee_units_atc_new_game() -> AtcId {
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::units::cu_body::game::ee_units_cu_body as cu_body;
-    use crate::units::cu_world::{EE_UNITS_CU_DO_FIND_PASSENGER, EE_UNITS_CU_DO_SET_HOME_BASE};
 
     /// `kActionRequestLanding`
     const ACTION_REQUEST_LANDING: i64 = 1021;
@@ -937,12 +935,15 @@ mod game {
     pub(super) fn host(ctx: usize, op: i32, units: [u64; 2], io: &mut EeUnitsAtcIo) -> i64 {
         let [unit_h, other_h] = units;
         let unit = core::ptr::with_exposed_provenance_mut::<c_void>(unit_h as usize);
-        let other = core::ptr::with_exposed_provenance_mut::<c_void>(other_h as usize);
         match op {
             EE_UNITS_ATC_REFERENCE => crate::units::cu_fwd_view::add_unit_ref(unit_h),
             EE_UNITS_ATC_DEREFERENCE => crate::units::cu_fwd_view::release_unit_ref(unit_h),
             EE_UNITS_ATC_FIND_PASSENGER => {
-                return cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, unit, io.a as u32 as i64, 0, 0);
+                return crate::units::cu_world::find_passenger(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    unit_h,
+                    io.a as u32 as i64,
+                ) as i64;
             }
             EE_UNITS_ATC_SET_CLEARANCE | EE_UNITS_ATC_CLEAR_EXITING => {
                 crate::units::rec::with_unit_mut(unit_h, |u| {
@@ -957,10 +958,18 @@ mod game {
                 crate::units::unit_calls::game::kill(unit as usize as u64, true, false, false);
             }
             EE_UNITS_ATC_SET_HOME_BASE => {
-                cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, unit, other as usize as i64, 0, 0);
+                crate::units::cu_world::set_home_base(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    unit_h,
+                    other_h,
+                );
             }
             EE_UNITS_ATC_REQUEST_LANDING => {
-                cu_body(crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION, unit, ACTION_REQUEST_LANDING, 0, 0);
+                crate::units::cu_body::start_action(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    unit_h,
+                    ACTION_REQUEST_LANDING,
+                );
             }
             EE_UNITS_ATC_ACTION_CHANGED => {
                 crate::units::uck_kinds::game::ee_units_uck_call(

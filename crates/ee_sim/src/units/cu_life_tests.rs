@@ -104,21 +104,21 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
     let other = 7;
     let mut h = Mock::default()
         .answer(Trace::Read(Query::SameTileSize(0)), other, 0, 1)
-        .sequence(Trace::Other(EE_UNITS_CU_UNIT_GOAL_QUEUE_COUNT), other, 0, &[1, 1])
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_GOAL_QUEUE_COUNT), 1, 0, 1)
+        .sequence(Trace::UnitGoalQueueCount, other, 0, &[1, 1])
+        .answer(Trace::UnitGoalQueueCount, 1, 0, 1)
         .sequence(Trace::Other(EE_UNITS_CU_UNIT_GOAL_COUNT), other, 0, &[1, 1])
         .answer(Trace::Other(EE_UNITS_CU_UNIT_GOAL_AT), other, 0, 40)
-        .answer(Trace::Other(EE_UNITS_CU_GOAL_KIND_OF), 40, 0, GOAL_UNLOAD_TRANSPORT)
+        .answer(Trace::GoalKindOf, 40, 0, GOAL_UNLOAD_TRANSPORT)
         .answer(Trace::Read(Query::SamePlayer(0)), other, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_GOAL_CLONE), 40, 0, 41)
+        .answer(Trace::GoalClone, 40, 0, 41)
         .answer(Trace::Read(Query::Container), 0, 0, 90)
-        .answer(Trace::Other(EE_UNITS_CU_BEHAVIOR), 0, 0, 5);
+        .answer(Trace::Behavior, 0, 0, 5);
     let mut transferred = None;
     copy_from(&mut h, 1, other, 8, |h| transferred = Some(h.log.len()));
     let transfer = transferred.expect("transfer called after movement");
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_COPY_LOCATION)), 1);
     assert_eq!(h.copies[1], (h.at(Trace::Other(EE_UNITS_CU_COPY_LOCATION)) + 1, CopyStep::State { same_size: true }));
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_UNLOAD_TRANSPORT), 40, 0));
+    assert!(h.asked(Trace::SetUnloadTransport, 40, 0));
     assert!(h.asked(Trace::Other(EE_UNITS_CU_QUEUE_PUSH_GOAL), 41, 0));
     assert!(h.asked(Trace::Other(EE_UNITS_CU_GOAL_SET_QUEUE_OWNER), 41, 0));
     assert!(h.asked(Trace::Other(EE_UNITS_CU_REPLACE_CARGO_WITH_THIS), 90, other as i64));
@@ -129,10 +129,10 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
     assert_eq!(h.copies[4], (transfer, CopyStep::Movement));
     assert_eq!(h.copies[6], (h.at(Trace::Read(Query::HomeBase)), CopyStep::Production));
     assert_eq!(transfer, h.at(Trace::Other(EE_UNITS_CU_TAKE_OVER_LOAD)));
-    assert!(transfer < h.at(Trace::Other(EE_UNITS_CU_GOAL_CLONE)));
+    assert!(transfer < h.at(Trace::GoalClone));
     assert_eq!(h.log.last().map(|e| (e.0, e.1)), Some((Trace::Other(EE_UNITS_CU_UNIT_COPY_FROM), 8)));
     // no human: the behaviour is not tested against the table
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_BEHAVIOR_IS)), 0);
+    assert_eq!(h.count(Trace::BehaviorIs), 0);
 }
 
 #[test]
@@ -181,24 +181,26 @@ fn copy_self_assigns_both_effect_lists_on_the_source_unit() {
 fn a_humans_copy_drops_harass() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::IsHuman), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_BEHAVIOR_IS), 0, BEHAVIOR_HARASS, 1)
+        .answer(Trace::BehaviorIs, 0, BEHAVIOR_HARASS, 1)
         .answer(Trace::Read(Query::HasClass), 0, 0, 1)
         .answer(Trace::Read(Query::Class(ClassField::Behavior)), 0, 0, 33)
-        .sequence(Trace::Other(EE_UNITS_CU_BEHAVIOR), 0, 0, &[0, 33]);
+        .sequence(Trace::Behavior, 0, 0, &[0, 33]);
     copy_from(&mut h, 1, 7, 7, |_| {});
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_BEHAVIOR), 0, 0));
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_BEHAVIOR), 33, 0));
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_BEHAVIOR_IS)), 1);
+    assert!(h.asked(Trace::SetBehavior, 0, 0));
+    assert!(h.asked(Trace::SetBehavior, 33, 0));
+    assert_eq!(h.count(Trace::BehaviorIs), 1);
 }
 
 #[test]
 fn reset_draws_the_heading_and_clears_every_field() {
-    let mut h = Mock::default()
-        .answer(Trace::Read(Query::HasClass), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_HAS_PLAYER), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_RANDOM), 0, 0, bits(0.5));
+    let mut h = Mock::default().answer(Trace::Read(Query::HasClass), 0, 0, 1).answer(Trace::HasPlayer, 0, 0, 1).answer(
+        Trace::Random,
+        0,
+        0,
+        bits(0.5),
+    );
     reset(&mut h, 1, 4, true);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_RANDOM)), 1);
+    assert_eq!(h.count(Trace::Random), 1);
     assert_eq!(
         h.edits,
         [
@@ -219,15 +221,15 @@ fn reset_draws_the_heading_and_clears_every_field() {
             (h.at(Trace::SetClearHeld) + 1, LifeUpdate::ResetAfterRelease),
         ]
     );
-    assert_eq!(h.reset_reads, [(h.at(Trace::Other(EE_UNITS_CU_RANDOM)) + 1, true)]);
-    assert_eq!(h.reset_reads[0].0, h.at(Trace::Other(EE_UNITS_CU_IS_LAND_BUILDING)));
+    assert_eq!(h.reset_reads, [(h.at(Trace::Random) + 1, true)]);
+    assert_eq!(h.reset_reads[0].0, h.at(Trace::IsLandBuilding));
     assert!(h.at(Trace::SetClearHeld) > h.at(Trace::Other(EE_UNITS_CU_PM_RESET_FRAME)));
     // no random heading: no draw, no class: the default behaviour
-    let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_BEHAVIOR_TABLE), 0, BEHAVIOR_DEFAULT, 9);
+    let mut h = Mock::default().answer(Trace::BehaviorTable, 0, BEHAVIOR_DEFAULT, 9);
     reset(&mut h, 1, 1, false);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_RANDOM)), 0);
+    assert_eq!(h.count(Trace::Random), 0);
     assert!(h.reset_reads.is_empty());
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_BEHAVIOR), 9, 0));
+    assert!(h.asked(Trace::SetBehavior, 9, 0));
 }
 
 #[test]
@@ -262,7 +264,7 @@ fn resetting_waypoints_and_queues_detaches_goals_before_destruction() {
 fn reset_without_a_player_reads_only_class_defaults() {
     let mut h = Mock::default().answer(Trace::Read(Query::HasClass), 0, 0, 1);
     reset(&mut h, 1, 1, false);
-    assert_eq!(h.reset_reads, [(h.at(Trace::Other(EE_UNITS_CU_HAS_PLAYER)) + 1, false)]);
+    assert_eq!(h.reset_reads, [(h.at(Trace::HasPlayer) + 1, false)]);
     assert_eq!((h.record.mGarrisonCount, h.record.mReloadTimer), (4, 0));
 }
 
@@ -272,7 +274,7 @@ fn init_offsets_a_large_units_placement() {
         .answer(Trace::Read(Query::Class(ClassField::TileSize)), 0, 0, 3)
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::TileSize)), 50, 0, 3)
         .answer(Trace::UpgradeAreaTemplate, 60, 2, 12)
-        .answer(Trace::Other(EE_UNITS_CU_CREATE_AREA_EFFECT), 0, 12, 70);
+        .answer(Trace::CreateAreaEffect, 0, 12, 70);
     init(&mut h, 1, 50, 55, 60, 4);
     // the placement is copied into the body's own (the host's statement; the mock leaves it zero), offset by
     // half the footprint less half a tile and set
@@ -284,7 +286,7 @@ fn init_offsets_a_large_units_placement() {
     assert_eq!((h.record.mCargoRoom, h.record.mCollisionRadius), (6, 2.25));
     assert_eq!(h.edits.last().unwrap().0, h.at(Trace::UpgradeAreaTemplate));
     assert!(h.asked(Trace::Other(EE_UNITS_CU_AREA_EFFECTS_ADD), 70, 0));
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_EFFECT_DEREFERENCE), 70, 0));
+    assert!(h.asked(Trace::EffectDereference, 70, 0));
     let (reset_at, _) = h.edits.iter().find(|(_, edit)| matches!(edit, LifeUpdate::ResetRecord(_))).unwrap();
     assert!(h.at(Trace::Other(EE_UNITS_CU_UNIT_INIT)) < *reset_at);
     assert!(*reset_at < h.at(Trace::Other(EE_UNITS_CU_INIT_COLLIDABLE)));
@@ -300,7 +302,7 @@ fn free_node_drops_parts_before_clearing_the_model() {
     h.record.mTurretAngles.push(0.3);
     free_node(&mut h, 1);
     assert_eq!(h.edits, [(0, LifeUpdate::FreeParts)]);
-    assert_eq!(h.ops(), [Trace::Other(EE_UNITS_CU_PM_CLEAR_MODEL), Trace::Other(EE_UNITS_CU_UNIT_FREE_NODE)]);
+    assert_eq!(h.ops(), [Trace::Other(EE_UNITS_CU_PM_CLEAR_MODEL), Trace::UnitFreeNode]);
     assert!(h.record.mTurretAngles.is_empty() && h.record.mOrbitals.is_empty() && h.record.mWheels.is_empty());
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (0, 0));
 }
@@ -310,14 +312,14 @@ fn swap_graphic_keeps_the_animation_progress() {
     let (old, new) = (20u64, 30u64);
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Animation), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_PM_FRAME), 0, 0, 15)
+        .answer(Trace::ModelFrame, 0, 0, 15)
         .answer(Trace::Other(EE_UNITS_CU_GRAPHIC_START_FRAME), old, 1, 10)
         .answer(Trace::Other(EE_UNITS_CU_GRAPHIC_FRAME_COUNT), old, 1, 10)
         .answer(Trace::Other(EE_UNITS_CU_GRAPHIC_START_FRAME), new, 1, 100)
         .answer(Trace::Other(EE_UNITS_CU_GRAPHIC_FRAME_COUNT), new, 1, 20)
         .answer(Trace::Other(EE_UNITS_CU_GRAPHIC_LAST_FRAME), new, 1, 119)
-        .answer(Trace::Other(EE_UNITS_CU_FLOAT_TO_LONG), 0, bits(10.0), 10)
-        .answer(Trace::Other(EE_UNITS_CU_GRAPHIC_NUM_PARTS), old, 0, 1);
+        .answer(Trace::FloatToLong, 0, bits(10.0), 10)
+        .answer(Trace::GraphicNumParts, old, 0, 1);
     h.record.mTurretAngles = vec![0.25, 0.75];
     h.record.mNumOrbitals = 1;
     h.record.mOrbitals.push(EeUnitsOrbital { angle: 1.5, ..Default::default() });
@@ -337,12 +339,12 @@ fn clear_goals_stops_at_a_suiting_goal() {
         .answer(Trace::Other(EE_UNITS_CU_GOAL_QUEUE_COUNT), 0, 0, 1)
         .sequence(Trace::Other(EE_UNITS_CU_QUEUE_GOAL_COUNT), 0, 0, &[2, 1])
         .answer(Trace::Other(EE_UNITS_CU_QUEUE_FRONT_GOAL), 0, 0, 44)
-        .answer(Trace::Other(EE_UNITS_CU_GOAL_SUITS), 44, 0, 1);
+        .answer(Trace::GoalSuits, 44, 0, 1);
     clear_goals(&mut h, 1, 0);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_QUEUE_ABANDON_FRONT)), 1);
+    assert_eq!(h.count(Trace::QueueAbandonFront), 1);
     assert_eq!(h.count(Trace::SetClearActiveGoal), 1);
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_GOAL_START), 44, 0));
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_REFRESH_GOALS)), 2);
+    assert!(h.asked(Trace::GoalStart, 44, 0));
+    assert_eq!(h.count(Trace::RefreshGoals), 2);
     // a queue past the count: only the resource cleared
     let mut h = Mock::default();
     clear_goals(&mut h, 1, 3);
@@ -399,7 +401,7 @@ fn inactive_cloaks_skip_the_palette_and_repeat_ticks_skip_writes() {
     assert_eq!(h.log.len(), 1);
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCloakTime), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_GAME_TIME), 0, 0, 99)
+        .answer(Trace::GameTime, 0, 0, 99)
         .answer(Trace::Read(Query::CloakTime), 0, 0, 98);
     assert_eq!(fanaticism_pulse(&mut h, 1, || panic!("expired cloak read the palette")), None);
     assert_eq!(h.count(Trace::SetTinted), 1);
@@ -411,29 +413,30 @@ fn inactive_cloaks_skip_the_palette_and_repeat_ticks_skip_writes() {
 
 #[test]
 fn the_fanaticism_colour_pulses_once_a_tick() {
-    let mut c = FanaticismColors::START;
+    let mut world = crate::World::new();
+    let c = &mut world.fanaticism_colors;
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCloakTime), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_GAME_TIME), 0, 0, 1000)
+        .answer(Trace::GameTime, 0, 0, 1000)
         .answer(Trace::Read(Query::CloakTime), 0, 0, 1250)
         .answer(Trace::Other(EE_UNITS_CU_FANATICISM_PERIOD), 0, 0, 500)
         .answer(Trace::Other(EE_UNITS_CU_FANATICISM_PARAM), 0, 1, bits(1.0));
-    update_fanaticism_color(&mut h, 1, &mut c);
+    update_fanaticism_color(&mut h, 1, c);
     // phase 250 of 500: half way
     assert_eq!(c.color, [0.5, 0.0, 0.0]);
     assert_eq!(c.time, 1000);
     let set = h.log.iter().find(|e| e.0 == Trace::Other(EE_UNITS_CU_SET_COLOR)).unwrap();
     assert_eq!(set.4[0], 0.5);
     // the same tick again: no new reading, the colour set again
-    update_fanaticism_color(&mut h, 1, &mut c);
+    update_fanaticism_color(&mut h, 1, c);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_FANATICISM_PERIOD)), 1);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SET_COLOR)), 2);
     // run out: the tint cleared
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCloakTime), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_GAME_TIME), 0, 0, 2000)
+        .answer(Trace::GameTime, 0, 0, 2000)
         .answer(Trace::Read(Query::CloakTime), 0, 0, 1250);
-    update_fanaticism_color(&mut h, 1, &mut c);
+    update_fanaticism_color(&mut h, 1, c);
     assert_eq!(h.count(Trace::SetTinted), 1);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SET_COLOR)), 0);
 }

@@ -6,14 +6,10 @@ use crate::ids::GoalId;
 #[cfg(not(test))]
 use crate::units::{
     cls_dispatch::EE_UNITS_BODY_CALL_PARATROOP_PLANE,
-    cu_body::{game::run_body, *},
-    cu_life::EE_UNITS_CU_DO_CLEAR_GOALS,
-    cu_misc::{EE_UNITS_CU_DO_FLEE_AFTER_CALAMITY, EE_UNITS_CU_DO_UPDATE_WATER_STATE},
     cu_small::EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT,
     cu_view::game_time,
-    cu_world::EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT,
     rec::{with_unit, with_unit_mut},
-    uai_fwd_view::{action_changed, goal_state_call, p},
+    uai_fwd_view::{action_changed, goal_state_call},
     uca_air, ucb_release,
 };
 impl ActionReads<'_> {
@@ -47,7 +43,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            ucb_release::release_unit(&mut ucb_release::game::GameB::default(), class, unit);
+            ucb_release::release_unit(&mut crate::units::uc_body::game::Game::default(), class, unit);
         }
     }
     pub(super) fn attacked(&mut self) {
@@ -331,7 +327,13 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            run_body(EE_UNITS_CU_DO_SET_ANIMATION, unit, (animation as i32 as i64, -1, i64::from(flag != 0)));
+            crate::units::cu_body::set_animation(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                animation as i32 as i64,
+                -1,
+                flag != 0,
+            );
         }
     }
     pub(super) fn clear_goals(&mut self) {
@@ -339,7 +341,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            run_body(EE_UNITS_CU_DO_CLEAR_GOALS, unit, (0, 0, 0));
+            crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
         }
     }
     pub(super) fn start_action(&mut self, command: i64) {
@@ -347,7 +349,11 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            run_body(EE_UNITS_CU_DO_START_ACTION, unit, (command as i32 as i64, 0, 0));
+            crate::units::cu_body::start_action(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                command as i32 as i64,
+            );
         }
     }
     pub(super) fn release_conversion_effect(&mut self) {
@@ -355,7 +361,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            run_body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, unit, (0, 0, 0));
+            crate::units::cu_world::release_conversion_effect(&mut crate::units::cu_body::game::Game::default(), unit);
         }
     }
     pub(super) fn update_water_state(&mut self) {
@@ -363,7 +369,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            run_body(EE_UNITS_CU_DO_UPDATE_WATER_STATE, unit, (0, 0, 0));
+            crate::units::cu_misc::update_water_state(&mut crate::units::cu_body::game::Game::default(), unit, false);
         }
     }
     pub(super) fn flee_after_calamity(&mut self) {
@@ -371,7 +377,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            run_body(EE_UNITS_CU_DO_FLEE_AFTER_CALAMITY, unit, (0, 0, 0));
+            crate::units::cu_misc::flee_after_calamity(&mut crate::units::cu_body::game::Game::default(), unit, 0);
         }
     }
 }

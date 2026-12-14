@@ -57,7 +57,6 @@ pub(crate) use game::*;
 
 #[cfg(not(test))]
 pub(crate) mod game {
-    use std::ffi::c_void;
 
     use super::super::town::{self, EeTownFields, TownIo};
     use super::*;
@@ -71,15 +70,9 @@ pub(crate) mod game {
             let (x, y) = crate::units::eu_body::game::area_tile(unit, true, 1);
             return (x as i32, y as i32);
         }
-        let p = std::ptr::with_exposed_provenance_mut::<c_void>(unit as usize);
-        let v = crate::units::cu_body::game::ee_units_cu_body(
-            crate::units::cu_world::EE_UNITS_CU_DO_FIND_AREA_TILE,
-            p,
-            1,
-            1,
-            0,
-        );
-        (v as i32, (v >> 32) as i32)
+        let (x, y) =
+            crate::units::cu_world::find_area_tile(&mut crate::units::cu_body::game::Game::default(), unit, true, 1);
+        (x as i32, y as i32)
     }
 
     /// The operations below in Rust (`None`: the C++ host's).

@@ -110,12 +110,6 @@ impl<T: UnitBlock> RecordAccess<T> for ArenaUnit {
     }
 }
 
-// ---- the file's primitives (io holds the old value in, the read value out)
-pub const EE_UNITS_UNIT_LOAD_READ_LONG: i32 = crate::units::player_save::EE_UNITS_PLAYER_SAVE_READ_LONG;
-pub const EE_UNITS_UNIT_LOAD_READ_ULONG: i32 = crate::units::player_save::EE_UNITS_PLAYER_SAVE_READ_ULONG;
-pub const EE_UNITS_UNIT_LOAD_READ_FLOAT: i32 = crate::units::player_save::EE_UNITS_PLAYER_SAVE_READ_FLOAT;
-pub const EE_UNITS_UNIT_LOAD_READ_BOOL: i32 = crate::units::player_save::EE_UNITS_PLAYER_SAVE_READ_BOOL;
-pub const EE_UNITS_UNIT_LOAD_READ_USHORT: i32 = crate::units::player_save::EE_UNITS_PLAYER_SAVE_READ_USHORT;
 /// a section (`index`: `EE_UNITS_UNIT_LOAD_SECTION_*`), the result; io.b = 1 when the held units' loop left for
 /// `LoadLateVersions`; io.i carries the original's `theValue` (the citizen queue, the cargo, the held units) or
 /// `theState` (the unit variables) in and out
@@ -196,24 +190,28 @@ struct R<'a, H: SaveHost> {
 }
 
 impl<H: SaveHost> R<'_, H> {
-    fn read_i(&mut self, op: i32, old: i64) -> (i32, i64) {
-        let mut io = EeUnitsUnitSaveIo { i: old, ..Default::default() };
-        let r = self.host.op(op, 0, &mut io);
-        (r, io.i)
+    fn long(&mut self, old: i64) -> (i32, i64) {
+        let mut v = old as i32;
+        (self.host.read_long(&mut v), i64::from(v))
     }
-    fn read_f(&mut self, old: f32) -> (i32, f32) {
-        let mut io = EeUnitsUnitSaveIo { f: old, ..Default::default() };
-        let r = self.host.op(EE_UNITS_UNIT_LOAD_READ_FLOAT, 0, &mut io);
-        (r, io.f)
+    fn ulong(&mut self, old: i64) -> (i32, i64) {
+        let mut v = old as u32;
+        (self.host.read_ulong(&mut v), i64::from(v))
+    }
+    fn ushort(&mut self, old: i64) -> (i32, i64) {
+        let mut v = old as u16;
+        (self.host.read_ushort(&mut v), i64::from(v))
+    }
+    fn read_f(&mut self, mut v: f32) -> (i32, f32) {
+        (self.host.read_float(&mut v), v)
     }
     fn read_b(&mut self, old: u8) -> (i32, u8) {
-        let mut io = EeUnitsUnitSaveIo { b: old, ..Default::default() };
-        let r = self.host.op(EE_UNITS_UNIT_LOAD_READ_BOOL, 0, &mut io);
-        (r, u8::from(io.b != 0))
+        let mut v = old != 0;
+        (self.host.read_bool(&mut v), u8::from(v))
     }
     /// `inFile.Read(theValue)`
     fn value(&mut self) -> i32 {
-        let (r, v) = self.read_i(EE_UNITS_UNIT_LOAD_READ_ULONG, self.value);
+        let (r, v) = self.ulong(self.value);
         self.value = v;
         r
     }
@@ -238,26 +236,26 @@ impl<H: SaveHost> R<'_, H> {
 
 /// Reads an integer member (`long`, `unsigned long`, `unsigned short`) through scoped record access.
 macro_rules! rd_int {
-    ($r:expr, $p:expr, $f:ident, $op:expr) => {{
+    ($r:expr, $p:expr, $f:ident, $op:ident) => {{
         let old = $p.get_with(|rec| rec.$f) as i64;
-        let (res, v) = $r.read_i($op, old);
+        let (res, v) = $r.$op(old);
         $p.set_with(|rec| rec.$f = v as _);
         res
     }};
 }
 macro_rules! rd_long {
     ($r:expr, $p:expr, $f:ident) => {
-        rd_int!($r, $p, $f, EE_UNITS_UNIT_LOAD_READ_LONG)
+        rd_int!($r, $p, $f, long)
     };
 }
 macro_rules! rd_ulong {
     ($r:expr, $p:expr, $f:ident) => {
-        rd_int!($r, $p, $f, EE_UNITS_UNIT_LOAD_READ_ULONG)
+        rd_int!($r, $p, $f, ulong)
     };
 }
 macro_rules! rd_ushort {
     ($r:expr, $p:expr, $f:ident) => {
-        rd_int!($r, $p, $f, EE_UNITS_UNIT_LOAD_READ_USHORT)
+        rd_int!($r, $p, $f, ushort)
     };
 }
 macro_rules! rd_float {
@@ -343,7 +341,7 @@ pub fn unit_load<H: SaveHost, A: RecordAccess<EeUnitsRtsUnitFields>, U: RecordAc
                 r = rd_long!(rd, unit, mResourceAmount);
                 if r == 0 {
                     // theUnused
-                    r = rd.read_i(EE_UNITS_UNIT_LOAD_READ_LONG, 0).0;
+                    r = rd.long(0).0;
                 }
             }
         }
@@ -353,7 +351,10 @@ pub fn unit_load<H: SaveHost, A: RecordAccess<EeUnitsRtsUnitFields>, U: RecordAc
 
 /// `EEComplexUnit::Load` after `EEUnit::Load` (its result `base`): the sections, the members, the version-dependent
 /// tail and the port's live state, in the original's order with its labels. The read status.
-pub fn complex_load_rest<H: SaveHost, C: RecordAccess<EeUnitsComplexUnitFields>>(
+pub(super) fn complex_load_rest<
+    H: SaveHost + crate::units::dop_load::Restore,
+    C: RecordAccess<EeUnitsComplexUnitFields>,
+>(
     host: &mut H,
     mut cx: C,
     inp: &EeUnitsUnitSaveIn,
@@ -520,20 +521,19 @@ pub fn complex_load_rest<H: SaveHost, C: RecordAccess<EeUnitsComplexUnitFields>>
 
 /// From the build queue to the times updated: the part a failed read leaves for `LoadFlags` (whose first read
 /// starts a new result).
-fn load_to_flags<H: SaveHost, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut R<'_, H>, cx: &mut C) -> i32 {
+fn load_to_flags<H: SaveHost + crate::units::dop_load::Restore, C: RecordAccess<EeUnitsComplexUnitFields>>(
+    rd: &mut R<'_, H>,
+    cx: &mut C,
+) -> i32 {
     put!(cx, mInitialContactHeading, EE_UNITS_UNSET_HEADING);
     rd.set(EE_UNITS_UNIT_LOAD_SET_DEFAULT_BEHAVIOR, 0, 0.0);
     // each section's count read starts a new result: the build queue's, the citizen queue's and the cargo's errors
     // are not tested
     use crate::units::dop_load as dl;
     dl::build_queue(rd.host, rd.minor);
-    dl::ids(
-        rd.host,
-        dl::EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_CLEAR,
-        dl::EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_PUSH,
-        &mut rd.value,
-    );
-    dl::ids(rd.host, dl::EE_UNITS_UNIT_LOAD_SET_CARGO_CLEAR, dl::EE_UNITS_UNIT_LOAD_SET_CARGO_PUSH, &mut rd.value);
+    use crate::units::dop_records::UnitEdit;
+    dl::ids(rd.host, UnitEdit::ClearCitizens, UnitEdit::PushCitizen, &mut rd.value);
+    dl::ids(rd.host, UnitEdit::ClearCargo, UnitEdit::PushCargo, &mut rd.value);
     let mut r = rd.section(EE_UNITS_UNIT_LOAD_SECTION_WAYPOINTS).0;
     if r != 0 {
         return r;
@@ -561,10 +561,10 @@ fn load_to_flags<H: SaveHost, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mu
         return r;
     }
     // the first word's result is not tested
-    let (_, x) = rd.read_i(EE_UNITS_UNIT_LOAD_READ_LONG, rd.state);
+    let (_, x) = rd.long(rd.state);
     rd.state = x;
     rd.set(EE_UNITS_UNIT_LOAD_SET_COLLISION_TILE_X, rd.state, 0.0);
-    let (res, y) = rd.read_i(EE_UNITS_UNIT_LOAD_READ_LONG, rd.state);
+    let (res, y) = rd.long(rd.state);
     rd.state = y;
     rd.set(EE_UNITS_UNIT_LOAD_SET_COLLISION_TILE_Y, rd.state, 0.0);
     r = chain!(res, rd.value());
@@ -586,13 +586,13 @@ fn load_to_flags<H: SaveHost, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mu
         }
     }
     // theAction (its own local: no old value carried)
-    let (res, action) = rd.read_i(EE_UNITS_UNIT_LOAD_READ_ULONG, 0);
+    let (res, action) = rd.ulong(0);
     rd.set(EE_UNITS_UNIT_LOAD_SET_ACTION, action, 0.0);
     if res != 0 {
         return res;
     }
     // thePartsResult and theCount
-    let (mut parts, count) = rd.read_i(EE_UNITS_UNIT_LOAD_READ_LONG, 0);
+    let (mut parts, count) = rd.long(0);
     if parts != 0 {
         return parts;
     }
@@ -713,24 +713,31 @@ fn load_to_late<H: SaveHost, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut
 
 /// `RTSUnit::Load` (`depth == 0`), `EEUnit::Load` (`depth == 1`) or `EEComplexUnit::Load` (`depth >= 2`) of one unit
 /// in the `Units` arena over the host callback.
-pub fn ee_units_unit_load(f: EeUnitsUnitSaveFn<'_>, unit_handle: u64, depth: i32, inp: &EeUnitsUnitSaveIn) -> i32 {
+pub fn ee_units_unit_load(
+    file: crate::units::player_save::SaveCtx,
+    f: EeUnitsUnitSaveFn<'_>,
+    unit_handle: u64,
+    depth: i32,
+    inp: &EeUnitsUnitSaveIn,
+) -> i32 {
     let complex_h =
         if crate::world::game_hooks::is_installed() && unit_handle != 0 && depth >= 2 { unit_handle } else { 0 };
-    let mut c_host = crate::units::unit_save::CallbackHost::new(f, complex_h);
+    let mut c_host = crate::units::unit_save::CallbackHost::new(file, f, complex_h);
     // the C++ loops' parts in Rust over the callback's statements (dop_save.rs)
     let mut callback = crate::units::dop_save::DopSaveHost { inner: &mut c_host };
     // the plain stores in place once the layout is registered (unit_save_views.rs)
     let view_unit = if crate::world::game_hooks::is_installed() { unit_handle } else { 0 };
-    if view_unit == 0 {
-        load_with(&mut callback, unit_handle, depth, inp)
-    } else {
-        let mut host = crate::units::unit_save_views::ViewLoadHost { inner: &mut callback, unit: view_unit };
-        load_with(&mut host, unit_handle, depth, inp)
-    }
+    let mut host = crate::units::unit_save_views::ViewLoadHost { inner: &mut callback, unit: view_unit };
+    load_with(&mut host, unit_handle, depth, inp)
 }
 
 /// [`ee_units_unit_load`] over a host.
-fn load_with<H: SaveHost>(host: &mut H, unit_handle: u64, depth: i32, inp: &EeUnitsUnitSaveIn) -> i32 {
+fn load_with<H: SaveHost + crate::units::dop_load::Restore>(
+    host: &mut H,
+    unit_handle: u64,
+    depth: i32,
+    inp: &EeUnitsUnitSaveIn,
+) -> i32 {
     if depth < 1 {
         return rts_load(host, ArenaUnit(unit_handle));
     }

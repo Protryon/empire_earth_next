@@ -1,4 +1,5 @@
 //! The save's view answers over real [`Unit`]s in a local [`crate::World`], against a recording host.
+use crate::units::unit_save::stream::*;
 
 use super::*;
 use crate::ids::UnitId;
@@ -23,6 +24,11 @@ struct Rec {
     ops: Vec<(i32, u32, i64)>,
 }
 
+impl crate::units::save_prim::SaveIo for Rec {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        record(field, |tag, io| self.op(tag, 0, io))
+    }
+}
 impl SaveHost for Rec {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
         self.ops.push((op, index, io.i));
@@ -150,8 +156,8 @@ fn sections_write_with_the_original_overloads() {
         u.add_contact_head(b_h);
         u.add_contact_head(a_h);
     }
-    let long = EE_UNITS_UNIT_SAVE_WRITE_LONG;
-    let ulong = EE_UNITS_UNIT_SAVE_WRITE_ULONG;
+    let long = WRITE_I32;
+    let ulong = WRITE_U32;
     let ops = ask(&world, u_id, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_HELD_UNITS).1;
     assert_eq!(ops, vec![(long, 0, 2), (ulong, 0, 21), (ulong, 0, 22)]);
     let ops = ask(&world, u_id, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_BUILD_QUEUE).1;
@@ -167,6 +173,11 @@ fn sections_write_with_the_original_overloads() {
 #[test]
 fn a_failed_write_stops_the_loop() {
     struct Fail(Vec<i32>);
+    impl crate::units::save_prim::SaveIo for Fail {
+        fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+            record(field, |tag, io| self.op(tag, 0, io))
+        }
+    }
     impl SaveHost for Fail {
         fn op(&mut self, op: i32, _index: u32, _io: &mut EeUnitsUnitSaveIo) -> i32 {
             self.0.push(op);

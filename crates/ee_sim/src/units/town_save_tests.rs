@@ -15,29 +15,38 @@ struct Mock {
     unreadable_id: Option<i32>,
 }
 
+impl SaveIo for Mock {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        use crate::units::save_prim::Primitive::*;
+        let word = match field {
+            WriteI32(v) => i64::from(v),
+            WriteU32(v) => i64::from(v),
+            WriteBool(v) => i64::from(v),
+            _ => {
+                let Some(&word) = self.file.get(self.at) else { return 1 };
+                self.at += 1;
+                match field {
+                    ReadI32(v) => *v = word as i32,
+                    ReadU32(v) => *v = word as u32,
+                    ReadBool(v) => *v = word != 0,
+                    _ => panic!("unexpected town field"),
+                }
+                return OK;
+            }
+        };
+        if self.fail_after == Some(self.file.len()) {
+            return 1;
+        }
+        self.file.push(word);
+        OK
+    }
+}
 impl TownHost for Mock {
     #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss)]
     fn call(&mut self, op: i32, player: u32, index: u32, io: &mut EeUnitsTownIo) -> i32 {
         let p = player as usize;
         let t = index as usize;
         match op {
-            EE_UNITS_PLAYER_SAVE_WRITE_LONG | EE_UNITS_PLAYER_SAVE_WRITE_ULONG | EE_UNITS_PLAYER_SAVE_WRITE_BOOL => {
-                if self.fail_after == Some(self.file.len()) {
-                    return 1;
-                }
-                self.file.push(if op == EE_UNITS_PLAYER_SAVE_WRITE_BOOL { i64::from(io.prim.b) } else { io.prim.i });
-                OK
-            }
-            EE_UNITS_PLAYER_SAVE_READ_LONG | EE_UNITS_PLAYER_SAVE_READ_ULONG | EE_UNITS_PLAYER_SAVE_READ_BOOL => {
-                if self.at >= self.file.len() {
-                    return 1;
-                }
-                let v = self.file[self.at];
-                self.at += 1;
-                io.prim.i = v;
-                io.prim.b = u8::from(v != 0);
-                OK
-            }
             EE_UNITS_TOWN_WRITE_BYTES => {
                 self.bytes.push(io.bytes.clone());
                 OK
