@@ -328,8 +328,6 @@ fn gate_part(what: i32, gate: P, unit: P) -> P {
 /// ee_sim units' exports of private modules, and the C++ formation's.
 /// cbindgen:ignore
 mod units_sys {
-    pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
-
     pub(crate) use ee_sim::units::uc_create::game::call as ee_units_uc_call;
     pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
     pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
@@ -881,19 +879,12 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
             super::startup::ee_gamecpp_startup_attack_players(i[1] as i32, i[2] as u8);
         }
         EE_NETMSG_WACT_BUILD_GATE => {
-            // the EETileCoordinate (two longs) the C++ takes by reference
-            let tile: [i32; 2] = [f[0] as i32, f[1] as i32];
-            // EEBuildGate(tile, player, technology, direction)
-            units_sys::ee_units_ucb_gate(
-                ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_BUILD_GATE,
-                (0, 0),
-                (
-                    i[1] as i32 as u64,
-                    (tile[0] as u32 as i64) | ((tile[1] as u32 as i64) << 32),
-                    (i[2] as i32 as u32 as i64) | ((i[3] as i32 as u32 as i64) << 32),
-                ),
-                0.0,
-                None,
+            ee_sim::units::ucb_gate::game::build(
+                [f[0] as i32, f[1] as i32],
+                i[1] as i32,
+                i[2] as i32,
+                i[3] as i32,
+                super::unit_ai_host::apply_unit_action,
             );
         }
         EE_NETMSG_WACT_EDICT => {
