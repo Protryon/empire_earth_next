@@ -381,9 +381,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UCP_TILE_SEEN
         | EE_UNITS_UCP_CONVERSION_EVENT
         | EE_UNITS_UCP_RESEARCH_NODE
+        | EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT
         | EE_UNITS_UCA_HOME_LOAD => {
             enum LinkedData {
                 Home(u64),
+                Death { owner: u32, death: u64, tx: i32, ty: i32 },
                 Visibility { seen: bool, player: u64 },
                 Conversion { player: u64, tile: (i32, i32), from: (i32, i32) },
                 Research(u64, i64),
@@ -392,6 +394,13 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 use crate::units::rec::{player_handle_in, unit_in};
                 let source = unit_in(w, unit);
                 Some(match op {
+                    EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
+                        let owner = WorldView::from_world(w)?.player(0)?.id();
+                        let unit = source?;
+                        let id = w.unit_classes().by_handle(class)?.links.mDeathClass;
+                        let death = id.and_then(|id| w.class(id)).map_or(0, |k| k.as_handle());
+                        LinkedData::Death { owner, death, tx: unit.rts.mTileX, ty: unit.rts.mTileY }
+                    }
                     EE_UNITS_UCA_HOME_LOAD => {
                         LinkedData::Home(w.units().handle_of_opt(source.and_then(|u| u.complex.mHomeBase)))
                     }
@@ -419,6 +428,15 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 })
             })?;
             match action {
+                LinkedData::Death { owner, death, tx, ty } => {
+                    crate::units::uck_dispatch::game::run_dispatch(
+                        crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
+                        (death, 0),
+                        (0, (tx as u32 as i64) | ((ty as u32 as u64 as i64) << 32), owner as i32 as i64 * 2),
+                        None,
+                    );
+                    0
+                }
                 LinkedData::Home(home) => {
                     use crate::units::{cu_body::game::ee_units_cu_body, cu_cargo::EE_UNITS_CU_DO_LOAD_CARGO};
                     ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, p(home), unit as i64, 1, 0);
@@ -443,14 +461,12 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         | EE_UNITS_UC_R_IS_SEEN
         | EE_UNITS_UC_IS_SEEN
         | EE_UNITS_UC_R_DOPPLER_PITCH
-        | EE_UNITS_UCA_FIGHTER_CLASS
-        | EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
+        | EE_UNITS_UCA_FIGHTER_CLASS => {
             enum WorldData {
                 Cinematic(bool),
                 Viewer(u64),
                 Camera([f32; 3]),
                 Fighter(u64),
-                DeathOwner(u32),
             }
             let view = with_read(|t| {
                 let w = WorldView::global(t)?;
@@ -461,7 +477,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                         WorldData::Camera([m[0][3], m[1][3], m[2][3]])
                     }
                     EE_UNITS_UCA_FIGHTER_CLASS => WorldData::Fighter(w.player(b as usize)?.handle()),
-                    EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => WorldData::DeathOwner(w.player(0)?.id()),
                     _ => WorldData::Viewer(w.current_player().map_or(0, |p| p.handle())),
                 })
             })?;
@@ -477,19 +492,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     0
                 }
                 WorldData::Fighter(player) => tech_node(player, c, node_unit_class)?? as i64,
-                WorldData::DeathOwner(owner) => {
-                    let (death, tx, ty) = crate::units::host_fwd::with_world_unit(unit, |w, u| {
-                        let id = w.unit_classes().by_handle(class)?.links.mDeathClass;
-                        Some((id.and_then(|id| w.class(id)).map_or(0, |k| k.as_handle()), u.rts.mTileX, u.rts.mTileY))
-                    })??;
-                    crate::units::uck_dispatch::game::run_dispatch(
-                        crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-                        (death, 0),
-                        (0, (tx as u32 as i64) | ((ty as u32 as u64 as i64) << 32), owner as i32 as i64 * 2),
-                        None,
-                    );
-                    0
-                }
             }
         }
         // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
