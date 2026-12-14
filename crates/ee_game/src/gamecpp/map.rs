@@ -25,13 +25,6 @@ use ee_sim::world::view::{MapView, WorldView};
 use crate::app::world_capture::ee_app_capture_map_checksum;
 use ee_sim::terrain::ground::SlopeAxis;
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-
-    pub(crate) use ee_sim::units::dm_body::game::ee_units_dm_body;
-}
-
 use super::db_media;
 use super::{fwrite_bytes, P};
 
@@ -364,12 +357,11 @@ pub fn ee_gamecpp_map_sight_pass(map: *mut c_void, pass: u32, player: *mut c_voi
         ee_sim::units::tile_sight_host::map_sight(KINDS[pass as usize], player as u64);
         if pass == 2 {
             for i in 1..rts(map as P).mU19561C as usize {
-                let player = crate::gamecpp::records::g_player(i) as *mut c_void;
-                // SAFETY: a live player of the world, on the simulation thread
-                #[cfg(not(test))]
-                sys::ee_units_dm_body(ee_sim::units::dm_body::EE_UNITS_DM_DO_UNREGISTER_PLAYER, player, 0, 0, 0);
-                #[cfg(test)]
-                let _ = player;
+                let player = crate::gamecpp::records::g_player(i);
+                ee_sim::units::dm_body::unregister_player(
+                    &mut ee_sim::units::dm_body::game::Game::default(),
+                    player as u64,
+                );
             }
         }
     });

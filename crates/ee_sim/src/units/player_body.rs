@@ -1015,15 +1015,10 @@ pub mod game {
         }
         fn unregister_doppelgangers(&mut self, player: u64) {
             use crate::units::dm_body;
-            dm_body::game::ee_units_dm_body(dm_body::EE_UNITS_DM_DO_UNREGISTER_PLAYER, native::ptr(player), 0, 0, 0);
+            dm_body::unregister_player(&mut dm_body::game::Game::default(), player);
         }
         fn clear_events(&mut self, player: u64, owned: bool) {
-            player_events::player_call(
-                player,
-                if owned { player } else { 0 },
-                player_events::EE_UNITS_EVENTS_CLEAR,
-                0.0,
-            );
+            player_events::clear(player, owned);
         }
         fn clear_statistics(&mut self, player: u64) {
             with_player_mut(player, po::clear_statistics);
@@ -1156,7 +1151,7 @@ pub mod game {
         }
         fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32 {
             let _ = version;
-            player_events::player_call(player, player, player_events::EE_UNITS_EVENTS_REPAIR, 0.0);
+            player_events::repair(player);
             0
         }
         fn requeue(&mut self, player: u64) {

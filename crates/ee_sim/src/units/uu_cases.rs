@@ -20,33 +20,23 @@ enum Field {
     Player,
     Complex,
     HasComplex,
-    Class,
-    ClassAt(i64),
     WeightAt(i64),
     ModelAt(i64),
-    DamageEffect,
     HitPoints,
     Goal,
     SignedId,
     X,
     Y,
     MaxHp,
-    ClassType,
     ComplexBuilt,
     HitFraction,
-    Wall,
-    Tower,
-    Category,
     GateSidePart,
     PreviousPart,
     ProductionTime,
     NextPart,
     Paid,
-    Technology,
     CollisionState,
-    Domains,
     Height,
-    TileSize,
     LastResource,
     UnitType,
     Deletable,
@@ -88,15 +78,6 @@ pub(super) fn sight_ready(unit: u64) -> i64 {
 
 pub(super) fn gate_side_part(unit: u64) -> i64 {
     read_field(Field::GateSidePart, unit)
-}
-
-pub(super) fn class_type(class: u64) -> i32 {
-    read_field(Field::ClassType, class) as i32
-}
-
-/// The same class tech drives both the production check and payment.
-pub(super) fn class_technology(class: u64) -> i32 {
-    read_field(Field::Technology, class) as i32
 }
 
 /// Resolve the civilization power and its linked unit set before releasing the world.
@@ -164,11 +145,8 @@ impl Field {
             Player => player(a) as i64,
             Complex => complex() as i64,
             HasComplex => i64::from(unit().is_some_and(|u| u.unit.mComplexUnit.is_some())),
-            Class => class().map_or(0, |c| c.as_handle() as usize as i64),
-            ClassAt(i) => table(i).unwrap_or(0) as usize as i64,
             WeightAt(i) => table(i).and_then(by_handle).map_or(0, |c| c.fields.mWeight as i64),
             ModelAt(i) => table(i).and_then(by_handle).map_or(0, |c| c.links.mModel.raw() as i64),
-            DamageEffect => i64::from(by_handle(a).is_some_and(|c| !c.links.mDamageEffect.is_null())),
             HitPoints => unit().map_or(0, |u| u.unit.mHitPoints as i64),
             Goal => unit().and_then(|u| u.complex.mGoalState).map_or(0, crate::ids::GoalId::to_raw) as i64,
             SignedId if a == 0 => -2,
@@ -176,16 +154,12 @@ impl Field {
             X => unit().map_or(0, |u| u.rts.mTileX as i64),
             Y => unit().map_or(0, |u| u.rts.mTileY as i64),
             MaxHp => stats(a).map_or(0, |s| s.fields.mMaxHitPoints as i64),
-            ClassType => by_handle(a).map_or(0, |c| c.fields.mUnitType as i64),
             ComplexBuilt => i64::from(unit_in(w, complex()).is_some_and(|u| u.complex.mIsBuilt)),
             HitFraction => {
                 let hp = unit().map_or(0, |u| u.unit.mHitPoints);
                 let max = stats(a).map_or(0, |s| s.fields.mMaxHitPoints);
                 (hp as f32 / max as f32).to_bits() as i64
             }
-            Wall => i64::from(by_handle(a).is_some_and(|c| c.fields.mIsWall)),
-            Tower => i64::from(by_handle(a).is_some_and(|c| c.fields.mIsTower)),
-            Category => by_handle(a).map_or(0, |c| c.fields.mCategory as i64),
             GateSidePart => i64::from(unit().is_some_and(|u| {
                 u.complex.mPreviousPart.is_some()
                     && u.complex
@@ -196,11 +170,8 @@ impl Field {
             ProductionTime => unit().map_or(0, |u| u.complex.mProductionTime as i64),
             NextPart => unit().map_or(0, |u| w.units().handle_of_opt(u.complex.mNextPart) as i64),
             Paid => i64::from(unit().is_some_and(|u| u.complex.mIsPaidFor)),
-            Technology => by_handle(a).map_or(0, |c| c.fields.mTechnology as i64),
             CollisionState => unit().map_or(0, |u| u.complex.mCollisionState as i64),
-            Domains => by_handle(a).map_or(0, |c| c.fields.mDomains as i64),
             Height => unit().map_or(0, |u| u.complex.mHeight.to_bits() as i64),
-            TileSize => by_handle(a).map_or(0, |c| c.fields.mTileSize as i64),
             LastResource => unit().map_or(0, |u| w.units().handle_of_opt(u.complex.mLastResource) as i64),
             UnitType => class().map_or(0, |c| c.fields.mUnitType as i64),
             Deletable => i64::from(class().is_some_and(|c| c.fields.mIsDeletable)),
@@ -286,27 +257,19 @@ impl Edit {
 /// Unit-body record reads and edits.
 pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
     use crate::units::uu_body::{
-        EE_UNITS_UB_CATEGORY, EE_UNITS_UB_CLASS_OF_TYPE, EE_UNITS_UB_CLASS_TECHNOLOGY, EE_UNITS_UB_CLASS_TYPE,
-        EE_UNITS_UB_COLLISION_STATE, EE_UNITS_UB_COMPLEX_OF, EE_UNITS_UB_DOMAINS, EE_UNITS_UB_GOAL_STATE,
-        EE_UNITS_UB_HEIGHT, EE_UNITS_UB_HIT_FRACTION, EE_UNITS_UB_HIT_POINTS, EE_UNITS_UB_IS_BUILT,
-        EE_UNITS_UB_IS_PAID_FOR, EE_UNITS_UB_IS_TOWER, EE_UNITS_UB_IS_WALL, EE_UNITS_UB_MAX_HIT_POINTS,
-        EE_UNITS_UB_NEXT_PART, EE_UNITS_UB_PLAYER_OF, EE_UNITS_UB_PREVIOUS_PART, EE_UNITS_UB_PRODUCTION_TIME,
-        EE_UNITS_UB_SHUTDOWN, EE_UNITS_UB_TILE_SIZE, EE_UNITS_UB_TILE_X, EE_UNITS_UB_TILE_Y, EE_UNITS_UB_UNIT_CLASS,
+        EE_UNITS_UB_COLLISION_STATE, EE_UNITS_UB_COMPLEX_OF, EE_UNITS_UB_GOAL_STATE, EE_UNITS_UB_HEIGHT,
+        EE_UNITS_UB_HIT_FRACTION, EE_UNITS_UB_HIT_POINTS, EE_UNITS_UB_IS_BUILT, EE_UNITS_UB_IS_PAID_FOR,
+        EE_UNITS_UB_MAX_HIT_POINTS, EE_UNITS_UB_NEXT_PART, EE_UNITS_UB_PLAYER_OF, EE_UNITS_UB_PREVIOUS_PART,
+        EE_UNITS_UB_PRODUCTION_TIME, EE_UNITS_UB_SHUTDOWN, EE_UNITS_UB_TILE_X, EE_UNITS_UB_TILE_Y,
     };
     if let Some(edit) = Edit::body(op, c) {
         return Some(edit_field(edit, a));
     }
     let field = match op {
         crate::units::uu_body::EE_UNITS_UB_TABLE_MODEL => Field::ModelAt(c),
-        crate::units::uu_body::EE_UNITS_UB_HAS_DAMAGE_EFFECT => Field::DamageEffect,
-        EE_UNITS_UB_UNIT_CLASS => Field::Class,
-        EE_UNITS_UB_CLASS_TYPE => Field::ClassType,
         EE_UNITS_UB_IS_BUILT => Field::ComplexBuilt,
         EE_UNITS_UB_HIT_FRACTION => Field::HitFraction,
         EE_UNITS_UB_COMPLEX_OF => Field::Complex,
-        EE_UNITS_UB_IS_WALL => Field::Wall,
-        EE_UNITS_UB_IS_TOWER => Field::Tower,
-        EE_UNITS_UB_CATEGORY => Field::Category,
         EE_UNITS_UB_PREVIOUS_PART => Field::PreviousPart,
         EE_UNITS_UB_PRODUCTION_TIME => Field::ProductionTime,
         EE_UNITS_UB_TILE_X => Field::X,
@@ -316,13 +279,9 @@ pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
         EE_UNITS_UB_NEXT_PART => Field::NextPart,
         EE_UNITS_UB_HIT_POINTS => Field::HitPoints,
         EE_UNITS_UB_IS_PAID_FOR => Field::Paid,
-        EE_UNITS_UB_CLASS_TECHNOLOGY => Field::Technology,
         EE_UNITS_UB_COLLISION_STATE => Field::CollisionState,
-        EE_UNITS_UB_DOMAINS => Field::Domains,
         EE_UNITS_UB_HEIGHT => Field::Height,
         EE_UNITS_UB_GOAL_STATE => Field::Goal,
-        EE_UNITS_UB_TILE_SIZE => Field::TileSize,
-        EE_UNITS_UB_CLASS_OF_TYPE => Field::ClassAt(c),
         EE_UNITS_UB_SHUTDOWN => return Some(i64::from(ee_base::util::system::ee_util_shutdown_in_progress())),
         _ => return None,
     };
@@ -382,14 +341,8 @@ pub(crate) fn spot(which: i32, unit: u64) -> Option<i32> {
 /// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod calls {
-    use std::os::raw::c_void;
 
-    use crate::units::cu_small::game::ee_units_cu_small;
-    use crate::units::dm_body::game::ee_units_dm_body;
-
-    fn p(handle: u64) -> *mut c_void {
-        std::ptr::with_exposed_provenance_mut(handle as usize)
-    }
+    use crate::units::dm_body;
 
     fn ptr_mut<T>(addr: u64) -> *mut T {
         std::ptr::with_exposed_provenance_mut(addr as usize)
@@ -397,8 +350,6 @@ pub(crate) mod calls {
 
     /// Unit-body queries.
     pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
-        use crate::units::cu_small::{EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_CU_S_DO_IGNORE_TARGET};
-        use crate::units::dm_body::EE_UNITS_DM_DO_ADD_FOR_UNSEEN;
         use crate::units::uu_body::{
             EE_UNITS_UB_ADD_FOR_UNSEEN, EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_UB_CLEAR_BLOCKING,
             EE_UNITS_UB_CLEAR_BUILD_TARGETS, EE_UNITS_UB_DROP_PATH, EE_UNITS_UB_DROP_UNSUITED_GOALS,
@@ -407,7 +358,7 @@ pub(crate) mod calls {
         };
         Some(match op {
             EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES => {
-                ee_units_cu_small(EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES, p(a), std::ptr::null_mut(), 0);
+                crate::units::cu_small::clear_all_goal_queues(&mut crate::units::cu_body::game::Game::default(), a);
                 0
             }
             EE_UNITS_UB_CLEAR_BUILD_TARGETS => {
@@ -427,7 +378,7 @@ pub(crate) mod calls {
                 0
             }
             EE_UNITS_UB_ADD_FOR_UNSEEN => {
-                ee_units_dm_body(EE_UNITS_DM_DO_ADD_FOR_UNSEEN, p(a), 0, 0, 0);
+                dm_body::add_for_unseen_unit(&mut dm_body::game::Game::default(), a);
                 0
             }
             EE_UNITS_UB_REPLACE_RESEARCH => {
@@ -448,7 +399,7 @@ pub(crate) mod calls {
                 0
             }
             EE_UNITS_UB_IGNORE_TARGET => {
-                ee_units_cu_small(EE_UNITS_CU_S_DO_IGNORE_TARGET, p(a), p(b), 0);
+                crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), a, b);
                 0
             }
             EE_UNITS_UB_OUTERMOST_CARRIER => {
@@ -460,7 +411,6 @@ pub(crate) mod calls {
 
     /// `ee_units_uu_host_world`'s.
     pub(crate) fn world(which: i32, a: u64, b: u64) -> Option<u64> {
-        use crate::units::dm_body::EE_UNITS_DM_DO_ADD_FOR_UNSEEN;
         // SAFETY: the objects are live ones the C++ gave
         {
             match which {
@@ -476,7 +426,10 @@ pub(crate) mod calls {
                     crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), a, 0);
                     0
                 }
-                47 => ee_units_dm_body(EE_UNITS_DM_DO_ADD_FOR_UNSEEN, p(a), 0, 0, 0),
+                47 => {
+                    dm_body::add_for_unseen_unit(&mut dm_body::game::Game::default(), a);
+                    0
+                }
                 _ => return None,
             };
         }
@@ -603,7 +556,10 @@ mod tests {
         assert_eq!(Field::ModelAt(-1).read_in(&w, a), 0);
         assert_eq!(Field::Height.read_in(&w, a), i64::from((-3.25_f32).to_bits()));
         assert_eq!(Field::Paid.read_in(&w, b), 1);
-        assert_eq!(Field::ClassAt(4).read_in(&w, 0), Field::Class.read_in(&w, a));
+        use super::super::uu_body::ClassSummary;
+        let profile = ClassSummary::read(ClassSummary::slot(4).unwrap().resolve(&w).unwrap());
+        assert_eq!(profile.handle, w.class(unit_in(&w, a).unwrap().unit.mUnitClass.unwrap()).unwrap().as_handle());
+        assert!(profile.wall);
         let searcher = unit_in(&w, a).unwrap();
         assert_eq!(
             super::super::uu_search::search_stats(&w, searcher, w.class(searcher.unit.mUnitClass.unwrap())).min_range,
@@ -633,7 +589,7 @@ mod tests {
         assert_eq!(Field::ComplexMaxHp.read_in(&w, a), 0);
         assert_eq!(wall_state(&w, unit_in(&w, a).unwrap(), w.class(class).unwrap()), Some(WallState::Animation(0)));
         assert_eq!(Field::Paid.read_in(&w, b), 0);
-        assert_eq!(Field::ClassAt(-1).read_in(&w, 0), 0);
+        assert!(super::super::uu_body::ClassSummary::slot(-1).is_none());
     }
 
     #[test]

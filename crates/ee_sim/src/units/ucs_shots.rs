@@ -58,7 +58,7 @@ fn created<H: ShotHost + ?Sized>(s: &mut S<'_, H>) {
 
 /// The flight's start: the flight animation, advancing
 fn advance<H: ShotHost + ?Sized>(s: &mut S<'_, H>) {
-    s.b(EE_UNITS_UC_SET_ANIMATION, ANIMATION_FLIGHT);
+    s.h.play_animation(s.unit, ANIMATION_FLIGHT);
     s.h.start_unit_action(s.unit, ACTION_ADVANCE);
     s.h.class_action_changed(s.class, s.unit);
 }
@@ -91,7 +91,7 @@ fn launch<H: ShotHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation, yaw:
     s.h.edit_unit(unit, UnitEdit::ProjectileStart(start));
     s.h.edit_unit(unit, UnitEdit::Velocity(velocity));
     t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.0);
-    s.update_tile(&t.m);
+    s.h.update_unit_tile(unit, &t.m);
 }
 
 /// The unit's forward direction (its transformation's y axis) and the yaw it gives
@@ -130,34 +130,32 @@ pub(crate) fn bomb_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64
 
 /// `MissileLaunchProjectile(unit, location)`: the missile tilted to its launcher's launch pitch, its launch delay and
 /// a 300 s lifetime started; true.
-pub(crate) fn missile_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let mut s = S { h, class, unit };
+pub(crate) fn missile_launch<H: ShotHost + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
     let mut rotation = GeTransformation::IDENTITY;
-    let pitch = s.h.launcher(unit).1;
+    let pitch = h.launcher(unit).1;
     rotation.set_orientation(RotationOrder::Ypr, 0.0, pitch, 0.0);
     let mut here = GeTransformation::IDENTITY;
-    s.h.read_transform(unit, &mut here.m);
+    h.read_transform(unit, &mut here.m);
     let t = here.compose(&rotation);
-    s.update_tile(&t.m);
-    s.h.edit_unit(unit, UnitEdit::LaunchTimers);
-    s.h.edit_unit(unit, UnitEdit::Velocity(0.));
+    h.update_unit_tile(unit, &t.m);
+    h.edit_unit(unit, UnitEdit::LaunchTimers);
+    h.edit_unit(unit, UnitEdit::Velocity(0.));
     true
 }
 
 /// `ProjectileUpdateEffects(unit)`: a living projectile's trail (when moving) and ripples, as the effect detail
 /// allows them.
 pub(crate) fn projectile_effects<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h: &mut *h, class, unit };
-    if s.s(EE_UNITS_UC_HIT_POINTS) <= 0 {
+    if !h.living(unit) {
         return;
     }
-    let trail = s.h.trail(class);
-    if trail != 0 && s.float(EE_UNITS_UC_VELOCITY_FIELD, 0, 0) != 0.0 && s.h.detailed(trail) {
-        update_trail(s.h, class, unit);
+    let trail = h.trail(class);
+    if trail != 0 && h.unit_velocity(unit) != 0.0 && h.detailed(trail) {
+        update_trail(h, class, unit);
     }
-    let ripple = s.h.ripple(class);
-    if ripple != 0 && s.h.detailed(ripple) {
-        update_ripples(s.h, class, unit);
+    let ripple = h.ripple(class);
+    if ripple != 0 && h.detailed(ripple) {
+        update_ripples(h, class, unit);
     }
 }
 
@@ -186,7 +184,7 @@ pub(crate) fn bomb_update<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64
 
 /// `LaunchStoredMissile(unit)`: a carrier's first cargo unit (a bomb) dropped at its target and set moving.
 pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     if s.h.passenger_count(unit) == 0 {
         return;
     }
@@ -194,7 +192,7 @@ pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u
     let cargo = s.h.first_cargo(unit);
     s.h.unload(unit, cargo);
     s.h.launch_cargo(CargoLaunch { class, unit, target, at: location, cargo });
-    s.ab(EE_UNITS_UC_SET_ANIMATION_OF, cargo, ANIMATION_FLIGHT);
+    s.h.play_animation(cargo, ANIMATION_FLIGHT);
     s.h.start_unit_action(cargo, ACTION_ADVANCE);
     s.h.unit_action_changed(cargo);
 }

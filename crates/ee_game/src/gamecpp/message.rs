@@ -37,8 +37,6 @@ use ee_net::net::ffi_server::EeNetSvSet;
 use ee_sim::netmsg::session::EE_NETMSG_SESS_DO_SLOT_INFO;
 use ee_sim::unit_ids::EEUnitGoalKind as GK;
 
-use ee_sim::units::cu_small::EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES;
-
 use ee_sim::units::group_host::{self as gh, ee_units_selection};
 use ee_sim::units::group_obj::EeUnitsGroup;
 use ee_sim::units::player_econ::{
@@ -1205,12 +1203,9 @@ pub fn msg_unit_act(i: &[i64], a: P, u: P) {
                 false,
                 0,
             );
-            // SAFETY: the live unit (EEComplexUnit::ClearAllGoalQueues)
-            ee_sim::units::cu_small::game::ee_units_cu_small(
-                EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES,
-                u as *mut c_void,
-                std::ptr::null_mut(),
-                0,
+            ee_sim::units::cu_small::clear_all_goal_queues(
+                &mut ee_sim::units::cu_body::game::Game::default(),
+                u as u64,
             );
             ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, goal, 0);
             ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, ee_sim::units::goal_obj::clone_goal(goal), 1);

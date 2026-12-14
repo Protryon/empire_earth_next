@@ -310,12 +310,7 @@ impl PlayerTickHost for LivePlayer {
     }
     fn tick_events(&mut self) {
         if let Some((_, _, elapsed)) = Self::clock() {
-            crate::units::player_events::player_call(
-                self.player,
-                self.player,
-                crate::units::player_events::EE_UNITS_EVENTS_TICK,
-                elapsed,
-            );
+            crate::units::player_events::tick(self.player, elapsed);
         }
     }
     fn tick_time(&self) -> f32 {

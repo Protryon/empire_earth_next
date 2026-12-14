@@ -775,28 +775,6 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
     })
 }
 
-impl crate::units::uai_cond::UaiHost for ClsGame {
-    fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
-        let id = crate::units::rec::with_unit(unit, |u| u.complex.mBehavior).flatten();
-        crate::world::unit_fields::behavior_fields(id).unwrap_or_default()
-    }
-    fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
-        crate::units::ucp_people::game::conversion(priest, target)
-    }
-    fn uai(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsCondIo) -> i64 {
-        if op == crate::units::uai_cond::EE_UNITS_UAI_WAIT_SCALE {
-            return crate::units::uai_cond::UNIT_AI_WAIT_SCALE;
-        }
-        if let Some(v) = crate::units::cu_view::cond_host_view(op, a, b, c, io) {
-            return v;
-        }
-        cond_host(op, a, b, c, d, Some(io))
-    }
-    fn uai_location(&mut self, unit: u64) -> [f32; 3] {
-        CondHost::location(self, unit)
-    }
-}
-
 /// Resolve the unit link, flags and optional condition body in the same
 /// arena read. Evaluation can re-enter the game and must run after the read.
 fn condition_goal(unit: u64, state: bool, event: Option<u32>) -> Option<(cond::Goal, bool)> {
@@ -865,7 +843,7 @@ impl CondHost for ClsGame {
         if let Some(v) = crate::units::uai_cond::compound(self, op, a, b, c, io) {
             return v;
         }
-        if let Some(v) = crate::units::cu_view::cond_host_view(op, a, b, c, io) {
+        if let Some(v) = crate::units::cu_view::cond_host_view(op, a, b) {
             return v;
         }
         cond_host(op, a, b, c, d, Some(io))

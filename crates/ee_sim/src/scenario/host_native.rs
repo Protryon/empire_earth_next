@@ -39,7 +39,6 @@ mod sys {
     pub use crate::cp::player_game::{ee_cp_pl_set_active, ee_cp_pl_set_next_attack_time};
 
     pub use crate::units::player_kind::{detach_unit, unit_taken};
-    pub use crate::units::u12a_small::game::ee_units_cu_tiny;
 }
 
 fn p(h: u64) -> *mut c_void {
@@ -1246,7 +1245,6 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
     use crate::scenario::objeval::*;
     use crate::scenario::placement::*;
 
-    use crate::units::u12a_small::EE_UNITS_CU_T_DO_IS_IN_REACH;
     // `gWorld.GetUnit((unsigned long)(uint32_t)id)`
     let by_id = |id: i32| unit(id as u32 as i64);
     // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
@@ -1359,8 +1357,12 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
         EE_SCENARIO_READ_UNIT_IN_REACH => {
             let cu = complex_of(by_id(a));
             (cu != 0
-                && sys::ee_units_cu_tiny(EE_UNITS_CU_T_DO_IS_IN_REACH, p(cu), p(by_id(b)), 0, 0, 0.0, 0.0, 0.0) != 0)
-                as i64
+                && crate::units::u12a_small::is_in_reach(
+                    Default::default(),
+                    &mut crate::units::cu_body::game::Game::default(),
+                    cu,
+                    by_id(b),
+                )) as i64
         }
         _ => 0,
     }

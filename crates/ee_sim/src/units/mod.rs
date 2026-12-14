@@ -144,7 +144,6 @@ pub mod player_civ;
 pub mod player_diplomacy;
 pub mod player_econ;
 pub mod player_events;
-pub mod player_events_split;
 pub mod player_kind;
 pub mod player_lists;
 #[cfg(not(test))]

@@ -879,7 +879,7 @@ pub(super) fn loaded_ghost(id: u32) -> u64 {
         Some(Ghost::Create(g, class, player)) => (g, class, player),
     };
     let unit = if g.is_complex {
-        let unit = u12a_small::game::call(u12a_small::EE_UNITS_CU_T_DO_CREATE, [0; 2], [0; 2], [0.0; 3]) as u64;
+        let unit = u12a_small::game::create_unit();
         eu_more::init_complex(&mut eu_more::game::Game, unit, class, player);
         unit
     } else {

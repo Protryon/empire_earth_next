@@ -502,40 +502,6 @@ pub fn unregister_player<H: DmHost + ?Sized>(h: &mut H, player: u64) {
     }
 }
 
-// ---- the bodies (`ee_units_dm_body`'s `what`)
-pub const EE_UNITS_DM_DO_LOAD: i32 = 1;
-pub const EE_UNITS_DM_DO_FREE: i32 = 2;
-pub const EE_UNITS_DM_DO_HAS_OF_PLAYER: i32 = 3;
-pub const EE_UNITS_DM_DO_HAS: i32 = 4;
-pub const EE_UNITS_DM_DO_GET: i32 = 5;
-pub const EE_UNITS_DM_DO_ADD_TO_TILES: i32 = 6;
-pub const EE_UNITS_DM_DO_REMOVE_FROM_TILES: i32 = 7;
-pub const EE_UNITS_DM_DO_TILE_HIDDEN: i32 = 8;
-pub const EE_UNITS_DM_DO_IS_OUT_OF_SIGHT: i32 = 9;
-pub const EE_UNITS_DM_DO_ADD_FOR_UNSEEN: i32 = 10;
-pub const EE_UNITS_DM_DO_TILE_SHOWN: i32 = 11;
-pub const EE_UNITS_DM_DO_UNREGISTER_PLAYER: i32 = 12;
-
-/// Runs body `what` (its arguments: `a` an object, `b`, `c`, `d` values or objects).
-pub fn run<H: DmHost + ?Sized>(h: &mut H, what: i32, a: u64, b: i64, c: i64, d: i64) -> i64 {
-    match what {
-        EE_UNITS_DM_DO_LOAD => return load(h, a, b, c) as i64,
-        EE_UNITS_DM_DO_FREE => free(h, a),
-        EE_UNITS_DM_DO_HAS_OF_PLAYER => return i64::from(has_doppelganger_of(h, a, b as u64, c)),
-        EE_UNITS_DM_DO_HAS => return i64::from(has_doppelganger(h, a, b as u64)),
-        EE_UNITS_DM_DO_GET => return get_doppelganger(h, a, b as u64, c) as i64,
-        EE_UNITS_DM_DO_ADD_TO_TILES => tiles(h, a, b, c, d != 0, true),
-        EE_UNITS_DM_DO_REMOVE_FROM_TILES => tiles(h, a, b, c, d != 0, false),
-        EE_UNITS_DM_DO_TILE_HIDDEN => tile_hidden(h, a, b as u64),
-        EE_UNITS_DM_DO_IS_OUT_OF_SIGHT => return i64::from(is_out_of_sight(h, a, b as u64)),
-        EE_UNITS_DM_DO_ADD_FOR_UNSEEN => add_for_unseen_unit(h, a),
-        EE_UNITS_DM_DO_TILE_SHOWN => tile_shown(h, a, b, c, d as u64),
-        EE_UNITS_DM_DO_UNREGISTER_PLAYER => unregister_player(h, a),
-        _ => {}
-    }
-    0
-}
-
 /// The file and the last values read by one manager or doppelganger call.
 /// A nested load advances the same file but has its own result fields.
 struct DmFile<F> {
@@ -578,7 +544,7 @@ pub mod game {
     use std::os::raw::c_void;
 
     #[derive(Default)]
-    pub(crate) struct Game {
+    pub struct Game {
         saved: Option<DmFile<CppFileIo>>,
     }
 
@@ -638,13 +604,7 @@ pub mod game {
                     if delete && a == 0 {
                         return 0;
                     }
-                    crate::units::dop_calls::ee_units_dop_call(
-                        crate::units::dop_calls::EE_UNITS_DC_CLEAR,
-                        a,
-                        std::ptr::null_mut(),
-                        0,
-                        0,
-                    );
+                    crate::units::dop_calls::clear(a);
                     if delete {
                         crate::units::obj_fields::remove_doppelganger(a);
                     }
@@ -652,27 +612,15 @@ pub mod game {
                 }
                 EE_UNITS_DM_INITIALIZE => {
                     // Initialize(unit b, player c, b's tile)
-                    let tile = crate::units::rec::unit_tile_handle(b as u64) as i64;
-                    crate::units::dop_calls::ee_units_dop_call(
-                        crate::units::dop_calls::EE_UNITS_DC_INITIALIZE,
-                        a,
-                        b as usize as *mut c_void,
-                        c,
-                        tile,
-                    );
+                    let tile = crate::units::rec::unit_tile_handle(b as u64);
+                    crate::units::dop_calls::initialize(a, b as u64, c as u64, tile);
                     return 0;
                 }
                 EE_UNITS_DM_LOAD => {
                     // The child host reads from this position, after the complex flag.
                     let Some(saved) = &self.saved else { return i64::from(status::FAILED) };
                     let CppFileIo(file) = &saved.file;
-                    crate::units::dop_calls::ee_units_dop_call(
-                        crate::units::dop_calls::EE_UNITS_DC_LOAD,
-                        a,
-                        file.0,
-                        b,
-                        c,
-                    );
+                    crate::units::dop_calls::load(a, *file, b, c);
                     return 0;
                 }
                 EE_UNITS_DM_IS_FOUNDATION => {
@@ -697,16 +645,6 @@ pub mod game {
             }
             crate::units::host_fwd::dm(op, a, b, c).unwrap_or(0)
         }
-    }
-
-    /// Safe internal entry for `EE_UNITS_DM_DO_*` bodies.
-    pub(crate) fn run_dm(action: i32, a: u64, args: (i64, i64, i64)) -> i64 {
-        run(&mut Game::default(), action, a, args.0, args.1, args.2)
-    }
-
-    /// `EEDoppelgangerManager`'s body `what` (`EE_UNITS_DM_DO_*`).
-    pub fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64 {
-        run_dm(what, a as usize as u64, (b, c, d))
     }
 }
 

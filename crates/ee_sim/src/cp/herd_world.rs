@@ -312,12 +312,7 @@ pub mod game {
                 return if complex { a as i64 } else { 0 };
             }
             EE_CP_HERD_HOLD_UNIT => {
-                crate::units::cu_small::game::ee_units_cu_small(
-                    crate::units::cu_small::EE_UNITS_CU_S_DO_HOLD_UNIT,
-                    p(a),
-                    p(b),
-                    0,
-                );
+                crate::units::cu_small::hold_unit(&mut crate::units::cu_body::game::Game::default(), a, b);
             }
             EE_CP_HERD_MEDIA_LOAD | EE_CP_HERD_MEDIA_UNLOAD => {
                 crate::units::upgrade_media::object_media(a as usize, op == EE_CP_HERD_MEDIA_LOAD);

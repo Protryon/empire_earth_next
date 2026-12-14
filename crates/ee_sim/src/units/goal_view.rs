@@ -34,8 +34,7 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
                 return Some(0);
             }
             GoalOp::ReleaseHealEffect => {
-                let w = crate::units::cu_small::EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT;
-                crate::units::cu_small::game::ee_units_cu_small(w, a as usize as _, std::ptr::null_mut(), 0);
+                crate::units::cu_small::release_heal_effect(&mut crate::units::cu_body::game::Game::default(), a);
                 return Some(0);
             }
             _ => {}
@@ -116,8 +115,7 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
                 0
             }
             GoalOp::PartFinished => {
-                let w = crate::units::cu_small::EE_UNITS_CU_S_DO_PART_FINISHED;
-                crate::units::cu_small::game::ee_units_cu_small(w, p(a), std::ptr::null_mut(), 0);
+                crate::units::cu_small::part_finished(&mut crate::units::cu_body::game::Game::default(), a);
                 0
             }
             GoalOp::SetGathered => {

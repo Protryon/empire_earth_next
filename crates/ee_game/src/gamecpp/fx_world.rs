@@ -206,13 +206,11 @@ fn farm_set_variant(ask: *mut c_void, variant: i32) {
 }
 fn farm_doppelganger_any(ask: *mut c_void) -> bool {
     let unit = ask_effect_unit(ask as P);
-    ee_sim::units::dm_body::game::ee_units_dm_body(
-        4,
-        core::ptr::with_exposed_provenance_mut(super::records::unit_tile(unit as P)),
-        unit as i64,
-        0,
-        0,
-    ) != 0
+    ee_sim::units::dm_body::has_doppelganger(
+        &mut ee_sim::units::dm_body::game::Game::default(),
+        super::records::unit_tile(unit as P) as u64,
+        unit as u64,
+    )
 }
 /// Fetch the collision registry alongside the farm's complex unit. Both the
 /// renderer lookup and SetScaledModel run after releasing the World borrow.
