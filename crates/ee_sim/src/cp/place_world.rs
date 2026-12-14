@@ -1,24 +1,10 @@
-//! The placement's and the centres' host operations answered over the world views and the continent manager's records
-//! (AI Thread cluster round 7; were `ee_cp_place_host`'s and `ee_cp_center_host`'s multi-statement cases,
-//! EECPPlacement.cpp and EECPResourceCenter.cpp): a unit's facts, the player's and nature's units, the towns, a tech
-//! node's kind, the tiles, the continents' shore, hull and choke points, the sort, the morale effect, the houses in a
-//! rectangle, `EEComplexUnit::DistanceSquaredToUnit`. Asked before the C++ hosts by every caller
-//! ([`super::place_game::host_call`]); the C++ calls left are one host case each, in the original's order. Absent
-//! from a test binary but [`distance_squared_to`] and [`sort_order`].
+//! Queries for placement and resource centres. Collect ordered handles and
+//! coordinates in the source arena before performing operations that can
+//! change the map or re-enter the simulation.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-/// unit `a`'s morale-from-buildings effect (0: none); the effect `b`'s `GetRadius()` into `f0`, `MarkDirty()`,
-/// `Recount(0)`, `GetLevel()` (its kind and template's `mMaxLevel` are its records', world heads.rs)
-pub const EE_CP_CENTER_MORALE_EFFECT: i32 = 116;
-pub const EE_CP_CENTER_EFFECT_RADIUS: i32 = 117;
-pub const EE_CP_CENTER_EFFECT_DIRTY: i32 = 118;
-pub const EE_CP_CENTER_EFFECT_RECOUNT: i32 = 119;
-pub const EE_CP_CENTER_EFFECT_LEVEL: i32 = 120;
-/// unit `a`'s area effects: their count (`mAreaEffects.mItems.size()`), the one at `v0`
-pub const EE_CP_CENTER_EFFECT_COUNT: i32 = 123;
-pub const EE_CP_CENTER_EFFECT_AT: i32 = 124;
 /// `kAreaEffectMoraleFromBuildings` (ee/EEAreaEffectKindIDs.h)
 #[cfg(not(test))]
 const AREA_EFFECT_MORALE_FROM_BUILDINGS: i64 = 5;
@@ -33,7 +19,7 @@ pub fn distance_squared_to(from: [f32; 3], to: Result<[f32; 3], (i32, i32)>) -> 
     dx * dx + dy * dy
 }
 
-/// `EE_CP_PLACE_SORT`: the original's `std::sort` of (key, index) pairs by the key (MSVC's, the same order of ties);
+/// The original's `std::sort` of (key, index) pairs by the key (MSVC's, the same order of ties);
 /// the indices in their sorted order.
 pub fn sort_order(keys: &[i64]) -> Vec<u32> {
     let mut pairs: Vec<(i64, u32)> = keys.iter().enumerate().map(|(i, &k)| (k, i as u32)).collect();
@@ -50,18 +36,41 @@ pub(super) fn human_players_in(world: &crate::World, count: u32) -> Vec<u64> {
         .collect()
 }
 
-fn tile_answer(world: &crate::World, x: i64, y: i64, free: bool) -> i64 {
-    let Some(tile) = world.map().and_then(|map| map.tile(x, y)) else { return -1 };
-    if free {
-        i64::from(tile.units().is_empty())
-    } else {
-        i64::from(tile.terrain_type())
-    }
+/// Null slots must stay distinguishable from live slots with an
+/// unresolvable town record. The latter use the original zero defaults.
+pub(super) fn towns_in(w: &crate::World, owner: &crate::world::Player) -> Vec<Option<(u16, [i32; 2])>> {
+    let player = crate::world::PlayerView::from_player(owner);
+    (0..player.towns_len())
+        .map(|i| {
+            let handle = player.town_handle(i);
+            if handle == 0 {
+                return None;
+            }
+            let Some(row) = w.towns().get(handle) else { return Some((0, [0, 0])) };
+            let center = row.area.area.hull_center;
+            Some((row.town.mContinent, [center.x, center.y]))
+        })
+        .collect()
+}
+
+/// Unlike the choke point query, adjacent shore tiles are appended to
+/// the existing walk. The last point in the contour is visited first.
+pub(super) fn append_shore(
+    out: &mut Vec<[i32; 2]>,
+    shore: Vec<[i32; 2]>,
+    id: u16,
+    mut adjacent: impl FnMut([i32; 2], u16) -> bool,
+) {
+    out.extend(shore.into_iter().rev().filter(|&tile| id == 0 || adjacent(tile, id)));
+}
+
+pub(super) fn tile_in(map: &crate::world::Map, [x, y]: [i32; 2]) -> Option<&crate::world::Tile> {
+    map.tile(i64::from(x), i64::from(y))
 }
 
 /// Read the unit, class and complex-unit links from one arena. The drop-site
 /// rule dispatches by category, independently of the class's placement flag.
-fn unit_info_in(w: &crate::World, handle: u64) -> super::place_host::EeCpUnitInfo {
+pub(super) fn unit_info_in(w: &crate::World, handle: u64) -> super::place_host::EeCpUnitInfo {
     let Some(u) = crate::world::UnitView::from_world_handle(w, handle) else { return Default::default() };
     let (x, y) = u.tile_xy();
     let mut i = super::place_host::EeCpUnitInfo {
@@ -103,7 +112,7 @@ fn unit_info_in(w: &crate::World, handle: u64) -> super::place_host::EeCpUnitInf
 
 /// The region walk, footprint reads, house predicate and final ID-based
 /// duplicate removal must all observe the same map and unit arena.
-fn houses_in_rect(
+pub(super) fn houses_in_rect(
     world: &crate::World,
     rect: crate::units::uu_reads::TileRect,
     player: u64,
@@ -133,213 +142,41 @@ pub(crate) use game::*;
 #[cfg(not(test))]
 mod game {
 
-    use super::super::place_game::{self as pg, EeCpPlaceCtx, EeCpPlaceIo};
     use super::*;
-    use crate::astar::cm_io;
-    use crate::world::PlayerView;
 
-    fn push(io: &mut EeCpPlaceIo, a: i64, b: i64) {
-        io.list.push([a, b]);
+    /// The tile grid and the units whose footprints occupy it belong to
+    /// the same World. A missing map contributes no houses or terrain.
+    pub(crate) fn with_map<R>(read: impl FnOnce(&crate::World, &crate::world::Map) -> R) -> Option<R> {
+        crate::cp::cp_world(|w| w.map().map(|map| read(w, map)))
     }
 
-    fn input_pairs(io: &EeCpPlaceIo) -> Vec<(i64, i64)> {
-        io.input.iter().map(|p| (p[0], p[1])).collect()
+    pub(crate) fn classes<R>(read: impl FnOnce(&crate::world::UnitClassTable) -> R) -> R {
+        crate::cp::cp_world(|w| read(w.unit_classes()))
     }
 
-    use super::super::player_world::query;
+    pub(crate) fn class<R: Default>(index: i32, read: impl FnOnce(&crate::world::UnitClass) -> R) -> R {
+        let Ok(index) = u16::try_from(index) else { return R::default() };
+        classes(|table| table.get(crate::ids::ClassId::new(index)).map(read).unwrap_or_default())
+    }
 
-    /// Compound placement and centre operations. Other queries go directly to the player.
-    pub(crate) fn place_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> Option<i64> {
-        let player = ctx.player;
-        let (v0, v1) = (io.v[0], io.v[1]);
-        Some(match op {
-            pg::EE_CP_PLACE_EPOCH
-            | pg::EE_CP_PLACE_RANGE
-            | pg::EE_CP_CENTER_EFFECT_TEMPLATES
-            | pg::EE_CP_PLACE_OWN_UNITS
-            | pg::EE_CP_PLACE_NATURE_UNITS
-            | pg::EE_CP_PLACE_HAS_PLAYER0
-            | pg::EE_CP_PLACE_TOWNS => crate::cp::cp_world(|w| {
-                let nature = matches!(op, pg::EE_CP_PLACE_NATURE_UNITS | pg::EE_CP_PLACE_HAS_PLAYER0);
-                let owner = if nature {
-                    crate::ids::PlayerId::from_index(0).and_then(|id| w.player(id))
-                } else {
-                    w.player_by_handle(player)
-                };
-                let tree = owner.and_then(|p| p.objects.mTechnologies);
-                match op {
-                    pg::EE_CP_PLACE_HAS_PLAYER0 => i64::from(owner.is_some()),
-                    pg::EE_CP_PLACE_EPOCH => {
-                        tree.and_then(|id| w.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch as i64)
-                    }
-                    pg::EE_CP_PLACE_RANGE | pg::EE_CP_CENTER_EFFECT_TEMPLATES => {
-                        let upgrade = owner
-                            .and_then(|pl| pl.objects.upgrades.get(v0 as i32 as usize))
-                            .and_then(|&h| w.upgrade(h));
-                        if op == pg::EE_CP_PLACE_RANGE {
-                            io.f[0] = upgrade.map_or(0.0, |u| u.fields.mRange);
-                        } else {
-                            let templates = upgrade.map_or([0; 4], |u| u.fields.mAreaEffectTemplates);
-                            for (k, &id) in templates.iter().enumerate() {
-                                io.v[k] = i64::from(id as u32);
-                            }
-                        }
-                        0
-                    }
-                    pg::EE_CP_PLACE_OWN_UNITS | pg::EE_CP_PLACE_NATURE_UNITS => {
-                        let Some(pl) = owner else { return 0 };
-                        for u in PlayerView::from_player(pl).units_in(w) {
-                            push(io, u.handle() as i64, 0);
-                        }
-                        i64::from(nature)
-                    }
-                    pg::EE_CP_PLACE_TOWNS => {
-                        let Some(pl) = owner else { return 0 };
-                        let p = PlayerView::from_player(pl);
-                        for k in 0..p.towns_len() {
-                            let town = p.town_handle(k);
-                            if town == 0 {
-                                push(io, -1, 0);
-                                continue;
-                            }
-                            let Some(row) = w.towns().get(town) else {
-                                push(io, 0, 0);
-                                continue;
-                            };
-                            let center = row.area.area.hull_center;
-                            push(
-                                io,
-                                i64::from(row.town.mContinent),
-                                ((center.x as u32 as u64) << 32 | center.y as u32 as u64) as i64,
-                            );
-                        }
-                        0
-                    }
-                    _ => unreachable!(),
-                }
-            }),
-            pg::EE_CP_PLACE_UNIT_INFO
-            | pg::EE_CP_PLACE_UNITS_IN_RECT
-            | pg::EE_CP_PLACE_MAP_FLAGS
-            | pg::EE_CP_PLACE_TILE_TERRAIN
-            | pg::EE_CP_PLACE_MAP_TILE_TERRAIN
-            | pg::EE_CP_PLACE_TILE_FREE => crate::cp::cp_world(|w| match op {
-                pg::EE_CP_PLACE_MAP_FLAGS => w.map().map_or(-1, |m| i64::from(m.fields.mMapCharacteristics)),
-                pg::EE_CP_PLACE_UNIT_INFO => {
-                    io.unit = unit_info_in(w, a);
-                    0
-                }
-                pg::EE_CP_PLACE_UNITS_IN_RECT => {
-                    let rect = (v0 as i32, v1 as i32, io.v[2] as i32, io.v[3] as i32);
-                    let mut units = io.input.iter().map(|p| p[0] as u64).collect();
-                    houses_in_rect(w, rect, player, io.v[4] == 1, &mut units);
-                    io.list.extend(units.into_iter().map(|u| [u as i64, 0]));
-                    0
-                }
-                _ => tile_answer(w, v0, v1, op == pg::EE_CP_PLACE_TILE_FREE),
-            }),
-            pg::EE_CP_PLACE_SHORE_NEXT_TO => {
-                let mut tiles = input_pairs(io);
-                let id = v0 as u16;
-                let shore =
-                    crate::astar::objects::with_continent(a, |c| c.lists().map_or(Vec::new(), |l| l.shore().to_vec()))
-                        .unwrap_or_default();
-                let cm = crate::astar::world_view::cm();
-                for t in shore.iter().rev() {
-                    if id == 0 || cm.is_some_and(|r| crate::astar::cm_queries::is_next_to_area(r, t.x, t.y, id)) {
-                        tiles.push((t.x as i64, t.y as i64));
-                    }
-                }
-                for (x, y) in tiles {
-                    push(io, x, y);
-                }
-                0
+    /// Read the ordered list while the unit is live. Recounting can call
+    /// back into the simulation, so return just the matching typed handle.
+    pub(crate) fn morale_effect(
+        unit: u64,
+        records: &crate::tech::area_records::AreaRecords,
+    ) -> Option<crate::ids::AreaEffectHandle> {
+        crate::cp::read_unit(unit, |_, u| {
+            if !u.is_complex() {
+                return None;
             }
-            pg::EE_CP_PLACE_SHORE_TILES => {
-                let tiles: Vec<(i64, i64)> = crate::astar::objects::with_continent(a, |c| {
-                    c.lists().map_or(&[][..], |l| l.shore()).iter().map(|p| (p.x as i64, p.y as i64)).collect()
-                })
-                .unwrap_or_default();
-                for (x, y) in tiles {
-                    push(io, x, y);
-                }
-                0
-            }
-            pg::EE_CP_PLACE_HULL_CENTER => {
-                let c = crate::astar::objects::with_area(a, |ar, _| ar.hull_center).unwrap_or_default();
-                io.v[0] = c.x as i64;
-                io.v[1] = c.y as i64;
-                0
-            }
-            pg::EE_CP_PLACE_CHOKE_POINTS => {
-                let Some(r) = crate::astar::world_view::cm() else { return Some(0) };
-                let mut chokes: Vec<u64> = Vec::new();
-                crate::astar::cm_queries::choke_points(r, v0 as u16, true, &mut chokes);
-                for c in chokes {
-                    push(io, c as i64, 0);
-                }
-                0
-            }
-            pg::EE_CP_PLACE_HULL_BOUNDS => {
-                let b = crate::astar::objects::with_area(a, |ar, _| ar.hull_bounds).unwrap_or_default();
-                io.v[0] = b.left as i64;
-                io.v[1] = b.top as i64;
-                io.v[2] = b.right as i64;
-                io.v[3] = b.bottom as i64;
-                0
-            }
-            pg::EE_CP_PLACE_CHOKE_TILES => {
-                for p in cm_io::area_tile_points(a) {
-                    push(io, p.x as i64, p.y as i64);
-                }
-                0
-            }
-            // the first of unit `a`'s area effects that is a morale from buildings one (EECPResourceCenter.cpp's
-            // EECPRCMoraleEffect), 0 for none
-            EE_CP_CENTER_MORALE_EFFECT => {
-                let n = query(ctx, EE_CP_CENTER_EFFECT_COUNT, a, 0, &mut pg::place_io());
-                (0..n)
-                    .map(|i| {
-                        let mut q = pg::place_io();
-                        q.v[0] = i;
-                        query(ctx, EE_CP_CENTER_EFFECT_AT, a, 0, &mut q)
-                    })
-                    .find(|&e| {
-                        crate::world::game_hooks::area_records().fields(e as usize).mKind as i64
-                            == AREA_EFFECT_MORALE_FROM_BUILDINGS
-                    })
-                    .unwrap_or(0)
-            }
-            pg::EE_CP_CENTER_DISTANCE_TO_UNIT => {
-                io.f[0] = distance_squared_to_unit(a, b);
-                0
-            }
-            pg::EE_CP_CENTER_MORALE_RADIUS => {
-                let e = query(ctx, EE_CP_CENTER_MORALE_EFFECT, a, 0, &mut pg::place_io()) as u64;
-                if e == 0 {
-                    return Some(0);
-                }
-                let mut q = pg::place_io();
-                query(ctx, EE_CP_CENTER_EFFECT_RADIUS, 0, e, &mut q);
-                io.f[0] = q.f[0];
-                1
-            }
-            pg::EE_CP_CENTER_MORALE_RECOUNT => {
-                let e = query(ctx, EE_CP_CENTER_MORALE_EFFECT, a, 0, &mut pg::place_io()) as u64;
-                if e == 0 {
-                    return Some(0);
-                }
-                query(ctx, EE_CP_CENTER_EFFECT_DIRTY, 0, e, &mut pg::place_io());
-                query(ctx, EE_CP_CENTER_EFFECT_RECOUNT, 0, e, &mut pg::place_io());
-                io.v[0] = query(ctx, EE_CP_CENTER_EFFECT_LEVEL, 0, e, &mut pg::place_io());
-                io.v[1] = crate::world::game_hooks::area_records().max_level(e as usize) as i64;
-                let mut q = pg::place_io();
-                query(ctx, EE_CP_CENTER_EFFECT_RADIUS, 0, e, &mut q);
-                io.f[0] = q.f[0];
-                1
-            }
-            _ => return None,
+            u.complex_fields()
+                .mAreaEffects
+                .items()
+                .iter()
+                .copied()
+                .find(|e| records.fields(e.raw()).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
         })
+        .flatten()
     }
 
     /// `EEComplexUnit::DistanceSquaredToUnit(other)` of the complex unit `unit`.
@@ -460,7 +297,7 @@ mod tests {
     #[test]
     fn placement_reads_only_the_supplied_map() {
         let mut w = crate::World::new();
-        assert_eq!(tile_answer(&w, 0, 0, true), -1);
+        assert!(w.map().and_then(|m| tile_in(m, [0, 0])).is_none());
         let mut map = Box::new(crate::world::Map::new(1.0));
         map.rts.mSize = 1;
         map.reserve_tiles(1);
@@ -468,9 +305,37 @@ mod tests {
         map.set_grid_slot(0, 0, Some(0));
         map.tile_mut(0, 0).unwrap().set_terrain_type(7);
         w.install_map(map);
-        assert_eq!(tile_answer(&w, 0, 0, false), 7);
-        assert_eq!(tile_answer(&w, 0, 0, true), 1);
-        assert_eq!(tile_answer(&w, -1, 0, false), -1);
+        let map = w.map().unwrap();
+        let tile = tile_in(map, [0, 0]).unwrap();
+        assert_eq!(tile.terrain_type(), 7);
+        assert!(tile.units().is_empty());
+        assert!(tile_in(map, [-1, 0]).is_none());
+    }
+
+    #[test]
+    fn shore_walk_preserves_existing_tiles_and_reverses_matching_points() {
+        let mut path = vec![[9, 1]];
+        append_shore(&mut path, vec![[1, 2], [3, 4], [5, 6]], 7, |[x, _], id| id == 7 && x != 3);
+        assert_eq!(path, [[9, 1], [5, 6], [1, 2]]);
+        append_shore(&mut path, vec![[3, 4], [7, 8]], 0, |_, _| panic!("unrestricted shore"));
+        assert_eq!(path, [[9, 1], [5, 6], [1, 2], [7, 8], [3, 4]]);
+    }
+
+    #[test]
+    fn town_slots_keep_missing_entries_and_signed_centers() {
+        use crate::units::player_lists::PlayerList;
+        let mut w = crate::World::new();
+        let mut player = Box::new(crate::world::Player::new());
+        let town = w.towns_mut().alloc_town(player.as_handle()).1;
+        let stale = w.towns_mut().alloc_town(player.as_handle()).1;
+        w.towns_mut().remove_town(stale).unwrap();
+        let row = w.towns_mut().get_mut(town).unwrap();
+        row.town.mContinent = 13;
+        row.area.area.hull_center.x = -7;
+        row.area.area.hull_center.y = -11;
+        player.lists = Some(Box::default());
+        player.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, stale, town]);
+        assert_eq!(towns_in(&w, &player), [None, Some((0, [0, 0])), Some((13, [-7, -11]))]);
     }
 
     #[test]

@@ -92,10 +92,9 @@ impl Cp {
     /// Collect the list in owner order. Subsequent callbacks can change units,
     /// so keep only generational keys and refresh facts as each key is visited.
     fn own_units(&self) -> Vec<crate::ids::UnitId> {
-        pw::with_owner(self.me(), |w, owner| {
-            PlayerView::from_player(owner).units_in(w).filter_map(|u| u.unit_id()).collect()
-        })
-        .unwrap_or_default()
+        pw::Owner::Player(self.me())
+            .read(|w, owner| PlayerView::from_player(owner).units_in(w).filter_map(|u| u.unit_id()).collect())
+            .unwrap_or_default()
     }
     fn has_tree(&self) -> bool {
         self.with_player(|p| p.objects.mTechnologies.is_some())
