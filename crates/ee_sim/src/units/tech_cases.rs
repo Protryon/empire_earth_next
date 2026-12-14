@@ -391,20 +391,28 @@ pub(crate) fn search_kind_six(owner: u64, candidate: u64) -> bool {
     data(node_of(player, technology)).mKind == 6
 }
 
-/// Technology operations used by unit bodies.
-pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
-    use crate::units::uu_body::{EE_UNITS_UB_TECHNOLOGY, EE_UNITS_UB_TECH_AVAILABLE, EE_UNITS_UB_UNIT_TECHNOLOGY};
-    Some(match op {
-        EE_UNITS_UB_TECH_AVAILABLE => i64::from(available(node_of(a as usize, c))),
-        EE_UNITS_UB_TECHNOLOGY => h(node_of(a as usize, c)),
-        EE_UNITS_UB_UNIT_TECHNOLOGY => h(node_of(unit_player(a)?, c)),
-        // player a's mUnitClassUpgrades[c]->mModel (player_upgrades.rs; the upgrade's links record)
-        crate::units::uu_body::EE_UNITS_UB_UPGRADE_MODEL => {
-            let upgrade = crate::units::player_upgrades::at(a, c as usize);
-            crate::units::rec::with_stats(upgrade, |s| s.upgrade().model_handle() as i64)?
-        }
-        _ => return None,
-    })
+#[cfg(not(test))]
+pub(super) fn tech_available(player: u64, technology: i64) -> bool {
+    available(node_of(player as usize, technology))
+}
+
+/// Copy the immutable producing classes before releasing the tech store for callbacks.
+#[cfg(not(test))]
+pub(super) fn production_classes(player: u64, technology: i32) -> Vec<u32> {
+    node_of(player as usize, technology.into())
+        .and_then(|node| to::with_node_data(node, |d| d.unit_classes().to_vec()))
+        .unwrap_or_default()
+}
+
+/// A missing technology leaves the caller's destination unchanged. A missing
+/// calamity record instead means the caster needs to be at the target.
+#[cfg(not(test))]
+pub(super) fn calamity_range(unit: u64, technology: i32) -> Option<u32> {
+    let node = node_of(unit_player(unit)?, technology.into())?;
+    let index = to::with_node_data(node, |d| d.fields.mCalamity).unwrap_or(0);
+    let class =
+        crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(index as u32));
+    Some(class.map_or(0, |c| c.range as u32))
 }
 
 /// The unit utilities' world question 53 (`ee_units_uu_host_world`): player `b`'s space wall available.

@@ -325,14 +325,17 @@ fn pay_class(player: u64, class: u64) {
     crate::units::player_kind::ee_units_player_pay(p(player), p(node), 0x20, 1.);
 }
 
-/// `tile->GetVisibility(player->GetPlayerID())`.
-pub(crate) fn tile_visibility(tile: u64, player: u64) -> u32 {
-    crate::world::game_hooks::with_world(|w| {
+/// Resolve the unit's tile and the observer under the same borrow.
+pub(super) struct Visibility(pub u64);
+impl crate::units::player::PlayerQuery for Visibility {
+    type Output = u32;
+    fn read(self, w: &crate::World, player: u64) -> u32 {
         let pid = w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id() as usize);
-        w.map()
-            .and_then(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)))
-            .map_or(0, |tl| tl.visibility(pid))
-    })
+        w.units()
+            .get_by_handle(self.0)
+            .and_then(|u| w.map()?.tile_at_pos(u.rts.mTile?))
+            .map_or(0, |tile| tile.visibility(pid))
+    }
 }
 
 /// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, out, keeps_unit, 0, 0)`.
@@ -538,6 +541,10 @@ fn state(unit: u64) -> u64 {
     with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0)
 }
 
+pub(super) fn calamity_goal(unit: u64) -> u64 {
+    goal_cast(state(unit), K::kGoalCastCalamity)
+}
+
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls;
 
@@ -728,7 +735,6 @@ pub(in crate::units) fn ub<C>(
     b: u64,
     c: i64,
     d: i64,
-    f: &mut [f32; 4],
 ) -> Option<i64> {
     use crate::units::uu_body::*;
     let player_of = |u: u64| crate::units::rec::unit_player_handle(u);
@@ -755,7 +761,6 @@ pub(in crate::units) fn ub<C>(
             }
             0
         }
-        EE_UNITS_UB_TILE_VISIBILITY => i64::from(tile_visibility(crate::units::rec::unit_tile_handle(a), b)),
         EE_UNITS_UB_PAY_CLASS => {
             pay_class(a, b);
             0
@@ -764,8 +769,6 @@ pub(in crate::units) fn ub<C>(
             crate::units::player_units::add_pending_units(a, false, true);
             0
         }
-        EE_UNITS_UB_TECH_CLASS => crate::tech::tree_objects::from_handle(a as i64)
-            .map_or(0, |n| crate::tech::tree_objects::unit_class(n, c as u32 as usize) as i64),
         EE_UNITS_UB_SET_GATHER_GOAL => {
             let goal = crate::units::goal_calls::gather(false, b, 0);
             crate::units::goals::ee_units_unit_set_goal(a, goal, false, 0);
@@ -797,38 +800,6 @@ pub(in crate::units) fn ub<C>(
             let ma = unit_transform(a);
             let mb = unit_transform(b);
             i64::from(crate::units::u12a_small::game::cu_distance_squared(&ma, &mb).to_bits())
-        }
-        EE_UNITS_UB_GOAL_LOCATION => {
-            let mut pt = [f[0], f[1], f[2]];
-            goal_calls::ee_units_goal_point(crate::units::rust_goal::GoalAction::Location, a, 0, &mut pt, true);
-            f[..3].copy_from_slice(&pt);
-            0
-        }
-        EE_UNITS_UB_CALAMITY_RANGE => {
-            let index = crate::units::rec::with_node_data(a, |d| d.fields.mCalamity).unwrap_or(0);
-            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(index as u32))
-                .map_or(0, |c| i64::from(c.range))
-        }
-        EE_UNITS_UB_POSITION => {
-            let pos = unit_position(a);
-            f[..3].copy_from_slice(&pos);
-            0
-        }
-        EE_UNITS_UB_DIRECTION_SET => {
-            host.direction = ee_base::math::types::GeVector::new(f[0], f[1], f[2]);
-            0
-        }
-        EE_UNITS_UB_DIRECTION_NORMALIZE => {
-            host.direction.normalize();
-            0
-        }
-        EE_UNITS_UB_DIRECTION_SCALE => {
-            let s = f[0];
-            let v = host.direction;
-            f[0] = v.x * s;
-            f[1] = v.y * s;
-            f[2] = v.z * s;
-            0
         }
         EE_UNITS_UB_NEXT_WAYPOINT_POINT => {
             if let Some((point, _)) = crate::units::waypoints::with_list(a, |w| w.path_start()).flatten() {
@@ -890,7 +861,6 @@ pub(in crate::units) fn ub<C>(
             crate::units::goals::ee_units_unit_drop_unsuited_goals(a, 0);
             0
         }
-        EE_UNITS_UB_TECH_NUM_CLASSES => crate::units::rec::with_node_data(a, |d| d.class_count() as i64).unwrap_or(0),
         EE_UNITS_UB_PART_LEFT_OUT => i64::from(crate::units::uck_dispatch::game::part_left_out(a, b)),
         EE_UNITS_UB_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
         EE_UNITS_UB_TARGET_IGNORED => i64::from(crate::units::cu_small::is_target_ignored(
@@ -899,22 +869,17 @@ pub(in crate::units) fn ub<C>(
             b,
             c != 0,
         )),
-        EE_UNITS_UB_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
         EE_UNITS_UB_QUEUE_SWAP => {
             crate::app::active::queue_swap(a, b);
             0
         }
         EE_UNITS_UB_WAYPOINT_COUNT => crate::units::waypoints::with_list(a, |w| w.len() as i32 as i64).unwrap_or(0),
         // the goals' casts and reads (goal_obj.rs, goal_calls.rs)
-        EE_UNITS_UB_CALAMITY_GOAL => goal_cast(state(a), K::kGoalCastCalamity) as i64,
-        EE_UNITS_UB_GATHER_GOAL => goal_cast(a, K::kGoalGather) as i64,
         EE_UNITS_UB_LOAD_ATTACK_GOAL => {
             let active = with_unit(a, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
             goal_cast(active, K::kGoalAttackUnit) as i64
         }
-        EE_UNITS_UB_GATHER_RESOURCE => invoke(a, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)),
         EE_UNITS_UB_ATTACK_TARGET => complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64,
-        EE_UNITS_UB_CALAMITY_TYPE => crate::units::goal_calls::calamity_type(a) as i64,
         EE_UNITS_UB_BUILD_QUEUE_SIZE => with_unit(a, |u| u.complex.mBuildQueue.len() as u32 as i64).unwrap_or(0),
         // gWorld.mMap->GetTile(c, d) != NULL
         EE_UNITS_UB_TILE_EXISTS => {
@@ -924,8 +889,6 @@ pub(in crate::units) fn ub<C>(
             crate::units::placement::flush();
             0
         }
-        // gPhysics->mRandom.Generate() as bits
-        EE_UNITS_UB_RANDOM_GENERATE => i64::from(crate::units::uc_view::physics_generate().to_bits()),
         EE_UNITS_UB_SET_CLASS_MEDIA | EE_UNITS_UB_UNLOAD_CLASS_MEDIA => {
             let ut = crate::units::uu_body::ClassSummary::lookup(b).kind as i32;
             let action = if op == EE_UNITS_UB_SET_CLASS_MEDIA {
@@ -1051,7 +1014,10 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
             let pid = player_id_of(b) as i32 as i64;
             crate::units::uck_dispatch::game::create_unit(a, 0, [x as i32, y as i32], pid as i32, f != 0.) as u64
         }
-        46 => u64::from(tile_visibility(crate::units::rec::unit_tile_handle(a), b)),
+        46 => {
+            use crate::units::player::PlayerQuery;
+            u64::from(Visibility(a).query(b))
+        }
         48 => {
             pay_class(b, a);
             0

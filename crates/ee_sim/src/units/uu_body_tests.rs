@@ -35,11 +35,15 @@ struct Mock {
     closest: Vec<[f32; 3]>,
     log: Vec<(i32, u64, u64, i64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
-    /// answers that change with each ask of (op, a): popped front first
-    sequences: BTreeMap<(i32, u64), Vec<i64>>,
     /// answers keyed by (op, c)
     by_c: BTreeMap<(i32, i64), i64>,
-    floats: BTreeMap<i32, [f32; 4]>,
+    cast: Option<Cast>,
+    visibility: u32,
+    producers: Vec<u32>,
+    replaced: Vec<(u64, [i32; 2])>,
+    neighbors: Option<(Vec<u64>, f32)>,
+    inspected: Vec<u64>,
+    waiting: BTreeMap<u64, (u64, u64)>,
 }
 
 impl Mock {
@@ -61,14 +65,6 @@ impl Mock {
     }
     fn answer_c(mut self, op: i32, c: i64, value: i64) -> Self {
         self.by_c.insert((op, c), value);
-        self
-    }
-    fn sequence(mut self, op: i32, a: u64, values: &[i64]) -> Self {
-        self.sequences.insert((op, a), values.to_vec());
-        self
-    }
-    fn floats(mut self, op: i32, f: [f32; 4]) -> Self {
-        self.floats.insert(op, f);
         self
     }
     fn ops(&self) -> Vec<i32> {
@@ -135,6 +131,39 @@ impl ConstructionHost for Mock {
 }
 
 impl UbHost for Mock {
+    fn visibility(&self, _unit: u64, _player: u64) -> u32 {
+        self.visibility
+    }
+    fn calamity_cast(&self, _unit: u64) -> Option<Cast> {
+        self.cast
+    }
+    fn tech_available(&self, _player: u64, _technology: i64) -> bool {
+        false
+    }
+    fn production_classes(&self, _player: u64, _technology: i32) -> Vec<u32> {
+        self.producers.clone()
+    }
+    fn append_units(&mut self, _player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool {
+        if unit_type == 0 {
+            return false;
+        }
+        units.push(u64::from(unit_type));
+        true
+    }
+    fn replace_research(&mut self, unit: u64, change: [i32; 2]) {
+        self.replaced.push((unit, change));
+    }
+    fn upgrade_model(&self, _player: u64, unit_type: i64) -> u64 {
+        unit_type as u64
+    }
+    fn resource_neighbors(&mut self, _unit: u64) -> Option<(Vec<u64>, f32)> {
+        self.neighbors.take()
+    }
+    fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)> {
+        self.inspected.push(unit);
+        self.waiting.get(&unit).copied()
+    }
+
     fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)> {
         self.walked.push(player);
         self.links.get(&previous).copied()
@@ -175,8 +204,11 @@ impl UbHost for Mock {
     fn class(&self, handle: u64) -> ClassSummary {
         self.classes.get(&handle).copied().unwrap_or(ClassSummary { handle, ..Default::default() })
     }
-    fn class_at(&self, kind: i64) -> ClassSummary {
-        self.class_ids.get(&kind).map(|&handle| ClassSummary { handle, kind, ..Default::default() }).unwrap_or_default()
+    fn class_at(&self, unit_type: i64) -> ClassSummary {
+        self.class_ids
+            .get(&unit_type)
+            .map(|&handle| ClassSummary { handle, kind: unit_type, model: unit_type as u64, ..Default::default() })
+            .unwrap_or_default()
     }
     fn target_profile(&mut self, _: u64) -> TargetProfile {
         self.profile
@@ -205,16 +237,8 @@ impl UbHost for Mock {
     fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
         self.applied.push((unit, *matrix, update_tiles));
     }
-    fn ub(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, f: &mut [f32; 4]) -> i64 {
+    fn ub(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64 {
         self.log.push((op, a, b, c, d, e));
-        if let Some(v) = self.floats.get(&op) {
-            *f = *v;
-        }
-        if let Some(values) = self.sequences.get_mut(&(op, a)) {
-            if !values.is_empty() {
-                return values.remove(0);
-            }
-        }
         if let Some(v) = self.by_c.get(&(op, c)) {
             return *v;
         }
@@ -328,12 +352,11 @@ fn a_detached_gate_child_does_not_replace_its_siblings() {
 
 #[test]
 fn an_airport_site_sets_every_part_to_one_hit_point() {
-    let mut h = Mock::default()
+    let mut h = Mock { visibility: 1, ..Default::default() }
         .with_class_at(UNIT_TYPE_AIRPORT, CLASS)
         .answer(EE_UNITS_UB_CREATE_UNIT, CLASS, UNIT as i64)
         .answer(EE_UNITS_UB_NEXT_PART, UNIT, 11)
         .answer(EE_UNITS_UB_NEXT_PART, 11, 12)
-        .sequence(EE_UNITS_UB_TILE_VISIBILITY, UNIT, &[1, 1])
         .with_unit_class(UNIT, CLASS)
         .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_GRANARY, ..Default::default() });
     make_building(&mut h, PLAYER, UNIT_TYPE_AIRPORT, 3, 4);
@@ -485,35 +508,37 @@ fn upgrade_text_preserves_the_resource_adapters_inverted_result() {
 
 #[test]
 fn the_waiting_gatherer_is_the_first_waiting_gather_goal_on_the_unit() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UB_LIST_SIZE, 0, 2)
-        .answer_c(EE_UNITS_UB_LIST_UNIT, 0, 1)
-        .answer_c(EE_UNITS_UB_LIST_UNIT, 1, 2)
-        .answer(EE_UNITS_UB_COMPLEX_OF, 1, 1)
-        .answer(EE_UNITS_UB_COMPLEX_OF, 2, 2)
-        .answer(EE_UNITS_UB_COMMAND, 2, ACTION_WAIT_FOR_OPEN_POSITION)
-        .answer(EE_UNITS_UB_GOAL_STATE, 2, 80)
-        .answer(EE_UNITS_UB_GOAL_KIND, 80, GOAL_GATHER)
-        .answer(EE_UNITS_UB_GATHER_GOAL, 80, 81)
-        .answer(EE_UNITS_UB_GATHER_RESOURCE, 81, UNIT as i64)
-        .answer(EE_UNITS_UB_RANDOM_GENERATE, 0, bits(2.5));
-    assert_eq!(waiting_gatherer(&mut h, UNIT), 2);
-    // the list read once, then its units in PermuteValues' order (start 2 of two: unchanged)
-    assert_eq!(h.count(EE_UNITS_UB_LIST_SIZE), 1);
-    assert_eq!(h.find(EE_UNITS_UB_COMPLEX_OF).iter().map(|e| e.1).collect::<Vec<_>>(), [1, 2]);
+    let mut h = Mock {
+        neighbors: Some((vec![1, 2, 3], 1.25)),
+        waiting: BTreeMap::from([(1, (11, NEW_UNIT)), (2, (12, UNIT)), (3, (13, UNIT))]),
+        ..Default::default()
+    };
+    assert_eq!(waiting_gatherer(&mut h, UNIT), 13);
+    assert_eq!(h.inspected, [1, 3]);
+    assert_eq!(waiting_gatherer(&mut h, UNIT), 0);
+}
+
+#[test]
+fn production_revisits_accumulated_units_only_after_a_successful_search() {
+    let mut h = Mock { producers: vec![1, 0, 2], ..Default::default() }.with_class(ClassSummary {
+        handle: CLASS,
+        technology: 66,
+        ..Default::default()
+    });
+    replace_queued_technology(&mut h, PLAYER, CLASS, 84);
+    assert_eq!(h.replaced, [(1, [66, 84]), (1, [66, 84]), (2, [66, 84])]);
 }
 
 #[test]
 fn the_class_graphic_follows_the_tile_size() {
     for (size, upgrade) in [(1, FOUNDATION_1), (2, FOUNDATION_2), (4, FOUNDATION_3), (5, UNIT_TYPE_FOUNDATION6X6)] {
         let mut h = Mock::default().with_class(ClassSummary { handle: CLASS, tile_size: size, ..Default::default() });
-        player_class_graphic(&mut h, PLAYER, CLASS);
-        assert_eq!(h.find(EE_UNITS_UB_UPGRADE_MODEL)[0].3, upgrade);
+        assert_eq!(player_class_graphic(&mut h, PLAYER, CLASS), upgrade as u64);
     }
     let mut h =
         Mock::default().with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_ROBOTIC_FARM, ..Default::default() });
-    player_class_graphic(&mut h, PLAYER, CLASS);
-    assert_eq!(h.find(EE_UNITS_UB_TABLE_MODEL)[0].3, UNIT_TYPE_SPACE_FALLOW_FARM);
+    h = h.with_class_at(UNIT_TYPE_SPACE_FALLOW_FARM, 21);
+    assert_eq!(player_class_graphic(&mut h, PLAYER, CLASS), UNIT_TYPE_SPACE_FALLOW_FARM as u64);
 }
 
 #[test]
@@ -561,16 +586,13 @@ fn the_constants_are_the_headers() {
 
 #[test]
 fn priest_destination_preserves_the_callers_point_until_a_technology_is_available() {
-    let mut h = Mock::default()
-        .floats(EE_UNITS_UB_GOAL_LOCATION, [2.0, 4.0, 7.0, 0.0])
-        .floats(EE_UNITS_UB_DIRECTION_SCALE, [1.0, -2.0, 0.25, 0.0]);
-    let mut out = [4.0, 5.0, 6.0];
+    let mut h = Mock::default();
+    let mut out = [4., 5., 6.];
     helicopter_priest_destination(&mut h, UNIT, &mut out);
-    assert_eq!(out, [4.0, 5.0, 6.0]);
-    assert_eq!(h.count(EE_UNITS_UB_DIRECTION_SCALE), 0);
-    h = h.answer(EE_UNITS_UB_UNIT_TECHNOLOGY, UNIT, 17);
+    assert_eq!(out, [4., 5., 6.]);
+    h.cast = Some(Cast { target: [2., 4., 7.], origin: [2., -14., 7.], range: 10 });
     helicopter_priest_destination(&mut h, UNIT, &mut out);
-    assert_eq!(out, [3.0, 2.0, 7.25]);
+    assert_eq!(out, [2., -5., 7.]);
 }
 
 #[test]
