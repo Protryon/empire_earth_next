@@ -222,14 +222,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
         }
         EE_CP_PLAYER_SEEN_BY => b(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b_, true)),
         EE_CP_PLAYER_KILL => {
-            crate::units::unit_calls::game::ee_units_unit_call(
-                crate::units::unit_calls::EE_UNITS_VC_KILL,
-                p(a),
-                1,
-                0,
-                0,
-                0,
-            );
+            crate::units::unit_calls::game::kill(a, true, false, false);
             0
         }
         EE_CP_PLAYER_CLASS_IS_TRANSPORT => {

@@ -14,6 +14,13 @@ struct World {
 }
 
 impl PlayerHost for World {
+    fn share_bonus(&mut self, remove: bool) {
+        self.log.push(format!("share {remove}"));
+    }
+    fn redraw_minimap(&mut self) {
+        self.log.push("redraw".into());
+    }
+
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
         let a = io.i;
         match op {
@@ -78,12 +85,24 @@ fn a_mutual_alliance_moves_both_players_sight_and_lists_the_allies() {
         w.log,
         [
             "68 7 0 0", // the enemy sight power, once per holding
-            "68 7 0 0", "76 7 0 0", // the wonder timers
-            "72 0 0 0", "73 0 0 0", "72 7 0 0", "73 7 0 0", "74 0 7 1", "74 7 0 1",
+            "68 7 0 0",
+            "76 7 0 0", // the wonder timers
+            "72 0 0 0",
+            "73 0 0 0",
+            "72 7 0 0",
+            "73 7 0 0",
+            "74 0 7 1",
+            "74 7 0 1",
             "75 0 0 0", // the store's table at the alliance
-            "72 0 1 0", "73 0 1 0", "72 7 1 0", "73 7 1 0",
+            "72 0 1 0",
+            "73 0 1 0",
+            "72 7 1 0",
+            "73 7 1 0",
             "81 0 0 0", // this player is the local one: its terrain
-            "75 0 0 0", "67 1 0 0", "67 0 0 0", "82 0 0 0",
+            "75 0 0 0",
+            "share true",
+            "share false",
+            "redraw",
         ]
     );
 }
@@ -95,7 +114,7 @@ fn a_one_sided_alliance_only_changes_the_stance() {
     let mut r = Records::new();
     r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, true));
     assert_eq!(r.saved.mEnemies[2], 0);
-    assert_eq!(w.log, ["75 0 0 0", "67 1 0 0", "67 0 0 0", "82 0 0 0"]);
+    assert_eq!(w.log, ["75 0 0 0", "share true", "share false", "redraw"]);
     // without a map the ally is listed at once
     let mut w = world(1);
     w.current = 99;
@@ -121,9 +140,20 @@ fn breaking_a_mutual_alliance_drops_the_allies_and_the_viewed_unit() {
     assert_eq!(
         w.log,
         [
-            "68 7 1 0", "72 0 0 0", "72 7 0 0", "74 0 7 0", "74 7 0 0", "75 0 0 0", "72 0 1 0", "72 7 1 0", "79 0 0 0",
+            "68 7 1 0",
+            "72 0 0 0",
+            "72 7 0 0",
+            "74 0 7 0",
+            "74 7 0 0",
+            "75 0 0 0",
+            "72 0 1 0",
+            "72 7 1 0",
+            "79 0 0 0",
             "81 0 0 0", // the other player is the local one
-            "75 0 0 0", "67 1 0 0", "67 0 0 0", "82 0 0 0",
+            "75 0 0 0",
+            "share true",
+            "share false",
+            "redraw",
         ]
     );
 }
@@ -135,7 +165,7 @@ fn without_the_saved_visibility_only_the_stance_changes() {
     w.current = 99;
     let mut r = Records::new();
     r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, true));
-    assert_eq!(w.log, ["75 0 0 0", "67 1 0 0", "67 0 0 0", "82 0 0 0"]);
+    assert_eq!(w.log, ["75 0 0 0", "share true", "share false", "redraw"]);
 }
 
 #[test]

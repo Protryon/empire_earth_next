@@ -243,16 +243,7 @@ pub mod game {
                         as u64;
                 return crate::astar::world_view::registered().random_continent(5, random) as i64;
             }
-            EE_CP_HERD_PASSABLE_BY => {
-                return crate::units::unit_calls::game::ee_units_unit_call(
-                    crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY,
-                    p(b),
-                    a as i64,
-                    0,
-                    0,
-                    0,
-                )
-            }
+            EE_CP_HERD_PASSABLE_BY => return i64::from(crate::units::unit_calls::game::is_passable_by(b, a)),
             EE_CP_HERD_RELEASE_HELD => {
                 let holder = with_unit(a, |w, u| w.units().handle_of_opt(u.complex.mHolder)).unwrap_or(0);
                 crate::units::cu_body::game::ee_units_cu_body(

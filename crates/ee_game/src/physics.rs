@@ -165,7 +165,7 @@ mod sys {
     pub(crate) fn update_after_ai(unit: u64) {
         ee_sim::units::uck_kinds::game::update_after_ai(unit, crate::gamecpp::unit_ai_host::apply_unit_action);
     }
-    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
+    pub(crate) use ee_sim::units::unit_calls::game::checksum;
     pub(crate) use ee_sim::units::us_check::game::ee_units_us_check;
 }
 
@@ -272,7 +272,7 @@ mod sys {
     pub fn ee_units_us_check(_: u64) -> u64 {
         panic!("no world in the tests")
     }
-    pub fn ee_units_unit_call(_: i32, _: *mut core::ffi::c_void, _: i64, _: i64, _: i64, _: i64) -> i64 {
+    pub fn checksum(_: u64, _: u32) -> i64 {
         panic!("no world in the tests")
     }
     pub fn ee_scenario_en_manager(_: *mut core::ffi::c_void, _: u32) {
@@ -325,12 +325,6 @@ const RUNNING_GROUPS: u32 = ee_sim::units::group_obj::EE_UNITS_PLAYER_GROUPS_RUN
 
 /// `kCivPowerJustInTimeManufacturing`
 const JIT_POWER: i32 = ee_sim::tech_consts::EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
-
-/// A unit's virtual call (`ee_units_unit_call`: `what`, two values)
-fn unit_call(what: i32, unit: P, a: i64, b: i64) -> i64 {
-    // SAFETY: a live unit
-    sys::ee_units_unit_call(what, unit as *mut c_void, a, b, 0, 0)
-}
 
 /// `gWorld.mScenarioManager`'s `ShowDialogMessage` (`EE_SCENARIO_MN_*`)
 pub(crate) fn scenario_manager_op(op: u32) {
@@ -722,13 +716,17 @@ struct SaveFile {
     file: ee_sim::units::player_save::SaveCtx,
 }
 
-impl ee_sim::units::player_save::PlayerSaveHost for SaveFile {
-    fn call(&mut self, op: i32, _: u32, io: &mut ee_sim::units::player_save::EeUnitsPlayerSaveIo) -> i32 {
-        match op {
-            ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_LOAD => sys::physics_load(self.physics, self.file.0),
-            ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_SAVE => sys::physics_save(self.physics, self.file.0),
-            _ => ee_sim::units::save_prim::game::ee_units_save_primitive(self.file, op, io),
-        }
+impl ee_sim::units::save_prim::SaveIo for SaveFile {
+    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
+        self.file.transfer(field)
+    }
+}
+impl ee_sim::units::physics_save::PhysicsSave for SaveFile {
+    fn load_rts(&mut self) -> i32 {
+        sys::physics_load(self.physics, self.file.0)
+    }
+    fn save_rts(&mut self) -> i32 {
+        sys::physics_save(self.physics, self.file.0)
     }
 }
 
@@ -1086,11 +1084,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32) -> u32 {
     if unit_flags & (0x20 | 8) != 0 {
         let mut unit = crate::gamecpp::records::world_units_first();
         while unit != 0 {
-            add(
-                &mut sum,
-                unit_call(ee_sim::units::unit_calls::EE_UNITS_VC_GET_CHECKSUM, unit, unit_flags as i64 as u32 as i64, 0)
-                    as i32 as i64,
-            );
+            add(&mut sum, sys::checksum(unit as u64, unit_flags as u32) as i32 as i64);
             unit = hp(O::UnitNext, unit, &[]);
         }
     }

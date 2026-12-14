@@ -11,8 +11,7 @@
 use crate::units::cu_body::*;
 use crate::units::cu_cargo::*;
 use crate::units::cu_life::*;
-use crate::units::cu_misc::*;
-use crate::units::cu_records::{Change, Field, Link, Query};
+use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
 // ---- the statements (`op`; `a` an object)
 /// unit `a`'s `EEAttackUnitCast(GetGoal())` (0: none)
@@ -21,11 +20,7 @@ pub const EE_UNITS_CU_ATTACK_GOAL_OF: i32 = 700;
 pub const EE_UNITS_CU_ATTACK_TARGET_IS_THIS: i32 = 701;
 /// unit `a`'s `IsInReach(this)`
 pub const EE_UNITS_CU_IN_REACH_OF: i32 = 702;
-/// `GetUnitClass()->mShootsHigh`
-pub const EE_UNITS_CU_SHOOTS_HIGH: i32 = 703;
 
-/// `EEIsLineToUnitBlocked(unit a, this, ...)`
-pub const EE_UNITS_CU_LINE_FROM_BLOCKED: i32 = 705;
 /// unit `a`'s `EEAttackGroundCast(GetGoal())` (0: none)
 pub const EE_UNITS_CU_GROUND_GOAL_OF: i32 = 706;
 /// ground attack goal `a`'s `GetGroundTarget()`'s x, y (b 0, 1; its bits)
@@ -60,12 +55,9 @@ pub const EE_UNITS_CU_UNIT_DISABLED_UNPROTECTED: i32 = 725;
 /// `EEUnitClassOfKind<EE_CLASS_KIND_GATE>(GetUnitClass())->IsSidePart(this)`
 pub const EE_UNITS_CU_GATE_IS_SIDE_PART: i32 = 726;
 
-/// `GetUnitClass()->mBlocksTile`
-pub const EE_UNITS_CU_BLOCKS_TILE: i32 = 729;
 /// `IsFoundation()`
 pub const EE_UNITS_CU_IS_FOUNDATION_NOW: i32 = 730;
-/// `GetUnitClass()->mIsMelee`
-pub const EE_UNITS_CU_IS_MELEE: i32 = 731;
+
 /// `GetUnitClass()->mProjectileClass`
 pub const EE_UNITS_CU_PROJECTILE_CLASS: i32 = 732;
 /// the scratch destination `= GE3DPoint((float)b, (float)c, gWorld.mMap->GetTile(b, c)->mHeight)`
@@ -74,10 +66,7 @@ pub const EE_UNITS_CU_SET_DESTINATION: i32 = 733;
 pub const EE_UNITS_CU_APPROACH_ATTACH: i32 = 734;
 /// `GetPosition(the scratch position = GE3DPoint(0.0f, 0.0f, 0.0f))`
 pub const EE_UNITS_CU_GET_POSITION: i32 = 735;
-/// `EEGetBallisticPitch(this, GetStats(), &the scratch position, &the scratch destination, &the scratch pitch)`
-pub const EE_UNITS_CU_BALLISTIC_PITCH: i32 = 736;
-/// `EEIsLineBlocked(GetTileX(), GetTileY(), b, c, ...)`
-pub const EE_UNITS_CU_LINE_BLOCKED: i32 = 737;
+
 /// `DistanceSquaredToTileXY(b, c)` (its bits)
 pub const EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE: i32 = 738;
 /// `gContinentManager.CanGetTo(this, b, c)`
@@ -91,8 +80,7 @@ pub const EE_UNITS_CU_TILE_CONTINENT_NON_SPACE: i32 = 742;
 
 /// `gContinentManager.GetContinentAt(unit a)`
 pub const EE_UNITS_CU_CONTINENT_AT: i32 = 745;
-/// unit `a`'s `mUnitClass->mTileSize`
-pub const EE_UNITS_CU_UNIT_TILE_SIZE: i32 = 746;
+
 /// continent `a`'s `GetCategory()`
 pub const EE_UNITS_CU_CONTINENT_CATEGORY: i32 = 747;
 /// `gMapWidth`, `gMapHeight` (b 0, 1)
@@ -158,8 +146,6 @@ pub const EE_UNITS_CU_DESTROY_CONVERSION_EFFECT: i32 = 808;
 /// `ee_units_pg_reference(a)`
 pub const EE_UNITS_CU_PATROL_REFERENCE: i32 = 817;
 
-/// `UnloadCargoAt(b, *(const GETransformation*)a)`
-pub const EE_UNITS_CU_UNLOAD_CARGO_AT_INDEX: i32 = 820;
 /// `gWorldTable.GetFloatValue(kWorldReloadTimeRandomRange)`, `GetFloatValue2(...)` (b 0, 1; its bits)
 pub const EE_UNITS_CU_RELOAD_RANGE: i32 = 821;
 /// `gPhysics->GetRandom(the floats of the bits b, c)` (its bits)
@@ -279,7 +265,7 @@ pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
     if attack != 0 {
         if s.qa(EE_UNITS_CU_ATTACK_TARGET_IS_THIS, attack) != 0
             && s.qa(EE_UNITS_CU_IN_REACH_OF, last) != 0
-            && (s.yes(EE_UNITS_CU_SHOOTS_HIGH)
+            && (s.h.read_record(s.unit, Query::Class(ClassField::ShootsHigh)) != 0
                 || (s.h.read_record(s.unit, Query::FiresOverWalls) != 0)
                 || !s.h.line_from_blocked([unit, last]))
         {
@@ -383,7 +369,7 @@ pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u6
 /// tile is -10000).
 pub fn sight_moved<H: CuHost + ?Sized>(h: &mut H, unit: u64, ox: i64, oy: i64, nx: i64, ny: i64) {
     let s = &mut S { h, unit };
-    let large = s.q(EE_UNITS_CU_TILE_SIZE) > 1;
+    let large = s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) > 1;
     if !s.yes(EE_UNITS_CU_SIGHT_READY) {
         return;
     }
@@ -393,7 +379,11 @@ pub fn sight_moved<H: CuHost + ?Sized>(h: &mut H, unit: u64, ox: i64, oy: i64, n
     }
     if nx != OFF_MAP {
         if s.h.read_record(s.unit, Query::HitPoints) > 0 {
-            let offset = if !large { 0.5 } else { s.q(EE_UNITS_CU_TILE_SIZE) as i32 as f32 * 0.5 };
+            let offset = if !large {
+                0.5
+            } else {
+                s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) as i32 as f32 * 0.5
+            };
             let at = |v: i64| v as i32 as f32 + offset;
             let mut f = [at(ox), at(oy), at(nx), at(ny)];
             s.h.cu(EE_UNITS_CU_MOVE_SIGHT_CIRCLE, unit, 0, 0, 0, &mut f);
@@ -408,7 +398,9 @@ pub fn sight_moved<H: CuHost + ?Sized>(h: &mut H, unit: u64, ox: i64, oy: i64, n
 /// blocker.
 pub fn is_passable_by<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
     let s = &mut S { h, unit };
-    if s.q(EE_UNITS_CU_CATEGORY) == CATEGORY_GATE && s.h.read_record(s.unit, Query::HitPoints) > 0 {
+    if s.h.read_record(s.unit, Query::Class(ClassField::Category)) == CATEGORY_GATE
+        && s.h.read_record(s.unit, Query::HitPoints) > 0
+    {
         let mut carrier = unit;
         loop {
             let previous = s.h.read_peer(s.unit, carrier, Query::PreviousPart) as u64;
@@ -430,12 +422,12 @@ pub fn is_passable_by<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> b
             }
             if (s.h.read_record(s.unit, Query::Hostile(other)) != 0 || (s.h.read_record(s.unit, Query::Locked) != 0))
                 && (s.h.read_record(s.unit, Query::Hostile(other)) == 0
-                    || s.qa(EE_UNITS_CU_UNIT_UNIT_TYPE, other) != UNIT_TYPE_X04_TROJAN_HORSE)
+                    || s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType)) != UNIT_TYPE_X04_TROJAN_HORSE)
             {
                 return false;
             }
         }
-    } else if s.yes(EE_UNITS_CU_BLOCKS_TILE)
+    } else if s.h.read_record(s.unit, Query::Class(ClassField::BlocksTile)) != 0
         && !s.yes(EE_UNITS_CU_IS_FOUNDATION_NOW)
         && s.h.read_record(s.unit, Query::HitPoints) > 0
     {
@@ -447,12 +439,12 @@ pub fn is_passable_by<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> b
 /// `IsOnOtherContinent(x, y)`: out of reach: unreachable for air, else on another planet of a space map.
 pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     let s = &mut S { h, unit };
-    if s.q(EE_UNITS_CU_CLASS_DOMAINS) & MOVEMENT_AIR != 0 {
+    if s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
         return s.qbc(EE_UNITS_CU_CAN_GET_TO, x, y) == 0;
     }
     s.yes(EE_UNITS_CU_IS_SPACE_MAP)
-        && s.q(EE_UNITS_CU_CLASS_DOMAINS) & MOVEMENT_SPACE == 0
-        && s.q(EE_UNITS_CU_UNIT_TYPE) != UNIT_TYPE_SPACE_TURRET
+        && s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_SPACE == 0
+        && s.h.read_record(s.unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_SPACE_TURRET
         && s.q(EE_UNITS_CU_CONTINENT_NON_SPACE) != s.qbc(EE_UNITS_CU_TILE_CONTINENT_NON_SPACE, x, y)
 }
 
@@ -465,7 +457,7 @@ pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, othe
         return false;
     }
     let s = &mut S { h, unit };
-    let kind = s.qa(EE_UNITS_CU_UNIT_UNIT_TYPE, other);
+    let kind = s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType));
     if kind == UNIT_TYPE_SPACE_DOCK || kind == UNIT_TYPE_SPACE_TURRET || kind == UNIT_TYPE_ORBITAL_SPACE_STATION {
         let planet = s.h.read_peer(s.unit, other, Query::Planet);
         return s.q(EE_UNITS_CU_CONTINENT_NON_SPACE) != planet;
@@ -476,12 +468,12 @@ pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, othe
 /// `CanReachTile(x, y)`: whether the unit can attack a tile from where it stands (melee: next to it; ballistic: a
 /// clear arc; else in range and on the same continent).
 pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
-    if h.cu(EE_UNITS_CU_IS_MELEE, unit, 0, 0, 0, &mut [0.0; 4]) != 0 {
+    if h.read_record(unit, Query::Class(ClassField::IsMelee)) != 0 {
         return is_next_to_tile(h, unit, x, y);
     }
     let projectile = h.cu(EE_UNITS_CU_PROJECTILE_CLASS, unit, 0, 0, 0, &mut [0.0; 4]) as u64;
     if projectile != 0 {
-        let category = h.cu(EE_UNITS_CU_CLASS_CATEGORY_OF, unit, projectile, 0, 0, &mut [0.0; 4]);
+        let category = h.read_record(unit, Query::SelectedClass(projectile, ClassField::Category));
         if category == CATEGORY_PROJECTILE || category == CATEGORY_BOMB {
             // the destination and the position (the C++ statics until units round 14; the pitch is f[0])
             let mut to = [0.0f32; 4];
@@ -519,7 +511,7 @@ pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, rang
         u = unit;
     }
     let continent = s.qa(EE_UNITS_CU_CONTINENT_AT, u) as u64;
-    let size = s.qa(EE_UNITS_CU_UNIT_TILE_SIZE, u);
+    let size = s.h.read_peer(s.unit, u, Query::Class(ClassField::TileSize));
     let mut result = (s.h.read_peer(s.unit, u, Query::TileX), s.h.read_peer(s.unit, u, Query::TileY));
     let flag = i64::from(land);
     if size > 1 && (continent == 0 || s.qa(EE_UNITS_CU_CONTINENT_CATEGORY, continent) != flag) {
@@ -606,8 +598,8 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
     }
     if old_tile != s.obj(EE_UNITS_CU_TILE_POINTER)
         && s.q(EE_UNITS_CU_WAYPOINT_COUNT) != 0
-        && (s.q(EE_UNITS_CU_CLASS_DOMAINS) & MOVEMENT_AIR != 0
-            || s.q(EE_UNITS_CU_UNIT_TYPE) == UNIT_TYPE_SP15_SPACE_FIGHTER)
+        && (s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0
+            || s.h.read_record(s.unit, Query::Class(ClassField::UnitType)) == UNIT_TYPE_SP15_SPACE_FIGHTER)
     {
         // the original's local point (units round 14: the body's floats, was a C++ scratch static)
         let mut point = [0.0f32; 4];
@@ -634,14 +626,14 @@ pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
     if scale >= 1.0 {
         let model_scale = s.h.read_record(s.unit, Query::Scale);
         s.qb(EE_UNITS_CU_PM_SET_SCALE, model_scale);
-        let sphere = s.q(EE_UNITS_CU_INNER_SPHERE);
+        let sphere = s.h.read_record(s.unit, Query::Class(ClassField::InnerSphere));
         s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(f32::from_bits(sphere as u32))));
     } else {
         let model_scale = f32::from_bits(s.h.read_record(s.unit, Query::Scale) as u32) * scale;
         s.qb(EE_UNITS_CU_PM_SET_SCALE, bits(model_scale));
-        if s.float(EE_UNITS_CU_INNER_SPHERE) > 0.0 {
-            let radius =
-                s.float(EE_UNITS_CU_INNER_SPHERE) * f32::from_bits(s.h.read_record(s.unit, Query::Growth) as u32);
+        if f32::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::InnerSphere)) as u32) > 0.0 {
+            let radius = f32::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::InnerSphere)) as u32)
+                * f32::from_bits(s.h.read_record(s.unit, Query::Growth) as u32);
             s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(radius)));
             if f32::from_bits(s.h.read_record(s.unit, Query::Radius) as u32) < 0.05 {
                 s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(0.05)));

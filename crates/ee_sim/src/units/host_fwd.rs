@@ -742,9 +742,6 @@ pub(in crate::units) fn cu(
             set_unit_pm_model(unit, None);
             0
         }
-        EE_UNITS_CU_FANATICISM_FIELDS => {
-            graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32) as i64
-        }
         EE_UNITS_CU_AREA_EFFECT_RADIUS => {
             i64::from(crate::world::game_hooks::area_records().radius(area_item(b as usize).raw()).to_bits())
         }
@@ -1357,57 +1354,6 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
     })
 }
 
-/// Answer a doppelganger operation when its implementation lives in this module.
-pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    Some(match op {
-        // goal a's RepairPointers(b, c), its location goal's auto-waypoint flag (cast: 0 when not a location goal)
-        crate::units::dop_repair::EE_UNITS_DOP_GOAL_REPAIR => {
-            invoke(a, rg::EE_UNITS_GOAL_REPAIR, (b as u32 as u64, c as u32 as u64)) as i32 as i64
-        }
-        crate::units::dop_repair::EE_UNITS_DOP_LOCATION_AUTO => {
-            i64::from(goal_calls::ee_units_location_goal_of(a).auto_waypoint)
-        }
-        crate::units::dop_repair::EE_UNITS_DOP_IS_AUTO_WAYPOINT_GOAL => {
-            let goal = goal_cast(a, K::kGoalLocation);
-            i64::from(goal != 0 && goal_calls::ee_units_location_goal_of(goal).auto_waypoint)
-        }
-        // EEFindLoadedGhost(b): the unit made for the ghost, when it is a complex unit
-        crate::units::dop_repair::EE_UNITS_DOP_FIND_LOADED_GHOST => find_loaded_ghost(b as u32) as i64,
-        // gDataPreLoading->PostLoadTechnology(GetPlayer()->mPlayerID, b), PostLoadUnitClass(.., its class's type)
-        crate::units::dop_repair::EE_UNITS_DOP_POST_LOAD_TECHNOLOGY => {
-            preload_post(MediaPost::LoadTechnology, crate::units::rec::unit_player_handle(unit), b as i32);
-            0
-        }
-        crate::units::dop_repair::EE_UNITS_DOP_PAST_LAST_FRAME => {
-            let model = unit_stats_model(unit) as u64;
-            let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let last = crate::units::rec::with_graphic_fields(model, |g| g.mLastFrames[anim]).unwrap_or(0);
-            i64::from(last <= unit_frame(unit))
-        }
-        crate::units::dop_repair::EE_UNITS_DOP_RESTART_ANIMATION => {
-            let model = unit_stats_model(unit) as u64;
-            let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let start = crate::units::rec::with_graphic_fields(model, |g| g.mStartFrames[anim]).unwrap_or(0);
-            crate::units::cu_small::game::ee_units_cu_small(
-                crate::units::cu_small::EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME,
-                p(unit),
-                null_mut(),
-                start as i64,
-            );
-            0
-        }
-        crate::units::dop_repair::EE_UNITS_DOP_MODEL_PARTS => crate::units::dop_repair::game::model_parts(unit),
-        crate::units::dop_repair::EE_UNITS_DOP_TAGS_EXCEEDED => {
-            let model = unit_stats_model(unit) as usize as u64;
-            let (anim, wtp) =
-                with_unit(unit, |u| (u.complex.mAnimation as usize, u.complex.mWeaponTagPoint)).unwrap_or((0, 0));
-            let part = crate::world::game_hooks::shared().graphics.part(model, anim, crate::geom::graphic::Tags::Count);
-            i64::from(part.tag_count.is_some_and(|len| len as u32 <= wtp))
-        }
-        _ => return None,
-    })
-}
-
 /// `EEFindLoadedGhost(id)`: the unit made for the ghost, when it is a complex unit (0: none).
 pub(crate) fn find_loaded_ghost(id: u32) -> u64 {
     let u = crate::units::world_save::loaded_ghost(id);
@@ -1602,8 +1548,6 @@ pub(in crate::units) fn ub<C>(
         crate::units::rec::with_player_ref(player, |pl| pl.objects.mGroups[i as usize].cast::<c_void>() as *mut _)
             .unwrap_or(null_mut())
     };
-    let unit_call =
-        |what: i32, u: u64, x: i64| crate::units::unit_calls::game::ee_units_unit_call(what, p(u), x, 0, 0, 0);
     let body = |what: i32, u: u64, x: i64, y: i64| crate::units::cu_body::game::ee_units_cu_body(what, p(u), x, y, 0);
     Some(match op {
         EE_UNITS_UB_DESELECT => {
@@ -1753,7 +1697,7 @@ pub(in crate::units) fn ub<C>(
             crate::tech::civ::ee_tech_civ_power_level(c as u32 as u32),
         )),
         EE_UNITS_UB_KILL => {
-            unit_call(crate::units::unit_calls::EE_UNITS_VC_KILL, a, c & 7);
+            crate::units::unit_calls::game::kill(a, c & 1 != 0, c & 2 != 0, c & 4 != 0);
             0
         }
         // the players' statistics (mSavedGroups' Reset and Lower, amount 1)
@@ -2148,14 +2092,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         }
         // Kill(), the player's KillUnit(a, false)
         32 => {
-            crate::units::unit_calls::game::ee_units_unit_call(
-                crate::units::unit_calls::EE_UNITS_VC_KILL,
-                p(a),
-                0,
-                0,
-                0,
-                0,
-            );
+            crate::units::unit_calls::game::kill(a, false, false, false);
             0
         }
         33 => {

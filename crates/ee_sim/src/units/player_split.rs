@@ -6,13 +6,12 @@
 
 use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_IMPROVEMENT_TIME, EE_UNITS_PLAYER_REASON};
 use crate::units::player_diplomacy::{
-    EE_UNITS_PLAYER_ALLY, EE_UNITS_PLAYER_EVENTS_SIGHT, EE_UNITS_PLAYER_MINIMAP_REDRAW, EE_UNITS_PLAYER_SHARERS,
-    EE_UNITS_PLAYER_UNITS_SIGHT,
+    EE_UNITS_PLAYER_ALLY, EE_UNITS_PLAYER_EVENTS_SIGHT, EE_UNITS_PLAYER_SHARERS, EE_UNITS_PLAYER_UNITS_SIGHT,
 };
 use crate::units::player_units::{
     EE_UNITS_PLAYER_CAMOUFLAGE, EE_UNITS_PLAYER_COMPLEX_SIGHT, EE_UNITS_PLAYER_REMOVE_FOREST,
-    EE_UNITS_PLAYER_SET_VALUE, EE_UNITS_PLAYER_SHARE_BONUS, EE_UNITS_PLAYER_SIGHT_SHARER, EE_UNITS_PLAYER_STATS_RESET,
-    EE_UNITS_PLAYER_TECH_ALLOW, EE_UNITS_PLAYER_WONDER_LIST, EE_UNITS_PLAYER_WONDER_STARTED,
+    EE_UNITS_PLAYER_SET_VALUE, EE_UNITS_PLAYER_SIGHT_SHARER, EE_UNITS_PLAYER_STATS_RESET, EE_UNITS_PLAYER_TECH_ALLOW,
+    EE_UNITS_PLAYER_WONDER_LIST, EE_UNITS_PLAYER_WONDER_STARTED,
 };
 
 // ---- the one-statement operations (EEPlayerHost's cases)
@@ -20,10 +19,6 @@ use crate::units::player_units::{
 pub const EE_UNITS_PLAYER_X_CAMOUFLAGE_ON: i32 = 300;
 /// `DisableCamouflagePower()`
 pub const EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF: i32 = 301;
-/// `gWorld.RemoveShareBonus()`
-pub const EE_UNITS_PLAYER_X_SHARE_REMOVE: i32 = 302;
-/// `gWorld.ApplyShareBonus()`
-pub const EE_UNITS_PLAYER_X_SHARE_APPLY: i32 = 303;
 /// player `i[0]` (0 this one)`->AddSightSharer(this)`
 pub const EE_UNITS_PLAYER_X_SHARER_ADD: i32 = 304;
 /// player `i[0]` (0 this one)`->RemoveSightSharer(this)`
@@ -52,10 +47,6 @@ pub const EE_UNITS_PLAYER_X_SHARERS_PUSH: i32 = 315;
 pub const EE_UNITS_PLAYER_X_SHARERS_HAS: i32 = 316;
 /// `mSightSharers.erase(std::find(..., player i[0] (0 this one)))`
 pub const EE_UNITS_PLAYER_X_SHARERS_ERASE: i32 = 317;
-/// `gMiniMap != NULL`
-pub const EE_UNITS_PLAYER_X_MINIMAP: i32 = 318;
-/// `gMiniMap->Redraw()`
-pub const EE_UNITS_PLAYER_X_MINIMAP_REDRAW: i32 = 319;
 /// `mWonders->Add(unit i[0])`
 pub const EE_UNITS_PLAYER_X_WONDERS_ADD: i32 = 320;
 /// `mWonders->Remove(unit i[0])`
@@ -121,9 +112,6 @@ pub(crate) fn split(op: i32, io: &mut EeUnitsPlayerIo, f: Call) -> Option<i64> {
         EE_UNITS_PLAYER_CAMOUFLAGE => {
             ask(f, on(a[0], EE_UNITS_PLAYER_X_CAMOUFLAGE_ON, EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF), &[]);
         }
-        EE_UNITS_PLAYER_SHARE_BONUS => {
-            ask(f, on(a[0], EE_UNITS_PLAYER_X_SHARE_REMOVE, EE_UNITS_PLAYER_X_SHARE_APPLY), &[]);
-        }
         EE_UNITS_PLAYER_SIGHT_SHARER => {
             ask(f, on(a[1], EE_UNITS_PLAYER_X_SHARER_ADD, EE_UNITS_PLAYER_X_SHARER_REMOVE), &[a[0]]);
         }
@@ -149,11 +137,6 @@ pub(crate) fn split(op: i32, io: &mut EeUnitsPlayerIo, f: Call) -> Option<i64> {
                 ask(f, EE_UNITS_PLAYER_X_SHARERS_PUSH, &[a[0]]);
             } else if ask(f, EE_UNITS_PLAYER_X_SHARERS_HAS, &[a[0]]) != 0 {
                 ask(f, EE_UNITS_PLAYER_X_SHARERS_ERASE, &[a[0]]);
-            }
-        }
-        EE_UNITS_PLAYER_MINIMAP_REDRAW => {
-            if ask(f, EE_UNITS_PLAYER_X_MINIMAP, &[]) != 0 {
-                ask(f, EE_UNITS_PLAYER_X_MINIMAP_REDRAW, &[]);
             }
         }
         EE_UNITS_PLAYER_WONDER_LIST => {
@@ -232,7 +215,6 @@ mod tests {
     fn the_choices_are_the_flags() {
         assert_eq!(run(EE_UNITS_PLAYER_CAMOUFLAGE, &[1], &[]).1[0].0, EE_UNITS_PLAYER_X_CAMOUFLAGE_ON);
         assert_eq!(run(EE_UNITS_PLAYER_CAMOUFLAGE, &[0], &[]).1[0].0, EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF);
-        assert_eq!(run(EE_UNITS_PLAYER_SHARE_BONUS, &[1], &[]).1[0].0, EE_UNITS_PLAYER_X_SHARE_REMOVE);
         assert_eq!(
             run(EE_UNITS_PLAYER_SIGHT_SHARER, &[7, 0], &[]).1,
             vec![(EE_UNITS_PLAYER_X_SHARER_REMOVE, vec![7, 0])]
@@ -291,8 +273,6 @@ mod tests {
             log.iter().map(|l| l.0).collect::<Vec<_>>(),
             vec![EE_UNITS_PLAYER_X_RESOURCE, EE_UNITS_PLAYER_X_FOREST_REMOVE]
         );
-        // the minimap redraws only when there is one
-        assert_eq!(run(EE_UNITS_PLAYER_MINIMAP_REDRAW, &[], &[]).1.len(), 1);
         // a wonder started by the player itself tells no one
         assert_eq!(run(EE_UNITS_PLAYER_WONDER_STARTED, &[2, 0x40], &[(EE_UNITS_PLAYER_X_IS_SELF, 1)]).1.len(), 1);
         // a missing node is not allowed

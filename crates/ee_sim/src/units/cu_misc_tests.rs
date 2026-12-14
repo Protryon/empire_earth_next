@@ -1,7 +1,7 @@
 use super::*;
 use crate::units::cu_cargo::Placement;
 use crate::units::cu_life::{GraphicComponents, LifeUpdate};
-use crate::units::cu_records::{Link, Query, Trace};
+use crate::units::cu_records::{ClassField, Link, Query, Trace};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 use std::collections::BTreeMap;
 
@@ -90,25 +90,31 @@ fn the_water_state_by_level_or_kind() {
     let state = |h: &Mock| h.log.iter().filter(|e| e.0 == Trace::SetWaterState).map(|e| e.2).collect::<Vec<_>>();
     let base = || {
         Mock::default()
-            .answer(Trace::Other(EE_UNITS_CU_CLASS_DOMAINS), 0, 4)
+            .answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 4)
             .answer(Trace::Other(EE_UNITS_CU_TILE), 0, 5)
             .answer(Trace::Other(EE_UNITS_CU_TILE_TERRAIN), 5, 10)
     };
-    let mut h =
-        base().answer(Trace::Other(EE_UNITS_CU_TILE_LEVEL), 5, 1).answer(Trace::Other(EE_UNITS_CU_WATER_KIND), 0, 2);
+    let mut h = base().answer(Trace::Other(EE_UNITS_CU_TILE_LEVEL), 5, 1).answer(
+        Trace::Read(Query::Class(ClassField::WaterKind)),
+        0,
+        2,
+    );
     update_water_state(&mut h, 1, true);
     assert_eq!(state(&h), [2]);
-    let mut h = base().answer(Trace::Other(EE_UNITS_CU_WATER_KIND), 0, 2);
+    let mut h = base().answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 2);
     update_water_state(&mut h, 1, true);
     assert_eq!(state(&h), [3]);
-    let mut h =
-        base().answer(Trace::Other(EE_UNITS_CU_TILE_LEVEL), 5, -1).answer(Trace::Other(EE_UNITS_CU_WATER_KIND), 0, 1);
+    let mut h = base().answer(Trace::Other(EE_UNITS_CU_TILE_LEVEL), 5, -1).answer(
+        Trace::Read(Query::Class(ClassField::WaterKind)),
+        0,
+        1,
+    );
     update_water_state(&mut h, 1, true);
     assert_eq!(state(&h), [0]);
     let mut h = base().answer(Trace::Other(EE_UNITS_CU_TILE_TERRAIN), 5, 3);
     update_water_state(&mut h, 1, true);
     assert!(state(&h).is_empty(), "land keeps its state");
-    let mut h = base().answer(Trace::Other(EE_UNITS_CU_WATER_KIND), 0, 1);
+    let mut h = base().answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 1);
     update_water_state(&mut h, 1, false);
     assert_eq!(state(&h), [2]);
     let mut h = Mock::default();
@@ -149,7 +155,7 @@ fn load_media_copies_the_models_orbitals_and_wheels() {
 #[test]
 fn disabling_an_air_base_and_the_time_warp() {
     let mut h = Mock::default()
-        .answer(Trace::Other(EE_UNITS_CU_AIR_TRAFFIC_TYPE), 0, 2)
+        .answer(Trace::Read(Query::Class(ClassField::AirTrafficType)), 0, 2)
         .answer(Trace::Other(EE_UNITS_CU_IS_AIR_BASE), 0, 1)
         .sequence(Trace::Read(Query::Disabled), 0, &[0, 1]);
     set_disabled(&mut h, 1, true, 0x1a);
@@ -209,7 +215,7 @@ fn play_effect_switches_the_research_media() {
 
 #[test]
 fn halt_flee_link_and_clear() {
-    let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_CIRCLES), 0, 1);
+    let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::Circles)), 0, 1);
     halt(&mut h, 1);
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_START_ACTION), 0, 1008)));
     let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_RANDOM_POINT_AHEAD), 0, 1);
