@@ -65,7 +65,7 @@ pub const EE_UNITS_BODY_REMOVE_FROM_REGION: usize = 28;
 pub const EE_UNITS_BODY_REMOVE_FROM_TILE: usize = 29;
 /// `EEUnitClass::UnitCreated`
 #[cfg(test)]
-const EE_UNITS_BODY_UNIT_CREATED: usize = 31;
+pub(super) const EE_UNITS_BODY_UNIT_CREATED: usize = 31;
 /// `EEUnitClass::UnloadAt`
 pub const EE_UNITS_BODY_UNLOAD_AT: usize = 32;
 /// `EEUnitClass::UnloadMedia`
@@ -391,7 +391,7 @@ mod tests {
             assert_eq!(is_land_building(category), matches!(body, 1 | 3), "category {category}");
         }
         assert!(!is_land_building(256));
-        for category in 0..256 {
+        for (category, _) in EE_UNIT_CLASS_KINDS.iter().enumerate() {
             assert_eq!(is_building(category), EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_BUILDING][category] == 1);
             for domains in [0, 1, 2, 3, 255] {
                 let expected = match EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_FLIES_OVER][category] {
