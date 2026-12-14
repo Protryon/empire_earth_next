@@ -551,24 +551,18 @@ pub fn wall_line_tiles(start: Point, end: Point) -> Vec<Tile> {
         // GE2DPoint::InterpolateTo forwards to ee_base's (not the generator's copy in rmap::math)
         let (from, to) = (Ge2DPoint::new(start.x, start.y), Ge2DPoint::new(end.x, end.y));
         from.interpolate_to(to, 1.0, |p| tiles.push([p.x as i32, p.y as i32]));
-        drop_tiles(0, &mut tiles);
+        let corners = Note::begin(15);
+        corners.t(&tiles);
+        uu_tiles::drop_diagonal_corners(&mut tiles);
+        corners.t(&tiles);
     } else {
         tiles.push([start.x as i32, start.y as i32]);
     }
-    drop_tiles(1, &mut tiles);
+    let repeats = Note::begin(46);
+    repeats.t(&tiles);
+    uu_tiles::drop_repeated_tiles(&mut tiles);
+    repeats.t(&tiles);
     tiles
-}
-
-/// `ee_units_uu_drop_tiles` over a Rust list (its notes in its order).
-fn drop_tiles(which: i32, tiles: &mut Vec<Tile>) {
-    let n = Note::begin(if which == 0 { 15 } else { 46 });
-    n.t(tiles);
-    if which == 0 {
-        uu_tiles::drop_diagonal_corners(tiles);
-    } else {
-        uu_tiles::drop_repeated_tiles(tiles);
-    }
-    n.t(tiles);
 }
 
 /// `EERandomMap::PlaceWall`: drops the cliff and edge tiles of the line, places the shaped pieces on the free dry tiles
