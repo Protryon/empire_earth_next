@@ -47,7 +47,11 @@ impl CuHost for Mock {
         vec![100]
     }
     fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-        assert_eq!(unit, 1);
+        if op == crate::units::cu_more::EE_UNITS_CUM_UNIT_ID {
+            assert_eq!(unit, 1 + self.count(op) as u64, "read the newly completed part");
+        } else {
+            assert_eq!(unit, 1);
+        }
         self.log.push((op, a, b, c));
         if op == EE_UNITS_CU_SOUND_PARAMETERS {
             f[0] = 0.25;
@@ -216,6 +220,28 @@ fn completed_granaries_replant_with_the_part_id() {
     let buttons = h.ops().iter().position(|&op| op == EE_UNITS_CU_PART_LOAD_BUTTONS).unwrap();
     assert_eq!(h.replanted, [(0x8000_0001, buttons)]);
     assert_eq!(h.log[buttons - 1].0, crate::units::cu_more::EE_UNITS_CUM_UNIT_ID);
+}
+
+#[test]
+fn explicit_input_submits_each_completed_part_before_buttons_and_payment() {
+    let mut h = Mock::default()
+        .answer(EE_UNITS_CU_PART_NEXT, 1, 2)
+        .answer(EE_UNITS_CU_EE_PLAYER, 1, 60)
+        .answer(EE_UNITS_CU_EE_PLAYER, 2, 60)
+        .answer(EE_UNITS_CU_PART_UNIT_TYPE, 1, UNIT_TYPE_GRANARY)
+        .answer(EE_UNITS_CU_PART_UNIT_TYPE, 2, UNIT_TYPE_GRANARY_IMPROVED)
+        .sequence(crate::units::cu_more::EE_UNITS_CUM_UNIT_ID, 0, &[444, 555]);
+    let mut sent = Vec::new();
+    set_built_with(&mut h, 1, true, true, true, |h, id| {
+        sent.push((
+            id,
+            h.count(EE_UNITS_CU_PART_UNIT_COMPLETED),
+            h.count(EE_UNITS_CU_PART_LOAD_BUTTONS),
+            h.count(EE_UNITS_CU_PART_PAID),
+        ));
+    });
+    assert_eq!(sent, [(444, 1, 0, 0), (555, 2, 1, 1)]);
+    assert!(h.replanted.is_empty());
 }
 
 #[test]

@@ -182,12 +182,14 @@ pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction) {
             });
             crate::civilization::buy_for_player(player, upgrade);
         }
-        UnitAction::Replant { unit_id } => {
-            let msg = crate::gamecpp::mrecord::new_record(
-                ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8,
-                &[crate::gamecpp::mrecord::EeGamecppMrValue::integer(i64::from(unit_id))],
-            );
-            crate::gamecpp::net::global().local_input(msg, 0xff);
-        }
+        UnitAction::Replant { unit_id } => replant(unit_id),
     }
+}
+
+pub(crate) fn replant(unit_id: u32) {
+    let msg = crate::gamecpp::mrecord::new_record(
+        ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8,
+        &[crate::gamecpp::mrecord::EeGamecppMrValue::integer(i64::from(unit_id))],
+    );
+    crate::gamecpp::net::global().local_input(msg, 0xff);
 }

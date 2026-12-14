@@ -36,7 +36,6 @@ pub(crate) fn sr_fwd(op: i32, a: u64) -> Option<i64> {
 /// # Safety
 /// As the host's: `a` and `b` live units, classes or a transformation, as each statement names them.
 pub(crate) fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<i64> {
-    use crate::units::cu_body::game::ee_units_cu_body;
     use crate::units::eu_body::game::ee_units_eu_body;
     Some(match op {
         EE_UNITS_UB_BUILD_QUEUE_CLEAR => {
@@ -57,10 +56,6 @@ pub(crate) fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<
         EE_UNITS_UB_CREATE_UNIT => {
             let tile = (long(c) as u32 as u64 | ((long(d) as u32 as u64) << 32)) as i64;
             crate::units::uc_fwd_view::create_unit(a, 0, tile, long(e), b != 0)
-        }
-        EE_UNITS_UB_SET_BUILT => {
-            ee_units_cu_body(crate::units::cu_body::EE_UNITS_CU_DO_SET_BUILT, p(a), long(c), long(d), long(e));
-            0
         }
         EE_UNITS_UB_SET_HIT_POINTS => {
             ee_units_eu_body(crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS, p(a), long(c), 0, 0);

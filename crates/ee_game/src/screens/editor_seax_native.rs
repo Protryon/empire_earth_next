@@ -14,7 +14,7 @@ use ee_base::math::types::GeTransformation;
 use ee_sim::units::cls_dispatch::{
     EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING,
 };
-use ee_sim::units::cu_body::{EE_UNITS_CU_DO_SET_ANIMATION, EE_UNITS_CU_DO_SET_BUILT};
+use ee_sim::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION;
 use ee_sim::units::cu_cargo::{EE_UNITS_CU_DO_KILL_CARGO, EE_UNITS_CU_DO_LOAD_CARGO};
 use ee_sim::units::player_lists::EE_UNITS_LISTS_PENDING;
 use ee_sim::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_LOAD_MEDIA};
@@ -263,7 +263,13 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_BUILT => {
-            sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, crate::gamecpp::records::complex_ptr(p), 1, 0, 1);
+            ee_sim::units::cu_body::game::set_built_with_input(
+                crate::gamecpp::records::complex_of(p) as u64,
+                true,
+                false,
+                true,
+                crate::gamecpp::unit_ai_host::replant,
+            );
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_ANIMATION => {
