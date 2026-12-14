@@ -281,3 +281,28 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     let mut player = crate::world::game_hooks::with_world_mut(|w| w.take_player_by_addr(p as usize)).unwrap();
     ee_units_events_destroy(&mut player.events, adding_host);
 }
+
+#[test]
+fn event_visibility_requires_two_present_allies_sharing_sight() {
+    use crate::{ids::PlayerId, world::Player};
+    let mut world = crate::World::default();
+    let [a, b] = [1, 2].map(|id| {
+        let mut pl = Box::new(Player::new());
+        pl.rts.mPlayerID = id as _;
+        pl.saved.mSharedLOS = true;
+        pl.saved.mEnemies.fill(0);
+        let handle = pl.as_handle();
+        world.set_player(PlayerId::new(id).unwrap(), pl);
+        handle
+    });
+    assert!(allied_sight(&world, a, b));
+    let id = PlayerId::new(2).unwrap();
+    world.player_mut(id).unwrap().saved.mEnemies[1] = 1;
+    assert!(!allied_sight(&world, a, b));
+    assert!(!allied_sight(&world, b, a));
+    world.player_mut(id).unwrap().saved.mEnemies[1] = 0;
+    world.player_mut(id).unwrap().saved.mSharedLOS = false;
+    assert!(!allied_sight(&world, a, b));
+    world.take_player(id);
+    assert!(!allied_sight(&world, a, b));
+}

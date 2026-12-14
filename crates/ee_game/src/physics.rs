@@ -1003,7 +1003,7 @@ fn end_game(p: P, victory: bool) {
             h0(O::OptionsButtonBlink);
         }
     }
-    ee_sim::app::teams_ffi::ee_app_teams_clear();
+    ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
     if crate::gamecpp::net::global().is_server() {
         h0(O::PauseGame);
     }

@@ -5,7 +5,7 @@
 //! cover. [`ViewUpdateHost`] wraps the C++ table for both entry points (update.rs, actions.rs).
 
 use crate::units::actions::*;
-use crate::units::rec::{unit_view, with_unit_mut, with_units_mut};
+use crate::units::rec::with_units_mut;
 use crate::units::update::*;
 use crate::world::view::{UnitView, WorldRead, WorldView};
 
@@ -56,16 +56,26 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
     // Resolve the unit's own class with it. The host class can differ.
     // Only fetch a goal for the read that needs it, in the same world.
     enum Read {
-        Kind(i64),
+        Value(i64),
         PathAttempts(i32, crate::units::goal_obj::GoalCall),
     }
-    let (u, class, goal_read) = crate::units::rec::with_unit_view(t, unit, |w, u| {
+    let (u, class, linked_read) = crate::units::rec::with_unit_view(t, unit, |w, u| {
         if !u.is_complex() {
             return None;
         }
         let class = u.class_in(w)?;
+        let world = || WorldView::from_world(w);
+        let cx = u.complex_fields();
         let read = match code {
-            EE_UNITS_UPD_R_GOAL_KIND => Some(Read::Kind(u.goal_in(w).map_or(-1, |g| i64::from(g.0)))),
+            EE_UNITS_UPD_R_CINEMATIC => Some(Read::Value(b(world()?.in_cinematic()))),
+            EE_UNITS_UPD_R_TICK_MS => Some(Read::Value(world()?.tick_ms())),
+            EE_UNITS_UPD_R_GAME_TIME => Some(Read::Value(world()?.game_time())),
+            EE_UNITS_ACT_R_WORLD_CLEARING => Some(Read::Value(b(world()?.clearing()))),
+            EE_UNITS_UPD_R_OWNER => Some(Read::Value(i64::from(u.player_in(w)?.id()))),
+            EE_UNITS_UPD_R_FIRST_PART => Some(Read::Value(b(w.units().handle_of_opt(cx.mPreviousPart) == 0))),
+            EE_UNITS_UPD_R_HAS_NEXT_PART => Some(Read::Value(b(w.units().handle_of_opt(cx.mNextPart) != 0))),
+            EE_UNITS_ACT_R_CONTAINER => Some(Read::Value(b(w.units().handle_of_opt(cx.mContainer) != 0))),
+            EE_UNITS_UPD_R_GOAL_KIND => Some(Read::Value(u.goal_in(w).map_or(-1, |g| i64::from(g.0)))),
             EE_UNITS_ACT_R_PATH_ATTEMPTS_EXCEEDED => {
                 let goal = u.goal_handle();
                 let record = w.goals().get_raw(goal);
@@ -80,8 +90,8 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         };
         Some((u, class, read))
     })??;
-    match goal_read {
-        Some(Read::Kind(kind)) => return Some(kind),
+    match linked_read {
+        Some(Read::Value(value)) => return Some(value),
         Some(Read::PathAttempts(attempts, call)) => {
             let max = call.invoke((0, 0));
             return Some(b(attempts as u32 > max as i32 as u32));
@@ -93,7 +103,6 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
     let cf = &class.unit_class().fields;
     let c = u.complex_fields();
     let stats = || u.stats().map(|s| &s.upgrade().fields);
-    let world = || WorldView::global(t);
     Some(match code {
         EE_UNITS_UPD_R_MEDIC => b(hf()?.mIsMedic),
         // units round 22 (was the C++ host's): `EEHerd::IsAnimalOnMap(theUnit)` (cp herd_world.rs)
@@ -106,7 +115,6 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
             None => 0,
         },
         EE_UNITS_UPD_R_HERD => b(u.herd_handle() != 0),
-        EE_UNITS_UPD_R_OWNER => i64::from(u.player()?.id()),
         EE_UNITS_UPD_R_TILE_X => u.tile_xy().0,
         EE_UNITS_UPD_R_COMMAND => i64::from(u.command_type()),
         EE_UNITS_UPD_R_UNIT_TYPE => class.unit_type() as i64,
@@ -115,19 +123,14 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         EE_UNITS_UPD_R_BUILT => b(u.is_built()),
         EE_UNITS_UPD_R_FLIGHT_TIME => c.mFlightTime as i64,
         EE_UNITS_UPD_R_CONVERSION_START => c.mConversionStartTime as i64,
-        EE_UNITS_UPD_R_CINEMATIC => b(world()?.in_cinematic()),
-        EE_UNITS_UPD_R_TICK_MS => world()?.tick_ms(),
         EE_UNITS_UPD_R_PHYSICS_ORDER => c.mCurrentPhysicsOrder as i64,
         EE_UNITS_UPD_R_PHYSICS_ACTION => c.mCurrentPhysicsAction as i64,
         EE_UNITS_UPD_R_CLASS_UNARMED => b(hf()?.mAttack == 0),
         EE_UNITS_UPD_R_STATS_POWER => stats()?.mPower as i64,
-        EE_UNITS_UPD_R_GAME_TIME => world()?.game_time(),
         EE_UNITS_UPD_R_GRAZE_TIME => c.mGrazeTime as i64,
         EE_UNITS_UPD_R_GATHER_TIME_2 => stats()?.mGatherTimes[2] as i64,
         EE_UNITS_UPD_R_GATHER_TIME_6 => stats()?.mGatherTimes[6] as i64,
         EE_UNITS_UPD_R_WORK_TIMER => c.mWorkTimer as i64,
-        EE_UNITS_UPD_R_FIRST_PART => b(u.previous_part_handle() == 0),
-        EE_UNITS_UPD_R_HAS_NEXT_PART => b(u.next_part_handle() != 0),
         EE_UNITS_UPD_R_OPEN_FRACTION => bits(c.mOpenFraction),
         EE_UNITS_ACT_R_ANIMATION => c.mAnimation as i64,
         EE_UNITS_ACT_R_LAND_BUILDING => b(host_class?.land_building()),
@@ -139,7 +142,6 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         EE_UNITS_ACT_R_NO_HEADING => b(c.mInitialContactHeading == NO_HEADING),
         EE_UNITS_ACT_R_DOMAINS => i64::from(cf.mDomains),
         EE_UNITS_ACT_R_CATEGORY => class.category() as i64,
-        EE_UNITS_ACT_R_CONTAINER => b(u.container_handle() != 0),
         EE_UNITS_ACT_R_RESOURCE_AMOUNT => u.resource_amount(),
         EE_UNITS_ACT_R_AIRCRAFT_CARRIER => b(class.ai_kind() == AI_KIND_AIRCRAFT_CARRIER),
         EE_UNITS_ACT_R_EXITING_UNIT => c.mExitingUnitID as i64,
@@ -147,7 +149,6 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         EE_UNITS_ACT_R_CLEARANCE_GRANTED => b(c.mIsClearanceGranted),
         EE_UNITS_ACT_R_COMMANDABLE => b(u.commandable()),
         // units round 20 (fork C): were the C++ host's
-        EE_UNITS_ACT_R_WORLD_CLEARING => b(world()?.clearing()),
         EE_UNITS_ACT_R_IS_HUMAN => b(crate::units::player_kind::kind_of(u.player()?.handle())
             == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
         EE_UNITS_ACT_R_BUILD_QUEUE_EMPTY => b(c.mCitizenBuildQueue.is_empty()),
@@ -352,9 +353,13 @@ pub fn halt(u: &UnitView<'_>, action: Option<u32>) {
     });
 }
 
-/// Stores that need only the target unit. No host calls or linked records
-/// are needed between validating the handle, writing the note and applying the edit.
+/// The values needed for a store are resolved before writing the capture note.
+/// No game callbacks run while the destination or related parts are borrowed.
 enum UnitStore {
+    Halt(f32),
+    PartsRotting(i32),
+    HealDelay(f32),
+    Ammunition(u32),
     LastHitPoints,
     ConversionStart(u32),
     FlightTime(i32),
@@ -380,6 +385,7 @@ impl UnitStore {
     fn decode(code: i32, value: i64) -> Option<Self> {
         Some(match code {
             EE_UNITS_UPD_LAST_HIT_POINTS => Self::LastHitPoints,
+            EE_UNITS_UPD_SET_PARTS_ROTTING => Self::PartsRotting(value as i32),
             EE_UNITS_UPD_CLEAR_CONVERSION_START => Self::ConversionStart(0),
             EE_UNITS_UPD_SET_FLIGHT_TIME => Self::FlightTime(value as i32),
             EE_UNITS_UPD_SET_PHYSICS_ORDER | EE_UNITS_ACT_SET_PHYSICS_ORDER => Self::PhysicsOrder(value as u32),
@@ -420,6 +426,20 @@ impl UnitStore {
         let entry = world.units_mut().get_mut(id).expect("validated unit, no intervening callbacks");
         let c = &mut entry.complex;
         match self {
+            Self::Halt(bc) => halt_unit(entry, bc, None),
+            Self::PartsRotting(time) => {
+                let mut next = c.mNextPart;
+                while let Some(part) = next.and_then(|id| world.units_mut().get_mut(id)) {
+                    part.complex.mRottingAwayTime = time;
+                    next = part.complex.mNextPart;
+                }
+            }
+            Self::HealDelay(delay) => {
+                if c.mHealSearchTimer != delay {
+                    c.mHealSearchTimer = delay;
+                }
+            }
+            Self::Ammunition(v) => c.mAmmunition = v,
             Self::LastHitPoints => c.mLastHitPoints = entry.unit.mHitPoints,
             Self::ConversionStart(v) => c.mConversionStartTime = v,
             Self::FlightTime(v) => c.mFlightTime = v,
@@ -448,97 +468,76 @@ impl UnitStore {
     }
 }
 
+/// Operations that read the dispatching class or live stats resolve their
+/// arguments under the same borrow as the store.
+enum PendingStore {
+    Ready(UnitStore),
+    HealDelay,
+    Ammunition,
+    FlightTime,
+    ConversionStart,
+    Halt,
+}
+
+impl PendingStore {
+    fn resolve(self, world: &crate::World, unit: u64, class: u64) -> Option<UnitStore> {
+        let host = || crate::world::ClassView::from_world_handle(world, class);
+        let stats = || {
+            let u = UnitView::from_world_handle(world, unit)?;
+            if !u.is_complex() {
+                return None;
+            }
+            u.stats()
+        };
+        Some(match self {
+            Self::Ready(edit) => edit,
+            Self::HealDelay => UnitStore::HealDelay(host()?.unit_class().fields.mHealDelay),
+            Self::Ammunition => UnitStore::Ammunition(host()?.unit_class().fields.mAmmunition as u32),
+            Self::FlightTime => UnitStore::FlightTime(stats()?.upgrade().fields.mFlightTime),
+            Self::ConversionStart => {
+                UnitStore::ConversionStart(WorldView::from_world(world).map_or(0, |v| v.game_time() as u32))
+            }
+            Self::Halt => UnitStore::Halt(stats().map_or(0.0, |s| s.upgrade().fields.mBC)),
+        })
+    }
+}
+
 /// The operations of the update and `ActionChanged` hosts that are a store of the unit's records or one effect (the
 /// units' behaviour lane, round 2; they were EEUnitUpdate.cpp `EEUpdateAct`'s cases): done here with the host's note
 /// (USST kinds 12 and 13, noted first as the C++ host did); false for an operation the C++ host does. Each store is
 /// the inline setter's member store (an integer setter's "when it differs" test changes nothing observable; a
 /// float's keeps a -0.0, so it is kept).
 pub fn view_act(t: &WorldRead, unit: u64, class_handle: u64, code: i32, a: i64, b: i64) -> bool {
-    if let Some(edit) = UnitStore::decode(code, a) {
-        let note = crate::units::notes::noting().then_some((code, a, b));
-        return crate::world::game_hooks::with_world_mut(|world| edit.apply_in(world, unit, note));
-    }
-    if !matches!(
-        code,
-        EE_UNITS_UPD_SET_PARTS_ROTTING
-            | EE_UNITS_ACT_RESET_HEAL_SEARCH
-            | EE_UNITS_ACT_DEATH_EFFECT
-            | EE_UNITS_ACT_SET_CONVERSION_START
-            | EE_UNITS_ACT_SET_FLIGHT_TIME_STATS
-            | EE_UNITS_ACT_SET_AMMUNITION
-            | EE_UNITS_ACT_STOP
-    ) {
-        return false;
-    }
-    let Some(u) = unit_view(t, unit) else { return false };
-    if !u.is_complex() {
-        return false;
-    }
-    let class = class_view(t, class_handle);
-    // what the stores read, before any store
-    let game_time =
-        if code == EE_UNITS_ACT_SET_CONVERSION_START { WorldView::global(t).map_or(0, |w| w.game_time()) } else { 0 };
-    let stats_flight = u.stats().map(|s| s.upgrade().fields.mFlightTime);
-    let heal_delay = class.map(|c| c.unit_class().fields.mHealDelay);
-    let ammunition = class.map(|c| c.unit_class().fields.mAmmunition);
-    if (code == EE_UNITS_ACT_SET_FLIGHT_TIME_STATS && stats_flight.is_none())
-        || (code == EE_UNITS_ACT_RESET_HEAL_SEARCH && heal_delay.is_none())
-        || (code == EE_UNITS_ACT_SET_AMMUNITION && ammunition.is_none())
-        || (code == EE_UNITS_ACT_DEATH_EFFECT && class.is_none())
-    {
-        return false;
-    }
-    let mut parts = Vec::new();
-    if code == EE_UNITS_UPD_SET_PARTS_ROTTING {
-        let mut next = u.next_part_handle();
-        while let Some(part) = unit_view(t, next) {
-            if let Some(id) = part.unit_id() {
-                parts.push(id);
-            }
-            next = part.next_part_handle();
+    if code == EE_UNITS_ACT_DEATH_EFFECT {
+        use crate::world::effects::{effects, EffectPlace, EffectRequest};
+        let Some(u) = crate::units::rec::unit_view(t, unit) else { return false };
+        if !u.is_complex() {
+            return false;
         }
+        let Some(class) = class_view(t, class_handle) else { return false };
+        let graphic_effect = class.effect_handle(1);
+        crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
+        effects().create(&EffectRequest {
+            graphic_effect,
+            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        });
+        return true;
     }
-    let death_effect = if code == EE_UNITS_ACT_DEATH_EFFECT { class.map_or(0, |c| c.effect_handle(1)) } else { 0 };
-    crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
-    match code {
-        EE_UNITS_UPD_SET_PARTS_ROTTING => {
-            with_units_mut(|units| {
-                for id in parts {
-                    if let Some(part) = units.get_mut(id) {
-                        part.complex.mRottingAwayTime = a as i32;
-                    }
-                }
-            });
-        }
-        EE_UNITS_ACT_STOP => halt(&u, None),
-        EE_UNITS_ACT_DEATH_EFFECT => {
-            // `gEffectManager->CreateUnitEffect(theUnit, theClass->mDeathEffect, NULL, 0, 0, 0)`
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            effects().create(&EffectRequest {
-                graphic_effect: death_effect,
-                place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
-            });
-        }
+    let pending = match code {
+        EE_UNITS_ACT_RESET_HEAL_SEARCH => PendingStore::HealDelay,
+        EE_UNITS_ACT_SET_CONVERSION_START => PendingStore::ConversionStart,
+        EE_UNITS_ACT_SET_FLIGHT_TIME_STATS => PendingStore::FlightTime,
+        EE_UNITS_ACT_SET_AMMUNITION => PendingStore::Ammunition,
+        EE_UNITS_ACT_STOP => PendingStore::Halt,
         _ => {
-            with_unit_mut(unit, |entry| {
-                let c = &mut entry.complex;
-                match code {
-                    EE_UNITS_ACT_RESET_HEAL_SEARCH => {
-                        // (a float setter's "when it differs" test: a -0.0 and 0.0 are equal)
-                        let v = heal_delay.unwrap_or(0.0);
-                        if c.mHealSearchTimer != v {
-                            c.mHealSearchTimer = v;
-                        }
-                    }
-                    EE_UNITS_ACT_SET_CONVERSION_START => c.mConversionStartTime = game_time as u32,
-                    EE_UNITS_ACT_SET_FLIGHT_TIME_STATS => c.mFlightTime = stats_flight.unwrap_or(0),
-                    EE_UNITS_ACT_SET_AMMUNITION => c.mAmmunition = ammunition.unwrap_or(0) as u32,
-                    _ => {}
-                }
-            });
+            let Some(edit) = UnitStore::decode(code, a) else { return false };
+            PendingStore::Ready(edit)
         }
-    }
-    true
+    };
+    let note = crate::units::notes::noting().then_some((code, a, b));
+    crate::world::game_hooks::with_world_mut(|world| {
+        pending.resolve(world, unit, class_handle).is_some_and(|edit| edit.apply_in(world, unit, note))
+    })
 }
 
 #[cfg(test)]
@@ -586,6 +585,38 @@ mod tests {
         expected.action_end();
         expected.update_commit(47);
         assert_eq!(actual.commit(11), expected.commit(11));
+    }
+
+    #[test]
+    fn linked_stores_use_the_host_class_and_only_visit_following_parts() {
+        let mut world = crate::World::new();
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mAmmunition = -1;
+        class.fields.mHealDelay = 0.0;
+        let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(7), class);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.complex.mHealSearchTimer = -0.0;
+        unit.complex.mRottingAwayTime = 11;
+        let (root, handle) = world.units_mut().insert(unit, true);
+        let (first, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (last, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(root).unwrap().complex.mNextPart = Some(first);
+        world.units_mut().get_mut(first).unwrap().complex.mNextPart = Some(last);
+        assert!(PendingStore::Ammunition.resolve(&world, handle, 0).is_none());
+        assert!(PendingStore::FlightTime.resolve(&world, handle, class).is_none());
+        let parts = UnitStore::decode(EE_UNITS_UPD_SET_PARTS_ROTTING, -42).unwrap();
+        for pending in [PendingStore::HealDelay, PendingStore::Ammunition, PendingStore::Ready(parts)] {
+            let edit = pending.resolve(&world, handle, class).unwrap();
+            assert!(edit.apply_in(&mut world, handle, None));
+        }
+        let cx = &world.units().get(root).unwrap().complex;
+        assert_eq!(cx.mAmmunition, u32::MAX);
+        assert!(cx.mHealSearchTimer.is_sign_negative());
+        assert_eq!(cx.mRottingAwayTime, 11);
+        for part in [first, last] {
+            assert_eq!(world.units().get(part).unwrap().complex.mRottingAwayTime, -42);
+        }
     }
 
     #[test]

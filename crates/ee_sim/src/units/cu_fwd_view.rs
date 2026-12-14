@@ -275,13 +275,6 @@ fn scenario_game() -> i64 {
     i64::from(crate::world::view::world_options(false).mIsScenarioGame)
 }
 
-/// `gWorld.mClearing`
-fn world_clearing() -> i64 {
-    crate::units::host_fwd::with_world_read(|t| {
-        crate::world::view::WorldView::global(t).map_or(0, |w| i64::from(w.clearing()))
-    })
-}
-
 /// The answer of `ee_units_eu_host`'s (EEUnit.cpp) statement `op` when its member's body is Rust (None: the game's
 /// host answers it).
 ///
@@ -320,7 +313,6 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 );
                 0
             }
-            EE_UNITS_EUM_CLEARING => world_clearing(),
             // the effects on the unit (world effects.rs; the class's from its links record)
             EE_UNITS_EU_SPARKS => {
                 let effect = crate::units::rec::with_unit_class(unit, |_, c| c.links.mImpactSparksEffect.raw() as u64)
@@ -671,16 +663,19 @@ pub(in crate::units) fn cu_fwd(
             EE_UNITS_CU_AREA_EFFECTS_SIZE | EE_UNITS_CU_AREA_EFFECT_COUNT => {
                 with_unit(unit, |u| u.complex.mAreaEffects.len() as i64).unwrap_or(0)
             }
-            EE_UNITS_CU_WORLD_CLEARING => world_clearing(),
             EE_UNITS_CU_SCENARIO_GAME => scenario_game(),
             EE_UNITS_CU_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
             // the unit sets (app unit_sets.rs)
-            EE_UNITS_CU_UNIT_SET
+            EE_UNITS_CU_WORLD_CLEARING
+            | EE_UNITS_CU_UNIT_SET
             | EE_UNITS_CU_SET_HAS_TYPE
             | EE_UNITS_CU_SET99_HAS_TYPE
             | EE_UNITS_CU_SET_CONTAINS_UNIT
             | EE_UNITS_CU_INSURANCE_COVERS => crate::world::game_hooks::with_world(|w| {
                 use crate::app::unit_sets;
+                if op == EE_UNITS_CU_WORLD_CLEARING {
+                    return crate::world::WorldView::from_world(w).map_or(0, |v| i64::from(v.clearing()));
+                }
                 if op == EE_UNITS_CU_UNIT_SET {
                     return unit_sets::set_handle_in(w, b as u32 as usize) as i64;
                 }

@@ -30,9 +30,32 @@ pub fn upgrade(player: u64, class: i64) -> u64 {
     usize::try_from(class).map_or(0, |c| at(player, c))
 }
 
-/// `EEUnitClassCount()`: number of slots in `World`'s unit-class table.
-fn class_count() -> usize {
-    crate::world::unit_class::class_table_len()
+/// A save can refer to a hole in the class table. Bounds alone gate the
+/// player's upgrade, while class presence gates media and definition reads.
+pub(super) struct ClassSlot {
+    pub count: usize,
+    pub handle: u64,
+    pub details: Option<(u32, i32)>,
+    upgrade: u64,
+}
+
+pub(super) fn class_slot(index: usize, player: u64) -> ClassSlot {
+    crate::world::game_hooks::with_world(|world| {
+        let table = world.unit_classes();
+        let count = table.len();
+        let class = u16::try_from(index).ok().and_then(|id| table.get(crate::ids::ClassId::new(id)));
+        let upgrade = if player != 0 && index < count {
+            world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(index)).copied().unwrap_or(0)
+        } else {
+            0
+        };
+        ClassSlot {
+            count,
+            handle: class.map_or(0, crate::world::UnitClass::as_handle),
+            details: class.map(|c| (c.fields.mUnitType, c.fields.mIsComplex)),
+            upgrade,
+        }
+    })
 }
 
 /// The body host's statement `op` of player `p` (EEPlayer.cpp `ee_units_player_body_host`).
@@ -58,11 +81,7 @@ pub fn body(op: i32, p: u64, b: i64) -> Option<i64> {
         // the class's upgrade, none past the classes (EEPlayer.cpp's EEPlayerClassStats)
         EE_UNITS_PLAYER_BODY_CLASS_STATS => {
             let class = b as u32 as usize;
-            if class < class_count() {
-                at(p, class) as i64
-            } else {
-                0
-            }
+            class_slot(class, p).upgrade as i64
         }
         _ => return None,
     })
@@ -243,7 +262,7 @@ pub fn save(op: i32, p: u64, index: u32, io: &mut EeUnitsPlayerSaveIo) -> Option
         EE_UNITS_PLAYER_SAVE_UPGRADE_PRESENT => i32::from(at(p, index as usize) != 0),
         EE_UNITS_PLAYER_SAVE_X_UPGRADE_PRESENT => {
             let i = io.i as u32 as usize;
-            i32::from(i < class_count() && at(p, i) != 0)
+            i32::from(class_slot(i, p).upgrade != 0)
         }
         _ => return None,
     })
@@ -259,8 +278,19 @@ fn class_upgrade_in(world: &crate::World, unit: u64, player: u64, launcher: bool
     Some(world.player_by_handle(owner).and_then(|p| p.objects.upgrades.get(ty)).copied().unwrap_or(0))
 }
 
-fn unit_upgrade(unit: u64, launcher: bool) -> Option<u64> {
-    crate::world::game_hooks::with_world(|world| class_upgrade_in(world, unit, 0, launcher))
+/// Read the selected upgrade while the owning unit, class, and player are
+/// still borrowed. No upgrade pointer escapes into a second stats lookup.
+struct UnitStats {
+    max_hit_points: i32,
+    launch_speed: f32,
+}
+
+fn unit_stats(unit: u64, launcher: bool) -> Option<UnitStats> {
+    crate::world::game_hooks::with_world(|world| {
+        let handle = class_upgrade_in(world, unit, 0, launcher)?;
+        let fields = &world.upgrade(handle)?.fields;
+        Some(UnitStats { max_hit_points: fields.mMaxHitPoints, launch_speed: fields.mLaunchSpeed })
+    })
 }
 
 /// The unit host's statement `op` on unit `unit` (EEUnit.cpp `ee_units_eum_host`): the upgrade's maximum hit points
@@ -268,10 +298,7 @@ fn unit_upgrade(unit: u64, launcher: bool) -> Option<u64> {
 pub fn eum(op: i32, unit: u64, a: u64) -> Option<i64> {
     use crate::units::eu_more::{EE_UNITS_EUM_SET_STATS, EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS};
     match op {
-        EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS => {
-            let upgrade = unit_upgrade(a, false)?;
-            crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mMaxHitPoints as i64)
-        }
+        EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS => Some(i64::from(unit_stats(a, false)?.max_hit_points)),
         EE_UNITS_EUM_SET_STATS => {
             // the upgrade of the player object `Init` was given (the original's `mPlayer`, a pointer), not of the
             // unit's player id: while a reload loads its game state (`ReloadSavedGame`: the save loaded, then the
@@ -294,8 +321,7 @@ pub fn ucs(op: i32, unit: u64, f: &mut [f32; 4]) -> Option<i64> {
     if op != EE_UNITS_UCS_LAUNCH_SPEED && op != EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED {
         return None;
     }
-    let upgrade = unit_upgrade(unit, true)?;
-    f[0] = crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mLaunchSpeed)?;
+    f[0] = unit_stats(unit, true)?.launch_speed;
     Some(0)
 }
 

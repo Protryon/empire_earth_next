@@ -177,8 +177,8 @@ mod tests {
 
     #[test]
     fn the_helpers_keep_their_own_teams_and_hand_them_to_the_state() {
-        teams::ee_app_teams_clear();
-        teams::set_team(0, &[1u32, 2]);
+        teams::change(TeamChange::Clear);
+        teams::change(TeamChange::Append(vec![vec![1, 2]]));
         let (save, load) = (0x1000, 0x2000);
         helper_from_world(save);
         helper_new(load);
@@ -196,6 +196,6 @@ mod tests {
             helper_new(0x9000 + k);
         }
         assert_eq!(HELPERS.lock().unwrap().len(), HELPERS_KEPT);
-        teams::ee_app_teams_clear();
+        teams::change(TeamChange::Clear);
     }
 }
