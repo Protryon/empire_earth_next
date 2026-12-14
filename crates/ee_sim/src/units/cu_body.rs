@@ -1282,7 +1282,6 @@ pub mod game {
         }
     }
 
-    use crate::units::cu_cargo::EE_UNITS_CU_BUILD_QUEUE_FIND;
     use crate::units::cu_life::{EE_UNITS_CU_FANATICISM_PARAM, EE_UNITS_CU_FANATICISM_PERIOD};
 
     impl CuHost for Game {
@@ -1307,17 +1306,6 @@ pub mod game {
                 return v;
             }
             match op {
-                // units round 14: std::find over mCitizenBuildQueue (was EECuFind; units round 18: the record's
-                // Rust-owned array)
-                EE_UNITS_CU_BUILD_QUEUE_FIND => {
-                    return crate::units::rec::with_units(|units| {
-                        let target = units.id_of_handle(a);
-                        units
-                            .get_by_handle(unit)
-                            .and_then(|u| u.complex.mCitizenBuildQueue.iter().position(|&t| t == target))
-                            .map_or(-1, |i| i as i64)
-                    });
-                }
                 // the fanaticism effect's period and colour parameters 1..6 (was EECuFanaticismParam)
                 EE_UNITS_CU_FANATICISM_PERIOD | EE_UNITS_CU_FANATICISM_PARAM => {
                     let e = crate::world::effects::effects()

@@ -397,9 +397,14 @@ pub(crate) fn fwd_view(
             (Kind::Transports, EE_UNITS_UCX_SET_BUILT) => done(ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, u, 0, 1, 1)),
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
             (_, EE_UNITS_UC_REGISTER_CLASS) => done(uc_rest_call(EE_UNITS_UC_DO_R_REGISTER_CLASS, (0, 0), (a, 0, 0))),
-            (_, EE_UNITS_UC_ATC_CARGO) => {
-                let control = player_atc(x.u()?.player()?.handle(), b)?;
-                crate::units::atc::with_atc(control, |atc| atc.cargo(c as i32) as i64)?
+            (_, EE_UNITS_UC_ATC_CARGO | EE_UNITS_UCA_ATC_SLOT_COUNT | EE_UNITS_UCA_ATC_SLOT_AIRPORT) => {
+                let id =
+                    if op == EE_UNITS_UC_ATC_CARGO { player_atc(x.u()?.player()?.handle(), b)? } else { control()? };
+                crate::units::atc::with_atc(id, |atc| match op {
+                    EE_UNITS_UC_ATC_CARGO => i64::from(atc.cargo(c as i32)),
+                    EE_UNITS_UCA_ATC_SLOT_COUNT => i64::from(atc.slot_count()),
+                    _ => atc.slot_airport(b as u32) as usize as i64,
+                })?
             }
             (_, EE_UNITS_UC_ATC_FREE_WEIGHT) => {
                 crate::units::atc::host_free_cargo_weight(player_atc(x.u()?.player()?.handle(), b)?, u) as i64
@@ -442,10 +447,6 @@ pub(crate) fn fwd_view(
             }
             (_, EE_UNITS_UCA_FIND_NEAREST_AIRPORT) => {
                 crate::units::atc::host_find_nearest_airport(control()?, u) as usize as i64
-            }
-            (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => crate::units::atc::with_atc(control()?, |atc| atc.slot_count() as i64)?,
-            (_, EE_UNITS_UCA_ATC_SLOT_AIRPORT) => {
-                crate::units::atc::with_atc(control()?, |atc| atc.slot_airport(b as u32) as usize as i64)?
             }
             (_, EE_UNITS_UCA_ATC_QUEUE_LANDING) => {
                 let home = p(x.u()?.home_base_handle());
