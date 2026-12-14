@@ -358,7 +358,8 @@ fn compose_passes_the_length_fallback_by_value_and_splits_the_name() {
 fn the_tables_hold_the_effects_and_the_events_with_their_lists() {
     let mut t = EvTable::default();
     let mut reads = vec![7 as u32, 2];
-    let mut read = |file: i64, value: &mut u32| {
+    let mut read = |file: i64, input: EventInput<'_>| {
+        let EventInput::Number(value) = input else { panic!("expected a scalar") };
         assert_eq!(file, 0x99);
         *value = reads.remove(0);
         0
@@ -382,6 +383,34 @@ fn the_tables_hold_the_effects_and_the_events_with_their_lists() {
     assert_eq!(t.op(EE_SCENARIO_EV_EVENTS_CLEAR, &[0; 4], &mut read), Some(0));
     assert_eq!(t.op(EE_SCENARIO_EV_EVENT_COUNT, &[0; 4], &mut read), Some(0));
     assert_eq!(t.op(EE_SCENARIO_EV_SOUND, &[0; 4], &mut read), None);
+}
+
+#[test]
+fn event_block_reads_keep_the_file_status_and_little_endian_record_order() {
+    let mut table = EvTable::default();
+    let mut skip = |_: i64, _: EventInput<'_>| unreachable!();
+    let event = table.op(EE_SCENARIO_EV_EVENT_NEW, &[0; 4], &mut skip).unwrap();
+    table.event_handle_mut(event).unwrap().mNumEffects = 2;
+    table.op(EE_SCENARIO_EV_EVENT_ALLOC, &[event, 2, 0, 0], &mut skip);
+    table.op(EE_SCENARIO_EV_EFFECTS_ASSIGN, &[2, 0, 0, 0], &mut skip);
+    assert_eq!(table.op(EE_SCENARIO_EV_READ_EFFECTS, &[7, 0, 0, 0], &mut skip), Some(0));
+    let mut read = |file, input: EventInput<'_>| {
+        let EventInput::Bytes(bytes) = input else { panic!("expected a record block") };
+        match file {
+            7 => bytes.copy_from_slice(&[1, 0, 0, 0, 255, 255, 255, 255]),
+            8 => {
+                assert_eq!(bytes.len(), 176);
+                bytes[88 + 8..88 + 12].copy_from_slice(&1.25_f32.to_le_bytes());
+            }
+            _ => unreachable!(),
+        }
+        file
+    };
+    assert_eq!(table.op(EE_SCENARIO_EV_READ_EFFECTS, &[7, event, 0, 0], &mut read), Some(7));
+    assert_eq!(table.event_handle(event).unwrap().effects, [1, -1]);
+    assert_eq!(table.op(EE_SCENARIO_EV_EFFECTS_READ, &[8, 0, 0, 0], &mut read), Some(8));
+    assert_eq!(table.effect_by_index(0).unwrap().mValue, 0.);
+    assert_eq!(table.effect_by_index(1).unwrap().mValue, 1.25);
 }
 
 #[test]

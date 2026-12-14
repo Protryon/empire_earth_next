@@ -739,19 +739,13 @@ pub mod game {
                 _ => (unit_by_id(m.mUnitID as i64) != 0) as i64,
             };
         }
-        if let Some(v) = crate::scenario::world_views::round(op, a) {
-            return v;
-        }
-        crate::scenario::host_native::round(mid, op, a, b)
+        crate::scenario::world_views::round(mid, op, [a, b])
             .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_round_op)(op, a, b, time, None))
     }
 
-    /// A host write: the player record's members written in place (world_views.rs), the rest the host's.
+    /// Host writes left after the player record updates in `Host::write`.
     fn write(ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>, op: u32, player: i32, args: [i64; 3]) {
         let [b, c, d] = args;
-        if crate::scenario::world_views::write(op, player as i64, b, c) {
-            return;
-        }
         let hctx = ctx.host_mut();
         if crate::scenario::host_native::write(hctx, op, player, b, c, d) {
             return;
@@ -816,23 +810,15 @@ pub mod game {
         })
     }
 
-    /// A host read: the tech tree's are Rust's (tech_native.rs), the world's population limit its record's, the
-    /// rest the C++'s.
+    /// Reads still needed after the world and player queries in `Host::read4`.
     fn read(ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>, op: u32, args: [i32; 4]) -> i64 {
         let [a, b, c, d] = args;
-        if let Some(v) = crate::scenario::tech_native::read(op, a).or_else(|| object_read(ctx, op, a, b)) {
+        if let Some(v) = object_read(ctx, op, a, b) {
             return v;
         }
         if op == crate::scenario::host::EE_SCENARIO_READ_CAPTURE_SEED {
             // the capture's seed (-1 outside a capture)
             return if active() { seed() as i64 } else { -1 };
-        }
-        if op == crate::scenario::host::EE_SCENARIO_READ_WORLD_POPULATION_LIMIT {
-            if let Some(limit) = crate::scenario::world_views::with_read(|t| {
-                crate::world::view::WorldView::global(t).map(|w| w.player_population_limit())
-            }) {
-                return limit;
-            }
         }
         let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         let hctx = ctx.host_mut();

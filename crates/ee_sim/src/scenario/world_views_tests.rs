@@ -199,9 +199,17 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         (Some(1), Some(0))
     );
     assert_eq!(round(EE_SCENARIO_ROUND_GAME_SPEED, 0), Some(bits(1.5)));
-    let mut unit = |id: i64| if id == SOLDIER { soldier as u64 } else { 0 };
+    // A unit resolver may itself enter the simulation. Resolve before borrowing to inspect the unit.
+    let mut unit = |id: i64| read_world(|w| if id == SOLDIER { w.units().handle_of(f.soldier_id).unwrap() } else { 0 });
     let none = |_: i32| None;
     let mut rd = |op, a, b| read_from(world, (op, a, b), &mut unit, &none);
+    assert_eq!(rd(EE_SCENARIO_READ_NUM_PLAYERS, 0, 0), Some(2));
+    assert_eq!(rd(EE_SCENARIO_READ_PLAYER_EXISTS, -1, 0), Some(0));
+    assert_eq!(rd(EE_SCENARIO_READ_PLAYER_HUMAN, -1, 0), Some(0));
+    assert_eq!(rd(EE_SCENARIO_READ_PLAYER_ID, 1, 0), Some(1));
+    assert_eq!(rd(EE_SCENARIO_READ_RESOURCE, 1, 3), Some(500));
+    assert_eq!(rd(EE_SCENARIO_READ_RESOURCE, 1, -1), None);
+    assert_eq!(rd(EE_SCENARIO_READ_RESOURCE, 1, 7), None);
     assert_eq!(rd(EE_SCENARIO_READ_MAP_SIZE, 0, 0), Some(7 | (8 << 32)));
     assert_eq!(rd(EE_SCENARIO_READ_UNIT_TILE_OF, SOLDIER as i32, 0), Some(1 | (1 << 32)));
     assert_eq!(rd(EE_SCENARIO_READ_UNIT_CLASS_TYPE, SOLDIER as i32, 0), Some(0x2e7));

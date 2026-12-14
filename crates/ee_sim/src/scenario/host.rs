@@ -226,7 +226,7 @@ impl Host for EeScenarioHost<'_> {
         let mut cpp = |op: u32| self.call_read(op, 0, 0, 0, 0);
         // the members the world views hold (unit_views.rs); the host answers the rest
         #[cfg(not(test))]
-        if let Some(value) = crate::scenario::unit_views::read(&mut cpp, op, a, b) {
+        if let Some(value) = crate::scenario::unit_views::read(&mut cpp, op, a) {
             return value;
         }
         let _ = &mut cpp;
