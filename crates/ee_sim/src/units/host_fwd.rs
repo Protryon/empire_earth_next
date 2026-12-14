@@ -144,10 +144,6 @@ pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-fn pm<T>(h: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
 /// The game's free camera switch.
 pub(crate) fn free_camera() -> i64 {
     i64::from(crate::world::game_hooks::shared().camera.free())
@@ -319,7 +315,7 @@ pub(crate) fn tech_node_ptr(player: u64, id: i64) -> u64 {
 }
 
 /// Charge the player for the class technology (shared by the UB and world statements).
-fn pay_class(player: u64, class: u64) {
+pub(super) fn pay_class(player: u64, class: u64) {
     let tech_id = i64::from(crate::units::uu_body::ClassSummary::lookup(class).technology);
     let node = tech_node_ptr(player, tech_id);
     crate::units::player_kind::ee_units_player_pay(p(player), p(node), 0x20, 1.);
@@ -663,106 +659,6 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
                 [c as i32 as u32, (c >> 32) as i32 as u32],
                 true,
             ))
-        }
-        _ => return None,
-    })
-}
-
-/// Unit-body operations that use shared simulation services:
-/// the unit utilities' statements whose callee is Rust (units round 21), each the original statement.
-pub(in crate::units) fn ub(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
-    use crate::units::uu_body::*;
-    let player_of = |u: u64| crate::units::rec::unit_player_handle(u);
-    let complex_of = |u: u64| crate::units::rec::complex_handle(u);
-    let group = |player: u64, i: i64| {
-        crate::units::rec::with_player_ref(player, |pl| pl.objects.mGroups[i as usize].cast::<c_void>() as *mut _)
-            .unwrap_or(null_mut())
-    };
-    Some(match op {
-        EE_UNITS_UB_DESELECT => {
-            crate::units::group_host::selection_call(player_of(a), 7, (complex_of(a), 0), &[], (false, false));
-            0
-        }
-        EE_UNITS_UB_ENERGY_WALL => {
-            let id = if c != 0 {
-                crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceGateEnergyWall
-            } else {
-                crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceWallEnergyWall
-            } as u32;
-            let mut handle = 0u32;
-            create_unit_effect(a, graphic_effect(id), Some(&mut handle), false);
-            if handle != 0 {
-                crate::units::uc_body::apply_unit_edit(a, UnitEdit::FireEffect(handle));
-            }
-            0
-        }
-        EE_UNITS_UB_PAY_CLASS => {
-            pay_class(a, b);
-            0
-        }
-        EE_UNITS_UB_ADD_PENDING_UNITS => {
-            crate::units::player_units::add_pending_units(a, false, true);
-            0
-        }
-        EE_UNITS_UB_KILL => {
-            crate::units::unit_calls::game::kill(a, c & 1 != 0, c & 2 != 0, c & 4 != 0);
-            0
-        }
-        // the players' statistics (mSavedGroups' Reset and Lower, amount 1)
-        EE_UNITS_UB_STATS_RESET => {
-            crate::units::player_stats::player_record(a, 1, c as i32 as i64, 1);
-            0
-        }
-        EE_UNITS_UB_UNIT_STATS_RESET => {
-            crate::units::player_stats::player_record(player_of(a), 1, c as i32 as i64, 1);
-            0
-        }
-        EE_UNITS_UB_UNIT_STATS_LOWER => {
-            crate::units::player_stats::player_record(player_of(a), 2, c as i32 as i64, 1);
-            0
-        }
-        EE_UNITS_UB_ADD_DEAD_STATISTIC => crate::units::player_rest::game::ee_units_dead_unit_statistic(a) as i64,
-        // the hot-key groups (group_host.rs; an EEGroup is its record)
-        EE_UNITS_UB_GROUP_AT => group(a, c) as usize as i64,
-        EE_UNITS_UB_GROUP_NUM_UNITS => crate::units::group_host::ee_units_group_len(pm(a)) as i64,
-        EE_UNITS_UB_GROUP_UNIT => crate::units::group_host::ee_units_group_unit(pm(a), c as u32 as i32) as usize as i64,
-        EE_UNITS_UB_GROUP_ADD => {
-            crate::units::group_obj::add(&mut crate::units::group_host::GameGroups, pm(a), b);
-            0
-        }
-        EE_UNITS_UB_GROUP_CONTAINS => {
-            i64::from(crate::units::group_host::ee_units_group_contains(group(player_of(a), c), p(complex_of(a))))
-        }
-        EE_UNITS_UB_GROUP_REMOVE => {
-            crate::units::group_obj::remove_unit(
-                &mut crate::units::group_host::GameGroups,
-                group(player_of(a), c),
-                complex_of(a),
-            );
-            0
-        }
-        EE_UNITS_UB_DROP_UNSUITED_GOALS => {
-            crate::units::goals::ee_units_unit_drop_unsuited_goals(a, 0);
-            0
-        }
-        EE_UNITS_UB_QUEUE_SWAP => {
-            crate::app::active::queue_swap(a, b);
-            0
-        }
-        EE_UNITS_UB_BUILD_QUEUE_SIZE => with_unit(a, |u| u.complex.mBuildQueue.len() as u32 as i64).unwrap_or(0),
-        EE_UNITS_UB_FLUSH_PLACEMENTS => {
-            crate::units::placement::flush();
-            0
-        }
-        EE_UNITS_UB_SET_CLASS_MEDIA | EE_UNITS_UB_UNLOAD_CLASS_MEDIA => {
-            let ut = crate::units::uu_body::ClassSummary::lookup(b).kind as i32;
-            let action = if op == EE_UNITS_UB_SET_CLASS_MEDIA {
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD
-            } else {
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD
-            };
-            player_class_media(a, ut, action);
-            0
         }
         _ => return None,
     })

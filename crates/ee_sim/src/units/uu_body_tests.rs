@@ -1,7 +1,13 @@
 use super::*;
 use std::collections::BTreeMap;
 
-/// A recording host: each statement asked (op, a, b, c, d, e), its answer from `answers` keyed by (op, a) (0 else).
+#[derive(Debug, PartialEq)]
+enum Event {
+    Media(u64, i32, MediaRequest),
+    Create,
+    Remove(u64, Removal),
+    Place(u64),
+}
 #[derive(Default)]
 struct Mock {
     actions: Vec<(u64, i64)>,
@@ -53,10 +59,16 @@ struct Mock {
     replanted: Vec<(u64, usize)>,
     applied: Vec<(u64, [[f32; 4]; 4], bool)>,
     closest: Vec<[f32; 3]>,
-    log: Vec<(i32, u64, u64, i64, i64, i64)>,
-    answers: BTreeMap<(i32, u64), i64>,
-    /// answers keyed by (op, c)
-    by_c: BTreeMap<(i32, i64), i64>,
+    log: Vec<Event>,
+    vitals: BTreeMap<u64, Health>,
+    hits: Vec<(u64, i32)>,
+    spawned: BTreeMap<u64, u64>,
+    created: Vec<Creation>,
+    groups: BTreeMap<usize, Vec<u64>>,
+    visited: Vec<usize>,
+    stats: Vec<(u64, i32)>,
+    unseen: Vec<u64>,
+    paid: Vec<(u64, u64)>,
     cast: Option<Cast>,
     visibility: u32,
     producers: Vec<u32>,
@@ -91,22 +103,13 @@ impl Mock {
         self.class_ids.insert(kind, handle);
         self
     }
-    fn answer(mut self, op: i32, a: u64, value: i64) -> Self {
-        self.answers.insert((op, a), value);
+    fn with_health(mut self, unit: u64, edit: impl FnOnce(&mut Health)) -> Self {
+        edit(self.vitals.entry(unit).or_default());
         self
     }
-    fn answer_c(mut self, op: i32, c: i64, value: i64) -> Self {
-        self.by_c.insert((op, c), value);
+    fn spawn(mut self, class: u64, unit: u64) -> Self {
+        self.spawned.insert(class, unit);
         self
-    }
-    fn ops(&self) -> Vec<i32> {
-        self.log.iter().map(|e| e.0).collect()
-    }
-    fn count(&self, op: i32) -> usize {
-        self.log.iter().filter(|e| e.0 == op).count()
-    }
-    fn find(&self, op: i32) -> Vec<(i32, u64, u64, i64, i64, i64)> {
-        self.log.iter().filter(|e| e.0 == op).cloned().collect()
     }
 }
 
@@ -277,7 +280,7 @@ impl UbHost for Mock {
         raise_max_hp(self.hp_upgrade.0, &mut self.hp_upgrade.1, factor)
     }
     fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {
-        let hp = *self.answers.get(&(EE_UNITS_UB_HIT_POINTS, unit))? as i32;
+        let hp = self.health(unit).current;
         (self.unit_class(unit).kind as u32 == unit_type && hp > 0).then_some(hp)
     }
 
@@ -334,12 +337,57 @@ impl UbHost for Mock {
     fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
         self.applied.push((unit, *matrix, update_tiles));
     }
-    fn ub(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64 {
-        self.log.push((op, a, b, c, d, e));
-        if let Some(v) = self.by_c.get(&(op, c)) {
-            return *v;
+    fn health(&self, unit: u64) -> Health {
+        self.vitals.get(&unit).copied().unwrap_or_default()
+    }
+    fn set_hit_points(&mut self, unit: u64, value: i32) {
+        self.hits.push((unit, value));
+        self.vitals.entry(unit).or_default().current = value;
+    }
+    fn deselect(&mut self, _unit: u64) {}
+    fn update_group(&mut self, slot: usize, (_player, unit): (u64, u64), replacement: Option<u64>) {
+        self.visited.push(slot);
+        if let Some(group) = self.groups.get_mut(&slot) {
+            if group.contains(&unit) {
+                if let Some(new) = replacement {
+                    group.push(new)
+                } else {
+                    group.retain(|&u| u != unit)
+                }
+            }
         }
-        *self.answers.get(&(op, a)).unwrap_or(&0)
+    }
+    fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest) {
+        self.log.push(Event::Media(player, unit_type, request))
+    }
+    fn create(&mut self, request: Creation) -> u64 {
+        self.log.push(Event::Create);
+        self.created.push(request);
+        self.spawned.get(&request.class).copied().unwrap_or_default()
+    }
+    fn swap_queues(&mut self, _old: u64, _new: u64) {}
+    fn clear_build_queue(&mut self, _unit: u64) {}
+    fn reset_production(&mut self, _unit: u64) {}
+    fn remove(&mut self, unit: u64, reason: Removal) {
+        self.log.push(Event::Remove(unit, reason))
+    }
+    fn drop_unsuited_goals(&mut self, _unit: u64) {}
+    fn reset_stats(&mut self, player: u64, series: i32) {
+        self.stats.push((player, series))
+    }
+    fn lower_death_stat(&mut self, _unit: u64) -> Option<i32> {
+        None
+    }
+    fn energy_wall(&mut self, _unit: u64, _gate: bool) {}
+    fn add_unseen(&mut self, unit: u64) {
+        self.unseen.push(unit)
+    }
+    fn pay(&mut self, player: u64, class: u64) {
+        self.paid.push((player, class))
+    }
+    fn mark_paid(&mut self, _unit: u64) {}
+    fn place_pending(&mut self, player: u64) {
+        self.log.push(Event::Place(player))
     }
 }
 
@@ -355,22 +403,28 @@ fn a_flaming_archer_converts_to_the_plain_class_without_the_power() {
         .with_unit_class(UNIT, CLASS)
         .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING, ..Default::default() })
         .with_class_at(UNIT_TYPE_ARCH05_COMPOSITE_BOW, 31)
-        .answer(EE_UNITS_UB_CREATE_UNIT, 31, NEW_UNIT as i64)
-        .answer(EE_UNITS_UB_HIT_FRACTION, UNIT, bits(0.5));
+        .spawn(31, NEW_UNIT)
+        .with_health(UNIT, |v| {
+            v.current = 1;
+            v.maximum = 2;
+        });
     let new = convert_unit(&mut h, UNIT, 2, false);
     // the copy is made of the plain class; no complex unit (the mock's): nothing else of the new unit is asked
     assert_eq!(new, 0);
-    assert_eq!(h.find(EE_UNITS_UB_CREATE_UNIT)[0].1, 31);
-    assert_eq!(h.count(EE_UNITS_UB_GROUP_CONTAINS), 20);
-    // Kill(false, false, true) after the copy, no statistics without a conversion
-    let kill = h.find(EE_UNITS_UB_KILL);
-    assert_eq!(kill, vec![(EE_UNITS_UB_KILL, UNIT, 0, 4, 0, 0)]);
-    assert_eq!(h.count(EE_UNITS_UB_STATS_RESET), 0);
-    let ops = h.ops();
-    let media = ops.iter().position(|&o| o == EE_UNITS_UB_SET_CLASS_MEDIA).unwrap();
-    let create = ops.iter().position(|&o| o == EE_UNITS_UB_CREATE_UNIT).unwrap();
-    let unload = ops.iter().position(|&o| o == EE_UNITS_UB_UNLOAD_CLASS_MEDIA).unwrap();
-    assert!(media < create && create < unload);
+    assert_eq!(h.created[0].class, 31);
+    assert_eq!(h.visited, (0..20).collect::<Vec<_>>());
+    assert!(h.stats.is_empty());
+    // Conversion passed a unit handle to the media class lookup, selecting
+    // index zero despite the unit's nonzero class. Check both ordering and slot.
+    assert_eq!(
+        h.log,
+        [
+            Event::Media(PLAYER, 0, MediaRequest::Load(0x7f)),
+            Event::Create,
+            Event::Media(PLAYER, 0, MediaRequest::Unload),
+            Event::Remove(UNIT, Removal::Converted)
+        ]
+    );
 }
 
 #[test]
@@ -379,7 +433,7 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
         .player(1, PLAYER)
         .with_unit_class(UNIT, CLASS)
         .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_TOWN_CENTER, ..Default::default() })
-        .answer(EE_UNITS_UB_IS_BUILT, UNIT, 1)
+        .with_health(UNIT, |v| v.built = true)
         .local(PLAYER)
         .with_class_at(UNIT_TYPE_SETTLEMENT, 32);
     h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
@@ -391,10 +445,10 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
     assert_eq!(h.restored, [(PLAYER, 12, h.grants[0].2)]);
     assert!(h.shuffled.is_empty());
     assert_eq!(h.announcements, [(UNIT, b"gift".to_vec())]);
-    assert_eq!(h.find(EE_UNITS_UB_CREATE_UNIT)[0].1, 32);
+    assert_eq!(h.created[0].class, 32);
     // the conversion's statistics: the new owner's series 5, then the building series of the old owner
-    assert_eq!(h.find(EE_UNITS_UB_STATS_RESET)[0].3, 5);
-    assert_eq!(h.find(EE_UNITS_UB_UNIT_STATS_RESET)[0].3, 4);
+    assert_eq!(h.stats[0], (PLAYER, 5));
+    assert_eq!(h.stats[1].1, 4);
 }
 
 #[test]
@@ -403,7 +457,7 @@ fn without_a_power_to_grant_a_shuffled_upgrade_is_given() {
         .player(1, PLAYER)
         .with_unit_class(UNIT, CLASS)
         .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_SETTLEMENT, ..Default::default() })
-        .answer(EE_UNITS_UB_IS_BUILT, UNIT, 1);
+        .with_health(UNIT, |v| v.built = true);
     h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
     h.source.upgrades = vec![56, 55, 54];
     h.recipient.upgrades = vec![54];
@@ -417,22 +471,23 @@ fn without_a_power_to_grant_a_shuffled_upgrade_is_given() {
 #[test]
 fn a_replaced_unit_keeps_its_hit_point_share_and_groups() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UB_CREATE_UNIT, CLASS, NEW_UNIT as i64)
+        .spawn(CLASS, NEW_UNIT)
         .place(NEW_UNIT, |p| p.complex = NEW_UNIT)
         .place(UNIT, |p| p.complex = UNIT)
-        .answer(EE_UNITS_UB_HIT_FRACTION, UNIT, bits(0.25))
-        .answer(EE_UNITS_UB_MAX_HIT_POINTS, NEW_UNIT, 10)
+        .with_health(UNIT, |v| {
+            v.current = 1;
+            v.maximum = 4;
+        })
+        .with_health(NEW_UNIT, |v| v.maximum = 10)
         .place(UNIT, |p| p.player = PLAYER)
-        .place(NEW_UNIT, |p| p.player = PLAYER)
-        .answer_c(EE_UNITS_UB_GROUP_AT, 3, 90)
-        .answer(EE_UNITS_UB_GROUP_NUM_UNITS, 90, 2)
-        .answer_c(EE_UNITS_UB_GROUP_UNIT, 1, UNIT as i64);
+        .place(NEW_UNIT, |p| p.player = PLAYER);
+    h.groups.insert(3, vec![9, UNIT]);
     let new = replace_unit(&mut h, UNIT, 1, CLASS);
     assert_eq!(new, NEW_UNIT);
     // lrintf(10 * 0.25) = 2 (round half to even)
-    assert_eq!(h.find(EE_UNITS_UB_SET_HIT_POINTS)[0], (EE_UNITS_UB_SET_HIT_POINTS, NEW_UNIT, 0, 2, 0, 0));
-    assert_eq!(h.find(EE_UNITS_UB_GROUP_ADD), vec![(EE_UNITS_UB_GROUP_ADD, 90, NEW_UNIT, 0, 0, 0)]);
-    assert_eq!(h.find(EE_UNITS_UB_KILL)[0].3, 2);
+    assert_eq!(h.hits, [(NEW_UNIT, 2)]);
+    assert_eq!(h.groups[&3], [9, UNIT, NEW_UNIT]);
+    assert_eq!(h.log.last(), Some(&Event::Remove(UNIT, Removal::Replaced)));
     assert_eq!(h.copied, [(NEW_UNIT, UNIT)]);
     assert_eq!(h.children, [(UNIT, NEW_UNIT)]);
 }
@@ -440,7 +495,7 @@ fn a_replaced_unit_keeps_its_hit_point_share_and_groups() {
 #[test]
 fn a_detached_gate_child_does_not_replace_its_siblings() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UB_CREATE_UNIT, CLASS, NEW_UNIT as i64)
+        .spawn(CLASS, NEW_UNIT)
         .place(NEW_UNIT, |p| p.complex = NEW_UNIT)
         .place(UNIT, |p| p.complex = UNIT);
     assert_eq!(replace(&mut h, Replacement { unit: UNIT, player: 1, class: CLASS }, false), NEW_UNIT);
@@ -451,19 +506,19 @@ fn a_detached_gate_child_does_not_replace_its_siblings() {
 fn an_airport_site_sets_every_part_to_one_hit_point() {
     let mut h = Mock { visibility: 1, ..Default::default() }
         .with_class_at(UNIT_TYPE_AIRPORT, CLASS)
-        .answer(EE_UNITS_UB_CREATE_UNIT, CLASS, UNIT as i64)
+        .spawn(CLASS, UNIT)
         .place(UNIT, |p| p.next = 11)
         .place(11, |p| p.next = 12)
         .with_unit_class(UNIT, CLASS)
         .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_GRANARY, ..Default::default() });
     make_building(&mut h, PLAYER, UNIT_TYPE_AIRPORT, 3, 4);
-    let hp: Vec<u64> = h.find(EE_UNITS_UB_SET_HIT_POINTS).iter().map(|e| e.1).collect();
-    assert_eq!(hp, vec![UNIT, 11, 12]);
-    assert_eq!(h.count(EE_UNITS_UB_ADD_FOR_UNSEEN), 1);
-    assert_eq!(h.count(EE_UNITS_UB_PAY_CLASS), 1);
+    assert_eq!(h.hits, [(UNIT, 1), (11, 1), (12, 1)]);
+    assert_eq!(h.unseen, [UNIT]);
+    assert_eq!(h.paid, [(PLAYER, CLASS)]);
+    assert_eq!(h.log.last(), Some(&Event::Place(PLAYER)));
     assert_eq!(h.replanted, [(UNIT, h.log.len())]);
-    let create = h.find(EE_UNITS_UB_CREATE_UNIT)[0];
-    assert_eq!((create.2, create.3, create.4), (1, 3, 4));
+    assert!(h.created[0].foundation);
+    assert_eq!(h.created[0].tile, [3, 4]);
 }
 
 #[test]
@@ -567,13 +622,12 @@ fn the_hit_point_upgrade_scales_the_players_complex_units_of_the_type() {
         ..Default::default()
     }
     .with_unit_class(7, CLASS)
-    .answer(EE_UNITS_UB_HIT_POINTS, 7, 4)
+    .with_health(7, |v| v.current = 4)
     .with_unit_class(1, CLASS)
     .with_class(ClassSummary { handle: CLASS, kind: 3, ..Default::default() })
-    .answer(EE_UNITS_UB_HIT_POINTS, 1, 8);
+    .with_health(1, |v| v.current = 8);
     upgrade_hit_points(&mut h, 60, 3, 0.5, PLAYER);
-    let set = h.find(EE_UNITS_UB_SET_HIT_POINTS);
-    assert_eq!(set.iter().map(|e| (e.1, e.3)).collect::<Vec<_>>(), [(1, 10), (7, 5)]);
+    assert_eq!(h.hits, [(1, 10), (7, 5)]);
     assert!(h.marked.is_empty());
 }
 
@@ -582,12 +636,12 @@ fn the_functor_scales_a_living_unit_of_its_type() {
     let mut h = Mock::default()
         .with_unit_class(UNIT, CLASS)
         .with_class(ClassSummary { handle: CLASS, kind: 3, ..Default::default() })
-        .answer(EE_UNITS_UB_HIT_POINTS, UNIT, 3);
+        .with_health(UNIT, |v| v.current = 3);
     hit_point_apply(&mut h, 4, 1.5, UNIT);
-    assert_eq!(h.count(EE_UNITS_UB_SET_HIT_POINTS), 0, "another type");
+    assert!(h.hits.is_empty(), "another type");
     hit_point_apply(&mut h, 3, 1.5, UNIT);
     // lrintf(4.5) = 4
-    assert_eq!(h.find(EE_UNITS_UB_SET_HIT_POINTS)[0].3, 4);
+    assert_eq!(h.hits, [(UNIT, 4)]);
 }
 
 #[test]
@@ -771,7 +825,7 @@ fn replacement_uses_old_damage_threshold_and_new_effect_only_when_built() {
             ..Default::default()
         });
     damage_effect(&mut h, UNIT, NEW_UNIT, UNIT, 0.1);
-    h = h.answer(EE_UNITS_UB_IS_BUILT, UNIT, 1);
+    h = h.with_health(UNIT, |v| v.built = true);
     damage_effect(&mut h, UNIT, NEW_UNIT, UNIT, 0.5);
     assert!(h.effects.is_empty());
     damage_effect(&mut h, UNIT, NEW_UNIT, UNIT, 0.49);

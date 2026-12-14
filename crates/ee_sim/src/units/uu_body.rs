@@ -1,92 +1,11 @@
-//! The unit utilities' bodies over their C++ statements (the units' lane, round 7; were
-//! EEFOFindNewTargetNearOldTarget.cpp): `EEConvertUnit` (with the adaptation power's grant and its upgrade text,
-//! `EEFn24E68F`), `EEReplaceUnit`, `EEMakeUnitCopy`, `EEMakeBuilding`, `EEReplaceQueuedTechnology`, `EEWorkFarm`,
-//! `EERetargetAttack`, `EEFindNewTargetNearOld`, `EEGetHelicopterPriestDestination`, `EEUpdateUnitTile`,
-//! `EEGetWaitingGatherer`, `EEUpgradeHitPoints` and its functor's `Apply`, `EEForEachUnitOf`,
-//! `EEForEachPlayersUnit`, `EEMovePassengers`, `EETakeOverLoad`, `EEGetPlayerClassGraphic`, `EEFindTargetNear`,
-//! `EEFindNearbyTarget`, `EECanBallisticHit`, `EECanPriestConvert`, the space walls' energy walls,
-//! `EEHasCivilizationUpgrade`. The simulation answers [`UbHost::ub`] in the original order. The
-//! choices, loops and arithmetic are here. `a`, `b` objects (a unit as its `EEUnit*`), `c`, `d`, `e` values.
+//! Unit conversion, replacement, movement, combat searches and production.
+//! Queries return owned values so changes to units and scripted callbacks
+//! can run without retaining an arena borrow.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
+use crate::units::upgrade_media::Request as MediaRequest;
 use crate::units::uu_note::Note;
 use crate::world::unit_class_fields::GraphicEffectHandle;
 
-// ---- the statements (`op`; the answer)
-/// unit `a`'s `GetComplexUnit()->mIsBuilt`
-pub const EE_UNITS_UB_IS_BUILT: i32 = 5;
-/// the bits of `(float)unit a's GetHitPoints() / (float)its mStats->mMaxHitPoints`
-pub const EE_UNITS_UB_HIT_FRACTION: i32 = 28;
-/// unit `a`'s `GetPlayer()->DeselectUnit(GetComplexUnit())`
-pub const EE_UNITS_UB_DESELECT: i32 = 29;
-/// unit `a`'s `GetPlayer()->mGroups[c]->Contains(GetComplexUnit())`
-pub const EE_UNITS_UB_GROUP_CONTAINS: i32 = 30;
-/// unit `a`'s `GetPlayer()->mGroups[c]->RemoveUnit(GetComplexUnit())`
-pub const EE_UNITS_UB_GROUP_REMOVE: i32 = 31;
-/// player `a`'s `SetUnitClassMedia(unit b's GetUnitClass()->mUnitType, 0x7f)`
-pub const EE_UNITS_UB_SET_CLASS_MEDIA: i32 = 32;
-/// player `a`'s `UnloadUnitClassMedia(unit b's GetUnitClass()->mUnitType)`
-pub const EE_UNITS_UB_UNLOAD_CLASS_MEDIA: i32 = 33;
-/// complex unit `a`'s `GetBuildQueueSize()`
-pub const EE_UNITS_UB_BUILD_QUEUE_SIZE: i32 = 40;
-/// complex unit `a`'s `mBuildQueue.clear()`
-pub const EE_UNITS_UB_BUILD_QUEUE_CLEAR: i32 = 41;
-/// `gPhysics->QueueUnitSwap(complex a, complex b)`
-pub const EE_UNITS_UB_QUEUE_SWAP: i32 = 45;
-/// complex unit `a`'s `ClearAllGoalQueues()`
-pub const EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES: i32 = 48;
-/// complex unit `a`'s `ClearBuildTargets()`
-pub const EE_UNITS_UB_CLEAR_BUILD_TARGETS: i32 = 49;
-/// complex unit `a`'s `PlayEffect(c)`
-pub const EE_UNITS_UB_PLAY_EFFECT: i32 = 50;
-/// complex unit `a`'s `mProductionTime`
-pub const EE_UNITS_UB_PRODUCTION_TIME: i32 = 51;
-/// complex unit `a`'s `mProductionTime = 0`
-pub const EE_UNITS_UB_CLEAR_PRODUCTION_TIME: i32 = 52;
-/// complex unit `a`'s `Kill(c & 1, c & 2, c & 4)`
-pub const EE_UNITS_UB_KILL: i32 = 54;
-/// player `a`'s `mSavedGroups.Reset(c, 1)`
-pub const EE_UNITS_UB_STATS_RESET: i32 = 55;
-/// `EEAddDeadUnitStatistic(complex a)`
-pub const EE_UNITS_UB_ADD_DEAD_STATISTIC: i32 = 56;
-/// unit `a`'s `GetPlayer()->mSavedGroups.Lower(c, 1)`
-pub const EE_UNITS_UB_UNIT_STATS_LOWER: i32 = 57;
-/// unit `a`'s `GetPlayer()->mSavedGroups.Reset(c, 1)`
-pub const EE_UNITS_UB_UNIT_STATS_RESET: i32 = 58;
-/// class `a`'s `CreateUnit(c, d, e, b != 0, NULL)`
-pub const EE_UNITS_UB_CREATE_UNIT: i32 = 65;
-/// unit `a`'s `SetHitPoints(c)`
-pub const EE_UNITS_UB_SET_HIT_POINTS: i32 = 69;
-/// unit `a`'s `mStats->mMaxHitPoints`
-pub const EE_UNITS_UB_MAX_HIT_POINTS: i32 = 70;
-/// player `a`'s `mGroups[c]`
-pub const EE_UNITS_UB_GROUP_AT: i32 = 72;
-/// group `a`'s `GetNumUnits()`
-pub const EE_UNITS_UB_GROUP_NUM_UNITS: i32 = 73;
-/// group `a`'s `GetUnit(c)`
-pub const EE_UNITS_UB_GROUP_UNIT: i32 = 74;
-/// group `a`'s `Add(complex b)`
-pub const EE_UNITS_UB_GROUP_ADD: i32 = 75;
-/// complex unit `a`'s `DropUnsuitedGoals(0)`
-pub const EE_UNITS_UB_DROP_UNSUITED_GOALS: i32 = 76;
-/// complex unit `a`'s `mFireEffect` = a new unit effect of the space wall's (c 0) or gate's (c 1) energy wall
-pub const EE_UNITS_UB_ENERGY_WALL: i32 = 79;
-/// unit `a`'s `mHitPoints`
-pub const EE_UNITS_UB_HIT_POINTS: i32 = 80;
-/// `gDoppelgangerManager.AddForUnseenUnit(complex a)`
-pub const EE_UNITS_UB_ADD_FOR_UNSEEN: i32 = 82;
-/// player `a`'s `Pay(its GetTechTree()->Get(class b's GetTechnology()), 0x20, 1.0f)`
-pub const EE_UNITS_UB_PAY_CLASS: i32 = 83;
-/// complex unit `a`'s `mIsPaidFor`
-pub const EE_UNITS_UB_IS_PAID_FOR: i32 = 84;
-/// complex unit `a`'s `mIsPaidFor = true`
-pub const EE_UNITS_UB_SET_PAID_FOR: i32 = 85;
-/// player `a`'s `AddPendingUnits(false, true)`
-pub const EE_UNITS_UB_ADD_PENDING_UNITS: i32 = 86;
-/// `gWorld.FlushQueuedPlacements()`
-pub const EE_UNITS_UB_FLUSH_PLACEMENTS: i32 = 87;
 // ---- the original's constants
 const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
 const UNIT_TYPE_TOWN_CENTER: i64 = 0x23;
@@ -140,6 +59,7 @@ const MOVEMENT_AIR: i64 = 1;
 const TECH_WALL_SPACE: i64 = 15013;
 const TECH_GATE_SPACE: i64 = 15014;
 /// `kTechNone` (PlayEffect's none)
+#[cfg(not(test))]
 const TECH_NONE: i64 = 100000;
 /// the anti-air ammunition (`mAmmoType` 0x3c): its searches walk the unit list
 const AMMO_ANTI_AIR: i64 = 0x3c;
@@ -357,7 +277,65 @@ impl Placement {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct Health {
+    current: i32,
+    maximum: i32,
+    built: bool,
+}
+impl Health {
+    pub(super) fn read(w: &crate::World, handle: u64) -> Self {
+        let Some(unit) = w.units().get_by_handle(handle) else { return Self::default() };
+        Self {
+            current: unit.unit.mHitPoints,
+            maximum: w
+                .upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
+                .map_or(0, |stats| stats.fields.mMaxHitPoints),
+            built: unit
+                .unit
+                .mComplexUnit
+                .and_then(|id| w.units().get(id))
+                .is_some_and(|complex| complex.complex.mIsBuilt),
+        }
+    }
+    pub(super) fn fraction(self) -> f32 {
+        self.current as f32 / self.maximum as f32
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Creation {
+    class: u64,
+    tile: [i32; 2],
+    player: i32,
+    foundation: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removal {
+    Converted,
+    Replaced,
+}
+
 pub trait UbHost {
+    fn health(&self, unit: u64) -> Health;
+    fn set_hit_points(&mut self, unit: u64, value: i32);
+    fn deselect(&mut self, unit: u64);
+    fn update_group(&mut self, slot: usize, owner_and_unit: (u64, u64), replacement: Option<u64>);
+    fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest);
+    fn create(&mut self, request: Creation) -> u64;
+    fn swap_queues(&mut self, old: u64, new: u64);
+    fn clear_build_queue(&mut self, unit: u64);
+    fn reset_production(&mut self, unit: u64);
+    fn remove(&mut self, unit: u64, reason: Removal);
+    fn drop_unsuited_goals(&mut self, unit: u64);
+    fn reset_stats(&mut self, player: u64, series: i32);
+    fn lower_death_stat(&mut self, unit: u64) -> Option<i32>;
+    fn energy_wall(&mut self, unit: u64, gate: bool);
+    fn add_unseen(&mut self, unit: u64);
+    fn pay(&mut self, player: u64, class: u64);
+    fn mark_paid(&mut self, unit: u64);
+    fn place_pending(&mut self, player: u64);
     fn start_action(&mut self, unit: u64, action: i64);
     fn action_changed(&mut self, class: u64, unit: u64);
     fn assign_farm(&mut self, worker: u64, farm: u64, gather: bool);
@@ -402,8 +380,6 @@ pub trait UbHost {
     fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2];
     fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool);
 
-    /// one statement (`EE_UNITS_UB_*`)
-    fn ub(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
     /// Read the next list link and its complex unit together. Only handles leave the read.
     fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)>;
     fn pending_complex(&mut self, player: u64, index: usize) -> Option<u64>;
@@ -411,29 +387,6 @@ pub trait UbHost {
     fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32>;
     fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32>;
     fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4];
-}
-
-fn s<H: UbHost + ?Sized>(h: &mut H, op: i32) -> i64 {
-    h.ub(op, 0, 0, 0, 0, 0)
-}
-fn sa<H: UbHost + ?Sized>(h: &mut H, op: i32, a: u64) -> i64 {
-    h.ub(op, a, 0, 0, 0, 0)
-}
-fn sab<H: UbHost + ?Sized>(h: &mut H, op: i32, a: u64, b: u64) -> i64 {
-    h.ub(op, a, b, 0, 0, 0)
-}
-fn sac<H: UbHost + ?Sized>(h: &mut H, op: i32, a: u64, c: i64) -> i64 {
-    h.ub(op, a, 0, c, 0, 0)
-}
-fn flt(bits: i64) -> f32 {
-    f32::from_bits(bits as u32)
-}
-#[cfg(test)]
-fn bits(value: f32) -> i64 {
-    i64::from(value.to_bits())
-}
-fn yes(v: i64) -> bool {
-    v != 0
 }
 
 /// `UMCeil`: the nearest integer, one higher when that is below `value`
@@ -473,7 +426,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
     let class_type = class.kind;
     if (class_type == UNIT_TYPE_SETTLEMENT || class_type == UNIT_TYPE_TOWN_CENTER)
         && purchases.has(CIV_POWER_ADAPTATION)
-        && yes(sa(h, EE_UNITS_UB_IS_BUILT, unit))
+        && h.health(unit).built
     {
         if adaptation(h, unit, player, &purchases) {
             purchases = h.purchases(player);
@@ -508,16 +461,18 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
     if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == UNIT_TYPE_EMISSARY {
         class = h.class_at(UNIT_TYPE_PRIEST);
     }
-    let fraction = flt(sa(h, EE_UNITS_UB_HIT_FRACTION, unit));
-    sa(h, EE_UNITS_UB_DESELECT, unit);
-    for i in 0..20 {
-        if yes(sac(h, EE_UNITS_UB_GROUP_CONTAINS, unit, i)) {
-            sac(h, EE_UNITS_UB_GROUP_REMOVE, unit, i);
-        }
+    let fraction = h.health(unit).fraction();
+    h.deselect(unit);
+    let source = h.placement(unit);
+    for slot in 0..crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS {
+        h.update_group(slot, (source.player, source.complex), None);
     }
-    sab(h, EE_UNITS_UB_SET_CLASS_MEDIA, player, unit);
+    // The original Rust media bridge interpreted this unit handle as a class
+    // key. Preserve its slot-zero fallback and the load/copy/unload ordering.
+    let media_type = h.class(unit).kind as i32;
+    h.class_media(player, media_type, MediaRequest::Load(0x7f));
     let new_unit = make_unit_copy(h, unit, player_index, class.handle);
-    sab(h, EE_UNITS_UB_UNLOAD_CLASS_MEDIA, player, unit);
+    h.class_media(player, media_type, MediaRequest::Unload);
     if h.unit_class(unit).handle != class.handle && class.kind == UNIT_TYPE_SETTLEMENT {
         let c = h.placement(new_unit).complex;
         h.clear_garrison(c);
@@ -525,13 +480,11 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
     let new = h.placement(new_unit).complex;
     if new != 0 {
         let new_class = h.unit_class(new);
-        if new_class.land_building() && yes(sa(h, EE_UNITS_UB_IS_BUILT, new)) {
+        if new_class.land_building() && h.health(new).built {
             if !new_class.wall || new_class.tower {
                 h.start_action(new, ACTION_IDLE);
             }
-            if sa(h, EE_UNITS_UB_BUILD_QUEUE_SIZE, new) as u32 > 0 {
-                sa(h, EE_UNITS_UB_BUILD_QUEUE_CLEAR, new);
-            }
+            h.clear_build_queue(new);
             h.restore_wall(unit, new, class.handle);
         } else {
             let category = class.category;
@@ -543,29 +496,21 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
             h.start_action(new, action);
         }
         old = h.placement(unit).complex;
-        sab(h, EE_UNITS_UB_QUEUE_SWAP, old, new);
+        h.swap_queues(old, new);
         if h.placement(old).previous == 0 {
             h.replace_children(unit, new);
         }
-        sa(h, EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES, new);
-        sa(h, EE_UNITS_UB_BUILD_QUEUE_CLEAR, new);
-        sa(h, EE_UNITS_UB_CLEAR_BUILD_TARGETS, new);
-        sac(h, EE_UNITS_UB_PLAY_EFFECT, new, TECH_NONE);
-        if sa(h, EE_UNITS_UB_PRODUCTION_TIME, new) != 0 {
-            sa(h, EE_UNITS_UB_CLEAR_PRODUCTION_TIME, new);
-        }
+        h.reset_production(new);
         let new_class = h.unit_class(new);
         if !new_class.wall {
             h.action_changed(class.handle, new);
         }
     }
-    sac(h, EE_UNITS_UB_KILL, unit, 4);
+    h.remove(unit, Removal::Converted);
     if conversion {
-        sac(h, EE_UNITS_UB_STATS_RESET, player, 5);
-        let series = sa(h, EE_UNITS_UB_ADD_DEAD_STATISTIC, unit);
-        if series != 0 {
-            sac(h, EE_UNITS_UB_UNIT_STATS_LOWER, unit, series);
-            sac(h, EE_UNITS_UB_STATS_RESET, player, series);
+        h.reset_stats(player, 5);
+        if let Some(series) = h.lower_death_stat(unit) {
+            h.reset_stats(player, series);
         }
         let unit_class = h.unit_class(unit);
         if unit_class.kind != UNIT_TYPE_PATH_POINT {
@@ -578,7 +523,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
                 } else {
                     4
                 };
-            sac(h, EE_UNITS_UB_UNIT_STATS_RESET, unit, series);
+            h.reset_stats(h.placement(unit).player, series);
         }
     }
     damage_effect(h, unit, new, old, fraction);
@@ -594,7 +539,7 @@ fn damage_effect<H: UbHost + ?Sized>(h: &mut H, unit: u64, new: u64, old: u64, f
         return;
     }
     let new_class = h.unit_class(new);
-    if new_class.damage_effect.is_null() || old == 0 || !yes(sa(h, EE_UNITS_UB_IS_BUILT, old)) {
+    if new_class.damage_effect.is_null() || old == 0 || !h.health(old).built {
         return;
     }
     if fraction < h.damage_threshold(unit_class.damage_effect) {
@@ -634,15 +579,14 @@ fn adaptation<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: u64, r
 pub fn make_unit_copy<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64) -> u64 {
     let class = if class == 0 { h.unit_class(unit).handle } else { class };
     let source = h.placement(unit);
-    let [x, y] = source.tile.map(i64::from);
-    let new = h.ub(EE_UNITS_UB_CREATE_UNIT, class, u64::from(source.foundation), x, y, player) as u64;
+    let new = h.create(Creation { class, tile: source.tile, player: player as i32, foundation: source.foundation });
     h.copy_from(new, unit);
     let copy = h.placement(new);
     if copy.placed {
         let new_class = h.unit_class(new);
         if new_class.land_building() {
             let complex = copy.complex;
-            if yes(sa(h, EE_UNITS_UB_IS_BUILT, complex)) {
+            if h.health(complex).built {
                 h.rebuild(complex);
             }
         }
@@ -669,34 +613,24 @@ fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replac
     note.u(unit).i(player).c(class);
     let new_unit = make_unit_copy(h, unit, player, class);
     let new = h.placement(new_unit).complex;
-    let fraction = flt(sa(h, EE_UNITS_UB_HIT_FRACTION, unit));
-    let max = sa(h, EE_UNITS_UB_MAX_HIT_POINTS, new);
-    let scaled = ee_base::math::um::lrintf(max as i32 as f32 * fraction);
+    let fraction = h.health(unit).fraction();
+    let max = h.health(new).maximum;
+    let scaled = ee_base::math::um::lrintf(max as f32 * fraction);
     let hit_points = if scaled > 1 { scaled } else { 1 };
-    sac(h, EE_UNITS_UB_SET_HIT_POINTS, new, i64::from(hit_points));
+    h.set_hit_points(new, hit_points);
     let old = h.placement(unit).complex;
-    sab(h, EE_UNITS_UB_QUEUE_SWAP, old, new);
+    h.swap_queues(old, new);
     if replace_children && h.placement(old).previous == 0 {
         h.replace_children(unit, new);
     }
     let new_player = h.placement(new).player;
     if h.placement(old).player == new_player {
-        for i in 0..20 {
-            let group = obj_ac(h, EE_UNITS_UB_GROUP_AT, new_player, i);
-            if group == 0 {
-                continue;
-            }
-            let n = sa(h, EE_UNITS_UB_GROUP_NUM_UNITS, group) as u32;
-            for j in 0..n {
-                if obj_ac(h, EE_UNITS_UB_GROUP_UNIT, group, i64::from(j)) == old {
-                    sab(h, EE_UNITS_UB_GROUP_ADD, group, new);
-                    break;
-                }
-            }
+        for slot in 0..crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS {
+            h.update_group(slot, (new_player, old), Some(new));
         }
     }
-    sac(h, EE_UNITS_UB_KILL, unit, 2);
-    sa(h, EE_UNITS_UB_DROP_UNSUITED_GOALS, new);
+    h.remove(unit, Removal::Replaced);
+    h.drop_unsuited_goals(new);
     damage_effect(h, unit, new, old, fraction);
     let new_class = h.unit_class(new);
     let site = h.placement(new);
@@ -710,29 +644,25 @@ fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replac
     {
         space_energy_wall(h, new, true);
     }
-    note.u(new).i(sa(h, EE_UNITS_UB_HIT_POINTS, new));
+    note.u(new).i(i64::from(h.health(new).current));
     new
-}
-
-fn obj_ac<H: UbHost + ?Sized>(h: &mut H, op: i32, a: u64, c: i64) -> u64 {
-    sac(h, op, a, c) as u64
 }
 
 /// `EECreateSpaceWallEnergyWall` / `EECreateSpaceGateEnergyWall(unit)`: the energy wall effect, kept as the unit's
 /// fire effect.
 pub fn space_energy_wall<H: UbHost + ?Sized>(h: &mut H, unit: u64, gate: bool) {
-    sac(h, EE_UNITS_UB_ENERGY_WALL, unit, i64::from(gate));
+    h.energy_wall(unit, gate);
 }
 
 /// `EEMakeBuilding(player, type, x, y)`: a paid building site (one hit point) of the type for the player at the
 /// tile; the new `EEUnit*`.
 pub fn make_building<H: ConstructionHost + ?Sized>(h: &mut H, player: u64, unit_type: i64, x: i64, y: i64) -> u64 {
     let class = h.class_at(unit_type).handle;
-    let player_id = i64::from(h.player_id(player));
-    let unit = h.ub(EE_UNITS_UB_CREATE_UNIT, class, 1, x, y, player_id) as u64;
-    sac(h, EE_UNITS_UB_SET_HIT_POINTS, unit, 1);
+    let unit =
+        h.create(Creation { class, tile: [x as i32, y as i32], player: h.player_id(player) as i32, foundation: true });
+    h.set_hit_points(unit, 1);
     if h.visibility(unit, player) == 1 {
-        sa(h, EE_UNITS_UB_ADD_FOR_UNSEEN, unit);
+        h.add_unseen(unit);
     }
     if unit_type == UNIT_TYPE_AIRPORT {
         // `dynamic_cast<EEComplexUnit*>`: the created unit itself (a complex unit, at the same address)
@@ -742,23 +672,19 @@ pub fn make_building<H: ConstructionHost + ?Sized>(h: &mut H, player: u64, unit_
             if link == 0 {
                 break;
             }
-            sac(h, EE_UNITS_UB_SET_HIT_POINTS, link, 1);
+            h.set_hit_points(link, 1);
         }
     }
     let unit_class = h.unit_class(unit);
     let t = unit_class.kind;
     if t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM {
-        sab(h, EE_UNITS_UB_PAY_CLASS, player, class);
+        h.pay(player, class);
         let site = h.placement(unit);
         if site.placed {
-            let complex = site.complex;
-            if !yes(sa(h, EE_UNITS_UB_IS_PAID_FOR, complex)) {
-                sa(h, EE_UNITS_UB_SET_PAID_FOR, complex);
-            }
+            h.mark_paid(site.complex);
         }
     }
-    sa(h, EE_UNITS_UB_ADD_PENDING_UNITS, player);
-    s(h, EE_UNITS_UB_FLUSH_PLACEMENTS);
+    h.place_pending(player);
     let unit_class = h.unit_class(unit);
     let t = unit_class.kind;
     if t == UNIT_TYPE_GRANARY_IMPROVED || t == UNIT_TYPE_GRANARY {
@@ -785,8 +711,8 @@ pub fn replace_queued_technology<H: UbHost + ?Sized>(h: &mut H, player: u64, cla
 
 /// `EEWorkFarm(target, unit)`: the unit gathers from a built, whole farm, else builds or repairs it.
 pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, target: u64, unit: u64) {
-    let complete = yes(sa(h, EE_UNITS_UB_IS_BUILT, target))
-        && sa(h, EE_UNITS_UB_HIT_POINTS, target) == sa(h, EE_UNITS_UB_MAX_HIT_POINTS, target);
+    let health = h.health(target);
+    let complete = health.built && health.current == health.maximum;
     h.assign_farm(unit, target, complete);
     h.start_action(unit, if complete { ACTION_MOVE_TO_RESOURCE } else { ACTION_MOVE_TO_REPAIR_SITE });
     let class = h.unit_class(unit);
@@ -915,7 +841,7 @@ pub fn upgrade_hit_points<H: UbHost + ?Sized>(h: &mut H, upgrade: u64, unit_type
 pub fn hit_point_apply<H: UbHost + ?Sized>(h: &mut H, unit_type: u32, ratio: f32, unit: u64) {
     if let Some(hp) = h.upgradeable_hp(unit, unit_type) {
         let scaled = ee_base::math::um::lrintf(hp as f32 * ratio).max(1);
-        sac(h, EE_UNITS_UB_SET_HIT_POINTS, unit, i64::from(scaled));
+        h.set_hit_points(unit, scaled);
     }
 }
 
@@ -1198,6 +1124,129 @@ pub mod game {
     }
 
     impl<C> UbHost for Game<C> {
+        fn health(&self, unit: u64) -> Health {
+            crate::units::player_units::UnitQuery::Unit(unit).read(Health::read).unwrap_or_default()
+        }
+
+        fn set_hit_points(&mut self, unit: u64, value: i32) {
+            crate::units::eu_body::game::set_hit_points(unit, i64::from(value));
+        }
+
+        fn deselect(&mut self, unit: u64) {
+            let source = self.placement(unit);
+            crate::units::selection::deselect_unit(
+                &mut crate::units::group_host::GameGroups,
+                source.player,
+                source.complex,
+            );
+        }
+
+        fn update_group(&mut self, slot: usize, (player, unit): (u64, u64), replacement: Option<u64>) {
+            use crate::units::{
+                group_host::GameGroups,
+                group_obj::{self, GroupHost},
+            };
+            let group = std::ptr::with_exposed_provenance_mut(GameGroups.player_group(player, slot as i64) as usize);
+            if group_obj::contains(group, unit) {
+                match replacement {
+                    Some(new) => group_obj::add(&mut GameGroups, group, new),
+                    None => group_obj::remove_unit(&mut GameGroups, group, unit),
+                }
+            }
+        }
+
+        fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest) {
+            crate::units::host_fwd::player_class_media(player, unit_type, request);
+        }
+
+        fn create(&mut self, request: Creation) -> u64 {
+            crate::units::uck_dispatch::game::create_unit(
+                request.class,
+                0,
+                request.tile,
+                request.player,
+                request.foundation,
+            ) as u64
+        }
+
+        fn swap_queues(&mut self, old: u64, new: u64) {
+            crate::app::active::queue_swap(old, new);
+        }
+
+        fn clear_build_queue(&mut self, unit: u64) {
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mBuildQueue.clear());
+        }
+
+        fn reset_production(&mut self, unit: u64) {
+            use crate::units::{
+                cu_body, cu_misc,
+                cu_records::{Change, Field},
+                cu_small, cu_world,
+            };
+            let mut host = cu_body::game::Game::default();
+            cu_small::clear_all_goal_queues(&mut host, unit);
+            self.clear_build_queue(unit);
+            cu_world::clear_build_targets(&mut host, unit);
+            cu_misc::play_effect(&mut host, unit, TECH_NONE);
+            Change::Field(Field::ProductionTime(0)).commit(unit);
+        }
+
+        fn drop_unsuited_goals(&mut self, unit: u64) {
+            crate::units::goals::ee_units_unit_drop_unsuited_goals(unit, 0);
+        }
+        fn remove(&mut self, unit: u64, reason: Removal) {
+            crate::units::unit_calls::game::kill(
+                unit,
+                false,
+                reason == Removal::Replaced,
+                reason == Removal::Converted,
+            );
+        }
+
+        fn reset_stats(&mut self, player: u64, series: i32) {
+            crate::units::player_stats::player_record(player, 1, i64::from(series), 1);
+        }
+
+        fn lower_death_stat(&mut self, unit: u64) -> Option<i32> {
+            let series = crate::units::player_rest::game::ee_units_dead_unit_statistic(unit);
+            if series == 0 {
+                return None;
+            }
+            crate::units::player_stats::player_record(self.placement(unit).player, 2, i64::from(series), 1);
+            Some(series)
+        }
+
+        fn energy_wall(&mut self, unit: u64, gate: bool) {
+            use crate::game_ids::EEGraphicEffectID;
+            use crate::units::{host_fwd, uc_body};
+            let id = if gate {
+                EEGraphicEffectID::kGraphicEffectSpaceGateEnergyWall
+            } else {
+                EEGraphicEffectID::kGraphicEffectSpaceWallEnergyWall
+            };
+            let mut handle = 0;
+            host_fwd::create_unit_effect(unit, host_fwd::graphic_effect(id as u32), Some(&mut handle), false);
+            if handle != 0 {
+                uc_body::apply_unit_edit(unit, uc_body::UnitEdit::FireEffect(handle));
+            }
+        }
+
+        fn add_unseen(&mut self, unit: u64) {
+            use crate::units::dm_body;
+            dm_body::add_for_unseen_unit(&mut dm_body::game::Game::default(), unit);
+        }
+
+        fn pay(&mut self, player: u64, class: u64) {
+            crate::units::host_fwd::pay_class(player, class);
+        }
+        fn mark_paid(&mut self, unit: u64) {
+            crate::units::uu_cases::mark_paid(unit);
+        }
+        fn place_pending(&mut self, player: u64) {
+            crate::units::player_units::add_pending_units(player, false, true);
+            crate::units::placement::flush();
+        }
+
         fn start_action(&mut self, unit: u64, action: i64) {
             crate::units::uai_fwd_view::start_action(unit, action);
         }
@@ -1470,18 +1519,6 @@ pub mod game {
             }
         }
 
-        fn ub(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64 {
-            if let Some(v) = crate::units::uu_cases::ub(op, a) {
-                return v;
-            }
-            if let Some(v) = crate::units::uu_cases::calls::ub(op, a, c) {
-                return v;
-            }
-            if let Some(v) = crate::units::host_fwd::ub(op, a, b, c) {
-                return v;
-            }
-            crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e).unwrap_or(0)
-        }
         fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
             crate::units::host_fwd::unit_transform(unit)
         }
