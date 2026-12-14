@@ -18,6 +18,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::app::active::StepList;
 use crate::units::save_prim::SaveIo;
 
 const OK: i32 = 0;
@@ -73,10 +74,10 @@ pub trait WorldHost: SaveIo {
     fn tile_x(&self, unit: u64) -> i32;
     fn link(&mut self, unit: u64, previous: u64);
     fn complex(&self, id: u32) -> u64;
-    fn step_list(&self, list: u32) -> Vec<u64>;
-    fn set_step_list(&mut self, list: u32, units: &[u64]);
-    fn drop_step(&mut self, list: u32, unit: u64);
-    fn add_step(&mut self, list: u32, unit: u64);
+    fn step_list(&self, list: StepList) -> Vec<u64>;
+    fn set_step_list(&mut self, list: StepList, units: &[u64]);
+    fn drop_step(&mut self, list: StepList, unit: u64);
+    fn add_step(&mut self, list: StepList, unit: u64);
     fn forests(&self) -> Vec<u64>;
     fn renewal(&self, forest: u64) -> u32;
     fn forest_tiles(&self, forest: u64) -> Vec<(i32, i32)>;
@@ -412,7 +413,7 @@ fn save_unit_order<H: WorldHost + ?Sized>(h: &mut H) {
     let chain = h.chain();
     let chain = ids_of(h, &chain);
     let mut result = write_ids(h, &chain);
-    for l in 0..3 {
+    for l in StepList::SAVE_ORDER {
         if result != OK {
             break;
         }
@@ -616,8 +617,7 @@ fn restore_unit_order<H: WorldHost + ?Sized>(h: &mut H, chain: &[u32], lists: &[
     } else {
         h.debug("EEPWorldHelper: the loaded units are not the saved ones: their order is the load's\n");
     }
-    for (l, saved) in lists.iter().enumerate() {
-        let l = l as u32;
+    for (l, saved) in StepList::SAVE_ORDER.into_iter().zip(lists) {
         let mut order: Vec<u64> = Vec::new();
         for &id in saved {
             let unit = h.complex(id);
