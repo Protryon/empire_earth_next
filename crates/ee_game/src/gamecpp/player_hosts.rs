@@ -224,8 +224,4 @@ pub(crate) mod hosts {
     pub fn apply_computer_civilization(player: u64, file: &[u8]) {
         crate::screens::civ_whole_ffi::apply_civilization_file(file, player as P);
     }
-
-    pub fn explore_unseen(player: u64) {
-        crate::gamecpp::cheats::explore_unseen(player as P);
-    }
 }

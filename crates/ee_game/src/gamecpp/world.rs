@@ -562,8 +562,7 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
         load_foundations(new);
     }
     load_unit_media(new, true);
-    // SAFETY: the new live player
-    ee_sim::units::player_kind::ee_units_player_repair_pointers(new as *mut c_void, major as u32, minor as u32);
+    ee_sim::units::player_kind::repair_pointers(new as u64, (major, minor), None);
 }
 
 /// EEWorld::RemoveAllUnits: every player's units (pending ones included) killed and removed, the queued placements
@@ -1137,21 +1136,20 @@ fn world_create_players(w: P, st: P) {
             defer = cp == 0 || !cpf(cp).mReplaceOnLoad;
             i += 1;
         }
-        crate::gamecpp::globals::set!(gDeferComputerPlayerRestore, defer);
+        let mut pending = defer.then(ee_sim::cp::player_game::DeferredManagers::default);
         let mut i: i64 = 0;
         while (i as usize) < super::state::players_len() {
             let pl = super::state::player(i as usize);
-            // SAFETY: a live player
-            ee_sim::units::player_kind::ee_units_player_repair_pointers(pl as *mut c_void, major as u32, minor as u32);
+            ee_sim::units::player_kind::repair_pointers(pl as u64, (major as u32, minor as u32), pending.as_mut());
             let cp = pobj(pl).mComputerPlayer.raw();
             if cp != 0 && cpf(cp).mReplaceOnLoad {
                 world_replace_player(w, i as u32, major as u32, minor as u32, sf(st).mMap as *mut c_void);
             }
             i += 1;
         }
-        crate::gamecpp::globals::set!(gDeferComputerPlayerRestore, false);
-        // SAFETY: the C++'s restore of the computer players' deferred managers, on the loading thread
-        ee_sim::cp::player_game::ee_cp_pl_restore_deferred(major as u32, minor as u32);
+        if let Some(managers) = pending {
+            managers.restore((major as u32, minor as u32));
+        }
     }
     rts_flush_queued(w);
     if sf(st).mInScenarioEditor == true {
@@ -1160,8 +1158,7 @@ fn world_create_players(w: P, st: P) {
     let mut i: i64 = 0;
     while (i as usize) < super::state::loaded_len() {
         let pl = super::state::loaded(i as usize);
-        // SAFETY: a live player
-        ee_sim::units::player_kind::ee_units_player_repair_pointers(pl as *mut c_void, major as u32, minor as u32);
+        ee_sim::units::player_kind::repair_pointers(pl as u64, (major as u32, minor as u32), None);
         super::player_alloc::delete(super::state::loaded(i as usize));
         i += 1;
     }

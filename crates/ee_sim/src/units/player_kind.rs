@@ -407,15 +407,12 @@ pub fn ee_units_player_clear(player: *mut c_void) {
     }
 }
 
-/// `RepairPointers(major, minor)`.
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`].
+/// Repair a player now. The load pass can defer computer managers until
+/// every player's towns have been rebuilt.
 #[cfg(not(test))]
-pub fn ee_units_player_repair_pointers(player: *mut c_void, major: u32, minor: u32) -> i32 {
-    let p = player as u64;
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_repair_pointers(p, major, minor),
-        _ => own_repair_pointers(p, major, minor),
+pub fn repair_pointers(player: u64, version: (u32, u32), deferred: Option<&mut cp::DeferredManagers>) -> i32 {
+    match kind_of(player) {
+        EeUnitsPlayerKindTag::Computer => cp::repair_pointers(player, version, deferred),
+        _ => own_repair_pointers(player, version.0, version.1),
     }
 }
