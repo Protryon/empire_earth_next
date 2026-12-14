@@ -37,7 +37,6 @@ pub struct GameHost {
     pub ee_scenariocpp_text_op: fn(u64, u32, i32, &CStr, &CStr, &mut Vec<u8>) -> bool,
     pub scenario_capture_physics: fn(crate::scenario::sm_capture::CapturePhysics) -> u32,
     pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
-    pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,
     pub ee_gamecpp_fx_place_impact_decal: fn(*mut c_void, *const Ge3DPoint),
     pub ee_gamecpp_fx_place_track_decal: fn(*mut c_void),
     /// A player's pending unit (rts units.rs), the physics' unit
@@ -46,7 +45,6 @@ pub struct GameHost {
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
     pub player_chat_result: fn(&[u8], &[u8]),
-    pub player_effect_media: fn(u32) -> usize,
     pub ee_screens_ui_in_scenario_editor: fn() -> bool,
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
     pub editor_unit_under_mouse: fn() -> i32,
@@ -55,16 +53,6 @@ pub struct GameHost {
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),
-    /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)
-    pub preload_post: fn(PreloadPost),
-}
-
-/// Payload for `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b).
-#[derive(Clone, Copy, Debug)]
-pub struct PreloadPost {
-    pub message: u32,
-    pub player: i32,
-    pub value: i32,
 }
 
 static HOST: OnceLock<&'static GameHost> = OnceLock::new();

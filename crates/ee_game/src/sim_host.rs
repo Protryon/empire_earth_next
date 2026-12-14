@@ -13,7 +13,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_scenariocpp_text_op: crate::gamecpp::scenario_host::text_op,
     scenario_capture_physics: crate::gamecpp::scenario_host::capture_physics,
     ee_units_g_calamity_create: crate::gamecpp::unit_map::ee_units_g_calamity_create,
-    ee_gamecpp_play_for_local: crate::gamecpp::utilities::ee_gamecpp_play_for_local,
     ee_gamecpp_fx_place_impact_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_impact_decal,
     ee_gamecpp_fx_place_track_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_track_decal,
     ee_ge_pm_set_model: ee_render::model_cache::set_placed_model,
@@ -21,7 +20,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_units_fx_media: crate::gamecpp::unit_media::ee_units_fx_media,
     ee_units_media_load: crate::gamecpp::unit_media::ee_units_media_load,
     player_chat_result: crate::gamecpp::player_hosts::hosts::player_chat_result,
-    player_effect_media: crate::gamecpp::player_hosts::hosts::effect_media,
     ee_screens_ui_in_scenario_editor: crate::screens::ui_objects::ee_screens_ui_in_scenario_editor,
     ee_units_pm_host_effect: crate::gamecpp::pm_host::ee_units_pm_host_effect,
     editor_unit_under_mouse: crate::gamecpp::unit_ai_host::editor_unit_under_mouse,
@@ -30,7 +28,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gamecpp_calamity_class_can_cast: crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_can_cast,
     ee_units_uc_host: crate::gamecpp::unit_class_host::uc_host,
     apply_unit_action: crate::gamecpp::unit_ai_host::apply_unit_action,
-    preload_post: crate::gamecpp::msg_direct::preload_post,
 };
 
 /// Registers the tables with the simulation (before any simulation call).
