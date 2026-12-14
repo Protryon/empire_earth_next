@@ -228,7 +228,14 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         Projectile,
         BuildQueueIndex,
     }
-    let read = match (Statement { op, unit, a, b, c }).decode() {
+    let access = if op == EE_UNITS_CU_AFFECTING_KEEP_STRONGEST {
+        use crate::units::cu_records::{Change, Field};
+        let kept = crate::world::game_hooks::area_records().replace_affecting(unit);
+        Some(Access::Write(unit, Change::Field(Field::ReplaceAffecting(kept))))
+    } else {
+        (Statement { op, unit, a, b, c }).decode()
+    };
+    let read = match access {
         Some(Access::Write(handle, change)) => {
             return Some(crate::world::game_hooks::with_world_mut(|w| change.apply(w, handle)));
         }

@@ -50,17 +50,6 @@ pub fn ee_screens_ae_is_immunity(effect: usize) -> bool {
     is_immunity(&obj::fields(effect))
 }
 
-/// Write the result only when the effect applies.
-pub fn ee_screens_ae_modify(effect: usize, kind: i32, value: i32, out: &mut i32) -> bool {
-    match obj::modify(&mut Ffi, effect, kind, value) {
-        Some(m) => {
-            *out = m;
-            true
-        }
-        None => false,
-    }
-}
-
 /// `Recount(arg)` (`ael_recount`; the argument unread).
 pub fn ee_screens_ae_recount(effect: usize, _value: f32) {
     obj::recount(&mut Ffi, effect)
@@ -112,11 +101,6 @@ pub fn ee_screens_aem_create(index: u64, unit: usize) -> usize {
 /// `LoadTemplateMedia(index)` / `UnloadTemplateMedia(index)` (`load` false).
 pub fn ee_screens_aem_template_media(index: u64, load: bool) {
     obj::template_media(&mut Ffi, ae_direct::aem_manager(), index, load)
-}
-
-/// `EEUnitAreaEffectList::KeepStrongest`.
-pub fn ee_screens_ael_keep_strongest(unit: usize) {
-    crate::screens::area_effect_lists::keep_strongest(&mut Ffi, EffectList(unit, UnitEffectList::Affecting))
 }
 
 /// TEST ONLY: the capture's record after a tick (`EEAECaptureTick`'s target).
