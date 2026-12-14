@@ -6,7 +6,7 @@
 use crate::combat::cg_query::*;
 use crate::combat::cg_world::*;
 use crate::combat::world::*;
-use crate::combat::world_views::{read_world, write_unit};
+use crate::combat::world_views::read_world;
 use crate::world::view::UnitView;
 use std::cell::RefCell;
 use std::os::raw::c_void;
@@ -23,11 +23,6 @@ pub(crate) fn cg_location(unit: u64) -> [[f32; 4]; 4] {
 /// `unit->SetTransformation(*m, true)` (its x and y are its last column).
 pub(crate) fn cg_set_transformation(unit: u64, m: &ee_base::math::types::GeTransformation) {
     crate::units::u12a_small::game::set_transformation_of(unit, &m.m, true);
-}
-
-/// The player handle of the unit `unit` (`GetPlayer()`, 0 none).
-fn player_of(unit: u64) -> u64 {
-    crate::units::rec::unit_player_handle(unit)
 }
 
 /// `EEQueryShotClass(class)`: what FireShot's class has (a projectile class, ammunition, a muzzle flash, a shot
