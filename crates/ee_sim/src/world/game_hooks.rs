@@ -39,9 +39,6 @@ pub struct GameHooks {
     /// `EESendGroupCommand(group, target, player id, command, queue)` (ee_game gamecpp message.rs
     /// `ee_gamecpp_msg_group_command`; units round 20: were EEGroup.cpp's)
     pub msg_group_command: fn(u64, u64, u32, i32, i32),
-    /// `RTSPlayer::KillUnit(unit, false)` of the player on the unit (ee_game rts/units.rs `ee_rts_player_kill_unit`;
-    /// scenario/RTS round 5: the scenario statements' kills)
-    pub player_kill_unit: fn(u64, u64),
     /// The scenario manager's world statements on ee_game's exports (ee_game gamecpp scenario_world.rs; scenario/RTS
     /// round 5): the operation's answer, None for the C++ host's
     pub scenario_world: fn(*mut std::ffi::c_void, u32, &[i64]) -> Option<i64>,
@@ -394,13 +391,6 @@ pub fn rts_initialize(unit: u64, linked: i64) {
 pub fn msg_group_command(group: u64, target: u64, player_id: u32, command: i32, queue: i32) {
     if let Some(h) = hooks() {
         (h.msg_group_command)(group, target, player_id, command, queue);
-    }
-}
-
-/// `player->KillUnit(unit, false)` (unregistered: nothing).
-pub fn player_kill_unit(player: u64, unit: u64) {
-    if let Some(h) = hooks() {
-        (h.player_kill_unit)(player, unit);
     }
 }
 

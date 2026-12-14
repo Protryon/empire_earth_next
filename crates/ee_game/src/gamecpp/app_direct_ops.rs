@@ -246,7 +246,7 @@ mod imp {
                     (sys::PlatPathGetAttributes(path.as_ptr().cast()) != u32::MAX) as i64
                 }
                 AppCmd::PlAddPendingUnits(pl, a, b) => {
-                    crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units(ptr(pl), a, b);
+                    ee_sim::units::player_units::add_pending_units(pl as u64, a, b);
                     0
                 }
                 AppCmd::MousePointerPostSurface => {

@@ -675,3 +675,26 @@ fn rts_checksum_writes_the_name_then_both_fixed_tags() {
     assert_eq!(out.entries[2].description, b"RTSPlayer");
     assert_eq!(out.entries[2].checksum, 151);
 }
+
+#[test]
+fn player_unit_uses_the_staged_owners_bucket_and_never_crosses_its_boundary() {
+    use crate::world::unit::Unit;
+    let mut w = crate::World::new();
+    let [first, second, last] = [0x0200_007f, 0x0200_00ff, 0x0200_0080].map(|id| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mUnitID = id;
+        w.units_mut().insert(unit, false)
+    });
+    w.units_mut().get_mut(first.0).unwrap().rts.mNext = Some(second.0);
+    w.units_mut().get_mut(second.0).unwrap().rts.mNext = Some(last.0);
+    w.units_mut().get_mut(last.0).unwrap().rts.mPrevious = Some(second.0);
+    let mut p = Box::new(crate::world::Player::new());
+    p.buckets[0x7f] = EeRtsUnitBucket { first: first.1 as usize, count: 2 };
+    p.buckets[0] = EeRtsUnitBucket { first: last.1 as usize, count: 1 };
+    let player = w.register_unplaced_player(p);
+    let lookup = |id| UnitQuery::ById { player, id }.resolve(&w);
+    assert_eq!(lookup(0x0200_00ff), Some(second.1));
+    assert_eq!(lookup(0x0200_0080), Some(last.1));
+    assert_eq!(lookup(0x0200_0001), Some(0));
+    assert_eq!(UnitQuery::Previous(last.1).resolve(&w), Some(second.1));
+}

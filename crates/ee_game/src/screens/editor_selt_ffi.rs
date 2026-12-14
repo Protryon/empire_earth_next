@@ -163,7 +163,6 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
     /// cbindgen:ignore
     mod sys {
 
-        pub(crate) use crate::rts::units::ffi::ee_rts_eeplayer_release_pending_units;
         pub(crate) use crate::rts::units::ffi::ee_rts_player_remove_killed_units;
         pub(crate) use crate::rts::world::ffi::ee_rts_world_flush_queued_placements;
         pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_text;
@@ -243,7 +242,7 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         }
         EE_SCREENS_SELTX_RELEASE_PENDING => {
             let _world = WorldWriteIfUnlocked::acquire();
-            sys::ee_rts_eeplayer_release_pending_units(player);
+            ee_sim::units::player_units::release_pending_units(player as u64);
         }
         EE_SCREENS_SELTX_EXPORT_TEXT | EE_SCREENS_SELTX_IMPORT_TEXT => {
             let _world = WorldWriteIfUnlocked::acquire();

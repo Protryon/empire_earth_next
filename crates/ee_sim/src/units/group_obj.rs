@@ -2189,19 +2189,6 @@ pub fn ee_units_player_groups_push(p: &mut EeUnitsPlayerGroups, list: u32, group
     p.push(list, group as usize as u64);
 }
 
-/// `op` 0: [`EeUnitsPlayerGroups::start_pending`] (`AddPendingUnits`), 1: the pending list cleared
-/// (`ReleasePendingUnits`).
-///
-/// # Safety
-/// As [`ee_units_player_groups_len`].
-pub fn ee_units_player_groups_do(l: &mut EeUnitsPlayerGroups, op: u32) {
-    match op {
-        0 => l.start_pending(),
-        1 => l.clear(EE_UNITS_PLAYER_GROUPS_PENDING),
-        _ => {}
-    }
-}
-
 /// The test groups the other crates' tests read (`GroupView`): a plain group of `units`, owning no references.
 pub fn detached(units: &[u64]) -> G {
     with_groups_mut(|groups| {

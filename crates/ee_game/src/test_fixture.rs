@@ -304,7 +304,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                crate::rts::units::player_unit(&mut ee_base::shim::ShimFfi, c.h as usize, i[0] as u32) as i64
+                ee_sim::units::player_units::player_unit(c.h as u64, i[0] as u32) as i64
             }
         }
         #[cfg(test)]

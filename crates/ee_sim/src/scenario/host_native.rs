@@ -573,7 +573,9 @@ pub fn world(
                     } else {
                         ctx_run.as_deref_mut().expect("effect run").mHeld
                     } as u64;
-                    crate::world::game_hooks::player_kill_unit(player_of(u), u);
+                    if crate::world::game_hooks::is_installed() {
+                        crate::units::player_units::kill_unit(player_of(u), u, false);
+                    }
                     0
                 }
                 // the airport's controller: the complex unit's player's `mAirTraffic[class's mAirTrafficType - 1]`

@@ -121,7 +121,7 @@ fn player(i: u64) -> P {
 /// `EEPlayer::GetUnit(id)` (rts units.rs, through the shims' FFI).
 #[cfg(not(test))]
 fn player_unit(pl: P, id: u32) -> P {
-    crate::rts::units::player_unit(&mut ee_base::shim::ShimFfi, pl, id)
+    ee_sim::units::player_units::player_unit(pl as u64, id) as usize
 }
 #[cfg(test)]
 fn player_unit(_: P, _: u32) -> P {
