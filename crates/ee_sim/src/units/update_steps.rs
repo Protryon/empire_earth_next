@@ -95,7 +95,7 @@ impl UpdateSteps for LiveUpdate {
         self.queries.inspect(|_, _, _, host| Some(host?.unit_class().fields.mAttack == 0)).unwrap_or_default()
     }
     fn is_priest(&self) -> bool {
-        crate::units::uc_is::ee_units_uc_is(self.queries.class, crate::units::uc_is::EE_UNITS_UC_IS_PRIEST)
+        crate::units::uc_is::is_priest(self.queries.class)
     }
     fn stats_power(&self) -> i64 {
         self.queries.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mPower as i64)).unwrap_or_default()

@@ -2,9 +2,9 @@
 
 use crate::units::atc;
 use crate::units::cu_records::Query;
+
 use crate::units::goals;
 use crate::units::rec;
-use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
 
 /// `kGoalBuildRepair` (an `EEUnitGoal`'s `mKind`)
 const CU_VIEW_GOAL_BUILD_REPAIR: u8 = 4;
@@ -565,25 +565,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     }
 }
 
-pub(crate) fn cond_host_view(op: i32, a: u64, b: u64) -> Option<i64> {
-    use crate::units::cls_condition::*;
-    Some(match op {
-        EE_UNITS_COND_CONDITION_TARGET => {
-            crate::units::cu_world::condition_target(&mut crate::units::cu_body::game::Game::default(), a) as i64
-        }
-        EE_UNITS_COND_IN_REACH => i64::from(crate::units::u12a_small::is_in_reach(
-            Default::default(),
-            &mut crate::units::cu_body::game::Game::default(),
-            a,
-            b,
-        )),
-        EE_UNITS_COND_CAN_REACH => {
-            i64::from(crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::default(), a, b, false))
-        }
-        _ => return None,
-    })
-}
-
 impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game {
     fn keep_strongest(&mut self, unit: u64) {
         use crate::units::cu_records::{Change, Field};
@@ -984,10 +965,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         disabled_unprotected(U(carrier))
     }
     fn is_transport(&mut self, unit: u64) -> bool {
-        crate::units::uc_is::ee_units_uc_is(rec::unit_class_handle(unit), EE_UNITS_UC_IS_TRANSPORT)
+        rec::with_unit_class(unit, |_, c| c.fields.is_transport()).unwrap_or(false)
     }
     fn is_air_base(&mut self, unit: u64) -> bool {
-        crate::units::uc_is::ee_units_uc_is(rec::unit_class_handle(unit), EE_UNITS_UC_IS_AIR_BASE)
+        rec::with_unit_class(unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
     }
     fn held_sort(&mut self, unit: u64) {
         rec::with_units_mut(|units| {

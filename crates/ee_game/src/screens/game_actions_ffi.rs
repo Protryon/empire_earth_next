@@ -40,11 +40,6 @@ impl GaCpp for Cpp {
     }
 }
 
-/// `IsDropSite`, `IsTransport`, `IsAirBase` of a class (ee_sim units uc_is.rs, which the inline members call).
-fn uc_is(class: u64, which: i32) -> i64 {
-    ee_sim::units::uc_is::ee_units_uc_is(class, which) as i64
-}
-
 /// The cases the world's records and Rust's objects answer (were `ee_screenscpp_ga`'s one-statement reads and
 /// writes of the units', classes', groups', players', tiles' and world's plain members, the group calls and Rust's
 /// globals): None for the others, which the C++ cases run. `p` is the case's object (a unit: an `EEUnit*` or, with
@@ -57,7 +52,6 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     use crate::screens::game_actions::*;
     use crate::screens::game_actions_host::*;
     use ee_net::net::ffi_comms::EeNetCommsField;
-    use ee_sim::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_DROP_SITE, EE_UNITS_UC_IS_TRANSPORT};
     use ee_sim::world::view::{ClassView, TileView, WorldView};
 
     // the globals' records (gMouse, gWorld.mLobbyOptions, gPhysics), answered before the world's views
@@ -161,10 +155,9 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             let b: bool = class()?.unit_class().fields.mIsMedic;
             b as i64
         }
-        // IsDropSite, IsTransport, IsAirBase (ee_sim units uc_is.rs, as the inline members call it)
-        (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_DROP_SITE) => uc_is(class()?.handle(), EE_UNITS_UC_IS_DROP_SITE),
-        (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_TRANSPORT) => uc_is(class()?.handle(), EE_UNITS_UC_IS_TRANSPORT),
-        (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_AIR_BASE) => uc_is(class()?.handle(), EE_UNITS_UC_IS_AIR_BASE),
+        (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_DROP_SITE) => i64::from(class()?.unit_class().fields.is_drop_site()),
+        (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_TRANSPORT) => i64::from(class()?.unit_class().fields.is_transport()),
+        (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_AIR_BASE) => i64::from(class()?.unit_class().fields.is_air_base()),
         _ if key == EE_SCREENS_GAH_K_CLASS_TILE_SIZE => {
             // SAFETY: the case's object is a live class
             { ClassView::of(&token, p as u64) }?.tile_size()

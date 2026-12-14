@@ -349,25 +349,34 @@ impl TimerStep {
         let id = unit.rts.mUnitID;
         match self {
             Self::Combat(tick) => {
-                // Both timers use the same physics tick. Resolve the unit once, then preserve
-                // the individual store checks, conditional writes and USTM records in order.
-                let timers = [
-                    (step::EE_UNITS_STEP_RELOAD, STEP_KIND_RELOAD, unit.complex.mReloadTimer),
-                    (step::EE_UNITS_STEP_TARGET_SEARCH, STEP_KIND_TARGET_SEARCH, unit.complex.mTargetSearchTimer),
-                ];
-                for (which, kind, before) in timers {
-                    let written = w.with_unit_store_ctx(|s, d| {
-                        step::step_countdown(s, &mut d.reads, id, handle, which, i64::from(before), i64::from(tick))
-                    });
-                    if let Some(time) = written {
-                        let c = &mut w.units_mut().get_mut(key)?.complex;
-                        if which == step::EE_UNITS_STEP_RELOAD {
-                            c.mReloadTimer = time as i32;
-                        } else {
-                            c.mTargetSearchTimer = time as i32;
-                        }
+                let reload = unit.complex.mReloadTimer;
+                let search = unit.complex.mTargetSearchTimer;
+                let writes = w.with_unit_store_ctx(|s, d| {
+                    step::combat_countdowns(
+                        s,
+                        &mut d.reads,
+                        id,
+                        handle,
+                        i64::from(reload),
+                        i64::from(search),
+                        i64::from(tick),
+                    )
+                });
+                if writes.reload.is_some() || writes.target_search.is_some() {
+                    let c = &mut w.units_mut().get_mut(key)?.complex;
+                    if let Some(time) = writes.reload {
+                        c.mReloadTimer = time as i32;
                     }
-                    if capture {
+                    if let Some(time) = writes.target_search {
+                        c.mTargetSearchTimer = time as i32;
+                    }
+                }
+                if capture {
+                    // USTM records both timers in order, including skipped writes.
+                    for (kind, before, written) in [
+                        (STEP_KIND_RELOAD, reload, writes.reload),
+                        (STEP_KIND_TARGET_SEARCH, search, writes.target_search),
+                    ] {
                         let after = written.map_or(before, |n| n as i32);
                         w.unit_diagnostics.notes.step(
                             kind,
@@ -579,12 +588,10 @@ pub mod game {
             let resistance = rec::with_unit_stats(target, |s| s.mConversionResistance).unwrap_or_default();
             let adaptation = resistance == 1.
                 && host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32) != 0
-                && !crate::units::uc_is::ee_units_uc_is(
-                    rec::unit_class_handle(unit),
-                    crate::units::uc_is::EE_UNITS_UC_IS_CRUSADER,
-                )
-                && !rec::with_unit_class(unit, |_, c| c.fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST)
-                    .unwrap_or(false)
+                && !rec::with_unit_class(unit, |_, c| {
+                    c.fields.is_crusader() || c.fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST
+                })
+                .unwrap_or(false)
                 && rec::with_unit_class(target, |_, c| c.fields.mUnitType as i64 == UNIT_TYPE_TOWN_CENTER)
                     .unwrap_or(false);
             let rate = rec::with_unit_stats(unit, |s| s.mConversionRate).unwrap_or_default();
@@ -665,7 +672,7 @@ pub mod game {
             host_fwd::destroy_effect(handle);
         }
         fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn {
-            use crate::units::{host_fwd, rec, uc_host_fwd, uc_is};
+            use crate::units::{host_fwd, rec, uc_host_fwd};
             let cost = uc_host_fwd::conversion_cost(priest) as i32;
             let mut i = EeCombatCanConvertIn { cost, same_category: 1, ..Default::default() };
             // The class and player queries may call other simulation bodies. Keep
@@ -683,9 +690,7 @@ pub mod game {
                 let pc = p.class();
                 let tc = u.class();
                 let category = pc.as_ref().map_or(0, |c| c.category() as i64);
-                i.crusader = i32::from(
-                    pc.as_ref().is_some_and(|c| uc_is::ee_units_uc_is(c.handle(), uc_is::EE_UNITS_UC_IS_CRUSADER)),
-                );
+                i.crusader = i32::from(pc.as_ref().is_some_and(|c| c.unit_class().fields.is_crusader()));
                 i.building_priest = i32::from(category == CATEGORY_BUILDING_PRIEST);
                 i.adaptation =
                     host_fwd::has_power(priest, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32) as i32;

@@ -4,6 +4,10 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    next_parts: BTreeMap<u64, u64>,
+    pub assigned: Vec<(u64, u64)>,
+    pub owners: Vec<(u64, u64)>,
+    pub attacks: Vec<[f32; 3]>,
     playing: Option<u32>,
     audio_samples: usize,
     audio_view_checks: usize,
@@ -11,6 +15,10 @@ struct Mock {
     queries: Vec<(u64, u64, u64)>,
     adjusted: Vec<(u64, [f32; 3])>,
 
+    disabled: bool,
+    makes: Option<u64>,
+    researched: Vec<u64>,
+    continued: Vec<u64>,
     produced: Vec<(u64, u64, u64)>,
     spawned: Vec<(u64, u64, [i32; 2], i32)>,
     goal: u64,
@@ -43,7 +51,6 @@ struct Mock {
     edits: Vec<(u64, UnitEdit)>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
-    points: Vec<[f32; 4]>,
 }
 
 impl Mock {
@@ -80,10 +87,6 @@ impl Mock {
         self.coords = [x, y];
         self
     }
-    fn answer(mut self, op: i32, a: u64, value: i64) -> Self {
-        self.answers.insert((op, a), value);
-        self
-    }
     fn ops(&self) -> Vec<i32> {
         self.log.iter().map(|e| e.0).collect()
     }
@@ -93,6 +96,31 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn next_part(&mut self, u: u64) -> u64 {
+        self.next_parts.get(&u).copied().unwrap_or_default()
+    }
+    fn death_spawn(&mut self, class: u64) -> u64 {
+        assert_eq!(class, 100);
+        40
+    }
+    fn death_origin(&mut self, unit: u64) -> u64 {
+        unit
+    }
+    fn muzzle_flash(&mut self, unit: u64) -> u64 {
+        assert_eq!(unit, 9);
+        3
+    }
+    fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
+        self.owners.push((shot, owner));
+    }
+    fn assign_unit_goal(&mut self, unit: u64, goal: u64) {
+        self.assigned.push((unit, goal));
+    }
+    fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
+        self.attacks.push(location);
+        77
+    }
+
     fn sound_active(&self, _: u64) -> bool {
         self.playing.is_some()
     }
@@ -122,6 +150,17 @@ impl UcHost for Mock {
         self.adjusted.push((unit, params));
     }
 
+    fn building_disabled(&mut self, unit: u64) -> bool {
+        assert_eq!(unit, 1);
+        self.disabled
+    }
+    fn complete_research(&mut self, unit: u64) -> Option<u64> {
+        self.researched.push(unit);
+        self.makes
+    }
+    fn continue_production(&mut self, unit: u64) {
+        self.continued.push(unit);
+    }
     fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
         self.produced.push((class, unit, made));
         false
@@ -170,7 +209,7 @@ impl UcHost for Mock {
     fn healing_graphic(&self, _: u64) -> Option<(u64, u32)> {
         self.graphic
     }
-    fn create_heal_effect(&mut self, request: EffectRequest<'static>) -> EffectCreated {
+    fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
         self.requests.push(request);
         self.created
     }
@@ -264,13 +303,9 @@ impl UcHost for Mock {
         self.edits.push((unit, edit));
     }
     #[allow(clippy::too_many_arguments)]
-    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
+    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, _: &mut [f32; 4]) -> i64 {
         assert_eq!((class, unit), (100, 1));
         self.log.push((op, a, b, c));
-        match op {
-            EE_UNITS_UC_NEW_ATTACK_GROUND | EE_UNITS_UC_PLACED_EFFECT => self.points.push(*f),
-            _ => {}
-        }
         *self.answers.get(&(op, a)).unwrap_or(&0)
     }
 }
@@ -327,12 +362,8 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
 
 #[test]
 fn building_production_counts_down_and_produces() {
-    let mut h = Mock::default()
-        .with_production(30)
-        .with_life(&[true])
-        .with_ms(50)
-        .answer(EE_UNITS_UC_RESEARCH_MAKES_UNIT, 0, 1)
-        .answer(EE_UNITS_UC_RESEARCH_CLASS, 0, 40);
+    let mut h = Mock::default().with_production(30).with_life(&[true]).with_ms(50);
+    h.makes = Some(40);
     update_building(&mut h, 100, 1);
     assert_eq!(h.produced, [(100, 1, 40)]);
     assert!(h.edits.contains(&(1, UnitEdit::ProductionTime(5000))), "a failed production waits 5 s");
@@ -341,19 +372,24 @@ fn building_production_counts_down_and_produces() {
     // a technology is researched at once; a disabled living building does nothing
     let mut h = Mock::default().with_production(30).with_life(&[true]).with_instant_build();
     update_building(&mut h, 100, 1);
-    assert_eq!(h.count(EE_UNITS_UC_RESEARCH), 1);
+    assert_eq!(h.researched, [1]);
+    assert_eq!(h.stopped_effects, [1]);
+    assert_eq!(h.continued, [1]);
     assert!(h.edits.contains(&(1, UnitEdit::ProductionTime(0))));
-    let mut h = Mock::default().answer(EE_UNITS_UC_DISABLED, 0, 1).with_life(&[true]);
+    let mut h = Mock::default().with_life(&[true]);
+    h.disabled = true;
     update_building(&mut h, 100, 1);
-    assert_eq!(h.ops(), [EE_UNITS_UC_DISABLED]);
+    assert!(h.continued.is_empty());
+    assert!(h.ticks.is_empty());
+    assert!(h.log.is_empty());
     assert_eq!(h.life_reads, [1]);
 }
 
 #[test]
 fn a_rotting_building_rots_its_parts() {
-    let mut h =
-        Mock::default().with_command(6002).answer(EE_UNITS_UC_NEXT_PART, 0, 2).answer(EE_UNITS_UC_NEXT_PART, 2, 3);
+    let mut h = Mock::default().with_command(6002);
     h.rot_time = 900;
+    h.next_parts.extend([(1, 2), (2, 3)]);
     update_building(&mut h, 100, 1);
     assert_eq!(h.edits, [(2, UnitEdit::RottingTime(900)), (3, UnitEdit::RottingTime(900))]);
 }
@@ -398,18 +434,18 @@ fn the_sound_is_refreshed_on_its_ticks() {
 
 #[test]
 fn the_death_unit_is_launched_from_the_ground() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_DEATH_SPAWN_CLASS, 0, 40)
-        .with_coords(5, 6)
-        .answer(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, 77)
-        .answer(EE_UNITS_UC_MUZZLE_FLASH, 9, 3);
+    let mut h = Mock::default().with_coords(5, 6);
     create_death_unit(&mut h, 100, 1);
     assert_eq!(h.spawned, [(40, 0, [5, 6], 3)]);
-    assert!(h.log.contains(&(EE_UNITS_UC_SET_GOAL, 9, 77, 0)));
+    assert_eq!(h.assigned, [(9, 77)]);
+    assert_eq!(h.owners, [(9, 1)]);
     assert_eq!(h.started, [(9, 10003)]);
     assert_eq!(h.changed, [9]);
-    assert_eq!(h.points[0], [1.0, 2.0, 0.3, 0.0], "a point under the ground is raised");
-    assert_eq!(h.points.len(), 2);
+    assert_eq!(h.attacks, [[1., 2., 0.3]], "a point under the ground is raised");
+    assert_eq!(h.requests.len(), 1);
+    assert_eq!(h.requests[0].graphic_effect, 3);
+    let EffectPlace::Placed { at } = &h.requests[0].place else { panic!() };
+    assert_eq!([at.x, at.y, at.z], h.attacks[0]);
     assert!(h.edits.contains(&(9, UnitEdit::ProjectileStart([1., 2., 0.3]))));
 }
 

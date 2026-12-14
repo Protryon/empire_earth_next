@@ -10,6 +10,17 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub wall: bool,
+    pub computer: bool,
+    pub flying: Option<f32>,
+    pub launches: Vec<(usize, u64, u64, [f32; 3])>,
+    pub next_parts: BTreeMap<u64, u64>,
+    pub previous_parts: BTreeMap<u64, u64>,
+    pub group_inverse: Option<f32>,
+    pub stats_queries: Vec<u64>,
+    pub assigned: Vec<(u64, u64)>,
+    pub owners: Vec<(u64, u64)>,
+    pub attacks: Vec<[f32; 3]>,
     pub sound_params: [f32; 3],
     pub spawn_tiles: Vec<(u64, u64, [i32; 2], i32)>,
     pub spawn_points: Vec<(u64, u64, [[f32; 4]; 4], i64)>,
@@ -30,6 +41,9 @@ pub struct Mock {
     pub production: i32,
     pub instant: bool,
     pub number: u32,
+    pub animation_state: u32,
+    pub animation_paused: bool,
+    pub terrain: i64,
     pub animations: Vec<(u64, i64)>,
 
     pub velocity: f32,
@@ -142,7 +156,8 @@ pub struct Mock {
     pub regions: Vec<(bool, u32, u32, u64)>,
     pub region_size: i64,
     pub building: crate::units::ucb_release::tests::Building,
-    pub rings: Vec<(i32, [i32; 4], u64, bool)>,
+    pub rings: Vec<(i32, [i32; 4], usize, bool)>,
+    pub rest: crate::units::uc_rest::tests::RestFixture,
 }
 
 impl Mock {
@@ -344,6 +359,38 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn unit_is_wall(&mut self, _: u64) -> bool { self.wall }
+    fn computer_controlled(&mut self, _: u64) -> bool { self.computer }
+    fn unit_can_fly(&mut self, _: u64) -> bool { self.flying.is_some() }
+    fn flight_height(&mut self, _: u64) -> f32 { self.flying.unwrap() }
+    fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
+        self.launches.push((self.edits.len(), class, unit, location));
+    }
+    fn ground_type(&mut self, _: u64) -> i64 {
+        self.rest.terrain
+    }
+    fn on_map_edge(&mut self, xy: [i32; 2]) -> bool {
+        self.rest.edges.push(xy);
+        false
+    }
+
+    fn next_part(&mut self, unit: u64) -> u64 {
+        self.next_parts.get(&unit).copied().unwrap_or_default()
+    }
+    fn previous_part(&mut self, unit: u64) -> u64 {
+        self.previous_parts.get(&unit).copied().unwrap_or_default()
+    }
+    fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
+        self.owners.push((shot, owner));
+    }
+    fn assign_unit_goal(&mut self, unit: u64, goal: u64) {
+        self.assigned.push((unit, goal));
+    }
+    fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
+        self.attacks.push(location);
+        77
+    }
+
     fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound) -> [f32; 3] {
         self.sound_params
     }
@@ -368,6 +415,9 @@ impl UcHost for Mock {
         self.on_map
     }
 
+    fn animation_state(&mut self, _: u64) -> u32 { self.animation_state }
+    fn animation_paused(&mut self, _: u64) -> bool { self.animation_paused }
+    fn tile_terrain(&mut self, _: u64) -> i64 { self.terrain }
     fn animation_frame(&mut self, _: u64) -> i64 {
         self.frame
     }

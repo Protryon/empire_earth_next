@@ -201,10 +201,10 @@ pub(crate) fn native(
             (ee_sim::units::player_kind::kind_of(p as u64) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human)
                 as isize
         }
-        EE_SCREENS_SEAX_PLAYER_PENDING_COUNT => ee_sim::units::player_lists::with_player_lists(p as u64, |l| {
-            ee_sim::units::player_lists::ee_units_lists_len(l, PlayerList::Pending)
-        })
-        .unwrap_or(0) as u32 as isize,
+        EE_SCREENS_SEAX_PLAYER_PENDING_COUNT => {
+            ee_sim::units::player_lists::with_player_lists(p as u64, |l| l[PlayerList::Pending].len()).unwrap_or(0)
+                as u32 as isize
+        }
         EE_SCREENS_SEAX_PENDING => {
             ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize).unwrap_or(0) as isize
         }

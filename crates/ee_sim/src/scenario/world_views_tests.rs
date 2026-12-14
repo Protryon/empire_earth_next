@@ -63,6 +63,14 @@ impl ArenaContainerGuard {
 }
 
 #[test]
+fn a_transport_is_identified_by_its_class() {
+    let f = crate::world::view_tests::fixture_with_category(
+        crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32,
+    );
+    assert_eq!(ask(&f, 0, EE_SCENARIO_WORLD_UNIT, [SOLDIER, EE_SCENARIO_UV_TRANSPORT, 0, 0, 0, 0]), Some(1));
+}
+
+#[test]
 fn a_unit_s_values_by_id() {
     let mut f = fixture();
     write_world(|world| world.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = None);
@@ -85,7 +93,7 @@ fn a_unit_s_values_by_id() {
     assert_eq!(v(EE_SCENARIO_UV_ID), Some(SOLDIER));
     assert_eq!(v(EE_SCENARIO_UV_CONTAINER), Some(TREE));
     assert_eq!(v(EE_SCENARIO_UV_CARGO), Some(2));
-    assert_eq!(v(EE_SCENARIO_UV_TRANSPORT), Some(1));
+    assert_eq!(v(EE_SCENARIO_UV_TRANSPORT), Some(0));
     // the tree is an EEUnit without a class: the class's values are 0, as no read reached them
     let tree = |field| ask(&f, 0, EE_SCENARIO_WORLD_UNIT, [TREE, field, 0, 0, 0, 0]);
     assert_eq!(tree(EE_SCENARIO_UV_CONTAINER), Some(0));

@@ -6,6 +6,7 @@
 #![deny(unreachable_patterns, non_snake_case)]
 
 use crate::units::audio::{self, Playback};
+use crate::units::uc_rest::{base_sound, inverse_max_velocity};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
@@ -13,9 +14,8 @@ use crate::combat::goal_attack::attack_of;
 
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls::ee_units_goal_point;
-use crate::units::host_fwd::{graphic_effect, world_float};
+use crate::units::host_fwd::graphic_effect;
 use crate::units::rec::with_unit;
-use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
 use crate::world::view::{ClassView, WorldRead, WorldView};
@@ -23,8 +23,6 @@ use crate::world::view::{ClassView, WorldRead, WorldView};
 use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
-use crate::units::uc_create::*;
-use crate::units::uc_rest::*;
 
 fn ptr_mut<T>(addr: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(addr as usize)
@@ -37,15 +35,6 @@ fn p(h: u64) -> *mut c_void {
 /// `goal->Call(op, a, b)` (no answer block)
 fn call(op: crate::units::rust_goal::GoalAction, goal: u64, a: u64, b: u64) -> i64 {
     crate::units::goal_obj::invoke(goal, op, (a, b))
-}
-
-/// `goal->GetGoalLocation(f)` / `GetDestination(unit, f)`: the point operation seeded with `f[0..3]`
-fn point(op: crate::units::rust_goal::GoalAction, goal: u64, unit: u64, f: &mut [f32; 4]) -> i64 {
-    let mut io = EeUnitsGoalIo::default();
-    io.f[..3].copy_from_slice(&f[..3]);
-    crate::units::goal_obj::invoke_io(goal, op, (unit, 0), &mut io);
-    f[..3].copy_from_slice(&io.f[..3]);
-    0
 }
 
 /// `ee_units_unit_set_goal(unit, goal, 0, 0)` (the units' `SetGoal(goal)`)
@@ -197,7 +186,6 @@ pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32
 /// Resolve a class statement, delegating only requests for game resources and presentation.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let other = a;
     // These operations act on the source or on the argument. Resolve any
     // dependent class or continent before committing the change.
     let edit = match op {
@@ -215,60 +203,19 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
     Some(match op {
         // These operations need the live RTS world's camera or player slots.
         // Copy only the requested data before any callback can change them.
-        EE_UNITS_UC_R_IS_SEEN => {
-            let viewer = crate::units::cu_view::current_player().unwrap_or_default();
-            i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, viewer, true))
-        }
-        EE_UNITS_UC_R_DOPPLER_PITCH => {
-            let position = with_read(|t| {
-                let w = WorldView::global(t)?;
-                let m = &w.rts().get().mTransformation.m;
-                Some([m[0][3], m[1][3], m[2][3]])
-            })?;
-            crate::units::uu_adapt::doppler_pitch_of(a, f[0], position, &mut f[2]);
-            0
-        }
         // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
-        EE_UNITS_UC_R_SOUND_VOLUME => {
-            f[0] = audio::volume(a);
-            0
-        }
-        EE_UNITS_UC_R_CONTINENT_IS_LAND => i64::from(
-            crate::astar::objects::with_continent(a, |c| c.category).unwrap_or(0)
-                == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8,
-        ),
-        EE_UNITS_UC_LAUNCH_PROJECTILE => {
-            i64::from(crate::units::uck_dispatch::game::launch_projectile(a, b as u64, [f[0], f[1], f[2]]))
-        }
         // the weather's IsInStorm(the unit's tile, false, true)
         EE_UNITS_UC_IN_STORM => {
             let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY))?;
             i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.in_snow([tx, ty])))
         }
         // `EEComputeSoundParameters(volume, the point f, f[0], f[1], f[2], 4)` (uu_ffi.rs)
-        EE_UNITS_UC_R_COMPUTE_SOUND => {
-            let at = [f[0], f[1], f[2]];
-            let volume = f[3];
-            let out = crate::units::uu_ffi::compute_sound(volume, at);
-            f[..3].copy_from_slice(&out);
-            0
-        }
         // the goals' members (EEUnitAI.cpp's one-call bodies)
-        EE_UNITS_UC_R_GOAL_DESTINATION => point(crate::units::rust_goal::GoalAction::Destination, a, unit, f),
-
-        EE_UNITS_UC_R_GATHER_RESOURCE => call(crate::units::rust_goal::GoalAction::GatherFields, a, 0, 0),
-        EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
         EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
             f[0] = inverse_max_velocity(&mut crate::units::uc_body::game::Game::default(), unit);
             0
         }
         // the effects (world effects.rs: the game's registered ones)
-        EE_UNITS_UC_PLACED_EFFECT => {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            let at = ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] };
-            effects().create(&EffectRequest { graphic_effect: a, place: EffectPlace::Placed { at } });
-            0
-        }
         EE_UNITS_UC_TRAIL_EFFECT_ON => {
             unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, false);
             0
@@ -282,32 +229,9 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         // the world's
-        EE_UNITS_UC_R_WORLD_FLOAT => {
-            f[0] = f32::from_bits(world_float(b as u32, false) as u32);
-            0
-        }
-        // more Rust bodies (round 21, fork D's second pass)
-        EE_UNITS_UC_CONTINUE_PRODUCTION => {
-            let ready = with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
-                .unwrap_or(false);
-            if ready {
-                crate::units::cu_body::start_production(&mut crate::units::cu_body::game::Game::default(), unit);
-            }
-            0
-        }
-        EE_UNITS_UC_R_CAN_GET_TO_UNIT => i64::from(crate::astar::cm_inline::can_get_to_unit(a, unit)),
-        EE_UNITS_UC_R_FIND_DROP_LOCATION => {
-            let mut at = [f[0], f[1], f[2]];
-            crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, &mut at);
-            f[..3].copy_from_slice(&at);
-            0
-        }
-        EE_UNITS_UC_R_CONTINENT_OF => crate::units::host_fwd::cm().unit_continent_at(other) as i64,
         // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
         // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
         // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies
-        EE_UNITS_UC_R_CONTINENT_AT_TILE => Game.continent_at(b as i32 as i32, c as i32 as i32) as i64,
-        EE_UNITS_UC_R_EDGE_TILE => i64::from(Game.is_edge_tile(b as i32 as i32, c as i32 as i32)),
         EE_UNITS_UC_ATTACK_FRAME_SET => {
             let (special, firing_high, over_walls, unit_type) =
                 crate::units::host_fwd::with_unit_and_class(unit, |w, u, class| {

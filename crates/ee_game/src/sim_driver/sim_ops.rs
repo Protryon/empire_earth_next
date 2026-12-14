@@ -133,10 +133,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         }
         O::UnitType => rec::uc(rec::unit_class(p)).mUnitType as i32 as i64,
         O::ComplexOnMap => i64::from(rec::rts(p).mTileNode.is_some()),
-        O::ComplexIsPriest => i64::from(ee_sim::units::uc_is::ee_units_uc_is(
-            rec::unit_class(p) as u64,
-            ee_sim::units::uc_is::EE_UNITS_UC_IS_PRIEST,
-        )),
+        O::ComplexIsPriest => i64::from(ee_sim::units::uc_is::is_priest(rec::unit_class(p) as u64)),
         O::ComplexPosition => crate::gamecpp::gameops_direct::un_position(p, &[a[0]], &[]),
         O::ComplexSetGoal => {
             ee_sim::units::goals::ee_units_unit_set_goal(p as u64, a[0] as u64, false, 0);

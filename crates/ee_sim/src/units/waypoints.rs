@@ -341,12 +341,12 @@ mod game {
         })
     }
 
-    /// The trigger host's waypoint step (`EE_UNITS_COND_WAYPOINT_STEP`, `c`): no more waypoints (0), the next one
-    /// retrieved (1), arrived (2), one left with the path done (3).
-    pub fn waypoint_step(unit: u64, c: i64) -> i64 {
+    /// Waypoint trigger checks may refresh the route before inspecting it.
+    pub fn waypoint_step(unit: u64, check: crate::units::cls_condition::WaypointCheck) -> bool {
+        use crate::units::cls_condition::WaypointCheck;
         let len = || with_list(unit, |l| l.len()).unwrap_or(0);
-        let flag = match c {
-            0 => {
+        let flag = match check {
+            WaypointCheck::Empty => {
                 let mut f = len() == 0;
                 if f && (!has_auto_path(unit) || !is_path_done(unit)) {
                     refresh_path(unit);
@@ -354,31 +354,31 @@ mod game {
                 }
                 f
             }
-            1 => {
+            WaypointCheck::Next => {
                 let count = len();
                 if count == 0 {
                     refresh_path(unit);
-                    return i64::from(len() > 0);
+                    return len() > 0;
                 }
                 if count == 1 {
                     refresh_path(unit);
                 }
-                return 1;
+                return true;
             }
-            2 => true,
-            _ => return i64::from(len() == 1 && is_path_done(unit)),
+            WaypointCheck::Arrived => true,
+            WaypointCheck::Last => return len() == 1 && is_path_done(unit),
         };
         if !flag {
-            return 0;
+            return false;
         }
         with_unit_mut(unit, |u| {
-            if c == 2 && !u.complex.mHasArrived {
-                return 0;
+            if check == WaypointCheck::Arrived && !u.complex.mHasArrived {
+                return false;
             }
             u.complex.mCollisionState = 0;
-            1
+            true
         })
-        .unwrap_or_else(|| i64::from(c == 0))
+        .unwrap_or(check == WaypointCheck::Empty)
     }
 
     /// `FindWaypointAtTile(x, y)`: the first waypoint on the tile (an off-map one at its closest tile).
