@@ -1242,7 +1242,7 @@ pub(crate) fn ee_cp_pl_update(player: u64, time: u32, scripts: crate::ai::next_g
             crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle(), scripts);
         }
         if cp.cheat_on(ops::CHEAT_REVEAL) {
-            (crate::host::game().explore_unseen)(player);
+            crate::units::tile_sight_host::explore_unseen(player);
         }
         trace_start(&cp, scripts.catalog);
         set_next_island_expansion_time(&cp);

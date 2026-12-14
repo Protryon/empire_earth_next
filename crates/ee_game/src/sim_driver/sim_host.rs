@@ -707,7 +707,7 @@ pub fn sight_capture_sweep() {
     }
     if n > 1 {
         let last = crate::gamecpp::records::g_player((n - 1) as usize);
-        crate::gamecpp::cheats::explore_unseen(last);
+        ee_sim::units::tile_sight_host::explore_unseen(last as u64);
         h(O::MapFogSeen, last, &[]);
     }
     // two full cycles of the checksum's 64 x 64 windows

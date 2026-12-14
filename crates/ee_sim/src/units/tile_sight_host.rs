@@ -154,3 +154,8 @@ pub fn map_sight(kind: Sight, player: u64) {
         _ => unreachable!("expected a whole-map operation"),
     });
 }
+
+/// Explore previously unseen tiles in a single whole-map sight capture.
+pub fn explore_unseen(player: u64) {
+    crate::app::sight_capture::whole(Sight::ExploreUnseen, player, || map_sight(Sight::ExploreUnseen, player));
+}

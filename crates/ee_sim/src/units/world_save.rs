@@ -1080,17 +1080,10 @@ pub(super) fn loaded_ghost(id: u32) -> u64 {
     };
     let unit = if g.is_complex {
         let unit = u12a_small::game::call(u12a_small::EE_UNITS_CU_T_DO_CREATE, [0; 2], [0; 2], [0.0; 3]) as u64;
-        eu_more::game::run_eu_more(eu_more::EE_UNITS_EUM_DO_INIT_COMPLEX, unit, (class, 0, player as i64));
+        eu_more::init_complex(&mut eu_more::game::Game, unit, class, player);
         unit
     } else {
-        let unit = eu_more::game::new_unit();
-        let off_map = i64::from((-10000_i32) as u32);
-        eu_more::game::run_eu_more(
-            eu_more::EE_UNITS_EUM_DO_INIT_AT,
-            unit,
-            (class, off_map | (off_map << 32), player as i64),
-        );
-        unit
+        eu_more::game::create_unit(class, [-10000; 2], player)
     };
     crate::world::game_hooks::with_world_mut(|w| restore_ghost(w, unit, &g));
     unit
