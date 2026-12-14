@@ -458,7 +458,7 @@ mod facing {
         }
         fn model_parts(&mut self, unit: u64) -> i32 {
             let model = crate::units::host_fwd::unit_model(unit);
-            (crate::host::game().ee_units_gobj_vec_len)(model, 0) as i32
+            (crate::host::game().graphic_part)(model, 0, crate::geom::graphic::Tags::Count).turrets as i32
         }
         fn stats_scale(&mut self, unit: u64) -> f32 {
             let mut f = [0.0; 4];
@@ -469,15 +469,11 @@ mod facing {
             let mut out = crate::combat::reads::EeCombatTurret::default();
             let mut f = [0.0; 4];
             let model = crate::units::host_fwd::unit_model(unit);
-            let mut xform = [[0.0f32; 4]; 4];
-            (crate::host::game().ee_units_gobj_turret_part)(
-                model,
-                index as usize,
-                Some(&mut out.position),
-                Some(&mut xform),
-            );
-            for (r, row) in xform.iter().enumerate() {
-                out.transformation[r * 4..r * 4 + 4].copy_from_slice(row);
+            if let Some(part) = (crate::host::game().graphic_turret)(model, index as usize) {
+                out.position = part.position;
+                out.transformation.copy_from_slice(part.transform.as_flattened());
+            } else {
+                out.transformation = [0.; 16];
             }
             crate::combat::cg_view::cg_plain(EE_UNITS_CG_TURRET_ANGLE, unit, 0, 0, i64::from(index), &mut f);
             out.angle = f[0];

@@ -19,6 +19,7 @@ use ee_render::gfx::effect_reads::GraphicEffect;
 use ee_render::gfx::geffect_table as table;
 use ee_render::gfx::gobj_media::{self, GraphicMedia, PartSink};
 use ee_render::renderer::textures::AnimatedTextureId;
+use ee_sim::geom::graphic::{GraphicPart, Tags, TurretPart};
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::world::unit_fields::EeUnitsWheel;
 
@@ -1160,10 +1161,50 @@ pub(crate) fn graphic_part_count(handle: usize, turrets: bool) -> usize {
     }
 }
 
-pub(crate) fn graphic_turret(handle: usize, index: usize) -> Option<EeTurretPart> {
-    let row = graphic_row(handle)?;
+pub(crate) fn graphic_turret(handle: u64, index: usize) -> Option<TurretPart> {
+    let row = graphic_row(handle as usize)?;
     let storage = row.storage.lock().unwrap();
-    storage.parts.turrets.get(index).map(|p| **p)
+    let part = storage.parts.turrets.get(index)?;
+    let p = part.mPosition;
+    Some(TurretPart { position: [p.x, p.y, p.z], transform: part.mTransformation.m })
+}
+
+/// Copy animation and tag data under one media lock. Model cache operations and
+/// simulation callbacks can then run after releasing the graphic.
+pub(crate) fn graphic_part(handle: u64, animation: usize, tags: Tags) -> GraphicPart {
+    let Some(row) = graphic_row(handle as usize) else { return GraphicPart::default() };
+    let storage = row.storage.lock().unwrap();
+    part_snapshot(&storage, animation, tags)
+}
+
+fn part_snapshot(storage: &GraphicAllocation, animation: usize, tags: Tags) -> GraphicPart {
+    let r = &storage.record;
+    let model = r.mModels.get(animation).copied().flatten();
+    let list = r.mTags.as_ref().and_then(|lists| match tags {
+        Tags::Count | Tags::Weapon | Tags::WeaponWithTurrets => lists.weapon(animation),
+        Tags::Kind(kind) => lists.find(model?, kind),
+    });
+    let points = match (tags, list) {
+        (Tags::Count, _) | (_, None) => Vec::new(),
+        (_, Some(list)) => list.points().iter().map(|p| (p.model, p.index)).collect(),
+    };
+    let point = |p: ee_base::math::types::Ge3DPoint| [p.x, p.y, p.z];
+    GraphicPart {
+        main: r.mModel,
+        model,
+        sounds: [&r.mSounds1, &r.mSounds2].map(|v| v.get(animation).copied().unwrap_or_default() as u64),
+        top: point(r.mTopPoint),
+        default_point: point(r.mDefaultPoint),
+        turrets: storage.parts.turrets.len(),
+        orbitals: storage.parts.orbitals.len(),
+        tag_count: list.map(|v| v.len()),
+        turret_models: if matches!(tags, Tags::WeaponWithTurrets) {
+            storage.parts.turrets.iter().map(|p| p.mModel).collect()
+        } else {
+            Vec::new()
+        },
+        points,
+    }
 }
 
 /// `((EESoundObject*)sound)->mSampleID`.
@@ -1423,6 +1464,36 @@ mod tests {
                 assert_eq!(name.as_ref(), format!("{row}-{}", slot + 1).as_bytes());
             }
         }
+    }
+
+    #[test]
+    fn graphic_part_reads_one_animation_and_survives_teardown() {
+        let mut row = graphic_new(Box::new(std::array::from_fn(|_| Box::<[u8]>::default())));
+        let model = ModelHandle::new(2, std::num::NonZeroU32::MIN);
+        row.record.mModel = Some(model);
+        row.record.mModels[3] = Some(model);
+        row.record.mSounds1[3] = 15;
+        row.record.mSounds2[3] = 32;
+        row.record.mTopPoint.z = 4.0;
+        row.parts.turrets.push(Box::new(EeTurretPart {
+            mPosition: Default::default(),
+            mTransformation: Default::default(),
+            mModel: Some(model),
+        }));
+        let missing = part_snapshot(&row, usize::MAX, Tags::Count);
+        assert_eq!(missing.model, None);
+        assert_eq!(missing.main, Some(model));
+        assert_eq!(missing.sounds, [0, 0]);
+        assert_eq!(missing.turrets, 1);
+        assert!(missing.turret_models.is_empty());
+        let part = part_snapshot(&row, 3, Tags::WeaponWithTurrets);
+        drop(row);
+        assert_eq!(part.model, Some(model));
+        assert_eq!(part.sounds, [15, 32]);
+        assert_eq!(part.top[2], 4.0);
+        assert_eq!(part.turret_models, [Some(model)]);
+        assert_eq!(part.tag_count, None);
+        assert!(part.points.is_empty());
     }
 
     #[test]

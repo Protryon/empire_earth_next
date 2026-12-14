@@ -82,12 +82,12 @@ fn read(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, _arg: i32) 
         EE_COMBAT_Q_TAG_COUNT => {
             let anim = read_unit(object, |u| u.complex.mAnimation as usize).unwrap_or(0);
             let model = crate::units::host_fwd::unit_model(object);
-            let tags = (crate::host::game().ee_units_gobj_tag_points)(model, anim);
-            Some((crate::host::game().ee_units_tag_op)(0, tags, 0).1 as u32)
+            let part = (crate::host::game().graphic_part)(model, anim, crate::geom::graphic::Tags::Count);
+            Some(part.tag_count.unwrap_or(0) as u32)
         }
         EE_COMBAT_Q_TURRET_PARTS => {
             let model = crate::units::host_fwd::unit_model(object);
-            Some((crate::host::game().ee_units_gobj_vec_len)(model, 0) as u32)
+            Some((crate::host::game().graphic_part)(model, 0, crate::geom::graphic::Tags::Count).turrets as u32)
         }
         _ => None,
     };
@@ -261,11 +261,11 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
         }
         EE_COMBAT_W_DM_HAS_MODEL => {
             let model = crate::units::host_fwd::unit_model(object);
-            u64::from((crate::host::game().ee_units_gobj_main_model)(model).is_some())
+            u64::from((crate::host::game().graphic_part)(model, 0, crate::geom::graphic::Tags::Count).main.is_some())
         }
         EE_COMBAT_W_DM_DEFAULT_POINT => {
             let model = crate::units::host_fwd::unit_model(object);
-            let p = (crate::host::game().ee_units_gobj_point)(model, false);
+            let p = (crate::host::game().graphic_part)(model, 0, crate::geom::graphic::Tags::Count).default_point;
             a[0] = i64::from(p[0].to_bits());
             a[1] = i64::from(p[1].to_bits());
             a[2] = i64::from(p[2].to_bits());
