@@ -1,7 +1,5 @@
 use super::*;
-use crate::units::player::{
-    EeUnitsPlayerIo, EE_UNITS_PLAYER_IS_LOCAL, EE_UNITS_PLAYER_NODE, EE_UNITS_PLAYER_NODE_INFO,
-};
+use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_NODE, EE_UNITS_PLAYER_NODE_INFO};
 use crate::units::player_stats::EeUnitsPlayerStats;
 
 /// A player's world: its units by address (1..), their order, the tech nodes (id -> node kind, made class), the
@@ -32,6 +30,16 @@ struct World {
 }
 
 impl PlayerHost for World {
+    fn local(&self) -> bool {
+        true
+    }
+    fn request_sharing(&mut self, other: i64, add: bool) {
+        self.log.push(format!("request {other} {add}"));
+    }
+    fn complex_sight(&mut self, u: u64, on: bool) {
+        self.log.push(format!("sight {u} {on}"));
+    }
+
     fn class(&mut self, t: i64) -> Option<crate::units::player::Class> {
         Some(crate::units::player::Class { hero: self.heroes.contains(&t), ..Default::default() })
     }
@@ -120,7 +128,6 @@ impl PlayerHost for World {
                 io.f[0] = self.draws.remove(0);
                 0
             }
-            EE_UNITS_PLAYER_IS_LOCAL => 1,
             EE_UNITS_PLAYER_SET_VALUE => {
                 self.log.push(format!("{op} {} {} {}", a[0], a[1], a[2]));
                 0
@@ -394,7 +401,7 @@ fn wonders_count_per_type_and_grant_their_power_once() {
     });
     assert_eq!(r.fields.mWonderState.powers, [5]);
     assert_eq!(r.fields.mWonderState.counts.get(&0x80), Some(&2));
-    assert_eq!(w.log, ["62 1 1", "68 102 1"], "the listing, then the one enemy shares its sight");
+    assert_eq!(w.log, ["62 1 1", "request 102 true"], "the listing, then the one enemy shares its sight");
     w.log.clear();
     r.run(&mut w, |p| {
         p.remove_wonder(1);
@@ -402,7 +409,7 @@ fn wonders_count_per_type_and_grant_their_power_once() {
     });
     assert!(r.fields.mWonderState.powers.is_empty());
     assert!(r.fields.mWonderState.counts.is_empty());
-    assert_eq!(w.log, ["62 1 0", "62 2 0", "68 102 0"]);
+    assert_eq!(w.log, ["62 1 0", "62 2 0", "request 102 false"]);
 }
 
 #[test]
@@ -519,7 +526,10 @@ fn an_improvement_rescales_the_units_of_its_type() {
         p.apply_improvement(0x90, 11, false);
         p.apply_improvement(0x90, 3, false);
     });
-    assert_eq!(w.log, ["105 1 0", "105 2 0", "level 144 11 1", "105 1 1", "105 2 1", "level 144 3 1"]);
+    assert_eq!(
+        w.log,
+        ["sight 1 false", "sight 2 false", "level 144 11 1", "sight 1 true", "sight 2 true", "level 144 3 1"]
+    );
     // no upgrade: nothing
     w.log.clear();
     w.upgrade = None;
@@ -539,6 +549,9 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     struct Slavery(World);
     impl PlayerHost for Slavery {
+        fn local(&self) -> bool {
+            true
+        }
         fn produce(&mut self, source: u64, made: usize) -> bool {
             self.0.produce(source, made)
         }

@@ -148,8 +148,6 @@ pub const EE_UNITS_PLAYER_PENDING_POPULATION: i32 = 61;
 pub const EE_UNITS_PLAYER_WONDER_LIST: i32 = 62;
 /// `gUnitSetManager.GetSet(i[0])->Contains(i[1])` (0 without the set)
 pub const EE_UNITS_PLAYER_SET_CONTAINS: i32 = 64;
-/// player `i[0]`'s (an `EEPlayer*`) `AddSightSharer(this)` (`i[1]` 1) or `RemoveSightSharer(this)`
-pub const EE_UNITS_PLAYER_SIGHT_SHARER: i32 = 68;
 /// `mHealedUnitSet = gUnitSetManager.GetSet(i[0])` (`i[1]` 1) or NULL
 pub const EE_UNITS_PLAYER_HEALED_SET: i32 = 69;
 /// `mPlayerID`
@@ -158,8 +156,6 @@ pub const EE_UNITS_PLAYER_ID: i32 = 70;
 pub const EE_UNITS_PLAYER_AT: i32 = 83;
 /// container `i[0]`'s class's `mCategory`
 pub const EE_UNITS_PLAYER_CONTAINER_CATEGORY: i32 = 111;
-/// unit `i[0]`'s complex unit's `SightOnHere()` (`i[1]` 1) or `SightOffHere()`
-pub const EE_UNITS_PLAYER_COMPLEX_SIGHT: i32 = 105;
 /// complex unit `i[0]`'s `mFlightTime` (`i[0]`) and `mPower` (`i[1]`)
 pub const EE_UNITS_PLAYER_COMPLEX_VALUES: i32 = 106;
 /// complex unit `i[0]`'s `SetFlightTime(i[1])` (`i[2]` 0) or `SetPower(i[1])` (1); unit `i[0]`'s `SetHitPoints(i[1])`
@@ -845,7 +841,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             if p != me {
                 let player = self.h.ask(EE_UNITS_PLAYER_AT, &[p]);
                 if player != 0 && enemy == Some(1) {
-                    self.h.ask(EE_UNITS_PLAYER_SIGHT_SHARER, &[player, i64::from(add)]);
+                    self.h.request_sharing(player, add);
                 }
             }
             p += 1;
@@ -936,7 +932,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn complex_sight(&mut self, unit_type: u32, on: bool) {
         for (x, u) in self.units_of(unit_type) {
             if u.complex != 0 {
-                self.h.ask(EE_UNITS_PLAYER_COMPLEX_SIGHT, &[x, i64::from(on)]);
+                self.h.complex_sight(x as u64, on);
             }
         }
     }
@@ -1025,7 +1021,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             return;
         }
         self.saved_mut(|s| s.mFreeUnitCounter = 0);
-        if self.h.ask(crate::units::player::EE_UNITS_PLAYER_IS_LOCAL, &[]) != 0 {
+        if self.h.local() {
             self.h.play_slavery_sound();
         }
         self.saved_mut(|s| s.mFreeUnitInterval = s.mFreeUnitInterval.wrapping_add(1));

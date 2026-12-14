@@ -118,8 +118,6 @@ pub const EE_UNITS_PLAYER_CAN_AFFORD: i32 = 15;
 pub const EE_UNITS_PLAYER_REASON: i32 = 16;
 /// `mSavedGroups.Lower(i[0], i[1])`
 pub const EE_UNITS_PLAYER_STATS_LOWER: i32 = 17;
-/// whether the player is the local player
-pub const EE_UNITS_PLAYER_IS_LOCAL: i32 = 22;
 
 const REASON_MAXIMUM_BUILT: i64 = 1;
 const REASON_HERO_LIMIT: i64 = 2;
@@ -137,6 +135,30 @@ pub trait PlayerHost {
     }
     #[cfg(not(test))]
     fn live(&self) -> &FnHost;
+    #[cfg(test)]
+    fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy {
+        panic!("test host does not implement diplomacy")
+    }
+    #[cfg(not(test))]
+    fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy;
+    fn request_sharing(&mut self, other: i64, add: bool) {
+        let h = self.live();
+        if let Some(refs) = refs_of(h.resolve(other)) {
+            with_ref(&refs, |p| p.sight_sharer(h.player as i64, add));
+        }
+    }
+    fn complex_sight(&mut self, unit: u64, on: bool) {
+        #[cfg(not(test))]
+        super::player_diplomacy::set_sight(super::rec::complex_handle(unit), on);
+        #[cfg(test)]
+        panic!("unexpected complex sight {unit} {on}");
+    }
+    fn local(&self) -> bool {
+        #[cfg(not(test))]
+        return super::cu_view::current_player() == Some(self.live().player as u64);
+        #[cfg(test)]
+        panic!("test did not provide a local player");
+    }
     fn play_state(&mut self) -> PlayState {
         self.live().f.play_state()
     }
@@ -876,7 +898,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.h.improvement_time(improvement, second) as f32
         };
         self.queued_mut(|q| q.entry(unit_type).0 = time);
-        if self.h.ask(EE_UNITS_PLAYER_IS_LOCAL, &[]) != 0 {
+        if self.h.local() {
             self.h.refresh_group();
         }
         false
@@ -1002,6 +1024,13 @@ pub(crate) trait PlayerQuery: Sized {
 }
 
 impl FnHost {
+    pub(crate) fn resolve(&self, other: i64) -> u64 {
+        if other == 0 {
+            self.player as u64
+        } else {
+            other as u64
+        }
+    }
     pub(crate) fn read<Q: PlayerQuery>(&self, q: Q) -> Q::Output {
         q.query(self.player as u64)
     }
@@ -1015,6 +1044,10 @@ pub struct FnHost {
 }
 
 impl PlayerHost for FnHost {
+    #[cfg(not(test))]
+    fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy {
+        self
+    }
     fn live(&self) -> &FnHost {
         self
     }
