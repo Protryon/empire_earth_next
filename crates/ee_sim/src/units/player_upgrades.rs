@@ -226,40 +226,19 @@ fn class_upgrade_in(world: &crate::World, unit: u64, player: u64, launcher: bool
     Some(world.player_by_handle(owner).and_then(|p| p.objects.upgrades.get(ty)).copied().unwrap_or(0))
 }
 
-/// Read the selected upgrade while the owning unit, class, and player are
-/// still borrowed. No upgrade pointer escapes into a second stats lookup.
-struct UnitStats {
-    max_hit_points: i32,
-    launch_speed: f32,
+/// Health scales with the owning player's upgrade, including a staged
+/// player whose world slot still contains the previous game.
+pub(super) fn max_hit_points_in(world: &crate::World, unit: u64) -> Option<i32> {
+    let handle = class_upgrade_in(world, unit, 0, false)?;
+    Some(world.upgrade(handle)?.fields.mMaxHitPoints)
 }
 
-fn unit_stats(unit: u64, launcher: bool) -> Option<UnitStats> {
-    crate::world::game_hooks::with_world(|world| {
-        let handle = class_upgrade_in(world, unit, 0, launcher)?;
-        let fields = &world.upgrade(handle)?.fields;
-        Some(UnitStats { max_hit_points: fields.mMaxHitPoints, launch_speed: fields.mLaunchSpeed })
-    })
-}
-
-/// The unit host's statement `op` on unit `unit` (EEUnit.cpp `ee_units_eum_host`): the upgrade's maximum hit points
-/// (`a` the other unit), the unit's stats set to its player's upgrade (`a` the player `Init` just gave it).
-pub fn eum(op: i32, unit: u64, a: u64) -> Option<i64> {
-    use crate::units::eu_more::{EE_UNITS_EUM_SET_STATS, EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS};
-    match op {
-        EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS => Some(i64::from(unit_stats(a, false)?.max_hit_points)),
-        EE_UNITS_EUM_SET_STATS => {
-            // the upgrade of the player object `Init` was given (the original's `mPlayer`, a pointer), not of the
-            // unit's player id: while a reload loads its game state (`ReloadSavedGame`: the save loaded, then the
-            // old world cleared), the id's world slot still holds the old world's player, whose upgrades the clear
-            // frees (the scenario editor's Return to Editor read a freed upgrade's model)
-            crate::world::game_hooks::with_world_mut(|world| {
-                let upgrade = class_upgrade_in(world, unit, a, false)?;
-                crate::units::rec::unit_mut_in(world, unit)?.unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
-                Some(0)
-            })
-        }
-        _ => None,
-    }
+/// During reload use the owner supplied to Init, before it replaces the
+/// previous player in the world's slot.
+pub(super) fn assign_stats_in(world: &mut crate::World, unit: u64, owner: u64) -> Option<()> {
+    let upgrade = class_upgrade_in(world, unit, owner, false)?;
+    crate::units::rec::unit_mut_in(world, unit)?.unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
+    Some(())
 }
 
 /// The shots' host statement `op` on complex unit `unit` (EEUnitClassShots.cpp `ee_units_ucs_host`): f0 = its
@@ -269,7 +248,10 @@ pub fn ucs(op: i32, unit: u64, f: &mut [f32; 4]) -> Option<i64> {
     if op != EE_UNITS_UCS_LAUNCH_SPEED && op != EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED {
         return None;
     }
-    f[0] = unit_stats(unit, true)?.launch_speed;
+    f[0] = crate::world::game_hooks::with_world(|world| {
+        let handle = class_upgrade_in(world, unit, 0, true)?;
+        Some(world.upgrade(handle)?.fields.mLaunchSpeed)
+    })?;
     Some(0)
 }
 

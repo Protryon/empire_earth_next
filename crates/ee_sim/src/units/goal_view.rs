@@ -43,8 +43,7 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
             }
             // units round 16 (fork C): the one-call statements
             EE_UNITS_GOAL_HOST_REGROW => {
-                let w = crate::units::eu_more::EE_UNITS_EUM_DO_REGROW_FOREST;
-                crate::units::eu_more::game::ee_units_eu_more(w, a as usize as _, b as usize as _, 0, 0);
+                crate::units::eu_more::regrow_forest(&mut crate::units::eu_more::game::Game, a, b);
                 return Some(0);
             }
             crate::combat::goal_heal::EE_COMBAT_G_RELEASE_HEAL_EFFECT => {

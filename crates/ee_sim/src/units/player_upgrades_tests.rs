@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::ids::{ClassId, PlayerId};
-use crate::units::eu_more::EE_UNITS_EUM_SET_STATS;
 use crate::world::game_hooks::{with_world, with_world_mut};
 use crate::world::player::Player;
 use crate::world::unit::Unit;
@@ -47,10 +46,10 @@ fn init_stats_are_the_given_players_while_a_reload_shares_the_id() {
     });
     assert_eq!(with_world(|w| w.player_handle(id)), with_world(|w| w.player(id).unwrap().as_handle()));
 
-    assert_eq!(eum(EE_UNITS_EUM_SET_STATS, unit, loaded_handle), Some(0));
+    assert_eq!(with_world_mut(|w| assign_stats_in(w, unit, loaded_handle)), Some(()));
     assert_eq!(stats(unit), NEW_UPGRADE);
     // without a player given: the unit's own player (the id's)
-    assert_eq!(eum(EE_UNITS_EUM_SET_STATS, unit, 0), Some(0));
+    assert_eq!(with_world_mut(|w| assign_stats_in(w, unit, 0)), Some(()));
     assert_eq!(stats(unit), OLD_UPGRADE);
     with_world_mut(|w| {
         let _ = w.take_player_by_addr(loaded_handle as usize);
@@ -211,7 +210,6 @@ fn table_bounds_and_class_presence_are_distinct_during_load() {
 
 #[test]
 fn unit_and_launcher_stats_require_a_live_upgrade() {
-    use crate::units::eu_more::EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS;
     use crate::units::ucs_shots::EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED;
     use crate::world::UnitClassUpgrade;
     let (unit, weapon, base) = with_world_mut(|w| {
@@ -238,7 +236,7 @@ fn unit_and_launcher_stats_require_a_live_upgrade() {
         u.complex.mLauncherClass = Some(launcher);
         (w.units_mut().insert(u, false).1, weapon, base)
     });
-    assert_eq!(eum(EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS, 0, unit), Some(164));
+    assert_eq!(with_world(|w| max_hit_points_in(w, unit)), Some(164));
     let mut out = [1.0; 4];
     assert_eq!(ucs(EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED, unit, &mut out), Some(0));
     assert_eq!(out, [25.5, 1.0, 1.0, 1.0]);

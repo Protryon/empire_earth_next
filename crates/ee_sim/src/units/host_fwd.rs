@@ -16,7 +16,6 @@ use crate::units::cu_life::*;
 use crate::units::cu_misc::*;
 use crate::units::cu_small::*;
 use crate::units::cu_world::*;
-use crate::units::eu_more::*;
 use crate::units::goal_obj::invoke;
 use crate::units::rec::{with_unit, with_unit_mut};
 use crate::units::uc_body::UnitEdit;
@@ -1235,59 +1234,18 @@ pub(super) fn update_influence(unit: u64, position: Option<(i32, i32)>) {
     }
 }
 
-/// Answer a unit operation when its implementation lives in this module.
-///
-/// # Safety
-/// As the host's: `unit` a live `EEUnit`, `a` the statement's object.
-pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    let tile_xy = |u: u64| with_unit(u, |x| (x.rts.mTileX, x.rts.mTileY)).unwrap_or((0, 0));
-    Some(match op {
-        EE_UNITS_EUM_DEACTIVATE => {
-            crate::app::active_ffi::queue_unit(crate::units::rec::complex_handle(unit), false);
-            0
-        }
-        EE_UNITS_EUM_RTS_INVALIDATE => {
-            crate::units::player_roster::invalidate(unit);
-            0
-        }
-        EE_UNITS_EUM_RANDOM => crate::units::uc_view::physics_random_range(b as i32, c as i32) as i64,
-        // the forests (astar records; cm_world.rs): GetForestAt(this), a's GetNextRenewal() <= the game time
-        // (unsigned), RegrowTrees(this's tile, b, c), SetNextRenewal(b)
-        EE_UNITS_EUM_FOREST => cm().unit_area_at(crate::astar::cm_queries::CmArea::Forest, unit) as i64,
-        EE_UNITS_EUM_FOREST_DUE => i64::from(
-            crate::astar::objects::with_forest(a, |f| f.next_renewal).unwrap_or(0)
-                <= crate::units::cu_view::game_time() as i32 as u32,
-        ),
-        EE_UNITS_EUM_REGROW => {
-            let (tx, ty) = tile_xy(unit);
-            crate::astar::cm_world::ee_astar_forest_regrow(a, tx, ty, b as i32, c as i32);
-            0
-        }
-        EE_UNITS_EUM_SET_NEXT_RENEWAL => {
-            crate::astar::objects::with_forest(a, |f| f.next_renewal = b as i32 as u32);
-            0
-        }
-        // gDataPreLoading->PostUnloadUnitClass / PostLoadUnitClass(mPlayer->mPlayerID, mUnitClass->mUnitType)
-        EE_UNITS_EUM_POST_UNLOAD | EE_UNITS_EUM_POST_LOAD => {
-            let (owner, ty) = with_unit_and_class(unit, |w, u, cls| {
-                (crate::units::rec::player_handle_in(w, u.rts.mPlayer), cls.map_or(0, |c| c.fields.mUnitType as i32))
-            })
-            .unwrap_or_default();
-            preload_post(MediaPost::class(op == EE_UNITS_EUM_POST_LOAD), owner, ty);
-            0
-        }
-        EE_UNITS_EUM_UNLOAD_MEDIA | EE_UNITS_EUM_SET_CLASS_MEDIA => {
-            let media = if op == EE_UNITS_EUM_UNLOAD_MEDIA {
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD
-            } else {
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD
-            };
-            unit_class_media(unit, media);
-            0
-        }
-        EE_UNITS_EUM_FOREST_TILES => i64::from(crate::astar::cm_io::area_tile_count(a)),
-        _ => return None,
-    })
+/// Only queue media after releasing the owner and class records.
+pub(super) fn unit_media(unit: u64, load: bool, background: bool) {
+    if background {
+        let (owner, ty) = with_unit_and_class(unit, |w, u, cls| {
+            (crate::units::rec::player_handle_in(w, u.rts.mPlayer), cls.map_or(0, |c| c.fields.mUnitType as i32))
+        })
+        .unwrap_or_default();
+        preload_post(MediaPost::class(load), owner, ty);
+    } else {
+        use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
+        unit_class_media(unit, if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD });
+    }
 }
 
 /// The answer of the sight host's statement `op` (the tile sight's and the cloaking utilities'; None: the C++ host
