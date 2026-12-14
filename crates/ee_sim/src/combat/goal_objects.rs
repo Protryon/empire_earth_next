@@ -1,31 +1,7 @@
-//! The attack-ground, attack-unit (R5b.2, the twelfth round) and heal goals (the fourteenth) whole in Rust: each is an `EEUGRust` (the
-//! core lane's goal class whose state and bodies are Rust's, ee/EEUGRust.h), its own state a record here keyed by the
-//! goal object's address, its bodies over a host of the C++ objects' operations (ee_units' goal host, `EeCombatGoalTable`: the unit's
-//! reach, location and group, the actions, the typed file calls). The trigger tests and steps were Rust already
-//! (goals.rs); the C++ keeps the object (the base goal's fields and vtable) and the text formatting of the debug and
-//! out-of-synch dumps.
-//!
-//! Determinism: the records are read and written by key only (a `BTreeMap`, never iterated in the game); the floats
-//! are kept as their bits and copied, never computed, except `GetDestination`'s floors (`UMFloor`, ee_ge's).
-
+//! Simulation host and record access for attack and heal goals.
 use crate::combat::world_views::{read_world, write_world};
+use crate::units::rust_goal::GoalOp;
 use crate::world::goal::GoalKind;
-
-// ---- the host's operations (the goal host's, from 1000): `unit` the call's unit, `args` the arguments and answers
-
-/// `inUnit->CanReachTile(args[0], args[1])`.
-pub const EE_COMBAT_G_CAN_REACH_TILE: i32 = 1001;
-/// the unit's location's x, y, z as float bits into `args[0..3]`.
-pub const EE_COMBAT_G_UNIT_LOCATION: i32 = 1002;
-/// `if (inUnit->mActiveGroup != NULL) inUnit->mActiveGroup->TellGroup(inUnit, point)`, the point's bits in
-/// `args[0..3]`; answers whether the unit had a group.
-pub const EE_COMBAT_G_TELL_GROUP: i32 = 1003;
-/// `inUnit->StartAction(args[0]); inUnit->mUnitClass->ActionChanged(inUnit)`.
-pub const EE_COMBAT_G_START_ACTION: i32 = 1004;
-/// the file's `Write(float)` of the bits in `args[0]`; answers the result.
-pub const EE_COMBAT_G_WRITE_F32: i32 = 1010;
-/// the file's `Read(float)` into `args[0]` (bits; its value before the read in `args[0]` too); answers the result.
-pub const EE_COMBAT_G_READ_F32: i32 = 1011;
 
 /// `kActionInitialAttackState` (ee/EEUnitAction.h).
 pub const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;
@@ -35,18 +11,14 @@ pub const ACTION_CHECK_RANGE: i32 = 2013;
 /// The arguments and answers of one host operation.
 pub type EeCombatGoalArgs = [i64; 8];
 
-/// The C++ objects' operations behind the goals' bodies (a mock in the tests).
+/// Combat goal operations supplied by the simulation or a test host.
 pub trait GoalHost {
     #[cfg(test)]
     fn records_world(&self) -> Option<&crate::World> {
         None
     }
-    fn op(&mut self, code: i32, unit: u64, args: &mut EeCombatGoalArgs) -> i64;
-    /// an operation with a second handle (ee_units' host's `b`)
-    fn op_ab(&mut self, code: i32, a: u64, b: u64, args: &mut EeCombatGoalArgs) -> i64 {
-        let _ = b;
-        self.op(code, a, args)
-    }
+    fn op(&mut self, code: GoalOp, unit: u64, args: &mut EeCombatGoalArgs) -> i64;
+    fn allocate_goal(&mut self, kind: u8, arg: bool) -> u64;
     /// the unit's class's name (empty without a class)
     fn class_name(&mut self, _unit: u64) -> String {
         String::new()
@@ -59,45 +31,41 @@ pub type EeCombatGoalIo = crate::units::rust_goal::EeUnitsGoalIo;
 /// The common goal host (`EeUnitsGoalHost`: same type, no mirror mismatch).
 pub type EeCombatGoalTable = crate::units::rust_goal::EeUnitsGoalHost;
 
-/// The goals' host over the C++ table: `args` are the block's ints, `unit` its first handle.
+/// The combat adapter borrows the goal's file and text context.
 pub struct TableHost<'a>(pub &'a EeCombatGoalTable);
 
 /// Combat stores a single value in the first argument. A read starts
 /// from its prior value and writes back even when the file reports EOF.
 pub(crate) fn transfer_field(
     file: &mut impl crate::units::goal_obj::GoalFile,
-    code: i32,
+    code: GoalOp,
     value: &mut i64,
 ) -> Option<i32> {
-    use crate::combat::goal_attack::{
-        EE_COMBAT_G_READ_BOOL, EE_COMBAT_G_READ_I32, EE_COMBAT_G_READ_U32, EE_COMBAT_G_WRITE_BOOL,
-        EE_COMBAT_G_WRITE_I32, EE_COMBAT_G_WRITE_U32,
-    };
     Some(match code {
-        EE_COMBAT_G_WRITE_F32 | EE_COMBAT_G_READ_F32 if !file.is_open() => 4,
-        EE_COMBAT_G_WRITE_U32 => file.write_u32(*value as u32),
-        EE_COMBAT_G_WRITE_I32 => file.write_i32(*value as i32),
-        EE_COMBAT_G_WRITE_F32 => file.write_f32(f32::from_bits(*value as u32)),
-        EE_COMBAT_G_WRITE_BOOL => file.write_bool(*value != 0),
-        EE_COMBAT_G_READ_U32 => {
+        GoalOp::WriteF32 | GoalOp::ReadF32 if !file.is_open() => 4,
+        GoalOp::WriteU32 => file.write_u32(*value as u32),
+        GoalOp::WriteI32 => file.write_i32(*value as i32),
+        GoalOp::WriteF32 => file.write_f32(f32::from_bits(*value as u32)),
+        GoalOp::WriteBool => file.write_bool(*value != 0),
+        GoalOp::ReadU32 => {
             let mut v = *value as u32;
             let status = file.read_u32(&mut v);
             *value = v.into();
             status
         }
-        EE_COMBAT_G_READ_I32 => {
+        GoalOp::ReadI32 => {
             let mut v = *value as i32;
             let status = file.read_i32(&mut v);
             *value = v.into();
             status
         }
-        EE_COMBAT_G_READ_F32 => {
+        GoalOp::ReadF32 => {
             let mut v = f32::from_bits(*value as u32);
             let status = file.read_f32(&mut v);
             *value = v.to_bits().into();
             status
         }
-        EE_COMBAT_G_READ_BOOL => {
+        GoalOp::ReadBool => {
             let mut v = *value != 0;
             let status = file.read_bool(&mut v);
             *value = v.into();
@@ -109,12 +77,8 @@ pub(crate) fn transfer_field(
 
 impl TableHost<'_> {
     /// An operation of ee_units' common host with its whole block (`a`, `b` the handles).
-    pub fn call(&mut self, code: i32, a: u64, b: u64, io: &mut EeCombatGoalIo) -> i64 {
-        #[cfg(not(test))]
-        if let Some(v) = crate::units::goal_view::goal_view(code, a, b, io) {
-            return v;
-        }
-        crate::units::goal_obj::base_host_op(self.0, code, [a, b], io)
+    pub fn call(&mut self, code: GoalOp, a: u64, b: u64, io: &mut EeCombatGoalIo) -> i64 {
+        crate::units::rust_goal::OpHost(self.0).call(code, a, b, io)
     }
 }
 
@@ -124,77 +88,75 @@ fn linked_parts(w: &crate::World, u: &crate::world::UnitView<'_>) -> i64 {
         | i64::from(w.units().handle_of_opt(u.previous_part_id()) != 0) << 1
 }
 
-/// The plain reads of the combat goals' operations, over the world views (the units' lane, round 2: they were
-/// the combat goals' host's (`GoalOp`) one-line cases); None for another operation (or no unit), which the C++ answers.
+/// Unit queries share handle validation and a bounded World borrow.
 #[cfg(not(test))]
-fn view_read(code: i32, unit: u64) -> Option<i64> {
-    use crate::combat::goal_attack::{
-        EE_COMBAT_G_AMMO_TYPE, EE_COMBAT_G_CATEGORY, EE_COMBAT_G_COMPLEX, EE_COMBAT_G_FAMILY, EE_COMBAT_G_HIT_POINTS,
-        EE_COMBAT_G_ID, EE_COMBAT_G_ON_TILE, EE_COMBAT_G_PARTS, EE_COMBAT_G_PLAYER, EE_COMBAT_G_VELOCITY,
-    };
-    use crate::combat::goal_dispatch::{EE_COMBAT_G_HAS_GROUP, EE_COMBAT_G_MAX_HIT_POINTS};
+fn view_read(code: GoalOp, unit: u64, args: &mut EeCombatGoalArgs) -> Option<i64> {
     if !matches!(
         code,
-        EE_COMBAT_G_ON_TILE
-            | EE_COMBAT_G_COMPLEX
-            | EE_COMBAT_G_PARTS
-            | EE_COMBAT_G_FAMILY
-            | EE_COMBAT_G_CATEGORY
-            | EE_COMBAT_G_ID
-            | EE_COMBAT_G_HIT_POINTS
-            | EE_COMBAT_G_VELOCITY
-            | EE_COMBAT_G_PLAYER
-            | EE_COMBAT_G_AMMO_TYPE
-            | EE_COMBAT_G_MAX_HIT_POINTS
-            | EE_COMBAT_G_HAS_GROUP
+        GoalOp::OnTile
+            | GoalOp::Complex
+            | GoalOp::Parts
+            | GoalOp::Family
+            | GoalOp::Category
+            | GoalOp::Id
+            | GoalOp::CombatHitPoints
+            | GoalOp::Velocity
+            | GoalOp::Player
+            | GoalOp::AmmoType
+            | GoalOp::MaxHitPoints
+            | GoalOp::HasGroup
+            | GoalOp::Tile
+            | GoalOp::UnitLocation
     ) {
         return None;
     }
     read_world(|w| {
         let u = crate::world::UnitView::from_world_handle(w, unit)?;
         Some(match code {
-            EE_COMBAT_G_ON_TILE => i64::from(u.has_tile_node()),
-            EE_COMBAT_G_COMPLEX => u.complex_unit_handle_in(w) as i64,
-            EE_COMBAT_G_PARTS => linked_parts(w, &u),
-            EE_COMBAT_G_FAMILY => u.class_in(w)?.family() as i64,
-            EE_COMBAT_G_CATEGORY => u.class_in(w)?.category() as i64,
-            EE_COMBAT_G_ID => i64::from(u.id()),
-            EE_COMBAT_G_HIT_POINTS => u.hit_points(),
-            EE_COMBAT_G_VELOCITY => {
+            GoalOp::UnitLocation => {
+                args[..3].copy_from_slice(&u.location_in(w).map(|v| i64::from(v.to_bits())));
+                0
+            }
+            GoalOp::Tile => {
+                let (x, y) = u.tile_xy();
+                args[..4].copy_from_slice(&[x, y, x, y]);
+                0
+            }
+            GoalOp::OnTile => i64::from(u.has_tile_node()),
+            GoalOp::Complex => u.complex_unit_handle_in(w) as i64,
+            GoalOp::Parts => linked_parts(w, &u),
+            GoalOp::Family => u.class_in(w)?.family() as i64,
+            GoalOp::Category => u.class_in(w)?.category() as i64,
+            GoalOp::Id => i64::from(u.id()),
+            GoalOp::CombatHitPoints => u.hit_points(),
+            GoalOp::Velocity => {
                 let v: f32 = u.complex_fields().mVelocity;
                 i64::from(v.to_bits())
             }
-            EE_COMBAT_G_PLAYER => u.player_in(w).map_or(0, |p| p.handle() as i64),
-            EE_COMBAT_G_AMMO_TYPE => u.class_in(w)?.unit_class().fields.mAmmoType as i64,
-            EE_COMBAT_G_MAX_HIT_POINTS => u.stats()?.max_hit_points(),
+            GoalOp::Player => u.player_in(w).map_or(0, |p| p.handle() as i64),
+            GoalOp::AmmoType => u.class_in(w)?.unit_class().fields.mAmmoType as i64,
+            GoalOp::MaxHitPoints => u.stats()?.max_hit_points(),
             _ => i64::from(u.active_group_handle() != 0),
         })
     })
 }
 
 #[cfg(test)]
-fn view_read(_code: i32, _unit: u64) -> Option<i64> {
+fn view_read(_code: GoalOp, _unit: u64, _args: &mut EeCombatGoalArgs) -> Option<i64> {
     None
 }
 
-/// The plain reads and stores with arguments over the world views (the units behaviour lane, round 1: they were
-/// the combat goals' host's (`GoalOp`) cases): the location, the tiles, the attackers' count, the players' reads and attack count,
-/// the class's flare flag, the heal's clock, the save's version flags. None for another operation.
+/// Writes, player queries, attack eligibility, healing clocks and save flags.
 #[cfg(not(test))]
-fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
-    use crate::combat::goal_attack::{
-        EE_COMBAT_G_ATTACKER_FLAGS, EE_COMBAT_G_CAN_BE_ATTACKED, EE_COMBAT_G_HUMAN, EE_COMBAT_G_NUM_ATTACKERS,
-        EE_COMBAT_G_PLAYER_ATTACK, EE_COMBAT_G_PLAYER_READ, EE_COMBAT_G_PRIEST, EE_COMBAT_G_PROJECTILE,
-        EE_COMBAT_G_TILE,
-    };
-    use crate::combat::goal_dispatch::EE_COMBAT_G_SAVE_FLAGS;
-    use crate::combat::goal_heal::EE_COMBAT_G_HEAL_ENV;
+fn view_op(code: GoalOp, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
+    use crate::combat::goal_attack::{EE_COMBAT_G_HUMAN, EE_COMBAT_G_PRIEST, EE_COMBAT_G_PROJECTILE};
+
     use crate::combat::world_views::write_unit;
     use crate::world::WorldView;
     if let Some(r) = capture_op(code, unit, a) {
         return Some(r);
     }
-    if code == EE_COMBAT_G_SAVE_FLAGS {
+    if code == GoalOp::SaveFlags {
         let (major, minor) = (a[0] as u32, a[1] as u32);
         return Some(
             i64::from(crate::units::build::save_has_live_state(major, minor))
@@ -203,21 +165,19 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
     }
     if !matches!(
         code,
-        EE_COMBAT_G_UNIT_LOCATION
-            | EE_COMBAT_G_TILE
-            | EE_COMBAT_G_NUM_ATTACKERS
-            | EE_COMBAT_G_PLAYER_READ
-            | EE_COMBAT_G_PLAYER_ATTACK
-            | EE_COMBAT_G_CAN_BE_ATTACKED
-            | EE_COMBAT_G_HEAL_ENV
-            | EE_COMBAT_G_ATTACKER_FLAGS
+        GoalOp::NumAttackers
+            | GoalOp::PlayerRead
+            | GoalOp::PlayerAttack
+            | GoalOp::CanBeAttacked
+            | GoalOp::HealEnv
+            | GoalOp::AttackerFlags
     ) {
         return None;
     }
-    if code == EE_COMBAT_G_ATTACKER_FLAGS && unit == 0 {
+    if code == GoalOp::AttackerFlags && unit == 0 {
         return Some(0);
     }
-    if code == EE_COMBAT_G_HEAL_ENV {
+    if code == GoalOp::HealEnv {
         return crate::combat::world_views::read_world(|w| {
             let wv = WorldView::from_world(w)?;
             a[0] = i64::from(wv.in_cinematic());
@@ -225,7 +185,7 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
             Some(0)
         });
     }
-    if code == EE_COMBAT_G_PLAYER_READ {
+    if code == GoalOp::PlayerRead {
         return crate::combat::world_views::read_player(unit, |p| {
             if a[0] == 1 {
                 p.saved.mEnemies.get(a[1] as usize).map_or(0, |&v| v as u64) as i64
@@ -234,7 +194,7 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
             }
         });
     }
-    if code == EE_COMBAT_G_NUM_ATTACKERS {
+    if code == GoalOp::NumAttackers {
         return write_unit(unit, |u| {
             let cx = &mut u.complex;
             cx.mNumAttackers = (cx.mNumAttackers as i64).wrapping_add(a[0]) as _;
@@ -242,22 +202,7 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         });
     }
     match code {
-        EE_COMBAT_G_UNIT_LOCATION => {
-            let l = read_world(|w| crate::world::UnitView::from_world_handle(w, unit).map(|u| u.location_in(w)))?;
-            a[0] = i64::from(l[0].to_bits());
-            a[1] = i64::from(l[1].to_bits());
-            a[2] = i64::from(l[2].to_bits());
-            Some(0)
-        }
-        EE_COMBAT_G_TILE => {
-            let (x, y) = read_world(|w| crate::world::UnitView::from_world_handle(w, unit).map(|u| u.tile_xy()))?;
-            a[0] = x;
-            a[1] = y;
-            a[2] = x;
-            a[3] = y;
-            Some(0)
-        }
-        EE_COMBAT_G_ATTACKER_FLAGS => {
+        GoalOp::AttackerFlags => {
             let (player, projectile, priest) = read_world(|w| {
                 let u = crate::world::UnitView::from_world_handle(w, unit)?;
                 let player = u.player_in(w).map_or(0, |p| p.handle());
@@ -274,7 +219,7 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
                     | if priest { EE_COMBAT_G_PRIEST } else { 0 },
             )
         }
-        EE_COMBAT_G_CAN_BE_ATTACKED => {
+        GoalOp::CanBeAttacked => {
             let flare = read_world(|w| {
                 Some(crate::world::UnitView::from_world_handle(w, unit)?.class_in(w)?.unit_class().fields.mIsFlare)
             })?;
@@ -312,13 +257,12 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
 /// call (`EECombatCaptureGoal`) and the CBSO record of a heal's work (`EECombatCaptureHealWork`), folded by
 /// capture_fold.rs.
 #[cfg(not(test))]
-fn capture_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
+fn capture_op(code: GoalOp, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
     use crate::combat::capture_fold::{fold as fold_bytes, EE_COMBAT_FOLD_GOAL_OBJECTS, EE_COMBAT_FOLD_SHOTS};
-    use crate::combat::goal_dispatch::{EE_COMBAT_G_CAPTURE, EE_COMBAT_G_PROJECTILE_CLASS};
-    use crate::combat::goal_heal::EE_COMBAT_G_CAPTURE_HEAL_WORK;
+
     /// `EE_COMBAT_SO_HEAL_WORK`
     const SO_HEAL_WORK: u32 = 6;
-    if !matches!(code, EE_COMBAT_G_PROJECTILE_CLASS | EE_COMBAT_G_CAPTURE | EE_COMBAT_G_CAPTURE_HEAL_WORK) {
+    if !matches!(code, GoalOp::ProjectileClass | GoalOp::Capture | GoalOp::CaptureHealWork) {
         return None;
     }
     let fold = |which: crate::combat::capture_fold::Batch, words: &[u32]| {
@@ -326,11 +270,11 @@ fn capture_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         fold_bytes(which, &bytes);
     };
     match code {
-        EE_COMBAT_G_PROJECTILE_CLASS => read_world(|w| {
+        GoalOp::ProjectileClass => read_world(|w| {
             let class = crate::world::UnitView::from_world_handle(w, unit)?.class_in(w)?;
             Some(i64::from(class.unit_class().links.mProjectileClass.and_then(|id| w.class(id)).is_some()))
         }),
-        EE_COMBAT_G_CAPTURE => {
+        GoalOp::Capture => {
             let (unit_id, other_id) = read_world(|w| {
                 let id_in = |h: u64| {
                     crate::combat::world_views::unit_id_in(w, h)
@@ -372,7 +316,7 @@ fn capture_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
 }
 
 #[cfg(test)]
-fn view_op(_code: i32, _unit: u64, _args: &mut EeCombatGoalArgs) -> Option<i64> {
+fn view_op(_code: GoalOp, _unit: u64, _args: &mut EeCombatGoalArgs) -> Option<i64> {
     None
 }
 
@@ -385,9 +329,9 @@ impl TableHost<'_> {
     /// active group told the point `a[0..3]`'s bits; 0 without a group, else 1) and `PATH_ATTEMPTS` (the goal's
     /// `mPathAttempts`). None for another operation.
     #[cfg(not(test))]
-    fn group_op(&mut self, code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
+    fn group_op(&mut self, code: GoalOp, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         match code {
-            EE_COMBAT_G_TELL_GROUP => {
+            GoalOp::CombatTellGroup => {
                 let grouped = crate::combat::world_views::read_unit(unit, |u| u.complex.mActiveGroup.is_some())?;
                 if !grouped {
                     return Some(0);
@@ -396,29 +340,22 @@ impl TableHost<'_> {
                 for (f, v) in io.f.iter_mut().zip(a.iter()).take(3) {
                     *f = f32::from_bits(*v as u32);
                 }
-                self.call(crate::units::goal_split::EE_UNITS_GOAL_HOST_X_TELL_GROUP, unit, 0, &mut io);
+                self.call(GoalOp::NotifyGroup, unit, 0, &mut io);
                 Some(1)
             }
-            crate::combat::goal_dispatch::EE_COMBAT_G_PATH_ATTEMPTS => {
-                Some(i64::from(crate::units::goal_obj::goal_path_attempts(unit)))
-            }
+            GoalOp::PathAttempts => Some(i64::from(crate::units::goal_obj::goal_path_attempts(unit))),
             _ => None,
         }
     }
 
     #[cfg(test)]
-    fn group_op(&mut self, _code: i32, _unit: u64, _a: &mut EeCombatGoalArgs) -> Option<i64> {
+    fn group_op(&mut self, _code: GoalOp, _unit: u64, _a: &mut EeCombatGoalArgs) -> Option<i64> {
         None
     }
 
     /// The operations the goals' common host answers (the units' `GoalOp`): the typed file calls, the references,
     /// the action started, the unit and ghost found, the hit points set. None for another.
-    fn common_op(&mut self, code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
-        use crate::combat::goal_attack::{
-            EE_COMBAT_G_DEREFERENCE, EE_COMBAT_G_FIND_GHOST, EE_COMBAT_G_FIND_UNIT, EE_COMBAT_G_REFERENCE,
-        };
-        use crate::combat::goal_heal::EE_COMBAT_G_SET_HIT_POINTS;
-        use crate::units::rust_goal as g;
+    fn common_op(&mut self, code: GoalOp, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         let mut io = EeCombatGoalIo::default();
         if let Some(status) = transfer_field(&mut ee_base::fs::CppFile(self.0.context.file), code, &mut a[0]) {
             return Some(i64::from(status));
@@ -427,7 +364,7 @@ impl TableHost<'_> {
             // EECombatAttackPosition(firing a[1], unit, target a[0], the point of a[2..5]'s bits): the point's bits
             // back in a[0..3] (was the combat goals' host's case)
             #[cfg(not(test))]
-            crate::combat::goal_attack::EE_COMBAT_G_POSITION => {
+            GoalOp::Position => {
                 let mut p = [f32::from_bits(a[2] as u32), f32::from_bits(a[3] as u32), f32::from_bits(a[4] as u32)];
                 crate::combat::cg_query::cgq_attack_position(a[1] != 0, unit, a[0] as u64, &mut p);
                 for (k, v) in p.iter().enumerate() {
@@ -437,7 +374,7 @@ impl TableHost<'_> {
             }
             // EECombatCondition(kind a[0], unit, event a[1], target a[2], goal a[3], no class)
             #[cfg(not(test))]
-            crate::combat::goal_dispatch::EE_COMBAT_G_EVALUATE => {
+            GoalOp::Evaluate => {
                 let r = crate::combat::cg_goal::ee_units_cg_condition(
                     a[0] as i32,
                     unit,
@@ -451,17 +388,12 @@ impl TableHost<'_> {
             _ => {}
         }
         let (op, ha, hb) = match code {
-            EE_COMBAT_G_REFERENCE => (g::EE_UNITS_GOAL_HOST_REFERENCE, unit, 0),
-            EE_COMBAT_G_DEREFERENCE => (g::EE_UNITS_GOAL_HOST_DEREFERENCE, unit, 0),
-            // StartAction, then the class's ActionChanged (i[1] 0)
-            EE_COMBAT_G_START_ACTION => (g::EE_UNITS_GOAL_HOST_START_ACTION, unit, 0),
-            EE_COMBAT_G_FIND_UNIT => (g::EE_UNITS_GOAL_HOST_FIND_UNIT, a[0] as u64, u64::from(a[1] != 0)),
-            EE_COMBAT_G_FIND_GHOST => (g::EE_UNITS_GOAL_HOST_FIND_GHOST, a[0] as u64, 0),
-            EE_COMBAT_G_SET_HIT_POINTS => (g::EE_UNITS_GOAL_HOST_SET_HIT_POINTS, unit, 0),
+            GoalOp::Reference | GoalOp::Dereference | GoalOp::StartAction | GoalOp::SetHitPoints => (code, unit, 0),
+            GoalOp::CombatFindUnit => (GoalOp::FindUnit, a[0] as u64, u64::from(a[1] != 0)),
+            GoalOp::CombatFindGhost => (GoalOp::FindGhost, a[0] as u64, 0),
+
             // EEGetAttackPart: the unit utilities' noted entry point
-            crate::combat::goal_attack::EE_COMBAT_G_ATTACK_PART => {
-                return Some(crate::units::uu_direct::attack_part(unit, a[0] as u64) as i64)
-            }
+            GoalOp::AttackPart => return Some(crate::units::uu_direct::attack_part(unit, a[0] as u64) as i64),
             _ => return None,
         };
         io.i[0] = a[0];
@@ -470,8 +402,8 @@ impl TableHost<'_> {
 }
 
 impl GoalHost for TableHost<'_> {
-    fn op(&mut self, code: i32, unit: u64, args: &mut EeCombatGoalArgs) -> i64 {
-        if let Some(r) = view_read(code, unit) {
+    fn op(&mut self, code: GoalOp, unit: u64, args: &mut EeCombatGoalArgs) -> i64 {
+        if let Some(r) = view_read(code, unit, args) {
             return r;
         }
         if let Some(r) = view_op(code, unit, args) {
@@ -488,11 +420,8 @@ impl GoalHost for TableHost<'_> {
         *args = io.i;
         r
     }
-    fn op_ab(&mut self, code: i32, a: u64, b: u64, args: &mut EeCombatGoalArgs) -> i64 {
-        let mut io = EeCombatGoalIo { i: *args, ..Default::default() };
-        let r = self.call(code, a, b, &mut io);
-        *args = io.i;
-        r
+    fn allocate_goal(&mut self, kind: u8, arg: bool) -> u64 {
+        crate::units::goal_obj::goal_new(kind, arg)
     }
     fn class_name(&mut self, unit: u64) -> String {
         crate::combat::world_views::read_world(|w| {
@@ -554,9 +483,9 @@ pub fn ground_destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> [u32;
     let mut args = [0i64; 8];
     args[0] = i64::from(x);
     args[1] = i64::from(y);
-    let out = if h.op(EE_COMBAT_G_CAN_REACH_TILE, unit, &mut args) != 0 {
+    let out = if h.op(GoalOp::CanReachTile, unit, &mut args) != 0 {
         let mut a = [0i64; 8];
-        h.op(EE_COMBAT_G_UNIT_LOCATION, unit, &mut a);
+        h.op(GoalOp::UnitLocation, unit, &mut a);
         [a[0] as u32, a[1] as u32, a[2] as u32]
     } else {
         target
@@ -565,7 +494,7 @@ pub fn ground_destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> [u32;
     for (slot, b) in a.iter_mut().zip(out) {
         *slot = i64::from(b);
     }
-    h.op(EE_COMBAT_G_TELL_GROUP, unit, &mut a);
+    h.op(GoalOp::CombatTellGroup, unit, &mut a);
     out
 }
 
@@ -582,7 +511,7 @@ pub fn ground_save<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     for b in t {
         let mut args = [0i64; 8];
         args[0] = i64::from(b);
-        result = h.op(EE_COMBAT_G_WRITE_F32, 0, &mut args) as i32;
+        result = h.op(GoalOp::WriteF32, 0, &mut args) as i32;
         if result != 0 {
             break;
         }
@@ -598,7 +527,7 @@ pub fn ground_load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     for slot in t.iter_mut() {
         let mut args = [0i64; 8];
         args[0] = i64::from(*slot);
-        result = h.op(EE_COMBAT_G_READ_F32, 0, &mut args) as i32;
+        result = h.op(GoalOp::ReadF32, 0, &mut args) as i32;
         *slot = args[0] as u32;
         if result != 0 {
             break;
