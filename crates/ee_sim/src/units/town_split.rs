@@ -7,7 +7,7 @@
 
 use crate::cp::town::EeTownFields;
 use crate::units::player_lists::ListOp;
-use crate::units::save_prim::FilePrims;
+use crate::units::save_prim::{FilePrims, Primitive, SaveIo};
 use crate::units::town_save::{
     EeUnitsTownIo, TownHost, EE_UNITS_TOWN_AREA, EE_UNITS_TOWN_GET, EE_UNITS_TOWN_HULL_POINT, EE_UNITS_TOWN_MAKE,
     EE_UNITS_TOWN_MAKE_COMMIT, EE_UNITS_TOWN_MAKE_DISCARD, EE_UNITS_TOWN_PLAYERS, EE_UNITS_TOWN_READ_BYTES,
@@ -40,7 +40,7 @@ pub trait TownSplitHost {
     fn restore_area(&mut self, town: u64, bytes: &[u8]) -> bool;
     fn delete(&mut self, town: u64);
     fn register_area(&mut self, town: u64);
-    fn file(&mut self) -> Box<dyn FilePrims + '_>;
+    fn file(&mut self) -> impl FilePrims + SaveIo;
     /// one operation on the player's towns (`mTowns`: player_lists.rs)
     fn towns(&mut self, player: u64, op: ListOp) -> u64;
 }
@@ -99,12 +99,13 @@ impl<H: TownSplitHost> TownSplit<H> {
     }
 }
 
+impl<H: TownSplitHost> SaveIo for TownSplit<H> {
+    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        self.h.file().transfer(field)
+    }
+}
 impl<H: TownSplitHost> TownHost for TownSplit<H> {
     fn call(&mut self, op: i32, player: u32, index: u32, io: &mut EeUnitsTownIo) -> i32 {
-        if crate::units::save_prim::is_primitive(op) {
-            let mut file = self.h.file();
-            return crate::units::save_prim::primitive(&mut *file, op, &mut io.prim);
-        }
         match op {
             EE_UNITS_TOWN_SLOTS => {
                 let p = self.player(player);
@@ -307,8 +308,8 @@ pub mod game {
         fn register_area(&mut self, town: u64) {
             crate::astar::cm_passes::register_player_area(town);
         }
-        fn file(&mut self) -> Box<dyn FilePrims + '_> {
-            Box::new(crate::units::save_prim::game::GameFile(self.file as *mut c_void))
+        fn file(&mut self) -> impl FilePrims + SaveIo {
+            crate::units::save_prim::game::GameFile(self.file as *mut c_void)
         }
         fn towns(&mut self, player: u64, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(player, crate::units::player_lists::EE_UNITS_LISTS_TOWNS, op)

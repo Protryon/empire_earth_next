@@ -15,6 +15,14 @@ struct World {
 
 struct NoFile;
 
+impl SaveIo for NoFile {
+    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        match field {
+            Primitive::ReadI32(_) => 7,
+            _ => panic!("unexpected town field"),
+        }
+    }
+}
 impl FilePrims for NoFile {
     fn read_u32(&mut self, _: &mut u32) -> i32 {
         7
@@ -94,8 +102,8 @@ impl TownSplitHost for &mut World {
     fn register_area(&mut self, town: u64) {
         self.registered.push(town);
     }
-    fn file(&mut self) -> Box<dyn FilePrims + '_> {
-        Box::new(NoFile)
+    fn file(&mut self) -> impl FilePrims + SaveIo {
+        NoFile
     }
     fn towns(&mut self, p: u64, op: ListOp) -> u64 {
         assert_eq!(p, 0x100);
@@ -161,8 +169,7 @@ fn the_order_is_the_slots_and_the_primitives_are_the_file() {
     let mut io = EeUnitsTownIo { slots: vec![2, 0], ..Default::default() };
     s.call(EE_UNITS_TOWN_REORDER, 0, 0, &mut io);
     assert_eq!(s.h.towns, vec![0x30, 0x10]);
-    let mut io = EeUnitsTownIo::default();
-    assert_eq!(s.call(crate::units::player_save::EE_UNITS_PLAYER_SAVE_READ_LONG, 0, 0, &mut io), 7);
+    assert_eq!(s.read_long(&mut 0), 7);
     let mut io = EeUnitsTownIo { bytes: vec![0u8; 4], ..Default::default() };
     assert_eq!(s.call(EE_UNITS_TOWN_READ_BYTES, 0, 0, &mut io), 0);
     assert_eq!(io.prim.i, 4);

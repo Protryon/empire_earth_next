@@ -187,6 +187,11 @@ pub mod game {
         }
     }
 
+    impl SaveIo for GameFile {
+        fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+            crate::units::player_save::SaveCtx::from_ptr(self.0).transfer(field)
+        }
+    }
     impl FilePrims for GameFile {
         fn read_u32(&mut self, v: &mut u32) -> i32 {
             self.file().read_u32(v)
