@@ -20,7 +20,6 @@ use crate::units::uc_rest::{
     EE_UNITS_UC_R_VEC_TILES_SIZE,
 };
 use crate::units::uc_view::Ctx;
-use crate::units::ucs_impact::EE_UNITS_UCS_GROUND_POINT;
 use crate::world::unit_fields::EeUnitsEffectHandle;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
@@ -90,9 +89,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 });
             }
             0
-        }
-        UcTypedOp::Ballistic { unit, from, to, pitch, .. } => {
-            crate::units::uc_host_fwd::ballistic(unit, from, to, pitch).unwrap_or(0)
         }
         UcTypedOp::Elevation { input, out, .. } => {
             *out = crate::combat::captured::ee_combat_elevation_captured(input);
@@ -296,11 +292,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
         EE_UNITS_UC_R_CLASS_DEREFERENCE => 0,
         // The unit arena and effect registry each own their references.
-        EE_UNITS_UCS_GROUND_POINT => {
-            let out = crate::terrain::ground::project(0, [f[0], f[1], f[2]]);
-            f[..3].copy_from_slice(&out);
-            0
-        }
         // `gWorld.mTimeOfDay`
         EE_UNITS_UC_TIME_OF_DAY => {
             f[0] = x.world()?.fields().get().mTimeOfDay;

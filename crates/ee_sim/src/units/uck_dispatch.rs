@@ -406,7 +406,7 @@ pub mod game {
     pub fn unit_created(class: u64, unit: u64) {
         use crate::units::{
             uc_body::game::Game, uc_create, uca_air, ucb_gate, ucb_gate::game::GameG, ucb_release, ucg_ground,
-            ucs_shots, ucs_shots::game::GameS, ucx_transports,
+            ucs_shots, ucx_transports,
         };
         match initializer(kinds(class)) {
             Initializer::AirAnimal => uca_air::air_animal_created(&mut Game::default(), class, unit),
@@ -419,9 +419,9 @@ pub mod game {
             Initializer::Building => ucb_release::unit_created(&mut Game::default(), class, unit),
             Initializer::Land => ucg_ground::land_created(&mut Game::default(), class, unit),
             Initializer::Landable => uca_air::landable_created(&mut Game::default(), class, unit),
-            Initializer::Missile => ucs_shots::missile_created(&mut GameS::default(), class, unit),
+            Initializer::Missile => ucs_shots::missile_created(&mut Game::default(), class, unit),
             Initializer::Naval => ucg_ground::naval_created(&mut Game::default(), class, unit),
-            Initializer::Projectile => ucs_shots::projectile_created(&mut GameS::default(), class, unit),
+            Initializer::Projectile => ucs_shots::projectile_created(&mut Game::default(), class, unit),
             Initializer::Transport => ucx_transports::transport_created(&mut Game::default(), class, unit),
             Initializer::Base => uc_create::base_unit_created(&mut GameD::default(), class, unit),
         }

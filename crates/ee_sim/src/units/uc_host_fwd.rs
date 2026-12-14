@@ -26,8 +26,6 @@ use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::ucs_impact::*;
-use crate::units::ucs_shots::*;
 
 fn ptr_mut<T>(addr: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(addr as usize)
@@ -206,7 +204,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
     let other = a;
     // These operations act on the source or on the argument. Resolve any
     // dependent class or continent before committing the change.
-    use ee_base::math::types::GeColor;
     let edit = match op {
         EE_UNITS_UC_GATHER_BEHAVIOR => Some((other, UnitEdit::GatherBehavior)),
         EE_UNITS_UC_RESET_TRAIL_TIMER => {
@@ -214,7 +211,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let time = crate::units::uc_view::effect_fields(fx).mTime1 as i32;
             Some((unit, UnitEdit::TrailTimer(time)))
         }
-        EE_UNITS_UCS_SET_BLINK_COLOR => Some((other, UnitEdit::Color(GeColor { red: 0.9, green: 0., blue: 0.2 }))),
         EE_UNITS_UC_SET_PLANET => {
             use crate::units::uu_cloak::{game::Game, land_continent_of};
             let planet = land_continent_of(&mut Game::default(), other);
@@ -406,10 +402,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_CAN_ATTACK_CLASS => {
             i64::from(crate::units::host_fwd::can_attack_class(unit, crate::units::rec::unit_class_handle(a)))
         }
-        EE_UNITS_UCS_DECAL => {
-            crate::units::pm_host::impact_decal(unit, ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] });
-            0
-        }
         // the weather's IsInStorm(the unit's tile, false, true)
         EE_UNITS_UC_IN_STORM => {
             let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY))?;
@@ -425,9 +417,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // the goals' members (EEUnitAI.cpp's one-call bodies)
         EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
-        EE_UNITS_UCS_GOAL_LOCATION => point(crate::units::rust_goal::GoalAction::Location, state(), 0, f),
         EE_UNITS_UC_R_GOAL_DESTINATION => point(crate::units::rust_goal::GoalAction::Destination, a, unit, f),
-        EE_UNITS_UCS_ATTACK_TARGET => attack_of(state()).target as i64,
 
         EE_UNITS_UC_GOAL_IS_LOAD => i64::from(kind(a) == 7 || kind(a) == 12),
         EE_UNITS_UC_GOAL_ADD_CREATED => {
@@ -462,7 +452,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_NEW_GATHER => crate::units::goal_calls::gather(true, a, 0) as i64,
         EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
         EE_UNITS_UC_NEW_ATTACK_UNIT => crate::units::goal_calls::attack(false, other, b as u64, false) as i64,
-        EE_UNITS_UCS_ATTACK_GROUND => set_goal(unit, new_ground(f, false)),
         // the unit's Rust bodies on a goal's answer
         EE_UNITS_UC_ADD_BUILD_TARGET => {
             let target =
@@ -575,11 +564,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::cp::player_world::total_population(crate::units::rec::unit_player_handle(unit), true, false) as i32
                 as i64
         }
-        EE_UNITS_UC_POSITION | EE_UNITS_UCS_POSITION => {
-            let of = match op {
-                EE_UNITS_UC_POSITION => a,
-                _ => unit,
-            };
+        EE_UNITS_UC_POSITION => {
+            let of = a;
             f[..3].copy_from_slice(&crate::units::unit_geom::position_of(of));
             0
         }
@@ -605,24 +591,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             i64::from(crate::units::cu_wheel::ee_units_cu_attack_frame_set(special, unit_type, over_walls, firing_high))
                 as i32 as i64
         }
-        EE_UNITS_UCS_ON_TARGET_TILES => {
-            use crate::units::ucs_shots::{game::GameS, on_target_tiles};
-            let target = attack_of(state()).target;
-            i64::from(on_target_tiles(&mut GameS::default(), unit, target))
-        }
-        EE_UNITS_UCS_FIND_DROP => {
-            let mut at = [f[0], f[1], f[2]];
-            let target = crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, &mut at);
-            f[..3].copy_from_slice(&at);
-            target as i64
-        }
         // the empty UpdateDone, the queue's front, the target tests, the stats' scale
         EE_UNITS_UC_UPDATE_DONE => 0,
-        EE_UNITS_UCS_TARGET_BUILDING => {
-            let k = crate::units::rec::unit_class_handle(a);
-            let land = i64::from(crate::units::cls_dispatch::class_is_land_building(k));
-            i64::from(land != 0 || crate::units::host_fwd::with_class(k, |cf| cf.fields.mIsWall)?)
-        }
         // the players' tech trees (tech_view.rs: `mTechnologies->Get(id)`)
         EE_UNITS_UC_FARM_TYPE => {
             let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i64;

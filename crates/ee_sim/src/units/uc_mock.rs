@@ -10,6 +10,11 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub shots: crate::units::ucs_shots::fixture::Shots,
+    pub physical: [f32; 3],
+    pub physical_reads: Vec<u64>,
+    pub position: [f32; 3],
+    pub position_reads: Vec<(usize, u64)>,
     pub transport: crate::units::ucx_transports::tests::Transport,
     pub grounded: Option<[f32; 3]>,
     pub ground_calls: Vec<(u64, [f32; 3])>,
@@ -23,10 +28,6 @@ pub struct Mock {
     pub goals_queued: Vec<(u64, u64)>,
     pub copied_goal: u64,
     pub goal_cleared: Vec<u64>,
-    pub physical: [f32; 3],
-    pub physical_reads: Vec<u64>,
-    pub position: [f32; 3],
-    pub position_reads: Vec<(usize, u64)>,
     pub sea: crate::units::ucg_sea::tests::Sea,
     pub coords: [i32; 2],
     pub coord_reads: Vec<u64>,
@@ -320,6 +321,7 @@ impl UcHost for Mock {
         self.linked_unit
     }
     fn current_goal(&mut self, _unit: u64) -> u64 {
+        self.shots.events.push(crate::units::ucs_shots::fixture::Event::Goal);
         self.goal_handle
     }
     fn goal_type(&mut self, goal: u64) -> u8 {
@@ -365,7 +367,8 @@ impl UcHost for Mock {
         let (op, a, b) = match record {
             UnitCapture::Launch { tag, .. } => (crate::units::uc_create::EE_UNITS_UC_CHAIN_CAPTURE, u64::from(tag), 0),
             UnitCapture::Impact { water, .. } => {
-                (crate::units::ucs_impact::EE_UNITS_UCS_CAPTURE_IMPACT, 0, i64::from(water))
+                self.shots.events.push(crate::units::ucs_shots::fixture::Event::Capture(water));
+                return;
             }
             UnitCapture::CanConvert { input, output } => {
                 self.conversion_records.push((*input, *output));
