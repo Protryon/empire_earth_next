@@ -272,7 +272,7 @@ struct Regions {
     tiles: BTreeMap<u64, (i32, i32)>,
     big: Vec<u64>,
     screened: Vec<u64>,
-    fails: BTreeMap<u64, Vec<u32>>,
+    fails: BTreeMap<u64, Vec<&'static str>>,
     log: Vec<String>,
 }
 
@@ -298,17 +298,38 @@ impl TargetHost for Regions {
     fn unit_id(&mut self, unit: EeCombatHandle) -> u32 {
         (1000 - unit) as u32
     }
-    fn test(&mut self, test: u32, unit: EeCombatHandle) -> bool {
-        self.log.push(format!("{test} {unit}"));
-        // a test "fails" for the unit when listed: the negative tests (enemy, disabled...) answer true then
-        let listed = self.fails.get(&unit).is_some_and(|v| v.contains(&test));
-        match test {
-            TARGET_TEST_ATTACKED_BY
-            | TARGET_TEST_CAN_TARGET_CLASS
-            | TARGET_TEST_SEEN
-            | TARGET_TEST_CAN_ATTACK_CLASS => !listed,
-            _ => listed,
-        }
+    fn tech_kind_6(&mut self, t: u64) -> bool {
+        self.check("tech_kind_6", t)
+    }
+    fn not_enemy(&mut self, t: u64) -> bool {
+        self.check("not_enemy", t)
+    }
+    fn disabled(&mut self, t: u64) -> bool {
+        self.check("disabled", t)
+    }
+    fn nature(&mut self, t: u64) -> bool {
+        self.check("nature", t)
+    }
+    fn attacked_by(&mut self, t: u64) -> bool {
+        self.check("attacked_by", t)
+    }
+    fn can_target_class(&mut self, t: u64) -> bool {
+        self.check("can_target_class", t)
+    }
+    fn foundation(&mut self, t: u64) -> bool {
+        self.check("foundation", t)
+    }
+    fn seen(&mut self, t: u64) -> bool {
+        self.check("seen", t)
+    }
+    fn part_left_out(&mut self, t: u64) -> bool {
+        self.check("part_left_out", t)
+    }
+    fn can_attack_class(&mut self, t: u64) -> bool {
+        self.check("can_attack_class", t)
+    }
+    fn ignored(&mut self, t: u64) -> bool {
+        self.check("ignored", t)
     }
 }
 
@@ -341,9 +362,7 @@ fn units_in_area_walks_regions_from_their_backs() {
 #[test]
 fn choose_target_takes_the_first_that_passes_in_the_original_order() {
     let mut r = regions();
-    r.fails = [(1, vec![TARGET_TEST_NOT_ENEMY]), (2, vec![TARGET_TEST_NATURE, TARGET_TEST_ATTACKED_BY])]
-        .into_iter()
-        .collect();
+    r.fails = [(1, vec!["not_enemy"]), (2, vec!["nature", "attacked_by"])].into_iter().collect();
     assert_eq!(choose_target(&[1, 2, 3], true, &mut r), Some(2));
     assert_eq!(
         r.log,
@@ -351,12 +370,24 @@ fn choose_target_takes_the_first_that_passes_in_the_original_order() {
     );
     // the kind test: asked per candidate unless skipped; its last answer stays for the next candidates when skipped
     let mut r = regions();
-    r.fails = [(1, vec![TARGET_TEST_TECH_KIND_6])].into_iter().collect();
+    r.fails = [(1, vec!["tech_kind_6"])].into_iter().collect();
     assert_eq!(choose_target(&[1, 3], false, &mut r), Some(1));
-    assert_eq!(r.log[..4], ["1 1", "2 1", "3 1", "4 1"]);
-    assert_eq!(r.log[4], "1 3");
+    assert_eq!(r.log[..4], ["tech_kind_6 1", "not_enemy 1", "disabled 1", "nature 1"]);
+    assert_eq!(r.log[4], "tech_kind_6 3");
     let mut r = regions();
-    r.fails = [(3, vec![TARGET_TEST_IGNORED]), (4, vec![TARGET_TEST_SEEN])].into_iter().collect();
+    r.fails = [(3, vec!["ignored"]), (4, vec!["seen"])].into_iter().collect();
     assert_eq!(choose_target(&[3, 4], true, &mut r), None);
     assert_eq!(choose_target(&[], true, &mut r), None);
+}
+
+impl Regions {
+    fn check(&mut self, test: &'static str, unit: EeCombatHandle) -> bool {
+        self.log.push(format!("{test} {unit}"));
+        // a test "fails" for the unit when listed: the negative tests (enemy, disabled...) answer true then
+        let listed = self.fails.get(&unit).is_some_and(|v| v.contains(&test));
+        match test {
+            "attacked_by" | "can_target_class" | "seen" | "can_attack_class" => !listed,
+            _ => listed,
+        }
+    }
 }
