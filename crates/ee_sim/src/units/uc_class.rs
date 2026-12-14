@@ -226,8 +226,7 @@ impl ClassSpec {
             class.set_related(i, id)
         }
         let category = class.fields.mCategory as usize;
-        class.fields.mIsLandBuildingClass =
-            crate::units::cls_dispatch::is_land_building(category);
+        class.fields.mIsLandBuildingClass = crate::units::cls_dispatch::is_land_building(category);
         Some(handle)
     }
 }
