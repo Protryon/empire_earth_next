@@ -769,14 +769,14 @@ pub(crate) mod game {
         }
         fn navy_yard_facing(&mut self, unit: u64) -> i32 {
             let [x, y] = tile(unit);
-            ucn_noted::ee_units_ucn_facing(1, x, y)
+            ucn_noted::navy_yard_facing(x, y)
         }
         fn space_dock_yaw(&mut self, unit: u64) -> f32 {
             let [x, y] = tile(unit);
             uu_cloak::space_dock_yaw(&mut uu_cloak::game::Game, x.wrapping_add(1), y.wrapping_add(1))
         }
         fn quarter(&mut self, at: [i32; 2]) -> i32 {
-            ucn_noted::ee_units_ucn_facing(2, at[0], at[1])
+            ucn_noted::facing_quarter(at[0], at[1])
         }
         fn runway(&mut self, unit: u64) -> ([i32; 2], i32) {
             let mut first = rec::complex_handle(unit);

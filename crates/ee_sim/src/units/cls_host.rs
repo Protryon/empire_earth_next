@@ -494,8 +494,9 @@ impl ConditionHost for ClsGame {
             return false;
         };
         let plane = unit as usize as *mut c_void;
-        crate::units::atc::host_queue_position(control, plane, 1) >= 0
-            || crate::units::atc::host_queue_position(control, plane, 0) >= 0
+        use crate::units::atc::{host_queue_position, AirportQueue};
+        host_queue_position(control, plane, AirportQueue::Landing) >= 0
+            || host_queue_position(control, plane, AirportQueue::Takeoff) >= 0
     }
 }
 

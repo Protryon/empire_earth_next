@@ -257,7 +257,7 @@ impl UuHost for Game {
         })
     }
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32 {
-        crate::units::ucn_noted::ee_units_ucn_facing(2, x, y)
+        crate::units::ucn_noted::facing_quarter(x, y)
     }
     fn resource_users(&mut self, unit: u64) -> i32 {
         // SAFETY: a live unit
