@@ -300,8 +300,8 @@ fn a_kill_counts_and_a_hunted_animal_keeps_a_share_of_its_food() {
         w.class.category = category;
         w.set(Field::HitPoints, TARGET, before);
         w.set(Field::Category, TARGET, CATEGORY_LAND);
-        w.set(EE_COMBAT_Q_RESOURCE_TYPE, TARGET, RESOURCE_FOOD);
-        w.set(EE_COMBAT_Q_RESOURCE_AMOUNT, TARGET, 150);
+        w.set(Field::ResourceType, TARGET, RESOURCE_FOOD);
+        w.set(Field::ResourceAmount, TARGET, 150);
         apply_hit(&mut w, UNIT, TARGET);
         assert!(!w.ops().contains(&Event::Food));
     }
