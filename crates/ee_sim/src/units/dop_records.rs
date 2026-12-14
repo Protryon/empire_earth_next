@@ -8,7 +8,7 @@ use crate::units::obj_fields::doppelganger_id;
 use crate::units::rec;
 use crate::units::waypoints::EeUnitsWaypoint;
 use crate::world::unit_class_fields::GraphicObjectHandle;
-use crate::world::unit_fields::{EeUnitsProductionEntry, EeUnitsTilePoint};
+use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Unit;
 use crate::World;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
@@ -20,7 +20,6 @@ pub(super) enum UnitEdit<'a> {
     PushWaypoint(EeUnitsWaypoint),
     BuildQueue(Vec<EeUnitsProductionEntry>),
     ClearCitizens,
-    ClearIgnored,
     ClearCargo,
     RestoreCargo(&'a mut RepairBuffers),
     Patrol(Option<PatrolGroupId>),
@@ -28,8 +27,6 @@ pub(super) enum UnitEdit<'a> {
     Behavior(Option<BehaviorId>),
     Herd(Option<HerdHandle>),
     EraseHeld(usize),
-    ClearTiles,
-    PushTile(EeUnitsTilePoint),
     PhysicsAction(u32),
     ProductionTime(i32),
     ClearTurrets,
@@ -40,18 +37,6 @@ pub(super) enum UnitEdit<'a> {
     AreaEffects(u32),
     RottingTime(i32),
     Resource(i32),
-    AnimationFraction(f32),
-    NextFrame(i32),
-    CollisionRadius(f32),
-    PushX(f32),
-    PushY(f32),
-    F24C(f32),
-    AIState(i32),
-    TriggerTime(u32),
-    FlightTime(i32),
-    LastHitPoints(i32),
-    GarrisonCount(i32),
-    Power(i32),
     PushCitizen(u32),
     PushBuild(EeUnitsProductionEntry),
     ResizeHeld(usize),
@@ -97,7 +82,6 @@ impl UnitEdit<'_> {
                     p.citizen_build_queue.clear();
                 }
             }
-            Self::ClearIgnored => x.mIgnoredTargets.clear(),
             Self::ClearCargo => {
                 x.mCargo.clear();
                 if let Some(p) = u.pending_load_refs.as_deref_mut() {
@@ -112,8 +96,6 @@ impl UnitEdit<'_> {
             Self::EraseHeld(i) => {
                 x.mHeldUnits.remove(i);
             }
-            Self::ClearTiles => x.mBoundedPathTiles.clear(),
-            Self::PushTile(tile) => x.mBoundedPathTiles.push(tile),
             Self::PhysicsAction(v) => x.mCurrentPhysicsAction = v,
             Self::ProductionTime(v) => x.mProductionTime = v,
             Self::ClearTurrets => x.mTurretAngles.clear(),
@@ -124,18 +106,6 @@ impl UnitEdit<'_> {
             Self::AreaEffects(v) => x.mNumAreaEffects = v,
             Self::RottingTime(v) => x.mRottingAwayTime = v,
             Self::Resource(v) => u.unit.mResourceAmount = v,
-            Self::AnimationFraction(v) => x.mAnimationFraction = v,
-            Self::NextFrame(v) => x.mNextFrame = v,
-            Self::CollisionRadius(v) => x.mCollisionRadius = v,
-            Self::PushX(v) => x.mPushVelocityX = v,
-            Self::PushY(v) => x.mPushVelocityY = v,
-            Self::F24C(v) => x.mF24C = v,
-            Self::AIState(v) => x.mAIState = v,
-            Self::TriggerTime(v) => x.mNextTriggerTime = v,
-            Self::FlightTime(v) => x.mFlightTime = v,
-            Self::LastHitPoints(v) => x.mLastHitPoints = v,
-            Self::GarrisonCount(v) => x.mGarrisonCount = v,
-            Self::Power(v) => x.mPower = v,
             Self::PushCitizen(id) => {
                 x.mCitizenBuildQueue.push(None);
                 u.pending_load_refs_mut().citizen_build_queue.push(id);
@@ -450,7 +420,7 @@ mod tests {
         CitizenId(0).read(&World::new(), h, &mut io);
         assert_eq!(io.i, 0);
         RecordEdit::Unit(UnitEdit::ClearTurrets).apply(&mut w, h);
-        RecordEdit::Unit(UnitEdit::ClearIgnored).apply(&mut w, h);
+        rec::unit_mut_in(&mut w, h).unwrap().complex.mIgnoredTargets.clear();
         TurretCount.read(&w, h, &mut io);
         assert_eq!(io.i, 0);
         IgnoredCount.read(&w, h, &mut io);
@@ -477,23 +447,14 @@ mod tests {
             AreaEffects(3),
             RottingTime(-3),
             Resource(50),
-            AnimationFraction(0.75),
-            NextFrame(-1),
-            CollisionRadius(2.5),
-            PushX(-1.0),
-            PushY(0.5),
-            F24C(7.0),
-            AIState(7),
-            TriggerTime(981),
-            FlightTime(half),
-            LastHitPoints(0),
-            GarrisonCount(half),
-            Power(0),
-            ClearTiles,
-            PushTile(EeUnitsTilePoint { mX: 5, mY: -9 }),
         ] {
             RecordEdit::Unit(e).apply(&mut w, h);
         }
+        let x = &mut rec::unit_mut_in(&mut w, h).unwrap().complex;
+        x.mFlightTime = half;
+        x.mGarrisonCount = half;
+        x.mLastHitPoints = 0;
+        x.mPower = 0;
         RecordEdit::ClassDeletability.apply(&mut w, h);
         RecordEdit::FinishFractions.apply(&mut w, h);
         let u = rec::unit_in(&w, h).unwrap();
@@ -502,12 +463,6 @@ mod tests {
         assert_eq!((x.mLastHitPoints, x.mFlightTime, x.mGarrisonCount, x.mPower), (0, 1, 1, 0));
         assert_eq!((x.mCurrentPhysicsAction, x.mCurrentResearch, x.mProductionTime), (u32::MAX, -2, 3));
         assert_eq!((x.mWeaponTagPoint, x.mNumAreaEffects, x.mRottingAwayTime, u.unit.mResourceAmount), (84, 3, -3, 50));
-        assert_eq!((x.mAnimationFraction, x.mNextFrame, x.mCollisionRadius), (0.75, -1, 2.5));
-        assert_eq!(
-            (x.mPushVelocityX, x.mPushVelocityY, x.mF24C, x.mAIState, x.mNextTriggerTime),
-            (-1.0, 0.5, 7.0, 7, 981)
-        );
-        assert_eq!(x.mBoundedPathTiles, [EeUnitsTilePoint { mX: 5, mY: -9 }]);
     }
 
     #[test]
