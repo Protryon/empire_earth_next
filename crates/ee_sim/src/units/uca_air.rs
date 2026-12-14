@@ -194,10 +194,6 @@ pub const EE_UNITS_UCA_CAPACITY: i32 = 2092;
 pub const EE_UNITS_UCA_CREATE_CARRIED: i32 = 2093;
 /// `unit->LoadCargo(complex unit a, 1, 0)`
 pub const EE_UNITS_UCA_LOAD_CARGO: i32 = 2094;
-/// `unit->GetPosition(f[0..3])`
-pub const EE_UNITS_UCA_POSITION: i32 = 2095;
-/// `EEConvertUnit(unit, 0, 0)`
-pub const EE_UNITS_UCA_CONVERT: i32 = 2096;
 /// complex unit `a`'s `SetFlightTime(b)`
 pub const EE_UNITS_UCA_SET_FLIGHT_TIME_OF: i32 = 2097;
 /// complex unit `a`'s `DropPath()`
@@ -228,7 +224,6 @@ pub const EE_UNITS_UCA_DO_LANDABLE_OP: i32 = 3;
 pub const EE_UNITS_UCA_DO_LANDABLE_CREATED: i32 = 4;
 pub const EE_UNITS_UCA_DO_BOMB_ON_TARGET: i32 = 5;
 pub const EE_UNITS_UCA_DO_CARRIER_AIRCRAFT: i32 = 6;
-pub const EE_UNITS_UCA_DO_FLY_OFF_MAP: i32 = 7;
 pub const EE_UNITS_UCA_DO_AIR_ANIMAL_RETURN: i32 = 8;
 pub const EE_UNITS_UCA_DO_AIR_ANIMAL_PATH: i32 = 9;
 pub const EE_UNITS_UCA_DO_AIR_ANIMAL_DEATH_ROLL: i32 = 10;
@@ -683,19 +678,24 @@ pub fn carrier_aircraft<H: UcHost + ?Sized>(h: &mut H, unit: u64, player: i32) {
 
 /// `FlyOffMap(unit)`: the leaving plane handed to player 0, fuelled for 1000 s and flown out 1000 tiles along its
 /// direction from the map origin.
-pub fn fly_off_map<H: UcHost + UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+fn fly_off_map<H: UcHost + UcaRust + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    position: [f32; 2],
+    instruction: crate::units::script::AircraftDeparture,
+) {
     let mut s = S { h: &mut *h, class, unit };
-    let position = point(&mut s, EE_UNITS_UCA_POSITION, 0);
     let mut direction = GeVector { x: position[0], y: position[1], z: 0.0 };
     direction.normalize();
-    let mut x = floor(direction.x * 1000.0) as i32;
-    let mut y = floor(direction.y * 1000.0) as i32;
+    let mut x = floor(direction.x * instruction.distance) as i32;
+    let mut y = floor(direction.y * instruction.distance) as i32;
     if s.abc(EE_UNITS_UCA_GET_TILE, 0, i64::from(x), i64::from(y)) != 0 {
         x = NO_TILE;
         y = NO_TILE;
     }
-    let plane = s.s(EE_UNITS_UCA_CONVERT) as u64;
-    s.ab(EE_UNITS_UCA_SET_FLIGHT_TIME_OF, plane, 1_000_000);
+    let plane = (instruction.transfer_to_neutral)(unit);
+    s.ab(EE_UNITS_UCA_SET_FLIGHT_TIME_OF, plane, instruction.flight_time_ms);
     let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
     let mut f = [fx, fy, 0.0, 0.0];
     let goal = s.f(EE_UNITS_UCA_NEW_LOCATION, 0, 1, 0, &mut f);
@@ -842,7 +842,6 @@ pub fn run<H: UcHost + UcaRust + ?Sized>(h: &mut H, what: i32, class: u64, unit:
         EE_UNITS_UCA_DO_LANDABLE_CREATED => landable_created(h, class, unit),
         EE_UNITS_UCA_DO_BOMB_ON_TARGET => return i64::from(bomb_on_target(h, class, unit)),
         EE_UNITS_UCA_DO_CARRIER_AIRCRAFT => carrier_aircraft(h, unit, b as i32),
-        EE_UNITS_UCA_DO_FLY_OFF_MAP => fly_off_map(h, class, unit),
         EE_UNITS_UCA_DO_AIR_ANIMAL_RETURN => return i64::from(air_animal_return(h, class, unit)),
         EE_UNITS_UCA_DO_AIR_ANIMAL_PATH => air_animal_path(h, class, unit),
         EE_UNITS_UCA_DO_AIR_ANIMAL_DEATH_ROLL => air_animal_death_roll(h, class, unit),
@@ -912,6 +911,20 @@ pub(crate) mod game {
         }
         fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3] {
             crate::units::uu_ffi::aim_point(unit, target)
+        }
+    }
+
+    /// Position and executable command come from the same live plane.
+    pub(crate) fn depart(class: u64, unit: u64) {
+        let flight = crate::units::rec::with_world_unit(unit, |world, plane| {
+            let action = crate::ids::ActionHandle::opt_u64(plane.complex.mCommand);
+            let location = &plane.physical_model.location.m;
+            let instruction = crate::units::script::departure(&world.scripts, action)?;
+            Some(([location[0][3], location[1][3]], instruction))
+        })
+        .flatten();
+        if let Some((position, instruction)) = flight {
+            fly_off_map(&mut GameA::default(), class, unit, position, instruction);
         }
     }
 

@@ -204,8 +204,18 @@ fn the_carrier_fills_with_its_best_fighter() {
 
 #[test]
 fn a_plane_leaving_flies_off_the_map() {
-    let mut h = Mock::default().float(EE_UNITS_UCA_POSITION, [3.0, 4.0, 0.0, 0.0]).answer(EE_UNITS_UCA_CONVERT, 70);
-    fly_off_map(&mut h, 1, 2);
+    let mut h = Mock::default();
+    let instruction = crate::units::script::AircraftDeparture {
+        distance: 1000.0,
+        flight_time_ms: 1_000_000,
+        transfer_to_neutral: |unit| {
+            assert_eq!(unit, 2);
+            70
+        },
+    };
+    fly_off_map(&mut h, 1, 2, [3., 4.], instruction);
+    assert_eq!(h.args(EE_UNITS_UCA_SET_FLIGHT_TIME_OF), [(70, 1_000_000, 0)]);
+    assert!(h.at(EE_UNITS_UCA_SET_FLIGHT_TIME_OF) > h.at(EE_UNITS_UCA_GET_TILE));
     assert_eq!(h.args(EE_UNITS_UCA_GET_TILE), [(0, 600, 800)]);
     assert_eq!(h.floats_of(EE_UNITS_UCA_NEW_LOCATION)[0], [600.5, 800.5, 0.0, 0.0]);
     assert_eq!(h.args(-11), [(70, 1, 0)]);
