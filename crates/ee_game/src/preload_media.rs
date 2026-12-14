@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ee_audio::sound::managerobj;
@@ -353,22 +353,25 @@ fn is_none32(value: i64) -> bool {
 /// table is unlocked, including across callbacks into the sound manager.
 pub(crate) struct Sound {
     filename: Box<[u8]>,
-    fields: Mutex<EeDataSoundFields>,
+    pub(crate) record: Arc<ee_sim::units::audio::SoundRecord>,
     usage: EeDataMediaUse,
-    sample: AtomicU32,
 }
 
 impl Sound {
     fn new(filename: Box<[u8]>, fields: EeDataSoundFields) -> Self {
-        Self { filename, fields: Mutex::new(fields), usage: EeDataMediaUse::default(), sample: AtomicU32::new(0) }
+        Self {
+            filename,
+            record: Arc::new(ee_sim::units::audio::SoundRecord::new(fields)),
+            usage: EeDataMediaUse::default(),
+        }
     }
 
     pub(crate) fn fields(&self) -> EeDataSoundFields {
-        *self.fields.lock().unwrap()
+        self.record.snapshot().0
     }
 
     pub(crate) fn sample(&self) -> u32 {
-        self.sample.load(Ordering::Acquire)
+        self.record.snapshot().1
     }
 
     fn load_sample(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> u32) -> Option<u32> {
@@ -376,7 +379,7 @@ impl Sound {
             return None;
         }
         let id = load(&self.filename, self.fields());
-        self.sample.store(id, Ordering::Release);
+        self.record.set_sample(id);
         (id != u32::MAX).then_some(id)
     }
 
@@ -393,7 +396,7 @@ impl Sound {
     fn unload_with(&self, unload: impl FnOnce(u32)) {
         ee_data::media::release(&self.usage, &rust_media_lock(), || {
             unload(self.sample());
-            self.sample.store(0, Ordering::Release);
+            self.record.set_sample(0);
             true
         });
     }
@@ -437,7 +440,12 @@ fn sounds() -> std::sync::MutexGuard<'static, SoundTable> {
 
 fn replace_sounds(table: SoundTable) {
     // Release the table lock before the old rows unload their samples.
-    let old = std::mem::replace(&mut *sounds(), table);
+    let owner = crate::sim_world::shared();
+    let old = {
+        let mut current = sounds();
+        owner.sounds.replace(table.rows.iter().map(|row| (Arc::as_ptr(row) as usize, Arc::clone(&row.record))));
+        std::mem::replace(&mut *current, table)
+    };
     drop(old);
 }
 
@@ -967,7 +975,7 @@ pub const EE_MEDIA_KIND_EFFECT: usize = 3;
 /// Ignore cleared or stale selections in the debug sound controls.
 pub(crate) fn sound_set_volume(sound: usize, volume: f32) {
     if let Some(row) = sound_obj(sound) {
-        row.fields.lock().unwrap().mVolume = volume;
+        row.record.set_volume(volume);
     }
 }
 
@@ -1008,7 +1016,8 @@ pub(crate) fn sound_sample_id(sound: usize) -> u32 {
 }
 
 /// Identify legacy handles by their owners. Never dereference the kind word
-/// of a stale media pointer. The effect's media base follows its refcount.
+/// of a stale media pointer. Player lists store complete effect handles,
+/// so the final lookup can validate the handle against the effect table.
 pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
     if handle == 0 {
         return 0;
@@ -1027,12 +1036,10 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
     if let Some(song) = song {
         return if load { song.load() } else { song.unload() };
     }
-    if let Some(effect) = handle.checked_sub(core::mem::offset_of!(EeGameGraphicEffect, media_kind)) {
-        if load {
-            effect_load(effect, false);
-        } else {
-            effect_unload(effect);
-        }
+    if load {
+        effect_load(handle, false);
+    } else {
+        effect_unload(handle);
     }
     0
 }
@@ -1079,7 +1086,7 @@ mod tests {
         let playing = table.lookup(key).unwrap();
         let weak = Arc::downgrade(&playing);
         let other = Arc::downgrade(&table.rows[1]);
-        *playing.fields.lock().unwrap() = EeDataSoundFields { mVolume: 0.75, ..fields };
+        playing.record.set_volume(0.75);
         assert_eq!(table.lookup(key).unwrap().fields().mVolume, 0.75);
         assert_eq!(table.rows[1].fields(), fields);
         drop(table);

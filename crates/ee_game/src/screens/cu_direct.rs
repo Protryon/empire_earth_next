@@ -53,8 +53,8 @@ fn state<R>(f: impl FnOnce(&mut State) -> R) -> R {
 }
 
 /// The frame's viewport (`gU4E8F08`).
-fn view<'a>() -> &'a mut GeViewport {
-    rast::frame_viewport_mut()
+fn view() -> GeViewport {
+    rast::frame_viewport()
 }
 
 // ---- the facing arrow's draw
@@ -83,11 +83,10 @@ pub(crate) fn cu_zcompare(_screen: u32) -> u64 {
     rast::scene(|s| s.z_compare) as u64
 }
 pub(crate) fn cu_depth_range(near: f32, far: f32) {
-    // SAFETY: the frame's live viewport
-    ee_render::geval::viewport_ffi::ee_ge_viewport_set_depth_range(&mut *view(), near, far)
+    crate::sim_world::shared().camera.frame.set_depth_range(near, far);
 }
 pub(crate) fn cu_set_viewport_view(_screen: u32) {
-    rast::scene_viewport(view())
+    rast::scene_viewport(&view())
 }
 pub(crate) fn cu_set_zbuffer_test_only(_screen: u32) {
     rast::scene(|s| s.z_buffer = Z_BUFFER_TEST_ONLY)

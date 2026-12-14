@@ -193,16 +193,6 @@ pub(crate) mod hosts {
         0
     }
 
-    /// The graphic effect embeds its media tag.
-    pub fn effect_media(index: u32) -> usize {
-        let effect = ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize;
-        if effect == 0 {
-            0
-        } else {
-            effect + core::mem::offset_of!(crate::preload_media::EeGameGraphicEffect, media_kind)
-        }
-    }
-
     /// Preserve the orientation when a unit is moved out of a building footprint.
     pub fn move_unit_to(unit: P, point: [f32; 3]) {
         let mut t = GeTransformation::default();

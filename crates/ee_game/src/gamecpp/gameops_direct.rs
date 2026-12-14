@@ -1745,10 +1745,11 @@ mod imp {
     pub(crate) fn ae_create(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         {
-            ee_sim::ids::AreaEffectHandle::opt_raw(
-                ee_sim::world::game_hooks::area_records()
-                    .create(a[0] as u32, ee_sim::ids::AreaOwnerHandle::from_raw(a[1] as usize)),
-            ) as i64
+            ee_sim::ids::AreaEffectHandle::opt_raw(ee_sim::world::game_hooks::area_records().create(
+                a[0] as u32,
+                ee_sim::ids::AreaOwnerHandle::from_raw(a[1] as usize),
+                crate::gamecpp::unit_media::ee_units_media_load,
+            )) as i64
         }
     }
 
@@ -1759,7 +1760,8 @@ mod imp {
         {
             {
                 if let Some(effect) = ee_sim::ids::AreaEffectHandle::from_raw(p) {
-                    ee_sim::world::game_hooks::area_records().release(effect);
+                    ee_sim::world::game_hooks::area_records()
+                        .release(effect, crate::gamecpp::unit_media::ee_units_media_load);
                 }
                 0
             }

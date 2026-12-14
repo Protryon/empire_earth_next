@@ -6,8 +6,32 @@ use crate::geom::viewport::GeViewport;
 
 const NONE: u32 = u32::MAX;
 
+/// The scene copies the game viewport once per frame, then changes the
+/// frame's depth range between passes. Keep the game projection separate.
+#[derive(Debug, Default)]
+pub struct FrameViewport(std::sync::RwLock<GeViewport>);
+
+impl FrameViewport {
+    pub fn snapshot(&self) -> GeViewport {
+        *self.0.read().unwrap()
+    }
+
+    pub fn publish(&self, viewport: GeViewport) {
+        *self.0.write().unwrap() = viewport;
+    }
+
+    pub fn set_depth_range(&self, near: f32, far: f32) -> GeViewport {
+        let mut viewport = self.0.write().unwrap();
+        viewport.near_depth = near;
+        viewport.far_depth = far;
+        *viewport
+    }
+}
+
 #[derive(Debug)]
 pub struct CameraTargets {
+    pub frame: FrameViewport,
+    zoom: AtomicU32,
     ids: [AtomicU32; 2],
     free: AtomicBool,
     following: AtomicBool,
@@ -18,6 +42,8 @@ pub struct CameraTargets {
 impl Default for CameraTargets {
     fn default() -> Self {
         Self {
+            frame: Default::default(),
+            zoom: AtomicU32::new(0),
             ids: [AtomicU32::new(NONE), AtomicU32::new(NONE)],
             free: AtomicBool::new(false),
             following: AtomicBool::new(false),
@@ -28,6 +54,19 @@ impl Default for CameraTargets {
 }
 
 impl CameraTargets {
+    pub fn set_zoom(&self, value: f32) {
+        self.zoom.store(value.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn zoom(&self) -> f32 {
+        f32::from_bits(self.zoom.load(Ordering::Relaxed))
+    }
+
+    pub fn clipping_and_mode(&self) -> (f32, bool) {
+        let (viewport, ortho) = &*self.projection.read().unwrap();
+        (viewport.y_clipping_plane, *ortho)
+    }
+
     /// The game viewport and projection mode are changed together. Readers
     /// never retain a lock while accessing models, sound or the world.
     pub fn projection(&self) -> (GeViewport, bool) {

@@ -6,12 +6,14 @@ use crate::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use crate::host::FxMediaOp;
-use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle, AreaTemplateHandle};
+use crate::ids::{AreaEffectHandle, AreaOwnerHandle, AreaTemplateHandle};
+#[cfg(test)]
+use crate::ids::{AreaGraphicHandle, AreaMediaHandle};
 use crate::tech::area_effect::{
     self as ae, EeAreaEffectFields, EeAreaEffectManagerFields, EeAreaEffectTemplateFields, UnitEffectList,
 };
 use crate::units::rec;
+use crate::units::upgrade_media::MediaRequest;
 
 /// The two operations applied to a unit's entire list. Cloak starts
 /// with no strength, damage starts with the unmodified hit.
@@ -195,33 +197,12 @@ impl ae::AreaEffectHost for Coverage {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Media {
-    Graphic(AreaGraphicHandle, FxMediaOp),
-    Sound(AreaMediaHandle, bool),
-}
-
-impl Media {
-    fn apply(self) {
-        match self {
-            Self::Graphic(g, op) => (crate::host::game().ee_units_fx_media)(g.raw() as u64, op),
-            Self::Sound(m, load) => {
-                (crate::host::game().ee_units_media_load)(
-                    crate::units::upgrade_media::MediaRef::Object(m.raw() as u64),
-                    load,
-                );
-            }
-        }
-    }
-}
-
-fn media(links: ae::EeAreaEffectTemplateLinks, load: bool, mut emit: impl FnMut(Media)) {
-    let op = if load { FxMediaOp::Load } else { FxMediaOp::Unload };
+fn media(links: ae::EeAreaEffectTemplateLinks, load: bool, mut emit: impl FnMut(MediaRequest)) {
     for graphic in [links.mGraphicEffect, links.mGraphicEffect18].into_iter().flatten() {
-        emit(Media::Graphic(graphic, op));
+        emit(MediaRequest::Effect(graphic.raw() as u64, load));
     }
     if let Some(m) = links.mMedia {
-        emit(Media::Sound(m, load));
+        emit(MediaRequest::Object(m.raw() as u64, load));
     }
 }
 
@@ -300,13 +281,20 @@ impl AreaRecords {
         self.manager.lock().unwrap().mTemplates.get(index as usize).copied().flatten()
     }
 
-    pub fn template_media(&self, index: u32, load: bool) {
+    pub fn template_media(&self, index: u32, load: bool, output: impl Fn(MediaRequest) -> i32) {
         if let Some(t) = self.template_at(index) {
-            media(self.templates.read(t.raw(), |r| r.links), load, Media::apply);
+            media(self.templates.read(t.raw(), |r| r.links), load, |req| {
+                output(req);
+            });
         }
     }
 
-    fn construct(&self, index: u32, bonus: impl FnOnce() -> i32) -> Option<AreaEffectHandle> {
+    fn construct(
+        &self,
+        index: u32,
+        bonus: impl FnOnce() -> i32,
+        emit: impl FnMut(MediaRequest),
+    ) -> Option<AreaEffectHandle> {
         let t = self.template_at(index)?;
         let (fields, links) = self.templates.read(t.raw(), |r| (r.fields, r.links));
         if !ae::known_kind(fields.mKind) {
@@ -318,18 +306,29 @@ impl AreaRecords {
             count: ae::EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields { mTemplate: Some(t), ..ae::init(fields.mKind, fields.mMaxLevel, bonus) },
         });
-        media(links, true, Media::apply);
+        media(links, true, emit);
         AreaEffectHandle::from_raw(handle)
     }
 
     /// The media load precedes installing the owner. Reference the live unit
     /// before resolving its player, matching CreateAreaEffect.
     #[cfg(not(test))]
-    pub fn create(&self, index: u32, owner: Option<AreaOwnerHandle>) -> Option<AreaEffectHandle> {
-        let effect = self.construct(index, || {
-            let variant = crate::world::view::world_options(false).mVariant;
-            ee_data::tables::game_variant(variant as usize).expect("active world game variant").mMoraleBonus
-        })?;
+    pub fn create(
+        &self,
+        index: u32,
+        owner: Option<AreaOwnerHandle>,
+        output: impl Fn(MediaRequest) -> i32,
+    ) -> Option<AreaEffectHandle> {
+        let effect = self.construct(
+            index,
+            || {
+                let variant = crate::world::view::world_options(false).mVariant;
+                ee_data::tables::game_variant(variant as usize).expect("active world game variant").mMoraleBonus
+            },
+            |req| {
+                output(req);
+            },
+        )?;
         if let Some(u) = owner {
             self.effects.update(effect.raw(), |r| r.fields.mUnit = Some(u));
             crate::units::cu_fwd_view::unit_reference(u.raw() as u64);
@@ -340,15 +339,17 @@ impl AreaRecords {
         Some(effect)
     }
 
-    pub fn release_template(&self, t: AreaTemplateHandle) {
-        self.drop_template(t, Media::apply);
+    pub fn release_template(&self, t: AreaTemplateHandle, output: impl Fn(MediaRequest) -> i32) {
+        self.drop_template(t, |req| {
+            output(req);
+        });
     }
 
-    fn drop_template(&self, t: AreaTemplateHandle, mut emit: impl FnMut(Media)) {
+    fn drop_template(&self, t: AreaTemplateHandle, mut emit: impl FnMut(MediaRequest)) {
         self.templates.release(t.raw(), || {
             let links = self.templates.read(t.raw(), |r| r.links);
             for graphic in [links.mGraphicEffect, links.mGraphicEffect18].into_iter().flatten() {
-                emit(Media::Graphic(graphic, FxMediaOp::Release));
+                emit(MediaRequest::ReleaseEffect(graphic));
             }
         });
     }
@@ -359,7 +360,7 @@ impl AreaRecords {
         &self,
         effect: AreaEffectHandle,
         release_owner: impl FnOnce(AreaOwnerHandle),
-        mut emit: impl FnMut(Media),
+        mut emit: impl FnMut(MediaRequest),
     ) {
         self.effects.release(effect.raw(), || {
             let t = self.fields(effect.raw()).mTemplate.expect("live area template");
@@ -373,8 +374,14 @@ impl AreaRecords {
     }
 
     #[cfg(not(test))]
-    pub fn release(&self, effect: AreaEffectHandle) {
-        self.destroy(effect, |u| crate::units::cu_fwd_view::unit_dereference(u.raw() as u64), Media::apply);
+    pub fn release(&self, effect: AreaEffectHandle, output: impl Fn(MediaRequest) -> i32) {
+        self.destroy(
+            effect,
+            |u| crate::units::cu_fwd_view::unit_dereference(u.raw() as u64),
+            |req| {
+                output(req);
+            },
+        );
     }
 
     pub fn fields(&self, effect: usize) -> EeAreaEffectFields {
@@ -566,7 +573,7 @@ pub(crate) fn release_list(unit: u64, kind: UnitEffectList) {
     let items = rec::with_unit(unit, |u| kind.get(&u.complex).items.clone()).expect("live effect owner");
     let records = crate::world::game_hooks::area_records();
     for effect in items {
-        records.release(effect);
+        records.release(effect, crate::host::game().ee_units_media_load);
     }
 }
 
@@ -664,8 +671,8 @@ mod tests {
             links: Default::default(),
         }));
         records.manager.lock().unwrap().mTemplates.push(t);
-        let a = records.construct(0, || 0).unwrap();
-        let b = records.construct(0, || 0).unwrap();
+        let a = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
+        let b = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
         records.manager.lock().unwrap().mEffects.items = vec![a, b];
         let (id, unit) = with_world_mut(|w| {
             let mut owner = Box::new(crate::world::Unit::new(true));
@@ -703,13 +710,14 @@ mod tests {
         .unwrap();
         records.manager.lock().unwrap().mTemplates = vec![Some(template), None];
         for i in 0..3 {
-            assert!(records.construct(i, || panic!()).is_none());
+            assert!(records.construct(i, || panic!(), |_| panic!("no template media")).is_none());
         }
         records.templates.update(template.raw(), |r| r.fields.mKind = ae::EE_AREA_EFFECT_HEALING);
-        let healing = records.construct(0, || panic!("no variant query for healing")).unwrap();
+        let healing =
+            records.construct(0, || panic!("no variant query for healing"), |_| panic!("no template media")).unwrap();
         records.destroy(healing, |_| panic!(), |_| panic!());
         records.templates.update(template.raw(), |r| r.fields.mKind = ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
-        let effect = records.construct(0, || 2).unwrap();
+        let effect = records.construct(0, || 2, |_| panic!("no template media")).unwrap();
         assert_eq!(records.fields(effect.raw()).mMax, 6);
         let owner = AreaOwnerHandle::from_raw(1).unwrap();
         records.effects.update(effect.raw(), |r| r.fields.mUnit = Some(owner));
@@ -719,8 +727,14 @@ mod tests {
         records.templates.update(template.raw(), |r| r.links = links);
         let events = RefCell::new(Vec::new());
         let record = |op| events.borrow_mut().push(Some(op));
-        media(links, true, record);
-        records.release_template(template);
+        // The output may mutate the template without changing this traversal.
+        records.template_media(0, true, |request| {
+            records.templates.update(template.raw(), |r| r.links = Default::default());
+            record(request);
+            0
+        });
+        records.templates.update(template.raw(), |r| r.links = links);
+        records.release_template(template, |_| panic!("still referenced"));
         records.destroy(
             effect,
             |u| {
@@ -734,12 +748,12 @@ mod tests {
         assert_eq!(
             events.into_inner(),
             [
-                Some(Media::Graphic(g, FxMediaOp::Load)),
-                Some(Media::Sound(sound, true)),
-                Some(Media::Graphic(g, FxMediaOp::Release)),
+                Some(MediaRequest::Effect(g.raw() as u64, true)),
+                Some(MediaRequest::Object(sound.raw() as u64, true)),
+                Some(MediaRequest::ReleaseEffect(g)),
                 None,
-                Some(Media::Graphic(g, FxMediaOp::Unload)),
-                Some(Media::Sound(sound, false))
+                Some(MediaRequest::Effect(g.raw() as u64, false)),
+                Some(MediaRequest::Object(sound.raw() as u64, false))
             ]
         );
     }

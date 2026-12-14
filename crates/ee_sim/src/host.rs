@@ -13,19 +13,9 @@ use std::sync::OnceLock;
 
 use ee_base::math::types::Ge3DPoint;
 
-/// A graphic resource can be preloaded, unloaded, or released when its
-/// owning template is destroyed. Unloading alone does not release ownership.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FxMediaOp {
-    Load,
-    Unload,
-    Release,
-}
-
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
-    pub ee_units_fx_media: fn(u64, FxMediaOp),
-    pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRef, bool) -> i32,
+    pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRequest) -> i32,
     /// The game executes the same message records as a human player.
     pub ee_ai_execute: fn(&crate::ai::units_command::Message, u8),
     #[cfg(not(test))]
@@ -38,7 +28,6 @@ pub struct GameHost {
     pub ee_scenariocpp_text_op: fn(u64, u32, i32, &CStr, &CStr, &mut Vec<u8>) -> bool,
     pub scenario_capture_physics: fn(crate::scenario::sm_capture::CapturePhysics) -> u32,
     pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
-    pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,
     pub ee_gamecpp_civ_add_upgrades: fn(u64, &[u32], i32, bool),
     /// The decals (gamecpp effect_host.rs)
     pub ee_gamecpp_fx_place_impact_decal: fn(*mut c_void, *const Ge3DPoint),
@@ -49,15 +38,9 @@ pub struct GameHost {
         &mut Option<crate::geom::model_handle::ModelHandle>,
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
-    pub ee_units_snd_get: fn(u32) -> *mut c_void,
-    pub ee_units_snd_play: fn(u64, f32, f32, f32) -> i32,
-    pub ee_units_snd_volume: fn(u64) -> f32,
-    pub ee_units_snd_play_sample: fn(u64, f32, f32, f32, bool, bool),
-    pub ee_units_snd_play_node: fn(u64, f32, f32, f32) -> u64,
-    pub ee_units_snd_node_op: fn(usize, i32, f32, f32, f32) -> i64,
+    pub ee_units_snd_play: fn(crate::units::audio::Command<'_>),
     pub player_chat_result: fn(&[u8], &[u8]),
     pub execute_player_message: fn(usize),
-    pub player_effect_media: fn(u32) -> usize,
     pub move_unit_to: fn(usize, [f32; 3]),
     pub remove_share_bonus: fn(),
     pub ee_screens_cb_set_blinking: fn(bool) -> i32,
@@ -68,19 +51,8 @@ pub struct GameHost {
     pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
-    pub ee_units_uu_host_sound_view: fn(i32, Option<&[f32; 3]>, Option<&mut [f32; 4]>) -> f32,
     pub world_line: fn() -> ee_base::math::types::Ge3DLine,
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),
-    /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)
-    pub preload_post: fn(PreloadPost),
-}
-
-/// Payload for `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b).
-#[derive(Clone, Copy, Debug)]
-pub struct PreloadPost {
-    pub message: u32,
-    pub player: i32,
-    pub value: i32,
 }
 
 static HOST: OnceLock<&'static GameHost> = OnceLock::new();
