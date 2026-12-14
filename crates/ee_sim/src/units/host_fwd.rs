@@ -1358,9 +1358,7 @@ pub(in crate::units) fn ub<C>(
             0
         }
         EE_UNITS_UB_NUM_PENDING => crate::units::rec::with_player_ref(a, |pl| {
-            pl.lists.as_deref().map_or(0, |l| {
-                crate::units::player_lists::ee_units_lists_len(l, crate::units::player_lists::PlayerList::Pending)
-            })
+            pl.lists.as_deref().map_or(0, |l| l[crate::units::player_lists::PlayerList::Pending].len())
         })
         .unwrap_or(0) as u32 as i64,
         EE_UNITS_UB_PENDING_UNIT => crate::units::player_units::pending_unit(a, c as u32 as usize).unwrap_or(0) as i64,
