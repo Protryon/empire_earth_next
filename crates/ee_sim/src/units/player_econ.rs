@@ -161,7 +161,7 @@ pub fn decide<H: PlayerHost + ?Sized, E: EconHost + ?Sized>(
             let (unit, other) = (x.object, x.a as u64);
             let maximum = e.unit_max_hit_points(unit);
             let tech = e.unit_technology(unit);
-            let node = p.node(tech);
+            let node = p.h.node(tech);
             let other_type = e.unit_type(other);
             let scale = (x.b as u32) as f32 / maximum as f32;
             let result = p.can_afford_scaled(node, other_type as i32, scale, 1);

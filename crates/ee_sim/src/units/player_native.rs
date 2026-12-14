@@ -120,13 +120,7 @@ impl PlayerEdit {
 
 /// Arena-only player questions. No production call, payment, or tech-tree walk may run
 /// while these player and unit references are live.
-enum Reply {
-    TechnologyCost(crate::tech::pricing::PreparedCost),
-    Answer(i64),
-}
-
 enum PlayerRead {
-    TechnologyCost,
     LogLost,
     Contains,
     TownPatrol,
@@ -140,18 +134,10 @@ enum PlayerRead {
 }
 
 impl PlayerRead {
-    fn read(self, world: &crate::World, p: u64, io: &mut crate::units::player::EeUnitsPlayerIo) -> Option<Reply> {
+    fn read(self, world: &crate::World, p: u64, io: &mut crate::units::player::EeUnitsPlayerIo) -> Option<i64> {
         let a = io.i[0] as u64;
         let unit = || crate::world::UnitView::from_world_handle(world, a);
-        Some(Reply::Answer(match self {
-            Self::TechnologyCost => {
-                let node = crate::tech::tree_objects::from_handle(io.i[0]).expect("a live tech node");
-                return Some(Reply::TechnologyCost(crate::tech::pricing::PreparedCost::in_world(
-                    world,
-                    node,
-                    io.i[2] as i32,
-                )));
-            }
+        Some(match self {
             Self::LogLost => {
                 world.shared.log.unit_lost(world, p, a);
                 0
@@ -167,7 +153,7 @@ impl PlayerRead {
             Self::Resource => unit()?.resource_amount(),
             Self::Holder => world.units().handle_of_opt(unit()?.holder_id()) as i64,
             Self::Complex => unit()?.complex_unit_handle_in(world) as i64,
-        }))
+        })
     }
 }
 
@@ -188,7 +174,6 @@ pub fn player(
         return None;
     }
     let query = match op {
-        crate::units::player::EE_UNITS_PLAYER_NODE_COST => Some(PlayerRead::TechnologyCost),
         crate::units::player_units::EE_UNITS_PLAYER_LOG_LOST => Some(PlayerRead::LogLost),
         crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS => Some(PlayerRead::Contains),
         EE_UNITS_PLAYER_X_TOWN_PATROL_OF => Some(PlayerRead::TownPatrol),
@@ -202,36 +187,19 @@ pub fn player(
         _ => None,
     };
     if let Some(query) = query {
-        let reply = crate::world::game_hooks::with_world(|world| query.read(world, p, io))?;
-        return Some(match reply {
-            Reply::TechnologyCost(cost) => i64::from(cost.resource(io.i[1] as i32, 1.0)),
-            Reply::Answer(value) => value,
-        });
+        return crate::world::game_hooks::with_world(|world| query.read(world, p, io));
     }
     let a0 = io.i[0];
     let pv = p as *mut c_void;
     // SAFETY (every block below): the caller's contract; the C++ host read `a[0]` as the same unit, class or player
     unsafe {
         {
-            use crate::units::player::{EE_UNITS_PLAYER_ADD, EE_UNITS_PLAYER_METALLURGY};
             use crate::units::player_units as pu;
             use crate::units::unit_calls as vc;
             let a = io.i;
             let (u0, a1) = (a[0] as u64, a[1]);
             let uv = ptr(u0);
             match op {
-                EE_UNITS_PLAYER_METALLURGY | pu::EE_UNITS_PLAYER_CIV_POWER => {
-                    let id = if op == EE_UNITS_PLAYER_METALLURGY {
-                        crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32
-                    } else {
-                        u0 as i32
-                    };
-                    return Some(i64::from(crate::units::player_civ::has_power(p as usize, id)));
-                }
-                EE_UNITS_PLAYER_ADD => {
-                    crate::units::player_kind::ee_units_player_add_resource(pv, u0 as i32, a1 as i32);
-                    return Some(0);
-                }
                 pu::EE_UNITS_PLAYER_RTS_ADD_UNIT => {
                     crate::units::player_roster::add_unit(p, u0, a1 != 0);
                     return Some(0);
@@ -304,9 +272,7 @@ pub fn player(
                     return Some((i64::from(x as u32) << 32) | i64::from(y as u32));
                 }
                 #[cfg(not(test))]
-                crate::units::player::EE_UNITS_PLAYER_STATS_LOWER
-                | EE_UNITS_PLAYER_X_STATS_LOWER
-                | pu::EE_UNITS_PLAYER_STATS_RESET => {
+                EE_UNITS_PLAYER_X_STATS_LOWER | pu::EE_UNITS_PLAYER_STATS_RESET => {
                     let what = if op == pu::EE_UNITS_PLAYER_STATS_RESET { 1 } else { 2 };
                     crate::units::player_stats::player_record(p, what, u0 as i64, a1);
                     return Some(0);
@@ -346,13 +312,6 @@ pub fn player(
                 edit_unit(a0 as u64, |u| u.complex.mCloaked = 0);
                 return Some(0);
             }
-            crate::units::player_units::EE_UNITS_PLAYER_NODE_IS_AVAILABLE => {
-                return Some(i64::from(crate::units::rec::update_node(a0 as u64, |n| n.mIsAvailable)))
-            }
-            EE_UNITS_PLAYER_X_NODE_ALLOW => {
-                crate::units::rec::update_node(a0 as u64, |n| n.mIsAllowed = io.i[1] != 0);
-                return Some(0);
-            }
             EE_UNITS_PLAYER_X_RESOURCE_CLEAR => {
                 edit_unit(a0 as u64, |u| u.unit.mResourceAmount = 0);
                 return Some(0);
@@ -371,22 +330,6 @@ pub fn player(
             }
             EE_UNITS_PLAYER_CLEAR_FOOTPRINT => {
                 crate::units::player_rest::clear_footprint(&mut crate::units::player_rest::game::Game, a0 as u64);
-                return Some(0);
-            }
-            crate::units::player::EE_UNITS_PLAYER_SCALE_COST => {
-                return Some(
-                    crate::units::host_fwd::with_player(p as u64, |pl| {
-                        pl.computer.as_deref().map_or(a0, |cp| cp.fields.scale_cost(a0 as i32) as i64)
-                    })
-                    .unwrap_or(a0),
-                );
-            }
-            crate::units::player::EE_UNITS_PLAYER_TAKE => {
-                let computer =
-                    with_player_mut(p, |pl| crate::units::player_objects::take_resource(pl, a0, io.i[1] as i32))?;
-                if computer {
-                    crate::cp::player_game::ee_cp_pl_take_resource(p, a0 as i32, io.i[1] as i32);
-                }
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_WONDER_STARTED => return Some(0),
@@ -558,48 +501,6 @@ pub fn player(
                 return Some(0);
             }
             _ => {}
-        }
-        {
-            use crate::tech::nodes::{EeTechNodeOp, EeTechTreeOp};
-            use crate::tech::tree_objects as to;
-            use crate::units::player::{
-                EE_UNITS_PLAYER_NODE, EE_UNITS_PLAYER_NODE_AVAILABLE, EE_UNITS_PLAYER_NODE_UNIT_CLASS,
-            };
-            use crate::units::player_units::{
-                EE_UNITS_PLAYER_CITIZEN_CONTAINS, EE_UNITS_PLAYER_RESEARCH, EE_UNITS_PLAYER_SET_NODE_AVAILABLE,
-                EE_UNITS_PLAYER_TECH_OBSOLETE,
-            };
-            let a = io.i;
-            // Most statements here only need their node, or fall through to unit operations.
-            let tree = || with_player(p, |pl| to::tree_raw(pl.objects.mTechnologies));
-            let get = |id: i64| to::tree_get(tree()?, id as i32);
-            // a node statement's node (the callers pass a live one)
-            let node = |h: i64| to::from_handle(h).expect("a live tech node");
-            match op {
-                EE_UNITS_PLAYER_NODE | EE_UNITS_PLAYER_X_NODE => return Some(to::handle(get(a[0]))),
-                EE_UNITS_PLAYER_NODE_AVAILABLE => {
-                    return Some(to::walk_node(node(a[0]), EeTechNodeOp::IsAvailable, 0, false, 0) as i64)
-                }
-                EE_UNITS_PLAYER_NODE_UNIT_CLASS => return Some(to::unit_class(node(a[0]), a[1] as usize) as i64),
-                EE_UNITS_PLAYER_SET_NODE_AVAILABLE => {
-                    to::walk_tree(tree()?, EeTechTreeOp::SetNodeAvailable, a[0] as i32, i32::from(a[1] != 0), 0);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_RESEARCH => {
-                    to::walk_tree(tree()?, EeTechTreeOp::Research, a[0] as i32, 0, 0);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_CITIZEN_CONTAINS => {
-                    let citizen =
-                        get(crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i64).expect("the citizen");
-                    let contains = to::with_node_data(citizen, |d| d.contains_class(a[0] as i32));
-                    return Some(i64::from(contains.expect("the citizen's data")));
-                }
-                EE_UNITS_PLAYER_TECH_OBSOLETE => {
-                    return Some(i64::from(get(a[0]).is_some_and(to::is_obsolete)));
-                }
-                _ => {}
-            }
         }
         if !matches!(op, EE_UNITS_PLAYER_X_IS_SELF | EE_UNITS_PLAYER_X_CLOAKED_NOW) {
             return None;
