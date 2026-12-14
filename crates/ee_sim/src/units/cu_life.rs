@@ -11,7 +11,7 @@
 use crate::units::cu_body::*;
 use crate::units::cu_cargo::*;
 use crate::units::cu_misc::*;
-use crate::units::cu_records::{Change, Field, Query};
+use crate::units::cu_records::{Change, ClassField, Field, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
@@ -30,8 +30,7 @@ pub const EE_UNITS_CU_BEHAVIOR_IS: i32 = 512;
 pub const EE_UNITS_CU_SET_BEHAVIOR: i32 = 513;
 /// `mBehavior`
 pub const EE_UNITS_CU_BEHAVIOR: i32 = 514;
-/// `GetUnitClass()->mBehavior`
-pub const EE_UNITS_CU_CLASS_BEHAVIOR: i32 = 515;
+
 /// `EEUnitBehavior::sTable[b]`
 pub const EE_UNITS_CU_BEHAVIOR_TABLE: i32 = 516;
 
@@ -124,15 +123,12 @@ pub const EE_UNITS_CU_SET_ANIMATION_FRAME: i32 = 615;
 /// graphic `a`'s `GetNumParts()`
 pub const EE_UNITS_CU_GRAPHIC_NUM_PARTS: i32 = 616;
 // StepAside's
-/// `GetUnitClass()->mFamily`
-pub const EE_UNITS_CU_CLASS_FAMILY: i32 = 634;
 
 /// `EEGatherGoalCast(GetGoal())` (0: none)
 pub const EE_UNITS_CU_GATHER_GOAL: i32 = 638;
 /// gather goal `a`'s `FindGatherSpot(this)`
 pub const EE_UNITS_CU_FIND_GATHER_SPOT: i32 = 639;
-/// class `a`'s `mTileSize`
-pub const EE_UNITS_CU_CLASS_TILE_SIZE_OF: i32 = 640;
+
 /// Marker for shuffling the local tile vector, with length in b.
 pub const EE_UNITS_CU_SCRATCH_TILES_SHUFFLE: i32 = 643;
 /// `ee_units_uu_can_stand_on(b, c, this)`
@@ -197,8 +193,6 @@ pub const EE_UNITS_CU_UPDATE_WATER_STATE_OFF: i32 = 679;
 /// `*(GETransformation*)b = *(const GETransformation*)a` (a copy into the body's own; answered in Rust:
 /// cu_view.rs)
 pub const EE_UNITS_CU_TRANSFORMATION_COPY: i32 = 681;
-/// class `a`'s `mScale` (its bits)
-pub const EE_UNITS_CU_CLASS_SCALE: i32 = 682;
 
 /// `gAEManager.CreateAreaEffect(b, this)`
 pub const EE_UNITS_CU_CREATE_AREA_EFFECT: i32 = 688;
@@ -206,8 +200,6 @@ pub const EE_UNITS_CU_CREATE_AREA_EFFECT: i32 = 688;
 pub const EE_UNITS_CU_AREA_EFFECTS_ADD: i32 = 689;
 /// effect `a`'s `Dereference()`
 pub const EE_UNITS_CU_EFFECT_DEREFERENCE: i32 = 690;
-/// class `a`'s `mCategory`
-pub const EE_UNITS_CU_CLASS_CATEGORY_OF: i32 = 691;
 
 /// The four maxima used to scale the replacement unit. Snapshot one
 /// upgrade at a time, before invoking the camouflage checks.
@@ -508,7 +500,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
 fn default_behavior<H: CuHost + ?Sized>(s: &mut S<'_, H>) {
     if s.obj(EE_UNITS_CU_BEHAVIOR) == 0 {
         if s.h.read_record(s.unit, Query::HasClass) != 0 {
-            let b = s.obj(EE_UNITS_CU_CLASS_BEHAVIOR);
+            let b = s.h.read_record(s.unit, Query::Class(ClassField::Behavior)) as u64;
             s.qa(EE_UNITS_CU_SET_BEHAVIOR, b);
         }
         if s.obj(EE_UNITS_CU_BEHAVIOR) == 0 {
@@ -541,7 +533,7 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     input.paid_for = has_class && !s.yes(EE_UNITS_CU_IS_LAND_BUILDING);
     s.h.update_life(unit, LifeUpdate::ResetRecord(input));
     let behavior = if has_class {
-        s.obj(EE_UNITS_CU_CLASS_BEHAVIOR)
+        s.h.read_record(s.unit, Query::Class(ClassField::Behavior)) as u64
     } else {
         s.qb(EE_UNITS_CU_BEHAVIOR_TABLE, BEHAVIOR_DEFAULT) as u64
     };
@@ -572,13 +564,13 @@ pub fn init<H: CuHost + ?Sized>(h: &mut H, unit: u64, class: u64, placement: u64
     let ty = s.qb(EE_UNITS_CU_UM_FLOOR, bits(y));
     s.qbc(EE_UNITS_CU_MOVE_TO, tx, ty);
     s.q(EE_UNITS_CU_UPDATE_WATER_STATE_OFF);
-    if s.q(EE_UNITS_CU_TILE_SIZE) > 1 {
-        let offset = s.qa(EE_UNITS_CU_CLASS_TILE_SIZE_OF, class) as f32 * 0.5 - 0.5;
+    if s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) > 1 {
+        let offset = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::TileSize)) as f32 * 0.5 - 0.5;
         t[0][3] += offset;
         t[1][3] += offset;
     }
     s.h.pm_set_location(unit, &t);
-    let scale = s.qa(EE_UNITS_CU_CLASS_SCALE, class);
+    let scale = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::Scale));
     s.qb(EE_UNITS_CU_PM_SET_SCALE, scale);
     let properties = s.h.initial_properties(unit, class);
     s.h.update_life(unit, LifeUpdate::Initialize(properties));
@@ -683,7 +675,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
 ) -> bool {
     let s = &mut S { h, unit };
     let command = if s.h.read_record(s.unit, Query::HasCommand) != 0 { s.q(EE_UNITS_CU_COMMAND_KIND) } else { 0 };
-    let unarmed = s.q(EE_UNITS_CU_CLASS_FAMILY) == FAMILY_ANIMAL
+    let unarmed = s.h.read_record(s.unit, Query::Class(ClassField::Family)) == FAMILY_ANIMAL
         && f32::from_bits(s.h.read_record(s.unit, Query::Attack) as u32) == 0.0;
     if !((command == ACTION_IDLE || command == ACTION_WAIT_FOR_OPEN_POSITION || command == ACTION_GATHER_RESOURCE)
         && f32::from_bits(s.h.read_record(s.unit, Query::MaxVelocity) as u32) > 0.0
@@ -701,7 +693,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
         }
         return false;
     }
-    let size = s.qa(EE_UNITS_CU_CLASS_TILE_SIZE_OF, class);
+    let size = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::TileSize));
     let (min_x, max_x) = (x - size - 1, x + size + 1);
     let (min_y, max_y) = (y - size - 1, y + size + 1);
     // the original's local tile vector (units round 14: the body's, was a C++ scratch static)

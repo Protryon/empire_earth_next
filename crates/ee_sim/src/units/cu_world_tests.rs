@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::cu_records::{Link, Query, Trace};
+use crate::units::cu_records::{ClassField, Link, Query, Trace};
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b, c, f), its answer from `answers` keyed by (op, a, b) (0 else);
@@ -163,7 +163,7 @@ fn the_sight_moves_or_is_added_and_removed() {
     assert_eq!(
         h.ops(),
         [
-            Trace::Other(EE_UNITS_CU_TILE_SIZE),
+            Trace::Read(Query::Class(ClassField::TileSize)),
             Trace::Other(EE_UNITS_CU_SIGHT_READY),
             Trace::Other(EE_UNITS_CU_SIGHT_ON)
         ]
@@ -181,7 +181,7 @@ fn the_sight_moves_or_is_added_and_removed() {
 fn a_closed_gate_lets_only_friends_and_trojans_pass() {
     let gate = || {
         Mock::default()
-            .answer(Trace::Other(EE_UNITS_CU_CATEGORY), 0, 0, CATEGORY_GATE)
+            .answer(Trace::Read(Query::Class(ClassField::Category)), 0, 0, CATEGORY_GATE)
             .answer(Trace::Read(Query::HitPoints), 0, 0, 10)
             .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
             .answer(Trace::Other(EE_UNITS_CU_COMMAND_KIND), 0, 0, ACTION_CLOSED)
@@ -189,7 +189,7 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
     assert!(is_passable_by(&mut gate(), U, 5));
     assert!(!is_passable_by(&mut gate().answer(Trace::Read(Query::Hostile(0)), 5, 0, 1), U, 5));
     let mut h = gate().answer(Trace::Read(Query::Hostile(0)), 5, 0, 1).answer(
-        Trace::Other(EE_UNITS_CU_UNIT_UNIT_TYPE),
+        Trace::Peer(Query::Class(ClassField::UnitType)),
         5,
         0,
         UNIT_TYPE_X04_TROJAN_HORSE,
@@ -197,7 +197,7 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
     assert!(is_passable_by(&mut h, U, 5));
     assert!(!is_passable_by(&mut gate(), U, 0));
     // a tile blocker that stands
-    let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_BLOCKS_TILE), 0, 0, 1).answer(
+    let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::BlocksTile)), 0, 0, 1).answer(
         Trace::Read(Query::HitPoints),
         0,
         0,
@@ -225,7 +225,7 @@ fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
     // a ballistic unit needs its pitch
     let mut h = Mock::default()
         .answer(Trace::Other(EE_UNITS_CU_PROJECTILE_CLASS), 0, 0, 80)
-        .answer(Trace::Other(EE_UNITS_CU_CLASS_CATEGORY_OF), 80, 0, CATEGORY_BOMB)
+        .answer(Trace::Read(Query::SelectedClass(0, ClassField::Category)), 80, 0, CATEGORY_BOMB)
         .answer(Trace::Other(EE_UNITS_CU_BALLISTIC_PITCH), 0, 0, 1);
     assert!(can_reach_tile(&mut h, U, 4, 4));
     assert!(h.log.iter().any(|e| e.0 == Trace::Other(EE_UNITS_CU_LINE_BLOCKED) && e.1 != 0 && e.2 == 4));
@@ -233,7 +233,7 @@ fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
 
 #[test]
 fn an_air_unit_is_on_another_continent_when_it_cannot_get_there() {
-    let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_CLASS_DOMAINS), 0, 0, MOVEMENT_AIR);
+    let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 0, MOVEMENT_AIR);
     assert!(is_on_other_continent(&mut h, U, 1, 2));
     let mut h = Mock::default()
         .answer(Trace::Other(EE_UNITS_CU_IS_SPACE_MAP), 0, 0, 1)
@@ -245,7 +245,7 @@ fn an_air_unit_is_on_another_continent_when_it_cannot_get_there() {
 #[test]
 fn a_large_unit_looks_for_a_tile_of_its_kind() {
     let mut h = Mock::default()
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_TILE_SIZE), U, 0, 2)
+        .answer(Trace::Peer(Query::Class(ClassField::TileSize)), U, 0, 2)
         .answer(Trace::Peer(Query::TileX), U, 0, 10)
         .answer(Trace::Peer(Query::TileY), U, 0, 10)
         .answer(Trace::Read(Query::TileX), 0, 0, 10)
@@ -308,7 +308,7 @@ fn a_move_refreshes_the_contacts_and_the_swim_animation() {
 fn growth_scales_the_model_and_keeps_a_minimum_radius() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Scale), 0, 0, bits(2.0))
-        .answer(Trace::Other(EE_UNITS_CU_INNER_SPHERE), 0, 0, bits(0.5))
+        .answer(Trace::Read(Query::Class(ClassField::InnerSphere)), 0, 0, bits(0.5))
         .answer(Trace::Read(Query::Growth), 0, 0, bits(0.05))
         .answer(Trace::Read(Query::Radius), 0, 0, bits(0.025));
     set_growth(&mut h, U, 0.05);

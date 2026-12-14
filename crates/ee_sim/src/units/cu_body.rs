@@ -6,7 +6,7 @@
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
-use crate::units::cu_records::{Change, Field, Link, Query};
+use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
 // ---- the statements (`op`; `a` an object, `b`, `c` values; the answer)
 
@@ -25,8 +25,7 @@ pub const EE_UNITS_CU_PLAYER_AT: i32 = 7;
 
 /// player `a`'s `UpdateFreeUnitPower()`
 pub const EE_UNITS_CU_UPDATE_FREE_UNIT_POWER: i32 = 9;
-/// `GetUnitClass()->mIsInactive`
-pub const EE_UNITS_CU_CLASS_INACTIVE: i32 = 11;
+
 /// `gWorld.ActivateUnit(this)`
 pub const EE_UNITS_CU_ACTIVATE: i32 = 12;
 
@@ -34,10 +33,7 @@ pub const EE_UNITS_CU_ACTIVATE: i32 = 12;
 pub const EE_UNITS_CU_SHUTDOWN: i32 = 14;
 /// `gPhysics->GetUnitSwapKind(this)`
 pub const EE_UNITS_CU_SWAP_KIND: i32 = 15;
-/// `GetUnitClass()->GetUnitType()`
-pub const EE_UNITS_CU_UNIT_TYPE: i32 = 16;
-/// `GetUnitClass()->mCategory`
-pub const EE_UNITS_CU_CATEGORY: i32 = 17;
+
 /// `mPlayer->mSavedGroups.Reset(b, 1)`
 pub const EE_UNITS_CU_STATS_RESET: i32 = 18;
 /// `EEAddDeadUnitStatistic(this)`
@@ -67,8 +63,7 @@ pub const EE_UNITS_CU_HOLDER_RELEASE: i32 = 37;
 
 /// `DropPath()`
 pub const EE_UNITS_CU_DROP_PATH: i32 = 41;
-/// `GetUnitClass()->mAirTrafficType`
-pub const EE_UNITS_CU_AIR_TRAFFIC_TYPE: i32 = 42;
+
 /// `GetUnitClass()->IsAirBase()`
 pub const EE_UNITS_CU_IS_AIR_BASE: i32 = 43;
 /// `ee_units_atc_remove_airport(mPlayer->mAirTraffic[b - 1], this)`
@@ -83,16 +78,12 @@ pub const EE_UNITS_CU_ACTION_CHANGED: i32 = 48;
 
 /// complex unit `a`'s `Kill(b != 0, false, false)`
 pub const EE_UNITS_CU_KILL_PART: i32 = 50;
-/// `GetUnitClass()->mDeathSpawnClass != NULL`
-pub const EE_UNITS_CU_HAS_DEATH_SPAWN: i32 = 51;
+
 /// `gFreeCamera`
 pub const EE_UNITS_CU_FREE_CAMERA: i32 = 52;
 /// `GetUnitClass()->CreateDeathUnit(this)`
 pub const EE_UNITS_CU_CREATE_DEATH_UNIT: i32 = 53;
-/// `GetUnitClass()->mRemainsClass != NULL`
-pub const EE_UNITS_CU_HAS_REMAINS: i32 = 54;
-/// `GetUnitClass()->mIsProjectile`
-pub const EE_UNITS_CU_IS_PROJECTILE: i32 = 55;
+
 /// `GetUnitClass()->CreateRemainsUnit(this)`
 pub const EE_UNITS_CU_CREATE_REMAINS_UNIT: i32 = 56;
 
@@ -159,21 +150,11 @@ pub const EE_UNITS_CU_UNLOAD_BUTTONS: i32 = 103;
 /// `GetPlayer()->CanProduce(b, GetUnitClass()->GetUnitType(), 1, false, 2, NULL)`
 pub const EE_UNITS_CU_CAN_PRODUCE: i32 = 109;
 
-/// `gUnitClassTable[b]`
-pub const EE_UNITS_CU_CLASS_TABLE: i32 = 112;
-
 /// class `a`'s `IsAircraft()`
 pub const EE_UNITS_CU_CLASS_IS_AIRCRAFT: i32 = 114;
-/// class `a`'s `mWeight`
-pub const EE_UNITS_CU_CLASS_WEIGHT: i32 = 115;
-/// `ee_units_atc_cargo(GetPlayer()->mAirTraffic[class a's mAirTrafficType - 1], b)`
-pub const EE_UNITS_CU_ATC_CARGO: i32 = 116;
-/// class `a`'s `mUnitType`
-pub const EE_UNITS_CU_CLASS_UNIT_TYPE: i32 = 117;
+
 /// `gPhysics->mRandom.Generate()` (its bits; a draw)
 pub const EE_UNITS_CU_RANDOM: i32 = 118;
-/// class `a`'s `GetTechnology()`
-pub const EE_UNITS_CU_CLASS_TECHNOLOGY: i32 = 119;
 
 /// `GetPlayer()->RefundTechnology(node a, GetUnitClass()->GetUnitType(), float of the bits b)`
 pub const EE_UNITS_CU_REFUND_TECHNOLOGY: i32 = 125;
@@ -188,14 +169,12 @@ pub const EE_UNITS_CU_PART_SIGHT_OFF: i32 = 130;
 
 /// unit `a`'s `SightOn(its tile)`
 pub const EE_UNITS_CU_PART_SIGHT_ON: i32 = 132;
-/// unit `a`'s `mUnitClass->mAirTrafficType`
-pub const EE_UNITS_CU_PART_AIR_TRAFFIC_TYPE: i32 = 133;
+
 /// `ee_units_atc_add_airport(player b's mAirTraffic[c - 1], unit a)`
 pub const EE_UNITS_CU_PART_ATC_ADD_AIRPORT: i32 = 134;
 /// player `b`'s `UnitCompleted(unit a)`
 pub const EE_UNITS_CU_PART_UNIT_COMPLETED: i32 = 135;
-/// unit `a`'s `mUnitClass->GetUnitType()`
-pub const EE_UNITS_CU_PART_UNIT_TYPE: i32 = 136;
+
 /// unit `a`'s `mPlayer->LoadUnitClassButtons(its type)`
 pub const EE_UNITS_CU_PART_LOAD_BUTTONS: i32 = 138;
 
@@ -254,12 +233,10 @@ pub const EE_UNITS_CU_DISBAND_EFFECT: i32 = 170;
 pub const EE_UNITS_CU_INSURANCE_SOUND: i32 = 172;
 /// sound `a`'s `Play(its GetVolume(), 0.0f, 1.0f)`
 pub const EE_UNITS_CU_PLAY_AT_VOLUME: i32 = 173;
-/// `GetUnitClass()->GetInnerCollisionSphere()` (bits)
-pub const EE_UNITS_CU_INNER_SPHERE: i32 = 174;
+
 /// class `a`'s `FliesOver()` (0: the unit's class)
 pub const EE_UNITS_CU_FLIES_OVER: i32 = 175;
-/// class `a`'s `IsAirCategory()` (0: the unit's class)
-pub const EE_UNITS_CU_IS_AIR_CATEGORY: i32 = 176;
+
 /// `mPhysicalModel.GetLocation().GetX()` (bits)
 pub const EE_UNITS_CU_LOCATION_X: i32 = 177;
 /// `mPhysicalModel.GetLocation().GetY()` (bits)
@@ -271,12 +248,7 @@ pub const EE_UNITS_CU_UNIT_COMPLEX: i32 = 182;
 
 /// complex unit `a`'s `IsFoundation()`
 pub const EE_UNITS_CU_OTHER_IS_FOUNDATION: i32 = 185;
-/// complex unit `a`'s `mUnitClass`
-pub const EE_UNITS_CU_OTHER_CLASS: i32 = 186;
-/// class `a`'s `mDomains` (0: the unit's class)
-pub const EE_UNITS_CU_DOMAINS: i32 = 187;
-/// class `a`'s `mCategory` (0: the unit's class)
-pub const EE_UNITS_CU_CLASS_CATEGORY: i32 = 188;
+
 /// complex unit `a`'s `AddContact(complex unit b)`
 pub const EE_UNITS_CU_ADD_CONTACT: i32 = 189;
 
@@ -724,7 +696,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
             }
         }
     }
-    if s(h, EE_UNITS_CU_CLASS_INACTIVE, unit) != 0 {
+    if h.read_record(unit, Query::Class(ClassField::Inactive)) != 0 {
         s(h, EE_UNITS_CU_ACTIVATE, unit);
     }
     let mut refund = true;
@@ -733,8 +705,8 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         let special = (5..=8).contains(&state);
         if state != 1 {
             if killed || special {
-                if s(h, EE_UNITS_CU_UNIT_TYPE, unit) != UNIT_TYPE_PATH_POINT && !special {
-                    let category = s(h, EE_UNITS_CU_CATEGORY, unit);
+                if h.read_record(unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_PATH_POINT && !special {
+                    let category = h.read_record(unit, Query::Class(ClassField::Category));
                     let series = if BUILDING_CATEGORIES.contains(&category) { 1 } else { 4 };
                     sb(h, EE_UNITS_CU_STATS_RESET, unit, series);
                 }
@@ -755,7 +727,8 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         && s(h, EE_UNITS_CU_HAS_INSURANCE, unit) != 0
         && h.get_insurance(unit, &mut power)
         && sb(h, EE_UNITS_CU_INSURANCE_COVERS, unit, i64::from(power.mUnitSet)) != 0
-        && (s(h, EE_UNITS_CU_UNIT_TYPE, unit) != UNIT_TYPE_FARM || h.read_record(unit, Query::Built) != 0)
+        && (h.read_record(unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_FARM
+            || h.read_record(unit, Query::Built) != 0)
     {
         sb(h, EE_UNITS_CU_PAY_INSURANCE, unit, i64::from(power.mAmount.to_bits()));
     }
@@ -785,7 +758,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     }
     h.cancel_paths(unit);
     s(h, EE_UNITS_CU_DROP_PATH, unit);
-    let traffic = s(h, EE_UNITS_CU_AIR_TRAFFIC_TYPE, unit);
+    let traffic = h.read_record(unit, Query::Class(ClassField::AirTrafficType));
     if traffic != 0 {
         if s(h, EE_UNITS_CU_IS_AIR_BASE, unit) != 0 {
             sb(h, EE_UNITS_CU_ATC_REMOVE_AIRPORT, unit, traffic);
@@ -801,14 +774,14 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         sab(h, EE_UNITS_CU_KILL_PART, unit, next, i64::from(killed));
     }
     if !suppress {
-        if s(h, EE_UNITS_CU_HAS_DEATH_SPAWN, unit) != 0
+        if h.read_record(unit, Query::Class(ClassField::HasDeathSpawn)) != 0
             && s(h, EE_UNITS_CU_WORLD_CLEARING, unit) == 0
             && s(h, EE_UNITS_CU_FREE_CAMERA, unit) == 0
         {
             s(h, EE_UNITS_CU_CREATE_DEATH_UNIT, unit);
         }
-        if s(h, EE_UNITS_CU_HAS_REMAINS, unit) != 0
-            && s(h, EE_UNITS_CU_IS_PROJECTILE, unit) == 0
+        if h.read_record(unit, Query::Class(ClassField::HasRemains)) != 0
+            && h.read_record(unit, Query::Class(ClassField::IsProjectile)) == 0
             && s(h, EE_UNITS_CU_WORLD_CLEARING, unit) == 0
             && s(h, EE_UNITS_CU_FREE_CAMERA, unit) == 0
         {
@@ -945,12 +918,12 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             }
             if h.node_makes_unit(unit, node) {
                 let kind = h.node_unit_class(unit, node);
-                let class = sb(h, EE_UNITS_CU_CLASS_TABLE, unit, kind) as u64;
+                let class = h.read_record(unit, Query::LookupClass(kind as i32)) as u64;
                 time_scale = h.build_time_scale(unit, kind);
                 if sa(h, EE_UNITS_CU_CLASS_IS_AIRCRAFT, unit, class) != 0 {
-                    let weight = sa(h, EE_UNITS_CU_CLASS_WEIGHT, unit, class) as i32;
-                    let capacity = sab(h, EE_UNITS_CU_ATC_CARGO, unit, class, 0) as i32;
-                    let used = sab(h, EE_UNITS_CU_ATC_CARGO, unit, class, 1) as i32;
+                    let weight = h.read_record(unit, Query::SelectedClass(class, ClassField::Weight)) as i32;
+                    let capacity = h.read_record(unit, Query::AtcCargo(class, 0)) as i32;
+                    let used = h.read_record(unit, Query::AtcCargo(class, 1)) as i32;
                     allowed = weight <= capacity.wrapping_sub(used);
                 }
             }
@@ -959,18 +932,18 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             }
             if h.node_makes_unit(unit, node) {
                 let kind = h.node_unit_class(unit, node);
-                let class = sb(h, EE_UNITS_CU_CLASS_TABLE, unit, kind) as u64;
-                if sa(h, EE_UNITS_CU_CLASS_UNIT_TYPE, unit, class) == UNIT_TYPE_CITIZEN
+                let class = h.read_record(unit, Query::LookupClass(kind as i32)) as u64;
+                if h.read_record(unit, Query::SelectedClass(class, ClassField::UnsignedType)) == UNIT_TYPE_CITIZEN
                     && float(s(h, EE_UNITS_CU_RANDOM, unit)) >= 0.5
                 {
-                    let other = sb(h, EE_UNITS_CU_CLASS_TABLE, unit, UNIT_TYPE_FEMALE_CITIZEN) as u64;
+                    let other = h.read_record(unit, Query::LookupClass(UNIT_TYPE_FEMALE_CITIZEN as i32)) as u64;
                     if other != 0 {
-                        let female = sa(h, EE_UNITS_CU_CLASS_TECHNOLOGY, unit, other);
+                        let female = h.read_record(unit, Query::SelectedClass(other, ClassField::Technology));
                         if h.research_node(unit, female) != 0 {
-                            let female = sa(h, EE_UNITS_CU_CLASS_TECHNOLOGY, unit, other);
+                            let female = h.read_record(unit, Query::SelectedClass(other, ClassField::Technology));
                             let available = h.research_node(unit, female);
                             if h.node_available(unit, available) {
-                                technology = sa(h, EE_UNITS_CU_CLASS_TECHNOLOGY, unit, other);
+                                technology = h.read_record(unit, Query::SelectedClass(other, ClassField::Technology));
                             }
                         }
                     }
@@ -1048,12 +1021,12 @@ fn set_built_with<H: CuHost + ?Sized>(
                 sa(h, EE_UNITS_CU_PART_SIGHT_ON, unit, part);
             }
             if player != 0 {
-                let traffic = sa(h, EE_UNITS_CU_PART_AIR_TRAFFIC_TYPE, unit, part);
+                let traffic = h.read_peer(unit, part, Query::Class(ClassField::AirTrafficType));
                 if traffic != 0 {
                     h.cu(EE_UNITS_CU_PART_ATC_ADD_AIRPORT, unit, part, player, traffic, &mut [0.0; 4]);
                 }
                 sab(h, EE_UNITS_CU_PART_UNIT_COMPLETED, unit, part, player);
-                let kind = sa(h, EE_UNITS_CU_PART_UNIT_TYPE, unit, part);
+                let kind = h.read_peer(unit, part, Query::Class(ClassField::UnitType));
                 if kind == UNIT_TYPE_GRANARY_IMPROVED || kind == UNIT_TYPE_GRANARY {
                     let unit_id = h.read_record(part, Query::UnitId) as u32;
                     replant(h, unit_id);
@@ -1199,10 +1172,10 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
 /// fliers, the air category with itself, the same sea and space domains, no planet spaceship in space) become
 /// mutual contacts.
 pub fn find_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let size = float(s(h, EE_UNITS_CU_INNER_SPHERE, unit));
+    let size = float(h.read_record(unit, Query::Class(ClassField::InnerSphere)));
     let mut radius = size;
     let flies = sa(h, EE_UNITS_CU_FLIES_OVER, unit, 0) != 0;
-    let air = sa(h, EE_UNITS_CU_IS_AIR_CATEGORY, unit, 0) != 0;
+    let air = h.read_record(unit, Query::SelectedClass(0, ClassField::AirCategory)) != 0;
     let x = float(s(h, EE_UNITS_CU_LOCATION_X, unit));
     let y = float(s(h, EE_UNITS_CU_LOCATION_Y, unit));
     if size >= MINIMUM_FOOTPRINT {
@@ -1215,8 +1188,8 @@ pub fn find_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
     let (min_x, max_x) = (floor(x - radius), floor(x + radius));
     let (min_y, max_y) = (floor(y - radius), floor(y + radius));
-    let domains = sa(h, EE_UNITS_CU_DOMAINS, unit, 0);
-    let category = sa(h, EE_UNITS_CU_CLASS_CATEGORY, unit, 0);
+    let domains = h.read_record(unit, Query::SelectedClass(0, ClassField::Domains));
+    let category = h.read_record(unit, Query::SelectedClass(0, ClassField::Category));
     for tx in min_x..=max_x {
         for ty in min_y..=max_y {
             let tile = h.cu(EE_UNITS_CU_MAP_TILE, unit, 0, i64::from(tx), i64::from(ty), &mut [0.0; 4]) as u64;
@@ -1233,13 +1206,14 @@ pub fn find_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
                 {
                     continue;
                 }
-                let class = sa(h, EE_UNITS_CU_OTHER_CLASS, unit, other) as u64;
+                let class = h.read_peer(unit, other, Query::Class(ClassField::Handle)) as u64;
                 let same_layer = flies == (sa(h, EE_UNITS_CU_FLIES_OVER, unit, class) != 0)
-                    && air == (sa(h, EE_UNITS_CU_IS_AIR_CATEGORY, unit, class) != 0)
-                    && ((domains ^ sa(h, EE_UNITS_CU_DOMAINS, unit, class)) & 0xc) == 0
+                    && air == (h.read_record(unit, Query::SelectedClass(class, ClassField::AirCategory)) != 0)
+                    && ((domains ^ h.read_record(unit, Query::SelectedClass(class, ClassField::Domains))) & 0xc) == 0
                     && !((domains & MOVEMENT_SPACE) != 0
                         && (category == CATEGORY_PLANET_SPACESHIP
-                            || sa(h, EE_UNITS_CU_CLASS_CATEGORY, unit, class) == CATEGORY_PLANET_SPACESHIP));
+                            || h.read_record(unit, Query::SelectedClass(class, ClassField::Category))
+                                == CATEGORY_PLANET_SPACESHIP));
                 if same_layer {
                     sab(h, EE_UNITS_CU_ADD_CONTACT, unit, unit, other as i64);
                     sab(h, EE_UNITS_CU_ADD_CONTACT, unit, other, unit as i64);

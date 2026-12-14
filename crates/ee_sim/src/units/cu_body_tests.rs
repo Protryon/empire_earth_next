@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::cu_records::{Link, Query, Trace};
+use crate::units::cu_records::{ClassField, Link, Query, Trace};
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
@@ -88,11 +88,11 @@ fn kill_releases_the_world_in_order() {
         .answer(Trace::Other(EE_UNITS_CU_PLAYER_AT), 0, 60)
         .answer(Trace::Read(Query::EnemyState(0)), 60, 1)
         .answer(Trace::Other(EE_UNITS_CU_SWAP_KIND), 0, 0)
-        .answer(Trace::Other(EE_UNITS_CU_CATEGORY), 0, 0x19)
+        .answer(Trace::Read(Query::Class(ClassField::Category)), 0, 0x19)
         .answer(Trace::Other(EE_UNITS_CU_ADD_DEAD_STATISTIC), 0, 3)
         .answer(Trace::Read(Query::LastAttacker), 0, 70)
         .sequence(Trace::Read(Query::Holder), 0, &[80, 80])
-        .answer(Trace::Other(EE_UNITS_CU_AIR_TRAFFIC_TYPE), 0, 2)
+        .answer(Trace::Read(Query::Class(ClassField::AirTrafficType)), 0, 2)
         .answer(Trace::Read(Query::NextPart), 0, 90)
         .sequence(Trace::Other(EE_UNITS_CU_GOAL_QUEUE_COUNT), 0, &[2, 2, 2]);
     kill(&mut h, 1, true, false, false);
@@ -122,7 +122,7 @@ fn kill_releases_the_world_in_order() {
 fn a_research_keeping_kill_suppresses_the_death_units_and_keeps_production() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HitPoints), 0, 10)
-        .answer(Trace::Other(EE_UNITS_CU_HAS_DEATH_SPAWN), 0, 1)
+        .answer(Trace::Read(Query::Class(ClassField::HasDeathSpawn)), 0, 1)
         .answer(Trace::Other(EE_UNITS_CU_SWAP_KIND), 0, 1);
     kill(&mut h, 1, false, true, false);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_CREATE_DEATH_UNIT)), 0);
@@ -140,7 +140,7 @@ fn the_insurance_pays_a_covered_unit() {
         .answer(Trace::Other(EE_UNITS_CU_HAS_INSURANCE), 0, 1)
         .answer(Trace::Other(EE_UNITS_CU_GET_INSURANCE), 0, 1)
         .answer(Trace::Other(EE_UNITS_CU_INSURANCE_COVERS), 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_TYPE), 0, 0x2a);
+        .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 0x2a);
     kill(&mut h, 1, true, false, false);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PAY_INSURANCE)), 0, "an unbuilt farm is not covered");
     let mut h = h.answer(Trace::Read(Query::Built), 0, 1);
@@ -182,7 +182,7 @@ fn start_production_starts_the_first_available_entry() {
         .answer(Trace::Other(EE_UNITS_CU_CAN_PRODUCE), 0, 1)
         .answer(Trace::NodeMakesUnit, 40, 1)
         .answer(Trace::NodeUnitClass, 40, 12)
-        .answer(Trace::Other(EE_UNITS_CU_CLASS_TABLE), 0, 120)
+        .answer(Trace::Read(Query::LookupClass(0)), 0, 120)
         .answer(Trace::BuildTimeScale, 0, bits(1.5))
         .answer(Trace::NodeBuildTime, 40, 7);
     start_production(&mut h, 1);
@@ -210,7 +210,7 @@ fn start_production_refunds_unavailable_entries() {
 fn completed_granaries_replant_with_the_part_id() {
     let mut h = Mock::default()
         .answer(Trace::Other(EE_UNITS_CU_EE_PLAYER), 1, 60)
-        .answer(Trace::Other(EE_UNITS_CU_PART_UNIT_TYPE), 1, UNIT_TYPE_GRANARY)
+        .answer(Trace::Peer(Query::Class(ClassField::UnitType)), 1, UNIT_TYPE_GRANARY)
         .answer(Trace::Read(Query::UnitId), 0, 0x8000_0001);
     set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
     let buttons = h.ops().iter().position(|&op| op == Trace::Other(EE_UNITS_CU_PART_LOAD_BUTTONS)).unwrap();
@@ -224,8 +224,8 @@ fn explicit_input_submits_each_completed_part_before_buttons_and_payment() {
         .answer(Trace::Peer(Query::NextPart), 1, 2)
         .answer(Trace::Other(EE_UNITS_CU_EE_PLAYER), 1, 60)
         .answer(Trace::Other(EE_UNITS_CU_EE_PLAYER), 2, 60)
-        .answer(Trace::Other(EE_UNITS_CU_PART_UNIT_TYPE), 1, UNIT_TYPE_GRANARY)
-        .answer(Trace::Other(EE_UNITS_CU_PART_UNIT_TYPE), 2, UNIT_TYPE_GRANARY_IMPROVED)
+        .answer(Trace::Peer(Query::Class(ClassField::UnitType)), 1, UNIT_TYPE_GRANARY)
+        .answer(Trace::Peer(Query::Class(ClassField::UnitType)), 2, UNIT_TYPE_GRANARY_IMPROVED)
         .sequence(Trace::Read(Query::UnitId), 0, &[444, 555]);
     let mut sent = Vec::new();
     set_built_with(&mut h, 1, true, true, |h, id| {
@@ -245,7 +245,7 @@ fn set_built_walks_the_parts() {
     let mut h = Mock::default()
         .answer(Trace::Other(EE_UNITS_CU_EE_PLAYER), 1, 60)
         .answer(Trace::Peer(Query::NextPart), 1, 2)
-        .answer(Trace::Other(EE_UNITS_CU_PART_UNIT_TYPE), 2, 0x34);
+        .answer(Trace::Peer(Query::Class(ClassField::UnitType)), 2, 0x34);
     set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PART_UNIT_COMPLETED), 1, 60, 0)));
     assert_eq!(h.replanted.len(), 0, "the second part has no player");
@@ -314,14 +314,14 @@ fn insurance_notices_pass_the_thresholds() {
 #[test]
 fn contacts_are_mutual_and_in_one_layer() {
     let mut h = Mock::default()
-        .answer(Trace::Other(EE_UNITS_CU_INNER_SPHERE), 0, bits(0.5))
+        .answer(Trace::Read(Query::Class(ClassField::InnerSphere)), 0, bits(0.5))
         .answer(Trace::Other(EE_UNITS_CU_LOCATION_X), 0, bits(10.5))
         .answer(Trace::Other(EE_UNITS_CU_LOCATION_Y), 0, bits(20.5))
         .answer(Trace::Other(EE_UNITS_CU_MAP_TILE), 0, 5)
         .answer(Trace::Other(EE_UNITS_CU_UNIT_COMPLEX), 100, 7)
         .answer(Trace::Peer(Query::CollisionFlag), 7, 1)
         .answer(Trace::Peer(Query::HitPoints), 7, 5)
-        .answer(Trace::Other(EE_UNITS_CU_OTHER_CLASS), 7, 70);
+        .answer(Trace::Peer(Query::Class(ClassField::Handle)), 7, 70);
     find_contacts(&mut h, 1);
     // a radius of 0.5 covers tiles 10..=11 x 20..=21
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_MAP_TILE)), 4);

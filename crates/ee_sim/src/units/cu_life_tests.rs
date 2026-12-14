@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::cu_records::{Query, Trace};
+use crate::units::cu_records::{ClassField, Query, Trace};
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a, b) (0 else);
@@ -183,7 +183,7 @@ fn a_humans_copy_drops_harass() {
         .answer(Trace::Read(Query::IsHuman), 0, 0, 1)
         .answer(Trace::Other(EE_UNITS_CU_BEHAVIOR_IS), 0, BEHAVIOR_HARASS, 1)
         .answer(Trace::Read(Query::HasClass), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_CLASS_BEHAVIOR), 0, 0, 33)
+        .answer(Trace::Read(Query::Class(ClassField::Behavior)), 0, 0, 33)
         .sequence(Trace::Other(EE_UNITS_CU_BEHAVIOR), 0, 0, &[0, 33]);
     copy_from(&mut h, 1, 7, 7, |_| {});
     assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_BEHAVIOR), 0, 0));
@@ -205,7 +205,7 @@ fn reset_draws_the_heading_and_clears_every_field() {
             (0, LifeUpdate::ResetCollections),
             (h.at(Trace::Other(EE_UNITS_CU_AFFECTING_ITEMS_CLEAR)) + 1, LifeUpdate::ResetMapState),
             (
-                h.at(Trace::Other(EE_UNITS_CU_CLASS_BEHAVIOR)),
+                h.at(Trace::Read(Query::Class(ClassField::Behavior))),
                 LifeUpdate::ResetRecord(EeUnitsComplexResetIn {
                     heading: TWO_PI * 0.5,
                     reload_time: 1500,
@@ -269,8 +269,8 @@ fn reset_without_a_player_reads_only_class_defaults() {
 #[test]
 fn init_offsets_a_large_units_placement() {
     let mut h = Mock::default()
-        .answer(Trace::Other(EE_UNITS_CU_TILE_SIZE), 0, 0, 3)
-        .answer(Trace::Other(EE_UNITS_CU_CLASS_TILE_SIZE_OF), 50, 0, 3)
+        .answer(Trace::Read(Query::Class(ClassField::TileSize)), 0, 0, 3)
+        .answer(Trace::Read(Query::SelectedClass(0, ClassField::TileSize)), 50, 0, 3)
         .answer(Trace::UpgradeAreaTemplate, 60, 2, 12)
         .answer(Trace::Other(EE_UNITS_CU_CREATE_AREA_EFFECT), 0, 12, 70);
     init(&mut h, 1, 50, 55, 60, 4);
@@ -360,7 +360,7 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
         .answer(Trace::Other(EE_UNITS_CU_COMMAND_KIND), 0, 0, ACTION_IDLE)
         .answer(Trace::Read(Query::MaxVelocity), 0, 0, bits(2.0))
         .answer(Trace::Read(Query::Friend(0)), 9, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_CLASS_TILE_SIZE_OF), 50, 0, 1)
+        .answer(Trace::Read(Query::SelectedClass(0, ClassField::TileSize)), 50, 0, 1)
         .answer(Trace::Other(EE_UNITS_CU_NEW_LOCATION_GOAL), 0, 0, 77);
     // the tiles are tried from the back (the mock's shuffle leaves them): x 12 taken, (11, 12) free
     h.answers.insert((Trace::Other(EE_UNITS_CU_CAN_STAND_ON), 0, 12), 0);

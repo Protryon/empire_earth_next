@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::cu_records::{Query, Trace};
+use crate::units::cu_records::{ClassField, Query, Trace};
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b, c, f in); its answer from `answers` keyed by (op, a) and its
@@ -64,7 +64,7 @@ fn queue_research_records_tqrs_around_the_body() {
     let mut h = Mock { active: true, ..Default::default() }
         .answer(Trace::Read(Query::PlayerId), 0, 2)
         .answer(Trace::Read(Query::UnitId), 0, 30)
-        .answer(Trace::Other(EE_UNITS_CUM_UNIT_TYPE), 0, 40)
+        .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 40)
         .answer(Trace::Read(Query::QueueSize), 0, 1);
     queue_research(&mut h, 1, 7, false);
     let words: Vec<u32> = [2u32, 30, 40, 7, 0, 1, 1].to_vec();
@@ -86,7 +86,7 @@ fn turrets_offsets_and_heights() {
     let mut h = Mock::default();
     resize_turret_angles(&mut h, 1, 0);
     assert_eq!(h.ops(), vec![Trace::SetClearTurrets, Trace::SetClearTurrets]);
-    let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CUM_TILE_SIZE), 0, 3);
+    let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::TileSize)), 0, 3);
     assert_eq!(add_center_offset(&mut h, 1, 2.0, 5.0), (3.5, 6.5));
     let mut h = Mock::default();
     assert_eq!(add_center_offset(&mut h, 1, 2.0, 5.0), (2.5, 5.5));
@@ -118,7 +118,7 @@ fn facing_a_point_and_a_square() {
 fn facing_a_target() {
     // a large target: its square
     let mut h = Mock::default()
-        .answer(Trace::Other(EE_UNITS_CUM_TILE_SIZE_OF), 9, 2)
+        .answer(Trace::Peer(Query::Class(ClassField::TileSize)), 9, 2)
         .answer(Trace::Peer(Query::TileX), 9, 3)
         .answer(Trace::Peer(Query::TileY), 9, 4);
     face_target(&mut h, 1, 9);
@@ -138,7 +138,7 @@ fn facing_a_target() {
 fn placing_on_the_ground() {
     let mut h = Mock::default()
         .float(Trace::Other(EE_UNITS_CUM_VECTOR_OUT), [0.0, 1.0, 0.0, 0.0])
-        .answer(Trace::Other(EE_UNITS_CUM_ROLLS), 0, 1)
+        .answer(Trace::Read(Query::Class(ClassField::Rolls)), 0, 1)
         .float(Trace::Other(EE_UNITS_CUM_TERRAIN_ROLL), [0.25, 0.0, 0.0, 0.0]);
     place_on_ground(&mut h, 1, [1.0, 2.0, 3.0]);
     assert_eq!(h.asked(Trace::Other(EE_UNITS_CUM_GROUND_POINT)).4, [1.0, 2.0, 3.0, 0.0]);
