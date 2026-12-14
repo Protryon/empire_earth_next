@@ -102,6 +102,10 @@ pub fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     for op in [EE_UNITS_CU_S_FREE_NODE, EE_UNITS_CU_S_ZERO_REFERENCES] {
         q(h, op, unit);
     }
+    destroy_complex(h, id, unit);
+}
+
+fn destroy_complex<H: CuHost + ?Sized>(h: &mut H, id: crate::ids::UnitId, unit: u64) {
     // FreeNode runs again at the start of the complex destructor, before
     // releasing the affecting list and then the unit's own effects.
     #[cfg(not(test))]
@@ -303,6 +307,32 @@ pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
     use std::os::raw::c_void;
+
+    /// Destructors use the arena, and releasing one unit's references may
+    /// retire another. Snapshot keys in slot order and recheck each generation
+    /// before running its destructor, outside the arena borrow.
+    pub fn release_pool() {
+        let ids = rec::with_units(|units| units.iter().map(|(id, _)| id).collect::<Vec<_>>());
+        for id in ids.into_iter().rev() {
+            let Some((unit, complex)) = rec::with_units(|units| {
+                let u = units.get(id)?;
+                Some((u.as_handle(), u.is_complex_alloc()))
+            }) else {
+                continue;
+            };
+            if complex {
+                destroy_complex(&mut Game::default(), id, unit);
+            } else {
+                crate::units::eu_more::retire_unit(id);
+            }
+        }
+        // Reset pool storage and the unit chain only once all entries are gone.
+        rec::with_units_mut(|units| {
+            if units.is_empty() {
+                units.drain_all();
+            }
+        });
+    }
 
     /// Safe internal entry for `EE_UNITS_CU_S_DO_*` bodies on `unit`.
     pub(crate) fn run_small(action: i32, unit: u64, args: (u64, i64)) -> i64 {
