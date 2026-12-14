@@ -28,7 +28,7 @@ pub enum WorldOp {
     /// `GetScenarioObject(a)->PickUnitType()`.
     ObjectPick(i64),
     /// The map tile (a, b): -1 for none, else its height's bits.
-    TileHeight(i64, i64),
+    TileHeight(i32, i32),
     /// `CreateUnits()` (create.rs over its own host).
     CreateUnits,
     /// Unit a: `Kill(b, false, false)`, then off the map `GetPlayer()->KillUnit(unit, false)`.
@@ -81,9 +81,9 @@ pub enum WorldOp {
     /// `PostFadeIn(3000)` (a 1) or `PostFadeOut(3000)`.
     Fade(i64),
     /// Player a: the effect's technology added (made available; past the epochs researched, with its media).
-    TechAdd(i64),
+    TechAdd(i32),
     /// Player a: the effect's technology made obsolete (its unit class's queued production replaced).
-    TechRemove(i64),
+    TechRemove(i32),
     /// `AddV134Effect(*this)` (a pending effect).
     AddPending,
     /// Player a: `mSeesAll = b`, the mini map redrawn for the current player.
@@ -119,25 +119,23 @@ pub enum WorldOp {
     /// `GetCalamityType(a, type)`: the type, -1 when it answers false.
     CalType(i64),
     /// The kept class's `CanCastAt(NULL, the run's point, a, b, true, unit c or NULL for -1) == 0`.
-    CalCanCast(i64, i64, i64),
+    CalCanCast(i32, i32, Option<u32>),
     /// `CreateGlobalCalamity(a, 0, 0)`.
-    CalGlobal(i64),
+    CalGlobal(u32),
     /// `CreateLocationCalamity(a, -1, b, c, 0)`.
-    CalLocation(i64, i64, i64),
+    CalLocation(u32, i32, i32),
     /// `CreateUnitCalamity(a, -1, b, 0)`.
-    CalUnit(i64, i64),
+    CalUnit(u32, u32),
     /// Try casting calamity a on unit handle b, returning whether the attempt was allowed.
-    CalTryUnit(i64, i64),
+    CalTryUnit(u32, u64),
     /// `EEGraphicEffect::Get(a)` kept and loaded: -1 for none, else `EE_SCENARIO_GFX_*` bits of its kind.
-    GfxBegin(i64),
-    /// The kept effect as weather over tiles (a: a pointer to x, y `i32` pairs, b their count).
-    GfxWeather(i64, i64, i64),
+    GfxBegin(u32),
     /// The kept effect placed at tile (a, b) (its height; 0 on water).
-    GfxPlaced(i64, i64),
+    GfxPlaced(i32, i32),
     /// The kept effect between units a and b.
-    GfxBetween(i64, i64),
+    GfxBetween(u32, u32),
     /// The kept effect on unit a.
-    GfxUnit(i64),
+    GfxUnit(u32),
     /// The kept effect unloaded.
     GfxEnd,
     /// `StartCinematic()`.
@@ -405,8 +403,8 @@ pub enum WorldOp {
     ObjectExists(i64),
     ApplyObjectEvaluate(i64),
     /// The map tile (a, b): `!= NULL`, `mHeight`'s bits.
-    TileExists(i64, i64),
-    ApplyTileHeight(i64, i64),
+    TileExists(i32, i32),
+    ApplyTileHeight(i32, i32),
     /// `inRun->mHeld = SMEUnit(a)`; its `Kill(a != 0, false, false)`, `mTileNode != NULL`, `GetPlayer()->KillUnit(it,
     /// false)`.
     Hold(i64),
@@ -456,10 +454,10 @@ pub enum WorldOp {
     FadeOut,
     /// Player `a`'s node of the effect's technology: `mData->mMakesUnit`, `gUnitClassTable[mData->mUnitClass] != NULL`,
     /// `EEReplaceQueuedTechnology(player, that class, 100000)`, `GetTechTree()->MakeObsolete(mTechnology)`.
-    TechMakesUnit(i64),
-    TechClassExists(i64),
-    TechReplaceQueued(i64),
-    TechObsolete(i64),
+    TechMakesUnit(i32),
+    TechClassExists(i32),
+    TechReplaceQueued(i32),
+    TechObsolete(i32),
     /// `SMEPlayer(a)->mSeesAll = b != 0`; `SMEPlayer(a) == gWorld.GetPlayer(gWorld.mCurrentPlayer)`;
     /// `gMiniMap->Redraw()`.
     SetSeesAll(i64, i64),
@@ -486,19 +484,19 @@ pub enum WorldOp {
     ApplyTriggerFired(i64, i64),
     /// `inRun->mGraphic = EEGraphicEffect::Get(a)` (its record, `EeDataGraphicEffectFields*`, or null), its
     /// `Load(false)`, its record's `mKind` (a the record: world_views.rs answers it).
-    GfxGet(i64),
+    GfxGet(u32),
     GfxLoad,
-    GfxKind(i64),
+    GfxKind(u64),
     /// The weather's tiles: `inRun->mTiles.clear()`, `.push_back(U2DPoint<long>(a, b))`,
     /// `gEffectManager->CreateWeatherEffect(inRun->mTiles, inRun->mGraphic, NULL)`.
     TilesClear,
-    TilesPush(i64, i64),
+    TilesPush(i32, i32),
     WeatherCreate,
     /// The map tile (a, b)'s `GetHeight()` bits, whether its terrain is deep or shallow water; `inRun->mPoint =
     /// GE3DPoint(f(a), f(b), f(c))`; `gEffectManager->CreatePlacedEffect(inRun->mPoint, inRun->mGraphic, NULL)`.
-    TileGetHeight(i64, i64),
-    TileWater(i64, i64),
-    PointSet(i64, i64, i64),
+    TileGetHeight(i32, i32),
+    TileWater(i32, i32),
+    PointSet(f32, f32, f32),
     PlacedCreate,
     /// `gWorld.mEnvironmentManager != NULL`, its `SetEnabled(a != 0)`.
     EnvExists,
@@ -593,19 +591,19 @@ pub enum WorldOp {
     /// `mData->mKind`, the tree's `mEpochsBeforeWonders = 0`, `Research(t, NULL)`.
     EffectTech,
     EpochCount,
-    TreeEndEpoch(i64),
-    TreeResetRange(i64),
-    TechMakeAvailable(i64),
-    TechEpochZero(i64),
-    TechObsoleteEpoch(i64),
-    TechScenObsoleted(i64),
-    TechSetObsolete(i64),
-    TechNeedsMedia(i64),
-    TechLoadMedia(i64),
-    TechMediaLoaded(i64),
-    ApplyTechKind(i64),
-    TreeWondersZero(i64),
-    TechResearch(i64),
+    TreeEndEpoch(i32),
+    TreeResetRange(i32),
+    TechMakeAvailable(i32),
+    TechEpochZero(i32),
+    TechObsoleteEpoch(i32),
+    TechScenObsoleted(i32),
+    TechSetObsolete(i32),
+    TechNeedsMedia(i32),
+    TechLoadMedia(i32),
+    TechMediaLoaded(i32),
+    ApplyTechKind(i32),
+    TreeWondersZero(i32),
+    TechResearch(i32),
     /// Set Favorite Units' class tests (`SMEClassValue`, class `a`): `EEUnitClassCount()`, `gUnitClassTable[a] !=
     /// NULL`, its air and sea domains, `GetIsProjectile()`, `IsLandBuilding()`, `GetAttack() > 0`, `GetMaxVelocity() >
     /// 0`, `FliesOver()`, `GetCategory()`.
@@ -912,7 +910,6 @@ pub(crate) fn route(op: WorldOp) -> EeScenarioWorldRoute {
         | CalUnit(..)
         | CalTryUnit(..)
         | GfxBegin(..)
-        | GfxWeather(..)
         | GfxPlaced(..)
         | GfxBetween(..)
         | GfxUnit(..)
@@ -1418,6 +1415,11 @@ mod trace {
             i64::from(self)
         }
     }
+    impl TraceValue for Option<u32> {
+        fn trace_value(self) -> i64 {
+            self.map_or(-1, i64::from)
+        }
+    }
     impl TraceValue for bool {
         fn trace_value(self) -> i64 {
             i64::from(self)
@@ -1517,7 +1519,6 @@ mod trace {
         CalUnit(v0,v1) = 69,
         CalTryUnit(v0,v1) = 70,
         GfxBegin(v0) = 71,
-        GfxWeather(v0,v1,v2) = 72,
         GfxPlaced(v0,v1) = 73,
         GfxBetween(v0,v1) = 74,
         GfxUnit(v0) = 75,

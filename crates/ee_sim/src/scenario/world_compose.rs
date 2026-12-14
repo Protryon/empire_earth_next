@@ -427,7 +427,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             0
         }
         WorldOp::GfxBegin(arg0) => {
-            let graphic = w(WorldOp::GfxGet(arg0));
+            let graphic = w(WorldOp::GfxGet(arg0)) as u64;
             if graphic == 0 {
                 return Some(-1);
             }
@@ -440,28 +440,14 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
                 | (if pair { EE_SCENARIO_GFX_PAIR } else { 0 })
                 | (if kind == EFFECT_MARCHING_LINE { EE_SCENARIO_GFX_MARCHING } else { 0 })
         }
-        WorldOp::GfxWeather(arg0, arg1, arg2) => {
-            match arg0 {
-                0 => {
-                    w(WorldOp::TilesClear);
-                }
-                1 => {
-                    w(WorldOp::TilesPush(arg1, arg2));
-                }
-                _ => {
-                    w(WorldOp::WeatherCreate);
-                }
-            }
-            0
-        }
         WorldOp::GfxPlaced(arg0, arg1) => {
-            let x = (arg0 as i32) as f32 + 0.5;
-            let y = (arg1 as i32) as f32 + 0.5;
+            let x = arg0 as f32 + 0.5;
+            let y = arg1 as f32 + 0.5;
             let mut z = float(w(WorldOp::TileGetHeight(arg0, arg1)));
             if w(WorldOp::TileWater(arg0, arg1)) != 0 {
                 z = 0.0;
             }
-            w(WorldOp::PointSet(bits(x), bits(y), bits(z)));
+            w(WorldOp::PointSet(x, y, z));
             w(WorldOp::PlacedCreate);
             0
         }
@@ -561,7 +547,7 @@ fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
             w(WorldOp::TSetX(bits(x + 0.5)));
             let y = float(w(WorldOp::PlaceY));
             w(WorldOp::TSetY(bits(y + 0.5)));
-            let tile = [i64::from(x as i32), i64::from(y as i32)];
+            let tile = [x as i32, y as i32];
             if w(WorldOp::TileExists(tile[0], tile[1])) != 0 {
                 if w(WorldOp::UnitAir(id)) == 0 {
                     let height = w(WorldOp::ApplyTileHeight(tile[0], tile[1]));
@@ -616,7 +602,7 @@ fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
 
 /// `SMETechAdd`: Modify Tech Tree's add for player `p`: an epoch's node made available (the range raised), any other
 /// node researched past the epochs, its unit media loaded.
-fn tech_add(w: &mut dyn FnMut(WorldOp) -> i64, p: i64) {
+fn tech_add(w: &mut dyn FnMut(WorldOp) -> i64, p: i32) {
     let tech = w(WorldOp::EffectTech) as i32;
     if tech < w(WorldOp::EpochCount) as i32 {
         if (w(WorldOp::TreeEndEpoch(p)) as i32) < tech {
