@@ -28,7 +28,6 @@ mod sys {
     pub(crate) use ee_sim::units::cls_level_host::ee_units_lv_level_ground;
     pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_cloak_chain;
-    pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
     pub(crate) use ee_sim::units::uck_dispatch::game::call as class_call;
     pub(crate) use ee_sim::units::ucn_noted::ee_units_ucn_facing;
     pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
@@ -468,14 +467,12 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_BUILD_GATE => {
-            let xy0 = ((i(0) as i32 as u32) as i64) | (((i(1) as i32 as u32) as u64 as i64) << 32);
-            let xy1 = ((i(3) as i32 as u32) as i64) | (((i(4) as i32 as u32) as u64 as i64) << 32);
-            sys::ee_units_ucb_gate(
-                ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_BUILD_GATE,
-                (0, 0),
-                (i(2) as i32 as u64, xy0, xy1),
-                0.0,
-                None,
+            ee_sim::units::ucb_gate::game::build(
+                [i(0) as i32, i(1) as i32],
+                i(2) as i32,
+                i(3) as i32,
+                i(4) as i32,
+                crate::gamecpp::unit_ai_host::apply_unit_action,
             );
             0
         }

@@ -679,19 +679,6 @@ pub trait UcHost {
         apply_unit_edit(unit, edit);
     }
 
-    /// Replace only this child, even if a broken link makes it look like the head.
-    fn replace_gate_child(&mut self, request: crate::units::uu_body::Replacement) -> u64 {
-        self.uc(
-            crate::units::ucb_gate::EE_UNITS_UCB_REPLACE_UNIT,
-            0,
-            0,
-            request.unit,
-            request.player,
-            request.class as i64,
-            &mut [0.0; 4],
-        ) as u64
-    }
-
     /// Owned unit list for building and gate queries.
     fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
         Vec::new()

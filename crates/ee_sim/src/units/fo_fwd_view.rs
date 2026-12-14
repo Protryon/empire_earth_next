@@ -10,7 +10,7 @@
 
 use std::ffi::c_void;
 
-use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
+use crate::units::uai_fwd_view::{action_changed, start_action};
 use crate::units::uc_is::{ee_units_uc_is, EE_UNITS_UC_IS_CRUSADER, EE_UNITS_UC_IS_PRIEST};
 use crate::units::uu_body::*;
 use crate::units::uu_search::EE_UNITS_SR_CLASS_PRIEST;
@@ -45,12 +45,6 @@ pub(crate) fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<
         EE_UNITS_UB_IS_CRUSADER => i64::from(ee_units_uc_is(a, EE_UNITS_UC_IS_CRUSADER)),
         EE_UNITS_UB_IS_PRIEST => i64::from(ee_units_uc_is(a, EE_UNITS_UC_IS_PRIEST)),
         EE_UNITS_UB_START_ACTION => start_action(a, c),
-        // `a->GetUnitClass()->GateReplaced(a, b)`
-        EE_UNITS_UB_GATE_REPLACED => {
-            let row = crate::units::cls_dispatch::EE_UNITS_BODY_GATE_REPLACED;
-            crate::units::uck_dispatch::game::run_dispatch(row, (class_of(a), 0), (a, b as i64, 0), None);
-            0
-        }
         EE_UNITS_UB_ACTION_CHANGED => action_changed(a, b),
         // `class a->CreateUnit(c, d, e, b != 0, NULL)`
         EE_UNITS_UB_CREATE_UNIT => {

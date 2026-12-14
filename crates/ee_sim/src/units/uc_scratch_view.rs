@@ -581,16 +581,16 @@ pub(crate) fn scratch_view(
             crate::units::uu_body::game::priest_destination(x.unit, f.first_chunk_mut::<3>().unwrap());
             0
         }
-        // the unit utilities' bodies (uu_body.rs) the C++ statements called: EEMovePassengers(a, unit, false),
-        // EEFindTargetNear(unit, b, c, f0), EEConvertUnit(a, the unit's
-        // player id, true) / EEConvertUnit(unit, 0, false)
-        EE_UNITS_UC_MOVE_PASSENGERS
-        | crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR
+        // A direct passenger transfer never converts ownership.
+        EE_UNITS_UC_MOVE_PASSENGERS => {
+            crate::units::uu_body::game::transfer_passengers(x.a, x.unit);
+            0
+        }
+        crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR
         | crate::units::ucp_people::EE_UNITS_UCP_CONVERT_UNIT
         | crate::units::uca_air::EE_UNITS_UCA_CONVERT => {
             use crate::units::uu_body::*;
             let (what, a, bb, cc, dd, ee) = match op {
-                EE_UNITS_UC_MOVE_PASSENGERS => (EE_UNITS_UB_DO_MOVE_PASSENGERS, x.a, x.unit, 0, 0, 0),
                 crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR => (
                     EE_UNITS_UB_DO_FIND_TARGET_NEAR,
                     x.unit,

@@ -60,8 +60,6 @@ pub const EE_UNITS_UH_NEAREST_FOOTPRINT: i32 = 25;
 pub const EE_UNITS_UH_TILE_HEIGHT: i32 = 26;
 /// `gUnitClassTable[` player `a`'s `mTechnologies->Get(c)->mData->mUnitClass]`
 pub const EE_UNITS_UH_TECH_CLASS: i32 = 28;
-/// `EEMakeBuilding(` player `a, b, c, d)`
-pub const EE_UNITS_UH_MAKE_BUILDING: i32 = 32;
 /// `ComplexOf(a)`
 pub const EE_UNITS_UH_COMPLEX: i32 = 33;
 /// the ring `= 1`
@@ -143,8 +141,6 @@ pub const EE_UNITS_UH_CURRENT_PLAYER_ID: i32 = 95;
 pub const EE_UNITS_UH_PLAY_SOUND: i32 = 96;
 /// `gUnitClassTable[a]->CreateUnit(c, d, b, false, NULL)`
 pub const EE_UNITS_UH_CREATE_BUILDING: i32 = 97;
-/// unit `b`'s `mComplexUnit->SetBuilt(1, 0, 1)`
-pub const EE_UNITS_UH_SET_BUILT: i32 = 98;
 /// unit `b`'s `mStats->mCreationSound`
 pub const EE_UNITS_UH_STATS_CREATION_SOUND: i32 = 99;
 /// `ComplexOf(a)->mUnitClass->mCanGarrison`, `->IsTransport()`
@@ -366,9 +362,9 @@ pub fn wall_plan<H: UhHost + ?Sized>(
     h.plan_wall(start, end, class, player)
 }
 
-/// `ee_units_host_make_building`: the building's id (none: no building).
-pub fn make_building<H: UhHost + ?Sized>(h: &mut H, player: u64, unit_type: i64, x: i64, y: i64) -> u32 {
-    let building = q(h, EE_UNITS_UH_MAKE_BUILDING, player, unit_type as u64, x, y) as u64;
+/// Resolve the network ID after any local replant input has been submitted.
+#[cfg(not(test))]
+pub(super) fn building_id<H: UhHost + ?Sized>(h: &mut H, building: u64) -> u32 {
     if building != 0 {
         qb(h, EE_UNITS_UH_OBJECT_ID, building) as u32
     } else {
@@ -597,10 +593,17 @@ pub fn hack_create_unit<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: f32, y
 
 /// `ee_units_host_hack_create_building` (the cheat's building): at its lower left corner, built; its creation sound
 /// for the current player.
-pub fn hack_create_building<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: i64, y: i64, player_id: i64) {
+pub fn hack_create_building<H: UhHost + ?Sized>(
+    h: &mut H,
+    unit_type: i32,
+    x: i64,
+    y: i64,
+    player_id: i64,
+    complete: impl FnOnce(u64),
+) {
     let unit = q(h, EE_UNITS_UH_CREATE_BUILDING, unit_type as i64 as u64, player_id as u64, x, y) as u64;
     if qb(h, EE_UNITS_UH_HAS_TILE_NODE, unit) != 0 {
-        qb(h, EE_UNITS_UH_SET_BUILT, unit);
+        complete(unit);
     }
     if player_id == q(h, EE_UNITS_UH_CURRENT_PLAYER_ID, 0, 0, 0, 0) {
         let sound = qb(h, EE_UNITS_UH_STATS_CREATION_SOUND, unit) as u64;

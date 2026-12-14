@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::units::host::tests::{Call, MockHost};
-use crate::units::host::{EE_GOAL_CTOR_EXPLORE, EE_GOAL_CTOR_HEAL_UNIT};
+use crate::units::host::{ConstructionHost, EE_GOAL_CTOR_EXPLORE, EE_GOAL_CTOR_HEAL_UNIT};
 
 fn dry(units: &[u32]) -> DryHost<MockHost> {
     DryHost::new(MockHost::default(), units)
