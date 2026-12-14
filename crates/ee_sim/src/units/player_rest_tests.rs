@@ -462,3 +462,21 @@ fn a_computer_players_result_names_its_civilization() {
     let line = format_s(b"Player '%s' is victorious! 100%%", b"Rome - (Ann)");
     assert_eq!(line, b"Player 'Rome - (Ann)' is victorious! 100%");
 }
+
+#[test]
+fn cloak_chain_uses_live_part_links_and_clears_both_flags() {
+    use crate::world::unit::{Unit, Units};
+
+    let mut units = Units::new();
+    let (child, part) = units.insert(Box::new(Unit::new(true)), false);
+    let mut first = Unit::new(true);
+    first.complex.mNextPart = Some(child);
+    let (_, root) = units.insert(Box::new(first), false);
+    set_cloakable_chain(&mut units, root, true);
+    set_cloaked_chain(&mut units, root, true);
+    assert!(units.flag(part, CLOAKABLE) && units.flag(part, CLOAKED));
+    set_cloakable_chain(&mut units, root, false);
+    for h in [root, part] {
+        assert!(!units.flag(h, CLOAKABLE) && !units.flag(h, CLOAKED));
+    }
+}

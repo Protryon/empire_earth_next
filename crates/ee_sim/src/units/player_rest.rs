@@ -672,6 +672,34 @@ pub trait CloakHost {
     fn next_part(&mut self, unit: u64) -> u64;
 }
 
+// A chain touches only arena records. Follow linked parts in the same borrow,
+// including the uncloaking walk triggered when cloakability is removed.
+impl CloakHost for crate::world::unit::Units {
+    fn flag(&mut self, unit: u64, which: u32) -> bool {
+        self.get_by_handle(unit).is_some_and(|u| {
+            if which == CLOAKABLE {
+                u.complex.mIsCloakable
+            } else {
+                u.complex.mIsCloaked
+            }
+        })
+    }
+
+    fn set_flag(&mut self, unit: u64, which: u32, value: bool) {
+        if let Some(u) = self.get_by_handle_mut(unit) {
+            if which == CLOAKABLE {
+                u.complex.mIsCloakable = value;
+            } else {
+                u.complex.mIsCloaked = value;
+            }
+        }
+    }
+
+    fn next_part(&mut self, unit: u64) -> u64 {
+        self.get_by_handle(unit).map_or(0, |u| self.handle_of_opt(u.complex.mNextPart))
+    }
+}
+
 const CLOAKABLE: u32 = 0;
 const CLOAKED: u32 = 1;
 
@@ -967,43 +995,16 @@ pub mod game {
         })
     }
 
-    struct GameCloak;
-
-    impl CloakHost for GameCloak {
-        fn flag(&mut self, u: u64, which: u32) -> bool {
-            crate::units::rec::with_unit(u, |v| {
-                if which == CLOAKABLE {
-                    v.complex.mIsCloakable
-                } else {
-                    v.complex.mIsCloaked
-                }
-            })
-            .unwrap_or(false)
-        }
-        fn set_flag(&mut self, u: u64, which: u32, value: bool) {
-            crate::units::rec::with_unit_mut(u, |unit| {
-                if which == CLOAKABLE {
-                    unit.complex.mIsCloakable = value;
-                } else {
-                    unit.complex.mIsCloaked = value;
-                }
-            });
-        }
-        fn next_part(&mut self, u: u64) -> u64 {
-            crate::units::rec::with_units(|units| {
-                units.get_by_handle(u).map_or(0, |v| units.handle_of_opt(v.complex.mNextPart))
-            })
-        }
-    }
-
     /// `EEComplexUnit::SetCloakableChain` (`which` 0) and `SetCloakedChain` (1) of complex unit `unit` (its
     /// `RTSUnit` address).
     pub fn ee_units_cloak_chain(unit: u64, which: u32, value: bool) {
-        if which == CLOAKABLE {
-            set_cloakable_chain(&mut GameCloak, unit, value);
-        } else {
-            set_cloaked_chain(&mut GameCloak, unit, value);
-        }
+        crate::units::rec::with_units_mut(|units| {
+            if which == CLOAKABLE {
+                set_cloakable_chain(units, unit, value);
+            } else {
+                set_cloaked_chain(units, unit, value);
+            }
+        });
     }
 
     /// `EEPlayer::SetGameResult(long)` (exported under its MSVC name on Windows x64 for `tools/harness/no_human_defeat.py`).
