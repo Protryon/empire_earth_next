@@ -398,7 +398,6 @@ pub(crate) fn takeoff<H: UcHost + UcaRust + ?Sized>(h: &mut H, (class, unit): (u
     }
     let height = s.float_point(EE_UNITS_UCA_HEIGHT_AT, p);
     set_height(&mut s, height);
-    return;
 }
 pub(crate) fn queue_landing<H: UcHost + UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64)) -> i64 {
     let mut s = S { h: &mut *h, class, unit };
