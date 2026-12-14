@@ -1366,7 +1366,7 @@ pub fn write<G: crate::scenario::entry::ScenarioGame>(
     d: i64,
 ) -> bool {
     use crate::scenario::player::*;
-    use crate::units::player_stats::player_record;
+    use crate::units::player_stats::series;
     match op {
         EE_SCENARIO_WRITE_SET_ATTRIBUTE => crate::scenario::entry::ee_scenario_en_effect_set_player_attribute::<G>(
             ctx.effect, player, b as u32, c as i32, d as i32,
@@ -1379,7 +1379,11 @@ pub fn write<G: crate::scenario::entry::ScenarioGame>(
                 let (direction, resource, amount) = (b as i32, c as i32, d as i32);
                 crate::units::player_stats::Tribute { resource, amount }.record(player, direction != 0);
             } else {
-                player_record(player, u32::from(op == EE_SCENARIO_WRITE_STATISTIC_ADD), b, c);
+                if op == EE_SCENARIO_WRITE_STATISTIC_ADD {
+                    series(player, b as i32).raise(c as i32)
+                } else {
+                    series(player, b as i32).set(c as i32)
+                }
             }
         }
         _ => return false,
