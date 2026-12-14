@@ -134,33 +134,16 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
             };
             Some(match op {
                 // a class attribute's and Set AI Variable's (ca_compose.rs, ai_store.rs; on handles)
-                WorldOp::Capture(arg0, arg1, arg2, arg3, arg4, arg5) => {
-                    // TEST ONLY: SMCU
-                    let args: [i32; 7] = [
-                        arg0 as u32 as i32,
-                        (arg0 >> 32) as i32,
-                        arg1 as u32 as i32,
-                        (arg1 >> 32) as i32,
-                        arg2 as u32 as i32,
-                        (arg2 >> 32) as i32,
-                        0,
-                    ];
-                    ee_scenario_en_cap_unit_change::<G>(
-                        1,
-                        &args,
-                        std::ptr::null(),
-                        p(arg3 as u64),
-                        p(arg4 as u64),
-                        arg5 as u32,
-                    );
+                WorldOp::Capture(args, player, upgrade, seed) => {
+                    ee_scenario_en_cap_unit_change::<G>(1, &args, std::ptr::null(), p(player), p(upgrade), seed);
                     0
                 }
                 WorldOp::SightOff(arg0) => {
-                    crate::units::unit_calls::game::sight_here(complex_of(arg0 as u64), false);
+                    crate::units::unit_calls::game::sight_here(complex_of(arg0), false);
                     0
                 }
                 WorldOp::SightOn(arg0) => {
-                    crate::units::unit_calls::game::sight_here(arg0 as u64, true);
+                    crate::units::unit_calls::game::sight_here(arg0, true);
                     0
                 }
                 WorldOp::AiNextAttackNow(index) => {
@@ -325,11 +308,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // the upgrade's SetRange and SetMaxVelocity (a class attribute's; on handles)
                 WorldOp::SetRange(arg0, arg1) => {
-                    crate::scenario::event_native::set_range(arg0 as u64, arg1);
+                    crate::scenario::event_native::set_range(arg0, arg1);
                     0
                 }
                 WorldOp::SetVelocity(arg0, arg1) => {
-                    crate::scenario::event_native::set_max_velocity(arg0 as u64, arg1);
+                    crate::scenario::event_native::set_max_velocity(arg0, arg1);
                     0
                 }
                 // EEPlayer::NoticeTargetPlayer: empty, never overridden

@@ -71,11 +71,11 @@ pub(crate) fn read_complex<R>(
 /// Reads a unit class's plain fields by handle under a single [`WorldRead`] token.
 #[cfg(not(test))]
 pub(crate) fn with_class_fields(
-    class: i64,
+    class: u64,
     f: &mut dyn FnMut(&crate::world::unit_class_fields::EeUnitsUnitClassFields),
 ) {
     with_read(|t| {
-        if let Some(k) = ClassView::of(t, class as u64) {
+        if let Some(k) = ClassView::of(t, class) {
             f(k.fields().get());
         }
     });
@@ -383,9 +383,8 @@ fn answer_from(
             let by = |handle: u64| UnitView::of(t, handle);
             let unit = |id: i64| by(look.unit(id));
             let complex = |id: i64| unit(id).and_then(|u| u.complex_unit());
-            let stats_of = |handle: i64| StatsView::of(t, handle as u64);
-            let class_of = |handle: i64| ClassView::of(t, handle as u64);
-            let player_of = |handle: i64| PlayerView::of(t, handle as u64);
+            let stats_of = |handle: u64| StatsView::of(t, handle);
+            let player_of = |handle: u64| PlayerView::of(t, handle);
             let class_at = |i: i64| if i < 0 { None } else { ClassView::by_index(t, i as usize) };
             let h = |v: Option<u64>| v.unwrap_or(0) as i64;
             let effect = || look.effect(ctx_host.effect);
@@ -447,17 +446,15 @@ fn answer_from(
             let effect_node = |i: i32| player(i64::from(i))?.tech_tree()?.node(effect()?.mTechnology as i64);
             match op {
                 // a class attribute's and Set AI Variable's reads (ca_compose.rs, ai_store.rs; on handles)
-                WorldOp::Player(arg0) => Some(h(player(arg0).map(|p| p.handle()))),
-                WorldOp::UpgradeFields(arg0) => Some(h(stats_of(arg0).map(|s| s.fields().ptr() as u64))),
+                WorldOp::Player(arg0) => Some(h(player(i64::from(arg0)).map(|p| p.handle()))),
                 WorldOp::AttributeClass(arg0) => Some(h(stats_of(arg0).map(|s| s.class_handle()))),
-                WorldOp::ClassFields(arg0) => Some(h(class_of(arg0).map(|k| k.fields().ptr() as u64))),
                 WorldOp::PlayerId(arg0) => Some(h(player_of(arg0).map(|p| p.id() as u64))),
                 WorldOp::AttributeFirstUnit(arg0) => {
                     Some(h(player_of(arg0).and_then(|p| p.first_unit()).map(|u| u.handle())))
                 }
-                WorldOp::AttributeNextUnit(arg0) => Some(h(by(arg0 as u64).and_then(|u| u.next()).map(|u| u.handle()))),
-                WorldOp::AttributeUnitComplex(arg0) => b(by(arg0 as u64).is_some_and(|u| u.complex_unit_handle() != 0)),
-                WorldOp::UnitClass(arg0) => Some(h(by(arg0 as u64).and_then(|u| u.class()).map(|k| k.handle()))),
+                WorldOp::AttributeNextUnit(arg0) => Some(h(by(arg0).and_then(|u| u.next()).map(|u| u.handle()))),
+                WorldOp::AttributeUnitComplex(arg0) => b(by(arg0).is_some_and(|u| u.complex_unit_handle() != 0)),
+                WorldOp::UnitClass(arg0) => Some(h(by(arg0).and_then(|u| u.class()).map(|k| k.handle()))),
                 // the run host's (effect.rs)
                 WorldOp::Unit(arg0, arg1) => {
                     let handle = look.unit(arg0);
@@ -490,8 +487,8 @@ fn answer_from(
                 ),
                 WorldOp::AttributeCheck => Some(object(ctx_host.object as u64)?.mHasAttributeCheck as i64),
                 WorldOp::ChangeUnit(arg0, arg1, arg2, arg3, arg4) => {
-                    let u = if arg0 < 0 { 0 } else { look.unit(arg0) };
-                    look.change_unit(arg1 as u32, arg2 != 0, u, arg3 as i32, 0, false, arg4 as i32);
+                    let u = arg0.map_or(0, |id| look.unit(i64::from(id)));
+                    look.change_unit(arg1, arg2, u, arg3, 0, false, arg4);
                     Some(0)
                 }
                 WorldOp::CreationChangeUnit(arg0) => {
@@ -509,7 +506,6 @@ fn answer_from(
                     );
                     Some(0)
                 }
-                WorldOp::AttributeEffectFields(arg0) => Some(arg0 as i64),
                 WorldOp::TextEffectFields => Some(ctx_host.effect as usize as i64),
                 WorldOp::MsgDuration(arg0, arg1) => store::with_message_mut(arg0, |m| {
                     m.mFields.mDuration = arg1;

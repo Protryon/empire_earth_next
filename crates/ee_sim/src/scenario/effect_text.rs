@@ -29,7 +29,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
     };
     Some(match op {
         WorldOp::Flare(arg0, arg1, arg2) => {
-            let player = w(WorldOp::Player(i64::from(arg0)));
+            let player = w(WorldOp::Player(arg0));
             w(WorldOp::TextFlare(player as u64, arg1, arg2));
             0
         }
@@ -110,15 +110,14 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         WorldOp::AddPendingPlayer(arg0) => {
             let copy = w(WorldOp::EffectNew) as u64;
             w(WorldOp::EffectCopy(copy));
-            let eid = crate::ids::ScenarioElementId::from_raw(w(WorldOp::AttributeEffectFields(copy)) as u64)
-                .expect("live effect id");
+            let eid = crate::ids::ScenarioElementId::from_raw(copy).expect("live effect id");
             crate::scenario::store::with_effect_mut(eid, |ef| ef.mFields.mPlayer = arg0);
             w(WorldOp::EffectAdd(copy));
             w(WorldOp::EffectFree(copy));
             0
         }
         WorldOp::CameraKey(id, duration) => {
-            let unit = w(WorldOp::ReadUnit(id)) as usize;
+            let unit = w(WorldOp::ReadUnit(id as u32)) as usize;
             let key = w(WorldOp::KeyNew) as usize;
             w(WorldOp::KeyOffset(key));
             w(WorldOp::KeyFocus(key, unit));

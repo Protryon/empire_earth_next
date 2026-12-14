@@ -5,7 +5,7 @@ use crate::scenario::world_route::WorldOp;
 use std::ffi::c_void;
 
 use super::*;
-use crate::world::view_tests::{addr, fixture, Fixture};
+use crate::world::view_tests::{fixture, Fixture};
 
 /// The fixture's units by id; one effect record.
 struct Look<'f> {
@@ -137,14 +137,12 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
 fn the_class_attribute_reads_on_handles_and_the_world_s() {
     let f = fixture();
     let k = |op| ask(&f, 0, op);
-    assert_eq!(k(WorldOp::Player(1 as i64)), Some(f.player_addr as i64));
-    assert_eq!(k(WorldOp::PlayerId(f.player_addr as i64)), Some(1));
-    assert_eq!(k(WorldOp::AttributeFirstUnit(f.player_addr as i64)), Some(f.tree_addr as i64));
-    assert_eq!(k(WorldOp::AttributeNextUnit(f.tree_addr as i64)), Some(f.soldier_addr as i64));
-    assert_eq!(k(WorldOp::UnitClass(f.soldier_addr as i64)), Some(f.class_addr as i64));
-    assert_eq!(k(WorldOp::AttributeUnitComplex(f.tree_addr as i64)), Some(0));
-    assert_eq!(k(WorldOp::ClassFields(f.class_addr as i64)), Some(f.class_fields_addr as i64));
-    assert_eq!(k(WorldOp::UpgradeFields(addr(&*f.stats) as i64)), Some(addr(&f.stats.fields) as i64));
+    assert_eq!(k(WorldOp::Player(1)), Some(f.player_addr as i64));
+    assert_eq!(k(WorldOp::PlayerId(f.player_addr as u64)), Some(1));
+    assert_eq!(k(WorldOp::AttributeFirstUnit(f.player_addr as u64)), Some(f.tree_addr as i64));
+    assert_eq!(k(WorldOp::AttributeNextUnit(f.tree_addr as u64)), Some(f.soldier_addr as i64));
+    assert_eq!(k(WorldOp::UnitClass(f.soldier_addr as u64)), Some(f.class_addr as i64));
+    assert_eq!(k(WorldOp::AttributeUnitComplex(f.tree_addr as u64)), Some(0));
     assert_eq!(k(WorldOp::CurrentPlayer), Some(1));
     assert_eq!(k(WorldOp::MapSize), Some(2));
     assert_eq!(k(WorldOp::UnitId(f.soldier_addr as i64)), Some(SOLDIER));
