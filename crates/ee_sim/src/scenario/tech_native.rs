@@ -19,17 +19,17 @@ pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
     let node = |a0| to::from_handle(a0).expect("a live tech node");
     match op {
         WorldOp::ReadTechNode(a0, a1) => {
-            let p = if (0..17).contains(&(a0 as i32)) { to::world_player(a0 as i32 as i64) } else { 0 };
-            return Some(to::handle(to::tree_get(to::player_tree(p), a1 as i32)));
+            let p = if (0..17).contains(&a0) { to::world_player(i64::from(a0)) } else { 0 };
+            return Some(to::handle(to::tree_get(to::player_tree(p), a1)));
         }
-        WorldOp::NodeMakesUnit(a0) => return Some(i64::from(data_of(node(a0)).mMakesUnit)),
-        WorldOp::NodeResearched(a0) => return Some(i64::from(to::with_node(node(a0), |n| n.mIsResearched))),
+        WorldOp::NodeMakesUnit(a0) => return Some(i64::from(data_of(node(a0 as i64)).mMakesUnit)),
+        WorldOp::NodeResearched(a0) => return Some(i64::from(to::with_node(node(a0 as i64), |n| n.mIsResearched))),
         WorldOp::NodeSetResearched(a0, a1) => {
-            to::with_node_mut(node(a0), |n| n.mIsResearched = a1 != 0);
-            return Some(i64::from(a1 != 0));
+            to::with_node_mut(node(a0 as i64), |n| n.mIsResearched = a1);
+            return Some(i64::from(a1));
         }
         WorldOp::ReadNodeAvailable(a0) => {
-            return Some(to::walk_node(node(a0), EeTechNodeOp::IsAvailable, 0, false, 0) as i64)
+            return Some(to::walk_node(node(a0 as i64), EeTechNodeOp::IsAvailable, 0, false, 0) as i64)
         }
         WorldOp::Upgrade(a0, a1) => {
             return Some(crate::units::player_upgrades::at(a0 as u64, a1 as i32 as usize) as i64);

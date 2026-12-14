@@ -24,8 +24,7 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
 
     Some(match op {
         ScenarioRead::UnitFlags(a) => {
-            let a = i64::from(a);
-            let unit = x(WorldOp::ObjectUnit(a));
+            let unit = x(WorldOp::ObjectUnit(a as u32)) as u64;
             if unit == 0 {
                 return Some(0);
             }
@@ -36,62 +35,49 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
             1 | (alive as i64) << 1 | (tree as i64) << 2 | (complex as i64) << 3 | (carried as i64) << 4
         }
         ScenarioRead::UnitSelectedBy(a, b) => {
-            let a = i64::from(a);
-            let b = i64::from(b);
-            let player = x(WorldOp::PlayerSlot(a));
-            let unit = x(WorldOp::ObjectUnit(b));
+            let player = x(WorldOp::PlayerSlot(a)) as u64;
+            let unit = x(WorldOp::ObjectUnit(b as u32)) as u64;
             (x(WorldOp::GroupContains(player, unit)) != 0 || x(WorldOp::ViewedUnit(player, unit)) != 0) as i64
         }
         ScenarioRead::AreaContainsUnit(a, b) => {
-            let a = i64::from(a);
-            let b = i64::from(b);
-            let area = x(WorldOp::Area(a));
+            let area = x(WorldOp::Area(a)) as u64;
             if area == 0 {
                 -1
             } else {
-                let unit = x(WorldOp::ObjectUnit(b));
+                let unit = x(WorldOp::ObjectUnit(b as u32)) as u64;
                 x(WorldOp::AreaContainsUnit(area, unit))
             }
         }
         ScenarioRead::PlayerUnit(a, b) => {
-            let a = i64::from(a);
-            let b = i64::from(b);
             let next = if b == 0 {
-                let player = x(WorldOp::PlayerSlot(a));
+                let player = x(WorldOp::PlayerSlot(a)) as u64;
                 if player != 0 {
                     x(WorldOp::FirstPlayerUnit(player))
                 } else {
                     0
                 }
             } else {
-                let cursor = x(WorldOp::Cursor);
+                let cursor = x(WorldOp::Cursor) as u64;
                 x(WorldOp::ObjectNextUnit(cursor))
             };
-            x(WorldOp::SetCursor(next));
-            let cursor = x(WorldOp::Cursor);
+            x(WorldOp::SetCursor(next as u64));
+            let cursor = x(WorldOp::Cursor) as u64;
             x(WorldOp::ChainUnit(cursor))
         }
         ScenarioRead::MapTileDry(a, b) => {
-            let a = i64::from(a);
-            let b = i64::from(b);
-            let tile = x(WorldOp::Tile(a, b));
+            let tile = x(WorldOp::Tile(a, b)) as u64;
             (tile != 0 && {
                 let t = x(WorldOp::TileTerrain(tile));
                 t != TERRAIN_DEEP_WATER && t != TERRAIN_SHALLOW_WATER
             }) as i64
         }
         ScenarioRead::FootprintDistance(a, b, c) => {
-            let a = i64::from(a);
-            let b = i64::from(b);
-            let c = i64::from(c);
-            let unit = x(WorldOp::ObjectUnit(a));
+            let unit = x(WorldOp::ObjectUnit(a as u32)) as u64;
             x(WorldOp::FootprintDistance(unit, b, c))
         }
         ScenarioRead::UnitNearestTile(a, b) => {
-            let a = i64::from(a);
-            let b = i64::from(b);
-            let unit = x(WorldOp::ObjectUnit(a));
-            let other = x(WorldOp::ObjectUnit(b));
+            let unit = x(WorldOp::ObjectUnit(a as u32)) as u64;
+            let other = x(WorldOp::ObjectUnit(b as u32)) as u64;
             x(WorldOp::NearestTile(unit, other))
         }
         ScenarioRead::UnitField(a) => {
@@ -176,6 +162,16 @@ pub fn ee_scenario_tiles_hash(tiles: &[(i32, i32)]) -> u64 {
 mod tests {
     use super::*;
     use crate::scenario::world_route::Trace;
+
+    #[test]
+    fn footprint_preserves_unsigned_id_handle_bits_and_signed_coordinates() {
+        let mut world = |op| match op {
+            WorldOp::ObjectUnit(u32::MAX) => -2,
+            WorldOp::FootprintDistance(unit, -7, i32::MAX) if unit == u64::MAX - 1 => 42,
+            unexpected => panic!("unexpected request {unexpected:?}"),
+        };
+        assert_eq!(compose(&mut world, ScenarioRead::FootprintDistance(-1, -7, i32::MAX)), Some(42));
+    }
 
     #[test]
     fn tile_queries_keep_geometry_order_without_sharing_a_scratch_list() {

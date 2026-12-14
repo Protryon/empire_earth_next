@@ -1,30 +1,13 @@
 //! The game's lock-step server and client (`EEServer.cpp`, `EEClient.cpp`; game messages round 6): the connection
 //! handling (the join request's refusals and acceptance, the boots, the removals), the lobby's slots and players, the
 //! communications ticks' inputs, the edict votes, the laggers, the slot info, the host migration's restart and the
-//! client's answers to the server, as decisions over one C++ host (`EESessionHost` in EEServer.cpp) whose operations
-//! are the world, lobby, UI and engine calls those members made, each in the original's order.
+//! client responses. The host provides the world, lobby, UI and engine calls.
 //!
 //! Each session keeps private copies of its lobby players. A new connection
 //! brings its own name and version and cannot overwrite a nested call's slots.
 
 use crate::app::options_fields::EeAppOptionsPlayerFields;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
-
-// ---- the host's operations (v0: the kind, then the values) ----
-/// a message sent (`EE_NETMSG_SESS_SEND_*`)
-pub const EE_NETMSG_SESS_OP_SEND: u32 = 6;
-/// a message's member or call (`EE_NETMSG_SESS_MSG_*`, v1 the message)
-pub const EE_NETMSG_SESS_OP_MSG: u32 = 7;
-/// the UI (`EE_NETMSG_SESS_UI_*`)
-pub const EE_NETMSG_SESS_OP_UI: u32 = 8;
-/// a sound: v0 0 the server's (v1 out of sync), else `EELoadSound` of sound v0 (1 out of sync, 2 resending, 3 booted)
-pub const EE_NETMSG_SESS_OP_SOUND: u32 = 10;
-/// the world (`EE_NETMSG_SESS_WORLD_*`)
-pub const EE_NETMSG_SESS_OP_WORLD: u32 = 11;
-/// the engine's server or client (`EE_NETMSG_SESS_COMMS_*`)
-pub const EE_NETMSG_SESS_OP_COMMS: u32 = 12;
-/// the game start (`EE_NETMSG_SESS_START_*`)
-pub const EE_NETMSG_SESS_OP_START: u32 = 13;
 
 /// Session synchronization points. Pausing ping is paired with restarting it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,160 +28,28 @@ pub struct LobbyPlayer {
     pub name: Vec<u8>,
 }
 
-// sends
-/// `SendConnectionResponse(v1 slot, v2 error, v3 send-to slot, v4 lobby slot, v5 unregister)`
-pub const EE_NETMSG_SESS_SEND_RESPONSE: i64 = 0;
-/// `ProcessLocalUserInput(NewConnectionResponse(v1 error, v2 send-to slot, v3 lobby slot), v4)`
-pub const EE_NETMSG_SESS_SEND_LOCAL_RESPONSE: i64 = 1;
-/// `gCommunications->ProcessLocalUserInput(EENewFullGameOptions(gGameOptions), v1)`
-pub const EE_NETMSG_SESS_SEND_FULL_OPTIONS: i64 = 2;
-/// a new `EEMRecord(v1 type, {v3 .. v3 + v2})`: answers the message
-pub const EE_NETMSG_SESS_SEND_NEW_RECORD: i64 = 4;
-/// the server's `SendPingStat(v1, the float bits v2)`
-pub const EE_NETMSG_SESS_SEND_PING_STAT: i64 = 5;
-/// the server's slot info of player v1 at send-to slot v2 (`gCommunications->ProcessLocalUserInput`, no slot)
-pub const EE_NETMSG_SESS_SEND_SLOT_INFO: i64 = 6;
-/// a new physics tick (v1 inputs, v2 ticks, v3 checksum, v4 dump, v5 PTs per second): answers the message
-pub const EE_NETMSG_SESS_SEND_PHYSICS_TICK: i64 = 7;
-/// the client's connection check's answer (v1 the ping's start), `ProcessLocalUserInput` to no slot
-pub const EE_NETMSG_SESS_SEND_CHECK_RESPONSE: i64 = 8;
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Leave {
+    Show,
+    Versions,
+    Boot,
+    Quiet,
+}
 
-// messages
-pub const EE_NETMSG_SESS_MSG_TYPE: i64 = 0;
-pub const EE_NETMSG_SESS_MSG_ORIGIN: i64 = 1;
-pub const EE_NETMSG_SESS_MSG_FOR_SLOT: i64 = 2;
-/// an engine message's member v2 (`NEMRecord::Value`)
-pub const EE_NETMSG_SESS_MSG_NE_VALUE: i64 = 3;
-pub const EE_NETMSG_SESS_MSG_INPUT_COUNT: i64 = 5;
+#[derive(Debug, PartialEq, Eq)]
+pub struct ConnectionReply {
+    pub slot: u8,
+    pub error: i32,
+    pub send_to: u8,
+    pub lobby_slot: u8,
+    pub unregister: bool,
+}
 
-/// the communications tick's input v2
-pub const EE_NETMSG_SESS_MSG_INPUT: i64 = 6;
-pub const EE_NETMSG_SESS_MSG_REFERENCE: i64 = 7;
-pub const EE_NETMSG_SESS_MSG_DEREFERENCE: i64 = 8;
-pub const EE_NETMSG_SESS_MSG_EXECUTE: i64 = 9;
-/// the game message's selection id = v2
-pub const EE_NETMSG_SESS_MSG_SET_FAST_ID: i64 = 10;
-/// `EEGameMessageCast(message) != NULL`
-pub const EE_NETMSG_SESS_MSG_IS_GAME: i64 = 11;
-/// `gPhysics->QueueServerMessage`
-pub const EE_NETMSG_SESS_MSG_QUEUE: i64 = 12;
-/// the server's `LogResponse`
-pub const EE_NETMSG_SESS_MSG_LOG_RESPONSE: i64 = 13;
-/// `ProcessLocalUserInput(message, v2)`
-pub const EE_NETMSG_SESS_MSG_LOCAL: i64 = 14;
-/// from the server's slot, `BroadcastMessage`
-pub const EE_NETMSG_SESS_MSG_BROADCAST: i64 = 15;
-/// from the server's slot, `SendMessageToAll(message, false)`, released
-pub const EE_NETMSG_SESS_MSG_SEND_ALL: i64 = 16;
-/// the server's `TakeConnectionRequest`
-pub const EE_NETMSG_SESS_MSG_TAKE_REQUEST: i64 = 17;
-
-// UI
-/// `PostLobbyUpdatePlayer(v1, 8)`
-pub const EE_NETMSG_SESS_UI_LOBBY_PLAYER: i64 = 0;
-/// `PostAction(new EEARemovePlayer(v1, v2))`
-pub const EE_NETMSG_SESS_UI_ACTION_REMOVE: i64 = 1;
-/// `PostAction(new EEABootClientFromCanceledGame(v1))`
-pub const EE_NETMSG_SESS_UI_ACTION_BOOT: i64 = 2;
-/// `PostAction(new EEAServerMigration)`
-pub const EE_NETMSG_SESS_UI_ACTION_MIGRATION: i64 = 3;
-/// the main game form's pause event
-pub const EE_NETMSG_SESS_UI_PAUSE_EVENT: i64 = 4;
-/// string v1 shown (`DisplayMessage(text, true, NULL, v2 ? CancelGameCallback : NULL, v3)`)
-pub const EE_NETMSG_SESS_UI_DISPLAY: i64 = 5;
-/// the game's chat line: string v1 with player v2's name
-pub const EE_NETMSG_SESS_UI_CHAT_PLAYER: i64 = 6;
-/// `AddChatLogEntry(string v1, v2)`
-pub const EE_NETMSG_SESS_UI_CHAT_TEXT: i64 = 7;
-pub const EE_NETMSG_SESS_UI_CLOSE_FORM: i64 = 8;
-/// `OpenForm(GetFormByID(v1))`
-pub const EE_NETMSG_SESS_UI_OPEN_FORM: i64 = 9;
-/// `Push(GetFormByID(v1))`
-pub const EE_NETMSG_SESS_UI_PUSH_FORM: i64 = 10;
-pub const EE_NETMSG_SESS_UI_CANCEL_GAME: i64 = 11;
-/// `CancelGameCallback`
-pub const EE_NETMSG_SESS_UI_CANCEL_CALLBACK: i64 = 12;
-pub const EE_NETMSG_SESS_UI_LOBBY_FORM: i64 = 13;
-pub const EE_NETMSG_SESS_UI_HOST_MIGRATED: i64 = 14;
-/// `PostLobbyShowTransferProgress(v1, v2)`
-pub const EE_NETMSG_SESS_UI_TRANSFER: i64 = 15;
-/// `EELobbyPostConnectStatus(v1)`
-pub const EE_NETMSG_SESS_UI_CONNECT_STATUS: i64 = 16;
-/// the connecting box with the client's retries
-pub const EE_NETMSG_SESS_UI_RETRY: i64 = 17;
-/// the client leaves the game: string v1, way v2 (`LEAVE_*`), the response v3 (its version); disconnected
-pub const EE_NETMSG_SESS_UI_LEAVE: i64 = 18;
-pub const EE_NETMSG_SESS_LEAVE_SHOW: i64 = 0;
-pub const EE_NETMSG_SESS_LEAVE_SHOW_VERSIONS: i64 = 1;
-pub const EE_NETMSG_SESS_LEAVE_BOOT: i64 = 2;
-pub const EE_NETMSG_SESS_LEAVE_QUIET: i64 = 3;
-
-// the world
-/// `gWorld.mPlayers[v1]`
-pub const EE_NETMSG_SESS_WORLD_PLAYER: i64 = 0;
-/// `gWorld.GetPlayerBySlot(v1)`
-pub const EE_NETMSG_SESS_WORLD_PLAYER_BY_SLOT: i64 = 1;
-/// player v1's `IsHuman()`
-pub const EE_NETMSG_SESS_WORLD_IS_HUMAN: i64 = 2;
-/// player v1's `mSlot`
-pub const EE_NETMSG_SESS_WORLD_SLOT: i64 = 3;
-/// player v1's `mHumanPlayer != NULL`
-pub const EE_NETMSG_SESS_WORLD_HAS_HUMAN: i64 = 4;
-/// player v1's `mPlayerID`
-pub const EE_NETMSG_SESS_WORLD_ID: i64 = 5;
-/// player v1's `mSlot` = v2
-pub const EE_NETMSG_SESS_WORLD_SET_SLOT: i64 = 6;
-/// player v1's `mBehindFirewall` = v2
-pub const EE_NETMSG_SESS_WORLD_SET_FIREWALL: i64 = 7;
-/// human player v1's name = message v2's string
-pub const EE_NETMSG_SESS_WORLD_NAME_FROM_MSG: i64 = 8;
-/// `gWorld.GetPlayer(v1)->mSlot = v2`
-pub const EE_NETMSG_SESS_WORLD_RECONNECT: i64 = 9;
-/// `gWorld.RemoveDisconnectedPlayer(v1)`
-pub const EE_NETMSG_SESS_WORLD_REMOVE: i64 = 10;
-/// the current player's `ExecuteSelectionMessage(v1)`
-pub const EE_NETMSG_SESS_WORLD_EXECUTE_SELECTION: i64 = 11;
-
-// the engine
-pub const EE_NETMSG_SESS_COMMS_SET_CT: i64 = 0;
-pub const EE_NETMSG_SESS_COMMS_SET_CTS_IN_PHYSICS: i64 = 1;
-pub const EE_NETMSG_SESS_COMMS_INCREMENT_CTS: i64 = 2;
-pub const EE_NETMSG_SESS_COMMS_SET_MP_SESSION: i64 = 3;
-pub const EE_NETMSG_SESS_COMMS_SET_HUMANS: i64 = 4;
-pub const EE_NETMSG_SESS_COMMS_SET_PT: i64 = 5;
-pub const EE_NETMSG_SESS_COMMS_REGISTER: i64 = 6;
-pub const EE_NETMSG_SESS_COMMS_UNREGISTER: i64 = 7;
-/// the server's `mSendToSlots.clear()`
-pub const EE_NETMSG_SESS_COMMS_SEND_TO_CLEAR: i64 = 8;
-/// `mSendToSlots.insert(v1, v2)`
-pub const EE_NETMSG_SESS_COMMS_SEND_TO_INSERT: i64 = 9;
-/// `mSendToSlots.erase(v1)`
-pub const EE_NETMSG_SESS_COMMS_SEND_TO_ERASE: i64 = 10;
-pub const EE_NETMSG_SESS_COMMS_ABORT_XFER: i64 = 11;
-/// `RemovePlayerFromGameInProgress(v1, v2, false, v3)`
-pub const EE_NETMSG_SESS_COMMS_REMOVE_IN_PROGRESS: i64 = 12;
-/// the saved game or scenario (load type v1) sent to lobby slot v2's client
-pub const EE_NETMSG_SESS_COMMS_XFER_GAME_FILE: i64 = 13;
-pub const EE_NETMSG_SESS_COMMS_START_GAME: i64 = 14;
-pub const EE_NETMSG_SESS_COMMS_PAUSE_GAME: i64 = 15;
-/// the host removed: the server deleted, a client made (`gCommunications`)
-pub const EE_NETMSG_SESS_COMMS_BECOME_CLIENT: i64 = 16;
-pub const EE_NETMSG_SESS_COMMS_LOWEST_CTS: i64 = 17;
-pub const EE_NETMSG_SESS_COMMS_DISCONNECT: i64 = 18;
-/// `gLocalPlayerOut` = v1
-pub const EE_NETMSG_SESS_COMMS_LOCAL_OUT: i64 = 19;
-/// `PlatSleep(v1)`
-pub const EE_NETMSG_SESS_COMMS_SLEEP: i64 = 20;
-/// protocol 0 kept for the slot info's local address (`NEProtocol::GetProtocol`)
-pub const EE_NETMSG_SESS_COMMS_PROTOCOL: i64 = 21;
-
-// the game start
-/// the start message v1's time, the physics' random draw, the teams, the protocol's status
-pub const EE_NETMSG_SESS_START_PREP: i64 = 0;
-/// the graphics resumed, waited for
-pub const EE_NETMSG_SESS_START_RESUME: i64 = 1;
-/// the physics' timer started, waited for; the main game form's state 0
-pub const EE_NETMSG_SESS_START_PHYSICS: i64 = 2;
+pub struct ResponseSlots {
+    pub send_to: i64,
+    pub lobby: i64,
+    pub origin: u8,
+}
 
 // ---- the strings and codes ----
 const IDS_PLAYER_NAME_ALREADY_EXIST_IN_GAME: i64 = 10001;
@@ -346,16 +197,106 @@ pub trait SessHost {
     fn record_name(&self, message: u64) -> Vec<u8>;
     fn send_player(&mut self, player: &LobbyPlayer, slot: u8, from_server: bool);
     fn slot_update(&mut self, slot: u8, player: &EeAppOptionsPlayerFields);
-    fn op(&mut self, op: u32, v: [i64; 8]) -> i64;
+
+    // Connection responses and message creation
+
+    fn respond(&mut self, reply: ConnectionReply);
+    fn local_response(&mut self, error: i64, slots: ResponseSlots);
+    fn send_options(&mut self, slot: u8);
+    fn new_record(&mut self, message_type: u8, values: &[i64]) -> u64;
+    fn ping_stat(&mut self, slot: u8, quality: f32);
+    fn slot_info(&mut self, player: u8, send_to: u8);
+    fn physics_tick(&mut self, values: [u32; 5]) -> u64;
+    fn check_response(&mut self, id: u32);
+
+    // Network messages and selection ordering
+
+    fn message_type(&mut self, m: u64) -> u8;
+    fn origin(&mut self, m: u64) -> i64;
+    fn destination(&mut self, m: u64) -> i64;
+    fn value(&mut self, m: u64, index: u32) -> i64;
+    fn input_count(&mut self, m: u64) -> usize;
+    fn input(&mut self, m: u64, index: usize) -> u64;
+    fn retain(&mut self, m: u64);
+    fn release(&mut self, m: u64);
+    fn execute(&mut self, m: u64);
+    fn queue(&mut self, m: u64);
+    fn log_response(&mut self, m: u64);
+    fn broadcast(&mut self, m: u64);
+    fn send_all(&mut self, m: u64);
+    fn set_fast_id(&mut self, m: u64, id: u8);
+    fn is_game(&mut self, m: u64) -> bool;
+    fn local_input(&mut self, m: u64, slot: u8);
+    fn take_request(&mut self, m: u64);
+
+    // Player lookups and world updates
+
+    fn player(&mut self, index: usize) -> u64;
+    fn player_by_slot(&mut self, slot: i64) -> u64;
+    fn human(&mut self, player: u64) -> bool;
+    fn player_slot(&mut self, player: u64) -> i64;
+    fn has_human(&mut self, player: u64) -> bool;
+    fn player_id(&mut self, player: u64) -> i64;
+    fn set_slot(&mut self, player: u64, slot: u8);
+    fn set_firewall(&mut self, player: u64, behind: bool);
+    fn set_player_name(&mut self, player: u64, m: u64);
+    fn reconnect(&mut self, index: usize, slot: u8);
+    fn remove_player(&mut self, index: u32);
+    fn execute_selection(&mut self, m: u64);
+
+    // Session lifecycle
+
+    fn set_ct(&mut self, tick: u32);
+    fn set_cts_in_physics(&mut self, tick: u32);
+    fn increment_cts(&mut self);
+    fn set_mp_session(&mut self, active: bool);
+    fn set_humans(&mut self, count: u8);
+    fn set_pt(&mut self, tick: u32);
+    fn register(&mut self, slot: u8);
+    fn unregister(&mut self, slot: u8);
+    fn clear_slots(&mut self);
+    fn insert_slot(&mut self, lobby: u8, slot: u8);
+    fn erase_slot(&mut self, lobby: u8);
+    fn abort_transfer(&mut self, id: u32);
+    fn remove_in_progress(&mut self, slot: u8, booted: bool, exiting: bool);
+    fn transfer_game_file(&mut self, load_type: i64, slot: i64);
+    fn start_game(&mut self);
+    fn pause_game(&mut self);
+    fn become_client(&mut self);
+    fn set_lowest_cts(&mut self, tick: u32);
+    fn disconnect(&mut self);
+    fn set_local_out(&mut self, out: bool);
+    fn sleep(&mut self, ms: u32);
+    fn load_protocol(&mut self);
+    fn prepare_start(&mut self, m: u64);
+    fn resume_graphics(&mut self);
+    fn start_physics(&mut self);
+
+    // Lobby and game UI
+
+    fn lobby_player(&mut self, slot: i64);
+    fn post_remove(&mut self, slot: u8, exiting: bool);
+    fn post_boot(&mut self, text: i32);
+    fn post_migration(&mut self);
+    fn post_pause(&mut self);
+    fn display(&mut self, text: i64, cancel: bool, flag: bool);
+    fn chat_player(&mut self, text_id: i64, player: u64);
+    fn chat_text(&mut self, text_id: i64);
+    fn close_form(&mut self);
+    fn open_form(&mut self, id: i64);
+    fn push_form(&mut self, id: i64);
+    fn cancel_game(&mut self);
+    fn lobby_form(&mut self);
+    fn host_migrated(&mut self);
+    fn transfer_progress(&mut self, slot: i64, percent: i64);
+    fn connect_status(&mut self, connected: bool);
+    fn retry(&mut self, text: i64);
+    fn leave(&mut self, text_id: i64, how: Leave, message: u64);
+    fn play_server_sound(&mut self, out_of_sync: bool);
+    fn load_sound(&mut self, out_of_sync: bool);
 }
 
-fn args(values: &[i64]) -> [i64; 8] {
-    let mut v = [0i64; 8];
-    v[..values.len()].copy_from_slice(values);
-    v
-}
-
-/// The bodies' view of the host: one method per kind of operation.
+/// Scratch player copies stay local to one synchronous session operation.
 pub struct Session<'a, H: SessHost + ?Sized> {
     h: &'a mut H,
     server: bool,
@@ -368,9 +309,6 @@ impl<'a, H: SessHost + ?Sized> Session<'a, H> {
         Self { player: h.default_player(), other: h.default_player(), h, server }
     }
 
-    fn call(&mut self, op: u32, values: &[i64]) -> i64 {
-        self.h.op(op, args(values))
-    }
     fn migrating(&mut self) -> bool {
         if self.server {
             self.h.server(|t| t.mIsMigrating)
@@ -398,42 +336,10 @@ impl<'a, H: SessHost + ?Sized> Session<'a, H> {
             self.h.client(|t| t.mIsExecutingSelection = on)
         }
     }
-    fn send(&mut self, values: &[i64]) -> i64 {
-        self.call(EE_NETMSG_SESS_OP_SEND, values)
-    }
-    fn response(&mut self, slot: i64, error: i64, send_to: i64, ui: i64, unregister: bool) {
-        self.send(&[EE_NETMSG_SESS_SEND_RESPONSE, slot, error, send_to, ui, unregister as i64]);
-    }
-    fn new_record(&mut self, message_type: u8, values: &[i64]) -> u64 {
-        let mut v = vec![EE_NETMSG_SESS_SEND_NEW_RECORD, message_type as i64, values.len() as i64];
-        v.extend_from_slice(values);
-        self.send(&v) as u64
-    }
-    fn msg(&mut self, kind: i64, m: u64) -> i64 {
-        self.call(EE_NETMSG_SESS_OP_MSG, &[kind, m as i64])
-    }
-    fn msg2(&mut self, kind: i64, m: u64, a: i64) -> i64 {
-        self.call(EE_NETMSG_SESS_OP_MSG, &[kind, m as i64, a])
-    }
-    fn ne(&mut self, m: u64, index: i64) -> i64 {
-        self.msg2(EE_NETMSG_SESS_MSG_NE_VALUE, m, index)
-    }
     fn record(&mut self, m: u64) -> Record {
-        let message_type = self.msg(EE_NETMSG_SESS_MSG_TYPE, m) as u8;
+        let message_type = self.h.message_type(m);
         let bytes = self.h.record_bytes(m);
         Record { message_type, bytes }
-    }
-    fn ui(&mut self, values: &[i64]) {
-        self.call(EE_NETMSG_SESS_OP_UI, values);
-    }
-    fn world(&mut self, values: &[i64]) -> i64 {
-        self.call(EE_NETMSG_SESS_OP_WORLD, values)
-    }
-    fn comms(&mut self, values: &[i64]) -> i64 {
-        self.call(EE_NETMSG_SESS_OP_COMMS, values)
-    }
-    fn start(&mut self, values: &[i64]) {
-        self.call(EE_NETMSG_SESS_OP_START, values);
     }
     fn multiplayer(&mut self) -> bool {
         self.h.multiplayer_game()
@@ -445,7 +351,7 @@ impl<'a, H: SessHost + ?Sized> Session<'a, H> {
         i64::from(self.h.game_state())
     }
     fn for_me(&mut self, input: u64) -> bool {
-        let slot = self.msg(EE_NETMSG_SESS_MSG_FOR_SLOT, input);
+        let slot = self.h.destination(input);
         if slot == SLOT_NONE {
             return true;
         }
@@ -501,21 +407,33 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
     s.h.lock(Lock::Ping, true);
     s.h.lock(Lock::SlotSearch, true);
     if !s.h.version_match() {
-        s.response(slot, CONNECTION_VERSION_MISMATCH, slot, 0xff, true);
+        s.h.respond(ConnectionReply {
+            slot: slot as u8,
+            error: CONNECTION_VERSION_MISMATCH as i32,
+            send_to: slot as u8,
+            lobby_slot: 0xff,
+            unregister: true,
+        });
         ok = false;
     } else if checksum != s.h.binary_checksum() {
-        s.response(slot, CONNECTION_BAD_CHECKSUM, slot, 0xff, true);
+        s.h.respond(ConnectionReply {
+            slot: slot as u8,
+            error: CONNECTION_BAD_CHECKSUM as i32,
+            send_to: slot as u8,
+            lobby_slot: 0xff,
+            unregister: true,
+        });
         ok = false;
     }
     if slot == SLOT_SERVER {
-        s.comms(&[EE_NETMSG_SESS_COMMS_SEND_TO_CLEAR]);
-        s.comms(&[EE_NETMSG_SESS_COMMS_LOCAL_OUT, 0]);
+        s.h.clear_slots();
+        s.h.set_local_out(false);
         let count = if s.h.multiplayer_game() { 16 } else { 2 };
         s.player.fields.mType = 3;
         if !s.multiplayer() {
             for i in 0..16i64 {
                 s.player = s.h.load_slot(i as usize);
-                let color = s.h.default_color((i) as usize);
+                let color = s.h.default_color(i as usize);
                 s.player.fields.mColor = color as u32;
                 s.player.fields.mIsLocal = false;
                 s.player.fields.mSlot = i as u32;
@@ -537,7 +455,13 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
         }
     }
     if ok && s.game_state() == 1 {
-        s.response(slot, CONNECTION_GAME_IN_PROGRESS_AS_SENT, slot, 0xff, true);
+        s.h.respond(ConnectionReply {
+            slot: slot as u8,
+            error: CONNECTION_GAME_IN_PROGRESS_AS_SENT as i32,
+            send_to: slot as u8,
+            lobby_slot: 0xff,
+            unregister: true,
+        });
         ok = false;
     }
     'done: {
@@ -549,7 +473,13 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
                 s.player = s.h.load_slot(i as usize);
                 let t = i64::from(s.player.fields.mType);
                 if (t == 1 || t == 2) && s.h.same_name(&s.player.name, &s.h.incoming().name, true) {
-                    s.response(slot, CONNECTION_NAME_IN_USE, slot, 0xff, true);
+                    s.h.respond(ConnectionReply {
+                        slot: slot as u8,
+                        error: CONNECTION_NAME_IN_USE as i32,
+                        send_to: slot as u8,
+                        lobby_slot: 0xff,
+                        unregister: true,
+                    });
                     break 'done;
                 }
             }
@@ -565,7 +495,13 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
                     }
                 }
                 if !ok {
-                    s.response(slot, CONNECTION_GAME_FULL, slot, 0xff, true);
+                    s.h.respond(ConnectionReply {
+                        slot: slot as u8,
+                        error: CONNECTION_GAME_FULL as i32,
+                        send_to: slot as u8,
+                        lobby_slot: 0xff,
+                        unregister: true,
+                    });
                 }
             }
         }
@@ -596,17 +532,28 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
             index += 1;
         }
         if index >= 16 {
-            s.response(slot, CONNECTION_GAME_FULL, slot, 0xff, true);
+            s.h.respond(ConnectionReply {
+                slot: slot as u8,
+                error: CONNECTION_GAME_FULL as i32,
+                send_to: slot as u8,
+                lobby_slot: 0xff,
+                unregister: true,
+            });
             break 'done;
         }
-        s.response(slot, CONNECTION_ACCEPTED, slot, index, false);
+        s.h.respond(ConnectionReply {
+            slot: slot as u8,
+            error: CONNECTION_ACCEPTED as i32,
+            send_to: slot as u8,
+            lobby_slot: index as u8,
+            unregister: false,
+        });
         if !s.multiplayer() {
             let load_type = s.h.load_type();
             let loaded = i64::from(s.player.fields.mLoadedType);
             if load_type == 0 {
-                let t = i64::from(s.h.incoming().fields.mType);
-                s.player.fields.mType = t as u32;
-                let color = s.h.default_color((index) as usize);
+                s.player.fields.mType = s.h.incoming().fields.mType;
+                let color = s.h.default_color(index as usize);
                 s.player.fields.mColor = color as u32;
                 s.player.name.clone_from(&s.h.incoming().name);
                 let incoming = &s.h.incoming().fields;
@@ -618,16 +565,15 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
             } else if load_type == 2 && (loaded == 1 || loaded == 2) {
                 s.player.fields.mType = loaded as u32;
             } else {
-                let t = i64::from(s.h.incoming().fields.mType);
-                s.player.fields.mType = t as u32;
+                s.player.fields.mType = s.h.incoming().fields.mType;
                 s.player.name.clone_from(&s.h.incoming().name);
             }
         } else {
             s.player.fields.mIsReady = true;
         }
-        s.comms(&[EE_NETMSG_SESS_COMMS_SEND_TO_INSERT, index, slot]);
+        s.h.insert_slot(index as u8, slot as u8);
         s.h.current_ct();
-        s.send(&[EE_NETMSG_SESS_SEND_FULL_OPTIONS, slot]);
+        s.h.send_options(slot as u8);
         for i in 0..16i64 {
             if i != index {
                 s.other = s.h.load_slot(i as usize);
@@ -637,23 +583,23 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
             s.h.current_ct();
             s.h.send_player(&s.other, slot as u8, false);
             let other_slot = i64::from(s.other.fields.mSlot);
-            s.ui(&[EE_NETMSG_SESS_UI_LOBBY_PLAYER, other_slot]);
+            s.h.lobby_player(other_slot);
         }
         for i in 0..16i64 {
             let send_slot = s.send_to(i);
             if send_slot != SLOT_NONE {
                 s.h.send_player(&s.player, send_slot as u8, false);
                 let player_slot = i64::from(s.player.fields.mSlot);
-                s.ui(&[EE_NETMSG_SESS_UI_LOBBY_PLAYER, player_slot]);
+                s.h.lobby_player(player_slot);
             }
         }
         let player_slot = i64::from(s.player.fields.mSlot);
         let send_slot = s.send_to(player_slot);
-        s.comms(&[EE_NETMSG_SESS_COMMS_REGISTER, send_slot]);
-        s.send(&[EE_NETMSG_SESS_SEND_LOCAL_RESPONSE, CONNECTION_PLAYER_JOINED, slot, index, slot]);
+        s.h.register(send_slot as u8);
+        s.h.local_response(CONNECTION_PLAYER_JOINED, ResponseSlots { send_to: slot, lobby: index, origin: slot as u8 });
         let load_type = s.h.load_type();
         if load_type == 2 || load_type == 1 {
-            s.comms(&[EE_NETMSG_SESS_COMMS_XFER_GAME_FILE, load_type, player_slot]);
+            s.h.transfer_game_file(load_type, player_slot);
         }
         let player_slot = i64::from(s.player.fields.mSlot);
         s.h.store_slot(player_slot as usize, &s.player);
@@ -669,17 +615,23 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
 pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, exiting: bool) {
     let in_game = s.game_state() != 2 && (s.game_state() != 0 || s.migrating()) && s.game_state() != 1;
     if in_game {
-        s.comms(&[EE_NETMSG_SESS_COMMS_REMOVE_IN_PROGRESS, slot, booted as i64, exiting as i64]);
+        s.h.remove_in_progress(slot as u8, booted, exiting);
     } else if slot == SLOT_SERVER {
         for i in 1..16i64 {
             let send_slot = s.send_to(i);
             if send_slot == SLOT_NONE {
                 continue;
             }
-            s.response(send_slot, CONNECTION_HOST_GONE, send_slot, 0xff, true);
+            s.h.respond(ConnectionReply {
+                slot: send_slot as u8,
+                error: CONNECTION_HOST_GONE as i32,
+                send_to: send_slot as u8,
+                lobby_slot: 0xff,
+                unregister: true,
+            });
         }
         let error = if exiting { CONNECTION_GAME_EXITING } else { CONNECTION_REMOVED_BY_HOST };
-        s.send(&[EE_NETMSG_SESS_SEND_LOCAL_RESPONSE, error, SLOT_SERVER, 0xff, SLOT_SERVER]);
+        s.h.local_response(error, ResponseSlots { send_to: SLOT_SERVER, lobby: 0xff, origin: SLOT_SERVER as u8 });
     } else {
         s.h.lock(Lock::Removal, true);
         for i in 0..16i64 {
@@ -690,7 +642,7 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
                 s.h.lock(Lock::WriteOptions, true);
                 s.player = s.h.load_slot(i as usize);
                 let xfer = i64::from(s.player.fields.mTransferID);
-                s.comms(&[EE_NETMSG_SESS_COMMS_ABORT_XFER, xfer]);
+                s.h.abort_transfer(xfer as u32);
                 s.player.fields.mIsReady = false;
                 s.player.fields.mIsLocal = false;
                 s.player.fields.mTransferID = 0;
@@ -699,7 +651,7 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
                     s.player.fields.mLoadedType = 3;
                     s.player.name.clear();
                     s.player.fields.mPing = 0.;
-                    let color = s.h.default_color((i) as usize);
+                    let color = s.h.default_color(i as usize);
                     s.player.fields.mColor = color as u32;
                     s.player.fields.mTeam = 0;
                     s.player.fields.mB36 = false;
@@ -710,28 +662,40 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
                 }
                 s.h.send_player(&s.player, SLOT_NONE as u8, true);
                 let player_slot = i64::from(s.player.fields.mSlot);
-                s.ui(&[EE_NETMSG_SESS_UI_LOBBY_PLAYER, player_slot]);
+                s.h.lobby_player(player_slot);
                 s.h.store_slot(player_slot as usize, &s.player);
                 s.h.lock(Lock::WriteOptions, false);
             }
             if exiting {
-                s.response(slot, CONNECTION_GAME_EXITING, slot, 0xff, false);
+                s.h.respond(ConnectionReply {
+                    slot: slot as u8,
+                    error: CONNECTION_GAME_EXITING as i32,
+                    send_to: slot as u8,
+                    lobby_slot: 0xff,
+                    unregister: false,
+                });
             } else if booted {
-                s.response(slot, CONNECTION_REMOVED_BY_HOST, slot, 0xff, false);
+                s.h.respond(ConnectionReply {
+                    slot: slot as u8,
+                    error: CONNECTION_REMOVED_BY_HOST as i32,
+                    send_to: slot as u8,
+                    lobby_slot: 0xff,
+                    unregister: false,
+                });
             }
             if s.game_state() == 1 || s.game_state() == 2 {
                 let m = match s.h.server(|t| t.mLoadState) {
-                    2 => s.new_record(MSG_LOAD_MAIN_SCREEN_RESPONSE, &[slot, 0xff]),
-                    1 => s.new_record(MSG_START_LOADING_RESPONSE, &[slot, 0xff, 0]),
+                    2 => s.h.new_record(MSG_LOAD_MAIN_SCREEN_RESPONSE, &[slot, 0xff]),
+                    1 => s.h.new_record(MSG_START_LOADING_RESPONSE, &[slot, 0xff, 0]),
                     _ => 0,
                 };
                 if m != 0 {
-                    s.msg2(EE_NETMSG_SESS_MSG_LOCAL, m, SLOT_SERVER);
+                    s.h.local_input(m, SLOT_SERVER as u8);
                     s.h.server(|t| t.mNumDroppedLoaders = t.mNumDroppedLoaders.wrapping_add(1));
                 }
             }
-            s.comms(&[EE_NETMSG_SESS_COMMS_UNREGISTER, slot]);
-            s.comms(&[EE_NETMSG_SESS_COMMS_SEND_TO_ERASE, i]);
+            s.h.unregister(slot as u8);
+            s.h.erase_slot(i as u8);
             break;
         }
         s.h.lock(Lock::Removal, false);
@@ -747,29 +711,29 @@ pub fn server_remove<H: SessHost + ?Sized>(s: &mut Session<H>, player: i64, boot
     if player == SLOT_SERVER {
         s.h.server(|t| t.mHasLeftGame = true);
         if exiting {
-            s.ui(&[EE_NETMSG_SESS_UI_CANCEL_CALLBACK]);
+            s.h.cancel_game();
         } else {
             let text = if oos { IDS_YOU_ARE_OUT_OF_SYNCH } else { IDS_YOU_HAVE_BEEN_BOOTED_DUE };
-            s.ui(&[EE_NETMSG_SESS_UI_DISPLAY, text, 1, 1]);
+            s.h.display(text, true, true);
         }
     } else {
         let text = if oos { IDS_PLAYER_IS_OUT_OF_SYNCH } else { IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME };
-        let p = s.world(&[EE_NETMSG_SESS_WORLD_PLAYER, player]);
-        s.ui(&[EE_NETMSG_SESS_UI_CHAT_PLAYER, text, p]);
+        let p = s.h.player(player as usize);
+        s.h.chat_player(text, p);
         if !booted {
             s.h.lock(Lock::CommunicationsTick, true);
             let send_slot = i64::from(s.h.player_send_to((player) as u8));
-            s.comms(&[EE_NETMSG_SESS_COMMS_UNREGISTER, send_slot]);
+            s.h.unregister(send_slot as u8);
             s.h.lock(Lock::CommunicationsTick, false);
         }
-        s.world(&[EE_NETMSG_SESS_WORLD_REMOVE, player]);
+        s.h.remove_player(player as u32);
     }
     if !booted {
         let humans = i64::from(s.h.humans());
-        s.comms(&[EE_NETMSG_SESS_COMMS_SET_HUMANS, (humans - 1) & 0xff]);
+        s.h.set_humans(((humans - 1) & 0xff) as u8);
     }
     if !exiting {
-        s.call(EE_NETMSG_SESS_OP_SOUND, &[0, oos as i64]);
+        s.h.play_server_sound(oos);
     }
 }
 
@@ -793,11 +757,11 @@ pub fn ping_quality(ping: u32) -> f32 {
 /// The communications tick (the server's `ProcessSystemMessage`, the client's `HandleMessage`): its inputs for this
 /// side to the physics with a physics tick, or to the lobby before the game (ticks to perform 0xff).
 fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
-    let count = s.msg(EE_NETMSG_SESS_MSG_INPUT_COUNT, m);
-    let ticks = s.ne(m, 1) & 0xff;
+    let count = s.h.input_count(m);
+    let ticks = s.h.value(m, 1) & 0xff;
     let mut inputs = 0i64;
     for i in 0..count {
-        let input = s.msg2(EE_NETMSG_SESS_MSG_INPUT, m, i) as u64;
+        let input = s.h.input(m, i);
         if s.for_me(input) {
             inputs += 1;
         }
@@ -805,23 +769,23 @@ fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
     if ticks != 0xff {
         if !s.server {
             let pt = s.h.current_pt();
-            s.comms(&[EE_NETMSG_SESS_COMMS_SET_PT, (pt as u64).wrapping_add(ticks as u64) as i64]);
+            s.h.set_pt((pt as u64).wrapping_add(ticks as u64) as u32);
         }
-        let checksum = (s.ne(m, 3) != 0) as i64;
-        let dump = (s.ne(m, 4) != 0) as i64;
-        let rate = s.ne(m, 2) & 0xff;
-        let tick = s.send(&[EE_NETMSG_SESS_SEND_PHYSICS_TICK, inputs, ticks, checksum, dump, rate]) as u64;
+        let checksum = (s.h.value(m, 3) != 0) as i64;
+        let dump = (s.h.value(m, 4) != 0) as i64;
+        let rate = s.h.value(m, 2) & 0xff;
+        let tick = s.h.physics_tick([inputs as u32, ticks as u32, checksum as u32, dump as u32, rate as u32]);
         s.h.lock(Lock::PhysicsQueue, true);
-        s.msg(EE_NETMSG_SESS_MSG_QUEUE, tick);
+        s.h.queue(tick);
         for i in 0..count {
-            let input = s.msg2(EE_NETMSG_SESS_MSG_INPUT, m, i) as u64;
+            let input = s.h.input(m, i);
             if s.for_me(input) {
                 if s.server {
-                    s.msg(EE_NETMSG_SESS_MSG_QUEUE, input);
-                    s.msg(EE_NETMSG_SESS_MSG_REFERENCE, input);
+                    s.h.queue(input);
+                    s.h.retain(input);
                 } else {
-                    s.msg(EE_NETMSG_SESS_MSG_REFERENCE, input);
-                    s.msg(EE_NETMSG_SESS_MSG_QUEUE, input);
+                    s.h.retain(input);
+                    s.h.queue(input);
                 }
             }
         }
@@ -829,16 +793,16 @@ fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
     } else {
         s.h.lock(Lock::PhysicsQueue, true);
         if s.server {
-            s.comms(&[EE_NETMSG_SESS_COMMS_INCREMENT_CTS]);
+            s.h.increment_cts();
             s.h.lock(Lock::PhysicsQueue, false);
             s.h.cts_in_physics(); // the original reads it and drops it
         } else {
             s.h.cts_in_physics();
-            s.comms(&[EE_NETMSG_SESS_COMMS_INCREMENT_CTS]);
+            s.h.increment_cts();
             s.h.lock(Lock::PhysicsQueue, false);
         }
         for i in 0..count {
-            let input = s.msg2(EE_NETMSG_SESS_MSG_INPUT, m, i) as u64;
+            let input = s.h.input(m, i);
             if s.for_me(input) {
                 lobby_input(s, input);
             }
@@ -849,10 +813,10 @@ fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
 /// `EEServer::ProcessSystemMessage`: ping answers (sent on as quality stats), communications ticks, join requests,
 /// disconnections (the player removed), reconnections; load/save and lag messages execute.
 pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
-    match s.msg(EE_NETMSG_SESS_MSG_TYPE, m) as u8 {
+    match s.h.message_type(m) {
         NE_CONNECTION_CHECK_RESPONSE => {
             s.h.lock(Lock::SlotSearch, true);
-            let origin = s.msg(EE_NETMSG_SESS_MSG_ORIGIN, m);
+            let origin = s.h.origin(m);
             let mut i = 0i64;
             while i < 16 {
                 if s.send_to(i) == origin {
@@ -861,31 +825,31 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
                 i += 1;
             }
             if i < 16 {
-                let start = s.ne(m, 0) as u32;
+                let start = s.h.value(m, 0) as u32;
                 let ping = (s.h.time() as u32).wrapping_sub(start) / 2;
                 let quality = ping_quality(ping);
-                s.send(&[EE_NETMSG_SESS_SEND_PING_STAT, i, quality.to_bits() as i64]);
+                s.h.ping_stat(i as u8, quality);
             }
             s.h.lock(Lock::SlotSearch, false);
         }
         NE_COMMUNICATIONS_TICK => communications_tick(s, m),
         NE_CONNECTION_REQUEST => {
-            s.msg(EE_NETMSG_SESS_MSG_TAKE_REQUEST, m);
+            s.h.take_request(m);
         }
         NE_DISCONNECTION => {
-            let origin = s.msg(EE_NETMSG_SESS_MSG_ORIGIN, m);
-            let exiting = (s.ne(m, 0) != 0) as i64;
-            s.ui(&[EE_NETMSG_SESS_UI_ACTION_REMOVE, origin, exiting]);
-            s.msg(EE_NETMSG_SESS_MSG_DEREFERENCE, m);
+            let origin = s.h.origin(m);
+            let exiting = (s.h.value(m, 0) != 0) as i64;
+            s.h.post_remove(origin as u8, exiting != 0);
+            s.h.release(m);
         }
         NE_RECONNECTION_REQUEST => {
-            let player = s.ne(m, 1);
-            let origin = s.msg(EE_NETMSG_SESS_MSG_ORIGIN, m);
-            s.world(&[EE_NETMSG_SESS_WORLD_RECONNECT, player, origin]);
+            let player = s.h.value(m, 1);
+            let origin = s.h.origin(m);
+            s.h.reconnect(player as usize, origin as u8);
         }
         MSG_NEW_EDICT_ENACTED => {}
         MSG_LOAD_OR_SAVE | MSG_LAG_STATUS => {
-            s.msg(EE_NETMSG_SESS_MSG_EXECUTE, m);
+            s.h.execute(m);
         }
         _ => {}
     }
@@ -894,15 +858,15 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
 /// `EEServer::FilterPlayerInput`: takes votes, pause and join requests; when the host itself is removed it turns
 /// into a client. Whether to pass the message on.
 pub fn filter_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) -> bool {
-    match s.msg(EE_NETMSG_SESS_MSG_TYPE, m) as u8 {
+    match s.h.message_type(m) {
         MSG_LOAD_OR_SAVE_RESPONSE => {
-            s.msg(EE_NETMSG_SESS_MSG_LOG_RESPONSE, m);
-            s.msg(EE_NETMSG_SESS_MSG_DEREFERENCE, m);
+            s.h.log_response(m);
+            s.h.release(m);
             false
         }
         MSG_EDICT_VOTE => {
             let r = s.record(m);
-            let origin = s.msg(EE_NETMSG_SESS_MSG_ORIGIN, m);
+            let origin = s.h.origin(m);
             cast_vote(s, origin, r.bool(2), r.u8(3));
             false
         }
@@ -911,22 +875,22 @@ pub fn filter_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) -> bool {
             start_vote(s, r.u16(1))
         }
         NE_REQUEST_PAUSE => {
-            s.ui(&[EE_NETMSG_SESS_UI_PAUSE_EVENT]);
-            s.msg(EE_NETMSG_SESS_MSG_DEREFERENCE, m);
+            s.h.post_pause();
+            s.h.release(m);
             false
         }
         NE_CONNECTION_RESPONSE => {
-            if s.msg(EE_NETMSG_SESS_MSG_FOR_SLOT, m) != SLOT_SERVER {
+            if s.h.destination(m) != SLOT_SERVER {
                 return true;
             }
-            let error = s.ne(m, 0) as u32 as i32 as i64;
+            let error = s.h.value(m, 0) as u32 as i32 as i64;
             if error == CONNECTION_REMOVED_BY_HOST || error == CONNECTION_GAME_EXITING {
                 // the server is deleted here: nothing of it is touched after
-                s.comms(&[EE_NETMSG_SESS_COMMS_BECOME_CLIENT]);
+                s.h.become_client();
                 false
             } else if error == CONNECTION_PLAYER_JOINED {
                 if !s.multiplayer() {
-                    s.ui(&[EE_NETMSG_SESS_UI_PUSH_FORM, FORM_LOBBY]);
+                    s.h.push_form(FORM_LOBBY);
                 }
                 true
             } else {
@@ -934,7 +898,7 @@ pub fn filter_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) -> bool {
             }
         }
         NE_CONNECTION_REQUEST => {
-            s.msg(EE_NETMSG_SESS_MSG_TAKE_REQUEST, m);
+            s.h.take_request(m);
             false
         }
         _ => true,
@@ -944,21 +908,21 @@ pub fn filter_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) -> bool {
 /// `EEServer::PrepareLocalInput`, `EEClient::HandleUserInput`: stamps the local input with the fast-selection
 /// number; a selection message takes a new number and runs at once.
 pub fn local_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
-    let message_type = s.msg(EE_NETMSG_SESS_MSG_TYPE, m) as u8;
+    let message_type = s.h.message_type(m);
     if SELECTION_TYPES.contains(&message_type) {
         if !s.migrating() {
             s.h.lock(Lock::FastSelection, true);
             let id = s.fast_id(true);
-            s.msg2(EE_NETMSG_SESS_MSG_SET_FAST_ID, m, id);
+            s.h.set_fast_id(m, id as u8);
             s.executing(true);
-            s.world(&[EE_NETMSG_SESS_WORLD_EXECUTE_SELECTION, m as i64]);
+            s.h.execute_selection(m);
             s.executing(false);
             s.h.lock(Lock::FastSelection, false);
         }
-    } else if s.msg(EE_NETMSG_SESS_MSG_IS_GAME, m) != 0 {
+    } else if s.h.is_game(m) {
         s.h.lock(Lock::FastSelection, true);
         let id = s.fast_id(false);
-        s.msg2(EE_NETMSG_SESS_MSG_SET_FAST_ID, m, id);
+        s.h.set_fast_id(m, id as u8);
         s.h.lock(Lock::FastSelection, false);
     }
 }
@@ -975,22 +939,22 @@ fn player_from_record<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, r: &Reco
 /// The game start (the start game message): the server starts its loop and pauses outside the game screen; the
 /// client starts its own; humans without a slot are dropped (the server's only in a multiplayer session).
 fn start_game<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
-    s.start(&[EE_NETMSG_SESS_START_PREP, m as i64]);
+    s.h.prepare_start(m);
     if s.server {
         let humans = i64::from(s.h.humans());
-        s.comms(&[EE_NETMSG_SESS_COMMS_SET_MP_SESSION, (humans != 1) as i64]);
-        s.start(&[EE_NETMSG_SESS_START_RESUME]);
-        s.comms(&[EE_NETMSG_SESS_COMMS_START_GAME]);
+        s.h.set_mp_session(humans != 1);
+        s.h.resume_graphics();
+        s.h.start_game();
         if !s.h.screen_active() {
-            s.comms(&[EE_NETMSG_SESS_COMMS_PAUSE_GAME]);
+            s.h.pause_game();
         } else {
-            s.start(&[EE_NETMSG_SESS_START_PHYSICS]);
+            s.h.start_physics();
         }
         if s.h.mp_session() {
             drop_slotless(s);
         }
     } else {
-        s.comms(&[EE_NETMSG_SESS_COMMS_SET_MP_SESSION, 1]);
+        s.h.set_mp_session(true);
         client_start_game(s);
     }
 }
@@ -999,13 +963,13 @@ fn start_game<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
 fn drop_slotless<H: SessHost + ?Sized>(s: &mut Session<H>) {
     let mut k = 1i64;
     while k < s.h.world_players() {
-        let p = s.world(&[EE_NETMSG_SESS_WORLD_PLAYER, k]);
-        if s.world(&[EE_NETMSG_SESS_WORLD_IS_HUMAN, p]) == 0 || s.world(&[EE_NETMSG_SESS_WORLD_SLOT, p]) != SLOT_NONE {
+        let p = s.h.player(k as usize);
+        if !s.h.human(p) || s.h.player_slot(p) != SLOT_NONE {
             k += 1;
             continue;
         }
-        s.ui(&[EE_NETMSG_SESS_UI_CHAT_PLAYER, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME, p]);
-        s.world(&[EE_NETMSG_SESS_WORLD_REMOVE, k]);
+        s.h.chat_player(IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME, p);
+        s.h.remove_player(k as u32);
         k += 1;
     }
 }
@@ -1013,8 +977,8 @@ fn drop_slotless<H: SessHost + ?Sized>(s: &mut Session<H>) {
 /// `EEClient::HandleStartGame`: the graphics resumed, the physics loop started, the main game UI, the humans without
 /// a slot dropped.
 pub fn client_start_game<H: SessHost + ?Sized>(s: &mut Session<H>) {
-    s.start(&[EE_NETMSG_SESS_START_RESUME]);
-    s.start(&[EE_NETMSG_SESS_START_PHYSICS]);
+    s.h.resume_graphics();
+    s.h.start_physics();
     drop_slotless(s);
 }
 
@@ -1022,12 +986,12 @@ pub fn client_start_game<H: SessHost + ?Sized>(s: &mut Session<H>) {
 fn slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
     let r = s.record(m);
     s.h.lock(Lock::WriteWorld, true);
-    let p = s.world(&[EE_NETMSG_SESS_WORLD_PLAYER, r.u8(1)]);
+    let p = s.h.player(r.u8(1) as usize);
     if p != 0 {
-        s.world(&[EE_NETMSG_SESS_WORLD_SET_SLOT, p, r.u8(2)]);
-        if s.world(&[EE_NETMSG_SESS_WORLD_IS_HUMAN, p]) != 0 {
-            s.world(&[EE_NETMSG_SESS_WORLD_NAME_FROM_MSG, p, m as i64]);
-            s.world(&[EE_NETMSG_SESS_WORLD_SET_FIREWALL, p, r.bool(3) as i64]);
+        s.h.set_slot(p, r.u8(2) as u8);
+        if s.h.human(p) {
+            s.h.set_player_name(p, m);
+            s.h.set_firewall(p, r.bool(3));
         }
     }
     s.h.lock(Lock::WriteWorld, false);
@@ -1037,10 +1001,10 @@ fn slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
 /// info), transfer status, the game start, a connection check (the client answers), a joined player, a player's slot
 /// info; the options and player info from others and the rest execute.
 fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
-    let message_type = s.msg(EE_NETMSG_SESS_MSG_TYPE, m) as u8;
+    let message_type = s.h.message_type(m);
     match message_type {
         MSG_FULL_PLAYER_INFORMATION => {
-            let origin = s.msg(EE_NETMSG_SESS_MSG_ORIGIN, m);
+            let origin = s.h.origin(m);
             if s.server {
                 if origin != SLOT_SERVER {
                     let r = s.record(m);
@@ -1064,7 +1028,7 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
                     s.player.fields.mIsLocal = local;
                     s.h.store_slot(slot as usize, &s.player);
                     s.h.lock(Lock::WriteOptions, false);
-                    s.ui(&[EE_NETMSG_SESS_UI_LOBBY_PLAYER, slot]);
+                    s.h.lobby_player(slot);
                 }
             } else if origin != s.h.my_send_to_slot() {
                 let r = s.record(m);
@@ -1089,55 +1053,55 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
             }
         }
         NE_XFER_STATUS => {
-            let slot = s.ne(m, 0) & 0xff;
+            let slot = s.h.value(m, 0) & 0xff;
             if s.server {
-                let origin = s.msg(EE_NETMSG_SESS_MSG_ORIGIN, m);
-                if origin != SLOT_SERVER && s.ne(m, 3) & 0xff == 3 {
+                let origin = s.h.origin(m);
+                if origin != SLOT_SERVER && s.h.value(m, 3) & 0xff == 3 {
                     s.h.lock(Lock::WriteOptions, true);
                     s.player = s.h.load_slot(slot as usize);
-                    let mut xfer = s.ne(m, 2) as u32 as i64;
+                    let mut xfer = s.h.value(m, 2) as u32 as i64;
                     if xfer == 0xffff {
                         xfer = i64::from(s.player.fields.mTransferID);
                     }
-                    s.comms(&[EE_NETMSG_SESS_COMMS_ABORT_XFER, xfer]);
+                    s.h.abort_transfer(xfer as u32);
                     s.player.fields.mTransferID = 0;
                     let player_slot = i64::from(s.player.fields.mSlot);
                     s.h.store_slot(player_slot as usize, &s.player);
                     s.h.lock(Lock::WriteOptions, false);
                 }
-                if s.ne(m, 3) & 0xff == 4 {
-                    s.ui(&[EE_NETMSG_SESS_UI_DISPLAY, IDS_FILE_TRANSFER_FAILED, 0, 1]);
+                if s.h.value(m, 3) & 0xff == 4 {
+                    s.h.display(IDS_FILE_TRANSFER_FAILED, false, true);
                 }
-                let percent = s.ne(m, 1) & 0xff;
-                s.ui(&[EE_NETMSG_SESS_UI_TRANSFER, slot, percent]);
+                let percent = s.h.value(m, 1) & 0xff;
+                s.h.transfer_progress(slot, percent);
             } else {
-                let percent = s.ne(m, 1) & 0xff;
-                s.ui(&[EE_NETMSG_SESS_UI_TRANSFER, slot, percent]);
-                if s.ne(m, 3) & 0xff == 4 {
-                    s.ui(&[EE_NETMSG_SESS_UI_DISPLAY, IDS_FILE_TRANSFER_FAILED, 0, 1]);
+                let percent = s.h.value(m, 1) & 0xff;
+                s.h.transfer_progress(slot, percent);
+                if s.h.value(m, 3) & 0xff == 4 {
+                    s.h.display(IDS_FILE_TRANSFER_FAILED, false, true);
                 }
             }
         }
         NE_START_GAME => start_game(s, m),
         NE_CONNECTION_CHECK if !s.server => {
-            let start = s.ne(m, 0);
-            s.send(&[EE_NETMSG_SESS_SEND_CHECK_RESPONSE, start]);
+            let start = s.h.value(m, 0);
+            s.h.check_response(start as u32);
         }
         NE_CONNECTION_RESPONSE => {
-            if s.ne(m, 0) as u32 as i32 as i64 == CONNECTION_PLAYER_JOINED {
-                s.ui(&[EE_NETMSG_SESS_UI_LOBBY_FORM]);
+            if s.h.value(m, 0) as u32 as i32 as i64 == CONNECTION_PLAYER_JOINED {
+                s.h.lobby_form();
             }
         }
         MSG_PLAYER_INFORMATION | MSG_GAME_OPTIONS => {
-            let origin = s.msg(EE_NETMSG_SESS_MSG_ORIGIN, m);
+            let origin = s.h.origin(m);
             let mine = if s.server { SLOT_SERVER } else { s.h.my_send_to_slot() };
             if origin != mine {
-                s.msg(EE_NETMSG_SESS_MSG_EXECUTE, m);
+                s.h.execute(m);
             }
         }
         MSG_PLAYER_SLOT_INFO => slot_info(s, m),
         _ => {
-            s.msg(EE_NETMSG_SESS_MSG_EXECUTE, m);
+            s.h.execute(m);
         }
     }
 }
@@ -1199,10 +1163,10 @@ fn cast_vote<H: SessHost + ?Sized>(s: &mut Session<H>, index: i64, yes: bool, co
     }
     let (yes_votes, no_votes, edict) = s.h.server(|t| (t.mYesVotes, t.mNoVotes, t.mVoteEdict));
     let passes = vote_passes(yes_votes, no_votes);
-    let m = s.new_record(MSG_NEW_EDICT_ENACTED, &[edict as i64, yes_votes as i64, no_votes as i64, passes as i64]);
-    s.msg(EE_NETMSG_SESS_MSG_BROADCAST, m);
+    let m = s.h.new_record(MSG_NEW_EDICT_ENACTED, &[edict as i64, yes_votes as i64, no_votes as i64, passes as i64]);
+    s.h.broadcast(m);
     system_message(s, m);
-    s.msg(EE_NETMSG_SESS_MSG_DEREFERENCE, m);
+    s.h.release(m);
     s.h.server(|t| {
         t.mNumVotes = 0;
         t.mYesVotes = 0;
@@ -1215,25 +1179,25 @@ fn cast_vote<H: SessHost + ?Sized>(s: &mut Session<H>, index: i64, yes: bool, co
 /// host announced, the restart.
 pub fn reconnect_wait_timed_out<H: SessHost + ?Sized>(s: &mut Session<H>) {
     let ct = s.h.current_ct();
-    s.comms(&[EE_NETMSG_SESS_COMMS_LOWEST_CTS, (ct as u32).wrapping_sub(1) as i64]);
+    s.h.set_lowest_cts((ct as u32).wrapping_sub(1));
     let mut i = 1i64;
     while i < s.h.world_players() {
-        let p = s.world(&[EE_NETMSG_SESS_WORLD_PLAYER, i]);
-        if s.world(&[EE_NETMSG_SESS_WORLD_HAS_HUMAN, p]) != 0 {
-            let id = s.world(&[EE_NETMSG_SESS_WORLD_ID, p]);
-            let slot = s.world(&[EE_NETMSG_SESS_WORLD_SLOT, p]);
-            let m = s.new_record(MSG_MIGRATION_SLOT_INFO, &[id, slot]);
-            s.msg2(EE_NETMSG_SESS_MSG_LOCAL, m, SLOT_NONE);
+        let p = s.h.player(i as usize);
+        if s.h.has_human(p) {
+            let id = s.h.player_id(p);
+            let slot = s.h.player_slot(p);
+            let m = s.h.new_record(MSG_MIGRATION_SLOT_INFO, &[id, slot]);
+            s.h.local_input(m, SLOT_NONE as u8);
         }
         i += 1;
     }
     let humans = i64::from(s.h.humans());
-    s.comms(&[EE_NETMSG_SESS_COMMS_SET_MP_SESSION, (humans != 1) as i64]);
-    s.ui(&[EE_NETMSG_SESS_UI_CHAT_TEXT, IDS_NEW_HOST_ESTABLISHED, 0]);
-    s.ui(&[EE_NETMSG_SESS_UI_HOST_MIGRATED]);
-    let m = s.new_record(MSG_GAME_RESTARTING, &[]);
-    s.msg2(EE_NETMSG_SESS_MSG_LOCAL, m, SLOT_NONE);
-    s.comms(&[EE_NETMSG_SESS_COMMS_START_GAME]);
+    s.h.set_mp_session(humans != 1);
+    s.h.chat_text(IDS_NEW_HOST_ESTABLISHED);
+    s.h.host_migrated();
+    let m = s.h.new_record(MSG_GAME_RESTARTING, &[]);
+    s.h.local_input(m, SLOT_NONE as u8);
+    s.h.start_game();
 }
 
 /// A lagging player's bit (`(unsigned char)(1 << ((unsigned char)id - 1))`: the shift count as x86 masks it)
@@ -1250,21 +1214,21 @@ pub fn report_laggers<H: SessHost + ?Sized>(h: &mut H, slots: &[u8], flag: bool)
     if s.h.mp_session() {
         if s.h.form_is_current(FORM_MAIN_GAME) {
             for &slot in slots {
-                let p = s.world(&[EE_NETMSG_SESS_WORLD_PLAYER_BY_SLOT, slot as i64]);
+                let p = s.h.player_by_slot(slot as i64);
                 if p != 0 {
-                    let id = s.world(&[EE_NETMSG_SESS_WORLD_ID, p]);
+                    let id = s.h.player_id(p);
                     mask |= lag_bit(id);
                 }
             }
             if mask != s.h.server(|t| t.mLagMask) || flag {
                 s.h.server(|t| t.mLagMask = mask);
-                let m = s.new_record(MSG_LAG_STATUS, &[mask as i64, flag as i64]);
-                s.msg(EE_NETMSG_SESS_MSG_SEND_ALL, m);
+                let m = s.h.new_record(MSG_LAG_STATUS, &[mask as i64, flag as i64]);
+                s.h.send_all(m);
             }
         }
     } else if s.game_state() == 0 || s.game_state() == 1 {
-        let m = s.new_record(MSG_LAG_STATUS, &[slots.len() as i64, flag as i64]);
-        s.msg(EE_NETMSG_SESS_MSG_SEND_ALL, m);
+        let m = s.h.new_record(MSG_LAG_STATUS, &[slots.len() as i64, flag as i64]);
+        s.h.send_all(m);
     }
 }
 
@@ -1277,14 +1241,14 @@ pub fn send_slot_info<H: SessHost + ?Sized>(s: &mut Session<H>) {
         return;
     }
     let mut index: u8 = 1;
-    s.comms(&[EE_NETMSG_SESS_COMMS_PROTOCOL]);
+    s.h.load_protocol();
     let mut i = 1i64;
     while i < s.h.world_players() {
-        let p = s.world(&[EE_NETMSG_SESS_WORLD_PLAYER, i]);
-        if s.world(&[EE_NETMSG_SESS_WORLD_HAS_HUMAN, p]) != 0 {
+        let p = s.h.player(i as usize);
+        if s.h.has_human(p) {
             for j in 0..16i64 {
                 s.player = s.h.load_slot(j as usize);
-                if !s.h.player_name_matches(&s.player.name, p as u64) {
+                if !s.h.player_name_matches(&s.player.name, p) {
                     continue;
                 }
                 let t = i64::from(s.player.fields.mType);
@@ -1292,7 +1256,7 @@ pub fn send_slot_info<H: SessHost + ?Sized>(s: &mut Session<H>) {
                     continue;
                 }
                 let send_slot = s.send_to(j);
-                s.send(&[EE_NETMSG_SESS_SEND_SLOT_INFO, index as i64, send_slot]);
+                s.h.slot_info(index as u8, send_slot as u8);
                 break;
             }
         }
@@ -1309,20 +1273,20 @@ pub fn connection_state<H: SessHost + ?Sized>(s: &mut Session<H>, state: i64) {
     match state {
         0 => {
             if s.multiplayer() {
-                s.ui(&[EE_NETMSG_SESS_UI_CONNECT_STATUS, 0]);
+                s.h.connect_status(false);
             } else {
-                s.ui(&[EE_NETMSG_SESS_UI_CLOSE_FORM]);
-                s.ui(&[EE_NETMSG_SESS_UI_DISPLAY, IDS_COULD_NOT_CONNECT_TO_SELECTED, 0, 1]);
+                s.h.close_form();
+                s.h.display(IDS_COULD_NOT_CONNECT_TO_SELECTED, false, true);
             }
         }
         1 => {
             if !s.multiplayer() {
-                s.ui(&[EE_NETMSG_SESS_UI_DISPLAY, IDS_CONNECTING_TO_SERVER, 0, 0]);
+                s.h.display(IDS_CONNECTING_TO_SERVER, false, false);
             }
         }
         4 => {
-            s.ui(&[EE_NETMSG_SESS_UI_CLOSE_FORM]);
-            s.ui(&[EE_NETMSG_SESS_UI_RETRY, IDS_CONNECTING_TO_SERVER]);
+            s.h.close_form();
+            s.h.retry(IDS_CONNECTING_TO_SERVER);
         }
         _ => {}
     }
@@ -1336,8 +1300,8 @@ pub fn client_remove<H: SessHost + ?Sized>(s: &mut Session<H>, player: i64, oos:
     }
     if player == SLOT_SERVER {
         if oos {
-            let p = s.world(&[EE_NETMSG_SESS_WORLD_PLAYER_BY_SLOT, SLOT_SERVER]);
-            s.ui(&[EE_NETMSG_SESS_UI_CHAT_PLAYER, IDS_HOST_IS_OUT_OF_SYNCH, p]);
+            let p = s.h.player_by_slot(SLOT_SERVER);
+            s.h.chat_player(IDS_HOST_IS_OUT_OF_SYNCH, p);
         }
         if !s.h.client(|t| t.mAllowServerMigration) {
             s.h.client(|t| t.mIsServerLost = true);
@@ -1346,47 +1310,47 @@ pub fn client_remove<H: SessHost + ?Sized>(s: &mut Session<H>, player: i64, oos:
     } else if player as u64 == s.h.player_number() as u64 {
         if exiting {
             s.h.client(|t| t.mHasLeftGame = true);
-            s.ui(&[EE_NETMSG_SESS_UI_CANCEL_CALLBACK]);
+            s.h.cancel_game();
         } else {
             s.h.client(|t| t.mIgnoreConnectionTimeout = true);
             s.h.client(|t| t.mWasBooted = true);
             s.h.client(|t| t.mHasLeftGame = true);
             let text = if oos { IDS_YOU_ARE_OUT_OF_SYNCH } else { IDS_YOU_HAVE_BEEN_BOOTED_DUE };
-            s.ui(&[EE_NETMSG_SESS_UI_DISPLAY, text, 1, 1]);
+            s.h.display(text, true, true);
         }
     } else {
         let text = if oos { IDS_PLAYER_IS_OUT_OF_SYNCH } else { IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME };
-        let p = s.world(&[EE_NETMSG_SESS_WORLD_PLAYER, player]);
-        s.ui(&[EE_NETMSG_SESS_UI_CHAT_PLAYER, text, p]);
-        s.world(&[EE_NETMSG_SESS_WORLD_REMOVE, player]);
+        let p = s.h.player(player as usize);
+        s.h.chat_player(text, p);
+        s.h.remove_player(player as u32);
     }
     if !exiting {
-        s.call(EE_NETMSG_SESS_OP_SOUND, &[if oos { 1 } else { 3 }]);
+        s.h.load_sound(oos);
     }
 }
 
 /// The client's answer to a connection response's error: the string and the way it leaves (a refusal while
 /// joining, a removal, the host gone), or None (accepted; or the error has no case)
-pub fn refusal(error: i64, joining: bool) -> Option<(i64, i64)> {
+pub fn refusal(error: i64, joining: bool) -> Option<(i64, Leave)> {
     if joining {
         return match error {
-            CONNECTION_NAME_IN_USE => Some((IDS_PLAYER_NAME_ALREADY_EXIST_IN_GAME, EE_NETMSG_SESS_LEAVE_SHOW)),
-            CONNECTION_BAD_CHECKSUM => Some((IDS_ONE_OR_MORE_OF_YOUR_FILES, EE_NETMSG_SESS_LEAVE_SHOW)),
-            CONNECTION_GAME_FULL => Some((IDS_NO_OPEN_SLOTS_LEFT_IN_GAME, EE_NETMSG_SESS_LEAVE_SHOW)),
-            CONNECTION_VERSION_MISMATCH => Some((IDS_TO_JOIN_THIS_GAME_YOU, EE_NETMSG_SESS_LEAVE_SHOW_VERSIONS)),
+            CONNECTION_NAME_IN_USE => Some((IDS_PLAYER_NAME_ALREADY_EXIST_IN_GAME, Leave::Show)),
+            CONNECTION_BAD_CHECKSUM => Some((IDS_ONE_OR_MORE_OF_YOUR_FILES, Leave::Show)),
+            CONNECTION_GAME_FULL => Some((IDS_NO_OPEN_SLOTS_LEFT_IN_GAME, Leave::Show)),
+            CONNECTION_VERSION_MISMATCH => Some((IDS_TO_JOIN_THIS_GAME_YOU, Leave::Versions)),
             // the game in progress also under the code the host sends (a fix: the original had no case for either
             // while joining and left the player waiting)
             CONNECTION_GAME_IN_PROGRESS | CONNECTION_GAME_IN_PROGRESS_AS_SENT => {
-                Some((IDS_GAME_IS_IN_PROGRESS, EE_NETMSG_SESS_LEAVE_SHOW))
+                Some((IDS_GAME_IS_IN_PROGRESS, Leave::Show))
             }
             _ => None,
         };
     }
     match error {
-        CONNECTION_REMOVED_BY_HOST => Some((IDS_SERVER_HAS_REMOVED_YOU_FROM_GAME, EE_NETMSG_SESS_LEAVE_BOOT)),
-        CONNECTION_HOST_GONE => Some((IDS_HOST_OF_THIS_GAME_HAS_GONE, EE_NETMSG_SESS_LEAVE_BOOT)),
-        CONNECTION_GAME_IN_PROGRESS => Some((IDS_GAME_IS_IN_PROGRESS, EE_NETMSG_SESS_LEAVE_SHOW_VERSIONS)),
-        CONNECTION_GAME_EXITING => Some((0, EE_NETMSG_SESS_LEAVE_QUIET)),
+        CONNECTION_REMOVED_BY_HOST => Some((IDS_SERVER_HAS_REMOVED_YOU_FROM_GAME, Leave::Boot)),
+        CONNECTION_HOST_GONE => Some((IDS_HOST_OF_THIS_GAME_HAS_GONE, Leave::Boot)),
+        CONNECTION_GAME_IN_PROGRESS => Some((IDS_GAME_IS_IN_PROGRESS, Leave::Versions)),
+        CONNECTION_GAME_EXITING => Some((0, Leave::Quiet)),
         _ => None,
     }
 }
@@ -1394,47 +1358,47 @@ pub fn refusal(error: i64, joining: bool) -> Option<(i64, i64)> {
 /// `EEClient::HandleMessage`: connection responses (the lobby, or a refusal shown), reconnection, communications
 /// ticks; load/save and lag messages execute at once.
 pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
-    match s.msg(EE_NETMSG_SESS_MSG_TYPE, m) as u8 {
+    match s.h.message_type(m) {
         NE_RECONNECTION_RESPONSE => {
-            let tick = s.ne(m, 2);
-            s.comms(&[EE_NETMSG_SESS_COMMS_SET_CTS_IN_PHYSICS, tick]);
-            s.comms(&[EE_NETMSG_SESS_COMMS_SET_CT, tick]);
+            let tick = s.h.value(m, 2);
+            s.h.set_cts_in_physics(tick as u32);
+            s.h.set_ct(tick as u32);
             s.h.cts_in_physics(); // the original reads it and drops it
             s.h.current_ct();
         }
         NE_COMMUNICATIONS_TICK => communications_tick(s, m),
         NE_CONNECTION_RESPONSE => {
-            let error = s.ne(m, 0) as u32 as i32 as i64;
+            let error = s.h.value(m, 0) as u32 as i32 as i64;
             if error == CONNECTION_ACCEPTED {
-                let ui_slot = s.ne(m, 1) & 0xff;
+                let ui_slot = s.h.value(m, 1) & 0xff;
                 s.h.client(|t| t.mUISlotNumber = ui_slot as u8);
-                s.comms(&[EE_NETMSG_SESS_COMMS_LOCAL_OUT, 0]);
+                s.h.set_local_out(false);
                 if s.multiplayer() {
-                    s.ui(&[EE_NETMSG_SESS_UI_CONNECT_STATUS, 1]);
+                    s.h.connect_status(true);
                 } else {
-                    s.ui(&[EE_NETMSG_SESS_UI_OPEN_FORM, FORM_LOBBY]);
+                    s.h.open_form(FORM_LOBBY);
                 }
-                let tick = s.ne(m, 3);
-                s.comms(&[EE_NETMSG_SESS_COMMS_SET_CTS_IN_PHYSICS, tick]);
-                s.comms(&[EE_NETMSG_SESS_COMMS_SET_CT, tick]);
+                let tick = s.h.value(m, 3);
+                s.h.set_cts_in_physics(tick as u32);
+                s.h.set_ct(tick as u32);
                 s.h.cts_in_physics();
             } else if s.h.client(|t| i64::from(t.mUISlotNumber)) == 0xff {
                 if s.multiplayer() {
-                    s.ui(&[EE_NETMSG_SESS_UI_CONNECT_STATUS, 0]);
+                    s.h.connect_status(false);
                 } else if let Some((text, how)) = refusal(error, true) {
-                    s.ui(&[EE_NETMSG_SESS_UI_LEAVE, text, how, m as i64]);
+                    s.h.leave(text, how, m);
                 }
             } else if let Some((text, how)) = refusal(error, false) {
-                s.ui(&[EE_NETMSG_SESS_UI_LEAVE, text, how, m as i64]);
+                s.h.leave(text, how, m);
             }
         }
         MSG_NEW_EDICT_ENACTED => {}
         MSG_LOAD_OR_SAVE | MSG_LAG_STATUS => {
-            s.msg(EE_NETMSG_SESS_MSG_EXECUTE, m);
-            s.msg(EE_NETMSG_SESS_MSG_DEREFERENCE, m);
+            s.h.execute(m);
+            s.h.release(m);
         }
         MSG_TOGGLE_DAY_NIGHT | MSG_SNAP_TO_DAYLIGHT => {
-            s.msg(EE_NETMSG_SESS_MSG_EXECUTE, m);
+            s.h.execute(m);
         }
         _ => {}
     }
@@ -1445,18 +1409,18 @@ pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64) {
 pub fn connection_lost<H: SessHost + ?Sized>(s: &mut Session<H>) {
     if s.h.current_pt() > 0 {
         if s.h.client(|t| t.mAllowServerMigration) {
-            s.ui(&[EE_NETMSG_SESS_UI_CHAT_TEXT, IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT, 1]);
-            s.comms(&[EE_NETMSG_SESS_COMMS_SLEEP, 500]);
-            s.ui(&[EE_NETMSG_SESS_UI_ACTION_MIGRATION]);
+            s.h.chat_text(IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT);
+            s.h.sleep(500);
+            s.h.post_migration();
         }
     } else if !s.h.client(|t| t.mHasLeftGame) {
         if s.h.client(|t| t.mHasLoaded) {
             s.h.client(|t| t.mServerLostAfterLoading = true);
             s.h.client(|t| t.mHasLeftGame = true);
-            s.ui(&[EE_NETMSG_SESS_UI_CANCEL_GAME]);
+            s.h.cancel_game();
         } else if s.h.form_is_current(FORM_LOBBY) {
-            s.ui(&[EE_NETMSG_SESS_UI_ACTION_BOOT, IDS_HOST_OF_THIS_GAME_HAS_GONE]);
-            s.comms(&[EE_NETMSG_SESS_COMMS_DISCONNECT]);
+            s.h.post_boot(IDS_HOST_OF_THIS_GAME_HAS_GONE as i32);
+            s.h.disconnect();
         }
     }
 }
@@ -1465,10 +1429,34 @@ pub fn connection_lost<H: SessHost + ?Sized>(s: &mut Session<H>) {
 mod tests {
     use super::*;
 
-    /// A host that records every call and answers by a function of (op, values).
-    struct Script<F: FnMut(u32, &[i64; 8]) -> i64> {
-        calls: Vec<(u32, [i64; 8])>,
-        answer: F,
+    #[derive(Debug, PartialEq)]
+    enum Event {
+        Retain(u64),
+        Release(u64),
+        Execute(u64),
+        Queue(u64),
+        LogResponse(u64),
+        Broadcast(u64),
+        FastId(u64, u8),
+        Selection(u64),
+        BecomeClient,
+        Leave(i64, Leave, u64),
+    }
+    struct Script {
+        events: Vec<Event>,
+        records: Vec<(u8, Vec<i64>)>,
+        responses: Vec<ConnectionReply>,
+        sent_players: Vec<(LobbyPlayer, u8)>,
+        registered: Option<u8>,
+        saved_player: Option<(usize, LobbyPlayer)>,
+        slots: [u8; 16],
+        open_slot: Option<usize>,
+        new_message: u64,
+        tick: Option<[u32; 5]>,
+        inputs: Vec<u64>,
+        destination: i64,
+        message_type: u8,
+        values: [i64; 5],
         version_match: bool,
         multiplayer: bool,
         playing: bool,
@@ -1480,7 +1468,7 @@ mod tests {
         server: EeServerFields,
     }
 
-    impl<F: FnMut(u32, &[i64; 8]) -> i64> SessHost for Script<F> {
+    impl SessHost for Script {
         fn record_bytes(&self, _: u64) -> [u8; EE_NETMSG_RECORD_BYTES] {
             [0; EE_NETMSG_RECORD_BYTES]
         }
@@ -1553,8 +1541,8 @@ mod tests {
         fn form_is_current(&self, _: i64) -> bool {
             self.playing
         }
-        fn send_to_slot(&self, _: u8) -> u8 {
-            0
+        fn send_to_slot(&self, slot: u8) -> u8 {
+            self.slots[slot as usize]
         }
         fn player_send_to(&self, _: u8) -> u8 {
             0
@@ -1567,12 +1555,14 @@ mod tests {
         }
         fn load_slot(&self, slot: usize) -> LobbyPlayer {
             let mut p = LobbyPlayer::default();
-            p.fields.mType = 1;
+            p.fields.mType = if self.open_slot == Some(slot) { 3 } else { 1 };
             p.fields.mSlot = slot as u32;
             p.name = format!("Player {slot}").into_bytes();
             p
         }
-        fn store_slot(&mut self, _: usize, _: &LobbyPlayer) {}
+        fn store_slot(&mut self, index: usize, player: &LobbyPlayer) {
+            self.saved_player = Some((index, player.clone()));
+        }
         fn same_name(&self, a: &[u8], b: &[u8], ignore: bool) -> bool {
             if ignore {
                 a.eq_ignore_ascii_case(b)
@@ -1586,16 +1576,176 @@ mod tests {
         fn record_name(&self, _: u64) -> Vec<u8> {
             Vec::new()
         }
-        fn send_player(&mut self, _: &LobbyPlayer, _: u8, _: bool) {}
-        fn slot_update(&mut self, _: u8, _: &EeAppOptionsPlayerFields) {}
-        fn op(&mut self, op: u32, v: [i64; 8]) -> i64 {
-            self.calls.push((op, v));
-            (self.answer)(op, &v)
+        fn send_player(&mut self, player: &LobbyPlayer, slot: u8, _: bool) {
+            self.sent_players.push((player.clone(), slot));
         }
-    }
+        fn slot_update(&mut self, _: u8, _: &EeAppOptionsPlayerFields) {}
 
-    fn script<F: FnMut(u32, &[i64; 8]) -> i64>(answer: F) -> Script<F> {
+        fn respond(&mut self, reply: ConnectionReply) {
+            self.responses.push(reply);
+        }
+        fn local_response(&mut self, _: i64, _: ResponseSlots) {}
+        fn send_options(&mut self, _: u8) {}
+        fn new_record(&mut self, message_type: u8, values: &[i64]) -> u64 {
+            self.records.push((message_type, values.to_vec()));
+            self.new_message
+        }
+        fn ping_stat(&mut self, _: u8, _: f32) {}
+        fn slot_info(&mut self, _: u8, _: u8) {}
+        fn physics_tick(&mut self, values: [u32; 5]) -> u64 {
+            self.tick = Some(values);
+            self.new_message
+        }
+        fn check_response(&mut self, _: u32) {}
+
+        fn message_type(&mut self, _: u64) -> u8 {
+            self.message_type
+        }
+        fn origin(&mut self, _: u64) -> i64 {
+            0
+        }
+        fn destination(&mut self, _: u64) -> i64 {
+            self.destination
+        }
+        fn value(&mut self, _: u64, index: u32) -> i64 {
+            self.values[index as usize]
+        }
+        fn input_count(&mut self, _: u64) -> usize {
+            self.inputs.len()
+        }
+        fn input(&mut self, _: u64, index: usize) -> u64 {
+            self.inputs[index]
+        }
+        fn retain(&mut self, m: u64) {
+            self.events.push(Event::Retain(m));
+        }
+        fn release(&mut self, m: u64) {
+            self.events.push(Event::Release(m));
+        }
+        fn execute(&mut self, m: u64) {
+            self.events.push(Event::Execute(m));
+        }
+        fn queue(&mut self, m: u64) {
+            self.events.push(Event::Queue(m));
+        }
+        fn log_response(&mut self, m: u64) {
+            self.events.push(Event::LogResponse(m));
+        }
+        fn broadcast(&mut self, m: u64) {
+            self.events.push(Event::Broadcast(m));
+        }
+        fn send_all(&mut self, _: u64) {}
+        fn set_fast_id(&mut self, m: u64, id: u8) {
+            self.events.push(Event::FastId(m, id));
+        }
+        fn is_game(&mut self, _: u64) -> bool {
+            false
+        }
+        fn local_input(&mut self, _: u64, _: u8) {}
+        fn take_request(&mut self, _: u64) {}
+
+        fn player(&mut self, _: usize) -> u64 {
+            0
+        }
+        fn player_by_slot(&mut self, slot: i64) -> u64 {
+            if self.playing {
+                slot as u64 + 10
+            } else {
+                0
+            }
+        }
+        fn human(&mut self, _: u64) -> bool {
+            false
+        }
+        fn player_slot(&mut self, _: u64) -> i64 {
+            0
+        }
+        fn has_human(&mut self, _: u64) -> bool {
+            false
+        }
+        fn player_id(&mut self, player: u64) -> i64 {
+            player as i64 - 10
+        }
+        fn set_slot(&mut self, _: u64, _: u8) {}
+        fn set_firewall(&mut self, _: u64, _: bool) {}
+        fn set_player_name(&mut self, _: u64, _: u64) {}
+        fn reconnect(&mut self, _: usize, _: u8) {}
+        fn remove_player(&mut self, _: u32) {}
+        fn execute_selection(&mut self, m: u64) {
+            self.events.push(Event::Selection(m));
+        }
+
+        fn set_ct(&mut self, _: u32) {}
+        fn set_cts_in_physics(&mut self, _: u32) {}
+        fn increment_cts(&mut self) {}
+        fn set_mp_session(&mut self, _: bool) {}
+        fn set_humans(&mut self, _: u8) {}
+        fn set_pt(&mut self, _: u32) {}
+        fn register(&mut self, slot: u8) {
+            self.registered = Some(slot);
+        }
+        fn unregister(&mut self, _: u8) {}
+        fn clear_slots(&mut self) {}
+        fn insert_slot(&mut self, lobby: u8, slot: u8) {
+            self.slots[lobby as usize] = slot;
+        }
+        fn erase_slot(&mut self, _: u8) {}
+        fn abort_transfer(&mut self, _: u32) {}
+        fn remove_in_progress(&mut self, _: u8, _: bool, _: bool) {}
+        fn transfer_game_file(&mut self, _: i64, _: i64) {}
+        fn start_game(&mut self) {}
+        fn pause_game(&mut self) {}
+        fn become_client(&mut self) {
+            self.events.push(Event::BecomeClient);
+        }
+        fn set_lowest_cts(&mut self, _: u32) {}
+        fn disconnect(&mut self) {}
+        fn set_local_out(&mut self, _: bool) {}
+        fn sleep(&mut self, _: u32) {}
+        fn load_protocol(&mut self) {}
+        fn prepare_start(&mut self, _: u64) {}
+        fn resume_graphics(&mut self) {}
+        fn start_physics(&mut self) {}
+
+        fn lobby_player(&mut self, _: i64) {}
+        fn post_remove(&mut self, _: u8, _: bool) {}
+        fn post_boot(&mut self, _: i32) {}
+        fn post_migration(&mut self) {}
+        fn post_pause(&mut self) {}
+        fn display(&mut self, _: i64, _: bool, _: bool) {}
+        fn chat_player(&mut self, _: i64, _: u64) {}
+        fn chat_text(&mut self, _: i64) {}
+        fn close_form(&mut self) {}
+        fn open_form(&mut self, _: i64) {}
+        fn push_form(&mut self, _: i64) {}
+        fn cancel_game(&mut self) {}
+        fn lobby_form(&mut self) {}
+        fn host_migrated(&mut self) {}
+        fn transfer_progress(&mut self, _: i64, _: i64) {}
+        fn connect_status(&mut self, _: bool) {}
+        fn retry(&mut self, _: i64) {}
+        fn leave(&mut self, text_id: i64, how: Leave, message: u64) {
+            self.events.push(Event::Leave(text_id, how, message));
+        }
+        fn play_server_sound(&mut self, _: bool) {}
+        fn load_sound(&mut self, _: bool) {}
+    }
+    fn script() -> Script {
         Script {
+            events: Vec::new(),
+            records: Vec::new(),
+            responses: Vec::new(),
+            sent_players: Vec::new(),
+            registered: None,
+            saved_player: None,
+            slots: [0xff; 16],
+            open_slot: None,
+            new_message: 0,
+            tick: None,
+            inputs: Vec::new(),
+            destination: 0,
+            message_type: 0,
+            values: [0; 5],
             version_match: false,
             multiplayer: false,
             playing: false,
@@ -1603,35 +1753,22 @@ mod tests {
             checksum: 0,
             players: 0,
             locks: Vec::new(),
-            calls: Vec::new(),
-            answer,
+
             client: client_record(),
             server: server_record(),
         }
     }
 
-    fn sends(calls: &[(u32, [i64; 8])]) -> Vec<[i64; 8]> {
-        calls.iter().filter(|c| c.0 == EE_NETMSG_SESS_OP_SEND).map(|c| c.1).collect()
-    }
-
     #[test]
     fn lag_reports_send_the_slot_count_in_the_lobby_and_player_bits_in_game() {
-        let mut lobby = script(|_, _| 0);
+        let mut lobby = script();
         report_laggers(&mut lobby, &[4, 7], false);
         report_laggers(&mut lobby, &[], true);
-        let sent = sends(&lobby.calls);
-        assert_eq!(&sent[0][..5], &[EE_NETMSG_SESS_SEND_NEW_RECORD, MSG_LAG_STATUS as i64, 2, 2, 0]);
-        assert_eq!(&sent[1][..5], &[EE_NETMSG_SESS_SEND_NEW_RECORD, MSG_LAG_STATUS as i64, 2, 0, 1]);
-
-        let mut game = script(|op, v| match (op, v[0]) {
-            (EE_NETMSG_SESS_OP_WORLD, EE_NETMSG_SESS_WORLD_PLAYER_BY_SLOT) => v[1] + 10,
-            (EE_NETMSG_SESS_OP_WORLD, EE_NETMSG_SESS_WORLD_ID) => v[1] - 10,
-            _ => 0,
-        });
+        assert_eq!(lobby.records, [(MSG_LAG_STATUS, vec![2, 0]), (MSG_LAG_STATUS, vec![0, 1])]);
+        let mut game = script();
         game.playing = true;
         report_laggers(&mut game, &[4, 7, 4], false);
-        let sent = sends(&game.calls);
-        assert_eq!(&sent[0][..5], &[EE_NETMSG_SESS_SEND_NEW_RECORD, MSG_LAG_STATUS as i64, 2, 0x48, 0]);
+        assert_eq!(game.records, [(MSG_LAG_STATUS, vec![0x48, 0])]);
     }
 
     #[test]
@@ -1652,32 +1789,30 @@ mod tests {
         assert_eq!(lag_bit(8), 0x80);
         assert_eq!(lag_bit(9), 0); // the byte cast drops the bit
         assert_eq!(lag_bit(0), 0); // a shift of -1 is x86's 31
-        assert_eq!(
-            refusal(CONNECTION_NAME_IN_USE, true),
-            Some((IDS_PLAYER_NAME_ALREADY_EXIST_IN_GAME, EE_NETMSG_SESS_LEAVE_SHOW))
-        );
-        assert_eq!(
-            refusal(CONNECTION_GAME_IN_PROGRESS_AS_SENT, true),
-            Some((IDS_GAME_IS_IN_PROGRESS, EE_NETMSG_SESS_LEAVE_SHOW))
-        );
-        assert_eq!(
-            refusal(CONNECTION_GAME_IN_PROGRESS, false),
-            Some((IDS_GAME_IS_IN_PROGRESS, EE_NETMSG_SESS_LEAVE_SHOW_VERSIONS))
-        );
+        assert_eq!(refusal(CONNECTION_NAME_IN_USE, true), Some((IDS_PLAYER_NAME_ALREADY_EXIST_IN_GAME, Leave::Show)));
+        assert_eq!(refusal(CONNECTION_GAME_IN_PROGRESS_AS_SENT, true), Some((IDS_GAME_IS_IN_PROGRESS, Leave::Show)));
+        assert_eq!(refusal(CONNECTION_GAME_IN_PROGRESS, false), Some((IDS_GAME_IS_IN_PROGRESS, Leave::Versions)));
         assert_eq!(refusal(CONNECTION_GAME_IN_PROGRESS_AS_SENT, false), None);
-        assert_eq!(refusal(CONNECTION_GAME_EXITING, false), Some((0, EE_NETMSG_SESS_LEAVE_QUIET)));
+        assert_eq!(refusal(CONNECTION_GAME_EXITING, false), Some((0, Leave::Quiet)));
         assert_eq!(refusal(CONNECTION_REMOVED_BY_HOST, true), None);
     }
 
     #[test]
     fn a_wrong_version_is_refused_and_unregistered() {
         // multiplayer, the version different: one response, the slot unregistered, the locks left in reverse
-        let mut h = script(|_, _| 0);
+        let mut h = script();
         h.multiplayer = true;
         connection_request(&mut Session::new(&mut h, true), 3, 0x1234);
-        let s = sends(&h.calls);
-        assert_eq!(s.len(), 1);
-        assert_eq!(&s[0][..6], &[EE_NETMSG_SESS_SEND_RESPONSE, 3, CONNECTION_VERSION_MISMATCH, 3, 0xff, 1]);
+        assert_eq!(
+            h.responses,
+            [ConnectionReply {
+                slot: 3,
+                error: CONNECTION_VERSION_MISMATCH as i32,
+                send_to: 3,
+                lobby_slot: 0xff,
+                unregister: true
+            }]
+        );
         assert_eq!(
             h.locks,
             vec![
@@ -1694,37 +1829,73 @@ mod tests {
     }
 
     #[test]
+    fn a_join_sends_the_complete_lobby_in_order_before_publishing_the_new_player() {
+        let mut h = script();
+        h.version_match = true;
+        h.open_slot = Some(4);
+        h.incoming.name = b"Robin".to_vec();
+        h.incoming.fields.mType = 1;
+        h.incoming.fields.mTeam = 3;
+        h.incoming.fields.mPing = 0.25;
+        h.incoming.fields.mIsReady = true;
+        connection_request(&mut Session::new(&mut h, true), 7, 0);
+        assert_eq!(
+            h.responses,
+            [ConnectionReply {
+                slot: 7,
+                error: CONNECTION_ACCEPTED as i32,
+                send_to: 7,
+                lobby_slot: 4,
+                unregister: false
+            }]
+        );
+        assert_eq!(h.registered, Some(7));
+        let mut expected = h.incoming;
+        expected.fields.mSlot = 4;
+        assert_eq!(h.sent_players.len(), 17);
+        for (index, (player, slot)) in h.sent_players[..16].iter().enumerate() {
+            assert_eq!(player.fields.mSlot, index as u32);
+            assert_eq!(*slot, 7);
+        }
+        assert_eq!(h.sent_players[4], (expected.clone(), 7));
+        assert_eq!(h.sent_players[16], (expected.clone(), 7));
+        assert_eq!(h.saved_player, Some((4, expected)));
+    }
+
+    #[test]
     fn a_full_game_is_refused() {
         // a single player lobby, every slot a human with another name: no name in use, no open slot
-        let mut h = script(|_, _| 0);
+        let mut h = script();
         h.version_match = true;
         h.checksum = 0x1234;
         connection_request(&mut Session::new(&mut h, true), 2, 0x1234);
-        let s = sends(&h.calls);
-        assert_eq!(s.len(), 1);
-        assert_eq!(&s[0][..6], &[EE_NETMSG_SESS_SEND_RESPONSE, 2, CONNECTION_GAME_FULL, 2, 0xff, 1]);
+        assert_eq!(
+            h.responses,
+            [ConnectionReply {
+                slot: 2,
+                error: CONNECTION_GAME_FULL as i32,
+                send_to: 2,
+                lobby_slot: 0xff,
+                unregister: true
+            }]
+        );
     }
 
     #[test]
     fn the_host_removed_becomes_a_client_and_stops() {
-        let mut h = script(|op, v| match (op, v[0]) {
-            (EE_NETMSG_SESS_OP_MSG, EE_NETMSG_SESS_MSG_TYPE) => NE_CONNECTION_RESPONSE as i64,
-            (EE_NETMSG_SESS_OP_MSG, EE_NETMSG_SESS_MSG_FOR_SLOT) => SLOT_SERVER,
-            (EE_NETMSG_SESS_OP_MSG, EE_NETMSG_SESS_MSG_NE_VALUE) => CONNECTION_REMOVED_BY_HOST,
-            _ => 0,
-        });
+        let mut h = script();
+        h.message_type = NE_CONNECTION_RESPONSE;
+        h.destination = SLOT_SERVER;
+        h.values[0] = CONNECTION_REMOVED_BY_HOST;
         assert!(!filter_input(&mut Session::new(&mut h, true), 77));
-        let last = h.calls.last().unwrap();
-        assert_eq!((last.0, last.1[0]), (EE_NETMSG_SESS_OP_COMMS, EE_NETMSG_SESS_COMMS_BECOME_CLIENT));
+        assert_eq!(h.events.last(), Some(&Event::BecomeClient));
     }
 
     #[test]
     fn a_vote_closes_when_everyone_voted() {
         // two players voted yes and no before; the third yes passes it, the votes reset
-        let mut h = script(|op, _| match op {
-            EE_NETMSG_SESS_OP_SEND => 0x1000,
-            _ => 0,
-        });
+        let mut h = script();
+        h.new_message = 0x1000;
         h.players = 3;
         h.server.mNumVotes = 2;
         h.server.mYesVotes = 1;
@@ -1733,51 +1904,54 @@ mod tests {
         cast_vote(&mut Session::new(&mut h, true), 4, true, 2);
         assert!(h.server.mVoted[4]);
         assert_eq!((h.server.mVoteEdict, h.server.mNumVotes, h.server.mYesVotes, h.server.mNoVotes), (0, 0, 0, 0));
-        let s = sends(&h.calls);
-        assert_eq!(&s[0][..7], &[EE_NETMSG_SESS_SEND_NEW_RECORD, MSG_NEW_EDICT_ENACTED as i64, 4, 7, 3, 1, 1]);
-        assert!(h.calls.iter().any(|c| c.0 == EE_NETMSG_SESS_OP_MSG && c.1[0] == EE_NETMSG_SESS_MSG_BROADCAST));
-        assert!(h.calls.iter().any(|c| c.0 == EE_NETMSG_SESS_OP_MSG && c.1[0] == EE_NETMSG_SESS_MSG_DEREFERENCE));
+        assert_eq!(h.records, [(MSG_NEW_EDICT_ENACTED, vec![7, 3, 1, 1])]);
+        assert_eq!(h.events.first(), Some(&Event::Broadcast(0x1000)));
+        assert_eq!(h.events.last(), Some(&Event::Release(0x1000)));
     }
 
     #[test]
     fn a_refusal_while_joining_leaves() {
         for (error, text, how) in [
-            (CONNECTION_BAD_CHECKSUM, IDS_ONE_OR_MORE_OF_YOUR_FILES, EE_NETMSG_SESS_LEAVE_SHOW),
-            (CONNECTION_VERSION_MISMATCH, IDS_TO_JOIN_THIS_GAME_YOU, EE_NETMSG_SESS_LEAVE_SHOW_VERSIONS),
+            (CONNECTION_BAD_CHECKSUM, IDS_ONE_OR_MORE_OF_YOUR_FILES, Leave::Show),
+            (CONNECTION_VERSION_MISMATCH, IDS_TO_JOIN_THIS_GAME_YOU, Leave::Versions),
         ] {
-            let mut h = script(move |op, v| match (op, v[0]) {
-                (EE_NETMSG_SESS_OP_MSG, EE_NETMSG_SESS_MSG_TYPE) => NE_CONNECTION_RESPONSE as i64,
-                (EE_NETMSG_SESS_OP_MSG, EE_NETMSG_SESS_MSG_NE_VALUE) => error,
-
-                _ => 0,
-            });
+            let mut h = script();
+            h.message_type = NE_CONNECTION_RESPONSE;
+            h.values[0] = error;
             h.client.mUISlotNumber = 0xff;
             client_message(&mut Session::new(&mut h, false), 9);
-            let ui: Vec<_> = h.calls.iter().filter(|c| c.0 == EE_NETMSG_SESS_OP_UI).collect();
-            assert_eq!(ui.len(), 1);
-            assert_eq!(&ui[0].1[..4], &[EE_NETMSG_SESS_UI_LEAVE, text, how, 9]);
+            assert_eq!(h.events, [Event::Leave(text, how, 9)]);
         }
     }
 
     #[test]
     fn a_selection_takes_a_new_id() {
-        let mut h = script(|op, v| match (op, v[0]) {
-            (EE_NETMSG_SESS_OP_MSG, EE_NETMSG_SESS_MSG_TYPE) => 0x4e,
-            _ => 0,
-        });
+        let mut h = script();
+        h.message_type = 0x4e;
         h.client.mFastSelectionID = 0xff;
         h.server.mFastSelectionID = 7;
         local_input(&mut Session::new(&mut h, false), 5);
         assert_eq!(h.client.mFastSelectionID, 0);
         assert!(!h.client.mIsExecutingSelection);
         assert_eq!(h.server.mFastSelectionID, 7);
-        assert!(h
-            .calls
-            .iter()
-            .any(|c| c.0 == EE_NETMSG_SESS_OP_MSG && c.1[..3] == [EE_NETMSG_SESS_MSG_SET_FAST_ID, 5, 0]));
-        assert!(h
-            .calls
-            .iter()
-            .any(|c| c.0 == EE_NETMSG_SESS_OP_WORLD && c.1[0] == EE_NETMSG_SESS_WORLD_EXECUTE_SELECTION));
+        assert_eq!(h.events, [Event::FastId(5, 0), Event::Selection(5)]);
+    }
+
+    #[test]
+    fn physics_tick_preserves_wire_fields_and_side_specific_reference_order() {
+        for server in [true, false] {
+            let mut h = script();
+            h.inputs = vec![71];
+            h.destination = SLOT_NONE;
+            h.values = [0, 3, 19, 1, 0];
+            h.new_message = 70;
+            communications_tick(&mut Session::new(&mut h, server), 55);
+            assert_eq!(h.tick, Some([1, 3, 1, 0, 19]));
+            let mut expected = [Event::Queue(70), Event::Queue(71), Event::Retain(71)];
+            if !server {
+                expected.swap(1, 2);
+            }
+            assert_eq!(h.events, expected);
+        }
     }
 }
