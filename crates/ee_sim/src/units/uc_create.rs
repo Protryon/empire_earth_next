@@ -176,8 +176,6 @@ pub const EE_UNITS_UC_SET_ANIMATION_OF: i32 = 340;
 pub const EE_UNITS_UC_SET_PHYSICAL_LOCATION: i32 = 342;
 /// `class->mRemainsClass`
 pub const EE_UNITS_UC_REMAINS_CLASS: i32 = 343;
-/// `unit->mPlayer->GetPlayerID()`
-pub const EE_UNITS_UC_UNIT_PLAYER_ID: i32 = 344;
 /// class `a`'s `CreateUnitAt(the supplied transformation, c, false, NULL)`
 pub const EE_UNITS_UC_CREATE_AT_FOR: i32 = 345;
 /// class `a`'s `CreateUnitAt(the supplied transformation, c, false, unit)`
@@ -706,7 +704,7 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
         t.m[2][3] = 0.3;
     }
     let mut s = S { h, class, unit };
-    let id = s.s(EE_UNITS_UC_UNIT_PLAYER_ID);
+    let id = i64::from(s.h.unit_player_id(s.unit));
     s.h.uc_typed(UcTypedOp::CreateUnitAt {
         op: EE_UNITS_UC_CREATE_AT_FOR,
         class,
@@ -847,7 +845,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     if s.s(EE_UNITS_UC_SPECIAL_ATTACK) != 0 {
         if out.flaming != 0 {
             shot_class = s.s(EE_UNITS_UC_FLAMING_CLASS) as u64;
-            let id = s.s(EE_UNITS_UC_UNIT_PLAYER_ID);
+            let id = i64::from(s.h.unit_player_id(s.unit));
             created = s.abc(EE_UNITS_UC_CREATE_UNIT_BY, shot_class, tile_pair(x, y), id) as u64;
         }
         if s.a(EE_UNITS_UC_CAN_ATTACK_CLASS, target) == 0 {
@@ -862,7 +860,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     }
     if created == 0 {
         let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
-        let id = s.s(EE_UNITS_UC_UNIT_PLAYER_ID);
+        let id = i64::from(s.h.unit_player_id(s.unit));
         created = s.abc(EE_UNITS_UC_CREATE_UNIT_BY, projectile, tile_pair(x, y), id) as u64;
         shot_class = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
     }
@@ -904,7 +902,7 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     let t = unflatten(&out.launch);
     let mut s = S { h, class, unit };
     let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
-    let id = s.s(EE_UNITS_UC_UNIT_PLAYER_ID);
+    let id = i64::from(s.h.unit_player_id(s.unit));
     let shot = s.h.uc_typed(UcTypedOp::CreateUnitAt {
         op: EE_UNITS_UC_CREATE_AT_BY,
         class,

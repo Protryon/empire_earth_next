@@ -226,7 +226,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_CARGO_AT
         | EE_UNITS_UC_R_HIGH_GROUND_BONUS
         | EE_UNITS_UC_INSTANT_BUILD
-        | EE_UNITS_UC_UNIT_PLAYER_ID
         | EE_UNITS_UC_COMPUTER_PLAYER
         | EE_UNITS_UC_IS_CURRENT_PLAYER
         | EE_UNITS_UC_PLAYER_IS_CURRENT
@@ -260,7 +259,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 | EE_UNITS_UC_CARGO_AT
                 | EE_UNITS_UC_R_HIGH_GROUND_BONUS
                 | EE_UNITS_UC_INSTANT_BUILD
-                | EE_UNITS_UC_UNIT_PLAYER_ID
                 | EE_UNITS_UC_COMPUTER_PLAYER
                 | EE_UNITS_UC_IS_CURRENT_PLAYER
                 | EE_UNITS_UC_PLAYER_IS_CURRENT
@@ -301,7 +299,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                         w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
                     }
                     EE_UNITS_UC_COMPUTER_PLAYER => player()?.computer_player_handle() as i64,
-                    EE_UNITS_UC_UNIT_PLAYER_ID => i64::from(player()?.id()),
                     EE_UNITS_UC_INSTANT_BUILD => i64::from(player()?.player().fields.mInstantBuild),
                     EE_UNITS_UC_IS_CURRENT_PLAYER | EE_UNITS_UC_PLAYER_IS_CURRENT | EE_UNITS_UC_PRODUCER_IS_CURRENT => {
                         i64::from(player().map_or(0, |p| p.handle()) == current?)
@@ -380,7 +377,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_HIT_POINTS | EE_UNITS_UC_GET_HIT_POINTS => u()?.hit_points(),
         EE_UNITS_UC_PRODUCTION_TIME => long(u()?.complex_fields().mProductionTime),
         EE_UNITS_UC_TICK_MS => world()?.tick_ms(),
-        EE_UNITS_UC_COMMAND_KIND | EE_UNITS_UC_COMMAND_TYPE => i64::from(u()?.command_type()),
         // UpdateAnimal's
         EE_UNITS_UC_FRAME => u()?.model_frame() as i64,
         // RefreshSound's

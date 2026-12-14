@@ -10,6 +10,10 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub command: i64,
+    pub command_reads: Vec<(u64, usize)>,
+    pub stopped_effects: Vec<u64>,
+    pub owner_id: u32,
     pub shots: crate::units::ucs_shots::fixture::Shots,
     pub physical: [f32; 3],
     pub physical_reads: Vec<u64>,
@@ -89,6 +93,10 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn with_command(mut self, command: i64) -> Self {
+        self.command = command;
+        self
+    }
     pub fn allocating(mut self, unit: u64) -> Self {
         self.new_unit = unit;
         self
@@ -225,6 +233,17 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn unit_player_id(&mut self, _: u64) -> u32 {
+        self.owner_id
+    }
+    fn stop_unit_effect(&mut self, unit: u64) {
+        self.stopped_effects.push(unit)
+    }
+    fn unit_command(&mut self, unit: u64) -> i64 {
+        self.command_reads.push((unit, self.log.len()));
+        self.command
+    }
+
     fn new_location(&mut self, p: [f32; 3]) -> u64 {
         self.locations_3d.push(p);
         self.forced_move

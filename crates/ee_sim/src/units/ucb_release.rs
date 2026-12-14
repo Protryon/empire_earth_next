@@ -421,7 +421,7 @@ pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
     s.h.uc_typed(UcTypedOp::CombatTimers { class, unit });
     let attack = crate::units::uc_anim::animate(s.h, class, unit);
     crate::units::uc_body::refresh_sound(s.h, class, unit);
-    let command = s.s(EE_UNITS_UC_COMMAND_KIND);
+    let command = s.h.unit_command(s.unit);
     if is_firing_command(command, true) {
         crate::units::uc_anim::fire_on_attack_frame(s.h, class, unit, attack, frame);
     } else if command == ACTION_UNIT_ROTTING {
@@ -457,7 +457,7 @@ pub fn priest_update<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: 
     }
     s.s(EE_UNITS_UC_UPDATE_DONE);
     s.h.regenerate_power(class, unit);
-    let command = s.s(EE_UNITS_UC_COMMAND_KIND);
+    let command = s.h.unit_command(s.unit);
     if is_firing_command(command, false) {
         crate::units::uc_anim::fire_on_attack_frame(s.h, class, unit, attack, frame);
     } else if command == ACTION_CONVERT_ENEMY_UNIT {
