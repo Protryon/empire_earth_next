@@ -22,10 +22,6 @@ const TASK_CALAMITY_BASE: u64 = 6;
 /// No tile (`-10000`).
 const OFF: i64 = -10000;
 
-fn bits(v: f32) -> i64 {
-    v.to_bits() as i64
-}
-
 /// A unit the task effects take: living, complex, not rotting or dead, commandable or disabled.
 fn taskable<H: Host>(h: &mut H, id: i64) -> bool {
     if !alive_complex(h, id) {
@@ -135,7 +131,7 @@ pub fn task_units_to_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     for (s, &id) in sources.iter().enumerate() {
         buckets[s % pairs].push(id);
     }
-    let normal = (ta == TASK_NORMAL) as i64;
+    let normal = ta == TASK_NORMAL;
     for (t, &target) in targets.iter().take(pairs).enumerate() {
         let (tx, ty) = tile(h, target);
         if tx == OFF || ty == OFF {
@@ -150,7 +146,7 @@ pub fn task_units_to_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             if ta > TASK_CALAMITY_BASE {
                 h.world(WorldOp::CalNodes(p, ta as i64 - 6));
             }
-            h.world(WorldOp::GroupNew(p));
+            h.world(WorldOp::GroupNew(p as u32));
             for &id in units {
                 h.world(WorldOp::GroupAddTasked(id));
             }
@@ -163,7 +159,7 @@ pub fn task_units_to_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 continue;
             }
             let (x, y) = tile(h, target);
-            let (x, y) = (bits(x as i32 as f32), bits(y as i32 as f32));
+            let (x, y) = (x as i32 as f32, y as i32 as f32);
             h.world(WorldOp::GroupKeepMobile);
             let first = h.world(WorldOp::GroupFirst);
             if first == -1 {
@@ -171,7 +167,7 @@ pub fn task_units_to_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
             match ta {
                 TASK_PATROL => {
-                    h.world(WorldOp::GroupPatrolTo(p, x, y, 0));
+                    h.world(WorldOp::GroupPatrolTo(p as u32, x, y, false));
                 }
                 TASK_NORMAL | TASK_ATTACK_MOVE | TASK_LOAD | TASK_UNLOAD | TASK_GARRISON => {
                     if flies(unit(h, first, EffectUnitField::Category))
@@ -180,9 +176,9 @@ pub fn task_units_to_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     {
                         for_group(h, |h, id| {
                             if unit(h, id, EffectUnitField::Container) != -1 {
-                                h.world(WorldOp::AirQueue(id, x, y, normal));
+                                h.world(WorldOp::AirQueue(id as u32, x, y, normal));
                             } else if unit(h, id, EffectUnitField::OnTile) != 0 {
-                                h.world(WorldOp::LocationGoal(id, x, y, normal, 0));
+                                h.world(WorldOp::LocationGoal(id as u32, x, y, normal, false));
                             }
                         });
                     } else {
@@ -238,7 +234,7 @@ fn object_order<H: Host>(h: &mut H, ta: u64, p: i64, target: i64, (tx, ty): (i64
         return Next::Move;
     }
     if ta == TASK_GARRISON && target_complex && unit(h, target, EffectUnitField::Garrison) > 0 {
-        h.world(WorldOp::GroupSpread(tx, ty));
+        h.world(WorldOp::GroupSpread(tx as i32, ty as i32));
         h.world(WorldOp::LoadClear);
         for_group(h, |h, id| {
             h.world(WorldOp::LoadPush(id));
@@ -283,13 +279,13 @@ fn object_order<H: Host>(h: &mut H, ta: u64, p: i64, target: i64, (tx, ty): (i64
             tile(h, target)
         };
         if h.world(WorldOp::RejectedCount) > 0 {
-            h.world(WorldOp::RejectedMove(destination.0, destination.1));
+            h.world(WorldOp::RejectedMove(destination.0 as i32, destination.1 as i32));
         }
         return if done { Next::Done } else { Next::Move };
     }
     let target_type = unit(h, target, EffectUnitField::Type);
     if unit(h, target, EffectUnitField::LandBuilding) != 0 && unit(h, target, EffectUnitField::Damaged) != 0 {
-        h.world(WorldOp::GroupSpread(tx, ty));
+        h.world(WorldOp::GroupSpread(tx as i32, ty as i32));
         let n = h.world(WorldOp::GroupCount);
         for u in 0..n {
             let id = h.world(WorldOp::GroupUnit(u));
@@ -331,7 +327,7 @@ pub fn task_units_to_area<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     let (object, area) = (e.mObject, e.mTaskArea);
     let state = area_state(h, area);
     if let (Some(_), Some((unset, off))) = (h.object(object as i32), state) {
-        let mut target = (0i64, 0i64);
+        let mut target = (0.0, 0.0);
         if !unset && !off {
             let tiles = h.tiles(TileQuery::Area(area as i32));
             // an area with no tiles (anchored to a unit that is gone) has no destination
@@ -340,7 +336,7 @@ pub fn task_units_to_area<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
             let index = h.read(ScenarioRead::Random(0, tiles.len() as i32 - 1));
             let (x, y) = tiles[index as usize];
-            target = (bits(x as f32), bits(y as f32));
+            target = (x as f32, y as f32);
             h.world(WorldOp::AreaLocation(target.0, target.1));
         }
         evaluate(h, object);
@@ -362,9 +358,9 @@ pub fn task_units_to_area<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         }
         let per = by_player(h, &moving);
         let ta = e.mTaskAction as u64;
-        let normal = (ta == TASK_NORMAL) as i64;
+        let normal = ta == TASK_NORMAL;
         let (tx, ty) = target;
-        let (ix, iy) = (f32::from_bits(tx as u32) as i64, f32::from_bits(ty as u32) as i64);
+        let (ix, iy) = (tx as i64, ty as i64);
         for (p, units) in per.iter().enumerate() {
             if unset || area_state(h, area).is_some_and(|s| s.1) {
                 break;
@@ -376,7 +372,7 @@ pub fn task_units_to_area<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             if ta > TASK_CALAMITY_BASE {
                 h.world(WorldOp::CalNodes(p, ta as i64 - 6));
             }
-            h.world(WorldOp::GroupNew(p));
+            h.world(WorldOp::GroupNew(p as u32));
             for &id in units {
                 h.world(WorldOp::GroupAdd(id));
             }
@@ -392,18 +388,18 @@ pub fn task_units_to_area<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                             || unit(h, first, EffectUnitField::Command) == EE_SCENARIO_K_ACTION_IDLE)
                     {
                         for_group(h, |h, id| {
-                            h.world(WorldOp::LocationGoal(id, tx, ty, normal, 1));
+                            h.world(WorldOp::LocationGoal(id as u32, tx, ty, normal, true));
                         });
                     } else {
                         h.world(WorldOp::GroupMove(tx, ty, normal));
                     }
                 }
                 TASK_PATROL => {
-                    h.world(WorldOp::GroupPatrolTo(p, tx, ty, 1));
+                    h.world(WorldOp::GroupPatrolTo(p as u32, tx, ty, true));
                 }
                 TASK_UNLOAD => {
                     for_group(h, |h, id| {
-                        h.world(WorldOp::Unload(id, tx, ty));
+                        h.world(WorldOp::Unload(id as u32, tx, ty));
                     });
                 }
                 _ if ta > TASK_CALAMITY_BASE => {

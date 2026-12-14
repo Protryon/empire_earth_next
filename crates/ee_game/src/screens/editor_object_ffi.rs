@@ -11,7 +11,7 @@ use crate::screens::ui14a_direct;
 struct Host;
 
 fn scenario_object(entry: u32) -> Option<ee_sim::ids::ScenarioElementId> {
-    crate::screens::editor_trigx_ffi::scenario_element(ee_sim::scenario::lists::EE_SCENARIO_LIST_OBJECTS, entry)
+    crate::screens::editor_trigx_ffi::scenario_element(ee_sim::scenario::lists::ScenarioElementKind::Objects, entry)
 }
 
 impl ObjectHost for Host {

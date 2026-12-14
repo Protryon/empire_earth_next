@@ -5,7 +5,7 @@
 
 use crate::scenario::round::camera_step;
 pub trait ManagerOps: crate::scenario::cinematic::Media {
-    fn delete_list(&mut self, kind: u32);
+    fn delete_list(&mut self, kind: crate::scenario::lists::ScenarioElementKind);
     fn effect_index(&mut self, effect: crate::ids::ScenarioElementId) -> Option<u32>;
     fn line_start(&mut self) -> [f32; 2];
     fn camera_zoom(&mut self) -> f32;
@@ -16,11 +16,11 @@ pub trait ManagerOps: crate::scenario::cinematic::Media {
 pub fn destroy<H: ManagerOps>(h: &mut H) {
     use crate::scenario::lists::*;
     crate::scenario::cinematic::unload_media(h, false);
-    for kind in EE_SCENARIO_LIST_TRIGGERS..=EE_SCENARIO_LIST_AREAS {
+    for kind in ScenarioElementKind::EDITABLE {
         h.delete_list(kind);
     }
     h.queue(|q| q.entries.clear());
-    h.delete_list(EE_SCENARIO_LIST_PENDING);
+    h.delete_list(ScenarioElementKind::Pending);
 }
 pub fn set_timed_has_run<H: ManagerOps>(h: &mut H, effect: Option<crate::ids::ScenarioElementId>, flag: bool) {
     let index = effect.and_then(|id| h.effect_index(id));

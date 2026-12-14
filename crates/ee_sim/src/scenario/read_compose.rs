@@ -15,9 +15,7 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
 
     Some(match op {
         ScenarioRead::TechNode(a, b) => {
-            let a = i64::from(a);
-            let b = i64::from(b);
-            let node = x(WorldOp::ReadTechNode(a, b));
+            let node = x(WorldOp::ReadTechNode(a, b)) as u64;
             if node == 0 {
                 -1
             } else {
@@ -25,19 +23,16 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
             }
         }
         ScenarioRead::TechAvailable(a, b) => {
-            let a = i64::from(a);
-            let b = i64::from(b);
             // available as if not researched: the flag dropped for the test and put back
-            let node = x(WorldOp::ReadTechNode(a, b));
+            let node = x(WorldOp::ReadTechNode(a, b)) as u64;
             let researched = x(WorldOp::NodeResearched(node));
-            x(WorldOp::NodeSetResearched(node, 0));
+            x(WorldOp::NodeSetResearched(node, false));
             let available = x(WorldOp::ReadNodeAvailable(node));
-            x(WorldOp::NodeSetResearched(node, (researched != 0) as i64));
+            x(WorldOp::NodeSetResearched(node, researched != 0));
             (available != 0) as i64
         }
         ScenarioRead::Object(a) => {
-            let a = i64::from(a);
-            let object = x(WorldOp::Object(a));
+            let object = x(WorldOp::Object(a)) as u64;
             if object == 0 {
                 -1
             } else {
@@ -45,8 +40,7 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
             }
         }
         ScenarioRead::Trigger(a) => {
-            let a = i64::from(a);
-            let trigger = x(WorldOp::Trigger(a));
+            let trigger = x(WorldOp::Trigger(a)) as u64;
             if trigger == 0 {
                 -1
             } else {
@@ -55,10 +49,9 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
             }
         }
         ScenarioRead::ObjectFirstUnitType(a) => {
-            let a = i64::from(a);
-            let object = x(WorldOp::Object(a));
+            let object = x(WorldOp::Object(a)) as u64;
             let id = x(WorldOp::ObjectFirstUnit(object));
-            let unit = if id < 0 { 0 } else { x(WorldOp::ReadUnit(id)) };
+            let unit = if id < 0 { 0 } else { x(WorldOp::ReadUnit(id as u32)) as u64 };
             if unit != 0 {
                 x(WorldOp::UnitType(unit))
             } else {
@@ -66,9 +59,7 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
             }
         }
         ScenarioRead::TokenObject(a, b) => {
-            let a = i64::from(a);
-            let b = i64::from(b);
-            let object = x(WorldOp::FindObject(a));
+            let object = x(WorldOp::FindObject(a)) as u64;
             if object == 0 || (b != 0 && x(WorldOp::ObjectHasAttributeCheck(object)) == 0) {
                 return Some(-1);
             }
@@ -76,18 +67,15 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
             x(WorldOp::ObjectUnitCount(object))
         }
         ScenarioRead::TokenValue(a) => {
-            let a = i64::from(a);
-            let object = x(WorldOp::FindObject(a));
+            let object = x(WorldOp::FindObject(a)) as u64;
             let attribute = x(WorldOp::ObjectAttribute(object));
             let percent = x(WorldOp::ObjectAttributePercent(object));
             let id = x(WorldOp::ObjectUnitAt(object, 0));
-            let unit = x(WorldOp::ReadUnit(id));
-            x(WorldOp::ObjectUnitAttribute(object, attribute, percent, unit))
+            let unit = x(WorldOp::ReadUnit(id as u32)) as u64;
+            x(WorldOp::ObjectUnitAttribute(attribute as u32, percent != 0, unit))
         }
         ScenarioRead::TokenCondition(a, b) => {
-            let a = i64::from(a);
-            let b = i64::from(b);
-            let condition = x(WorldOp::FindCondition(a));
+            let condition = x(WorldOp::FindCondition(a)) as u64;
             if condition == 0 || x(WorldOp::ConditionType(condition)) != CONDITION_PLAYER_ATTRIBUTE {
                 return Some(-1);
             }
@@ -95,8 +83,7 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
             x(field(condition))
         }
         ScenarioRead::Condition(a) => {
-            let a = i64::from(a);
-            let condition = x(WorldOp::Condition(a));
+            let condition = x(WorldOp::Condition(a)) as u64;
             if condition == 0 {
                 -1
             } else {
@@ -109,7 +96,7 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
 
 /// Queue a copy of the effect so a saved game replays the new population cap.
 pub fn pending_population(w: &mut dyn FnMut(WorldOp) -> i64, player: u32, amount: u32) {
-    let effect = w(WorldOp::EffectNew);
+    let effect = w(WorldOp::EffectNew) as u64;
     w(WorldOp::EffectCopy(effect));
     let eid = crate::ids::ScenarioElementId::from_raw(w(WorldOp::AttributeEffectFields(effect)) as u64)
         .expect("live effect id");
@@ -174,6 +161,25 @@ mod tests {
     }
 
     #[test]
+    fn availability_restores_the_original_research_flag() {
+        for researched in [false, true] {
+            let mut state = researched;
+            let mut world = |request| match request {
+                WorldOp::ReadTechNode(0, -1) => -2,
+                WorldOp::NodeResearched(node) if node == u64::MAX - 1 => i64::from(state),
+                WorldOp::NodeSetResearched(node, value) if node == u64::MAX - 1 => {
+                    state = value;
+                    0
+                }
+                WorldOp::ReadNodeAvailable(node) if node == u64::MAX - 1 => i64::from(!state),
+                unexpected => panic!("unexpected request {unexpected:?}"),
+            };
+            assert_eq!(compose(&mut world, ScenarioRead::TechAvailable(0, -1)), Some(1));
+            assert_eq!(state, researched);
+        }
+    }
+
+    #[test]
     fn objects_triggers_conditions() {
         assert_eq!(run(ScenarioRead::Object(2), &|op, _| (op == Trace::ReadObjectEvaluate).then_some(4)).0, Some(4));
         assert_eq!(run(ScenarioRead::Object(2), &|op, _| (op == Trace::Object).then_some(0)).0, Some(-1));
@@ -211,7 +217,7 @@ mod tests {
         );
         let (r, ops) = run(ScenarioRead::TokenValue(5), &|op, v| match op {
             Trace::ObjectAttribute => Some(12),
-            Trace::ObjectUnitAttribute => Some(v[1] * 10 + v[2] + v[3]),
+            Trace::ObjectUnitAttribute => Some(v[0] * 10 + v[1] + v[2]),
             _ => None,
         });
         assert_eq!(r, Some(120 + 1 + 600));
@@ -229,7 +235,7 @@ mod tests {
 
     #[test]
     fn pending_population_copies_the_effect() {
-        let eid = crate::scenario::store::new_element(crate::scenario::lists::EE_SCENARIO_LIST_EFFECTS).unwrap();
+        let eid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Effects);
         crate::scenario::store::with_effect_mut(eid, |ef| ef.mFields.mPlayerAttributeMode = 3);
         let ep = eid.to_raw() as i64;
         let mut ops = Vec::new();

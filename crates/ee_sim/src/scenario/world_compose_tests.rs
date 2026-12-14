@@ -93,7 +93,7 @@ fn a_load_goal_reuses_a_current_goal_of_its_kind() {
 
 #[test]
 fn an_unload_falls_back_to_a_move_when_the_transport_cannot_unload() {
-    let (_, seen) = run(WorldOp::Unload(4, 10, 11), &[(Trace::Unit, 1)]);
+    let (_, seen) = run(WorldOp::Unload(4, f32::from_bits(10), f32::from_bits(11)), &[(Trace::Unit, 1)]);
     assert_eq!(
         ops(&seen),
         vec![
@@ -247,4 +247,20 @@ fn ai_toggles_keep_their_distinct_actions_and_trace_ids() {
         assert_eq!(steps, [(operation, vec![2, 1])]);
         assert_eq!(operation.to_string(), (546 + index).to_string());
     }
+}
+
+#[test]
+fn aircraft_queue_keeps_float_bits_and_enqueues_both_goals_before_time() {
+    let (x, y) = (-0.0f32, 4.75f32);
+    let (_, seen) = run(WorldOp::AirQueue(17, x, y, true), &[]);
+    assert_eq!(
+        seen,
+        [
+            (Trace::ClearQueue, vec![17]),
+            (Trace::ClearQueue, vec![17, 1]),
+            (Trace::QueueLocation, vec![17, bits(x), bits(y), 1]),
+            (Trace::QueueLocation, vec![17, bits(x), bits(y), 1, 1]),
+            (Trace::QueueAddTime, vec![17, 1, 1])
+        ]
+    );
 }

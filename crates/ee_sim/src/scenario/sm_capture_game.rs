@@ -9,9 +9,10 @@
 use std::ffi::c_void;
 
 use crate::scenario::sm_capture::{
-    self, CaptureList, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapTriggerBefore, EeScenarioCapVersion,
+    self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapTriggerBefore, EeScenarioCapVersion,
 };
 
+use super::lists::ScenarioElementKind;
 use crate::scenario::entry::ScenarioGame;
 use std::marker::PhantomData;
 
@@ -59,7 +60,7 @@ impl<T: CaptureRead> CaptureWorld for Game<T> {
         let e = core::ptr::with_exposed_provenance_mut(object as usize);
         let file = core::ptr::from_mut(file).cast();
         let (major, minor) = ((version >> 32) as u32, version as u32);
-        use super::stream::{record_io, ScenarioElementKind};
+        use super::stream::record_io;
         let save = |kind| {
             record_io(
                 kind,
@@ -108,15 +109,15 @@ impl<T: CaptureRead> CaptureWorld for Game<T> {
     fn group_counts(&mut self, player: u64) -> [u32; 2] {
         crate::units::group_host::with_lists(player, |gl| [gl.pending.len() as u32, gl.running.len() as u32])
     }
-    fn list_len(&mut self, m: u64, list: CaptureList) -> usize {
+    fn list_len(&mut self, m: u64, list: ScenarioElementKind) -> usize {
         crate::ids::ScenarioManagerId::from_raw(m)
-            .and_then(|id| super::store::with_manager(id, |mgr| mgr.lists.list(list as u32).len()))
+            .and_then(|id| super::store::with_manager(id, |mgr| mgr.lists.list(list).len()))
             .unwrap_or_default()
     }
-    fn element(&mut self, m: u64, list: CaptureList, index: usize) -> u64 {
+    fn element(&mut self, m: u64, list: ScenarioElementKind, index: usize) -> u64 {
         crate::ids::ScenarioManagerId::from_raw(m)
             .and_then(|id| {
-                super::store::with_manager(id, |mgr| mgr.lists.list(list as u32).get(index).map_or(0, |e| e.to_raw()))
+                super::store::with_manager(id, |mgr| mgr.lists.list(list).get(index).map_or(0, |e| e.to_raw()))
             })
             .unwrap_or_default()
     }

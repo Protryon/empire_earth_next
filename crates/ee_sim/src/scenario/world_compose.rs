@@ -71,7 +71,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
     // SMEGroupGoal: the group goal set, the action, the plan
     let group_goal = |w: &mut dyn FnMut(WorldOp) -> i64, act: i64| {
         w(WorldOp::GroupSetGoal);
-        w(WorldOp::GroupAction(act));
+        w(WorldOp::GroupAction(act as i32));
         w(WorldOp::GroupPlan);
     };
     let unit = |w: &mut dyn FnMut(WorldOp) -> i64, id: i64, field: EffectUnitField| w(WorldOp::Unit(id, field));
@@ -196,7 +196,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         WorldOp::GroupPatrolTo(arg0, arg1, arg2, arg3) => {
             w(WorldOp::GoalPatrolNew);
             if w(WorldOp::GroupFirst) >= 0
-                && (arg3 == 0 || (w(WorldOp::FirstTileX) != -10000 && w(WorldOp::FirstTileY) != -10000))
+                && (!arg3 || (w(WorldOp::FirstTileX) != -10000 && w(WorldOp::FirstTileY) != -10000))
             {
                 w(WorldOp::PatrolAddFirst(arg0));
                 w(WorldOp::PatrolAdd(arg0, arg1, arg2));
@@ -207,19 +207,19 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             0
         }
         WorldOp::AirQueue(arg0, arg1, arg2, arg3) => {
-            w(WorldOp::ClearQueue(arg0, 0));
-            w(WorldOp::ClearQueue(arg0, 1));
+            w(WorldOp::ClearQueue(arg0.into(), 0));
+            w(WorldOp::ClearQueue(arg0.into(), 1));
             w(WorldOp::QueueLocation(arg0, arg1, arg2, arg3, 0));
             w(WorldOp::QueueLocation(arg0, arg1, arg2, arg3, 1));
-            w(WorldOp::QueueAddTime(arg0, 1, 1));
+            w(WorldOp::QueueAddTime(arg0.into(), 1, 1));
             0
         }
         WorldOp::LocationGoal(arg0, arg1, arg2, arg3, arg4) => {
             w(WorldOp::UgoalLocation(arg1, arg2, arg3));
-            w(WorldOp::ClearGoals(arg0, 0));
-            w(WorldOp::UnitSetGoal(arg0));
-            if arg4 == 0 || unit(w, arg0, EffectUnitField::Container) < 0 {
-                action(w, arg0, ACTION_TAKEOFF);
+            w(WorldOp::ClearGoals(arg0.into(), 0));
+            w(WorldOp::UnitSetGoal(arg0.into()));
+            if !arg4 || unit(w, arg0.into(), EffectUnitField::Container) < 0 {
+                action(w, arg0.into(), ACTION_TAKEOFF);
             }
             0
         }
@@ -270,19 +270,19 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         }
         WorldOp::Unload(arg0, arg1, arg2) => {
             w(WorldOp::UgoalUnload(arg0, arg1, arg2));
-            if unit(w, arg0, EffectUnitField::Transport) != 0
-                && unit(w, arg0, EffectUnitField::Cargo) > 0
+            if unit(w, arg0.into(), EffectUnitField::Transport) != 0
+                && unit(w, arg0.into(), EffectUnitField::Cargo) > 0
                 && w(WorldOp::UgoalCanUnload) != 0
             {
-                w(WorldOp::ClearGoals(arg0, 0));
-                w(WorldOp::UnitSetGoal(arg0));
+                w(WorldOp::ClearGoals(arg0.into(), 0));
+                w(WorldOp::UnitSetGoal(arg0.into()));
             } else {
                 w(WorldOp::UgoalDelete);
-                w(WorldOp::ClearGoals(arg0, 0));
+                w(WorldOp::ClearGoals(arg0.into(), 0));
                 w(WorldOp::UgoalPoint(arg1, arg2));
-                w(WorldOp::UnitSetGoal(arg0));
+                w(WorldOp::UnitSetGoal(arg0.into()));
             }
-            action(w, arg0, ACTION_PREPARE_TO_MOVE);
+            action(w, arg0.into(), ACTION_PREPARE_TO_MOVE);
             0
         }
         WorldOp::AreaLocation(arg0, arg1) => w(WorldOp::PlaceSet(arg0, arg1)),

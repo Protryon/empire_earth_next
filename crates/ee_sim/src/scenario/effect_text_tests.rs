@@ -8,7 +8,7 @@ fn run(
     e: &mut EeScenarioEffectFields,
     answer: &dyn Fn(Trace, &[i64; 6]) -> Option<i64>,
 ) -> (Option<i64>, Vec<(Trace, i64, i64)>) {
-    let eid = crate::scenario::store::new_element(crate::scenario::lists::EE_SCENARIO_LIST_EFFECTS).unwrap();
+    let eid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Effects);
     crate::scenario::store::with_effect_mut(eid, |ef| ef.mFields = *e);
     let ep = eid.to_raw() as i64;
     let mut ops = Vec::new();

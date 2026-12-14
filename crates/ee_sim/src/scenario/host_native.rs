@@ -14,7 +14,7 @@ use crate::scenario::entry::{
     ee_scenario_en_object_pick_unit_type, ee_scenario_en_round, EeScenarioHostContext, EE_SCENARIO_MN_ADD_PENDING,
     EE_SCENARIO_MN_END_CINEMATIC, EE_SCENARIO_MN_SET_TIMED_HAS_RUN, EE_SCENARIO_MN_START_CINEMATIC,
 };
-use crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
+use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::unit_change::*;
 use crate::scenario::world_route::{ee_scenario_bits_f32 as fb, ee_scenario_f32_bits as bits};
 use crate::units::ag_host as ag;
@@ -103,7 +103,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
             crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
                 .and_then(|mid| {
                     crate::scenario::store::with_manager(mid, |mgr| {
-                        mgr.lists.list(EE_SCENARIO_LIST_OBJECTS).get(i as u32 as usize).map_or(0, |id| id.to_raw())
+                        mgr.lists.list(ScenarioElementKind::Objects).get(i as u32 as usize).map_or(0, |id| id.to_raw())
                     })
                 })
                 .unwrap_or(0)
@@ -467,7 +467,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     ctx_run.as_deref_mut().expect("effect run").mGroup = crate::units::group_obj::new(
                         &mut go::GameGroups,
                         crate::world::group::GroupKind::Active,
-                        player_at(arg0),
+                        player_at(arg0.into()),
                         0,
                     );
                     ctx_run.as_deref_mut().expect("effect run").mGroup as i64
@@ -483,7 +483,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     ctx_run.as_deref_mut().expect("effect run").mGroup as i64
                 }
                 WorldOp::GroupPend(arg0) => {
-                    pend(player_at(arg0), ctx_run.as_deref_mut().expect("effect run").mGroup);
+                    pend(player_at(arg0.into()), ctx_run.as_deref_mut().expect("effect run").mGroup);
                     0
                 }
                 WorldOp::UnitGroupPend(arg0) => {
@@ -532,8 +532,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::GroupSpread(arg0, arg1) => {
                     ag::ee_units_ag_spread_around_tile(
                         ctx_run.as_deref_mut().expect("effect run").mGroup as u64,
-                        arg0 as i32,
-                        arg1 as i32,
+                        arg0,
+                        arg1,
                         0,
                     );
                     0
@@ -573,7 +573,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::GroupAction(arg0) => crate::units::group_obj::with_fields_mut(
                     ctx_run.as_deref_mut().expect("effect run").mGroup as usize as u64,
                     |f| {
-                        f.mAction = arg0 as i32;
+                        f.mAction = arg0;
                         f.mAction as i64
                     },
                 ),
@@ -827,8 +827,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                         WorldOp::GoalDropoff(arg0) => crate::units::goal_calls::gather(true, 0, complex_of(unit(arg0))),
                         WorldOp::GoalTile(arg0, arg1) => gc::ee_units_goal_new_location(
                             true,
-                            arg0 as i32 as f32,
-                            arg1 as i32 as f32,
+                            arg0 as f32,
+                            arg1 as f32,
                             0.0,
                             true,
                             false,
@@ -843,17 +843,9 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                             crate::units::goal_calls::patrol(true, patrol, c)
                         }
                         WorldOp::GoalPatrolNew => crate::units::goal_calls::empty_patrol(true),
-                        WorldOp::GoalMove(arg0, arg1, arg2) => gc::ee_units_goal_new_location(
-                            true,
-                            fb(arg0),
-                            fb(arg1),
-                            0.0,
-                            arg2 != 0,
-                            false,
-                            0.0,
-                            false,
-                            0,
-                        ),
+                        WorldOp::GoalMove(arg0, arg1, arg2) => {
+                            gc::ee_units_goal_new_location(true, arg0, arg1, 0.0, arg2, false, 0.0, false, 0)
+                        }
                         WorldOp::GoalExplore => crate::units::goal_calls::explore(true),
                         _ => crate::units::goal_calls::patrol(
                             true,
@@ -879,24 +871,16 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 | WorldOp::UgoalPoint(..) => {
                     let goal = match op {
                         WorldOp::UgoalHeal(arg0) => crate::units::goal_calls::heal(true, complex_of(unit(arg0))),
-                        WorldOp::UgoalLocation(arg0, arg1, arg2) => gc::ee_units_goal_new_location(
-                            true,
-                            fb(arg0),
-                            fb(arg1),
-                            0.0,
-                            arg2 != 0,
-                            false,
-                            0.0,
-                            false,
-                            0,
-                        ),
+                        WorldOp::UgoalLocation(arg0, arg1, arg2) => {
+                            gc::ee_units_goal_new_location(true, arg0, arg1, 0.0, arg2, false, 0.0, false, 0)
+                        }
                         WorldOp::UgoalUnload(arg0, arg1, arg2) => crate::units::goal_calls::unload(
                             true,
-                            complex_of(unit(arg0)),
-                            [fb(arg1) as i32, fb(arg2) as i32],
+                            complex_of(unit(arg0.into())),
+                            [arg1 as i32, arg2 as i32],
                         ),
                         WorldOp::UgoalPoint(arg0, arg1) => {
-                            gc::ee_units_goal_new_location(true, fb(arg0), fb(arg1), 0.0, true, false, 0.0, false, 0)
+                            gc::ee_units_goal_new_location(true, arg0, arg1, 0.0, true, false, 0.0, false, 0)
                         }
                         _ => unreachable!(),
                     };
@@ -986,15 +970,10 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     match op {
                         WorldOp::PatrolAddFirst(arg0) => {
                             let (x, y) = tile_xy_of(first);
-                            crate::units::patrol_group::game_add_point(
-                                group,
-                                x as i32 as f32,
-                                y as i32 as f32,
-                                arg0 as u32,
-                            );
+                            crate::units::patrol_group::game_add_point(group, x as i32 as f32, y as i32 as f32, arg0);
                         }
                         WorldOp::PatrolAdd(arg0, arg1, arg2) => {
-                            crate::units::patrol_group::game_add_point(group, fb(arg1), fb(arg2), arg0 as u32);
+                            crate::units::patrol_group::game_add_point(group, arg1, arg2, arg0);
                         }
                         _ => {
                             crate::units::player_lists::player_op(
@@ -1007,9 +986,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::QueueLocation(arg0, arg1, arg2, arg3, arg4) => {
-                    let goal =
-                        gc::ee_units_goal_new_location(true, fb(arg1), fb(arg2), 0.0, arg3 != 0, false, 0.0, false, 0);
-                    crate::units::goals::ee_units_unit_queue_goal(complex_of(unit(arg0)), goal, arg4 as u32 as u32);
+                    let goal = gc::ee_units_goal_new_location(true, arg1, arg2, 0.0, arg3, false, 0.0, false, 0);
+                    crate::units::goals::ee_units_unit_queue_goal(complex_of(unit(arg0.into())), goal, arg4);
                     0
                 }
                 WorldOp::ApplyObjectEvaluate(arg0) => {
@@ -1088,42 +1066,30 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // the object reads' (on handles)
                 WorldOp::GroupContains(arg0, arg1) => {
-                    let group = crate::units::player_lists::active_group(arg0 as u64);
-                    let complex = complex_of(arg1 as u64);
+                    let group = crate::units::player_lists::active_group(arg0);
+                    let complex = complex_of(arg1);
                     i64::from(go::ee_units_group_contains(group.cast(), p(complex)))
                 }
                 WorldOp::FootprintDistance(arg0, arg1, arg2) => {
                     let (mut x, mut y) = (0, 0);
-                    bits(crate::units::uu_adapt::ee_units_uu_footprint_distance(
-                        arg0 as u64,
-                        arg1 as i32,
-                        arg2 as i32,
-                        &mut x,
-                        &mut y,
-                    ))
+                    bits(crate::units::uu_adapt::ee_units_uu_footprint_distance(arg0, arg1, arg2, &mut x, &mut y))
                 }
                 WorldOp::Area(arg0) => crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
                     .and_then(|mid| {
                         crate::scenario::store::with_manager(mid, |mgr| {
                             mgr.lists
-                                .list(crate::scenario::lists::EE_SCENARIO_LIST_AREAS)
+                                .list(crate::scenario::lists::ScenarioElementKind::Areas)
                                 .get(arg0 as u32 as usize)
                                 .map_or(0, |e| e.to_raw() as i64)
                         })
                     })
                     .unwrap_or(0),
                 WorldOp::AreaContainsUnit(arg0, arg1) => {
-                    crate::scenario::entry::ee_scenario_en_area_contains_unit::<G>(p(arg0 as u64), p(arg1 as u64))
-                        as i64
+                    crate::scenario::entry::ee_scenario_en_area_contains_unit::<G>(p(arg0), p(arg1)) as i64
                 }
                 WorldOp::NearestTile(arg0, arg1) => {
                     let (mut tx, mut ty) = (0i32, 0i32);
-                    crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(
-                        arg0 as u64,
-                        arg1 as u64,
-                        &mut tx,
-                        &mut ty,
-                    );
+                    crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(arg0, arg1, &mut tx, &mut ty);
                     crate::scenario::object_reads::pack(tx, ty)
                 }
                 // ---- the load goal's units and the units its transport refused (the run's lists)
@@ -1471,12 +1437,11 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
         ee_scenario_en_area_contains_tile, ee_scenario_en_object_evaluate, ee_scenario_en_unit_attribute,
     };
     use crate::scenario::host::*;
-    use crate::scenario::lists::EE_SCENARIO_LIST_AREAS;
 
     // `gWorld.GetUnit((unsigned long)(uint32_t)id)`
     let by_id = |id: i32| unit(id as u32 as i64);
     // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
-    let entry = |list: u32, a: i32| {
+    let entry = |list: ScenarioElementKind, a: i32| {
         crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
             .and_then(|mid| {
                 crate::scenario::store::with_manager(mid, |mgr| {
@@ -1552,14 +1517,14 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
             bits(time)
         }
         ScenarioRead::ObjectPick(a) => {
-            ee_scenario_en_object_pick_unit_type::<G>(p(entry(EE_SCENARIO_LIST_OBJECTS, a))) as i64
+            ee_scenario_en_object_pick_unit_type::<G>(p(entry(ScenarioElementKind::Objects, a))) as i64
         }
         ScenarioRead::EvaluateObject(a, b) => {
-            ee_scenario_en_object_evaluate::<G>(p(entry(EE_SCENARIO_LIST_OBJECTS, a)), b != 0) as i64
+            ee_scenario_en_object_evaluate::<G>(p(entry(ScenarioElementKind::Objects, a)), b != 0) as i64
         }
         ScenarioRead::UnitAttribute(a, b, c) => ee_scenario_en_unit_attribute(b as u32, c != 0, p(by_id(a))) as i64,
         ScenarioRead::AreaContainsTile(a, b, c) => {
-            ee_scenario_en_area_contains_tile::<G>(p(entry(EE_SCENARIO_LIST_AREAS, a)), b as i32, c as i32) as i64
+            ee_scenario_en_area_contains_tile::<G>(p(entry(ScenarioElementKind::Areas, a)), b as i32, c as i32) as i64
         }
         ScenarioRead::BlockTakes(a, b, c, d) => {
             crate::units::uu_ffi::ee_units_uu_block_takes(0, a, b, c, d, d, 0) as i64

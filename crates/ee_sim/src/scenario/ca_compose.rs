@@ -142,7 +142,7 @@ pub fn compose(
         let mut unit_type = 0;
         with_class_fields(class, &mut |c| unit_type = c.mUnitType);
         let id = w(WorldOp::PlayerId(player)) as i32;
-        let effect = w(WorldOp::EffectNew);
+        let effect = w(WorldOp::EffectNew) as u64;
         let eid = crate::ids::ScenarioElementId::from_raw(w(WorldOp::AttributeEffectFields(effect)) as u64)
             .expect("live effect id");
         crate::scenario::store::with_effect_mut(eid, |ef| {
