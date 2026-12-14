@@ -69,9 +69,6 @@ pub struct GameHooks {
     /// `EESendGroupCommand(group, target, player id, command, queue)` (ee_game gamecpp message.rs
     /// `ee_gamecpp_msg_group_command`; units round 20: were EEGroup.cpp's)
     pub msg_group_command: fn(u64, u64, u32, i32, i32),
-    /// The scenario manager's world statements on ee_game's exports (ee_game gamecpp scenario_world.rs; scenario/RTS
-    /// round 5): the operation's answer, None for the C++ host's
-    pub scenario_world: fn(*mut std::ffi::c_void, crate::scenario::world_route::WorldOp, &[i64]) -> Option<i64>,
     /// Shared read access to the game's single owned [`crate::World`] (for transitional callers without `&World`).
     pub world_read: WorldReadHook,
     /// Exclusive mutable access to the game's single owned [`crate::World`] (for transitional callers without `&mut World`).
@@ -448,12 +445,6 @@ pub fn msg_group_command(group: u64, target: u64, player_id: u32, command: i32, 
     if let Some(h) = hooks() {
         (h.msg_group_command)(group, target, player_id, command, queue);
     }
-}
-
-/// The scenario world statement `op` (arguments `a`, context `ctx`: a host context, an effect run for the run's
-/// statements) on ee_game's exports (unregistered: None, the C++ host's).
-pub fn scenario_world(ctx: *mut std::ffi::c_void, op: crate::scenario::world_route::WorldOp, a: &[i64]) -> Option<i64> {
-    hooks().and_then(|h| (h.scenario_world)(ctx, op, a))
 }
 
 /// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`

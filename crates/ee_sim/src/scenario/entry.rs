@@ -222,7 +222,9 @@ pub mod game {
     use crate::world::unit_arrays::VecMember;
 
     /// Engine-owned state and presentation for one scenario execution.
-    pub trait ScenarioGame: crate::scenario::effect_bindings::EffectBindings {
+    pub trait ScenarioGame:
+        crate::scenario::effect_bindings::EffectBindings + crate::scenario::effect_bindings::ScenarioServices
+    {
         fn seed() -> u32;
         fn last_checksum() -> u32;
         fn checksum(flags: u32) -> u32;

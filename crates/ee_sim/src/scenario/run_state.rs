@@ -11,7 +11,6 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
-use crate::tech::calamity_record::EeCxxCalamityClass;
 use crate::units::group_obj::EeUnitsGroup;
 
 use crate::scenario::world_route::{ee_scenario_bits_f32 as float, ee_scenario_f32_bits as bits};
@@ -40,7 +39,7 @@ pub struct EeScenarioRunState {
     pub mFound: [*mut c_void; 2],
     pub mHeld: *mut c_void,
     /// The calamity's class.
-    pub mCalamity: *mut EeCxxCalamityClass,
+    pub mCalamity: u64,
     /// the load goal (a cast of a unit's goal, or a new one), the group's and a unit's new goal, the town patrol's
     /// town (an `EEAIArea*`), group and target (an `EEComplexUnit*`) (sim round 1: were EESMEffectRun's own members;
     /// their statements are host_native.rs's)
@@ -66,6 +65,7 @@ pub struct EeScenarioRunLists {
     pub node_ids: Vec<i32>,
     pub calamities: Vec<i32>,
     pub tiles: Vec<[i32; 2]>,
+    pub camera_key: Option<crate::scenario::store::ScenarioCameraKey>,
 }
 
 impl EeScenarioRunState {
@@ -96,7 +96,7 @@ impl Default for EeScenarioRunState {
             mGroup: std::ptr::null_mut(),
             mFound: [std::ptr::null_mut(); 2],
             mHeld: std::ptr::null_mut(),
-            mCalamity: std::ptr::null_mut(),
+            mCalamity: 0,
             mGoal: 0,
             mGroupGoal: 0,
             mUnitGoal: 0,
@@ -265,4 +265,20 @@ mod tests {
         assert_eq!(run(&mut s, WorldOp::Detach, &[]), None);
         assert!(is_op(WorldOp::TY) && !is_op(WorldOp::Detach));
     }
+}
+
+#[test]
+fn nested_effects_stage_independent_camera_keys() {
+    let mut outer = EeScenarioRunState::default();
+    let key = outer.lists().camera_key.insert(Default::default());
+    key.rate = 0.125;
+    key.offset_turn.set_orientation(ee_base::math::transform::RotationOrder::Ypr, 0.5, 0., 0.);
+    let expected = *key;
+    assert_eq!(expected.view_turn, GeTransformation::IDENTITY);
+    assert_ne!(expected.offset_turn, expected.view_turn);
+    let mut inner = EeScenarioRunState::default();
+    assert!(inner.lists().camera_key.is_none());
+    inner.lists().camera_key.insert(Default::default()).changed = true;
+    assert!(inner.lists().camera_key.take().unwrap().changed);
+    assert_eq!(outer.lists().camera_key.take(), Some(expected));
 }

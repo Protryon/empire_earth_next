@@ -90,6 +90,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
         crate::scenario::host::ScenarioHostTarget::Run(r) => (&mut r.ctx, Some(&mut r.state)),
     };
 
+    use crate::tech::calamity_class::ClassKey;
+    use crate::tech::calamity_record::{class_snapshot, CastOrder, CastTarget};
     use crate::units::cu_body::game::set_built_with_input;
 
     use crate::units::uu_body::UnitAction;
@@ -614,9 +616,9 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                         as i64
                 }
                 // the calamity's class
-                WorldOp::CalHas => !ctx_run.as_deref_mut().expect("effect run").mCalamity.is_null() as i64,
+                WorldOp::CalHas => i64::from(ctx_run.as_deref_mut().expect("effect run").mCalamity != 0),
                 WorldOp::CalKind | WorldOp::TextCalTargetKind => {
-                    let class = ctx_run.as_deref_mut().expect("effect run").mCalamity as u64;
+                    let class = ctx_run.as_deref_mut().expect("effect run").mCalamity;
                     let kind = crate::tech::calamity_record::class_snapshot(
                         crate::tech::calamity_class::ClassKey::Handle(class),
                     )
@@ -1202,7 +1204,230 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                         .unwrap_or(0);
                     class_of(unit(id as i64)) as i64
                 }
-                _ => return crate::world::game_hooks::scenario_world(core::ptr::from_mut(ctx_host).cast(), op, a),
+                WorldOp::TerrainPitch | WorldOp::TerrainRoll => {
+                    use crate::terrain::ground::{terrain_tilt, SlopeAxis};
+                    let s = ctx_run.as_deref_mut()?;
+                    let (field, axis) = if op == WorldOp::TerrainPitch {
+                        (&mut s.mPitch, SlopeAxis::Pitch)
+                    } else {
+                        (&mut s.mRoll, SlopeAxis::Roll)
+                    };
+                    *field = terrain_tilt(crate::units::rec::MapSource::Active(0), &s.mGround, axis);
+                    bits(*field)
+                }
+                WorldOp::RemovePlayer => {
+                    G::remove_player(a[0] != 0, a[1] as u32);
+                    0
+                }
+                WorldOp::CalIsValidTarget => {
+                    let class = ctx_run.as_deref_mut()?.mCalamity;
+                    i64::from(crate::tech::calamity_cast_world::target(class, complex_of(unit(a[0])), unit(a[1])))
+                }
+                WorldOp::CalIsValidLocation => {
+                    let class = ctx_run.as_deref_mut()?.mCalamity;
+                    i64::from(crate::tech::calamity_cast_world::location(
+                        class,
+                        complex_of(unit(a[0])),
+                        a[1] as u32,
+                        a[2] as u32,
+                    ))
+                }
+                WorldOp::CalTryUnit => {
+                    let handle = a[1] as u64;
+                    let Some((tile, id)) = crate::scenario::world_views::read_unit(handle, |unit| {
+                        ([unit.rts.mTileX as u32, unit.rts.mTileY as u32], unit.rts.mUnitID)
+                    }) else {
+                        return Some(0);
+                    };
+                    let s = ctx_run.as_deref_mut()?;
+                    let p = s.mPoint;
+                    if crate::tech::calamity_cast_world::check([s.mCalamity, 0, handle], &[p.x, p.y, p.z], tile, true)
+                        != 0
+                    {
+                        return Some(0);
+                    }
+                    CastOrder { class: a[0] as u32, caster: u32::MAX, player: 0, target: CastTarget::Unit(id) }
+                        .execute();
+                    1
+                }
+                WorldOp::CalCanCast => {
+                    let s = ctx_run.as_deref_mut()?;
+                    let point = s.mPoint;
+                    let target = if a[2] < 0 { 0 } else { unit(a[2]) };
+                    let refused = crate::tech::calamity_cast_world::check(
+                        [s.mCalamity, 0, target],
+                        &[point.x, point.y, point.z],
+                        [a[0] as u32, a[1] as u32],
+                        true,
+                    );
+                    i64::from(refused == 0)
+                }
+                WorldOp::CalGlobal | WorldOp::CalLocation | WorldOp::CalUnit => {
+                    let (caster, target) = match op {
+                        WorldOp::CalGlobal => (0, CastTarget::Global),
+                        WorldOp::CalLocation => (u32::MAX, CastTarget::Location(a[1] as i32, a[2] as i32)),
+                        _ => (u32::MAX, CastTarget::Unit(a[1] as u32)),
+                    };
+                    CastOrder { class: a[0] as u32, caster, player: 0, target }.execute();
+                    0
+                }
+                WorldOp::TextCalClass => {
+                    let class = class_snapshot(ClassKey::Index(a[0] as u32)).map_or(0, |c| c.handle);
+                    ctx_run.as_deref_mut()?.mCalamity = class;
+                    i64::from(class != 0)
+                }
+                WorldOp::TextCalType => class_snapshot(ClassKey::Index(a[0] as u32))
+                    .map_or(-1, |c| crate::tech::calamity_class::ee_calamity_class_target_kind(c.kind) as i32 as i64),
+                WorldOp::CameraStart => {
+                    G::start_camera_path();
+                    0
+                }
+                WorldOp::KeyNew => {
+                    ctx_run.as_deref_mut()?.lists().camera_key = Some(Default::default());
+                    1
+                }
+                WorldOp::KeyOffset
+                | WorldOp::KeyFocus
+                | WorldOp::KeyTurn
+                | WorldOp::KeyWait
+                | WorldOp::KeyChanged
+                | WorldOp::KeyRate
+                | WorldOp::KeyAdd => {
+                    let key = ctx_run.as_deref_mut()?.lists().camera_key.as_mut()?;
+                    match op {
+                        WorldOp::KeyOffset => key.offset = G::camera_offset(),
+                        WorldOp::KeyFocus => key.focus = G::unit_focus(a[1] as usize),
+                        WorldOp::KeyTurn => key.offset_turn = G::unit_turn(a[1] as usize),
+                        WorldOp::KeyWait => key.wait = fb(a[1]),
+                        WorldOp::KeyChanged => {
+                            key.changed = a[1] != 0;
+                            return Some(i64::from(key.changed));
+                        }
+                        WorldOp::KeyRate => key.rate = fb(a[1]),
+                        _ => G::append_camera_key(*key),
+                    }
+                    0
+                }
+                WorldOp::KeyFree => {
+                    ctx_run.as_deref_mut()?.lists().camera_key = None;
+                    0
+                }
+                WorldOp::Flush => {
+                    crate::units::placement::flush();
+                    0
+                }
+                WorldOp::CreationPlaceOnGround => {
+                    crate::units::cu_more::game::place_unit_on_ground(a[0] as u64);
+                    0
+                }
+                WorldOp::MinimapRedraw => {
+                    G::redraw_minimap();
+                    0
+                }
+                WorldOp::CivBlink => {
+                    G::blink_civilization();
+                    0
+                }
+                WorldOp::EnvSet => {
+                    G::enable_environment(a[0] != 0);
+                    0
+                }
+                WorldOp::UpdateActive => {
+                    G::update_active_units();
+                    0
+                }
+                WorldOp::SetStance => {
+                    crate::units::player_diplomacy::set_world_stance(
+                        [a[0] as u32, a[1] as u32],
+                        [player_at(a[0]), player_at(a[1])],
+                        a[2] as u32,
+                        w.is_some_and(|view| view.map().is_some()),
+                    );
+                    0
+                }
+                WorldOp::SetTimeOfDay => {
+                    G::set_time_of_day(fb(a[0]));
+                    0
+                }
+                WorldOp::SetGameSpeed => {
+                    G::set_game_speed(fb(a[0]));
+                    0
+                }
+                WorldOp::CameraMove => {
+                    let s = ctx_run.as_deref_mut()?;
+                    let units = [a[0], a[1]].map(|id| if id < 0 { 0 } else { unit(id) as usize });
+                    G::move_camera(
+                        units,
+                        [s.mEnd, s.mStart],
+                        [a[2] & 1 != 0, a[2] & 2 != 0],
+                        a[3] as i32 as f32,
+                        fb(a[4]),
+                    );
+                    0
+                }
+                WorldOp::TOrient => {
+                    ctx_run.as_deref_mut()?.mCreateTransform.set_orientation(
+                        ee_base::math::transform::RotationOrder::Ypr,
+                        fb(a[0]),
+                        0.,
+                        0.,
+                    );
+                    0
+                }
+                WorldOp::FaceOrient => {
+                    ctx_run?.mFace.set_orientation(
+                        ee_base::math::transform::RotationOrder::Ypr,
+                        fb(a[0]),
+                        fb(a[1]),
+                        fb(a[2]),
+                    );
+                    0
+                }
+                WorldOp::MainForm => i64::from(G::has_main_form()),
+                WorldOp::RefreshGroup => {
+                    G::refresh_group();
+                    1
+                }
+                WorldOp::CivAdd => {
+                    G::add_civilization_points(a[0] as u32, a[1] as i32);
+                    0
+                }
+                WorldOp::Trumpets | WorldOp::TrumpetsPlay => {
+                    let sound = G::scenario_sound(crate::game_ids::EESoundID::kSoundTrumpets as u32);
+                    if op == WorldOp::Trumpets {
+                        i64::from(sound != 0)
+                    } else {
+                        G::play_scenario_sound(sound);
+                        0
+                    }
+                }
+                WorldOp::FadeIn | WorldOp::FadeOut => {
+                    G::fade_screen(op == WorldOp::FadeIn);
+                    0
+                }
+                WorldOp::SoundRegister => {
+                    G::register_sound(a[0] as u32, a[1] as u32);
+                    0
+                }
+                WorldOp::SciForm => G::scenario_form() as i64,
+                WorldOp::SectionClear => {
+                    if let Some(mid) = crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64) {
+                        crate::scenario::store::with_manager_mut(mid, |mgr| {
+                            mgr.media_strings.section(a[0] as usize).assign_str("")
+                        });
+                    }
+                    0
+                }
+                WorldOp::SoundObject => G::scenario_sound(a[0] as u32) as i64,
+                WorldOp::SoundPlay => {
+                    G::play_scenario_sound(a[0] as usize);
+                    0
+                }
+                WorldOp::FormBlink => {
+                    G::blink_scenario();
+                    0
+                }
+                _ => return None,
             })
         }
     })
