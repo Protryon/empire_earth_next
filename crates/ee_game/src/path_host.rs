@@ -3,7 +3,6 @@
 #[cfg(not(test))]
 pub(crate) fn services() -> ee_sim::astar::pm::PathServices {
     ee_sim::astar::pm::PathServices {
-        lookup_unit: |id| crate::rts::world::g_world_unit(id) as u64,
         closest_tile: |map, point| crate::gamecpp::rast::terrain_of(map as usize).closest_tile_to_point(point),
     }
 }

@@ -1899,10 +1899,9 @@ fn new_request(host: &mut dyn PathHost, r: &RequestRecord) -> u64 {
 
 // ---- the game's manager
 
-/// Only the game's unit registry and alternate terrain maps need game callbacks.
+/// Only alternate terrain maps need a game callback.
 #[derive(Clone, Copy, Debug)]
 pub struct PathServices {
-    pub lookup_unit: fn(u32) -> u64,
     pub closest_tile: fn(u64, ee_base::math::types::Ge3DPoint) -> (i32, i32),
 }
 
@@ -1937,8 +1936,8 @@ impl PathHost for PathServices {
     }
 
     fn world_unit(&self, id: u32) -> u64 {
-        let handle = (self.lookup_unit)(id);
         read_world(|w| {
+            let handle = crate::units::uu_cases::world_unit_in(w, id);
             crate::world::UnitView::from_world_handle(w, handle).filter(|u| u.is_complex()).map_or(0, |u| u.handle())
         })
     }
