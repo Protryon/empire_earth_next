@@ -24,13 +24,13 @@ impl Lookups for Look<'_> {
     fn effect(&self, _: *mut c_void) -> Option<EeScenarioEffectFields> {
         Some(self.effect)
     }
-    fn area_center(&self, index: i64) -> i64 {
-        index + 1
+    fn area_center(&self, index: u32) -> i64 {
+        i64::from(index) + 1
     }
-    fn area(&self, _: i64) -> Option<crate::ids::ScenarioElementId> {
+    fn area(&self, _: u32) -> Option<crate::ids::ScenarioElementId> {
         None
     }
-    fn object(&self, _: i64) -> Option<crate::ids::ScenarioElementId> {
+    fn object(&self, _: u32) -> Option<crate::ids::ScenarioElementId> {
         None
     }
     fn trigger(&self, _: i64) -> Option<crate::ids::ScenarioElementId> {
@@ -148,7 +148,7 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
     assert_eq!(k(WorldOp::CurrentPlayer), Some(1));
     assert_eq!(k(WorldOp::MapSize), Some(2));
     assert_eq!(k(WorldOp::UnitId(f.soldier_addr as u64)), Some(SOLDIER));
-    assert_eq!(k(WorldOp::AreaCenter(4 as i64)), Some(5));
+    assert_eq!(k(WorldOp::AreaCenter(4)), Some(5));
 }
 
 #[test]

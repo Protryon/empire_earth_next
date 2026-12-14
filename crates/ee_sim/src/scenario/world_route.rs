@@ -36,23 +36,21 @@ pub enum WorldOp {
     /// `gInCinematic` (the free camera's cinematic flag).
     InCinematic,
     /// `GetPlayer(a)->mObserverMode`.
-    PlayerObserver(i64),
+    PlayerObserver(i32),
     /// `GetPlayer(a)->IsHuman()`.
-    PlayerIsHuman(i64),
-    /// `dynamic_cast<EEComputerPlayer*>(GetPlayer(a)) != NULL`.
-    PlayerIsComputer(i64),
+    PlayerIsHuman(i32),
     /// `GetArea(a)`: -1 for none, else bit 0 `IsUnset()`, bit 1 `IsOffMap()`.
-    AreaState(i64),
+    AreaState(u32),
     /// `GetArea(a)->GetCenterTile()`, packed (x low, y high).
-    AreaCenter(i64),
+    AreaCenter(u32),
     /// `GetScenarioObject(a) != NULL ? Evaluate(false) : -1`.
-    ObjectEvaluate(i64),
+    ObjectEvaluate(u32),
     /// `!mIsShowingDialog && GetNumMessages() == 0` (the manager's).
     DialogIdle,
     /// Unit class `a`'s tests for the favourite units (`EE_SCENARIO_CLASS_*` bits; 0 for no class).
-    Class(i64),
+    Class(i32),
     /// `GetScenarioObject(a)->PickUnitType()`.
-    ObjectPick(i64),
+    ObjectPick(u32),
     /// The map tile (a, b): -1 for none, else its height's bits.
     TileHeight(i32, i32),
     /// `CreateUnits()` (create.rs over its own host).
@@ -410,11 +408,11 @@ pub enum WorldOp {
     /// `inRun->mPlace = GE2DPoint(f(a), f(b))`.
     PlaceSet(f32, f32),
     /// An area's `GetArea(a) != NULL`, `IsUnset()`, `IsOffMap()`; an object's `!= NULL`, `Evaluate(false)`.
-    AreaExists(i64),
-    AreaUnset(i64),
-    AreaOffMap(i64),
-    ObjectExists(i64),
-    ApplyObjectEvaluate(i64),
+    AreaExists(u32),
+    AreaUnset(u32),
+    AreaOffMap(u32),
+    ObjectExists(u32),
+    ApplyObjectEvaluate(u32),
     /// The map tile (a, b): `!= NULL`, `mHeight`'s bits.
     TileExists(i32, i32),
     ApplyTileHeight(i32, i32),
@@ -621,15 +619,15 @@ pub enum WorldOp {
     /// NULL`, its air and sea domains, `GetIsProjectile()`, `IsLandBuilding()`, `GetAttack() > 0`, `GetMaxVelocity() >
     /// 0`, `FliesOver()`, `GetCategory()`.
     ClassCount,
-    ClassExists(i64),
-    ClassAir(i64),
-    ClassSea(i64),
-    ClassProjectile(i64),
-    ClassLandBuilding(i64),
-    ClassAttacks(i64),
-    ClassMoves(i64),
-    ClassFliesOver(i64),
-    ClassCategory(i64),
+    ClassExists(i32),
+    ClassAir(i32),
+    ClassSea(i32),
+    ClassProjectile(i32),
+    ClassLandBuilding(i32),
+    ClassAttacks(i32),
+    ClassMoves(i32),
+    ClassFliesOver(i32),
+    ClassCategory(i32),
     TY,
     EffectTaskArea,
     /// Create Units' unit (`EESMCreateUnit`; the context a plain `EESMHostContext`, `L` its `*mLocation`; a class `c` and
@@ -850,7 +848,6 @@ pub(crate) fn route(op: WorldOp) -> EeScenarioWorldRoute {
         | InCinematic
         | PlayerObserver(..)
         | PlayerIsHuman(..)
-        | PlayerIsComputer(..)
         | AreaState(..)
         | AreaCenter(..)
         | ObjectEvaluate(..)
@@ -1543,7 +1540,6 @@ mod trace {
         InCinematic = 2,
         PlayerObserver(v0) = 3,
         PlayerIsHuman(v0) = 4,
-        PlayerIsComputer(v0) = 5,
         AreaState(v0) = 6,
         AreaCenter(v0) = 7,
         ObjectEvaluate(v0) = 8,
