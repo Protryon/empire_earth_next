@@ -139,6 +139,7 @@ pub mod patrol_group;
 pub mod physics;
 pub mod physics_save;
 pub mod pick_sweep;
+pub mod placement;
 pub mod player;
 pub mod player_areas;
 pub mod player_body;
@@ -153,6 +154,7 @@ pub mod player_lists;
 pub mod player_native;
 pub mod player_objects;
 pub mod player_rest;
+pub mod player_roster;
 pub mod player_save;
 #[cfg(not(test))]
 pub mod player_save_members;

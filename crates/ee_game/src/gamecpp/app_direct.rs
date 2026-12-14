@@ -34,30 +34,6 @@ fn ee_units_ub_body(_: i32, _: u64, _: u64, _: i64, _: i64, _: i64) -> i64 {
     unreachable!("ee_units_ub_body: no game in the tests")
 }
 
-/// `&w->mUnits`: the world's unit chain's head (an RTSDummyUnit: its one member is `mFirst`).
-pub(crate) fn world_units_head(w: P) -> P {
-    w + core::mem::offset_of!(super::global_objects::WorldM, mUnits)
-}
-
-/// `w->mUnits.mFirst`.
-pub(crate) fn world_first_unit(w: P) -> P {
-    *rec::at_head_mut::<P>(world_units_head(w), 0)
-}
-
-/// `w->mUnits.mFirst = unit`.
-pub(crate) fn world_set_first_unit(w: P, unit: P) {
-    *rec::at_head_mut::<P>(world_units_head(w), 0) = unit;
-}
-
-/// `RTSDummyHead(link)`: the link when it is the world's chain head (`&gWorld.mUnits`), else 0.
-pub(crate) fn dummy_head(link: P) -> P {
-    if link != 0 && link == world_units_head(rec::g_world()) {
-        link
-    } else {
-        0
-    }
-}
-
 /// `unit->Dereference()`: the count down, or the unit's LastDereference at the last reference.
 pub(crate) fn unit_dereference(unit: P) {
     super::unit_dereference(unit);

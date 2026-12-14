@@ -224,7 +224,7 @@ impl Default for World {
             ai_units_states: Arena::new(),
             shared: std::sync::Arc::new(super::game_hooks::SharedWorld {
                 log: ai_session.game_log.clone(),
-                areas: Default::default(),
+                ..Default::default()
             }),
             recording: Default::default(),
             ai_session,

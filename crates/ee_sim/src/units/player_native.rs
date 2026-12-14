@@ -953,7 +953,7 @@ pub fn player(
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_RTS_ADD_UNIT => {
-                    (crate::host::game().ee_rts_player_add_unit)(pv, uv, a1 != 0);
+                    crate::units::player_roster::add_unit(p, u0, a1 != 0);
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_ACTIVATE => {

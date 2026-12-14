@@ -234,11 +234,7 @@ mod answers {
             O::UnitNext => gc::records::unit_tile_next(p) as i64,
             // EE_CHECK_UNIT_LIST(&gWorld.mUnits, "EEPhysics::FlushWorld (start)")
             O::CheckUnitList => {
-                crate::rts::units::ffi::ee_rts_unit_check_list(
-                    (gc::records::g_world() + core::mem::offset_of!(gc::global_objects::WorldM, mUnits))
-                        as *const c_void,
-                    c"EEPhysics::FlushWorld (start)",
-                );
+                ee_sim::units::placement::check_unit_list(c"EEPhysics::FlushWorld (start)");
                 0
             }
             O::PlayerSavedGroupLast => i64::from(gc::world_stats::player_last(p, a[0] as u32 as usize)),
