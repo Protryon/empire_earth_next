@@ -403,7 +403,6 @@ pub enum ComplexService<'a> {
     Delete { unit: u64 },
     UpdateJit,
     Replant { unit_id: u32 },
-    Collect { unit: u64, radius: f32, point: [f32; 2], player: u32 },
     Template { effect: crate::ids::AreaEffectHandle, result: &'a mut (i32, usize) },
 }
 

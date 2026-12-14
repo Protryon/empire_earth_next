@@ -16,11 +16,6 @@ pub fn ee_screens_ael_add(unit: usize, effect: AreaEffectHandle) {
     ae_direct::ael_add(EffectList(unit, UnitEffectList::Generated), effect)
 }
 
-/// `AppliedTo(unit)` (the shim list's `aem_applied_to`).
-pub fn ee_screens_ae_applied_to(effect: usize, unit: usize) {
-    obj::applied(&mut Ffi, effect, unit)
-}
-
 /// `Covers(player, unit, point)` (`aem_covers`).
 pub fn ee_screens_ae_covers(effect: usize, player: u64, unit: usize, x: f32, y: f32) -> bool {
     obj::covers(&mut Ffi, effect, player, unit, x, y)
@@ -43,11 +38,6 @@ pub fn ee_screens_ae_recount(effect: usize, _value: f32) {
 /// `Tick(unit, elapsed)` (`ael_tick`).
 pub fn ee_screens_ae_tick(effect: usize, unit: usize, elapsed: f32) {
     obj::tick(&mut Ffi, effect, unit, elapsed)
-}
-
-/// `ShowOn(unit)` (`ael_show_on`).
-pub fn ee_screens_ae_show_on(effect: usize, unit: usize) {
-    obj::show_on(&mut Ffi, effect, unit)
 }
 
 pub fn ee_screens_aem_tick(elapsed: f32) {

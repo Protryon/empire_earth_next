@@ -236,12 +236,9 @@ fn covers_by_kind_in_the_originals_order() {
 fn the_world_steps_by_kind() {
     use EeAreaEffectOp::*;
     let t = template(1);
-    let mut h = Host::default();
-    applied_to(&mut h, &effect(8));
-    assert!(restores_cloak(&effect(8)));
-    applied_to(&mut h, &effect(1));
-    assert!(!restores_cloak(&effect(5)));
-    assert_eq!(h.ops(), [TargetCloak]);
+    assert!(affects_cloak(&effect(8)));
+    assert!(!affects_cloak(&effect(1)));
+    assert!(!affects_cloak(&effect(5)));
     assert!(camouflage_active(true, 0x8000_0000, false));
     assert!(!camouflage_active(true, 0x8000_0001, false));
     assert!(!camouflage_active(false, 0, false));

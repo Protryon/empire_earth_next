@@ -774,13 +774,15 @@ pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, c
     }
 }
 
-/// `ApplyAreaEffects()`: a built unit's area effects applied to the units within its largest effect's radius.
-pub fn apply_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+mod area_collect;
+
+fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::Collection> {
+    use ee_base::math::types::Ge2DPoint;
     let s = &mut S { h, unit };
     let mut radius = 0.0f32;
     let player = s.q(EE_UNITS_CU_PLAYER_ID);
     if s.q(EE_UNITS_CU_AREA_EFFECTS_SIZE) <= 0 || !s.yes(EE_UNITS_CU_IS_BUILT) {
-        return;
+        return None;
     }
     let mut k = 0;
     while k < s.q(EE_UNITS_CU_AREA_EFFECT_COUNT) {
@@ -790,8 +792,15 @@ pub fn apply_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         }
         k += 1;
     }
-    if let Some(point) = s.h.effect_origin(unit) {
-        s.h.service(crate::units::cu_body::ComplexService::Collect { unit, radius, point, player: player as u32 });
+    let [x, y] = s.h.effect_origin(unit)?;
+    Some(area_collect::Collection { source: unit, radius, point: Ge2DPoint { x, y }, player: player as i32 })
+}
+
+/// `ApplyAreaEffects()`: a built unit's area effects applied to the units within its largest effect's radius.
+#[cfg(not(test))]
+pub fn apply_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    if let Some(area) = collection(h, unit) {
+        area.run();
     }
 }
 
@@ -1085,6 +1094,7 @@ pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, 
             set_squadron_goals(h, unit, ua, b != 0);
             0
         }
+        #[cfg(not(test))]
         EE_UNITS_CU_DO_APPLY_AREA_EFFECTS => {
             apply_area_effects(h, unit);
             0

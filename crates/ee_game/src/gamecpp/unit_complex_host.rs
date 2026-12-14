@@ -10,12 +10,6 @@ use ee_base::fs::CppFile;
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::wstr;
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    pub(crate) use crate::screens::civ_whole_ffi::ee_screens_aem_collect;
-}
-
 pub(crate) fn insurance_notice(player: u64, text: &[u8]) {
     wstr::add_chat_line(crate::gamecpp::pcolor(player as usize), b"", text, 5000, 2);
 }
@@ -65,10 +59,6 @@ pub(crate) fn service(request: ComplexService<'_>) {
                 &[super::mrecord::EeGamecppMrValue::integer(i64::from(unit_id))],
             );
             super::net::global().local_input(msg, 0xff);
-        }
-        ComplexService::Collect { unit, radius, point: [x, y], player } => {
-            #[cfg(not(test))]
-            sys::ee_screens_aem_collect(radius, x, y, player, unit as usize);
         }
         ComplexService::Template { effect, result } => {
             *result = crate::screens::area_effect_obj::affecting_template(effect.raw());

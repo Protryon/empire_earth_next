@@ -48,24 +48,8 @@ pub(crate) fn with_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) 
 
 pub(super) use crate::units::rec::with_world_unit;
 
-/// Resolves `unit` once by handle and runs `f` with `(&World, &Unit, Option<&UnitClass>)`.
-pub(crate) fn with_unit_and_class<R>(
-    unit: u64,
-    f: impl FnOnce(&crate::world::World, &crate::world::Unit, Option<&crate::world::UnitClass>) -> R,
-) -> Option<R> {
-    with_world_unit(unit, |w, u| f(w, u, u.unit.mUnitClass.and_then(|cid| w.class(cid))))
-}
-
-/// Runs `f` on `unit`'s complex unit (`mComplexUnit`).
-pub(crate) fn with_complex_unit<R>(unit: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
-    crate::units::rec::with_units(|units| {
-        let u = units.get_by_handle(unit)?;
-        let cid = u.unit.mComplexUnit?;
-        units.get(cid).map(f)
-    })
-}
-
 pub(crate) use crate::units::rec::with_class_ref as with_class;
+pub(crate) use crate::units::rec::{with_complex_unit, with_unit_and_class};
 
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class`, if present.
 pub(crate) fn class_fields_opt(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassFields> {
@@ -774,7 +758,7 @@ pub(in crate::units) fn cu(
         }
         EE_UNITS_CU_AFFECTING_REMOVED_FROM => {
             let e = crate::world::game_hooks::area_records().fields(affecting_item(b as usize).raw());
-            if crate::tech::area_effect::restores_cloak(&e) {
+            if crate::tech::area_effect::affects_cloak(&e) {
                 restore_cloak(unit);
             }
             0

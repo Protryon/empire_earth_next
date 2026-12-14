@@ -290,11 +290,6 @@ pub(crate) fn ae_template(effect: usize) -> usize {
     area_records().effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
 }
 
-/// `effect->mTemplate->mRadius`.
-pub(crate) fn aem_effect_radius(effect: usize) -> f32 {
-    area_records().templates.read(ae_template(effect), |template| template.fields.mRadius)
-}
-
 /// `effect->mTemplate->mKind`.
 pub(crate) fn aem_effect_kind(effect: usize) -> i64 {
     area_records().templates.read(ae_template(effect), |template| template.fields.mKind as i64)

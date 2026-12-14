@@ -4,7 +4,7 @@
 //!
 //! The eight C++ subclasses (healing, morale, calamity and conversion immunity, morale from buildings, morale from
 //! military heroes, economy from units, cloaking) differed only in their slots' bodies; every slot is here, by kind:
-//! [`strength`], [`level`], [`modify`], [`is_immunity`], [`covers`], [`applied_to`], `restores_cloak`,
+//! [`strength`], [`level`], [`modify`], [`is_immunity`], [`covers`], `affects_cloak`,
 //! [`mark_dirty`], `recount`, [`tick`]; the template's player and area tests ([`affects_player`],
 //! [`affects_player_reversed`], [`is_within`]), its constructor and `Init` ([`template_reset`], [`template_init`]).
 //! The area records own the live effects and evaluate map searches and building counts.
@@ -316,8 +316,6 @@ pub enum EeAreaEffectOp {
     InCinematic = 10,
     /// The target's `SetHitPoints(a)`.
     TargetSetHitPoints = 11,
-    /// The target's `SetCloakableChain(true)` (the cloaking's `AppliedTo`).
-    TargetCloak = 12,
     /// ok when the effect has an owner unit: x its area-effect scale.
     OwnerScale = 14,
     /// The owner's hit points: value.
@@ -692,15 +690,9 @@ pub fn covers<H: AreaEffectHost>(
     }
 }
 
-/// `AppliedTo` (slot +0x04): the cloaking makes the target cloakable.
-pub fn applied_to<H: AreaEffectHost>(h: &mut H, e: &EeAreaEffectFields) {
-    if e.mKind == EE_AREA_EFFECT_CLOAKING {
-        ask(h, EeAreaEffectOp::TargetCloak);
-    }
-}
-
-/// `RemovedFrom` (slot +0x38): the cloaking gives the target back its own cloakability.
-pub(crate) fn restores_cloak(e: &EeAreaEffectFields) -> bool {
+/// Cloaking grants cloakability on application and restores the unit's own
+/// setting on removal.
+pub(crate) fn affects_cloak(e: &EeAreaEffectFields) -> bool {
     e.mKind == EE_AREA_EFFECT_CLOAKING
 }
 
