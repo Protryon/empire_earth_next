@@ -899,6 +899,17 @@ fn read_from(
     unit: &mut dyn FnMut(i64) -> u64,
     object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
 ) -> Option<i64> {
+    if op == EE_SCENARIO_READ_UNIT_SET_HAS {
+        return Some(read_world(|world| {
+            use crate::app::unit_sets::{contains_in, set_handle_in};
+            let index = a as u32 as usize;
+            if set_handle_in(world, index) == 0 {
+                -1
+            } else {
+                contains_in(world, index, b as u32) as i64
+            }
+        }));
+    }
     with_read(|t| {
         let Some(w) = view.or_else(|| WorldView::global(t)) else {
             // These queries historically returned zero when no game world was registered.
@@ -915,6 +926,7 @@ fn read_from(
         let fl = |v: bool| Some(v as i64);
         match op {
             EE_SCENARIO_READ_WORLD => return Some(w.handle() as i64),
+            EE_SCENARIO_READ_TIME_OF_DAY => return Some(bits(w.fields().get().mTimeOfDay)),
             EE_SCENARIO_READ_WORLD_POPULATION_LIMIT => return Some(w.player_population_limit()),
             EE_SCENARIO_READ_NUM_PLAYERS => return Some(w.num_players() as i64),
             EE_SCENARIO_READ_PLAYER_EXISTS => return fl(slot().is_some()),
@@ -1094,16 +1106,21 @@ fn event_from(view: Option<WorldView<'_>>, (op, a): (u32, &[i64; 4])) -> Option<
 /// The answer to the scenario capture's read `op` (`EE_SCENARIO_CAP_*`, sm_capture.rs; `p` an object's address)
 /// that reads the world (EEScenarioCapture.cpp's cases), or None for the C++ host's. (An element's record is no
 /// read: sm_capture.rs reads it in the scenario store by the element's id.)
-pub fn capture(op: u32, p: u64, a: i64) -> Option<i64> {
-    capture_from(None, (op, p, a))
+pub fn capture(op: u32, p: u64, args: [i64; 2]) -> Option<i64> {
+    capture_from(None, (op, p, args))
 }
 
-fn capture_from(view: Option<WorldView<'_>>, (op, p, a): (u32, u64, i64)) -> Option<i64> {
+fn capture_from(view: Option<WorldView<'_>>, (op, p, [a, b]): (u32, u64, [i64; 2])) -> Option<i64> {
     use crate::scenario::sm_capture::*;
     with_read(|t| {
         if matches!(
             op,
-            EE_SCENARIO_CAP_UNIT_TILE_NODE
+            EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE
+                | EE_SCENARIO_CAP_PLAYER_CIV_MAX
+                | EE_SCENARIO_CAP_QUEUE_LEN
+                | EE_SCENARIO_CAP_QUEUE_GOAL
+                | EE_SCENARIO_CAP_NEXT_UNIT
+                | EE_SCENARIO_CAP_UNIT_TILE_NODE
                 | EE_SCENARIO_CAP_LOCATION
                 | EE_SCENARIO_CAP_UNIT_PLAYER
                 | EE_SCENARIO_CAP_UNIT_HIT_POINTS
@@ -1136,10 +1153,31 @@ fn capture_from(view: Option<WorldView<'_>>, (op, p, a): (u32, u64, i64)) -> Opt
                 | EE_SCENARIO_CAP_VARIABLE_AT
         ) {
             return read_world(|world| {
+                if matches!(op, EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE | EE_SCENARIO_CAP_PLAYER_CIV_MAX) {
+                    return Some(world.player_by_handle(p).map_or(0, |player| {
+                        if op == EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE {
+                            player.civilization.mAvailablePoints as i64
+                        } else {
+                            player.civilization.mMaxPoints as i64
+                        }
+                    }));
+                }
                 let id = unit_id_in(world, p);
                 let u = || id.and_then(|id| UnitView::of_id_in(t, world, id));
                 let c = || u().filter(|u| u.is_complex());
                 Some(match op {
+                    EE_SCENARIO_CAP_NEXT_UNIT => {
+                        id.and_then(|id| world.units().get(id)?.tile_node).map_or(0, |link| link.next as i64)
+                    }
+                    EE_SCENARIO_CAP_QUEUE_LEN | EE_SCENARIO_CAP_QUEUE_GOAL => {
+                        id.and_then(|id| world.units().get(id)?.owned_goal_queue(a as usize)).map_or(0, |queue| {
+                            if op == EE_SCENARIO_CAP_QUEUE_LEN {
+                                queue.len() as i64
+                            } else {
+                                queue.goal(b as usize).unwrap_or(0) as i64
+                            }
+                        })
+                    }
                     EE_SCENARIO_CAP_UNIT_TILE_NODE => id
                         .and_then(|id| world.units().get(id))
                         .map_or(0, |u| crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode) as i64),
@@ -1242,7 +1280,7 @@ fn capture_from(view: Option<WorldView<'_>>, (op, p, a): (u32, u64, i64)) -> Opt
     })
 }
 
-/// The scenario capture's float read `op` (`ee_scenariocpp_capture_f`'s) the views and records answer, or None.
+/// The scenario capture's float read `op` the views and records answer, or None.
 pub fn capture_f(op: u32, p: u64) -> Option<f32> {
     use crate::scenario::sm_capture::*;
     with_read(|t| {
@@ -1255,7 +1293,14 @@ pub fn capture_f(op: u32, p: u64) -> Option<f32> {
             EE_SCENARIO_CAP_AREA_TOP => area()?.mRect.mTop,
             EE_SCENARIO_CAP_AREA_RIGHT => area()?.mRect.mRight,
             EE_SCENARIO_CAP_AREA_BOTTOM => area()?.mRect.mBottom,
-            EE_SCENARIO_CAP_GAME_SPEED => WorldView::global(t)?.game_speed(),
+            EE_SCENARIO_CAP_GAME_SPEED | EE_SCENARIO_CAP_TIME_OF_DAY => {
+                let world = WorldView::global(t)?;
+                if op == EE_SCENARIO_CAP_GAME_SPEED {
+                    world.game_speed()
+                } else {
+                    world.fields().get().mTimeOfDay
+                }
+            }
             EE_SCENARIO_CAP_SCALE => read_unit(p, |u| u.physical_model.scale)?,
             _ => return None,
         })

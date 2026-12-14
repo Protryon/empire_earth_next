@@ -156,12 +156,6 @@ fn game_state() -> P {
     super::global_objects::gGameState.as_mut_ptr() as P
 }
 
-/// `GetIsLoadingScenario()`: set while Load reads a scenario file (was EESaveLoad.cpp's byte 0x531a40; the scenario
-/// manager's loader asks).
-pub fn ee_gamecpp_loading_scenario() -> bool {
-    ee_sim::scenario::store::with(ee_sim::scenario::store::ScenarioStore::loading_scenario)
-}
-
 /// `TrimAutoSaves("AutoSave*" + gSavedGameExtension, "data\\Saved Games\\", gAutoSaveCount)`: the autosaves past
 /// the preferences' count deleted.
 pub fn trim_auto_saves_now() {

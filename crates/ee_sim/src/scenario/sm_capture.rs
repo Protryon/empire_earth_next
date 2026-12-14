@@ -20,8 +20,7 @@ use crate::scenario::manager::EeScenarioManagerFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
 
-// ---- the reads (`ee_scenariocpp_capture(op, p, a, b)`): `p` an object's address, `a` and `b` numbers; a text is
-// its C string's address; the float reads are `ee_scenariocpp_capture_f(op, p)`'s
+// Integer reads use an object handle and two numbers. Floating-point and text reads have separate accessors.
 
 /// `EESMCaptureSeed()`: the physics random seed (0 without physics).
 pub const EE_SCENARIO_CAP_SEED: u32 = 0;
@@ -41,15 +40,6 @@ pub const EE_SCENARIO_CAP_AREAS: u32 = 18;
 pub const EE_SCENARIO_CAP_AREA_AT: u32 = 19;
 pub const EE_SCENARIO_CAP_PENDING: u32 = 20;
 pub const EE_SCENARIO_CAP_PENDING_AT: u32 = 21;
-/// `p`'s `Save(b >> 32, (uint32_t)b, *file a)`: a trigger, condition, effect, object, area, the manager, a
-/// player's `mSavedGroups`.
-pub const EE_SCENARIO_CAP_SAVE_TRIGGER: u32 = 30;
-pub const EE_SCENARIO_CAP_SAVE_CONDITION: u32 = 31;
-pub const EE_SCENARIO_CAP_SAVE_EFFECT: u32 = 32;
-pub const EE_SCENARIO_CAP_SAVE_OBJECT: u32 = 33;
-pub const EE_SCENARIO_CAP_SAVE_AREA: u32 = 34;
-pub const EE_SCENARIO_CAP_SAVE_MANAGER: u32 = 35;
-pub const EE_SCENARIO_CAP_SAVE_GROUPS: u32 = 36;
 // (50, 60, 62, 65 and 68, the manager's and an element's record, went: the records read the scenario store by id)
 /// The manager's `mLastChatText`, `mMediaStrings.GetSection(a)`, `mMessages.size()`, `mTimedEffects`; the camera's
 /// `mKeys.size()` and `mPathIndex`.
@@ -179,17 +169,25 @@ pub enum CaptureText {
     MediaSection(u64, i64),
 }
 
+/// Physics state owned by the game, accessed between simulation capture reads.
+pub enum CapturePhysics {
+    Seed,
+    LastChecksum,
+    Checksum(u32),
+    RestoreChecksum(u32),
+}
+
 /// File serializers accepted by the scenario capture host.
 #[repr(u32)]
 #[derive(Clone, Copy)]
 pub enum CaptureSave {
-    Trigger = EE_SCENARIO_CAP_SAVE_TRIGGER,
-    Condition = EE_SCENARIO_CAP_SAVE_CONDITION,
-    Effect = EE_SCENARIO_CAP_SAVE_EFFECT,
-    Object = EE_SCENARIO_CAP_SAVE_OBJECT,
-    Area = EE_SCENARIO_CAP_SAVE_AREA,
-    Manager = EE_SCENARIO_CAP_SAVE_MANAGER,
-    Groups = EE_SCENARIO_CAP_SAVE_GROUPS,
+    Trigger = 30,
+    Condition = 31,
+    Effect = 32,
+    Object = 33,
+    Area = 34,
+    Manager = 35,
+    Groups = 36,
 }
 
 /// The world as the records read it.
@@ -205,9 +203,7 @@ pub trait CaptureWorld {
         object: u64,
         file: &mut EeFsMemFileObj,
         version: EeScenarioCapVersion,
-    ) -> i64 {
-        self.read(kind as u32, object, core::ptr::from_mut(file).expose_provenance() as i64, version)
-    }
+    ) -> i64;
 
     fn finish_file(&mut self, file: EeFsMemFileObj) {
         drop(file);

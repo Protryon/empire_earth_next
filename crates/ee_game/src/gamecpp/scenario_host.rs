@@ -13,12 +13,12 @@ use ee_render::ge::smallobj::ee_ge_win_size;
 use ee_sim::scenario::cinematic::*;
 use ee_sim::scenario::elements::ee_scenario_message_clone;
 use ee_sim::scenario::entry::{
-    EE_SCENARIO_EN_CAPTURE_SEED, EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_SAVE_VERSION, EE_SCENARIO_EN_STRING_ASSIGN,
-    EE_SCENARIO_EN_STRING_SET_TEXT, EE_SCENARIO_EN_STRING_TEXT, EE_SCENARIO_EN_UNIT_BY_ID,
+    EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_SAVE_VERSION, EE_SCENARIO_EN_STRING_ASSIGN, EE_SCENARIO_EN_STRING_SET_TEXT,
+    EE_SCENARIO_EN_STRING_TEXT,
 };
 use ee_sim::scenario::manager_compose::*;
 use ee_sim::scenario::round::*;
-use ee_sim::scenario::sm_capture::*;
+use ee_sim::scenario::sm_capture::CapturePhysics;
 use ee_sim::scenario::text::*;
 use ee_sim::scenario::world_route::ee_scenario_f32_bits;
 
@@ -27,7 +27,6 @@ use crate::gamecpp::app_direct;
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
-use crate::gamecpp::persistent::Pf;
 use crate::gamecpp::records::{g_fields, g_physics_saved, g_player, g_rts, g_world, rts};
 use crate::gamecpp::{wstr, P};
 use crate::physics::ee_physics_out_of_synch_checksum;
@@ -39,16 +38,14 @@ mod sys {
     pub(crate) use ee_sim::astar::area_ops::area_get_tiles;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_area_tiles;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_effect_expand_tokens;
-    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager_save;
-    pub(crate) use ee_sim::scenario::sm_capture_game::ee_scenario_cap_players;
     pub(crate) use ee_sim::units::goal_calls::new_load as goal_new_load;
     pub(crate) use ee_sim::units::goals::ee_units_unit_queue_goal;
     pub(crate) use ee_sim::units::group_host::ee_units_group_contains;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
-    pub(crate) use ee_sim::units::player_save_members::ee_units_statistics_file;
     pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
 }
 
+#[cfg(not(test))]
 #[inline]
 fn ptr<T>(h: usize) -> *mut T {
     core::ptr::with_exposed_provenance_mut(h)
@@ -326,54 +323,6 @@ pub(crate) fn text_op(file_handle: u64, op: u32, value: i32, text: &CStr, text2:
 }
 
 /// cbindgen:ignore
-pub(crate) fn host_tiles(_: u32, _: i32, _: i32, _: i32, _: &mut ee_sim::scenario::host::EeScenarioTiles) {}
-
-/// cbindgen:ignore
-pub(crate) fn stream_io(file: u64, io: ee_sim::scenario::entry::EeScenarioStreamIo<'_>) -> i32 {
-    use ee_sim::scenario::entry::EeScenarioStreamIo as Io;
-    let pf = Pf(file as usize);
-    match io {
-        Io::ReadU32(v) => pf.read_ulong(v) as i32,
-        Io::ReadI32(v) => pf.read_long(v) as i32,
-        Io::ReadF32(v) => pf.read_f32(v) as i32,
-        Io::ReadBool(v) => pf.read_bool(v) as i32,
-        Io::WriteU32(v) => pf.write_ulong(v) as i32,
-        Io::WriteI32(v) => pf.write_long(v) as i32,
-        Io::WriteF32(v) => pf.write_f32(v) as i32,
-        Io::WriteBool(v) => pf.write_bool(v) as i32,
-        Io::LoadString(s) => {
-            #[cfg(not(test))]
-            {
-                let Some(record) = s.as_record_mut() else {
-                    return ee_base::fs::status::FAILED;
-                };
-                ee_base::ustring::uwstring_load(record, &mut CppFile(file as *mut _))
-            }
-            #[cfg(test)]
-            {
-                let _ = s;
-                0
-            }
-        }
-        Io::SaveString(s) => {
-            #[cfg(not(test))]
-            {
-                let Some(record) = s.as_record() else {
-                    return ee_base::fs::status::FAILED;
-                };
-                ee_base::ustring::uwstring_save(record, &mut CppFile(file as *mut _))
-            }
-            #[cfg(test)]
-            {
-                let _ = s;
-                0
-            }
-        }
-        Io::LoadingScenario => crate::gamecpp::persist_save::ee_gamecpp_loading_scenario() as i32,
-    }
-}
-
-/// cbindgen:ignore
 pub(crate) fn entry(op: u32, p: u64, a: i64, io: ee_sim::scenario::entry::EeScenarioEntryIo<'_>) -> i64 {
     use ee_sim::scenario::entry::EeScenarioEntryIo as Io;
     let p = p as usize;
@@ -382,7 +331,6 @@ pub(crate) fn entry(op: u32, p: u64, a: i64, io: ee_sim::scenario::entry::EeScen
         EE_SCENARIO_EN_SAVE_VERSION => {
             ((gobj::kSaveGameMajorVersion as i64) << 32) | (gobj::kSaveGameMinorVersion as i64)
         }
-        EE_SCENARIO_EN_UNIT_BY_ID => ee_sim::world::game_hooks::world_unit(a as u32) as usize as i64,
         EE_SCENARIO_EN_STRING_TEXT => {
             if let Io::OutBytes(out) = io {
                 out.extend_from_slice(&wstr::bytes(p));
@@ -399,108 +347,27 @@ pub(crate) fn entry(op: u32, p: u64, a: i64, io: ee_sim::scenario::entry::EeScen
             wstr::assign_from(p, a as usize);
             0
         }
-        EE_SCENARIO_EN_CAPTURE_SEED => capture(EE_SCENARIO_CAP_SEED, 0, 0, 0),
         _ => 0,
     }
 }
 
-/// cbindgen:ignore
-pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
-    #[cfg(test)]
-    let _ = b;
-    let p = p as usize;
-    match op {
-        EE_SCENARIO_CAP_SEED | EE_SCENARIO_CAP_LAST_SUM | EE_SCENARIO_CAP_SET_LAST_SUM => {
-            let physics = g::get!(gPhysics);
-            if physics.is_null() {
-                return 0;
-            }
-            let ph = crate::gamecpp::records::physics_obj(physics as P);
-            if op == EE_SCENARIO_CAP_SEED {
-                return ph.random.seed as i64;
-            }
-            if op == EE_SCENARIO_CAP_SET_LAST_SUM {
-                ph.members.mLastOutOfSynchChecksum = a as u32;
-            }
-            ph.members.mLastOutOfSynchChecksum as i64
-        }
-        EE_SCENARIO_CAP_SUM => ee_physics_out_of_synch_checksum(g::get!(gPhysics), false, a as u32) as i64,
-        EE_SCENARIO_CAP_FIRST_UNIT => crate::gamecpp::records::world_units_first() as i64,
-        EE_SCENARIO_CAP_NEXT_UNIT => crate::gamecpp::records::unit_tile_next(p) as i64,
-        EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE => {
-            ee_sim::units::player_objects::with_player_civ(p as u64, |_, civ| civ.mAvailablePoints as i64)
-                .unwrap_or_default()
-        }
-        EE_SCENARIO_CAP_PLAYER_CIV_MAX => {
-            ee_sim::units::player_objects::with_player_civ(p as u64, |_, civ| civ.mMaxPoints as i64).unwrap_or_default()
-        }
-        EE_SCENARIO_CAP_QUEUE_LEN | EE_SCENARIO_CAP_QUEUE_GOAL => {
-            #[cfg(not(test))]
-            {
-                ee_sim::units::goals::with_queue(p as u64, a as usize, |queue| {
-                    if op == EE_SCENARIO_CAP_QUEUE_LEN {
-                        queue.len() as i64
-                    } else {
-                        queue.goal(b as usize).unwrap_or(0) as i64
-                    }
-                })
-                .unwrap_or(0)
-            }
-            #[cfg(test)]
-            0
-        }
-        EE_SCENARIO_CAP_SAVE_MANAGER => {
-            #[cfg(not(test))]
-            {
-                sys::ee_scenario_en_manager_save(
-                    ptr::<c_void>(p),
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
-                    (b >> 32) as u32,
-                    b as u32,
-                ) as i64
-            }
-            #[cfg(test)]
-            0
-        }
-        EE_SCENARIO_CAP_SAVE_GROUPS => {
-            #[cfg(not(test))]
-            {
-                crate::sim_world::with_world_mut(|w| {
-                    w.player_by_handle_mut(p as u64).map_or(0, |pl| {
-                        sys::ee_units_statistics_file(
-                            &mut pl.statistics,
-                            &mut pl.stats_store,
-                            ee_sim::units::player_save::SaveCtx(a as usize),
-                            true,
-                        )
-                    })
-                }) as i64
-            }
-            #[cfg(test)]
-            0
-        }
-        EE_SCENARIO_CAP_BEHAVIORS => {
-            ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::UnitBehaviors) as i64
-        }
-        EE_SCENARIO_CAP_BEHAVIOR_AT => {
-            ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a as usize) as usize as i64
-        }
-        _ => 0,
+/// Calculate a checksum without holding a physics record borrow across the simulation call.
+pub(crate) fn capture_physics(query: CapturePhysics) -> u32 {
+    let physics = g::get!(gPhysics);
+    if let CapturePhysics::Checksum(flags) = query {
+        return ee_physics_out_of_synch_checksum(physics, false, flags);
     }
-}
-
-/// cbindgen:ignore
-pub(crate) fn capture_f(op: u32) -> f64 {
-    match op {
-        EE_SCENARIO_CAP_TIME_OF_DAY => g_fields().mTimeOfDay as f64,
-        _ => 0.0,
+    if physics.is_null() {
+        return 0;
     }
-}
-
-/// Reads a unit's display name bytes for scenario capture (`EE_SCENARIO_CAP_UNIT_NAME`).
-pub(crate) fn cap_unit_name(p: u64) -> Vec<u8> {
-    let stats = ee_sim::ids::StatsHandle::opt_u64(crate::gamecpp::records::un(p as P).mStats);
-    ee_sim::world::unit_class_upgrade::with_upgrade(stats, |u| u.name().bytes_vec()).unwrap_or_default()
+    let ph = crate::gamecpp::records::physics_obj(physics as P);
+    if let CapturePhysics::Seed = query {
+        return ph.random.seed;
+    }
+    if let CapturePhysics::RestoreChecksum(saved) = query {
+        ph.members.mLastOutOfSynchChecksum = saved;
+    }
+    ph.members.mLastOutOfSynchChecksum
 }
 
 thread_local! {
@@ -588,16 +455,6 @@ pub(crate) fn world_cu(unit: u64, op: u32, a: &[i64; 6]) -> i64 {
 }
 
 /// cbindgen:ignore
-pub(crate) fn world_read(op: u32, a: &[i64; 6]) -> i64 {
-    use ee_sim::scenario::read_compose::{EE_SCENARIO_RX_SET_CONTAINS, EE_SCENARIO_RX_UNIT_SET};
-    match op {
-        EE_SCENARIO_RX_UNIT_SET => ee_sim::app::unit_sets::set_handle(a[0] as u32 as usize) as i64,
-        EE_SCENARIO_RX_SET_CONTAINS => ee_sim::app::unit_sets::contains_handle(a[0] as u64, a[1] as u32) as i64,
-        _ => 0,
-    }
-}
-
-/// cbindgen:ignore
 pub(crate) fn host_read(op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
     use ee_sim::scenario::host::*;
     let player_or_null = |idx: i32| -> usize {
@@ -645,7 +502,6 @@ pub(crate) fn host_read(op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
             let pl = player_or_null(a);
             super::world_stats::player_last(pl as usize, b as u32 as usize) as i64
         }
-        EE_SCENARIO_READ_TIME_OF_DAY => ee_scenario_f32_bits(g_fields().mTimeOfDay),
         EE_SCENARIO_READ_DIFFICULTY => gobj::with_pref(|p| p.mComputerPlayerDifficultyLevel) as i64,
         EE_SCENARIO_READ_CONTINENT => ee_sim::astar::world_view::registered().continent_id_at(a, b) as i64,
         EE_SCENARIO_READ_TOWN_CONTAINS => {
@@ -1414,15 +1270,6 @@ pub(crate) fn world_object(cond: Option<&ee_sim::scenario::elements::EESMConditi
         }
         _ => 0,
     }
-}
-
-/// `ee_scenariocpp_host_players` (TEST ONLY, was `EEScenarioManager.cpp`).
-/// cbindgen:ignore
-pub(crate) fn host_players(kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
-    #[cfg(not(test))]
-    sys::ee_scenario_cap_players(kind, single, result, players, seed);
-    #[cfg(test)]
-    let _ = (kind, single, result, players, seed);
 }
 
 #[cfg(test)]

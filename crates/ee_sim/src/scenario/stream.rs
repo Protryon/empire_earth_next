@@ -1,29 +1,16 @@
-//! The scenario elements' saves: one I/O callback by operation code (`EE_SCENARIO_IO_*`) over the C++'s `FSFile`
-//! (`Scenario Manager/EEScenarioHost.cpp`), so every value goes through the `FSFile` overload the original called
-//! (`unsigned long` and `long` through their 4-byte adapters, `float`, `bool`), into or out of the field itself, and
-//! the strings and id lists of the C++ object by slot.
+//! Scenario saves use the file's typed scalar reads and writes. The record callback handles
+//! strings, id lists, manager entries and nested records by slot.
 
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_base::fs::{CppFile, FsFile};
 use std::ffi::c_void;
 
 /// `FSFile::Read(unsigned long&)` into `*value`.
 pub const EE_SCENARIO_IO_READ_ULONG: u32 = 0;
-/// `FSFile::Read(long&)` into `*value`.
-pub const EE_SCENARIO_IO_READ_LONG: u32 = 1;
-/// `FSFile::Read(float&)` into `*value`.
-pub const EE_SCENARIO_IO_READ_FLOAT: u32 = 2;
-/// `FSFile::Read(bool&)` into `*value` (a byte: the Rust reads any byte other than 0 as true).
-pub const EE_SCENARIO_IO_READ_BOOL: u32 = 3;
 /// `FSFile::Write(const unsigned long&)` of `*value`.
 pub const EE_SCENARIO_IO_WRITE_ULONG: u32 = 4;
-/// `FSFile::Write(const long&)` of `*value`.
-pub const EE_SCENARIO_IO_WRITE_LONG: u32 = 5;
-/// `FSFile::Write(const float&)` of `*value`.
-pub const EE_SCENARIO_IO_WRITE_FLOAT: u32 = 6;
-/// `FSFile::Write(const bool&)` of `*value`.
-pub const EE_SCENARIO_IO_WRITE_BOOL: u32 = 7;
 /// `UWideString::Load` of the object's string `slot`.
 pub const EE_SCENARIO_IO_LOAD_STRING: u32 = 8;
 /// `UWideString::Save` of the object's string `slot`.
@@ -149,19 +136,14 @@ pub trait Stream {
 pub enum StreamArg<'a> {
     None,
     U32Ref(&'a mut u32),
-    I32Ref(&'a mut i32),
-    F32Ref(&'a mut f32),
-    BoolRef(&'a mut bool),
     U32(u32),
-    I32(i32),
-    F32(f32),
-    Bool(bool),
     PtrRef(&'a mut *mut c_void),
     Ptr(*mut c_void),
 }
 
 /// The stream host: an I/O callback (`value` the typed field or local the operation reads or writes).
 pub struct EeScenarioStream<'a> {
+    pub(crate) file: CppFile,
     pub io: &'a mut dyn FnMut(u32, u32, u32, StreamArg<'_>) -> i32,
 }
 
@@ -182,28 +164,28 @@ impl EeScenarioStream<'_> {
 
 impl Stream for EeScenarioStream<'_> {
     fn read_ulong(&mut self, value: &mut u32) -> i32 {
-        self.call(EE_SCENARIO_IO_READ_ULONG, 0, 0, StreamArg::U32Ref(value))
+        self.file.read_u32(value)
     }
     fn read_long(&mut self, value: &mut i32) -> i32 {
-        self.call(EE_SCENARIO_IO_READ_LONG, 0, 0, StreamArg::I32Ref(value))
+        self.file.read_i32(value)
     }
     fn read_float(&mut self, value: &mut f32) -> i32 {
-        self.call(EE_SCENARIO_IO_READ_FLOAT, 0, 0, StreamArg::F32Ref(value))
+        self.file.read_f32(value)
     }
     fn read_bool(&mut self, value: &mut bool) -> i32 {
-        self.call(EE_SCENARIO_IO_READ_BOOL, 0, 0, StreamArg::BoolRef(value))
+        self.file.read_bool(value)
     }
     fn write_ulong(&mut self, value: u32) -> i32 {
-        self.call(EE_SCENARIO_IO_WRITE_ULONG, 0, 0, StreamArg::U32(value))
+        self.file.write_i32(value as i32)
     }
     fn write_long(&mut self, value: i32) -> i32 {
-        self.call(EE_SCENARIO_IO_WRITE_LONG, 0, 0, StreamArg::I32(value))
+        self.file.write_i32(value)
     }
     fn write_float(&mut self, value: f32) -> i32 {
-        self.call(EE_SCENARIO_IO_WRITE_FLOAT, 0, 0, StreamArg::F32(value))
+        self.file.write_f32(value)
     }
     fn write_bool(&mut self, value: bool) -> i32 {
-        self.call(EE_SCENARIO_IO_WRITE_BOOL, 0, 0, StreamArg::Bool(value))
+        self.file.write_bool(value)
     }
     fn load_string(&mut self, slot: u32) -> i32 {
         self.call(EE_SCENARIO_IO_LOAD_STRING, slot, 0, StreamArg::None)
@@ -592,13 +574,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn file_scalars_keep_the_saved_bytes_and_bypass_record_dispatch() {
+        use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
+        let mut memory = EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1));
+        let file = CppFile(std::ptr::from_mut(&mut memory).cast());
+        let mut stream = EeScenarioStream { file, io: &mut |_, _, _, _| unreachable!() };
+        assert_eq!(stream.write_ulong(0x81234567), 0);
+        assert_eq!(stream.write_long(-2), 0);
+        assert_eq!(stream.write_float(1.25), 0);
+        assert_eq!(stream.write_bool(true), 0);
+        assert_eq!(stream.write_bool(false), 0);
+        assert_eq!(
+            memory.state().contents(),
+            &[0x67, 0x45, 0x23, 0x81, 0xfe, 0xff, 0xff, 0xff, 0, 0, 0xa0, 0x3f, 1, 0]
+        );
+        assert_eq!(stream.file.set_position(0, 0, false), 0);
+        let (mut u, mut i, mut f, mut flag) = (0, 0, 0., false);
+        assert_eq!(stream.read_ulong(&mut u), 0);
+        assert_eq!(stream.read_long(&mut i), 0);
+        assert_eq!(stream.read_float(&mut f), 0);
+        assert_eq!((u, i, f), (0x81234567, -2, 1.25));
+        assert_eq!(stream.read_bool(&mut flag), 0);
+        assert!(flag);
+        assert_eq!(stream.read_bool(&mut flag), 0);
+        assert!(!flag);
+        assert_ne!(stream.read_long(&mut i), 0);
+    }
+
+    #[test]
     fn the_media_strings_load_and_save_are_two_operations() {
         let mut log: Vec<(u32, u32)> = Vec::new();
         let mut io = |op: u32, slot: u32, _index: u32, _value: StreamArg<'_>| {
             log.push((op, slot));
             0
         };
-        let mut s = EeScenarioStream { io: &mut io };
+        let mut s = EeScenarioStream { file: CppFile(std::ptr::null_mut()), io: &mut io };
         s.media(false);
         s.media(true);
         assert_eq!(log, vec![(EE_SCENARIO_IO_MEDIA, 0), (EE_SCENARIO_IO_MEDIA_SAVE, 0)]);
