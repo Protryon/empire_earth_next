@@ -2430,7 +2430,9 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
             }
             0
         }
-        crate::units::uu_world_ops::UW_UNIT_UNDER_MOUSE => (crate::host::game().editor_unit_under_mouse)() as u64,
+        crate::units::uu_world_ops::UW_UNIT_UNDER_MOUSE => {
+            crate::world::game_hooks::shared().editor.unit_under_mouse() as u64
+        }
         26 => {
             let removed = crate::units::rec::with_tile_mut(a, |t| t.remove_unit_raw(b)).unwrap_or(false);
             if removed && b != 0 {

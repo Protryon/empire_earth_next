@@ -45,9 +45,7 @@ pub struct GameHost {
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
     pub player_chat_result: fn(&[u8], &[u8]),
-    pub ee_screens_ui_in_scenario_editor: fn() -> bool,
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
-    pub editor_unit_under_mouse: fn() -> i32,
     pub insurance_notice: fn(u64, &[u8]),
     pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)

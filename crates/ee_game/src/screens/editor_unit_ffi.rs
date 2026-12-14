@@ -497,7 +497,7 @@ pub(crate) fn ee_screens_seun_get(tab: usize, what: u32) -> i32 {
     match what {
         EE_SCREENS_SEUN_GET_LAYER => u.get_layer(),
         EE_SCREENS_SEUN_GET_SORT => u.get_sort_mode(),
-        EE_SCREENS_SEUN_GET_UNDER_MOUSE => state.under_mouse,
+        EE_SCREENS_SEUN_GET_UNDER_MOUSE => u.under_mouse(),
         EE_SCREENS_SEUN_GET_FLAGS => {
             state.placing as i32
                 | (state.placing_wall as i32) << 1
