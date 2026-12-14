@@ -723,15 +723,7 @@ pub mod game {
                     i.target_cyber = i32::from(c.unit_class().fields.mIsCyber);
                     let cat = c.category();
                     i.target_land_priest = i32::from(cat as i64 == CATEGORY_LAND_PRIEST);
-                    i.target_land_building = i32::from(
-                        cat < 256
-                            && matches!(
-                                crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES
-                                    [crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING]
-                                    [cat as usize],
-                                1 | 3
-                            ),
-                    );
+                    i.target_land_building = i32::from(crate::units::cls_dispatch::is_land_building(cat as usize));
                     if let Some(pc) = &pc {
                         i.damage = conversion_damage(pc.unit_class().fields.mAmmoType, |ammo| {
                             crate::combat::damage_table::ee_combat_damage_factor(c.family() as i32, ammo)

@@ -89,7 +89,6 @@ pub(crate) enum Kind {
     Class,
     Kinds,
     Shots,
-    Transports,
 }
 
 /// A statement's objects over one world read: the class, its unit and the object `a`.

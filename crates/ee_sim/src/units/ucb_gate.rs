@@ -317,8 +317,8 @@ pub mod game {
     use crate::units::unit_geom::with_unit;
     use crate::units::uu::UuHost;
     use crate::units::{
-        cls_dispatch, cu_body, cu_fwd_view, cu_misc, eu_body, host_fwd, rec, tech_cases, u12a_small, uc_rest,
-        ucb_release, uck_dispatch, uck_kinds, ucn_noted, unit_geom, uu_ffi,
+        cls_dispatch, cu_body, cu_misc, eu_body, host_fwd, rec, tech_cases, u12a_small, uc_rest, ucb_release,
+        uck_dispatch, uck_kinds, ucn_noted, unit_geom, uu_ffi,
     };
     pub struct GameG;
 
@@ -494,7 +494,7 @@ pub mod game {
             else {
                 return false;
             };
-            cu_fwd_view::class_test(cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, class) != 0
+            crate::units::cls_dispatch::class_is_land_building(class)
                 && uu_ffi::ee_units_uu_targetable(0, class, 0) != 0
         }
         fn previous(&mut self, unit: u64) -> u64 {

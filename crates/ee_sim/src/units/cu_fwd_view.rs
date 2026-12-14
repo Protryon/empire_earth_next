@@ -173,23 +173,6 @@ pub(crate) fn human(player: u64) -> i64 {
     i64::from(crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
 }
 
-/// A class member without arguments (`IsLandBuilding`, `FliesOver`: `ee_units_uck_dispatch(row, class, ...)`)
-pub(crate) fn class_test(row: usize, class: u64) -> i64 {
-    i64::from(crate::units::uck_dispatch::game::run_dispatch(row, (class, 0), (0, 0, 0), None) != 0)
-}
-
-fn is_land_building_category(cat: u32) -> bool {
-    use crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES;
-    let body =
-        if (cat as usize) < 256 { EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING][cat as usize] } else { 0 };
-    body == 1 || body == 3
-}
-
-/// `IsLandBuilding()` of the class `class` (pure table lookup via `EE_UNIT_CLASS_BODIES`).
-pub(crate) fn is_land_building_class(class: u64) -> bool {
-    crate::units::host_fwd::with_class(class, |c| is_land_building_category(c.fields.mCategory)).unwrap_or(false)
-}
-
 /// `IsAircraft()` of the class `class`
 pub(crate) fn is_aircraft(class: u64) -> i64 {
     use crate::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
@@ -201,7 +184,7 @@ pub(crate) fn is_aircraft(class: u64) -> i64 {
         {
             0
         } else {
-            i64::from(!is_land_building_category(category))
+            i64::from(!crate::units::cls_dispatch::is_land_building(category as usize))
         }
     })
     .unwrap_or(0)
@@ -352,7 +335,7 @@ pub(in crate::units) fn cu_fwd(
                 0
             }
             // the class's members (uck_dispatch.rs)
-            EE_UNITS_CU_FLIES_OVER => class_test(EE_UNITS_BODY_FLIES_OVER, the_class()),
+            EE_UNITS_CU_FLIES_OVER => i64::from(crate::units::cls_dispatch::class_flies_over(the_class())),
             EE_UNITS_CU_CLASS_IS_AIRCRAFT => is_aircraft(the_class()),
             // the area-effect lists' sizes (the record's)
 
@@ -652,10 +635,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         crate::units::group_host::selection_call(owner(unit), 7, (part, 0), &[], (false, false));
     }
     fn is_land_building(&mut self, unit: u64) -> bool {
-        class_test(EE_UNITS_BODY_IS_LAND_BUILDING, class(unit)) != 0
+        crate::units::cls_dispatch::class_is_land_building(class(unit))
     }
     fn part_is_land_building(&mut self, _unit: u64, part: u64) -> bool {
-        class_test(EE_UNITS_BODY_IS_LAND_BUILDING, class(part)) != 0
+        crate::units::cls_dispatch::class_is_land_building(class(part))
     }
     fn affecting_count(&mut self, unit: u64) -> i64 {
         with_unit(unit, |u| u.complex.mAffectingAreaEffects.len() as i64).unwrap_or(0)

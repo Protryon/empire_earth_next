@@ -11,9 +11,7 @@ use crate::screens::editor_place as pl;
 use crate::screens::editor_seax::*;
 use crate::screens::editor_whole as w;
 use ee_base::math::types::GeTransformation;
-use ee_sim::units::cls_dispatch::{
-    EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING,
-};
+use ee_sim::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT;
 
 use ee_sim::units::player_lists::EE_UNITS_LISTS_PENDING;
 
@@ -97,7 +95,7 @@ pub(crate) fn native(
     let pv = p as *mut c_void;
     let n = core::ptr::null_mut();
     // `EEUnitClass::IsLandBuilding()` (its class body)
-    let land = |class: usize| sys::class_call(EE_UNITS_BODY_IS_LAND_BUILDING, [class as u64, 0, 0], [0, 0], None) != 0;
+    let land = |class: usize| ee_sim::units::cls_dispatch::class_is_land_building(class as u64);
     // `gWorld.mMap->mTerrainMesh`'s Rust object, `gWorld.mMap->GetTile(x, y)` (0 off the map)
     let terrain = || crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map());
     let tile = |x: i32, y: i32| crate::gamecpp::map::map_tile(map() as usize, x as i64, y as i64);
@@ -226,9 +224,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_CLASS => uc_at(i(0) as usize) as isize,
-        EE_SCREENS_SEAX_CLASS_FLIES => {
-            (sys::class_call(EE_UNITS_BODY_FLIES_OVER, [p as u64, 0, 0], [0, 0], None) != 0) as isize
-        }
+        EE_SCREENS_SEAX_CLASS_FLIES => ee_sim::units::cls_dispatch::class_flies_over(p as u64) as isize,
         EE_SCREENS_SEAX_CLASS_CRUISE => {
             f[0] = uc(p).mCruiseAltitude;
             0

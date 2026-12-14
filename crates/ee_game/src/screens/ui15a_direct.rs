@@ -910,10 +910,7 @@ pub(crate) fn pt_total_cost(unit: usize) -> i64 {
 pub(crate) fn portrait_unit_building(unit: usize) -> bool {
     let uc = r::unit_class(unit);
     let cat = r::uc(uc).mCategory as usize;
-    cat < 256
-        && ee_sim::units::cls_dispatch::EE_UNIT_CLASS_BODIES[ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_BUILDING]
-            [cat]
-            == 1
+    ee_sim::units::cls_dispatch::is_building(cat)
 }
 
 pub(crate) fn portrait_improvement_name(u: usize) {

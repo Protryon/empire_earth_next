@@ -841,8 +841,7 @@ pub fn ee_units_uu_deposit_load(unit: u64, container: u64) {
 
 /// A class's `IsLandBuilding()` (the dispatch table's bodies 1 and 3, EEUnitClassKinds.cpp).
 fn land_building(category: u64) -> bool {
-    use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
-    category < 256 && matches!(EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING][category as usize], 1 | 3)
+    crate::units::cls_dispatch::is_land_building(category as usize)
 }
 
 /// `EEIsUnitMovable`.
