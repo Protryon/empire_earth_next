@@ -248,12 +248,14 @@ pub mod game {
             })
         }
         fn badly_hurt(&mut self) {
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_BADLY_HURT,
-                (rec::unit_class_handle(self.0), 0),
-                (self.0, 0, 0),
-                None,
-            );
+            use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_LAND_TRANSPORT};
+            if rec::with_unit_class(self.0, |_, c| {
+                class_kinds_of(c.fields.mCategory) & EE_CLASS_KIND_LAND_TRANSPORT != 0
+            })
+            .unwrap_or(false)
+            {
+                crate::units::ucx_transports::badly_hurt(&mut crate::units::uc_body::game::Game::default(), self.0);
+            }
         }
         fn damage_taken(&mut self, player: u32, damage: i32) {
             crate::units::player_kind::damage_taken(fwd::owner(self.0), player as i32, damage, self.0);

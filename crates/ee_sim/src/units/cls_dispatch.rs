@@ -11,24 +11,12 @@ use crate::units::kinds::*;
 
 /// `EEUnitClass::ActionChanged`
 pub const EE_UNITS_BODY_ACTION_CHANGED: usize = 0;
-/// `EEUnitClass::AddToRegion`
-pub const EE_UNITS_BODY_ADD_TO_REGION: usize = 1;
 /// `EEUnitClass::AddToTile`
 pub const EE_UNITS_BODY_ADD_TO_TILE: usize = 2;
 /// `EEUnitClass::AdjustPath`
 pub const EE_UNITS_BODY_ADJUST_PATH: usize = 3;
-/// `EEUnitClass::BadlyHurt`
-pub const EE_UNITS_BODY_BADLY_HURT: usize = 4;
-/// `EEUnitClass::CallParatroopPlane`
-pub const EE_UNITS_BODY_CALL_PARATROOP_PLANE: usize = 5;
 /// `EEUnitClass::CanAttackMove`
 pub const EE_UNITS_BODY_CAN_ATTACK_MOVE: usize = 6;
-/// `EEUnitClass::CargoAdded`
-pub const EE_UNITS_BODY_CARGO_ADDED: usize = 7;
-/// `EEUnitClass::CargoRemoved`
-pub const EE_UNITS_BODY_CARGO_REMOVED: usize = 8;
-/// `EEUnitClass::CargoUnloaded`
-pub const EE_UNITS_BODY_CARGO_UNLOADED: usize = 9;
 /// `EEUnitClass::CheckGroundImpact`
 pub const EE_UNITS_BODY_CHECK_GROUND_IMPACT: usize = 10;
 /// `EEUnitClass::CheckWaterImpact`
@@ -59,15 +47,11 @@ pub const EE_UNITS_BODY_LAUNCH_PROJECTILE: usize = 25;
 pub const EE_UNITS_BODY_LOAD_MEDIA: usize = 26;
 /// `EEUnitClass::LocationToTile`
 pub const EE_UNITS_BODY_LOCATION_TO_TILE: usize = 27;
-/// `EEUnitClass::RemoveFromRegion`
-pub const EE_UNITS_BODY_REMOVE_FROM_REGION: usize = 28;
 /// `EEUnitClass::RemoveFromTile`
 pub const EE_UNITS_BODY_REMOVE_FROM_TILE: usize = 29;
 /// `EEUnitClass::UnitCreated`
 #[cfg(test)]
 pub(super) const EE_UNITS_BODY_UNIT_CREATED: usize = 31;
-/// `EEUnitClass::UnloadAt`
-pub const EE_UNITS_BODY_UNLOAD_AT: usize = 32;
 /// `EEUnitClass::UnloadMedia`
 pub const EE_UNITS_BODY_UNLOAD_MEDIA: usize = 33;
 /// `EEUnitClass::Update`

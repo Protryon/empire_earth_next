@@ -1,47 +1,8 @@
 use super::*;
 use crate::units::uc_mock::Mock;
 
-impl UckRust for Mock {
-    fn base_media(&mut self, class: u64, player: u64, load: bool, priest: bool) {
-        self.media_requests.push((class, player, load, priest));
-    }
-    fn footprint(&mut self, which: i32, unit: u64) {
-        self.log.push((-7, unit, i64::from(which), 0));
-    }
-}
-
 fn run(h: &mut Mock, row: usize, a: u64, b: i64, c: i64) -> i64 {
     dispatch(h, row, 1, 2, a, b, c, None)
-}
-
-#[test]
-fn the_tile_and_region_bodies_follow_the_class_row() {
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 1);
-    run(&mut h, EE_UNITS_BODY_ADD_TO_REGION, 9, 0, 0);
-    assert_eq!(h.args(-7), [(9, 2, 0)]);
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2);
-    run(&mut h, EE_UNITS_BODY_ADD_TO_REGION, 9, 0, 0);
-    assert_eq!(h.ops(), [EE_UNITS_UCK_BODY]);
-    let mut h = Mock::default();
-    run(&mut h, EE_UNITS_BODY_ADD_TO_REGION, 9, 0, 0);
-    assert_eq!(h.args(EE_UNITS_UCK_D_BASE_ADD_TO_REGION), [(9, 0, 0)]);
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 5);
-    run(&mut h, EE_UNITS_BODY_ADD_TO_TILE, 9, 0, 0);
-    assert!(h.has(EE_UNITS_UCK_D_SUBMERGED_ADD_TO_TILE));
-    let mut h = Mock::default().answer(crate::units::uc_rest::EE_UNITS_UC_R_RTS_TILE_OF, 4);
-    run(&mut h, EE_UNITS_BODY_REMOVE_FROM_TILE, 9, 0, 0);
-    assert_eq!(h.args(crate::units::uc_rest::EE_UNITS_UC_R_RTS_TILE_REMOVE), [(4, 9, 0)]);
-}
-
-#[test]
-fn cargo_counts_the_population_unless_kept() {
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 1);
-    run(&mut h, EE_UNITS_BODY_CARGO_ADDED, 7, 1, 0);
-    assert!(!h.has(EE_UNITS_UCK_D_POPULATION_SUB));
-    run(&mut h, EE_UNITS_BODY_CARGO_ADDED, 7, 0, 0);
-    assert_eq!(h.args(EE_UNITS_UCK_D_POPULATION_SUB), [(7, 0, 0)]);
-    run(&mut h, EE_UNITS_BODY_CARGO_UNLOADED, 7, 0, 0);
-    assert!(h.has(EE_UNITS_UCK_D_POPULATION_ADD));
 }
 
 #[test]
@@ -106,12 +67,21 @@ fn the_air_sound_hands_its_out_pointers() {
 }
 
 #[test]
-fn priest_media_includes_the_indicator_in_both_directions() {
-    for (chosen, priest) in [(0, false), (1, true), (2, true)] {
-        for (row, load) in [(EE_UNITS_BODY_LOAD_MEDIA, true), (EE_UNITS_BODY_UNLOAD_MEDIA, false)] {
-            let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, chosen);
-            dispatch(&mut h, row, 10, 0, 50, 0, 0, None);
-            assert_eq!(h.media_requests, [(10, 50, load, priest)]);
+fn tile_membership_and_priest_media_follow_all_class_categories() {
+    use TilePlacement::*;
+    for (category, &kinds) in crate::units::kinds::EE_UNIT_CLASS_KINDS.iter().enumerate() {
+        let added = [Base, Footprint, OwnTile, Ambient, Resource, Submerged];
+        let removed = [Base, Footprint, OwnTile, Ambient];
+        assert_eq!(
+            tile_placement(kinds, true),
+            added[EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_ADD_TO_TILE][category] as usize]
+        );
+        assert_eq!(
+            tile_placement(kinds, false),
+            removed[EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_REMOVE_FROM_TILE][category] as usize]
+        );
+        for row in [EE_UNITS_BODY_LOAD_MEDIA, EE_UNITS_BODY_UNLOAD_MEDIA] {
+            assert_eq!(priest_media(kinds), matches!(EE_UNIT_CLASS_BODIES[row][category], 1 | 2));
         }
     }
 }
