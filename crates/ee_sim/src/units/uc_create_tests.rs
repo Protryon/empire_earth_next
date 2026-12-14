@@ -121,10 +121,9 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
     assert!(h.notices.contains(&CreationEvent::Attach { unit: 90, effect: 1, keep: false }));
     assert_eq!(h.args(EE_UNITS_UC_SET_GOAL), [(91, 92, 0)]);
     assert!(h.edits.iter().any(|(_, _, e)| matches!(e, UnitEdit::Velocity(2.5))));
-    assert!(h.edits.iter().any(|&(pos, target, edit)| pos <= h.at(EE_UNITS_UC_LAUNCH_PROJECTILE)
-        && target == 91
+    assert!(h.edits[..h.launches[0].0].iter().any(|&(_, target, edit)| target == 91
         && matches!(edit, UnitEdit::Height(_))));
-    assert_eq!(h.args(EE_UNITS_UC_LAUNCH_PROJECTILE)[0].0, 30);
+    assert_eq!(h.launches[0].1, 30);
     assert!(h.projections_to_tile.is_empty());
 }
 
@@ -136,7 +135,7 @@ fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
     launch_shot(&mut h, 1, 2, 0, [5.0, 6.0, 0.0], 77);
     assert!(!h.projections_to_tile.is_empty());
     assert!(h.spawn_tiles.is_empty());
-    assert_eq!(h.args(EE_UNITS_UC_LAUNCH_PROJECTILE)[0].0, 33);
+    assert_eq!(h.launches[0].1, 33);
     assert!(h.has(EE_UNITS_UC_NEW_ATTACK_GROUND));
 }
 
@@ -177,7 +176,8 @@ fn a_dying_unit_spawns_plays_and_stops() {
 
 #[test]
 fn an_icbm_dies_silently() {
-    let mut h = Mock::default().unit_type(UNIT_TYPE_CP_ICBM).answer(EE_UNITS_UC_UNIT_IS_WALL, 1);
+    let mut h = Mock::default().unit_type(UNIT_TYPE_CP_ICBM);
+    h.wall = true;
     h.death_audio = 7;
     h.creation.death_effect = 8;
     unit_died(&mut h, 1, 2);
@@ -189,8 +189,8 @@ fn an_icbm_dies_silently() {
 fn a_safe_location_is_sought_by_computer_players_only() {
     let mut h = Mock { escape: Some([1.0, 2.0]), ..Default::default() };
     find_safe_location(&mut h, 1, 2);
-    assert_eq!(h.ops(), [EE_UNITS_UC_COMPUTER_PLAYER]);
-    let mut h = Mock::default().answer(EE_UNITS_UC_COMPUTER_PLAYER, 9);
+    assert!(h.start_actions.is_empty() && h.path_drops.is_empty());
+    let mut h = Mock { computer: true, ..Default::default() };
     h.new_goal_2d = 44;
     h.escape = Some([1.0, 2.0]);
     find_safe_location(&mut h, 1, 2);
@@ -203,6 +203,9 @@ fn a_goalless_unit_walks_to_its_tile_centre() {
     let mut h = Mock::default().with_coords(4, 5).at_height(1.5);
     move_to_tile_centre(&mut h, 1, 2);
     assert_eq!(h.locations_3d[0], [4.5, 5.5, 1.5]);
+    h.flying = Some(10.0);
+    move_to_tile_centre(&mut h, 1, 2);
+    assert_eq!(h.locations_3d[1], [4.5, 5.5, 10.0]);
 }
 
 #[test]

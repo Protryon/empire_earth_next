@@ -161,18 +161,10 @@ pub const EE_UNITS_UC_TERRAIN_PITCH: i32 = 307;
 pub const EE_UNITS_UC_TERRAIN_ROLL: i32 = 308;
 /// complex unit `a`'s `mPhysicalModel.SetLocation(the supplied transformation)`
 pub const EE_UNITS_UC_SET_PHYSICAL_LOCATION: i32 = 342;
-/// class `a`'s `LaunchProjectile(complex unit b, GE3DPoint(f[0], f[1], f[2]))`
-pub const EE_UNITS_UC_LAUNCH_PROJECTILE: i32 = 358;
 /// `EECombatChainCapture(a, launch input b, the chain, launch output c)`
 pub const EE_UNITS_UC_CHAIN_CAPTURE: i32 = 369;
-/// `unit->mUnitClass->mIsWall`
-pub const EE_UNITS_UC_UNIT_IS_WALL: i32 = 391;
-/// `unit->mPlayer->mComputerPlayer`
-pub const EE_UNITS_UC_COMPUTER_PLAYER: i32 = 393;
 /// `unit->SetGoal(goal a, 0, 0)`
 pub const EE_UNITS_UC_SET_GOAL_SELF: i32 = 395;
-/// `unit->mUnitClass->mCanFly`
-pub const EE_UNITS_UC_CAN_FLY: i32 = 398;
 
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
@@ -193,6 +185,7 @@ const MOVEMENT_AIR: i64 = 1;
 const ACTION_IDLE: i64 = 5000;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 /// `kWorldTileStrayDistance` (the world table's row)
+#[cfg(not(test))]
 pub(super) const WORLD_TILE_STRAY_DISTANCE: i64 = 78;
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`, `EE_COMBAT_TAG('C', 'B', 'L', 'T')`
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`: the first letter in the low byte
@@ -645,8 +638,7 @@ fn arm_shot<H: UcHost + ?Sized>(s: &mut S<'_, H>, shot: u64, shot_class: u64, ta
     let here = s.h.physical_position(unit);
     let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Height(here[2]));
-    let mut p = location;
-    s.point(EE_UNITS_UC_LAUNCH_PROJECTILE, shot_class, complex as i64, 0, &mut p);
+    s.h.launch_projectile(shot_class, complex, location);
 }
 
 /// Launch and capture the same owned chain, from the local tag to its parents.
@@ -786,7 +778,7 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
 /// `UnitDied(unit)`: the death class spawned, the death effect and sound (not for ICBMs), the dying animation (not
 /// for walls); the unit uncommandable, its path dropped.
 pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     s.h.place_death_class(class, unit);
     if s.h.producer_type(unit) != UNIT_TYPE_CP_ICBM {
         let effect = s.h.class_profile(class).death_effect;
@@ -800,7 +792,7 @@ pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
     }
     s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(2));
-    if s.s(EE_UNITS_UC_UNIT_IS_WALL) == 0 {
+    if !s.h.unit_is_wall(unit) {
         s.h.play_animation(s.unit, 4);
     }
     s.h.edit_unit(s.unit, UnitEdit::DisableCommands);
@@ -809,7 +801,7 @@ pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `FindSafeLocation(unit)`: a computer player's unit sent to an escape point, when one is found.
 pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if h.uc(EE_UNITS_UC_COMPUTER_PLAYER, class, unit, 0, 0, 0, &mut [0.0; 4]) == 0 {
+    if !h.computer_controlled(unit) {
         return;
     }
     let Some(point) = h.escape_point(unit) else {
@@ -831,7 +823,7 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(0));
         s.h.drop_unit_path(unit);
         let [x, y] = s.h.tile_coords(s.unit).map(|v| v as f32 + 0.5);
-        let z = if s.s(EE_UNITS_UC_CAN_FLY) == 1 { s.h.flight_height(unit) } else { s.h.unit_ground_height(unit) };
+        let z = if s.h.unit_can_fly(unit) { s.h.flight_height(unit) } else { s.h.unit_ground_height(unit) };
         let goal = s.h.new_location([x, y, z]);
         s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
     } else {

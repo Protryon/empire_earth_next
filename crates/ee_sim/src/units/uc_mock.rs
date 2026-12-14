@@ -10,6 +10,10 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub wall: bool,
+    pub computer: bool,
+    pub flying: Option<f32>,
+    pub launches: Vec<(usize, u64, u64, [f32; 3])>,
     pub sound_params: [f32; 3],
     pub spawn_tiles: Vec<(u64, u64, [i32; 2], i32)>,
     pub spawn_points: Vec<(u64, u64, [[f32; 4]; 4], i64)>,
@@ -344,6 +348,13 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn unit_is_wall(&mut self, _: u64) -> bool { self.wall }
+    fn computer_controlled(&mut self, _: u64) -> bool { self.computer }
+    fn unit_can_fly(&mut self, _: u64) -> bool { self.flying.is_some() }
+    fn flight_height(&mut self, _: u64) -> f32 { self.flying.unwrap() }
+    fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
+        self.launches.push((self.edits.len(), class, unit, location));
+    }
     fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound) -> [f32; 3] {
         self.sound_params
     }

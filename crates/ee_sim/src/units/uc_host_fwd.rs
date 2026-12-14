@@ -23,7 +23,6 @@ use crate::world::view::{ClassView, WorldRead, WorldView};
 use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
-use crate::units::uc_create::*;
 use crate::units::uc_rest::*;
 
 fn ptr_mut<T>(addr: u64) -> *mut T {
@@ -237,9 +236,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::astar::objects::with_continent(a, |c| c.category).unwrap_or(0)
                 == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8,
         ),
-        EE_UNITS_UC_LAUNCH_PROJECTILE => {
-            i64::from(crate::units::uck_dispatch::game::launch_projectile(a, b as u64, [f[0], f[1], f[2]]))
-        }
         // the weather's IsInStorm(the unit's tile, false, true)
         EE_UNITS_UC_IN_STORM => {
             let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY))?;
