@@ -14,6 +14,7 @@ use crate::combat::flight::{
 };
 use crate::combat::{arc, EeCombatArcIn, EeCombatArcOut};
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
+use crate::units::pm::Rates;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
 /// The capture tags (`EE_COMBAT_TAG`: the four characters, little-endian).
@@ -189,52 +190,51 @@ pub fn trample_min() -> f32 {
         .map_or(0.5, |entry| entry.mFloatValue)
 }
 
-// ---- the unit's group-aware rates (`EEComplexUnit::GetMaxVelocity` .. and `EEActiveGroup::Get*(unit)`)
+/// Use one source for both axes, preserving the precomputed inverses.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct MotionRates {
+    pub linear: Rates,
+    pub angular: Rates,
+}
 
-/// `GetMaxVelocity()`
-pub const EE_UNITS_PM_RATE_MAX_VELOCITY: i32 = 0;
-/// `GetAcceleration()`
-pub const EE_UNITS_PM_RATE_ACCELERATION: i32 = 1;
-/// `GetInverseAcceleration()`
-pub const EE_UNITS_PM_RATE_INVERSE_ACCELERATION: i32 = 2;
-/// `GetAngularAcceleration()`
-pub const EE_UNITS_PM_RATE_ANGULAR_ACCELERATION: i32 = 3;
-/// `GetMaxAngularVelocity()`
-pub const EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY: i32 = 4;
-/// `GetInverseAngularAcceleration()`
-pub const EE_UNITS_PM_RATE_INVERSE_ANGULAR_ACCELERATION: i32 = 5;
-
-/// The unit's rate `which`: its active group's when the group moves together, else its stats'.
-pub fn rate(group: Option<&EeUnitsActiveGroupFields>, stats: &EeUnitsUnitClassUpgradeFields, which: i32) -> f32 {
-    let together = group.filter(|g| g.mMovesTogether);
-    match which {
-        EE_UNITS_PM_RATE_MAX_VELOCITY => together.map_or(stats.mMaxVelocity, |g| g.mSpeed),
-        EE_UNITS_PM_RATE_ACCELERATION => together.map_or(stats.mAcceleration, |g| g.mAcceleration),
-        EE_UNITS_PM_RATE_INVERSE_ACCELERATION => {
-            together.map_or(stats.mInverseAcceleration, |g| g.mInverseAcceleration)
+impl MotionRates {
+    fn from_stats(group: Option<&EeUnitsActiveGroupFields>, stats: &EeUnitsUnitClassUpgradeFields) -> Self {
+        if let Some(g) = group.filter(|g| g.mMovesTogether) {
+            Self {
+                linear: Rates { max: g.mSpeed, accel: g.mAcceleration, inverse_accel: g.mInverseAcceleration },
+                angular: Rates {
+                    max: g.mTurnSpeed,
+                    accel: g.mTurnAcceleration,
+                    inverse_accel: g.mInverseTurnAcceleration,
+                },
+            }
+        } else {
+            Self {
+                linear: Rates {
+                    max: stats.mMaxVelocity,
+                    accel: stats.mAcceleration,
+                    inverse_accel: stats.mInverseAcceleration,
+                },
+                angular: Rates {
+                    max: stats.mMaxAngularVelocity,
+                    accel: stats.mAngularAcceleration,
+                    inverse_accel: stats.mInverseAngularAcceleration,
+                },
+            }
         }
-        EE_UNITS_PM_RATE_ANGULAR_ACCELERATION => together.map_or(stats.mAngularAcceleration, |g| g.mTurnAcceleration),
-        EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY => together.map_or(stats.mMaxAngularVelocity, |g| g.mTurnSpeed),
-        _ => together.map_or(stats.mInverseAngularAcceleration, |g| g.mInverseTurnAcceleration),
     }
 }
 
-/// A single snapshot for all rates used by one decision. Group membership
-/// can change between decisions, so keep the borrow local to this call.
-pub(super) fn rates_in<const N: usize>(w: &crate::World, u: &crate::world::Unit, which: [i32; N]) -> [f32; N] {
-    let Some(stats) = u.unit.mStats.and_then(|id| w.upgrade(id.raw_u64())) else { return [0.; N] };
+/// Group membership can change between decisions. Resolve it once per decision.
+pub(super) fn rates_in(w: &crate::World, u: &crate::world::Unit) -> MotionRates {
+    let Some(stats) = u.unit.mStats.and_then(|id| w.upgrade(id.raw_u64())) else { return MotionRates::default() };
     let group = u.complex.mActiveGroup.and_then(|id| w.groups().get(id)).map(|g| &g.fields);
-    which.map(|key| rate(group, &stats.fields, key))
+    MotionRates::from_stats(group, &stats.fields)
 }
 
 #[cfg(not(test))]
-pub(super) fn unit_rates<const N: usize>(unit: u64, which: [i32; N]) -> [f32; N] {
-    crate::units::host_fwd::with_world_unit(unit, |w, u| rates_in(w, u, which)).unwrap_or([0.; N])
-}
-
-#[cfg(not(test))]
-pub fn unit_rate(unit: u64, which: i32) -> f32 {
-    unit_rates(unit, [which])[0]
+pub(crate) fn unit_rates(unit: u64) -> MotionRates {
+    crate::units::host_fwd::with_world_unit(unit, rates_in).unwrap_or_default()
 }
 
 pub(super) fn turn_input_in(
@@ -243,15 +243,7 @@ pub(super) fn turn_input_in(
     cls: Option<&crate::world::UnitClass>,
     facing: bool,
 ) -> crate::units::physics::EeUnitsTurnIn {
-    let [accel, max, inverse_accel] = rates_in(
-        w,
-        u,
-        [
-            EE_UNITS_PM_RATE_ANGULAR_ACCELERATION,
-            EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY,
-            EE_UNITS_PM_RATE_INVERSE_ANGULAR_ACCELERATION,
-        ],
-    );
+    let Rates { accel, max, inverse_accel } = rates_in(w, u).angular;
     let class = cls.filter(|_| facing);
     crate::units::physics::EeUnitsTurnIn {
         accel,
@@ -271,11 +263,7 @@ pub(super) fn speed_input_in(
     cls: Option<&crate::world::UnitClass>,
     helicopter: bool,
 ) -> crate::units::physics::EeUnitsSpeedIn {
-    let [max_speed, accel, inverse_accel] = rates_in(
-        w,
-        u,
-        [EE_UNITS_PM_RATE_MAX_VELOCITY, EE_UNITS_PM_RATE_ACCELERATION, EE_UNITS_PM_RATE_INVERSE_ACCELERATION],
-    );
+    let Rates { max: max_speed, accel, inverse_accel } = rates_in(w, u).linear;
     let path = u.waypoints.as_deref();
     let waypoints = path.map_or(0, |p| p.len() as i32);
     let path_length = path.filter(|_| waypoints >= 2).and_then(|p| p.path_start()).map_or(0., |(_, len)| len);
@@ -489,6 +477,9 @@ mod tests {
         let mut world = crate::World::new();
         let mut unit = crate::world::Unit::new(true);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.fields.mMaxVelocity = 7.;
+        stats.fields.mAcceleration = 8.;
+        stats.fields.mInverseAcceleration = 9.;
         stats.fields.mAngularAcceleration = 1.;
         stats.fields.mMaxAngularVelocity = 2.;
         stats.fields.mInverseAngularAcceleration = 3.;
@@ -496,21 +487,25 @@ mod tests {
         unit.unit.mStats = crate::ids::StatsHandle::from_u64(h);
         let mut group = crate::world::Group::default();
         group.fields.mMovesTogether = true;
+        group.fields.mSpeed = 10.;
+        group.fields.mAcceleration = 11.;
+        group.fields.mInverseAcceleration = 12.;
         group.fields.mTurnAcceleration = 4.;
         group.fields.mTurnSpeed = 5.;
         group.fields.mInverseTurnAcceleration = 6.;
         let gid = world.groups_mut().alloc(group);
         unit.complex.mActiveGroup = Some(gid);
-        let turn = [
-            EE_UNITS_PM_RATE_ANGULAR_ACCELERATION,
-            EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY,
-            EE_UNITS_PM_RATE_INVERSE_ANGULAR_ACCELERATION,
-        ];
-        assert_eq!(rates_in(&world, &unit, turn), [4., 5., 6.]);
+        let turn = turn_input_in(&world, &unit, None, false);
+        assert_eq!([turn.accel, turn.max, turn.inverse_accel], [4., 5., 6.]);
+        let speed = speed_input_in(&world, &unit, None, false);
+        assert_eq!([speed.max_speed, speed.accel, speed.inverse_accel], [10., 11., 12.]);
         world.groups_mut().remove(gid).unwrap();
-        assert_eq!(rates_in(&world, &unit, turn), [1., 2., 3.]);
+        let turn = turn_input_in(&world, &unit, None, false);
+        assert_eq!([turn.accel, turn.max, turn.inverse_accel], [1., 2., 3.]);
+        let speed = speed_input_in(&world, &unit, None, false);
+        assert_eq!([speed.max_speed, speed.accel, speed.inverse_accel], [7., 8., 9.]);
         world.remove_upgrade(h).unwrap();
-        assert_eq!(rates_in(&world, &unit, turn), [0.; 3]);
+        assert_eq!(rates_in(&world, &unit), MotionRates::default());
     }
 
     #[test]
@@ -533,13 +528,19 @@ mod tests {
             mInverseTurnAcceleration: 16.0,
             ..Default::default()
         };
-        for which in 0..6 {
-            assert_eq!(rate(None, &stats, which), (which + 1) as f32);
-            assert_eq!(rate(Some(&group), &stats, which), (which + 1) as f32);
-        }
+        let solo = MotionRates {
+            linear: Rates { max: 1., accel: 2., inverse_accel: 3. },
+            angular: Rates { accel: 4., max: 5., inverse_accel: 6. },
+        };
+        assert_eq!(MotionRates::from_stats(None, &stats), solo);
+        assert_eq!(MotionRates::from_stats(Some(&group), &stats), solo);
         group.mMovesTogether = true;
-        for which in 0..6 {
-            assert_eq!(rate(Some(&group), &stats, which), (which + 11) as f32);
-        }
+        assert_eq!(
+            MotionRates::from_stats(Some(&group), &stats),
+            MotionRates {
+                linear: Rates { max: 11., accel: 12., inverse_accel: 13. },
+                angular: Rates { accel: 14., max: 15., inverse_accel: 16. },
+            }
+        );
     }
 }

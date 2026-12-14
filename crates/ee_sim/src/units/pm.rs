@@ -198,11 +198,18 @@ pub struct CollisionMotion {
     pub goal_kind: u8,
 }
 
+/// Velocity and acceleration limits along a linear or angular axis.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Rates {
+    pub accel: f32,
+    pub max: f32,
+    pub inverse_accel: f32,
+}
+
 impl CollisionMotion {
     pub(super) fn from_unit(w: &crate::World, u: &crate::world::Unit, cls: Option<&crate::world::UnitClass>) -> Self {
         let cx = &u.complex;
-        let [max_velocity] =
-            crate::units::pm_flight::rates_in(w, u, [crate::units::pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY]);
+        let max_velocity = crate::units::pm_flight::rates_in(w, u).linear.max;
         Self {
             location: u.physical_model.location,
             radius: cx.mCollisionRadius,
@@ -303,8 +310,12 @@ pub trait PmHost {
     fn max_angular_velocity(&mut self, obj: u64) -> f32;
     fn inverse_angular_acceleration(&mut self, obj: u64) -> f32;
     /// Rates used together for one turn or pitch decision.
-    fn turn_rates(&mut self, obj: u64) -> [f32; 3] {
-        [self.angular_acceleration(obj), self.max_angular_velocity(obj), self.inverse_angular_acceleration(obj)]
+    fn turn_rates(&mut self, obj: u64) -> Rates {
+        Rates {
+            accel: self.angular_acceleration(obj),
+            max: self.max_angular_velocity(obj),
+            inverse_accel: self.inverse_angular_acceleration(obj),
+        }
     }
     fn steady_turn_inputs(&mut self, obj: u64) -> SteadyTurnInputs {
         let stats = self.stats(obj);
@@ -322,7 +333,7 @@ pub trait PmHost {
     }
     /// The instantaneous inputs for one turn. The tick and target come from the caller.
     fn turn_input(&mut self, obj: u64, facing: bool) -> EeUnitsTurnIn {
-        let [accel, max, inverse_accel] = self.turn_rates(obj);
+        let Rates { accel, max, inverse_accel } = self.turn_rates(obj);
         let rate = self.angular_velocity(obj).yaw;
         let class = self.class(obj);
         EeUnitsTurnIn {
@@ -1082,9 +1093,9 @@ pub(crate) fn spin_down_at(c: &mut Ctx, u: EeUnitsPmUnit, location: &GeTransform
 }
 
 fn pitch_in(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool) -> EeUnitsPitchIn {
-    let [accel, max, inverse] = if naval {
+    let Rates { accel, max, inverse_accel } = if naval {
         let class = c.h.class(u.obj);
-        [class.angular_acceleration, class.max_angular_velocity, 0.]
+        Rates { accel: class.angular_acceleration, max: class.max_angular_velocity, inverse_accel: 0. }
     } else {
         c.h.turn_rates(u.obj)
     };
@@ -1093,7 +1104,7 @@ fn pitch_in(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool) -> EeUnitsPitchIn {
         ticks_per_second: c.t.ticks_per_second,
         accel,
         max,
-        inverse_accel: inverse,
+        inverse_accel,
         rate: c.h.angular_velocity(u.obj).pitch,
         naval: u8::from(naval),
     }

@@ -67,7 +67,7 @@ impl StatusHost for ClsGame {
         self.0.enemy(player, id)
     }
     fn max_velocity(&mut self, unit: u64) -> f32 {
-        crate::units::pm_flight::unit_rate(unit, crate::units::pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY)
+        crate::units::pm_flight::unit_rates(unit).linear.max
     }
     fn random(&mut self) -> f32 {
         crate::units::uc_view::physics_generate()

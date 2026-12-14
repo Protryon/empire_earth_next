@@ -747,7 +747,7 @@ impl CondHost for ClsGame {
         crate::combat::cg_query::cgq_is_enemy_within_range(unit)
     }
     fn max_velocity(&mut self, unit: u64) -> f32 {
-        crate::units::pm_flight::unit_rate(unit, crate::units::pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY)
+        crate::units::pm_flight::unit_rates(unit).linear.max
     }
     fn can_convert(&mut self, unit: u64, target: u64) -> bool {
         crate::units::ucp_people::game::conversion(unit, target).0
