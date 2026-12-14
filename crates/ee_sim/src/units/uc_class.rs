@@ -90,7 +90,6 @@ pub const EE_UNITS_UC_SORT_TYPES: i32 = 667;
 pub enum UnitClassRequest {
     EffectCovers { effect: usize, player: u32, unit: usize, point: [f32; 2] },
     InView(usize),
-    ResetGroupPanel,
 }
 
 /// Read a registered dbobjects row by value. Its address identifies a byte

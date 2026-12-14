@@ -57,14 +57,6 @@ pub(crate) fn uc_host(request: ee_sim::units::uc_class::UnitClassRequest) -> i64
                 None => placed.visible(viewport, ortho).unwrap_or(false),
             })
         }
-        ResetGroupPanel => {
-            let form = crate::screens::ui_objects::main_game_form();
-            if !form.is_null() {
-                let main_group = crate::screens::main_form_fields::main_group_key(form as usize);
-                crate::gamecpp::msg_direct::main_group_reset(main_group);
-            }
-            0
-        }
     }
 }
 

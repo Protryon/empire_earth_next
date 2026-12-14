@@ -1,5 +1,5 @@
 //! Resolve unit class statements using simulation-owned records. Only asset
-//! loading, visibility, area coverage and group-panel updates call the game.
+//! loading, visibility and area coverage call the game.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -349,7 +349,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             point: [f[0], f[1]],
         }),
         EE_UNITS_UC_IN_VIEW => (crate::host::game().ee_units_uc_host)(UnitClassRequest::InView(unit as usize)),
-        EE_UNITS_UC_RESET_GROUP_PANEL => (crate::host::game().ee_units_uc_host)(UnitClassRequest::ResetGroupPanel),
+        EE_UNITS_UC_RESET_GROUP_PANEL => {
+            crate::world::game_hooks::shared().ui.reset_panel();
+            0
+        }
         EE_UNITS_UC_SIMPLE_CREATE => crate::units::eu_more::game::create_unit(class, [b as i32, c as i32], a) as i64,
         EE_UNITS_UC_SET_MEDIA_LOADED => {
             class_op(ClassOp::MediaLoaded(b != 0));

@@ -80,9 +80,35 @@ impl PendingChat {
 pub struct UiRegistration {
     target: RwLock<Weak<UiPosts>>,
     pending: Mutex<PendingChat>,
+    group: RwLock<Weak<PanelReset>>,
+}
+
+/// The current main group owns this flag. An old simulation update can never
+/// reset the replacement group, even when both panels belong to the same UI.
+#[derive(Debug, Default)]
+pub struct PanelReset(AtomicBool);
+
+impl PanelReset {
+    pub fn set(&self, value: bool) {
+        self.0.store(value, Ordering::Release);
+    }
+
+    pub fn pending(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
 }
 
 impl UiRegistration {
+    pub fn register_panel(&self, reset: &Arc<PanelReset>) {
+        *self.group.write().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(reset);
+    }
+
+    pub fn reset_panel(&self) {
+        if let Some(flag) = self.group.read().unwrap_or_else(|e| e.into_inner()).upgrade() {
+            flag.set(true);
+        }
+    }
+
     pub fn pending_chat(&self) -> std::sync::MutexGuard<'_, PendingChat> {
         self.pending.lock().unwrap()
     }
@@ -221,6 +247,23 @@ mod tests {
         assert!(editor.in_editor());
         drop(mode);
         assert!(!editor.in_editor());
+    }
+    #[test]
+    fn reset_follows_the_panel_and_never_keeps_it_alive() {
+        let ui = UiRegistration::default();
+        let old = Arc::new(PanelReset::default());
+        let current = Arc::new(PanelReset::default());
+        ui.register_panel(&old);
+        ui.reset_panel();
+        assert!(old.pending());
+        old.set(false);
+        ui.register_panel(&current);
+        std::thread::scope(|s| s.spawn(|| ui.reset_panel()).join().unwrap());
+        assert!(current.pending());
+        assert!(!old.pending());
+        drop(current);
+        assert!(ui.group.read().unwrap().upgrade().is_none());
+        ui.reset_panel();
     }
 
     #[test]
