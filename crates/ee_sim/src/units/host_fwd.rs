@@ -913,16 +913,6 @@ pub(in crate::units) fn ub<C>(
                 .to_bits(),
             )
         }
-        EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS | EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS => {
-            crate::world::unit_class_upgrade::with_upgrade_class(a, |upgrade, base| {
-                if op == EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS {
-                    base.map_or(0, |class| class.fields.mHitPoints as i64)
-                } else {
-                    upgrade.fields.mMaxHitPoints as i64
-                }
-            })
-            .unwrap_or(0)
-        }
         EE_UNITS_UB_KILL => {
             crate::units::unit_calls::game::kill(a, c & 1 != 0, c & 2 != 0, c & 4 != 0);
             0
@@ -974,17 +964,6 @@ pub(in crate::units) fn ub<C>(
             c != 0,
         )),
         EE_UNITS_UB_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
-        EE_UNITS_UB_MARK_AREA_EFFECTS => {
-            crate::world::game_hooks::area_records().mark_generated_dirty(a);
-            0
-        }
-        EE_UNITS_UB_NUM_PENDING => crate::units::rec::with_player_ref(a, |pl| {
-            pl.lists.as_deref().map_or(0, |l| {
-                crate::units::player_lists::ee_units_lists_len(l, crate::units::player_lists::PlayerList::Pending)
-            })
-        })
-        .unwrap_or(0) as u32 as i64,
-        EE_UNITS_UB_PENDING_UNIT => crate::units::player_units::pending_unit(a, c as u32 as usize).unwrap_or(0) as i64,
         EE_UNITS_UB_QUEUE_SWAP => {
             crate::app::active::queue_swap(a, b);
             0
