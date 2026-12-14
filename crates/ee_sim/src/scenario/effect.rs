@@ -570,7 +570,7 @@ fn freeze_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields, freeze: bool) {
             continue;
         }
         if freeze {
-            h.world(WorldOp::ClearGoals(id, 0));
+            h.world(WorldOp::ClearGoals(id as u32, 0));
             let category = unit(h, id, EffectUnitField::Category);
             if flies(category) && unit(h, id, EffectUnitField::Command) != EE_SCENARIO_K_ACTION_IDLE {
                 h.world(WorldOp::Action(id, EE_SCENARIO_K_ACTION_CIRCLE));
@@ -579,13 +579,13 @@ fn freeze_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields, freeze: bool) {
             } else if unit(h, id, EffectUnitField::Wall) == 0 {
                 h.world(WorldOp::Action(id, EE_SCENARIO_K_ACTION_IDLE));
             }
-            h.world(WorldOp::SetDeletable(id, 0));
+            h.world(WorldOp::SetDeletable(id as u32, false));
         } else {
             let deletable = unit(h, id, EffectUnitField::ClassDeletable);
-            h.world(WorldOp::SetDeletable(id, deletable));
+            h.world(WorldOp::SetDeletable(id as u32, deletable != 0));
         }
-        h.world(WorldOp::SetDisabled(id, freeze as i64));
-        h.world(WorldOp::SetCommandable(id, !freeze as i64));
+        h.world(WorldOp::SetDisabled(id as u32, freeze));
+        h.world(WorldOp::SetCommandable(id as u32, !freeze));
     }
 }
 
@@ -715,7 +715,7 @@ fn set_units_stance<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 h.world(WorldOp::StanceExplore(id));
             }
             1 => {
-                h.world(WorldOp::ClearQueue(id, 0));
+                h.world(WorldOp::ClearQueue(id as u32, 0));
                 let action = if flies(unit(h, id, EffectUnitField::Category)) { 0x3f0 } else { 0x1388 };
                 h.world(WorldOp::Action(id, action));
             }
