@@ -74,14 +74,6 @@ pub(crate) fn fwd_view(
                 );
                 0
             }
-            (_, EE_UNITS_UC_RELEASE_SOUND) => {
-                crate::units::cu_small::release_sound(&mut crate::units::cu_body::game::Game::default(), unit);
-                0
-            }
-            (_, EE_UNITS_UC_SET_SOUND) => {
-                crate::units::cu_small::set_sound(&mut crate::units::cu_body::game::Game::default(), unit, a);
-                0
-            }
             (_, EE_UNITS_UC_FIRE_SHOT) => {
                 crate::units::ucn_noted::ee_units_ucn_fire_shot(class, unit);
                 0
