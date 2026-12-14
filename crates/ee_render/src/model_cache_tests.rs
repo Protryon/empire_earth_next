@@ -242,6 +242,28 @@ fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
     assert_eq!(cache.remove(root), OK);
 }
 
+#[test]
+fn simulation_placements_share_renderer_references_and_collision_ids() {
+    let cache = ModelCache::new();
+    let models = cache.model_reader();
+    let root = cache.store(b"placed", &hierarchy(), &[]).unwrap();
+    let id = cache.collision_id(root);
+    assert!(!id.is_null());
+    let mut slot = None;
+    assert_eq!(models.set_placed_model(&mut slot, Some(root)), id);
+    assert_eq!(cache.references(root), 2);
+    assert_eq!(cache.remove_all(), managers::IN_USE);
+    cache.reference(root);
+    assert_eq!(models.set_placed_model(&mut slot, Some(root)), id);
+    assert_eq!(cache.references(root), 3);
+    cache.dereference(root);
+    assert!(models.set_placed_model(&mut slot, None).is_null());
+    assert!(slot.is_none());
+    assert!(!cache.is_live(root));
+    assert!(models.info(root).is_none());
+    ee_sim::world::game_hooks::with_world(|w| assert!(!w.collision().contains(id)));
+}
+
 /// The references: the cache holds one on a root; above two a dereference drops one; at two or one the root leaves
 /// the cache and goes with its sub-models (their collision geometry too), and its handles find nothing after.
 #[test]

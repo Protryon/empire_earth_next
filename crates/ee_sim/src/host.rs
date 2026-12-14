@@ -36,11 +36,6 @@ pub struct GameHost {
     pub ee_scenariocpp_text_op: fn(u64, u32, i32, &CStr, &CStr, &mut Vec<u8>) -> bool,
     pub scenario_capture_physics: fn(crate::scenario::sm_capture::CapturePhysics) -> u32,
     pub ee_units_g_calamity_create: fn(crate::tech::calamity_record::ResolvedCast),
-    /// A player's pending unit (rts units.rs), the physics' unit
-    pub ee_ge_pm_set_model: fn(
-        &mut Option<crate::geom::model_handle::ModelHandle>,
-        Option<crate::geom::model_handle::ModelHandle>,
-    ) -> crate::geom::collision::CollisionModelId,
     pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction),
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
