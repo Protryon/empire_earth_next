@@ -8,6 +8,8 @@ use crate::scenario::aivar::lrintf;
 use crate::scenario::class_attribute::unit_amount;
 use crate::scenario::ftol;
 use crate::scenario::host::Host;
+#[cfg(test)]
+use crate::scenario::host::ScenarioRead;
 
 /// `gPhysics->GetRandom(a, b)` (both inclusive; the physics stream).
 pub const EE_SCENARIO_WORLD_CU_RANDOM: u32 = 190;
@@ -261,7 +263,7 @@ mod tests {
     }
 
     impl Host for World {
-        fn read4(&mut self, _op: u32, _a: i32, _b: i32, _c: i32, _d: i32) -> i64 {
+        fn read(&mut self, _op: ScenarioRead) -> i64 {
             0
         }
         fn world(&mut self, op: u32, args: [i64; 6]) -> i64 {

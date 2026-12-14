@@ -1,4 +1,5 @@
 use super::*;
+use crate::scenario::host::ScenarioRead;
 
 /// A fake trigger: its texts, numbers and two entry lists of (first, second, operator).
 #[derive(Default, Clone)]
@@ -184,7 +185,7 @@ fn copy_takes_texts_entries_and_numbers_but_the_start_time() {
 struct Conditions;
 
 impl Host for Conditions {
-    fn read4(&mut self, _op: u32, _a: i32, _b: i32, _c: i32, _d: i32) -> i64 {
+    fn read(&mut self, _op: ScenarioRead) -> i64 {
         1
     }
 }

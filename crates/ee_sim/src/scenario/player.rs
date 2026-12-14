@@ -6,11 +6,8 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::scenario::host::{
-    Host, EE_SCENARIO_READ_COMPUTER_DIFFICULTY, EE_SCENARIO_READ_MINING_LIMIT, EE_SCENARIO_READ_PLAYER_EXISTS,
-    EE_SCENARIO_READ_PLAYER_ID, EE_SCENARIO_READ_RANDOM, EE_SCENARIO_READ_RESOURCE, EE_SCENARIO_READ_SHARE_BONUS,
-    EE_SCENARIO_READ_TRIBUTE, EE_SCENARIO_READ_VARIABLE, EE_SCENARIO_READ_WORLD_POPULATION_LIMIT,
-};
+use crate::scenario::host::Host;
+use crate::scenario::host::ScenarioRead;
 
 /// `SetPlayerAttribute(player, b, c, d)` again, through the C++ entry (the any/all resources' recursion).
 pub const EE_SCENARIO_WRITE_SET_ATTRIBUTE: u32 = 0;
@@ -56,7 +53,7 @@ pub fn set_player_attribute<H: Host>(h: &mut H, player: i32, attribute: u32, mod
         a = a.wrapping_neg();
     }
     let p = player as i32;
-    if h.read(EE_SCENARIO_READ_PLAYER_EXISTS, p, 0) == 0 {
+    if h.read(ScenarioRead::PlayerExists(p)) == 0 {
         return;
     }
     let exact = mode == MODE_EXACTLY;
@@ -64,7 +61,7 @@ pub fn set_player_attribute<H: Host>(h: &mut H, player: i32, attribute: u32, mod
     let level = |old: i32| if exact { a } else { old.wrapping_add(a) };
     match attribute {
         0 => {
-            let resource = h.read(EE_SCENARIO_READ_RANDOM, 2, 6);
+            let resource = h.read(ScenarioRead::Random(2, 6));
             h.write(EE_SCENARIO_WRITE_SET_ATTRIBUTE, player, resource, mode as i64, amount as i64);
         }
         1 => {
@@ -75,20 +72,20 @@ pub fn set_player_attribute<H: Host>(h: &mut H, player: i32, attribute: u32, mod
         2..=6 => {
             // stone, gold, wood, food, iron (kResource*)
             let index = [4, 5, 3, 2, 6][(attribute - 2) as usize];
-            let old = h.read(EE_SCENARIO_READ_RESOURCE, p, index) as i32;
+            let old = h.read(ScenarioRead::Resource(p, index)) as i32;
             h.write(EE_SCENARIO_WRITE_RESOURCE, player, index as i64, level(old) as i64, 0);
         }
         7 | 9 => {}
         8 => {
-            let world = h.read(EE_SCENARIO_READ_WORLD_POPULATION_LIMIT, 0, 0) as i32;
+            let world = h.read(ScenarioRead::WorldPopulationLimit) as i32;
             let limit = if exact {
                 a.wrapping_sub(world)
             } else {
-                (h.read(EE_SCENARIO_READ_SHARE_BONUS, p, 0) as i32).wrapping_add(a)
+                (h.read(ScenarioRead::ShareBonus(p)) as i32).wrapping_add(a)
             };
             h.write(EE_SCENARIO_WRITE_SHARE_BONUS, player, limit as i64, 0, 0);
-            let id = h.read(EE_SCENARIO_READ_PLAYER_ID, p, 0) as u32;
-            let world = h.read(EE_SCENARIO_READ_WORLD_POPULATION_LIMIT, 0, 0) as i32;
+            let id = h.read(ScenarioRead::PlayerId(p)) as u32;
+            let world = h.read(ScenarioRead::WorldPopulationLimit) as i32;
             h.write(
                 EE_SCENARIO_WRITE_PENDING_POPULATION,
                 player,
@@ -98,7 +95,7 @@ pub fn set_player_attribute<H: Host>(h: &mut H, player: i32, attribute: u32, mod
             );
         }
         10 => {
-            let difficulty = h.read(EE_SCENARIO_READ_COMPUTER_DIFFICULTY, p, 0);
+            let difficulty = h.read(ScenarioRead::ComputerDifficulty(p));
             if difficulty >= 0 {
                 let mut v = if exact { a } else { a.wrapping_add(difficulty as u32 as i32) };
                 if v >= 3 {
@@ -112,14 +109,14 @@ pub fn set_player_attribute<H: Host>(h: &mut H, player: i32, attribute: u32, mod
         }
         11..=20 => {
             let index = (attribute - 11) as i32;
-            let old = h.read(EE_SCENARIO_READ_VARIABLE, p, index) as u32;
+            let old = h.read(ScenarioRead::Variable(p, index)) as u32;
             let new = if exact { a as u32 } else { old.wrapping_add(a as u32) };
             h.write(EE_SCENARIO_WRITE_VARIABLE, player, index as i64, new as i64, 0);
         }
         21..=30 => {
             let (index, direction, resource) = tribute(attribute);
             if exact {
-                let old = h.read(EE_SCENARIO_READ_TRIBUTE, p, index as i32) as u32 as i32;
+                let old = h.read(ScenarioRead::Tribute(p, index as i32)) as u32 as i32;
                 let series = if direction == 0 { 0x11 } else { 0x12 };
                 h.write(EE_SCENARIO_WRITE_STATISTIC_ADD, player, series, a.wrapping_sub(old) as i64, 0);
                 h.write(EE_SCENARIO_WRITE_TRIBUTE, player, index, a as u32 as i64, 0);
@@ -133,7 +130,7 @@ pub fn set_player_attribute<H: Host>(h: &mut H, player: i32, attribute: u32, mod
                 let op = if exact { EE_SCENARIO_WRITE_STATISTIC_SET } else { EE_SCENARIO_WRITE_STATISTIC_ADD };
                 h.write(op, player, series, a as i64, 0);
             } else if attribute == 61 {
-                let old = h.read(EE_SCENARIO_READ_MINING_LIMIT, p, 0) as i32;
+                let old = h.read(ScenarioRead::MiningLimit(p)) as i32;
                 h.write(EE_SCENARIO_WRITE_MINING_LIMIT, player, level(old) as i64, 0, 0);
             }
         }
@@ -198,24 +195,24 @@ mod tests {
     }
 
     impl Host for Mock {
-        fn read4(&mut self, op: u32, a: i32, b: i32, _c: i32, _d: i32) -> i64 {
+        fn read(&mut self, op: ScenarioRead) -> i64 {
             match op {
-                EE_SCENARIO_READ_PLAYER_EXISTS => (self.exists && a == 3) as i64,
-                EE_SCENARIO_READ_RANDOM => {
+                ScenarioRead::PlayerExists(a) => (self.exists && a == 3) as i64,
+                ScenarioRead::Random(a, b) => {
                     let v = a as i64 + (self.seq % (b - a + 1) as u32) as i64;
                     self.seq += 1;
                     write!(self.log, " Random({a},{b})={v}").unwrap();
                     v
                 }
-                EE_SCENARIO_READ_RESOURCE => self.resources[b as usize] as i64,
-                EE_SCENARIO_READ_COMPUTER_DIFFICULTY => self.computer.map_or(-1, |d| d as i64),
-                EE_SCENARIO_READ_VARIABLE => self.variables[b as usize] as i64,
-                EE_SCENARIO_READ_TRIBUTE => self.tributes[b as usize] as i64,
-                EE_SCENARIO_READ_MINING_LIMIT => self.mining as i64,
-                EE_SCENARIO_READ_SHARE_BONUS => self.share as i64,
-                EE_SCENARIO_READ_WORLD_POPULATION_LIMIT => 200,
-                EE_SCENARIO_READ_PLAYER_ID => 3,
-                _ => panic!("read {op}"),
+                ScenarioRead::Resource(_a, b) => self.resources[b as usize] as i64,
+                ScenarioRead::ComputerDifficulty(_a) => self.computer.map_or(-1, |d| d as i64),
+                ScenarioRead::Variable(_a, b) => self.variables[b as usize] as i64,
+                ScenarioRead::Tribute(_a, b) => self.tributes[b as usize] as i64,
+                ScenarioRead::MiningLimit(_a) => self.mining as i64,
+                ScenarioRead::ShareBonus(_a) => self.share as i64,
+                ScenarioRead::WorldPopulationLimit => 200,
+                ScenarioRead::PlayerId(_a) => 3,
+                _ => panic!("read {op:?}"),
             }
         }
         fn write(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {

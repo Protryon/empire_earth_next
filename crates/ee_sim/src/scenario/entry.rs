@@ -203,6 +203,7 @@ pub use game::*;
 
 #[cfg(not(test))]
 pub mod game {
+    use crate::scenario::host::ScenarioRead;
     use std::ffi::c_void;
 
     use super::*;
@@ -740,9 +741,7 @@ pub mod game {
 
     /// The object reads of the record (objeval.rs, placement.rs): a unit count and id of the context's object or of
     /// the manager's object `a`; else None.
-    fn object_read(ctx: &crate::scenario::host::ScenarioHostTarget<'_>, op: u32, a: i32, b: i32) -> Option<i64> {
-        use crate::scenario::objeval::{EE_SCENARIO_READ_OBJ_UNIT_AT, EE_SCENARIO_READ_OBJ_UNIT_COUNT};
-        use crate::scenario::placement::{EE_SCENARIO_READ_OBJECT_UNIT_AT, EE_SCENARIO_READ_OBJECT_UNIT_COUNT};
+    fn object_read(ctx: &crate::scenario::host::ScenarioHostTarget<'_>, op: ScenarioRead) -> Option<i64> {
         let indexed = |i: i32| {
             let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
             elem_ptr(
@@ -754,33 +753,31 @@ pub mod game {
         };
         let context = || ctx.host().object;
         Some(match op {
-            EE_SCENARIO_READ_OBJ_UNIT_COUNT => with_object(context(), |o| o.mUnits.len() as i64),
-            EE_SCENARIO_READ_OBJ_UNIT_AT => with_object(context(), |o| o.mUnits.as_slice()[a as usize] as u32 as i64),
-            EE_SCENARIO_READ_OBJECT_UNIT_COUNT => with_object(indexed(a), |o| o.mUnits.len() as i64),
-            EE_SCENARIO_READ_OBJECT_UNIT_AT => {
+            ScenarioRead::ContextUnitCount => with_object(context(), |o| o.mUnits.len() as i64),
+            ScenarioRead::ContextUnitAt(a) => with_object(context(), |o| o.mUnits.as_slice()[a as usize] as u32 as i64),
+            ScenarioRead::ObjectUnitCount(a) => with_object(indexed(a), |o| o.mUnits.len() as i64),
+            ScenarioRead::ObjectUnitAt(a, b) => {
                 with_object(indexed(a), |o| o.mUnits.as_slice()[b as usize] as u32 as i64)
             }
             _ => return None,
         })
     }
 
-    /// Reads still needed after the world and player queries in `Host::read4`.
+    /// Reads still needed after the world and player queries in `Host::read`.
     pub(crate) fn read<G: ScenarioGame>(
         ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
-        op: u32,
-        args: [i32; 4],
+        op: ScenarioRead,
     ) -> i64 {
-        let [a, b, c, d] = args;
-        if let Some(v) = object_read(ctx, op, a, b) {
+        if let Some(v) = object_read(ctx, op) {
             return v;
         }
-        if op == crate::scenario::host::EE_SCENARIO_READ_CAPTURE_SEED {
+        if op == ScenarioRead::CaptureSeed {
             // the capture's seed (-1 outside a capture)
             return if active() { G::seed() as i64 } else { -1 };
         }
         let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         let hctx = ctx.host_mut();
-        crate::scenario::host_native::read::<G>(hctx, op, a, b, c, d, &unit_by_id, &manager)
+        crate::scenario::host_native::read::<G>(hctx, op, &unit_by_id, &manager)
     }
 
     pub(crate) fn host_object(index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {

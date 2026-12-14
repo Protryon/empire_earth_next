@@ -8,11 +8,8 @@
 use crate::scenario::ca_compose::{
     EE_SCENARIO_WK_EFFECT_ADD, EE_SCENARIO_WK_EFFECT_FIELDS, EE_SCENARIO_WK_EFFECT_FREE, EE_SCENARIO_WK_EFFECT_NEW,
 };
-use crate::scenario::host::*;
+use crate::scenario::host::ScenarioRead;
 use crate::scenario::player::EE_SCENARIO_WRITE_PENDING_POPULATION;
-use crate::scenario::tokens::{
-    EE_SCENARIO_READ_TOKEN_CONDITION, EE_SCENARIO_READ_TOKEN_OBJECT, EE_SCENARIO_READ_TOKEN_VALUE,
-};
 
 /// Player a0's tech node a1 (`GetTechTree()->Get(a1)`); node a0's `mData->mMakesUnit`, `mIsResearched`,
 /// `mIsResearched = a1 != 0`, `GetIsAvailable()`.
@@ -57,15 +54,17 @@ pub const EE_SCENARIO_RX_EFFECT_COPY: u32 = 801;
 const CONDITION_PLAYER_ATTRIBUTE: i64 = 2;
 
 /// The read `op` composed of the world channel's statements `w`, or `None` for the C++'s.
-pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32) -> Option<i64> {
+pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: ScenarioRead) -> Option<i64> {
     let mut x = |op: u32, args: &[i64]| -> i64 {
         let mut v = [0i64; 6];
         v[..args.len()].copy_from_slice(args);
         w(op, v)
     };
-    let (a, b) = (a as i64, b as i64);
+
     Some(match op {
-        EE_SCENARIO_READ_TECH_NODE => {
+        ScenarioRead::TechNode(a, b) => {
+            let a = i64::from(a);
+            let b = i64::from(b);
             let node = x(EE_SCENARIO_RX_TECH_NODE, &[a, b]);
             if node == 0 {
                 -1
@@ -74,7 +73,9 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32)
                     | ((x(EE_SCENARIO_RX_NODE_RESEARCHED, &[node]) != 0) as i64) << 1
             }
         }
-        EE_SCENARIO_READ_TECH_AVAILABLE => {
+        ScenarioRead::TechAvailable(a, b) => {
+            let a = i64::from(a);
+            let b = i64::from(b);
             // available as if not researched: the flag dropped for the test and put back
             let node = x(EE_SCENARIO_RX_TECH_NODE, &[a, b]);
             let researched = x(EE_SCENARIO_RX_NODE_RESEARCHED, &[node]);
@@ -83,7 +84,8 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32)
             x(EE_SCENARIO_RX_NODE_SET_RESEARCHED, &[node, (researched != 0) as i64]);
             (available != 0) as i64
         }
-        EE_SCENARIO_READ_OBJECT => {
+        ScenarioRead::Object(a) => {
+            let a = i64::from(a);
             let object = x(EE_SCENARIO_RX_OBJECT, &[a]);
             if object == 0 {
                 -1
@@ -91,7 +93,8 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32)
                 x(EE_SCENARIO_RX_OBJECT_EVALUATE, &[object])
             }
         }
-        EE_SCENARIO_READ_TRIGGER => {
+        ScenarioRead::Trigger(a) => {
+            let a = i64::from(a);
             let trigger = x(EE_SCENARIO_RX_TRIGGER, &[a]);
             if trigger == 0 {
                 -1
@@ -100,7 +103,8 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32)
                     | ((x(EE_SCENARIO_RX_TRIGGER_ON, &[trigger]) != 0) as i64) << 1
             }
         }
-        EE_SCENARIO_READ_OBJECT_FIRST_UNIT_TYPE => {
+        ScenarioRead::ObjectFirstUnitType(a) => {
+            let a = i64::from(a);
             let object = x(EE_SCENARIO_RX_OBJECT, &[a]);
             let id = x(EE_SCENARIO_RX_OBJECT_FIRST_UNIT, &[object]);
             let unit = if id < 0 { 0 } else { x(EE_SCENARIO_RX_UNIT, &[id]) };
@@ -110,7 +114,9 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32)
                 -1
             }
         }
-        EE_SCENARIO_READ_TOKEN_OBJECT => {
+        ScenarioRead::TokenObject(a, b) => {
+            let a = i64::from(a);
+            let b = i64::from(b);
             let object = x(EE_SCENARIO_RX_FIND_OBJECT, &[a]);
             if object == 0 || (b != 0 && x(EE_SCENARIO_RX_OBJECT_HAS_ATTRIBUTE_CHECK, &[object]) == 0) {
                 return Some(-1);
@@ -118,7 +124,8 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32)
             x(EE_SCENARIO_RX_OBJECT_EVALUATE, &[object]);
             x(EE_SCENARIO_RX_OBJECT_UNIT_COUNT, &[object])
         }
-        EE_SCENARIO_READ_TOKEN_VALUE => {
+        ScenarioRead::TokenValue(a) => {
+            let a = i64::from(a);
             let object = x(EE_SCENARIO_RX_FIND_OBJECT, &[a]);
             let attribute = x(EE_SCENARIO_RX_OBJECT_ATTRIBUTE, &[object]);
             let percent = x(EE_SCENARIO_RX_OBJECT_ATTRIBUTE_PERCENT, &[object]);
@@ -126,7 +133,9 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32)
             let unit = x(EE_SCENARIO_RX_UNIT, &[id]);
             x(EE_SCENARIO_RX_OBJECT_UNIT_ATTRIBUTE, &[object, attribute, percent, unit])
         }
-        EE_SCENARIO_READ_TOKEN_CONDITION => {
+        ScenarioRead::TokenCondition(a, b) => {
+            let a = i64::from(a);
+            let b = i64::from(b);
             let condition = x(EE_SCENARIO_RX_FIND_CONDITION, &[a]);
             if condition == 0 || x(EE_SCENARIO_RX_CONDITION_TYPE, &[condition]) != CONDITION_PLAYER_ATTRIBUTE {
                 return Some(-1);
@@ -134,7 +143,8 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32)
             let field = if b == 0 { EE_SCENARIO_RX_CONDITION_PLAYER } else { EE_SCENARIO_RX_CONDITION_ATTRIBUTE };
             x(field, &[condition])
         }
-        EE_SCENARIO_READ_CONDITION => {
+        ScenarioRead::Condition(a) => {
+            let a = i64::from(a);
             let condition = x(EE_SCENARIO_RX_CONDITION, &[a]);
             if condition == 0 {
                 -1
@@ -174,7 +184,7 @@ mod tests {
 
     /// A fake world: handles 100 (node), 200 (object), 300 (trigger), 500 (condition), 600 (unit); the
     /// statements in order.
-    fn run(op: u32, a: i32, b: i32, answer: &dyn Fn(u32, &[i64; 6]) -> Option<i64>) -> (Option<i64>, Vec<(u32, i64)>) {
+    fn run(op: ScenarioRead, answer: &dyn Fn(u32, &[i64; 6]) -> Option<i64>) -> (Option<i64>, Vec<(u32, i64)>) {
         let mut ops = Vec::new();
         let r = {
             let mut w = |op: u32, v: [i64; 6]| -> i64 {
@@ -188,7 +198,7 @@ mod tests {
                     _ => 1,
                 })
             };
-            compose(&mut w, op, a, b)
+            compose(&mut w, op)
         };
         (r, ops)
     }
@@ -199,13 +209,13 @@ mod tests {
 
     #[test]
     fn tech_reads() {
-        assert_eq!(run(EE_SCENARIO_READ_TECH_NODE, 1, 7, &none).0, Some(3));
+        assert_eq!(run(ScenarioRead::TechNode(1, 7), &none).0, Some(3));
         assert_eq!(
-            run(EE_SCENARIO_READ_TECH_NODE, 1, 7, &|op, _| (op == EE_SCENARIO_RX_TECH_NODE).then_some(0)).0,
+            run(ScenarioRead::TechNode(1, 7), &|op, _| (op == EE_SCENARIO_RX_TECH_NODE).then_some(0)).0,
             Some(-1)
         );
         let (r, ops) =
-            run(EE_SCENARIO_READ_TECH_AVAILABLE, 1, 7, &|op, _| (op == EE_SCENARIO_RX_NODE_AVAILABLE).then_some(0));
+            run(ScenarioRead::TechAvailable(1, 7), &|op, _| (op == EE_SCENARIO_RX_NODE_AVAILABLE).then_some(0));
         assert_eq!(r, Some(0));
         let order: Vec<u32> = ops.iter().map(|o| o.0).collect();
         assert_eq!(
@@ -223,24 +233,21 @@ mod tests {
     #[test]
     fn objects_triggers_conditions() {
         assert_eq!(
-            run(EE_SCENARIO_READ_OBJECT, 2, 0, &|op, _| (op == EE_SCENARIO_RX_OBJECT_EVALUATE).then_some(4)).0,
+            run(ScenarioRead::Object(2), &|op, _| (op == EE_SCENARIO_RX_OBJECT_EVALUATE).then_some(4)).0,
             Some(4)
         );
-        assert_eq!(run(EE_SCENARIO_READ_OBJECT, 2, 0, &|op, _| (op == EE_SCENARIO_RX_OBJECT).then_some(0)).0, Some(-1));
+        assert_eq!(run(ScenarioRead::Object(2), &|op, _| (op == EE_SCENARIO_RX_OBJECT).then_some(0)).0, Some(-1));
         assert_eq!(
-            run(EE_SCENARIO_READ_TRIGGER, 2, 0, &|op, _| (op == EE_SCENARIO_RX_TRIGGER_FIRED).then_some(0)).0,
+            run(ScenarioRead::Trigger(2), &|op, _| (op == EE_SCENARIO_RX_TRIGGER_FIRED).then_some(0)).0,
             Some(2)
         );
-        assert_eq!(
-            run(EE_SCENARIO_READ_CONDITION, 2, 0, &|op, _| (op == EE_SCENARIO_RX_CONDITION).then_some(0)).0,
-            Some(-1)
-        );
-        assert_eq!(run(EE_SCENARIO_READ_CONDITION + 1000, 0, 0, &none).0, None);
+        assert_eq!(run(ScenarioRead::Condition(2), &|op, _| (op == EE_SCENARIO_RX_CONDITION).then_some(0)).0, Some(-1));
+        assert_eq!(run(ScenarioRead::Difficulty, &none).0, None);
     }
 
     #[test]
     fn first_unit_type() {
-        let (r, ops) = run(EE_SCENARIO_READ_OBJECT_FIRST_UNIT_TYPE, 2, 0, &|op, _| match op {
+        let (r, ops) = run(ScenarioRead::ObjectFirstUnitType(2), &|op, _| match op {
             EE_SCENARIO_RX_OBJECT_FIRST_UNIT => Some(55),
             EE_SCENARIO_RX_UNIT_TYPE => Some(17),
             _ => None,
@@ -248,28 +255,27 @@ mod tests {
         assert_eq!(r, Some(17));
         assert!(ops.contains(&(EE_SCENARIO_RX_UNIT, 55)));
         assert_eq!(ops[0], (EE_SCENARIO_RX_OBJECT, 2));
-        let empty = run(EE_SCENARIO_READ_OBJECT_FIRST_UNIT_TYPE, 2, 0, &|op, _| {
-            (op == EE_SCENARIO_RX_OBJECT_FIRST_UNIT).then_some(-1)
-        });
+        let empty =
+            run(ScenarioRead::ObjectFirstUnitType(2), &|op, _| (op == EE_SCENARIO_RX_OBJECT_FIRST_UNIT).then_some(-1));
         assert_eq!(empty.0, Some(-1));
         assert!(!empty.1.iter().any(|&(op, _)| op == EE_SCENARIO_RX_UNIT));
     }
 
     #[test]
     fn tokens() {
-        let (r, ops) = run(EE_SCENARIO_READ_TOKEN_OBJECT, 5, 1, &|op, _| match op {
+        let (r, ops) = run(ScenarioRead::TokenObject(5, 1), &|op, _| match op {
             EE_SCENARIO_RX_OBJECT_UNIT_COUNT => Some(3),
             _ => None,
         });
         assert_eq!(r, Some(3));
         assert!(ops.iter().any(|o| o.0 == EE_SCENARIO_RX_OBJECT_EVALUATE));
         assert_eq!(
-            run(EE_SCENARIO_READ_TOKEN_OBJECT, 5, 1, &|op, _| (op == EE_SCENARIO_RX_OBJECT_HAS_ATTRIBUTE_CHECK)
+            run(ScenarioRead::TokenObject(5, 1), &|op, _| (op == EE_SCENARIO_RX_OBJECT_HAS_ATTRIBUTE_CHECK)
                 .then_some(0))
             .0,
             Some(-1)
         );
-        let (r, ops) = run(EE_SCENARIO_READ_TOKEN_VALUE, 5, 0, &|op, v| match op {
+        let (r, ops) = run(ScenarioRead::TokenValue(5), &|op, v| match op {
             EE_SCENARIO_RX_OBJECT_ATTRIBUTE => Some(12),
             EE_SCENARIO_RX_OBJECT_UNIT_ATTRIBUTE => Some(v[1] * 10 + v[2] + v[3]),
             _ => None,
@@ -282,9 +288,9 @@ mod tests {
             EE_SCENARIO_RX_CONDITION_ATTRIBUTE => Some(9),
             _ => None,
         };
-        assert_eq!(run(EE_SCENARIO_READ_TOKEN_CONDITION, 5, 0, &cond).0, Some(4));
-        assert_eq!(run(EE_SCENARIO_READ_TOKEN_CONDITION, 5, 1, &cond).0, Some(9));
-        assert_eq!(run(EE_SCENARIO_READ_TOKEN_CONDITION, 5, 1, &none).0, Some(-1));
+        assert_eq!(run(ScenarioRead::TokenCondition(5, 0), &cond).0, Some(4));
+        assert_eq!(run(ScenarioRead::TokenCondition(5, 1), &cond).0, Some(9));
+        assert_eq!(run(ScenarioRead::TokenCondition(5, 1), &none).0, Some(-1));
     }
 
     #[test]

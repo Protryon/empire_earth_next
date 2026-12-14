@@ -7,6 +7,7 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
+use crate::scenario::host::ScenarioRead;
 use std::ffi::c_void;
 
 use crate::scenario::ai_store::{EE_SCENARIO_WK_AI_FIELDS, EE_SCENARIO_WK_AI_NEXT_ATTACK_NOW};
@@ -1229,11 +1230,7 @@ fn pend(player: u64, group: *mut crate::units::group_obj::EeUnitsGroup) {
 #[allow(clippy::too_many_arguments)]
 pub fn read<G: crate::scenario::entry::ScenarioGame>(
     ctx: &EeScenarioHostContext,
-    op: u32,
-    a: i32,
-    b: i32,
-    c: i32,
-    d: i32,
+    op: ScenarioRead,
     unit: &dyn Fn(i64) -> u64,
     manager: &dyn Fn() -> *mut c_void,
 ) -> i64 {
@@ -1242,13 +1239,11 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
     };
     use crate::scenario::host::*;
     use crate::scenario::lists::EE_SCENARIO_LIST_AREAS;
-    use crate::scenario::objeval::*;
-    use crate::scenario::placement::*;
 
     // `gWorld.GetUnit((unsigned long)(uint32_t)id)`
     let by_id = |id: i32| unit(id as u32 as i64);
     // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
-    let entry = |list: u32| {
+    let entry = |list: u32, a: i32| {
         crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
             .and_then(|mid| {
                 crate::scenario::store::with_manager(mid, |mgr| {
@@ -1258,22 +1253,22 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
             .unwrap_or(0)
     };
     match op {
-        EE_SCENARIO_READ_DIFFICULTY => ctx.difficulty as i64,
-        EE_SCENARIO_READ_RANDOM => crate::units::uc_view::physics_random_range(a, b) as i64,
-        EE_SCENARIO_READ_POPULATION | EE_SCENARIO_READ_POPULATION_LIMIT => {
+        ScenarioRead::Difficulty => ctx.difficulty as i64,
+        ScenarioRead::Random(a, b) => crate::units::uc_view::physics_random_range(a, b) as i64,
+        ScenarioRead::Population(a) | ScenarioRead::PopulationLimit(a) => {
             use crate::units::player;
             let Some(refs) = crate::scenario::world_views::player_handle(a as i64).and_then(player::refs_of) else {
                 return 0;
             };
-            let value = if op == EE_SCENARIO_READ_POPULATION {
+            let value = if matches!(op, ScenarioRead::Population(_)) {
                 i64::from(refs.economy(|e| e.total_population(false, false)))
             } else {
                 i64::from(refs.population_limit(0))
             };
             value as i32 as i64
         }
-        EE_SCENARIO_READ_CONTINENT => crate::astar::world_view::registered().continent_id_at(a, b) as i64,
-        EE_SCENARIO_READ_TOWN_CONTAINS => {
+        ScenarioRead::Continent(a, b) => crate::astar::world_view::registered().continent_id_at(a, b) as i64,
+        ScenarioRead::TownContains(a, b, c, d) => {
             let pt = crate::astar::hull::EeHullPoint { x: c, y: d };
             let inside = crate::scenario::world_views::player_handle(a as i64).and_then(|player| {
                 crate::units::player_lists::with_player_town(player, b as usize, |area| {
@@ -1282,12 +1277,12 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
             });
             i64::from(inside.unwrap_or(false))
         }
-        EE_SCENARIO_READ_UNIT_SEEN_BY => {
+        ScenarioRead::UnitSeenBy(a, b) => {
             let u = by_id(a);
             let player = crate::scenario::world_views::player_handle(b as i64).unwrap_or(0);
             crate::combat::cg_query::ee_units_cgq_is_seen_by(u, player, false) as i64
         }
-        EE_SCENARIO_READ_CHAT_CONTAINS => {
+        ScenarioRead::ChatContains => {
             let mid = crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64);
             let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);
             let (needle, haystack) = crate::scenario::store::with(|s| {
@@ -1301,10 +1296,12 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
             });
             i64::from(crate::scenario::object_reads::chat_contains(needle, haystack))
         }
-        EE_SCENARIO_READ_CONTINENT_CENTER | EE_SCENARIO_READ_TOWN_CENTER => {
-            let center = if op == EE_SCENARIO_READ_CONTINENT_CENTER {
-                crate::astar::world_view::registered().continent_center(a as u16)
-            } else {
+        ScenarioRead::ContinentCenter(a) => {
+            let center = crate::astar::world_view::registered().continent_center(a as u16);
+            crate::scenario::object_reads::pack(center.x, center.y)
+        }
+        ScenarioRead::TownCenter(a, b) => {
+            let center = {
                 crate::scenario::world_views::player_handle(a as i64)
                     .and_then(|player| {
                         crate::units::player_lists::with_player_town(player, b as u32 as usize, |town| town.hull_center)
@@ -1313,26 +1310,28 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
             };
             crate::scenario::object_reads::pack(center.x, center.y)
         }
-        EE_SCENARIO_READ_CONTEXT_UNIT => ctx.unit as i64,
-        EE_SCENARIO_READ_TIME => {
+        ScenarioRead::ContextUnit => ctx.unit as i64,
+        ScenarioRead::Time => {
             let m = manager();
             let time = crate::ids::ScenarioManagerId::from_raw(m as usize as u64)
                 .and_then(|mid| crate::scenario::store::with_manager(mid, |mgr| mgr.fields.mTime))
                 .unwrap_or(0.0);
             bits(time)
         }
-        EE_SCENARIO_READ_OBJECT_PICK => {
-            ee_scenario_en_object_pick_unit_type::<G>(p(entry(EE_SCENARIO_LIST_OBJECTS))) as i64
+        ScenarioRead::ObjectPick(a) => {
+            ee_scenario_en_object_pick_unit_type::<G>(p(entry(EE_SCENARIO_LIST_OBJECTS, a))) as i64
         }
-        EE_SCENARIO_READ_OBJ_EVALUATE => {
-            ee_scenario_en_object_evaluate::<G>(p(entry(EE_SCENARIO_LIST_OBJECTS)), b != 0) as i64
+        ScenarioRead::EvaluateObject(a, b) => {
+            ee_scenario_en_object_evaluate::<G>(p(entry(EE_SCENARIO_LIST_OBJECTS, a)), b != 0) as i64
         }
-        EE_SCENARIO_READ_UNIT_ATTRIBUTE => ee_scenario_en_unit_attribute(b as u32, c != 0, p(by_id(a))) as i64,
-        EE_SCENARIO_READ_AREA_CONTAINS_TILE => {
-            ee_scenario_en_area_contains_tile::<G>(p(entry(EE_SCENARIO_LIST_AREAS)), b as i32, c as i32) as i64
+        ScenarioRead::UnitAttribute(a, b, c) => ee_scenario_en_unit_attribute(b as u32, c != 0, p(by_id(a))) as i64,
+        ScenarioRead::AreaContainsTile(a, b, c) => {
+            ee_scenario_en_area_contains_tile::<G>(p(entry(EE_SCENARIO_LIST_AREAS, a)), b as i32, c as i32) as i64
         }
-        EE_SCENARIO_READ_BLOCK_TAKES => crate::units::uu_ffi::ee_units_uu_block_takes(0, a, b, c, d, d, 0) as i64,
-        EE_SCENARIO_READ_UNIT_CAN_REACH_TILE => {
+        ScenarioRead::BlockTakes(a, b, c, d) => {
+            crate::units::uu_ffi::ee_units_uu_block_takes(0, a, b, c, d, d, 0) as i64
+        }
+        ScenarioRead::UnitCanReachTile(a, b, c) => {
             let cu = complex_of(by_id(a));
             (cu != 0
                 && crate::units::cu_world::can_reach_tile(
@@ -1342,7 +1341,7 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
                     c as i64,
                 )) as i64
         }
-        EE_SCENARIO_READ_UNIT_IN_REACH => {
+        ScenarioRead::UnitInReach(a, b) => {
             let cu = complex_of(by_id(a));
             (cu != 0
                 && crate::units::u12a_small::is_in_reach(

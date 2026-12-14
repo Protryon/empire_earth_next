@@ -5,7 +5,8 @@
 
 use crate::scenario::aivar::lrintf;
 use crate::scenario::ftol;
-use crate::scenario::host::{Host, EE_SCENARIO_READ_CAPTURE_SEED};
+use crate::scenario::host::Host;
+use crate::scenario::host::ScenarioRead;
 
 /// Whether player a has an upgrade of unit type b (`GetUpgrade(b) != NULL`; 1/0).
 pub const EE_SCENARIO_WORLD_CA_UPGRADE: u32 = 193;
@@ -155,7 +156,7 @@ pub fn modify_unit_attribute<H: Host>(
     amount: i32,
     mode: i32,
 ) {
-    let seed = h.read(EE_SCENARIO_READ_CAPTURE_SEED, 0, 0);
+    let seed = h.read(ScenarioRead::CaptureSeed);
     let upgrade =
         player >= 0 && unit_type >= 0 && h.world(EE_SCENARIO_WORLD_CA_UPGRADE, [player, unit_type, 0, 0, 0, 0]) != 0;
     if upgrade {
@@ -222,8 +223,8 @@ mod tests {
     }
 
     impl Host for World {
-        fn read4(&mut self, op: u32, _a: i32, _b: i32, _c: i32, _d: i32) -> i64 {
-            assert_eq!(op, EE_SCENARIO_READ_CAPTURE_SEED);
+        fn read(&mut self, op: ScenarioRead) -> i64 {
+            assert_eq!(op, ScenarioRead::CaptureSeed);
             -1
         }
         fn world(&mut self, op: u32, a: [i64; 6]) -> i64 {

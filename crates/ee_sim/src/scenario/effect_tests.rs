@@ -1,10 +1,11 @@
 //! effect.rs, effect_ai.rs and task.rs over a world that logs its calls.
 
+use crate::scenario::host::ScenarioRead;
 use std::collections::BTreeMap;
 
 use super::*;
 use crate::scenario::fields::{effect_defaults, EeScenarioObjectFields};
-use crate::scenario::placement::EE_SCENARIO_READ_OBJECT_UNIT_COUNT;
+
 use crate::scenario::task::*;
 
 #[derive(Clone, Default)]
@@ -73,19 +74,19 @@ impl Host for World {
         self.occupants.get(&(x, y)).cloned().unwrap_or_default()
     }
 
-    fn read4(&mut self, op: u32, a: i32, b: i32, _c: i32, _d: i32) -> i64 {
+    fn read(&mut self, op: ScenarioRead) -> i64 {
         match op {
-            EE_SCENARIO_READ_NUM_PLAYERS => self.players as i64,
-            EE_SCENARIO_READ_PLAYER_EXISTS => (0..self.players).contains(&a) as i64,
-            EE_SCENARIO_READ_PLAYER_HUMAN => (a == 1) as i64,
-            EE_SCENARIO_READ_PLAYER_COMPUTER => (a >= 2) as i64,
-            EE_SCENARIO_READ_PLAYER_ID => a as i64,
-            EE_SCENARIO_READ_ENEMY => (a != b) as i64,
-            EE_SCENARIO_READ_CAPTURE_SEED => -1,
-            EE_SCENARIO_READ_CLASS_SELECTABLE => (a != 99) as i64,
-            EE_SCENARIO_READ_OBJECT_EXISTS => self.objects.contains_key(&a) as i64,
-            EE_SCENARIO_READ_MAP_TILE_EXISTS => (a >= 0) as i64,
-            EE_SCENARIO_READ_RANDOM => {
+            ScenarioRead::NumPlayers => self.players as i64,
+            ScenarioRead::PlayerExists(a) => (0..self.players).contains(&a) as i64,
+            ScenarioRead::PlayerHuman(a) => (a == 1) as i64,
+            ScenarioRead::PlayerComputer(a) => (a >= 2) as i64,
+            ScenarioRead::PlayerId(a) => a as i64,
+            ScenarioRead::Enemy(a, b) => (a != b) as i64,
+            ScenarioRead::CaptureSeed => -1,
+            ScenarioRead::ClassSelectable(a) => (a != 99) as i64,
+            ScenarioRead::ObjectExists(a) => self.objects.contains_key(&a) as i64,
+            ScenarioRead::MapTileExists(a, _b) => (a >= 0) as i64,
+            ScenarioRead::Random(a, b) => {
                 self.log.push(format!("random {a} {b}"));
                 if self.draws.is_empty() {
                     a as i64
@@ -93,9 +94,9 @@ impl Host for World {
                     self.draws.remove(0)
                 }
             }
-            EE_SCENARIO_READ_OBJECT_UNIT_COUNT => self.objects[&a].1.len() as i64,
-            crate::scenario::placement::EE_SCENARIO_READ_OBJECT_UNIT_AT => self.objects[&a].1[b as usize],
-            _ => panic!("read {op}"),
+            ScenarioRead::ObjectUnitCount(a) => self.objects[&a].1.len() as i64,
+            ScenarioRead::ObjectUnitAt(a, b) => self.objects[&a].1[b as usize],
+            _ => panic!("read {op:?}"),
         }
     }
     fn tiles(&mut self, _op: u32, a: i32, _b: i32, _c: i32) -> Vec<(i32, i32)> {

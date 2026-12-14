@@ -8,15 +8,8 @@
 // c_long/c_ulong are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::scenario::attribute::{EE_SCENARIO_OF_STATS, EE_SCENARIO_READ_UNIT_FIELD, EE_SCENARIO_UNIT_VARIABLE};
-use crate::scenario::host::*;
-use crate::scenario::objeval::{
-    EE_SCENARIO_READ_AREA_CONTAINS_UNIT, EE_SCENARIO_READ_PLAYER_UNIT, EE_SCENARIO_READ_UNIT_FLAGS,
-    EE_SCENARIO_READ_UNIT_SELECTED_BY,
-};
-use crate::scenario::placement::{
-    EE_SCENARIO_READ_FOOTPRINT_DISTANCE, EE_SCENARIO_READ_MAP_TILE_DRY, EE_SCENARIO_READ_UNIT_NEAREST_TILE,
-};
+use crate::scenario::attribute::{EE_SCENARIO_OF_STATS, EE_SCENARIO_UNIT_VARIABLE};
+use crate::scenario::host::ScenarioRead;
 
 /// `gWorld.GetUnit((uint32_t)a0)`; unit a0's `GetHitPoints()`, `mUnitClass->mIsTree`, `mComplexUnit != NULL`,
 /// `mComplexUnit->mPreviousPart != NULL`.
@@ -62,15 +55,16 @@ pub(crate) fn pack(x: i32, y: i32) -> i64 {
 }
 
 /// The read `op` composed of the world channel's statements `w`, or `None` for the C++'s.
-pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32, c: i32) -> Option<i64> {
+pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: ScenarioRead) -> Option<i64> {
     let mut x = |op: u32, args: &[i64]| -> i64 {
         let mut v = [0i64; 6];
         v[..args.len()].copy_from_slice(args);
         w(op, v)
     };
-    let (a, b, c) = (a as i64, b as i64, c as i64);
+
     Some(match op {
-        EE_SCENARIO_READ_UNIT_FLAGS => {
+        ScenarioRead::UnitFlags(a) => {
+            let a = i64::from(a);
             let unit = x(EE_SCENARIO_WZ_UNIT, &[a]);
             if unit == 0 {
                 return Some(0);
@@ -81,13 +75,17 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32,
             let carried = complex && x(EE_SCENARIO_WZ_UNIT_CARRIED, &[unit]) != 0;
             1 | (alive as i64) << 1 | (tree as i64) << 2 | (complex as i64) << 3 | (carried as i64) << 4
         }
-        EE_SCENARIO_READ_UNIT_SELECTED_BY => {
+        ScenarioRead::UnitSelectedBy(a, b) => {
+            let a = i64::from(a);
+            let b = i64::from(b);
             let player = x(EE_SCENARIO_WZ_PLAYER_SLOT, &[a]);
             let unit = x(EE_SCENARIO_WZ_UNIT, &[b]);
             (x(EE_SCENARIO_WZ_GROUP_CONTAINS, &[player, unit]) != 0
                 || x(EE_SCENARIO_WZ_VIEWED_UNIT, &[player, unit]) != 0) as i64
         }
-        EE_SCENARIO_READ_AREA_CONTAINS_UNIT => {
+        ScenarioRead::AreaContainsUnit(a, b) => {
+            let a = i64::from(a);
+            let b = i64::from(b);
             let area = x(EE_SCENARIO_WZ_AREA, &[a]);
             if area == 0 {
                 -1
@@ -96,7 +94,9 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32,
                 x(EE_SCENARIO_WZ_AREA_CONTAINS_UNIT, &[area, unit])
             }
         }
-        EE_SCENARIO_READ_PLAYER_UNIT => {
+        ScenarioRead::PlayerUnit(a, b) => {
+            let a = i64::from(a);
+            let b = i64::from(b);
             let next = if b == 0 {
                 let player = x(EE_SCENARIO_WZ_PLAYER_SLOT, &[a]);
                 if player != 0 {
@@ -112,23 +112,31 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32,
             let cursor = x(EE_SCENARIO_WZ_CURSOR, &[]);
             x(EE_SCENARIO_WZ_CHAIN_UNIT, &[cursor])
         }
-        EE_SCENARIO_READ_MAP_TILE_DRY => {
+        ScenarioRead::MapTileDry(a, b) => {
+            let a = i64::from(a);
+            let b = i64::from(b);
             let tile = x(EE_SCENARIO_WZ_TILE, &[a, b]);
             (tile != 0 && {
                 let t = x(EE_SCENARIO_WZ_TILE_TERRAIN, &[tile]);
                 t != TERRAIN_DEEP_WATER && t != TERRAIN_SHALLOW_WATER
             }) as i64
         }
-        EE_SCENARIO_READ_FOOTPRINT_DISTANCE => {
+        ScenarioRead::FootprintDistance(a, b, c) => {
+            let a = i64::from(a);
+            let b = i64::from(b);
+            let c = i64::from(c);
             let unit = x(EE_SCENARIO_WZ_UNIT, &[a]);
             x(EE_SCENARIO_WZ_FOOTPRINT_DISTANCE, &[unit, b, c])
         }
-        EE_SCENARIO_READ_UNIT_NEAREST_TILE => {
+        ScenarioRead::UnitNearestTile(a, b) => {
+            let a = i64::from(a);
+            let b = i64::from(b);
             let unit = x(EE_SCENARIO_WZ_UNIT, &[a]);
             let other = x(EE_SCENARIO_WZ_UNIT, &[b]);
             x(EE_SCENARIO_WZ_NEAREST_TILE, &[unit, other])
         }
-        EE_SCENARIO_READ_UNIT_FIELD => {
+        ScenarioRead::UnitField(a) => {
+            let a = i64::from(a);
             // the members no record holds (unit_views.rs answers the rest): the unit variables, else the scale
             let field = if a >= EE_SCENARIO_OF_STATS as i64 { a - EE_SCENARIO_OF_STATS as i64 } else { a };
             let variable = EE_SCENARIO_UNIT_VARIABLE as i64;
@@ -138,7 +146,7 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32,
                 x(EE_SCENARIO_WZ_UNIT_SCALE, &[])
             }
         }
-        EE_SCENARIO_READ_UNIT_PREVIOUS_TILE => {
+        ScenarioRead::UnitPreviousTile => {
             pack(x(EE_SCENARIO_WZ_PREVIOUS_X, &[]) as i32, x(EE_SCENARIO_WZ_PREVIOUS_Y, &[]) as i32)
         }
         _ => return None,
@@ -239,12 +247,7 @@ mod tests {
     }
 
     /// Units 1.. are handles 100 + id; player slot a is 50 + a.
-    fn run(
-        op: u32,
-        a: i32,
-        b: i32,
-        answer: &dyn Fn(u32, &[i64; 6]) -> Option<i64>,
-    ) -> (Option<i64>, Vec<(u32, [i64; 6])>) {
+    fn run(op: ScenarioRead, answer: &dyn Fn(u32, &[i64; 6]) -> Option<i64>) -> (Option<i64>, Vec<(u32, [i64; 6])>) {
         let mut ops = Vec::new();
         let r = {
             let mut w = |op: u32, v: [i64; 6]| -> i64 {
@@ -255,7 +258,7 @@ mod tests {
                     _ => 0,
                 })
             };
-            compose(&mut w, op, a, b, 0)
+            compose(&mut w, op)
         };
         (r, ops)
     }
@@ -271,28 +274,25 @@ mod tests {
             EE_SCENARIO_WZ_UNIT_IS_TREE | EE_SCENARIO_WZ_UNIT_COMPLEX | EE_SCENARIO_WZ_UNIT_CARRIED => Some(1),
             _ => None,
         };
-        assert_eq!(run(EE_SCENARIO_READ_UNIT_FLAGS, 3, 0, &all).0, Some(31));
+        assert_eq!(run(ScenarioRead::UnitFlags(3), &all).0, Some(31));
         // not complex: the carried test is not read
-        let (r, ops) = run(EE_SCENARIO_READ_UNIT_FLAGS, 3, 0, &none);
+        let (r, ops) = run(ScenarioRead::UnitFlags(3), &none);
         assert_eq!(r, Some(1));
         assert!(!ops.iter().any(|o| o.0 == EE_SCENARIO_WZ_UNIT_CARRIED));
-        assert_eq!(
-            run(EE_SCENARIO_READ_UNIT_FLAGS, 3, 0, &|op, _| (op == EE_SCENARIO_WZ_UNIT).then_some(0)).0,
-            Some(0)
-        );
+        assert_eq!(run(ScenarioRead::UnitFlags(3), &|op, _| (op == EE_SCENARIO_WZ_UNIT).then_some(0)).0, Some(0));
     }
 
     #[test]
     fn selection_area_and_tiles() {
-        assert_eq!(run(EE_SCENARIO_READ_UNIT_SELECTED_BY, 2, 7, &none).0, Some(0));
+        assert_eq!(run(ScenarioRead::UnitSelectedBy(2, 7), &none).0, Some(0));
         let viewed = |op: u32, v: &[i64; 6]| (op == EE_SCENARIO_WZ_VIEWED_UNIT).then_some((v[1] == 107) as i64);
-        assert_eq!(run(EE_SCENARIO_READ_UNIT_SELECTED_BY, 2, 7, &viewed).0, Some(1));
+        assert_eq!(run(ScenarioRead::UnitSelectedBy(2, 7), &viewed).0, Some(1));
         let (r, ops) =
-            run(EE_SCENARIO_READ_UNIT_SELECTED_BY, 2, 7, &|op, _| (op == EE_SCENARIO_WZ_GROUP_CONTAINS).then_some(1));
+            run(ScenarioRead::UnitSelectedBy(2, 7), &|op, _| (op == EE_SCENARIO_WZ_GROUP_CONTAINS).then_some(1));
         assert_eq!(r, Some(1));
         assert!(!ops.iter().any(|o| o.0 == EE_SCENARIO_WZ_VIEWED_UNIT));
-        assert_eq!(run(EE_SCENARIO_READ_AREA_CONTAINS_UNIT, 2, 7, &none).0, Some(-1));
-        let (r, ops) = run(EE_SCENARIO_READ_AREA_CONTAINS_UNIT, 2, 7, &|op, _| match op {
+        assert_eq!(run(ScenarioRead::AreaContainsUnit(2, 7), &none).0, Some(-1));
+        let (r, ops) = run(ScenarioRead::AreaContainsUnit(2, 7), &|op, _| match op {
             EE_SCENARIO_WZ_AREA => Some(9),
             EE_SCENARIO_WZ_AREA_CONTAINS_UNIT => Some(1),
             _ => None,
@@ -306,15 +306,15 @@ mod tests {
                 _ => None,
             }
         };
-        assert_eq!(run(EE_SCENARIO_READ_MAP_TILE_DRY, 1, 1, &dry(4)).0, Some(1));
-        assert_eq!(run(EE_SCENARIO_READ_MAP_TILE_DRY, 1, 1, &dry(TERRAIN_DEEP_WATER)).0, Some(0));
-        assert_eq!(run(EE_SCENARIO_READ_MAP_TILE_DRY, 1, 1, &dry(TERRAIN_SHALLOW_WATER)).0, Some(0));
-        assert_eq!(run(EE_SCENARIO_READ_MAP_TILE_DRY, 1, 1, &none).0, Some(0));
+        assert_eq!(run(ScenarioRead::MapTileDry(1, 1), &dry(4)).0, Some(1));
+        assert_eq!(run(ScenarioRead::MapTileDry(1, 1), &dry(TERRAIN_DEEP_WATER)).0, Some(0));
+        assert_eq!(run(ScenarioRead::MapTileDry(1, 1), &dry(TERRAIN_SHALLOW_WATER)).0, Some(0));
+        assert_eq!(run(ScenarioRead::MapTileDry(1, 1), &none).0, Some(0));
     }
 
     #[test]
     fn the_player_unit_chain_moves_the_cursor() {
-        let (r, ops) = run(EE_SCENARIO_READ_PLAYER_UNIT, 2, 0, &|op, v| match op {
+        let (r, ops) = run(ScenarioRead::PlayerUnit(2, 0), &|op, v| match op {
             EE_SCENARIO_WZ_FIRST_UNIT => Some(v[0] * 2),
             EE_SCENARIO_WZ_CURSOR => Some(104),
             EE_SCENARIO_WZ_CHAIN_UNIT => Some(v[0] + 1),
@@ -322,14 +322,13 @@ mod tests {
         });
         assert_eq!(r, Some(105));
         assert!(ops.contains(&(EE_SCENARIO_WZ_SET_CURSOR, [104, 0, 0, 0, 0, 0])));
-        let (_, ops) = run(EE_SCENARIO_READ_PLAYER_UNIT, 2, 1, &|op, _| match op {
+        let (_, ops) = run(ScenarioRead::PlayerUnit(2, 1), &|op, _| match op {
             EE_SCENARIO_WZ_CURSOR => Some(104),
             EE_SCENARIO_WZ_NEXT_UNIT => Some(106),
             _ => None,
         });
         assert!(ops.contains(&(EE_SCENARIO_WZ_SET_CURSOR, [106, 0, 0, 0, 0, 0])));
-        let (_, ops) =
-            run(EE_SCENARIO_READ_PLAYER_UNIT, 2, 0, &|op, _| (op == EE_SCENARIO_WZ_PLAYER_SLOT).then_some(0));
+        let (_, ops) = run(ScenarioRead::PlayerUnit(2, 0), &|op, _| (op == EE_SCENARIO_WZ_PLAYER_SLOT).then_some(0));
         assert!(ops.contains(&(EE_SCENARIO_WZ_SET_CURSOR, [0; 6])));
     }
 
@@ -341,20 +340,20 @@ mod tests {
             EE_SCENARIO_WZ_NEAREST_TILE => Some(pack(6, 7)),
             _ => None,
         };
-        assert_eq!(run(EE_SCENARIO_READ_UNIT_PREVIOUS_TILE, 0, 0, &at).0, Some(pack(-3, 4)));
-        assert_eq!(run(EE_SCENARIO_READ_UNIT_NEAREST_TILE, 1, 2, &at).0, Some(pack(6, 7)));
+        assert_eq!(run(ScenarioRead::UnitPreviousTile, &at).0, Some(pack(-3, 4)));
+        assert_eq!(run(ScenarioRead::UnitNearestTile(1, 2), &at).0, Some(pack(6, 7)));
         assert!(chat_contains(b"CaStLe".to_vec(), b"Near the CASTLE".to_vec()));
         assert!(!chat_contains(b"missing".to_vec(), b"word".to_vec()));
         assert!(chat_contains(Vec::new(), b"word".to_vec()));
         assert!(!chat_contains(Vec::new(), Vec::new()));
-        assert_eq!(run(EE_SCENARIO_READ_CHAT_CONTAINS + 1000, 0, 0, &none).0, None);
+        assert_eq!(run(ScenarioRead::Difficulty, &none).0, None);
         let field = |op: u32, v: &[i64; 6]| match op {
             EE_SCENARIO_WZ_UNIT_VARIABLE => Some(10 + v[0]),
             EE_SCENARIO_WZ_UNIT_SCALE => Some(99),
             _ => None,
         };
-        assert_eq!(run(EE_SCENARIO_READ_UNIT_FIELD, 17, 0, &field).0, Some(11));
-        assert_eq!(run(EE_SCENARIO_READ_UNIT_FIELD, 118, 0, &field).0, Some(12));
-        assert_eq!(run(EE_SCENARIO_READ_UNIT_FIELD, 19, 0, &field).0, Some(99));
+        assert_eq!(run(ScenarioRead::UnitField(17), &field).0, Some(11));
+        assert_eq!(run(ScenarioRead::UnitField(118), &field).0, Some(12));
+        assert_eq!(run(ScenarioRead::UnitField(19), &field).0, Some(99));
     }
 }
