@@ -1635,7 +1635,6 @@ pub(crate) fn upd_act_view(
     a: i64,
     b: i64,
 ) -> Option<i64> {
-    use crate::units::actions::*;
     use crate::units::upd_split::*;
     use crate::units::update::*;
     {
@@ -1643,43 +1642,14 @@ pub(crate) fn upd_act_view(
         let unit = u.0;
         Some(match code {
             // units round 16: the goal's start time (its head record)
-            EE_UNITS_ACT_GOAL_START_TIME => {
-                crate::units::goal_obj::goal_set_start_time(
-                    with_unit(unit, |x| x.complex.mGoalState.map_or(0, GoalId::to_raw)).unwrap_or(0),
-                    game_time() as u32,
-                );
-                0
-            }
-            EE_UNITS_UPD_RELEASE_CONVERSION_EFFECT | EE_UNITS_ACT_RELEASE_CONVERSION_EFFECT => {
-                body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, unit, 0, 0, 0)
-            }
-            EE_UNITS_ACT_RELEASE_HEAL_EFFECT => {
-                crate::units::cu_small::game::ee_units_cu_small(
-                    EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT,
-                    unit as usize as _,
-                    std::ptr::null_mut(),
-                    0,
-                );
-                0
-            }
-            EE_UNITS_ACT_SET_ANIMATION => {
-                body(EE_UNITS_CU_DO_SET_ANIMATION, unit, a as i32 as i64, -1, i64::from(b != 0))
-            }
-            EE_UNITS_ACT_UPDATE_WATER_STATE => body(EE_UNITS_CU_DO_UPDATE_WATER_STATE, unit, 0, 0, 0),
-            EE_UNITS_ACT_CLEAR_GOALS => body(EE_UNITS_CU_DO_CLEAR_GOALS, unit, a as i32 as i64, 0, 0),
-            EE_UNITS_ACT_FLEE_AFTER_CALAMITY => body(EE_UNITS_CU_DO_FLEE_AFTER_CALAMITY, unit, 0, 0, 0),
-            EE_UNITS_ACT_START_ACTION => body(EE_UNITS_CU_DO_START_ACTION, unit, a as u32 as i32 as i64, 0, 0),
+            EE_UNITS_UPD_RELEASE_CONVERSION_EFFECT => body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, unit, 0, 0, 0),
             EE_UNITS_UPD_X_START_ACTION_OF => body(EE_UNITS_CU_DO_START_ACTION, a as u64, b as u32 as i32 as i64, 0, 0),
-            EE_UNITS_ACT_DROP_PATH => {
-                crate::units::waypoints::ee_units_waypoints_drop(unit);
-                0
-            }
             EE_UNITS_UPD_GOAL_QUEUES => {
                 goals::ee_units_goal_queues_tick(unit);
                 0
             }
-            EE_UNITS_UPD_OPACITY_CHAIN | EE_UNITS_ACT_OPAQUE_CHAIN => {
-                let mut f = [if code == EE_UNITS_ACT_OPAQUE_CHAIN { 1.0f32 } else { float(a) }, 0.0, 0.0];
+            EE_UNITS_UPD_OPACITY_CHAIN => {
+                let mut f = [float(a), 0.0, 0.0];
                 crate::units::uca_air::game::run_uca(
                     crate::units::uca_air::EE_UNITS_UCA_DO_OPACITY_CHAIN,
                     (0, unit),
