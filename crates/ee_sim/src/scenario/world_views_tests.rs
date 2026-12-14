@@ -200,6 +200,9 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(state.players, 2);
     assert!(w.player(1).is_some() && w.player(0).is_none());
     assert_eq!(state.speed, 1.5);
+    assert_eq!(object_unit(0), None);
+    assert!(!object_unit(tree as u64).unwrap().complex);
+    assert!(object_unit(soldier as u64).unwrap().complex);
     // A unit resolver may itself enter the simulation. Resolve before borrowing to inspect the unit.
     let mut unit = |id: i64| read_world(|w| if id == SOLDIER { w.units().handle_of(f.soldier_id).unwrap() } else { 0 });
     let none = |_: i32| None;
@@ -225,10 +228,20 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::Resource(1, 3)), Some(500));
     assert_eq!(rd(ScenarioRead::Resource(1, -1)), None);
     assert_eq!(rd(ScenarioRead::Resource(1, 7)), None);
-    assert_eq!(rd(ScenarioRead::MapSize), Some(7 | (8 << 32)));
-    assert_eq!(rd(ScenarioRead::UnitTileOf(SOLDIER as i32)), Some(1 | (1 << 32)));
+    assert_eq!(map_size(w.map().unwrap()), (7, 8));
+    let mut ctx = crate::scenario::entry::EeScenarioHostContext::default();
+    let first = owner.first_unit().unwrap();
+    let second = first.next();
+    assert_eq!(advance_player_cursor(&mut ctx, Some(first)).unwrap().0, TREE as u32);
+    assert_eq!(ctx.cursor as i64, tree);
+    assert_eq!(advance_player_cursor(&mut ctx, second), Some((SOLDIER as u32, 0x2e7)));
+    assert_eq!(ctx.cursor as i64, soldier);
+    assert_eq!(advance_player_cursor(&mut ctx, None), None);
+    assert!(ctx.cursor.is_null());
+    assert_eq!(line_of_sight(0), 0.0);
+    assert_eq!(unit_tile(soldier as u64), (1, 1));
     assert_eq!(rd(ScenarioRead::UnitClassType(SOLDIER as i32)), Some(0x2e7));
-    assert_eq!(rd(ScenarioRead::UnitRange(SOLDIER as i32)), Some(bits(5.5)));
+    assert_eq!(unit_range(soldier as u64), 5.5);
     assert_eq!(rd(ScenarioRead::ObjectExists(4)), Some(0));
     assert_eq!((rd(ScenarioRead::MapTileExists(0, 0)), rd(ScenarioRead::MapTileExists(-1, 0))), (Some(1), Some(0)));
     assert_eq!(rd(ScenarioRead::Random(0, 9)), None);

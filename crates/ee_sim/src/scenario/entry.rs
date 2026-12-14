@@ -275,7 +275,6 @@ pub mod game {
                 };
                 match op {
                     WorldOp::Object(arg0) => return at(lists::ScenarioElementKind::Objects, arg0),
-                    WorldOp::Trigger(arg0) => return at(lists::ScenarioElementKind::Triggers, arg0),
                     WorldOp::Condition(arg0) => return at(lists::ScenarioElementKind::Conditions, arg0),
                     WorldOp::ReadObjectEvaluate(arg0) => {
                         return ee_scenario_en_object_evaluate::<G>(

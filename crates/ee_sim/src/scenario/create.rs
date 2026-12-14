@@ -31,7 +31,7 @@ pub fn create_units<H: Host>(h: &mut H, object: i32, f: &EeScenarioObjectFields)
             while j < count {
                 let unit = h.read(ScenarioRead::ObjectUnitAt(object, j as i32)) as i32;
                 j += 1;
-                if h.read(ScenarioRead::UnitFlags(unit)) & 1 != 0 {
+                if h.object_unit(unit).is_some() {
                     first.push(h.read(ScenarioRead::UnitPlayer(unit)) as i32);
                     break;
                 }
@@ -50,7 +50,7 @@ pub fn create_units<H: Host>(h: &mut H, object: i32, f: &EeScenarioObjectFields)
                 }
             } else {
                 let unit = h.read(ScenarioRead::ObjectUnitAt(object, i as i32)) as i32;
-                if h.read(ScenarioRead::UnitFlags(unit)) & 3 != 3 {
+                if !h.object_unit(unit).is_some_and(|u| u.alive) {
                     continue;
                 }
                 unit_type = h.read(ScenarioRead::UnitClassType(unit)) as i32;
@@ -69,15 +69,18 @@ mod tests {
     /// Units by id: (flags, class type, player); the object's list; players 1..=3 exist; the log of the draws, picks
     /// and writes.
     struct World {
-        units: Vec<(i64, i64, i64)>,
+        units: Vec<(Option<bool>, i64, i64)>,
         list: Vec<i32>,
         picks: Vec<i64>,
         log: Vec<String>,
     }
 
     impl Host for World {
+        fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
+            self.units.get(id.max(0) as usize)?.0.map(|alive| ObjectUnit { alive, ..Default::default() })
+        }
         fn read(&mut self, op: ScenarioRead) -> i64 {
-            let u = |a: i32| self.units.get(a.max(0) as usize).copied().unwrap_or((0, 0, 0));
+            let u = |a: i32| self.units.get(a.max(0) as usize).copied().unwrap_or((None, 0, 0));
             match op {
                 ScenarioRead::ObjectUnitCount(_a) => self.list.len() as i64,
                 ScenarioRead::ObjectUnitAt(_a, b) => self.list[b as usize] as i64,
@@ -92,7 +95,6 @@ mod tests {
                 ScenarioRead::CaptureSeed => -1,
                 ScenarioRead::ObjectPick(_a) => self.picks.remove(0),
                 ScenarioRead::ClassExists(a) => (a != 9) as i64,
-                ScenarioRead::UnitFlags(a) => u(a).0,
                 ScenarioRead::UnitClassType(a) => u(a).1,
                 ScenarioRead::UnitPlayer(a) => u(a).2,
                 _ => panic!("read {op:?}"),
@@ -104,7 +106,12 @@ mod tests {
     }
 
     fn world() -> World {
-        World { units: vec![(0, 0, 0), (3, 20, 2), (1, 21, 3), (3, 22, 3)], list: vec![], picks: vec![], log: vec![] }
+        World {
+            units: vec![(None, 0, 0), (Some(true), 20, 2), (Some(false), 21, 3), (Some(true), 22, 3)],
+            list: vec![],
+            picks: vec![],
+            log: vec![],
+        }
     }
 
     #[test]

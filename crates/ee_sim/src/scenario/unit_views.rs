@@ -174,9 +174,8 @@ pub(super) fn read_attribute(unit: u64, attribute: u32, percent: bool) -> i32 {
 pub(super) fn read(cpp: &mut dyn FnMut(ScenarioRead) -> i64, op: ScenarioRead) -> Option<i64> {
     use crate::scenario::host::*;
     use crate::world::ClassView;
-    let pack = |x: i64, y: i64| (x as u32 as i64) | (((y as u32) as u64) << 32) as i64;
     match op {
-        ScenarioRead::UnitField(_) | ScenarioRead::UnitTile | ScenarioRead::UnitHasComplex => {
+        ScenarioRead::UnitField(_) | ScenarioRead::UnitHasComplex => {
             let h = cpp(ScenarioRead::ContextUnit) as u64;
             return crate::scenario::world_views::read_world(|w| {
                 let id = crate::scenario::world_views::unit_id_in(w, h)?;
@@ -184,11 +183,7 @@ pub(super) fn read(cpp: &mut dyn FnMut(ScenarioRead) -> i64, op: ScenarioRead) -
                     ScenarioRead::UnitField(a) => unit_field_id_in(w, id, a),
                     _ => {
                         let u = w.units().get(id)?;
-                        Some(if op == ScenarioRead::UnitTile {
-                            pack(u.rts.mTileX as i64, u.rts.mTileY as i64)
-                        } else {
-                            u.unit.mComplexUnit.is_some() as i64
-                        })
+                        Some(u.unit.mComplexUnit.is_some() as i64)
                     }
                 }
             });

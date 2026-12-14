@@ -256,8 +256,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                         .is_some_and(|k| crate::units::cls_dispatch::flies_over(k.category() as usize, k.domains())),
                 ),
                 // the object reads' (object_reads.rs): the context's unit's previous location
-                WorldOp::PreviousX => read_complex(ctx_host.unit as u64, |_, _, u| u.complex.mU0DC.x as i32 as i64),
-                WorldOp::PreviousY => read_complex(ctx_host.unit as u64, |_, _, u| u.complex.mU0DC.y as i32 as i64),
                 // the run host's (effect.rs)
                 WorldOp::PlayerIsHuman(arg0) => (kind_of(player_at(arg0)) == EeUnitsPlayerKindTag::Human) as i64,
                 WorldOp::ObjectPick(arg0) => ee_scenario_en_object_pick_unit_type::<G>(p(object_at(arg0))) as i64,
@@ -970,10 +968,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     let complex = complex_of(arg1);
                     i64::from(go::ee_units_group_contains(group.cast(), p(complex)))
                 }
-                WorldOp::FootprintDistance(arg0, arg1, arg2) => {
-                    let (mut x, mut y) = (0, 0);
-                    bits(crate::units::uu_adapt::ee_units_uu_footprint_distance(arg0, arg1, arg2, &mut x, &mut y))
-                }
                 WorldOp::Area(arg0) => manager()
                     .and_then(|mid| {
                         crate::scenario::store::with_manager(mid, |mgr| {
@@ -986,11 +980,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     .unwrap_or(0),
                 WorldOp::AreaContainsUnit(arg0, arg1) => {
                     crate::scenario::entry::ee_scenario_en_area_contains_unit::<G>(p(arg0), p(arg1)) as i64
-                }
-                WorldOp::NearestTile(arg0, arg1) => {
-                    let (mut tx, mut ty) = (0i32, 0i32);
-                    crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(arg0, arg1, &mut tx, &mut ty);
-                    crate::scenario::object_reads::pack(tx, ty)
                 }
                 // ---- the load goal's units and the units its transport refused (the run's lists)
                 WorldOp::LoadClear => {
@@ -1317,7 +1306,7 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
     op: ScenarioRead,
     unit: &dyn Fn(i64) -> u64,
 ) -> i64 {
-    use crate::scenario::entry::{current_element, current_manager};
+    use crate::scenario::entry::current_element;
     use crate::scenario::entry::{
         ee_scenario_en_area_contains_tile, ee_scenario_en_object_evaluate, ee_scenario_en_unit_attribute,
     };
@@ -1328,11 +1317,6 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
     // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
     let entry =
         |list: ScenarioElementKind, a: i32| current_element(list, a as u32 as usize).map_or(0, |id| id.to_raw());
-    // Only the manager-backed reads need to consult the active world.
-    let mid = match op {
-        ScenarioRead::Time | ScenarioRead::ChatContains => current_manager(),
-        _ => None,
-    };
     match op {
         ScenarioRead::Difficulty => ctx.difficulty as i64,
         ScenarioRead::Random(a, b) => crate::units::uc_view::physics_random_range(a, b) as i64,
@@ -1364,6 +1348,7 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
             crate::combat::cg_query::ee_units_cgq_is_seen_by(u, player, false) as i64
         }
         ScenarioRead::ChatContains => {
+            let mid = crate::scenario::world_views::scenario_context().manager;
             let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);
             let (needle, haystack) = crate::scenario::store::with(|s| {
                 let needle = cond
@@ -1376,26 +1361,7 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
             });
             i64::from(crate::scenario::object_reads::chat_contains(needle, haystack))
         }
-        ScenarioRead::ContinentCenter(a) => {
-            let center = crate::astar::world_view::registered().continent_center(a as u16);
-            crate::scenario::object_reads::pack(center.x, center.y)
-        }
-        ScenarioRead::TownCenter(a, b) => {
-            let center = {
-                crate::scenario::world_views::player_handle(a as i64)
-                    .and_then(|player| {
-                        crate::units::player_lists::with_player_town(player, b as u32 as usize, |town| town.hull_center)
-                    })
-                    .unwrap_or_default()
-            };
-            crate::scenario::object_reads::pack(center.x, center.y)
-        }
         ScenarioRead::ContextUnit => ctx.unit as i64,
-        ScenarioRead::Time => {
-            let time =
-                mid.and_then(|mid| crate::scenario::store::with_manager(mid, |mgr| mgr.fields.mTime)).unwrap_or(0.0);
-            bits(time)
-        }
         ScenarioRead::ObjectPick(a) => {
             ee_scenario_en_object_pick_unit_type::<G>(p(entry(ScenarioElementKind::Objects, a))) as i64
         }

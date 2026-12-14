@@ -73,7 +73,7 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
                 let mut i: i64 = 0;
                 while i < count(h) {
                     let id = unit_at(h, i);
-                    let mut keep = h.read(ScenarioRead::UnitFlags(id)) != 0;
+                    let mut keep = h.object_unit(id).is_some();
                     if keep {
                         let class = h.read(ScenarioRead::UnitClassType(id)) as u32;
                         let o = filter(h);
@@ -91,14 +91,13 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
                 }
             } else {
                 for p in players(h, |f| f.mOwner) {
-                    let mut unit = h.read(ScenarioRead::PlayerUnit(p, 0));
-                    while unit != -1 {
-                        let (id, class) = (unit as u32, (unit >> 32) as u32);
+                    let mut unit = h.first_player_unit(p);
+                    while let Some((id, class)) = unit {
                         let o = filter(h);
                         if accepts_class(h, &o, class) {
-                            h.edit_object(ObjectEdit::Push(id as u32));
+                            h.edit_object(ObjectEdit::Push(id));
                         }
-                        unit = h.read(ScenarioRead::PlayerUnit(p, 1));
+                        unit = h.next_player_unit();
                     }
                 }
             }
@@ -111,15 +110,12 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
     let mut i: i64 = 0;
     while i < count(h) {
         let id = unit_at(h, i);
-        let flags = h.read(ScenarioRead::UnitFlags(id));
-        let (exists, alive, tree, complex, part) =
-            (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0, flags & 8 != 0, flags & 16 != 0);
         let mut keep = false;
-        if exists && (include || alive || tree) && (!complex || !part) {
+        if let Some(unit) = h.object_unit(id).filter(|u| (include || u.alive || u.tree) && (!u.complex || !u.part)) {
             let f = h.fields();
             if f.mHasStateCheck == 0 {
                 keep = true;
-            } else if complex {
+            } else if unit.complex {
                 let command = h.read(ScenarioRead::UnitCommand(id)) as i32 as u32;
                 keep = if f.mHasStateCheck == 1 { command == f.mState } else { command != f.mState };
             }
@@ -195,6 +191,58 @@ pub struct ObjectTable<H> {
 }
 
 impl<H: Host> Host for ObjectTable<H> {
+    fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
+        self.host.trigger_state(index)
+    }
+    fn technology_available(&mut self, player: i32, technology: i32) -> bool {
+        self.host.technology_available(player, technology)
+    }
+    fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
+        self.host.object_unit(id)
+    }
+    fn scenario_time_ms(&mut self) -> f32 {
+        self.host.scenario_time_ms()
+    }
+    fn time_of_day(&mut self) -> f32 {
+        self.host.time_of_day()
+    }
+    fn continent_center(&mut self, continent: i32) -> (i32, i32) {
+        self.host.continent_center(continent)
+    }
+    fn town_center(&mut self, player: i32, town: i32) -> (i32, i32) {
+        self.host.town_center(player, town)
+    }
+    fn context_tile(&mut self) -> (i32, i32) {
+        self.host.context_tile()
+    }
+    fn previous_tile(&mut self) -> (i32, i32) {
+        self.host.previous_tile()
+    }
+    fn first_player_unit(&mut self, player: i32) -> Option<(u32, u32)> {
+        self.host.first_player_unit(player)
+    }
+    fn next_player_unit(&mut self) -> Option<(u32, u32)> {
+        self.host.next_player_unit()
+    }
+    fn map_size(&mut self) -> (i32, i32) {
+        self.host.map_size()
+    }
+    fn unit_tile(&mut self, id: i32) -> (i32, i32) {
+        self.host.unit_tile(id)
+    }
+    fn line_of_sight(&mut self, id: i32) -> f32 {
+        self.host.line_of_sight(id)
+    }
+    fn unit_range(&mut self, id: i32) -> f32 {
+        self.host.unit_range(id)
+    }
+    fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
+        self.host.footprint_distance(id, (x, y))
+    }
+    fn nearest_tile(&mut self, id: i32, other: i32) -> (i32, i32) {
+        self.host.nearest_tile(id, other)
+    }
+
     fn read(&mut self, op: ScenarioRead) -> i64 {
         self.host.read(op)
     }
@@ -222,11 +270,11 @@ impl<H: Host> ObjectHost for ObjectTable<H> {
 mod tests {
     use super::*;
 
-    /// Units by id: (flags, class type, player, command, attribute); players' unit chains; the object's list; a
+    /// Units by id: (state, class type, player, command, attribute); players' unit chains; the object's list; a
     /// log of the parent's evaluations and the shuffles.
     struct World {
         f: EeScenarioObjectFields,
-        units: Vec<(i64, u32, i32, i64, i64)>,
+        units: Vec<(Option<ObjectUnit>, u32, i32, i64, i64)>,
         chains: Vec<Vec<i32>>,
         list: Vec<i32>,
         parent: Vec<i32>,
@@ -239,12 +287,12 @@ mod tests {
         World {
             f,
             units: vec![
-                (1 | 2 | 8, 0, 1, 7, 50),     // 0: alive, complex, player 1, command 7, attribute 50
-                (1 | 2, 0, 2, 0, 10),         // 1: alive, no complex, player 2
-                (1, 0, 1, 0, 0),              // 2: dead
-                (1 | 4, 0, 1, 0, 0),          // 3: a tree (dead but kept)
-                (1 | 2 | 8 | 16, 0, 1, 7, 0), // 4: a later part of a complex unit
-                (0, 0, 0, 0, 0),              // 5: gone
+                (Some(ObjectUnit { alive: true, complex: true, ..Default::default() }), 0, 1, 7, 50), // 0: alive, complex, player 1, command 7, attribute 50
+                (Some(ObjectUnit { alive: true, ..Default::default() }), 0, 2, 0, 10), // 1: alive, no complex, player 2
+                (Some(ObjectUnit { ..Default::default() }), 0, 1, 0, 0),               // 2: dead
+                (Some(ObjectUnit { tree: true, ..Default::default() }), 0, 1, 0, 0),   // 3: a tree (dead but kept)
+                (Some(ObjectUnit { alive: true, complex: true, part: true, ..Default::default() }), 0, 1, 7, 0), // 4: a later part of a complex unit
+                (None, 0, 0, 0, 0), // 5: gone
             ],
             chains: vec![vec![], vec![0, 2, 3, 4], vec![1]],
             list: vec![],
@@ -255,9 +303,40 @@ mod tests {
         }
     }
 
+    impl World {
+        fn current_unit(&self) -> Option<(u32, u32)> {
+            let id = *self.chains[self.cursor.0].get(self.cursor.1)?;
+            Some((id as u32, self.units[id as usize].1))
+        }
+    }
     impl Host for World {
+        fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
+            self.units.get(id.max(0) as usize)?.0
+        }
+        fn unit_tile(&mut self, id: i32) -> (i32, i32) {
+            match id {
+                0 => (0, 0),
+                1 => (5, 1),
+                3 => (5, 0),
+                _ => (20, 20),
+            }
+        }
+        fn nearest_tile(&mut self, id: i32, _: i32) -> (i32, i32) {
+            self.unit_tile(id)
+        }
+        fn line_of_sight(&mut self, _: i32) -> f32 {
+            1.5
+        }
+        fn first_player_unit(&mut self, player: i32) -> Option<(u32, u32)> {
+            self.cursor = (player as usize, 0);
+            self.current_unit()
+        }
+        fn next_player_unit(&mut self) -> Option<(u32, u32)> {
+            self.cursor.1 += 1;
+            self.current_unit()
+        }
         fn read(&mut self, op: ScenarioRead) -> i64 {
-            let u = |a: i32| self.units.get(a.max(0) as usize).copied().unwrap_or((0, 0, 0, 0, 0));
+            let u = |a: i32| self.units.get(a.max(0) as usize).copied().unwrap_or((None, 0, 0, 0, 0));
             match op {
                 ScenarioRead::NumPlayers => 3,
                 ScenarioRead::PlayerExists(_a) => 1,
@@ -272,7 +351,6 @@ mod tests {
                     self.log.push(format!("parent {a} {b}"));
                     1
                 }
-                ScenarioRead::UnitFlags(a) => u(a).0,
                 ScenarioRead::UnitClassType(a) => u(a).1 as i64,
                 ScenarioRead::UnitPlayer(a) => u(a).2 as i64,
                 ScenarioRead::UnitCommand(a) => u(a).3,
@@ -293,24 +371,6 @@ mod tests {
                 ScenarioRead::ObjectExists(_a) => 1,
                 ScenarioRead::ObjectUnitCount(_a) => 1,
                 ScenarioRead::ObjectUnitAt(_a, _b) => 1,
-                ScenarioRead::UnitTileOf(a) | ScenarioRead::UnitNearestTile(a, _) => match a {
-                    0 => 0,
-                    1 => 5 | 1 << 32,
-                    3 => 5,
-                    _ => 20 | 20 << 32,
-                },
-                ScenarioRead::UnitLineOfSight(_a) => 1.5f32.to_bits() as i64,
-                ScenarioRead::PlayerUnit(a, b) => {
-                    if b == 0 {
-                        self.cursor = (a as usize, 0);
-                    } else {
-                        self.cursor.1 += 1;
-                    }
-                    match self.chains[self.cursor.0].get(self.cursor.1) {
-                        Some(&id) => id as i64 | (self.units[id as usize].1 as i64) << 32,
-                        None => -1,
-                    }
-                }
                 _ => panic!("read {op:?}"),
             }
         }

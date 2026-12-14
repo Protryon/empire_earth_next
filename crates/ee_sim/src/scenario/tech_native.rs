@@ -7,28 +7,42 @@ use crate::scenario::world_route::WorldOp;
 use crate::tech::nodes::{EeTechNodeOp, EeTechTreeOp};
 use crate::tech::tree_objects as to;
 
+/// Test a technology prerequisite against the player's current tree.
+pub(super) fn technology_available(player: i32, technology: i32) -> bool {
+    if !(0..17).contains(&player) {
+        return false;
+    }
+    let tree = to::player_tree(to::world_player(i64::from(player)));
+    to::tree_get(tree, technology).is_some_and(|node| {
+        available_without_research(node, |node| to::walk_node(node, EeTechNodeOp::IsAvailable, 0, false, 0) != 0)
+    })
+}
+
+/// Unit-producing nodes need no research. For other nodes, require research
+/// first, then evaluate the prerequisites as if the node were unresearched.
+/// The tree walk can reenter the store, so release each borrow before it.
+fn available_without_research(
+    node: crate::ids::TechNodeId,
+    check: impl FnOnce(crate::ids::TechNodeId) -> bool,
+) -> bool {
+    let makes_unit = to::with_node_data(node, |d| d.fields.mMakesUnit).expect("live node data");
+    let researched = to::with_node(node, |n| n.mIsResearched);
+    if !makes_unit && !researched {
+        return false;
+    }
+    to::with_node_mut(node, |n| n.mIsResearched = false);
+    let result = check(node);
+    to::with_node_mut(node, |n| n.mIsResearched = researched);
+    result
+}
+
 /// Resolve a technology operation. The effect's technology is queried only
 /// for operations that need it, outside any borrow of the tree.
 pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
     let data_of = |n| to::with_node_data(n, |d| d.fields).expect("live node data");
     // the tree's node of an id (the statements' trees have it)
     let get = |t: usize, id| to::tree_get(t, id).expect("the tree's tech node");
-    // a node statement's node (the read passes a live one)
-    let node = |a0| to::from_handle(a0).expect("a live tech node");
     match op {
-        WorldOp::ReadTechNode(a0, a1) => {
-            let p = if (0..17).contains(&a0) { to::world_player(i64::from(a0)) } else { 0 };
-            return Some(to::handle(to::tree_get(to::player_tree(p), a1)));
-        }
-        WorldOp::NodeMakesUnit(a0) => return Some(i64::from(data_of(node(a0 as i64)).mMakesUnit)),
-        WorldOp::NodeResearched(a0) => return Some(i64::from(to::with_node(node(a0 as i64), |n| n.mIsResearched))),
-        WorldOp::NodeSetResearched(a0, a1) => {
-            to::with_node_mut(node(a0 as i64), |n| n.mIsResearched = a1);
-            return Some(i64::from(a1));
-        }
-        WorldOp::ReadNodeAvailable(a0) => {
-            return Some(to::walk_node(node(a0 as i64), EeTechNodeOp::IsAvailable, 0, false, 0) as i64)
-        }
         WorldOp::Upgrade(a0, a1) => {
             return Some(crate::units::player_upgrades::at(a0, a1 as i32 as usize) as i64);
         }
@@ -133,24 +147,33 @@ mod tests {
 
     #[test]
     fn scenario_reads_and_research_updates_use_the_live_node() {
-        let data = EeTechNodeDataFields { mMakesUnit: true, ..Default::default() };
-        let node = store::test_node(Default::default(), Some(data), false);
-        let handle = node.to_raw();
-        let ask = |op| world(op, &mut || panic!("a node query must not evaluate the effect"));
-        assert_eq!(ask(WorldOp::NodeMakesUnit(handle)), Some(1));
-        for researched in [true, false] {
-            assert_eq!(ask(WorldOp::NodeSetResearched(handle, researched)), Some(i64::from(researched)));
-            assert_eq!(ask(WorldOp::NodeResearched(handle)), Some(i64::from(researched)));
-            assert_eq!(to::with_node(node, |n| n.mIsResearched), researched);
+        for makes_unit in [false, true] {
+            let data = EeTechNodeDataFields { mMakesUnit: makes_unit, ..Default::default() };
+            let node = store::test_node(Default::default(), Some(data), false);
+            for researched in [true, false] {
+                for allowed in [true, false] {
+                    to::with_node_mut(node, |n| n.mIsResearched = researched);
+                    let mut walked = false;
+                    let available = available_without_research(node, |id| {
+                        assert_eq!(id, node);
+                        assert!(!to::with_node(id, |n| n.mIsResearched));
+                        walked = true;
+                        allowed
+                    });
+                    assert_eq!(walked, makes_unit || researched);
+                    assert_eq!(available, walked && allowed);
+                    assert_eq!(to::with_node(node, |n| n.mIsResearched), researched);
+                }
+            }
+            to::data_delete(node);
+            to::node_free(node);
         }
-        to::data_delete(node);
-        to::node_free(node);
     }
 
     #[test]
     fn missing_player_has_no_tree_and_player_id_is_a_world_view_read() {
         let ask = |op| world(op, &mut || panic!("unexpected effect lookup"));
-        assert_eq!(ask(WorldOp::ReadTechNode(-1, 4)), Some(0));
+        assert!(!technology_available(-1, 4));
         assert_eq!(ask(WorldOp::PlayerId(0)), None);
     }
 }

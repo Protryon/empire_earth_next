@@ -214,26 +214,22 @@ pub fn evaluate<H: Host>(host: &mut H, c: &EeScenarioCondition) -> bool {
         | EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY
         | EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY => result = evaluate_players(host, c),
         EE_SCENARIO_CONDITION_TRIGGER_ATTRIBUTE => {
-            result = true;
-            // a missing trigger has neither fired nor is on
-            if c.has_trigger_fired {
-                let t = host.read(ScenarioRead::Trigger(c.trigger as i32));
-                result = t >= 0 && t & 1 != 0;
-            }
-            if c.is_trigger_on {
-                let t = host.read(ScenarioRead::Trigger(c.trigger as i32));
-                result = t >= 0 && t & 2 != 0;
-            }
+            result = if !c.has_trigger_fired && !c.is_trigger_on {
+                true
+            } else {
+                host.trigger_state(c.trigger)
+                    .is_some_and(|state| (!c.has_trigger_fired || state.fired) && (!c.is_trigger_on || state.on))
+            };
         }
         EE_SCENARIO_CONDITION_GAME_ATTRIBUTE => {
             let mut time_result = true;
             if c.uses_elapsed_time {
-                let time = f32::from_bits(host.read(ScenarioRead::Time) as u32) * 0.001;
+                let time = host.scenario_time_ms() * 0.001;
                 result = c.min_time as f32 <= time && c.max_time as f32 >= time;
                 time_result = result;
             }
             if c.uses_hour && time_result {
-                let day = f32::from_bits(host.read(ScenarioRead::TimeOfDay) as u32);
+                let day = host.time_of_day();
                 // `unsigned long theHour = (long)(...)`: the cast's 32-bit result, then unsigned arithmetic
                 let hour = ftol(day * EE_SCENARIO_K_HOURS_PER_DAY) as u32;
                 result = (30u32.wrapping_sub(hour) % 24) >= c.hour;
@@ -305,10 +301,7 @@ fn evaluate_players<H: Host>(host: &mut H, c: &EeScenarioCondition) -> bool {
             if (tech as i64) < host.read(ScenarioRead::EpochCount) {
                 player_result = host.read(ScenarioRead::Epoch(p)) >= tech as i64;
             } else {
-                let node = host.read(ScenarioRead::TechNode(p, tech));
-                if node >= 0 && node & 3 != 0 {
-                    player_result = host.read(ScenarioRead::TechAvailable(p, tech)) != 0;
-                }
+                player_result = host.technology_available(p, tech);
             }
         }
         if any {
@@ -331,6 +324,10 @@ mod tests {
     /// A scripted world: players with flags and values, a random stream, a log of every read.
     #[derive(Default)]
     struct World {
+        trigger: Option<TriggerState>,
+        available: bool,
+        time_ms: f32,
+        day: f32,
         players: u32,
         exists: Vec<bool>,
         human: Vec<bool>,
@@ -341,6 +338,20 @@ mod tests {
     }
 
     impl Host for World {
+        fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
+            assert_eq!(index, 3);
+            self.trigger
+        }
+        fn technology_available(&mut self, player: i32, technology: i32) -> bool {
+            assert_eq!((player, technology), (1, 100));
+            self.available
+        }
+        fn scenario_time_ms(&mut self) -> f32 {
+            self.time_ms
+        }
+        fn time_of_day(&mut self) -> f32 {
+            self.day
+        }
         fn read(&mut self, op: ScenarioRead) -> i64 {
             self.log.push(op);
             match op {
@@ -513,13 +524,9 @@ mod tests {
         c.technology = 5;
         assert!(!evaluate(&mut w, &c));
         c.technology = 100;
-        w.values.insert(ScenarioRead::TechNode(1, 100), 0);
-        w.values.insert(ScenarioRead::TechAvailable(1, 100), 1);
         assert!(!evaluate(&mut w, &c));
-        w.values.insert(ScenarioRead::TechNode(1, 100), 2);
+        w.available = true;
         assert!(evaluate(&mut w, &c));
-        w.values.insert(ScenarioRead::TechNode(1, 100), -1);
-        assert!(!evaluate(&mut w, &c));
     }
 
     #[test]
@@ -530,14 +537,14 @@ mod tests {
         c.uses_elapsed_time = true;
         c.min_time = 10;
         c.max_time = 20;
-        w.values.insert(ScenarioRead::Time, 15000.0f32.to_bits() as i64);
+        w.time_ms = 15000.0;
         assert!(evaluate(&mut w, &c));
-        w.values.insert(ScenarioRead::Time, 25000.0f32.to_bits() as i64);
+        w.time_ms = 25000.0;
         assert!(!evaluate(&mut w, &c));
         c.uses_elapsed_time = false;
         c.uses_hour = true;
         // time of day 0.25: (long)(-6.0) = -6; (30 + 6) % 24 = 12
-        w.values.insert(ScenarioRead::TimeOfDay, 0.25f32.to_bits() as i64);
+        w.day = 0.25;
         c.hour = 12;
         assert!(evaluate(&mut w, &c));
         c.hour = 13;
@@ -558,11 +565,13 @@ mod tests {
         c.trigger = 3;
         assert!(evaluate(&mut w, &c));
         c.has_trigger_fired = true;
-        w.values.insert(ScenarioRead::Trigger(3), 1);
+        w.trigger = Some(TriggerState { fired: true, on: false });
         assert!(evaluate(&mut w, &c));
         c.is_trigger_on = true;
         assert!(!evaluate(&mut w, &c));
-        w.values.insert(ScenarioRead::Trigger(3), -1);
+        w.trigger = Some(TriggerState { fired: true, on: true });
+        assert!(evaluate(&mut w, &c));
+        w.trigger = None;
         c.is_trigger_on = false;
         assert!(!evaluate(&mut w, &c));
     }

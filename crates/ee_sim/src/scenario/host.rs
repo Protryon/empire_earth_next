@@ -25,23 +25,14 @@ pub enum ScenarioRead {
     MiningLimit(i32),
     EpochCount,
     Epoch(i32),
-    TechNode(i32, i32),
-    TechAvailable(i32, i32),
     Object(i32),
-    Trigger(i32),
-    Time,
-    TimeOfDay,
     Difficulty,
     ChatContains,
     Condition(i32),
     Continent(i32, i32),
-    ContinentCenter(i32),
     TownCount(i32),
     TownContains(i32, i32, i32, i32),
-    TownCenter(i32, i32),
-    UnitTile,
     UnitHasComplex,
-    UnitPreviousTile,
     ClassCount,
     ClassExists(i32),
     ClassSelectable(i32),
@@ -64,7 +55,6 @@ pub enum ScenarioRead {
     ContextUnitCount,
     ContextUnitAt(i32),
     EvaluateObject(i32, i32),
-    UnitFlags(i32),
     UnitClassType(i32),
     UnitPlayer(i32),
     UnitCommand(i32),
@@ -72,33 +62,92 @@ pub enum ScenarioRead {
     UnitSelectedBy(i32, i32),
     UnitSeenBy(i32, i32),
     AreaContainsUnit(i32, i32),
-    PlayerUnit(i32, i32),
     TokenObject(i32, i32),
     TokenValue(i32),
     TokenCondition(i32, i32),
     UnitField(crate::scenario::attribute::UnitField),
-    MapSize,
     AreaContainsTile(i32, i32, i32),
     ObjectUnitCount(i32),
     ObjectUnitAt(i32, i32),
     ObjectSelectedByCheck(i32),
-    UnitTileOf(i32),
-    UnitLineOfSight(i32),
-    UnitRange(i32),
     UnitTileSize(i32),
     ClassTileSize(i32),
     BlockTakes(i32, i32, i32, i32),
     MapTileDry(i32, i32),
-    FootprintDistance(i32, i32, i32),
     UnitCanReachTile(i32, i32, i32),
-    UnitNearestTile(i32, i32),
     UnitInReach(i32, i32),
     MapTileExists(i32, i32),
     ContextUnit,
     World,
 }
 
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct ObjectUnit {
+    pub alive: bool,
+    pub tree: bool,
+    pub complex: bool,
+    pub part: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TriggerState {
+    pub fired: bool,
+    pub on: bool,
+}
+
 pub trait Host {
+    fn trigger_state(&mut self, _index: u32) -> Option<TriggerState> {
+        panic!("unexpected trigger query")
+    }
+    fn technology_available(&mut self, _player: i32, _technology: i32) -> bool {
+        panic!("unexpected technology query")
+    }
+    fn object_unit(&mut self, _id: i32) -> Option<ObjectUnit> {
+        panic!("unexpected object unit query")
+    }
+    fn scenario_time_ms(&mut self) -> f32 {
+        panic!("unexpected scenario_time_ms query")
+    }
+    fn time_of_day(&mut self) -> f32 {
+        panic!("unexpected time_of_day query")
+    }
+    fn continent_center(&mut self, _continent: i32) -> (i32, i32) {
+        panic!("unexpected continent_center query")
+    }
+    fn town_center(&mut self, _player: i32, _town: i32) -> (i32, i32) {
+        panic!("unexpected town_center query")
+    }
+    fn context_tile(&mut self) -> (i32, i32) {
+        panic!("unexpected context_tile query")
+    }
+    fn previous_tile(&mut self) -> (i32, i32) {
+        panic!("unexpected previous_tile query")
+    }
+    fn first_player_unit(&mut self, _player: i32) -> Option<(u32, u32)> {
+        panic!("unexpected first_player_unit query")
+    }
+    fn next_player_unit(&mut self) -> Option<(u32, u32)> {
+        panic!("unexpected next_player_unit query")
+    }
+    fn map_size(&mut self) -> (i32, i32) {
+        panic!("unexpected map_size query")
+    }
+    fn unit_tile(&mut self, _id: i32) -> (i32, i32) {
+        panic!("unexpected unit_tile query")
+    }
+    fn line_of_sight(&mut self, _id: i32) -> f32 {
+        panic!("unexpected line_of_sight query")
+    }
+    fn unit_range(&mut self, _id: i32) -> f32 {
+        panic!("unexpected unit_range query")
+    }
+    fn footprint_distance(&mut self, _id: i32, _tile: (i32, i32)) -> f32 {
+        panic!("unexpected footprint_distance query")
+    }
+    fn nearest_tile(&mut self, _id: i32, _other: i32) -> (i32, i32) {
+        panic!("unexpected nearest_tile query")
+    }
+
     fn read(&mut self, op: ScenarioRead) -> i64;
     /// TEST ONLY: a player choice's capture record (SMCP: the choice, the single flag, the result, the players or
     /// `None` for a caller without a list, the seed before).
@@ -179,6 +228,103 @@ impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
 
 #[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
+    fn scenario_time_ms(&mut self) -> f32 {
+        crate::scenario::world_views::scenario_context()
+            .manager
+            .and_then(|mid| crate::scenario::store::with_manager(mid, |mgr| mgr.fields.mTime))
+            .unwrap_or_default()
+    }
+
+    fn time_of_day(&mut self) -> f32 {
+        crate::scenario::world_views::scenario_context().time_of_day
+    }
+
+    fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
+        use crate::scenario::{entry::current_element, lists::ScenarioElementKind, store};
+        let id = current_element(ScenarioElementKind::Triggers, index as usize)?;
+        store::with_trigger(id, |r| TriggerState { fired: r.mFields.mHasFired, on: r.mFields.mIsOn })
+    }
+    fn technology_available(&mut self, player: i32, technology: i32) -> bool {
+        crate::scenario::tech_native::technology_available(player, technology)
+    }
+    fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
+        crate::scenario::world_views::object_unit(crate::scenario::entry::unit_by_id(id as u32 as i64))
+    }
+
+    fn continent_center(&mut self, continent: i32) -> (i32, i32) {
+        let center = crate::astar::world_view::registered().continent_center(continent as u16);
+        (center.x, center.y)
+    }
+
+    fn town_center(&mut self, player: i32, town: i32) -> (i32, i32) {
+        crate::scenario::world_views::player_handle(i64::from(player))
+            .and_then(|player| {
+                crate::units::player_lists::with_player_town(player, town as u32 as usize, |t| {
+                    (t.hull_center.x, t.hull_center.y)
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    fn context_tile(&mut self) -> (i32, i32) {
+        crate::scenario::world_views::unit_tile(self.ctx.host().unit as u64)
+    }
+
+    fn previous_tile(&mut self) -> (i32, i32) {
+        crate::scenario::world_views::read_complex(self.ctx.host().unit as u64, |_, _, u| {
+            (u.complex.mU0DC.x as i32, u.complex.mU0DC.y as i32)
+        })
+        .unwrap_or_default()
+    }
+
+    fn first_player_unit(&mut self, player: i32) -> Option<(u32, u32)> {
+        use crate::scenario::world_views::{advance_player_cursor, with_read};
+        use crate::world::view::PlayerView;
+        let owner = crate::scenario::world_views::player_handle(i64::from(player));
+        with_read(|t| {
+            let first = owner.and_then(|h| PlayerView::of(t, h)).and_then(|p| p.first_unit());
+            advance_player_cursor(self.ctx.host_mut(), first)
+        })
+    }
+
+    fn next_player_unit(&mut self) -> Option<(u32, u32)> {
+        use crate::scenario::world_views::{advance_player_cursor, with_read};
+        use crate::world::view::UnitView;
+        with_read(|t| {
+            let next = UnitView::of(t, self.ctx.host().cursor as u64).and_then(|u| u.next());
+            advance_player_cursor(self.ctx.host_mut(), next)
+        })
+    }
+
+    fn map_size(&mut self) -> (i32, i32) {
+        crate::units::rec::with_published_map(crate::scenario::world_views::map_size).unwrap_or_default()
+    }
+
+    fn unit_tile(&mut self, id: i32) -> (i32, i32) {
+        crate::scenario::world_views::unit_tile(crate::scenario::entry::unit_by_id(id as u32 as i64))
+    }
+
+    fn line_of_sight(&mut self, id: i32) -> f32 {
+        crate::scenario::world_views::line_of_sight(crate::scenario::entry::unit_by_id(id as u32 as i64))
+    }
+
+    fn unit_range(&mut self, id: i32) -> f32 {
+        crate::scenario::world_views::unit_range(crate::scenario::entry::unit_by_id(id as u32 as i64))
+    }
+
+    fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
+        let unit = crate::scenario::entry::unit_by_id(id as u32 as i64);
+        let (mut tx, mut ty) = (0, 0);
+        crate::units::uu_adapt::ee_units_uu_footprint_distance(unit, x, y, &mut tx, &mut ty)
+    }
+
+    fn nearest_tile(&mut self, id: i32, other: i32) -> (i32, i32) {
+        let unit = crate::scenario::entry::unit_by_id(id as u32 as i64);
+        let other = crate::scenario::entry::unit_by_id(other as u32 as i64);
+        let (mut x, mut y) = (0, 0);
+        crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(unit, other, &mut x, &mut y);
+        (x, y)
+    }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         crate::scenario::world_views::read_world(|w| {
             w.map()
