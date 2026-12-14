@@ -12,7 +12,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::rec::{unit_view, with_unit};
-use crate::units::uc_body::UnitEdit;
 use crate::units::uc_view::{air_traffic, effect_detailed, long, physics_generate, physics_saved, ulong, Ctx, Kind};
 
 use crate::units::uc_anim::*;
@@ -68,7 +67,7 @@ fn goal_kind(goal: u64) -> Option<i64> {
 }
 
 /// `GE3DPoint(f[0], f[1], f[2])`.
-fn point(f: &[f32; 4]) -> ee_base::math::types::Ge3DPoint {
+pub(super) fn point(f: &[f32; 4]) -> ee_base::math::types::Ge3DPoint {
     ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] }
 }
 
@@ -140,14 +139,6 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
             f[..3].copy_from_slice(&[v.yaw, v.pitch, v.roll]);
             0
         }
-        EE_UNITS_UCA_SET_ANGULAR_VELOCITY => {
-            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::AngularVelocity(orientation(f)))?;
-            0
-        }
-        EE_UNITS_UCA_SET_ORIENTATION => {
-            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::Orientation(orientation(f)))?;
-            0
-        }
         EE_UNITS_UCA_GOAL_KIND => goal_kind(x.a)?,
         EE_UNITS_UCA_VELOCITY_OF => {
             f[0] = o()?.complex_fields().mVelocity;
@@ -168,10 +159,6 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UCA_OPACITY_OF => {
             f[0] = o()?.complex_fields().mOpacity;
-            0
-        }
-        EE_UNITS_UCA_SET_OPACITY_OF => {
-            crate::units::uc_body::apply_unit_edit(x.a, UnitEdit::Opacity(f[0]))?;
             0
         }
         EE_UNITS_UCA_NEXT_PART_OF => o()?.next_part_handle() as i64,
@@ -251,10 +238,6 @@ fn buildings(x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCB_IS_MEDIC => i64::from(cls()?.unit_class().fields.mIsMedic),
         EE_UNITS_UCB_REGENERATION => long(u()?.stats()?.upgrade().fields.mRegeneration),
         EE_UNITS_UCB_CONVERSION_START => ulong(u()?.complex_fields().mConversionStartTime),
-        EE_UNITS_UCB_CLEAR_CONVERSION_START => {
-            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::ClearConversionStart)?;
-            0
-        }
         EE_UNITS_UCB_CRUISE_ALTITUDE => {
             f[0] = cls()?.unit_class().fields.mCruiseAltitude;
             0
@@ -290,10 +273,6 @@ fn ground(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64>
             0
         }
         // `theOther->SetFlightTime((unsigned long)inB)` (a long member)
-        EE_UNITS_UCG_SET_FLIGHT_TIME_OF => {
-            crate::units::uc_body::apply_unit_edit(x.a, UnitEdit::FlightTime(b as i32))?;
-            0
-        }
         // `gWorld.GetMap()->GetTile(inB, inC)`
         EE_UNITS_UCG_MAP_TILE => {
             x.world()?.map()?.tile(b as i32 as i64, c as i32 as i64).map_or(0, |t| t.handle() as i64)
@@ -376,20 +355,12 @@ fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCP_PLAYER_OF => o()?.player().map_or(0, |p| p.handle() as i64),
         EE_UNITS_UCP_STATS_OF => o()?.stats().map_or(0, |s| s.handle() as i64),
         EE_UNITS_UCP_CONVERSION_START => ulong(u()?.complex_fields().mConversionStartTime),
-        EE_UNITS_UCP_CLEAR_CONVERSION_START => {
-            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::ClearConversionStart)?;
-            0
-        }
         EE_UNITS_UCP_STATS_CREATION_SOUND => {
             let s = crate::units::rec::stats_view(x.t, x.a)?;
             s.links().mCreationSound.raw() as i64
         }
         EE_UNITS_UCP_CLASS_CATEGORY => x.cls()?.category() as i64,
         EE_UNITS_UCP_CLOAKED => ulong(u()?.complex_fields().mCloaked),
-        EE_UNITS_UCP_CLEAR_CLOAKED => {
-            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::Cloaked(0))?;
-            0
-        }
         EE_UNITS_UCP_TICK_TIME => {
             f[0] = physics_saved(&x.world()?)?.mTickTime;
             0
@@ -413,10 +384,6 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UCS_IMPACT_TILE_SIZE | EE_UNITS_UCS_TILE_SIZE_OF => o()?.class()?.tile_size(),
         EE_UNITS_UCS_START_Z => {
             f[0] = with_unit(x.unit, |u| u.complex.mProjectileStart.z)?;
-            0
-        }
-        EE_UNITS_UCS_SET_CONTACT_LOCATION => {
-            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::Contact(point(f)))?;
             0
         }
         EE_UNITS_UCS_UNIT_TYPE => u()?.class()?.unit_type() as i64,
@@ -444,10 +411,6 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
             let ty =
                 if op == EE_UNITS_UCS_LAUNCHER_CP_BASE { SHOTS_TYPE_CP_MISSILE_BASE } else { SHOTS_TYPE_MISSILE_BASE };
             i64::from(l.unit_type() == ty)
-        }
-        EE_UNITS_UCS_SET_FLIGHT_TIME => {
-            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::FlightTime(b as i32))?;
-            0
         }
         EE_UNITS_UCS_TILE_HEIGHT => {
             f[0] = u()?.tile()?.height();
