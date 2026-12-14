@@ -46,13 +46,18 @@ mod rust {
             crate::gamecpp::app_direct_ops::st_delete_map(map);
         }
     }
-    /// `ioChecksum->AddChecksum("RTSWorld", inPlayers)`
-    pub fn checksum_add_world(checksum: usize, players: u32) {
-        // SAFETY: live `ESChecksum*` (pointer to `EeErrorChecksum` at offset 0)
-        unsafe {
-            let c = *(checksum as *const *mut ee_base::error::checksum::EeErrorChecksum);
-            (*c).add(b"RTSWorld", players);
+    struct Checksum(usize);
+
+    impl ee_sim::units::player_rest::ChecksumTarget for Checksum {
+        fn target(&mut self) -> &mut ee_base::error::checksum::EeErrorChecksum {
+            // SAFETY: RTSWorld supplies a live ESChecksum whose first member
+            // points to the output. Each borrow ends before any game callback.
+            unsafe { &mut **(self.0 as *const *mut ee_base::error::checksum::EeErrorChecksum) }
         }
+    }
+    pub fn checksum_add_world(checksum: usize, players: u32) {
+        use ee_sim::units::player_rest::ChecksumTarget;
+        Checksum(checksum).target().add(b"RTSWorld", players);
     }
     /// `EEPlayer::Delete` (gamecpp player_alloc.rs)
     pub fn player_delete(player: usize) {
@@ -80,7 +85,7 @@ mod rust {
         ee_sim::units::player_rest::checksum(
             &mut ee_sim::units::player_rest::game::Game,
             player as u64,
-            checksum as u64,
+            &mut Checksum(checksum),
         );
     }
     /// `EEPlayer::GetUnit` (`RTSPlayer::GetUnit`)

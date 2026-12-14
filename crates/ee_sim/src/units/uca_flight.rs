@@ -3,9 +3,7 @@
 use super::*;
 use crate::ids::AtcId;
 
-use crate::units::cu_body::{self, game::ee_units_cu_body};
 use crate::units::host_fwd::p;
-use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game as WorldUnits;
@@ -13,7 +11,7 @@ use crate::units::{atc, goal_calls, goal_obj, host_fwd, rec, uc_view, ucn_noted}
 
 impl UcaRust for crate::units::uc_body::game::Game {
     fn goal(&mut self, unit: u64) -> u64 {
-        rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or_default()
+        crate::units::uc_body::UcHost::current_goal(self, unit)
     }
     fn goal_kind(&mut self, goal: u64) -> u8 {
         if goal == 0 {
@@ -23,7 +21,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         }
     }
     fn patrol_tile(&mut self, goal: u64) -> [i32; 2] {
-        let target = goal_obj::invoke(goal, GoalAction::PatrolTarget, (0, 0)) as u64;
+        let target = goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::PatrolTarget, (0, 0)) as u64;
         self.tile_xy(target)
     }
     fn location_point(&mut self, goal: u64) -> [f32; 3] {
@@ -32,14 +30,14 @@ impl UcaRust for crate::units::uc_body::game::Game {
     }
     fn explore_center(&mut self, goal: u64) -> [f32; 3] {
         let mut target = [0.; 3];
-        goal_calls::ee_units_goal_explore_center(GoalAction::ExploreTile, goal, &mut target);
+        goal_calls::ee_units_goal_explore_center(crate::units::rust_goal::GoalAction::ExploreTile, goal, &mut target);
         [target[0], target[1], 0.]
     }
     fn start_action(&mut self, unit: u64, action: i32) {
-        ee_units_cu_body(cu_body::EE_UNITS_CU_DO_START_ACTION, p(unit), i64::from(action), 0, 0);
+        crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, i64::from(action));
     }
     fn step_goal(&mut self, goal: u64, unit: u64) {
-        goal_obj::invoke(goal, GoalAction::Step, (unit, 0));
+        goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Step, (unit, 0));
     }
     fn traffic_type(&mut self, unit: u64) -> i32 {
         rec::with_unit_class(unit, |_, c| c.fields.mAirTrafficType).unwrap_or_default()
@@ -50,13 +48,13 @@ impl UcaRust for crate::units::uc_body::game::Game {
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         let mut io = EeUnitsGoalIo::default();
-        goal_obj::invoke_io(goal, GoalAction::Location, (0, 0), &mut io);
+        goal_obj::invoke_io(goal, crate::units::rust_goal::GoalAction::Location, (0, 0), &mut io);
         [io.f[0], io.f[1], io.f[2]]
     }
     fn destination(&mut self, unit: u64, goal: u64, target: &mut [f32; 3]) {
         let mut io = EeUnitsGoalIo::default();
         io.f[..3].copy_from_slice(target);
-        goal_obj::invoke_io(goal, GoalAction::Destination, (unit, 0), &mut io);
+        goal_obj::invoke_io(goal, crate::units::rust_goal::GoalAction::Destination, (unit, 0), &mut io);
         target.copy_from_slice(&io.f[..3]);
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
@@ -113,10 +111,16 @@ impl UcaRust for crate::units::uc_body::game::Game {
     }
     fn load_at_home(&mut self, unit: u64) {
         let base = self.home(unit);
-        ee_units_cu_body(crate::units::cu_cargo::EE_UNITS_CU_DO_LOAD_CARGO, p(base), unit as i64, 1, 0);
+        crate::units::cu_cargo::load_cargo(
+            &mut crate::units::cu_body::game::Game::default(),
+            base,
+            unit as u64,
+            true,
+            false,
+        );
     }
     fn set_home(&mut self, unit: u64, airport: u64) {
-        ee_units_cu_body(crate::units::cu_world::EE_UNITS_CU_DO_SET_HOME_BASE, p(unit), airport as i64, 0, 0);
+        crate::units::cu_world::set_home_base(&mut crate::units::cu_body::game::Game::default(), unit, airport as u64);
     }
     fn take_off_carrier(&mut self, class: u64, unit: u64) {
         ucn_noted::ee_units_ucn_take_off_from_carrier(class, unit);
@@ -147,10 +151,10 @@ impl UcaRust for crate::units::uc_body::game::Game {
         ) as u64
     }
     fn set_attack_target(&mut self, goal: u64, enemy: u64) {
-        goal_obj::invoke(goal, GoalAction::SetTarget, (enemy, 0));
+        goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::SetTarget, (enemy, 0));
     }
     fn clear_goals(&mut self, unit: u64) {
-        ee_units_cu_body(crate::units::cu_life::EE_UNITS_CU_DO_CLEAR_GOALS, p(unit), 0, 0, 0);
+        crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
     }
     fn goal_flag(&mut self, goal: u64) -> bool {
         goal_obj::goal_b1c(goal)
@@ -162,7 +166,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
     }
     fn goal_action(&mut self, goal: u64) -> i32 {
-        goal_obj::invoke(goal, GoalAction::StartAction, (0, 0)) as i32
+        goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::StartAction, (0, 0)) as i32
     }
     fn action_changed(&mut self, class: u64, unit: u64) {
         use crate::units::uck_kinds;
@@ -173,7 +177,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         atc::with_atc(id, |atc| (index < atc.slot_count()).then(|| atc.slot_airport(index) as u64))?
     }
     fn kill(&mut self, unit: u64) {
-        ee_units_cu_body(cu_body::EE_UNITS_CU_DO_KILL, p(unit), 1, 0, 0);
+        crate::units::cu_body::kill(&mut crate::units::cu_body::game::Game::default(), unit, true, false, false);
     }
     fn container(&mut self, unit: u64) -> u64 {
         rec::with_read(|t| rec::unit_view(t, unit).map_or(0, |u| u.container_handle()))
@@ -198,7 +202,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         }
     }
     fn takeoff_animation(&mut self, unit: u64) {
-        ee_units_cu_body(cu_body::EE_UNITS_CU_DO_SET_ANIMATION, p(unit), 0xd, -1, 0);
+        crate::units::cu_body::set_animation(&mut crate::units::cu_body::game::Game::default(), unit, 0xd, -1, false);
     }
     fn waypoint(&mut self, unit: u64) -> Option<[f32; 3]> {
         crate::units::waypoints::with_list(unit, |l| l.path_start()).flatten().map(|(p, _)| p)

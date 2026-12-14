@@ -1035,7 +1035,7 @@ pub fn construct<H: PlayerBodyHost>(h: &mut H, p: u64, named: bool, id: i64) {
 /// requiring a game-owned service cross the game boundary.
 #[cfg(not(test))]
 pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
-    use crate::units::{player_rest as rest, player_upgrades, upgrade_media};
+    use crate::units::{player_upgrades, upgrade_media};
     match op {
         EE_UNITS_PLAYER_BODY_ATC_NEW => return crate::units::atc::ee_units_atc_new_game().to_raw() as i64,
         EE_UNITS_PLAYER_BODY_NEW_PATROL_GOAL => return crate::units::goal_calls::patrol(true, b as u64, a) as i64,
@@ -1051,19 +1051,12 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
                 upgrade_media::game::destroy_upgrade(upgrade);
             }
         }
-        rest::EE_UNITS_PLAYER_BODY_GOAL_QUEUES => return crate::units::goals::unit_queues(a).len() as i64,
-        rest::EE_UNITS_PLAYER_BODY_GOALS0_SIZE => return crate::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
-        rest::EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA => {
-            crate::units::host_fwd::player_class_media(player, b as i32, upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD)
-        }
         EE_UNITS_PLAYER_BODY_EFFECT => return crate::units::host_fwd::graphic_effect(b as u32) as i64,
         EE_UNITS_PLAYER_BODY_MEDIA_LOAD | EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD => {
             crate::units::upgrade_media::object_media(a as usize, op == EE_UNITS_PLAYER_BODY_MEDIA_LOAD);
         }
-        rest::EE_UNITS_PLAYER_BODY_SHARE_REMOVE => crate::units::player_units::share_bonus(true),
         _ => {
-            // SAFETY: each body passes its operation's live records.
-            return unsafe { crate::units::player_native::body(op, player, a, b, c) }
+            return crate::units::player_native::body(op, player, a, b, c)
                 .or_else(|| player_upgrades::body(op, player, b))
                 .unwrap_or_default();
         }

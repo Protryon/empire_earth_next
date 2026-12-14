@@ -304,12 +304,7 @@ impl PlayerTickHost for LivePlayer {
         crate::astar::objects::with_herd_fields(self.herd(index), |h| h.mState as u32 == 0xb).unwrap_or(false)
     }
     fn kill_herd(&mut self, index: usize) {
-        crate::units::player_rest::kill_herd_units(
-            &mut crate::units::player_rest::game::Game,
-            self.player,
-            self.herd(index),
-            false,
-        );
+        crate::units::player_rest::kill_herd_units(&mut crate::units::player_rest::game::Game, self.herd(index), false);
     }
     fn update_air_traffic(&mut self) {
         crate::units::player_rest::update_air_traffic(&mut crate::units::player_rest::game::Game, self.player);

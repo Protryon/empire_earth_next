@@ -1,5 +1,60 @@
 use super::*;
-use crate::units::player_body::EE_UNITS_PLAYER_BODY_IS_LOCAL;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Call {
+    TechLoad,
+    ContinentId,
+    TownContinent,
+    TownClosest,
+    GoalQueues,
+    ClearGoalQueue,
+    NextUnit,
+    FinishLoad,
+    ClassCount,
+    ClassStats,
+    StatsMediaCount,
+    ButtonLoads,
+    StatsLoadMedia,
+    StatsType,
+    ClassUnloadMedia,
+    Detached,
+    SetDetached,
+    Goals0Size,
+    BuildQueueSize,
+    ActiveGroup,
+    GroupRemove,
+    TownPatrol,
+    TownSetPatrol,
+    TownRefresh,
+    GameTime,
+    Cloaked,
+    SetCloaked,
+    RemoveFromTile,
+    RemoveFromRegion,
+    InfluenceRemove,
+    IsLocal,
+    IsHuman,
+    NoHumanDefeat,
+    NoDefeatHit,
+    SetManagerContains,
+    Waypoints,
+    NextWaypoint,
+    PathStart,
+    TileEmpty,
+    MeshValid,
+    DropPath,
+    StartIdle,
+    ActionChanged,
+    ShareRemove,
+    TechResetRange,
+    TechApplySaved,
+    UnloadClassMedia,
+    AtcUpdate,
+    KillKilled,
+    UpgradeSlots,
+    UpgradeAt,
+}
+use Call::*;
+
 use crate::units::player_lists::{
     apply_vec, EE_UNITS_LISTS_ALLIES, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_TOWNS,
     EE_UNITS_LISTS_WONDERS,
@@ -18,8 +73,8 @@ struct World {
     results: Vec<(Vec<u8>, Vec<u8>)>,
     warnings: Vec<std::ffi::CString>,
     saved: Option<Box<EeUnitsPlayerSaved>>,
-    answers: Vec<(i32, Option<u64>, Option<i64>, i64)>,
-    calls: Vec<(i32, u64, i64, i64)>,
+    answers: Vec<(Call, Option<u64>, Option<i64>, i64)>,
+    calls: Vec<(Call, u64, i64, i64)>,
     list: Vec<u64>,
     refs: Vec<(char, u64)>,
     complex: bool,
@@ -32,11 +87,20 @@ struct World {
 }
 
 impl World {
-    fn answer(mut self, op: i32, a: Option<u64>, b: Option<i64>, v: i64) -> Self {
+    fn observe(&mut self, op: Call, a: u64, b: i64, c: i64) -> i64 {
+        self.calls.push((op, a, b, c));
+        self.answers
+            .iter()
+            .rev()
+            .find(|r| r.0 == op && r.1.is_none_or(|x| x == a) && r.2.is_none_or(|x| x == b))
+            .map_or(0, |r| r.3)
+    }
+
+    fn answer(mut self, op: Call, a: Option<u64>, b: Option<i64>, v: i64) -> Self {
         self.answers.push((op, a, b, v));
         self
     }
-    fn ops(&self) -> Vec<i32> {
+    fn ops(&self) -> Vec<Call> {
         self.calls.iter().map(|c| c.0).collect()
     }
 }
@@ -48,20 +112,161 @@ impl RestHost for World {
     fn on_town_hull(&self, _: u64, point: (i32, i32)) -> bool {
         self.hull.contains(&point)
     }
-    fn body(&mut self, op: i32, _: u64, a: u64, b: i64, c: i64) -> i64 {
-        self.calls.push((op, a, b, c));
-        if op == EE_UNITS_PLAYER_BODY_TECH_SAVE {
-            assert_eq!(ee_base::fs::CppFile(a as *mut _).write_i32(0x4321), 0);
-        } else if op == EE_UNITS_PLAYER_BODY_TECH_LOAD {
-            let mut marker = 0;
-            assert_eq!(ee_base::fs::CppFile(a as *mut _).read_i32(&mut marker), 0);
-            assert_eq!(marker, 0x4321);
+
+    fn rts_checksum(&mut self, _: u64, out: &mut EeErrorChecksum) {
+        out.add(b"RTSPlayer", 1);
+    }
+    fn tech_checksum(&mut self, _: u64) -> u32 {
+        2
+    }
+    fn save_tree(&mut self, _: u64, file: &mut EeFsMemFileObj) {
+        assert_eq!(ee_base::fs::CppFile(std::ptr::from_mut(file).cast()).write_i32(0x4321), 0);
+    }
+    fn load_tree(&mut self, _: u64, file: &mut EeFsMemFileObj) -> i32 {
+        let mut marker = 0;
+        assert_eq!(ee_base::fs::CppFile(std::ptr::from_mut(file).cast()).read_i32(&mut marker), 0);
+        assert_eq!(marker, 0x4321);
+        self.observe(TechLoad, 0, 0, 0) as i32
+    }
+    fn continent_id(&mut self, x: i32, y: i32) -> i64 {
+        self.observe(ContinentId, 0, x as i64, y as i64)
+    }
+    fn town_continent(&mut self, town: u64) -> i64 {
+        self.observe(TownContinent, town, 0, 0)
+    }
+    fn closest_tile(&mut self, town: u64, (x, y): (i32, i32)) -> (i32, i32) {
+        let xy = self.observe(TownClosest, town, x as i64, y as i64);
+        ((xy >> 32) as i32, xy as i32)
+    }
+    fn goal_queues(&mut self, unit: u64) -> u32 {
+        self.observe(GoalQueues, unit, 0, 0) as u32
+    }
+    fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
+        self.observe(ClearGoalQueue, unit, queue as i64, 0);
+    }
+    fn next_unit(&mut self, _: u64, previous: u64) -> u64 {
+        self.observe(NextUnit, previous, 0, 0) as u64
+    }
+    fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
+        self.observe(FinishLoad, unit, major as i64, minor as i64);
+    }
+    fn class_count(&mut self) -> usize {
+        self.observe(ClassCount, 0, 0, 0) as usize
+    }
+    fn class_stats(&mut self, _: u64, class: usize) -> u64 {
+        self.observe(ClassStats, 0, class as i64, 0) as u64
+    }
+    fn preload_count(&mut self, stats: u64, buttons: bool) -> i64 {
+        self.observe(if buttons { ButtonLoads } else { StatsMediaCount }, stats, 0, 0)
+    }
+    fn load_media(&mut self, stats: u64) {
+        self.observe(StatsLoadMedia, stats, 0, 0);
+    }
+    fn stats_type(&mut self, stats: u64) -> u64 {
+        self.observe(StatsType, stats, 0, 0) as u64
+    }
+    fn unload_media(&mut self, index: usize) {
+        self.observe(ClassUnloadMedia, 0, index as i64, 0);
+    }
+    fn finish_goal(&mut self, unit: u64) -> u64 {
+        if self.observe(Detached, unit, 0, 0) != 0 {
+            self.observe(SetDetached, unit, 0, 0);
         }
-        self.answers
-            .iter()
-            .rev()
-            .find(|r| r.0 == op && r.1.is_none_or(|x| x == a) && r.2.is_none_or(|x| x == b))
-            .map_or(0, |r| r.3)
+        if self.observe(Goals0Size, unit, 0, 0) > 1 || self.observe(BuildQueueSize, unit, 0, 0) != 0 {
+            return 0;
+        }
+        self.observe(ActiveGroup, unit, 0, 0) as u64
+    }
+    fn group_remove(&mut self, group: u64, unit: u64) {
+        self.observe(GroupRemove, group, unit as i64, 0);
+    }
+    fn town_patrol(&mut self, town: u64) -> u64 {
+        self.observe(TownPatrol, town, 0, 0) as u64
+    }
+    fn set_town_patrol(&mut self, town: u64, group: u64) {
+        self.observe(TownSetPatrol, town, group as i64, 0);
+    }
+    fn refresh_town(&mut self, town: u64) {
+        self.observe(TownRefresh, town, 0, 0);
+    }
+    fn game_time(&mut self) -> u32 {
+        self.observe(GameTime, 0, 0, 0) as u32
+    }
+    fn wonder_start(&mut self, wonder: u64) -> u32 {
+        self.observe(Cloaked, wonder, 0, 0) as u32
+    }
+    fn set_wonder_start(&mut self, wonder: u64, time: u32) {
+        self.observe(SetCloaked, wonder, time as i64, 0);
+    }
+    fn remove_from_tile(&mut self, unit: u64) {
+        self.observe(RemoveFromTile, unit, 0, 0);
+    }
+    fn remove_from_region(&mut self, unit: u64) {
+        self.observe(RemoveFromRegion, unit, 0, 0);
+    }
+    fn remove_influence(&mut self, unit: u64) {
+        let (x, y) = self.tile(unit);
+        self.observe(InfluenceRemove, unit, x as i64, y as i64);
+    }
+    fn is_local(&mut self, _: u64) -> bool {
+        self.observe(IsLocal, 0, 0, 0) != 0
+    }
+    fn is_human(&mut self, _: u64) -> bool {
+        self.observe(IsHuman, 0, 0, 0) != 0
+    }
+    fn no_human_defeat(&mut self) -> bool {
+        self.observe(NoHumanDefeat, 0, 0, 0) != 0
+    }
+    fn note_prevented_defeat(&mut self) {
+        self.observe(NoDefeatHit, 0, 0, 0);
+    }
+    fn has_waypoints(&mut self, unit: u64) -> bool {
+        self.observe(Waypoints, unit, 0, 0) != 0
+    }
+    fn advance_waypoint(&mut self, unit: u64) -> bool {
+        self.observe(NextWaypoint, unit, 0, 0) == 0
+    }
+    fn path_start(&mut self, unit: u64) -> Option<[f32; 3]> {
+        (self.observe(PathStart, unit, 0, 0) == 0).then_some([0.; 3])
+    }
+    fn free_tile(&mut self, _: u64, (x, y): (i32, i32)) -> Option<bool> {
+        if self.observe(TileEmpty, 0, x as i64, y as i64) == 0 || x == 9 {
+            return None;
+        }
+        Some(self.observe(MeshValid, 0, x as i64, y as i64) != 0)
+    }
+    fn drop_path(&mut self, unit: u64) {
+        self.observe(DropPath, unit, 0, 0);
+    }
+    fn start_idle(&mut self, unit: u64) {
+        self.observe(StartIdle, unit, 0, 0);
+    }
+    fn action_changed(&mut self, unit: u64) {
+        self.observe(ActionChanged, unit, 0, 0);
+    }
+    fn remove_shared_bonus(&mut self) {
+        self.observe(ShareRemove, 0, 0, 0);
+    }
+    fn reset_epoch_range(&mut self, _: u64, (start, end): (i32, i32)) {
+        self.observe(TechResetRange, 0, start as i64, end as i64);
+    }
+    fn apply_saved_tech(&mut self, _: u64, research: bool) {
+        self.observe(TechApplySaved, 0, research as i64, 0);
+    }
+    fn unload_player_class(&mut self, _: u64, class: i32) {
+        self.observe(UnloadClassMedia, 0, class as i64, 0);
+    }
+    fn update_air_control(&mut self, _: u64, index: usize) {
+        self.observe(AtcUpdate, 0, index as i64, 0);
+    }
+    fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
+        self.observe(KillKilled, unit, killed as i64, 0);
+    }
+    fn upgrade_count(&mut self, _: u64) -> usize {
+        self.observe(UpgradeSlots, 0, 0, 0) as usize
+    }
+    fn upgrade_at(&mut self, _: u64, index: usize) -> u64 {
+        self.observe(UpgradeAt, 0, index as i64, 0) as u64
     }
     fn list_op(&mut self, _: u64, list: u32, op: ListOp) -> u64 {
         let l = match list {
@@ -108,8 +313,9 @@ impl RestHost for World {
     fn pg_points(&mut self, _: u64) -> Vec<u64> {
         self.points.clone()
     }
-    fn class_size_type(&mut self, _: u64) -> (i32, i32) {
-        (2, 5)
+    fn footprint(&mut self, building: u64) -> Option<(i32, i32, i32)> {
+        let (x, y) = self.tile(building);
+        (self.observe(SetManagerContains, 0, 5, SET_NO_FOOTPRINT) == 0).then_some((x, y, 2))
     }
     fn complex_of(&mut self, u: u64) -> u64 {
         u
@@ -134,17 +340,11 @@ impl RestHost for World {
     fn herd_units(&mut self, _: u64) -> Vec<u64> {
         self.herd_units.clone()
     }
-    fn can_stand_on(&mut self, x: i32, _: i32, _: u64) -> bool {
-        x != 9
-    }
     fn movable(&mut self, u: u64) -> bool {
         u != 0x66
     }
-    fn loaded_media_classes(&mut self, _: u64) -> Vec<i32> {
-        vec![31, 32]
-    }
-    fn epoch_range(&mut self, _: u64) -> (i32, i32) {
-        (2, 9)
+    fn tree_media(&mut self, _: u64) -> ((i32, i32), Vec<i32>) {
+        ((2, 9), vec![31, 32])
     }
     fn reset_tech_tree(&mut self, _: u64) {
         self.refs.push(('t', 0));
@@ -180,15 +380,15 @@ fn pack(x: i64, y: i64) -> i64 {
 #[test]
 fn the_nearest_town_is_the_last_of_equals_from_the_end() {
     let mut w = World { towns: vec![10, 0, 11, 12], ..Default::default() }
-        .answer(EE_UNITS_PLAYER_BODY_TOWN_CLOSEST, Some(10), None, pack(2, 0))
-        .answer(EE_UNITS_PLAYER_BODY_TOWN_CLOSEST, Some(11), None, pack(0, -2))
-        .answer(EE_UNITS_PLAYER_BODY_TOWN_CLOSEST, Some(12), None, pack(5, 5))
-        .answer(EE_UNITS_PLAYER_BODY_TOWN_CONTINENT, Some(11), None, 7);
+        .answer(TownClosest, Some(10), None, pack(2, 0))
+        .answer(TownClosest, Some(11), None, pack(0, -2))
+        .answer(TownClosest, Some(12), None, pack(5, 5))
+        .answer(TownContinent, Some(11), None, 7);
     // town 11 (distance 4) is found before town 10 (also 4): the strict compare keeps 11
     assert_eq!(nearest_area(&mut w, 1, 0, 0, false), 11);
     // on continent 7 only town 11
     let mut w = World { answers: w.answers.clone(), towns: w.towns.clone(), ..Default::default() }.answer(
-        EE_UNITS_PLAYER_BODY_CONTINENT_ID,
+        ContinentId,
         None,
         None,
         7,
@@ -203,12 +403,10 @@ fn the_checksum_sums_the_resources_and_population_unsigned() {
     let s = w.saved.get_or_insert_with(|| Box::new(EeUnitsPlayerSaved::default()));
     s.mResourceCaps = [1, 2, 3, 4, 5, 6, -1];
     s.mPopulationCount = 10;
-    checksum(&mut w, 1, 99);
-    assert_eq!(
-        w.ops(),
-        vec![EE_UNITS_PLAYER_BODY_RTS_CHECKSUM, EE_UNITS_PLAYER_BODY_TECH_CHECKSUM, EE_UNITS_PLAYER_BODY_ADD_CHECKSUM]
-    );
-    assert_eq!(w.calls[2], (EE_UNITS_PLAYER_BODY_ADD_CHECKSUM, 99, 30, 0));
+    let mut checksum = EeErrorChecksum::new(true);
+    super::checksum(&mut w, 1, &mut checksum);
+    let entries = checksum.entries.iter().map(|e| (e.description.as_slice(), e.checksum)).collect::<Vec<_>>();
+    assert_eq!(entries, [(b"RTSPlayer".as_slice(), 1), (b"EETechTree".as_slice(), 2), (b"EEPlayer".as_slice(), 30)]);
 }
 
 #[test]
@@ -246,42 +444,44 @@ fn lists_and_groups() {
     remove_patrol_group(&mut w, 1, 77);
     assert_eq!(w.patrols, vec![76, 78]);
     assert_eq!(w.refs, vec![('-', 77)]);
-    let mut w = World { complex: true, ..Default::default() }.answer(EE_UNITS_PLAYER_BODY_GOAL_QUEUES, None, None, 2);
-    unit_removed(&mut w, 1, 9);
-    assert_eq!(w.calls.iter().filter(|c| c.0 == EE_UNITS_PLAYER_BODY_CLEAR_GOAL_QUEUE).count(), 2);
-    let mut w = World::default()
-        .answer(EE_UNITS_PLAYER_BODY_DETACHED, None, None, 1)
-        .answer(EE_UNITS_PLAYER_BODY_GOALS0_SIZE, None, None, 1)
-        .answer(EE_UNITS_PLAYER_BODY_ACTIVE_GROUP, None, None, 40);
-    unit_goal_done(&mut w, 1, 9);
-    assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_SET_DETACHED, 9, 0, 0)));
-    assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_GROUP_REMOVE, 40, 9, 0)));
+    let mut w = World { complex: true, ..Default::default() }.answer(GoalQueues, None, None, 2);
+    unit_removed(&mut w, 9);
+    assert_eq!(w.calls.iter().filter(|c| c.0 == ClearGoalQueue).count(), 2);
+    let mut w = World::default().answer(Detached, None, None, 1).answer(Goals0Size, None, None, 1).answer(
+        ActiveGroup,
+        None,
+        None,
+        40,
+    );
+    unit_goal_done(&mut w, 9);
+    assert!(w.calls.contains(&(SetDetached, 9, 0, 0)));
+    assert!(w.calls.contains(&(GroupRemove, 40, 9, 0)));
 }
 
 #[test]
 fn class_media_load_and_unload() {
     let mut w = World::default()
-        .answer(EE_UNITS_PLAYER_BODY_CLASS_COUNT, None, None, 3)
-        .answer(EE_UNITS_PLAYER_BODY_CLASS_STATS, None, Some(1), 100)
-        .answer(EE_UNITS_PLAYER_BODY_CLASS_STATS, None, Some(2), 200)
-        .answer(EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT, Some(200), None, 1)
-        .answer(EE_UNITS_PLAYER_BODY_STATS_TYPE, Some(200), None, 2);
+        .answer(ClassCount, None, None, 3)
+        .answer(ClassStats, None, Some(1), 100)
+        .answer(ClassStats, None, Some(2), 200)
+        .answer(StatsMediaCount, Some(200), None, 1)
+        .answer(StatsType, Some(200), None, 2);
     load_all_class_media(&mut w, 1);
     assert_eq!(w.list, vec![2]);
     unload_all_class_media(&mut w, 1);
     assert!(w.list.is_empty());
-    assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA, 0, 2, 0)));
+    assert!(w.calls.contains(&(ClassUnloadMedia, 0, 2, 0)));
 }
 
 #[test]
 fn wonder_timers_and_resources() {
     let mut w = World { wonders: vec![30], ..Default::default() }
-        .answer(EE_UNITS_PLAYER_BODY_CLOAKED, None, None, 100)
-        .answer(EE_UNITS_PLAYER_BODY_GAME_TIME, None, None, 555);
+        .answer(Cloaked, None, None, 100)
+        .answer(GameTime, None, None, 555);
     delay_wonder_timers(&mut w, 1, -10);
-    assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_SET_CLOAKED, 30, 90, 0)));
+    assert!(w.calls.contains(&(SetCloaked, 30, 90, 0)));
     reset_wonder_timers(&mut w, 1, 2);
-    assert_eq!(w.calls.iter().filter(|c| *c == &(EE_UNITS_PLAYER_BODY_SET_CLOAKED, 30, 555, 0)).count(), 2);
+    assert_eq!(w.calls.iter().filter(|c| *c == &(SetCloaked, 30, 555, 0)).count(), 2);
     assert_eq!(wonder_time(&mut w, 1, 0), 100);
     set_all_resources(&mut w, 1, 7);
     assert_eq!(w.saved.as_deref().unwrap().mResourceCaps, [0, 0, 7, 7, 7, 7, 7]);
@@ -290,11 +490,11 @@ fn wonder_timers_and_resources() {
 #[test]
 fn removing_a_unit_leaves_its_region_only_on_a_tile() {
     let mut w = World::default();
-    removing_unit(&mut w, 1, 9);
-    assert_eq!(w.ops(), vec![EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE]);
+    removing_unit(&mut w, 9);
+    assert_eq!(w.ops(), vec![RemoveFromTile]);
     let mut w = World { on_tile: true, ..Default::default() };
-    removing_unit(&mut w, 1, 9);
-    assert_eq!(w.calls.last(), Some(&(EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE, 9, 3, 4)));
+    removing_unit(&mut w, 9);
+    assert_eq!(w.calls.last(), Some(&(InfluenceRemove, 9, 3, 4)));
 }
 
 #[test]
@@ -307,14 +507,9 @@ fn a_game_result_is_announced_once_for_another_player() {
     set_game_result(&mut w, 1, 0);
     assert_eq!(w.saved.as_deref().map_or(0, |s| s.mGameResult), 0);
     // the local player is never announced; the headless simulation keeps it undefeated
-    let mut w = World::default().answer(EE_UNITS_PLAYER_BODY_IS_LOCAL, None, None, 1).answer(
-        EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT,
-        None,
-        None,
-        1,
-    );
+    let mut w = World::default().answer(IsLocal, None, None, 1).answer(NoHumanDefeat, None, None, 1);
     set_game_result(&mut w, 1, 2);
-    assert!(w.ops().contains(&EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT));
+    assert!(w.ops().contains(&NoDefeatHit));
     assert_eq!(w.saved.as_deref().map_or(0, |s| s.mGameResult), 0);
 }
 
@@ -327,11 +522,9 @@ fn a_town_adopts_a_free_town_patrol_on_its_hull() {
         points: vec![60],
         ..Default::default()
     }
-    .answer(EE_UNITS_PLAYER_BODY_TOWN_PATROL, Some(21), None, 50)
-    .answer(EE_UNITS_PLAYER_BODY_TILE_X, None, None, 3)
-    .answer(EE_UNITS_PLAYER_BODY_TILE_Y, None, None, 4);
+    .answer(TownPatrol, Some(21), None, 50);
     assert!(adopt_town_patrol(&mut w, 1, 20));
-    assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL, 20, 51, 0)), "50 is town 21's");
+    assert!(w.calls.contains(&(TownSetPatrol, 20, 51, 0)), "50 is town 21's");
     assert_eq!(w.refs, vec![('+', 51)]);
     let mut w = World::default();
     assert!(!adopt_town_patrol(&mut w, 1, 20));
@@ -355,17 +548,17 @@ fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
     // (no path: every free tile but x 9)
     let mut w =
         World { rect_units: vec![0x40, 0x66, 0x70, 0x71], ring: vec![[9, 4], [5, 5], [5, 4]], ..Default::default() }
-            .answer(EE_UNITS_PLAYER_BODY_WAYPOINTS, Some(0x70), None, 1)
-            .answer(EE_UNITS_PLAYER_BODY_MESH_VALID, None, Some(5), 1)
-            .answer(EE_UNITS_PLAYER_BODY_TILE_EMPTY, None, None, 1);
+            .answer(Waypoints, Some(0x70), None, 1)
+            .answer(MeshValid, None, Some(5), 1)
+            .answer(TileEmpty, None, None, 1);
     // the building's tile is (3, 4) (World::tile)
-    clear_footprint(&mut w, 1, 0x40);
+    clear_footprint(&mut w, 0x40);
     assert_eq!(w.refs[0], ('r', 4), "the rectangle's right: 3 + 2 - 1");
     // The waypoint keeps its z. The two valid ring tiles sample the mesh at their centers.
     assert_eq!(w.moves, vec![(0x70, [0.0; 3]), (0x71, [5.5, 4.5, 10.0]), (0x71, [5.5, 5.5, 11.0])]);
-    assert_eq!(w.calls.iter().filter(|c| c.0 == EE_UNITS_PLAYER_BODY_START_IDLE).count(), 2);
+    assert_eq!(w.calls.iter().filter(|c| c.0 == StartIdle).count(), 2);
     // the ring sorted by the distance to the building's top right (4, 4): (5, 4) before (5, 5)
-    let moved: Vec<i64> = w.calls.iter().filter(|c| c.0 == EE_UNITS_PLAYER_BODY_MESH_VALID).map(|c| c.3).collect();
+    let moved: Vec<i64> = w.calls.iter().filter(|c| c.0 == MeshValid).map(|c| c.3).collect();
     assert_eq!(moved, vec![4, 5]);
 }
 
@@ -373,24 +566,23 @@ fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
 fn the_tech_tree_reloads_through_a_memory_file() {
     let mut w = World::default();
     let reload = TechTreeReload::save_and_reset(&mut w, 1);
-    assert!(!w.ops().contains(&EE_UNITS_PLAYER_BODY_TECH_LOAD));
+    assert!(!w.ops().contains(&TechLoad));
     reload.restore_with(&mut w, false);
     assert_eq!(w.refs, vec![('t', 0), ('u', 0)]);
-    assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE, 0, 2, 9)));
-    assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED, 0, 1, 0)));
-    let unloads: Vec<i64> =
-        w.calls.iter().filter(|c| c.0 == EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA).map(|c| c.2).collect();
+    assert!(w.calls.contains(&(TechResetRange, 0, 2, 9)));
+    assert!(w.calls.contains(&(TechApplySaved, 0, 1, 0)));
+    let unloads: Vec<i64> = w.calls.iter().filter(|c| c.0 == UnloadClassMedia).map(|c| c.2).collect();
     assert_eq!(unloads, vec![31, 32]);
-    assert_eq!(w.calls.last(), Some(&(EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA, 0, 32, 0)));
+    assert_eq!(w.calls.last(), Some(&(UnloadClassMedia, 0, 32, 0)));
     // a failed load applies nothing
-    let mut w = World::default().answer(EE_UNITS_PLAYER_BODY_TECH_LOAD, None, None, 5);
+    let mut w = World::default().answer(TechLoad, None, None, 5);
     TechTreeReload::save_and_reset(&mut w, 1).restore_with(&mut w, true);
-    assert!(!w.ops().contains(&EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE));
+    assert!(!w.ops().contains(&TechResetRange));
 }
 
 #[test]
 fn a_class_not_preloaded_leaves_a_warning() {
-    let mut w = World::default().answer(crate::units::player_body::EE_UNITS_PLAYER_BODY_CLASS_STATS, None, None, 0x90);
+    let mut w = World::default().answer(ClassStats, None, None, 0x90);
     media_check(&mut w, 1, 7, true);
     assert_eq!(w.warnings.len(), 1);
     assert_eq!(
@@ -400,9 +592,7 @@ fn a_class_not_preloaded_leaves_a_warning() {
     );
     assert_eq!(&media_warning(b"Archer", false, 3)[..22], b"The unit Archer might ");
     // loaded media: no warning
-    let mut w = World::default()
-        .answer(crate::units::player_body::EE_UNITS_PLAYER_BODY_CLASS_STATS, None, None, 0x90)
-        .answer(EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT, None, None, 2);
+    let mut w = World::default().answer(ClassStats, None, None, 0x90).answer(StatsMediaCount, None, None, 2);
     media_check(&mut w, 1, 7, false);
     assert!(w.warnings.is_empty());
 }
@@ -446,15 +636,10 @@ fn the_cloak_chains_walk_the_parts_until_one_is_so() {
 #[test]
 fn a_herd_dies_from_its_last_unit_and_the_dump_lists_what_is_there() {
     let mut w = World { herd_units: vec![0x41, 0x42], ..Default::default() };
-    kill_herd_units(&mut w, 1, 0x30, false);
-    let kills: Vec<u64> = w.calls.iter().filter(|c| c.0 == EE_UNITS_PLAYER_BODY_KILL_KILLED).map(|c| c.1).collect();
+    kill_herd_units(&mut w, 0x30, false);
+    let kills: Vec<u64> = w.calls.iter().filter(|c| c.0 == KillKilled).map(|c| c.1).collect();
     assert_eq!(kills, vec![0x42, 0x41]);
-    let mut w = World::default().answer(EE_UNITS_PLAYER_BODY_UPGRADE_SLOTS, None, None, 3).answer(
-        EE_UNITS_PLAYER_BODY_UPGRADE_AT,
-        None,
-        Some(1),
-        0x90,
-    );
+    let mut w = World::default().answer(UpgradeSlots, None, None, 3).answer(UpgradeAt, None, Some(1), 0x90);
     w.warnings = vec![c"one".to_owned(), c"two".to_owned()];
     let mut out = Vec::new();
     dump_media(&mut w, 1, |bytes| out.extend_from_slice(bytes));
@@ -482,7 +667,7 @@ fn a_color_and_its_shade() {
 fn a_computer_players_result_names_its_civilization() {
     let mut w = World::default();
     announce_result(&mut w, 1, true);
-    assert_eq!(w.ops(), vec![EE_UNITS_PLAYER_BODY_IS_HUMAN]);
+    assert_eq!(w.ops(), vec![IsHuman]);
     assert_eq!(w.results.len(), 1);
     let line = format_s(b"Player '%s' is victorious! 100%%", b"Rome - (Ann)");
     assert_eq!(line, b"Player 'Rome - (Ann)' is victorious! 100%");

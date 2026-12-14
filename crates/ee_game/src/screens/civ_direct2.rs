@@ -449,12 +449,6 @@ pub(crate) fn cbh_campaign_name() -> bool {
 
 // ---- the remaining shims of EECivilizationBuilder.cpp (deleted in sim round 2)
 
-/// cbindgen:ignore
-mod cb_sys {
-
-    pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
-}
-
 static CB_PLAYERS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 pub(crate) fn cbh_close_form() -> i32 {
@@ -556,14 +550,7 @@ pub(crate) fn civh_population_limit(player: i32) -> i64 {
         return 0;
     }
     let refs = ee_sim::units::player::ee_units_player_refs(p as *const c_void);
-    cb_sys::ee_units_player_virtual(
-        &refs,
-        ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
-        core::ptr::null_mut(),
-        0,
-        0,
-        false,
-    ) as i32 as i64
+    i64::from(refs.population_limit(0))
 }
 
 pub(crate) fn civh_sound(kind: i64) -> usize {

@@ -146,12 +146,8 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
 /// Rust entry point: the entry point called with the arguments the member passed on (`a` the unit, `b` the other
 /// unit, the class or the goal).
 fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Option<i64> {
-    use crate::units::cu_body::game::ee_units_cu_body;
-    use crate::units::cu_body::*;
-    use crate::units::cu_misc::*;
     use crate::units::cu_small::game::ee_units_cu_small;
     use crate::units::cu_small::*;
-    use crate::units::cu_world::*;
     use crate::units::u12a_small::game::ee_units_cu_tiny;
     use crate::units::u12a_small::*;
     use crate::units::uck_kinds::game::ee_units_uck_call;
@@ -163,7 +159,7 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
             ee_units_cu_small(EE_UNITS_CU_S_DO_IGNORE_TARGET, u, o, 0);
         }
         EE_UNITS_CLS_MV_SET_BLOCKING => {
-            ee_units_cu_body(EE_UNITS_CU_DO_SET_BLOCKING_UNIT, u, b as i64, 0, 0);
+            crate::units::cu_world::set_blocking_unit(&mut crate::units::cu_body::game::Game::default(), a, b as u64);
         }
         EE_UNITS_CLS_MV_SET_VELOCITY => {
             crate::units::rec::with_unit_mut(a, |u| {
@@ -171,32 +167,36 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
             })?;
         }
         EE_UNITS_CLS_MV_START_ACTION => {
-            ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, u, c as i32 as i64, 0, 0);
+            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), a, c as i32 as i64);
         }
         EE_UNITS_CLS_MV_ACTION_CHANGED => {
             ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, o, u, 0, 0, 0, 0.0);
         }
         EE_UNITS_CLS_MV_UPDATE_WATER_STATE => {
-            ee_units_cu_body(EE_UNITS_CU_DO_UPDATE_WATER_STATE, u, 1, 0, 0);
+            crate::units::cu_misc::update_water_state(&mut crate::units::cu_body::game::Game::default(), a, true);
         }
         EE_UNITS_CLS_CR_ROUTE_DOCK => crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(b, a),
         EE_UNITS_CLS_CR_CLEAR_GOAL_QUEUE => {
-            ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, u, 0, 0, 0);
+            crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), a, 0);
         }
         EE_UNITS_CLS_CR_SET_GOAL => crate::units::goals::ee_units_unit_set_goal(a, b, false, 0),
         EE_UNITS_CLS_R_SET_GOAL_KEEP => crate::units::goals::ee_units_unit_set_goal(a, b, c != 0, 0),
         EE_UNITS_CLS_CR_KILL => {
-            ee_units_cu_body(EE_UNITS_CU_DO_KILL, u, 1, 0, 0);
+            crate::units::cu_body::kill(&mut crate::units::cu_body::game::Game::default(), a, true, false, false);
         }
         EE_UNITS_CLS_CR_HOME_FIRST_SLOT => {
             let t = WorldRead::begin();
             let atc = air_traffic(&crate::units::rec::unit_view(&t, a)?)?;
             drop(t);
             let airport = crate::units::atc::AtcRef::new(atc).with(|a| a.slot_airport(0));
-            ee_units_cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, u, airport as usize as i64, 0, 0);
+            crate::units::cu_world::set_home_base(
+                &mut crate::units::cu_body::game::Game::default(),
+                a,
+                airport as usize as u64,
+            );
         }
         EE_UNITS_CLS_LV_LINK_PART => {
-            ee_units_cu_body(EE_UNITS_CU_DO_LINK_PART, u, b as i64, 0, 0);
+            crate::units::cu_misc::link_part(&mut crate::units::cu_body::game::Game::default(), a, b as u64);
         }
         EE_UNITS_CLS_ST_CHAIN => crate::units::player_rest::game::ee_units_cloak_chain(a, 0, d != 0),
         EE_UNITS_CLS_ST_CLOAKED_CHAIN => crate::units::player_rest::game::ee_units_cloak_chain(a, 1, d != 0),

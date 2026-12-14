@@ -121,6 +121,7 @@ pub fn ee_units_goal_set_path_attempts(goal: u64, value: i32) {
     crate::units::goal_obj::set_path_attempts(goal, value, None, None);
 }
 
+#[cfg(not(test))]
 pub(crate) fn calamity_type(goal: u64) -> i32 {
     let mut io = EeUnitsGoalIo::default();
     crate::units::goal_obj::invoke_io(goal, GoalAction::CalamityFields, (0, 0), &mut io);

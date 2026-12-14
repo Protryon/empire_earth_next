@@ -86,7 +86,7 @@ pub const EE_UNITS_UCS_DO_ON_TARGET_TILES: i32 = 9;
 const ACTION_ADVANCE: i64 = 10003;
 const UNIT_TYPE_CP_ICBM: i64 = 0x2ee;
 const UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT: i64 = 0x305;
-const GOAL_ATTACK_UNIT: i64 = 2;
+const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
 /// the flight animation
 const ANIMATION_FLIGHT: i64 = 0xd;
 const HALF_PI: f32 = std::f32::consts::FRAC_PI_2;
@@ -223,8 +223,8 @@ pub fn projectile_effects<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) 
 pub fn bomb_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
     if s.s(EE_UNITS_UCS_UNIT_TYPE) == UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
-        let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
-        if goal != 0 && s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_ATTACK_UNIT {
+        let goal = s.h.current_goal(s.unit);
+        if goal != 0 && s.h.goal_type(goal) == GOAL_ATTACK_UNIT {
             let attacked = s.a(EE_UNITS_UC_ATTACK_TARGET, goal) as u64;
             let target = s.a(EE_UNITS_UCS_COMPLEX_CAST, attacked) as u64;
             if target != 0 {

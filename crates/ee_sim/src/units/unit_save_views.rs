@@ -397,6 +397,22 @@ impl<H: SaveHost> SaveHost for ViewLoadHost<'_, H> {
     }
 }
 
+impl<H: SaveHost> crate::units::dop_load::Restore for ViewLoadHost<'_, H> {
+    fn edit(&mut self, edit: crate::units::dop_records::UnitEdit) {
+        crate::units::rec::with_unit_mut(self.unit, |u| edit.apply(u));
+    }
+    fn turrets(&self) -> Vec<f32> {
+        crate::units::rec::with_unit(self.unit, |u| {
+            let x = &u.complex;
+            x.mTurretAngles.iter().take(x.mNumTurretAngles.max(0) as usize).copied().collect()
+        })
+        .unwrap_or_default()
+    }
+    fn defer(&mut self, state: crate::units::dop_load::EeUnitsLiveState) {
+        self.inner.register_live_state(state)
+    }
+}
+
 #[cfg(test)]
 #[path = "unit_save_views_tests.rs"]
 mod tests;

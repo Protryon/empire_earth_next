@@ -56,18 +56,17 @@ impl UcRestRust for Mock {
 
 #[test]
 fn a_helicopter_priest_aims_at_its_attack_and_lands() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_GOAL_STATE_SELF, 9).answer(EE_UNITS_UC_GOAL_KIND, GOAL_ATTACK_UNIT);
+    let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_ATTACK_UNIT);
     helicopter_priest_path(&mut h, 1, 2);
     let ops = h.ops();
     let find = h.at(EE_UNITS_UC_R_FIND_DROP_LOCATION);
     assert_eq!(ops[find + 1], -4);
     assert!(h.at(EE_UNITS_UC_R_LANDING_POINT) < h.at(-3));
     assert_eq!(h.args(-3), [(2, 3, 0)]);
-    let mut h =
-        Mock::default().answer(EE_UNITS_UC_GOAL_STATE_SELF, 9).answer(EE_UNITS_UC_GOAL_KIND, GOAL_CAST_CALAMITY);
+    let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_CAST_CALAMITY);
     helicopter_priest_path(&mut h, 1, 2);
     assert!(h.at(EE_UNITS_UC_R_GOAL_DESTINATION) < h.at(EE_UNITS_UC_R_PRIEST_DESTINATION));
-    let mut h = Mock::default().answer(EE_UNITS_UC_GOAL_KIND, GOAL_EXPLORE).cruise(7.0);
+    let mut h = Mock::default().with_goal_kind(GOAL_EXPLORE).cruise(7.0);
     helicopter_priest_path(&mut h, 1, 2);
     assert_eq!(h.floats_of(EE_UNITS_UC_R_LANDING_POINT)[0][2], 7.0);
 }
@@ -84,8 +83,8 @@ fn a_new_helicopter_priest_takes_its_height() {
 #[test]
 fn the_next_resource_is_searched_around_the_storage_first() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_GOAL_STATE_SELF, 9)
-        .answer(EE_UNITS_UC_GOAL_KIND, GOAL_GATHER)
+        .with_goal(9)
+        .with_goal_kind(GOAL_GATHER)
         .answer(EE_UNITS_UC_R_GATHER_RESOURCE, 30)
         .answer(EE_UNITS_UC_R_CAN_GET_TO_UNIT, 1)
         .float(EE_UNITS_UC_R_LINE_OF_SIGHT, [2.5, 0.0, 0.0, 0.0]);
@@ -135,7 +134,7 @@ fn a_simple_unit_sounds_at_its_tile_corner() {
     base_sound(&mut h, 1, 2, 0, &mut outs);
     assert_eq!((*outs.volume, *outs.pan, *outs.pitch), (0.1, 0.2, 0.3));
     assert_eq!(h.floats_of(EE_UNITS_UC_R_COMPUTE_SOUND)[0], [4.0, 5.0, 0.5, 1.0]);
-    let mut h = Mock::default().answer(EE_UNITS_UC_COMPLEX_OF, 8).answer(EE_UNITS_UC_R_HAS_TILE_NODE, 1);
+    let mut h = Mock::default().with_complex(8).answer(EE_UNITS_UC_R_HAS_TILE_NODE, 1);
     helicopter_priest_sound(&mut h, 1, 2, 0, &mut outs);
     assert!(h.at(EE_UNITS_UC_R_DOPPLER_PITCH) < h.at(EE_UNITS_UC_R_IS_SEEN));
     assert_eq!(v, 0.0);

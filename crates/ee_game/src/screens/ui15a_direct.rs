@@ -47,7 +47,6 @@ mod sys {
     pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
     pub(crate) use crate::gamecpp::ghost_preview::{preview_at, preview_gate_at};
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
-    pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
     pub(crate) use ee_sim::units::ucp_people::game::ee_units_ucp_can_convert;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
@@ -1213,14 +1212,7 @@ pub(crate) fn mf_preview_placement_mouse() {
 pub(crate) fn mf_population_limit() -> i64 {
     let pl = es_direct::current_player() as *const c_void;
     let refs = ee_sim::units::player::ee_units_player_refs(pl);
-    sys::ee_units_player_virtual(
-        &refs,
-        ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
-        core::ptr::null_mut(),
-        0,
-        0,
-        false,
-    ) as i32 as i64
+    i64::from(refs.population_limit(0))
 }
 
 pub(crate) fn mf_label_player_color(_call: &FormCallHead, control: i64, player: i64) {
