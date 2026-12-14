@@ -15,7 +15,7 @@ const ACTION_ATTACK_LOCATION: u32 = 2002;
 const ACTION_WAIT_FOR_RELOAD: u32 = 2021;
 const ACTION_RESOURCES_ROTTING: u32 = 6001;
 const ACTION_UNIT_ROTTING: u32 = 6002;
-const ACTION_ADVANCE: i64 = 10003;
+const ACTION_ADVANCE: u32 = 10003;
 
 /// Immutable inputs used before the first physics or production callback.
 /// Later statements must re-read any state those callbacks can change.
@@ -954,11 +954,16 @@ pub trait UcHost {
     fn is_land_building(&mut self, class: u64) -> bool {
         crate::units::cls_dispatch::class_is_land_building(class)
     }
-    fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i64) -> u64 {
+    fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i32) -> u64 {
         #[cfg(not(test))]
         {
-            crate::units::uck_dispatch::game::create_unit_at(class, creator.unwrap_or_default(), Some(m), player, 0)
-                as u64
+            crate::units::uck_dispatch::game::create_unit_at(
+                class,
+                creator.unwrap_or_default(),
+                Some(m),
+                i64::from(player),
+                0,
+            ) as u64
         }
         #[cfg(test)]
         panic!("unexpected placement {class} {creator:?} {m:?} {player}")
@@ -991,8 +996,8 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected creation event {class} {event:?}");
     }
-    fn placement_player(&mut self, id: i64) -> u64 {
-        crate::units::rec::with_read(|t| crate::world::WorldView::global(t)?.player(id as usize).map(|p| p.handle()))
+    fn placement_player(&mut self, index: usize) -> u64 {
+        crate::units::rec::with_read(|t| crate::world::WorldView::global(t)?.player(index).map(|p| p.handle()))
             .unwrap_or_default()
     }
     fn project_ground(&mut self, map: u64, point: [f32; 3]) -> [f32; 3] {
@@ -1161,12 +1166,12 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected effect stop on unit {unit}");
     }
-    fn start_unit_action(&mut self, unit: u64, action: i64) {
+    fn start_unit_action(&mut self, unit: u64, action: u32) {
         #[cfg(not(test))]
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::default(),
             unit,
-            action as i32 as i64,
+            i64::from(action as i32),
         );
         #[cfg(test)]
         panic!("unexpected action {action} for unit {unit}");
@@ -1188,7 +1193,7 @@ pub trait UcHost {
         use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
         kind_of(crate::units::rec::unit_player_handle(unit)) == EeUnitsPlayerKindTag::Human
     }
-    fn producer_type(&mut self, unit: u64) -> u32 {
+    fn unit_type_id(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType).unwrap_or_default()
     }
     fn paratrooper_bomber(&mut self, unit: u64) -> bool {
@@ -1268,12 +1273,12 @@ pub trait UcHost {
         crate::units::rec::with_player(player, |p| p.player().fields.mInstantBuild).unwrap_or(false)
     }
 
-    fn play_animation(&mut self, unit: u64, animation: i64) {
+    fn play_animation(&mut self, unit: u64, animation: u32) {
         #[cfg(not(test))]
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::default(),
             unit,
-            animation as i32 as i64,
+            i64::from(animation as i32),
             -1,
             false,
         );

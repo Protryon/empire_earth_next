@@ -11,7 +11,7 @@ use ee_base::math::um::{floor, sqrt, um_arccos, um_arctan2, um_cos};
 
 const ACTION_TAKEOFF: i32 = 1000;
 const ACTION_CONTINUE_TO_TAXI: i32 = 1003;
-const ACTION_FLY: i64 = 1006;
+const ACTION_FLY: u32 = 1006;
 const ACTION_FIND_UNEXPLORED_AREA: i32 = 11002;
 /// "no tile" (`-10000`)
 const NO_TILE: i32 = -10000;

@@ -59,7 +59,7 @@ struct Flight {
 }
 
 impl UcHost for Flight {
-    fn start_unit_action(&mut self, u: u64, a: i64) {
+    fn start_unit_action(&mut self, u: u64, a: u32) {
         self.base.start_unit_action(u, a)
     }
     fn unit_action_changed(&mut self, u: u64) {

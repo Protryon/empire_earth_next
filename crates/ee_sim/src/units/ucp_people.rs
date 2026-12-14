@@ -13,7 +13,7 @@ use crate::units::uc_create::*;
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_LOAD_TRANSPORT: i64 = 7;
 const GOAL_EXPLORE: i64 = 10;
-const ACTION_IDLE: i64 = 5000;
+const ACTION_IDLE: u32 = 5000;
 const ACTION_REPAIR_BUILDING: u32 = 4002;
 const ACTION_GATHER_RESOURCE: u32 = 4004;
 const TECH_NONE: i64 = 100000;

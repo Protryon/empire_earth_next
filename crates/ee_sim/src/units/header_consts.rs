@@ -221,7 +221,7 @@ mod tests {
     }
 
     /// A goal or action constant may name a variant directly. Verify the variant spelling
-    /// as well as its discriminant, including the narrowing conversion to u8.
+    /// as well as its discriminant, including checked conversions to u8 or u32.
     fn rust_value(defs: &BTreeMap<String, Vec<String>>, expected: &str, expr: &str) -> Option<i64> {
         if let Some(variant) = expr.strip_prefix("crate::unit_ids::EEUnitGoalKind::") {
             let name = variant.strip_suffix(" as u8")?;
@@ -232,6 +232,13 @@ mod tests {
             return u8::try_from(value).ok().map(i64::from);
         }
         if let Some(variant) = expr.strip_prefix("crate::unit_ids::EEUnitActionID::") {
+            if let Some(name) = variant.strip_suffix(" as u32") {
+                if name != expected {
+                    return None;
+                }
+                let value = *header_value(defs, name, 0).first()?;
+                return u32::try_from(value).ok().map(i64::from);
+            }
             let name = variant.strip_suffix(" as i64")?;
             if name != expected {
                 return None;
@@ -283,6 +290,9 @@ mod tests {
         assert!(rust_value(&defs, "kTerrainCliff", cliff).is_some());
         assert_eq!(rust_value(&defs, "kTerrainSpace", cliff), None);
         let action = "crate::unit_ids::EEUnitActionID::kActionIdle as i64";
+        assert_eq!(rust_value(&defs, "kActionIdle", action), Some(5000));
+        assert_eq!(rust_value(&defs, "kActionAttack", action), None);
+        let action = "crate::unit_ids::EEUnitActionID::kActionIdle as u32";
         assert_eq!(rust_value(&defs, "kActionIdle", action), Some(5000));
         assert_eq!(rust_value(&defs, "kActionAttack", action), None);
         let typed = "crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8";

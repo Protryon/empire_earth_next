@@ -24,7 +24,7 @@ pub struct Mock {
     pub attacks: Vec<[f32; 3]>,
     pub sound_params: [f32; 3],
     pub spawn_tiles: Vec<(u64, u64, [i32; 2], i32)>,
-    pub spawn_points: Vec<(u64, u64, [[f32; 4]; 4], i64)>,
+    pub spawn_points: Vec<(u64, u64, [[f32; 4]; 4], i32)>,
     pub path_drops: Vec<(u64, usize, usize)>,
     pub in_cinematic: bool,
     pub on_map: bool,
@@ -48,7 +48,7 @@ pub struct Mock {
     pub animation_state: u32,
     pub animation_paused: bool,
     pub terrain: i32,
-    pub animations: Vec<(u64, i64)>,
+    pub animations: Vec<(u64, u32)>,
 
     pub trail: i32,
     pub trail_reads: Vec<u64>,
@@ -88,7 +88,7 @@ pub struct Mock {
     pub locations_3d: Vec<[f32; 3]>,
     pub forced_move: u64,
     pub new_goal_2d: u64,
-    pub start_actions: Vec<(u64, i64)>,
+    pub start_actions: Vec<(u64, u32)>,
     pub class_actions: Vec<(u64, u64, usize, usize)>,
     pub changed_actions: Vec<u64>,
     pub action_at: usize,
@@ -534,7 +534,7 @@ impl UcHost for Mock {
     fn production_time(&self, _unit: u64) -> i32 {
         self.production
     }
-    fn play_animation(&mut self, unit: u64, animation: i64) {
+    fn play_animation(&mut self, unit: u64, animation: u32) {
         self.animations.push((unit, animation));
     }
 
@@ -616,7 +616,7 @@ impl UcHost for Mock {
     fn is_land_building(&mut self, _: u64) -> bool {
         false
     }
-    fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i64) -> u64 {
+    fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i32) -> u64 {
         self.spawn_points.push((class, creator.unwrap_or_default(), m, player));
         self.new_unit
     }
@@ -631,7 +631,7 @@ impl UcHost for Mock {
     fn created(&mut self, _class: u64, event: CreationEvent) {
         self.notices.push(event);
     }
-    fn placement_player(&mut self, _id: i64) -> u64 {
+    fn placement_player(&mut self, _index: usize) -> u64 {
         0
     }
     fn project_ground(&mut self, _map: u64, point: [f32; 3]) -> [f32; 3] {
@@ -718,7 +718,7 @@ impl UcHost for Mock {
         self.locations_2d.push(xy);
         self.new_goal_2d
     }
-    fn start_unit_action(&mut self, unit: u64, action: i64) {
+    fn start_unit_action(&mut self, unit: u64, action: u32) {
         self.action_at = self.log.len();
         self.start_actions.push((unit, action));
     }
@@ -731,7 +731,7 @@ impl UcHost for Mock {
     fn human_owner(&mut self, _: u64) -> bool {
         self.human
     }
-    fn producer_type(&mut self, _: u64) -> u32 {
+    fn unit_type_id(&mut self, _: u64) -> u32 {
         self.creation.unit_type as u32
     }
     fn paratrooper_bomber(&mut self, _: u64) -> bool {

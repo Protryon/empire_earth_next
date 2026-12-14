@@ -24,9 +24,6 @@ impl UcgRust for Mock {
     fn initialize_health(&mut self, unit: u64) {
         self.ground.health = Some(unit)
     }
-    fn unit_type(&self, _: u64) -> i64 {
-        self.creation.unit_type
-    }
     fn create_plane(&mut self, _: u64, _: u64, t: &GeTransformation) -> u64 {
         self.ground.plane = Some([t.m[0][3], t.m[1][3], t.m[2][3]]);
         40
@@ -78,7 +75,7 @@ fn new_units_take_the_class_resource() {
     resource_created(&mut h, 1, 7);
     assert_eq!(h.ground.health, Some(7));
     assert!(h.edited(7, UnitEdit::ResourceFrom(1)));
-    let mut h = Mock::default().unit_type(UNIT_TYPE_RADIO_MAN);
+    let mut h = Mock::default().unit_type(i64::from(UNIT_TYPE_RADIO_MAN));
     land_created(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::ResourceFrom(1)));
     assert!(h.edited(2, UnitEdit::PowerFromClass));

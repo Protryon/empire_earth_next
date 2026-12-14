@@ -1,4 +1,4 @@
-const ACTION_IDLE: i64 = crate::unit_ids::EEUnitActionID::kActionIdle as i64;
+const ACTION_IDLE: u32 = crate::unit_ids::EEUnitActionID::kActionIdle as u32;
 use super::fixture::Event;
 use super::*;
 use crate::units::uc_mock::Mock;
@@ -18,8 +18,7 @@ fn a_projectile_starts_at_full_speed_advancing() {
 
 #[test]
 fn an_icbm_waits_stopped() {
-    let mut h = Mock::default();
-    h.shots.unit_type = UNIT_TYPE_CP_ICBM;
+    let mut h = Mock::default().unit_type(i64::from(UNIT_TYPE_CP_ICBM));
     missile_created(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::Velocity(0.)));
     assert_eq!(h.start_actions, [(2, ACTION_IDLE)]);
@@ -72,8 +71,11 @@ fn a_still_projectile_leaves_no_trail() {
 
 #[test]
 fn an_sas_bomb_blinks_its_target() {
-    let mut h = Mock::default().with_goal(5).with_goal_kind(GOAL_ATTACK_UNIT).with_target(8);
-    h.shots.unit_type = UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
+    let mut h = Mock::default()
+        .with_goal(5)
+        .with_goal_kind(GOAL_ATTACK_UNIT)
+        .with_target(8)
+        .unit_type(i64::from(UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT));
     h.shots.flight = 1700;
     bomb_update(&mut h, 1, 2);
     assert!(h.edited(8, UnitEdit::Tinted(true)));

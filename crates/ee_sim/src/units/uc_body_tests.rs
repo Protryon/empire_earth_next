@@ -42,12 +42,12 @@ struct Mock {
     pub production: i32,
     pub instant: bool,
     pub number: u32,
-    pub animations: Vec<(u64, i64)>,
+    pub animations: Vec<(u64, u32)>,
 
     command: u32,
     stopped_effects: Vec<u64>,
     clock: crate::units::rec::Tick,
-    started: Vec<(u64, i64)>,
+    started: Vec<(u64, u32)>,
     changed: Vec<u64>,
     coords: [i32; 2],
     physics: bool,
@@ -280,7 +280,7 @@ impl UcHost for Mock {
     fn production_time(&self, _unit: u64) -> i32 {
         self.production
     }
-    fn play_animation(&mut self, unit: u64, animation: i64) {
+    fn play_animation(&mut self, unit: u64, animation: u32) {
         self.animations.push((unit, animation));
     }
 
@@ -299,7 +299,7 @@ impl UcHost for Mock {
     fn ticks_done(&mut self) -> u32 {
         self.clock.number
     }
-    fn start_unit_action(&mut self, u: u64, a: i64) {
+    fn start_unit_action(&mut self, u: u64, a: u32) {
         self.started.push((u, a))
     }
     fn unit_action_changed(&mut self, u: u64) {

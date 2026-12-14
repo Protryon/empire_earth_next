@@ -7,7 +7,7 @@ struct Mock {
     reads: usize,
     buildings: Vec<(u64, u64)>,
     current: u64,
-    starts: Vec<(u64, i64)>,
+    starts: Vec<(u64, u32)>,
     gather: Vec<(u64, u64, u64)>,
     edits: Vec<(u64, UnitEdit)>,
     garrison: Vec<(u64, u64)>,
@@ -118,7 +118,7 @@ impl Production for Mock {
         self.gather.push((created, target, attack));
         Some(82)
     }
-    fn goal_action(&mut self, goal: u64) -> i64 {
+    fn goal_action(&mut self, goal: u64) -> u32 {
         assert_eq!(goal, 1);
         11
     }
@@ -163,7 +163,7 @@ impl UcHost for Mock {
     fn current_goal(&mut self, _: u64) -> u64 {
         self.current
     }
-    fn start_unit_action(&mut self, unit: u64, action: i64) {
+    fn start_unit_action(&mut self, unit: u64, action: u32) {
         self.starts.push((unit, action))
     }
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
@@ -175,7 +175,7 @@ impl UcHost for Mock {
     fn human_owner(&mut self, _: u64) -> bool {
         false
     }
-    fn producer_type(&mut self, _: u64) -> u32 {
+    fn unit_type_id(&mut self, _: u64) -> u32 {
         0
     }
     fn paratrooper_bomber(&mut self, _: u64) -> bool {

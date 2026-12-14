@@ -168,8 +168,8 @@ const CATEGORY_GATE: i64 = 0x19;
 const CATEGORY_FORTRESS: i64 = 0x1d;
 const CATEGORY_BOMB: i64 = 0xb;
 const MOVEMENT_AIR: i64 = 1;
-const ACTION_IDLE: i64 = 5000;
-const ACTION_PREPARE_TO_MOVE: i64 = 8000;
+const ACTION_IDLE: u32 = 5000;
+const ACTION_PREPARE_TO_MOVE: u32 = 8000;
 /// `kWorldTileStrayDistance` (the world table's row)
 #[cfg(not(test))]
 #[cfg(not(test))]
@@ -360,7 +360,7 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
 ) -> u64 {
     let mut t = GeTransformation { m: transformation };
     let mut complex = 0u64;
-    let player = h.placement_player(player_id);
+    let player = h.placement_player(player_id as usize);
     check_buttons(h, class, player);
     let unit;
     let kind = h.class_profile(class);
@@ -408,7 +408,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
         point[0] += 0.5;
         point[1] += 0.5;
     }
-    let player = h.placement_player(player_id);
+    let player = h.placement_player(player_id as usize);
     check_buttons(h, class, player);
     let unit;
     let kind = h.class_profile(class);
@@ -525,7 +525,7 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
         t.m[2][3] = 0.3;
     }
     let id = h.unit_player_id(unit) as i32;
-    h.spawn_at(remains, None, t.m, i64::from(id));
+    h.spawn_at(remains, None, t.m, id);
 }
 
 fn flatten(t: &GeTransformation) -> [f32; 16] {
@@ -617,7 +617,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     let mut created = 0u64;
     let points = h.weapon_points(unit);
     let mut shot_class = h.projectile_class(class);
-    let unit_type = h.producer_type(unit);
+    let unit_type = h.unit_type_id(unit);
     input.kind = LAUNCH_KIND_SHOT;
     input.special = i32::from(h.special_attack(unit));
     input.has_special = i32::from(h.class_profile(class).special_attack);
@@ -691,7 +691,7 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     let t = unflatten(&out.launch);
     let projectile = h.projectile_class(class);
     let id = h.unit_player_id(unit) as i32;
-    let shot = h.spawn_at(projectile, Some(unit), t.m, i64::from(id));
+    let shot = h.spawn_at(projectile, Some(unit), t.m, id);
     let projectile = h.projectile_class(class);
     arm_shot(h, class, unit, shot, projectile, target, location);
 }
@@ -700,7 +700,7 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
 /// for walls); the unit uncommandable, its path dropped.
 pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.place_death_class(class, unit);
-    if h.producer_type(unit) != UNIT_TYPE_CP_ICBM {
+    if h.unit_type_id(unit) != UNIT_TYPE_CP_ICBM {
         let effect = h.class_profile(class).death_effect;
         if effect != 0 {
             h.created(class, CreationEvent::Attach { unit, effect, keep: false });

@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 struct Mock {
     turns: Vec<(u64, i32, i32)>,
     links: Vec<(u64, u64)>,
-    actions: Vec<(u64, i64)>,
+    actions: Vec<(u64, u32)>,
     health: Option<(u64, f32)>,
     replaced: Vec<(u64, i64, u64)>,
     parts: [u64; 5],
@@ -54,7 +54,7 @@ impl GateHost for Mock {
     fn link_parts(&mut self, a: u64, b: u64) {
         self.links.push((a, b))
     }
-    fn start(&mut self, p: u64, a: i64) {
+    fn start(&mut self, p: u64, a: u32) {
         self.actions.push((p, a))
     }
     fn post(&mut self, p: u64) -> [f32; 3] {
@@ -85,7 +85,7 @@ impl GateHost for Mock {
     fn owner(&mut self, _: u64) -> u32 {
         1
     }
-    fn command(&mut self, _: u64) -> i64 {
+    fn command(&mut self, _: u64) -> u32 {
         15002
     }
     fn built_alive(&mut self, u: u64) -> bool {
@@ -106,7 +106,7 @@ impl GateHost for Mock {
     fn occupants(&mut self, _: [i32; 2]) -> Vec<u64> {
         self.occupants.clone()
     }
-    fn highlighted(&mut self, u: u64) -> Option<i64> {
+    fn highlighted(&mut self, u: u64) -> Option<u32> {
         (u == 8).then_some(3)
     }
     fn targetable(&mut self, u: u64) -> bool {

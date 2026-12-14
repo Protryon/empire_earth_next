@@ -12,9 +12,9 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::floor;
 
-const UNIT_TYPE_RADIO_MAN: i64 = 0x2ef;
+const UNIT_TYPE_RADIO_MAN: u32 = 0x2ef;
 const UNIT_TYPE_PARATROOPER_PLANE: u32 = 0x2e1;
-const ACTION_FLY: i64 = 1006;
+const ACTION_FLY: u32 = 1006;
 const ACTION_RESOURCES_ROTTING: u32 = 6001;
 const ACTION_UNIT_ROTTING: u32 = 6002;
 const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
@@ -34,7 +34,6 @@ pub trait UcgRust: PathToward {
     fn tile_status(&self, unit: u64) -> ([i32; 2], bool);
     fn tile_membership(&mut self, tile: u64, unit: u64, add: bool);
     fn initialize_health(&mut self, unit: u64);
-    fn unit_type(&self, unit: u64) -> i64;
     fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64;
     fn carrier_aircraft(&mut self, caller: u64, plane: u64);
     fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64;
@@ -94,7 +93,7 @@ pub fn resource_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, uni
 pub fn land_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     base_unit_created(&mut *h, class, unit);
     h.edit_unit(unit, UnitEdit::ResourceFrom(class));
-    if h.unit_type(unit) == UNIT_TYPE_RADIO_MAN {
+    if h.unit_type_id(unit) == UNIT_TYPE_RADIO_MAN {
         h.edit_unit(unit, UnitEdit::PowerFromClass);
     }
 }
@@ -219,9 +218,6 @@ pub(crate) mod game {
             if let Some(max) = with_unit(unit, |u| Some(u.stats()?.max_hit_points())).flatten() {
                 crate::units::eu_body::game::set_hit_points(unit, max);
             }
-        }
-        fn unit_type(&self, unit: u64) -> i64 {
-            rec::with_unit_class(unit, |_, class| i64::from(class.fields.mUnitType)).unwrap_or_default()
         }
         fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64 {
             let unit = crate::units::uck_dispatch::game::create_unit_at(class, creator, Some(t.m), 0, 0);

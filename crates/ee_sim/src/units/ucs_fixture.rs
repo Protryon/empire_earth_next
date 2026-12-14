@@ -22,7 +22,6 @@ pub enum Event {
 #[derive(Default)]
 pub struct Shots {
     pub events: Vec<Event>,
-    pub unit_type: i64,
     pub speed: f32,
     pub pitch: f32,
     pub trail: u64,
@@ -37,9 +36,6 @@ pub struct Shots {
     pub has_tile: bool,
 }
 impl ShotHost for Mock {
-    fn unit_type(&mut self, _: u64) -> i64 {
-        self.shots.unit_type
-    }
     fn pitch(&mut self, _: u64, _: [f32; 3], to: [f32; 3]) -> (bool, f32) {
         self.shots.events.push(Event::Pitch(to));
         (true, 0.)

@@ -16,7 +16,6 @@ pub(crate) struct CargoLaunch {
 }
 
 pub(crate) trait ShotHost: UcHost {
-    fn unit_type(&mut self, unit: u64) -> i64;
     fn pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> (bool, f32);
     fn launch_speed(&mut self, unit: u64) -> f32;
     fn launcher(&mut self, unit: u64) -> (u64, f32);
@@ -34,12 +33,12 @@ pub(crate) trait ShotHost: UcHost {
     fn footprint(&mut self, unit: u64) -> ([i32; 2], i32);
 }
 
-const ACTION_ADVANCE: i64 = 10003;
-const UNIT_TYPE_CP_ICBM: i64 = 0x2ee;
-const UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT: i64 = 0x305;
+const ACTION_ADVANCE: u32 = 10003;
+const UNIT_TYPE_CP_ICBM: u32 = 0x2ee;
+const UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT: u32 = 0x305;
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
 /// the flight animation
-const ANIMATION_FLIGHT: i64 = 0xd;
+const ANIMATION_FLIGHT: u32 = 0xd;
 const HALF_PI: f32 = std::f32::consts::FRAC_PI_2;
 
 fn position(t: &GeTransformation) -> [f32; 3] {
@@ -74,7 +73,7 @@ pub(crate) fn missile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit:
     let mut s = UnitContext { h, class, unit };
     created(&mut s);
     s.h.edit_unit(unit, UnitEdit::Velocity(0.));
-    if s.h.unit_type(unit) == UNIT_TYPE_CP_ICBM {
+    if s.h.unit_type_id(unit) == UNIT_TYPE_CP_ICBM {
         return;
     }
     advance(&mut s);
@@ -167,7 +166,7 @@ pub(crate) fn projectile_effects<H: ShotHost + ?Sized>(h: &mut H, class: u64, un
 /// projectile's update.
 pub(crate) fn bomb_update<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let s = UnitContext { h, class, unit };
-    if s.h.unit_type(unit) == UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
+    if s.h.unit_type_id(unit) == UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
         let goal = s.h.current_goal(s.unit);
         if goal != 0 && s.h.goal_type(goal) == GOAL_ATTACK_UNIT {
             let attacked = s.h.attack_unit_target(goal);
@@ -245,9 +244,6 @@ mod game {
     use super::*;
     use crate::units::{rec, uc_body::game::Game};
     impl ShotHost for Game {
-        fn unit_type(&mut self, unit: u64) -> i64 {
-            rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnitType)).unwrap_or_default()
-        }
         fn pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> (bool, f32) {
             let mut pitch = 0.;
             let ok = crate::units::uc_host_fwd::ballistic(unit, from, to, &mut pitch).unwrap_or(0) != 0;
