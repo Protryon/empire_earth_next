@@ -171,8 +171,9 @@ pub struct Mock {
     pub placements: Vec<FindPlacement>,
     pub takes: bool,
     pub escape: Option<[f32; 2]>,
-    pub regions: Vec<(bool, u32, u32, u64)>,
-    pub region_size: i64,
+    pub regions: crate::combat::regions::EeCombatUnitRegions,
+    pub path_marker: bool,
+    pub garrison: Vec<Option<u64>>,
     pub building: crate::units::ucb_release::tests::Building,
     pub rings: Vec<(i32, [i32; 4], usize, bool)>,
     pub rest: crate::units::uc_rest::tests::RestFixture,
@@ -791,8 +792,11 @@ impl UcHost for Mock {
         self.regeneration_reads.push(unit);
         self.regeneration
     }
-    fn healing_input(&mut self, _unit: u64, _cargo: u64) -> Option<crate::combat::EeCombatHealIn> {
-        Some(self.healing)
+    fn healing_points(&mut self, _unit: u64) -> i32 {
+        self.healing.healing
+    }
+    fn healing_input(&mut self, _unit: u64, index: u32) -> Option<(u64, crate::combat::EeCombatHealIn)> {
+        Some((self.garrison.get(index as usize).copied().flatten()?, self.healing))
     }
 
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
@@ -905,13 +909,10 @@ impl UcCreateRust for Mock {
 }
 
 impl UcRegions for Mock {
-    fn regions_size(&mut self, _table: u64) -> i64 {
-        self.region_size
+    fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)> {
+        (self.on_map && !self.path_marker).then(|| (self.tile_coords(simple), self.complex_handle(simple)))
     }
-    fn regions_add(&mut self, _table: u64, x: u32, y: u32, unit: u64) {
-        self.regions.push((true, x, y, unit));
-    }
-    fn regions_remove(&mut self, _table: u64, x: u32, y: u32, unit: u64) {
-        self.regions.push((false, x, y, unit));
+    fn edit_regions(&mut self, edit: impl FnOnce(&mut crate::combat::regions::EeCombatUnitRegions)) {
+        edit(&mut self.regions);
     }
 }

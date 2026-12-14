@@ -112,26 +112,18 @@ pub(crate) fn uc_view(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f:
 }
 
 /// The class host's own statements.
-fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> {
+fn base(x: &Ctx<'_>, op: i32, _b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let (unit, a) = (x.unit, x.a);
     let t = x.t;
     let cls = || x.cls();
     let u = || x.u();
-    let world = || x.world();
     Some(match op {
         // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
-        EE_UNITS_UC_CARGO_AT | EE_UNITS_UC_IS_PATH_MARKER => {
-            let source = match op {
-                EE_UNITS_UC_CARGO_AT => unit,
                 _ => a,
             };
             crate::units::host_fwd::with_world_unit(source, |w, u| {
                 let class = || w.class(u.unit.mUnitClass?);
                 Some(match op {
-                    EE_UNITS_UC_CARGO_AT => {
-                        w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
-                    }
-                    EE_UNITS_UC_IS_PATH_MARKER => i64::from(matches!(class()?.fields.mUnitType, 0x104 | 0xdf)),
                     _ => unreachable!(),
                 })
             })??
@@ -142,8 +134,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         // the per-tick bodies'
             0
         }
-        EE_UNITS_UC_HEALING_POINTS => long(u()?.stats()?.upgrade().fields.mHealingPoints),
-        EE_UNITS_UC_UNIT_REGIONS => world()?.map()?.unit_regions() as usize as i64,
         _ => return None,
     })
 }

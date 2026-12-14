@@ -121,10 +121,8 @@ fn ripples_appear_only_under_water() {
 
 #[test]
 fn a_garrison_heals_each_due_tick_and_refreshes_the_panel() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_HEALING_POINTS, 5)
-        .with_passengers(2)
-        .sequence(EE_UNITS_UC_CARGO_AT, &[12, 14]);
+    let mut h = Mock::default().with_passengers(3);
+    h.garrison = vec![Some(12), None, Some(14)];
     h.selected_unit = Some(2);
     h.regeneration =
         crate::combat::EeCombatRegenerateIn { tick_ms: 1, interval: 3, hit_points: 10, ..Default::default() };
@@ -137,7 +135,8 @@ fn a_garrison_heals_each_due_tick_and_refreshes_the_panel() {
 
 #[test]
 fn no_garrison_healing_in_a_cinematic() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_HEALING_POINTS, 5).with_passengers(2).during_cinematic();
+    let mut h = Mock::default().with_passengers(2).during_cinematic();
+    h.healing.healing = 5;
     heal_garrison(&mut h, 1, 2);
     assert!(h.regeneration_reads.is_empty());
 }
@@ -164,13 +163,14 @@ fn regeneration_sets_the_hit_points_and_the_timer() {
 #[test]
 fn a_placed_unit_joins_the_region_of_its_tile() {
     let mut h = Mock::default().placed().with_coords(17, 9).with_complex(55);
-    h.region_size = 8;
+    h.regions = crate::combat::regions::EeCombatUnitRegions::new(3, 8);
     region(&mut h, 1, 2, true);
+    assert_eq!(h.regions.region(2, 1).unwrap(), &[55]);
     region(&mut h, 1, 2, false);
-    assert_eq!(h.regions, [(true, 2, 1, 55), (false, 2, 1, 55)]);
-    let mut h = Mock::default().placed().answer(EE_UNITS_UC_IS_PATH_MARKER, 1);
+    assert!(h.regions.region(2, 1).unwrap().is_empty());
+    h.path_marker = true;
     region(&mut h, 1, 2, true);
-    assert!(h.regions.is_empty());
+    assert!(h.regions.region(2, 1).unwrap().is_empty());
 }
 
 #[test]
