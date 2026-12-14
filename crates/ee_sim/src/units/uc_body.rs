@@ -491,6 +491,16 @@ pub struct UnitSound {
 
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
+    fn animation_state(&mut self, unit: u64) -> u32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mAnimation).unwrap_or_default()
+    }
+    fn animation_paused(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit(unit, |u| u.complex.mIsAnimationPaused).unwrap_or_default()
+    }
+    fn tile_terrain(&mut self, tile: u64) -> i64 {
+        crate::units::rec::with_read(|t| crate::units::rec::tile_view(t, tile).map(|v| v.terrain_type()))
+            .unwrap_or_default()
+    }
     fn animation_frame(&mut self, unit: u64) -> i64 {
         crate::units::rec::with_unit(unit, |u| i64::from(u.physical_model.frame)).unwrap_or_default()
     }
