@@ -10,10 +10,7 @@
 use std::ffi::c_void;
 
 use crate::scenario::event::*;
-use crate::units::upgrade_media::{
-    EE_UNITS_MEDIA_ACKNOWLEDGE, EE_UNITS_MEDIA_BUTTON, EE_UNITS_MEDIA_CREATION, EE_UNITS_MEDIA_DEATH,
-    EE_UNITS_MEDIA_MODEL, EE_UNITS_MEDIA_SELECTION,
-};
+use crate::units::upgrade_media::MediaSlot;
 
 /// Only suppress events for the tree's simulation. The event host reads
 /// the flag during the existing table lookup, before invoking any effects.
@@ -63,7 +60,7 @@ impl UpgradeSource {
 }
 
 /// The player's class setter `slot` (`EEPlayer::SetClass*`: the upgrade's media slot set, when it has one).
-fn set_class_media(player: i64, class: i64, slot: usize, value: i64) -> i64 {
+fn set_class_media(player: i64, class: i64, slot: MediaSlot, value: i64) -> i64 {
     let source = UpgradeSource::PlayerClass { player: player as u64, class: class as u32 as usize };
     if let Some(handle) = source.read(|handle, _| handle) {
         crate::units::upgrade_media::game::set_slot(handle, slot, value as u64);
@@ -116,17 +113,15 @@ pub(super) fn event(
             let index = a[0] as u32 as usize;
             ee_data::db_tables::buttons().at(index) as i64
         }
-        EE_SCENARIO_EV_SET_CLASS_BUTTON => set_class_media(a[0], a[1], EE_UNITS_MEDIA_BUTTON, a[2]),
-        EE_SCENARIO_EV_SET_CLASS_MODEL => set_class_media(a[0], a[1], EE_UNITS_MEDIA_MODEL, a[2]),
-        EE_SCENARIO_EV_SET_CREATION => set_class_media(a[0], a[1], EE_UNITS_MEDIA_CREATION, a[2]),
-        EE_SCENARIO_EV_SET_DEATH => set_class_media(a[0], a[1], EE_UNITS_MEDIA_DEATH, a[2]),
+        EE_SCENARIO_EV_SET_CLASS_BUTTON => set_class_media(a[0], a[1], MediaSlot::Button, a[2]),
+        EE_SCENARIO_EV_SET_CLASS_MODEL => set_class_media(a[0], a[1], MediaSlot::Model, a[2]),
+        EE_SCENARIO_EV_SET_CREATION => set_class_media(a[0], a[1], MediaSlot::Creation, a[2]),
+        EE_SCENARIO_EV_SET_DEATH => set_class_media(a[0], a[1], MediaSlot::Death, a[2]),
         EE_SCENARIO_EV_SET_ACKNOWLEDGE => {
-            let slot = (EE_UNITS_MEDIA_ACKNOWLEDGE as i32).wrapping_add(a[3] as i32);
-            set_class_media(a[0], a[1], slot as usize, a[2])
+            MediaSlot::sound(false, a[3] as usize).map_or(0, |slot| set_class_media(a[0], a[1], slot, a[2]))
         }
         EE_SCENARIO_EV_SET_SELECTION => {
-            let slot = (EE_UNITS_MEDIA_SELECTION as i32).wrapping_add(a[3] as i32);
-            set_class_media(a[0], a[1], slot as usize, a[2])
+            MediaSlot::sound(true, a[3] as usize).map_or(0, |slot| set_class_media(a[0], a[1], slot, a[2]))
         }
         EE_SCENARIO_EV_GROUP_FIRST => crate::scenario::world_views::read_world(|w| {
             w.player_id_of_addr(a[0] as usize)

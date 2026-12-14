@@ -41,13 +41,28 @@ impl GraphicObjectHandle {
     }
 }
 
-/// The media slots (the order of the C++ members).
-pub const EE_UNITS_MEDIA_BUTTON: usize = 0;
-pub const EE_UNITS_MEDIA_MODEL: usize = 1;
-pub const EE_UNITS_MEDIA_CREATION: usize = 2;
-pub const EE_UNITS_MEDIA_DEATH: usize = 3;
-pub const EE_UNITS_MEDIA_ACKNOWLEDGE: usize = 4;
-pub const EE_UNITS_MEDIA_SELECTION: usize = 6;
+/// Named fields of the upgrade. The declaration order follows the original media layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaSlot {
+    Button,
+    Model,
+    Creation,
+    Death,
+    AcknowledgeFirst,
+    AcknowledgeSecond,
+    SelectionFirst,
+    SelectionSecond,
+}
+
+impl MediaSlot {
+    const ACKNOWLEDGE: [Self; 2] = [Self::AcknowledgeFirst, Self::AcknowledgeSecond];
+    const SELECTION: [Self; 2] = [Self::SelectionFirst, Self::SelectionSecond];
+
+    pub(crate) fn sound(selection: bool, index: usize) -> Option<Self> {
+        let pair = if selection { Self::SELECTION } else { Self::ACKNOWLEDGE };
+        pair.get(index).copied()
+    }
+}
 
 /// What a media's load or unload is (the object's kind).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,8 +111,8 @@ impl UpgradeLocks {
 /// The services the media bodies call.
 pub trait MediaHost {
     /// the media slot's pointer and its store
-    fn slot(&mut self, slot: usize) -> u64;
-    fn set_slot(&mut self, slot: usize, value: u64);
+    fn slot(&mut self, slot: MediaSlot) -> u64;
+    fn set_slot(&mut self, slot: MediaSlot, value: u64);
     /// `mMediaCount`, `mButtonLoadCount` and their stores
     fn counts(&mut self) -> (i32, i32);
     fn set_counts(&mut self, media: i32, buttons: i32);
@@ -129,10 +144,10 @@ const MODEL: i32 = 0x40;
 const BUSY_MEDIA: u32 = 0;
 const BUSY_BUTTONS: u32 = 1;
 
-fn kind_of(slot: usize) -> Media {
+fn kind_of(slot: MediaSlot) -> Media {
     match slot {
-        EE_UNITS_MEDIA_BUTTON => Media::Button,
-        EE_UNITS_MEDIA_MODEL => Media::Model,
+        MediaSlot::Button => Media::Button,
+        MediaSlot::Model => Media::Model,
         _ => Media::Sound,
     }
 }
@@ -146,7 +161,7 @@ fn wait_while<H: MediaHost + ?Sized>(h: &mut H, which: u32) {
 /// The setters (`SetButton`, `SetModel`, `SetCreationSound`, `SetDeathSound`, `SetAcknowledgeSound(s, i)`,
 /// `SetSelectionSound(s, i)`: `slot` is the member): after the media load, under the database lock, while media is
 /// loaded the old one unloaded and the new one loaded.
-pub fn set<H: MediaHost + ?Sized>(h: &mut H, slot: usize, value: u64) {
+pub fn set<H: MediaHost + ?Sized>(h: &mut H, slot: MediaSlot, value: u64) {
     wait_while(h, BUSY_MEDIA);
     h.enter(Lock::Database);
     let kind = kind_of(slot);
@@ -171,12 +186,12 @@ pub fn load_media<H: MediaHost + ?Sized>(h: &mut H, flags: i32) {
         h.set_busy(BUSY_MEDIA, true);
         h.leave(Lock::Database);
         let sounds = [
-            (ACKNOWLEDGE_1, EE_UNITS_MEDIA_ACKNOWLEDGE),
-            (ACKNOWLEDGE_2, EE_UNITS_MEDIA_ACKNOWLEDGE + 1),
-            (SELECTION_1, EE_UNITS_MEDIA_SELECTION),
-            (SELECTION_2, EE_UNITS_MEDIA_SELECTION + 1),
-            (DEATH, EE_UNITS_MEDIA_DEATH),
-            (CREATION, EE_UNITS_MEDIA_CREATION),
+            (ACKNOWLEDGE_1, MediaSlot::AcknowledgeFirst),
+            (ACKNOWLEDGE_2, MediaSlot::AcknowledgeSecond),
+            (SELECTION_1, MediaSlot::SelectionFirst),
+            (SELECTION_2, MediaSlot::SelectionSecond),
+            (DEATH, MediaSlot::Death),
+            (CREATION, MediaSlot::Creation),
         ];
         for (flag, slot) in sounds {
             if flags & flag != 0 {
@@ -187,12 +202,12 @@ pub fn load_media<H: MediaHost + ?Sized>(h: &mut H, flags: i32) {
             }
         }
         if flags & MODEL != 0 {
-            let m = h.slot(EE_UNITS_MEDIA_MODEL);
+            let m = h.slot(MediaSlot::Model);
             if m != 0 {
                 h.load(Media::Model, m);
             }
         }
-        let button = h.slot(EE_UNITS_MEDIA_BUTTON);
+        let button = h.slot(MediaSlot::Button);
         h.load(Media::Button, button);
         h.templates(true);
         h.class_media(true, false);
@@ -210,13 +225,13 @@ pub fn load_media<H: MediaHost + ?Sized>(h: &mut H, flags: i32) {
 /// The unloads of every media member (sounds, then the model), as the destructor and the last UnloadMedia make them.
 fn unload_members<H: MediaHost + ?Sized>(h: &mut H) {
     for slot in [
-        EE_UNITS_MEDIA_ACKNOWLEDGE,
-        EE_UNITS_MEDIA_ACKNOWLEDGE + 1,
-        EE_UNITS_MEDIA_SELECTION,
-        EE_UNITS_MEDIA_SELECTION + 1,
-        EE_UNITS_MEDIA_DEATH,
-        EE_UNITS_MEDIA_CREATION,
-        EE_UNITS_MEDIA_MODEL,
+        MediaSlot::AcknowledgeFirst,
+        MediaSlot::AcknowledgeSecond,
+        MediaSlot::SelectionFirst,
+        MediaSlot::SelectionSecond,
+        MediaSlot::Death,
+        MediaSlot::Creation,
+        MediaSlot::Model,
     ] {
         let s = h.slot(slot);
         if s != 0 {
@@ -235,7 +250,7 @@ pub fn unload_media<H: MediaHost + ?Sized>(h: &mut H) {
         if media == 1 {
             h.set_counts(0, buttons);
             unload_members(h);
-            let button = h.slot(EE_UNITS_MEDIA_BUTTON);
+            let button = h.slot(MediaSlot::Button);
             h.unload(Media::Button, button);
             h.templates(false);
             h.class_media(false, false);
@@ -295,16 +310,22 @@ pub(crate) struct SoundTurns {
 }
 
 impl SoundTurns {
-    pub(crate) fn slot(&mut self, selection: bool, index: i32) -> usize {
-        let offset = if index == -1 {
-            let turn = if selection { &mut self.selection } else { &mut self.acknowledge };
-            let old = *turn;
-            *turn ^= 1;
-            old
+    pub(crate) fn next(&mut self, selection: bool) -> MediaSlot {
+        let (turn, pair) = if selection {
+            (&mut self.selection, MediaSlot::SELECTION)
         } else {
-            index as usize
+            (&mut self.acknowledge, MediaSlot::ACKNOWLEDGE)
         };
-        (if selection { EE_UNITS_MEDIA_SELECTION } else { EE_UNITS_MEDIA_ACKNOWLEDGE }) + offset
+        let sound = pair[*turn];
+        *turn ^= 1;
+        sound
+    }
+    fn slot(&mut self, selection: bool, index: i32) -> Option<MediaSlot> {
+        if index == -1 {
+            Some(self.next(selection))
+        } else {
+            MediaSlot::sound(selection, index as usize)
+        }
     }
 }
 
@@ -314,7 +335,7 @@ impl crate::World {
         let Some(links) = self.upgrade(handle).map(|u| u.links) else {
             return 0;
         };
-        links.media_slot(self.sound_turns.slot(selection, index))
+        self.sound_turns.slot(selection, index).map_or(0, |slot| links.media_slot(slot))
     }
 }
 
@@ -364,7 +385,7 @@ pub mod game {
     }
 
     enum MediaChange {
-        Slot(usize, u64),
+        Slot(MediaSlot, u64),
         Counts(i32, i32),
         Loading(u32, bool),
     }
@@ -410,10 +431,10 @@ pub mod game {
     }
 
     impl MediaHost for Game {
-        fn slot(&mut self, slot: usize) -> u64 {
+        fn slot(&mut self, slot: MediaSlot) -> u64 {
             self.snapshot().map_or(0, |s| s.links.media_slot(slot))
         }
-        fn set_slot(&mut self, slot: usize, value: u64) {
+        fn set_slot(&mut self, slot: MediaSlot, value: u64) {
             self.apply(MediaChange::Slot(slot, value));
         }
         fn counts(&mut self) -> (i32, i32) {
@@ -491,7 +512,7 @@ pub mod game {
         drop(crate::world::unit_class_upgrade::remove_upgrade(upgrade));
     }
 
-    pub(crate) fn set_slot(upgrade: StatsHandle, slot: usize, value: u64) {
+    pub(crate) fn set_slot(upgrade: StatsHandle, slot: MediaSlot, value: u64) {
         if let Some(mut h) = Game::live(upgrade, 0) {
             set(&mut h, slot, value);
         }
@@ -545,11 +566,11 @@ mod tests {
     }
 
     impl MediaHost for Fake {
-        fn slot(&mut self, slot: usize) -> u64 {
-            self.slots[slot]
+        fn slot(&mut self, slot: MediaSlot) -> u64 {
+            self.slots[slot as usize]
         }
-        fn set_slot(&mut self, slot: usize, value: u64) {
-            self.slots[slot] = value;
+        fn set_slot(&mut self, slot: MediaSlot, value: u64) {
+            self.slots[slot as usize] = value;
         }
         fn counts(&mut self) -> (i32, i32) {
             self.counts
@@ -619,10 +640,10 @@ mod tests {
         assert_eq!(f.log.last().unwrap(), "class false false");
         // a setter swaps the loads only while media is loaded
         f.log.clear();
-        set(&mut f, EE_UNITS_MEDIA_DEATH, 9);
+        set(&mut f, MediaSlot::Death, 9);
         assert!(f.log.is_empty());
         f.counts.0 = 1;
-        set(&mut f, EE_UNITS_MEDIA_BUTTON, 10);
+        set(&mut f, MediaSlot::Button, 10);
         assert_eq!(f.log, vec!["unload Button 1", "load Button 10"]);
     }
 
@@ -637,11 +658,11 @@ mod tests {
         assert_eq!(f.counts.1, 0);
         assert_eq!(f.log, vec!["class true true", "class false true"]);
         let mut turns = SoundTurns::default();
-        assert_eq!(turns.slot(false, 1), 5);
-        assert_eq!(turns.slot(false, -1), 4);
-        let a = turns.slot(true, -1);
-        let b = turns.slot(true, -1);
-        assert_ne!(a, b);
-        assert!((6..8).contains(&a) && (6..8).contains(&b));
+        assert_eq!(turns.slot(false, 1), Some(MediaSlot::AcknowledgeSecond));
+        assert_eq!(turns.slot(false, -1), Some(MediaSlot::AcknowledgeFirst));
+        assert_eq!(turns.slot(true, -1), Some(MediaSlot::SelectionFirst));
+        assert_eq!(turns.slot(true, -1), Some(MediaSlot::SelectionSecond));
+        assert_eq!(turns.slot(false, -1), Some(MediaSlot::AcknowledgeSecond));
+        assert_eq!(turns.slot(true, 2), None);
     }
 }
