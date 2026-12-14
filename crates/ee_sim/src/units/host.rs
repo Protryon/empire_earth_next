@@ -16,91 +16,25 @@ use std::ptr::NonNull;
 use crate::units::players::PlayerRecord;
 use crate::units::store::EeUnitRecord;
 
-/// The goal constructors the host builds (`EeGoalSpec::ctor`; ee/EEUnitStore.h `EEGoalConstructor`).
-/// `new EEUGExplore(flag_a)`
-pub const EE_GOAL_CTOR_EXPLORE: u32 = 1;
-/// `new EEUGAttackGround(point, flag_a)`
-pub const EE_GOAL_CTOR_ATTACK_GROUND: u32 = 2;
-/// `new EEUGAttackUnit(unit_a, unit_b, flag_a, flag_b)` (the attacker's complex unit, the target, the third
-/// argument, convert)
-pub const EE_GOAL_CTOR_ATTACK_UNIT: u32 = 3;
-/// `new EEUGGather(unit_a, unit_b, flag_a)` (the resource, the drop-off; either may be none)
-pub const EE_GOAL_CTOR_GATHER: u32 = 4;
-/// `new EEUGHealUnit(unit_a, flag_a)` (the healed complex unit)
-pub const EE_GOAL_CTOR_HEAL_UNIT: u32 = 5;
-/// `new EEUGPatrol(flag_a)`
-pub const EE_GOAL_CTOR_PATROL: u32 = 6;
-/// `new EEUGPatrol(object, unit_a, flag_a)` (the route, a patrol group from `Host::unit_patrol_group`; the target)
-pub const EE_GOAL_CTOR_PATROL_ROUTE: u32 = 7;
-/// `new EEUGLocation(&point, true, flag_a, flag_b, value, false, 0)`, then `mUseGroupMovement = flag_c` (EEMPathTo's:
-/// forced, rotating, the facing, group movement)
-pub const EE_GOAL_CTOR_LOCATION: u32 = 8;
-/// `new EEUGUnloadTransport(unit_a's complex unit, (long)point[0], (long)point[1], flag_a)`
-pub const EE_GOAL_CTOR_UNLOAD_TRANSPORT: u32 = 9;
-/// `new EEUGLocation(point[0], point[1], 0.0f, false, true, false, 0.0f, false, 0)` (EEMUnloadTransport's move)
-pub const EE_GOAL_CTOR_LOCATION_XY: u32 = 10;
-/// `new EEUGLocation(GE2DPoint(point[0], point[1]), true, true, false, 0.0f, false, 0)` (EEMSmartFarmers' move)
-pub const EE_GOAL_CTOR_LOCATION_2D: u32 = 11;
-/// `new EEUGCastCalamity(unit_a, unit_b, ints[0], ints[1], ints[2], flag_a)` (the caster's complex unit, the target
-/// or none, the tile x and y, the technology)
-pub const EE_GOAL_CTOR_CAST_CALAMITY: u32 = 12;
-/// `EEUGRust::NewBuildRepair(unit_a->mPlayer, unit_a, flag_a)` (EEMSetRallyGoal's repair or farm work)
-pub const EE_GOAL_CTOR_BUILD_REPAIR: u32 = 13;
+/// A missing unit in a group command.
+pub const EE_UNIT_ID_NONE: u32 = u32::MAX;
 
-/// "no unit" in a spec (`EEUnitHandle::kNone`)
-pub const EE_UNIT_ID_NONE: u32 = 0xffff_ffff;
-
-/// A goal to create: the constructor and its arguments, units by id (resolved by the host through the registry).
+/// Group commands carry unit IDs until the host resolves them in the live world.
+/// The b1c flag is passed to the goal allocator unchanged.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGoalSpec {
-    pub ctor: u32,
-    pub unit_a: u32,
-    pub unit_b: u32,
-    /// a location (`GE3DPoint`)
-    pub point: [f32; 3],
-    pub flag_a: u8,
-    pub flag_b: u8,
-    /// an object the host handed out for the goal (a route)
-    pub object: *mut c_void,
-    /// a value (the location's facing)
-    pub value: f32,
-    pub flag_c: u8,
-    /// integer arguments (the cast's tile and technology)
-    pub ints: [i64; 3],
-}
-
-impl EeGoalSpec {
-    pub fn new(ctor: u32) -> Self {
-        EeGoalSpec {
-            ctor,
-            unit_a: EE_UNIT_ID_NONE,
-            unit_b: EE_UNIT_ID_NONE,
-            point: [0.0; 3],
-            flag_a: 0,
-            flag_b: 0,
-            object: std::ptr::null_mut(),
-            value: 0.0,
-            flag_c: 0,
-            ints: [0; 3],
-        }
-    }
-
-    /// The goal kind (`EEUnitGoal::mKind`) the constructor gives, or None for one the host does not build.
-    pub fn kind(&self) -> Option<u8> {
-        Some(match self.ctor {
-            EE_GOAL_CTOR_EXPLORE => 10,
-            EE_GOAL_CTOR_ATTACK_GROUND => 3,
-            EE_GOAL_CTOR_ATTACK_UNIT => 2,
-            EE_GOAL_CTOR_GATHER => 6,
-            EE_GOAL_CTOR_HEAL_UNIT => 15,
-            EE_GOAL_CTOR_PATROL | EE_GOAL_CTOR_PATROL_ROUTE => 9,
-            EE_GOAL_CTOR_LOCATION | EE_GOAL_CTOR_LOCATION_XY | EE_GOAL_CTOR_LOCATION_2D => 1,
-            EE_GOAL_CTOR_UNLOAD_TRANSPORT => 8,
-            EE_GOAL_CTOR_CAST_CALAMITY => 11,
-            EE_GOAL_CTOR_BUILD_REPAIR => 4,
-            _ => return None,
-        })
-    }
+pub enum EeGoalSpec {
+    Explore { b1c: bool },
+    AttackGround { point: [f32; 3], b1c: bool },
+    AttackUnit { attacker: u32, target: u32, b1c: bool, convert: bool },
+    Gather { resource: u32, dropoff: u32, b1c: bool },
+    Heal { target: u32, b1c: bool },
+    Patrol { b1c: bool },
+    PatrolRoute { route: HostRef, target: u32, b1c: bool },
+    Location { point: [f32; 3], forced: bool, rotating: bool, facing: f32, group_movement: bool },
+    Unload { first: u32, tile: [f32; 2], b1c: bool },
+    Move { point: [f32; 2], b1c: bool },
+    Cast { caster: u32, target: u32, tile: [i32; 2], technology: i32, b1c: bool },
+    Build { target: u32, b1c: bool },
 }
 
 /// An object the host owns (a group), as Rust holds it: an address handed back to the host, never read.
@@ -1418,25 +1352,28 @@ pub(crate) mod tests {
             out.extend(self.groups.get(&(group.0 as usize)).into_iter().flatten());
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
-            self.calls.push(Call::GoalNew(spec.ctor, spec.flag_a));
+            let trace = crate::units::dry::goal_trace(*spec);
+            self.calls.push(Call::GoalNew(trace.tag, trace.first as u8));
             if self.specs {
-                let bits = spec.point.map(f32::to_bits);
                 self.calls.push(Call::Spec(
-                    spec.ctor,
-                    spec.unit_a,
-                    spec.unit_b,
-                    bits,
-                    spec.flag_a,
-                    spec.object as usize,
+                    trace.tag,
+                    trace.units[0],
+                    trace.units[1],
+                    trace.point.map(f32::to_bits),
+                    trace.first as u8,
+                    trace.route.0 as usize,
                 ));
+                match *spec {
+                    EeGoalSpec::Location { facing, rotating, group_movement, .. } => {
+                        self.calls.push(Call::Location(facing.to_bits(), rotating as u8, group_movement as u8))
+                    }
+                    EeGoalSpec::Cast { tile: [x, y], technology, .. } => {
+                        self.calls.push(Call::Ints([x, y, technology].map(i64::from)))
+                    }
+                    _ => {}
+                }
             }
-            if self.specs && spec.ctor == EE_GOAL_CTOR_LOCATION {
-                self.calls.push(Call::Location(spec.value.to_bits(), spec.flag_b, spec.flag_c));
-            }
-            if self.specs && spec.ctor == EE_GOAL_CTOR_CAST_CALAMITY {
-                self.calls.push(Call::Ints(spec.ints));
-            }
-            let kind = spec.kind()?;
+            let kind = trace.kind;
             self.live += 1;
             GoalHandle::from_ptr(std::ptr::without_provenance_mut(usize::from(kind) + 1))
         }
@@ -1961,34 +1898,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_constructors_kinds() {
-        let kinds: Vec<_> = (0..15).map(|c| EeGoalSpec::new(c).kind()).collect();
-        assert_eq!(
-            kinds,
-            vec![
-                None,
-                Some(10),
-                Some(3),
-                Some(2),
-                Some(6),
-                Some(15),
-                Some(9),
-                Some(9),
-                Some(1),
-                Some(8),
-                Some(1),
-                Some(1),
-                Some(11),
-                Some(4),
-                None
-            ]
-        );
-        let s = EeGoalSpec::new(EE_GOAL_CTOR_ATTACK_UNIT);
-        assert_eq!((s.unit_a, s.unit_b, s.flag_a, s.flag_b), (EE_UNIT_ID_NONE, EE_UNIT_ID_NONE, 0, 0));
-        assert!(s.object.is_null());
-    }
-
-    #[test]
     fn goals_and_groups_through_a_host() {
         let mut host = MockHost::default();
         host.groups.insert(0x10, vec![0x0100_0002, 0x0100_0001]);
@@ -1997,9 +1906,8 @@ pub(crate) mod tests {
         assert_eq!(ids, vec![0x0100_0002, 0x0100_0001]);
         host.group_ids(HostRef(0x20 as *mut c_void), &mut ids);
         assert!(ids.is_empty());
-        let goal = host.goal_new(&EeGoalSpec::new(EE_GOAL_CTOR_EXPLORE)).unwrap();
+        let goal = host.goal_new(&EeGoalSpec::Explore { b1c: false }).unwrap();
         assert_eq!(host.goal_kind(&goal), 10);
-        assert!(host.goal_new(&EeGoalSpec::new(99)).is_none());
         host.goal_release(goal);
         assert_eq!(host.live, 0);
         assert!(GoalHandle::from_ptr(std::ptr::null_mut()).is_none());

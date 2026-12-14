@@ -147,12 +147,10 @@ fn random_terrain_area(hill: bool) -> P {
         super::global_objects::gContinentManager.as_mut_ptr() as P,
         0,
     );
-    let rnd = (super::globals::get!(gPhysics) as usize + core::mem::offset_of!(crate::physics::EePhysicsObject, random))
-        as u64;
     if hill {
-        cm.random_area(7, rnd, 0) as P
+        cm.random_area(7, 0) as P
     } else {
-        cm.random_continent(3, rnd) as P
+        cm.random_continent(3) as P
     }
 }
 

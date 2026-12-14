@@ -1,4 +1,5 @@
 //! Simulation host and record access for attack and heal goals.
+use crate::combat::goals::CombatGoal;
 use crate::combat::world_views::{read_world, write_world};
 use crate::units::rust_goal::GoalOp;
 use crate::world::goal::GoalKind;
@@ -13,6 +14,18 @@ pub type EeCombatGoalArgs = [i64; 8];
 
 /// Combat goal operations supplied by the simulation or a test host.
 pub trait GoalHost {
+    fn step(&mut self, kind: CombatGoal, unit: u64, goal: u64, target: u64) {
+        #[cfg(not(test))]
+        crate::combat::cg_goal::game::step(kind, unit, goal, target);
+        #[cfg(test)]
+        panic!("unexpected step {kind:?} {unit} {goal} {target}")
+    }
+    fn evaluate(&mut self, kind: CombatGoal, unit: u64, event: u32, target: u64, goal: u64) -> i32 {
+        #[cfg(not(test))]
+        return crate::combat::cg_goal::game::condition(kind, unit, event, target, goal, 0);
+        #[cfg(test)]
+        panic!("unexpected condition {kind:?} {unit} {event} {target} {goal}")
+    }
     #[cfg(test)]
     fn records_world(&self) -> Option<&crate::World> {
         None
@@ -360,32 +373,14 @@ impl TableHost<'_> {
         if let Some(status) = transfer_field(&mut ee_base::fs::CppFile(self.0.context.file), code, &mut a[0]) {
             return Some(i64::from(status));
         }
-        match code {
-            // EECombatAttackPosition(firing a[1], unit, target a[0], the point of a[2..5]'s bits): the point's bits
-            // back in a[0..3] (was the combat goals' host's case)
-            #[cfg(not(test))]
-            GoalOp::Position => {
-                let mut p = [f32::from_bits(a[2] as u32), f32::from_bits(a[3] as u32), f32::from_bits(a[4] as u32)];
-                crate::combat::cg_query::cgq_attack_position(a[1] != 0, unit, a[0] as u64, &mut p);
-                for (k, v) in p.iter().enumerate() {
-                    a[k] = i64::from(v.to_bits());
-                }
-                return Some(0);
+        #[cfg(not(test))]
+        if code == GoalOp::Position {
+            let mut p = [f32::from_bits(a[2] as u32), f32::from_bits(a[3] as u32), f32::from_bits(a[4] as u32)];
+            crate::combat::cg_query::cgq_attack_position(a[1] != 0, unit, a[0] as u64, &mut p);
+            for (k, v) in p.iter().enumerate() {
+                a[k] = i64::from(v.to_bits());
             }
-            // EECombatCondition(kind a[0], unit, event a[1], target a[2], goal a[3], no class)
-            #[cfg(not(test))]
-            GoalOp::Evaluate => {
-                let r = crate::combat::cg_goal::ee_units_cg_condition(
-                    a[0] as i32,
-                    unit,
-                    a[1] as u32,
-                    a[2] as u64,
-                    a[3] as u64,
-                    0,
-                );
-                return Some(i64::from(r));
-            }
-            _ => {}
+            return Some(0);
         }
         let (op, ha, hb) = match code {
             GoalOp::Reference | GoalOp::Dereference | GoalOp::StartAction | GoalOp::SetHitPoints => (code, unit, 0),

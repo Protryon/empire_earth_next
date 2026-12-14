@@ -209,11 +209,12 @@ pub fn set_offset_turn(t: &GeTransformation, immediate: bool) {
     with_camera(|c, h| camera::set_offset_turn(c, h, t, immediate));
 }
 
-/// `GetUnitTurn(unit, out)`: the offset turn that looks at the unit of handle id `id` (EE_APP_CAMERA_NO_UNIT: none).
-pub fn unit_turn(id: u32, out: *mut GeTransformation) {
-    let t = with_camera(|c, h| camera::unit_turn(c, h, id));
-    // SAFETY: caller's output transformation
-    *super::records::at_head_mut(out as P, 0) = t;
+/// The offset turn that looks at this unit, or the no-unit target.
+#[cfg(not(test))]
+pub(super) fn unit_turn(unit: usize) -> GeTransformation {
+    let id =
+        if unit == 0 { EE_APP_CAMERA_NO_UNIT } else { crate::rts::units::unit_handle_id(super::records::rts(unit)) };
+    with_camera(|c, h| camera::unit_turn(c, h, id))
 }
 
 /// `SetChanged`.
@@ -472,16 +473,12 @@ impl CameraHost for CameraIoHost {
     }
 }
 
-/// `AddKey`: a key appended to the camera's path -> 0, or 5 while a path plays (the camera locked).
-pub fn ee_gamecpp_camera_add_key(camera: *mut c_void, key: *const c_void) -> i32 {
-    let _ = camera;
-    // SAFETY: the camera's record
-    let locked = fields_mut().mLocked;
-    if locked {
-        return 5;
+/// Append to the path unless the running camera has locked it.
+#[cfg(not(test))]
+pub(super) fn add_key(key: EeAppCameraKey) {
+    if !fields_mut().mLocked {
+        keys().push(key);
     }
-    keys().push(*super::records::at_head_mut::<crate::app::camera::EeAppCameraKey>(key as P, 0));
-    0
 }
 
 /// The camera's path keys (the C++'s `EECameraControl::mKeys`, a `std::vector<EECameraKey>` at +0x04 of the

@@ -3,19 +3,17 @@
 //! follows each change: the `Renumber*` (a swap or a delete) and `Remap*` (an old-to-new map) broadcasts over every
 //! element that refers to the list, the element classes' own `Renumber*`/`Remap*` and `EERemapID` included.
 //!
-//! The lists are Rust's (manager.rs `EeScenarioLists`, behind the manager record's `mLists`; once six C++ vectors)
-//! of the C++ objects; the logic reaches them through [`Lists`], one operation each (entry.rs answers the list's own
-//! operations, the C++ the elements' typed ones), and holds no reference to an element across a call (an element
-//! is an opaque pointer, its numbers a record borrowed for one statement).
+//! List edits release their record borrows before invoking operations that can re-enter the manager.
 
-use std::ffi::{c_void, CStr};
+use crate::scenario::host::ScenarioRead;
+use std::ffi::c_void;
 
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::{
     self, EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EE_SCENARIO_RENUMBER_AREAS,
     EE_SCENARIO_RENUMBER_OBJECTS, EE_SCENARIO_RENUMBER_TRIGGERS,
 };
-use crate::scenario::host::{Host, EE_SCENARIO_READ_CLASS_EXISTS};
+use crate::scenario::host::Host;
 use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue};
 
 /// The lists, by the manager's member: `mTriggers`, `mConditions`, `mEffects`, `mObjects`, `mAreas`,
@@ -38,44 +36,6 @@ pub const EE_SCENARIO_NAMES_OBJECTS: u32 = 5;
 pub const EE_SCENARIO_NAMES_USER_OBJECTS: u32 = 6;
 pub const EE_SCENARIO_NAMES_AREAS: u32 = 7;
 pub const EE_SCENARIO_NAMES_USER_AREAS: u32 = 8;
-
-/// The C++ host's operations on the lists (`EESMListOp`, EEScenarioManager.cpp): `index` and `element` as each
-/// names them, the answer an element or an integer in the pointer.
-/// The list's size.
-pub const EE_SCENARIO_LIST_OP_COUNT: u32 = 0;
-/// Element `index` (NULL past the end).
-pub const EE_SCENARIO_LIST_OP_AT: u32 = 1;
-/// `list[index] = element`.
-pub const EE_SCENARIO_LIST_OP_SET: u32 = 2;
-/// `list.insert(begin + index, element)`.
-pub const EE_SCENARIO_LIST_OP_INSERT: u32 = 3;
-/// `list.erase(begin + index)`.
-pub const EE_SCENARIO_LIST_OP_ERASE: u32 = 4;
-/// `list.push_back(element)`.
-pub const EE_SCENARIO_LIST_OP_PUSH: u32 = 5;
-/// `new` element of the list's class (its constructor's defaults).
-pub const EE_SCENARIO_LIST_OP_CREATE: u32 = 6;
-/// `element->Copy(*list[index])`.
-pub const EE_SCENARIO_LIST_OP_COPY: u32 = 7;
-/// `delete element`.
-pub const EE_SCENARIO_LIST_OP_DESTROY: u32 = 8;
-/// The element's `mName` as a C string (valid until the next operation).
-pub const EE_SCENARIO_LIST_OP_NAME: u32 = 9;
-/// The element's name set to `text` (an object's through `EESMObject::SetName`, which renames its conditions).
-pub const EE_SCENARIO_LIST_OP_SET_NAME: u32 = 10;
-/// The element's id (`mID`, an object's `mL64`).
-pub const EE_SCENARIO_LIST_OP_ID: u32 = 11;
-/// The element's id set to `index`.
-pub const EE_SCENARIO_LIST_OP_SET_ID: u32 = 12;
-// (13, the element's fields record, went: the elements are the scenario store's, read by id)
-// (14 and 15, an effect's object count and ids, went: the effect is a Rust record, elements.rs)
-// (16 and 17, a trigger's entry count and entry, went: the trigger is a Rust record, elements.rs)
-/// `text` appended to the caller's name list.
-pub const EE_SCENARIO_LIST_OP_OUT_NAME: u32 = 19;
-/// An area's `SetAnchor(U2DPoint<long>(x, y))`: `x` in `list` (32 bits), `y` in `index`.
-pub const EE_SCENARIO_LIST_OP_ANCHOR: u32 = 20;
-/// Prepare and retain the media for player `list` and class `index`.
-pub const EE_SCENARIO_LIST_OP_MEDIA: u32 = 21;
 
 /// The localized strings for `IDS_COPY`, `IDS_EXISTS` and the built-in names
 /// (`IDS_ALWAYS_TRUE`, `IDS_DO_NOTHING`, `IDS_NONE`, `IDS_OFF_MAP`, `IDS_PREVIOUS_LOCATION`).
@@ -741,73 +701,82 @@ pub fn names<L: Lists + ?Sized>(l: &mut L, which: u32) {
     }
 }
 
-/// Optional output buffer for `EE_SCENARIO_LIST_OP_OUT_NAME`.
-pub type ListNamesOut<'a> = std::cell::RefCell<Option<&'a mut crate::scenario::entry::EeScenarioNames>>;
-
-/// Callback type for [`EeScenarioListHost`].
-pub type ListHostOp =
-    fn(crate::ids::ScenarioManagerId, &ListNamesOut<'_>, u32, u32, usize, usize, Option<&CStr>) -> *mut c_void;
-
-/// The C++ host of the lists (`EESMListOp` in EEScenarioManager.cpp): the manager's typed id, optional output
-/// names list, and one operation callback (`EE_SCENARIO_LIST_OP_*`; `text` a NUL-terminated name for `SET_NAME`
-/// and `OUT_NAME`).
-pub struct EeScenarioListHost<'a> {
-    pub manager: crate::ids::ScenarioManagerId,
-    pub names: ListNamesOut<'a>,
-    pub op: ListHostOp,
+/// A manager's editable lists. Only name enumeration needs an output buffer.
+#[cfg(not(test))]
+pub struct LiveLists<'a> {
+    manager: crate::ids::ScenarioManagerId,
+    names: Option<&'a mut super::entry::EeScenarioNames>,
 }
 
-/// [`Lists`] over the C++ host. Every borrow it hands out ends before the next operation.
-pub(crate) struct HostLists<'a, 'b>(pub(crate) &'a EeScenarioListHost<'b>);
-
-impl HostLists<'_, '_> {
-    fn call(&mut self, op: u32, list: u32, index: usize, element: Element) -> *mut c_void {
-        (self.0.op)(self.0.manager, &self.0.names, op, list, index, element as usize, None)
+#[cfg(not(test))]
+impl<'a> LiveLists<'a> {
+    pub fn new(manager: crate::ids::ScenarioManagerId) -> Self {
+        Self { manager, names: None }
     }
-    fn call_text(&mut self, op: u32, list: u32, element: Element, text: &[u8]) {
-        let mut z = text.to_vec();
-        z.push(0);
-        let cstr = CStr::from_bytes_until_nul(&z).ok();
-        (self.0.op)(self.0.manager, &self.0.names, op, list, 0, element as usize, cstr);
+    pub(crate) fn collect_names(
+        manager: crate::ids::ScenarioManagerId,
+        which: u32,
+        out: &'a mut super::entry::EeScenarioNames,
+    ) {
+        names(&mut Self { manager, names: Some(out) }, which);
     }
     fn elem_id(p: Element) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
     }
+    fn elem_ptr(id: crate::ids::ScenarioElementId) -> Element {
+        core::ptr::with_exposed_provenance_mut(id.to_raw() as usize)
+    }
+    fn edit(&mut self, list: u32, f: impl FnOnce(&mut Vec<crate::ids::ScenarioElementId>)) {
+        super::store::with_manager_mut(self.manager, |m| f(m.lists.list_mut(list)));
+    }
 }
 
-impl Lists for HostLists<'_, '_> {
+#[cfg(not(test))]
+impl Lists for LiveLists<'_> {
     fn count(&mut self, list: u32) -> usize {
-        self.call(EE_SCENARIO_LIST_OP_COUNT, list, 0, std::ptr::null_mut()) as usize
+        super::store::with_manager(self.manager, |m| m.lists.list(list).len()).unwrap_or(0)
     }
     fn at(&mut self, list: u32, index: usize) -> Element {
-        self.call(EE_SCENARIO_LIST_OP_AT, list, index, std::ptr::null_mut())
+        super::store::with_manager(self.manager, |m| m.lists.list(list).get(index).copied())
+            .flatten()
+            .map_or(std::ptr::null_mut(), Self::elem_ptr)
     }
     fn set(&mut self, list: u32, index: usize, element: Element) {
-        self.call(EE_SCENARIO_LIST_OP_SET, list, index, element);
+        self.edit(list, |v| v[index] = Self::elem_id(element));
     }
     fn insert(&mut self, list: u32, index: usize, element: Element) {
-        self.call(EE_SCENARIO_LIST_OP_INSERT, list, index, element);
+        self.edit(list, |v| v.insert(index, Self::elem_id(element)));
     }
     fn erase(&mut self, list: u32, index: usize) {
-        self.call(EE_SCENARIO_LIST_OP_ERASE, list, index, std::ptr::null_mut());
+        self.edit(list, |v| {
+            v.remove(index);
+        });
     }
     fn push(&mut self, list: u32, element: Element) {
-        self.call(EE_SCENARIO_LIST_OP_PUSH, list, 0, element);
+        self.edit(list, |v| v.push(Self::elem_id(element)));
     }
     fn create(&mut self, list: u32) -> Element {
-        self.call(EE_SCENARIO_LIST_OP_CREATE, list, 0, std::ptr::null_mut())
+        super::store::new_element(list).map_or(std::ptr::null_mut(), Self::elem_ptr)
     }
     fn copy(&mut self, list: u32, from: usize, to: Element) {
-        self.call(EE_SCENARIO_LIST_OP_COPY, list, from, to);
+        let src = super::store::with_manager(self.manager, |m| m.lists.list(list)[from]).expect("live manager");
+        super::entry::game::record_copy(list, to, Self::elem_ptr(src));
     }
-    fn destroy(&mut self, list: u32, element: Element) {
-        self.call(EE_SCENARIO_LIST_OP_DESTROY, list, 0, element);
+    fn destroy(&mut self, _list: u32, element: Element) {
+        if let Some(id) = crate::ids::ScenarioElementId::from_raw(element as usize as u64) {
+            super::store::remove_element(id);
+        }
     }
     fn name(&mut self, _list: u32, element: Element) -> Vec<u8> {
         crate::scenario::store::element_name_bytes(Self::elem_id(element))
     }
     fn set_name(&mut self, list: u32, element: Element, name: &[u8]) {
-        self.call_text(EE_SCENARIO_LIST_OP_SET_NAME, list, element, name);
+        let name = name.split(|b| *b == 0).next().unwrap_or_default();
+        if list == EE_SCENARIO_LIST_OBJECTS {
+            super::entry::ee_scenario_en_object_set_name(element, name);
+        } else {
+            super::store::set_element_name_bytes(Self::elem_id(element), name);
+        }
     }
     fn id(&mut self, _list: u32, element: Element) -> u32 {
         crate::scenario::store::element_id(Self::elem_id(element)).unwrap_or(0)
@@ -861,19 +830,30 @@ impl Lists for HostLists<'_, '_> {
         }
     }
     fn set_anchor(&mut self, area: Element, x: i32, y: i32) {
-        self.call(EE_SCENARIO_LIST_OP_ANCHOR, x as u32, y as isize as usize, area);
+        super::entry::ee_scenario_en_area_set_anchor(area, x, y);
     }
     fn load_media(&mut self, player: i32, class: u32) {
-        self.call(EE_SCENARIO_LIST_OP_MEDIA, player as u32, class as usize, std::ptr::null_mut());
+        use crate::world::unit_arrays::VecMember;
+        let handle = super::world_views::player_handle(player as u32 as i64).unwrap_or(0);
+        // Media loading can re-enter the world, so acquire the manager only after it returns.
+        crate::units::host_fwd::player_class_media(
+            handle,
+            class as i32,
+            crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+        );
+        let media = super::manager::EeScenarioUnitClassMedia { mPlayer: player, mUnitClass: class as i32 };
+        super::store::with_manager_mut(self.manager, |mgr| mgr.data.mUnitClassMedia.push(media));
     }
     fn out_name(&mut self, name: &[u8]) {
-        self.call_text(EE_SCENARIO_LIST_OP_OUT_NAME, 0, std::ptr::null_mut(), name);
+        if let Some(out) = self.names.as_deref_mut() {
+            out.push(name.split(|b| *b == 0).next().unwrap_or_default().to_vec());
+        }
     }
     fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields)) {
-        crate::scenario::store::with_manager_mut(self.0.manager, |m| f(&mut m.fields));
+        crate::scenario::store::with_manager_mut(self.manager, |m| f(&mut m.fields));
     }
     fn with_timed(&mut self, f: &mut dyn FnMut(&mut EeScenarioTimedQueue)) {
-        crate::scenario::store::with_manager_mut(self.0.manager, |m| f(&mut m.timed));
+        crate::scenario::store::with_manager_mut(self.manager, |m| f(&mut m.timed));
     }
 }
 
@@ -957,71 +937,11 @@ pub fn prepare_media<L: Lists + ?Sized, H: Host>(l: &mut L, h: &mut H) {
                 continue;
             }
             let (_, players) = choose_player_recorded(h, o.mOwner as i32, false, true);
-            if players.len() == 1 && o.mClass != 0 && h.read(EE_SCENARIO_READ_CLASS_EXISTS, o.mClass as i32, 0) != 0 {
+            if players.len() == 1 && o.mClass != 0 && h.read(ScenarioRead::ClassExists(o.mClass as i32)) != 0 {
                 l.load_media(players[0], o.mClass);
             }
         }
     }
-}
-
-/// `EEScenarioManager::Prepare`'s media ([`prepare_media`]).
-pub fn host_prepare_media(lists: &EeScenarioListHost<'_>, host: &mut impl Host) {
-    prepare_media(&mut HostLists(lists), host);
-}
-
-/// `EEScenarioManager::Reset`'s lists ([`reset`]).
-pub fn host_reset(host: &EeScenarioListHost<'_>) {
-    reset(&mut HostLists(host));
-}
-
-/// `Sort*` of `list` ([`sort`]).
-pub fn host_sort(host: &EeScenarioListHost<'_>, list: u32) {
-    sort(&mut HostLists(host), list);
-}
-
-/// `New*` of `list` ([`new`]): the new element.
-pub fn host_new(host: &EeScenarioListHost<'_>, list: u32) -> *mut c_void {
-    new(&mut HostLists(host), list)
-}
-
-/// `Move*Up` (`up`) or `Move*Down` ([`move_entry`]).
-pub fn host_move(host: &EeScenarioListHost<'_>, list: u32, index: u32, up: bool) {
-    move_entry(&mut HostLists(host), list, index, up);
-}
-
-/// `Delete*` ([`delete`]): whether it deleted.
-pub fn host_delete(host: &EeScenarioListHost<'_>, list: u32, index: u32) -> bool {
-    delete(&mut HostLists(host), list, index)
-}
-
-/// `Duplicate*` ([`duplicate`]): the copy.
-pub fn host_duplicate(host: &EeScenarioListHost<'_>, list: u32, index: u32) -> *mut c_void {
-    duplicate(&mut HostLists(host), list, index)
-}
-
-/// `Find*ByID` ([`find`]).
-pub fn host_find(host: &EeScenarioListHost<'_>, list: u32, id: i32) -> *mut c_void {
-    find(&mut HostLists(host), list, id)
-}
-
-/// `GetObjectIndex` ([`index_of`]).
-pub fn host_index_of(host: &EeScenarioListHost<'_>, list: u32, element: *mut c_void) -> i32 {
-    index_of(&mut HostLists(host), list, element)
-}
-
-/// The `Get*Names` list `which` ([`names`]), each name through `EE_SCENARIO_LIST_OP_OUT_NAME`.
-pub fn host_names(host: &EeScenarioListHost<'_>, which: u32) {
-    names(&mut HostLists(host), which);
-}
-
-/// `EESMObject::SetName`'s conditions ([`rename_object_conditions`]).
-pub fn host_rename_object_conditions(host: &EeScenarioListHost<'_>, object: *mut c_void) {
-    rename_object_conditions(&mut HostLists(host), object);
-}
-
-/// `EESMObject::SetParent` ([`set_parent`]).
-pub fn host_set_parent(host: &EeScenarioListHost<'_>, object: *mut c_void, parent: i32) {
-    set_parent(&mut HostLists(host), object, parent);
 }
 
 #[cfg(test)]
@@ -1182,12 +1102,12 @@ mod tests {
     struct Players;
 
     impl Host for Players {
-        fn read4(&mut self, op: u32, a: i32, _b: i32, _c: i32, _d: i32) -> i64 {
+        fn read(&mut self, op: ScenarioRead) -> i64 {
             match op {
-                crate::scenario::host::EE_SCENARIO_READ_CAPTURE_SEED => -1,
-                crate::scenario::host::EE_SCENARIO_READ_NUM_PLAYERS => 4,
-                crate::scenario::host::EE_SCENARIO_READ_PLAYER_EXISTS => (0..4).contains(&a) as i64,
-                EE_SCENARIO_READ_CLASS_EXISTS => (a < 50) as i64,
+                ScenarioRead::CaptureSeed => -1,
+                ScenarioRead::NumPlayers => 4,
+                ScenarioRead::PlayerExists(a) => (0..4).contains(&a) as i64,
+                ScenarioRead::ClassExists(a) => (a < 50) as i64,
                 _ => 0,
             }
         }

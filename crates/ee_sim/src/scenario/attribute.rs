@@ -2,120 +2,107 @@
 //! the current value, the bonus of its upgrade over the class, or the total, optionally as a percentage of a
 //! capacity. The 474-line switch is a table here: each attribute names the unit's value, how it is computed and
 //! which capacity its percentage takes; the unit's members come through one read
-//! (`EE_SCENARIO_READ_UNIT_FIELD`, a field number per member: `long`s and `bool`s as integers, `float`s as bits).
+//! (`ScenarioRead::UnitField`, one typed field per member: `long`s and `bool`s as integers, `float`s as bits).
 //! The arithmetic is the original's in `f32` (`theResult * 100.0f / theCapacity`, the C cast's truncation `ftol`).
 
 use crate::scenario::aivar::lrintf;
 use crate::scenario::ftol;
 use crate::scenario::host::Host;
+use crate::scenario::host::ScenarioRead;
 
-/// The context unit's member `b` (`EE_SCENARIO_UNIT_*`): an integer, or a `float`'s bits for the float fields.
-pub const EE_SCENARIO_READ_UNIT_FIELD: u32 = 69;
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub enum UnitField {
+    HasComplex,
+    HasStats,
+    HasClass,
+    HitPoints,
+    ResourceType,
+    ResourceAmount,
+    FlightTime,
+    Cargo,
+    Garrison,
+    Ammunition,
+    Paused,
+    ReloadTimer,
+    Scale,
+    Power,
+    Rotting,
+    Built,
+    Variable(u32),
+    StatsMaxHitPoints,
+    StatsCarry,
+    StatsFlightTime,
+    StatsMaxCarry,
+    StatsReload,
+    StatsScale,
+    StatsPower,
+    StatsArmor(u32),
+    StatsAttack,
+    StatsWorkRate,
+    StatsLeadership,
+    StatsRepair,
+    StatsHealing,
+    StatsRange,
+    StatsLineOfSight,
+    StatsVelocity,
+    StatsInitialized,
+    StatsCameraFocus,
 
-// the unit (`inUnit`), its complex unit (`GetComplexUnit()`), its upgrade (`GetStats()`)
-pub const EE_SCENARIO_UNIT_HAS_COMPLEX: i32 = 0;
-pub const EE_SCENARIO_UNIT_HAS_STATS: i32 = 1;
-pub const EE_SCENARIO_UNIT_HAS_CLASS: i32 = 2;
-pub const EE_SCENARIO_UNIT_HIT_POINTS: i32 = 3;
-pub const EE_SCENARIO_UNIT_RESOURCE_TYPE: i32 = 4;
-pub const EE_SCENARIO_UNIT_RESOURCE_AMOUNT: i32 = 5;
-pub const EE_SCENARIO_UNIT_FLIGHT_TIME: i32 = 6;
-pub const EE_SCENARIO_UNIT_CARGO: i32 = 7;
-pub const EE_SCENARIO_UNIT_GARRISON: i32 = 8;
-pub const EE_SCENARIO_UNIT_AMMUNITION: i32 = 9;
-pub const EE_SCENARIO_UNIT_PAUSED: i32 = 10;
-pub const EE_SCENARIO_UNIT_RELOAD_TIMER: i32 = 11;
-/// float
-pub const EE_SCENARIO_UNIT_SCALE: i32 = 12;
-pub const EE_SCENARIO_UNIT_POWER: i32 = 13;
-pub const EE_SCENARIO_UNIT_ROTTING: i32 = 14;
-pub const EE_SCENARIO_UNIT_BUILT: i32 = 15;
-/// `mUnitVariables[b - this]`, 3 of them.
-pub const EE_SCENARIO_UNIT_VARIABLE: i32 = 16;
-// the upgrade's (`EEUnitClassUpgrade`)
-pub const EE_SCENARIO_STATS_MAX_HIT_POINTS: i32 = 20;
-pub const EE_SCENARIO_STATS_CARRY: i32 = 21;
-pub const EE_SCENARIO_STATS_FLIGHT_TIME: i32 = 22;
-pub const EE_SCENARIO_STATS_MAX_CARRY: i32 = 23;
-pub const EE_SCENARIO_STATS_RELOAD: i32 = 24;
-/// float
-pub const EE_SCENARIO_STATS_SCALE: i32 = 25;
-pub const EE_SCENARIO_STATS_POWER: i32 = 26;
-/// float `mArmor[b - this]`, 6 of them.
-pub const EE_SCENARIO_STATS_ARMOR: i32 = 27;
-/// float
-pub const EE_SCENARIO_STATS_ATTACK: i32 = 33;
-pub const EE_SCENARIO_STATS_WORK_RATE: i32 = 34;
-/// float
-pub const EE_SCENARIO_STATS_LEADERSHIP: i32 = 35;
-pub const EE_SCENARIO_STATS_REPAIR: i32 = 36;
-pub const EE_SCENARIO_STATS_HEALING: i32 = 37;
-/// float
-pub const EE_SCENARIO_STATS_RANGE: i32 = 38;
-/// float
-pub const EE_SCENARIO_STATS_LINE_OF_SIGHT: i32 = 39;
-/// float
-pub const EE_SCENARIO_STATS_VELOCITY: i32 = 40;
-pub const EE_SCENARIO_STATS_INITIALIZED: i32 = 41;
-/// float
-pub const EE_SCENARIO_STATS_CAMERA_FOCUS: i32 = 42;
-// a class's (`EEUnitClass`): the unit's (`GetUnitClass()`), or the upgrade's (`mUnitClass`) at + EE_SCENARIO_OF_STATS
-pub const EE_SCENARIO_CLASS_GARRISON: i32 = 50;
-pub const EE_SCENARIO_CLASS_AMMUNITION: i32 = 51;
-pub const EE_SCENARIO_CLASS_ROTTING: i32 = 52;
-pub const EE_SCENARIO_CLASS_POWER: i32 = 53;
-/// `mArmor[b - this]` (`long`), 6 of them.
-pub const EE_SCENARIO_CLASS_ARMOR: i32 = 54;
-pub const EE_SCENARIO_CLASS_RELOAD: i32 = 60;
-pub const EE_SCENARIO_CLASS_ATTACK: i32 = 61;
-pub const EE_SCENARIO_CLASS_WORK_RATE: i32 = 62;
-pub const EE_SCENARIO_CLASS_FLIGHT_TIME: i32 = 63;
-pub const EE_SCENARIO_CLASS_LEADERSHIP: i32 = 64;
-pub const EE_SCENARIO_CLASS_MAX_CARRY: i32 = 65;
-pub const EE_SCENARIO_CLASS_REPAIR: i32 = 66;
-pub const EE_SCENARIO_CLASS_HIT_POINTS: i32 = 67;
-pub const EE_SCENARIO_CLASS_CARRY: i32 = 68;
-pub const EE_SCENARIO_CLASS_HEALING: i32 = 69;
-/// float
-pub const EE_SCENARIO_CLASS_RANGE: i32 = 70;
-/// float
-pub const EE_SCENARIO_CLASS_LINE_OF_SIGHT: i32 = 71;
-/// float
-pub const EE_SCENARIO_CLASS_VELOCITY: i32 = 72;
-pub const EE_SCENARIO_CLASS_TRANSPORT: i32 = 73;
-pub const EE_SCENARIO_CLASS_WEIGHT: i32 = 74;
-pub const EE_SCENARIO_CLASS_TILE_SIZE: i32 = 75;
-/// float (`GetCruiseAltitude()`)
-pub const EE_SCENARIO_CLASS_CRUISE: i32 = 76;
-/// float
-pub const EE_SCENARIO_CLASS_MIN_RANGE: i32 = 77;
-pub const EE_SCENARIO_CLASS_AIR: i32 = 78;
-pub const EE_SCENARIO_CLASS_LAND: i32 = 79;
-pub const EE_SCENARIO_CLASS_SEA: i32 = 80;
-pub const EE_SCENARIO_CLASS_FORTRESS: i32 = 81;
-/// Added to a class field: the upgrade's class (`GetStats()->mUnitClass`) instead of the unit's.
-pub const EE_SCENARIO_OF_STATS: i32 = 100;
+    Class(ClassField),
+    /// Base value from the upgrade's class, which can differ from the current class.
+    UpgradeClass(ClassField),
+}
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub enum ClassField {
+    Garrison,
+    Ammunition,
+    Rotting,
+    Power,
+    Armor(u32),
+    Reload,
+    Attack,
+    WorkRate,
+    FlightTime,
+    Leadership,
+    MaxCarry,
+    Repair,
+    HitPoints,
+    Carry,
+    Healing,
+    Range,
+    LineOfSight,
+    Velocity,
+    Transport,
+    Weight,
+    TileSize,
+    Cruise,
+    MinRange,
+    Air,
+    Land,
+    Sea,
+    Fortress,
+}
 
 /// `kResourceFood` .. `kResourceIron` for the attributes Stone, Gold, Wood, Food, Iron (2..6).
 const RESOURCES: [i64; 5] = [4, 5, 3, 2, 6];
 
 /// The unit's reads.
 struct UnitFields<'a> {
-    read: &'a mut dyn FnMut(i32) -> i64,
+    read: &'a mut dyn FnMut(UnitField) -> i64,
 }
 
 impl UnitFields<'_> {
-    fn int(&mut self, field: i32) -> i64 {
+    fn int(&mut self, field: UnitField) -> i64 {
         (self.read)(field)
     }
     /// A `long` (32 bits in the original).
-    fn long(&mut self, field: i32) -> i32 {
+    fn long(&mut self, field: UnitField) -> i32 {
         self.int(field) as i32
     }
-    fn float(&mut self, field: i32) -> f32 {
+    fn float(&mut self, field: UnitField) -> f32 {
         f32::from_bits(self.int(field) as u32)
     }
-    fn has(&mut self, field: i32) -> bool {
+    fn has(&mut self, field: UnitField) -> bool {
         self.int(field) != 0
     }
 }
@@ -149,17 +136,17 @@ fn total_percent(result: i32, above: bool, of: f32) -> i32 {
 
 /// `EESMObject::GetUnitAttribute(attribute, percent, the host's unit, 0, 0)` for a unit that is not NULL.
 pub fn unit_attribute(host: &mut dyn Host, attribute: u32, percent: bool) -> i32 {
-    attribute_from(&mut |field| host.read(EE_SCENARIO_READ_UNIT_FIELD, field, 0), attribute, percent)
+    attribute_from(&mut |field| host.read(ScenarioRead::UnitField(field)), attribute, percent)
 }
 
 /// The host adapter and the borrowed World reader share the same field order and arithmetic.
-pub(super) fn attribute_from(read: &mut dyn FnMut(i32) -> i64, attribute: u32, percent: bool) -> i32 {
+pub(super) fn attribute_from(read: &mut dyn FnMut(UnitField) -> i64, attribute: u32, percent: bool) -> i32 {
     let mut u = UnitFields { read };
-    let complex = u.has(EE_SCENARIO_UNIT_HAS_COMPLEX);
-    let stats = u.has(EE_SCENARIO_UNIT_HAS_STATS);
-    let class = u.has(EE_SCENARIO_UNIT_HAS_CLASS);
+    let complex = u.has(UnitField::HasComplex);
+    let stats = u.has(UnitField::HasStats);
+    let class = u.has(UnitField::HasClass);
     // a current value with its capacity's percentage (`ok`: the capacity's owner is there)
-    let current = |u: &mut UnitFields, result: i32, ok: bool, cap: i32| -> i32 {
+    let current = |u: &mut UnitFields, result: i32, ok: bool, cap: UnitField| -> i32 {
         if percent && ok {
             let value = u.long(cap);
             current_percent(result, value as f32, value)
@@ -168,7 +155,7 @@ pub(super) fn attribute_from(read: &mut dyn FnMut(i32) -> i64, attribute: u32, p
         }
     };
     // a total or bonus over an integer field of the unit's class
-    let over_int = |u: &mut UnitFields, result: i32, field: i32| -> i32 {
+    let over_int = |u: &mut UnitFields, result: i32, field: UnitField| -> i32 {
         if percent {
             let of = u.long(field);
             total_percent(result, of > 0, of as f32)
@@ -176,7 +163,7 @@ pub(super) fn attribute_from(read: &mut dyn FnMut(i32) -> i64, attribute: u32, p
             result
         }
     };
-    let over_float = |u: &mut UnitFields, result: i32, field: i32| -> i32 {
+    let over_float = |u: &mut UnitFields, result: i32, field: UnitField| -> i32 {
         if percent {
             let of = u.float(field);
             total_percent(result, of > 0.0, of)
@@ -184,39 +171,37 @@ pub(super) fn attribute_from(read: &mut dyn FnMut(i32) -> i64, attribute: u32, p
             result
         }
     };
-    const B: i32 = EE_SCENARIO_OF_STATS;
+
     match attribute {
         0 => {
-            let r = u.long(EE_SCENARIO_UNIT_HIT_POINTS);
-            current(&mut u, r, stats, EE_SCENARIO_STATS_MAX_HIT_POINTS)
+            let r = u.long(UnitField::HitPoints);
+            current(&mut u, r, stats, UnitField::StatsMaxHitPoints)
         }
         1..=6 => {
-            if attribute >= 2
-                && u.int(EE_SCENARIO_UNIT_RESOURCE_TYPE) as u32 as i64 != RESOURCES[attribute as usize - 2]
-            {
+            if attribute >= 2 && u.int(UnitField::ResourceType) as u32 as i64 != RESOURCES[attribute as usize - 2] {
                 return 0;
             }
-            let r = u.long(EE_SCENARIO_UNIT_RESOURCE_AMOUNT);
-            current(&mut u, r, stats, EE_SCENARIO_STATS_CARRY)
+            let r = u.long(UnitField::ResourceAmount);
+            current(&mut u, r, stats, UnitField::StatsCarry)
         }
         7..=10 | 12 | 14 | 15 if !complex => 0,
         7 => {
-            let r = ftol(u.long(EE_SCENARIO_UNIT_FLIGHT_TIME) as f32 / 1000.0);
-            current(&mut u, r, stats, EE_SCENARIO_STATS_FLIGHT_TIME)
+            let r = ftol(u.long(UnitField::FlightTime) as f32 / 1000.0);
+            current(&mut u, r, stats, UnitField::StatsFlightTime)
         }
         8 => {
-            let r = u.long(EE_SCENARIO_UNIT_CARGO);
-            current(&mut u, r, stats, EE_SCENARIO_STATS_MAX_CARRY)
+            let r = u.long(UnitField::Cargo);
+            current(&mut u, r, stats, UnitField::StatsMaxCarry)
         }
         9 => {
-            let r = u.long(EE_SCENARIO_UNIT_GARRISON);
-            current(&mut u, r, class, EE_SCENARIO_CLASS_GARRISON)
+            let r = u.long(UnitField::Garrison);
+            current(&mut u, r, class, UnitField::Class(ClassField::Garrison))
         }
         10 => {
-            let r = u.long(EE_SCENARIO_UNIT_AMMUNITION);
+            let r = u.long(UnitField::Ammunition);
             if percent && class {
                 // the capacity zero-extended before the conversion; the comparison as longs
-                let cap = u.long(EE_SCENARIO_CLASS_AMMUNITION);
+                let cap = u.long(UnitField::Class(ClassField::Ammunition));
                 current_percent(r, cap as u32 as f32, cap)
             } else {
                 r
@@ -224,20 +209,20 @@ pub(super) fn attribute_from(read: &mut dyn FnMut(i32) -> i64, attribute: u32, p
         }
         11 | 16 => {
             if complex {
-                u.long(if attribute == 11 { EE_SCENARIO_UNIT_PAUSED } else { EE_SCENARIO_UNIT_BUILT })
+                u.long(if attribute == 11 { UnitField::Paused } else { UnitField::Built })
             } else {
                 0
             }
         }
         12 => {
-            let r = u.long(EE_SCENARIO_UNIT_RELOAD_TIMER);
-            current(&mut u, r, stats, EE_SCENARIO_STATS_RELOAD)
+            let r = u.long(UnitField::ReloadTimer);
+            current(&mut u, r, stats, UnitField::StatsReload)
         }
         13 => {
             if complex {
-                let r = ftol(u.float(EE_SCENARIO_UNIT_SCALE));
+                let r = ftol(u.float(UnitField::Scale));
                 if percent && stats {
-                    let scale = u.float(EE_SCENARIO_STATS_SCALE);
+                    let scale = u.float(UnitField::StatsScale);
                     if scale > 0.0 {
                         if r == 0 {
                             return 0;
@@ -250,147 +235,152 @@ pub(super) fn attribute_from(read: &mut dyn FnMut(i32) -> i64, attribute: u32, p
                 }
                 r
             } else if stats {
-                lrintf(u.float(EE_SCENARIO_STATS_SCALE))
+                lrintf(u.float(UnitField::StatsScale))
             } else {
                 1
             }
         }
         14 => {
-            let r = u.long(EE_SCENARIO_UNIT_POWER);
-            current(&mut u, r, stats, EE_SCENARIO_STATS_POWER)
+            let r = u.long(UnitField::Power);
+            current(&mut u, r, stats, UnitField::StatsPower)
         }
         15 => {
-            let r = u.long(EE_SCENARIO_UNIT_ROTTING);
-            current(&mut u, r, class, EE_SCENARIO_CLASS_ROTTING)
+            let r = u.long(UnitField::Rotting);
+            current(&mut u, r, class, UnitField::Class(ClassField::Rotting))
         }
         17..=19 => {
             if complex {
-                u.long(EE_SCENARIO_UNIT_VARIABLE + attribute as i32 - 17)
+                u.long(UnitField::Variable(attribute - 17))
             } else {
                 0
             }
         }
         // the armors' bonus (a float less a long, cut) and total (the float cut)
         20..=25 | 42..=47 => {
-            let i = if attribute >= 42 { attribute - 42 } else { attribute - 20 } as i32;
-            let mut v = u.float(EE_SCENARIO_STATS_ARMOR + i);
+            let i = if attribute >= 42 { attribute - 42 } else { attribute - 20 };
+            let mut v = u.float(UnitField::StatsArmor(i));
             if attribute < 42 {
-                v -= u.long(EE_SCENARIO_CLASS_ARMOR + i + B) as f32;
+                v -= u.long(UnitField::UpgradeClass(ClassField::Armor(i))) as f32;
             }
-            over_int(&mut u, ftol(v), EE_SCENARIO_CLASS_ARMOR + i)
+            over_int(&mut u, ftol(v), UnitField::Class(ClassField::Armor(i)))
         }
         26 | 48 => {
-            let mut r = u.long(EE_SCENARIO_STATS_RELOAD);
+            let mut r = u.long(UnitField::StatsReload);
             if attribute == 26 {
-                r = r.wrapping_sub(u.long(EE_SCENARIO_CLASS_RELOAD + B));
+                r = r.wrapping_sub(u.long(UnitField::UpgradeClass(ClassField::Reload)));
             }
-            over_int(&mut u, r, EE_SCENARIO_CLASS_RELOAD)
+            over_int(&mut u, r, UnitField::Class(ClassField::Reload))
         }
         27 | 49 => {
-            let mut v = u.float(EE_SCENARIO_STATS_ATTACK);
+            let mut v = u.float(UnitField::StatsAttack);
             if attribute == 27 {
-                v -= u.long(EE_SCENARIO_CLASS_ATTACK + B) as f32;
+                v -= u.long(UnitField::UpgradeClass(ClassField::Attack)) as f32;
             }
-            over_int(&mut u, ftol(v), EE_SCENARIO_CLASS_ATTACK)
+            over_int(&mut u, ftol(v), UnitField::Class(ClassField::Attack))
         }
         28 | 50 => {
-            let mut r = u.long(EE_SCENARIO_STATS_WORK_RATE);
+            let mut r = u.long(UnitField::StatsWorkRate);
             if attribute == 28 {
-                r = r.wrapping_sub(u.long(EE_SCENARIO_CLASS_WORK_RATE + B));
+                r = r.wrapping_sub(u.long(UnitField::UpgradeClass(ClassField::WorkRate)));
             }
-            over_int(&mut u, r, EE_SCENARIO_CLASS_WORK_RATE)
+            over_int(&mut u, r, UnitField::Class(ClassField::WorkRate))
         }
         29 | 51 => {
-            let mut r = u.long(EE_SCENARIO_STATS_FLIGHT_TIME);
+            let mut r = u.long(UnitField::StatsFlightTime);
             if attribute == 29 {
-                r = r.wrapping_sub(u.long(EE_SCENARIO_CLASS_FLIGHT_TIME + B));
+                r = r.wrapping_sub(u.long(UnitField::UpgradeClass(ClassField::FlightTime)));
             }
             let r = ftol(r as f32 / 1000.0);
             if percent {
-                let of = u.long(EE_SCENARIO_CLASS_FLIGHT_TIME);
+                let of = u.long(UnitField::Class(ClassField::FlightTime));
                 total_percent(r, of > 0, of as f32 / 1000.0)
             } else {
                 r
             }
         }
         30 | 52 => {
-            let mut v = u.float(EE_SCENARIO_STATS_LEADERSHIP);
+            let mut v = u.float(UnitField::StatsLeadership);
             if attribute == 30 {
-                v -= u.long(EE_SCENARIO_CLASS_LEADERSHIP + B) as f32;
+                v -= u.long(UnitField::UpgradeClass(ClassField::Leadership)) as f32;
             }
-            over_int(&mut u, ftol(v), EE_SCENARIO_CLASS_LEADERSHIP)
+            over_int(&mut u, ftol(v), UnitField::Class(ClassField::Leadership))
         }
         31 | 53 => {
-            let mut r = u.long(EE_SCENARIO_STATS_MAX_CARRY);
+            let mut r = u.long(UnitField::StatsMaxCarry);
             if attribute == 31 {
-                r = r.wrapping_sub(u.long(EE_SCENARIO_CLASS_MAX_CARRY + B));
+                r = r.wrapping_sub(u.long(UnitField::UpgradeClass(ClassField::MaxCarry)));
             } else if r == 0 {
-                let r = u.long(EE_SCENARIO_CLASS_GARRISON);
+                let r = u.long(UnitField::Class(ClassField::Garrison));
                 return if percent { 100 } else { r };
             }
-            over_int(&mut u, r, EE_SCENARIO_CLASS_MAX_CARRY)
+            over_int(&mut u, r, UnitField::Class(ClassField::MaxCarry))
         }
         32 | 54 | 33 | 55 | 34 | 56 | 35 | 57 => {
             let (stat, of) = match attribute {
-                32 | 54 => (EE_SCENARIO_STATS_REPAIR, EE_SCENARIO_CLASS_REPAIR),
-                33 | 55 => (EE_SCENARIO_STATS_MAX_HIT_POINTS, EE_SCENARIO_CLASS_HIT_POINTS),
-                34 | 56 => (EE_SCENARIO_STATS_CARRY, EE_SCENARIO_CLASS_CARRY),
-                _ => (EE_SCENARIO_STATS_HEALING, EE_SCENARIO_CLASS_HEALING),
+                32 | 54 => (UnitField::StatsRepair, ClassField::Repair),
+                33 | 55 => (UnitField::StatsMaxHitPoints, ClassField::HitPoints),
+                34 | 56 => (UnitField::StatsCarry, ClassField::Carry),
+                _ => (UnitField::StatsHealing, ClassField::Healing),
             };
             let mut r = u.long(stat);
             if attribute < 42 {
-                r = r.wrapping_sub(u.long(of + B));
+                r = r.wrapping_sub(u.long(UnitField::UpgradeClass(of)));
             }
-            over_int(&mut u, r, of)
+            over_int(&mut u, r, UnitField::Class(of))
         }
         36 | 58 | 37 | 59 => {
             let (stat, of) = if attribute == 36 || attribute == 58 {
-                (EE_SCENARIO_STATS_RANGE, EE_SCENARIO_CLASS_RANGE)
+                (UnitField::StatsRange, ClassField::Range)
             } else {
-                (EE_SCENARIO_STATS_LINE_OF_SIGHT, EE_SCENARIO_CLASS_LINE_OF_SIGHT)
+                (UnitField::StatsLineOfSight, ClassField::LineOfSight)
             };
             let mut v = u.float(stat);
             if attribute < 42 {
-                v -= u.float(of + B);
+                v -= u.float(UnitField::UpgradeClass(of));
             }
-            over_float(&mut u, ftol(v), of)
+            over_float(&mut u, ftol(v), UnitField::Class(of))
         }
         38 | 60 => {
-            let mut v = u.float(EE_SCENARIO_STATS_VELOCITY);
+            let mut v = u.float(UnitField::StatsVelocity);
             if attribute == 38 {
-                v -= u.float(EE_SCENARIO_CLASS_VELOCITY + B);
+                v -= u.float(UnitField::UpgradeClass(ClassField::Velocity));
             }
             let r = ftol(v * 20.0);
             if percent {
-                let of = u.float(EE_SCENARIO_CLASS_VELOCITY);
+                let of = u.float(UnitField::Class(ClassField::Velocity));
                 total_percent(r, of > 0.0001, of * 20.0)
             } else {
                 r
             }
         }
         39 | 61 => {
-            let mut r = u.long(EE_SCENARIO_STATS_POWER);
+            let mut r = u.long(UnitField::StatsPower);
             if attribute == 39 {
-                r = r.wrapping_sub(u.long(EE_SCENARIO_CLASS_POWER + B));
+                r = r.wrapping_sub(u.long(UnitField::UpgradeClass(ClassField::Power)));
             }
             if percent {
-                let of = u.long(EE_SCENARIO_CLASS_POWER);
+                let of = u.long(UnitField::Class(ClassField::Power));
                 // Power+ compares the long, Total Power its float
                 total_percent(r, if attribute == 39 { of > 0 } else { of as f32 > 0.0 }, of as f32)
             } else {
                 r
             }
         }
-        40 => u.long(EE_SCENARIO_STATS_INITIALIZED),
-        41 => ftol(u.float(EE_SCENARIO_STATS_CAMERA_FOCUS) * 100.0),
+        40 => u.long(UnitField::StatsInitialized),
+        41 => ftol(u.float(UnitField::StatsCameraFocus) * 100.0),
         64..=72 => {
             let r = match attribute {
-                64 => u.long(EE_SCENARIO_CLASS_TRANSPORT),
-                65 => u.long(EE_SCENARIO_CLASS_WEIGHT),
-                66 => u.long(EE_SCENARIO_CLASS_TILE_SIZE),
-                67 => ftol(u.float(EE_SCENARIO_CLASS_CRUISE)),
-                68 => ftol(u.float(EE_SCENARIO_CLASS_MIN_RANGE)),
-                _ => u.has(EE_SCENARIO_CLASS_AIR + attribute as i32 - 69) as i32,
+                64 => u.long(UnitField::Class(ClassField::Transport)),
+                65 => u.long(UnitField::Class(ClassField::Weight)),
+                66 => u.long(UnitField::Class(ClassField::TileSize)),
+                67 => ftol(u.float(UnitField::Class(ClassField::Cruise))),
+                68 => ftol(u.float(UnitField::Class(ClassField::MinRange))),
+                _ => u.has(UnitField::Class(match attribute {
+                    69 => ClassField::Air,
+                    70 => ClassField::Land,
+                    71 => ClassField::Sea,
+                    _ => ClassField::Fortress,
+                })) as i32,
             };
             if percent {
                 100
@@ -409,11 +399,11 @@ mod tests {
     use std::collections::BTreeMap;
 
     /// A unit as its fields (missing ones read 0).
-    struct Mock(BTreeMap<i32, i64>);
+    struct Mock(BTreeMap<UnitField, i64>);
 
     impl Host for Mock {
-        fn read4(&mut self, op: u32, a: i32, _b: i32, _c: i32, _d: i32) -> i64 {
-            assert_eq!(op, EE_SCENARIO_READ_UNIT_FIELD);
+        fn read(&mut self, op: ScenarioRead) -> i64 {
+            let ScenarioRead::UnitField(a) = op else { panic!("unexpected query {op:?}") };
             *self.0.get(&a).unwrap_or(&0)
         }
     }
@@ -422,12 +412,10 @@ mod tests {
         v.to_bits() as i64
     }
 
-    fn unit(extra: &[(i32, i64)]) -> Mock {
+    fn unit(extra: &[(UnitField, i64)]) -> Mock {
         let mut m = BTreeMap::new();
         for &(k, v) in
-            [(EE_SCENARIO_UNIT_HAS_COMPLEX, 1), (EE_SCENARIO_UNIT_HAS_STATS, 1), (EE_SCENARIO_UNIT_HAS_CLASS, 1)]
-                .iter()
-                .chain(extra)
+            [(UnitField::HasComplex, 1), (UnitField::HasStats, 1), (UnitField::HasClass, 1)].iter().chain(extra)
         {
             m.insert(k, v);
         }
@@ -436,21 +424,21 @@ mod tests {
 
     #[test]
     fn hit_points_and_their_percentage() {
-        let mut m = unit(&[(EE_SCENARIO_UNIT_HIT_POINTS, 30), (EE_SCENARIO_STATS_MAX_HIT_POINTS, 90)]);
+        let mut m = unit(&[(UnitField::HitPoints, 30), (UnitField::StatsMaxHitPoints, 90)]);
         assert_eq!(unit_attribute(&mut m, 0, false), 30);
         assert_eq!(unit_attribute(&mut m, 0, true), 33);
-        m.0.insert(EE_SCENARIO_UNIT_HIT_POINTS, 90);
+        m.0.insert(UnitField::HitPoints, 90);
         assert_eq!(unit_attribute(&mut m, 0, true), 100);
-        m.0.insert(EE_SCENARIO_UNIT_HIT_POINTS, 0);
+        m.0.insert(UnitField::HitPoints, 0);
         assert_eq!(unit_attribute(&mut m, 0, true), 0);
         // no capacity: 100 even at 0
-        m.0.insert(EE_SCENARIO_STATS_MAX_HIT_POINTS, 0);
+        m.0.insert(UnitField::StatsMaxHitPoints, 0);
         assert_eq!(unit_attribute(&mut m, 0, true), 100);
     }
 
     #[test]
     fn resources_by_type() {
-        let mut m = unit(&[(EE_SCENARIO_UNIT_RESOURCE_TYPE, 5), (EE_SCENARIO_UNIT_RESOURCE_AMOUNT, 40)]);
+        let mut m = unit(&[(UnitField::ResourceType, 5), (UnitField::ResourceAmount, 40)]);
         assert_eq!(unit_attribute(&mut m, 1, false), 40);
         assert_eq!(unit_attribute(&mut m, 3, false), 40); // gold
         assert_eq!(unit_attribute(&mut m, 2, false), 0); // stone
@@ -458,41 +446,41 @@ mod tests {
 
     #[test]
     fn complex_values_need_a_complex_unit() {
-        let mut m = unit(&[(EE_SCENARIO_UNIT_FLIGHT_TIME, 2500), (EE_SCENARIO_UNIT_BUILT, 1)]);
+        let mut m = unit(&[(UnitField::FlightTime, 2500), (UnitField::Built, 1)]);
         assert_eq!(unit_attribute(&mut m, 7, false), 2);
         assert_eq!(unit_attribute(&mut m, 16, false), 1);
-        m.0.insert(EE_SCENARIO_UNIT_HAS_COMPLEX, 0);
+        m.0.insert(UnitField::HasComplex, 0);
         assert_eq!(unit_attribute(&mut m, 7, false), 0);
         assert_eq!(unit_attribute(&mut m, 16, false), 0);
         // the scale without a complex unit: the upgrade's, rounded; 1 without an upgrade
-        m.0.insert(EE_SCENARIO_STATS_SCALE, f(2.5));
+        m.0.insert(UnitField::StatsScale, f(2.5));
         assert_eq!(unit_attribute(&mut m, 13, false), 2);
-        m.0.insert(EE_SCENARIO_UNIT_HAS_STATS, 0);
+        m.0.insert(UnitField::HasStats, 0);
         assert_eq!(unit_attribute(&mut m, 13, false), 1);
     }
 
     #[test]
     fn armor_bonus_and_total() {
         let mut m = unit(&[
-            (EE_SCENARIO_STATS_ARMOR + 1, f(7.9)),
-            (EE_SCENARIO_CLASS_ARMOR + 1 + EE_SCENARIO_OF_STATS, 3),
-            (EE_SCENARIO_CLASS_ARMOR + 1, 4),
+            (UnitField::StatsArmor(1), f(7.9)),
+            (UnitField::UpgradeClass(ClassField::Armor(1)), 3),
+            (UnitField::Class(ClassField::Armor(1)), 4),
         ]);
         assert_eq!(unit_attribute(&mut m, 21, false), 4); // 7.9 - 3 cut
         assert_eq!(unit_attribute(&mut m, 43, false), 7);
         assert_eq!(unit_attribute(&mut m, 43, true), 175); // 7 * 100 / 4
-        m.0.insert(EE_SCENARIO_CLASS_ARMOR + 1, 0);
+        m.0.insert(UnitField::Class(ClassField::Armor(1)), 0);
         assert_eq!(unit_attribute(&mut m, 43, true), 100);
     }
 
     #[test]
     fn velocity_flight_and_carry() {
         let mut m = unit(&[
-            (EE_SCENARIO_STATS_VELOCITY, f(1.5)),
-            (EE_SCENARIO_CLASS_VELOCITY, f(1.0)),
-            (EE_SCENARIO_STATS_FLIGHT_TIME, 30000),
-            (EE_SCENARIO_CLASS_FLIGHT_TIME, 20000),
-            (EE_SCENARIO_CLASS_GARRISON, 12),
+            (UnitField::StatsVelocity, f(1.5)),
+            (UnitField::Class(ClassField::Velocity), f(1.0)),
+            (UnitField::StatsFlightTime, 30000),
+            (UnitField::Class(ClassField::FlightTime), 20000),
+            (UnitField::Class(ClassField::Garrison), 12),
         ]);
         assert_eq!(unit_attribute(&mut m, 60, false), 30);
         assert_eq!(unit_attribute(&mut m, 60, true), 150);
@@ -505,9 +493,9 @@ mod tests {
     #[test]
     fn class_values_and_placeholders() {
         let mut m = unit(&[
-            (EE_SCENARIO_CLASS_TILE_SIZE, 3),
-            (EE_SCENARIO_CLASS_SEA, 1),
-            (EE_SCENARIO_CLASS_MIN_RANGE, f(2.75)),
+            (UnitField::Class(ClassField::TileSize), 3),
+            (UnitField::Class(ClassField::Sea), 1),
+            (UnitField::Class(ClassField::MinRange), f(2.75)),
         ]);
         assert_eq!(unit_attribute(&mut m, 66, false), 3);
         assert_eq!(unit_attribute(&mut m, 66, true), 100);

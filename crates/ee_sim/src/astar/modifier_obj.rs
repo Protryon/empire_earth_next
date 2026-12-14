@@ -247,7 +247,7 @@ pub(crate) fn graph_planner(handle: u64) -> Option<Kind> {
 
 // ---- the tile modifiers (the path searches: path_search.rs)
 
-/// `EE_PATH_TILE_MODIFIER_NEW` before: the machine type's modifier over `goal`, none for a type without one.
+/// The machine type's modifier over `goal`, none for a type without one.
 pub(crate) fn new_for_machine(machine_type: i64, bounded: bool, goal: &GoalRef) -> Option<Modifier> {
     let kind = match (machine_type, bounded) {
         (MACHINE_WATER, false) => Kind::PlainSea,

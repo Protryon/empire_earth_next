@@ -9,7 +9,7 @@
 use std::ffi::c_void;
 
 use crate::scenario::sm_capture::{
-    self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapTriggerBefore, EeScenarioCapVersion,
+    self, CaptureList, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapTriggerBefore, EeScenarioCapVersion,
 };
 
 use crate::scenario::entry::ScenarioGame;
@@ -59,12 +59,23 @@ impl<T: CaptureRead> CaptureWorld for Game<T> {
         let e = core::ptr::with_exposed_provenance_mut(object as usize);
         let file = core::ptr::from_mut(file).cast();
         let (major, minor) = ((version >> 32) as u32, version as u32);
+        use super::stream::{record_io, ScenarioElementKind};
+        let save = |kind| {
+            record_io(
+                kind,
+                crate::ids::ScenarioElementId::from_raw(object).expect("live captured element"),
+                ee_base::fs::CppFile(file),
+                major,
+                minor,
+                true,
+            )
+        };
         i64::from(match kind {
-            CaptureSave::Trigger => ee_scenario_en_trigger_io(e, file, true),
-            CaptureSave::Condition => ee_scenario_en_condition_io(e, file, true),
-            CaptureSave::Effect => ee_scenario_en_effect_io(e, file, major, minor, true),
-            CaptureSave::Object => ee_scenario_en_object_io(e, file, major, minor, true),
-            CaptureSave::Area => ee_scenario_en_area_io(e, file, true),
+            CaptureSave::Trigger => save(ScenarioElementKind::Triggers),
+            CaptureSave::Condition => save(ScenarioElementKind::Conditions),
+            CaptureSave::Effect => save(ScenarioElementKind::Effects),
+            CaptureSave::Object => save(ScenarioElementKind::Objects),
+            CaptureSave::Area => save(ScenarioElementKind::Areas),
             CaptureSave::Manager => ee_scenario_en_manager_save(e, file, major, minor),
             CaptureSave::Groups => crate::scenario::world_views::write_world(|w| {
                 w.player_by_handle_mut(object).map_or(0, |pl| {
@@ -79,49 +90,77 @@ impl<T: CaptureRead> CaptureWorld for Game<T> {
         })
     }
 
-    fn read(&mut self, op: u32, p: u64, a: i64, b: i64) -> i64 {
-        use crate::scenario::{entry, world_views};
-        use sm_capture::*;
-        match op {
-            EE_SCENARIO_CAP_SEED => return T::physics(Physics::Seed),
-            EE_SCENARIO_CAP_LAST_SUM => return T::physics(Physics::LastChecksum),
-            EE_SCENARIO_CAP_SET_LAST_SUM => return T::physics(Physics::RestoreChecksum(a as u32)),
-            EE_SCENARIO_CAP_SUM => return T::physics(Physics::Checksum(a as u32)),
-            EE_SCENARIO_CAP_UNIT => return entry::unit_by_id(a) as i64,
-            EE_SCENARIO_CAP_FIRST_UNIT => return crate::world::game_hooks::world_units_first() as i64,
-            EE_SCENARIO_CAP_BEHAVIORS => {
-                return ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::UnitBehaviors) as i64
-            }
-            EE_SCENARIO_CAP_BEHAVIOR_AT => {
-                return ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a as usize)
-                    as usize as i64
-            }
-            _ => {}
-        }
-        // the manager's lists (Rust's): EE_SCENARIO_CAP_TRIGGERS .. _PENDING_AT, a count and an element a list
-        if (EE_SCENARIO_CAP_TRIGGERS..=EE_SCENARIO_CAP_PENDING_AT).contains(&op) {
-            let Some(mid) = crate::ids::ScenarioManagerId::from_raw(p) else { return 0 };
-            let list_kind = (op - EE_SCENARIO_CAP_TRIGGERS) / 2;
-            return crate::scenario::store::with_manager(mid, |mgr| {
-                let list = mgr.lists.list(list_kind);
-                if (op - EE_SCENARIO_CAP_TRIGGERS).is_multiple_of(2) {
-                    list.len() as i64
-                } else {
-                    list.get(a as usize).map_or(0, |e| e.to_raw() as i64)
-                }
-            })
-            .unwrap_or(0);
-        }
-        if let Some(v) = entry::record_capture(op, p, a) {
-            return v;
-        }
-        if let Some(v) = crate::scenario::host_native::capture(op, p) {
-            return v;
-        }
-        world_views::capture(op, p, [a, b]).unwrap_or_default()
+    fn seed(&mut self) -> u32 {
+        T::physics(Physics::Seed) as u32
     }
-    fn readf(&mut self, op: u32, p: u64) -> f32 {
-        crate::scenario::world_views::capture_f(op, p).unwrap_or_default()
+    fn manager(&mut self) -> u64 {
+        super::world_views::capture_context().manager
+    }
+    fn cinematic(&mut self) -> bool {
+        super::world_views::capture_context().cinematic
+    }
+    fn player_count(&mut self) -> usize {
+        super::world_views::capture_context().players
+    }
+    fn player(&mut self, index: usize) -> u64 {
+        super::world_views::player_handle(index as i64).unwrap_or(0)
+    }
+    fn group_counts(&mut self, player: u64) -> [u32; 2] {
+        crate::units::group_host::with_lists(player, |gl| [gl.pending.len() as u32, gl.running.len() as u32])
+    }
+    fn list_len(&mut self, m: u64, list: CaptureList) -> usize {
+        crate::ids::ScenarioManagerId::from_raw(m)
+            .and_then(|id| super::store::with_manager(id, |mgr| mgr.lists.list(list as u32).len()))
+            .unwrap_or_default()
+    }
+    fn element(&mut self, m: u64, list: CaptureList, index: usize) -> u64 {
+        crate::ids::ScenarioManagerId::from_raw(m)
+            .and_then(|id| {
+                super::store::with_manager(id, |mgr| mgr.lists.list(list as u32).get(index).map_or(0, |e| e.to_raw()))
+            })
+            .unwrap_or_default()
+    }
+    fn object_units(&mut self, object: u64) -> Vec<u32> {
+        crate::ids::ScenarioElementId::from_raw(object)
+            .and_then(|id| super::store::with_object(id, |o| o.mUnits.items.clone()))
+            .unwrap_or_default()
+    }
+    fn last_checksum(&mut self) -> u32 {
+        T::physics(Physics::LastChecksum) as u32
+    }
+    fn checksum(&mut self, flags: u32) -> u32 {
+        T::physics(Physics::Checksum(flags)) as u32
+    }
+    fn restore_checksum(&mut self, sum: u32) {
+        T::physics(Physics::RestoreChecksum(sum));
+    }
+    fn cp_checksum(&mut self) -> u32 {
+        crate::ai::next_game::trace::ee_ai_out_of_synch_checksum()
+    }
+    fn first_unit(&mut self) -> u64 {
+        crate::world::game_hooks::world_units_first() as u64
+    }
+    fn next_unit(&mut self, unit: u64) -> u64 {
+        super::world_views::capture_next_unit(unit)
+    }
+    fn unit_checksum(&mut self, unit: u64) -> u32 {
+        crate::units::unit_calls::game::checksum(unit, 3) as u32
+    }
+    fn find_unit(&mut self, id: u32) -> u64 {
+        super::entry::unit_by_id(i64::from(id)) as u64
+    }
+    fn behavior_index(&mut self, behavior: u64) -> i32 {
+        use ee_data::tables::{ee_data_list_count, ee_data_list_get, EeDataList::UnitBehaviors};
+        let mut index = -1;
+        for i in 0..ee_data_list_count(UnitBehaviors) {
+            if ee_data_list_get(UnitBehaviors, i as usize) as usize as u64 == behavior {
+                index = i as i32;
+            }
+        }
+        index
+    }
+    fn clock(&mut self) -> sm_capture::CaptureClock {
+        super::world_views::capture_clock()
     }
     fn text_bytes(&mut self, query: sm_capture::CaptureText) -> Option<Vec<u8>> {
         use crate::ids::{ScenarioElementId, ScenarioManagerId};

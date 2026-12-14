@@ -6,6 +6,7 @@ use super::group_obj::*;
 use crate::formations::units::FormationSource;
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::save_prim::{Primitive, SaveIo};
+use crate::world::group::GroupKind;
 use std::collections::{BTreeMap, VecDeque};
 
 const PLAYER: u64 = 0x5000;

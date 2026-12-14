@@ -169,7 +169,7 @@ fn region_candidates_require_a_live_enemy_that_is_not_disabled() {
         [(true, 10, true, false), (false, 10, false, false), (true, 0, false, false), (true, 10, false, true)]
     {
         let mut m = Mock { candidate: Candidate { enemy, hp, disabled }, ..Default::default() };
-        assert_eq!(search(&mut m, Kind::Regions, UNIT).test(EE_COMBAT_SEARCH_TEST_CANDIDATE, 5), expected);
+        assert_eq!(search(&mut m, Kind::Regions, UNIT).candidate(5), expected);
     }
 }
 
@@ -193,11 +193,11 @@ fn protected_disabled_units_and_sight_without_stats() {
 fn region_and_list_priests_read_different_classes() {
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::Regions, UNIT);
-    s.test(EE_COMBAT_SEARCH_TEST_PRIEST, 5);
+    s.priest(5);
     assert_eq!(m.log[0], Event::Class(5));
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::AlongList, UNIT);
-    s.test(EE_COMBAT_SEARCH_TEST_PRIEST, 5);
+    s.priest(5);
     assert_eq!(m.log[0], Event::Class(UNIT));
 }
 
@@ -205,14 +205,14 @@ fn region_and_list_priests_read_different_classes() {
 fn list_tests_guard_a_missing_complex_unit() {
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::AlongList, UNIT);
-    assert!(!s.test(EE_COMBAT_SEARCH_TEST_FOUNDATION, 5));
-    assert!(!s.test(EE_COMBAT_SEARCH_TEST_ATTACKS_UNIT, 5));
-    assert!(!s.test(EE_COMBAT_SEARCH_TEST_PURSUES, 5));
+    assert!(!s.foundation(5));
+    assert!(!s.attacks_unit(5));
+    assert!(!s.pursues(5));
     assert!(m.log.iter().all(|c| *c == Event::Complex(5)));
     // the ignored list's size first
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::AlongList, UNIT);
-    assert!(!s.test(EE_COMBAT_SEARCH_TEST_IGNORED, 5));
+    assert!(!s.ignored(5));
     assert_eq!(m.log, [Event::CheckIgnored]);
 }
 
@@ -221,13 +221,13 @@ fn list_tech_kind_and_pursues() {
     let mut m = Mock { kind_six: Some((5, 5)), gather: Some((55, UNIT)), ..Default::default() };
     m.complex.insert(5, 55);
     let mut s = search(&mut m, Kind::AlongList, UNIT);
-    assert!(s.test(EE_COMBAT_SEARCH_TEST_TECH_KIND_6, 5));
-    assert!(!s.test(EE_COMBAT_SEARCH_TEST_TECH_KIND_6, 6));
+    assert!(s.tech_kind_6(5));
+    assert!(!s.tech_kind_6(6));
     let mut s = search(&mut m, Kind::Pursuer, UNIT);
-    assert!(!s.test(EE_COMBAT_SEARCH_TEST_ATTACKS_UNIT, 5));
-    assert!(s.test(EE_COMBAT_SEARCH_TEST_PURSUES, 5));
+    assert!(!s.attacks_unit(5));
+    assert!(s.pursues(5));
     let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 0 };
-    assert!(!t.test(TARGET_TEST_TECH_KIND_6, 5));
+    assert!(!t.tech_kind_6(5));
 }
 
 #[test]
@@ -315,7 +315,7 @@ fn find_new_target_retargets_the_choice() {
     m.candidate.disabled = true;
     let found = find_new_target(&mut m, 40, 41, UNIT, (10, 20), 3, false, 1, &mut |i, _r, calls| {
         assert_eq!((i.left, i.top, i.right, i.bottom), (7, 17, 13, 23));
-        assert!(calls.test(TARGET_TEST_DISABLED, 2));
+        assert!(calls.disabled(2));
         assert!(!calls.screen(5));
         (vec![1, 2], Some(1))
     });
@@ -333,6 +333,6 @@ fn find_new_target_retargets_the_choice() {
 fn new_target_ignored_passes_the_argument() {
     let mut m = Mock { has_ignored: true, ..Default::default() };
     let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 5 };
-    t.test(TARGET_TEST_IGNORED, 9);
+    t.ignored(9);
     assert_eq!(m.log[1], Event::Ignored(UNIT, 9, true));
 }

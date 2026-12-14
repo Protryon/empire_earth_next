@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::units::host::tests::{Call, MockHost};
-use crate::units::host::{ConstructionHost, EE_GOAL_CTOR_EXPLORE, EE_GOAL_CTOR_HEAL_UNIT};
+use crate::units::host::ConstructionHost;
 
 fn dry(units: &[u32]) -> DryHost<MockHost> {
     DryHost::new(MockHost::default(), units)
@@ -69,21 +69,20 @@ fn groups_get_tags_and_their_calls_log_them() {
 #[test]
 fn goals_are_records_of_their_arguments() {
     let mut h = dry(&[]);
-    let mut spec = EeGoalSpec::new(EE_GOAL_CTOR_EXPLORE);
-    spec.flag_a = 1;
+    let spec = EeGoalSpec::Explore { b1c: true };
     let goal = h.goal_new(&spec).expect("an explore goal is made");
     assert_eq!(h.goal_kind(&goal), 10);
     let clone = h.goal_clone(&goal).unwrap();
     assert_ne!(clone, goal);
     h.goal_release(clone);
     // a heal goal of a unit no id resolves is not made
-    let heal = EeGoalSpec::new(EE_GOAL_CTOR_HEAL_UNIT);
+    let heal = EeGoalSpec::Heal { target: EE_UNIT_ID_NONE, b1c: false };
     assert!(h.goal_new(&heal).is_none());
     let (log, _) = h.finish();
     let none = EE_UNIT_ID_NONE;
-    let mut expected = vec![LOG_GOAL_NEW, EE_GOAL_CTOR_EXPLORE, none, none, 0, 0, 0, 1, 0, 0, none, 1];
-    expected.extend([CLONE, EE_GOAL_CTOR_EXPLORE, LOG_GOAL_RELEASE, EE_GOAL_CTOR_EXPLORE]);
-    expected.extend([LOG_GOAL_NEW, EE_GOAL_CTOR_HEAL_UNIT, none, none, 0, 0, 0, 0, 0, 0, none, 0]);
+    let mut expected = vec![LOG_GOAL_NEW, 1, none, none, 0, 0, 0, 1, 0, 0, none, 1];
+    expected.extend([CLONE, 1, LOG_GOAL_RELEASE, 1]);
+    expected.extend([LOG_GOAL_NEW, 5, none, none, 0, 0, 0, 0, 0, 0, none, 0]);
     assert_eq!(log, expected);
 }
 

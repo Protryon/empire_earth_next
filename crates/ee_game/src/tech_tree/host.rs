@@ -9,16 +9,10 @@
 use std::ffi::c_void;
 
 use ee_sim::ids::TechNodeId;
+use ee_sim::ids::TechTreeId;
 use ee_sim::tech::ffi::ee_tech_sum_costs;
-use ee_sim::tech::node_media::{EE_TECH_HOST_MEDIA, EE_TECH_HOST_MEDIA_EFFECT};
-use ee_sim::tech::nodes::{
-    EeTechHostIo, EeTechNodeDataFields, EE_TECH_HOST_ASSERT, EE_TECH_HOST_CLASS_TYPE, EE_TECH_HOST_EFFECT,
-    EE_TECH_HOST_EFFECT_COUNT, EE_TECH_HOST_EPOCH, EE_TECH_HOST_EPOCHS, EE_TECH_HOST_EVENTS_ENABLED,
-    EE_TECH_HOST_IS_LOCAL, EE_TECH_HOST_NEEDS_UNIT_MEDIA, EE_TECH_HOST_NODE, EE_TECH_HOST_ON_RESEARCHED,
-    EE_TECH_HOST_SHOW_EPOCH_NAME, EE_TECH_HOST_STATISTIC, EE_TECH_HOST_TRIGGER, EE_TECH_HOST_UNLOAD_UNIT_MEDIA,
-    EE_TECH_HOST_UPDATE_INTERFACE,
-};
-use ee_sim::tech::nodes_capture::{EE_TECH_HOST_PLAYER_INDEX, EE_TECH_HOST_UNIT_ID};
+use ee_sim::tech::node_media::Media;
+use ee_sim::tech::nodes::{EeTechNodeDataFields, TechGame};
 use ee_sim::tech::pricing::PreparedCost;
 use ee_sim::tech::tech_ids::{ee_tech_clear_node_epochs, ee_tech_set_epoch_count};
 use ee_sim::tech::tree::{SumCostsNode, SumCostsView};
@@ -41,59 +35,53 @@ fn node_data(node: TechNodeId) -> EeTechNodeDataFields {
     ob::nd(node)
 }
 
-/// The media mask's media kinds (ee_sim tech node_media.rs EE_TECH_MEDIA_*): one media call on the player's behalf.
-fn media(player: P, what: i32, id: i32, load: bool) {
-    use ee_sim::tech::node_media::{
-        EE_TECH_MEDIA_AREA_EFFECT, EE_TECH_MEDIA_BUTTON, EE_TECH_MEDIA_CLASS, EE_TECH_MEDIA_CLASS_BUTTONS,
-        EE_TECH_MEDIA_EPOCH, EE_TECH_MEDIA_ITEM, EE_TECH_MEDIA_SLEEP, EE_TECH_MEDIA_SOUND,
-    };
+fn media(player: P, what: Media, id: i32, load: bool) {
     let id = id as i64;
     let op = match what {
-        EE_TECH_MEDIA_BUTTON => {
+        Media::Button => {
             ee_sim::world::unit_class_fields::ButtonHandle::from_index(id as i32).load_media(load);
             return;
         }
-        EE_TECH_MEDIA_AREA_EFFECT => {
+        Media::AreaEffect => {
             // gAEManager's template media (the original's unload called LoadTemplateMedia again)
             #[cfg(not(test))]
             ee_sim::world::game_hooks::area_records().template_media(id as u32, load);
             return;
         }
-        EE_TECH_MEDIA_ITEM => {
+        Media::Item => {
             // EEMedia::Get(id)->LoadMedia() / UnloadMedia()
             let item = crate::preload_media::media_get(id as u32 as u64);
             crate::preload_media::media_load(item, load);
             return;
         }
-        EE_TECH_MEDIA_SOUND => {
+        Media::Sound => {
             crate::gamecpp::sound_object_load(id as i32, load);
             return;
         }
-        EE_TECH_MEDIA_CLASS => {
+        Media::Class => {
             if load {
                 crate::preload::set_unit_class_media(player, id);
                 return;
             }
             O::PlUnloadClassMedia
         }
-        EE_TECH_MEDIA_CLASS_BUTTONS => {
+        Media::ClassButtons => {
             if load {
                 O::PlLoadButtons
             } else {
                 O::PlUnloadClassButtons
             }
         }
-        EE_TECH_MEDIA_EPOCH => {
+        Media::Epoch => {
             // the player's EpochMediaLoaded / EpochMediaUnloaded (a computer player's only)
             // SAFETY: a live player
             ee_sim::units::player_kind::ee_units_player_epoch_media(player as *mut c_void, id as i32, load);
             return;
         }
-        EE_TECH_MEDIA_SLEEP => {
+        Media::Sleep => {
             ee_base::plat_core::time::PlatSleep(1);
             return;
         }
-        _ => return,
     };
     h(op, player, &[id]);
 }
@@ -142,117 +130,71 @@ pub(crate) fn world_variant() -> EeDataGameVariantFields {
         .expect("active world game variant")
 }
 
-/// The walks' host (ee_sim tech nodes.rs EE_TECH_HOST_*; was EETechTree.cpp's EETechHost): the tree's containers, the
-/// entry points the simulation capture wraps, the world, the events, the interface and the media.
-pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mut EeTechHostIo) -> i32 {
-    let tree = tree.0;
-    // the call's node (the ops that read it are passed one)
-    let node = io.node;
-    let node = || node.expect("the call's tech node");
-    let unit = io.unit as P;
-    let v = &mut io.v;
-    match op {
-        EE_TECH_HOST_EPOCHS => v[0] = ob::epoch_count(tree) as i32,
-        EE_TECH_HOST_EPOCH => io.node = Some(ob::epoch_at(tree, v[0] as i64)),
-        EE_TECH_HOST_PLAYER_INDEX => v[0] = load::player_index(tree) as i64 as i32,
-        EE_TECH_HOST_UNIT_ID => {
-            // the complex unit's mUnitID
-            let id = ee_sim::units::unit_geom::with_unit(unit as u64, |u| u.id());
-            v[0] = if unit != 0 { id.unwrap_or(0) as i32 } else { -1 };
-        }
-        EE_TECH_HOST_NODE => {
-            let Some(found) = ob::get(tree, v[0] as i32) else {
-                return 0;
-            };
-            io.node = Some(found);
-            return 1;
-        }
-        EE_TECH_HOST_NEEDS_UNIT_MEDIA => return load::ee_gamecpp_tech_needs_unit_media(node(), true) as i32,
-        EE_TECH_HOST_TRIGGER => {
-            let (index, player) = (load::player_index(tree), load::player_pointer(tree));
-            ee_sim::scenario::event::ee_scenario_ev_trigger(
-                v[0] as i32,
-                index,
-                v[1] as i32,
-                player as *mut c_void,
-                unit as *mut c_void,
-                crate::gamecpp::unit_ai_host::apply_unit_action,
-            );
-        }
-        EE_TECH_HOST_UPDATE_INTERFACE => ee_gamecpp_tech_update_interface(tree as *mut c_void, v[0] != 0),
-        EE_TECH_HOST_ON_RESEARCHED => {
-            // OnResearched 0x1ccdac: the player's epoch hook and statistics series 0x13 (its unit: always NULL)
-            let player = tree_player(tree);
-            if player != 0 {
-                // SAFETY: a live player
-                ee_sim::units::player_kind::ee_units_player_epoch_reached(player as *mut c_void, v[0] as i32);
-                // SAFETY: as above (`mSavedGroups.Reset(0x13, 1)`)
-                ee_sim::units::player_stats::series(player as u64, TK_STAT_EPOCHS).raise(1);
-            }
-        }
-        EE_TECH_HOST_STATISTIC => {
-            // `mSavedGroups.Set(series, value)` (v[0] 2) or `Reset(series, 1)` of the tree's player
-            let player = if v[0] == 1 { tree_player(tree) } else { load::player_pointer(tree) };
-            let statistic = ee_sim::units::player_stats::series(player as u64, v[1]);
-            if v[0] == 2 {
-                statistic.set(v[2]);
-            } else {
-                statistic.raise(1);
-            }
-        }
-        EE_TECH_HOST_UNLOAD_UNIT_MEDIA => {
-            let player = tree_player(tree);
-            h(O::PlUnloadClassMedia, player, &[v[0] as i64]);
-        }
-        EE_TECH_HOST_EVENTS_ENABLED => {
-            ee_sim::scenario::event_native::set_events_enabled(v[0] != 0);
-        }
-        EE_TECH_HOST_IS_LOCAL => {
-            let roster = crate::gamecpp::records::PlayerRoster::capture();
-            return (roster.at(load::player_index(tree) as i64) == roster.current()) as i32;
-        }
-        EE_TECH_HOST_SHOW_EPOCH_NAME => show_epoch_name(tree, Some(v[0] as i64)),
-        EE_TECH_HOST_ASSERT => {
-            verify_failed(v[0] as i64);
-        }
-        EE_TECH_HOST_EFFECT_COUNT => {
-            return ee_sim::scenario::event::event_effect_count(node_data(node()).mResearchedEvent)
-                .map_or(0, |n| n as i32);
-        }
-        EE_TECH_HOST_EFFECT => {
-            let e = effect(node(), v[0]);
-            (v[0], v[1], v[2]) = (e.mKind, e.mUnitClass, e.mTechnology);
-        }
-        EE_TECH_HOST_MEDIA_EFFECT => {
-            let e = effect(node(), v[0]);
-            v[0] = e.mKind;
-            v[1] = match e.mKind {
-                1 => e.mButton,
-                2 => e.mAreaEffect,
-                6 => e.mMediaIndex,
-                0x13 => e.mNewUnitClass,
-                _ => e.mSoundID,
-            };
-            v[2] = (e.mAttribute == 0x28) as i32;
-        }
-        EE_TECH_HOST_MEDIA => media(unit, v[0], v[1], v[2] != 0),
-        EE_TECH_HOST_CLASS_TYPE => {
-            let Some(kind) = crate::gamecpp::records::with_class_at(v[0] as usize, |class| class.unit_type()) else {
-                return 0;
-            };
-            v[0] = kind as i32;
-            return 1;
-        }
-        _ => {}
+pub struct Game;
+impl TechGame for Game {
+    #[cfg(test)]
+    fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<ee_sim::ids::UnitId>) {
+        panic!("live scenario services are unavailable in game unit tests")
     }
-    0
-}
-
-/// Effect `i` of the node's researched event (a record of gEventEffects, copied out).
-fn effect(node: TechNodeId, i: i32) -> ee_sim::scenario::event::EeScenarioEvEffect {
-    let ev_id = node_data(node).mResearchedEvent;
-    let id = ee_sim::scenario::event::event_effect_index(ev_id, i as u32 as usize).unwrap_or(100000);
-    ee_sim::scenario::event::effect_by_index(id as u32).unwrap_or_default()
+    #[cfg(not(test))]
+    fn trigger(&self, tree: TechTreeId, event: i32, id: i32, unit: Option<ee_sim::ids::UnitId>) {
+        let tree = tree.to_raw() as P;
+        let (index, player) = (load::player_index(tree), load::player_pointer(tree));
+        ee_sim::scenario::event::ee_scenario_ev_trigger::<crate::gamecpp::scenario_host::Game>(
+            event,
+            index,
+            id,
+            player as u64,
+            crate::gamecpp::records::unit_handle_opt(unit) as u64,
+        );
+    }
+    fn update_interface(&self, tree: TechTreeId, changed: bool) {
+        ee_gamecpp_tech_update_interface(tree.to_raw() as *mut c_void, changed)
+    }
+    fn on_researched(&self, tree: TechTreeId, id: i32) {
+        let player = tree_player(tree.to_raw() as P);
+        if player != 0 {
+            ee_sim::units::player_kind::ee_units_player_epoch_reached(player as *mut c_void, id);
+            ee_sim::units::player_stats::series(player as u64, TK_STAT_EPOCHS).raise(1);
+        }
+    }
+    fn count_research(&self, tree: TechTreeId) {
+        let player = tree_player(tree.to_raw() as P);
+        ee_sim::units::player_stats::series(player as u64, 0x16).raise(1);
+    }
+    fn count_epoch(&self, tree: TechTreeId) {
+        let player = load::player_pointer(tree.to_raw() as P);
+        ee_sim::units::player_stats::series(player as u64, 0xc).raise(1);
+    }
+    fn set_epoch_stat(&self, tree: TechTreeId, epoch: i32) {
+        let player = load::player_pointer(tree.to_raw() as P);
+        ee_sim::units::player_stats::series(player as u64, 0xc).set(epoch);
+    }
+    fn unload_unit_media(&self, tree: TechTreeId, class: i32) {
+        h(O::PlUnloadClassMedia, tree_player(tree.to_raw() as P), &[class.into()]);
+    }
+    fn enable_events(&self, enabled: bool) {
+        ee_sim::scenario::event_native::set_events_enabled(enabled);
+    }
+    fn is_local(&self, tree: TechTreeId) -> bool {
+        let roster = crate::gamecpp::records::PlayerRoster::capture();
+        roster.at(load::player_index(tree.to_raw() as P) as i64) == roster.current()
+    }
+    fn show_epoch_name(&self, tree: TechTreeId, id: i32) {
+        show_epoch_name(tree.to_raw() as P, Some(id.into()));
+    }
+    fn verify_failed(&self, line: i32) {
+        verify_failed(line.into());
+    }
+    fn needs_unit_media(&self, node: TechNodeId) -> bool {
+        load::ee_gamecpp_tech_needs_unit_media(node, true)
+    }
+    fn class_type(&self, class: i32) -> Option<i32> {
+        crate::gamecpp::records::with_class_at(class as usize, |class| class.unit_type() as i32)
+    }
+    fn media(&self, player: P, kind: Media, id: i32, load: bool) {
+        media(player, kind, id, load)
+    }
 }
 
 /// EETechTree::Load (the tech tree file): every epoch block (the original: exactly 15), the epoch count, and the

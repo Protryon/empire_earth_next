@@ -1,9 +1,5 @@
-//! The combat queries' context and host (units round 21: were EEComplexUnit.cpp's `EEQueryContext`, `EEQueryHostOf`,
-//! `EEWorldOp` and the C++ trampoline `ee_units_cg_query`): one context per query call, made here on the stack, so
-//! nested queries each have their own. Its record comes first (cg_view.rs answers the statements on it), then
-//! Attacked's units near the attacked unit and EEIsSeenBy's footprint tiles as Rust lists. The host's statements
-//! that reach other lanes' C++ (the model's parts and tag points, the physical model's intersection, the tiles'
-//! sight, the to-hit table, the player's upgrades) are `ee_units_cgq_host`'s cases; the rest are answered here.
+//! Each nested combat query keeps its own context. Temporary geometry and footprint
+//! data belong to the operation that consumes them.
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -12,11 +8,10 @@ use crate::units::rust_goal::GoalAction;
 use std::cell::RefCell;
 
 use crate::combat::cg_query::QueryContext;
-use crate::combat::cg_world::*;
 use crate::combat::reads::*;
 use crate::combat::world::*;
-use crate::combat::world_views::{read_unit, read_world};
-use crate::world::view::{ClassView, TileView, UnitView};
+use crate::combat::world_views::read_world;
+use crate::world::view::UnitView;
 
 /// `object` read through the world views (a live unit the query was handed).
 fn unit<R>(object: u64, f: impl FnOnce(&crate::World, &UnitView<'_>) -> Option<R>) -> Option<R> {
@@ -46,58 +41,6 @@ pub(crate) fn moves_freely(object: u64) -> Option<bool> {
     })
 }
 
-/// `EEQueryRead`'s reads left after the views' (reads.rs asks those first).
-fn read(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, _arg: i32) -> u32 {
-    let me = ctx.map_or(0, |c| c.borrow().unit);
-    let answer = match code {
-        EE_COMBAT_Q_DISTANCE_SQUARED => {
-            let (a, b) = read_world(|w| {
-                let transform = |h| UnitView::from_world_handle(w, h).map(|u| u.transform_in(w));
-                (transform(me), transform(object))
-            });
-            a.zip(b).map(|(a, b)| crate::units::u12a_small::game::cu_distance_squared(&a, &b).to_bits())
-        }
-        // the gate class's IsSidePart(object's complex unit): the last part with one before it, or the one before
-        EE_COMBAT_Q_SIDE_PART => side_part(object).map(u32::from),
-        EE_COMBAT_Q_GOAL_B1C => {
-            unit(object, |w, u| Some(u32::from(crate::units::goal_obj::goal_b1c_in(w, u.goal_handle()))))
-        }
-        EE_COMBAT_Q_MOVES_FREELY => moves_freely(object).map(u32::from),
-        // units round 22 (were the C++ host's): the unit's top speed (its pace in a group)
-        crate::combat::leaves::EE_COMBAT_Q_MAX_VELOCITY => {
-            use crate::units::pm_flight::unit_rates;
-            Some(unit_rates(object).linear.max.to_bits())
-        }
-        EE_COMBAT_Q_MODEL => Some(u32::from(crate::units::host_fwd::unit_has_model(object))),
-        EE_COMBAT_Q_DUMMY_HEAD => Some(u32::from(object == 0 || crate::units::host_fwd::is_dummy_head(object))),
-        EE_COMBAT_Q_HIGH_TECH_TOOLS => {
-            let player = crate::units::rec::unit_player_handle(object);
-            let epoch = crate::units::host_fwd::player_epoch(player);
-            Some(crate::units::host_fwd::epoch_high_tech_tools(epoch) as u32)
-        }
-        EE_COMBAT_Q_TAG_COUNT => {
-            let anim = read_unit(object, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let model = crate::units::host_fwd::unit_model(object);
-            let part = crate::world::game_hooks::shared().graphics.part(model, anim, crate::geom::graphic::Tags::Count);
-            Some(part.tag_count.unwrap_or(0) as u32)
-        }
-        EE_COMBAT_Q_TURRET_PARTS => {
-            let model = crate::units::host_fwd::unit_model(object);
-            Some(crate::world::game_hooks::shared().graphics.turret_count(model) as u32)
-        }
-        _ => None,
-    };
-    answer.unwrap_or(0)
-}
-
-/// `EEQueryHandle`: every read is the views' (cg_view.rs).
-fn handle(_ctx: Option<&RefCell<QueryContext>>, _code: i32, _object: u64, _arg: i32) -> u64 {
-    0
-}
-
-/// `EEQueryAct`: every statement is the views' (cg_view.rs).
-fn act(_ctx: Option<&RefCell<QueryContext>>, _code: i32, _object: u64, _arg: i32) {}
-
 /// `mPhysicalModel.GetLocation()`'s rows.
 fn location(_ctx: Option<&RefCell<QueryContext>>, object: u64) -> [f32; 16] {
     let m = unit(object, |w, u| Some(u.transform_in(w))).unwrap_or_default();
@@ -121,162 +64,74 @@ fn rule_float(n: &ee_data::rules::RuleNumber) -> f32 {
     }
 }
 
-/// `EEWorldOp`'s statements left after the views' (world.rs, cg_world.rs and cg_view.rs ask theirs first).
-fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a: &mut EeCombatWorldArgs) -> u64 {
-    let bits = |v: f32| u64::from(v.to_bits());
-    let ctx = ctx.expect("query context");
-    match code {
-        EE_COMBAT_W_AG_NEW_LOCATION => {
-            let [x, y, _] = unit(other, |w, u| Some(u.location_in(w))).unwrap_or_default();
-            let goal =
-                crate::units::goal_calls::ee_units_goal_new_location(false, x, y, 0.0, false, false, 0.0, false, 0);
-            ctx.borrow_mut().attacked_goal = goal;
-            0
-        }
-        EE_COMBAT_W_AG_NEW_ATTACK => {
-            let goal = crate::units::goal_calls::attack(false, object, other, false);
-            ctx.borrow_mut().attacked_goal = goal;
-            0
-        }
-        EE_COMBAT_W_NEAR_LIST => 0,
-        EE_COMBAT_W_NEAR_UNIT => ctx.borrow().near[a[0] as usize],
-        EE_COMBAT_W_HELP_CLONE => {
-            let attacked_goal = ctx.borrow().attacked_goal;
-            let clone = crate::units::goal_obj::clone_goal(attacked_goal);
-            ctx.borrow_mut().help_goal = clone;
-            0
-        }
-        EE_COMBAT_W_HELP_HAS_ACTION => {
-            let script = class_script(object);
-            let action = start_action(ctx.borrow().help_goal);
-            u64::from(crate::units::script::ee_units_script_find(script, action) != 0)
-        }
-        EE_COMBAT_W_HELP_START_ACTION => {
-            let action = start_action(ctx.borrow().help_goal);
-            crate::units::cu_body::start_action(
-                &mut crate::units::cu_body::game::Game::default(),
-                object,
-                action as i64,
-            );
-            0
-        }
-        EE_COMBAT_W_SHOT_EFFECT_AT => {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            let (class, at) = {
-                let c = ctx.borrow();
-                (c.class, c.point)
-            };
-            let effect = shot_effect(class);
-            let place = EffectPlace::UnitToPoint { unit: object, at, goal_index: 0 };
-            effects().create(&EffectRequest { graphic_effect: effect, place });
-            0
-        }
-        EE_COMBAT_W_DI_WEAPON_FACTOR => {
-            let weapon = unit(other, |w, u| u.class_in(w).map(|k| weapon_of(&k))).unwrap_or(0);
-            bits(ee_data::tables::weapon_to_hit_factor(weapon as usize, a[0] as usize))
-        }
-        EE_COMBAT_W_RULE_FANATIC_FACTOR => bits(rule_float(&crate::tech::civ::rules().combat.fanatic_factor)),
-        crate::combat::damage::EE_COMBAT_W_ELEVATION => {
-            let class = ctx.borrow().class;
-            bits(crate::units::uc_rest::elevation_factor(
-                &mut crate::units::uc_body::game::Game::default(),
-                class,
-                object,
-                other,
-            ))
-        }
-        EE_COMBAT_W_HC_SPECIAL_WEAPON => read_world(|w| w.unit_classes().handle_at(777).unwrap_or(0)),
-        EE_COMBAT_W_HC_UPGRADE_ATTACK => bits(read_world(|w| w.upgrade(a[0] as u64).map_or(0.0, |s| s.fields.mAttack))),
-        crate::combat::damage::EE_COMBAT_W_UNIT_DAMAGED => {
-            let (class, complex) =
-                unit(object, |w, u| Some((u.class_in(w).map_or(0, |k| k.handle()), u.complex_unit_handle_in(w))))
-                    .unwrap_or((0, 0));
-            crate::units::cls_status_host::ee_units_st_unit_damaged(class, complex);
-            0
-        }
-        EE_COMBAT_W_PATH_START_AT => {
-            // `GetPathStart`: point bits into `a[0..3]`
-            if let Some((point, _length)) =
-                read_unit(object, |u| u.waypoints.as_deref().and_then(|w| w.path_start())).flatten()
-            {
-                a[0] = i64::from(point[0].to_bits());
-                a[1] = i64::from(point[1].to_bits());
-                a[2] = i64::from(point[2].to_bits());
-            }
-            0
-        }
-        crate::combat::leaves::EE_COMBAT_W_FOOTPRINT => {
-            let mut tiles = Vec::new();
-            crate::units::uu_ffi::footprint_tiles(object, &mut tiles);
-            let len = tiles.len() as u64;
-            ctx.borrow_mut().footprint = tiles;
-            len
-        }
-        EE_COMBAT_W_FOOTPRINT_X => ctx.borrow().footprint[a[0] as usize][0] as i32 as i64 as u64,
-        EE_COMBAT_W_FOOTPRINT_Y => ctx.borrow().footprint[a[0] as usize][1] as i32 as i64 as u64,
-        EE_COMBAT_W_GOAL_LOCATION_AT => {
-            let goal = unit(object, |_, u| Some(u.active_goal_handle())).unwrap_or(0);
-            let mut p = [0.0f32; 3];
-            crate::units::goal_calls::ee_units_goal_point(GoalAction::Location, goal, 0, &mut p, true);
-            a[0] = i64::from(p[0].to_bits());
-            a[1] = i64::from(p[1].to_bits());
-            a[2] = i64::from(p[2].to_bits());
-            0
-        }
-        // units round 22 (were the C++ host's)
-        EE_COMBAT_W_CAN_ATTACK_CLASS => {
-            let class = crate::units::rec::unit_class_handle(other);
-            u64::from(crate::units::ag_host::can_attack_class(object, class))
-        }
-        EE_COMBAT_W_DI_ATTACK_FACTOR => {
-            let player = |u: u64| unit(u, |w, v| v.player_in(w).map(|p| p.id())).unwrap_or(0) as u32;
-            let class = crate::units::rec::unit_class_handle(other);
-            let factor =
-                crate::combat::captured::ee_combat_attack_factor_of(a[0] as i32, class, player(object), player(other));
-            bits(factor)
-        }
-        // (unsigned long)(long) and (unsigned long) of the int64s: the same low bits
-        EE_COMBAT_W_TS_TILE_AT_LOCATION | EE_COMBAT_W_TS_TILE => crate::units::cu_view::map_tile(a[0], a[1]) as u64,
-        EE_COMBAT_W_TS_SEEN => u64::from(crate::units::cu_view::tile_seen(a[0] as u64, object, 1)),
-        EE_COMBAT_W_TS_VISIBLE => read_world(|w| {
-            let player = w.player_by_handle(object).map_or(0, |pl| pl.rts.mPlayerID as usize);
-            let tile = TileView::from_world_handle(w, a[0] as u64);
-            u64::from(tile.is_some_and(|k| k.visibility(player) > 1))
-        }),
-        EE_COMBAT_W_HC_UPGRADE => {
-            let Some(unit_type) = crate::combat::world_views::read_class(a[0] as u64, |c| c.fields.mUnitType as usize)
-            else {
-                return 0;
-            };
-            let player = crate::units::rec::unit_player_handle(object);
-            crate::units::player_upgrades::at(player, unit_type)
-        }
-        EE_COMBAT_W_DM_DEFAULT_POINT => {
-            let model = crate::units::host_fwd::unit_model(object);
-            let part = crate::world::game_hooks::shared().graphics.part(model, 0, crate::geom::graphic::Tags::Count);
-            if part.main.is_none() {
-                return 0;
-            }
-            a[..3].copy_from_slice(&part.default_point.map(|v| i64::from(v.to_bits())));
-            1
-        }
-        _ => 0,
+pub(super) fn damage_inputs(
+    source: u64,
+    target: u64,
+    factors: Option<(i32, i32)>,
+    i: &mut crate::combat::EeCombatDamageIn,
+) {
+    if let Some((ammo, weapon)) = factors {
+        let player = |u: u64| unit(u, |w, v| v.player_in(w).map(|p| p.id())).unwrap_or(0) as u32;
+        let class = crate::units::rec::unit_class_handle(target);
+        i.attack_factor =
+            crate::combat::captured::ee_combat_attack_factor_of(ammo, class, player(source), player(target));
+        let column = unit(target, |w, u| u.class_in(w).map(|k| k.unit_class().fields.mWeapon)).unwrap_or(0);
+        i.weapon_factor = ee_data::tables::weapon_to_hit_factor(column as usize, weapon as usize);
+    }
+    let rules = &crate::tech::civ::rules().combat;
+    i.minimum_damage = rules.minimum_damage as i32;
+    i.fanatic_factor = rule_float(&rules.fanatic_factor);
+    i.elevation_step = rules.elevation_step;
+    i.ally_factor = rules.ally_factor;
+    i.herd_ally_factor = rules.herd_ally_factor;
+    i.trample_damage = rules.trample_damage as i32;
+    i.trample_threshold = rules.trample_threshold;
+}
+
+pub(super) fn notify_damage(victim: u64) {
+    let (class, complex) =
+        unit(victim, |w, u| Some((u.class_in(w).map_or(0, |k| k.handle()), u.complex_unit_handle_in(w))))
+            .unwrap_or_default();
+    crate::units::cls_status_host::ee_units_st_unit_damaged(class, complex);
+}
+
+pub(super) fn goal_location(object: u64) -> ee_base::math::types::Ge3DPoint {
+    let goal = unit(object, |_, u| Some(u.active_goal_handle())).unwrap_or(0);
+    let mut p = [0.; 3];
+    crate::units::goal_calls::ee_units_goal_point(GoalAction::Location, goal, 0, &mut p, true);
+    ee_base::math::types::Ge3DPoint::new(p[0], p[1], p[2])
+}
+
+pub(super) fn retaliate(object: u64, target: u64, location: bool) -> u64 {
+    let goal = if location {
+        let [x, y, _] = unit(target, |w, u| Some(u.location_in(w))).unwrap_or_default();
+        crate::units::goal_calls::ee_units_goal_new_location(false, x, y, 0., false, false, 0., false, 0)
+    } else {
+        crate::units::goal_calls::attack(false, object, target, false)
+    };
+    crate::units::goals::ee_units_unit_set_goal(object, goal, true, 0);
+    goal
+}
+pub(super) fn assist(helper: u64, goal: u64) {
+    let clone = crate::units::goal_obj::clone_goal(goal);
+    if crate::units::script::ee_units_script_find(class_script(helper), start_action(clone)) == 0 {
+        return;
+    }
+    crate::units::goals::ee_units_unit_set_goal(helper, clone, true, 0);
+    crate::units::cu_body::start_action(
+        &mut crate::units::cu_body::game::Game::default(),
+        helper,
+        start_action(clone) as i64,
+    );
+    // The goal or action may have changed the helper's class.
+    if let Some(class) = unit(helper, |w, u| Some(u.class_in(w)?.handle())) {
+        crate::units::uck_kinds::game::action_changed(class, helper);
     }
 }
 
 /// `object->GetClass()->mAIScript`
 fn class_script(object: u64) -> u64 {
     unit(object, |w, u| Some(u.class_in(w)?.links().mAIScript.raw() as u64)).unwrap_or(0)
-}
-
-/// `class->mShotEffect`
-fn shot_effect(class: u64) -> u64 {
-    crate::combat::world_views::read_class(class, |k| k.links.mShotEffect.raw() as u64).unwrap_or(0)
-}
-
-/// the class's `mWeapon`
-fn weapon_of(k: &ClassView<'_>) -> i32 {
-    k.unit_class().fields.mWeapon
 }
 
 /// `mHelpGoal->GetStartAction()`
@@ -286,8 +141,13 @@ fn start_action(help_goal: u64) -> i32 {
 }
 
 /// `body` over a new context and host of `unit`, `goal` and `class` (the call's).
-pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMut(&EeCombatWorldHost<'_>)) {
-    let c = RefCell::new(QueryContext { unit, goal, class, ..QueryContext::default() });
+pub(super) fn with_context<R>(
+    unit: u64,
+    goal: u64,
+    class: u64,
+    body: impl FnOnce(&mut EeCombatWorldHost<'_>) -> R,
+) -> R {
+    let c = RefCell::new(QueryContext { unit, goal });
     fn intersects(
         ctx: Option<&RefCell<QueryContext>>,
         candidate: u64,
@@ -305,12 +165,18 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
     }
     let query = EeCombatQueryHost {
         ctx: Some(&c),
-        read,
-        handle,
-        act,
         location,
         intersects,
         footprint_tile: crate::combat::cg_query::footprint_tile,
     };
-    body(&EeCombatWorldHost { query, op, class });
+    body(&mut EeCombatWorldHost { query, class })
+}
+
+/// Give one attack or reachability query its own query context, including on reentry.
+pub(crate) fn with_stored_query<R>(
+    unit: u64,
+    class: u64,
+    body: impl FnOnce(&mut Stored<'_, EeCombatWorldHost<'_>>) -> R,
+) -> R {
+    with_context(unit, 0, class, |host| body(&mut Stored::new(host)))
 }

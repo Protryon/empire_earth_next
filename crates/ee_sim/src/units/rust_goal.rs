@@ -537,10 +537,6 @@ pub enum GoalOp {
     CanHeal,
     /// TEST ONLY: `EECombatCaptureHealWork(unit, args[0], args[1])` (CBSO).
     CaptureHealWork,
-    /// `EECombatStep(io.i[0], a, b, io.i[1])`: the kind, the unit, the goal, the target
-    Step,
-    /// `EECombatCondition(io.i[0], a, io.i[1], io.i[2], b, NULL)`: the kind, the unit, the event, the target, the goal
-    Evaluate,
     /// the unit's class has a projectile class
     ProjectileClass,
     /// TEST ONLY: `EECombatCaptureGoal(io.i[0], io.i[1], a, io.i[2], io.i[3], point io.i[4..7] (bits), extras io.i[7]
