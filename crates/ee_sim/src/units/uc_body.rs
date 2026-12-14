@@ -140,8 +140,7 @@ pub enum UnitEdit {
     GatherBehavior,
     ResourceFrom(u64),
     PowerFromClass,
-    PowerFromStats,
-    ClearReload,
+    RestoreCombatReadiness,
     LaunchTimers,
     Velocity(f32),
     FullSpeed,
@@ -211,8 +210,8 @@ impl UnitEdit {
                     dest.mResourceAmount = amount;
                 }
             }
-            Self::ClearReload => c.mReloadTimer = 0,
-            Self::PowerFromStats => {
+            Self::RestoreCombatReadiness => {
+                c.mReloadTimer = 0;
                 let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
                 let current = c.mPower;
                 let power = world.upgrade(stats).map_or(0, |s| s.fields.mPower);

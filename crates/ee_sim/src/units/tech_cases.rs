@@ -337,27 +337,24 @@ pub(crate) fn wall_class(player: u64, tech: i64) -> u64 {
     class_table(node_class(node_of(player as usize, tech))).unwrap_or(0) as u64
 }
 
-/// Unit helper technology operations.
-pub(crate) fn uh(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
-    use crate::units::uh_body::{
-        EE_UNITS_UH_NODE_HERO, EE_UNITS_UH_NODE_KIND, EE_UNITS_UH_TECH_CLASS, EE_UNITS_UH_TECH_NODE,
-        EE_UNITS_UH_TREE_NODE,
-    };
-    Some(match op {
-        EE_UNITS_UH_TECH_CLASS => class_table(node_class(node_of(a as usize, c)))? as i64,
-        EE_UNITS_UH_TREE_NODE => h(node_of(a as usize, c)),
-        EE_UNITS_UH_TECH_NODE => h(node_of(a as usize, c as i32 as i64)),
-        EE_UNITS_UH_NODE_KIND => data(nd(b)).mKind as i64,
-        EE_UNITS_UH_NODE_HERO => {
-            let c = node_class(nd(b));
-            let hero = c > 0 && {
-                let class = class_table(c)?;
-                class != 0 && class_ai_kind(class)? == crate::unit_ids::EEUnitAIKind::kAIKindHero as u64
-            };
-            i64::from(hero)
-        }
-        _ => return None,
-    })
+#[cfg(not(test))]
+impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhGame {
+    fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
+        wall_class(player, technology)
+    }
+    fn tech_node(&mut self, player: u64, technology: i64) -> u64 {
+        h(node_of(player as usize, technology)) as u64
+    }
+    fn node_kind(&mut self, node: u64) -> i32 {
+        data(nd(node)).mKind as i32
+    }
+    fn node_hero(&mut self, node: u64) -> bool {
+        let c = node_class(nd(node));
+        c > 0
+            && class_table(c).is_some_and(|class| {
+                class != 0 && class_ai_kind(class) == Some(crate::unit_ids::EEUnitAIKind::kAIKindHero as u64)
+            })
+    }
 }
 
 /// The goal host's statement `op` (EEUGRust.cpp `GoalOp`; `i0` its first integer).

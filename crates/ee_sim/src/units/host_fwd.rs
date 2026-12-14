@@ -625,47 +625,27 @@ pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
     crate::terrain::ground::is_edge_tile(&m, x, y)
 }
 
-pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
-    use crate::units::goal_spec::resolve;
-    use crate::units::uh_body::*;
-    Some(match op {
-        EE_UNITS_UH_CLEAR_AIR_TRAFFIC => {
-            let u = resolve(a as u32);
-            let player = crate::units::rec::unit_player_handle(u);
-            let idx =
-                class_fields_opt(crate::units::rec::unit_class_handle(u)).map_or(0, |k| k.mAirTrafficType as usize - 1);
-            if let Some(atc) = with_player(player, |pl| pl.objects.mAirTraffic[idx]).flatten() {
-                crate::units::atc::host_clear_airport_queue(atc, p(u), 0);
-            }
-            0
-        }
-        EE_UNITS_UH_UPGRADE_CREATION_SOUND => {
-            let t = crate::world::WorldRead::begin();
-            let w = crate::world::WorldView::global(&t).expect("live world");
-            let pl = w.player(d as usize).expect("live player");
-            let unit_type = class_fields_opt(class_at(c as usize)).map_or(0, |k| k.mUnitType as usize);
-            let upg = crate::units::player_upgrades::at(pl.handle(), unit_type);
-            crate::world::view::StatsView::of(&t, upg).map_or(0, |s| s.upgrade().links.mCreationSound.raw() as i64)
-        }
-        EE_UNITS_UH_PLAY_SOUND => {
-            audio::play(b as u64, Playback::DefaultVolume);
-            0
-        }
-        // player b's event at (c, d), text a
-        EE_UNITS_UH_PLAYER_EVENT => add_event(b, c as i32, d as i32, NO_SOURCE, 2, a as i32 as i32),
-        // calamity class b's `CanCastAt(ComplexOf(a), the point, c's low and high words, true, unit d or NULL)`
-        EE_UNITS_UH_CAN_CAST_AT => {
-            let at = [0.0; 3];
-            let target = if d as u32 != 0xffff_ffff { resolve(d as u32) } else { 0 };
-            i64::from(crate::tech::calamity_cast_world::check(
-                [b, resolve(a as u32), target],
-                &at,
-                [c as i32 as u32, (c >> 32) as i32 as u32],
-                true,
-            ))
-        }
-        _ => return None,
-    })
+impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame {
+    fn upgrade_creation_sound(&mut self, unit_type: i32, player: i64) -> u64 {
+        let t = crate::world::WorldRead::begin();
+        let w = crate::world::WorldView::global(&t).expect("live world");
+        let pl = w.player(player as usize).expect("live player");
+        let unit_type = class_fields_opt(class_at(unit_type as usize)).map_or(0, |k| k.mUnitType as usize);
+        let upg = crate::units::player_upgrades::at(pl.handle(), unit_type);
+        crate::world::view::StatsView::of(&t, upg).map_or(0, |s| s.upgrade().links.mCreationSound.raw() as u64)
+    }
+    fn play_sound(&mut self, sound: u64) {
+        audio::play(sound, Playback::DefaultVolume);
+    }
+    fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i64 {
+        let target = if target == u32::MAX { 0 } else { crate::units::goal_spec::resolve(target) };
+        i64::from(crate::tech::calamity_cast_world::check(
+            [class, crate::units::goal_spec::resolve(unit), target],
+            &[0.; 3],
+            point.map(|v| v as u32),
+            true,
+        ))
+    }
 }
 
 /// Unit-body operations that use shared simulation services:

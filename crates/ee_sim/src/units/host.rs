@@ -776,15 +776,22 @@ pub mod game {
             uh::farm_drop_sites(&mut UhGame::default(), farm, out)
         }
         fn can_take(&mut self, target: u32, unit: u32) -> bool {
-            uh::UhHost::uh(
-                &mut UhGame::default(),
-                uh::EE_UNITS_UH_CAN_TAKE,
-                u64::from(target),
-                u64::from(unit),
-                0,
-                0,
-                &mut [0.0; 4],
-            ) != 0
+            if target == EE_UNIT_ID_NONE || unit == EE_UNIT_ID_NONE {
+                return false;
+            }
+            crate::units::ffi::with_resolved_id(target, false, |world, handle| {
+                if handle == 0 {
+                    return false;
+                }
+                let other = world.unit_ids.resolve(unit, false);
+                if other == 0 {
+                    return false;
+                }
+                let resource =
+                    |object: usize| world.units().get_by_handle(object as u64).map_or(0, |u| u.unit.mResourceType);
+                let have = resource(handle);
+                have == 1 || have == resource(other)
+            })
         }
         fn unit_drop_gathered(&mut self, unit: u32) {
             crate::units::cu_misc::set_gathered_resource(
@@ -896,15 +903,16 @@ pub mod game {
             unit != EE_UNIT_ID_NONE && crate::units::ffi::with_resolved_id(unit, false, uh::unit_ghost_seen)
         }
         fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
-            uh::UhHost::uh(
-                &mut UhGame::default(),
-                uh::EE_UNITS_UH_ATTACKABLE,
-                u64::from(unit),
-                0,
-                damage_index,
-                0,
-                &mut [0.0; 4],
-            ) != 0
+            let object = crate::units::goal_spec::resolve(unit);
+            if object == 0 {
+                return false;
+            }
+            crate::units::rec::with_unit_class(object, |_, cls| (cls.fields.mIsFlare, cls.fields.mFamily)).is_some_and(
+                |(is_flare, family)| {
+                    !is_flare
+                        && crate::combat::damage_table::ee_combat_damage_factor(family as i32, damage_index as i32) > 0.
+                },
+            )
         }
         fn unit_class_targetable(&mut self, unit: u32) -> bool {
             // `EEUUGetIsUnitClassTargetable(NULL, unit->mUnitClass)`
@@ -1002,15 +1010,16 @@ pub mod game {
             crate::units::goals::clear_queue(crate::units::goal_spec::resolve(unit), queue as usize);
         }
         fn unit_clear_air_traffic(&mut self, unit: u32) {
-            uh::UhHost::uh(
-                &mut UhGame::default(),
-                uh::EE_UNITS_UH_CLEAR_AIR_TRAFFIC,
-                u64::from(unit),
-                0,
-                0,
-                0,
-                &mut [0.0; 4],
-            );
+            use crate::units::{
+                host_fwd::{class_fields_opt, p, with_player},
+                rec,
+            };
+            let object = crate::units::goal_spec::resolve(unit);
+            let player = rec::unit_player_handle(object);
+            let idx = class_fields_opt(rec::unit_class_handle(object)).map_or(0, |k| k.mAirTrafficType as usize - 1);
+            if let Some(atc) = with_player(player, |pl| pl.objects.mAirTraffic[idx]).flatten() {
+                crate::units::atc::host_clear_airport_queue(atc, p(object), 0);
+            }
         }
         fn unit_refresh_goals(&mut self, unit: u32) {
             // RefreshGoals, then RefreshActiveGoal (goals.rs)
@@ -1055,15 +1064,8 @@ pub mod game {
             crate::units::goals::set_goal(object, goal.0 as usize as u64, false, 0, &mut crate::units::goals::Goals);
         }
         fn player_event(&mut self, player: HostRef, x: i64, y: i64, code: i32) {
-            uh::UhHost::uh(
-                &mut UhGame::default(),
-                uh::EE_UNITS_UH_PLAYER_EVENT,
-                code as u64,
-                player.0 as u64,
-                x,
-                y,
-                &mut [0.0; 4],
-            );
+            use crate::units::host_fwd::{add_event, NO_SOURCE};
+            add_event(player.0 as u64, x as i32, y as i32, NO_SOURCE, 2, code);
         }
         fn group_add_unit(&mut self, group: HostRef, unit: u32) {
             let complex = crate::units::ffi::ee_units_resolve(unit) as u64;
