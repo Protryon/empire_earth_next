@@ -5,7 +5,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::rec::unit_view;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -33,11 +32,6 @@ pub(crate) struct Scratch {
 type Tile = [i32; 2];
 
 // the map's C++ reads (EEPhysics.cpp, EEFOFindNewTargetNearOldTarget.cpp)
-
-#[inline]
-fn ptr_mut<T>(h: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
 
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
 pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {

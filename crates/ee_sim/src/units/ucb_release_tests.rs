@@ -269,18 +269,18 @@ fn a_disabled_armed_building_skips_its_tick() {
 
 #[test]
 fn an_armed_building_ticks_and_rots() {
-    let mut h = Mock::default().physics().answer(EE_UNITS_UC_COMMAND_KIND, ACTION_UNIT_ROTTING);
+    let mut h = Mock::default().physics().with_command(ACTION_UNIT_ROTTING);
     update_armed(&mut h, 1, 2);
     assert!(h.has(EE_UNITS_UC_PHYSICS_STEP));
     assert!(h.building.turned);
     assert!(h.has(EE_UNITS_UC_UPDATE_ROTTING));
     assert_eq!(h.at(EE_UNITS_UC_UPDATE_RELOAD_TIMER) + 1, h.at(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER));
-    assert!(h.at(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER) < h.at(EE_UNITS_UC_COMMAND_KIND));
+    assert!(h.at(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER) < h.command_reads[0].1);
 }
 
 #[test]
 fn a_converting_temple_keeps_its_conversion_effects() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_COMMAND_KIND, ACTION_CONVERT_ENEMY_UNIT);
+    let mut h = Mock::default().with_command(ACTION_CONVERT_ENEMY_UNIT);
     assert!(priest_update(&mut h, 1, 2));
     assert_eq!(h.building.power, Some((1, 2)));
     assert!(h.building.ended.is_none());

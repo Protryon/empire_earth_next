@@ -240,7 +240,7 @@ fn animation_fields<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> EeUnitsAnimateIn {
     i.time = s.s(EE_UNITS_UC_ANIMATION_TIME) as u32;
     i.frame = s.s(EE_UNITS_UC_FRAME) as u32;
     if !i.paused && i.speed_scaled {
-        i.velocity = s.float(EE_UNITS_UC_GET_VELOCITY, 0, 0);
+        i.velocity = s.h.unit_velocity(s.unit);
         i.max_velocity = s.float(EE_UNITS_UC_MAX_VELOCITY, 0, 0);
         i.yaw_velocity = s.float(EE_UNITS_UC_YAW_VELOCITY, 0, 0);
         i.max_angular_velocity = s.float(EE_UNITS_UC_MAX_ANGULAR_VELOCITY, 0, 0);
@@ -456,7 +456,7 @@ pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         return;
     }
     let time = s.s(EE_UNITS_UC_WAKE_TIMER) as i32;
-    let progress = s.float(EE_UNITS_UC_GET_VELOCITY, 0, 0);
+    let progress = s.h.unit_velocity(s.unit);
     let rate = s.float(EE_UNITS_UC_INVERSE_MAX_VELOCITY, 0, 0) * progress;
     let maximum = s.s(EE_UNITS_UC_RIPPLE_TIME2) as u32;
     let time1 = s.s(EE_UNITS_UC_RIPPLE_TIME1) as u32;
