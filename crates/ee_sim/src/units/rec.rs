@@ -398,10 +398,22 @@ pub(crate) fn physics_saved(w: &WorldView<'_>) -> Option<crate::units::physics_s
     Some(*w.physics()?.get())
 }
 
-/// `gPhysics->mTickRandom` (0 before the physics exists).
-pub(crate) fn tick_random() -> i64 {
-    let t = read_token();
-    WorldView::global(&t).and_then(|w| physics_saved(&w)).map_or(0, |p| i64::from(p.mTickRandom))
+/// Tick data used by unit searches and captures. Copy only these two words,
+/// without retaining a borrow of physics across any simulation call.
+#[derive(Default)]
+pub(super) struct Tick {
+    pub number: u32,
+    pub random: i32,
+}
+
+pub(super) fn current_tick() -> Tick {
+    with_read(|token| {
+        let Some(record) = WorldView::global(token).and_then(|w| w.physics()) else {
+            return Tick::default();
+        };
+        let tick = record.get();
+        Tick { number: tick.mNumTicksDone, random: tick.mTickRandom }
+    })
 }
 
 /// Runs `f` on `handle`'s `mStats` (`EeUnitsUnitClassUpgradeFields`), returning `None` if absent.
