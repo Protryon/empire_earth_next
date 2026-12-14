@@ -180,7 +180,7 @@ pub(crate) fn uc_view(
     // Plain record writes need only the target and a typed edit. Decode them
     // before opening any read views. Host calls, including roll computation,
     // stay on the forwarding path and may re-enter the simulation.
-    use crate::units::uc_kind_view::{orientation, point};
+    use crate::units::uc_kind_view::point;
     use crate::units::ucb_release::EE_UNITS_UCB_CLEAR_CONVERSION_START;
     use crate::units::ucg_ground::EE_UNITS_UCG_SET_FLIGHT_TIME_OF;
     use crate::units::ucp_people::{EE_UNITS_UCP_CLEAR_CLOAKED, EE_UNITS_UCP_CLEAR_CONVERSION_START};

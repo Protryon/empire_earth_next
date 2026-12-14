@@ -68,11 +68,6 @@ pub(super) fn point(f: &[f32; 4]) -> ee_base::math::types::Ge3DPoint {
     ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] }
 }
 
-/// `GEOrientation(f[0], f[1], f[2])`.
-pub(crate) fn orientation(f: &[f32; 4]) -> ee_base::math::types::GeOrientation {
-    ee_base::math::types::GeOrientation { yaw: f[0], pitch: f[1], roll: f[2] }
-}
-
 const KINDS_TYPE_CATALINA: u64 = 731;
 const KINDS_TYPE_DOCK: u64 = 36;
 const KINDS_TYPE_NAVY_YARD: u64 = 65;

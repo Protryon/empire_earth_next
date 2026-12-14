@@ -1475,11 +1475,6 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     })
 }
 
-/// `gWorld.mMap->mTerrainMesh->GetMeshZ(x, y)` of the floats in the low 32 bits of `x` and `y`, as bits
-pub(crate) fn mesh_z_bits(x: i64, y: i64) -> i64 {
-    i64::from(crate::terrain::ground::mesh_z(f32::from_bits(x as u32), f32::from_bits(y as u32)).to_bits())
-}
-
 /// `EEMap::IsEdgeTile(x, y)` of the world's map (the record's edge sums)
 pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
     let Some(m) = crate::units::rec::MapSource::Active(0).read(|m| m.rts) else {
