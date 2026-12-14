@@ -1883,11 +1883,7 @@ fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
         if let Some(c) = c {
             // Re-read the group each time. Taking a unit can call back into the game.
             let group = g.me.player().objects.mActiveGroup.cast();
-            crate::units::group_host::ee_units_group_do(
-                group,
-                0,
-                std::ptr::with_exposed_provenance_mut(c.handle() as usize),
-            );
+            crate::units::group_obj::add(&mut crate::units::group_host::GameGroups, group, c.handle());
             if take_them {
                 take(s, &c);
             }

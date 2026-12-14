@@ -622,41 +622,6 @@ pub fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -> bool 
     go::contains(g, unit as u64)
 }
 
-/// The group members whose arguments are a unit or nothing (`op`): 0 `Add`, 1 `RemoveUnit`, 2 `Clear`, 3
-/// `Validate`, 4 `UpdateKindFlags`, 5 `MoveAlongFoundPaths`, 6 `SortUnits`, 7 `ShowSelectionAreas`, 8
-/// `RefreshSelectionAreas`, 9 `AddIfAbsent(unit, true)`, 10 `AddIfAbsent(unit, false)`, 11 `AddUnit(unit, true)`, 12
-/// `AddUnit(unit, false)`, 13 `AddMember(unit, true)`, 14 `AddMember(unit, false)`, 15 `Finish`, 16 `ClearGoal`, 17
-/// `KeepNonCitizens`, 18 `KeepGroundAttackers`, 19 `KeepCitizens`, 20 `ResetUnitsPaths`, 21 `RequestAllPaths`, 22
-/// `EEComplexUnit::SetActiveGroup` (the unit's group this one).
-///
-/// # Safety
-/// As [`ee_units_group_reference`]; `unit` a live complex unit where one is named.
-pub fn ee_units_group_do(g: *mut EeUnitsGroup, op: i32, unit: *mut c_void) {
-    let h = &mut GameGroups;
-    let u = unit as u64;
-    match op {
-        0 => go::add(h, g, u),
-        1 => go::remove_unit(h, g, u),
-        2 => go::clear(h, g),
-        3 => go::validate(h, g),
-        4 => go::update_kind_flags(h, g),
-        5 => go::move_along_found_paths(h, g),
-        6 => go::sort_units(h, g),
-        7 => go::show_selection_areas(h, g),
-        8 => go::refresh_selection_areas(h, g, u),
-        9 | 10 => go::add_if_absent(h, g, u, op == 9),
-        11 | 12 => go::add_unit(h, g, u, op == 11),
-        13 | 14 => go::add_member(h, g, u, op == 13),
-        15 => go::finish(h, g),
-        16 => go::clear_goal(h, g),
-        17..=19 => go::keep(h, g, (op - 17) as u32),
-        20 => go::reset_units_paths(h, g),
-        21 => go::request_all_paths(h, g),
-        22 => go::unit_set_active_group(h, u, g),
-        _ => {}
-    }
-}
-
 /// The members between two groups (`op`): 0 `CopyUnits(other)`, 1
 /// `CopyGroup(other)`, 2 `CopySelection(other)`, 3 `EESavedGroup::Assign(selection other)`, 4
 /// `SelectSavedGroup(other, true)`, 5 `SelectSavedGroup(other, false)`.

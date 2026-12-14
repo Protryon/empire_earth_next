@@ -52,7 +52,7 @@ fn uc_is(class: u64, which: i32) -> i64 {
 fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64> {
     use crate::gamecpp::camera_io as camera;
     use crate::gamecpp::globals::{get, have};
-    use crate::gamecpp::message::{group_contains, group_do, group_get, group_len, group_unit, group_with, unit_id};
+    use crate::gamecpp::message::{group_contains, group_get, group_len, group_unit, group_with, unit_id};
     use crate::gamecpp::{h, O};
     use crate::screens::game_actions::*;
     use crate::screens::game_actions_host::*;
@@ -250,7 +250,10 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             (of(current()) == of(world.player(i[1] as usize))) as i64
         }
         _ if key == EE_SCREENS_GAH_N_ACTIVE_CLEAR => {
-            group_do(active(world.player(i[1] as usize)?.handle() as usize), 2, 0);
+            ee_sim::units::group_obj::clear(
+                &mut ee_sim::units::group_host::GameGroups,
+                crate::gamecpp::message::group(active(world.player(i[1] as usize)?.handle() as usize)),
+            );
             0
         }
         _ if key == EE_SCREENS_GAH_N_COPY_SELECTION => {
