@@ -728,14 +728,7 @@ pub(crate) fn uh_map(
 
 /// Unit-body operations that use shared simulation services:
 /// the unit utilities' statements whose callee is Rust (units round 21), each the original statement.
-pub(in crate::units) fn ub<C>(
-    host: &mut crate::units::uu_body::game::Game<C>,
-    op: i32,
-    a: u64,
-    b: u64,
-    c: i64,
-    d: i64,
-) -> Option<i64> {
+pub(in crate::units) fn ub(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
     use crate::units::uu_body::*;
     let player_of = |u: u64| crate::units::rec::unit_player_handle(u);
     let complex_of = |u: u64| crate::units::rec::complex_handle(u);
@@ -788,37 +781,14 @@ pub(in crate::units) fn ub<C>(
             );
             0
         }
-        EE_UNITS_UB_LAST_LINKED_CARRIER | EE_UNITS_UB_NEXT_PART => {
-            let carrier = op == EE_UNITS_UB_LAST_LINKED_CARRIER;
-            with_world_unit(if carrier { b } else { a }, |w, u| {
-                let link = if carrier { linked_tail_in(w, u).complex.mPreviousPart } else { u.complex.mNextPart };
-                w.units().handle_of_opt(link) as i64
-            })
-            .unwrap_or(0)
+        EE_UNITS_UB_LAST_LINKED_CARRIER => {
+            with_world_unit(b, |w, u| w.units().handle_of_opt(linked_tail_in(w, u).complex.mPreviousPart) as i64)
+                .unwrap_or(0)
         }
         EE_UNITS_UB_DISTANCE_SQUARED_TO => {
             let ma = unit_transform(a);
             let mb = unit_transform(b);
             i64::from(crate::units::u12a_small::game::cu_distance_squared(&ma, &mb).to_bits())
-        }
-        EE_UNITS_UB_NEXT_WAYPOINT_POINT => {
-            if let Some((point, _)) = crate::units::waypoints::with_list(a, |w| w.path_start()).flatten() {
-                host.waypoint = point;
-            }
-            0
-        }
-        EE_UNITS_UB_HEIGHT_AT => {
-            let pt = host.waypoint;
-            i64::from(
-                crate::units::ucn_noted::ee_units_ucn_height_at(
-                    crate::units::rec::unit_class_handle(a),
-                    a,
-                    pt[0],
-                    pt[1],
-                    pt[2],
-                )
-                .to_bits(),
-            )
         }
         EE_UNITS_UB_KILL => {
             crate::units::unit_calls::game::kill(a, c & 1 != 0, c & 2 != 0, c & 4 != 0);
@@ -862,7 +832,6 @@ pub(in crate::units) fn ub<C>(
             0
         }
         EE_UNITS_UB_PART_LEFT_OUT => i64::from(crate::units::uck_dispatch::game::part_left_out(a, b)),
-        EE_UNITS_UB_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
         EE_UNITS_UB_TARGET_IGNORED => i64::from(crate::units::cu_small::is_target_ignored(
             &mut crate::units::cu_body::game::Game::default(),
             a,
@@ -873,7 +842,6 @@ pub(in crate::units) fn ub<C>(
             crate::app::active::queue_swap(a, b);
             0
         }
-        EE_UNITS_UB_WAYPOINT_COUNT => crate::units::waypoints::with_list(a, |w| w.len() as i32 as i64).unwrap_or(0),
         // the goals' casts and reads (goal_obj.rs, goal_calls.rs)
         EE_UNITS_UB_LOAD_ATTACK_GOAL => {
             let active = with_unit(a, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
@@ -881,10 +849,6 @@ pub(in crate::units) fn ub<C>(
         }
         EE_UNITS_UB_ATTACK_TARGET => complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64,
         EE_UNITS_UB_BUILD_QUEUE_SIZE => with_unit(a, |u| u.complex.mBuildQueue.len() as u32 as i64).unwrap_or(0),
-        // gWorld.mMap->GetTile(c, d) != NULL
-        EE_UNITS_UB_TILE_EXISTS => {
-            i64::from(crate::units::rec::MapSource::Active(0).read(|m| m.tile(c, d).is_some()).unwrap_or(false))
-        }
         EE_UNITS_UB_FLUSH_PLACEMENTS => {
             crate::units::placement::flush();
             0
