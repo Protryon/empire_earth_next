@@ -93,7 +93,7 @@ pub trait Production: UcRust {
     fn collision_sphere(&mut self, unit: u64) -> f32;
     fn is_citizen(&mut self, unit: u64) -> bool;
     fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64>;
-    fn goal_action(&mut self, goal: u64) -> i64;
+    fn goal_action(&mut self, goal: u64) -> u32;
     fn production_population(&mut self, unit: u64) -> i32;
     fn is_aircraft(&mut self, class: u64) -> bool;
     fn traffic_load(&mut self, unit: u64, traffic: i32) -> (i32, i32);
@@ -125,7 +125,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
         return false;
     }
     let category = h.class_profile(made).category;
-    let aircraft = (h.producer_type(unit) == UNIT_TYPE_CP_MISSILE_BASE && category == CATEGORY_MISSILE)
+    let aircraft = (h.unit_type_id(unit) == UNIT_TYPE_CP_MISSILE_BASE && category == CATEGORY_MISSILE)
         || h.is_aircraft(made)
         || category == CATEGORY_PROJECTILE;
     if aircraft {
@@ -152,7 +152,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
             success = false;
         }
     } else {
-        queue = if h.class_profile(made).family == FAMILY_HELICOPTER && h.producer_type(unit) != UNIT_TYPE_NAVY_YARD {
+        queue = if h.class_profile(made).family == FAMILY_HELICOPTER && h.unit_type_id(unit) != UNIT_TYPE_NAVY_YARD {
             2
         } else {
             1
@@ -307,7 +307,7 @@ pub(crate) mod game {
     use crate::units::{goal_obj, rust_goal::GoalAction};
     impl Production for Game {
         fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64 {
-            self.spawn_owner(unit).map_or(0, |id| self.spawn_at(class, Some(unit), m, i64::from(id)))
+            self.spawn_owner(unit).map_or(0, |id| self.spawn_at(class, Some(unit), m, id as i32))
         }
         fn align_yaw(&mut self, unit: u64, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]) {
             use ee_base::math::{transform::RotationOrder, types::GeTransformation};
@@ -397,8 +397,8 @@ pub(crate) mod game {
             goal_obj::delete_goal(attack);
             Some(gather)
         }
-        fn goal_action(&mut self, goal: u64) -> i64 {
-            goal_obj::invoke(goal, GoalAction::StartAction, (0, 0))
+        fn goal_action(&mut self, goal: u64) -> u32 {
+            goal_obj::invoke(goal, GoalAction::StartAction, (0, 0)) as u32
         }
         fn production_population(&mut self, unit: u64) -> i32 {
             crate::cp::player_world::total_population(rec::unit_player_handle(unit), true, false) as i32

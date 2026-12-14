@@ -42,7 +42,7 @@ impl UcHost for Citizen {
     fn tick_seconds(&mut self) -> f32 {
         self.base.tick_seconds()
     }
-    fn start_unit_action(&mut self, u: u64, a: i64) {
+    fn start_unit_action(&mut self, u: u64, a: u32) {
         self.base.start_unit_action(u, a)
     }
     fn unit_action_changed(&mut self, u: u64) {
@@ -221,7 +221,7 @@ impl UcHost for Priest {
     fn tick_seconds(&mut self) -> f32 {
         self.base.tick_seconds()
     }
-    fn start_unit_action(&mut self, u: u64, a: i64) {
+    fn start_unit_action(&mut self, u: u64, a: u32) {
         self.base.start_unit_action(u, a)
     }
     fn unit_action_changed(&mut self, u: u64) {

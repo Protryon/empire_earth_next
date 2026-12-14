@@ -6,8 +6,8 @@
 
 use ee_base::math::um::floor;
 
-const ACTION_IDLE: i64 = 5000;
-const ACTION_CLOSED: i64 = 15001;
+const ACTION_IDLE: u32 = 5000;
+const ACTION_CLOSED: u32 = 15001;
 /// a slow request's speed (`SpaceBuildingHasArrived`)
 const ARRIVED_SPEED: f32 = 0.05;
 
@@ -29,7 +29,7 @@ pub trait GateHost {
     fn player_id(&mut self, player: u64) -> u32;
     fn rotate(&mut self, piece: u64, direction: i32, index: i32);
     fn link_parts(&mut self, a: u64, b: u64);
-    fn start(&mut self, piece: u64, action: i64);
+    fn start(&mut self, piece: u64, action: u32);
     fn post(&mut self, piece: u64) -> [f32; 3];
     fn height(&mut self, x: f32, y: f32) -> f32;
     fn place_post(&mut self, piece: u64, point: [f32; 3]);
@@ -39,12 +39,12 @@ pub trait GateHost {
     fn complex(&mut self, unit: u64) -> u64;
     fn part(&mut self, class: u64, gate: u64, index: i32) -> u64;
     fn owner(&mut self, unit: u64) -> u32;
-    fn command(&mut self, unit: u64) -> i64;
+    fn command(&mut self, unit: u64) -> u32;
     fn built_alive(&mut self, unit: u64) -> bool;
     fn tile(&mut self, unit: u64) -> [i32; 2];
     fn face(&mut self, unit: u64, facing: WallFacing);
     fn occupants(&mut self, tile: [i32; 2]) -> Vec<u64>;
-    fn highlighted(&mut self, unit: u64) -> Option<i64>;
+    fn highlighted(&mut self, unit: u64) -> Option<u32>;
     fn targetable(&mut self, unit: u64) -> bool;
     fn previous(&mut self, unit: u64) -> u64;
     fn next(&mut self, unit: u64) -> u64;
@@ -163,7 +163,7 @@ fn gate_replaced<H: GateHost + ?Sized>(
         pieces[i as usize] = piece;
     }
     link(h, &pieces);
-    let start = |h: &mut H, piece: u64, action: i64| {
+    let start = |h: &mut H, piece: u64, action: u32| {
         if piece != 0 {
             h.start(piece, action);
         }
@@ -238,7 +238,7 @@ pub fn highlight_gate_walls<H: GateHost + ?Sized>(h: &mut H, player: u64, kind: 
 
 /// `EEFindGateWall(tile, direction)`: a highlighted living wall on the tile that can take a gate, its direction.
 pub fn find_gate_wall<H: GateHost + ?Sized>(h: &mut H, tile: [i32; 2]) -> Option<i64> {
-    h.occupants(tile).into_iter().filter(|&u| u != 0).find_map(|u| h.highlighted(u))
+    h.occupants(tile).into_iter().filter(|&u| u != 0).find_map(|u| h.highlighted(u)).map(i64::from)
 }
 
 /// `FindNearestTargetBuilding(unit)`: the first living targetable land building in rings 1..19 around the unit's
@@ -394,8 +394,8 @@ pub mod game {
         fn link_parts(&mut self, a: u64, b: u64) {
             cu_misc::link_part(&mut Game::default(), rec::complex_handle(a), rec::complex_handle(b));
         }
-        fn start(&mut self, piece: u64, action: i64) {
-            cu_body::start_action(&mut Game::default(), rec::complex_handle(piece), action as i32 as i64);
+        fn start(&mut self, piece: u64, action: u32) {
+            cu_body::start_action(&mut Game::default(), rec::complex_handle(piece), i64::from(action as i32));
         }
         fn post(&mut self, piece: u64) -> [f32; 3] {
             unit_geom::position_of(rec::complex_handle(piece))
@@ -445,8 +445,8 @@ pub mod game {
         fn owner(&mut self, unit: u64) -> u32 {
             host_fwd::player_id_of(rec::unit_player_handle(unit))
         }
-        fn command(&mut self, unit: u64) -> i64 {
-            with_unit(unit, |u| u.complex_unit().map_or(0, |c| i64::from(c.command_type()))).unwrap_or_default()
+        fn command(&mut self, unit: u64) -> u32 {
+            with_unit(unit, |u| u.complex_unit().map_or(0, |c| c.command_type())).unwrap_or_default()
         }
         fn built_alive(&mut self, unit: u64) -> bool {
             with_unit(unit, |u| u.complex_unit().is_some_and(|c| c.is_built()) && u.hit_points() > 0).unwrap_or(false)
@@ -475,13 +475,13 @@ pub mod game {
             }
             host_fwd::with_tile(handle, crate::world::Tile::unit_snapshot).unwrap_or_default()
         }
-        fn highlighted(&mut self, unit: u64) -> Option<i64> {
+        fn highlighted(&mut self, unit: u64) -> Option<u32> {
             with_unit(unit, |u| {
                 if !u.class()?.wall() || u.hit_points() <= 0 || !u.has_tile_node() {
                     return None;
                 }
                 let c = u.complex_unit()?;
-                c.complex_fields().mIsTinted.then(|| i64::from(c.complex_fields().mGateDirection as u32))
+                c.complex_fields().mIsTinted.then_some(c.complex_fields().mGateDirection)
             })
             .flatten()
         }
@@ -508,7 +508,7 @@ pub mod game {
             ucb_release::unit_created(&mut crate::units::uc_body::game::Game::default(), class, unit)
         }
         fn close_head(&mut self, class: u64, unit: u64) {
-            cu_body::start_action(&mut Game::default(), unit, ACTION_CLOSED);
+            cu_body::start_action(&mut Game::default(), unit, i64::from(ACTION_CLOSED));
             uck_kinds::game::action_changed(class, unit);
         }
         fn complete_space(&mut self, unit: u64) {
