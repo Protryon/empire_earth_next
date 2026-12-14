@@ -359,13 +359,11 @@ pub trait PmHost {
     /// The beginning and destination of a single movement leg.
     fn waypoint_leg(&mut self, obj: u64) -> Option<(GeTransformation, Ge3DPoint)> {
         let t = self.location(obj);
-        let mut target = Ge3DPoint::default();
-        (self.next_waypoint(obj, &mut target) == 0).then_some((t, target))
+        self.next_waypoint(obj).map(|target| (t, target))
     }
     /// `mWaypoints.size()`
     fn waypoint_count(&mut self, obj: u64) -> i32;
-    /// `GetNextWaypointPoint(out)` (0: written)
-    fn next_waypoint(&mut self, obj: u64, out: &mut Ge3DPoint) -> i32;
+    fn next_waypoint(&mut self, obj: u64) -> Option<Ge3DPoint>;
     /// `mWaypoints.begin()->mLocation.GetZ()`
     fn first_waypoint_z(&mut self, obj: u64) -> f32;
     /// `GetPathLength(io)`

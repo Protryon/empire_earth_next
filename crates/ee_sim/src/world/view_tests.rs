@@ -77,6 +77,10 @@ impl Drop for Fixture {
 }
 
 pub(crate) fn fixture() -> Fixture {
+    fixture_with_category(6)
+}
+
+pub(crate) fn fixture_with_category(category: u32) -> Fixture {
     let goal = crate::units::goal_obj::goal_new(11, false);
     crate::units::goal_obj::goal_set_id(goal, 0x1234);
     let (tree_id, tree_h, soldier_id, soldier_h, cargo_id, _cargo_h) = crate::world::game_hooks::with_world_mut(|w| {
@@ -86,7 +90,7 @@ pub(crate) fn fixture() -> Fixture {
         (tid, th, sid, sh, cid, ch)
     });
     let mut class = UnitClass::new();
-    class.fields.mCategory = 6;
+    class.fields.mCategory = category;
     class.fields.mUnitType = 0x2e7;
     class.fields.mFamily = 9;
     class.fields.mRange = 4.5;

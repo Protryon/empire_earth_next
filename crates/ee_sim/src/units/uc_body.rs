@@ -3,32 +3,6 @@
 
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 
-/// `unit->mIsDisabled`
-pub const EE_UNITS_UC_DISABLED: i32 = 11;
-/// `unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mMakesUnit`
-pub const EE_UNITS_UC_RESEARCH_MAKES_UNIT: i32 = 17;
-/// `gUnitClassTable[unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mUnitClass]`
-pub const EE_UNITS_UC_RESEARCH_CLASS: i32 = 18;
-/// `unit->mPlayer->mTechnologies->Research(unit->mCurrentResearch, unit)`
-pub const EE_UNITS_UC_RESEARCH: i32 = 21;
-/// unit `a`'s `mNextPart` (0: the unit's)
-pub const EE_UNITS_UC_NEXT_PART: i32 = 29;
-/// `unit->ContinueProduction()`
-pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
-/// `class->mDeathSpawnClass`
-pub const EE_UNITS_UC_DEATH_SPAWN_CLASS: i32 = 57;
-/// `unit->mContainer`
-pub const EE_UNITS_UC_CONTAINER: i32 = 58;
-/// `EEUGRust::NewAttackGround(f[0..3], false)`
-pub const EE_UNITS_UC_NEW_ATTACK_GROUND: i32 = 63;
-/// complex unit `a`'s `SetOwner(unit)`
-pub const EE_UNITS_UC_SET_OWNER: i32 = 66;
-/// complex unit `a`'s `SetGoal(goal b, 0, 0)`
-pub const EE_UNITS_UC_SET_GOAL: i32 = 68;
-/// complex unit `a`'s `mUnitClass->mMuzzleFlashEffect`
-pub const EE_UNITS_UC_MUZZLE_FLASH: i32 = 71;
-/// `gEffectManager->CreatePlacedEffect(f[0..3], effect a, NULL)`
-pub const EE_UNITS_UC_PLACED_EFFECT: i32 = 72;
 /// The effect kinds `Heal` draws between the healer and its target, and those it puts on the target.
 const HEAL_BETWEEN_KINDS: [u32; 5] = [0x14, 0x16, 0x21, 0x26, 0x40];
 const HEAL_ON_TARGET_KINDS: [u32; 24] = [
@@ -137,12 +111,6 @@ pub enum UcTypedOp<'a> {
         unit: u64,
         matrix: &'a [[f32; 4]; 4],
     },
-    Elevation {
-        class: u64,
-        unit: u64,
-        input: &'a crate::combat::EeCombatElevationIn,
-        out: &'a mut f32,
-    },
     TurretTransform {
         class: u64,
         unit: u64,
@@ -244,7 +212,7 @@ pub enum UnitEdit {
     AngularVelocity(ee_base::math::types::GeOrientation),
     Roll(f32),
     HealEffect(u32),
-    CamouflageTimer(u32),
+    Camouflaged(bool),
     ClearSpecial,
     WakeTimer(i32),
     TurretAngle(usize, f32),
@@ -361,7 +329,7 @@ impl UnitEdit {
                 }
             }
             Self::HealEffect(v) => c.mHealEffect.mValue = v,
-            Self::CamouflageTimer(v) => c.mCamouflageTimer = v,
+            Self::Camouflaged(v) => c.mCamouflageTimer = (c.mCamouflageTimer & 0x7fff_ffff) | (u32::from(v) << 31),
             Self::ClearSpecial => c.mIsSpecialAttack = false,
             Self::WakeTimer(v) => c.mWakeTimer = v,
             Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
@@ -513,6 +481,16 @@ pub struct UnitSound {
 
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
+    fn animation_state(&mut self, unit: u64) -> u32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mAnimation).unwrap_or_default()
+    }
+    fn animation_paused(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit(unit, |u| u.complex.mIsAnimationPaused).unwrap_or_default()
+    }
+    fn tile_terrain(&mut self, tile: u64) -> i64 {
+        crate::units::rec::with_read(|t| crate::units::rec::tile_view(t, tile).map(|v| v.terrain_type()))
+            .unwrap_or_default()
+    }
     fn animation_frame(&mut self, unit: u64) -> i64 {
         crate::units::rec::with_unit(unit, |u| i64::from(u.physical_model.frame)).unwrap_or_default()
     }
@@ -732,6 +710,41 @@ pub trait UcHost {
     fn unit_velocity(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
+    fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
+        crate::units::goal_calls::attack_ground(false, location)
+    }
+    fn assign_unit_goal(&mut self, unit: u64, goal: u64) {
+        #[cfg(not(test))]
+        crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
+        #[cfg(test)]
+        panic!("unexpected goal {goal} on {unit}");
+    }
+    fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
+        #[cfg(not(test))]
+        crate::units::u12a_small::set_owner(&mut crate::units::cu_body::game::Game::default(), shot, owner);
+        #[cfg(test)]
+        panic!("unexpected projectile {shot} owned by {owner}");
+    }
+    fn death_spawn(&mut self, class: u64) -> u64 {
+        let id = crate::units::rec::with_class(class, |c| c.links().mDeathSpawnClass).flatten();
+        crate::world::unit_class::class_id_to_handle(id)
+    }
+    fn death_origin(&mut self, unit: u64) -> u64 {
+        #[cfg(not(test))]
+        {
+            let container = crate::units::cu_records::Query::Container.live(unit) as u64;
+            if container == 0 {
+                unit
+            } else {
+                container
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected death origin {unit}")
+    }
+    fn muzzle_flash(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_unit_class(unit, |_, c| c.links.mMuzzleFlashEffect.raw() as u64).unwrap_or_default()
+    }
     fn new_attack_goal(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::goal_calls::attack(false, unit, target, false)
     }
@@ -771,6 +784,22 @@ pub trait UcHost {
         crate::units::audio::play(sound, crate::units::audio::Playback::Spatial(parameters));
         #[cfg(test)]
         panic!("unexpected sound {sound} {parameters:?}")
+    }
+    fn building_disabled(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit(unit, |u| u.complex.mIsDisabled).unwrap_or(false)
+    }
+    fn complete_research(&mut self, unit: u64) -> Option<u64> {
+        crate::units::tech_cases::complete_research(unit)
+    }
+    fn continue_production(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        if crate::units::rec::with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
+            .unwrap_or(false)
+        {
+            crate::units::cu_body::start_production(&mut crate::units::cu_body::game::Game::default(), unit);
+        }
+        #[cfg(test)]
+        panic!("unexpected production queue {unit}")
     }
     fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
         #[cfg(not(test))]
@@ -862,6 +891,17 @@ pub trait UcHost {
         [m[0][3], m[1][3], m[2][3]]
     }
 
+    fn ground_type(&mut self, tile: u64) -> i64 {
+        crate::units::rec::with_tile(tile, |t| t.terrain_type()).unwrap_or_default()
+    }
+    fn on_map_edge(&mut self, [x, y]: [i32; 2]) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::units::host_fwd::is_edge_tile(x, y)
+        }
+        #[cfg(test)]
+        panic!("unexpected edge read at {x},{y}")
+    }
     fn unit_tile(&mut self, unit: u64) -> u64 {
         crate::units::rec::unit_tile_handle(unit)
     }
@@ -892,7 +932,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             use crate::units::uu_cloak::{game::Game, land_continent_of};
-            let planet = land_continent_of(&mut Game::default(), unit);
+            let planet = land_continent_of(&mut Game, unit);
             self.edit_unit(unit, UnitEdit::Planet(planet));
         }
         #[cfg(test)]
@@ -956,6 +996,12 @@ pub trait UcHost {
     }
     fn new_location_2d(&mut self, [x, y]: [f32; 2]) -> u64 {
         self.new_location([x, y, 0.0])
+    }
+    fn next_part(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.next_part_handle()))
+    }
+    fn previous_part(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.previous_part_handle()))
     }
     fn unit_command(&mut self, unit: u64) -> i64 {
         crate::units::rec::with_read(|t| {
@@ -1211,7 +1257,7 @@ pub trait UcHost {
         let fields = crate::world::game_hooks::shared().graphic_effects.active_fields(graphic).unwrap_or_default();
         Some((graphic, fields.mKind as u32))
     }
-    fn create_heal_effect(&mut self, request: EffectRequest<'static>) -> EffectCreated {
+    fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
         crate::world::effects::effects().create(&request)
     }
     fn active_heal_effect(&self, unit: u64) -> EffectHandle {
@@ -1326,12 +1372,6 @@ pub trait UcHost {
             UcTypedOp::Ripple { class, unit, .. } => {
                 self.uc(crate::units::uc_anim::EE_UNITS_UC_RIPPLE_EFFECT_AT, class, unit, 0, 0, 0, &mut [0.; 4])
             }
-            UcTypedOp::Elevation { class, unit, out, .. } => {
-                let mut f = [0.; 4];
-                self.uc(crate::units::uc_rest::EE_UNITS_UC_R_ELEVATION, class, unit, 0, 0, 0, &mut f);
-                *out = f[0];
-                0
-            }
             UcTypedOp::TurretTransform { class, unit, index, .. } => self.uc(
                 crate::units::uc_anim::EE_UNITS_UC_TURRET_PART_TRANSFORM,
                 class,
@@ -1355,28 +1395,6 @@ pub trait UcHost {
     }
 }
 
-/// One body's statements on its class and unit.
-struct Body<'h, H: UcHost + ?Sized> {
-    h: &'h mut H,
-    class: u64,
-    unit: u64,
-}
-
-impl<H: UcHost + ?Sized> Body<'_, H> {
-    fn s(&mut self, op: i32) -> i64 {
-        self.h.uc(op, self.class, self.unit, 0, 0, 0, &mut [0.0; 4])
-    }
-    fn sa(&mut self, op: i32, a: u64) -> i64 {
-        self.h.uc(op, self.class, self.unit, a, 0, 0, &mut [0.0; 4])
-    }
-    fn sab(&mut self, op: i32, a: u64, b: i64) -> i64 {
-        self.h.uc(op, self.class, self.unit, a, b, 0, &mut [0.0; 4])
-    }
-    fn sf(&mut self, op: i32, a: u64, f: &mut [f32; 4]) -> i64 {
-        self.h.uc(op, self.class, self.unit, a, 0, 0, f)
-    }
-}
-
 /// `Heal(unit)`: the healer's path dropped; in range of its heal goal's target, the heal animation and the class's
 /// heal effect (between the two or on the target, by the effect's kind), kept as the unit's heal effect.
 pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
@@ -1397,7 +1415,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
         None
     };
     let handle = if let Some(place) = place {
-        let created = h.create_heal_effect(EffectRequest { graphic_effect, place });
+        let created = h.create_effect_at(EffectRequest { graphic_effect, place });
         if created.result != 0 {
             return;
         }
@@ -1414,8 +1432,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
 /// technology researched), the orbitals, camouflage, effects, the rotting parts, the production queue and the
 /// garrison's healing.
 pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut b = Body { h, class, unit };
-    let production = if let Some(start) = UnitTick::snapshot(b.h, unit) {
+    let production = if let Some(start) = UnitTick::snapshot(h, unit) {
         if start.disabled && start.alive {
             return;
         }
@@ -1425,52 +1442,50 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             0
         }
     } else {
-        if b.s(EE_UNITS_UC_DISABLED) != 0 && b.h.living(unit) {
+        if h.building_disabled(unit) && h.living(unit) {
             return;
         }
-        let time = b.h.production_time(unit);
-        if time > 0 && b.h.living(unit) {
+        let time = h.production_time(unit);
+        if time > 0 && h.living(unit) {
             time
         } else {
             0
         }
     };
-    if production > 0 && !b.h.cinematic() {
-        let mut step = b.h.tick_ms();
+    if production > 0 && !h.cinematic() {
+        let mut step = h.tick_ms();
         if step == 0 {
             step = 1;
         }
         let mut left = production.wrapping_sub(step);
-        if b.h.instant_build(unit) && left >= 0 {
+        if h.instant_build(unit) && left >= 0 {
             left = -1;
         }
         if left <= 0 {
             left = 0;
-            if b.s(EE_UNITS_UC_RESEARCH_MAKES_UNIT) != 0 {
-                let made = b.s(EE_UNITS_UC_RESEARCH_CLASS) as u64;
-                if !b.h.is_land_building(made) && !b.h.finish_production(class, unit, made) {
+            if let Some(made) = h.complete_research(unit) {
+                if !h.is_land_building(made) && !h.finish_production(class, unit, made) {
                     left = 5000;
                 }
             } else {
-                b.s(EE_UNITS_UC_RESEARCH);
-                b.h.stop_unit_effect(unit);
+                h.stop_unit_effect(unit);
             }
         }
-        b.h.edit_unit(b.unit, UnitEdit::ProductionTime(left));
+        h.edit_unit(unit, UnitEdit::ProductionTime(left));
     }
-    b.h.advance_orbitals(unit);
-    b.h.advance_camouflage(class, unit);
-    b.h.advance_effects(class, unit);
-    if b.h.unit_command(unit) == ACTION_UNIT_ROTTING {
-        let time = b.h.advance_rot(unit);
-        let mut linked = b.sa(EE_UNITS_UC_NEXT_PART, 0) as u64;
+    h.advance_orbitals(unit);
+    h.advance_camouflage(class, unit);
+    h.advance_effects(class, unit);
+    if h.unit_command(unit) == ACTION_UNIT_ROTTING {
+        let time = h.advance_rot(unit);
+        let mut linked = h.next_part(unit);
         while linked != 0 {
-            b.h.edit_unit(linked, UnitEdit::RottingTime(time));
-            linked = b.sa(EE_UNITS_UC_NEXT_PART, linked) as u64;
+            h.edit_unit(linked, UnitEdit::RottingTime(time));
+            linked = h.next_part(linked);
         }
     }
-    b.s(EE_UNITS_UC_CONTINUE_PRODUCTION);
-    crate::units::uc_anim::heal_garrison(b.h, class, unit);
+    h.continue_production(unit);
+    crate::units::uc_anim::heal_garrison(h, class, unit);
 }
 
 /// `UpdateAnimal(unit)`: physics, effects, timers and animation; fires on attack frames and lets its carcass rot.
@@ -1519,36 +1534,35 @@ pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// that point (a ground attack from there, owned by the dying unit), with the muzzle flash.
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // the original's `!(z > 0)`: a NaN height is raised too
 pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut b = Body { h, class, unit };
-    let spawn = b.s(EE_UNITS_UC_DEATH_SPAWN_CLASS) as u64;
+    let spawn = h.death_spawn(class);
     if spawn == 0 {
         return;
     }
-    let container = b.s(EE_UNITS_UC_CONTAINER) as u64;
-    let at = if container == 0 { unit } else { container };
-    let [px, py, pz] = b.h.physical_position(at);
-    let mut point = [px, py, pz, 0.];
-    let tile = b.h.tile_coords(at);
+    let at = h.death_origin(unit);
+    let mut point = h.physical_position(at);
+    let tile = h.tile_coords(at);
     if !(point[2] > 0.0) {
         point[2] = 0.3;
     }
-    let created = if let Some(id) = b.h.spawn_owner(unit) {
-        let new_unit = b.h.spawn_on_tile(spawn, None, tile, id as i32);
-        b.h.complex_handle(new_unit)
+    let created = if let Some(id) = h.spawn_owner(unit) {
+        let new_unit = h.spawn_on_tile(spawn, None, tile, id as i32);
+        h.complex_handle(new_unit)
     } else {
         0
     };
-    let goal = b.sf(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, &mut point.clone());
-    b.h.edit_unit(created, UnitEdit::Velocity(0.));
-    b.h.edit_unit(created, UnitEdit::OwnLauncher);
-    b.sa(EE_UNITS_UC_SET_OWNER, created);
-    b.h.edit_unit(created, UnitEdit::ProjectileStart([point[0], point[1], point[2]]));
-    b.sab(EE_UNITS_UC_SET_GOAL, created, goal);
-    b.h.start_unit_action(created, ACTION_ADVANCE);
-    b.h.unit_action_changed(created);
-    let flash = b.sa(EE_UNITS_UC_MUZZLE_FLASH, created) as u64;
+    let goal = h.ground_attack(point);
+    h.edit_unit(created, UnitEdit::Velocity(0.));
+    h.edit_unit(created, UnitEdit::OwnLauncher);
+    h.set_projectile_owner(created, unit);
+    h.edit_unit(created, UnitEdit::ProjectileStart(point));
+    h.assign_unit_goal(created, goal);
+    h.start_unit_action(created, ACTION_ADVANCE);
+    h.unit_action_changed(created);
+    let flash = h.muzzle_flash(created);
     if flash != 0 {
-        b.sf(EE_UNITS_UC_PLACED_EFFECT, flash, &mut point.clone());
+        let [x, y, z] = point;
+        let at = ee_base::math::types::Ge3DPoint { x, y, z };
+        h.create_effect_at(EffectRequest { graphic_effect: flash, place: EffectPlace::Placed { at } });
     }
 }
 
@@ -1575,9 +1589,6 @@ pub(crate) mod game {
         }
         #[allow(clippy::too_many_arguments)]
         fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
-                return v;
-            }
             if let Some(v) = crate::units::uc_view::uc_view(&mut self.scratch, op, class, unit, a, b, c, f) {
                 return v;
             }

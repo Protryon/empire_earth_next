@@ -2,9 +2,9 @@
 
 use crate::units::atc;
 use crate::units::cu_records::Query;
+
 use crate::units::goals;
 use crate::units::rec;
-use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
 
 /// `kGoalBuildRepair` (an `EEUnitGoal`'s `mKind`)
 const CU_VIEW_GOAL_BUILD_REPAIR: u8 = 4;
@@ -199,86 +199,6 @@ pub(crate) fn current_player() -> Option<u64> {
     crate::units::goal_obj::with_world_read(|t| {
         crate::world::WorldView::global(t).and_then(|w| w.current_player()).map(|p| p.handle())
     })
-}
-
-/// The answer of the cloaking utilities' statement `op` (uu_cloak.rs's statements) when it is a plain record read or
-/// store (None: a world call, the sight host's: EEComplexUnit.cpp). Units round 14: EECloakingUtilities.cpp is gone.
-pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
-    use crate::units::uu_cloak::*;
-    let o = U(a);
-    let v = match op {
-        EE_UNITS_CK_COMMAND_TYPE => o.command_type(),
-        EE_UNITS_CK_TERRAIN
-        | EE_UNITS_CK_IS_EDGE
-        | EE_UNITS_CK_ROT_FRACTION
-        | EE_UNITS_CK_HAS_ROTTING_TIME
-        | EE_UNITS_CK_CURRENT_PLAYER
-        | EE_UNITS_CK_ENEMY_OF_VIEWER
-        | EE_UNITS_CK_OBSERVER => {
-            return crate::world::game_hooks::with_world(|w| {
-                if op == EE_UNITS_CK_TERRAIN {
-                    let tile = w.map().and_then(|m| m.tile(i64::from(c as u32), i64::from(d as u32)));
-                    return Some(tile.map_or(-1, |t| i64::from(t.terrain_type())));
-                }
-                if op == EE_UNITS_CK_IS_EDGE {
-                    let r = &w.map()?.rts;
-                    let (x, y) = (c as i32, d as i32);
-                    return Some(i64::from(
-                        x.wrapping_add(y) == r.mL195608
-                            || y.wrapping_sub(x) == r.mL195610
-                            || x.wrapping_add(y) == r.mL19560C
-                            || x.wrapping_sub(y) == r.mL195610,
-                    ));
-                }
-                if matches!(op, EE_UNITS_CK_ROT_FRACTION | EE_UNITS_CK_HAS_ROTTING_TIME) {
-                    let Some(u) = rec::unit_in(w, a) else { return Some(0) };
-                    let Some(cls) = u.unit.mUnitClass.and_then(|id| w.class(id)) else { return Some(0) };
-                    let time = cls.fields.mRottingTime;
-                    if op == EE_UNITS_CK_HAS_ROTTING_TIME {
-                        return Some(i64::from(time != 0));
-                    }
-                    return Some(
-                        u.unit
-                            .mComplexUnit
-                            .and_then(|id| w.units().get(id))
-                            .map_or(0, |cx| bits(cx.complex.mRottingAwayTime as f32 / time as f32)),
-                    );
-                }
-                let viewer = crate::world::WorldView::from_world(w)?.current_player()?.handle();
-                Some(match op {
-                    EE_UNITS_CK_CURRENT_PLAYER => viewer as i64,
-                    EE_UNITS_CK_ENEMY_OF_VIEWER => Query::StanceToward(viewer).get(w, a),
-                    _ => w
-                        .player_id_of_addr(viewer as usize)
-                        .and_then(|id| w.player(id))
-                        .map_or(0, |p| i64::from(p.rts.mObserverMode)),
-                })
-            });
-        }
-        EE_UNITS_CK_IS_CLOAKABLE => with_unit(a, |u| i64::from(u.complex.mIsCloakable)).unwrap_or(0),
-        EE_UNITS_CK_IS_CLOAKED => with_unit(a, |u| i64::from(u.complex.mIsCloaked)).unwrap_or(0),
-        EE_UNITS_CK_OPACITY => with_unit(a, |u| bits(u.complex.mOpacity)).unwrap_or(0),
-        EE_UNITS_CK_PLAYER => o.player() as i64,
-        EE_UNITS_CK_CLOAKED => with_unit(a, |u| long(u.complex.mCloaked as i32)).unwrap_or(0),
-        EE_UNITS_CK_CLEAR_CLOAKED | EE_UNITS_CK_KEEP_CLOAK | EE_UNITS_CK_SET_PLANET => {
-            with_unit_mut(a, |u| match op {
-                EE_UNITS_CK_CLEAR_CLOAKED => u.complex.mCloaked = 0,
-                EE_UNITS_CK_KEEP_CLOAK => u.complex.mCloaked = c as u32,
-                _ => u.complex.mPlanetID = c as u16,
-            });
-            0
-        }
-        EE_UNITS_CK_IS_LAND => i64::from(crate::astar::continent_grid::is_land(c as i32)),
-        EE_UNITS_CK_FIRST_UNIT => crate::world::game_hooks::world_units_first() as i64,
-        EE_UNITS_CK_NEXT_UNIT => rec::tile_node_links(o.tile_node()).0 as i64,
-        EE_UNITS_CK_TILE_X => with_unit(a, |u| long(u.rts.mTileX)).unwrap_or(0),
-        EE_UNITS_CK_TILE_Y => with_unit(a, |u| long(u.rts.mTileY)).unwrap_or(0),
-        EE_UNITS_CK_COMPLEX_OF => o.complex().0 as i64,
-        EE_UNITS_CK_DOMAINS => rec::with_unit_class(a, |_, cls| i64::from(cls.fields.mDomains)).unwrap_or(0),
-        EE_UNITS_CK_UNIT_TYPE => rec::with_unit_class(a, |_, cls| ulong(cls.fields.mUnitType)).unwrap_or(0),
-        _ => return None,
-    };
-    Some(v)
 }
 
 /// The answer of the store host's statement `op` (us_check.rs's and us_fill.rs's statements; units round 14: every
@@ -643,25 +563,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
             atc::host_remove_plane(c, p(unit), p(plane));
         }
     }
-}
-
-pub(crate) fn cond_host_view(op: i32, a: u64, b: u64) -> Option<i64> {
-    use crate::units::cls_condition::*;
-    Some(match op {
-        EE_UNITS_COND_CONDITION_TARGET => {
-            crate::units::cu_world::condition_target(&mut crate::units::cu_body::game::Game::default(), a) as i64
-        }
-        EE_UNITS_COND_IN_REACH => i64::from(crate::units::u12a_small::is_in_reach(
-            Default::default(),
-            &mut crate::units::cu_body::game::Game::default(),
-            a,
-            b,
-        )),
-        EE_UNITS_COND_CAN_REACH => {
-            i64::from(crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::default(), a, b, false))
-        }
-        _ => return None,
-    })
 }
 
 impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game {
@@ -1064,10 +965,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         disabled_unprotected(U(carrier))
     }
     fn is_transport(&mut self, unit: u64) -> bool {
-        crate::units::uc_is::ee_units_uc_is(rec::unit_class_handle(unit), EE_UNITS_UC_IS_TRANSPORT)
+        rec::with_unit_class(unit, |_, c| c.fields.is_transport()).unwrap_or(false)
     }
     fn is_air_base(&mut self, unit: u64) -> bool {
-        crate::units::uc_is::ee_units_uc_is(rec::unit_class_handle(unit), EE_UNITS_UC_IS_AIR_BASE)
+        rec::with_unit_class(unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
     }
     fn held_sort(&mut self, unit: u64) {
         rec::with_units_mut(|units| {

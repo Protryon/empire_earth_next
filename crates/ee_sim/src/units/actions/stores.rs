@@ -105,7 +105,7 @@ impl ActionReads<'_> {
     pub(super) fn unit_next_waypoint(&mut self) {
         self.note(ActionNote::UnitNextWaypoint, 0, 0);
         #[cfg(not(test))]
-        crate::units::waypoints::next_safe(self.host.unit);
+        crate::units::waypoints::advance_waypoint(self.host.unit);
     }
     pub(super) fn death_effect(&mut self) {
         self.note(ActionNote::DeathEffect, 0, 0);

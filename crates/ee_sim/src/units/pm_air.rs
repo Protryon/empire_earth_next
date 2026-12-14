@@ -164,11 +164,11 @@ pub(crate) fn heli_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let height = rd!(c, u, mHeight);
     let o = c.h.orientation(u.obj);
     ypr(&mut t, o.yaw, o.pitch, o.roll);
-    let mut target = Ge3DPoint::default();
+    let mut target;
     let distance;
     let climb;
-    if c.h.waypoint_count(u.obj) > 0 {
-        c.h.next_waypoint(u.obj, &mut target);
+    if let Some(next) = c.h.next_waypoint(u.obj) {
+        target = next;
         target.z = height;
         let d = l.distance_to(target);
         if d >= 0.05 {
@@ -546,10 +546,10 @@ fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool) {
     let o = c.h.orientation(u.obj);
     ypr(&mut t, o.yaw, o.pitch, o.roll);
     c.h.set_location(u.obj, &t);
-    let mut target = Ge3DPoint::default();
+    let mut target;
     let distance;
-    if c.h.waypoint_count(u.obj) > 0 {
-        c.h.next_waypoint(u.obj, &mut target);
+    if let Some(next) = c.h.next_waypoint(u.obj) {
+        target = next;
         target.z = rd!(c, u, mHeight);
         let d = l.distance_to(target);
         if d < 0.05 {

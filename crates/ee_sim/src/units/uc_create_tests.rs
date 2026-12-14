@@ -119,7 +119,7 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
     assert!(h.has(EE_UNITS_UC_CHAIN_CAPTURE));
     assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLS);
     assert!(h.notices.contains(&CreationEvent::Attach { unit: 90, effect: 1, keep: false }));
-    assert_eq!(h.args(EE_UNITS_UC_SET_GOAL), [(91, 92, 0)]);
+    assert_eq!(h.assigned, [(91, 92)]);
     assert!(h.edits.iter().any(|(_, _, e)| matches!(e, UnitEdit::Velocity(2.5))));
     assert!(h.edits[..h.launches[0].0].iter().any(|&(_, target, edit)| target == 91
         && matches!(edit, UnitEdit::Height(_))));
@@ -136,7 +136,9 @@ fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
     assert!(!h.projections_to_tile.is_empty());
     assert!(h.spawn_tiles.is_empty());
     assert_eq!(h.launches[0].1, 33);
-    assert!(h.has(EE_UNITS_UC_NEW_ATTACK_GROUND));
+    assert_eq!(h.attacks.len(), 1);
+    assert_eq!(h.assigned, [(77, 77)]);
+    assert_eq!(h.owners, [(77, 2)]);
 }
 
 #[test]
@@ -195,7 +197,7 @@ fn a_safe_location_is_sought_by_computer_players_only() {
     h.escape = Some([1.0, 2.0]);
     find_safe_location(&mut h, 1, 2);
     assert_eq!(h.start_actions[0].1, ACTION_PREPARE_TO_MOVE);
-    assert_eq!(h.args(EE_UNITS_UC_SET_GOAL_SELF), [(44, 0, 0)]);
+    assert_eq!(h.assigned, [(2, 44)]);
 }
 
 #[test]

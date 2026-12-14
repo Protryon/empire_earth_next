@@ -229,14 +229,8 @@ impl PmHost for World {
     fn waypoint_count(&mut self, obj: u64) -> i32 {
         self.u(obj).waypoints.len() as i32
     }
-    fn next_waypoint(&mut self, obj: u64, out: &mut Ge3DPoint) -> i32 {
-        match self.u(obj).waypoints.first() {
-            Some(p) => {
-                *out = *p;
-                0
-            }
-            None => 7,
-        }
+    fn next_waypoint(&mut self, obj: u64) -> Option<Ge3DPoint> {
+        self.u(obj).waypoints.first().copied()
     }
     fn first_waypoint_z(&mut self, obj: u64) -> f32 {
         self.u(obj).waypoints.first().map(|p| p.z).unwrap_or(0.0)

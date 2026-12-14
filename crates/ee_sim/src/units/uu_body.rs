@@ -1519,10 +1519,9 @@ pub mod game {
     }
 
     pub(crate) fn can_priest_convert(unit: u64, target: u64) -> bool {
-        use crate::units::{rec, uc_is, ucp_people};
+        use crate::units::{rec, ucp_people};
         target != 0
-            && rec::with_unit_class(unit, |_, class| uc_is::is(uc_is::EE_UNITS_UC_IS_PRIEST, &class.fields, || false))
-                .unwrap_or(false)
+            && rec::with_unit_class(unit, |_, class| class.fields.is_priest()).unwrap_or(false)
             && ucp_people::game::conversion(unit, target).0
     }
 

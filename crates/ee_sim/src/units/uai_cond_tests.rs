@@ -389,17 +389,11 @@ impl UaiHost for Mock {
     }
 }
 
-fn run(h: &mut Mock, op: i32, b: u64, c: i64) -> (Option<i64>, EeUnitsCondIo) {
-    let mut io = EeUnitsCondIo::default();
-    let v = compound(h, op, 7, b, c, &mut io);
-    (v, io)
-}
-
 #[test]
-fn other_operations_are_not_answered() {
+fn empty_queue_does_not_set_a_goal() {
     let mut h = Mock::default();
-    assert_eq!(run(&mut h, EE_UNITS_COND_MOVE_FREELY, 0, 0).0, None);
-    assert!(h.log.is_empty());
+    assert_eq!(build_queue(&mut h, 7, true), 0);
+    assert_eq!(h.ops(), vec![Step::PopBuildTarget]);
 }
 
 #[test]
@@ -498,21 +492,19 @@ fn the_obstacle_wait_rounds_as_the_original() {
     .answer(Step::ActiveGoal, 0, 30)
     .float(Step::Random, 0, 1.0)
     .answer(Step::GoalKind, 30, 2);
-    let (answer, io) = run(&mut h, EE_UNITS_COND_OBSTACLE, 0, 0);
-    assert_eq!(answer, Some(1));
-    assert_eq!(io.f, 2000.5);
-    assert_eq!(io.p, [0.75, 1.25, 0.0]);
+    assert!(obstacle(&mut h, 7));
+
     assert_eq!(*h.ops().last().unwrap(), Step::ClearCollisionCount);
     let mut h = Mock { motion: Motion { collisions: 4000.0, ..Default::default() }, ..Default::default() }.float(
         Step::Random,
         0,
         1.0,
     );
-    assert_eq!(run(&mut h, EE_UNITS_COND_OBSTACLE, 0, 0).0, Some(0));
+    assert!(!obstacle(&mut h, 7));
     let at = h.ops().iter().position(|o| *o == Step::Random).unwrap();
     assert_eq!(h.log[at + 1].0, Step::Motion);
     let mut h = Mock::default().answer(Step::HasBlocking, 0, 1);
-    assert_eq!(run(&mut h, EE_UNITS_COND_OBSTACLE, 0, 0).0, Some(1));
+    assert!(obstacle(&mut h, 7));
     assert_eq!(h.ops(), vec![Step::HasBlocking]);
 }
 
@@ -524,29 +516,28 @@ fn flags_and_ranges() {
         h.behavior.mCanFlee = mask & 2 != 0;
         h.behavior.mCanPursuePastInitialContactLOS = mask & 4 != 0;
         h.behavior.mReturnsToInitialContactLocation = mask & 8 != 0;
-        assert_eq!(run(&mut h, EE_UNITS_COND_BEHAVIOR, 0, 0).0, Some(mask));
+        assert_eq!(behavior_flags(&mut h, 7), mask);
         assert_eq!(h.ops(), vec![Step::Behavior]);
         h.log.clear();
     }
     let mut h = Mock::default().answer(Step::HasHuman, 0, 1);
-    assert_eq!(run(&mut h, EE_UNITS_COND_OWNER, 0, 0).0, Some(2));
+    assert_eq!(owner_flags(&mut h, 7), 2);
     let mut h = Mock::default().float(Step::DefaultResponseRange, 0, 12.0);
-    let (v, io) = run(&mut h, EE_UNITS_COND_RESPONSE_RANGE, 0, 0);
-    assert_eq!((v, io.f), (Some(0), 12.0));
+    assert_eq!(response_range(&mut h, 7), 12.0);
     let mut h = Mock::default().answer(Step::Herd, 0, 9).answer(Step::HerdGroupFlee, 9, 1);
-    assert_eq!(run(&mut h, EE_UNITS_COND_HERD, 0, 0).0, Some(9));
+    assert_eq!(herd_flags(&mut h, 7), 9);
     let mut h = Mock::default().answer(Step::EnemiesNear, 4, 1);
-    assert_eq!(run(&mut h, EE_UNITS_COND_MEMBER, 4, 3).0, Some(1));
+    assert!(member(&mut h, 7, 4, Member::EnemiesNear));
 }
 
 #[test]
 fn off_map_tests_floor_the_location() {
     let mut h = Mock { location: [2.6, 5.2, 0.0], ..Default::default() };
-    assert_eq!(run(&mut h, EE_UNITS_COND_OFF_MAP, 0, 0).0, Some(1));
+    assert!(map_test(&mut h, 7, MapCheck::OffMap));
     let t = *h.asked(Step::ValidTile).unwrap();
     assert_eq!((t.2, t.3), (2, 5));
     let mut h = Mock::default().answer(Step::Stray, 0, 1);
-    assert_eq!(run(&mut h, EE_UNITS_COND_OFF_MAP, 0, 2).0, Some(1));
+    assert!(map_test(&mut h, 7, MapCheck::Stray));
 }
 
 #[test]
@@ -556,26 +547,23 @@ fn drop_location_starts_clear_but_ground_height_uses_the_input_position() {
         0,
         -1.5,
     );
-    let mut io = EeUnitsCondIo { p: [99.0; 3], f: 2.0 };
-    let target = compound(&mut h, EE_UNITS_COND_DROP_LOCATION, 7, 0, 0, &mut io);
+    let (target, point) = drop_location(&mut h, 7);
     assert_eq!(h.point_input, Some([0.0; 3]));
-    assert_eq!((target, io.p), (Some(44), [1.0, 2.0, 3.0]));
-    assert_eq!(compound(&mut h, EE_UNITS_COND_GROUND_Z, 7, 0, 0, &mut io), Some(0));
-    assert_eq!(h.point_input, Some([1.0, 2.0, 3.0]));
-    assert_eq!(io.p, [1.0, 2.0, 3.0]);
-    assert_eq!(io.f, -1.5);
+    assert_eq!((target, point), (44, [1.0, 2.0, 3.0]));
+    assert_eq!(h.ground_point(point), -1.5);
+    assert_eq!(h.point_input, Some(point));
     assert_eq!(h.ops(), vec![Step::FindDrop, Step::GroundPoint]);
 }
 
 #[test]
 fn the_build_queue_starts_the_next_site() {
     let mut h = Mock::default().answer(Step::PopBuildTarget, 0, 31).answer(Step::NewBuildRepair, 31, 32);
-    assert_eq!(run(&mut h, EE_UNITS_COND_BUILD_QUEUE, 0, 1).0, Some(1));
+    assert_eq!(build_queue(&mut h, 7, true), 1);
     let set = *h.asked(Step::SetGoal).unwrap();
     assert_eq!((set.1, set.2), (32, 0));
     assert_eq!(h.asked(Step::StartAction).unwrap().2, 8017);
     let mut h = Mock::default().answer(Step::CitizenQueueSize, 0, 3);
-    assert_eq!(run(&mut h, EE_UNITS_COND_BUILD_QUEUE, 0, 0).0, Some(3));
+    assert_eq!(build_queue(&mut h, 7, false), 3);
 }
 
 #[test]
@@ -587,18 +575,18 @@ fn the_attack_goal_flags() {
         .answer(Step::Disabled, 21, 1)
         .answer(Step::Stance, 21, 1)
         .answer(Step::ConvertAttack, 20, 1);
-    assert_eq!(run(&mut h, EE_UNITS_COND_ATTACK_GOAL, 0, 0).0, Some(5));
+    assert_eq!(attack_flags(&mut h, 7), 5);
     let mut h = Mock::default();
-    assert_eq!(run(&mut h, EE_UNITS_COND_ATTACK_GOAL, 0, 0).0, Some(0));
+    assert_eq!(attack_flags(&mut h, 7), 0);
 }
 
 #[test]
 fn a_launch_drops_a_vanished_exiting_unit() {
     let mut h = Mock::default().answer(Step::ExitingId, 0, 12).answer(Step::WorldUnit, 0, 13);
     h.answers.insert((Step::ComplexOf, 13), 14);
-    assert_eq!(run(&mut h, EE_UNITS_COND_LAUNCH, 0, 1).0, Some(0));
+    assert!(!launch(&mut h, 7, true));
     assert_eq!(h.asked(Step::SetExiting).unwrap().2, -1);
     assert_eq!(h.asked(Step::RemovePlane).unwrap().1, 14);
     let mut h = Mock::default().answer(Step::ExitingId, 0, -1).answer(Step::TrafficQueueLength, 0, 2);
-    assert_eq!(run(&mut h, EE_UNITS_COND_LAUNCH, 0, 0).0, Some(1));
+    assert!(launch(&mut h, 7, false));
 }
