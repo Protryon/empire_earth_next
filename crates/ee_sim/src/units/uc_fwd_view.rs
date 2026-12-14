@@ -20,7 +20,6 @@ use crate::units::cu_small::*;
 use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
-use crate::units::uc_class::EE_UNITS_UC_REGISTER_CLASS;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
@@ -315,10 +314,6 @@ pub(crate) fn fwd_view(
             }
             (Kind::Transports, EE_UNITS_UCX_SET_TRANSFORMATION) => set_transformation(unit, a),
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
-            (_, EE_UNITS_UC_REGISTER_CLASS) => {
-                register_class(a);
-                0
-            }
             (_, EE_UNITS_UC_ATC_CARGO) => {
                 let id = player_atc(x.u()?.player()?.handle(), b)?;
                 crate::units::atc::with_atc(id, |atc| i64::from(atc.cargo(c as i32)))?

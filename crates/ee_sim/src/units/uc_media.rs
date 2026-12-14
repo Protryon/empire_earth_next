@@ -1,8 +1,6 @@
 //! Load class assets in dependency order. Snapshot object identifiers before
 //! I/O and resolve technology nodes and related classes only as needed.
 
-#[cfg(not(test))]
-use crate::units::uc_class::ClassOp;
 use crate::world::unit_class_fields::{
     ButtonHandle, EeUnitsUnitClassLinks, GraphicObjectHandle, SoundObjectHandle, EE_UNIT_CLASS_EFFECTS,
 };
@@ -214,7 +212,11 @@ pub(super) fn base_media(class: u64, player: u64, load: bool, priest: bool) {
             Dependency::Effect(effect) => crate::world::effects::load_media(effect, load),
         },
     );
-    ClassOp::MediaLoaded(load).run(class);
+    crate::world::game_hooks::with_world_mut(|w| {
+        if let Some(c) = w.unit_classes_mut().by_handle_mut(class) {
+            c.is_media_loaded = load;
+        }
+    });
 }
 
 #[cfg(test)]

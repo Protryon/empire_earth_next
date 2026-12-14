@@ -19,7 +19,6 @@ use crate::units::unit_sweep::*;
 use crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING as PENDING;
 /// `true ? 13 : 14`: the group's `AddMember(unit, true)`
 const GROUP_ADD_MEMBER: i32 = 13;
-/// the goal kinds (`EEUnitGoal::New*`'s first argument)
 
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
