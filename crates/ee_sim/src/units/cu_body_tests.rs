@@ -138,7 +138,7 @@ fn the_insurance_pays_a_covered_unit() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HitPoints), 0, 10)
         .answer(Trace::Other(EE_UNITS_CU_HAS_INSURANCE), 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_GET_INSURANCE), 0, 1)
+        .answer(Trace::GetInsurance, 0, 1)
         .answer(Trace::Other(EE_UNITS_CU_INSURANCE_COVERS), 0, 1)
         .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 0x2a);
     kill(&mut h, 1, true, false, false);
@@ -306,7 +306,7 @@ fn insurance_notices_pass_the_thresholds() {
         .sequence(Trace::Other(EE_UNITS_CU_REFUND_TOTAL), 60, &[90, 0, 0, 0, 0, 90, 0, 0, 0, 0, 150, 10, 0, 0, 0]);
     pay_insurance(&mut h, 1, 0.5);
     // one notice each for food and wood (units round 22: the text is cu_small.rs insurance_text's)
-    assert_eq!(h.count(Trace::Other(crate::units::cu_small::EE_UNITS_CU_S_INSURANCE_CHAT_LINE)), 2);
+    assert_eq!(h.count(Trace::SInsuranceChatLine), 2);
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PLAYER_REFUND_TECHNOLOGY), 40, bits(0.5), 0)));
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_DISBAND_EFFECT)), 1);
 }

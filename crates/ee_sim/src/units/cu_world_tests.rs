@@ -75,7 +75,7 @@ fn the_condition_target_is_kept_while_it_attacks_in_reach() {
         .answer(Trace::Other(EE_UNITS_CU_ATTACK_TARGET_IS_THIS), 21, 0, 1)
         .answer(Trace::Other(EE_UNITS_CU_IN_REACH_OF), 20, 0, 1);
     assert_eq!(condition_target(&mut h, U), 20);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_LINE_FROM_BLOCKED)), 1);
+    assert_eq!(h.count(Trace::LineFromBlocked), 1);
     // out of reach: forgotten
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::LastAttacker), 0, 0, &[20, 20, 0])
@@ -226,9 +226,9 @@ fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
     let mut h = Mock::default()
         .answer(Trace::Other(EE_UNITS_CU_PROJECTILE_CLASS), 0, 0, 80)
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::Category)), 80, 0, CATEGORY_BOMB)
-        .answer(Trace::Other(EE_UNITS_CU_BALLISTIC_PITCH), 0, 0, 1);
+        .answer(Trace::BallisticPitch, 0, 0, 1);
     assert!(can_reach_tile(&mut h, U, 4, 4));
-    assert!(h.log.iter().any(|e| e.0 == Trace::Other(EE_UNITS_CU_LINE_BLOCKED) && e.1 != 0 && e.2 == 4));
+    assert!(h.log.iter().any(|e| e.0 == Trace::LineBlocked && e.1 != 0 && e.2 == 4));
 }
 
 #[test]

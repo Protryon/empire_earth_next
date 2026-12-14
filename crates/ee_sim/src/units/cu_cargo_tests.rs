@@ -201,8 +201,7 @@ fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
     assert_eq!(h.placements.len(), 2);
     assert_eq!(h.placements[0].rings, 2, "2.5 rounds to even");
     assert!(h.placements[0].corners && h.placements[0].include_center);
-    let unloaded: Vec<i64> =
-        h.log.iter().filter(|e| e.0 == Trace::Other(EE_UNITS_CU_UNLOAD_CARGO_AT)).map(|e| e.2).collect();
+    let unloaded: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::UnloadCargoAt).map(|e| e.2).collect();
     assert_eq!(unloaded, [1, 0]);
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_ADD_EVENT), 0, -1, 0)), "still aboard: the event");
 }

@@ -129,8 +129,6 @@ pub const EE_UNITS_CU_GATHER_GOAL: i32 = 638;
 /// gather goal `a`'s `FindGatherSpot(this)`
 pub const EE_UNITS_CU_FIND_GATHER_SPOT: i32 = 639;
 
-/// Marker for shuffling the local tile vector, with length in b.
-pub const EE_UNITS_CU_SCRATCH_TILES_SHUFFLE: i32 = 643;
 /// `ee_units_uu_can_stand_on(b, c, this)`
 pub const EE_UNITS_CU_CAN_STAND_ON: i32 = 648;
 /// `EEUGRust::NewLocation(GE2DPoint(f[0], f[1]), false, true, false, 0.0f, false, 0)`
@@ -138,12 +136,6 @@ pub const EE_UNITS_CU_NEW_LOCATION_GOAL: i32 = 649;
 /// `SetGoal(goal a, b, c)`
 pub const EE_UNITS_CU_SET_GOAL: i32 = 650;
 // IsNextToTile's
-/// `EEGetSquareRing(GetTileX(), GetTileY(), the class's tile size twice, 1)` into the body's tiles at b
-/// (replaced; answered in Rust: cu_view.rs)
-pub const EE_UNITS_CU_SCRATCH_SQUARE_RING: i32 = 651;
-/// `EEGetRingCorners(0, GetTileX(), GetTileY(), the class's tile size twice, 1)` into the body's tiles at b
-/// (replaced; answered in Rust: cu_view.rs)
-pub const EE_UNITS_CU_SCRATCH_RING_CORNERS: i32 = 652;
 
 // UpdateFanaticismColor's
 /// `gPhysics->mGameTime`
@@ -153,8 +145,7 @@ pub const EE_UNITS_CU_GAME_TIME: i32 = 657;
 pub const EE_UNITS_CU_FANATICISM_PERIOD: i32 = 660;
 /// the fanaticism effect's `mParam<b>` (b 1..6; its bits)
 pub const EE_UNITS_CU_FANATICISM_PARAM: i32 = 661;
-/// `static_cast<EeDataGraphicEffectFields*>(EEGraphicEffect::Get(kGraphicEffectFanaticismEffect))` (units round 14)
-pub const EE_UNITS_CU_FANATICISM_FIELDS: i32 = 14302;
+
 /// `SetColor(GEColor(f[0], f[1], f[2]))` (the function static `sColor`'s copy)
 pub const EE_UNITS_CU_SET_COLOR: i32 = 662;
 // GetChecksum's

@@ -21,8 +21,6 @@ pub const EE_UNITS_CU_ATTACK_TARGET_IS_THIS: i32 = 701;
 /// unit `a`'s `IsInReach(this)`
 pub const EE_UNITS_CU_IN_REACH_OF: i32 = 702;
 
-/// `EEIsLineToUnitBlocked(unit a, this, ...)`
-pub const EE_UNITS_CU_LINE_FROM_BLOCKED: i32 = 705;
 /// unit `a`'s `EEAttackGroundCast(GetGoal())` (0: none)
 pub const EE_UNITS_CU_GROUND_GOAL_OF: i32 = 706;
 /// ground attack goal `a`'s `GetGroundTarget()`'s x, y (b 0, 1; its bits)
@@ -68,10 +66,7 @@ pub const EE_UNITS_CU_SET_DESTINATION: i32 = 733;
 pub const EE_UNITS_CU_APPROACH_ATTACH: i32 = 734;
 /// `GetPosition(the scratch position = GE3DPoint(0.0f, 0.0f, 0.0f))`
 pub const EE_UNITS_CU_GET_POSITION: i32 = 735;
-/// `EEGetBallisticPitch(this, GetStats(), &the scratch position, &the scratch destination, &the scratch pitch)`
-pub const EE_UNITS_CU_BALLISTIC_PITCH: i32 = 736;
-/// `EEIsLineBlocked(GetTileX(), GetTileY(), b, c, ...)`
-pub const EE_UNITS_CU_LINE_BLOCKED: i32 = 737;
+
 /// `DistanceSquaredToTileXY(b, c)` (its bits)
 pub const EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE: i32 = 738;
 /// `gContinentManager.CanGetTo(this, b, c)`
@@ -151,8 +146,6 @@ pub const EE_UNITS_CU_DESTROY_CONVERSION_EFFECT: i32 = 808;
 /// `ee_units_pg_reference(a)`
 pub const EE_UNITS_CU_PATROL_REFERENCE: i32 = 817;
 
-/// `UnloadCargoAt(b, *(const GETransformation*)a)`
-pub const EE_UNITS_CU_UNLOAD_CARGO_AT_INDEX: i32 = 820;
 /// `gWorldTable.GetFloatValue(kWorldReloadTimeRandomRange)`, `GetFloatValue2(...)` (b 0, 1; its bits)
 pub const EE_UNITS_CU_RELOAD_RANGE: i32 = 821;
 /// `gPhysics->GetRandom(the floats of the bits b, c)` (its bits)

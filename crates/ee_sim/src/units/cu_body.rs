@@ -42,8 +42,7 @@ pub const EE_UNITS_CU_ADD_DEAD_STATISTIC: i32 = 19;
 pub const EE_UNITS_CU_STATS_LOWER: i32 = 20;
 /// `gCivPowersManager.HasPower(GetPlayer(), kCivPowerInsurance)`
 pub const EE_UNITS_CU_HAS_INSURANCE: i32 = 21;
-/// `gCivPowersManager.GetPower(kCivPowerInsurance, *(EECivPower*)b)` (the body's record; answered in Rust: cu_view.rs)
-pub const EE_UNITS_CU_GET_INSURANCE: i32 = 22;
+
 /// `gUnitSetManager.Contains(GetUnitClass()->GetUnitType(), b)` (the power's `mUnitSet`)
 pub const EE_UNITS_CU_INSURANCE_COVERS: i32 = 23;
 
@@ -522,9 +521,12 @@ pub trait CuHost: crate::units::tech_cases::ResearchHost {
     }
 
     /// Test recorders only need the length. The game shuffles the borrowed slice directly.
+    #[cfg(not(test))]
+    fn shuffle_tiles(&mut self, unit: u64, tiles: &mut [[i32; 2]]);
+    #[cfg(test)]
     fn shuffle_tiles(&mut self, unit: u64, tiles: &mut [[i32; 2]]) {
-        self.cu(
-            crate::units::cu_life::EE_UNITS_CU_SCRATCH_TILES_SHUFFLE,
+        self.record(
+            crate::units::cu_records::Trace::ScratchTilesShuffle,
             unit,
             0,
             tiles.len() as i64,
@@ -533,14 +535,20 @@ pub trait CuHost: crate::units::tech_cases::ResearchHost {
         );
     }
 
+    #[cfg(not(test))]
+    fn insurance_notice(&mut self, unit: u64, player: u64, _text: &[u8]);
+    #[cfg(test)]
     fn insurance_notice(&mut self, unit: u64, player: u64, _text: &[u8]) {
-        self.cu(crate::units::cu_small::EE_UNITS_CU_S_INSURANCE_CHAT_LINE, unit, player, 0, 0, &mut [0.0; 4]);
+        self.record(crate::units::cu_records::Trace::SInsuranceChatLine, unit, player, 0, 0, &mut [0.0; 4]);
     }
 
-    /// `unit->mPhysicalModel.SetLocation(*m)` (default forwards to `cu` for test mocks).
+    /// `unit->mPhysicalModel.SetLocation(*m)`.
+    #[cfg(not(test))]
+    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]);
+    #[cfg(test)]
     fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
-        self.cu(
-            crate::units::u12a_small::EE_UNITS_CU_T_PM_SET_LOCATION,
+        self.record(
+            crate::units::cu_records::Trace::TPmSetLocation,
             unit,
             std::ptr::from_ref(m) as usize as u64,
             0,
@@ -549,10 +557,13 @@ pub trait CuHost: crate::units::tech_cases::ResearchHost {
         );
     }
 
-    /// `target->SetTransformation(*m, true)` (default forwards to `cu` for test mocks).
+    /// `target->SetTransformation(*m, true)`.
+    #[cfg(not(test))]
+    fn set_unit_transformation(&mut self, unit: u64, target: u64, m: &[[f32; 4]; 4]);
+    #[cfg(test)]
     fn set_unit_transformation(&mut self, unit: u64, target: u64, m: &[[f32; 4]; 4]) {
-        self.cu(
-            crate::units::cu_cargo::EE_UNITS_CU_UNIT_SET_TRANSFORMATION,
+        self.record(
+            crate::units::cu_records::Trace::UnitSetTransformation,
             unit,
             target,
             std::ptr::from_ref(m) as usize as i64,
@@ -561,11 +572,14 @@ pub trait CuHost: crate::units::tech_cases::ResearchHost {
         );
     }
 
-    /// `EEGetBallisticPitch(unit, unit->mStats, from, to, &pitch) != 0` (default forwards to `cu` for test mocks).
+    /// `EEGetBallisticPitch(unit, unit->mStats, from, to, &pitch) != 0`.
+    #[cfg(not(test))]
+    fn ballistic_pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> bool;
+    #[cfg(test)]
     fn ballistic_pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> bool {
         let points = [from, to];
-        self.cu(
-            crate::units::cu_world::EE_UNITS_CU_BALLISTIC_PITCH,
+        self.record(
+            crate::units::cu_records::Trace::BallisticPitch,
             unit,
             0,
             0,
@@ -574,11 +588,14 @@ pub trait CuHost: crate::units::tech_cases::ResearchHost {
         ) != 0
     }
 
-    /// `EELineBlockedAt(unit->mTileX, unit->mTileY, x, y, ...)` (default forwards to `cu` for test mocks).
+    /// `EELineBlockedAt(unit->mTileX, unit->mTileY, x, y, ...)`.
+    #[cfg(not(test))]
+    fn line_blocked(&mut self, unit: u64, x: i64, y: i64) -> bool;
+    #[cfg(test)]
     fn line_blocked(&mut self, unit: u64, x: i64, y: i64) -> bool {
         let mut out = [0u64; 2];
-        self.cu(
-            crate::units::cu_world::EE_UNITS_CU_LINE_BLOCKED,
+        self.record(
+            crate::units::cu_records::Trace::LineBlocked,
             unit,
             out.as_mut_ptr() as usize as u64,
             x,
@@ -587,10 +604,13 @@ pub trait CuHost: crate::units::tech_cases::ResearchHost {
         ) != 0
     }
 
-    /// `unit->UnloadCargoAt(index, *location)` (default forwards to `cu` for test mocks).
+    /// `unit->UnloadCargoAt(index, *location)`.
+    #[cfg(not(test))]
+    fn unload_cargo_at(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64;
+    #[cfg(test)]
     fn unload_cargo_at(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
-        self.cu(
-            crate::units::cu_cargo::EE_UNITS_CU_UNLOAD_CARGO_AT,
+        self.record(
+            crate::units::cu_records::Trace::UnloadCargoAt,
             unit,
             std::ptr::from_ref(location) as usize as u64,
             index,
@@ -599,10 +619,13 @@ pub trait CuHost: crate::units::tech_cases::ResearchHost {
         )
     }
 
-    /// `unit->UnloadCargoAt(index, *location)` from `UnloadCargoByID` (default forwards to `cu` for test mocks).
+    /// `unit->UnloadCargoAt(index, *location)` from `UnloadCargoByID`.
+    #[cfg(not(test))]
+    fn unload_cargo_at_index(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64;
+    #[cfg(test)]
     fn unload_cargo_at_index(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
-        self.cu(
-            crate::units::cu_world::EE_UNITS_CU_UNLOAD_CARGO_AT_INDEX,
+        self.record(
+            crate::units::cu_records::Trace::UnloadCargoAtIndex,
             unit,
             std::ptr::from_ref(location) as usize as u64,
             index,
@@ -611,11 +634,14 @@ pub trait CuHost: crate::units::tech_cases::ResearchHost {
         )
     }
 
-    /// `EEIsLineToUnitBlocked(units[1], units[0], ...)` (default forwards to `cu` for test mocks).
+    /// `EEIsLineToUnitBlocked(units[1], units[0], ...)`.
+    #[cfg(not(test))]
+    fn line_from_blocked(&mut self, units: [u64; 2]) -> bool;
+    #[cfg(test)]
     fn line_from_blocked(&mut self, units: [u64; 2]) -> bool {
         let mut out = [0u64; 2];
-        self.cu(
-            crate::units::cu_world::EE_UNITS_CU_LINE_FROM_BLOCKED,
+        self.record(
+            crate::units::cu_records::Trace::LineFromBlocked,
             units[0],
             units[1],
             out.as_mut_ptr() as usize as i64,
@@ -624,19 +650,32 @@ pub trait CuHost: crate::units::tech_cases::ResearchHost {
         ) != 0
     }
 
-    /// `square_ring` or `ring_corners` around `unit`'s footprint (default forwards to `cu` for test mocks).
+    /// `square_ring` or `ring_corners` around `unit`'s footprint.
+    #[cfg(not(test))]
+    fn scratch_ring(&mut self, unit: u64, corners: bool, out: &mut Vec<crate::units::uu_tiles::Tile>);
+    #[cfg(test)]
     fn scratch_ring(&mut self, unit: u64, corners: bool, out: &mut Vec<crate::units::uu_tiles::Tile>) {
         let op = if corners {
-            crate::units::cu_life::EE_UNITS_CU_SCRATCH_RING_CORNERS
+            crate::units::cu_records::Trace::ScratchRingCorners
         } else {
-            crate::units::cu_life::EE_UNITS_CU_SCRATCH_SQUARE_RING
+            crate::units::cu_records::Trace::ScratchSquareRing
         };
-        self.cu(op, unit, 0, std::ptr::from_mut(out) as usize as i64, 0, &mut [0.0; 4]);
+        self.record(op, unit, 0, std::ptr::from_mut(out) as usize as i64, 0, &mut [0.0; 4]);
     }
 
-    /// `gCivPowersManager.GetPower(kCivPowerInsurance, *out)` (default forwards to `cu` for test mocks).
+    /// `gCivPowersManager.GetPower(kCivPowerInsurance, *out)`.
+    #[cfg(not(test))]
+    fn get_insurance(&mut self, unit: u64, out: &mut crate::tech::civ::EeTechCivPower) -> bool;
+    #[cfg(test)]
     fn get_insurance(&mut self, unit: u64, out: &mut crate::tech::civ::EeTechCivPower) -> bool {
-        self.cu(EE_UNITS_CU_GET_INSURANCE, unit, 0, std::ptr::from_mut(out) as usize as i64, 0, &mut [0.0; 4]) != 0
+        self.record(
+            crate::units::cu_records::Trace::GetInsurance,
+            unit,
+            0,
+            std::ptr::from_mut(out) as usize as i64,
+            0,
+            &mut [0.0; 4],
+        ) != 0
     }
 }
 

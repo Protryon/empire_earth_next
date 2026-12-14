@@ -625,6 +625,18 @@ mod recording {
     #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
     pub enum Trace {
         Other(i32),
+        ScratchTilesShuffle,
+        SInsuranceChatLine,
+        TPmSetLocation,
+        UnitSetTransformation,
+        BallisticPitch,
+        LineBlocked,
+        UnloadCargoAt,
+        UnloadCargoAtIndex,
+        LineFromBlocked,
+        ScratchRingCorners,
+        ScratchSquareRing,
+        GetInsurance,
         ResearchNode,
         ClassTechNode,
         CurrentNode,

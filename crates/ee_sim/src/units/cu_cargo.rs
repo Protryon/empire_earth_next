@@ -63,8 +63,6 @@ pub const EE_UNITS_CU_UNIT_CONTAINER_DEREFERENCE: i32 = 258;
 
 /// `GetUnitClass()->CargoUnloaded(this, a)`
 pub const EE_UNITS_CU_CARGO_UNLOADED: i32 = 261;
-/// complex unit `a`'s `SetTransformation(the transformation at b, true)`
-pub const EE_UNITS_CU_UNIT_SET_TRANSFORMATION: i32 = 262;
 
 /// complex unit `a`'s `mPlanetID = EEGetLandContinentOf(a)`
 pub const EE_UNITS_CU_UNIT_SET_PLANET: i32 = 264;
@@ -85,8 +83,7 @@ pub const EE_UNITS_CU_UNIT_REFERENCE_COUNT: i32 = 273;
 pub const EE_UNITS_CU_TRANSPORT_HAS_ROOM: i32 = 275;
 /// the transport class's `mUnloadRange` (its bits)
 pub const EE_UNITS_CU_TRANSPORT_UNLOAD_RANGE: i32 = 276;
-/// `UnloadCargoAt(b, the transformation at a)` (its answer)
-pub const EE_UNITS_CU_UNLOAD_CARGO_AT: i32 = 277;
+
 /// `CreateUnitEffect(complex unit a, kGraphicEffectCalamityTeleportIn, NULL, false, 0, 0)`
 pub const EE_UNITS_CU_TELEPORT_IN_EFFECT: i32 = 278;
 /// `ReleaseCargo(complex unit a)`

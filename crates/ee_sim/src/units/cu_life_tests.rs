@@ -277,8 +277,7 @@ fn init_offsets_a_large_units_placement() {
     // the placement is copied into the body's own (the host's statement; the mock leaves it zero), offset by
     // half the footprint less half a tile and set
     assert!(h.at(Trace::Other(EE_UNITS_CU_TRANSFORMATION_COPY)) < h.at(Trace::Other(EE_UNITS_CU_UNIT_INIT)));
-    let set =
-        h.log.iter().find(|e| e.0 == Trace::Other(crate::units::u12a_small::EE_UNITS_CU_T_PM_SET_LOCATION)).unwrap();
+    let set = h.log.iter().find(|e| e.0 == Trace::TPmSetLocation).unwrap();
     assert_ne!(set.1, 0);
     assert!(h.record.mIsCitizen);
     assert!(!h.record.mIsDeletable);
@@ -367,7 +366,7 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
     h.answers.insert((Trace::Other(EE_UNITS_CU_CAN_STAND_ON), 0, 11), 1);
     assert!(step_aside(&mut h, 1, 9, 50, 10, 10, false));
     // the ring of a 1-tile footprint: 5 x 5 less the inner 3 x 3 = 16 tiles, shuffled
-    assert!(h.log.iter().any(|e| e.0 == Trace::Other(EE_UNITS_CU_SCRATCH_TILES_SHUFFLE) && e.2 == 16));
+    assert!(h.log.iter().any(|e| e.0 == Trace::ScratchTilesShuffle && e.2 == 16));
     let goal = h.log.iter().find(|e| e.0 == Trace::Other(EE_UNITS_CU_NEW_LOCATION_GOAL)).unwrap();
     assert_eq!((goal.4[0], goal.4[1]), (11.5, 12.5));
     assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_GOAL), 77, 0));
@@ -378,7 +377,7 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
         .answer(Trace::Other(EE_UNITS_CU_COMMAND_KIND), 0, 0, ACTION_IDLE)
         .answer(Trace::Read(Query::MaxVelocity), 0, 0, bits(2.0));
     assert!(!step_aside(&mut h, 1, 9, 50, 10, 10, false));
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SCRATCH_TILES_SHUFFLE)), 0);
+    assert_eq!(h.count(Trace::ScratchTilesShuffle), 0);
 }
 
 #[test]
@@ -386,11 +385,11 @@ fn is_next_to_tile_searches_the_ring_then_the_corners() {
     let mut h = Mock::default().answer(Trace::Read(Query::TileX), 0, 0, 5).answer(Trace::Read(Query::TileY), 0, 0, 5);
     // (the rings are the view's: the mock's are empty)
     assert!(!is_next_to_tile(&mut h, 1, 4, 4));
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SCRATCH_SQUARE_RING)), 1);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SCRATCH_RING_CORNERS)), 1);
+    assert_eq!(h.count(Trace::ScratchSquareRing), 1);
+    assert_eq!(h.count(Trace::ScratchRingCorners), 1);
     let mut h = Mock::default().answer(Trace::Read(Query::TileX), 0, 0, 5).answer(Trace::Read(Query::TileY), 0, 0, 5);
     assert!(is_next_to_tile(&mut h, 1, 5, 5));
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SCRATCH_SQUARE_RING)), 0);
+    assert_eq!(h.count(Trace::ScratchSquareRing), 0);
 }
 
 #[test]
