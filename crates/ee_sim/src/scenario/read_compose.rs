@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn pending_population_copies_the_effect() {
-        let eid = crate::scenario::store::new_element(crate::scenario::lists::EE_SCENARIO_LIST_EFFECTS).unwrap();
+        let eid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Effects);
         crate::scenario::store::with_effect_mut(eid, |ef| ef.mFields.mPlayerAttributeMode = 3);
         let ep = eid.to_raw() as i64;
         let mut ops = Vec::new();

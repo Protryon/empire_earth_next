@@ -815,8 +815,14 @@ mod tests {
             flags[1] = true;
             Some(flags)
         }
-        fn endpoints(&self, _: [(i32, i32); 2]) -> [GraphEnd; 2] {
-            unreachable!()
+        fn endpoints(&self, tiles: [Tile; 2]) -> [GraphEnd; 2] {
+            // The caller must release the world before resolving sectors.
+            read_world(|_| {
+                tiles.map(|(x, _)| {
+                    let id = x.clamp(1, self.n as i32);
+                    GraphEnd { tile: (id, 0), handle: id as Obj, id, center: EePoint { x: id * 10, y: 0 } }
+                })
+            })
         }
         fn graph_cost(&self, _: u64, _: [(i32, i32); 2]) -> (i64, usize, u32) {
             unreachable!()
@@ -825,6 +831,28 @@ mod tests {
             unreachable!()
         }
     }
+    #[test]
+    fn graph_start_returns_clamped_tiles_and_uses_sector_centers_for_the_goal() {
+        let mut row = Row { n: 5, refs: Vec::new() };
+        let machine = row.new_graph(1, 6);
+        let args = GraphStart {
+            target: GraphTarget { unit: 0x900, request: 0 },
+            modifier: 0,
+            tiles: [(-2, 4), (8, 9)],
+            player: 3,
+            unlimited: false,
+        };
+        assert_eq!(row.start_graph(machine, args), [(1, 0), (5, 0)]);
+        let goal = inspect(machine, GraphSearch::goal).unwrap();
+        assert_eq!((goal.from, goal.to), (1, 5));
+        assert_eq!((goal.start.x, goal.goal.x), (10, 50));
+        // These sector fields are reversed in the saved game layout.
+        assert_eq!((goal.goal_sector, goal.start_sector), (1, 5));
+        assert_eq!((goal.player_id, goal.rev_limit), (3, 15));
+        row.delete_graph(machine);
+        assert_eq!(row.refs, [(true, 0x900), (false, 0x900)]);
+    }
+
     #[test]
     fn graph_handles_are_local_to_each_world() {
         let mut a = crate::World::new();

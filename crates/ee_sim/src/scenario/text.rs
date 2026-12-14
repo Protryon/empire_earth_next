@@ -12,7 +12,7 @@
 //! The elements stay the C++ objects of the lists ([`Lists`]); their texts, the players, the file and the error
 //! messages (the language's formats) are the host's ([`Text`]). Version 0 files name effects "<id>_<name>".
 
-use crate::scenario::lists::{self, Element, Lists, EE_SCENARIO_LIST_CONDITIONS, EE_SCENARIO_LIST_EFFECTS};
+use crate::scenario::lists::{self, Element, Lists, ScenarioElementKind};
 use ee_base::plat_core::utf8;
 
 /// An element's text by slot: an effect's `mDescription`, `mMessage`, `mNewName`; a condition's `mChatText`.
@@ -142,8 +142,8 @@ pub fn export<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T) -> i32 
         return result;
     }
     let mut i = 0;
-    while i < l.count(EE_SCENARIO_LIST_EFFECTS) && result == 0 {
-        let e = l.at(EE_SCENARIO_LIST_EFFECTS, i);
+    while i < l.count(ScenarioElementKind::Effects) && result == 0 {
+        let e = l.at(ScenarioElementKind::Effects, i);
         i += 1;
         if e.is_null() {
             continue;
@@ -152,14 +152,14 @@ pub fn export<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T) -> i32 
         if text.is_empty() {
             continue;
         }
-        let (id, name) = (l.id(EE_SCENARIO_LIST_EFFECTS, e), l.name(EE_SCENARIO_LIST_EFFECTS, e));
+        let (id, name) = (l.id(ScenarioElementKind::Effects, e), l.name(ScenarioElementKind::Effects, e));
         if !write_entry(t, id, b"Effect", &name, &text) {
             result = 9;
         }
     }
     let mut i = 0;
-    while i < l.count(EE_SCENARIO_LIST_CONDITIONS) && result == 0 {
-        let c = l.at(EE_SCENARIO_LIST_CONDITIONS, i);
+    while i < l.count(ScenarioElementKind::Conditions) && result == 0 {
+        let c = l.at(ScenarioElementKind::Conditions, i);
         i += 1;
         if c.is_null() {
             continue;
@@ -173,7 +173,7 @@ pub fn export<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T) -> i32 
         if text.is_empty() {
             continue;
         }
-        let (id, name) = (l.id(EE_SCENARIO_LIST_CONDITIONS, c), l.name(EE_SCENARIO_LIST_CONDITIONS, c));
+        let (id, name) = (l.id(ScenarioElementKind::Conditions, c), l.name(ScenarioElementKind::Conditions, c));
         if !write_entry(t, id, b"Condition", &name, &text) {
             result = 9;
         }
@@ -307,11 +307,11 @@ pub fn validate<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T, lines
         }
         let (error, id, scenario_name) = if let Some(p) = parse_effect(line, kind) {
             let id = take(p, &mut name);
-            let e = lists::find(l, EE_SCENARIO_LIST_EFFECTS, id);
+            let e = lists::find(l, ScenarioElementKind::Effects, id);
             if e.is_null() {
                 (EE_SCENARIO_TEXT_ERROR_EFFECT_ID, id, Vec::new())
             } else if effect_has_text(l, e) {
-                let n = l.name(EE_SCENARIO_LIST_EFFECTS, e);
+                let n = l.name(ScenarioElementKind::Effects, e);
                 if utf8::compare(&name, &n) == 0 {
                     continue;
                 }
@@ -321,14 +321,14 @@ pub fn validate<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T, lines
             }
         } else if let Some(p) = parse_condition(line) {
             let id = take(p, &mut name);
-            let c = lists::find(l, EE_SCENARIO_LIST_CONDITIONS, id);
+            let c = lists::find(l, ScenarioElementKind::Conditions, id);
             if c.is_null() {
                 (EE_SCENARIO_TEXT_ERROR_CONDITION_ID, id, Vec::new())
             } else {
                 let mut is_chat = false;
                 l.with_condition(c, &mut |f| is_chat = f.mType == CONDITION_CHAT);
                 if is_chat {
-                    let n = l.name(EE_SCENARIO_LIST_CONDITIONS, c);
+                    let n = l.name(ScenarioElementKind::Conditions, c);
                     if utf8::compare(&name, &n) == 0 {
                         continue;
                     }
@@ -381,13 +381,13 @@ pub fn apply<L: Lists + ?Sized, T: Text + ?Sized>(
         }
         if let Some(p) = parse_effect(line, kind) {
             let id = take(p, &mut name);
-            let e = lists::find(l, EE_SCENARIO_LIST_EFFECTS, id);
+            let e = lists::find(l, ScenarioElementKind::Effects, id);
             result = 0;
             if e.is_null() {
                 result = 9;
                 continue;
             }
-            l.set_name(EE_SCENARIO_LIST_EFFECTS, e, &name);
+            l.set_name(ScenarioElementKind::Effects, e, &name);
             let mut info = (0u32, 0u32, 0u32);
             l.with_effect(e, &mut |f| info = (f.mType, f.mMediaAction, f.mObjectAction));
             let (kind, media, object) = info;
@@ -408,14 +408,14 @@ pub fn apply<L: Lists + ?Sized, T: Text + ?Sized>(
         }
         if let Some(p) = parse_condition(line) {
             let id = take(p, &mut name);
-            let c = lists::find(l, EE_SCENARIO_LIST_CONDITIONS, id);
+            let c = lists::find(l, ScenarioElementKind::Conditions, id);
             result = 0;
             let mut is_chat = false;
             if !c.is_null() {
                 l.with_condition(c, &mut |f| is_chat = f.mType == CONDITION_CHAT);
             }
             if is_chat {
-                l.set_name(EE_SCENARIO_LIST_CONDITIONS, c, &name);
+                l.set_name(ScenarioElementKind::Conditions, c, &name);
                 t.set_text(EE_SCENARIO_TEXT_CHAT, c, text);
             } else {
                 result = 9;
@@ -507,8 +507,8 @@ mod tests {
     }
 
     impl Mock {
-        fn list(&mut self, list: u32) -> &mut Vec<usize> {
-            if list == EE_SCENARIO_LIST_CONDITIONS {
+        fn list(&mut self, list: ScenarioElementKind) -> &mut Vec<usize> {
+            if list == ScenarioElementKind::Conditions {
                 &mut self.conditions
             } else {
                 &mut self.effects
@@ -525,43 +525,43 @@ mod tests {
     }
 
     impl Lists for Mock {
-        fn count(&mut self, list: u32) -> usize {
+        fn count(&mut self, list: ScenarioElementKind) -> usize {
             self.list(list).len()
         }
-        fn at(&mut self, list: u32, index: usize) -> Element {
+        fn at(&mut self, list: ScenarioElementKind, index: usize) -> Element {
             self.list(list).get(index).map_or(std::ptr::null_mut(), |&n| el(n))
         }
-        fn set(&mut self, _: u32, _: usize, _: Element) {
+        fn set(&mut self, _: ScenarioElementKind, _: usize, _: Element) {
             unimplemented!()
         }
-        fn insert(&mut self, _: u32, _: usize, _: Element) {
+        fn insert(&mut self, _: ScenarioElementKind, _: usize, _: Element) {
             unimplemented!()
         }
-        fn erase(&mut self, _: u32, _: usize) {
+        fn erase(&mut self, _: ScenarioElementKind, _: usize) {
             unimplemented!()
         }
-        fn push(&mut self, _: u32, _: Element) {
+        fn push(&mut self, _: ScenarioElementKind, _: Element) {
             unimplemented!()
         }
-        fn create(&mut self, _: u32) -> Element {
+        fn create(&mut self, _: ScenarioElementKind) -> Element {
             unimplemented!()
         }
-        fn copy(&mut self, _: u32, _: usize, _: Element) {
+        fn copy(&mut self, _: ScenarioElementKind, _: usize, _: Element) {
             unimplemented!()
         }
-        fn destroy(&mut self, _: u32, _: Element) {
+        fn destroy(&mut self, _: ScenarioElementKind, _: Element) {
             unimplemented!()
         }
-        fn name(&mut self, _: u32, e: Element) -> Vec<u8> {
+        fn name(&mut self, _: ScenarioElementKind, e: Element) -> Vec<u8> {
             self.els[un(e)].name.clone()
         }
-        fn set_name(&mut self, _: u32, e: Element, name: &[u8]) {
+        fn set_name(&mut self, _: ScenarioElementKind, e: Element, name: &[u8]) {
             self.els[un(e)].name = name.to_vec();
         }
-        fn id(&mut self, _: u32, e: Element) -> u32 {
+        fn id(&mut self, _: ScenarioElementKind, e: Element) -> u32 {
             self.els[un(e)].id
         }
-        fn set_id(&mut self, _: u32, _: Element, _: u32) {
+        fn set_id(&mut self, _: ScenarioElementKind, _: Element, _: u32) {
             unimplemented!()
         }
         fn with_condition(&mut self, e: Element, f: &mut dyn FnMut(&mut EeScenarioConditionFields)) {

@@ -21,8 +21,8 @@ mod sys {
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_elevation_changed;
     pub(crate) use ee_sim::app::ghosts::ee_app_ghost_count;
     pub(crate) use ee_sim::units::cls_level_host::ee_units_lv_level_ground;
-    pub(crate) use ee_sim::units::player_rest::game::ee_units_cloak_chain;
-    pub(crate) use ee_sim::units::ucn_noted::ee_units_ucn_facing;
+    pub(crate) use ee_sim::units::player_rest::game::CloakChange;
+    pub(crate) use ee_sim::units::ucn_noted::facing_quarter;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_can_place_unit_on_tile;
 }
 
@@ -242,8 +242,12 @@ pub(crate) fn native(
             ee_sim::units::uck_dispatch::game::create_unit_at(p as u64, 0, Some(mat), i(0) as i64, 0) as isize
         }
         EE_SCREENS_SEAX_UNIT_CLOAKABLE | EE_SCREENS_SEAX_UNIT_CLOAKED => {
-            let which = (op == EE_SCREENS_SEAX_UNIT_CLOAKED) as u32;
-            sys::ee_units_cloak_chain(crate::gamecpp::records::complex_of(p) as u64, which, true);
+            let change = if op == EE_SCREENS_SEAX_UNIT_CLOAKED {
+                sys::CloakChange::Cloaked(true)
+            } else {
+                sys::CloakChange::Cloakable(true)
+            };
+            change.apply(crate::gamecpp::records::complex_of(p) as u64);
             0
         }
         EE_SCREENS_SEAX_UNIT_UPDATE_TILE => {
@@ -476,7 +480,7 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_FACING_QUARTER => {
             let r = rts(p);
-            sys::ee_units_ucn_facing(2, r.mTileX as i32, r.mTileY as i32) as isize
+            sys::facing_quarter(r.mTileX as i32, r.mTileY as i32) as isize
         }
         EE_SCREENS_SEAX_EVENT_POST => {
             crate::screens::ui_objects::ui_post_event(p);

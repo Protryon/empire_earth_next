@@ -69,7 +69,7 @@ fn a_transport_is_identified_by_its_class() {
     let f = crate::world::view_tests::fixture_with_category(
         crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32,
     );
-    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER, EE_SCENARIO_UV_TRANSPORT)), Some(1));
+    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER, EffectUnitField::Transport)), Some(1));
 }
 
 #[test]
@@ -78,29 +78,29 @@ fn a_unit_s_values_by_id() {
     write_world(|world| world.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = None);
     // A complex unit without a container reports -1. A plain unit has no
     // complex record and follows the missing-field fallback instead.
-    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER, EE_SCENARIO_UV_CONTAINER)), Some(-1));
+    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER, EffectUnitField::Container)), Some(-1));
     let _container = ArenaContainerGuard::install(&mut f);
     let v = |field| ask(&f, 0, WorldOp::Unit(SOLDIER, field));
-    assert_eq!(v(EE_SCENARIO_UV_EXISTS), Some(1));
-    assert_eq!(ask(&f, 0, WorldOp::Unit(7, EE_SCENARIO_UV_EXISTS)), Some(0));
-    assert_eq!(v(EE_SCENARIO_UV_COMPLEX), Some(1));
-    assert_eq!(v(EE_SCENARIO_UV_HIT_POINTS), Some(90));
-    assert_eq!(v(EE_SCENARIO_UV_DAMAGED), Some(1));
-    assert_eq!((v(EE_SCENARIO_UV_TILE_X), v(EE_SCENARIO_UV_TILE_Y)), (Some(1), Some(1)));
-    assert_eq!(v(EE_SCENARIO_UV_ON_TILE), Some(1));
-    assert_eq!((v(EE_SCENARIO_UV_PLAYER), v(EE_SCENARIO_UV_PLAYER_INDEX)), (Some(1), Some(1)));
-    assert_eq!((v(EE_SCENARIO_UV_TYPE), v(EE_SCENARIO_UV_CATEGORY)), (Some(0x2e7), Some(6)));
-    assert_eq!(v(EE_SCENARIO_UV_COMMAND), Some(5000));
-    assert_eq!((v(EE_SCENARIO_UV_WALL), v(EE_SCENARIO_UV_HAS_GOAL)), (Some(1), Some(1)));
-    assert_eq!(v(EE_SCENARIO_UV_ID), Some(SOLDIER));
-    assert_eq!(v(EE_SCENARIO_UV_CONTAINER), Some(TREE));
-    assert_eq!(v(EE_SCENARIO_UV_CARGO), Some(2));
-    assert_eq!(v(EE_SCENARIO_UV_TRANSPORT), Some(0));
+    assert_eq!(v(EffectUnitField::Exists), Some(1));
+    assert_eq!(ask(&f, 0, WorldOp::Unit(7, EffectUnitField::Exists)), Some(0));
+    assert_eq!(v(EffectUnitField::Complex), Some(1));
+    assert_eq!(v(EffectUnitField::HitPoints), Some(90));
+    assert_eq!(v(EffectUnitField::Damaged), Some(1));
+    assert_eq!((v(EffectUnitField::TileX), v(EffectUnitField::TileY)), (Some(1), Some(1)));
+    assert_eq!(v(EffectUnitField::OnTile), Some(1));
+    assert_eq!((v(EffectUnitField::Player), v(EffectUnitField::PlayerIndex)), (Some(1), Some(1)));
+    assert_eq!((v(EffectUnitField::Type), v(EffectUnitField::Category)), (Some(0x2e7), Some(6)));
+    assert_eq!(v(EffectUnitField::Command), Some(5000));
+    assert_eq!((v(EffectUnitField::Wall), v(EffectUnitField::HasGoal)), (Some(1), Some(1)));
+    assert_eq!(v(EffectUnitField::Id), Some(SOLDIER));
+    assert_eq!(v(EffectUnitField::Container), Some(TREE));
+    assert_eq!(v(EffectUnitField::Cargo), Some(2));
+    assert_eq!(v(EffectUnitField::Transport), Some(0));
     // the tree is an EEUnit without a class: the class's values are 0, as no read reached them
     let tree = |field| ask(&f, 0, WorldOp::Unit(TREE, field));
-    assert_eq!(tree(EE_SCENARIO_UV_CONTAINER), Some(0));
+    assert_eq!(tree(EffectUnitField::Container), Some(0));
     assert_eq!(
-        (tree(EE_SCENARIO_UV_COMPLEX), tree(EE_SCENARIO_UV_TYPE), tree(EE_SCENARIO_UV_HIT_POINTS)),
+        (tree(EffectUnitField::Complex), tree(EffectUnitField::Type), tree(EffectUnitField::HitPoints)),
         (Some(0), Some(0), Some(40))
     );
 }
@@ -307,7 +307,7 @@ fn the_capture_reads_a_goal_s_kind_from_its_head() {
 #[test]
 fn capture_rejects_an_object_id_when_querying_an_area() {
     let _f = fixture();
-    let oid = crate::scenario::store::new_element(crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS).unwrap();
+    let oid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Objects);
     assert!(crate::scenario::sm_capture::capture_area(oid.to_raw()).is_none());
     crate::scenario::store::remove_element(oid);
 }

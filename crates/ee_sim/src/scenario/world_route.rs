@@ -3,8 +3,8 @@
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WorldOp {
-    /// A unit's value (`a` the unit id, `b` an `EE_SCENARIO_UV_*`); the unit must exist except for `EXISTS`.
-    Unit(i64, i64),
+    /// A unit's value (`a` the unit id, `b` the requested property); the unit must exist except for `EXISTS`.
+    Unit(i64, crate::scenario::effect::EffectUnitField),
     /// `gWorld.mCurrentPlayer`.
     CurrentPlayer,
     /// `gInCinematic` (the free camera's cinematic flag).
@@ -829,7 +829,7 @@ pub enum WorldOp {
     PreviousX,
     PreviousY,
     /// The context unit's complex unit's `mUnitVariables[a0]`; the bits of its `mPhysicalModel.GetScale()`.
-    UnitVariable(i64),
+    UnitVariable(u32),
     UnitScale,
 }
 
@@ -1429,6 +1429,41 @@ mod trace {
         }
     }
 
+    impl TraceValue for crate::scenario::effect::EffectUnitField {
+        fn trace_value(self) -> i64 {
+            match self {
+                Self::Exists => 0,
+                Self::Complex => 1,
+                Self::HitPoints => 2,
+                Self::Damaged => 3,
+                Self::TileX => 4,
+                Self::TileY => 5,
+                Self::OnTile => 6,
+                Self::Player => 7,
+                Self::PlayerIndex => 8,
+                Self::Type => 9,
+                Self::Category => 10,
+                Self::Command => 11,
+                Self::Disabled => 12,
+                Self::Commandable => 13,
+                Self::ClassDeletable => 14,
+                Self::Wall => 15,
+                Self::HasGoal => 16,
+                Self::Turns => 17,
+                Self::Tree => 18,
+                Self::Id => 19,
+                Self::Container => 20,
+                Self::ContainerType => 21,
+                Self::Air => 22,
+                Self::LandBuilding => 23,
+                Self::Transport => 24,
+                Self::DropSite => 25,
+                Self::Garrison => 26,
+                Self::Detached => 27,
+                Self::Cargo => 28,
+            }
+        }
+    }
     macro_rules! trace_ids {
         ( $( $name:ident $(($($value:ident),+))? = $id:literal, )+ ) => {
             #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -31,7 +31,7 @@ fn taskable<H: Host>(h: &mut H, id: i64) -> bool {
     if !alive_complex(h, id) {
         return false;
     }
-    let command = unit(h, id, EE_SCENARIO_UV_COMMAND);
+    let command = unit(h, id, EffectUnitField::Command);
     if matches!(
         command,
         EE_SCENARIO_K_ACTION_RESOURCES_ROTTING
@@ -45,14 +45,14 @@ fn taskable<H: Host>(h: &mut H, id: i64) -> bool {
 }
 
 fn enabled<H: Host>(h: &mut H, id: i64) -> bool {
-    unit(h, id, EE_SCENARIO_UV_DISABLED) != 0 || unit(h, id, EE_SCENARIO_UV_COMMANDABLE) != 0
+    unit(h, id, EffectUnitField::Disabled) != 0 || unit(h, id, EffectUnitField::Commandable) != 0
 }
 
 /// A unit on a map tile, or an aircraft in a container.
 fn on_map_or_carried<H: Host>(h: &mut H, id: i64) -> bool {
     let (x, y) = tile(h, id);
     (x != OFF && y != OFF)
-        || (flies(unit(h, id, EE_SCENARIO_UV_CATEGORY)) && unit(h, id, EE_SCENARIO_UV_CONTAINER) != -1)
+        || (flies(unit(h, id, EffectUnitField::Category)) && unit(h, id, EffectUnitField::Container) != -1)
 }
 
 /// The group's units, each read when the loop reaches it (the group's count read each time, as the originals did).
@@ -69,7 +69,7 @@ fn for_group<H: Host>(h: &mut H, mut each: impl FnMut(&mut H, i64)) {
 fn by_player<H: Host>(h: &mut H, units: &[i64]) -> Vec<Vec<i64>> {
     let mut per = vec![Vec::new(); 16];
     for &id in units {
-        let p = unit(h, id, EE_SCENARIO_UV_PLAYER_INDEX);
+        let p = unit(h, id, EffectUnitField::PlayerIndex);
         if (0..16).contains(&p) {
             per[p as usize].push(id);
         }
@@ -107,9 +107,9 @@ pub fn task_units_to_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         if !taskable(h, id) {
             continue;
         }
-        if unit(h, id, EE_SCENARIO_UV_ON_TILE) == 0
-            && (unit(h, id, EE_SCENARIO_UV_CONTAINER) == -1
-                || unit(h, id, EE_SCENARIO_UV_CONTAINER_TYPE) != EE_SCENARIO_K_TYPE_AIRPORT)
+        if unit(h, id, EffectUnitField::OnTile) == 0
+            && (unit(h, id, EffectUnitField::Container) == -1
+                || unit(h, id, EffectUnitField::ContainerType) != EE_SCENARIO_K_TYPE_AIRPORT)
         {
             continue;
         }
@@ -159,7 +159,7 @@ pub fn task_units_to_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 continue;
             }
             // move
-            if unit(h, target, EE_SCENARIO_UV_ON_TILE) == 0 {
+            if unit(h, target, EffectUnitField::OnTile) == 0 {
                 continue;
             }
             let (x, y) = tile(h, target);
@@ -174,14 +174,14 @@ pub fn task_units_to_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     h.world(WorldOp::GroupPatrolTo(p, x, y, 0));
                 }
                 TASK_NORMAL | TASK_ATTACK_MOVE | TASK_LOAD | TASK_UNLOAD | TASK_GARRISON => {
-                    if flies(unit(h, first, EE_SCENARIO_UV_CATEGORY))
-                        && (unit(h, first, EE_SCENARIO_UV_COMPLEX) == 0
-                            || unit(h, first, EE_SCENARIO_UV_COMMAND) == EE_SCENARIO_K_ACTION_IDLE)
+                    if flies(unit(h, first, EffectUnitField::Category))
+                        && (unit(h, first, EffectUnitField::Complex) == 0
+                            || unit(h, first, EffectUnitField::Command) == EE_SCENARIO_K_ACTION_IDLE)
                     {
                         for_group(h, |h, id| {
-                            if unit(h, id, EE_SCENARIO_UV_CONTAINER) != -1 {
+                            if unit(h, id, EffectUnitField::Container) != -1 {
                                 h.world(WorldOp::AirQueue(id, x, y, normal));
-                            } else if unit(h, id, EE_SCENARIO_UV_ON_TILE) != 0 {
+                            } else if unit(h, id, EffectUnitField::OnTile) != 0 {
                                 h.world(WorldOp::LocationGoal(id, x, y, normal, 0));
                             }
                         });
@@ -211,13 +211,13 @@ fn object_order<H: Host>(h: &mut H, ta: u64, p: i64, target: i64, (tx, ty): (i64
         h.world(WorldOp::GroupGather(target));
         return Next::Done;
     }
-    let target_player = unit(h, target, EE_SCENARIO_UV_PLAYER);
+    let target_player = unit(h, target, EffectUnitField::Player);
     let me = h.read(ScenarioRead::PlayerId(p as i32));
     let first = h.world(WorldOp::GroupFirst);
     if target_player != me
         && h.read(ScenarioRead::Enemy(p as i32, target_player as i32)) != 0
         && first != -1
-        && unit(h, first, EE_SCENARIO_UV_CATEGORY) != EE_SCENARIO_K_CATEGORY_NAVAL_CITIZEN
+        && unit(h, first, EffectUnitField::Category) != EE_SCENARIO_K_CATEGORY_NAVAL_CITIZEN
     {
         if ta != TASK_NORMAL {
             return Next::Move;
@@ -225,7 +225,7 @@ fn object_order<H: Host>(h: &mut H, ta: u64, p: i64, target: i64, (tx, ty): (i64
         h.world(WorldOp::GroupAttack(target));
         return Next::Done;
     }
-    let target_complex = unit(h, target, EE_SCENARIO_UV_COMPLEX) != 0;
+    let target_complex = unit(h, target, EffectUnitField::Complex) != 0;
     if target_complex && first != -1 && h.world(WorldOp::CanHeal(first, target)) != 0 {
         for_group(h, |h, id| {
             if h.world(WorldOp::CanHeal(id, target)) != 0 {
@@ -237,7 +237,7 @@ fn object_order<H: Host>(h: &mut H, ta: u64, p: i64, target: i64, (tx, ty): (i64
     if target_player != me {
         return Next::Move;
     }
-    if ta == TASK_GARRISON && target_complex && unit(h, target, EE_SCENARIO_UV_GARRISON) > 0 {
+    if ta == TASK_GARRISON && target_complex && unit(h, target, EffectUnitField::Garrison) > 0 {
         h.world(WorldOp::GroupSpread(tx, ty));
         h.world(WorldOp::LoadClear);
         for_group(h, |h, id| {
@@ -266,7 +266,7 @@ fn object_order<H: Host>(h: &mut H, ta: u64, p: i64, target: i64, (tx, ty): (i64
         return Next::Done;
     }
     if ta == TASK_LOAD && target_complex {
-        if unit(h, target, EE_SCENARIO_UV_TRANSPORT) == 0 {
+        if unit(h, target, EffectUnitField::Transport) == 0 {
             return Next::Move;
         }
         h.world(WorldOp::LoadFilter(target));
@@ -287,15 +287,15 @@ fn object_order<H: Host>(h: &mut H, ta: u64, p: i64, target: i64, (tx, ty): (i64
         }
         return if done { Next::Done } else { Next::Move };
     }
-    let target_type = unit(h, target, EE_SCENARIO_UV_TYPE);
-    if unit(h, target, EE_SCENARIO_UV_LAND_BUILDING) != 0 && unit(h, target, EE_SCENARIO_UV_DAMAGED) != 0 {
+    let target_type = unit(h, target, EffectUnitField::Type);
+    if unit(h, target, EffectUnitField::LandBuilding) != 0 && unit(h, target, EffectUnitField::Damaged) != 0 {
         h.world(WorldOp::GroupSpread(tx, ty));
         let n = h.world(WorldOp::GroupCount);
         for u in 0..n {
             let id = h.world(WorldOp::GroupUnit(u));
             h.world(WorldOp::Repair(id, target));
         }
-    } else if unit(h, target, EE_SCENARIO_UV_DROP_SITE) != 0
+    } else if unit(h, target, EffectUnitField::DropSite) != 0
         || target_type == EE_SCENARIO_K_TYPE_DOCK
         || target_type == EE_SCENARIO_K_TYPE_NAVY_YARD
     {
@@ -387,9 +387,9 @@ pub fn task_units_to_area<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             let first = h.world(WorldOp::GroupFirst);
             match ta {
                 TASK_NORMAL | TASK_ATTACK_MOVE => {
-                    if flies(unit(h, first, EE_SCENARIO_UV_CATEGORY))
-                        && (unit(h, first, EE_SCENARIO_UV_COMPLEX) == 0
-                            || unit(h, first, EE_SCENARIO_UV_COMMAND) == EE_SCENARIO_K_ACTION_IDLE)
+                    if flies(unit(h, first, EffectUnitField::Category))
+                        && (unit(h, first, EffectUnitField::Complex) == 0
+                            || unit(h, first, EffectUnitField::Command) == EE_SCENARIO_K_ACTION_IDLE)
                     {
                         for_group(h, |h, id| {
                             h.world(WorldOp::LocationGoal(id, tx, ty, normal, 1));

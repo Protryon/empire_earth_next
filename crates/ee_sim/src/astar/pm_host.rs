@@ -587,6 +587,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn absent_unit_preserves_the_original_coordinate_budget_inputs() {
+        let mut services = PathServices { closest_tile: |_, _| unreachable!() };
+        assert_eq!(services.path_budget(0, (20, 0), (0, 13)), 20 * 40);
+        assert_eq!(services.path_budget(0, (20, 1), (0, 13)), 20 * 140);
+        assert_eq!(services.path_budget(0, (20, 0), (1, 13)), 20 * 140);
+    }
+
+    #[test]
     fn graph_end_lookup_can_reenter_the_world_without_a_lookup_grid() {
         let ends = graph_ends([(2, 3), (4, 5)], |x, y| read_world(|_| (10 * x + y) as u64));
         assert_eq!(ends.map(|e| e.handle), [23, 45]);

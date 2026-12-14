@@ -359,18 +359,25 @@ pub fn ee_units_ucn_can_unload_near(
 
 // ---- EEUnitClassBuildings.cpp: the docks', gates' and walls' helpers
 
-/// `EEGetDockFacing` (note 23), `GetNavyYardFacing` (22), `EEGetFacingQuarter` (21): `which` 0, 1, 2.
-pub fn ee_units_ucn_facing(which: i32, x: i32, y: i32) -> i32 {
-    let mut n = note([23, 22, 21][which.clamp(0, 2) as usize]);
+fn record_facing(tag: u32, x: i32, y: i32, compute: impl FnOnce() -> i32) -> i32 {
+    let mut n = note(tag);
     n.i(i64::from(x)).i(i64::from(y));
-    let r = match which {
-        0 => crate::units::cls_host::ee_units_cls_dock_facing(x as u32, y as u32),
-        1 => crate::units::cls_host::ee_units_cls_navy_yard_facing(x as u32, y as u32),
-        _ => crate::units::cls_host::ee_units_cls_facing_quarter(x, y),
-    };
-    n.i(i64::from(r));
+    let facing = compute();
+    n.i(i64::from(facing));
     done(n);
-    r
+    facing
+}
+
+pub fn dock_facing(x: i32, y: i32) -> i32 {
+    record_facing(23, x, y, || crate::units::cls_host::ee_units_cls_dock_facing(x as u32, y as u32))
+}
+
+pub fn navy_yard_facing(x: i32, y: i32) -> i32 {
+    record_facing(22, x, y, || crate::units::cls_host::ee_units_cls_navy_yard_facing(x as u32, y as u32))
+}
+
+pub fn facing_quarter(x: i32, y: i32) -> i32 {
+    record_facing(21, x, y, || crate::units::cls_host::ee_units_cls_facing_quarter(x, y))
 }
 
 /// `FindNearestTargetBuilding` (note 35).

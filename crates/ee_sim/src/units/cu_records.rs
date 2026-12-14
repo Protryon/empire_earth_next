@@ -103,7 +103,7 @@ pub enum Query {
     Class(ClassField),
     SelectedClass(u64, ClassField),
     LookupClass(i32),
-    AtcCargo(u64, i32),
+    AtcCargoRoom(u64),
     Stance(u64),
     EnemyState(u64),
     StanceToward(u64),
@@ -268,13 +268,14 @@ impl Query {
                     .and_then(|id| world.class(crate::ids::ClassId::new(id)))
                     .map_or(0, |cls| cls.as_handle() as i64)
             }
-            Self::AtcCargo(other, index) => {
+            Self::AtcCargoRoom(other) => {
                 return selected(other)
                     .and_then(|cls| {
                         let slot = usize::try_from(i64::from(cls.fields.mAirTrafficType) - 1).ok()?;
                         let owner = world.player_by_handle(rec::player_handle_in(world, source()?.rts.mPlayer))?;
                         let control = owner.objects.mAirTraffic.get(slot).copied().flatten()?;
-                        Some(i64::from(world.atcs().get(control)?.cargo(index)))
+                        let atc = world.atcs().get(control)?;
+                        Some(i64::from(atc.max_cargo.wrapping_sub(atc.used_cargo)))
                     })
                     .unwrap_or(0)
             }
@@ -329,7 +330,7 @@ impl Query {
             | Self::Class(_)
             | Self::SelectedClass(..)
             | Self::LookupClass(_)
-            | Self::AtcCargo(..) => unreachable!(),
+            | Self::AtcCargoRoom(..) => unreachable!(),
 
             Self::Stance(other) => stance(owner(), other_owner(other)),
             Self::StanceToward(handle) => stance(owner(), explicit(handle)),
@@ -1193,10 +1194,9 @@ mod recording {
                     a = handle;
                     Query::SelectedClass(0, field)
                 }
-                Query::AtcCargo(handle, slot) => {
+                Query::AtcCargoRoom(handle) => {
                     a = handle;
-                    b = i64::from(slot);
-                    Query::AtcCargo(0, 0)
+                    Query::AtcCargoRoom(0)
                 }
                 Query::LookupClass(index) => {
                     b = i64::from(index);

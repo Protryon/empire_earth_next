@@ -386,7 +386,7 @@ pub mod game {
             )
         }
         fn facing(&mut self, x: i32, y: i32) -> usize {
-            crate::units::ucn_noted::ee_units_ucn_facing(0, x, y) as usize
+            crate::units::ucn_noted::dock_facing(x, y) as usize
         }
         fn create_cloak(&mut self, unit: u64) -> Option<u32> {
             let mut handle = 0;

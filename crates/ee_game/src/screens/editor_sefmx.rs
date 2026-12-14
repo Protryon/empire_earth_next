@@ -703,7 +703,13 @@ fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     // `GetEntry(list, (unsigned long)i[1])` (None past the end) and the C++'s `(unsigned long)i[2]` index
     let at = |l: u32| {
         mid.and_then(|mid| {
-            store::with_manager(mid, |mgr| mgr.lists.list(l).get(i[1] as u32 as usize).copied()).flatten()
+            store::with_manager(mid, |mgr| {
+                mgr.lists
+                    .list(ee_sim::scenario::lists::ScenarioElementKind::from_slot(l))
+                    .get(i[1] as u32 as usize)
+                    .copied()
+            })
+            .flatten()
         })
     };
     let k = i[2] as u32 as usize;
@@ -715,7 +721,13 @@ fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     };
     Some(match op {
         EE_SCREENS_SEFMX_SM_COUNT..=COUNT_END => mid
-            .and_then(|mid| store::with_manager(mid, |mgr| mgr.lists.list(op - EE_SCREENS_SEFMX_SM_COUNT).len() as i32))
+            .and_then(|mid| {
+                store::with_manager(mid, |mgr| {
+                    mgr.lists
+                        .list(ee_sim::scenario::lists::ScenarioElementKind::from_slot(op - EE_SCREENS_SEFMX_SM_COUNT))
+                        .len() as i32
+                })
+            })
             .unwrap_or(0),
         EE_SCREENS_SEFMX_SM_RECORD..=RECORD_END => {
             let l = op - EE_SCREENS_SEFMX_SM_RECORD;

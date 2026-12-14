@@ -496,7 +496,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         }
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
         O::SmObjectIndex => {
-            let objects = ee_sim::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
+            let objects = ee_sim::scenario::lists::ScenarioElementKind::Objects;
             lists::index_of(&mut manager(), objects, a[0] as *mut c_void) as i64
         }
         O::SmExportText => en::transfer_text::<gc::scenario_text::Language>(
@@ -521,11 +521,16 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             0
         }
         O::SmSortList => {
-            lists::sort(&mut manager(), a[0] as u32);
+            lists::sort(&mut manager(), lists::ScenarioElementKind::from_slot(a[0] as u32));
             0
         }
         O::SmMoveEntry => {
-            lists::move_entry(&mut manager(), a[0] as u32, a[1] as u32, a[2] != 0);
+            lists::move_entry(
+                &mut manager(),
+                lists::ScenarioElementKind::from_slot(a[0] as u32),
+                a[1] as u32,
+                a[2] != 0,
+            );
             0
         }
         _ => return crate::test_fixture::sed_direct(op, p, a, f, s),
@@ -551,7 +556,7 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
     // `*string = UWideString(s)`
     let set_wide = |w: &mut WideText| w.assign_bytes(bytes());
     let mgr_id = || ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id");
-    let at = |list: u32| {
+    let at = |list: ScenarioElementKind| {
         store::with_manager(mgr_id(), |mgr| {
             mgr.lists.list(list).get(a[0] as u32 as usize).map_or(0, |id| id.to_raw() as i64)
         })
@@ -559,7 +564,7 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
     };
     use ee_sim::scenario::lists;
     let manager = || lists::LiveLists::new(mgr_id());
-    let find = |list: u32| lists::find(&mut manager(), list, a[0] as i32) as usize as i64;
+    let find = |list: ScenarioElementKind| lists::find(&mut manager(), list, a[0] as i32) as usize as i64;
     Some(match op {
         O::SmTimedCount => store::with_manager(mgr_id(), |mgr| mgr.timed.entries.len() as u32 as i64).unwrap_or(0),
         O::SmTimedEffect => {
@@ -573,12 +578,12 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
             store::with_manager_mut(mgr_id(), |mgr| mgr.timed.add(a[0] as i32, a[1] as u32, false));
             0
         }
-        O::SmFindCondition => find(EE_SCENARIO_LIST_CONDITIONS),
-        O::SmFindEffect => find(EE_SCENARIO_LIST_EFFECTS),
-        O::SmFindObject => find(EE_SCENARIO_LIST_OBJECTS),
-        O::SmGetTrigger => at(EE_SCENARIO_LIST_TRIGGERS),
-        O::SmGetObject => at(EE_SCENARIO_LIST_OBJECTS),
-        O::SmGetArea => at(EE_SCENARIO_LIST_AREAS),
+        O::SmFindCondition => find(ScenarioElementKind::Conditions),
+        O::SmFindEffect => find(ScenarioElementKind::Effects),
+        O::SmFindObject => find(ScenarioElementKind::Objects),
+        O::SmGetTrigger => at(ScenarioElementKind::Triggers),
+        O::SmGetObject => at(ScenarioElementKind::Objects),
+        O::SmGetArea => at(ScenarioElementKind::Areas),
         O::SmClearImportErrors => {
             store::with_manager_mut(mgr_id(), |mgr| mgr.data.mImportErrors.clear());
             0
@@ -587,12 +592,14 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
             store::with_manager(mgr_id(), |mgr| mgr.data.mImportErrors.items.len() as i64).unwrap_or(0)
         }
         O::SmNewEntry => {
-            lists::new(&mut manager(), a[0] as u32);
+            lists::new(&mut manager(), lists::ScenarioElementKind::from_slot(a[0] as u32));
             0
         }
-        O::SmDeleteEntry => lists::delete(&mut manager(), a[0] as u32, a[1] as u32) as i64,
+        O::SmDeleteEntry => {
+            lists::delete(&mut manager(), lists::ScenarioElementKind::from_slot(a[0] as u32), a[1] as u32) as i64
+        }
         O::SmDuplicateEntry => {
-            lists::duplicate(&mut manager(), a[0] as u32, a[1] as u32);
+            lists::duplicate(&mut manager(), lists::ScenarioElementKind::from_slot(a[0] as u32), a[1] as u32);
             0
         }
         O::TriggerConditionCount | O::TriggerGetConditionCount => {

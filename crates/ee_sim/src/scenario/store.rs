@@ -17,10 +17,7 @@ use crate::scenario::elements::{
     EeScenarioManagerData, EeScenarioMediaList, EeScenarioMessages, EeScenarioStrings,
 };
 use crate::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
-use crate::scenario::lists::{
-    EE_SCENARIO_LIST_AREAS, EE_SCENARIO_LIST_CONDITIONS, EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_OBJECTS,
-    EE_SCENARIO_LIST_PENDING, EE_SCENARIO_LIST_TRIGGERS,
-};
+use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::manager::{EeScenarioLists, EeScenarioManagerFields, EeScenarioTimedQueue};
 
 /// One scenario element owned by [`ScenarioStore`].
@@ -303,14 +300,14 @@ impl ScenarioStore {
         self.managers.get_mut(id)
     }
 
-    /// Allocates a new element of list `kind` (`EE_SCENARIO_LIST_*`).
-    pub fn new_element(&mut self, kind: u32) -> Option<ScenarioElementId> {
+    /// Allocates a new element of list `kind` (`ScenarioElementKind`).
+    pub fn new_element(&mut self, kind: ScenarioElementKind) -> ScenarioElementId {
         let elem = match kind {
-            EE_SCENARIO_LIST_CONDITIONS => ScenarioElement::Condition(EESMCondition::new()),
-            EE_SCENARIO_LIST_AREAS => ScenarioElement::Area(EESMArea::new()),
-            EE_SCENARIO_LIST_OBJECTS => ScenarioElement::Object(EESMObject::new()),
-            EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => ScenarioElement::Effect(Box::default()),
-            EE_SCENARIO_LIST_TRIGGERS => {
+            ScenarioElementKind::Conditions => ScenarioElement::Condition(EESMCondition::new()),
+            ScenarioElementKind::Areas => ScenarioElement::Area(EESMArea::new()),
+            ScenarioElementKind::Objects => ScenarioElement::Object(EESMObject::new()),
+            ScenarioElementKind::Effects | ScenarioElementKind::Pending => ScenarioElement::Effect(Box::default()),
+            ScenarioElementKind::Triggers => {
                 let mut t = EESMTrigger::new_empty();
                 let c = self.cond_entries.insert(EeScenarioTConditionWrapper::default());
                 let e = self.eff_entries.insert(EeScenarioTEffectWrapper::default());
@@ -318,9 +315,8 @@ impl ScenarioStore {
                 t.mEffects.items.push(e);
                 ScenarioElement::Trigger(t)
             }
-            _ => return None,
         };
-        Some(self.elements.insert(elem))
+        self.elements.insert(elem)
     }
 
     /// AddV134Effect snapshots the source at queue time. No game callback is
@@ -334,7 +330,7 @@ impl ScenarioStore {
             copy.copy_from(source.as_effect().expect("pending source is an effect"));
         }
         let id = self.elements.insert(ScenarioElement::Effect(Box::new(copy)));
-        self.manager_mut(manager).unwrap().lists.list_mut(EE_SCENARIO_LIST_PENDING).push(id);
+        self.manager_mut(manager).unwrap().lists.list_mut(ScenarioElementKind::Pending).push(id);
     }
 
     /// Removes and destroys element `id` (and for a trigger, removes its condition/effect entries).
@@ -480,8 +476,8 @@ pub fn with_manager_mut<R>(id: ScenarioManagerId, f: impl FnOnce(&mut ScenarioMa
     with_mut(|s| s.manager_mut(id).map(f))
 }
 
-/// Allocates a new scenario element of list `kind` (`EE_SCENARIO_LIST_*`).
-pub fn new_element(kind: u32) -> Option<ScenarioElementId> {
+/// Allocates a new scenario element of list `kind` (`ScenarioElementKind`).
+pub fn new_element(kind: ScenarioElementKind) -> ScenarioElementId {
     with_mut(|s| s.new_element(kind))
 }
 
@@ -687,7 +683,7 @@ mod tests {
         let mut w = crate::world::World::new();
         let mgr = w.scenario_mut().new_manager();
         assert!(w.scenario().manager(mgr).is_some());
-        let trig = w.scenario_mut().new_element(EE_SCENARIO_LIST_TRIGGERS).expect("trigger");
+        let trig = w.scenario_mut().new_element(ScenarioElementKind::Triggers);
         assert!(w.scenario().element(trig).and_then(ScenarioElement::as_trigger).is_some());
         w.scenario_mut().remove_element(trig);
         assert!(w.scenario().element(trig).is_none());
