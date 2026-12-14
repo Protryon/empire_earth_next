@@ -92,12 +92,6 @@ impl ShotHost for Mock {
             self.shots.tiles.remove(0)
         }
     }
-    fn previous(&mut self, _: u64) -> u64 {
-        0
-    }
-    fn next(&mut self, _: u64) -> u64 {
-        0
-    }
     fn footprint(&mut self, _: u64) -> ([i32; 2], i32) {
         ([0, 0], self.shots.size)
     }

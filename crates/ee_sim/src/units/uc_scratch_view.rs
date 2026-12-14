@@ -7,10 +7,6 @@
 
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
-use crate::units::uc_rest::{
-    EE_UNITS_UC_R_ELEVATION_ATTACKER, EE_UNITS_UC_R_ELEVATION_LAUNCHER, EE_UNITS_UC_R_ELEVATION_TARGET,
-    EE_UNITS_UC_R_VEC_TILES_CLEAR, EE_UNITS_UC_R_VEC_TILES_SIZE,
-};
 use crate::units::uc_view::Ctx;
 
 #[derive(Default)]
@@ -58,10 +54,6 @@ pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
             }
             0
         }
-        UcTypedOp::Elevation { input, out, .. } => {
-            *out = crate::combat::captured::ee_combat_elevation_captured(input);
-            0
-        }
         UcTypedOp::TurretTransform { unit, index, out, .. } => {
             let model = crate::units::host_fwd::unit_model(unit);
             if let Some(part) = crate::world::game_hooks::shared().graphics.turret(model, index) {
@@ -92,7 +84,7 @@ pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
 }
 
 /// The statement `op` when it is one of the scratch values'.
-pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
     Some(match op {
         EE_UNITS_UC_RIPPLE_TAGS => {
             let model = crate::units::host_fwd::unit_model_state(x.unit);
@@ -121,34 +113,10 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             f[0] = x.world()?.fields().get().mTimeOfDay;
             0
         }
-        // `EEGetRules().mCombat.IsElevationLauncher(b)` (Attacker, Target)
-        EE_UNITS_UC_R_ELEVATION_LAUNCHER | EE_UNITS_UC_R_ELEVATION_ATTACKER | EE_UNITS_UC_R_ELEVATION_TARGET => {
-            let combat = &crate::tech::civ::rules().combat;
-            let list = match op {
-                EE_UNITS_UC_R_ELEVATION_LAUNCHER => &combat.elevation_launchers,
-                EE_UNITS_UC_R_ELEVATION_ATTACKER => &combat.elevation_attackers,
-                _ => &combat.elevation_targets,
-            };
-            i64::from(list.contains(&(b as i32 as i32)))
-        }
-        // `ee_units_group_contains(theUnit->GetPlayer()->mActiveGroup, theUnit)` (group_obj.rs)
-        // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
-        crate::units::uc_rest::EE_UNITS_UC_R_CAN_HEAL => {
-            i64::from(crate::units::uu_fill::game::ee_units_lf_can_heal(x.unit, x.a) != 0)
-        }
         // effect a's `static_cast<unsigned long>(mKind)` (its record); sound a's `mSampleID`
         // tile a's `GetHeight()`
         // `gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive`
-        crate::units::uc_rest::EE_UNITS_UC_R_PRIEST_DESTINATION => {
-            crate::units::uu_body::game::priest_destination(x.unit, f.first_chunk_mut::<3>().unwrap());
-            0
-        }
         // A direct passenger transfer never converts ownership.
-        EE_UNITS_UC_R_VEC_TILES_CLEAR => {
-            scratch.surrounding.clear();
-            0
-        }
-        EE_UNITS_UC_R_VEC_TILES_SIZE => scratch.surrounding.len() as i64,
         _ => return None,
     })
 }

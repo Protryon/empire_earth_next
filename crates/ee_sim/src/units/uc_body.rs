@@ -11,8 +11,6 @@ pub const EE_UNITS_UC_RESEARCH_MAKES_UNIT: i32 = 17;
 pub const EE_UNITS_UC_RESEARCH_CLASS: i32 = 18;
 /// `unit->mPlayer->mTechnologies->Research(unit->mCurrentResearch, unit)`
 pub const EE_UNITS_UC_RESEARCH: i32 = 21;
-/// unit `a`'s `mNextPart` (0: the unit's)
-pub const EE_UNITS_UC_NEXT_PART: i32 = 29;
 /// `unit->ContinueProduction()`
 pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
 /// `class->mDeathSpawnClass`
@@ -137,12 +135,6 @@ pub enum UcTypedOp<'a> {
         unit: u64,
         matrix: &'a [[f32; 4]; 4],
     },
-    Elevation {
-        class: u64,
-        unit: u64,
-        input: &'a crate::combat::EeCombatElevationIn,
-        out: &'a mut f32,
-    },
     TurretTransform {
         class: u64,
         unit: u64,
@@ -244,7 +236,7 @@ pub enum UnitEdit {
     AngularVelocity(ee_base::math::types::GeOrientation),
     Roll(f32),
     HealEffect(u32),
-    CamouflageTimer(u32),
+    Camouflaged(bool),
     ClearSpecial,
     WakeTimer(i32),
     TurretAngle(usize, f32),
@@ -361,7 +353,7 @@ impl UnitEdit {
                 }
             }
             Self::HealEffect(v) => c.mHealEffect.mValue = v,
-            Self::CamouflageTimer(v) => c.mCamouflageTimer = v,
+            Self::Camouflaged(v) => c.mCamouflageTimer = (c.mCamouflageTimer & 0x7fff_ffff) | (u32::from(v) << 31),
             Self::ClearSpecial => c.mIsSpecialAttack = false,
             Self::WakeTimer(v) => c.mWakeTimer = v,
             Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
@@ -862,6 +854,17 @@ pub trait UcHost {
         [m[0][3], m[1][3], m[2][3]]
     }
 
+    fn ground_type(&mut self, tile: u64) -> i64 {
+        crate::units::rec::with_tile(tile, |t| t.terrain_type()).unwrap_or_default()
+    }
+    fn on_map_edge(&mut self, [x, y]: [i32; 2]) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::units::host_fwd::is_edge_tile(x, y)
+        }
+        #[cfg(test)]
+        panic!("unexpected edge read at {x},{y}")
+    }
     fn unit_tile(&mut self, unit: u64) -> u64 {
         crate::units::rec::unit_tile_handle(unit)
     }
@@ -956,6 +959,12 @@ pub trait UcHost {
     }
     fn new_location_2d(&mut self, [x, y]: [f32; 2]) -> u64 {
         self.new_location([x, y, 0.0])
+    }
+    fn next_part(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.next_part_handle()))
+    }
+    fn previous_part(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.previous_part_handle()))
     }
     fn unit_command(&mut self, unit: u64) -> i64 {
         crate::units::rec::with_read(|t| {
@@ -1326,12 +1335,6 @@ pub trait UcHost {
             UcTypedOp::Ripple { class, unit, .. } => {
                 self.uc(crate::units::uc_anim::EE_UNITS_UC_RIPPLE_EFFECT_AT, class, unit, 0, 0, 0, &mut [0.; 4])
             }
-            UcTypedOp::Elevation { class, unit, out, .. } => {
-                let mut f = [0.; 4];
-                self.uc(crate::units::uc_rest::EE_UNITS_UC_R_ELEVATION, class, unit, 0, 0, 0, &mut f);
-                *out = f[0];
-                0
-            }
             UcTypedOp::TurretTransform { class, unit, index, .. } => self.uc(
                 crate::units::uc_anim::EE_UNITS_UC_TURRET_PART_TRANSFORM,
                 class,
@@ -1463,10 +1466,10 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     b.h.advance_effects(class, unit);
     if b.h.unit_command(unit) == ACTION_UNIT_ROTTING {
         let time = b.h.advance_rot(unit);
-        let mut linked = b.sa(EE_UNITS_UC_NEXT_PART, 0) as u64;
+        let mut linked = b.h.next_part(unit);
         while linked != 0 {
             b.h.edit_unit(linked, UnitEdit::RottingTime(time));
-            linked = b.sa(EE_UNITS_UC_NEXT_PART, linked) as u64;
+            linked = b.h.next_part(linked);
         }
     }
     b.s(EE_UNITS_UC_CONTINUE_PRODUCTION);

@@ -14,31 +14,17 @@ use crate::units::uc_view::Ctx;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_rest::*;
-
 
 
 /// Forward class operations to their typed implementations.
 pub(crate) fn fwd_view(
-    scratch: &mut super::uc_scratch_view::Scratch,
     x: &Ctx<'_>,
     op: i32,
     b: i64,
-    f: &mut [f32; 4],
 ) -> Option<i64> {
     let (class, unit, a) = (x.class, x.unit, x.a);
     {
         let v = match op {
-            // the class host's (every kind's host passes them on)
-            EE_UNITS_UC_R_CAN_REACH => i64::from(crate::units::cu_small::reach(
-                &mut crate::units::cu_body::game::Game::default(),
-                unit,
-                a,
-                false,
-            )),
-            EE_UNITS_UC_R_FACES_POINT => {
-                i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
-            }
 
             EE_UNITS_UC_SET_OWNER => {
                 crate::units::u12a_small::set_owner(&mut crate::units::cu_body::game::Game::default(), a, unit);
@@ -62,18 +48,6 @@ pub(crate) fn fwd_view(
             }
             EE_UNITS_UC_FIRE_SHOT => {
                 crate::units::ucn_noted::ee_units_ucn_fire_shot(class, unit);
-                0
-            }
-            // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
-            EE_UNITS_UC_R_LANDING_POINT => {
-                let mut pt = [f[0], f[1], f[2]];
-                crate::units::landing::ee_units_find_landing_point(unit, &mut pt);
-                f[..3].copy_from_slice(&pt);
-                0
-            }
-            // the one-call statements of round 17 (fork B): the members' Rust bodies, as the members called them
-            EE_UNITS_UC_R_HEIGHT_AT => {
-                f[0] = crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, f[0], f[1], f[2]);
                 0
             }
             _ => return None,

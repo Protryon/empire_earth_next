@@ -238,6 +238,14 @@ mod tests {
             }
             return header_value(defs, name, 0).first().copied();
         }
+        if let Some(variant) = expr.strip_prefix("crate::game_ids::EETerrainType::") {
+            let name = variant.strip_suffix(" as i32")?;
+            if name != expected {
+                return None;
+            }
+            let value = *header_value(defs, name, 0).first()?;
+            return i32::try_from(value).ok().map(i64::from);
+        }
         eval(expr, &|_| None)
     }
 
@@ -271,6 +279,9 @@ mod tests {
     #[test]
     fn the_checker_catches_the_known_slips() {
         let defs = header_definitions();
+        let cliff = "crate::game_ids::EETerrainType::kTerrainCliff as i32";
+        assert!(rust_value(&defs, "kTerrainCliff", cliff).is_some());
+        assert_eq!(rust_value(&defs, "kTerrainSpace", cliff), None);
         let action = "crate::unit_ids::EEUnitActionID::kActionIdle as i64";
         assert_eq!(rust_value(&defs, "kActionIdle", action), Some(5000));
         assert_eq!(rust_value(&defs, "kActionAttack", action), None);
