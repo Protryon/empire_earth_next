@@ -5,7 +5,7 @@
 
 use std::ffi::c_void;
 
-use super::herd::{EeHerdIo, EeHerdPoint};
+use super::herd::EeHerdPoint;
 use super::town::{EeTownFields, EeTownUnit, Point, Town, TownHost};
 use super::town_world;
 use crate::astar::{continent_grid::EePoint, hull::EeHullPoint, objects};
@@ -107,12 +107,7 @@ impl TownHost for Game {
 }
 
 fn town_random_point(town: u64) -> EeHerdPoint {
-    super::herd::random_area_point(|op, v| {
-        let mut io = EeHerdIo::default();
-        io.v[..v.len()].copy_from_slice(v);
-        let r = super::herd_world::area_op(town, op, &mut io).unwrap_or_else(|| super::herd_world::area_draw(op, &io));
-        (r, io)
-    })
+    super::herd::random_area_point(&mut super::herd_world::Game { herd: town })
 }
 
 /// Runs `body` over the live town `town`. As the herd's (herd_game.rs `with_herd`): the body works
