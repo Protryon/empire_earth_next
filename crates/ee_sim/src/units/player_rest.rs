@@ -778,10 +778,10 @@ pub mod game {
             crate::units::goals::unit_queues(unit).len() as u32
         }
         fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
-            crate::units::cu_body::game::run_body(
-                crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE,
+            crate::units::cu_misc::clear_goal_queue(
+                &mut crate::units::cu_body::game::Game::default(),
                 unit,
-                (i64::from(queue), 0, 0),
+                i64::from(queue),
             );
         }
         fn next_unit(&mut self, player: u64, previous: u64) -> u64 {
@@ -917,11 +917,7 @@ pub mod game {
             crate::units::waypoints::ee_units_waypoints_drop(unit);
         }
         fn start_idle(&mut self, unit: u64) {
-            crate::units::cu_body::game::run_body(
-                crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
-                unit,
-                (5000, 0, 0),
-            );
+            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, 5000);
         }
         fn action_changed(&mut self, unit: u64) {
             use crate::units::uck_kinds as uc;

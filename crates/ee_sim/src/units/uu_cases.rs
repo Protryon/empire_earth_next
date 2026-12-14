@@ -572,7 +572,6 @@ pub(crate) fn spot(which: i32, unit: u64) -> Option<i32> {
 pub(crate) mod calls {
     use std::os::raw::c_void;
 
-    use crate::units::cu_body::game::ee_units_cu_body;
     use crate::units::cu_small::game::ee_units_cu_small;
     use crate::units::dm_body::game::ee_units_dm_body;
     use crate::units::uu_body::game::ee_units_ub_body;
@@ -616,14 +615,15 @@ pub(crate) mod calls {
         };
         Some(match op {
             EE_UNITS_UB_START_COMMAND_OF | EE_UNITS_UB_SET_ANIMATION_OF => {
-                use crate::units::cu_body::{EE_UNITS_CU_DO_SET_ANIMATION, EE_UNITS_CU_DO_START_ACTION};
-                let (field, action, arg) = if op == EE_UNITS_UB_START_COMMAND_OF {
-                    (super::Field::ComplexCommand, EE_UNITS_CU_DO_START_ACTION, 0)
-                } else {
-                    (super::Field::ComplexAnimation, EE_UNITS_CU_DO_SET_ANIMATION, -1)
-                };
+                let start = op == EE_UNITS_UB_START_COMMAND_OF;
+                let field = if start { super::Field::ComplexCommand } else { super::Field::ComplexAnimation };
                 let value = super::read_field(field, b);
-                ee_units_cu_body(action, p(a), value, arg, 0);
+                let mut host = crate::units::cu_body::game::Game::default();
+                if start {
+                    crate::units::cu_body::start_action(&mut host, a, value);
+                } else {
+                    crate::units::cu_body::set_animation(&mut host, a, value, -1, false);
+                }
                 0
             }
             EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES => {
@@ -631,11 +631,15 @@ pub(crate) mod calls {
                 0
             }
             EE_UNITS_UB_CLEAR_BUILD_TARGETS => {
-                ee_units_cu_body(crate::units::cu_world::EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS, p(a), 0, 0, 0);
+                crate::units::cu_world::clear_build_targets(&mut crate::units::cu_body::game::Game::default(), a);
                 0
             }
             EE_UNITS_UB_PLAY_EFFECT => {
-                ee_units_cu_body(crate::units::cu_misc::EE_UNITS_CU_DO_PLAY_EFFECT, p(a), c as i32 as i64, 0, 0);
+                crate::units::cu_misc::play_effect(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    a,
+                    c as i32 as i64,
+                );
                 0
             }
             EE_UNITS_UB_DROP_UNSUITED_GOALS => {
@@ -647,17 +651,16 @@ pub(crate) mod calls {
                 0
             }
             EE_UNITS_UB_REPLACE_RESEARCH => {
-                ee_units_cu_body(
-                    crate::units::cu_cargo::EE_UNITS_CU_DO_REPLACE_RESEARCH,
-                    p(a),
+                crate::units::cu_cargo::replace_research(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    a,
                     c as i32 as i64,
                     d as i32 as i64,
-                    0,
                 );
                 0
             }
             EE_UNITS_UB_CLEAR_BLOCKING => {
-                ee_units_cu_body(crate::units::cu_world::EE_UNITS_CU_DO_SET_BLOCKING_UNIT, p(a), 0, 0, 0);
+                crate::units::cu_world::set_blocking_unit(&mut crate::units::cu_body::game::Game::default(), a, 0);
                 0
             }
             EE_UNITS_UB_DROP_PATH => {
@@ -685,14 +688,18 @@ pub(crate) mod calls {
         // SAFETY: the objects are live ones the C++ gave
         {
             match which {
-                21 => ee_units_cu_body(
-                    crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_BUILD_TARGET,
-                    p(a),
-                    b as usize as i64,
-                    0,
-                    0,
-                ),
-                22 => ee_units_cu_body(crate::units::cu_life::EE_UNITS_CU_DO_CLEAR_GOALS, p(a), 0, 0, 0),
+                21 => {
+                    crate::units::cu_cargo::add_build_target(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        a,
+                        b as usize as u64,
+                    );
+                    0
+                }
+                22 => {
+                    crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), a, 0);
+                    0
+                }
                 47 => ee_units_dm_body(EE_UNITS_DM_DO_ADD_FOR_UNSEEN, p(a), 0, 0, 0),
                 _ => return None,
             };

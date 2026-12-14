@@ -276,32 +276,20 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
         }
         EE_CP_PLAYER_GOAL_COUNT => crate::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
         EE_CP_PLAYER_CLEAR_GOALS => {
-            crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE,
-                p(a),
-                0,
-                0,
-                0,
-            );
+            crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), a, 0);
             0
         }
         EE_CP_PLAYER_START_ACTION => {
-            crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
-                p(a),
-                v0 as i64,
-                0,
-                0,
-            );
+            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), a, v0 as i64);
             0
         }
         EE_CP_PLAYER_UNLOAD_AT => {
-            crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_cargo::EE_UNITS_CU_DO_UNLOAD_CARGO_AT_TILE,
-                p(a),
+            crate::units::cu_cargo::unload_cargo_at_tile(
+                &mut crate::units::cu_body::game::Game::default(),
+                a,
                 v0 as i64,
                 v1 as i64,
-                1,
+                true,
             );
             0
         }

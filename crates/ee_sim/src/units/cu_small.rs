@@ -26,22 +26,16 @@ pub const EE_UNITS_CU_S_REFERENCE_OTHER: i32 = 4007;
 /// complex unit `a`'s `SetHolder(this)`
 pub const EE_UNITS_CU_S_SET_HOLDER_OF: i32 = 4008;
 
-/// `std::sort(mHeldUnits, EEComplexUnitGrowthLess())`
-pub const EE_UNITS_CU_S_HELD_SORT: i32 = 4010;
 /// `GetNumGoalQueues()`
 pub const EE_UNITS_CU_S_NUM_GOAL_QUEUES: i32 = 4011;
 /// `ClearGoalQueue(b)`
 pub const EE_UNITS_CU_S_CLEAR_GOAL_QUEUE: i32 = 4012;
-/// `SightOn(GetTileX(), GetTileY())`
-pub const EE_UNITS_CU_S_SIGHT_ON_HERE: i32 = 4013;
-/// `gWorld.GetCurrentPlayer() != mPlayer`
-pub const EE_UNITS_CU_S_NOT_CURRENT_PLAYER: i32 = 4014;
+
 /// `gMiniMap->MoveUnit(this, -10000, -10000, GetTileX(), GetTileY())`
 pub const EE_UNITS_CU_S_MINIMAP_SHOW: i32 = 4015;
 /// `EECombatWorld(EE_COMBAT_WORLD_IGNORE, this, a)`
 pub const EE_UNITS_CU_S_WORLD_IGNORE: i32 = 4016;
-/// `EECombatCaptureIgnored(EE_COMBAT_XR_IGNORE, this, a, 0, 0)` (TEST ONLY: CBXR)
-pub const EE_UNITS_CU_S_CAPTURE_IGNORE: i32 = 4017;
+
 /// `EECombatWorld(b ? EE_COMBAT_WORLD_IS_IGNORED : EE_COMBAT_WORLD_IS_IGNORED_ANYWHERE, this, a) != 0`
 pub const EE_UNITS_CU_S_WORLD_IS_IGNORED: i32 = 4018;
 /// `EECombatCaptureIgnored(EE_COMBAT_XR_IS_IGNORED, this, a, b, c)` (TEST ONLY: CBXR)
@@ -173,7 +167,7 @@ pub fn hold_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     qa(h, EE_UNITS_CU_S_REFERENCE_OTHER, unit, other);
     qa(h, EE_UNITS_CU_S_SET_HOLDER_OF, unit, other);
     h.write_record(unit, Change::Link(Link::AppendHeld, other));
-    q(h, EE_UNITS_CU_S_HELD_SORT, unit);
+    h.held_sort(unit);
 }
 
 /// `ClearAllGoalQueues()`.
@@ -187,8 +181,8 @@ pub fn clear_all_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `PartFinished()`: the finished part's sight, and the minimap for another player's.
 pub fn part_finished<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    q(h, EE_UNITS_CU_S_SIGHT_ON_HERE, unit);
-    if q(h, EE_UNITS_CU_S_NOT_CURRENT_PLAYER, unit) != 0 {
+    h.sight_on_here(unit);
+    if h.not_current_player(unit) {
         q(h, EE_UNITS_CU_S_MINIMAP_SHOW, unit);
     }
 }
@@ -196,7 +190,7 @@ pub fn part_finished<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// `IgnoreTarget(target)`: the combat world's ignore, then its CBXR record.
 pub fn ignore_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     qa(h, EE_UNITS_CU_S_WORLD_IGNORE, unit, target);
-    qa(h, EE_UNITS_CU_S_CAPTURE_IGNORE, unit, target);
+    h.capture_ignore(unit, target);
 }
 
 /// `IsTargetIgnored(target, check location)`: the combat world's answer, recorded.
@@ -474,7 +468,7 @@ mod tests {
                 Trace::Other(EE_UNITS_CU_S_REFERENCE_OTHER),
                 Trace::Other(EE_UNITS_CU_S_SET_HOLDER_OF),
                 Trace::Link(Link::AppendHeld),
-                Trace::Other(EE_UNITS_CU_S_HELD_SORT)
+                Trace::HeldSort
             ]
         );
         assert!(r.log[..3].iter().all(|e| e.1 == 7));
@@ -483,16 +477,9 @@ mod tests {
         let cleared: Vec<i64> =
             r.log.iter().filter(|e| e.0 == Trace::Other(EE_UNITS_CU_S_CLEAR_GOAL_QUEUE)).map(|e| e.2).collect();
         assert_eq!(cleared, [0, 1]);
-        let mut r = Rec { answers: vec![(Trace::Other(EE_UNITS_CU_S_NOT_CURRENT_PLAYER), 1)], ..Default::default() };
+        let mut r = Rec { answers: vec![(Trace::NotCurrentPlayer, 1)], ..Default::default() };
         part_finished(&mut r, 1);
-        assert_eq!(
-            ops(&r),
-            [
-                Trace::Other(EE_UNITS_CU_S_SIGHT_ON_HERE),
-                Trace::Other(EE_UNITS_CU_S_NOT_CURRENT_PLAYER),
-                Trace::Other(EE_UNITS_CU_S_MINIMAP_SHOW)
-            ]
-        );
+        assert_eq!(ops(&r), [Trace::SightOnHere, Trace::NotCurrentPlayer, Trace::Other(EE_UNITS_CU_S_MINIMAP_SHOW)]);
     }
 
     #[test]
@@ -520,7 +507,7 @@ mod tests {
         assert_eq!(r.log[1], (Trace::Other(EE_UNITS_CU_S_CAPTURE_BORDERING), 9, 1, 0));
         let mut r = Rec::default();
         ignore_target(&mut r, 1, 9);
-        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_S_WORLD_IGNORE), Trace::Other(EE_UNITS_CU_S_CAPTURE_IGNORE)]);
+        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_S_WORLD_IGNORE), Trace::CaptureIgnore]);
     }
 
     #[test]

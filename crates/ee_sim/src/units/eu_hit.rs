@@ -121,7 +121,6 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
 pub mod game {
     use super::*;
     use crate::units::{
-        cu_body,
         cu_fwd_view::{self as fwd, p, LiveUnit},
         cu_view::UnitEdit,
         eu_more, host_fwd, rec,
@@ -160,10 +159,10 @@ pub mod game {
         if !script.is_some_and(|s| crate::units::script::ee_units_script_find(s, UNDER_ATTACK) != 0) {
             return;
         }
-        cu_body::game::run_body(
-            cu_body::EE_UNITS_CU_DO_START_ACTION,
+        crate::units::cu_body::start_action(
+            &mut crate::units::cu_body::game::Game::default(),
             rec::complex_handle(unit),
-            (i64::from(UNDER_ATTACK), 0, 0),
+            i64::from(UNDER_ATTACK),
         );
         let complex = rec::complex_handle(unit);
         crate::units::uck_kinds::game::ee_units_uck_call(
@@ -379,7 +378,13 @@ pub mod game {
         }
         fn kill(&mut self) {
             if fwd::mark_dying_is_complex(self.0) {
-                cu_body::game::run_body(cu_body::EE_UNITS_CU_DO_KILL, self.0, (1, 0, 0));
+                crate::units::cu_body::kill(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    self.0,
+                    true,
+                    false,
+                    false,
+                );
             } else {
                 crate::units::eu_body::game::kill(self.0, true, false, false)
             }

@@ -418,8 +418,10 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         button.load_media(op == EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE);
                     }
                     EE_UNITS_PLAYER_BODY_NEAREST_TOWN => {
-                        let what = crate::units::cu_world::EE_UNITS_CU_DO_FIND_NEAREST_TOWN;
-                        return Some(crate::units::cu_body::game::ee_units_cu_body(what, av, 0, 0, 0));
+                        return Some(crate::units::cu_world::find_nearest_town(
+                            &mut crate::units::cu_body::game::Game::default(),
+                            a,
+                        ) as i64);
                     }
                     _ => return None,
                 }
@@ -675,8 +677,7 @@ pub fn player(
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_UNPATROL => {
-                    let what = crate::units::cu_world::EE_UNITS_CU_DO_SET_PATROL_GROUP;
-                    crate::units::cu_body::game::ee_units_cu_body(what, uv, 0, 0, 0);
+                    crate::units::cu_world::set_patrol_group(&mut crate::units::cu_body::game::Game::default(), u0, 0);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_KILL => {
