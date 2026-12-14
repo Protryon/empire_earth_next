@@ -103,7 +103,6 @@ pub struct GameHost {
     pub player_chat_result: fn(&[u8], &[u8]),
     pub execute_player_message: fn(usize),
     pub player_effect_media: fn(u32) -> usize,
-    pub dock_shortcut: fn(Option<i32>),
     pub move_unit_to: fn(usize, [f32; 3]),
     pub remove_share_bonus: fn(),
     pub ee_gamecpp_civ_reapply: fn(u64) -> i32,

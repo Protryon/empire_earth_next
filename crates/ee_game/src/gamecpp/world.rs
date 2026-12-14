@@ -1134,7 +1134,13 @@ fn world_create_players(w: P, st: P) {
         } else {
             super::app_direct_ops::pl_add_pending_units(pl, false, true);
         }
-        player_body(pl, pb::EE_UNITS_PLAYER_DO_MAP_RESTRICTIONS);
+        let mut groups = ee_sim::units::group_host::GameGroups;
+        for dock in pb::apply_map_restrictions(&mut groups, pl as u64) {
+            #[cfg(not(test))]
+            crate::screens::hud_shortcuts::live::dock(dock);
+            #[cfg(test)]
+            let _ = dock;
+        }
         if sf(st).mIsLoadedGame && (prts(pl).mPlayerID as i64) < map_players(sf(st).mMap as P) {
             super::map::ee_gamecpp_map_sight_pass(sf(st).mMap as *mut c_void, 0, pl as *mut c_void);
         }
