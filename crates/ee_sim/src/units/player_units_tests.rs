@@ -1,6 +1,6 @@
 use super::*;
 use crate::units::player::{
-    EeUnitsPlayerIo, EE_UNITS_PLAYER_CLASS, EE_UNITS_PLAYER_IS_LOCAL, EE_UNITS_PLAYER_NODE, EE_UNITS_PLAYER_NODE_INFO,
+    EeUnitsPlayerIo, EE_UNITS_PLAYER_IS_LOCAL, EE_UNITS_PLAYER_NODE, EE_UNITS_PLAYER_NODE_INFO,
 };
 use crate::units::player_stats::EeUnitsPlayerStats;
 
@@ -32,6 +32,26 @@ struct World {
 }
 
 impl PlayerHost for World {
+    fn class(&mut self, t: i64) -> Option<crate::units::player::Class> {
+        Some(crate::units::player::Class { hero: self.heroes.contains(&t), ..Default::default() })
+    }
+    fn upgrade_values(&mut self, _: i32) -> Option<[i32; 4]> {
+        self.upgrade
+    }
+    fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
+        self.upgrades.get(slot).map(|&v| u32::try_from(v).ok())
+    }
+    fn unit_node(&mut self, u: u64) -> i64 {
+        self.order.first().map_or(0, |_| {
+            let tech = self.units[u as usize - 1].technology;
+            self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as i64 + 1)
+        })
+    }
+    fn produce(&mut self, source: u64, made: usize) -> bool {
+        self.log.push(format!("produce {source} {made}"));
+        self.produces.remove(0)
+    }
+
     fn play_state(&mut self) -> crate::units::player::PlayState {
         self.state
     }
@@ -81,34 +101,16 @@ impl PlayerHost for World {
                 io.i[5] = n.1 as i64;
                 0
             }
-            EE_UNITS_PLAYER_CLASS => {
-                io.i[4] = i64::from(self.heroes.contains(&a[0]));
-                1
-            }
             EE_UNITS_PLAYER_NODE_IS_AVAILABLE => 0,
             EE_UNITS_PLAYER_CITIZEN_CONTAINS => i64::from(self.citizens.contains(&(a[0] as u32))),
             EE_UNITS_PLAYER_TECH_OBSOLETE => i64::from(self.obsolete),
             EE_UNITS_PLAYER_SWAP_KIND | EE_UNITS_PLAYER_CIV_POWER => 0,
-            EE_UNITS_PLAYER_UNIT_NODE => self.order.first().map_or(0, |_| {
-                let t = self.units[a[0] as usize - 1].technology;
-                self.nodes.iter().position(|n| n.0 == t).map_or(0, |p| p as i64 + 1)
-            }),
             EE_UNITS_PLAYER_BUILD_QUEUE_TECH => self.queue[a[1] as usize] as i64,
             EE_UNITS_PLAYER_PENDING_COUNT => self.pending.len() as i64,
             EE_UNITS_PLAYER_PENDING_POPULATION => self.pending[a[0] as usize] as i64,
-            EE_UNITS_PLAYER_UPGRADE_TYPE => self.upgrades.get(a[0] as usize).copied().unwrap_or(-2),
             EE_UNITS_PLAYER_SET_CONTAINS => i64::from(self.set.contains(&a[1])),
             EE_UNITS_PLAYER_DEAD_STATISTIC => 7,
             EE_UNITS_PLAYER_CONTAINER_CATEGORY => i64::from(a[0] == 99) * CATEGORY_FORTRESS as i64,
-            EE_UNITS_PLAYER_UPGRADE_VALUES => match self.upgrade {
-                Some(v) => {
-                    for (k, x) in v.iter().enumerate() {
-                        io.i[k] = *x as i64;
-                    }
-                    1
-                }
-                None => 0,
-            },
             EE_UNITS_PLAYER_COMPLEX_VALUES => {
                 io.i[0] = self.values.0 as i64;
                 io.i[1] = self.values.1 as i64;
@@ -117,10 +119,6 @@ impl PlayerHost for World {
             EE_UNITS_PLAYER_GENERATE => {
                 io.f[0] = self.draws.remove(0);
                 0
-            }
-            EE_UNITS_PLAYER_PRODUCE => {
-                self.log.push(format!("{op} {} {}", a[0], a[1]));
-                i64::from(self.produces.remove(0))
             }
             EE_UNITS_PLAYER_IS_LOCAL => 1,
             EE_UNITS_PLAYER_SET_VALUE => {
@@ -541,6 +539,10 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     struct Slavery(World);
     impl PlayerHost for Slavery {
+        fn produce(&mut self, source: u64, made: usize) -> bool {
+            self.0.produce(source, made)
+        }
+
         fn play_slavery_sound(&mut self) {
             self.0.log.push("slavery".into());
         }
@@ -572,7 +574,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     // the capitol first (a male citizen: refused), then the town center (a female one)
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     assert_eq!(r.saved.mFreeUnitInterval, 3);
-    assert_eq!(h.0.log, ["109 2 32", "109 1 480", "slavery"]);
+    assert_eq!(h.0.log, ["produce 2 32", "produce 1 480", "slavery"]);
 }
 
 #[test]

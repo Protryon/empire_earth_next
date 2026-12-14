@@ -119,8 +119,6 @@ pub const EE_UNITS_PLAYER_PULSE_EXPLORATION: i32 = 46;
 const UPDATE_WALL_NOTE: i32 = 47;
 /// `EEGameLogUnitLost(this, i[0])` (the game log)
 pub const EE_UNITS_PLAYER_LOG_LOST: i32 = 48;
-/// unit `i[0]`'s `GetTechTreeNode()`
-pub const EE_UNITS_PLAYER_UNIT_NODE: i32 = 49;
 /// `RemoveUnitFromTown(i[0])`
 pub const EE_UNITS_PLAYER_REMOVE_FROM_TOWN: i32 = 50;
 /// `RemoveUnitFromHerd(i[0])`
@@ -148,8 +146,6 @@ pub const EE_UNITS_PLAYER_PENDING_POPULATION: i32 = 61;
 /// the wonder list: `i[1]` 1 `mWonders->Add(i[0])`, its timer (`mCloaked`) at the game time, statistic 0x10 up;
 /// 0 `mWonders->Remove(i[0])`, its timer 0, statistic 0x10 down
 pub const EE_UNITS_PLAYER_WONDER_LIST: i32 = 62;
-/// upgrade slot `i[0]`'s unit type (-1: no upgrade, -2: past the last slot)
-pub const EE_UNITS_PLAYER_UPGRADE_TYPE: i32 = 63;
 /// `gUnitSetManager.GetSet(i[0])->Contains(i[1])` (0 without the set)
 pub const EE_UNITS_PLAYER_SET_CONTAINS: i32 = 64;
 /// player `i[0]`'s (an `EEPlayer*`) `AddSightSharer(this)` (`i[1]` 1) or `RemoveSightSharer(this)`
@@ -162,9 +158,6 @@ pub const EE_UNITS_PLAYER_ID: i32 = 70;
 pub const EE_UNITS_PLAYER_AT: i32 = 83;
 /// container `i[0]`'s class's `mCategory`
 pub const EE_UNITS_PLAYER_CONTAINER_CATEGORY: i32 = 111;
-/// unit type `i[0]`'s class and upgrade (the result 1 when both are there) into `i`: the class's `mFlightTime`, the
-/// upgrade's `mFlightTime`, `mPower`, `mMaxHitPoints`
-pub const EE_UNITS_PLAYER_UPGRADE_VALUES: i32 = 103;
 /// unit `i[0]`'s complex unit's `SightOnHere()` (`i[1]` 1) or `SightOffHere()`
 pub const EE_UNITS_PLAYER_COMPLEX_SIGHT: i32 = 105;
 /// complex unit `i[0]`'s `mFlightTime` (`i[0]`) and `mPower` (`i[1]`)
@@ -174,8 +167,6 @@ pub const EE_UNITS_PLAYER_COMPLEX_VALUES: i32 = 106;
 pub const EE_UNITS_PLAYER_SET_VALUE: i32 = 107;
 /// `gPhysics->mRandom.Generate()` into `f[0]`
 pub const EE_UNITS_PLAYER_GENERATE: i32 = 108;
-/// unit `i[0]`'s class's `ProduceUnit(its complex unit, gUnitClassTable[i[1]], false)` (the result)
-pub const EE_UNITS_PLAYER_PRODUCE: i32 = 109;
 
 /// `kAIKindHero`
 const AI_KIND_HERO: u32 = 0x1b;
@@ -558,7 +549,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             if u.vital && (u.complex == 0 || u.first_part && (!u.land_building || u.built)) {
                 self.saved_mut(|s| s.mEndOfGameCount = s.mEndOfGameCount.wrapping_sub(1));
             }
-            let node = self.h.ask(EE_UNITS_PLAYER_UNIT_NODE, &[x]);
+            let node = self.h.unit_node(x as u64);
             if self.is_wonder_node(node) && u.complex != 0 {
                 self.remove_wonder(u.complex as i64);
             }
@@ -710,7 +701,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             return false;
         }
         let unit_class = self.node_info(node).unit_class;
-        unit_class > 0 && self.class(unit_class).is_some_and(|c| c.hero)
+        unit_class > 0 && self.h.class(unit_class).is_some_and(|c| c.hero)
     }
 
     /// `EEPlayer::RecountHeroesAndTeleporters`: over the living complex units, the heroes, the teleporters and the
@@ -832,16 +823,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// the hit point bonus of a wonder over its unit set's upgrades: `(factor + 1) * amount`, negated to take it away
     fn wonder_hit_points(&mut self, set: i32, take: bool) {
-        let mut i: i64 = 0;
-        loop {
-            let unit_type = self.h.ask(EE_UNITS_PLAYER_UPGRADE_TYPE, &[i]);
-            if unit_type == -2 {
-                break;
-            }
-            if unit_type >= 0 && self.h.ask(EE_UNITS_PLAYER_SET_CONTAINS, &[set as i64, unit_type]) != 0 {
-                let (factor, bonus) = self.h.wonder_factors(unit_type);
+        let mut i = 0;
+        while let Some(kind) = self.h.upgrade_type(i) {
+            if let Some(ty) =
+                kind.filter(|t| self.h.ask(EE_UNITS_PLAYER_SET_CONTAINS, &[set as i64, i64::from(*t)]) != 0)
+            {
+                let (factor, bonus) = self.h.wonder_factors(ty.into());
                 let value = (factor + 1.) * bonus;
-                self.h.upgrade_hit_points(i as usize, if take { -value } else { value });
+                self.h.upgrade_hit_points(i, if take { -value } else { value });
             }
             i += 1;
         }
@@ -951,16 +940,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
     }
-    fn upgrade_values(&mut self, unit_type: i32) -> Option<[i32; 4]> {
-        let (found, io) = self.h.info(EE_UNITS_PLAYER_UPGRADE_VALUES, &[unit_type as i64]);
-        (found != 0).then(|| [io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, io.i[3] as i32])
-    }
-
     /// `EEPlayer::ApplyImprovement`: unit type `unit_type`'s upgrade one level up (`lower`: down) in `improvement`,
     /// its units rescaled to the new values: 8 the flight time (a class that flies) or the power, 9 the built units'
     /// hit points (rounded up), 11 the sight (off before the change, on after).
     pub fn apply_improvement(&mut self, unit_type: i32, improvement: i32, lower: bool) {
-        let Some([class_flight, flight, power, hit_points]) = self.upgrade_values(unit_type) else { return };
+        let Some([class_flight, flight, power, hit_points]) = self.h.upgrade_values(unit_type) else { return };
         let ty = unit_type as u32;
         let mut old: i32 = 0;
         let update = match improvement {
@@ -982,7 +966,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if !update {
             return;
         }
-        let [class_flight, flight, power, hit_points] = self.upgrade_values(unit_type).unwrap_or_default();
+        let [class_flight, flight, power, hit_points] = self.h.upgrade_values(unit_type).unwrap_or_default();
         match improvement {
             8 if old != 0 => {
                 let (new, what) = if class_flight > 0 { (flight, 0) } else { (power, 1) };
@@ -1032,7 +1016,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 if self.unit(x).unit_type == producer {
                     let (_, io) = self.h.info(EE_UNITS_PLAYER_GENERATE, &[]);
                     let class = if io.f[0] >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
-                    created = self.h.ask(EE_UNITS_PLAYER_PRODUCE, &[x, class]) != 0;
+                    created = self.h.produce(x as u64, class as usize);
                 }
                 x = self.h.ask(EE_UNITS_PLAYER_NEXT_UNIT, &[x]);
             }
