@@ -199,7 +199,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
                     0
                 }
                 (EE_CP_PLAYER_GROUP_REMOVE, UnitRead::Group(group)) => {
-                    crate::units::group_host::ee_units_group_do(ptr_mut(group), 1, p(a));
+                    crate::units::group_obj::remove_unit(&mut crate::units::group_host::GameGroups, ptr_mut(group), a);
                     0
                 }
                 (EE_CP_PLAYER_NODE_OBSOLETE | EE_CP_PLAYER_UNIT_OBSOLETE, UnitRead::Obsolete(node)) => {

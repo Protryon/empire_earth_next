@@ -28,13 +28,6 @@ fn ops(log: &[(i32, Vec<i64>)]) -> Vec<i32> {
 }
 
 #[test]
-fn the_exploration_pulse_passes_the_amount() {
-    let (_, _, log) = run(EE_UNITS_PLAYER_PULSE_EXPLORATION, &[0x40], &[(EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT, 8)]);
-    assert_eq!(ops(&log), vec![EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT, EE_UNITS_PLAYER_X_PULSE_SIGHT]);
-    assert_eq!(log[1].1[0], 0x40);
-}
-
-#[test]
 fn a_new_area_is_listed_or_deleted() {
     let (r, _, log) = run(
         EE_UNITS_PLAYER_AREA_NEW,

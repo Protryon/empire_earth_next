@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 struct World {
     units: BTreeMap<u64, Unit>,
     players: BTreeMap<u64, (i64, Vec<i64>)>,
-    file: Vec<(i32, i64)>,
+    file: Vec<(GoalOp, i64)>,
     read_at: usize,
     fail_read_at: Option<usize>,
-    log: Vec<(i32, u64, i64)>,
+    log: Vec<(GoalOp, u64, i64)>,
     attacks: BTreeMap<u64, (i64, i64)>,
 }
 
@@ -40,38 +40,41 @@ impl World {
 }
 
 impl GoalHost for World {
-    fn op(&mut self, code: i32, unit: u64, args: &mut EeCombatGoalArgs) -> i64 {
+    fn allocate_goal(&mut self, _kind: u8, _arg: bool) -> u64 {
+        panic!("unexpected goal allocation")
+    }
+    fn op(&mut self, code: GoalOp, unit: u64, args: &mut EeCombatGoalArgs) -> i64 {
         self.log.push((code, unit, args[0]));
         let a0 = args[0];
         match code {
-            EE_COMBAT_G_ON_TILE => i64::from(self.unit(unit).on_tile),
-            EE_COMBAT_G_COMPLEX => self.unit(unit).complex as i64,
-            EE_COMBAT_G_ATTACKER_FLAGS => self.unit(unit).flags,
-            EE_COMBAT_G_NUM_ATTACKERS => {
+            GoalOp::OnTile => i64::from(self.unit(unit).on_tile),
+            GoalOp::Complex => self.unit(unit).complex as i64,
+            GoalOp::AttackerFlags => self.unit(unit).flags,
+            GoalOp::NumAttackers => {
                 let u = self.unit(unit);
                 u.attackers += a0;
                 u.attackers
             }
-            EE_COMBAT_G_PARTS => self.unit(unit).parts,
-            EE_COMBAT_G_ATTACK_PART => 0x900,
-            EE_COMBAT_G_REFERENCE => {
+            GoalOp::Parts => self.unit(unit).parts,
+            GoalOp::AttackPart => 0x900,
+            GoalOp::Reference => {
                 self.unit(unit).refs += 1;
                 0
             }
-            EE_COMBAT_G_DEREFERENCE => {
+            GoalOp::Dereference => {
                 self.unit(unit).refs -= 1;
                 0
             }
-            EE_COMBAT_G_TILE => {
+            GoalOp::Tile => {
                 let t = self.unit(unit).tile;
                 args[..4].copy_from_slice(&t);
                 0
             }
-            EE_COMBAT_G_FAMILY => self.unit(unit).family,
-            EE_COMBAT_G_CATEGORY => self.unit(unit).category,
-            EE_COMBAT_G_HIT_POINTS => self.unit(unit).hp,
-            EE_COMBAT_G_ID => self.unit(unit).id,
-            EE_COMBAT_G_PLAYER_ATTACK => {
+            GoalOp::Family => self.unit(unit).family,
+            GoalOp::Category => self.unit(unit).category,
+            GoalOp::CombatHitPoints => self.unit(unit).hp,
+            GoalOp::Id => self.unit(unit).id,
+            GoalOp::PlayerAttack => {
                 let e = self.attacks.entry(unit).or_default();
                 match a0 {
                     1 => {
@@ -95,10 +98,10 @@ impl GoalHost for World {
                 }
                 0
             }
-            EE_COMBAT_G_FIND_UNIT => self.units.iter().find(|(_, u)| u.id == a0).map_or(0, |(h, _)| *h as i64),
-            EE_COMBAT_G_FIND_GHOST => 0,
-            EE_COMBAT_G_VELOCITY => i64::from(self.unit(unit).velocity.to_bits()),
-            EE_COMBAT_G_POSITION => {
+            GoalOp::CombatFindUnit => self.units.iter().find(|(_, u)| u.id == a0).map_or(0, |(h, _)| *h as i64),
+            GoalOp::CombatFindGhost => 0,
+            GoalOp::Velocity => i64::from(self.unit(unit).velocity.to_bits()),
+            GoalOp::Position => {
                 // lead: (1, 1, 1); firing: the incoming point's x and y kept, z set to 7
                 if args[1] == 0 {
                     args[0] = i64::from(1.0f32.to_bits());
@@ -111,8 +114,8 @@ impl GoalHost for World {
                 }
                 0
             }
-            EE_COMBAT_G_PLAYER => self.unit(unit).player as i64,
-            EE_COMBAT_G_PLAYER_READ => {
+            GoalOp::Player => self.unit(unit).player as i64,
+            GoalOp::PlayerRead => {
                 let (id, enemies) = self.players.get(&unit).cloned().unwrap_or_default();
                 if a0 == 1 {
                     enemies.get(args[1] as usize).copied().unwrap_or(0)
@@ -120,21 +123,27 @@ impl GoalHost for World {
                     id
                 }
             }
-            EE_COMBAT_G_AMMO_TYPE => self.unit(unit).ammo,
-            EE_COMBAT_G_CAN_BE_ATTACKED => i64::from(self.unit(unit).attackable),
-            EE_COMBAT_G_WRITE_U32
-            | EE_COMBAT_G_WRITE_I32
-            | EE_COMBAT_G_WRITE_BOOL
-            | crate::combat::goal_objects::EE_COMBAT_G_WRITE_F32 => {
+            GoalOp::AmmoType => self.unit(unit).ammo,
+            GoalOp::CanBeAttacked => i64::from(self.unit(unit).attackable),
+            GoalOp::WriteU32 | GoalOp::WriteI32 | GoalOp::WriteBool | GoalOp::WriteF32 => {
                 self.file.push((code, a0));
                 0
             }
-            EE_COMBAT_G_READ_U32 | EE_COMBAT_G_READ_I32 | EE_COMBAT_G_READ_BOOL | EE_COMBAT_G_READ_F32 => {
+            GoalOp::ReadU32 | GoalOp::ReadI32 | GoalOp::ReadBool | GoalOp::ReadF32 => {
                 if self.fail_read_at == Some(self.read_at) {
                     return 3;
                 }
                 let (c, v) = self.file[self.read_at];
-                assert_eq!(c + 1, code, "read as written");
+                assert!(
+                    matches!(
+                        (c, code),
+                        (GoalOp::WriteU32, GoalOp::ReadU32)
+                            | (GoalOp::WriteI32, GoalOp::ReadI32)
+                            | (GoalOp::WriteBool, GoalOp::ReadBool)
+                            | (GoalOp::WriteF32, GoalOp::ReadF32)
+                    ),
+                    "read {code:?} after {c:?}"
+                );
                 args[0] = v;
                 self.read_at += 1;
                 0
@@ -244,7 +253,7 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
     let out = destination(&mut w, goal, ATTACKER, incoming);
     assert_eq!(out, [1.0f32.to_bits(); 3]);
     assert_eq!(attack_of(goal).tile, [8, 9], "the target's tile updated");
-    assert_eq!(w.log.last().unwrap().0, EE_COMBAT_G_TELL_GROUP);
+    assert_eq!(w.log.last().unwrap().0, GoalOp::CombatTellGroup);
     goal_drop(goal);
 }
 
@@ -275,19 +284,19 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     a.sidestep = 2;
     put(goal, a);
     assert_eq!(save(&mut w, goal, true, false), 0);
-    let codes: Vec<i32> = w.file.iter().map(|f| f.0).collect();
+    let codes: Vec<GoalOp> = w.file.iter().map(|f| f.0).collect();
     assert_eq!(
         codes,
         vec![
-            EE_COMBAT_G_WRITE_U32,
-            EE_COMBAT_G_WRITE_U32,
-            EE_COMBAT_G_WRITE_I32,
-            EE_COMBAT_G_WRITE_I32,
-            EE_COMBAT_G_WRITE_BOOL,
-            EE_COMBAT_G_WRITE_F32,
-            EE_COMBAT_G_WRITE_F32,
-            EE_COMBAT_G_WRITE_F32,
-            EE_COMBAT_G_WRITE_U32
+            GoalOp::WriteU32,
+            GoalOp::WriteU32,
+            GoalOp::WriteI32,
+            GoalOp::WriteI32,
+            GoalOp::WriteBool,
+            GoalOp::WriteF32,
+            GoalOp::WriteF32,
+            GoalOp::WriteF32,
+            GoalOp::WriteU32
         ]
     );
     assert_eq!((w.file[0].1, w.file[1].1), (22, 11));

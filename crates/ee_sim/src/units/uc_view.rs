@@ -88,7 +88,6 @@ pub(crate) fn ulong(v: u32) -> i64 {
 pub(crate) enum Kind {
     Class,
     Kinds,
-    Shots,
 }
 
 /// A statement's objects over one world read: the class, its unit and the object `a`.
@@ -161,22 +160,6 @@ pub(crate) fn uc_view(
     if let Some(v) = shots(scratch.capture, op, class, unit, b) {
         return Some(v);
     }
-    // Plain record writes need only the target and a typed edit. Decode them
-    // before opening any read views. Host calls, including roll computation,
-    // stay on the forwarding path and may re-enter the simulation.
-    use crate::units::uc_kind_view::point;
-    use crate::units::ucs_shots::{
-        EE_UNITS_UCS_FULL_SPEED, EE_UNITS_UCS_SET_CONTACT_LOCATION, EE_UNITS_UCS_SET_FLIGHT_TIME,
-    };
-    let edit = match (kind, op) {
-        (Kind::Shots, EE_UNITS_UCS_SET_CONTACT_LOCATION) => Some((unit, UnitEdit::Contact(point(f)))),
-        (Kind::Shots, EE_UNITS_UCS_SET_FLIGHT_TIME) => Some((unit, UnitEdit::FlightTime(b as i32))),
-        (Kind::Shots, EE_UNITS_UCS_FULL_SPEED) => Some((unit, UnitEdit::FullSpeed)),
-        _ => None,
-    };
-    if let Some((target, edit)) = edit {
-        return apply_unit_edit(target, edit).map(|()| 0);
-    }
     crate::units::uu_host::read(|t| {
         let x = Ctx { t, class, unit, a };
         if kind != Kind::Class {
@@ -218,9 +201,7 @@ fn shots(scope: crate::combat::cg_query::CaptureScope, op: i32, class: u64, unit
         }
         EE_UNITS_UCK_TORPEDO_UPDATE => step(EE_COMBAT_SHOT_TORPEDO, true, EE_COMBAT_SO_TORPEDO_UPDATE),
         EE_UNITS_UCK_MISSILE_UPDATE => step(EE_COMBAT_SHOT_MISSILE, true, EE_COMBAT_SO_MISSILE_UPDATE),
-        EE_UNITS_UCK_PROJECTILE_UPDATE | crate::units::ucs_shots::EE_UNITS_UCS_PROJECTILE_UPDATE => {
-            step(EE_COMBAT_SHOT_PROJECTILE, true, EE_COMBAT_SO_PROJECTILE_UPDATE)
-        }
+        EE_UNITS_UCK_PROJECTILE_UPDATE => step(EE_COMBAT_SHOT_PROJECTILE, true, EE_COMBAT_SO_PROJECTILE_UPDATE),
         EE_UNITS_UCK_TORPEDO_CONDITION => condition(EE_COMBAT_GOAL_TORPEDO),
         EE_UNITS_UCK_MISSILE_CONDITION => condition(EE_COMBAT_GOAL_MISSILE),
         EE_UNITS_UCK_PROJECTILE_CONDITION => condition(EE_COMBAT_GOAL_PROJECTILE),
@@ -380,7 +361,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_CREATION_SOUND => o()?.stats()?.links().mCreationSound.raw() as i64,
         // UpdateBuilding's
         EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
-        EE_UNITS_UC_HIT_POINTS | EE_UNITS_UC_GET_HIT_POINTS => u()?.hit_points(),
+        EE_UNITS_UC_HIT_POINTS => u()?.hit_points(),
         EE_UNITS_UC_PRODUCTION_TIME => long(u()?.complex_fields().mProductionTime),
         EE_UNITS_UC_TICK_MS => world()?.tick_ms(),
         EE_UNITS_UC_COMMAND_KIND | EE_UNITS_UC_COMMAND_TYPE => i64::from(u()?.command_type()),

@@ -14,7 +14,6 @@ use std::os::raw::c_void;
 use std::ptr::null_mut;
 
 use crate::units::cls_status_host::*;
-use crate::units::cu_more::*;
 use crate::units::cu_small::*;
 use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
@@ -23,10 +22,7 @@ use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 use crate::units::uck_kinds::*;
-use crate::units::ucs_impact::*;
-use crate::units::ucs_shots::*;
 
-use crate::units::cu_more::game::ee_units_cu_more;
 use crate::units::cu_small::game::ee_units_cu_small;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_produce::game::ee_units_uc_produce;
@@ -189,43 +185,6 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_SET_SOUND) => done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_SOUND, u, o, 0)),
             (_, EE_UNITS_UC_FIRE_SHOT) => {
                 crate::units::ucn_noted::ee_units_ucn_fire_shot(class, unit);
-                0
-            }
-            // the shots'
-            (Kind::Shots, EE_UNITS_UCS_PLACE_ON_GROUND) => {
-                ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, unit, 0, 0, 0, f[0], f[1], f[2], None, None);
-                0
-            }
-            (Kind::Shots, EE_UNITS_UCS_CAN_MOVE) => {
-                let me = x.u()?;
-                let terrain = me.tile()?.terrain_type();
-                let stats = me.stats();
-                let classf = x.cls()?;
-                i64::from(
-                    crate::units::cls_answers::ee_units_cls_can_move_on_terrain(
-                        classf.fields().get(),
-                        stats.map(|s| s.fields().get()),
-                        terrain as i32,
-                    ) != 0,
-                )
-            }
-            (Kind::Shots, EE_UNITS_UCS_UNLOAD_NOW) => {
-                crate::units::cu_cargo::unload_cargo_now(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    unit,
-                    a as u64,
-                );
-                0
-            }
-            (Kind::Shots, EE_UNITS_UCS_LAUNCH_SHOT) => {
-                launch_shot(
-                    &mut crate::units::uc_body::game::Game::default(),
-                    class,
-                    unit,
-                    a,
-                    [f[0], f[1], f[2]],
-                    b as u64,
-                );
                 0
             }
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)

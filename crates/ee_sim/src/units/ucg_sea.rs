@@ -245,7 +245,7 @@ pub fn submerged_add_to_tile<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64
 // the original's `!(mCollisionRadius < inValue)` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     let hull = s.h.hull(unit);
     if hull.sinking {
         return true;

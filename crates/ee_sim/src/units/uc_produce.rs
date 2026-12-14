@@ -16,8 +16,6 @@ use crate::units::uc_body::*;
 pub const EE_UNITS_UC_CREATE_AT: i32 = 114;
 /// complex unit `a`'s `mContainer`
 pub const EE_UNITS_UC_CONTAINER_OF: i32 = 126;
-/// unit `a`'s `GetPosition` into `f[0..3]`
-pub const EE_UNITS_UC_POSITION: i32 = 127;
 /// the transformation at `c` = complex unit `a`'s location turned to the yaw of the transformation at `b` (pitch
 /// and roll 0), then `a`'s `SetTransformation(it, true)`
 pub const EE_UNITS_UC_ALIGN_YAW: i32 = 130;

@@ -161,7 +161,7 @@ pub fn naval_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
 // the original's `mCollisionRadius < inValue ? false : true` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     let hull = s.h.hull(unit);
     if hull.sinking || value <= ARRIVED_SPEED {
         return true;

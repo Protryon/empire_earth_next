@@ -43,11 +43,6 @@ pub fn ck_translucent(complex: P, opacity: &mut f32, own: bool) -> bool {
     ee_sim::units::uu_cloak::game::translucent_of(complex as u64, own, opacity)
 }
 
-/// `ee_units_uck_dispatch(row, class, NULL, 0, 0, 0, NULL)` (IsPickable)
-pub fn class_ask(row: usize, class: P) -> i64 {
-    super::uck_dispatch(row, class, 0, 0, 0, std::ptr::null_mut())
-}
-
 /// `ee_units_group_len(group)`
 pub fn group_len(group: P) -> u64 {
     // SAFETY: a live group (an EEGroup is its record)
