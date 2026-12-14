@@ -1,32 +1,16 @@
-//! The computer player's stream and optional section operations. Each read
+//! The computer player's stream. Each read
 //! passes the old value through even when the stream reports a short read.
-use crate::units::player_save::EeUnitsPlayerSaveIo;
+
 use crate::units::save_prim::SaveIo;
 
 pub const OK: i32 = 0;
 pub const FAILED: i32 = 9;
-type Sections<'a> = Box<dyn FnMut(&mut dyn SaveIo, i32, u32, &mut EeUnitsPlayerSaveIo) -> i32 + 'a>;
 pub struct SaveFile<'a> {
     stream: &'a mut dyn SaveIo,
-    sections: Option<Sections<'a>>,
 }
 impl<'a> SaveFile<'a> {
     pub fn new(stream: &'a mut dyn SaveIo) -> Self {
-        Self { stream, sections: None }
-    }
-    pub fn with_sections(
-        stream: &'a mut dyn SaveIo,
-        sections: impl FnMut(&mut dyn SaveIo, i32, u32, &mut EeUnitsPlayerSaveIo) -> i32 + 'a,
-    ) -> Self {
-        Self { stream, sections: Some(Box::new(sections)) }
-    }
-    pub fn call_at(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        self.sections.as_mut().expect("section operation requires a player or resource state")(
-            self.stream,
-            op,
-            index,
-            io,
-        )
+        Self { stream }
     }
     pub fn read_ulong(&mut self, mut old: u32) -> (i32, u32) {
         (self.stream.read_ulong(&mut old), old)

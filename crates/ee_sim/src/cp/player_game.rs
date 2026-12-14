@@ -14,12 +14,12 @@
 use std::ffi::{c_void, CStr};
 
 use super::fields::EeCpFields;
+use super::file::SaveFile;
 use super::lists::EeCpDangerZone;
 use super::place_capture::{self as pc, EeCpPlaceScope};
 use super::place_game::{self as pg, EeCpPlaceCtx, EeCpPlaceIo};
 use super::player_ops::{self as ops, cpev, plce, FavoriteClass};
 use super::save::{self, EeCpLoaded};
-use super::timers::{EE_CP_STATE_PUSH_PLAYER, EE_CP_STATE_PUSH_ZONE, EE_CP_STATE_ZONE, EE_CP_STATE_ZONES};
 use super::{read_unit, UnitKey};
 use crate::app::capture_record;
 use crate::units::player_kind as pk;
@@ -1448,31 +1448,25 @@ struct SaveCtx {
     minor: u32,
 }
 
-fn make_save_file<'a>(c: &'a SaveCtx, file: &'a mut Stream) -> super::file::SaveFile<'a> {
-    super::file::SaveFile::with_sections(file, move |file, op, index, io| {
-        let cp = &c.cp;
-        match op {
-            save::EE_CP_SAVE_PLACEMENT_LOAD => placement_file(c, true),
-            save::EE_CP_SAVE_PLACEMENT_SAVE => placement_file(c, false),
-            save::EE_CP_SAVE_TOWN_TILE => {
-                io.i = cp.ctx.town_tile().map_or(0, |t| t[index as usize]) as i64;
-                0
-            }
-            save::EE_CP_SAVE_SET_TOWN_TILE => {
-                cp.ctx.town_access(Some((index as usize, io.i as i32)));
-                0
-            }
-            save::EE_CP_SAVE_CENTER_LOAD => {
-                let mut sf = super::file::SaveFile::new(file);
-                pg::center_load(&cp.ctx, &mut sf, c.major, c.minor)
-            }
-            save::EE_CP_SAVE_CENTER_SAVE => {
-                let mut sf = super::file::SaveFile::new(file);
-                pg::center_save_at(&cp.ctx, index as usize, &mut sf, c.major, c.minor)
-            }
-            _ => unreachable!("unknown save section {op}"),
-        }
-    })
+impl save::Sections for SaveCtx {
+    fn load_placement(&mut self, _: &mut SaveFile) -> i32 {
+        placement_file(self, true)
+    }
+    fn save_placement(&mut self, _: &mut SaveFile) -> i32 {
+        placement_file(self, false)
+    }
+    fn town_tile(&self) -> [i32; 2] {
+        self.cp.ctx.town_tile().unwrap_or_default()
+    }
+    fn set_town_tile(&mut self, tile: [i32; 2]) {
+        self.cp.ctx.set_town_tile(tile);
+    }
+    fn load_center(&mut self, file: &mut SaveFile) -> i32 {
+        pg::center_load(&self.cp.ctx, file, self.major, self.minor)
+    }
+    fn save_center(&mut self, file: &mut SaveFile, index: usize) -> i32 {
+        pg::center_save_at(&self.cp.ctx, index, file, self.major, self.minor)
+    }
 }
 
 /// `Save`: the player's, then ee_sim::cp::save's block.
@@ -1484,10 +1478,10 @@ pub fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i32 {
     );
     let now = cp.now();
     let mut stream = Stream(file as usize);
-    let c = SaveCtx { cp, file, major, minor };
-    let mut sf = make_save_file(&c, &mut stream);
+    let mut c = SaveCtx { cp, file, major, minor };
+    let mut sf = SaveFile::new(&mut stream);
     let snapshot = c.cp.ctx.read_fields(Clone::clone);
-    save::save(&mut sf, &snapshot, major, minor, now, r)
+    save::save(&mut c, &mut sf, &snapshot, major, minor, now, r)
 }
 
 /// `Load`: the player's, then ee_sim::cp::save's block; the favourites and their history and the running values
@@ -1499,13 +1493,13 @@ pub fn ee_cp_pl_load(player: u64, major: u32, minor: u32, file: u64) -> i32 {
         crate::units::player_save::SaveFile { file: file as usize, major, minor },
     );
     let mut stream = Stream(file as usize);
-    let c = SaveCtx { cp, file, major, minor };
+    let mut c = SaveCtx { cp, file, major, minor };
     let mut loaded = EeCpLoaded::default();
-    let mut sf = make_save_file(&c, &mut stream);
+    let mut sf = SaveFile::new(&mut stream);
     // File operations call the live placement and centre handlers. Never borrow
     // the world across them, and retain their changes even on a partial load.
     let mut snapshot = c.cp.ctx.read_fields(Clone::clone);
-    let r = save::load(&mut sf, &mut snapshot, major, minor, r, &mut loaded);
+    let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded);
     c.cp.ctx.edit_fields(|f| f.apply_load(snapshot));
     // the id the base Load read (the context was made before it)
     let cp = Cp::of(player);
@@ -1548,9 +1542,7 @@ pub fn ee_cp_pl_load(player: u64, major: u32, minor: u32, file: u64) -> i32 {
     r
 }
 
-/// The experiments' timers' and the resource state's blocks (EECPSaveExperimentTimers .. EECPLoadResourceState):
-/// `what` 0 saves the timers, 1 loads them, 2 saves the resource state, 3 loads it; `player` is any computer
-/// Pending after-load work returned by [`cp_state_block`].
+/// Pending work to apply on the first tick after loading a computer player's state.
 pub enum LoadedCpBlock {
     Timers,
     Claims(Vec<Vec<EeCpDangerZone>>),
@@ -1567,45 +1559,40 @@ pub fn apply_loaded_zones(w: &mut crate::World, zones: Vec<Vec<EeCpDangerZone>>)
     }
 }
 
-/// Computer-player experiment timers and resource-state save/load block.
-///
-/// # Safety
-/// `file` is a live `FSFile`.
-pub fn cp_state_block(world: &mut crate::World, file: u64, what: u32) -> (i32, Option<LoadedCpBlock>) {
-    let mut f = Stream(file as usize);
-    match what {
-        0 => {
-            let mut sf = super::file::SaveFile::new(&mut f);
-            let running = world.cp_timers.running;
-            (super::timers::save_timers(&mut sf, &running), None)
-        }
-        1 => {
-            let mut sf = super::file::SaveFile::new(&mut f);
-            let (r, t) = super::timers::load_timers(&mut sf);
-            if let Some(t) = t {
-                world.cp_timers.loaded = Some(t);
-            }
-            (r, (r == 0).then_some(LoadedCpBlock::Timers))
-        }
-        2 => {
-            let running = world.cp_timers.running;
-            let n = player_count();
-            let mut c = StateCtx { world, zones: Vec::new(), x: 0, y: 0 };
-            let mut sf = make_state_file(&mut c, &mut f);
-            (super::timers::save_resource_state(&mut sf, &running, n), None)
-        }
-        _ => {
-            let mut c = StateCtx { world, zones: Vec::new(), x: 0, y: 0 };
-            let mut sf = make_state_file(&mut c, &mut f);
-            let (r, claims) = super::timers::load_resource_state(&mut sf);
-            drop(sf);
-            let pending = (r == 0).then(|| LoadedCpBlock::Claims(std::mem::take(&mut c.zones)));
-            if claims.is_some() {
-                world.cp_timers.claims = claims;
-            }
-            (r, pending)
-        }
+/// Persist experiment timers without changing the active timers on load.
+pub fn experiment_timers(world: &mut crate::World, file: u64, load: bool) -> (i32, Option<LoadedCpBlock>) {
+    let mut stream = Stream(file as usize);
+    let mut sf = SaveFile::new(&mut stream);
+    if !load {
+        return (super::timers::save_timers(&mut sf, &world.cp_timers.running), None);
     }
+    let (r, t) = super::timers::load_timers(&mut sf);
+    if let Some(t) = t {
+        world.cp_timers.loaded = Some(t);
+    }
+    (r, (r == 0).then_some(LoadedCpBlock::Timers))
+}
+
+/// Resource claims and danger zones share a block and are applied together.
+pub fn resource_state(world: &mut crate::World, file: u64, load: bool) -> (i32, Option<LoadedCpBlock>) {
+    let mut stream = Stream(file as usize);
+    let mut sf = SaveFile::new(&mut stream);
+    if !load {
+        let running = world.cp_timers.running;
+        let n = player_count();
+        let r = super::timers::save_resource_state(&mut sf, &running, n, |index| {
+            crate::ids::PlayerId::new(index as u8)
+                .and_then(|pid| world.computer_player(pid))
+                .map_or(&[], |cp| cp.fields.lists().zones.as_slice())
+        });
+        return (r, None);
+    }
+    let mut zones = Vec::new();
+    let (r, claims) = super::timers::load_resource_state(&mut sf, &mut zones);
+    if claims.is_some() {
+        world.cp_timers.claims = claims;
+    }
+    (r, (r == 0).then_some(LoadedCpBlock::Claims(zones)))
 }
 
 /// The runtime RTS player count, which may differ from occupied simulation slots during load.
@@ -1616,57 +1603,6 @@ pub(super) fn player_count() -> u32 {
 /// `EEAfterLoad(f)` with `&mut World`: the game's first after-load list (ee_game physics.rs)
 fn world_after_load(f: Box<dyn FnOnce(&mut crate::World) + Send>) {
     crate::world::game_hooks::after_load_world(f);
-}
-
-struct StateCtx<'a> {
-    world: &'a crate::World,
-    /// a load's zones, by player id
-    zones: Vec<Vec<EeCpDangerZone>>,
-    x: i32,
-    y: i32,
-}
-
-fn make_state_file<'a>(c: &'a mut StateCtx<'_>, stream: &'a mut Stream) -> super::file::SaveFile<'a> {
-    super::file::SaveFile::with_sections(stream, move |_, op, index, io| match op {
-        EE_CP_STATE_ZONES => {
-            io.i = crate::ids::PlayerId::new(index as u8)
-                .and_then(|pid| c.world.computer_player(pid))
-                .map_or(0, |cp| cp.fields.lists().zones.len() as i64);
-            0
-        }
-        EE_CP_STATE_ZONE => {
-            let z = crate::ids::PlayerId::new(index as u8)
-                .and_then(|pid| c.world.computer_player(pid))
-                .expect("ee_sim::cp: computer player")
-                .fields
-                .lists()
-                .zones[io.i as usize];
-            io.i = match io.b {
-                0 => z.x as i64,
-                1 => z.y as i64,
-                _ => z.time as i64,
-            };
-            0
-        }
-        EE_CP_STATE_PUSH_PLAYER => {
-            c.zones.push(Vec::new());
-            0
-        }
-        EE_CP_STATE_PUSH_ZONE => {
-            match io.b {
-                0 => c.x = io.i as i32,
-                1 => c.y = io.i as i32,
-                _ => {
-                    let z = EeCpDangerZone { x: c.x, y: c.y, time: io.i as u32 };
-                    if let Some(last) = c.zones.last_mut() {
-                        last.push(z);
-                    }
-                }
-            }
-            0
-        }
-        _ => unreachable!("unknown resource section {op}"),
-    })
 }
 
 // ---------------------------------------------------------------------------------------------------------------

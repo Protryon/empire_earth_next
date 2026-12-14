@@ -27,21 +27,16 @@ use super::ffi::EE_CP_LEGACY_LAST_VERSION;
 use super::fields::EeCpFields;
 use super::file::{SaveFile, FAILED, OK};
 use super::legacy_load;
-use crate::units::player_save::EeUnitsPlayerSaveIo;
-
-// ---- the host's operations beyond the file's primitives
-/// `mPlacement->Load(file)` (the town centre tile): its result.
-pub const EE_CP_SAVE_PLACEMENT_LOAD: i32 = 401;
-/// The placement's town centre tile's x (`index` 0) or y (1) into `io.i`.
-pub const EE_CP_SAVE_TOWN_TILE: i32 = 402;
-/// Sets the placement's town centre tile's x (`index` 0) or y (1) to `io.i`.
-pub const EE_CP_SAVE_SET_TOWN_TILE: i32 = 403;
-/// A new resource centre (no unit) loaded and pushed, loaded or not: the load's result.
-pub const EE_CP_SAVE_CENTER_LOAD: i32 = 404;
-/// `mPlacement->Save(file)`: its result.
-pub const EE_CP_SAVE_PLACEMENT_SAVE: i32 = 411;
-/// `mResourceCenters[index]->Save(major, minor, file)`: its result.
-pub const EE_CP_SAVE_CENTER_SAVE: i32 = 413;
+/// The live placement and resource centres are stored separately from the
+/// player's copied fields. Keep the shared stream position across sections.
+pub trait Sections {
+    fn load_placement(&mut self, file: &mut SaveFile) -> i32;
+    fn save_placement(&mut self, file: &mut SaveFile) -> i32;
+    fn town_tile(&self) -> [i32; 2];
+    fn set_town_tile(&mut self, tile: [i32; 2]);
+    fn load_center(&mut self, file: &mut SaveFile) -> i32;
+    fn save_center(&mut self, file: &mut SaveFile, index: usize) -> i32;
+}
 
 /// What a load read past the fields: the running state of a 0.256-or-later save (the caller puts it back at the
 /// first tick) and whether the fields read without an error before it.
@@ -237,20 +232,17 @@ macro_rules! seg_i {
         )
     };
 }
-fn op(f: &mut SaveFile, op: i32, index: u32) -> (i32, i64) {
-    let mut io = EeUnitsPlayerSaveIo::default();
-    let r = f.call_at(op, index, &mut io);
-    (r, io.i)
-}
-
-fn set(f: &mut SaveFile, op: i32, index: u32, v: i64) {
-    let mut io = EeUnitsPlayerSaveIo { i: v, ..Default::default() };
-    f.call_at(op, index, &mut io);
-}
-
 /// `EEComputerPlayer::Load` after `EEPlayer::Load` (whose result is `r`): the refusals, the managers' blocks (or a
 /// retail file's legacy blocks), the fields, the centres, the history; `out` gets the running state.
-pub fn load(f: &mut SaveFile<'_>, p: &mut EeCpFields, major: u32, minor: u32, r: i32, out: &mut EeCpLoaded) -> i32 {
+pub fn load(
+    sections: &mut impl Sections,
+    f: &mut SaveFile<'_>,
+    p: &mut EeCpFields,
+    major: u32,
+    minor: u32,
+    r: i32,
+    out: &mut EeCpLoaded,
+) -> i32 {
     let mut r = r;
     *out = EeCpLoaded::default();
     // only the original's last two blocks load (from 0.229: the Learning Campaign's scenarios are 0.231 files)
@@ -267,15 +259,14 @@ pub fn load(f: &mut SaveFile<'_>, p: &mut EeCpFields, major: u32, minor: u32, r:
         r = legacy_load::skip_combat_manager(f, major, minor);
     }
     if r == OK && legacy {
-        let mut tile = [op(f, EE_CP_SAVE_TOWN_TILE, 0).1 as i32, op(f, EE_CP_SAVE_TOWN_TILE, 1).1 as i32];
+        let mut tile = sections.town_tile();
         r = legacy_load::skip_civilization_manager(f, major, minor, &mut tile);
-        set(f, EE_CP_SAVE_SET_TOWN_TILE, 0, i64::from(tile[0]));
-        set(f, EE_CP_SAVE_SET_TOWN_TILE, 1, i64::from(tile[1]));
+        sections.set_town_tile(tile);
         if r == OK {
             r = legacy_load::skip_exploration_manager(f, major, minor);
         }
     } else if r == OK {
-        r = op(f, EE_CP_SAVE_PLACEMENT_LOAD, 0).0; // (stage 6: the managers' block is the town centre tile)
+        r = sections.load_placement(f); // (stage 6: the managers' block is the town centre tile)
     }
     seg_a!(load_fields, f, r, p);
     load_fields!(f, r, p; mIsEnableTimeSet);
@@ -289,7 +280,7 @@ pub fn load(f: &mut SaveFile<'_>, p: &mut EeCpFields, major: u32, minor: u32, r:
             // a resource center's read error is reported (it used to be discarded)
             let mut i = 0;
             while i < count && r == OK {
-                r = op(f, EE_CP_SAVE_CENTER_LOAD, 0).0;
+                r = sections.load_center(f);
                 i += 1;
             }
         }
@@ -357,10 +348,18 @@ pub fn load(f: &mut SaveFile<'_>, p: &mut EeCpFields, major: u32, minor: u32, r:
 /// `EEComputerPlayer::Save` after `EEPlayer::Save` (whose result is `r`): the managers' blocks, the fields (the
 /// enable-time flag as false, the next attack and expansion times relative to `game_time`), the centres, the
 /// history and the running state.
-pub fn save(f: &mut SaveFile<'_>, p: &EeCpFields, major: u32, minor: u32, game_time: u32, r: i32) -> i32 {
+pub fn save(
+    sections: &mut impl Sections,
+    f: &mut SaveFile<'_>,
+    p: &EeCpFields,
+    major: u32,
+    minor: u32,
+    game_time: u32,
+    r: i32,
+) -> i32 {
     let mut r = r;
     if r == OK {
-        r = op(f, EE_CP_SAVE_PLACEMENT_SAVE, 0).0;
+        r = sections.save_placement(f);
     }
     seg_a!(save_fields, f, r, p);
     if r == OK {
@@ -377,7 +376,7 @@ pub fn save(f: &mut SaveFile<'_>, p: &EeCpFields, major: u32, minor: u32, game_t
         // a resource center's write error is reported (it used to be discarded)
         let mut i = 0;
         while i < count && r == OK {
-            r = op(f, EE_CP_SAVE_CENTER_SAVE, i).0;
+            r = sections.save_center(f, i as usize);
             i += 1;
         }
     }
