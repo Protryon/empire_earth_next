@@ -87,7 +87,7 @@ use crate::scenario::world_views::with_read;
 /// The answer to world operation `op` (arguments `a`, context `ctx`), or None for the C++ host's. `unit` is
 /// `gWorld.GetUnit(id)`'s handle; `manager` is `gWorld.mScenarioManager`.
 ///
-pub fn world(
+pub fn world<G: crate::scenario::entry::ScenarioGame>(
     ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
     op: u32,
     a: &[i64],
@@ -200,7 +200,7 @@ pub fn world(
                         (a[2] >> 32) as i32,
                         0,
                     ];
-                    ee_scenario_en_cap_unit_change(
+                    ee_scenario_en_cap_unit_change::<G>(
                         1,
                         &args,
                         std::ptr::null(),
@@ -357,9 +357,9 @@ pub fn world(
                 EE_SCENARIO_WORLD_PLAYER_IS_COMPUTER => {
                     (kind_of(player_at(a[0])) == EeUnitsPlayerKindTag::Computer) as i64
                 }
-                EE_SCENARIO_WORLD_OBJECT_PICK => ee_scenario_en_object_pick_unit_type(p(object_at(a[0]))) as i64,
+                EE_SCENARIO_WORLD_OBJECT_PICK => ee_scenario_en_object_pick_unit_type::<G>(p(object_at(a[0]))) as i64,
                 EE_SCENARIO_WORLD_CREATE_UNITS => {
-                    ee_scenario_en_effect_create_units(ctx_host.effect);
+                    ee_scenario_en_effect_create_units::<G>(ctx_host.effect);
                     0
                 }
                 EE_SCENARIO_WORLD_CLEAR_GOALS => {
@@ -412,19 +412,19 @@ pub fn world(
                 // EEPlayer::NoticeTargetPlayer: empty, never overridden
                 EE_SCENARIO_WORLD_NOTICE_TARGET => 0,
                 EE_SCENARIO_WORLD_ADD_PENDING => {
-                    ee_scenario_en_round(manager(), EE_SCENARIO_MN_ADD_PENDING, ctx_host.effect, 0, 0);
+                    ee_scenario_en_round::<G>(manager(), EE_SCENARIO_MN_ADD_PENDING, ctx_host.effect, 0, 0);
                     0
                 }
                 EE_SCENARIO_WORLD_START_CINEMATIC => {
-                    ee_scenario_en_round(manager(), EE_SCENARIO_MN_START_CINEMATIC, std::ptr::null(), 0, 0);
+                    ee_scenario_en_round::<G>(manager(), EE_SCENARIO_MN_START_CINEMATIC, std::ptr::null(), 0, 0);
                     0
                 }
                 EE_SCENARIO_WORLD_END_CINEMATIC => {
-                    ee_scenario_en_round(manager(), EE_SCENARIO_MN_END_CINEMATIC, std::ptr::null(), 0, 0);
+                    ee_scenario_en_round::<G>(manager(), EE_SCENARIO_MN_END_CINEMATIC, std::ptr::null(), 0, 0);
                     0
                 }
                 EE_SCENARIO_WORLD_TIMED_NOT_RUN => {
-                    ee_scenario_en_round(manager(), EE_SCENARIO_MN_SET_TIMED_HAS_RUN, ctx_host.effect, 0, 0);
+                    ee_scenario_en_round::<G>(manager(), EE_SCENARIO_MN_SET_TIMED_HAS_RUN, ctx_host.effect, 0, 0);
                     0
                 }
                 EE_SCENARIO_WORLD_RUN_OBJECT => {
@@ -723,7 +723,7 @@ pub fn world(
                 }
                 EE_SCENARIO_WC_FIND_PLACEMENT => {
                     let s = ctx_run.as_deref_mut().expect("effect run");
-                    ee_scenario_en_find_placement(
+                    ee_scenario_en_find_placement::<G>(
                         ctx_host.object,
                         a[0] as u32,
                         &mut s.mCreateLocation.x,
@@ -1009,7 +1009,7 @@ pub fn world(
                     0
                 }
                 EE_SCENARIO_WX_OBJECT_EVALUATE => {
-                    crate::scenario::entry::ee_scenario_en_object_evaluate(p(object_at(a[0])), false) as i64
+                    crate::scenario::entry::ee_scenario_en_object_evaluate::<G>(p(object_at(a[0])), false) as i64
                 }
                 EE_SCENARIO_WX_PLACE_ON_GROUND => {
                     let f = ctx_run.as_deref_mut().expect("effect run").mFacePoint;
@@ -1075,7 +1075,7 @@ pub fn world(
                             .map_or(0, |k| k.fields.mUnitType)
                     });
                     let s = ctx_run.as_deref_mut().expect("effect run");
-                    ee_scenario_en_find_placement(
+                    ee_scenario_en_find_placement::<G>(
                         p(object_at(effect().mObject as i64)),
                         kind,
                         &mut s.mPlace.x,
@@ -1121,7 +1121,8 @@ pub fn world(
                         .unwrap_or(0)
                 }
                 crate::scenario::object_reads::EE_SCENARIO_WZ_AREA_CONTAINS_UNIT => {
-                    crate::scenario::entry::ee_scenario_en_area_contains_unit(p(a[0] as u64), p(a[1] as u64)) as i64
+                    crate::scenario::entry::ee_scenario_en_area_contains_unit::<G>(p(a[0] as u64), p(a[1] as u64))
+                        as i64
                 }
                 crate::scenario::object_reads::EE_SCENARIO_WZ_NEAREST_TILE => {
                     let (mut tx, mut ty) = (0i32, 0i32);
@@ -1254,7 +1255,7 @@ fn pend(player: u64, group: *mut crate::units::group_obj::EeUnitsGroup) {
 
 /// Remaining reads after scenario composition and world queries.
 #[allow(clippy::too_many_arguments)]
-pub fn read(
+pub fn read<G: crate::scenario::entry::ScenarioGame>(
     ctx: &EeScenarioHostContext,
     op: u32,
     a: i32,
@@ -1368,13 +1369,15 @@ pub fn read(
                 .unwrap_or(0.0);
             bits(time)
         }
-        EE_SCENARIO_READ_OBJECT_PICK => ee_scenario_en_object_pick_unit_type(p(entry(EE_SCENARIO_LIST_OBJECTS))) as i64,
+        EE_SCENARIO_READ_OBJECT_PICK => {
+            ee_scenario_en_object_pick_unit_type::<G>(p(entry(EE_SCENARIO_LIST_OBJECTS))) as i64
+        }
         EE_SCENARIO_READ_OBJ_EVALUATE => {
-            ee_scenario_en_object_evaluate(p(entry(EE_SCENARIO_LIST_OBJECTS)), b != 0) as i64
+            ee_scenario_en_object_evaluate::<G>(p(entry(EE_SCENARIO_LIST_OBJECTS)), b != 0) as i64
         }
         EE_SCENARIO_READ_UNIT_ATTRIBUTE => ee_scenario_en_unit_attribute(b as u32, c != 0, p(by_id(a))) as i64,
         EE_SCENARIO_READ_AREA_CONTAINS_TILE => {
-            ee_scenario_en_area_contains_tile(p(entry(EE_SCENARIO_LIST_AREAS)), b as i32, c as i32) as i64
+            ee_scenario_en_area_contains_tile::<G>(p(entry(EE_SCENARIO_LIST_AREAS)), b as i32, c as i32) as i64
         }
         EE_SCENARIO_READ_BLOCK_TAKES => crate::units::uu_ffi::ee_units_uu_block_takes(0, a, b, c, d, d, 0) as i64,
         EE_SCENARIO_READ_UNIT_CAN_REACH_TILE => {
@@ -1392,11 +1395,18 @@ pub fn read(
 }
 
 /// The host write `op` (`EE_SCENARIO_WRITE_*`) made in Rust, or false for the C++ host's.
-pub fn write(ctx: &EeScenarioHostContext, op: u32, player: i32, b: i64, c: i64, d: i64) -> bool {
+pub fn write<G: crate::scenario::entry::ScenarioGame>(
+    ctx: &EeScenarioHostContext,
+    op: u32,
+    player: i32,
+    b: i64,
+    c: i64,
+    d: i64,
+) -> bool {
     use crate::scenario::player::*;
     use crate::units::player_stats::player_record;
     match op {
-        EE_SCENARIO_WRITE_SET_ATTRIBUTE => crate::scenario::entry::ee_scenario_en_effect_set_player_attribute(
+        EE_SCENARIO_WRITE_SET_ATTRIBUTE => crate::scenario::entry::ee_scenario_en_effect_set_player_attribute::<G>(
             ctx.effect, player, b as u32, c as i32, d as i32,
         ),
         EE_SCENARIO_WRITE_ADD_TRIBUTE | EE_SCENARIO_WRITE_STATISTIC_ADD | EE_SCENARIO_WRITE_STATISTIC_SET => {
@@ -1417,7 +1427,7 @@ pub fn write(ctx: &EeScenarioHostContext, op: u32, player: i32, b: i64, c: i64, 
 
 /// The round operation `op` (`EE_SCENARIO_ROUND_*` on the manager `m`) made in Rust, or None for the C++ host's.
 ///
-pub(super) fn round(
+pub(super) fn round<G: crate::scenario::entry::ScenarioGame>(
     view: Option<WorldView<'_>>,
     mid: crate::ids::ScenarioManagerId,
     op: u32,
@@ -1460,12 +1470,12 @@ pub(super) fn round(
     }
     Some(match op {
         EE_SCENARIO_ROUND_MOVE_CAMERA => {
-            ee_scenario_en_round(m, EE_SCENARIO_MN_MOVE_CAMERA, std::ptr::null(), 0, 0);
+            ee_scenario_en_round::<G>(m, EE_SCENARIO_MN_MOVE_CAMERA, std::ptr::null(), 0, 0);
             0
         }
         EE_SCENARIO_ROUND_CAPTURE_RECORD => {
             // TEST ONLY (SMUP)
-            ee_scenario_en_cap_update(m, a != 0);
+            ee_scenario_en_cap_update::<G>(m, a != 0);
             0
         }
         EE_SCENARIO_ROUND_DELAY_WONDERS => {

@@ -15,7 +15,7 @@ use crate::scenario::fields::{
     self, EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EE_SCENARIO_RENUMBER_AREAS,
     EE_SCENARIO_RENUMBER_OBJECTS, EE_SCENARIO_RENUMBER_TRIGGERS,
 };
-use crate::scenario::host::{EeScenarioHost, Host, EE_SCENARIO_READ_CLASS_EXISTS};
+use crate::scenario::host::{Host, EE_SCENARIO_READ_CLASS_EXISTS};
 use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue};
 
 /// The lists, by the manager's member: `mTriggers`, `mConditions`, `mEffects`, `mObjects`, `mAreas`,
@@ -965,7 +965,7 @@ pub fn prepare_media<L: Lists + ?Sized, H: Host>(l: &mut L, h: &mut H) {
 }
 
 /// `EEScenarioManager::Prepare`'s media ([`prepare_media`]).
-pub fn host_prepare_media(lists: &EeScenarioListHost<'_>, host: &mut EeScenarioHost<'_>) {
+pub fn host_prepare_media(lists: &EeScenarioListHost<'_>, host: &mut impl Host) {
     prepare_media(&mut HostLists(lists), host);
 }
 

@@ -1441,13 +1441,17 @@ fn camera_op(op: u32, a: i64, round: bool) -> Option<(u32, i64)> {
 /// Camera callbacks run before resolving the world. Otherwise the round's record
 /// queries and the native player's actions use the same world view.
 #[cfg(not(test))]
-pub(super) fn round(mid: crate::ids::ScenarioManagerId, op: u32, [a, b]: [i64; 2]) -> Option<i64> {
+pub(super) fn round<G: crate::scenario::entry::ScenarioGame>(
+    mid: crate::ids::ScenarioManagerId,
+    op: u32,
+    [a, b]: [i64; 2],
+) -> Option<i64> {
     if let Some((c, x)) = camera_op(op, a, true) {
-        return camera(c, x).or_else(|| crate::scenario::host_native::round(None, mid, op, a, b));
+        return camera(c, x).or_else(|| crate::scenario::host_native::round::<G>(None, mid, op, a, b));
     }
     with_read(|t| {
         let view = WorldView::global(t);
-        round_from(view, (op, a)).or_else(|| crate::scenario::host_native::round(view, mid, op, a, b))
+        round_from(view, (op, a)).or_else(|| crate::scenario::host_native::round::<G>(view, mid, op, a, b))
     })
 }
 

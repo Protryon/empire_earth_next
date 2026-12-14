@@ -15,19 +15,14 @@ use super::{records as rec, P};
 #[cfg(not(test))]
 mod sys {
 
-    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
     pub(crate) use ee_sim::units::dm_dop::game::ee_units_dm_dop;
     pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
 }
 #[cfg(not(test))]
-use sys::{ee_scenario_en_manager, ee_units_dm_dop, ee_units_ub_body};
+use sys::{ee_units_dm_dop, ee_units_ub_body};
 #[cfg(test)]
 fn ee_units_dm_dop(_: i32, _: u64, _: *mut c_void, _: *mut c_void, _: *mut c_void) -> i64 {
     unreachable!("ee_units_dm_dop: no game in the tests")
-}
-#[cfg(test)]
-fn ee_scenario_en_manager(_: *mut c_void, _: u32) {
-    unreachable!("ee_scenario_en_manager: no game in the tests")
 }
 #[cfg(test)]
 fn ee_units_ub_body(_: i32, _: u64, _: u64, _: i64, _: i64, _: i64) -> i64 {
@@ -187,7 +182,13 @@ pub(crate) fn doppelgangers_release() {
 
 /// `gWorld.mScenarioManager->Prepare()`.
 pub(crate) fn scenario_prepare() {
-    ee_scenario_en_manager(rec::g_fields().mScenarioManager.cast(), ee_sim::scenario::entry::EE_SCENARIO_MN_PREPARE);
+    #[cfg(test)]
+    unreachable!("no game in the tests");
+    #[cfg(not(test))]
+    ee_sim::scenario::entry::ee_scenario_en_manager::<crate::gamecpp::scenario_host::Game>(
+        rec::g_fields().mScenarioManager.cast(),
+        ee_sim::scenario::entry::EE_SCENARIO_MN_PREPARE,
+    );
 }
 
 /// `world->SetGameSpeed(speed)`: the speed, then the physics' timing.
