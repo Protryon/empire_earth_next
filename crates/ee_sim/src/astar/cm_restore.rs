@@ -1,26 +1,17 @@
 //! The continent manager's saved regions put back (AI Thread cluster round 7; was EEAIContinentSave.cpp's
 //! EERestoreContinentRegions and its TownOrHerd): the block read, the players' towns and herds given their saved
 //! serials and filed again, the serial counter; a damaged block rebuilds the regions as an older save's load does.
-//! The towns' ids and what only C++ holds (the manager's Clear and BuildRegions, the players' RegisterHerds and
-//! RegisterTowns, the debug output) are one host case each (EE_ASTAR_CM_* from 41).
-
 #![cfg(not(test))]
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use std::collections::BTreeMap;
 
 use crate::astar::cm::EeAStarCmRecord;
-use crate::astar::cm_io::{self, EeAStarCmIo};
+use crate::astar::cm_io;
 use crate::world::{PlayerView, WorldView};
 
-/// `gContinentManager.Clear(gWorld.mMap)`, `.BuildRegions(gWorld.mMap)`
-pub const EE_ASTAR_CM_CLEAR_MAP: i32 = 42;
-pub const EE_ASTAR_CM_BUILD_MAP: i32 = 43;
-/// player `i[0]`'s `RegisterHerds()` (`i[1]` 0) or `RegisterTowns()` (1)
-pub const EE_ASTAR_CM_REGISTER: i32 = 44;
-fn host(op: i32, h: u64, i: [i64; 4]) -> i64 {
-    let mut io = EeAStarCmIo { h: [h, 0], i };
-    cm_io::call_host(op, &mut io)
+fn world_map() -> u64 {
+    crate::astar::world_view::read_world(|world| world.map().map_or(0, |map| map.as_handle()))
 }
 
 fn debug(text: &str) {
@@ -78,12 +69,9 @@ fn owned(find: Option<u64>) -> Vec<OwnedArea> {
     })
 }
 
-/// `EE_ASTAR_CM_OWNER`'s answer (was TownOrHerd): 7, the town's id and its player for a town; 8 for a herd; 0 else.
-pub(crate) fn owner(h: u64, io: &mut EeAStarCmIo) {
-    io.i = match owned(Some(h)).first() {
-        Some(a) => [7 + a.kind as i64, a.id, a.player, io.i[3]],
-        None => [0, -1, -1, io.i[3]],
-    };
+/// Towns and herds use save tags 7 and 8 respectively.
+pub(crate) fn owner(h: u64) -> (i32, i32, i32) {
+    owned(Some(h)).first().map_or((0, -1, -1), |a| (7 + a.kind as i32, a.id as i32, a.player as i32))
 }
 
 impl EeAStarCmRecord {
@@ -100,12 +88,21 @@ impl EeAStarCmRecord {
 fn restore_regions(r: &mut EeAStarCmRecord, block: &[u8]) -> bool {
     let Some(info) = cm_io::read_regions(r, block) else {
         debug("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
-        host(EE_ASTAR_CM_CLEAR_MAP, 0, [0; 4]);
-        host(EE_ASTAR_CM_BUILD_MAP, 0, [0; 4]);
+        crate::astar::cm_inline::clear_world(world_map());
+        crate::astar::cm_inline::build_regions_world(world_map());
         let slots: Vec<_> = players(&crate::astar::world_view::token()).into_iter().map(|(p, _)| p).collect();
         for p in slots {
-            host(EE_ASTAR_CM_REGISTER, 0, [p as i64, 0, 0, 0]);
-            host(EE_ASTAR_CM_REGISTER, 0, [p as i64, 1, 0, 0]);
+            // Reacquire the player after registering herds, before registering towns.
+            for herds in [true, false] {
+                let player = crate::astar::world_view::read_world(|world| {
+                    WorldView::from_world(world).and_then(|w| w.player(p)).map_or(0, |p| p.handle())
+                });
+                crate::units::player_rest::register(
+                    &mut crate::units::player_rest::game::Game,
+                    player,
+                    i64::from(herds),
+                );
+            }
         }
         return false;
     };

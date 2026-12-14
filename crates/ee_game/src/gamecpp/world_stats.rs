@@ -43,7 +43,9 @@ fn random(low: f32, high: f32) -> f32 {
 }
 
 fn set(slot: u32, series: i32, value: i32) {
-    super::msg_direct::statistics_record(super::records::g_player(slot as usize), 0, series, value);
+    super::msg_direct::with_statistics(super::records::g_player(slot as usize), |s, time, flags| {
+        s.set(series as usize, value as u32, time, flags)
+    });
 }
 
 fn cap(slot: u32, resource: u32) -> i32 {

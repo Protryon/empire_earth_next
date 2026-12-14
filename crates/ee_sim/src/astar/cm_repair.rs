@@ -12,24 +12,13 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable};
-use crate::astar::cm_io::{self, EeAStarCmIo};
+use crate::astar::cm_io;
 use crate::astar::cm_query;
 use crate::astar::continent::EeAStarContinentList;
 use crate::astar::continent_grid::EePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
 use crate::astar::repair::{self, EeAreaTile, NEIGHBOURS};
-
-/// `EEAIGetTileKind((i0, i1))`
-pub const EE_ASTAR_CM_TILE_KIND: i32 = 30;
-/// `EEAIGetTileWallID((i0, i1))`
-pub const EE_ASTAR_CM_WALL_ID: i32 = 31;
-/// tile (`i0`, `i1`)'s terrain, -1 without a tile
-pub const EE_ASTAR_CM_TERRAIN: i32 = 32;
-/// area `h0`'s `Create` of the `i0` points at `h1` (`EeHullPoint`s)
-pub const EE_ASTAR_CM_AREA_CREATE: i32 = 33;
-/// area `h0`'s `RemoveTile((i0, i1))` (1/0; a forest's own)
-pub const EE_ASTAR_CM_AREA_REMOVE_TILE: i32 = 34;
 
 const TILE_FOREST: i32 = 4;
 const TILE_WATER: i32 = 2;
@@ -39,11 +28,6 @@ const TERRAIN_DEEP_WATER: i64 = 1;
 const TERRAIN_SHALLOW_WATER: i64 = 10;
 const TERRAIN_SPACE: i64 = 12;
 
-fn host(op: i32, h: [u64; 2], i: [i64; 4]) -> i64 {
-    let mut io = EeAStarCmIo { h, i };
-    cm_io::call_host(op, &mut io)
-}
-
 fn set_table(r: &mut EeAStarCmRecord, t: EeAStarCmTable, index: usize, h: u64) {
     if let Some(slot) = r.tables_mut().tables[t as usize].get_mut(index) {
         *slot = h;
@@ -52,7 +36,7 @@ fn set_table(r: &mut EeAStarCmRecord, t: EeAStarCmTable, index: usize, h: u64) {
 
 /// `EEAIAreaTileAt`: the tile as `repair` reads it, and its path area.
 fn area_tile(r: &EeAStarCmRecord, x: i32, y: i32) -> (EeAreaTile, u64) {
-    let terrain = host(EE_ASTAR_CM_TERRAIN, [0, 0], [x as i64, y as i64, 0, 0]);
+    let terrain = crate::astar::cm_host::terrain(x, y);
     let mut t = EeAreaTile { tile: terrain >= 0, ..Default::default() };
     let mut a = 0;
     if t.tile {
@@ -91,7 +75,7 @@ fn neighbours(r: &EeAStarCmRecord, x: i32, y: i32) -> ([EeAreaTile; 8], [u64; 8]
 
 /// `GetAdjacentAreaID(kind, tile, area kind)`: the tile and its neighbours read again, then `repair`'s choice.
 pub fn adjacent_area_id(r: &EeAStarCmRecord, kind: i32, x: i32, y: i32, area_kind: i32) -> u16 {
-    if host(cm_io::EE_ASTAR_CM_MAP_SIZE, [0, 0], [0; 4]) < 0 {
+    if crate::astar::cm_host::map_size() < 0 {
         return 0;
     }
     let (centre, _) = area_tile(r, x, y);
@@ -151,8 +135,8 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
         id => r.table_at(EeAStarCmTable::PathSubSectors, id as usize),
     };
     let area = cm_query::path_area_at(r, x, y);
-    let terrain = host(EE_ASTAR_CM_TERRAIN, [0, 0], [x as i64, y as i64, 0, 0]);
-    let kind = host(EE_ASTAR_CM_TILE_KIND, [0, 0], [x as i64, y as i64, 0, 0]) as i32;
+    let terrain = crate::astar::cm_host::terrain(x, y);
+    let kind = crate::astar::cm_host::tile_kind(x, y);
     let continent = r.continent_id_at(x, y);
     let Some((area_kind, area_continent_id)) = objects::with_path_area(area, |p| (p.kind, p.continent_id)) else {
         return;
@@ -170,11 +154,7 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
     let tile = EeHullPoint { x, y };
     if terrain >= 0 {
         let (around, areas) = neighbours(r, x, y);
-        let wall = if kind == TILE_UNIT_OBSTACLE {
-            host(EE_ASTAR_CM_WALL_ID, [0, 0], [x as i64, y as i64, 0, 0]) as i32
-        } else {
-            -1
-        };
+        let wall = if kind == TILE_UNIT_OBSTACLE { crate::astar::cm_host::wall_id(x, y) } else { -1 };
         let plan = repair::repair_plan(kind, area_continent_id, continent, wall, &around);
         if plan.action == repair::REPAIR_JOIN {
             let best = areas[plan.target as usize];
@@ -200,11 +180,7 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
             let id = r.new_path_area_id();
             r.last_serial = r.last_serial.wrapping_add(1);
             let serial = r.last_serial;
-            let wall = if kind == TILE_UNIT_OBSTACLE {
-                Some(host(EE_ASTAR_CM_WALL_ID, [0, 0], [x as i64, y as i64, 0, 0]) as i32)
-            } else {
-                None
-            };
+            let wall = if kind == TILE_UNIT_OBSTACLE { Some(crate::astar::cm_host::wall_id(x, y)) } else { None };
             let region = |r: &mut EeAStarCmRecord, which: i32| -> u16 {
                 let found = adjacent_area_id(r, which as i32, x, y, kind);
                 if found != 0 {
@@ -280,7 +256,7 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
         drop_area(r, old, new_id, &ids, true);
     }
     // the tile leaves its old area; an emptied area goes
-    host(EE_ASTAR_CM_AREA_REMOVE_TILE, [area, 0], [x as i64, y as i64, 0, 0]);
+    crate::astar::cm_host::remove_tile(area, x, y);
     let empty_ids = (cm_io::area_tile_count(area) == 0)
         .then(|| objects::with_path_area(area, |p| p.sector_ids().to_vec()).unwrap_or_default());
     if let Some(ids) = empty_ids {

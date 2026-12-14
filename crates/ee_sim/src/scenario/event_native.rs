@@ -1,38 +1,17 @@
-//! The events' statements that were EEEvent.cpp's last C++ host (`ee_scenariocpp_event`; the scenario/RTS lane,
-//! round 2): each answered here on the Rust records and exports, or by the one C++ call that does the same work
-//! elsewhere (a unit's sight, the button, media and sound tables, the UI's posts, the variant's factor, the class
-//! host's behaviour and unit replacement, the upgrade's media slots, level copy and name). The arguments are
-//! event.rs's (`a[0..4]`, pointers as integers, a float its bits in the low 32 bits).
+//! Live effects on units, player upgrades, technologies and media.
+//! Unit and technology mutations may re-enter the event engine.
 
 // the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, non_upper_case_globals, clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
-
 use crate::scenario::event::*;
+use crate::tech::tree_objects as to;
 use crate::units::upgrade_media::MediaSlot;
 
 /// Only suppress events for the tree's simulation. The event host reads
 /// the flag during the existing table lookup, before invoking any effects.
 pub fn set_events_enabled(enabled: bool) {
     with_table(|table| table.set_events_enabled(enabled));
-}
-
-fn f(bits: i64) -> f32 {
-    f32::from_bits(bits as u32)
-}
-
-fn ptr(v: i64) -> *mut c_void {
-    core::ptr::with_exposed_provenance_mut(v as usize)
-}
-
-/// Unit `u`'s `mComplexUnit` (0: none).
-fn complex_of(u: i64) -> i64 {
-    crate::scenario::world_views::read_world(|w| {
-        crate::scenario::world_views::unit_id_in(w, u as u64)
-            .and_then(|id| w.units().get(id))
-            .map_or(0, |unit| w.units().handle_of_opt(unit.unit.mComplexUnit) as i64)
-    })
 }
 
 enum UpgradeSource {
@@ -43,7 +22,10 @@ enum UpgradeSource {
 impl UpgradeSource {
     /// Resolve the class bound, player slot and live upgrade under a single borrow.
     /// Release it before changing media or applying levels to a possibly identical target.
-    fn read<R>(self, visit: impl FnOnce(crate::ids::StatsHandle, &crate::world::UnitClassUpgrade) -> R) -> Option<R> {
+    fn read<R>(
+        self,
+        visit: impl FnOnce(&crate::World, crate::ids::StatsHandle, &crate::world::UnitClassUpgrade) -> R,
+    ) -> Option<R> {
         crate::scenario::world_views::read_world(|w| {
             let handle = match self {
                 Self::PlayerClass { player, class } => {
@@ -54,249 +36,233 @@ impl UpgradeSource {
                 }
                 Self::Handle(handle) => handle,
             };
-            Some(visit(crate::ids::StatsHandle::from_u64(handle)?, w.upgrade(handle)?))
+            Some(visit(w, crate::ids::StatsHandle::from_u64(handle)?, w.upgrade(handle)?))
         })
     }
 }
 
 /// The player's class setter `slot` (`EEPlayer::SetClass*`: the upgrade's media slot set, when it has one).
-fn set_class_media(player: i64, class: i64, slot: MediaSlot, value: i64) -> i64 {
-    let source = UpgradeSource::PlayerClass { player: player as u64, class: class as u32 as usize };
-    if let Some(handle) = source.read(|handle, _| handle) {
+fn set_class_media(target: ClassTarget, slot: MediaSlot, value: i64) {
+    let source = UpgradeSource::PlayerClass { player: target.player as u64, class: target.unit_type as usize };
+    if let Some(handle) = source.read(|_, handle, _| handle) {
         crate::units::upgrade_media::game::set_slot(handle, slot, value as u64);
     }
-    0
 }
 
-/// The answer of event statement `op`, or None for an operation this host does not name (the C++ host answered 0).
-pub(super) fn event(
-    host: &mut EeScenarioEvGame<impl FnMut(crate::units::uu_body::UnitAction)>,
-    op: u32,
-    a: &[i64; 4],
-) -> Option<i64> {
-    Some(match op {
-        EE_SCENARIO_EV_MAKE_AREA_EFFECTS => {
-            crate::units::cu_world::make_area_effects(
-                &mut crate::units::cu_body::game::Game::default(),
-                complex_of(a[0]) as u64,
-            );
-            0
+impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeScenarioEvGame<C> {
+    fn loading(&mut self) -> bool {
+        crate::units::rec::loading_saved_game()
+    }
+    fn player(&mut self, index: i32) -> i64 {
+        crate::scenario::world_views::player_handle(i64::from(index)).unwrap_or_default() as i64
+    }
+    fn player_id(&mut self, player: i64) -> u32 {
+        crate::units::host_fwd::player_id_of(player as u64)
+    }
+    fn current_player(&mut self) -> i64 {
+        crate::units::cu_view::current_player().unwrap_or_default() as i64
+    }
+    fn class(&mut self, index: i64) -> i64 {
+        crate::world::unit_class::class_handle_at(index as usize).unwrap_or_default() as i64
+    }
+    fn path_upgrade(&mut self, target: ClassTarget) -> i64 {
+        UpgradeSource::PlayerClass { player: target.player as u64, class: target.unit_type as usize }
+            .read(|_, handle, _| handle.raw_u64() as i64)
+            .unwrap_or_default()
+    }
+    fn upgrade(&mut self, player: i64, index: usize) -> i64 {
+        crate::units::player_upgrades::at(player as u64, index) as i64
+    }
+    fn upgrade_class(&mut self, upgrade: i64) -> i64 {
+        UpgradeSource::Handle(upgrade as u64)
+            .read(|world, _, u| {
+                u.links.mUnitClass.and_then(|id| world.class(id)).map_or(0, |class| class.as_handle() as i64)
+            })
+            .unwrap_or_default()
+    }
+    fn unit_state(&mut self, unit: i64) -> EventUnit {
+        crate::scenario::world_views::read_world(|w| EventUnit::read(w, unit))
+    }
+    fn first_unit(&mut self, player: i64) -> i64 {
+        crate::units::rec::with_player(player as u64, |p| p.first_unit().map_or(0, |u| u.handle() as i64))
+            .unwrap_or_default()
+    }
+    fn pending(&mut self, player: i64, index: usize) -> Option<i64> {
+        crate::units::rec::with_player(player as u64, |p| {
+            (index < p.pending_units_len()).then(|| p.pending_unit_handle(index) as i64)
+        })
+        .flatten()
+    }
+    fn tree_node(&mut self, player: i64, technology: i32) -> i64 {
+        to::handle(to::tree_get(to::player_tree(player as usize), technology))
+    }
+    fn node_class(&mut self, node: i64) -> i64 {
+        to::with_node_data(to::from_handle(node).expect("a live tech node"), |d| d.fields.mUnitClass as i64)
+            .expect("live node data")
+    }
+    fn node_kind(&mut self, node: i64) -> i64 {
+        to::with_node_data(to::from_handle(node).expect("a live tech node"), |d| d.fields.mKind as i64)
+            .expect("live node data")
+    }
+    fn delay(&mut self, node: i64) {
+        to::with_node_mut(to::from_handle(node).expect("a live tech node"), |n| {
+            n.mResearchDelay = n.mResearchDelay.wrapping_add(1)
+        });
+    }
+    fn research(&mut self, node: i64) -> i32 {
+        to::walk_node(
+            to::from_handle(node).expect("a live tech node"),
+            crate::tech::nodes::EeTechNodeOp::Research,
+            0,
+            false,
+            0,
+        ) as i32
+    }
+    fn tree_media(&mut self, player: i64, media: i32) {
+        to::with_tree_mut(to::player_tree(player as usize), |t| t.mMediaID = media);
+    }
+    fn latest(&mut self, target: ClassTarget, id: i32, kind: i32) -> bool {
+        let tree = to::player_tree(target.player as usize);
+        let Some(tid) = crate::ids::TechTreeId::from_raw(tree as u64) else { return false };
+        let Some(host) = crate::world::game_hooks::tech_host() else { return false };
+        crate::tech::nodes::ee_tech_is_latest_effect(host, tid, id, target.unit_type as i32, kind)
+    }
+    fn make_area_effects(&mut self, complex: i64) {
+        crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::default(), complex as u64);
+    }
+    fn sight(&mut self, unit: i64, on: bool) {
+        if on {
+            crate::units::unit_calls::shims::sight_on_here(unit as usize)
+        } else {
+            crate::units::unit_calls::shims::sight_off_here(unit as usize)
         }
-        EE_SCENARIO_EV_SIGHT_OFF => {
-            crate::units::unit_calls::shims::sight_off_here(a[0] as usize);
-            0
-        }
-        EE_SCENARIO_EV_SIGHT_ON => {
-            crate::units::unit_calls::shims::sight_on_here(a[0] as usize);
-            0
-        }
-        EE_SCENARIO_EV_SET_FLIGHT => {
-            // mComplexUnit->SetFlightTime(a1) (inline: the member set when it differs)
-            crate::scenario::world_views::mutate_complex(a[0] as u64, |u| {
-                if u.complex.mFlightTime != a[1] as i32 {
-                    u.complex.mFlightTime = a[1] as i32;
-                }
-            });
-            0
-        }
-        EE_SCENARIO_EV_SET_HIT_POINTS => {
-            crate::units::eu_body::game::set_hit_points(a[0] as u64, a[1] as i32 as i64);
-            0
-        }
-        EE_SCENARIO_EV_NODE_SET_BUTTON => {
-            let node = crate::tech::tree_objects::from_handle(a[0]).expect("a live tech node");
-            crate::tech::tree_objects::set_button(node, a[1] as u32);
-            0
-        }
-        EE_SCENARIO_EV_BUTTON => {
-            // `EEButtonObject::Get(index)` (NULL past the table)
-            let index = a[0] as u32 as usize;
-            ee_data::db_tables::buttons().at(index) as i64
-        }
-        EE_SCENARIO_EV_SET_CLASS_BUTTON => set_class_media(a[0], a[1], MediaSlot::Button, a[2]),
-        EE_SCENARIO_EV_SET_CLASS_MODEL => set_class_media(a[0], a[1], MediaSlot::Model, a[2]),
-        EE_SCENARIO_EV_SET_CREATION => set_class_media(a[0], a[1], MediaSlot::Creation, a[2]),
-        EE_SCENARIO_EV_SET_DEATH => set_class_media(a[0], a[1], MediaSlot::Death, a[2]),
-        EE_SCENARIO_EV_SET_ACKNOWLEDGE => {
-            MediaSlot::sound(false, a[3] as usize).map_or(0, |slot| set_class_media(a[0], a[1], slot, a[2]))
-        }
-        EE_SCENARIO_EV_SET_SELECTION => {
-            MediaSlot::sound(true, a[3] as usize).map_or(0, |slot| set_class_media(a[0], a[1], slot, a[2]))
-        }
-        EE_SCENARIO_EV_GROUP_FIRST => crate::scenario::world_views::read_world(|w| {
-            w.player_id_of_addr(a[0] as usize)
-                .and_then(|id| w.player(id))
-                .and_then(|player| player.objects.mGroups.get(a[1] as usize))
+    }
+    fn set_flight(&mut self, unit: i64, value: i32) {
+        crate::scenario::world_views::mutate_complex(unit as u64, |u| {
+            if u.complex.mFlightTime != value {
+                u.complex.mFlightTime = value;
+            }
+        });
+    }
+    fn set_hit_points(&mut self, unit: i64, value: i32) {
+        crate::units::eu_body::game::set_hit_points(unit as u64, i64::from(value));
+    }
+    fn set_button(&mut self, node: i64, button: u32) {
+        to::set_button(to::from_handle(node).expect("a live tech node"), button);
+    }
+    fn button(&mut self, index: u32) -> i64 {
+        ee_data::db_tables::buttons().at(index as usize) as i64
+    }
+    fn class_media(&mut self, target: ClassTarget, slot: MediaSlot, value: i64) {
+        set_class_media(target, slot, value);
+    }
+    fn group_first(&mut self, player: i64, index: usize) -> i64 {
+        crate::scenario::world_views::read_world(|w| {
+            w.player_by_handle(player as u64)
+                .and_then(|player| player.objects.mGroups.get(index))
                 .and_then(|handle| w.groups().get_raw(handle.raw() as u64))
                 .and_then(|group| group.units.first())
                 .copied()
-                .unwrap_or(0) as i64
-        }),
-        EE_SCENARIO_EV_UI_EXISTS => i64::from(crate::world::game_hooks::shared().ui.current().is_some()),
-        EE_SCENARIO_EV_POST_REFRESH_GROUP => {
-            if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
-                ui.saved_group(a[0]);
-            }
-            0
+                .unwrap_or_default() as i64
+        })
+    }
+    fn refresh_group(&mut self, group: i64) {
+        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+            ui.saved_group(group);
         }
-        EE_SCENARIO_EV_POST_BACKGROUND => {
-            if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
-                ui.background_media();
-            }
-            0
+    }
+    fn background(&mut self) {
+        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+            ui.background_media();
         }
-        // EEMedia::Get(a0) as an EEGraphicObject* (its first base: the same address)
-        EE_SCENARIO_EV_MEDIA => ee_data::db_tables::media().at(a[0] as u32 as usize) as usize as i64,
-        EE_SCENARIO_EV_UPGRADE_MODEL => {
-            UpgradeSource::Handle(a[0] as u64).read(|_, u| u.model_handle() as i64).unwrap_or(0)
-        }
-        EE_SCENARIO_EV_SWAP_GRAPHIC => {
-            crate::units::cu_life::swap_graphic(
-                &mut crate::units::cu_body::game::Game::default(),
-                a[0] as u64,
-                a[1] as u64,
-                a[2] as u64,
-            );
-            0
-        }
-        // EESoundObject::Get(a0), its Play() (the effect run's same two statements)
-        EE_SCENARIO_EV_SOUND => crate::world::game_hooks::scenario_world(
-            core::ptr::null_mut(),
-            crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_OBJECT,
-            a,
-        )
-        .unwrap_or_default(),
-        EE_SCENARIO_EV_PLAY => {
-            crate::world::game_hooks::scenario_world(
-                core::ptr::null_mut(),
-                crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_PLAY,
-                a,
-            );
-            0
-        }
-        EE_SCENARIO_EV_MAKE_OBSOLETE => {
-            let t = crate::tech::tree_objects::player_tree(a[0] as usize);
-            crate::tech::tree_objects::walk_tree(
-                t,
-                crate::tech::nodes::EeTechTreeOp::MakeObsolete,
-                a[1] as i32 as i32,
-                0,
-                0,
-            );
-            0
-        }
-        EE_SCENARIO_EV_SET_PREREQUISITE => {
-            let t = crate::tech::tree_objects::player_tree(a[0] as usize);
-            let op = crate::tech::nodes::EeTechTreeOp::SetPrerequisite;
-            crate::tech::tree_objects::walk_tree(t, op, a[1] as i32 as i32, a[2] as i32 as i32, 0);
-            0
-        }
-        EE_SCENARIO_EV_SET_CONTAINS | EE_SCENARIO_EV_UNIT_SET | EE_SCENARIO_EV_VARIANT_FACTOR => {
-            crate::scenario::world_views::read_world(|world| {
-                let index = a[0] as u32 as usize;
-                if op == EE_SCENARIO_EV_VARIANT_FACTOR {
-                    crate::scenario::world_route::ee_scenario_f32_bits(crate::units::player_civ::variant_factor(
-                        world,
-                        a[0] as u32,
-                    ))
-                } else if op == EE_SCENARIO_EV_SET_CONTAINS {
-                    i64::from(crate::app::unit_sets::contains_in(world, index, a[1] as u32))
-                } else {
-                    crate::app::unit_sets::set_handle_in(world, index) as i64
-                }
-            })
-        }
-        EE_SCENARIO_EV_COPY_LEVELS => {
-            use crate::world::unit_class_upgrade::with_upgrade_and_classes_mut;
-            if let Some(levels) = UpgradeSource::Handle(a[0] as u64).read(|_, u| u.levels) {
-                with_upgrade_and_classes_mut(a[1] as u64, |upgrade, classes| {
-                    let mut target = crate::units::improvement::Record { upgrade, classes, file: () };
-                    crate::units::improvement::copy_levels_to(&mut target, &levels);
-                });
-            }
-            0
-        }
-        EE_SCENARIO_EV_REPLACE_QUEUED => {
-            crate::units::uu_body::replace_queued_technology(
-                &mut crate::units::uu_body::game::host(),
-                a[0] as u64,
-                a[1] as u64,
-                a[2] as i32 as i64,
-            );
-            0
-        }
-        EE_SCENARIO_EV_MOVE_QUEUED => {
-            crate::world::game_hooks::with_world_mut(|w| {
-                if let Some(p) = w.player_id_of_addr(a[0] as usize).and_then(|id| w.player_mut(id)) {
-                    crate::units::player::ee_units_queued_op(&mut p.fields.mQueued, 1, a[1] as u32, a[2] as u32);
-                }
+    }
+    fn model(&mut self, index: u32) -> i64 {
+        ee_data::db_tables::media().at(index as usize) as usize as i64
+    }
+    fn upgrade_model(&mut self, upgrade: i64) -> i64 {
+        UpgradeSource::Handle(upgrade as u64).read(|_, _, u| u.model_handle() as i64).unwrap_or_default()
+    }
+    fn swap_graphic(&mut self, unit: i64, old: i64, model: i64) {
+        crate::units::cu_life::swap_graphic(
+            &mut crate::units::cu_body::game::Game::default(),
+            unit as u64,
+            old as u64,
+            model as u64,
+        );
+    }
+    fn sound(&mut self, index: i32) -> i64 {
+        C::scenario_sound(index as u32) as i64
+    }
+    fn play(&mut self, sound: i64) {
+        C::play_scenario_sound(sound as usize);
+    }
+    fn obsolete(&mut self, player: i64, technology: i32) {
+        to::walk_tree(
+            to::player_tree(player as usize),
+            crate::tech::nodes::EeTechTreeOp::MakeObsolete,
+            technology,
+            0,
+            0,
+        );
+    }
+    fn prerequisite(&mut self, player: i64, technology: i32, id: i32) {
+        to::walk_tree(
+            to::player_tree(player as usize),
+            crate::tech::nodes::EeTechTreeOp::SetPrerequisite,
+            technology,
+            id,
+            0,
+        );
+    }
+    fn set_contains(&mut self, set: u32, unit_type: u32) -> bool {
+        crate::scenario::world_views::read_world(|w| crate::app::unit_sets::contains_in(w, set as usize, unit_type))
+    }
+    fn variant_factor(&mut self, unit_type: u32) -> f32 {
+        crate::scenario::world_views::read_world(|w| crate::units::player_civ::variant_factor(w, unit_type))
+    }
+    fn copy_levels(&mut self, from: i64, to: i64) {
+        if let Some(levels) = UpgradeSource::Handle(from as u64).read(|_, _, u| u.levels) {
+            crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(to as u64, |upgrade, classes| {
+                let mut target = crate::units::improvement::Record { upgrade, classes, file: () };
+                crate::units::improvement::copy_levels_to(&mut target, &levels);
             });
-            0
         }
-        EE_SCENARIO_EV_REPLACE_UNIT => {
-            use crate::units::uu_body::{game::replace_for_player, Replacement};
-            let request = Replacement { unit: a[0] as u64, player: i64::from(a[1] as u32), class: a[2] as u64 };
-            replace_for_player(request, &mut host.commands) as i64
-        }
-        EE_SCENARIO_EV_SET_BEHAVIOR => {
-            crate::units::uc_body::apply_unit_edit(a[0] as u64, crate::units::uc_body::UnitEdit::RestoreBehavior);
-            0
-        }
-        // the upgrade's SetRange and SetMaxVelocity (the class attributes' same statements)
-        EE_SCENARIO_EV_SET_RANGE => {
-            set_range(a[0] as u64, crate::scenario::world_route::ee_scenario_bits_f32(a[1]));
-            0
-        }
-        EE_SCENARIO_EV_SET_MAX_VELOCITY => {
-            set_max_velocity(a[0] as u64, crate::scenario::world_route::ee_scenario_bits_f32(a[1]));
-            0
-        }
-        EE_SCENARIO_EV_PATHFINDING => {
-            // set a0's ForEach of the functor (player a1, terrain a2, enabled a3): every unit type in order
-            let set = a[0] as u64;
-            for unit_type in crate::app::unit_sets::members(set) {
-                if !pathfinding(host, a[1], a[2] as i32, a[3] != 0, unit_type as i32) {
-                    break;
-                }
+    }
+    fn replace_queued(&mut self, player: i64, class: i64, technology: i32) {
+        crate::units::uu_body::replace_queued_technology(
+            &mut crate::units::uu_body::game::host(),
+            player as u64,
+            class as u64,
+            i64::from(technology),
+        );
+    }
+    fn move_queued(&mut self, target: ClassTarget, to: u32) {
+        crate::world::game_hooks::with_world_mut(|w| {
+            if let Some(p) = w.player_by_handle_mut(target.player as u64) {
+                crate::units::player::ee_units_queued_op(&mut p.fields.mQueued, 1, target.unit_type, to);
             }
-            0
-        }
-        EE_SCENARIO_EV_NAME_TEXT => {
-            let id = ee_base::random::float_to_long(f(a[0])) as i32;
-            if let Some(text) = ee_base::util::strings::resource_string_for_get(id as u16) {
-                crate::world::game_hooks::with_world_mut(|w| w.scenario_ev_text = text);
+        });
+    }
+    fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> i64 {
+        crate::units::uu_body::game::replace_for_player(request, &mut C::unit_action) as i64
+    }
+    fn restore_behavior(&mut self, unit: i64) {
+        crate::units::uc_body::apply_unit_edit(unit as u64, crate::units::uc_body::UnitEdit::RestoreBehavior);
+    }
+    fn set_range(&mut self, upgrade: i64, value: f32) {
+        set_range(upgrade as u64, value);
+    }
+    fn set_velocity(&mut self, upgrade: i64, value: f32) {
+        set_max_velocity(upgrade as u64, value);
+    }
+    fn pathfinding(&mut self, set: u32, player: i64, effect: &EeScenarioEvEffect) {
+        for unit_type in crate::app::unit_sets::unit_types(set as usize) {
+            if !pathfinding(self, player, effect.mTerrainType, effect.mValue == 1.0, unit_type as i32) {
+                break;
             }
-            0
         }
-        EE_SCENARIO_EV_SET_NAME_TEXT => {
-            crate::world::game_hooks::with_world_mut(|w| {
-                let name = w.scenario_ev_text.clone();
-                if let Some(upgrade) = w.upgrade_mut(a[0] as u64) {
-                    upgrade.name_mut().assign_bytes(&name);
-                }
-            });
-            0
-        }
-        // the load's file calls (FSFileSpec's virtual Open and GetLength: the tables are memory files)
-        EE_SCENARIO_EV_FILE_OPEN => ee_base::fs::CppFile(ptr(a[0])).open(1) as i64,
-        EE_SCENARIO_EV_FILE_LENGTH => {
-            let mut length = a[1] as u32;
-            ee_base::fs::CppFile(ptr(a[0])).length(&mut length);
-            i64::from(length)
-        }
-        EE_SCENARIO_EV_READ_NAME => {
-            let mut name = [0u8; 100];
-            read(a[0], &mut name)
-        }
-        _ => return None,
-    })
+    }
 }
-
-/// File `file`'s `Read(char*, length, read)` (its virtual) into `out`: the status.
-fn read(file: i64, out: &mut [u8]) -> i64 {
-    ee_base::fs::cppfile::CppFile(ptr(file)).read_text(out).0 as i64
-}
-
 /// `upgrade->SetRange(value)`: `ee_units_upgrade_set_range(upgrade, upgrade->mUnitClass,
 /// upgrade->mUnitClass->mProjectileClass, value)` on the records (the class attribute's and the event's statement).
 pub fn set_range(upgrade: u64, value: f32) {

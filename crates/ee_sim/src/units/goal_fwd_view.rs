@@ -65,7 +65,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 i64::from(order.execute())
             }
             GoalOp::ResetSavedGroup => {
-                crate::units::player_stats::player_record(rec::unit_player_handle(a), 1, 6, 1);
+                crate::units::player_stats::series(rec::unit_player_handle(a), 6).raise(1);
                 0
             }
             GoalOp::CanCastAt => i64::from(

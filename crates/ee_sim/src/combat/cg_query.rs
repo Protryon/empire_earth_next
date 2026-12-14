@@ -22,11 +22,7 @@ pub struct QueryContext {
     pub unit: u64,
     pub goal: u64,
     pub class: u64,
-    pub attacked_goal: u64,
-    pub help_goal: u64,
-    pub tile: [i32; 2],
     pub point: ee_base::math::types::Ge3DPoint,
-    pub near: Vec<u64>,
     pub footprint: Vec<[i32; 2]>,
 }
 

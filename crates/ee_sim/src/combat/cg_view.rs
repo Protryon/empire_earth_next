@@ -6,7 +6,7 @@
 use crate::combat::cg_query::*;
 use crate::combat::cg_world::*;
 use crate::combat::world::*;
-use crate::combat::world_views::{read_unit, read_world, write_unit};
+use crate::combat::world_views::{read_world, write_unit};
 use crate::world::view::UnitView;
 use std::cell::RefCell;
 use std::os::raw::c_void;
@@ -57,37 +57,11 @@ pub(crate) fn world_context(
     let class = p(class_h);
     {
         Some(match code {
-            // units round 20 (fork C): were EEWorldOp's (the goals' set, the targets' ignore list, the reach, the
-            // last attacker's count, the hit: their Rust bodies)
-            EE_COMBAT_W_AG_SET_GOAL => {
-                let goal = ctx.borrow().attacked_goal;
-                crate::units::goals::ee_units_unit_set_goal(object, goal, true, 0);
-                0
-            }
-            EE_COMBAT_W_HELP_SET_GOAL => {
-                let goal = ctx.borrow().help_goal;
-                crate::units::goals::ee_units_unit_set_goal(object, goal, true, 0);
-                0
-            }
-            EE_COMBAT_W_IS_IGNORED => u64::from(crate::units::cu_small::is_target_ignored(
-                &mut crate::units::cu_body::game::Game::default(),
-                object,
-                other,
-                true,
-            )),
             EE_COMBAT_W_OTHER_CONTINENT => u64::from(crate::units::cu_world::is_on_other_continent_than(
                 &mut crate::units::cu_body::game::Game::default(),
                 object,
                 other as u64,
             )),
-            EE_COMBAT_W_DEREFERENCE_LAST_ATTACKER => {
-                let r = crate::combat::world_views::read_world(|w| {
-                    let units = w.units();
-                    units.get_by_handle(object).map_or(0, |u| units.handle_of_opt(u.complex.mLastAttacker))
-                });
-                crate::units::cu_fwd_view::unit_dereference(r);
-                0
-            }
             EE_COMBAT_W_LAUNCH_STORED_MISSILE => {
                 crate::units::ucs_shots::launch_stored(
                     &mut crate::units::uc_body::game::Game::default(),
@@ -145,12 +119,6 @@ pub(crate) fn world_context(
                 }
                 0
             }
-            EE_COMBAT_W_ATTACK_REACHABLE => {
-                let [mut x, mut y] = ctx.borrow().tile;
-                let r = u64::from(cgq_is_attack_reachable(object, other, &mut x, &mut y));
-                ctx.borrow_mut().tile = [x, y];
-                r
-            }
             crate::combat::leaves::EE_COMBAT_W_NEW_TARGET_NEAR_OLD => {
                 crate::units::uu_body::find_new_target_near_old(
                     &mut crate::units::uu_body::game::host(),
@@ -159,7 +127,6 @@ pub(crate) fn world_context(
                 );
                 0
             }
-            EE_COMBAT_W_SEEN_BY_OWNER => u64::from(ee_units_cgq_is_seen_by(object, player_of(other), true)),
             _ => return None,
         })
     }
@@ -175,13 +142,6 @@ pub(super) fn take_hit(victim: u64, source: u64, amount: i32) {
 pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWorldArgs) -> Option<u64> {
     {
         Some(match code {
-            EE_COMBAT_W_HAS_LAST_ATTACKER => read_unit(object, |u| u64::from(u.complex.mLastAttacker.is_some()))?,
-            EE_COMBAT_W_CLEAR_LAST_ATTACKER => {
-                write_unit(object, |u| {
-                    u.complex.mLastAttacker = None;
-                })?;
-                0
-            }
             EE_COMBAT_W_RING_TILE_X | EE_COMBAT_W_RING_TILE_Y | EE_COMBAT_W_RING_TILE_SIZE => read_world(|w| {
                 let o = || UnitView::from_world_handle(w, other);
                 Some(match code {
@@ -191,21 +151,12 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
                     _ => return None,
                 })
             })?,
-            EE_COMBAT_W_ACTION_CHANGED => {
-                let class = read_world(|w| Some(UnitView::from_world_handle(w, object)?.class_in(w)?.handle()))?;
-                crate::units::uck_kinds::game::action_changed(class, object);
-                0
-            }
             EE_COMBAT_W_START_ACTION => {
                 crate::units::cu_body::start_action(
                     &mut crate::units::cu_body::game::Game::default(),
                     object,
                     args[0] as u32 as i32 as i64,
                 );
-                0
-            }
-            EE_COMBAT_W_IGNORE => {
-                crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), object, other);
                 0
             }
             _ => return None,

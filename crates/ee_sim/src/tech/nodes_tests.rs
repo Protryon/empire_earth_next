@@ -37,22 +37,24 @@ fn make(id: i32, prerequisites: [i32; 4], epoch: bool) -> TechNodeId {
 }
 
 /// The C++ side: the tree's containers, the captured entry points back into the bodies, a log of the rest.
-struct World {
+pub(in crate::tech) struct World {
     tree: TechTreeId,
     epochs: Vec<TechNodeId>,
     nodes: Vec<BTreeMap<i32, TechNodeId>>,
-    log: Vec<String>,
+    pub(in crate::tech) log: Vec<String>,
     file: VecDeque<i32>,
     fail_read: Option<usize>,
     reads: usize,
     effects: BTreeMap<i32, Vec<[i32; 3]>>,
     classes: BTreeMap<i32, i32>,
     local: bool,
+    pub(in crate::tech) media_effects: Vec<crate::scenario::event::EeScenarioEvEffect>,
+    pub(in crate::tech) media_log: Vec<(Media, i32, bool)>,
 }
 
 impl World {
     /// Epochs 0..3 with required counts; nodes by epoch: (id, prerequisites).
-    fn new(nodes: &[(i32, i32, [i32; 4])]) -> World {
+    pub(in crate::tech) fn new(nodes: &[(i32, i32, [i32; 4])]) -> World {
         let tree = store::new_tree();
         store::with_tree_mut(tree, |tf| {
             tf.mEndEpoch = 2;
@@ -69,6 +71,8 @@ impl World {
             effects: BTreeMap::new(),
             classes: BTreeMap::new(),
             local: false,
+            media_effects: Vec::new(),
+            media_log: Vec::new(),
         };
         for e in 0..3 {
             let p = make(e, [0; 4], true);
@@ -123,90 +127,152 @@ impl World {
 }
 
 impl TechHost for World {
-    fn call(&mut self, op: i32, io: &mut EeTechHostIo) -> i32 {
-        let v = io.v;
-        let t = self.t();
-        match op {
-            EE_TECH_HOST_EPOCHS => io.v[0] = self.epochs.len() as i32,
-            EE_TECH_HOST_EPOCH_COUNT => io.v[0] = 3,
-            EE_TECH_HOST_EPOCH => io.node = Some(self.epochs[v[0] as usize]),
-            EE_TECH_HOST_NODE => {
-                let id = v[0];
-                let found = if (0..3).contains(&id) {
-                    Some(self.epochs[id as usize])
-                } else {
-                    self.nodes.iter().find_map(|m| m.get(&id).copied())
-                };
-                io.node = found;
-                return i32::from(found.is_some());
-            }
-            EE_TECH_HOST_EPOCH_OF => {
-                let id = v[0];
-                io.v[0] = if (0..3).contains(&id) {
-                    id
-                } else {
-                    self.nodes.iter().position(|m| m.contains_key(&id)).map_or(-1, |e| e as i32)
-                };
-            }
-            EE_TECH_HOST_RESEARCH_NODE => {
-                let n = io.node.unwrap();
-                self.log.push(format!("research {}", id_of(n)));
-                return if self.epoch_index(n).is_some() {
-                    let id = id_of(n);
-                    epoch_research(self, t, n, id, io.unit)
-                } else {
-                    node_research(self, n, io.unit)
-                };
-            }
-            EE_TECH_HOST_SET_PREREQUISITE => node_set_prerequisite(self, io.node.unwrap(), v[0]),
-            EE_TECH_HOST_EPOCH_RESEARCH => return epoch_research(self, t, io.node.unwrap(), v[0], io.unit),
-            EE_TECH_HOST_ADD_SOL => epoch_add_sol(self, t, io.node.unwrap()),
-            EE_TECH_HOST_UPDATE_AVAILABILITY => epoch_update_availability(self, t, io.node.unwrap()),
-            EE_TECH_HOST_NEEDS_UNIT_MEDIA => return i32::from(data(io.node.unwrap()).mUnitClass == 77),
-            EE_TECH_HOST_IS_LOCAL => return i32::from(self.local),
-            EE_TECH_HOST_READ_LONG | EE_TECH_HOST_READ_BOOL => {
-                self.reads += 1;
-                if self.fail_read == Some(self.reads) {
-                    return 1;
-                }
-                match self.file.pop_front() {
-                    Some(x) => io.v[0] = x,
-                    None => return 1,
-                }
-            }
-            EE_TECH_HOST_WRITE_LONG | EE_TECH_HOST_WRITE_BOOL => self.file.push_back(v[0]),
-            EE_TECH_HOST_EFFECT_COUNT => {
-                return self.effects.get(&id_of(io.node.unwrap())).map_or(0, |e| e.len() as i32);
-            }
-            EE_TECH_HOST_EFFECT => {
-                io.v[..3].copy_from_slice(&self.effects[&id_of(io.node.unwrap())][v[0] as usize]);
-            }
-            EE_TECH_HOST_CLASS_TYPE => {
-                return match self.classes.get(&v[0]) {
-                    Some(t) => {
-                        io.v[0] = *t;
-                        1
-                    }
-                    None => 0,
-                };
-            }
-            EE_TECH_HOST_TRIGGER => self.log.push(format!("trigger {} {}", v[0], v[1])),
-            EE_TECH_HOST_UPDATE_INTERFACE => self.log.push(format!("ui {}", v[0])),
-            EE_TECH_HOST_ON_RESEARCHED => self.log.push(format!("researched {}", v[0])),
-            EE_TECH_HOST_STATISTIC => self.log.push(format!("stat {} {} {}", v[0], v[1], v[2])),
-            EE_TECH_HOST_UNLOAD_UNIT_MEDIA => self.log.push(format!("unload {}", v[0])),
-            EE_TECH_HOST_WALK => {
-                let node = io.node.map_or(-1, id_of);
-                self.log.push(format!("walk {} {} {} {} {} {}", v[0], v[1], v[2], v[3], v[4], node));
-            }
-            EE_TECH_HOST_WALK_STEP => self.log.push(format!("step {} {}", v[0], v[1])),
-            EE_TECH_HOST_WALK_BEGIN => self.log.push("begin".into()),
-            _ => self.log.push(format!("op {op} {v:?}")),
+    fn epochs(&mut self) -> i32 {
+        self.epochs.len() as i32
+    }
+    fn epoch_count(&mut self) -> i32 {
+        3
+    }
+    fn epoch(&mut self, index: i32) -> TechNodeId {
+        self.epochs[index as usize]
+    }
+    fn node(&mut self, id: i32) -> Option<TechNodeId> {
+        if (0..3).contains(&id) {
+            Some(self.epochs[id as usize])
+        } else {
+            self.nodes.iter().find_map(|m| m.get(&id).copied())
         }
+    }
+    fn epoch_of(&mut self, id: i32) -> i32 {
+        if (0..3).contains(&id) {
+            id
+        } else {
+            self.nodes.iter().position(|m| m.contains_key(&id)).map_or(-1, |e| e as i32)
+        }
+    }
+    fn player_index(&mut self) -> i32 {
+        self.log.push("player index".into());
+        2
+    }
+    fn research_node(&mut self, n: TechNodeId, unit: Option<crate::ids::UnitId>) -> i32 {
+        self.log.push(format!("research {}", id_of(n)));
+        if self.epoch_index(n).is_some() {
+            epoch_research(self, self.t(), n, id_of(n), unit)
+        } else {
+            node_research(self, n, unit)
+        }
+    }
+    fn research_epoch(&mut self, e: TechNodeId, id: i32, unit: Option<crate::ids::UnitId>) -> i32 {
+        epoch_research(self, self.t(), e, id, unit)
+    }
+    fn set_prerequisite(&mut self, n: TechNodeId, id: i32) {
+        node_set_prerequisite(self, n, id)
+    }
+    fn add_sol(&mut self, e: TechNodeId) {
+        epoch_add_sol(self, self.t(), e)
+    }
+    fn update_availability(&mut self, e: TechNodeId) {
+        epoch_update_availability(self, self.t(), e)
+    }
+    fn walk_begin(&mut self) {
+        self.log.push("begin".into())
+    }
+    fn walk_step(&mut self, id: i32, action: i32) {
+        self.log.push(format!("step {id} {action}"))
+    }
+    fn walk(&mut self, kind: i32, with_tree: bool, node: Option<TechNodeId>, a: i32, b: i32, result: i32) {
+        self.log.push(format!("walk {kind} {a} {b} {result} {} {}", i32::from(with_tree), node.map_or(-1, id_of)))
+    }
+    fn capture_epochs(&mut self, change: EpochChange) {
+        self.log.push(format!("epochs {change:?}"))
+    }
+    fn begin_epoch_steps(&mut self) {
+        self.log.push("begin epochs".into())
+    }
+    fn epoch_step(&mut self, step: i32, epoch: i32) {
+        self.log.push(format!("epoch step {step} {epoch}"))
+    }
+    fn capture_research(&mut self, epoch: i32, local: bool) {
+        self.log.push(format!("capture research {epoch} {local}"))
+    }
+    fn effect_count(&mut self, n: TechNodeId) -> i32 {
+        if !self.media_effects.is_empty() {
+            return self.media_effects.len() as i32;
+        }
+        self.effects.get(&id_of(n)).map_or(0, |v| v.len() as i32)
+    }
+    fn effect(&mut self, n: TechNodeId, index: i32) -> crate::scenario::event::EeScenarioEvEffect {
+        if !self.media_effects.is_empty() {
+            return self.media_effects[index as usize];
+        }
+        let [mKind, mUnitClass, mTechnology] = self.effects[&id_of(n)][index as usize];
+        crate::scenario::event::EeScenarioEvEffect { mKind, mUnitClass, mTechnology, ..Default::default() }
+    }
+    fn trigger(&mut self, event: i32, id: i32, _unit: Option<crate::ids::UnitId>) {
+        self.log.push(format!("trigger {event} {id}"))
+    }
+    fn update_interface(&mut self, changed: bool) {
+        self.log.push(format!("ui {}", i32::from(changed)))
+    }
+    fn on_researched(&mut self, id: i32) {
+        self.log.push(format!("researched {id}"))
+    }
+    fn count_research(&mut self) {
+        self.log.push("research count".into())
+    }
+    fn count_epoch(&mut self) {
+        self.log.push("epoch count".into())
+    }
+    fn set_epoch_stat(&mut self, epoch: i32) {
+        self.log.push(format!("epoch stat {epoch}"))
+    }
+    fn unload_unit_media(&mut self, class: i32) {
+        self.log.push(format!("unload {class}"))
+    }
+    fn enable_events(&mut self, enabled: bool) {
+        self.log.push(format!("events {enabled}"))
+    }
+    fn is_local(&mut self) -> bool {
+        self.local
+    }
+    fn show_epoch_name(&mut self, id: i32) {
+        self.log.push(format!("show epoch {id}"))
+    }
+    fn verify_failed(&mut self, line: i32) {
+        self.log.push(format!("verify {line}"))
+    }
+    fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
+        data(node).mUnitClass == 77
+    }
+    fn class_type(&mut self, class: i32) -> Option<i32> {
+        self.classes.get(&class).copied()
+    }
+    fn media(&mut self, _player: usize, kind: Media, id: i32, load: bool) {
+        self.media_log.push((kind, id, load));
+    }
+    fn read_long(&mut self, value: &mut i32) -> i32 {
+        self.reads += 1;
+        if self.fail_read == Some(self.reads) {
+            return 1;
+        }
+        let Some(x) = self.file.pop_front() else { return 1 };
+        *value = x;
         0
     }
+    fn read_bool(&mut self, value: &mut bool) -> i32 {
+        let mut v = i32::from(*value);
+        let r = self.read_long(&mut v);
+        *value = v != 0;
+        r
+    }
+    fn write_long(&mut self, value: i32) -> i32 {
+        self.file.push_back(value);
+        0
+    }
+    fn write_bool(&mut self, value: bool) -> i32 {
+        self.write_long(i32::from(value))
+    }
 }
-
 /// The game's epoch 1 tree: 1000 (comes with epoch 0), 1001 (needs 1000; counts toward the next epoch), 2000 in
 /// epoch 1.
 fn game() -> World {
@@ -222,10 +288,10 @@ fn the_start_unlocks_and_researches_the_first_epoch() {
     let t = w.t();
     tree_set_epoch_range(&mut w, t, 0, 2);
     // the captures and the steps in the original's order
-    assert_eq!(w.log[0], "op 33 [2, 0, 2, 0, 0]");
-    assert_eq!(w.log[1], "op 33 [1, 0, 0, 0, 0]");
-    assert_eq!(w.log[2], "op 25 [0, 0, 0, 0, 0]");
-    assert!(w.log.last().unwrap() == "op 25 [1, 0, 0, 0, 0]");
+    assert_eq!(w.log[0], "epochs Range { start: 0, end: 2 }");
+    assert_eq!(w.log[1], "epochs ResearchTo(0)");
+    assert_eq!(w.log[2], "events false");
+    assert!(w.log.last().unwrap() == "events true");
     let e0 = w.rec(0);
     assert!(e0.f.mIsAvailable && e0.f.mIsResearched && e0.f.mCurrentSOL == 1);
     assert!(w.rec(1000).f.mIsAvailable);
@@ -249,31 +315,31 @@ fn research_counts_toward_the_next_epoch() {
     tree_set_epoch_range(&mut w, t, 0, 2);
     w.rec(1).f.mIsCountingSOL = true;
     w.log.clear();
-    tree_research(&mut w, t, 1000, ptr::null_mut());
+    tree_research(&mut w, t, 1000, None);
     assert!(w.rec(1000).f.mIsResearched);
     assert_eq!(w.log, vec!["research 1000", "trigger 1005 1000", "ui 0", "researched 1000"]);
     // not available yet: refused, nothing counted
     w.log.clear();
-    tree_research(&mut w, t, 1001, ptr::null_mut());
+    tree_research(&mut w, t, 1001, None);
     assert_eq!(w.log, vec!["research 1001"]);
     tree_set_prerequisite(&mut w, 1001, 1000);
     assert!(w.rec(1001).f.mIsAvailable);
     assert!(w.log.contains(&format!("trigger {} 1001", EVENT_HOOK_TECH_RESEARCHED)));
-    assert!(w.log.contains(&"stat 1 22 0".to_string()));
+    assert!(w.log.contains(&"research count".to_string()));
     w.log.clear();
-    tree_research(&mut w, t, 1001, ptr::null_mut());
+    tree_research(&mut w, t, 1001, None);
     assert_eq!(w.rec(1).f.mCurrentSOL, 1);
     assert!(w.rec(1).f.mIsAvailable);
     assert!(w.log.contains(&format!("trigger {} 1", EVENT_HOOK_EPOCH_AVAILABLE)));
     // the epoch's research: the statistics series, the tree's epoch
     w.log.clear();
-    tree_research(&mut w, t, 1, ptr::null_mut());
+    tree_research(&mut w, t, 1, None);
     assert_eq!(w.with_tree(|t| t.mCurrentEpoch), 1);
-    assert!(w.log.contains(&"stat 0 12 0".to_string()));
+    assert!(w.log.contains(&"epoch count".to_string()));
     assert_eq!(w.rec(2000).f.mPrerequisiteFlags, 0x1f);
     // a refused id outside every epoch: nothing at all
     w.log.clear();
-    tree_research(&mut w, t, 9999, ptr::null_mut());
+    tree_research(&mut w, t, 9999, None);
     assert!(w.log.is_empty());
 }
 
@@ -356,7 +422,7 @@ fn a_saved_tree_loads_and_applies_back() {
     let mut w = game();
     let t = w.t();
     tree_set_epoch_range(&mut w, t, 0, 2);
-    tree_research(&mut w, t, 1000, ptr::null_mut());
+    tree_research(&mut w, t, 1000, None);
     w.rec(2000).f.mScenEditorObsoleted = true;
     w.rec(1001).f.mIsObsolete = true;
     w.rec(1).f.mCurrentSOL = 1;
@@ -431,8 +497,8 @@ fn epochs_set_advance_and_nodes_wait_for_their_delay() {
     w.local = true;
     tree_set_epoch(&mut w, t, 1);
     assert_eq!(w.with_tree(|t| t.mCurrentEpoch), 1);
-    assert!(w.log.contains(&"stat 2 12 1".to_string()));
-    assert!(w.log.contains(&"op 27 [1, 0, 0, 0, 0]".to_string()));
+    assert!(w.log.contains(&"epoch stat 1".to_string()));
+    assert!(w.log.contains(&"show epoch 1".to_string()));
     assert_eq!(w.log.last().unwrap(), "walk 7 1 0 1 1 -1");
     // never back
     w.log.clear();
@@ -460,7 +526,7 @@ fn a_research_delay_counts_down_and_kinds_research_with_their_epoch() {
     let n = w.nodes[0][&1000];
     w.rec(1000).f.mResearchDelay = 2;
     w.rec(1000).f.mIsAvailable = true;
-    assert_eq!(node_research(&mut w, n, ptr::null_mut()), tree::RESULT_REFUSED);
+    assert_eq!(node_research(&mut w, n, None), tree::RESULT_REFUSED);
     assert_eq!(w.rec(1000).f.mResearchDelay, 1);
     w.rec(1001).d.mKind = 7;
     w.rec(1001).d.mResearchedWithEpoch = true;

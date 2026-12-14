@@ -2,15 +2,13 @@
 //! the current value, the bonus of its upgrade over the class, or the total, optionally as a percentage of a
 //! capacity. The 474-line switch is a table here: each attribute names the unit's value, how it is computed and
 //! which capacity its percentage takes; the unit's members come through one read
-//! (`EE_SCENARIO_READ_UNIT_FIELD`, a field number per member: `long`s and `bool`s as integers, `float`s as bits).
+//! (`ScenarioRead::UnitField`, a field number per member: `long`s and `bool`s as integers, `float`s as bits).
 //! The arithmetic is the original's in `f32` (`theResult * 100.0f / theCapacity`, the C cast's truncation `ftol`).
 
 use crate::scenario::aivar::lrintf;
 use crate::scenario::ftol;
 use crate::scenario::host::Host;
-
-/// The context unit's member `b` (`EE_SCENARIO_UNIT_*`): an integer, or a `float`'s bits for the float fields.
-pub const EE_SCENARIO_READ_UNIT_FIELD: u32 = 69;
+use crate::scenario::host::ScenarioRead;
 
 // the unit (`inUnit`), its complex unit (`GetComplexUnit()`), its upgrade (`GetStats()`)
 pub const EE_SCENARIO_UNIT_HAS_COMPLEX: i32 = 0;
@@ -149,7 +147,7 @@ fn total_percent(result: i32, above: bool, of: f32) -> i32 {
 
 /// `EESMObject::GetUnitAttribute(attribute, percent, the host's unit, 0, 0)` for a unit that is not NULL.
 pub fn unit_attribute(host: &mut dyn Host, attribute: u32, percent: bool) -> i32 {
-    attribute_from(&mut |field| host.read(EE_SCENARIO_READ_UNIT_FIELD, field, 0), attribute, percent)
+    attribute_from(&mut |field| host.read(ScenarioRead::UnitField(field)), attribute, percent)
 }
 
 /// The host adapter and the borrowed World reader share the same field order and arithmetic.
@@ -412,8 +410,8 @@ mod tests {
     struct Mock(BTreeMap<i32, i64>);
 
     impl Host for Mock {
-        fn read4(&mut self, op: u32, a: i32, _b: i32, _c: i32, _d: i32) -> i64 {
-            assert_eq!(op, EE_SCENARIO_READ_UNIT_FIELD);
+        fn read(&mut self, op: ScenarioRead) -> i64 {
+            let ScenarioRead::UnitField(a) = op else { panic!("unexpected query {op:?}") };
             *self.0.get(&a).unwrap_or(&0)
         }
     }

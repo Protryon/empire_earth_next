@@ -72,7 +72,7 @@ impl SightWorld for Game<'_> {
         dm_body::tile_hidden(&mut dm_body::game::Game::default(), tile, player);
     }
     fn first_sighting(&mut self, player: u64) {
-        crate::units::player_stats::player_record(player, 1, 0x18, 1);
+        crate::units::player_stats::series(player, 0x18).raise(1);
     }
     fn show(&mut self, on: bool, x: i64, y: i64) {
         self.show_tile(x as i32, y as i32, on);

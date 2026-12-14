@@ -549,14 +549,9 @@ mod tests {
             ..Default::default()
         };
         with_store(|store| store.insert(rec));
-        assert!(crate::world::game_hooks::with_world_mut(|w| w.unit_store.set(
-            rec.id,
-            0x4000,
-            crate::units::store::EE_UNIT_FIELD_HIT_POINTS,
-            55
-        )));
+        assert!(crate::world::game_hooks::with_world_mut(|w| w.unit_store.set_on_map(rec.id, 0x4000, true)));
         let out = with_store(|s| s.get(rec.id).copied()).unwrap();
-        assert_eq!(out.hit_points, 55);
+        assert_eq!(out.on_map, 1);
         assert!(with_store(|s| !s.is_empty()));
         assert!(!with_store(|s| s.remove(rec.id, 0x4001)));
         assert!(with_store(|s| s.remove(rec.id, 0x4000)));

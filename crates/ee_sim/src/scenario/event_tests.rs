@@ -3,18 +3,35 @@ use std::collections::BTreeMap;
 
 /// A world of one player, its unit class and upgrade, the effect table and the units (fake handles), recording
 /// every statement.
+#[derive(Default)]
 struct Fake {
     effects: Vec<EeScenarioEvEffect>,
     player: Box<EeUnitsPlayerFields>,
     class: Box<EeUnitsUnitClassFields>,
     upgrade: Box<EeUnitsUnitClassUpgradeFields>,
     events: Vec<Vec<i32>>,
-    /// answers by op (default 0)
-    answers: BTreeMap<u32, i64>,
+    pending: Vec<i64>,
+    upgrades: Vec<(i64, usize)>,
+    group_class: i64,
+    group_first: i64,
+    node: i64,
+    button: i64,
+    replacement: i64,
+    hp: Vec<(i64, i32)>,
+    sight: Vec<(i64, bool)>,
+    buttons: Vec<(i64, u32)>,
+    media: Vec<(i64, u32, MediaSlot, i64)>,
+    groups: Vec<i64>,
+    paths: Vec<(u32, i64, i32, bool)>,
+    copies: Vec<(i64, i64)>,
+    queued: Vec<(i64, i64, i32)>,
+    replaced: Vec<(i64, i32, i64)>,
     /// unit handle -> (hit points, complex, next)
     units: BTreeMap<i64, (i64, bool, i64)>,
     capture: bool,
-    log: Vec<(u32, [i64; 4])>,
+    enabled: bool,
+    names: Vec<(i64, f32)>,
+
     records: Vec<Record>,
     steps: Vec<(u32, bool, i32)>,
     walks: Vec<[i32; 5]>,
@@ -38,83 +55,151 @@ impl Fake {
             ..Default::default()
         };
         let upgrade = EeUnitsUnitClassUpgradeFields { mAttack: 12.0, mMaxHitPoints: 100, ..Default::default() };
-        Fake {
-            effects: Vec::new(),
-            player: Box::default(),
-            class: Box::new(class),
-            upgrade: Box::new(upgrade),
-            events: Vec::new(),
-            answers: BTreeMap::new(),
-            units: BTreeMap::new(),
-            capture: false,
-            log: Vec::new(),
-            records: Vec::new(),
-            steps: Vec::new(),
-            walks: Vec::new(),
-            rescales: Vec::new(),
-            of_type: Vec::new(),
-            class_sets: BTreeMap::new(),
-            visited_classes: Vec::new(),
+        Fake { class: Box::new(class), upgrade: Box::new(upgrade), ..Default::default() }
+    }
+}
+impl EventEffects for Fake {
+    fn loading(&mut self) -> bool {
+        false
+    }
+    fn player(&mut self, _index: i32) -> i64 {
+        PLAYER
+    }
+    fn player_id(&mut self, _player: i64) -> u32 {
+        2
+    }
+    fn current_player(&mut self) -> i64 {
+        PLAYER
+    }
+    fn class(&mut self, _index: i64) -> i64 {
+        CLASS
+    }
+    fn path_upgrade(&mut self, target: ClassTarget) -> i64 {
+        if target.unit_type < 10 {
+            self.upgrade(target.player, target.unit_type as usize)
+        } else {
+            0
         }
     }
-    fn ops(&self) -> Vec<u32> {
-        self.log.iter().map(|(o, _)| *o).collect()
+    fn upgrade(&mut self, player: i64, index: usize) -> i64 {
+        self.upgrades.push((player, index));
+        UPGRADE
     }
-    fn has(&self, op: u32) -> Vec<[i64; 4]> {
-        self.log.iter().filter(|(o, _)| *o == op).map(|(_, a)| *a).collect()
+    fn upgrade_class(&mut self, _upgrade: i64) -> i64 {
+        CLASS
+    }
+    fn unit_state(&mut self, unit: i64) -> EventUnit {
+        let (hp, complex, next) = self.units.get(&unit).copied().unwrap_or_default();
+        EventUnit {
+            id: (unit & 0xff) as u32,
+            next,
+            class: self.group_class,
+            complex: if complex { unit + 1 } else { 0 },
+            view: EeTechUnitView {
+                unit_type: 7,
+                hit_points: hp as i32,
+                flags: EE_TECH_UNIT_ON_TILE | if complex { EE_TECH_UNIT_BUILT | EE_TECH_UNIT_COMPLEX } else { 0 },
+                flight_time: 0,
+            },
+        }
+    }
+    fn first_unit(&mut self, _player: i64) -> i64 {
+        self.units.keys().next().copied().unwrap_or_default()
+    }
+    fn pending(&mut self, _player: i64, index: usize) -> Option<i64> {
+        self.pending.get(index).copied()
+    }
+    fn tree_node(&mut self, _player: i64, _technology: i32) -> i64 {
+        self.node
+    }
+    fn node_class(&mut self, _node: i64) -> i64 {
+        0
+    }
+    fn node_kind(&mut self, _node: i64) -> i64 {
+        0
+    }
+    fn delay(&mut self, _node: i64) {}
+    fn research(&mut self, _node: i64) -> i32 {
+        0
+    }
+    fn tree_media(&mut self, _player: i64, _media: i32) {}
+    fn latest(&mut self, _target: ClassTarget, _id: i32, _kind: i32) -> bool {
+        false
+    }
+    fn make_area_effects(&mut self, _unit: i64) {}
+    fn sight(&mut self, unit: i64, on: bool) {
+        self.sight.push((unit, on))
+    }
+    fn set_flight(&mut self, _unit: i64, _value: i32) {}
+    fn set_hit_points(&mut self, unit: i64, value: i32) {
+        self.hp.push((unit, value))
+    }
+    fn set_button(&mut self, node: i64, button: u32) {
+        self.buttons.push((node, button))
+    }
+    fn button(&mut self, _index: u32) -> i64 {
+        self.button
+    }
+    fn class_media(&mut self, target: ClassTarget, slot: MediaSlot, value: i64) {
+        self.media.push((target.player, target.unit_type, slot, value))
+    }
+    fn group_first(&mut self, _player: i64, _index: usize) -> i64 {
+        self.group_first
+    }
+    fn refresh_group(&mut self, group: i64) {
+        self.groups.push(group)
+    }
+    fn background(&mut self) {}
+    fn model(&mut self, _index: u32) -> i64 {
+        0
+    }
+    fn upgrade_model(&mut self, _upgrade: i64) -> i64 {
+        0
+    }
+    fn swap_graphic(&mut self, _unit: i64, _old: i64, _model: i64) {}
+    fn sound(&mut self, _index: i32) -> i64 {
+        0
+    }
+    fn play(&mut self, _sound: i64) {}
+    fn obsolete(&mut self, _player: i64, _technology: i32) {}
+    fn prerequisite(&mut self, _player: i64, _technology: i32, _id: i32) {}
+    fn set_contains(&mut self, _set: u32, _unit_type: u32) -> bool {
+        false
+    }
+    fn variant_factor(&mut self, _unit_type: u32) -> f32 {
+        1.0
+    }
+    fn copy_levels(&mut self, from: i64, to: i64) {
+        self.copies.push((from, to))
+    }
+    fn replace_queued(&mut self, player: i64, class: i64, technology: i32) {
+        self.queued.push((player, class, technology))
+    }
+    fn move_queued(&mut self, _target: ClassTarget, _to: u32) {}
+    fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> i64 {
+        self.replaced.push((request.unit as i64, request.player as i32, request.class as i64));
+        self.replacement
+    }
+    fn restore_behavior(&mut self, _unit: i64) {}
+    fn set_range(&mut self, _upgrade: i64, _value: f32) {}
+    fn set_velocity(&mut self, _upgrade: i64, _value: f32) {}
+    fn pathfinding(&mut self, set: u32, player: i64, effect: &EeScenarioEvEffect) {
+        self.paths.push((set, player, effect.mTerrainType, effect.mValue == 1.0))
     }
 }
 
 impl EvHost for Fake {
-    fn op(&mut self, op: u32, a: [i64; 4]) -> i64 {
-        self.log.push((op, a));
-        match op {
-            EE_SCENARIO_EV_EFFECTS_DATA => self.effects.as_ptr() as usize as i64,
-            EE_SCENARIO_EV_EFFECTS_COUNT => self.effects.len() as i64,
-            EE_SCENARIO_EV_PLAYER | EE_SCENARIO_EV_CURRENT_PLAYER => PLAYER,
-            EE_SCENARIO_EV_PLAYER_ID => 2,
-            EE_SCENARIO_EV_PLAYER_FIELDS => &mut *self.player as *mut _ as usize as i64,
-            EE_SCENARIO_EV_CLASS => CLASS,
-            EE_SCENARIO_EV_CLASS_FIELDS => &mut *self.class as *mut _ as usize as i64,
-            EE_SCENARIO_EV_UPGRADE | EE_SCENARIO_EV_GET_UPGRADE => UPGRADE,
-            EE_SCENARIO_EV_UPGRADE_FIELDS => &mut *self.upgrade as *mut _ as usize as i64,
-            EE_SCENARIO_EV_UPGRADE_CLASS => CLASS,
-            EE_SCENARIO_EV_CLASS_COUNT => 10,
-            EE_SCENARIO_EV_FIRST_UNIT => self.units.keys().next().copied().unwrap_or(0),
-            EE_SCENARIO_EV_NEXT_UNIT => self.units[&a[0]].2,
-            EE_SCENARIO_EV_UNIT_TYPE => 7,
-            EE_SCENARIO_EV_UNIT_HIT_POINTS => self.units[&a[0]].0,
-            EE_SCENARIO_EV_UNIT_COMPLEX => {
-                if self.units[&a[0]].1 {
-                    a[0] + 1
-                } else {
-                    0
-                }
-            }
-            EE_SCENARIO_EV_COMPLEX_BUILT => 1,
-            EE_SCENARIO_EV_UNIT_ON_TILE => 1,
-            EE_SCENARIO_EV_UNIT_ID => a[0] & 0xff,
-            EE_SCENARIO_EV_COMPLEX_AS_UNIT => a[0],
-            EE_SCENARIO_EV_EVENT_COUNT => self.events.len() as i64,
-            EE_SCENARIO_EV_EVENT_AT => a[0] + 1,
-            EE_SCENARIO_EV_EVENT_EFFECTS => self.events[(a[0] - 1) as usize].as_ptr() as usize as i64,
-            EE_SCENARIO_EV_EVENT_NUM => {
-                self.answers.get(&op).copied().unwrap_or_else(|| self.events[(a[0] - 1) as usize].len() as i64)
-            }
-            _ => self.answers.get(&op).copied().unwrap_or(0),
-        }
-    }
     fn capturing(&mut self) -> bool {
         self.capture
     }
     fn commit(&mut self, record: &Record) {
         self.records.push(record.clone());
     }
-    fn unit_step(&mut self, id: u32, _t: i32, _hp: i32, _f: u32, _fl: i32, applies: bool, value: i32) {
-        self.steps.push((id, applies, value));
+    fn unit_step(&mut self, unit: EventUnit, applies: bool, value: i32) {
+        self.steps.push((unit.id, applies, value));
     }
-    fn unit_walk(&mut self, walk: i32, effect: i32, unit_type: i32, a: i32, b: i32) {
-        self.walks.push([walk, effect, unit_type, a, b]);
+    fn unit_walk(&mut self, record: WalkRecord) {
+        self.walks.push(record.fields());
     }
     fn rescale(&mut self, what: i32, unit: u32, value: i32, _old: u32, _new: i32, _amount: f32) {
         self.rescales.push((what, unit, value));
@@ -122,11 +207,17 @@ impl EvHost for Fake {
     fn units_of_type(&mut self, _unit_type: i32, _index: i32) -> Vec<u64> {
         self.of_type.clone()
     }
-    fn effect(&mut self, k: usize) -> Option<EeScenarioEvEffect> {
-        self.effects.get(k).copied()
+    fn effect_state(&mut self, k: u32) -> (Option<EeScenarioEvEffect>, bool) {
+        (self.effects.get(k as usize).copied(), self.enabled)
     }
-    fn event_effect(&mut self, event: i64, index: usize) -> Option<i32> {
-        self.events.get((event - 1) as usize)?.get(index).copied()
+    fn event_count(&mut self, event: i32) -> Option<usize> {
+        self.events.get(event as usize).map(Vec::len)
+    }
+    fn event_effect(&mut self, event: i32, index: usize) -> Option<i32> {
+        self.events.get(event as usize)?.get(index).copied()
+    }
+    fn set_name(&mut self, upgrade: i64, id: f32) {
+        self.names.push((upgrade, id));
     }
     fn classes_in_set(&mut self, set: u32) -> Vec<i64> {
         self.class_sets.get(&set).cloned().unwrap_or_default()
@@ -214,7 +305,7 @@ fn without_capture_no_record_and_the_player_attributes_apply_once() {
     trigger(&mut h, 0, 1, 0, PLAYER, 0);
     assert_eq!(h.player.mTributeFee, 0.25);
     assert!(h.records.is_empty());
-    assert!(h.has(EE_SCENARIO_EV_UPGRADE).is_empty());
+    assert!(h.upgrades.is_empty());
 }
 
 #[test]
@@ -231,13 +322,14 @@ fn max_hit_points_rescale_the_units_then_the_pending_ones() {
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mOffset: 100.0, ..effect(2, 6) }];
     h.events = vec![vec![0]];
-    h.answers.insert(EE_SCENARIO_EV_VARIANT_FACTOR, 1.0f32.to_bits() as i64);
+    h.pending.push(0x20);
+    h.units.insert(0x20, (25, true, 0));
     h.units.insert(0x10, (50, true, 0));
     h.capture = true;
     trigger(&mut h, 0, 1, 0, PLAYER, 0);
     assert_eq!(h.upgrade.mMaxHitPoints, 200);
-    assert_eq!(h.has(EE_SCENARIO_EV_SET_HIT_POINTS), vec![[0x10, 100, 0, 0]]);
-    assert_eq!(h.rescales, vec![(0, 0x10, 50)]);
+    assert_eq!(h.hp, [(0x10, 100), (0x20, 50)]);
+    assert_eq!(h.rescales, [(0, 0x10, 50), (0, 0x20, 25)]);
     assert_eq!(h.walks.iter().map(|w| w[0]).collect::<Vec<_>>(), vec![2, 3]);
     assert_eq!(h.walks[0][3..], [100, 200]);
 }
@@ -249,9 +341,7 @@ fn line_of_sight_turns_sight_off_changes_it_and_on_again() {
     h.events = vec![vec![0]];
     h.units.insert(0x10, (50, false, 0));
     trigger(&mut h, 0, 1, 0, PLAYER, 0);
-    let ops: Vec<u32> =
-        h.ops().into_iter().filter(|&o| o == EE_SCENARIO_EV_SIGHT_OFF || o == EE_SCENARIO_EV_SIGHT_ON).collect();
-    assert_eq!(ops, vec![EE_SCENARIO_EV_SIGHT_OFF, EE_SCENARIO_EV_SIGHT_ON]);
+    assert_eq!(h.sight, [(0x10, false), (0x10, true)]);
     assert_eq!(h.upgrade.mLineOfSight, 9.0);
 }
 
@@ -260,10 +350,9 @@ fn terrain_changes_the_mask_and_walks_the_set() {
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mValue: 1.0, mTerrainType: 3, mUnitSet: 4, ..effect(2, 42) }];
     h.events = vec![vec![0]];
-    h.answers.insert(EE_SCENARIO_EV_UNIT_SET, 0x77);
     trigger(&mut h, 0, 1, 0, PLAYER, 0);
     assert_eq!(h.upgrade.mTerrainMask as u32, effects::terrain_mask(0, 3, true));
-    assert_eq!(h.has(EE_SCENARIO_EV_PATHFINDING), vec![[0x77, PLAYER, 3, 1]]);
+    assert_eq!(h.paths, [(4, PLAYER, 3, true)]);
     h.upgrade.mTerrainMask = 0;
     assert!(pathfinding(&mut h, PLAYER, 3, true, 2));
     assert_eq!(h.upgrade.mTerrainMask as u32, effects::terrain_mask(0, 3, true));
@@ -277,16 +366,15 @@ fn the_button_refreshes_the_local_players_groups_of_the_class() {
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mButton: 4, mTechnology: 9, ..effect(1, 0) }];
     h.events = vec![vec![0]];
-    h.answers.insert(EE_SCENARIO_EV_TREE_NODE, 0x50);
-    h.answers.insert(EE_SCENARIO_EV_BUTTON, 0x60);
-    h.answers.insert(EE_SCENARIO_EV_GROUP_FIRST, 0x10);
-    h.answers.insert(EE_SCENARIO_EV_UNIT_CLASS, CLASS);
-    h.answers.insert(EE_SCENARIO_EV_UI_EXISTS, 1);
+    h.node = 0x50;
+    h.button = 0x60;
+    h.group_first = 0x10;
+    h.group_class = CLASS;
     assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 0);
-    assert_eq!(h.has(EE_SCENARIO_EV_NODE_SET_BUTTON), vec![[0x50, 4, 0, 0]]);
-    assert_eq!(h.has(EE_SCENARIO_EV_SET_CLASS_BUTTON), vec![[PLAYER, 7, 0x60, 0]]);
-    assert_eq!(h.has(EE_SCENARIO_EV_POST_REFRESH_GROUP).len(), 20);
-    h.answers.remove(&EE_SCENARIO_EV_BUTTON);
+    assert_eq!(h.buttons, [(0x50, 4)]);
+    assert_eq!(h.media, [(PLAYER, 7, MediaSlot::Button, 0x60)]);
+    assert_eq!(h.groups, (1..=20).collect::<Vec<_>>());
+    h.button = 0;
     assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 9);
 }
 
@@ -295,14 +383,14 @@ fn a_conversion_of_every_unit_copies_the_levels_and_replaces_them() {
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mNewUnitClass: 5, ..effect(19, 0) }];
     h.events = vec![vec![0]];
-    h.answers.insert(EE_SCENARIO_EV_EVENTS_ENABLED, 1);
-    h.answers.insert(EE_SCENARIO_EV_REPLACE_UNIT, 0x99);
+    h.enabled = true;
+    h.replacement = 0x99;
     h.units.insert(0x10, (50, true, 0));
     h.of_type = vec![0x10];
     assert_eq!(trigger(&mut h, 0, 1, 0, 0, 0), 0);
-    assert_eq!(h.has(EE_SCENARIO_EV_COPY_LEVELS), vec![[UPGRADE, UPGRADE, 0, 0]]);
-    assert_eq!(h.has(EE_SCENARIO_EV_REPLACE_QUEUED), vec![[PLAYER, CLASS, 55, 0]]);
-    assert_eq!(h.has(EE_SCENARIO_EV_REPLACE_UNIT), vec![[0x10, 1, CLASS, 0]]);
+    assert_eq!(h.copies, [(UPGRADE, UPGRADE)]);
+    assert_eq!(h.queued, [(PLAYER, CLASS, 55)]);
+    assert_eq!(h.replaced, [(0x10, 1, CLASS)]);
     assert_eq!(h.walks, vec![[7, 0, 3, 0, 5]]);
     h.of_type.clear();
     h.walks.clear();
@@ -310,107 +398,70 @@ fn a_conversion_of_every_unit_copies_the_levels_and_replaces_them() {
     assert_eq!(h.walks, vec![[7, 0, 3, 4, 5]]);
 }
 
-#[test]
-fn the_load_reads_the_effects_then_every_event() {
-    let mut h = Fake::new();
-    h.effects = vec![effect(0, 0)];
-    h.answers.insert(EE_SCENARIO_EV_FILE_LENGTH, 108 * 2);
-    h.answers.insert(EE_SCENARIO_EV_EVENT_NEW, 0x40);
-    h.answers.insert(EE_SCENARIO_EV_EVENT_NUM, 0);
-    h.answers.insert(EE_SCENARIO_EV_READ_COUNT, 5);
-    assert_eq!(load(&mut h, 0xe, 0xf), 5);
-    assert_eq!(h.has(EE_SCENARIO_EV_EFFECTS_ASSIGN), vec![[2, 0, 0, 0]]); // 216 / 88
-    assert_eq!(h.has(EE_SCENARIO_EV_EFFECTS_READ), vec![[0xf, 0, 0, 0]]);
-    assert_eq!(h.has(EE_SCENARIO_EV_EVENT_NEW).len(), 2);
-    assert_eq!(h.has(EE_SCENARIO_EV_EVENT_NO_EFFECTS).len(), 2);
-    assert_eq!(h.has(EE_SCENARIO_EV_FILE_LENGTH), vec![[0xf, 0, 0, 0], [0xe, 216, 0, 0]]);
+#[derive(Default)]
+struct File {
+    opened: bool,
+    length: Option<u32>,
+    numbers: std::collections::VecDeque<(u32, i32)>,
+    blocks: std::collections::VecDeque<(Vec<u8>, i32)>,
+}
+
+impl EventFile for File {
+    fn open_read(&mut self) {
+        assert!(!self.opened);
+        self.opened = true;
+    }
+    fn length_or(&self, fallback: u32) -> u32 {
+        assert!(self.opened);
+        self.length.unwrap_or(fallback)
+    }
+    fn number(&mut self) -> (u32, i32) {
+        self.numbers.pop_front().unwrap()
+    }
+    fn block(&mut self, out: &mut [u8]) -> i32 {
+        let (data, status) = self.blocks.pop_front().unwrap();
+        out.copy_from_slice(&data);
+        status
+    }
 }
 
 #[test]
-fn compose_passes_the_length_fallback_by_value_and_splits_the_name() {
-    let mut log: Vec<(u32, [i64; 4])> = Vec::new();
-    let mut call = |op: u32, a: [i64; 4]| {
-        log.push((op, a));
-        if op == EE_SCENARIO_EV_FILE_LENGTH {
-            return 216;
-        }
-        7
+fn event_databases_keep_length_fallback_empty_rows_and_last_read_status() {
+    let mut effects = File { length: Some(216), blocks: [(vec![0; 176], 9)].into(), ..Default::default() };
+    let mut events = File {
+        numbers: [(7, 0), (0, 4), (8, 0), (0, 5)].into(),
+        blocks: [(vec![0; 100], 1), (vec![0; 100], 2)].into(),
+        ..Default::default()
     };
-    assert_eq!(ev_compose(EE_SCENARIO_EV_FILE_LENGTH, [0xe, 108, 0, 0], &mut call), 216);
-    assert_eq!(ev_compose(EE_SCENARIO_EV_SET_NAME, [0x50, 0x3f80_0000, 0, 0], &mut call), 7);
-    assert_eq!(ev_compose(EE_SCENARIO_EV_FILE_OPEN, [0xe, 0, 0, 0], &mut call), 7);
-    let ops: Vec<u32> = log.iter().map(|e| e.0).collect();
-    assert_eq!(
-        ops,
-        vec![
-            EE_SCENARIO_EV_FILE_LENGTH,
-            EE_SCENARIO_EV_NAME_TEXT,
-            EE_SCENARIO_EV_SET_NAME_TEXT,
-            EE_SCENARIO_EV_FILE_OPEN
-        ]
-    );
-    assert_eq!(log[0].1, [0xe, 108, 0, 0]);
-    assert_eq!(log[1].1, [0x3f80_0000, 0, 0, 0]);
-    assert_eq!(log[2].1, [0x50, 0, 0, 0]);
-}
-
-#[test]
-fn the_tables_hold_the_effects_and_the_events_with_their_lists() {
-    let mut t = EvTable::default();
-    let mut reads = vec![7 as u32, 2];
-    let mut read = |file: i64, input: EventInput<'_>| {
-        let EventInput::Number(value) = input else { panic!("expected a scalar") };
-        assert_eq!(file, 0x99);
-        *value = reads.remove(0);
-        0
-    };
-    assert_eq!(t.op(EE_SCENARIO_EV_EFFECTS_ASSIGN, &[3, 0, 0, 0], &mut read), Some(0));
-    assert_eq!(t.op(EE_SCENARIO_EV_EFFECTS_COUNT, &[0; 4], &mut read), Some(3));
-    assert!(t.effect_by_index(2).is_some() && t.effect_by_index(3).is_none());
-    let e = t.op(EE_SCENARIO_EV_EVENT_NEW, &[0; 4], &mut read).unwrap();
-    assert_eq!(t.op(EE_SCENARIO_EV_READ_ID, &[0x99, e, 0, 0], &mut read), Some(0));
-    assert_eq!(t.op(EE_SCENARIO_EV_READ_COUNT, &[0x99, e, 0, 0], &mut read), Some(0));
-    assert_eq!(t.op(EE_SCENARIO_EV_EVENT_NUM, &[e, 0, 0, 0], &mut read), Some(2));
-    let list = t.op(EE_SCENARIO_EV_EVENT_ALLOC, &[e, 2, 0, 0], &mut read).unwrap();
-    assert_eq!(t.op(EE_SCENARIO_EV_EVENT_EFFECTS, &[e, 0, 0, 0], &mut read), Some(list));
-    assert_eq!(t.op(EE_SCENARIO_EV_EVENT_COUNT, &[0; 4], &mut read), Some(1));
-    assert_eq!(t.op(EE_SCENARIO_EV_EVENT_AT, &[0; 4], &mut read), Some(e));
-    let ev = t.event_by_id(0).unwrap();
-    assert_eq!((ev.mID, ev.mNumEffects), (7, 2));
-    assert!(t.event_by_id(1).is_none() && t.event_by_id(-1).is_none());
-    let e2 = t.op(EE_SCENARIO_EV_EVENT_NEW, &[0; 4], &mut read).unwrap();
-    assert_eq!(t.op(EE_SCENARIO_EV_EVENT_NO_EFFECTS, &[e2, 0, 0, 0], &mut read), Some(0));
-    assert_eq!(t.op(EE_SCENARIO_EV_EVENTS_CLEAR, &[0; 4], &mut read), Some(0));
-    assert_eq!(t.op(EE_SCENARIO_EV_EVENT_COUNT, &[0; 4], &mut read), Some(0));
-    assert_eq!(t.op(EE_SCENARIO_EV_SOUND, &[0; 4], &mut read), None);
+    let (table, status) = EvTable::load(&mut events, &mut effects);
+    assert_eq!(status, 5);
+    assert_eq!(table.effects.len(), 2);
+    assert_eq!(table.events.len(), 2);
+    let ev = table.event_by_id(1).unwrap();
+    assert_eq!((ev.mID, ev.mNumEffects), (8, 0));
+    assert!(ev.effects.is_empty());
+    assert!(table.event_by_id(-1).is_none() && table.event_by_id(2).is_none());
 }
 
 #[test]
 fn event_block_reads_keep_the_file_status_and_little_endian_record_order() {
-    let mut table = EvTable::default();
-    let mut skip = |_: i64, _: EventInput<'_>| unreachable!();
-    let event = table.op(EE_SCENARIO_EV_EVENT_NEW, &[0; 4], &mut skip).unwrap();
-    table.event_handle_mut(event).unwrap().mNumEffects = 2;
-    table.op(EE_SCENARIO_EV_EVENT_ALLOC, &[event, 2, 0, 0], &mut skip);
-    table.op(EE_SCENARIO_EV_EFFECTS_ASSIGN, &[2, 0, 0, 0], &mut skip);
-    assert_eq!(table.op(EE_SCENARIO_EV_READ_EFFECTS, &[7, 0, 0, 0], &mut skip), Some(0));
-    let mut read = |file, input: EventInput<'_>| {
-        let EventInput::Bytes(bytes) = input else { panic!("expected a record block") };
-        match file {
-            7 => bytes.copy_from_slice(&[1, 0, 0, 0, 255, 255, 255, 255]),
-            8 => {
-                assert_eq!(bytes.len(), 176);
-                bytes[88 + 8..88 + 12].copy_from_slice(&1.25_f32.to_le_bytes());
-            }
-            _ => unreachable!(),
-        }
-        file
+    let mut data = vec![0; 176];
+    data[96..100].copy_from_slice(&1.25_f32.to_le_bytes());
+    let mut effects = File { length: Some(176), blocks: [(data, 8)].into(), ..Default::default() };
+    let mut events = File {
+        length: Some(116),
+        numbers: [(7, 0), (2, 3)].into(),
+        blocks: [(vec![0; 100], 0), (vec![1, 0, 0, 0, 255, 255, 255, 255], 7)].into(),
+        ..Default::default()
     };
-    assert_eq!(table.op(EE_SCENARIO_EV_READ_EFFECTS, &[7, event, 0, 0], &mut read), Some(7));
-    assert_eq!(table.event_handle(event).unwrap().effects, [1, -1]);
-    assert_eq!(table.op(EE_SCENARIO_EV_EFFECTS_READ, &[8, 0, 0, 0], &mut read), Some(8));
+    let (table, status) = EvTable::load(&mut events, &mut effects);
+    assert_eq!(status, 7);
+    let row = table.event_by_id(0).unwrap();
+    assert_eq!((row.mID, row.mNumEffects), (7, 2));
+    assert_eq!(row.effects, [1, -1]);
     assert_eq!(table.effect_by_index(0).unwrap().mValue, 0.);
     assert_eq!(table.effect_by_index(1).unwrap().mValue, 1.25);
+    assert!(table.effect_by_index(2).is_none());
 }
 
 #[test]
@@ -430,13 +481,11 @@ fn attribute_uses_the_set_snapshot_in_order_and_skips_empty_sets() {
 #[test]
 fn event_suppression_is_local_to_the_world() {
     let mut first = crate::World::new();
-    let mut second = crate::World::new();
-    let enabled =
-        |w: &mut crate::World| w.event_table.op(EE_SCENARIO_EV_EVENTS_ENABLED, &[0; 4], &mut |_, _| unreachable!());
-    assert_eq!(enabled(&mut first), Some(1));
+    let second = crate::World::new();
+    assert!(!first.event_table.suppressed);
     first.event_table.set_events_enabled(false);
-    assert_eq!(enabled(&mut first), Some(0));
-    assert_eq!(enabled(&mut second), Some(1));
+    assert!(first.event_table.suppressed);
+    assert!(!second.event_table.suppressed);
     first.event_table.set_events_enabled(true);
-    assert_eq!(enabled(&mut first), Some(1));
+    assert!(!first.event_table.suppressed);
 }
