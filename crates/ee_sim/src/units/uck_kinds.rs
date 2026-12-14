@@ -232,10 +232,7 @@ fn room_for(k: u64, fortress: impl FnOnce() -> bool) -> bool {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::combat::{
-        cg_query::*,
-        shots::{shot_step_of, EE_COMBAT_SHOT_MISSILE, EE_COMBAT_SHOT_PROJECTILE, EE_COMBAT_SHOT_TORPEDO},
-    };
+    use crate::combat::{cg_query::*, shots::game as shots};
     use crate::units::{
         cls_host, uc_body::game::Game, ucb_release, uck_dispatch::game::kinds, ucs_shots, ucx_transports, upd_entry,
     };
@@ -256,12 +253,8 @@ pub mod game {
     }
     pub(crate) fn action_in_scope(scope: CaptureScope, class: u64, unit: u64) {
         match action_for(kinds(class)) {
-            Action::Missile => {
-                shot_step_of(scope, EE_COMBAT_SHOT_MISSILE, false, EE_COMBAT_SO_MISSILE_ACTION, class, unit)
-            }
-            Action::Projectile => {
-                shot_step_of(scope, EE_COMBAT_SHOT_PROJECTILE, false, EE_COMBAT_SO_PROJECTILE_ACTION, class, unit)
-            }
+            Action::Missile => shots::missile_action(scope, class, unit),
+            Action::Projectile => shots::projectile_action(scope, class, unit),
             Action::Sequence(kind) => upd_entry::UpdateTarget::of(unit).action_changed(class, kind),
         }
     }
@@ -275,14 +268,13 @@ pub mod game {
             return;
         };
         let class = update.class;
-        let shot = |kind, func| shot_step_of(CaptureScope::default(), kind, true, func, class, unit);
         let convert = match update.update {
             Update::Sequence(kind) => update.target.update(class, kind),
             Update::Priest => ucb_release::priest_update(&mut Game::default(), class, unit),
             Update::Bomb => return ucs_shots::bomb_update(&mut Game::default(), class, unit),
-            Update::Torpedo => return shot(EE_COMBAT_SHOT_TORPEDO, EE_COMBAT_SO_TORPEDO_UPDATE),
-            Update::Missile => return shot(EE_COMBAT_SHOT_MISSILE, EE_COMBAT_SO_MISSILE_UPDATE),
-            Update::Projectile => return shot(EE_COMBAT_SHOT_PROJECTILE, EE_COMBAT_SO_PROJECTILE_UPDATE),
+            Update::Torpedo => return shots::torpedo_update(CaptureScope::default(), class, unit),
+            Update::Missile => return shots::missile_update(CaptureScope::default(), class, unit),
+            Update::Projectile => return shots::projectile_update(CaptureScope::default(), class, unit),
             Update::Citizen => return crate::units::ucp_people::game::citizen(class, unit),
             Update::None => return,
         };
