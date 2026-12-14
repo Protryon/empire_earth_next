@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 struct Mock {
     next_parts: BTreeMap<u64, u64>,
+    pub assigned: Vec<(u64, u64)>,
+    pub owners: Vec<(u64, u64)>,
+    pub attacks: Vec<[f32; 3]>,
     playing: Option<u32>,
     audio_samples: usize,
     audio_view_checks: usize,
@@ -44,7 +47,6 @@ struct Mock {
     edits: Vec<(u64, UnitEdit)>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
-    points: Vec<[f32; 4]>,
 }
 
 impl Mock {
@@ -97,6 +99,28 @@ impl UcHost for Mock {
     fn next_part(&mut self, u: u64) -> u64 {
         self.next_parts.get(&u).copied().unwrap_or_default()
     }
+    fn death_spawn(&mut self, class: u64) -> u64 {
+        assert_eq!(class, 100);
+        40
+    }
+    fn death_origin(&mut self, unit: u64) -> u64 {
+        unit
+    }
+    fn muzzle_flash(&mut self, unit: u64) -> u64 {
+        assert_eq!(unit, 9);
+        3
+    }
+    fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
+        self.owners.push((shot, owner));
+    }
+    fn assign_unit_goal(&mut self, unit: u64, goal: u64) {
+        self.assigned.push((unit, goal));
+    }
+    fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
+        self.attacks.push(location);
+        77
+    }
+
     fn sound_active(&self, _: u64) -> bool {
         self.playing.is_some()
     }
@@ -174,7 +198,7 @@ impl UcHost for Mock {
     fn healing_graphic(&self, _: u64) -> Option<(u64, u32)> {
         self.graphic
     }
-    fn create_heal_effect(&mut self, request: EffectRequest<'static>) -> EffectCreated {
+    fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
         self.requests.push(request);
         self.created
     }
@@ -268,13 +292,9 @@ impl UcHost for Mock {
         self.edits.push((unit, edit));
     }
     #[allow(clippy::too_many_arguments)]
-    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
+    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, _: &mut [f32; 4]) -> i64 {
         assert_eq!((class, unit), (100, 1));
         self.log.push((op, a, b, c));
-        match op {
-            EE_UNITS_UC_NEW_ATTACK_GROUND | EE_UNITS_UC_PLACED_EFFECT => self.points.push(*f),
-            _ => {}
-        }
         *self.answers.get(&(op, a)).unwrap_or(&0)
     }
 }
@@ -402,18 +422,18 @@ fn the_sound_is_refreshed_on_its_ticks() {
 
 #[test]
 fn the_death_unit_is_launched_from_the_ground() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_DEATH_SPAWN_CLASS, 0, 40)
-        .with_coords(5, 6)
-        .answer(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, 77)
-        .answer(EE_UNITS_UC_MUZZLE_FLASH, 9, 3);
+    let mut h = Mock::default().with_coords(5, 6);
     create_death_unit(&mut h, 100, 1);
     assert_eq!(h.spawned, [(40, 0, [5, 6], 3)]);
-    assert!(h.log.contains(&(EE_UNITS_UC_SET_GOAL, 9, 77, 0)));
+    assert_eq!(h.assigned, [(9, 77)]);
+    assert_eq!(h.owners, [(9, 1)]);
     assert_eq!(h.started, [(9, 10003)]);
     assert_eq!(h.changed, [9]);
-    assert_eq!(h.points[0], [1.0, 2.0, 0.3, 0.0], "a point under the ground is raised");
-    assert_eq!(h.points.len(), 2);
+    assert_eq!(h.attacks, [[1., 2., 0.3]], "a point under the ground is raised");
+    assert_eq!(h.requests.len(), 1);
+    assert_eq!(h.requests[0].graphic_effect, 3);
+    let EffectPlace::Placed { at } = &h.requests[0].place else { panic!() };
+    assert_eq!([at.x, at.y, at.z], h.attacks[0]);
     assert!(h.edits.contains(&(9, UnitEdit::ProjectileStart([1., 2., 0.3]))));
 }
 

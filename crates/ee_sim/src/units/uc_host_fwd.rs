@@ -211,18 +211,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // `EEComputeSoundParameters(volume, the point f, f[0], f[1], f[2], 4)` (uu_ffi.rs)
         // the goals' members (EEUnitAI.cpp's one-call bodies)
-        EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
         EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
             f[0] = inverse_max_velocity(&mut crate::units::uc_body::game::Game::default(), unit);
             0
         }
         // the effects (world effects.rs: the game's registered ones)
-        EE_UNITS_UC_PLACED_EFFECT => {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            let at = ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] };
-            effects().create(&EffectRequest { graphic_effect: a, place: EffectPlace::Placed { at } });
-            0
-        }
         EE_UNITS_UC_TRAIL_EFFECT_ON => {
             unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, false);
             0

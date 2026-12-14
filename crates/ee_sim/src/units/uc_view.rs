@@ -137,13 +137,10 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
         EE_UNITS_UC_YAW_VELOCITY
         | EE_UNITS_UC_CARGO_AT
-        | EE_UNITS_UC_CONTAINER
-        | EE_UNITS_UC_MUZZLE_FLASH
         | EE_UNITS_UC_IS_PATH_MARKER => {
             let source = match op {
                 EE_UNITS_UC_YAW_VELOCITY
-                | EE_UNITS_UC_CARGO_AT
-                | EE_UNITS_UC_CONTAINER => unit,
+                | EE_UNITS_UC_CARGO_AT => unit,
                 _ => a,
             };
             crate::units::host_fwd::with_world_unit(source, |w, u| {
@@ -156,8 +153,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                     EE_UNITS_UC_CARGO_AT => {
                         w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
                     }
-                    EE_UNITS_UC_CONTAINER => w.units().handle_of_opt(u.complex.mContainer) as i64,
-                    EE_UNITS_UC_MUZZLE_FLASH => class()?.links.mMuzzleFlashEffect.raw() as i64,
                     EE_UNITS_UC_IS_PATH_MARKER => i64::from(matches!(class()?.fields.mUnitType, 0x104 | 0xdf)),
                     _ => unreachable!(),
                 })
@@ -169,11 +164,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
         // UpdateBuilding's
         EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
-        // CreateDeathUnit's
-        EE_UNITS_UC_DEATH_SPAWN_CLASS => {
-            crate::world::unit_class::class_id_to_handle(cls()?.links().mDeathSpawnClass) as i64
-        }
-        // the creations', launches' and deaths'
         // the per-tick bodies'
         EE_UNITS_UC_ANIMATION => ulong(u()?.complex_fields().mAnimation),
         EE_UNITS_UC_PAUSED => i64::from(u()?.complex_fields().mIsAnimationPaused),

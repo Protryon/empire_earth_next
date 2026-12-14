@@ -18,6 +18,9 @@ pub struct Mock {
     pub previous_parts: BTreeMap<u64, u64>,
     pub group_inverse: Option<f32>,
     pub stats_queries: Vec<u64>,
+    pub assigned: Vec<(u64, u64)>,
+    pub owners: Vec<(u64, u64)>,
+    pub attacks: Vec<[f32; 3]>,
     pub sound_params: [f32; 3],
     pub spawn_tiles: Vec<(u64, u64, [i32; 2], i32)>,
     pub spawn_points: Vec<(u64, u64, [[f32; 4]; 4], i64)>,
@@ -374,6 +377,17 @@ impl UcHost for Mock {
     fn previous_part(&mut self, unit: u64) -> u64 {
         self.previous_parts.get(&unit).copied().unwrap_or_default()
     }
+    fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
+        self.owners.push((shot, owner));
+    }
+    fn assign_unit_goal(&mut self, unit: u64, goal: u64) {
+        self.assigned.push((unit, goal));
+    }
+    fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
+        self.attacks.push(location);
+        77
+    }
+
     fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound) -> [f32; 3] {
         self.sound_params
     }

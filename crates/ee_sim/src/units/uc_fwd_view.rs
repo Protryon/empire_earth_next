@@ -12,8 +12,6 @@
 use crate::units::uc_view::Ctx;
 
 use crate::units::uc_anim::*;
-use crate::units::uc_body::*;
-use crate::units::uc_create::*;
 
 
 /// Forward class operations to their typed implementations.
@@ -26,18 +24,6 @@ pub(crate) fn fwd_view(
     {
         let v = match op {
 
-            EE_UNITS_UC_SET_OWNER => {
-                crate::units::u12a_small::set_owner(&mut crate::units::cu_body::game::Game::default(), a, unit);
-                0
-            }
-            EE_UNITS_UC_SET_GOAL => {
-                crate::units::goals::ee_units_unit_set_goal(a, b as u64, false, 0);
-                0
-            }
-            EE_UNITS_UC_SET_GOAL_SELF => {
-                crate::units::goals::ee_units_unit_set_goal(unit, a, false, 0);
-                0
-            }
             EE_UNITS_UC_SET_ANIMATION_FRAME => {
                 crate::units::cu_small::set_animation_frame(
                     &mut crate::units::cu_body::game::Game::default(),
