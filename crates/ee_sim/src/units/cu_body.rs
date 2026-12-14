@@ -1002,9 +1002,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
                 time_scale = h.build_time_scale(unit, kind);
                 if h.class_is_aircraft(unit, std::num::NonZeroU64::new(class)) {
                     let weight = h.read_record(unit, Query::SelectedClass(class, ClassField::Weight)) as i32;
-                    let capacity = h.read_record(unit, Query::AtcCargo(class, 0)) as i32;
-                    let used = h.read_record(unit, Query::AtcCargo(class, 1)) as i32;
-                    allowed = weight <= capacity.wrapping_sub(used);
+                    allowed = weight <= h.read_record(unit, Query::AtcCargoRoom(class)) as i32;
                 }
             }
             if !allowed {

@@ -408,7 +408,7 @@ pub(crate) mod game {
         }
         fn traffic_load(&mut self, unit: u64, traffic: i32) -> (i32, i32) {
             uc_view::player_atc(rec::unit_player_handle(unit), i64::from(traffic))
-                .and_then(|id| atc::with_atc(id, |atc| (atc.cargo(1), atc.cargo(0))))
+                .and_then(|id| atc::with_atc(id, |atc| (atc.used_cargo, atc.max_cargo)))
                 .unwrap_or_default()
         }
         fn free_weight(&mut self, unit: u64, traffic: i32) -> i32 {

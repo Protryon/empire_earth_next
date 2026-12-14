@@ -22,7 +22,7 @@ mod sys {
     pub(crate) use ee_sim::app::ghosts::ee_app_ghost_count;
     pub(crate) use ee_sim::units::cls_level_host::ee_units_lv_level_ground;
     pub(crate) use ee_sim::units::player_rest::game::CloakChange;
-    pub(crate) use ee_sim::units::ucn_noted::ee_units_ucn_facing;
+    pub(crate) use ee_sim::units::ucn_noted::facing_quarter;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_can_place_unit_on_tile;
 }
 
@@ -480,7 +480,7 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_FACING_QUARTER => {
             let r = rts(p);
-            sys::ee_units_ucn_facing(2, r.mTileX as i32, r.mTileY as i32) as isize
+            sys::facing_quarter(r.mTileX as i32, r.mTileY as i32) as isize
         }
         EE_SCREENS_SEAX_EVENT_POST => {
             crate::screens::ui_objects::ui_post_event(p);
