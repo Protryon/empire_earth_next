@@ -354,10 +354,6 @@ mod stubs {
         unreachable!("ContinentOfUnit: no C++ in the tests")
     }
 
-    pub(crate) fn continent_of_tile(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("ContinentOfTile: no C++ in the tests")
-    }
-
     pub(crate) fn viewport_inverse_apply(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("ViewportInverseApply: no C++ in the tests")
     }
