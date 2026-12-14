@@ -14,6 +14,7 @@ pub mod cxx;
 pub mod effects;
 pub mod environment;
 /// cbindgen:ignore
+pub mod farm_orders;
 pub mod game_hooks;
 pub mod game_log;
 pub mod goal;

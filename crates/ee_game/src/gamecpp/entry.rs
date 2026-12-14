@@ -317,7 +317,7 @@ fn start_client(tries: Option<i32>) {
 /// host action posted.
 fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
     super::comm_delete(false);
-    crate::gamecpp::globals::set!(gCommunications, core::ptr::null_mut());
+    super::session_objs::clear_communications();
     start_client(tries);
     let player_c = cstr(player);
     let other_c = cstr(other);
@@ -354,7 +354,7 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
 /// "loadgame": the saved game started on a local server (or a client when it cannot be opened), then the main menu.
 fn load_game(name: &[u8]) {
     super::comm_delete(false);
-    crate::gamecpp::globals::set!(gCommunications, core::ptr::null_mut());
+    super::session_objs::clear_communications();
     let name_c = cstr(name);
     let mut full = b"Saved Games\\".to_vec();
     full.extend_from_slice(name_c.to_bytes());
