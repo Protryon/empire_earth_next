@@ -179,9 +179,6 @@ pub const EE_UNITS_EUM_DO_REGROW_FOREST: i32 = 7;
 pub const EE_UNITS_EUM_DO_SET_LAST_ATTACKER: i32 = 8;
 pub const EE_UNITS_EUM_DO_CLEAR: i32 = 9;
 pub const EE_UNITS_EUM_DO_LAST_DEREFERENCE: i32 = 10;
-pub const EE_UNITS_EUM_DO_CONSTRUCT: i32 = 11;
-pub const EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX: i32 = 12;
-pub const EE_UNITS_EUM_DO_DESTROY: i32 = 13;
 
 /// The C++ statements of the bodies.
 pub trait EumHost {
@@ -354,9 +351,6 @@ pub fn run<H: EumHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: u64, b: i64,
         EE_UNITS_EUM_DO_SET_LAST_ATTACKER => set_last_attacker(h, unit, a),
         EE_UNITS_EUM_DO_CLEAR => clear(h, unit),
         EE_UNITS_EUM_DO_LAST_DEREFERENCE => last_dereference(h, unit),
-        EE_UNITS_EUM_DO_CONSTRUCT => construct(h, unit),
-        EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX => construct_complex(h, unit),
-        EE_UNITS_EUM_DO_DESTROY => destroy(h, unit),
         _ => {}
     }
 }
@@ -371,13 +365,15 @@ pub(super) fn allocate_unit(complex: bool, pooled: bool) -> u64 {
     unit.rts.mIsNodeFreed = true;
     let (id, handle) = crate::units::rec::with_units_mut(|arena| arena.insert(unit, pooled));
     #[cfg(not(test))]
-    game::run_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, handle, (0, 0, 0));
+    construct(&mut game::Game, handle);
     if complex {
         crate::units::rec::with_units_mut(|arena| {
-            arena.get_mut(id).expect("new complex unit").waypoints = Some(Box::default());
+            let record = arena.get_mut(id).expect("new complex unit");
+            record.waypoints = Some(Box::default());
+            crate::world::unit_arrays::clear(&mut record.complex);
         });
         #[cfg(not(test))]
-        game::run_eu_more(EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, handle, (0, 0, 0));
+        construct_complex(&mut game::Game, handle);
     }
     handle
 }
@@ -459,11 +455,6 @@ pub mod game {
 
     /// Safe internal entry for `EE_UNITS_EUM_DO_*` bodies on `unit`.
     pub(crate) fn run_eu_more(action: i32, unit: u64, args: (u64, i64, i64)) {
-        if action == EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX {
-            crate::units::rec::with_unit_mut(unit, |u| {
-                crate::world::unit_arrays::clear(&mut u.complex);
-            });
-        }
         run(&mut Game, action, unit, args.0, args.1, args.2)
     }
 
