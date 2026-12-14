@@ -4,6 +4,10 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c, d, e), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    profile: TargetProfile,
+    influence: Vec<(u32, [i32; 4])>,
+    region_search: Option<(u64, [i32; 4], [i32; 2], f32)>,
+    list_search: Option<(u64, [i32; 2])>,
     grants: Vec<(u64, u32, usize)>,
     copied: Vec<(u64, u64)>,
     rebuilt: Vec<u64>,
@@ -49,6 +53,10 @@ impl Mock {
 }
 
 impl ConstructionHost for Mock {
+    fn restore_wall(&mut self, _unit: u64, _new: u64, _class: u64) {
+        panic!("unexpected wall restore")
+    }
+
     fn grant(&mut self, player: u64, upgrade: u32) {
         self.grants.push((player, upgrade, self.log.len()));
     }
@@ -67,6 +75,22 @@ impl ConstructionHost for Mock {
 }
 
 impl UbHost for Mock {
+    fn target_profile(&mut self, _: u64) -> TargetProfile {
+        self.profile
+    }
+    fn enemy_influence(&mut self, player: u32, area: [i32; 4]) -> bool {
+        self.influence.push((player, area));
+        true
+    }
+    fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64 {
+        self.region_search = Some((unit, area, tile, scale));
+        99
+    }
+    fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64 {
+        self.list_search = Some((unit, tile));
+        88
+    }
+
     fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
         self.applied.iter().rev().find(|entry| entry.0 == unit).map_or([[0.0; 4]; 4], |entry| entry.1)
     }
@@ -228,26 +252,40 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
 
 #[test]
 fn find_target_near_searches_the_ceiling_radius_when_enemies_are_near() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UB_RANGE, UNIT, bits(2.2))
-        .answer(EE_UNITS_UB_LINE_OF_SIGHT, UNIT, bits(1.5))
-        .answer(EE_UNITS_UB_ATTACK, UNIT, bits(3.0))
-        .answer(EE_UNITS_UB_SUM_OTHERS_INFLUENCE, 0, 5)
-        .answer(EE_UNITS_UB_SEARCH_TARGET, UNIT, 99);
-    assert_eq!(find_target_near(&mut h, UNIT, 10, 20, 1.0), 99);
-    assert_eq!(h.find(EE_UNITS_UB_AREA_TOP)[0].3, 17);
-    assert_eq!(h.find(EE_UNITS_UB_AREA_BOTTOM)[0].3, 23);
-    assert_eq!(h.find(EE_UNITS_UB_AREA_LEFT)[0].3, 7);
-    assert_eq!(h.find(EE_UNITS_UB_AREA_RIGHT)[0].3, 13);
-    let search = h.find(EE_UNITS_UB_SEARCH_TARGET)[0];
-    assert_eq!((search.3, search.4, flt(search.5)), (10, 20, 1.0));
+    let mut h = Mock {
+        profile: TargetProfile { range: 2.2, sight: 1.5, player_id: 7, attacks: true, ..Default::default() },
+        ..Default::default()
+    };
+    assert_eq!(find_target_near(&mut h, UNIT, [10, 20], 1.), 99);
+    assert_eq!(h.influence, [(7, [23, 7, 13, 17])]);
+    assert_eq!(h.region_search, Some((UNIT, [23, 7, 13, 17], [10, 20], 1.)));
 }
 
 #[test]
 fn a_unit_without_attack_searches_nothing() {
-    let mut h = Mock::default().answer(EE_UNITS_UB_RANGE, UNIT, bits(2.0));
-    assert_eq!(find_target_near(&mut h, UNIT, 1, 1, 1.0), 0);
-    assert_eq!(h.count(EE_UNITS_UB_SUM_OTHERS_INFLUENCE), 0);
+    let mut h = Mock::default();
+    h.profile.range = 2.;
+    assert_eq!(find_target_near(&mut h, UNIT, [1, 1], 1.), 0);
+    assert!(h.influence.is_empty());
+    assert!(h.region_search.is_none());
+}
+
+#[test]
+fn anti_air_search_uses_the_list_only_for_nearby_queries() {
+    let mut h = Mock::default();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAmmoType = AMMO_ANTI_AIR as i32;
+    class.fields.mCategory = CATEGORY_BUILDING_PRIEST as u32;
+    let mut u = crate::world::Unit::new(true);
+    u.rts.mTileX = 10;
+    u.rts.mTileY = 20;
+    u.complex.mSight = 2.;
+    h.profile = TargetProfile::read(&crate::World::new(), &u, Some(&class));
+    assert_eq!(find_nearby_target(&mut h, UNIT), 88);
+    assert_eq!(h.list_search, Some((UNIT, [10, 20])));
+    assert_eq!(find_target_near(&mut h, UNIT, [1, 2], 1.), 99);
+    assert_eq!(h.region_search, Some((UNIT, [2, 1, 1, 2], [1, 2], 1.)));
+    assert!(h.influence.is_empty());
 }
 
 #[test]

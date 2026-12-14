@@ -5,7 +5,6 @@ use super::{ActionNote, ActionReads};
 use crate::ids::GoalId;
 #[cfg(not(test))]
 use crate::units::{
-    cls_dispatch::EE_UNITS_BODY_CALL_PARATROOP_PLANE,
     cu_small::EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT,
     cu_view::game_time,
     rec::{with_unit, with_unit_mut},
@@ -79,12 +78,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::uck_dispatch::game::run_dispatch(
-                EE_UNITS_BODY_CALL_PARATROOP_PLANE,
-                (class, unit),
-                (0, 0, 0),
-                None,
-            );
+            crate::units::uck_dispatch::game::call_paratroop_plane(class, unit);
         }
     }
     pub(super) fn return_to_airport(&mut self) {

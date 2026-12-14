@@ -12,7 +12,7 @@ use std::ptr::null_mut;
 use crate::combat::goal_attack::attack_of;
 
 use crate::unit_ids::EEUnitGoalKind as K;
-use crate::units::goal_calls::{ee_units_goal_new_location, ee_units_goal_point};
+use crate::units::goal_calls::ee_units_goal_point;
 use crate::units::host_fwd::{graphic_effect, unit_model_state, world_float};
 use crate::units::rec::with_unit;
 use crate::units::rust_goal::*;
@@ -127,11 +127,6 @@ pub(super) fn technology_class(player: u64, tech: i32) -> u64 {
     tech_node(player, tech.into(), node_unit_class).flatten().map_or(0, |i| class_at(i as usize))
 }
 
-/// `player->IsHuman()`: its kind tag (player_kind.rs)
-fn is_human(player: u64) -> i64 {
-    i64::from(crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
-}
-
 /// `CreateUnitEffect` ignoring its output handle.
 pub(super) fn unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> i64 {
     use crate::world::effects::{effects, EffectPlace, EffectRequest};
@@ -200,7 +195,7 @@ pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32
 /// Resolve a class statement, delegating only requests for game resources and presentation.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let state = || with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
+    let state = || crate::units::cls_host::current_goal(unit);
     let other = a;
     // These operations act on the source or on the argument. Resolve any
     // dependent class or continent before committing the change.
@@ -210,11 +205,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let fx = class_links(class)?.mTrailEffect.raw() as u64;
             let time = crate::units::uc_view::effect_fields(fx).mTime1 as i32;
             Some((unit, UnitEdit::TrailTimer(time)))
-        }
-        EE_UNITS_UC_SET_PLANET => {
-            use crate::units::uu_cloak::{game::Game, land_continent_of};
-            let planet = land_continent_of(&mut Game::default(), other);
-            Some((other, UnitEdit::Planet(planet)))
         }
         _ => None,
     };
@@ -227,10 +217,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_R_TABLE_SET => {
             crate::world::game_hooks::with_world_mut(|w| w.unit_classes_mut().set_slot(ClassId::new(b as u16), a));
             0
-        }
-        EE_UNITS_UC_POPULATION_LIMIT => {
-            let player = crate::units::rec::unit_player_handle(unit);
-            crate::units::player::refs_of(player).map_or(0, |refs| i64::from(refs.population_limit(0)))
         }
         EE_UNITS_UC_EFFECT_OWNER => {
             crate::ids::AreaOwnerHandle::opt_raw(crate::world::game_hooks::area_records().fields(a as usize).mUnit)
@@ -253,10 +239,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     .and_then(|id| shared.models.info(id))
                     .is_some_and(|info| frame_visible(&location, scale, &info, frame, &viewport, ortho)),
             })
-        }
-        EE_UNITS_UC_RESET_GROUP_PANEL => {
-            crate::world::game_hooks::shared().ui.reset_panel();
-            0
         }
         EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
             let (owner, death, tx, ty) = crate::world::game_hooks::with_world(|w| {
@@ -446,9 +428,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 as i64
         }
         // the new goals (EEUGRust::New*)
-        EE_UNITS_UC_NEW_LOCATION => {
-            ee_units_goal_new_location(false, f[0], f[1], f[2], true, false, 0.0, false, 0) as i64
-        }
         EE_UNITS_UC_NEW_GATHER => crate::units::goal_calls::gather(true, a, 0) as i64,
         EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
         EE_UNITS_UC_NEW_ATTACK_UNIT => crate::units::goal_calls::attack(false, other, b as u64, false) as i64,
@@ -464,7 +443,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_START_GOAL_ACTION => {
-            let goal = with_unit(other, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
+            let goal = crate::units::cls_host::current_goal(other);
             let action = call(crate::units::rust_goal::GoalAction::StartAction, goal, 0, 0) as i32;
             crate::units::cu_body::start_action(
                 &mut crate::units::cu_body::game::Game::default(),
@@ -509,7 +488,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[0] = f32::from_bits(world_float(b as u32, false) as u32);
             0
         }
-        EE_UNITS_UC_EXTRA_POPULATION => 1,
         // more Rust bodies (round 21, fork D's second pass)
         EE_UNITS_UC_UPDATE_ROTTING => crate::units::ucp_people::game::rotting_time(unit) as i64,
         EE_UNITS_UC_CONTINUE_PRODUCTION => {
@@ -556,19 +534,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_R_CONTINENT_OF => crate::units::host_fwd::cm().unit_continent_at(other) as i64,
         // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
-        // the players' (player_kind.rs: `IsHuman` is the kind tag; the rts lists are ee_game's)
-        EE_UNITS_UC_IS_HUMAN => is_human(crate::units::rec::unit_player_handle(unit)),
         // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
         // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies
-        EE_UNITS_UC_TOTAL_POPULATION => {
-            crate::cp::player_world::total_population(crate::units::rec::unit_player_handle(unit), true, false) as i32
-                as i64
-        }
-        EE_UNITS_UC_POSITION => {
-            let of = a;
-            f[..3].copy_from_slice(&crate::units::unit_geom::position_of(of));
-            0
-        }
         EE_UNITS_UC_R_CONTINENT_AT_TILE => Game.continent_at(b as i32 as i32, c as i32 as i32) as i64,
         EE_UNITS_UC_R_EDGE_TILE => i64::from(Game.is_edge_tile(b as i32 as i32, c as i32 as i32)),
         crate::units::uck_kinds::EE_UNITS_UCK_ACTION_CHANGED => {
@@ -576,10 +543,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::units::upd_entry::ee_units_class_action_changed(b as i32, class, target);
             0
         }
-        crate::units::uck_dispatch::EE_UNITS_UCK_D_IS_SIDE_PART => {
-            i64::from(crate::combat::cg_context::side_part(unit)?)
-        }
-        EE_UNITS_UC_CLASS_IS_AIRCRAFT => crate::units::cu_fwd_view::is_aircraft(a),
         EE_UNITS_UC_ATTACK_FRAME_SET => {
             let (special, firing_high, over_walls, unit_type) =
                 crate::units::host_fwd::with_unit_and_class(unit, |w, u, class| {
@@ -662,9 +625,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             0
         }
         EE_COMBAT_SHOT_R_TARGET_HIT_POINTS => {
-            let goal =
-                crate::units::rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw))
-                    .unwrap_or(0);
+            let goal = crate::units::cls_host::current_goal(unit);
             let target = attack_of(goal).target;
             crate::units::rec::with_unit(target, |u| u.unit.mHitPoints as i32).unwrap_or(0)
         }
@@ -743,15 +704,10 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
         }
         EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET => {
             let cx_h = crate::units::rec::complex_handle(unit);
-            let goal =
-                crate::units::rec::with_unit(cx_h, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw))
-                    .unwrap_or(0);
+            let goal = crate::units::cls_host::current_goal(cx_h);
             attack_of(goal).target as i64
         }
-        EE_COMBAT_SHOT_X_ATTACK_GOAL => {
-            crate::units::rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as i64)
-                .unwrap_or(0)
-        }
+        EE_COMBAT_SHOT_X_ATTACK_GOAL => crate::units::cls_host::current_goal(unit) as i64,
         EE_COMBAT_SHOT_X_SET_CONTAINS => i64::from(crate::app::unit_sets::ee_unit_sets_contains(a as usize, b as u32)),
         // `EEUnitCast<EEComplexUnit>(a)`: the unit when it is a complex one
         EE_COMBAT_SHOT_X_COMPLEX_CAST => {

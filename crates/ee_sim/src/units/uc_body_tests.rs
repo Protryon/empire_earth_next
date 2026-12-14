@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 struct Mock {
     command: i64,
     stopped_effects: Vec<u64>,
+    clock: crate::units::rec::Tick,
     started: Vec<(u64, i64)>,
     changed: Vec<u64>,
     coords: [i32; 2],
@@ -20,6 +21,14 @@ struct Mock {
 impl Mock {
     fn with_command(mut self, command: i64) -> Self {
         self.command = command;
+        self
+    }
+    pub fn with_ms(mut self, ms: i32) -> Self {
+        self.clock.ms = ms;
+        self
+    }
+    fn with_count(mut self, count: u32) -> Self {
+        self.clock.number = count;
         self
     }
     fn with_coords(mut self, x: i32, y: i32) -> Self {
@@ -48,6 +57,15 @@ impl UcHost for Mock {
     }
     fn stop_unit_effect(&mut self, unit: u64) {
         self.stopped_effects.push(unit)
+    }
+    fn tick_ms(&mut self) -> i32 {
+        self.clock.ms
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        self.clock.seconds
+    }
+    fn ticks_done(&mut self) -> u32 {
+        self.clock.number
     }
     fn start_unit_action(&mut self, u: u64, a: i64) {
         self.started.push((u, a))
@@ -131,7 +149,7 @@ fn building_production_counts_down_and_produces() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_PRODUCTION_TIME, 0, 30)
         .answer(EE_UNITS_UC_HIT_POINTS, 0, 10)
-        .answer(EE_UNITS_UC_TICK_MS, 0, 50)
+        .with_ms(50)
         .answer(EE_UNITS_UC_RESEARCH_MAKES_UNIT, 0, 1)
         .answer(EE_UNITS_UC_RESEARCH_CLASS, 0, 40);
     update_building(&mut h, 100, 1);
@@ -183,7 +201,7 @@ fn the_sound_is_refreshed_on_its_ticks() {
     let base = || {
         Mock::default()
             .answer(EE_UNITS_UC_HAS_SOUND, 0, 1)
-            .answer(EE_UNITS_UC_TICKS_DONE, 0, 21)
+            .with_count(21)
             .answer(EE_UNITS_UC_UNIT_ID, 0, 42)
             .answer(EE_UNITS_UC_SOUND_SAMPLE, 0, 9)
             .answer(EE_UNITS_UC_MODEL_SOUND2, 0, 80)
@@ -194,7 +212,7 @@ fn the_sound_is_refreshed_on_its_ticks() {
     assert_eq!(h.count(EE_UNITS_UC_IN_VIEW), 0, "42 and 21 agree mod 21");
     assert!(h.log.contains(&(EE_UNITS_UC_SOUND_PARAMETERS, 80, 0, 0)));
     assert_eq!(h.points, [[0.5, 0.0, 0.0, 0.0]]);
-    let mut h = base().answer(EE_UNITS_UC_TICKS_DONE, 0, 22);
+    let mut h = base().with_count(22);
     refresh_sound(&mut h, 100, 1);
     assert_eq!(h.count(EE_UNITS_UC_SOUND_SAMPLE), 0, "not this unit's tick");
 }

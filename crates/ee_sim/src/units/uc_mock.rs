@@ -14,11 +14,21 @@ pub struct Mock {
     pub command_reads: Vec<(u64, usize)>,
     pub stopped_effects: Vec<u64>,
     pub owner_id: u32,
+    pub(super) clock: crate::units::rec::Tick,
+    pub health_changes: Vec<(u64, i32)>,
+    pub selected_unit: Option<u64>,
+    pub panel_resets: usize,
     pub shots: crate::units::ucs_shots::fixture::Shots,
+    pub regeneration: crate::combat::EeCombatRegenerateIn,
+    pub regeneration_reads: Vec<u64>,
+    pub healing: crate::combat::EeCombatHealIn,
     pub physical: [f32; 3],
     pub physical_reads: Vec<u64>,
     pub position: [f32; 3],
     pub position_reads: Vec<(usize, u64)>,
+    pub human: bool,
+    pub limit: i32,
+    pub cargo_rooms: Vec<i32>,
     pub transport: crate::units::ucx_transports::tests::Transport,
     pub grounded: Option<[f32; 3]>,
     pub ground_calls: Vec<(u64, [f32; 3])>,
@@ -37,6 +47,7 @@ pub struct Mock {
     pub coords: [i32; 2],
     pub coord_reads: Vec<u64>,
     pub tile_queries: Vec<[i32; 2]>,
+    pub current_tile: u64,
     pub tile_answer: u64,
     pub tile_results: std::collections::VecDeque<u64>,
     /// Statement count, unit handle and height for each transformation applied.
@@ -70,8 +81,15 @@ pub struct Mock {
     pub creation_reads: Vec<(usize, u64)>,
     /// Number of host calls completed at each edit, target handle and value.
     pub edits: Vec<(usize, u64, UnitEdit)>,
-    pub media_requests: Vec<(u64, u64, bool, bool)>,
     pub tile_units: BTreeMap<u64, Vec<u64>>,
+    pub tag_reads: Vec<u64>,
+    pub weapon_count: Option<usize>,
+    pub turret: Option<u32>,
+    pub planet_units: Vec<u64>,
+    pub class_by_unit: BTreeMap<u64, u64>,
+    pub class_queries: Vec<i64>,
+    pub passengers: u32,
+    pub elevation: f32,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
     pub log: Vec<(i32, u64, i64, i64)>,
     /// answers by op (any a)
@@ -97,6 +115,14 @@ impl Mock {
         self.command = command;
         self
     }
+    pub fn with_ms(mut self, ms: i32) -> Self {
+        self.clock.ms = ms;
+        self
+    }
+    pub fn with_seconds(mut self, seconds: f32) -> Self {
+        self.clock.seconds = seconds;
+        self
+    }
     pub fn allocating(mut self, unit: u64) -> Self {
         self.new_unit = unit;
         self
@@ -111,6 +137,10 @@ impl Mock {
     }
     pub fn with_coords(mut self, x: i32, y: i32) -> Self {
         self.coords = [x, y];
+        self
+    }
+    pub fn on_tile(mut self, tile: u64) -> Self {
+        self.current_tile = tile;
         self
     }
     pub fn with_tile(mut self, tile: u64) -> Self {
@@ -170,6 +200,14 @@ impl Mock {
                 _ => None,
             })
             .expect("orientation edit")
+    }
+    pub fn with_passengers(mut self, count: u32) -> Self {
+        self.passengers = count;
+        self
+    }
+    pub fn at_height(mut self, height: f32) -> Self {
+        self.elevation = height;
+        self
     }
     pub fn complex(mut self, complex: i32) -> Self {
         self.creation.complex = complex;
@@ -243,6 +281,15 @@ impl UcHost for Mock {
         self.command_reads.push((unit, self.log.len()));
         self.command
     }
+    fn tick_ms(&mut self) -> i32 {
+        self.clock.ms
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        self.clock.seconds
+    }
+    fn ticks_done(&mut self) -> u32 {
+        self.clock.number
+    }
 
     fn new_location(&mut self, p: [f32; 3]) -> u64 {
         self.locations_3d.push(p);
@@ -276,9 +323,31 @@ impl UcHost for Mock {
         self.physical_reads.push(unit);
         self.physical
     }
+    fn unit_tile(&mut self, _unit: u64) -> u64 {
+        self.current_tile
+    }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         self.coord_reads.push(unit);
         self.coords
+    }
+    fn class_by_type(&mut self, unit_type: i64) -> u64 {
+        self.class_queries.push(unit_type);
+        0
+    }
+    fn class_of_unit(&mut self, unit: u64) -> u64 {
+        self.class_by_unit.get(&unit).copied().unwrap_or_default()
+    }
+    fn passenger_count(&self, _: u64) -> u32 {
+        self.passengers
+    }
+    fn ground_height(&self, _: u64) -> f32 {
+        self.elevation
+    }
+    fn unit_ground_height(&self, _: u64) -> f32 {
+        self.elevation
+    }
+    fn set_land_planet(&mut self, unit: u64) {
+        self.planet_units.push(unit);
     }
     fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
         self.tile_queries.push(xy);
@@ -327,6 +396,21 @@ impl UcHost for Mock {
     fn unit_action_changed(&mut self, unit: u64) {
         self.changed_actions.push(unit)
     }
+    fn human_owner(&mut self, _: u64) -> bool {
+        self.human
+    }
+    fn producer_type(&mut self, _: u64) -> i64 {
+        self.creation.unit_type
+    }
+    fn paratrooper_bomber(&mut self, _: u64) -> bool {
+        false
+    }
+    fn population_limit(&mut self, _: u64) -> i32 {
+        self.limit
+    }
+    fn cargo_room(&mut self, _: u64) -> i32 {
+        self.cargo_rooms.remove(0)
+    }
     fn goal_suits(&mut self, _: u64, _: u64) -> bool {
         self.copied_goal != 0
     }
@@ -351,6 +435,22 @@ impl UcHost for Mock {
         self.goal_queries.push(goal);
         self.goal_kind
     }
+    fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
+        self.health_changes.push((unit, hit_points));
+    }
+    fn refresh_active_group(&mut self, unit: u64) {
+        if self.selected_unit == Some(unit) {
+            self.panel_resets += 1;
+        }
+    }
+    fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
+        self.regeneration_reads.push(unit);
+        self.regeneration
+    }
+    fn healing_input(&mut self, _unit: u64, _cargo: u64) -> Option<crate::combat::EeCombatHealIn> {
+        Some(self.healing)
+    }
+
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         self.model_reads.push((unit, input.state));
         if let Some(frames) = self.animation_models.get(&input.state) {
@@ -447,6 +547,13 @@ impl UcCreateRust for Mock {
     }
     fn escape_point(&mut self, _unit: u64) -> Option<[f32; 2]> {
         self.escape
+    }
+    fn weapon_points(&mut self, unit: u64) -> Option<usize> {
+        self.tag_reads.push(unit);
+        self.weapon_count
+    }
+    fn turret_part(&mut self, _: u64) -> Option<u32> {
+        self.turret
     }
     fn tag_chain(&mut self, _unit: u64, _index: usize) -> Option<crate::units::uc_create::TagChain> {
         self.launch_tag.take()

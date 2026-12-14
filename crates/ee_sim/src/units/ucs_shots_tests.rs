@@ -81,7 +81,7 @@ fn an_sas_bomb_blinks_its_target() {
 
 #[test]
 fn a_carrier_drops_its_first_bomb() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CARGO_COUNT, 2);
+    let mut h = Mock::default().with_passengers(2);
     h.shots.drop_target = 30;
     h.shots.cargo = 40;
     launch_stored(&mut h, 1, 2);

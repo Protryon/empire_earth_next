@@ -80,8 +80,6 @@ fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
         | EE_UNITS_UCK_RIPPLES_DUE_4
         | EE_UNITS_UCK_RIPPLES_DUE_5
         | EE_UNITS_UCK_TRAIL_DUE => i64::from(effects_due(x, op)?),
-        EE_UNITS_UCK_D_IS_FLARE => i64::from(x.cls()?.unit_class().fields.mIsFlare),
-        EE_UNITS_UCK_D_UNIT_TYPE_OF => x.o()?.class()?.unit_type() as i64,
         // `EEUnitClassKinds(theClass)`, `EEClassBody(theClass, inB)` (the category's rows of kinds.rs, cls_dispatch.rs)
         EE_UNITS_UCK_KINDS => {
             let category = x.cls()?.category();
@@ -109,19 +107,6 @@ fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
     })
 }
 
-/// `unit->mPlayer->mPopulationCount -=` (or `+=`) `a->mUnitClass->GetPopulationCost()`.
-fn population(x: &Ctx<'_>, add: bool) -> Option<()> {
-    let cost: i32 = x.o()?.class()?.unit_class().fields.mWeight;
-    let player = x.u()?.player()?.handle();
-    crate::units::rec::with_player_mut(player, |p| {
-        if add {
-            p.saved.mPopulationCount += cost;
-        } else {
-            p.saved.mPopulationCount -= cost;
-        }
-    })
-}
-
 /// The kinds' host's statements that were a call of an `EEUnitClass` member whose inline body is one call of a
 /// Rust entry point (ee/EEUnit.h): the entry point called here with the arguments the member passed on (a `long`
 /// truncated, a bool 0 or 1, the location's and the transformation's floats in place), and the population count
@@ -142,7 +127,7 @@ fn kinds_call(
     use crate::units::cls_move_host::ee_units_mv_has_arrived;
     let (class, unit, a) = (x.class, x.unit, x.a);
     // `(long)inB`, `(long)inC`, `inC != 0`, `(long)(inC >> 1)` and `inC & 1`, as the members took them
-    let (lb, lc) = (b as i32 as i64, c as i32 as i64);
+    let lb = b as i32 as i64;
     let (player, found) = ((c >> 1) as i32 as i64, c & 1);
     // the Rust entry points the C++ members called, with the live class, unit and objects the body handed
     // over, as the members passed them on
@@ -198,37 +183,6 @@ fn kinds_call(
             }
             EE_UNITS_UCK_BASE_SURROUNDING => {
                 super::uc_rest::game::collect_surrounding((class, unit), lb, c != 0, &mut scratch.surrounding)
-            }
-            EE_UNITS_UCK_D_BASE_ADD_TO_REGION => {
-                region(&mut crate::units::uc_body::game::Game::default(), class, a, true);
-            }
-            EE_UNITS_UCK_D_SPACE_TRANSPORT_ADD_TO_TILE => {
-                space_tile(&mut Game::default(), class, a, true);
-            }
-            EE_UNITS_UCK_D_AMBIENT_ADD_TO_TILE => {
-                ambient_tiles(&mut Game::default(), class, a, true);
-            }
-            EE_UNITS_UCK_D_RESOURCE_ADD_TO_TILE => {
-                resource_add(&mut Game::default(), class, a);
-            }
-            EE_UNITS_UCK_D_SUBMERGED_ADD_TO_TILE => {
-                submerged_add_to_tile(&mut Game::default(), class, a);
-            }
-            EE_UNITS_UCK_D_LAND_TRANSPORT_BADLY_HURT => {
-                badly_hurt(&mut Game::default(), a);
-            }
-            EE_UNITS_UCK_D_LAND_CALL_PARATROOP_PLANE => {
-                let (tx, ty) = x.u()?.tile_xy();
-                let start = {
-                    let map = x.world().and_then(|world| world.map());
-                    approach_tile([tx as i32, ty as i32], |i, j| {
-                        map.as_ref().is_some_and(|m| m.tile(i64::from(i), i64::from(j)).is_some())
-                    })
-                };
-                call_paratroop_plane(&mut Game::default(), class, unit, start);
-            }
-            EE_UNITS_UCK_D_POPULATION_SUB | EE_UNITS_UCK_D_POPULATION_ADD => {
-                population(x, op == EE_UNITS_UCK_D_POPULATION_ADD)?
             }
             EE_UNITS_UCK_D_TORPEDO_GROUND_IMPACT => {
                 return Some(i64::from(torpedo_ground(&mut Game::default(), class, unit)))
@@ -339,21 +293,6 @@ fn kinds_call(
                     unit,
                     if a != 0 { pt } else { [0.; 3] },
                 )));
-            }
-            EE_UNITS_UCK_D_BASE_REMOVE_FROM_REGION => {
-                region(&mut crate::units::uc_body::game::Game::default(), class, a, false);
-            }
-            EE_UNITS_UCK_D_SPACE_TRANSPORT_REMOVE => {
-                space_tile(&mut Game::default(), class, a, false);
-            }
-            EE_UNITS_UCK_D_AMBIENT_REMOVE => {
-                ambient_tiles(&mut Game::default(), class, a, false);
-            }
-            EE_UNITS_UCK_D_FORTRESS_UNLOAD_AT => {
-                fortress_unload_at(&mut Game::default(), class, unit, lb, lc);
-            }
-            EE_UNITS_UCK_D_TRANSPORT_UNLOAD_AT => {
-                unload_at(&mut Game::default(), class, unit, lb, lc);
             }
             _ => return None,
         }

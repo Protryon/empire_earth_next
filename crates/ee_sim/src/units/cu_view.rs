@@ -106,11 +106,6 @@ impl U {
     }
 }
 
-/// `a->mPlayer->mEnemies[b->mPlayer->GetPlayerID()]` of two units (the players' records in place)
-pub(crate) fn units_enemy_state(a: u64, b: u64) -> u32 {
-    Query::Stance(b).live(a) as u32
-}
-
 /// `mIsDisabled && !IsProtected()` of a complex unit (protected: disabled, by reason 0x1a or 0x1c)
 fn disabled_unprotected(u: U) -> bool {
     with_unit(u.0, |unit| {
@@ -514,14 +509,7 @@ pub(crate) fn cond_host_view(
         }
         // units round 15 (fork D): the class's volcano and sinking bodies (b the class)
         EE_UNITS_UAI_ERUPT_VOLCANO => i64::from(i64::from(crate::units::uc_rest::game::erupt_volcano(b, a)) != 0),
-        EE_UNITS_UAI_HAS_SUNK => i64::from(
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_HAS_SUNK,
-                (b, a),
-                (0, 0, 0),
-                None,
-            ) != 0,
-        ),
+        EE_UNITS_UAI_HAS_SUNK => i64::from(crate::units::uck_dispatch::game::has_sunk(b, a)),
         EE_UNITS_COND_IN_REACH => {
             let r = crate::units::u12a_small::game::ee_units_cu_tiny(
                 EE_UNITS_CU_T_DO_IS_IN_REACH,
@@ -741,28 +729,15 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         }
     }
     fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool) {
-        crate::units::uck_dispatch::game::run_dispatch(
-            crate::units::cls_dispatch::EE_UNITS_BODY_CARGO_ADDED,
-            (rec::unit_class_handle(unit), unit),
-            (cargo, i64::from(flag), 0),
-            None,
-        );
+        if !flag {
+            crate::units::uck_dispatch::game::cargo_population(unit, cargo, false);
+        }
     }
     fn cargo_removed(&mut self, unit: u64, cargo: u64) {
-        crate::units::uck_dispatch::game::run_dispatch(
-            crate::units::cls_dispatch::EE_UNITS_BODY_CARGO_REMOVED,
-            (rec::unit_class_handle(unit), unit),
-            (cargo, 0, 0),
-            None,
-        );
+        crate::units::uck_dispatch::game::cargo_population(unit, cargo, true);
     }
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64) {
-        crate::units::uck_dispatch::game::run_dispatch(
-            crate::units::cls_dispatch::EE_UNITS_BODY_CARGO_UNLOADED,
-            (rec::unit_class_handle(unit), unit),
-            (cargo, 0, 0),
-            None,
-        );
+        crate::units::uck_dispatch::game::cargo_population(unit, cargo, true);
     }
     fn map_tile(&mut self, x: i64, y: i64) -> u64 {
         map_tile(x, y) as u64

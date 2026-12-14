@@ -32,8 +32,6 @@ pub const EE_UNITS_UC_HIT_POINTS: i32 = 12;
 pub const EE_UNITS_UC_PRODUCTION_TIME: i32 = 13;
 /// `gInCinematic`
 pub const EE_UNITS_UC_IN_CINEMATIC: i32 = 14;
-/// `gPhysics->mTickTimeMs`
-pub const EE_UNITS_UC_TICK_MS: i32 = 15;
 /// `unit->mPlayer->mInstantBuild`
 pub const EE_UNITS_UC_INSTANT_BUILD: i32 = 16;
 /// `unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mMakesUnit`
@@ -74,8 +72,6 @@ pub const EE_UNITS_UC_UPDATE_DONE: i32 = 45;
 pub const EE_UNITS_UC_HAS_SOUND: i32 = 46;
 /// `UIsNone32(gSoundManager->GetInstanceID(unit->mSound))`
 pub const EE_UNITS_UC_SOUND_NONE: i32 = 47;
-/// `gPhysics->mNumTicksDone`
-pub const EE_UNITS_UC_TICKS_DONE: i32 = 48;
 /// `unit->mUnitID`
 pub const EE_UNITS_UC_UNIT_ID: i32 = 49;
 /// `unit->mPhysicalModel.Intersects(gViewport, gOrthographicView)`
@@ -96,8 +92,6 @@ pub const EE_UNITS_UC_SET_SOUND_PARAMETERS: i32 = 56;
 pub const EE_UNITS_UC_DEATH_SPAWN_CLASS: i32 = 57;
 /// `unit->mContainer`
 pub const EE_UNITS_UC_CONTAINER: i32 = 58;
-/// unit `a`'s location's X, Y, Z into `f[0..3]`
-pub const EE_UNITS_UC_LOCATION: i32 = 59;
 /// `class a->CreateUnit(b, c, unit->mPlayer->GetPlayerID(), false, NULL)->GetComplexUnit()`
 pub const EE_UNITS_UC_CREATE_UNIT: i32 = 62;
 /// `EEUGRust::NewAttackGround(f[0..3], false)`
@@ -611,6 +605,16 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn tick_ms(&mut self) -> i32 {
+        crate::units::rec::current_tick().ms
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        crate::units::rec::current_tick().seconds
+    }
+    fn ticks_done(&mut self) -> u32 {
+        crate::units::rec::current_tick().number
+    }
+
     fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
         #[cfg(not(test))]
         match placement {
@@ -672,8 +676,36 @@ pub trait UcHost {
         [m[0][3], m[1][3], m[2][3]]
     }
 
+    fn unit_tile(&mut self, unit: u64) -> u64 {
+        crate::units::rec::unit_tile_handle(unit)
+    }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
+    }
+    fn class_by_type(&mut self, unit_type: i64) -> u64 {
+        crate::world::unit_class::class_handle_at(unit_type as usize).unwrap_or_default()
+    }
+    fn class_of_unit(&mut self, unit: u64) -> u64 {
+        crate::units::rec::unit_class_handle(unit)
+    }
+    fn passenger_count(&self, unit: u64) -> u32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mCargo.len() as u32).unwrap_or_default()
+    }
+    fn ground_height(&self, tile: u64) -> f32 {
+        crate::units::rec::with_tile(tile, |t| t.height()).unwrap_or_default()
+    }
+    fn unit_ground_height(&self, unit: u64) -> f32 {
+        crate::units::unit_geom::with_unit(unit, |u| u.tile().map_or(0., |t| t.height())).unwrap_or_default()
+    }
+    fn set_land_planet(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            use crate::units::uu_cloak::{game::Game, land_continent_of};
+            let planet = land_continent_of(&mut Game::default(), unit);
+            self.edit_unit(unit, UnitEdit::Planet(planet));
+        }
+        #[cfg(test)]
+        panic!("unexpected planet assignment for unit {unit}");
     }
     fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
         #[cfg(not(test))]
@@ -775,6 +807,28 @@ pub trait UcHost {
             self.class_action_changed(class, unit);
         }
     }
+    fn human_owner(&mut self, unit: u64) -> bool {
+        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+        kind_of(crate::units::rec::unit_player_handle(unit)) == EeUnitsPlayerKindTag::Human
+    }
+    fn producer_type(&mut self, unit: u64) -> i64 {
+        crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnitType as i32)).unwrap_or_default()
+    }
+    fn paratrooper_bomber(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsParatrooperBomber).unwrap_or_default()
+    }
+    fn population_limit(&mut self, unit: u64) -> i32 {
+        #[cfg(test)]
+        panic!("unexpected population limit for {unit}");
+        #[cfg(not(test))]
+        {
+            let player = crate::units::rec::unit_player_handle(unit);
+            crate::units::player::refs_of(player).map_or(0, |refs| refs.population_limit(0))
+        }
+    }
+    fn cargo_room(&mut self, unit: u64) -> i32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mCargoRoom).unwrap_or_default()
+    }
     fn goal_suits(&mut self, goal: u64, unit: u64) -> bool {
         crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0
     }
@@ -805,6 +859,60 @@ pub trait UcHost {
     fn goal_type(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_kind_at(goal as usize)
     }
+    fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
+        #[cfg(not(test))]
+        crate::units::eu_body::game::set_hit_points(unit, i64::from(hit_points));
+        #[cfg(test)]
+        panic!("unexpected hit point update on {unit}: {hit_points}");
+    }
+
+    /// Hit point changes can affect the active group, so resolve it after the setter.
+    fn refresh_active_group(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            let owner = crate::units::rec::unit_player_handle(unit);
+            if owner != 0 && Some(owner) == crate::units::cu_view::current_player() {
+                let group = crate::units::player_lists::active_group(owner);
+                if crate::units::group_obj::contains(group.cast(), unit) {
+                    crate::world::game_hooks::shared().ui.reset_panel();
+                }
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected panel check on {unit}");
+    }
+
+    fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
+        let mut input = crate::units::rec::with_world_unit(unit, |w, u| {
+            let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            Some(crate::combat::EeCombatRegenerateIn {
+                timer: u.complex.mRegenerationTimer,
+                tick_ms: crate::world::WorldView::from_world(w)?.tick_ms() as i32,
+                hit_points: u.unit.mHitPoints,
+                regeneration: stats.fields.mRegeneration,
+                max_hit_points: stats.fields.mMaxHitPoints,
+                interval: 0,
+            })
+        })
+        .flatten()
+        .unwrap_or_default();
+        input.interval = crate::tech::civ::rules().combat.regeneration_interval;
+        input
+    }
+
+    fn healing_input(&mut self, unit: u64, cargo: u64) -> Option<crate::combat::EeCombatHealIn> {
+        crate::units::rec::with_world_unit(unit, |w, u| {
+            let target = crate::units::rec::unit_in(w, cargo)?;
+            let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
+            Some(crate::combat::EeCombatHealIn {
+                hit_points: target.unit.mHitPoints,
+                healing: healer_stats.fields.mHealingPoints,
+                max_hit_points: target_stats.fields.mMaxHitPoints,
+            })
+        })?
+    }
+
     /// Read one animation state from the current graphic, including both sound cues.
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         #[cfg(not(test))]
@@ -999,7 +1107,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
     };
     if production > 0 && b.s(EE_UNITS_UC_IN_CINEMATIC) == 0 {
-        let mut step = b.s(EE_UNITS_UC_TICK_MS) as i32;
+        let mut step = b.h.tick_ms();
         if step == 0 {
             step = 1;
         }
@@ -1069,7 +1177,7 @@ pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if b.s(EE_UNITS_UC_HAS_SOUND) == 0 || b.s(EE_UNITS_UC_SOUND_NONE) != 0 {
         return;
     }
-    let tick = b.s(EE_UNITS_UC_TICKS_DONE) as u32;
+    let tick = b.h.ticks_done();
     let id = b.s(EE_UNITS_UC_UNIT_ID) as u32;
     if id % 3 != tick % 3 {
         return;

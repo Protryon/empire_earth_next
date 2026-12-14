@@ -356,9 +356,8 @@ pub fn helicopter_priest_sound<H: UcHost + ?Sized>(
 
 /// `EEComplexUnit::UpdateOrbitals()`: each orbital's update.
 pub fn update_orbitals<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
-    let mut s = S { h, class: 0, unit };
-    let tick_seconds = s.float(crate::units::uc_anim::EE_UNITS_UC_TICK_SECONDS, 0, 0);
-    s.h.edit_unit(unit, UnitEdit::AdvanceOrbitals(tick_seconds));
+    let tick_seconds = h.tick_seconds();
+    h.edit_unit(unit, UnitEdit::AdvanceOrbitals(tick_seconds));
 }
 
 /// `BaseAddToTile(unit)` (`add`) / `BaseRemoveFromTile(unit)`: the unit on (off) its tile's list.
