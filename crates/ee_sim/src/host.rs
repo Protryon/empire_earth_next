@@ -98,9 +98,6 @@ pub struct GameHost {
     pub ee_units_media_load: fn(u64, bool) -> i32,
     pub ee_units_btn_get: fn(i32) -> *mut c_void,
     pub ee_units_btn_acquire: fn(i32, bool),
-    pub graphic_part: fn(u64, usize, crate::geom::graphic::Tags) -> crate::geom::graphic::GraphicPart,
-    pub graphic_turret: fn(u64, usize) -> Option<crate::geom::graphic::TurretPart>,
-    pub ee_units_gobj_fields: fn(u64) -> Option<ee_data::tables::EeDataGraphicObjectFields>,
     pub player_chat_result: fn(&[u8], &[u8]),
     pub execute_player_message: fn(usize),
     pub player_effect_media: fn(u32) -> usize,
@@ -126,14 +123,10 @@ pub struct GameHost {
     pub ee_screens_aem_template_media: fn(u64, bool),
     pub editor_unit_under_mouse: fn() -> i32,
     pub insurance_notice: fn(u64, &[u8]),
-    /// Model parts copied into the caller's pending graphic, before the old angles are applied.
-    pub graphic_components: fn(u64) -> crate::units::cu_life::GraphicComponents,
     pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
     pub ee_units_uu_host_sound_view: fn(i32, Option<&[f32; 3]>, Option<&mut [f32; 4]>) -> f32,
-    /// Borrowed immutable nodes from the game's active model cache.
-    pub models: std::sync::LazyLock<crate::geom::model_library::ModelReader>,
     pub world_line: fn() -> ee_base::math::types::Ge3DLine,
     pub ee_units_uc_host: fn(crate::units::uc_class::UnitClassRequest<'_>) -> i64,
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),

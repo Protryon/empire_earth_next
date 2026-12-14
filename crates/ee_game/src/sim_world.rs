@@ -21,7 +21,12 @@ use ee_sim::World;
 type WorldStore = parking_lot::ReentrantMutex<WorldAccess>;
 
 fn owned_world() -> WorldStore {
-    WorldStore::new(WorldAccess::new(World::new()))
+    let mut world = World::new();
+    // The cache may contain assets loaded before the game hooks were registered.
+    // Bind this session to its existing slots before the first shared borrow.
+    std::sync::Arc::get_mut(&mut world.shared).expect("new world's shared records").models =
+        ee_render::model_cache::cache().model_reader();
+    WorldStore::new(WorldAccess::new(world))
 }
 
 #[derive(Default)]

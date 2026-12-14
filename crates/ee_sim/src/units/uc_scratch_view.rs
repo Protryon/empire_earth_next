@@ -194,7 +194,7 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
         }
         UcTypedOp::TurretTransform { unit, index, out, .. } => {
             let model = crate::units::host_fwd::unit_model(unit);
-            if let Some(part) = (crate::host::game().graphic_turret)(model, index) {
+            if let Some(part) = crate::world::game_hooks::shared().graphics.turret(model, index) {
                 *out = part.transform;
             }
             0
@@ -222,7 +222,7 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 .filter(|_| list != 0)
                 .map(|tag| {
                     let frame = crate::units::host_fwd::unit_frame(cargo.unwrap_or(unit));
-                    matrix.apply_point(crate::host::game().models.tag_chain(tag, frame).offset())
+                    matrix.apply_point(crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset())
                 })
                 .unwrap_or_default();
             *out = [point.x, point.y, point.z];
@@ -326,7 +326,7 @@ pub(crate) fn scratch_view(
             } else {
                 (model.animation, Tags::Weapon)
             };
-            let part = (crate::host::game().graphic_part)(model.handle, animation, selection);
+            let part = crate::world::game_hooks::shared().graphics.part(model.handle, animation, selection);
             let result = if op == EE_UNITS_UC_FIND_TURRET_PART {
                 part.turret_for(model.weapon_tag).map_or(-1, i64::from)
             } else {
@@ -351,7 +351,7 @@ pub(crate) fn scratch_view(
                 .tags
                 .get(index)
                 .filter(|_| x.a != 0)
-                .map(|&tag| crate::host::game().models.tag_chain(tag, frame).offset())
+                .map(|&tag| crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset())
                 .unwrap_or_default();
             f[..3].copy_from_slice(&[pt.x, pt.y, pt.z]);
             0

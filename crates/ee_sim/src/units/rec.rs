@@ -432,7 +432,7 @@ pub(crate) fn with_graphic_fields<R>(object: u64, f: impl FnOnce(&EeDataGraphicO
     if object == 0 {
         return None;
     }
-    let fields = (crate::host::game().ee_units_gobj_fields)(object)?;
+    let fields = crate::world::game_hooks::shared().graphics.fields(object)?;
     Some(f(&fields))
 }
 

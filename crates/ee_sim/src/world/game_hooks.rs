@@ -13,6 +13,8 @@ use std::sync::{Arc, OnceLock};
 /// records while the unit arena is already borrowed.
 #[derive(Default, Debug)]
 pub struct SharedWorld {
+    pub graphics: crate::geom::graphic_store::GraphicLibrary,
+    pub models: crate::geom::model_library::ModelReader,
     pub areas: Arc<AreaRecords>,
 }
 
