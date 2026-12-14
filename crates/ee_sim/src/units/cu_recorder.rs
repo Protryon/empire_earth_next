@@ -838,8 +838,8 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn deactivate_this(&mut self, unit: u64) {
         self.record(Trace::DeactivateThis, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn swap_kind(&mut self, unit: u64) -> i64 {
-        self.record(Trace::SwapKind, unit, 0, 0, 0, &mut [0.0; 4])
+    fn swap_kind(&mut self, unit: u64) -> i32 {
+        self.record(Trace::SwapKind, unit, 0, 0, 0, &mut [0.0; 4]) as i32
     }
     fn has_insurance(&mut self, unit: u64) -> bool {
         self.record(Trace::HasInsurance, unit, 0, 0, 0, &mut [0.0; 4]) != 0
@@ -868,8 +868,8 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn post_load_technology(&mut self, unit: u64, technology: i64) {
         self.record(Trace::PostLoadTechnology, unit, 0, technology, 0, &mut [0.0; 4]);
     }
-    fn continent_category(&mut self, unit: u64, continent: u64) -> i64 {
-        self.record(Trace::ContinentCategory, unit, continent, 0, 0, &mut [0.0; 4])
+    fn continent_category(&mut self, unit: u64, continent: u64) -> u8 {
+        self.record(Trace::ContinentCategory, unit, continent, 0, 0, &mut [0.0; 4]) as u8
     }
     fn behavior_is(&mut self, unit: u64, behavior: i64) -> bool {
         self.record(Trace::BehaviorIs, unit, 0, behavior, 0, &mut [0.0; 4]) != 0
@@ -889,8 +889,8 @@ impl<H: CuHost + ?Sized> UnitActions for H {
             f32::from_bits(self.record(Trace::ReloadRange, unit, 0, 1, 0, &mut [0.0; 4]) as u32),
         )
     }
-    fn unload_failed_text(&mut self, unit: u64) -> i64 {
-        self.record(Trace::UnloadFailedText, unit, 0, 0, 0, &mut [0.0; 4])
+    fn unload_failed_text(&mut self, unit: u64) -> i32 {
+        self.record(Trace::UnloadFailedText, unit, 0, 0, 0, &mut [0.0; 4]) as i32
     }
     fn capture_ignore(&mut self, unit: u64, target: u64) {
         self.record(Trace::CaptureIgnore, unit, target, 0, 0, &mut [0.0; 4]);
@@ -907,8 +907,8 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn is_space_map(&mut self, unit: u64) -> bool {
         self.record(Trace::IsSpaceMap, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn add_event(&mut self, unit: u64, event: i64) {
-        self.record(Trace::AddEvent, unit, 0, event, 0, &mut [0.0; 4]);
+    fn add_event(&mut self, unit: u64, event: i32) {
+        self.record(Trace::AddEvent, unit, 0, event.into(), 0, &mut [0.0; 4]);
     }
     fn goal_queue_clear(&mut self, unit: u64, index: i64) {
         self.record(Trace::GoalQueueClear, unit, 0, index, 0, &mut [0.0; 4]);
@@ -934,8 +934,8 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn build_goal_target(&mut self, unit: u64) -> u64 {
         self.record(Trace::BuildGoalTarget, unit, 0, 0, 0, &mut [0.0; 4]) as u64
     }
-    fn cast_calamity_type(&mut self, unit: u64) -> i64 {
-        self.record(Trace::CastCalamityType, unit, 0, 0, 0, &mut [0.0; 4])
+    fn cast_calamity_type(&mut self, unit: u64) -> i32 {
+        self.record(Trace::CastCalamityType, unit, 0, 0, 0, &mut [0.0; 4]) as i32
     }
     fn gather_goal(&mut self, unit: u64) -> u64 {
         self.record(Trace::GatherGoal, unit, 0, 0, 0, &mut [0.0; 4]) as u64

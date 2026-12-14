@@ -982,7 +982,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn deactivate_this(&mut self, unit: u64) {
         crate::app::active_ffi::queue_unit(unit, false);
     }
-    fn swap_kind(&mut self, unit: u64) -> i64 {
+    fn swap_kind(&mut self, unit: u64) -> i32 {
         crate::app::active::swap_kind(unit)
     }
     fn has_insurance(&mut self, unit: u64) -> bool {
@@ -1013,8 +1013,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn post_load_technology(&mut self, unit: u64, technology: i64) {
         preload_post(MediaPost::LoadTechnology, crate::units::rec::unit_player_handle(unit), technology as i32);
     }
-    fn continent_category(&mut self, _unit: u64, continent: u64) -> i64 {
-        i64::from(crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0))
+    fn continent_category(&mut self, _unit: u64, continent: u64) -> u8 {
+        crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0)
     }
     fn behavior_is(&mut self, unit: u64, behavior: i64) -> bool {
         let beh = with_unit(unit, |u| u.complex.mBehavior).flatten();
@@ -1033,8 +1033,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         let row = ee_data::tables::ee_data_world_entry(W::kWorldReloadTimeRandomRange as u32);
         (row.mFloatValue, row.mFloatValue2)
     }
-    fn unload_failed_text(&mut self, unit: u64) -> i64 {
-        i64::from(crate::units::cls_dispatch::unload_failed_text(crate::units::cu_fwd_view::transport_class(unit)))
+    fn unload_failed_text(&mut self, unit: u64) -> i32 {
+        crate::units::cls_dispatch::unload_failed_text(crate::units::cu_fwd_view::transport_class(unit))
     }
     fn capture_ignore(&mut self, unit: u64, target: u64) {
         crate::combat::cg_query::cgq_capture_ignored(crate::combat::cg_query::EE_COMBAT_XR_IGNORE, unit, target, 0, 0);
@@ -1051,9 +1051,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn is_space_map(&mut self, _unit: u64) -> bool {
         is_space_map()
     }
-    fn add_event(&mut self, unit: u64, event: i64) {
+    fn add_event(&mut self, unit: u64, event: i32) {
         let (pl, tx, ty) = with_unit(unit, |u| (u.rts.mPlayer, u.rts.mTileX, u.rts.mTileY)).unwrap_or((None, 0, 0));
-        add_event(crate::units::rec::player_handle(pl), tx, ty, NO_SOURCE, 2, event as i32);
+        add_event(crate::units::rec::player_handle(pl), tx, ty, NO_SOURCE, 2, event);
     }
     fn goal_queue_clear(&mut self, unit: u64, index: i64) {
         crate::units::goals::clear_queue(unit, index as usize);
@@ -1087,8 +1087,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         invoke(goal_cast(state(unit), K::kGoalBuildRepair), crate::units::rust_goal::GoalAction::BuildFields, (0, 0))
             as u64
     }
-    fn cast_calamity_type(&mut self, unit: u64) -> i64 {
-        crate::units::goal_calls::calamity_type(goal_cast(state(unit), K::kGoalCastCalamity)) as i64
+    fn cast_calamity_type(&mut self, unit: u64) -> i32 {
+        crate::units::goal_calls::calamity_type(goal_cast(state(unit), K::kGoalCastCalamity))
     }
     fn gather_goal(&mut self, unit: u64) -> u64 {
         goal_cast(state(unit), K::kGoalGather)

@@ -301,7 +301,7 @@ pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, rang
     let continent = s.h.continent_at(s.unit, u);
     let size = s.h.read_peer(s.unit, u, Query::Class(ClassField::TileSize));
     let mut result = (s.h.read_peer(s.unit, u, Query::TileX), s.h.read_peer(s.unit, u, Query::TileY));
-    let flag = i64::from(land);
+    let flag = u8::from(land);
     if size > 1 && (continent == 0 || s.h.continent_category(s.unit, continent) != flag) {
         let end_x = s.h.read_record(s.unit, Query::TileX) + size + range;
         let end_y = s.h.read_record(s.unit, Query::TileY) + size + range;
