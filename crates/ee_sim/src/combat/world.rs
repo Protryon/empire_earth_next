@@ -8,7 +8,17 @@
 //! operations are made where and when the original makes them; the decisions, the list search and the path window's
 //! arithmetic are here. Every handle is an `EEUnit*` (a continent's: an `EEAIContinent*`), 0 for none.
 
+use crate::astar::pm_entry::EePathWindow;
 use crate::combat::ceil;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AttackPath {
+    pub from: (i32, i32),
+    pub to: (i32, i32),
+    pub window: EePathWindow,
+    pub limit: i32,
+}
+
 use crate::combat::cg_query::QueryContext;
 use crate::combat::damage::apply_hit;
 use crate::combat::reads::{
@@ -72,22 +82,8 @@ pub const EE_COMBAT_SHOT_CLASS_SHOT_EFFECT: u32 = 8;
 
 // ---- the operations (`WorldHost::op`: `object`, `other`, the argument block in and out; the answer)
 
-/// `EEIsCornerBlocked(args[0], args[1], args[2], args[3])`.
-pub const EE_COMBAT_W_CORNER_BLOCKED: i32 = 5;
-/// `gContinentManager.CanGetToUnit(object, other)`.
-pub const EE_COMBAT_W_CAN_GET_TO_UNIT: i32 = 6;
-/// `gContinentManager.GetContinentAt(object)` (a continent's handle).
-pub const EE_COMBAT_W_CONTINENT_AT: i32 = 7;
-/// `gContinentManager.mTileFlags[object->mID * mFlagsWidth + other->mID]` (two continents).
-pub const EE_COMBAT_W_CONTINENT_LINK: i32 = 8;
-/// `gContinentManager.AreConnectedForUnit(args[0] (a unit), object, other)` (two continents).
-pub const EE_COMBAT_W_CONNECTED_FOR_UNIT: i32 = 9;
 /// `object->IsOnOtherContinentThan(other)`.
 pub const EE_COMBAT_W_OTHER_CONTINENT: i32 = 10;
-/// `gPathManager.FindPath(object, map, from, to, bounds, path, 0xb, limit, <an attackable-by modifier of object and
-/// other>)`, `args`: from x, y, to x, y, bounds top, left, bottom, right, limit; answers the path's length, its first
-/// tile in `args[0..2]`.
-pub const EE_COMBAT_W_FIND_PATH: i32 = 11;
 /// `EEIsSeenByOwnerOf(object, other)`.
 pub const EE_COMBAT_W_SEEN_BY_OWNER: i32 = 12;
 /// `Attacked`'s goal on `object` against `other` (`args[0]`: a location goal at its x, y, else an attack goal), set
@@ -159,6 +155,43 @@ const W_PATH_LIMIT: i32 = 0x23;
 
 /// The world of the bodies here: the reads plus the operations (`EeCombatWorldHost` over the C++, a mock in the tests).
 pub trait WorldHost: QueryHost {
+    #[cfg(not(test))]
+    fn direct_reach(&mut self, unit: u64, target: u64) -> bool;
+    #[cfg(test)]
+    fn direct_reach(&mut self, _unit: u64, _target: u64) -> bool {
+        panic!("unexpected direct_reach")
+    }
+    #[cfg(not(test))]
+    fn continent(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
+    fn continent(&mut self, _unit: u64) -> u64 {
+        panic!("unexpected continent")
+    }
+    #[cfg(not(test))]
+    fn adjacent_continents(&mut self, from: u64, to: u64) -> bool;
+    #[cfg(test)]
+    fn adjacent_continents(&mut self, _from: u64, _to: u64) -> bool {
+        panic!("unexpected adjacent_continents")
+    }
+    #[cfg(not(test))]
+    fn continents_connected(&mut self, target: u64, continents: (u64, u64)) -> bool;
+    #[cfg(test)]
+    fn continents_connected(&mut self, _target: u64, _continents: (u64, u64)) -> bool {
+        panic!("unexpected continents_connected")
+    }
+    #[cfg(not(test))]
+    fn corner_blocked(&mut self, edge: [i32; 4]) -> bool;
+    #[cfg(test)]
+    fn corner_blocked(&mut self, _edge: [i32; 4]) -> bool {
+        panic!("unexpected corner_blocked")
+    }
+    #[cfg(not(test))]
+    fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)>;
+    #[cfg(test)]
+    fn attack_path(&mut self, _unit: u64, _target: u64, _path: AttackPath) -> Option<(i32, i32)> {
+        panic!("unexpected attack_path")
+    }
+
     fn ignored_list<R>(&mut self, _unit: u64, _read: impl FnOnce(&[Ignored]) -> R) -> Option<R> {
         None
     }
@@ -196,6 +229,25 @@ pub trait WorldHost: QueryHost {
 }
 
 impl<H: WorldHost> WorldHost for Stored<'_, H> {
+    fn direct_reach(&mut self, unit: u64, target: u64) -> bool {
+        self.host.direct_reach(unit, target)
+    }
+    fn continent(&mut self, unit: u64) -> u64 {
+        self.host.continent(unit)
+    }
+    fn adjacent_continents(&mut self, from: u64, to: u64) -> bool {
+        self.host.adjacent_continents(from, to)
+    }
+    fn continents_connected(&mut self, target: u64, continents: (u64, u64)) -> bool {
+        self.host.continents_connected(target, continents)
+    }
+    fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {
+        self.host.corner_blocked(edge)
+    }
+    fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
+        self.host.attack_path(unit, target, path)
+    }
+
     fn ignored_list<R>(&mut self, unit: u64, read: impl FnOnce(&[Ignored]) -> R) -> Option<R> {
         self.host.ignored_list(unit, read)
     }
@@ -332,20 +384,12 @@ pub fn ignore_target<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCo
 /// `EEComplexUnit::CanReachUnit(target)`: the continent manager's direct test, else the two continents' link flag,
 /// else their connection for the target's passable terrain.
 pub fn can_reach_unit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
-    if op(h, EE_COMBAT_W_CAN_GET_TO_UNIT, unit, target) != 0 {
+    if h.direct_reach(unit, target) {
         return true;
     }
-    let from = op(h, EE_COMBAT_W_CONTINENT_AT, unit, 0);
-    let to = op(h, EE_COMBAT_W_CONTINENT_AT, target, 0);
-    if from == 0 || to == 0 {
-        return false;
-    }
-    if op(h, EE_COMBAT_W_CONTINENT_LINK, from, to) != 0 {
-        return true;
-    }
-    let mut a = [0; 12];
-    a[0] = target as i64;
-    h.op(EE_COMBAT_W_CONNECTED_FOR_UNIT, from, to, &mut a) != 0
+    let from = h.continent(unit);
+    let to = h.continent(target);
+    from != 0 && to != 0 && (h.adjacent_continents(from, to) || h.continents_connected(target, (from, to)))
 }
 
 /// `EEComplexUnit::IsOnTileBorderingTarget(target)`: a unit of range 1 stands on the target's tile, on a tile along
@@ -378,9 +422,7 @@ pub fn on_tile_bordering<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: 
     ];
     let mut open = [false; 4];
     for (i, ((x1, y1, x2, y2), _)) in corners.iter().enumerate() {
-        let mut a = [0; 12];
-        a[..4].copy_from_slice(&[i64::from(*x1), i64::from(*y1), i64::from(*x2), i64::from(*y2)]);
-        open[i] = h.op(EE_COMBAT_W_CORNER_BLOCKED, 0, 0, &mut a) == 0;
+        open[i] = !h.corner_blocked([*x1, *y1, *x2, *y2]);
     }
     corners.iter().zip(open).any(|((_, corner), open)| open && *corner == (x, y))
 }
@@ -447,12 +489,9 @@ pub fn attack_reachable<H: WorldHost>(
         if limit > W_PATH_LIMIT {
             limit = W_PATH_LIMIT;
         }
-        let mut a = [0; 12];
-        for (slot, value) in [from.0, from.1, to.0, to.1, top, left, bottom, right, limit].into_iter().enumerate() {
-            a[slot] = i64::from(value);
-        }
-        if h.op(EE_COMBAT_W_FIND_PATH, unit, target, &mut a) != 0 {
-            out = (a[0] as i32, a[1] as i32);
+        let window = EePathWindow { top, left, bottom, right };
+        if let Some(first) = h.attack_path(unit, target, AttackPath { from, to, window, limit }) {
+            out = first;
             result = distance_squared(out, to) as f32 <= range;
         }
     }
@@ -709,6 +748,65 @@ impl QueryHost for EeCombatWorldHost<'_> {
 }
 
 impl WorldHost for EeCombatWorldHost<'_> {
+    #[cfg(not(test))]
+    fn direct_reach(&mut self, unit: u64, target: u64) -> bool {
+        crate::combat::world_views::read_unit(target, |u| (u.rts.mTileX, u.rts.mTileY))
+            .is_some_and(|tile| crate::astar::cm_unit::can_get_to_unit_safe(unit, tile))
+    }
+    #[cfg(not(test))]
+    fn continent(&mut self, unit: u64) -> u64 {
+        use crate::astar::cm::EeAStarCmTable;
+        let Some(r) = crate::astar::world_view::cm() else { return 0 };
+        let Some((x, y)) = crate::combat::world_views::read_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)) else {
+            return 0;
+        };
+        if x as u32 >= r.width || y as u32 >= r.height {
+            return 0;
+        }
+        match r.continent_id_at(x, y) {
+            0 => 0,
+            id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0),
+        }
+    }
+    #[cfg(not(test))]
+    fn adjacent_continents(&mut self, from: u64, to: u64) -> bool {
+        let Some(r) = crate::astar::world_view::cm() else { return false };
+        let id = |handle| crate::astar::objects::with_continent(handle, |c| c.id).unwrap_or(0) as usize;
+        r.adjacent(id(from), id(to))
+    }
+    #[cfg(not(test))]
+    fn continents_connected(&mut self, target: u64, continents: (u64, u64)) -> bool {
+        crate::astar::cm_unit::connected_for_unit_safe(target, continents)
+    }
+    #[cfg(not(test))]
+    fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {
+        let [x, y, x2, y2] = edge;
+        crate::units::uu_ffi::ee_units_uu_is_corner_blocked(x, y, x2, y2) != 0
+    }
+    #[cfg(not(test))]
+    fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
+        let map = crate::combat::world_views::read_world(|w| w.map().map_or(0, |m| m.as_handle()));
+        let modifier = crate::astar::modifier_obj::new_attackable(unit, target);
+        crate::astar::pm_entry::find_path_visited(
+            unit,
+            map,
+            path.from,
+            path.to,
+            path.window,
+            0xb,
+            path.limit,
+            crate::astar::modifier_obj::handle(&modifier),
+            false,
+        )
+        .0
+        .first()
+        .map(|p| (p.x, p.y))
+    }
+
+    #[cfg(test)]
+    fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
+        self.query.ctx?.borrow_mut().fixture.as_deref_mut()?.attack_path(unit, target, path)
+    }
     fn ignored_list<R>(&mut self, unit: u64, read: impl FnOnce(&[Ignored]) -> R) -> Option<R> {
         #[cfg(test)]
         if let Some(ctx) = self.query.ctx {

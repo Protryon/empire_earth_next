@@ -14,6 +14,16 @@ pub(crate) struct World {
     answers: HashMap<(i32, u64, u64), u64>,
     outs: HashMap<(i32, u64, u64), EeCombatWorldArgs>,
     footprint: (i32, i32),
+    direct_reach: bool,
+    continents: HashMap<u64, u64>,
+    continent_reads: Vec<u64>,
+    adjacent: Option<(u64, u64)>,
+    connected: Option<(u64, (u64, u64))>,
+    connection_reads: Vec<(u64, (u64, u64))>,
+    blocked: Vec<usize>,
+    corners: Vec<[i32; 4]>,
+    paths: Vec<AttackPath>,
+    first_tile: Option<(i32, i32)>,
     log: Vec<(i32, u64, u64, EeCombatWorldArgs)>,
     acts: Vec<(i32, u64, i32)>,
 }
@@ -71,6 +81,30 @@ impl QueryHost for World {
 }
 
 impl WorldHost for World {
+    fn direct_reach(&mut self, _: u64, _: u64) -> bool {
+        self.direct_reach
+    }
+    fn continent(&mut self, unit: u64) -> u64 {
+        self.continent_reads.push(unit);
+        self.continents.get(&unit).copied().unwrap_or(0)
+    }
+    fn adjacent_continents(&mut self, from: u64, to: u64) -> bool {
+        self.adjacent == Some((from, to))
+    }
+    fn continents_connected(&mut self, target: u64, pair: (u64, u64)) -> bool {
+        self.connection_reads.push((target, pair));
+        self.connected == Some((target, pair))
+    }
+    fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {
+        let i = self.corners.len();
+        self.corners.push(edge);
+        self.blocked.contains(&i)
+    }
+    fn attack_path(&mut self, _: u64, _: u64, path: AttackPath) -> Option<(i32, i32)> {
+        self.paths.push(path);
+        self.first_tile
+    }
+
     fn ignored_list<R>(&mut self, unit: u64, read: impl FnOnce(&[Ignored]) -> R) -> Option<R> {
         self.ignored.get(&unit).map(|items| read(items))
     }
@@ -167,67 +201,29 @@ fn ignoring_pushes_a_new_entry_at_the_front_or_renews_the_old_one() {
 fn reach_tries_the_direct_test_the_link_then_the_connection_with_the_target() {
     let (from, to) = (0x10, 0x20);
     let mut w = World::default();
-    w.answer(EE_COMBAT_W_CAN_GET_TO_UNIT, UNIT, TARGET, 1);
+    w.direct_reach = true;
     assert!(can_reach_unit(&mut w, UNIT, TARGET));
-    assert_eq!(w.ops(), vec![EE_COMBAT_W_CAN_GET_TO_UNIT]);
-
-    let mut w = World::default();
-    w.answer(EE_COMBAT_W_CONTINENT_AT, UNIT, 0, from);
+    assert!(w.continent_reads.is_empty());
+    w.direct_reach = false;
+    w.continents.insert(UNIT, from);
     assert!(!can_reach_unit(&mut w, UNIT, TARGET));
-    assert_eq!(w.ops(), vec![EE_COMBAT_W_CAN_GET_TO_UNIT, EE_COMBAT_W_CONTINENT_AT, EE_COMBAT_W_CONTINENT_AT]);
-
-    w.answer(EE_COMBAT_W_CONTINENT_AT, TARGET, 0, to).answer(EE_COMBAT_W_CONTINENT_LINK, from, to, 1);
+    assert_eq!(w.continent_reads, [UNIT, TARGET]);
+    w.continents.insert(TARGET, to);
+    w.adjacent = Some((from, to));
     assert!(can_reach_unit(&mut w, UNIT, TARGET));
-
-    w.answer(EE_COMBAT_W_CONTINENT_LINK, from, to, 0).answer(EE_COMBAT_W_CONNECTED_FOR_UNIT, from, to, 1);
-    w.log.clear();
+    assert!(w.connection_reads.is_empty());
+    w.adjacent = None;
+    w.connected = Some((TARGET, (from, to)));
     assert!(can_reach_unit(&mut w, UNIT, TARGET));
-    let last = w.log.last().unwrap();
-    assert_eq!((last.0, last.1, last.2, last.3[0]), (EE_COMBAT_W_CONNECTED_FOR_UNIT, from, to, TARGET as i64));
+    assert_eq!(w.connection_reads, [(TARGET, (from, to))]);
 }
 
 fn bordering(unit: (i32, i32), target: (i32, i32), size: u32, range: f32, blocked: &[usize]) -> (bool, World) {
     let mut w = World::default();
     w.tile(UNIT, unit.0, unit.1).tile(TARGET, target.0, target.1).set(EE_COMBAT_Q_TILE_SIZE, TARGET, size);
     w.real(EE_COMBAT_Q_RANGE, UNIT, range);
-    // the corners' blocked answers by their order (the mock answers by the argument block's first two values)
-    let r = {
-        struct Corners<'a> {
-            w: &'a mut World,
-            blocked: Vec<usize>,
-            seen: usize,
-        }
-        impl QueryHost for Corners<'_> {
-            fn read(&mut self, c: i32, o: u64, a: i32) -> u32 {
-                self.w.read(c, o, a)
-            }
-            fn handle(&mut self, c: i32, o: u64, a: i32) -> u64 {
-                self.w.handle(c, o, a)
-            }
-            fn act(&mut self, c: i32, o: u64, a: i32) {
-                self.w.act(c, o, a)
-            }
-            fn location(&mut self, o: u64) -> GeTransformation {
-                self.w.location(o)
-            }
-            fn intersects(&mut self, c: u64, l: &Ge3DLine, s: bool, lod: u32, sc: f32) -> bool {
-                self.w.intersects(c, l, s, lod, sc)
-            }
-            fn footprint_tile(&mut self, o: u64) -> (i32, i32) {
-                self.w.footprint_tile(o)
-            }
-        }
-        impl WorldHost for Corners<'_> {
-            fn op(&mut self, code: i32, o: u64, other: u64, args: &mut EeCombatWorldArgs) -> u64 {
-                self.w.op(code, o, other, args);
-                let i = self.seen;
-                self.seen += 1;
-                u64::from(self.blocked.contains(&i))
-            }
-        }
-        let mut c = Corners { w: &mut w, blocked: blocked.to_vec(), seen: 0 };
-        on_tile_bordering(&mut c, UNIT, TARGET)
-    };
+    w.blocked = blocked.to_vec();
+    let r = on_tile_bordering(&mut w, UNIT, TARGET);
     (r, w)
 }
 
@@ -236,7 +232,7 @@ fn bordering_needs_range_one_and_counts_the_own_tile() {
     assert!(!bordering((5, 5), (5, 5), 1, 1.5, &[]).0);
     let (r, w) = bordering((5, 5), (5, 5), 1, 1.0, &[]);
     assert!(r);
-    assert!(w.log.is_empty());
+    assert!(w.corners.is_empty());
 }
 
 #[test]
@@ -245,7 +241,7 @@ fn bordering_takes_the_side_tiles_without_a_corner_test() {
     for side in [(9, 20), (12, 21), (10, 19), (11, 22)] {
         let (r, w) = bordering(side, (10, 20), 2, 1.0, &[]);
         assert!(r, "{side:?}");
-        assert!(w.log.is_empty());
+        assert!(w.corners.is_empty());
     }
     // the tiles inside the footprint (not the corner tile) are no bordering tile
     assert!(!bordering((11, 21), (10, 20), 2, 1.0, &[]).0);
@@ -255,9 +251,8 @@ fn bordering_takes_the_side_tiles_without_a_corner_test() {
 fn bordering_corners_are_tested_in_order_and_a_blocked_one_does_not_count() {
     let (r, w) = bordering((9, 19), (10, 20), 2, 1.0, &[]);
     assert!(r);
-    let args: Vec<[i64; 4]> = w.log.iter().map(|l| [l.3[0], l.3[1], l.3[2], l.3[3]]).collect();
     // the second test passes `inHeight + 1` (3) as its last y, as the original
-    assert_eq!(args, vec![[9, 20, 10, 19], [9, 21, 10, 3], [12, 20, 11, 19], [11, 22, 12, 21]]);
+    assert_eq!(w.corners, vec![[9, 20, 10, 19], [9, 21, 10, 3], [12, 20, 11, 19], [11, 22, 12, 21]]);
     assert!(!bordering((9, 19), (10, 20), 2, 1.0, &[0]).0);
     assert!(bordering((12, 22), (10, 20), 2, 1.0, &[0, 1, 2]).0);
     assert!(!bordering((12, 22), (10, 20), 2, 1.0, &[3]).0);
@@ -298,7 +293,7 @@ fn a_unit_that_does_not_move_or_is_close_reaches_at_once() {
     let mut w = reachable_world();
     w.real(EE_COMBAT_Q_RANGE, UNIT, 0.5).real(EE_COMBAT_Q_DISTANCE_SQUARED, TARGET, 2.0);
     assert!(attack_reachable(&mut w, UNIT, TARGET).0);
-    assert!(w.log.iter().all(|l| l.0 != EE_COMBAT_W_FIND_PATH));
+    assert!(w.paths.is_empty());
 }
 
 #[test]
@@ -306,29 +301,32 @@ fn a_contained_unit_or_target_searches_no_path() {
     let mut w = reachable_world();
     w.set(EE_COMBAT_Q_CONTAINER, TARGET, 1);
     assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (false, Some((0, 0))));
-    assert!(w.log.iter().all(|l| l.0 != EE_COMBAT_W_FIND_PATH));
+    assert!(w.paths.is_empty());
 }
 
 #[test]
 fn the_path_window_is_the_two_tiles_grown_by_twice_the_sight() {
     let mut w = reachable_world();
-    let mut out = [0; 12];
-    out[0] = 18;
-    out[1] = 13;
-    w.outs.insert((EE_COMBAT_W_FIND_PATH, UNIT, TARGET), out);
-    w.answer(EE_COMBAT_W_FIND_PATH, UNIT, TARGET, 4);
+    w.first_tile = Some((18, 13));
     // the first tile (18, 13) is 5 from (20, 14): within the range squared 9
     assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (true, Some((18, 13))));
-    let path = w.log.iter().find(|l| l.0 == EE_COMBAT_W_FIND_PATH).unwrap();
+    let path = w.paths[0];
     // sight 6.2 > 9? no: the range squared 9 is the radius (ceil 9), margin 18; bounds top 10-18 -> 0, left 0,
     // bottom min(14 + 18, 24), right min(20 + 18, 24); the limit max(116, 18) * 2 capped at 35
-    assert_eq!(&path.3[..9], &[10, 10, 20, 14, 0, 0, 24, 24, 35]);
+    assert_eq!(
+        path,
+        AttackPath {
+            from: (10, 10),
+            to: (20, 14),
+            window: EePathWindow { top: 0, left: 0, bottom: 24, right: 24 },
+            limit: 35
+        }
+    );
     // the first tile out of range
-    out[0] = 10;
-    w.outs.insert((EE_COMBAT_W_FIND_PATH, UNIT, TARGET), out);
+    w.first_tile = Some((10, 13));
     assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (false, Some((10, 13))));
     // no path: the tile stays (0, 0)
-    w.answer(EE_COMBAT_W_FIND_PATH, UNIT, TARGET, 0);
+    w.first_tile = None;
     assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (false, Some((0, 0))));
 }
 
@@ -340,9 +338,17 @@ fn the_sight_sets_the_margin_when_beyond_the_range_and_a_big_target_its_nearest_
     w.footprint = (19, 13);
     w.set(EE_COMBAT_Q_MAP_SIZE, 0, 200);
     attack_reachable(&mut w, UNIT, TARGET);
-    let path = w.log.iter().find(|l| l.0 == EE_COMBAT_W_FIND_PATH).unwrap();
+    let path = w.paths[0];
     // the range 1 counts 2; the sight 2.2 > 2: radius ceil(2.2) 3, margin 6; the limit 9*9+3*3 = 90 -> 35
-    assert_eq!(&path.3[..9], &[10, 10, 19, 13, 4, 4, 19, 25, 35]);
+    assert_eq!(
+        path,
+        AttackPath {
+            from: (10, 10),
+            to: (19, 13),
+            window: EePathWindow { top: 4, left: 4, bottom: 19, right: 25 },
+            limit: 35
+        }
+    );
 }
 
 #[test]
@@ -359,9 +365,9 @@ fn the_short_limit_is_doubled() {
     w.tile(TARGET, 12, 10).real(EE_COMBAT_Q_RANGE, UNIT, 1.0).real(EE_COMBAT_Q_LINE_OF_SIGHT, UNIT, 1.0);
     w.real(EE_COMBAT_Q_DISTANCE_SQUARED, TARGET, 4.0);
     attack_reachable(&mut w, UNIT, TARGET);
-    let path = w.log.iter().find(|l| l.0 == EE_COMBAT_W_FIND_PATH).unwrap();
+    let path = w.paths[0];
     // margin 2 * ceil(2) = 4, the squared distance 4: limit 4 * 2 = 8
-    assert_eq!(path.3[8], 8);
+    assert_eq!(path.limit, 8);
 }
 
 // ---- Attacked
