@@ -1342,79 +1342,6 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
     }
 }
 
-/// The round operation `op` (`EE_SCENARIO_ROUND_*` on the manager `m`) made in Rust, or None for the C++ host's.
-///
-pub(super) fn round<G: crate::scenario::entry::ScenarioGame>(
-    view: Option<WorldView<'_>>,
-    mid: crate::ids::ScenarioManagerId,
-    op: u32,
-    a: i64,
-    b: i64,
-) -> Option<i64> {
-    let m: *mut c_void = core::ptr::without_provenance_mut(mid.to_raw() as usize);
-    use crate::scenario::cinematic::*;
-    use crate::scenario::entry::{ee_scenario_en_cap_update, EE_SCENARIO_MN_MOVE_CAMERA};
-    use crate::scenario::manager_compose::{
-        EE_SCENARIO_ROUND_CAPTURE_RECORD, EE_SCENARIO_ROUND_TIMED_FORGET, EE_SCENARIO_ROUND_TIMED_FREE,
-    };
-    use crate::scenario::round::EE_SCENARIO_ROUND_MOVE_CAMERA;
-    // `gWorld.GetPlayer((unsigned long)a)`
-    let player = || view.and_then(|w| w.player(a as u32 as usize));
-    let handle = || player().map_or(0, |p| p.handle());
-    // `mSelectedGroup`, `mActiveGroup`
-    let groups = || {
-        player().map(|pl| {
-            let o = &pl.player().objects;
-            (o.mSelectedGroup.cast::<c_void>(), o.mActiveGroup.cast::<c_void>())
-        })
-    };
-    let cam_result = crate::scenario::store::with_manager_mut(mid, |mgr| {
-        round_camera(mgr.fields.mSavedZoom, &mut mgr.camera_key, op)
-    })
-    .flatten();
-    if let Some(v) = cam_result {
-        return Some(v);
-    }
-    match op {
-        EE_SCENARIO_ROUND_TIMED_FREE => {
-            crate::scenario::store::with_manager_mut(mid, |mgr| mgr.timed.entries.clear());
-            return Some(0);
-        }
-        EE_SCENARIO_ROUND_TIMED_FORGET => return Some(0),
-        _ => {}
-    }
-    Some(match op {
-        EE_SCENARIO_ROUND_MOVE_CAMERA => {
-            ee_scenario_en_round::<G>(m, EE_SCENARIO_MN_MOVE_CAMERA, std::ptr::null(), 0, 0);
-            0
-        }
-        EE_SCENARIO_ROUND_CAPTURE_RECORD => {
-            // TEST ONLY (SMUP)
-            ee_scenario_en_cap_update::<G>(m, a != 0);
-            0
-        }
-        EE_SCENARIO_ROUND_DELAY_WONDERS => {
-            crate::units::player_rest::delay_wonder_timers(
-                &mut crate::units::player_rest::game::Game,
-                handle(),
-                b as i32,
-            );
-            0
-        }
-        EE_SCENARIO_ROUND_PLAYER_HUMAN => (kind_of(handle()) == EeUnitsPlayerKindTag::Human) as i64,
-        EE_SCENARIO_ROUND_UNSELECT => {
-            crate::units::player_body::unselect_all_units(&mut crate::units::group_host::GameGroups, handle());
-            0
-        }
-        EE_SCENARIO_ROUND_COPY_SELECTION => {
-            let (selected, active) = groups()?;
-            go::ee_units_group_with(selected.cast(), 2, active.cast());
-            0
-        }
-        _ => return None,
-    })
-}
-
 /// The capture read `op` (`EE_SCENARIO_CAP_*` on `object`) answered from a record or a Rust export, or None for the
 /// C++ host's. TEST ONLY.
 pub fn capture(op: u32, object: u64) -> Option<i64> {
@@ -1442,10 +1369,4 @@ pub fn capture(op: u32, object: u64) -> Option<i64> {
             _ => return None,
         })
     })
-}
-
-/// The round's statements between the world's camera and the manager's saved key, None for another operation.
-fn round_camera(zoom: f32, key: &mut crate::scenario::store::ScenarioCameraKey, op: u32) -> Option<i64> {
-    use crate::scenario::world_views as v;
-    v::camera_command(v::key_command(zoom, key, op)?).map(|_| 0)
 }

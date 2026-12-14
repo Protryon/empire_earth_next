@@ -168,13 +168,8 @@ fn the_unit_change_reads_the_context_s_unit() {
 
 #[test]
 fn the_camera_statements_of_the_rounds_and_the_effects() {
-    use crate::scenario::cinematic::*;
-    use crate::scenario::manager_compose::EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD;
-    assert_eq!(round_camera_op(EE_SCENARIO_ROUND_CAMERA_SET_MODE, 2), Some((EE_SCENARIO_CAMERA_SET_MODE, 2)));
-    assert_eq!(round_camera_op(EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD, 0), Some((EE_SCENARIO_CAMERA_ZOOM, 0)));
     assert_eq!(effect_camera_op(WorldOp::CameraMode, 0), Some((EE_SCENARIO_CAMERA_SET_MODE, 3)));
     assert_eq!(effect_camera_op(WorldOp::CameraSetZoom, 7), Some((EE_SCENARIO_CAMERA_SET_ZOOM, 7)));
-    assert_eq!(round_camera_op(EE_SCENARIO_ROUND_NUM_PLAYERS, 0), None);
     assert_eq!(effect_camera_op(WorldOp::Detach, 0), None);
 }
 
@@ -193,7 +188,6 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let f = fixture();
     let world = Some(WorldView::fixture(&f.world));
     let (player, tree, soldier) = (f.player_addr as i64, f.tree_addr as i64, f.soldier_addr as i64);
-    let round = |op, a| round_from(world, (op, a));
     let owner = WorldView::fixture(&f.world).player(1).unwrap();
     assert_eq!(owner.handle() as i64, player);
     assert_eq!(owner.id(), 1);
@@ -206,12 +200,11 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(second.view.unit_type, 0x2e7);
         assert_eq!(second.complex, soldier);
     });
-    assert_eq!(round(EE_SCENARIO_ROUND_NUM_PLAYERS, 0), Some(2));
-    assert_eq!(
-        (round(EE_SCENARIO_ROUND_PLAYER_EXISTS, 1), round(EE_SCENARIO_ROUND_PLAYER_EXISTS, 0)),
-        (Some(1), Some(0))
-    );
-    assert_eq!(round(EE_SCENARIO_ROUND_GAME_SPEED, 0), Some(bits(1.5)));
+    let w = WorldView::fixture(&f.world);
+    let state = RoundState::from(w);
+    assert_eq!(state.players, 2);
+    assert!(w.player(1).is_some() && w.player(0).is_none());
+    assert_eq!(state.speed, 1.5);
     // A unit resolver may itself enter the simulation. Resolve before borrowing to inspect the unit.
     let mut unit = |id: i64| read_world(|w| if id == SOLDIER { w.units().handle_of(f.soldier_id).unwrap() } else { 0 });
     let none = |_: i32| None;
@@ -328,23 +321,46 @@ fn the_capture_answers_no_element_record_by_address() {
 fn cinematic_commands_read_and_write_the_matching_key_fields() {
     use ScenarioCameraCommand as Cmd;
     let mut key = crate::scenario::store::ScenarioCameraKey::default();
-    let Cmd::GetLocation(pt) = key_command(0.0, &mut key, EE_SCENARIO_ROUND_CAMERA_GET_LOCATION).unwrap() else {
-        panic!("expected a focus destination")
-    };
-    pt.x = 37.0;
-    let Cmd::GetOffsetTurn(turn) = key_command(0.0, &mut key, EE_SCENARIO_ROUND_CAMERA_GET_OFFSET_TURN).unwrap() else {
-        panic!("expected an offset turn destination")
-    };
-    turn.m[0][1] = 0.75;
-    assert_eq!(key.focus.x, 37.0);
-    assert_eq!(key.offset.x, 0.0);
-    assert_eq!(key.view_turn.m[0][1], 0.0);
-    let Cmd::SetOffsetTurn(turn) = key_command(0.0, &mut key, EE_SCENARIO_ROUND_CAMERA_SET_OFFSET_TURN).unwrap() else {
-        panic!("expected the saved offset turn")
-    };
-    assert_eq!(turn.m[0][1], 0.75);
-}
 
+    let mut order = Vec::new();
+    save_key(&mut key, |cmd| {
+        order.push(match cmd {
+            Cmd::GetOffset(_) => 0,
+            Cmd::GetLocation(pt) => {
+                pt.x = 37.;
+                1
+            }
+            Cmd::GetViewTurn(_) => 2,
+            Cmd::GetOffsetTurn(turn) => {
+                turn.m[0][1] = 0.75;
+                3
+            }
+            _ => panic!(),
+        })
+    });
+    restore_key(&key, |cmd| {
+        order.push(match cmd {
+            Cmd::SetOffset(pt) => {
+                assert_eq!(pt.x, 0.);
+                4
+            }
+            Cmd::SetLocation(pt) => {
+                assert_eq!(pt.x, 37.);
+                5
+            }
+            Cmd::SetViewTurn(turn) => {
+                assert_eq!(turn.m[0][1], 0.);
+                6
+            }
+            Cmd::SetOffsetTurn(turn) => {
+                assert_eq!(turn.m[0][1], 0.75);
+                7
+            }
+            _ => panic!(),
+        })
+    });
+    assert_eq!(order, [0, 1, 2, 3, 4, 5, 6, 7]);
+}
 #[test]
 fn change_unit_keeps_resource_writes_on_the_part_and_complex_writes_on_its_owner() {
     let mut world = crate::World::new();

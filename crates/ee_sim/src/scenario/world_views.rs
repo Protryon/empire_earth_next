@@ -17,12 +17,9 @@ use crate::scenario::world_route::WorldOp;
 use std::ffi::c_void;
 
 use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
-use crate::scenario::cinematic::*;
 use crate::scenario::effect::*;
 use crate::scenario::fields::{EeScenarioEffectFields, EeScenarioObjectFields};
 
-use crate::scenario::manager_compose::EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD;
-use crate::scenario::round::*;
 use crate::scenario::unit_change::*;
 use crate::scenario::world_route::ee_scenario_f32_bits as bits;
 use crate::unit_ids::EEUnitActionID::kActionGatherResource;
@@ -984,9 +981,23 @@ fn read_from(
     })
 }
 
-/// `gWorld.mInCinematic` (false before the world is registered).
+/// Round inputs are read afresh after any call that may change the world.
+#[derive(Default)]
+pub(super) struct RoundState {
+    pub speed: f32,
+    pub players: u32,
+    pub cinematic: bool,
+}
+impl From<WorldView<'_>> for RoundState {
+    fn from(w: WorldView<'_>) -> Self {
+        Self { speed: w.game_speed(), players: w.num_players() as u32, cinematic: w.in_cinematic() }
+    }
+}
+pub(super) fn round_state() -> RoundState {
+    with_read(|t| WorldView::global(t).map(RoundState::from).unwrap_or_default())
+}
 pub fn in_cinematic() -> bool {
-    with_read(|t| WorldView::global(t).is_some_and(|w| w.in_cinematic()))
+    round_state().cinematic
 }
 
 /// The answer to the scenario capture's read `op` (`EE_SCENARIO_CAP_*`, sm_capture.rs; `p` an object's address)
@@ -1232,28 +1243,67 @@ pub enum ScenarioCameraCommand<'a> {
     GetOffsetTurn(&'a mut ee_base::math::types::GeTransformation),
 }
 
-/// Bind each cinematic operation to the matching field of the saved camera key.
-pub(crate) fn key_command(
-    zoom: f32,
-    key: &mut crate::scenario::store::ScenarioCameraKey,
-    op: u32,
-) -> Option<ScenarioCameraCommand<'_>> {
-    use ScenarioCameraCommand as Cmd;
-    let command = match op {
-        EE_SCENARIO_ROUND_CAMERA_SET_ZOOM => Cmd::Scalar(EE_SCENARIO_CAMERA_SET_ZOOM, i64::from(zoom.to_bits())),
-        EE_SCENARIO_ROUND_CAMERA_SET_OFFSET => Cmd::SetOffset(&key.offset),
-        EE_SCENARIO_ROUND_CAMERA_SET_LOCATION => Cmd::SetLocation(&key.focus),
-        EE_SCENARIO_ROUND_CAMERA_SET_VIEW_TURN => Cmd::SetViewTurn(&key.view_turn),
-        EE_SCENARIO_ROUND_CAMERA_SET_OFFSET_TURN => Cmd::SetOffsetTurn(&key.offset_turn),
-        EE_SCENARIO_ROUND_CAMERA_GET_OFFSET => Cmd::GetOffset(&mut key.offset),
-        EE_SCENARIO_ROUND_CAMERA_GET_LOCATION => Cmd::GetLocation(&mut key.focus),
-        EE_SCENARIO_ROUND_CAMERA_GET_VIEW_TURN => Cmd::GetViewTurn(&mut key.view_turn),
-        EE_SCENARIO_ROUND_CAMERA_GET_OFFSET_TURN => Cmd::GetOffsetTurn(&mut key.offset_turn),
-        _ => return None,
-    };
-    Some(command)
+fn save_key(key: &mut crate::scenario::store::ScenarioCameraKey, mut call: impl FnMut(ScenarioCameraCommand<'_>)) {
+    use ScenarioCameraCommand::*;
+    call(GetOffset(&mut key.offset));
+    call(GetLocation(&mut key.focus));
+    call(GetViewTurn(&mut key.view_turn));
+    call(GetOffsetTurn(&mut key.offset_turn));
+}
+fn restore_key(key: &crate::scenario::store::ScenarioCameraKey, mut call: impl FnMut(ScenarioCameraCommand<'_>)) {
+    use ScenarioCameraCommand::*;
+    call(SetOffset(&key.offset));
+    call(SetLocation(&key.focus));
+    call(SetViewTurn(&key.view_turn));
+    call(SetOffsetTurn(&key.offset_turn));
 }
 
+#[cfg(not(test))]
+pub(super) fn camera_zoom() -> f32 {
+    f32::from_bits(camera(EE_SCENARIO_CAMERA_ZOOM, 0).unwrap_or_default() as u32)
+}
+#[cfg(not(test))]
+pub(super) fn save_camera(mid: crate::ids::ScenarioManagerId) {
+    use crate::scenario::store::{with_manager, with_manager_mut};
+    let mut key = with_manager(mid, |m| m.camera_key).expect("live manager");
+    save_key(&mut key, |cmd| {
+        camera_command(cmd);
+    });
+    with_manager_mut(mid, |m| m.camera_key = key);
+    let mode = camera(EE_SCENARIO_CAMERA_MODE, 0).unwrap_or_default() as i32;
+    with_manager_mut(mid, |m| m.fields.mSavedCameraMode = mode);
+    let zoom = camera_zoom();
+    with_manager_mut(mid, |m| m.fields.mSavedZoom = zoom);
+    reset_camera();
+}
+#[cfg(not(test))]
+fn reset_camera() {
+    camera(EE_SCENARIO_CAMERA_RESET_PATH, 0);
+    camera(EE_SCENARIO_CAMERA_CLEAR_B, 0);
+    camera(EE_SCENARIO_CAMERA_CLEAR_A, 0);
+}
+#[cfg(not(test))]
+pub(super) fn restore_camera(mid: crate::ids::ScenarioManagerId) {
+    use crate::scenario::store::with_manager;
+    reset_camera();
+    camera(EE_SCENARIO_CAMERA_TURN_RESET, 0);
+    let mode = with_manager(mid, |m| m.fields.mSavedCameraMode).expect("live manager");
+    camera(EE_SCENARIO_CAMERA_SET_MODE, i64::from(mode));
+    let zoom = with_manager(mid, |m| m.fields.mSavedZoom).expect("live manager");
+    camera(EE_SCENARIO_CAMERA_SET_ZOOM, i64::from(zoom.to_bits()));
+    let key = with_manager(mid, |m| m.camera_key).expect("live manager");
+    restore_key(&key, |cmd| {
+        camera_command(cmd);
+    });
+    camera(EE_SCENARIO_CAMERA_SET_CHANGED, 0);
+    camera(EE_SCENARIO_CAMERA_UPDATE, 0);
+}
+#[cfg(not(test))]
+pub(super) fn clear_dialog_camera() {
+    camera(EE_SCENARIO_CAMERA_CLEAR_A, 0);
+    camera(EE_SCENARIO_CAMERA_CLEAR_B, 0);
+    camera(EE_SCENARIO_CAMERA_SET_MODE, 0);
+}
 pub type EeScenarioCameraFn = fn(ScenarioCameraCommand<'_>) -> i64;
 static CAMERA: std::sync::OnceLock<EeScenarioCameraFn> = std::sync::OnceLock::new();
 
@@ -1285,20 +1335,6 @@ fn environment_enabled(manager: u64) -> Option<bool> {
     ENVIRONMENT.get().map(|f| f(manager))
 }
 
-fn round_camera_op(op: u32, a: i64) -> Option<(u32, i64)> {
-    Some(match op {
-        EE_SCENARIO_ROUND_CAMERA_RESET_PATH => (EE_SCENARIO_CAMERA_RESET_PATH, 0),
-        EE_SCENARIO_ROUND_CAMERA_CLEAR_B => (EE_SCENARIO_CAMERA_CLEAR_B, 0),
-        EE_SCENARIO_ROUND_CAMERA_CLEAR_A => (EE_SCENARIO_CAMERA_CLEAR_A, 0),
-        EE_SCENARIO_ROUND_CAMERA_TURN_RESET => (EE_SCENARIO_CAMERA_TURN_RESET, 0),
-        EE_SCENARIO_ROUND_CAMERA_SET_MODE => (EE_SCENARIO_CAMERA_SET_MODE, a as i32 as i64),
-        EE_SCENARIO_ROUND_CAMERA_SET_CHANGED => (EE_SCENARIO_CAMERA_SET_CHANGED, 0),
-        EE_SCENARIO_ROUND_CAMERA_UPDATE => (EE_SCENARIO_CAMERA_UPDATE, 0),
-        EE_SCENARIO_ROUND_CAMERA_MODE => (EE_SCENARIO_CAMERA_MODE, 0),
-        EE_SCENARIO_ROUND_CAMERA_ZOOM | EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD => (EE_SCENARIO_CAMERA_ZOOM, 0),
-        _ => return None,
-    })
-}
 fn effect_camera_op(op: WorldOp, a: i64) -> Option<(u32, i64)> {
     Some(match op {
         WorldOp::CameraReset => (EE_SCENARIO_CAMERA_RESET_PATH, 0),
@@ -1309,40 +1345,32 @@ fn effect_camera_op(op: WorldOp, a: i64) -> Option<(u32, i64)> {
     })
 }
 
-/// Camera callbacks run before resolving the world. Otherwise the round's record
-/// queries and the native player's actions use the same world view.
 #[cfg(not(test))]
-pub(super) fn round<G: crate::scenario::entry::ScenarioGame>(
-    mid: crate::ids::ScenarioManagerId,
-    op: u32,
-    [a, b]: [i64; 2],
-) -> Option<i64> {
-    if let Some((c, x)) = round_camera_op(op, a) {
-        return camera(c, x).or_else(|| crate::scenario::host_native::round::<G>(None, mid, op, a, b));
-    }
+pub(super) fn set_in_cinematic(enabled: bool) {
     with_read(|t| {
-        let view = WorldView::global(t);
-        round_from(view, (op, a)).or_else(|| crate::scenario::host_native::round::<G>(view, mid, op, a, b))
-    })
-}
-
-fn round_from(view: Option<WorldView<'_>>, (op, a): (u32, i64)) -> Option<i64> {
-    let w = view?;
-    let player = || if a < 0 { None } else { w.player(a as u32 as usize) };
-    Some(match op {
-        EE_SCENARIO_ROUND_GAME_SPEED => bits(w.game_speed()),
-        EE_SCENARIO_ROUND_IN_CINEMATIC => w.in_cinematic() as i64,
-        EE_SCENARIO_ROUND_NUM_PLAYERS => w.num_players() as i64,
-        EE_SCENARIO_ROUND_PLAYER_EXISTS => player().is_some() as i64,
-        EE_SCENARIO_ROUND_PLAYER_OBSERVER => player().is_some_and(|p| p.observer()) as i64,
-        EE_SCENARIO_ROUND_SET_IN_CINEMATIC => {
-            put_rec(w.fields(), |f| f.mInCinematic = a != 0);
-            (a != 0) as i64
+        if let Some(w) = WorldView::global(t) {
+            put_rec(w.fields(), |f| f.mInCinematic = enabled);
         }
-        _ => return None,
-    })
+    });
 }
-
+#[cfg(not(test))]
+pub(super) fn human_playing(index: u32) -> bool {
+    player_handle(i64::from(index))
+        .and_then(|p| crate::units::player::with_player(p, |player| player.is_human() && !player.rts.mObserverMode))
+        .unwrap_or(false)
+}
+#[cfg(not(test))]
+pub(super) fn copy_selection(index: u32) {
+    let groups = player_handle(i64::from(index)).and_then(|p| {
+        crate::units::player::with_player(p, |player| {
+            let o = &player.objects;
+            (o.mSelectedGroup, o.mActiveGroup)
+        })
+    });
+    if let Some((selected, active)) = groups {
+        crate::units::group_host::ee_units_group_with(selected.cast(), 2, active.cast());
+    }
+}
 #[cfg(test)]
 #[path = "world_views_tests.rs"]
 mod tests;
