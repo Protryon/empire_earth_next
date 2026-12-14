@@ -21,10 +21,7 @@ pub struct AttackPath {
 
 use crate::combat::cg_query::QueryContext;
 use crate::combat::damage::{apply_hit, HitClass};
-use crate::combat::reads::{
-    EeCombatQueryHost, QueryHost, Stored, EE_COMBAT_A_WEAPON_TAG, EE_COMBAT_CLASS_PROJECTILE, EE_COMBAT_H_GOAL_TARGET,
-    EE_COMBAT_H_PLAYER,
-};
+use crate::combat::reads::{EeCombatQueryHost, QueryHost, Stored, EE_COMBAT_CLASS_PROJECTILE};
 use crate::combat::walks::EeCombatHandle;
 use ee_base::math::um::lrintf;
 use std::cell::RefCell;
@@ -590,11 +587,11 @@ pub fn attacked<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
     let mut a = [0; 12];
     a[0] = i64::from(location);
     h.op(EE_COMBAT_W_ATTACKED_GOAL, unit, target, &mut a);
-    let player = h.handle(EE_COMBAT_H_PLAYER, unit, 0);
+    let player = h.unit_player(unit);
     if h.player_id(player) != 0 && {
         let category = h.category(unit);
         (category != W_CATEGORY_LAND_CITIZEN && category != W_CATEGORY_NAVAL_CITIZEN) || {
-            let other = h.handle(EE_COMBAT_H_PLAYER, target, 0);
+            let other = h.unit_player(target);
             h.player_id(other) != 0
         }
     } {
@@ -618,7 +615,7 @@ pub fn attacked<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
 /// land citizen, able to attack the attacker and not ignoring it, idle or attacking an unarmed land building.
 fn helps<H: WorldHost>(h: &mut H, near: EeCombatHandle, player: EeCombatHandle, target: EeCombatHandle) -> bool {
     if h.hit_points(near) <= 0
-        || h.handle(EE_COMBAT_H_PLAYER, near, 0) != player
+        || h.unit_player(near) != player
         || !h.targets_enemies(near)
         || !h.moves_freely(near)
         || h.class_flags(near) & EE_COMBAT_CLASS_PROJECTILE != 0
@@ -635,11 +632,11 @@ fn helps<H: WorldHost>(h: &mut H, near: EeCombatHandle, player: EeCombatHandle, 
     if h.goal_b1c(near) || kind != W_GOAL_ATTACK_UNIT {
         return false;
     }
-    let goal_target = h.handle(EE_COMBAT_H_GOAL_TARGET, near, 0);
+    let goal_target = h.goal_target(near);
     if !h.land_building(goal_target) {
         return false;
     }
-    let goal_target = h.handle(EE_COMBAT_H_GOAL_TARGET, near, 0);
+    let goal_target = h.goal_target(near);
     h.attack_strength(goal_target) == 0.0
 }
 
@@ -682,8 +679,8 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
             let blocker = a[0] as u64;
             if blocker != 0 {
                 target = blocker;
-                let other = h.handle(EE_COMBAT_H_PLAYER, blocker, 0);
-                let player = h.handle(EE_COMBAT_H_PLAYER, unit, 0);
+                let other = h.unit_player(blocker);
+                let player = h.unit_player(unit);
                 let friendly = other == player || {
                     let id = h.player_id(other);
                     !h.is_enemy(player, id)
@@ -716,7 +713,7 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
                 // `mTagPoints[GetAnimation()]->mPoints.size() - 1`
                 let last = h.weapon_tag_count(unit).wrapping_sub(1);
                 if h.weapon_tag(unit) != last {
-                    h.act(EE_COMBAT_A_WEAPON_TAG, unit, last as i32);
+                    h.set_weapon_tag(unit, last);
                 }
                 op(h, EE_COMBAT_W_SPECIAL_EFFECT, unit, target);
                 apply_hit(h, unit, target);
@@ -766,7 +763,7 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
         }
     }
     if h.weapon_tag(unit) != next {
-        h.act(EE_COMBAT_A_WEAPON_TAG, unit, next as i32);
+        h.set_weapon_tag(unit, next);
     }
 }
 
@@ -788,11 +785,41 @@ pub struct EeCombatWorldHost<'a> {
 }
 
 impl QueryHost for EeCombatWorldHost<'_> {
-    fn handle(&mut self, code: i32, object: EeCombatHandle, arg: i32) -> EeCombatHandle {
-        self.query.handle(code, object, arg)
+    fn complex_unit(&mut self, object: u64) -> u64 {
+        self.query.complex_unit(object)
     }
-    fn act(&mut self, code: i32, object: EeCombatHandle, arg: i32) {
-        self.query.act(code, object, arg)
+    fn previous_part(&mut self, object: u64) -> u64 {
+        self.query.previous_part(object)
+    }
+    fn unit_owner(&mut self, object: u64) -> u64 {
+        self.query.unit_owner(object)
+    }
+    fn goal_target(&mut self, object: u64) -> u64 {
+        self.query.goal_target(object)
+    }
+    fn unit_player(&mut self, object: u64) -> u64 {
+        self.query.unit_player(object)
+    }
+    fn previous_on_tile(&mut self, object: u64) -> u64 {
+        self.query.previous_on_tile(object)
+    }
+    fn next_on_tile(&mut self, object: u64) -> u64 {
+        self.query.next_on_tile(object)
+    }
+    fn attack_target(&mut self) -> u64 {
+        self.query.attack_target()
+    }
+    fn active_goal_target(&mut self, object: u64) -> u64 {
+        self.query.active_goal_target(object)
+    }
+    fn mark_firing_high(&mut self, object: u64) {
+        self.query.mark_firing_high(object)
+    }
+    fn set_weapon_tag(&mut self, object: u64, tag: u32) {
+        self.query.set_weapon_tag(object, tag)
+    }
+    fn ignore_target(&mut self, object: u64) {
+        self.query.ignore_target(object)
     }
     fn location(&mut self, object: EeCombatHandle) -> ee_base::math::types::GeTransformation {
         self.query.location(object)
