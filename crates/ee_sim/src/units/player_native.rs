@@ -334,7 +334,6 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 use crate::units::player_rest as pr;
                 use crate::units::unit_calls as vc;
                 let pv = ptr(p);
-                let av = ptr(a);
                 match op {
                     EE_UNITS_PLAYER_BODY_EVENTS_CLEAR => {
                         let player = if b != 0 { p } else { 0 };

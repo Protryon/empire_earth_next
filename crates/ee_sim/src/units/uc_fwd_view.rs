@@ -251,6 +251,10 @@ pub(crate) fn fwd_view(
             // the air classes'
             // Building and fortress creation both clear the built flag.
             // Only the later completion operation may trigger replanting.
+            (Kind::People, EE_UNITS_UCP_CLEAR_GOALS) => {
+                crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+                0
+            }
             (Kind::Transports, EE_UNITS_UCX_SET_BUILT) => {
                 crate::units::cu_body::game::clear_built(unit);
                 0
