@@ -49,6 +49,16 @@ pub struct Mock {
     pub terrain: i64,
     pub animations: Vec<(u64, i64)>,
 
+    pub trail: i32,
+    pub trail_reads: Vec<u64>,
+    pub trail_emissions: Vec<(u64, u64, usize)>,
+    pub trail_duration: i32,
+    pub wake: i32,
+    pub wake_reads: Vec<u64>,
+    pub ripple_interval: [u32; 2],
+    pub ripple_points: Vec<[f32; 3]>,
+    pub ripple_sources: Vec<u64>,
+    pub ripple_emissions: Vec<(u64, [f32; 3])>,
     pub velocity: f32,
     pub velocity_reads: Vec<u64>,
     pub command: i64,
@@ -560,6 +570,38 @@ impl UcHost for Mock {
         self.clock.number
     }
 
+    fn trail_timer(&mut self, unit: u64) -> i32 {
+        self.trail_reads.push(unit);
+        self.trail
+    }
+    fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
+        self.trail_emissions.push((class, unit, self.edits.len()));
+        Some(self.trail_duration)
+    }
+    fn wake_timer(&mut self, unit: u64) -> i32 {
+        self.wake_reads.push(unit);
+        self.wake
+    }
+    fn ripple_times(&mut self, _: u64) -> [u32; 2] {
+        self.ripple_interval
+    }
+    fn inverse_max_velocity(&mut self, unit: u64) -> f32 {
+        crate::units::uc_rest::inverse_max_velocity(self, unit)
+    }
+    fn ripple_points(&mut self, unit: u64) -> usize {
+        self.ripple_sources.push(unit);
+        self.ripple_points.len()
+    }
+    fn physical_scale(&mut self, _: u64) -> f32 {
+        1.
+    }
+    fn ripple_offset(&mut self, _: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
+        let [x, y, z] = self.ripple_points[index];
+        ee_base::math::types::Ge3DPoint::new(x, y, z)
+    }
+    fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
+        self.ripple_emissions.push((class, [at.m[0][3], at.m[1][3], at.m[2][3]]));
+    }
     fn unit_velocity(&mut self, unit: u64) -> f32 {
         self.velocity_reads.push(unit);
         self.velocity

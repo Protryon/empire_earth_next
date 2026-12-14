@@ -62,7 +62,7 @@ fn a_still_projectile_leaves_no_trail() {
     let mut h = Mock::default().with_life(&[true]);
     h.shots.trail = 1;
     projectile_effects(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UC_TRAIL_TIMER));
+    assert!(h.trail_reads.is_empty());
     assert!(!h.shots.events.contains(&Event::Detail));
     let mut h = Mock::default();
     projectile_effects(&mut h, 1, 2);

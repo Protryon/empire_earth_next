@@ -14,30 +14,6 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, um_arctan2};
 
-/// `unit->mTrailEffectTimer`
-pub const EE_UNITS_UC_TRAIL_TIMER: i32 = 469;
-/// `gEffectManager->CreateUnitEffect(unit, class->mTrailEffect, NULL, 0, 0, 0)`
-pub const EE_UNITS_UC_TRAIL_EFFECT_ON: i32 = 471;
-/// `unit->SetTrailEffectTimer(class->mTrailEffect->mTime1)`
-pub const EE_UNITS_UC_RESET_TRAIL_TIMER: i32 = 472;
-/// `unit->mWakeTimer`
-pub const EE_UNITS_UC_WAKE_TIMER: i32 = 473;
-/// `f[0] = unit->GetInverseMaxVelocity()`
-pub const EE_UNITS_UC_INVERSE_MAX_VELOCITY: i32 = 475;
-/// `class->mRippleEffect->mTime1`
-pub const EE_UNITS_UC_RIPPLE_TIME1: i32 = 476;
-/// `class->mRippleEffect->mTime2`
-pub const EE_UNITS_UC_RIPPLE_TIME2: i32 = 477;
-/// `unit->GetModel()->GetTagPoints(unit->GetAnimation(), 0x22)`
-pub const EE_UNITS_UC_RIPPLE_TAGS: i32 = 478;
-/// tag point list `a`'s `mPoints.size()`
-pub const EE_UNITS_UC_TAGS_SIZE: i32 = 479;
-/// tag point list `a`'s `Scale(the transformation at b, unit->mPhysicalModel.GetScale())`
-pub const EE_UNITS_UC_TAGS_SCALE: i32 = 481;
-/// tag point list `a`'s `GetTagPoint(b)->GetPoint(unit->mPhysicalModel.GetFrame(), the transformation at c, f[0..3])`
-pub const EE_UNITS_UC_TAG_POINT_AT: i32 = 482;
-/// `gEffectManager->CreateTransformationEffect(the supplied transformation, class->mRippleEffect, NULL)`
-pub const EE_UNITS_UC_RIPPLE_EFFECT_AT: i32 = 484;
 /// `unit->mStats->mHealingPoints`
 pub const EE_UNITS_UC_HEALING_POINTS: i32 = 485;
 /// `unit->GetCargo(b)`
@@ -332,87 +308,56 @@ pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `UpdateTrail(unit)`: the trail timer counted down; the class's trail effect each time it runs out.
 pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
-    let time = s.s(EE_UNITS_UC_TRAIL_TIMER) as i32;
+    let time = h.trail_timer(unit);
     if time > 0 {
-        let mut left = time.wrapping_sub(s.h.tick_ms());
-        if left < 0 {
-            left = 0;
-        }
-        s.h.edit_unit(s.unit, UnitEdit::TrailTimer(left));
-    } else {
-        s.s(EE_UNITS_UC_TRAIL_EFFECT_ON);
-        s.s(EE_UNITS_UC_RESET_TRAIL_TIMER);
+        let left = time.wrapping_sub(h.tick_ms()).max(0);
+        h.edit_unit(unit, UnitEdit::TrailTimer(left));
+    } else if let Some(duration) = h.emit_trail(class, unit) {
+        h.edit_unit(unit, UnitEdit::TrailTimer(duration));
     }
 }
 
-/// `UpdateRipples(unit)`: ripples behind a unit on water at a rate that grows with its speed.
+/// The interval between ripples shrinks as a unit approaches its maximum speed.
 pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h: &mut *h, class, unit };
-    let tile = s.h.unit_tile(unit);
-    if tile == 0 {
+    let tile = h.unit_tile(unit);
+    if tile == 0 || !matches!(h.tile_terrain(tile), TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER) {
         return;
     }
-    let terrain = s.a(EE_UNITS_UC_TILE_TERRAIN, tile);
-    if terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_SHALLOW_WATER {
-        return;
-    }
-    let time = s.s(EE_UNITS_UC_WAKE_TIMER) as i32;
-    let progress = s.h.unit_velocity(s.unit);
-    let rate = s.float(EE_UNITS_UC_INVERSE_MAX_VELOCITY, 0, 0) * progress;
-    let maximum = s.s(EE_UNITS_UC_RIPPLE_TIME2) as u32;
-    let time1 = s.s(EE_UNITS_UC_RIPPLE_TIME1) as u32;
-    if (time as f32) < maximum as f32 - maximum.wrapping_sub(time1) as f32 * rate {
-        let new_time = time.wrapping_add(s.h.tick_ms());
-        if s.s(EE_UNITS_UC_WAKE_TIMER) as i32 != new_time {
-            s.h.edit_unit(unit, UnitEdit::WakeTimer(new_time));
-        }
+    let time = h.wake_timer(unit);
+    let velocity = h.unit_velocity(unit);
+    let rate = h.inverse_max_velocity(unit) * velocity;
+    let [min, max] = h.ripple_times(class);
+    let next = if (time as f32) < max as f32 - max.wrapping_sub(min) as f32 * rate {
+        time.wrapping_add(h.tick_ms())
     } else {
         create_ripples(h, class, unit);
-        let mut s = S { h, class, unit };
-        if s.s(EE_UNITS_UC_WAKE_TIMER) != 0 {
-            s.h.edit_unit(unit, UnitEdit::WakeTimer(0));
-        }
+        0
+    };
+    if h.wake_timer(unit) != next {
+        h.edit_unit(unit, UnitEdit::WakeTimer(next));
     }
 }
 
-/// `CreateRipples(unit)`: the class's ripple effect at the model's ripple tag points under water, when the player
-/// sees the unit.
-// the original's `!(a < 0.0f)` tests (a NaN height passes them)
-#[allow(clippy::neg_cmp_op_on_partial_ord)]
+/// Only visible units leave ripples, at model tags below the water surface.
 pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
-    let mut effect = GeTransformation::IDENTITY;
-    let mut model = GeTransformation::IDENTITY;
-    let tags = s.s(EE_UNITS_UC_RIPPLE_TAGS) as u64;
-    if tags == 0 || s.a(EE_UNITS_UC_TAGS_SIZE, tags) == 0 || !s.h.seen_by_current(unit) {
+    let count = h.ripple_points(unit);
+    if count == 0 || !h.seen_by_current(unit) {
         return;
     }
-    s.h.read_transform(unit, &mut model.m);
-    s.h.uc_typed(UcTypedOp::ScaleTags { class, unit, list: tags, matrix: &mut model });
-    let mut i = 0i64;
-    while (i as u64) < s.a(EE_UNITS_UC_TAGS_SIZE, tags) as u64 {
-        let mut location = [0.0f32; 3];
-        s.h.uc_typed(UcTypedOp::ProjectedTag {
-            class,
-            unit,
-            list: tags,
-            index: i as usize,
-            matrix: &model,
-            out: &mut location,
-        });
-        let y = floor(location[1]);
-        let x = floor(location[0]);
-        let tile = s.h.tile_at([x as i32, y as i32]);
-        i += 1;
-        if tile == 0 || !(s.h.ground_height(tile) < 0.0) || !(location[2] < 0.0) {
-            continue;
+    let mut model = GeTransformation::IDENTITY;
+    h.read_transform(unit, &mut model.m);
+    crate::geom::graphic::scale(&mut model, h.physical_scale(unit));
+    let mut effect = GeTransformation::IDENTITY;
+    for index in 0..count {
+        let location = model.apply_point(h.ripple_offset(unit, index));
+        let tile = h.tile_at([floor(location.x) as i32, floor(location.y) as i32]);
+        if tile != 0 && h.ground_height(tile) < 0.0 && location.z < 0.0 {
+            effect.set_orientation(RotationOrder::Ypr, um_arctan2(model.m[1][0], model.m[0][0]), 0.0, 0.0);
+            effect.m[0][3] = location.x;
+            effect.m[1][3] = location.y;
+            effect.m[2][3] = location.z;
+            h.emit_ripple(class, &effect);
         }
-        effect.set_orientation(RotationOrder::Ypr, um_arctan2(model.m[1][0], model.m[0][0]), 0.0, 0.0);
-        effect.m[0][3] = location[0];
-        effect.m[1][3] = location[1];
-        effect.m[2][3] = location[2];
-        s.h.uc_typed(UcTypedOp::Ripple { class: s.class, unit: s.unit, matrix: &effect.m });
     }
 }
 

@@ -102,20 +102,9 @@ pub(crate) fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
 
 /// The statement `op` of a body's host `kind` when it is a plain one (`class` the class, `unit` its unit, `a` an
 /// object, `b` and `c` values, `f` floats in and out); None for the C++ host's.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn uc_view(
-    scratch: &mut super::uc_scratch_view::Scratch,
-    op: i32,
-    class: u64,
-    unit: u64,
-    a: u64,
-    b: i64,
-    c: i64,
-    f: &mut [f32; 4],
-) -> Option<i64> {
+pub(crate) fn uc_view(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     crate::units::uu_host::read(|t| {
         let x = Ctx { t, class, unit, a };
-        if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, f) {
             return Some(v);
         }
         base(&x, op, b, c, f)
@@ -153,18 +142,8 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         // the per-tick bodies'
             0
         }
-        EE_UNITS_UC_TRAIL_TIMER => long(u()?.complex_fields().mTrailEffectTimer),
-        EE_UNITS_UC_WAKE_TIMER => long(u()?.complex_fields().mWakeTimer),
         EE_UNITS_UC_HEALING_POINTS => long(u()?.stats()?.upgrade().fields.mHealingPoints),
         EE_UNITS_UC_UNIT_REGIONS => world()?.map()?.unit_regions() as usize as i64,
-        EE_UNITS_UC_RIPPLE_TIME1 | EE_UNITS_UC_RIPPLE_TIME2 => {
-            let r = effect_fields(cls()?.links().mRippleEffect.raw() as u64);
-            if op == EE_UNITS_UC_RIPPLE_TIME1 {
-                ulong(r.mTime1)
-            } else {
-                long(r.mTime2)
-            }
-        }
         _ => return None,
     })
 }
