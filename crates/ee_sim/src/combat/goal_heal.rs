@@ -15,7 +15,7 @@
 //! `RepairPointers` the target holds the saved id. Determinism: plain copies; the work's arithmetic is shots.rs's
 //! `heal_work` (the original's `Work` already called it).
 
-use crate::combat::goal_objects::{set_goal_kind, with_goal_kind, EeCombatGoalArgs, GoalHost};
+use crate::combat::goal_objects::{set_goal_kind, with_goal_kind, EeCombatGoalArgs, GoalCapture, GoalHost};
 use crate::units::rust_goal::GoalOp;
 use crate::world::goal::GoalKind;
 
@@ -174,7 +174,7 @@ pub fn work<H: GoalHost>(h: &mut H, goal: u64, unit: u64) {
         }
     }
     let x = heal_of(goal);
-    op(h, GoalOp::CaptureHealWork, unit, x.target as i64, i64::from(x.elapsed));
+    h.capture(unit, x.target, GoalCapture::HealWork { elapsed: x.elapsed });
 }
 
 fn write<H: GoalHost>(h: &mut H, code: GoalOp, value: i64) -> i32 {

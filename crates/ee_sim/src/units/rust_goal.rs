@@ -535,13 +535,8 @@ pub enum GoalOp {
     ReleaseHealEffect,
     /// `EECanHeal(unit, args[0])`.
     CanHeal,
-    /// TEST ONLY: `EECombatCaptureHealWork(unit, args[0], args[1])` (CBSO).
-    CaptureHealWork,
     /// the unit's class has a projectile class
     ProjectileClass,
-    /// TEST ONLY: `EECombatCaptureGoal(io.i[0], io.i[1], a, io.i[2], io.i[3], point io.i[4..7] (bits), extras io.i[7]
-    /// low and high words)`
-    Capture,
     /// the goal object `a`'s `mPathAttempts`
     PathAttempts,
     /// the save version `io.i[0]`.`io.i[1]`: 1 the live state (`EESaveHasLiveState`), 2 the goal ghosts

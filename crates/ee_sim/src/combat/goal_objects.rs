@@ -12,8 +12,55 @@ pub const ACTION_CHECK_RANGE: i32 = 2013;
 /// The arguments and answers of one host operation.
 pub type EeCombatGoalArgs = [i64; 8];
 
+/// Values recorded after a goal call. Keep signed tiles and raw float bits
+/// separate until the final little-endian capture record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GoalCapture {
+    Destination { kind: u8, grouped: bool, point: [u32; 3], tile: [i32; 2] },
+    Suits { kind: u8, result: bool, point: [u32; 3] },
+    HealWork { elapsed: u32 },
+}
+
+impl GoalCapture {
+    fn emit(self, [unit, target]: [u32; 2], hp: i32, fold: impl FnOnce(crate::combat::capture_fold::Batch, &[u8])) {
+        use crate::combat::capture_fold::Batch;
+
+        let words = match self {
+            Self::Destination { kind, grouped, point: [x, y, z], tile: [tx, ty] } => {
+                [1, u32::from(kind), unit, target, u32::from(grouped), x, y, z, tx as u32, ty as u32]
+            }
+            Self::Suits { kind, result, point: [x, y, z] } => {
+                [2, u32::from(kind), unit, target, u32::from(result), x, y, z, 0, 0]
+            }
+            Self::HealWork { elapsed } => {
+                let words = [6, unit, target, hp as u32, elapsed];
+                return fold(Batch::Shots, words.map(u32::to_le_bytes).as_flattened());
+            }
+        };
+        fold(Batch::GoalObjects, words.map(u32::to_le_bytes).as_flattened());
+    }
+}
+
 /// Combat goal operations supplied by the simulation or a test host.
 pub trait GoalHost {
+    fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
+        #[cfg(not(test))]
+        {
+            let (ids, hp) = read_world(|w| {
+                let lookup =
+                    |handle| crate::combat::world_views::unit_id_in(w, handle).and_then(|id| w.units().get(id));
+                let unit = lookup(unit);
+                let target = lookup(target);
+                (
+                    [unit.map_or(0, |u| u.rts.mUnitID), target.map_or(0, |u| u.rts.mUnitID)],
+                    target.map_or(0, |u| u.unit.mHitPoints),
+                )
+            });
+            sample.emit(ids, hp, crate::combat::capture_fold::fold);
+        }
+        #[cfg(test)]
+        panic!("unexpected combat capture {unit} {target} {sample:?}")
+    }
     fn step(&mut self, kind: CombatGoal, unit: u64, goal: u64, target: u64) {
         #[cfg(not(test))]
         crate::combat::cg_goal::game::step(kind, unit, goal, target);
@@ -166,8 +213,11 @@ fn view_op(code: GoalOp, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
 
     use crate::combat::world_views::write_unit;
     use crate::world::WorldView;
-    if let Some(r) = capture_op(code, unit, a) {
-        return Some(r);
+    if code == GoalOp::ProjectileClass {
+        return read_world(|w| {
+            let class = crate::world::UnitView::from_world_handle(w, unit)?.class_in(w)?;
+            Some(i64::from(class.unit_class().links.mProjectileClass.and_then(|id| w.class(id)).is_some()))
+        });
     }
     if code == GoalOp::SaveFlags {
         let (major, minor) = (a[0] as u32, a[1] as u32);
@@ -260,69 +310,6 @@ fn view_op(code: GoalOp, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
                     pl.fields.mNumAttacks = attacks.wrapping_add(1);
                 }
             });
-            Some(0)
-        }
-    }
-}
-
-/// The goal host's projectile test and its TEST ONLY records (the units' behaviour lane, round 2; they were
-/// EEUGRust.cpp `GoalOp`'s cases): the class's projectile class set, the CBGO record of a goal
-/// call (`EECombatCaptureGoal`) and the CBSO record of a heal's work (`EECombatCaptureHealWork`), folded by
-/// capture_fold.rs.
-#[cfg(not(test))]
-fn capture_op(code: GoalOp, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
-    use crate::combat::capture_fold::{fold as fold_bytes, EE_COMBAT_FOLD_GOAL_OBJECTS, EE_COMBAT_FOLD_SHOTS};
-
-    /// `EE_COMBAT_SO_HEAL_WORK`
-    const SO_HEAL_WORK: u32 = 6;
-    if !matches!(code, GoalOp::ProjectileClass | GoalOp::Capture | GoalOp::CaptureHealWork) {
-        return None;
-    }
-    let fold = |which: crate::combat::capture_fold::Batch, words: &[u32]| {
-        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-        fold_bytes(which, &bytes);
-    };
-    match code {
-        GoalOp::ProjectileClass => read_world(|w| {
-            let class = crate::world::UnitView::from_world_handle(w, unit)?.class_in(w)?;
-            Some(i64::from(class.unit_class().links.mProjectileClass.and_then(|id| w.class(id)).is_some()))
-        }),
-        GoalOp::Capture => {
-            let (unit_id, other_id) = read_world(|w| {
-                let id_in = |h: u64| {
-                    crate::combat::world_views::unit_id_in(w, h)
-                        .and_then(|id| w.units().get(id))
-                        .map_or(0, |u| u.rts.mUnitID)
-                };
-                (id_in(unit), id_in(a[2] as u64))
-            });
-            let words = [
-                a[0] as u32,
-                a[1] as u32,
-                unit_id,
-                other_id,
-                a[3] as u32,
-                a[4] as u32,
-                a[5] as u32,
-                a[6] as u32,
-                a[7] as u32,
-                (a[7] as u64 >> 32) as u32,
-            ];
-            fold(EE_COMBAT_FOLD_GOAL_OBJECTS, &words);
-            Some(0)
-        }
-        _ => {
-            let (unit_id, target_id, target_hp) = read_world(|w| {
-                let unit_id = crate::combat::world_views::unit_id_in(w, unit)
-                    .and_then(|id| w.units().get(id))
-                    .map_or(0, |u| u.rts.mUnitID);
-                let (tid, thp) = crate::combat::world_views::unit_id_in(w, a[0] as u64)
-                    .and_then(|id| w.units().get(id))
-                    .map_or((0, 0), |u| (u.rts.mUnitID, u.unit.mHitPoints as u32));
-                (unit_id, tid, thp)
-            });
-            let words = [SO_HEAL_WORK, unit_id, target_id, target_hp, a[1] as u32];
-            fold(EE_COMBAT_FOLD_SHOTS, &words);
             Some(0)
         }
     }

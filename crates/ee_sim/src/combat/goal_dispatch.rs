@@ -4,7 +4,7 @@ use crate::combat::goal_attack::{self as attack, attack_of};
 use crate::combat::goal_heal::{self as heal, heal_of, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
 use crate::combat::goal_objects::{
     goal_drop, ground_checksum, ground_create, ground_destination, ground_load, ground_save, ground_target_bits,
-    EeCombatGoalArgs, EeCombatGoalIo, EeCombatGoalTable, GoalHost, TableHost, ACTION_CHECK_RANGE,
+    EeCombatGoalArgs, EeCombatGoalIo, EeCombatGoalTable, GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
     ACTION_INITIAL_ATTACK_STATE,
 };
 use crate::units::rust_goal::GoalAction;
@@ -14,8 +14,6 @@ use crate::units::rust_goal::GoalOp;
 pub const GOAL_ATTACK_UNIT: u8 = 2;
 pub const GOAL_ATTACK_GROUND: u8 = 3;
 use crate::combat::goals::CombatGoal;
-const GO_DESTINATION: i64 = 1;
-const GO_SUITS: i64 = 2;
 
 fn args(values: &[i64]) -> EeCombatGoalArgs {
     let mut a = [0i64; 8];
@@ -249,11 +247,7 @@ fn heal_body<H: GoalHost>(
         GoalAction::MaxPathAttempts => 3,
         GoalAction::Suits => {
             let result = heal::suits(h, goal, a);
-            h.op(
-                GoalOp::Capture,
-                a,
-                &mut args(&[GO_SUITS, i64::from(GOAL_HEAL_UNIT), target as i64, i64::from(result)]),
-            );
+            h.capture(a, target, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result, point: [0; 3] });
             i64::from(result)
         }
         GoalAction::Work => {
@@ -347,21 +341,7 @@ pub fn body<H: GoalHost>(
             *point = floats(out);
             let (target, tile) = if ground { (0, [0, 0]) } else { (attack_of(goal).target, attack_of(goal).tile) };
             let group = h.op(GoalOp::HasGroup, a, &mut [0; 8]);
-            let extras = i64::from(tile[0] as u32) | (i64::from(tile[1] as u32) << 32);
-            h.op(
-                GoalOp::Capture,
-                a,
-                &mut args(&[
-                    GO_DESTINATION,
-                    i64::from(kind),
-                    target as i64,
-                    group,
-                    i64::from(out[0]),
-                    i64::from(out[1]),
-                    i64::from(out[2]),
-                    extras,
-                ]),
-            );
+            h.capture(a, target, GoalCapture::Destination { kind, grouped: group != 0, point: out, tile });
             0
         }
         GoalAction::StartAction => i64::from(ACTION_CHECK_RANGE),
@@ -431,19 +411,7 @@ pub fn body<H: GoalHost>(
             } else {
                 (attack::suits(h, goal, a), attack_of(goal).target, [0; 3])
             };
-            h.op(
-                GoalOp::Capture,
-                a,
-                &mut args(&[
-                    GO_SUITS,
-                    i64::from(kind),
-                    target as i64,
-                    i64::from(result),
-                    i64::from(point[0]),
-                    i64::from(point[1]),
-                    i64::from(point[2]),
-                ]),
-            );
+            h.capture(a, target, GoalCapture::Suits { kind, result, point });
             i64::from(result)
         }
         GoalAction::SetPathAttempts => {
