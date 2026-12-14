@@ -109,8 +109,6 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_SET_ANIMATION_FRAME) => {
                 done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME, u, n, b as u32 as i64))
             }
-            (_, EE_UNITS_UC_RELEASE_SOUND) => done(ee_units_cu_small(EE_UNITS_CU_S_DO_RELEASE_SOUND, u, n, 0)),
-            (_, EE_UNITS_UC_SET_SOUND) => done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_SOUND, u, o, 0)),
             (_, EE_UNITS_UC_FIRE_SHOT) => {
                 crate::units::ucn_noted::ee_units_ucn_fire_shot(class, unit);
                 0

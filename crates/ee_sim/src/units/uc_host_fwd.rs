@@ -13,7 +13,7 @@ use crate::combat::goal_attack::attack_of;
 
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls::ee_units_goal_point;
-use crate::units::host_fwd::{graphic_effect, unit_model_state, world_float};
+use crate::units::host_fwd::{graphic_effect, world_float};
 use crate::units::rec::with_unit;
 use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
@@ -201,24 +201,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::ids::AreaOwnerHandle::opt_raw(crate::world::game_hooks::area_records().fields(a as usize).mUnit)
                 as i64
         }
-        EE_UNITS_UC_IN_VIEW => {
-            // Query at the sound refresh point, after its tick filters. Never
-            // hold the unit arena while taking camera or model reader locks.
-            use crate::geom::visibility::{frame_visible, volumes_visible};
-            let (location, scale, model, frame, built) = with_unit(unit, |u| {
-                let m = &u.physical_model;
-                (m.location, m.scale, m.model, m.frame, m.built_volumes)
-            })
-            .expect("live sound unit");
-            let shared = crate::world::game_hooks::shared();
-            let (viewport, ortho) = shared.camera.projection();
-            i64::from(match built {
-                Some(volumes) => volumes_visible(&location, scale, &volumes, &viewport, ortho),
-                None => model
-                    .and_then(|id| shared.models.info(id))
-                    .is_some_and(|info| frame_visible(&location, scale, &info, frame, &viewport, ortho)),
-            })
-        }
         // These operations need the live RTS world's camera or player slots.
         // Copy only the requested data before any callback can change them.
         EE_UNITS_UC_R_IS_SEEN => {
@@ -243,40 +225,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             audio::play(a, Playback::DefaultVolume);
             0
         }
-        EE_UNITS_UC_SOUND_NONE | EE_UNITS_UC_SOUND_SAMPLE | EE_UNITS_UC_SET_SOUND_PARAMETERS => {
-            let node = with_unit(unit, |u| u.complex.mSound)
-                .flatten()
-                .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id));
-            match op {
-                EE_UNITS_UC_SOUND_NONE => i64::from(node.is_none_or(|n| n.instance() == u32::MAX)),
-                EE_UNITS_UC_SOUND_SAMPLE => i64::from(node.map_or(u32::MAX, |n| n.sample())),
-                _ => {
-                    if let Some(n) = node {
-                        n.parameters([f[0], f[1], f[2]]);
-                    }
-                    0
-                }
-            }
-        }
-        EE_UNITS_UC_STOP_SOUND | EE_UNITS_UC_IS_LOOPING => {
-            let node = crate::ids::SoundInstanceHandle::from_u64(a)
-                .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id));
-            if let Some(node) = node {
-                let looping = node.looping();
-                if op == EE_UNITS_UC_IS_LOOPING {
-                    return Some(i64::from(looping));
-                }
-                node.stop(!looping);
-            }
-            0
-        }
-        EE_UNITS_UC_PLAY_REFERENCED => audio::referenced(a, [f[0], f[1], f[2]]) as i64,
-        EE_UNITS_UC_NODE_DEREFERENCE => {
-            if let Some(id) = crate::ids::SoundInstanceHandle::from_u64(a) {
-                crate::world::game_hooks::shared().sounds.release(id);
-            }
-            0
-        }
         EE_UNITS_UC_R_CONTINENT_IS_LAND => i64::from(
             crate::astar::objects::with_continent(a, |c| c.category).unwrap_or(0)
                 == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8,
@@ -292,12 +240,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 pid,
                 None,
             )) as i64
-        }
-        EE_UNITS_UC_SOUND_PARAMETERS => {
-            let [v, pan, pitch, _] = f;
-            let mut outs = crate::units::uc_rest::SoundOuts { volume: v, pan, pitch };
-            crate::units::uck_dispatch::game::sound_params([class, unit, a], &mut outs);
-            0
         }
         EE_UNITS_UC_LAUNCH_PROJECTILE => {
             i64::from(crate::units::uck_dispatch::game::launch_projectile(a, b as u64, [f[0], f[1], f[2]]))
@@ -417,20 +359,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             } else {
                 0x2a
             }
-        }
-        EE_UNITS_UC_MODEL_SOUND1
-        | EE_UNITS_UC_MODEL_SOUND2
-        | EE_UNITS_UC_MODEL_SOUNDS1_AT
-        | EE_UNITS_UC_MODEL_SOUNDS2_AT => {
-            let m = unit_model_state(unit);
-            let second = matches!(op, EE_UNITS_UC_MODEL_SOUND2 | EE_UNITS_UC_MODEL_SOUNDS2_AT);
-            let index = if matches!(op, EE_UNITS_UC_MODEL_SOUNDS1_AT | EE_UNITS_UC_MODEL_SOUNDS2_AT) {
-                b as usize
-            } else {
-                m.animation
-            };
-            crate::world::game_hooks::shared().graphics.part(m.handle, index, crate::geom::graphic::Tags::Count).sounds
-                [usize::from(second)] as i64
         }
         EE_UNITS_UC_MODEL_TAGS => {
             let m = crate::units::host_fwd::unit_model(unit);
