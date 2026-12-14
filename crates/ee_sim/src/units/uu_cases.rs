@@ -29,7 +29,6 @@ enum Field {
     GateSidePart,
     ProductionTime,
     Paid,
-    CollisionState,
     LastResource,
     UnitType,
     Deletable,
@@ -157,7 +156,6 @@ impl Field {
             })),
             ProductionTime => unit().map_or(0, |u| u.complex.mProductionTime as i64),
             Paid => i64::from(unit().is_some_and(|u| u.complex.mIsPaidFor)),
-            CollisionState => unit().map_or(0, |u| u.complex.mCollisionState as i64),
             LastResource => unit().map_or(0, |u| w.units().handle_of_opt(u.complex.mLastResource) as i64),
             UnitType => class().map_or(0, |c| c.fields.mUnitType as i64),
             Deletable => i64::from(class().is_some_and(|c| c.fields.mIsDeletable)),
@@ -178,8 +176,6 @@ enum Edit {
     SightEnabled(bool),
     ClearProduction,
     Paid,
-    ClearCount,
-    ClearState,
     ClearResource,
 }
 
@@ -196,15 +192,10 @@ pub(super) fn clear_garrison(unit: u64) {
 
 impl Edit {
     fn body(op: i32) -> Option<Self> {
-        use crate::units::uu_body::{
-            EE_UNITS_UB_CLEAR_COLLISION_COUNT, EE_UNITS_UB_CLEAR_COLLISION_STATE, EE_UNITS_UB_CLEAR_PRODUCTION_TIME,
-            EE_UNITS_UB_SET_PAID_FOR,
-        };
+        use crate::units::uu_body::{EE_UNITS_UB_CLEAR_PRODUCTION_TIME, EE_UNITS_UB_SET_PAID_FOR};
         Some(match op {
             EE_UNITS_UB_CLEAR_PRODUCTION_TIME => Edit::ClearProduction,
             EE_UNITS_UB_SET_PAID_FOR => Edit::Paid,
-            EE_UNITS_UB_CLEAR_COLLISION_COUNT => Edit::ClearCount,
-            EE_UNITS_UB_CLEAR_COLLISION_STATE => Edit::ClearState,
             _ => return None,
         })
     }
@@ -223,8 +214,6 @@ impl Edit {
         match self {
             Self::ClearProduction => u.complex.mProductionTime = 0,
             Self::Paid => u.complex.mIsPaidFor = true,
-            Self::ClearCount => u.complex.mCollisionResolutionCount = 0.0,
-            Self::ClearState => u.complex.mCollisionState = 0,
             Self::ClearResource => u.unit.mResourceAmount = 0,
             Self::Chain(_) | Self::SightEnabled(_) => unreachable!(),
         }
@@ -234,8 +223,8 @@ impl Edit {
 /// Unit-body record reads and edits.
 pub(crate) fn ub(op: i32, a: u64) -> Option<i64> {
     use crate::units::uu_body::{
-        EE_UNITS_UB_COLLISION_STATE, EE_UNITS_UB_HIT_FRACTION, EE_UNITS_UB_HIT_POINTS, EE_UNITS_UB_IS_BUILT,
-        EE_UNITS_UB_IS_PAID_FOR, EE_UNITS_UB_MAX_HIT_POINTS, EE_UNITS_UB_PRODUCTION_TIME,
+        EE_UNITS_UB_HIT_FRACTION, EE_UNITS_UB_HIT_POINTS, EE_UNITS_UB_IS_BUILT, EE_UNITS_UB_IS_PAID_FOR,
+        EE_UNITS_UB_MAX_HIT_POINTS, EE_UNITS_UB_PRODUCTION_TIME,
     };
     if let Some(edit) = Edit::body(op) {
         return Some(edit_field(edit, a));
@@ -247,7 +236,6 @@ pub(crate) fn ub(op: i32, a: u64) -> Option<i64> {
         EE_UNITS_UB_MAX_HIT_POINTS => Field::MaxHp,
         EE_UNITS_UB_HIT_POINTS => Field::HitPoints,
         EE_UNITS_UB_IS_PAID_FOR => Field::Paid,
-        EE_UNITS_UB_COLLISION_STATE => Field::CollisionState,
         _ => return None,
     };
     Some(read_field(field, a))
@@ -309,16 +297,11 @@ pub(crate) mod calls {
 
     use crate::units::dm_body;
 
-    fn ptr_mut<T>(addr: u64) -> *mut T {
-        std::ptr::with_exposed_provenance_mut(addr as usize)
-    }
-
     /// Unit-body queries.
-    pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
+    pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
         use crate::units::uu_body::{
-            EE_UNITS_UB_ADD_FOR_UNSEEN, EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_UB_CLEAR_BLOCKING,
-            EE_UNITS_UB_CLEAR_BUILD_TARGETS, EE_UNITS_UB_DROP_PATH, EE_UNITS_UB_DROP_UNSUITED_GOALS,
-            EE_UNITS_UB_IGNORE_TARGET, EE_UNITS_UB_OUTERMOST_CARRIER, EE_UNITS_UB_PLAY_EFFECT,
+            EE_UNITS_UB_ADD_FOR_UNSEEN, EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_UB_CLEAR_BUILD_TARGETS,
+            EE_UNITS_UB_DROP_UNSUITED_GOALS, EE_UNITS_UB_PLAY_EFFECT,
         };
         Some(match op {
             EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES => {
@@ -344,21 +327,6 @@ pub(crate) mod calls {
             EE_UNITS_UB_ADD_FOR_UNSEEN => {
                 dm_body::add_for_unseen_unit(&mut dm_body::game::Game::default(), a);
                 0
-            }
-            EE_UNITS_UB_CLEAR_BLOCKING => {
-                crate::units::cu_world::set_blocking_unit(&mut crate::units::cu_body::game::Game::default(), a, 0);
-                0
-            }
-            EE_UNITS_UB_DROP_PATH => {
-                crate::units::waypoints::ee_units_waypoints_drop(a);
-                0
-            }
-            EE_UNITS_UB_IGNORE_TARGET => {
-                crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), a, b);
-                0
-            }
-            EE_UNITS_UB_OUTERMOST_CARRIER => {
-                crate::units::cu_inline::ee_units_cu_outermost_carrier(ptr_mut(a)) as usize as i64
             }
             _ => return None,
         })

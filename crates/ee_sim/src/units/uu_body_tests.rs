@@ -4,6 +4,18 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c, d, e), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    actions: Vec<(u64, i64)>,
+    changed: Vec<(u64, u64)>,
+    assigned: Vec<(u64, u64, bool)>,
+    attack_goal: u64,
+    target: u64,
+    replacements: Vec<(u64, [u64; 2])>,
+    reset: Vec<u64>,
+    ignored: Vec<(u64, u64)>,
+    searches: Vec<(u64, u64, [i32; 2], u8)>,
+    excluded: Vec<u64>,
+    ends: [u64; 2],
+    distances: BTreeMap<u64, f32>,
     placements: BTreeMap<u64, Placement>,
     players: BTreeMap<i64, u64>,
     local: u64,
@@ -151,6 +163,45 @@ impl ConstructionHost for Mock {
 }
 
 impl UbHost for Mock {
+    fn start_action(&mut self, unit: u64, action: i64) {
+        self.actions.push((unit, action));
+    }
+    fn action_changed(&mut self, class: u64, unit: u64) {
+        self.changed.push((class, unit));
+    }
+    fn assign_farm(&mut self, worker: u64, farm: u64, gather: bool) {
+        self.assigned.push((worker, farm, gather));
+    }
+    fn attack_target(&self, _goal: u64) -> u64 {
+        self.target
+    }
+    fn replace_goal_target(&mut self, goal: u64, targets: [u64; 2]) {
+        self.replacements.push((goal, targets));
+    }
+    fn reset_path(&mut self, unit: u64) {
+        self.reset.push(unit);
+    }
+    fn ignore_target(&mut self, unit: u64, target: u64) {
+        self.ignored.push((unit, target));
+    }
+    fn search_near_old(&mut self, unit: u64, target: u64, tile: [i32; 2], radius: u8) {
+        self.searches.push((unit, target, tile, radius));
+    }
+    fn outermost(&self, unit: u64) -> u64 {
+        unit
+    }
+    fn can_target_part(&mut self, _unit: u64, part: u64) -> bool {
+        !self.excluded.contains(&part)
+    }
+    fn attack_goal(&self, _unit: u64) -> u64 {
+        self.attack_goal
+    }
+    fn gate_ends(&self, _link: u64) -> [u64; 2] {
+        self.ends
+    }
+    fn distance_squared(&self, _unit: u64, target: u64) -> f32 {
+        self.distances[&target]
+    }
     fn placement(&self, unit: u64) -> Placement {
         self.placements.get(&unit).copied().unwrap_or_default()
     }
@@ -584,24 +635,42 @@ fn the_class_graphic_follows_the_tile_size() {
 
 #[test]
 fn a_linked_target_hands_the_attack_to_its_next_live_piece() {
-    let mut h = Mock::default()
+    let mut h = Mock { attack_goal: 70, target: 60, ..Default::default() }
         .place(60, |p| p.next = 61)
-        .answer(EE_UNITS_UB_OUTERMOST_CARRIER, 60, 60)
-        .place(61, |p| p.next = 62)
-        .answer(EE_UNITS_UB_LOAD_ATTACK_GOAL, UNIT, 70)
-        .answer(EE_UNITS_UB_ATTACK_TARGET, 70, 60);
+        .place(61, |p| p.next = 62);
     find_new_target_near_old(&mut h, UNIT, 60);
-    assert_eq!(h.find(EE_UNITS_UB_GOAL_REPLACE_UNIT), vec![(EE_UNITS_UB_GOAL_REPLACE_UNIT, 70, 60, 61, 0, 0)]);
-    assert_eq!(h.find(EE_UNITS_UB_START_ACTION)[0].3, ACTION_CHECK_RANGE);
-    assert_eq!(h.count(EE_UNITS_UB_FIND_NEW_TARGET), 0);
+    assert_eq!(h.ignored, [(UNIT, 60)]);
+    assert_eq!(h.replacements, [(70, [60, 61])]);
+    assert_eq!(h.actions, [(UNIT, ACTION_CHECK_RANGE)]);
+    assert_eq!(h.reset, [UNIT]);
+    assert!(h.searches.is_empty());
 }
 
 #[test]
 fn a_lone_target_searches_two_tiles_around_it() {
     let mut h = Mock::default().place(60, |p| p.tile = [5, 6]);
     find_new_target_near_old(&mut h, UNIT, 60);
-    assert_eq!(h.find(EE_UNITS_UB_FIND_NEW_TARGET), vec![(EE_UNITS_UB_FIND_NEW_TARGET, 60, UNIT, 5, 6, 2)]);
-    assert_eq!(h.count(EE_UNITS_UB_NO_TARGET_TRACE), 1);
+    assert_eq!(h.searches, [(UNIT, 60, [5, 6], 2)]);
+}
+
+#[test]
+fn skipped_gate_part_searches_around_the_closer_end_preferring_first_on_ties() {
+    let mut h = Mock {
+        excluded: vec![61],
+        ends: [71, 72],
+        distances: BTreeMap::from([(71, 4.), (72, 1.)]),
+        ..Default::default()
+    }
+    .with_unit_class(60, CLASS)
+    .with_class(ClassSummary { handle: CLASS, category: CATEGORY_GATE, ..Default::default() })
+    .place(60, |p| p.next = 61)
+    .place(61, |p| p.next = 62)
+    .place(71, |p| p.tile = [1, 2])
+    .place(72, |p| p.tile = [3, 4]);
+    find_new_target_near_old(&mut h, UNIT, 60);
+    h.distances.insert(72, 4.);
+    find_new_target_near_old(&mut h, UNIT, 60);
+    assert_eq!(h.searches, [(UNIT, 72, [3, 4], 1), (UNIT, 71, [1, 2], 1)]);
 }
 
 #[test]

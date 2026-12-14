@@ -31,6 +31,7 @@ pub(crate) enum UnitEdit {
     NextTriggerTime(u32),
     ExitingUnit(i32),
     ClearCollisionCount,
+    ClearCollisionState,
 }
 
 impl UnitEdit {
@@ -92,6 +93,7 @@ impl UnitEdit {
                     u.complex.mHeight = height;
                 }
             }
+            Self::ClearCollisionState => u.complex.mCollisionState = 0,
             Self::ClearCollisionCount => u.complex.mCollisionResolutionCount = 0.0,
             Self::NextTriggerTime(time) => u.complex.mNextTriggerTime = time,
             Self::ClearTargetSearchTimer
@@ -165,6 +167,7 @@ mod eu_world_tests {
         let (linked, _) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let mut source = Box::new(crate::world::Unit::new(false));
         source.complex.mCollisionResolutionCount = 2.5;
+        source.complex.mCollisionState = 1;
         let (id, unit) = w.units_mut().insert(source, false);
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(linked);
 
@@ -173,12 +176,14 @@ mod eu_world_tests {
         NextTriggerTime(123).apply_in(&mut w, unit);
         ExitingUnit(-1).apply_in(&mut w, unit);
         ClearCollisionCount.apply_in(&mut w, unit);
+        ClearCollisionState.apply_in(&mut w, unit);
         Height(-3.25).apply_in(&mut w, unit);
         let source = &w.units().get(id).unwrap().complex;
         assert!(!source.mHasShiftQueuedBuild);
         assert_eq!(crate::ids::ActionHandle::opt_raw(source.mCommand), 42);
         assert_eq!(source.mNextTriggerTime, 123);
         assert_eq!(source.mCollisionResolutionCount, 0.0);
+        assert_eq!(source.mCollisionState, 0);
         assert_eq!(source.mHeight, -3.25);
         assert_eq!(source.mExitingUnitID, -1);
         assert!(w.units().get(linked).unwrap().complex.mHasShiftQueuedBuild);

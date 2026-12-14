@@ -704,34 +704,6 @@ pub(in crate::units) fn ub(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
             crate::units::player_units::add_pending_units(a, false, true);
             0
         }
-        EE_UNITS_UB_SET_GATHER_GOAL => {
-            let goal = crate::units::goal_calls::gather(false, b, 0);
-            crate::units::goals::ee_units_unit_set_goal(a, goal, false, 0);
-            0
-        }
-        EE_UNITS_UB_SET_REPAIR_GOAL => {
-            let goal = crate::units::goal_calls::build(false, player_of(b), b);
-            crate::units::goals::ee_units_unit_set_goal(a, goal, false, 0);
-            0
-        }
-        EE_UNITS_UB_GOAL_REPLACE_UNIT => {
-            goal_calls::ee_units_goal_call3(
-                crate::units::rust_goal::GoalAction::ReplaceUnit,
-                a,
-                (b, c as u64),
-                [0, 0, 0],
-            );
-            0
-        }
-        EE_UNITS_UB_LAST_LINKED_CARRIER => {
-            with_world_unit(b, |w, u| w.units().handle_of_opt(linked_tail_in(w, u).complex.mPreviousPart) as i64)
-                .unwrap_or(0)
-        }
-        EE_UNITS_UB_DISTANCE_SQUARED_TO => {
-            let ma = unit_transform(a);
-            let mb = unit_transform(b);
-            i64::from(crate::units::u12a_small::game::cu_distance_squared(&ma, &mb).to_bits())
-        }
         EE_UNITS_UB_KILL => {
             crate::units::unit_calls::game::kill(a, c & 1 != 0, c & 2 != 0, c & 4 != 0);
             0
@@ -773,23 +745,10 @@ pub(in crate::units) fn ub(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
             crate::units::goals::ee_units_unit_drop_unsuited_goals(a, 0);
             0
         }
-        EE_UNITS_UB_PART_LEFT_OUT => i64::from(crate::units::uck_dispatch::game::part_left_out(a, b)),
-        EE_UNITS_UB_TARGET_IGNORED => i64::from(crate::units::cu_small::is_target_ignored(
-            &mut crate::units::cu_body::game::Game::default(),
-            a,
-            b,
-            c != 0,
-        )),
         EE_UNITS_UB_QUEUE_SWAP => {
             crate::app::active::queue_swap(a, b);
             0
         }
-        // the goals' casts and reads (goal_obj.rs, goal_calls.rs)
-        EE_UNITS_UB_LOAD_ATTACK_GOAL => {
-            let active = with_unit(a, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
-            goal_cast(active, K::kGoalAttackUnit) as i64
-        }
-        EE_UNITS_UB_ATTACK_TARGET => complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64,
         EE_UNITS_UB_BUILD_QUEUE_SIZE => with_unit(a, |u| u.complex.mBuildQueue.len() as u32 as i64).unwrap_or(0),
         EE_UNITS_UB_FLUSH_PLACEMENTS => {
             crate::units::placement::flush();

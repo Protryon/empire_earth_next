@@ -29,8 +29,6 @@ pub const EE_UNITS_UB_GROUP_REMOVE: i32 = 31;
 pub const EE_UNITS_UB_SET_CLASS_MEDIA: i32 = 32;
 /// player `a`'s `UnloadUnitClassMedia(unit b's GetUnitClass()->mUnitType)`
 pub const EE_UNITS_UB_UNLOAD_CLASS_MEDIA: i32 = 33;
-/// complex unit `a`'s `StartAction(c)`
-pub const EE_UNITS_UB_START_ACTION: i32 = 39;
 /// complex unit `a`'s `GetBuildQueueSize()`
 pub const EE_UNITS_UB_BUILD_QUEUE_SIZE: i32 = 40;
 /// complex unit `a`'s `mBuildQueue.clear()`
@@ -47,8 +45,6 @@ pub const EE_UNITS_UB_PLAY_EFFECT: i32 = 50;
 pub const EE_UNITS_UB_PRODUCTION_TIME: i32 = 51;
 /// complex unit `a`'s `mProductionTime = 0`
 pub const EE_UNITS_UB_CLEAR_PRODUCTION_TIME: i32 = 52;
-/// class `a`'s `ActionChanged(complex b)`
-pub const EE_UNITS_UB_ACTION_CHANGED: i32 = 53;
 /// complex unit `a`'s `Kill(c & 1, c & 2, c & 4)`
 pub const EE_UNITS_UB_KILL: i32 = 54;
 /// player `a`'s `mSavedGroups.Reset(c, 1)`
@@ -91,44 +87,6 @@ pub const EE_UNITS_UB_SET_PAID_FOR: i32 = 85;
 pub const EE_UNITS_UB_ADD_PENDING_UNITS: i32 = 86;
 /// `gWorld.FlushQueuedPlacements()`
 pub const EE_UNITS_UB_FLUSH_PLACEMENTS: i32 = 87;
-/// complex unit `a`'s `SetGoal(EEUGRust::NewGather(complex b, NULL, false), 0, 0)`
-pub const EE_UNITS_UB_SET_GATHER_GOAL: i32 = 97;
-/// complex unit `a`'s `SetGoal(EEUGRust::NewBuildRepair(complex b's GetPlayer(), b, false), 0, 0)`
-pub const EE_UNITS_UB_SET_REPAIR_GOAL: i32 = 98;
-/// goal `a`'s attack target's `mComplexUnit`
-pub const EE_UNITS_UB_ATTACK_TARGET: i32 = 99;
-/// goal `a`'s `ReplaceUnit(complex b, complex c, NULL)`
-pub const EE_UNITS_UB_GOAL_REPLACE_UNIT: i32 = 100;
-/// complex unit `a`'s `mCollisionResolutionCount = 0.0f`
-pub const EE_UNITS_UB_CLEAR_COLLISION_COUNT: i32 = 101;
-/// complex unit `a`'s `SetBlockingUnit(NULL)`
-pub const EE_UNITS_UB_CLEAR_BLOCKING: i32 = 102;
-/// complex unit `a`'s `mCollisionState`
-pub const EE_UNITS_UB_COLLISION_STATE: i32 = 103;
-/// complex unit `a`'s `mCollisionState = 0`
-pub const EE_UNITS_UB_CLEAR_COLLISION_STATE: i32 = 104;
-/// complex unit `a`'s `DropPath()`
-pub const EE_UNITS_UB_DROP_PATH: i32 = 105;
-/// complex unit `a`'s `IgnoreTarget(complex b)`
-pub const EE_UNITS_UB_IGNORE_TARGET: i32 = 106;
-/// `EEFindNewTarget(the near-old screen of complex a (25), unit b's GetLoadGoal(), b, (c, d), e, true, 0)`
-pub const EE_UNITS_UB_FIND_NEW_TARGET: i32 = 107;
-/// the "could not find a target" trace of complex unit `a`'s class
-pub const EE_UNITS_UB_NO_TARGET_TRACE: i32 = 108;
-/// complex unit `a`'s `GetOutermostCarrier()`
-pub const EE_UNITS_UB_OUTERMOST_CARRIER: i32 = 109;
-/// class `a`'s `IsPartLeftOut(complex b)`
-pub const EE_UNITS_UB_PART_LEFT_OUT: i32 = 110;
-/// complex unit `a`'s `IsTargetIgnored(complex b, c != 0)`
-pub const EE_UNITS_UB_TARGET_IGNORED: i32 = 111;
-/// `EEAttackUnitCast(complex a's GetLoadGoal())`
-pub const EE_UNITS_UB_LOAD_ATTACK_GOAL: i32 = 112;
-/// the gate class `a`'s `GetLastLinkedCarrier(complex b)`
-pub const EE_UNITS_UB_LAST_LINKED_CARRIER: i32 = 113;
-/// the gate class `a`'s `GetLastLinked(complex b)`
-pub const EE_UNITS_UB_LAST_LINKED: i32 = 114;
-/// the bits of complex unit `a`'s `DistanceSquaredTo(complex b)`
-pub const EE_UNITS_UB_DISTANCE_SQUARED_TO: i32 = 115;
 // ---- the original's constants
 const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
 const UNIT_TYPE_TOWN_CENTER: i64 = 0x23;
@@ -400,6 +358,19 @@ impl Placement {
 }
 
 pub trait UbHost {
+    fn start_action(&mut self, unit: u64, action: i64);
+    fn action_changed(&mut self, class: u64, unit: u64);
+    fn assign_farm(&mut self, worker: u64, farm: u64, gather: bool);
+    fn attack_target(&self, goal: u64) -> u64;
+    fn replace_goal_target(&mut self, goal: u64, targets: [u64; 2]);
+    fn reset_path(&mut self, unit: u64);
+    fn ignore_target(&mut self, unit: u64, target: u64);
+    fn search_near_old(&mut self, unit: u64, target: u64, tile: [i32; 2], radius: u8);
+    fn outermost(&self, unit: u64) -> u64;
+    fn can_target_part(&mut self, unit: u64, part: u64) -> bool;
+    fn attack_goal(&self, unit: u64) -> u64;
+    fn gate_ends(&self, link: u64) -> [u64; 2];
+    fn distance_squared(&self, unit: u64, target: u64) -> f32;
     fn placement(&self, unit: u64) -> Placement;
     fn player_at(&self, index: i64) -> u64;
     fn local_player(&self) -> u64;
@@ -453,13 +424,6 @@ fn sab<H: UbHost + ?Sized>(h: &mut H, op: i32, a: u64, b: u64) -> i64 {
 }
 fn sac<H: UbHost + ?Sized>(h: &mut H, op: i32, a: u64, c: i64) -> i64 {
     h.ub(op, a, 0, c, 0, 0)
-}
-fn sabc<H: UbHost + ?Sized>(h: &mut H, op: i32, a: u64, b: u64, c: i64) -> i64 {
-    h.ub(op, a, b, c, 0, 0)
-}
-/// an object answer
-fn obj<H: UbHost + ?Sized>(h: &mut H, op: i32, a: u64) -> u64 {
-    sa(h, op, a) as u64
 }
 fn flt(bits: i64) -> f32 {
     f32::from_bits(bits as u32)
@@ -563,7 +527,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         let new_class = h.unit_class(new);
         if new_class.land_building() && yes(sa(h, EE_UNITS_UB_IS_BUILT, new)) {
             if !new_class.wall || new_class.tower {
-                sac(h, EE_UNITS_UB_START_ACTION, new, ACTION_IDLE);
+                h.start_action(new, ACTION_IDLE);
             }
             if sa(h, EE_UNITS_UB_BUILD_QUEUE_SIZE, new) as u32 > 0 {
                 sa(h, EE_UNITS_UB_BUILD_QUEUE_CLEAR, new);
@@ -576,7 +540,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
             } else {
                 ACTION_IDLE
             };
-            sac(h, EE_UNITS_UB_START_ACTION, new, action);
+            h.start_action(new, action);
         }
         old = h.placement(unit).complex;
         sab(h, EE_UNITS_UB_QUEUE_SWAP, old, new);
@@ -592,7 +556,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         }
         let new_class = h.unit_class(new);
         if !new_class.wall {
-            sab(h, EE_UNITS_UB_ACTION_CHANGED, class.handle, new);
+            h.action_changed(class.handle, new);
         }
     }
     sac(h, EE_UNITS_UB_KILL, unit, 4);
@@ -823,75 +787,49 @@ pub fn replace_queued_technology<H: UbHost + ?Sized>(h: &mut H, player: u64, cla
 pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, target: u64, unit: u64) {
     let complete = yes(sa(h, EE_UNITS_UB_IS_BUILT, target))
         && sa(h, EE_UNITS_UB_HIT_POINTS, target) == sa(h, EE_UNITS_UB_MAX_HIT_POINTS, target);
-    if complete {
-        sab(h, EE_UNITS_UB_SET_GATHER_GOAL, unit, target);
-        sac(h, EE_UNITS_UB_START_ACTION, unit, ACTION_MOVE_TO_RESOURCE);
-    } else {
-        sab(h, EE_UNITS_UB_SET_REPAIR_GOAL, unit, target);
-        sac(h, EE_UNITS_UB_START_ACTION, unit, ACTION_MOVE_TO_REPAIR_SITE);
-    }
+    h.assign_farm(unit, target, complete);
+    h.start_action(unit, if complete { ACTION_MOVE_TO_RESOURCE } else { ACTION_MOVE_TO_REPAIR_SITE });
     let class = h.unit_class(unit);
-    sab(h, EE_UNITS_UB_ACTION_CHANGED, class.handle, unit);
+    h.action_changed(class.handle, unit);
 }
 
 /// `EERetargetAttack(unit, goal, target)`: the unit's attack goal moves on to the target and the attack restarts.
 pub fn retarget_attack<H: UbHost + ?Sized>(h: &mut H, unit: u64, goal: u64, target: u64) {
-    let old = obj(h, EE_UNITS_UB_ATTACK_TARGET, goal);
-    if target != old {
-        h.ub(EE_UNITS_UB_GOAL_REPLACE_UNIT, goal, old, target as i64, 0, 0);
+    let old = h.attack_target(goal);
+    if old != target {
+        h.replace_goal_target(goal, [old, target]);
     }
-    sa(h, EE_UNITS_UB_CLEAR_COLLISION_COUNT, unit);
-    sa(h, EE_UNITS_UB_CLEAR_BLOCKING, unit);
-    if sa(h, EE_UNITS_UB_COLLISION_STATE, unit) != 0 {
-        sa(h, EE_UNITS_UB_CLEAR_COLLISION_STATE, unit);
-    }
-    sa(h, EE_UNITS_UB_DROP_PATH, unit);
-    sac(h, EE_UNITS_UB_START_ACTION, unit, ACTION_CHECK_RANGE);
+    h.reset_path(unit);
+    h.start_action(unit, ACTION_CHECK_RANGE);
     let class = h.unit_class(unit);
-    sab(h, EE_UNITS_UB_ACTION_CHANGED, class.handle, unit);
+    h.action_changed(class.handle, unit);
 }
 
 /// `EEFindNewTargetNearOld(unit, target)`: another piece of a linked target (wall, gate), else the nearest living
 /// enemy near it.
 pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    sab(h, EE_UNITS_UB_IGNORE_TARGET, unit, target);
+    h.ignore_target(unit, target);
     let site = h.placement(target);
     if site.previous == 0 && site.next == 0 {
-        let [x, y] = site.tile.map(i64::from);
-        if !yes(h.ub(EE_UNITS_UB_FIND_NEW_TARGET, target, unit, x, y, 2)) {
-            sa(h, EE_UNITS_UB_NO_TARGET_TRACE, target);
-        }
+        h.search_near_old(unit, target, site.tile, 2);
         return;
     }
-    let carrier = obj(h, EE_UNITS_UB_OUTERMOST_CARRIER, target);
+    let carrier = h.outermost(target);
     let mut link = h.placement(carrier).next;
     while h.placement(link).next != 0 {
-        let class = h.unit_class(link);
-        if !yes(sab(h, EE_UNITS_UB_PART_LEFT_OUT, class.handle, link))
-            && !yes(sabc(h, EE_UNITS_UB_TARGET_IGNORED, unit, link, 0))
-        {
-            let goal = obj(h, EE_UNITS_UB_LOAD_ATTACK_GOAL, unit);
+        if h.can_target_part(unit, link) {
+            let goal = h.attack_goal(unit);
             retarget_attack(h, unit, goal, link);
             return;
         }
         link = h.placement(link).next;
     }
-    let target_class = h.unit_class(target);
-    if target_class.category == CATEGORY_GATE {
-        let carrier = obj(h, EE_UNITS_UB_OUTERMOST_CARRIER, link);
-        let first = sab(h, EE_UNITS_UB_LAST_LINKED_CARRIER, target_class.handle, carrier) as u64;
-        let first_carrier = obj(h, EE_UNITS_UB_OUTERMOST_CARRIER, first);
-        let second = sab(h, EE_UNITS_UB_LAST_LINKED, target_class.handle, first_carrier) as u64;
-        let distance = flt(sab(h, EE_UNITS_UB_DISTANCE_SQUARED_TO, unit, first));
-        link = first;
-        if flt(sab(h, EE_UNITS_UB_DISTANCE_SQUARED_TO, unit, second)) < distance {
-            link = second;
-        }
+    if h.unit_class(target).category == CATEGORY_GATE {
+        let [first, second] = h.gate_ends(link);
+        let distance = h.distance_squared(unit, first);
+        link = if h.distance_squared(unit, second) < distance { second } else { first };
     }
-    let [x, y] = h.placement(link).tile.map(i64::from);
-    if !yes(h.ub(EE_UNITS_UB_FIND_NEW_TARGET, link, unit, x, y, 1)) {
-        sa(h, EE_UNITS_UB_NO_TARGET_TRACE, link);
-    }
+    h.search_near_old(unit, link, h.placement(link).tile, 1);
 }
 
 /// `EEGetHelicopterPriestDestination(unit, out)`: where the unit casts its calamity from, 90% of the calamity's range
@@ -1260,6 +1198,91 @@ pub mod game {
     }
 
     impl<C> UbHost for Game<C> {
+        fn start_action(&mut self, unit: u64, action: i64) {
+            crate::units::uai_fwd_view::start_action(unit, action);
+        }
+        fn action_changed(&mut self, class: u64, unit: u64) {
+            crate::units::uai_fwd_view::action_changed(class, unit);
+        }
+        fn assign_farm(&mut self, worker: u64, farm: u64, gather: bool) {
+            use crate::units::{goal_calls, goals};
+            let goal = if gather {
+                goal_calls::gather(false, farm, 0)
+            } else {
+                goal_calls::build(false, self.placement(farm).player, farm)
+            };
+            goals::ee_units_unit_set_goal(worker, goal, false, 0);
+        }
+        fn attack_target(&self, goal: u64) -> u64 {
+            crate::units::rec::complex_handle(crate::combat::goal_attack::ee_combat_attack_of(goal).target)
+        }
+        fn replace_goal_target(&mut self, goal: u64, [old, new]: [u64; 2]) {
+            crate::units::goal_calls::ee_units_goal_call3(
+                crate::units::rust_goal::GoalAction::ReplaceUnit,
+                goal,
+                (old, new),
+                [0, 0, 0],
+            );
+        }
+        fn reset_path(&mut self, unit: u64) {
+            use crate::units::{cu_body, cu_world, eu_more::record::UnitEdit, waypoints};
+            UnitEdit::ClearCollisionCount.apply(unit);
+            cu_world::set_blocking_unit(&mut cu_body::game::Game::default(), unit, 0);
+            UnitEdit::ClearCollisionState.apply(unit);
+            waypoints::ee_units_waypoints_drop(unit);
+        }
+        fn ignore_target(&mut self, unit: u64, target: u64) {
+            crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), unit, target);
+        }
+        fn search_near_old(&mut self, unit: u64, target: u64, [x, y]: [i32; 2], radius: u8) {
+            use crate::units::{rec, uu_search};
+            let goal =
+                rec::with_unit(unit, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
+            uu_search::game::find_new_target_screened(
+                &uu_search::TargetScreen::NearOld { target, range: 25.0 },
+                goal,
+                unit,
+                x,
+                y,
+                i32::from(radius),
+                1,
+                0,
+            );
+        }
+        fn outermost(&self, unit: u64) -> u64 {
+            crate::units::cu_inline::outermost_carrier(unit)
+        }
+        fn can_target_part(&mut self, unit: u64, part: u64) -> bool {
+            use crate::units::{cu_body, cu_small, uck_dispatch};
+            !uck_dispatch::game::part_left_out(self.unit_class(part).handle, part)
+                && !cu_small::is_target_ignored(&mut cu_body::game::Game::default(), unit, part, false)
+        }
+        fn attack_goal(&self, unit: u64) -> u64 {
+            use crate::units::{goal_obj, player_units::UnitQuery};
+            UnitQuery::Unit(unit)
+                .read(|w, handle| {
+                    let goal = w.units().get_by_handle(handle)?.complex.mActiveGoal?.to_raw();
+                    (goal_obj::goal_kind_at_in(w, goal as usize)
+                        == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8)
+                        .then_some(goal)
+                })
+                .flatten()
+                .unwrap_or(0)
+        }
+        fn gate_ends(&self, link: u64) -> [u64; 2] {
+            let carrier = self.outermost(link);
+            let first = crate::units::rec::with_world_unit(carrier, |w, u| {
+                w.units().handle_of_opt(crate::units::host_fwd::linked_tail_in(w, u).complex.mPreviousPart)
+            })
+            .unwrap_or(0);
+            let second = crate::units::uc_rest::game::last_linked(self.outermost(first));
+            [first, second]
+        }
+        fn distance_squared(&self, unit: u64, target: u64) -> f32 {
+            use crate::units::host_fwd::unit_transform;
+            crate::units::u12a_small::game::cu_distance_squared(&unit_transform(unit), &unit_transform(target))
+        }
+
         fn placement(&self, unit: u64) -> Placement {
             crate::units::player_units::UnitQuery::Unit(unit).read(Placement::read).unwrap_or_default()
         }
@@ -1448,34 +1471,16 @@ pub mod game {
         }
 
         fn ub(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64 {
-            use crate::units::rec;
-            match op {
-                // units round 19 (was the C++ case over EEFOFindNewTargetNearOldTarget)
-                EE_UNITS_UB_FIND_NEW_TARGET => i64::from(
-                    crate::units::uu_search::game::find_new_target_screened(
-                        &crate::units::uu_search::TargetScreen::NearOld { target: a, range: 25.0 },
-                        rec::with_unit(b, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0),
-                        b,
-                        c as i32,
-                        d as i32,
-                        e as i32,
-                        1,
-                        0,
-                    ) != 0,
-                ),
-                _ => {
-                    if let Some(v) = crate::units::uu_cases::ub(op, a) {
-                        return v;
-                    }
-                    if let Some(v) = crate::units::uu_cases::calls::ub(op, a, b, c) {
-                        return v;
-                    }
-                    if let Some(v) = crate::units::host_fwd::ub(op, a, b, c) {
-                        return v;
-                    }
-                    crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e).unwrap_or(0)
-                }
+            if let Some(v) = crate::units::uu_cases::ub(op, a) {
+                return v;
             }
+            if let Some(v) = crate::units::uu_cases::calls::ub(op, a, c) {
+                return v;
+            }
+            if let Some(v) = crate::units::host_fwd::ub(op, a, b, c) {
+                return v;
+            }
+            crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e).unwrap_or(0)
         }
         fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
             crate::units::host_fwd::unit_transform(unit)
