@@ -489,10 +489,12 @@ pub(super) struct GoalCall {
 }
 
 impl GoalCall {
+    #[cfg(not(test))]
     pub(super) fn from_record(goal: u64, action: i32, record: Option<&crate::world::Goal>) -> Self {
         Self { goal, action, dispatch: resolve_dispatch(record, action) }
     }
 
+    #[cfg(not(test))]
     pub(super) fn invoke(self, targets: (u64, u64)) -> i64 {
         let Some(op) = registered() else { return 0 };
         let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
