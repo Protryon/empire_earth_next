@@ -254,21 +254,6 @@ pub fn save(stats: &EeUnitsPlayerStats, end_time: u32, prim: &mut impl SaveIo) -
     result
 }
 
-fn index(series: i32) -> usize {
-    usize::try_from(series).unwrap_or(usize::MAX)
-}
-
-/// `Set(series, value)` (`op` 0), `Reset(series, value)` (1: raised by it) or `Lower(series, value)` (2) at `time`
-/// under `flags` (`EE_UNITS_STATS_*`).
-pub fn ee_units_stats_set(s: &mut EeUnitsPlayerStats, op: u32, series: i32, value: i32, time: u32, flags: u32) {
-    let i = index(series);
-    match op {
-        0 => s.set(i, value as u32, time, flags),
-        1 => s.raise(i, value as u32, time, flags),
-        _ => s.lower(i, value as u32, time, flags),
-    }
-}
-
 /// One resource transfer, recorded separately for the sender and recipient.
 #[derive(Clone, Copy, Debug)]
 pub struct Tribute {
@@ -287,7 +272,7 @@ impl Tribute {
     #[cfg(not(test))]
     pub fn record(self, player: u64, received: bool) {
         crate::units::player::with_player_mut(player, |pl| self.credit(&mut pl.saved.mTributes, received));
-        player_record(player, 1, 0x11 + i64::from(received), i64::from(self.amount));
+        series(player, 0x11 + i32::from(received)).raise(self.amount);
     }
 }
 
@@ -317,36 +302,45 @@ impl Activity {
     }
 }
 
-/// `EEPlayerStatistics::Record` (`Set` 0, `Reset` 1, `Lower` 2 of `series` by `value`) on player `player`'s
-/// statistics (`mSavedGroups`): Set's gate (a shutdown, a saved game loading, the scenario editor outside the game
-/// screen) and the game time (`gPhysics->mGameTime`, 0 without the physics), then [`ee_units_stats_set`].
+/// One statistic on a live player. Sample the time and recording gates before
+/// borrowing the player. The read/modify/write of a counter is one transaction.
 #[cfg(not(test))]
-pub fn player_record(player: u64, op: u32, series: i64, value: i64) {
-    let state = Activity::current();
-    let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
-        EE_UNITS_STATS_SHUTDOWN
-    } else if state.loading {
-        EE_UNITS_STATS_LOADING
-    } else if state.editing() {
-        EE_UNITS_STATS_EDITOR
-    } else {
-        0
-    };
-    crate::units::player::with_player_mut(player, |pl| {
-        ee_units_stats_set(&mut pl.stats_store, op, series as i32, value as i32, state.time as i32 as u32, flags);
-    });
+pub struct PlayerSeries {
+    player: u64,
+    index: usize,
 }
 
-/// A series' number: `what` 0 `GetValue` (its maximum), 1 `GetLastValue`, 2 `CountIncreases`, 3 its points' count,
-/// 4 whether it keeps its history.
-pub fn ee_units_stats_value(s: &EeUnitsPlayerStats, series: u32, what: u32) -> u32 {
-    let i = series as usize;
-    match what {
-        0 => s.max(i),
-        1 => s.last(i),
-        2 => s.count_increases(i),
-        3 => s.series.get(i).map_or(0, |x| x.points.len() as u32),
-        _ => u32::from(s.series.get(i).is_some_and(|x| x.keep)),
+#[cfg(not(test))]
+pub fn series(player: u64, index: i32) -> PlayerSeries {
+    PlayerSeries { player, index: index as usize }
+}
+
+#[cfg(not(test))]
+impl PlayerSeries {
+    pub fn set(self, value: i32) {
+        self.write(|stats, index, time, flags| stats.set(index, value as u32, time, flags));
+    }
+    pub fn raise(self, amount: i32) {
+        self.write(|stats, index, time, flags| stats.raise(index, amount as u32, time, flags));
+    }
+    pub fn lower(self, amount: i32) {
+        self.write(|stats, index, time, flags| stats.lower(index, amount as u32, time, flags));
+    }
+
+    fn write(self, apply: impl FnOnce(&mut EeUnitsPlayerStats, usize, u32, u32)) {
+        let state = Activity::current();
+        let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
+            EE_UNITS_STATS_SHUTDOWN
+        } else if state.loading {
+            EE_UNITS_STATS_LOADING
+        } else if state.editing() {
+            EE_UNITS_STATS_EDITOR
+        } else {
+            0
+        };
+        crate::units::player::with_player_mut(self.player, |pl| {
+            apply(&mut pl.stats_store, self.index, state.time as u32, flags)
+        });
     }
 }
 
