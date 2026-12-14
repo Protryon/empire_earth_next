@@ -84,3 +84,60 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
     world.units_mut().remove(second);
     assert_eq!(produced_unit(&world, p, handle, 10), Some((head, false)));
 }
+
+#[test]
+fn completion_runs_after_placement_and_before_grounding() {
+    use crate::units::rec;
+
+    struct Placement {
+        unit: u64,
+        placed: bool,
+    }
+    impl SweepHost for Placement {
+        fn point(&mut self) -> &mut [f32; 4] {
+            unreachable!()
+        }
+
+        fn op(&mut self, op: i32, a: u64, _: u64, _: i64, _: i64) -> i64 {
+            match op {
+                EE_UNITS_SWEEP_OP_CREATE_UNIT => return self.unit as i64,
+                EE_UNITS_SWEEP_OP_ADD_PENDING => {}
+                EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS => {
+                    rec::with_unit_mut(self.unit, |u| {
+                        u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(u64::from(self.placed));
+                    })
+                    .unwrap();
+                }
+                EE_UNITS_SWEEP_OP_PLACE_ON_GROUND => {
+                    assert_eq!(a, self.unit);
+                    assert_eq!(rec::with_unit(a, |u| u.rts.mUnitID), Some(if self.placed { 8 } else { 7 }));
+                }
+                _ => unreachable!(),
+            }
+            0
+        }
+    }
+
+    let t = rec::read_token();
+    let (id, unit) = rec::with_units_mut(|units| {
+        let mut u = Box::new(crate::world::unit::Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.mUnitID = 7;
+        let (id, handle) = units.insert(u, false);
+        units.get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        (id, handle)
+    });
+    let mut host = Placement { unit, placed: false };
+    let mut finish = |complex| {
+        assert_eq!(complex, unit);
+        rec::with_unit_mut(complex, |u| {
+            assert!(u.rts.mTileNode.is_some());
+            u.rts.mUnitID += 1;
+        })
+        .unwrap();
+    };
+    assert_eq!(create(&mut host, &t, 1, 2, (3, 4), &mut finish), 7);
+    host.placed = true;
+    assert_eq!(create(&mut host, &t, 1, 2, (3, 4), &mut finish), 8);
+    rec::with_units_mut(|units| units.remove(id)).unwrap();
+}

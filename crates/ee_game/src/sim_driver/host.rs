@@ -208,7 +208,15 @@ impl Game for CppGame {
         ee_sim::app::capture::ee_app_capture_active()
     }
     fn unit_sweep(&self, sweep: &mut ee_sim::units::unit_sweep::UnitSweep) {
-        sweep.run();
+        sweep.run(|unit| {
+            ee_sim::units::cu_body::game::set_built_with_input(
+                unit,
+                true,
+                false,
+                true,
+                crate::gamecpp::unit_ai_host::replant,
+            );
+        });
     }
     fn sweep(&self, kind: i32, arg: i32) {
         super::sim_host::sweep(kind, arg)
