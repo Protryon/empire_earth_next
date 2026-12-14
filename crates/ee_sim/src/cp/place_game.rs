@@ -86,8 +86,6 @@ pub const EE_CP_PLACE_EPOCH: i32 = 1;
 pub const EE_CP_PLACE_PASSABILITY: i32 = 2;
 /// `mUnitClassUpgrades[v0]->mRange` into `f0`
 pub const EE_CP_PLACE_RANGE: i32 = 3;
-/// `GetTechTree()->Get(v0)`: its `mData->mKind` into `v0`, whether there is one returned
-pub const EE_CP_PLACE_TECH_KIND: i32 = 4;
 pub const EE_CP_PLACE_HAS_PATHFINDING: i32 = 5;
 /// the player's units from `mFirstUnit` (pushed)
 pub const EE_CP_PLACE_OWN_UNITS: i32 = 8;
@@ -162,22 +160,6 @@ pub const EE_CP_CENTER_UNIT_REFERENCE: i32 = 113;
 pub const EE_CP_CENTER_UNIT_DEREFERENCE: i32 = 114;
 /// `dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(v0))` as its `EEUnit*`
 pub const EE_CP_CENTER_WORLD_COMPLEX: i32 = 115;
-
-// the player's (EEComputerPlayer.cpp; `a`, `b` units or centres)
-pub const EE_CP_PLAYER_BEHAVIOR_FLOAT: i32 = 300;
-pub const EE_CP_PLAYER_BASE_POP_LIMIT: i32 = 301;
-/// player `v0`: -1 none, else `IsHuman()`
-pub const EE_CP_PLAYER_HUMAN: i32 = 308;
-pub const EE_CP_PLAYER_PATH_AREA_ID: i32 = 311;
-pub const EE_CP_PLAYER_UNIT_CONTINENT_AT: i32 = 312;
-pub const EE_CP_PLAYER_IS_EPOCH: i32 = 325;
-pub const EE_CP_PLAYER_UNIT_IS_BUILDING: i32 = 326;
-pub const EE_CP_PLAYER_UNIT_OBSOLETE: i32 = 328;
-pub const EE_CP_PLAYER_SEEN_BY: i32 = 329;
-pub const EE_CP_PLAYER_KILL: i32 = 330;
-pub const EE_CP_PLAYER_IS_TRANSPORT: i32 = 331;
-
-// (the context's placement pointer is opaque to the C++, which only hands it back)
 
 /// One host operation by its number's range: the player's from 300, the centres' from 100, the placement's.
 pub(crate) fn host_call(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
@@ -283,8 +265,7 @@ impl PlaceHost for Game<'_> {
         self.qf(EE_CP_PLACE_RANGE, 0, 0, &[class as i64]).1.f[0]
     }
     fn tech_kind(&mut self, id: i32) -> Option<i32> {
-        let (r, io) = self.qf(EE_CP_PLACE_TECH_KIND, 0, 0, &[id as i64]);
-        (r != 0).then_some(io.v[0] as i32)
+        super::player_world::tech_kind(self.ctx.player, id)
     }
     fn has_pathfinding(&mut self) -> bool {
         self.q(EE_CP_PLACE_HAS_PATHFINDING, 0, &[]) != 0
@@ -609,10 +590,10 @@ impl PlayerHost for Game<'_> {
         self.ctx().edit_fields(f)
     }
     fn behavior_float(&mut self, i: i32) -> f32 {
-        self.qf(EE_CP_PLAYER_BEHAVIOR_FLOAT, 0, 0, &[i as i64]).1.f[0]
+        ee_data::tables::cp_behavior(i as usize).mFloatValue
     }
     fn base_population_limit(&mut self) -> i32 {
-        self.q(EE_CP_PLAYER_BASE_POP_LIMIT, 0, &[]) as i32
+        super::player_world::base_population_limit(self.ctx.player)
     }
     fn is_deathmatch(&mut self) -> bool {
         super::player_game::is_deathmatch()
@@ -634,10 +615,15 @@ impl PlayerHost for Game<'_> {
         super::player_world::total_population(player, true, true) as i32
     }
     fn path_area_id(&mut self, t: Tile) -> u16 {
-        self.q(EE_CP_PLAYER_PATH_AREA_ID, 0, &xy(t)) as u16
+        let area = crate::astar::world_view::cm()
+            .map_or(0, |r| r.area_at(crate::astar::cm_queries::CmArea::PathArea, t[0], t[1]));
+        if area == 0 {
+            return 0;
+        }
+        crate::astar::objects::with_path_area(area, |a| a.id).unwrap_or(0)
     }
     fn unit_continent_at(&mut self, unit: u64) -> u64 {
-        self.q(EE_CP_PLAYER_UNIT_CONTINENT_AT, unit, &[]) as u64
+        crate::astar::world_view::registered().unit_continent_at(unit)
     }
     fn center_create(&mut self, unit: u64) -> u64 {
         let c = lists::create(self, unit);
@@ -710,10 +696,12 @@ impl PlayerHost for Game<'_> {
         self.ctx().edit_fields(|r| r.lists_mut().history.push((unit_type as u32, epoch as i32)));
     }
     fn is_epoch(&mut self, id: i32) -> bool {
-        self.q(EE_CP_PLAYER_IS_EPOCH, 0, &[id as i64]) != 0
+        super::player_world::is_epoch(id)
     }
     fn unit_is_building(&mut self, unit: u64) -> bool {
-        self.q(EE_CP_PLAYER_UNIT_IS_BUILDING, unit, &[]) != 0
+        super::player_world::building(
+            super::read_unit(unit, |w, u| u.class_in(w).map_or(0, |c| c.category() as u32)).unwrap_or(0),
+        )
     }
     fn unit_research(&mut self, unit: u64) -> Vec<i32> {
         crate::cp::read_unit(unit, |_, u| {
@@ -724,16 +712,17 @@ impl PlayerHost for Game<'_> {
         .unwrap_or_default()
     }
     fn unit_obsolete(&mut self, unit: u64) -> bool {
-        self.q(EE_CP_PLAYER_UNIT_OBSOLETE, unit, &[]) != 0
+        super::player_world::obsolete(unit)
     }
     fn seen_by(&mut self, unit: u64, player: u64) -> bool {
-        self.qf(EE_CP_PLAYER_SEEN_BY, unit, player, &[]).0 != 0
+        crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, player, true)
     }
     fn kill(&mut self, unit: u64) {
-        self.q(EE_CP_PLAYER_KILL, unit, &[]);
+        crate::units::unit_calls::game::kill(unit, true, false, false);
     }
     fn is_transport(&mut self, unit: u64) -> bool {
-        self.q(EE_CP_PLAYER_IS_TRANSPORT, unit, &[]) != 0
+        super::read_unit(unit, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_transport()))
+            .unwrap_or(false)
     }
     fn cargo(&mut self, unit: u64) -> Vec<u64> {
         crate::cp::read_unit(unit, |w, u| {
