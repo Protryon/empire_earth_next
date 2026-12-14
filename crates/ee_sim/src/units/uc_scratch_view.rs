@@ -22,13 +22,7 @@ use crate::units::uc_rest::{
     EE_UNITS_UC_R_VEC_TILES_CLEAR, EE_UNITS_UC_R_VEC_TILES_SIZE,
 };
 use crate::units::uc_view::Ctx;
-use crate::units::ucb_gate::{
-    EE_UNITS_UCB_FIT_ON_UNIT, EE_UNITS_UCB_GATE_TILES_CLEAR, EE_UNITS_UCB_MESH_Z, EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE,
-    EE_UNITS_UCB_RING, EE_UNITS_UCB_SORT_UNIQUE, EE_UNITS_UCB_TILES_LEVEL, EE_UNITS_UCB_TILES_SIZE,
-    EE_UNITS_UCB_TILES_VEC, EE_UNITS_UCB_TILE_X, EE_UNITS_UCB_TILE_Y, EE_UNITS_UCB_UNITS_AT, EE_UNITS_UCB_UNITS_CLEAR,
-    EE_UNITS_UCB_UNITS_OF_TYPE_ON_TILES, EE_UNITS_UCB_UNITS_ON, EE_UNITS_UCB_UNITS_SIZE, EE_UNITS_UCB_UNITS_VEC,
-    EE_UNITS_UCB_WALL_GATE_FIT, EE_UNITS_UCB_WALL_GATE_TILES,
-};
+use crate::units::ucb_gate::{EE_UNITS_UCB_MESH_Z, EE_UNITS_UCB_SORT_UNIQUE};
 use crate::units::ucb_release::EE_UNITS_UCB_TILES_CLEAR;
 use crate::units::ucg_sea::{EE_UNITS_UCG_GROUND_POINT, EE_UNITS_UCG_MESH_Z, EE_UNITS_UCG_TERRAIN_Z};
 use crate::units::ucp_people::{EE_UNITS_UCP_GET_BUNDESWEHR, EE_UNITS_UCP_POWER_IS_PREREQUISITE};
@@ -51,26 +45,8 @@ pub(crate) struct Scratch {
     pub(super) nearby: Vec<u64>,
     pub(super) boarding: Vec<Tile>,
     pub(super) surrounding: Vec<Tile>,
-    gates: Option<Box<GateLists>>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.
     pub(super) tags: Vec<crate::geom::graphic::Tag>,
-}
-
-/// Only gate bodies allocate the numbered list slots used by their statements.
-#[derive(Default)]
-struct GateLists {
-    units: [Vec<u64>; 8],
-    tiles: [Vec<Tile>; 3],
-}
-
-impl Scratch {
-    pub(super) fn gate_units(&mut self, slot: u64) -> &mut Vec<u64> {
-        &mut self.gates.get_or_insert_with(Default::default).units[slot as usize - 1]
-    }
-
-    fn gate_tiles(&mut self, slot: u64) -> &mut Vec<Tile> {
-        &mut self.gates.get_or_insert_with(Default::default).tiles[slot as usize - 1]
-    }
 }
 
 type Tile = [i32; 2];
@@ -282,9 +258,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 crate::units::ucg_ground::EE_UNITS_UCG_CREATE_PLANE => {
                     crate::units::uc_fwd_view::complex_of(create_unit_at(target_class, unit, Some(m), 0, 0))
                 }
-                crate::units::uca_air::EE_UNITS_UCA_CREATE_CARRIED => crate::units::uc_fwd_view::complex_of(
-                    create_unit_at(target_class, unit, Some(m), player as i32 as i64, 0),
-                ),
                 _ => 0,
             }
         }
@@ -613,66 +586,6 @@ pub(crate) fn scratch_view(
         EE_UNITS_UC_LINE_LEN => scratch.line.len() as i64,
         EE_UNITS_UC_LINE_X => scratch.line.get(b as usize).map_or(0, |t| i64::from(t[0])),
         EE_UNITS_UC_LINE_Y => scratch.line.get(b as usize).map_or(0, |t| i64::from(t[1])),
-        // the gate bodies' lists (ucb_gate.rs): Rust's, a handle is the 1-based slot index
-        EE_UNITS_UCB_UNITS_VEC | EE_UNITS_UCB_TILES_VEC => b + 1,
-        EE_UNITS_UCB_WALL_GATE_FIT => i64::from(crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
-            b as i32,
-            (b >> 32) as i32,
-            c as i32,
-            (c >> 32) as u32,
-            scratch.gate_units(x.a),
-        )),
-        EE_UNITS_UCB_FIT_ON_UNIT => {
-            let (tx, ty) = x.o()?.tile_xy();
-            i64::from(crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
-                tx as i32,
-                ty as i32,
-                b as i32,
-                (b >> 32) as u32,
-                scratch.gate_units(c as u64),
-            ))
-        }
-        EE_UNITS_UCB_UNITS_SIZE => scratch.gate_units(x.a).len() as i64,
-        EE_UNITS_UCB_UNITS_AT => scratch.gate_units(x.a)[b as usize] as i64,
-        EE_UNITS_UCB_UNITS_CLEAR => {
-            scratch.gate_units(x.a).clear();
-            0
-        }
-        EE_UNITS_UCB_GATE_TILES_CLEAR => {
-            scratch.gate_tiles(x.a).clear();
-            0
-        }
-        EE_UNITS_UCB_TILES_SIZE => scratch.gate_tiles(x.a).len() as i64,
-        EE_UNITS_UCB_TILE_X => i64::from(scratch.gate_tiles(x.a)[b as usize][0]),
-        EE_UNITS_UCB_TILE_Y => i64::from(scratch.gate_tiles(x.a)[b as usize][1]),
-        EE_UNITS_UCB_WALL_GATE_TILES => {
-            crate::units::ucn_noted::wall_gate_tiles_into(
-                b as i32,
-                (b >> 32) as i32,
-                c as i32,
-                scratch.gate_tiles(x.a),
-            );
-            0
-        }
-        EE_UNITS_UCB_UNITS_ON | EE_UNITS_UCB_UNITS_OF_TYPE_ON_TILES => {
-            let gates = scratch.gates.get_or_insert_with(Default::default);
-            let tiles = &gates.tiles[x.a as usize - 1];
-            if op == EE_UNITS_UCB_UNITS_ON {
-                crate::units::uu_ffi::units_on(tiles, &mut gates.units[b as usize - 1]);
-            } else {
-                crate::units::uu_ffi::units_of_type_on_tiles(tiles, b as i32, &mut gates.units[c as usize - 1]);
-            }
-            0
-        }
-        EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE => {
-            crate::units::uu_ffi::player_units_of_type(b as i32, c as i32, scratch.gate_units(x.a));
-            0
-        }
-        EE_UNITS_UCB_RING => {
-            *scratch.gate_tiles(x.a) = crate::units::uu_ffi::square_ring_tiles(b as i32, (b >> 32) as i32, c as i32);
-            0
-        }
-        EE_UNITS_UCB_TILES_LEVEL => i64::from(crate::units::ucn_noted::tiles_level(scratch.gate_tiles(x.a))),
         EE_UNITS_UCB_TILES_CLEAR | EE_UNITS_UC_R_VEC_TILES_CLEAR => {
             scratch.surrounding.clear();
             0

@@ -324,10 +324,10 @@ mod live {
                 return b as usize as i64;
             }
             EE_SCENARIO_WX_SET_GAME_RESULT => {
-                crate::units::player_rest::game::run_rest(
+                crate::units::player_rest::set_game_result(
+                    &mut crate::units::player_rest::game::Game,
                     player(a[0]),
-                    crate::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT,
-                    (0, a[1], 0),
+                    a[1] as i32,
                 );
             }
             EE_SCENARIO_WX_TECH_REPLACE_QUEUED | EE_SCENARIO_WX_TECH_NEEDS_MEDIA | EE_SCENARIO_WX_TECH_LOAD_MEDIA => {

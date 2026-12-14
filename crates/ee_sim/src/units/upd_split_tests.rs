@@ -33,22 +33,8 @@ impl Mock {
 #[test]
 fn other_codes_pass() {
     let mut m = Mock::default();
-    assert_eq!(split(&mut m, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, 0), None);
+    assert_eq!(split(&mut m, ActionNote::ReleaseHealEffect as i32, 0), None);
     assert!(m.log.is_empty());
-}
-
-#[test]
-fn open_fraction_sets_the_unit_and_its_links() {
-    let mut m = Mock::default();
-    split(&mut m, EE_UNITS_UPD_SET_OPEN_FRACTION, 7);
-    assert_eq!(
-        m.log,
-        vec![
-            (EE_UNITS_UPD_X_OPEN_FRACTION, 7, 0),
-            (EE_UNITS_UPD_X_CARRIER_OPEN_FRACTION, 7, 0),
-            (EE_UNITS_UPD_X_LINKED_OPEN_FRACTION, 7, 0)
-        ]
-    );
 }
 
 #[test]

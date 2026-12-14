@@ -146,25 +146,6 @@ pub trait EuHost {
     fn tile_xy(&mut self, unit: u64, other: u64) -> (i64, i64) {
         (self.eu(EE_UNITS_EU_TILE_X, unit, other, 0, 0), self.eu(EE_UNITS_EU_TILE_Y, unit, other, 0, 0))
     }
-    fn move_origin(&mut self, unit: u64, destination: (i64, i64)) -> Option<crate::units::eu_body::MoveOrigin> {
-        use crate::units::eu_body::{MoveOrigin, EE_UNITS_EU_REGIONS, EE_UNITS_EU_TILE};
-        let coords = self.tile_xy(unit, 0);
-        let regions = self.eu(EE_UNITS_EU_REGIONS, unit, 0, 0, 0) as u64;
-        let on_tile = self.eu(EE_UNITS_EU_TILE, unit, 0, 0, 0) != 0;
-        (coords != destination).then(|| MoveOrigin {
-            coords,
-            regions,
-            on_tile,
-            complex: self.eu(EE_UNITS_EU_COMPLEX, unit, 0, 0, 0) != 0,
-        })
-    }
-    fn set_moved_coordinates(&mut self, unit: u64, (x, y): (i64, i64)) {
-        use crate::units::eu_body::{EE_UNITS_EU_MARK_MOVED, EE_UNITS_EU_SET_TILE_X, EE_UNITS_EU_SET_TILE_Y};
-        self.eu(EE_UNITS_EU_MARK_MOVED, unit, 0, 0, 0);
-        self.eu(EE_UNITS_EU_SET_TILE_Y, unit, 0, y, 0);
-        self.eu(EE_UNITS_EU_SET_TILE_X, unit, 0, x, 0);
-    }
-
     /// `previous->TakeHit(args[0], args[1], args[2], args[3])`
     fn part_take_hit(&mut self, units: (u64, u64), args: &[i64; 4]) {
         self.eu(EE_UNITS_EU_PART_TAKE_HIT, units.0, units.1, args.as_ptr() as usize as i64, 0);
@@ -396,15 +377,6 @@ pub mod game {
             })
             .unwrap_or_default()
         }
-        fn move_origin(&mut self, unit: u64, destination: (i64, i64)) -> Option<crate::units::eu_body::MoveOrigin> {
-            let origin = crate::units::host_fwd::with_world_unit(unit, crate::units::eu_body::MoveOrigin::read)
-                .unwrap_or_default();
-            (origin.coords != destination).then_some(origin)
-        }
-        fn set_moved_coordinates(&mut self, unit: u64, destination: (i64, i64)) {
-            crate::units::rec::with_unit_mut(unit, |u| crate::units::eu_body::set_moved_coordinates(u, destination));
-        }
-
         fn part_take_hit(&mut self, units: (u64, u64), args: &[i64; 4]) {
             run_take_hit((units.1, args[0] as u64), args[1] as i32 as i64, args[2] as u32, args[3] as i32 as i64);
         }

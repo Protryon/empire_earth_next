@@ -2,6 +2,16 @@ use super::*;
 use crate::units::uc_mock::Mock;
 
 impl UcaRust for Mock {
+    fn physics_model(&self, _: u64) -> Option<i32> {
+        Some(1)
+    }
+    fn angular_velocity(&self, _: u64) -> GeOrientation {
+        GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.1 }
+    }
+    fn compute_roll(&mut self, model: i32, unit: u64, yaw: f32) -> f32 {
+        assert_eq!((model, unit, yaw), (1, 2, 0.5));
+        0.75
+    }
     fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
         self.log.push((-10, unit, i64::from(snap), 0));
         self.floats_in.push((-10, [to[0], to[1], to[2], from[0]]));
@@ -161,13 +171,15 @@ fn a_secondary_target_near_the_first_is_taken() {
 
 #[test]
 fn the_death_roll_copies_the_yaw_into_the_roll() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCA_AIRPLANE_MODEL, 1)
-        .float(EE_UNITS_UCA_ANGULAR_VELOCITY, [0.5, 0.2, 0.1, 0.0]);
-    let mut airport = 0;
-    landable_op(&mut h, EE_UNITS_ACT_DEATH_ROLL, 1, 2, 0, &mut airport);
-    assert_eq!(h.floats_of(EE_UNITS_UCA_COMPUTE_ROLL)[0][0], 0.5);
-    assert_eq!(h.floats_of(EE_UNITS_UCA_SET_ANGULAR_VELOCITY)[0], [0.5, 0.2, 0.5, 0.0]);
+    let mut h = Mock::default();
+    landable_op(&mut h, EE_UNITS_ACT_DEATH_ROLL, 1, 2, 0, &mut 0);
+    assert!(matches!(
+        h.edits.as_slice(),
+        [
+            (_, 2, UnitEdit::Roll(0.75)),
+            (_, 2, UnitEdit::AngularVelocity(GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.5 }))
+        ]
+    ));
 }
 
 #[test]
@@ -187,19 +199,48 @@ fn a_bomb_lands_on_a_target_right_below() {
 
 #[test]
 fn the_carrier_fills_with_its_best_fighter() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCA_PLAYER_ID, 3)
-        .sequence(EE_UNITS_UCA_FIGHTER_USABLE, &[0, 1])
-        .answer(EE_UNITS_UCA_FIGHTER_CLASS, 77)
-        .answer(EE_UNITS_UCA_CLASS_AT, 88)
-        .answer(EE_UNITS_UCA_CARGO_COUNT, 1)
-        .answer(EE_UNITS_UCA_CAPACITY, 3)
-        .answer(EE_UNITS_UCA_CREATE_CARRIED, 90);
-    carrier_aircraft(&mut h, 2, -1);
-    assert_eq!(h.args(EE_UNITS_UCA_FIGHTER_CLASS), [(0, 3, 1)]);
-    assert_eq!(h.args(EE_UNITS_UCA_CLASS_AT), [(0, 77, 0)]);
-    assert_eq!(h.count(EE_UNITS_UCA_LOAD_CARGO), 2);
-    assert_eq!(h.args(EE_UNITS_UCA_CREATE_CARRIED)[0].2, 3);
+    #[derive(Default)]
+    struct Fleet {
+        available: Option<usize>,
+        loaded: Vec<u64>,
+    }
+    impl Carrier for Fleet {
+        fn owner(&self, carrier: u64) -> i32 {
+            assert_eq!(carrier, 2);
+            3
+        }
+        fn fighter(&self, player: i32, priority: usize) -> Option<usize> {
+            assert_eq!(player, 3);
+            if self.available.is_some() {
+                assert!(priority <= 1);
+            }
+            (self.available == Some(priority)).then_some(77)
+        }
+        fn aircraft_class(&self, index: usize) -> u64 {
+            assert_eq!(index, if self.available.is_some() { 77 } else { 0x1f });
+            88
+        }
+        fn cargo_count(&self, _: u64) -> i32 {
+            1
+        }
+        fn capacity(&self, _: u64) -> i32 {
+            3
+        }
+        fn create_fighter(&mut self, carrier: u64, class: u64, at: GeTransformation, player: i32) -> u64 {
+            assert_eq!((carrier, class, player), (2, 88, 3));
+            assert_eq!((at.m[0][3], at.m[1][3]), (-10000., -10000.));
+            90 + self.loaded.len() as u64
+        }
+        fn embark(&mut self, carrier: u64, aircraft: u64) {
+            assert_eq!(carrier, 2);
+            self.loaded.push(aircraft);
+        }
+    }
+    for available in [Some(1), None] {
+        let mut h = Fleet { available, ..Default::default() };
+        carrier_aircraft(&mut h, 2, -1);
+        assert_eq!(h.loaded, [90, 91]);
+    }
 }
 
 #[test]
@@ -258,11 +299,21 @@ fn the_helicopter_aims_at_its_target() {
 
 #[test]
 fn the_opacity_chain_stops_at_a_part_already_set() {
-    let mut h = Mock::default().sequence(EE_UNITS_UCA_NEXT_PART_OF, &[3, 4]);
-    h.by_op_a.insert((EE_UNITS_UCA_OPACITY_OF, 4), 0);
-    opacity_chain(&mut h, 2, 0.0);
-    assert!(!h.has(EE_UNITS_UCA_SET_OPACITY_OF));
-    let mut h = Mock::default().sequence(EE_UNITS_UCA_NEXT_PART_OF, &[3, 0]);
-    opacity_chain(&mut h, 2, 0.5);
-    assert_eq!(h.args(EE_UNITS_UCA_SET_OPACITY_OF), [(2, 0, 0), (3, 0, 0)]);
+    use crate::world::unit::{Unit, Units};
+    let mut units = Units::new();
+    let (head, handle) = units.insert(Box::new(Unit::new(true)), false);
+    let (middle, _) = units.insert(Box::new(Unit::new(true)), false);
+    let (tail, _) = units.insert(Box::new(Unit::new(true)), false);
+    units.get_mut(head).unwrap().complex.mNextPart = Some(middle);
+    units.get_mut(middle).unwrap().complex.mNextPart = Some(tail);
+    units.get_mut(head).unwrap().complex.mOpacity = 1.;
+    units.get_mut(middle).unwrap().complex.mOpacity = 0.5;
+    units.get_mut(tail).unwrap().complex.mOpacity = 1.;
+    set_opacity(&mut units, handle, 0.5);
+    assert_eq!(units.get(head).unwrap().complex.mOpacity, 0.5);
+    assert_eq!(units.get(tail).unwrap().complex.mOpacity, 1.);
+    set_opacity(&mut units, handle, 0.);
+    for id in [head, middle, tail] {
+        assert_eq!(units.get(id).unwrap().complex.mOpacity, 0.);
+    }
 }

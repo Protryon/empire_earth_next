@@ -2,8 +2,7 @@
 //! touch the world. Only plain record operations may run under the borrow.
 use crate::ids::{PatrolGroupId, SoundInstanceHandle};
 use crate::units::{
-    cu_body::*, cu_cargo::*, cu_dump::*, cu_life::*, cu_misc::*, cu_more::*, cu_small::*, cu_world::*, rec,
-    u12a_small::*,
+    cu_body::*, cu_cargo::*, cu_life::*, cu_misc::*, cu_more::*, cu_small::*, cu_world::*, rec, u12a_small::*,
 };
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Player;
@@ -160,7 +159,6 @@ impl Statement {
             }
             EE_UNITS_CU_TILE_X_FIELD | EE_UNITS_CU_GET_TILE_X => Read(unit, Query::TileX),
             EE_UNITS_CU_TILE_Y => Read(unit, Query::TileY),
-            EE_UNITS_CU_COLLISION_STATE => Read(unit, Query::CollisionState),
             EE_UNITS_CU_HAS_GOAL_STATE => Read(unit, Query::HasGoalState),
             EE_UNITS_CU_DISABLED => Read(unit, Query::Disabled),
             EE_UNITS_CU_IS_CLOAKED => Read(unit, Query::HasCloakTime),
@@ -196,10 +194,7 @@ impl Statement {
             EE_UNITS_CU_HELD_HOLDER_IS_THIS => Read(unit, Query::HeldByUnit(b as usize)),
             EE_UNITS_CU_CITIZEN_FRONT => Read(unit, Query::BuildTarget(0)),
             EE_UNITS_CU_QUEUE_FRONT_TECHNOLOGY => Read(unit, Query::Technology(0)),
-            EE_UNITS_CU_DUMP_QUEUE_SIZE => Read(unit, if b == 0 { Query::QueueSize } else { Query::TargetCount }),
-            EE_UNITS_CU_DUMP_TILE => Read(unit, if b == 0 { Query::TileX } else { Query::TileY }),
             EE_UNITS_CU_UNIT_TILE => Read(a, if b == 0 { Query::TileX } else { Query::TileY }),
-            EE_UNITS_CU_DUMP_COLLISION_TILE => Read(unit, Query::CollisionTile(b == 0)),
             EE_UNITS_CU_CONTACT_MISSING => Read(unit, Query::ContactMissing(a)),
             EE_UNITS_CU_HELD_FIND => Read(unit, Query::FindHeld(a)),
             EE_UNITS_CU_STATS_RANGE => Read(unit, Query::Range),
@@ -215,7 +210,7 @@ impl Statement {
             EE_UNITS_CU_HERO_LIMIT => Read(unit, Query::HeroLimit),
             EE_UNITS_CU_JIT_MANUFACTURING => Read(unit, Query::JitManufacturing),
             EE_UNITS_CU_INSTANT_BUILD => Read(unit, Query::InstantBuild),
-            EE_UNITS_CU_PLAYER_ID | EE_UNITS_CU_DUMP_PLAYER_ID | EE_UNITS_CUM_PLAYER_ID => Read(unit, Query::PlayerId),
+            EE_UNITS_CU_PLAYER_ID | EE_UNITS_CUM_PLAYER_ID => Read(unit, Query::PlayerId),
             EE_UNITS_CU_ENEMY_STATE => Read(unit, Query::EnemyState(a)),
             EE_UNITS_CU_HOSTILE => Read(unit, Query::Hostile(a)),
             EE_UNITS_CU_PLAYER_IS_FRIEND => Read(unit, Query::Friend(a)),
@@ -290,7 +285,6 @@ pub(super) enum Query {
     CargoCount,
     TileX,
     TileY,
-    CollisionState,
     HasGoalState,
     Disabled,
     HasCloakTime,
@@ -319,7 +313,6 @@ pub(super) enum Query {
     CargoId(usize),
     BuildTarget(usize),
     HeldByUnit(usize),
-    CollisionTile(bool),
     ContactMissing(u64),
     FindHeld(u64),
     Range,
@@ -445,7 +438,6 @@ impl Query {
             Self::CargoCount => cx.mCargo.len() as i64,
             Self::TileX => i64::from(x.rts.mTileX),
             Self::TileY => i64::from(x.rts.mTileY),
-            Self::CollisionState => i64::from(cx.mCollisionState),
             Self::HasGoalState => i64::from(cx.mGoalState.is_some()),
             Self::Disabled => i64::from(cx.mIsDisabled),
             Self::HasCloakTime => i64::from(cx.mCloaked > 0),
@@ -482,7 +474,6 @@ impl Query {
             Self::HeldByUnit(index) => i64::from(
                 cx.mHeldUnits[index].and_then(|id| units.get(id)).is_some_and(|held| held.complex.mHolder == Some(id)),
             ),
-            Self::CollisionTile(first) => i64::from(if first { cx.mCollisionTile.mX } else { cx.mCollisionTile.mY }),
             Self::ContactMissing(other) => i64::from(!x.has_contact(other)),
             Self::FindHeld(other) => {
                 let target = rec::unit_id_in(world, other);

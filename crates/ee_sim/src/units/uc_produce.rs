@@ -18,24 +18,14 @@ pub const EE_UNITS_UC_EXTRA_POPULATION: i32 = 100;
 pub const EE_UNITS_UC_POPULATION_LIMIT: i32 = 101;
 /// `unit->GetPlayer()->GetTotalPopulation(true, false)`
 pub const EE_UNITS_UC_TOTAL_POPULATION: i32 = 102;
-/// class `a`'s `GetUnitType()`
-pub const EE_UNITS_UC_CLASS_UNIT_TYPE: i32 = 103;
-/// class `a`'s `GetPopulationCost()`
-pub const EE_UNITS_UC_CLASS_POPULATION_COST: i32 = 104;
 /// `unit->GetUnitClass()->GetUnitType()`
 pub const EE_UNITS_UC_PRODUCER_TYPE: i32 = 105;
-/// class `a`'s `GetCategory()`
-pub const EE_UNITS_UC_CLASS_CATEGORY: i32 = 106;
 /// class `a`'s `IsAircraft()`
 pub const EE_UNITS_UC_CLASS_IS_AIRCRAFT: i32 = 107;
-/// class `a`'s `mAirTrafficType`
-pub const EE_UNITS_UC_CLASS_AIR_TRAFFIC: i32 = 108;
 /// `ee_units_atc_cargo(unit->GetPlayer()->mAirTraffic[b - 1], c)`
 pub const EE_UNITS_UC_ATC_CARGO: i32 = 109;
 /// `ee_units_atc_free_cargo_weight(unit->GetPlayer()->mAirTraffic[b - 1], unit)`
 pub const EE_UNITS_UC_ATC_FREE_WEIGHT: i32 = 110;
-/// class `a`'s `mWeight`
-pub const EE_UNITS_UC_CLASS_WEIGHT: i32 = 111;
 /// `unit->GetUnitClass()->mTransportCapacity`
 pub const EE_UNITS_UC_TRANSPORT_CAPACITY: i32 = 112;
 /// `unit->mCargoRoom`
@@ -48,14 +38,10 @@ pub const EE_UNITS_UC_LOAD_CARGO: i32 = 115;
 pub const EE_UNITS_UC_PARATROOPER_BOMBER: i32 = 116;
 /// `EECreateCarrierAircraft(complex unit a, -1)`
 pub const EE_UNITS_UC_CARRIER_AIRCRAFT: i32 = 117;
-/// class `a`'s `mFamily`
-pub const EE_UNITS_UC_CLASS_FAMILY: i32 = 118;
 /// `unit->GetPlayer()->IsHuman()`
 pub const EE_UNITS_UC_IS_HUMAN: i32 = 119;
 /// `unit->GetQueuedGoal(b)`
 pub const EE_UNITS_UC_QUEUED_GOAL: i32 = 120;
-/// `class->mUnitType`
-pub const EE_UNITS_UC_THIS_UNIT_TYPE: i32 = 121;
 /// goal `a`'s `GetGoalLocation` into `f[0..3]`
 pub const EE_UNITS_UC_GOAL_LOCATION: i32 = 122;
 /// goal `a`'s `mKind`
@@ -68,10 +54,6 @@ pub const EE_UNITS_UC_COMPLEX_OF: i32 = 125;
 pub const EE_UNITS_UC_CONTAINER_OF: i32 = 126;
 /// unit `a`'s `GetPosition` into `f[0..3]`
 pub const EE_UNITS_UC_POSITION: i32 = 127;
-/// class `a`'s `mDomains`
-pub const EE_UNITS_UC_CLASS_DOMAINS: i32 = 128;
-/// `class->GetTileSize()`
-pub const EE_UNITS_UC_TILE_SIZE: i32 = 129;
 /// the transformation at `c` = complex unit `a`'s location turned to the yaw of the transformation at `b` (pitch
 /// and roll 0), then `a`'s `SetTransformation(it, true)`
 pub const EE_UNITS_UC_ALIGN_YAW: i32 = 130;
@@ -261,22 +243,22 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
     let mut loaded = false;
     let mut success = true;
     let mut have_goal_point = false;
-    let made_type = p.a(EE_UNITS_UC_CLASS_UNIT_TYPE, made);
+    let made_type = p.h.class_profile(made).signed_type();
     let limit =
         long(p.b(EE_UNITS_UC_EXTRA_POPULATION, made_type)).wrapping_add(long(p.s(EE_UNITS_UC_POPULATION_LIMIT)));
-    let needed =
-        long(p.s(EE_UNITS_UC_TOTAL_POPULATION)).wrapping_add(long(p.a(EE_UNITS_UC_CLASS_POPULATION_COST, made)));
+    let needed = long(p.s(EE_UNITS_UC_TOTAL_POPULATION)).wrapping_add(p.h.class_profile(made).weight);
     if needed > limit {
         return false;
     }
-    let category = p.a(EE_UNITS_UC_CLASS_CATEGORY, made);
+    let category = p.h.class_profile(made).category;
     let aircraft = (p.s(EE_UNITS_UC_PRODUCER_TYPE) == UNIT_TYPE_CP_MISSILE_BASE && category == CATEGORY_MISSILE)
         || p.a(EE_UNITS_UC_CLASS_IS_AIRCRAFT, made) != 0
-        || p.a(EE_UNITS_UC_CLASS_CATEGORY, made) == CATEGORY_PROJECTILE;
+        || category == CATEGORY_PROJECTILE;
     if aircraft {
-        let traffic = p.a(EE_UNITS_UC_CLASS_AIR_TRAFFIC, made);
+        let aircraft = p.h.class_profile(made);
+        let traffic = i64::from(aircraft.traffic);
         let can_load = if traffic != 0 {
-            let weight = long(p.a(EE_UNITS_UC_CLASS_WEIGHT, made));
+            let weight = aircraft.weight;
             let used = long(p.abc(EE_UNITS_UC_ATC_CARGO, 0, traffic, 1));
             let mut can = used.wrapping_add(weight) <= long(p.abc(EE_UNITS_UC_ATC_CARGO, 0, traffic, 0));
             if can {
@@ -285,7 +267,7 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
             can
         } else {
             let capacity = long(p.s(EE_UNITS_UC_TRANSPORT_CAPACITY));
-            let weight = long(p.a(EE_UNITS_UC_CLASS_WEIGHT, made));
+            let weight = aircraft.weight;
             weight.wrapping_sub(long(p.s(EE_UNITS_UC_CARGO_ROOM))).wrapping_add(capacity) <= capacity
         };
         if can_load {
@@ -308,7 +290,7 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
             success = false;
         }
     } else {
-        queue = if p.a(EE_UNITS_UC_CLASS_FAMILY, made) == FAMILY_HELICOPTER
+        queue = if p.h.class_profile(made).family == FAMILY_HELICOPTER
             && p.s(EE_UNITS_UC_PRODUCER_TYPE) != UNIT_TYPE_NAVY_YARD
         {
             2
@@ -318,7 +300,7 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
         let rings = if p.s(EE_UNITS_UC_IS_HUMAN) == 0 { 5 } else { 1 };
         let queued = p.b(EE_UNITS_UC_QUEUED_GOAL, queue) as u64;
         if queued != 0 {
-            if p.s(EE_UNITS_UC_THIS_UNIT_TYPE) != UNIT_TYPE_AIRPORT {
+            if p.h.class_profile(p.class).unit_type != UNIT_TYPE_AIRPORT {
                 let goal = p.b(EE_UNITS_UC_QUEUED_GOAL, queue) as u64;
                 p.point(EE_UNITS_UC_GOAL_LOCATION, goal, &mut goal_point);
                 have_goal_point = true;
@@ -351,10 +333,10 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
                 }
             }
         }
-        let domains = p.a(EE_UNITS_UC_CLASS_DOMAINS, made);
+        let domains = i64::from(p.h.class_profile(made).domains);
         let placed = if domains & MOVEMENT_SEA != 0 {
             p.h.dock_ship_placement(goal_point, made, unit, have_goal_point, true, &mut placement)
-        } else if p.a(EE_UNITS_UC_CLASS_DOMAINS, made) & MOVEMENT_SPACE != 0 {
+        } else if domains & MOVEMENT_SPACE != 0 {
             p.h.dock_ship_placement(goal_point, made, unit, have_goal_point, false, &mut placement)
         } else {
             let find = FindPlacement {
@@ -363,7 +345,7 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
                 class: made,
                 x: p.s(EE_UNITS_UC_PRODUCER_TILE_X) as u32,
                 y: p.s(EE_UNITS_UC_PRODUCER_TILE_Y) as u32,
-                size: p.s(EE_UNITS_UC_TILE_SIZE) as i32,
+                size: p.h.class_profile(p.class).tile_size,
                 rings,
                 flags: [p.s(EE_UNITS_UC_IS_HUMAN) == 0, false, have_goal_point, false],
                 target: unit,
@@ -381,7 +363,7 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
                 m: placement,
                 player: 0,
             }) as u64;
-            if p.a(EE_UNITS_UC_CLASS_DOMAINS, made) & MOVEMENT_SEA != 0 {
+            if i64::from(p.h.class_profile(made).domains) & MOVEMENT_SEA != 0 {
                 p.h.uc_typed(UcTypedOp::AlignYaw {
                     class: p.class,
                     unit: p.unit,

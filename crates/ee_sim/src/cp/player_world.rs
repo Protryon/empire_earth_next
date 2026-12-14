@@ -323,14 +323,9 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             0,
         ) as usize as i64,
         // ---- the placement's (EE_CP_PLACE_*)
-        EE_CP_PLACE_PASSABILITY => crate::units::player_body::game::ee_units_player_body(
-            p(me),
-            crate::units::player_body::EE_UNITS_PLAYER_DO_CITIZEN_PASSABILITY,
-            0,
-            0,
-            0,
-            0.0,
-        ) as i32 as i64,
+        EE_CP_PLACE_PASSABILITY => {
+            crate::units::player_body::citizen_passability(&mut crate::units::group_host::GameGroups, me) as i64
+        }
         EE_CP_PLACE_WORLD_UNIT => crate::world::game_hooks::world_unit(v[0] as u32) as i64,
         EE_CP_PLAYER_SET_EMPTY
         | EE_CP_PLAYER_SET_HAS

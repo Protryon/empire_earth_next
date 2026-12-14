@@ -35,7 +35,6 @@ ee_base::cpp_shims! {
 /// The calls [`WorldCpp`] answers in Rust: what were the world's virtuals (EEWorld's bodies).
 #[cfg(not(test))]
 mod rust {
-    use core::ffi::c_void;
     use ee_sim::records::EeRtsWorldFields;
     /// `EEWorld` derives from `EeRtsWorldFields` at offset 0 (no virtuals).
     pub fn fields(world: usize) -> *mut EeRtsWorldFields {
@@ -77,9 +76,12 @@ mod rust {
     }
     /// `EEPlayer::GetChecksum` (player_rest.rs)
     pub fn player_checksum(player: usize, checksum: usize) {
-        use ee_sim::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_CHECKSUM};
         // SAFETY: the live player and checksum
-        ee_units_player_rest(player as *mut c_void, EE_UNITS_PLAYER_REST_CHECKSUM, checksum as u64, 0, 0);
+        ee_sim::units::player_rest::checksum(
+            &mut ee_sim::units::player_rest::game::Game,
+            player as u64,
+            checksum as u64,
+        );
     }
     /// `EEPlayer::GetUnit` (`RTSPlayer::GetUnit`)
     pub fn player_unit(player: usize, id: u32) -> usize {

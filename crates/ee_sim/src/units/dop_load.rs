@@ -5,15 +5,13 @@
 //! (`EEUnitSaveOperation`), asked in the original's order. The waypoints (the Paths lane's list) and the goal
 //! queues (each queue's own `Load`) stay host sections.
 //!
-//! The live state's values are kept in a Rust allocation that the host hands to `EEAfterLoad` (a shared pointer
-//! whose deleter is [`ee_units_unit_live_free`]); at the loaded game's first tick [`ee_units_unit_live_apply`] puts
-//! them back through the repair host while the unit still owns its world ID.
+//! The first tick restores saved counters and contacts only on the original live unit.
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::dop_repair::DopHost;
 use crate::units::unit_load::*;
 use crate::units::unit_save::{EeUnitsUnitSaveIo, SaveHost};
+use crate::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsTilePoint};
 
 /// a value of the unit being loaded (`index`: `EE_UNITS_UNIT_LOAD_GET_*`; io.i in an argument, the answer in io)
 pub const EE_UNITS_UNIT_LOAD_GET: i32 = 114;
@@ -55,50 +53,6 @@ pub const EE_UNITS_UNIT_LOAD_SET_CONTACTS_REGISTER: u32 = 36;
 pub const EE_UNITS_UNIT_LOAD_SET_CONTACTS_BEGIN: u32 = 37;
 /// `sLoadedContacts.back().second.push_back(io.i)`
 pub const EE_UNITS_UNIT_LOAD_SET_CONTACT_ID: u32 = 38;
-
-// ---- the live state's statements at the first tick
-/// `static_cast<RTSUnit*>(this) == gWorld.GetUnit(b)`
-pub const EE_UNITS_DOP_IS_WORLD_UNIT: i32 = 200;
-/// `mAnimationFraction = the float of the bits b`
-pub const EE_UNITS_DOP_SET_ANIMATION_FRACTION: i32 = 201;
-/// `mNextFrame = b`
-pub const EE_UNITS_DOP_SET_NEXT_FRAME: i32 = 202;
-/// `mCollisionRadius = the float of the bits b`
-pub const EE_UNITS_DOP_SET_COLLISION_RADIUS: i32 = 203;
-/// `mPushVelocityX = the float of the bits b`
-pub const EE_UNITS_DOP_SET_PUSH_VELOCITY_X: i32 = 204;
-/// `mPushVelocityY = the float of the bits b`
-pub const EE_UNITS_DOP_SET_PUSH_VELOCITY_Y: i32 = 205;
-/// `mF24C = the float of the bits b`
-pub const EE_UNITS_DOP_SET_F24C: i32 = 206;
-/// `mAIState = b`
-pub const EE_UNITS_DOP_SET_AI_STATE: i32 = 207;
-/// `mNextTriggerTime = b`
-pub const EE_UNITS_DOP_SET_NEXT_TRIGGER_TIME: i32 = 208;
-/// `mIgnoredTargets.clear()`
-pub const EE_UNITS_DOP_IGNORED_TARGETS_CLEAR: i32 = 209;
-/// `mIgnoredTargets.push_back(the attacker of the six values at a)`
-pub const EE_UNITS_DOP_IGNORED_TARGETS_PUSH: i32 = 210;
-/// `mBoundedPathTiles.clear()`
-pub const EE_UNITS_DOP_BOUNDED_PATH_TILES_CLEAR: i32 = 211;
-/// `mBoundedPathTiles.push_back(U2DPoint<long>(b, c))`
-pub const EE_UNITS_DOP_BOUNDED_PATH_TILES_PUSH: i32 = 212;
-/// `mPhysicalModel.SetFrame(b)`
-pub const EE_UNITS_DOP_SET_FRAME: i32 = 213;
-/// `mFlightTime = b`
-pub const EE_UNITS_DOP_SET_FLIGHT_TIME: i32 = 214;
-/// `mLastHitPoints = b`
-pub const EE_UNITS_DOP_SET_LAST_HIT_POINTS: i32 = 215;
-/// `mGarrisonCount = b`
-pub const EE_UNITS_DOP_SET_GARRISON_COUNT: i32 = 216;
-/// `mPower = b`
-pub const EE_UNITS_DOP_SET_POWER: i32 = 217;
-/// `GetModel() != NULL ? GetModel()->GetNumParts() : 0`
-pub const EE_UNITS_DOP_MODEL_PARTS_OR_ZERO: i32 = 218;
-/// `mTurretAngles != NULL`
-pub const EE_UNITS_DOP_HAS_TURRET_ANGLES: i32 = 219;
-/// `mTurretAngles[b] = the float of the bits c`
-pub const EE_UNITS_DOP_SET_TURRET_ANGLE: i32 = 220;
 
 fn read<H: SaveHost + ?Sized>(h: &mut H, op: i32, old: i64) -> (i32, i64) {
     let mut io = EeUnitsUnitSaveIo { i: old, ..Default::default() };
@@ -349,60 +303,66 @@ pub fn live_state<H: SaveHost + ?Sized>(h: &mut H, running: bool) -> i32 {
     r
 }
 
-fn bits(v: f32) -> i64 {
-    i64::from(v.to_bits())
-}
-
-/// The live state put back at the loaded game's first tick, while `unit` is still the world's unit of `id` (not a
-/// doppelganger, not freed).
-pub fn live_apply<H: DopHost + ?Sized>(h: &mut H, unit: u64, id: i64, s: &EeUnitsLiveState) {
-    let mut q = |op: i32, a: u64, b: i64, c: i64| h.dop(op, unit, a, b, c);
-    if q(EE_UNITS_DOP_IS_WORLD_UNIT, 0, id, 0) == 0 {
+/// The unit saved by the loader may have been removed or its ID reused.
+fn live_apply(unit: u64, current: u64, s: &EeUnitsLiveState, model_parts: impl FnOnce() -> usize) {
+    use crate::units::rec::with_unit_mut;
+    if unit != current {
         return;
     }
-    q(EE_UNITS_DOP_SET_ANIMATION_FRACTION, 0, bits(s.animation_fraction), 0);
-    q(EE_UNITS_DOP_SET_NEXT_FRAME, 0, s.next_frame, 0);
-    q(EE_UNITS_DOP_SET_COLLISION_RADIUS, 0, bits(s.collision_radius), 0);
-    q(EE_UNITS_DOP_SET_PUSH_VELOCITY_X, 0, bits(s.push_velocity_x), 0);
-    q(EE_UNITS_DOP_SET_PUSH_VELOCITY_Y, 0, bits(s.push_velocity_y), 0);
-    q(EE_UNITS_DOP_SET_F24C, 0, bits(s.f24c), 0);
-    q(EE_UNITS_DOP_SET_AI_STATE, 0, s.ai_state, 0);
-    q(EE_UNITS_DOP_SET_NEXT_TRIGGER_TIME, 0, s.next_trigger_time, 0);
-    h.dop(EE_UNITS_DOP_IGNORED_TARGETS_CLEAR, unit, 0, 0, 0);
-    for a in &s.ignored_targets {
-        h.push_ignored_target(unit, *a);
+    let restored = with_unit_mut(unit, |u| {
+        let x = &mut u.complex;
+        x.mAnimationFraction = s.animation_fraction;
+        x.mNextFrame = s.next_frame as i32;
+        x.mCollisionRadius = s.collision_radius;
+        x.mPushVelocityX = s.push_velocity_x;
+        x.mPushVelocityY = s.push_velocity_y;
+        x.mF24C = s.f24c;
+        x.mAIState = s.ai_state as i32;
+        x.mNextTriggerTime = s.next_trigger_time as u32;
+        x.mIgnoredTargets.clear();
+        x.mIgnoredTargets.extend(s.ignored_targets.iter().map(|entry| EeUnitsIgnoredTarget {
+            mTileX: entry[0] as i32,
+            mTileY: entry[1] as i32,
+            mFromX: entry[2] as i32,
+            mFromY: entry[3] as i32,
+            mUnitID: entry[4] as u32,
+            mTime: entry[5] as u32,
+        }));
+        x.mBoundedPathTiles.clear();
+        x.mBoundedPathTiles
+            .extend(s.bounded_path_tiles.iter().map(|&(x, y)| EeUnitsTilePoint { mX: x as i32, mY: y as i32 }));
+        if s.running {
+            u.physical_model.frame = s.frame as u32;
+            x.mFlightTime = s.flight_time as i32;
+            x.mRottingAwayTime = s.rotting_away_time as i32;
+            x.mCurrentResearch = s.current_research as i32;
+            x.mLastHitPoints = s.last_hit_points as i32;
+            x.mGarrisonCount = s.garrison_count as i32;
+            x.mPower = s.power as i32;
+        }
+    });
+    if restored.is_none() {
+        return;
     }
-    let mut q = |op: i32, a: u64, b: i64, c: i64| h.dop(op, unit, a, b, c);
-    q(EE_UNITS_DOP_BOUNDED_PATH_TILES_CLEAR, 0, 0, 0);
-    for &(x, y) in &s.bounded_path_tiles {
-        q(EE_UNITS_DOP_BOUNDED_PATH_TILES_PUSH, 0, x, y);
-    }
-    if s.running {
-        q(EE_UNITS_DOP_SET_FRAME, 0, s.frame, 0);
-        q(EE_UNITS_DOP_SET_FLIGHT_TIME, 0, s.flight_time, 0);
-        q(crate::units::dop_repair::EE_UNITS_DOP_SET_ROTTING_AWAY_TIME, 0, s.rotting_away_time, 0);
-        q(crate::units::dop_repair::EE_UNITS_DOP_SET_CURRENT_RESEARCH, 0, s.current_research, 0);
-        q(EE_UNITS_DOP_SET_LAST_HIT_POINTS, 0, s.last_hit_points, 0);
-        q(EE_UNITS_DOP_SET_GARRISON_COUNT, 0, s.garrison_count, 0);
-        q(EE_UNITS_DOP_SET_POWER, 0, s.power, 0);
-    }
-    let parts = q(EE_UNITS_DOP_MODEL_PARTS_OR_ZERO, 0, 0, 0);
-    let mut k = 0usize;
-    while k < s.turret_angles.len() && (k as i64) < parts && q(EE_UNITS_DOP_HAS_TURRET_ANGLES, 0, 0, 0) != 0 {
-        q(EE_UNITS_DOP_SET_TURRET_ANGLE, 0, k as i64, bits(s.turret_angles[k]));
-        k += 1;
+    // Looking up a foundation's player-specific graphic can re-enter simulation.
+    // Resolve the target again afterwards and respect the surviving angle storage.
+    let parts = model_parts().min(s.turret_angles.len());
+    if parts != 0 {
+        with_unit_mut(unit, |u| {
+            let angles = &mut u.complex.mTurretAngles;
+            let n = angles.len().min(parts);
+            angles[..n].copy_from_slice(&s.turret_angles[..n]);
+        });
     }
 }
 
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::dop_repair::game::Game;
-
-    /// The live state `s` (from `EE_UNITS_UNIT_LOAD_SET_LIVE_REGISTER`) put back on `unit` if it is still the
-    /// world's unit of `id`.
     pub(crate) fn apply(unit: u64, id: u32, s: &EeUnitsLiveState) {
-        live_apply(&mut Game::default(), unit, i64::from(id), s);
+        live_apply(unit, crate::world::game_hooks::world_unit(id), s, || {
+            crate::units::dop_repair::game::model_parts(unit) as usize
+        });
     }
 }
 

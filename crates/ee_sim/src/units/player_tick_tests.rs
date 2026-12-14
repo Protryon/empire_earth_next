@@ -1,5 +1,6 @@
 use super::*;
 use crate::units::player::EeUnitsQueued;
+use std::ops::Bound::{Excluded, Unbounded};
 
 /// A player: herds (next update, active, state), units (hit points, max, healed), the records' fields and queue
 /// (`fields`), and the calls made.
@@ -17,6 +18,7 @@ struct Mock {
     heals: bool,
     heal_timer: f32,
     log: Vec<String>,
+    viewed: [bool; 2],
 }
 
 impl Mock {
@@ -67,58 +69,87 @@ impl PlayerTickHost for Mock {
     fn queued_remove(&mut self, key: u32) {
         self.queue.map.remove(&key);
     }
-    fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        match op {
-            EE_UNITS_PLAYER_TICK_VALIDATE => self.log.push("validate".into()),
-            EE_UNITS_PLAYER_TICK_HERD_COUNT => return self.herds.len() as i32,
-            EE_UNITS_PLAYER_TICK_GAME_TIME => io.i = i64::from(self.game_time),
-            EE_UNITS_PLAYER_TICK_HERD_DUE => {
-                io.i = i64::from(self.herds[index as usize].0);
-                io.b = u8::from(self.herds[index as usize].1);
-            }
-            EE_UNITS_PLAYER_TICK_HERD_UPDATE => self.log.push(format!("herd {index} update {}", io.i)),
-            EE_UNITS_PLAYER_TICK_HERD_STATE => return self.herds[index as usize].2 as i32,
-            EE_UNITS_PLAYER_TICK_HERD_KILL => self.log.push(format!("herd {index} kill")),
-            EE_UNITS_PLAYER_TICK_AIR_AND_EVENTS => self.log.push("air events".into()),
-            EE_UNITS_PLAYER_TICK_TICK_TIME => io.f = self.tick_time,
-            EE_UNITS_PLAYER_TICK_QUEUED_APPLY => self.log.push(format!("apply {} {index}", io.i)),
-            EE_UNITS_PLAYER_TICK_QUEUED_ADVANCE => {
-                // the advance (player.rs) on the queue the walk reads
-                let e = self.queue.map.get_mut(&(io.i as u32)).expect("the walk's entry");
-                if e.1.is_empty() || self.advance_empty {
-                    self.log.push(format!("erase {}", io.i));
-                    return 1;
-                }
-                e.0 = 30.0;
-            }
-            EE_UNITS_PLAYER_TICK_TICK_MS => io.i = self.tick_ms,
-            EE_UNITS_PLAYER_TICK_HEAL_VALUE => match index {
-                0 => io.i = 10,
-                1 => io.i = self.epoch,
-                2 => io.i = 3,
-                _ => io.f = 0.5,
-            },
-            EE_UNITS_PLAYER_TICK_UNIT_NEXT => {
-                let next = io.i as usize; // ids 1..=n
-                if next >= self.units.len() {
-                    io.i = 0;
-                    return 0;
-                }
-                io.i = next as i64 + 1;
-                return i32::from(self.units[next].2);
-            }
-            EE_UNITS_PLAYER_TICK_UNIT_HIT_POINTS => {
-                let u = self.units[io.i as usize - 1];
-                return if index == 0 { u.0 } else { u.1 };
-            }
-            EE_UNITS_PLAYER_TICK_UNIT_SET_HIT_POINTS => {
-                self.units[io.i as usize - 1].0 = index as i32;
-                self.log.push(format!("unit {} hp {}", io.i, index as i32));
-            }
-            _ => panic!("op {op}"),
-        }
-        0
+    fn viewed_alone(&self, selected: bool) -> bool {
+        self.viewed[usize::from(selected)]
     }
+    fn unview(&mut self) {
+        self.log.push("unview".into());
+        self.viewed[1] = true;
+    }
+    fn unselect_viewed(&mut self) {
+        self.log.push("unselect".into());
+    }
+    fn validate_groups(&mut self) {
+        self.log.push("validate".into());
+    }
+    fn herd_count(&self) -> i32 {
+        self.herds.len() as i32
+    }
+    fn game_time(&self) -> u32 {
+        self.game_time
+    }
+    fn herd_due(&self, index: usize, time: u32) -> bool {
+        self.herds[index].0 <= time && self.herds[index].1
+    }
+    fn update_herd(&mut self, index: usize, time: u32) {
+        self.log.push(format!("herd {index} update {time}"));
+    }
+    fn herd_ended(&self, index: usize) -> bool {
+        self.herds[index].2 == 0xb
+    }
+    fn kill_herd(&mut self, index: usize) {
+        self.log.push(format!("herd {index} kill"));
+    }
+    fn update_air_traffic(&mut self) {
+        self.log.push("air".into());
+    }
+    fn tick_events(&mut self) {
+        assert_eq!(self.log.pop().as_deref(), Some("air"));
+        self.log.push("air events".into());
+    }
+    fn tick_time(&self) -> f32 {
+        self.tick_time
+    }
+    fn apply_improvement(&mut self, key: u32, improvement: u32) {
+        self.log.push(format!("apply {key} {improvement}"));
+    }
+    fn advance_improvement(&mut self, key: u32) -> bool {
+        let e = self.queue.map.get_mut(&key).expect("the walk's entry");
+        if e.1.is_empty() || self.advance_empty {
+            self.log.push(format!("erase {key}"));
+            return true;
+        }
+        e.0 = 30.0;
+        false
+    }
+    fn tick_ms(&self) -> i32 {
+        self.tick_ms as i32
+    }
+    fn heal_amount(&self) -> i32 {
+        heal_amount(10, self.epoch as i32, 3, 0.5)
+    }
+    fn next_unit(&self, previous: u64) -> Option<(u64, bool)> {
+        self.units.get(previous as usize).map(|u| (previous + 1, u.2))
+    }
+    fn hit_points(&self, unit: u64) -> (i32, i32) {
+        let u = self.units[unit as usize - 1];
+        (u.0, u.1)
+    }
+    fn set_hit_points(&mut self, unit: u64, value: i32) {
+        self.units[unit as usize - 1].0 = value;
+        self.log.push(format!("unit {unit} hp {value}"));
+    }
+}
+
+#[test]
+fn selected_view_is_checked_after_reentrant_unview() {
+    let mut m = Mock { viewed: [true, false], ..Default::default() };
+    update_player(&mut m);
+    assert_eq!(m.log, ["unview", "unselect", "validate", "air events"]);
+    m.log.clear();
+    m.viewed = [false, true];
+    update_player(&mut m);
+    assert_eq!(m.log, ["unselect", "validate", "air events"]);
 }
 
 fn run(m: &mut Mock, rec: &mut EeUnitsPlayerSaved) {

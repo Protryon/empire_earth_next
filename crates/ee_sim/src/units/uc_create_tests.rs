@@ -6,11 +6,10 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
     let mut h = Mock::default().answer(EE_UNITS_UC_SIMPLE_CREATE, 70);
     let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 0.0);
     assert_eq!(made, 70);
+    assert_eq!(h.creation_reads, [(0, 1)]);
     assert_eq!(
         h.ops(),
         [
-            EE_UNITS_UC_IS_COMPLEX,
-            EE_UNITS_UC_THIS_UNIT_TYPE,
             EE_UNITS_UC_SIMPLE_CREATE,
             EE_UNITS_UC_SIMPLE_UNIT_CREATED,
             EE_UNITS_UC_PENDING_PUSH,
@@ -26,8 +25,8 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
 #[test]
 fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_IS_COMPLEX, 1)
-        .answer(EE_UNITS_UC_PITCHES, 1)
+        .complex(1)
+        .pitch()
         .float(EE_UNITS_UC_GROUND_POINT, [3.5, 4.5, 2.0, 0.0])
         .float(EE_UNITS_UC_GROUND_LOCATION, [3.5, 4.5, 2.25, 0.0])
         .float(EE_UNITS_UC_LEVEL_GROUND, [2.5, 0.0, 0.0, 0.0])
@@ -44,15 +43,15 @@ fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
 #[test]
 fn base_create_unit_faces_pi_and_lists_the_shot() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_IS_COMPLEX, 1)
+        .complex(1)
         .answer(EE_UNITS_UC_COMPLEX_CREATE, 80)
-        .answer(EE_UNITS_UC_THIS_UNIT_TYPE, UNIT_TYPE_AIRPORT)
+        .unit_type(UNIT_TYPE_AIRPORT)
         .answer(EE_UNITS_UC_ATTACHED_EFFECT, 5)
-        .answer(EE_UNITS_UC_CLASS_DOMAINS, 1);
+        .domains(1);
     let made = base_create_unit(&mut h, 1, 3, 4, 2, false, 0);
     assert_eq!(made, 80);
     assert_eq!(h.floats_of(EE_UNITS_UC_GROUND_POINT)[0][..2], [3.5, 4.5]);
-    assert_eq!(h.floats_of(EE_UNITS_UC_SET_ORIENTATION)[0][0], YAW_PI);
+    assert_eq!(h.orientation(80).yaw, YAW_PI);
     assert!(h.has(EE_UNITS_UC_SET_PLANET));
     assert_eq!(h.args(EE_UNITS_UC_CREATE_RUNWAYS), [(80, 0, 0)]);
     assert_eq!(h.args(EE_UNITS_UC_ATTACHED_EFFECT_ON), [(80, 0, 0)]);
@@ -65,7 +64,7 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
     let mut m = GeTransformation::IDENTITY.m;
     m[0][3] = -0.5;
     m[1][3] = 7.25;
-    let mut h = Mock::default().answer(EE_UNITS_UC_IS_COMPLEX, 0).answer(EE_UNITS_UC_SIMPLE_CREATE, 70);
+    let mut h = Mock::default().complex(0).answer(EE_UNITS_UC_SIMPLE_CREATE, 70);
     base_create_unit_at(&mut h, 1, m, 2, true, 0);
     assert_eq!(h.args(EE_UNITS_UC_SIMPLE_CREATE)[0].1, -1);
     assert_eq!(h.args(EE_UNITS_UC_SIMPLE_CREATE)[0].2, 7);
@@ -78,7 +77,7 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
 fn replant_farm_plants_the_eight_plots_around_the_unit() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_FARM_TYPE, 0x2a)
-        .answer(EE_UNITS_UC_CLASS_TILE_SIZE, 2)
+        .tile_size(2)
         .answer(EE_UNITS_UC_PRODUCER_TILE_X, 10)
         .answer(EE_UNITS_UC_PRODUCER_TILE_Y, 20)
         .answer(EE_UNITS_UC_CAN_PRODUCE, 1);
@@ -93,7 +92,7 @@ fn replant_farm_plants_the_eight_plots_around_the_unit() {
 
 #[test]
 fn replant_farm_stops_when_the_player_cannot_produce() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CLASS_TILE_SIZE, 1);
+    let mut h = Mock::default().tile_size(1);
     h.takes = true;
     replant_farm(&mut h, 1, 2, 3);
     assert!(!h.has(EE_UNITS_UC_CREATE_UNIT_FOR));
@@ -103,7 +102,7 @@ fn replant_farm_stops_when_the_player_cannot_produce() {
 fn a_wall_farm_turns_its_pieces() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_FARM_TYPE, UNIT_TYPE_ROBOTIC_FARM)
-        .answer(EE_UNITS_UC_CLASS_TILE_SIZE, 1)
+        .tile_size(1)
         .answer(EE_UNITS_UC_CAN_PRODUCE, 1);
     h.takes = true;
     replant_farm(&mut h, 1, 2, 3);
@@ -226,7 +225,7 @@ fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
         .float(EE_UNITS_UC_LOCATION, [4.5, 4.0, 0.0, 0.0])
         .float(EE_UNITS_UC_WORLD_FLOAT, [0.25, 0.0, 0.0, 0.0]);
     move_to_tile_centre(&mut h, 1, 2);
-    assert_eq!(h.floats_of(EE_UNITS_UC_SET_ORIENTATION)[0][0], 0.0);
+    assert_eq!(h.orientation(2).yaw, 0.0);
     assert!(h.has(EE_UNITS_UC_UPDATE_UNIT_TILE));
 }
 
@@ -234,13 +233,15 @@ fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
 fn a_created_unit_is_set_up_in_order() {
     let mut h = Mock::default();
     base_unit_created(&mut h, 1, 2);
-    assert_eq!(
-        h.ops(),
-        [EE_UNITS_UC_SET_FULL_HIT_POINTS, EE_UNITS_UC_STOP, EE_UNITS_UC_START_ACTION, EE_UNITS_UC_CLASS_ACTION_CHANGED]
-    );
+    assert_eq!(h.ops(), [EE_UNITS_UC_SET_FULL_HIT_POINTS, EE_UNITS_UC_START_ACTION, EE_UNITS_UC_CLASS_ACTION_CHANGED]);
     assert_eq!(
         h.edits,
-        [(0, 2, UnitEdit::HealDelayFrom(1)), (1, 2, UnitEdit::RememberMaxHitPoints), (2, 2, UnitEdit::LoadoutFrom(1))]
+        [
+            (0, 2, UnitEdit::HealDelayFrom(1)),
+            (1, 2, UnitEdit::RememberMaxHitPoints),
+            (1, 2, UnitEdit::Velocity(0.)),
+            (1, 2, UnitEdit::LoadoutFrom(1))
+        ]
     );
 }
 

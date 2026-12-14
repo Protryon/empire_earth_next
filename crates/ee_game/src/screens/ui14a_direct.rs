@@ -526,12 +526,10 @@ pub(crate) fn command_icon(target: super::status_button::CommandTarget) -> Optio
 pub(crate) fn end_cinematic_event_new() -> usize {
     crate::screens::cpp_direct::screen_event_new(crate::screens::cpp_events::EE_SCREENS_EV_END_CINEMATIC)
 }
-/// `ee_units_player_rest(gWorld.mPlayers[player], EE_UNITS_PLAYER_REST_REGISTER, 0, herds, 0)`.
+/// Register the player’s herds or towns with the continent manager.
 fn player_register(player: u32, herds: i64) {
-    use ee_sim::units::player_rest as pr;
-    let p = r::g_player(player as usize) as *mut c_void;
-    // SAFETY: the world's live player
-    pr::game::ee_units_player_rest(p, pr::EE_UNITS_PLAYER_REST_REGISTER, 0, herds, 0);
+    let p = r::g_player(player as usize);
+    ee_sim::units::player_rest::register(&mut ee_sim::units::player_rest::game::Game, p as u64, herds);
 }
 /// `ee_units_player_areas(EEPlayerRefs(gWorld.mPlayers[player]), what, NULL)`.
 fn player_areas(player: u32, what: u32) {
@@ -643,16 +641,19 @@ pub(crate) fn pl_unlock_cursor() {
 pub(crate) fn pl_main_cancel() {
     main_form_ffi::set_ui_state_of(main_game_form(), 0)
 }
-/// `ee_units_ucb_gate(what, NULL, NULL, gWorld.GetPlayer(player), wall_type, 0, 0.0f)`.
-fn gate_walls(what: i32, player: i32, wall_type: i32) {
-    let p = r::g_player(player as usize) as u64;
-    ee_sim::units::ucb_gate::game::ee_units_ucb_gate(what, (0, 0), (p, wall_type as i64, 0), 0.0, None);
-}
 pub(crate) fn pl_gate_highlight(player: i32, wall_type: i32) {
-    gate_walls(ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_HIGHLIGHT_GATE_WALLS, player, wall_type)
+    ee_sim::units::ucb_gate::highlight_gate_walls(
+        &mut ee_sim::units::ucb_gate::game::GameG::default(),
+        r::g_player(player as usize) as u64,
+        i64::from(wall_type),
+    )
 }
 pub(crate) fn pl_gate_unhighlight(player: i32, wall_type: i32) {
-    gate_walls(ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS, player, wall_type)
+    ee_sim::units::ucb_gate::clear_gate_highlights(
+        &mut ee_sim::units::ucb_gate::game::GameG::default(),
+        r::g_player(player as usize) as u64,
+        i64::from(wall_type),
+    )
 }
 
 // ---- the UI object's members (`EEUserInterface`'s: each a Rust export; the `ui` argument is `gUserInterface`)

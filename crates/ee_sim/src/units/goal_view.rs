@@ -129,8 +129,8 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
                 done(ee_units_cu_body(EE_UNITS_CU_DO_SET_LAST_RESOURCE, p(a), b as i64, 0, 0))
             }
             EE_UNITS_GOAL_HOST_X_DEPLETE_ONE => {
-                let w = crate::units::eu_body::EE_UNITS_EU_DO_DEPLETE_RESOURCE;
-                done(crate::units::eu_body::game::ee_units_eu_body(w, p(a), 1, 0, 0))
+                crate::units::eu_body::game::deplete_resource(a, 1);
+                0
             }
             _ => return None,
         })
@@ -148,8 +148,7 @@ fn done(_: i64) -> i64 {
 
 /// `SetHitPoints(value)` of the unit `unit`.
 fn set_hit_points(unit: u64, value: i64) -> i64 {
-    let w = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-    crate::units::eu_body::game::run_eu(w, unit, (value, 0, 0));
+    crate::units::eu_body::game::set_hit_points(unit, value);
     0
 }
 

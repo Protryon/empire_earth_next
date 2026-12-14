@@ -12,7 +12,6 @@ use std::ptr::null_mut;
 use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::cu_body::*;
 use crate::units::cu_cargo::*;
-use crate::units::cu_dump::*;
 use crate::units::cu_life::*;
 use crate::units::cu_misc::*;
 use crate::units::cu_small::*;
@@ -493,7 +492,7 @@ pub(crate) fn world_float(row: u32, second: bool) -> i64 {
 use ee_data::world_constants::EEWorldConstant as W;
 
 /// `gPhysics`.
-fn physics() -> u64 {
+pub(super) fn physics() -> u64 {
     crate::world::game_hooks::physics_ptr()
 }
 
@@ -740,10 +739,6 @@ pub(in crate::units) fn cu(
             0
         }
         EE_UNITS_CU_MODEL => unit_model(unit) as i64,
-        EE_UNITS_CU_DUMP_LOCATION_ELEMENT => {
-            f[0] = unit_transform(unit)[b as usize][c as usize];
-            0
-        }
         EE_UNITS_CU_PM_CLEAR_MODEL => {
             set_unit_pm_model(unit, None);
             0
@@ -1044,23 +1039,6 @@ pub(in crate::units) fn cu(
             );
             0
         }
-        EE_UNITS_CU_DUMP_GOAL_LOCATION => {
-            let g = crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);
-            let mut pt = [f[0], f[1], f[2]];
-            goal_calls::ee_units_goal_point(rg::EE_UNITS_GOAL_LOCATION, g, 0, &mut pt, true);
-            f[..3].copy_from_slice(&pt);
-            0
-        }
-        EE_UNITS_CU_DUMP_STATE_LOCATION => {
-            let mut pt = [f[0], f[1], f[2]];
-            goal_calls::ee_units_goal_point(rg::EE_UNITS_GOAL_LOCATION, state(unit), 0, &mut pt, true);
-            f[..3].copy_from_slice(&pt);
-            0
-        }
-        EE_UNITS_CU_GOAL_AUTO_WAYPOINT => {
-            let g = crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);
-            i64::from(goal_calls::ee_units_location_goal_of(g).auto_waypoint)
-        }
         EE_UNITS_CU_GOAL_CHECKSUM => {
             let g = crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);
             invoke(g, rg::EE_UNITS_GOAL_CHECKSUM, (0, 0)) as i32 as i64
@@ -1324,10 +1302,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             crate::app::active_ffi::queue_unit(crate::units::rec::complex_handle(unit), true);
             0
         }
-        EE_UNITS_EU_RESORT => {
-            super::placement::resort(unit);
-            0
-        }
         EE_UNITS_EUM_DEACTIVATE => {
             crate::app::active_ffi::queue_unit(crate::units::rec::complex_handle(unit), false);
             0
@@ -1375,8 +1349,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             0
         }
         // gContinentManager (astar cm_inline.rs)
-        EE_UNITS_EU_CONTINENT_AT => cm().unit_continent_at(unit) as i64,
-        EE_UNITS_EU_MAP_SIZE => map_size(b),
         crate::units::eu_hit::EE_UNITS_EU_STATS_RESET | crate::units::eu_hit::EE_UNITS_EU_HAS_UNITS_STATE => {
             let Some(pid) = u8::try_from(b).ok().and_then(crate::ids::PlayerId::new) else { return Some(0) };
             let is_reset = op == crate::units::eu_hit::EE_UNITS_EU_STATS_RESET;
@@ -1391,13 +1363,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             i64::from(has_state)
         }
         crate::units::eu_hit::EE_UNITS_EU_POST_424 => post_424(),
-        EE_UNITS_EU_INFLUENCE_REMOVE | EE_UNITS_EU_INFLUENCE_ADD => {
-            update_influence(unit, (op == EE_UNITS_EU_INFLUENCE_ADD).then_some((b as i32, c as i32)));
-            0
-        }
-        EE_UNITS_EU_CONTINENT_CATEGORY => {
-            i64::from(crate::astar::objects::with_continent(a, |c| c.category).unwrap_or(0))
-        }
         // EECombatDamageEffect{mHitPoints, b, mStats->mMaxHitPoints, effect a's GetParam2()} (combat captured.rs)
         crate::units::eu_hit::EE_UNITS_EU_DAMAGE_EFFECT_FORMULA => {
             let (old_hit_points, max_hit_points, threshold) = with_unit_and_class(unit, |world, u, _| {
@@ -1442,18 +1407,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 .unwrap_or(false),
             )
         }
-        // mPlayer->AddOffMapUnit(this): its lists' off-map entry at the unit's tile and the game time
-        EE_UNITS_EU_ADD_OFF_MAP => {
-            let player = crate::units::rec::unit_player_handle(unit);
-            let time = if physics() != 0 { crate::units::cu_view::game_time() } else { 0 };
-            let (tx, ty) = tile_xy(unit);
-            crate::units::player_lists::player_off_map(
-                player,
-                crate::units::player_lists::OffMapOp::Add { unit, x: tx, y: ty, time: time as u32 },
-            );
-            0
-        }
-        EE_UNITS_EU_CONTINENT_BY_ID => continent_by_id(b as u16),
         // gDataPreLoading->PostUnloadUnitClass / PostLoadUnitClass(mPlayer->mPlayerID, mUnitClass->mUnitType)
         EE_UNITS_EUM_POST_UNLOAD | EE_UNITS_EUM_POST_LOAD => {
             let (owner, ty) = with_unit_and_class(unit, |w, u, cls| {
@@ -1463,7 +1416,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             preload_post(MediaPost::class(op == EE_UNITS_EUM_POST_LOAD), owner, ty);
             0
         }
-        EE_UNITS_EU_CONTINENT_ID => i64::from(cm().continent_id_at(b as i32, c as i32)),
         // the camera's unit b (ee_game app camera_ffi.rs) resolved is this unit
         EE_UNITS_EU_CAMERA_UNIT_IS_THIS => {
             let id = crate::world::game_hooks::shared().camera.unit(b as u32);
@@ -1550,9 +1502,6 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     let cls_fields = |u: u64| crate::units::rec::with_unit_class(u, |_, c| c.fields).unwrap_or_default();
     Some(match op {
         crate::units::dop_file::EE_UNITS_DOP_MESH_Z => mesh_z_bits(b, c),
-        crate::units::dop_repair::EE_UNITS_DOP_OWN_TECH_NODE => {
-            tech_node_ptr(crate::units::rec::unit_player_handle(unit), cls_fields(unit).mTechnology as i64) as i64
-        }
         crate::units::dop_file::EE_UNITS_DOP_MODEL_FOUNDATION | crate::units::dop_file::EE_UNITS_DOP_MODEL_OF => {
             let model = if op == crate::units::dop_file::EE_UNITS_DOP_MODEL_FOUNDATION {
                 crate::units::uu_body::game::ee_units_ub_body(
@@ -1663,8 +1612,7 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             );
             0
         }
-        crate::units::dop_repair::EE_UNITS_DOP_MODEL_PARTS
-        | crate::units::dop_load::EE_UNITS_DOP_MODEL_PARTS_OR_ZERO => crate::units::dop_repair::game::model_parts(unit),
+        crate::units::dop_repair::EE_UNITS_DOP_MODEL_PARTS => crate::units::dop_repair::game::model_parts(unit),
         crate::units::dop_repair::EE_UNITS_DOP_TAGS_EXCEEDED => {
             let model = unit_stats_model(unit) as usize as u64;
             let (anim, wtp) =
@@ -2447,13 +2395,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         }
         // SetHitPoints(x), SetBuilt(1, 0, 1)
         45 => {
-            crate::units::eu_body::game::ee_units_eu_body(
-                crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
-                p(a),
-                x as i32 as i64,
-                0,
-                0,
-            );
+            crate::units::eu_body::game::set_hit_points(a, x as i32 as i64);
             0
         }
         // the player's construction sites: a added once

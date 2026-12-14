@@ -542,15 +542,8 @@ fn wind_yaw<'a>() -> &'a mut f32 {
 
 /// `EEPlayer::SetGameResult` (player_rest.rs).
 fn set_game_result(player: P, result: i32) {
-    use ee_sim::units::player_rest as pr;
     // SAFETY: a live player of the world, on the physics thread
-    pr::game::ee_units_player_rest(
-        player as *mut c_void,
-        pr::EE_UNITS_PLAYER_REST_SET_GAME_RESULT,
-        0,
-        result as i64,
-        0,
-    );
+    ee_sim::units::player_rest::set_game_result(&mut ee_sim::units::player_rest::game::Game, player as u64, result);
 }
 
 /// `static_cast<NEMRecord*>(m)->Get<T>(index)` of a `size`-byte member, zero-extended (netrecord.rs, the size
