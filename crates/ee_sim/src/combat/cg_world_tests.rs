@@ -35,10 +35,6 @@ impl CgWorldHost for Mock {
     fn position(&mut self, _object: u64) -> [f32; 3] {
         [10.0, 10.0, 0.0]
     }
-    fn units_near(&mut self, _center: [f32; 3], radius: f32, list: u64) -> i32 {
-        self.log.push((-1, list, 0, i64::from(radius.to_bits()), 0));
-        3
-    }
     fn spot(&mut self, which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
         self.log.push((-2, unit, target, i64::from(which), 0));
         io[0] += 1.0;
@@ -65,41 +61,6 @@ fn other_codes_are_not_split() {
     let mut m = Mock::default();
     assert_eq!(run(&mut m, -1, &mut [0; 12]), None);
     assert!(m.log.is_empty());
-}
-
-#[test]
-fn attacked_goal_help_and_release() {
-    let mut m = Mock::default();
-    let mut a = [0; 12];
-    a[0] = 1;
-    run(&mut m, EE_COMBAT_W_ATTACKED_GOAL, &mut a);
-    a[0] = 0;
-    run(&mut m, EE_COMBAT_W_ATTACKED_GOAL, &mut a);
-    assert_eq!(
-        m.codes(),
-        vec![EE_COMBAT_W_AG_NEW_LOCATION, EE_COMBAT_W_AG_SET_GOAL, EE_COMBAT_W_AG_NEW_ATTACK, EE_COMBAT_W_AG_SET_GOAL]
-    );
-    let mut m = Mock::default();
-    run(&mut m, EE_COMBAT_W_HELP, &mut [0; 12]);
-    assert_eq!(m.codes(), vec![EE_COMBAT_W_HELP_CLONE, EE_COMBAT_W_HELP_HAS_ACTION]);
-    let mut m = Mock::default();
-    m.answers.insert(EE_COMBAT_W_HELP_HAS_ACTION, 1);
-    run(&mut m, EE_COMBAT_W_HELP, &mut [0; 12]);
-    assert_eq!(m.codes()[2..], [EE_COMBAT_W_HELP_SET_GOAL, EE_COMBAT_W_HELP_START_ACTION, EE_COMBAT_W_ACTION_CHANGED]);
-    let mut m = Mock::default();
-    run(&mut m, EE_COMBAT_W_RELEASE_ATTACKER, &mut [0; 12]);
-    assert_eq!(m.codes(), vec![EE_COMBAT_W_HAS_LAST_ATTACKER, EE_COMBAT_W_CLEAR_LAST_ATTACKER]);
-    m.answers.insert(EE_COMBAT_W_HAS_LAST_ATTACKER, 1);
-    run(&mut m, EE_COMBAT_W_RELEASE_ATTACKER, &mut [0; 12]);
-    assert_eq!(m.codes()[3], EE_COMBAT_W_DEREFERENCE_LAST_ATTACKER);
-}
-
-#[test]
-fn units_near_asks_the_list_and_the_rust() {
-    let mut m = Mock::default();
-    m.answers.insert(EE_COMBAT_W_NEAR_LIST, 0x1000);
-    assert_eq!(run(&mut m, EE_COMBAT_W_UNITS_NEAR, &mut [0; 12]), Some(3));
-    assert_eq!(m.log[1], (-1, 0x1000, 0, i64::from(5.0f32.to_bits()), 0));
 }
 
 #[test]

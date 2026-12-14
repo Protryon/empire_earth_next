@@ -46,14 +46,6 @@ pub(crate) fn moves_freely(object: u64) -> Option<bool> {
     })
 }
 
-/// `EEQueryHandle`: every read is the views' (cg_view.rs).
-fn handle(_ctx: Option<&RefCell<QueryContext>>, _code: i32, _object: u64, _arg: i32) -> u64 {
-    0
-}
-
-/// `EEQueryAct`: every statement is the views' (cg_view.rs).
-fn act(_ctx: Option<&RefCell<QueryContext>>, _code: i32, _object: u64, _arg: i32) {}
-
 /// `mPhysicalModel.GetLocation()`'s rows.
 fn location(_ctx: Option<&RefCell<QueryContext>>, object: u64) -> [f32; 16] {
     let m = unit(object, |w, u| Some(u.transform_in(w))).unwrap_or_default();
@@ -111,40 +103,6 @@ pub(super) fn notify_damage(victim: u64) {
 fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a: &mut EeCombatWorldArgs) -> u64 {
     let ctx = ctx.expect("query context");
     match code {
-        EE_COMBAT_W_AG_NEW_LOCATION => {
-            let [x, y, _] = unit(other, |w, u| Some(u.location_in(w))).unwrap_or_default();
-            let goal =
-                crate::units::goal_calls::ee_units_goal_new_location(false, x, y, 0.0, false, false, 0.0, false, 0);
-            ctx.borrow_mut().attacked_goal = goal;
-            0
-        }
-        EE_COMBAT_W_AG_NEW_ATTACK => {
-            let goal = crate::units::goal_calls::attack(false, object, other, false);
-            ctx.borrow_mut().attacked_goal = goal;
-            0
-        }
-        EE_COMBAT_W_NEAR_LIST => 0,
-        EE_COMBAT_W_NEAR_UNIT => ctx.borrow().near[a[0] as usize],
-        EE_COMBAT_W_HELP_CLONE => {
-            let attacked_goal = ctx.borrow().attacked_goal;
-            let clone = crate::units::goal_obj::clone_goal(attacked_goal);
-            ctx.borrow_mut().help_goal = clone;
-            0
-        }
-        EE_COMBAT_W_HELP_HAS_ACTION => {
-            let script = class_script(object);
-            let action = start_action(ctx.borrow().help_goal);
-            u64::from(crate::units::script::ee_units_script_find(script, action) != 0)
-        }
-        EE_COMBAT_W_HELP_START_ACTION => {
-            let action = start_action(ctx.borrow().help_goal);
-            crate::units::cu_body::start_action(
-                &mut crate::units::cu_body::game::Game::default(),
-                object,
-                action as i64,
-            );
-            0
-        }
         EE_COMBAT_W_SHOT_EFFECT_AT => {
             use crate::world::effects::{effects, EffectPlace, EffectRequest};
             let (class, at) = {
@@ -211,6 +169,33 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
     }
 }
 
+pub(super) fn retaliate(object: u64, target: u64, location: bool) -> u64 {
+    let goal = if location {
+        let [x, y, _] = unit(target, |w, u| Some(u.location_in(w))).unwrap_or_default();
+        crate::units::goal_calls::ee_units_goal_new_location(false, x, y, 0., false, false, 0., false, 0)
+    } else {
+        crate::units::goal_calls::attack(false, object, target, false)
+    };
+    crate::units::goals::ee_units_unit_set_goal(object, goal, true, 0);
+    goal
+}
+pub(super) fn assist(helper: u64, goal: u64) {
+    let clone = crate::units::goal_obj::clone_goal(goal);
+    if crate::units::script::ee_units_script_find(class_script(helper), start_action(clone)) == 0 {
+        return;
+    }
+    crate::units::goals::ee_units_unit_set_goal(helper, clone, true, 0);
+    crate::units::cu_body::start_action(
+        &mut crate::units::cu_body::game::Game::default(),
+        helper,
+        start_action(clone) as i64,
+    );
+    // The goal or action may have changed the helper's class.
+    if let Some(class) = unit(helper, |w, u| Some(u.class_in(w)?.handle())) {
+        crate::units::uck_kinds::game::action_changed(class, helper);
+    }
+}
+
 /// `object->GetClass()->mAIScript`
 fn class_script(object: u64) -> u64 {
     unit(object, |w, u| Some(u.class_in(w)?.links().mAIScript.raw() as u64)).unwrap_or(0)
@@ -247,8 +232,6 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
     }
     let query = EeCombatQueryHost {
         ctx: Some(&c),
-        handle,
-        act,
         location,
         intersects,
         footprint_tile: crate::combat::cg_query::footprint_tile,

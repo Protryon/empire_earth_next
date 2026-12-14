@@ -11,9 +11,7 @@ use crate::combat::damage_table::ee_combat_damage_factor;
 use crate::combat::decide::{
     drop_point, EeCombatDropIn, DROP_KIND_GOAL, DROP_KIND_MODEL, DROP_KIND_NONE, DROP_KIND_TILE,
 };
-use crate::combat::reads::{
-    EE_COMBAT_CLASS_MELEE, EE_COMBAT_CLASS_WALL, EE_COMBAT_H_COMPLEX, EE_COMBAT_H_GOAL_TARGET, EE_COMBAT_H_PLAYER,
-};
+use crate::combat::reads::{EE_COMBAT_CLASS_MELEE, EE_COMBAT_CLASS_WALL};
 
 use crate::combat::screen::{hit_distance as screen_hit_distance, EeCombatHitDistanceIn};
 use crate::combat::walks::EeCombatHandle;
@@ -144,11 +142,11 @@ pub fn is_attacked_by<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeC
     if h.is_tower(unit) {
         return false;
     }
-    let complex = h.handle(EE_COMBAT_H_COMPLEX, target, 0);
+    let complex = h.complex_unit(target);
     if complex == 0 || h.goal_kind(complex) as i32 == -1 {
         return false;
     }
-    h.has_attack_goal(complex) && h.handle(EE_COMBAT_H_GOAL_TARGET, complex, 0) == unit
+    h.has_attack_goal(complex) && h.goal_target(complex) == unit
 }
 
 fn translation(t: &GeTransformation) -> Ge3DPoint {
@@ -160,7 +158,7 @@ fn translation(t: &GeTransformation) -> Ge3DPoint {
 /// target's location. `out` is the caller's point (read by the map test when no root is found, as the original's).
 pub fn lead_position<H: WorldHost>(h: &mut H, attacker: EeCombatHandle, target: EeCombatHandle, out: &mut Ge3DPoint) {
     let from = translation(&h.location(attacker));
-    let complex = h.handle(EE_COMBAT_H_COMPLEX, target, 0);
+    let complex = h.complex_unit(target);
     if complex != 0 && attacker != 0 && h.waypoint_count(complex) as i32 > 1 {
         let position = h.position(complex);
         let distance = from.distance_to(position);
@@ -225,7 +223,7 @@ fn args_point(a: &[i64; 12], at: usize) -> Ge3DPoint {
 /// around the target, else the target's position (an unplaced target's tile centre). `out` is the caller's point:
 /// the paths that set only part of it (the tile centre, a failed wall spot) leave the rest as it was.
 pub fn firing_position<H: WorldHost>(h: &mut H, attacker: EeCombatHandle, target: EeCombatHandle, out: &mut Ge3DPoint) {
-    let target_unit = h.handle(EE_COMBAT_H_COMPLEX, target, 0);
+    let target_unit = h.complex_unit(target);
     let healer = h.unit_type(attacker) == TYPE_ROMAN_LEGIONNAIRE && h.special_attack(attacker);
     if h.class_flags(attacker) & EE_COMBAT_CLASS_MELEE != 0 && !healer {
         if in_contact_range(h, attacker, target, -1.0) {
@@ -319,10 +317,10 @@ pub fn is_seen_by<H: WorldHost>(h: &mut H, unit: EeCombatHandle, player: EeComba
         return result;
     }
     if unit != 0 {
-        let complex = h.handle(EE_COMBAT_H_COMPLEX, unit, 0);
+        let complex = h.complex_unit(unit);
         if complex == 0
             || (h.cloakable(complex) && h.cloaked(complex) && {
-                let owner = h.handle(EE_COMBAT_H_PLAYER, unit, 0);
+                let owner = h.unit_player(unit);
                 owner != player && {
                     let id = h.player_id(owner);
                     h.is_enemy(player, id)
@@ -362,8 +360,6 @@ pub fn host_is_seen_by(unit: u64, player: u64, explored: bool, host: &crate::com
 
 // ---- the drop location and the hit distance (R5b.2, fifteenth round)
 
-/// a complex unit's active goal's attack target (`static_cast<EEUGRust*>(mActiveGoal)->GetAttackTarget()`).
-pub const EE_COMBAT_H_ACTIVE_GOAL_TARGET: i32 = 10;
 /// `object->mActiveGoal->GetGoalLocation(point)`: the point's bits out in `a[0..3]`.
 pub const EE_COMBAT_W_GOAL_LOCATION: i32 = 70;
 /// `object->GetModel()->mModel != NULL`; the model's `mDefaultPoint` bits out in `a[0..3]`.
@@ -415,9 +411,9 @@ pub fn find_drop_location<H: WorldHost>(
         location = args_point(&a, 0);
     } else {
         if target == 0 {
-            target = h.handle(EE_COMBAT_H_ACTIVE_GOAL_TARGET, unit, 0);
+            target = h.active_goal_target(unit);
         }
-        let complex = h.handle(EE_COMBAT_H_COMPLEX, target, 0);
+        let complex = h.complex_unit(target);
         let mut model = [0i64; 12];
         let mut tile = [0i64; 12];
         if complex != 0 && h.op(EE_COMBAT_W_DROP_MODEL, target, 0, &mut model) != 0 {

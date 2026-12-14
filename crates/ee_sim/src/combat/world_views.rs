@@ -8,9 +8,9 @@
 
 use crate::combat::leaves::{EE_COMBAT_W_POSITION, EE_COMBAT_W_SEES_MAP, EE_COMBAT_W_TILE_AT, EE_COMBAT_W_TILE_HEIGHT};
 use crate::combat::world::{
-    EeCombatWorldArgs, EE_COMBAT_W_LAST_ATTACKER, EE_COMBAT_W_MUZZLE_FLASH, EE_COMBAT_W_SET_AMMUNITION,
-    EE_COMBAT_W_SET_FLIGHT_TIME, EE_COMBAT_W_SHOT_EFFECT_BETWEEN, EE_COMBAT_W_SPARKS_AT, EE_COMBAT_W_SPARKS_ON,
-    EE_COMBAT_W_SPECIAL_EFFECT, EE_COMBAT_W_SPECIAL_OFF,
+    EeCombatWorldArgs, EE_COMBAT_W_MUZZLE_FLASH, EE_COMBAT_W_SET_AMMUNITION, EE_COMBAT_W_SET_FLIGHT_TIME,
+    EE_COMBAT_W_SHOT_EFFECT_BETWEEN, EE_COMBAT_W_SPARKS_AT, EE_COMBAT_W_SPARKS_ON, EE_COMBAT_W_SPECIAL_EFFECT,
+    EE_COMBAT_W_SPECIAL_OFF,
 };
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
 use crate::world::view::UnitView;
@@ -81,7 +81,6 @@ pub fn answers(code: i32) -> bool {
             | EE_COMBAT_W_SPECIAL_OFF
             | EE_COMBAT_W_SET_AMMUNITION
             | EE_COMBAT_W_SET_FLIGHT_TIME
-            | EE_COMBAT_W_LAST_ATTACKER
             | EE_COMBAT_W_SEES_MAP
             | EE_COMBAT_W_TILE_HEIGHT
             | EE_COMBAT_W_POSITION
@@ -90,7 +89,28 @@ pub fn answers(code: i32) -> bool {
 }
 
 /// `EE_COMBAT_XA_APPLY_HIT`, `EE_COMBAT_XA_AREA_DAMAGE` (ee/EECombatGoals.h)
+#[cfg(not(test))]
 const XA_APPLY_HIT: u32 = 3;
+#[cfg(not(test))]
+pub(super) fn last_attacker(unit: u64) -> u64 {
+    read_world(|w| {
+        UnitView::from_world_handle(w, unit)
+            .and_then(|u| u.last_attacker_id())
+            .and_then(|id| w.units().handle_of(id))
+            .unwrap_or(0)
+    })
+}
+#[cfg(not(test))]
+pub(super) fn release_attacker(unit: u64) {
+    let previous = read_world(|w| {
+        w.units().get_by_handle(unit)?.complex.mLastAttacker.map(|id| w.units().handle_of(id).unwrap_or(0))
+    });
+    if let Some(previous) = previous {
+        crate::units::cu_fwd_view::unit_dereference(previous);
+    }
+    write_unit(unit, |u| u.complex.mLastAttacker = None);
+}
+#[cfg(not(test))]
 pub(super) fn capture_hit(unit: u64, target: u64) {
     x_action(XA_APPLY_HIT, unit, target, 0);
 }
@@ -214,16 +234,6 @@ pub fn world_op(code: i32, object: u64, other: u64, class: u64, a: &mut EeCombat
                 _ => u.complex.mFlightTime = a[0] as i32,
             })?;
         }
-        EE_COMBAT_W_LAST_ATTACKER => {
-            return read_world(|w| {
-                Some(
-                    UnitView::from_world_handle(w, object)?
-                        .last_attacker_id()
-                        .and_then(|id| w.units().handle_of(id))
-                        .unwrap_or(0),
-                )
-            })
-        }
         EE_COMBAT_W_SEES_MAP => {
             return read_world(|w| {
                 let has_map = w.map().is_some();
@@ -280,7 +290,6 @@ mod tests {
     #[test]
     fn missing_unit_and_unhandled_operations_return_none() {
         let mut a = [0i64; 12];
-        assert_eq!(world_op(EE_COMBAT_W_LAST_ATTACKER, 0, 0, 0, &mut a), None);
         assert_eq!(world_op(9999, 0, 0, 0, &mut a), None);
     }
 }

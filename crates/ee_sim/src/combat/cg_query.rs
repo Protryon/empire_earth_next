@@ -22,11 +22,7 @@ pub struct QueryContext {
     pub unit: u64,
     pub goal: u64,
     pub class: u64,
-    pub attacked_goal: u64,
-    pub help_goal: u64,
-    pub tile: [i32; 2],
     pub point: ee_base::math::types::Ge3DPoint,
-    pub near: Vec<u64>,
     pub footprint: Vec<[i32; 2]>,
 }
 
@@ -559,7 +555,7 @@ mod game {
         fn gate_closed(&mut self, unit: u64, goal: u64) -> bool {
             with(unit, goal, 0, |h| {
                 let mut q = h.query;
-                crate::combat::reads::host_gate_closed(unit, &mut q)
+                crate::combat::reads::host_gate_closed(&mut q)
             })
         }
         fn heal_in_range(&mut self, healer: u64, target: u64) -> bool {

@@ -14,37 +14,10 @@ use crate::combat::leaves::{
     EE_COMBAT_W_DROP_MODEL, EE_COMBAT_W_FIRING_RING, EE_COMBAT_W_FOOTPRINT_TILE, EE_COMBAT_W_GOAL_LOCATION,
     EE_COMBAT_W_PATH_START, EE_COMBAT_W_TILE_SEEN, EE_COMBAT_W_WALL_SPOT,
 };
-use crate::combat::world::{
-    EeCombatWorldArgs, EE_COMBAT_W_ATTACKED_GOAL, EE_COMBAT_W_HELP, EE_COMBAT_W_LINE_BLOCKED,
-    EE_COMBAT_W_RELEASE_ATTACKER, EE_COMBAT_W_UNITS_NEAR,
-};
+use crate::combat::world::{EeCombatWorldArgs, EE_COMBAT_W_LINE_BLOCKED};
 use crate::units::uu_tiles::Tile;
 
 // ---- the statements (`EEWorldOp`'s one-statement cases; `a` the arguments)
-/// `mAttackedGoal = EEUGRust::NewLocation(other's x, y, 0, false, false, false, 0, false, 0)`
-pub const EE_COMBAT_W_AG_NEW_LOCATION: i32 = 115;
-/// `mAttackedGoal = EEUGRust::NewAttackUnit(object, other, false, false)`
-pub const EE_COMBAT_W_AG_NEW_ATTACK: i32 = 116;
-/// `object->SetGoal(mAttackedGoal, 1, 0)`
-pub const EE_COMBAT_W_AG_SET_GOAL: i32 = 117;
-/// the context's `&mNear` (Attacked's units near)
-pub const EE_COMBAT_W_NEAR_LIST: i32 = 118;
-/// `mHelpGoal = mAttackedGoal->Clone()`
-pub const EE_COMBAT_W_HELP_CLONE: i32 = 119;
-/// `object->GetClass()->FindAction(mHelpGoal->GetStartAction()) != NULL`
-pub const EE_COMBAT_W_HELP_HAS_ACTION: i32 = 120;
-/// `object->SetGoal(mHelpGoal, 1, 0)`
-pub const EE_COMBAT_W_HELP_SET_GOAL: i32 = 121;
-/// `object->StartAction(mHelpGoal->GetStartAction())`
-pub const EE_COMBAT_W_HELP_START_ACTION: i32 = 122;
-/// `object->GetUnitClass()->ActionChanged(object)`
-pub const EE_COMBAT_W_ACTION_CHANGED: i32 = 123;
-/// `object->mLastAttacker != NULL`
-pub const EE_COMBAT_W_HAS_LAST_ATTACKER: i32 = 124;
-/// `object->mLastAttacker->Dereference()`
-pub const EE_COMBAT_W_DEREFERENCE_LAST_ATTACKER: i32 = 125;
-/// `object->mLastAttacker = NULL`
-pub const EE_COMBAT_W_CLEAR_LAST_ATTACKER: i32 = 126;
 /// `EEIsLineToUnitBlocked(object, other, a[0] (EEUnit**), a[1] (long*), a[2] (long*))`
 pub const EE_COMBAT_W_LINE_BLOCKED_AT: i32 = 127;
 /// `object->GetPathStart(the point at a[0], the float at a[1])`
@@ -72,16 +45,12 @@ pub const EE_COMBAT_W_GOAL_LOCATION_AT: i32 = 166;
 /// Return true and write the default point when the graphic has a main model.
 pub const EE_COMBAT_W_DM_DEFAULT_POINT: i32 = 168;
 
-/// `Attacked`'s call for help radius (0x447aec)
-const CALL_FOR_HELP_RADIUS: f32 = 5.0;
 /// The operations the split asks: the C++ statements and the Rust the cases called.
 pub trait CgWorldHost {
     /// one statement (`EE_COMBAT_W_*` from 100) on `object`, `other` with `a`
     fn w(&mut self, code: i32, object: u64, other: u64, a: &mut EeCombatWorldArgs) -> u64;
     /// the unit's location (x, y, z of its `mPhysicalModel.GetLocation()`)
     fn position(&mut self, object: u64) -> [f32; 3];
-    /// `ee_units_uu_units_near(center, radius, list)`: the number found
-    fn units_near(&mut self, center: [f32; 3], radius: f32, list: u64) -> i32;
     /// `ee_units_uu_spot(which, unit, target, io)`
     fn spot(&mut self, which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool;
     /// `EEGetSortedRingTiles(from, x, y, size, range, corners)` (noted)
@@ -120,36 +89,6 @@ pub fn split<H: CgWorldHost + ?Sized>(
     a: &mut EeCombatWorldArgs,
 ) -> Option<u64> {
     Some(match code {
-        EE_COMBAT_W_ATTACKED_GOAL => {
-            if a[0] != 0 {
-                op(h, EE_COMBAT_W_AG_NEW_LOCATION, object, other, 0, 0);
-            } else {
-                op(h, EE_COMBAT_W_AG_NEW_ATTACK, object, other, 0, 0);
-            }
-            op(h, EE_COMBAT_W_AG_SET_GOAL, object, other, 0, 0);
-            0
-        }
-        EE_COMBAT_W_UNITS_NEAR => {
-            let at = h.position(object);
-            let list = op(h, EE_COMBAT_W_NEAR_LIST, object, 0, 0, 0);
-            h.units_near(at, CALL_FOR_HELP_RADIUS, list) as u64
-        }
-        EE_COMBAT_W_HELP => {
-            op(h, EE_COMBAT_W_HELP_CLONE, object, 0, 0, 0);
-            if op(h, EE_COMBAT_W_HELP_HAS_ACTION, object, 0, 0, 0) != 0 {
-                op(h, EE_COMBAT_W_HELP_SET_GOAL, object, 0, 0, 0);
-                op(h, EE_COMBAT_W_HELP_START_ACTION, object, 0, 0, 0);
-                op(h, EE_COMBAT_W_ACTION_CHANGED, object, 0, 0, 0);
-            }
-            0
-        }
-        EE_COMBAT_W_RELEASE_ATTACKER => {
-            if op(h, EE_COMBAT_W_HAS_LAST_ATTACKER, object, 0, 0, 0) != 0 {
-                op(h, EE_COMBAT_W_DEREFERENCE_LAST_ATTACKER, object, 0, 0, 0);
-            }
-            op(h, EE_COMBAT_W_CLEAR_LAST_ATTACKER, object, 0, 0, 0);
-            0
-        }
         EE_COMBAT_W_LINE_BLOCKED => h.w(EE_COMBAT_W_LINE_BLOCKED_AT, object, other, a),
         EE_COMBAT_W_PATH_START => {
             a[0] = 0;
@@ -235,14 +174,6 @@ impl CgWorldHost for Game<'_> {
         let mut q = self.0.query;
         let m = q.location(object);
         [m.x(), m.y(), m.z()]
-    }
-    fn units_near(&mut self, center: [f32; 3], radius: f32, _list: u64) -> i32 {
-        let near = crate::units::uu_ffi::units_near(center, radius);
-        let len = near.len() as i32;
-        if let Some(ctx) = self.0.query.ctx {
-            ctx.borrow_mut().near = near;
-        }
-        len
     }
     fn spot(&mut self, which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
         crate::units::uu_ffi::spot(which, unit, target, io)
