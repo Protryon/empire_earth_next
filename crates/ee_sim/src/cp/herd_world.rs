@@ -229,11 +229,7 @@ pub mod game {
             EE_CP_HERD_RANDOM | EE_CP_HERD_GENERATE => io.f[0] = crate::units::uc_view::physics_generate(),
             EE_CP_HERD_MAP_EDGE => {
                 // GetRandomContinent(kContinentCategoryMapEdge, gPhysics->mRandom)
-                let mut cm_io = crate::astar::cm_io::EeAStarCmIo::default();
-                let random =
-                    crate::astar::cm_io::call_host(crate::astar::cm_world::EE_ASTAR_CM_PHYSICS_RANDOM, &mut cm_io)
-                        as u64;
-                return crate::astar::world_view::registered().random_continent(5, random) as i64;
+                return crate::astar::world_view::registered().random_continent(5) as i64;
             }
             EE_CP_HERD_PASSABLE_BY => return i64::from(crate::units::unit_calls::game::is_passable_by(b, a)),
             EE_CP_HERD_RELEASE_HELD => {
@@ -525,7 +521,7 @@ pub mod game {
             }
             EE_CP_HERD_BASE_POINT => {
                 // the area's own random point (`EEAIArea::AreaRandomPoint`), x high, y low
-                let p = crate::astar::cm_world::ee_astar_area_random_point(area);
+                let p = crate::astar::cm_world::ee_astar_area_random_point(area, crate::astar::cm_world::AreaPick::Any);
                 (i64::from(p.x as u32) << 32) | i64::from(p.y as u32)
             }
             _ => return None,
