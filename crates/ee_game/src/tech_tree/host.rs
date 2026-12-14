@@ -50,10 +50,7 @@ fn media(player: P, what: i32, id: i32, load: bool) {
     let id = id as i64;
     let op = match what {
         EE_TECH_MEDIA_BUTTON => {
-            crate::gamecpp::db_media::button_media(
-                ee_sim::world::unit_class_fields::ButtonHandle::from_index(id as i32),
-                load,
-            );
+            ee_sim::world::unit_class_fields::ButtonHandle::from_index(id as i32).load_media(load);
             return;
         }
         EE_TECH_MEDIA_AREA_EFFECT => {

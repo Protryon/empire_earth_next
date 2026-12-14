@@ -140,9 +140,15 @@ fn world(kind: i32) -> World {
         ..Default::default()
     };
     let mut table = GraphicTable::default();
+    struct TestMedia;
+    impl ee_sim::geom::graphic_store::GraphicMedia for TestMedia {
+        fn load_media(&self, _: bool) -> i32 {
+            0
+        }
+    }
     table.push(
         GraphicAllocation { record: graphic, parts, names: Box::new(std::array::from_fn(|_| Box::<[u8]>::default())) },
-        |_| {},
+        |_| TestMedia,
     );
     let graphic = *table.indices().keys().next().unwrap();
     let saved_table = ee_sim::world::game_hooks::shared().graphics.replace(table, |_| {});

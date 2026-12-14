@@ -88,11 +88,22 @@ pub struct GraphicRow {
     pub storage: Mutex<GraphicAllocation>,
 }
 
+/// The owner loads and releases this row's resources synchronously.
+pub trait GraphicMedia: Send + Sync {
+    fn load_media(&self, load: bool) -> i32;
+}
+
 /// The game supplies its media release guard once on construction. It owns
 /// a reference to the same row and runs only after the last lease ends.
 pub struct GraphicLease {
-    _release: Box<dyn Send + Sync>,
+    media: Box<dyn GraphicMedia>,
     row: Arc<GraphicRow>,
+}
+
+impl GraphicLease {
+    pub fn load_media(&self, load: bool) -> i32 {
+        self.media.load_media(load)
+    }
 }
 
 impl std::ops::Deref for GraphicLease {
@@ -109,7 +120,7 @@ pub struct GraphicTable {
 }
 
 impl GraphicTable {
-    pub fn push<T: Send + Sync + 'static>(
+    pub fn push<T: GraphicMedia + 'static>(
         &mut self,
         owner: GraphicAllocation,
         guard: impl FnOnce(Arc<GraphicRow>) -> T,
@@ -120,7 +131,7 @@ impl GraphicTable {
         }
         let row = Arc::new(GraphicRow { usage: EeDataMediaUse::default(), storage: Mutex::new(owner) });
         let handle = std::ptr::from_ref(&row.storage.lock().unwrap().record).expose_provenance();
-        let lease = GraphicLease { _release: Box::new(guard(Arc::clone(&row))), row };
+        let lease = GraphicLease { media: Box::new(guard(Arc::clone(&row))), row };
         self.indices.insert(handle, self.rows.len());
         self.rows.push(Some(Arc::new(lease)));
     }

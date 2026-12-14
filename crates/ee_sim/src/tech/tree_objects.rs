@@ -178,7 +178,7 @@ pub(crate) fn set_button(node: TechNodeId, button: u32) {
         run_body(player as u64, EE_UNITS_PLAYER_DO_SWAP_BUTTONS, (old as u64, i64::from(class), new as i64), 0.0);
     }
     let new = ee_data::db_tables::buttons().at(button as usize);
-    with_node_mut(node, |n| n.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new as usize));
+    with_node_mut(node, |n| n.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new));
 }
 
 /// Release the epoch's recorded classes before the node's own media. Keep the
