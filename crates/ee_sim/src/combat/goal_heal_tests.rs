@@ -1,5 +1,8 @@
 use super::*;
+use crate::combat::goal_objects::test_file::Field;
+use crate::combat::goal_objects::test_file::File;
 use crate::combat::goals::CombatGoal;
+use crate::units::goal_obj::GoalFile;
 
 use crate::combat::goal_dispatch::body;
 use crate::units::rust_goal::GoalAction;
@@ -16,9 +19,7 @@ struct World {
     records: Option<Box<crate::World>>,
     units: BTreeMap<u64, Unit>,
     found: BTreeMap<i64, u64>,
-    file: Vec<(GoalOp, i64)>,
-    read_at: usize,
-    fail_read_at: Option<usize>,
+    file: File<7>,
     log: Vec<(GoalOp, u64, [i64; 8])>,
     can_heal: bool,
     env: (i64, i64),
@@ -47,6 +48,9 @@ impl World {
 }
 
 impl GoalHost for World {
+    fn file(&mut self) -> impl GoalFile + '_ {
+        &mut self.file
+    }
     fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
         self.capture = Some((self.log.len(), unit, target, sample));
     }
@@ -109,29 +113,6 @@ impl GoalHost for World {
             }
             GoalOp::MaxHitPoints => 200,
 
-            GoalOp::WriteBool | GoalOp::WriteU32 => {
-                self.file.push((code, a0));
-                0
-            }
-            GoalOp::ReadBool | GoalOp::ReadU32 => {
-                if self.fail_read_at == Some(self.read_at) {
-                    return 7;
-                }
-                let (c, v) = self.file[self.read_at];
-                assert!(
-                    matches!(
-                        (c, code),
-                        (GoalOp::WriteU32, GoalOp::ReadU32)
-                            | (GoalOp::WriteI32, GoalOp::ReadI32)
-                            | (GoalOp::WriteBool, GoalOp::ReadBool)
-                            | (GoalOp::WriteF32, GoalOp::ReadF32)
-                    ),
-                    "read {code:?} after {c:?}"
-                );
-                self.read_at += 1;
-                args[0] = v;
-                0
-            }
             _ => 0,
         }
     }
@@ -209,7 +190,7 @@ fn save_and_load_write_no_base_goal_and_load_the_saved_id() {
     create(&mut w, goal, 0x100);
     put(goal, EeCombatHealGoal { elapsed: 640, ..heal_of(goal) });
     assert_eq!(save(&mut w, goal), 0);
-    assert_eq!(w.file, vec![(GoalOp::WriteBool, 1), (GoalOp::WriteU32, 0x0200_0041), (GoalOp::WriteU32, 640)]);
+    assert_eq!(w.file.fields, [Field::Bool(true), Field::U32(0x0200_0041), Field::U32(640)]);
     let loaded = w.new_goal();
     create_empty(loaded);
     assert_eq!(load(&mut w, loaded), 0);
@@ -220,19 +201,19 @@ fn save_and_load_write_no_base_goal_and_load_the_saved_id() {
     create_empty(empty);
     let mut v = World::default();
     assert_eq!(save(&mut v, empty), 0);
-    assert_eq!(v.file, vec![(GoalOp::WriteBool, 0)]);
+    assert_eq!(v.file.fields, [Field::Bool(false)]);
     assert_eq!(load(&mut v, empty), 0);
     assert_eq!(heal_of(empty), EeCombatHealGoal::default());
     // a failed read of the elapsed time keeps the id read before it
-    w.read_at = 0;
-    w.fail_read_at = Some(2);
+    w.file.read_at = 0;
+    w.file.fail_at = Some(2);
     let failed = w.new_goal();
     create_empty(failed);
     assert_eq!(load(&mut w, failed), 7);
     assert_eq!((heal_of(failed).target, heal_of(failed).elapsed), (0x0200_0041, 0));
     // a failed id read keeps no target
-    w.read_at = 0;
-    w.fail_read_at = Some(1);
+    w.file.read_at = 0;
+    w.file.fail_at = Some(1);
     let failed2 = w.new_goal();
     create_empty(failed2);
     assert_eq!(load(&mut w, failed2), 7);
@@ -369,7 +350,7 @@ fn the_heal_goal_through_the_dispatch() {
     run(GoalAction::ReplaceUnit, copy, 0x100, 0x200, &mut w, &mut p);
     assert_eq!(heal_of(copy).target, 0x200);
     assert_eq!(run(GoalAction::Save, copy, 0, 0, &mut w, &mut p).0, 0);
-    assert_eq!(w.file[1], (GoalOp::WriteU32, 0x0200_0042));
+    assert_eq!(w.file.fields[1], Field::U32(0x0200_0042));
     // work goes to the body (no store records: the target's command is none, nothing healed)
     run(GoalAction::Work, copy, 0x300, 0, &mut w, &mut p);
     assert_eq!(w.capture, Some((w.log.len(), 0x300, 0x200, GoalCapture::HealWork { elapsed: heal_of(copy).elapsed })));

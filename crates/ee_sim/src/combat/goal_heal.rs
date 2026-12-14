@@ -16,6 +16,7 @@
 //! `heal_work` (the original's `Work` already called it).
 
 use crate::combat::goal_objects::{set_goal_kind, with_goal_kind, EeCombatGoalArgs, GoalCapture, GoalHost};
+use crate::units::goal_obj::GoalFile;
 use crate::units::rust_goal::GoalOp;
 use crate::world::goal::GoalKind;
 
@@ -177,50 +178,37 @@ pub fn work<H: GoalHost>(h: &mut H, goal: u64, unit: u64) {
     h.capture(unit, x.target, GoalCapture::HealWork { elapsed: x.elapsed });
 }
 
-fn write<H: GoalHost>(h: &mut H, code: GoalOp, value: i64) -> i32 {
-    op(h, code, 0, value, 0) as i32
-}
-
-fn read<H: GoalHost>(h: &mut H, code: GoalOp, value: &mut i64) -> i32 {
-    let mut args: EeCombatGoalArgs = [0; 8];
-    args[0] = *value;
-    let result = h.op(code, 0, &mut args) as i32;
-    *value = args[0];
-    result
-}
-
 /// `Save` (no base goal data): a has-target flag, then the target's id and the elapsed time; the first error.
 pub fn save<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     let x = heal_of(goal);
     let has = x.target != 0;
-    let r = write(h, GoalOp::WriteBool, i64::from(has));
+    let r = h.file().write_bool(has);
     if r != 0 || !has {
         return r;
     }
     let id = op(h, GoalOp::Id, x.target, 0, 0);
-    let r = write(h, GoalOp::WriteU32, id);
+    let r = h.file().write_u32(id as u32);
     if r != 0 {
         return r;
     }
-    write(h, GoalOp::WriteU32, i64::from(x.elapsed))
+    h.file().write_u32(x.elapsed)
 }
 
 /// `Load` (no base goal data): the has-target flag, then the target's saved id and the elapsed time; a failed read
 /// keeps what was read before it; the first error.
 pub fn load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     let mut x = heal_of(goal);
-    let mut has = 0i64;
-    let r = read(h, GoalOp::ReadBool, &mut has);
-    if r != 0 || has == 0 {
+    let mut file = h.file();
+    let mut has = false;
+    let r = file.read_bool(&mut has);
+    if r != 0 || !has {
         return r;
     }
-    let mut id = i64::from(NO_ID);
-    let mut r = read(h, GoalOp::ReadU32, &mut id);
+    let mut id = NO_ID;
+    let mut r = file.read_u32(&mut id);
     if r == 0 {
-        x.target = id as u32 as u64;
-        let mut v = i64::from(x.elapsed);
-        r = read(h, GoalOp::ReadU32, &mut v);
-        x.elapsed = v as u32;
+        x.target = u64::from(id);
+        r = file.read_u32(&mut x.elapsed);
     }
     put(goal, x);
     r

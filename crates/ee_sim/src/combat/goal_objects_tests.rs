@@ -1,17 +1,21 @@
 use super::*;
+use crate::combat::goal_objects::test_file::Field;
+use crate::combat::goal_objects::test_file::File;
+use crate::units::goal_obj::GoalFile;
 
 /// A mock world: a reachable flag, the unit's location, a file of float bits; every operation logged.
 #[derive(Default)]
 struct Mock {
     reach: bool,
     location: [u32; 3],
-    file: Vec<u32>,
-    read_at: usize,
-    fail_at: Option<usize>,
+    file: File<3>,
     log: Vec<(GoalOp, u64, [i64; 3])>,
 }
 
 impl GoalHost for Mock {
+    fn file(&mut self) -> impl GoalFile + '_ {
+        &mut self.file
+    }
     fn allocate_goal(&mut self, _kind: u8, _arg: bool) -> u64 {
         panic!("unexpected goal allocation")
     }
@@ -26,21 +30,6 @@ impl GoalHost for Mock {
                 0
             }
             GoalOp::CombatTellGroup => 1,
-            GoalOp::WriteF32 => {
-                if self.fail_at == Some(self.file.len()) {
-                    return 3;
-                }
-                self.file.push(args[0] as u32);
-                0
-            }
-            GoalOp::ReadF32 => {
-                if self.fail_at == Some(self.read_at) {
-                    return 3;
-                }
-                args[0] = i64::from(self.file[self.read_at]);
-                self.read_at += 1;
-                0
-            }
             _ => 0,
         }
     }
@@ -86,7 +75,7 @@ fn save_and_load_round_trip_and_stop_at_the_first_error() {
     ground_create(goal, [4.0, 5.0, 6.0]);
     let mut h = Mock::default();
     assert_eq!(ground_save(&mut h, goal), 0);
-    assert_eq!(h.file, bits([4.0, 5.0, 6.0]).to_vec());
+    assert_eq!(h.file.fields, bits([4.0, 5.0, 6.0]).map(Field::Float));
     let other = GOAL + 3;
     ground_create(other, [0.0, 0.0, 0.0]);
     assert_eq!(ground_load(&mut h, other), 0);
@@ -94,14 +83,21 @@ fn save_and_load_round_trip_and_stop_at_the_first_error() {
     ee_combat_ground_target(other, &mut t);
     assert_eq!(t, [4.0, 5.0, 6.0]);
     // a failed second write: one coordinate written, the error answered
-    let mut h = Mock { fail_at: Some(1), ..Default::default() };
+    let mut h = Mock::default();
+    h.file.fail_at = Some(1);
     assert_eq!(ground_save(&mut h, goal), 3);
-    assert_eq!(h.file.len(), 1);
+    assert_eq!(h.file.fields.len(), 1);
     // a failed second read: the first coordinate read is kept, the rest as before
-    let mut h = Mock { file: bits([7.0, 8.0, 9.0]).to_vec(), fail_at: Some(1), ..Default::default() };
+    let mut h = Mock::default();
+    h.file.fields = bits([7.0, 8.0, 9.0]).map(Field::Float).to_vec();
+    h.file.fail_at = Some(1);
     assert_eq!(ground_load(&mut h, other), 3);
     ee_combat_ground_target(other, &mut t);
     assert_eq!(t, [7.0, 5.0, 6.0]);
+    h.file.closed = true;
+    assert_eq!(ground_load(&mut h, other), 4);
+    assert_eq!(ground_save(&mut h, goal), 4);
+    assert_eq!(ground_target_bits(other), bits(t));
     goal_drop(goal);
     goal_drop(other);
 }

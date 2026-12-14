@@ -7,7 +7,9 @@
 //! Units are handles (the `EEUnit*`'s address, 0 for none). Between `Load` and `RepairPointers` the target and attacker
 //! hold the saved ids (`USavedID`: the id in the pointer's place), as the original's members did.
 
+use super::goal_objects::{load_point, save_point};
 use crate::combat::goal_objects::{goal_drop, set_goal_kind, with_goal_kind, EeCombatGoalArgs, GoalHost};
+use crate::units::goal_obj::GoalFile;
 use crate::units::rust_goal::GoalOp;
 use crate::world::goal::GoalKind;
 
@@ -250,51 +252,34 @@ pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     sum.wrapping_add(a.tile[0].wrapping_add(a.tile[1]))
 }
 
-fn write<H: GoalHost>(h: &mut H, code: GoalOp, value: i64) -> i32 {
-    op(h, code, 0, value, 0) as i32
-}
-
-fn read<H: GoalHost>(h: &mut H, code: GoalOp, value: &mut i64) -> i32 {
-    let mut args: EeCombatGoalArgs = [0; 8];
-    args[0] = *value;
-    let result = h.op(code, 0, &mut args) as i32;
-    *value = args[0];
-    result
-}
-
 /// `Save`'s own part after the base goal's: the target's id while the goal holds it (alive, or dying with the goal
 /// ghosts' format `ghosts`), else -1; the attacker's id or -1; the target's last tile; the convert flag; with the live
 /// state (`live`), the destination and the sidestep count. The first error is answered.
 pub fn save<H: GoalHost>(h: &mut H, goal: u64, live: bool, ghosts: bool) -> i32 {
     let a = attack_of(goal);
     let held = a.target != 0 && ((op(h, GoalOp::CombatHitPoints, a.target, 0, 0) as i32) > 0 || ghosts);
-    let id = if held { op(h, GoalOp::Id, a.target, 0, 0) } else { i64::from(NO_ID) };
-    let mut r = write(h, GoalOp::WriteU32, id);
+    let id = if held { op(h, GoalOp::Id, a.target, 0, 0) as u32 } else { NO_ID };
+    let mut r = h.file().write_u32(id);
     if r != 0 {
         return r;
     }
-    let id = if a.attacker != 0 { op(h, GoalOp::Id, a.attacker, 0, 0) } else { i64::from(NO_ID) };
-    r = write(h, GoalOp::WriteU32, id);
+    let id = if a.attacker != 0 { op(h, GoalOp::Id, a.attacker, 0, 0) as u32 } else { NO_ID };
+    r = h.file().write_u32(id);
     if r != 0 {
         return r;
     }
-    r = write(h, GoalOp::WriteI32, i64::from(a.tile[0]));
-    if r != 0 {
-        return r;
-    }
-    r = write(h, GoalOp::WriteI32, i64::from(a.tile[1]));
-    if r == 0 {
-        r = write(h, GoalOp::WriteBool, i64::from(a.convert));
-    }
-    if r == 0 && live {
-        for b in a.location {
-            r = write(h, GoalOp::WriteF32, i64::from(b));
-            if r != 0 {
-                break;
-            }
+    let mut file = h.file();
+    for coord in a.tile {
+        r = file.write_i32(coord);
+        if r != 0 {
+            return r;
         }
+    }
+    r = file.write_bool(a.convert != 0);
+    if r == 0 && live {
+        r = save_point(&mut file, a.location);
         if r == 0 {
-            r = write(h, GoalOp::WriteU32, i64::from(a.sidestep));
+            r = file.write_u32(a.sidestep);
         }
     }
     r
@@ -309,50 +294,36 @@ pub fn load<H: GoalHost>(h: &mut H, goal: u64, major: u32, minor: u32, live: boo
         put(goal, a);
         r
     };
-    let mut id = 0i64;
-    let r = read(h, GoalOp::ReadU32, &mut id);
+    let mut file = h.file();
+    let mut id = 0;
+    let r = file.read_u32(&mut id);
     if r != 0 {
         return finish(a, r);
     }
-    a.target = id as u32 as u64;
-    let r = read(h, GoalOp::ReadU32, &mut id);
+    a.target = u64::from(id);
+    let r = file.read_u32(&mut id);
     if r != 0 {
         return finish(a, r);
     }
-    a.attacker = id as u32 as u64;
-    let mut v = i64::from(a.tile[0]);
-    let r = read(h, GoalOp::ReadI32, &mut v);
-    a.tile[0] = v as i32;
-    if r != 0 {
-        return finish(a, r);
-    }
-    let mut v = i64::from(a.tile[1]);
-    let r = read(h, GoalOp::ReadI32, &mut v);
-    a.tile[1] = v as i32;
-    if r != 0 {
-        return finish(a, r);
+    a.attacker = u64::from(id);
+    for coord in &mut a.tile {
+        let r = file.read_i32(coord);
+        if r != 0 {
+            return finish(a, r);
+        }
     }
     let mut r = 0;
     if major == 0 && minor < 0xee {
         a.convert = 0;
     } else {
-        let mut v = i64::from(a.convert);
-        r = read(h, GoalOp::ReadBool, &mut v);
-        a.convert = u8::from(v != 0);
+        let mut convert = a.convert != 0;
+        r = file.read_bool(&mut convert);
+        a.convert = u8::from(convert);
     }
     if r == 0 && live {
-        for slot in a.location.iter_mut() {
-            let mut v = i64::from(*slot);
-            r = read(h, GoalOp::ReadF32, &mut v);
-            *slot = v as u32;
-            if r != 0 {
-                break;
-            }
-        }
+        r = load_point(&mut file, &mut a.location);
         if r == 0 {
-            let mut v = i64::from(a.sidestep);
-            r = read(h, GoalOp::ReadU32, &mut v);
-            a.sidestep = v as u32;
+            r = file.read_u32(&mut a.sidestep);
         }
     }
     finish(a, r)

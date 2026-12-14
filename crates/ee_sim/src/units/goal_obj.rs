@@ -672,35 +672,44 @@ mod tests {
 
     #[test]
     fn combat_fields_retain_wire_width_and_failed_read_values() {
-        use crate::combat::goal_objects::transfer_field;
+        use crate::combat::goal_objects::{load_point, save_point};
         let mut f = TestFile::default();
-        for (code, mut value) in [
-            (GoalOp::WriteU32, -1),
-            (GoalOp::WriteI32, -2),
-            (GoalOp::WriteF32, i64::from(1.5f32.to_bits())),
-            (GoalOp::WriteBool, 7),
-        ] {
-            assert_eq!(transfer_field(&mut f, code, &mut value), Some(0));
-        }
-        assert_eq!(f.log, ["w u32 4294967295", "w i32 -2", "open", "w f32 1.5", "w bool true"]);
+        assert_eq!(f.write_u32(u32::MAX), 0);
+        assert_eq!(f.write_i32(-2), 0);
+        assert_eq!(save_point(&mut f, [1.5f32, 2.5, -3.0].map(f32::to_bits)), 0);
+        assert_eq!(f.write_bool(true), 0);
+        assert_eq!(
+            f.log,
+            [
+                "w u32 4294967295",
+                "w i32 -2",
+                "open",
+                "w f32 1.5",
+                "open",
+                "w f32 2.5",
+                "open",
+                "w f32 -3",
+                "w bool true"
+            ]
+        );
         f.data = [0xffu8, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xff, 0xff].to_vec();
-        f.data.extend_from_slice(&2.5f32.to_le_bytes());
+        let mut raw = 0;
+        assert_eq!(f.read_u32(&mut raw), 0);
+        assert_eq!(raw, u32::MAX);
+        let mut signed = 0;
+        assert_eq!(f.read_i32(&mut signed), 0);
+        assert_eq!(signed, -2);
         f.data.push(3);
-        for (code, expected) in [
-            (GoalOp::ReadU32, 0xffff_ffff),
-            (GoalOp::ReadI32, -2),
-            (GoalOp::ReadF32, i64::from(2.5f32.to_bits())),
-            (GoalOp::ReadBool, 1),
-        ] {
-            let mut value = 0;
-            assert_eq!(transfer_field(&mut f, code, &mut value), Some(0));
-            assert_eq!(value, expected);
-        }
-        let mut value = -7;
-        assert_eq!(transfer_field(&mut f, GoalOp::ReadI32, &mut value), Some(0x12));
-        assert_eq!(value, -7);
-        value = 5;
-        assert_eq!(transfer_field(&mut f, GoalOp::ReadBool, &mut value), Some(0x12));
-        assert_eq!(value, 1);
+        let mut flag = false;
+        assert_eq!(f.read_bool(&mut flag), 0);
+        assert!(flag);
+        assert_eq!(f.read_bool(&mut flag), 0x12);
+        assert!(flag);
+        assert_eq!(f.read_i32(&mut signed), 0x12);
+        assert_eq!(signed, -2);
+        let mut point = [0, 1, 2];
+        f.data.extend_from_slice(&2.5f32.to_le_bytes());
+        assert_eq!(load_point(&mut f, &mut point), 0x12);
+        assert_eq!(point, [2.5f32.to_bits(), 1, 2]);
     }
 }

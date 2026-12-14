@@ -1,10 +1,13 @@
 use super::*;
+use crate::combat::goal_objects::test_file::File;
 use crate::combat::goals::CombatGoal;
+use crate::units::goal_obj::GoalFile;
 use crate::units::rust_goal::GoalAction;
 
 /// A host that logs every operation and answers from a small table.
 #[derive(Default)]
 struct Log {
+    file: File<3>,
     capture: Option<(usize, u64, u64, GoalCapture)>,
     step: Option<(CombatGoal, u64, u64, u64)>,
     condition: Option<(CombatGoal, u64, u32, u64, u64)>,
@@ -14,6 +17,9 @@ struct Log {
 }
 
 impl GoalHost for Log {
+    fn file(&mut self) -> impl GoalFile + '_ {
+        &mut self.file
+    }
     fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
         self.capture = Some((self.ops.len(), unit, target, sample));
     }
