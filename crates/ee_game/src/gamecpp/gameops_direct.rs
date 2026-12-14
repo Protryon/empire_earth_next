@@ -560,8 +560,8 @@ mod imp {
     use ee_sim::units::uck_kinds::game::ee_units_uck_call;
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
+    use ee_sim::units::waypoints::advance_waypoint;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
-    use ee_sim::units::waypoints::ee_units_waypoints_next;
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
 
@@ -1013,11 +1013,18 @@ mod imp {
         list.map_or(0, |l| l.len() as i64)
     }
 
+    // The game operation ABI still returns status 7 for a missing path.
+    const NO_WAYPOINT: i64 = 7;
+
     /// `CxNextWaypoint`.
     #[allow(unused_variables)]
     pub(crate) fn cx_next_waypoint(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_units_waypoints_next(p as u64) as i64
+        if advance_waypoint(p as u64) {
+            0
+        } else {
+            NO_WAYPOINT
+        }
     }
 
     /// `CxGetPathStart`.
@@ -1035,7 +1042,7 @@ mod imp {
                 }
                 0
             }
-            None => ee_sim::units::waypoints::EE_UNITS_WAYPOINTS_NONE as i32 as i64,
+            None => NO_WAYPOINT,
         }
     }
 

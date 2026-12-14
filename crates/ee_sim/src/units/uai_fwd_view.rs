@@ -45,17 +45,6 @@ pub(crate) fn find_passenger(unit: u64, id: u32) -> i64 {
     crate::units::cu_world::find_passenger(&mut crate::units::cu_body::game::Game::default(), unit, id as i64) as i64
 }
 
-/// `unit->GetNextWaypointPoint(*point)`
-pub(crate) fn next_waypoint_point(unit: u64, point: &mut [f32; 3]) -> i64 {
-    match crate::units::waypoints::with_list(unit, |l| l.path_start()).flatten() {
-        Some((p, _)) => {
-            *point = p;
-            0
-        }
-        None => i64::from(crate::units::waypoints::EE_UNITS_WAYPOINTS_NONE),
-    }
-}
-
 /// `unit->DistanceSquared3D(point)`
 fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
     crate::units::uc_rest::game::distance_3d(unit, point)

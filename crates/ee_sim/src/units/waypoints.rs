@@ -1,12 +1,5 @@
-//! A complex unit's path (`EEComplexUnit::mWaypoints`, the paths lane's round 1): the waypoint deque is a Rust
-//! object ([`EeUnitsWaypoints`]) the C++ member (`EEWaypointList`, ee/EEUnit.h) owns by its handle, and the bodies
-//! over it are here: `AddWaypoint`, `NextWaypoint`, `DropPath`, `GetPathStart`, `GetPathLength`,
-//! `GetNextWaypointPoint`, `GetSecondWaypoint`, `SnapLastWaypoint`, `TakePath` with the classes' `AdjustPath` and
-//! `EEPathManager::MergeWaypoints`. Rust reaches a unit's list through `Unit::waypoints`.
-//! member's first word is the handle).
-//!
-//! The elements' layout is `EEComplexUnitWaypoint`'s (a `GE3DPoint`, the running distance, the distance at its
-//! start): C++ reads them in place (`EEWaypointList::operator[]`, valid until the list changes).
+//! A complex unit owns its waypoint deque and distance totals. Path changes update
+//! the main goal queue before handing control to the movement action.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -33,9 +26,6 @@ pub struct EeUnitsWaypoint {
 pub struct EeUnitsWaypoints {
     list: VecDeque<EeUnitsWaypoint>,
 }
-
-/// `GetPathStart`'s and the others' "no path" answer.
-pub const EE_UNITS_WAYPOINTS_NONE: i32 = 7;
 
 /// `kGoalHealUnit`; `kMovementSea`; `kPathSpeedScale` (0x446dbc)
 #[cfg_attr(test, allow(dead_code))]
@@ -193,20 +183,16 @@ enum PathRemoval {
 }
 
 /// Removing a waypoint resets collision resolution even for a missing path.
-fn take_waypoints(unit: &mut crate::world::Unit, removal: PathRemoval) -> i32 {
-    unit.complex.mCollisionResolutionCount = 0.0;
-    let Some(list) = unit.waypoints.as_deref_mut() else { return EE_UNITS_WAYPOINTS_NONE };
+fn take_waypoints(unit: &mut crate::world::Unit, removal: PathRemoval) -> bool {
+    unit.complex.mCollisionResolutionCount = 0.;
+    let Some(list) = unit.waypoints.as_deref_mut() else {
+        return false;
+    };
     match removal {
-        PathRemoval::Next => {
-            if list.pop_front().is_some() {
-                0
-            } else {
-                EE_UNITS_WAYPOINTS_NONE
-            }
-        }
+        PathRemoval::Next => list.pop_front().is_some(),
         PathRemoval::All => {
             list.clear();
-            0
+            true
         }
     }
 }
@@ -599,17 +585,13 @@ mod game {
         add_safe(unit, at, snap);
     }
 
-    fn remove_waypoints(unit: u64, removal: PathRemoval) -> i32 {
-        with_unit_mut(unit, |u| take_waypoints(u, removal)).unwrap_or(EE_UNITS_WAYPOINTS_NONE)
+    fn remove_waypoints(unit: u64, removal: PathRemoval) -> bool {
+        with_unit_mut(unit, |u| take_waypoints(u, removal)).unwrap_or(false)
     }
 
-    pub(crate) fn next_safe(unit: u64) -> i32 {
+    /// Remove the front waypoint if present. An empty path still resets collision recovery.
+    pub fn advance_waypoint(unit: u64) -> bool {
         remove_waypoints(unit, PathRemoval::Next)
-    }
-
-    /// `NextWaypoint()`: the first dropped (7: none); the collision count reset either way.
-    pub fn next(unit: u64) -> i32 {
-        next_safe(unit)
     }
 
     pub(crate) fn drop_path_safe(unit: u64) {
@@ -700,12 +682,6 @@ mod game {
 }
 
 // ---- the complex unit's path members by unit address (EEComplexUnit's inline members)
-
-/// `NextWaypoint()` of the complex unit `unit`: 0, or 7 without one.
-#[cfg(not(test))]
-pub fn ee_units_waypoints_next(unit: u64) -> i32 {
-    next_safe(unit)
-}
 
 /// `DropPath()` of the complex unit `unit`.
 #[cfg(not(test))]

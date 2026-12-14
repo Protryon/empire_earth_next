@@ -254,8 +254,8 @@ impl ActionReads<'_> {
         self.note(ActionNote::HeightAtNextWaypoint, 0, 0);
         #[cfg(not(test))]
         {
-            let mut point = [0.; 3];
-            if live::next_waypoint_point(self.host.unit, &mut point) == 0 {
+            let point = with_unit(self.host.unit, |u| u.waypoints.as_deref()?.front().map(|wp| wp.location)).flatten();
+            if let Some(point) = point {
                 self.set_height_at(point);
             }
         }

@@ -252,7 +252,7 @@ impl MoveHost for ClsGame {
         waypoints::with_list(unit, |l| l.second()).flatten().map(point)
     }
     fn next_waypoint(&mut self, unit: u64) {
-        waypoints::next_safe(unit);
+        waypoints::advance_waypoint(unit);
     }
     fn next_waypoint_point(&mut self, unit: u64) -> Ge3DPoint {
         crate::units::cls_transport::TrHost::next_waypoint(self, unit)
