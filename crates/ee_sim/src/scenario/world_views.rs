@@ -1,13 +1,6 @@
-//! The world channel's reads the world views answer (game core lane, round 17): the effect run's, Create Units', the
-//! class attributes', the unit change's and the run host's single-statement reads of a unit, its complex unit, class
-//! and stats, a player, a class by index, the map's tiles and the world, which were cases of EESMEffect.cpp's
-//! `ee_scenariocpp_world_*` hosts. entry.rs's `world` asks [`answer`] first; None hands the operation on to the C++
-//! host world_route.rs names (its statements on C++ objects, the run's own state).
-//!
-//! Each answer is the C++'s `int64_t` conversion of its expression: a `long` sign-extended, an `unsigned long`
-//! zero-extended, a `bool` 0 or 1, a `float` its bits ([`ee_scenario_f32_bits`]), a pointer its address. A unit by id
-//! is `gWorld.GetUnit(id)` (the host's [`Lookups::unit`]); where the C++ would have read through a NULL pointer the
-//! answer is 0.
+//! Scenario queries and edits over world views. The effect host reads typed
+//! positions and classes directly. Remaining WorldOp scalar answers follow
+//! the legacy signed and unsigned widening conventions.
 
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
@@ -21,7 +14,6 @@ use crate::scenario::effect::*;
 use crate::scenario::fields::{EeScenarioEffectFields, EeScenarioObjectFields};
 
 use crate::scenario::unit_change::*;
-use crate::scenario::world_route::ee_scenario_f32_bits as bits;
 use crate::unit_ids::EEUnitActionID::kActionGatherResource;
 use crate::unit_ids::EEUnitMovementFlag::{kMovementAir, kMovementSea};
 use crate::world::view::{ClassView, PlayerView, Record, StatsView, TileView, UnitView, WorldRead, WorldView};
@@ -897,8 +889,9 @@ pub(super) fn capture_clock() -> crate::scenario::sm_capture::CaptureClock {
         return CaptureClock::default();
     };
     state.weather = environment != 0 && environment_enabled(environment).unwrap_or(false);
-    state.keys = camera_command(ScenarioCameraCommand::Keys).unwrap_or_default() as u32;
-    state.path = camera_command(ScenarioCameraCommand::PathIndex).unwrap_or_default() as u32;
+    if let Some(camera) = CAMERA.get() {
+        (state.keys, state.path) = (camera.path_progress)();
+    }
     state
 }
 
@@ -1068,11 +1061,7 @@ pub enum ScenarioCameraCommand<'a> {
     SetMode(i32),
     SetChanged,
     Update,
-    Mode,
-    Zoom,
     SetZoom(f32),
-    Keys,
-    PathIndex,
     SetOffset(&'a ee_base::math::types::Ge3DPoint),
     SetLocation(&'a ee_base::math::types::Ge3DPoint),
     SetViewTurn(&'a ee_base::math::types::GeTransformation),
@@ -1100,7 +1089,7 @@ fn restore_key(key: &crate::scenario::store::ScenarioCameraKey, mut call: impl F
 
 #[cfg(not(test))]
 pub(super) fn camera_zoom() -> f32 {
-    f32::from_bits(camera_command(ScenarioCameraCommand::Zoom).unwrap_or_default() as u32)
+    CAMERA.get().map_or(0., |camera| (camera.zoom)())
 }
 #[cfg(not(test))]
 pub(super) fn save_camera(mid: crate::ids::ScenarioManagerId) {
@@ -1110,7 +1099,7 @@ pub(super) fn save_camera(mid: crate::ids::ScenarioManagerId) {
         camera_command(cmd);
     });
     with_manager_mut(mid, |m| m.camera_key = key);
-    let mode = camera_command(ScenarioCameraCommand::Mode).unwrap_or_default() as i32;
+    let mode = CAMERA.get().map_or(0, |camera| (camera.mode)());
     with_manager_mut(mid, |m| m.fields.mSavedCameraMode = mode);
     let zoom = camera_zoom();
     with_manager_mut(mid, |m| m.fields.mSavedZoom = zoom);
@@ -1144,16 +1133,21 @@ pub(super) fn clear_dialog_camera() {
     camera_command(ScenarioCameraCommand::ClearB);
     camera_command(ScenarioCameraCommand::SetMode(0));
 }
-pub type EeScenarioCameraFn = fn(ScenarioCameraCommand<'_>) -> i64;
-static CAMERA: std::sync::OnceLock<EeScenarioCameraFn> = std::sync::OnceLock::new();
-
-/// ee_game's camera (its first registration stands: one world, one camera).
-pub fn register_camera(f: EeScenarioCameraFn) {
-    let _ = CAMERA.set(f);
+pub struct ScenarioCamera {
+    pub command: fn(ScenarioCameraCommand<'_>),
+    pub mode: fn() -> i32,
+    pub zoom: fn() -> f32,
+    pub path_progress: fn() -> (u32, u32),
 }
 
-pub(crate) fn camera_command(command: ScenarioCameraCommand<'_>) -> Option<i64> {
-    CAMERA.get().map(|f| f(command))
+static CAMERA: std::sync::OnceLock<ScenarioCamera> = std::sync::OnceLock::new();
+
+pub fn register_camera(camera: ScenarioCamera) {
+    let _ = CAMERA.set(camera);
+}
+
+fn camera_command(command: ScenarioCameraCommand<'_>) -> Option<()> {
+    CAMERA.get().map(|camera| (camera.command)(command))
 }
 
 /// Whether the weather manager `manager` is enabled (`static_cast<EeEnvironmentFields*>(manager)->mIsEnabled`).

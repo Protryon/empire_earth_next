@@ -707,19 +707,10 @@ pub enum WorldOp {
     TileTerrain(u64),
 }
 
-/// A float's bits as the scenario channels carry them (the low 32 bits).
-pub fn ee_scenario_f32_bits(value: f32) -> i64 {
-    value.to_bits() as i64
-}
-
-/// The float whose bits are the low 32 bits of `bits`.
-pub fn ee_scenario_bits_f32(bits: i64) -> f32 {
-    f32::from_bits(bits as u32)
-}
-
-/// Two longs as one value: `x` in the low 32 bits, `y` in the high (the reads' points; area.rs unpack).
-pub fn ee_scenario_pack_xy(x: i32, y: i32) -> i64 {
-    (x as u32 as i64) | (((y as u32) as u64) << 32) as i64
+/// Encode a float for a legacy trace assertion.
+#[cfg(test)]
+pub(super) fn ee_scenario_f32_bits(value: f32) -> i64 {
+    i64::from(value.to_bits())
 }
 
 #[cfg(test)]
@@ -736,7 +727,7 @@ mod tests {
             (WorldOp::Object(0), "775"),
             (WorldOp::EffectCopy(0), "801"),
             (WorldOp::TextEffectFields, "810"),
-            (WorldOp::PreviousY, "928"),
+            (WorldOp::TileTerrain(0), "916"),
         ] {
             assert_eq!(op.trace().0.to_string(), tag);
         }
@@ -751,20 +742,9 @@ mod tests {
     }
 
     #[test]
-    fn float_bits_round_trip() {
+    fn trace_preserves_signed_zero() {
         assert_eq!(ee_scenario_f32_bits(1.0), 0x3f80_0000);
         assert_eq!(ee_scenario_f32_bits(-0.0), 0x8000_0000);
-        assert_eq!(ee_scenario_bits_f32(0x3f80_0000), 1.0);
-        // the high bits are ignored, as the C++'s (uint32_t) casts did
-        assert_eq!(ee_scenario_bits_f32(0x1234_5678_4000_0000), 2.0);
-        assert!(ee_scenario_bits_f32(ee_scenario_f32_bits(f32::NAN)).is_nan());
-    }
-
-    #[test]
-    fn pack_puts_x_low_and_y_high() {
-        assert_eq!(ee_scenario_pack_xy(3, 4), 0x4_0000_0003);
-        assert_eq!(ee_scenario_pack_xy(-1, 0), 0xffff_ffff);
-        assert_eq!(ee_scenario_pack_xy(0, -1), 0xffff_ffff_0000_0000u64 as i64);
     }
 }
 

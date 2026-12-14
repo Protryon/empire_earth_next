@@ -80,8 +80,8 @@ pub enum GraphicKind {
     Single,
 }
 impl GraphicKind {
-    pub(super) fn from_id(kind: i32) -> Self {
-        match kind {
+    pub(super) fn from_id(effect_id: i32) -> Self {
+        match effect_id {
             0x2a | 0x3d => Self::Weather,            // rain and snow
             0x21 | 0x26 | 0x16 | 0x14 => Self::Pair, // tracers, shells, winter breath and smoke
             0x2d => Self::Marching,

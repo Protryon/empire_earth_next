@@ -85,7 +85,15 @@ pub fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
     state.camera.take_target_reset();
     state.camera.set_unit(EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_NO_UNIT);
     state.camera.set_unit(EE_APP_CAMERA_UNIT_B, EE_APP_CAMERA_NO_UNIT);
-    ee_sim::scenario::world_views::register_camera(scenario_camera);
+    ee_sim::scenario::world_views::register_camera(ee_sim::scenario::world_views::ScenarioCamera {
+        command: scenario_camera,
+        mode: || fields_mut().mMode,
+        zoom,
+        path_progress: || {
+            let count = keys().len() as u32;
+            (count, fields_mut().mPathIndex as u32)
+        },
+    });
 }
 
 /// Copies the world's camera record in, runs `body` with [`CameraIoHost`], and copies it back.
@@ -98,7 +106,7 @@ pub(crate) fn with_camera<R>(body: impl FnOnce(&mut EeAppCameraFields, &mut Came
 }
 
 /// Apply one scenario command to the live camera.
-fn scenario_camera(command: ee_sim::scenario::world_views::ScenarioCameraCommand<'_>) -> i64 {
+fn scenario_camera(command: ee_sim::scenario::world_views::ScenarioCameraCommand<'_>) {
     use ee_sim::scenario::world_views::ScenarioCameraCommand as Cmd;
     match command {
         Cmd::SetOffset(pt) => with_camera(|c, h| camera::set_offset(c, h, *pt, true)),
@@ -128,13 +136,8 @@ fn scenario_camera(command: ee_sim::scenario::world_views::ScenarioCameraCommand
         Cmd::SetMode(mode) => set_mode(mode),
         Cmd::SetChanged => set_changed(),
         Cmd::Update => update(0.0),
-        Cmd::Mode => return fields_mut().mMode as i64,
-        Cmd::Zoom => return zoom().to_bits() as i64,
         Cmd::SetZoom(level) => set_zoom(level),
-        Cmd::Keys => return keys().len() as i64,
-        Cmd::PathIndex => return fields_mut().mPathIndex as i64,
     }
-    0
 }
 
 /// The world's camera's record.

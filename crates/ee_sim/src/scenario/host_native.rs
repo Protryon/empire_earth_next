@@ -15,7 +15,6 @@ use crate::scenario::entry::{
 };
 use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::unit_change::*;
-use crate::scenario::world_route::ee_scenario_f32_bits as bits;
 use crate::units::ag_host as ag;
 use crate::units::goal_calls as gc;
 use crate::units::group_host as go;
@@ -1074,7 +1073,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                         (&mut s.mRoll, SlopeAxis::Roll)
                     };
                     *field = terrain_tilt(crate::units::rec::MapSource::Active(0), &s.mGround, axis);
-                    bits(*field)
+                    0
                 }
                 WorldOp::RemovePlayer(arg0, arg1) => {
                     G::remove_player(arg0, arg1 as u32);

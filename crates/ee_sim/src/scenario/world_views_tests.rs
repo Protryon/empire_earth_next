@@ -261,9 +261,9 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let first = owner.first_unit().unwrap();
     let second = first.next();
     assert_eq!(advance_player_cursor(&mut ctx, Some(first)).unwrap().0, TREE as u32);
-    assert_eq!(ctx.cursor as i64, tree);
+    assert_eq!(ctx.cursor as u64, tree);
     assert_eq!(advance_player_cursor(&mut ctx, second), Some((SOLDIER as u32, 0x2e7)));
-    assert_eq!(ctx.cursor as i64, soldier);
+    assert_eq!(ctx.cursor as u64, soldier);
     assert_eq!(advance_player_cursor(&mut ctx, None), None);
     assert!(ctx.cursor.is_null());
     assert_eq!(line_of_sight(0), 0.0);
