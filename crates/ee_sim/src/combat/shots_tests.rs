@@ -419,18 +419,18 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
         command: 6002,
         location: [1.0f32.to_bits(), 2.0f32.to_bits(), (-0.5f32).to_bits()],
         goal_kind: -1,
-        unit_type: 0x2d5,
+        unit_type: Some(0x2d5),
         hit_points: 12,
         tile_x: -10000,
         rotting_away_time: 300,
         flight_time: 77,
-        cloak_timer: 0x1_0000_0005,
+        cloak_timer: 0x8000_0005,
         ..Default::default()
     });
     let record = Flight::read(&world, 0x700);
     assert_eq!(record.command, 6002);
     assert_eq!(record.location, [1., 2., -0.5]);
     assert_eq!((record.goal, record.unit_type, record.health), (-1, 0x2d5, 12));
-    assert_eq!((record.tile_x, record.flight_time, record.cloak), (-10000, 77, 5));
+    assert_eq!((record.tile_x, record.flight_time, record.cloak), (-10000, 77, i32::MIN + 5));
     assert_eq!(Flight::read(&world, 0x701).command, 0);
 }

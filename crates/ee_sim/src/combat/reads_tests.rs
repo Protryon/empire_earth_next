@@ -586,7 +586,7 @@ fn plain_reads_come_from_the_unit_store() {
         domains: 6,
         container: 1,
         land_building: 1,
-        unit_type: 0x2dc,
+        unit_type: Some(0x2dc),
         category: 0x19,
         command: 15001,
         built: 1,

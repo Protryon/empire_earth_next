@@ -39,15 +39,15 @@ pub(super) struct Flight {
 }
 impl Flight {
     pub(super) fn read(w: &crate::World, unit: u64) -> Self {
-        let record = crate::combat::store::unit_of_in(w, unit).unwrap_or_default();
+        let Some(record) = crate::combat::store::unit_of_in(w, unit) else { return Self::default() };
         Self {
-            command: record.command as u32,
+            command: record.command,
             location: record.location.map(f32::from_bits),
             goal: record.goal_kind,
-            unit_type: record.unit_type as i32,
-            health: record.hit_points as i32,
-            tile_x: record.tile_x as i32,
-            flight_time: record.flight_time as i32,
+            unit_type: record.unit_type.map_or(-1, |id| id as i32),
+            health: record.hit_points,
+            tile_x: record.tile_x,
+            flight_time: record.flight_time,
             cloak: record.cloak_timer as i32,
         }
     }

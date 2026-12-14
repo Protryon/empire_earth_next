@@ -53,8 +53,7 @@ impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, '_, C> {
     }
     fn unit_tile(&mut self, unit: EeCombatHandle) -> (i32, i32) {
         // the unit store's record (ee_combat store.rs: every handle here a live complex unit)
-        crate::combat::world_views::read_world(|w| store::unit_of_in(w, unit))
-            .map_or((0, 0), |r| (r.tile_x as i32, r.tile_y as i32))
+        crate::combat::world_views::read_world(|w| store::unit_of_in(w, unit)).map_or((0, 0), |r| (r.tile_x, r.tile_y))
     }
     fn screen(&mut self, unit: EeCombatHandle) -> bool {
         self.calls.screen(unit)
