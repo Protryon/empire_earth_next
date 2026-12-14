@@ -1043,7 +1043,7 @@ pub(crate) fn sea_animal_accelerate(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, dist
 
 /// `EEPMSeaAnimal::SpeedMode`: brakes for sharp turns, near the path's end and on steep terrain; heights above or
 /// below the surface scale its top speed and braking.
-pub(crate) fn sea_animal_speed_mode(c: &mut Ctx, u: EeUnitsPmUnit, distance: f32, turn: f32) -> i32 {
+pub(crate) fn sea_animal_speed_mode(c: &mut Ctx, u: EeUnitsPmUnit, distance: f32, turn: f32) -> MotionMode {
     let step = c.t.tick_seconds;
     let mut brake = c.h.acceleration(u.obj);
     let mut max_speed = c.h.max_velocity(u.obj);
@@ -1084,15 +1084,15 @@ pub(crate) fn sea_animal_speed_mode(c: &mut Ctx, u: EeUnitsPmUnit, distance: f32
     let mut result = if turn < -0.785_398_2 || turn > 0.785_398_2 {
         if speed * step < slide {
             if (brake * step + speed) * step < slide {
-                3
+                MotionMode::Accelerate
             } else {
-                2
+                MotionMode::Hold
             }
         } else {
-            4
+            MotionMode::Brake
         }
     } else {
-        3
+        MotionMode::Accelerate
     };
     let mut remaining = distance;
     if c.h.waypoint_count(u.obj) > 1 {
@@ -1100,7 +1100,7 @@ pub(crate) fn sea_animal_speed_mode(c: &mut Ctx, u: EeUnitsPmUnit, distance: f32
         c.h.path_length(u.obj, &mut remaining);
     }
     if remaining <= stop {
-        result = 4;
+        result = MotionMode::Brake;
     }
     if !(penalty < 1.0) {
         return result;
@@ -1113,7 +1113,7 @@ pub(crate) fn sea_animal_speed_mode(c: &mut Ctx, u: EeUnitsPmUnit, distance: f32
         slope = 1.0;
     }
     if rd!(c, u, mVelocity) > (1.0 - slope * penalty) * max_speed {
-        result = 4;
+        result = MotionMode::Brake;
     }
     result
 }

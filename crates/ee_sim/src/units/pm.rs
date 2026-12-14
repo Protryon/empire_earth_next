@@ -42,6 +42,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
 
+pub(crate) use crate::units::physics::MotionMode;
 use crate::units::physics::{self, EeUnitsPitchIn, EeUnitsSpeedIn, EeUnitsTurnIn};
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 
@@ -938,7 +939,7 @@ pub(crate) fn approach_pitch(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, current: f3
     approach_pitch_with(c, u, k == Kind::Naval, mode, current, target)
 }
 
-pub(crate) fn pitch_mode(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, rate: f32, angle: f32) -> i32 {
+pub(crate) fn pitch_mode(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, rate: f32, angle: f32) -> MotionMode {
     pitch_mode_with(c, u, matches!(k, Kind::Naval | Kind::Spaceship), rate, angle)
 }
 
@@ -960,7 +961,7 @@ pub(crate) fn accelerate(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distance: f32, 
     accelerate_with(c, u, speed, max_speed, accel, distance, mode)
 }
 
-pub(crate) fn speed_mode(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distance: f32, turn: f32) -> i32 {
+pub(crate) fn speed_mode(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distance: f32, turn: f32) -> MotionMode {
     match k {
         Kind::Helicopter => speed_mode_with(c, u, true, distance, turn),
         Kind::Airplane | Kind::AirAnimal => crate::units::pm_air::airplane_speed_mode(c, k, u, distance, turn),
@@ -1100,7 +1101,7 @@ fn pitch_in(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool) -> EeUnitsPitchIn {
 }
 
 /// `EEPMPitchMode` (the base's or, `naval`, `EEPMNaval`'s).
-fn pitch_mode_with(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool, rate: f32, angle: f32) -> i32 {
+fn pitch_mode_with(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool, rate: f32, angle: f32) -> MotionMode {
     let i = pitch_in(c, u, naval);
     let mode = physics::pitch_mode(&i, rate, angle);
     if c.h.noting() {
@@ -1120,7 +1121,14 @@ fn pitch_mode_with(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool, rate: f32, angle:
 }
 
 /// `EEPMApproachPitch`: (the new rate, the new pitch).
-fn approach_pitch_with(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool, mode: i32, current: f32, target: f32) -> (f32, f32) {
+fn approach_pitch_with(
+    c: &mut Ctx,
+    u: EeUnitsPmUnit,
+    naval: bool,
+    mode: MotionMode,
+    current: f32,
+    target: f32,
+) -> (f32, f32) {
     let i = pitch_in(c, u, naval);
     let t = physics::approach_pitch(&i, current, target, mode);
     if c.h.noting() {
@@ -1168,7 +1176,7 @@ pub(crate) fn accelerate_with(
     max_speed: f32,
     accel: f32,
     distance: f32,
-    mode: i32,
+    mode: MotionMode,
 ) -> f32 {
     let i = EeUnitsSpeedIn {
         tick_seconds: c.t.tick_seconds,
@@ -1196,7 +1204,7 @@ pub(crate) fn accelerate_with(
 }
 
 /// `EEPMSpeedMode` (`helicopter`: `EEPMHelicopter::SpeedMode`).
-pub(crate) fn speed_mode_with(c: &mut Ctx, u: EeUnitsPmUnit, helicopter: bool, distance: f32, turn: f32) -> i32 {
+pub(crate) fn speed_mode_with(c: &mut Ctx, u: EeUnitsPmUnit, helicopter: bool, distance: f32, turn: f32) -> MotionMode {
     let input = c.h.speed_input(u.obj, helicopter);
     speed_mode_for(c, u, helicopter, distance, turn, input)
 }
@@ -1208,7 +1216,7 @@ fn speed_mode_for(
     distance: f32,
     turn: f32,
     mut i: EeUnitsSpeedIn,
-) -> i32 {
+) -> MotionMode {
     i.tick_seconds = c.t.tick_seconds;
     i.ticks_per_second = c.t.ticks_per_second;
     if !helicopter && i.slope_penalty < 1.0 {

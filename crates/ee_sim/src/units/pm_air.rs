@@ -645,7 +645,7 @@ pub(crate) fn airplane_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// `EEPMAirplane::SpeedMode` (`EEPMAirAnimal`'s with `animal`: only traffic type 2 is carried, any path length):
 /// slowing (4) above 3/4 of top speed plus the carrier's on a descent or brake (the base mode asked all the same),
 /// the base mode when taxiing (not carried), else cruising (3).
-pub(crate) fn airplane_speed_mode(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distance: f32, turn: f32) -> i32 {
+pub(crate) fn airplane_speed_mode(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distance: f32, turn: f32) -> MotionMode {
     let animal = k == Kind::AirAnimal;
     let home = c.h.home_base(u.obj);
     let home_speed = if home != 0 {
@@ -668,12 +668,12 @@ pub(crate) fn airplane_speed_mode(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distan
             || command == ACTION_CONTINUE_TO_BRAKE)
     {
         speed_mode_with(c, u, false, distance, turn);
-        return if rd!(c, u, mVelocity) > limit { 4 } else { 3 };
+        return if rd!(c, u, mVelocity) > limit { MotionMode::Brake } else { MotionMode::Accelerate };
     }
     if command == ACTION_TAXI && !carried {
         return speed_mode_with(c, u, false, distance, turn);
     }
-    3
+    MotionMode::Accelerate
 }
 
 /// `EEPMAirplane::Step2` (the air animal's too): the shot-down plane pitched down and rolled, accelerating, a
