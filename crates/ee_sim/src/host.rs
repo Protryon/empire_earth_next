@@ -70,10 +70,6 @@ pub struct GameHost {
     pub ee_physics_unit_swap_kind: fn(*mut c_void, *mut c_void) -> i32,
     /// `RTSUnit::Invalidate`, `RTSPlayer::KillUnit` (rts)
     pub ee_rts_unit_invalidate: fn(*mut c_void),
-    /// the minimap's unit move and sight cell count (gamecpp minimap.rs)
-    pub ee_gamecpp_minimap_move_unit: fn(u64, i32, i32, i32, i32),
-    pub ee_gamecpp_minimap_count_cell: fn(i32, i32, bool),
-    pub ee_gamecpp_minimap_doppelganger: fn(crate::ids::DoppelgangerId, i32, i32, bool, bool),
     /// `gUserInterface`'s once-only icon bar post (screens ui_objects_ffi.rs; its record is the class's only base)
     pub ee_screens_ui_post_icon_bar_once: fn(),
     /// A player's pending unit (rts units.rs), the physics' unit
@@ -85,7 +81,6 @@ pub struct GameHost {
         &mut Option<crate::geom::model_handle::ModelHandle>,
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
-    pub ee_rts_minimap_ping: fn(&[f32; 2]),
     pub ee_screens_aem_find: fn(i32, f32, f32, u32, bool, Option<AreaOwnerHandle>) -> Option<AreaEffectHandle>,
     pub ee_units_snd_get: fn(u32) -> *mut c_void,
     pub ee_units_snd_media: fn(u64, bool) -> i32,

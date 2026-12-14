@@ -15,6 +15,7 @@ use std::sync::{Arc, OnceLock};
 pub struct SharedWorld {
     pub areas: Arc<AreaRecords>,
     pub camera: super::camera_targets::CameraTargets,
+    pub minimap: crate::app::minimap_state::MiniMap,
 }
 
 /// Reading shared records or a recorder does not borrow the unit arena.

@@ -8,6 +8,7 @@
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
+use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::cu_body::*;
 use crate::units::cu_cargo::*;
 use crate::units::cu_dump::*;
@@ -44,11 +45,7 @@ pub(crate) fn with_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) 
     crate::units::goal_obj::with_world_read(f)
 }
 
-/// Resolve the source unit once. Resolve linked records against the same world
-/// and return their values before invoking the next host operation.
-pub(super) fn with_world_unit<R>(unit: u64, f: impl FnOnce(&crate::World, &crate::world::Unit) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| crate::units::rec::unit_in(w, unit).map(|u| f(w, u)))
-}
+pub(super) use crate::units::rec::with_world_unit;
 
 /// Resolves `unit` once by handle and runs `f` with `(&World, &Unit, Option<&UnitClass>)`.
 pub(crate) fn with_unit_and_class<R>(
@@ -498,8 +495,7 @@ fn restore_cloak(unit: u64) {
     let cloakable = with_unit(unit, |u| u.class().is_some_and(|c| c.unit_class().fields.mIsCloakable)).unwrap_or(false);
     crate::units::player_rest::game::ee_units_cloak_chain(unit, 0, cloakable);
     if visible {
-        let (x, y) = with_unit(unit, |u| u.tile_xy()).unwrap_or_default();
-        (crate::host::game().ee_gamecpp_minimap_move_unit)(unit, -10000, -10000, x as i32, y as i32);
+        move_unit(unit, Movement::Show);
     }
 }
 
@@ -1135,8 +1131,7 @@ pub(in crate::units) fn cu(
         // the game's globals and the game's exports on them
         EE_UNITS_CU_FREE_CAMERA => free_camera(),
         EE_UNITS_CU_S_MINIMAP_SHOW | EE_UNITS_CU_MINIMAP_REMOVE => {
-            let (x, y) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
-            (crate::host::game().ee_gamecpp_minimap_move_unit)(unit, -10000, -10000, x, y);
+            move_unit(unit, Movement::Show);
             0
         }
         EE_UNITS_CU_RELEASE_RESOURCE_USER | EE_UNITS_CU_ADD_RESOURCE_USER => {
@@ -1332,7 +1327,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         crate::units::eu_hit::EE_UNITS_EU_MINIMAP_PING => {
             let (tx, ty) = tile_xy(unit);
             let pt = [tx as f32, ty as f32];
-            (crate::host::game().ee_rts_minimap_ping)(&pt);
+            crate::world::game_hooks::shared().minimap.ping(pt);
             0
         }
         EE_UNITS_EU_DEATH_SOUND_PLAY => {
@@ -1406,8 +1401,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             0
         }
         EE_UNITS_EU_MINIMAP_MOVE => {
-            let (x, y) = tile_xy(unit);
-            (crate::host::game().ee_gamecpp_minimap_move_unit)(unit, x, y, b as i32, c as i32);
+            move_unit(unit, Movement::MoveTo([b as i32, c as i32]));
             0
         }
         // gContinentManager (astar cm_inline.rs)
@@ -1547,7 +1541,7 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
         }
         crate::units::sight_host::EE_UNITS_SIGHT_SHOW | crate::units::sight_host::EE_UNITS_SIGHT_SHOW_OFF => {
             let on = op == crate::units::sight_host::EE_UNITS_SIGHT_SHOW;
-            (crate::host::game().ee_gamecpp_minimap_count_cell)(c as i32, d as i32, on);
+            crate::app::minimap::live::count_cell(c as i32, d as i32, on);
             0
         }
         crate::units::uu_cloak::EE_UNITS_CK_FREE_CAMERA => free_camera(),
@@ -1757,18 +1751,16 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
         }
         // the doppelganger's minimap dot: added at unit b's tile (a wall's when c), removed at (b, c)
         EE_UNITS_DM_MINIMAP_ADD => {
-            let u = b as u64;
-            let (x, y) = with_unit(u, |unit| (unit.rts.mTileX, unit.rts.mTileY)).unwrap_or((0, 0));
-            if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
-                (crate::host::game().ee_gamecpp_minimap_doppelganger)(d, x, y, c != 0, true);
-            }
+            crate::app::minimap::live::building(a, crate::app::minimap::live::Building::AddAt(b as u64), c != 0);
             0
         }
         EE_UNITS_DM_MINIMAP_REMOVE | EE_UNITS_DM_MINIMAP_REMOVE_WALL => {
             let wall = op == EE_UNITS_DM_MINIMAP_REMOVE_WALL;
-            if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
-                (crate::host::game().ee_gamecpp_minimap_doppelganger)(d, b as i32, c as i32, wall, false);
-            }
+            crate::app::minimap::live::building(
+                a,
+                crate::app::minimap::live::Building::RemoveAt([b as i32, c as i32]),
+                wall,
+            );
             0
         }
         // GetTechTreeNode() != NULL && its mData->mKind == 4 (a wonder)

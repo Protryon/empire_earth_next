@@ -23,6 +23,7 @@ use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
 use crate::world::view::{ClassView, WorldRead, WorldView};
 
+use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -1346,12 +1347,14 @@ pub(crate) fn cls(
         // round 21, fork H: the minimap's dot, the cloak's area effects, the trial location
         crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP
         | crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP_SHOW => {
-            let (x, y) = with_unit(a, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
-            if op == crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP {
-                (crate::host::game().ee_gamecpp_minimap_move_unit)(a, x, y, -10000, -10000);
-            } else {
-                (crate::host::game().ee_gamecpp_minimap_move_unit)(a, -10000, -10000, x, y);
-            }
+            move_unit(
+                a,
+                if op == crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP {
+                    Movement::Hide
+                } else {
+                    Movement::Show
+                },
+            );
             0
         }
         crate::units::cls_status_host::EE_UNITS_CLS_ST_AREA_CLOAK => i64::from(
@@ -1406,8 +1409,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
         }
         EE_COMBAT_SHOT_R_FREE_CAMERA => crate::units::host_fwd::free_camera() as i32,
         EE_COMBAT_SHOT_MINIMAP_OFF => {
-            let (tx, ty) = crate::units::rec::with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
-            (crate::host::game().ee_gamecpp_minimap_move_unit)(unit, tx, ty, -10000, -10000);
+            move_unit(unit, Movement::Hide);
             0
         }
         EE_COMBAT_SHOT_R_TARGET_HIT_POINTS => {

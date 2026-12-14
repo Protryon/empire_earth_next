@@ -1524,7 +1524,8 @@ pub fn ee_gamecpp_world_place_queued(w: *mut c_void) {
             u,
         );
         let (tx, ty) = (rts(u).mTileX, rts(u).mTileY);
-        super::minimap::ee_gamecpp_minimap_move_unit(u as u64, -10000, -10000, tx as i32, ty as i32);
+        use ee_sim::app::minimap::live::{move_unit, Movement};
+        move_unit(u as u64, Movement::Place([tx as i32, ty as i32]));
         if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize == 0 {
             continue;
         }

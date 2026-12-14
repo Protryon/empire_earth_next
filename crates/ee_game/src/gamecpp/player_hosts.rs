@@ -55,8 +55,8 @@ mod game {
                 EE_UNITS_EVENTS_STOP_PING => {
                     crate::rts::minimap::with_map_mut(|map| map.mB12185 = false);
                 }
-                EE_UNITS_EVENTS_X_CELL_ON => crate::gamecpp::minimap::count_cell(ev.x, ev.y, true),
-                EE_UNITS_EVENTS_X_CELL_OFF => crate::gamecpp::minimap::count_cell(ev.x, ev.y, false),
+                EE_UNITS_EVENTS_X_CELL_ON => ee_sim::app::minimap::live::count_cell(ev.x, ev.y, true),
+                EE_UNITS_EVENTS_X_CELL_OFF => ee_sim::app::minimap::live::count_cell(ev.x, ev.y, false),
                 EE_UNITS_EVENTS_X_TILE_ON => crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map())
                     .reference_tile(ev.x as _, ev.y as _),
                 EE_UNITS_EVENTS_X_TILE_OFF => crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map())
