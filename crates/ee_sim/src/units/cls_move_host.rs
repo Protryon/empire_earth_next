@@ -120,10 +120,10 @@ impl MoveHost for ClsGame {
         crate::units::unit_geom::with_unit(unit, crate::units::unit_geom::line_of_sight).expect("a live unit")
     }
     fn max_velocity(&mut self, unit: u64) -> f32 {
-        crate::units::pm_flight::unit_rate(unit, crate::units::pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY)
+        crate::units::pm_flight::unit_rates(unit).linear.max
     }
     fn max_angular_velocity(&mut self, unit: u64) -> f32 {
-        crate::units::pm_flight::unit_rate(unit, crate::units::pm_flight::EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY)
+        crate::units::pm_flight::unit_rates(unit).angular.max
     }
     fn random_1_2(&mut self) -> i32 {
         crate::units::uu_direct::with_game(|g| g.random_long(1, 2))

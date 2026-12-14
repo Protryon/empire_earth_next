@@ -343,33 +343,25 @@ impl PmHost for Game {
         edit_unit(obj, |u| u.complex.mOrientation = o);
     }
     fn max_velocity(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY)
+        pm_flight::unit_rates(obj).linear.max
     }
     fn acceleration(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_ACCELERATION)
+        pm_flight::unit_rates(obj).linear.accel
     }
     fn inverse_acceleration(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_INVERSE_ACCELERATION)
+        pm_flight::unit_rates(obj).linear.inverse_accel
     }
     fn angular_acceleration(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_ANGULAR_ACCELERATION)
+        pm_flight::unit_rates(obj).angular.accel
     }
     fn max_angular_velocity(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY)
+        pm_flight::unit_rates(obj).angular.max
     }
     fn inverse_angular_acceleration(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_INVERSE_ANGULAR_ACCELERATION)
+        pm_flight::unit_rates(obj).angular.inverse_accel
     }
-    fn turn_rates(&mut self, obj: u64) -> [f32; 3] {
-        use crate::units::pm_flight::*;
-        unit_rates(
-            obj,
-            [
-                EE_UNITS_PM_RATE_ANGULAR_ACCELERATION,
-                EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY,
-                EE_UNITS_PM_RATE_INVERSE_ANGULAR_ACCELERATION,
-            ],
-        )
+    fn turn_rates(&mut self, obj: u64) -> crate::units::pm::Rates {
+        pm_flight::unit_rates(obj).angular
     }
     fn steady_turn_inputs(&mut self, obj: u64) -> crate::units::pm::SteadyTurnInputs {
         with_unit(obj, |u| {
@@ -844,7 +836,7 @@ impl FlightHost for Game {
         with_unit_class(obj, |_, c| u64::from(c.fields.mUnitType) == UNIT_TYPE_METEOR).unwrap_or(false)
     }
     fn max_velocity(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY)
+        pm_flight::unit_rates(obj).linear.max
     }
     fn launch_speed(&mut self, obj: u64, launcher: bool) -> f32 {
         // `mPlayer->mUnitClassUpgrades[(launcher ? mLauncherClass : mUnitClass)->mUnitType]->mLaunchSpeed`

@@ -65,8 +65,8 @@ fn read(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, _arg: i32) 
         EE_COMBAT_Q_MOVES_FREELY => moves_freely(object).map(u32::from),
         // units round 22 (were the C++ host's): the unit's top speed (its pace in a group)
         crate::combat::leaves::EE_COMBAT_Q_MAX_VELOCITY => {
-            use crate::units::pm_flight::{unit_rate, EE_UNITS_PM_RATE_MAX_VELOCITY};
-            Some(unit_rate(object, EE_UNITS_PM_RATE_MAX_VELOCITY).to_bits())
+            use crate::units::pm_flight::unit_rates;
+            Some(unit_rates(object).linear.max.to_bits())
         }
         EE_COMBAT_Q_MODEL => Some(u32::from(crate::units::host_fwd::unit_has_model(object))),
         EE_COMBAT_Q_DUMMY_HEAD => Some(u32::from(object == 0 || crate::units::host_fwd::is_dummy_head(object))),

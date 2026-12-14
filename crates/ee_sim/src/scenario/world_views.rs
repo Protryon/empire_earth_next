@@ -202,7 +202,7 @@ fn epoch_count() -> i64 {
 /// `EEComplexUnit::GetMaxAngularVelocity()` of the complex unit `unit`.
 #[cfg(not(test))]
 fn max_angular_velocity(unit: u64) -> f32 {
-    crate::units::pm_flight::unit_rate(unit, crate::units::pm_flight::EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY)
+    crate::units::pm_flight::unit_rates(unit).angular.max
 }
 #[cfg(test)]
 fn max_angular_velocity(unit: u64) -> f32 {
