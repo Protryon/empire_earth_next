@@ -13,58 +13,12 @@ use crate::combat::cg_query::QueryContext;
 use crate::combat::damage::apply_hit;
 use crate::combat::reads::{
     EeCombatQueryHost, QueryHost, Stored, EE_COMBAT_A_WEAPON_TAG, EE_COMBAT_CLASS_PROJECTILE, EE_COMBAT_H_GOAL_TARGET,
-    EE_COMBAT_H_PLAYER, EE_COMBAT_Q_CATEGORY, EE_COMBAT_Q_CLASS_FLAGS, EE_COMBAT_Q_ENEMY, EE_COMBAT_Q_FIRE_OVER_WALLS,
-    EE_COMBAT_Q_FIRING_HIGH, EE_COMBAT_Q_HEAL_RANGE, EE_COMBAT_Q_HIT_POINTS, EE_COMBAT_Q_ID, EE_COMBAT_Q_LINE_OF_SIGHT,
-    EE_COMBAT_Q_NONE, EE_COMBAT_Q_PLAYER_ID, EE_COMBAT_Q_RANGE, EE_COMBAT_Q_SPECIAL_ATTACK, EE_COMBAT_Q_TAG_COUNT,
-    EE_COMBAT_Q_TILE_X, EE_COMBAT_Q_TILE_Y, EE_COMBAT_Q_UNIT_TYPE, EE_COMBAT_Q_WEAPON_TAG,
+    EE_COMBAT_H_PLAYER,
 };
 use crate::combat::walks::EeCombatHandle;
 use ee_base::math::um::lrintf;
 use std::cell::RefCell;
 
-// ---- the reads (`QueryHost::read`; reads.rs's numbering goes on)
-
-/// `gPhysics->mGameTime`.
-pub const EE_COMBAT_Q_GAME_TIME: i32 = 46;
-/// `mUnitClass->mTileSize`.
-pub const EE_COMBAT_Q_TILE_SIZE: i32 = 47;
-/// a complex unit's `mIgnoredTargets.size()`.
-pub const EE_COMBAT_Q_IGNORED_COUNT: i32 = 48;
-/// `mUnitClass->mMaxVelocity` (f32).
-pub const EE_COMBAT_Q_CLASS_MAX_VELOCITY: i32 = 49;
-/// `mUnitClass->mDomains`.
-pub const EE_COMBAT_Q_DOMAINS: i32 = 50;
-/// a complex unit's `mContainer != NULL`.
-pub const EE_COMBAT_Q_CONTAINER: i32 = 51;
-/// `gWorld.mMap->mSize`.
-pub const EE_COMBAT_Q_MAP_SIZE: i32 = 52;
-/// `<the call's unit>->DistanceSquaredTo(<the unit>)` (f32).
-pub const EE_COMBAT_Q_DISTANCE_SQUARED: i32 = 53;
-/// `GetStats()->mMaxVelocity` (f32).
-pub const EE_COMBAT_Q_STATS_MAX_VELOCITY: i32 = 54;
-/// a complex unit's `mBehavior->mCanTargetEnemies`, `mBehavior->CanMoveFreely(<it>)`.
-pub const EE_COMBAT_Q_TARGETS_ENEMIES: i32 = 55;
-pub const EE_COMBAT_Q_MOVES_FREELY: i32 = 56;
-/// a complex unit's `mGoalState->mKind` ([`EE_COMBAT_Q_NONE`] without a goal), `mGoalState->GetB1C()`.
-pub const EE_COMBAT_Q_GOAL_KIND: i32 = 57;
-pub const EE_COMBAT_Q_GOAL_B1C: i32 = 58;
-/// `GetUnitClass()->IsLandBuilding()`, `GetStats()->mAttack` (f32).
-pub const EE_COMBAT_Q_LAND_BUILDING: i32 = 59;
-pub const EE_COMBAT_Q_ATTACK: i32 = 60;
-/// a complex unit's `mReloadTimer`, `mStats->mReloadTime`, `mAmmunition`.
-pub const EE_COMBAT_Q_RELOAD_TIMER: i32 = 61;
-pub const EE_COMBAT_Q_RELOAD_TIME: i32 = 62;
-pub const EE_COMBAT_Q_AMMUNITION: i32 = 63;
-/// the shot's class's (`FireShot`'s `this`) fields: `EE_COMBAT_SHOT_CLASS_*`.
-pub const EE_COMBAT_Q_SHOT_CLASS: i32 = 64;
-/// `GetModel()->mTurretParts.size()`.
-pub const EE_COMBAT_Q_TURRET_PARTS: i32 = 65;
-/// the player's epoch's `mHighTechTools` (epochs.yaml: a citizen's shot plays its effect).
-pub const EE_COMBAT_Q_HIGH_TECH_TOOLS: i32 = 66;
-/// `mUnitClass->mImpactSparksEffect != NULL`.
-pub const EE_COMBAT_Q_SPARKS_EFFECT: i32 = 67;
-
-/// [`EE_COMBAT_Q_SHOT_CLASS`]: `mProjectileClass`, `mUsesAmmunition`, `mMuzzleFlashEffect`, `mShotEffect`.
 pub const EE_COMBAT_SHOT_CLASS_PROJECTILE: u32 = 1;
 pub const EE_COMBAT_SHOT_CLASS_AMMUNITION: u32 = 2;
 pub const EE_COMBAT_SHOT_CLASS_MUZZLE_FLASH: u32 = 4;
@@ -231,22 +185,6 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
     }
 }
 
-fn read<H: WorldHost>(h: &mut H, code: i32, object: EeCombatHandle) -> u32 {
-    h.read(code, object, 0)
-}
-
-fn int<H: WorldHost>(h: &mut H, code: i32, object: EeCombatHandle) -> i32 {
-    h.read(code, object, 0) as i32
-}
-
-fn real<H: WorldHost>(h: &mut H, code: i32, object: EeCombatHandle) -> f32 {
-    f32::from_bits(h.read(code, object, 0))
-}
-
-fn flag<H: WorldHost>(h: &mut H, code: i32, object: EeCombatHandle) -> bool {
-    h.read(code, object, 0) != 0
-}
-
 /// An operation without arguments.
 fn op<H: WorldHost>(h: &mut H, code: i32, object: EeCombatHandle, other: EeCombatHandle) -> u64 {
     h.op(code, object, other, &mut [0; 12])
@@ -260,7 +198,7 @@ fn op1<H: WorldHost>(h: &mut H, code: i32, object: EeCombatHandle, arg: i64) -> 
 }
 
 fn tile<H: WorldHost>(h: &mut H, object: EeCombatHandle) -> (i32, i32) {
-    (int(h, EE_COMBAT_Q_TILE_X, object), int(h, EE_COMBAT_Q_TILE_Y, object))
+    (h.tile_x(object), h.tile_y(object))
 }
 
 // ---- the ignored targets
@@ -290,7 +228,7 @@ pub(crate) fn ignored_entry<H: WorldHost>(h: &mut H, unit: EeCombatHandle, index
 
 /// `std::find` of the target's id in the unit's list (the first entry from the front).
 fn find_ignored<H: WorldHost>(h: &mut H, unit: EeCombatHandle, id: u32) -> Option<(u32, Ignored)> {
-    let count = read(h, EE_COMBAT_Q_IGNORED_COUNT, unit);
+    let count = h.ignored_count(unit);
     (0..count).map(|i| (i, ignored_entry(h, unit, i))).find(|(_, e)| e.unit_id == id)
 }
 
@@ -310,13 +248,13 @@ pub fn is_target_ignored<H: WorldHost>(
     target: EeCombatHandle,
     check_location: bool,
 ) -> bool {
-    let id = read(h, EE_COMBAT_Q_ID, target);
+    let id = h.unit_id(target);
     let Some((index, entry)) = find_ignored(h, unit, id) else {
         return false;
     };
     let here = tile(h, unit);
     let from = tile(h, target);
-    let now = read(h, EE_COMBAT_Q_GAME_TIME, 0);
+    let now = h.game_time();
     if entry.time <= now {
         erase_ignored(h, unit, index, None);
         return false;
@@ -334,12 +272,12 @@ pub fn is_target_ignored<H: WorldHost>(
 /// `EEComplexUnit::IgnoreTarget(target)`: a new entry at the front (both units' tiles, 30 s from now), or the found
 /// one's time renewed.
 pub fn ignore_target<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) {
-    let id = read(h, EE_COMBAT_Q_ID, target);
+    let id = h.unit_id(target);
     match find_ignored(h, unit, id) {
         None => {
             let (x, y) = tile(h, unit);
             let (fx, fy) = tile(h, target);
-            let time = read(h, EE_COMBAT_Q_GAME_TIME, 0).wrapping_add(W_IGNORE_TIME);
+            let time = h.game_time().wrapping_add(W_IGNORE_TIME);
             let mut a = [0; 12];
             a[..6].copy_from_slice(&[
                 i64::from(x),
@@ -352,7 +290,7 @@ pub fn ignore_target<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCo
             h.op(EE_COMBAT_W_IGNORED_PUSH, unit, 0, &mut a);
         }
         Some((index, _)) => {
-            let time = read(h, EE_COMBAT_Q_GAME_TIME, 0).wrapping_add(W_IGNORE_TIME);
+            let time = h.game_time().wrapping_add(W_IGNORE_TIME);
             let mut a = [0; 12];
             a[0] = i64::from(index);
             a[1] = i64::from(time);
@@ -387,8 +325,8 @@ pub fn can_reach_unit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeC
 pub fn on_tile_bordering<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
     let (x, y) = tile(h, unit);
     let (tx, ty) = tile(h, target);
-    let size = int(h, EE_COMBAT_Q_TILE_SIZE, target);
-    if real(h, EE_COMBAT_Q_RANGE, unit) != 1.0 {
+    let size = h.tile_size(target);
+    if h.range(unit) != 1.0 {
         return false;
     }
     if x == tx && y == ty {
@@ -428,18 +366,18 @@ pub fn attack_reachable<H: WorldHost>(
     unit: EeCombatHandle,
     target: EeCombatHandle,
 ) -> (bool, Option<(i32, i32)>) {
-    if int(h, EE_COMBAT_Q_TILE_X, target) == W_OFF_MAP || op(h, EE_COMBAT_W_OTHER_CONTINENT, unit, target) != 0 {
+    if h.tile_x(target) == W_OFF_MAP || op(h, EE_COMBAT_W_OTHER_CONTINENT, unit, target) != 0 {
         return (false, None);
     }
     let from = tile(h, unit);
     let mut to = tile(h, target);
-    let range = real(h, EE_COMBAT_Q_RANGE, unit);
+    let range = h.range(unit);
     let mut range = range * range;
-    if read(h, EE_COMBAT_Q_UNIT_TYPE, unit) == W_TYPE_ROMAN_LEGIONNAIRE && flag(h, EE_COMBAT_Q_SPECIAL_ATTACK, unit) {
-        let heal = real(h, EE_COMBAT_Q_HEAL_RANGE, unit);
+    if h.unit_type(unit) == W_TYPE_ROMAN_LEGIONNAIRE && h.special_attack(unit) {
+        let heal = h.heal_range(unit);
         range = heal * heal;
     }
-    if int(h, EE_COMBAT_Q_TILE_SIZE, target) > 1 {
+    if h.tile_size(target) > 1 {
         to = h.footprint_tile(target);
     }
     if range < 2.0 {
@@ -447,20 +385,16 @@ pub fn attack_reachable<H: WorldHost>(
     }
     let mut out = (0, 0);
     let mut result = false;
-    if real(h, EE_COMBAT_Q_CLASS_MAX_VELOCITY, unit) == 0.0
-        || read(h, EE_COMBAT_Q_DOMAINS, unit) & W_MOVEMENT_LAND_OR_SEA == 0
-        || real(h, EE_COMBAT_Q_DISTANCE_SQUARED, target) <= range
+    if h.class_max_velocity(unit) == 0.0
+        || h.domains(unit) & W_MOVEMENT_LAND_OR_SEA == 0
+        || h.distance_squared(target) <= range
     {
         result = true;
-    } else if !flag(h, EE_COMBAT_Q_CONTAINER, unit) && !flag(h, EE_COMBAT_Q_CONTAINER, target) {
+    } else if !h.has_container(unit) && !h.has_container(target) {
         // the bounds: Set(from), Extend(to)
         let (mut left, mut right) = (from.0.min(to.0), from.0.max(to.0));
         let (mut top, mut bottom) = (from.1.min(to.1), from.1.max(to.1));
-        let radius = if real(h, EE_COMBAT_Q_LINE_OF_SIGHT, unit) > range {
-            ceil(real(h, EE_COMBAT_Q_LINE_OF_SIGHT, unit))
-        } else {
-            ceil(range)
-        };
+        let radius = if h.line_of_sight(unit) > range { ceil(h.line_of_sight(unit)) } else { ceil(range) };
         let margin = radius.wrapping_mul(2);
         top = top.wrapping_sub(margin);
         if top <= 0 {
@@ -470,7 +404,7 @@ pub fn attack_reachable<H: WorldHost>(
         if left <= 0 {
             left = 0;
         }
-        let last = int(h, EE_COMBAT_Q_MAP_SIZE, 0).wrapping_sub(1);
+        let last = h.map_size().wrapping_sub(1);
         bottom = bottom.wrapping_add(margin).min(last);
         right = right.wrapping_add(margin).min(last);
         let mut limit = distance_squared(from, to);
@@ -508,17 +442,16 @@ fn distance_squared(a: (i32, i32), b: (i32, i32)) -> i32 {
 /// reach it. The last attacker is released.
 pub fn attacked<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
     let target = op(h, EE_COMBAT_W_LAST_ATTACKER, unit, 0);
-    let location =
-        op(h, EE_COMBAT_W_SEEN_BY_OWNER, target, unit) == 0 && real(h, EE_COMBAT_Q_STATS_MAX_VELOCITY, unit) != 0.0;
+    let location = op(h, EE_COMBAT_W_SEEN_BY_OWNER, target, unit) == 0 && h.stats_max_velocity(unit) != 0.0;
     let mut a = [0; 12];
     a[0] = i64::from(location);
     h.op(EE_COMBAT_W_ATTACKED_GOAL, unit, target, &mut a);
     let player = h.handle(EE_COMBAT_H_PLAYER, unit, 0);
-    if read(h, EE_COMBAT_Q_PLAYER_ID, player) != 0 && {
-        let category = read(h, EE_COMBAT_Q_CATEGORY, unit);
+    if h.player_id(player) != 0 && {
+        let category = h.category(unit);
         (category != W_CATEGORY_LAND_CITIZEN && category != W_CATEGORY_NAVAL_CITIZEN) || {
             let other = h.handle(EE_COMBAT_H_PLAYER, target, 0);
-            read(h, EE_COMBAT_Q_PLAYER_ID, other) != 0
+            h.player_id(other) != 0
         }
     } {
         let count = op(h, EE_COMBAT_W_UNITS_NEAR, unit, 0) as i32;
@@ -540,30 +473,30 @@ pub fn attacked<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
 /// `Attacked`'s screen of a unit near: alive, the same player's, free to target enemies and move, no projectile or
 /// land citizen, able to attack the attacker and not ignoring it, idle or attacking an unarmed land building.
 fn helps<H: WorldHost>(h: &mut H, near: EeCombatHandle, player: EeCombatHandle, target: EeCombatHandle) -> bool {
-    if int(h, EE_COMBAT_Q_HIT_POINTS, near) <= 0
+    if h.hit_points(near) <= 0
         || h.handle(EE_COMBAT_H_PLAYER, near, 0) != player
-        || !flag(h, EE_COMBAT_Q_TARGETS_ENEMIES, near)
-        || !flag(h, EE_COMBAT_Q_MOVES_FREELY, near)
-        || read(h, EE_COMBAT_Q_CLASS_FLAGS, near) & EE_COMBAT_CLASS_PROJECTILE != 0
-        || read(h, EE_COMBAT_Q_CATEGORY, near) == W_CATEGORY_LAND_CITIZEN
+        || !h.targets_enemies(near)
+        || !h.moves_freely(near)
+        || h.class_flags(near) & EE_COMBAT_CLASS_PROJECTILE != 0
+        || h.category(near) == W_CATEGORY_LAND_CITIZEN
         || op(h, EE_COMBAT_W_CAN_ATTACK_CLASS, near, target) == 0
         || op(h, EE_COMBAT_W_IS_IGNORED, near, target) != 0
     {
         return false;
     }
-    let kind = read(h, EE_COMBAT_Q_GOAL_KIND, near);
-    if kind == EE_COMBAT_Q_NONE {
+    let kind = h.goal_kind(near);
+    if kind == u32::MAX {
         return true;
     }
-    if flag(h, EE_COMBAT_Q_GOAL_B1C, near) || kind != W_GOAL_ATTACK_UNIT {
+    if h.goal_b1c(near) || kind != W_GOAL_ATTACK_UNIT {
         return false;
     }
     let goal_target = h.handle(EE_COMBAT_H_GOAL_TARGET, near, 0);
-    if !flag(h, EE_COMBAT_Q_LAND_BUILDING, goal_target) {
+    if !h.land_building(goal_target) {
         return false;
     }
     let goal_target = h.handle(EE_COMBAT_H_GOAL_TARGET, near, 0);
-    real(h, EE_COMBAT_Q_ATTACK, goal_target) == 0.0
+    h.attack_strength(goal_target) == 0.0
 }
 
 // ---- the shot
@@ -578,28 +511,28 @@ fn capital(unit_type: u32) -> bool {
 /// when the model has them), a capital ship's special attack hits from its last tag point; then the muzzle flash and
 /// shot effects, the ammunition and the next weapon tag point.
 pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
-    let count = read(h, EE_COMBAT_Q_TAG_COUNT, unit);
+    let count = h.weapon_tag_count(unit);
     let mut done = false;
-    if read(h, EE_COMBAT_Q_UNIT_TYPE, unit) == W_TYPE_CP_MISSILE_BASE {
+    if h.unit_type(unit) == W_TYPE_CP_MISSILE_BASE {
         op(h, EE_COMBAT_W_LAUNCH_STORED_MISSILE, unit, 0);
         return;
     }
-    if int(h, EE_COMBAT_Q_RELOAD_TIMER, unit) == 0 {
-        let time = int(h, EE_COMBAT_Q_RELOAD_TIME, unit);
+    if h.reload_timer(unit) == 0 {
+        let time = h.reload_time(unit);
         op1(h, EE_COMBAT_W_RELOAD, unit, i64::from(time));
     }
-    if flag(h, EE_COMBAT_Q_FIRE_OVER_WALLS, unit) && flag(h, EE_COMBAT_Q_FIRING_HIGH, unit) {
+    if h.fire_over_walls(unit) && h.firing_high(unit) {
         // `UMFloatToLong(mReloadTimer * 1.5f)`
-        let time = lrintf(int(h, EE_COMBAT_Q_RELOAD_TIMER, unit) as f32 * 1.5);
+        let time = lrintf(h.reload_timer(unit) as f32 * 1.5);
         op1(h, EE_COMBAT_W_RELOAD, unit, i64::from(time));
     }
     let mut target = op(h, EE_COMBAT_W_FIND_DROP, unit, 0);
-    let class = read(h, EE_COMBAT_Q_SHOT_CLASS, 0);
+    let class = h.shot_class_flags();
     if class & EE_COMBAT_SHOT_CLASS_PROJECTILE == 0 {
         let mut a = [0; 12];
-        if real(h, EE_COMBAT_Q_RANGE, unit) > 1.0
+        if h.range(unit) > 1.0
             && target != 0
-            && !flag(h, EE_COMBAT_Q_FIRE_OVER_WALLS, unit)
+            && !h.fire_over_walls(unit)
             && h.op(EE_COMBAT_W_LINE_BLOCKED, unit, target, &mut a) != 0
         {
             let blocker = a[0] as u64;
@@ -608,11 +541,11 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
                 let other = h.handle(EE_COMBAT_H_PLAYER, blocker, 0);
                 let player = h.handle(EE_COMBAT_H_PLAYER, unit, 0);
                 let friendly = other == player || {
-                    let id = read(h, EE_COMBAT_Q_PLAYER_ID, other);
-                    h.read(EE_COMBAT_Q_ENEMY, player, id as i32) == 0
+                    let id = h.player_id(other);
+                    !h.is_enemy(player, id)
                 };
                 if friendly {
-                    if flag(h, EE_COMBAT_Q_SPARKS_EFFECT, blocker) {
+                    if h.sparks_effect(blocker) {
                         op(h, EE_COMBAT_W_SPARKS_ON, blocker, 0);
                     }
                 } else {
@@ -627,18 +560,18 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
             apply_hit(h, unit, target);
         }
     } else {
-        let unit_type = read(h, EE_COMBAT_Q_UNIT_TYPE, unit);
+        let unit_type = h.unit_type(unit);
         if unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) {
-            if read(h, EE_COMBAT_Q_TURRET_PARTS, unit) == 0 {
+            if h.turret_parts(unit) == 0 {
                 op(h, EE_COMBAT_W_LAUNCH_SHOT, unit, target);
             } else {
                 op(h, EE_COMBAT_W_LAUNCH_FROM_TURRET, unit, target);
             }
-        } else if flag(h, EE_COMBAT_Q_SPECIAL_ATTACK, unit) {
+        } else if h.special_attack(unit) {
             if capital(unit_type) {
                 // `mTagPoints[GetAnimation()]->mPoints.size() - 1`
-                let last = read(h, EE_COMBAT_Q_TAG_COUNT, unit).wrapping_sub(1);
-                if read(h, EE_COMBAT_Q_WEAPON_TAG, unit) != last {
+                let last = h.weapon_tag_count(unit).wrapping_sub(1);
+                if h.weapon_tag(unit) != last {
                     h.act(EE_COMBAT_A_WEAPON_TAG, unit, last as i32);
                 }
                 op(h, EE_COMBAT_W_SPECIAL_EFFECT, unit, target);
@@ -658,8 +591,7 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
         if class & EE_COMBAT_SHOT_CLASS_MUZZLE_FLASH != 0 {
             op(h, EE_COMBAT_W_MUZZLE_FLASH, unit, 0);
         }
-        if read(h, EE_COMBAT_Q_CATEGORY, unit) == W_CATEGORY_LAND_CITIZEN && !flag(h, EE_COMBAT_Q_HIGH_TECH_TOOLS, unit)
-        {
+        if h.category(unit) == W_CATEGORY_LAND_CITIZEN && !h.high_tech_tools(unit) {
             done = true;
         }
         if class & EE_COMBAT_SHOT_CLASS_SHOT_EFFECT != 0 && !done {
@@ -671,7 +603,7 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
         }
     }
     if class & EE_COMBAT_SHOT_CLASS_AMMUNITION != 0 {
-        let ammunition = read(h, EE_COMBAT_Q_AMMUNITION, unit);
+        let ammunition = h.ammunition(unit);
         if ammunition > 1 {
             op1(h, EE_COMBAT_W_SET_AMMUNITION, unit, i64::from(ammunition - 1));
         } else {
@@ -679,17 +611,17 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
             op1(h, EE_COMBAT_W_SET_FLIGHT_TIME, unit, 0);
         }
     }
-    if flag(h, EE_COMBAT_Q_SPECIAL_ATTACK, unit) && capital(read(h, EE_COMBAT_Q_UNIT_TYPE, unit)) {
+    if h.special_attack(unit) && capital(h.unit_type(unit)) {
         op(h, EE_COMBAT_W_SPECIAL_OFF, unit, 0);
     }
     let mut next = 0;
     if count != 0 {
-        next = read(h, EE_COMBAT_Q_WEAPON_TAG, unit).wrapping_add(1) % count;
-        if capital(read(h, EE_COMBAT_Q_UNIT_TYPE, unit)) && next == count - 1 {
+        next = h.weapon_tag(unit).wrapping_add(1) % count;
+        if capital(h.unit_type(unit)) && next == count - 1 {
             next = 0;
         }
     }
-    if read(h, EE_COMBAT_Q_WEAPON_TAG, unit) != next {
+    if h.weapon_tag(unit) != next {
         h.act(EE_COMBAT_A_WEAPON_TAG, unit, next as i32);
     }
 }
@@ -712,9 +644,6 @@ pub struct EeCombatWorldHost<'a> {
 }
 
 impl QueryHost for EeCombatWorldHost<'_> {
-    fn read(&mut self, code: i32, object: EeCombatHandle, arg: i32) -> u32 {
-        self.query.read(code, object, arg)
-    }
     fn handle(&mut self, code: i32, object: EeCombatHandle, arg: i32) -> EeCombatHandle {
         self.query.handle(code, object, arg)
     }
