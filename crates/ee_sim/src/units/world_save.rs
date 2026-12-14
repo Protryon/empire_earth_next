@@ -22,7 +22,7 @@ use crate::units::player_save::PlayerSaveHost;
 
 const OK: i32 = 0;
 
-/// Features in the order introduced by the save format.
+/// Feature flags in the order checked by the save and restore passes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SaveFeature {
     RunningState,

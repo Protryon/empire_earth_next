@@ -897,23 +897,49 @@ mod tests {
     }
 
     #[test]
-    fn the_primitives_are_player_saves() {
-        assert!(is_primitive(1) && is_primitive(8) && is_primitive(98) && is_primitive(99));
-        assert!(!is_primitive(9) && !is_primitive(20) && !is_primitive(96));
+    fn version_predicates_start_on_the_first_supported_minor() {
+        use SaveFeature::*;
+        for (feature, minor) in [
+            (RunningState, 256),
+            (RegionOrder, 257),
+            (ExperimentTimers, 258),
+            (Towns, 260),
+            (Ghosts, 262),
+            (ContinentRegions, 263),
+            (ResourceState, 265),
+            (TownAreas, 268),
+            (PlayerUnitOrder, 270),
+            (GhostResources, 272),
+            (GoalGhosts, 275),
+            (PathSearches, 276),
+            (GraphSearches, 278),
+            (ActiveGroups, 279),
+            (TechAllowed, 282),
+            (TileTypes, 283),
+        ] {
+            let mut ctx = PwCtx { minor: minor - 1, ..Default::default() };
+            assert!(!ctx.has(feature), "{feature:?}");
+            ctx.minor = minor;
+            assert!(ctx.has(feature), "{feature:?}");
+        }
     }
-
     #[test]
-    fn every_predicate_and_part_has_a_case() {
-        for w in 1..=16 {
-            assert!(has_op(w).is_some(), "{w}");
-        }
-        assert!(has_op(17).is_none());
-        for p in 1..=9 {
-            let ours = p == WorldPart::AreaEffects;
-            assert!(area_effects_part(std::ptr::null_mut(), true, p).is_some() == ours, "{p}");
-        }
-        for p in [WorldPart::TechAllowed, WorldPart::TileTypes] {
-            assert!(area_effects_part(std::ptr::null_mut(), true, p).is_none());
+    fn area_effects_only_handles_its_own_section() {
+        use WorldPart::*;
+        for part in [
+            PathRunning,
+            AreaEffects,
+            ExperimentTimers,
+            Towns,
+            ContinentRegions,
+            ResourceState,
+            PathSearches,
+            ActiveGroups,
+            GraphSearches,
+            TechAllowed,
+            TileTypes,
+        ] {
+            assert_eq!(area_effects_part(std::ptr::null_mut(), true, part).is_some(), part == AreaEffects);
         }
     }
 }
