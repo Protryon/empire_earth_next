@@ -49,10 +49,38 @@ pub const EE_UNITS_ACTION_AIRPLANE: i32 = 17;
 pub const EE_UNITS_ACTION_PLANET_SPACESHIP: i32 = 18;
 
 mod effects;
+mod stores;
 /// Stable capture tags for the action trace format.
 #[derive(Clone, Copy, Debug)]
 #[repr(i32)]
 pub(crate) enum ActionNote {
+    DeathEffect = 246,
+    UnitNextWaypoint = 267,
+    FlyCheckPath = 281,
+    CancelPaths = 220,
+    HerdUnitHit = 202,
+    HerdAttackBack = 201,
+    Stop = 248,
+    SetAmmunition = 270,
+    SetFlightTimeStats = 269,
+    SetConversionStart = 251,
+    ResetHealSearch = 242,
+    MakeCommandable = 292,
+    SetCommandable = 290,
+    ClearF220 = 264,
+    SetExitingUnit = 258,
+    ClearShiftQueued = 256,
+    SetProductionTime = 255,
+    SetResourceAmount = 254,
+    ClearArrived = 236,
+    SetRotting = 221,
+    ClearHeading = 219,
+    PauseAnimation = 213,
+    SetNextTriggerTime = 212,
+    SetTargetSearchTimer = 210,
+    SetPhysicsAction = 207,
+    SetWorkTimer = 252,
+    SetPhysicsOrder = 263,
     ReleaseHealEffect = 200,
     Attacked = 205,
     FleeAttacker = 206,
@@ -91,46 +119,22 @@ pub(crate) enum ActionNote {
     ClassActionChanged = 285,
 }
 
-pub const EE_UNITS_ACT_HERD_ATTACK_BACK: i32 = 201;
-pub const EE_UNITS_ACT_HERD_UNIT_HIT: i32 = 202;
 pub const EE_UNITS_ACT_CONTACT_CHECK_RANGE: i32 = 203;
 pub const EE_UNITS_ACT_CONTACT_FOLLOW: i32 = 204;
-pub const EE_UNITS_ACT_SET_PHYSICS_ACTION: i32 = 207;
 pub const EE_UNITS_ACT_RETURN_TO_CONTACT: i32 = 209;
-pub const EE_UNITS_ACT_SET_TARGET_SEARCH_TIMER: i32 = 210;
-pub const EE_UNITS_ACT_SET_NEXT_TRIGGER_TIME: i32 = 212;
-pub const EE_UNITS_ACT_PAUSE_ANIMATION: i32 = 213;
-pub const EE_UNITS_ACT_CLEAR_HEADING: i32 = 219;
-pub const EE_UNITS_ACT_CANCEL_PATHS: i32 = 220;
-pub const EE_UNITS_ACT_SET_ROTTING: i32 = 221;
 pub const EE_UNITS_ACT_NEXT_PART_ACTION: i32 = 222;
 pub const EE_UNITS_ACT_KILL_UNIT_AND_PARTS: i32 = 229;
 pub const EE_UNITS_ACT_START_IDLE: i32 = 230;
-pub const EE_UNITS_ACT_CLEAR_ARRIVED: i32 = 236;
 pub const EE_UNITS_ACT_FIND_HEALEE: i32 = 240;
 pub const EE_UNITS_ACT_SET_HEAL_GOAL: i32 = 241;
-pub const EE_UNITS_ACT_RESET_HEAL_SEARCH: i32 = 242;
-pub const EE_UNITS_ACT_DEATH_EFFECT: i32 = 246;
 pub const EE_UNITS_ACT_DEATH_SOUND: i32 = 247;
-pub const EE_UNITS_ACT_STOP: i32 = 248;
-pub const EE_UNITS_ACT_SET_CONVERSION_START: i32 = 251;
-pub const EE_UNITS_ACT_SET_WORK_TIMER: i32 = 252;
 pub const EE_UNITS_ACT_FIND_STORAGE_GOAL: i32 = 253;
-pub const EE_UNITS_ACT_SET_RESOURCE_AMOUNT: i32 = 254;
-pub const EE_UNITS_ACT_SET_PRODUCTION_TIME: i32 = 255;
-pub const EE_UNITS_ACT_CLEAR_SHIFT_QUEUED: i32 = 256;
 pub const EE_UNITS_ACT_RETARGET_NEAREST_BUILDING: i32 = 257;
-pub const EE_UNITS_ACT_SET_EXITING_UNIT: i32 = 258;
 pub const EE_UNITS_ACT_QUEUE_TAKEOFF: i32 = 259;
 pub const EE_UNITS_ACT_GATE_SOUND: i32 = 261;
 pub const EE_UNITS_ACT_GATE_PARTS_ACTION: i32 = 262;
-pub const EE_UNITS_ACT_SET_PHYSICS_ORDER: i32 = 263;
-pub const EE_UNITS_ACT_CLEAR_F220: i32 = 264;
 pub const EE_UNITS_ACT_HEIGHT_HERE: i32 = 265;
 pub const EE_UNITS_ACT_HEIGHT_AT_NEXT_WAYPOINT: i32 = 266;
-pub const EE_UNITS_ACT_UNIT_NEXT_WAYPOINT: i32 = 267;
-pub const EE_UNITS_ACT_SET_FLIGHT_TIME_STATS: i32 = 269;
-pub const EE_UNITS_ACT_SET_AMMUNITION: i32 = 270;
 pub const EE_UNITS_ACT_DEATH_ROLL: i32 = 271;
 pub const EE_UNITS_ACT_HELICOPTER_PATH: i32 = 272;
 pub const EE_UNITS_ACT_LANDABLE_PATH: i32 = 274;
@@ -138,16 +142,13 @@ pub const EE_UNITS_ACT_HOLDING_PATTERN: i32 = 276;
 pub const EE_UNITS_ACT_APPROACH_CARRIER: i32 = 278;
 pub const EE_UNITS_ACT_BOARD_CARRIER: i32 = 279;
 pub const EE_UNITS_ACT_TAKE_OFF_FROM_CARRIER: i32 = 280;
-pub const EE_UNITS_ACT_FLY_CHECK_PATH: i32 = 281;
 pub const EE_UNITS_ACT_FIND_NEAREST_AIRPORT: i32 = 282;
 pub const EE_UNITS_ACT_SET_HOME_BASE_FOUND: i32 = 283;
 pub const EE_UNITS_ACT_APPROACH_LANDING: i32 = 286;
 pub const EE_UNITS_ACT_SECONDARY_TARGET: i32 = 287;
 pub const EE_UNITS_ACT_TAKEOFF: i32 = 288;
 pub const EE_UNITS_ACT_QUEUE_LANDING: i32 = 289;
-pub const EE_UNITS_ACT_SET_COMMANDABLE: i32 = 290;
 pub const EE_UNITS_ACT_BOMBER_GROUND_GOAL: i32 = 291;
-pub const EE_UNITS_ACT_MAKE_COMMANDABLE: i32 = 292;
 pub const EE_UNITS_ACT_INITIAL_ATTACK_HEIGHT: i32 = 293;
 pub const EE_UNITS_ACT_CONTACT_HERE: i32 = 294;
 
@@ -346,11 +347,11 @@ fn base(u: &mut ActionReads<'_>) {
     u.release_heal_effect();
     match u.command() {
         ACTION_ANIMAL_PARENTAL_VENGANCE => {
-            u.act(EE_UNITS_ACT_HERD_ATTACK_BACK);
+            u.herd_attack_back();
         }
         ACTION_ANIMAL_RETALIATION => {
             if u.herd() {
-                u.act(EE_UNITS_ACT_HERD_UNIT_HIT);
+                u.herd_unit_hit();
             }
         }
         ACTION_CHECK_RANGE => {
@@ -374,7 +375,7 @@ fn base(u: &mut ActionReads<'_>) {
                 && u.category() != CATEGORY_PLANET_SPACESHIP
                 && u.host.animation() as u32 != u.host.attack_frame_set() as u32
             {
-                u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 3);
+                u.set_physics_action(3);
                 if u.host.animation() != 0 {
                     u.animation(0, 1);
                 }
@@ -383,18 +384,18 @@ fn base(u: &mut ActionReads<'_>) {
         ACTION_RETURN_TO_INITIAL_CONTACT_LOCATION => {
             let mode = u.queue_mode();
             u.act_with(EE_UNITS_ACT_RETURN_TO_CONTACT, mode);
-            u.act_with(EE_UNITS_ACT_SET_TARGET_SEARCH_TIMER, 0);
+            u.set_target_search_timer(0);
         }
         ACTION_POST_CALAMITY_FLEE => {
             u.flee_after_calamity();
         }
         ACTION_IDLE => idle(u),
         ACTION_RESOURCES_ROTTING => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 6);
+            u.set_physics_action(6);
             if !u.host.is_wall() {
                 u.animation(5, 0);
             }
-            u.act_with(EE_UNITS_ACT_SET_ROTTING, 0);
+            u.set_rotting(0);
             u.clear_goals();
             if u.host.has_next_part() {
                 u.act_with(EE_UNITS_ACT_NEXT_PART_ACTION, ACTION_RESOURCES_ROTTING);
@@ -411,7 +412,7 @@ fn base(u: &mut ActionReads<'_>) {
         ACTION_UNIT_ROTTING => {
             u.deselect();
             let time = u.host.rotting_time();
-            u.act_with(EE_UNITS_ACT_SET_ROTTING, time);
+            u.set_rotting(time);
             if u.host.has_next_part() {
                 u.act_with(EE_UNITS_ACT_NEXT_PART_ACTION, ACTION_UNIT_ROTTING);
             }
@@ -427,10 +428,10 @@ fn base(u: &mut ActionReads<'_>) {
             u.kill(true);
         }
         ACTION_RESOURCES_DEPLETING => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 3);
+            u.set_physics_action(3);
         }
         ACTION_DEAD => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 6);
+            u.set_physics_action(6);
             u.act(EE_UNITS_ACT_KILL_UNIT_AND_PARTS);
         }
         ACTION_PREPARE_TO_MOVE => {
@@ -447,7 +448,7 @@ fn base(u: &mut ActionReads<'_>) {
             u.clear_goals();
         }
         ACTION_GET_NEXT_PATROL_POINT => {
-            u.act(EE_UNITS_ACT_CLEAR_HEADING);
+            u.clear_heading();
             if u.goal() == GOAL_PATROL {
                 u.goal_step();
             }
@@ -462,8 +463,8 @@ fn base(u: &mut ActionReads<'_>) {
             u.find_safe_location();
         }
         ACTION_ADVANCE => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0);
-            u.act(EE_UNITS_ACT_CLEAR_ARRIVED);
+            u.set_physics_action(0);
+            u.clear_arrived();
             if u.carrying() || u.host.swimming() {
                 u.animation(2, 0);
             } else {
@@ -472,7 +473,7 @@ fn base(u: &mut ActionReads<'_>) {
         }
         ACTION_TURN_TO_UNIT_FACING => {
             if !(u.goal() == GOAL_LOCATION && u.face_yaw()) {
-                u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 5);
+                u.set_physics_action(5);
                 // (the original's two tests in order: a loaded citizen not walking loaded, a swimmer)
                 if (u.carrying() && u.host.animation() != 2) || u.host.swimming() {
                     u.animation(2, 0);
@@ -493,7 +494,7 @@ fn base(u: &mut ActionReads<'_>) {
             if u.act(EE_UNITS_ACT_FIND_HEALEE) != 0 {
                 u.act_with(EE_UNITS_ACT_SET_HEAL_GOAL, mode);
             }
-            u.act(EE_UNITS_ACT_RESET_HEAL_SEARCH);
+            u.reset_heal_search();
         }
         ACTION_ATTACK_ENEMY_UNIT
         | ACTION_ATTACK_LOCATION
@@ -537,8 +538,8 @@ fn base(u: &mut ActionReads<'_>) {
 /// hold; the path dropped, a ship's or spaceship's water state, the player told, the goals cleared (not a citizen's
 /// queue in a container), no heading, the paths cancelled without a goal.
 fn idle(u: &mut ActionReads<'_>) {
-    u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 3);
-    u.act_with(EE_UNITS_ACT_SET_NEXT_TRIGGER_TIME, -1);
+    u.set_physics_action(3);
+    u.set_next_trigger_time(-1);
     let state = u.host.animation() as u32;
     if u.host.swimming() {
         u.animation(2, 0);
@@ -549,7 +550,7 @@ fn idle(u: &mut ActionReads<'_>) {
         } else {
             u.animation(8, 0);
         }
-        u.act(EE_UNITS_ACT_PAUSE_ANIMATION);
+        u.pause_animation();
         u.random_animation_time();
     }
     u.drop_path();
@@ -562,9 +563,9 @@ fn idle(u: &mut ActionReads<'_>) {
     {
         u.clear_goals();
     }
-    u.act(EE_UNITS_ACT_CLEAR_HEADING);
+    u.clear_heading();
     if u.goal() == GOAL_NONE {
-        u.act(EE_UNITS_ACT_CANCEL_PATHS);
+        u.cancel_paths();
     }
 }
 
@@ -574,7 +575,7 @@ fn land(u: &mut ActionReads<'_>) {
     match u.command() {
         ACTION_SPECIAL_LOCATION => {
             if u.unit_type() == UNIT_TYPE_RADIO_MAN {
-                u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 1);
+                u.set_physics_action(1);
                 u.animation(0xb, 0);
                 u.call_paratroop_plane();
             }
@@ -595,13 +596,13 @@ fn ship(u: &mut ActionReads<'_>) {
         return;
     }
     if u.host.death_effect() {
-        u.act(EE_UNITS_ACT_DEATH_EFFECT);
+        u.death_effect();
     }
     if u.host.death_sound() {
         u.act(EE_UNITS_ACT_DEATH_SOUND);
     }
-    u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 2);
-    u.act(EE_UNITS_ACT_STOP);
+    u.set_physics_action(2);
+    u.stop();
     u.animation(4, 0);
     u.drop_path();
 }
@@ -619,9 +620,9 @@ fn spaceship(u: &mut ActionReads<'_>) {
                 u.act(EE_UNITS_ACT_DEATH_SOUND);
             }
             if u.host.death_effect() {
-                u.act(EE_UNITS_ACT_DEATH_EFFECT);
+                u.death_effect();
             }
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 2);
+            u.set_physics_action(2);
             u.animation(0xd, 0);
             u.drop_path();
         }
@@ -638,20 +639,20 @@ fn basic_priest(u: &mut ActionReads<'_>) {
     u.hide_conversion_effects();
     match u.command() {
         ACTION_CONVERT_ENEMY_UNIT => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 1);
-            u.act_with(EE_UNITS_ACT_SET_TARGET_SEARCH_TIMER, 0);
+            u.set_physics_action(1);
+            u.set_target_search_timer(0);
             u.animation(9, 0);
             if u.host.conversion_start() == 0 {
                 let now = u.host.game_time();
                 if now as u32 != 0 {
-                    u.act_with(EE_UNITS_ACT_SET_CONVERSION_START, now);
+                    u.set_conversion_start(now);
                 }
-                u.act_with(EE_UNITS_ACT_SET_WORK_TIMER, 0);
+                u.set_work_timer(0);
             }
             u.drop_path();
         }
         ACTION_WAIT_FOR_RELOAD => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 3);
+            u.set_physics_action(3);
         }
         _ => base(u),
     }
@@ -661,23 +662,23 @@ fn basic_priest(u: &mut ActionReads<'_>) {
 impl ActionReads<'_> {
     /// `SetCurrentPhysicsAction(a)`, `SetCurrentPhysicsOrder(5)`, `SetHasArrived(false)`, `SetF220(0.0f)`
     fn moving(&mut self, action: i64) {
-        self.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, action);
-        self.act_with(EE_UNITS_ACT_SET_PHYSICS_ORDER, 5);
+        self.set_physics_action(action);
+        self.set_physics_order(5);
         self.arrived_cleared();
     }
     fn arrived_cleared(&mut self) {
-        self.act(EE_UNITS_ACT_CLEAR_ARRIVED);
-        self.act(EE_UNITS_ACT_CLEAR_F220);
+        self.clear_arrived();
+        self.clear_f220();
     }
     /// `SetCurrentPhysicsOrder(5)`, `inUnit->NextWaypoint()`
     fn continue_flying(&mut self) {
-        self.act_with(EE_UNITS_ACT_SET_PHYSICS_ORDER, 5);
-        self.act(EE_UNITS_ACT_UNIT_NEXT_WAYPOINT);
+        self.set_physics_order(5);
+        self.unit_next_waypoint();
     }
     /// a random side to circle (`gPhysics->GetRandom() < 0.5f`: order 0, else 1)
     fn random_side(&mut self) {
         let draw = self.host.random();
-        self.act_with(EE_UNITS_ACT_SET_PHYSICS_ORDER, if draw < 0.5 { 0 } else { 1 });
+        self.set_physics_order(if draw < 0.5 { 0 } else { 1 });
     }
     /// a goal other than exploring dropped (`ClearGoals(0)`)
     fn drop_unless_exploring(&mut self) {
@@ -741,15 +742,15 @@ fn citizen(u: &mut ActionReads<'_>) {
             if u.host.blood_stain() {
                 u.place_track_decal();
             }
-            u.act_with(EE_UNITS_ACT_SET_RESOURCE_AMOUNT, 0);
+            u.set_resource_amount(0);
         }
         ACTION_DYING => {
-            u.act_with(EE_UNITS_ACT_SET_RESOURCE_AMOUNT, 0);
+            u.set_resource_amount(0);
         }
         ACTION_IDLE => {
-            u.act_with(EE_UNITS_ACT_SET_PRODUCTION_TIME, 0);
+            u.set_production_time(0);
             if u.host.build_queue_empty() {
-                u.act(EE_UNITS_ACT_CLEAR_SHIFT_QUEUED);
+                u.clear_shift_queued();
             }
         }
         _ => {}
@@ -767,13 +768,13 @@ fn building(u: &mut ActionReads<'_>) {
         }
         ACTION_TRACK_ENEMY_UNIT => return,
         ACTION_DYING => {
-            u.act_with(EE_UNITS_ACT_SET_RESOURCE_AMOUNT, 0);
+            u.set_resource_amount(0);
             if u.host.has_next_part() {
                 u.act_with(EE_UNITS_ACT_NEXT_PART_ACTION, ACTION_DYING);
             }
         }
         ACTION_RESOURCES_ROTTING => {
-            u.act_with(EE_UNITS_ACT_SET_RESOURCE_AMOUNT, 0);
+            u.set_resource_amount(0);
         }
         ACTION_PREPARE_TO_MOVE => {
             if !u.host.aircraft_carrier() && u.unit_type() != UNIT_TYPE_SP15_SPACE_CARRIER {
@@ -781,7 +782,7 @@ fn building(u: &mut ActionReads<'_>) {
             }
         }
         ACTION_AIRPORT_OPEN => {
-            u.act_with(EE_UNITS_ACT_SET_EXITING_UNIT, -1);
+            u.set_exiting_unit(-1);
             return;
         }
         ACTION_WAIT_FOR_TAKEOFF_CLEARANCE => {
@@ -844,7 +845,7 @@ fn mining_building(u: &mut ActionReads<'_>) {
         building(u);
     } else {
         let time = u.gather_time_2();
-        u.act_with(EE_UNITS_ACT_SET_WORK_TIMER, time);
+        u.set_work_timer(time);
     }
 }
 
@@ -856,13 +857,13 @@ fn helicopter(u: &mut ActionReads<'_>, variant: i64) {
         ACTION_IDLE => base(u),
         ACTION_DYING => {
             u.death_sound();
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 2);
+            u.set_physics_action(2);
             u.animation(0xd, 0);
             u.drop_path();
             return;
         }
         ACTION_PREPARE_TO_MOVE => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 6);
+            u.set_physics_action(6);
             u.drop_path();
             u.act_with(EE_UNITS_ACT_HELICOPTER_PATH, variant);
         }
@@ -888,7 +889,7 @@ fn air_animal(u: &mut ActionReads<'_>) {
             return;
         }
         ACTION_CIRCLE => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0);
+            u.set_physics_action(0);
             u.arrived_cleared();
             u.drop_unless_exploring();
             u.random_side();
@@ -905,26 +906,26 @@ fn air_animal(u: &mut ActionReads<'_>) {
             return;
         }
         ACTION_LAND | ACTION_RECALCULATE_LANDING => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0);
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ORDER, 5);
+            u.set_physics_action(0);
+            u.set_physics_order(5);
         }
         ACTION_TAKEOFF => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ORDER, 5);
+            u.set_physics_order(5);
             u.return_to_airport();
-            u.act(EE_UNITS_ACT_SET_FLIGHT_TIME_STATS);
-            u.act(EE_UNITS_ACT_SET_AMMUNITION);
+            u.set_flight_time_stats();
+            u.set_ammunition();
         }
         ACTION_DYING => {
             u.death_sound();
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 2);
+            u.set_physics_action(2);
             u.animation(4, 0);
             u.drop_path();
             u.act_with(EE_UNITS_ACT_DEATH_ROLL, 0);
             return;
         }
         ACTION_PREPARE_TO_MOVE => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0);
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ORDER, 5);
+            u.set_physics_action(0);
+            u.set_physics_order(5);
             u.drop_path();
             u.air_animal_path();
         }
@@ -949,7 +950,7 @@ fn landable(u: &mut ActionReads<'_>) {
             u.moving(0);
         }
         ACTION_BOARD_TRANSPORT => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 6);
+            u.set_physics_action(6);
             if u.host.home_base() {
                 u.act(EE_UNITS_ACT_BOARD_CARRIER);
             }
@@ -970,10 +971,10 @@ fn landable(u: &mut ActionReads<'_>) {
             } else {
                 u.continue_flying();
             }
-            u.act(EE_UNITS_ACT_FLY_CHECK_PATH);
+            u.fly_check_path();
         }
         ACTION_EMERGENCY_TAKEOFF => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0);
+            u.set_physics_action(0);
             let found = u.act(EE_UNITS_ACT_FIND_NEAREST_AIRPORT) != 0;
             if u.host.waypoints() <= 3 || !found {
                 u.kill(true);
@@ -985,17 +986,17 @@ fn landable(u: &mut ActionReads<'_>) {
         }
         ACTION_LAND | ACTION_RECALCULATE_LANDING => {
             u.act_with(EE_UNITS_ACT_APPROACH_LANDING, i64::from(command == ACTION_LAND));
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0);
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ORDER, 5);
+            u.set_physics_action(0);
+            u.set_physics_order(5);
             u.animation(0xd, 0);
             u.act(EE_UNITS_ACT_HEIGHT_AT_NEXT_WAYPOINT);
         }
         ACTION_SEARCH_FOR_SECONDARY_TARGET => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 6);
+            u.set_physics_action(6);
             u.act(EE_UNITS_ACT_SECONDARY_TARGET);
         }
         ACTION_TAKEOFF => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ORDER, 5);
+            u.set_physics_order(5);
             u.act(EE_UNITS_ACT_TAKEOFF);
         }
         ACTION_REQUEST_LANDING => {
@@ -1009,27 +1010,27 @@ fn landable(u: &mut ActionReads<'_>) {
                     u.class_action_changed();
                 }
             }
-            u.act(EE_UNITS_ACT_CLEAR_HEADING);
+            u.clear_heading();
         }
         ACTION_WAIT_FOR_LANDING_CLEARANCE => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0);
+            u.set_physics_action(0);
             u.arrived_cleared();
         }
         ACTION_ATTACK_ENEMY_UNIT | ACTION_FACE_ENEMY_UNIT => {
             // (the attack falls through to facing)
             if command == ACTION_ATTACK_ENEMY_UNIT && u.host.bomber() {
-                u.act_with(EE_UNITS_ACT_SET_COMMANDABLE, 0);
+                u.set_commandable(0);
                 let goal = u.goal();
                 if goal != GOAL_NONE && goal != GOAL_ATTACK_GROUND {
                     u.act(EE_UNITS_ACT_BOMBER_GROUND_GOAL);
                 }
             }
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ORDER, 5);
+            u.set_physics_order(5);
             base(u);
         }
         ACTION_RUN_FROM_ATTACKER => {
             if u.host.bomber() && !u.host.commandable() && u.host.flight_time() as u32 != 0 {
-                u.act(EE_UNITS_ACT_MAKE_COMMANDABLE);
+                u.make_commandable();
             }
             base(u);
         }
@@ -1043,8 +1044,8 @@ fn landable(u: &mut ActionReads<'_>) {
             }
         }
         ACTION_PREPARE_TO_MOVE => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0);
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ORDER, 5);
+            u.set_physics_action(0);
+            u.set_physics_order(5);
             u.drop_path();
             if u.host.no_heading() {
                 u.act_with(EE_UNITS_ACT_CONTACT_HERE, 1);
@@ -1055,7 +1056,7 @@ fn landable(u: &mut ActionReads<'_>) {
         }
         ACTION_DYING => {
             u.death_sound();
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 2);
+            u.set_physics_action(2);
             u.animation(4, 0);
             u.drop_path();
             u.act_with(EE_UNITS_ACT_DEATH_ROLL, 1);
@@ -1070,23 +1071,23 @@ fn landable(u: &mut ActionReads<'_>) {
 fn airplane(u: &mut ActionReads<'_>) {
     match u.command() {
         ACTION_CIRCLE => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0);
+            u.set_physics_action(0);
             u.arrived_cleared();
             if u.host.waypoints() > 0 {
                 u.drop_path();
             }
             u.circle_side();
             u.act(EE_UNITS_ACT_HEIGHT_HERE);
-            u.act(EE_UNITS_ACT_CLEAR_HEADING);
+            u.clear_heading();
             u.drop_unless_exploring();
         }
         ACTION_HOLDING_PATTERN => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0);
+            u.set_physics_action(0);
             u.act_with(EE_UNITS_ACT_HOLDING_PATTERN, 0);
         }
         ACTION_CIRCLE_AIRTRAFFIC_CONTROLLER => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0);
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ORDER, 0);
+            u.set_physics_action(0);
+            u.set_physics_order(0);
             u.arrived_cleared();
         }
         ACTION_SEND_PARATROOPER_PLANE_OFF_MAP => {
@@ -1101,31 +1102,31 @@ fn airplane(u: &mut ActionReads<'_>) {
 fn planet_spaceship(u: &mut ActionReads<'_>) {
     match u.command() {
         ACTION_CIRCLE => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0);
+            u.set_physics_action(0);
             u.arrived_cleared();
             if u.host.waypoints() > 0 {
                 u.drop_path();
             }
             u.random_side();
             u.act(EE_UNITS_ACT_HEIGHT_HERE);
-            u.act(EE_UNITS_ACT_CLEAR_HEADING);
+            u.clear_heading();
             u.drop_unless_exploring();
         }
         ACTION_HOLDING_PATTERN => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 3);
+            u.set_physics_action(3);
             u.act_with(EE_UNITS_ACT_HOLDING_PATTERN, 1);
         }
         ACTION_CIRCLE_AIRTRAFFIC_CONTROLLER => {
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 3);
+            u.set_physics_action(3);
             u.arrived_cleared();
         }
         ACTION_DYING => {
             u.death_sound();
-            u.act_with(EE_UNITS_ACT_SET_PHYSICS_ACTION, 2);
+            u.set_physics_action(2);
             u.animation(4, 0);
             u.drop_path();
             if u.host.death_effect() {
-                u.act(EE_UNITS_ACT_DEATH_EFFECT);
+                u.death_effect();
             }
         }
         _ => landable(u),
@@ -1409,17 +1410,17 @@ mod tests {
             log,
             vec![
                 (ActionNote::ReleaseHealEffect as i32, 0, 0),
-                (EE_UNITS_ACT_SET_PHYSICS_ACTION, 3, 0),
-                (EE_UNITS_ACT_SET_NEXT_TRIGGER_TIME, -1, 0),
+                (ActionNote::SetPhysicsAction as i32, 3, 0),
+                (ActionNote::SetNextTriggerTime as i32, -1, 0),
                 (ActionNote::SetAnimation as i32, 8, 0),
-                (EE_UNITS_ACT_PAUSE_ANIMATION, 0, 0),
+                (ActionNote::PauseAnimation as i32, 0, 0),
                 (ActionNote::RandomAnimationTime as i32, 0, 0),
                 (ActionNote::DropPath as i32, 0, 0),
                 (ActionNote::UpdateWaterState as i32, 0, 0),
                 (ActionNote::UnitGoalDone as i32, 0, 0),
                 (ActionNote::ClearGoals as i32, 0, 0),
-                (EE_UNITS_ACT_CLEAR_HEADING, 0, 0),
-                (EE_UNITS_ACT_CANCEL_PATHS, 0, 0),
+                (ActionNote::ClearHeading as i32, 0, 0),
+                (ActionNote::CancelPaths as i32, 0, 0),
             ]
         );
         // the draw is made once, after the stance tests
@@ -1451,7 +1452,7 @@ mod tests {
         let log = run(EE_UNITS_ACTION_BASE, &mut m);
         assert!(log.contains(&(ActionNote::SetAnimation as i32, 2, 0)));
         assert!(!ops(&log).contains(&(ActionNote::ClearGoals as i32)));
-        assert!(!ops(&log).contains(&EE_UNITS_ACT_CANCEL_PATHS));
+        assert!(!ops(&log).contains(&(ActionNote::CancelPaths as i32)));
         assert_eq!(*ops(&log).last().unwrap(), ActionNote::GoalStartTime as i32);
     }
 
@@ -1462,9 +1463,9 @@ mod tests {
         assert_eq!(
             run(EE_UNITS_ACTION_BASE, &mut m)[1..].to_vec(),
             vec![
-                (EE_UNITS_ACT_SET_PHYSICS_ACTION, 6, 0),
+                (ActionNote::SetPhysicsAction as i32, 6, 0),
                 (ActionNote::SetAnimation as i32, 5, 0),
-                (EE_UNITS_ACT_SET_ROTTING, 0, 0),
+                (ActionNote::SetRotting as i32, 0, 0),
                 (ActionNote::ClearGoals as i32, 0, 0),
                 (EE_UNITS_ACT_NEXT_PART_ACTION, ACTION_RESOURCES_ROTTING, 0),
             ]
@@ -1476,7 +1477,7 @@ mod tests {
         m.rotting_time = 30_000;
         assert_eq!(
             run(EE_UNITS_ACTION_BASE, &mut m)[1..].to_vec(),
-            vec![(ActionNote::Deselect as i32, 0, 0), (EE_UNITS_ACT_SET_ROTTING, 30_000, 0)]
+            vec![(ActionNote::Deselect as i32, 0, 0), (ActionNote::SetRotting as i32, 30_000, 0)]
         );
         assert_eq!(run(EE_UNITS_ACTION_BASE, &mut unit(ACTION_KILL))[1], (ActionNote::Kill as i32, 1, 0));
         assert_eq!(run(EE_UNITS_ACTION_BASE, &mut unit(ACTION_KILL_SILENTLY))[1], (ActionNote::Kill as i32, 0, 0));
@@ -1484,7 +1485,7 @@ mod tests {
             ops(&run(EE_UNITS_ACTION_BASE, &mut unit(ACTION_DEAD))),
             vec![
                 ActionNote::ReleaseHealEffect as i32,
-                EE_UNITS_ACT_SET_PHYSICS_ACTION,
+                ActionNote::SetPhysicsAction as i32,
                 EE_UNITS_ACT_KILL_UNIT_AND_PARTS
             ]
         );
@@ -1504,8 +1505,8 @@ mod tests {
         assert_eq!(
             run(EE_UNITS_ACTION_BASE, &mut m)[1..].to_vec(),
             vec![
-                (EE_UNITS_ACT_SET_PHYSICS_ACTION, 0, 0),
-                (EE_UNITS_ACT_CLEAR_ARRIVED, 0, 0),
+                (ActionNote::SetPhysicsAction as i32, 0, 0),
+                (ActionNote::ClearArrived as i32, 0, 0),
                 (ActionNote::SetAnimation as i32, 2, 0)
             ]
         );
@@ -1525,7 +1526,7 @@ mod tests {
         m.resource_amount = 5;
         m.animation = 2;
         let log = run(EE_UNITS_ACTION_BASE, &mut m);
-        assert_eq!(log[1], (EE_UNITS_ACT_SET_PHYSICS_ACTION, 5, 0));
+        assert_eq!(log[1], (ActionNote::SetPhysicsAction as i32, 5, 0));
         assert!(log.contains(&(ActionNote::SetAnimation as i32, 0xd, 0)));
         let mut m = unit(ACTION_TURN_TO_UNIT_FACING);
         m.animation = 0xd;
@@ -1536,7 +1537,7 @@ mod tests {
         m.attack_frame_set = 6;
         assert_eq!(
             run(EE_UNITS_ACTION_BASE, &mut m)[1..].to_vec(),
-            vec![(EE_UNITS_ACT_SET_PHYSICS_ACTION, 3, 0), (ActionNote::SetAnimation as i32, 0, 1)]
+            vec![(ActionNote::SetPhysicsAction as i32, 3, 0), (ActionNote::SetAnimation as i32, 0, 1)]
         );
         let mut m = unit(ACTION_WAIT_FOR_RELOAD);
         m.domains = MOVEMENT_AIR;
@@ -1552,7 +1553,7 @@ mod tests {
             run(EE_UNITS_ACTION_BASE, &mut m)[1..].to_vec(),
             vec![
                 (EE_UNITS_ACT_RETURN_TO_CONTACT, 1, 0),
-                (EE_UNITS_ACT_SET_TARGET_SEARCH_TIMER, 0, 0),
+                (ActionNote::SetTargetSearchTimer as i32, 0, 0),
                 (ActionNote::GoalStartTime as i32, 0, 0)
             ]
         );
@@ -1561,7 +1562,7 @@ mod tests {
         m.answers.insert(EE_UNITS_ACT_FIND_HEALEE, 1);
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_BASE, &mut m))[1..].to_vec(),
-            vec![EE_UNITS_ACT_FIND_HEALEE, EE_UNITS_ACT_SET_HEAL_GOAL, EE_UNITS_ACT_RESET_HEAL_SEARCH]
+            vec![EE_UNITS_ACT_FIND_HEALEE, EE_UNITS_ACT_SET_HEAL_GOAL, ActionNote::ResetHealSearch as i32]
         );
         let mut m = unit(ACTION_LOOK_FOR_HEALEE);
         assert!(!ops(&run(EE_UNITS_ACTION_BASE, &mut m)).contains(&EE_UNITS_ACT_SET_HEAL_GOAL));
@@ -1584,7 +1585,7 @@ mod tests {
         assert_eq!(run(EE_UNITS_ACTION_BASE, &mut m).len(), 1);
         m.log.clear();
         m.herd = true;
-        assert_eq!(ops(&run(EE_UNITS_ACTION_BASE, &mut m))[1], EE_UNITS_ACT_HERD_UNIT_HIT);
+        assert_eq!(ops(&run(EE_UNITS_ACTION_BASE, &mut m))[1], ActionNote::HerdUnitHit as i32);
     }
 
     #[test]
@@ -1595,7 +1596,7 @@ mod tests {
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_LAND, &mut m)),
             vec![
-                EE_UNITS_ACT_SET_PHYSICS_ACTION,
+                ActionNote::SetPhysicsAction as i32,
                 ActionNote::SetAnimation as i32,
                 ActionNote::CallParatroopPlane as i32,
                 ActionNote::ReleaseHealEffect as i32
@@ -1611,10 +1612,10 @@ mod tests {
         assert_eq!(
             run(EE_UNITS_ACTION_NAVAL, &mut m),
             vec![
-                (EE_UNITS_ACT_DEATH_EFFECT, 0, 0),
+                (ActionNote::DeathEffect as i32, 0, 0),
                 (EE_UNITS_ACT_DEATH_SOUND, 0, 0),
-                (EE_UNITS_ACT_SET_PHYSICS_ACTION, 2, 0),
-                (EE_UNITS_ACT_STOP, 0, 0),
+                (ActionNote::SetPhysicsAction as i32, 2, 0),
+                (ActionNote::Stop as i32, 0, 0),
                 (ActionNote::SetAnimation as i32, 4, 0),
                 (ActionNote::DropPath as i32, 0, 0)
             ]
@@ -1622,7 +1623,7 @@ mod tests {
         m.log.clear();
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_SPACESHIP, &mut m))[..2].to_vec(),
-            vec![EE_UNITS_ACT_DEATH_SOUND, EE_UNITS_ACT_DEATH_EFFECT]
+            vec![EE_UNITS_ACT_DEATH_SOUND, ActionNote::DeathEffect as i32]
         );
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_SUBMERGED_NAVAL, &mut unit(ACTION_KILL)))[0],
@@ -1637,17 +1638,17 @@ mod tests {
         assert_eq!(
             run(EE_UNITS_ACTION_BASIC_PRIEST, &mut m)[3..].to_vec(),
             vec![
-                (EE_UNITS_ACT_SET_PHYSICS_ACTION, 1, 0),
-                (EE_UNITS_ACT_SET_TARGET_SEARCH_TIMER, 0, 0),
+                (ActionNote::SetPhysicsAction as i32, 1, 0),
+                (ActionNote::SetTargetSearchTimer as i32, 0, 0),
                 (ActionNote::SetAnimation as i32, 9, 0),
-                (EE_UNITS_ACT_SET_CONVERSION_START, 5000, 0),
-                (EE_UNITS_ACT_SET_WORK_TIMER, 0, 0),
+                (ActionNote::SetConversionStart as i32, 5000, 0),
+                (ActionNote::SetWorkTimer as i32, 0, 0),
                 (ActionNote::DropPath as i32, 0, 0)
             ]
         );
         let mut m = unit(ACTION_CONVERT_ENEMY_UNIT);
         m.conversion_start = 4000;
-        assert!(!ops(&run(EE_UNITS_ACTION_BASIC_PRIEST, &mut m)).contains(&EE_UNITS_ACT_SET_WORK_TIMER));
+        assert!(!ops(&run(EE_UNITS_ACTION_BASIC_PRIEST, &mut m)).contains(&(ActionNote::SetWorkTimer as i32)));
         let mut m = unit(ACTION_WAIT_FOR_RELOAD);
         assert_eq!(run(EE_UNITS_ACTION_BASIC_PRIEST, &mut m).len(), 4);
     }
@@ -1663,7 +1664,7 @@ mod tests {
         // the mine's work timer: the record's gather time, not the host's (0)
         let mut m = unit(ACTION_GATHER_RESOURCE);
         assert!(action_changed(EE_UNITS_ACTION_MINING_BUILDING, &mut m, &mut || Some(record)));
-        assert_eq!(m.log, vec![(EE_UNITS_ACT_SET_WORK_TIMER, 1234, 0)]);
+        assert_eq!(m.log, vec![(ActionNote::SetWorkTimer as i32, 1234, 0)]);
         assert_eq!(m.gather_time_2_reads, 0);
         // idling with fire over walls (the record's): stance 7 whatever the draw
         let mut m = unit(ACTION_IDLE);
@@ -1738,7 +1739,7 @@ mod tests {
             ops(&run(EE_UNITS_ACTION_CITIZEN, &mut m))[..3].to_vec(),
             vec![
                 ActionNote::PlaceTrackDecal as i32,
-                EE_UNITS_ACT_SET_RESOURCE_AMOUNT,
+                ActionNote::SetResourceAmount as i32,
                 ActionNote::ReleaseHealEffect as i32
             ]
         );
@@ -1748,8 +1749,8 @@ mod tests {
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_CITIZEN, &mut m))[..3].to_vec(),
             vec![
-                EE_UNITS_ACT_SET_PRODUCTION_TIME,
-                EE_UNITS_ACT_CLEAR_SHIFT_QUEUED,
+                ActionNote::SetProductionTime as i32,
+                ActionNote::ClearShiftQueued as i32,
                 ActionNote::ReleaseHealEffect as i32
             ]
         );
@@ -1768,7 +1769,7 @@ mod tests {
         assert_eq!(
             run(EE_UNITS_ACTION_BUILDING, &mut m)[..3].to_vec(),
             vec![
-                (EE_UNITS_ACT_SET_RESOURCE_AMOUNT, 0, 0),
+                (ActionNote::SetResourceAmount as i32, 0, 0),
                 (EE_UNITS_ACT_NEXT_PART_ACTION, ACTION_DYING, 0),
                 (ActionNote::ReleaseHealEffect as i32, 0, 0)
             ]
@@ -1784,7 +1785,7 @@ mod tests {
         // the airport
         assert_eq!(
             run(EE_UNITS_ACTION_BUILDING, &mut unit(ACTION_AIRPORT_OPEN)),
-            vec![(EE_UNITS_ACT_SET_EXITING_UNIT, -1, 0)]
+            vec![(ActionNote::SetExitingUnit as i32, -1, 0)]
         );
         let mut m = unit(ACTION_WAIT_FOR_TAKEOFF_CLEARANCE);
         m.exiting_unit = -1;
@@ -1813,7 +1814,7 @@ mod tests {
         // the mine: gathering's work timer
         let mut m = unit(ACTION_GATHER_RESOURCE);
         m.gather_time_2 = 2500;
-        assert_eq!(run(EE_UNITS_ACTION_MINING_BUILDING, &mut m), vec![(EE_UNITS_ACT_SET_WORK_TIMER, 2500, 0)]);
+        assert_eq!(run(EE_UNITS_ACTION_MINING_BUILDING, &mut m), vec![(ActionNote::SetWorkTimer as i32, 2500, 0)]);
     }
 
     #[test]
@@ -1824,7 +1825,7 @@ mod tests {
             run(EE_UNITS_ACTION_HELICOPTER, &mut m),
             vec![
                 (EE_UNITS_ACT_DEATH_SOUND, 0, 0),
-                (EE_UNITS_ACT_SET_PHYSICS_ACTION, 2, 0),
+                (ActionNote::SetPhysicsAction as i32, 2, 0),
                 (ActionNote::SetAnimation as i32, 0xd, 0),
                 (ActionNote::DropPath as i32, 0, 0)
             ]
@@ -1837,7 +1838,7 @@ mod tests {
             assert_eq!(
                 run(kind, &mut unit(ACTION_PREPARE_TO_MOVE)),
                 vec![
-                    (EE_UNITS_ACT_SET_PHYSICS_ACTION, 6, 0),
+                    (ActionNote::SetPhysicsAction as i32, 6, 0),
                     (ActionNote::DropPath as i32, 0, 0),
                     (EE_UNITS_ACT_HELICOPTER_PATH, variant, 0),
                     (ActionNote::SetAnimation as i32, 0xd, 0)
@@ -1870,11 +1871,11 @@ mod tests {
         assert_eq!(
             run(EE_UNITS_ACTION_AIR_ANIMAL, &mut m),
             vec![
-                (EE_UNITS_ACT_SET_PHYSICS_ACTION, 0, 0),
-                (EE_UNITS_ACT_CLEAR_ARRIVED, 0, 0),
-                (EE_UNITS_ACT_CLEAR_F220, 0, 0),
+                (ActionNote::SetPhysicsAction as i32, 0, 0),
+                (ActionNote::ClearArrived as i32, 0, 0),
+                (ActionNote::ClearF220 as i32, 0, 0),
                 (ActionNote::ClearGoals as i32, 0, 0),
-                (EE_UNITS_ACT_SET_PHYSICS_ORDER, 1, 0),
+                (ActionNote::SetPhysicsOrder as i32, 1, 0),
                 (EE_UNITS_ACT_HEIGHT_HERE, 0, 0)
             ]
         );
@@ -1885,10 +1886,10 @@ mod tests {
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_AIR_ANIMAL, &mut unit(ACTION_TAKEOFF))),
             vec![
-                EE_UNITS_ACT_SET_PHYSICS_ORDER,
+                ActionNote::SetPhysicsOrder as i32,
                 ActionNote::ReturnToAirport as i32,
-                EE_UNITS_ACT_SET_FLIGHT_TIME_STATS,
-                EE_UNITS_ACT_SET_AMMUNITION,
+                ActionNote::SetFlightTimeStats as i32,
+                ActionNote::SetAmmunition as i32,
                 ActionNote::SetAnimation as i32,
                 EE_UNITS_ACT_HEIGHT_AT_NEXT_WAYPOINT
             ]
@@ -1899,7 +1900,7 @@ mod tests {
         );
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_AIR_ANIMAL, &mut unit(ACTION_CONTINUE_TO_BRAKE))),
-            vec![EE_UNITS_ACT_SET_PHYSICS_ORDER, EE_UNITS_ACT_UNIT_NEXT_WAYPOINT]
+            vec![ActionNote::SetPhysicsOrder as i32, ActionNote::UnitNextWaypoint as i32]
         );
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_AIR_ANIMAL, &mut unit(ACTION_KILL)))[0],
@@ -1918,7 +1919,7 @@ mod tests {
         m.air_traffic_type = 2;
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_LANDABLE, &mut m)),
-            vec![EE_UNITS_ACT_SET_PHYSICS_ORDER, EE_UNITS_ACT_UNIT_NEXT_WAYPOINT]
+            vec![ActionNote::SetPhysicsOrder as i32, ActionNote::UnitNextWaypoint as i32]
         );
         m.log.clear();
         m.clearance_granted = true;
@@ -1945,14 +1946,14 @@ mod tests {
             vec![
                 (EE_UNITS_ACT_FIND_NEAREST_AIRPORT, 0, 0),
                 (ActionNote::Kill as i32, 1, 0),
-                (EE_UNITS_ACT_CLEAR_HEADING, 0, 0)
+                (ActionNote::ClearHeading as i32, 0, 0)
             ]
         );
         let mut m = unit(ACTION_REQUEST_LANDING);
         m.home_base = true;
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_LANDABLE, &mut m)),
-            vec![EE_UNITS_ACT_QUEUE_LANDING, EE_UNITS_ACT_CLEAR_HEADING]
+            vec![EE_UNITS_ACT_QUEUE_LANDING, ActionNote::ClearHeading as i32]
         );
         // a bomber's attack: not commandable, a ground goal, then facing's order and the common handling
         let mut m = unit(ACTION_ATTACK_ENEMY_UNIT);
@@ -1961,20 +1962,20 @@ mod tests {
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_LANDABLE, &mut m))[..4].to_vec(),
             vec![
-                EE_UNITS_ACT_SET_COMMANDABLE,
+                ActionNote::SetCommandable as i32,
                 EE_UNITS_ACT_BOMBER_GROUND_GOAL,
-                EE_UNITS_ACT_SET_PHYSICS_ORDER,
+                ActionNote::SetPhysicsOrder as i32,
                 ActionNote::ReleaseHealEffect as i32
             ]
         );
         let mut m = unit(ACTION_FACE_ENEMY_UNIT);
         m.bomber = true;
-        assert_eq!(ops(&run(EE_UNITS_ACTION_LANDABLE, &mut m))[0], EE_UNITS_ACT_SET_PHYSICS_ORDER);
+        assert_eq!(ops(&run(EE_UNITS_ACTION_LANDABLE, &mut m))[0], ActionNote::SetPhysicsOrder as i32);
         // running: a flying bomber becomes commandable
         let mut m = unit(ACTION_RUN_FROM_ATTACKER);
         m.bomber = true;
         m.flight_time = 100;
-        assert_eq!(ops(&run(EE_UNITS_ACTION_LANDABLE, &mut m))[0], EE_UNITS_ACT_MAKE_COMMANDABLE);
+        assert_eq!(ops(&run(EE_UNITS_ACTION_LANDABLE, &mut m))[0], ActionNote::MakeCommandable as i32);
         // the contact: only without a heading, no common handling
         assert!(run(EE_UNITS_ACTION_LANDABLE, &mut unit(ACTION_CHECK_RANGE)).is_empty());
         let mut m = unit(ACTION_SHOULD_I_FOLLOW_ENEMY_UNIT);
@@ -1986,8 +1987,8 @@ mod tests {
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_LANDABLE, &mut m)),
             vec![
-                EE_UNITS_ACT_SET_PHYSICS_ACTION,
-                EE_UNITS_ACT_SET_PHYSICS_ORDER,
+                ActionNote::SetPhysicsAction as i32,
+                ActionNote::SetPhysicsOrder as i32,
                 ActionNote::DropPath as i32,
                 EE_UNITS_ACT_CONTACT_HERE,
                 EE_UNITS_ACT_LANDABLE_PATH,
@@ -2014,29 +2015,29 @@ mod tests {
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_AIRPLANE, &mut m)),
             vec![
-                EE_UNITS_ACT_SET_PHYSICS_ACTION,
-                EE_UNITS_ACT_CLEAR_ARRIVED,
-                EE_UNITS_ACT_CLEAR_F220,
+                ActionNote::SetPhysicsAction as i32,
+                ActionNote::ClearArrived as i32,
+                ActionNote::ClearF220 as i32,
                 ActionNote::DropPath as i32,
                 ActionNote::CircleSide as i32,
                 EE_UNITS_ACT_HEIGHT_HERE,
-                EE_UNITS_ACT_CLEAR_HEADING
+                ActionNote::ClearHeading as i32
             ]
         );
         let mut m = unit(ACTION_CIRCLE);
         m.random = 0.25;
-        assert!(run(EE_UNITS_ACTION_PLANET_SPACESHIP, &mut m).contains(&(EE_UNITS_ACT_SET_PHYSICS_ORDER, 0, 0)));
+        assert!(run(EE_UNITS_ACTION_PLANET_SPACESHIP, &mut m).contains(&(ActionNote::SetPhysicsOrder as i32, 0, 0)));
         assert_eq!(
             run(EE_UNITS_ACTION_AIRPLANE, &mut unit(ACTION_HOLDING_PATTERN)),
-            vec![(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0, 0), (EE_UNITS_ACT_HOLDING_PATTERN, 0, 0)]
+            vec![(ActionNote::SetPhysicsAction as i32, 0, 0), (EE_UNITS_ACT_HOLDING_PATTERN, 0, 0)]
         );
         assert_eq!(
             run(EE_UNITS_ACTION_PLANET_SPACESHIP, &mut unit(ACTION_HOLDING_PATTERN)),
-            vec![(EE_UNITS_ACT_SET_PHYSICS_ACTION, 3, 0), (EE_UNITS_ACT_HOLDING_PATTERN, 1, 0)]
+            vec![(ActionNote::SetPhysicsAction as i32, 3, 0), (EE_UNITS_ACT_HOLDING_PATTERN, 1, 0)]
         );
         assert_eq!(
             run(EE_UNITS_ACTION_AIRPLANE, &mut unit(ACTION_CIRCLE_AIRTRAFFIC_CONTROLLER))[..2].to_vec(),
-            vec![(EE_UNITS_ACT_SET_PHYSICS_ACTION, 0, 0), (EE_UNITS_ACT_SET_PHYSICS_ORDER, 0, 0)]
+            vec![(ActionNote::SetPhysicsAction as i32, 0, 0), (ActionNote::SetPhysicsOrder as i32, 0, 0)]
         );
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_AIRPLANE, &mut unit(ACTION_SEND_PARATROOPER_PLANE_OFF_MAP))),
@@ -2047,10 +2048,10 @@ mod tests {
         m.death_sound = true;
         m.death_effect = true;
         let log = ops(&run(EE_UNITS_ACTION_PLANET_SPACESHIP, &mut m));
-        assert_eq!((log[0], *log.last().unwrap()), (EE_UNITS_ACT_DEATH_SOUND, EE_UNITS_ACT_DEATH_EFFECT));
+        assert_eq!((log[0], *log.last().unwrap()), (EE_UNITS_ACT_DEATH_SOUND, ActionNote::DeathEffect as i32));
         assert_eq!(
             ops(&run(EE_UNITS_ACTION_AIRPLANE, &mut unit(ACTION_TAKEOFF))),
-            vec![EE_UNITS_ACT_SET_PHYSICS_ORDER, EE_UNITS_ACT_TAKEOFF]
+            vec![ActionNote::SetPhysicsOrder as i32, EE_UNITS_ACT_TAKEOFF]
         );
     }
 }

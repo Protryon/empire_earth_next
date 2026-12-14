@@ -2,7 +2,7 @@
 #![cfg(not(test))]
 use crate::units::cu_life::*;
 use crate::units::uc_anim::*;
-use crate::units::uc_body::*;
+
 use crate::units::uc_rest::*;
 
 use crate::units::ucb_release;
@@ -13,14 +13,129 @@ use crate::units::ucp_people::*;
 
 use super::update::UpdateSteps;
 use super::update_views::{UnitStore, ViewUpdateHost};
+use crate::units::cu_fwd_view::p;
 use crate::units::notes;
 use crate::units::uc_create::game::call as uc;
 
 use crate::units::ucp_people::game::ee_units_ucp_call as ucp;
-use std::ffi::c_void;
 use std::ptr::null_mut;
 
 impl UpdateSteps for ViewUpdateHost<'_> {
+    fn animal_on_map(&self) -> bool {
+        self.queries.inspect(|_, _, _, _| Some(())).is_some()
+            && crate::cp::herd_world::game::ee_cp_is_animal_on_map(self.unit)
+    }
+    fn physics_model(&self) -> bool {
+        self.queries.inspect_link(|w, _| {
+            w.unit_classes().by_handle(self.host.class).is_some_and(|c| !c.links.mPhysicsModel.is_null())
+        })
+    }
+    fn medic(&self) -> bool {
+        self.queries.inspect(|_, _, _, host| Some(host?.unit_class().fields.mIsMedic)).unwrap_or_default()
+    }
+    fn regenerates(&self) -> bool {
+        self.queries.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mRegeneration > 0)).unwrap_or_default()
+    }
+    fn herd(&self) -> bool {
+        self.queries.herd()
+    }
+    fn owner(&self) -> i64 {
+        self.queries.inspect(|w, u, _, _| Some(i64::from(u.player_in(w)?.id()))).unwrap_or_default()
+    }
+    fn tile_x(&self) -> i64 {
+        self.queries.inspect(|_, u, _, _| Some(u.tile_xy().0)).unwrap_or_default()
+    }
+    fn command(&self) -> i64 {
+        self.queries.command()
+    }
+    fn goal_kind(&self) -> i64 {
+        self.queries.goal_kind()
+    }
+    fn unit_type(&self) -> i64 {
+        self.queries.unit_type()
+    }
+    fn hit_points(&self) -> i64 {
+        self.queries.inspect(|_, u, _, _| Some(u.hit_points())).unwrap_or_default()
+    }
+    fn family(&self) -> i64 {
+        self.queries.inspect(|_, _, class, _| Some(class.family() as i64)).unwrap_or_default()
+    }
+    fn built(&self) -> bool {
+        self.queries.inspect(|_, u, _, _| Some(u.is_built())).unwrap_or_default()
+    }
+    fn flight_time(&self) -> i64 {
+        self.queries.flight_time()
+    }
+    fn conversion_start(&self) -> i64 {
+        self.queries.conversion_start()
+    }
+    fn cinematic(&self) -> bool {
+        self.queries
+            .inspect(|w, _, _, _| Some(crate::world::WorldView::from_world(w)?.in_cinematic()))
+            .unwrap_or_default()
+    }
+    fn tick_ms(&self) -> i64 {
+        self.queries.inspect(|w, _, _, _| Some(crate::world::WorldView::from_world(w)?.tick_ms())).unwrap_or_default()
+    }
+    fn physics_order(&self) -> i64 {
+        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mCurrentPhysicsOrder as i64)).unwrap_or_default()
+    }
+    fn physics_action(&self) -> i64 {
+        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mCurrentPhysicsAction as i64)).unwrap_or_default()
+    }
+    fn position_z(&self) -> f32 {
+        self.queries.inspect(|_, u, _, _| Some(crate::units::unit_geom::position(&u)[2])).unwrap_or_default()
+    }
+    fn calamity_camouflage(&self) -> bool {
+        crate::world::game_hooks::environment().is_some_and(|env| env.calamities.is_active(0x17))
+    }
+    fn class_unarmed(&self) -> bool {
+        self.queries.inspect(|_, _, _, host| Some(host?.unit_class().fields.mAttack == 0)).unwrap_or_default()
+    }
+    fn is_priest(&self) -> bool {
+        crate::units::uc_is::ee_units_uc_is(self.host.class, crate::units::uc_is::EE_UNITS_UC_IS_PRIEST)
+    }
+    fn stats_power(&self) -> i64 {
+        self.queries.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mPower as i64)).unwrap_or_default()
+    }
+    fn game_time(&self) -> i64 {
+        self.queries.game_time()
+    }
+    fn graze_time(&self) -> i64 {
+        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mGrazeTime as i64)).unwrap_or_default()
+    }
+    fn gather_time_2(&self) -> i64 {
+        self.queries.gather_time_2()
+    }
+    fn gather_time_6(&self) -> i64 {
+        self.queries.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mGatherTimes[6] as i64)).unwrap_or_default()
+    }
+    fn work_time_factor(&self) -> f32 {
+        crate::units::host_fwd::game_variant_fields().mWorkTimeFactor
+    }
+    fn work_timer(&self) -> i64 {
+        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mWorkTimer as i64)).unwrap_or_default()
+    }
+    fn mine(&self) -> bool {
+        self.queries.inspect_link(|_, u| u.is_some_and(|u| u.complex.mMine.is_some()))
+    }
+    fn mine_resource_type(&self) -> i64 {
+        self.queries.inspect_link(|w, u| {
+            u.and_then(|u| w.units().get(u.complex.mMine?)).map_or(0, |mine| i64::from(mine.unit.mResourceType))
+        })
+    }
+    fn first_part(&self) -> bool {
+        self.queries
+            .inspect(|w, u, _, _| Some(w.units().handle_of_opt(u.complex_fields().mPreviousPart) == 0))
+            .unwrap_or_default()
+    }
+    fn has_next_part(&self) -> bool {
+        self.queries.has_next_part()
+    }
+    fn open_fraction(&self) -> f32 {
+        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mOpenFraction)).unwrap_or_default()
+    }
+
     fn combat_timers(&mut self) {
         notes::update(26, 0, 0);
         notes::update(27, 0, 0);
@@ -72,13 +187,7 @@ impl UpdateSteps for ViewUpdateHost<'_> {
 
     fn hide_conversion_effects(&mut self) {
         notes::update(46, 0, 0);
-        ucp(
-            EE_UNITS_UCP_DO_HIDE_CONVERSION,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
-            0,
-            0,
-        );
+        ucp(EE_UNITS_UCP_DO_HIDE_CONVERSION, p(self.host.class), p(self.unit), 0, 0);
     }
 
     fn release_conversion_effect(&mut self) {
@@ -116,7 +225,7 @@ impl UpdateSteps for ViewUpdateHost<'_> {
 
     fn rotting(&mut self) -> i32 {
         notes::update(34, 0, 0);
-        ucp(EE_UNITS_UCP_DO_ROTTING_TIME, null_mut(), self.unit as usize as *mut c_void, 0, 0) as i32
+        ucp(EE_UNITS_UCP_DO_ROTTING_TIME, null_mut(), p(self.unit), 0, 0) as i32
     }
 
     fn regenerate_power(&mut self) {
@@ -126,10 +235,10 @@ impl UpdateSteps for ViewUpdateHost<'_> {
 
     fn refresh_sound(&mut self) {
         notes::update(30, 0, 0);
-        crate::units::uc_body::game::ee_units_uc_body(
-            EE_UNITS_UC_DO_REFRESH_SOUND,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
+        crate::units::uc_body::refresh_sound(
+            &mut crate::units::uc_body::game::Game::default(),
+            self.host.class,
+            self.unit,
         );
     }
 
@@ -166,33 +275,19 @@ impl UpdateSteps for ViewUpdateHost<'_> {
     }
     fn effects(&mut self) {
         notes::update(25, 0, 0);
-        crate::units::uck_kinds::game::ee_units_uck_call(
-            EE_UNITS_UCK_DO_UPDATE_EFFECTS,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
-            0,
-            0,
-            0,
-            0.0,
-        );
+        update_effects(&mut GameK::default(), self.host.class, self.unit);
     }
     fn heal_search_timer(&mut self) {
         notes::update(35, 0, 0);
-        ucp(EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER, null_mut(), self.unit as usize as *mut c_void, 0, 0);
+        ucp(EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER, null_mut(), p(self.unit), 0, 0);
     }
     fn resources_rotting(&mut self) {
         notes::update(47, 0, 0);
-        ucp(EE_UNITS_UCP_DO_RESOURCES_ROTTING, null_mut(), self.unit as usize as *mut c_void, 0, 0);
+        ucp(EE_UNITS_UCP_DO_RESOURCES_ROTTING, null_mut(), p(self.unit), 0, 0);
     }
     fn update_citizen(&mut self) {
         notes::update(42, 0, 0);
-        ucp(
-            EE_UNITS_UCP_DO_UPDATE_CITIZEN,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
-            0,
-            0,
-        );
+        ucp(EE_UNITS_UCP_DO_UPDATE_CITIZEN, p(self.host.class), p(self.unit), 0, 0);
     }
     fn update_conversion(&mut self) {
         notes::update(43, 0, 0);
@@ -210,13 +305,7 @@ impl UpdateSteps for ViewUpdateHost<'_> {
     }
     fn fanaticism_color(&mut self) {
         notes::update(32, 0, 0);
-        crate::units::cu_body::game::ee_units_cu_body(
-            EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR,
-            self.unit as usize as *mut c_void,
-            0,
-            0,
-            0,
-        );
+        crate::units::cu_body::game::run_body(EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR, self.unit, (0, 0, 0));
     }
     fn fire_on_attack_frame(&mut self, attack: i32, frame: u32) {
         notes::update(33, i64::from(attack), i64::from(frame));
@@ -234,29 +323,23 @@ impl UpdateSteps for ViewUpdateHost<'_> {
     }
     fn animal(&mut self) {
         notes::update(39, 0, 0);
-        crate::units::uc_body::game::ee_units_uc_body(
-            EE_UNITS_UC_DO_UPDATE_ANIMAL,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
+        crate::units::uc_body::update_animal(
+            &mut crate::units::uc_body::game::Game::default(),
+            self.host.class,
+            self.unit,
         );
     }
     fn update_building(&mut self) {
         notes::update(53, 0, 0);
-        crate::units::uc_body::game::ee_units_uc_body(
-            EE_UNITS_UC_DO_UPDATE_BUILDING,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
+        crate::units::uc_body::update_building(
+            &mut crate::units::uc_body::game::Game::default(),
+            self.host.class,
+            self.unit,
         );
     }
     fn resource_unit(&mut self) {
         notes::update(40, 0, 0);
-        crate::units::ucg_ground::game::ee_units_ucg_call(
-            EE_UNITS_UCG_DO_UPDATE_RESOURCE_UNIT,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
-            0,
-            0.0,
-        );
+        update_resource_unit(&mut GameG::default(), self.host.class, self.unit);
     }
     fn next_flight_state(&mut self) -> u32 {
         notes::update(49, 0, 0);
@@ -275,7 +358,7 @@ impl UpdateSteps for ViewUpdateHost<'_> {
     }
     fn add_resource(&mut self, resource: i32, amount: i32) {
         notes::update(55, i64::from(resource), i64::from(amount));
-        let owner = crate::units::cu_fwd_view::owner(self.unit) as usize as *mut c_void;
+        let owner = p(crate::units::cu_fwd_view::owner(self.unit));
         crate::units::player_kind::ee_units_player_add_resource(owner, resource, amount);
     }
     fn set_open_fraction(&mut self, fraction: f32) {
