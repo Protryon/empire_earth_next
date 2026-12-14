@@ -16,43 +16,12 @@ use crate::combat::leaves::{
     EE_COMBAT_W_PATH_START, EE_COMBAT_W_TILE_SEEN, EE_COMBAT_W_WALL_SPOT,
 };
 use crate::combat::world::{
-    EeCombatWorldArgs, EE_COMBAT_W_ATTACKED_GOAL, EE_COMBAT_W_HELP, EE_COMBAT_W_IGNORED_ENTRY,
-    EE_COMBAT_W_IGNORED_ERASE, EE_COMBAT_W_IGNORED_PUSH, EE_COMBAT_W_LINE_BLOCKED, EE_COMBAT_W_RELEASE_ATTACKER,
-    EE_COMBAT_W_UNITS_NEAR,
+    EeCombatWorldArgs, EE_COMBAT_W_ATTACKED_GOAL, EE_COMBAT_W_HELP, EE_COMBAT_W_LINE_BLOCKED,
+    EE_COMBAT_W_RELEASE_ATTACKER, EE_COMBAT_W_UNITS_NEAR,
 };
 use crate::units::uu_tiles::Tile;
 
 // ---- the statements (`EEWorldOp`'s one-statement cases; `a` the arguments)
-/// `object->mIgnoredTargets[a[0]].mTileX`
-pub const EE_COMBAT_W_IGN_TILE_X: i32 = 100;
-/// `.mTileY` of entry `a[0]`
-pub const EE_COMBAT_W_IGN_TILE_Y: i32 = 101;
-/// `.mFromX` of entry `a[0]`
-pub const EE_COMBAT_W_IGN_FROM_X: i32 = 102;
-/// `.mFromY` of entry `a[0]`
-pub const EE_COMBAT_W_IGN_FROM_Y: i32 = 103;
-/// `.mUnitID` of entry `a[0]`
-pub const EE_COMBAT_W_IGN_UNIT_ID: i32 = 104;
-/// `.mTime` of entry `a[0]`
-pub const EE_COMBAT_W_IGN_TIME: i32 = 105;
-/// `object->mIgnoredTargets.erase(begin() + a[0], end())`
-pub const EE_COMBAT_W_IGN_ERASE_TO_END: i32 = 106;
-/// `object->mIgnoredTargets.erase(begin() + a[0], begin() + a[1])`
-pub const EE_COMBAT_W_IGN_ERASE_RANGE: i32 = 107;
-/// `object->mIgnoredTargets.push_front(EEComplexUnitAttacker())`
-pub const EE_COMBAT_W_IGN_PUSH_FRONT: i32 = 108;
-/// `object->mIgnoredTargets[0].mTileX = a[0]`
-pub const EE_COMBAT_W_IGN_SET_TILE_X: i32 = 109;
-/// `[0].mTileY = a[0]`
-pub const EE_COMBAT_W_IGN_SET_TILE_Y: i32 = 110;
-/// `[0].mFromX = a[0]`
-pub const EE_COMBAT_W_IGN_SET_FROM_X: i32 = 111;
-/// `[0].mFromY = a[0]`
-pub const EE_COMBAT_W_IGN_SET_FROM_Y: i32 = 112;
-/// `[0].mUnitID = a[0]`
-pub const EE_COMBAT_W_IGN_SET_UNIT_ID: i32 = 113;
-/// `[0].mTime = a[0]`
-pub const EE_COMBAT_W_IGN_SET_TIME: i32 = 114;
 /// `mAttackedGoal = EEUGRust::NewLocation(other's x, y, 0, false, false, false, 0, false, 0)`
 pub const EE_COMBAT_W_AG_NEW_LOCATION: i32 = 115;
 /// `mAttackedGoal = EEUGRust::NewAttackUnit(object, other, false, false)`
@@ -212,48 +181,6 @@ pub fn split<H: CgWorldHost + ?Sized>(
     a: &mut EeCombatWorldArgs,
 ) -> Option<u64> {
     Some(match code {
-        EE_COMBAT_W_IGNORED_ENTRY => {
-            let i = a[0];
-            for (k, c) in [
-                EE_COMBAT_W_IGN_TILE_X,
-                EE_COMBAT_W_IGN_TILE_Y,
-                EE_COMBAT_W_IGN_FROM_X,
-                EE_COMBAT_W_IGN_FROM_Y,
-                EE_COMBAT_W_IGN_UNIT_ID,
-                EE_COMBAT_W_IGN_TIME,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                a[k] = op(h, c, object, 0, i, 0) as i64;
-            }
-            0
-        }
-        EE_COMBAT_W_IGNORED_ERASE => {
-            if a[1] < 0 {
-                op(h, EE_COMBAT_W_IGN_ERASE_TO_END, object, 0, a[0], 0);
-            } else {
-                op(h, EE_COMBAT_W_IGN_ERASE_RANGE, object, 0, a[0], a[1]);
-            }
-            0
-        }
-        EE_COMBAT_W_IGNORED_PUSH => {
-            op(h, EE_COMBAT_W_IGN_PUSH_FRONT, object, 0, 0, 0);
-            for (k, c) in [
-                EE_COMBAT_W_IGN_SET_TILE_X,
-                EE_COMBAT_W_IGN_SET_TILE_Y,
-                EE_COMBAT_W_IGN_SET_FROM_X,
-                EE_COMBAT_W_IGN_SET_FROM_Y,
-                EE_COMBAT_W_IGN_SET_UNIT_ID,
-                EE_COMBAT_W_IGN_SET_TIME,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                op(h, c, object, 0, a[k], 0);
-            }
-            0
-        }
         EE_COMBAT_W_ATTACKED_GOAL => {
             if a[0] != 0 {
                 op(h, EE_COMBAT_W_AG_NEW_LOCATION, object, other, 0, 0);

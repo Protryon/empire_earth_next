@@ -181,7 +181,7 @@ pub fn capture_ignored<Q: Queries + ?Sized>(q: &mut Q, func: u32, unit: u64, tar
     let entries = q.ignored_targets(unit);
     let mut hash = 0x811c_9dc5u32;
     for e in &entries {
-        let fields = [e.tile.0 as u32, e.tile.1 as u32, e.from.0 as u32, e.from.1 as u32, e.unit_id, e.time];
+        let fields = [e.mTileX as u32, e.mTileY as u32, e.mFromX as u32, e.mFromY as u32, e.mUnitID, e.mTime];
         for b in fields.iter().flat_map(|f| f.to_le_bytes()) {
             hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
         }
@@ -616,16 +616,7 @@ mod game {
             crate::app::capture_record::active()
         }
         fn ignored_targets(&mut self, unit: u64) -> Vec<crate::combat::world::Ignored> {
-            with(unit, 0, 0, |h| {
-                let mut w = *h;
-                let count = crate::combat::reads::QueryHost::read(
-                    &mut w,
-                    crate::combat::world::EE_COMBAT_Q_IGNORED_COUNT,
-                    unit,
-                    0,
-                );
-                (0..count).map(|i| crate::combat::world::ignored_entry(&mut w, unit, i)).collect()
-            })
+            crate::combat::world_views::read_unit(unit, |u| u.complex.mIgnoredTargets.clone()).unwrap_or_default()
         }
         fn unit_id(&mut self, unit: u64) -> u32 {
             crate::units::unit_geom::with_unit(unit, |u| u.id()).unwrap_or(0)
@@ -889,7 +880,7 @@ mod tests {
         }
         fn ignored_targets(&mut self, unit: u64) -> Vec<crate::combat::world::Ignored> {
             self.log.push(format!("ignored {unit}"));
-            vec![crate::combat::world::Ignored { tile: (1, 2), from: (3, 4), unit_id: 5, time: 6 }]
+            vec![crate::combat::world::Ignored { mTileX: 1, mTileY: 2, mFromX: 3, mFromY: 4, mUnitID: 5, mTime: 6 }]
         }
         fn unit_id(&mut self, unit: u64) -> u32 {
             unit as u32 + 1000

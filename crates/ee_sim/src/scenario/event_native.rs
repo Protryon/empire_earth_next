@@ -7,8 +7,7 @@
 // the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, non_upper_case_globals, clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
-
+use crate::scenario::world_route::WorldOp;
 use crate::scenario::event::*;
 use crate::units::upgrade_media::MediaSlot;
 
@@ -20,10 +19,6 @@ pub fn set_events_enabled(enabled: bool) {
 
 fn f(bits: i64) -> f32 {
     f32::from_bits(bits as u32)
-}
-
-fn ptr(v: i64) -> *mut c_void {
-    core::ptr::with_exposed_provenance_mut(v as usize)
 }
 
 /// Unit `u`'s `mComplexUnit` (0: none).
@@ -160,18 +155,11 @@ pub(super) fn event(
             0
         }
         // EESoundObject::Get(a0), its Play() (the effect run's same two statements)
-        EE_SCENARIO_EV_SOUND => crate::world::game_hooks::scenario_world(
-            core::ptr::null_mut(),
-            crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_OBJECT,
-            a,
-        )
-        .unwrap_or_default(),
+        EE_SCENARIO_EV_SOUND => {
+            crate::world::game_hooks::scenario_world(core::ptr::null_mut(), WorldOp::SoundObject, a).unwrap_or_default()
+        }
         EE_SCENARIO_EV_PLAY => {
-            crate::world::game_hooks::scenario_world(
-                core::ptr::null_mut(),
-                crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_PLAY,
-                a,
-            );
+            crate::world::game_hooks::scenario_world(core::ptr::null_mut(), WorldOp::SoundPlay, a);
             0
         }
         EE_SCENARIO_EV_MAKE_OBSOLETE => {
@@ -261,40 +249,8 @@ pub(super) fn event(
             }
             0
         }
-        EE_SCENARIO_EV_NAME_TEXT => {
-            let id = ee_base::random::float_to_long(f(a[0])) as i32;
-            if let Some(text) = ee_base::util::strings::resource_string_for_get(id as u16) {
-                crate::world::game_hooks::with_world_mut(|w| w.scenario_ev_text = text);
-            }
-            0
-        }
-        EE_SCENARIO_EV_SET_NAME_TEXT => {
-            crate::world::game_hooks::with_world_mut(|w| {
-                let name = w.scenario_ev_text.clone();
-                if let Some(upgrade) = w.upgrade_mut(a[0] as u64) {
-                    upgrade.name_mut().assign_bytes(&name);
-                }
-            });
-            0
-        }
-        // the load's file calls (FSFileSpec's virtual Open and GetLength: the tables are memory files)
-        EE_SCENARIO_EV_FILE_OPEN => ee_base::fs::CppFile(ptr(a[0])).open(1) as i64,
-        EE_SCENARIO_EV_FILE_LENGTH => {
-            let mut length = a[1] as u32;
-            ee_base::fs::CppFile(ptr(a[0])).length(&mut length);
-            i64::from(length)
-        }
-        EE_SCENARIO_EV_READ_NAME => {
-            let mut name = [0u8; 100];
-            read(a[0], &mut name)
-        }
         _ => return None,
     })
-}
-
-/// File `file`'s `Read(char*, length, read)` (its virtual) into `out`: the status.
-fn read(file: i64, out: &mut [u8]) -> i64 {
-    ee_base::fs::cppfile::CppFile(ptr(file)).read_text(out).0 as i64
 }
 
 /// `upgrade->SetRange(value)`: `ee_units_upgrade_set_range(upgrade, upgrade->mUnitClass,

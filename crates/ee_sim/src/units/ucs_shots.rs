@@ -281,14 +281,7 @@ mod game {
             rec::with_unit(unit, |u| (u.complex.mFlightTime, u.complex.mProjectileStart.z)).unwrap_or_default()
         }
         fn update(&mut self, class: u64, unit: u64) {
-            crate::combat::shots::shot_step_of(
-                self.capture,
-                crate::combat::shots::EE_COMBAT_SHOT_PROJECTILE,
-                true,
-                crate::combat::cg_query::EE_COMBAT_SO_PROJECTILE_UPDATE,
-                class,
-                unit,
-            );
+            crate::combat::shots::game::projectile_update(self.capture, class, unit);
         }
         fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]) {
             let mut at = [0.; 3];

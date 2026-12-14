@@ -11,13 +11,6 @@ use crate::combat::store::{self, EeCombatStoredUnit};
 use crate::combat::walks::EeCombatHandle;
 use crate::combat::{heal, heal_step, EeCombatHealIn, EeCombatHealStepIn};
 
-/// `EEUCProjectile` (and `EEUCBomb`, which runs its action and update).
-pub const EE_COMBAT_SHOT_PROJECTILE: i32 = 0;
-/// `EEUCMissile`.
-pub const EE_COMBAT_SHOT_MISSILE: i32 = 1;
-/// `EEUCTorpedo` (its update: the missile's, then the water plane).
-pub const EE_COMBAT_SHOT_TORPEDO: i32 = 2;
-
 // ---- the reads (the answer: an integer, 0/1, or an f32's bits)
 
 /// `mCommand ? mCommand->mType : 0`.
@@ -563,16 +556,6 @@ fn missile_action<H: ShotHost>(p: &mut Plan<'_, H>) {
     }
 }
 
-/// A shot's `ActionChanged` (`kind`: `EE_COMBAT_SHOT_PROJECTILE` or `_MISSILE`), issued to `host`.
-pub fn action_changed(kind: i32, host: &mut impl ShotHost) {
-    let mut p = Plan { host };
-    if kind == EE_COMBAT_SHOT_MISSILE {
-        missile_action(&mut p);
-    } else {
-        projectile_action(&mut p);
-    }
-}
-
 /// `EEUCMissile::Update`: the step, effects and sound, the rotting, launch delay and lifetime count downs.
 fn missile_update<H: ShotHost>(p: &mut Plan<'_, H>) {
     p.step();
@@ -592,38 +575,31 @@ fn missile_update<H: ShotHost>(p: &mut Plan<'_, H>) {
     p.act(EE_COMBAT_SHOT_SET_CLOAKED, cloaked.wrapping_sub(elapsed).max(0));
 }
 
-/// A shot's `Update` (`kind`: `EE_COMBAT_SHOT_*`), issued to `host`.
-pub fn update(kind: i32, host: &mut impl ShotHost) {
-    let mut p = Plan { host };
-    match kind {
-        EE_COMBAT_SHOT_PROJECTILE => {
-            p.step();
-            p.act(EE_COMBAT_SHOT_ORBITALS, 0);
-            p.act(EE_COMBAT_SHOT_EFFECTS, 0);
-            p.act(EE_COMBAT_SHOT_REFRESH_SOUND, 0);
-            match p.read(EE_COMBAT_SHOT_R_COMMAND) as u32 {
-                A_UNIT_ROTTING => p.act(EE_COMBAT_SHOT_UPDATE_ROTTING, 0),
-                A_FADING_OUT_IN_SPACE => {
-                    let z = p.real(EE_COMBAT_SHOT_R_POSITION_Z);
-                    if z < 0.0 {
-                        let opacity = 1.0 - z * -0.16666667;
-                        p.act(EE_COMBAT_SHOT_SET_OPACITY, opacity.to_bits() as i32);
-                    }
-                }
-                _ => {}
-            }
-            let elapsed = p.elapsed();
-            let flight = p.read(EE_COMBAT_SHOT_R_FLIGHT_TIME);
-            p.act(EE_COMBAT_SHOT_SET_FLIGHT_TIME, flight.wrapping_add(elapsed));
-        }
-        EE_COMBAT_SHOT_MISSILE => missile_update(&mut p),
-        EE_COMBAT_SHOT_TORPEDO => {
-            missile_update(&mut p);
-            if p.real(EE_COMBAT_SHOT_R_LOCATION_Z) > 0.0 {
-                p.act(EE_COMBAT_SHOT_WATER_PLANE, 0);
+fn projectile_update<H: ShotHost>(p: &mut Plan<'_, H>) {
+    p.step();
+    p.act(EE_COMBAT_SHOT_ORBITALS, 0);
+    p.act(EE_COMBAT_SHOT_EFFECTS, 0);
+    p.act(EE_COMBAT_SHOT_REFRESH_SOUND, 0);
+    match p.read(EE_COMBAT_SHOT_R_COMMAND) as u32 {
+        A_UNIT_ROTTING => p.act(EE_COMBAT_SHOT_UPDATE_ROTTING, 0),
+        A_FADING_OUT_IN_SPACE => {
+            let z = p.real(EE_COMBAT_SHOT_R_POSITION_Z);
+            if z < 0.0 {
+                let opacity = 1.0 - z * -0.16666667;
+                p.act(EE_COMBAT_SHOT_SET_OPACITY, opacity.to_bits() as i32);
             }
         }
         _ => {}
+    }
+    let elapsed = p.elapsed();
+    let flight = p.read(EE_COMBAT_SHOT_R_FLIGHT_TIME);
+    p.act(EE_COMBAT_SHOT_SET_FLIGHT_TIME, flight.wrapping_add(elapsed));
+}
+
+fn torpedo_update<H: ShotHost>(p: &mut Plan<'_, H>) {
+    missile_update(p);
+    if p.real(EE_COMBAT_SHOT_R_LOCATION_Z) > 0.0 {
+        p.act(EE_COMBAT_SHOT_WATER_PLANE, 0);
     }
 }
 
@@ -719,13 +695,13 @@ impl ShotStatements for ShotHostImpl {
 /// Nested action changes stay in the caller's CBSO record. Updates have
 /// independent records, even when an update triggers a change of action.
 #[cfg(not(test))]
-pub(crate) fn shot_step_of(
+fn captured(
     scope: crate::combat::cg_query::CaptureScope,
-    kind: i32,
     do_update: bool,
     func: u32,
     class: u64,
     unit: u64,
+    run: impl FnOnce(&mut Plan<'_, StoredShot<'_, ShotHostImpl>>),
 ) {
     let (capture, outer) = scope.shot(do_update);
     let before = (outer && crate::app::capture_record::active()).then(|| {
@@ -740,16 +716,32 @@ pub(crate) fn shot_step_of(
         #[cfg(test)]
         world: None,
     };
-    if do_update {
-        update(kind, &mut stored);
-    } else {
-        action_changed(kind, &mut stored);
-    }
+    run(&mut Plan { host: &mut stored });
     if let Some(before) = before {
         crate::combat::capture_units::ee_combat_capture_shot(func, unit, before);
     }
 }
 
+#[cfg(not(test))]
+pub(crate) mod game {
+    use super::*;
+    use crate::combat::cg_query::*;
+    pub(crate) fn missile_action(scope: CaptureScope, class: u64, unit: u64) {
+        captured(scope, false, EE_COMBAT_SO_MISSILE_ACTION, class, unit, |plan| super::missile_action(plan));
+    }
+    pub(crate) fn projectile_action(scope: CaptureScope, class: u64, unit: u64) {
+        captured(scope, false, EE_COMBAT_SO_PROJECTILE_ACTION, class, unit, |plan| super::projectile_action(plan));
+    }
+    pub(crate) fn missile_update(scope: CaptureScope, class: u64, unit: u64) {
+        captured(scope, true, EE_COMBAT_SO_MISSILE_UPDATE, class, unit, |plan| super::missile_update(plan));
+    }
+    pub(crate) fn torpedo_update(scope: CaptureScope, class: u64, unit: u64) {
+        captured(scope, true, EE_COMBAT_SO_TORPEDO_UPDATE, class, unit, |plan| super::torpedo_update(plan));
+    }
+    pub(crate) fn projectile_update(scope: CaptureScope, class: u64, unit: u64) {
+        captured(scope, true, EE_COMBAT_SO_PROJECTILE_UPDATE, class, unit, |plan| super::projectile_update(plan));
+    }
+}
 #[cfg(test)]
 #[path = "shots_tests.rs"]
 mod tests;

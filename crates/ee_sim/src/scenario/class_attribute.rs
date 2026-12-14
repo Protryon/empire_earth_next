@@ -1,27 +1,12 @@
-//! A class attribute's change (`EEModifyUnitAttribute`, the Class-Attribute effect and its pending replay): a
-//! player's upgrade value raised or lowered by an amount or a percent of the class's base value, clamped, by the
-//! value's kind, then recorded as a pending effect. Which value and kind an attribute names and the arithmetic are
-//! here; the upgrade's and class's fields are the world host's `EE_SCENARIO_WORLD_CA_*` (EESMEffect.cpp).
+//! Compute a class upgrade from a fixed change or a percentage of its
+//! base value, clamp the result by attribute kind, and record the change
+//! for replay when the effect is pending.
 
 use crate::scenario::aivar::lrintf;
 use crate::scenario::ftol;
-use crate::scenario::host::{Host, EE_SCENARIO_READ_CAPTURE_SEED};
-
-/// Whether player a has an upgrade of unit type b (`GetUpgrade(b) != NULL`; 1/0).
-pub const EE_SCENARIO_WORLD_CA_UPGRADE: u32 = 193;
-/// Player a's upgrade of type b: attribute c's current value (a `long`, a `float`'s bits, the animal AI flag).
-pub const EE_SCENARIO_WORLD_CA_VALUE: u32 = 194;
-/// Player a's upgrade of type b: attribute c's class base as the percent reads it (a `float`'s bits).
-pub const EE_SCENARIO_WORLD_CA_BASE: u32 = 195;
-/// Player a's upgrade of type b: attribute c set to d (a `long` or a `float`'s bits; the range and velocity through
-/// their setters, the line of sight between its units' sight off and on, the animal AI flag into the herds too).
-pub const EE_SCENARIO_WORLD_CA_SET: u32 = 196;
-/// `AddV134Effect` of the Unit-Attribute effect for player a's upgrade of type b: attribute c, percent d, amount e,
-/// mode f.
-pub const EE_SCENARIO_WORLD_CA_PENDING: u32 = 197;
-/// TEST ONLY: the SMCU record (kind 1) for player a (-1 none), type b (-1 no upgrade), attribute c (the percent flag
-/// in bit 32), amount d, mode e, the seed before f.
-pub const EE_SCENARIO_WORLD_CA_CAPTURE: u32 = 198;
+use crate::scenario::host::Host;
+use crate::scenario::host::ScenarioRead;
+use crate::scenario::world_route::WorldOp;
 
 /// A `long` value clamped at 0 (reload time, work rate, objects carried, repair, carry amount, healing, power).
 pub const EE_SCENARIO_CA_INT: u32 = 0;
@@ -155,17 +140,16 @@ pub fn modify_unit_attribute<H: Host>(
     amount: i32,
     mode: i32,
 ) {
-    let seed = h.read(EE_SCENARIO_READ_CAPTURE_SEED, 0, 0);
-    let upgrade =
-        player >= 0 && unit_type >= 0 && h.world(EE_SCENARIO_WORLD_CA_UPGRADE, [player, unit_type, 0, 0, 0, 0]) != 0;
+    let seed = h.read(ScenarioRead::CaptureSeed);
+    let upgrade = player >= 0 && unit_type >= 0 && h.world(WorldOp::CaUpgrade, [player, unit_type, 0, 0, 0, 0]) != 0;
     if upgrade {
         let at = [player, unit_type, attribute as i64];
         if let Some(kind) = kind_of(attribute) {
-            let current = h.world(EE_SCENARIO_WORLD_CA_VALUE, [at[0], at[1], at[2], 0, 0, 0]);
+            let current = h.world(WorldOp::CaValue, [at[0], at[1], at[2], 0, 0, 0]);
             let base = if kind == EE_SCENARIO_CA_FLAG || kind == EE_SCENARIO_CA_CAMERA {
                 0.0
             } else {
-                f32::from_bits(h.world(EE_SCENARIO_WORLD_CA_BASE, [at[0], at[1], at[2], 0, 0, 0]) as u32)
+                f32::from_bits(h.world(WorldOp::CaBase, [at[0], at[1], at[2], 0, 0, 0]) as u32)
             };
             let fcurrent = f32::from_bits(current as u32);
             let v = class_value(kind, percent, mode == 0, amount, base, current as i32, fcurrent);
@@ -175,15 +159,15 @@ pub fn modify_unit_attribute<H: Host>(
                 }
                 _ => v.fvalue.to_bits() as i64,
             };
-            h.world(EE_SCENARIO_WORLD_CA_SET, [at[0], at[1], at[2], written, 0, 0]);
+            h.world(WorldOp::CaSet, [at[0], at[1], at[2], written, 0, 0]);
         }
         let args = [player, unit_type, attribute as i64, percent as i64, amount as i64, mode as i64];
-        h.world(EE_SCENARIO_WORLD_CA_PENDING, args);
+        h.world(WorldOp::CaPending, args);
     }
     if seed >= 0 {
         let attr = attribute as i64 | (percent as i64) << 32;
         h.world(
-            EE_SCENARIO_WORLD_CA_CAPTURE,
+            WorldOp::CaCapture,
             [player, if upgrade { unit_type } else { -1 }, attr, amount as i64, mode as i64, seed],
         );
     }
@@ -222,20 +206,20 @@ mod tests {
     }
 
     impl Host for World {
-        fn read4(&mut self, op: u32, _a: i32, _b: i32, _c: i32, _d: i32) -> i64 {
-            assert_eq!(op, EE_SCENARIO_READ_CAPTURE_SEED);
+        fn read(&mut self, op: ScenarioRead) -> i64 {
+            assert_eq!(op, ScenarioRead::CaptureSeed);
             -1
         }
-        fn world(&mut self, op: u32, a: [i64; 6]) -> i64 {
+        fn world(&mut self, op: WorldOp, a: [i64; 6]) -> i64 {
             match op {
-                EE_SCENARIO_WORLD_CA_UPGRADE => !self.no_upgrade as i64,
-                EE_SCENARIO_WORLD_CA_VALUE => *self.values.get(&a[2]).unwrap_or(&0),
-                EE_SCENARIO_WORLD_CA_BASE => self.bases.get(&a[2]).copied().unwrap_or(0.0).to_bits() as i64,
-                EE_SCENARIO_WORLD_CA_SET => {
+                WorldOp::CaUpgrade => !self.no_upgrade as i64,
+                WorldOp::CaValue => *self.values.get(&a[2]).unwrap_or(&0),
+                WorldOp::CaBase => self.bases.get(&a[2]).copied().unwrap_or(0.0).to_bits() as i64,
+                WorldOp::CaSet => {
                     self.log.push(format!("set {} {}", a[2], a[3]));
                     0
                 }
-                EE_SCENARIO_WORLD_CA_PENDING => {
+                WorldOp::CaPending => {
                     self.log.push(format!("pending {:?}", a));
                     0
                 }

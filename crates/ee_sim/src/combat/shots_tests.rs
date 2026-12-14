@@ -46,7 +46,7 @@ fn a_projectile_hit_on_land() {
         (EE_COMBAT_SHOT_R_REMAINS, 1),
         (EE_COMBAT_SHOT_R_IS_PROJECTILE, 1),
     ]);
-    action_changed(EE_COMBAT_SHOT_PROJECTILE, &mut m);
+    projectile_action(&mut Plan { host: &mut m });
     assert_eq!(
         m.ops(),
         vec![
@@ -87,7 +87,7 @@ fn a_splash_in_water_and_a_parachute_cargo() {
         (EE_COMBAT_SHOT_R_IS_PROJECTILE, 1),
         (EE_COMBAT_SHOT_R_WORLD_CLEARING, 1),
     ]);
-    action_changed(EE_COMBAT_SHOT_PROJECTILE, &mut m);
+    projectile_action(&mut Plan { host: &mut m });
     let ops = m.ops();
     assert_eq!(ops[0], EE_COMBAT_SHOT_SPLASH);
     assert!(!ops.contains(&EE_COMBAT_SHOT_DEATH_EFFECT) && !ops.contains(&EE_COMBAT_SHOT_FIRE_SHOT));
@@ -109,7 +109,7 @@ fn flaming_arrows_roll_against_the_power() {
             (EE_COMBAT_SHOT_R_RANDOM, f(roll)),
             (EE_COMBAT_SHOT_R_FLAMING_CHANCE, f(25.0)),
         ]);
-        action_changed(EE_COMBAT_SHOT_PROJECTILE, &mut m);
+        projectile_action(&mut Plan { host: &mut m });
         assert!(m.log.iter().any(|&(op, _, _)| op == EE_COMBAT_SHOT_R_RANDOM), "the draw is made");
         m.ops().contains(&EE_COMBAT_SHOT_CREATE_CALAMITY)
     };
@@ -121,31 +121,36 @@ fn flaming_arrows_roll_against_the_power() {
         (EE_COMBAT_SHOT_R_UNIT_TYPE, TYPE_FLAMING_ARROW),
         (EE_COMBAT_SHOT_R_COMPLEX_GOAL_KIND, 2),
     ]);
-    action_changed(EE_COMBAT_SHOT_PROJECTILE, &mut m);
+    projectile_action(&mut Plan { host: &mut m });
     assert!(!m.log.iter().any(|&(op, _, _)| op == EE_COMBAT_SHOT_R_RANDOM));
 }
 
 #[test]
 fn the_other_actions() {
     let mut m = Mock::with(&[(EE_COMBAT_SHOT_R_COMMAND, 6002), (EE_COMBAT_SHOT_R_CLASS_ROTTING_TIME, 4000)]);
-    action_changed(EE_COMBAT_SHOT_PROJECTILE, &mut m);
+    projectile_action(&mut Plan { host: &mut m });
     assert_eq!(m.ops(), vec![EE_COMBAT_SHOT_SET_ANIMATION, EE_COMBAT_SHOT_SET_ROTTING]);
     assert!(m.log.contains(&(EE_COMBAT_SHOT_SET_ROTTING, 4000, 0)));
-    for (kind, hp, want) in [
-        (EE_COMBAT_SHOT_PROJECTILE, 0, vec![EE_COMBAT_SHOT_ATTACK_TARGET_TILE]),
-        (EE_COMBAT_SHOT_PROJECTILE, 5, vec![EE_COMBAT_SHOT_RETARGET_CONTAINER]),
-        (EE_COMBAT_SHOT_MISSILE, 0, vec![EE_COMBAT_SHOT_START_ACTION, EE_COMBAT_SHOT_ACTION_CHANGED]),
-        (EE_COMBAT_SHOT_MISSILE, 5, vec![EE_COMBAT_SHOT_RETARGET_CONTAINER]),
+    for (missile, hp, want) in [
+        (false, 0, vec![EE_COMBAT_SHOT_ATTACK_TARGET_TILE]),
+        (false, 5, vec![EE_COMBAT_SHOT_RETARGET_CONTAINER]),
+        (true, 0, vec![EE_COMBAT_SHOT_START_ACTION, EE_COMBAT_SHOT_ACTION_CHANGED]),
+        (true, 5, vec![EE_COMBAT_SHOT_RETARGET_CONTAINER]),
     ] {
         let mut m = Mock::with(&[(EE_COMBAT_SHOT_R_COMMAND, 14000), (EE_COMBAT_SHOT_R_TARGET_HIT_POINTS, hp)]);
-        action_changed(kind, &mut m);
+        let p = &mut Plan { host: &mut m };
+        if missile {
+            missile_action(p)
+        } else {
+            projectile_action(p)
+        }
         assert_eq!(m.ops(), want);
     }
     let mut m = Mock::with(&[(EE_COMBAT_SHOT_R_COMMAND, 10003)]);
-    action_changed(EE_COMBAT_SHOT_MISSILE, &mut m);
+    missile_action(&mut Plan { host: &mut m });
     assert_eq!(m.ops(), vec![EE_COMBAT_SHOT_HANDLE_ACTION_CHANGED]);
     let mut m = Mock::with(&[(EE_COMBAT_SHOT_R_COMMAND, 2033)]);
-    action_changed(EE_COMBAT_SHOT_MISSILE, &mut m);
+    missile_action(&mut Plan { host: &mut m });
     assert_eq!(
         m.ops(),
         vec![EE_COMBAT_SHOT_ATTACK_GOAL_LOCATION, EE_COMBAT_SHOT_START_ACTION, EE_COMBAT_SHOT_ACTION_CHANGED]
@@ -162,7 +167,7 @@ fn a_missile_hit_dies_with_its_attack_goal_or_as_an_icbm() {
             (EE_COMBAT_SHOT_R_HIT_POINTS, hp),
             (EE_COMBAT_SHOT_R_POPULATION_COST, cost),
         ]);
-        action_changed(EE_COMBAT_SHOT_MISSILE, &mut m);
+        missile_action(&mut Plan { host: &mut m });
         m
     };
     let m = hit(2, 0, 1, 3);
@@ -195,7 +200,7 @@ fn the_projectile_tick() {
         (EE_COMBAT_SHOT_R_TICK, 50),
         (EE_COMBAT_SHOT_R_FLIGHT_TIME, 100),
     ]);
-    update(EE_COMBAT_SHOT_PROJECTILE, &mut m);
+    projectile_update(&mut Plan { host: &mut m });
     assert_eq!(
         m.ops(),
         vec![
@@ -215,7 +220,7 @@ fn the_projectile_tick() {
         (EE_COMBAT_SHOT_R_COMMAND, 6009),
         (EE_COMBAT_SHOT_R_POSITION_Z, f(-3.0)),
     ]);
-    update(EE_COMBAT_SHOT_PROJECTILE, &mut m);
+    projectile_update(&mut Plan { host: &mut m });
     assert_eq!(m.ops()[0], EE_COMBAT_SHOT_ORBITALS);
     let opacity = 1.0f32 - -3.0f32 * -0.16666667f32;
     assert!(m.log.contains(&(EE_COMBAT_SHOT_SET_OPACITY, f(opacity), 0)));
@@ -230,7 +235,7 @@ fn the_missile_and_torpedo_ticks() {
         (EE_COMBAT_SHOT_R_CLOAKED, 1000),
         (EE_COMBAT_SHOT_R_LOCATION_Z, f(0.25)),
     ]);
-    update(EE_COMBAT_SHOT_TORPEDO, &mut m);
+    torpedo_update(&mut Plan { host: &mut m });
     assert_eq!(
         m.ops(),
         vec![
@@ -245,7 +250,7 @@ fn the_missile_and_torpedo_ticks() {
     assert!(m.log.contains(&(EE_COMBAT_SHOT_SET_CLOAKED, 960, 0)));
     // no flight time, a lifetime run out (or past 2^31 as a long): neither is set
     let mut m = Mock::with(&[(EE_COMBAT_SHOT_R_CLOAKED, i32::MIN)]);
-    update(EE_COMBAT_SHOT_MISSILE, &mut m);
+    missile_update(&mut Plan { host: &mut m });
     assert_eq!(m.ops(), vec![EE_COMBAT_SHOT_EFFECTS, EE_COMBAT_SHOT_REFRESH_SOUND]);
 }
 
