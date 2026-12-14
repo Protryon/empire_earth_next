@@ -128,7 +128,6 @@ pub(crate) mod hosts {
 
     /// cbindgen:ignore
     mod sys {
-        pub(crate) use crate::gamecpp::unit_class_host::upgrade_call as ee_units_upgrade_call;
         pub(crate) use ee_sim::units::save_prim::game::ee_units_save_primitive;
         pub(crate) use ee_sim::units::tile_sight_host::ee_units_tile_sight_map;
         pub(crate) use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
@@ -139,11 +138,8 @@ pub(crate) mod hosts {
     }
     use sys::*;
 
-    /// `ee_units_upgrade_call`'s operations (EEUnitClass.cpp).
     use crate::gamecpp::unit_class_host::{load_upgrade, save_upgrade};
-    const UPGRADE_NEW: i32 = 5;
-    const UPGRADE_DELETE: i32 = 6;
-    const UPGRADE_CHANGE_LEVEL: i32 = 7;
+    use ee_sim::units::upgrade_media::game::{create_upgrade, destroy_upgrade};
     /// `kSightExploreUnseen` (ee/EESightCapture.h).
     const SIGHT_EXPLORE_UNSEEN: u32 = 16;
     /// `kSoundSlavery`, `kCivPowerCamouflage`.
@@ -228,11 +224,10 @@ pub(crate) mod hosts {
                 crate::gamecpp::app_direct::upgrade_hit_points(up, kind, io.f[0], p);
             }
             EE_UNITS_PLAYER_CHANGE_LEVEL => {
-                ee_units_upgrade_call(
-                    UPGRADE_CHANGE_LEVEL,
-                    [upgrade(p, a[0] as usize) as u64, a[2] as i32 as isize as usize as u64],
-                    a[1] as i32,
-                );
+                let handle = upgrade(p, a[0] as usize) as u64;
+                ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(handle, |u, (c, proj)| {
+                    ee_sim::units::improvement::change_level_with_classes(u, c, proj, a[1] as i32, a[2] as i32);
+                });
             }
             EE_UNITS_PLAYER_SLAVERY_SOUND => {
                 let sound = crate::preload_media::sound_get(SOUND_SLAVERY);
@@ -288,13 +283,13 @@ pub(crate) mod hosts {
                 }
                 EE_UNITS_PLAYER_BODY_UPGRADE_NEW => {
                     let class = records::uc_at(b as usize);
-                    let upgrade = if class != 0 { ee_units_upgrade_call(UPGRADE_NEW, [0, class as u64], 0) } else { 0 };
+                    let upgrade = if class != 0 { create_upgrade(class as u64) } else { 0 };
                     with_player_mut(player, |pl| pl.objects.upgrades[b as usize] = upgrade).expect("live player");
                 }
                 EE_UNITS_PLAYER_BODY_UPGRADE_DELETE => {
                     let up = upgrade(p, b as usize);
                     if up != 0 {
-                        ee_units_upgrade_call(UPGRADE_DELETE, [up as u64, 0], 0);
+                        destroy_upgrade(up as u64);
                     }
                 }
                 // the control's id crosses the body's integer answer (`EE_UNITS_PLAYER_BODY_ATC_SET` decodes it)
@@ -542,7 +537,7 @@ pub(crate) mod hosts {
         match op {
             EE_UNITS_PLAYER_SAVE_X_DUMMY_DELETE => {
                 if c.dummy != 0 {
-                    ee_units_upgrade_call(UPGRADE_DELETE, [c.dummy as u64, 0], 0);
+                    destroy_upgrade(c.dummy as u64);
                 }
                 0
             }
@@ -553,7 +548,7 @@ pub(crate) mod hosts {
             }
             EE_UNITS_PLAYER_SAVE_X_DUMMY_NEW => {
                 let class = records::uc_at(index as usize);
-                c.dummy = ee_units_upgrade_call(UPGRADE_NEW, [0, class as u64], 0) as P;
+                c.dummy = create_upgrade(class as u64) as P;
                 0
             }
             EE_UNITS_PLAYER_SAVE_X_DUMMY_VERIFY => {

@@ -758,7 +758,7 @@ pub(crate) fn str_free(p: P) {
 }
 
 /// Loads or unloads a player's class media/buttons.
-pub(crate) fn player_class_media(pl: P, class_id: i32, op: i32) {
+pub(crate) fn player_class_media(pl: P, class_id: i32, op: ee_sim::units::upgrade_media::Request) {
     ee_sim::units::host_fwd::player_class_media(pl as u64, class_id, op);
 }
 
@@ -934,18 +934,9 @@ pub(crate) fn rast_clear(secondary: bool, screen: u32, rect: &ee_base::math::typ
 pub(crate) fn pl_upgrade_media(pl: P, idx: usize, load: bool, on_demand: i32) {
     let upg = ee_sim::units::player_upgrades::at(pl as u64, idx);
     if upg != 0 {
-        let op = if load {
-            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD
-        } else {
-            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD
-        };
-        ee_sim::units::upgrade_media::game::ee_units_upgrade_media(
-            upg,
-            op,
-            if load { on_demand } else { 0 },
-            pl as u64,
-            0,
-        );
+        use ee_sim::units::upgrade_media::Request;
+        let request = if load { Request::Load(on_demand) } else { Request::Unload };
+        ee_sim::units::upgrade_media::game::player_media(upg, pl as u64, request);
     }
 }
 

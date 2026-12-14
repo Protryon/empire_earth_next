@@ -268,29 +268,6 @@ pub fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: i32, _y: i32, _f: 
     }
 }
 
-// ---- EEUnitClass.cpp upgrade lock host
-
-/// `ee_units_upgrade_host` (was `EEUnitClass.cpp`).
-/// cbindgen:ignore
-pub fn upgrade_host(op: i32) -> i32 {
-    use ee_base::ts::safe::OwnedSection;
-    use ee_sim::units::upgrade_media::{
-        EE_UNITS_UPGRADE_OP_DATABASE_ENTER, EE_UNITS_UPGRADE_OP_DATABASE_LEAVE, EE_UNITS_UPGRADE_OP_UPGRADE_ENTER,
-        EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE,
-    };
-    use std::sync::LazyLock;
-    static DB_LOCK: LazyLock<OwnedSection> = LazyLock::new(OwnedSection::default);
-    static UPG_LOCK: LazyLock<OwnedSection> = LazyLock::new(OwnedSection::default);
-    match op {
-        EE_UNITS_UPGRADE_OP_DATABASE_ENTER => DB_LOCK.enter(),
-        EE_UNITS_UPGRADE_OP_DATABASE_LEAVE => DB_LOCK.leave(),
-        EE_UNITS_UPGRADE_OP_UPGRADE_ENTER => UPG_LOCK.enter(),
-        EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE => UPG_LOCK.leave(),
-        _ => {}
-    }
-    0
-}
-
 // ---- EEComplexUnit.cpp hosts
 
 /// `ee_units_dop_host` (was `EEComplexUnit.cpp`).

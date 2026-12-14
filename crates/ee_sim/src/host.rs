@@ -81,7 +81,6 @@ pub struct GameHost {
     pub ee_gamecpp_tech_node_set_button: fn(crate::ids::TechNodeId, u32),
     pub ui_post_saved_group: fn(i64),
     pub ui_post_background_media: fn(),
-    pub ee_units_upgrade_call: fn(i32, [u64; 2], i32) -> u64,
     /// One read (`EE_SCENARIO_CAP_*`; EEScenarioCapture.cpp).
     pub ee_scenariocpp_capture: fn(u32, u64, i64, i64) -> i64,
     /// Reads a unit's display name bytes for scenario capture (`EE_SCENARIO_CAP_UNIT_NAME`).
@@ -246,7 +245,8 @@ pub struct GameHost {
     pub ee_rts_player_remove_killed_units: fn(*mut c_void),
     pub ee_rts_world_add_unit_entry: fn(u64, u64),
     pub ee_units_uh_host: fn(i32, u64, u64, i64, i64) -> i64,
-    pub ee_units_upgrade_host: fn(i32) -> i32,
+    pub upgrade_database: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
+    pub upgrade_buttons: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
     pub ee_screens_aem_template_media: fn(usize, u64, bool),
     pub ee_units_uu_host_world: fn(i32, u64, u64, u64, i32, i32, f32) -> u64,
     pub insurance_notice: fn(u64, &[u8]),

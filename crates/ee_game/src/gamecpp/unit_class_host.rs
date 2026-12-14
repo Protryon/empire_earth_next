@@ -1,5 +1,5 @@
 //! `EEUnitClass.cpp` hosts answered directly in Rust (sim round 4):
-//! `ee_units_uc_host`, `ee_units_upgrade_call`, and `EEImprovementHost`.
+//! `ee_units_uc_host` and upgrade serialization.
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
@@ -7,7 +7,8 @@ use core::ffi::c_void;
 use core::ptr::null_mut;
 
 use ee_sim::ids::ClassId;
-use ee_sim::world::{UnitClass, UnitClassUpgrade};
+#[cfg(test)]
+use ee_sim::world::UnitClass;
 
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::P;
@@ -36,76 +37,17 @@ fn load_objects() -> i64 {
     0
 }
 
-struct UpgradeImpHost<'a> {
-    upgrade: &'a mut UnitClassUpgrade,
-    file: *mut c_void,
-    /// Both classes share the upgrade's world borrow. Level changes must not
-    /// re-enter the world when resolving a projectile class.
-    classes: (Option<&'a UnitClass>, Option<&'a UnitClass>),
-}
-
-#[cfg(not(test))]
-impl ee_sim::units::improvement::ImprovementHost for UpgradeImpHost<'_> {
-    fn levels(&self) -> &[i32; ee_sim::units::improvement::LEVELS] {
-        &self.upgrade.levels
-    }
-    fn levels_mut(&mut self) -> &mut [i32; ee_sim::units::improvement::LEVELS] {
-        &mut self.upgrade.levels
-    }
-    fn total(&self) -> i32 {
-        self.upgrade.total_cost
-    }
-    fn set_total(&mut self, v: i32) {
-        self.upgrade.total_cost = v;
-    }
-    fn change_level(&mut self, index: u32, delta: i64) {
-        let (cls, proj) = self.classes;
-        change_level_with_classes(self.upgrade, cls, proj, index as i32, delta as i32);
-    }
-    fn read_levels(&mut self, out: &mut [i32; ee_sim::units::improvement::LEVELS]) -> i32 {
-        sys::ee_units_save_read_levels(ee_sim::units::player_save::SaveCtx::from_ptr(self.file), out)
-    }
-    fn write_levels(&mut self, levels: &[i32; ee_sim::units::improvement::LEVELS]) -> i32 {
-        sys::ee_units_save_write_levels(ee_sim::units::player_save::SaveCtx::from_ptr(self.file), levels)
-    }
-    fn read_long(&mut self, value: &mut i32) -> i32 {
-        let mut io = ee_sim::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(*value), ..Default::default() };
-        let r = sys::ee_units_save_primitive(
-            ee_sim::units::player_save::SaveCtx::from_ptr(self.file),
-            ee_sim::units::player_save::EE_UNITS_PLAYER_SAVE_READ_LONG,
-            &mut io,
-        );
-        *value = io.i as i32;
-        r
-    }
-    fn write_long(&mut self, value: i32) -> i32 {
-        let mut io = ee_sim::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(value), ..Default::default() };
-        sys::ee_units_save_primitive(
-            ee_sim::units::player_save::SaveCtx::from_ptr(self.file),
-            ee_sim::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_LONG,
-            &mut io,
-        )
-    }
-    fn name_load(&mut self) -> i32 {
-        self.upgrade.name_mut().load(&mut ee_base::fs::CppFile(self.file))
-    }
-    fn name_save(&mut self) -> i32 {
-        self.upgrade.name().save(&mut ee_base::fs::CppFile(self.file))
-    }
-}
-
+#[cfg(test)]
+use ee_sim::units::improvement::change_level_with_classes;
+use ee_sim::units::improvement::Record;
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
     pub(crate) use crate::screens::area_effect_ffi::ee_screens_ae_covers;
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
     pub(crate) use ee_sim::units::pm::ee_units_pm_model;
-    pub(crate) use ee_sim::units::save_prim::game::{
-        ee_units_save_primitive, ee_units_save_read_levels, ee_units_save_write_levels,
-    };
     pub(crate) use ee_sim::units::script::game::ee_units_script_get;
     pub(crate) use ee_sim::units::uc_class::game::ee_units_uc_class;
-    pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
 }
 
 /// Read a registered dbobjects row by value. Its address identifies a byte
@@ -184,28 +126,6 @@ impl ClassOp<'_> {
         }
         Some(0)
     }
-}
-
-fn change_level_with_classes(
-    upg: &mut UnitClassUpgrade,
-    cls: Option<&UnitClass>,
-    proj: Option<&UnitClass>,
-    imp: i32,
-    delta: i32,
-) {
-    let Some(cls) = cls else { return };
-    let imps = ee_data::tables::upgrade_by_addr(cls.links.mImprovements.raw() as usize);
-    ee_sim::units::improve::ee_units_improve_change_level_records(
-        &cls.fields,
-        imps.as_ref(),
-        &mut upg.fields,
-        &cls.fields,
-        proj.map(|p| &p.fields),
-        &mut upg.levels,
-        &mut upg.total_cost,
-        imp,
-        delta,
-    );
 }
 
 pub(crate) fn tag_chain(unit: u64, index: usize) -> Option<ee_sim::units::uc_create::TagChain> {
@@ -338,16 +258,6 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
             #[cfg(test)]
             0
         }
-        EE_UNITS_UC_R_UPGRADE_REAPPLY => {
-            #[cfg(not(test))]
-            {
-                ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(a, |upg, (c, p)| {
-                    let mut host = UpgradeImpHost { upgrade: upg, file: null_mut(), classes: (c, p) };
-                    ee_sim::units::improvement::reapply(&mut host);
-                });
-            }
-            0
-        }
         EE_UNITS_UC_EFFECT_OWNER => {
             ee_sim::ids::AreaOwnerHandle::opt_raw(crate::screens::area_effect_obj::fields(a as usize).mUnit) as usize
                 as i64
@@ -432,7 +342,7 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
 #[cfg(not(test))]
 pub(crate) fn load_upgrade(upgrade: P, file: P, major: u32, minor: u32) -> i32 {
     ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade as u64, |upgrade, classes| {
-        let mut host = UpgradeImpHost { upgrade, file: file as *mut c_void, classes };
+        let mut host = Record { upgrade, file: ee_sim::units::player_save::SaveCtx(file), classes };
         ee_sim::units::improvement::upgrade_load(&mut host, major, minor)
     })
     .unwrap_or(0)
@@ -441,61 +351,10 @@ pub(crate) fn load_upgrade(upgrade: P, file: P, major: u32, minor: u32) -> i32 {
 #[cfg(not(test))]
 pub(crate) fn save_upgrade(upgrade: P, file: P) -> i32 {
     ee_sim::world::unit_class_upgrade::with_upgrade_mut(upgrade as u64, |upgrade| {
-        let mut host = UpgradeImpHost { upgrade, file: file as *mut c_void, classes: (None, None) };
+        let mut host = Record { upgrade, file: ee_sim::units::player_save::SaveCtx(file), classes: (None, None) };
         ee_sim::units::improvement::upgrade_save(&mut host)
     })
     .unwrap_or(0)
-}
-
-/// `ee_units_upgrade_call` (was `EEUnitClass.cpp`).
-/// cbindgen:ignore
-pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
-    use ee_sim::units::upgrade_media::*;
-    let [upgrade, value] = objs;
-    match op {
-        0 => game::ee_units_upgrade_media(upgrade, EE_UNITS_UPGRADE_MEDIA_SET, arg, 0, value),
-        1 => {
-            #[cfg(not(test))]
-            if let Some(src_levels) = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u| u.levels) {
-                ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(value, |dst, (c, p)| {
-                    let mut host = UpgradeImpHost { upgrade: dst, file: null_mut(), classes: (c, p) };
-                    ee_sim::units::improvement::copy_levels_to(&mut host, &src_levels);
-                });
-            }
-            0
-        }
-        5 => {
-            let cls_id = ee_sim::world::unit_class::class_id_of_handle(value);
-            let handle = ee_sim::world::unit_class_upgrade::new_upgrade(cls_id);
-            #[cfg(not(test))]
-            sys::uc_rest_call(ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT, (0, 0), (handle, 0, 0));
-            handle
-        }
-        6 => {
-            if upgrade != 0 {
-                game::ee_units_upgrade_media(upgrade, EE_UNITS_UPGRADE_MEDIA_DESTROY, 0, 0, 0);
-                drop(ee_sim::world::unit_class_upgrade::remove_upgrade(upgrade));
-            }
-            0
-        }
-        7 => {
-            #[cfg(not(test))]
-            {
-                ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (c, p)| {
-                    change_level_with_classes(u, c, p, arg, value as i32);
-                });
-            }
-            0
-        }
-        8 => game::ee_units_upgrade_media(
-            upgrade,
-            arg,
-            if arg == EE_UNITS_UPGRADE_MEDIA_LOAD { 0x7f } else { 0 },
-            value,
-            0,
-        ),
-        _ => 0,
-    }
 }
 
 #[cfg(test)]
@@ -517,17 +376,20 @@ mod upgrade_level_tests {
 
     #[test]
     fn media_reads_only_registered_upgrades_and_delete_is_idempotent() {
-        use ee_sim::units::upgrade_media::{EE_UNITS_MEDIA_SELECTION, EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND};
+        use ee_sim::units::upgrade_media::{
+            game::{destroy_upgrade, sound},
+            EE_UNITS_MEDIA_SELECTION,
+        };
         use ee_sim::world::unit_class_upgrade::{new_upgrade, with_upgrade, with_upgrade_mut};
         let handle = new_upgrade(None);
         with_upgrade_mut(handle, |u| u.links.set_media_slot(EE_UNITS_MEDIA_SELECTION, 123)).unwrap();
-        let read = || upgrade_call(8, [handle, 0], EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND);
+        let read = || sound(handle, true, 0);
         assert_eq!(read(), 123);
-        upgrade_call(6, [handle, 0], 0);
+        destroy_upgrade(handle);
         assert!(with_upgrade(handle, |_| ()).is_none());
         assert_eq!(read(), 0);
-        upgrade_call(6, [handle, 0], 0);
-        assert_eq!(upgrade_call(8, [0, 0], EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND), 0);
+        destroy_upgrade(handle);
+        assert_eq!(sound(0, true, 0), 0);
     }
 
     #[test]

@@ -169,8 +169,6 @@ pub const EE_UNITS_UC_R_FACES_POINT: i32 = 3165;
 pub const EE_UNITS_UC_R_VEC_TILES_SIZE: i32 = 3166;
 /// tile vector `a`'s `clear()`
 pub const EE_UNITS_UC_R_VEC_TILES_CLEAR: i32 = 3167;
-/// upgrade `a`'s `mImprovement.Reapply(mUnitClass, upgrade)`
-pub const EE_UNITS_UC_R_UPGRADE_REAPPLY: i32 = 3176;
 // (the buildings' host, EEUnitClassBuildings.cpp: 3180..3199)
 /// Volcano class handle, or zero if unavailable.
 pub const EE_UNITS_UCB_R_VOLCANO_CLASS: i32 = 3180;
@@ -713,8 +711,8 @@ pub fn upgrade_init<H: UcHost + UcRestRust + ?Sized>(h: &mut H, upgrade: u64) {
     for (slot, value) in media {
         h.set_upgrade_media(handle, slot, value as u64);
     }
-    let copied = with_upgrade_and_classes_mut(upgrade, |u, (base, projectile)| {
-        let class = &base?.fields;
+    with_upgrade_and_classes_mut(upgrade, |u, (base, projectile)| {
+        let Some(class) = base.map(|b| &b.fields) else { return };
         crate::units::improve::ee_units_upgrade_set_range(
             &mut u.fields,
             class,
@@ -722,18 +720,12 @@ pub fn upgrade_init<H: UcHost + UcRestRust + ?Sized>(h: &mut H, upgrade: u64) {
             class.mRange,
         );
         crate::units::stats::init(&mut u.fields, class);
-        Some(())
-    })
-    .flatten();
-    if copied.is_none() {
-        return;
-    }
-    let mut s = S { h, class: 0, unit: 0 };
-    s.a(EE_UNITS_UC_R_UPGRADE_REAPPLY, upgrade);
-    with_upgrade_and_classes_mut(upgrade, |u, (base, _)| {
-        if let Some(class) = base {
-            crate::units::stats::init_finish(&mut u.fields, &class.fields);
-        }
+        crate::units::improvement::reapply(&mut crate::units::improvement::Record {
+            upgrade: u,
+            classes: (base, projectile),
+            file: (),
+        });
+        crate::units::stats::init_finish(&mut u.fields, class);
     });
 }
 
@@ -845,7 +837,7 @@ pub mod game {
 
     impl UcRestRust for GameR {
         fn set_upgrade_media(&mut self, upgrade: crate::ids::StatsHandle, slot: usize, value: u64) {
-            crate::units::host_fwd::upgrade_set_media(upgrade.raw_u64(), slot, value);
+            crate::units::upgrade_media::game::set_slot(upgrade, slot, value);
         }
 
         fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {

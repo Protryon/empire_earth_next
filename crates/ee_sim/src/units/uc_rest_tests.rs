@@ -252,13 +252,14 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     let (_classes, _) = crate::world::unit_class::install_test_classes(vec![Some(base)]);
     let upgrade = new_upgrade(Some(crate::ids::ClassId::new(0)));
     let mut h = Mock::default();
+    crate::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| u.total_cost = 79).unwrap();
     upgrade_init(&mut h, upgrade);
     assert_eq!(
         h.args(-6),
         [(1, 20), (4, 21), (5, 22), (2, 23), (3, 24), (6, 25), (7, 26)].map(|(slot, value)| (upgrade, slot, value))
     );
-    assert_eq!(h.at(EE_UNITS_UC_R_UPGRADE_REAPPLY), 7);
     let u = remove_upgrade(upgrade).unwrap();
+    assert_eq!(u.total_cost, 0);
     assert_eq!((u.fields.mRange, u.fields.mScale), (11.0, 1.5));
     assert!(u.fields.mIsInitialized);
 }
