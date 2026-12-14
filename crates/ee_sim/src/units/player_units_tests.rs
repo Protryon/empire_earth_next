@@ -30,6 +30,51 @@ struct World {
 }
 
 impl PlayerHost for World {
+    fn next_unit(&mut self, previous: i64) -> i64 {
+        let index = if previous == 0 { 0 } else { self.order.iter().position(|&u| u == previous).map_or(0, |i| i + 1) };
+        self.order.get(index).copied().unwrap_or(0)
+    }
+    fn next_complex(&mut self, previous: i64) -> i64 {
+        let mut unit = self.next_unit(previous);
+        while unit != 0 && self.units[unit as usize - 1].complex == 0 {
+            unit = self.next_unit(unit)
+        }
+        unit
+    }
+    fn player_count(&mut self) -> i64 {
+        self.players
+    }
+    fn player_id(&mut self) -> i64 {
+        self.me
+    }
+    fn player_at(&mut self, index: i64) -> i64 {
+        100 + index
+    }
+    fn swapped_out(&mut self, _: u64) -> bool {
+        false
+    }
+    fn queue_tech(&mut self, _: u64, i: usize) -> i32 {
+        self.queue[i]
+    }
+    fn pending_population(&mut self) -> i32 {
+        self.pending.iter().copied().fold(0, i32::wrapping_add)
+    }
+    fn set_contains(&mut self, _: i32, t: u32) -> bool {
+        self.set.contains(&i64::from(t))
+    }
+    fn container_category(&mut self, u: u64) -> i32 {
+        if u == 99 {
+            CATEGORY_FORTRESS
+        } else {
+            0
+        }
+    }
+    fn complex_values(&mut self, _: u64) -> [i32; 2] {
+        [self.values.0, self.values.1]
+    }
+    fn generate(&mut self) -> f32 {
+        self.draws.remove(0)
+    }
     fn node(&mut self, tech: i32) -> i64 {
         self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as i64 + 1)
     }
@@ -117,34 +162,7 @@ impl PlayerHost for World {
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
         let a = io.i;
         match op {
-            EE_UNITS_PLAYER_NEXT_UNIT | EE_UNITS_PLAYER_NEXT_COMPLEX => {
-                let at = self.order.iter().position(|&u| u == a[0]).map_or(0, |p| p + 1);
-                let mut rest = self.order.iter().skip(if a[0] == 0 { 0 } else { at });
-                if op == EE_UNITS_PLAYER_NEXT_COMPLEX {
-                    rest.find(|&&u| self.units[u as usize - 1].complex != 0).copied().unwrap_or(0)
-                } else {
-                    rest.next().copied().unwrap_or(0)
-                }
-            }
-            EE_UNITS_PLAYER_NUM_PLAYERS => self.players,
-            EE_UNITS_PLAYER_ID => self.me,
-            EE_UNITS_PLAYER_AT => 100 + a[0],
-            EE_UNITS_PLAYER_SWAP_KIND => 0,
-            EE_UNITS_PLAYER_BUILD_QUEUE_TECH => self.queue[a[1] as usize] as i64,
-            EE_UNITS_PLAYER_PENDING_COUNT => self.pending.len() as i64,
-            EE_UNITS_PLAYER_PENDING_POPULATION => self.pending[a[0] as usize] as i64,
-            EE_UNITS_PLAYER_SET_CONTAINS => i64::from(self.set.contains(&a[1])),
             EE_UNITS_PLAYER_DEAD_STATISTIC => 7,
-            EE_UNITS_PLAYER_CONTAINER_CATEGORY => i64::from(a[0] == 99) * CATEGORY_FORTRESS as i64,
-            EE_UNITS_PLAYER_COMPLEX_VALUES => {
-                io.i[0] = self.values.0 as i64;
-                io.i[1] = self.values.1 as i64;
-                0
-            }
-            EE_UNITS_PLAYER_GENERATE => {
-                io.f[0] = self.draws.remove(0);
-                0
-            }
             EE_UNITS_PLAYER_SET_VALUE => {
                 self.log.push(format!("{op} {} {} {}", a[0], a[1], a[2]));
                 0
@@ -566,6 +584,12 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     struct Slavery(World);
     impl PlayerHost for Slavery {
+        fn next_unit(&mut self, previous: i64) -> i64 {
+            self.0.next_unit(previous)
+        }
+        fn generate(&mut self) -> f32 {
+            self.0.generate()
+        }
         fn local(&self) -> bool {
             true
         }

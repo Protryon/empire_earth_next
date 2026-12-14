@@ -120,7 +120,6 @@ impl PlayerEdit {
 /// while these player and unit references are live.
 enum PlayerRead {
     LogLost,
-    Contains,
     TownPatrol,
     First,
     Next,
@@ -140,7 +139,6 @@ impl PlayerRead {
                 world.shared.log.unit_lost(world, p, a);
                 0
             }
-            Self::Contains => i64::from(crate::app::unit_sets::contains_in(world, a as u32 as usize, io.i[1] as u32)),
             Self::TownPatrol => {
                 world.towns().get(a)?.town.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw) as i64
             }
@@ -166,14 +164,13 @@ pub fn player(
 ) -> Option<i64> {
     use crate::units::player_split::*;
     use crate::units::player_split_more::*;
-    use crate::units::player_units::{EE_UNITS_PLAYER_CLEAR_FOOTPRINT, EE_UNITS_PLAYER_NEXT_COMPLEX};
+    use crate::units::player_units::EE_UNITS_PLAYER_CLEAR_FOOTPRINT;
     use crate::world::{WorldRead, WorldView};
     if !crate::world::game_hooks::is_installed() {
         return None;
     }
     let query = match op {
         crate::units::player_units::EE_UNITS_PLAYER_LOG_LOST => Some(PlayerRead::LogLost),
-        crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS => Some(PlayerRead::Contains),
         EE_UNITS_PLAYER_X_TOWN_PATROL_OF => Some(PlayerRead::TownPatrol),
         EE_UNITS_PLAYER_X_FIRST_UNIT => Some(PlayerRead::First),
         EE_UNITS_PLAYER_X_NEXT_UNIT => Some(PlayerRead::Next),
@@ -215,13 +212,8 @@ pub fn player(
                     crate::units::player_units::ee_units_player_units(&refs, 7, uv, false, false);
                     return Some(0);
                 }
-                pu::EE_UNITS_PLAYER_SWAP_KIND => return Some(crate::app::active::swap_kind(u0)),
                 crate::units::player_areas::EE_UNITS_PLAYER_RANDOM => {
                     return Some(crate::units::uc_view::physics_random_range(u0 as i32, a1 as i32) as i64)
-                }
-                pu::EE_UNITS_PLAYER_GENERATE => {
-                    io.f[0] = crate::units::uc_view::physics_generate();
-                    return Some(0);
                 }
                 EE_UNITS_PLAYER_X_SET_FLIGHT_TIME => {
                     edit_unit(u0, |u| u.complex.mFlightTime = a1 as i32);
@@ -284,13 +276,6 @@ pub fn player(
             }
         }
         match op {
-            EE_UNITS_PLAYER_NEXT_COMPLEX => {
-                return Some(crate::units::player_body::next_complex_unit(
-                    &mut crate::units::group_host::GameGroups,
-                    p,
-                    a0 as u64,
-                ) as i64)
-            }
             // `gResource->GetString(a[0], *(UWideString*)a[1])` (player/tech round 12: was EEPlayer.cpp's case)
             EE_UNITS_PLAYER_X_STRING => {
                 if let Some(text) = ee_base::util::strings::resource_string_for_get(a0 as u16) {
