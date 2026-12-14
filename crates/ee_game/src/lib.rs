@@ -215,29 +215,6 @@ fn dispatch_llm_request(req: ee_sim::ai::llm::LlmRequest, on_complete: ee_sim::a
     })
 }
 
-// ee_combat's mirrors of ee_units' goal host and block, and the operation numbers it copies
-#[cfg(not(test))]
-const _: () = {
-    use std::mem::{align_of, size_of};
-    assert!(
-        size_of::<ee_sim::units::rust_goal::EeUnitsGoalIo>()
-            == size_of::<ee_sim::combat::goal_objects::EeCombatGoalIo>()
-    );
-    assert!(
-        align_of::<ee_sim::units::rust_goal::EeUnitsGoalIo>()
-            == align_of::<ee_sim::combat::goal_objects::EeCombatGoalIo>()
-    );
-    assert!(
-        size_of::<ee_sim::units::rust_goal::EeUnitsGoalHost>()
-            == size_of::<ee_sim::combat::goal_objects::EeCombatGoalTable>()
-    );
-    assert!(ee_sim::units::rust_goal::EE_UNITS_GOAL_HOST_NEW_GOAL == 16);
-    assert!(ee_sim::units::rust_goal::EE_UNITS_GOAL_HOST_APPEND == 20);
-    assert!(ee_sim::units::rust_goal::EE_UNITS_GOAL_HOST_UNIT_ID == 3);
-    assert!(ee_sim::units::rust_goal::EE_UNITS_GOAL_HOST_UNIT_TILE == 4);
-    assert!(ee_sim::units::rust_goal::EE_UNITS_GOAL_HOST_HIT_POINTS == 64);
-};
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,52 +222,6 @@ mod tests {
     #[test]
     fn abi_version_is_exported_unchanged() {
         assert_eq!(ee_rust_abi_version(), EE_RUST_ABI_VERSION);
-    }
-}
-
-/// Check the remaining shared combat and simulation host operation space.
-#[cfg(test)]
-mod goal_op_tables {
-    use std::collections::BTreeMap;
-
-    fn consts(source: &str, prefix: &str) -> BTreeMap<String, i64> {
-        let mut out = BTreeMap::new();
-        for line in source.lines() {
-            let line = line.trim();
-            let Some(rest) = line.strip_prefix("pub const ").or_else(|| line.strip_prefix("pub(crate) const ")) else {
-                continue;
-            };
-            let Some((name, value)) = rest.split_once(": i32 = ") else { continue };
-            if !name.starts_with(prefix) {
-                continue;
-            }
-            if let Ok(v) = value.trim_end_matches(';').trim().parse::<i64>() {
-                out.insert(name.to_string(), v);
-            }
-        }
-        out
-    }
-
-    const UNITS: &str = include_str!("../../ee_sim/src/units/rust_goal.rs");
-    const DISPATCH: &str = include_str!("../../ee_sim/src/combat/goal_dispatch.rs");
-    const OBJECTS: &str = include_str!("../../ee_sim/src/combat/goal_objects.rs");
-    const ATTACK: &str = include_str!("../../ee_sim/src/combat/goal_attack.rs");
-    const HEAL: &str = include_str!("../../ee_sim/src/combat/goal_heal.rs");
-
-    #[test]
-    fn the_crates_goal_operations_do_not_overlap() {
-        let host = consts(UNITS, "EE_UNITS_GOAL_HOST_");
-        assert!(host.len() > 20);
-        let mut combat = consts(DISPATCH, "EE_COMBAT_G_");
-        combat.extend(consts(OBJECTS, "EE_COMBAT_G_"));
-        combat.extend(consts(ATTACK, "EE_COMBAT_G_"));
-        combat.extend(consts(HEAL, "EE_COMBAT_G_"));
-        assert!(combat.len() > 10, "the combat tables were not read: {}", combat.len());
-        for (name, value) in &combat {
-            for (other, v) in &host {
-                assert_ne!(value, v, "{name} = {value} is also {other}");
-            }
-        }
     }
 }
 

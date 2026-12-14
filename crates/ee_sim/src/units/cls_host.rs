@@ -775,28 +775,6 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
     })
 }
 
-impl crate::units::uai_cond::UaiHost for ClsGame {
-    fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
-        let id = crate::units::rec::with_unit(unit, |u| u.complex.mBehavior).flatten();
-        crate::world::unit_fields::behavior_fields(id).unwrap_or_default()
-    }
-    fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
-        crate::units::ucp_people::game::conversion(priest, target)
-    }
-    fn uai(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsCondIo) -> i64 {
-        if op == crate::units::uai_cond::EE_UNITS_UAI_WAIT_SCALE {
-            return crate::units::uai_cond::UNIT_AI_WAIT_SCALE;
-        }
-        if let Some(v) = crate::units::cu_view::cond_host_view(op, a, b, c, io) {
-            return v;
-        }
-        cond_host(op, a, b, c, d, Some(io))
-    }
-    fn uai_location(&mut self, unit: u64) -> [f32; 3] {
-        CondHost::location(self, unit)
-    }
-}
-
 /// Resolve the unit link, flags and optional condition body in the same
 /// arena read. Evaluation can re-enter the game and must run after the read.
 fn condition_goal(unit: u64, state: bool, event: Option<u32>) -> Option<(cond::Goal, bool)> {
@@ -865,7 +843,7 @@ impl CondHost for ClsGame {
         if let Some(v) = crate::units::uai_cond::compound(self, op, a, b, c, io) {
             return v;
         }
-        if let Some(v) = crate::units::cu_view::cond_host_view(op, a, b, c, io) {
+        if let Some(v) = crate::units::cu_view::cond_host_view(op, a, b) {
             return v;
         }
         cond_host(op, a, b, c, d, Some(io))
@@ -880,15 +858,17 @@ impl CondHost for ClsGame {
     }
 }
 
-/// `EEUnitClass::EvaluateCondition`: the answer (0, 1, 2), or a shot's kind for ee_combat's answer (-1 the torpedo,
-/// -2 the missile, -3 the projectile).
+/// Resolve the condition directly, including any shot-specific goal test.
 pub fn ee_units_cls_condition(class: u64, unit: u64, event: u32) -> i32 {
-    match cond::condition(&mut ClsGame(Game), class, unit, event) {
-        Answer::Value(v) => v,
-        Answer::Combat(CombatKind::Torpedo) => -1,
-        Answer::Combat(CombatKind::Missile) => -2,
-        Answer::Combat(CombatKind::Projectile) => -3,
-    }
+    use crate::combat::goals::{EE_COMBAT_GOAL_MISSILE, EE_COMBAT_GOAL_PROJECTILE, EE_COMBAT_GOAL_TORPEDO};
+    let kind = match cond::condition(&mut ClsGame(Game), class, unit, event) {
+        Answer::Value(value) => return value,
+        Answer::Combat(CombatKind::Torpedo) => EE_COMBAT_GOAL_TORPEDO,
+        Answer::Combat(CombatKind::Missile) => EE_COMBAT_GOAL_MISSILE,
+        Answer::Combat(CombatKind::Projectile) => EE_COMBAT_GOAL_PROJECTILE,
+    };
+    let target = crate::combat::cg_query::cgq_shot_target(unit);
+    crate::combat::cg_goal::ee_units_cg_condition(kind, unit, event, target, 0, class)
 }
 
 /// `EEUnitClass::BaseEvaluateCondition` (the common answer of the class `class`).

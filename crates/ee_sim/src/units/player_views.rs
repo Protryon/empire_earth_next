@@ -1,19 +1,6 @@
-//! The player host's plain operations answered through the world views (the object-storage plan's lane P): the
-//! reads of a unit, its class and complex unit, the player and the world that `EEPlayerHost` (EEPlayer.cpp) used to
-//! answer. [`FnHost`](crate::units::player::EeUnitsPlayerRefs) asks [`answer`] before calling the C++; the other operations
-//! (virtuals, the towns and herds, the tech tree, the RNG, the sound and UI) stay host calls. The unit tests' hosts
-//! answer every operation themselves, so the bodies' tests are unchanged.
+//! Unit bookkeeping and player roster snapshots.
 
 use super::player::PlayerQuery;
-#[cfg(not(test))]
-use crate::units::patrol_group::{game_dereference, game_last, game_remove, reference};
-use crate::units::player::EeUnitsPlayerIo;
-use crate::units::player_areas::{EE_UNITS_PLAYER_AREA_AT, EE_UNITS_PLAYER_AREA_COUNT};
-#[cfg(not(test))]
-use crate::units::player_split_more::{
-    EE_UNITS_PLAYER_X_PG_DEREFERENCE, EE_UNITS_PLAYER_X_PG_LAST, EE_UNITS_PLAYER_X_PG_REFERENCE,
-    EE_UNITS_PLAYER_X_PG_REMOVE,
-};
 use crate::units::player_units::EeUnitsPlayerUnit;
 use crate::world::{ClassView, UnitView, WorldView};
 
@@ -98,40 +85,4 @@ impl PlayerQuery for InSet {
     fn read(self, w: &crate::World, _: u64) -> bool {
         crate::app::unit_sets::contains_in(w, self.0 as u32 as usize, self.1)
     }
-}
-/// The answer of a plain operation `op` of player `player`'s host (None: the C++ answers it).
-pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
-    // no game hooks yet (a unit test's host never gets here: its hosts answer every operation)
-    if !crate::world::game_hooks::is_installed() {
-        return None;
-    }
-    crate::units::rec::with_read(|t| {
-        let me = crate::units::rec::player_view(t, player)?;
-        let (a0, a1) = (io.i[0], io.i[1]);
-        Some(match op {
-            EE_UNITS_PLAYER_AREA_COUNT => (if a0 == 0 { me.towns_len() } else { me.herds_len() }) as i64,
-            // the patrol groups (patrol_group.rs)
-            #[cfg(not(test))]
-            EE_UNITS_PLAYER_X_PG_LAST => game_last(a0 as u64) as i64,
-            #[cfg(not(test))]
-            EE_UNITS_PLAYER_X_PG_REMOVE => {
-                game_remove(a0 as u64, a1 as u64);
-                0
-            }
-            #[cfg(not(test))]
-            EE_UNITS_PLAYER_X_PG_REFERENCE => {
-                reference(a0 as u64);
-                0
-            }
-            #[cfg(not(test))]
-            EE_UNITS_PLAYER_X_PG_DEREFERENCE => {
-                game_dereference(a0 as u64);
-                0
-            }
-            EE_UNITS_PLAYER_AREA_AT => {
-                (if a0 == 0 { me.town_handle(a1 as usize) } else { me.herd_handle(a1 as usize) }) as i64
-            }
-            _ => return None,
-        })
-    })
 }

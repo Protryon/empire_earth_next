@@ -79,7 +79,7 @@ fn can_heal_asks_the_set_only_in_range() {
     row[0x8c] = 7;
     crate::app::unit_sets::load_record_in(&mut m.world, &row);
     assert!(can_heal_target(&mut m, a, b));
-    let w: Vec<i32> = m.records[1].data.chunks_exact(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect();
+    let w: Vec<i32> = m.records[1].data.as_chunks::<4>().0.iter().copied().map(i32::from_le_bytes).collect();
     assert_eq!(w, [1, 1, 10, 100, 0.9_f32.to_bits() as i32, 0, 1, 1, 1, 1]);
     m.edit(b).complex.mIsBuilt = false;
     assert!(!can_heal_target(&mut m, a, b));

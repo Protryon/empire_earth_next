@@ -10,7 +10,7 @@
 
 use std::ffi::c_void;
 
-use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_TOWNS};
+use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use crate::app::ambient::{
@@ -305,10 +305,10 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P) {
     {
         return;
     }
-    let towns = player_op(local as u64, EE_UNITS_LISTS_TOWNS, ListOp::Len) as i64;
+    let towns = player_op(local as u64, PlayerList::Towns, ListOp::Len) as i64;
     for i in (0..towns).rev() {
         // the town's area (an EEAIArea is its record)'s HullContains
-        let town = player_op(local as u64, EE_UNITS_LISTS_TOWNS, ListOp::At(i as usize)) as usize;
+        let town = player_op(local as u64, PlayerList::Towns, ListOp::At(i as usize)) as usize;
         let area = (town) as *const ee_sim::astar::area::EeAStarAreaRecord;
         let point = ee_sim::astar::hull::EeHullPoint::new(r.mTileX as _, r.mTileY as _);
         // SAFETY: a live town of the player

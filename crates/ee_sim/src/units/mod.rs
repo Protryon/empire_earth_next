@@ -154,8 +154,6 @@ pub mod player_roster;
 pub mod player_save;
 #[cfg(not(test))]
 pub mod player_save_members;
-pub mod player_split;
-pub mod player_split_more;
 pub mod player_stats;
 pub mod player_tick;
 pub mod player_units;
@@ -204,7 +202,6 @@ mod uc_fwd_view;
 #[cfg(not(test))]
 pub(crate) mod uc_host_fwd;
 pub mod uc_is;
-mod uc_kind_view;
 pub mod uc_media;
 #[cfg(test)]
 mod uc_mock;

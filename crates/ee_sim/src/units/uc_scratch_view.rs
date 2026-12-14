@@ -5,60 +5,21 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::combat::captured::{ee_combat_heal_captured, ee_combat_regenerate_captured, ee_combat_timer_captured};
-use crate::combat::{
-    EeCombatHealIn, EeCombatHealOut, EeCombatRegenerateIn, EeCombatRegenerateOut, EeCombatTimerIn, EeCombatTimerOut,
-};
-use crate::units::rec::unit_view;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
-use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
-use crate::units::uc_rest::{
-    EE_UNITS_UC_R_CLASS_DEREFERENCE, EE_UNITS_UC_R_ELEVATION_ATTACKER, EE_UNITS_UC_R_ELEVATION_LAUNCHER,
-    EE_UNITS_UC_R_ELEVATION_TARGET, EE_UNITS_UC_R_SET_GONE_TIME, EE_UNITS_UC_R_VEC_TILES_CLEAR,
-    EE_UNITS_UC_R_VEC_TILES_SIZE,
-};
 use crate::units::uc_view::Ctx;
-use crate::units::ucs_impact::EE_UNITS_UCS_GROUND_POINT;
-use crate::world::unit_fields::EeUnitsEffectHandle;
-use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::GeTransformation;
 
 #[derive(Default)]
 pub(crate) struct Scratch {
     pub(crate) capture: crate::combat::cg_query::CaptureScope,
-    timer: EeCombatTimerOut,
-    heal: EeCombatHealOut,
-    regenerate: EeCombatRegenerateOut,
-    handle: EeUnitsEffectHandle,
-    tile: Tile,
-    pub(super) surrounding: Vec<Tile>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.
     pub(super) tags: Vec<crate::geom::graphic::Tag>,
 }
 
-type Tile = [i32; 2];
-
-// the map's C++ reads (EEPhysics.cpp, EEFOFindNewTargetNearOldTarget.cpp)
-
-#[inline]
-fn ptr_mut<T>(h: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
-/// `(int32_t)` of a `long` member, as the formulas' inputs took them.
-fn i(v: i32) -> i32 {
-    v as i32
-}
 
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
-pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
+pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
     match op {
-        UcTypedOp::CombatTimers { unit, .. } => {
-            crate::units::ucp_people::game::combat_timers(unit);
-            0
-        }
         UcTypedOp::TickStart { unit, remember, out } => {
             *out = if remember {
                 crate::units::rec::with_unit_mut(unit, UnitTick::read_and_remember)
@@ -91,22 +52,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             }
             0
         }
-        UcTypedOp::Ballistic { unit, from, to, pitch, .. } => {
-            crate::units::uc_host_fwd::ballistic(unit, from, to, pitch).unwrap_or(0)
-        }
-        UcTypedOp::Elevation { input, out, .. } => {
-            *out = crate::combat::captured::ee_combat_elevation_captured(input);
-            0
-        }
-        UcTypedOp::AirSound { class, unit, sound, volume, pan, pitch } => {
-            crate::units::uc_host_fwd::air_sound(
-                class,
-                unit,
-                sound,
-                &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
-            );
-            0
-        }
         UcTypedOp::TurretTransform { unit, index, out, .. } => {
             let model = crate::units::host_fwd::unit_model(unit);
             if let Some(part) = crate::world::game_hooks::shared().graphics.turret(model, index) {
@@ -133,66 +78,23 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             *out = [point.x, point.y, point.z];
             0
         }
-        UcTypedOp::UpdateUnitTile { unit, matrix, .. } => {
-            scratch.tile = crate::units::uu_body::game::update_tile(unit, matrix);
-            0
-        }
-        UcTypedOp::AlignYaw { target, placement, adjusted, .. } => {
-            let Some(m) = crate::units::rec::with_unit(target, |u| u.physical_model.location.m) else {
-                return 0;
-            };
-            let mut adj = GeTransformation { m };
-            let yaw = GeTransformation { m: *placement }.orientation().yaw;
-            adj.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-            *adjusted = adj.m;
-            crate::units::u12a_small::game::set_transformation_of(target, adjusted, true);
-            0
-        }
-        UcTypedOp::CreateUnitAt { op, unit, target_class, m, player, .. } => {
-            use crate::units::uck_dispatch::game::create_unit_at;
-            match op {
-                EE_UNITS_UC_CREATE_AT => {
-                    let Some(pid) = crate::world::game_hooks::with_world(|w| {
-                        let u = crate::units::rec::unit_in(w, unit)?;
-                        let ph = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-                        Some(w.player_by_handle(ph)?.rts.mPlayerID as i64)
-                    }) else {
-                        return 0;
-                    };
-                    create_unit_at(target_class, unit, Some(m), pid, 0)
-                }
-                EE_UNITS_UC_CREATE_AT_FOR => create_unit_at(target_class, 0, Some(m), player as i32 as i64, 0),
-                EE_UNITS_UC_CREATE_AT_BY => create_unit_at(target_class, unit, Some(m), player as i32 as i64, 0),
-                _ => 0,
-            }
-        }
     }
 }
 
 /// The statement `op` when it is one of the scratch values'.
-pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let interval = || crate::tech::civ::rules().combat.regeneration_interval;
+pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
     Some(match op {
-        EE_UNITS_UC_TAG_LIST | EE_UNITS_UC_RIPPLE_TAGS | EE_UNITS_UC_FIND_TURRET_PART => {
-            use crate::geom::graphic::Tags;
+        EE_UNITS_UC_RIPPLE_TAGS => {
             let model = crate::units::host_fwd::unit_model_state(x.unit);
-            let (animation, selection) = if op == EE_UNITS_UC_RIPPLE_TAGS {
-                (model.animation as u8 as usize, Tags::Kind(0x22))
-            } else if op == EE_UNITS_UC_FIND_TURRET_PART {
-                (model.animation, Tags::WeaponWithTurrets)
-            } else {
-                (model.animation, Tags::Weapon)
-            };
-            let part = crate::world::game_hooks::shared().graphics.part(model.handle, animation, selection);
-            let result = if op == EE_UNITS_UC_FIND_TURRET_PART {
-                part.turret_for(model.weapon_tag).map_or(-1, i64::from)
-            } else {
-                i64::from(part.tag_count.is_some())
-            };
+            let part = crate::world::game_hooks::shared().graphics.part(
+                model.handle,
+                model.animation as u8 as usize,
+                crate::geom::graphic::Tags::Kind(0x22),
+            );
             scratch.tags = part.points;
-            result
+            i64::from(part.tag_count.is_some())
         }
-        EE_UNITS_UC_TAG_COUNT | EE_UNITS_UC_TAGS_SIZE => {
+        EE_UNITS_UC_TAGS_SIZE => {
             if x.a == 0 {
                 0
             } else {
@@ -204,155 +106,15 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             f[0] = crate::units::uc_view::physics_generate();
             0
         }
-        // HealGarrison's timer: EECombatTimer({mRegenerationTimer, gPhysics->mTickTimeMs, the rules' interval})
-        EE_UNITS_UC_COMBAT_TIMER => {
-            let u = x.u()?;
-            let input = EeCombatTimerIn {
-                timer: i(u.complex_fields().mRegenerationTimer),
-                tick_ms: x.world()?.tick_ms() as i32 as i32,
-                interval: interval(),
-            };
-            let out = ee_combat_timer_captured(&input);
-            scratch.timer = out;
-            i64::from(out.due)
-        }
-        EE_UNITS_UC_TIMER_VALUE => i64::from(scratch.timer.timer),
-        // a garrisoned unit a's heal: EECombatHeal({a->GetHitPoints(), mStats->mHealingPoints, a's max hit points})
-        EE_UNITS_UC_COMBAT_HEAL => {
-            let input = crate::units::host_fwd::with_world_unit(x.unit, |w, u| {
-                let target = crate::units::rec::unit_in(w, x.a)?;
-                let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-                let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
-                Some(EeCombatHealIn {
-                    hit_points: target.unit.mHitPoints,
-                    healing: healer_stats.fields.mHealingPoints,
-                    max_hit_points: target_stats.fields.mMaxHitPoints,
-                })
-            })??;
-            let out = ee_combat_heal_captured(&input);
-            scratch.heal = out;
-            i64::from(out.set)
-        }
-        EE_UNITS_UC_HEAL_HIT_POINTS => i64::from(scratch.heal.hit_points),
-        // Regenerate's: EECombatRegenerate({mRegenerationTimer, the tick, mHitPoints, the stats' regeneration and
-        // maximum, the rules' interval})
-        EE_UNITS_UC_COMBAT_REGENERATE => {
-            let u = x.u()?;
-            let stats = u.stats()?;
-            let input = EeCombatRegenerateIn {
-                timer: i(u.complex_fields().mRegenerationTimer),
-                tick_ms: x.world()?.tick_ms() as i32 as i32,
-                hit_points: u.hit_points() as i32,
-                regeneration: i(stats.upgrade().fields.mRegeneration),
-                max_hit_points: stats.max_hit_points() as i32,
-                interval: interval(),
-            };
-            let out = ee_combat_regenerate_captured(&input);
-            scratch.regenerate = out;
-            i64::from(out.set)
-        }
-        EE_UNITS_UC_REGENERATE_HIT_POINTS => i64::from(scratch.regenerate.hit_points),
-        EE_UNITS_UC_REGENERATE_TIMER => i64::from(scratch.regenerate.timer),
-        // Heal's handle: reset, filled by the effect's creation (its address in c), read
-        EE_UNITS_UC_RESET_HANDLE => {
-            scratch.handle = EeUnitsEffectHandle { mValue: 0 };
-            0
-        }
-        EE_UNITS_UC_HEAL_BETWEEN | EE_UNITS_UC_HEAL_ON_TARGET => {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            let target = crate::combat::goal_heal::ee_combat_heal_target(b as u64);
-            let place = if op == EE_UNITS_UC_HEAL_BETWEEN {
-                EffectPlace::BetweenUnits { from: x.unit, to: target }
-            } else {
-                EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 }
-            };
-            let created = effects().create(&EffectRequest { graphic_effect: x.a, place });
-            if !created.handle.is_none() {
-                scratch.handle = EeUnitsEffectHandle { mValue: created.handle.0 };
-            }
-            i64::from(created.result != 0)
-        }
-        EE_UNITS_UC_HANDLE => i64::from(scratch.handle.mValue),
-        // Save coordinates for the two following tile queries.
-        EE_UNITS_UC_CLOSEST_TILE => {
-            let (_, tx, ty) = crate::terrain::ground::closest_tile([f[0], f[1], f[2]]);
-            scratch.tile = [tx, ty];
-            0
-        }
-        EE_UNITS_UC_TILE_OUT_X => scratch.tile[0] as i64,
-        EE_UNITS_UC_TILE_OUT_Y => scratch.tile[1] as i64,
-        // `theOther->CanGather(b, b->GetTileX(), b->GetTileY(), false, true)` (its body is Rust: eu_body.rs)
-        EE_UNITS_UC_CAN_GATHER => {
-            let (tx, ty) = unit_view(x.t, b as u64)?.tile_xy();
-            // SAFETY: the member's call
-            i64::from(
-                { crate::units::eu_body::game::ee_units_eu_can_gather(ptr_mut(x.a), ptr_mut(b as u64), tx, ty, 0, 1) }
-                    != 0,
-            )
-        }
-        EE_UNITS_UC_EFFECT_COVERS => {
-            i64::from(crate::world::game_hooks::area_records().covers_from_owner(x.a as usize, b as u64))
-        }
-        // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
-        EE_UNITS_UC_R_CLASS_DEREFERENCE => 0,
-        // The unit arena and effect registry each own their references.
-        EE_UNITS_UCS_GROUND_POINT => {
-            let out = crate::terrain::ground::project(0, [f[0], f[1], f[2]]);
-            f[..3].copy_from_slice(&out);
-            0
-        }
         // `gWorld.mTimeOfDay`
         EE_UNITS_UC_TIME_OF_DAY => {
             f[0] = x.world()?.fields().get().mTimeOfDay;
             0
         }
-        // `EEGetRules().mCombat.IsElevationLauncher(b)` (Attacker, Target)
-        EE_UNITS_UC_R_ELEVATION_LAUNCHER | EE_UNITS_UC_R_ELEVATION_ATTACKER | EE_UNITS_UC_R_ELEVATION_TARGET => {
-            let combat = &crate::tech::civ::rules().combat;
-            let list = match op {
-                EE_UNITS_UC_R_ELEVATION_LAUNCHER => &combat.elevation_launchers,
-                EE_UNITS_UC_R_ELEVATION_ATTACKER => &combat.elevation_attackers,
-                _ => &combat.elevation_targets,
-            };
-            i64::from(list.contains(&(b as i32 as i32)))
-        }
-        // `class->mLastUnitGoneTime = TMGetTime()`
-        EE_UNITS_UC_R_SET_GONE_TIME => {
-            crate::units::uc_view::with_class_mut(&x.cls()?, |c| {
-                c.mLastUnitGoneTime = ee_base::time::ee_time_get() as i32;
-            });
-            0
-        }
-        // `ee_units_group_contains(theUnit->GetPlayer()->mActiveGroup, theUnit)` (group_obj.rs)
-        EE_UNITS_UC_GROUP_CONTAINS | EE_UNITS_UC_PLAYER_GROUP_CONTAINS => {
-            let group = x.u()?.player()?.active_group_handle();
-            i64::from(crate::units::group_obj::contains(ptr_mut(group), x.unit))
-        }
-        // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
-        crate::units::uc_rest::EE_UNITS_UC_R_CAN_HEAL => {
-            i64::from(crate::units::uu_fill::game::ee_units_lf_can_heal(x.unit, x.a) != 0)
-        }
         // effect a's `static_cast<unsigned long>(mKind)` (its record); sound a's `mSampleID`
-        EE_UNITS_UC_EFFECT_KIND => crate::units::uc_view::effect_fields(x.a).mKind as u32 as u64 as i64,
-        EE_UNITS_UC_SAMPLE_ID => {
-            crate::world::game_hooks::shared().sounds.record(x.a as usize).map_or(0, |r| i64::from(r.snapshot().1))
-        }
         // tile a's `GetHeight()`
         // `gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive`
-        crate::units::uc_rest::EE_UNITS_UC_R_PRIEST_DESTINATION => {
-            crate::units::uu_body::game::priest_destination(x.unit, f.first_chunk_mut::<3>().unwrap());
-            0
-        }
         // A direct passenger transfer never converts ownership.
-        EE_UNITS_UC_MOVE_PASSENGERS => {
-            crate::units::uu_body::game::transfer_passengers(x.a, x.unit);
-            0
-        }
-        EE_UNITS_UC_R_VEC_TILES_CLEAR => {
-            scratch.surrounding.clear();
-            0
-        }
-        EE_UNITS_UC_R_VEC_TILES_SIZE => scratch.surrounding.len() as i64,
         _ => return None,
     })
 }

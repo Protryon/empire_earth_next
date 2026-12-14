@@ -558,7 +558,7 @@ fn update_links(unit: u64, change: LinkUpdate) -> u64 {
     crate::world::game_hooks::with_world_mut(|world| update_links_in(world, unit, change))
 }
 
-pub(super) fn refresh_both(unit: u64) {
+pub(crate) fn refresh_both(unit: u64) {
     update_links(unit, LinkUpdate::Both);
 }
 

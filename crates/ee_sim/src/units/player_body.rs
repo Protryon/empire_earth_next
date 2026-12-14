@@ -5,11 +5,7 @@
 //! the other player actions exposed by [`PlayerBodyHost`].
 
 use crate::units::group_obj::{self as go, EE_UNITS_GROUP_KIND_SAVED, EE_UNITS_GROUP_KIND_SELECTED, G};
-use crate::units::player_lists::{
-    ListOp, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_LOADED_IDS, EE_UNITS_LISTS_MEDIA, EE_UNITS_LISTS_PATROLS,
-    EE_UNITS_LISTS_REPATROL, EE_UNITS_LISTS_SITES, EE_UNITS_LISTS_SITE_IDS, EE_UNITS_LISTS_STRANDED,
-    EE_UNITS_LISTS_TOWNS, EE_UNITS_LISTS_WONDERS, EE_UNITS_LISTS_WONDER_IDS,
-};
+use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::selection::{self as sel, SelectionHost};
 
 /// `kActionMoveToNextPatrolPoint`
@@ -138,14 +134,14 @@ pub trait PlayerBodyHost: SelectionHost {
     /// `ee_units_player_fields_reset(fields, citizens, mining)` (player.rs)
     fn reset_fields(&mut self, player: u64, starting_citizens: i32, mining_limit: i32);
     /// the player's lists (player_lists.rs): one operation; length, entry, cleared (released)
-    fn list_op(&mut self, player: u64, list: u32, op: ListOp) -> u64;
-    fn list_len(&mut self, player: u64, list: u32) -> usize {
+    fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64;
+    fn list_len(&mut self, player: u64, list: PlayerList) -> usize {
         self.list_op(player, list, ListOp::Len) as usize
     }
-    fn list_at(&mut self, player: u64, list: u32, i: usize) -> u64 {
+    fn list_at(&mut self, player: u64, list: PlayerList, i: usize) -> u64 {
         self.list_op(player, list, ListOp::At(i))
     }
-    fn list_clear(&mut self, player: u64, list: u32, release: bool) {
+    fn list_clear(&mut self, player: u64, list: PlayerList, release: bool) {
         self.list_op(player, list, ListOp::Clear(release));
     }
     /// `ee_units_pg_id(group)`, `ee_units_pg_repair(group)` (patrol_group.rs)
@@ -247,14 +243,14 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)])
         if h.unbuilt_wall(new) {
             add_construction_site(h, p, new);
         }
-        h.list_op(p, EE_UNITS_LISTS_WONDERS, ListOp::Replace(old, new));
+        h.list_op(p, PlayerList::Wonders, ListOp::Replace(old, new));
     }
 }
 
 /// `AddConstructionSite(unit)`: into the construction sites (referenced) unless they hold it.
 pub fn add_construction_site<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64) {
-    if h.list_op(p, EE_UNITS_LISTS_SITES, ListOp::Has(unit)) == 0 {
-        h.list_op(p, EE_UNITS_LISTS_SITES, ListOp::Add(unit));
+    if h.list_op(p, PlayerList::Sites, ListOp::Has(unit)) == 0 {
+        h.list_op(p, PlayerList::Sites, ListOp::Add(unit));
     }
 }
 
@@ -280,7 +276,7 @@ pub fn load_player_effects<H: PlayerBodyHost>(h: &mut H, p: u64) {
             continue;
         }
         h.media_load(media);
-        h.list_op(p, EE_UNITS_LISTS_MEDIA, ListOp::Add(media));
+        h.list_op(p, PlayerList::Media, ListOp::Add(media));
     }
 }
 
@@ -291,7 +287,7 @@ pub fn unload_player_effects<H: PlayerBodyHost>(h: &mut H, p: u64) {
         if media == 0 {
             continue;
         }
-        if h.list_op(p, EE_UNITS_LISTS_MEDIA, ListOp::Remove(media)) != 0 {
+        if h.list_op(p, PlayerList::Media, ListOp::Remove(media)) != 0 {
             h.media_unload(media);
         }
     }
@@ -299,20 +295,20 @@ pub fn unload_player_effects<H: PlayerBodyHost>(h: &mut H, p: u64) {
 
 /// `UnloadAllMedia()`: the player's media unloaded, the last first; the list emptied.
 pub fn unload_all_media<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    for i in (0..h.list_len(p, EE_UNITS_LISTS_MEDIA)).rev() {
-        let media = h.list_at(p, EE_UNITS_LISTS_MEDIA, i);
+    for i in (0..h.list_len(p, PlayerList::Media)).rev() {
+        let media = h.list_at(p, PlayerList::Media, i);
         if media != 0 {
             h.media_unload(media);
         }
     }
-    h.list_clear(p, EE_UNITS_LISTS_MEDIA, false);
+    h.list_clear(p, PlayerList::Media, false);
 }
 
 /// `KillStrandedUnits()`: each stranded unit (the last first) killed, taken from the player and released; the list
 /// emptied.
 pub fn kill_stranded_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    for i in (0..h.list_len(p, EE_UNITS_LISTS_STRANDED)).rev() {
-        let unit = h.list_at(p, EE_UNITS_LISTS_STRANDED, i);
+    for i in (0..h.list_len(p, PlayerList::Stranded)).rev() {
+        let unit = h.list_at(p, PlayerList::Stranded, i);
         if unit == 0 {
             continue;
         }
@@ -320,14 +316,14 @@ pub fn kill_stranded_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
         h.kill_unit(p, unit);
         h.release_held_unit(unit);
     }
-    h.list_clear(p, EE_UNITS_LISTS_STRANDED, false);
+    h.list_clear(p, PlayerList::Stranded, false);
 }
 
 /// `RestorePatrols()`: each enabled unit waiting to repatrol (the last first) goes to the nearest point of its
 /// nearest town's patrol in a new group; the list emptied (released).
 pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    for i in (0..h.list_len(p, EE_UNITS_LISTS_REPATROL)).rev() {
-        let unit = h.list_at(p, EE_UNITS_LISTS_REPATROL, i);
+    for i in (0..h.list_len(p, PlayerList::Repatrol)).rev() {
+        let unit = h.list_at(p, PlayerList::Repatrol, i);
         if h.disabled(unit) {
             continue;
         }
@@ -359,7 +355,7 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
         go::with_fields_mut(g as usize as u64, |f| f.mAction = ACTION_MOVE_TO_NEXT_PATROL_POINT);
         h.plan_patrol(g as u64);
     }
-    h.list_clear(p, EE_UNITS_LISTS_REPATROL, true);
+    h.list_clear(p, PlayerList::Repatrol, true);
 }
 
 /// `Reset()`: new selections and hot-key groups, the running groups released, the record reset, the statistics
@@ -403,7 +399,7 @@ pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
 
 /// The towns' (`towns`) or the herds' `EEDeletePointers`: each area deleted in order, then the list cleared.
 fn delete_areas<H: PlayerBodyHost>(h: &mut H, p: u64, towns: bool) {
-    let list = if towns { EE_UNITS_LISTS_TOWNS } else { EE_UNITS_LISTS_HERDS };
+    let list = if towns { PlayerList::Towns } else { PlayerList::Herds };
     for i in 0..h.list_len(p, list) {
         let area = h.list_at(p, list, i);
         if towns {
@@ -420,14 +416,14 @@ fn delete_areas<H: PlayerBodyHost>(h: &mut H, p: u64, towns: bool) {
 fn drop_areas<H: PlayerBodyHost>(h: &mut H, p: u64, destroying: bool) {
     delete_areas(h, p, true);
     if destroying {
-        h.list_clear(p, EE_UNITS_LISTS_REPATROL, true);
+        h.list_clear(p, PlayerList::Repatrol, true);
         delete_areas(h, p, false);
     } else {
         delete_areas(h, p, false);
-        h.list_clear(p, EE_UNITS_LISTS_REPATROL, true);
+        h.list_clear(p, PlayerList::Repatrol, true);
     }
     h.clear_off_map(p);
-    h.list_clear(p, EE_UNITS_LISTS_PATROLS, true);
+    h.list_clear(p, PlayerList::Patrols, true);
 }
 
 /// `~EEPlayer()`: the groups, the construction sites, the viewed units, the doppelgangers, the media, the tech tree,
@@ -436,7 +432,7 @@ pub fn destroy<H: PlayerBodyHost>(h: &mut H, p: u64) {
     go::release_running(h, p);
     h.clear_events(p, false);
     go::release_others(h, p);
-    h.list_clear(p, EE_UNITS_LISTS_SITES, true);
+    h.list_clear(p, PlayerList::Sites, true);
     drop_viewed(h, p);
     let sv = h.selected_viewed(p);
     if sv != 0 {
@@ -456,8 +452,8 @@ pub fn destroy<H: PlayerBodyHost>(h: &mut H, p: u64) {
     }
     h.upgrades_clear(p);
     drop_areas(h, p, true);
-    h.list_clear(p, EE_UNITS_LISTS_WONDERS, true);
-    h.list_clear(p, EE_UNITS_LISTS_SITES, true);
+    h.list_clear(p, PlayerList::Wonders, true);
+    h.list_clear(p, PlayerList::Sites, true);
     unload_player_effects(h, p);
     h.destroy_lists(p);
 }
@@ -497,15 +493,15 @@ pub fn begin_repair<H: PlayerBodyHost>(h: &mut H, p: u64, version: (u32, u32)) -
     let mut result: i32 = OK;
     h.rts_repair(p, version);
     let mut i = 0;
-    while i < h.list_len(p, EE_UNITS_LISTS_PATROLS) {
-        let g = h.list_at(p, EE_UNITS_LISTS_PATROLS, i);
+    while i < h.list_len(p, PlayerList::Patrols) {
+        let g = h.list_at(p, PlayerList::Patrols, i);
         h.patrol_repair(g);
         i += 1;
     }
     for a in 0..4 {
         result = h.atc_repair(p, a);
     }
-    h.list_clear(p, EE_UNITS_LISTS_LOADED_IDS, false);
+    h.list_clear(p, PlayerList::LoadedIds, false);
     if h.player_id(p) >= 1 && !h.make_saved_towns(p) {
         let live = h.has_live_state(version);
         each_unit(h, p, |h, u| {
@@ -532,7 +528,7 @@ impl PlayerRepair {
         let (first, second) = version;
         let mut result = blink_result.unwrap_or(self.air_traffic);
         for (list, container) in
-            [(EE_UNITS_LISTS_SITE_IDS, EE_UNITS_LISTS_SITES), (EE_UNITS_LISTS_WONDER_IDS, EE_UNITS_LISTS_WONDERS)]
+            [(PlayerList::SiteIds, PlayerList::Sites), (PlayerList::WonderIds, PlayerList::Wonders)]
         {
             let mut j = 0;
             while j < h.list_len(p, list) {
@@ -556,8 +552,8 @@ impl PlayerRepair {
             go::repair_pointers(h, g);
         }
         let mut i = 0;
-        while i < h.list_len(p, EE_UNITS_LISTS_HERDS) {
-            let herd = h.list_at(p, EE_UNITS_LISTS_HERDS, i);
+        while i < h.list_len(p, PlayerList::Herds) {
+            let herd = h.list_at(p, PlayerList::Herds, i);
             h.herd_repair(herd, version);
             i += 1;
         }
@@ -578,8 +574,8 @@ impl PlayerRepair {
         }
         h.apply_saved_towns(p);
         let live = h.has_live_state(version);
-        for t in (0..h.list_len(p, EE_UNITS_LISTS_TOWNS)).rev() {
-            let town = h.list_at(p, EE_UNITS_LISTS_TOWNS, t);
+        for t in (0..h.list_len(p, PlayerList::Towns)).rev() {
+            let town = h.list_at(p, PlayerList::Towns, t);
             if town != 0 && h.town_patrol(town) == 0 && !(live && h.adopt_town_patrol(p, town)) {
                 h.town_refresh(town);
             }
@@ -705,8 +701,8 @@ pub fn nearest_construction_site<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64
     let mut result = 0;
     let mut best: i32 = 100;
     let center = h.unit_tile(unit);
-    for i in 0..h.list_len(p, EE_UNITS_LISTS_SITES) {
-        let site = h.list_at(p, EE_UNITS_LISTS_SITES, i);
+    for i in 0..h.list_len(p, PlayerList::Sites) {
+        let site = h.list_at(p, PlayerList::Sites, i);
         let d = distance_squared(center, h.unit_tile(site));
         if d < best {
             result = site;
@@ -798,8 +794,8 @@ pub fn refresh_terrain_visibility<H: PlayerBodyHost>(h: &mut H, p: u64) {
 /// `GetPatrolGroup(id)`: the first patrol group of the id (0 none).
 pub fn patrol_group<H: PlayerBodyHost>(h: &mut H, p: u64, id: u64) -> u64 {
     let mut i = 0;
-    while i < h.list_len(p, EE_UNITS_LISTS_PATROLS) {
-        let g = h.list_at(p, EE_UNITS_LISTS_PATROLS, i);
+    while i < h.list_len(p, PlayerList::Patrols) {
+        let g = h.list_at(p, PlayerList::Patrols, i);
         if h.patrol_id(g) == id {
             return g;
         }
@@ -1127,7 +1123,7 @@ pub mod game {
         }
         fn add_to_town(&mut self, player: u64, unit: u64) {
             if let Some(refs) = player::refs_of(player) {
-                crate::units::player_areas::run_areas(&refs, 0, unit as i64);
+                player::with_ref(&refs, |p| p.add_unit_to_town(unit as i64));
             }
         }
         fn has_civ_points(&mut self, player: u64) -> bool {
@@ -1383,7 +1379,7 @@ pub mod game {
                 crate::units::player::reset_fields(&mut pl.fields, starting_citizens, mining_limit);
             });
         }
-        fn list_op(&mut self, player: u64, list: u32, op: ListOp) -> u64 {
+        fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(player, list, op)
         }
         fn patrol_id(&mut self, group: u64) -> u64 {

@@ -121,7 +121,7 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
 pub mod game {
     use super::*;
     use crate::units::{
-        cu_fwd_view::{self as fwd, p, LiveUnit},
+        cu_fwd_view::{self as fwd, LiveUnit},
         cu_view::UnitEdit,
         eu_more, host_fwd, rec,
     };
@@ -165,15 +165,7 @@ pub mod game {
             i64::from(UNDER_ATTACK),
         );
         let complex = rec::complex_handle(unit);
-        crate::units::uck_kinds::game::ee_units_uck_call(
-            crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-            p(rec::unit_class_handle(complex)),
-            p(complex),
-            0,
-            0,
-            0,
-            0.0,
-        );
+        crate::units::uck_kinds::game::action_changed(rec::unit_class_handle(complex), complex);
     }
 
     impl Combatant for LiveUnit {
@@ -248,12 +240,14 @@ pub mod game {
             })
         }
         fn badly_hurt(&mut self) {
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_BADLY_HURT,
-                (rec::unit_class_handle(self.0), 0),
-                (self.0, 0, 0),
-                None,
-            );
+            use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_LAND_TRANSPORT};
+            if rec::with_unit_class(self.0, |_, c| {
+                class_kinds_of(c.fields.mCategory) & EE_CLASS_KIND_LAND_TRANSPORT != 0
+            })
+            .unwrap_or(false)
+            {
+                crate::units::ucx_transports::badly_hurt(&mut crate::units::uc_body::game::Game::default(), self.0);
+            }
         }
         fn damage_taken(&mut self, player: u32, damage: i32) {
             crate::units::player_kind::damage_taken(fwd::owner(self.0), player as i32, damage, self.0);

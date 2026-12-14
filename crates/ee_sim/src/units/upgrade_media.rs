@@ -450,14 +450,12 @@ pub mod game {
         fn class_media(&mut self, load: bool, buttons: bool) {
             // the class's LoadMedia/UnloadMedia (the kinds' dispatcher) or LoadButtons/UnloadButtons for the call's
             // player (units round 21: were the host's cases)
-            use crate::units::cls_dispatch::{EE_UNITS_BODY_LOAD_MEDIA, EE_UNITS_BODY_UNLOAD_MEDIA};
             let Some(class) = upgrade_class_handle(self.upgrade.raw_u64()) else { return };
             let player = self.player;
             if buttons {
                 crate::units::uc_media::buttons(class, player, load);
             } else {
-                let row = if load { EE_UNITS_BODY_LOAD_MEDIA } else { EE_UNITS_BODY_UNLOAD_MEDIA };
-                crate::units::uck_dispatch::game::call(row, [class, 0, player], [0, 0], None);
+                crate::units::uck_dispatch::game::class_media(class, player, load);
             }
         }
         fn enter(&mut self, lock: Lock) {

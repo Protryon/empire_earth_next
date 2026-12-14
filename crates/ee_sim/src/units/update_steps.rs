@@ -7,7 +7,7 @@ use crate::units::uc_rest::*;
 use crate::units::ucb_release;
 use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
-use crate::units::uck_kinds::*;
+use crate::units::uck_kinds::game::update_effects;
 
 use super::unit_queries::UnitQueries;
 use super::update::UpdateSteps;
@@ -268,7 +268,7 @@ impl UpdateSteps for LiveUpdate {
     }
     fn effects(&mut self) {
         notes::update(25, 0, 0);
-        update_effects(&mut GameK::default(), self.queries.class, self.queries.unit);
+        update_effects(self.queries.class, self.queries.unit);
     }
     fn heal_search_timer(&mut self) {
         notes::update(35, 0, 0);

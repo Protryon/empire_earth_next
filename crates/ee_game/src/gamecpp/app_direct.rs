@@ -6,7 +6,7 @@
 
 use std::ffi::c_void;
 
-use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_PENDING, EE_UNITS_LISTS_TOWNS};
+use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
 
 use super::{records as rec, P};
 
@@ -22,9 +22,9 @@ pub(crate) fn unit_dereference(unit: P) {
     super::unit_dereference(unit);
 }
 
-/// `ee_units_lists_len(player->mLists, EE_UNITS_LISTS_PENDING)`.
+/// Number of units queued for placement.
 pub(crate) fn num_pending(player: P) -> i64 {
-    player_op(player as u64, EE_UNITS_LISTS_PENDING, ListOp::Len) as u32 as i64
+    player_op(player as u64, PlayerList::Pending, ListOp::Len) as u32 as i64
 }
 
 /// `ee_units_player_diplomacy(EEPlayerRefs(player), 0, other, stance, flag)`.
@@ -122,11 +122,11 @@ pub(crate) fn random_player() -> P {
     rec::g_player(random_long(1, count - 1) as usize)
 }
 
-/// A random town of the player's (`ee_units_lists_at(player->mLists, EE_UNITS_LISTS_TOWNS, GetRandom(0, len - 1))`).
+/// Select a random slot from the player’s towns.
 pub(crate) fn random_town(player: P) -> P {
-    let len = player_op(player as u64, EE_UNITS_LISTS_TOWNS, ListOp::Len) as u32 as i32;
+    let len = player_op(player as u64, PlayerList::Towns, ListOp::Len) as u32 as i32;
     let index = random_long(0, len - 1) as u32;
-    player_op(player as u64, EE_UNITS_LISTS_TOWNS, ListOp::At(index as usize)) as P
+    player_op(player as u64, PlayerList::Towns, ListOp::At(index as usize)) as P
 }
 
 /// `ee_cp_area_random_point(area)` as a `U2DPoint<long>`.

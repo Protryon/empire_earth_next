@@ -142,13 +142,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         crate::world::unit_fields::behavior_fields(behavior).is_some_and(|b| b.mCanTargetEnemies)
     }
     fn nearby_target(&mut self, unit: u64, tile: [i32; 2], radius: f32) -> u64 {
-        crate::units::uu_body::find_target_near(
-            &mut crate::units::uu_body::game::host(),
-            unit,
-            i64::from(tile[0]),
-            i64::from(tile[1]),
-            radius,
-        )
+        crate::units::uu_body::find_target_near(&mut crate::units::uu_body::game::host(), unit, tile, radius)
     }
     fn set_attack_target(&mut self, goal: u64, enemy: u64) {
         goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::SetTarget, (enemy, 0));
@@ -169,8 +163,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::StartAction, (0, 0)) as i32
     }
     fn action_changed(&mut self, class: u64, unit: u64) {
-        use crate::units::uck_kinds;
-        uck_kinds::game::ee_units_uck_call(uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED, p(class), p(unit), 0, 0, 0, 0.);
+        crate::units::uck_kinds::game::action_changed(class, unit);
     }
     fn airport_slot(&mut self, control: Option<AtcId>, index: u32) -> Option<u64> {
         let id = control?;

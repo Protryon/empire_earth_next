@@ -1,13 +1,11 @@
-//! `EEUnitClass`'s per-tick unit bodies over their C++ statements (the units' lane, round 7; were EEUnitClass.cpp):
-//! `Animate` (the clock's decisions animate.rs's, as before), `FireOnAttackFrame`, `TurnTurrets`/`TurnTurretsBack`
-//! (the turn turret.rs's), `UpdateTrail`, `UpdateRipples`, `CreateRipples`, `HealGarrison`, `Regenerate` (their
-//! CBTM/CBHL/CBRG formulas stay C++ statements, in place), `BaseAddToRegion`/`BaseRemoveFromRegion` (the regions
-//! ee_combat's Rust, through its FFI functions), `GetClassesInSet`. As uc_create.rs: each C++ statement one
-//! `EE_UNITS_UC_*` case of `ee_units_uc_host`, in the original's order.
+//! Per-tick unit behavior, including the animation clock, turret movement, terrain effects,
+//! garrison healing, regeneration and region membership. Combat captures are emitted in
+//! execution order, after releasing the borrow that provided each input.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::combat::captured::{ee_combat_heal_captured, ee_combat_regenerate_captured, ee_combat_timer_captured};
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
 use crate::units::turret::{turn_turrets as turn, EeUnitsTurretPart, EeUnitsTurretsIn};
 use crate::units::uc_body::*;
@@ -23,8 +21,6 @@ pub const EE_UNITS_UC_ANIMATION: i32 = 420;
 pub const EE_UNITS_UC_PAUSED: i32 = 421;
 /// `unit->mStats->mCanFireOverWalls`
 pub const EE_UNITS_UC_CAN_FIRE_OVER_WALLS: i32 = 425;
-/// `unit->IsFoundation()`
-pub const EE_UNITS_UC_IS_FOUNDATION: i32 = 426;
 /// `unit->mAnimationTime`
 pub const EE_UNITS_UC_ANIMATION_TIME: i32 = 427;
 /// `f[0] = class->GetMaxVelocity()`
@@ -35,12 +31,6 @@ pub const EE_UNITS_UC_YAW_VELOCITY: i32 = 436;
 pub const EE_UNITS_UC_MAX_ANGULAR_VELOCITY: i32 = 437;
 /// `unit->SetAnimationFrame(b)`
 pub const EE_UNITS_UC_SET_ANIMATION_FRAME: i32 = 439;
-/// `unit->mSound`
-pub const EE_UNITS_UC_SOUND_INSTANCE: i32 = 441;
-/// `gSoundManager->Stop(instance a, !gSoundManager->GetIsLooping(instance a))`
-pub const EE_UNITS_UC_STOP_SOUND: i32 = 442;
-/// `unit->ReleaseSound()`
-pub const EE_UNITS_UC_RELEASE_SOUND: i32 = 443;
 /// `f[0] = gPhysics->GetRandom()`
 pub const EE_UNITS_UC_RANDOM: i32 = 444;
 /// `unit->GetModel()->GetTagPoints(b, c)`
@@ -51,31 +41,14 @@ pub const EE_UNITS_UC_TIME_OF_DAY: i32 = 447;
 pub const EE_UNITS_UC_TILE_TERRAIN: i32 = 448;
 /// `gWorld.mEnvironmentManager->IsInStorm(U2DPoint<long>(unit->GetTileX(), unit->GetTileY()), false, true)`
 pub const EE_UNITS_UC_IN_STORM: i32 = 449;
-/// `EEIsSeen(unit)`
-pub const EE_UNITS_UC_IS_SEEN: i32 = 450;
 /// `gEffectManager->CreateEffectBetweenUnits(unit, unit, EEGraphicEffect::Get(kGraphicEffectHorseBreathUnits), NULL)`
 pub const EE_UNITS_UC_HORSE_BREATH: i32 = 451;
-/// `unit->GetModel()->mSounds1[b]`
-pub const EE_UNITS_UC_MODEL_SOUNDS1_AT: i32 = 452;
-/// `unit->GetModel()->mSounds2[b]`
-pub const EE_UNITS_UC_MODEL_SOUNDS2_AT: i32 = 453;
-/// `gSoundManager->GetIsLooping(instance a)`
-pub const EE_UNITS_UC_IS_LOOPING: i32 = 457;
-/// `gSoundManager->PlayAndReturnReferencedNode(sound a->GetSampleID(), f[0], f[1], f[2], sound a->GetLooping(),
-/// class->mName)`
-pub const EE_UNITS_UC_PLAY_REFERENCED: i32 = 458;
-/// `unit->SetSound(instance a)`
-pub const EE_UNITS_UC_SET_SOUND: i32 = 459;
-/// instance `a`'s `Dereference()`
-pub const EE_UNITS_UC_NODE_DEREFERENCE: i32 = 460;
 /// `EEGetAttackFrameSet(unit)`
 pub const EE_UNITS_UC_ATTACK_FRAME_SET: i32 = 461;
 /// `class->FireShot(unit)`
 pub const EE_UNITS_UC_FIRE_SHOT: i32 = 462;
 /// `f[0] = unit->mStats->mTurretMaxAngularVelocity`
 pub const EE_UNITS_UC_TURRET_RATE: i32 = 463;
-/// `f[0] = gPhysics->mTickSeconds`
-pub const EE_UNITS_UC_TICK_SECONDS: i32 = 464;
 /// `unit->GetModel()->mTurretParts.size()`
 pub const EE_UNITS_UC_TURRET_PART_COUNT: i32 = 465;
 /// `f[0..3] = unit->GetModel()->mTurretParts[b]->mPosition`
@@ -100,58 +73,16 @@ pub const EE_UNITS_UC_RIPPLE_TIME2: i32 = 477;
 pub const EE_UNITS_UC_RIPPLE_TAGS: i32 = 478;
 /// tag point list `a`'s `mPoints.size()`
 pub const EE_UNITS_UC_TAGS_SIZE: i32 = 479;
-/// `EECombatIsSeenBy(unit, gWorld.GetCurrentPlayer(), true)`
-pub const EE_UNITS_UC_SEEN_BY_CURRENT: i32 = 480;
 /// tag point list `a`'s `Scale(the transformation at b, unit->mPhysicalModel.GetScale())`
 pub const EE_UNITS_UC_TAGS_SCALE: i32 = 481;
 /// tag point list `a`'s `GetTagPoint(b)->GetPoint(unit->mPhysicalModel.GetFrame(), the transformation at c, f[0..3])`
 pub const EE_UNITS_UC_TAG_POINT_AT: i32 = 482;
-/// `f[0] = ` tile `a`'s `mHeight`
-pub const EE_UNITS_UC_TILE_HEIGHT_OF: i32 = 483;
 /// `gEffectManager->CreateTransformationEffect(the supplied transformation, class->mRippleEffect, NULL)`
 pub const EE_UNITS_UC_RIPPLE_EFFECT_AT: i32 = 484;
 /// `unit->mStats->mHealingPoints`
 pub const EE_UNITS_UC_HEALING_POINTS: i32 = 485;
-/// `unit->GetNumCargoUnits()`
-pub const EE_UNITS_UC_CARGO_COUNT: i32 = 486;
-/// `gWorld.mInCinematic`
-pub const EE_UNITS_UC_WORLD_IN_CINEMATIC: i32 = 487;
-/// the timer scratch = `EECombatTimer({unit->mRegenerationTimer, gPhysics->mTickTimeMs, the rules'
-/// mRegenerationInterval})` (CBTM); its `due`
-pub const EE_UNITS_UC_COMBAT_TIMER: i32 = 488;
-/// the timer scratch's `timer`
-pub const EE_UNITS_UC_TIMER_VALUE: i32 = 489;
-/// `unit->GetHitPoints()`
-pub const EE_UNITS_UC_GET_HIT_POINTS: i32 = 490;
 /// `unit->GetCargo(b)`
 pub const EE_UNITS_UC_CARGO_AT: i32 = 491;
-/// the heal scratch = `EECombatHeal({complex unit a->GetHitPoints(), unit->mStats->mHealingPoints, complex unit
-/// a->GetStats()->mMaxHitPoints})` (CBHL); its `set`
-pub const EE_UNITS_UC_COMBAT_HEAL: i32 = 492;
-/// the heal scratch's `hit_points`
-pub const EE_UNITS_UC_HEAL_HIT_POINTS: i32 = 493;
-/// `unit->GetPlayer() == gWorld.GetCurrentPlayer()`
-pub const EE_UNITS_UC_IS_CURRENT_PLAYER: i32 = 494;
-/// `unit->GetPlayer()->mActiveGroup->Contains(unit)`
-pub const EE_UNITS_UC_GROUP_CONTAINS: i32 = 495;
-/// `gUIManager->GetMainGameForm()->mGroups[0]->Reset()`
-pub const EE_UNITS_UC_RESET_GROUP_PANEL: i32 = 496;
-/// the regeneration scratch = `EECombatRegenerate({unit->mRegenerationTimer, gPhysics->mTickTimeMs,
-/// unit->mHitPoints, unit->mStats->mRegeneration, unit->mStats->mMaxHitPoints, the rules' mRegenerationInterval})`
-/// (CBRG); its `set`
-pub const EE_UNITS_UC_COMBAT_REGENERATE: i32 = 498;
-/// the regeneration scratch's `hit_points`
-pub const EE_UNITS_UC_REGENERATE_HIT_POINTS: i32 = 499;
-/// the regeneration scratch's `timer`
-pub const EE_UNITS_UC_REGENERATE_TIMER: i32 = 500;
-/// `unit->SetHitPoints(b)`
-pub const EE_UNITS_UC_SET_HIT_POINTS_SELF: i32 = 501;
-/// `unit->mPlayer == gWorld.GetCurrentPlayer()`
-pub const EE_UNITS_UC_PLAYER_IS_CURRENT: i32 = 502;
-/// `unit->mPlayer->mActiveGroup->Contains(unit)`
-pub const EE_UNITS_UC_PLAYER_GROUP_CONTAINS: i32 = 503;
-/// simple unit `a`'s `mTileNode`
-pub const EE_UNITS_UC_TILE_NODE: i32 = 504;
 /// simple unit `a`'s `IsPathMarker()`
 pub const EE_UNITS_UC_IS_PATH_MARKER: i32 = 505;
 /// `gWorld.mMap->mUnitRegions`
@@ -275,12 +206,12 @@ fn animation_fields<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> EeUnitsAnimateIn {
     s.h.animation_model(s.unit, &mut i);
     i.can_fire_over_walls =
         if i.paused && i.loops && state == 8 { s.s(EE_UNITS_UC_CAN_FIRE_OVER_WALLS) != 0 } else { false };
-    i.foundation = if !i.paused && !i.loops { s.s(EE_UNITS_UC_IS_FOUNDATION) != 0 } else { false };
-    i.tick_ms = s.s(EE_UNITS_UC_TICK_MS) as u32;
+    i.foundation = if !i.paused && !i.loops { s.h.foundation(s.unit) } else { false };
+    i.tick_ms = s.h.tick_ms() as u32;
     i.time = s.s(EE_UNITS_UC_ANIMATION_TIME) as u32;
-    i.frame = s.s(EE_UNITS_UC_FRAME) as u32;
+    i.frame = s.h.animation_frame(s.unit) as u32;
     if !i.paused && i.speed_scaled {
-        i.velocity = s.float(EE_UNITS_UC_GET_VELOCITY, 0, 0);
+        i.velocity = s.h.unit_velocity(s.unit);
         i.max_velocity = s.float(EE_UNITS_UC_MAX_VELOCITY, 0, 0);
         i.yaw_velocity = s.float(EE_UNITS_UC_YAW_VELOCITY, 0, 0);
         i.max_angular_velocity = s.float(EE_UNITS_UC_MAX_ANGULAR_VELOCITY, 0, 0);
@@ -307,22 +238,20 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
         s.h.edit_unit(s.unit, UnitEdit::AnimationTime(o.time));
     }
     if o.stop_sound {
-        let instance = s.s(EE_UNITS_UC_SOUND_INSTANCE) as u64;
-        if instance != 0 {
-            s.a(EE_UNITS_UC_STOP_SOUND, instance);
-            s.s(EE_UNITS_UC_RELEASE_SOUND);
+        if let Some(id) = s.h.unit_sound(unit) {
+            s.h.stop_unit_sound(unit, id);
         }
     }
     if o.idle_pick {
         let random = s.float(EE_UNITS_UC_RANDOM, 0, 0);
         if random < 0.5 || random.is_nan() || s.s(EE_UNITS_UC_CAN_FIRE_OVER_WALLS) != 0 {
-            s.b(EE_UNITS_UC_SET_ANIMATION, 7);
+            s.h.play_animation(s.unit, 7);
         } else {
-            s.b(EE_UNITS_UC_SET_ANIMATION, 8);
+            s.h.play_animation(s.unit, 8);
         }
         if s.h.class_profile(s.class).horse && s.abc(EE_UNITS_UC_MODEL_TAGS, 0, state, TAGS_HORSE_BREATH) != 0 {
             let mut allowed = true;
-            let tile = s.s(EE_UNITS_UC_UNIT_TILE) as u64;
+            let tile = s.h.unit_tile(unit);
             let time_of_day = s.float(EE_UNITS_UC_TIME_OF_DAY, 0, 0);
             if time_of_day < 0.45
                 && time_of_day > 0.075
@@ -330,14 +259,13 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
             {
                 allowed = s.s(EE_UNITS_UC_IN_STORM) != 0;
             }
-            if allowed && s.s(EE_UNITS_UC_IS_SEEN) != 0 {
+            if allowed && s.h.seen_by_current(unit) {
                 s.s(EE_UNITS_UC_HORSE_BREATH);
             }
         }
     }
     let sound = match o.sound {
-        1 => s.b(EE_UNITS_UC_MODEL_SOUNDS1_AT, state) as u64,
-        2 => s.b(EE_UNITS_UC_MODEL_SOUNDS2_AT, state) as u64,
+        1 | 2 => s.h.model_sounds(unit, Some(state as usize))[o.sound as usize - 1],
         _ => 0,
     };
     if !i.paused {
@@ -347,26 +275,19 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
     if sound == 0 {
         return steps;
     }
-    let instance = s.s(EE_UNITS_UC_SOUND_INSTANCE) as u64;
-    let sample = s.a(EE_UNITS_UC_SAMPLE_ID, sound);
-    let mut f = [0.0f32; 4];
-    if sample == s.s(EE_UNITS_UC_SOUND_SAMPLE) {
-        s.f(EE_UNITS_UC_SOUND_PARAMETERS, sound, 0, 0, &mut f);
-        if s.a(EE_UNITS_UC_IS_LOOPING, instance) != 0 {
-            s.f(EE_UNITS_UC_SET_SOUND_PARAMETERS, 0, 0, 0, &mut f);
-            return steps;
+    let instance = s.h.unit_sound(unit);
+    let same = s.h.sample_id(sound) == s.h.playing_sample(unit);
+    if !same {
+        if let Some(id) = instance {
+            s.h.stop_unit_sound(unit, id);
         }
-    } else {
-        if instance != 0 {
-            s.a(EE_UNITS_UC_STOP_SOUND, instance);
-            s.s(EE_UNITS_UC_RELEASE_SOUND);
-        }
-        s.f(EE_UNITS_UC_SOUND_PARAMETERS, sound, 0, 0, &mut f);
     }
-    let played = s.f(EE_UNITS_UC_PLAY_REFERENCED, sound, 0, 0, &mut f) as u64;
-    s.a(EE_UNITS_UC_SET_SOUND, played);
-    if played != 0 {
-        s.a(EE_UNITS_UC_NODE_DEREFERENCE, played);
+    let params = s.h.sound_parameters(UnitSound { class, unit, sound });
+    if same && instance.and_then(|id| crate::world::game_hooks::shared().sounds.voice(id)).is_some_and(|n| n.looping())
+    {
+        s.h.adjust_sound(unit, params);
+    } else {
+        s.h.play_animation_sound(unit, sound, params);
     }
     steps
 }
@@ -379,7 +300,7 @@ pub fn fire_on_attack_frame<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64
     let mut frames = EeUnitsAnimateIn { state: index as u32, ..Default::default() };
     s.h.animation_model(unit, &mut frames);
     let (first, last) = (frames.sound1_frame, frames.sound2_frame);
-    let old = s.s(EE_UNITS_UC_FRAME) as u32;
+    let old = s.h.animation_frame(s.unit) as u32;
     let frame = frame as u32;
     if s.s(EE_UNITS_UC_ANIMATION) as u32 == index as u32
         && arg != 0
@@ -399,10 +320,10 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
     let mut s = S { h, class, unit };
     let mut i = EeUnitsTurretsIn {
         aim,
-        alive: s.s(EE_UNITS_UC_HIT_POINTS) > 0,
+        alive: s.h.living(unit),
         turn_rate: s.float(EE_UNITS_UC_TURRET_RATE, 0, 0),
-        tick_seconds: s.float(EE_UNITS_UC_TICK_SECONDS, 0, 0),
-        scale: s.float(EE_UNITS_UC_STATS_SCALE, 0, 0),
+        tick_seconds: s.h.tick_seconds(),
+        scale: s.h.unit_stats_scale(s.unit),
         ..Default::default()
     };
     s.h.read_transform(unit, &mut i.location);
@@ -422,11 +343,11 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
             index: k as usize,
             out: &mut part.transform,
         });
-        part.angle = s.float(EE_UNITS_UC_TURRET_ANGLE, 0, k);
+        part.angle = s.h.turret_yaw(s.unit, k as usize);
     }
     turn(&i, &mut parts);
     for (k, part) in parts.iter().enumerate() {
-        if s.float(EE_UNITS_UC_TURRET_ANGLE, 0, k as i64) != part.angle {
+        if s.h.turret_yaw(s.unit, k as usize) != part.angle {
             s.h.edit_unit(s.unit, UnitEdit::TurretAngle(k, part.angle));
         }
     }
@@ -473,7 +394,7 @@ pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
     let time = s.s(EE_UNITS_UC_TRAIL_TIMER) as i32;
     if time > 0 {
-        let mut left = time.wrapping_sub(s.s(EE_UNITS_UC_TICK_MS) as i32);
+        let mut left = time.wrapping_sub(s.h.tick_ms());
         if left < 0 {
             left = 0;
         }
@@ -487,7 +408,7 @@ pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `UpdateRipples(unit)`: ripples behind a unit on water at a rate that grows with its speed.
 pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h: &mut *h, class, unit };
-    let tile = s.s(EE_UNITS_UC_UNIT_TILE) as u64;
+    let tile = s.h.unit_tile(unit);
     if tile == 0 {
         return;
     }
@@ -496,12 +417,12 @@ pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         return;
     }
     let time = s.s(EE_UNITS_UC_WAKE_TIMER) as i32;
-    let progress = s.float(EE_UNITS_UC_GET_VELOCITY, 0, 0);
+    let progress = s.h.unit_velocity(s.unit);
     let rate = s.float(EE_UNITS_UC_INVERSE_MAX_VELOCITY, 0, 0) * progress;
     let maximum = s.s(EE_UNITS_UC_RIPPLE_TIME2) as u32;
     let time1 = s.s(EE_UNITS_UC_RIPPLE_TIME1) as u32;
     if (time as f32) < maximum as f32 - maximum.wrapping_sub(time1) as f32 * rate {
-        let new_time = time.wrapping_add(s.s(EE_UNITS_UC_TICK_MS) as i32);
+        let new_time = time.wrapping_add(s.h.tick_ms());
         if s.s(EE_UNITS_UC_WAKE_TIMER) as i32 != new_time {
             s.h.edit_unit(unit, UnitEdit::WakeTimer(new_time));
         }
@@ -523,7 +444,7 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut effect = GeTransformation::IDENTITY;
     let mut model = GeTransformation::IDENTITY;
     let tags = s.s(EE_UNITS_UC_RIPPLE_TAGS) as u64;
-    if tags == 0 || s.a(EE_UNITS_UC_TAGS_SIZE, tags) == 0 || s.s(EE_UNITS_UC_SEEN_BY_CURRENT) == 0 {
+    if tags == 0 || s.a(EE_UNITS_UC_TAGS_SIZE, tags) == 0 || !s.h.seen_by_current(unit) {
         return;
     }
     s.h.read_transform(unit, &mut model.m);
@@ -543,7 +464,7 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         let x = floor(location[0]);
         let tile = s.h.tile_at([x as i32, y as i32]);
         i += 1;
-        if tile == 0 || !(s.float(EE_UNITS_UC_TILE_HEIGHT_OF, tile, 0) < 0.0) || !(location[2] < 0.0) {
+        if tile == 0 || !(s.h.ground_height(tile) < 0.0) || !(location[2] < 0.0) {
             continue;
         }
         effect.set_orientation(RotationOrder::Ypr, um_arctan2(model.m[1][0], model.m[0][0]), 0.0, 0.0);
@@ -557,50 +478,46 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `HealGarrison(unit)`: the living units garrisoned in a living unit healed by its healing points each second.
 pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_HEALING_POINTS) == 0
-        || s.s(EE_UNITS_UC_CARGO_COUNT) == 0
-        || s.s(EE_UNITS_UC_WORLD_IN_CINEMATIC) != 0
-    {
+    if s.s(EE_UNITS_UC_HEALING_POINTS) == 0 || s.h.passenger_count(unit) == 0 || s.h.cinematic() {
         return;
     }
-    let due = s.s(EE_UNITS_UC_COMBAT_TIMER) != 0;
-    let timer = s.s(EE_UNITS_UC_TIMER_VALUE);
-    let mut healed = false;
-    if due {
-        if s.s(EE_UNITS_UC_GET_HIT_POINTS) > 0 {
-            let count = s.s(EE_UNITS_UC_CARGO_COUNT) as u32;
-            for i in 0..count {
-                let cargo = s.b(EE_UNITS_UC_CARGO_AT, i64::from(i)) as u64;
-                if s.a(EE_UNITS_UC_COMBAT_HEAL, cargo) != 0 {
-                    let hit_points = s.s(EE_UNITS_UC_HEAL_HIT_POINTS);
-                    s.ab(EE_UNITS_UC_SET_HIT_POINTS_OF, cargo, hit_points);
-                    healed = true;
-                }
+    let state = s.h.regeneration_input(unit);
+    let timer = ee_combat_timer_captured(&crate::combat::EeCombatTimerIn {
+        timer: state.timer,
+        tick_ms: state.tick_ms,
+        interval: state.interval,
+    });
+    if timer.due != 0 && state.hit_points > 0 {
+        let mut healed = false;
+        let count = s.h.passenger_count(unit);
+        for i in 0..count {
+            let cargo = s.b(EE_UNITS_UC_CARGO_AT, i64::from(i)) as u64;
+            // The previous hit-point update can change the next cargo's state.
+            let Some(input) = s.h.healing_input(unit, cargo) else { continue };
+            let change = ee_combat_heal_captured(&input);
+            if change.set != 0 {
+                s.h.set_unit_hit_points(cargo, change.hit_points);
+                healed = true;
             }
         }
-        if healed && s.s(EE_UNITS_UC_IS_CURRENT_PLAYER) != 0 && s.s(EE_UNITS_UC_GROUP_CONTAINS) != 0 {
-            s.s(EE_UNITS_UC_RESET_GROUP_PANEL);
+        if healed {
+            s.h.refresh_active_group(unit);
         }
     }
-    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(timer as i32));
+    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(timer.timer));
 }
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
-pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_WORLD_IN_CINEMATIC) != 0 {
+pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
+    if h.cinematic() {
         return;
     }
-    let set = s.s(EE_UNITS_UC_COMBAT_REGENERATE) != 0;
-    let hit_points = s.s(EE_UNITS_UC_REGENERATE_HIT_POINTS);
-    let timer = s.s(EE_UNITS_UC_REGENERATE_TIMER);
-    if set {
-        s.b(EE_UNITS_UC_SET_HIT_POINTS_SELF, hit_points);
-        if s.s(EE_UNITS_UC_PLAYER_IS_CURRENT) != 0 && s.s(EE_UNITS_UC_PLAYER_GROUP_CONTAINS) != 0 {
-            s.s(EE_UNITS_UC_RESET_GROUP_PANEL);
-        }
+    let change = ee_combat_regenerate_captured(&h.regeneration_input(unit));
+    if change.set != 0 {
+        h.set_unit_hit_points(unit, change.hit_points);
+        h.refresh_active_group(unit);
     }
-    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(timer as i32));
+    h.edit_unit(unit, UnitEdit::RegenerationTimer(change.timer));
 }
 
 /// `BaseAddToRegion(unit)` (`add`) / `BaseRemoveFromRegion(unit)`: a placed unit (not a path marker) added to or
@@ -611,7 +528,7 @@ pub fn region<H: UcHost + UcRegions + ?Sized>(h: &mut H, class: u64, simple: u64
     let complex;
     {
         let mut s = S { h: &mut *h, class, unit: 0 };
-        if s.a(EE_UNITS_UC_TILE_NODE, simple) == 0 || s.a(EE_UNITS_UC_IS_PATH_MARKER, simple) != 0 {
+        if !s.h.has_tile_node(simple) || s.a(EE_UNITS_UC_IS_PATH_MARKER, simple) != 0 {
             return;
         }
         table = s.s(EE_UNITS_UC_UNIT_REGIONS) as u64;

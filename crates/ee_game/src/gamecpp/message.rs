@@ -23,7 +23,7 @@ use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::netmsg::bodies::*;
-use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_ALLIES};
+use ee_sim::units::player_lists::{player_list, PlayerList};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -36,8 +36,6 @@ use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
 use ee_sim::netmsg::session::EE_NETMSG_SESS_DO_SLOT_INFO;
 use ee_sim::unit_ids::EEUnitGoalKind as GK;
-
-use ee_sim::units::cu_small::EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES;
 
 use ee_sim::units::group_host::{self as gh, ee_units_selection};
 use ee_sim::units::group_obj::EeUnitsGroup;
@@ -673,7 +671,7 @@ fn saved_group_select(m: P) {
 /// A flare shown at the tile to the sender and each ally, and each ally told it received one.
 fn send_flare(m: P) {
     let pl = sender(m);
-    let allies = player_list(pl as u64, EE_UNITS_LISTS_ALLIES);
+    let allies = player_list(pl as u64, PlayerList::Allies);
     let (x, y) = (get_i32(m, 1) as i64, get_i32(m, 2) as i64);
     add_event(pl, x, y, 3, pl, -1, true);
     for ally in allies {
@@ -1205,12 +1203,9 @@ pub fn msg_unit_act(i: &[i64], a: P, u: P) {
                 false,
                 0,
             );
-            // SAFETY: the live unit (EEComplexUnit::ClearAllGoalQueues)
-            ee_sim::units::cu_small::game::ee_units_cu_small(
-                EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES,
-                u as *mut c_void,
-                std::ptr::null_mut(),
-                0,
+            ee_sim::units::cu_small::clear_all_goal_queues(
+                &mut ee_sim::units::cu_body::game::Game::default(),
+                u as u64,
             );
             ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, goal, 0);
             ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, ee_sim::units::goal_obj::clone_goal(goal), 1);

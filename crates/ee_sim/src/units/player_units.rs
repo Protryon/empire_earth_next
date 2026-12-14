@@ -151,7 +151,7 @@ impl UnitChanges for EeUnitsPlayerRefs {
     fn remove_site(&mut self, unit: u64) {
         super::player_lists::player_op(
             self.player as u64,
-            super::player_lists::EE_UNITS_LISTS_SITES,
+            super::player_lists::PlayerList::Sites,
             super::player_lists::ListOp::Remove(unit),
         );
     }
@@ -185,9 +185,9 @@ impl UnitChanges for EeUnitsPlayerRefs {
         super::player_rest::clear_footprint(&mut super::player_rest::game::Game, unit);
     }
     fn wonder(&mut self, unit: u64, add: bool) {
-        use super::player_lists::{player_op, ListOp, EE_UNITS_LISTS_WONDERS};
+        use super::player_lists::{player_op, ListOp, PlayerList};
         let player = self.player as u64;
-        player_op(player, EE_UNITS_LISTS_WONDERS, if add { ListOp::Add(unit) } else { ListOp::Remove(unit) });
+        player_op(player, PlayerList::Wonders, if add { ListOp::Add(unit) } else { ListOp::Remove(unit) });
         super::player_native::PlayerEdit::WonderTimer { unit, add }.apply();
         super::player_stats::player_record(player, if add { 1 } else { 2 }, 0x10, 1);
     }
@@ -267,6 +267,7 @@ pub fn bucket(player: u64, index: usize) -> EeRtsUnitBucket {
 pub(super) enum UnitQuery {
     Unit(u64),
     Next { player: u64, previous: u64 },
+    Pending { player: u64, index: usize },
     Previous(u64),
     ById { player: u64, id: u32 },
 }
@@ -277,6 +278,7 @@ impl UnitQuery {
         match *self {
             Self::Unit(handle) => Some(handle),
             Self::Next { player, previous } => Some(next_unit_in(world, player, previous)? as u64),
+            Self::Pending { player, index } => pending_at(world.player_by_handle(player)?, index),
             Self::Previous(handle) => Some(units.handle_of_opt(units.get_by_handle(handle)?.rts.mPrevious)),
             Self::ById { player, id } => {
                 let slot = world.player_by_handle(player)?.buckets[id as usize & 0x7f];
@@ -314,11 +316,12 @@ pub fn prev(unit: u64) -> u64 {
     UnitQuery::Previous(unit).read(|_, h| h).unwrap_or(0)
 }
 
+fn pending_at(player: &crate::world::Player, index: usize) -> Option<u64> {
+    player.lists.as_deref()?[crate::units::player_lists::PlayerList::Pending].get(index).copied()
+}
+
 pub fn pending_unit(player: u64, index: usize) -> Option<u64> {
-    crate::units::player::with_player(player, |pl| {
-        pl.lists.as_deref()?.lists[crate::units::player_lists::EE_UNITS_LISTS_PENDING as usize].get(index).copied()
-    })
-    .flatten()
+    crate::units::player::with_player(player, |pl| pending_at(pl, index)).flatten()
 }
 
 /// A repair can replace the next link. Fetch it only when that unit's repair is complete.
@@ -339,13 +342,13 @@ pub fn kill_unit(player: u64, unit: u64, force: bool) {
 }
 
 pub(super) fn queue_kill_in(world: &mut crate::World, player: u64, unit: u64, force: bool) -> Option<i64> {
-    use crate::units::player_lists::EE_UNITS_LISTS_KILLED;
+    use crate::units::player_lists::PlayerList;
     let pl = world.player_by_handle(player)?;
     pl.lists.as_deref()?;
     let fields = &mut world.units_mut().get_by_handle_mut(unit)?.rts;
     if !fields.mIsQueuedForDelete || force {
         fields.mIsQueuedForDelete = true;
-        world.player_by_handle_mut(player)?.lists.as_deref_mut()?.lists[EE_UNITS_LISTS_KILLED as usize].push(unit);
+        world.player_by_handle_mut(player)?.lists.as_deref_mut()?[PlayerList::Killed].push(unit);
     }
     Some(0)
 }
@@ -381,7 +384,7 @@ pub fn release_pending_units(player: u64) {
     visit_pending(player, |unit| crate::units::unit_calls::shims::dereference(unit as usize));
     crate::units::player::with_player_mut(player, |pl| {
         if let Some(lists) = pl.lists.as_deref_mut() {
-            lists.lists[player_lists::EE_UNITS_LISTS_PENDING as usize].clear();
+            lists[player_lists::PlayerList::Pending].clear();
         }
     });
 }

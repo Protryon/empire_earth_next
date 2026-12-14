@@ -34,13 +34,13 @@ pub fn has_enough_wonders(team: usize) -> bool {
 }
 
 pub fn has_enough_wonders_in(w: &crate::World, team: usize) -> bool {
-    use crate::units::player_lists::{ee_units_lists_len, EE_UNITS_LISTS_WONDERS};
+    use crate::units::player_lists::PlayerList;
     let Some(view) = crate::world::WorldView::from_world(w) else { return false };
     let needed = view.wonders_to_win() as u32;
     needed != 0
         && players_in(w, team).iter().fold(0u32, |count, &id| {
             let lists = view.player(id as usize).and_then(|p| p.player().lists.as_deref());
-            count.wrapping_add(lists.map_or(0, |l| ee_units_lists_len(l, EE_UNITS_LISTS_WONDERS) as u32))
+            count.wrapping_add(lists.map_or(0, |l| l[PlayerList::Wonders].len() as u32))
         }) >= needed
 }
 

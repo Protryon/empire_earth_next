@@ -393,15 +393,24 @@ pub(crate) fn with_world_fields_mut<R>(f: impl FnOnce(&mut crate::records::EeWor
     Some(f(unsafe { crate::world::unit_arrays::mut_at(ptr as usize) }))
 }
 
-/// Reads `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), if `gPhysics` is live.
-pub(crate) fn physics_saved(w: &WorldView<'_>) -> Option<crate::units::physics_save::EeUnitsPhysicsSaved> {
-    Some(*w.physics()?.get())
+/// Tick data used by unit updates, searches and captures. Copy the clock values
+/// without retaining a borrow of physics across any simulation call.
+#[derive(Default)]
+pub(super) struct Tick {
+    pub ms: i32,
+    pub seconds: f32,
+    pub number: u32,
+    pub random: i32,
 }
 
-/// `gPhysics->mTickRandom` (0 before the physics exists).
-pub(crate) fn tick_random() -> i64 {
-    let t = read_token();
-    WorldView::global(&t).and_then(|w| physics_saved(&w)).map_or(0, |p| i64::from(p.mTickRandom))
+pub(super) fn current_tick() -> Tick {
+    with_read(|token| {
+        let Some(record) = WorldView::global(token).and_then(|w| w.physics()) else {
+            return Tick::default();
+        };
+        let tick = record.get();
+        Tick { ms: tick.mTickTimeMs, seconds: tick.mTickSeconds, number: tick.mNumTicksDone, random: tick.mTickRandom }
+    })
 }
 
 /// Runs `f` on `handle`'s `mStats` (`EeUnitsUnitClassUpgradeFields`), returning `None` if absent.
@@ -419,10 +428,31 @@ pub(crate) fn with_unit_upgrade<R>(handle: u64, f: impl FnOnce(&crate::world::Un
     })?
 }
 
-/// Runs `f` on the [`UnitClass`](crate::world::UnitClass) for `class_handle`, returning `None` if absent.
+/// Lookup in the registered class table, either from an object link or a table slot.
+pub(crate) enum ClassRef {
+    Handle(u64),
+    Slot(crate::ids::ClassId),
+}
+
+impl From<u64> for ClassRef {
+    fn from(handle: u64) -> Self {
+        Self::Handle(handle)
+    }
+}
+
+impl ClassRef {
+    pub(crate) fn resolve(self, w: &crate::World) -> Option<&crate::world::UnitClass> {
+        match self {
+            Self::Handle(handle) => w.unit_classes().by_handle(handle),
+            Self::Slot(id) => w.class(id),
+        }
+    }
+}
+
+/// Reads one registered class without retaining the world while using the result.
 #[inline]
-pub(crate) fn with_class_ref<R>(class_handle: u64, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class_handle).map(f))
+pub(crate) fn with_class_ref<R>(key: impl Into<ClassRef>, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| key.into().resolve(w).map(f))
 }
 
 /// Changes the record of the tech node a host call names by its handle (`TechNodeId::to_raw`; panics for none:

@@ -7,6 +7,16 @@ from unit_opcodes import sites
 
 
 class OpcodeSites(unittest.TestCase):
+    def test_dispatch_keeps_selectors_and_excludes_sentinels(self):
+        name = "ee_sim/src/units/fixture.rs"
+        source = """x.map_or(EE_UNITS_PLAYER_TECH_NONE, f);
+        x.unwrap_or(EE_UNITS_WAYPOINTS_NONE);
+        host.start_action(EE_UNITS_ACTION_IDLE);
+        host.change(EE_UNITS_ACTION_BASE, class);"""
+        files = [("ee_sim", name, source)]
+        self.assertEqual(len(list(sites(files))), 4)
+        self.assertEqual(list(sites(files, dispatch=True)), [("ACTION", name, 4, "EE_UNITS_ACTION_BASE")])
+
     def test_arguments_and_locations(self):
         name = "ee_sim/src/units/a.rs"
         text = '''h.op(EE_UNITS_UC_FIRST, 0);

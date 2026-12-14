@@ -7,7 +7,6 @@
 
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
-use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 
@@ -67,100 +66,98 @@ fn idle_for_goal(kind: u8) -> bool {
 
 /// `EEPlayUnitEffect(unit, technology)`: the technology researched on the unit (idling it unless only attack, load
 /// or explore goals are queued); if that kills it, the epoch's removal effects and thunder where it stood.
-fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64, technology: i64) {
-    let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_HIT_POINTS) <= 0 {
+fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, _class: u64, unit: u64, technology: i64) {
+    if !h.living(unit) {
         return;
     }
-    let stop = s.h.queue_requires_idle(unit);
-    s.h.edit_unit(unit, UnitEdit::ClearResourceAmount);
+    let stop = h.queue_requires_idle(unit);
+    h.edit_unit(unit, UnitEdit::ClearResourceAmount);
     if stop {
-        s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_IDLE);
-        s.s(EE_UNITS_UC_ACTION_CHANGED_SELF);
+        h.start_unit_action(unit, ACTION_IDLE);
+        h.unit_action_changed(unit);
     }
-    s.s(EE_UNITS_UC_PLAY_NO_EFFECT);
-    s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
-    s.h.research(unit, technology);
-    if s.s(EE_UNITS_UC_HIT_POINTS) > 0 {
+    h.stop_unit_effect(unit);
+    h.edit_unit(unit, UnitEdit::ProductionTime(0));
+    h.research(unit, technology);
+    if h.living(unit) {
         return;
     }
-    let position = s.h.world_position(unit);
-    let sound = s.h.epoch_sound(unit, false);
-    let media = s.h.removal_media(unit);
+    let position = h.world_position(unit);
+    let sound = h.epoch_sound(unit, false);
+    let media = h.removal_media(unit);
     for effect in media.removal_effects {
-        s.h.place_effect(effect as u32, position);
+        h.place_effect(effect as u32, position);
     }
     if sound == 0 {
         return;
     }
-    let mut params = s.h.sound_at(position);
+    let mut params = h.sound_at(position);
     if media.removal_pitch_offset != 0.0 {
         let pitch = params[2] + media.removal_pitch_offset;
         params[2] = if -1.0 < pitch { pitch } else { -1.0 };
     }
-    s.h.play_sound(sound, params);
+    h.play_sound(sound, params);
     let every = media.removal_thunder_every as u32;
-    if every == 0 || !(s.s(EE_UNITS_UC_UNIT_ID) as u32).is_multiple_of(every) {
+    if every == 0 || !h.unit_number(unit).is_multiple_of(every) {
         return;
     }
-    let thunder = s.h.epoch_sound(unit, true);
+    let thunder = h.epoch_sound(unit, true);
     if thunder != 0 {
-        let params = s.h.sound_at(position);
-        s.h.play_sound(thunder, params);
+        let params = h.sound_at(position);
+        h.play_sound(thunder, params);
     }
 }
 
 /// `UpdateCitizen(unit)`: the work timer (the gather or repair goal worked when it runs out), then a due unit
 /// research finished (at once under instant build); a Bundeswehr technology goes through `EEPlayUnitEffect`.
 fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h: &mut *h, class, unit };
-    let timer = s.h.work_timer(unit);
+    let timer = h.work_timer(unit);
     let mut step: i32 = 0;
     if timer > 0 {
-        step = s.s(EE_UNITS_UC_TICK_MS) as i32;
+        step = h.tick_ms();
         if step == 0 {
             step = 1;
         }
         step = timer.wrapping_sub(step);
-        s.h.edit_unit(unit, UnitEdit::WorkTimer(step.max(0)));
+        h.edit_unit(unit, UnitEdit::WorkTimer(step.max(0)));
     }
     if timer == 0 || (timer > 0 && step <= 0) {
-        let action = s.s(EE_UNITS_UC_COMMAND_KIND);
+        let action = h.unit_command(unit);
         if action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE {
-            let goal = s.h.current_goal(s.unit);
+            let goal = h.current_goal(unit);
             if goal != 0 {
-                s.h.work(goal, unit);
+                h.work(goal, unit);
             }
             // Goal work may have restarted the timer.
-            let work = s.h.work_timer(unit);
+            let work = h.work_timer(unit);
             if work > 0 {
                 let value = if work > step.wrapping_neg() { work.wrapping_add(step) } else { 1 };
-                s.h.edit_unit(unit, UnitEdit::WorkTimer(value));
+                h.edit_unit(unit, UnitEdit::WorkTimer(value));
             }
         }
     }
-    s.h.fanaticism(unit);
-    if s.h.current_research(unit) == TECH_NONE {
+    h.fanaticism(unit);
+    if h.current_research(unit) == TECH_NONE {
         return;
     }
-    let mut frame = s.s(EE_UNITS_UC_TICK_MS) as i32;
+    let mut frame = h.tick_ms();
     if frame == 0 {
         frame = 1;
     }
-    let left = (s.s(EE_UNITS_UC_PRODUCTION_TIME) as i32).wrapping_sub(frame);
+    let left = h.production_time(unit).wrapping_sub(frame);
     // under instant build a due research finishes at once (the original's goto)
-    if s.s(EE_UNITS_UC_INSTANT_BUILD) == 0 && left > 0 {
+    if !h.instant_build(unit) && left > 0 {
         return;
     }
-    s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
-    if let Some((technology, bundeswehr)) = s.h.due_research(unit) {
+    h.edit_unit(unit, UnitEdit::ProductionTime(0));
+    if let Some((technology, bundeswehr)) = h.due_research(unit) {
         if bundeswehr {
-            play_unit_effect(s.h, class, unit, technology);
+            play_unit_effect(h, class, unit, technology);
         }
-        s.s(EE_UNITS_UC_PLAY_NO_EFFECT);
-        s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
+        h.stop_unit_effect(unit);
+        h.edit_unit(unit, UnitEdit::ProductionTime(0));
         if !bundeswehr {
-            s.h.research(unit, technology);
+            h.research(unit, technology);
         }
     }
 }
@@ -173,46 +170,45 @@ fn update_conversion<H: ConversionHost + ?Sized>(
     unit: u64,
     convert: impl FnMut(&mut H, u64) -> u64,
 ) {
-    let mut s = S { h: &mut *h, class, unit };
-    if s.h.power(unit) < s.h.cost(unit) {
+    if h.power(unit) < h.cost(unit) {
         return;
     }
-    let target = s.h.target(unit);
-    if !s.h.is_enemy(unit, target) {
-        s.h.release(unit);
-        s.h.clear_goals(unit);
-        hide_conversion(s.h, class, unit);
-        if s.h.current_goal(s.unit) == 0 {
-            s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_IDLE);
+    let target = h.target(unit);
+    if !h.is_enemy(unit, target) {
+        h.release(unit);
+        h.clear_goals(unit);
+        hide_conversion(h, class, unit);
+        if h.current_goal(unit) == 0 {
+            h.start_unit_action(unit, ACTION_IDLE);
         }
-        s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
+        h.class_action_changed(class, unit);
         return;
     }
-    if s.h.indicator(unit) == u32::MAX {
+    if h.indicator(unit) == u32::MAX {
         let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
         let mut handle = 0;
-        if s.h.create_effect(target, effect, &mut handle) && s.h.indicator(unit) != handle {
-            s.h.edit_unit(unit, UnitEdit::ConversionEffect(handle));
+        if h.create_effect(target, effect, &mut handle) && h.indicator(unit) != handle {
+            h.edit_unit(unit, UnitEdit::ConversionEffect(handle));
         }
-        show_conversion(s.h, class, unit);
-        s.h.warn(unit, target);
+        show_conversion(h, class, unit);
+        h.warn(unit, target);
     }
-    if s.s(EE_UNITS_UC_WORLD_IN_CINEMATIC) != 0 || s.h.too_soon(unit, class) {
+    if h.cinematic() || h.too_soon(unit, class) {
         return;
     }
-    let work_timer = s.h.elapsed(unit);
-    let tick_seconds = s.float(EE_UNITS_UC_TICK_SECONDS, 0, 0);
-    let i = s.h.attempt(unit, target, work_timer, tick_seconds);
+    let work_timer = h.elapsed(unit);
+    let tick_seconds = h.tick_seconds();
+    let i = h.attempt(unit, target, work_timer, tick_seconds);
     let o = crate::combat::captured::ee_combat_conversion_captured(&i);
     let time = o.timer;
     if o.due != 0 {
-        if s.h.random() <= o.threshold && (s.a(EE_UNITS_UC_TILE_NODE, target) == 0 || s.h.available(target)) {
-            convert_target(s.h, class, unit, target, convert);
+        if h.random() <= o.threshold && (!h.has_tile_node(target) || h.available(target)) {
+            convert_target(h, class, unit, target, convert);
         } else {
-            s.h.edit_unit(unit, UnitEdit::WorkTimer(o.miss_timer as i32));
+            h.edit_unit(unit, UnitEdit::WorkTimer(o.miss_timer as i32));
         }
     } else {
-        s.h.edit_unit(unit, UnitEdit::WorkTimer(time as i32));
+        h.edit_unit(unit, UnitEdit::WorkTimer(time as i32));
     }
 }
 
@@ -353,25 +349,34 @@ impl TimerStep {
         let id = unit.rts.mUnitID;
         match self {
             Self::Combat(tick) => {
-                // Both timers use the same physics tick. Resolve the unit once, then preserve
-                // the individual store checks, conditional writes and USTM records in order.
-                let timers = [
-                    (step::EE_UNITS_STEP_RELOAD, STEP_KIND_RELOAD, unit.complex.mReloadTimer),
-                    (step::EE_UNITS_STEP_TARGET_SEARCH, STEP_KIND_TARGET_SEARCH, unit.complex.mTargetSearchTimer),
-                ];
-                for (which, kind, before) in timers {
-                    let written = w.with_unit_store_ctx(|s, d| {
-                        step::step_countdown(s, &mut d.reads, id, handle, which, i64::from(before), i64::from(tick))
-                    });
-                    if let Some(time) = written {
-                        let c = &mut w.units_mut().get_mut(key)?.complex;
-                        if which == step::EE_UNITS_STEP_RELOAD {
-                            c.mReloadTimer = time as i32;
-                        } else {
-                            c.mTargetSearchTimer = time as i32;
-                        }
+                let reload = unit.complex.mReloadTimer;
+                let search = unit.complex.mTargetSearchTimer;
+                let writes = w.with_unit_store_ctx(|s, d| {
+                    step::combat_countdowns(
+                        s,
+                        &mut d.reads,
+                        id,
+                        handle,
+                        i64::from(reload),
+                        i64::from(search),
+                        i64::from(tick),
+                    )
+                });
+                if writes.reload.is_some() || writes.target_search.is_some() {
+                    let c = &mut w.units_mut().get_mut(key)?.complex;
+                    if let Some(time) = writes.reload {
+                        c.mReloadTimer = time as i32;
                     }
-                    if capture {
+                    if let Some(time) = writes.target_search {
+                        c.mTargetSearchTimer = time as i32;
+                    }
+                }
+                if capture {
+                    // USTM records both timers in order, including skipped writes.
+                    for (kind, before, written) in [
+                        (STEP_KIND_RELOAD, reload, writes.reload),
+                        (STEP_KIND_TARGET_SEARCH, search, writes.target_search),
+                    ] {
                         let after = written.map_or(before, |n| n as i32);
                         w.unit_diagnostics.notes.step(
                             kind,
@@ -732,14 +737,11 @@ pub mod game {
                     owner.and_then(|x| x.tech_tree()).is_some_and(|tree| tree.current_epoch() >= TECH_EPOCH_COPPER),
                 );
                 i.priest_cyber = i32::from(pc.is_some_and(|c| c.unit_class().fields.mIsCyber));
-                i.shielded = i32::from(
-                    crate::units::u12a_small::game::call(
-                        crate::units::u12a_small::EE_UNITS_CU_T_DO_HAS_EFFECT,
-                        [target, 0],
-                        [4, 0],
-                        [0.; 3],
-                    ) != 0,
-                );
+                i.shielded = i32::from(crate::units::u12a_small::has_effect(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    target,
+                    4,
+                ));
             });
             i
         }
@@ -773,7 +775,7 @@ pub mod game {
         update_conversion(&mut Game::default(), class, unit, |h, target| {
             // Resolve the same live or staged owner as creation and use the
             // player's actual ID, which can differ from its staging slot.
-            let id = S { h, class, unit }.s(EE_UNITS_UC_UNIT_PLAYER_ID);
+            let id = i64::from(h.unit_player_id(unit));
             crate::units::uu_body::game::convert(target, id, true, &mut commands)
         });
     }

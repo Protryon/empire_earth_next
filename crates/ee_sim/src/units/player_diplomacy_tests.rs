@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::player::{EeUnitsPlayerFields, EeUnitsPlayerIo};
+use crate::units::player::EeUnitsPlayerFields;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::units::player_stats::EeUnitsPlayerStats;
 
@@ -26,9 +26,6 @@ impl PlayerHost for World {
     }
     fn request_sharing(&mut self, other: i64, add: bool) {
         self.log.push(format!("request {other} {add}"));
-    }
-    fn call(&mut self, op: i32, _: &mut EeUnitsPlayerIo) -> i64 {
-        panic!("unexpected operation {op}")
     }
 }
 

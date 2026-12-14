@@ -8,7 +8,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -117,11 +116,6 @@ pub trait UcbRust {
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool);
 }
 
-/// The building's statements on its class and unit.
-fn st<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> S<'_, H> {
-    S { h, class, unit }
-}
-
 /// The queue a released aircraft's rally goal waits in (by its family): 1 fighters, 2 bombers, 4 paratroopers, 3
 /// else
 fn family_queue(family: i64, paratrooper: bool) -> usize {
@@ -140,33 +134,32 @@ fn family_queue(family: i64, paratrooper: bool) -> usize {
 
 /// `BuildingSelectUnitToRelease(unit)`: the first fully healed garrisoned unit that should leave picked as the
 /// exiting unit; whether one was.
-pub fn select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let mut s = st(h, class, unit);
-    let count = s.s(EE_UNITS_UC_CARGO_COUNT) as u32;
+pub fn select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
+    let count = h.passenger_count(unit);
     for i in 0..count {
-        let cargo = s.h.passenger_at(unit, i as usize);
-        let p = s.h.passenger(cargo);
+        let cargo = h.passenger_at(unit, i as usize);
+        let p = h.passenger(cargo);
         if !p.healed {
             continue;
         }
         let queue = family_queue(p.family, p.paratrooper);
-        let leave = p.human && !s.h.shift_mode(unit, queue) && s.h.first_queued_goal(s.unit, queue) != 0;
+        let leave = p.human && !h.shift_mode(unit, queue) && h.first_queued_goal(unit, queue) != 0;
         let selected = leave || p.goal != 0;
         if selected {
-            s.h.edit_unit(unit, UnitEdit::ExitingUnit(p.id));
+            h.edit_unit(unit, UnitEdit::ExitingUnit(p.id));
             if p.goal != 0 && p.human && !p.detached {
-                s.h.clear_orders(cargo, true);
+                h.clear_orders(cargo, true);
             }
         }
-        let goal = s.h.queued(cargo, 1, 0);
+        let goal = h.queued(cargo, 1, 0);
         if goal != 0 {
-            let explore = s.h.rally(goal) == Rally::Explore;
-            s.h.clear_orders(cargo, false);
-            let id = s.h.passenger(cargo).id;
-            s.h.edit_unit(unit, UnitEdit::ExitingUnit(id));
+            let explore = h.rally(goal) == Rally::Explore;
+            h.clear_orders(cargo, false);
+            let id = h.passenger(cargo).id;
+            h.edit_unit(unit, UnitEdit::ExitingUnit(id));
             if explore {
-                s.h.start_unit_action(cargo, ACTION_FIND_UNEXPLORED_AREA);
-                s.h.unit_action_changed(cargo);
+                h.start_unit_action(cargo, ACTION_FIND_UNEXPLORED_AREA);
+                h.unit_action_changed(cargo);
             }
             return true;
         }
@@ -183,8 +176,8 @@ fn rally_goal(h: &(impl UcbRust + ?Sized), unit: u64) -> bool {
 }
 
 /// The first healed ship with a rally order or a computer-controlled goal can leave.
-pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let count = st(h, class, unit).s(EE_UNITS_UC_CARGO_COUNT) as u32;
+pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
+    let count = h.passenger_count(unit);
     for i in 0..count {
         let cargo = h.passenger_at(unit, i as usize);
         let p = h.passenger(cargo);
@@ -202,55 +195,54 @@ pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u
 
 /// A copy of a rally goal for `cargo`: an attack it suits on a living target cloned, else a move to the target's
 /// tile; another goal it suits cloned, else a move to its location (`position` keeps it)
-fn copy_goal<H: UcHost + UcbRust + ?Sized>(s: &mut S<'_, H>, goal: u64, cargo: u64, position: &mut [f32; 3]) -> u64 {
-    if goal != 0 && s.h.rally(goal) == Rally::Attack {
+fn copy_goal<H: UcHost + UcbRust + ?Sized>(h: &mut H, goal: u64, cargo: u64, position: &mut [f32; 3]) -> u64 {
+    if goal != 0 && h.rally(goal) == Rally::Attack {
         let attack = goal;
-        if s.h.goal_suits(attack, cargo) && s.h.attack_unit_target(attack) != 0 && {
-            let target = s.h.attack_unit_target(attack);
-            s.h.alive(target)
+        if h.goal_suits(attack, cargo) && h.attack_unit_target(attack) != 0 && {
+            let target = h.attack_unit_target(attack);
+            h.alive(target)
         } {
-            s.h.clone_goal(attack)
+            h.clone_goal(attack)
         } else {
-            let target = s.h.attack_unit_target(attack);
-            let [x, y] = s.h.tile_coords(target).map(|v| v as f32);
-            s.h.new_location_2d([x, y])
+            let target = h.attack_unit_target(attack);
+            let [x, y] = h.tile_coords(target).map(|v| v as f32);
+            h.new_location_2d([x, y])
         }
-    } else if s.h.goal_suits(goal, cargo) {
-        s.h.clone_goal(goal)
+    } else if h.goal_suits(goal, cargo) {
+        h.clone_goal(goal)
     } else {
-        s.h.read_goal_location(goal, position);
-        s.h.new_location(*position)
+        h.read_goal_location(goal, position);
+        h.new_location(*position)
     }
 }
 
 /// A paratrooper plane's drop at `target`: an unload where the tile is free, else a move there
-fn drop_goal<H: UcHost + UcbRust + ?Sized>(s: &mut S<'_, H>, cargo: u64, target: [f32; 3], last: bool) -> u64 {
-    if last && crate::units::uc_rest::tile_free(s.h, floor_unsigned(target[0]), floor_unsigned(target[1])) {
-        s.h.unload_goal(cargo, [target[0] as i32, target[1] as i32])
+fn drop_goal<H: UcHost + UcbRust + ?Sized>(h: &mut H, cargo: u64, target: [f32; 3], last: bool) -> u64 {
+    if last && crate::units::uc_rest::tile_free(h, floor_unsigned(target[0]), floor_unsigned(target[1])) {
+        h.unload_goal(cargo, [target[0] as i32, target[1] as i32])
     } else {
-        s.h.new_location(target)
+        h.new_location(target)
     }
 }
 
 /// `ReleaseUnit(unit)`: the exiting unit placed at the exit (runway, water or tag point), given the building's
 /// rally goals or its own (else loaded back) and sent off from this home base.
-pub fn release_unit<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = st(h, class, unit);
+pub fn release_unit<H: UcCreateRust + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut position = [0.0f32; 3];
     let mut t = GeTransformation::IDENTITY;
-    s.h.read_transform(unit, &mut t.m);
+    h.read_transform(unit, &mut t.m);
     let mut queue = 0usize;
-    let exit = s.h.exit(unit);
+    let exit = h.exit(unit);
     let cargo_id = exit.id;
     if cargo_id == u32::MAX {
         return;
     }
     let water = exit.traffic == 3;
-    let size = s.h.class_profile(class).tile_size as f32;
-    let [x, y] = s.h.tile_coords(s.unit);
+    let size = h.class_profile(class).tile_size as f32;
+    let [x, y] = h.tile_coords(unit);
     position[0] = x as f32 + size * 0.5;
     position[1] = y as f32 + size * 0.5;
-    position[2] = if water { 0.0 } else { s.float(EE_UNITS_UC_TILE_HEIGHT, 0, 0) };
+    position[2] = if water { 0.0 } else { h.unit_ground_height(unit) };
     let yaw;
     if exit.traffic == 1 || water {
         yaw = FACING_YAWS[exit.facing.min(3) as usize];
@@ -260,39 +252,39 @@ pub fn release_unit<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
         }
     } else {
         yaw = t.orientation().yaw;
-        let points = s.s(EE_UNITS_UC_TAG_LIST);
-        let cargo = s.h.find_passenger(unit, cargo_id);
+        let points = h.weapon_points(unit);
+        let cargo = h.find_passenger(unit, cargo_id);
         if cargo != 0 {
-            if points != 0 {
-                if let Some(at) = s.h.project_exit(unit, cargo, &mut t) {
+            if points.is_some() {
+                if let Some(at) = h.project_exit(unit, cargo, &mut t) {
                     position = at;
                 }
             }
-            s.h.scale_passenger(cargo, position[2]);
+            h.scale_passenger(cargo, position[2]);
         }
     }
     t.m[0][3] = position[0];
     t.m[1][3] = position[1];
     t.m[2][3] = position[2];
     t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-    let cargo = s.h.unload(unit, cargo_id, &t);
-    s.h.edit_unit(cargo, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch: 0.0, roll: 0.0 }));
-    s.a(EE_UNITS_UC_SET_PLANET, cargo);
+    let cargo = h.unload(unit, cargo_id, &t);
+    h.edit_unit(cargo, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch: 0.0, roll: 0.0 }));
+    h.set_land_planet(cargo);
     // Unloading can invoke unit callbacks. Re-read the building before choosing a rally queue.
-    let exit = s.h.exit(unit);
+    let exit = h.exit(unit);
     let category = exit.category;
     let carrier = (category == CATEGORY_NAVAL_BUILDING || category == CATEGORY_SPACE_BUILDING) && exit.traffic != 0;
     let mut goal = 0u64;
-    if s.h.queue_length(cargo, 1) != 0 {
+    if h.queue_length(cargo, 1) != 0 {
         let mut i = 0usize;
-        while i < s.h.queue_length(cargo, 1) {
-            let queued = s.h.queued(cargo, 1, i);
-            let copy = copy_goal(&mut s, queued, cargo, &mut position);
-            s.h.queue_goal(cargo, copy);
+        while i < h.queue_length(cargo, 1) {
+            let queued = h.queued(cargo, 1, i);
+            let copy = copy_goal(h, queued, cargo, &mut position);
+            h.queue_goal(cargo, copy);
             i += 1;
         }
     } else {
-        let p = s.h.passenger(cargo);
+        let p = h.passenger(cargo);
         if carrier {
             queue = 1;
         } else if exit.unit_type == UNIT_TYPE_NAVY_YARD {
@@ -301,86 +293,75 @@ pub fn release_unit<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
             queue = family_queue(p.family, p.paratrooper);
         }
         if queue != 0 {
-            goal = s.h.first_queued_goal(s.unit, queue);
+            goal = h.first_queued_goal(unit, queue);
         }
         if !p.human || goal == 0 {
             if p.goal != 0 {
                 goal = p.goal;
             }
             if goal == 0 {
-                s.h.return_to_base(unit, cargo);
-                s.h.edit_unit(s.unit, UnitEdit::ExitingUnit(-1));
+                h.return_to_base(unit, cargo);
+                h.edit_unit(unit, UnitEdit::ExitingUnit(-1));
                 return;
             }
         }
         if !p.detached && (p.human || p.goal == 0) {
-            s.h.clear_goal_queue(cargo);
+            h.clear_goal_queue(cargo);
             let mut i = 0usize;
-            while i < s.h.queue_length(unit, queue) {
-                let rally = s.h.queued(unit, queue, i);
+            while i < h.queue_length(unit, queue) {
+                let rally = h.queued(unit, queue, i);
                 if queue == 4 {
                     if rally != 0 {
                         let mut target = [0.0f32; 3];
-                        let last = i + 1 == s.h.queue_length(unit, 4);
-                        s.h.read_goal_location(rally, &mut target);
-                        goal = drop_goal(&mut s, cargo, target, last);
+                        let last = i + 1 == h.queue_length(unit, 4);
+                        h.read_goal_location(rally, &mut target);
+                        goal = drop_goal(h, cargo, target, last);
                     }
                 } else {
-                    goal = copy_goal(&mut s, rally, cargo, &mut position);
+                    goal = copy_goal(h, rally, cargo, &mut position);
                 }
-                s.h.queue_goal(cargo, goal);
+                h.queue_goal(cargo, goal);
                 i += 1;
             }
         } else if !p.human && p.unit_type == UNIT_TYPE_PARATROOPER_PLANE && p.goal != 0 {
             let mut target = [0.0f32; 3];
             let own = p.goal;
-            s.h.read_goal_location(own, &mut target);
-            let copy = drop_goal(&mut s, cargo, target, true);
-            s.h.queue_goal(cargo, copy);
+            h.read_goal_location(own, &mut target);
+            let copy = drop_goal(h, cargo, target, true);
+            h.queue_goal(cargo, copy);
         }
     }
-    s.h.set_home(cargo, unit);
-    s.h.start_unit_action(cargo, ACTION_TAKEOFF);
-    s.h.unit_action_changed(cargo);
-    s.h.edit_unit(s.unit, UnitEdit::ExitingUnit(-1));
+    h.set_home(cargo, unit);
+    h.start_unit_action(cargo, ACTION_TAKEOFF);
+    h.unit_action_changed(cargo);
+    h.edit_unit(unit, UnitEdit::ExitingUnit(-1));
 }
 
 /// `BuildingUnitCreated(unit)`: a new building set up (built, its resource stock, regeneration); an airport turned
 /// to its map quarter, a navy yard's facing, a space dock's yaw.
 pub fn unit_created<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let s = st(h, class, unit);
-    s.h.clear_built(unit);
-    crate::units::uc_create::base_unit_created(s.h, class, unit);
-    s.h.edit_unit(unit, UnitEdit::ResourceFrom(class));
-    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(1000));
-    let unit_type = s.h.class_profile(s.class).unit_type;
+    h.clear_built(unit);
+    crate::units::uc_create::base_unit_created(h, class, unit);
+    h.edit_unit(unit, UnitEdit::ResourceFrom(class));
+    h.edit_unit(unit, UnitEdit::RegenerationTimer(1000));
+    let unit_type = h.class_profile(class).unit_type;
     if unit_type == UNIT_TYPE_AIRPORT {
         let mut t = GeTransformation::IDENTITY;
-        s.h.read_transform(unit, &mut t.m);
-        let quarter = s.h.airport_quarter(unit);
-        s.h.edit_unit(s.unit, UnitEdit::Facing(quarter as u32));
+        h.read_transform(unit, &mut t.m);
+        let quarter = h.airport_quarter(unit);
+        h.edit_unit(unit, UnitEdit::Facing(quarter as u32));
         let yaw = FACING_YAWS[quarter as usize];
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
-            class: s.class,
-            unit: s.unit,
-            target: unit,
-            matrix: &t.m,
-        });
+        h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical { class, unit, target: unit, matrix: &t.m });
     } else if unit_type == UNIT_TYPE_NAVY_YARD {
-        let facing = s.h.navy_yard_facing(unit);
-        s.h.edit_unit(s.unit, UnitEdit::Facing(facing as u32));
+        let facing = h.navy_yard_facing(unit);
+        h.edit_unit(unit, UnitEdit::Facing(facing as u32));
     } else if unit_type == UNIT_TYPE_SPACE_DOCK {
         let mut t = GeTransformation::IDENTITY;
-        s.h.read_transform(unit, &mut t.m);
-        let yaw = s.h.space_dock_yaw(unit);
+        h.read_transform(unit, &mut t.m);
+        let yaw = h.space_dock_yaw(unit);
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
-            class: s.class,
-            unit: s.unit,
-            target: unit,
-            matrix: &t.m,
-        });
+        h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical { class, unit, target: unit, matrix: &t.m });
     }
 }
 
@@ -395,37 +376,36 @@ fn is_firing_command(command: i64, track: bool) -> bool {
 /// `UpdateArmed(unit)`: an armed building's tick (physics, turrets, timers, animation, sound), its fire on the
 /// attack frame; disabled ones and standing foundations skipped.
 pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = st(h, class, unit);
-    let start = UnitTick::snapshot(s.h, unit);
+    let start = UnitTick::snapshot(h, unit);
     let frame = if let Some(t) = start {
         if t.skip_armed() {
             return;
         }
         t.frame
     } else {
-        let frame = s.s(EE_UNITS_UC_FRAME);
-        if s.h.disabled(unit) && s.s(EE_UNITS_UC_HIT_POINTS) > 0 {
+        let frame = h.animation_frame(unit);
+        if h.disabled(unit) && h.living(unit) {
             return;
         }
-        if s.s(EE_UNITS_UC_IS_FOUNDATION) != 0 && s.s(EE_UNITS_UC_HIT_POINTS) > 0 && !s.h.moving(unit) {
+        if h.foundation(unit) && h.living(unit) && !h.moving(unit) {
             return;
         }
         frame
     };
-    if s.h.class_profile(s.class).physics && start.map_or_else(|| s.h.tile_coords(s.unit)[0] != -10000, |t| t.on_map) {
-        s.s(EE_UNITS_UC_PHYSICS_STEP);
-        s.h.turn_turrets(unit);
+    if h.class_profile(class).physics && start.map_or_else(|| h.tile_coords(unit)[0] != -10000, |t| t.on_map) {
+        h.step_physics(class, unit);
+        h.turn_turrets(unit);
     }
-    s.s(EE_UNITS_UC_UPDATE_ORBITALS);
-    s.s(EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER);
-    s.h.uc_typed(UcTypedOp::CombatTimers { class, unit });
-    let attack = crate::units::uc_anim::animate(s.h, class, unit);
-    crate::units::uc_body::refresh_sound(s.h, class, unit);
-    let command = s.s(EE_UNITS_UC_COMMAND_KIND);
+    h.advance_orbitals(unit);
+    h.advance_camouflage(class, unit);
+    h.advance_combat_timers(unit);
+    let attack = crate::units::uc_anim::animate(h, class, unit);
+    crate::units::uc_body::refresh_sound(h, class, unit);
+    let command = h.unit_command(unit);
     if is_firing_command(command, true) {
-        crate::units::uc_anim::fire_on_attack_frame(s.h, class, unit, attack, frame);
+        crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame);
     } else if command == ACTION_UNIT_ROTTING {
-        s.s(EE_UNITS_UC_UPDATE_ROTTING);
+        h.advance_rot(unit);
     }
 }
 
@@ -433,56 +413,43 @@ pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
 /// power), its fire on the attack frame or its conversion; the conversion's effects hidden otherwise.
 /// Return true when the final operation is a conversion. No cleanup follows it.
 pub fn priest_update<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let mut s = st(h, class, unit);
-    let (frame, start) = UnitTick::remember(s.h, class, unit);
-    if s.h.class_profile(s.class).physics && start.map_or_else(|| s.h.tile_coords(s.unit)[0] != -10000, |t| t.on_map) {
-        s.s(EE_UNITS_UC_PHYSICS_STEP);
-        s.h.turn_turrets(unit);
-        s.s(EE_UNITS_UC_UPDATE_ORBITALS);
+    let (frame, start) = UnitTick::remember(h, unit);
+    if h.class_profile(class).physics && start.map_or_else(|| h.tile_coords(unit)[0] != -10000, |t| t.on_map) {
+        h.step_physics(class, unit);
+        h.turn_turrets(unit);
+        h.advance_orbitals(unit);
     }
-    s.s(EE_UNITS_UC_UPDATE_EFFECTS);
-    s.h.uc_typed(UcTypedOp::CombatTimers { class, unit });
-    s.s(EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER);
-    let attack = crate::units::uc_anim::animate(s.h, class, unit);
-    crate::units::uc_body::refresh_sound(s.h, class, unit);
-    if s.h.is_medic(class) {
-        s.h.heal_search(unit);
-        let goal = s.h.current_goal(s.unit);
-        if goal != 0 && s.h.goal_type(goal) == GOAL_HEAL_UNIT {
-            s.h.work(unit, goal);
+    h.advance_effects(class, unit);
+    h.advance_combat_timers(unit);
+    h.advance_camouflage(class, unit);
+    let attack = crate::units::uc_anim::animate(h, class, unit);
+    crate::units::uc_body::refresh_sound(h, class, unit);
+    if h.is_medic(class) {
+        h.heal_search(unit);
+        let goal = h.current_goal(unit);
+        if goal != 0 && h.goal_type(goal) == GOAL_HEAL_UNIT {
+            h.work(unit, goal);
         }
     }
-    if s.h.regenerates(unit) {
-        crate::units::uc_anim::regenerate(s.h, class, unit);
+    if h.regenerates(unit) {
+        crate::units::uc_anim::regenerate(h, class, unit);
     }
-    s.s(EE_UNITS_UC_UPDATE_DONE);
-    s.h.regenerate_power(class, unit);
-    let command = s.s(EE_UNITS_UC_COMMAND_KIND);
+    h.regenerate_power(class, unit);
+    let command = h.unit_command(unit);
     if is_firing_command(command, false) {
-        crate::units::uc_anim::fire_on_attack_frame(s.h, class, unit, attack, frame);
+        crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame);
     } else if command == ACTION_CONVERT_ENEMY_UNIT {
         return true;
     } else if command == ACTION_RESOURCES_ROTTING {
         return false;
     } else if command == ACTION_UNIT_ROTTING {
-        s.s(EE_UNITS_UC_UPDATE_ROTTING);
+        h.advance_rot(unit);
     }
-    if s.h.converting(unit) {
-        s.h.edit_unit(unit, UnitEdit::ClearConversionStart);
+    if h.converting(unit) {
+        h.edit_unit(unit, UnitEdit::ClearConversionStart);
     }
-    s.h.end_conversion(class, unit);
+    h.end_conversion(class, unit);
     false
-}
-
-/// `BaseCreateUnitAt(t, player, foundation, creator)` through the host
-fn base_create_at<H: UcHost + ?Sized>(
-    s: &mut S<'_, H>,
-    t: &mut GeTransformation,
-    player: i64,
-    foundation: bool,
-    creator: u64,
-) -> u64 {
-    crate::units::uc_create::base_create_unit_at(s.h, s.class, t.m, player, foundation, creator)
 }
 
 /// `BuildingCreateUnitAt(t, ...)`: docks and navy yards on the water plane, others (not the camera object) lifted
@@ -495,15 +462,14 @@ pub fn create_unit_at<H: UcHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let mut s = st(h, class, 0);
     let mut t = GeTransformation { m };
-    let unit_type = s.h.class_profile(s.class).unit_type;
+    let unit_type = h.class_profile(class).unit_type;
     if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
         t.m[2][3] = 0.0;
     } else if unit_type != UNIT_TYPE_CAMERA_OBJECT {
         t.m[2][3] += BUILDING_LIFT;
     }
-    base_create_at(&mut s, &mut t, player, foundation, creator)
+    base_create_unit_at(h, class, t.m, player, foundation, creator)
 }
 
 /// `BuildingCreateUnit(x, y, ...)`: a building on a tile's centre (docks and navy yards at water level, off-map
@@ -517,19 +483,18 @@ pub fn create_unit<H: UcHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let mut s = st(h, class, 0);
     let mut t = GeTransformation::IDENTITY;
-    let unit_type = s.h.class_profile(s.class).unit_type;
+    let unit_type = h.class_profile(class).unit_type;
     let cx = x as i32 as f32 + 0.5;
     let cy = y as i32 as f32 + 0.5;
     if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
         t.m[0][3] = cx;
         t.m[1][3] = cy;
         t.m[2][3] = 0.0;
-    } else if s.h.tile_at([x as i32, y as i32]) != 0 {
+    } else if h.tile_at([x as i32, y as i32]) != 0 {
         let mut ground = [cx, cy, 0.0f32];
-        let map = s.h.world_map();
-        ground = s.h.project_ground(map, ground);
+        let map = h.world_map();
+        ground = h.project_ground(map, ground);
         ground[2] += BUILDING_LIFT;
         t.m[0][3] = ground[0];
         t.m[1][3] = ground[1];
@@ -538,7 +503,7 @@ pub fn create_unit<H: UcHost + ?Sized>(
         t.m[0][3] = -10000.0;
         t.m[1][3] = -10000.0;
     }
-    base_create_at(&mut s, &mut t, player, foundation, creator)
+    base_create_unit_at(h, class, t.m, player, foundation, creator)
 }
 
 /// `MiningBuildingCreateUnitAt(t, ...)`: a mine (a building) tied to the first resource under its footprint it can
@@ -555,19 +520,18 @@ pub fn mining_create_unit_at<H: UcHost + UcbRust + ?Sized>(
     let y = i64::from(floor(m[1][3]));
     let size = i64::from(h.class_profile(class).tile_size);
     let mine = create_unit_at(h, class, m, player, foundation, creator);
-    let s = st(h, class, 0);
     let mut found = false;
     let mut i = x;
     while i < x + size && !found {
         let mut j = y;
         while j < y + size && !found {
-            let tile = s.h.tile_at([i as i32, j as i32]);
+            let tile = h.tile_at([i as i32, j as i32]);
             j += 1;
             if tile == 0 {
                 continue;
             }
-            for other in s.h.snapshot_units(tile) {
-                if other != 0 && s.h.try_mine(mine, other) {
+            for other in h.snapshot_units(tile) {
+                if other != 0 && h.try_mine(mine, other) {
                     found = true;
                     break;
                 }
@@ -592,13 +556,7 @@ pub fn mining_create_unit<H: UcHost + UcbRust + ?Sized>(
     let tile = h.tile_at([x as i32, y as i32]);
     t.m[0][3] = x as i32 as f32;
     t.m[1][3] = y as i32 as f32;
-    t.m[2][3] = if tile != 0 {
-        let mut f = [0.0f32; 4];
-        h.uc(EE_UNITS_UC_TILE_HEIGHT_OF, class, 0, tile, 0, 0, &mut f);
-        f[0]
-    } else {
-        0.0
-    };
+    t.m[2][3] = if tile != 0 { h.ground_height(tile) } else { 0.0 };
     mining_create_unit_at(h, class, t.m, player, foundation, creator)
 }
 
@@ -612,9 +570,8 @@ pub fn space_create_unit<H: UcHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let mut s = st(h, class, 0);
-    t.m[2][3] = s.h.class_profile(class).cruise;
-    base_create_at(&mut s, t, player, foundation, creator)
+    t.m[2][3] = h.class_profile(class).cruise;
+    base_create_unit_at(h, class, t.m, player, foundation, creator)
 }
 
 /// `BuildingGetSurroundingTiles(unit, tiles, corners, append)`: the tiles around a building; an airport's include

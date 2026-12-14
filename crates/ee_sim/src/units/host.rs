@@ -939,10 +939,9 @@ pub mod game {
             )
         }
         fn unit_clear_all_goal_queues(&mut self, unit: u32) {
-            crate::units::cu_small::game::run_small(
-                crate::units::cu_small::EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES,
+            crate::units::cu_small::clear_all_goal_queues(
+                &mut crate::units::cu_body::game::Game::default(),
                 by_id(unit) as u64,
-                (0, 0),
             );
         }
         fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {
@@ -1020,20 +1019,8 @@ pub mod game {
             )
         }
         fn unit_action_changed(&mut self, unit: u32) {
-            let complex = by_id(unit);
-            let class = std::ptr::with_exposed_provenance_mut::<c_void>(crate::units::rec::unit_class_handle(
-                complex as u64,
-            ) as usize);
-            // SAFETY: a registered unit is live; its class's ActionChanged
-            crate::units::uck_kinds::game::ee_units_uck_call(
-                crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                class,
-                complex,
-                0,
-                0,
-                0,
-                0.0,
-            );
+            let complex = by_id(unit) as u64;
+            crate::units::uck_kinds::game::action_changed(crate::units::rec::unit_class_handle(complex), complex);
         }
         fn unit_halt(&mut self, unit: u32) {
             crate::units::cu_misc::halt(&mut crate::units::cu_body::game::Game::default(), by_id(unit) as u64)
@@ -1114,11 +1101,11 @@ pub mod game {
                 .unwrap_or((0, 0, false))
         }
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
-            crate::units::cu_more::game::run_more(
-                crate::units::cu_more::EE_UNITS_CUM_DO_QUEUE_RESEARCH,
+            crate::units::cu_more::queue_research(
+                &mut crate::units::cu_body::game::Game::default(),
                 by_id(unit) as u64,
-                (i64::from(technology), i64::from(front), 0),
-                &mut [0.0; 4],
+                technology,
+                front,
             );
         }
         fn player_hack_class(&mut self, player: HostRef) -> i32 {

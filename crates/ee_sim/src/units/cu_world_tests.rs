@@ -125,12 +125,8 @@ fn replace_units_skips_empty_swaps_and_stops_if_a_goal_changes() {
     assert!(h.log.is_empty());
     let pairs = [(0, 10), (u64::MAX, 20), (30, 40)];
     replace_units(&mut h, U, &pairs);
-    let replaced: Vec<_> = h
-        .log
-        .iter()
-        .filter(|e| e.0 == Trace::Other(EE_UNITS_CU_GOAL_REPLACE))
-        .map(|e| (e.2 as u64, e.3 as u64))
-        .collect();
+    let replaced: Vec<_> =
+        h.log.iter().filter(|e| e.0 == Trace::GoalReplace).map(|e| (e.2 as u64, e.3 as u64)).collect();
     assert_eq!(replaced, pairs[..2]);
 }
 
@@ -150,7 +146,7 @@ fn replace_units_renames_the_build_targets_once_using_the_first_match() {
 fn the_sight_moves_or_is_added_and_removed() {
     let mut h = Mock::default().answer(Trace::SightReady, 0, 0, 1).answer(Trace::Read(Query::HitPoints), 0, 0, 5);
     sight_moved(&mut h, U, 2, 3, 4, 5);
-    let m = h.log.iter().find(|e| e.0 == Trace::Other(EE_UNITS_CU_MOVE_SIGHT_CIRCLE)).unwrap();
+    let m = h.log.iter().find(|e| e.0 == Trace::MoveSightCircle).unwrap();
     assert_eq!(m.4, [2.5, 3.5, 4.5, 5.5]);
     let mut h = Mock::default().answer(Trace::SightReady, 0, 0, 1);
     sight_moved(&mut h, U, OFF_MAP, OFF_MAP, 4, 5);
@@ -220,7 +216,7 @@ fn an_air_unit_is_on_another_continent_when_it_cannot_get_there() {
     let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 0, MOVEMENT_AIR);
     assert!(is_on_other_continent(&mut h, U, 1, 2));
     let mut h = Mock::default().answer(Trace::IsSpaceMap, 0, 0, 1).answer(Trace::ContinentNonSpace, 0, 0, 3).answer(
-        Trace::Other(EE_UNITS_CU_TILE_CONTINENT_NON_SPACE),
+        Trace::TileContinentNonSpace,
         0,
         1,
         4,
@@ -238,7 +234,7 @@ fn a_large_unit_looks_for_a_tile_of_its_kind() {
         .answer(Trace::Read(Query::TileY), 0, 0, 10)
         .answer(Trace::MapSize, 0, 0, 100)
         .answer(Trace::MapSize, 0, 1, 100)
-        .answer(Trace::Other(EE_UNITS_CU_CONTINENT_ID), 0, 10, 7)
+        .answer(Trace::ContinentId, 0, 10, 7)
         .answer(Trace::ContinentById, 0, 7, 90)
         .answer(Trace::ContinentCategory, 90, 0, 1);
     // the first tile of x 10 (y from 9) on a land continent
@@ -298,7 +294,7 @@ fn growth_scales_the_model_and_keeps_a_minimum_radius() {
         .answer(Trace::Read(Query::Growth), 0, 0, bits(0.05))
         .answer(Trace::Read(Query::Radius), 0, 0, bits(0.025));
     set_growth(&mut h, U, 0.05);
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_PM_SET_SCALE), 0, bits(2.0 * 0.05)));
+    assert!(h.asked(Trace::SetModelScale, 0, bits(2.0 * 0.05)));
     assert!(h.asked(Trace::SetCollisionRadius, 0, bits(0.5 * 0.05)));
     assert!(h.asked(Trace::SetCollisionRadius, 0, bits(0.05)));
     let mut h = Mock::default().answer(Trace::Read(Query::Growth), 0, 0, bits(1.0));
@@ -310,8 +306,8 @@ fn growth_scales_the_model_and_keeps_a_minimum_radius() {
 fn the_squadron_goals_are_cloned_past_the_first() {
     let mut h = Mock::default().answer(Trace::GoalClone, 9, 0, 10).answer(Trace::QueuedGoal, 0, 2, 1);
     queue_squadron_goals(&mut h, U, 9, false);
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_GOAL), 9, 0));
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_QUEUE_GOAL), 10, 2));
+    assert!(h.asked(Trace::SetGoal, 9, 0));
+    assert!(h.asked(Trace::QueueGoal, 10, 2));
     assert_eq!(h.count(Trace::GoalClone), 2);
     let mut h = Mock::default().answer(Trace::HasParatroopers, 0, 0, 1);
     set_squadron_goals(&mut h, U, 9, true);
@@ -325,8 +321,8 @@ fn the_area_effects_use_the_largest_radius() {
         .answer(Trace::Read(Query::Built), 0, 0, 1)
         .answer(Trace::Read(Query::PlayerId), 0, 0, 3)
         .sequence(Trace::GeneratedCount, 0, 0, &[2, 2, 2, 2])
-        .answer(Trace::Other(EE_UNITS_CU_AREA_EFFECT_RADIUS), 0, 0, bits(4.0))
-        .answer(Trace::Other(EE_UNITS_CU_AREA_EFFECT_RADIUS), 0, 1, bits(6.0));
+        .answer(Trace::AreaEffectRadius, 0, 0, bits(4.0))
+        .answer(Trace::AreaEffectRadius, 0, 1, bits(6.0));
     assert_eq!(
         collection(&mut h, U),
         Some(area_collect::Collection {
@@ -390,7 +386,7 @@ fn the_reload_range_is_read_once() {
     let mut h = Mock::default()
         .answer(Trace::ReloadRange, 0, 0, bits(0.5))
         .answer(Trace::ReloadRange, 0, 1, bits(1.5))
-        .answer(Trace::Other(EE_UNITS_CU_RANDOM_BETWEEN), 0, bits(0.5), bits(2.0))
+        .answer(Trace::RandomBetween, 0, bits(0.5), bits(2.0))
         .answer(Trace::FloatToLong, 0, bits(2.0 * 100.0), 200);
     set_random_reload_timer(&mut h, U, 100, &mut world.reload_range);
     set_random_reload_timer(&mut h, U, 100, &mut world.reload_range);

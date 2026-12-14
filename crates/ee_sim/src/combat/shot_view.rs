@@ -21,7 +21,6 @@ pub(crate) fn shot_op(
     op: i32,
     arg: i32,
 ) -> Option<i32> {
-    let p = |h: u64| core::ptr::with_exposed_provenance_mut::<c_void>(h as usize);
     let null = |q: *mut c_void| i32::from(!q.is_null());
     Some(match op {
         // ---- reads
@@ -120,9 +119,7 @@ pub(crate) fn shot_op(
             0
         }
         EE_COMBAT_SHOT_ACTION_CHANGED => {
-            let mut host = crate::units::uck_kinds::game::GameK::default();
-            host.scratch.capture = capture;
-            crate::units::uck_kinds::action_changed(&mut host, class, unit);
+            crate::units::uck_kinds::game::action_in_scope(capture, class, unit);
             0
         }
         EE_COMBAT_SHOT_POPULATION => {
@@ -135,8 +132,7 @@ pub(crate) fn shot_op(
             0
         }
         EE_COMBAT_SHOT_EFFECTS => {
-            let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_UPDATE_EFFECTS;
-            crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(unit), 0, 0, 0, 0.0);
+            crate::units::uck_kinds::game::update_effects(class, unit);
             0
         }
         EE_COMBAT_SHOT_SET_OPACITY => {

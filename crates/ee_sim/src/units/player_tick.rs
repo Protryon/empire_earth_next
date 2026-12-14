@@ -212,8 +212,8 @@ impl LivePlayer {
         Some((p.mGameTime as u32, p.mTickTimeMs as i32, p.mTickTime))
     }
     fn herd(&self, index: usize) -> u64 {
-        use crate::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_HERDS};
-        player_op(self.player, EE_UNITS_LISTS_HERDS, ListOp::At(index))
+        use crate::units::player_lists::{player_op, ListOp, PlayerList};
+        player_op(self.player, PlayerList::Herds, ListOp::At(index))
     }
 
     fn with_queued<R>(&self, f: impl FnOnce(&mut crate::units::player::EeUnitsQueued) -> R) -> Option<R> {
@@ -286,8 +286,8 @@ impl PlayerTickHost for LivePlayer {
         crate::units::group_obj::validate_player(&mut crate::units::group_host::GameGroups, self.player);
     }
     fn herd_count(&self) -> i32 {
-        use crate::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_HERDS};
-        player_op(self.player, EE_UNITS_LISTS_HERDS, ListOp::Len) as i32
+        use crate::units::player_lists::{player_op, ListOp, PlayerList};
+        player_op(self.player, PlayerList::Herds, ListOp::Len) as i32
     }
     fn game_time(&self) -> u32 {
         Self::clock().map_or(0, |clock| clock.0)

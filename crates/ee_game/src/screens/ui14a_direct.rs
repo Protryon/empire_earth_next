@@ -531,22 +531,17 @@ fn player_register(player: u32, herds: i64) {
     let p = r::g_player(player as usize);
     ee_sim::units::player_rest::register(&mut ee_sim::units::player_rest::game::Game, p as u64, herds);
 }
-/// `ee_units_player_areas(EEPlayerRefs(gWorld.mPlayers[player]), what, NULL)`.
-fn player_areas(player: u32, what: u32) {
-    let refs = ee_sim::units::player::ee_units_player_refs(r::g_player(player as usize) as *const c_void);
-    ee_sim::units::player_areas::ee_units_player_areas(&refs, what, core::ptr::null_mut());
-}
 pub(crate) fn player_register_herds(player: u32) {
     player_register(player, 1)
 }
 pub(crate) fn player_assign_herds(player: u32) {
-    player_areas(player, 5)
+    ee_sim::units::player::refs_of(r::g_player(player as usize) as u64).expect("registered player").assign_herds()
 }
 pub(crate) fn player_register_towns(player: u32) {
     player_register(player, 0)
 }
 pub(crate) fn player_assign_towns(player: u32) {
-    player_areas(player, 4)
+    ee_sim::units::player::refs_of(r::g_player(player as usize) as u64).expect("registered player").assign_towns()
 }
 pub(crate) fn player_refresh_resource_centres(player: u32) {
     if let Some(cp) = super::hud_views::computer_player(player) {

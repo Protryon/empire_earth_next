@@ -4,10 +4,7 @@
 
 use super::group_obj::*;
 use crate::formations::units::FormationSource;
-use crate::units::player_lists::{
-    ListOp, EE_UNITS_LISTS_MEDIA, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_SITES, EE_UNITS_LISTS_TOWNS,
-    EE_UNITS_LISTS_WONDERS,
-};
+use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::save_prim::{Primitive, SaveIo};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -50,7 +47,7 @@ struct World {
     body_answers: BTreeMap<&'static str, VecDeque<i64>>,
     selected_viewed: u64,
     complex_order: Vec<u64>,
-    body_lists: BTreeMap<u32, Vec<u64>>,
+    body_lists: BTreeMap<PlayerList, Vec<u64>>,
 }
 
 impl World {
@@ -1256,11 +1253,11 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn reset_fields(&mut self, _player: u64, starting_citizens: i32, mining_limit: i32) {
         self.log.push(format!("fields {starting_citizens} {mining_limit}"));
     }
-    fn list_op(&mut self, _player: u64, list: u32, op: ListOp) -> u64 {
+    fn list_op(&mut self, _player: u64, list: PlayerList, op: ListOp) -> u64 {
         match op {
             ListOp::Len | ListOp::At(_) | ListOp::Has(_) => {}
-            ListOp::Clear(release) => self.log.push(format!("list clear {list} {release}")),
-            _ => self.log.push(format!("list {list} {op:?}")),
+            ListOp::Clear(release) => self.log.push(format!("list clear {list:?} {release}")),
+            _ => self.log.push(format!("list {list:?} {op:?}")),
         }
         let l = self.body_lists.entry(list).or_default();
         crate::units::player_lists::apply_vec(l, list, op)
@@ -1385,7 +1382,7 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
             "post saved 6".to_string(),
             "post selection".to_string(),
             "body unbuilt_wall 0x20 0 0".to_owned(),
-            format!("list {EE_UNITS_LISTS_WONDERS} {:?}", ListOp::Replace(0x10, 0x20)),
+            format!("list {:?} {:?}", PlayerList::Wonders, ListOp::Replace(0x10, 0x20)),
         ]
     );
     // a foreign new unit leaves the groups without joining them; an unbuilt wall becomes a site
@@ -1396,7 +1393,7 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
         assert!(!contains(active, new_unit) && !contains(active, foreign));
         assert!(!contains(h3, foreign));
     }
-    assert!(w.log.contains(&format!("list {EE_UNITS_LISTS_SITES} {:?}", ListOp::Add(0x30))));
+    assert!(w.log.contains(&format!("list {:?} {:?}", PlayerList::Sites, ListOp::Add(0x30))));
 }
 
 #[test]
@@ -1451,11 +1448,11 @@ fn reset_makes_the_groups_and_runs_the_record_in_order() {
             "record trade and buildings".to_string(),
             "body effect 0x0 271 0".to_owned(),
             "body media_load 0xe1 0 0".to_owned(),
-            format!("list {EE_UNITS_LISTS_MEDIA} {:?}", ListOp::Add(0xe1)),
+            format!("list {:?} {:?}", PlayerList::Media, ListOp::Add(0xe1)),
             "body effect 0x0 274 0".to_owned(),
             "body effect 0x0 275 0".to_owned(),
             "body media_load 0xe3 0 0".to_owned(),
-            format!("list {EE_UNITS_LISTS_MEDIA} {:?}", ListOp::Add(0xe3)),
+            format!("list {:?} {:?}", PlayerList::Media, ListOp::Add(0xe3)),
         ]
     );
 }
@@ -1471,10 +1468,10 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     let site = w.unit(0x40, 9, 7, 0);
     w.u(site).has_tile_node = true;
     w.u(site).complex = 0x40;
-    w.body_lists.insert(crate::units::player_lists::EE_UNITS_LISTS_SITE_IDS, vec![9, 77]);
+    w.body_lists.insert(crate::units::player_lists::PlayerList::SiteIds, vec![9, 77]);
     w.body_answers.insert("atc_repair", [0, 0, 0, 3].into());
     w.body_answers.insert("events_repair", [7].into());
-    w.body_lists.insert(EE_UNITS_LISTS_TOWNS, vec![0x50, 0x60]);
+    w.body_lists.insert(PlayerList::Towns, vec![0x50, 0x60]);
     w.body_answers.insert("town_patrol", [0, 1].into());
     // the player's id (PLAYER >> 8) is past 0: its towns come back as saved
     w.body_answers.insert("make_saved_towns", [1].into());
@@ -1484,7 +1481,7 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     assert_eq!(repair.finish(&mut w, None), 7);
     assert_eq!(saved_group_of(active as u64), 2, "last air traffic failure skips active selection repair");
     let b = bodies(&w.log);
-    assert!(b.contains(&format!("list {EE_UNITS_LISTS_SITES} {:?}", ListOp::Add(0x40))));
+    assert!(b.contains(&format!("list {:?} {:?}", PlayerList::Sites, ListOp::Add(0x40))));
     // the second town (0x60) is asked first and refreshed; the first answered patrolled
     assert!(b.contains(&"body town_refresh 0x60 0 0".to_owned()));
     assert!(!b.contains(&"body town_refresh 0x50 0 0".to_owned()));
@@ -1522,9 +1519,8 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
 #[test]
 fn the_stranded_units_die_and_the_media_unload_last_first() {
     use crate::units::player_body::*;
-    use crate::units::player_lists::{EE_UNITS_LISTS_MEDIA, EE_UNITS_LISTS_STRANDED};
     let mut w = World::default();
-    w.body_lists.insert(EE_UNITS_LISTS_STRANDED, vec![0x10, 0, 0x20]);
+    w.body_lists.insert(PlayerList::Stranded, vec![0x10, 0, 0x20]);
     kill_stranded_units(&mut w, PLAYER);
     assert_eq!(
         bodies(&w.log),
@@ -1535,18 +1531,18 @@ fn the_stranded_units_die_and_the_media_unload_last_first() {
             "body kill 0x10 0 0".to_owned(),
             "body kill_unit 0x10 0 0".to_owned(),
             "body unit_dereference 0x10 0 0".to_owned(),
-            format!("list clear {EE_UNITS_LISTS_STRANDED} false"),
+            format!("list clear {:?} false", PlayerList::Stranded),
         ]
     );
     w.log.clear();
-    w.body_lists.insert(EE_UNITS_LISTS_MEDIA, vec![0xa, 0xb]);
+    w.body_lists.insert(PlayerList::Media, vec![0xa, 0xb]);
     unload_all_media(&mut w, PLAYER);
     assert_eq!(
         bodies(&w.log),
         vec![
             "body media_unload 0xb 0 0".to_owned(),
             "body media_unload 0xa 0 0".to_owned(),
-            format!("list clear {EE_UNITS_LISTS_MEDIA} false"),
+            format!("list clear {:?} false", PlayerList::Media),
         ]
     );
 }
@@ -1648,12 +1644,12 @@ fn the_nearest_site_the_passability_and_the_team() {
     // the unit at (10, 10); sites at (19, 10) (81), (13, 14) (25), (15, 13) (34)
     w.body_answers.insert("tile_x", [10, 19, 13, 15].into());
     w.body_answers.insert("tile_y", [10, 10, 14, 13].into());
-    w.body_lists.insert(EE_UNITS_LISTS_SITES, vec![0xa, 0xb, 0xc]);
+    w.body_lists.insert(PlayerList::Sites, vec![0xa, 0xb, 0xc]);
     assert_eq!(nearest_construction_site(&mut w, PLAYER, 0x10), 0xb);
     // a site 10 tiles off (100) is not near
     w.body_answers.insert("tile_x", [0, 10].into());
     w.body_answers.insert("tile_y", [0, 0].into());
-    w.body_lists.insert(EE_UNITS_LISTS_SITES, vec![0xa]);
+    w.body_lists.insert(PlayerList::Sites, vec![0xa]);
     assert_eq!(nearest_construction_site(&mut w, PLAYER, 0x10), 0);
     // land and deep water and space: 4 | 2 | 8
     w.body_answers.insert("class_stats", [0x99].into());
@@ -1664,7 +1660,7 @@ fn the_nearest_site_the_passability_and_the_team() {
     w.body_answers.insert("team_has", [0, 1].into());
     assert_eq!(team_index(&mut w, PLAYER), 1);
     // the patrol of id 3 (the mock's id: the address >> 4)
-    w.body_lists.insert(EE_UNITS_LISTS_PATROLS, vec![0x20, 0x30]);
+    w.body_lists.insert(PlayerList::Patrols, vec![0x20, 0x30]);
     assert_eq!(patrol_group(&mut w, PLAYER, 3), 0x30);
 }
 

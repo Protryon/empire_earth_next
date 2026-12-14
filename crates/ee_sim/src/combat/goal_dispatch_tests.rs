@@ -4,16 +4,18 @@ use crate::units::rust_goal::GoalAction;
 /// A host that logs every operation and answers from a small table.
 #[derive(Default)]
 struct Log {
-    ops: Vec<(i32, u64, u64, [i64; 8])>,
-    answers: std::collections::BTreeMap<i32, i64>,
+    ops: Vec<(GoalOp, u64, [i64; 8])>,
+    allocated: Option<(u8, bool)>,
+    answers: std::collections::BTreeMap<GoalOp, i64>,
 }
 
 impl GoalHost for Log {
-    fn op(&mut self, code: i32, unit: u64, args: &mut EeCombatGoalArgs) -> i64 {
-        self.op_ab(code, unit, 0, args)
+    fn allocate_goal(&mut self, kind: u8, arg: bool) -> u64 {
+        self.allocated = Some((kind, arg));
+        0x9002
     }
-    fn op_ab(&mut self, code: i32, a: u64, b: u64, args: &mut EeCombatGoalArgs) -> i64 {
-        self.ops.push((code, a, b, *args));
+    fn op(&mut self, code: GoalOp, unit: u64, args: &mut EeCombatGoalArgs) -> i64 {
+        self.ops.push((code, unit, *args));
         *self.answers.get(&code).unwrap_or(&0)
     }
 }
@@ -41,17 +43,17 @@ fn the_ground_goal_through_the_dispatch() {
     assert_eq!(run(GoalAction::StartAction, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q).0, 2013);
     assert_eq!(run(GoalAction::MaxPathAttempts, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q).0, 3);
     // Suits: the projectile class, CBGO with the target point
-    h.answers.insert(EE_COMBAT_G_PROJECTILE_CLASS, 1);
+    h.answers.insert(GoalOp::ProjectileClass, 1);
     assert_eq!(run(GoalAction::Suits, GOAL_ATTACK_GROUND, goal, 0x50, 0, &mut h, &mut q).0, 1);
     let capture = h.ops.last().unwrap();
     assert_eq!(
-        (capture.0, capture.3[0], capture.3[3], capture.3[4]),
-        (EE_COMBAT_G_CAPTURE, 2, 1, i64::from(1.5f32.to_bits()))
+        (capture.0, capture.2[0], capture.2[3], capture.2[4]),
+        (GoalOp::Capture, 2, 1, i64::from(1.5f32.to_bits()))
     );
     // the clone: a new goal object of the kind with the base goal's flag, the same target
-    h.answers.insert(HOST_NEW_GOAL, 0x9002);
+
     assert_eq!(run(GoalAction::Clone, GOAL_ATTACK_GROUND, goal, 0, 1, &mut h, &mut q).0, 0x9002);
-    assert!(h.ops.iter().any(|o| o.0 == HOST_NEW_GOAL && o.1 == u64::from(GOAL_ATTACK_GROUND) && o.2 == 1));
+    assert_eq!(h.allocated, Some((GOAL_ATTACK_GROUND, true)));
     let mut r = [0.0f32; 3];
     run(GoalAction::Location, GOAL_ATTACK_GROUND, 0x9002, 0, 0, &mut h, &mut r);
     assert_eq!(r, p);
@@ -78,7 +80,7 @@ fn the_attack_goal_through_the_dispatch() {
     run(GoalAction::SetPathAttempts, GOAL_ATTACK_UNIT, goal, 0, 0, &mut h, &mut p);
     assert_eq!(attack_of(goal).sidestep, 0);
     // the path attempts plus one
-    h.answers.insert(EE_COMBAT_G_PATH_ATTEMPTS, 6);
+    h.answers.insert(GoalOp::PathAttempts, 6);
     assert_eq!(run(GoalAction::MaxPathAttempts, GOAL_ATTACK_UNIT, goal, 0, 0, &mut h, &mut p).0, 7);
     // the owner
     run(GoalAction::SetOwner, GOAL_ATTACK_UNIT, goal, 0x66, 0, &mut h, &mut p);
@@ -86,12 +88,12 @@ fn the_attack_goal_through_the_dispatch() {
     // the step and the trigger test go to the C++ with the kind, the target and the goal
     run(GoalAction::Step, GOAL_ATTACK_UNIT, goal, 0x66, 0, &mut h, &mut p);
     let step = h.ops.last().unwrap();
-    assert_eq!((step.0, step.1, step.3[0], step.3[1], step.3[2]), (EE_COMBAT_G_STEP, 0x66, 0, 0x77, goal as i64));
-    h.answers.insert(EE_COMBAT_G_EVALUATE, 1);
+    assert_eq!((step.0, step.1, step.2[0], step.2[1], step.2[2]), (GoalOp::Step, 0x66, 0, 0x77, goal as i64));
+    h.answers.insert(GoalOp::Evaluate, 1);
     assert_eq!(run(GoalAction::Evaluate, GOAL_ATTACK_UNIT, goal, 0x66, 2013, &mut h, &mut p).0, 1);
     // the debug line
-    h.answers.insert(HOST_UNIT_ID, 0x0300_0042);
-    h.answers.insert(HOST_HIT_POINTS, 25);
+    h.answers.insert(GoalOp::UnitId, 0x0300_0042);
+    h.answers.insert(GoalOp::HitPoints, 25);
     assert_eq!(
         run(GoalAction::DebugLine, GOAL_ATTACK_UNIT, goal, 0, 0, &mut h, &mut p).1,
         "attack unit (uid 66, hp 25):"

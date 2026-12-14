@@ -39,8 +39,6 @@ mod sys {
     pub use crate::cp::player_game::{ee_cp_pl_set_active, ee_cp_pl_set_next_attack_time};
 
     pub use crate::units::player_kind::{detach_unit, unit_taken};
-    pub use crate::units::u12a_small::game::ee_units_cu_tiny;
-    pub use crate::units::uck_kinds::game::ee_units_uck_call;
 }
 
 fn p(h: u64) -> *mut c_void {
@@ -104,7 +102,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
 
     use crate::units::cu_body::game::set_built_with_input;
 
-    use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
     use crate::units::uu_body::UnitAction;
     let replant = |unit_id| G::unit_action(UnitAction::Replant { unit_id });
     with_read(|t| {
@@ -271,7 +268,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     let (c, cls) = read_complex(unit(a[0]), |w, c, u| {
                         (c, u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle))
                     });
-                    sys::ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(cls), p(c), 0, 0, 0, 0.0);
+                    crate::units::uck_kinds::game::action_changed(cls, c);
                     0
                 }
                 EE_SCENARIO_WX_TAKE_OFF_MAP => {
@@ -343,7 +340,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     let (c, cls) = read_complex(ctx_host.unit as u64, |w, c, u| {
                         (c, u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle))
                     });
-                    sys::ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(cls), p(c), 0, 0, 0, 0.0);
+                    crate::units::uck_kinds::game::action_changed(cls, c);
                     0
                 }
                 EE_SCENARIO_WY_CU_KILL => {
@@ -674,7 +671,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                             return 0;
                         };
                         if op == EE_SCENARIO_WX_OFF_MAP_INFO {
-                            crate::units::player_lists::ee_units_off_map_info(lists, c) as i64
+                            i64::from(lists.off_map_find(c).is_some())
                         } else {
                             if let Some(info) = lists.off_map_find(c) {
                                 info.mReason = 2;
@@ -761,12 +758,12 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 // `class->CreateUnit(NULL, (long)x, (long)y, player, false)` at the run's location
                 EE_SCENARIO_WC_CREATE => {
                     let l = ctx_run.as_deref_mut().expect("effect run").mCreateLocation;
-                    let xy = (l.x as i32 as u32) as i64 | (((l.y as i32 as u32) as u64) << 32) as i64;
-                    crate::units::uck_dispatch::game::run_dispatch(
-                        crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-                        (a[0] as u64, 0),
-                        (0, xy, (a[1] as i32 as i64) * 2),
-                        None,
+                    crate::units::uck_dispatch::game::create_unit(
+                        a[0] as u64,
+                        0,
+                        [l.x as i32, l.y as i32],
+                        a[1] as i32,
+                        false,
                     )
                 }
                 EE_SCENARIO_WC_T_APPLY | EE_SCENARIO_WX_T_APPLY | EE_SCENARIO_WX_FACE_APPLY => {
@@ -990,7 +987,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                         _ => {
                             crate::units::player_lists::player_op(
                                 player_of(first),
-                                crate::units::player_lists::EE_UNITS_LISTS_PATROLS,
+                                crate::units::player_lists::PlayerList::Patrols,
                                 crate::units::player_lists::ListOp::Add(group as u64),
                             );
                         }
@@ -1008,17 +1005,10 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 EE_SCENARIO_WX_PLACE_ON_GROUND => {
                     let f = ctx_run.as_deref_mut().expect("effect run").mFacePoint;
-                    crate::units::cu_more::game::ee_units_cu_more(
-                        crate::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND,
+                    crate::units::cu_more::place_on_ground(
+                        &mut crate::units::cu_body::game::Game::default(),
                         complex_of(unit(a[0])),
-                        0,
-                        0,
-                        0,
-                        f.x,
-                        f.y,
-                        f.z,
-                        None,
-                        None,
+                        [f.x, f.y, f.z],
                     );
                     0
                 }
@@ -1255,7 +1245,6 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
     use crate::scenario::objeval::*;
     use crate::scenario::placement::*;
 
-    use crate::units::u12a_small::EE_UNITS_CU_T_DO_IS_IN_REACH;
     // `gWorld.GetUnit((unsigned long)(uint32_t)id)`
     let by_id = |id: i32| unit(id as u32 as i64);
     // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
@@ -1368,8 +1357,12 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
         EE_SCENARIO_READ_UNIT_IN_REACH => {
             let cu = complex_of(by_id(a));
             (cu != 0
-                && sys::ee_units_cu_tiny(EE_UNITS_CU_T_DO_IS_IN_REACH, p(cu), p(by_id(b)), 0, 0, 0.0, 0.0, 0.0) != 0)
-                as i64
+                && crate::units::u12a_small::is_in_reach(
+                    Default::default(),
+                    &mut crate::units::cu_body::game::Game::default(),
+                    cu,
+                    by_id(b),
+                )) as i64
         }
         _ => 0,
     }

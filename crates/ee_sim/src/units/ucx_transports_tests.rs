@@ -140,7 +140,8 @@ fn a_space_transport_sits_on_its_own_tile() {
 
 #[test]
 fn a_fortress_has_room_within_the_limit() {
-    let mut h = Mock::default().weight(2).answer(EE_UNITS_UC_POPULATION_LIMIT, 50);
+    let mut h = Mock::default().weight(2);
+    h.limit = 50;
     h.transport.population = 48;
     assert!(fortress_has_room(&mut h, 1, 2, 3));
     let mut h = Mock::default().weight(2);
@@ -154,7 +155,7 @@ fn a_fortress_has_room_within_the_limit() {
 
 #[test]
 fn a_teleporter_spends_faith_by_the_cargo_unloaded() {
-    let mut h = Mock::default().sequence(EE_UNITS_UC_CARGO_ROOM, &[2, 6]);
+    let mut h = Mock { cargo_rooms: vec![2, 6], ..Default::default() };
     h.transport.fortress = Fortress { unit_type: UNIT_TYPE_TELEPORTER, power: 250, capacity: 8 };
     fortress_unload_at(&mut h, 1, 2, 3, 4);
     // 6 aboard, then 2: 4 / 8 of 100 faith

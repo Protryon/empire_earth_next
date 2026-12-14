@@ -4,7 +4,7 @@
 
 use crate::units::cls_host::ClsGame;
 use crate::units::cls_status::{self as st, Clock, StatusHost};
-use crate::units::step::{store_step_camouflage, store_step_power, EeUnitsCamoEvent, EeUnitsPowerIn, EeUnitsPowerOut};
+use crate::units::step::{store_step_camouflage, store_step_power, CamouflageEvent, EeUnitsPowerIn, EeUnitsPowerOut};
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
@@ -148,7 +148,7 @@ impl StatusHost for ClsGame {
         second: u32,
         no_vital: bool,
         tick_ms: i64,
-    ) -> Vec<EeUnitsCamoEvent> {
+    ) -> Vec<CamouflageEvent> {
         store_step_camouflage(id, unit, timer, second, no_vital, tick_ms)
     }
     fn step_power(

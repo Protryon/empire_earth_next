@@ -9,11 +9,7 @@ use crate::units::{
     unit_sweep::{ClassInfo, PlacementHost, UnitOrders},
 };
 
-use crate::units::{
-    cls_dispatch::{self, EE_UNITS_BODY_CREATE_UNIT},
-    goal_calls as goals,
-    rust_goal::GoalAction,
-};
+use crate::units::{cls_dispatch, goal_calls as goals, rust_goal::GoalAction};
 pub(super) struct Game;
 
 /// `EEUnit::GetPosition(out)`: a complex unit's location, else its tile's centre at the tile's height.
@@ -31,9 +27,7 @@ fn position(unit: u64) -> [f32; 3] {
 impl PlacementHost for Game {
     fn create_unit(&mut self, class: u64, player: u64, (x, y): (i64, i64)) -> u64 {
         let id = crate::units::rec::with_player_ref(player, |pl| pl.rts.mPlayerID as i64).unwrap_or(0);
-        let tile = i64::from(x as i32 as u32) | ((y as i32 as u32 as u64) << 32) as i64;
-        crate::units::uck_dispatch::game::run_dispatch(EE_UNITS_BODY_CREATE_UNIT, (class, 0), (0, tile, id * 2), None)
-            as u64
+        crate::units::uck_dispatch::game::create_unit(class, 0, [x as i32, y as i32], id as i32, false) as u64
     }
     fn add_pending(&mut self, player: u64) {
         crate::units::player_units::add_pending_units(player, false, true);

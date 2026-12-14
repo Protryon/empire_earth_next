@@ -53,7 +53,7 @@ impl CuHost for Mock {
         if op == Trace::SoundParameters {
             f[0] = 0.25;
         }
-        if op == Trace::Other(EE_UNITS_CU_PLAY_FRAME_SOUND) {
+        if op == Trace::PlayFrameSound {
             assert_eq!(f[0], 0.25);
         }
         if let Some(values) = self.sequences.get_mut(&(op, a)) {
@@ -168,7 +168,7 @@ fn invalidate_releases_every_reference() {
     assert_eq!(h.count(Trace::Link(Link::Owner)), 2);
     // the held units released by cu_world.rs (no held unit here: the list cleared)
     assert_eq!(h.count(Trace::SetClearHeld), 1);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_UNLOAD_BUTTONS)), 0, "an unbuilt building keeps its buttons");
+    assert_eq!(h.count(Trace::UnloadButtons), 0, "an unbuilt building keeps its buttons");
     assert_eq!(h.ops().last(), Some(&Trace::SetFoundation));
 }
 
@@ -213,7 +213,7 @@ fn completed_granaries_replant_with_the_part_id() {
         .answer(Trace::Peer(Query::Class(ClassField::UnitType)), 1, UNIT_TYPE_GRANARY)
         .answer(Trace::Read(Query::UnitId), 0, 0x8000_0001);
     set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
-    let buttons = h.ops().iter().position(|&op| op == Trace::Other(EE_UNITS_CU_PART_LOAD_BUTTONS)).unwrap();
+    let buttons = h.ops().iter().position(|&op| op == Trace::PartLoadButtons).unwrap();
     assert_eq!(h.replanted, [(0x8000_0001, buttons)]);
     assert_eq!(h.log[buttons - 1].0, Trace::Read(Query::UnitId));
 }
@@ -229,12 +229,7 @@ fn explicit_input_submits_each_completed_part_before_buttons_and_payment() {
         .sequence(Trace::Read(Query::UnitId), 0, &[444, 555]);
     let mut sent = Vec::new();
     set_built_with(&mut h, 1, true, true, |h, id| {
-        sent.push((
-            id,
-            h.count(Trace::PartUnitCompleted),
-            h.count(Trace::Other(EE_UNITS_CU_PART_LOAD_BUTTONS)),
-            h.count(Trace::SetPaid),
-        ));
+        sent.push((id, h.count(Trace::PartUnitCompleted), h.count(Trace::PartLoadButtons), h.count(Trace::SetPaid)));
     });
     assert_eq!(sent, [(444, 1, 0, 0), (555, 2, 1, 1)]);
     assert!(h.replanted.is_empty());
@@ -250,7 +245,7 @@ fn set_built_walks_the_parts() {
     set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
     assert!(h.log.contains(&(Trace::PartUnitCompleted, 1, 60, 0)));
     assert_eq!(h.replanted.len(), 0, "the second part has no player");
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PART_LOAD_BUTTONS)), 2);
+    assert_eq!(h.count(Trace::PartLoadButtons), 2);
     assert_eq!(h.count(Trace::SetPaid), 2);
     let mut h = Mock::default();
     clear_built_parts(&mut h, 1);
@@ -284,11 +279,11 @@ fn set_animation_plays_the_frames_sound() {
         .answer(Trace::ModelFrame, 0, 4)
         .answer(Trace::ModelSound2Frame, 30, 4)
         .answer(Trace::ModelSound1Frame, 30, 3)
-        .answer(Trace::Other(EE_UNITS_CU_MODEL_SOUND2), 30, 44);
+        .answer(Trace::ModelSound2, 30, 44);
     set_animation(&mut h, 1, 3, -1, false);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PM_SET_FRAME), 0, 4, 0)));
+    assert!(h.log.contains(&(Trace::SetModelFrame, 0, 4, 0)));
     assert!(h.log.contains(&(Trace::SetNextFrame, 0, 5, 0)));
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PLAY_FRAME_SOUND), 44, 0, 0)));
+    assert!(h.log.contains(&(Trace::PlayFrameSound, 44, 0, 0)));
     // the same death animation again: nothing
     let mut h = Mock::default().answer(Trace::Read(Query::Animation), 0, 0xd);
     set_animation(&mut h, 1, 0xd, 2, false);

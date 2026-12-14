@@ -26,9 +26,10 @@ pub(crate) enum UnitEdit {
     ClearFlightTime,
     FinishCollisionPass,
     QueueShiftBuild,
-    ClearBoundedPath,
     Command(u64),
     NextTriggerTime(u32),
+    ExitingUnit(i32),
+    ClearCollisionCount,
 }
 
 impl UnitEdit {
@@ -83,8 +84,9 @@ impl UnitEdit {
             Self::ClearDisabledReason => u.complex.mDisabledReason = 0,
             Self::ObjectKind(kind) => u.rts.mObjectKind.mValue = kind,
             Self::Invalidate => u.rts.mIsValid = false,
-            Self::ClearBoundedPath => u.complex.mBoundedPathTiles.clear(),
             Self::Command(handle) => u.complex.mCommand = crate::ids::ActionHandle::from_u64(handle),
+            Self::ExitingUnit(id) => u.complex.mExitingUnitID = id,
+            Self::ClearCollisionCount => u.complex.mCollisionResolutionCount = 0.0,
             Self::NextTriggerTime(time) => u.complex.mNextTriggerTime = time,
             Self::ClearTargetSearchTimer
             | Self::ClearFlightTime
@@ -156,19 +158,21 @@ mod eu_world_tests {
         let mut w = crate::World::new();
         let (linked, _) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let mut source = Box::new(crate::world::Unit::new(false));
-        source.complex.mBoundedPathTiles.push(Default::default());
+        source.complex.mCollisionResolutionCount = 2.5;
         let (id, unit) = w.units_mut().insert(source, false);
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(linked);
 
         QueueShiftBuild.apply_in(&mut w, unit);
         Command(42).apply_in(&mut w, unit);
         NextTriggerTime(123).apply_in(&mut w, unit);
-        ClearBoundedPath.apply_in(&mut w, unit);
+        ExitingUnit(-1).apply_in(&mut w, unit);
+        ClearCollisionCount.apply_in(&mut w, unit);
         let source = &w.units().get(id).unwrap().complex;
         assert!(!source.mHasShiftQueuedBuild);
-        assert!(source.mBoundedPathTiles.is_empty());
         assert_eq!(crate::ids::ActionHandle::opt_raw(source.mCommand), 42);
         assert_eq!(source.mNextTriggerTime, 123);
+        assert_eq!(source.mCollisionResolutionCount, 0.0);
+        assert_eq!(source.mExitingUnitID, -1);
         assert!(w.units().get(linked).unwrap().complex.mHasShiftQueuedBuild);
         Command(0).apply_in(&mut w, unit);
         assert!(w.units().get(id).unwrap().complex.mCommand.is_none());

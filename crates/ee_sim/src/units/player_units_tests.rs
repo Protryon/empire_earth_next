@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::player::{EeUnitsPlayerIo, Node};
+use crate::units::player::Node;
 use crate::units::player_stats::EeUnitsPlayerStats;
 
 /// A player's world: its units by address (1..), their order, the tech nodes (id -> node kind, made class), the
@@ -227,9 +227,6 @@ impl PlayerHost for World {
 
     fn unit_info(&mut self, unit: u64) -> EeUnitsPlayerUnit {
         self.units[unit as usize - 1]
-    }
-    fn call(&mut self, op: i32, _: &mut EeUnitsPlayerIo) -> i64 {
-        panic!("unknown player op {op}")
     }
 }
 
@@ -671,9 +668,6 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
         fn civ_power(&mut self, power: i32) -> bool {
             power == POWER_SLAVERY
         }
-        fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-            self.0.call(op, io)
-        }
     }
     let mut h = Slavery(w);
     let saved = std::rc::Rc::new(std::cell::RefCell::new(std::mem::take(&mut *r.saved)));
@@ -764,29 +758,34 @@ fn arena_bucket_stops_at_count_and_stale_next_id() {
 
 #[test]
 fn pending_entries_are_reloaded_after_each_add() {
-    use crate::units::player_lists::{EeUnitsPlayerLists, EE_UNITS_LISTS_PENDING};
+    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
     use crate::world::game_hooks::with_world_mut;
-    const PENDING: usize = EE_UNITS_LISTS_PENDING as usize;
     let mut pl = Box::new(crate::world::Player::new());
     let mut lists = Box::<EeUnitsPlayerLists>::default();
-    lists.lists[PENDING] = vec![11, 12];
+    lists[PlayerList::Pending] = vec![11, 12];
     pl.lists = Some(lists);
     let player = with_world_mut(|w| w.register_unplaced_player(pl));
     let mut seen = Vec::new();
     visit_pending(player, |unit| {
         seen.push(unit);
         if unit == 11 {
-            crate::units::player::with_player_mut(player, |p| p.lists.as_deref_mut().unwrap().lists[PENDING].push(13));
+            crate::units::player::with_player_mut(player, |p| {
+                p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(13)
+            });
         }
     });
     assert_eq!(seen, [11, 12, 13]);
     assert_eq!(pending_unit(player, 3), None);
+    with_world_mut(|w| {
+        assert_eq!(UnitQuery::Pending { player, index: 2 }.resolve(w), Some(13));
+        assert_eq!(UnitQuery::Pending { player, index: 3 }.resolve(w), None);
+    });
     with_world_mut(|w| drop(w.take_player_by_addr(player as usize)));
 }
 
 #[test]
 fn kills_are_queued_once_unless_forced() {
-    use crate::units::player_lists::{EeUnitsPlayerLists, EE_UNITS_LISTS_KILLED};
+    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
     let mut w = crate::World::new();
     let mut pl = Box::new(crate::world::Player::new());
     pl.lists = Some(Box::<EeUnitsPlayerLists>::default());
@@ -796,10 +795,7 @@ fn kills_are_queued_once_unless_forced() {
         assert_eq!(queue_kill_in(&mut w, player, u, force), Some(0));
     }
     assert!(w.units().get_by_handle(u).unwrap().rts.mIsQueuedForDelete);
-    assert_eq!(
-        w.player_by_handle(player).unwrap().lists.as_deref().unwrap().lists[EE_UNITS_LISTS_KILLED as usize],
-        [u, u]
-    );
+    assert_eq!(w.player_by_handle(player).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [u, u]);
 }
 
 #[test]

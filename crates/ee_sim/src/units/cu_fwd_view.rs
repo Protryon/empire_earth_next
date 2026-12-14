@@ -9,15 +9,12 @@
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
-use crate::units::cls_dispatch::*;
-use crate::units::cu_small::*;
 use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple};
 use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec::{with_unit, with_units, with_units_mut};
 use crate::units::uc_body::UnitEdit;
-use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::uu_cloak::EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT;
 
 pub(crate) fn p(h: u64) -> *mut c_void {
@@ -63,7 +60,7 @@ pub(crate) fn release_unit_ref(unit: u64) {
         return;
     }
     if complex {
-        crate::units::cu_small::game::run_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, unit, (0, 0));
+        crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit);
     } else {
         eu_more::last_dereference(&mut Simple, unit);
     }
@@ -476,26 +473,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         eu_more::reset(&mut Simple, unit);
     }
     fn action_changed(&mut self, unit: u64) {
-        crate::units::uck_kinds::game::ee_units_uck_call(
-            EE_UNITS_UCK_DO_ACTION_CHANGED,
-            p(class(unit)),
-            p(unit),
-            0,
-            0,
-            0,
-            0.0,
-        );
+        crate::units::uck_kinds::game::action_changed(class(unit), unit);
     }
     fn unit_action_changed(&mut self, _unit: u64, other: u64) {
-        crate::units::uck_kinds::game::ee_units_uck_call(
-            EE_UNITS_UCK_DO_ACTION_CHANGED,
-            p(class(other)),
-            p(other),
-            0,
-            0,
-            0,
-            0.0,
-        );
+        crate::units::uck_kinds::game::action_changed(class(other), other);
     }
     fn unit_copy_from(&mut self, unit: u64, other: u64) {
         eu_more::copy_from(&mut Simple, unit, other);
@@ -672,7 +653,7 @@ impl Relocation for LiveUnit {
         }
     }
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool {
-        use crate::units::{rec, uck_dispatch::game::run_dispatch};
+        use crate::units::{rec, uck_dispatch::game};
         let unit = self.0;
         let Some(same_region) = rec::with_unit_and_class(unit, |w, u, c| {
             let map = w.map()?;
@@ -694,12 +675,12 @@ impl Relocation for LiveUnit {
             return false;
         };
         if !same_region {
-            run_dispatch(EE_UNITS_BODY_REMOVE_FROM_REGION, (class(unit), 0), (unit, 0, 0), None);
+            game::region_membership(class(unit), unit, false);
             if rec::with_unit_class(unit, |_, c| c.fields.mInfluence != 0).unwrap_or(false) {
                 crate::units::host_fwd::update_influence(unit, None);
             }
         }
-        run_dispatch(EE_UNITS_BODY_REMOVE_FROM_TILE, (class(unit), 0), (unit, 0, 0), None);
+        game::tile_membership(class(unit), unit, false);
         same_region
     }
     fn relocate(&mut self, to: (i64, i64)) -> Option<bool> {
@@ -727,11 +708,11 @@ impl Relocation for LiveUnit {
         Some(with_unit(unit, |u| u.rts.mTile.is_some()).unwrap_or(false))
     }
     fn enter(&mut self, origin: &MoveOrigin, to: (i64, i64), same_region: bool) {
-        use crate::units::{rec, uck_dispatch::game::run_dispatch};
+        use crate::units::{rec, uck_dispatch::game};
         let unit = self.0;
-        run_dispatch(EE_UNITS_BODY_ADD_TO_TILE, (class(unit), 0), (unit, 0, 0), None);
+        game::tile_membership(class(unit), unit, true);
         if !same_region {
-            run_dispatch(EE_UNITS_BODY_ADD_TO_REGION, (class(unit), 0), (unit, 0, 0), None);
+            game::region_membership(class(unit), unit, true);
             if rec::with_unit_class(unit, |_, c| c.fields.mInfluence != 0).unwrap_or(false) {
                 crate::units::host_fwd::update_influence(unit, Some((to.0 as i32, to.1 as i32)));
             }

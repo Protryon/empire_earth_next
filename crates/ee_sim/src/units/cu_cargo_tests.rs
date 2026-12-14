@@ -164,7 +164,7 @@ fn garrison_and_kill_cargo_count_the_dead() {
         .answer(Trace::Peer(Query::Class(ClassField::Category)), 9, 2);
     kill_cargo(&mut h, 1);
     assert!(h.log.contains(&(Trace::KillUnit, 9, 0, 0)));
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_UNIT_STATS_RESET), 9, 1, 0)));
+    assert!(h.log.contains(&(Trace::UnitStatsReset, 9, 1, 0)));
 }
 
 #[test]

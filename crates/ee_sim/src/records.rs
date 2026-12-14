@@ -54,25 +54,6 @@ pub use crate::world::unit_fields::{
 pub use crate::units::atc::EeUnitsAtc;
 pub use crate::units::goals::EeUnitsGoalQueue;
 pub use crate::units::group_obj::EeUnitsPlayerGroups;
-pub use crate::units::patrol_group::EeUnitsPatrolGroup;
-pub use crate::units::player::EeUnitsPlayerRefs;
-pub use crate::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEventList, EeUnitsPlayerEvents};
-pub use crate::units::player_lists::{EeUnitsOffMapInfo, EeUnitsPlayerLists};
-pub use crate::units::player_save::EeUnitsPlayerSaveIo;
-pub use crate::units::player_stats::{EeUnitsPlayerStatistics, EeUnitsPlayerStats, EeUnitsStatPoint};
-pub use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
-// the unit kind bits and the class bodies' rows (ee/EEUnitKind.h's templates and their callers read them)
-pub use crate::units::cls_dispatch::{
-    EE_UNITS_BODY_ACTION_CHANGED, EE_UNITS_BODY_ADD_TO_REGION, EE_UNITS_BODY_ADD_TO_TILE, EE_UNITS_BODY_ADJUST_PATH,
-    EE_UNITS_BODY_BADLY_HURT, EE_UNITS_BODY_CALL_PARATROOP_PLANE, EE_UNITS_BODY_CAN_ATTACK_MOVE,
-    EE_UNITS_BODY_CARGO_ADDED, EE_UNITS_BODY_CARGO_REMOVED, EE_UNITS_BODY_CARGO_UNLOADED,
-    EE_UNITS_BODY_CHECK_GROUND_IMPACT, EE_UNITS_BODY_CHECK_WATER_IMPACT, EE_UNITS_BODY_COUNT,
-    EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_CREATE_UNIT_AT, EE_UNITS_BODY_GET_SOUND_PARAMETERS,
-    EE_UNITS_BODY_GROUND_LOCATION, EE_UNITS_BODY_LAUNCH_PROJECTILE, EE_UNITS_BODY_LOAD_MEDIA,
-    EE_UNITS_BODY_LOCATION_TO_TILE, EE_UNITS_BODY_REMOVE_FROM_REGION, EE_UNITS_BODY_REMOVE_FROM_TILE,
-    EE_UNITS_BODY_UNLOAD_AT, EE_UNITS_BODY_UNLOAD_MEDIA, EE_UNITS_BODY_UPDATE, EE_UNITS_BODY_UPDATE_EFFECTS,
-    EE_UNITS_BODY_VIRTUAL70,
-};
 pub use crate::units::kinds::{
     EE_CLASS_KIND_AIRPLANE, EE_CLASS_KIND_AIR_ANIMAL, EE_CLASS_KIND_AMBIENT, EE_CLASS_KIND_BASIC_CITIZEN,
     EE_CLASS_KIND_BASIC_PRIEST, EE_CLASS_KIND_BOMB, EE_CLASS_KIND_BUILDING, EE_CLASS_KIND_BUILDING_PRIEST,
@@ -89,6 +70,13 @@ pub use crate::units::kinds::{
     EE_GOAL_KIND_LOAD_TRANSPORT, EE_GOAL_KIND_LOCATION, EE_GOAL_KIND_PATROL, EE_GOAL_KIND_UNLOAD_TRANSPORT,
     EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_KIND_COMPLEX_UNIT, EE_OBJECT_KIND_UNIT, EE_OBJECT_RTS_UNIT, EE_OBJECT_UNIT,
 };
+pub use crate::units::patrol_group::EeUnitsPatrolGroup;
+pub use crate::units::player::EeUnitsPlayerRefs;
+pub use crate::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEventList, EeUnitsPlayerEvents};
+pub use crate::units::player_lists::{EeUnitsOffMapInfo, EeUnitsPlayerLists};
+pub use crate::units::player_save::EeUnitsPlayerSaveIo;
+pub use crate::units::player_stats::{EeUnitsPlayerStatistics, EeUnitsPlayerStats, EeUnitsStatPoint};
+pub use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
 
 // ---- the game core's records (defined here; game core rounds 18-19)
 // The game core's data records (the data records pass, census/PLAN.md): the plain members of the game's C++

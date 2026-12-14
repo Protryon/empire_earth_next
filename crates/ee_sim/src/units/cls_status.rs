@@ -12,12 +12,7 @@
 // written (they differ from the flipped comparison and `clamp` for a NaN).
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord, clippy::manual_clamp)]
 
-use crate::units::step::{
-    EeUnitsCamoEvent, EeUnitsPowerIn, EeUnitsPowerOut, EE_UNITS_CAMO_CAMOUFLAGED_OFF, EE_UNITS_CAMO_CAMOUFLAGED_ON,
-    EE_UNITS_CAMO_CLOAKABLE_OFF, EE_UNITS_CAMO_CLOAKABLE_ON, EE_UNITS_CAMO_CLOAKED_OFF, EE_UNITS_CAMO_CLOAKED_ON,
-    EE_UNITS_CAMO_HIDE, EE_UNITS_CAMO_MAX_EVENTS, EE_UNITS_CAMO_SET_SECOND, EE_UNITS_CAMO_SET_TIMER,
-    EE_UNITS_CAMO_SHOW,
-};
+use crate::units::step::{CamouflageEvent, EeUnitsPowerIn, EeUnitsPowerOut};
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
@@ -147,7 +142,7 @@ pub trait StatusHost {
         second: u32,
         no_vital: bool,
         tick_ms: i64,
-    ) -> Vec<EeUnitsCamoEvent>;
+    ) -> Vec<CamouflageEvent>;
     #[allow(clippy::too_many_arguments)] // the decision's inputs
     fn step_power(
         &mut self,
@@ -184,43 +179,29 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
     note.add(u32::from(no_vital));
     note.add(clock.tick_ms as u32);
     let events = h.step_camouflage(id, unit, timer, second, no_vital, clock.tick_ms);
-    for e in events.iter().take(EE_UNITS_CAMO_MAX_EVENTS) {
-        match e.code {
-            EE_UNITS_CAMO_SHOW | EE_UNITS_CAMO_HIDE => {
-                let moved = h.cloaked_enemy(unit);
-                if moved {
-                    h.mini_map_move(unit, e.code == EE_UNITS_CAMO_SHOW);
+    for event in events.into_iter().take(16) {
+        let (mut code, value) = event.note_words();
+        match event {
+            CamouflageEvent::MapVisible(show) => {
+                if h.cloaked_enemy(unit) {
+                    h.mini_map_move(unit, show);
+                    code |= 0x100;
                 }
-                note.add(e.code | if moved { 0x100 } else { 0 });
             }
-            EE_UNITS_CAMO_CLOAKABLE_OFF | EE_UNITS_CAMO_CLOAKABLE_ON => {
-                h.set_cloakable_chain(unit, e.code == EE_UNITS_CAMO_CLOAKABLE_ON);
-                note.add(e.code);
-            }
-            EE_UNITS_CAMO_CLOAKED_OFF | EE_UNITS_CAMO_CLOAKED_ON => {
-                h.set_cloaked_chain(unit, e.code == EE_UNITS_CAMO_CLOAKED_ON);
-                note.add(e.code);
-            }
-            EE_UNITS_CAMO_CAMOUFLAGED_OFF | EE_UNITS_CAMO_CAMOUFLAGED_ON => {
-                // `SetCamouflaged`: the timer's top bit
+            CamouflageEvent::Cloakable(on) => h.set_cloakable_chain(unit, on),
+            CamouflageEvent::Cloaked(on) => h.set_cloaked_chain(unit, on),
+            CamouflageEvent::Camouflaged(on) => {
                 h.edit_cx(unit, &mut |cx| {
-                    let t = cx.mCamouflageTimer as u32;
-                    let t = if e.code == EE_UNITS_CAMO_CAMOUFLAGED_ON { t | 0x8000_0000 } else { t & 0x7fff_ffff };
-                    cx.mCamouflageTimer = t as _;
+                    let timer = cx.mCamouflageTimer as u32;
+                    cx.mCamouflageTimer = if on { timer | 0x8000_0000 } else { timer & 0x7fff_ffff } as _;
                 });
-                note.add(e.code);
             }
-            EE_UNITS_CAMO_SET_TIMER => {
-                h.edit_cx(unit, &mut |cx| cx.mCamouflageTimer = e.value as _);
-                note.add(e.code);
-                note.add(e.value);
-            }
-            EE_UNITS_CAMO_SET_SECOND => {
-                h.edit_cx(unit, &mut |cx| cx.mU32C = e.value as _);
-                note.add(e.code);
-                note.add(e.value);
-            }
-            _ => {}
+            CamouflageEvent::Timer(t) => h.edit_cx(unit, &mut |cx| cx.mCamouflageTimer = t as _),
+            CamouflageEvent::SecondTimer(t) => h.edit_cx(unit, &mut |cx| cx.mU32C = t as _),
+        }
+        note.add(code);
+        if let Some(v) = value {
+            note.add(v);
         }
     }
     if noting {
@@ -239,13 +220,7 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
     let power = h.stats(unit).mPower;
     let pulse = unit_type == T_CAPITOL && power > 0 && !h.cloaked_enemy(unit) && status.pulse;
     let clock = h.clock();
-    let opacity = crate::units::step::ee_units_step_cloak_fade(
-        before,
-        u8::from(cloaked),
-        clock.tick_time,
-        u8::from(pulse),
-        clock.game_time,
-    );
+    let opacity = crate::units::step::cloak_fade(before, cloaked, clock.tick_time, pulse, clock.game_time);
     if h.noting() {
         let words = [
             bits(before),
@@ -401,7 +376,7 @@ mod tests {
         cx: Box<EeUnitsComplexUnitFields>,
         class: Box<EeUnitsUnitClassFields>,
         stats: Box<EeUnitsUnitClassUpgradeFields>,
-        events: Vec<EeUnitsCamoEvent>,
+        events: Vec<CamouflageEvent>,
         detection: Option<(bool, f32)>,
         power: EeUnitsPowerOut,
         enemy: bool,
@@ -517,7 +492,7 @@ mod tests {
             _s: u32,
             _v: bool,
             _ms: i64,
-        ) -> Vec<EeUnitsCamoEvent> {
+        ) -> Vec<CamouflageEvent> {
             self.events.clone()
         }
         fn step_power(
@@ -540,10 +515,10 @@ mod tests {
         m.cx.mCamouflageTimer = 7;
         m.enemy = true;
         m.events = vec![
-            EeUnitsCamoEvent { code: EE_UNITS_CAMO_SET_TIMER, value: 3 },
-            EeUnitsCamoEvent { code: EE_UNITS_CAMO_CAMOUFLAGED_ON, value: 0 },
-            EeUnitsCamoEvent { code: EE_UNITS_CAMO_HIDE, value: 0 },
-            EeUnitsCamoEvent { code: EE_UNITS_CAMO_CLOAKABLE_ON, value: 0 },
+            CamouflageEvent::Timer(3),
+            CamouflageEvent::Camouflaged(true),
+            CamouflageEvent::MapVisible(false),
+            CamouflageEvent::Cloakable(true),
         ];
         update_camouflage_timer(&mut m, 0, 1);
         assert_eq!(m.cx.mCamouflageTimer as u32, 0x8000_0003);

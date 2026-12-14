@@ -298,14 +298,6 @@ mod stubs {
         unreachable!("PlDeselect: no C++ in the tests")
     }
 
-    pub(crate) fn pl_off_map_info(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("PlOffMapInfo: no C++ in the tests")
-    }
-
-    pub(crate) fn off_map_set_reason(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("OffMapSetReason: no C++ in the tests")
-    }
-
     pub(crate) fn pl_load_class_media(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("PlLoadClassMedia: no C++ in the tests")
     }
@@ -546,7 +538,6 @@ mod imp {
     use ee_sim::combat::cg_query::ee_units_cgq_find_drop_location;
     use ee_sim::units::cu_inline::ee_units_cu_outermost_carrier;
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
-    use ee_sim::units::cu_more::game::ee_units_cu_more;
     use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
 
     use ee_sim::units::goal_calls::ee_units_goal_new_location;
@@ -555,23 +546,13 @@ mod imp {
     use ee_sim::units::group_host::ee_units_group_tell;
     use ee_sim::units::group_host::ee_units_selection;
     use ee_sim::units::player_kind::ee_units_player_pay;
-    use ee_sim::units::player_lists::ee_units_off_map_info;
     use ee_sim::units::player_units::ee_units_player_units;
-    use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
-    use ee_sim::units::uck_kinds::game::ee_units_uck_call;
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
     use ee_sim::units::waypoints::ee_units_waypoints_next;
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
-
-    use ee_sim::units::cls_dispatch::{EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_GROUND_LOCATION};
-
-    use ee_sim::units::cu_more::EE_UNITS_CUM_DO_EFFECT_HEIGHT;
-
-    use ee_sim::units::u12a_small::{EE_UNITS_CU_T_DO_SET_LOCATION, EE_UNITS_CU_T_DO_SET_OWNER};
-    use ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 
     /// `kAIPathNonSpace` (rust/sim/game_ids.h)
     const AI_PATH_NON_SPACE: i32 = 4;
@@ -1104,25 +1085,10 @@ mod imp {
     }
 
     /// `CxSetOwner`.
-    #[allow(unused_variables)]
     pub(crate) fn cx_set_owner(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_units_cu_tiny(
-                    EE_UNITS_CU_T_DO_SET_OWNER,
-                    v(p),
-                    core::ptr::with_exposed_provenance::<c_void>(a[0] as usize),
-                    0,
-                    0,
-                    0.0,
-                    0.0,
-                    0.0,
-                );
-                0
-            }
-        }
+        let (a, _) = pad(a, f);
+        ee_sim::units::u12a_small::set_owner(&mut ee_sim::units::cu_body::game::Game::default(), p as u64, a[0] as u64);
+        0
     }
 
     /// `CxSetGoal`.
@@ -1160,26 +1126,11 @@ mod imp {
     }
 
     /// `CxSetLocation`.
-    #[allow(unused_variables)]
     pub(crate) fn cx_set_location(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                let at = *at::<Ge3DPoint>(a[0]);
-                ee_units_cu_tiny(
-                    EE_UNITS_CU_T_DO_SET_LOCATION,
-                    v(p),
-                    std::ptr::null(),
-                    b(a[1]) as i64,
-                    0,
-                    at.x,
-                    at.y,
-                    at.z,
-                );
-                0
-            }
-        }
+        let (a, _) = pad(a, f);
+        let at = *at::<Ge3DPoint>(a[0]);
+        ee_sim::units::u12a_small::game::cu_set_location(p as u64, at.x, at.y, at.z, b(a[1]));
+        0
     }
 
     /// `CxSetHeight`.
@@ -1386,30 +1337,12 @@ mod imp {
 
     /// `UcActionChanged`.
     #[allow(unused_variables)]
-    pub(crate) fn uc_action_changed(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_units_uck_call(
-                    EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    v(p),
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                    0,
-                    0,
-                    0,
-                    0.0,
-                );
-                0
-            }
-        }
+    pub(crate) fn uc_action_changed(p: P, a: &[i64], _: &[f32]) -> i64 {
+        ee_sim::units::uck_kinds::game::action_changed(p as u64, a.first().copied().unwrap_or(0) as usize as u64);
+        0
     }
 
     /// `UcIsLandBuilding`.
-    fn uck_dispatch(op: usize, p: P, u: u64, i0: i64, i1: i64, out: *mut f32) -> i64 {
-        super::super::uck_dispatch(op, p, u, i0, i1, out)
-    }
-
     #[allow(unused_variables)]
     pub(crate) fn uc_is_land_building(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
@@ -1420,7 +1353,10 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn uc_ground_location(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        uck_dispatch(EE_UNITS_BODY_GROUND_LOCATION, p, 0, 0, 0, &mut at::<Ge3DPoint>(a[0]).x);
+        let pt = at::<Ge3DPoint>(a[0]);
+        let mut point = [pt.x, pt.y, pt.z];
+        ee_sim::units::uck_dispatch::game::ground_location(p as u64, &mut point);
+        [pt.x, pt.y, pt.z] = point;
         0
     }
 
@@ -1428,14 +1364,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn uc_create_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        uck_dispatch(
-            EE_UNITS_BODY_CREATE_UNIT,
-            p,
-            a[4] as u64,
-            (l(a[0]) as u32 as i64) | ((l(a[1]) as u32 as u64) << 32) as i64,
-            (l(a[2]) as i64) * 2 + b(a[3]) as i64,
-            std::ptr::null_mut(),
-        )
+        ee_sim::units::uck_dispatch::game::create_unit(p as u64, a[4] as u64, [l(a[0]), l(a[1])], l(a[2]), b(a[3]))
     }
 
     /// `UcPlayCreationEffect`.
@@ -1525,29 +1454,6 @@ mod imp {
             false,
         );
         0
-    }
-
-    /// `PlOffMapInfo`.
-    #[allow(unused_variables)]
-    pub(crate) fn pl_off_map_info(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        ee_units_off_map_info(
-            super::super::records::at_head_mut(super::super::pobj(p).mLists.as_ptr() as usize, 0),
-            a[0] as u64,
-        ) as i64
-    }
-
-    /// `OffMapSetReason`.
-    #[allow(unused_variables)]
-    pub(crate) fn off_map_set_reason(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                at::<ee_sim::units::player_lists::EeUnitsOffMapInfo>(p as i64).mReason = l(a[0]);
-                0
-            }
-        }
     }
 
     /// `PlLoadClassMedia`.
@@ -1965,17 +1871,10 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_effect_height_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        f64::from(ee_units_cu_more(
-            EE_UNITS_CUM_DO_EFFECT_HEIGHT,
+        f64::from(ee_sim::units::cu_more::effect_height(
+            &mut ee_sim::units::cu_body::game::Game::default(),
             p as u64,
-            b(a[0]) as i64,
-            0,
-            0,
-            0.0,
-            0.0,
-            0.0,
-            None,
-            None,
+            b(a[0]),
         ))
     }
 

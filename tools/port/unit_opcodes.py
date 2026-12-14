@@ -19,25 +19,34 @@ FIRST = re.compile(r"\(\s*(?:[a-zA-Z_]\w*::)*(EE_UNITS_([A-Z0-9]+)_\w+)\s*[,)]")
 COMMENTS = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:[^"\\]|\\.)*"', re.S)
 
 
-def sites(files):
+# These first arguments are fallback values or an action ID stored on a
+# unit. They cannot select a host operation. Keep the raw inventory available
+# so future uses of a data constant in a call remain visible during review.
+DATA = frozenset({"EE_UNITS_PLAYER_TECH_NONE", "EE_UNITS_WAYPOINTS_NONE", "EE_UNITS_ACTION_IDLE"})
+
+
+def sites(files, *, dispatch=False):
     for crate, name, source in files:
         path = pathlib.PurePath(name)
         if crate != "ee_sim" or path.parts[1:3] != ("src", "units") or census.is_test(path):
             continue
         source = COMMENTS.sub(lambda m: "\n" * m[0].count("\n"), census.strip_cfg_test(source))
         for match in FIRST.finditer(source):
+            if dispatch and match[1] in DATA:
+                continue
             yield match[2], name, source.count("\n", 0, match.start(1)) + 1, match[1]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dispatch", action="store_true", help="exclude reviewed data constants")
     parser.add_argument("--rev", help="git revision (default working tree)")
     parser.add_argument("--sites", action="store_true", help="show file and line for each site")
     parser.add_argument("families", nargs="*", help="restrict to families, e.g. UC CU PLAYER DOP ACT")
     args = parser.parse_args()
     counts = collections.Counter(dict.fromkeys(args.families, 0))
     files = census.revision_files(args.rev) if args.rev else census.worktree_files()
-    for family, name, line, symbol in sites(files):
+    for family, name, line, symbol in sites(files, dispatch=args.dispatch):
         if args.families and family not in args.families:
             continue
         counts[family] += 1
