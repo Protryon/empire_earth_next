@@ -89,7 +89,6 @@ enum Action {
     RemovalsDone,
     Invalidate(u64),
     InvalidUnit(u64),
-    Unlink(u64),
     Done,
 }
 
@@ -158,14 +157,9 @@ impl Action {
             }
             Self::Invalidate(unit) | Self::InvalidUnit(unit) => {
                 detach(w.units_mut(), unit);
-                let rts = &mut w.units_mut().get_by_handle_mut(unit).unwrap().rts;
-                if rts.mTileNode.is_some() {
-                    return Self::Unlink(unit);
+                if w.units().get_by_handle(unit).unwrap().rts.mTileNode.is_some() {
+                    super::placement::Change::Unlink.apply_in(w, unit);
                 }
-                rts.mIsValid = false;
-                Self::Done
-            }
-            Self::Unlink(unit) => {
                 w.units_mut().get_by_handle_mut(unit).unwrap().rts.mIsValid = false;
                 Self::Done
             }
@@ -200,7 +194,6 @@ impl Action {
                 Self::InvalidUnit(_) => {
                     ee_base::error::verify(r"C:\EEX\RTS Engine\Units\RTSUnit.cpp", 80, "this->mIsValid == true")
                 }
-                Self::Unlink(unit) => super::placement::unlink(unit),
                 Self::Done => break,
                 Self::Add { .. } | Self::Next(_) | Self::Invalidate(_) => unreachable!(),
             }
@@ -281,15 +274,18 @@ mod tests {
         assert_eq!(w.units().get_by_handle(b).unwrap().rts.mPrevious, None);
     }
     #[test]
-    fn invalidate_leaves_unit_valid_until_tile_unlinked() {
+    fn invalidate_detaches_the_tile_chain_in_place() {
         let mut w = World::new();
         let (id, unit) = w.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
         let rts = &mut w.units_mut().get_mut(id).unwrap().rts;
         rts.mIsValid = true;
         rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
-        assert_eq!(Invalidate(unit).advance(&mut w, 0), Unlink(unit));
-        assert!(w.units().get(id).unwrap().rts.mIsValid);
-        assert_eq!(Unlink(unit).advance(&mut w, 0), Done);
+        use crate::units::placement::{first_in, Change, HEAD};
+        w.units_mut().get_mut(id).unwrap().tile_node = Some(Default::default());
+        Change::Link(HEAD).apply_in(&mut w, unit);
+        assert_eq!(first_in(w.units()), unit as usize);
+        assert_eq!(Invalidate(unit).advance(&mut w, 0), Done);
+        assert_eq!(first_in(w.units()), 0);
         assert!(!w.units().get(id).unwrap().rts.mIsValid);
     }
 }

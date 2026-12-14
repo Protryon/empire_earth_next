@@ -321,9 +321,6 @@ impl Change {
     }
 }
 
-pub fn unlink(unit: u64) {
-    super::uu_cases::change_chain(unit, Change::Unlink);
-}
 pub fn link(unit: u64, after: usize) {
     super::uu_cases::change_chain(unit, Change::Link(after));
 }
