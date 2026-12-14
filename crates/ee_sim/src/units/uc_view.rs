@@ -134,18 +134,14 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
     let world = || x.world();
     Some(match op {
         // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
-        EE_UNITS_UC_YAW_VELOCITY | EE_UNITS_UC_CARGO_AT | EE_UNITS_UC_IS_PATH_MARKER => {
+        EE_UNITS_UC_CARGO_AT | EE_UNITS_UC_IS_PATH_MARKER => {
             let source = match op {
-                EE_UNITS_UC_YAW_VELOCITY | EE_UNITS_UC_CARGO_AT => unit,
+                EE_UNITS_UC_CARGO_AT => unit,
                 _ => a,
             };
             crate::units::host_fwd::with_world_unit(source, |w, u| {
                 let class = || w.class(u.unit.mUnitClass?);
                 Some(match op {
-                    EE_UNITS_UC_YAW_VELOCITY => {
-                        f[0] = u.complex.mAngularVelocity.yaw;
-                        0
-                    }
                     EE_UNITS_UC_CARGO_AT => {
                         w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
                     }
@@ -157,20 +153,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         // ProduceUnit's (a a class or a unit)
         // round 9's bodies'
         EE_UNITS_UC_CLASS_COUNT => ClassView::count(t) as u32 as i64,
-        EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
         // the per-tick bodies'
-        EE_UNITS_UC_ANIMATION => ulong(u()?.complex_fields().mAnimation),
-        EE_UNITS_UC_PAUSED => i64::from(u()?.complex_fields().mIsAnimationPaused),
-        EE_UNITS_UC_CAN_FIRE_OVER_WALLS => i64::from(u()?.stats()?.upgrade().fields.mCanFireOverWalls),
-        EE_UNITS_UC_ANIMATION_TIME => ulong(u()?.complex_fields().mAnimationTime),
-        EE_UNITS_UC_MAX_VELOCITY => {
-            f[0] = cls()?.unit_class().fields.mMaxVelocity;
-            0
-        }
-        EE_UNITS_UC_MAX_ANGULAR_VELOCITY => {
-            f[0] = cls()?.unit_class().fields.mMaxAngularVelocity;
-            0
-        }
         EE_UNITS_UC_TURRET_RATE => {
             f[0] = u()?.stats()?.upgrade().fields.mTurretMaxAngularVelocity;
             0

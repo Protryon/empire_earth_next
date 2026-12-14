@@ -4,7 +4,8 @@ use crate::units::uc_mock::Mock;
 #[test]
 fn a_paused_unit_only_counts_its_hold() {
     // a paused, non-looping state: the clock asks nothing more than the reads; no sound
-    let mut h = Mock::default().answer(EE_UNITS_UC_PAUSED, 1).with_ms(100);
+    let mut h = Mock::default().with_ms(100);
+    h.animation_paused = true;
     let steps = animate(&mut h, 1, 2);
     assert_eq!(steps, 0);
     assert!(h.foundation_reads.is_empty());
@@ -206,17 +207,12 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
         let snapshot = AnimationSnapshot::read(&world, &u, class, 100).unwrap();
         assert_eq!(snapshot.model, 47);
         u.complex.mIsAnimationPaused = !paused;
-        let mut h = Mock::default()
-            .answer(EE_UNITS_UC_ANIMATION, 8)
-            .answer(EE_UNITS_UC_ANIMATION_TIME, 17)
-            .with_ms(100)
-            .with_frame(7)
-            .answer(EE_UNITS_UC_PAUSED, i64::from(paused))
-            .answer(EE_UNITS_UC_CAN_FIRE_OVER_WALLS, 1)
-            .with_velocity(4.5)
-            .float(EE_UNITS_UC_MAX_VELOCITY, [6.0; 4])
-            .float(EE_UNITS_UC_YAW_VELOCITY, [-2.0; 4])
-            .float(EE_UNITS_UC_MAX_ANGULAR_VELOCITY, [3.0; 4]);
+        let mut h = Mock::default().with_ms(100).with_frame(7).with_velocity(4.5);
+        h.animation_state = 8;
+        h.animation_time = 17;
+        h.animation_paused = paused;
+        h.fires_over_walls = true;
+        h.animation_speeds = (6.0, -2.0, 3.0);
         h.animation_models.insert(
             8,
             EeUnitsAnimateIn {
@@ -233,7 +229,7 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
                 ..Default::default()
             },
         );
-        assert_eq!(snapshot.input(&g), animation_fields(&mut S { h: &mut h, class, unit: 1 }));
+        assert_eq!(snapshot.input(&g), animation_fields(&mut h, class, 1));
     }
     u.complex.mIsFoundation = true;
     assert!(AnimationSnapshot::read(&world, &u, class, 100).is_none());

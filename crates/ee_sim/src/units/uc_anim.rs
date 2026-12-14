@@ -14,35 +14,6 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, um_arctan2};
 
-// ---- the statements (from 420)
-/// `unit->GetAnimation()`
-pub const EE_UNITS_UC_ANIMATION: i32 = 420;
-/// `unit->mIsAnimationPaused`
-pub const EE_UNITS_UC_PAUSED: i32 = 421;
-/// `unit->mStats->mCanFireOverWalls`
-pub const EE_UNITS_UC_CAN_FIRE_OVER_WALLS: i32 = 425;
-/// `unit->mAnimationTime`
-pub const EE_UNITS_UC_ANIMATION_TIME: i32 = 427;
-/// `f[0] = class->GetMaxVelocity()`
-pub const EE_UNITS_UC_MAX_VELOCITY: i32 = 435;
-/// `f[0] = unit->mAngularVelocity.GetYaw()`
-pub const EE_UNITS_UC_YAW_VELOCITY: i32 = 436;
-/// `f[0] = class->mMaxAngularVelocity`
-pub const EE_UNITS_UC_MAX_ANGULAR_VELOCITY: i32 = 437;
-/// `unit->SetAnimationFrame(b)`
-pub const EE_UNITS_UC_SET_ANIMATION_FRAME: i32 = 439;
-/// `f[0] = gPhysics->GetRandom()`
-pub const EE_UNITS_UC_RANDOM: i32 = 444;
-/// `unit->GetModel()->GetTagPoints(b, c)`
-pub const EE_UNITS_UC_MODEL_TAGS: i32 = 446;
-/// `f[0] = gWorld.mTimeOfDay`
-pub const EE_UNITS_UC_TIME_OF_DAY: i32 = 447;
-/// tile `a`'s `mTerrainType`
-pub const EE_UNITS_UC_TILE_TERRAIN: i32 = 448;
-/// `gWorld.mEnvironmentManager->IsInStorm(U2DPoint<long>(unit->GetTileX(), unit->GetTileY()), false, true)`
-pub const EE_UNITS_UC_IN_STORM: i32 = 449;
-/// `gEffectManager->CreateEffectBetweenUnits(unit, unit, EEGraphicEffect::Get(kGraphicEffectHorseBreathUnits), NULL)`
-pub const EE_UNITS_UC_HORSE_BREATH: i32 = 451;
 /// `EEGetAttackFrameSet(unit)`
 pub const EE_UNITS_UC_ATTACK_FRAME_SET: i32 = 461;
 /// `class->FireShot(unit)`
@@ -98,7 +69,7 @@ const TERRAIN_SNOW: i64 = 5;
 const TERRAIN_DEEP_WATER: i64 = 1;
 const TERRAIN_SHALLOW_WATER: i64 = 10;
 /// the horse breath's tag point kind and the ripples'
-const TAGS_HORSE_BREATH: i64 = 0x16;
+pub(super) const TAGS_HORSE_BREATH: i32 = 0x16;
 
 /// The unit-region table's Rust (ee_combat's FFI functions, as the C++ called them).
 pub trait UcRegions {
@@ -199,22 +170,21 @@ pub(super) fn animation_model(unit: u64, input: &mut EeUnitsAnimateIn) {
     crate::units::rec::with_graphic_fields(model, |graphic| apply_animation_model(input, graphic));
 }
 
-fn animation_fields<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> EeUnitsAnimateIn {
-    let state = s.s(EE_UNITS_UC_ANIMATION);
-    let mut i = EeUnitsAnimateIn { paused: s.s(EE_UNITS_UC_PAUSED) != 0, ..Default::default() };
-    i.state = state as u32;
-    s.h.animation_model(s.unit, &mut i);
-    i.can_fire_over_walls =
-        if i.paused && i.loops && state == 8 { s.s(EE_UNITS_UC_CAN_FIRE_OVER_WALLS) != 0 } else { false };
-    i.foundation = if !i.paused && !i.loops { s.h.foundation(s.unit) } else { false };
-    i.tick_ms = s.h.tick_ms() as u32;
-    i.time = s.s(EE_UNITS_UC_ANIMATION_TIME) as u32;
-    i.frame = s.h.animation_frame(s.unit) as u32;
+fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeUnitsAnimateIn {
+    let mut i = EeUnitsAnimateIn {
+        state: h.animation_state(unit),
+        paused: h.animation_paused(unit),
+        ..Default::default()
+    };
+    h.animation_model(unit, &mut i);
+    i.can_fire_over_walls = i.paused && i.loops && i.state == 8 && h.fires_over_walls(unit);
+    i.foundation = !i.paused && !i.loops && h.foundation(unit);
+    i.tick_ms = h.tick_ms() as u32;
+    i.time = h.animation_time(unit);
+    i.frame = h.animation_frame(unit) as u32;
     if !i.paused && i.speed_scaled {
-        i.velocity = s.h.unit_velocity(s.unit);
-        i.max_velocity = s.float(EE_UNITS_UC_MAX_VELOCITY, 0, 0);
-        i.yaw_velocity = s.float(EE_UNITS_UC_YAW_VELOCITY, 0, 0);
-        i.max_angular_velocity = s.float(EE_UNITS_UC_MAX_ANGULAR_VELOCITY, 0, 0);
+        i.velocity = h.unit_velocity(unit);
+        (i.max_velocity, i.yaw_velocity, i.max_angular_velocity) = h.animation_speeds(class, unit);
     }
     i
 }
@@ -222,72 +192,68 @@ fn animation_fields<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> EeUnitsAnimateIn {
 /// `Animate(unit)`: the unit's animation advanced by this tick (the clock animate.rs's), the idle pick and the
 /// horse's breath, the frame sounds; the number of frames stepped.
 pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
-    let mut s = S { h, class, unit };
-    let mut input = None;
-    s.h.uc_typed(UcTypedOp::AnimationInput { class, unit, out: &mut input });
-    let i = input.unwrap_or_else(|| animation_fields(&mut s));
-    let state = i64::from(i.state);
+    let i = h.animation_input(class, unit).unwrap_or_else(|| animation_fields(h, class, unit));
     let o = animate_clock(&i);
     if o.set_paused {
-        s.h.edit_unit(s.unit, UnitEdit::AnimationPaused(o.paused));
+        h.edit_unit(unit, UnitEdit::AnimationPaused(o.paused));
     }
     if o.set_frame {
-        s.h.set_model_frame(unit, o.frame);
+        h.set_model_frame(unit, o.frame);
     }
     if o.set_time {
-        s.h.edit_unit(s.unit, UnitEdit::AnimationTime(o.time));
+        h.edit_unit(unit, UnitEdit::AnimationTime(o.time));
     }
     if o.stop_sound {
-        if let Some(id) = s.h.unit_sound(unit) {
-            s.h.stop_unit_sound(unit, id);
+        if let Some(id) = h.unit_sound(unit) {
+            h.stop_unit_sound(unit, id);
         }
     }
     if o.idle_pick {
-        let random = s.float(EE_UNITS_UC_RANDOM, 0, 0);
-        if random < 0.5 || random.is_nan() || s.s(EE_UNITS_UC_CAN_FIRE_OVER_WALLS) != 0 {
-            s.h.play_animation(s.unit, 7);
+        let random = h.idle_random();
+        if random < 0.5 || random.is_nan() || h.fires_over_walls(unit) {
+            h.play_animation(unit, 7);
         } else {
-            s.h.play_animation(s.unit, 8);
+            h.play_animation(unit, 8);
         }
-        if s.h.class_profile(s.class).horse && s.abc(EE_UNITS_UC_MODEL_TAGS, 0, state, TAGS_HORSE_BREATH) != 0 {
+        if h.class_profile(class).horse && h.has_breath_tag(unit, i.state) {
             let mut allowed = true;
-            let tile = s.h.unit_tile(unit);
-            let time_of_day = s.float(EE_UNITS_UC_TIME_OF_DAY, 0, 0);
+            let tile = h.unit_tile(unit);
+            let time_of_day = h.time_of_day();
             if time_of_day < 0.45
                 && time_of_day > 0.075
-                && (tile == 0 || s.a(EE_UNITS_UC_TILE_TERRAIN, tile) != TERRAIN_SNOW)
+                && (tile == 0 || h.tile_terrain(tile) != TERRAIN_SNOW)
             {
-                allowed = s.s(EE_UNITS_UC_IN_STORM) != 0;
+                allowed = h.in_snow(unit);
             }
-            if allowed && s.h.seen_by_current(unit) {
-                s.s(EE_UNITS_UC_HORSE_BREATH);
+            if allowed && h.seen_by_current(unit) {
+                h.horse_breath(unit);
             }
         }
     }
     let sound = match o.sound {
-        1 | 2 => s.h.model_sounds(unit, Some(state as usize))[o.sound as usize - 1],
+        1 | 2 => h.model_sounds(unit, Some(i.state as usize))[o.sound as usize - 1],
         _ => 0,
     };
     if !i.paused {
-        s.h.edit_unit(s.unit, UnitEdit::AnimationFrame { next: o.next_frame as i32, fraction: o.fraction });
+        h.edit_unit(unit, UnitEdit::AnimationFrame { next: o.next_frame as i32, fraction: o.fraction });
     }
     let steps = i64::from(o.steps);
     if sound == 0 {
         return steps;
     }
-    let instance = s.h.unit_sound(unit);
-    let same = s.h.sample_id(sound) == s.h.playing_sample(unit);
+    let instance = h.unit_sound(unit);
+    let same = h.sample_id(sound) == h.playing_sample(unit);
     if !same {
         if let Some(id) = instance {
-            s.h.stop_unit_sound(unit, id);
+            h.stop_unit_sound(unit, id);
         }
     }
-    let params = s.h.sound_parameters(UnitSound { class, unit, sound });
+    let params = h.sound_parameters(UnitSound { class, unit, sound });
     if same && instance.and_then(|id| crate::world::game_hooks::shared().sounds.voice(id)).is_some_and(|n| n.looping())
     {
-        s.h.adjust_sound(unit, params);
+        h.adjust_sound(unit, params);
     } else {
-        s.h.play_animation_sound(unit, sound, params);
+        h.play_animation_sound(unit, sound, params);
     }
     steps
 }

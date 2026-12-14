@@ -41,6 +41,9 @@ pub struct Mock {
     pub production: i32,
     pub instant: bool,
     pub number: u32,
+    pub animation_time: u32,
+    pub fires_over_walls: bool,
+    pub animation_speeds: (f32, f32, f32),
     pub animation_state: u32,
     pub animation_paused: bool,
     pub terrain: i64,
@@ -415,6 +418,10 @@ impl UcHost for Mock {
         self.on_map
     }
 
+    fn animation_input(&mut self, _: u64, _: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> { None }
+    fn animation_time(&mut self, _: u64) -> u32 { self.animation_time }
+    fn fires_over_walls(&mut self, _: u64) -> bool { self.fires_over_walls }
+    fn animation_speeds(&mut self, _: u64, _: u64) -> (f32, f32, f32) { self.animation_speeds }
     fn animation_state(&mut self, _: u64) -> u32 { self.animation_state }
     fn animation_paused(&mut self, _: u64) -> bool { self.animation_paused }
     fn tile_terrain(&mut self, _: u64) -> i64 { self.terrain }

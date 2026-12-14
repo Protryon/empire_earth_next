@@ -14,7 +14,6 @@ use crate::combat::goal_attack::attack_of;
 
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls::ee_units_goal_point;
-use crate::units::host_fwd::graphic_effect;
 use crate::units::rec::with_unit;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
@@ -125,12 +124,6 @@ pub(super) fn unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> i64 {
     i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
 }
 
-/// `CreateEffectBetweenUnits` ignoring its output handle.
-fn between_units(from: u64, to: u64, effect: u64) -> i64 {
-    use crate::world::effects::{effects, EffectPlace, EffectRequest};
-    let place = EffectPlace::BetweenUnits { from, to };
-    i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
-}
 
 /// The class's effect links (`mAttachedEffect` .. : `GetEffects`' array)
 pub(super) fn class_links(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassLinks> {
@@ -205,10 +198,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // Copy only the requested data before any callback can change them.
         // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
         // the weather's IsInStorm(the unit's tile, false, true)
-        EE_UNITS_UC_IN_STORM => {
-            let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY))?;
-            i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.in_snow([tx, ty])))
-        }
         // `EEComputeSoundParameters(volume, the point f, f[0], f[1], f[2], 4)` (uu_ffi.rs)
         // the goals' members (EEUnitAI.cpp's one-call bodies)
         EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
@@ -218,14 +207,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // the effects (world effects.rs: the game's registered ones)
         EE_UNITS_UC_TRAIL_EFFECT_ON => {
             unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, false);
-            0
-        }
-        EE_UNITS_UC_HORSE_BREATH => {
-            between_units(
-                unit,
-                unit,
-                graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32),
-            );
             0
         }
         // the world's
@@ -247,15 +228,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 as i32 as i64
         }
         // the players' tech trees (tech_view.rs: `mTechnologies->Get(id)`)
-        EE_UNITS_UC_MODEL_TAGS => {
-            let m = crate::units::host_fwd::unit_model(unit);
-            let tags = crate::world::game_hooks::shared().graphics.part(
-                m,
-                b as u8 as usize,
-                crate::geom::graphic::Tags::Kind(c as i32),
-            );
-            i64::from(tags.tag_count.is_some())
-        }
         EE_UNITS_UC_TURRET_PART_COUNT => {
             let m = crate::units::host_fwd::unit_model(unit);
             crate::world::game_hooks::shared().graphics.turret_count(m) as i64
