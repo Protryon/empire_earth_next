@@ -538,12 +538,6 @@ pub fn set_group_fields(group: u64, fields: GroupFields) {
     with_group(group, |g| g.fields = fields);
 }
 
-/// The object as the units' C calls take it.
-#[cfg(not(test))]
-fn vp(obj: u64) -> *mut std::ffi::c_void {
-    obj as usize as *mut std::ffi::c_void
-}
-
 /// `kUnitTypePathPoint`
 #[cfg(not(test))]
 const UNIT_TYPE_PATH_POINT: usize = 0xdf;
@@ -631,14 +625,7 @@ impl PatrolGroupHost for Ffi {
     fn kill_unit(&mut self, unit: u64, kill: bool) {
         if kill {
             // SAFETY: a live unit's `Kill(true)`
-            crate::units::unit_calls::game::ee_units_unit_call(
-                crate::units::unit_calls::EE_UNITS_VC_KILL,
-                vp(unit),
-                1,
-                0,
-                0,
-                0,
-            );
+            crate::units::unit_calls::game::kill(unit, true, false, false);
         }
         let player = crate::units::rec::unit_player_handle(unit);
         crate::units::player_units::kill_unit(player, unit, false);

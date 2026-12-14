@@ -65,8 +65,6 @@ pub const EE_UNITS_CU_S_RESET: i32 = 4026;
 pub const EE_UNITS_CU_S_FREE_NODE: i32 = 4028;
 /// `mReferenceCount = 0`
 pub const EE_UNITS_CU_S_ZERO_REFERENCES: i32 = 4029;
-/// Marker for the insurance chat line sent to the player.
-pub const EE_UNITS_CU_S_INSURANCE_CHAT_LINE: i32 = 4040;
 
 /// `mPhysicalModel.SetModel(GetModel()->mModels[mAnimation])`
 pub const EE_UNITS_CU_S_ANIMATION_MODEL: i32 = 4050;
@@ -105,7 +103,7 @@ fn destroy_complex<H: CuHost + ?Sized>(h: &mut H, id: crate::ids::UnitId, unit: 
     // FreeNode runs again at the start of the complex destructor, before
     // releasing the affecting list and then the unit's own effects.
     #[cfg(not(test))]
-    crate::units::unit_calls::game::call(crate::units::unit_calls::EE_UNITS_VC_FREE_NODE, unit, [0; 4]);
+    crate::units::unit_calls::game::free_node(unit);
     for kind in [UnitEffectList::Affecting, UnitEffectList::Generated] {
         let Some(items) = take_effects(id, kind) else { return };
         #[cfg(not(test))]
@@ -542,7 +540,7 @@ mod tests {
     fn the_insurance_line_is_built_in_the_originals_order() {
         let mut r = Rec::default();
         insurance_chat(&mut r, 1, 0x60, 3, 100);
-        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_S_INSURANCE_CHAT_LINE)]);
+        assert_eq!(ops(&r), [Trace::SInsuranceChatLine]);
         assert_eq!(r.log[0].1, 0x60);
         let text = insurance_text(3, 100);
         assert_eq!(text.last(), Some(&0));

@@ -10,42 +10,15 @@
 
 use std::ffi::c_void;
 
-use ee_sim::units::player_save::{
-    EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_FLOAT,
-    EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_BOOL,
-    EE_UNITS_PLAYER_SAVE_WRITE_FLOAT, EE_UNITS_PLAYER_SAVE_WRITE_LONG, EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-};
-
-use crate::app::game_options::{
-    self, EeAppOptionsFields, EeAppOptionsLimits, EeAppOptionsPlayerFields, EE_APP_OPTIONS_NAME_LOAD,
-    EE_APP_OPTIONS_NAME_SAVE, EE_APP_OPTIONS_SLOTS, EE_APP_OPTIONS_STRING_LOAD, EE_APP_OPTIONS_STRING_SAVE,
-    EE_APP_OPTIONS_VARIANT_KNOWN,
-};
-use crate::app::save_io::{
-    EeAppSaveIo, SaveHost, EE_APP_SAVE_READ_BOOL, EE_APP_SAVE_READ_FLOAT, EE_APP_SAVE_READ_LONG,
-    EE_APP_SAVE_READ_ULONG, EE_APP_SAVE_WRITE_BOOL, EE_APP_SAVE_WRITE_FLOAT, EE_APP_SAVE_WRITE_LONG,
-    EE_APP_SAVE_WRITE_ULONG,
-};
-
 use super::global_objects as gobj;
 use super::preferences::set_text;
 use super::wstr::{self, WStr};
 use super::P;
-
-// ee_app save_io.rs mirrors EESavePrimitive's operations and record (ee_sim units player_save.rs)
-const _: () = assert!(
-    EE_APP_SAVE_READ_ULONG == EE_UNITS_PLAYER_SAVE_READ_ULONG
-        && EE_APP_SAVE_READ_LONG == EE_UNITS_PLAYER_SAVE_READ_LONG
-        && EE_APP_SAVE_READ_FLOAT == EE_UNITS_PLAYER_SAVE_READ_FLOAT
-        && EE_APP_SAVE_READ_BOOL == EE_UNITS_PLAYER_SAVE_READ_BOOL
-        && EE_APP_SAVE_WRITE_ULONG == EE_UNITS_PLAYER_SAVE_WRITE_ULONG
-        && EE_APP_SAVE_WRITE_LONG == EE_UNITS_PLAYER_SAVE_WRITE_LONG
-        && EE_APP_SAVE_WRITE_FLOAT == EE_UNITS_PLAYER_SAVE_WRITE_FLOAT
-        && EE_APP_SAVE_WRITE_BOOL == EE_UNITS_PLAYER_SAVE_WRITE_BOOL
-        && std::mem::size_of::<EeAppSaveIo>() == std::mem::size_of::<EeUnitsPlayerSaveIo>()
-        && std::mem::offset_of!(EeAppSaveIo, f) == std::mem::offset_of!(EeUnitsPlayerSaveIo, f)
-        && std::mem::offset_of!(EeAppSaveIo, b) == std::mem::offset_of!(EeUnitsPlayerSaveIo, b)
-);
+use crate::app::game_options::{
+    self, EeAppOptionsFields, EeAppOptionsLimits, EeAppOptionsPlayerFields, EE_APP_OPTIONS_SLOTS,
+};
+use crate::app::save_io::{SaveHost, Text};
+use ee_sim::units::save_prim::{Primitive, SaveIo};
 
 /// `kLoadTypeCount` (ee/EEGameOptions.h).
 const LOAD_TYPES: u32 = 6;
@@ -312,51 +285,33 @@ struct OptionsFile {
     file: P,
 }
 
-impl SaveHost for OptionsFile {
-    fn call(&mut self, op: i32, index: u32, io: &mut EeAppSaveIo) -> i32 {
-        (match op {
-            EE_APP_OPTIONS_NAME_LOAD
-            | EE_APP_OPTIONS_NAME_SAVE
-            | EE_APP_OPTIONS_STRING_LOAD
-            | EE_APP_OPTIONS_STRING_SAVE => {
-                let name = if matches!(op, EE_APP_OPTIONS_NAME_LOAD | EE_APP_OPTIONS_NAME_SAVE) {
-                    if index >= EE_APP_OPTIONS_SLOTS {
-                        return ee_base::fs::status::FAILED;
-                    }
-                    gobj::opt_slot_name(self.o, index)
-                } else {
-                    let Some(&offset) = STRINGS.get(index as usize) else {
-                        return ee_base::fs::status::FAILED;
-                    };
-                    self.o + offset
-                };
-                let mut file = ee_base::fs::CppFile(self.file as *mut c_void);
-                return if matches!(op, EE_APP_OPTIONS_NAME_LOAD | EE_APP_OPTIONS_STRING_LOAD) {
-                    wstr::load(name, &mut file)
-                } else {
-                    wstr::save(name, &mut file)
-                };
-            }
-            // gGameVariants[index] != NULL
-            EE_APP_OPTIONS_VARIANT_KNOWN => i64::from(
-                !ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, index as usize).is_null(),
-            ),
-            _ => {
-                let mut sio = ee_sim::units::player_save::EeUnitsPlayerSaveIo { i: io.i, f: io.f, b: io.b };
-                let r = ee_sim::units::save_prim::game::ee_units_save_primitive(
-                    ee_sim::units::player_save::SaveCtx(self.file),
-                    op,
-                    &mut sio,
-                );
-                io.i = sio.i;
-                io.f = sio.f;
-                io.b = sio.b;
-                i64::from(r)
-            }
-        }) as i32
+impl SaveIo for OptionsFile {
+    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        ee_sim::units::player_save::SaveCtx(self.file).transfer(field)
     }
 }
-
+impl OptionsFile {
+    fn text(&self, text: Text) -> Option<P> {
+        match text {
+            Text::Slot(index) if index < EE_APP_OPTIONS_SLOTS => Some(gobj::opt_slot_name(self.o, index)),
+            Text::Slot(_) => None,
+            Text::Option(index) => STRINGS.get(index as usize).map(|offset| self.o + *offset),
+        }
+    }
+}
+impl SaveHost for OptionsFile {
+    fn load_text(&mut self, text: Text) -> i32 {
+        let Some(name) = self.text(text) else { return ee_base::fs::status::FAILED };
+        wstr::load(name, &mut ee_base::fs::CppFile(self.file as *mut c_void))
+    }
+    fn save_text(&mut self, text: Text) -> i32 {
+        let Some(name) = self.text(text) else { return ee_base::fs::status::FAILED };
+        wstr::save(name, &mut ee_base::fs::CppFile(self.file as *mut c_void))
+    }
+    fn variant_known(&mut self, index: u32) -> bool {
+        !ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, index as usize).is_null()
+    }
+}
 fn slots_in(o: P) -> Vec<EeAppOptionsPlayerFields> {
     (0..EE_APP_OPTIONS_SLOTS).map(|i| *super::records::opt_player_mut(gobj::opt_slot(o, i))).collect()
 }
@@ -391,11 +346,9 @@ mod tests {
     #[test]
     fn invalid_string_indices_fail_before_reading_options_or_file() {
         let mut host = OptionsFile { o: 0, file: 0 };
-        for op in [EE_APP_OPTIONS_NAME_LOAD, EE_APP_OPTIONS_NAME_SAVE] {
-            assert_eq!(host.op_at(op, EE_APP_OPTIONS_SLOTS), ee_base::fs::status::FAILED);
-        }
-        for op in [EE_APP_OPTIONS_STRING_LOAD, EE_APP_OPTIONS_STRING_SAVE] {
-            assert_eq!(host.op_at(op, STRINGS.len() as u32), ee_base::fs::status::FAILED);
+        for text in [Text::Slot(EE_APP_OPTIONS_SLOTS), Text::Option(STRINGS.len() as u32)] {
+            assert_eq!(host.load_text(text), ee_base::fs::status::FAILED);
+            assert_eq!(host.save_text(text), ee_base::fs::status::FAILED);
         }
     }
 

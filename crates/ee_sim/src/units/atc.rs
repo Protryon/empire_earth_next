@@ -955,14 +955,7 @@ mod game {
                 });
             }
             EE_UNITS_ATC_KILL => {
-                crate::units::unit_calls::game::ee_units_unit_call(
-                    crate::units::unit_calls::EE_UNITS_VC_KILL,
-                    unit,
-                    1,
-                    0,
-                    0,
-                    0,
-                );
+                crate::units::unit_calls::game::kill(unit as usize as u64, true, false, false);
             }
             EE_UNITS_ATC_SET_HOME_BASE => {
                 crate::units::cu_world::set_home_base(

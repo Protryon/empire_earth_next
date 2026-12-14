@@ -165,52 +165,10 @@ pub const EE_UNITS_UCP_HAS_GROW_EFFECT: i32 = 1472;
 pub const EE_UNITS_UCP_DESTROY_GROW_EFFECT: i32 = 1473;
 /// `unit->SetGrowTime(0)`
 pub const EE_UNITS_UCP_CLEAR_GROW_TIME: i32 = 1474;
-/// the can-convert reads of priest `unit` and target `a` (`EE_UNITS_UCP_CC_*` in `b`; floats in `f[0]`)
-pub const EE_UNITS_UCP_CAN_CONVERT_READ: i32 = 1475;
-/// `EECombatCapture(EE_COMBAT_TAG('C', 'B', 'C', 'N'), the record at a, the outcome at b)`
-pub const EE_UNITS_UCP_CAN_CONVERT_CAPTURE: i32 = 1476;
-/// `f[0] = gPhysics->mTickTime`
-pub const EE_UNITS_UCP_TICK_TIME: i32 = 1480;
 /// the units list's `clear()`
 pub const EE_UNITS_UCP_UNITS_CLEAR: i32 = 1481;
 /// the units list's `size()`
 pub const EE_UNITS_UCP_UNITS_LEN: i32 = 1482;
-
-// the can-convert reads (`EE_UNITS_UCP_CAN_CONVERT_READ`'s `b`)
-pub const EE_UNITS_UCP_CC_CRUSADER: i64 = 0;
-pub const EE_UNITS_UCP_CC_ADAPTATION: i64 = 2;
-pub const EE_UNITS_UCP_CC_SAME_PLAYER: i64 = 3;
-pub const EE_UNITS_UCP_CC_ENEMY: i64 = 4;
-pub const EE_UNITS_UCP_CC_CONVERSION_RATE: i64 = 5;
-pub const EE_UNITS_UCP_CC_TARGET_DISABLED: i64 = 6;
-pub const EE_UNITS_UCP_CC_TARGET_PROTECTED: i64 = 7;
-pub const EE_UNITS_UCP_CC_RESISTANCE: i64 = 8;
-pub const EE_UNITS_UCP_CC_TARGET_TYPE: i64 = 9;
-pub const EE_UNITS_UCP_CC_TARGET_HIT_POINTS: i64 = 10;
-pub const EE_UNITS_UCP_CC_ATTACKABLE: i64 = 11;
-pub const EE_UNITS_UCP_CC_AMMO_TYPE: i64 = 12;
-pub const EE_UNITS_UCP_CC_DAMAGE: i64 = 13;
-pub const EE_UNITS_UCP_CC_TARGET_CATEGORY: i64 = 14;
-pub const EE_UNITS_UCP_CC_PRIEST_CATEGORY: i64 = 15;
-pub const EE_UNITS_UCP_CC_CONVERTS_PRIESTS: i64 = 16;
-pub const EE_UNITS_UCP_CC_POWER: i64 = 17;
-pub const EE_UNITS_UCP_CC_CONVERTS_BUILDINGS: i64 = 18;
-pub const EE_UNITS_UCP_CC_TARGET_LAND_BUILDING: i64 = 19;
-pub const EE_UNITS_UCP_CC_EPOCH: i64 = 20;
-pub const EE_UNITS_UCP_CC_RANGE: i64 = 21;
-pub const EE_UNITS_UCP_CC_PRIEST_CYBER: i64 = 22;
-pub const EE_UNITS_UCP_CC_TARGET_CYBER: i64 = 23;
-pub const EE_UNITS_UCP_CC_SHIELDED: i64 = 24;
-
-// ---- the bodies (`ee_units_ucp_call`'s `what`)
-pub const EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT: i32 = 1;
-pub const EE_UNITS_UCP_DO_UPDATE_CITIZEN: i32 = 2;
-pub const EE_UNITS_UCP_DO_CAN_CONVERT: i32 = 5;
-pub const EE_UNITS_UCP_DO_SHOW_CONVERSION: i32 = 6;
-pub const EE_UNITS_UCP_DO_HIDE_CONVERSION: i32 = 7;
-pub const EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER: i32 = 10;
-pub const EE_UNITS_UCP_DO_ROTTING_TIME: i32 = 11;
-pub const EE_UNITS_UCP_DO_RESOURCES_ROTTING: i32 = 12;
 
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_LOAD_TRANSPORT: i64 = 7;
@@ -220,9 +178,12 @@ const ACTION_REPAIR_BUILDING: i64 = 4002;
 const ACTION_GATHER_RESOURCE: i64 = 4004;
 const TECH_NONE: i64 = 100000;
 const CATEGORY_BUILDING_PRIEST: i64 = 0x1e;
+#[cfg(not(test))]
 const CATEGORY_LAND_PRIEST: i64 = 0xd;
 const UNIT_TYPE_TOWN_CENTER: i64 = 0x23;
+#[cfg(not(test))]
 const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
+#[cfg(not(test))]
 const TECH_EPOCH_COPPER: i64 = 2;
 /// the temple's swirl and smoke effects (`kGraphicEffectPriestTowerSwirlEffect`, `...SmokeGenerator`)
 const PRIEST_TOWER_EFFECTS: [i64; 2] = [0xd9, 0xda];
@@ -363,7 +324,12 @@ pub fn update_citizen<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `BasicPriestUpdateConversion(unit)`: a conversion worked with enough faith (stopped at an ally or own unit; the
 /// effects shown and the owner warned; after the minimum time a try a second, converting on success).
-fn update_conversion<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, convert: impl FnMut(&mut H, u64) -> u64) {
+fn update_conversion<H: ConversionHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    convert: impl FnMut(&mut H, u64) -> u64,
+) {
     let mut s = S { h: &mut *h, class, unit };
     if s.s(EE_UNITS_UCP_POWER) < s.a(EE_UNITS_UCP_CONVERSION_COST, unit) {
         return;
@@ -427,7 +393,7 @@ fn update_conversion<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, conve
 
 /// `BasicPriestConvertTarget(unit, target)`: the target converted to the priest's player (with area conversion,
 /// every convertible seen unit nearby too), the faith spent, the creation sound for the two players involved.
-fn convert_target<H: UcHost + ?Sized>(
+fn convert_target<H: ConversionHost + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
@@ -470,53 +436,25 @@ fn convert_target<H: UcHost + ?Sized>(
     }
 }
 
-/// `EECanConvert(priest, target, flag)`: whether the priest can convert the target now (ee_combat's can_convert
-/// over the reads; CBCN records it); the flag when the decision writes it.
-pub fn can_convert<H: UcHost + ?Sized>(h: &mut H, priest: u64, target: u64) -> (bool, Option<bool>) {
-    let mut s = S { h, class: 0, unit: priest };
-    let cost = s.a(EE_UNITS_UCP_CONVERSION_COST, priest);
-    let r = |s: &mut S<'_, H>, which: i64| s.ab(EE_UNITS_UCP_CAN_CONVERT_READ, target, which);
-    let mut i = EeCombatCanConvertIn { crusader: r(&mut s, EE_UNITS_UCP_CC_CRUSADER) as i32, ..Default::default() };
-    i.building_priest = i32::from(r(&mut s, EE_UNITS_UCP_CC_PRIEST_CATEGORY) == CATEGORY_BUILDING_PRIEST);
-    i.adaptation = r(&mut s, EE_UNITS_UCP_CC_ADAPTATION) as i32;
-    i.same_player = r(&mut s, EE_UNITS_UCP_CC_SAME_PLAYER) as i32;
-    i.enemy = r(&mut s, EE_UNITS_UCP_CC_ENEMY) as i32;
-    let fr = |s: &mut S<'_, H>, which: i64| {
-        let mut f = [0.0f32; 4];
-        s.f(EE_UNITS_UCP_CAN_CONVERT_READ, target, which, 0, &mut f);
-        f[0]
-    };
-    i.conversion_rate = fr(&mut s, EE_UNITS_UCP_CC_CONVERSION_RATE);
-    i.target_disabled = r(&mut s, EE_UNITS_UCP_CC_TARGET_DISABLED) as i32;
-    i.target_protected = r(&mut s, EE_UNITS_UCP_CC_TARGET_PROTECTED) as i32;
-    i.resistance = fr(&mut s, EE_UNITS_UCP_CC_RESISTANCE);
-    i.target_town_center = i32::from(r(&mut s, EE_UNITS_UCP_CC_TARGET_TYPE) == UNIT_TYPE_TOWN_CENTER);
-    i.target_settlement = i32::from(r(&mut s, EE_UNITS_UCP_CC_TARGET_TYPE) == UNIT_TYPE_SETTLEMENT);
-    i.target_hit_points = r(&mut s, EE_UNITS_UCP_CC_TARGET_HIT_POINTS) as i32;
-    i.attackable = r(&mut s, EE_UNITS_UCP_CC_ATTACKABLE) as i32;
-    i.damage = if r(&mut s, EE_UNITS_UCP_CC_AMMO_TYPE) >= 0 { fr(&mut s, EE_UNITS_UCP_CC_DAMAGE) } else { 0.0 };
-    i.same_category =
-        i32::from(r(&mut s, EE_UNITS_UCP_CC_TARGET_CATEGORY) == r(&mut s, EE_UNITS_UCP_CC_PRIEST_CATEGORY));
-    i.converts_priests = r(&mut s, EE_UNITS_UCP_CC_CONVERTS_PRIESTS) as i32;
-    i.power = r(&mut s, EE_UNITS_UCP_CC_POWER) as i32;
-    i.cost = cost as i32;
-    i.target_land_priest = i32::from(r(&mut s, EE_UNITS_UCP_CC_TARGET_CATEGORY) == CATEGORY_LAND_PRIEST);
-    i.converts_buildings = r(&mut s, EE_UNITS_UCP_CC_CONVERTS_BUILDINGS) as i32;
-    i.target_land_building = r(&mut s, EE_UNITS_UCP_CC_TARGET_LAND_BUILDING) as i32;
-    i.at_copper = i32::from(r(&mut s, EE_UNITS_UCP_CC_EPOCH) >= TECH_EPOCH_COPPER);
-    let mut priest_at = [0.0f32; 3];
-    s.point(EE_UNITS_UC_LOCATION, priest, 0, 0, &mut priest_at);
-    let mut target_at = [0.0f32; 3];
-    s.point(EE_UNITS_UC_LOCATION, target, 0, 0, &mut target_at);
-    [i.priest_x, i.priest_y, i.priest_z] = priest_at;
-    [i.target_x, i.target_y, i.target_z] = target_at;
-    i.range = fr(&mut s, EE_UNITS_UCP_CC_RANGE);
-    i.priest_cyber = r(&mut s, EE_UNITS_UCP_CC_PRIEST_CYBER) as i32;
-    i.target_cyber = r(&mut s, EE_UNITS_UCP_CC_TARGET_CYBER) as i32;
-    i.shielded = r(&mut s, EE_UNITS_UCP_CC_SHIELDED) as i32;
+trait ConversionHost: UcHost {
+    fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn;
+}
+
+/// Missing ammunition skips the damage table, including its world access.
+fn conversion_damage(ammo: i32, lookup: impl FnOnce(i32) -> f32) -> f32 {
+    if ammo < 0 {
+        0.
+    } else {
+        lookup(ammo)
+    }
+}
+
+/// Record the same inputs that determined the answer, including when no flag is written.
+fn can_convert<H: ConversionHost + ?Sized>(h: &mut H, priest: u64, target: u64) -> (bool, Option<bool>) {
+    let i = h.conversion_input(priest, target);
     let o: EeCombatCanConvertOut = decide_can_convert(&i);
     let flag = (o.flag_written != 0).then_some(o.flag != 0);
-    s.h.capture_formula(crate::combat::captured::UnitCapture::CanConvert { input: &i, output: &o });
+    h.capture_formula(crate::combat::captured::UnitCapture::CanConvert { input: &i, output: &o });
     (o.result != 0, flag)
 }
 
@@ -666,41 +604,13 @@ impl TimerStep {
         Some(0)
     }
 
-    pub(super) fn apply(self, handle: u64) -> i64 {
+    #[cfg(not(test))]
+    fn apply(self, handle: u64) -> i32 {
         crate::world::game_hooks::with_world_mut(|w| {
             let capture = w.recording.active();
-            i64::from(self.apply_in(w, handle, capture).unwrap_or(0))
+            self.apply_in(w, handle, capture).unwrap_or(0)
         })
     }
-}
-
-/// Runs body `what` of `class` on `unit` (`a` an object, `b` a value); the body's answer, or 0.
-pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u64, b: i64) -> i64 {
-    match what {
-        EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT => play_unit_effect(h, class, unit, b),
-        EE_UNITS_UCP_DO_UPDATE_CITIZEN => update_citizen(h, class, unit),
-        EE_UNITS_UCP_DO_CAN_CONVERT => {
-            let (result, flag) = can_convert(h, unit, a);
-            // the answer: bit 0 the result, bit 1 a written flag, bit 2 its value
-            return i64::from(result) | flag.map_or(0, |f| 2 | (i64::from(f) << 2));
-        }
-        EE_UNITS_UCP_DO_SHOW_CONVERSION => show_conversion(h, class, unit),
-        EE_UNITS_UCP_DO_HIDE_CONVERSION => hide_conversion(h, class, unit),
-        EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER => {
-            let tick = S { h, class: 0, unit }.float(EE_UNITS_UCP_TICK_TIME, 0, 0);
-            return TimerStep::HealSearch(tick).apply(unit);
-        }
-        EE_UNITS_UCP_DO_ROTTING_TIME | EE_UNITS_UCP_DO_RESOURCES_ROTTING => {
-            let tick = S { h, class: 0, unit }.s(EE_UNITS_UC_TICK_MS) as i32;
-            let step = match what {
-                EE_UNITS_UCP_DO_ROTTING_TIME => TimerStep::Rotting(tick),
-                _ => TimerStep::ResourcesRotting(tick),
-            };
-            return step.apply(unit);
-        }
-        _ => {}
-    }
-    0
 }
 
 #[cfg(not(test))]
@@ -740,13 +650,120 @@ pub mod game {
         }
     }
 
-    /// The people's body `what` (`EE_UNITS_UCP_DO_*`) of `class` (or NULL) on `unit`: `a` an object, `b` a value;
-    /// the body's answer, or 0.
-    ///
-    /// # Safety
-    /// `class` NULL or a live `EEUnitClass`, `unit` a live `EEComplexUnit`, on the simulation thread.
-    pub fn ee_units_ucp_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64) -> i64 {
-        run(&mut GameP::default(), what, class as usize as u64, unit as usize as u64, a, b)
+    impl ConversionHost for GameP {
+        fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn {
+            use crate::units::{host_fwd, rec, uc_host_fwd, uc_is};
+            let cost = uc_host_fwd::conversion_cost(priest) as i32;
+            let mut i = EeCombatCanConvertIn { cost, same_category: 1, ..Default::default() };
+            // The class and player queries may call other simulation bodies. Keep
+            // their order and never hold a mutable world borrow across them.
+            rec::with_read(|t| {
+                let p = rec::unit_view(t, priest);
+                let u = rec::unit_view(t, target);
+                if let Some(p) = &p {
+                    [i.priest_x, i.priest_y, i.priest_z] = p.location();
+                }
+                if let Some(u) = &u {
+                    [i.target_x, i.target_y, i.target_z] = u.location();
+                }
+                let (Some(p), Some(u)) = (p, u) else { return };
+                let pc = p.class();
+                let tc = u.class();
+                let category = pc.as_ref().map_or(0, |c| c.category() as i64);
+                i.crusader = i32::from(
+                    pc.as_ref().is_some_and(|c| uc_is::ee_units_uc_is(c.handle(), uc_is::EE_UNITS_UC_IS_CRUSADER)),
+                );
+                i.building_priest = i32::from(category == CATEGORY_BUILDING_PRIEST);
+                i.adaptation =
+                    host_fwd::has_power(priest, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32) as i32;
+                let (owner, other) = (p.player(), u.player());
+                i.same_player =
+                    i32::from(owner.as_ref().map_or(0, |x| x.handle()) == other.as_ref().map_or(0, |x| x.handle()));
+                if let (Some(owner), Some(other)) = (&owner, &other) {
+                    i.enemy = i32::from(owner.enemy(other.id() as usize) != 0);
+                }
+                if let Some(stats) = p.stats() {
+                    let fields = &stats.upgrade().fields;
+                    i.conversion_rate = fields.mConversionRate;
+                    i.converts_priests = i32::from(fields.mConvertsPriests);
+                    i.converts_buildings = i32::from(fields.mConvertsBuildings);
+                    i.range = stats.range();
+                }
+                let fields = u.complex_fields();
+                i.target_disabled = i32::from(fields.mIsDisabled);
+                i.target_protected = i32::from(fields.mIsDisabled && matches!(fields.mDisabledReason, 0x1a | 0x1c));
+                i.resistance = u.stats().map_or(0., |stats| stats.upgrade().fields.mConversionResistance);
+                i.target_hit_points = u.hit_points() as i32;
+                if let Some(c) = &tc {
+                    let ty = c.unit_type() as i64;
+                    i.target_town_center = i32::from(ty == UNIT_TYPE_TOWN_CENTER);
+                    i.target_settlement = i32::from(ty == UNIT_TYPE_SETTLEMENT);
+                    i.attackable = i32::from(!c.unit_class().fields.mIsFlare);
+                    i.target_cyber = i32::from(c.unit_class().fields.mIsCyber);
+                    let cat = c.category();
+                    i.target_land_priest = i32::from(cat as i64 == CATEGORY_LAND_PRIEST);
+                    i.target_land_building = i32::from(
+                        cat < 256
+                            && matches!(
+                                crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES
+                                    [crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING]
+                                    [cat as usize],
+                                1 | 3
+                            ),
+                    );
+                    if let Some(pc) = &pc {
+                        i.damage = conversion_damage(pc.unit_class().fields.mAmmoType, |ammo| {
+                            crate::combat::damage_table::ee_combat_damage_factor(c.family() as i32, ammo)
+                        });
+                    }
+                }
+                i.same_category = i32::from(category == tc.as_ref().map_or(0, |c| c.category() as i64));
+                i.power = p.power() as i32;
+                i.at_copper = i32::from(
+                    owner.and_then(|x| x.tech_tree()).is_some_and(|tree| tree.current_epoch() >= TECH_EPOCH_COPPER),
+                );
+                i.priest_cyber = i32::from(pc.is_some_and(|c| c.unit_class().fields.mIsCyber));
+                i.shielded = i32::from(
+                    crate::units::u12a_small::game::call(
+                        crate::units::u12a_small::EE_UNITS_CU_T_DO_HAS_EFFECT,
+                        [target, 0],
+                        [4, 0],
+                        [0.; 3],
+                    ) != 0,
+                );
+            });
+            i
+        }
+    }
+
+    pub fn play_effect(unit: u64, technology: i32) {
+        play_unit_effect(&mut GameP::default(), 0, unit, i64::from(technology));
+    }
+
+    pub(crate) fn citizen(class: u64, unit: u64) {
+        update_citizen(&mut GameP::default(), class, unit);
+    }
+
+    pub(crate) fn hide_effects(class: u64, unit: u64) {
+        hide_conversion(&mut GameP::default(), class, unit);
+    }
+
+    pub(crate) fn heal_search(unit: u64) {
+        let tick =
+            crate::units::rec::with_read(|t| crate::world::WorldView::global(t)?.physics().map(|p| p.get().mTickTime));
+        TimerStep::HealSearch(tick.unwrap_or_default()).apply(unit);
+    }
+
+    fn tick_ms() -> i32 {
+        crate::units::rec::with_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.tick_ms() as i32))
+    }
+
+    pub(crate) fn rotting_time(unit: u64) -> i32 {
+        TimerStep::Rotting(tick_ms()).apply(unit)
+    }
+
+    pub(crate) fn resources_rotting(unit: u64) {
+        TimerStep::ResourcesRotting(tick_ms()).apply(unit);
     }
 
     /// Both temple and basic priest updates end with this action. Each target
@@ -763,8 +780,7 @@ pub mod game {
     /// The clock is sampled before the mutable borrow. No host statement can
     /// intervene between a unit's reload and target-search countdowns.
     pub(crate) fn combat_timers(unit: u64) {
-        let tick = S { h: &mut GameP::default(), class: 0, unit }.s(EE_UNITS_UC_TICK_MS) as i32;
-        TimerStep::Combat(tick).apply(unit);
+        TimerStep::Combat(tick_ms()).apply(unit);
     }
 
     /// The shield status belongs to this query. Cyber units skip the shield check.

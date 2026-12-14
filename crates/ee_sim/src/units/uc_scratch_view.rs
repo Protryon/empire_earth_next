@@ -231,13 +231,14 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             crate::units::u12a_small::game::set_transformation_of(target, adjusted, true);
             0
         }
-        UcTypedOp::BaseCreateAt { class, m, player_flag, creator, .. } => crate::units::uc_create::game::call(
-            EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT,
-            [class, 0, creator],
-            [(player_flag >> 1) as i32 as i64, player_flag & 1],
-            None,
-            Some(m),
-        ),
+        UcTypedOp::BaseCreateAt { class, m, player_flag, creator, .. } => base_create_unit_at(
+            &mut crate::units::uc_body::game::Game::default(),
+            class,
+            m,
+            (player_flag >> 1) as i32 as i64,
+            player_flag & 1 != 0,
+            creator,
+        ) as i64,
         UcTypedOp::CreateUnitAt { op, unit, target_class, m, player, .. } => {
             use crate::units::uck_dispatch::game::create_unit_at;
             match op {
@@ -274,11 +275,10 @@ pub(crate) fn scratch_view(
     c: i64,
     f: &mut [f32; 4],
 ) -> Option<i64> {
-    use crate::units::uca_air::{EE_UNITS_UCA_TAG_COUNT, EE_UNITS_UCA_TAG_LIST, EE_UNITS_UCA_TAG_OFFSET};
     use crate::units::ucb_release::EE_UNITS_UCB_TAGS_EMPTY;
     let interval = || crate::tech::civ::rules().combat.regeneration_interval;
     Some(match op {
-        EE_UNITS_UC_TAG_LIST | EE_UNITS_UCA_TAG_LIST | EE_UNITS_UC_RIPPLE_TAGS | EE_UNITS_UC_FIND_TURRET_PART => {
+        EE_UNITS_UC_TAG_LIST | EE_UNITS_UC_RIPPLE_TAGS | EE_UNITS_UC_FIND_TURRET_PART => {
             use crate::geom::graphic::Tags;
             let model = crate::units::host_fwd::unit_model_state(x.unit);
             let (animation, selection) = if op == EE_UNITS_UC_RIPPLE_TAGS {
@@ -297,7 +297,7 @@ pub(crate) fn scratch_view(
             scratch.tags = part.points;
             result
         }
-        EE_UNITS_UC_TAG_COUNT | EE_UNITS_UC_TAGS_SIZE | EE_UNITS_UCA_TAG_COUNT => {
+        EE_UNITS_UC_TAG_COUNT | EE_UNITS_UC_TAGS_SIZE => {
             if x.a == 0 {
                 0
             } else {
@@ -305,19 +305,6 @@ pub(crate) fn scratch_view(
             }
         }
         EE_UNITS_UCB_TAGS_EMPTY => i64::from(x.a == 0 || scratch.tags.is_empty()),
-        EE_UNITS_UCA_TAG_OFFSET => {
-            let (index, frame) =
-                crate::units::rec::with_unit(x.unit, |u| (u.complex.mWeaponTagPoint as usize, u.physical_model.frame))
-                    .unwrap_or_default();
-            let pt = scratch
-                .tags
-                .get(index)
-                .filter(|_| x.a != 0)
-                .map(|&tag| crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset())
-                .unwrap_or_default();
-            f[..3].copy_from_slice(&[pt.x, pt.y, pt.z]);
-            0
-        }
         // `gPhysics->GetRandom()`
         EE_UNITS_UC_RANDOM => {
             f[0] = crate::units::uc_view::physics_generate();
@@ -478,9 +465,8 @@ pub(crate) fn scratch_view(
         }
         // a gate's first part's `GetCommandType()` (uc_rest.rs)
         crate::units::uck_dispatch::EE_UNITS_UCK_D_FIRST_PART_COMMAND => {
-            let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_FIRST_PART;
-            let first = crate::units::uc_rest::game::call(w, (0, 0), (x.unit, 0, 0));
-            i64::from(unit_view(x.t, first as u64)?.command_type())
+            let first = crate::units::uc_rest::first_part(&mut crate::units::uc_body::game::Game::default(), x.unit);
+            i64::from(unit_view(x.t, first)?.command_type())
         }
         // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
         crate::units::uc_rest::EE_UNITS_UC_R_CAN_HEAL => {
@@ -523,10 +509,6 @@ pub(crate) fn scratch_view(
             crate::world::game_hooks::shared().sounds.record(x.a as usize).map_or(0, |r| i64::from(r.snapshot().1))
         }
         // tile a's `GetHeight()`
-        crate::units::uca_air::EE_UNITS_UCA_TILE_HEIGHT_OF => {
-            f[0] = x.ot()?.height();
-            0
-        }
         // `gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive`
         crate::units::uc_rest::EE_UNITS_UC_R_PRIEST_DESTINATION => {
             crate::units::uu_body::game::priest_destination(x.unit, f.first_chunk_mut::<3>().unwrap());
@@ -537,11 +519,6 @@ pub(crate) fn scratch_view(
             crate::units::uu_body::game::transfer_passengers(x.a, x.unit);
             0
         }
-        crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR => ub_body(
-            crate::units::uu_body::EE_UNITS_UB_DO_FIND_TARGET_NEAR,
-            [x.unit, 0],
-            [b as i32 as i64, c as i32 as i64, i64::from(f[0].to_bits())],
-        ),
         // the unit's epoch's removal media (the rules): the effects' count, the pitch offset, the thunder interval
         crate::units::ucp_people::EE_UNITS_UCP_REMOVAL_EFFECT_COUNT => {
             unit_epoch_media(x)?.removal_effects.len() as i64

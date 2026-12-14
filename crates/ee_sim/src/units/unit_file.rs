@@ -49,20 +49,12 @@ pub(super) fn ee_units_unit_file(load: bool, u: u64, depth: c_int, major: u32, m
         live_state: u8::from(is_complex && crate::save_versions::EESaveHasLiveState(major, minor)),
         running_state: u8::from(is_complex && crate::save_versions::EESaveHasRunningState(major, minor)),
     };
-    let mut op_fn = |op: i32, index: u32, io: &mut EeUnitsUnitSaveIo| -> i32 {
-        if crate::units::save_prim::is_primitive(op) {
-            return crate::units::save_prim::game::ee_units_save_primitive(
-                crate::units::player_save::SaveCtx::from_ptr(ctx.file),
-                op,
-                io,
-            );
-        }
-        statement(&mut ctx, op, index, io)
-    };
+    let file = crate::units::player_save::SaveCtx::from_ptr(ctx.file);
+    let mut op_fn = |op, index, io: &mut EeUnitsUnitSaveIo| statement(&mut ctx, op, index, io);
     let r = if load {
-        ee_units_unit_load(&mut op_fn, u, depth, &input)
+        ee_units_unit_load(file, &mut op_fn, u, depth, &input)
     } else {
-        ee_units_unit_save(&mut op_fn, u, depth, &input)
+        ee_units_unit_save(file, &mut op_fn, u, depth, &input)
     };
     if let Some(mut spare) = ctx.spare {
         spare.clear_owned(&mut crate::units::goals::Goals);

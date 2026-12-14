@@ -97,46 +97,21 @@ fn the_compaction_replaces_a_second_kept_point_at_time_zero() {
 }
 
 /// A file of words: writes append, reads take the next or fail at the end (the old value kept).
-#[derive(Default)]
-struct File {
-    words: Vec<i64>,
-    at: usize,
-}
-
-impl File {
-    fn prim(&mut self, op: i32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        match op {
-            EE_UNITS_PLAYER_SAVE_WRITE_ULONG => self.words.push(io.i),
-            EE_UNITS_PLAYER_SAVE_WRITE_BOOL => self.words.push(i64::from(io.b)),
-            EE_UNITS_PLAYER_SAVE_READ_ULONG | EE_UNITS_PLAYER_SAVE_READ_BOOL => {
-                let Some(&w) = self.words.get(self.at) else { return 5 };
-                self.at += 1;
-                if op == EE_UNITS_PLAYER_SAVE_READ_ULONG {
-                    io.i = w;
-                } else {
-                    io.b = w as u8;
-                }
-            }
-            _ => return -1,
-        }
-        0
-    }
-}
-
+use crate::units::save_prim::WordFile as File;
 #[test]
 fn a_save_loads_back_equal_with_the_history_flags_as_they_were() {
     let mut s = EeUnitsPlayerStats::default();
     s.set(13, 4, 10, 0);
     s.set(2, 9, 11, 0);
     let mut f = File::default();
-    assert_eq!(save(&s, 1234, |op, io| f.prim(op, io)), 0);
+    assert_eq!(save(&s, 1234, &mut f), 0);
     // the end time, 31, then per series max, flag, count, points
     assert_eq!(&f.words[..2], &[1234, 31]);
     assert_eq!(f.words.len(), 2 + 31 * 3 + 2 * 31 + 2);
     let mut t = EeUnitsPlayerStats::default();
     t.series[2].keep = true;
     let mut end = 0;
-    assert_eq!(load(&mut t, &mut end, |op, io| f.prim(op, io)), 0);
+    assert_eq!(load(&mut t, &mut end, &mut f), 0);
     assert_eq!(end, 1234);
     assert!(t.series[2].keep, "the saved flag is read and dropped");
     t.series[2].keep = false;
@@ -151,13 +126,13 @@ fn a_load_past_31_series_reads_into_a_scratch_series_and_a_short_file_stops_it()
     }
     let mut t = EeUnitsPlayerStats::default();
     let mut end = 0;
-    assert_eq!(load(&mut t, &mut end, |op, io| f.prim(op, io)), 0);
+    assert_eq!(load(&mut t, &mut end, &mut f), 0);
     assert_eq!(t.series[30].points, vec![p(300, 30)]);
     assert_eq!(f.at, f.words.len());
     // a file ending inside the points: the read error, the points resized with zeros
     let mut g = File { words: vec![1, 1, 5, 0, 3, 8], at: 0 };
     let mut u = EeUnitsPlayerStats::default();
-    assert_eq!(load(&mut u, &mut end, |op, io| g.prim(op, io)), 5);
+    assert_eq!(load(&mut u, &mut end, &mut g), 5);
     assert_eq!(u.series[0].points, vec![p(8, 0), p(0, 0), p(0, 0)]);
     assert_eq!(u.series[0].max, 5);
 }

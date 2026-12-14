@@ -258,10 +258,7 @@ pub(crate) fn query_context_read(ctx: &RefCell<QueryContext>, code: i32, object:
             let unit_type = w.class(cid)?.fields.mUnitType as u32;
             Some(u32::from(crate::app::unit_sets::contains_in(w, arg as u32 as usize, unit_type)))
         })?,
-        EE_COMBAT_Q_PASSABLE => {
-            use crate::units::unit_calls::{game::ee_units_unit_call, EE_UNITS_VC_IS_PASSABLE_BY};
-            u32::from(ee_units_unit_call(EE_UNITS_VC_IS_PASSABLE_BY, p(object), unit as i64, 0, 0, 0) != 0)
-        }
+        EE_COMBAT_Q_PASSABLE => u32::from(crate::units::unit_calls::game::is_passable_by(object, unit)),
         EE_COMBAT_Q_IGNORED => u32::from(
             crate::units::cu_small::game::ee_units_cu_small(
                 crate::units::cu_small::EE_UNITS_CU_S_DO_IS_TARGET_IGNORED,
@@ -444,20 +441,26 @@ pub(crate) fn world_context(
                 u64::from(blocked)
             }
             EE_COMBAT_W_LAUNCH_SHOT | EE_COMBAT_W_LAUNCH_FROM_TURRET => {
-                let what = if code == EE_COMBAT_W_LAUNCH_SHOT {
-                    crate::units::uc_create::EE_UNITS_UC_DO_LAUNCH_SHOT
-                } else {
-                    crate::units::uc_create::EE_UNITS_UC_DO_LAUNCH_FROM_TURRET
-                };
                 let pt = ctx.borrow().point;
-                let arr = [pt.x, pt.y, pt.z];
-                crate::units::uc_create::game::call(
-                    what,
-                    [class as usize as u64, object, other],
-                    [0, 0],
-                    Some(arr),
-                    None,
-                );
+                let location = [pt.x, pt.y, pt.z];
+                if code == EE_COMBAT_W_LAUNCH_SHOT {
+                    crate::units::uc_create::launch_shot(
+                        &mut crate::units::uc_body::game::Game::default(),
+                        class as usize as u64,
+                        object,
+                        other,
+                        location,
+                        0,
+                    );
+                } else {
+                    crate::units::uc_create::launch_from_turret(
+                        &mut crate::units::uc_body::game::Game::default(),
+                        class as usize as u64,
+                        object,
+                        other,
+                        location,
+                    );
+                }
                 0
             }
             EE_COMBAT_W_ATTACK_REACHABLE => {

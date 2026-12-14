@@ -16,7 +16,6 @@ use ee_sim::units::cls_dispatch::{
 };
 
 use ee_sim::units::player_lists::EE_UNITS_LISTS_PENDING;
-use ee_sim::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_LOAD_MEDIA};
 
 /// cbindgen:ignore
 mod sys {
@@ -28,7 +27,6 @@ mod sys {
     pub(crate) use ee_sim::units::player_rest::game::ee_units_cloak_chain;
     pub(crate) use ee_sim::units::uck_dispatch::game::call as class_call;
     pub(crate) use ee_sim::units::ucn_noted::ee_units_ucn_facing;
-    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_can_place_unit_on_tile;
 }
 
@@ -174,7 +172,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_UNIT_KILL | EE_SCREENS_SEAX_COMPLEX_KILL => {
-            sys::ee_units_unit_call(EE_UNITS_VC_KILL, pv, 0, 0, 0, 0);
+            ee_sim::units::unit_calls::game::kill(p as u64, false, false, false);
             0
         }
         EE_SCREENS_SEAX_UNIT_PLAYER_KILL => {
@@ -224,7 +222,7 @@ pub(crate) fn native(
         EE_SCREENS_SEAX_UNIT_LOAD_MEDIA => {
             let complex = rts(p).mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             let foundation = complex && cx(p).mIsFoundation;
-            sys::ee_units_unit_call(EE_UNITS_VC_LOAD_MEDIA, pv, foundation as i64, 0, 0, 0);
+            ee_sim::units::unit_calls::game::load_media(p as u64, foundation);
             0
         }
         EE_SCREENS_SEAX_CLASS => uc_at(i(0) as usize) as isize,

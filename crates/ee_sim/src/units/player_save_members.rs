@@ -7,19 +7,8 @@
 
 use std::ffi::c_void;
 
-use crate::units::player_save::{
-    EeUnitsPlayerSaveIo, SaveFile, EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD, EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE,
-    EE_UNITS_PLAYER_SAVE_AIR_LOAD, EE_UNITS_PLAYER_SAVE_AIR_SAVE, EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD,
-    EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE, EE_UNITS_PLAYER_SAVE_CIV_LOAD, EE_UNITS_PLAYER_SAVE_CIV_SAVE,
-    EE_UNITS_PLAYER_SAVE_EVENTS_LOAD, EE_UNITS_PLAYER_SAVE_EVENTS_SAVE, EE_UNITS_PLAYER_SAVE_GROUP_LOAD,
-    EE_UNITS_PLAYER_SAVE_GROUP_SAVE, EE_UNITS_PLAYER_SAVE_PATROL_SAVE, EE_UNITS_PLAYER_SAVE_RTS_LOAD,
-    EE_UNITS_PLAYER_SAVE_RTS_SAVE, EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_LOAD, EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_SAVE,
-};
+use crate::units::player_save::SaveFile;
 use crate::units::rts_player_save::{ee_units_rts_player_load, ee_units_rts_player_save};
-/// `EESaveFilePrimitive`: the file's primitives over the C++ `FSFile` in `file`.
-pub fn file_primitive(file: crate::units::player_save::SaveCtx, op: i32, _: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-    crate::units::save_prim::game::ee_units_save_primitive(file, op, io)
-}
 
 /// A unit's id (`GetUnitID()`: the air traffic's save).
 fn unit_id(unit: *mut c_void) -> u32 {
@@ -31,7 +20,7 @@ fn unit_id(unit: *mut c_void) -> u32 {
 pub fn ee_units_statistics_file(
     s: &mut crate::units::player_stats::EeUnitsPlayerStatistics,
     stats: &mut crate::units::player_stats::EeUnitsPlayerStats,
-    file: crate::units::player_save::SaveCtx,
+    mut file: crate::units::player_save::SaveCtx,
     save: bool,
 ) -> i32 {
     let f = file.as_ptr();
@@ -40,70 +29,68 @@ pub fn ee_units_statistics_file(
     if r != 0 {
         r
     } else if save {
-        crate::units::player_stats::save(stats, s.mEndTime, |op, io| file_primitive(file, op, 0, io))
+        crate::units::player_stats::save(stats, s.mEndTime, &mut file)
     } else {
-        crate::units::player_stats::load(stats, &mut s.mEndTime, |op, io| file_primitive(file, op, 0, io))
+        crate::units::player_stats::load(stats, &mut s.mEndTime, &mut file)
     }
 }
 
-/// Resolve player-owned members on the same stream as the outer save.
-pub fn answer(op: i32, p: u64, index: u32, io: &mut EeUnitsPlayerSaveIo, file: SaveFile) -> Option<i32> {
+pub(super) enum Section {
+    Air(u32),
+    Rts,
+    Active,
+    Group(u32),
+    Statistics,
+    Civilization,
+    CivilizationFile,
+    Events,
+}
+
+/// Groups and air traffic may resolve other units. Release the player borrow before dispatch.
+pub(super) fn transfer(p: u64, file: SaveFile, section: Section, save: bool) -> i32 {
     let (f, major, minor) = (file.file as *mut c_void, file.major, file.minor);
     if p == 0 || f.is_null() {
-        return None;
+        return 0;
     }
-    let save = matches!(
-        op,
-        EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_SAVE
-            | EE_UNITS_PLAYER_SAVE_AIR_SAVE
-            | EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE
-            | EE_UNITS_PLAYER_SAVE_GROUP_SAVE
-            | EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE
-            | EE_UNITS_PLAYER_SAVE_EVENTS_SAVE
-    );
-    if matches!(op, EE_UNITS_PLAYER_SAVE_AIR_LOAD | EE_UNITS_PLAYER_SAVE_AIR_SAVE) {
-        let atc_id = crate::units::player::with_player(p, |pl| pl.objects.mAirTraffic[index as usize])??;
-        return Some(if op == EE_UNITS_PLAYER_SAVE_AIR_LOAD {
-            let mut loaded = crate::units::atc::EeUnitsAtc::default();
-            let rc = crate::units::atc_save::ee_units_atc_load(&mut loaded, f, file_primitive);
-            crate::units::atc::AtcRef::new(atc_id).with(|atc| *atc = loaded);
-            rc
-        } else {
-            let snapshot = crate::units::atc::with_atc(atc_id, Clone::clone)?;
-            crate::units::atc_save::ee_units_atc_save(&snapshot, f, file_primitive, unit_id)
-        });
-    }
-    if matches!(op, EE_UNITS_PLAYER_SAVE_RTS_LOAD | EE_UNITS_PLAYER_SAVE_RTS_SAVE) {
-        if op == EE_UNITS_PLAYER_SAVE_RTS_LOAD {
-            ee_units_rts_player_load(p, file);
-        } else {
-            ee_units_rts_player_save(p, file);
+    use crate::units::player::{with_player, with_player_mut};
+    match section {
+        Section::Air(index) => {
+            let id = with_player(p, |pl| pl.objects.mAirTraffic[index as usize]).flatten().expect("player air traffic");
+            if save {
+                let snapshot = crate::units::atc::with_atc(id, Clone::clone).expect("live air traffic");
+                crate::units::atc_save::save(
+                    &snapshot,
+                    &mut crate::units::player_save::SaveCtx(file.file),
+                    &mut unit_id,
+                )
+            } else {
+                let mut loaded = crate::units::atc::EeUnitsAtc::default();
+                let rc = crate::units::atc_save::load(&mut loaded, &mut crate::units::player_save::SaveCtx(file.file));
+                crate::units::atc::AtcRef::new(id).with(|atc| *atc = loaded);
+                rc
+            }
         }
-        return Some(0);
-    }
-    // the groups' and patrol groups' files: their bodies reach their units and groups through the World, so they run
-    // outside the player's borrow (on the group read from it first)
-    match op {
-        EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD | EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE => {
-            let g = crate::units::player::with_player(p, |pl| pl.objects.mActiveGroup.cast())?;
-            return Some(crate::units::group_host::ee_units_group_file(g, save, f, file_primitive));
+        Section::Rts => {
+            if save {
+                ee_units_rts_player_save(p, file);
+            } else {
+                ee_units_rts_player_load(p, file);
+            }
+            0
         }
-        EE_UNITS_PLAYER_SAVE_GROUP_LOAD | EE_UNITS_PLAYER_SAVE_GROUP_SAVE => {
-            let g = crate::units::player::with_player(p, |pl| pl.objects.mGroups[index as usize].cast())?;
-            return Some(crate::units::group_host::ee_units_group_file(g, save, f, file_primitive));
+        Section::Active | Section::Group(_) => {
+            let g = with_player(p, |pl| {
+                if let Section::Group(i) = section {
+                    pl.objects.mGroups[i as usize].cast()
+                } else {
+                    pl.objects.mActiveGroup.cast()
+                }
+            })
+            .expect("group owner");
+            crate::units::group_host::ee_units_group_file(g, save, f)
         }
-        crate::units::player_save_split::EE_UNITS_PLAYER_SAVE_X_PATROL_LOAD => {
-            return Some(crate::units::patrol_group::game_load(io.i as u64, major, minor, f as usize as u64));
-        }
-        EE_UNITS_PLAYER_SAVE_PATROL_SAVE => {
-            return Some(crate::units::patrol_group::game_save(io.i as u64, major, minor, f as usize as u64));
-        }
-        _ => {}
-    }
-    crate::units::player::with_player_mut(p, |pl| {
-        Some(match op {
-            // the statistics' result is not checked (the original's `mSavedGroups.Load(...)` statement)
-            EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_LOAD | EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_SAVE => {
+        _ => with_player_mut(p, |pl| match section {
+            Section::Statistics => {
                 ee_units_statistics_file(
                     &mut pl.statistics,
                     &mut pl.stats_store,
@@ -112,17 +99,17 @@ pub fn answer(op: i32, p: u64, index: u32, io: &mut EeUnitsPlayerSaveIo, file: S
                 );
                 0
             }
-            EE_UNITS_PLAYER_SAVE_CIV_LOAD => {
-                pl.civilization.load(major as u32, minor as u32, &mut ee_base::fs::CppFile(f))
-            }
-            EE_UNITS_PLAYER_SAVE_CIV_SAVE => pl.civilization.save(&mut ee_base::fs::CppFile(f)),
-            EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD => pl.names.mCivilizationFile.load(&mut ee_base::fs::CppFile(f)),
-            EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE => pl.names.mCivilizationFile.save(&mut ee_base::fs::CppFile(f)),
-            EE_UNITS_PLAYER_SAVE_EVENTS_LOAD | EE_UNITS_PLAYER_SAVE_EVENTS_SAVE => {
-                crate::units::player_events::ee_units_events_file(&mut pl.events, f, file_primitive, save)
-            }
-            _ => return None,
+            Section::Civilization if save => pl.civilization.save(&mut ee_base::fs::CppFile(f)),
+            Section::Civilization => pl.civilization.load(major, minor, &mut ee_base::fs::CppFile(f)),
+            Section::CivilizationFile if save => pl.names.mCivilizationFile.save(&mut ee_base::fs::CppFile(f)),
+            Section::CivilizationFile => pl.names.mCivilizationFile.load(&mut ee_base::fs::CppFile(f)),
+            Section::Events => crate::units::player_events::ee_units_events_file(
+                &mut pl.events,
+                &mut crate::units::player_save::SaveCtx(file.file),
+                save,
+            ),
+            _ => unreachable!(),
         })
-    })
-    .flatten()
+        .unwrap_or(0),
+    }
 }

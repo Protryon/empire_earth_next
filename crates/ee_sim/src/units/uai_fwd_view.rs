@@ -65,7 +65,7 @@ pub(crate) fn next_waypoint_point(unit: u64, point: &mut [f32; 3]) -> i64 {
 
 /// `unit->DistanceSquared3D(point)`
 fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
-    crate::units::uc_rest::game::call_f(crate::units::uc_rest::EE_UNITS_UC_DO_R_DISTANCE_3D, [0, unit, 0], point)
+    crate::units::uc_rest::game::distance_3d(unit, point)
 }
 
 /// `player->NoticeForeignUnit(unit)`: a player meets another when it first sees a unit of a non-gaia player.

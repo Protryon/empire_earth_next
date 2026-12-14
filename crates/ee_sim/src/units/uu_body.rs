@@ -1466,7 +1466,7 @@ pub mod game {
     }
 
     impl<C> Game<C> {
-        fn new(commands: C) -> Self {
+        pub(in crate::units) fn new(commands: C) -> Self {
             Self {
                 commands,
                 direction: Default::default(),

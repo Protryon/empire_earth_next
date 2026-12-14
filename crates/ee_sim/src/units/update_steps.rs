@@ -8,17 +8,14 @@ use crate::units::ucb_release;
 use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
-use crate::units::ucp_people::*;
 
 use super::unit_queries::UnitQueries;
 use super::update::UpdateSteps;
 use super::update_views::UnitStore;
 use crate::units::cu_fwd_view::p;
 use crate::units::notes;
-use crate::units::uc_create::game::call as uc;
 
-use crate::units::ucp_people::game::ee_units_ucp_call as ucp;
-use std::ptr::null_mut;
+use crate::units::ucp_people::game as people;
 
 pub(super) struct LiveUpdate {
     pub queries: UnitQueries,
@@ -192,7 +189,7 @@ impl UpdateSteps for LiveUpdate {
 
     fn hide_conversion_effects(&mut self) {
         notes::update(46, 0, 0);
-        ucp(EE_UNITS_UCP_DO_HIDE_CONVERSION, p(self.queries.class), p(self.queries.unit), 0, 0);
+        people::hide_effects(self.queries.class, self.queries.unit);
     }
 
     fn release_conversion_effect(&mut self) {
@@ -228,7 +225,7 @@ impl UpdateSteps for LiveUpdate {
 
     fn rotting(&mut self) -> i32 {
         notes::update(34, 0, 0);
-        ucp(EE_UNITS_UCP_DO_ROTTING_TIME, null_mut(), p(self.queries.unit), 0, 0) as i32
+        people::rotting_time(self.queries.unit)
     }
 
     fn regenerate_power(&mut self) {
@@ -248,12 +245,10 @@ impl UpdateSteps for LiveUpdate {
     fn turrets(&mut self) {
         notes::update(22, 0, 0);
         if crate::units::pm_host::model_parts(self.queries.unit) != 0 {
-            uc(
-                EE_UNITS_UC_DO_TURN_TURRETS,
-                [crate::units::uai_fwd_view::class_of(self.queries.unit), self.queries.unit, 0],
-                [0, 0],
-                None,
-                None,
+            turn_turrets(
+                &mut crate::units::uc_body::game::Game::default(),
+                crate::units::uai_fwd_view::class_of(self.queries.unit),
+                self.queries.unit,
             );
         }
     }
@@ -274,7 +269,7 @@ impl UpdateSteps for LiveUpdate {
     }
     fn orbitals(&mut self) {
         notes::update(24, 0, 0);
-        crate::units::uc_rest::game::call(EE_UNITS_UC_DO_R_UPDATE_ORBITALS, (0, self.queries.unit), (0, 0, 0));
+        update_orbitals(&mut crate::units::uc_body::game::Game::default(), self.queries.unit);
     }
     fn effects(&mut self) {
         notes::update(25, 0, 0);
@@ -282,15 +277,15 @@ impl UpdateSteps for LiveUpdate {
     }
     fn heal_search_timer(&mut self) {
         notes::update(35, 0, 0);
-        ucp(EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER, null_mut(), p(self.queries.unit), 0, 0);
+        people::heal_search(self.queries.unit);
     }
     fn resources_rotting(&mut self) {
         notes::update(47, 0, 0);
-        ucp(EE_UNITS_UCP_DO_RESOURCES_ROTTING, null_mut(), p(self.queries.unit), 0, 0);
+        people::resources_rotting(self.queries.unit);
     }
     fn update_citizen(&mut self) {
         notes::update(42, 0, 0);
-        ucp(EE_UNITS_UCP_DO_UPDATE_CITIZEN, p(self.queries.class), p(self.queries.unit), 0, 0);
+        people::citizen(self.queries.class, self.queries.unit);
     }
     fn update_conversion(&mut self) {
         notes::update(43, 0, 0);
@@ -303,7 +298,7 @@ impl UpdateSteps for LiveUpdate {
     }
     fn animate(&mut self) -> i32 {
         notes::update(29, 0, 0);
-        uc(EE_UNITS_UC_DO_ANIMATE, [self.queries.class, self.queries.unit, 0], [0, 0], None, None) as i32
+        animate(&mut crate::units::uc_body::game::Game::default(), self.queries.class, self.queries.unit) as i32
     }
     fn fanaticism_color(&mut self) {
         notes::update(32, 0, 0);
@@ -311,17 +306,17 @@ impl UpdateSteps for LiveUpdate {
     }
     fn fire_on_attack_frame(&mut self, attack: i32, frame: u32) {
         notes::update(33, i64::from(attack), i64::from(frame));
-        uc(
-            EE_UNITS_UC_DO_FIRE_ON_ATTACK_FRAME,
-            [self.queries.class, self.queries.unit, 0],
-            [i64::from(attack), i64::from(frame as i32)],
-            None,
-            None,
+        fire_on_attack_frame(
+            &mut crate::units::uc_body::game::Game::default(),
+            self.queries.class,
+            self.queries.unit,
+            i64::from(attack),
+            i64::from(frame as i32),
         );
     }
     fn regenerate(&mut self) {
         notes::update(37, 0, 0);
-        uc(EE_UNITS_UC_DO_REGENERATE, [self.queries.class, self.queries.unit, 0], [0, 0], None, None);
+        regenerate(&mut crate::units::uc_body::game::Game::default(), self.queries.class, self.queries.unit);
     }
     fn animal(&mut self) {
         notes::update(39, 0, 0);
@@ -371,11 +366,7 @@ impl UpdateSteps for LiveUpdate {
             let target = match part {
                 GatePart::Gate => unit,
                 GatePart::Carrier | GatePart::Linked => {
-                    let linked = crate::units::uc_rest::game::call(
-                        EE_UNITS_UC_DO_R_LAST_LINKED,
-                        (self.queries.class, 0),
-                        (unit, 0, 0),
-                    ) as u64;
+                    let linked = crate::units::uc_rest::game::last_linked(unit);
                     if linked == 0 {
                         return;
                     }

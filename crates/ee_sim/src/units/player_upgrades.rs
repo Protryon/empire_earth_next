@@ -2,7 +2,6 @@
 //! classes and upgrades, including staged players during a reload.
 
 use crate::units::player::EeUnitsPlayerIo;
-use crate::units::player_save::EeUnitsPlayerSaveIo;
 
 /// The number of slots (the vector's `size()`).
 pub fn slots(player: u64) -> usize {
@@ -36,7 +35,7 @@ pub(super) struct ClassSlot {
     pub count: usize,
     pub handle: u64,
     pub details: Option<(u32, i32)>,
-    upgrade: u64,
+    pub(super) upgrade: u64,
 }
 
 pub(super) fn class_slot(index: usize, player: u64) -> ClassSlot {
@@ -66,10 +65,7 @@ pub fn body(op: i32, p: u64, b: i64) -> Option<i64> {
     use crate::units::player_body::{
         EE_UNITS_PLAYER_BODY_CLASS_STATS, EE_UNITS_PLAYER_BODY_UPGRADES_CLEAR, EE_UNITS_PLAYER_BODY_UPGRADES_RESIZE,
     };
-    use crate::units::player_rest::{EE_UNITS_PLAYER_BODY_UPGRADE_AT, EE_UNITS_PLAYER_BODY_UPGRADE_SLOTS};
     Some(match op {
-        EE_UNITS_PLAYER_BODY_UPGRADE_SLOTS => slots(p) as i64,
-        EE_UNITS_PLAYER_BODY_UPGRADE_AT => at(p, b as usize) as i64,
         EE_UNITS_PLAYER_BODY_UPGRADES_RESIZE => {
             resize(p, b as usize);
             0
@@ -258,30 +254,6 @@ pub(crate) fn factors(
     } else {
         0
     }
-}
-
-/// The save host's statement `op` (EEPlayer.cpp `EEPlayerSaveOperation`; `index` its index).
-pub fn save(op: i32, p: u64, index: u32, io: &mut EeUnitsPlayerSaveIo) -> Option<i32> {
-    if !crate::world::game_hooks::is_installed() {
-        return None;
-    }
-    use crate::units::player_save::{EE_UNITS_PLAYER_SAVE_UPGRADE_PRESENT, EE_UNITS_PLAYER_SAVE_UPGRADE_SLOTS};
-    use crate::units::player_save_split::EE_UNITS_PLAYER_SAVE_X_UPGRADE_PRESENT;
-    if p == 0 {
-        return None;
-    }
-    Some(match op {
-        EE_UNITS_PLAYER_SAVE_UPGRADE_SLOTS => {
-            io.i = slots(p) as i64;
-            0
-        }
-        EE_UNITS_PLAYER_SAVE_UPGRADE_PRESENT => i32::from(at(p, index as usize) != 0),
-        EE_UNITS_PLAYER_SAVE_X_UPGRADE_PRESENT => {
-            let i = io.i as u32 as usize;
-            i32::from(class_slot(i, p).upgrade != 0)
-        }
-        _ => return None,
-    })
 }
 
 /// Resolve a unit, class and player together. The reload's explicit player

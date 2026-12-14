@@ -209,8 +209,7 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
                 0
             } else {
                 let complex = crate::units::rec::complex_handle(id()?) as i64;
-                let w = crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY;
-                i64::from(crate::units::unit_calls::game::ee_units_unit_call(w, p(unit), complex, 0, 0, 0) == 0)
+                i64::from(!crate::units::unit_calls::game::is_passable_by(unit, complex as u64))
             }
         }
         _ => return None,

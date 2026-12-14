@@ -8,7 +8,7 @@
 
 use crate::units::cu_body::*;
 use crate::units::cu_cargo::{EE_UNITS_CU_REFERENCE, EE_UNITS_CU_UNIT_ACTION_CHANGED, EE_UNITS_CU_UNIT_START_ACTION};
-use crate::units::cu_records::{Change, Field, Link, Query};
+use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
 // ---- the statements (from 300)
 /// `GetPosition(mLastMapPosition)`
@@ -33,16 +33,12 @@ pub const EE_UNITS_CU_GOAL_KIND: i32 = 309;
 /// `EECastCalamityGoalCast(GetGoal())->GetCalamityType()`
 pub const EE_UNITS_CU_CAST_CALAMITY_TYPE: i32 = 310;
 
-/// `GetUnitClass()->mDomains`
-pub const EE_UNITS_CU_CLASS_DOMAINS: i32 = 312;
 /// `mTile` (0: none)
 pub const EE_UNITS_CU_TILE: i32 = 313;
 /// tile `a`'s `mTerrainType`
 pub const EE_UNITS_CU_TILE_TERRAIN: i32 = 314;
 /// tile `a`'s `mAIValue` as a signed char
 pub const EE_UNITS_CU_TILE_LEVEL: i32 = 315;
-/// `GetUnitClass()->mWaterKind`
-pub const EE_UNITS_CU_WATER_KIND: i32 = 316;
 
 /// `EEUnit::LoadMedia(b != 0)`
 pub const EE_UNITS_CU_UNIT_LOAD_MEDIA: i32 = 318;
@@ -85,14 +81,10 @@ pub const EE_UNITS_CU_POST_UNLOAD_TECHNOLOGY: i32 = 362;
 
 /// `gDataPreLoading->PostLoadTechnology(mPlayer->mPlayerID, b)`
 pub const EE_UNITS_CU_POST_LOAD_TECHNOLOGY: i32 = 365;
-/// `GetUnitClass()->mIsWall`
-pub const EE_UNITS_CU_IS_WALL: i32 = 366;
 
 /// `gEffectManager->DestroyEffect(mFireEffect)`; `mFireEffect.mValue = 0` (in order)
 pub const EE_UNITS_CU_DESTROY_FIRE_EFFECT: i32 = 368;
 
-/// `GetUnitClass()->mUnitType`
-pub const EE_UNITS_CU_CLASS_TYPE_FIELD: i32 = 370;
 /// `EERemoveCloakEffect(this)`
 pub const EE_UNITS_CU_REMOVE_CLOAK_EFFECT: i32 = 371;
 /// `ee_units_atc_clear_airport_queue(mPlayer->mAirTraffic[GetUnitClass()->mAirTrafficType - 1], this, b)`
@@ -113,8 +105,6 @@ pub const EE_UNITS_CU_GOAL_QUEUE_CLEAR: i32 = 383;
 /// `RefreshGoals()`; `RefreshActiveGoal()`
 pub const EE_UNITS_CU_REFRESH_GOALS: i32 = 385;
 pub const EE_UNITS_CU_REFRESH_ACTIVE_GOAL: i32 = 386;
-/// `GetUnitClass()->mCategory` is the airplane's or the planet spaceship's
-pub const EE_UNITS_CU_CIRCLES: i32 = 387;
 
 const GOAL_CAST_CALAMITY: i64 = 11;
 const ACTION_IDLE: i64 = 5000;
@@ -193,7 +183,7 @@ pub fn update_water_state<H: CuHost + ?Sized>(h: &mut H, unit: u64, on_tile: boo
         h.write_record(unit, Change::Field(Field::WaterState(state as i32)));
     };
     if on_tile {
-        if s(h, EE_UNITS_CU_CLASS_DOMAINS, unit) & MOVEMENT_SEA_OR_SPACE == 0 {
+        if h.read_record(unit, Query::Class(ClassField::Domains)) & MOVEMENT_SEA_OR_SPACE == 0 {
             return;
         }
         let tile = s(h, EE_UNITS_CU_TILE, unit) as u64;
@@ -205,7 +195,7 @@ pub fn update_water_state<H: CuHost + ?Sized>(h: &mut H, unit: u64, on_tile: boo
             return;
         }
         let level = sa(h, EE_UNITS_CU_TILE_LEVEL, unit, tile);
-        let mode = s(h, EE_UNITS_CU_WATER_KIND, unit);
+        let mode = h.read_record(unit, Query::Class(ClassField::WaterKind));
         if level >= 0 && mode != 0 {
             if (level > 0 && mode == 2) || mode == 1 {
                 return set(h, 2);
@@ -215,10 +205,10 @@ pub fn update_water_state<H: CuHost + ?Sized>(h: &mut H, unit: u64, on_tile: boo
             }
         }
         set(h, 0);
-    } else if s(h, EE_UNITS_CU_CLASS_DOMAINS, unit) & MOVEMENT_SEA_OR_SPACE != 0 {
-        if s(h, EE_UNITS_CU_WATER_KIND, unit) == 1 {
+    } else if h.read_record(unit, Query::Class(ClassField::Domains)) & MOVEMENT_SEA_OR_SPACE != 0 {
+        if h.read_record(unit, Query::Class(ClassField::WaterKind)) == 1 {
             set(h, 2);
-        } else if s(h, EE_UNITS_CU_WATER_KIND, unit) == 2 {
+        } else if h.read_record(unit, Query::Class(ClassField::WaterKind)) == 2 {
             set(h, 3);
         } else {
             set(h, 0);
@@ -252,7 +242,7 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
     if (h.read_record(unit, Query::Disabled) != 0) == away {
         return;
     }
-    let airport = s(h, EE_UNITS_CU_AIR_TRAFFIC_TYPE, unit);
+    let airport = h.read_record(unit, Query::Class(ClassField::AirTrafficType));
     h.write_record(unit, Change::Field(Field::Disabled(away)));
     h.write_record(unit, Change::Field(Field::DisabledReason(reason as u32)));
     if airport != 0 && s(h, EE_UNITS_CU_IS_AIR_BASE, unit) != 0 {
@@ -356,13 +346,16 @@ pub fn play_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64) {
 
 /// `ReleaseFireEffect()`: a citizen's, gate's or wall's fire effect destroyed; the CP market's cloak removed.
 pub fn release_fire_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let category = s(h, EE_UNITS_CU_CATEGORY, unit);
-    if category == CATEGORY_LAND_CITIZEN || category == CATEGORY_GATE || s(h, EE_UNITS_CU_IS_WALL, unit) != 0 {
+    let category = h.read_record(unit, Query::Class(ClassField::Category));
+    if category == CATEGORY_LAND_CITIZEN
+        || category == CATEGORY_GATE
+        || h.read_record(unit, Query::Class(ClassField::IsWall)) != 0
+    {
         if h.read_record(unit, Query::FireEffect) as u32 > 0 {
             s(h, EE_UNITS_CU_DESTROY_FIRE_EFFECT, unit);
             h.write_record(unit, Change::Field(Field::ClearFire));
         }
-    } else if s(h, EE_UNITS_CU_CLASS_TYPE_FIELD, unit) == UNIT_TYPE_MARKET_CP {
+    } else if h.read_record(unit, Query::Class(ClassField::UnsignedType)) == UNIT_TYPE_MARKET_CP {
         s(h, EE_UNITS_CU_REMOVE_CLOAK_EFFECT, unit);
     }
 }
@@ -376,7 +369,7 @@ pub fn halt<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     if s(h, EE_UNITS_CU_IS_AIR_BASE, unit) != 0 {
         sb(h, EE_UNITS_CU_ATC_CLEAR_AIRPORT_QUEUE, unit, 0);
     }
-    let action = if s(h, EE_UNITS_CU_CIRCLES, unit) != 0 { ACTION_CIRCLE } else { ACTION_IDLE };
+    let action = if h.read_record(unit, Query::Class(ClassField::Circles)) != 0 { ACTION_CIRCLE } else { ACTION_IDLE };
     sb(h, EE_UNITS_CU_START_ACTION, unit, action);
     s(h, EE_UNITS_CU_ACTION_CHANGED, unit);
 }
@@ -435,7 +428,9 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     sb(h, EE_UNITS_CU_GOAL_QUEUE_CLEAR, unit, i64::from(index));
     s(h, EE_UNITS_CU_CLEAR_GATHERED, unit);
     if h.read_record(unit, Query::HasClass) != 0 {
-        if s(h, EE_UNITS_CU_IS_AIR_BASE, unit) != 0 && s(h, EE_UNITS_CU_AIR_TRAFFIC_TYPE, unit) != 0 {
+        if s(h, EE_UNITS_CU_IS_AIR_BASE, unit) != 0
+            && h.read_record(unit, Query::Class(ClassField::AirTrafficType)) != 0
+        {
             sb(h, EE_UNITS_CU_ATC_CLEAR_AIRPORT_QUEUE, unit, i64::from(index));
         }
         s(h, EE_UNITS_CU_REFRESH_GOALS, unit);

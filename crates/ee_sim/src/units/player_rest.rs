@@ -6,112 +6,86 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::units::player_body::{
-    EE_UNITS_PLAYER_BODY_CLASS_COUNT, EE_UNITS_PLAYER_BODY_CLASS_STATS, EE_UNITS_PLAYER_BODY_IS_HUMAN,
-    EE_UNITS_PLAYER_BODY_IS_LOCAL, EE_UNITS_PLAYER_BODY_NEXT_UNIT, EE_UNITS_PLAYER_BODY_TILE_X,
-    EE_UNITS_PLAYER_BODY_TILE_Y, EE_UNITS_PLAYER_BODY_TOWN_PATROL, EE_UNITS_PLAYER_BODY_TOWN_REFRESH,
-};
 use crate::units::player_lists::{
     ListOp, EE_UNITS_LISTS_ALLIES, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_SOUND_CLASSES,
     EE_UNITS_LISTS_TOWNS, EE_UNITS_LISTS_WONDERS,
 };
 use crate::units::player_save::EeUnitsPlayerSaved;
 
-// ---- the body host's operations (`a` an object, `b`, `c` values)
-/// `gContinentManager.GetContinentID(b, c)`
-pub const EE_UNITS_PLAYER_BODY_CONTINENT_ID: i32 = 200;
-/// town `a`'s `mContinent`
-pub const EE_UNITS_PLAYER_BODY_TOWN_CONTINENT: i32 = 201;
-/// town `a`'s `GetClosestPoint((b, c))`, packed (x high, y low 32 bits)
-pub const EE_UNITS_PLAYER_BODY_TOWN_CLOSEST: i32 = 202;
-/// `RTSPlayer::GetChecksum(*a)`
-pub const EE_UNITS_PLAYER_BODY_RTS_CHECKSUM: i32 = 203;
-/// `mTechnologies->GetChecksum(*a)`
-pub const EE_UNITS_PLAYER_BODY_TECH_CHECKSUM: i32 = 204;
-/// `a->AddChecksum(UString("EEPlayer"), b)`
-pub const EE_UNITS_PLAYER_BODY_ADD_CHECKSUM: i32 = 205;
-/// complex unit `a`'s `GetNumGoalQueues()`
-pub const EE_UNITS_PLAYER_BODY_GOAL_QUEUES: i32 = 211;
-/// complex unit `a`'s `ClearGoalQueue(b)`
-pub const EE_UNITS_PLAYER_BODY_CLEAR_GOAL_QUEUE: i32 = 212;
-/// unit `a`'s `FinishLoad(b, c)`
-pub const EE_UNITS_PLAYER_BODY_FINISH_LOAD: i32 = 215;
-/// `gUnitClassTable[b]->UnloadClassMedia()`
-pub const EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA: i32 = 216;
-/// upgrade `a`'s `GetMediaCount()`
-pub const EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT: i32 = 217;
-/// upgrade `a`'s `mUnitClass->LoadClassMedia()`
-pub const EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA: i32 = 218;
-/// upgrade `a`'s `mUnitClass->mUnitType`
-pub const EE_UNITS_PLAYER_BODY_STATS_TYPE: i32 = 219;
-/// complex unit `a`'s `mIsDetachedFromAI`, and its store (b)
-pub const EE_UNITS_PLAYER_BODY_DETACHED: i32 = 220;
-pub const EE_UNITS_PLAYER_BODY_SET_DETACHED: i32 = 221;
-/// complex unit `a`'s `mGoalQueues[0].mGoals.size()`, `mCitizenBuildQueue.size()`, `mActiveGroup`
-pub const EE_UNITS_PLAYER_BODY_GOALS0_SIZE: i32 = 222;
-pub const EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE: i32 = 223;
-pub const EE_UNITS_PLAYER_BODY_ACTIVE_GROUP: i32 = 224;
-/// group `a`'s `RemoveUnit(b)`
-pub const EE_UNITS_PLAYER_BODY_GROUP_REMOVE: i32 = 225;
-/// complex unit `a`'s `mCloaked = b`, `mCloaked`
-pub const EE_UNITS_PLAYER_BODY_SET_CLOAKED: i32 = 228;
-pub const EE_UNITS_PLAYER_BODY_CLOAKED: i32 = 230;
-/// `gPhysics->mGameTime`
-pub const EE_UNITS_PLAYER_BODY_GAME_TIME: i32 = 229;
-/// `ee_units_atc_update(mAirTraffic[b])`
-pub const EE_UNITS_PLAYER_BODY_ATC_UPDATE: i32 = 231;
-/// unit `a`'s class's `RemoveFromTile(a)`, `RemoveFromRegion(a)`
-pub const EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE: i32 = 232;
-pub const EE_UNITS_PLAYER_BODY_REMOVE_FROM_REGION: i32 = 233;
-/// `gWorld.mInfluenceTable->RemoveUnit(a, b, c)`
-pub const EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE: i32 = 234;
-/// `gPlatSimNoHumanDefeat`, and `gPlatSimNoHumanDefeatHits++` (TEST ONLY: the headless simulation)
-pub const EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT: i32 = 235;
-pub const EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT: i32 = 236;
-// (237: the result line's chat entry, now `announce_result`)
-/// town `a`'s `mPatrolGroup = b`
-pub const EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL: i32 = 240;
-
-/// `gUnitSetManager.Contains(b, c)`
-pub const EE_UNITS_PLAYER_BODY_SET_MANAGER_CONTAINS: i32 = 268;
-/// complex unit `a`'s `mWaypoints.size()`, `NextWaypoint()`, `GetPathStart(*(GE3DPoint*)b, *(float*)c)`
-pub const EE_UNITS_PLAYER_BODY_WAYPOINTS: i32 = 269;
-pub const EE_UNITS_PLAYER_BODY_NEXT_WAYPOINT: i32 = 270;
-pub const EE_UNITS_PLAYER_BODY_PATH_START: i32 = 271;
-/// the map's tile (b, c) is there with no units on it
-pub const EE_UNITS_PLAYER_BODY_TILE_EMPTY: i32 = 274;
-/// Whether the terrain mesh has a height for this tile.
-pub const EE_UNITS_PLAYER_BODY_MESH_VALID: i32 = 275;
-/// complex unit `a`'s `DropPath()`, `StartAction(kActionIdle)`, its class's `ActionChanged(a)`
-pub const EE_UNITS_PLAYER_BODY_DROP_PATH: i32 = 277;
-pub const EE_UNITS_PLAYER_BODY_START_IDLE: i32 = 278;
-pub const EE_UNITS_PLAYER_BODY_ACTION_CHANGED: i32 = 279;
-/// ReloadTechTree saves the tree to the scoped file in `a`, removes the share
-/// bonus, reloads it and reapplies the epoch range, research and media state.
-pub const EE_UNITS_PLAYER_BODY_TECH_SAVE: i32 = 282;
-pub const EE_UNITS_PLAYER_BODY_SHARE_REMOVE: i32 = 283;
-pub const EE_UNITS_PLAYER_BODY_TECH_LOAD: i32 = 285;
-pub const EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE: i32 = 286;
-pub const EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED: i32 = 287;
-pub const EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA: i32 = 288;
-
-/// complex unit `a`'s `Kill(b, 0, 0)`
-pub const EE_UNITS_PLAYER_BODY_KILL_KILLED: i32 = 299;
-/// Class upgrade slots and lookup by index.
-pub const EE_UNITS_PLAYER_BODY_UPGRADE_SLOTS: i32 = 301;
-pub const EE_UNITS_PLAYER_BODY_UPGRADE_AT: i32 = 302;
 /// IDS_MSG_GAME, IDS_PLAYER_HAS_BEEN_DEFEATED, IDS_PLAYER_IS_VICTORIOUS (ee/EEStringIDs.h)
 const IDS_MSG_GAME: i64 = 31813;
 const IDS_PLAYER_HAS_BEEN_DEFEATED: i64 = 31814;
 const IDS_PLAYER_IS_VICTORIOUS: i64 = 31815;
 
-/// The C++ and the views these bodies read.
+/// Borrow the output only for each append phase. Walking the technology
+/// tree can re-enter the host between phases.
+pub trait ChecksumTarget {
+    fn target(&mut self) -> &mut ee_base::error::checksum::EeErrorChecksum;
+}
+
+impl ChecksumTarget for ee_base::error::checksum::EeErrorChecksum {
+    fn target(&mut self) -> &mut Self {
+        self
+    }
+}
+
+use ee_base::error::checksum::EeErrorChecksum;
+use ee_base::fs::spec::EeFsMemFileObj;
+
 pub trait RestHost {
     fn register_area(&mut self, area: u64);
     fn on_town_hull(&self, town: u64, point: (i32, i32)) -> bool;
 
-    /// one operation of the player's body host on player `p`
-    fn body(&mut self, op: i32, p: u64, a: u64, b: i64, c: i64) -> i64;
+    fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum);
+    fn tech_checksum(&mut self, player: u64) -> u32;
+    fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj);
+    fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32;
+    fn continent_id(&mut self, x: i32, y: i32) -> i64;
+    fn town_continent(&mut self, town: u64) -> i64;
+    fn closest_tile(&mut self, town: u64, point: (i32, i32)) -> (i32, i32);
+    fn goal_queues(&mut self, unit: u64) -> u32;
+    fn clear_goal_queue(&mut self, unit: u64, queue: u32);
+    fn next_unit(&mut self, player: u64, previous: u64) -> u64;
+    fn finish_load(&mut self, unit: u64, version: (i32, i32));
+    fn class_count(&mut self) -> usize;
+    fn class_stats(&mut self, player: u64, class: usize) -> u64;
+    fn preload_count(&mut self, stats: u64, buttons: bool) -> i64;
+    fn load_media(&mut self, stats: u64);
+    fn stats_type(&mut self, stats: u64) -> u64;
+    fn unload_media(&mut self, index: usize);
+    /// Reattach to the AI and return the group to leave when there is no pending work.
+    fn finish_goal(&mut self, unit: u64) -> u64;
+    fn group_remove(&mut self, group: u64, unit: u64);
+    fn town_patrol(&mut self, town: u64) -> u64;
+    fn set_town_patrol(&mut self, town: u64, group: u64);
+    fn refresh_town(&mut self, town: u64);
+    fn game_time(&mut self) -> u32;
+    fn wonder_start(&mut self, wonder: u64) -> u32;
+    fn set_wonder_start(&mut self, wonder: u64, time: u32);
+    fn remove_from_tile(&mut self, unit: u64);
+    fn remove_from_region(&mut self, unit: u64);
+    fn remove_influence(&mut self, unit: u64);
+    fn is_local(&mut self, player: u64) -> bool;
+    fn is_human(&mut self, player: u64) -> bool;
+    fn no_human_defeat(&mut self) -> bool;
+    fn note_prevented_defeat(&mut self);
+
+    fn has_waypoints(&mut self, unit: u64) -> bool;
+    fn advance_waypoint(&mut self, unit: u64) -> bool;
+    fn path_start(&mut self, unit: u64) -> Option<[f32; 3]>;
+    /// No result for an occupied or impassable tile. A valid mesh supplies the height.
+    fn free_tile(&mut self, unit: u64, tile: (i32, i32)) -> Option<bool>;
+    fn drop_path(&mut self, unit: u64);
+    fn start_idle(&mut self, unit: u64);
+    fn action_changed(&mut self, unit: u64);
+    fn remove_shared_bonus(&mut self);
+    fn reset_epoch_range(&mut self, player: u64, epochs: (i32, i32));
+    fn apply_saved_tech(&mut self, player: u64, research: bool);
+    fn unload_player_class(&mut self, player: u64, class: i32);
+    fn update_air_control(&mut self, player: u64, index: usize);
+    fn kill_herd_unit(&mut self, unit: u64, killed: bool);
+    fn upgrade_count(&mut self, player: u64) -> usize;
+    fn upgrade_at(&mut self, player: u64, index: usize) -> u64;
     /// the player's lists (player_lists.rs): one operation
     fn list_op(&mut self, p: u64, list: u32, op: ListOp) -> u64;
     /// the player's list `list`'s entries
@@ -157,8 +131,8 @@ pub trait RestHost {
     fn pg_dereference(&mut self, g: u64);
     fn pg_is_town_patrol(&mut self, g: u64) -> bool;
     fn pg_points(&mut self, g: u64) -> Vec<u64>;
-    /// unit `u`'s class's `mTileSize` and `mUnitType`, its `mComplexUnit`, its location's z
-    fn class_size_type(&mut self, u: u64) -> (i32, i32);
+    /// The building tile and extent, unless its class needs no footprint clearance.
+    fn footprint(&mut self, building: u64) -> Option<(i32, i32, i32)>;
     fn complex_of(&mut self, u: u64) -> u64;
     fn location_z(&mut self, u: u64) -> f32;
     fn mesh_height(&mut self, x: f32, y: f32) -> f32;
@@ -169,12 +143,11 @@ pub trait RestHost {
     fn block_ring(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<[i32; 2]>);
     /// herd `herd`'s units (`EEHerd::GetUnits`: its unit handles resolved, in order)
     fn herd_units(&mut self, herd: u64) -> Vec<u64>;
-    fn can_stand_on(&mut self, x: i32, y: i32, unit: u64) -> bool;
+
     fn movable(&mut self, unit: u64) -> bool;
     /// the unit classes of the tech tree's nodes whose unit media are loaded (each epoch's nodes in id order), its
     /// epoch range
-    fn loaded_media_classes(&mut self, p: u64) -> Vec<i32>;
-    fn epoch_range(&mut self, p: u64) -> (i32, i32);
+    fn tree_media(&mut self, p: u64) -> ((i32, i32), Vec<i32>);
     /// `ResetTechTree` (player_body.rs) and `RefreshUpgrades` (selection.rs)
     fn reset_tech_tree(&mut self, p: u64);
     fn refresh_upgrades(&mut self, p: u64);
@@ -189,21 +162,17 @@ pub trait RestHost {
     fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>);
 }
 
-fn unpack(v: i64) -> (i32, i32) {
-    ((v >> 32) as i32 as i32, v as i32 as i32)
-}
-
 /// `GetNearestArea(tile, same continent)`: the town nearest to the tile (the last of equals in the towns' order,
 /// walked from the end), 0 for none.
 pub fn nearest_area<H: RestHost + ?Sized>(h: &mut H, p: u64, x: i32, y: i32, same: bool) -> u64 {
-    let continent = h.body(EE_UNITS_PLAYER_BODY_CONTINENT_ID, p, 0, x as i64, y as i64);
+    let continent = h.continent_id(x, y);
     let mut best: i32 = 0;
     let mut area = 0u64;
     for &town in h.towns(p).iter().rev() {
-        if town == 0 || (same && h.body(EE_UNITS_PLAYER_BODY_TOWN_CONTINENT, p, town, 0, 0) != continent) {
+        if town == 0 || (same && h.town_continent(town) != continent) {
             continue;
         }
-        let (cx, cy) = unpack(h.body(EE_UNITS_PLAYER_BODY_TOWN_CLOSEST, p, town, x as i64, y as i64));
+        let (cx, cy) = h.closest_tile(town, (x, y));
         let (dy, dx) = (cy.wrapping_sub(y), cx.wrapping_sub(x));
         let distance = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
         if area == 0 || distance < best {
@@ -227,16 +196,18 @@ fn with_saved<H: RestHost + ?Sized, R>(h: &mut H, p: u64, f: impl FnOnce(&mut Ee
 
 /// `GetChecksum(io)`: `RTSPlayer`'s, then the resources and population summed (unsigned), the tech tree's, and the
 /// sum as "EEPlayer".
-pub fn checksum<H: RestHost + ?Sized>(h: &mut H, p: u64, io: u64) {
-    h.body(EE_UNITS_PLAYER_BODY_RTS_CHECKSUM, p, io, 0, 0);
+pub fn checksum<H: RestHost + ?Sized>(h: &mut H, p: u64, io: &mut impl ChecksumTarget) {
+    h.rts_checksum(p, io.target());
     let (caps, population) = with_saved(h, p, |s| (s.mResourceCaps, s.mPopulationCount));
     let mut sum: u32 = 0;
     for c in caps {
         sum = sum.wrapping_add(c as u32);
     }
     sum = sum.wrapping_add(population as u32);
-    h.body(EE_UNITS_PLAYER_BODY_TECH_CHECKSUM, p, io, 0, 0);
-    h.body(EE_UNITS_PLAYER_BODY_ADD_CHECKSUM, p, io, sum as i64, 0);
+    let tech = h.tech_checksum(p);
+    let out = io.target();
+    out.add(b"EETechTree", tech);
+    out.add(b"EEPlayer", sum);
 }
 
 /// `RegisterTowns` (kind 0) and `RegisterHerds` (1): each area, the last first, under a new serial.
@@ -251,13 +222,13 @@ pub fn register<H: RestHost + ?Sized>(h: &mut H, p: u64, kind: i64) {
 }
 
 /// `UnitRemoved(unit)`: a complex unit's goal queues cleared.
-pub fn unit_removed<H: RestHost + ?Sized>(h: &mut H, p: u64, unit: u64) {
+pub fn unit_removed<H: RestHost + ?Sized>(h: &mut H, unit: u64) {
     if unit == 0 || !h.is_complex(unit) {
         return;
     }
     let mut i = 0;
-    while i < h.body(EE_UNITS_PLAYER_BODY_GOAL_QUEUES, p, unit, 0, 0) as u32 {
-        h.body(EE_UNITS_PLAYER_BODY_CLEAR_GOAL_QUEUE, p, unit, i as i64, 0);
+    while i < h.goal_queues(unit) {
+        h.clear_goal_queue(unit, i);
         i += 1;
     }
 }
@@ -278,10 +249,10 @@ pub fn remove_patrol_group<H: RestHost + ?Sized>(h: &mut H, p: u64, group: u64) 
 
 /// `FinishUnitsLoad(major, minor)`: each unit's `FinishLoad`; 0.
 pub fn finish_units_load<H: RestHost + ?Sized>(h: &mut H, p: u64, major: i64, minor: i64) -> i64 {
-    let mut u = h.body(EE_UNITS_PLAYER_BODY_NEXT_UNIT, p, 0, 0, 0) as u64;
+    let mut u = h.next_unit(p, 0);
     while u != 0 {
-        h.body(EE_UNITS_PLAYER_BODY_FINISH_LOAD, p, u, major, minor);
-        u = h.body(EE_UNITS_PLAYER_BODY_NEXT_UNIT, p, u, 0, 0) as u64;
+        h.finish_load(u, (major as i32, minor as i32));
+        u = h.next_unit(p, u);
     }
     0
 }
@@ -289,11 +260,11 @@ pub fn finish_units_load<H: RestHost + ?Sized>(h: &mut H, p: u64, major: i64, mi
 /// `LoadAllClassMedia`: each class with media loads its class media and is recorded for the unload.
 pub fn load_all_class_media<H: RestHost + ?Sized>(h: &mut H, p: u64) {
     let mut i = 0;
-    while i < h.body(EE_UNITS_PLAYER_BODY_CLASS_COUNT, p, 0, 0, 0) {
-        let stats = h.body(EE_UNITS_PLAYER_BODY_CLASS_STATS, p, 0, i, 0) as u64;
-        if stats != 0 && h.body(EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT, p, stats, 0, 0) != 0 {
-            h.body(EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA, p, stats, 0, 0);
-            let unit_type = h.body(EE_UNITS_PLAYER_BODY_STATS_TYPE, p, stats, 0, 0) as u64;
+    while i < h.class_count() {
+        let stats = h.class_stats(p, i);
+        if stats != 0 && h.preload_count(stats, false) != 0 {
+            h.load_media(stats);
+            let unit_type = h.stats_type(stats);
             h.list_add(p, EE_UNITS_LISTS_SOUND_CLASSES, unit_type);
         }
         i += 1;
@@ -305,24 +276,17 @@ pub fn unload_all_class_media<H: RestHost + ?Sized>(h: &mut H, p: u64) {
     let mut i = 0;
     while i < h.list_len(p, EE_UNITS_LISTS_SOUND_CLASSES) {
         let unit_type = h.list_at(p, EE_UNITS_LISTS_SOUND_CLASSES, i);
-        h.body(EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA, p, 0, unit_type as i64, 0);
+        h.unload_media(unit_type as usize);
         i += 1;
     }
     h.list_clear(p, EE_UNITS_LISTS_SOUND_CLASSES);
 }
 
 /// `UnitGoalDone(unit)`: back to the AI; out of its group without further goals or builds.
-pub fn unit_goal_done<H: RestHost + ?Sized>(h: &mut H, p: u64, unit: u64) {
-    if h.body(EE_UNITS_PLAYER_BODY_DETACHED, p, unit, 0, 0) != 0 {
-        h.body(EE_UNITS_PLAYER_BODY_SET_DETACHED, p, unit, 0, 0);
-    }
-    if h.body(EE_UNITS_PLAYER_BODY_GOALS0_SIZE, p, unit, 0, 0) as u64 <= 1
-        && h.body(EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE, p, unit, 0, 0) == 0
-    {
-        let group = h.body(EE_UNITS_PLAYER_BODY_ACTIVE_GROUP, p, unit, 0, 0) as u64;
-        if group != 0 {
-            h.body(EE_UNITS_PLAYER_BODY_GROUP_REMOVE, p, group, unit as i64, 0);
-        }
+pub fn unit_goal_done<H: RestHost + ?Sized>(h: &mut H, unit: u64) {
+    let group = h.finish_goal(unit);
+    if group != 0 {
+        h.group_remove(group, unit);
     }
 }
 
@@ -331,8 +295,8 @@ pub fn refresh_town_groups<H: RestHost + ?Sized>(h: &mut H, p: u64) {
     let n = h.towns(p).len();
     for i in (0..n).rev() {
         let town = h.list_at(p, EE_UNITS_LISTS_TOWNS, i);
-        if town != 0 && h.body(EE_UNITS_PLAYER_BODY_TOWN_PATROL, p, town, 0, 0) == 0 {
-            h.body(EE_UNITS_PLAYER_BODY_TOWN_REFRESH, p, town, 0, 0);
+        if town != 0 && h.town_patrol(town) == 0 {
+            h.refresh_town(town);
         }
     }
 }
@@ -345,8 +309,8 @@ fn wonders<H: RestHost + ?Sized>(h: &mut H, p: u64) -> Vec<u64> {
 pub fn reset_wonder_timers<H: RestHost + ?Sized>(h: &mut H, p: u64, other: u64) {
     for player in [other, p] {
         for w in wonders(h, player) {
-            let now = h.body(EE_UNITS_PLAYER_BODY_GAME_TIME, p, 0, 0, 0);
-            h.body(EE_UNITS_PLAYER_BODY_SET_CLOAKED, p, w, now, 0);
+            let now = h.game_time();
+            h.set_wonder_start(w, now);
         }
     }
 }
@@ -354,8 +318,8 @@ pub fn reset_wonder_timers<H: RestHost + ?Sized>(h: &mut H, p: u64, other: u64) 
 /// `DelayWonderTimers(amount)`: every wonder's timer start moved on.
 pub fn delay_wonder_timers<H: RestHost + ?Sized>(h: &mut H, p: u64, amount: i32) {
     for w in wonders(h, p) {
-        let cloaked = h.body(EE_UNITS_PLAYER_BODY_CLOAKED, p, w, 0, 0) as u32;
-        h.body(EE_UNITS_PLAYER_BODY_SET_CLOAKED, p, w, cloaked.wrapping_add(amount as u32) as i64, 0);
+        let cloaked = h.wonder_start(w);
+        h.set_wonder_start(w, cloaked.wrapping_add(amount as u32));
     }
 }
 
@@ -365,24 +329,23 @@ pub fn set_all_resources<H: RestHost + ?Sized>(h: &mut H, p: u64, value: i32) {
 }
 
 /// `RemovingUnit(unit)`: off its tile; when on one, out of its region and the influence table.
-pub fn removing_unit<H: RestHost + ?Sized>(h: &mut H, p: u64, unit: u64) {
-    h.body(EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE, p, unit, 0, 0);
+pub fn removing_unit<H: RestHost + ?Sized>(h: &mut H, unit: u64) {
+    h.remove_from_tile(unit);
     if !h.on_tile(unit) {
         return;
     }
-    h.body(EE_UNITS_PLAYER_BODY_REMOVE_FROM_REGION, p, unit, 0, 0);
+    h.remove_from_region(unit);
     if h.influence(unit) != 0 {
-        let (x, y) = h.tile(unit);
-        h.body(EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE, p, unit, x as i64, y as i64);
+        h.remove_influence(unit);
     }
 }
 
 /// `SetGameResult(state)`: a new victory (1) or defeat (2) of a player other than the local one is announced; the
 /// state stored (TEST ONLY: the headless simulation never defeats the idle local human).
 pub fn set_game_result<H: RestHost + ?Sized>(h: &mut H, p: u64, state: i32) {
-    let local = h.body(EE_UNITS_PLAYER_BODY_IS_LOCAL, p, 0, 0, 0) != 0;
-    if state == 2 && h.body(EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT, p, 0, 0, 0) != 0 && local {
-        h.body(EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT, p, 0, 0, 0);
+    let local = h.is_local(p);
+    if state == 2 && h.no_human_defeat() && local {
+        h.note_prevented_defeat();
         return;
     }
     let old = with_saved(h, p, |s| s.mGameResult);
@@ -404,7 +367,7 @@ pub fn announce_result<H: RestHost + ?Sized>(h: &mut H, p: u64, victory: bool) {
         t
     };
     let (reason, title) = (resource(id), resource(IDS_MSG_GAME));
-    let human = h.body(EE_UNITS_PLAYER_BODY_IS_HUMAN, p, 0, 0, 0) != 0;
+    let human = h.is_human(p);
     let (player, civ) = h.names(p);
     let name = if human { player } else { [&civ[..], b" - (", &player[..], b")"].concat() };
     h.chat_result(&title, &format_s(&reason, &name));
@@ -443,16 +406,13 @@ pub fn adopt_town_patrol<H: RestHost + ?Sized>(h: &mut H, p: u64, town: u64) -> 
             continue;
         }
         let towns = h.towns(p);
-        if towns.iter().any(|&t| t != 0 && h.body(EE_UNITS_PLAYER_BODY_TOWN_PATROL, p, t, 0, 0) as u64 == group) {
+        if towns.iter().any(|&t| t != 0 && h.town_patrol(t) == group) {
             continue;
         }
         for point in h.pg_points(group) {
-            let tile = (
-                h.body(EE_UNITS_PLAYER_BODY_TILE_X, p, point, 0, 0) as i32,
-                h.body(EE_UNITS_PLAYER_BODY_TILE_Y, p, point, 0, 0) as i32,
-            );
+            let tile = h.tile(point);
             if h.on_town_hull(town, tile) {
-                h.body(EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL, p, town, group as i64, 0);
+                h.set_town_patrol(town, group);
                 h.pg_reference(group);
                 return true;
             }
@@ -462,20 +422,15 @@ pub fn adopt_town_patrol<H: RestHost + ?Sized>(h: &mut H, p: u64, town: u64) -> 
 }
 
 /// `kUnitTypeRoboticFarm`, the unit set of buildings whose footprint is never cleared
+#[cfg(not(test))]
 const TYPE_ROBOTIC_FARM: i32 = 0x33a;
 const SET_NO_FOOTPRINT: i64 = 0x4c;
 
 /// `ClearFootprint(building)`: each movable unit standing in the building's tiles (not the building) goes to the first
 /// waypoint of its path outside them, else to every free tile of the ring around the building it can stand on, the
 /// nearest to the building's top right first (the last one taken wins), its path dropped and idle there.
-pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, p: u64, building: u64) {
-    let (x, y) = h.tile(building);
-    let (size, unit_type) = h.class_size_type(building);
-    if unit_type == TYPE_ROBOTIC_FARM
-        || h.body(EE_UNITS_PLAYER_BODY_SET_MANAGER_CONTAINS, p, 0, unit_type as i64, SET_NO_FOOTPRINT) != 0
-    {
-        return;
-    }
+pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, building: u64) {
+    let Some((x, y, size)) = h.footprint(building) else { return };
     let right = (size - 1).wrapping_add(x);
     // the GERectangle: bottom, left, right, top
     let (bottom, top, left, right_f) = ((size - 1).wrapping_add(y) as f32, y as f32, x as f32, right as f32);
@@ -488,14 +443,11 @@ pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, p: u64, building: u64) {
             continue;
         }
         let mut moved = false;
-        if h.body(EE_UNITS_PLAYER_BODY_WAYPOINTS, p, unit, 0, 0) > 0 {
-            while h.body(EE_UNITS_PLAYER_BODY_NEXT_WAYPOINT, p, unit, 0, 0) == 0 {
-                let mut point = [0f32; 3];
-                let mut length = 0f32;
-                let (at, len) = (point.as_mut_ptr() as i64, &mut length as *mut f32 as i64);
-                if h.body(EE_UNITS_PLAYER_BODY_PATH_START, p, unit, at, len) != 0 {
+        if h.has_waypoints(unit) {
+            while h.advance_waypoint(unit) {
+                let Some(point) = h.path_start(unit) else {
                     continue;
-                }
+                };
                 // GERectangle::Contains: the edges included
                 if point[0] >= left && point[0] <= right_f && point[1] >= top && point[1] <= bottom {
                     continue;
@@ -511,26 +463,22 @@ pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, p: u64, building: u64) {
         h.block_ring(x, y, size, &mut tiles);
         // std::sort by EETileDistanceLess(right, y) (MSVC's: the ties' order is its)
         let d = |t: &[i32; 2]| {
-            let (dy, dx) = ((y as i32).wrapping_sub(t[1]), (right as i32).wrapping_sub(t[0]));
+            let (dy, dx) = (y.wrapping_sub(t[1]), right.wrapping_sub(t[0]));
             dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
         };
         crate::units::msvc_sort::sort_by(&mut tiles, |a, b| d(a) < d(b));
         for &[tx, ty] in &tiles {
-            let (tx, ty) = (tx as i32, ty as i32);
-            if h.body(EE_UNITS_PLAYER_BODY_TILE_EMPTY, p, 0, tx as i64, ty as i64) == 0 || !h.can_stand_on(tx, ty, unit)
-            {
-                continue;
-            }
+            let Some(valid) = h.free_tile(unit, (tx, ty)) else { continue };
             let mut z = h.location_z(unit);
             let xy = [tx as f32 + 0.5, ty as f32 + 0.5];
-            if h.body(EE_UNITS_PLAYER_BODY_MESH_VALID, p, 0, tx as i64, ty as i64) != 0 {
+            if valid {
                 z = h.mesh_height(xy[0], xy[1]);
             }
             let point = [xy[0], xy[1], z];
             h.move_unit_to(unit, point);
-            h.body(EE_UNITS_PLAYER_BODY_DROP_PATH, p, unit, 0, 0);
-            h.body(EE_UNITS_PLAYER_BODY_START_IDLE, p, unit, 0, 0);
-            h.body(EE_UNITS_PLAYER_BODY_ACTION_CHANGED, p, unit, 0, 0);
+            h.drop_path(unit);
+            h.start_idle(unit);
+            h.action_changed(unit);
         }
     }
 }
@@ -558,11 +506,11 @@ impl TechTreeReload {
     }
 
     fn save_and_reset<H: RestHost + ?Sized>(h: &mut H, p: u64) -> Self {
-        let (start, end) = h.epoch_range(p);
+        let ((start, end), media) = h.tree_media(p);
         let mut file = ee_base::fs::spec::EeFsMemFileObj::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
-        let media = h.loaded_media_classes(p);
-        h.body(EE_UNITS_PLAYER_BODY_TECH_SAVE, p, std::ptr::from_mut(&mut file) as u64, 0, 0);
-        h.body(EE_UNITS_PLAYER_BODY_SHARE_REMOVE, p, 0, 0, 0);
+
+        h.save_tree(p, &mut file);
+        h.remove_shared_bonus();
         h.reset_tech_tree(p);
         h.refresh_upgrades(p);
         Self { player: p, epoch_range: (start, end), file, media }
@@ -571,12 +519,12 @@ impl TechTreeReload {
     fn restore_with<H: RestHost + ?Sized>(self, h: &mut H, skip_research: bool) {
         let Self { player: p, epoch_range: (start, end), mut file, media } = self;
         file.state_mut().set_position(0, 0);
-        if h.body(EE_UNITS_PLAYER_BODY_TECH_LOAD, p, std::ptr::from_mut(&mut file) as u64, 0, 0) == 0 {
-            h.body(EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE, p, 0, start as i64, end as i64);
-            h.body(EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED, p, 0, i64::from(!skip_research), 0);
+        if h.load_tree(p, &mut file) == 0 {
+            h.reset_epoch_range(p, (start, end));
+            h.apply_saved_tech(p, !skip_research);
         }
         for class in media {
-            h.body(EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA, p, 0, class as i64, 0);
+            h.unload_player_class(p, class);
         }
     }
 }
@@ -584,16 +532,11 @@ impl TechTreeReload {
 /// `CheckButtonsPreloaded(class)` (`buttons`) and `LoadUnitClassMedia(class)` (which loads nothing): a warning for
 /// the media dump when the class's buttons (media) were not preloaded for the player.
 pub fn media_check<H: RestHost + ?Sized>(h: &mut H, p: u64, class: i32, buttons: bool) {
-    use crate::units::player_body::{EE_UNITS_PLAYER_BODY_BUTTON_LOADS, EE_UNITS_PLAYER_BODY_CLASS_STATS};
-    let stats = h.body(EE_UNITS_PLAYER_BODY_CLASS_STATS, p, 0, class as i64, 0) as u64;
+    let stats = h.class_stats(p, class as u32 as usize);
     if stats == 0 {
         return;
     }
-    let loads = if buttons {
-        h.body(EE_UNITS_PLAYER_BODY_BUTTON_LOADS, p, stats, 0, 0)
-    } else {
-        h.body(EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT, p, stats, 0, 0)
-    };
+    let loads = h.preload_count(stats, buttons);
     if loads != 0 {
         return;
     }
@@ -681,14 +624,14 @@ pub fn set_cloaked_chain<H: CloakHost + ?Sized>(h: &mut H, unit: u64, value: boo
 
 pub fn update_air_traffic<H: RestHost + ?Sized>(h: &mut H, p: u64) {
     for i in 0..4 {
-        h.body(EE_UNITS_PLAYER_BODY_ATC_UPDATE, p, 0, i, 0);
+        h.update_air_control(p, i);
     }
 }
 
 /// `KillHerdUnits(herd, killed)`: the herd's units, the last first, killed.
-pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, p: u64, herd: u64, killed: bool) {
+pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, herd: u64, killed: bool) {
     for u in h.herd_units(herd).into_iter().rev() {
-        h.body(EE_UNITS_PLAYER_BODY_KILL_KILLED, p, u, i64::from(killed), 0);
+        h.kill_herd_unit(u, killed);
     }
 }
 
@@ -698,11 +641,11 @@ pub fn dump_media<H: RestHost + ?Sized>(h: &mut H, p: u64, mut write: impl FnMut
     let name = h.names(p).0;
     let head = format!("Media Information For Player {id}, The Players Name is ");
     write(&[head.as_bytes(), &name, b"\n\n"].concat());
-    let n = h.body(EE_UNITS_PLAYER_BODY_UPGRADE_SLOTS, p, 0, 0, 0);
+    let n = h.upgrade_count(p);
     for i in 0..n {
-        let up = h.body(EE_UNITS_PLAYER_BODY_UPGRADE_AT, p, 0, i, 0);
+        let up = h.upgrade_at(p, i);
         if up != 0 {
-            if let Some((name, count)) = h.media_count(up as u64) {
+            if let Some((name, count)) = h.media_count(up) {
                 write(format!("\t{name} has a media count of {count}\n").as_bytes());
             }
         }
@@ -769,7 +712,7 @@ pub fn dead_unit_statistic(category: u64, family: u64, unit_type: u64, max_veloc
 
 pub fn wonder_time<H: RestHost + ?Sized>(h: &mut H, p: u64, index: usize) -> i32 {
     let wonder = h.list_at(p, EE_UNITS_LISTS_WONDERS, index);
-    h.body(EE_UNITS_PLAYER_BODY_CLOAKED, p, wonder, 0, 0) as i32
+    h.wonder_start(wonder as u64) as i32
 }
 
 #[cfg(not(test))]
@@ -778,6 +721,14 @@ pub mod game {
     use crate::units::patrol_group::{game_dereference, group_is_town_patrol, group_points, reference};
     pub use crate::units::player_lists::herds_of_type;
     use std::ffi::c_void;
+
+    use crate::tech::{nodes::EeTechTreeOp, tree_objects as to};
+    use crate::units::rec;
+    fn tree_for(player: u64) -> Option<(&'static to::TreeBodies, usize)> {
+        let tb = to::tree_bodies()?;
+        let tree = rec::with_player_ref(player, |p| to::tree_raw(p.objects.mTechnologies))?;
+        Some((tb, tree))
+    }
 
     pub struct Game;
 
@@ -793,8 +744,219 @@ pub mod game {
             crate::astar::objects::with_area(town, |area, _| area.hull_points().iter().any(|p| (p.x, p.y) == point))
                 .unwrap_or(false)
         }
-        fn body(&mut self, op: i32, p: u64, a: u64, b: i64, c: i64) -> i64 {
-            crate::units::player_body::body_host(op, p, a, b, c)
+
+        fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum) {
+            rec::with_player_ref(player, |p| crate::units::player_units::checksum(p, out));
+        }
+        fn tech_checksum(&mut self, player: u64) -> u32 {
+            to::walk_tree(to::player_tree(player as usize), EeTechTreeOp::Checksum, 0, 0, 0) as u32
+        }
+        fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) {
+            if let Some((tb, tree)) = tree_for(player) {
+                let (major, minor) = (tb.save_version)();
+                (tb.file)(tree, std::ptr::from_mut(file) as usize, false, major, minor);
+            }
+        }
+        fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32 {
+            let Some((tb, tree)) = tree_for(player) else {
+                return 0;
+            };
+            let (major, minor) = (tb.save_version)();
+            (tb.file)(tree, std::ptr::from_mut(file) as usize, true, major, minor)
+        }
+        fn continent_id(&mut self, x: i32, y: i32) -> i64 {
+            i64::from(crate::astar::world_view::registered().continent_id_at(x, y))
+        }
+        fn town_continent(&mut self, town: u64) -> i64 {
+            crate::astar::objects::town_fields_get(town).map(|t| i64::from(t.mContinent)).unwrap_or_default()
+        }
+        fn closest_tile(&mut self, town: u64, (x, y): (i32, i32)) -> (i32, i32) {
+            let pt = crate::astar::cm_io::closest_town_tile(town, ee_base::sparse::EePoint { x, y });
+            (pt.x, pt.y)
+        }
+        fn goal_queues(&mut self, unit: u64) -> u32 {
+            crate::units::goals::unit_queues(unit).len() as u32
+        }
+        fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
+            crate::units::cu_misc::clear_goal_queue(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                i64::from(queue),
+            );
+        }
+        fn next_unit(&mut self, player: u64, previous: u64) -> u64 {
+            crate::units::player_units::next(player, previous)
+        }
+        fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
+            use crate::units::unit_calls as vc;
+            vc::game::call(vc::EE_UNITS_VC_FINISH_LOAD, unit, [major as i64, minor as i64, 0, 0]);
+        }
+        fn class_count(&mut self) -> usize {
+            crate::units::player_upgrades::class_slot(0, 0).count
+        }
+        fn class_stats(&mut self, player: u64, class: usize) -> u64 {
+            crate::units::player_upgrades::class_slot(class, player).upgrade
+        }
+        fn preload_count(&mut self, stats: u64, buttons: bool) -> i64 {
+            rec::with_stats(stats, |s| {
+                if buttons {
+                    s.fields().get().mButtonLoadCount as i64
+                } else {
+                    s.fields().get().mMediaCount as i64
+                }
+            })
+            .unwrap_or_default()
+        }
+        fn load_media(&mut self, stats: u64) {
+            if let Some(class) = crate::world::unit_class_upgrade::upgrade_class_handle(stats) {
+                crate::units::uc_media::class_media(class, true);
+            }
+        }
+        fn stats_type(&mut self, stats: u64) -> u64 {
+            crate::world::unit_class_upgrade::with_upgrade_class(stats, |_, class| {
+                class.map_or(0, |c| c.fields.mUnitType as u64)
+            })
+            .unwrap_or_default()
+        }
+        fn unload_media(&mut self, index: usize) {
+            let class = crate::units::player_upgrades::class_slot(index, 0).handle;
+            crate::units::uc_media::class_media(class, false);
+        }
+        fn finish_goal(&mut self, unit: u64) -> u64 {
+            crate::units::player_native::edit_unit(unit, |u| {
+                u.complex.mIsDetachedFromAI = false;
+                if u.owned_goal_queue(0).is_some_and(|q| q.len() > 1) || !u.complex.mCitizenBuildQueue.is_empty() {
+                    return 0;
+                }
+                u.complex.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)
+            })
+        }
+        fn group_remove(&mut self, group: u64, unit: u64) {
+            crate::units::group_obj::remove_unit(
+                &mut crate::units::group_host::GameGroups,
+                std::ptr::with_exposed_provenance_mut(group as usize),
+                unit,
+            );
+        }
+        fn town_patrol(&mut self, town: u64) -> u64 {
+            crate::astar::objects::town_fields_get(town)
+                .map(|t| t.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
+                .unwrap_or_default()
+        }
+        fn set_town_patrol(&mut self, town: u64, group: u64) {
+            crate::astar::objects::with_town_fields_mut(town, |t| {
+                t.mPatrolGroup = crate::ids::PatrolGroupId::from_raw(group)
+            });
+        }
+        fn refresh_town(&mut self, town: u64) {
+            crate::units::player_native::refresh_town(town);
+        }
+        fn game_time(&mut self) -> u32 {
+            crate::units::cu_view::game_time() as u32
+        }
+        fn wonder_start(&mut self, wonder: u64) -> u32 {
+            rec::with_unit(wonder, |u| u.complex.mCloaked as u32).unwrap_or_default()
+        }
+        fn set_wonder_start(&mut self, wonder: u64, time: u32) {
+            crate::units::player_native::edit_unit(wonder, |u| u.complex.mCloaked = time as _);
+        }
+        fn remove_from_tile(&mut self, unit: u64) {
+            let class = rec::unit_class_handle(unit);
+            crate::units::uck_dispatch::game::run_dispatch(
+                crate::units::cls_dispatch::EE_UNITS_BODY_REMOVE_FROM_TILE,
+                (class, 0),
+                (unit, 0, 0),
+                None,
+            );
+        }
+        fn remove_from_region(&mut self, unit: u64) {
+            let class = rec::unit_class_handle(unit);
+            crate::units::uck_dispatch::game::run_dispatch(
+                crate::units::cls_dispatch::EE_UNITS_BODY_REMOVE_FROM_REGION,
+                (class, 0),
+                (unit, 0, 0),
+                None,
+            );
+        }
+        fn remove_influence(&mut self, unit: u64) {
+            crate::units::host_fwd::update_influence(unit, None);
+        }
+        fn is_local(&mut self, player: u64) -> bool {
+            crate::units::cu_view::current_player() == Some(player)
+        }
+        fn is_human(&mut self, player: u64) -> bool {
+            use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+            kind_of(player) == EeUnitsPlayerKindTag::Human
+        }
+        fn no_human_defeat(&mut self) -> bool {
+            ee_base::plat_core::sim::gPlatSimNoHumanDefeat.get() != 0
+        }
+        fn note_prevented_defeat(&mut self) {
+            let hits = &ee_base::plat_core::sim::gPlatSimNoHumanDefeatHits;
+            hits.set(hits.get().wrapping_add(1));
+        }
+        fn has_waypoints(&mut self, unit: u64) -> bool {
+            rec::with_unit(unit, |u| u.waypoints.as_deref().is_some_and(|w| !w.is_empty())).unwrap_or(false)
+        }
+        fn advance_waypoint(&mut self, unit: u64) -> bool {
+            crate::units::waypoints::ee_units_waypoints_next(unit) == 0
+        }
+        fn path_start(&mut self, unit: u64) -> Option<[f32; 3]> {
+            rec::with_unit(unit, |u| u.waypoints.as_deref()?.path_start().map(|(point, _)| point))?
+        }
+        fn free_tile(&mut self, unit: u64, (x, y): (i32, i32)) -> Option<bool> {
+            // Terrain validity is immutable during the standability check. Release the
+            // map view before asking the unit, which can enter the World itself.
+            let valid = rec::with_published_map(|map| {
+                let tile = map.tile(i64::from(x), i64::from(y))?;
+                tile.as_tile().is_units_empty().then(|| map.as_map().terrain.is_valid_tile(x as u32, y as u32))
+            })??;
+            (crate::units::uu_ffi::ee_units_uu_can_stand_on(x, y, unit) != 0).then_some(valid)
+        }
+        fn drop_path(&mut self, unit: u64) {
+            crate::units::waypoints::ee_units_waypoints_drop(unit);
+        }
+        fn start_idle(&mut self, unit: u64) {
+            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, 5000);
+        }
+        fn action_changed(&mut self, unit: u64) {
+            use crate::units::uck_kinds as uc;
+            uc::game::call(uc::EE_UNITS_UCK_DO_ACTION_CHANGED, [rec::unit_class_handle(unit), unit, 0], [0, 0], 0.0);
+        }
+        fn remove_shared_bonus(&mut self) {
+            crate::units::player_units::share_bonus(true);
+        }
+        fn reset_epoch_range(&mut self, player: u64, (start, end): (i32, i32)) {
+            if let Some((_, tree)) = tree_for(player) {
+                to::walk_tree(tree, EeTechTreeOp::ResetEpochRange, start, end, 0);
+            }
+        }
+        fn apply_saved_tech(&mut self, player: u64, research: bool) {
+            if let Some((_, tree)) = tree_for(player) {
+                to::walk_tree(tree, EeTechTreeOp::ApplySavedState, 1, i32::from(research), 0);
+            }
+        }
+        fn unload_player_class(&mut self, player: u64, class: i32) {
+            crate::units::host_fwd::player_class_media(
+                player,
+                class,
+                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+            );
+        }
+        fn update_air_control(&mut self, player: u64, index: usize) {
+            if let Some(id) = rec::with_player_ref(player, |pl| pl.objects.mAirTraffic[index]).flatten() {
+                crate::units::atc::host_update(id);
+            }
+        }
+        fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
+            use crate::units::unit_calls as vc;
+            vc::game::call(vc::EE_UNITS_VC_KILL, unit, [i64::from(killed), 0, 0, 0]);
+        }
+        fn upgrade_count(&mut self, player: u64) -> usize {
+            crate::units::player_upgrades::slots(player)
+        }
+        fn upgrade_at(&mut self, player: u64, index: usize) -> u64 {
+            crate::units::player_upgrades::at(player, index)
         }
         fn list_op(&mut self, p: u64, list: u32, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(p, list, op)
@@ -837,9 +999,17 @@ pub mod game {
             // SAFETY: as above
             group_points(group)
         }
-        fn class_size_type(&mut self, u: u64) -> (i32, i32) {
-            crate::units::rec::with_unit_class(u, |_, c| (c.fields.mTileSize as i32, c.fields.mUnitType as i32))
-                .unwrap_or((0, 0))
+        fn footprint(&mut self, building: u64) -> Option<(i32, i32, i32)> {
+            rec::with_unit_and_class(building, |world, unit, class| {
+                let class = class?;
+                let kind = class.fields.mUnitType;
+                if kind == TYPE_ROBOTIC_FARM as u32
+                    || crate::app::unit_sets::contains_in(world, SET_NO_FOOTPRINT as usize, kind)
+                {
+                    return None;
+                }
+                Some((unit.rts.mTileX as i32, unit.rts.mTileY as i32, class.fields.mTileSize as i32))
+            })?
         }
         fn complex_of(&mut self, u: u64) -> u64 {
             crate::units::rec::complex_handle(u)
@@ -870,34 +1040,28 @@ pub mod game {
                 crate::astar::objects::with_herd_fields(herd, |f| f.mLists.units.clone()).unwrap_or_default();
             ids.into_iter().map(crate::units::goal_spec::resolve).collect()
         }
-        fn can_stand_on(&mut self, x: i32, y: i32, u: u64) -> bool {
-            crate::units::uu_ffi::ee_units_uu_can_stand_on(x as i32, y as i32, u) != 0
-        }
         fn movable(&mut self, u: u64) -> bool {
             crate::units::uu_ffi::ee_units_uu_is_unit_movable(u) != 0
         }
-        fn loaded_media_classes(&mut self, p: u64) -> Vec<i32> {
+        fn tree_media(&mut self, p: u64) -> ((i32, i32), Vec<i32>) {
             crate::units::rec::with_player(p, |v| {
                 let Some(tree) = v.tech_tree() else {
-                    return Vec::new();
+                    return Default::default();
                 };
+                let epochs = tree.with_fields(|f| (f.mStartEpoch, f.mEndEpoch));
                 let mut ids = Vec::new();
                 for e in 0..tree.epochs() {
                     tree.epoch_node_ids(e, &mut ids);
                 }
-                ids.iter()
+                let media = ids
+                    .iter()
                     .filter_map(|&id| tree.node(id as i64))
                     .filter(|n| n.fields().mIsUnitMediaLoaded)
                     .filter_map(|n| n.data().map(|d| d.mUnitClass))
-                    .collect()
+                    .collect();
+                (epochs, media)
             })
             .unwrap_or_default()
-        }
-        fn epoch_range(&mut self, p: u64) -> (i32, i32) {
-            crate::units::rec::with_player(p, |v| {
-                v.tech_tree().map_or((0, 0), |tree| tree.with_fields(|f| (f.mStartEpoch, f.mEndEpoch)))
-            })
-            .unwrap_or((0, 0))
         }
         fn reset_tech_tree(&mut self, p: u64) {
             crate::units::player_body::reset_tech_tree(&mut crate::units::group_host::GameGroups, p);

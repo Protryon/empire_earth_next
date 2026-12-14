@@ -222,14 +222,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
         }
         EE_CP_PLAYER_SEEN_BY => b(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b_, true)),
         EE_CP_PLAYER_KILL => {
-            crate::units::unit_calls::game::ee_units_unit_call(
-                crate::units::unit_calls::EE_UNITS_VC_KILL,
-                p(a),
-                1,
-                0,
-                0,
-                0,
-            );
+            crate::units::unit_calls::game::kill(a, true, false, false);
             0
         }
         EE_CP_PLAYER_CLASS_IS_TRANSPORT => {
@@ -418,11 +411,6 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
         EE_CP_CENTER_TEMPLATE_RADIUS => {
             io.f[0] = crate::world::game_hooks::area_records().template_radius(v0 as u32);
             0
-        }
-        #[cfg(not(test))]
-        EE_CP_PLAYER_SAVE_PRIMITIVE => {
-            (crate::units::player_save_members::file_primitive as crate::units::player_save::EeUnitsPlayerSaveFn)
-                as usize as i64
         }
         _ => 0,
     }

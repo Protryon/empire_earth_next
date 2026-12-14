@@ -42,7 +42,7 @@ mod game {
         let pv = std::ptr::from_mut(&mut *player).cast::<c_void>();
         let p = crate::sim_world::with_world_mut(|w| w.register_unplaced_player(player)) as P;
         // the constructor's body
-        ee_sim::units::player::ee_units_player_set_host(crate::gamecpp::player_hosts::ee_plcpp_host);
+        ee_sim::units::player::ee_units_player_set_host(&crate::gamecpp::player_hosts::Services);
         if name != 0 {
             let name = crate::gamecpp::wstr::bytes(name);
             with_player_mut(p as u64, |pl| {

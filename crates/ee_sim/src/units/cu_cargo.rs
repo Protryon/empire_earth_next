@@ -10,12 +10,9 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Change, Field, Link, Query};
+use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
 // ---- the statements (from 200; `a` an object, `b`, `c` values)
-
-/// class `a`'s `mAIKind`
-pub const EE_UNITS_CU_CLASS_AI_KIND: i32 = 204;
 
 /// `mPlayer->RefundTechnology(node a, GetUnitClass()->mUnitType, 1.0f)`
 pub const EE_UNITS_CU_REFUND_ONE: i32 = 211;
@@ -30,9 +27,6 @@ pub const EE_UNITS_CU_HERO_COUNT: i32 = 222;
 
 /// `mPlayer->Pay(node a, GetUnitClass()->GetUnitType(), 1.0f)`
 pub const EE_UNITS_CU_PAY: i32 = 224;
-
-/// complex unit `a`'s `mUnitClass->mWeight`
-pub const EE_UNITS_CU_UNIT_WEIGHT: i32 = 226;
 
 /// unit `a`'s `Reference()`
 pub const EE_UNITS_CU_REFERENCE: i32 = 230;
@@ -52,20 +46,11 @@ pub const EE_UNITS_CU_ACTIVE_GROUP_HAS: i32 = 238;
 /// `gUserInterface->PostMessage424Once()`
 pub const EE_UNITS_CU_POST_424: i32 = 239;
 
-/// complex unit `a`'s `mUnitClass->GetPopulationCost()`
-pub const EE_UNITS_CU_UNIT_POPULATION_COST: i32 = 241;
-/// `GetUnitClass()->mGarrisonCapacity`
-pub const EE_UNITS_CU_GARRISON_CAPACITY: i32 = 242;
-
 /// complex unit `a`'s `Kill(0, 0, 0)`
 pub const EE_UNITS_CU_KILL_UNIT: i32 = 247;
 /// `EEAddDeadUnitStatistic(complex unit a)`
 pub const EE_UNITS_CU_UNIT_DEAD_STATISTIC: i32 = 248;
 
-/// complex unit `a`'s `mUnitClass->GetUnitType()`
-pub const EE_UNITS_CU_UNIT_UNIT_TYPE: i32 = 252;
-/// complex unit `a`'s `mUnitClass->mCategory`
-pub const EE_UNITS_CU_UNIT_CATEGORY: i32 = 253;
 /// complex unit `a`'s `mPlayer->mSavedGroups.Reset(b, 1)`
 pub const EE_UNITS_CU_UNIT_STATS_RESET: i32 = 254;
 /// complex unit `a`'s `mPlayer->mSavedGroups.Lower(b, 1)`
@@ -78,14 +63,9 @@ pub const EE_UNITS_CU_UNIT_CONTAINER_DEREFERENCE: i32 = 258;
 
 /// `GetUnitClass()->CargoUnloaded(this, a)`
 pub const EE_UNITS_CU_CARGO_UNLOADED: i32 = 261;
-/// complex unit `a`'s `SetTransformation(the transformation at b, true)`
-pub const EE_UNITS_CU_UNIT_SET_TRANSFORMATION: i32 = 262;
-/// complex unit `a`'s `mUnitClass->mDomains`
-pub const EE_UNITS_CU_UNIT_DOMAINS: i32 = 263;
+
 /// complex unit `a`'s `mPlanetID = EEGetLandContinentOf(a)`
 pub const EE_UNITS_CU_UNIT_SET_PLANET: i32 = 264;
-/// complex unit `a`'s `mUnitClass->GetCruiseAltitude()` (its bits)
-pub const EE_UNITS_CU_UNIT_CRUISE_ALTITUDE: i32 = 265;
 
 /// `gWorld.ActivateUnit(complex unit a)`
 pub const EE_UNITS_CU_ACTIVATE_UNIT: i32 = 268;
@@ -103,8 +83,7 @@ pub const EE_UNITS_CU_UNIT_REFERENCE_COUNT: i32 = 273;
 pub const EE_UNITS_CU_TRANSPORT_HAS_ROOM: i32 = 275;
 /// the transport class's `mUnloadRange` (its bits)
 pub const EE_UNITS_CU_TRANSPORT_UNLOAD_RANGE: i32 = 276;
-/// `UnloadCargoAt(b, the transformation at a)` (its answer)
-pub const EE_UNITS_CU_UNLOAD_CARGO_AT: i32 = 277;
+
 /// `CreateUnitEffect(complex unit a, kGraphicEffectCalamityTeleportIn, NULL, false, 0, 0)`
 pub const EE_UNITS_CU_TELEPORT_IN_EFFECT: i32 = 278;
 /// `ReleaseCargo(complex unit a)`
@@ -118,8 +97,6 @@ pub const EE_UNITS_CU_SET99_HAS_TYPE: i32 = 282;
 /// the transport class's `mDomains`
 pub const EE_UNITS_CU_TRANSPORT_DOMAINS: i32 = 283;
 
-/// `GetUnitClass()->GetTileSize()`
-pub const EE_UNITS_CU_TILE_SIZE: i32 = 286;
 /// `mGoalState != NULL && mGoalState->mKind == kGoalBuildRepair`
 pub const EE_UNITS_CU_GOAL_IS_BUILD: i32 = 287;
 /// `EEBuildRepairGoalCast(GetGoal())->GetBuildTarget()`
@@ -204,8 +181,8 @@ fn makes_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
     if long(index) <= 0 {
         return false;
     }
-    let class = sb(h, crate::units::cu_body::EE_UNITS_CU_CLASS_TABLE, unit, index) as u64;
-    class != 0 && sa(h, EE_UNITS_CU_CLASS_AI_KIND, unit, class) == AI_KIND_HERO
+    let class = h.read_record(unit, Query::LookupClass(index as i32)) as u64;
+    class != 0 && h.read_record(unit, Query::SelectedClass(class, ClassField::AiKind)) == AI_KIND_HERO
 }
 
 /// `... && mNumHeroesInProduction > 0` then `mNumHeroesInProduction--`
@@ -371,7 +348,6 @@ pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i6
 /// `QueueResearchUncaptured(technology, front)`: an affordable, allowed entry (a hero within the limit) queued and
 /// paid; a technology (no unit class, not kind 3) is no longer allowed.
 pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, front: bool) {
-    use crate::units::cu_body::*;
     let node = h.research_node(unit, technology);
     if sa(h, EE_UNITS_CU_CAN_AFFORD, unit, node) == 0 {
         return;
@@ -396,7 +372,7 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
     }
     sa(h, EE_UNITS_CU_PAY, unit, node);
     let index = long(h.node_unit_class(unit, node));
-    let no_class = index < 0 || sb(h, EE_UNITS_CU_CLASS_TABLE, unit, i64::from(index)) == 0;
+    let no_class = index < 0 || h.read_record(unit, Query::LookupClass(i64::from(index) as i32)) == 0;
     if no_class && h.node_kind(unit, node) != 3 {
         h.set_node_allowed(unit, node, false);
         h.post_jit();
@@ -417,8 +393,7 @@ fn notice_if_selected<H: CuHost + ?Sized>(h: &mut H, unit: u64, also: u64) {
 /// `LoadCargo(cargo, ignore_room, arg3)`: 0 when the living cargo fits (or the room is ignored): its weight
 /// taken, it is aboard (referenced, contained), off the map with its reason, the class told; else 7.
 pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_room: bool, arg3: bool) -> i64 {
-    use crate::units::cu_body::*;
-    let cost = long(sa(h, EE_UNITS_CU_UNIT_WEIGHT, unit, cargo));
+    let cost = long(h.read_peer(unit, cargo, Query::Class(ClassField::Weight)));
     let room = long(h.read_record(unit, Query::CargoRoom));
     if !((room >= cost || ignore_room) && long(h.read_peer(unit, cargo, Query::HitPoints)) > 0) {
         return 7;
@@ -434,9 +409,10 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
     let info = sa(h, EE_UNITS_CU_OFF_MAP_INFO, unit, cargo) as u64;
     if info != 0 {
         if s(h, EE_UNITS_CU_IS_TRANSPORT, unit) != 0 {
-            let reason = if s(h, EE_UNITS_CU_UNIT_TYPE, unit) != UNIT_TYPE_FORTRESS { 1 } else { 6 };
+            let reason =
+                if h.read_record(unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_FORTRESS { 1 } else { 6 };
             sab(h, EE_UNITS_CU_SET_OFF_MAP_REASON, unit, info, reason);
-        } else if s(h, EE_UNITS_CU_UNIT_TYPE, unit) == UNIT_TYPE_AIRPORT {
+        } else if h.read_record(unit, Query::Class(ClassField::UnitType)) == UNIT_TYPE_AIRPORT {
             sab(h, EE_UNITS_CU_SET_OFF_MAP_REASON, unit, info, 5);
         }
     }
@@ -448,10 +424,10 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
 /// `GarrisonUnit(cargo)`: when its weight fits the garrison, it joins (weight and population), leaves the map
 /// (reason 7), dies and counts as a dead unit.
 pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bool {
-    let cost = long(sa(h, EE_UNITS_CU_UNIT_WEIGHT, unit, cargo));
-    let value = long(sa(h, EE_UNITS_CU_UNIT_POPULATION_COST, unit, cargo));
+    let cost = long(h.read_peer(unit, cargo, Query::Class(ClassField::Weight)));
+    let value = long(h.read_peer(unit, cargo, Query::Class(ClassField::Weight)));
     let count = long(h.read_record(unit, Query::GarrisonCount));
-    if long(s(h, EE_UNITS_CU_GARRISON_CAPACITY, unit)).wrapping_sub(count) < cost {
+    if long(h.read_record(unit, Query::Class(ClassField::GarrisonCapacity))).wrapping_sub(count) < cost {
         return false;
     }
     h.write_record(unit, Change::Field(Field::GarrisonCount(count.wrapping_add(cost))));
@@ -474,7 +450,7 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bo
 pub fn add_garrison<H: CuHost + ?Sized>(h: &mut H, unit: u64, amount: i64, population: i64) -> bool {
     let amount = long(amount);
     let count = long(h.read_record(unit, Query::GarrisonCount));
-    if long(s(h, EE_UNITS_CU_GARRISON_CAPACITY, unit)).wrapping_sub(count) < amount {
+    if long(h.read_record(unit, Query::Class(ClassField::GarrisonCapacity))).wrapping_sub(count) < amount {
         return false;
     }
     let count = count.wrapping_add(amount);
@@ -488,8 +464,8 @@ pub fn add_garrison<H: CuHost + ?Sized>(h: &mut H, unit: u64, amount: i64, popul
 
 /// The dead-unit statistics of a killed unit `dead` (KillCargo's; Kill's own are cu_body.rs's).
 fn count_dead<H: CuHost + ?Sized>(h: &mut H, unit: u64, dead: u64, kind: i64) {
-    if sa(h, EE_UNITS_CU_UNIT_UNIT_TYPE, unit, dead) != UNIT_TYPE_PATH_POINT && !(5..=8).contains(&kind) {
-        let category = sa(h, EE_UNITS_CU_UNIT_CATEGORY, unit, dead);
+    if h.read_peer(unit, dead, Query::Class(ClassField::UnitType)) != UNIT_TYPE_PATH_POINT && !(5..=8).contains(&kind) {
+        let category = h.read_peer(unit, dead, Query::Class(ClassField::Category));
         let series = if BUILDING_CATEGORIES.contains(&category) { 1 } else { 4 };
         sab(h, EE_UNITS_CU_UNIT_STATS_RESET, unit, dead, series);
     }
@@ -536,7 +512,7 @@ pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
     sa(h, EE_UNITS_CU_CARGO_REMOVED, unit, found);
     h.write_record(unit, Change::Field(Field::RemoveCargo(index as usize)));
     let room = long(h.read_record(unit, Query::CargoRoom));
-    let weight = long(sa(h, EE_UNITS_CU_UNIT_WEIGHT, unit, found));
+    let weight = long(h.read_peer(unit, found, Query::Class(ClassField::Weight)));
     h.write_record(unit, Change::Field(Field::CargoRoom(room.wrapping_add(weight))));
     notice_if_selected(h, unit, 0);
     sa(h, crate::units::cu_body::EE_UNITS_CU_DEREFERENCE, unit, found);
@@ -550,11 +526,14 @@ pub fn replace_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u6
     // std::find from the front
     let count = h.read_record(unit, Query::CargoCount);
     let index = (0..count).find(|&i| h.read_record(unit, Query::Cargo(i as u32 as usize)) as u64 == old);
-    let cost = long(sa(h, EE_UNITS_CU_UNIT_WEIGHT, unit, new));
+    let cost = long(h.read_peer(unit, new, Query::Class(ClassField::Weight)));
     let Some(index) = index else { return };
     let found = h.read_record(unit, Query::Cargo(index as u32 as usize)) as u64;
-    let room =
-        long(h.read_record(unit, Query::CargoRoom)).wrapping_add(long(sa(h, EE_UNITS_CU_UNIT_WEIGHT, unit, found)));
+    let room = long(h.read_record(unit, Query::CargoRoom)).wrapping_add(long(h.read_peer(
+        unit,
+        found,
+        Query::Class(ClassField::Weight),
+    )));
     h.write_record(unit, Change::Field(Field::CargoRoom(room)));
     sa(h, EE_UNITS_CU_DEREFERENCE, unit, found);
     sa(h, EE_UNITS_CU_UNIT_CONTAINER_DEREFERENCE, unit, found);
@@ -591,12 +570,12 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
     if long(h.read_peer(unit, cargo, Query::HitPoints)) > 0 {
         sa(h, EE_UNITS_CU_CARGO_UNLOADED, unit, cargo);
         h.set_unit_transformation(unit, cargo, location);
-        if sa(h, EE_UNITS_CU_UNIT_DOMAINS, unit, cargo) & MOVEMENT_AIR != 0 {
+        if h.read_peer(unit, cargo, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
             sa(h, EE_UNITS_CU_UNIT_SET_PLANET, unit, cargo);
             if s(h, EE_UNITS_CU_IS_AIR_BASE, unit) == 0 {
                 // a copy of the location at cruise altitude (units round 14: was EECuSetTransformationAtZ)
                 let mut t = *location;
-                t[2][3] += float(sa(h, EE_UNITS_CU_UNIT_CRUISE_ALTITUDE, unit, cargo));
+                t[2][3] += float(h.read_peer(unit, cargo, Query::Class(ClassField::CruiseAltitude)));
                 h.set_unit_transformation(unit, cargo, &t);
             }
         }
@@ -608,25 +587,28 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
             }
         }
     }
-    let category = sa(h, EE_UNITS_CU_UNIT_CATEGORY, unit, cargo);
+    let category = h.read_peer(unit, cargo, Query::Class(ClassField::Category));
     if h.read_peer(unit, cargo, Query::IsHuman) == 0 && citizen(category) {
         drop_container(h, unit, cargo);
     }
     if long(h.read_peer(unit, cargo, Query::HitPoints)) > 0
         && (h.read_peer(unit, cargo, Query::IsHuman) != 0
-            || (sa(h, EE_UNITS_CU_UNIT_DOMAINS, unit, cargo) & MOVEMENT_AIR == 0
-                && sa(h, EE_UNITS_CU_UNIT_UNIT_TYPE, unit, cargo) != UNIT_TYPE_SP15_SPACE_FIGHTER))
+            || (h.read_peer(unit, cargo, Query::Class(ClassField::Domains)) & MOVEMENT_AIR == 0
+                && h.read_peer(unit, cargo, Query::Class(ClassField::UnitType)) != UNIT_TYPE_SP15_SPACE_FIGHTER))
     {
         sab(h, EE_UNITS_CU_UNIT_START_ACTION, unit, cargo, ACTION_IDLE);
         sa(h, EE_UNITS_CU_UNIT_ACTION_CHANGED, unit, cargo);
     }
-    let category = sa(h, EE_UNITS_CU_UNIT_CATEGORY, unit, cargo);
+    let category = h.read_peer(unit, cargo, Query::Class(ClassField::Category));
     if h.read_peer(unit, cargo, Query::IsHuman) != 0 || !citizen(category) {
         drop_container(h, unit, cargo);
     }
     h.write_record(unit, Change::Field(Field::RemoveCargo(index as usize)));
-    let room =
-        long(h.read_record(unit, Query::CargoRoom)).wrapping_add(long(sa(h, EE_UNITS_CU_UNIT_WEIGHT, unit, cargo)));
+    let room = long(h.read_record(unit, Query::CargoRoom)).wrapping_add(long(h.read_peer(
+        unit,
+        cargo,
+        Query::Class(ClassField::Weight),
+    )));
     h.write_record(unit, Change::Field(Field::CargoRoom(room)));
     let references = sa(h, EE_UNITS_CU_UNIT_REFERENCE_COUNT, unit, cargo) as u32;
     notice_if_selected(h, unit, 0);
@@ -689,7 +671,7 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
             };
             if h.find_placement(&p, &mut m) {
                 h.unload_cargo_at(unit, i, &m);
-                if s(h, crate::units::cu_body::EE_UNITS_CU_UNIT_TYPE, unit) == UNIT_TYPE_TELEPORTER {
+                if h.read_record(unit, Query::Class(ClassField::UnitType)) == UNIT_TYPE_TELEPORTER {
                     sa(h, EE_UNITS_CU_TELEPORT_IN_EFFECT, unit, cargo);
                 }
             }
@@ -727,7 +709,7 @@ pub fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u6
         unit: cargo,
         x: h.read_record(unit, Query::TileX) as u32,
         y: h.read_record(unit, Query::TileY) as u32,
-        size: s(h, EE_UNITS_CU_TILE_SIZE, unit) as i32,
+        size: h.read_record(unit, Query::Class(ClassField::TileSize)) as i32,
         rings,
         corners: s(h, EE_UNITS_CU_SET99_HAS_TYPE, unit) != 0,
         include_center: true,

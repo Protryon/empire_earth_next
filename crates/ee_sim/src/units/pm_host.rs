@@ -21,8 +21,6 @@ use crate::units::u12a_small::game::ee_units_cu_tiny as cu_tiny;
 use crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_LOCATION_XY;
 use crate::units::uck_kinds::game::ee_units_uck_call as uck_call;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-use crate::units::unit_calls::game::ee_units_unit_call as unit_call;
-use crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY;
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
 use crate::world::view::UnitView;
 
@@ -215,7 +213,7 @@ pub(crate) fn physics_random() -> f32 {
 /// `unit->IsPassableBy(obj)` (a unit's virtual).
 pub(crate) fn passable_by(unit: u64, obj: u64) -> bool {
     // SAFETY: the caller's contract: live units
-    unit_call(EE_UNITS_VC_IS_PASSABLE_BY, vp(unit), obj as i64, 0, 0, 0) != 0
+    crate::units::unit_calls::game::is_passable_by(unit, obj)
 }
 
 fn flat(t: &GeTransformation) -> [f32; 16] {
