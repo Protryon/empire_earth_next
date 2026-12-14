@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 struct Mock {
     stopped_effects: Vec<u64>,
-    started: Vec<(u64, i64)>,
     handed: Vec<(u64, u64)>,
     changed: Vec<u64>,
     limit: i32,

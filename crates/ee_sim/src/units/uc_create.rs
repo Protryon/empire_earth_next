@@ -31,6 +31,8 @@ pub struct ClassProfile {
     pub roll: bool,
     pub goal_queues: u32,
     pub attached_effect: u64,
+    pub creation_effect: u64,
+    pub death_effect: u64,
 }
 
 impl ClassProfile {
@@ -54,6 +56,8 @@ impl ClassProfile {
                 roll: k.mRollsWithTerrain,
                 goal_queues: crate::units::cls_answers::num_goal_queues(k) as u32,
                 attached_effect: record.links.mAttachedEffect.raw() as u64,
+                creation_effect: record.links.mCreationEffect.raw() as u64,
+                death_effect: record.links.mDeathEffect.raw() as u64,
             }
         })
     }
@@ -168,8 +172,6 @@ pub const EE_UNITS_UC_MOVE_TO: i32 = 337;
 pub const EE_UNITS_UC_SET_ANIMATION_OF: i32 = 340;
 /// complex unit `a`'s `mPhysicalModel.SetLocation(the supplied transformation)`
 pub const EE_UNITS_UC_SET_PHYSICAL_LOCATION: i32 = 342;
-/// `class->mRemainsClass`
-pub const EE_UNITS_UC_REMAINS_CLASS: i32 = 343;
 /// class `a`'s `CreateUnitAt(the supplied transformation, c, false, NULL)`
 pub const EE_UNITS_UC_CREATE_AT_FOR: i32 = 345;
 /// class `a`'s `CreateUnitAt(the supplied transformation, c, false, unit)`
@@ -178,18 +180,6 @@ pub const EE_UNITS_UC_CREATE_AT_BY: i32 = 346;
 pub const EE_UNITS_UC_CREATE_UNIT_BY: i32 = 347;
 /// `class->mProjectileClass`
 pub const EE_UNITS_UC_PROJECTILE_CLASS: i32 = 348;
-/// `class->mCreationEffect`
-pub const EE_UNITS_UC_CREATION_EFFECT: i32 = 349;
-/// `gEffectManager->CreateUnitEffect(unit a, class->mCreationEffect, NULL, false, 0, 0)`
-pub const EE_UNITS_UC_CREATION_EFFECT_ON: i32 = 350;
-/// `gWorld.GetEffectManager()->CreateUnitEffect(unit a, class->mCreationEffect, NULL, false, 0, 0)`
-pub const EE_UNITS_UC_WORLD_CREATION_EFFECT_ON: i32 = 351;
-/// `EEUGRust::NewAttackUnit(complex unit a, unit b, false, false)`
-pub const EE_UNITS_UC_NEW_ATTACK_UNIT: i32 = 353;
-/// `f[0] = unit->mVelocity`
-pub const EE_UNITS_UC_VELOCITY_FIELD: i32 = 354;
-/// `f[0] = unit->GetVelocity()`
-pub const EE_UNITS_UC_GET_VELOCITY: i32 = 355;
 /// class `a`'s `LaunchProjectile(complex unit b, GE3DPoint(f[0], f[1], f[2]))`
 pub const EE_UNITS_UC_LAUNCH_PROJECTILE: i32 = 358;
 /// `unit->mIsSpecialAttack`
@@ -216,18 +206,6 @@ pub const EE_UNITS_UC_CAN_ATTACK_CLASS: i32 = 375;
 pub const EE_UNITS_UC_MOVE_PASSENGERS: i32 = 379;
 /// `f[0] = unit->mTurretAngles[b]`
 pub const EE_UNITS_UC_TURRET_ANGLE: i32 = 382;
-/// `class->mDeathClass`
-pub const EE_UNITS_UC_DEATH_CLASS: i32 = 383;
-/// `class->mDeathClass->CreateUnit(unit->GetTileX(), unit->GetTileY(), gWorld.mPlayers[0]->GetPlayerID(), 0, NULL)`
-pub const EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT: i32 = 385;
-/// `class->mDeathEffect`
-pub const EE_UNITS_UC_DEATH_EFFECT: i32 = 386;
-/// `gEffectManager->CreateUnitEffect(unit, class->mDeathEffect, NULL, 0, 0, 0)`
-pub const EE_UNITS_UC_DEATH_EFFECT_ON: i32 = 387;
-/// `unit->mStats->mDeathSound`
-pub const EE_UNITS_UC_DEATH_SOUND: i32 = 388;
-/// `gSoundManager->Play(sound a->mSampleID, f[0], f[1], f[2], sound a->mLooping, NULL)`
-pub const EE_UNITS_UC_PLAY_SOUND: i32 = 389;
 /// `unit->mUnitClass->mIsWall`
 pub const EE_UNITS_UC_UNIT_IS_WALL: i32 = 391;
 /// `unit->mPlayer->mComputerPlayer`
@@ -353,7 +331,7 @@ impl<H: UcHost + ?Sized> S<'_, H> {
 }
 
 /// The tile pair a `CreateUnit` statement takes in `b`
-fn tile_pair(x: i64, y: i64) -> i64 {
+pub(super) fn tile_pair(x: i64, y: i64) -> i64 {
     (x as u32 as i64) | ((y as u32 as i64) << 32)
 }
 
@@ -662,9 +640,9 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
     let size;
     let human;
     {
-        let mut s = S { h: &mut *h, class, unit };
+        let s = S { h: &mut *h, class, unit };
         s.h.read_transform(unit, &mut t.m);
-        remains = s.s(EE_UNITS_UC_REMAINS_CLASS) as u64;
+        remains = s.h.remains_class(class);
         if remains == 0 {
             return;
         }
@@ -689,7 +667,7 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
     if t.m[2][3] <= 0.0 || t.m[2][3].is_nan() {
         t.m[2][3] = 0.3;
     }
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     let id = i64::from(s.h.unit_player_id(s.unit));
     s.h.uc_typed(UcTypedOp::CreateUnitAt {
         op: EE_UNITS_UC_CREATE_AT_FOR,
@@ -717,35 +695,25 @@ fn unflatten(rows: &[f32; 16]) -> GeTransformation {
     t
 }
 
-/// The launched projectile's set up (both launches' tail): the creation effect (`world_effect`: through the world's
-/// effect manager), its launcher and owner, its attack goal, speed and height, then its class's launch
-#[allow(clippy::too_many_arguments)]
-fn arm_shot<H: UcHost + ?Sized>(
-    s: &mut S<'_, H>,
-    shot: u64,
-    shot_class: u64,
-    target: u64,
-    location: [f32; 3],
-    world_effect: bool,
-    velocity_op: i32,
-) {
-    if s.s(EE_UNITS_UC_CREATION_EFFECT) != 0 {
-        let op = if world_effect { EE_UNITS_UC_WORLD_CREATION_EFFECT_ON } else { EE_UNITS_UC_CREATION_EFFECT_ON };
-        s.a(op, shot);
+/// Both launch paths install the effect before setting the launcher and attack goal.
+fn arm_shot<H: UcHost + ?Sized>(s: &mut S<'_, H>, shot: u64, shot_class: u64, target: u64, location: [f32; 3]) {
+    let effect = s.h.class_profile(s.class).creation_effect;
+    if effect != 0 {
+        s.h.created(s.class, CreationEvent::Attach { unit: shot, effect, keep: false });
     }
     let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Launcher(s.class));
     s.a(EE_UNITS_UC_SET_OWNER, complex);
     let goal = if target != 0 {
         let complex = s.h.complex_handle(shot);
-        s.ab(EE_UNITS_UC_NEW_ATTACK_UNIT, complex, target as i64)
+        s.h.new_attack_goal(complex, target) as i64
     } else {
         let mut p = location;
         s.point(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, 0, 0, &mut p)
     };
     let complex = s.h.complex_handle(shot);
     s.ab(EE_UNITS_UC_SET_GOAL, complex, goal);
-    let velocity = s.float(velocity_op, 0, 0);
+    let velocity = s.h.unit_velocity(s.unit);
     let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Velocity(velocity));
     let unit = s.unit;
@@ -861,7 +829,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         target: complex,
         matrix: &t.m,
     });
-    arm_shot(&mut s, created, shot_class, target, location, true, EE_UNITS_UC_GET_VELOCITY);
+    arm_shot(&mut s, created, shot_class, target, location);
 }
 
 /// `LaunchFromTurret(unit, target, location)`: the class's projectile fired from the unit's turret weapon point
@@ -897,25 +865,24 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
         player: id,
     }) as u64;
     let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
-    arm_shot(&mut s, shot, projectile, target, location, false, EE_UNITS_UC_VELOCITY_FIELD);
+    arm_shot(&mut s, shot, projectile, target, location);
 }
 
 /// `UnitDied(unit)`: the death class spawned, the death effect and sound (not for ICBMs), the dying animation (not
 /// for walls); the unit uncommandable, its path dropped.
 pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_DEATH_CLASS) != 0 && s.h.unit_tile(unit) != 0 {
-        s.s(EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT);
-    }
+    s.h.place_death_class(class, unit);
     if s.h.producer_type(unit) != UNIT_TYPE_CP_ICBM {
-        if s.s(EE_UNITS_UC_DEATH_EFFECT) != 0 {
-            s.s(EE_UNITS_UC_DEATH_EFFECT_ON);
+        let effect = s.h.class_profile(class).death_effect;
+        if effect != 0 {
+            s.h.created(class, CreationEvent::Attach { unit, effect, keep: false });
         }
-        let sound = s.s(EE_UNITS_UC_DEATH_SOUND) as u64;
+        let sound = s.h.death_sound(unit);
         if sound != 0 {
             let mut f = [0.0f32; 4];
             s.f(EE_UNITS_UC_SOUND_PARAMETERS, sound, 0, 0, &mut f);
-            s.f(EE_UNITS_UC_PLAY_SOUND, sound, 0, 0, &mut f);
+            s.h.play_death_sound(sound, [f[0], f[1], f[2]]);
         }
     }
     s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(2));

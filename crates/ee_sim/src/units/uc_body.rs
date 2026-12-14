@@ -615,6 +615,55 @@ pub trait UcHost {
         crate::units::rec::current_tick().number
     }
 
+    fn unit_velocity(&mut self, unit: u64) -> f32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mVelocity).unwrap_or_default()
+    }
+    fn new_attack_goal(&mut self, unit: u64, target: u64) -> u64 {
+        crate::units::goal_calls::attack(false, unit, target, false)
+    }
+    fn remains_class(&mut self, class: u64) -> u64 {
+        crate::world::game_hooks::with_world(|w| {
+            let id = w.unit_classes().by_handle(class)?.links.mRemainsClass?;
+            Some(w.class(id)?.as_handle())
+        })
+        .unwrap_or_default()
+    }
+    fn place_death_class(&mut self, class: u64, unit: u64) {
+        #[cfg(not(test))]
+        {
+            let spec = crate::units::rec::with_world_unit(unit, |w, u| {
+                let id = w.unit_classes().by_handle(class)?.links.mDeathClass?;
+                let death = w.class(id)?.as_handle();
+                w.map()?.tile_at_pos(u.rts.mTile?)?;
+                let owner = crate::world::WorldView::from_world(w)?.player(0)?.id();
+                Some((death, owner, u.rts.mTileX, u.rts.mTileY))
+            })
+            .flatten();
+            if let Some((death, owner, x, y)) = spec {
+                crate::units::uc_fwd_view::create_unit(
+                    death,
+                    0,
+                    crate::units::uc_create::tile_pair(x.into(), y.into()),
+                    owner as i32 as i64,
+                    false,
+                );
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected death class {class} {unit}")
+    }
+    fn death_sound(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_read(|t| {
+            Some(crate::units::rec::unit_view(t, unit)?.stats()?.links().mDeathSound.raw() as u64)
+        })
+        .unwrap_or_default()
+    }
+    fn play_death_sound(&mut self, sound: u64, parameters: [f32; 3]) {
+        #[cfg(not(test))]
+        crate::units::audio::play(sound, crate::units::audio::Playback::Spatial(parameters));
+        #[cfg(test)]
+        panic!("unexpected sound {sound} {parameters:?}")
+    }
     fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
         #[cfg(not(test))]
         match placement {

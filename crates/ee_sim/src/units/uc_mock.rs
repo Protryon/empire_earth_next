@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub velocity: f32,
+    pub velocity_reads: Vec<u64>,
     pub command: i64,
     pub command_reads: Vec<(u64, usize)>,
     pub stopped_effects: Vec<u64>,
@@ -72,6 +74,11 @@ pub struct Mock {
     pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
     pub allocations: Vec<(u64, u64, Placement)>,
+    pub attack_goal: u64,
+    pub remains: u64,
+    pub death_calls: Vec<(u64, u64)>,
+    pub death_audio: u64,
+    pub sounds_played: Vec<(u64, [f32; 3])>,
     pub new_unit: u64,
     pub notices: Vec<CreationEvent>,
     pub projections: Vec<[f32; 3]>,
@@ -111,6 +118,10 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn with_velocity(mut self, v: f32) -> Self {
+        self.velocity = v;
+        self
+    }
     pub fn with_command(mut self, command: i64) -> Self {
         self.command = command;
         self
@@ -291,6 +302,25 @@ impl UcHost for Mock {
         self.clock.number
     }
 
+    fn unit_velocity(&mut self, unit: u64) -> f32 {
+        self.velocity_reads.push(unit);
+        self.velocity
+    }
+    fn new_attack_goal(&mut self, _: u64, _: u64) -> u64 {
+        self.attack_goal
+    }
+    fn remains_class(&mut self, _: u64) -> u64 {
+        self.remains
+    }
+    fn place_death_class(&mut self, class: u64, unit: u64) {
+        self.death_calls.push((class, unit));
+    }
+    fn death_sound(&mut self, _: u64) -> u64 {
+        self.death_audio
+    }
+    fn play_death_sound(&mut self, sound: u64, parameters: [f32; 3]) {
+        self.sounds_played.push((sound, parameters));
+    }
     fn new_location(&mut self, p: [f32; 3]) -> u64 {
         self.locations_3d.push(p);
         self.forced_move
