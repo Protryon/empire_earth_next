@@ -628,6 +628,51 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
+        #[cfg(not(test))]
+        match placement {
+            crate::units::uc_create::Placement::Tile(tile) => {
+                crate::units::eu_more::game::create_unit(class, tile, player)
+            }
+            crate::units::uc_create::Placement::Complex { matrix, queues } => {
+                crate::units::u12a_small::game::cu_create_init(class, &matrix, player, queues)
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected allocation {class} {player} {placement:?}")
+    }
+    fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
+        #[cfg(not(test))]
+        event.apply(class);
+        #[cfg(test)]
+        panic!("unexpected creation event {class} {event:?}");
+    }
+    fn placement_player(&mut self, id: i64) -> u64 {
+        crate::units::rec::with_read(|t| crate::world::WorldView::global(t)?.player(id as usize).map(|p| p.handle()))
+            .unwrap_or_default()
+    }
+    fn project_ground(&mut self, map: u64, point: [f32; 3]) -> [f32; 3] {
+        #[cfg(test)]
+        panic!("unexpected map projection {map} {point:?}");
+        #[cfg(not(test))]
+        crate::terrain::ground::project(map, point)
+    }
+    fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32) {
+        #[cfg(not(test))]
+        {
+            use crate::units::uu::UuHost;
+            let mesh = if map == 0 { crate::units::uu_host::Game.map() } else { map };
+            crate::units::cls_level_host::ee_units_lv_level_ground(
+                class,
+                mesh,
+                xy[0] as u32 as u64,
+                xy[1] as u32 as u64,
+                height,
+            );
+        }
+        #[cfg(test)]
+        panic!("unexpected leveling {class} {map} {xy:?} {height}")
+    }
     /// Complex units use their model position, simple units the centre of the tile at its height.
     fn world_position(&mut self, unit: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of(unit)

@@ -239,12 +239,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
     let world = || x.world();
     Some(match op {
         // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
-        EE_UNITS_UC_PENDING_PUSH => {
-            crate::units::player_lists::with_lists_mut(a, |l| {
-                l.lists[crate::units::player_lists::EE_UNITS_LISTS_PENDING as usize].push(b as u64);
-            });
-            0
-        }
         // Resolve the source and its linked records together. NEXT_PART alone
         // treats a null argument as a request for the receiver's successor.
         EE_UNITS_UC_HEAL_EFFECT
@@ -384,10 +378,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
             p.mNumUnits -= 1;
             long(p.mNumUnits)
         }),
-        EE_UNITS_UC_NUM_UNITS_INC => {
-            with_class_mut(&cls()?, |p| p.mNumUnits += 1);
-            0
-        }
         EE_UNITS_UC_R_ACTIVE_GROUP => u()?.active_group_handle() as i64,
         EE_UNITS_UC_R_STATS_INVERSE_VELOCITY => {
             f[0] = u()?.stats()?.upgrade().fields.mInverseMaxVelocity;
@@ -428,8 +418,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         }
         // the creations', launches' and deaths'
         EE_UNITS_UC_WORLD_MAP => world()?.map().map_or(0, |m| m.handle() as i64),
-        EE_UNITS_UC_PLAYER_AT => world()?.player(b as usize).map_or(0, |p| p.handle() as i64),
-        EE_UNITS_UC_ATTACHED_EFFECT => cls()?.links().mAttachedEffect.raw() as i64,
         EE_UNITS_UC_PLAYER_ID => i64::from(x.op()?.id()),
         EE_UNITS_UC_REMAINS_CLASS => crate::world::unit_class::class_id_to_handle(cls()?.links().mRemainsClass) as i64,
         EE_UNITS_UC_PROJECTILE_CLASS => cls()?.projectile_class_handle() as i64,

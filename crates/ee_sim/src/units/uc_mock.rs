@@ -4,7 +4,7 @@
 
 use crate::units::uc_anim::UcRegions;
 use crate::units::uc_body::{UcHost, UnitEdit};
-use crate::units::uc_create::UcCreateRust;
+use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
 use std::collections::BTreeMap;
 
@@ -37,6 +37,13 @@ pub struct Mock {
     pub volcano_missing: bool,
     pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
+    pub allocations: Vec<(u64, u64, Placement)>,
+    pub new_unit: u64,
+    pub notices: Vec<CreationEvent>,
+    pub projections: Vec<[f32; 3]>,
+    pub projected: Option<[f32; 3]>,
+    pub levels: Vec<f32>,
+    pub leveled: Option<f32>,
     pub creation_reads: Vec<(usize, u64)>,
     /// Number of host calls completed at each edit, target handle and value.
     pub edits: Vec<(usize, u64, UnitEdit)>,
@@ -63,6 +70,10 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn allocating(mut self, unit: u64) -> Self {
+        self.new_unit = unit;
+        self
+    }
     pub fn with_coords(mut self, x: i32, y: i32) -> Self {
         self.coords = [x, y];
         self
@@ -187,6 +198,26 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn allocate_unit(&mut self, class: u64, player: u64, placement: Placement) -> u64 {
+        self.allocations.push((class, player, placement));
+        self.new_unit
+    }
+    fn created(&mut self, _class: u64, event: CreationEvent) {
+        self.notices.push(event);
+    }
+    fn placement_player(&mut self, _id: i64) -> u64 {
+        0
+    }
+    fn project_ground(&mut self, _map: u64, point: [f32; 3]) -> [f32; 3] {
+        self.projections.push(point);
+        self.projected.unwrap_or(point)
+    }
+    fn level_ground(&mut self, _class: u64, _map: u64, _xy: [i32; 2], height: &mut f32) {
+        self.levels.push(*height);
+        if let Some(z) = self.leveled {
+            *height = z;
+        }
+    }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         self.coord_reads.push(unit);
         self.coords

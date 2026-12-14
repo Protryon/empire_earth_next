@@ -533,7 +533,7 @@ pub fn create_unit<H: UcHost + ?Sized>(
     } else if s.h.tile_at([x as i32, y as i32]) != 0 {
         let mut ground = [cx, cy, 0.0f32];
         let map = s.s(EE_UNITS_UC_WORLD_MAP) as u64;
-        s.point(EE_UNITS_UC_GROUND_POINT, map, 0, 0, &mut ground);
+        ground = s.h.project_ground(map, ground);
         ground[2] += BUILDING_LIFT;
         t.m[0][3] = ground[0];
         t.m[1][3] = ground[1];
