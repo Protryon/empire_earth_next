@@ -7,6 +7,7 @@ pub(crate) struct Building {
     quarter: i32,
     disabled: bool,
     turned: bool,
+    power: Option<(u64, u64)>,
     converting: bool,
     ended: Option<(u64, u64)>,
     mine: Option<(u64, u64)>,
@@ -61,8 +62,8 @@ impl UcbRust for Mock {
     fn regenerates(&mut self, _: u64) -> bool {
         false
     }
-    fn regenerate_power(&mut self, _: u64, _: u64) {
-        unreachable!()
+    fn regenerate_power(&mut self, class: u64, unit: u64) {
+        self.building.power = Some((class, unit));
     }
     fn converting(&mut self, _: u64) -> bool {
         self.building.converting
@@ -229,6 +230,7 @@ fn an_armed_building_ticks_and_rots() {
 fn a_converting_temple_keeps_its_conversion_effects() {
     let mut h = Mock::default().answer(EE_UNITS_UC_COMMAND_KIND, ACTION_CONVERT_ENEMY_UNIT);
     assert!(priest_update(&mut h, 1, 2));
+    assert_eq!(h.building.power, Some((1, 2)));
     assert!(h.building.ended.is_none());
     let mut h = Mock::default();
     h.building.converting = true;
