@@ -31,11 +31,6 @@ impl Default for EeScenarioHostContext {
     }
 }
 
-/// A name list out (`Get*Names`): the names' bytes, Rust-owned (was a C++
-/// `std::vector<UWideString>`).
-///
-/// cbindgen:ignore
-pub type EeScenarioNames = Vec<Vec<u8>>;
 
 /// `IDS_SE_MAP_NONE` ("<NONE>"): a media name meaning no file.
 pub const EE_SCENARIO_IDS_SE_MAP_NONE: u16 = 20009;
@@ -1122,11 +1117,6 @@ pub mod game {
         } else {
             text::import(&mut lists, &mut doc, kind, validate)
         }
-    }
-
-    /// `EEScenarioManager::Get*Names` into `out`.
-    pub fn ee_scenario_en_list_names(m: *mut c_void, list: u32, out: &mut EeScenarioNames) {
-        LiveLists::collect_names(mgr_id(m), list, out);
     }
 
     // -------------------------------------------------------------------------------------------- the area

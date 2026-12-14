@@ -335,6 +335,11 @@ pub trait SeplHost {
         String::new()
     }
 
+    /// Owned labels for a trigger or effect selector, in scenario order.
+    fn target_names(&mut self, _kind: ee_sim::scenario::lists::NameList) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
     /// Trigger pages borrow text and object lists only during a synchronous request.
     fn trigger(
         &mut self,
