@@ -1254,9 +1254,9 @@ pub(crate) fn cls(
             }
             0
         }
-        crate::units::cls_status_host::EE_UNITS_CLS_ST_AREA_CLOAK => {
-            i64::from((crate::host::game().ee_screens_ael_apply_modifiers)(a as usize, 3, 0))
-        }
+        crate::units::cls_status_host::EE_UNITS_CLS_ST_AREA_CLOAK => i64::from(
+            crate::world::game_hooks::area_records().apply_modifiers(a, crate::tech::area_records::Modifier::Cloak),
+        ),
         crate::units::cls_host::EE_UNITS_CLS_SET_LOCATION => {
             crate::units::u12a_small::game::cu_set_location(a, io.p[0], io.p[1], io.p[2], false);
             0

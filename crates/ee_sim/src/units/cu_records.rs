@@ -543,6 +543,7 @@ pub(super) enum Field {
     ClearCloakedTime,
     ClearCloakable,
     ClearCloaked,
+    ReplaceAffecting(crate::tech::area_effect::EeAreaEffectList),
     ResetEffectCount,
     CountEffect,
     ClearGarrison,
@@ -663,6 +664,7 @@ impl Field {
             Self::ClearCloakedTime => cx.mCloaked = 0,
             Self::ClearCloakable => cx.mIsCloakable = false,
             Self::ClearCloaked => cx.mIsCloaked = false,
+            Self::ReplaceAffecting(kept) => cx.mAffectingAreaEffects = kept,
             Self::ResetEffectCount => cx.mNumAreaEffects = 0,
             Self::CountEffect => cx.mNumAreaEffects = cx.mNumAreaEffects.wrapping_add(1),
             Self::ClearGarrison => crate::units::u12a_small::clear_garrison(cx),
@@ -727,6 +729,15 @@ mod tests {
             Access::Read(handle, query) => query.get(world, handle),
             Access::Write(handle, change) => change.apply(world, handle),
         }
+    }
+
+    #[test]
+    fn area_effect_replacement_installs_the_retained_handles() {
+        let mut unit = Unit::new(true);
+        let mut list = crate::tech::area_effect::EeAreaEffectList::default();
+        list.items.push(crate::ids::AreaEffectHandle::from_raw(1).unwrap());
+        Field::ReplaceAffecting(list.clone()).apply(&mut unit);
+        assert_eq!(unit.complex.mAffectingAreaEffects.items, list.items);
     }
 
     #[test]

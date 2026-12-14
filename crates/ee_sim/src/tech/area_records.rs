@@ -12,6 +12,13 @@ use crate::tech::area_effect::{
 };
 use crate::units::rec;
 
+/// The two operations applied to a unit's entire list. Cloak starts
+/// with no strength, damage starts with the unmodified hit.
+pub(crate) enum Modifier {
+    Damage(i32),
+    Cloak,
+}
+
 pub struct AreaRecords {
     pub effects: Store<AreaEffectHead>,
     pub templates: Store<AreaEffectTemplateHead>,
@@ -128,6 +135,78 @@ impl AreaRecords {
         let e = self.fields(effect);
         ae::radius(&mut Owner(e.mUnit), &self.template(&e))
     }
+    fn strength(&self, effect: AreaEffectHandle) -> u32 {
+        let e = self.fields(effect.raw());
+        ae::strength(&mut Owner(e.mUnit), &e, &self.template(&e)) as u32
+    }
+
+    /// Resolve groups using the template kind and strength using the instance
+    /// kind. Ties keep the first occurrence. A stronger replacement goes last.
+    fn winners(&self, items: &[AreaEffectHandle]) -> ae::EeAreaEffectList {
+        let mut kept = Vec::new();
+        let mut kinds = Vec::new();
+        for &effect in items {
+            let kind = self.template(&self.fields(effect.raw())).mKind;
+            if let Some(i) = kinds.iter().position(|&k| ae::same_group(kind, k)) {
+                if self.strength(effect) <= self.strength(kept[i]) {
+                    continue;
+                }
+                kept.remove(i);
+                kinds.remove(i);
+            }
+            kept.push(effect);
+            kinds.push(kind);
+        }
+        ae::EeAreaEffectList { items: kept }
+    }
+
+    /// Selection reads only fields. Snapshot once so owner queries can freely
+    /// borrow the unit arena. The original list still owns all its references.
+    pub fn strongest(&self, unit: u64) -> ae::EeAreaEffectList {
+        let list = rec::with_unit(unit, |u| u.complex.mAffectingAreaEffects.clone()).expect("live unit");
+        self.winners(&list.items)
+    }
+
+    /// Retain the entire replacement before releasing any original reference.
+    /// The caller installs the result after the final destructor returns.
+    #[cfg(not(test))]
+    pub(crate) fn replace_affecting(&self, unit: u64) -> ae::EeAreaEffectList {
+        let kept = self.strongest(unit);
+        for effect in &kept.items {
+            self.effects.retain(effect.raw());
+        }
+        release_list(unit, UnitEffectList::Affecting);
+        kept
+    }
+
+    /// Every modifier sees the original value. A graphic can re-enter the
+    /// simulation, so re-resolve the next entry after each application.
+    pub(crate) fn apply_modifiers(&self, unit: u64, request: Modifier) -> i32 {
+        let (kind, value) = match request {
+            Modifier::Damage(hit) => (ae::EE_AREA_EFFECT_MODIFY_DAMAGE, hit),
+            Modifier::Cloak => (ae::EE_AREA_EFFECT_MODIFY_CLOAK, 0),
+        };
+        use crate::world::effects::{effects, EffectPlace, EffectRequest};
+        let mut out = value;
+        let mut index = 0;
+        while let Some(effect) =
+            rec::with_unit(unit, |u| u.complex.mAffectingAreaEffects.items.get(index).copied()).expect("live unit")
+        {
+            let e = self.fields(effect.raw());
+            if let Some(modified) = ae::modify(&mut Owner(e.mUnit), &e, &self.template(&e), kind, value) {
+                out = modified;
+                if let Some(graphic) = self.templates.read(e.mTemplate.unwrap().raw(), |t| t.links.mGraphicEffect) {
+                    effects().create(&EffectRequest {
+                        graphic_effect: graphic.raw() as u64,
+                        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+                    });
+                }
+            }
+            index += 1;
+        }
+        out
+    }
+
     pub fn level(&self, effect: usize) -> i32 {
         let e = self.fields(effect);
         ae::level(&mut Owner(e.mUnit), &e, &self.template(&e))
@@ -245,6 +324,47 @@ mod tests {
         with_world_mut(|w| {
             UnitEdit::ClearReleasedEffects(UnitEffectList::Generated).apply_in(w, unit).unwrap();
             assert!(w.units().get(id).unwrap().complex.mAreaEffects.items.is_empty());
+            w.units_mut().remove(id);
+        });
+    }
+
+    #[test]
+    fn strongest_groups_preserve_ties_apply_unsigned_order_and_append_winners() {
+        let records = AreaRecords::default();
+        let make = |kind, level| {
+            let t = records.templates.insert(AreaEffectTemplateHead {
+                count: EeAreaEffectCount { mReferenceCount: 1 },
+                fields: EeAreaEffectTemplateFields { mKind: kind, mLevel: level, ..Default::default() },
+                links: Default::default(),
+            });
+            AreaEffectHandle::from_raw(records.effects.insert(AreaEffectHead {
+                count: EeAreaEffectCount { mReferenceCount: 1 },
+                fields: EeAreaEffectFields {
+                    mTemplate: crate::ids::AreaTemplateHandle::from_raw(t),
+                    mKind: kind,
+                    mMax: level,
+                    mCount: level,
+                    ..Default::default()
+                },
+            }))
+            .unwrap()
+        };
+        let first = make(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, 3);
+        let other = make(ae::EE_AREA_EFFECT_HEALING, 9);
+        for (level, replace) in [(2, false), (3, false), (5, true), (-1, true)] {
+            let next = make(ae::EE_AREA_EFFECT_MORALE, level);
+            let got = records.winners(&[first, other, next]);
+            assert_eq!(got.items, if replace { [other, next] } else { [first, other] });
+        }
+        let (_, unit) = crate::world::game_hooks::with_world_mut(|w| {
+            let mut u = Box::new(crate::world::Unit::new(true));
+            u.complex.mAffectingAreaEffects.items = vec![first, other, make(ae::EE_AREA_EFFECT_MORALE, 5)];
+            w.units_mut().insert(u, false)
+        });
+        assert_eq!(records.apply_modifiers(unit, Modifier::Damage(100)), 50);
+        assert_eq!(records.apply_modifiers(unit, Modifier::Cloak), 0);
+        crate::world::game_hooks::with_world_mut(|w| {
+            let id = w.units().id_of_handle(unit).unwrap();
             w.units_mut().remove(id);
         });
     }

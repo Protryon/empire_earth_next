@@ -701,11 +701,6 @@ pub(in crate::units) fn cu(
     let sound_raw = || crate::ids::SoundInstanceHandle::opt_raw(with_unit(unit, |u| u.complex.mSound).flatten());
     let world = |f: i32| cgq_world(f, unit, a, 0, None, None);
     Some(match op {
-        // the area-effect lists (ee_game screens area_effect_ffi.rs)
-        EE_UNITS_CU_AFFECTING_KEEP_STRONGEST => {
-            (crate::host::game().ee_screens_ael_keep_strongest)(unit as usize);
-            0
-        }
         crate::units::u12a_small::EE_UNITS_CU_T_PM_SET_MODEL => {
             set_unit_pm_model(unit, crate::geom::model_handle::ModelHandle::from_raw(a));
             0
@@ -1354,12 +1349,12 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             0
         }
         EE_UNITS_EUM_RANDOM => crate::units::uc_view::physics_random_range(b as i32, c as i32) as i64,
-        crate::units::eu_hit::EE_UNITS_EU_APPLY_MODIFIERS => i64::from((crate::host::game()
-            .ee_screens_ael_apply_modifiers)(
-            crate::units::rec::complex_handle(unit) as usize,
-            1,
-            b as i32,
-        )),
+        crate::units::eu_hit::EE_UNITS_EU_APPLY_MODIFIERS => {
+            i64::from(crate::world::game_hooks::area_records().apply_modifiers(
+                crate::units::rec::complex_handle(unit),
+                crate::tech::area_records::Modifier::Damage(b as i32),
+            ))
+        }
         // gDoppelgangerManager.GetDoppelganger(tile a, this, mPlayer->mPlayerID) != NULL (dm_body.rs)
         EE_UNITS_EU_HAS_DOPPELGANGER => {
             use crate::units::unit_geom::with_unit;

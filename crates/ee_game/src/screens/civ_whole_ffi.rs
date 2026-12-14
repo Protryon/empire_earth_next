@@ -200,17 +200,6 @@ pub fn ee_screens_aes_load(file: *mut c_void) -> i32 {
     })
 }
 
-/// Apply each matching effect to the supplied value and return the last result.
-pub fn ee_screens_ael_apply_modifiers(unit: usize, kind: i32, value: i32) -> i32 {
-    crate::screens::area_effect_lists::apply_modifiers(
-        &mut crate::screens::game_cpp::Ffi,
-        EffectList(unit, UnitEffectList::Affecting),
-        kind,
-        value,
-        unit,
-    )
-}
-
 pub fn ee_screens_ael_remove(unit: usize, kind: i32) -> bool {
     crate::screens::area_effect_lists::remove(
         &mut crate::screens::game_cpp::Ffi,

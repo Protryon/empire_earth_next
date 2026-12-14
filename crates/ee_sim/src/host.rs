@@ -58,8 +58,6 @@ pub struct GameHost {
     pub ee_gamecpp_mx_sight: fn(*mut c_void, *mut c_void, f32, f32, f32, bool, bool),
     pub ee_screens_ae_dereference: fn(Option<AreaEffectHandle>),
     pub ee_screens_ae_removed_from: fn(usize, usize),
-    pub ee_screens_ael_keep_strongest: fn(usize),
-    /// `EEWorld::ResortUnit` (gamecpp)
     pub ee_gamecpp_world_resort: fn(*mut c_void),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
     pub ee_gamecpp_find_loaded_ghost_unit: fn(u32) -> *mut c_void,
@@ -71,8 +69,7 @@ pub struct GameHost {
     /// the minimap's unit move and sight cell count (gamecpp minimap.rs)
     pub ee_gamecpp_minimap_move_unit: fn(u64, i32, i32, i32, i32),
     pub ee_gamecpp_minimap_count_cell: fn(i32, i32, bool),
-    /// the area-effect list's modifiers, a new area effect of the manager (screens)
-    pub ee_screens_ael_apply_modifiers: fn(usize, i32, i32) -> i32,
+    /// A new area effect of the manager (screens)
     pub ee_screens_aem_create: fn(u64, usize) -> usize,
     /// the camera's units cleared (gamecpp camera_io.rs), a doppelganger's minimap dot (gamecpp minimap.rs)
     pub ee_screenscpp_camera_clear_unit_a: fn(),
