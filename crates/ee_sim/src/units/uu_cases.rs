@@ -12,6 +12,7 @@ use crate::World;
 /// other hosts without entering the arena. Linked records are resolved within the same read.
 #[derive(Clone, Copy)]
 enum Field {
+    PowerSet(i32),
     SamePlayer(u64),
     EnemyOf(u64),
     Player,
@@ -86,6 +87,11 @@ fn read_field(field: Field, a: u64) -> i64 {
     crate::world::game_hooks::with_world(|w| field.read_in(w, a))
 }
 
+/// Resolve the civilization power and its linked unit set before releasing the world.
+pub(super) fn power_set(power: i32) -> i64 {
+    read_field(Field::PowerSet(power), 0)
+}
+
 impl Field {
     fn read_in(self, w: &World, a: u64) -> i64 {
         use Field::*;
@@ -97,6 +103,10 @@ impl Field {
         let table = |index: i64| usize::try_from(index).ok().and_then(|i| w.unit_classes().handle_at(i));
         let stats = |h| w.upgrade(crate::ids::StatsHandle::opt_u64(unit_in(w, h)?.unit.mStats));
         match self {
+            PowerSet(power) => {
+                let index = w.civ_tables.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
+                crate::app::unit_sets::set_handle_in(w, index) as i64
+            }
             EnemyOf(other) => {
                 let Some(us) = w.player_by_handle(player(a) as u64) else { return 0 };
                 let Some(them) = w.player_by_handle(player(other) as u64) else { return 0 };

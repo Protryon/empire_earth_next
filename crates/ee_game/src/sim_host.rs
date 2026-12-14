@@ -105,7 +105,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_app_camera_unit: crate::app::camera_ffi::ee_app_camera_unit,
     ee_rts_unit_invalidate: crate::rts::units::ffi::ee_rts_unit_invalidate,
     ee_rts_player_kill_unit: crate::rts::units::ffi::ee_rts_player_kill_unit,
-    ee_gamecpp_world_resource_users: crate::gamecpp::world::ee_gamecpp_world_resource_users,
     ee_gamecpp_minimap_move_unit: crate::gamecpp::minimap::ee_gamecpp_minimap_move_unit,
     ee_gamecpp_minimap_count_cell: crate::gamecpp::minimap::count_cell,
     ee_screens_ael_apply_modifiers: crate::screens::civ_whole_ffi::ee_screens_ael_apply_modifiers,

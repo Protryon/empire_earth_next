@@ -1,7 +1,7 @@
 //! The game world's own bodies (was EEWorld.cpp, 0x137ba3..0x13e967): the game's setup from a game state
 //! (`StartGame`, `CreatePlayers`, `AddComputerPlayers`), its tear-down (`Clear`, `RemoveAllUnits`, `Reset`), the
 //! replacement of a player, the queued placements and the x-sorted unit list (`PlaceQueuedUnits`, `ResortUnit`), the
-//! active lists' queues, the resource users, the diplomacy and slot moves, the shared media, the time of day. Each
+//! active lists' queues, the diplomacy and slot moves, the shared media, the time of day. Each
 //! C++ call or member is a case of EEGameOps.cpp ([`super::EeGameCpp`]); EEWorld's methods forward here.
 //!
 //! The order of every call is the C++'s: the sight scope of the revealed map (TSGT), the load progress, the locks.
@@ -1674,36 +1674,6 @@ pub(crate) fn screen_to_world(vp: &ee_render::geval::viewport::GeViewport, [px, 
     [x * size, 0.0, -(y * size)]
 }
 
-/// EEWorld's resource users (the C++'s `mResourceUsers`, +0x9a4): a resource unit's gatherer count by the unit's
-/// handle id. Looked up only, never iterated, never cleared (the world's lifetime: the C++ map was gWorld's member).
-static RESOURCE_USERS: std::sync::Mutex<std::collections::BTreeMap<u32, u32>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
-
-/// EEWorld::ReleaseResourceUser (`delta` -1), AddResourceUser (1), GetResourceUsers (0): a resource unit's gatherer
-/// count (an untracked unit starts at 0 when read, 1 when added, and is left alone when released).
-pub fn ee_gamecpp_world_resource_users(_w: *mut c_void, u: *mut c_void, delta: i32) -> u32 {
-    // EEUnitHandle's key: the RTSUnit's id
-    let id = rts(u as P).mUnitID as u32;
-    resource_users(&mut RESOURCE_USERS.lock().unwrap_or_else(|e| e.into_inner()), id, delta)
-}
-
-fn resource_users(map: &mut std::collections::BTreeMap<u32, u32>, id: u32, delta: i32) -> u32 {
-    match delta {
-        -1 => {
-            if let Some(n) = map.get_mut(&id).filter(|n| **n > 0) {
-                *n -= 1;
-            }
-            0
-        }
-        1 => {
-            let n = map.entry(id).or_insert(0);
-            *n = n.wrapping_add(1);
-            0
-        }
-        _ => *map.entry(id).or_insert(0),
-    }
-}
-
 fn dump_file_bytes(file: P, bytes: &[u8]) {
     // SAFETY: `file` is a live `FSFileSpec*`
     let fp = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).stream;
@@ -1774,23 +1744,6 @@ mod tests {
         assert_eq!(screen_to_world(&vp, [512.0, 384.0]), [0.0; 3]);
         assert_eq!(screen_to_world(&vp, [256.0, 128.0]), [-16.0, 0.0, 16.0]);
         assert_eq!(screen_to_world(&vp, [1024.0, 768.0]), [32.0, 0.0, -24.0]);
-    }
-
-    #[test]
-    fn resource_users_count_as_the_cpp_map_did() {
-        let mut m = std::collections::BTreeMap::new();
-        assert_eq!(resource_users(&mut m, 7, -1), 0);
-        assert!(m.is_empty(), "a release of an untracked unit adds nothing");
-        assert_eq!(resource_users(&mut m, 7, 0), 0);
-        assert_eq!(m.get(&7), Some(&0), "a read adds the unit at 0");
-        resource_users(&mut m, 7, -1);
-        assert_eq!(m.get(&7), Some(&0), "not below 0");
-        resource_users(&mut m, 7, 1);
-        resource_users(&mut m, 7, 1);
-        resource_users(&mut m, 8, 1);
-        resource_users(&mut m, 7, -1);
-        assert_eq!(resource_users(&mut m, 7, 0), 1);
-        assert_eq!(resource_users(&mut m, 8, 0), 1);
     }
 
     #[test]
