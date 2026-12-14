@@ -160,8 +160,7 @@ impl ActionReads<'_> {
         let _ = healee;
         #[cfg(not(test))]
         {
-            let op = GoalAction::NewHeal;
-            let goal = crate::units::goal_calls::ee_units_goal_new_io(15, false, op, healee, 0, None);
+            let goal = crate::units::goal_calls::heal(false, healee);
             crate::units::goals::ee_units_unit_set_goal(self.host.unit, goal, mode != 0, 0);
         }
     }
@@ -179,8 +178,7 @@ impl ActionReads<'_> {
         {
             let storage = ucn_noted::ee_units_ucn_find_storage(self.host.class, self.host.unit, any);
             if storage != 0 {
-                let op = GoalAction::NewGather;
-                let goal = crate::units::goal_calls::ee_units_goal_new_io(6, false, op, 0, storage, None);
+                let goal = crate::units::goal_calls::gather(false, 0, storage);
                 crate::units::goals::ee_units_unit_set_goal(self.host.unit, goal, false, 0);
             }
         }

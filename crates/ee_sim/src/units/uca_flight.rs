@@ -2,7 +2,7 @@
 //! after any unit and class reads that supply its arguments have finished.
 use super::*;
 use crate::ids::AtcId;
-use crate::unit_ids::EEUnitGoalKind as K;
+
 use crate::units::cu_body::{self, game::ee_units_cu_body};
 use crate::units::host_fwd::p;
 use crate::units::rust_goal::GoalAction;
@@ -210,14 +210,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         control.map_or(0, |id| atc::host_queue_request(id, p(self.home(unit)), p(unit), 1))
     }
     fn attack_ground(&mut self, unit: u64, target: [f32; 3], flag: bool) {
-        let goal = goal_calls::ee_units_goal_new_point(
-            K::kGoalAttackGround as u8,
-            flag,
-            GoalAction::NewGround,
-            target[0],
-            target[1],
-            target[2],
-        );
+        let goal = crate::units::goal_calls::attack_ground(flag, [target[0], target[1], target[2]]);
         self.set_goal(unit, goal);
     }
     fn velocity(&mut self, unit: u64) -> f32 {

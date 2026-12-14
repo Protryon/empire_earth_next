@@ -139,16 +139,7 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
             0
         }
         EE_COMBAT_W_AG_NEW_ATTACK => {
-            let goal = crate::units::goal_calls::ee_units_goal_new_call(
-                2,
-                false,
-                GoalAction::NewAttack,
-                object,
-                other,
-                0,
-                0,
-                0,
-            );
+            let goal = crate::units::goal_calls::attack(false, object, other, false);
             ctx.borrow_mut().attacked_goal = goal;
             0
         }

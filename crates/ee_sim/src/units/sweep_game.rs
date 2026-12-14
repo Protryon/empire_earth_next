@@ -10,10 +10,7 @@ use std::os::raw::c_void;
 use crate::units::cls_dispatch::{
     EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_IS_BUILDING, EE_UNITS_BODY_IS_LAND_BUILDING,
 };
-use crate::units::goal_calls::{
-    ee_units_goal_new_call, ee_units_goal_new_io, ee_units_goal_new_location, ee_units_goal_new_point,
-    ee_units_goal_point, ee_units_location_goal_set_group,
-};
+use crate::units::goal_calls::{ee_units_goal_new_location, ee_units_goal_point, ee_units_location_goal_set_group};
 use crate::units::group_obj::{ee_units_player_groups_len, ee_units_player_groups_push, EeUnitsGroup};
 
 use crate::units::unit_sweep::*;
@@ -23,12 +20,6 @@ use crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING as PENDING;
 /// `true ? 13 : 14`: the group's `AddMember(unit, true)`
 const GROUP_ADD_MEMBER: i32 = 13;
 /// the goal kinds (`EEUnitGoal::New*`'s first argument)
-const KIND_ATTACK_UNIT: u8 = 2;
-const KIND_GATHER: u8 = 6;
-const KIND_UNLOAD: u8 = 8;
-const KIND_PATROL: u8 = 9;
-const KIND_EXPLORE: u8 = 10;
-const KIND_HEAL: u8 = 15;
 
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
@@ -98,16 +89,9 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             let class = crate::units::rec::unit_class_handle(a);
             i64::from(crate::units::uc_produce::game::ee_units_uc_produce(p(class), p(a), p(b), false))
         }
-        EE_UNITS_SWEEP_OP_NEW_ATTACK_ORDER | EE_UNITS_SWEEP_OP_GOAL_ATTACK_UNIT => goal(ee_units_goal_new_call(
-            KIND_ATTACK_UNIT,
-            true,
-            crate::units::rust_goal::GoalAction::NewAttack,
-            a,
-            b,
-            0,
-            0,
-            0,
-        )),
+        EE_UNITS_SWEEP_OP_NEW_ATTACK_ORDER | EE_UNITS_SWEEP_OP_GOAL_ATTACK_UNIT => {
+            goal(crate::units::goal_calls::attack(true, a, b, false))
+        }
         EE_UNITS_SWEEP_OP_POSITION => {
             let [x, y, z] = position(a);
             pt[..3].copy_from_slice(&[x, y, z]);
@@ -171,36 +155,16 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
         EE_UNITS_SWEEP_OP_GOAL_MOVE => {
             goal(ee_units_goal_new_location(true, pt[0], pt[1], pt[2], true, pt[3] != 0.0, pt[3], false, 0))
         }
-        EE_UNITS_SWEEP_OP_GOAL_ATTACK_GROUND => goal(ee_units_goal_new_point(
-            crate::unit_ids::EEUnitGoalKind::kGoalAttackGround as u8,
-            true,
-            crate::units::rust_goal::GoalAction::NewGround,
-            pt[0],
-            pt[1],
-            pt[2],
-        )),
-        EE_UNITS_SWEEP_OP_GOAL_GATHER => {
-            goal(ee_units_goal_new_io(KIND_GATHER, true, crate::units::rust_goal::GoalAction::NewGather, a, b, None))
+        EE_UNITS_SWEEP_OP_GOAL_ATTACK_GROUND => {
+            goal(crate::units::goal_calls::attack_ground(true, [pt[0], pt[1], pt[2]]))
         }
-        EE_UNITS_SWEEP_OP_GOAL_HEAL => {
-            goal(ee_units_goal_new_io(KIND_HEAL, true, crate::units::rust_goal::GoalAction::NewHeal, a, 0, None))
-        }
-        EE_UNITS_SWEEP_OP_GOAL_EXPLORE => {
-            goal(ee_units_goal_new_io(KIND_EXPLORE, true, crate::units::rust_goal::GoalAction::NewExplore, 0, 0, None))
-        }
-        EE_UNITS_SWEEP_OP_GOAL_UNLOAD => goal(ee_units_goal_new_call(
-            KIND_UNLOAD,
-            true,
-            crate::units::rust_goal::GoalAction::NewUnload,
-            a,
-            0,
-            pt[0] as i32 as i64,
-            pt[1] as i32 as i64,
-            0,
-        )),
+        EE_UNITS_SWEEP_OP_GOAL_GATHER => goal(crate::units::goal_calls::gather(true, a, b)),
+        EE_UNITS_SWEEP_OP_GOAL_HEAL => goal(crate::units::goal_calls::heal(true, a)),
+        EE_UNITS_SWEEP_OP_GOAL_EXPLORE => goal(crate::units::goal_calls::explore(true)),
+        EE_UNITS_SWEEP_OP_GOAL_UNLOAD => goal(crate::units::goal_calls::unload(true, a, [pt[0] as i32, pt[1] as i32])),
         EE_UNITS_SWEEP_OP_GOAL_PATROL => {
             let last = crate::units::patrol_group::game_last(b);
-            goal(ee_units_goal_new_io(KIND_PATROL, true, crate::units::rust_goal::GoalAction::NewPatrol, b, last, None))
+            goal(crate::units::goal_calls::patrol(true, b, last))
         }
         _ => 0,
     }

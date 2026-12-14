@@ -13,8 +13,7 @@ use crate::combat::goal_attack::attack_of;
 
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls::{
-    ee_units_goal_location_point_any, ee_units_goal_new_call, ee_units_goal_new_io, ee_units_goal_new_location,
-    ee_units_goal_new_point, ee_units_goal_point, ee_units_location_goal_set_point,
+    ee_units_goal_location_point_any, ee_units_goal_new_location, ee_units_goal_point, ee_units_location_goal_set_point,
 };
 use crate::units::host_fwd::{destroy_effect, graphic_effect, unit_model_state, world_float};
 use crate::units::rec::{with_tile_mut, with_unit};
@@ -86,14 +85,7 @@ fn set_goal(unit: u64, goal: u64) -> i64 {
 
 /// `EEUGRust::NewAttackGround(point, arg)`
 fn new_ground(f: &[f32; 4], arg: bool) -> u64 {
-    ee_units_goal_new_point(
-        K::kGoalAttackGround as u8,
-        arg,
-        crate::units::rust_goal::GoalAction::NewGround,
-        f[0],
-        f[1],
-        f[2],
-    )
+    crate::units::goal_calls::attack_ground(arg, [f[0], f[1], f[2]])
 }
 
 pub(super) fn erupt_at(unit: u64, [x, y, z]: [f32; 3]) {
@@ -711,21 +703,9 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_NEW_LOCATION_2D => {
             ee_units_goal_new_location(false, f[0], f[1], 0.0, true, false, 0.0, false, 0) as i64
         }
-        EE_UNITS_UC_NEW_GATHER => {
-            ee_units_goal_new_io(K::kGoalGather as u8, true, crate::units::rust_goal::GoalAction::NewGather, a, 0, None)
-                as i64
-        }
+        EE_UNITS_UC_NEW_GATHER => crate::units::goal_calls::gather(true, a, 0) as i64,
         EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
-        EE_UNITS_UC_NEW_ATTACK_UNIT => ee_units_goal_new_call(
-            K::kGoalAttackUnit as u8,
-            false,
-            crate::units::rust_goal::GoalAction::NewAttack,
-            other,
-            b as u64,
-            0,
-            0,
-            0,
-        ) as i64,
+        EE_UNITS_UC_NEW_ATTACK_UNIT => crate::units::goal_calls::attack(false, other, b as u64, false) as i64,
         EE_UNITS_UCG_NEW_UNLOAD_TRANSPORT | EE_UNITS_UCB_NEW_UNLOAD_TRANSPORT => new_unload(other, b, c),
         EE_UNITS_UCS_ATTACK_GROUND => set_goal(unit, new_ground(f, false)),
         // the unit's Rust bodies on a goal's answer

@@ -640,12 +640,7 @@ fn queue_add_time(cx: P, i: i64, ms: i32) {
 
 /// An unload goal's `GetUnloadTransport()`.
 fn unload_transport(goal: P) -> P {
-    ee_sim::units::goal_calls::ee_units_goal_unload_transport(
-        ee_sim::units::rust_goal::GoalAction::UnloadFields,
-        goal as u64,
-        None,
-        None,
-    ) as P
+    ee_sim::units::goal_calls::unload_transport(goal as u64) as P
 }
 
 /// Borrow the requested file name and the fixed saved-game directory for the duration of the request.

@@ -213,16 +213,7 @@ fn order_common(unit: u64, reference: bool, set_goal: impl FnOnce()) {
 
 pub(super) fn order_attack(unit: u64, target: u64, reference: bool) {
     order_common(unit, reference, || {
-        let goal = crate::units::goal_calls::ee_units_goal_new_call(
-            super::GOAL_ATTACK_UNIT,
-            false,
-            GoalAction::NewAttack,
-            unit,
-            target,
-            0,
-            0,
-            0,
-        );
+        let goal = crate::units::goal_calls::attack(false, unit, target, false);
         crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
     });
 }

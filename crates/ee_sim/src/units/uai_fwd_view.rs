@@ -104,16 +104,7 @@ pub(crate) fn goal_of_kind(goal: usize, kind: u8) -> usize {
 
 /// `EEUGRust::NewAttackUnit(attacker, target, arg, false)`
 pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
-    crate::units::goal_spec::make(&crate::units::goal_spec::GoalPlan {
-        kind: 2,
-        arg,
-        op: GoalAction::NewAttack,
-        a: attacker,
-        b: target,
-        i: [0; 4],
-        f: [0.0; 4],
-        group_movement: None,
-    }) as usize
+    crate::units::goal_calls::attack(arg, attacker, target, false) as usize
 }
 
 /// The internal transform and bounding box come from one model frame.
@@ -249,9 +240,8 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
         }
         // `EEUGRust::NewBuildRepair(theUnit->GetPlayer(), b, true)`
         EE_UNITS_UAI_NEW_BUILD_REPAIR => {
-            let op = GoalAction::NewBuild;
             let owner = crate::units::cu_fwd_view::owner(a);
-            crate::units::goal_calls::ee_units_goal_new_io(4, true, op, owner, b, None) as usize as i64
+            crate::units::goal_calls::build(true, owner, b) as usize as i64
         }
         EE_UNITS_UAI_ATTACK_GOAL => {
             let goal =

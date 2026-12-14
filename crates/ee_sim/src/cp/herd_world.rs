@@ -284,16 +284,7 @@ pub mod game {
             }
             EE_CP_HERD_NEW_ATTACK => {
                 // NewAttackUnit(a, b, true, false)
-                return crate::units::goal_calls::ee_units_goal_new_call(
-                    2,
-                    true,
-                    crate::units::rust_goal::GoalAction::NewAttack,
-                    a,
-                    b,
-                    0,
-                    0,
-                    0,
-                ) as usize as i64;
+                return crate::units::goal_calls::attack(true, a, b, false) as usize as i64;
             }
             EE_CP_HERD_SET_GOAL => crate::units::goals::ee_units_unit_set_goal(a, b, v[0] != 0, 0),
             EE_CP_HERD_START_ACTION => {

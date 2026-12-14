@@ -986,13 +986,9 @@ pub(in crate::units) fn cu(
             crate::units::rust_goal::GoalAction::BuildFields,
             (0, 0),
         ),
-        EE_UNITS_CU_CAST_CALAMITY_TYPE => goal_calls::ee_units_goal_calamity_type(
-            crate::units::rust_goal::GoalAction::CalamityFields,
-            goal_cast(state(unit), K::kGoalCastCalamity),
-            None,
-            None,
-            None,
-        ) as i64,
+        EE_UNITS_CU_CAST_CALAMITY_TYPE => {
+            crate::units::goal_calls::calamity_type(goal_cast(state(unit), K::kGoalCastCalamity)) as i64
+        }
         EE_UNITS_CU_GATHER_GOAL => goal_cast(state(unit), K::kGoalGather) as i64,
         EE_UNITS_CU_FIND_GATHER_SPOT => {
             i64::from(invoke(a, crate::units::rust_goal::GoalAction::GatherFindSpot, (unit, 0)) != 0)
@@ -1595,26 +1591,12 @@ pub(in crate::units) fn ub<C>(
         EE_UNITS_UB_TECH_CLASS => crate::tech::tree_objects::from_handle(a as i64)
             .map_or(0, |n| crate::tech::tree_objects::unit_class(n, c as u32 as usize) as i64),
         EE_UNITS_UB_SET_GATHER_GOAL => {
-            let goal = goal_calls::ee_units_goal_new_io(
-                K::kGoalGather as u8,
-                false,
-                crate::units::rust_goal::GoalAction::NewGather,
-                b,
-                0,
-                None,
-            );
+            let goal = crate::units::goal_calls::gather(false, b, 0);
             crate::units::goals::ee_units_unit_set_goal(a, goal, false, 0);
             0
         }
         EE_UNITS_UB_SET_REPAIR_GOAL => {
-            let goal = goal_calls::ee_units_goal_new_io(
-                4,
-                false,
-                crate::units::rust_goal::GoalAction::NewBuild,
-                player_of(b),
-                b,
-                None,
-            );
+            let goal = crate::units::goal_calls::build(false, player_of(b), b);
             crate::units::goals::ee_units_unit_set_goal(a, goal, false, 0);
             0
         }
@@ -1816,13 +1798,7 @@ pub(in crate::units) fn ub<C>(
         }
         EE_UNITS_UB_GATHER_RESOURCE => invoke(a, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)),
         EE_UNITS_UB_ATTACK_TARGET => complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64,
-        EE_UNITS_UB_CALAMITY_TYPE => goal_calls::ee_units_goal_calamity_type(
-            crate::units::rust_goal::GoalAction::CalamityFields,
-            a,
-            None,
-            None,
-            None,
-        ) as i64,
+        EE_UNITS_UB_CALAMITY_TYPE => crate::units::goal_calls::calamity_type(a) as i64,
         // the stats' and the unit's floats (as bits), the containers' counts
         EE_UNITS_UB_RANGE | EE_UNITS_UB_ATTACK | EE_UNITS_UB_LINE_OF_SIGHT => with_unit_and_class(a, |world, u, _| {
             let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);

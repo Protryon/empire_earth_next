@@ -549,9 +549,9 @@ mod imp {
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
     use ee_sim::units::cu_more::game::ee_units_cu_more;
     use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
-    use ee_sim::units::goal_calls::ee_units_goal_new_call;
+
     use ee_sim::units::goal_calls::ee_units_goal_new_location;
-    use ee_sim::units::goal_calls::ee_units_goal_new_point;
+
     use ee_sim::units::goals::ee_units_unit_set_goal;
     use ee_sim::units::group_host::ee_units_group_tell;
     use ee_sim::units::group_host::ee_units_selection;
@@ -588,8 +588,6 @@ mod imp {
     use ee_sim::units::ucp_people::EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT;
     use ee_sim::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC;
 
-    /// `kGoalAttackGround` (rust/sim/unit_ids.h)
-    const GOAL_ATTACK_GROUND: u8 = 3;
     /// `kAIPathNonSpace` (rust/sim/game_ids.h)
     const AI_PATH_NON_SPACE: i32 = 4;
     /// `kFileAccessRead` (rust/base/lle_enums.h)
@@ -1346,14 +1344,7 @@ mod imp {
         {
             {
                 let t = *at::<Ge3DPoint>(a[0]);
-                ee_units_goal_new_point(
-                    GOAL_ATTACK_GROUND,
-                    b(a[1]),
-                    ee_sim::units::rust_goal::GoalAction::NewGround,
-                    t.x,
-                    t.y,
-                    t.z,
-                ) as i64
+                ee_sim::units::goal_calls::attack_ground(b(a[1]), [t.x, t.y, t.z]) as i64
             }
         }
     }
@@ -1364,16 +1355,7 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
-            ee_units_goal_new_call(
-                2,
-                b(a[1]),
-                ee_sim::units::rust_goal::GoalAction::NewAttack,
-                p as u64,
-                a[0] as u64,
-                b(a[2]) as i64,
-                0,
-                0,
-            ) as i64
+            ee_sim::units::goal_calls::attack(b(a[1]), p as u64, a[0] as u64, b(a[2])) as i64
         }
     }
 
@@ -1383,16 +1365,8 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
-            ee_units_goal_new_call(
-                11,
-                b(a[4]),
-                ee_sim::units::rust_goal::GoalAction::NewCalamity,
-                p as u64,
-                a[0] as u64,
-                l(a[1]) as i64,
-                l(a[2]) as i64,
-                l(a[3]) as i64,
-            ) as i64
+            ee_sim::units::goal_calls::calamity(b(a[4]), p as u64, a[0] as u64, [l(a[1]), l(a[2])], (l(a[3])) as i32)
+                as i64
         }
     }
 
