@@ -1,8 +1,5 @@
-//! `EEAreaEffect.cpp`'s host whole in Rust over one-statement shims (UI lane round 11): the old `EEAEHost::Call`,
-//! the world calls of `ee_sim::tech::area_effect` (the target unit's set, tech, relation, state, position,
-//! continent, carrier, hit points and cloak; the owner's scale, hit points, leadership and garrison bonus; the
-//! morale buildings' count), in the original's order. `effect` is the `EEAreaEffect*` (0 for a template's test),
-//! `target` the `EEComplexUnit*` the slot was given (0 when none).
+//! Queries for area-effect coverage, ticks and capture. The simulation
+//! resolves player and building searches through its area records.
 
 use ee_sim::tech::area_effect::{EeAreaEffectCall, EeAreaEffectOp, EeAreaEffectReply};
 
@@ -83,19 +80,6 @@ pub(crate) fn host<C: Cpp + ?Sized>(
             let owner = owner(c, effect);
             r.x = c.aeh_garrison_bonus(owner);
         }
-        // the morale from buildings' collection 0x27b95b (EEGetUnitsInRectangle 0x27bae8 / 0x27bcfc)
-        EeAreaEffectOp::CountBuildings => {
-            c.aeh_units_clear();
-            c.aeh_rect_top(call.b);
-            c.aeh_rect_left(call.a);
-            c.aeh_rect_right(call.c);
-            c.aeh_rect_bottom(call.d);
-            r.value = if call.e == 1 {
-                c.aeh_count_in_rect(effect)
-            } else {
-                c.aeh_count_in_range(effect, call.f, call.g, call.x)
-            };
-        }
     }
 }
 
@@ -136,26 +120,5 @@ mod tests {
         fake.answer("aeh_carrier", &[7]).answer("aeh_unit_type", &[0x302]).answer("aeh_planet", &[3]);
         let r = run(&mut fake, 0, EeAreaEffectCall::new(EeAreaEffectOp::TargetCarrierPlanet));
         assert_eq!((r.ok, r.value), (true, 3));
-    }
-
-    #[test]
-    fn the_buildings_counted_in_the_rectangle_or_range() {
-        let mut fake = Fake::default();
-        fake.answer("aeh_count_in_range", &[2]);
-        let call = EeAreaEffectCall {
-            a: 1,
-            b: 2,
-            c: 3,
-            d: 4,
-            e: 2,
-            f: 5,
-            g: 6,
-            x: 9.0,
-            ..EeAreaEffectCall::new(EeAreaEffectOp::CountBuildings)
-        };
-        assert_eq!(run(&mut fake, 8, call).value, 2);
-        assert!(fake.calls().ends_with(
-            "aeh_rect_top(2)\naeh_rect_left(1)\naeh_rect_right(3)\naeh_rect_bottom(4)\naeh_count_in_range(8, 5, 6, 9.0)"
-        ));
     }
 }

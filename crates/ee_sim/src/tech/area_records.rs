@@ -97,6 +97,33 @@ impl<T> Store<T> {
     }
 }
 
+/// Reverse the player test only for immunity searches.
+#[derive(Clone, Copy)]
+pub enum Search {
+    Effect(i32),
+    Immunity(i32),
+}
+
+fn relation(player: i32, other: i32) -> i32 {
+    crate::scenario::world_views::read_world(|world| {
+        let view = crate::world::WorldView::from_world(world);
+        let at = |i: i32| view.as_ref().and_then(|v| v.player(i as usize));
+        let p = at(player);
+        let q = at(other);
+        let a = p.map_or(0, |v| v.handle());
+        let b = q.map_or(0, |v| v.handle());
+        let mut bits = if a == b { ae::EE_AREA_EFFECT_SAME | ae::EE_AREA_EFFECT_ALLIED } else { 0 };
+        if a != b && world.player_by_handle(a).zip(world.player_by_handle(b)).is_some_and(|(p, q)| p.is_allied_with(q))
+        {
+            bits |= ae::EE_AREA_EFFECT_ALLIED;
+        }
+        if p.zip(q).is_some_and(|(p, q)| p.enemy(q.id() as usize) != 0) {
+            bits |= ae::EE_AREA_EFFECT_AT_WAR;
+        }
+        bits
+    })
+}
+
 /// Only immutable owner queries used by area effect calculations. All effect and
 /// template fields have been copied before entering the unit arena.
 struct Owner(Option<crate::ids::AreaOwnerHandle>);
@@ -105,6 +132,18 @@ impl ae::AreaEffectHost for Owner {
     fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
         use ae::EeAreaEffectOp::*;
         let mut r = ae::EeAreaEffectReply::default();
+        match call.op {
+            Relation => {
+                r.value = relation(call.a, call.b);
+                return r;
+            }
+            Continent => {
+                const NON_SPACE: i32 = 4;
+                r.value = i32::from(crate::astar::world_view::registered().region_id(call.a, call.b, NON_SPACE));
+                return r;
+            }
+            _ => {}
+        }
         let Some(owner) = self.0 else { return r };
         let handle = owner.raw() as u64;
         match call.op {
@@ -149,6 +188,76 @@ fn media(links: ae::EeAreaEffectTemplateLinks, load: bool, mut emit: impl FnMut(
 }
 
 impl AreaRecords {
+    /// Snapshot the active list without holding the manager lock across unit
+    /// reads or continent queries. Preserve the first match in manager order.
+    pub fn find(
+        &self,
+        search: Search,
+        at: ee_base::math::types::Ge2DPoint,
+        player: u32,
+        exclude: Option<AreaOwnerHandle>,
+    ) -> Option<AreaEffectHandle> {
+        let effects = self.manager.lock().unwrap().mEffects.items.clone();
+        let excluded = exclude
+            .and_then(|owner| rec::with_unit(owner.raw() as u64, |u| u.complex.mAreaEffects.items.clone()))
+            .unwrap_or_default();
+        effects.into_iter().find(|effect| {
+            let e = self.fields(effect.raw());
+            if excluded.contains(effect)
+                || e.mUnit.is_some_and(|owner| {
+                    rec::with_unit(owner.raw() as u64, |u| {
+                        u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c)
+                    })
+                    .unwrap_or(false)
+                })
+            {
+                return false;
+            }
+            let t = self.template(&e);
+            let mut host = Owner(e.mUnit);
+            let affects = match search {
+                Search::Effect(id) => t.mKind == id && ae::affects_player(&mut host, &t, e.mPlayer, player as i32),
+                Search::Immunity(id) => {
+                    ae::is_immunity(&e)
+                        && t.mKind == id
+                        && ae::affects_player_reversed(&mut host, &t, e.mPlayer, player as i32)
+                }
+            };
+            if !affects {
+                return false;
+            }
+            let scale = ae::scale(&mut host);
+            ae::is_within(&mut host, &t, at, e.mLocation, scale, false)
+        })
+    }
+
+    #[cfg(not(test))]
+    pub fn recount(&self, effect: AreaEffectHandle) {
+        let mut e = self.fields(effect.raw());
+        let t = self.template(&e);
+        let (at, player) = (e.mLocation, e.mPlayer);
+        ae::recount(&mut Owner(e.mUnit), &mut e, &t, at, |area| {
+            let player = crate::tech::tree_objects::world_player(i64::from(player)) as u64;
+            crate::units::uu_ffi::collect_units(
+                area.rect,
+                |unit| {
+                    crate::units::unit_geom::with_unit(unit, |u| {
+                        let Some(class) = u.class() else { return false };
+                        let ty = class.unit_type() as i32;
+                        u.player().map_or(0, |p| p.handle()) == player
+                            && crate::tech::civ::rules().combat.morale_buildings.iter().any(|&id| id as i32 == ty)
+                            && u.hit_points() as i32 > 0
+                            && u.is_built()
+                            && area.includes(u.tile_xy(), class.tile_size())
+                    })
+                    .unwrap_or(false)
+                },
+                &mut Vec::new(),
+            )
+        });
+        self.effects.update(effect.raw(), |r| r.fields = e);
+    }
+
     fn template_at(&self, index: u32) -> Option<AreaTemplateHandle> {
         self.manager.lock().unwrap().mTemplates.get(index as usize).copied().flatten()
     }
@@ -396,6 +505,45 @@ fn effect_dump_preserves_fractional_coordinates_and_missing_owner() {
 mod tests {
     use super::*;
     use crate::tech::area_effect::{EeAreaEffectCount, EeAreaEffectTemplateLinks};
+
+    #[test]
+    fn lookup_respects_immunity_direction_exclusions_and_protected_owners() {
+        use crate::world::game_hooks::with_world_mut;
+        use ee_base::math::types::Ge2DPoint;
+        let records = AreaRecords::default();
+        let immunity = ae::EE_AREA_EFFECT_CONVERSION_IMMUNITY;
+        let t = AreaTemplateHandle::from_raw(records.templates.insert(AreaEffectTemplateHead {
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: EeAreaEffectTemplateFields { mKind: immunity, mMode: 1, ..Default::default() },
+            links: Default::default(),
+        }));
+        records.manager.lock().unwrap().mTemplates.push(t);
+        let a = records.construct(0, || 0).unwrap();
+        let b = records.construct(0, || 0).unwrap();
+        records.manager.lock().unwrap().mEffects.items = vec![a, b];
+        let (id, unit) = with_world_mut(|w| {
+            let mut owner = Box::new(crate::world::Unit::new(true));
+            owner.complex.mAreaEffects.items.push(a);
+            w.units_mut().insert(owner, false)
+        });
+        let owner = AreaOwnerHandle::from_raw(unit as usize);
+        records.effects.update(a.raw(), |r| r.fields.mUnit = owner);
+        let at = Ge2DPoint { x: 3., y: 4. };
+        let player = records.fields(a.raw()).mPlayer as u32;
+        let other = player.wrapping_add(1);
+        assert_eq!(records.find(Search::Effect(immunity), at, player, None), Some(a));
+        assert_eq!(records.find(Search::Immunity(immunity), at, player, None), None);
+        assert_eq!(records.find(Search::Immunity(immunity), at, other, owner), Some(b));
+        with_world_mut(|w| {
+            let cx = &mut w.units_mut().get_mut(id).unwrap().complex;
+            cx.mIsDisabled = true;
+            cx.mDisabledReason = 0x1a;
+        });
+        assert_eq!(records.find(Search::Effect(immunity), at, player, None), Some(b));
+        with_world_mut(|w| {
+            w.units_mut().remove(id);
+        });
+    }
 
     #[test]
     fn template_lifetime_spans_the_last_effect_and_unloads_after_owner_release() {

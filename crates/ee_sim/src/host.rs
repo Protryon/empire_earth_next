@@ -11,7 +11,6 @@
 use std::ffi::{c_void, CStr};
 use std::sync::OnceLock;
 
-use crate::ids::{AreaEffectHandle, AreaOwnerHandle};
 use ee_base::math::types::Ge3DPoint;
 
 /// A graphic resource can be preloaded, unloaded, or released when its
@@ -39,7 +38,6 @@ pub struct GameHost {
     pub apply_computer_civilization: fn(u64, &[u8]),
     pub defer_computer_restore: fn() -> bool,
     pub explore_unseen: fn(u64),
-    pub ee_screens_ae_recount: fn(usize, f32),
     pub ee_scenariocpp_host_world: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_y: fn(crate::scenario::entry::EeScenarioYCtx<'_>, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_create: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
@@ -82,7 +80,6 @@ pub struct GameHost {
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
     pub ee_rts_minimap_ping: fn(&[f32; 2]),
-    pub ee_screens_aem_find: fn(i32, f32, f32, u32, bool, Option<AreaOwnerHandle>) -> Option<AreaEffectHandle>,
     pub ee_units_snd_get: fn(u32) -> *mut c_void,
     pub ee_units_snd_media: fn(u64, bool) -> i32,
     pub ee_units_snd_play: fn(u64, f32, f32, f32) -> i32,
