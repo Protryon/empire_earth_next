@@ -45,14 +45,7 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             let t = to::player_tree(p);
             let tid = crate::ids::TechTreeId::from_raw(t as u64)?;
             let host = crate::world::game_hooks::tech_host()?;
-            i64::from(crate::tech::nodes::ee_tech_is_latest_effect(
-                crate::tech::nodes::TechCtx(t),
-                host,
-                tid,
-                a[1] as i32,
-                a[2] as i32,
-                a[3] as i32,
-            ))
+            i64::from(crate::tech::nodes::ee_tech_is_latest_effect(host, tid, a[1] as i32, a[2] as i32, a[3] as i32))
         }
         _ => return None,
     })

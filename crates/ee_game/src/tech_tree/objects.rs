@@ -14,7 +14,7 @@ use ee_sim::tech::nodes::{
 use ee_sim::tech::store;
 use ee_sim::tech::tree_objects as to;
 
-use super::host::{ee_gamecpp_tech_epoch_free, ee_gamecpp_tech_host};
+use super::host::ee_gamecpp_tech_epoch_free;
 use super::load::ee_gamecpp_tech_node_free;
 use crate::gamecpp::P;
 
@@ -176,29 +176,12 @@ pub(crate) fn player_tree(player: P) -> P {
 /// `EETechTreeNode::Walk`: a node's (or an epoch's) operation over its tree.
 pub(crate) fn walk(node: TechNodeId, op: EeTechNodeOp, a: i32, b: bool, unit: P) -> i32 {
     let tree = tree_of(node);
-    ee_tech_walk_node(
-        ee_sim::tech::nodes::TechCtx(tree),
-        ee_gamecpp_tech_host,
-        op,
-        live_tree(tree),
-        node,
-        a,
-        b,
-        unit as *mut c_void,
-    )
+    ee_tech_walk_node(&super::host::Game, op, live_tree(tree), node, a, b, unit)
 }
 
 /// `EETechTree::Walk`.
 pub(crate) fn tree_walk(tree: P, op: EeTechTreeOp, a: i32, b: i32) -> i32 {
-    ee_tech_walk_tree(
-        ee_sim::tech::nodes::TechCtx(tree),
-        ee_gamecpp_tech_host,
-        op,
-        live_tree(tree),
-        a,
-        b,
-        std::ptr::null_mut(),
-    )
+    ee_tech_walk_tree(&super::host::Game, op, live_tree(tree), a, b, None)
 }
 
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).

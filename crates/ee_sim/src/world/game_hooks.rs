@@ -86,8 +86,8 @@ pub struct GameHooks {
     pub world_game_options: fn(u64) -> u64,
     /// `&world->mLobbyOptions` (an `EEGameOptions*`) of a world object.
     pub world_lobby_options: fn(u64) -> u64,
-    /// `EETechHost`: the tech tree walk host callback.
-    pub tech_host: crate::tech::nodes::EeTechHostFn,
+    /// Game operations used by tech walks.
+    pub tech_host: &'static dyn crate::tech::nodes::TechGame,
     /// `gPhysics` pointer (0 before physics exists).
     pub physics_ptr: fn() -> u64,
     /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), null before physics exists.
@@ -378,8 +378,8 @@ pub fn is_world_units_head(link: u64) -> bool {
     link == crate::units::placement::HEAD as u64
 }
 
-/// `EETechHost`: the tech tree walk host callback (`None` if unregistered).
-pub fn tech_host() -> Option<crate::tech::nodes::EeTechHostFn> {
+/// Game operations used by tech walks (`None` if unregistered).
+pub fn tech_host() -> Option<&'static dyn crate::tech::nodes::TechGame> {
     hooks().map(|h| h.tech_host)
 }
 

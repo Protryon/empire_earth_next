@@ -157,7 +157,7 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
         },
         world_game_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mGameOptions) as u64,
         world_lobby_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mLobbyOptions) as u64,
-        tech_host: tech_tree::host::ee_gamecpp_tech_host,
+        tech_host: &tech_tree::host::Game,
         physics_ptr: || gamecpp::globals::get!(gPhysics) as usize as u64,
         physics_saved: || {
             let p = gamecpp::globals::get!(gPhysics) as usize;
