@@ -216,10 +216,8 @@ ee_globals! {
     val gCameraFollowing: bool = false => "?gCameraFollowing@@3_NA";
     // the trigger tab's storing flag (.data = 1; was EEUIFScenarioEditor.cpp's: EE_SCREENS_SETS_OP_STORING)
     val gB4C3220: bool = true => "?gB4C3220@@3_NA";
-    // the herds' unread value (EEHerd.cpp's) and the
-    // computer players' deferred restore (EEComputerPlayer.cpp's)
+    // the herds' unread value (EEHerd.cpp's)
     val gHerdUnreadValue: i32 = 0 => "?gHerdUnreadValue@@3JA";
-    val gDeferComputerPlayerRestore: bool = false => "?gDeferComputerPlayerRestore@@3_NA";
     val gU4E9330: f32 = 0.0 => "?gU4E9330@@3MA";
     // the collision spheres' debug mode (was EEROUnits.cpp's; read-only: the render passes, EEMessage)
     val gCollisionSphereMode: i32 = 0 => "?gCollisionSphereMode@@3JA";

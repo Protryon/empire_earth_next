@@ -1312,29 +1312,27 @@ pub fn ee_cp_pl_clear(player: u64) {
 // ---------------------------------------------------------------------------------------------------------------
 // RepairPointers and the deferred restores
 
-/// `RepairPointers`: the player's, then the managers' restore (deferred while EEWorld::CreatePlayers repairs every
-/// player of a 0.260-or-later save).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_repair_pointers(player: u64, major: u32, minor: u32) -> i32 {
-    let cp = Cp::of(player);
-    let r = pk::own_repair_pointers(player, major, minor);
-    if (crate::host::game().defer_computer_restore)() {
-        crate::cp::cp_world_mut(|w| w.cp_deferred_restores.push((player, r)));
-        return r;
+/// A load's pending computer managers. The pass owns the queue and consumes
+/// it before any of the corresponding players can be released.
+#[derive(Default)]
+pub struct DeferredManagers(Vec<(u64, i32)>);
+
+impl DeferredManagers {
+    pub fn restore(self, version: (u32, u32)) {
+        for (player, result) in self.0 {
+            restore_managers(&Cp::of(player), version.0, version.1, result);
+        }
     }
-    restore_managers(&cp, major, minor, r)
 }
 
-/// `EECPRestoreDeferredManagers`: the deferred players' managers restored in their repair order.
-///
-/// # Safety
-/// The deferred players are live.
-pub fn ee_cp_pl_restore_deferred(major: u32, minor: u32) {
-    let list = crate::cp::cp_world_mut(|w| std::mem::take(&mut w.cp_deferred_restores));
-    for (player, r) in list {
-        restore_managers(&Cp::of(player), major, minor, r);
+pub(crate) fn repair_pointers(player: u64, (major, minor): (u32, u32), deferred: Option<&mut DeferredManagers>) -> i32 {
+    let cp = Cp::of(player);
+    let result = pk::own_repair_pointers(player, major, minor);
+    if let Some(queue) = deferred {
+        queue.0.push((player, result));
+        result
+    } else {
+        restore_managers(&cp, major, minor, result)
     }
 }
 

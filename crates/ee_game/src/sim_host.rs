@@ -9,7 +9,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_game_log_line: crate::game_log::log_line_bytes,
     ee_ai_execute: crate::ai_host::exec,
     apply_computer_civilization: crate::gamecpp::player_hosts::hosts::apply_computer_civilization,
-    defer_computer_restore: || crate::gamecpp::globals::get!(gDeferComputerPlayerRestore),
     explore_unseen: crate::gamecpp::player_hosts::hosts::explore_unseen,
     ee_screens_ae_recount: crate::screens::area_effect_ffi::ee_screens_ae_recount,
     ee_scenariocpp_host_world: crate::gamecpp::scenario_host::host_world,

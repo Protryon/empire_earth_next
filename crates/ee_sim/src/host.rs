@@ -21,7 +21,6 @@ pub struct GameHost {
     pub ee_ai_execute: fn(&crate::ai::units_command::Message, u8),
     #[cfg(not(test))]
     pub apply_computer_civilization: fn(u64, &[u8]),
-    pub defer_computer_restore: fn() -> bool,
     pub explore_unseen: fn(u64),
     pub ee_screens_ae_recount: fn(usize, f32),
     pub ee_scenariocpp_host_world: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
