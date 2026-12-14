@@ -315,30 +315,16 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_NUM_RESEARCH | EE_UNITS_UC_RESEARCH_COUNT => class_op(ClassOp::Count).unwrap_or_default(),
         EE_UNITS_UC_SCRIPT_NAME_LENGTH => class_op(ClassOp::ScriptLength).unwrap_or_default(),
-        EE_UNITS_UC_SET_AI_SCRIPT => {
-            if let Some(row) = ClassRow::get(unit) {
-                // Use the same NUL and UTF-8 conversion as UnitClass's name copy.
-                // Script loading can call back into the world.
-                let bytes = row.script().split(|&b| b == 0).next().unwrap_or_default();
-                let script = (crate::host::game().ee_units_uc_host)(UnitClassRequest::Script(
-                    String::from_utf8_lossy(bytes).as_bytes(),
-                ));
-                class_op(ClassOp::Script(script as usize));
-            }
-            0
-        }
         EE_UNITS_UC_VERIFY => {
             if b == 0 {
                 ee_base::error::verify("EEUnitClass.cpp", c as u32, "verify");
             }
             0
         }
-        EE_UNITS_UC_DB_LOAD => (crate::host::game().ee_units_uc_host)(UnitClassRequest::LoadObjects),
         EE_UNITS_UC_DB_COUNT => ee_data::tables::ee_data_objects_count() as i64,
         EE_UNITS_UC_DB_RECORD => ee_data::tables::ee_data_objects_get(b as usize) as usize as i64,
         EE_UNITS_UC_TABLE_ASSIGN => class_op(ClassOp::Assign(b as usize)).unwrap_or_default(),
         EE_UNITS_UC_R_TABLE_SET => class_op(ClassOp::Register(ClassId::new(b as u16), a)).unwrap_or_default(),
-        EE_UNITS_UC_NEW_CLASS => crate::units::uc_class::game::new_class(a, b),
         EE_UNITS_UC_REFERENCE_RELATED => 0,
         EE_UNITS_UC_DB_CLEAR => {
             ee_data::tables::ee_data_objects_clear();

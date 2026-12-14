@@ -70,7 +70,7 @@ pub struct GameHost {
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
     pub ee_units_uu_host_sound_view: fn(i32, Option<&[f32; 3]>, Option<&mut [f32; 4]>) -> f32,
     pub world_line: fn() -> ee_base::math::types::Ge3DLine,
-    pub ee_units_uc_host: fn(crate::units::uc_class::UnitClassRequest<'_>) -> i64,
+    pub ee_units_uc_host: fn(crate::units::uc_class::UnitClassRequest) -> i64,
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),
     /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)
     pub preload_post: fn(PreloadPost),

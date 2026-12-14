@@ -25,7 +25,8 @@ pub fn cu_release_pool() {
 
 /// `EEUnitClass::CreateUnitClasses()`
 pub fn create_unit_classes() {
-    ee_sim::units::uc_class::game::load_classes();
+    let objects = super::unit_class_host::load_objects();
+    ee_sim::units::uc_class::game::load_classes(objects, &mut super::unit_ai_host::UnitScript::default());
 }
 
 /// `EEUnitClass::ReleaseUnitClasses()`
