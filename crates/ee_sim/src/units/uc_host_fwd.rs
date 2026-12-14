@@ -92,6 +92,10 @@ fn new_ground(f: &[f32; 4], arg: bool) -> u64 {
     ee_units_goal_new_point(K::kGoalAttackGround as u8, arg, EE_COMBAT_GOAL_NEW_GROUND, f[0], f[1], f[2])
 }
 
+pub(super) fn erupt_at(unit: u64, [x, y, z]: [f32; 3]) {
+    set_goal(unit, new_ground(&[x, y, z, 0.], false));
+}
+
 /// `EEUGRust::NewUnloadTransport(transport, x, y, false)`
 fn new_unload(transport: u64, x: i64, y: i64) -> i64 {
     crate::units::goal_spec::make(&crate::units::goal_spec::GoalPlan {
@@ -359,14 +363,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_SIMPLE_CREATE => crate::units::eu_more::game::create_unit(class, [b as i32, c as i32], a) as i64,
         EE_UNITS_UC_SET_MEDIA_LOADED => {
             class_op(ClassOp::MediaLoaded(b != 0));
-            0
-        }
-        EE_UNITS_UCB_R_VOLCANO_VERIFY => {
-            ee_base::error::verify(
-                "EEUnitClass.cpp",
-                261,
-                "EECalamityManager::Instance()->FindCalamityClass(keectVolcano, theVolcanoClass)",
-            );
             0
         }
         // Resolve linked records together. Release them before cargo
@@ -842,7 +838,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 as i64
         }
         EE_UNITS_UCG_NEW_UNLOAD_TRANSPORT | EE_UNITS_UCB_NEW_UNLOAD_TRANSPORT => new_unload(other, b, c),
-        EE_UNITS_UCS_ATTACK_GROUND | EE_UNITS_UCB_R_ATTACK_GROUND => set_goal(unit, new_ground(f, false)),
+        EE_UNITS_UCS_ATTACK_GROUND => set_goal(unit, new_ground(f, false)),
         EE_UNITS_UCA_ATTACK_GROUND_GOAL => set_goal(unit, new_ground(f, crate::units::goal_obj::goal_b1c(a))),
         EE_UNITS_UCA_SET_GOAL => set_goal(unit, a),
         // the unit's Rust bodies on a goal's answer

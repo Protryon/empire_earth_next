@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub volcano_missing: bool,
+    pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
     pub related: BTreeMap<u64, crate::units::uc_create::ClassProfile>,
     pub creation_reads: Vec<(usize, u64)>,
