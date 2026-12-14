@@ -175,10 +175,6 @@ pub(crate) fn unpack(v: i64) -> (i64, i64) {
     (v as u32 as i32 as i64, (v >> 32) as u32 as i32 as i64)
 }
 
-fn bits(v: f32) -> i64 {
-    v.to_bits() as i64
-}
-
 /// The chosen players of a choice that takes them (`ChoosePlayer(kind, &players, true)`).
 pub(crate) fn players<H: Host>(h: &mut H, kind: u32) -> Vec<i32> {
     choose_player_recorded(h, kind as i32, true, true).1
@@ -386,10 +382,10 @@ fn game_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     match e.mGameAction {
         0 => {
             let hour = (e.mDaylightHour.wrapping_add(18) % 24) as f32;
-            h.world(WorldOp::SetTimeOfDay(bits(hour * HOUR_FRACTION)));
+            h.world(WorldOp::SetTimeOfDay(hour * HOUR_FRACTION));
         }
         1 => {
-            h.world(WorldOp::TimeOfDayRuns((e.mCycleTime > 0) as i64));
+            h.world(WorldOp::TimeOfDayRuns(e.mCycleTime > 0));
         }
         2 => calamity(h, e),
         3 => graphic_effect(h, e),
@@ -398,7 +394,7 @@ fn game_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             // the original rounds x * 0.1f, then adds 0.1f
             let mut speed = e.mDaylightHour as f32 * 0.1f32;
             speed += 0.1f32;
-            h.world(WorldOp::SetGameSpeed(bits(speed)));
+            h.world(WorldOp::SetGameSpeed(speed));
         }
         5 => {
             if h.world(WorldOp::DialogIdle) != 0 {
@@ -408,7 +404,7 @@ fn game_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
         }
         6 => {
-            h.world(WorldOp::Weather(e.mIsOn as i64));
+            h.world(WorldOp::Weather(e.mIsOn));
         }
         _ => {}
     }
@@ -651,7 +647,8 @@ fn face_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         {
             continue;
         }
-        let yaw = bits(e.mAttributeAmount as f32 * DEGREE);
+        let yaw = e.mAttributeAmount as f32 * DEGREE;
+        let id = id as u32;
         if h.world(WorldOp::FaceTest(id, yaw)) == 0 {
             continue;
         }
@@ -947,7 +944,7 @@ pub fn script_camera<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
             for (j, &id) in units.iter().enumerate() {
                 let step = if units.len() == 1 || j != 0 { duration } else { 0 };
-                h.world(WorldOp::CameraKey(id, step));
+                h.world(WorldOp::CameraKey(id as u32, step));
             }
             h.world(WorldOp::CameraStart);
             return;
