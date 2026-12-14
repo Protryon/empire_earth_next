@@ -114,16 +114,7 @@ pub(crate) fn remove<C: Cpp + ?Sized>(c: &mut C, list: EffectList, kind: i64) ->
     false
 }
 
-/// `MarkDirty`, `MoveAndUpdate(x, y, value)` and `Tick(unit, elapsed)` over every effect.
-pub(crate) fn mark_dirty<C: Cpp + ?Sized>(c: &mut C, list: EffectList) {
-    let mut i = 0;
-    while i < c.ael_count(list) {
-        let effect = c.ael_at(list, i);
-        c.ael_mark_dirty(effect);
-        i += 1;
-    }
-}
-
+/// Move and update each effect in list order.
 pub(crate) fn move_and_update<C: Cpp + ?Sized>(c: &mut C, list: EffectList, x: f32, y: f32, value: f32) {
     let mut i = 0;
     while i < c.ael_count(list) {
@@ -227,10 +218,9 @@ mod tests {
     fn the_walks_over_every_effect() {
         let mut fake = Fake::default();
         fake.answer("ael_count", &[1, 1, 1, 1, 1, 1]).answer("ael_at", &[40, 40, 40]);
-        mark_dirty(&mut fake, LIST);
         move_and_update(&mut fake, LIST, 2.0, 3.0, 4.5);
         tick(&mut fake, LIST, 9, 0.5);
         template_unload(&mut fake, 2);
-        assert_eq!(fake.calls(), "ael_count(Affecting(1))\nael_at(Affecting(1), 0)\nael_mark_dirty(40)\nael_count(Affecting(1))\nael_count(Affecting(1))\nael_at(Affecting(1), 0)\nael_set_location(40, 2.0, 3.0)\nael_recount(40, 4.5)\nael_count(Affecting(1))\nael_count(Affecting(1))\nael_at(Affecting(1), 0)\nael_tick(40, 9, 0.5)\nael_count(Affecting(1))\nael_t_effect(2)\nael_t_effect18(2)\nael_t_media(2)");
+        assert_eq!(fake.calls(), "ael_count(Affecting(1))\nael_at(Affecting(1), 0)\nael_set_location(40, 2.0, 3.0)\nael_recount(40, 4.5)\nael_count(Affecting(1))\nael_count(Affecting(1))\nael_at(Affecting(1), 0)\nael_tick(40, 9, 0.5)\nael_count(Affecting(1))\nael_t_effect(2)\nael_t_effect18(2)\nael_t_media(2)");
     }
 }

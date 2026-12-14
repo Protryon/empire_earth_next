@@ -37,6 +37,7 @@
 
 pub mod area_effect;
 pub mod area_effect_save;
+pub mod area_records;
 pub mod calamity;
 pub mod calamity_cast;
 pub mod calamity_class;

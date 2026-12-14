@@ -1778,7 +1778,7 @@ mod imp {
     pub(crate) fn ae_create(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         {
-            ee_screens_aem_create(crate::screens::ae_direct::aem_manager(), a[0] as u32 as u64, a[1] as usize) as i64
+            ee_screens_aem_create(a[0] as u32 as u64, a[1] as usize) as i64
         }
     }
 

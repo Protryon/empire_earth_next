@@ -213,7 +213,7 @@ pub struct EeAreaEffectFields {
 }
 
 /// The reference count of an area effect or a template, their first base (player/tech round 8: both are
-/// Rust-owned objects, made and freed by ee_game's area_effect_store.rs; no vtable).
+/// Rust-owned objects held by the world's area records; no vtable).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAreaEffectCount {
     pub mReferenceCount: u32,

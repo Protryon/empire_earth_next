@@ -396,13 +396,11 @@ pub mod game {
             }
         }
         fn templates(&mut self, load: bool) {
-            // `ee_screens_aem_template_media(&gAEManager, t, load)` (units round 21: was the host's case)
-            let manager = (crate::host::game().g_ae_manager)() as usize;
             let Some(templates) = self.snapshot().map(|s| s.templates) else {
                 return;
             };
             for t in templates {
-                (crate::host::game().ee_screens_aem_template_media)(manager, t as u32 as u64, load);
+                (crate::host::game().ee_screens_aem_template_media)(t as u32 as u64, load);
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {

@@ -2122,7 +2122,6 @@ shims! {
     fn ael_remove(list: EffectList, effect: usize) = ae_direct::ael_remove;
     fn ael_modify(effect: usize, kind: i32, value: i32, out: &mut i32) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_modify;
     fn ael_show_on(effect: usize, unit: usize) = crate::screens::area_effect_ffi::ee_screens_ae_show_on;
-    fn ael_mark_dirty(effect: usize) = crate::screens::area_effect_ffi::ee_screens_ae_mark_dirty;
     fn ael_set_location(effect: usize, x: f32, y: f32) = civ_direct::ael_set_location;
     fn ael_recount(effect: usize, value: f32) = crate::screens::area_effect_ffi::ee_screens_ae_recount;
     fn ael_tick(effect: usize, unit: usize, elapsed: f32) = crate::screens::area_effect_ffi::ee_screens_ae_tick;

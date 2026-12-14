@@ -333,7 +333,7 @@ mod sys {
     pub fn ee_rts_eeplayer_add_pending_units(_: *mut core::ffi::c_void, _: bool, _: bool) {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_aem_tick(_: usize, _: f32) {
+    pub fn ee_screens_aem_tick(_: f32) {
         panic!("no world in the tests")
     }
     pub fn ee_screens_civm_has_power(_: usize, _: i32) -> bool {
@@ -1753,10 +1753,7 @@ fn update_area_effects_clock(p: P) {
     let r = p;
     set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) + get!(r, mTickTime));
     if get!(r, mAreaEffectsClock) >= AREA_EFFECT_INTERVAL {
-        sys::ee_screens_aem_tick(
-            std::ptr::addr_of!(crate::gamecpp::global_objects::gAEManager) as usize,
-            AREA_EFFECT_INTERVAL,
-        );
+        sys::ee_screens_aem_tick(AREA_EFFECT_INTERVAL);
         set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) - AREA_EFFECT_INTERVAL);
     }
 }

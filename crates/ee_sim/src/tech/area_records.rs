@@ -1,0 +1,293 @@
+//! Stable ownership for area effects and templates. The simulation keeps each object's
+//! address in lists and save records. Only the two tables below allocate these addresses.
+//! The links inside a record are typed handles, never followed by the store.
+
+use crate::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use crate::ids::AreaEffectHandle;
+use crate::tech::area_effect::{
+    self as ae, EeAreaEffectFields, EeAreaEffectManagerFields, EeAreaEffectTemplateFields, UnitEffectList,
+};
+use crate::units::rec;
+
+pub struct AreaRecords {
+    pub effects: Store<AreaEffectHead>,
+    pub templates: Store<AreaEffectTemplateHead>,
+    pub manager: Mutex<EeAreaEffectManagerFields>,
+}
+
+impl Default for AreaRecords {
+    fn default() -> Self {
+        Self {
+            effects: Store::new(|e| &mut e.count.mReferenceCount),
+            templates: Store::new(|t| &mut t.count.mReferenceCount),
+            manager: Default::default(),
+        }
+    }
+}
+impl std::fmt::Debug for AreaRecords {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AreaRecords").finish_non_exhaustive()
+    }
+}
+
+/// Each allocation stays at one address until its final owner releases it.
+/// No reference escapes the operation holding the table lock.
+pub struct Store<T> {
+    objects: Mutex<BTreeMap<usize, Box<T>>>,
+    count: fn(&mut T) -> &mut u32,
+}
+
+impl<T> Store<T> {
+    const fn new(count: fn(&mut T) -> &mut u32) -> Self {
+        Self { objects: Mutex::new(BTreeMap::new()), count }
+    }
+
+    pub fn insert(&self, object: T) -> usize {
+        let object = Box::new(object);
+        let id = core::ptr::from_ref(&*object).expose_provenance();
+        let previous = self.objects.lock().unwrap().insert(id, object);
+        assert!(previous.is_none());
+        id
+    }
+
+    /// Only copy values in this scope. Host calls must run after the guard drops.
+    pub fn read<R>(&self, id: usize, read: impl FnOnce(&T) -> R) -> R {
+        let objects = self.objects.lock().unwrap();
+        read(objects.get(&id).expect("live area record"))
+    }
+
+    /// Do not call a host or enter either table during an update.
+    pub fn update<R>(&self, id: usize, update: impl FnOnce(&mut T) -> R) -> R {
+        let mut objects = self.objects.lock().unwrap();
+        update(objects.get_mut(&id).expect("live area record"))
+    }
+
+    pub fn retain(&self, id: usize) {
+        self.update(id, |record| {
+            let count = (self.count)(record);
+            assert_ne!(*count, 0, "retaining a destroyed area record");
+            *count = count.checked_add(1).expect("area reference overflow");
+        });
+    }
+
+    pub fn release(&self, id: usize, destroy: impl FnOnce()) {
+        let last = self.update(id, |record| {
+            let count = (self.count)(record);
+            *count = count.checked_sub(1).expect("area reference underflow");
+            *count == 0
+        });
+        if last {
+            // Destructors need to read the dying record and release related records.
+            // Keep it registered until they finish and hold no table lock during calls.
+            destroy();
+            let record = self.objects.lock().unwrap().remove(&id).expect("last area reference");
+            drop(record);
+        }
+    }
+}
+
+/// Only immutable owner queries used by area effect calculations. All effect and
+/// template fields have been copied before entering the unit arena.
+struct Owner(Option<crate::ids::AreaOwnerHandle>);
+
+impl ae::AreaEffectHost for Owner {
+    fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
+        use ae::EeAreaEffectOp::*;
+        let mut r = ae::EeAreaEffectReply::default();
+        let Some(owner) = self.0 else { return r };
+        let handle = owner.raw() as u64;
+        match call.op {
+            OwnerScale => {
+                r.ok = true;
+                r.x = rec::with_unit_stats(handle, |s| s.mAreaEffectScale).unwrap_or(0.0);
+            }
+            OwnerHitPoints => r.value = rec::with_unit(handle, |u| u.unit.mHitPoints as i32).unwrap_or(0),
+            OwnerLeadership => r.x = rec::with_unit_stats(handle, |s| s.mLeadership).unwrap_or(0.0),
+            OwnerGarrisonBonus => r.x = rec::with_unit_class(handle, |_, c| c.fields.mGarrisonBonus).unwrap_or(0.0),
+            _ => unreachable!("not an area owner query"),
+        }
+        r
+    }
+}
+
+impl AreaRecords {
+    pub fn fields(&self, effect: usize) -> EeAreaEffectFields {
+        self.effects.read(effect, |e| e.fields)
+    }
+    fn template(&self, e: &EeAreaEffectFields) -> EeAreaEffectTemplateFields {
+        self.templates.read(e.mTemplate.expect("live effect template").raw(), |t| t.fields)
+    }
+    pub fn template_radius(&self, index: u32) -> f32 {
+        let t = self.manager.lock().unwrap().mTemplates[index as usize].expect("live area template");
+        self.templates.read(t.raw(), |t| t.fields.mRadius)
+    }
+    pub fn radius(&self, effect: usize) -> f32 {
+        let e = self.fields(effect);
+        ae::radius(&mut Owner(e.mUnit), &self.template(&e))
+    }
+    pub fn level(&self, effect: usize) -> i32 {
+        let e = self.fields(effect);
+        ae::level(&mut Owner(e.mUnit), &e, &self.template(&e))
+    }
+    pub fn max_level(&self, effect: usize) -> i32 {
+        self.fields(effect).mTemplate.map_or(0, |t| self.templates.read(t.raw(), |t| t.fields.mMaxLevel))
+    }
+    pub fn mark_dirty(&self, effect: usize) {
+        self.effects.update(effect, |e| ae::mark_dirty(&mut e.fields));
+    }
+    pub fn mark_generated_dirty(&self, unit: u64) {
+        rec::with_unit(unit, |u| {
+            for effect in u.complex.mAreaEffects.items() {
+                self.mark_dirty(effect.raw());
+            }
+        })
+        .expect("live effect owner");
+    }
+    fn report_fields(&self, effect: AreaEffectHandle) -> (EeAreaEffectFields, Option<u32>) {
+        let e = self.fields(effect.raw());
+        let id = e.mUnit.map(|o| rec::with_unit(o.raw() as u64, |u| u.rts.mUnitID).unwrap_or(0));
+        (e, id)
+    }
+    pub fn checksum(&self, effect: AreaEffectHandle) -> i32 {
+        let (e, id) = self.report_fields(effect);
+        ae::checksum(&e, e.mLocation, id.unwrap_or(0) as i32)
+    }
+    pub fn dump(&self, effect: AreaEffectHandle) -> String {
+        let (e, id) = self.report_fields(effect);
+        dump_text(&e, id)
+    }
+}
+
+/// Keep the complete list visible during callbacks. Release in list order.
+/// The caller re-resolves the unit after the last destructor and clears its list.
+pub(crate) fn release_list(unit: u64, kind: UnitEffectList) {
+    let items = rec::with_unit(unit, |u| kind.get(&u.complex).items.clone()).expect("live effect owner");
+    for effect in items {
+        (crate::host::game().ee_screens_ae_dereference)(Some(effect));
+    }
+}
+
+/// The four lines of an area effect in an out-of-sync report.
+pub(crate) fn dump_text(effect: &EeAreaEffectFields, owner: Option<u32>) -> String {
+    format!(
+        concat!(
+            "OUT OF SYNCH DUMP:  Area Effect Position Location X: {:6.6}\n",
+            "OUT OF SYNCH DUMP:  Area Effect Position Location Y: {:6.6}\n",
+            "OUT OF SYNCH DUMP:  Area Effect Owning Unit ID #{:08x}\n",
+            "OUT OF SYNCH DUMP:  Area Effect Player Number {}\n",
+        ),
+        f64::from(effect.mLocation.x),
+        f64::from(effect.mLocation.y),
+        owner.unwrap_or(u32::MAX),
+        effect.mPlayer
+    )
+}
+
+#[test]
+fn effect_dump_preserves_fractional_coordinates_and_missing_owner() {
+    use ee_base::math::types::Ge2DPoint;
+    let fields = EeAreaEffectFields { mLocation: Ge2DPoint { x: -12.5, y: 0.25 }, mPlayer: 7, ..Default::default() };
+    assert_eq!(
+        dump_text(&fields, None),
+        concat!(
+            "OUT OF SYNCH DUMP:  Area Effect Position Location X: -12.500000\n",
+            "OUT OF SYNCH DUMP:  Area Effect Position Location Y: 0.250000\n",
+            "OUT OF SYNCH DUMP:  Area Effect Owning Unit ID #ffffffff\n",
+            "OUT OF SYNCH DUMP:  Area Effect Player Number 7\n",
+        )
+    );
+    assert!(dump_text(&fields, Some(0xabc)).contains("#00000abc\n"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tech::area_effect::{EeAreaEffectCount, EeAreaEffectTemplateLinks};
+
+    #[test]
+    fn generated_effects_use_owner_id_and_mark_only_building_morale_dirty() {
+        use crate::units::uc_body::UnitEdit;
+        use crate::world::game_hooks::{area_records, with_world_mut};
+        let records = area_records();
+        let (id, unit) = with_world_mut(|w| {
+            let mut u = Box::new(crate::world::Unit::new(true));
+            u.rts.mUnitID = 0x123;
+            w.units_mut().insert(u, false)
+        });
+        release_list(unit, UnitEffectList::Generated);
+        let make = |kind| {
+            let effect = records.effects.insert(AreaEffectHead {
+                count: EeAreaEffectCount { mReferenceCount: 1 },
+                fields: EeAreaEffectFields {
+                    mKind: kind,
+                    mUnit: crate::ids::AreaOwnerHandle::from_raw(unit as usize),
+                    mPlayer: 5,
+                    ..Default::default()
+                },
+            });
+            let handle = AreaEffectHandle::from_raw(effect).unwrap();
+            with_world_mut(|w| UnitEdit::AddGeneratedEffect(handle).apply_in(w, unit)).unwrap();
+            handle
+        };
+        let morale = make(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
+        let healing = make(ae::EE_AREA_EFFECT_HEALING);
+        records.mark_generated_dirty(unit);
+        assert!(records.fields(morale.raw()).mDirty);
+        assert!(!records.fields(healing.raw()).mDirty);
+        assert_eq!(records.checksum(morale), 0x123 + 5);
+        assert!(records.dump(healing).contains("#00000123"));
+        for effect in [morale, healing] {
+            records.effects.release(effect.raw(), || {});
+        }
+        with_world_mut(|w| {
+            UnitEdit::ClearReleasedEffects(UnitEffectList::Generated).apply_in(w, unit).unwrap();
+            assert!(w.units().get(id).unwrap().complex.mAreaEffects.items.is_empty());
+            w.units_mut().remove(id);
+        });
+    }
+
+    #[test]
+    fn worlds_do_not_share_area_tables_and_records_remain_accessible_during_teardown() {
+        use crate::world::game_hooks::WorldAccess;
+        let a = WorldAccess::new(crate::World::new());
+        let b = WorldAccess::new(crate::World::new());
+        let areas = a.areas();
+        a.update(|world| assert!(std::sync::Arc::ptr_eq(&world.area_records, &a.areas())));
+        assert!(!std::sync::Arc::ptr_eq(&areas, &b.areas()));
+    }
+
+    #[test]
+    fn last_reference_keeps_records_live_during_nested_destruction() {
+        // Keep address-reuse assertions isolated from other tests' allocations.
+        let templates = Store::new(|t: &mut AreaEffectTemplateHead| &mut t.count.mReferenceCount);
+        let effects = Store::new(|e: &mut AreaEffectHead| &mut e.count.mReferenceCount);
+        let template = templates.insert(AreaEffectTemplateHead {
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: EeAreaEffectTemplateFields::default(),
+            links: EeAreaEffectTemplateLinks::default(),
+        });
+        let effect = effects.insert(AreaEffectHead {
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: EeAreaEffectFields {
+                mTemplate: crate::ids::AreaTemplateHandle::from_raw(template),
+                ..Default::default()
+            },
+        });
+        effects.retain(effect);
+        effects.update(effect, |e| e.fields.mLocation.x = 12.5);
+        effects.release(effect, || panic!("still referenced"));
+        assert_eq!(effects.read(effect, |e| e.count.mReferenceCount), 1);
+        effects.release(effect, || {
+            let fields = effects.read(effect, |e| e.fields);
+            assert_eq!(fields.mLocation.x, 12.5);
+            templates.release(fields.mTemplate.unwrap().raw(), || {
+                assert_eq!(templates.read(template, |t| t.count.mReferenceCount), 0);
+            });
+        });
+        assert!(!effects.objects.lock().unwrap().contains_key(&effect));
+        assert!(!templates.objects.lock().unwrap().contains_key(&template));
+    }
+}

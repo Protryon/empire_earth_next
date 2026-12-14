@@ -92,7 +92,8 @@ pub fn picker_reset() {
 
 /// `ee_screens_aem_clear(&gAEManager)` (`effects` false) or `ee_screens_aem_clear_effects(&gAEManager)` (true)
 pub fn ae_clear(effects: bool) {
-    let m = std::ptr::addr_of!(super::global_objects::gAEManager) as usize;
+    #[cfg(not(test))]
+    let m = crate::screens::ae_direct::aem_manager();
     #[cfg(not(test))]
     if effects {
         crate::screens::area_effect_ffi::ee_screens_aem_clear_effects(m)
@@ -100,7 +101,7 @@ pub fn ae_clear(effects: bool) {
         crate::screens::area_effect_ffi::ee_screens_aem_clear(m)
     }
     #[cfg(test)]
-    panic!("no area effects in the tests ({m}, {effects})")
+    panic!("no area effects in the tests ({effects})")
 }
 
 /// `ee_rts_unit_link(unit, after)`: the unit chained after `after` (rts units.rs)
