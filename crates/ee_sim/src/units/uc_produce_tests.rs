@@ -5,6 +5,13 @@ use std::collections::BTreeMap;
 /// `sequences`; the searches answer `placed` and record their arguments.
 #[derive(Default)]
 struct Mock {
+    handed: Vec<(u64, u64)>,
+    changed: Vec<u64>,
+    limit: i32,
+    population: i32,
+    aircraft: bool,
+    loaded: Vec<(u64, u64)>,
+    free_checks: usize,
     lines: Vec<(u64, [i32; 2])>,
     moved: Vec<(u64, [f32; 3])>,
     coords: [i32; 2],
@@ -39,6 +46,7 @@ impl Mock {
         self
     }
     fn aircraft(mut self, id: u64, traffic: i32, weight: i32) -> Self {
+        self.aircraft = true;
         let c = self.classes.entry(id).or_default();
         c.traffic = traffic;
         c.weight = weight;
@@ -62,6 +70,30 @@ impl Mock {
 }
 
 impl Production for Mock {
+    fn production_population(&mut self, _: u64) -> i32 {
+        self.population
+    }
+    fn is_aircraft(&mut self, _: u64) -> bool {
+        self.aircraft
+    }
+    fn traffic_load(&mut self, unit: u64, traffic: i32) -> (i32, i32) {
+        assert_eq!((unit, traffic), (1, 2));
+        (4, 8)
+    }
+    fn free_weight(&mut self, unit: u64, traffic: i32) -> i32 {
+        assert_eq!((unit, traffic), (1, 2));
+        self.free_checks += 1;
+        3
+    }
+    fn transport_capacity(&mut self, _: u64) -> i32 {
+        8
+    }
+    fn load_aircraft(&mut self, unit: u64, created: u64) {
+        self.loaded.push((unit, created))
+    }
+    fn create_carrier_aircraft(&mut self, _: u64) {
+        panic!()
+    }
     fn production_line(&mut self, created: u64, to: [i32; 2]) -> Vec<(i32, i32)> {
         self.lines.push((created, to));
         vec![(1, 0), (3, 0), (4, 0)]
@@ -71,6 +103,39 @@ impl Production for Mock {
     }
 }
 impl UcHost for Mock {
+    fn human_owner(&mut self, _: u64) -> bool {
+        false
+    }
+    fn producer_type(&mut self, _: u64) -> i64 {
+        0
+    }
+    fn paratrooper_bomber(&mut self, _: u64) -> bool {
+        false
+    }
+    fn clear_goal_queue(&mut self, unit: u64) {
+        assert_eq!(unit, 9);
+        self.handed.clear()
+    }
+    fn goal_suits(&mut self, goal: u64, unit: u64) -> bool {
+        assert_eq!(unit, 9);
+        goal == 71
+    }
+    fn clone_goal(&mut self, goal: u64) -> u64 {
+        assert_eq!(goal, 71);
+        81
+    }
+    fn queue_goal(&mut self, unit: u64, goal: u64) {
+        self.handed.push((unit, goal))
+    }
+    fn unit_action_changed(&mut self, unit: u64) {
+        self.changed.push(unit)
+    }
+    fn population_limit(&mut self, _: u64) -> i32 {
+        self.limit
+    }
+    fn cargo_room(&mut self, _: u64) -> i32 {
+        3
+    }
     fn new_location(&mut self, at: [f32; 3]) -> u64 {
         assert_eq!(at, [5.5, 6.5, 0.]);
         80
@@ -134,35 +199,45 @@ impl UcRust for Mock {
 
 /// a class (40) that fits the population
 fn base() -> Mock {
-    Mock { placed: true, ..Default::default() }.answer(EE_UNITS_UC_POPULATION_LIMIT, 0, 10)
+    Mock { placed: true, limit: 10, ..Default::default() }
 }
 
 #[test]
 fn no_room_in_the_population_produces_nothing() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_TOTAL_POPULATION, 0, 3);
+    let mut h = Mock { population: 3, ..Mock::default() };
     assert!(!produce_unit(&mut h, 100, 1, 40, false));
     assert_eq!(h.count(EE_UNITS_UC_CREATE_AT), 0);
 }
 
 #[test]
 fn an_aircraft_is_loaded_into_the_air_traffic() {
-    let mut h = base()
-        .answer(EE_UNITS_UC_CLASS_IS_AIRCRAFT, 40, 1)
-        .aircraft(40, 2, 3)
-        .sequence(EE_UNITS_UC_ATC_CARGO, 0, &[4, 8])
-        .answer(EE_UNITS_UC_ATC_FREE_WEIGHT, 0, 3)
-        .answer(EE_UNITS_UC_CREATE_AT, 40, 9);
+    let mut h = base().aircraft(40, 2, 3).answer(EE_UNITS_UC_CREATE_AT, 40, 9);
     assert!(produce_unit(&mut h, 100, 1, 40, true));
-    assert!(h.log.contains(&(EE_UNITS_UC_LOAD_CARGO, 9, 0, 0)));
+    assert_eq!(h.loaded, [(1, 9)]);
+    assert_eq!(h.free_checks, 1);
     assert_eq!(h.count(EE_UNITS_UC_QUEUE_LEN), 0, "a loaded unit takes no goals");
     assert_eq!(h.count(EE_UNITS_UC_PLAY_NO_EFFECT), 1);
     // full: nothing
-    let mut h = base().answer(EE_UNITS_UC_CLASS_IS_AIRCRAFT, 40, 1).aircraft(40, 2, 5).sequence(
-        EE_UNITS_UC_ATC_CARGO,
-        0,
-        &[4, 8],
-    );
+    let mut h = base().aircraft(40, 2, 5);
     assert!(!produce_unit(&mut h, 100, 1, 40, false));
+    assert_eq!(h.free_checks, 0);
+    let mut h = base().aircraft(40, 2, 4);
+    assert!(!produce_unit(&mut h, 100, 1, 40, false));
+    assert_eq!(h.free_checks, 1);
+}
+
+#[test]
+fn the_extra_population_slot_and_local_hold_both_allow_exact_fits() {
+    let mut h = base().aircraft(40, 0, 3).answer(EE_UNITS_UC_CREATE_AT, 40, 9);
+    h.population = 8;
+    assert!(produce_unit(&mut h, 100, 1, 40, false));
+    assert_eq!(h.loaded, [(1, 9)]);
+    h.population = 9;
+    assert!(!produce_unit(&mut h, 100, 1, 40, false));
+    h.population = 0;
+    h.classes.get_mut(&40).unwrap().weight = 4;
+    assert!(!produce_unit(&mut h, 100, 1, 40, false));
+    assert_eq!(h.loaded.len(), 1);
 }
 
 #[test]
@@ -190,7 +265,6 @@ fn the_queued_goals_are_handed_on() {
         .with_first_goal(70)
         .sequence(EE_UNITS_UC_QUEUE_LEN, 0, &[2, 2, 2])
         .sequence(EE_UNITS_UC_QUEUE_GOAL, 0, &[71, 72])
-        .answer(EE_UNITS_UC_GOAL_SUITS, 71, 1)
         .with_goal_kind(71, 4)
         .with_goal_kind(80, 1)
         .answer(EE_UNITS_UC_OUTER_SPHERE, 9, i64::from(0.25f32.to_bits()))
@@ -203,8 +277,8 @@ fn the_queued_goals_are_handed_on() {
     assert_eq!((moved.unit, moved.rings, moved.flags), (9, 2, [true, true, true, false]));
     assert_eq!(h.moved, [(80, [7., 0., 0.])]);
     assert_eq!((moved.x, moved.y, moved.point), (3, 0, [4., 3., 0.]));
-    assert!(h.log.contains(&(EE_UNITS_UC_QUEUE_GOAL_ON, 9, 80, 0)));
-    assert_eq!(h.count(EE_UNITS_UC_QUEUE_GOAL_ON), 1);
+    assert_eq!(h.handed, [(9, 80)]);
+    assert_eq!(h.changed, [9]);
     assert_eq!(h.count(EE_UNITS_UC_START_GOAL_ACTION), 1);
 }
 
@@ -215,8 +289,6 @@ fn a_citizens_attack_becomes_gathering() {
         .with_first_goal(70)
         .sequence(EE_UNITS_UC_QUEUE_LEN, 0, &[1, 1])
         .answer(EE_UNITS_UC_QUEUE_GOAL, 0, 71)
-        .answer(EE_UNITS_UC_GOAL_SUITS, 71, 1)
-        .answer(EE_UNITS_UC_GOAL_CLONE, 71, 81)
         .with_goal_kind(81, 2)
         .answer(EE_UNITS_UC_UNIT_CATEGORY, 9, 6)
         .with_target(81, 50)
@@ -224,6 +296,6 @@ fn a_citizens_attack_becomes_gathering() {
         .answer(EE_UNITS_UC_NEW_GATHER, 50, 82);
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     assert!(h.log.contains(&(EE_UNITS_UC_DELETE_GOAL, 81, 0, 0)));
-    assert!(h.log.contains(&(EE_UNITS_UC_QUEUE_GOAL_ON, 9, 82, 0)));
+    assert_eq!(h.handed, [(9, 82)]);
     assert_eq!(h.count(EE_UNITS_UC_GATHER_BEHAVIOR), 1);
 }

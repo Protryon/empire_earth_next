@@ -5,10 +5,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::combat::captured::{ee_combat_heal_captured, ee_combat_regenerate_captured, ee_combat_timer_captured};
-use crate::combat::{
-    EeCombatHealIn, EeCombatHealOut, EeCombatRegenerateIn, EeCombatRegenerateOut, EeCombatTimerIn, EeCombatTimerOut,
-};
 use crate::units::rec::unit_view;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
@@ -20,7 +16,6 @@ use crate::units::uc_rest::{
     EE_UNITS_UC_R_VEC_TILES_SIZE,
 };
 use crate::units::uc_view::Ctx;
-use crate::units::ucs_impact::EE_UNITS_UCS_GROUND_POINT;
 use crate::world::unit_fields::EeUnitsEffectHandle;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
@@ -28,9 +23,6 @@ use ee_base::math::types::GeTransformation;
 #[derive(Default)]
 pub(crate) struct Scratch {
     pub(crate) capture: crate::combat::cg_query::CaptureScope,
-    timer: EeCombatTimerOut,
-    heal: EeCombatHealOut,
-    regenerate: EeCombatRegenerateOut,
     handle: EeUnitsEffectHandle,
     tile: Tile,
     pub(super) surrounding: Vec<Tile>,
@@ -45,11 +37,6 @@ type Tile = [i32; 2];
 #[inline]
 fn ptr_mut<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
-/// `(int32_t)` of a `long` member, as the formulas' inputs took them.
-fn i(v: i32) -> i32 {
-    v as i32
 }
 
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
@@ -90,9 +77,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 });
             }
             0
-        }
-        UcTypedOp::Ballistic { unit, from, to, pitch, .. } => {
-            crate::units::uc_host_fwd::ballistic(unit, from, to, pitch).unwrap_or(0)
         }
         UcTypedOp::Elevation { input, out, .. } => {
             *out = crate::combat::captured::ee_combat_elevation_captured(input);
@@ -171,7 +155,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
 
 /// The statement `op` when it is one of the scratch values'.
 pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let interval = || crate::tech::civ::rules().combat.regeneration_interval;
     Some(match op {
         EE_UNITS_UC_RIPPLE_TAGS => {
             let model = crate::units::host_fwd::unit_model_state(x.unit);
@@ -195,55 +178,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             f[0] = crate::units::uc_view::physics_generate();
             0
         }
-        // HealGarrison's timer: EECombatTimer({mRegenerationTimer, gPhysics->mTickTimeMs, the rules' interval})
-        EE_UNITS_UC_COMBAT_TIMER => {
-            let u = x.u()?;
-            let input = EeCombatTimerIn {
-                timer: i(u.complex_fields().mRegenerationTimer),
-                tick_ms: x.world()?.tick_ms() as i32 as i32,
-                interval: interval(),
-            };
-            let out = ee_combat_timer_captured(&input);
-            scratch.timer = out;
-            i64::from(out.due)
-        }
-        EE_UNITS_UC_TIMER_VALUE => i64::from(scratch.timer.timer),
-        // a garrisoned unit a's heal: EECombatHeal({a->GetHitPoints(), mStats->mHealingPoints, a's max hit points})
-        EE_UNITS_UC_COMBAT_HEAL => {
-            let input = crate::units::host_fwd::with_world_unit(x.unit, |w, u| {
-                let target = crate::units::rec::unit_in(w, x.a)?;
-                let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-                let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
-                Some(EeCombatHealIn {
-                    hit_points: target.unit.mHitPoints,
-                    healing: healer_stats.fields.mHealingPoints,
-                    max_hit_points: target_stats.fields.mMaxHitPoints,
-                })
-            })??;
-            let out = ee_combat_heal_captured(&input);
-            scratch.heal = out;
-            i64::from(out.set)
-        }
-        EE_UNITS_UC_HEAL_HIT_POINTS => i64::from(scratch.heal.hit_points),
-        // Regenerate's: EECombatRegenerate({mRegenerationTimer, the tick, mHitPoints, the stats' regeneration and
-        // maximum, the rules' interval})
-        EE_UNITS_UC_COMBAT_REGENERATE => {
-            let u = x.u()?;
-            let stats = u.stats()?;
-            let input = EeCombatRegenerateIn {
-                timer: i(u.complex_fields().mRegenerationTimer),
-                tick_ms: x.world()?.tick_ms() as i32 as i32,
-                hit_points: u.hit_points() as i32,
-                regeneration: i(stats.upgrade().fields.mRegeneration),
-                max_hit_points: stats.max_hit_points() as i32,
-                interval: interval(),
-            };
-            let out = ee_combat_regenerate_captured(&input);
-            scratch.regenerate = out;
-            i64::from(out.set)
-        }
-        EE_UNITS_UC_REGENERATE_HIT_POINTS => i64::from(scratch.regenerate.hit_points),
-        EE_UNITS_UC_REGENERATE_TIMER => i64::from(scratch.regenerate.timer),
         // Heal's handle: reset, filled by the effect's creation (its address in c), read
         EE_UNITS_UC_RESET_HANDLE => {
             scratch.handle = EeUnitsEffectHandle { mValue: 0 };
@@ -287,11 +221,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
         EE_UNITS_UC_R_CLASS_DEREFERENCE => 0,
         // The unit arena and effect registry each own their references.
-        EE_UNITS_UCS_GROUND_POINT => {
-            let out = crate::terrain::ground::project(0, [f[0], f[1], f[2]]);
-            f[..3].copy_from_slice(&out);
-            0
-        }
         // `gWorld.mTimeOfDay`
         EE_UNITS_UC_TIME_OF_DAY => {
             f[0] = x.world()?.fields().get().mTimeOfDay;
@@ -318,11 +247,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
         EE_UNITS_UC_GROUP_CONTAINS | EE_UNITS_UC_PLAYER_GROUP_CONTAINS => {
             let group = x.u()?.player()?.active_group_handle();
             i64::from(crate::units::group_obj::contains(ptr_mut(group), x.unit))
-        }
-        // a gate's first part's `GetCommandType()` (uc_rest.rs)
-        crate::units::uck_dispatch::EE_UNITS_UCK_D_FIRST_PART_COMMAND => {
-            let first = crate::units::uc_rest::first_part(&mut crate::units::uc_body::game::Game::default(), x.unit);
-            i64::from(unit_view(x.t, first)?.command_type())
         }
         // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
         crate::units::uc_rest::EE_UNITS_UC_R_CAN_HEAL => {

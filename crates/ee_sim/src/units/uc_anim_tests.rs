@@ -125,15 +125,14 @@ fn a_garrison_heals_each_due_tick_and_refreshes_the_panel() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_HEALING_POINTS, 5)
         .with_passengers(2)
-        .answer(EE_UNITS_UC_COMBAT_TIMER, 1)
-        .answer(EE_UNITS_UC_GET_HIT_POINTS, 10)
-        .answer(EE_UNITS_UC_COMBAT_HEAL, 1)
-        .answer(EE_UNITS_UC_HEAL_HIT_POINTS, 7)
         .answer(EE_UNITS_UC_IS_CURRENT_PLAYER, 1)
         .answer(EE_UNITS_UC_GROUP_CONTAINS, 1)
-        .answer(EE_UNITS_UC_TIMER_VALUE, 3);
+        .sequence(EE_UNITS_UC_CARGO_AT, &[12, 14]);
+    h.regeneration =
+        crate::combat::EeCombatRegenerateIn { tick_ms: 1, interval: 3, hit_points: 10, ..Default::default() };
+    h.healing = crate::combat::EeCombatHealIn { hit_points: 2, healing: 5, max_hit_points: 10 };
     heal_garrison(&mut h, 1, 2);
-    assert_eq!(h.count(EE_UNITS_UC_SET_HIT_POINTS_OF), 2);
+    assert_eq!(h.args(EE_UNITS_UC_SET_HIT_POINTS_OF), [(12, 7, 0), (14, 7, 0)]);
     assert!(h.has(EE_UNITS_UC_RESET_GROUP_PANEL));
     assert!(h.edited(2, UnitEdit::RegenerationTimer(3)));
 }
@@ -145,15 +144,20 @@ fn no_garrison_healing_in_a_cinematic() {
         .with_passengers(2)
         .answer(EE_UNITS_UC_WORLD_IN_CINEMATIC, 1);
     heal_garrison(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UC_COMBAT_TIMER));
+    assert!(h.regeneration_reads.is_empty());
 }
 
 #[test]
 fn regeneration_sets_the_hit_points_and_the_timer() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_COMBAT_REGENERATE, 1)
-        .answer(EE_UNITS_UC_REGENERATE_HIT_POINTS, 9)
-        .answer(EE_UNITS_UC_REGENERATE_TIMER, 4);
+    let mut h = Mock::default();
+    h.regeneration = crate::combat::EeCombatRegenerateIn {
+        timer: 0,
+        tick_ms: 1,
+        interval: 4,
+        hit_points: 5,
+        regeneration: 4,
+        max_hit_points: 10,
+    };
     regenerate(&mut h, 1, 2);
     assert_eq!(h.args(EE_UNITS_UC_SET_HIT_POINTS_SELF), [(0, 9, 0)]);
     assert!(!h.has(EE_UNITS_UC_RESET_GROUP_PANEL));

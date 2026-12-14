@@ -1,15 +1,8 @@
-//! The goals' host's plain statements over the world views (the units' lane, round 13, second leg): each
-//! `EE_UNITS_GOAL_HOST_*` statement of EEUGRust.cpp's `GoalOp` that reads or stores one member of a Rust record
-//! (the unit's, its class's, its stats', its player's, the world's) or that called a unit or class member whose
-//! inline body is one call of a Rust entry point, answered here before the C++ table is asked (the three places
-//! that call it: rust_goal.rs `OpHost`, goal_split.rs `FfiSplit`, combat goal_objects.rs `TableHost`); their cases
-//! left `GoalOp`. `a` and `b` are the operation's handles, `io` its block; the conversions are the C++ returns'.
+//! Direct reads and writes of simulation state for shared goal requests.
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::goal_more::EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT;
-use crate::units::goal_split::*;
 use crate::units::rust_goal::*;
 fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) -> Option<i64> {
     crate::units::rec::with_unit_mut(unit, |u| {
@@ -24,7 +17,7 @@ use std::os::raw::c_void;
 const RESOURCE_ANY: u64 = 1;
 
 /// The statement `op` of the goals' host when it is a plain one (None for the C++ table's).
-pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
+pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
     // SAFETY: a goal body runs inside the C++ call that handed out the host, which holds the world; the handles are
     // the live objects the C++ dereferenced as such
     {
@@ -32,15 +25,15 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
             return Some(v);
         }
         match op {
-            EE_UNITS_GOAL_HOST_LINE_TO_UNIT_BLOCKED => {
+            GoalOp::LineToUnitBlocked => {
                 return Some(i64::from(crate::units::uu_line::line_blocked_in_game(a, b)));
             }
             // units round 16 (fork C): the one-call statements
-            EE_UNITS_GOAL_HOST_REGROW => {
+            GoalOp::Regrow => {
                 crate::units::eu_more::regrow_forest(&mut crate::units::eu_more::game::Game, a, b);
                 return Some(0);
             }
-            crate::combat::goal_heal::EE_COMBAT_G_RELEASE_HEAL_EFFECT => {
+            GoalOp::ReleaseHealEffect => {
                 let w = crate::units::cu_small::EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT;
                 crate::units::cu_small::game::ee_units_cu_small(w, a as usize as _, std::ptr::null_mut(), 0);
                 return Some(0);
@@ -50,49 +43,47 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
         let p = |h: u64| h as usize as *mut c_void;
         let i0 = io.i[0];
         Some(match op {
-            EE_UNITS_GOAL_HOST_X_CLASS_TECHNOLOGY => crate::units::rec::with_class(a, |c| c.technology())?,
-            EE_UNITS_GOAL_HOST_X_PLAYER_HAS_TECH => {
-                crate::units::rec::with_player(a, |p| i64::from(p.tech_tree().is_some()))?
-            }
-            EE_UNITS_GOAL_HOST_X_SET_WORK_TIMER => edit_unit(a, |u| u.complex.mWorkTimer = i0 as i32)?,
-            EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT => edit_unit(a, |u| u.complex.mFireEffect.mValue = b as u32)?,
-            EE_UNITS_GOAL_HOST_X_ADD_RESOURCE_AMOUNT => edit_unit(a, |u| u.unit.mResourceAmount += 1)?,
-            EE_UNITS_GOAL_HOST_X_CAN_MOVE_ON_TERRAIN => Query::CanMoveOnTerrain(i0 as i32).read(a).unwrap_or(0),
-            EE_UNITS_GOAL_HOST_X_UNIT_PLAYER_ID => Query::PlayerId.read(a)?,
-            EE_UNITS_GOAL_HOST_X_CLASS_DOMAINS => Query::Domains.read(a)?,
-            EE_UNITS_GOAL_HOST_X_CLASS_UNIT_TYPE => Query::UnitType.read(a)?,
-            EE_UNITS_GOAL_HOST_X_CLASS_TABLE => Query::ClassAt(i0 as i32 as usize).read(a)?,
-            EE_UNITS_GOAL_HOST_X_UNIT_PLAYER => Query::Player.read(a)?,
-            EE_UNITS_GOAL_HOST_X_CURRENT_PLAYER => Query::CurrentPlayer.read(a)?,
-            EE_UNITS_GOAL_HOST_X_CREATION_SOUND => Query::CreationSound.read(a)?,
-            EE_UNITS_GOAL_HOST_X_NEXT_PART => Query::NextPart.read(a)?,
-            EE_UNITS_GOAL_HOST_X_COMPUTER_PLAYER => Query::ComputerPlayer.read(a)?,
-            EE_UNITS_GOAL_HOST_X_GATHER_TIME => Query::GatherTime(i0 as usize).read(a)?,
-            EE_UNITS_GOAL_HOST_HAS_CARGO => Query::HasCargo(b).read(a)?,
-            EE_UNITS_GOAL_HOST_X_CAN_TAKE => Query::CanTake(i0 as u32 as u64).read(b)?,
-            EE_UNITS_GOAL_HOST_FIRE_CARGO => {
+            GoalOp::ClassTechnology => crate::units::rec::with_class(a, |c| c.technology())?,
+            GoalOp::PlayerHasTech => crate::units::rec::with_player(a, |p| i64::from(p.tech_tree().is_some()))?,
+            GoalOp::SetWorkTimer => edit_unit(a, |u| u.complex.mWorkTimer = i0 as i32)?,
+            GoalOp::SetFireEffect => edit_unit(a, |u| u.complex.mFireEffect.mValue = b as u32)?,
+            GoalOp::AddResourceAmount => edit_unit(a, |u| u.unit.mResourceAmount += 1)?,
+            GoalOp::CanMoveOnTerrain => Query::CanMoveOnTerrain(i0 as i32).read(a).unwrap_or(0),
+            GoalOp::UnitPlayerId => Query::PlayerId.read(a)?,
+            GoalOp::ClassDomains => Query::Domains.read(a)?,
+            GoalOp::ClassUnitType => Query::UnitType.read(a)?,
+            GoalOp::ClassTable => Query::ClassAt(i0 as i32 as usize).read(a)?,
+            GoalOp::UnitPlayer => Query::Player.read(a)?,
+            GoalOp::CurrentPlayer => Query::CurrentPlayer.read(a)?,
+            GoalOp::CreationSound => Query::CreationSound.read(a)?,
+            GoalOp::NextPart => Query::NextPart.read(a)?,
+            GoalOp::ComputerPlayer => Query::ComputerPlayer.read(a)?,
+            GoalOp::GatherTime => Query::GatherTime(i0 as usize).read(a)?,
+            GoalOp::HasCargo => Query::HasCargo(b).read(a)?,
+            GoalOp::CanTake => Query::CanTake(i0 as u32 as u64).read(b)?,
+            GoalOp::FireCargo => {
                 let class = Query::Class.read(a)? as u64;
                 crate::units::ucn_noted::ee_units_ucn_fire_shot(class, a);
                 0
             }
-            EE_UNITS_GOAL_HOST_ACTION_CHANGED => {
+            GoalOp::ActionChanged => {
                 let class = Query::Class.read(a)? as u64;
                 let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
                 crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(a), 0, 0, 0, 0.0);
                 0
             }
-            EE_UNITS_GOAL_HOST_X_FULL_HIT_POINTS => set_hit_points(a, Query::MaxHitPoints.read(a)?),
+            GoalOp::FullHitPoints => set_hit_points(a, Query::MaxHitPoints.read(a)?),
             // the one-call members
-            EE_UNITS_GOAL_HOST_X_START_ACTION => {
+            GoalOp::BeginAction => {
                 let action = i0 as u32 as i32 as i64;
                 crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), a, action);
                 0
             }
-            EE_UNITS_GOAL_HOST_DROP_PATH => {
+            GoalOp::DropPath => {
                 crate::units::waypoints::ee_units_waypoints_drop(a);
                 0
             }
-            EE_UNITS_GOAL_HOST_CLEAR_GOALS => {
+            GoalOp::ClearGoals => {
                 crate::units::cu_life::clear_goals(
                     &mut crate::units::cu_body::game::Game::default(),
                     a,
@@ -100,38 +91,38 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
                 );
                 0
             }
-            EE_UNITS_GOAL_HOST_LOAD_CARGO => long(crate::units::cu_cargo::load_cargo(
+            GoalOp::LoadCargo => long(crate::units::cu_cargo::load_cargo(
                 &mut crate::units::cu_body::game::Game::default(),
                 a,
                 b as u64,
                 false,
                 false,
             )),
-            EE_UNITS_GOAL_HOST_GARRISON_UNIT => i64::from(crate::units::cu_cargo::garrison_unit(
+            GoalOp::GarrisonUnit => i64::from(crate::units::cu_cargo::garrison_unit(
                 &mut crate::units::cu_body::game::Game::default(),
                 a,
                 b as u64,
             )),
-            EE_UNITS_GOAL_HOST_PLAY_EFFECT => {
+            GoalOp::PlayEffect => {
                 crate::units::cu_misc::play_effect(&mut crate::units::cu_body::game::Game::default(), a, long(i0));
                 0
             }
-            EE_UNITS_GOAL_HOST_X_KILL => {
+            GoalOp::Kill => {
                 crate::units::cu_body::kill(&mut crate::units::cu_body::game::Game::default(), a, false, false, false);
                 0
             }
-            EE_UNITS_GOAL_HOST_SET_HIT_POINTS => set_hit_points(a, long(i0)),
-            EE_UNITS_GOAL_HOST_FACE_TARGET => {
+            GoalOp::SetHitPoints => set_hit_points(a, long(i0)),
+            GoalOp::FaceTarget => {
                 let w = crate::units::cu_more::EE_UNITS_CUM_DO_FACE_TARGET;
                 crate::units::cu_more::game::ee_units_cu_more(w, a, b as i64, 0, 0, 0.0, 0.0, 0.0, None, None);
                 0
             }
-            EE_UNITS_GOAL_HOST_X_PART_FINISHED => {
+            GoalOp::PartFinished => {
                 let w = crate::units::cu_small::EE_UNITS_CU_S_DO_PART_FINISHED;
                 crate::units::cu_small::game::ee_units_cu_small(w, p(a), std::ptr::null_mut(), 0);
                 0
             }
-            EE_UNITS_GOAL_HOST_SET_GATHERED => {
+            GoalOp::SetGathered => {
                 crate::units::cu_misc::set_gathered_resource(
                     &mut crate::units::cu_body::game::Game::default(),
                     a,
@@ -139,11 +130,11 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
                 );
                 0
             }
-            EE_UNITS_GOAL_HOST_RELEASE_FIRE => {
+            GoalOp::ReleaseFire => {
                 crate::units::cu_misc::release_fire_effect(&mut crate::units::cu_body::game::Game::default(), a);
                 0
             }
-            EE_UNITS_GOAL_HOST_X_SET_LAST_RESOURCE => {
+            GoalOp::SetLastResource => {
                 crate::units::cu_world::set_last_resource(
                     &mut crate::units::cu_body::game::Game::default(),
                     a,
@@ -151,7 +142,7 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
                 );
                 0
             }
-            EE_UNITS_GOAL_HOST_X_DEPLETE_ONE => {
+            GoalOp::DepleteOne => {
                 crate::units::eu_body::game::deplete_resource(a, 1);
                 0
             }

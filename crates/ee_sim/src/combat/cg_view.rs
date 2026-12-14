@@ -286,10 +286,7 @@ pub(crate) fn query_context_read(ctx: &RefCell<QueryContext>, code: i32, object:
         EE_COMBAT_Q_IN_RANGE_TO_HIT => {
             u32::from(cgq_world(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, object, 0, None, None) != 0)
         }
-        EE_COMBAT_Q_BALLISTIC_HIT => {
-            let what = crate::units::uu_body::EE_UNITS_UB_DO_CAN_BALLISTIC_HIT;
-            u32::from(crate::units::uu_body::game::ee_units_ub_body(what, unit, object, 0, 0, 0) != 0)
-        }
+        EE_COMBAT_Q_BALLISTIC_HIT => u32::from(crate::units::uu_body::game::can_ballistic_hit(unit, object)),
         EE_COMBAT_Q_CONTACT_RANGE => u32::from(cgq_in_contact_range_bits(unit, object, arg)),
         // `EEQueryShotClass(mClass)`: a projectile class, ammunition, a muzzle flash, a shot effect
         EE_COMBAT_Q_SHOT_CLASS => shot_class(class)?,
@@ -408,7 +405,7 @@ pub(crate) fn world_context(
             }
             EE_COMBAT_W_LAUNCH_STORED_MISSILE => {
                 crate::units::ucs_shots::launch_stored(
-                    &mut crate::units::ucs_shots::game::GameS::default(),
+                    &mut crate::units::uc_body::game::Game::default(),
                     class as usize as u64,
                     object,
                 );
@@ -470,8 +467,11 @@ pub(crate) fn world_context(
                 r
             }
             crate::combat::leaves::EE_COMBAT_W_NEW_TARGET_NEAR_OLD => {
-                let what = crate::units::uu_body::EE_UNITS_UB_DO_FIND_NEW_TARGET_NEAR_OLD;
-                crate::units::uu_body::game::ee_units_ub_body(what, object, other, 0, 0, 0);
+                crate::units::uu_body::find_new_target_near_old(
+                    &mut crate::units::uu_body::game::host(),
+                    object,
+                    other,
+                );
                 0
             }
             EE_COMBAT_W_SEEN_BY_OWNER => u64::from(ee_units_cgq_is_seen_by(object, player_of(other), true)),

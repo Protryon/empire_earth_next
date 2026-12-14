@@ -89,6 +89,10 @@ impl ClassField {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Query {
+    WorldClearing,
+    UnitSet(u32),
+    SetHasType(u64),
+    InUnitSet(u32),
     NumPlayers,
     PlayerAt(u16),
     ComplexCommand,
@@ -225,6 +229,21 @@ impl Query {
             |handle| rec::unit_in(world, handle).and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id));
         let units = world.units();
         match self {
+            Self::WorldClearing => {
+                return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.clearing()))
+            }
+            Self::UnitSet(index) => return crate::app::unit_sets::set_handle_in(world, index as usize) as i64,
+            Self::SetHasType(_) | Self::InUnitSet(_) => {
+                let ty = units
+                    .get_by_handle(handle)
+                    .and_then(|u| world.class(u.unit.mUnitClass?))
+                    .map_or(0, |c| c.fields.mUnitType);
+                return i64::from(match self {
+                    Self::SetHasType(id) => crate::app::unit_sets::contains_handle_in(world, id, ty),
+                    Self::InUnitSet(index) => crate::app::unit_sets::contains_in(world, index as usize, ty),
+                    _ => unreachable!(),
+                });
+            }
             Self::NumPlayers => {
                 return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.rts().get().mNumPlayers))
             }
@@ -300,7 +319,11 @@ impl Query {
                 .and_then(|id| world.class(id))
                 .and_then(|class| world.class(class.links.mProjectileClass?))
                 .map_or(0, |cls| cls.as_handle() as i64),
-            Self::NumPlayers
+            Self::WorldClearing
+            | Self::UnitSet(_)
+            | Self::SetHasType(_)
+            | Self::InUnitSet(_)
+            | Self::NumPlayers
             | Self::PlayerAt(_)
             | Self::BuildQueueIndex(_)
             | Self::Class(_)
@@ -671,6 +694,50 @@ mod recording {
     #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
     pub enum Trace {
         Other(i32),
+        SetCommand,
+        UnitSetPlanet,
+        SetNextFrame,
+        KeepMapPosition,
+        LandContinent,
+        ApplyCommand,
+        RefundTechnology,
+        PartUnitCompleted,
+        PlayerViews,
+        PlayerSelectedViews,
+        PlayerUpdateSelection,
+        PlayerClearSelectedViewed,
+        SetOffMapReason,
+        FliesOver,
+        ClassIsAircraft,
+        TransportDomains,
+        TransportUnloadRange,
+        TCaptureInReach,
+        SCaptureCanReach,
+        SCaptureBordering,
+        SightOn,
+        SightOff,
+        KillPart,
+        KillUnit,
+        UnitKill,
+        UnitRemove,
+        UnitLoadMedia,
+        RemoveCloakEffect,
+        RandomPointAhead,
+        PartSetAway,
+        InReachOf,
+        GetPosition,
+        DistanceSquaredToTile,
+        UnitContainerDereference,
+        HolderRelease,
+        UnitInit,
+        UnitChecksum,
+        SoundParameters,
+        HasSwimAnimation,
+        IsSwimming,
+        FanaticismPeriod,
+        FanaticismParam,
+        WorldCanReach,
+        WorldBordering,
         QueueUncaptured,
         KeepStrongest,
         ReleaseContainer,
@@ -972,7 +1039,23 @@ mod recording {
         /// Operations on an explicit graphic, player, peer or tile do not receive the caller's unit.
         pub(in crate::units) fn subject(self, caller: u64) -> u64 {
             match self {
-                Self::UnitGoalCount
+                Self::FanaticismParam
+                | Self::FanaticismPeriod
+                | Self::KillPart
+                | Self::KillUnit
+                | Self::LandContinent
+                | Self::KeepMapPosition
+                | Self::PartSetAway
+                | Self::PartUnitCompleted
+                | Self::PlayerClearSelectedViewed
+                | Self::PlayerSelectedViews
+                | Self::PlayerUpdateSelection
+                | Self::PlayerViews
+                | Self::SetOffMapReason
+                | Self::UnitChecksum
+                | Self::UnitContainerDereference
+                | Self::UnitSetPlanet
+                | Self::UnitGoalCount
                 | Self::UnitGoalAt
                 | Self::ModelStartFrame
                 | Self::ModelLastFrame
@@ -998,6 +1081,18 @@ mod recording {
             let mut a = peer.unwrap_or(0);
             let mut b = 0;
             let key = match self {
+                Query::UnitSet(index) => {
+                    b = i64::from(index);
+                    Query::UnitSet(0)
+                }
+                Query::InUnitSet(index) => {
+                    b = i64::from(index);
+                    Query::InUnitSet(0)
+                }
+                Query::SetHasType(handle) => {
+                    a = handle;
+                    Query::SetHasType(0)
+                }
                 Query::PlayerAt(slot) => {
                     b = i64::from(slot);
                     Query::PlayerAt(0)

@@ -13,9 +13,7 @@ use crate::units::uc_view::{Ctx, Kind};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
-use crate::units::cls_dispatch::*;
 use crate::units::cls_status_host::*;
-use crate::units::cu_more::*;
 use crate::units::cu_small::*;
 use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
@@ -24,14 +22,10 @@ use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 use crate::units::uck_kinds::*;
-use crate::units::ucs_impact::*;
-use crate::units::ucs_shots::*;
 
-use crate::units::cu_more::game::ee_units_cu_more;
 use crate::units::cu_small::game::ee_units_cu_small;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_produce::game::ee_units_uc_produce;
-use crate::units::uck_dispatch::game::run_dispatch;
 use crate::units::uck_kinds::game::ee_units_uck_call;
 
 fn p(h: u64) -> *mut c_void {
@@ -48,15 +42,6 @@ fn long(v: i64) -> i64 {
 }
 
 /// `player->mAirTraffic[kind - 1]` (None for no control).
-fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
-    crate::units::uc_view::player_atc(player, kind)
-}
-
-fn carrier_aircraft(carrier: u64, player: i64) -> i64 {
-    crate::units::uca_air::carrier_aircraft(&mut crate::units::uc_body::game::Game::default(), carrier, player as i32);
-    0
-}
-
 /// `(int64_t)(uint32_t)x | (int64_t)((uint64_t)(uint32_t)y << 32)`: `CreateUnit`'s tile.
 fn xy(x: i64, y: i64) -> i64 {
     (x as u32 as u64 | ((y as u32 as u64) << 32)) as i64
@@ -103,16 +88,6 @@ pub(crate) fn fwd_view(
                     unit,
                     long(b),
                     -1,
-                    false,
-                );
-                0
-            }
-            (_, EE_UNITS_UC_LOAD_CARGO) => {
-                crate::units::cu_cargo::load_cargo(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    unit,
-                    a as u64,
-                    true,
                     false,
                 );
                 0
@@ -212,53 +187,7 @@ pub(crate) fn fwd_view(
                 crate::units::ucn_noted::ee_units_ucn_fire_shot(class, unit);
                 0
             }
-            // the shots'
-            (Kind::Shots, EE_UNITS_UCS_PLACE_ON_GROUND) => {
-                ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, unit, 0, 0, 0, f[0], f[1], f[2], None, None);
-                0
-            }
-            (Kind::Shots, EE_UNITS_UCS_CAN_MOVE) => {
-                let me = x.u()?;
-                let terrain = me.tile()?.terrain_type();
-                let stats = me.stats();
-                let classf = x.cls()?;
-                i64::from(
-                    crate::units::cls_answers::ee_units_cls_can_move_on_terrain(
-                        classf.fields().get(),
-                        stats.map(|s| s.fields().get()),
-                        terrain as i32,
-                    ) != 0,
-                )
-            }
-            (Kind::Shots, EE_UNITS_UCS_UNLOAD_NOW) => {
-                crate::units::cu_cargo::unload_cargo_now(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    unit,
-                    a as u64,
-                );
-                0
-            }
-            (Kind::Shots, EE_UNITS_UCS_LAUNCH_SHOT) => {
-                launch_shot(
-                    &mut crate::units::uc_body::game::Game::default(),
-                    class,
-                    unit,
-                    a,
-                    [f[0], f[1], f[2]],
-                    b as u64,
-                );
-                0
-            }
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
-            (_, EE_UNITS_UC_ATC_CARGO) => {
-                let id = player_atc(x.u()?.player()?.handle(), b)?;
-                crate::units::atc::with_atc(id, |atc| i64::from(atc.cargo(c as i32)))?
-            }
-            (_, EE_UNITS_UC_ATC_FREE_WEIGHT) => {
-                crate::units::atc::host_free_cargo_weight(player_atc(x.u()?.player()?.handle(), b)?, u) as i64
-            }
-            (_, EE_UNITS_UC_CARRIER_AIRCRAFT) => carrier_aircraft(a, -1),
-
             (_, EE_UNITS_UC_R_LANDING_POINT) => {
                 let mut pt = [f[0], f[1], f[2]];
                 crate::units::landing::ee_units_find_landing_point(unit, &mut pt);

@@ -101,8 +101,15 @@ const REASON_CONSTRUCTION: i64 = 4;
 const REASON_RESEARCH: i64 = 5;
 const REASON_IMPROVEMENTS: i64 = 6;
 
-/// The player's C++ side: one call per operation.
+/// Player decisions and effects. Tests can supply a focused model for each subsystem.
 pub trait PlayerHost {
+    #[cfg(test)]
+    fn changes(&mut self) -> &mut dyn super::player_units::UnitChanges {
+        panic!("unexpected player unit mutation")
+    }
+    #[cfg(not(test))]
+    fn changes(&mut self) -> &mut dyn super::player_units::UnitChanges;
+
     fn node(&mut self, tech: i32) -> i64 {
         tree::handle(tree::tree_get(self.live().read(PlayerTree), tech))
     }
@@ -193,11 +200,11 @@ pub trait PlayerHost {
 
     /// Simulation-only test doubles can override the operations they exercise.
     #[cfg(test)]
-    fn live(&self) -> &FnHost {
+    fn live(&self) -> &EeUnitsPlayerRefs {
         panic!("test requested a live player")
     }
     #[cfg(not(test))]
-    fn live(&self) -> &FnHost;
+    fn live(&self) -> &EeUnitsPlayerRefs;
     #[cfg(test)]
     fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy {
         panic!("test host does not implement diplomacy")
@@ -223,16 +230,16 @@ pub trait PlayerHost {
         panic!("test did not provide a local player");
     }
     fn play_state(&mut self) -> PlayState {
-        self.live().f.play_state()
+        self.live().host.play_state()
     }
     fn refresh_group(&mut self) {
-        self.live().f.refresh_group();
+        self.live().host.refresh_group();
     }
     fn play_slavery_sound(&mut self) {
-        self.live().f.play_slavery_sound();
+        self.live().host.play_slavery_sound();
     }
     fn redraw_minimap(&mut self) {
-        self.live().f.redraw_minimap();
+        self.live().host.redraw_minimap();
     }
     fn foundation(&mut self, unit: u64) -> bool {
         crate::units::rec::with_complex_unit(unit, |u| u.complex.mIsFoundation).unwrap_or(false)
@@ -250,7 +257,7 @@ pub trait PlayerHost {
         panic!("unexpected share bonus {remove}");
     }
     fn wonder_factors(&mut self, unit_type: i64) -> (f32, f32) {
-        let factor = self.live().f.variant_factor(unit_type);
+        let factor = self.live().host.variant_factor(unit_type);
         let row = ee_data::world_constants::EEWorldConstant::kWorldWonderHitPointBonus;
         (factor, ee_data::tables::ee_data_world_entry(row as u32).mFloatValue)
     }
@@ -278,7 +285,7 @@ pub trait PlayerHost {
     }
     fn population_limit(&mut self) -> i32 {
         #[cfg(not(test))]
-        return self.live().refs().population_limit(0);
+        return self.live().population_limit(0);
         #[cfg(test)]
         panic!("missing population limit")
     }
@@ -287,13 +294,13 @@ pub trait PlayerHost {
     }
     fn hero_count(&mut self, living: bool, requests: bool) -> i32 {
         #[cfg(not(test))]
-        return self.live().refs().hero_count(living, requests);
+        return self.live().hero_count(living, requests);
         #[cfg(test)]
         panic!("missing hero count {living} {requests}")
     }
     fn can_afford(&mut self, node: u64, unit_type: i32, count: i32) -> bool {
         #[cfg(not(test))]
-        return self.live().refs().can_afford(node, unit_type, count);
+        return self.live().can_afford(node, unit_type, count);
         #[cfg(test)]
         panic!("missing affordability {node} {unit_type} {count}")
     }
@@ -415,15 +422,6 @@ pub trait PlayerHost {
             .read(|w, h| Some(crate::world::UnitView::from_world_handle(w, h)?.class_in(w)?.category() as i32))
             .flatten()
             .unwrap_or(0)
-    }
-    fn complex_values(&mut self, unit: u64) -> [i32; 2] {
-        super::player_units::UnitQuery::Unit(unit)
-            .read(|w, h| {
-                crate::world::UnitView::from_world_handle(w, h)
-                    .map(|u| [u.complex_fields().mFlightTime, u.power() as i32])
-            })
-            .flatten()
-            .unwrap_or_default()
     }
     fn generate(&mut self) -> f32 {
         #[cfg(not(test))]
@@ -1081,7 +1079,6 @@ pub struct PlayState {
     pub game_screen: bool,
     pub clearing: bool,
     pub shutdown: bool,
-    pub victory: bool,
     pub interface: bool,
 }
 
@@ -1165,11 +1162,7 @@ impl PlayerQuery for Price {
     }
 }
 
-impl FnHost {
-    #[cfg(not(test))]
-    fn refs(&self) -> EeUnitsPlayerRefs {
-        EeUnitsPlayerRefs { player: self.player, host: self.f, stats: self.stats }
-    }
+impl EeUnitsPlayerRefs {
     pub(crate) fn resolve(&self, other: i64) -> u64 {
         if other == 0 {
             self.player as u64
@@ -1182,19 +1175,17 @@ impl FnHost {
     }
 }
 
-pub struct FnHost {
-    player: *mut c_void,
-    f: &'static dyn PlayerServices,
-    /// the player's statistics (its refs' `stats`: EEPlayer's virtuals in Rust, player_native.rs)
-    stats: *const EeUnitsPlayerStats,
-}
+impl PlayerHost for EeUnitsPlayerRefs {
+    #[cfg(not(test))]
+    fn changes(&mut self) -> &mut dyn super::player_units::UnitChanges {
+        self
+    }
 
-impl PlayerHost for FnHost {
     #[cfg(not(test))]
     fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy {
         self
     }
-    fn live(&self) -> &FnHost {
+    fn live(&self) -> &EeUnitsPlayerRefs {
         self
     }
 
@@ -1209,13 +1200,13 @@ impl PlayerHost for FnHost {
 
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
         #[cfg_attr(test, allow(unused_variables))]
-        let (player, f, stats) = (self.player, self.f, self.stats);
+        let player = self.player;
         let direct = |op: i32, io: &mut EeUnitsPlayerIo| -> Option<i64> {
             if let Some(v) = crate::units::player_views::answer(player as u64, op, io) {
                 return Some(v);
             }
             #[cfg(not(test))]
-            if let Some(v) = crate::units::player_native::player(op, player as u64, io, (f, stats as usize)) {
+            if let Some(v) = crate::units::player_native::player(op, player as u64, io) {
                 return Some(v);
             }
             None
@@ -1238,8 +1229,8 @@ impl PlayerHost for FnHost {
 }
 
 /// Runs `body` over the player of `r`.
-pub(crate) fn with_ref<R>(r: &EeUnitsPlayerRefs, body: impl FnOnce(&mut Player<FnHost>) -> R) -> R {
-    let mut h = FnHost { player: r.player, f: r.host, stats: r.stats };
+pub(crate) fn with_ref<R>(r: &EeUnitsPlayerRefs, body: impl FnOnce(&mut Player<EeUnitsPlayerRefs>) -> R) -> R {
+    let mut h = *r;
     body(&mut Player { h: &mut h, backing: PlayerBacking::World(r.player as usize as u64) })
 }
 

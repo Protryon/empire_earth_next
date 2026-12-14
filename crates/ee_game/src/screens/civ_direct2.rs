@@ -84,7 +84,7 @@ pub(crate) fn civh_show_selection_areas(player: i32) {
     let Some(group) = player_view(&token(), player as i64).map(|p| p.selected_group_handle()) else {
         return;
     };
-    ee_sim::units::group_host::ee_units_group_do(group as *mut _, 7, core::ptr::null_mut());
+    ee_sim::units::group_obj::show_selection_areas(&mut ee_sim::units::group_host::GameGroups, group as *mut _);
 }
 
 // ---- the civilization manager's db file (civ_manager_obj.rs)

@@ -790,13 +790,10 @@ pub mod game {
         fn work_farm(&mut self, farm: u32, unit: u32) {
             // `EEWorkFarm(ComplexOf(farm), ComplexOf(unit))` (uu_body.rs)
             // SAFETY: registered units are live
-            crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_WORK_FARM,
+            crate::units::uu_body::work_farm(
+                &mut crate::units::uu_body::game::host(),
                 by_id(farm) as u64,
                 by_id(unit) as u64,
-                0,
-                0,
-                0,
             );
         }
         fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {

@@ -89,7 +89,7 @@ const RESOURCE_NAMES: [i64; 7] = [0, 0, 30116, 30117, 30118, 30119, 30120];
 // ---- the unit groups: Rust objects (ee_sim units group_host.rs), called by path as EEGroup's inline members call
 // them (ee/EEPlayer.h; `g` an EEGroup*, EESelectedGroup* or EEActiveGroup*, all at the record's address)
 
-fn group(g: P) -> *mut EeUnitsGroup {
+pub(crate) fn group(g: P) -> *mut EeUnitsGroup {
     g as *mut EeUnitsGroup
 }
 
@@ -109,12 +109,6 @@ pub(crate) fn group_unit(g: P, i: i32) -> P {
 pub(crate) fn group_contains(g: P, unit: P) -> bool {
     // SAFETY: as group_len
     gh::ee_units_group_contains(group(g), unit as *mut c_void)
-}
-
-/// The members of a unit or none (`ee_units_group_do`'s `op`: 0 `Add`, 2 `Clear`, 7 `ShowSelectionAreas`).
-pub(crate) fn group_do(g: P, op: i32, unit: P) {
-    // SAFETY: as group_len; `unit` a live complex unit where `op` names one
-    gh::ee_units_group_do(group(g), op, unit as *mut c_void)
 }
 
 /// The members between two groups (`ee_units_group_with`'s `op`: 2 `CopySelection`, 3 `Assign`, 4
@@ -484,14 +478,7 @@ fn immediate_cargo_unload(m: P) {
             unit_class(transport) as u64,
             ee_sim::units::uc_is::EE_UNITS_UC_IS_TRANSPORT,
         ) {
-            text = super::uck_dispatch(
-                ee_sim::units::cls_dispatch::EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID,
-                unit_class(transport),
-                0,
-                0,
-                0,
-                std::ptr::null_mut(),
-            ) as i32;
+            text = ee_sim::units::cls_dispatch::unload_failed_text(unit_class(transport) as u64);
         }
         let (x, y) = (rts(transport).mTileX, rts(transport).mTileY);
         let owner = crate::gamecpp::gameops_direct::un_player(transport, &[], &[]) as usize;

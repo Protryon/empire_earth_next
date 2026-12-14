@@ -103,7 +103,8 @@ fn a_wall_farm_turns_its_pieces() {
 
 #[test]
 fn remains_rise_to_a_minimum_height() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_REMAINS_CLASS, 40).answer(EE_UNITS_UC_IS_HUMAN, 1);
+    let mut h = Mock::default().answer(EE_UNITS_UC_REMAINS_CLASS, 40);
+    h.human = true;
     h.placement = true;
     create_remains_unit(&mut h, 1, 2);
     assert_eq!(h.placements[0].flags, [false, false, false, false]);
@@ -179,8 +180,7 @@ fn a_dying_unit_spawns_plays_and_stops() {
 
 #[test]
 fn an_icbm_dies_silently() {
-    let mut h =
-        Mock::default().answer(EE_UNITS_UC_PRODUCER_TYPE, UNIT_TYPE_CP_ICBM).answer(EE_UNITS_UC_UNIT_IS_WALL, 1);
+    let mut h = Mock::default().unit_type(UNIT_TYPE_CP_ICBM).answer(EE_UNITS_UC_UNIT_IS_WALL, 1);
     unit_died(&mut h, 1, 2);
     assert!(!h.has(EE_UNITS_UC_DEATH_SOUND));
     assert!(!h.has(EE_UNITS_UC_SET_ANIMATION));

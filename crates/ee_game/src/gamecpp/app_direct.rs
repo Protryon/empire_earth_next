@@ -16,17 +16,16 @@ use super::{records as rec, P};
 mod sys {
 
     pub(crate) use ee_sim::units::dm_dop::game::ee_units_dm_dop;
-    pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
 }
 #[cfg(not(test))]
-use sys::{ee_units_dm_dop, ee_units_ub_body};
+use sys::ee_units_dm_dop;
 #[cfg(test)]
 fn ee_units_dm_dop(_: i32, _: u64, _: *mut c_void, _: *mut c_void, _: *mut c_void) -> i64 {
     unreachable!("ee_units_dm_dop: no game in the tests")
 }
 #[cfg(test)]
-fn ee_units_ub_body(_: i32, _: u64, _: u64, _: i64, _: i64, _: i64) -> i64 {
-    unreachable!("ee_units_ub_body: no game in the tests")
+pub(crate) fn upgrade_hit_points(_: P, _: i64, _: f32, _: P) {
+    unreachable!("upgrade_hit_points: no game in the tests")
 }
 
 /// `unit->Dereference()`: the count down, or the unit's LastDereference at the last reference.
@@ -100,15 +99,14 @@ pub(crate) fn upgrade_unit_type(upgrade: P) -> i64 {
 }
 
 /// `EEUpgradeHitPoints(upgrade, unit type, factor, player)`.
+#[cfg(not(test))]
 pub(crate) fn upgrade_hit_points(upgrade: P, unit_type: i64, factor: f32, player: P) {
-    // SAFETY: the live upgrade and player
-    ee_units_ub_body(
-        ee_sim::units::uu_body::EE_UNITS_UB_DO_UPGRADE_HIT_POINTS,
+    ee_sim::units::uu_body::upgrade_hit_points(
+        &mut ee_sim::units::uu_body::game::host(),
         upgrade as u64,
-        player as u64,
         unit_type as i32 as i64,
-        i64::from(factor.to_bits()),
-        0,
+        factor,
+        player as u64,
     );
 }
 

@@ -225,13 +225,6 @@ pub enum UcTypedOp<'a> {
         unit: u64,
         matrix: &'a [[f32; 4]; 4],
     },
-    Ballistic {
-        class: u64,
-        unit: u64,
-        from: [f32; 3],
-        to: [f32; 3],
-        pitch: &'a mut f32,
-    },
     Elevation {
         class: u64,
         unit: u64,
@@ -791,7 +784,7 @@ pub trait UcHost {
     fn unit_action_changed(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            let class = crate::units::rec::unit_class_handle(unit);
+            let class = self.class_of_unit(unit);
             if class != 0 {
                 crate::units::uck_kinds::action_changed(
                     &mut crate::units::uck_kinds::game::GameK::default(),
@@ -802,6 +795,28 @@ pub trait UcHost {
         }
         #[cfg(test)]
         panic!("unexpected action change for unit {unit}");
+    }
+    fn human_owner(&mut self, unit: u64) -> bool {
+        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+        kind_of(crate::units::rec::unit_player_handle(unit)) == EeUnitsPlayerKindTag::Human
+    }
+    fn producer_type(&mut self, unit: u64) -> i64 {
+        crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnitType as i32)).unwrap_or_default()
+    }
+    fn paratrooper_bomber(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsParatrooperBomber).unwrap_or_default()
+    }
+    fn population_limit(&mut self, unit: u64) -> i32 {
+        #[cfg(test)]
+        panic!("unexpected population limit for {unit}");
+        #[cfg(not(test))]
+        {
+            let player = crate::units::rec::unit_player_handle(unit);
+            crate::units::player::refs_of(player).map_or(0, |refs| refs.population_limit(0))
+        }
+    }
+    fn cargo_room(&mut self, unit: u64) -> i32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mCargoRoom).unwrap_or_default()
     }
     fn goal_suits(&mut self, goal: u64, unit: u64) -> bool {
         crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0
@@ -833,6 +848,37 @@ pub trait UcHost {
     fn goal_type(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_kind_at(goal as usize)
     }
+    fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
+        let mut input = crate::units::rec::with_world_unit(unit, |w, u| {
+            let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            Some(crate::combat::EeCombatRegenerateIn {
+                timer: u.complex.mRegenerationTimer,
+                tick_ms: crate::world::WorldView::from_world(w)?.tick_ms() as i32,
+                hit_points: u.unit.mHitPoints,
+                regeneration: stats.fields.mRegeneration,
+                max_hit_points: stats.fields.mMaxHitPoints,
+                interval: 0,
+            })
+        })
+        .flatten()
+        .unwrap_or_default();
+        input.interval = crate::tech::civ::rules().combat.regeneration_interval;
+        input
+    }
+
+    fn healing_input(&mut self, unit: u64, cargo: u64) -> Option<crate::combat::EeCombatHealIn> {
+        crate::units::rec::with_world_unit(unit, |w, u| {
+            let target = crate::units::rec::unit_in(w, cargo)?;
+            let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
+            Some(crate::combat::EeCombatHealIn {
+                hit_points: target.unit.mHitPoints,
+                healing: healer_stats.fields.mHealingPoints,
+                max_hit_points: target_stats.fields.mMaxHitPoints,
+            })
+        })?
+    }
+
     /// Read one animation state from the current graphic, including both sound cues.
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         #[cfg(not(test))]
@@ -893,13 +939,6 @@ pub trait UcHost {
             ),
             UcTypedOp::Ripple { class, unit, .. } => {
                 self.uc(crate::units::uc_anim::EE_UNITS_UC_RIPPLE_EFFECT_AT, class, unit, 0, 0, 0, &mut [0.; 4])
-            }
-            UcTypedOp::Ballistic { class, unit, pitch, .. } => {
-                let mut f = [0.; 4];
-                let result =
-                    self.uc(crate::units::ucs_shots::EE_UNITS_UCS_BALLISTIC_PITCH, class, unit, 0, 0, 0, &mut f);
-                *pitch = f[0];
-                result
             }
             UcTypedOp::Elevation { class, unit, out, .. } => {
                 let mut f = [0.; 4];

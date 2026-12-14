@@ -560,7 +560,6 @@ mod imp {
     use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
     use ee_sim::units::uck_kinds::game::ee_units_uck_call;
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
-    use ee_sim::units::uu_body::game::ee_units_ub_body;
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
     use ee_sim::units::waypoints::ee_units_waypoints_next;
@@ -573,7 +572,6 @@ mod imp {
 
     use ee_sim::units::u12a_small::{EE_UNITS_CU_T_DO_SET_LOCATION, EE_UNITS_CU_T_DO_SET_OWNER};
     use ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-    use ee_sim::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC;
 
     /// `kAIPathNonSpace` (rust/sim/game_ids.h)
     const AI_PATH_NON_SPACE: i32 = 4;
@@ -633,17 +631,11 @@ mod imp {
         let cx = complex_cast(u);
         if cx != 0 && rec::cx(cx).mIsFoundation {
             let un = rec::un(u);
-            // SAFETY: EEGetPlayerClassGraphic's body (uu_body.rs)
-            return {
-                ee_units_ub_body(
-                    EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
-                    rec::unit_player(u) as u64,
-                    rec::class_handle(un.mUnitClass) as u64,
-                    0,
-                    0,
-                    0,
-                )
-            } as P;
+            return ee_sim::units::uu_body::player_class_graphic(
+                &mut ee_sim::units::uu_body::game::host(),
+                rec::unit_player(u) as u64,
+                rec::class_handle(un.mUnitClass) as u64,
+            ) as P;
         }
         rec::stats_links(ee_sim::ids::StatsHandle::opt_raw(rec::un(u).mStats)).mModel.raw()
     }
