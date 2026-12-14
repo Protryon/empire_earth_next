@@ -19,22 +19,14 @@ use ee_sim::tech::nodes::{
     EE_TECH_HOST_UPDATE_INTERFACE,
 };
 use ee_sim::tech::nodes_capture::{EE_TECH_HOST_PLAYER_INDEX, EE_TECH_HOST_UNIT_ID};
+use ee_sim::tech::pricing::PreparedCost;
 use ee_sim::tech::tech_ids::{ee_tech_clear_node_epochs, ee_tech_set_epoch_count};
-use ee_sim::tech::tree::{node_cost, EeTechCostInput};
 use ee_sim::tech::tree::{SumCostsNode, SumCostsView};
 
 use super::load;
 use super::objects as ob;
 use crate::gamecpp::{h, O, P};
-use ee_data::world_constants::EEWorldConstant as W;
-
-/// `gWorldTable.GetFloatValue(row)`.
-fn world_float(row: W) -> f32 {
-    ee_data::tables::ee_data_world_entry(row as u32).mFloatValue
-}
 use ee_data::tables::EeDataGameVariantFields;
-use ee_sim::tech::capture_rec::ee_tech_capture_cost;
-use ee_sim::tech::ffi::ee_tech_epoch_cost_scale;
 use ee_sim::tech::node_media::cost_string;
 use ee_sim::tech::nodes::EeTechNodeOp;
 use ee_sim::tech::store;
@@ -152,34 +144,10 @@ fn verify_failed(line: i64) {
     ee_base::error::verify("C:\\EEX\\Empire Earth\\Player\\EEPlayer.cpp", line as u32, "false");
 }
 
-fn world_options_ref() -> &'static ee_sim::app::options_fields::EeAppOptionsFields {
-    let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
-    // SAFETY: the world's live game options record
-    crate::gamecpp::records::world_options_mut(world)
-}
-
-/// `EEGameVariant::GetGameVariant(gWorld.mGameOptions.mVariant)`'s record.
+/// The active variant's record.
 pub(crate) fn world_variant() -> EeDataGameVariantFields {
-    let variant = world_options_ref().mVariant;
-    ee_data::tables::game_variant(variant as usize).expect("active world game variant")
-}
-
-/// `gUnitClassTable[class]->HasRallyPoint()` (false without the class).
-fn class_has_rally_point(class: i64) -> bool {
-    use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
-    let Ok(idx) = usize::try_from(class) else { return false };
-    let Some((c, can_set, category, air, unit_type)) = crate::gamecpp::records::with_class_at(idx, |view| {
-        let f = &view.unit_class().fields;
-        (view.handle() as P, f.mCanSetRallyPoint, f.mCategory, f.mAirTrafficType, f.mUnitType)
-    }) else {
-        return false;
-    };
-    let land = crate::gamecpp::gameops_direct::uc_is_land_building(c, &[], &[]) != 0;
-    (land && can_set)
-        || ((category == EEUnitCategory::kUnitCategoryNavalBuilding as u32
-            || category == EEUnitCategory::kUnitCategorySpaceBuilding as u32)
-            && air != 0)
-        || unit_type as i32 == EEUnitTypeID::kUnitTypeCpMissileBase as i32
+    ee_data::tables::game_variant(ee_sim::world::view::world_options(false).mVariant as usize)
+        .expect("active world game variant")
 }
 
 /// The walks' host (ee_sim tech nodes.rs EE_TECH_HOST_*; was EETechTree.cpp's EETechHost): the tree's containers, the
@@ -373,13 +341,9 @@ impl SumCostsView for TreeSumView {
     fn cost(&mut self, id: i32, resource: i32, unit_class: i32) -> i32 {
         let tree = self.tree;
         let price = self.current.get_or_insert_with(|| {
-            let source = store::with(|s| {
-                let node = s.tree_get(tree, id).expect("the tree's tech node");
-                CostSource::read(s, node, unit_class)
-            });
-            source.prepare()
+            let node = store::tree_get(tree, id).expect("the tree's tech node");
+            PreparedCost::for_node(node, unit_class)
         });
-        debug_assert_eq!((price.technology, price.unit_class), (id, unit_class));
         price.resource(resource, 1.0)
     }
     fn class_technology(&mut self, unit_class: i32) -> i32 {
@@ -396,178 +360,6 @@ pub fn ee_gamecpp_tech_sum_costs(tree: *mut c_void, id: i32, unit_class: i32, co
     ee_tech_sum_costs(&mut TreeSumView { tree, current: None }, id, unit_class, costs);
 }
 
-/// Fields needed to price one technology for a given producing class.
-/// A class-specific cost table replaces all seven default entries.
-struct CostSource {
-    costs: [i32; 7],
-    technology: i32,
-    unit_class: i32,
-    product: Option<i32>,
-    wonder_epoch: Option<i32>,
-    owner: P,
-    player_index: i32,
-    current_epoch: i32,
-    epochs_advanced: Option<u32>,
-}
-
-impl CostSource {
-    fn read(store: &store::TechStore, node: TechNodeId, unit_class: i32) -> Self {
-        let n = store.node(node).expect("a live tech node");
-        let tree = store.tree_fields(n.fields.mTree.expect("a live tech tree"));
-        let d = store.node_data(node).expect("a loaded tech node's data");
-        Self {
-            costs: *d.class_costs(unit_class).unwrap_or(&d.fields.mCosts),
-            technology: d.fields.mID,
-            unit_class,
-            product: d.fields.mMakesUnit.then_some(d.fields.mUnitClass),
-            wonder_epoch: (d.fields.mKind == 4 && n.fields.mEpoch != 0).then_some(n.fields.mEpoch),
-            owner: tree.mPlayer.raw() as P,
-            player_index: tree.mPlayerIndex,
-            current_epoch: tree.mCurrentEpoch,
-            epochs_advanced: n.is_epoch().then(|| tree.mCurrentEpoch.wrapping_sub(tree.mStartEpoch) as u32),
-        }
-    }
-
-    /// Upgrade and variant reads can re-enter the simulation. Resolve them
-    /// only after the technology store borrow has ended.
-    fn prepare(self) -> PreparedCost {
-        let mut input = EeTechCostInput::default();
-        let epoch = self.epochs_advanced.map(|advanced| {
-            let variant = world_variant();
-            EpochFactors {
-                advanced,
-                later: variant.mEpochCostFactor,
-                second: variant.mSecondEpochCostFactor,
-                first: variant.mFirstEpochCostFactor,
-            }
-        });
-        if let Some(product) = self.product {
-            input.makes_unit = true;
-            let player = if self.owner == 0 { ob::world_player(i64::from(self.player_index)) } else { self.owner };
-            let stats = ee_sim::units::player_upgrades::upgrade(player as u64, product as i64) as P;
-            if let Some(epoch) = self.wonder_epoch {
-                input.wonder_epoch_scaled = true;
-                input.epochs_since = self.current_epoch - epoch;
-                // gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor)
-                input.epoch_cost_factor = world_float(W::kWorldUnitEpochCostFactor);
-            }
-            let variant = world_variant();
-            // gUnitSetManager.GetSet(cost set) != NULL && ...->Contains(class)
-            input.in_cost_set =
-                ee_sim::app::unit_sets::ee_unit_sets_contains(variant.mCostSet as usize, product as u32);
-            if input.in_cost_set {
-                input.cost_set_factor = variant.mCostSetFactor;
-            }
-            input.has_upgrade = stats != 0;
-            if stats != 0 {
-                // SAFETY: a read of the player's upgrades
-                let t = crate::gamecpp::records::world_read();
-                // SAFETY: a live upgrade
-                input.cost_scale = { ee_sim::world::StatsView::of(&t, stats as u64) }
-                    .map_or(0.0, |s| s.upgrade().fields.mCostScale) as _;
-            }
-            input.jit = player_jit(player) && class_has_rally_point(self.unit_class as i64);
-            if input.jit {
-                // a deathmatch's (resources 4) or the other games' factor
-                let deathmatch = world_options_ref().mResources == 4;
-                input.jit_factor = world_float(if deathmatch {
-                    W::kWorldJitManufacturingCostFactorDeathmatch
-                } else {
-                    W::kWorldJitManufacturingCostFactor
-                });
-            }
-        }
-        PreparedCost {
-            input,
-            epoch,
-            costs: self.costs,
-            technology: self.technology,
-            player_index: self.player_index,
-            current_epoch: self.current_epoch,
-            unit_class: self.unit_class,
-        }
-    }
-}
-
-struct EpochFactors {
-    advanced: u32,
-    later: f32,
-    second: f32,
-    first: f32,
-}
-
-struct PreparedCost {
-    input: EeTechCostInput,
-    epoch: Option<EpochFactors>,
-    costs: [i32; 7],
-    technology: i32,
-    player_index: i32,
-    current_epoch: i32,
-    unit_class: i32,
-}
-
-impl PreparedCost {
-    fn for_node(node: TechNodeId, unit_class: i32) -> Self {
-        store::with(|s| CostSource::read(s, node, unit_class)).prepare()
-    }
-
-    /// Preserve GetCost's multiplication order and TCST's inner-node then
-    /// outer-epoch records, including their distinct scales.
-    fn calculate(&self, resource: i32, scale: f32, mut record: impl FnMut(i32, f32, i32)) -> i32 {
-        let inner_scale = self
-            .epoch
-            .as_ref()
-            .map_or(scale, |e| ee_tech_epoch_cost_scale(e.advanced, e.later, e.later, e.second, e.first, scale));
-        let cost =
-            node_cost(&EeTechCostInput { cost: self.costs[resource as usize], scale: inner_scale, ..self.input });
-        record(0, inner_scale, cost);
-        if self.epoch.is_some() {
-            record(1, scale, cost);
-        }
-        cost
-    }
-
-    fn resource(&self, resource: i32, scale: f32) -> i32 {
-        self.calculate(resource, scale, |kind, scale, cost| {
-            if ee_sim::app::capture::ee_app_capture_active() {
-                ee_tech_capture_cost(
-                    kind,
-                    self.player_index,
-                    self.technology,
-                    self.current_epoch,
-                    resource,
-                    self.unit_class,
-                    scale,
-                    cost,
-                );
-            }
-        })
-    }
-}
-
-/// The virtual GetCost for a single resource.
-pub(super) fn object_cost(node: TechNodeId, resource: i32, unit_class: i32, scale: f32) -> i32 {
-    PreparedCost::for_node(node, unit_class).resource(resource, scale)
-}
-
-/// The AI always requests food through iron in order. Apply its player's
-/// difficulty modifier at the caller, after these base costs.
-#[cfg(not(test))]
-pub(crate) fn resource_costs(node: TechNodeId, unit_class: i32) -> [i32; 5] {
-    let price = PreparedCost::for_node(node, unit_class);
-    std::array::from_fn(|i| price.resource(i as i32 + 2, 1.0))
-}
-
-/// The player's `mJITManufacturing`.
-fn player_jit(player: P) -> bool {
-    let roster = crate::gamecpp::records::PlayerRoster::capture();
-    if player == 0 || !(0..roster.count).any(|i| roster.at(i64::from(i)) == player) {
-        return false;
-    }
-    let token = crate::gamecpp::records::world_read();
-    ee_sim::world::PlayerView::of(&token, player as u64).is_some_and(|p| p.player().fields.mJITManufacturing)
-}
-
 /// EETechTreeNode::GetCostString: the "Food: n Gold: n ..." text of the node's (virtual) GetCost for a unit class
 /// into `out` (a UWideString; wood shown as carbon on the carbon maps; ee_sim tech node_media.rs; 511 bytes at most).
 pub fn ee_gamecpp_tech_cost_string(node: TechNodeId, unit_class: i32, scale: f32, out: *mut c_void) {
@@ -582,20 +374,7 @@ pub fn ee_gamecpp_tech_cost_string(node: TechNodeId, unit_class: i32, scale: f32
     crate::gamecpp::wstr::assign(out as P, &text);
 }
 
-/// EETechTree::GetPlayer: the tree's player, by its index when no player pointer is set.
-pub fn ee_gamecpp_tech_tree_player(tree: usize) -> *mut c_void {
-    tree_player(tree) as *mut c_void
-}
-
-/// [`ee_gamecpp_tech_tree_player`].
-pub(crate) fn tree_player(tree: P) -> P {
-    let (player, index) = ob::with_tree(tree, |tree| (tree.mPlayer.raw() as P, tree.mPlayerIndex));
-    if player != 0 {
-        player
-    } else {
-        ob::world_player(i64::from(index))
-    }
-}
+pub(crate) use ee_sim::tech::tree_objects::tree_player;
 
 /// Changes the epoch's lists (no host call inside `f`).
 fn with_lists<R>(epoch: TechNodeId, f: impl FnOnce(&mut store::EpochLists) -> R) -> R {
@@ -654,68 +433,9 @@ pub fn ee_gamecpp_tech_epoch_load_media(epoch: TechNodeId, player: *mut c_void) 
     ob::walk(epoch, EeTechNodeOp::Media, 1, false, player);
 }
 
-/// EETechTreeEpoch::UnloadMedia: the unit class media it loaded, then its own.
-pub fn ee_gamecpp_tech_epoch_unload_media(epoch: TechNodeId, player: *mut c_void) {
-    let player = player as P;
-    let loaded = with_lists(epoch, |l| l.loaded.clone());
-    for unit_class in loaded {
-        h(O::PlUnloadClassMedia, player, &[unit_class as i64]);
-    }
-    with_lists(epoch, |l| l.loaded.clear());
-    ob::walk(epoch, EeTechNodeOp::Media, 0, false, player);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn class_costs_and_fallback_are_owned_before_pricing() {
-        let mut store = store::TechStore::default();
-        let tree = store.new_tree();
-        let n = store.new_node(false);
-        let d = store.new_data();
-        store.fields_mut(n).mTree = Some(tree);
-        store.fields_mut(n).mData = Some(d);
-        let data = store.data_mut(d).unwrap();
-        data.fields.mID = 1042;
-        data.fields.mCosts = [0, 0, 10, 20, 30, 40, 50];
-        data.classes.costs.push((7, [0, 0, 3, 4, 5, 6, 7]));
-        let special = CostSource::read(&store, n, 7);
-        let default = CostSource::read(&store, n, 8);
-        drop(store);
-        let special = special.prepare();
-        let default = default.prepare();
-        for resource in 2..7 {
-            let mut observed = Vec::new();
-            assert_eq!(special.calculate(resource, 1.0, |k, s, c| observed.push((k, s, c))), resource + 1);
-            assert_eq!(observed, [(0, 1.0, resource + 1)]);
-            assert_eq!(default.calculate(resource, 1.0, |_, _, _| {}), (resource - 1) * 10);
-        }
-    }
-
-    #[test]
-    fn epoch_capture_records_the_adjusted_node_before_the_epoch() {
-        let cost = PreparedCost {
-            input: EeTechCostInput::default(),
-            costs: [0, 0, 100, 0, 0, 0, 0],
-            epoch: Some(EpochFactors { advanced: 1, later: 2.0, second: 0.75, first: 0.25 }),
-            technology: 2,
-            player_index: 1,
-            current_epoch: 1,
-            unit_class: 35,
-        };
-        let mut calls = Vec::new();
-        assert_eq!(cost.calculate(2, 0.5, |k, s, c| calls.push((k, s, c))), 75);
-        assert_eq!(calls, [(0, 0.75, 75), (1, 0.5, 75)]);
-    }
-
-    #[test]
-    fn the_cost_input_defaults_to_no_unit_factors() {
-        let input = EeTechCostInput { cost: 50, scale: 1.0, ..EeTechCostInput::default() };
-        assert!(!input.makes_unit && !input.jit && !input.in_cost_set);
-        assert_eq!(input.epochs_since, 0);
-    }
 
     #[test]
     fn the_statistic_series_is_the_epochs() {

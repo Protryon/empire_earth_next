@@ -62,6 +62,7 @@ pub mod ffi;
 pub mod node_media;
 pub mod nodes;
 pub mod nodes_capture;
+pub mod pricing;
 pub mod store;
 pub mod tech_ids;
 pub mod tree;

@@ -86,7 +86,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
     };
     match op {
         EE_CP_PLAYER_TEAM_WONDERS => b((crate::host::game().ee_gamecpp_wonder_enough)(v[0] as usize)),
-        EE_CP_PLACE_HAS_PATHFINDING => b((crate::host::game().ee_screens_civm_has_power)(
+        EE_CP_PLACE_HAS_PATHFINDING => b(crate::units::player_civ::has_power(
             me as usize,
             crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32,
         )),
@@ -417,7 +417,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             let tree = tree();
             let node = to::tree_get(tree, v0);
             if op == EE_CP_PLAYER_EPOCH_MEDIA {
-                let player = (crate::host::game().ee_gamecpp_tech_tree_player)(tree) as usize;
+                let player = to::tree_player(tree);
                 to::walk_epoch(node.expect("the epoch's node"), EeTechEpochOp::MediaOfKind, 7, v1 != 0, player);
             } else if let Some(node) = node.filter(|&n| to::is_epoch(n)) {
                 to::walk_epoch(node, EeTechEpochOp::ResearchKind, 7, true, 0);

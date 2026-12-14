@@ -470,10 +470,9 @@ mod game {
         let points = with_list(unit, |l| l.locations())?;
         let mut i = 0;
         while i < points.len() {
-            if crate::units::host_fwd::with_map(|map| {
-                scan_tiles(&points, &mut i, (x, y), |tx, ty| map.tile(tx, ty).is_some())
-            })
-            .unwrap_or(false)
+            if crate::units::rec::MapSource::Active(0)
+                .read(|map| scan_tiles(&points, &mut i, (x, y), |tx, ty| map.tile(tx, ty).is_some()))
+                .unwrap_or(false)
             {
                 return Some(i);
             }

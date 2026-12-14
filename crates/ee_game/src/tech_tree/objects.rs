@@ -221,15 +221,7 @@ pub fn ee_gamecpp_tech_obj_obsolete(node: TechNodeId) -> bool {
 
 /// The virtual `GetCost`: an epoch's or a node's.
 pub fn ee_gamecpp_tech_obj_cost(node: TechNodeId, resource: i32, unit_class: i32, scale: f32) -> i32 {
-    super::host::object_cost(node, resource, unit_class, scale)
-}
-
-/// The virtual `GetBuildTime`: an epoch's (half for a computer player), a node's data's.
-pub fn ee_gamecpp_tech_obj_build_time(node: TechNodeId) -> i32 {
-    if is_epoch(node) {
-        return super::load::ee_gamecpp_tech_epoch_build_time(node);
-    }
-    nd(node).mBuildTime
+    ee_sim::tech::pricing::PreparedCost::for_node(node, unit_class).resource(resource, scale)
 }
 
 /// The virtual `LoadMedia` (`load`) and `UnloadMedia`: an epoch's (its buildings' unit classes, then its own), a
@@ -237,7 +229,7 @@ pub fn ee_gamecpp_tech_obj_build_time(node: TechNodeId) -> i32 {
 pub fn ee_gamecpp_tech_obj_media(node: TechNodeId, player: *mut c_void, load: bool) {
     match (is_epoch(node), load) {
         (true, true) => super::host::ee_gamecpp_tech_epoch_load_media(node, player),
-        (true, false) => super::host::ee_gamecpp_tech_epoch_unload_media(node, player),
+        (_, false) => to::unload_media(node, player as P),
         _ => {
             walk(node, EeTechNodeOp::Media, load as i32, false, player as P);
         }

@@ -684,7 +684,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     }
                     EE_UNITS_PLAYER_BODY_HAS_CAMOUFLAGE => {
                         let id = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
-                        return Some(i64::from((crate::host::game().ee_screens_civm_has_power)(p as usize, id)));
+                        return Some(i64::from(crate::units::player_civ::has_power(p as usize, id)));
                     }
                     EE_UNITS_PLAYER_BODY_CLOAKABLE_OFF => pr::game::ee_units_cloak_chain(a, 0, false),
                     EE_UNITS_PLAYER_BODY_CLOAKED_OFF => pr::game::ee_units_cloak_chain(a, 1, false),
@@ -807,6 +807,7 @@ impl PlayerEdit {
 /// Arena-only player questions. No production call, payment, or tech-tree walk may run
 /// while these player and unit references are live.
 enum PlayerRead {
+    TechnologyCost,
     Upgrade(crate::units::player_upgrades::Query),
     Contains,
     TownPatrol,
@@ -830,6 +831,12 @@ impl PlayerRead {
         let a = io.i[0] as u64;
         let unit = || crate::world::UnitView::from_world_handle(world, a);
         Some(crate::units::player_upgrades::Reply::Answer(match self {
+            Self::TechnologyCost => {
+                let node = crate::tech::tree_objects::from_handle(io.i[0]).expect("a live tech node");
+                return Some(crate::units::player_upgrades::Reply::TechnologyCost(
+                    crate::tech::pricing::PreparedCost::in_world(world, node, io.i[2] as i32),
+                ));
+            }
             Self::Upgrade(query) => return query.read(world, p, io),
             Self::Contains => i64::from(crate::app::unit_sets::contains_in(world, a as u32 as usize, io.i[1] as u32)),
             Self::TownPatrol => {
@@ -869,6 +876,7 @@ pub fn player(
     }
     use crate::units::player_upgrades::{factors, Reply};
     let query = match op {
+        crate::units::player::EE_UNITS_PLAYER_NODE_COST => Some(PlayerRead::TechnologyCost),
         crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS => Some(PlayerRead::Contains),
         EE_UNITS_PLAYER_X_TOWN_PATROL_OF => Some(PlayerRead::TownPatrol),
         EE_UNITS_PLAYER_X_FIRST_UNIT => Some(PlayerRead::First),
@@ -884,6 +892,7 @@ pub fn player(
     if let Some(query) = query {
         let reply = crate::world::game_hooks::with_world(|world| query.read(world, p, io))?;
         return Some(match reply {
+            Reply::TechnologyCost(cost) => i64::from(cost.resource(io.i[1] as i32, 1.0)),
             Reply::Answer(value) => value,
             Reply::Node { tree, technology } => {
                 use crate::tech::tree_objects as to;
@@ -908,7 +917,7 @@ pub fn player(
     // SAFETY (every block below): the caller's contract; the C++ host read `a[0]` as the same unit, class or player
     unsafe {
         {
-            use crate::units::player::{EE_UNITS_PLAYER_ADD, EE_UNITS_PLAYER_METALLURGY, EE_UNITS_PLAYER_NODE_COST};
+            use crate::units::player::{EE_UNITS_PLAYER_ADD, EE_UNITS_PLAYER_METALLURGY};
             use crate::units::player_units as pu;
             use crate::units::unit_calls as vc;
             let a = io.i;
@@ -917,19 +926,13 @@ pub fn player(
             let unit_call =
                 |what: i32, unit: u64, x: i64, y: i64| vc::game::ee_units_unit_call(what, ptr(unit), x, y, 0, 0);
             match op {
-                EE_UNITS_PLAYER_NODE_COST => {
-                    let node = crate::tech::tree_objects::from_handle(u0 as i64).expect("a live tech node");
-                    return Some(
-                        (crate::host::game().ee_gamecpp_tech_obj_cost)(node, a1 as i32, a[2] as i32, 1.0) as i64
-                    );
-                }
                 EE_UNITS_PLAYER_METALLURGY | pu::EE_UNITS_PLAYER_CIV_POWER => {
                     let id = if op == EE_UNITS_PLAYER_METALLURGY {
                         crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32
                     } else {
                         u0 as i32
                     };
-                    return Some(i64::from((crate::host::game().ee_screens_civm_has_power)(p as usize, id)));
+                    return Some(i64::from(crate::units::player_civ::has_power(p as usize, id)));
                 }
                 EE_UNITS_PLAYER_ADD => {
                     crate::units::player_kind::ee_units_player_add_resource(pv, u0 as i32, a1 as i32);
