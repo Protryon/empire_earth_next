@@ -175,11 +175,7 @@ impl UuHost for Game {
             return 0;
         };
         let cls = crate::units::rec::class_handle(cls_id);
-        crate::units::uc_rest::game::call(
-            crate::units::uc_rest::EE_UNITS_UC_DO_R_CONTAINER_CONTINENT,
-            (cls, cx),
-            (unit, 0, 0),
-        ) as u64
+        crate::units::uc_rest::container_continent(&mut crate::units::uc_body::game::Game::default(), cls, cx, unit)
     }
     // the continent manager's lookups: its Rust record (ee_sim::astar), its entry points where the C++ called them
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {

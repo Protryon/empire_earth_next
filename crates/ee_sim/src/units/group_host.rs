@@ -455,12 +455,7 @@ impl crate::units::selection::UpgradesHost for GameGroups {
         })
     }
     fn init_upgrade(&mut self, upgrade: u64) {
-        crate::units::uc_rest::game::run_rest(
-            crate::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT,
-            (0, 0),
-            (upgrade, 0, 0),
-            &mut [0.0; 4],
-        );
+        crate::units::uc_rest::upgrade_init(&mut crate::units::uc_body::game::Game::default(), upgrade);
     }
     fn flight_time(&mut self, complex: u64) -> i32 {
         read_unit(complex, |u| u.complex.mFlightTime).unwrap_or(0)

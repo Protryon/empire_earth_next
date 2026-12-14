@@ -296,10 +296,10 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             body(EE_UNITS_CU_DO_QUEUE_RESEARCH, unit, b as i32 as i64, i64::from(c != 0), 0)
         }
         EE_UNITS_CU_CREATE_DEATH_UNIT => {
-            crate::units::uc_body::game::ee_units_uc_body(
-                crate::units::uc_body::EE_UNITS_UC_DO_CREATE_DEATH_UNIT,
-                pm(rec::unit_class_handle(unit)),
-                pm(unit),
+            crate::units::uc_body::create_death_unit(
+                &mut crate::units::uc_body::game::Game::default(),
+                rec::unit_class_handle(unit),
+                unit,
             );
             0
         }
@@ -1207,10 +1207,7 @@ pub(crate) fn cond_host_view(
             0
         }
         // units round 15 (fork D): the class's volcano and sinking bodies (b the class)
-        EE_UNITS_UAI_ERUPT_VOLCANO => i64::from(
-            crate::units::uc_rest::game::call(crate::units::uc_rest::EE_UNITS_UC_DO_R_ERUPT_VOLCANO, (b, a), (0, 0, 0))
-                != 0,
-        ),
+        EE_UNITS_UAI_ERUPT_VOLCANO => i64::from(i64::from(crate::units::uc_rest::game::erupt_volcano(b, a)) != 0),
         EE_UNITS_UAI_HAS_SUNK => i64::from(
             crate::units::uck_dispatch::game::run_dispatch(
                 crate::units::cls_dispatch::EE_UNITS_BODY_HAS_SUNK,

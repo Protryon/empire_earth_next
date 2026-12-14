@@ -231,13 +231,14 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             crate::units::u12a_small::game::set_transformation_of(target, adjusted, true);
             0
         }
-        UcTypedOp::BaseCreateAt { class, m, player_flag, creator, .. } => crate::units::uc_create::game::call(
-            EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT,
-            [class, 0, creator],
-            [(player_flag >> 1) as i32 as i64, player_flag & 1],
-            None,
-            Some(m),
-        ),
+        UcTypedOp::BaseCreateAt { class, m, player_flag, creator, .. } => base_create_unit_at(
+            &mut crate::units::uc_body::game::Game::default(),
+            class,
+            m,
+            (player_flag >> 1) as i32 as i64,
+            player_flag & 1 != 0,
+            creator,
+        ) as i64,
         UcTypedOp::CreateUnitAt { op, unit, target_class, m, player, .. } => {
             use crate::units::uck_dispatch::game::create_unit_at;
             match op {
@@ -464,9 +465,8 @@ pub(crate) fn scratch_view(
         }
         // a gate's first part's `GetCommandType()` (uc_rest.rs)
         crate::units::uck_dispatch::EE_UNITS_UCK_D_FIRST_PART_COMMAND => {
-            let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_FIRST_PART;
-            let first = crate::units::uc_rest::game::call(w, (0, 0), (x.unit, 0, 0));
-            i64::from(unit_view(x.t, first as u64)?.command_type())
+            let first = crate::units::uc_rest::first_part(&mut crate::units::uc_body::game::Game::default(), x.unit);
+            i64::from(unit_view(x.t, first)?.command_type())
         }
         // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
         crate::units::uc_rest::EE_UNITS_UC_R_CAN_HEAL => {

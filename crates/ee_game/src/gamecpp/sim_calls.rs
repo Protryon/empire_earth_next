@@ -9,8 +9,6 @@ use super::P;
 /// cbindgen:ignore
 mod sys {
     pub(crate) use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
-
-    pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
 }
 
 pub fn cu_set_pool_size(chunk_size: u32, max_chunks: u32) {
@@ -30,9 +28,7 @@ pub fn create_unit_classes() {
 
 /// `EEUnitClass::ReleaseUnitClasses()`
 pub fn release_unit_classes() {
-    use ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_RELEASE_CLASSES as OP;
-    // SAFETY: the classes made (main thread)
-    sys::uc_rest_call(OP, (0, 0), (0, 0, 0));
+    ee_sim::units::uc_rest::game::release_classes();
 }
 
 /// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_SCALED_MODEL, complex, model, ...)`

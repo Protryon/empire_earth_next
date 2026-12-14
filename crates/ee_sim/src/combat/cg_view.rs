@@ -431,20 +431,26 @@ pub(crate) fn world_context(
                 u64::from(blocked)
             }
             EE_COMBAT_W_LAUNCH_SHOT | EE_COMBAT_W_LAUNCH_FROM_TURRET => {
-                let what = if code == EE_COMBAT_W_LAUNCH_SHOT {
-                    crate::units::uc_create::EE_UNITS_UC_DO_LAUNCH_SHOT
-                } else {
-                    crate::units::uc_create::EE_UNITS_UC_DO_LAUNCH_FROM_TURRET
-                };
                 let pt = ctx.borrow().point;
-                let arr = [pt.x, pt.y, pt.z];
-                crate::units::uc_create::game::call(
-                    what,
-                    [class as usize as u64, object, other],
-                    [0, 0],
-                    Some(arr),
-                    None,
-                );
+                let location = [pt.x, pt.y, pt.z];
+                if code == EE_COMBAT_W_LAUNCH_SHOT {
+                    crate::units::uc_create::launch_shot(
+                        &mut crate::units::uc_body::game::Game::default(),
+                        class as usize as u64,
+                        object,
+                        other,
+                        location,
+                        0,
+                    );
+                } else {
+                    crate::units::uc_create::launch_from_turret(
+                        &mut crate::units::uc_body::game::Game::default(),
+                        class as usize as u64,
+                        object,
+                        other,
+                        location,
+                    );
+                }
                 0
             }
             EE_COMBAT_W_ATTACK_REACHABLE => {

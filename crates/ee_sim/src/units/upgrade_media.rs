@@ -481,7 +481,7 @@ pub mod game {
     pub fn create_upgrade(class: u64) -> u64 {
         let id = crate::world::unit_class::class_id_of_handle(class);
         let handle = crate::world::unit_class_upgrade::new_upgrade(id);
-        crate::units::uc_rest::game::call(crate::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT, (0, 0), (handle, 0, 0));
+        crate::units::uc_rest::upgrade_init(&mut crate::units::uc_body::game::Game::default(), handle);
         handle
     }
 

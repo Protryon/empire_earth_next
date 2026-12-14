@@ -196,11 +196,7 @@ pub(crate) fn conversion_cost(unit: u64) -> i64 {
 }
 
 pub(super) fn air_sound(class: u64, unit: u64, sound: u64, outs: &mut crate::units::uc_rest::SoundOuts<'_>) {
-    crate::units::uc_rest::game::ee_units_uc_rest_sound(
-        crate::units::uc_rest::EE_UNITS_UC_SOUND_BASE,
-        [class, unit, sound],
-        outs,
-    );
+    base_sound(&mut crate::units::uc_body::game::Game::default(), class, unit, sound, outs);
     let cam = crate::units::uu_host::sound_camera(None).unwrap_or_default();
     let (loc, vel) =
         crate::units::host_fwd::with_complex_unit(unit, |u| (u.physical_model.location.m, u.complex.mVelocity))
@@ -727,8 +723,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
-            use crate::units::uc_rest::game::ee_units_uc_rest_f;
-            f[0] = ee_units_uc_rest_f(EE_UNITS_UC_DO_R_INVERSE_MAX_VELOCITY, null_mut(), p(unit), 0, 0.0, 0.0, 0.0);
+            f[0] = inverse_max_velocity(&mut crate::units::uc_body::game::Game::default(), unit);
             0
         }
         EE_UNITS_UC_UNIT_LOAD_MEDIA => {
@@ -858,10 +853,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_R_CONTINENT_OF => crate::units::host_fwd::cm().unit_continent_at(other) as i64,
         // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
         EE_UNITS_UCB_TILE_FREE => {
-            use crate::units::uc_rest::{game::call as uc_rest_call, EE_UNITS_UC_DO_R_TILE_FREE};
-            let x = b as u32 as i64;
-            let y = c as u32 as i64;
-            i64::from(uc_rest_call(EE_UNITS_UC_DO_R_TILE_FREE, (0, other), (0, x, y)) != 0)
+            i64::from(tile_free(&mut crate::units::uc_body::game::Game::default(), b as u32, c as u32))
         }
         EE_UNITS_UCB_FACING_QUARTER => {
             let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32))?;
@@ -1002,12 +994,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UCB_UPDATE_TURRETS => {
             let m = crate::units::host_fwd::unit_model(unit);
             if crate::world::game_hooks::shared().graphics.turret_count(m) != 0 {
-                crate::units::uc_create::game::call(
-                    crate::units::uc_anim::EE_UNITS_UC_DO_TURN_TURRETS,
-                    [crate::units::rec::unit_class_handle(unit), unit, 0],
-                    [0, 0],
-                    None,
-                    None,
+                crate::units::uc_anim::turn_turrets(
+                    &mut crate::units::uc_body::game::Game::default(),
+                    crate::units::rec::unit_class_handle(unit),
+                    unit,
                 );
             }
             0
@@ -1227,8 +1217,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             0
         }
         EE_COMBAT_SHOT_REFRESH_SOUND => {
-            use crate::units::uc_body::{game::ee_units_uc_body, EE_UNITS_UC_DO_REFRESH_SOUND};
-            ee_units_uc_body(EE_UNITS_UC_DO_REFRESH_SOUND, p(class), p(unit));
+            refresh_sound(&mut crate::units::uc_body::game::Game::default(), class, unit);
             0
         }
         EE_COMBAT_SHOT_CREATE_CALAMITY => {

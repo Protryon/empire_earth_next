@@ -870,12 +870,10 @@ pub(in crate::units) fn cu(
             None,
         ) as i32 as i64,
         EE_UNITS_CU_CREATE_REMAINS_UNIT => {
-            crate::units::uc_create::game::call(
-                crate::units::uc_create::EE_UNITS_UC_DO_CREATE_REMAINS_UNIT,
-                [crate::units::rec::unit_class_handle(unit), unit, 0],
-                [0, 0],
-                None,
-                None,
+            crate::units::uc_create::create_remains_unit(
+                &mut crate::units::uc_body::game::Game::default(),
+                crate::units::rec::unit_class_handle(unit),
+                unit,
             );
             0
         }
