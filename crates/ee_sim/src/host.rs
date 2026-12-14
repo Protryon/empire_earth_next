@@ -52,7 +52,6 @@ pub struct GameHost {
     pub ee_units_snd_play: fn(crate::units::audio::Command<'_>),
     pub player_chat_result: fn(&[u8], &[u8]),
     pub execute_player_message: fn(usize),
-    pub player_effect_media: fn(u32) -> usize,
     pub move_unit_to: fn(usize, [f32; 3]),
     pub remove_share_bonus: fn(),
     pub ee_screens_cb_set_blinking: fn(bool) -> i32,
