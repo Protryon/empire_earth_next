@@ -385,16 +385,16 @@ pub(crate) fn goal(op: i32, a: u64, b: u64, i0: i64) -> Option<i64> {
     })
 }
 
-/// The search host's statement `op` (EEFOFindNewTargetNearOldTarget.cpp `ee_units_sr_host`).
-pub(crate) fn sr(op: i32, unit: u64, a: u64) -> Option<i64> {
-    use crate::units::uu_search::{EE_UNITS_SR_OWN_TECHNOLOGY, EE_UNITS_SR_TECH_NODE};
-    let owner = match op {
-        EE_UNITS_SR_TECH_NODE => a,
-        EE_UNITS_SR_OWN_TECHNOLOGY => unit,
-        _ => return None,
+/// A list walk uses the candidate's player, while retargeting uses the searcher's.
+pub(crate) fn search_kind_six(owner: u64, candidate: u64) -> bool {
+    let Some((player, technology)) = crate::units::rec::with_unit_and_class(candidate, |w, _, class| {
+        let player = crate::units::rec::player_handle_in(w, crate::units::rec::unit_in(w, owner)?.rts.mPlayer);
+        (player != 0).then_some((player as usize, class?.fields.mTechnology as i64))
+    })
+    .flatten() else {
+        return false;
     };
-    let technology = class_technology(unit_class(a)?)?;
-    Some(h(node_of(unit_player(owner)?, technology)))
+    data(node_of(player, technology)).mKind == 6
 }
 
 /// Technology operations used by unit bodies.

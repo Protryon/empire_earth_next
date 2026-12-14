@@ -11,18 +11,9 @@
 use crate::units::uai_fwd_view::{action_changed, start_action};
 use crate::units::uc_is::{ee_units_uc_is, EE_UNITS_UC_IS_CRUSADER, EE_UNITS_UC_IS_PRIEST};
 use crate::units::uu_body::*;
-use crate::units::uu_search::EE_UNITS_SR_CLASS_PRIEST;
 
 fn long(v: i64) -> i64 {
     v as i32 as i64
-}
-
-/// The answer of the searches' host's statement `op` when its member's body is Rust (None: the C++ host's).
-pub(crate) fn sr_fwd(op: i32, a: u64) -> Option<i64> {
-    Some(match op {
-        EE_UNITS_SR_CLASS_PRIEST => i64::from(ee_units_uc_is(a, EE_UNITS_UC_IS_PRIEST)),
-        _ => return None,
-    })
 }
 
 /// The answer of the unit bodies' host's statement `op` when its member's body is Rust (None: the C++ host's).
