@@ -282,8 +282,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
         is_aircraft(selected.map_or_else(|| class(unit), std::num::NonZeroU64::get)) != 0
     }
-    fn transport_domains(&mut self, unit: u64) -> i64 {
-        crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mDomains)).unwrap_or(0)
+    fn transport_domains(&mut self, unit: u64) -> u8 {
+        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mDomains).unwrap_or(0)
     }
     fn transport_unload_range(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnloadRange).unwrap_or(0.0)
@@ -403,7 +403,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         eu_more::init_complex(&mut Simple, unit, class, player as u64);
     }
     // The base EEUnit contributes zero for all checksum flags.
-    fn unit_checksum(&mut self, _flags: i64) -> i64 {
+    fn unit_checksum(&mut self, _flags: i64) -> i32 {
         0
     }
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
@@ -416,12 +416,12 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn is_swimming(&mut self, unit: u64) -> bool {
         crate::units::pm_host::is_swimming(unit)
     }
-    fn fanaticism_period(&mut self) -> i64 {
+    fn fanaticism_period(&mut self) -> i32 {
         let e = crate::world::game_hooks::shared()
             .graphic_effects
             .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
             .unwrap_or_default();
-        i64::from(e.mIntParam1)
+        e.mIntParam1
     }
     fn fanaticism_param(&mut self, index: i64) -> f32 {
         let e = crate::world::game_hooks::shared()
@@ -453,8 +453,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn reset_rts(&mut self, unit: u64) {
         crate::world::game_hooks::rts_reset(unit);
     }
-    fn generated_count(&mut self, unit: u64) -> i64 {
-        with_unit(unit, |u| u.complex.mAreaEffects.len() as i64).unwrap_or(0)
+    fn generated_count(&mut self, unit: u64) -> usize {
+        with_unit(unit, |u| u.complex.mAreaEffects.len()).unwrap_or(0)
     }
     fn reset_unit(&mut self, unit: u64) {
         eu_more::reset(&mut Simple, unit);
@@ -521,8 +521,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn part_is_land_building(&mut self, _unit: u64, part: u64) -> bool {
         crate::units::cls_dispatch::class_is_land_building(class(part))
     }
-    fn affecting_count(&mut self, unit: u64) -> i64 {
-        with_unit(unit, |u| u.complex.mAffectingAreaEffects.len() as i64).unwrap_or(0)
+    fn affecting_count(&mut self, unit: u64) -> usize {
+        with_unit(unit, |u| u.complex.mAffectingAreaEffects.len()).unwrap_or(0)
     }
     fn scenario_game(&mut self, _unit: u64) -> bool {
         scenario_game() != 0
@@ -575,11 +575,11 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn is_foundation_now(&mut self, unit: u64) -> bool {
         is_foundation(unit) != 0
     }
-    fn add_dead_statistic(&mut self, unit: u64) -> i64 {
-        crate::units::player_rest::game::ee_units_dead_unit_statistic(unit) as i64
+    fn add_dead_statistic(&mut self, unit: u64) -> i32 {
+        crate::units::player_rest::game::ee_units_dead_unit_statistic(unit)
     }
-    fn unit_dead_statistic(&mut self, _unit: u64, cargo: u64) -> i64 {
-        crate::units::player_rest::game::ee_units_dead_unit_statistic(cargo) as i64
+    fn unit_dead_statistic(&mut self, _unit: u64, cargo: u64) -> i32 {
+        crate::units::player_rest::game::ee_units_dead_unit_statistic(cargo)
     }
     fn dereference(&mut self, _unit: u64, other: u64) {
         unit_dereference(other);
@@ -590,8 +590,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn shutting_down(&mut self, _unit: u64) -> bool {
         ee_base::util::system::ee_util_shutdown_in_progress()
     }
-    fn floor_coordinate(&mut self, _unit: u64, value: f32) -> i64 {
-        i64::from(ee_base::math::um::floor(value))
+    fn floor_coordinate(&mut self, _unit: u64, value: f32) -> i32 {
+        ee_base::math::um::floor(value)
     }
     fn float_to_long(&mut self, _unit: u64, value: f32) -> i32 {
         ee_base::math::um::lrintf(value)

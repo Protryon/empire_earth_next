@@ -704,20 +704,20 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn clear_model(&mut self, unit: u64) {
         set_unit_pm_model(unit, None);
     }
-    fn area_effect_radius(&mut self, unit: u64, index: i64) -> f32 {
-        crate::world::game_hooks::area_records().radius(area_item(unit, index as usize).raw())
+    fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32 {
+        crate::world::game_hooks::area_records().radius(area_item(unit, index).raw())
     }
-    fn affecting_removed_from(&mut self, unit: u64, index: i64) {
-        let e = crate::world::game_hooks::area_records().fields(affecting_item(unit, index as usize).raw());
+    fn affecting_removed_from(&mut self, unit: u64, index: usize) {
+        let e = crate::world::game_hooks::area_records().fields(affecting_item(unit, index).raw());
         if crate::tech::area_effect::affects_cloak(&e) {
             restore_cloak(unit);
         }
     }
-    fn affecting_checksum(&mut self, unit: u64, index: i64) -> i64 {
-        crate::world::game_hooks::area_records().checksum(affecting_item(unit, index as usize)) as i64
+    fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32 {
+        crate::world::game_hooks::area_records().checksum(affecting_item(unit, index))
     }
-    fn area_effect_checksum(&mut self, unit: u64, index: i64) -> i64 {
-        crate::world::game_hooks::area_records().checksum(area_item(unit, index as usize)) as i64
+    fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32 {
+        crate::world::game_hooks::area_records().checksum(area_item(unit, index))
     }
     fn destroy_heal_effect(&mut self, unit: u64) {
         let effect = with_unit(unit, |u| u.complex.mHealEffect.mValue).unwrap_or(0);
@@ -734,8 +734,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn unit_stats_reset(&mut self, other: u64, series: i64) {
         crate::units::player_stats::series(crate::units::rec::unit_player_handle(other), series as i32).raise(1);
     }
-    fn unit_stats_lower(&mut self, other: u64, series: i64) {
-        crate::units::player_stats::series(crate::units::rec::unit_player_handle(other), series as i32).lower(1);
+    fn unit_stats_lower(&mut self, other: u64, series: i32) {
+        crate::units::player_stats::series(crate::units::rec::unit_player_handle(other), series).lower(1);
     }
     fn take_over_load(&mut self, unit: u64, other: u64) {
         crate::units::uu_body::game::take_over_load(unit, other);
@@ -779,13 +779,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
             crate::units::rec::unit_handle(gathered),
         )
     }
-    fn queue_push_goal(&mut self, unit: u64, entry: (u64, i64)) {
+    fn queue_push_goal(&mut self, unit: u64, entry: (u64, usize)) {
         let (goal, queue) = entry;
-        crate::units::goals::with_queue(unit, queue as usize, |q| q.goals.push(goal));
+        crate::units::goals::with_queue(unit, queue, |q| q.goals.push(goal));
     }
-    fn goal_set_queue_owner(&mut self, unit: u64, entry: (u64, i64)) {
+    fn goal_set_queue_owner(&mut self, unit: u64, entry: (u64, usize)) {
         let (goal, queue) = entry;
-        let owner = crate::units::goals::with_queue(unit, queue as usize, |q| q.unit).unwrap_or(0);
+        let owner = crate::units::goals::with_queue(unit, queue, |q| q.unit).unwrap_or(0);
         invoke(goal, crate::units::rust_goal::GoalAction::SetOwner, (owner, 0));
     }
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64)) {
@@ -826,11 +826,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
             [unit as i64, 0, 0],
         );
     }
-    fn goal_checksum(&mut self, unit: u64, slot: (i64, i64)) -> i64 {
+    fn goal_checksum(&mut self, unit: u64, slot: (usize, usize)) -> i32 {
         let (queue, index) = slot;
-        let g =
-            crate::units::goals::with_queue(unit, queue as usize, |q| q.goal(index as usize)).flatten().unwrap_or(0);
-        invoke(g, crate::units::rust_goal::GoalAction::Checksum, (0, 0)) as i32 as i64
+        let g = crate::units::goals::with_queue(unit, queue, |q| q.goal(index)).flatten().unwrap_or(0);
+        invoke(g, crate::units::rust_goal::GoalAction::Checksum, (0, 0)) as i32
     }
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]) {
         use crate::units::unit_geom::{line_of_sight, with_unit};
@@ -1000,8 +999,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn reset_statistics(&mut self, unit: u64, series: i64) {
         crate::units::player_stats::series(crate::units::rec::unit_player_handle(unit), series as i32).raise(1);
     }
-    fn lower_statistics(&mut self, unit: u64, series: i64) {
-        crate::units::player_stats::series(crate::units::rec::unit_player_handle(unit), series as i32).lower(1);
+    fn lower_statistics(&mut self, unit: u64, series: i32) {
+        crate::units::player_stats::series(crate::units::rec::unit_player_handle(unit), series).lower(1);
     }
     fn post_production_update(&mut self, _unit: u64) {
         post_424();
@@ -1055,11 +1054,11 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         let (pl, tx, ty) = with_unit(unit, |u| (u.rts.mPlayer, u.rts.mTileX, u.rts.mTileY)).unwrap_or((None, 0, 0));
         add_event(crate::units::rec::player_handle(pl), tx, ty, NO_SOURCE, 2, event);
     }
-    fn goal_queue_clear(&mut self, unit: u64, index: i64) {
-        crate::units::goals::clear_queue(unit, index as usize);
+    fn goal_queue_clear(&mut self, unit: u64, index: usize) {
+        crate::units::goals::clear_queue(unit, index);
     }
-    fn queue_pop_front_goal(&mut self, unit: u64, index: i64) {
-        crate::units::goals::pop_delete_queue(unit, index as usize, true);
+    fn queue_pop_front_goal(&mut self, unit: u64, index: usize) {
+        crate::units::goals::pop_delete_queue(unit, index, true);
     }
     fn waypoint_count(&mut self, unit: u64) -> usize {
         crate::units::waypoints::with_list(unit, |w| w.len()).unwrap_or(0)
@@ -1113,12 +1112,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn goal_start(&mut self, unit: u64, goal: u64) {
         invoke(goal, crate::units::rust_goal::GoalAction::Start, (unit, 0));
     }
-    fn abandon_goal(&mut self, unit: u64, index: i64) {
-        let g = crate::units::goals::with_queue(unit, 0, |q| q.goal(index as usize)).flatten().unwrap_or(0);
+    fn abandon_goal(&mut self, unit: u64, index: usize) {
+        let g = crate::units::goals::with_queue(unit, 0, |q| q.goal(index)).flatten().unwrap_or(0);
         invoke(g, crate::units::rust_goal::GoalAction::Abandon, (unit, 0));
     }
-    fn queue_abandon_front(&mut self, unit: u64, index: i64) {
-        let g = crate::units::goals::with_queue(unit, index as usize, |q| q.goal(0)).flatten().unwrap_or(0);
+    fn queue_abandon_front(&mut self, unit: u64, index: usize) {
+        let g = crate::units::goals::with_queue(unit, index, |q| q.goal(0)).flatten().unwrap_or(0);
         invoke(g, crate::units::rust_goal::GoalAction::Abandon, (unit, 0));
     }
     fn sight_ready(&mut self, unit: u64) -> bool {

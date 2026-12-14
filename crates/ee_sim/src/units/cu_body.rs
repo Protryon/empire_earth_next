@@ -37,18 +37,18 @@ pub trait UnitProperties {
     fn build_target_dereference(&mut self, unit: u64, index: i64);
     fn citizen_front_dereference(&mut self, unit: u64);
     fn cargo_dereference_at(&mut self, unit: u64, index: i64);
-    fn first_queue_len(&mut self, unit: u64) -> i64;
-    fn queue_front_goal(&mut self, unit: u64, queue: i64) -> u64;
-    fn queue_goal_count(&mut self, unit: u64, queue: i64) -> i64;
-    fn unit_goal_count(&mut self, other: u64, queue: i64) -> i64;
-    fn queue_goal_at(&mut self, unit: u64, slot: (i64, i64)) -> u64;
-    fn unit_goal_at(&mut self, other: u64, slot: (i64, i64)) -> u64;
-    fn goal_changed(&mut self, unit: u64, goal: u64, slot: (i64, i64)) -> bool;
-    fn stats_area_template(&mut self, unit: u64, index: i64) -> i64;
-    fn model_start_frame(&mut self, graphic: u64, part: i64) -> i64;
-    fn model_last_frame(&mut self, graphic: u64, part: i64) -> i64;
-    fn model_sound1_frame(&mut self, graphic: u64, part: i64) -> i64;
-    fn model_sound2_frame(&mut self, graphic: u64, part: i64) -> i64;
+    fn first_queue_len(&mut self, unit: u64) -> usize;
+    fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64;
+    fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize;
+    fn unit_goal_count(&mut self, other: u64, queue: usize) -> usize;
+    fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize)) -> u64;
+    fn unit_goal_at(&mut self, other: u64, slot: (usize, usize)) -> u64;
+    fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool;
+    fn stats_area_template(&mut self, unit: u64, index: i64) -> i32;
+    fn model_start_frame(&mut self, graphic: u64, part: i64) -> i32;
+    fn model_last_frame(&mut self, graphic: u64, part: i64) -> i32;
+    fn model_sound1_frame(&mut self, graphic: u64, part: i64) -> u32;
+    fn model_sound2_frame(&mut self, graphic: u64, part: i64) -> u32;
     fn graphic_start_frame(&mut self, graphic: u64, part: i64) -> u32;
     fn graphic_frame_count(&mut self, graphic: u64, part: i64) -> u32;
     fn graphic_last_frame(&mut self, graphic: u64, part: i64) -> u32;
@@ -64,14 +64,14 @@ pub trait UnitProperties {
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64);
     fn map_tile(&mut self, x: i64, y: i64) -> u64;
     fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool;
-    fn move_to_tile(&mut self, unit: u64, tile: (i64, i64));
-    fn move_to_update(&mut self, unit: u64, update: bool, tile: (i64, i64));
+    fn move_to_tile(&mut self, unit: u64, tile: (i32, i32));
+    fn move_to_update(&mut self, unit: u64, update: bool, tile: (i32, i32));
     fn tile_destination(&mut self, x: i64, y: i64, dest: &mut [f32; 4]);
     fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2]);
 
-    fn command_type(&mut self, unit: u64) -> i64;
+    fn command_type(&mut self, unit: u64) -> u32;
     fn unit_tile(&mut self, unit: u64) -> u64;
-    fn goal_queue_count(&mut self, unit: u64) -> i64;
+    fn goal_queue_count(&mut self, unit: u64) -> usize;
     fn hold_peer(&mut self, unit: u64, other: u64);
     fn create_death_unit(&mut self, unit: u64);
     fn start_action(&mut self, unit: u64, action: i64);
@@ -92,7 +92,7 @@ pub trait UnitProperties {
     fn update_water_state_off(&mut self, unit: u64);
     fn set_hit_points(&mut self, unit: u64, hit_points: i64);
     fn clear_gathered_resource(&mut self, unit: u64);
-    fn clear_goal_queue(&mut self, unit: u64, index: i64);
+    fn clear_goal_queue(&mut self, unit: u64, index: usize);
     fn pay_insurance(&mut self, unit: u64, amount: f32);
     fn copy_animation(&mut self, unit: u64, other: u64);
     fn clear_holder(&mut self, unit: u64);
@@ -110,14 +110,14 @@ pub trait UnitProperties {
     fn atc_add_airport(&mut self, unit: u64, traffic_type: i64);
     fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64);
     fn approach_attach(&mut self, unit: u64);
-    fn model_frame(&mut self, unit: u64) -> i64;
+    fn model_frame(&mut self, unit: u64) -> u32;
     fn unit_player(&mut self, unit: u64) -> u64;
     fn has_player(&mut self, unit: u64) -> bool;
     fn location_x(&mut self, unit: u64) -> f32;
     fn location_y(&mut self, unit: u64) -> f32;
-    fn goal_kind_of(&mut self, unit: u64, goal: u64) -> i64;
+    fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
     fn goal_is_build(&mut self, unit: u64) -> bool;
-    fn goal_kind(&mut self, unit: u64) -> i64;
+    fn goal_kind(&mut self, unit: u64) -> u8;
     fn behavior(&mut self, unit: u64) -> u64;
     fn set_behavior(&mut self, unit: u64, behavior: u64);
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
@@ -131,11 +131,11 @@ pub trait UnitProperties {
     fn is_transport(&mut self, unit: u64) -> bool;
     fn is_air_base(&mut self, unit: u64) -> bool;
     fn held_sort(&mut self, unit: u64);
-    fn tile_terrain(&mut self, unit: u64, tile: u64) -> i64;
-    fn tile_level(&mut self, unit: u64, tile: u64) -> i64;
+    fn tile_terrain(&mut self, unit: u64, tile: u64) -> i32;
+    fn tile_level(&mut self, unit: u64, tile: u64) -> i8;
     fn complex_unit(&mut self, unit: u64, other: u64) -> u64;
-    fn game_time(&mut self, unit: u64) -> i64;
-    fn unit_goal_queue_count(&mut self, unit: u64, other: u64) -> i64;
+    fn game_time(&mut self, unit: u64) -> u32;
+    fn unit_goal_queue_count(&mut self, unit: u64, other: u64) -> usize;
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64;
     fn refresh_goals(&mut self, unit: u64);
     fn refresh_active_goal(&mut self, unit: u64);
@@ -154,7 +154,7 @@ pub trait UnitServices {
     fn set_off_map_reason(&mut self, other: u64, reason: i64);
     fn flies_over(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool;
     fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool;
-    fn transport_domains(&mut self, unit: u64) -> i64;
+    fn transport_domains(&mut self, unit: u64) -> u8;
     fn transport_unload_range(&mut self, unit: u64) -> f32;
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64));
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool);
@@ -175,11 +175,11 @@ pub trait UnitServices {
     fn unit_container_dereference(&mut self, other: u64);
     fn holder_release(&mut self, unit: u64);
     fn unit_init(&mut self, unit: u64, identity: (u64, i64));
-    fn unit_checksum(&mut self, flags: i64) -> i64;
+    fn unit_checksum(&mut self, flags: i64) -> i32;
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
     fn has_swim_animation(&mut self, unit: u64) -> bool;
     fn is_swimming(&mut self, unit: u64) -> bool;
-    fn fanaticism_period(&mut self) -> i64;
+    fn fanaticism_period(&mut self) -> i32;
     fn fanaticism_param(&mut self, index: i64) -> f32;
 
     fn reference_other(&mut self, unit: u64, other: u64);
@@ -187,7 +187,7 @@ pub trait UnitServices {
     fn reset_complex(&mut self, unit: u64);
     fn free_node(&mut self, unit: u64);
     fn reset_rts(&mut self, unit: u64);
-    fn generated_count(&mut self, unit: u64) -> i64;
+    fn generated_count(&mut self, unit: u64) -> usize;
     fn reset_unit(&mut self, unit: u64);
     fn action_changed(&mut self, unit: u64);
     fn unit_action_changed(&mut self, unit: u64, other: u64);
@@ -205,7 +205,7 @@ pub trait UnitServices {
     fn deselect(&mut self, unit: u64, part: u64);
     fn is_land_building(&mut self, unit: u64) -> bool;
     fn part_is_land_building(&mut self, unit: u64, part: u64) -> bool;
-    fn affecting_count(&mut self, unit: u64) -> i64;
+    fn affecting_count(&mut self, unit: u64) -> usize;
     fn scenario_game(&mut self, unit: u64) -> bool;
     fn random(&mut self, unit: u64) -> f32;
     fn transport_class(&mut self, unit: u64) -> u64;
@@ -219,12 +219,12 @@ pub trait UnitServices {
     fn part_sight_on(&mut self, unit: u64, part: u64);
     fn other_is_foundation(&mut self, unit: u64, other: u64) -> bool;
     fn is_foundation_now(&mut self, unit: u64) -> bool;
-    fn add_dead_statistic(&mut self, unit: u64) -> i64;
-    fn unit_dead_statistic(&mut self, unit: u64, cargo: u64) -> i64;
+    fn add_dead_statistic(&mut self, unit: u64) -> i32;
+    fn unit_dead_statistic(&mut self, unit: u64, cargo: u64) -> i32;
     fn dereference(&mut self, unit: u64, other: u64);
     fn unit_free_node(&mut self, unit: u64);
     fn shutting_down(&mut self, unit: u64) -> bool;
-    fn floor_coordinate(&mut self, unit: u64, value: f32) -> i64;
+    fn floor_coordinate(&mut self, unit: u64, value: f32) -> i32;
     fn float_to_long(&mut self, unit: u64, value: f32) -> i32;
 }
 
@@ -235,15 +235,15 @@ pub trait UnitActions {
     fn stop_sound(&mut self, unit: u64, unless_looping: bool);
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
     fn clear_model(&mut self, unit: u64);
-    fn area_effect_radius(&mut self, unit: u64, index: i64) -> f32;
-    fn affecting_removed_from(&mut self, unit: u64, index: i64);
-    fn affecting_checksum(&mut self, unit: u64, index: i64) -> i64;
-    fn area_effect_checksum(&mut self, unit: u64, index: i64) -> i64;
+    fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
+    fn affecting_removed_from(&mut self, unit: u64, index: usize);
+    fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32;
+    fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32;
     fn destroy_heal_effect(&mut self, unit: u64);
     fn destroy_fire_effect(&mut self, unit: u64);
     fn destroy_conversion_effect(&mut self, unit: u64);
     fn unit_stats_reset(&mut self, other: u64, series: i64);
-    fn unit_stats_lower(&mut self, other: u64, series: i64);
+    fn unit_stats_lower(&mut self, other: u64, series: i32);
     fn take_over_load(&mut self, unit: u64, other: u64);
     fn random_between(&mut self, min: f32, max: f32) -> f32;
     fn create_remains_unit(&mut self, unit: u64);
@@ -254,8 +254,8 @@ pub trait UnitActions {
     fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16;
     fn continent_id(&mut self, x: i64, y: i64) -> u16;
     fn waiting_gatherer(&mut self, unit: u64) -> u64;
-    fn queue_push_goal(&mut self, unit: u64, entry: (u64, i64));
-    fn goal_set_queue_owner(&mut self, unit: u64, entry: (u64, i64));
+    fn queue_push_goal(&mut self, unit: u64, entry: (u64, usize));
+    fn goal_set_queue_owner(&mut self, unit: u64, entry: (u64, usize));
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64));
     fn next_waypoint_point(&mut self, unit: u64, point: &mut [f32; 4]);
     fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64));
@@ -263,7 +263,7 @@ pub trait UnitActions {
     fn new_location_goal(&mut self, point: [f32; 2]) -> u64;
     fn ground_target(&mut self, target: u64, vertical: bool) -> f32;
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64));
-    fn goal_checksum(&mut self, unit: u64, slot: (i64, i64)) -> i64;
+    fn goal_checksum(&mut self, unit: u64, slot: (usize, usize)) -> i32;
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]);
     fn show_on_minimap(&mut self, unit: u64);
     fn set_gathering(&mut self, unit: u64, active: bool);
@@ -304,7 +304,7 @@ pub trait UnitActions {
     fn camouflage_timing2(&mut self, unit: u64) -> u32;
     fn camouflage_timing(&mut self, unit: u64) -> u32;
     fn reset_statistics(&mut self, unit: u64, series: i64);
-    fn lower_statistics(&mut self, unit: u64, series: i64);
+    fn lower_statistics(&mut self, unit: u64, series: i32);
     fn post_production_update(&mut self, unit: u64);
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
@@ -321,8 +321,8 @@ pub trait UnitActions {
     fn map_size(&mut self, unit: u64, axis: i64) -> u32;
     fn is_space_map(&mut self, unit: u64) -> bool;
     fn add_event(&mut self, unit: u64, event: i32);
-    fn goal_queue_clear(&mut self, unit: u64, index: i64);
-    fn queue_pop_front_goal(&mut self, unit: u64, index: i64);
+    fn goal_queue_clear(&mut self, unit: u64, index: usize);
+    fn queue_pop_front_goal(&mut self, unit: u64, index: usize);
     fn waypoint_count(&mut self, unit: u64) -> usize;
     fn copy_waypoints(&mut self, unit: u64, other: u64);
     fn attack_goal_of(&mut self, unit: u64, other: u64) -> u64;
@@ -336,8 +336,8 @@ pub trait UnitActions {
     fn goal_clone(&mut self, unit: u64, goal: u64) -> u64;
     fn goal_suits(&mut self, unit: u64, goal: u64) -> bool;
     fn goal_start(&mut self, unit: u64, goal: u64);
-    fn abandon_goal(&mut self, unit: u64, index: i64);
-    fn queue_abandon_front(&mut self, unit: u64, index: i64);
+    fn abandon_goal(&mut self, unit: u64, index: usize);
+    fn queue_abandon_front(&mut self, unit: u64, index: usize);
     fn sight_ready(&mut self, unit: u64) -> bool;
     fn gate_is_side_part(&mut self, unit: u64) -> bool;
     fn free_camera(&mut self, unit: u64) -> bool;
@@ -548,23 +548,23 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         }
     }
     #[cfg(not(test))]
-    fn write_record(&mut self, unit: u64, change: Change) -> i64 {
+    fn write_record(&mut self, unit: u64, change: Change) -> bool {
         change.commit(unit)
     }
     #[cfg(test)]
-    fn write_record(&mut self, unit: u64, change: Change) -> i64 {
+    fn write_record(&mut self, unit: u64, change: Change) -> bool {
         let (key, a, b, c) = change.trace(None);
-        self.record(key, unit, a, b, c, &mut [0.0; 4])
+        self.record(key, unit, a, b, c, &mut [0.0; 4]) != 0
     }
 
     #[cfg(not(test))]
-    fn write_peer(&mut self, _unit: u64, peer: u64, change: Change) -> i64 {
-        change.commit(peer)
+    fn write_peer(&mut self, _unit: u64, peer: u64, change: Change) {
+        change.commit(peer);
     }
     #[cfg(test)]
-    fn write_peer(&mut self, unit: u64, peer: u64, change: Change) -> i64 {
+    fn write_peer(&mut self, unit: u64, peer: u64, change: Change) {
         let (key, a, b, c) = change.trace(Some(peer));
-        self.record(key, unit, a, b, c, &mut [0.0; 4])
+        self.record(key, unit, a, b, c, &mut [0.0; 4]);
     }
 
     /// Detach the entire list before calling into a peer or releasing a reference.
@@ -662,9 +662,9 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
 
     /// `unit->UnloadCargoAt(index, *location)`.
     #[cfg(not(test))]
-    fn unload_cargo_at(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64;
+    fn unload_cargo_at(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64;
     #[cfg(test)]
-    fn unload_cargo_at(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
+    fn unload_cargo_at(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
         self.record(
             crate::units::cu_records::Trace::UnloadCargoAt,
             unit,
@@ -672,14 +672,14 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
             index,
             0,
             &mut [0.0; 4],
-        )
+        ) as u64
     }
 
     /// `unit->UnloadCargoAt(index, *location)` from `UnloadCargoByID`.
     #[cfg(not(test))]
-    fn unload_cargo_at_index(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64;
+    fn unload_cargo_at_index(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64;
     #[cfg(test)]
-    fn unload_cargo_at_index(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
+    fn unload_cargo_at_index(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
         self.record(
             crate::units::cu_records::Trace::UnloadCargoAtIndex,
             unit,
@@ -687,7 +687,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
             index,
             0,
             &mut [0.0; 4],
-        )
+        ) as u64
     }
 
     /// `EEIsLineToUnitBlocked(units[1], units[0], ...)`.
@@ -891,7 +891,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
 
 /// `for (i = 0; i < mGoalQueues.size(); i++) ClearGoalQueue(i)` (the size asked each pass)
 fn clear_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let mut i: i64 = 0;
+    let mut i = 0;
     while i < h.goal_queue_count(unit) {
         h.clear_goal_queue(unit, i);
         i += 1;
@@ -1124,7 +1124,7 @@ fn set_built_with<H: CuHost + ?Sized>(
 /// and the class's action.
 pub fn start_action<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
     if h.read_record(unit, Query::HasCommand) != 0 && !h.is_land_building(unit) {
-        let current = h.command_type(unit) as u32;
+        let current = h.command_type(unit);
         let wanted = action as u32;
         if (ACTION_DYING..=ACTION_KILL).contains(&current) && !(ACTION_DYING..=ACTION_KILL).contains(&wanted) {
             return;
@@ -1139,7 +1139,7 @@ pub fn start_action<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
 /// sound stopped, the new frame's sound played.
 pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame: i64, paused: bool) {
     let model = h.model(unit);
-    let frame = if frame == -1 { h.model_start_frame(model, part) } else { frame };
+    let frame = if frame == -1 { i64::from(h.model_start_frame(model, part)) } else { frame };
     let animation = h.read_record(unit, Query::Animation);
     if animation == 0xd && part == animation {
         return;
@@ -1154,8 +1154,11 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
     }
     h.write_record(unit, Change::Field(Field::ClearAnimationTime));
     h.write_record(unit, Change::Field(Field::PauseAnimation(paused)));
-    let next =
-        if frame == h.model_last_frame(model, part) { h.model_start_frame(model, part) } else { frame.wrapping_add(1) };
+    let next = if frame == i64::from(h.model_last_frame(model, part)) {
+        i64::from(h.model_start_frame(model, part))
+    } else {
+        frame.wrapping_add(1)
+    };
     h.edit_unit(unit, crate::units::uc_body::UnitEdit::NextFrame(next as i32));
     if h.read_record(unit, Query::Sound) != 0 {
         h.stop_sound(unit, true);
@@ -1366,11 +1369,11 @@ pub mod game {
             crate::units::uu_adapt::ee_units_uu_line_blocked_at(tx, ty, x as i32, y as i32, &mut wall, &mut bx, &mut by)
         }
 
-        fn unload_cargo_at(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
+        fn unload_cargo_at(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
             crate::units::cu_cargo::unload_cargo_at(self, unit, index as u32 as i64, location)
         }
 
-        fn unload_cargo_at_index(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
+        fn unload_cargo_at_index(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
             crate::units::cu_cargo::unload_cargo_at(self, unit, index as u32 as i64, location)
         }
 
@@ -1400,7 +1403,7 @@ pub mod game {
     }
 
     /// Safe typed `UnloadCargoAt(index, location)` entry point.
-    pub fn unload_cargo_at_matrix(unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
+    pub fn unload_cargo_at_matrix(unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
         crate::units::cu_cargo::unload_cargo_at(&mut Game::default(), unit, index as u32 as i64, location)
     }
 

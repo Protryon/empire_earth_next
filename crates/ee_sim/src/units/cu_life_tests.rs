@@ -113,7 +113,7 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
         .answer(Trace::UnitGoalQueueCount, 1, 0, 1)
         .sequence(Trace::UnitGoalCount, other, 0, &[1, 1])
         .answer(Trace::UnitGoalAt, other, 0, 40)
-        .answer(Trace::GoalKindOf, 40, 0, GOAL_UNLOAD_TRANSPORT)
+        .answer(Trace::GoalKindOf, 40, 0, i64::from(GOAL_UNLOAD_TRANSPORT))
         .answer(Trace::Read(Query::SamePlayer(0)), other, 0, 1)
         .answer(Trace::GoalClone, 40, 0, 41)
         .answer(Trace::Read(Query::Container), 0, 0, 90)

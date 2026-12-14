@@ -9,15 +9,15 @@ use crate::units::cu_body::*;
 
 use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
-const GOAL_CAST_CALAMITY: i64 = 11;
+const GOAL_CAST_CALAMITY: u8 = 11;
 const ACTION_IDLE: i64 = 5000;
 const ACTION_CIRCLE: i64 = 1008;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
-const ACTION_WAIT_FOR_OPEN_POSITION: i64 = 4026;
+const ACTION_WAIT_FOR_OPEN_POSITION: u32 = 4026;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
-const TERRAIN_DEEP_WATER: i64 = 1;
-const TERRAIN_SHALLOW_WATER: i64 = 10;
-const TERRAIN_SPACE: i64 = 12;
+const TERRAIN_DEEP_WATER: i32 = 1;
+const TERRAIN_SHALLOW_WATER: i32 = 10;
+const TERRAIN_SPACE: i32 = 12;
 /// `kMovementSeaOrSpace`
 const MOVEMENT_SEA_OR_SPACE: i64 = 4 | 8;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
@@ -171,11 +171,11 @@ pub fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) 
         h.write_record(unit, Change::Field(Field::ClearCloaked));
         h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
         h.write_record(unit, Change::Field(Field::U32C(0)));
-    } else if h.command_type(unit) == ACTION_IDLE && action != 5000 {
+    } else if h.command_type(unit) == ACTION_IDLE as u32 && action != 5000 {
         h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
         let timing = h.camouflage_timing2(unit);
         h.write_record(unit, Change::Field(Field::U32C(timing)));
-    } else if h.command_type(unit) != ACTION_IDLE && action == 5000 {
+    } else if h.command_type(unit) != ACTION_IDLE as u32 && action == 5000 {
         let timing = h.camouflage_timing(unit);
         h.write_record(unit, Change::Field(Field::CamouflageTimer(timing)));
         h.write_record(unit, Change::Field(Field::U32C(0)));
@@ -305,13 +305,13 @@ pub fn link_part<H: CuHost + ?Sized>(h: &mut H, unit: u64, previous: u64) {
 pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     let index = index as u32;
     if index == 0 {
-        let mut i: i64 = 0;
+        let mut i = 0;
         while i < h.first_queue_len(unit) {
             h.abandon_goal(unit, i);
             i += 1;
         }
     }
-    h.goal_queue_clear(unit, i64::from(index));
+    h.goal_queue_clear(unit, index as usize);
     h.clear_gathered_resource(unit);
     if h.read_record(unit, Query::HasClass) != 0 {
         if h.is_air_base(unit) && h.read_record(unit, Query::Class(ClassField::AirTrafficType)) != 0 {

@@ -1452,7 +1452,7 @@ pub mod game {
                 [[1.0, 0.0, 0.0, -10000.0], [0.0, 1.0, 0.0, -10000.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
             let count = crate::units::rec::with_unit(container, |u| u.complex.mCargo.len() as u32)?;
             let index = count.checked_sub(1)?;
-            Some(crate::units::cu_body::game::unload_cargo_at_matrix(container, i64::from(index), &OFF_MAP) as u64)
+            Some(crate::units::cu_body::game::unload_cargo_at_matrix(container, i64::from(index), &OFF_MAP))
         }
 
         fn clear_garrison(&mut self, unit: u64) {
