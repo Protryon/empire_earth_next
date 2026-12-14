@@ -493,7 +493,7 @@ pub(crate) fn world_float(row: u32, second: bool) -> i64 {
 use ee_data::world_constants::EEWorldConstant as W;
 
 /// `gPhysics`.
-fn physics() -> u64 {
+pub(super) fn physics() -> u64 {
     crate::world::game_hooks::physics_ptr()
 }
 
@@ -1324,10 +1324,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             crate::app::active_ffi::queue_unit(crate::units::rec::complex_handle(unit), true);
             0
         }
-        EE_UNITS_EU_RESORT => {
-            super::placement::resort(unit);
-            0
-        }
         EE_UNITS_EUM_DEACTIVATE => {
             crate::app::active_ffi::queue_unit(crate::units::rec::complex_handle(unit), false);
             0
@@ -1389,10 +1385,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             i64::from(has_state)
         }
         crate::units::eu_hit::EE_UNITS_EU_POST_424 => post_424(),
-        EE_UNITS_EU_INFLUENCE_REMOVE | EE_UNITS_EU_INFLUENCE_ADD => {
-            update_influence(unit, (op == EE_UNITS_EU_INFLUENCE_ADD).then_some((b as i32, c as i32)));
-            0
-        }
         // EECombatDamageEffect{mHitPoints, b, mStats->mMaxHitPoints, effect a's GetParam2()} (combat captured.rs)
         crate::units::eu_hit::EE_UNITS_EU_DAMAGE_EFFECT_FORMULA => {
             let (old_hit_points, max_hit_points, threshold) = with_unit_and_class(unit, |world, u, _| {
@@ -1436,17 +1428,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 })
                 .unwrap_or(false),
             )
-        }
-        // mPlayer->AddOffMapUnit(this): its lists' off-map entry at the unit's tile and the game time
-        EE_UNITS_EU_ADD_OFF_MAP => {
-            let player = crate::units::rec::unit_player_handle(unit);
-            let time = if physics() != 0 { crate::units::cu_view::game_time() } else { 0 };
-            let (tx, ty) = tile_xy(unit);
-            crate::units::player_lists::player_off_map(
-                player,
-                crate::units::player_lists::OffMapOp::Add { unit, x: tx, y: ty, time: time as u32 },
-            );
-            0
         }
         // gDataPreLoading->PostUnloadUnitClass / PostLoadUnitClass(mPlayer->mPlayerID, mUnitClass->mUnitType)
         EE_UNITS_EUM_POST_UNLOAD | EE_UNITS_EUM_POST_LOAD => {

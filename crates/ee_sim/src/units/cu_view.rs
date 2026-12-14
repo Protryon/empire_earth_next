@@ -822,9 +822,9 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
     Some(v)
 }
 
-/// `kActionIdle`, `kMovementAir`, `kResourceNone`
+/// `kActionIdle`, `kResourceNone`
 const CU_VIEW_ACTION_IDLE: u32 = 5000;
-const CU_VIEW_MOVEMENT_AIR: u8 = 1;
+
 const CU_VIEW_RESOURCE_NONE: u32 = 0;
 
 /// Resolve a player slot before invoking any game or computer-player callback.
@@ -909,14 +909,11 @@ pub(crate) fn eu_view(
             *hit = crate::combat::captured::ee_combat_hit_points_captured(&input);
             0
         }
-        EE_UNITS_EU_SET_TILE => edit(UnitEdit::Tile(b as u32, c as u32)),
         EE_UNITS_EU_SET_HIT_POINTS => edit(UnitEdit::HitPoints(b as i32)),
         EE_UNITS_EU_SET_RESOURCE_AMOUNT => edit(UnitEdit::ResourceAmount(b as i32)),
         EE_UNITS_EU_TAKE_RESOURCE => edit(UnitEdit::TakeResource(b as i32)),
         EE_UNITS_EU_CLEAR_TARGET_SEARCH_TIMER => edit(UnitEdit::ClearTargetSearchTimer),
         EE_UNITS_EU_CLEAR_FLIGHT_TIME => edit(UnitEdit::ClearFlightTime),
-        EE_UNITS_EU_KEEP_COLLISION_COUNT => edit(UnitEdit::KeepCollisionCount),
-        EE_UNITS_EU_CLEAR_COLLISION_COUNT => edit(UnitEdit::ClearCollisionCount),
         _ => {
             let value = crate::world::game_hooks::with_world(|w| {
                 let units = w.units();
@@ -928,7 +925,6 @@ pub(crate) fn eu_view(
                 let upgrade = || w.upgrade(crate::ids::StatsHandle::opt_u64(u?.unit.mStats));
                 let player = || w.player(u?.rts.mPlayer?);
                 let player_handle = || rec::player_handle_in(w, u.and_then(|x| x.rts.mPlayer));
-                let tile = || w.map()?.tile(i64::from(b as u32), i64::from(c as u32));
                 let v = match op {
                     EE_UNITS_EU_ON_DEALT => player_handles(w, b as usize).1 as i64,
                     EE_UNITS_EU_DISABLED_UNPROTECTED => {
@@ -940,9 +936,7 @@ pub(crate) fn eu_view(
                     EE_UNITS_EU_IN_CINEMATIC => {
                         crate::world::WorldView::from_world(w).map_or(0, |v| i64::from(v.fields().get().mInCinematic))
                     }
-                    EE_UNITS_EU_MAP_TILE_EXISTS => i64::from(tile().is_some()),
                     EE_UNITS_EU_PREVIOUS_PART => units.handle_of_opt(cx().and_then(|x| x.complex.mPreviousPart)) as i64,
-                    EE_UNITS_EU_NO_PREVIOUS_PART => i64::from(cx().is_none_or(|x| x.complex.mPreviousPart.is_none())),
                     EE_UNITS_EU_ON_MAP => i64::from(other().is_some_and(|x| x.rts.mTileNode.is_some())),
                     EE_UNITS_EU_HAS_TILE_NODE => i64::from(u.is_some_and(|x| x.rts.mTileNode.is_some())),
                     EE_UNITS_EU_SHOWS_DAMAGE => i64::from(
@@ -969,9 +963,6 @@ pub(crate) fn eu_view(
                     EE_UNITS_EU_IS_CURRENT_PLAYER => {
                         i64::from(player_handle() == crate::world::WorldView::from_world(w)?.current_player()?.handle())
                     }
-                    EE_UNITS_EU_HAS_MAP => {
-                        crate::world::WorldView::from_world(w).map_or(0, |v| i64::from(!v.rts().get().mMap.is_null()))
-                    }
                     EE_UNITS_EU_TILE => {
                         u.and_then(|x| w.map()?.tile_at_pos(x.rts.mTile?)).map_or(0, |t| t.as_handle() as i64)
                     }
@@ -985,11 +976,6 @@ pub(crate) fn eu_view(
                     EE_UNITS_EU_AMMUNITION => cx().map_or(0, |x| ulong(x.complex.mAmmunition)),
                     EE_UNITS_EU_FLIGHT_TIME => cx().map_or(0, |x| long(x.complex.mFlightTime)),
                     EE_UNITS_EU_PLAYER_ID => player().map_or(0, |p| ulong(p.rts.mPlayerID)),
-                    EE_UNITS_EU_REGIONS_SIZE => w
-                        .map()
-                        .filter(|m| m.unit_regions_handle() == a as usize)
-                        .and_then(|m| m.unit_regions_ref())
-                        .map_or(0, |r| i64::from(r.size())),
                     EE_UNITS_EU_HAS_DEATH_SOUND => i64::from(upgrade().is_some_and(|s| !s.links.mDeathSound.is_null())),
                     EE_UNITS_EU_HIT_POINTS => u.map_or(0, |x| long(x.unit.mHitPoints)),
                     EE_UNITS_EU_HAS_SPARKS => {
@@ -1005,18 +991,7 @@ pub(crate) fn eu_view(
                     EE_UNITS_EU_TILE_X => other().map_or(0, |x| long(x.rts.mTileX)),
                     EE_UNITS_EU_CATEGORY => class().map_or(0, |cls| ulong(cls.fields.mCategory)),
                     EE_UNITS_EU_UNIT_TYPE => class().map_or(0, |cls| ulong(cls.fields.mUnitType)),
-                    EE_UNITS_EU_CLASS_TILE_SIZE => class().map_or(0, |cls| long(cls.fields.mTileSize)),
                     EE_UNITS_EU_CLASS_INACTIVE => class().map_or(0, |cls| i64::from(cls.fields.mIsInactive)),
-                    EE_UNITS_EU_HAS_INFLUENCE => class().map_or(0, |cls| i64::from(cls.fields.mInfluence != 0)),
-                    EE_UNITS_EU_CLASS_HIDES => class().map_or(0, |cls| {
-                        let k = &cls.fields;
-                        i64::from(
-                            k.mIsObstacle
-                                && k.mDomains & CU_VIEW_MOVEMENT_AIR == 0
-                                && !k.mIsProjectile
-                                && k.mMaxVelocity == 0.0,
-                        )
-                    }),
                     EE_UNITS_EU_RESOURCE_AMOUNT => u.map_or(0, |x| long(x.unit.mResourceAmount)),
                     _ => return None,
                 };
@@ -1087,14 +1062,14 @@ pub(crate) fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
         EE_UNITS_EUM_SET_INVALID => UnitEdit::Invalidate,
         _ => return None,
     };
-    crate::world::game_hooks::with_world_mut(|w| edit.apply_in(w, unit));
+    edit.apply(unit);
     Some(0)
 }
 
 // Only arena operations run under the exclusive borrow. Combat, capture and AI
 // callbacks may re-enter the world and must run after releasing it.
 #[derive(Clone, Copy)]
-enum UnitEdit {
+pub(super) enum UnitEdit {
     Player(u64),
     Tile(u32, u32),
     HitPoints(i32),
@@ -1119,6 +1094,10 @@ enum UnitEdit {
 }
 
 impl UnitEdit {
+    #[cfg(not(test))]
+    pub(super) fn apply(self, unit: u64) {
+        crate::world::game_hooks::with_world_mut(|w| self.apply_in(w, unit));
+    }
     fn apply_in(self, w: &mut crate::World, unit: u64) {
         // Stage the new owner before assigning the slot, even during a reload.
         let owner = if let Self::Player(handle) = self {

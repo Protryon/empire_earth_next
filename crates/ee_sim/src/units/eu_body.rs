@@ -9,66 +9,20 @@
 use crate::units::eu_hit::*;
 
 // ---- the statements (`op`; the answer), after eu_hit.rs's
-/// `gWorld.mMap ? gWorld.mMap->mUnitRegions : 0`
-pub const EE_UNITS_EU_REGIONS: i32 = 100;
 /// `mTile`
 pub const EE_UNITS_EU_TILE: i32 = 101;
-/// `mPlayer->AddOffMapUnit(this)`
-pub const EE_UNITS_EU_ADD_OFF_MAP: i32 = 102;
 /// `mPlayer->RemoveOffMapUnit(this)`
 pub const EE_UNITS_EU_REMOVE_OFF_MAP: i32 = 103;
-/// `mComplexUnit->mF24C = mComplexUnit->mCollisionResolutionCount`
-pub const EE_UNITS_EU_KEEP_COLLISION_COUNT: i32 = 104;
-/// `mComplexUnit->mCollisionResolutionCount = 0.0f`
-pub const EE_UNITS_EU_CLEAR_COLLISION_COUNT: i32 = 105;
 /// `ee_units_uu_cloaked_enemy(this, gWorld.GetCurrentPlayer())`
 pub const EE_UNITS_EU_CLOAKED_ENEMY: i32 = 106;
 /// `IsFoundation()`
 pub const EE_UNITS_EU_IS_FOUNDATION: i32 = 107;
 /// `gMiniMap->MoveUnit(this, mTileX, mTileY, b, c)`
 pub const EE_UNITS_EU_MINIMAP_MOVE: i32 = 108;
-/// `SightMoved(mTileX, mTileY, b, c)`
-pub const EE_UNITS_EU_SIGHT_MOVED: i32 = 109;
-/// `mUnitClass->mTileSize`
-pub const EE_UNITS_EU_CLASS_TILE_SIZE: i32 = 110;
-/// `ee_combat_regions_size(regions a)`
-pub const EE_UNITS_EU_REGIONS_SIZE: i32 = 111;
-/// `gWorld.mMap != NULL`
-pub const EE_UNITS_EU_HAS_MAP: i32 = 112;
-/// `gWorld.mMap->GetTile(b, c) != NULL`
-pub const EE_UNITS_EU_MAP_TILE_EXISTS: i32 = 113;
-/// `mUnitClass->RemoveFromRegion(this)`
-pub const EE_UNITS_EU_REMOVE_FROM_REGION: i32 = 114;
-/// `mUnitClass->mInfluence != 0`
-pub const EE_UNITS_EU_HAS_INFLUENCE: i32 = 115;
-/// `gWorld.mInfluenceTable->RemoveUnit(this, mTileX, mTileY)`
-pub const EE_UNITS_EU_INFLUENCE_REMOVE: i32 = 116;
-/// `mUnitClass->RemoveFromTile(this)`
-pub const EE_UNITS_EU_REMOVE_FROM_TILE: i32 = 117;
-/// `mHiddenFlags |= kHiddenFlagMoved`
-pub const EE_UNITS_EU_MARK_MOVED: i32 = 118;
-/// `mTileY = b`
-pub const EE_UNITS_EU_SET_TILE_Y: i32 = 119;
-/// `mTileX = b`
-pub const EE_UNITS_EU_SET_TILE_X: i32 = 120;
-/// the class hides its units (an obstacle, not air, not a projectile, standing: `mMaxVelocity == 0.0f`)
-pub const EE_UNITS_EU_CLASS_HIDES: i32 = 121;
-/// `UpdateHidden()`
-pub const EE_UNITS_EU_UPDATE_HIDDEN: i32 = 122;
-/// `mTile = gWorld.mMap->GetTile(b, c)`
-pub const EE_UNITS_EU_SET_TILE: i32 = 123;
-/// `mUnitClass->AddToTile(this)`
-pub const EE_UNITS_EU_ADD_TO_TILE: i32 = 124;
-/// `mUnitClass->AddToRegion(this)`
-pub const EE_UNITS_EU_ADD_TO_REGION: i32 = 125;
-/// `gWorld.mInfluenceTable->AddUnit(this, b, c)`
-pub const EE_UNITS_EU_INFLUENCE_ADD: i32 = 126;
 /// `mUnitClass->mIsInactive`
 pub const EE_UNITS_EU_CLASS_INACTIVE: i32 = 127;
 /// `gWorld.ActivateUnit(mComplexUnit)`
 pub const EE_UNITS_EU_ACTIVATE_COMPLEX: i32 = 128;
-/// `gWorld.ResortUnit(this)`
-pub const EE_UNITS_EU_RESORT: i32 = 129;
 /// `SightOff(mTileX, mTileY)`
 pub const EE_UNITS_EU_SIGHT_OFF_HERE: i32 = 130;
 /// `gDoppelgangerManager.GetDoppelganger((EETile*)a, this, mPlayer->mPlayerID) != NULL`
@@ -105,11 +59,9 @@ pub const EE_UNITS_EU_KILL_UNIT: i32 = 163;
 pub const EE_UNITS_EU_TAKE_RESOURCE: i32 = 164;
 /// `mResourceAmount`
 pub const EE_UNITS_EU_RESOURCE_AMOUNT: i32 = 165;
-/// `mComplexUnit->mPreviousPart == NULL`
-pub const EE_UNITS_EU_NO_PREVIOUS_PART: i32 = 166;
 
 /// the off-map tile
-const OFF_MAP: i64 = -10000;
+pub(super) const OFF_MAP: i64 = -10000;
 /// `kUnitTypeFarm`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryNaval`,
 /// `kUnitCategoryResource`
 const UNIT_TYPE_FARM: i64 = 0x2a;
@@ -176,78 +128,39 @@ pub(super) fn set_moved_coordinates(unit: &mut crate::world::Unit, (x, y): (i64,
     unit.rts.mTileX = x as i32;
 }
 
-/// `MoveTo(x, y, update_tiles)`: the unit to a tile; with `update_tiles` also the off-map list, the minimap, sight,
-/// the tile, region and influence tables, activation and the world's sort order.
-pub fn move_to<H: EuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, update: bool) {
-    let s = &mut S { h, unit };
-    let Some(MoveOrigin { coords: (old_x, old_y), regions, on_tile, complex }) = s.h.move_origin(unit, (x, y)) else {
+/// Each phase releases its world borrow before a callback can reenter movement.
+pub(super) trait Relocation {
+    fn prepare(&mut self, origin: &MoveOrigin, to: (i64, i64));
+    fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool;
+    fn relocate(&mut self, to: (i64, i64)) -> Option<bool>;
+    fn enter(&mut self, origin: &MoveOrigin, to: (i64, i64), same_region: bool);
+    fn resort(&mut self);
+}
+
+pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32) -> bool {
+    (ox as i32).wrapping_div(size) == (x as i32).wrapping_div(size)
+        && (oy as i32).wrapping_div(size) == (y as i32).wrapping_div(size)
+}
+
+fn move_to(h: &mut impl Relocation, origin: MoveOrigin, to: (i64, i64), update: bool) {
+    if origin.coords == to {
         return;
+    }
+    let same_region = if update {
+        h.prepare(&origin, to);
+        h.leave(&origin, to)
+    } else {
+        false
     };
-    let mut same_region = false;
-    if update {
-        if x == OFF_MAP {
-            s.q(EE_UNITS_EU_ADD_OFF_MAP);
-        } else if old_x == OFF_MAP {
-            s.q(EE_UNITS_EU_REMOVE_OFF_MAP);
-        }
-        if complex {
-            s.q(EE_UNITS_EU_KEEP_COLLISION_COUNT);
-            s.q(EE_UNITS_EU_CLEAR_COLLISION_COUNT);
-        }
-        if s.q(EE_UNITS_EU_HIT_POINTS) != 0
-            && !s.yes(EE_UNITS_EU_CLOAKED_ENEMY)
-            && (s.yes(EE_UNITS_EU_IS_CURRENT_PLAYER) || !s.yes(EE_UNITS_EU_IS_FOUNDATION))
-        {
-            s.qbc(EE_UNITS_EU_MINIMAP_MOVE, x, y);
-        }
-        s.qbc(EE_UNITS_EU_SIGHT_MOVED, x, y);
-        if s.q(EE_UNITS_EU_TILE) != 0 {
-            if s.q(EE_UNITS_EU_CLASS_TILE_SIZE) <= 1 {
-                let size = s.qa(EE_UNITS_EU_REGIONS_SIZE, regions) as i32;
-                let (ox, oy, nx, ny) = (old_x as i32, old_y as i32, x as i32, y as i32);
-                same_region = ox.wrapping_div(size) == nx.wrapping_div(size)
-                    && oy.wrapping_div(size) == ny.wrapping_div(size)
-                    && s.yes(EE_UNITS_EU_HAS_MAP)
-                    && s.qbc(EE_UNITS_EU_MAP_TILE_EXISTS, x, y) != 0;
-            }
-            if !same_region {
-                s.q(EE_UNITS_EU_REMOVE_FROM_REGION);
-                if s.yes(EE_UNITS_EU_HAS_INFLUENCE) {
-                    s.q(EE_UNITS_EU_INFLUENCE_REMOVE);
-                }
-            }
-            s.q(EE_UNITS_EU_REMOVE_FROM_TILE);
-        }
-    }
-    s.h.set_moved_coordinates(unit, (x, y));
-    if x != OFF_MAP && s.yes(EE_UNITS_EU_CLASS_HIDES) {
-        s.q(EE_UNITS_EU_UPDATE_HIDDEN);
-    }
-    if !s.yes(EE_UNITS_EU_HAS_MAP) {
-        return;
-    }
-    s.qbc(EE_UNITS_EU_SET_TILE, x, y);
+    let Some(on_tile) = h.relocate(to) else { return };
     if !update {
         return;
     }
-    if s.q(EE_UNITS_EU_TILE) != 0 {
-        s.q(EE_UNITS_EU_ADD_TO_TILE);
-        if !same_region {
-            s.q(EE_UNITS_EU_ADD_TO_REGION);
-            if s.yes(EE_UNITS_EU_HAS_INFLUENCE) {
-                s.qbc(EE_UNITS_EU_INFLUENCE_ADD, x, y);
-            }
-        }
-        if !on_tile
-            && complex
-            && s.yes(EE_UNITS_EU_NO_PREVIOUS_PART)
-            && (!s.yes(EE_UNITS_EU_CLASS_INACTIVE) || s.q(EE_UNITS_EU_HIT_POINTS) <= 0)
-        {
-            s.q(EE_UNITS_EU_ACTIVATE_COMPLEX);
-        }
+    if on_tile {
+        h.enter(&origin, to, same_region)
     }
-    if (on_tile || old_x == OFF_MAP) && old_x != x {
-        s.q(EE_UNITS_EU_RESORT);
+    if (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0 {
+        h.resort()
     }
 }
 
@@ -460,7 +373,8 @@ pub mod game {
     use std::os::raw::c_void;
 
     pub fn move_to(unit: u64, (x, y): (i64, i64), update: bool) {
-        super::move_to(&mut Game::default(), unit, x, y, update)
+        let origin = crate::units::host_fwd::with_world_unit(unit, MoveOrigin::read).unwrap_or_default();
+        super::move_to(&mut crate::units::cu_fwd_view::MovingUnit(unit), origin, (x, y), update)
     }
     pub fn set_hit_points(unit: u64, points: i64) {
         super::set_hit_points(&mut Game::default(), unit, points)

@@ -31,48 +31,51 @@ impl EuHost for Mock {
     }
 }
 
-#[test]
-fn a_move_within_a_region_keeps_the_region() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_EU_TILE_X, 0, 0, 10)
-        .answer(EE_UNITS_EU_TILE_Y, 0, 0, 10)
-        .answer(EE_UNITS_EU_TILE, 0, 0, 77)
-        .answer(EE_UNITS_EU_CLASS_TILE_SIZE, 0, 0, 1)
-        .answer(EE_UNITS_EU_REGIONS_SIZE, 0, 0, 8)
-        .answer(EE_UNITS_EU_HAS_MAP, 0, 0, 1)
-        .answer(EE_UNITS_EU_MAP_TILE_EXISTS, 0, 11, 1)
-        .answer(EE_UNITS_EU_HAS_INFLUENCE, 0, 0, 1);
-    move_to(&mut h, 1, 11, 10, true);
-    assert_eq!(h.count(EE_UNITS_EU_REMOVE_FROM_REGION), 0);
-    assert_eq!(h.count(EE_UNITS_EU_ADD_TO_REGION), 0);
-    assert_eq!(h.count(EE_UNITS_EU_REMOVE_FROM_TILE), 1);
-    assert_eq!(h.count(EE_UNITS_EU_ADD_TO_TILE), 1);
-    assert!(h.at(EE_UNITS_EU_SET_TILE_Y) < h.at(EE_UNITS_EU_SET_TILE_X));
-    assert!(h.at(EE_UNITS_EU_SIGHT_MOVED) < h.at(EE_UNITS_EU_SET_TILE_X));
-    assert_eq!(h.ops().last(), Some(&EE_UNITS_EU_RESORT));
+#[derive(Default)]
+struct Moves(Vec<&'static str>);
+impl Relocation for Moves {
+    fn prepare(&mut self, _: &MoveOrigin, _: (i64, i64)) {
+        self.0.push("sight")
+    }
+    fn leave(&mut self, o: &MoveOrigin, to: (i64, i64)) -> bool {
+        let same = within_region(o.coords, to, 8);
+        if !same {
+            self.0.push("leave region")
+        }
+        self.0.push("leave tile");
+        same
+    }
+    fn relocate(&mut self, _: (i64, i64)) -> Option<bool> {
+        self.0.push("relocate");
+        Some(true)
+    }
+    fn enter(&mut self, _: &MoveOrigin, _: (i64, i64), same: bool) {
+        self.0.push("enter tile");
+        if !same {
+            self.0.push("enter region")
+        }
+    }
+    fn resort(&mut self) {
+        self.0.push("resort")
+    }
 }
 
 #[test]
+fn a_move_within_a_region_keeps_the_region() {
+    let mut h = Moves::default();
+    move_to(&mut h, MoveOrigin { coords: (10, 10), on_tile: true, ..Default::default() }, (11, 10), true);
+    assert_eq!(h.0, ["sight", "leave tile", "relocate", "enter tile", "resort"]);
+}
+#[test]
 fn a_move_into_another_region_updates_the_influence() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_EU_TILE_X, 0, 0, 7)
-        .answer(EE_UNITS_EU_TILE, 0, 0, 77)
-        .answer(EE_UNITS_EU_CLASS_TILE_SIZE, 0, 0, 1)
-        .answer(EE_UNITS_EU_REGIONS_SIZE, 0, 0, 8)
-        .answer(EE_UNITS_EU_HAS_MAP, 0, 0, 1)
-        .answer(EE_UNITS_EU_HAS_INFLUENCE, 0, 0, 1);
-    move_to(&mut h, 1, 8, 0, true);
-    assert_eq!(h.count(EE_UNITS_EU_INFLUENCE_REMOVE), 1);
-    assert!(h.log.contains(&(EE_UNITS_EU_INFLUENCE_ADD, 0, 8, 0)));
-    // the same tile: nothing
-    let mut h = Mock::default().answer(EE_UNITS_EU_TILE_X, 0, 0, 3).answer(EE_UNITS_EU_TILE_Y, 0, 0, 4);
-    move_to(&mut h, 1, 3, 4, true);
-    assert_eq!(h.count(EE_UNITS_EU_SET_TILE_X), 0);
-    // without tile updates: the tile only
-    let mut h = Mock::default().answer(EE_UNITS_EU_HAS_MAP, 0, 0, 1);
-    move_to(&mut h, 1, 3, 4, false);
-    assert_eq!(h.count(EE_UNITS_EU_SIGHT_MOVED), 0);
-    assert_eq!(*h.ops().last().unwrap(), EE_UNITS_EU_SET_TILE);
+    let mut h = Moves::default();
+    move_to(&mut h, MoveOrigin { coords: (7, 0), on_tile: true, ..Default::default() }, (8, 0), true);
+    assert_eq!(h.0, ["sight", "leave region", "leave tile", "relocate", "enter tile", "enter region", "resort"]);
+    h.0.clear();
+    move_to(&mut h, MoveOrigin { coords: (3, 4), ..Default::default() }, (3, 4), true);
+    assert!(h.0.is_empty());
+    move_to(&mut h, MoveOrigin::default(), (3, 4), false);
+    assert_eq!(h.0, ["relocate"]);
 }
 
 #[test]
