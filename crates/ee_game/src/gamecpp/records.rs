@@ -783,7 +783,7 @@ pub mod dop {
 
     /// `mTile`
     pub fn tile(d: DoppelgangerId) -> P {
-        read(d, |o| o.base).map_or(0, |base| base.tile_handle()) as P
+        ee_sim::units::obj_fields::doppelganger_tile(d) as P
     }
 
     /// `IsComplex()`

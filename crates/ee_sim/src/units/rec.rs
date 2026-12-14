@@ -11,8 +11,6 @@
 use crate::tech::nodes::EeTechNodeFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit::Unit;
-use crate::world::unit_class_fields::EeUnitsUnitClassFields;
-use crate::world::unit_fields::{EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::world::{UnitView, WorldRead, WorldView};
 use ee_data::tables::EeDataGraphicObjectFields;
 
@@ -208,31 +206,6 @@ pub(crate) fn unit_tile_handle(handle: u64) -> u64 {
         w.map()?.tile_at_pos(pos).map(crate::world::map::Tile::as_handle)
     })
     .unwrap_or(0)
-}
-
-fn at<T>(object: usize, offset: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(object + offset as usize)
-}
-
-/// `RTSUnit`'s record.
-pub fn rts(unit: u64) -> *mut EeUnitsRtsUnitFields {
-    with_unit_mut(unit, |u| std::ptr::addr_of_mut!(u.rts))
-        .unwrap_or_else(|| at(unit as usize, std::mem::offset_of!(Unit, rts) as u64))
-}
-
-/// `EEUnit`'s record.
-pub fn unit(unit: u64) -> *mut EeUnitsUnitFields {
-    with_unit_mut(unit, |u| std::ptr::addr_of_mut!(u.unit))
-        .unwrap_or_else(|| at(unit as usize, std::mem::offset_of!(Unit, unit) as u64))
-}
-
-/// `mUnitClass`'s record.
-pub fn class(u: u64) -> *mut EeUnitsUnitClassFields {
-    let cls = unit_class_handle(u) as usize;
-    if cls == 0 {
-        return std::ptr::null_mut();
-    }
-    at(cls, std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
 }
 
 pub(crate) fn read_token() -> WorldRead {

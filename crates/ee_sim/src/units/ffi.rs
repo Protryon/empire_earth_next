@@ -134,9 +134,9 @@ pub fn place_complex_unit(handle: u64, matrix: [[f32; 4]; 4]) -> Option<()> {
     apply_unit_edit(EditTarget::ComplexOf(handle), UnitEdit::Transform(matrix))
 }
 
-/// The out-of-sync checksum's flag 2 over the store's units on the map (`Store::checksum_flag2`).
-pub fn ee_units_store_checksum_flag2() -> u64 {
-    with_store(|s| s.checksum_flag2())
+/// The two out-of-sync checksum contributions from one pass over the unit store.
+pub fn store_checksums() -> (u64, u64) {
+    with_store(|s| s.checksums())
 }
 
 /// The number of stepped units listed.
@@ -153,17 +153,9 @@ pub fn order_reset(ids: &[u32]) {
 pub fn order_check(ids: &[u32]) -> (u32, Option<u32>) {
     crate::world::game_hooks::with_world_mut(|world| {
         let result = world.update_order.check(ids);
-        let listed = world.update_order.ids().to_vec();
-        world.with_unit_store_ctx(|store, diagnostics| {
-            let missing = listed.iter().filter(|&&id| store.get(id).is_none()).count() as u32;
-            (result, diagnostics.new_peak(missing))
-        })
+        let missing = world.update_order.ids().iter().filter(|&&id| !world.unit_store.contains(id)).count();
+        (result, world.unit_diagnostics.new_peak(missing as u32))
     })
-}
-
-/// The number of records.
-pub fn ee_units_store_count() -> u32 {
-    with_store(|s| s.len()) as u32
 }
 
 /// TEST ONLY: the objects' fields (every unit of every player's list) against the records.
@@ -184,11 +176,6 @@ pub fn store_unlisted() -> Vec<u64> {
 /// TEST ONLY: the unlisted records against `objects`: the mismatches (`out`'s first id and field when it had none).
 pub fn store_check_unlisted(objects: &[EeUnitRecord], out: &mut EeUnitStoreCheck) -> u32 {
     with_store(|s| s.check_unlisted(objects, out))
-}
-
-/// The out-of-sync checksum's flag 1 over the store's units on the map (`Store::checksum_flag1`).
-pub fn ee_units_store_checksum_flag1() -> u64 {
-    with_store(|s| s.checksum_flag1())
 }
 
 /// TEST ONLY: the world's unit chain (their ids and objects, in order) against the records' on-map
@@ -607,7 +594,7 @@ mod tests {
         assert!(ee_units_store_set(rec.id, 0x4000, crate::units::store::EE_UNIT_FIELD_HIT_POINTS, 55));
         let out = with_store(|s| s.get(rec.id).copied()).unwrap();
         assert_eq!(out.hit_points, 55);
-        assert!(ee_units_store_count() >= 1);
+        assert!(with_store(|s| !s.is_empty()));
         assert!(!ee_units_store_remove(rec.id, 0x4001));
         assert!(ee_units_store_remove(rec.id, 0x4000));
         assert!(with_store(|s| s.get(rec.id).copied()).is_none());
