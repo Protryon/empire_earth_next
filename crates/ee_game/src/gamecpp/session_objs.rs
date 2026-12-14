@@ -415,7 +415,7 @@ pub fn take_connection_request(server: P, request: P) {
     incoming.name = crate::lle::netrecord::string(request, 2);
     incoming.fields.mTeam = 0;
     incoming.fields.mType = 1;
-    incoming.fields.mStartingCitizens = citizens_default() as u32;
+    incoming.fields.mStartingCitizens = citizens_default();
     incoming.fields.mPing = 0.0;
     incoming.fields.mIsReady = false;
     let origin = crate::lle::nemsg::originating_slot(request);
@@ -529,9 +529,9 @@ fn player_present(player: u8) -> bool {
 }
 
 /// `gWorldTable.GetLongValue(kWorldStartingCitizensDefault)`.
-pub fn citizens_default() -> i64 {
+pub fn citizens_default() -> u32 {
     let row = ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32;
-    ee_data::tables::ee_data_world_entry(row).mLongValue as u32 as i64
+    ee_data::tables::ee_data_world_entry(row).mLongValue as u32
 }
 
 /// `kSlotServer`.
