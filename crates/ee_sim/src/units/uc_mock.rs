@@ -11,6 +11,9 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub struct Mock {
     pub shots: crate::units::ucs_shots::fixture::Shots,
+    pub regeneration: crate::combat::EeCombatRegenerateIn,
+    pub regeneration_reads: Vec<u64>,
+    pub healing: crate::combat::EeCombatHealIn,
     pub physical: [f32; 3],
     pub physical_reads: Vec<u64>,
     pub position: [f32; 3],
@@ -328,6 +331,14 @@ impl UcHost for Mock {
         self.goal_queries.push(goal);
         self.goal_kind
     }
+    fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
+        self.regeneration_reads.push(unit);
+        self.regeneration
+    }
+    fn healing_input(&mut self, _unit: u64, _cargo: u64) -> Option<crate::combat::EeCombatHealIn> {
+        Some(self.healing)
+    }
+
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         self.model_reads.push((unit, input.state));
         if let Some(frames) = self.animation_models.get(&input.state) {

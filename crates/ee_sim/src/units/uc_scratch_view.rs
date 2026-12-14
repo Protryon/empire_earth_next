@@ -5,10 +5,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::combat::captured::{ee_combat_heal_captured, ee_combat_regenerate_captured, ee_combat_timer_captured};
-use crate::combat::{
-    EeCombatHealIn, EeCombatHealOut, EeCombatRegenerateIn, EeCombatRegenerateOut, EeCombatTimerIn, EeCombatTimerOut,
-};
 use crate::units::rec::unit_view;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
@@ -27,9 +23,6 @@ use ee_base::math::types::GeTransformation;
 #[derive(Default)]
 pub(crate) struct Scratch {
     pub(crate) capture: crate::combat::cg_query::CaptureScope,
-    timer: EeCombatTimerOut,
-    heal: EeCombatHealOut,
-    regenerate: EeCombatRegenerateOut,
     handle: EeUnitsEffectHandle,
     tile: Tile,
     pub(super) surrounding: Vec<Tile>,
@@ -44,11 +37,6 @@ type Tile = [i32; 2];
 #[inline]
 fn ptr_mut<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
-/// `(int32_t)` of a `long` member, as the formulas' inputs took them.
-fn i(v: i32) -> i32 {
-    v as i32
 }
 
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
@@ -167,7 +155,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
 
 /// The statement `op` when it is one of the scratch values'.
 pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let interval = || crate::tech::civ::rules().combat.regeneration_interval;
     Some(match op {
         EE_UNITS_UC_TAG_LIST | EE_UNITS_UC_RIPPLE_TAGS | EE_UNITS_UC_FIND_TURRET_PART => {
             use crate::geom::graphic::Tags;
@@ -200,55 +187,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             f[0] = crate::units::uc_view::physics_generate();
             0
         }
-        // HealGarrison's timer: EECombatTimer({mRegenerationTimer, gPhysics->mTickTimeMs, the rules' interval})
-        EE_UNITS_UC_COMBAT_TIMER => {
-            let u = x.u()?;
-            let input = EeCombatTimerIn {
-                timer: i(u.complex_fields().mRegenerationTimer),
-                tick_ms: x.world()?.tick_ms() as i32 as i32,
-                interval: interval(),
-            };
-            let out = ee_combat_timer_captured(&input);
-            scratch.timer = out;
-            i64::from(out.due)
-        }
-        EE_UNITS_UC_TIMER_VALUE => i64::from(scratch.timer.timer),
-        // a garrisoned unit a's heal: EECombatHeal({a->GetHitPoints(), mStats->mHealingPoints, a's max hit points})
-        EE_UNITS_UC_COMBAT_HEAL => {
-            let input = crate::units::host_fwd::with_world_unit(x.unit, |w, u| {
-                let target = crate::units::rec::unit_in(w, x.a)?;
-                let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-                let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
-                Some(EeCombatHealIn {
-                    hit_points: target.unit.mHitPoints,
-                    healing: healer_stats.fields.mHealingPoints,
-                    max_hit_points: target_stats.fields.mMaxHitPoints,
-                })
-            })??;
-            let out = ee_combat_heal_captured(&input);
-            scratch.heal = out;
-            i64::from(out.set)
-        }
-        EE_UNITS_UC_HEAL_HIT_POINTS => i64::from(scratch.heal.hit_points),
-        // Regenerate's: EECombatRegenerate({mRegenerationTimer, the tick, mHitPoints, the stats' regeneration and
-        // maximum, the rules' interval})
-        EE_UNITS_UC_COMBAT_REGENERATE => {
-            let u = x.u()?;
-            let stats = u.stats()?;
-            let input = EeCombatRegenerateIn {
-                timer: i(u.complex_fields().mRegenerationTimer),
-                tick_ms: x.world()?.tick_ms() as i32 as i32,
-                hit_points: u.hit_points() as i32,
-                regeneration: i(stats.upgrade().fields.mRegeneration),
-                max_hit_points: stats.max_hit_points() as i32,
-                interval: interval(),
-            };
-            let out = ee_combat_regenerate_captured(&input);
-            scratch.regenerate = out;
-            i64::from(out.set)
-        }
-        EE_UNITS_UC_REGENERATE_HIT_POINTS => i64::from(scratch.regenerate.hit_points),
-        EE_UNITS_UC_REGENERATE_TIMER => i64::from(scratch.regenerate.timer),
         // Heal's handle: reset, filled by the effect's creation (its address in c), read
         EE_UNITS_UC_RESET_HANDLE => {
             scratch.handle = EeUnitsEffectHandle { mValue: 0 };

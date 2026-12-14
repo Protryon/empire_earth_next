@@ -801,6 +801,37 @@ pub trait UcHost {
     fn goal_type(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_kind_at(goal as usize)
     }
+    fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
+        let mut input = crate::units::rec::with_world_unit(unit, |w, u| {
+            let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            Some(crate::combat::EeCombatRegenerateIn {
+                timer: u.complex.mRegenerationTimer,
+                tick_ms: crate::world::WorldView::from_world(w)?.tick_ms() as i32,
+                hit_points: u.unit.mHitPoints,
+                regeneration: stats.fields.mRegeneration,
+                max_hit_points: stats.fields.mMaxHitPoints,
+                interval: 0,
+            })
+        })
+        .flatten()
+        .unwrap_or_default();
+        input.interval = crate::tech::civ::rules().combat.regeneration_interval;
+        input
+    }
+
+    fn healing_input(&mut self, unit: u64, cargo: u64) -> Option<crate::combat::EeCombatHealIn> {
+        crate::units::rec::with_world_unit(unit, |w, u| {
+            let target = crate::units::rec::unit_in(w, cargo)?;
+            let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
+            Some(crate::combat::EeCombatHealIn {
+                hit_points: target.unit.mHitPoints,
+                healing: healer_stats.fields.mHealingPoints,
+                max_hit_points: target_stats.fields.mMaxHitPoints,
+            })
+        })?
+    }
+
     /// Read one animation state from the current graphic, including both sound cues.
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         #[cfg(not(test))]
