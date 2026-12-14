@@ -69,7 +69,6 @@ pub struct GameHost {
     pub ee_scenariocpp_list_op: fn(u32, u32, usize) -> *mut c_void,
     pub ee_scenariocpp_round_op: fn(u32, i64, i64, f32, Option<&crate::scenario::elements::EESMDialogMessage>) -> i64,
     pub ee_scenariocpp_text_op: fn(u64, u32, i32, &CStr, &CStr, &mut Vec<u8>) -> bool,
-    pub ee_screenscpp_aec_media_at: fn(u64) -> usize,
     pub ee_screenscpp_civh_variant_factor: fn(i64) -> f32,
     pub ee_screenscpp_civl_open: fn(usize) -> i32,
     pub ee_screenscpp_civl_length: fn(usize, u32) -> u32,

@@ -51,7 +51,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_scenariocpp_list_op: crate::gamecpp::scenario_host::list_op,
     ee_scenariocpp_round_op: crate::gamecpp::scenario_host::round_op,
     ee_scenariocpp_text_op: crate::gamecpp::scenario_host::text_op,
-    ee_screenscpp_aec_media_at: crate::screens::ae_direct::ee_screenscpp_aec_media_at,
     ee_screenscpp_civh_variant_factor: crate::screens::civ_direct2::ee_screenscpp_civh_variant_factor,
     ee_screenscpp_civl_open: crate::screens::civ_direct2::ee_screenscpp_civl_open,
     ee_screenscpp_civl_length: crate::screens::civ_direct2::ee_screenscpp_civl_length,

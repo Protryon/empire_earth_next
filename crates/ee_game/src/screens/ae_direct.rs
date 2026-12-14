@@ -464,10 +464,3 @@ pub(crate) fn aec_media_count() -> u64 {
 pub(crate) fn aec_media_at(index: u64) -> usize {
     crate::preload_media::media_get(index as u32 as u64)
 }
-
-/// `EEMedia::Get(index)` for the scenario events' media effect (ee_sim scenario event_native.rs: was EEAEManager.cpp's
-/// shim)
-#[cfg(not(test))]
-pub fn ee_screenscpp_aec_media_at(index: u64) -> usize {
-    aec_media_at(index)
-}
