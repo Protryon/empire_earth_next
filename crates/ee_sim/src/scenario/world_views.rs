@@ -513,25 +513,23 @@ fn answer_from(
                 WorldOp::InCinematic => b(w.in_cinematic()),
                 WorldOp::PlayerObserver(arg0) => b(player(arg0).is_some_and(|p| p.observer())),
                 // Create Units' unit's (world_compose.rs create_unit; on handles)
-                WorldOp::CreationClass(arg0) => Some(h(class_at(arg0).map(|k| k.handle()))),
-                WorldOp::IsLandBuilding(arg0) => b(class_of(arg0).is_some_and(|k| k.land_building())),
-                WorldOp::OnNode(arg0) => b(by(arg0 as u64).is_some_and(|u| u.has_tile_node())),
+                WorldOp::CreationClass(arg0) => Some(h(class_at(arg0.into()).map(|k| k.handle()))),
+                WorldOp::IsLandBuilding(arg0) => b(ClassView::of(t, arg0).is_some_and(|k| k.land_building())),
+                WorldOp::OnNode(arg0) => b(by(arg0).is_some_and(|u| u.has_tile_node())),
                 WorldOp::Air(arg0) => {
-                    b(by(arg0 as u64).and_then(|u| u.class()).is_some_and(|k| domains(k, kMovementAir as u8)))
+                    b(by(arg0).and_then(|u| u.class()).is_some_and(|k| domains(k, kMovementAir as u8)))
                 }
                 WorldOp::MapSize => Some(w.map().map_or(0, |m| m.size())),
                 WorldOp::ComplexPower(arg0) => Some(
-                    by(arg0 as u64)
-                        .and_then(|u| u.complex_unit()?.stats())
-                        .map_or(0, |s| s.upgrade().fields.mPower as i64),
+                    by(arg0).and_then(|u| u.complex_unit()?.stats()).map_or(0, |s| s.upgrade().fields.mPower as i64),
                 ),
                 WorldOp::CreationTechNode(arg0, arg1) => Some(h(w
                     .player(arg0 as u32 as usize)
-                    .and_then(|p| p.tech_tree()?.node(class_of(arg1)?.technology()))
+                    .and_then(|p| p.tech_tree()?.node(ClassView::of(t, arg1)?.technology()))
                     .map(|n| n.handle()))),
                 WorldOp::CreationTechKind(arg0, arg1) => Some(
                     w.player(arg0 as u32 as usize)
-                        .and_then(|p| p.tech_tree()?.node(class_of(arg1)?.technology())?.data())
+                        .and_then(|p| p.tech_tree()?.node(ClassView::of(t, arg1)?.technology())?.data())
                         .map_or(0, |d| d.mKind as i64),
                 ),
                 WorldOp::AttributeCheck => Some(object(ctx_host.object as u64)?.mHasAttributeCheck as i64),
@@ -547,7 +545,7 @@ fn answer_from(
                     look.change_unit(
                         o.mAttribute,
                         o.mIsAttributePercent,
-                        arg0 as u64,
+                        arg0,
                         o.mAttributeMin as i32,
                         o.mAttributeMax,
                         random,
@@ -581,9 +579,9 @@ fn answer_from(
                     put_rec(w.physics()?, |f| f.mTimeOfDayRuns = arg0 != 0);
                     Some(0)
                 }
-                WorldOp::SoundLocal(arg0) => b(by(arg0 as u64)
-                    .and_then(|u| u.player())
-                    .is_some_and(|p| p.id() == w.current_player_index() as u32)),
+                WorldOp::SoundLocal(arg0) => {
+                    b(by(arg0).and_then(|u| u.player()).is_some_and(|p| p.id() == w.current_player_index() as u32))
+                }
                 // the effect run's texts' (effect_text.rs)
                 WorldOp::UnitId(arg0) => Some(by(arg0 as u64).map_or(0, |u| u.id() as i64)),
                 // the effect run's single statements' (world_compose.rs; units by id, players by index)

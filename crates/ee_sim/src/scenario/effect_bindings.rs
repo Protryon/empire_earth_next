@@ -177,8 +177,8 @@ mod live {
                     loc.y,
                     loc.x,
                     loc.y,
-                    arg0 as u64,
-                    player(arg1),
+                    arg0,
+                    player(arg1.into()),
                     crate::units::uu_world::WallPlacement::Complete(&mut |unit| {
                         crate::units::cu_body::game::set_built_with_input(unit, true, false, true, |unit_id| {
                             G::unit_action(crate::units::uu_body::UnitAction::Replant { unit_id });
@@ -191,10 +191,10 @@ mod live {
             WorldOp::PiecesFirst => return head.wall_pieces[0] as i64,
             WorldOp::PiecesClear => head.wall_pieces.clear(),
             WorldOp::Pending(arg0) => {
-                crate::units::player_units::add_pending_units(player(arg0), false, true);
+                crate::units::player_units::add_pending_units(player(arg0.into()), false, true);
             }
             WorldOp::Sound(arg0) | WorldOp::CreationSoundPlay(arg0) => {
-                let sound = rec::with_unit_upgrade(arg0 as u64, |u| u.links.mCreationSound.raw()).unwrap_or(0);
+                let sound = rec::with_unit_upgrade(arg0, |u| u.links.mCreationSound.raw()).unwrap_or(0);
                 if matches!(op, WorldOp::Sound(..)) {
                     return i64::from(sound != 0);
                 }

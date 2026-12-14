@@ -672,9 +672,9 @@ fn class_value(w: &mut dyn FnMut(WorldOp) -> i64, c: i64) -> i64 {
 /// `EESMCreateUnit`: Create Units' unit for player `player` (create.rs `Host::create_unit`): of class
 /// `gUnitClassTable[unit_type]` when `create`, else of the object's unit `index`'s class; placed, finished and kept
 /// when created.
-pub fn create_unit(cpp: &mut dyn FnMut(WorldOp) -> i64, player: i64, unit_type: i64, create: bool, index: i64) {
+pub fn create_unit(cpp: &mut dyn FnMut(WorldOp) -> i64, player: i32, unit_type: i32, create: bool, index: u32) {
     let w = cpp;
-    let class = if create { w(WorldOp::CreationClass(unit_type)) } else { w(WorldOp::ObjectUnitClass(index)) };
+    let class = if create { w(WorldOp::CreationClass(unit_type)) } else { w(WorldOp::ObjectUnitClass(index)) } as u64;
     if w(WorldOp::FindPlacement(unit_type)) == 0 {
         return;
     }
@@ -683,7 +683,7 @@ pub fn create_unit(cpp: &mut dyn FnMut(WorldOp) -> i64, player: i64, unit_type: 
     {
         let x = float(w(WorldOp::LocationX)) + 0.5;
         let y = float(w(WorldOp::LocationY)) + 0.5;
-        w(WorldOp::LocationSet(bits(x), bits(y)));
+        w(WorldOp::LocationSet(x, y));
         w(WorldOp::PlanWall(class, player));
         let unit = w(WorldOp::PiecesFirst);
         w(WorldOp::PiecesClear);
@@ -691,7 +691,7 @@ pub fn create_unit(cpp: &mut dyn FnMut(WorldOp) -> i64, player: i64, unit_type: 
     } else {
         w(WorldOp::IsLandBuilding(class));
         w(WorldOp::Create(class, player))
-    };
+    } as u64;
     if w(WorldOp::OnNode(unit)) != 0 {
         w(WorldOp::SetBuilt(unit));
     }
@@ -705,7 +705,7 @@ pub fn create_unit(cpp: &mut dyn FnMut(WorldOp) -> i64, player: i64, unit_type: 
         direction.normalize();
         let heading = um_arctan2(-direction.x, direction.y);
         w(WorldOp::TFrom(unit));
-        w(WorldOp::TOrient(bits(heading)));
+        w(WorldOp::TOrient(heading));
         w(WorldOp::CreationTApply(unit));
     }
     if w(WorldOp::OnNode(unit)) != 0 && w(WorldOp::ComplexPower(unit)) as i32 > 0 {
