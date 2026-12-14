@@ -37,7 +37,7 @@ fn ask(world: &crate::World, id: UnitId, op: i32, index: u32) -> (i64, Vec<(i32,
     let mut io = EeUnitsUnitSaveIo::default();
     {
         let mut h = ViewSaveHost { inner: &mut rec, unit: handle };
-        h.run_op(Some(world), op, index, &mut io);
+        h.finish(answer_in(world, handle, op, index), op, index, &mut io);
     }
     (io.i, rec.ops)
 }
@@ -55,9 +55,8 @@ fn ids_from_pointer_members() {
     let tclass_id = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(tclass_id, tclass);
     world.units_mut().get_mut(transport_id).unwrap().unit.mUnitClass = Some(tclass_id);
-    let herd = crate::astar::objects::new_herd(0);
-    // SAFETY: `herd` was just allocated by `new_herd`.
-    unsafe { (*crate::astar::objects::herd_fields_ptr(herd)).mID = 321 };
+    let (_, herd) = world.areas_mut().alloc_herd(0);
+    world.areas_mut().herd_fields_mut(herd).unwrap().mID = 321;
     {
         let u = world.units_mut().get_mut(u_id).unwrap();
         u.complex.mHomeBase = Some(base_id);
@@ -79,7 +78,7 @@ fn ids_from_pointer_members() {
     world.class_mut(tclass_id).unwrap().fields.mTransportCapacity = 0;
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_CONTAINER).0, NONE_ID);
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_HERD).0, 321);
-    crate::astar::objects::delete_herd_storage(herd);
+    world.areas_mut().remove_herd(herd);
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_FRAME).0, 6);
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_COMMAND).0, 0);
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_LAUNCHER_CLASS).0, 0);
@@ -117,8 +116,8 @@ fn queries_and_fallbacks() {
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_COLLISION_TILE, 1).0, -4);
     let mut rec = Rec::default();
     let mut io = EeUnitsUnitSaveIo::default();
-    ViewSaveHost { inner: &mut rec, unit: u_handle }.run_op(
-        Some(&world),
+    ViewSaveHost { inner: &mut rec, unit: u_handle }.finish(
+        answer_in(&world, u_handle, EE_UNITS_UNIT_SAVE_FLOAT, EE_UNITS_UNIT_SAVE_FLOAT_CONTACT_Z),
         EE_UNITS_UNIT_SAVE_FLOAT,
         EE_UNITS_UNIT_SAVE_FLOAT_CONTACT_Z,
         &mut io,
@@ -182,8 +181,8 @@ fn a_failed_write_stops_the_loop() {
     let (u_id, u_handle) = insert_unit(&mut world, 5, 2);
     world.units_mut().get_mut(u_id).unwrap().complex.mUnitVariables = vec![1, 2, 3];
     let mut f = Fail(Vec::new());
-    let r = ViewSaveHost { inner: &mut f, unit: u_handle }.run_op(
-        Some(&world),
+    let r = ViewSaveHost { inner: &mut f, unit: u_handle }.finish(
+        answer_in(&world, u_handle, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_UNIT_VARIABLES),
         EE_UNITS_UNIT_SAVE_SECTION,
         EE_UNITS_UNIT_SAVE_SECTION_UNIT_VARIABLES,
         &mut EeUnitsUnitSaveIo::default(),
@@ -226,4 +225,21 @@ fn load_stores_in_place() {
         rec.ops.iter().map(|o| o.1).collect::<Vec<_>>(),
         vec![EE_UNITS_UNIT_LOAD_SET_SCALE, EE_UNITS_UNIT_LOAD_SET_ACTION]
     );
+}
+
+#[test]
+fn launcher_class_uses_the_same_world_for_load_and_save() {
+    let mut world = crate::World::new();
+    let (id, _) = insert_unit(&mut world, 8, 2);
+    let class = crate::ids::ClassId::new(3);
+    let mut record = UnitClass::new();
+    record.fields.mUnitType = 37;
+    world.unit_classes_mut().insert(class, record);
+    for (index, expected) in [(3, 37), (0, 0), (3, 37), (u32::MAX, 0), (7, 0)] {
+        let io = EeUnitsUnitSaveIo { i: i64::from(index), ..Default::default() };
+        assert!(load_set_in(&mut world, id, EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS, &io));
+        let (saved, calls) = ask(&world, id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_LAUNCHER_CLASS);
+        assert_eq!(saved, expected);
+        assert!(calls.is_empty());
+    }
 }
