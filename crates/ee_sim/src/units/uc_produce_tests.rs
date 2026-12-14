@@ -12,6 +12,7 @@ struct Mock {
     aircraft: bool,
     loaded: Vec<(u64, u64)>,
     free_checks: usize,
+    started: Vec<(u64, i64)>,
     lines: Vec<(u64, [i32; 2])>,
     moved: Vec<(u64, [f32; 3])>,
     coords: [i32; 2],
@@ -136,6 +137,10 @@ impl UcHost for Mock {
     fn cargo_room(&mut self, _: u64) -> i32 {
         3
     }
+    fn start_unit_action(&mut self, u: u64, a: i64) {
+        self.started.push((u, a))
+    }
+
     fn new_location(&mut self, at: [f32; 3]) -> u64 {
         assert_eq!(at, [5.5, 6.5, 0.]);
         80

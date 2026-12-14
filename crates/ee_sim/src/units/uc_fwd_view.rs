@@ -124,10 +124,6 @@ pub(crate) fn fwd_view(
                 0
             }
             (_, EE_UNITS_UC_SET_OWNER) => done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, o, u, 0, 0, 0.0, 0.0, 0.0)),
-            (_, EE_UNITS_UC_START_ACTION) => {
-                crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), a, long(b));
-                0
-            }
             (_, EE_UNITS_UC_SET_GOAL) => {
                 crate::units::goals::ee_units_unit_set_goal(a, b as u64, false, 0);
                 0
@@ -154,21 +150,6 @@ pub(crate) fn fwd_view(
                     false,
                 );
                 0
-            }
-            (_, EE_UNITS_UC_START_ACTION_SELF) => {
-                crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, long(b));
-                0
-            }
-            (_, EE_UNITS_UC_CLASS_ACTION_CHANGED) => {
-                done(ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, k, u, 0, 0, 0, 0.0))
-            }
-            (_, EE_UNITS_UC_ACTION_CHANGED) => {
-                let of = x.o()?.class()?.handle();
-                done(ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(of), o, 0, 0, 0, 0.0))
-            }
-            (_, EE_UNITS_UC_ACTION_CHANGED_SELF) => {
-                let of = x.u()?.class()?.handle();
-                done(ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(of), u, 0, 0, 0, 0.0))
             }
             (_, EE_UNITS_UC_SET_ANIMATION_FRAME) => {
                 done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME, u, n, b as u32 as i64))

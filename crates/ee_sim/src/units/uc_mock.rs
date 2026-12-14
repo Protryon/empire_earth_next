@@ -33,6 +33,7 @@ pub struct Mock {
     pub forced_move: u64,
     pub new_goal_2d: u64,
     pub start_actions: Vec<(u64, i64)>,
+    pub class_actions: Vec<(u64, u64, usize, usize)>,
     pub changed_actions: Vec<u64>,
     pub action_at: usize,
     pub goals_queued: Vec<(u64, u64)>,
@@ -370,6 +371,9 @@ impl UcHost for Mock {
     fn start_unit_action(&mut self, unit: u64, action: i64) {
         self.action_at = self.log.len();
         self.start_actions.push((unit, action));
+    }
+    fn class_action_changed(&mut self, class: u64, unit: u64) {
+        self.class_actions.push((class, unit, self.log.len(), self.edits.len()));
     }
     fn unit_action_changed(&mut self, unit: u64) {
         self.changed_actions.push(unit)

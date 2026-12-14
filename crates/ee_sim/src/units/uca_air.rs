@@ -450,10 +450,9 @@ fn fly_off_map<H: UcaRust + ?Sized>(
     h.drop_path(plane);
     let cruise = h.cruise(class);
     h.add_waypoint_at(plane, [fx, fy, cruise], true);
-    let mut s = S { h, class, unit };
-    s.ab(EE_UNITS_UC_SET_GOAL, plane, goal as i64);
-    s.ab(EE_UNITS_UC_START_ACTION, plane, ACTION_FLY);
-    s.a(EE_UNITS_UC_ACTION_CHANGED, plane);
+    h.set_goal(plane, goal);
+    h.start_unit_action(plane, ACTION_FLY);
+    h.unit_action_changed(plane);
 }
 
 /// `AirAnimalReturnToAirport(unit)`: lands the animal like a plane, two waypoints ahead (on the ground, then at 3/4

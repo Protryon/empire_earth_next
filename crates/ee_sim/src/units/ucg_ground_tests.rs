@@ -82,7 +82,7 @@ fn new_units_take_the_class_resource() {
     land_created(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::ResourceFrom(1)));
     assert!(h.edited(2, UnitEdit::PowerFromClass));
-    assert!(h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED) < h.edit_at(UnitEdit::ResourceFrom(1)));
+    assert!(h.edits[h.class_actions[0].3..].iter().any(|e| e.2 == UnitEdit::ResourceFrom(1)));
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn a_new_ship_sits_at_sea_level() {
     assert_eq!(unit, 2);
     assert!(h.edits[completed..].iter().any(|e| e.2 == UnitEdit::HealDelayFrom(1)));
     let (at, id, z) = h.transform_writes[0];
-    assert!(at > h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED));
+    assert!(at >= h.class_actions[0].2);
     assert_eq!((id, z), (2, 0.0));
 }
 
