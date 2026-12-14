@@ -168,9 +168,6 @@ pub struct GameHost {
     pub graphic_part: fn(u64, usize, crate::geom::graphic::Tags) -> crate::geom::graphic::GraphicPart,
     pub graphic_turret: fn(u64, usize) -> Option<crate::geom::graphic::TurretPart>,
     pub ee_units_gobj_fields: fn(u64) -> Option<ee_data::tables::EeDataGraphicObjectFields>,
-    pub ee_units_tag_chain: fn(crate::geom::model_handle::ModelHandle, u32) -> Vec<[[f32; 4]; 4]>,
-    pub ee_units_gemod_frame_count: fn(Option<crate::geom::model_handle::ModelHandle>) -> u32,
-    pub ee_gfx_tag_offset: fn((crate::geom::model_handle::ModelHandle, u32), u32) -> Ge3DPoint,
     pub player_chat_result: fn(&[u8], &[u8]),
     pub player_dump_text: fn(u64, &[u8]),
     pub execute_player_message: fn(usize),
@@ -220,13 +217,8 @@ pub struct GameHost {
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
     pub ee_units_uu_host_sound_view: fn(i32, Option<&[f32; 3]>, Option<&mut [f32; 4]>) -> f32,
-    pub ee_units_gemod_box_top: fn(Option<crate::geom::model_handle::ModelHandle>, u32) -> [f32; 3],
-    pub ee_units_gemod_box_transform_top_z:
-        fn(Option<crate::geom::model_handle::ModelHandle>, u32, &[[f32; 4]; 4]) -> f32,
-    pub ee_units_gemod_internal_transform: fn(Option<crate::geom::model_handle::ModelHandle>, u32) -> [[f32; 4]; 4],
-    pub ee_units_gemod_tag_point: fn(Option<crate::geom::model_handle::ModelHandle>, [u32; 2]) -> [f32; 3],
-    /// the class host (EEUnitClass.cpp)
-    pub tag_chain: fn(u64, usize) -> Option<crate::units::uc_create::TagChain>,
+    pub model_frame: fn(crate::geom::graphic::FrameSource, u32) -> crate::geom::graphic::ModelFrame,
+    pub tag_chain: fn(crate::geom::graphic::Tag, u32) -> crate::units::uc_create::TagChain,
     pub world_line: fn() -> ee_base::math::types::Ge3DLine,
     pub ee_units_uc_host: fn(i32, u64, u64, u64, i64, i64, Option<&mut [f32; 4]>) -> i64,
     pub ee_units_ub_host: fn(i32, u64, u64, i64, i64, i64, Option<&mut [f32; 4]>) -> i64,

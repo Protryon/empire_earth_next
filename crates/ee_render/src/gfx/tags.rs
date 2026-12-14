@@ -20,7 +20,7 @@ use std::sync::Arc;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
 
-use crate::model_cache::{cache, ModelCache};
+use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
 
 /// A graphic's model parts (`EEGraphicObject`'s 14 states).
@@ -354,11 +354,6 @@ pub unsafe fn ee_gfx_tags_find(p: *const EeGfxGraphicTags, model: Option<ModelHa
     };
     // SAFETY: the caller's contract
     unsafe { (*p).find_ptr(model, kind) }
-}
-
-/// Offset at one frame, using the model and index copied from a live tag list.
-pub fn cached_offset((model, index): (ModelHandle, u32), frame: u32) -> Ge3DPoint {
-    offset(&CacheModels(cache()), &EeGfxTagPoint { model, index }, frame as usize, None)
 }
 
 #[cfg(test)]

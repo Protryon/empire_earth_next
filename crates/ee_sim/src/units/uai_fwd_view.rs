@@ -129,18 +129,18 @@ pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
     }) as usize
 }
 
-/// Take a single frame for both the internal transform and the box. Neither
-/// graphics callback needs a world borrow or any state from another query.
+/// The internal transform and bounding box come from one model frame.
 fn sunk_top_z(unit: u64) -> f32 {
     use crate::units::host_fwd::{unit_frame, unit_pm_model, unit_position, unit_scale, unit_transform};
 
     let position = unit_position(unit);
     let model = unit_pm_model(unit);
     let frame = unit_frame(unit);
-    let internal = GeTransformation { m: (crate::host::game().ee_units_gemod_internal_transform)(model, frame) };
+    let snapshot = (crate::host::game().model_frame)(crate::geom::graphic::FrameSource::Physical(model), frame);
     let location = GeTransformation { m: unit_transform(unit) };
-    let transform = crate::units::cls_condition::sunk_transform(position, location, internal, unit_scale(unit));
-    (crate::host::game().ee_units_gemod_box_transform_top_z)(model, frame, &transform.m)
+    let transform =
+        crate::units::cls_condition::sunk_transform(position, location, snapshot.internal, unit_scale(unit));
+    snapshot.bounds.transform(&transform).top_right_back.z
 }
 
 /// The answer of the trigger host's statement `op` when its member's body is Rust (None: the host's).

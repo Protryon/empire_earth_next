@@ -1101,11 +1101,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             (crate::host::game().graphic_part)(m.handle, index, crate::geom::graphic::Tags::Count).sounds
                 [usize::from(second)] as i64
         }
-        EE_UNITS_UC_FIND_TURRET_PART => {
-            let crate::units::host_fwd::UnitModel { handle: m, animation, weapon_tag } = unit_model_state(unit);
-            let part = (crate::host::game().graphic_part)(m, animation, crate::geom::graphic::Tags::WeaponWithTurrets);
-            part.turret_for(weapon_tag).map_or(-1, i64::from)
-        }
         EE_UNITS_UC_MODEL_TAGS => {
             let m = crate::units::host_fwd::unit_model(unit);
             let tags =

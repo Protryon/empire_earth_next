@@ -203,7 +203,7 @@ fn unit_effect_and_drop_model() {
     assert_eq!(*m.codes().last().unwrap(), EE_COMBAT_W_UE_CREATE);
     let mut m = Mock::default();
     assert_eq!(run(&mut m, EE_COMBAT_W_DROP_MODEL, &mut [0; 12]), Some(0));
-    m.answers.insert(EE_COMBAT_W_DM_HAS_MODEL, 1);
+    m.answers.insert(EE_COMBAT_W_DM_DEFAULT_POINT, 1);
     let mut a = [0; 12];
     assert_eq!(run(&mut m, EE_COMBAT_W_DROP_MODEL, &mut a), Some(1));
     assert_eq!(&a[..3], &[bits(1.0), bits(2.0), bits(3.0)]);

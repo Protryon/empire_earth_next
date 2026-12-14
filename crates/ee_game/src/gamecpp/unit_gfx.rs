@@ -6,11 +6,15 @@
 use crate::preload_media;
 use ee_base::math::types::GeTransformation;
 use ee_render::gfx::effect_reads;
-use ee_sim::geom::model_handle::ModelHandle;
+use ee_sim::geom::graphic::{FrameSource, ModelFrame};
 
-/// Copy the selected model's transforms, in child-to-root order.
-pub fn tag_chain(model: ModelHandle, frame: u32) -> Vec<[[f32; 4]; 4]> {
-    effect_reads::model_info(Some(model)).chain_at(frame as usize).into_iter().map(|t| t.m).collect()
+/// The local point and its child-to-root transforms share one model record.
+pub fn tag_chain((model, index): ee_sim::geom::graphic::Tag, frame: u32) -> ee_sim::units::uc_create::TagChain {
+    let info = effect_reads::model_info(Some(model));
+    let point = info.tag_point(index as usize, frame as usize).unwrap_or_default();
+    let transforms =
+        info.chain_at(frame as usize).into_iter().map(|step| std::array::from_fn(|i| step.m[i / 4][i % 4])).collect();
+    ee_sim::units::uc_create::TagChain { point: [point.x, point.y, point.z], transforms }
 }
 
 /// `EEGraphicObject::mTopPoint` (`top`) / `mDefaultPoint` (`!top`).
@@ -22,31 +26,20 @@ pub fn ee_units_gobj_point(gobj: u64, top: bool) -> [f32; 3] {
     .unwrap_or_default()
 }
 
-/// `GEModel::GetBoundingBox(frame).GetTopRightBack()`.
-pub fn ee_units_gemod_box_top(model: Option<ModelHandle>, frame: u32) -> [f32; 3] {
-    let top = effect_reads::model_box(model, frame as usize).top_right_back;
-    [top.x, top.y, top.z]
-}
-
-/// `GEModel::GetBoundingBox(frame).Transform(t).GetTopRightBack().GetZ()`.
-pub fn ee_units_gemod_box_transform_top_z(model: Option<ModelHandle>, frame: u32, t: &[[f32; 4]; 4]) -> f32 {
-    let b = effect_reads::model_box(model, frame as usize);
-    b.transform(&GeTransformation { m: *t }).top_right_back.z
-}
-
-/// `GEModel::GetInternalTransform(frame)`.
-pub fn ee_units_gemod_internal_transform(model: Option<ModelHandle>, frame: u32) -> [[f32; 4]; 4] {
-    effect_reads::model_info(model).internal(frame as usize).unwrap_or(GeTransformation::IDENTITY).m
-}
-
-/// `GEModel::GetFrameCount()`.
-pub fn ee_units_gemod_frame_count(model: Option<ModelHandle>) -> u32 {
-    effect_reads::model_info(model).frame_count()
-}
-
-/// `GEModel::GetTagPoint(idx, frame)`.
-pub fn ee_units_gemod_tag_point(model: Option<ModelHandle>, idx_frame: [u32; 2]) -> [f32; 3] {
-    let [idx, frame] = idx_frame;
-    let pt = effect_reads::model_tag_point(model, idx as usize, frame as usize);
-    [pt.x, pt.y, pt.z]
+/// Resolve the requested animation under the graphic lock. Release it before
+/// reading the renderer cache, whose record owns both the bounds and the transform.
+pub fn model_frame(source: FrameSource, frame: u32) -> ModelFrame {
+    let model = match source {
+        FrameSource::Physical(model) => model,
+        FrameSource::Animation { graphic, slot } => {
+            preload_media::with_graphic(graphic as usize, |r| r.mModels.get(slot).copied().flatten()).flatten()
+        }
+        FrameSource::Main(graphic) => preload_media::with_graphic(graphic as usize, |r| r.mModel).flatten(),
+    };
+    let info = effect_reads::model_info(model);
+    ModelFrame {
+        bounds: info.bounding_box(frame as usize).unwrap_or_default(),
+        internal: info.internal(frame as usize).unwrap_or(GeTransformation::IDENTITY),
+        count: info.frame_count(),
+    }
 }

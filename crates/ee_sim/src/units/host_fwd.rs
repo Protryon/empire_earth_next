@@ -1161,11 +1161,9 @@ pub(in crate::units) fn cu(
             );
             0
         }
-        EE_UNITS_CU_MODEL_SOUND1 => {
-            (crate::host::game().graphic_part)(a, b as usize, crate::geom::graphic::Tags::Count).sounds[0] as i64
-        }
-        EE_UNITS_CU_MODEL_SOUND2 => {
-            (crate::host::game().graphic_part)(a, b as usize, crate::geom::graphic::Tags::Count).sounds[1] as i64
+        EE_UNITS_CU_MODEL_SOUND1 | EE_UNITS_CU_MODEL_SOUND2 => {
+            let part = (crate::host::game().graphic_part)(a, b as usize, crate::geom::graphic::Tags::Count);
+            part.sounds[usize::from(op == EE_UNITS_CU_MODEL_SOUND2)] as i64
         }
         EE_UNITS_CU_PM_SET_FOUNDATION_MODEL => {
             let g = crate::units::uu_body::game::ee_units_ub_body(
@@ -1215,11 +1213,10 @@ pub(in crate::units) fn cu(
         EE_UNITS_CUM_EFFECT_TOP => {
             let frame = if b != 0 { unit_frame(unit) } else { 0 };
             let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let gm =
-                (crate::host::game().graphic_part)(unit_model(unit), anim, crate::geom::graphic::Tags::Count).model;
-            let top = (crate::host::game().ee_units_gemod_box_top)(gm, frame);
+            let source = crate::geom::graphic::FrameSource::Animation { graphic: unit_model(unit), slot: anim };
+            let top = (crate::host::game().model_frame)(source, frame).bounds.top_right_back;
             let loc = ee_base::math::types::GeTransformation { m: unit_transform(unit) };
-            let pt = loc.apply_point(ee_base::math::types::Ge3DPoint::new(top[0], top[1], top[2]));
+            let pt = loc.apply_point(top);
             geometry.point = [pt.x, pt.y, pt.z];
             0
         }
@@ -1287,18 +1284,13 @@ pub(in crate::units) fn cu(
             set_unit_transform(unit, t.m);
             0
         }
-        EE_UNITS_CUM_HAS_MODEL => i64::from(
-            with_unit(a, |u| u.unit.mComplexUnit.is_some()).unwrap_or(false)
-                && (crate::host::game().graphic_part)(unit_model(a), 0, crate::geom::graphic::Tags::Count)
-                    .main
-                    .is_some(),
-        ),
         EE_UNITS_CUM_TOP_POINT_OF => {
-            let pt = (crate::host::game().graphic_part)(unit_model(a), 0, crate::geom::graphic::Tags::Count).top;
-            f[0] = pt[0];
-            f[1] = pt[1];
-            f[2] = pt[2];
-            0
+            if !with_unit(a, |u| u.unit.mComplexUnit.is_some()).unwrap_or(false) {
+                return Some(0);
+            }
+            let part = (crate::host::game().graphic_part)(unit_model(a), 0, crate::geom::graphic::Tags::Count);
+            f[..3].copy_from_slice(&part.top);
+            i64::from(part.main.is_some())
         }
         EE_UNITS_CUM_APPLY_OF => {
             let loc =
@@ -1722,9 +1714,8 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             );
             0
         }
-        crate::units::dop_repair::EE_UNITS_DOP_MODEL_PARTS => {
-            (crate::host::game().graphic_part)(unit_model(unit), 0, crate::geom::graphic::Tags::Count).turrets as i64
-        }
+        crate::units::dop_repair::EE_UNITS_DOP_MODEL_PARTS
+        | crate::units::dop_load::EE_UNITS_DOP_MODEL_PARTS_OR_ZERO => crate::units::dop_repair::game::model_parts(unit),
         crate::units::dop_repair::EE_UNITS_DOP_TAGS_EXCEEDED => {
             let model = unit_stats_model(unit) as usize as u64;
             let (anim, wtp) =
@@ -1732,17 +1723,9 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             let part = (crate::host::game().graphic_part)(model, anim, crate::geom::graphic::Tags::Count);
             i64::from(part.tag_count.is_some_and(|len| len as u32 <= wtp))
         }
-        crate::units::dop_load::EE_UNITS_DOP_MODEL_PARTS_OR_ZERO => {
-            let m = unit_model(unit);
-            if m != 0 {
-                (crate::host::game().graphic_part)(m, 0, crate::geom::graphic::Tags::Count).turrets as i64
-            } else {
-                0
-            }
-        }
         crate::units::dop_more::EE_UNITS_DOPX_CLAMP_FRAME => {
-            let gm = (crate::host::game().graphic_part)(a, 0, crate::geom::graphic::Tags::Count).main;
-            let last = (crate::host::game().ee_units_gemod_frame_count)(gm).wrapping_sub(1);
+            let last =
+                (crate::host::game().model_frame)(crate::geom::graphic::FrameSource::Main(a), 0).count.wrapping_sub(1);
             crate::units::obj_fields::with_doppelganger_mut(unit, |d| {
                 if d.complex.mFrame > last {
                     d.complex.mFrame = last;
@@ -2721,17 +2704,11 @@ pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> 
             out[..3].copy_from_slice(&pos);
             0
         }
-        // spot 6: GetModel()->mModel != NULL
-        6 => i32::from(
-            (crate::host::game().graphic_part)(unit_model(unit), 0, crate::geom::graphic::Tags::Count).main.is_some(),
-        ),
-        // spot 7: GetModel()->mTopPoint
+        // The top point is usable only if this same graphic has a main model.
         7 => {
-            let pt = (crate::host::game().graphic_part)(unit_model(unit), 0, crate::geom::graphic::Tags::Count).top;
-            out[0] = pt[0];
-            out[1] = pt[1];
-            out[2] = pt[2];
-            0
+            let part = (crate::host::game().graphic_part)(unit_model(unit), 0, crate::geom::graphic::Tags::Count);
+            out[..3].copy_from_slice(&part.top);
+            i32::from(part.main.is_some())
         }
         // spot 12: ((EEAIPathArea*)unit)->GetID()
         12 => i32::from(crate::astar::objects::with_path_area(unit, |pa| pa.id).unwrap_or(0)),
@@ -2739,12 +2716,9 @@ pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> 
         13030 => {
             let cxu = crate::units::rec::complex_handle(unit);
             let anim = crate::units::rec::with_unit(cxu, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let gm =
-                (crate::host::game().graphic_part)(unit_model(unit), anim, crate::geom::graphic::Tags::Count).model;
-            let pt = (crate::host::game().ee_units_gemod_box_top)(gm, unit_frame(cxu));
-            out[0] = pt[0];
-            out[1] = pt[1];
-            out[2] = pt[2];
+            let source = crate::geom::graphic::FrameSource::Animation { graphic: unit_model(unit), slot: anim };
+            let pt = (crate::host::game().model_frame)(source, unit_frame(cxu)).bounds.top_right_back;
+            out[..3].copy_from_slice(&[pt.x, pt.y, pt.z]);
             0
         }
         _ => return None,

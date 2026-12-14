@@ -175,7 +175,7 @@ fn drop_point_of_the_dead_and_the_living() {
     assert_eq!(drop_point(&mut m, 5), [7.0, 8.0, 9.0]);
     let mut m = Mock::default();
     m.spots.insert(US_HAS_COMPLEX, 1);
-    m.spots.insert(US_HAS_MODEL, 1);
+    m.spots.insert(US_TOP_POINT, 1);
     assert_eq!(drop_point(&mut m, 5), [12.0, 14.0, 13.0]);
 }
 

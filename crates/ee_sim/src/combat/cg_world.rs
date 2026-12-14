@@ -157,9 +157,7 @@ pub const EE_COMBAT_W_TS_SEEN: i32 = 164;
 pub const EE_COMBAT_W_TS_VISIBLE: i32 = 165;
 /// `object->mActiveGoal->GetGoalLocation(the point at a[0])`
 pub const EE_COMBAT_W_GOAL_LOCATION_AT: i32 = 166;
-/// unit `object`'s `GetModel()->mModel != NULL`
-pub const EE_COMBAT_W_DM_HAS_MODEL: i32 = 167;
-/// the point at `a[0]` = unit `object`'s `GetModel()->mDefaultPoint`
+/// Return true and write the default point when the graphic has a main model.
 pub const EE_COMBAT_W_DM_DEFAULT_POINT: i32 = 168;
 
 /// `Attacked`'s call for help radius (0x447aec)
@@ -401,16 +399,7 @@ pub fn split<H: CgWorldHost + ?Sized>(
             h.w(EE_COMBAT_W_GOAL_LOCATION_AT, object, 0, a);
             0
         }
-        EE_COMBAT_W_DROP_MODEL => {
-            if op(h, EE_COMBAT_W_DM_HAS_MODEL, object, 0, 0, 0) == 0 {
-                return Some(0);
-            }
-            a[0] = 0;
-            a[1] = 0;
-            a[2] = 0;
-            h.w(EE_COMBAT_W_DM_DEFAULT_POINT, object, 0, a);
-            1
-        }
+        EE_COMBAT_W_DROP_MODEL => h.w(EE_COMBAT_W_DM_DEFAULT_POINT, object, 0, a),
         _ => return None,
     })
 }
