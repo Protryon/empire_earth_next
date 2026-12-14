@@ -2,7 +2,6 @@
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
-use core::cell::RefCell;
 use core::ffi::c_void;
 
 use ee_base::fs::spec::EeFsSpec;
@@ -25,14 +24,26 @@ fn write_fs_str(spec: *mut EeFsSpec, s: &[u8]) {
     CppFile(spec.cast()).as_file_mut().write_bytes(s);
 }
 
-thread_local! {
-    static CU_LEAKED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Callback for `EEComplexUnit::sMemoryPool.GetUsed` (called from `ee_units_cu_cpp_pool`).
-/// cbindgen:ignore
-pub fn cu_leaked_push(unit: usize) {
-    CU_LEAKED.with(|v| v.borrow_mut().push(unit));
+pub(crate) fn dump_unit_leaks(file: *mut EeFsSpec) {
+    let handles = rec::with_units(ee_sim::world::unit::Units::pooled_handles);
+    write_fs_str(file, b"\n\n**********LEAKED UNITS*********\n\n");
+    for handle in handles.into_iter().rev() {
+        let lu = handle as usize;
+        let Some((x, y, id, cmd, growth)) = rec::try_with_unit(lu, |unit| {
+            (unit.rts.mTileX, unit.rts.mTileY, unit.rts.mUnitID, unit.complex.mCommand, unit.complex.mGrowth)
+        }) else {
+            continue;
+        };
+        let cname = rec::try_with_unit_class(lu, |class| class.name_str().to_owned()).unwrap_or_default();
+        let cmd_type =
+            ee_sim::units::script::action_kind(ee_sim::ids::ActionHandle::opt_raw(cmd) as u64).unwrap_or_default();
+        let raw = ee_sim::units::script::action_name(cmd_type);
+        let aname = String::from_utf8_lossy(raw.strip_suffix(b"\0").unwrap_or(raw));
+        let line = format!(
+            "Leaking Unit: {cname} at ({x},{y}). UnitID: {id} with action:{aname}, with {growth:.6} growth rate\n"
+        );
+        write_fs_str(file, line.as_bytes());
+    }
 }
 
 /// `ee_units_cu_host` (was `EEComplexUnit.cpp`).
@@ -49,11 +60,6 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
     let unit = core::ptr::with_exposed_provenance_mut::<c_void>(u);
     match op {
         EE_UNITS_CU_T_POOL_NEW
-        | EE_UNITS_CU_T_NODE_POOL_SET_SIZE
-        | EE_UNITS_CU_T_POOL_SET_SIZE
-        | EE_UNITS_CU_T_POOL_DUMP_STATS
-        | EE_UNITS_CU_T_POOL_RELEASE
-        | EE_UNITS_CU_S_LEAKED_GET
         | EE_UNITS_CU_S_POOL_DELETE
         | EE_UNITS_CU_RESET_GOAL_QUEUES
         | EE_UNITS_CU_RESIZE_GOAL_QUEUES => {
@@ -62,51 +68,6 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
                 super::unit_objs::complex_pool_op(op, unit, b, c)
             }
             #[cfg(test)]
-            0
-        }
-        EE_UNITS_CU_T_LEAKED_ZERO_REFERENCES => {
-            if let Some(handle) = CU_LEAKED.with(|v| v.borrow().get(b as usize).copied()) {
-                rec::with_units_mut(|units| {
-                    if let Some(id) = rec::unit_id_in(units, handle as u64) {
-                        units.set_holders(id, 0);
-                    }
-                });
-            }
-            0
-        }
-        EE_UNITS_CU_S_LEAKED_CLEAR => {
-            CU_LEAKED.with(|v| v.borrow_mut().clear());
-            0
-        }
-        EE_UNITS_CU_S_LEAKED_COUNT => CU_LEAKED.with(|v| v.borrow().len() as i64),
-        EE_UNITS_CU_S_LEAKED_HEADER => {
-            write_fs_str(
-                core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a as usize),
-                b"\n\n**********LEAKED UNITS*********\n\n",
-            );
-            0
-        }
-        EE_UNITS_CU_S_LEAKED_LINE => {
-            #[cfg(not(test))]
-            {
-                let Some(lu) = CU_LEAKED.with(|v| v.borrow().get(b as usize).copied()) else {
-                    return 0;
-                };
-                let Some((x, y, id, cmd, growth)) = rec::try_with_unit(lu, |unit| {
-                    (unit.rts.mTileX, unit.rts.mTileY, unit.rts.mUnitID, unit.complex.mCommand, unit.complex.mGrowth)
-                }) else {
-                    return 0;
-                };
-                let cname = rec::try_with_unit_class(lu, |class| class.name_str().to_owned()).unwrap_or_default();
-                let cmd_type = ee_sim::units::script::action_kind(ee_sim::ids::ActionHandle::opt_raw(cmd) as u64)
-                    .unwrap_or_default();
-                let raw = ee_sim::units::script::action_name(cmd_type);
-                let aname = String::from_utf8_lossy(raw.strip_suffix(b"\0").unwrap_or(raw));
-                let line = format!(
-                        "Leaking Unit: {cname} at ({x},{y}). UnitID: {id} with action:{aname}, with {growth:.6} growth rate\n"
-                    );
-                write_fs_str(core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a as usize), line.as_bytes());
-            }
             0
         }
         EE_UNITS_CU_DEBUG_DEAD_CITIZEN => 0,

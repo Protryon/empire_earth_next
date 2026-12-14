@@ -11,10 +11,7 @@ use crate::units::cu_body::{
 };
 use crate::units::cu_cargo::EE_UNITS_CU_REFERENCE;
 use crate::units::cu_life::EE_UNITS_CU_AFFECTING_COUNT;
-use crate::units::cu_small::{
-    EE_UNITS_CU_S_LEAKED_CLEAR, EE_UNITS_CU_S_LEAKED_COUNT, EE_UNITS_CU_S_LEAKED_GET, EE_UNITS_CU_S_RESET,
-    EE_UNITS_CU_S_RESET_COMPLEX, EE_UNITS_CU_S_RESET_UNIT,
-};
+use crate::units::cu_small::{EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_RESET_COMPLEX, EE_UNITS_CU_S_RESET_UNIT};
 use crate::units::cu_world::EE_UNITS_CU_AFFECTING_KIND;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
@@ -35,24 +32,12 @@ pub const EE_UNITS_CU_T_PM_SET_TILE_SCALE: i32 = 12005;
 pub const EE_UNITS_CU_T_POOL_NEW: i32 = 12006;
 /// `Init(class, transformation, player, goal queue count)`: `a` the four words
 pub const EE_UNITS_CU_T_INIT: i32 = 12007;
-/// `UList<EEComplexUnit*>::sNodePool.SetSize(b, c, 3)`; no unit
-pub const EE_UNITS_CU_T_NODE_POOL_SET_SIZE: i32 = 12008;
-/// `EEComplexUnit::sMemoryPool.SetSize(b, c, 1)`; no unit
-pub const EE_UNITS_CU_T_POOL_SET_SIZE: i32 = 12009;
-/// `EEComplexUnit::sMemoryPool.DumpStats(false)`; no unit
-pub const EE_UNITS_CU_T_POOL_DUMP_STATS: i32 = 12010;
-/// `EEComplexUnit::sMemoryPool.Release()`; no unit
-pub const EE_UNITS_CU_T_POOL_RELEASE: i32 = 12011;
-/// the used pool unit `b`'s `mReferenceCount = 0`; no unit
-pub const EE_UNITS_CU_T_LEAKED_ZERO_REFERENCES: i32 = 12012;
 /// `mWeaponTagPoint`
 pub const EE_UNITS_CU_T_WEAPON_TAG: i32 = 12013;
 /// `EECombatIsInReach(this, (EEUnit*)a)`
 pub const EE_UNITS_CU_T_IN_REACH: i32 = 12014;
 /// `EECombatCaptureHostRead(EE_COMBAT_HR_IN_REACH, this, a, b != 0, c, mWeaponTagPoint)` (TEST ONLY: CBQR)
 pub const EE_UNITS_CU_T_CAPTURE_IN_REACH: i32 = 12015;
-/// `UList<EEComplexUnit*>::sNodePool.DumpStats(false)`; no unit
-pub const EE_UNITS_CU_T_NODE_POOL_DUMP_STATS: i32 = 12017;
 /// `mOwner = (EEComplexUnit*)a`
 pub const EE_UNITS_CU_T_SET_OWNER_FIELD: i32 = 12018;
 
@@ -110,30 +95,6 @@ pub fn create_init<H: CuHost + ?Sized>(h: &mut H, heap: bool, args: u64) -> u64 
     let unit = pool(h, EE_UNITS_CU_T_POOL_NEW, i64::from(heap), 0) as u64;
     q(h, EE_UNITS_CU_T_INIT, unit, args, 0, 0);
     unit
-}
-
-/// `SetPoolSize(chunk size, max chunks)`: the contact nodes' pool at twice the chunk size, then the units' pool;
-/// the units' pool's answer.
-pub fn set_pool_size<H: CuHost + ?Sized>(h: &mut H, chunk_size: u32, max_chunks: u32) -> bool {
-    pool(h, EE_UNITS_CU_T_NODE_POOL_SET_SIZE, chunk_size.wrapping_mul(2) as i64, max_chunks as i64);
-    pool(h, EE_UNITS_CU_T_POOL_SET_SIZE, chunk_size as i64, max_chunks as i64) != 0
-}
-
-/// `ReleasePool()`: the pool's statistics, then its release.
-pub fn release_pool<H: CuHost + ?Sized>(h: &mut H) {
-    pool(h, EE_UNITS_CU_T_POOL_DUMP_STATS, 0, 0);
-    pool(h, EE_UNITS_CU_T_POOL_RELEASE, 0, 0);
-}
-
-/// `EEReportLeakingUnits()`: every used pool unit's reference count cleared, last first.
-pub fn report_leaking<H: CuHost + ?Sized>(h: &mut H) {
-    pool(h, EE_UNITS_CU_S_LEAKED_CLEAR, 0, 0);
-    pool(h, EE_UNITS_CU_S_LEAKED_GET, 0, 0);
-    let mut i = pool(h, EE_UNITS_CU_S_LEAKED_COUNT, 0, 0) - 1;
-    while i >= 0 {
-        pool(h, EE_UNITS_CU_T_LEAKED_ZERO_REFERENCES, i, 0);
-        i -= 1;
-    }
 }
 
 /// `IsInReach(target)`: the combat reach inside a host-read scope; the outermost read is recorded with the weapon
@@ -215,9 +176,6 @@ pub const EE_UNITS_CU_T_DO_SET_TRANSFORMATION: i32 = 3;
 pub const EE_UNITS_CU_T_DO_SET_SCALED_MODEL: i32 = 4;
 pub const EE_UNITS_CU_T_DO_CREATE: i32 = 5;
 pub const EE_UNITS_CU_T_DO_CREATE_INIT: i32 = 6;
-pub const EE_UNITS_CU_T_DO_SET_POOL_SIZE: i32 = 7;
-pub const EE_UNITS_CU_T_DO_RELEASE_POOL: i32 = 8;
-pub const EE_UNITS_CU_T_DO_REPORT_LEAKING: i32 = 9;
 pub const EE_UNITS_CU_T_DO_IS_IN_REACH: i32 = 10;
 pub const EE_UNITS_CU_T_DO_SET_OWNER: i32 = 11;
 pub const EE_UNITS_CU_T_DO_CLEAR_HOLDER: i32 = 12;
@@ -231,7 +189,7 @@ pub fn run<H: CuHost + ?Sized>(
     unit: u64,
     a: u64,
     b: i64,
-    c: i64,
+    _c: i64,
     f: [f32; 3],
     heap: bool,
 ) -> i64 {
@@ -242,9 +200,6 @@ pub fn run<H: CuHost + ?Sized>(
         EE_UNITS_CU_T_DO_SET_SCALED_MODEL => set_scaled_model(h, unit, a),
         EE_UNITS_CU_T_DO_CREATE => return create(h, heap) as i64,
         EE_UNITS_CU_T_DO_CREATE_INIT => return create_init(h, heap, a) as i64,
-        EE_UNITS_CU_T_DO_SET_POOL_SIZE => return i64::from(set_pool_size(h, b as u32, c as u32)),
-        EE_UNITS_CU_T_DO_RELEASE_POOL => release_pool(h),
-        EE_UNITS_CU_T_DO_REPORT_LEAKING => report_leaking(h),
         EE_UNITS_CU_T_DO_IS_IN_REACH => return i64::from(is_in_reach(CaptureScope::default(), h, unit, a)),
         EE_UNITS_CU_T_DO_SET_OWNER => set_owner(h, unit, a),
         EE_UNITS_CU_T_DO_CLEAR_HOLDER => clear_holder(h, unit),
@@ -415,24 +370,6 @@ mod tests {
         let mut r = Rec { answers: vec![(EE_UNITS_CU_T_POOL_NEW, 0x500)], ..Default::default() };
         assert_eq!(create_init(&mut r, false, 0x90), 0x500);
         assert_eq!(r.log[1], (EE_UNITS_CU_T_INIT, 0x500, 0x90, 0, 0, [0.0; 3]));
-        let mut r = Rec { answers: vec![(EE_UNITS_CU_T_POOL_SET_SIZE, 1)], ..Default::default() };
-        assert!(set_pool_size(&mut r, 100, 7));
-        assert_eq!(
-            r.log,
-            [
-                (EE_UNITS_CU_T_NODE_POOL_SET_SIZE, 0, 1, 200, 7, [0.0; 3]),
-                (EE_UNITS_CU_T_POOL_SET_SIZE, 0, 1, 100, 7, [0.0; 3])
-            ]
-        );
-        let mut r = Rec::default();
-        release_pool(&mut r);
-        assert_eq!(ops(&r), [EE_UNITS_CU_T_POOL_DUMP_STATS, EE_UNITS_CU_T_POOL_RELEASE]);
-        let mut r = Rec { answers: vec![(EE_UNITS_CU_S_LEAKED_COUNT, 2)], ..Default::default() };
-        report_leaking(&mut r);
-        let zeroed: Vec<i64> =
-            r.log.iter().filter(|e| e.0 == EE_UNITS_CU_T_LEAKED_ZERO_REFERENCES).map(|e| e.3).collect();
-        assert_eq!(zeroed, [1, 0]);
-        assert_eq!(ops(&r)[..3], [EE_UNITS_CU_S_LEAKED_CLEAR, EE_UNITS_CU_S_LEAKED_GET, EE_UNITS_CU_S_LEAKED_COUNT]);
         assert!(pool_off(Some(b"0")) && pool_off(Some(b"0x")) && !pool_off(Some(b"1")) && !pool_off(None));
         assert!(!pool_off(Some(b"")));
     }

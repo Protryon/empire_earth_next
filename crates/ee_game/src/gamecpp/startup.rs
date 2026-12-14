@@ -1502,18 +1502,7 @@ pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     super::app_direct::path_manager_call(3);
     crate::rts::tile::release_unit_list_pool();
     super::app_direct::doppelgangers_release();
-    // EEReportLeakingUnits() (ee_sim u12a_small.rs; units round 21: was EEComplexUnit.cpp's)
-    // SAFETY: no unit (the pool's own walk)
-    ee_sim::units::u12a_small::game::ee_units_cu_tiny(
-        ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_REPORT_LEAKING,
-        std::ptr::null_mut(),
-        std::ptr::null(),
-        0,
-        0,
-        0.0,
-        0.0,
-        0.0,
-    );
+    super::records::with_units_mut(ee_sim::world::unit::Units::clear_pooled_holders);
     ee_sim::units::script::ee_units_script_delete_all();
     crate::gamecpp::sim_calls::release_unit_classes();
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize;
