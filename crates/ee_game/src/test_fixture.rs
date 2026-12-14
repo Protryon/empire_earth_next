@@ -48,7 +48,7 @@ fn cptr<T>(h: usize) -> *const T {
 /// `EEFixtureHost`. Returns `None` for operations still handled by C++.
 pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
     use ee_sim::units::goal_obj;
-    use ee_sim::units::rust_goal::{EE_UNITS_GOAL_PATROL_GROUP, EE_UNITS_GOAL_PATROL_TARGET};
+
     use gc::records as rec;
     use EeFixtureOp as Op;
 
@@ -364,8 +364,8 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         }
         Op::FxGoalGatherResource | Op::FxGoalPatrolTarget | Op::FxGoalPatrolGroup if c.h == 0 => 0,
         Op::FxGoalGatherResource => goal_obj::gather_units(c.h).0 as i64,
-        Op::FxGoalPatrolTarget => goal_obj::invoke(c.h, EE_UNITS_GOAL_PATROL_TARGET, (0, 0)),
-        Op::FxGoalPatrolGroup => goal_obj::invoke(c.h, EE_UNITS_GOAL_PATROL_GROUP, (0, 0)),
+        Op::FxGoalPatrolTarget => goal_obj::invoke(c.h, ee_sim::units::rust_goal::GoalAction::PatrolTarget, (0, 0)),
+        Op::FxGoalPatrolGroup => goal_obj::invoke(c.h, ee_sim::units::rust_goal::GoalAction::PatrolGroup, (0, 0)),
         Op::FxGoalLocationAt => {
             if c.h == 0 {
                 c.f[0] = 0.0;

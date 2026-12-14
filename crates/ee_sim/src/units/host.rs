@@ -546,7 +546,7 @@ pub mod game {
             go::dereference(&mut GameGroups, grp(group))
         }
         fn pending_push(&mut self, player: HostRef, group: HostRef) {
-            GameGroups.player_groups_push(player.0 as u64, 1, group.0 as u64)
+            GameGroups.player_groups_push(player.0 as u64, crate::units::group_obj::GroupList::Pending, group.0 as u64)
         }
         fn group_keep_mobile(&mut self, group: HostRef) {
             crate::units::ag::keep_mobile(&mut AgGame, group.0 as u64)

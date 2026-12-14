@@ -12,7 +12,7 @@
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
-use crate::units::ucg_ground::UcgRust;
+use crate::units::ucg_ground::PathToward;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor_unsigned, lrintf};
 
@@ -103,7 +103,7 @@ const UNIT_TYPE_TELEPORTER: i64 = 0x313;
 const GOAL_EXPLORE: u8 = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
 
 /// The searches and the landing point these bodies call (the unit utilities' FFI functions, as the C++ called them).
-pub trait UcxRust: UcRust + UcgRust {
+pub trait UcxRust: UcRust + PathToward {
     /// `ee_units_find_landing_point(unit, target)`
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]);
 }
@@ -205,7 +205,7 @@ fn lift<H: UcHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation) {
 /// height.
 pub fn helicopter_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut t = GeTransformation::IDENTITY;
-    h.uc_typed(UcTypedOp::LocationMatrix { op: EE_UNITS_UC_LOCATION_MATRIX, class, unit, target: unit, out: &mut t.m });
+    h.read_transform(unit, &mut t.m);
     transport_created(&mut *h, class, unit);
     lift(&mut S { h, class, unit }, &mut t);
 }
@@ -213,7 +213,7 @@ pub fn helicopter_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) 
 /// `SpaceshipVirtual78(unit)`: a new spaceship set up as any unit, lifted to its flying height.
 pub fn spaceship_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut t = GeTransformation::IDENTITY;
-    h.uc_typed(UcTypedOp::LocationMatrix { op: EE_UNITS_UC_LOCATION_MATRIX, class, unit, target: unit, out: &mut t.m });
+    h.read_transform(unit, &mut t.m);
     base_unit_created(&mut *h, class, unit);
     lift(&mut S { h, class, unit }, &mut t);
 }
@@ -232,7 +232,7 @@ pub fn space_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: boo
     let complex = s.a(EE_UNITS_UCX_COMPLEX_FIELD_OF, unit);
     let x = s.a(EE_UNITS_UCX_TILE_X_OF, unit);
     let y = s.a(EE_UNITS_UCX_TILE_Y_OF, unit);
-    let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, x, y) as u64;
+    let tile = s.h.tile_at([x as i32, y as i32]);
     if tile != 0 {
         s.ab(if add { EE_UNITS_UCX_TILE_ADD } else { EE_UNITS_UCX_TILE_REMOVE }, tile, complex);
     }
@@ -378,7 +378,7 @@ pub(crate) mod game {
         }
     }
 
-    impl UcgRust for GameX {
+    impl PathToward for GameX {
         fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
             crate::units::cls_move_host::ee_units_mv_path_toward(
                 unit,

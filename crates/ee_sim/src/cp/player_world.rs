@@ -276,16 +276,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             );
             0
         }
-        EE_CP_PLAYER_NEW_UNLOAD => crate::units::goal_calls::ee_units_goal_new_call(
-            8,
-            true,
-            crate::units::rust_goal::EE_UNITS_GOAL_NEW_UNLOAD,
-            a,
-            0,
-            v0 as i64,
-            v1 as i64,
-            0,
-        ) as usize as i64,
+        EE_CP_PLAYER_NEW_UNLOAD => crate::units::goal_calls::unload(true, a, [v0, v1]) as usize as i64,
         // ---- the placement's (EE_CP_PLACE_*)
         EE_CP_PLACE_PASSABILITY => {
             crate::units::player_body::citizen_passability(&mut crate::units::group_host::GameGroups, me) as i64

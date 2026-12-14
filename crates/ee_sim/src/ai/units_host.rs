@@ -6,6 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::units::rust_goal::GoalAction;
 use std::ffi::c_void;
 
 use super::more::{EeAiUnitsArea, EeAiUnitsAreaPick, EeAiUnitsTiles, EeAiUnitsTuning};
@@ -102,7 +103,7 @@ pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
 pub(super) fn facts(u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
     f.reset();
     let g = u.goal_handle();
-    let call = |op: i32| {
+    let call = |op: GoalAction| {
         let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
         let r = crate::units::goal_obj::invoke_io(g, op, (0, 0), &mut io);
         (r, io)
@@ -112,28 +113,21 @@ pub(super) fn facts(u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
     if g != 0 {
         f.has_goal = true;
         let mut place = [0.0f32; 3];
-        crate::units::goal_calls::ee_units_goal_point(
-            crate::units::rust_goal::EE_UNITS_GOAL_LOCATION,
-            g,
-            0,
-            &mut place,
-            true,
-        );
+        crate::units::goal_calls::ee_units_goal_point(GoalAction::Location, g, 0, &mut place, true);
         f.tx = ee_base::math::um::floor(place[0]) as i32;
         f.ty = ee_base::math::um::floor(place[1]) as i32;
         target = match u.goal().map(|k| k.0) {
             Some(GOAL_GATHER) => {
-                let target = call(crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS).0 as u64;
+                let target = call(GoalAction::GatherFields).0 as u64;
                 let r = u.resource_type() as i32 - 2;
                 if (0..5).contains(&r) {
                     f.gathers = r;
                 }
-                f.waiting = call(crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS).1.i[2] != 0
-                    && u.complex_fields().mCurrentPhysicsAction != 0;
+                f.waiting = call(GoalAction::GatherFields).1.i[2] != 0 && u.complex_fields().mCurrentPhysicsAction != 0;
                 target
             }
             Some(k::GOAL_BUILD_REPAIR) => {
-                let target = call(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS).0 as u64;
+                let target = call(GoalAction::BuildFields).0 as u64;
                 check_stalled = u.command_type() == k::ACTION_WAIT_FOR_SITE && target != 0;
                 target
             }
@@ -157,7 +151,7 @@ pub(super) fn facts(u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
         (unbuilt, target_id, home_base_id, moving_class)
     });
     if unbuilt {
-        f.stalled = call(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_SITE_TAKEN).0 != 0;
+        f.stalled = call(GoalAction::BuildSiteTaken).0 != 0;
     }
     if let Some(id) = target_id {
         f.target = id;

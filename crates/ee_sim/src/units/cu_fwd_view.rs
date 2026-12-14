@@ -338,9 +338,6 @@ pub(in crate::units) fn cu_fwd(
             EE_UNITS_CU_FLIES_OVER => i64::from(crate::units::cls_dispatch::class_flies_over(the_class())),
             EE_UNITS_CU_CLASS_IS_AIRCRAFT => is_aircraft(the_class()),
             // the area-effect lists' sizes (the record's)
-            EE_UNITS_CU_AREA_EFFECTS_SIZE | EE_UNITS_CU_AREA_EFFECT_COUNT => {
-                with_unit(unit, |u| u.complex.mAreaEffects.len() as i64).unwrap_or(0)
-            }
 
             // the unit sets (app unit_sets.rs)
             EE_UNITS_CU_WORLD_CLEARING
@@ -400,55 +397,10 @@ pub(in crate::units) fn cu_fwd(
                 crate::combat::cg_query::ee_combat_capture_read_of(1, func, unit, a, b as i32, 0, 0, 0);
                 0
             }
-            EE_UNITS_CU_S_REFERENCE_OTHER | EE_UNITS_CU_REFERENCE => {
-                unit_reference(a);
-                0
-            }
-
-            EE_UNITS_CU_S_ZERO_REFERENCES => {
-                set_arena_holders(unit, 0);
-                0
-            }
 
             EE_UNITS_CU_SIGHT_ON => sight(unit, b, c, true),
             EE_UNITS_CU_SIGHT_OFF => sight(unit, b, c, false),
 
-            EE_UNITS_CU_S_RESET_COMPLEX => {
-                crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false);
-                0
-            }
-            EE_UNITS_CU_S_RESET_UNIT => {
-                eu_more::reset(&mut Simple, unit);
-                0
-            }
-            EE_UNITS_CU_S_FREE_NODE => {
-                crate::units::cu_life::free_node(&mut crate::units::cu_body::game::Game::default(), unit);
-                0
-            }
-            EE_UNITS_CU_ACTION_CHANGED => {
-                crate::units::uck_kinds::game::ee_units_uck_call(
-                    EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    p(class(unit)),
-                    p(unit),
-                    0,
-                    0,
-                    0,
-                    0.0,
-                );
-                0
-            }
-            EE_UNITS_CU_UNIT_ACTION_CHANGED => {
-                crate::units::uck_kinds::game::ee_units_uck_call(
-                    EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    p(class(a)),
-                    p(a),
-                    0,
-                    0,
-                    0,
-                    0.0,
-                );
-                0
-            }
             EE_UNITS_CU_KILL_PART => {
                 let flags = i64::from(b != 0);
                 if mark_dying_is_complex(a) {
@@ -557,14 +509,6 @@ pub(in crate::units) fn cu_fwd(
                 0
             }
 
-            EE_UNITS_CU_S_RESET => {
-                crate::world::game_hooks::rts_reset(unit);
-                0
-            }
-            EE_UNITS_CU_UNIT_COPY_FROM => {
-                eu_more::copy_from(&mut Simple, unit, a);
-                0
-            }
             // `EEUnit::Init(class a (0: the unit's), player b)`
             EE_UNITS_CU_UNIT_INIT => {
                 let class = if a != 0 { a } else { class(unit) };
@@ -589,6 +533,53 @@ pub(in crate::units) fn cu_fwd(
 }
 
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
+    fn reference_other(&mut self, _unit: u64, other: u64) {
+        unit_reference(other);
+    }
+    fn clear_references(&mut self, unit: u64) {
+        set_arena_holders(unit, 0);
+    }
+    fn reset_complex(&mut self, unit: u64) {
+        crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false);
+    }
+    fn free_node(&mut self, unit: u64) {
+        crate::units::cu_life::free_node(&mut crate::units::cu_body::game::Game::default(), unit);
+    }
+    fn reset_rts(&mut self, unit: u64) {
+        crate::world::game_hooks::rts_reset(unit);
+    }
+    fn generated_count(&mut self, unit: u64) -> i64 {
+        with_unit(unit, |u| u.complex.mAreaEffects.len() as i64).unwrap_or(0)
+    }
+    fn reset_unit(&mut self, unit: u64) {
+        eu_more::reset(&mut Simple, unit);
+    }
+    fn action_changed(&mut self, unit: u64) {
+        crate::units::uck_kinds::game::ee_units_uck_call(
+            EE_UNITS_UCK_DO_ACTION_CHANGED,
+            p(class(unit)),
+            p(unit),
+            0,
+            0,
+            0,
+            0.0,
+        );
+    }
+    fn unit_action_changed(&mut self, _unit: u64, other: u64) {
+        crate::units::uck_kinds::game::ee_units_uck_call(
+            EE_UNITS_UCK_DO_ACTION_CHANGED,
+            p(class(other)),
+            p(other),
+            0,
+            0,
+            0,
+            0.0,
+        );
+    }
+    fn unit_copy_from(&mut self, unit: u64, other: u64) {
+        eu_more::copy_from(&mut Simple, unit, other);
+    }
+
     fn unit_taken(&mut self, unit: u64, suppress: bool) {
         crate::units::player_kind::unit_taken(owner(unit), unit, suppress);
     }

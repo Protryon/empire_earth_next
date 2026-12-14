@@ -411,12 +411,12 @@ pub mod game {
     pub fn create_unit_at(class: u64, creator: u64, mat: Option<[[f32; 4]; 4]>, player: i64, found: i64) -> i64 {
         use crate::units::uc_body::game::Game;
         use crate::units::ucb_release;
-        use crate::units::{ucg_ground::GameG, ucg_sea};
+        use crate::units::ucg_sea;
         use ee_base::math::types::GeTransformation;
         let m = mat.unwrap_or(GeTransformation::IDENTITY.m);
         match body_of(class, EE_UNITS_BODY_CREATE_UNIT_AT) {
             1 => ucb_release::mining_create_unit_at(&mut Game::default(), class, m, player, found != 0, creator) as i64,
-            2 => ucg_sea::naval_priest_create_unit_at(&mut GameG::default(), class, &m, player, found != 0, creator)
+            2 => ucg_sea::naval_priest_create_unit_at(&mut Game::default(), class, &m, player, found != 0, creator)
                 as i64,
             3 => ucb_release::space_create_unit(
                 &mut Game::default(),
@@ -427,9 +427,7 @@ pub mod game {
                 creator,
             ) as i64,
             4 => ucb_release::create_unit_at(&mut Game::default(), class, m, player, found != 0, creator) as i64,
-            5 => {
-                ucg_sea::submerged_create_unit_at(&mut GameG::default(), class, &m, player, found != 0, creator) as i64
-            }
+            5 => ucg_sea::submerged_create_unit_at(&mut Game::default(), class, &m, player, found != 0, creator) as i64,
             _ => crate::units::uc_create::base_create_unit_at(
                 &mut crate::units::uc_body::game::Game::default(),
                 class,
@@ -443,9 +441,9 @@ pub mod game {
 
     /// Typed `LocationToTile` dispatch: passes `point` by value and writes `(x, y)` through typed references.
     pub fn location_to_tile(class: u64, point: [f32; 3], x: &mut i32, y: &mut i32) {
-        use crate::units::{ucg_ground::GameG, ucg_sea};
+        use crate::units::{uc_body::game::Game, ucg_sea};
         let out = ucg_sea::OutTile { x, y };
-        let h = &mut GameG::default();
+        let h = &mut Game::default();
         match body_of(class, EE_UNITS_BODY_LOCATION_TO_TILE) {
             1 => ucg_sea::location_to_tile_at(h, class, point, out, false),
             2 => ucg_sea::location_to_tile_at(h, class, point, out, true),

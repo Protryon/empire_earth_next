@@ -25,6 +25,13 @@ struct World {
 }
 
 impl PlayerHost for World {
+    fn next_unit(&mut self, previous: i64) -> i64 {
+        if (previous as usize) < self.units.len() {
+            previous + 1
+        } else {
+            0
+        }
+    }
     fn unit_info(&mut self, unit: u64) -> EeUnitsPlayerUnit {
         self.units[unit as usize - 1]
     }
@@ -52,14 +59,6 @@ impl PlayerHost for World {
                 io.i[0] = a[0] * 10;
                 io.i[1] = a[0] * 10 + 1;
                 0
-            }
-            EE_UNITS_PLAYER_NEXT_UNIT => {
-                let next = a[0] + 1;
-                if next as usize <= self.units.len() {
-                    next
-                } else {
-                    0
-                }
             }
             EE_UNITS_PLAYER_TOWN_MERGE => {
                 self.log.push(format!("merge {} {}", a[0], a[1]));

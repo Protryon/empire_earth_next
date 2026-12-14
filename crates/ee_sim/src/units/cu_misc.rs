@@ -7,7 +7,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::cu_body::*;
-use crate::units::cu_cargo::{EE_UNITS_CU_REFERENCE, EE_UNITS_CU_UNIT_ACTION_CHANGED, EE_UNITS_CU_UNIT_START_ACTION};
+
 use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
 // ---- the statements (from 300)
@@ -27,9 +27,6 @@ pub const EE_UNITS_CU_PART_KEEP_MAP_POSITION: i32 = 306;
 /// complex unit `a`'s `SetLocation((-10000, -10000, its location's Z), true)`
 pub const EE_UNITS_CU_PART_SET_AWAY: i32 = 307;
 
-/// `mTile` (0: none)
-pub const EE_UNITS_CU_TILE: i32 = 313;
-
 /// `EEUnit::LoadMedia(b != 0)`
 pub const EE_UNITS_CU_UNIT_LOAD_MEDIA: i32 = 318;
 /// `GetPlayer()->LoadUnitClassButtons(GetUnitClass()->GetUnitType())`
@@ -39,11 +36,6 @@ pub const EE_UNITS_CU_LOAD_BUTTONS: i32 = 319;
 pub const EE_UNITS_CU_PM_SET_FOUNDATION_MODEL: i32 = 321;
 /// `mPhysicalModel.SetModel(model a's mModels[mAnimation])`
 pub const EE_UNITS_CU_PM_SET_ANIMATION_MODEL: i32 = 322;
-
-/// `gCivPowersManager.HasPower(GetPlayer(), kCivPowerCamouflage)`
-pub const EE_UNITS_CU_HAS_CAMOUFLAGE: i32 = 343;
-/// `gUnitSetManager.GetSet(gCivPowersManager.GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
-pub const EE_UNITS_CU_CAMOUFLAGE_SET: i32 = 344;
 
 /// `gMiniMap->MoveUnit(this, -10000, -10000, GetTileX(), GetTileY())`
 pub const EE_UNITS_CU_MINIMAP_REMOVE: i32 = 349;
@@ -67,9 +59,6 @@ pub const EE_UNITS_CU_REMOVE_CLOAK_EFFECT: i32 = 371;
 pub const EE_UNITS_CU_RANDOM_POINT_AHEAD: i32 = 375;
 /// `SetGoal(EEUGRust::NewLocation(GE2DPoint(f[0], f[1]), true, true, false, 0.0f, false, false), 0, 0)`
 pub const EE_UNITS_CU_FLEE_GOAL: i32 = 376;
-
-/// `mGoalQueues[0].mGoals.size()`
-pub const EE_UNITS_CU_FIRST_QUEUE_LEN: i32 = 381;
 
 const GOAL_CAST_CALAMITY: i64 = 11;
 const ACTION_IDLE: i64 = 5000;
@@ -130,14 +119,14 @@ pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     if h.read_record(unit, Query::HasGoalState) != 0
         && (h.goal_kind(unit) != GOAL_CAST_CALAMITY || h.cast_calamity_type(unit) != 0x77c)
     {
-        sb(h, EE_UNITS_CU_START_ACTION, unit, ACTION_IDLE);
-        s(h, EE_UNITS_CU_ACTION_CHANGED, unit);
+        h.start_action(unit, ACTION_IDLE);
+        h.action_changed(unit);
     }
     h.write_record(unit, Change::Stop);
-    s(h, EE_UNITS_CU_RELEASE_CONVERSION_EFFECT, unit);
-    s(h, EE_UNITS_CU_RELEASE_HEAL_EFFECT, unit);
+    h.release_conversion_effect(unit);
+    h.release_heal_effect(unit);
     h.write_record(unit, Change::Field(Field::Tinted(false)));
-    s(h, EE_UNITS_CU_RELEASE_FIRE_EFFECT, unit);
+    h.release_fire_effect(unit);
 }
 
 /// `UpdateWaterState(on_tile)`: a sea or space unit's water state from its tile's water level (`on_tile`) or its
@@ -150,7 +139,7 @@ pub fn update_water_state<H: CuHost + ?Sized>(h: &mut H, unit: u64, on_tile: boo
         if h.read_record(unit, Query::Class(ClassField::Domains)) & MOVEMENT_SEA_OR_SPACE == 0 {
             return;
         }
-        let tile = s(h, EE_UNITS_CU_TILE, unit) as u64;
+        let tile = h.unit_tile(unit) as u64;
         if tile == 0 {
             return;
         }
@@ -231,8 +220,8 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
 /// off an enemy's minimap) start or stop their camouflage clock as they go idle or move.
 pub fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
     let action = action as i32;
-    let camouflaged = s(h, EE_UNITS_CU_HAS_CAMOUFLAGE, unit) != 0 && s(h, EE_UNITS_CU_CAMOUFLAGE_SET, unit) != 0 && {
-        let set = s(h, EE_UNITS_CU_CAMOUFLAGE_SET, unit) as u64;
+    let camouflaged = h.has_camouflage(unit) && h.camouflage_set(unit) != 0 && {
+        let set = h.camouflage_set(unit) as u64;
         sa(h, EE_UNITS_CU_SET_HAS_TYPE, unit, set) != 0
     };
     if !camouflaged {
@@ -249,11 +238,11 @@ pub fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) 
         h.write_record(unit, Change::Field(Field::ClearCloaked));
         h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
         h.write_record(unit, Change::Field(Field::U32C(0)));
-    } else if s(h, EE_UNITS_CU_COMMAND_TYPE, unit) == ACTION_IDLE && action != 5000 {
+    } else if h.command_type(unit) == ACTION_IDLE && action != 5000 {
         h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
         let timing = h.camouflage_timing2(unit);
         h.write_record(unit, Change::Field(Field::U32C(timing as u32)));
-    } else if s(h, EE_UNITS_CU_COMMAND_TYPE, unit) != ACTION_IDLE && action == 5000 {
+    } else if h.command_type(unit) != ACTION_IDLE && action == 5000 {
         let timing = h.camouflage_timing(unit);
         h.write_record(unit, Change::Field(Field::CamouflageTimer(timing as u32)));
         h.write_record(unit, Change::Field(Field::U32C(0)));
@@ -268,12 +257,12 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource:
         s(h, EE_UNITS_CU_RELEASE_RESOURCE_USER, unit);
         if h.read_record(unit, Query::GatheredValid) != 0
             && h.read_record(unit, Query::HasCommand) != 0
-            && s(h, EE_UNITS_CU_COMMAND_TYPE, unit) != ACTION_WAIT_FOR_OPEN_POSITION
+            && h.command_type(unit) != ACTION_WAIT_FOR_OPEN_POSITION
         {
             let waiting = s(h, EE_UNITS_CU_WAITING_GATHERER, unit) as u64;
             if waiting != 0 {
-                sab(h, EE_UNITS_CU_UNIT_START_ACTION, unit, waiting, ACTION_MOVE_TO_RESOURCE);
-                sa(h, EE_UNITS_CU_UNIT_ACTION_CHANGED, unit, waiting);
+                h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE);
+                h.unit_action_changed(unit, waiting);
             }
         }
         let old = h.read_record(unit, Query::Gathered) as u64;
@@ -284,7 +273,7 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource:
         return;
     }
     h.write_record(unit, Change::Link(Link::GatheredResource, resource));
-    sa(h, EE_UNITS_CU_REFERENCE, unit, resource);
+    h.reference_other(unit, resource);
     s(h, EE_UNITS_CU_ADD_RESOURCE_USER, unit);
 }
 
@@ -328,21 +317,21 @@ pub fn release_fire_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// idle.
 pub fn halt<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     crate::units::cu_world::clear_build_targets(h, unit);
-    sb(h, EE_UNITS_CU_CLEAR_GOAL_QUEUE, unit, 0);
-    s(h, crate::units::cu_cargo::EE_UNITS_CU_CLEAR_GOALS, unit);
+    h.clear_goal_queue(unit, 0);
+    h.clear_goals(unit);
     if h.is_air_base(unit) {
         h.atc_clear_airport_queue(unit, 0);
     }
     let action = if h.read_record(unit, Query::Class(ClassField::Circles)) != 0 { ACTION_CIRCLE } else { ACTION_IDLE };
-    sb(h, EE_UNITS_CU_START_ACTION, unit, action);
-    s(h, EE_UNITS_CU_ACTION_CHANGED, unit);
+    h.start_action(unit, action);
+    h.action_changed(unit);
 }
 
 /// `FleeAfterCalamity(stay)`: a computer's unit goes idle; a human's (unless `stay`, a byte) runs to a random point
 /// ahead.
 pub fn flee_after_calamity<H: CuHost + ?Sized>(h: &mut H, unit: u64, stay: i64) {
     if h.read_record(unit, Query::HasComputer) != 0 {
-        sb(h, EE_UNITS_CU_START_ACTION, unit, ACTION_IDLE);
+        h.start_action(unit, ACTION_IDLE);
     } else {
         if stay as u8 != 0 {
             return;
@@ -352,9 +341,9 @@ pub fn flee_after_calamity<H: CuHost + ?Sized>(h: &mut H, unit: u64, stay: i64) 
             return;
         }
         h.cu(EE_UNITS_CU_FLEE_GOAL, unit, 0, 0, 0, &mut point);
-        sb(h, EE_UNITS_CU_START_ACTION, unit, ACTION_PREPARE_TO_MOVE);
+        h.start_action(unit, ACTION_PREPARE_TO_MOVE);
     }
-    s(h, EE_UNITS_CU_ACTION_CHANGED, unit);
+    h.action_changed(unit);
 }
 
 /// `LinkPart(previous)`: the unit unlinked from its previous part and linked after `previous` (both references
@@ -373,9 +362,9 @@ pub fn link_part<H: CuHost + ?Sized>(h: &mut H, unit: u64, previous: u64) {
     if previous == 0 {
         return;
     }
-    sa(h, EE_UNITS_CU_REFERENCE, unit, previous);
+    h.reference_other(unit, previous);
     h.write_record(unit, Change::PreviousNext(true));
-    sa(h, EE_UNITS_CU_REFERENCE, unit, unit);
+    h.reference_other(unit, unit);
 }
 
 /// `ClearGoalQueue(index)`: the first queue's goals abandoned, the queue cleared, the gathered resource released,
@@ -384,13 +373,13 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     let index = index as u32;
     if index == 0 {
         let mut i: i64 = 0;
-        while i < s(h, EE_UNITS_CU_FIRST_QUEUE_LEN, unit) {
+        while i < h.first_queue_len(unit) {
             h.abandon_goal(unit, i);
             i += 1;
         }
     }
     h.goal_queue_clear(unit, i64::from(index));
-    s(h, EE_UNITS_CU_CLEAR_GATHERED, unit);
+    h.clear_gathered_resource(unit);
     if h.read_record(unit, Query::HasClass) != 0 {
         if h.is_air_base(unit) && h.read_record(unit, Query::Class(ClassField::AirTrafficType)) != 0 {
             h.atc_clear_airport_queue(unit, i64::from(index));

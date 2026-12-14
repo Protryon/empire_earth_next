@@ -561,7 +561,6 @@ fn state(unit: u64) -> u64 {
 
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls;
-use crate::units::rust_goal as rg;
 
 /// `gMapWidth` (`inB` 0) or `gMapHeight`: the continent manager's record's
 pub(crate) fn map_size(b: i64) -> i64 {
@@ -758,9 +757,7 @@ pub(in crate::units) fn cu(
         // the world's activation queue
 
         // the civilization powers and the camouflage set
-        EE_UNITS_CU_HAS_CAMOUFLAGE | EE_UNITS_CU_HAS_CAMOUFLAGE_POWER => has_power(unit, POWER_CAMOUFLAGE),
 
-        EE_UNITS_CU_CAMOUFLAGE_SET | EE_UNITS_CU_CAMOUFLAGE_POWER_SET => camouflage_set(0),
         // the world table
 
         // the statistics (mPlayer's, or unit a's mPlayer's), the icon bar post, the preloading posts, the continents
@@ -878,7 +875,7 @@ pub(in crate::units) fn cu(
 
         EE_UNITS_CU_GOAL_SET_QUEUE_OWNER => {
             let owner = crate::units::goals::with_queue(unit, b as usize, |q| q.unit).unwrap_or(0);
-            invoke(a, rg::EE_UNITS_GOAL_SET_OWNER, (owner, 0));
+            invoke(a, crate::units::rust_goal::GoalAction::SetOwner, (owner, 0));
             0
         }
 
@@ -887,7 +884,7 @@ pub(in crate::units) fn cu(
         // mGoalQueues[b].GetFront()->Abandon(this)
         EE_UNITS_CU_GOAL_REPLACE => {
             goal_calls::ee_units_goal_call3(
-                rg::EE_UNITS_GOAL_REPLACE_UNIT,
+                crate::units::rust_goal::GoalAction::ReplaceUnit,
                 a,
                 (b as u64, c as u64),
                 [unit as i64, 0, 0],
@@ -896,7 +893,7 @@ pub(in crate::units) fn cu(
         }
         EE_UNITS_CU_GOAL_CHECKSUM => {
             let g = crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);
-            invoke(g, rg::EE_UNITS_GOAL_CHECKSUM, (0, 0)) as i32 as i64
+            invoke(g, crate::units::rust_goal::GoalAction::Checksum, (0, 0)) as i32 as i64
         }
         // the sight can move: mPlayer != NULL && mPlayer->mSaveVisMap && GetLineOfSight() > 0 && gSightUpdatesEnabled
 
@@ -1401,18 +1398,22 @@ pub(in crate::units) fn ub<C>(
         EE_UNITS_UB_TECH_CLASS => crate::tech::tree_objects::from_handle(a as i64)
             .map_or(0, |n| crate::tech::tree_objects::unit_class(n, c as u32 as usize) as i64),
         EE_UNITS_UB_SET_GATHER_GOAL => {
-            let goal =
-                goal_calls::ee_units_goal_new_io(K::kGoalGather as u8, false, rg::EE_UNITS_GOAL_NEW_GATHER, b, 0, None);
+            let goal = crate::units::goal_calls::gather(false, b, 0);
             crate::units::goals::ee_units_unit_set_goal(a, goal, false, 0);
             0
         }
         EE_UNITS_UB_SET_REPAIR_GOAL => {
-            let goal = goal_calls::ee_units_goal_new_io(4, false, rg::EE_UNITS_GOAL_NEW_BUILD, player_of(b), b, None);
+            let goal = crate::units::goal_calls::build(false, player_of(b), b);
             crate::units::goals::ee_units_unit_set_goal(a, goal, false, 0);
             0
         }
         EE_UNITS_UB_GOAL_REPLACE_UNIT => {
-            goal_calls::ee_units_goal_call3(rg::EE_UNITS_GOAL_REPLACE_UNIT, a, (b, c as u64), [0, 0, 0]);
+            goal_calls::ee_units_goal_call3(
+                crate::units::rust_goal::GoalAction::ReplaceUnit,
+                a,
+                (b, c as u64),
+                [0, 0, 0],
+            );
             0
         }
         EE_UNITS_UB_LAST_LINKED_CARRIER | EE_UNITS_UB_NEXT_PART => {
@@ -1430,7 +1431,7 @@ pub(in crate::units) fn ub<C>(
         }
         EE_UNITS_UB_GOAL_LOCATION => {
             let mut pt = [f[0], f[1], f[2]];
-            goal_calls::ee_units_goal_point(rg::EE_UNITS_GOAL_LOCATION, a, 0, &mut pt, true);
+            goal_calls::ee_units_goal_point(crate::units::rust_goal::GoalAction::Location, a, 0, &mut pt, true);
             f[..3].copy_from_slice(&pt);
             0
         }
@@ -1607,11 +1608,9 @@ pub(in crate::units) fn ub<C>(
             let active = with_unit(a, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
             goal_cast(active, K::kGoalAttackUnit) as i64
         }
-        EE_UNITS_UB_GATHER_RESOURCE => invoke(a, rg::EE_UNITS_GOAL_GATHER_FIELDS, (0, 0)),
+        EE_UNITS_UB_GATHER_RESOURCE => invoke(a, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)),
         EE_UNITS_UB_ATTACK_TARGET => complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64,
-        EE_UNITS_UB_CALAMITY_TYPE => {
-            goal_calls::ee_units_goal_calamity_type(rg::EE_UNITS_GOAL_CALAMITY_FIELDS, a, None, None, None) as i64
-        }
+        EE_UNITS_UB_CALAMITY_TYPE => crate::units::goal_calls::calamity_type(a) as i64,
         // the stats' and the unit's floats (as bits), the containers' counts
         EE_UNITS_UB_RANGE | EE_UNITS_UB_ATTACK | EE_UNITS_UB_LINE_OF_SIGHT => with_unit_and_class(a, |world, u, _| {
             let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
@@ -1651,130 +1650,39 @@ pub(in crate::units) fn ub<C>(
     })
 }
 
-/// The answer of `ee_units_sr_host`'s statement `op` (None: the C++ host answers it; the target searches'
-/// EEFOFindNewTargetNearOldTarget.cpp): the statements whose callee is Rust (units round 21), each the original's.
-pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    use crate::units::uu_search::*;
-    let complex_of = |u: u64| crate::units::rec::complex_handle(u);
-    Some(match op {
-        // `gWorld.mMap->mUnitRegions`
-        EE_UNITS_SR_UNIT_REGIONS => {
-            crate::units::rec::MapSource::Active(0).read(|m| m.unit_regions_handle() as i64).unwrap_or(0)
+/// Gather goals count only on the pursuer walk, which also excludes launchers.
+pub(crate) fn pursuing(candidate: u64, target: u64, include_gather: bool) -> bool {
+    let Some(goal) = with_unit(candidate, |u| {
+        if include_gather && u.complex.mLauncherClass.is_some() {
+            return None;
         }
-        EE_UNITS_SR_ATTACKED_BY => i64::from(
-            crate::combat::cg_query::cgq_world(
-                crate::combat::world::EE_COMBAT_WORLD_ATTACKED_BY,
-                unit,
-                a,
-                0,
-                None,
-                None,
-            ) != 0,
-        ),
-        EE_UNITS_SR_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
-        EE_UNITS_SR_SEEN => i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(
-            a,
-            crate::units::rec::unit_player_handle(unit),
-            true,
-        )),
-        EE_UNITS_SR_OTHER_CONTINENT => i64::from(crate::units::cu_world::is_on_other_continent_than(
-            &mut crate::units::cu_body::game::Game::default(),
-            unit,
-            a as u64,
-        )),
-        EE_UNITS_SR_PART_LEFT_OUT => i64::from(
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_IS_PART_LEFT_OUT,
-                (crate::units::rec::unit_class_handle(a), c as u64),
-                (0, 0, 0),
-                None,
-            ) != 0,
-        ),
-        EE_UNITS_SR_IS_IGNORED => i64::from(
-            crate::units::cu_small::game::ee_units_cu_small(
-                crate::units::cu_small::EE_UNITS_CU_S_DO_IS_TARGET_IGNORED,
-                p(unit),
-                p(a),
-                i64::from(c != 0),
-            ) != 0,
-        ),
-        // the goals: GetGoal(), the attack and gather casts, their target and resource
-        EE_UNITS_SR_GOAL => state(a) as i64,
-        EE_UNITS_SR_ATTACK_CAST => goal_cast(a, K::kGoalAttackUnit) as i64,
-        EE_UNITS_SR_ATTACK_TARGET_COMPLEX => {
-            complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64
-        }
-        EE_UNITS_SR_GATHER_CAST => goal_cast(a, K::kGoalGather) as i64,
-        EE_UNITS_SR_GATHER_RESOURCE => invoke(a, rg::EE_UNITS_GOAL_GATHER_FIELDS, (0, 0)),
-        // a tech tree node's (a technology's) mData->mKind
-        EE_UNITS_SR_NODE_KIND | EE_UNITS_SR_TECHNOLOGY_KIND => {
-            crate::units::rec::with_node_data(a, |d| d.fields.mKind as i64).unwrap_or(0)
-        }
-        // EERetargetAttack(this, goal a, unit c) (uu_body.rs)
-        EE_UNITS_SR_RETARGET => {
-            crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_RETARGET_ATTACK,
-                unit,
-                a,
-                c,
-                0,
-                0,
-            );
-            0
-        }
-        // the floats: EECombatHitDistanceSquared(this, a, f0, f1), mStats' attack, top speed, range
-        EE_UNITS_SR_HIT_DISTANCE => {
-            f[0] = crate::combat::cg_query::cgq_hit_distance_squared(unit, a, f[0], f[1]);
-            0
-        }
-        EE_UNITS_SR_ATTACK | EE_UNITS_SR_MAX_VELOCITY | EE_UNITS_SR_RANGE | EE_UNITS_SR_LINE_OF_SIGHT => {
-            f[0] = with_unit_and_class(unit, |world, u, _| {
-                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-                let base = world.upgrade(stats).map_or(0.0, |s| match op {
-                    EE_UNITS_SR_ATTACK => s.fields.mAttack,
-                    EE_UNITS_SR_MAX_VELOCITY => s.fields.mMaxVelocity,
-                    EE_UNITS_SR_RANGE => s.fields.mRange,
-                    _ => s.fields.mLineOfSight,
-                });
-                // The search includes the unit's own bonus even when its stats are missing.
-                if op == EE_UNITS_SR_LINE_OF_SIGHT {
-                    base + u.complex.mSight
-                } else {
-                    base
-                }
-            })
-            .unwrap_or(0.0);
-            0
-        }
-        EE_UNITS_SR_PROTECTED => i64::from(is_protected(a)),
-        EE_UNITS_SR_CAN_ATTACK_CLASS => i64::from(can_attack_class(unit, a)),
-        EE_UNITS_SR_DUMMY_HEAD => i64::from(is_dummy_head(a)),
-        EE_UNITS_SR_ATTACK_FACTOR => {
-            let (ammo, target_class, source_player, target_player) = crate::world::game_hooks::with_world(|w| {
-                let source = w.units().get_by_handle(unit);
-                let target = w.units().get_by_handle(a);
-                let player = |u: &crate::world::Unit| {
-                    let h = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-                    w.player_by_handle(h).map_or(0, |p| p.raw_id())
-                };
-                let ammo = source.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |k| k.fields.mAmmoType);
-                let class = target.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |k| k.as_handle());
-                (ammo, class, source.map_or(0, player), target.map_or(0, player))
-            });
-            f[0] =
-                crate::combat::captured::ee_combat_attack_factor_of(ammo, target_class, source_player, target_player);
-            0
-        }
-        EE_UNITS_SR_POSITION_X => {
-            f[0] = unit_location(unit)[0];
-            0
-        }
-        EE_UNITS_SR_POSITION_Y => {
-            f[0] = unit_location(unit)[1];
-            0
-        }
-        _ => return None,
+        u.complex.mGoalState.map(crate::ids::GoalId::to_raw)
     })
+    .flatten() else {
+        return false;
+    };
+    if goal_cast(goal, K::kGoalAttackUnit) != 0 {
+        return crate::units::rec::complex_handle(crate::combat::goal_attack::ee_combat_attack_of(goal).target)
+            == target;
+    }
+    include_gather
+        && goal_cast(goal, K::kGoalGather) != 0
+        && invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)) as u64 == target
+}
+
+pub(crate) fn search_attack_factor(unit: u64, a: u64) -> f32 {
+    let (ammo, target_class, source_player, target_player) = crate::world::game_hooks::with_world(|w| {
+        let source = w.units().get_by_handle(unit);
+        let target = w.units().get_by_handle(a);
+        let player = |u: &crate::world::Unit| {
+            let h = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
+            w.player_by_handle(h).map_or(0, |p| p.raw_id())
+        };
+        let ammo = source.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |k| k.fields.mAmmoType);
+        let class = target.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |k| k.as_handle());
+        (ammo, class, source.map_or(0, player), target.map_or(0, player))
+    });
+    crate::combat::captured::ee_combat_attack_factor_of(ammo, target_class, source_player, target_player)
 }
 
 /// Unit utility operations on the simulation world.
@@ -2064,6 +1972,13 @@ pub(crate) fn lf(op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64> {
 }
 
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
+    fn has_camouflage(&mut self, unit: u64) -> bool {
+        has_power(unit, POWER_CAMOUFLAGE) != 0
+    }
+    fn camouflage_set(&mut self, _unit: u64) -> i64 {
+        camouflage_set(0)
+    }
+
     fn insurance_sound(&mut self, _unit: u64) -> i64 {
         crate::world::game_hooks::shared().sounds.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32)
             as i64
@@ -2208,43 +2123,41 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         goal_cast(state(other), K::kGoalAttackGround) as i64
     }
     fn build_goal_target(&mut self, unit: u64) -> i64 {
-        invoke(goal_cast(state(unit), K::kGoalBuildRepair), rg::EE_UNITS_GOAL_BUILD_FIELDS, (0, 0))
+        invoke(goal_cast(state(unit), K::kGoalBuildRepair), crate::units::rust_goal::GoalAction::BuildFields, (0, 0))
     }
     fn cast_calamity_type(&mut self, unit: u64) -> i64 {
-        goal_calls::ee_units_goal_calamity_type(
-            rg::EE_UNITS_GOAL_CALAMITY_FIELDS,
-            goal_cast(state(unit), K::kGoalCastCalamity),
-            None,
-            None,
-            None,
-        ) as i64
+        crate::units::goal_calls::calamity_type(goal_cast(state(unit), K::kGoalCastCalamity)) as i64
     }
     fn gather_goal(&mut self, unit: u64) -> i64 {
         goal_cast(state(unit), K::kGoalGather) as i64
     }
     fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool {
-        invoke(goal, rg::EE_UNITS_GOAL_GATHER_FIND_SPOT, (unit, 0)) != 0
+        invoke(goal, crate::units::rust_goal::GoalAction::GatherFindSpot, (unit, 0)) != 0
     }
     fn set_unload_transport(&mut self, unit: u64, goal: u64) {
-        invoke(goal_cast(goal, K::kGoalUnloadTransport), rg::EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT, (unit, 0));
+        invoke(
+            goal_cast(goal, K::kGoalUnloadTransport),
+            crate::units::rust_goal::GoalAction::UnloadSetTransport,
+            (unit, 0),
+        );
     }
     fn goal_clone(&mut self, _unit: u64, goal: u64) -> i64 {
         let b1c = crate::units::goal_obj::goal_b1c(goal);
-        invoke(goal, rg::EE_UNITS_GOAL_CLONE, (0, u64::from(b1c)))
+        invoke(goal, crate::units::rust_goal::GoalAction::Clone, (0, u64::from(b1c)))
     }
     fn goal_suits(&mut self, unit: u64, goal: u64) -> bool {
-        invoke(goal, rg::EE_UNITS_GOAL_SUITS, (unit, 0)) != 0
+        invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0
     }
     fn goal_start(&mut self, unit: u64, goal: u64) {
-        invoke(goal, rg::EE_UNITS_GOAL_START, (unit, 0));
+        invoke(goal, crate::units::rust_goal::GoalAction::Start, (unit, 0));
     }
     fn abandon_goal(&mut self, unit: u64, index: i64) {
         let g = crate::units::goals::with_queue(unit, 0, |q| q.goal(index as usize)).flatten().unwrap_or(0);
-        invoke(g, rg::EE_UNITS_GOAL_ABANDON, (unit, 0));
+        invoke(g, crate::units::rust_goal::GoalAction::Abandon, (unit, 0));
     }
     fn queue_abandon_front(&mut self, unit: u64, index: i64) {
         let g = crate::units::goals::with_queue(unit, index as usize, |q| q.goal(0)).flatten().unwrap_or(0);
-        invoke(g, rg::EE_UNITS_GOAL_ABANDON, (unit, 0));
+        invoke(g, crate::units::rust_goal::GoalAction::Abandon, (unit, 0));
     }
     fn sight_ready(&mut self, unit: u64) -> bool {
         crate::units::uu_cases::sight_ready(unit) != 0

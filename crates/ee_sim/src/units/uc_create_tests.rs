@@ -78,8 +78,7 @@ fn replant_farm_plants_the_eight_plots_around_the_unit() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_FARM_TYPE, 0x2a)
         .tile_size(2)
-        .answer(EE_UNITS_UC_PRODUCER_TILE_X, 10)
-        .answer(EE_UNITS_UC_PRODUCER_TILE_Y, 20)
+        .with_coords(10, 20)
         .answer(EE_UNITS_UC_CAN_PRODUCE, 1);
     h.takes = true;
     replant_farm(&mut h, 1, 2, 3);
@@ -125,7 +124,7 @@ fn remains_rise_to_a_minimum_height() {
 fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_PROJECTILE_CLASS, 30)
-        .answer(EE_UNITS_UC_GET_TILE, 1)
+        .with_tile(1)
         .answer(EE_UNITS_UC_CREATE_UNIT_BY, 90)
         .with_complex(91)
         .answer(EE_UNITS_UC_NEW_ATTACK_UNIT, 92)
@@ -155,7 +154,7 @@ fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
 
 #[test]
 fn without_a_turret_part_the_turret_launch_is_a_plain_shot() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_FIND_TURRET_PART, -1).answer(EE_UNITS_UC_GET_TILE, 1);
+    let mut h = Mock::default().answer(EE_UNITS_UC_FIND_TURRET_PART, -1).with_tile(1);
     launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0]);
     assert!(h.has(EE_UNITS_UC_TAG_LIST));
     assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLS);
@@ -208,10 +207,7 @@ fn a_safe_location_is_sought_by_computer_players_only() {
 
 #[test]
 fn a_goalless_unit_walks_to_its_tile_centre() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_PRODUCER_TILE_X, 4)
-        .answer(EE_UNITS_UC_PRODUCER_TILE_Y, 5)
-        .float(EE_UNITS_UC_TILE_HEIGHT, [1.5, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default().with_coords(4, 5).float(EE_UNITS_UC_TILE_HEIGHT, [1.5, 0.0, 0.0, 0.0]);
     move_to_tile_centre(&mut h, 1, 2);
     assert_eq!(h.floats_of(EE_UNITS_UC_NEW_LOCATION)[0][..3], [4.5, 5.5, 1.5]);
 }
@@ -220,8 +216,7 @@ fn a_goalless_unit_walks_to_its_tile_centre() {
 fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
     let mut h = Mock::default()
         .with_goal(3)
-        .answer(EE_UNITS_UC_PRODUCER_TILE_X, 4)
-        .answer(EE_UNITS_UC_PRODUCER_TILE_Y, 5)
+        .with_coords(4, 5)
         .float(EE_UNITS_UC_LOCATION, [4.5, 4.0, 0.0, 0.0])
         .float(EE_UNITS_UC_WORLD_FLOAT, [0.25, 0.0, 0.0, 0.0]);
     move_to_tile_centre(&mut h, 1, 2);

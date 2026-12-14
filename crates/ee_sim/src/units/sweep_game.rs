@@ -7,30 +7,14 @@
 
 use std::os::raw::c_void;
 
-use crate::combat::goal_dispatch::{EE_COMBAT_GOAL_NEW_ATTACK, EE_COMBAT_GOAL_NEW_GROUND, EE_COMBAT_GOAL_NEW_HEAL};
 use crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT;
-use crate::units::goal_calls::{
-    ee_units_goal_new_call, ee_units_goal_new_io, ee_units_goal_new_location, ee_units_goal_new_point,
-    ee_units_goal_point, ee_units_location_goal_set_group,
-};
-use crate::units::group_obj::{ee_units_player_groups_len, ee_units_player_groups_push, EeUnitsGroup};
-use crate::units::rust_goal::{
-    EE_UNITS_GOAL_LOCATION, EE_UNITS_GOAL_NEW_EXPLORE, EE_UNITS_GOAL_NEW_GATHER, EE_UNITS_GOAL_NEW_PATROL,
-    EE_UNITS_GOAL_NEW_UNLOAD,
-};
+use crate::units::goal_calls::{ee_units_goal_new_location, ee_units_goal_point, ee_units_location_goal_set_group};
+use crate::units::group_obj::EeUnitsGroup;
+
 use crate::units::unit_sweep::*;
 
-/// `PLAYER_GROUPS_PENDING` (rust/sim/units.h `EE_UNITS_PLAYER_GROUPS_PENDING`)
-use crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING as PENDING;
 /// `true ? 13 : 14`: the group's `AddMember(unit, true)`
 const GROUP_ADD_MEMBER: i32 = 13;
-/// the goal kinds (`EEUnitGoal::New*`'s first argument)
-const KIND_ATTACK_UNIT: u8 = 2;
-const KIND_GATHER: u8 = 6;
-const KIND_UNLOAD: u8 = 8;
-const KIND_PATROL: u8 = 9;
-const KIND_EXPLORE: u8 = 10;
-const KIND_HEAL: u8 = 15;
 
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
@@ -89,7 +73,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             i64::from(crate::units::uc_produce::game::ee_units_uc_produce(p(class), p(a), p(b), false))
         }
         EE_UNITS_SWEEP_OP_NEW_ATTACK_ORDER | EE_UNITS_SWEEP_OP_GOAL_ATTACK_UNIT => {
-            goal(ee_units_goal_new_call(KIND_ATTACK_UNIT, true, EE_COMBAT_GOAL_NEW_ATTACK, a, b, 0, 0, 0))
+            goal(crate::units::goal_calls::attack(true, a, b, false))
         }
         EE_UNITS_SWEEP_OP_POSITION => {
             let [x, y, z] = position(a);
@@ -119,7 +103,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
         EE_UNITS_SWEEP_OP_ADD_PENDING_GROUP => {
             let player = crate::units::group_obj::player_of(a);
             crate::units::group_host::with_lists(player, |groups| {
-                ee_units_player_groups_push(groups, PENDING, a as usize as *mut EeUnitsGroup);
+                groups.pending.push(a);
             });
             0
         }
@@ -134,7 +118,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
         EE_UNITS_SWEEP_OP_RANDOM => crate::units::uc_view::physics_random_range(0, 0x3fff_ffff) as i64,
         EE_UNITS_SWEEP_OP_GOAL_LOCATION => {
             let mut out = [pt[0], pt[1], pt[2]];
-            ee_units_goal_point(EE_UNITS_GOAL_LOCATION, a, 0, &mut out, true);
+            ee_units_goal_point(crate::units::rust_goal::GoalAction::Location, a, 0, &mut out, true);
             pt[..3].copy_from_slice(&out);
             0
         }
@@ -143,7 +127,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             0
         }
         EE_UNITS_SWEEP_OP_PENDING_GROUPS => {
-            crate::units::group_host::with_lists(a, |groups| ee_units_player_groups_len(groups, PENDING) as i64)
+            crate::units::group_host::with_lists(a, |groups| groups.pending.len() as i64)
         }
         EE_UNITS_SWEEP_OP_TELL => {
             let at = [pt[0], pt[1], pt[2]];
@@ -154,34 +138,16 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
         EE_UNITS_SWEEP_OP_GOAL_MOVE => {
             goal(ee_units_goal_new_location(true, pt[0], pt[1], pt[2], true, pt[3] != 0.0, pt[3], false, 0))
         }
-        EE_UNITS_SWEEP_OP_GOAL_ATTACK_GROUND => goal(ee_units_goal_new_point(
-            crate::unit_ids::EEUnitGoalKind::kGoalAttackGround as u8,
-            true,
-            EE_COMBAT_GOAL_NEW_GROUND,
-            pt[0],
-            pt[1],
-            pt[2],
-        )),
-        EE_UNITS_SWEEP_OP_GOAL_GATHER => {
-            goal(ee_units_goal_new_io(KIND_GATHER, true, EE_UNITS_GOAL_NEW_GATHER, a, b, None))
+        EE_UNITS_SWEEP_OP_GOAL_ATTACK_GROUND => {
+            goal(crate::units::goal_calls::attack_ground(true, [pt[0], pt[1], pt[2]]))
         }
-        EE_UNITS_SWEEP_OP_GOAL_HEAL => goal(ee_units_goal_new_io(KIND_HEAL, true, EE_COMBAT_GOAL_NEW_HEAL, a, 0, None)),
-        EE_UNITS_SWEEP_OP_GOAL_EXPLORE => {
-            goal(ee_units_goal_new_io(KIND_EXPLORE, true, EE_UNITS_GOAL_NEW_EXPLORE, 0, 0, None))
-        }
-        EE_UNITS_SWEEP_OP_GOAL_UNLOAD => goal(ee_units_goal_new_call(
-            KIND_UNLOAD,
-            true,
-            EE_UNITS_GOAL_NEW_UNLOAD,
-            a,
-            0,
-            pt[0] as i32 as i64,
-            pt[1] as i32 as i64,
-            0,
-        )),
+        EE_UNITS_SWEEP_OP_GOAL_GATHER => goal(crate::units::goal_calls::gather(true, a, b)),
+        EE_UNITS_SWEEP_OP_GOAL_HEAL => goal(crate::units::goal_calls::heal(true, a)),
+        EE_UNITS_SWEEP_OP_GOAL_EXPLORE => goal(crate::units::goal_calls::explore(true)),
+        EE_UNITS_SWEEP_OP_GOAL_UNLOAD => goal(crate::units::goal_calls::unload(true, a, [pt[0] as i32, pt[1] as i32])),
         EE_UNITS_SWEEP_OP_GOAL_PATROL => {
             let last = crate::units::patrol_group::game_last(b);
-            goal(ee_units_goal_new_io(KIND_PATROL, true, EE_UNITS_GOAL_NEW_PATROL, b, last, None))
+            goal(crate::units::goal_calls::patrol(true, b, last))
         }
         _ => 0,
     }

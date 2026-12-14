@@ -108,39 +108,54 @@ impl PlayerHost for World {
         self.scenario
     }
 
-    fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-        let a = io.i;
-        match op {
-            EE_UNITS_PLAYER_NODE => self.nodes.iter().position(|n| n.0 as i64 == a[0]).map_or(0, |p| p as i64 + 1),
-            EE_UNITS_PLAYER_NODE_INFO => {
-                let n = self.node_at(a[0]).clone();
-                io.i = [i64::from(n.1), n.2, n.3 as i64, n.4 as i64, n.5 as i64, 0, n.8.len() as i64, i64::from(n.7)];
-                0
-            }
-            EE_UNITS_PLAYER_NODE_AVAILABLE => i64::from(self.node_at(a[0]).6),
-            EE_UNITS_PLAYER_NODE_UNIT_CLASS => self.node_at(a[0]).8[a[1] as usize],
-            EE_UNITS_PLAYER_NODE_COST => {
-                self.log.push(format!("cost {} {}", self.node_at(a[0]).0, a[1]));
-                self.node_at(a[0]).9[a[1] as usize] as i64
-            }
-            EE_UNITS_PLAYER_SCALE_COST => a[0] * self.scale as i64,
-            EE_UNITS_PLAYER_METALLURGY => i64::from(self.metallurgy),
-            EE_UNITS_PLAYER_TAKE | EE_UNITS_PLAYER_ADD => {
-                let sign = if op == EE_UNITS_PLAYER_TAKE { -1 } else { 1 };
-                self.saved.borrow_mut().mResourceCaps[a[0] as usize] += sign * a[1] as i32;
-                self.log.push(format!("{} {} {}", if sign < 0 { "take" } else { "add" }, a[0], a[1]));
-                0
-            }
-            EE_UNITS_PLAYER_REASON => {
-                self.log.push(format!("reason {}", a[1]));
-                0
-            }
-            EE_UNITS_PLAYER_STATS_LOWER => {
-                self.log.push(format!("lower {} {}", a[0], a[1]));
-                0
-            }
-            _ => panic!("op {op}"),
+    fn node(&mut self, tech: i32) -> i64 {
+        self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as i64 + 1)
+    }
+    fn node_info(&mut self, node: i64) -> Node {
+        let n = self.node_at(node);
+        Node {
+            makes_unit: n.1,
+            unit_class: n.2,
+            cost_resource: n.3,
+            required_statistic: n.4,
+            required_value: n.5,
+            kind: 0,
+            unit_classes: n.8.len() as i64,
+            researched: n.7,
         }
+    }
+    fn available(&mut self, node: i64) -> bool {
+        self.node_at(node).6
+    }
+    fn node_class(&mut self, node: i64, index: usize) -> i64 {
+        self.node_at(node).8[index]
+    }
+    fn cost(&mut self, node: i64, resource: i32, _: i32) -> i32 {
+        self.log.push(format!("cost {} {}", self.node_at(node).0, resource));
+        self.node_at(node).9[resource as usize]
+    }
+    fn scale_cost(&mut self, cost: i32) -> i32 {
+        cost * self.scale
+    }
+    fn civ_power(&mut self, power: i32) -> bool {
+        assert_eq!(power, crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32);
+        self.metallurgy
+    }
+    fn take(&mut self, resource: i32, amount: i32) {
+        self.saved.borrow_mut().mResourceCaps[resource as usize] -= amount;
+        self.log.push(format!("take {resource} {amount}"));
+    }
+    fn add(&mut self, resource: i32, amount: i32) {
+        self.saved.borrow_mut().mResourceCaps[resource as usize] += amount;
+        self.log.push(format!("add {resource} {amount}"));
+    }
+    fn lower_stat(&mut self, series: i32, value: i32) {
+        self.log.push(format!("lower {series} {value}"));
+    }
+    fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
+        assert_eq!(op, EE_UNITS_PLAYER_REASON);
+        self.log.push(format!("reason {}", io.i[1]));
+        0
     }
 }
 

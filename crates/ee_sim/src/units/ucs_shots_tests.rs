@@ -102,9 +102,9 @@ fn a_unit_on_a_large_targets_footprint_is_on_it() {
         .answer(EE_UNITS_UCS_COMPLEX_FIELD, 50)
         .answer(EE_UNITS_UCS_TILE_OF, 7)
         .answer(EE_UNITS_UCS_TILE_SIZE_OF, 2)
-        .sequence(EE_UNITS_UC_GET_TILE, &[1, 2, 7]);
+        .with_tiles(&[1, 2, 7]);
     assert!(on_target_tiles(&mut h, 2, 3));
-    assert_eq!(h.count(EE_UNITS_UC_GET_TILE), 3);
+    assert_eq!(h.tile_queries.len(), 3);
     let mut h = Mock::default().sequence(EE_UNITS_UCS_TILE_OF, &[7, 8]);
     assert!(!on_target_tiles(&mut h, 2, 3));
 }

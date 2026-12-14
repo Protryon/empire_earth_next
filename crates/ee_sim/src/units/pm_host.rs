@@ -4,6 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation};
 
 use crate::app::capture_record;
@@ -68,8 +69,8 @@ fn goal_kind_of(goal: u64) -> u8 {
 fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
     use crate::unit_ids::EEUnitGoalKind as K;
     let cast = |kind: K| if goal != 0 && goal_kind_of(goal) == kind as u8 { goal } else { 0 };
-    let fields = |op: i32| crate::units::goal_obj::invoke(goal, op, (0, 0)) as u64;
-    let point = |op: i32, seed: bool, out: &mut [f32; 3]| {
+    let fields = |op: GoalAction| crate::units::goal_obj::invoke(goal, op, (0, 0)) as u64;
+    let point = |op: GoalAction, seed: bool, out: &mut [f32; 3]| {
         let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
         if seed {
             io.f[..3].copy_from_slice(out);
@@ -83,11 +84,11 @@ fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
         ASK_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(goal).target,
         ASK_HEAL_CAST => cast(K::kGoalHealUnit),
         ASK_HEAL_TARGET => crate::combat::goal_heal::ee_combat_heal_target(goal),
-        ASK_GATHER_RESOURCE => fields(crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS),
-        ASK_BUILD_TARGET => fields(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS),
+        ASK_GATHER_RESOURCE => fields(GoalAction::GatherFields),
+        ASK_BUILD_TARGET => fields(GoalAction::BuildFields),
         ASK_CAST_CALAMITY => cast(K::kGoalCastCalamity),
-        ASK_CALAMITY_LOCATION => point(crate::units::rust_goal::EE_UNITS_GOAL_CALAMITY_TARGET_LOCATION, false, out),
-        ASK_LOCATION => point(crate::units::rust_goal::EE_UNITS_GOAL_LOCATION, true, out),
+        ASK_CALAMITY_LOCATION => point(GoalAction::CalamityTargetLocation, false, out),
+        ASK_LOCATION => point(GoalAction::Location, true, out),
         ASK_HAS_LOCATION => {
             let k = if goal != 0 { goal_kind_of(goal) } else { 0 };
             u64::from(goal != 0 && (k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8))

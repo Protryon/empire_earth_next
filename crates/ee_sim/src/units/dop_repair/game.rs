@@ -23,7 +23,7 @@ impl GoalRepair for Repair {
     fn repair(&mut self, goal: u64) -> i32 {
         goal_obj::invoke(
             goal,
-            crate::units::rust_goal::EE_UNITS_GOAL_REPAIR,
+            crate::units::rust_goal::GoalAction::Repair,
             (self.version.major.into(), self.version.minor.into()),
         ) as i32
     }
