@@ -269,32 +269,30 @@ pub fn step_resources_rotting<S: crate::units::store::StoreLookup + ?Sized>(
     resources_rot(time, amount, tick_ms)
 }
 
-/// The camouflage decision's events (`EeUnitsCamoEvent::code`), in the order the C++ applies them: a mini map move,
-/// made only when the unit is then a cloaked enemy of the local player (`EEIsCloakedEnemyOf`, the C++'s test at the
-/// event), from nowhere to its tile (`SHOW`) or back (`HIDE`); the chain setters; the camouflaged bit; the two timers'
-/// writes (`value`).
-pub const EE_UNITS_CAMO_SHOW: u32 = 1;
-pub const EE_UNITS_CAMO_HIDE: u32 = 2;
-pub const EE_UNITS_CAMO_CLOAKABLE_OFF: u32 = 3;
-pub const EE_UNITS_CAMO_CLOAKABLE_ON: u32 = 4;
-pub const EE_UNITS_CAMO_CLOAKED_OFF: u32 = 5;
-pub const EE_UNITS_CAMO_CLOAKED_ON: u32 = 6;
-pub const EE_UNITS_CAMO_CAMOUFLAGED_OFF: u32 = 7;
-pub const EE_UNITS_CAMO_CAMOUFLAGED_ON: u32 = 8;
-pub const EE_UNITS_CAMO_SET_TIMER: u32 = 9;
-pub const EE_UNITS_CAMO_SET_SECOND: u32 = 10;
-/// The most events one call makes (two blocks of five).
-pub const EE_UNITS_CAMO_MAX_EVENTS: usize = 16;
-
-/// One event of the camouflage decision.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeUnitsCamoEvent {
-    pub code: u32,
-    pub value: u32,
+/// Changes applied in sequence. The minimap visibility check happens when
+/// the event runs, so it sees any earlier changes to the cloak chains.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CamouflageEvent {
+    MapVisible(bool),
+    Cloakable(bool),
+    Cloaked(bool),
+    Camouflaged(bool),
+    Timer(u32),
+    SecondTimer(u32),
 }
 
-fn ev(code: u32, value: u32) -> EeUnitsCamoEvent {
-    EeUnitsCamoEvent { code, value }
+impl CamouflageEvent {
+    /// Original USTM capture words. Only a timer writes a second word.
+    pub(crate) fn note_words(self) -> (u32, Option<u32>) {
+        match self {
+            Self::MapVisible(show) => (if show { 1 } else { 2 }, None),
+            Self::Cloakable(on) => (3 + u32::from(on), None),
+            Self::Cloaked(on) => (5 + u32::from(on), None),
+            Self::Camouflaged(on) => (7 + u32::from(on), None),
+            Self::Timer(value) => (9, Some(value)),
+            Self::SecondTimer(value) => (10, Some(value)),
+        }
+    }
 }
 
 /// The original's `long theTime = <unsigned long> - gPhysics->mTickTimeMs` in the Windows build's 32-bit `long`s
@@ -304,19 +302,19 @@ fn left(timer: u32, tick_ms: i64) -> i32 {
 }
 
 /// The losing of the camouflage without vital buildings (both blocks' first branch).
-fn drop_camouflage(out: &mut Vec<EeUnitsCamoEvent>) {
-    out.push(ev(EE_UNITS_CAMO_SHOW, 0));
-    out.push(ev(EE_UNITS_CAMO_CLOAKABLE_OFF, 0));
-    out.push(ev(EE_UNITS_CAMO_CLOAKED_OFF, 0));
-    out.push(ev(EE_UNITS_CAMO_SET_TIMER, 0));
-    out.push(ev(EE_UNITS_CAMO_SET_SECOND, 0));
+fn drop_camouflage(out: &mut Vec<CamouflageEvent>) {
+    out.push(CamouflageEvent::MapVisible(true));
+    out.push(CamouflageEvent::Cloakable(false));
+    out.push(CamouflageEvent::Cloaked(false));
+    out.push(CamouflageEvent::Timer(0));
+    out.push(CamouflageEvent::SecondTimer(0));
 }
 
 /// `EEUnitClass::UpdateCamouflageTimer`'s timers (0x63978b's first part): the camouflage timer (its top bit the
 /// camouflaged flag) counts down to the unit's camouflage, the second timer (`mU32C`) to its end; a player without
 /// vital buildings loses both. `no_vital`: `mNumVitalBuildings < 1` (no event changes it). Returns the events in the
 /// C++'s statement order.
-pub fn camouflage(timer: u32, second: u32, no_vital: bool, tick_ms: i64) -> Vec<EeUnitsCamoEvent> {
+pub fn camouflage(timer: u32, second: u32, no_vital: bool, tick_ms: i64) -> Vec<CamouflageEvent> {
     let mut out = Vec::new();
     let mut second = second;
     let remaining = timer & 0x7fff_ffff;
@@ -327,15 +325,15 @@ pub fn camouflage(timer: u32, second: u32, no_vital: bool, tick_ms: i64) -> Vec<
         } else {
             let t = left(remaining, tick_ms);
             if t > 0 {
-                out.push(ev(EE_UNITS_CAMO_SET_TIMER, t as u32));
-                out.push(ev(EE_UNITS_CAMO_CAMOUFLAGED_OFF, 0));
+                out.push(CamouflageEvent::Timer(t as u32));
+                out.push(CamouflageEvent::Camouflaged(false));
             } else {
-                out.push(ev(EE_UNITS_CAMO_SET_TIMER, 0));
-                out.push(ev(EE_UNITS_CAMO_CAMOUFLAGED_ON, 0));
-                out.push(ev(EE_UNITS_CAMO_CLOAKABLE_ON, 0));
-                out.push(ev(EE_UNITS_CAMO_CLOAKED_ON, 0));
-                out.push(ev(EE_UNITS_CAMO_SET_SECOND, 0));
-                out.push(ev(EE_UNITS_CAMO_HIDE, 0));
+                out.push(CamouflageEvent::Timer(0));
+                out.push(CamouflageEvent::Camouflaged(true));
+                out.push(CamouflageEvent::Cloakable(true));
+                out.push(CamouflageEvent::Cloaked(true));
+                out.push(CamouflageEvent::SecondTimer(0));
+                out.push(CamouflageEvent::MapVisible(false));
                 second = 0;
             }
         }
@@ -346,12 +344,12 @@ pub fn camouflage(timer: u32, second: u32, no_vital: bool, tick_ms: i64) -> Vec<
         } else {
             let t = left(second, tick_ms);
             if t > 0 {
-                out.push(ev(EE_UNITS_CAMO_SET_SECOND, t as u32));
+                out.push(CamouflageEvent::SecondTimer(t as u32));
             } else {
-                out.push(ev(EE_UNITS_CAMO_SHOW, 0));
-                out.push(ev(EE_UNITS_CAMO_SET_SECOND, 0));
-                out.push(ev(EE_UNITS_CAMO_CLOAKABLE_OFF, 0));
-                out.push(ev(EE_UNITS_CAMO_CLOAKED_OFF, 0));
+                out.push(CamouflageEvent::MapVisible(true));
+                out.push(CamouflageEvent::SecondTimer(0));
+                out.push(CamouflageEvent::Cloakable(false));
+                out.push(CamouflageEvent::Cloaked(false));
             }
         }
     }
@@ -409,7 +407,7 @@ pub fn step_camouflage<S: crate::units::store::StoreLookup + ?Sized>(
     second: u32,
     no_vital: bool,
     tick_ms: i64,
-) -> Vec<EeUnitsCamoEvent> {
+) -> Vec<CamouflageEvent> {
     let timer = match record_of(store, id, object) {
         Some(r) => {
             reads.mismatches += u32::from(r.camouflage_timer != i64::from(member_timer));
@@ -431,7 +429,7 @@ pub fn store_step_camouflage(
     second: u32,
     no_vital: bool,
     tick_ms: i64,
-) -> Vec<EeUnitsCamoEvent> {
+) -> Vec<CamouflageEvent> {
     crate::units::step::with_step_store(|s, reads| {
         step_camouflage(s, reads, id, object, member_timer, second, no_vital, tick_ms)
     })
@@ -475,8 +473,13 @@ mod round11_tests {
         assert_eq!(step_resources_rotting(&mut s, &mut reads, 3, 0x30, 1000, 7, 3125), (125, Some(6)));
     }
 
-    fn codes(v: &[EeUnitsCamoEvent]) -> Vec<(u32, u32)> {
-        v.iter().map(|e| (e.code, e.value)).collect()
+    fn codes(v: &[CamouflageEvent]) -> Vec<(u32, u32)> {
+        v.iter()
+            .map(|e| {
+                let (code, value) = e.note_words();
+                (code, value.unwrap_or_default())
+            })
+            .collect()
     }
 
     #[test]
