@@ -34,8 +34,10 @@ pub const EE_UNITS_UC_GROUND_POINT: i32 = 305;
 /// `class->GroundLocation(f[0..3])`
 pub const EE_UNITS_UC_GROUND_LOCATION: i32 = 306;
 /// `f[0] = ` map `a`'s `GetTerrainPitch(the supplied transformation)`
+#[cfg(test)]
 pub const EE_UNITS_UC_TERRAIN_PITCH: i32 = 307;
 /// `f[0] = ` map `a`'s `GetTerrainRoll(the supplied transformation)`
+#[cfg(test)]
 pub const EE_UNITS_UC_TERRAIN_ROLL: i32 = 308;
 /// `class->GetNumGoalQueues()`
 pub const EE_UNITS_UC_NUM_GOAL_QUEUES: i32 = 309;
@@ -420,10 +422,10 @@ fn orient<H: UcHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation, map: u
     let mut roll = 0.0f32;
     t.set_orientation(RotationOrder::Ypr, heading, 0.0, 0.0);
     if s.s(EE_UNITS_UC_PITCHES) != 0 {
-        pitch = s.float(EE_UNITS_UC_TERRAIN_PITCH, map, addr(&mut t.m) as i64);
+        pitch = s.h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Pitch);
     }
     if s.s(EE_UNITS_UC_ROLLS) != 0 {
-        roll = s.float(EE_UNITS_UC_TERRAIN_ROLL, map, addr(&mut t.m) as i64);
+        roll = s.h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Roll);
     }
     t.set_orientation(RotationOrder::Ypr, heading, pitch, roll);
     (pitch, roll)

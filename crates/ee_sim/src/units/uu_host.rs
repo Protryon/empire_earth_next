@@ -38,23 +38,9 @@ fn active_group(player: u64) -> *mut crate::units::group_obj::EeUnitsGroup {
     player_read(player, |p| p.player().objects.mActiveGroup.cast())
 }
 
-/// The mesh question of `mesh_tile_is`'s `which` (0: a valid tile, 1: a space tile)
-fn fwd_q(which: i32) -> u32 {
-    if which == 0 {
-        crate::units::host_fwd::MAP_Q_VALID_TILE
-    } else {
-        crate::units::host_fwd::MAP_Q_SPACE_TILE
-    }
-}
-
 /// `map->mTerrainMesh->GetZ(x, y)` (the map's mesh point's height; was EEFOFindNewTargetNearOldTarget.cpp's)
 pub(crate) fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
-    f32::from_bits((crate::host::game().ee_units_map_mesh_q)(
-        map,
-        crate::units::host_fwd::MAP_Q_Z_BITS,
-        x as u32,
-        y as u32,
-    ) as u32)
+    crate::units::rec::MapSource::terrain(map).read(|m| m.terrain.z(x as u32, y as u32)).expect("terrain map")
 }
 
 /// `f` of the world map's unit regions (None before there are any).
@@ -104,7 +90,9 @@ impl UuHost for Game {
         read(|t| WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.handle()))
     }
     fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64 {
-        crate::units::rec::with_map(map, |m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle())).unwrap_or(0)
+        crate::units::rec::MapSource::Active(map)
+            .read(|m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle()))
+            .unwrap_or(0)
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
         tile_read(tile, |t| t.terrain_type() as i32)
@@ -126,7 +114,7 @@ impl UuHost for Game {
         ee_units_uu_host_mesh_z(map, x, y)
     }
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32 {
-        (crate::host::game().ee_units_map_mesh_z)(0, x, y)
+        crate::terrain::ground::mesh_z(x, y)
     }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         crate::world::game_hooks::with_world(|world| unit_record(world, obj))
@@ -250,17 +238,11 @@ impl UuHost for Game {
         crate::units::ag_host::ee_units_ag_reserved(group, &point, 0) != 0
     }
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
-        (crate::host::game().ee_units_map_ground_point)(0, point)
+        crate::terrain::ground::project(0, point)
     }
     fn terrain_tilt(&mut self, m: &GeTransformation, roll: bool) -> f32 {
-        {
-            let map = ptr_mut(crate::units::host_fwd::world_map());
-            if roll {
-                (crate::host::game().ee_gamecpp_map_terrain_roll)(map, std::ptr::from_ref(&m.m).cast())
-            } else {
-                (crate::host::game().ee_gamecpp_map_terrain_pitch)(map, std::ptr::from_ref(&m.m).cast())
-            }
-        }
+        use crate::terrain::ground::{terrain_tilt, SlopeAxis};
+        terrain_tilt(crate::units::rec::MapSource::Active(0), m, if roll { SlopeAxis::Roll } else { SlopeAxis::Pitch })
     }
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
         player_read(player, |p| p.enemy(other_id as usize) != 0)
@@ -361,7 +343,9 @@ impl UuHost for Game {
         crate::units::cu_more::game::center_offset(complex, x, y)
     }
     fn mesh_tile_is(&mut self, which: i32, x: u32, y: u32) -> bool {
-        (crate::host::game().ee_units_map_mesh_q)(0, fwd_q(which), x, y) != 0
+        crate::units::rec::MapSource::terrain(0)
+            .read(|m| if which == 0 { m.terrain.is_valid_tile(x, y) } else { m.terrain.is_space_tile(x, y) })
+            .unwrap_or(false)
     }
     fn shore_tile(&mut self, x: i32, y: i32) -> bool {
         crate::astar::world_view::cm().is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x, y }))

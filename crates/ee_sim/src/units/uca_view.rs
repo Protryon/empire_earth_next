@@ -26,7 +26,7 @@ pub(crate) fn air_view(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) 
             0
         }
         EE_UNITS_UCA_CRUISE => set_f(f, x.cls()?.unit_class().fields.mCruiseAltitude),
-        EE_UNITS_UCA_CLOSEST_TILE => (crate::host::game().ee_units_map_closest_tile)(0, [f[0], f[1], f[2]]).0 as i64,
+        EE_UNITS_UCA_CLOSEST_TILE => crate::terrain::ground::closest_tile([f[0], f[1], f[2]]).0 as i64,
         EE_UNITS_UCA_SET_COMMANDABLE => {
             with_unit_mut(x.unit, |u| u.complex.mIsCommandable = b != 0)?;
             0

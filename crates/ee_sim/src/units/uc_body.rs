@@ -660,6 +660,15 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn terrain_tilt(
+        &mut self,
+        map: u64,
+        location: &ee_base::math::types::GeTransformation,
+        axis: crate::terrain::ground::SlopeAxis,
+    ) -> f32 {
+        crate::terrain::ground::terrain_tilt(crate::units::rec::MapSource::Installed(map), location, axis)
+    }
+
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
         apply_unit_edit(unit, edit);
     }

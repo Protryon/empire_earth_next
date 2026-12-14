@@ -1461,7 +1461,7 @@ pub mod game {
         }
 
         fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
-            let (_, x, y) = (crate::host::game().ee_units_map_closest_tile)(0, point);
+            let (_, x, y) = crate::terrain::ground::closest_tile(point);
             [x, y]
         }
         fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {

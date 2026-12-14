@@ -145,7 +145,7 @@ pub(crate) fn shot_op(
 pub(crate) fn shot_x(unit: u64, op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64> {
     if op == EE_COMBAT_SHOT_X_GROUND_POINT {
         // the world map's ground point of f (EEPhysics.cpp)
-        let out = (crate::host::game().ee_units_pm_host_ground_point)(f[0], f[1], f[2]);
+        let out = crate::terrain::ground::project(0, [f[0], f[1], f[2]]);
         f[..3].copy_from_slice(&out);
         return Some(0);
     }

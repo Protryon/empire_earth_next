@@ -54,6 +54,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn carrier_scale_preserves_translation() {
+        use ee_base::math::types::{Ge3DPoint, GeTransformation};
+        let mut t = GeTransformation { m: [[1., 0., 0., 7.], [0., 1., 0., 8.], [0., 0., 1., 9.], [0., 0., 0., 1.]] };
+        scale(&mut t, 2.0);
+        let p = t.apply_point(Ge3DPoint { x: 1., y: 2., z: 3. });
+        assert_eq!([p.x, p.y, p.z], [9., 12., 15.]);
+    }
+
+    #[test]
     fn turret_lookup_matches_first_model_including_missing_tags() {
         let model = ModelHandle::new(3, std::num::NonZeroU32::MIN);
         let part = GraphicPart {

@@ -21,14 +21,6 @@ use crate::units::goal_obj::invoke;
 use crate::units::rec::{with_unit, with_unit_mut};
 use crate::units::uc_body::UnitEdit;
 
-/// The mesh questions' codes (ee_game gamecpp unit_map.rs `EE_UNITS_MAP_Q_*`)
-pub(crate) const MAP_Q_SPACE_MAP: u32 = 0;
-pub(crate) const MAP_Q_VALID_TILE: u32 = 1;
-pub(crate) const MAP_Q_SPACE_TILE: u32 = 2;
-pub(crate) const MAP_Q_REFERENCE_TILE: u32 = 3;
-pub(crate) const MAP_Q_DEREFERENCE_TILE: u32 = 4;
-pub(crate) const MAP_Q_Z_BITS: u32 = 5;
-
 /// `unit->mStats->mModel` (`EEModel*`).
 pub(crate) fn unit_stats_model(unit: u64) -> *mut c_void {
     with_world_read(|t| {
@@ -175,12 +167,7 @@ pub(crate) fn upgrade_set_media(upgrade: u64, slot: usize, value: u64) {
 
 /// `gWorld.mMap->mTerrainMesh->GetIsSpaceMap()`
 pub(crate) fn is_space_map() -> i64 {
-    (crate::host::game().ee_units_map_mesh_q)(0, MAP_Q_SPACE_MAP, 0, 0)
-}
-
-/// A question of the world's mesh at tile (x, y), each a C `long` the C++ statement widened to `unsigned long`
-pub(crate) fn world_mesh_q(what: u32, x: i64, y: i64) -> i64 {
-    (crate::host::game().ee_units_map_mesh_q)(0, what, x as i32 as u32, y as i32 as u32)
+    i64::from(crate::units::rec::MapSource::terrain(0).read(|m| m.terrain.is_space_map()).unwrap_or(false))
 }
 
 /// `ee_gamecpp_player_add_event(&player->mEvents, player, x, y, from, kind, text, false)`
@@ -1266,7 +1253,7 @@ pub(in crate::units) fn cu(
             0
         }
         EE_UNITS_CUM_GROUND_POINT => {
-            let pt = (crate::host::game().ee_units_map_ground_point)(0, [f[0], f[1], f[2]]);
+            let pt = crate::terrain::ground::project(0, [f[0], f[1], f[2]]);
             geometry.point = pt;
             0
         }
@@ -1295,13 +1282,9 @@ pub(in crate::units) fn cu(
         }
         EE_UNITS_CUM_TERRAIN_PITCH | EE_UNITS_CUM_TERRAIN_ROLL => {
             let t = geometry.transform;
-            let m = world_map();
-            let terrain = if op == EE_UNITS_CUM_TERRAIN_PITCH {
-                crate::host::game().ee_gamecpp_map_terrain_pitch
-            } else {
-                crate::host::game().ee_gamecpp_map_terrain_roll
-            };
-            f[0] = terrain(p(m), &t);
+            use crate::terrain::ground::{terrain_tilt, SlopeAxis};
+            let axis = if op == EE_UNITS_CUM_TERRAIN_PITCH { SlopeAxis::Pitch } else { SlopeAxis::Roll };
+            f[0] = terrain_tilt(crate::units::rec::MapSource::Active(0), &t, axis);
             0
         }
         EE_UNITS_CUM_SET_LOCATION => {
@@ -1602,8 +1585,18 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
             0
         }
         // the mesh's ReferenceTile / DereferenceTile of the tile (c, d)
-        crate::units::sight_host::EE_UNITS_SIGHT_SHOW_TILE => world_mesh_q(MAP_Q_REFERENCE_TILE, c, d),
-        crate::units::sight_host::EE_UNITS_SIGHT_SHOW_TILE_OFF => world_mesh_q(MAP_Q_DEREFERENCE_TILE, c, d),
+        crate::units::sight_host::EE_UNITS_SIGHT_SHOW_TILE | crate::units::sight_host::EE_UNITS_SIGHT_SHOW_TILE_OFF => {
+            crate::units::rec::MapSource::terrain(0)
+                .edit(|m| {
+                    if op == crate::units::sight_host::EE_UNITS_SIGHT_SHOW_TILE {
+                        m.terrain.reference_tile(c as u32, d as u32);
+                    } else {
+                        m.terrain.dereference_tile(c as u32, d as u32);
+                    }
+                })
+                .expect("sight terrain");
+            0
+        }
         // `DestroyEffect` of the handle in c's low 32 bits
         crate::units::uu_cloak::EE_UNITS_CK_DESTROY_EFFECT => destroy_effect(c as u32),
         crate::units::uu_cloak::EE_UNITS_CK_CONTINENT => i64::from(cm().region_id(c as i32, d as i32, PATH_NON_SPACE)),
@@ -1834,9 +1827,7 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
 
 /// `gWorld.mMap->mTerrainMesh->GetMeshZ(x, y)` of the floats in the low 32 bits of `x` and `y`, as bits
 pub(crate) fn mesh_z_bits(x: i64, y: i64) -> i64 {
-    i64::from(
-        (crate::host::game().ee_units_map_mesh_z)(0, f32::from_bits(x as u32), f32::from_bits(y as u32)).to_bits(),
-    )
+    i64::from(crate::terrain::ground::mesh_z(f32::from_bits(x as u32), f32::from_bits(y as u32)).to_bits())
 }
 
 /// `EEMap::IsEdgeTile(x, y)` of the world's map (the record's edge sums)
@@ -1844,10 +1835,7 @@ pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
     let Some(m) = with_map(|m| m.rts) else {
         return false;
     };
-    x.wrapping_add(y) == m.mL195608
-        || y.wrapping_sub(x) == m.mL195610
-        || x.wrapping_add(y) == m.mL19560C
-        || x.wrapping_sub(y) == m.mL195610
+    crate::terrain::ground::is_edge_tile(&m, x, y)
 }
 
 /// Unit helper operations that share a map point or tile.
@@ -1865,12 +1853,12 @@ pub(crate) fn uh_map(
     Some(match op {
         // `gWorld.GetMap()->GetHeight(GE3DPoint(f[0], f[1], 0))`
         EE_UNITS_UH_MAP_HEIGHT => {
-            f[0] = (crate::host::game().ee_units_map_mesh_z)(0, f[0], f[1]);
+            f[0] = crate::terrain::ground::mesh_z(f[0], f[1]);
             0
         }
         EE_UNITS_UH_CLOSEST_TILE => {
             let point = [f[0], f[1], 0.0];
-            let (tile, x, y) = (crate::host::game().ee_units_map_closest_tile)(0, point);
+            let (tile, x, y) = crate::terrain::ground::closest_tile(point);
             host.xy = [x, y];
             tile as i64
         }
@@ -1903,7 +1891,7 @@ pub(crate) fn uh_map(
         }
         EE_UNITS_UH_GROUND_POINT => {
             let input = [f[0], f[1], 0.0];
-            let pt = (crate::host::game().ee_units_map_ground_point)(0, input);
+            let pt = crate::terrain::ground::project(0, input);
             host.ground = pt;
             0
         }
@@ -2039,7 +2027,9 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_FREE_CAMERA => Some(free_camera()),
         // the world's mesh: GetZ(b, c), GetMeshZ(b, c as floats) as bits; the map's raised corners and edge test
-        crate::units::ghost_body::EE_UNITS_GHOST_TERRAIN_Z => Some(world_mesh_q(MAP_Q_Z_BITS, b, c)),
+        crate::units::ghost_body::EE_UNITS_GHOST_TERRAIN_Z => {
+            Some(i64::from(crate::units::uu_host::ee_units_uu_host_mesh_z(0, b as i32, c as i32).to_bits()))
+        }
         crate::units::ghost_body::EE_UNITS_GHOST_MESH_Z => Some(mesh_z_bits(b, c)),
         crate::units::ghost_make::EE_UNITS_GHOST_RAISED_CORNERS => Some(i64::from({
             (crate::host::game().ee_gamecpp_map_raised_corners)(p(world_map()), b as i32 as u32, c as i32 as u32)

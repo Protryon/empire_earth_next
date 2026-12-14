@@ -51,9 +51,6 @@ const EFFECT_SPLASH: i32 = 0;
 const EFFECT_DEATH: i32 = 1;
 const EFFECT_DECAL: i32 = 2;
 const EFFECT_RIPPLE: i32 = 3;
-/// `ee_units_pm_host_mesh`'s: the mesh's tile at the point's floors is valid; its height at the point
-const MESH_VALID: i32 = 0;
-const MESH_Z: i32 = 1;
 /// a gate's `mCommand->mType` that leaves it open
 const GATE_OPEN_COMMAND: u32 = 0x3a99;
 /// `kUnitCategoryGate`
@@ -181,7 +178,7 @@ pub fn is_swimming(obj: u64) -> bool {
         (deep, cruise, [m[0][3], m[1][3]])
     })
     .unwrap_or_default();
-    deep && cruise > (crate::host::game().ee_units_pm_host_mesh)(MESH_Z, at[0], at[1])
+    deep && cruise > crate::terrain::ground::mesh_z(at[0], at[1])
 }
 
 /// The unit's `mGoalState` (0: none).
@@ -685,7 +682,8 @@ impl PmHost for Game {
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         // `gWorld.mMap->GetTile(x, y)` (0 off the map)
-        crate::units::rec::with_map(0, |m| m.tile(x as u32 as i64, y as u32 as i64).map_or(0, |v| v.as_handle()))
+        crate::units::rec::MapSource::Active(0)
+            .read(|m| m.tile(x as u32 as i64, y as u32 as i64).map_or(0, |v| v.as_handle()))
             .unwrap_or(0)
     }
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
@@ -700,7 +698,9 @@ impl PmHost for Game {
         crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
-        (crate::host::game().ee_units_pm_host_is_edge_tile)(x, y) != 0
+        crate::units::rec::MapSource::terrain(0)
+            .read(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
+            .unwrap_or(false)
     }
     fn can_move_on_terrain(&mut self, obj: u64, terrain: i32) -> bool {
         with_unit_and_class(obj, |w, u, cls| {
@@ -723,27 +723,36 @@ impl PmHost for Game {
         .unwrap_or(false)
     }
     fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint {
-        point((crate::host::game().ee_units_pm_host_ground_point)(p.x, p.y, p.z))
+        crate::units::rec::MapSource::terrain(0)
+            .read(|m| crate::terrain::ground::ground_point(&m.terrain, &p))
+            .expect("terrain map")
     }
     fn terrain_pitch(&mut self, t: &GeTransformation) -> f32 {
-        let m = flat(t);
-        (crate::host::game().ee_units_pm_host_terrain_tilt)(&m, 0)
+        crate::terrain::ground::terrain_tilt(
+            crate::units::rec::MapSource::terrain(0),
+            t,
+            crate::terrain::ground::SlopeAxis::Pitch,
+        )
     }
     fn terrain_roll(&mut self, t: &GeTransformation) -> f32 {
-        let m = flat(t);
-        (crate::host::game().ee_units_pm_host_terrain_tilt)(&m, 1)
+        crate::terrain::ground::terrain_tilt(
+            crate::units::rec::MapSource::terrain(0),
+            t,
+            crate::terrain::ground::SlopeAxis::Roll,
+        )
     }
     fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
         // the terrain mesh's left, right, front and back planes (`GE3DPlane`: its point, its normal)
-        let plane = |i: i32| (crate::host::game().ee_units_pm_host_edge_plane)(i);
-        [plane(0), plane(1), plane(2), plane(3)]
+        crate::units::rec::MapSource::terrain(0)
+            .read(|m| {
+                let [front, back, left, right] = *m.terrain.planes();
+                [left, right, front, back]
+            })
+            .expect("terrain map")
     }
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32 {
         // the descending plane's floor: the mesh's height at the point, 0 off its tiles
-        if (crate::host::game().ee_units_pm_host_mesh)(MESH_VALID, x, y) == 0.0 {
-            return 0.0;
-        }
-        (crate::host::game().ee_units_pm_host_mesh)(MESH_Z, x, y)
+        self.ground_point(Ge3DPoint::new(x, y, 0.0)).z
     }
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint) {
         let p = [io.x, io.y, io.z];

@@ -1,0 +1,139 @@
+//! Ground projection and pitch/roll shared by unit physics and the map editor.
+//! Keep the original single-precision operation order for replay parity.
+
+use super::TerrainField;
+use crate::app::capture_record::Record;
+use crate::world::map_fields::EeUnitsRtsMapFields;
+use ee_base::math::ffi::ee_ge_um_arccos;
+use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
+use ee_base::math::um;
+
+/// Resolve the slope first, then record it after releasing the map.
+pub(crate) fn terrain_tilt(map: crate::units::rec::MapSource, transform: &GeTransformation, axis: SlopeAxis) -> f32 {
+    let result = map.read(|m| slope(&m.terrain, transform, axis)).expect("terrain map");
+    capture_slope(axis, transform, result);
+    result
+}
+
+#[cfg(not(test))]
+pub(crate) fn project(map: u64, [x, y, z]: [f32; 3]) -> [f32; 3] {
+    let at = Ge3DPoint::new(x, y, z);
+    let point =
+        crate::units::rec::MapSource::terrain(map).read(|m| ground_point(&m.terrain, &at)).expect("terrain map");
+    [point.x, point.y, point.z]
+}
+
+#[cfg(not(test))]
+pub(crate) fn closest_tile([x, y, z]: [f32; 3]) -> (u64, i32, i32) {
+    crate::units::rec::MapSource::terrain(0)
+        .read(|m| {
+            let (tx, ty) = m.terrain.closest_tile_to_point(Ge3DPoint::new(x, y, z));
+            let handle = m.tile(i64::from(tx as u32), i64::from(ty as u32)).map_or(0, |tile| tile.as_handle());
+            (handle, tx, ty)
+        })
+        .expect("terrain map")
+}
+
+#[cfg(not(test))]
+pub(crate) fn mesh_z(x: f32, y: f32) -> f32 {
+    crate::units::rec::MapSource::terrain(0).read(|m| m.terrain.mesh_z(x, y)).expect("terrain map")
+}
+
+/// `kSlopeScale` (0x441cf8: GetTerrainPitch / GetTerrainRoll).
+const MP_SLOPE_SCALE: f32 = -0.769_230_8;
+/// The pitch's and roll's quarter turn.
+const MP_QUARTER_TURN: f32 = 1.570_796_4;
+
+/// The MAPP stream stores pitch as 0 and roll as 1.
+#[derive(Clone, Copy)]
+pub enum SlopeAxis {
+    Pitch = 0,
+    Roll = 1,
+}
+
+pub fn is_edge_tile(map: &EeUnitsRtsMapFields, x: i32, y: i32) -> bool {
+    x.wrapping_add(y) == map.mL195608
+        || y.wrapping_sub(x) == map.mL195610
+        || x.wrapping_add(y) == map.mL19560C
+        || x.wrapping_sub(y) == map.mL195610
+}
+
+/// The inline `GETransformation::Apply(const GEVector&, GEVector&)`, in its order of terms.
+fn apply_vector(t: &GeTransformation, v: GeVector) -> GeVector {
+    let m = &t.m;
+    GeVector {
+        x: v.z * m[0][2] + v.y * m[0][1] + v.x * m[0][0],
+        y: v.x * m[1][0] + v.z * m[1][2] + v.y * m[1][1],
+        z: v.x * m[2][0] + v.z * m[2][2] + v.y * m[2][1],
+    }
+}
+
+/// `EEMap::GetGroundPoint` over the map's mesh: x and y kept, z the mesh's height there on a valid tile (the tile
+/// under the point's floor), the point's own z off the map.
+pub fn ground_point(terrain: &TerrainField, at: &Ge3DPoint) -> Ge3DPoint {
+    let (x, y) = (um::floor_unsigned(at.x) as u32, um::floor_unsigned(at.y) as u32);
+    let z = if terrain.is_valid_tile(x, y) { terrain.mesh_z(at.x, at.y) } else { at.z };
+    Ge3DPoint { x: at.x, y: at.y, z }
+}
+
+/// The ground's slope under a location along `offset` (0.65 ahead and behind, or to either side).
+pub fn slope(terrain: &TerrainField, t: &GeTransformation, axis: SlopeAxis) -> f32 {
+    let (offset, back) = match axis {
+        SlopeAxis::Pitch => (GeVector::new(0.0, 0.65, 0.0), GeVector::new(0.0, -0.65, 0.0)),
+        SlopeAxis::Roll => (GeVector::new(0.65, 0.0, 0.0), GeVector::new(-0.65, 0.0, 0.0)),
+    };
+    let mut front = Ge3DPoint::new(t.x(), t.y(), t.z());
+    let mut behind = front;
+    let d = apply_vector(t, offset);
+    front = Ge3DPoint::new(front.x + d.x, front.y + d.y, front.z + d.z);
+    let front_ground = ground_point(terrain, &front);
+    let d = apply_vector(t, back);
+    behind = Ge3DPoint::new(behind.x + d.x, behind.y + d.y, behind.z + d.z);
+    let back_ground = ground_point(terrain, &behind);
+    ee_ge_um_arccos((front_ground.z - back_ground.z) * MP_SLOPE_SCALE) - MP_QUARTER_TURN
+}
+fn write_slope(r: &mut Record, axis: SlopeAxis, location: &GeTransformation, result: f32) {
+    r.u32(axis as u32);
+    for row in &location.m {
+        for &value in row {
+            r.f32(value);
+        }
+    }
+    r.f32(result);
+}
+
+/// MAPP: transformation in row order with the exact bits of all 16 floats.
+pub fn capture_slope(axis: SlopeAxis, location: &GeTransformation, result: f32) {
+    if let Some(mut r) = Record::begin(u32::from_le_bytes(*b"MAPP")) {
+        write_slope(&mut r, axis, location, result);
+        r.commit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn off_map_projection_preserves_the_input_height() {
+        let terrain = TerrainField::default();
+        let at = Ge3DPoint::new(-0.25, 7.5, -3.5);
+        assert_eq!(ground_point(&terrain, &at), at);
+    }
+    #[test]
+    fn slope_keeps_row_order_and_float_bits() {
+        let mut location = GeTransformation::default();
+        location.m[1][3] = -0.0;
+        location.m[3][1] = f32::from_bits(0x7fc01234);
+        let mut r = Record::default();
+        write_slope(&mut r, SlopeAxis::Roll, &location, 0.5);
+        let words: Vec<u32> = r.data.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect();
+        assert_eq!(words.len(), 18);
+        assert_eq!((words[0], words[8], words[14], words[17]), (1, 0x80000000, 0x7fc01234, 0.5f32.to_bits()));
+    }
+
+    #[test]
+    fn the_inline_apply_rotates_a_vector() {
+        let t = GeTransformation::IDENTITY;
+        assert_eq!(apply_vector(&t, GeVector::new(1.0, 2.0, 3.0)), GeVector::new(1.0, 2.0, 3.0));
+    }
+}
