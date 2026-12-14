@@ -652,87 +652,27 @@ pub(crate) fn ee_ai_trace_profile(session: &Session, player: u32, time: u32, mic
     }
 }
 
-/// The computer player of a player (`mComputerPlayer`; 0: none)
-fn computer_of(p: &PlayerView<'_>) -> CpHandle {
-    CpHandle(p.computer_player_handle())
-}
-
-/// `EECPOutOfSynchChecksum`: the computer players' share of the out-of-synch checksum (every player's resources;
-/// per computer player its pop cap, its town tile and its danger zones), in `unsigned long`.
-pub fn ee_ai_out_of_synch_checksum() -> u32 {
+/// Read the RTS slot order before borrowing the simulation. The checksum and its
+/// diagnostic dump use the same player data, including the optional town tile.
+fn sync_state(dump: Option<&mut Vec<u8>>) -> u32 {
     crate::ai::ai_world_read(|t| {
         let Some(world) = WorldView::global(t) else { return 0 };
-        let mut checksum: u32 = 0;
-        for i in 0..world.num_players() {
-            let Some(p) = world.player(i as usize) else { continue };
-            let caps: [i32; 7] = p.player().saved.mResourceCaps;
-            let mut sum: u32 = 0;
-            for &v in &caps[2..7] {
-                sum = sum.wrapping_mul(31).wrapping_add(v as u32);
-            }
-            let cp = computer_of(&p);
-            if !cp.is_null() {
-                sum = sum
-                    .wrapping_mul(31)
-                    .wrapping_add(next_host::population(cp, next_host::PopQuery::Cap) as i32 as u32);
-                if let Some((x, y)) = town(cp) {
-                    sum = sum.wrapping_mul(31).wrapping_add(x.wrapping_mul(1024).wrapping_add(y) as u32);
-                }
-                sum = sum.wrapping_mul(31).wrapping_add(next_host::danger_count(cp) as u32);
-            }
-            checksum = checksum.wrapping_add(sum.wrapping_mul((p.id() as u32).wrapping_add(1)));
-        }
-        checksum
+        let rts = world.rts();
+        let slots = rts.get().mPlayers;
+        let n = (rts.get().mNumPlayers as usize).min(slots.len());
+        crate::ai::ai_world(|w| crate::ai::next_sync::sync_state_in(w, slots[..n].iter().map(|&p| p as u64), dump))
     })
 }
 
-/// `EECPOutOfSynchDump` (TEST ONLY, EE-SIM's state dumps): the parts of the checksum per player and the computer
-/// players' own state, one line each (ee_game sim_driver dump.rs writes it to the dump).
+/// Computer players' share of the out-of-synch checksum, in unsigned long arithmetic.
+pub fn ee_ai_out_of_synch_checksum() -> u32 {
+    sync_state(None)
+}
+
+/// Per-player checksum inputs for EE-SIM's state dump.
 pub fn out_of_synch_dump() -> Vec<u8> {
     let mut text = next_host::areas_line();
-    crate::ai::ai_world_read(|t| {
-        if let Some(world) = WorldView::global(t) {
-            for i in 0..world.num_players() {
-                let Some(p) = world.player(i as usize) else { continue };
-                let caps: [i32; 7] = p.player().saved.mResourceCaps;
-                let mut line = format!("AI {} res={},{},{},{},{}", p.id(), caps[2], caps[3], caps[4], caps[5], caps[6]);
-                let cp = computer_of(&p);
-                if !cp.is_null() {
-                    line.push_str(&format!(" popcap={}", next_host::population(cp, next_host::PopQuery::Cap)));
-                    if let Some((x, y)) = town(cp) {
-                        line.push_str(&format!(" town={x},{y}"));
-                    }
-                    line.push_str(&format!(" danger={} rc=", next_host::danger_count(cp)));
-                    let rcs: Vec<(u64, bool, usize)> = (0..rc_count(cp))
-                        .map(|k| {
-                            let (unit, active, units) = rc(cp, k);
-                            (unit, active, units.len())
-                        })
-                        .collect();
-                    let (ids, started): (Vec<u32>, bool) = crate::ai::ai_world(|w| {
-                        let units = w.units();
-                        let ids = rcs
-                            .iter()
-                            .map(|&(unit, _, _)| {
-                                crate::ai::unit_id_in(w, unit).and_then(|id| units.get(id)).map_or(0, |u| u.rts.mUnitID)
-                            })
-                            .collect();
-                        let started = w
-                            .player_id_of_addr(cp.0 as usize)
-                            .and_then(|pid| w.computer_player(pid))
-                            .is_some_and(|c| c.fields.mIsStarted);
-                        (ids, started)
-                    });
-                    for (k, (&(_, active, len), id)) in rcs.iter().zip(ids).enumerate() {
-                        line.push_str(&format!("{}{id}:{}:{}", if k > 0 { "," } else { "" }, active as i32, len));
-                    }
-                    line.push_str(&format!(" started={}", started as i64));
-                }
-                line.push('\n');
-                text.extend_from_slice(line.as_bytes());
-            }
-        }
-    });
+    sync_state(Some(&mut text));
     text
 }
 

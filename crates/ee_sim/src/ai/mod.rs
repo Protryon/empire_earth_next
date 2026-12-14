@@ -39,6 +39,7 @@ pub mod next_game;
 pub mod next_save;
 mod next_scan;
 pub mod next_state;
+mod next_sync;
 pub mod next_value;
 pub mod personality;
 pub mod seat;
