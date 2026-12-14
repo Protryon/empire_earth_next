@@ -5,7 +5,7 @@
 // a constant not in scope would be a binding pattern: refuse it
 #![deny(unreachable_patterns, non_snake_case)]
 
-use crate::units::audio::{self, Command as SoundCommand, Playback};
+use crate::units::audio::{self, Playback};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
@@ -19,7 +19,6 @@ use crate::units::goal_calls::{
 use crate::units::host_fwd::{destroy_effect, unit_model_state, world_float};
 use crate::units::rec::{with_tile_mut, with_unit, with_unit_mut};
 use crate::units::rust_goal::*;
-use crate::units::upgrade_media::MediaRequest;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
 use crate::world::unit_class_fields::{ButtonHandle, SoundObjectHandle};
@@ -504,70 +503,71 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_R_LOAD_INDICATOR | EE_UNITS_UC_R_UNLOAD_INDICATOR => {
             let fx = graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
-            (crate::host::game().ee_units_media_load)(MediaRequest::Effect(fx, op == EE_UNITS_UC_R_LOAD_INDICATOR));
+            crate::world::effects::load_media(fx as usize, op == EE_UNITS_UC_R_LOAD_INDICATOR);
             0
         }
         EE_UNITS_UC_PLAY_SAMPLE => {
-            audio::play(a, Playback::DefaultVolume, None);
+            audio::play(a, Playback::DefaultVolume);
             0
         }
         EE_UNITS_UC_SOUND_NONE | EE_UNITS_UC_SOUND_SAMPLE | EE_UNITS_UC_SET_SOUND_PARAMETERS => {
-            let snd = with_unit(unit, |u| crate::ids::SoundInstanceHandle::opt_raw(u.complex.mSound)).unwrap_or(0);
+            let node = with_unit(unit, |u| u.complex.mSound)
+                .flatten()
+                .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id));
             match op {
-                EE_UNITS_UC_SOUND_NONE => {
-                    let mut id = u32::MAX;
-                    audio::submit(SoundCommand::Instance(snd, &mut id));
-                    i64::from(id == u32::MAX)
-                }
-                EE_UNITS_UC_SOUND_SAMPLE => {
-                    let mut id = u32::MAX;
-                    audio::submit(SoundCommand::SampleId(snd, &mut id));
-                    i64::from(id)
-                }
+                EE_UNITS_UC_SOUND_NONE => i64::from(node.is_none_or(|n| n.instance() == u32::MAX)),
+                EE_UNITS_UC_SOUND_SAMPLE => i64::from(node.map_or(u32::MAX, |n| n.sample())),
                 _ => {
-                    audio::submit(SoundCommand::Parameters(snd, [f[0], f[1], f[2]]));
+                    if let Some(n) = node {
+                        n.parameters([f[0], f[1], f[2]]);
+                    }
                     0
                 }
             }
         }
         EE_UNITS_UC_PLAY_SOUND => {
-            audio::play(a, Playback::Spatial([f[0], f[1], f[2]]), None);
+            audio::play(a, Playback::Spatial([f[0], f[1], f[2]]));
             0
         }
-        EE_UNITS_UC_STOP_SOUND => {
-            audio::submit(SoundCommand::StopUnlessLooping(a as usize));
+        EE_UNITS_UC_STOP_SOUND | EE_UNITS_UC_IS_LOOPING => {
+            let node = crate::ids::SoundInstanceHandle::from_u64(a)
+                .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id));
+            if let Some(node) = node {
+                let looping = node.looping();
+                if op == EE_UNITS_UC_IS_LOOPING {
+                    return Some(i64::from(looping));
+                }
+                node.stop(!looping);
+            }
             0
-        }
-        EE_UNITS_UC_IS_LOOPING => {
-            let mut looping = false;
-            audio::submit(SoundCommand::Looping(a as usize, &mut looping));
-            i64::from(looping)
         }
         EE_UNITS_UC_PLAY_REFERENCED => audio::referenced(a, [f[0], f[1], f[2]]) as i64,
         EE_UNITS_UC_NODE_DEREFERENCE => {
-            audio::submit(SoundCommand::Release(a as usize));
+            if let Some(id) = crate::ids::SoundInstanceHandle::from_u64(a) {
+                crate::world::game_hooks::shared().sounds.release(id);
+            }
             0
         }
         EE_UNITS_UC_SOUND_LOAD | EE_UNITS_UC_SOUND_UNLOAD => {
             let sound = SoundObjectHandle::from_raw(a as usize);
-            (crate::host::game().ee_units_media_load)(MediaRequest::Sound(sound, op == EE_UNITS_UC_SOUND_LOAD));
+            crate::units::audio::load_media(sound.raw(), op == EE_UNITS_UC_SOUND_LOAD);
             0
         }
         EE_UNITS_UC_EFFECT_LOAD_ID | EE_UNITS_UC_EFFECT_UNLOAD_ID => {
             let fx = graphic_effect(b as i32 as u32);
-            (crate::host::game().ee_units_media_load)(MediaRequest::Effect(fx, op == EE_UNITS_UC_EFFECT_LOAD_ID));
+            crate::world::effects::load_media(fx as usize, op == EE_UNITS_UC_EFFECT_LOAD_ID);
             0
         }
         EE_UNITS_UC_EFFECT_LOAD | EE_UNITS_UC_EFFECT_UNLOAD => {
-            (crate::host::game().ee_units_media_load)(MediaRequest::Effect(a, op == EE_UNITS_UC_EFFECT_LOAD));
+            crate::world::effects::load_media(a as usize, op == EE_UNITS_UC_EFFECT_LOAD);
             0
         }
         EE_UNITS_UCP_SOUND_PLAY => {
-            audio::submit(SoundCommand::OneShot(a as usize, [f[0], f[1], f[2]]));
+            audio::one_shot(a as usize, [f[0], f[1], f[2]]);
             0
         }
         EE_UNITS_UCP_PLAY_FULL => {
-            audio::play(a, Playback::Once([1.0, 0.0, 1.0]), None);
+            audio::play(a, Playback::Once([1.0, 0.0, 1.0]));
             0
         }
         EE_UNITS_UCP_TOWER_SOUND_AT => {
@@ -586,7 +586,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let snd = crate::world::game_hooks::shared()
                 .sounds
                 .handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32) as u64;
-            audio::play(snd, Playback::Once([f[0], f[1], f[2]]), None);
+            audio::play(snd, Playback::Once([f[0], f[1], f[2]]));
             0
         }
         EE_UNITS_UC_R_RTS_TILE_ADD | EE_UNITS_UCG_TILE_ADD => {
@@ -712,10 +712,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 for asset in class.assets(load) {
                     match asset {
                         ClassAsset::Effect(effect) => {
-                            (crate::host::game().ee_units_media_load)(MediaRequest::Effect(effect, load));
+                            crate::world::effects::load_media(effect as usize, load);
                         }
                         ClassAsset::Sound(sound) => {
-                            (crate::host::game().ee_units_media_load)(MediaRequest::Object(sound, load));
+                            crate::units::upgrade_media::object_media(sound as usize, load);
                         }
                         ClassAsset::Unit(index) => player_class_media(
                             a,
@@ -1191,11 +1191,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 op,
                 EE_UNITS_UC_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_COMMAND_ACQUIRE
             );
-            (crate::host::game().ee_units_media_load)(MediaRequest::Button(button, load));
+            button.load_media(load);
             0
         }
         EE_UNITS_UC_MODEL_LOAD | EE_UNITS_UC_MODEL_UNLOAD => {
-            (crate::host::game().ee_units_media_load)(MediaRequest::Object(a, op == EE_UNITS_UC_MODEL_LOAD));
+            crate::units::upgrade_media::object_media(a as usize, op == EE_UNITS_UC_MODEL_LOAD);
             0
         }
         EE_UNITS_UC_SET_CLASS_MEDIA => {
@@ -1601,7 +1601,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
             0
         }
         EE_COMBAT_SHOT_X_PLAY => {
-            audio::play(a, Playback::Spatial([at[0], at[1], at[2]]), None);
+            audio::play(a, Playback::Spatial([at[0], at[1], at[2]]));
             0
         }
         _ => return None,

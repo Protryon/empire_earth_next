@@ -133,7 +133,6 @@ pub mod ro_misc;
 pub mod ro_models;
 pub mod ro_raster;
 pub mod unit_gfx;
-pub mod unit_media;
 //
 //
 
@@ -746,7 +745,7 @@ pub(crate) fn str_free(p: P) {
 pub(crate) fn player_class_media(pl: P, class_id: i32, op: ee_sim::units::upgrade_media::Request) {
     let upg = ee_sim::units::player_upgrades::at(pl as u64, class_id as u32 as usize);
     if upg != 0 {
-        ee_sim::units::upgrade_media::game::player_media_with(upg, pl as u64, op, unit_media::ee_units_media_load);
+        ee_sim::units::upgrade_media::game::player_media(upg, pl as u64, op);
     }
 }
 
@@ -925,7 +924,7 @@ pub(crate) fn pl_upgrade_media(pl: P, idx: usize, load: bool, on_demand: i32) {
     if upg != 0 {
         use ee_sim::units::upgrade_media::Request;
         let request = if load { Request::Load(on_demand) } else { Request::Unload };
-        ee_sim::units::upgrade_media::game::player_media_with(upg, pl as u64, request, unit_media::ee_units_media_load);
+        ee_sim::units::upgrade_media::game::player_media(upg, pl as u64, request);
     }
 }
 

@@ -1135,10 +1135,7 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
         }
         EE_UNITS_PLAYER_BODY_EFFECT => return crate::world::effects::effects().graphic_effect(b as u32) as i64,
         EE_UNITS_PLAYER_BODY_MEDIA_LOAD | EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD => {
-            (crate::host::game().ee_units_media_load)(crate::units::upgrade_media::MediaRequest::Object(
-                a,
-                op == EE_UNITS_PLAYER_BODY_MEDIA_LOAD,
-            ));
+            crate::units::upgrade_media::object_media(a as usize, op == EE_UNITS_PLAYER_BODY_MEDIA_LOAD);
         }
         rest::EE_UNITS_PLAYER_BODY_SHARE_REMOVE => crate::units::player_units::share_bonus(true),
         _ => {

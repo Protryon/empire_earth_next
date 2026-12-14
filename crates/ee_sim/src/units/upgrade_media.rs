@@ -4,24 +4,34 @@
 //! The game resolves the owning upgrade separately for each field access. No
 //! world borrow crosses a database lock, sleep, or call into another host.
 
-use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle, SoundObjectHandle};
+use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
 
-/// Synchronous resource work. A true flag loads, false unloads. Sound loads
-/// report missing samples, and releasing a template reference is distinct
-/// from unloading an effect's content.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MediaRequest {
-    Object(u64, bool),
-    Sound(SoundObjectHandle, bool),
-    Button(ButtonHandle, bool),
-    Effect(u64, bool),
-    ReleaseEffect(crate::ids::AreaGraphicHandle),
+/// Mixed media lists contain graphics, sound samples and graphic effects.
+/// Resolve each resource synchronously and release the library lock before I/O.
+#[cfg(not(test))]
+pub(crate) fn object_media(handle: usize, load: bool) -> i32 {
+    if handle == 0 {
+        return 0;
+    }
+    if let Some(graphic) = crate::world::game_hooks::shared().graphics.lookup(handle) {
+        return graphic.load_media(load);
+    }
+    if let Some(result) = crate::units::audio::try_load(handle, load) {
+        return result;
+    }
+    crate::world::effects::load_media(handle, load);
+    0
 }
 
 impl ButtonHandle {
     /// Missing button numbers in object records and commands are negative.
     pub fn from_index(index: i32) -> Self {
-        usize::try_from(index).map_or(Self::NONE, |i| Self::from_ptr(ee_data::db_tables::buttons().at(i).cast()))
+        usize::try_from(index).map_or(Self::NONE, |i| Self::from_raw(ee_data::db_tables::buttons().at(i)))
+    }
+
+    /// Retain the row across texture I/O without holding the table lock.
+    pub fn load_media(self, load: bool) -> i32 {
+        ee_data::db_tables::buttons().lookup(self.raw()).map_or(0, |button| button.load_media(load))
     }
 }
 
@@ -331,11 +341,11 @@ pub mod game {
     use std::sync::atomic::Ordering;
 
     impl Media {
-        fn request(self, object: u64, load: bool) -> MediaRequest {
+        fn apply(self, object: u64, load: bool) -> i32 {
             match self {
-                Self::Model => MediaRequest::Object(object, load),
-                Self::Sound => MediaRequest::Sound(SoundObjectHandle::from_raw(object as usize), load),
-                Self::Button => MediaRequest::Button(ButtonHandle::from_raw(object as usize), load),
+                Self::Model => object_media(object as usize, load),
+                Self::Sound => crate::units::audio::load_media(object as usize, load),
+                Self::Button => ButtonHandle::from_raw(object as usize).load_media(load),
             }
         }
     }
@@ -359,15 +369,14 @@ pub mod game {
         Loading(u32, bool),
     }
 
-    struct Game<F> {
-        output: F,
+    struct Game {
         upgrade: StatsHandle,
         player: u64,
         locks: std::sync::Arc<UpgradeLocks>,
         guard: Option<(Lock, ee_base::ts::safe::SectionGuard)>,
     }
 
-    impl<F> Game<F> {
+    impl Game {
         fn snapshot(&self) -> Option<MediaSnapshot> {
             with_upgrade(self.upgrade.raw_u64(), |u| MediaSnapshot {
                 loading_media: u.is_loading_media.load(Ordering::Acquire),
@@ -392,15 +401,15 @@ pub mod game {
             });
         }
 
-        fn live(upgrade: StatsHandle, player: u64, output: F) -> Option<Self> {
+        fn live(upgrade: StatsHandle, player: u64) -> Option<Self> {
             crate::world::game_hooks::with_world(|world| {
                 world.upgrade(upgrade.raw_u64())?;
-                Some(Self { output, upgrade, player, locks: world.upgrade_locks.clone(), guard: None })
+                Some(Self { upgrade, player, locks: world.upgrade_locks.clone(), guard: None })
             })
         }
     }
 
-    impl<F: Fn(MediaRequest) -> i32> MediaHost for Game<F> {
+    impl MediaHost for Game {
         fn slot(&mut self, slot: usize) -> u64 {
             self.snapshot().map_or(0, |s| s.links.media_slot(slot))
         }
@@ -420,7 +429,7 @@ pub mod game {
             self.apply(MediaChange::Loading(which, value));
         }
         fn load(&mut self, kind: Media, object: u64) -> i32 {
-            let result = (self.output)(kind.request(object, true));
+            let result = kind.apply(object, true);
             if kind == Media::Sound {
                 result
             } else {
@@ -428,14 +437,14 @@ pub mod game {
             }
         }
         fn unload(&mut self, kind: Media, object: u64) {
-            (self.output)(kind.request(object, false));
+            kind.apply(object, false);
         }
         fn templates(&mut self, load: bool) {
             let Some(templates) = self.snapshot().map(|s| s.templates) else {
                 return;
             };
             for t in templates {
-                crate::world::game_hooks::area_records().template_media(t as u32, load, &self.output);
+                crate::world::game_hooks::area_records().template_media(t as u32, load);
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {
@@ -480,23 +489,20 @@ pub mod game {
 
     pub fn destroy_upgrade(upgrade: u64) {
         let Some(handle) = StatsHandle::from_u64(upgrade) else { return };
-        if let Some(mut h) = Game::live(handle, 0, crate::host::game().ee_units_media_load) {
+        if let Some(mut h) = Game::live(handle, 0) {
             destroy(&mut h);
         }
         drop(crate::world::unit_class_upgrade::remove_upgrade(upgrade));
     }
 
     pub(crate) fn set_slot(upgrade: StatsHandle, slot: usize, value: u64) {
-        if let Some(mut h) = Game::live(upgrade, 0, crate::host::game().ee_units_media_load) {
+        if let Some(mut h) = Game::live(upgrade, 0) {
             set(&mut h, slot, value);
         }
     }
 
     pub fn player_media(upgrade: u64, player: u64, request: Request) {
-        player_media_with(upgrade, player, request, crate::host::game().ee_units_media_load);
-    }
-    pub fn player_media_with(upgrade: u64, player: u64, request: Request, output: impl Fn(MediaRequest) -> i32) {
-        let Some(mut h) = StatsHandle::from_u64(upgrade).and_then(|u| Game::live(u, player, output)) else { return };
+        let Some(mut h) = StatsHandle::from_u64(upgrade).and_then(|u| Game::live(u, player)) else { return };
         match request {
             Request::Load(flags) => load_media(&mut h, flags),
             Request::Unload => unload_media(&mut h),

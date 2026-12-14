@@ -5,7 +5,7 @@
 use crate::tables::EeDataAnimalFields;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 /// A table of object pointers owned by Rust (stored as opaque addresses so `ee_data` stays 100% safe), with an index
 /// of the addresses it holds ([`EeDbPtrTable::contains`] without a scan).
@@ -92,8 +92,66 @@ static TERRAINS: EeDbPtrTable = EeDbPtrTable::new();
 static CLIFF_TERRAINS: EeDbPtrTable = EeDbPtrTable::new();
 static ANIMALS: AnimalTable = AnimalTable(RwLock::new(Vec::new()));
 static TERRAIN_COLORS: EeDbPtrTable = EeDbPtrTable::new();
-static BUTTONS: EeDbPtrTable = EeDbPtrTable::new();
+static BUTTONS: ButtonTable = ButtonTable(RwLock::new(ButtonRows { rows: Vec::new(), indices: BTreeMap::new() }));
 static MEDIA: EeDbPtrTable = EeDbPtrTable::new();
+
+/// Each command image owns its renderer reference and immutable database metadata.
+pub trait Button: Send + Sync {
+    fn fields(&self) -> crate::tables::EeDataButtonFields;
+    fn name(&self) -> &std::ffi::CStr;
+    fn count(&self) -> u32;
+    fn load_media(&self, load: bool) -> i32;
+}
+
+#[derive(Default)]
+struct ButtonRows {
+    rows: Vec<Option<Arc<dyn Button>>>,
+    indices: BTreeMap<usize, usize>,
+}
+
+/// Resolve identities to shared owners before calling any media services.
+#[derive(Default)]
+pub struct ButtonTable(RwLock<ButtonRows>);
+
+impl ButtonTable {
+    fn handle(row: &Arc<dyn Button>) -> usize {
+        Arc::as_ptr(row).cast::<()>() as usize
+    }
+
+    pub fn reset(&self, count: usize) {
+        let next = ButtonRows { rows: vec![None; count], indices: BTreeMap::new() };
+        let old = std::mem::replace(&mut *self.0.write().unwrap(), next);
+        // Texture destruction may itself look up another database object.
+        for row in old.rows {
+            drop(row);
+        }
+    }
+
+    pub fn set(&self, index: usize, row: impl Button + 'static) {
+        let row: Arc<dyn Button> = Arc::new(row);
+        let mut table = self.0.write().unwrap();
+        let old = table.rows[index].replace(row.clone());
+        if let Some(previous) = &old {
+            table.indices.remove(&Self::handle(previous));
+        }
+        table.indices.insert(Self::handle(&row), index);
+        drop(table);
+        drop(old);
+    }
+
+    pub fn at(&self, index: usize) -> usize {
+        self.0.read().unwrap().rows.get(index).and_then(Option::as_ref).map_or(0, Self::handle)
+    }
+
+    pub fn lookup(&self, handle: usize) -> Option<Arc<dyn Button>> {
+        let table = self.0.read().unwrap();
+        table.rows[*table.indices.get(&handle)?].clone()
+    }
+
+    pub fn snapshot(&self) -> Vec<Arc<dyn Button>> {
+        self.0.read().unwrap().rows.iter().flatten().cloned().collect()
+    }
+}
 
 /// One loaded dbanimals.dat row. The game owns the media references until unload.
 #[derive(Default)]
@@ -174,7 +232,7 @@ pub fn terrain_colors() -> &'static EeDbPtrTable {
 }
 
 /// `EEButtonObject::sTable` (db\dbbuttons.dat's button images by index).
-pub fn buttons() -> &'static EeDbPtrTable {
+pub fn buttons() -> &'static ButtonTable {
     &BUTTONS
 }
 
