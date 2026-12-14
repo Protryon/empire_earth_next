@@ -1436,41 +1436,25 @@ pub(crate) fn save_view(
     index: u32,
     io: &mut crate::units::unit_save::EeUnitsUnitSaveIo,
 ) -> Option<i32> {
-    use crate::units::dop_records::{SaveQuery, UnitEdit};
+    use crate::units::dop_records::SaveQuery;
     use crate::units::dop_save::*;
-    let edit = match op {
-        EE_UNITS_DOPS_START_ACTION => {
-            body(EE_UNITS_CU_DO_START_ACTION, unit, io.i as u32 as i32 as i64, 0, 0);
-            return Some(0);
-        }
-        EE_UNITS_DOPS_CLEAR_LAST_ATTACKER => UnitEdit::ClearLastAttacker,
-        EE_UNITS_DOPS_CLEAR_OWNER => UnitEdit::ClearOwner,
-        _ => {
-            let i = index as usize;
-            let query = match op {
-                EE_UNITS_DOPS_TURRET_ANGLE => SaveQuery::TurretAngle(i),
-                EE_UNITS_DOPS_GOAL_QUEUE_COUNT => SaveQuery::GoalQueueCount,
-                EE_UNITS_DOPS_HAS_HERD => SaveQuery::Herd,
-                EE_UNITS_DOPS_CITIZEN_QUEUE_SIZE => SaveQuery::CitizenCount,
-                EE_UNITS_DOPS_CITIZEN_VALID => SaveQuery::CitizenValid(i),
-                EE_UNITS_DOPS_CITIZEN_ID => SaveQuery::CitizenId(i),
-                EE_UNITS_DOPS_IGNORED_COUNT => SaveQuery::IgnoredCount,
-                EE_UNITS_DOPS_IGNORED_TILE_X => SaveQuery::IgnoredTileX(i),
-                EE_UNITS_DOPS_IGNORED_TILE_Y => SaveQuery::IgnoredTileY(i),
-                EE_UNITS_DOPS_IGNORED_FROM_X => SaveQuery::IgnoredFromX(i),
-                EE_UNITS_DOPS_IGNORED_FROM_Y => SaveQuery::IgnoredFromY(i),
-                EE_UNITS_DOPS_IGNORED_UNIT_ID => SaveQuery::IgnoredUnitId(i),
-                EE_UNITS_DOPS_IGNORED_TIME => SaveQuery::IgnoredTime(i),
-                EE_UNITS_DOPS_HAS_CLASS => SaveQuery::HasClass,
-                EE_UNITS_DOPS_CLASS_SCALE => SaveQuery::ClassScale,
-                EE_UNITS_DOPS_HAS_LAST_ATTACKER => SaveQuery::LastAttacker,
-                EE_UNITS_DOPS_HAS_OWNER => SaveQuery::Owner,
-                _ => return None,
-            };
-            crate::world::game_hooks::with_world(|world| query.read(world, unit, io));
-            return Some(0);
-        }
+    let i = index as usize;
+    let query = match op {
+        EE_UNITS_DOPS_TURRET_ANGLE => SaveQuery::TurretAngle(i),
+        EE_UNITS_DOPS_GOAL_QUEUE_COUNT => SaveQuery::GoalQueueCount,
+        EE_UNITS_DOPS_HAS_HERD => SaveQuery::Herd,
+        EE_UNITS_DOPS_CITIZEN_QUEUE_SIZE => SaveQuery::CitizenCount,
+        EE_UNITS_DOPS_CITIZEN_VALID => SaveQuery::CitizenValid(i),
+        EE_UNITS_DOPS_CITIZEN_ID => SaveQuery::CitizenId(i),
+        EE_UNITS_DOPS_IGNORED_COUNT => SaveQuery::IgnoredCount,
+        EE_UNITS_DOPS_IGNORED_TILE_X => SaveQuery::IgnoredTileX(i),
+        EE_UNITS_DOPS_IGNORED_TILE_Y => SaveQuery::IgnoredTileY(i),
+        EE_UNITS_DOPS_IGNORED_FROM_X => SaveQuery::IgnoredFromX(i),
+        EE_UNITS_DOPS_IGNORED_FROM_Y => SaveQuery::IgnoredFromY(i),
+        EE_UNITS_DOPS_IGNORED_UNIT_ID => SaveQuery::IgnoredUnitId(i),
+        EE_UNITS_DOPS_IGNORED_TIME => SaveQuery::IgnoredTime(i),
+        _ => return None,
     };
-    rec::with_unit_mut(unit, |u| edit.apply(u));
+    crate::world::game_hooks::with_world(|world| query.read(world, unit, io));
     Some(0)
 }

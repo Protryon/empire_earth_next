@@ -1,16 +1,8 @@
-//! The complex unit's save and load parts that were C++ loops (the units' lane, round 8; were EEComplexDoppelganger.cpp
-//! `EEUnitSaveOperation`'s compound cases and `EEComplexUnitLoadSection`): the citizen queue's, waypoints', turret
-//! angles', goal queues' and ignored targets' save sections, the path goal and the herd's part, the location and path
-//! loads, the scale, action, last attacker and owner sets, and the waypoints' and goal queues' load sections. Each
-//! C++ statement is one `EE_UNITS_DOPS_*` operation of the same callback (`EEUnitSaveOperation`), asked in the
-//! original's order; the file's primitives are the callback's (`EESavePrimitive`, the original's overloads).
-//! [`DopSaveHost`] answers the composite operations in front of the callback, under the view hosts
-//! (unit_save_views.rs).
+//! Write complex unit sections in the original stream order.
 
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::unit_load::*;
 use crate::units::unit_save::*;
 
 // ---- the statements (`op` of the callback; `index` an element; the value in io)
@@ -56,60 +48,6 @@ pub const EE_UNITS_DOPS_TILE_RESET: i32 = 420;
 pub const EE_UNITS_DOPS_HAS_HERD: i32 = 421;
 /// `mHerd->HasUnit(unit)`
 pub const EE_UNITS_DOPS_HERD_HAS_UNIT: i32 = 422;
-/// the location's `Load(file)` (a `GETransformation`; the result)
-pub const EE_UNITS_DOPS_LOCATION_LOAD: i32 = 423;
-/// `mPhysicalModel.SetLocation(` the location `)`
-pub const EE_UNITS_DOPS_SET_LOCATION: i32 = 425;
-/// the tile's `Load(file)` (the result)
-pub const EE_UNITS_DOPS_TILE_LOAD: i32 = 426;
-/// `gPathManager.AddPending(mUnitID, the tile)`
-pub const EE_UNITS_DOPS_ADD_PENDING: i32 = 427;
-/// `io.i = GetIsLoadingScenario()`
-pub const EE_UNITS_DOPS_LOADING_SCENARIO: i32 = 428;
-/// `io.i = GetUnitClass() != NULL`
-pub const EE_UNITS_DOPS_HAS_CLASS: i32 = 429;
-/// `io.f = GetUnitClass()->GetScale()`
-pub const EE_UNITS_DOPS_CLASS_SCALE: i32 = 430;
-/// `mPhysicalModel.SetScale(io.f)`
-pub const EE_UNITS_DOPS_SET_SCALE: i32 = 431;
-/// `GetUnitClass()->FindAction(io.i) != NULL` (the result)
-pub const EE_UNITS_DOPS_FINDS_ACTION: i32 = 432;
-/// `StartAction(io.i)`
-pub const EE_UNITS_DOPS_START_ACTION: i32 = 433;
-/// `io.i = mLastAttacker != NULL`
-pub const EE_UNITS_DOPS_HAS_LAST_ATTACKER: i32 = 434;
-/// `mLastAttacker->Dereference()`
-pub const EE_UNITS_DOPS_DEREFERENCE_LAST_ATTACKER: i32 = 435;
-/// `mLastAttacker = NULL`
-pub const EE_UNITS_DOPS_CLEAR_LAST_ATTACKER: i32 = 436;
-/// `io.i = mOwner != NULL`
-pub const EE_UNITS_DOPS_HAS_OWNER: i32 = 437;
-/// `mOwner->Dereference()`
-pub const EE_UNITS_DOPS_DEREFERENCE_OWNER: i32 = 438;
-/// `mOwner = NULL`
-pub const EE_UNITS_DOPS_CLEAR_OWNER: i32 = 439;
-/// `mWaypoints.clear()`
-pub const EE_UNITS_DOPS_WAYPOINTS_CLEAR: i32 = 440;
-/// the waypoint's `mLocation.Load(file)` (the result)
-pub const EE_UNITS_DOPS_WAYPOINT_LOAD_LOCATION: i32 = 441;
-/// the waypoint's `mDistance = io.f`
-pub const EE_UNITS_DOPS_SET_WAYPOINT_DISTANCE: i32 = 442;
-/// the waypoint's `mStartDistance = io.f`
-pub const EE_UNITS_DOPS_SET_WAYPOINT_START_DISTANCE: i32 = 443;
-/// `mWaypoints.push_back(` the waypoint `)`
-pub const EE_UNITS_DOPS_WAYPOINT_PUSH: i32 = 444;
-/// `mGoalQueues[index].Load(major, minor, file)` (the result)
-pub const EE_UNITS_DOPS_GOAL_QUEUE_LOAD: i32 = 446;
-/// the spare queue's (`*context.mGoals`) `Load(major, minor, file)` (the result)
-pub const EE_UNITS_DOPS_SPARE_QUEUE_LOAD: i32 = 447;
-/// `file.Read(mConversionEffect.mValue)` (the result)
-pub const EE_UNITS_DOPS_READ_CONVERSION_EFFECT: i32 = 448;
-/// `file.Read(mHealEffect.mValue)` (the result)
-pub const EE_UNITS_DOPS_READ_HEAL_EFFECT: i32 = 449;
-
-/// `kActionIdle`'s stand-in for a saved action 0
-const ACTION_IDLE: i64 = 5000;
-
 /// The callback with the composite operations answered in front of it.
 pub(crate) struct DopSaveHost<'a, H: SaveHost> {
     pub(crate) inner: &'a mut H,
@@ -132,10 +70,6 @@ impl<H: SaveHost> DopSaveHost<'_, H> {
     }
     fn result(&mut self, op: i32, index: u32) -> i32 {
         self.inner.op(op, index, &mut EeUnitsUnitSaveIo::default())
-    }
-    fn put(&mut self, op: i32, io: EeUnitsUnitSaveIo) -> i32 {
-        let mut io = io;
-        self.inner.op(op, 0, &mut io)
     }
     fn long(&mut self, v: i64) -> i32 {
         self.inner.write_long(v as i32)
@@ -267,131 +201,7 @@ impl<H: SaveHost> DopSaveHost<'_, H> {
             _ => return None,
         })
     }
-
-    /// The load parts (`EE_UNITS_UNIT_LOAD_PART_*`) this host reads; None for the others.
-    fn load_part(&mut self, index: u32) -> Option<i32> {
-        Some(match index {
-            EE_UNITS_UNIT_LOAD_PART_LOCATION => {
-                let r = self.result(EE_UNITS_DOPS_LOCATION_LOAD, 0);
-                if r == 0 {
-                    self.result(EE_UNITS_DOPS_SET_LOCATION, 0);
-                }
-                r
-            }
-            EE_UNITS_UNIT_LOAD_PART_PATH => {
-                self.result(EE_UNITS_DOPS_TILE_RESET, 0);
-                let mut has_path = false;
-                let mut r = self.inner.read_bool(&mut has_path);
-                if r == 0 {
-                    r = self.result(EE_UNITS_DOPS_TILE_LOAD, 0);
-                }
-                if !has_path {
-                    self.result(EE_UNITS_DOPS_ADD_PENDING, 0);
-                }
-                r
-            }
-            _ => return None,
-        })
-    }
-
-    /// The load sets (`EE_UNITS_UNIT_LOAD_SET_*`) this host does; false for the others.
-    fn load_set(&mut self, index: u32, io: &EeUnitsUnitSaveIo) -> bool {
-        match index {
-            EE_UNITS_UNIT_LOAD_SET_SCALE => {
-                let mut scale = io.f;
-                if self.yes(EE_UNITS_DOPS_LOADING_SCENARIO) || scale == 0.0 {
-                    if !self.yes(EE_UNITS_DOPS_HAS_CLASS) {
-                        if scale == 0.0 {
-                            scale = 1.0;
-                        }
-                    } else {
-                        scale = self.f(EE_UNITS_DOPS_CLASS_SCALE, 0);
-                    }
-                }
-                self.put(EE_UNITS_DOPS_SET_SCALE, EeUnitsUnitSaveIo { f: scale, ..Default::default() });
-            }
-            EE_UNITS_UNIT_LOAD_SET_ACTION => {
-                let mut value = io.i as u32;
-                if self.yes(EE_UNITS_DOPS_HAS_CLASS)
-                    && self.put(EE_UNITS_DOPS_FINDS_ACTION, EeUnitsUnitSaveIo { i: value as i64, ..Default::default() })
-                        != 0
-                {
-                    if value == 0 {
-                        value = ACTION_IDLE as u32;
-                    }
-                    self.put(EE_UNITS_DOPS_START_ACTION, EeUnitsUnitSaveIo { i: value as i64, ..Default::default() });
-                }
-            }
-            EE_UNITS_UNIT_LOAD_SET_LAST_ATTACKER_CLEAR => {
-                if self.yes(EE_UNITS_DOPS_HAS_LAST_ATTACKER) {
-                    self.result(EE_UNITS_DOPS_DEREFERENCE_LAST_ATTACKER, 0);
-                }
-                self.result(EE_UNITS_DOPS_CLEAR_LAST_ATTACKER, 0);
-            }
-            EE_UNITS_UNIT_LOAD_SET_OWNER_CLEAR => {
-                if self.yes(EE_UNITS_DOPS_HAS_OWNER) {
-                    self.result(EE_UNITS_DOPS_DEREFERENCE_OWNER, 0);
-                }
-                self.result(EE_UNITS_DOPS_CLEAR_OWNER, 0);
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    /// The load sections (`EE_UNITS_UNIT_LOAD_SECTION_*`) this host reads; None for the others.
-    fn load_section(&mut self, index: u32) -> Option<i32> {
-        Some(match index {
-            EE_UNITS_UNIT_LOAD_SECTION_WAYPOINTS => {
-                self.result(EE_UNITS_DOPS_WAYPOINTS_CLEAR, 0);
-                let mut count = 0;
-                let mut r = self.inner.read_long(&mut count);
-                let mut p = 0;
-                while p < count && r == 0 {
-                    r = self.result(EE_UNITS_DOPS_WAYPOINT_LOAD_LOCATION, 0);
-                    if r == 0 {
-                        let mut io = EeUnitsUnitSaveIo::default();
-                        r = self.inner.read_float(&mut io.f);
-                        self.put(EE_UNITS_DOPS_SET_WAYPOINT_DISTANCE, io);
-                        if r == 0 {
-                            let mut io = EeUnitsUnitSaveIo::default();
-                            r = self.inner.read_float(&mut io.f);
-                            self.put(EE_UNITS_DOPS_SET_WAYPOINT_START_DISTANCE, io);
-                            if r == 0 {
-                                self.result(EE_UNITS_DOPS_WAYPOINT_PUSH, 0);
-                            }
-                        }
-                    }
-                    p += 1;
-                }
-                r
-            }
-            EE_UNITS_UNIT_LOAD_SECTION_GOAL_QUEUES => {
-                let mut count = 0;
-                let mut r = self.inner.read_ulong(&mut count);
-                for goal in 0..count {
-                    if r == 0 {
-                        let queues = self.i(EE_UNITS_DOPS_GOAL_QUEUE_COUNT, 0) as u64;
-                        r = if (goal as u64) < queues {
-                            self.result(EE_UNITS_DOPS_GOAL_QUEUE_LOAD, goal as u32)
-                        } else {
-                            self.result(EE_UNITS_DOPS_SPARE_QUEUE_LOAD, 0)
-                        };
-                    }
-                }
-                if r == 0 {
-                    r = self.result(EE_UNITS_DOPS_READ_CONVERSION_EFFECT, 0);
-                    if r == 0 {
-                        r = self.result(EE_UNITS_DOPS_READ_HEAL_EFFECT, 0);
-                    }
-                }
-                r
-            }
-            _ => return None,
-        })
-    }
 }
-
 impl<H: SaveHost> crate::units::save_prim::SaveIo for DopSaveHost<'_, H> {
     fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
         self.inner.transfer(field)
@@ -402,19 +212,12 @@ impl<H: SaveHost> SaveHost for DopSaveHost<'_, H> {
         let answer = match op {
             EE_UNITS_UNIT_SAVE_SECTION => self.save_section(index),
             EE_UNITS_UNIT_SAVE_PART => self.save_part(index),
-            EE_UNITS_UNIT_LOAD_PART => self.load_part(index),
-            EE_UNITS_UNIT_LOAD_SECTION => self.load_section(index),
-            EE_UNITS_UNIT_LOAD_SET => self.load_set(index, io).then_some(0),
             _ => None,
         };
         match answer {
             Some(r) => r,
             None => self.inner.op(op, index, io),
         }
-    }
-
-    fn register_live_state(&mut self, state: crate::units::dop_load::EeUnitsLiveState) {
-        self.inner.register_live_state(state);
     }
 }
 
