@@ -97,10 +97,9 @@ pub(crate) fn with_camera<R>(body: impl FnOnce(&mut EeAppCameraFields, &mut Came
     r
 }
 
-/// The scenario's camera statements (ee_sim scenario world_views.rs `EE_SCENARIO_CAMERA_*`), on the world's camera.
+/// Apply one scenario command to the live camera.
 fn scenario_camera(command: ee_sim::scenario::world_views::ScenarioCameraCommand<'_>) -> i64 {
-    use ee_sim::scenario::world_views::*;
-    use ScenarioCameraCommand as Cmd;
+    use ee_sim::scenario::world_views::ScenarioCameraCommand as Cmd;
     match command {
         Cmd::SetOffset(pt) => with_camera(|c, h| camera::set_offset(c, h, *pt, true)),
         Cmd::SetLocation(pt) => set_location(pt, true, false),
@@ -122,21 +121,18 @@ fn scenario_camera(command: ee_sim::scenario::world_views::ScenarioCameraCommand
             let f = fields_mut();
             *t = camera::offset_turn(f, f.mFraction);
         }
-        Cmd::Scalar(op, a) => match op {
-            EE_SCENARIO_CAMERA_RESET_PATH => reset_path(),
-            EE_SCENARIO_CAMERA_CLEAR_A => clear_unit_a(),
-            EE_SCENARIO_CAMERA_CLEAR_B => clear_unit_b(),
-            EE_SCENARIO_CAMERA_TURN_RESET => fields_mut().mTurnYaw = 0.0,
-            EE_SCENARIO_CAMERA_SET_MODE => set_mode(a as i32),
-            EE_SCENARIO_CAMERA_SET_CHANGED => set_changed(),
-            EE_SCENARIO_CAMERA_UPDATE => update(0.0),
-            EE_SCENARIO_CAMERA_MODE => return fields_mut().mMode as i64,
-            EE_SCENARIO_CAMERA_ZOOM => return zoom().to_bits() as i64,
-            EE_SCENARIO_CAMERA_SET_ZOOM => set_zoom(f32::from_bits(a as u32)),
-            EE_SCENARIO_CAMERA_KEYS => return keys().len() as i64,
-            EE_SCENARIO_CAMERA_PATH_INDEX => return fields_mut().mPathIndex as i64,
-            _ => {}
-        },
+        Cmd::ResetPath => reset_path(),
+        Cmd::ClearA => clear_unit_a(),
+        Cmd::ClearB => clear_unit_b(),
+        Cmd::TurnReset => fields_mut().mTurnYaw = 0.0,
+        Cmd::SetMode(mode) => set_mode(mode),
+        Cmd::SetChanged => set_changed(),
+        Cmd::Update => update(0.0),
+        Cmd::Mode => return fields_mut().mMode as i64,
+        Cmd::Zoom => return zoom().to_bits() as i64,
+        Cmd::SetZoom(level) => set_zoom(level),
+        Cmd::Keys => return keys().len() as i64,
+        Cmd::PathIndex => return fields_mut().mPathIndex as i64,
     }
     0
 }

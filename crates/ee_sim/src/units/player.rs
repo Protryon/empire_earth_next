@@ -1191,21 +1191,21 @@ pub(crate) fn requeue(r: &EeUnitsPlayerRefs) {
     with_ref(r, |p| p.requeue());
 }
 
-/// The queue's own operations on unit type `a`: `what` 0 `EraseQueuedImprovements`, 1 `MoveQueuedImprovements(a, b)`,
-/// 2 the portrait's improvement (the result: the first queued, 0x10 none).
-pub fn ee_units_queued_op(q: &mut EeUnitsQueued, what: u32, a: u32, b: u32) -> u32 {
-    match what {
-        0 => {
-            q.map.remove(&a);
-        }
-        1 => {
-            if let Some(entry) = q.map.remove(&a) {
-                q.map.insert(b, entry);
-            }
-        }
-        _ => return q.map.get(&a).map_or(0x10, |e| e.1.first().copied().unwrap_or(0x10)),
+impl EeUnitsQueued {
+    pub fn erase(&mut self, unit_type: u32) {
+        self.map.remove(&unit_type);
     }
-    0
+
+    pub fn move_improvements(&mut self, from: u32, to: u32) {
+        if let Some(entry) = self.map.remove(&from) {
+            self.map.insert(to, entry);
+        }
+    }
+
+    /// The portrait uses 0x10 when no improvement is queued.
+    pub fn first_improvement(&self, unit_type: u32) -> u32 {
+        self.map.get(&unit_type).and_then(|entry| entry.1.first()).copied().unwrap_or(0x10)
+    }
 }
 
 /// The portrait's progress of unit type `a` (its timer; 0 without an entry).

@@ -12,8 +12,6 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
-
 use crate::app::teams_ffi::TeamChange;
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerHost};
 
@@ -279,17 +277,12 @@ pub fn set_world_stance(ids: [u32; 2], players: [u64; 2], stance: u32, map: bool
     }
 }
 
-// ---- the C ABI
-/// The diplomacy on player `other` (an `EEPlayer*`): `what` 0 `SetDiplomaticStance(other, stance, map)` (`flag`:
-/// a map), 1 `AddSightSharer(other)`, 2 `RemoveSightSharer(other)`, 3 `SetSharedLOS(flag)`.
-pub fn ee_units_player_diplomacy(refs: &EeUnitsPlayerRefs, what: u32, other: *mut c_void, stance: u32, flag: bool) {
-    let other = other as i64;
-    with_ref(refs, |p| match what {
-        0 => p.set_diplomatic_stance(other, stance, flag),
-        1 => p.sight_sharer(other, true),
-        2 => p.sight_sharer(other, false),
-        _ => p.set_shared_los(flag),
-    })
+pub fn set_stance(refs: &EeUnitsPlayerRefs, other: u64, stance: u32, map: bool) {
+    with_ref(refs, |p| p.set_diplomatic_stance(other as i64, stance, map))
+}
+
+pub fn set_shared_los(refs: &EeUnitsPlayerRefs, enabled: bool) {
+    with_ref(refs, |p| p.set_shared_los(enabled))
 }
 
 #[cfg(test)]

@@ -414,14 +414,15 @@ pub fn ee_combat_attack_of(goal: u64) -> EeCombatAttackGoal {
     attack_of(goal)
 }
 
-/// `SetAttacker(attacker)` (`which` 0) or `SetSidestepCount(count)` (1): one field of the record.
-pub fn ee_combat_attack_set_field(goal: u64, which: i32, value: u64) {
+pub fn set_attacker(goal: u64, attacker: u64) {
     let mut r = attack_of(goal);
-    if which == 0 {
-        r.attacker = value;
-    } else {
-        r.sidestep = value as u32;
-    }
+    r.attacker = attacker;
+    put(goal, r);
+}
+
+pub fn set_sidestep_count(goal: u64, count: u32) {
+    let mut r = attack_of(goal);
+    r.sidestep = count;
     put(goal, r);
 }
 

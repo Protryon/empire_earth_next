@@ -459,12 +459,12 @@ fn the_queue_ffi_erases_moves_and_reads() {
     q.map.insert(3, (2.5, vec![9, 1]));
     assert_eq!(ee_units_queued_timer(&q, 3), 2.5);
     assert_eq!(ee_units_queued_timer(&q, 4), 0.0);
-    assert_eq!(ee_units_queued_op(&mut q, 2, 3, 0), 9);
-    assert_eq!(ee_units_queued_op(&mut q, 2, 4, 0), 0x10);
-    ee_units_queued_op(&mut q, 1, 3, 8);
+    assert_eq!(q.first_improvement(3), 9);
+    assert_eq!(q.first_improvement(4), 0x10);
+    q.move_improvements(3, 8);
     assert_eq!(q.map.keys().copied().collect::<Vec<_>>(), [8]);
     let d = ee_units_queued_digest(&q);
-    ee_units_queued_op(&mut q, 0, 8, 0);
+    q.erase(8);
     assert!(q.map.is_empty());
     assert_ne!(d, ee_units_queued_digest(&q));
 }

@@ -261,13 +261,7 @@ pub(crate) fn lists(op: u32, _p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         EE_SCREENS_SEPX_SET_LOS => {
             let player = crate::gamecpp::records::g_player(i[0] as usize) as u64;
             if let Some(refs) = ee_sim::units::player::refs_of(player) {
-                ee_sim::units::player_diplomacy::ee_units_player_diplomacy(
-                    &refs,
-                    3,
-                    core::ptr::null_mut(),
-                    0,
-                    i[3] != 0,
-                );
+                ee_sim::units::player_diplomacy::set_shared_los(&refs, i[3] != 0);
             }
             return Some(0);
         }

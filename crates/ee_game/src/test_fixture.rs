@@ -472,7 +472,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             let has_map = !rec::g_rts().mMap.is_null();
             let refs = ee_sim::units::player::ee_units_player_refs(cptr(p));
             {
-                ee_sim::units::player_diplomacy::ee_units_player_diplomacy(&refs, 0, ptr(a[0] as usize), 0, has_map);
+                ee_sim::units::player_diplomacy::set_stance(&refs, a[0] as u64, 0, has_map);
             }
             0
         }

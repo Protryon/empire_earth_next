@@ -194,7 +194,7 @@ impl MoveHost for ClsGame {
         crate::combat::goal_attack::ee_combat_attack_of(goal).sidestep as u32
     }
     fn set_sidestep_count(&mut self, goal: u64, n: u32) {
-        crate::combat::goal_attack::ee_combat_attack_set_field(goal, 1, u64::from(n));
+        crate::combat::goal_attack::set_sidestep_count(goal, n);
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
         rec::complex_handle(crate::combat::goal_attack::attack_of(goal).target)

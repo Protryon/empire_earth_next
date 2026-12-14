@@ -162,9 +162,10 @@ fn the_unit_change_reads_the_context_s_unit() {
 
 #[test]
 fn the_camera_statements_of_effects() {
-    assert_eq!(effect_camera_op(WorldOp::CameraMode), Some((EE_SCENARIO_CAMERA_SET_MODE, 3)));
-    assert_eq!(effect_camera_op(WorldOp::CameraSetZoom(0.75)), Some((EE_SCENARIO_CAMERA_SET_ZOOM, bits(0.75))));
-    assert_eq!(effect_camera_op(WorldOp::Detach(0)), None);
+    use ScenarioCameraCommand as Cmd;
+    assert!(matches!(effect_camera_op(WorldOp::CameraMode), Some(Cmd::SetMode(3))));
+    assert!(matches!(effect_camera_op(WorldOp::CameraSetZoom(0.75)), Some(Cmd::SetZoom(0.75))));
+    assert!(effect_camera_op(WorldOp::Detach(0)).is_none());
 }
 
 #[test]

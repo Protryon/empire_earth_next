@@ -242,7 +242,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     fn move_queued(&mut self, target: ClassTarget, to: u32) {
         crate::world::game_hooks::with_world_mut(|w| {
             if let Some(p) = w.player_by_handle_mut(target.player as u64) {
-                crate::units::player::ee_units_queued_op(&mut p.fields.mQueued, 1, target.unit_type, to);
+                p.fields.mQueued.move_improvements(target.unit_type, to);
             }
         });
     }

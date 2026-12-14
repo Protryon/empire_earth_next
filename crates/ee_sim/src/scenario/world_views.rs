@@ -388,9 +388,9 @@ fn answer_from(
             let h = |v: Option<u64>| v.unwrap_or(0) as i64;
             let effect = || look.effect(ctx_host.effect);
             let b = |v: bool| Some(v as i64);
-            if let Some((c, x)) = effect_camera_op(op) {
+            if let Some(command) = effect_camera_op(op) {
                 // the camera's statements (gamecpp camera_io.rs)
-                camera(c, x)?;
+                camera_command(command)?;
                 return Some(0);
             }
             if crate::scenario::run_state::is_op(op) {
@@ -889,8 +889,8 @@ pub(super) fn capture_clock() -> crate::scenario::sm_capture::CaptureClock {
         return CaptureClock::default();
     };
     state.weather = environment != 0 && environment_enabled(environment).unwrap_or(false);
-    state.keys = camera(EE_SCENARIO_CAMERA_KEYS, 0).unwrap_or_default() as u32;
-    state.path = camera(EE_SCENARIO_CAMERA_PATH_INDEX, 0).unwrap_or_default() as u32;
+    state.keys = camera_command(ScenarioCameraCommand::Keys).unwrap_or_default() as u32;
+    state.path = camera_command(ScenarioCameraCommand::PathIndex).unwrap_or_default() as u32;
     state
 }
 
@@ -1051,35 +1051,20 @@ pub(super) fn capture_goal_kind(goal: u64) -> i32 {
     }
 }
 
-// ---- the camera's statements (`EECameraControl`'s: gamecpp camera_io.rs, which registers them at start-up)
-/// `ResetPath()`.
-pub const EE_SCENARIO_CAMERA_RESET_PATH: u32 = 0;
-/// `ClearUnitA()`.
-pub const EE_SCENARIO_CAMERA_CLEAR_A: u32 = 1;
-/// `ClearUnitB()`.
-pub const EE_SCENARIO_CAMERA_CLEAR_B: u32 = 2;
-/// `mTurnYaw = 0.0f`.
-pub const EE_SCENARIO_CAMERA_TURN_RESET: u32 = 3;
-/// `SetMode(a)`.
-pub const EE_SCENARIO_CAMERA_SET_MODE: u32 = 4;
-/// `SetChanged()`.
-pub const EE_SCENARIO_CAMERA_SET_CHANGED: u32 = 5;
-/// `Update(0.0f)`.
-pub const EE_SCENARIO_CAMERA_UPDATE: u32 = 6;
-/// `mMode`.
-pub const EE_SCENARIO_CAMERA_MODE: u32 = 7;
-/// `GetZoom()` (`mZoom`), its bits.
-pub const EE_SCENARIO_CAMERA_ZOOM: u32 = 8;
-/// `SetZoom(a's float)`.
-pub const EE_SCENARIO_CAMERA_SET_ZOOM: u32 = 9;
-/// `mKeys.size()`.
-pub const EE_SCENARIO_CAMERA_KEYS: u32 = 10;
-/// `mPathIndex`.
-pub const EE_SCENARIO_CAMERA_PATH_INDEX: u32 = 11;
-
 /// Cinematic key operations borrow the actual source or destination field for one call.
 pub enum ScenarioCameraCommand<'a> {
-    Scalar(u32, i64),
+    ResetPath,
+    ClearA,
+    ClearB,
+    TurnReset,
+    SetMode(i32),
+    SetChanged,
+    Update,
+    Mode,
+    Zoom,
+    SetZoom(f32),
+    Keys,
+    PathIndex,
     SetOffset(&'a ee_base::math::types::Ge3DPoint),
     SetLocation(&'a ee_base::math::types::Ge3DPoint),
     SetViewTurn(&'a ee_base::math::types::GeTransformation),
@@ -1107,7 +1092,7 @@ fn restore_key(key: &crate::scenario::store::ScenarioCameraKey, mut call: impl F
 
 #[cfg(not(test))]
 pub(super) fn camera_zoom() -> f32 {
-    f32::from_bits(camera(EE_SCENARIO_CAMERA_ZOOM, 0).unwrap_or_default() as u32)
+    f32::from_bits(camera_command(ScenarioCameraCommand::Zoom).unwrap_or_default() as u32)
 }
 #[cfg(not(test))]
 pub(super) fn save_camera(mid: crate::ids::ScenarioManagerId) {
@@ -1117,7 +1102,7 @@ pub(super) fn save_camera(mid: crate::ids::ScenarioManagerId) {
         camera_command(cmd);
     });
     with_manager_mut(mid, |m| m.camera_key = key);
-    let mode = camera(EE_SCENARIO_CAMERA_MODE, 0).unwrap_or_default() as i32;
+    let mode = camera_command(ScenarioCameraCommand::Mode).unwrap_or_default() as i32;
     with_manager_mut(mid, |m| m.fields.mSavedCameraMode = mode);
     let zoom = camera_zoom();
     with_manager_mut(mid, |m| m.fields.mSavedZoom = zoom);
@@ -1125,31 +1110,31 @@ pub(super) fn save_camera(mid: crate::ids::ScenarioManagerId) {
 }
 #[cfg(not(test))]
 fn reset_camera() {
-    camera(EE_SCENARIO_CAMERA_RESET_PATH, 0);
-    camera(EE_SCENARIO_CAMERA_CLEAR_B, 0);
-    camera(EE_SCENARIO_CAMERA_CLEAR_A, 0);
+    camera_command(ScenarioCameraCommand::ResetPath);
+    camera_command(ScenarioCameraCommand::ClearB);
+    camera_command(ScenarioCameraCommand::ClearA);
 }
 #[cfg(not(test))]
 pub(super) fn restore_camera(mid: crate::ids::ScenarioManagerId) {
     use crate::scenario::store::with_manager;
     reset_camera();
-    camera(EE_SCENARIO_CAMERA_TURN_RESET, 0);
+    camera_command(ScenarioCameraCommand::TurnReset);
     let mode = with_manager(mid, |m| m.fields.mSavedCameraMode).expect("live manager");
-    camera(EE_SCENARIO_CAMERA_SET_MODE, i64::from(mode));
+    camera_command(ScenarioCameraCommand::SetMode(mode));
     let zoom = with_manager(mid, |m| m.fields.mSavedZoom).expect("live manager");
-    camera(EE_SCENARIO_CAMERA_SET_ZOOM, i64::from(zoom.to_bits()));
+    camera_command(ScenarioCameraCommand::SetZoom(zoom));
     let key = with_manager(mid, |m| m.camera_key).expect("live manager");
     restore_key(&key, |cmd| {
         camera_command(cmd);
     });
-    camera(EE_SCENARIO_CAMERA_SET_CHANGED, 0);
-    camera(EE_SCENARIO_CAMERA_UPDATE, 0);
+    camera_command(ScenarioCameraCommand::SetChanged);
+    camera_command(ScenarioCameraCommand::Update);
 }
 #[cfg(not(test))]
 pub(super) fn clear_dialog_camera() {
-    camera(EE_SCENARIO_CAMERA_CLEAR_A, 0);
-    camera(EE_SCENARIO_CAMERA_CLEAR_B, 0);
-    camera(EE_SCENARIO_CAMERA_SET_MODE, 0);
+    camera_command(ScenarioCameraCommand::ClearA);
+    camera_command(ScenarioCameraCommand::ClearB);
+    camera_command(ScenarioCameraCommand::SetMode(0));
 }
 pub type EeScenarioCameraFn = fn(ScenarioCameraCommand<'_>) -> i64;
 static CAMERA: std::sync::OnceLock<EeScenarioCameraFn> = std::sync::OnceLock::new();
@@ -1157,11 +1142,6 @@ static CAMERA: std::sync::OnceLock<EeScenarioCameraFn> = std::sync::OnceLock::ne
 /// ee_game's camera (its first registration stands: one world, one camera).
 pub fn register_camera(f: EeScenarioCameraFn) {
     let _ = CAMERA.set(f);
-}
-
-/// The camera's statement `op` (None before ee_game registered the camera).
-fn camera(op: u32, a: i64) -> Option<i64> {
-    camera_command(ScenarioCameraCommand::Scalar(op, a))
 }
 
 pub(crate) fn camera_command(command: ScenarioCameraCommand<'_>) -> Option<i64> {
@@ -1183,12 +1163,12 @@ fn environment_enabled(manager: u64) -> Option<bool> {
     ENVIRONMENT.get().map(|f| f(manager))
 }
 
-fn effect_camera_op(op: WorldOp) -> Option<(u32, i64)> {
+fn effect_camera_op(op: WorldOp) -> Option<ScenarioCameraCommand<'static>> {
     Some(match op {
-        WorldOp::CameraReset => (EE_SCENARIO_CAMERA_RESET_PATH, 0),
-        WorldOp::CameraTurnReset => (EE_SCENARIO_CAMERA_TURN_RESET, 0),
-        WorldOp::CameraMode => (EE_SCENARIO_CAMERA_SET_MODE, 3),
-        WorldOp::CameraSetZoom(level) => (EE_SCENARIO_CAMERA_SET_ZOOM, bits(level)),
+        WorldOp::CameraReset => ScenarioCameraCommand::ResetPath,
+        WorldOp::CameraTurnReset => ScenarioCameraCommand::TurnReset,
+        WorldOp::CameraMode => ScenarioCameraCommand::SetMode(3),
+        WorldOp::CameraSetZoom(level) => ScenarioCameraCommand::SetZoom(level),
         _ => return None,
     })
 }

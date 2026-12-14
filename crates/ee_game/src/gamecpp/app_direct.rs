@@ -27,10 +27,10 @@ pub(crate) fn num_pending(player: P) -> i64 {
     player_op(player as u64, PlayerList::Pending, ListOp::Len) as u32 as i64
 }
 
-/// `ee_units_player_diplomacy(EEPlayerRefs(player), 0, other, stance, flag)`.
+/// Apply a stance between two live player records.
 pub(crate) fn set_stance(player: P, other: P, stance: u32, flag: bool) {
     let refs = ee_sim::units::player::refs_of(player as u64).expect("a player host");
-    ee_sim::units::player_diplomacy::ee_units_player_diplomacy(&refs, 0, other as *mut c_void, stance, flag);
+    ee_sim::units::player_diplomacy::set_stance(&refs, other as u64, stance, flag);
 }
 
 /// `ee_gfx_manager_clear(manager->mRust)` (`mRust` is EEEffectManager's only member).
