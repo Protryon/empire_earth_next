@@ -322,13 +322,9 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
         }
         EE_CP_PLACE_SITE_THREAT => b(crate::ai::next_game::next_site_threat(p(me), v0, v1, false).0 != 0),
         EE_CP_PLACE_RANDOM => super::herd_world::random_long(0, v0) as i64,
-        EE_CP_PLACE_SPACE_DOCK_OPEN => b(crate::units::uu_cloak::game::ee_units_ck_body(
-            crate::units::uu_cloak::EE_UNITS_CK_DO_SPACE_DOCK_SITE_OPEN,
-            me,
-            0,
-            v0 as i64,
-            v1 as i64,
-        ) != 0),
+        EE_CP_PLACE_SPACE_DOCK_OPEN => {
+            b(crate::units::uu_cloak::space_dock_site_open(&mut crate::units::uu_cloak::game::Game, v0, v1, me))
+        }
 
         // ---- the centres' (EE_CP_CENTER_*)
         EE_CP_CENTER_UNIT_REFERENCE => {

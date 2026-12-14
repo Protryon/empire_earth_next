@@ -172,23 +172,11 @@ mod live {
         fn space_site_open(&self, g: u64) -> bool {
             let p = self.placement(g);
             let [x, y] = p.tile;
-            uu_cloak::game::ee_units_ck_body(
-                uu_cloak::EE_UNITS_CK_DO_SPACE_DOCK_SITE_OPEN,
-                p.player,
-                0,
-                x.into(),
-                y.into(),
-            ) != 0
+            uu_cloak::space_dock_site_open(&mut uu_cloak::game::Game, x, y, p.player)
         }
         fn space_yaw(&self, g: u64) -> f32 {
             let [x, y] = self.placement(g).tile;
-            f32::from_bits(uu_cloak::game::ee_units_ck_body(
-                uu_cloak::EE_UNITS_CK_DO_SPACE_DOCK_YAW,
-                0,
-                0,
-                x.into(),
-                y.into(),
-            ) as u32)
+            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Game, x, y)
         }
         fn facing(&self, [x, y]: [i32; 2], airport: bool) -> usize {
             ucn_noted::ee_units_ucn_facing(if airport { 2 } else { 0 }, x, y) as usize

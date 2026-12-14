@@ -932,7 +932,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             use crate::units::uu_cloak::{game::Game, land_continent_of};
-            let planet = land_continent_of(&mut Game::default(), unit);
+            let planet = land_continent_of(&mut Game, unit);
             self.edit_unit(unit, UnitEdit::Planet(planet));
         }
         #[cfg(test)]

@@ -951,17 +951,11 @@ pub(crate) fn mg_queue_key(unit: usize, index: u32) -> i64 {
     let target = r::unit_handle_opt(r::cx(complex_of(unit)).mCitizenBuildQueue[index as usize]);
     r::uc(class_of(target)).mTechnology as i64
 }
-fn cloak(what: i32, unit: usize) {
-    // cbindgen:ignore
-    use ee_sim::units::uu_cloak::game::ee_units_ck_body;
-    // SAFETY: the live unit
-    ee_units_ck_body(what, unit as u64, 0, 0, 0);
-}
 pub(crate) fn mg_remove_cloak(unit: usize) {
-    cloak(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT, unit)
+    ee_sim::units::uu_cloak::remove_cloak_effect(&mut ee_sim::units::uu_cloak::game::Game, unit as u64)
 }
 pub(crate) fn mg_add_cloak(unit: usize) {
-    cloak(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_ADD_CLOAK_EFFECT, unit)
+    ee_sim::units::uu_cloak::add_cloak_effect(&mut ee_sim::units::uu_cloak::game::Game, unit as u64)
 }
 pub(crate) fn pt_researched(unit: usize) -> i64 {
     super::hud_views::portrait_queue(unit).0.unwrap_or(0x10) as i32 as i64
