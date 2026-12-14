@@ -628,11 +628,11 @@ fn load_unit_data(m: P) {
                 if (hack as i64) < crate::tech_tree::objects::class_count()
                     && crate::tech_tree::objects::class_at(hack as i64) != 0
                 {
-                    md::preload_post(ee_sim::host::PreloadPost {
-                        message: if load { 0x404 } else { 0x409 },
-                        player: prts(world_player(i as i64)).mPlayerID as i32,
-                        value: hack as i32,
-                    });
+                    crate::sim_world::shared().preload.post_media(
+                        if load { 0x404 } else { 0x409 },
+                        prts(world_player(i as i64)).mPlayerID as i32,
+                        hack as i32,
+                    );
                 }
             }
         };

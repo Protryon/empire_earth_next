@@ -89,7 +89,6 @@ pub const EE_UNITS_UC_SORT_TYPES: i32 = 667;
 /// Presentation and area effect queries during gameplay.
 pub enum UnitClassRequest {
     InView(usize),
-    ResetGroupPanel,
 }
 
 /// Read a registered dbobjects row by value. Its address identifies a byte

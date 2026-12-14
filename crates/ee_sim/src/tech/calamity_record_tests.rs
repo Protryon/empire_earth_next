@@ -241,3 +241,29 @@ fn a_failed_write_stops_the_save_with_its_error() {
     assert_eq!(save(&mut io, &sample()), 9);
     assert_eq!(io.ops.len(), 13);
 }
+
+#[test]
+fn location_cast_uses_tile_center_and_only_accepts_explicit_absent_caster() {
+    use crate::tech::calamity_update::kind;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::map::Map::new(1.0));
+    map.rts.mSize = 2;
+    map.reserve_tiles(1);
+    map.reset_grid(4);
+    let (slot, _) = map.take_next_tile(3.25).unwrap();
+    map.set_grid_slot(1, 0, Some(slot));
+    world.install_map(map);
+    let class = ClassSnapshot { handle: 12, kind: kind::VOLCANO, ..Default::default() };
+    let order = CastOrder { class: 9, caster: u32::MAX, player: 5, target: CastTarget::Location(1, 0) };
+    let cast = order.resolve(&world, class).unwrap();
+    assert_eq!((cast.class, cast.caster, cast.player), (12, 0, 5));
+    let Destination::Location(p) = cast.target else { panic!("expected tile destination") };
+    assert_eq!((p.x, p.y, p.z), (1.5, 0.5, 3.25));
+    assert!(CastOrder { caster: 123, ..order }.resolve(&world, class).is_none());
+    assert!(CastOrder { target: CastTarget::Location(-1, 0), ..order }.resolve(&world, class).is_none());
+    assert!(order.resolve(&world, ClassSnapshot { kind: kind::CLOAKING, ..class }).is_none());
+    let global = CastOrder { target: CastTarget::Global, ..order };
+    assert!(global.resolve(&world, ClassSnapshot { kind: kind::CLOAKING, ..class }).is_none());
+    let unit = CastOrder { target: CastTarget::Unit(19), ..order };
+    assert!(unit.resolve(&world, ClassSnapshot { kind: kind::PLAGUE, ..class }).is_none());
+}

@@ -992,7 +992,8 @@ pub(crate) fn sound_sample_id(sound: usize) -> u32 {
 }
 
 /// Identify legacy handles by their owners. Never dereference the kind word
-/// of a stale media pointer. The effect's media base follows its refcount.
+/// of a stale media pointer. Player lists store complete effect handles,
+/// so the final lookup can validate the handle against the effect table.
 pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
     if handle == 0 {
         return 0;
@@ -1011,12 +1012,10 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
     if let Some(song) = song {
         return if load { song.load() } else { song.unload() };
     }
-    if let Some(effect) = handle.checked_sub(core::mem::offset_of!(EeGameGraphicEffect, media_kind)) {
-        if load {
-            effect_load(effect, false);
-        } else {
-            effect_unload(effect);
-        }
+    if load {
+        effect_load(handle, false);
+    } else {
+        effect_unload(handle);
     }
     0
 }

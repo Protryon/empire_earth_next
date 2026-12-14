@@ -1326,6 +1326,7 @@ fn tick(p: P) {
     // The log can open on this tick. Sample its state after advancing it.
     let ai_time = get!(r, mGameTime) as u32;
     crate::game_log::ee_game_log_tick(ai_time);
+    #[cfg(not(test))]
     if let Some((tick, hash)) = ee_sim::ai::next_game::schedule::Tick::begin(ai_time, crate::game_log::ee_game_log_on())
     {
         if let Some(sample) = hash {

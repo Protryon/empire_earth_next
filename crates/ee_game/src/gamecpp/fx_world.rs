@@ -230,8 +230,11 @@ fn set_farm_model(ask: *mut c_void, ground: EeGfxModel) {
         super::records::with_unit_mut(complex, |u| u.physical_model.built_volumes = volumes);
     }
 }
-fn draw_blood(_: *mut c_void) -> bool {
-    super::global_objects::with_pref(|p| p.mShowBlood)
+fn effect_visibility() -> ee_render::gfx::effect_obj::EffectVisibility {
+    super::global_objects::with_pref(|p| ee_render::gfx::effect_obj::EffectVisibility {
+        blood: p.mShowBlood,
+        battlefield: p.mDisplayBattlefieldAmbients,
+    })
 }
 fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
     let tile = super::map::map_tile(super::map::world_map(), x as i64, y as i64);
@@ -308,7 +311,7 @@ fn world() -> EeGfxEffectWorld {
         answers2d: EeGfxEffectAnswers2D {
             confirm_goal: ee_gamecpp_fx_confirm_goal,
             animation_sound: ee_gamecpp_fx_part_sound,
-            draw_blood,
+            effect_visibility,
             tile_blocked,
             area_effect,
             area_effects,

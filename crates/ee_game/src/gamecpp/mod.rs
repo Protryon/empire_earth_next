@@ -54,7 +54,6 @@ pub mod calamity_hosts;
 pub mod effect_host;
 pub mod map;
 pub mod minimap;
-pub mod pm_host;
 pub mod tile;
 //
 //
@@ -133,7 +132,6 @@ pub mod ro_misc;
 pub mod ro_models;
 pub mod ro_raster;
 pub mod unit_gfx;
-pub mod unit_map;
 pub mod unit_media;
 //
 //

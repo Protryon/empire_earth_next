@@ -392,10 +392,15 @@ impl crate::units::selection::SelectionHost for GameGroups {
             let slot = w.sound_turns.slot(which == 0, -1);
             let unit = w.units().get_by_handle(unit)?;
             let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
-            Some(w.upgrade(stats)?.links.media_slot(slot))
-        })
-        .unwrap_or(0);
-        (crate::host::game().ee_gamecpp_play_for_local)(player as usize as *mut c_void, sound as *mut c_void);
+            // Advance the sound turn even for a remote player. Only playback
+            // is local, and must run after releasing the unit arena.
+            let sound = w.upgrade(stats)?.links.media_slot(slot);
+            let local = WorldView::from_world(w)?.current_player().map_or(0, |p| p.handle());
+            (player == local && sound != 0).then_some(sound)
+        });
+        if let Some(sound) = sound {
+            crate::units::audio::play(sound, crate::units::audio::Playback::DefaultVolume, None);
+        }
     }
     fn acknowledgement_delay(&mut self) -> u32 {
         // `gWorldTable.GetLongValue(kWorldAcknowledgementDelay)`
