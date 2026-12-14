@@ -655,7 +655,7 @@ pub(in crate::units) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [
         }
 
         EE_UNITS_CU_TAKE_OVER_LOAD => {
-            crate::units::uu_body::take_over_load(&mut crate::units::uu_body::game::host(), unit, a);
+            crate::units::uu_body::game::take_over_load(unit, a);
             0
         }
         // mBehavior == EEUnitBehavior::sTable[b]; the table's entry b (ee_data's list)
@@ -1143,17 +1143,6 @@ pub(in crate::units) fn ub<C>(
             crate::units::group_host::selection_call(player_of(a), 7, (complex_of(a), 0), &[], (false, false));
             0
         }
-        EE_UNITS_UB_DAMAGE_PARAM2 => {
-            let fx = with_class(a, |c| c.links.mDamageEffect.raw() as u64).unwrap_or(0);
-            let param2 =
-                crate::world::game_hooks::shared().graphic_effects.active_fields(fx).map_or(0.0, |f| f.mParam2);
-            i64::from(param2.to_bits())
-        }
-        EE_UNITS_UB_CREATE_DAMAGE_EFFECT => {
-            let fx = crate::units::rec::with_unit_class(a, |_, cls| cls.links.mDamageEffect.raw() as u64).unwrap_or(0);
-            create_unit_effect(a, fx, None, false);
-            0
-        }
         EE_UNITS_UB_ENERGY_WALL => {
             let id = if c != 0 {
                 crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceGateEnergyWall
@@ -1271,24 +1260,6 @@ pub(in crate::units) fn ub<C>(
             })
             .unwrap_or(0)
         }
-        EE_UNITS_UB_UNLOAD_CARGO_AT => {
-            const OFF_MAP: [[f32; 4]; 4] =
-                [[1.0, 0.0, 0.0, -10000.0], [0.0, 1.0, 0.0, -10000.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
-            crate::units::cu_body::game::unload_cargo_at_matrix(a, c as u32 as i64, &OFF_MAP)
-        }
-        EE_UNITS_UB_TAKE_GARRISON => {
-            let (count, pop) =
-                with_unit(b, |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation)).unwrap_or((0, 0));
-            let initial = crate::units::rec::with_unit_class(a, |_, cls| cls.fields.mInitialGarrisonCount).unwrap_or(0);
-            crate::units::cu_cargo::add_garrison(
-                &mut crate::units::cu_body::game::Game::default(),
-                a,
-                (count - initial) as i64,
-                pop as i64,
-            );
-            0
-        }
-        // gCivPowersManager.HasPower(player a or unit a's player, c)
         EE_UNITS_UB_KILL => {
             crate::units::unit_calls::game::kill(a, c & 1 != 0, c & 2 != 0, c & 4 != 0);
             0
@@ -1341,16 +1312,6 @@ pub(in crate::units) fn ub<C>(
                 i64::from(c != 0),
             ) != 0,
         ),
-        EE_UNITS_UB_LOAD_CARGO => {
-            crate::units::cu_cargo::load_cargo(
-                &mut crate::units::cu_body::game::Game::default(),
-                a,
-                b as u64,
-                false,
-                c != 0,
-            );
-            0
-        }
         EE_UNITS_UB_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
         EE_UNITS_UB_MARK_AREA_EFFECTS => {
             crate::world::game_hooks::area_records().mark_generated_dirty(a);
@@ -1379,7 +1340,6 @@ pub(in crate::units) fn ub<C>(
         EE_UNITS_UB_ATTACK_TARGET => complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64,
         EE_UNITS_UB_CALAMITY_TYPE => crate::units::goal_calls::calamity_type(a) as i64,
         EE_UNITS_UB_BUILD_QUEUE_SIZE => with_unit(a, |u| u.complex.mBuildQueue.len() as u32 as i64).unwrap_or(0),
-        EE_UNITS_UB_NUM_CARGO => with_unit(a, |u| u.complex.mCargo.len() as u32 as i64).unwrap_or(0),
         // gWorld.mMap->GetTile(c, d) != NULL
         EE_UNITS_UB_TILE_EXISTS => {
             i64::from(crate::units::rec::MapSource::Active(0).read(|m| m.tile(c, d).is_some()).unwrap_or(false))
