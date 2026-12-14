@@ -1042,7 +1042,7 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
             return crate::units::goal_calls::ee_units_goal_new_io(
                 9,
                 true,
-                crate::units::rust_goal::EE_UNITS_GOAL_NEW_PATROL,
+                crate::units::rust_goal::GoalAction::NewPatrol,
                 b as u64,
                 a,
                 None,

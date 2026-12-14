@@ -277,7 +277,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            goal_state_call(unit, crate::units::rust_goal::EE_UNITS_GOAL_STEP);
+            goal_state_call(unit, crate::units::rust_goal::GoalAction::Step);
         }
     }
     pub(super) fn face_yaw(&mut self) -> bool {
@@ -289,7 +289,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            goal_state_call(unit, crate::units::rust_goal::EE_UNITS_GOAL_FACE_YAW) != 0
+            goal_state_call(unit, crate::units::rust_goal::GoalAction::FaceYaw) != 0
         }
     }
     pub(super) fn goal_start_time(&mut self) {

@@ -308,7 +308,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
         EE_CP_PLAYER_NEW_UNLOAD => crate::units::goal_calls::ee_units_goal_new_call(
             8,
             true,
-            crate::units::rust_goal::EE_UNITS_GOAL_NEW_UNLOAD,
+            crate::units::rust_goal::GoalAction::NewUnload,
             a,
             0,
             v0 as i64,

@@ -11,6 +11,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+#[cfg(not(test))]
+use crate::units::rust_goal::GoalAction;
 use std::collections::VecDeque;
 
 use ee_base::math::um;
@@ -256,7 +258,7 @@ mod game {
     use crate::units::cls_dispatch::{EE_UNITS_BODY_ADJUST_PATH, EE_UNIT_CLASS_BODIES};
     use crate::units::goal_obj;
     use crate::units::rec::{unit_view, with_unit_mut};
-    use crate::units::rust_goal::{EeUnitsGoalIo, EE_UNITS_GOAL_LOCATION, EE_UNITS_GOAL_PATH_TAKEN};
+    use crate::units::rust_goal::EeUnitsGoalIo;
     use crate::world::{WorldRead, WorldView};
 
     /// the path bodies' calls (`EE_UNITS_WP_*`)
@@ -496,7 +498,7 @@ mod game {
         }
     }
 
-    fn goal_call(stmt: i32, goal: u64, unit: u64, io: Option<&mut EeUnitsGoalIo>) {
+    fn goal_call(stmt: GoalAction, goal: u64, unit: u64, io: Option<&mut EeUnitsGoalIo>) {
         match io {
             Some(io) => {
                 goal_obj::invoke_io(goal, stmt, (unit, 0), io);
@@ -514,7 +516,7 @@ mod game {
         io.i[0] = i64::from(forced);
         io.i[2] = 1;
         io.f[..3].copy_from_slice(&at);
-        goal_call(crate::units::rust_goal::EE_UNITS_GOAL_NEW_LOCATION, goal, 0, Some(&mut io));
+        goal_call(GoalAction::NewLocation, goal, 0, Some(&mut io));
         goal
     }
 
@@ -699,7 +701,7 @@ mod game {
             return;
         }
         let mut io = EeUnitsGoalIo::default();
-        goal_call(EE_UNITS_GOAL_LOCATION, goal, 0, Some(&mut io));
+        goal_call(GoalAction::Location, goal, 0, Some(&mut io));
         let at = [io.f[0], io.f[1], io.f[2]];
         let Some(last) = with_list(unit, |l| l.back().copied()).flatten() else { return };
         if um::floor(last.location[0]) == um::floor(at[0]) && um::floor(last.location[1]) == um::floor(at[1]) {
@@ -714,7 +716,7 @@ mod game {
         if taken {
             let goal = read(|t| unit_view(t, unit).map_or(0, |u| u.goal_handle()));
             if goal != 0 {
-                goal_call(EE_UNITS_GOAL_PATH_TAKEN, goal, unit, None);
+                goal_call(GoalAction::PathTaken, goal, unit, None);
             }
         }
     }

@@ -7,7 +7,6 @@
 
 use std::os::raw::c_void;
 
-use crate::combat::goal_dispatch::{EE_COMBAT_GOAL_NEW_ATTACK, EE_COMBAT_GOAL_NEW_GROUND, EE_COMBAT_GOAL_NEW_HEAL};
 use crate::units::cls_dispatch::{
     EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_IS_BUILDING, EE_UNITS_BODY_IS_LAND_BUILDING,
 };
@@ -16,10 +15,7 @@ use crate::units::goal_calls::{
     ee_units_goal_point, ee_units_location_goal_set_group,
 };
 use crate::units::group_obj::{ee_units_player_groups_len, ee_units_player_groups_push, EeUnitsGroup};
-use crate::units::rust_goal::{
-    EE_UNITS_GOAL_LOCATION, EE_UNITS_GOAL_NEW_EXPLORE, EE_UNITS_GOAL_NEW_GATHER, EE_UNITS_GOAL_NEW_PATROL,
-    EE_UNITS_GOAL_NEW_UNLOAD,
-};
+
 use crate::units::unit_sweep::*;
 
 /// `PLAYER_GROUPS_PENDING` (rust/sim/units.h `EE_UNITS_PLAYER_GROUPS_PENDING`)
@@ -102,9 +98,16 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             let class = crate::units::rec::unit_class_handle(a);
             i64::from(crate::units::uc_produce::game::ee_units_uc_produce(p(class), p(a), p(b), false))
         }
-        EE_UNITS_SWEEP_OP_NEW_ATTACK_ORDER | EE_UNITS_SWEEP_OP_GOAL_ATTACK_UNIT => {
-            goal(ee_units_goal_new_call(KIND_ATTACK_UNIT, true, EE_COMBAT_GOAL_NEW_ATTACK, a, b, 0, 0, 0))
-        }
+        EE_UNITS_SWEEP_OP_NEW_ATTACK_ORDER | EE_UNITS_SWEEP_OP_GOAL_ATTACK_UNIT => goal(ee_units_goal_new_call(
+            KIND_ATTACK_UNIT,
+            true,
+            crate::units::rust_goal::GoalAction::NewAttack,
+            a,
+            b,
+            0,
+            0,
+            0,
+        )),
         EE_UNITS_SWEEP_OP_POSITION => {
             let [x, y, z] = position(a);
             pt[..3].copy_from_slice(&[x, y, z]);
@@ -148,7 +151,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
         EE_UNITS_SWEEP_OP_RANDOM => crate::units::uc_view::physics_random_range(0, 0x3fff_ffff) as i64,
         EE_UNITS_SWEEP_OP_GOAL_LOCATION => {
             let mut out = [pt[0], pt[1], pt[2]];
-            ee_units_goal_point(EE_UNITS_GOAL_LOCATION, a, 0, &mut out, true);
+            ee_units_goal_point(crate::units::rust_goal::GoalAction::Location, a, 0, &mut out, true);
             pt[..3].copy_from_slice(&out);
             0
         }
@@ -171,22 +174,24 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
         EE_UNITS_SWEEP_OP_GOAL_ATTACK_GROUND => goal(ee_units_goal_new_point(
             crate::unit_ids::EEUnitGoalKind::kGoalAttackGround as u8,
             true,
-            EE_COMBAT_GOAL_NEW_GROUND,
+            crate::units::rust_goal::GoalAction::NewGround,
             pt[0],
             pt[1],
             pt[2],
         )),
         EE_UNITS_SWEEP_OP_GOAL_GATHER => {
-            goal(ee_units_goal_new_io(KIND_GATHER, true, EE_UNITS_GOAL_NEW_GATHER, a, b, None))
+            goal(ee_units_goal_new_io(KIND_GATHER, true, crate::units::rust_goal::GoalAction::NewGather, a, b, None))
         }
-        EE_UNITS_SWEEP_OP_GOAL_HEAL => goal(ee_units_goal_new_io(KIND_HEAL, true, EE_COMBAT_GOAL_NEW_HEAL, a, 0, None)),
+        EE_UNITS_SWEEP_OP_GOAL_HEAL => {
+            goal(ee_units_goal_new_io(KIND_HEAL, true, crate::units::rust_goal::GoalAction::NewHeal, a, 0, None))
+        }
         EE_UNITS_SWEEP_OP_GOAL_EXPLORE => {
-            goal(ee_units_goal_new_io(KIND_EXPLORE, true, EE_UNITS_GOAL_NEW_EXPLORE, 0, 0, None))
+            goal(ee_units_goal_new_io(KIND_EXPLORE, true, crate::units::rust_goal::GoalAction::NewExplore, 0, 0, None))
         }
         EE_UNITS_SWEEP_OP_GOAL_UNLOAD => goal(ee_units_goal_new_call(
             KIND_UNLOAD,
             true,
-            EE_UNITS_GOAL_NEW_UNLOAD,
+            crate::units::rust_goal::GoalAction::NewUnload,
             a,
             0,
             pt[0] as i32 as i64,
@@ -195,7 +200,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
         )),
         EE_UNITS_SWEEP_OP_GOAL_PATROL => {
             let last = crate::units::patrol_group::game_last(b);
-            goal(ee_units_goal_new_io(KIND_PATROL, true, EE_UNITS_GOAL_NEW_PATROL, b, last, None))
+            goal(ee_units_goal_new_io(KIND_PATROL, true, crate::units::rust_goal::GoalAction::NewPatrol, b, last, None))
         }
         _ => 0,
     }

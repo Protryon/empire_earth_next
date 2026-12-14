@@ -929,7 +929,7 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
     Some(match op {
         EE_UNITS_COND_GOAL_CONDITION => {
             let event = c as u32 as u64;
-            i64::from(goal_obj::invoke(b, crate::units::rust_goal::EE_UNITS_GOAL_EVALUATE, (a, event)) != 0)
+            i64::from(goal_obj::invoke(b, crate::units::rust_goal::GoalAction::Evaluate, (a, event)) != 0)
         }
         EE_UNITS_COND_GOAL_ELAPSED => {
             // (unsigned long)(gPhysics->mGameTime - GetStartTime()) >= (unsigned long)inMs
@@ -967,7 +967,7 @@ impl crate::units::uai_cond::UaiHost for ClsGame {
 /// Resolve the unit link, flags and optional condition body in the same
 /// arena read. Evaluation can re-enter the game and must run after the read.
 fn condition_goal(unit: u64, state: bool, event: Option<u32>) -> Option<(cond::Goal, bool)> {
-    use crate::units::{goal_obj::GoalCall, rust_goal::EE_UNITS_GOAL_EVALUATE};
+    use crate::units::goal_obj::GoalCall;
     let (info, check) = crate::units::host_fwd::with_world_unit(unit, |world, u| {
         if u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
@@ -975,7 +975,9 @@ fn condition_goal(unit: u64, state: bool, event: Option<u32>) -> Option<(cond::G
         let id = if state { u.complex.mGoalState } else { u.complex.mActiveGoal }?;
         let record = world.goals().get(id);
         let info = cond::Goal::from_record(id.to_raw(), record);
-        let check = event.map(|event| (GoalCall::from_record(id.to_raw(), EE_UNITS_GOAL_EVALUATE, record), event));
+        let check = event.map(|event| {
+            (GoalCall::from_record(id.to_raw(), crate::units::rust_goal::GoalAction::Evaluate, record), event)
+        });
         Some((info, check))
     })??;
     let matched = check.is_some_and(|(call, event)| call.invoke((unit, u64::from(event))) != 0);

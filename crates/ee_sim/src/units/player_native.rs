@@ -1217,9 +1217,12 @@ pub fn player(
             }
             crate::units::player_split_more::EE_UNITS_PLAYER_X_GOAL_PATROL_GROUP
             | crate::units::player_split_more::EE_UNITS_PLAYER_X_GOAL_SET_PATROL => {
-                use crate::units::rust_goal::{EE_UNITS_GOAL_PATROL_GROUP, EE_UNITS_GOAL_PATROL_SET_GROUP};
                 let set = op == crate::units::player_split_more::EE_UNITS_PLAYER_X_GOAL_SET_PATROL;
-                let what = if set { EE_UNITS_GOAL_PATROL_SET_GROUP } else { EE_UNITS_GOAL_PATROL_GROUP };
+                let what = if set {
+                    crate::units::rust_goal::GoalAction::PatrolSetGroup
+                } else {
+                    crate::units::rust_goal::GoalAction::PatrolGroup
+                };
                 let r = crate::units::goal_obj::invoke(a0 as u64, what, (io.i[1] as u64, 0));
                 return Some(if set { 0 } else { r });
             }

@@ -2,6 +2,8 @@
 //! and the next part is resolved again after every such call.
 use super::{ActionNote, ActionReads};
 #[cfg(not(test))]
+use crate::units::rust_goal::GoalAction;
+#[cfg(not(test))]
 use crate::units::{
     audio::{self, Playback},
     rec::{self, with_unit, with_unit_mut},
@@ -158,7 +160,7 @@ impl ActionReads<'_> {
         let _ = healee;
         #[cfg(not(test))]
         {
-            let op = crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_HEAL;
+            let op = GoalAction::NewHeal;
             let goal = crate::units::goal_calls::ee_units_goal_new_io(15, false, op, healee, 0, None);
             crate::units::goals::ee_units_unit_set_goal(self.host.unit, goal, mode != 0, 0);
         }
@@ -177,7 +179,7 @@ impl ActionReads<'_> {
         {
             let storage = ucn_noted::ee_units_ucn_find_storage(self.host.class, self.host.unit, any);
             if storage != 0 {
-                let op = crate::units::rust_goal::EE_UNITS_GOAL_NEW_GATHER;
+                let op = GoalAction::NewGather;
                 let goal = crate::units::goal_calls::ee_units_goal_new_io(6, false, op, 0, storage, None);
                 crate::units::goals::ee_units_unit_set_goal(self.host.unit, goal, false, 0);
             }
@@ -195,11 +197,7 @@ impl ActionReads<'_> {
             if goal != 0 && target() != 0 {
                 let building = ucn_noted::ee_units_ucn_nearest_target_building(self.host.class, target());
                 if building != 0 {
-                    crate::units::goal_obj::invoke(
-                        goal,
-                        crate::combat::goal_dispatch::EE_COMBAT_GOAL_SET_TARGET,
-                        (building, 0),
-                    );
+                    crate::units::goal_obj::invoke(goal, GoalAction::SetTarget, (building, 0));
                 }
             }
         }

@@ -228,7 +228,7 @@ mod live {
                 let goal = crate::units::goal_calls::ee_units_goal_new_call(
                     11,
                     true,
-                    crate::units::rust_goal::EE_UNITS_GOAL_NEW_CALAMITY,
+                    crate::units::rust_goal::GoalAction::NewCalamity,
                     cx_of(a[0]),
                     if a[1] < 0 { 0 } else { resolve_unit(a[1]) },
                     a[2] as i32 as i64,

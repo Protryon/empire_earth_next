@@ -287,7 +287,7 @@ pub mod game {
                 return crate::units::goal_calls::ee_units_goal_new_call(
                     2,
                     true,
-                    crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK,
+                    crate::units::rust_goal::GoalAction::NewAttack,
                     a,
                     b,
                     0,
