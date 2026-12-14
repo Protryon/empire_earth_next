@@ -591,9 +591,6 @@ mod tests {
         fn load_media(&mut self, _: i32, _: u32) {
             unimplemented!()
         }
-        fn out_name(&mut self, _: &[u8]) {
-            unimplemented!()
-        }
         fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields)) {
             f(&mut self.manager);
         }

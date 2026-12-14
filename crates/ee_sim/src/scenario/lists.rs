@@ -39,15 +39,35 @@ impl ScenarioElementKind {
     }
 }
 
-pub const EE_SCENARIO_NAMES_TRIGGERS: u32 = 0;
-pub const EE_SCENARIO_NAMES_CONDITIONS: u32 = 1;
-pub const EE_SCENARIO_NAMES_USER_CONDITIONS: u32 = 2;
-pub const EE_SCENARIO_NAMES_EFFECTS: u32 = 3;
-pub const EE_SCENARIO_NAMES_USER_EFFECTS: u32 = 4;
-pub const EE_SCENARIO_NAMES_OBJECTS: u32 = 5;
-pub const EE_SCENARIO_NAMES_USER_OBJECTS: u32 = 6;
-pub const EE_SCENARIO_NAMES_AREAS: u32 = 7;
-pub const EE_SCENARIO_NAMES_USER_AREAS: u32 = 8;
+/// Name views in the editor's fixture order. User views exclude the built-in
+/// entries, and user conditions also exclude generated object conditions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum NameList {
+    Triggers = 0,
+    Conditions = 1,
+    UserConditions = 2,
+    Effects = 3,
+    UserEffects = 4,
+    Objects = 5,
+    UserObjects = 6,
+    Areas = 7,
+    UserAreas = 8,
+}
+
+impl NameList {
+    pub const ALL: [Self; 9] = [
+        Self::Triggers,
+        Self::Conditions,
+        Self::UserConditions,
+        Self::Effects,
+        Self::UserEffects,
+        Self::Objects,
+        Self::UserObjects,
+        Self::Areas,
+        Self::UserAreas,
+    ];
+}
 
 /// The localized strings for `IDS_COPY`, `IDS_EXISTS` and the built-in names
 /// (`IDS_ALWAYS_TRUE`, `IDS_DO_NOTHING`, `IDS_NONE`, `IDS_OFF_MAP`, `IDS_PREVIOUS_LOCATION`).
@@ -99,7 +119,6 @@ pub trait Lists {
     fn set_anchor(&mut self, area: Element, x: i32, y: i32);
     /// `Prepare`'s media of unit class `class` for player `player` loaded and kept.
     fn load_media(&mut self, player: i32, class: u32);
-    fn out_name(&mut self, name: &[u8]);
     fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields));
     fn with_timed(&mut self, f: &mut dyn FnMut(&mut EeScenarioTimedQueue));
 }
@@ -675,19 +694,19 @@ pub fn index_of<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, element
 /// The `Get*Names` lists, each name "[id]"-prefixed while the manager shows debug ids. The user lists leave out the
 /// built-ins (and the object conditions); the conditions' list first renames each object condition
 /// "<object name Exists>" (English text, as the original).
-pub fn names<L: Lists + ?Sized>(l: &mut L, which: u32) {
+pub fn names<L: Lists + ?Sized>(l: &mut L, which: NameList) -> Vec<Vec<u8>> {
     let (list, from) = match which {
-        EE_SCENARIO_NAMES_TRIGGERS => (ScenarioElementKind::Triggers, 0),
-        EE_SCENARIO_NAMES_CONDITIONS => (ScenarioElementKind::Conditions, 0),
-        EE_SCENARIO_NAMES_USER_CONDITIONS => (ScenarioElementKind::Conditions, 1),
-        EE_SCENARIO_NAMES_EFFECTS => (ScenarioElementKind::Effects, 0),
-        EE_SCENARIO_NAMES_USER_EFFECTS => (ScenarioElementKind::Effects, 1),
-        EE_SCENARIO_NAMES_OBJECTS => (ScenarioElementKind::Objects, 0),
-        EE_SCENARIO_NAMES_USER_OBJECTS => (ScenarioElementKind::Objects, 1),
-        EE_SCENARIO_NAMES_AREAS => (ScenarioElementKind::Areas, 0),
-        EE_SCENARIO_NAMES_USER_AREAS => (ScenarioElementKind::Areas, 2),
-        _ => return,
+        NameList::Triggers => (ScenarioElementKind::Triggers, 0),
+        NameList::Conditions => (ScenarioElementKind::Conditions, 0),
+        NameList::UserConditions => (ScenarioElementKind::Conditions, 1),
+        NameList::Effects => (ScenarioElementKind::Effects, 0),
+        NameList::UserEffects => (ScenarioElementKind::Effects, 1),
+        NameList::Objects => (ScenarioElementKind::Objects, 0),
+        NameList::UserObjects => (ScenarioElementKind::Objects, 1),
+        NameList::Areas => (ScenarioElementKind::Areas, 0),
+        NameList::UserAreas => (ScenarioElementKind::Areas, 2),
     };
+    let mut out = Vec::new();
     let mut debug = false;
     l.with_manager(&mut |m| debug = m.mShowDebugIDs);
     for i in from..l.count(list) {
@@ -696,10 +715,10 @@ pub fn names<L: Lists + ?Sized>(l: &mut L, which: u32) {
             let mut info = (false, 0u32);
             l.with_condition(e, &mut |f| info = (f.mType == CONDITION_OBJECT, f.mObjectIndex));
             let (is_object, object) = info;
-            if is_object && which == EE_SCENARIO_NAMES_USER_CONDITIONS {
+            if is_object && which == NameList::UserConditions {
                 continue;
             }
-            if is_object && which == EE_SCENARIO_NAMES_CONDITIONS {
+            if is_object && which == NameList::Conditions {
                 let o = l.at(ScenarioElementKind::Objects, object as usize);
                 if !o.is_null() {
                     let object_name = l.name(ScenarioElementKind::Objects, o);
@@ -707,30 +726,31 @@ pub fn names<L: Lists + ?Sized>(l: &mut L, which: u32) {
                 }
             }
         }
-        let prefix = if debug { cat(&[b"[", &num(l.id(list, e)), b"]"]) } else { Vec::new() };
-        let name = l.name(list, e);
-        l.out_name(&cat(&[&prefix, &name]));
+        let mut item = if debug {
+            let mut prefixed = cat(&[b"[", &num(l.id(list, e)), b"]"]);
+            prefixed.extend(l.name(list, e));
+            prefixed
+        } else {
+            l.name(list, e)
+        };
+        if let Some(end) = item.iter().position(|&b| b == 0) {
+            item.truncate(end);
+        }
+        out.push(item);
     }
+    out
 }
 
-/// A manager's editable lists. Only name enumeration needs an output buffer.
+/// A manager's editable lists.
 #[cfg(not(test))]
-pub struct LiveLists<'a> {
+pub struct LiveLists {
     manager: crate::ids::ScenarioManagerId,
-    names: Option<&'a mut super::entry::EeScenarioNames>,
 }
 
 #[cfg(not(test))]
-impl<'a> LiveLists<'a> {
+impl LiveLists {
     pub fn new(manager: crate::ids::ScenarioManagerId) -> Self {
-        Self { manager, names: None }
-    }
-    pub(crate) fn collect_names(
-        manager: crate::ids::ScenarioManagerId,
-        which: u32,
-        out: &'a mut super::entry::EeScenarioNames,
-    ) {
-        names(&mut Self { manager, names: Some(out) }, which);
+        Self { manager }
     }
     fn elem_id(p: Element) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
@@ -744,7 +764,7 @@ impl<'a> LiveLists<'a> {
 }
 
 #[cfg(not(test))]
-impl Lists for LiveLists<'_> {
+impl Lists for LiveLists {
     fn count(&mut self, list: ScenarioElementKind) -> usize {
         super::store::with_manager(self.manager, |m| m.lists.list(list).len()).unwrap_or(0)
     }
@@ -855,11 +875,6 @@ impl Lists for LiveLists<'_> {
         );
         let media = super::manager::EeScenarioUnitClassMedia { mPlayer: player, mUnitClass: class as i32 };
         super::store::with_manager_mut(self.manager, |mgr| mgr.data.mUnitClassMedia.push(media));
-    }
-    fn out_name(&mut self, name: &[u8]) {
-        if let Some(out) = self.names.as_deref_mut() {
-            out.push(name.split(|b| *b == 0).next().unwrap_or_default().to_vec());
-        }
     }
     fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields)) {
         crate::scenario::store::with_manager_mut(self.manager, |m| f(&mut m.fields));
@@ -972,7 +987,6 @@ mod tests {
         effect_objects: Vec<Vec<u32>>,
         entries: Vec<[Vec<u32>; 2]>,
         destroyed: Vec<usize>,
-        out: Vec<Vec<u8>>,
         anchors: Vec<(usize, i32, i32)>,
         media: Vec<(i32, u32)>,
         manager: EeScenarioManagerFields,
@@ -1082,9 +1096,6 @@ mod tests {
             let names = ["Copy", "Exists", "Always True", "Do Nothing", "None", "Off Map", "Previous Location"];
             names[which].as_bytes().to_vec()
         }
-        fn out_name(&mut self, name: &[u8]) {
-            self.out.push(name.to_vec());
-        }
         fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields)) {
             f(&mut self.manager);
         }
@@ -1095,6 +1106,9 @@ mod tests {
 
     #[test]
     fn manager_slots_match_the_editor_and_capture_order() {
+        for (slot, view) in NameList::ALL.into_iter().enumerate() {
+            assert_eq!(slot, view as usize);
+        }
         use ScenarioElementKind::*;
         for (slot, kind) in [Triggers, Conditions, Effects, Objects, Areas, Pending].into_iter().enumerate() {
             assert_eq!(kind.code(), slot as u32);
@@ -1336,16 +1350,24 @@ mod tests {
         let mut m = base();
         new(&mut m, O);
         new(&mut m, C);
-        names(&mut m, EE_SCENARIO_NAMES_USER_CONDITIONS);
-        assert_eq!(m.out, vec![b"<Condition1>".to_vec()]);
-        m.out.clear();
+        let result = names(&mut m, NameList::UserConditions);
+        assert_eq!(result, vec![b"<Condition1>".to_vec()]);
         m.manager.mShowDebugIDs = true;
-        names(&mut m, EE_SCENARIO_NAMES_CONDITIONS);
-        let out: Vec<String> = m.out.iter().map(|s| String::from_utf8(s.clone()).unwrap()).collect();
+        let result = names(&mut m, NameList::Conditions);
+        let out: Vec<String> = result.iter().map(|s| String::from_utf8(s.clone()).unwrap()).collect();
         assert_eq!(out, ["[102]Always True", "[2]<Condition1>", "[1]<None Exists>"]);
-        m.out.clear();
-        names(&mut m, EE_SCENARIO_NAMES_USER_AREAS);
-        assert!(m.out.is_empty());
+        let result = names(&mut m, NameList::UserAreas);
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn name_queries_own_their_bytes_and_stop_at_the_first_nul() {
+        let mut m = base();
+        let index = m.add(T, "First\0hidden");
+        let first = names(&mut m, NameList::Triggers);
+        m.names[index] = b"Second".to_vec();
+        assert_eq!(names(&mut m, NameList::Triggers), [b"Second".to_vec()]);
+        assert_eq!(first, [b"First".to_vec()]);
     }
 
     #[test]

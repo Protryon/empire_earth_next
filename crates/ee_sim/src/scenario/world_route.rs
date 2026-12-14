@@ -36,7 +36,7 @@ pub enum LoadKind {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WorldOp {
     /// A unit's value (`a` the unit id, `b` the requested property); the unit must exist except for `EXISTS`.
-    Unit(i64, crate::scenario::effect::EffectUnitField),
+    Unit(u32, crate::scenario::effect::EffectUnitField),
     /// `gWorld.mCurrentPlayer`.
     CurrentPlayer,
     /// `gInCinematic` (the free camera's cinematic flag).
@@ -79,12 +79,12 @@ pub enum WorldOp {
     SetCommandable(u32, bool),
     /// `EEConvertUnit(unit a, b, 0)`.
     Convert(u32, i32),
-    /// Unit a: whether its yaw is at least a degree from `b` (an `f32`'s bits).
-    FaceTest(i64, i64),
+    /// Whether the requested yaw differs from the unit heading by at least one degree.
+    FaceTest(u32, f32),
     /// Unit a: turned to yaw `b` at once (transformation, ground).
-    FaceSet(i64, i64),
+    FaceSet(u32, f32),
     /// Unit a: a turn goal to yaw `b`.
-    FaceGoal(i64, i64),
+    FaceGoal(u32, f32),
     /// Unit a's stats take the effect's new name.
     RenameUnit(u32),
     /// Player a's upgrade of class b's unit type takes the effect's new name.
@@ -143,9 +143,9 @@ pub enum WorldOp {
     /// A message box with the expanded message.
     ChatBox,
     /// `SetTimeOfDay(a's f32)`.
-    SetTimeOfDay(i64),
+    SetTimeOfDay(f32),
     /// `gPhysics->mTimeOfDayRuns = a`.
-    TimeOfDayRuns(i64),
+    TimeOfDayRuns(bool),
     /// Calamity class `a` kept for the run: whether there is one.
     CalClass(u32),
     /// `GetCalamityType(a, type)`: the type, -1 when it answers false.
@@ -173,13 +173,13 @@ pub enum WorldOp {
     /// `StartCinematic()`.
     StartCinematic,
     /// `SetGameSpeed(a's f32)`.
-    SetGameSpeed(i64),
+    SetGameSpeed(f32),
     /// `EndCinematic()`.
     EndCinematic,
     /// `SetTimedEffectHasRun(this, false)`.
     TimedNotRun,
     /// The environment manager's `SetEnabled(a)` (when there is one).
-    Weather(i64),
+    Weather(bool),
     /// Computer player a's toggle b (`kSMAIToggle*`) set to c.
     AiToggle(i32, AiToggle, bool),
     /// Computer player, preferred domain and unit type.
@@ -195,16 +195,16 @@ pub enum WorldOp {
     /// Set camera mode 3 and apply the zoom level.
     CameraZoom(f32),
     /// A path key at unit a over b ms.
-    CameraKey(i64, i32),
+    CameraKey(u32, i32),
     /// `StartPath()`.
     CameraStart,
     /// Stage a camera point. The flag selects the start point when true, the end point otherwise.
     CameraPoint(bool, f32, f32, f32),
     /// `SetMode(3)`.
     CameraMode,
-    /// End and start unit ids (-1 for absent), tracking flags in the same
+    /// Optional end and start unit ids, tracking flags in the same
     /// order, duration and zoom level.
-    CameraMove(i64, i64, [bool; 2], i32, f32),
+    CameraMove(Option<u32>, Option<u32>, [bool; 2], i32, f32),
     /// Unit a: detached from its player's AI, enabled, commandable, deletable as its class.
     TaskPrepare(u32),
     /// A new active group of player a, in its pending groups: the run's group.
@@ -354,7 +354,7 @@ pub enum WorldOp {
     UgoalCast(u32, TaskTarget, usize),
     UgoalUnload(u32, f32, f32),
     UgoalPoint(f32, f32),
-    UgoalFace(i64, i64),
+    UgoalFace(u32, f32),
     /// `SMEComplex(a)->SetGoal(inRun->mUnitGoal, 0, 0)`; `inRun->mUnitGoal->CanUnloadAtDestination()`; `delete
     /// inRun->mUnitGoal`.
     UnitSetGoal(u32),
@@ -430,15 +430,15 @@ pub enum WorldOp {
     HeldOnNode,
     HeldPlayerKill,
     /// `SMEComplex(a)`'s location's element (b, c), bits.
-    LocationAt(i64, i64, i64),
+    LocationAt(u32, usize, usize),
     /// `inRun->mFace = SMEComplex(a)->mPhysicalModel.GetLocation()`, `inRun->mFace.SetOrientationYPR(f(a), f(b), f(c))`,
     /// `SMEComplex(a)->SetTransformation(inRun->mFace, true)`, `inRun->mFacePoint = GE3DPoint(mFace's x, y, z)`,
     /// `SMEComplex(a)->PlaceOnGround(inRun->mFacePoint)`.
-    FaceFromUnit(i64),
-    FaceOrient(i64, i64, i64),
-    FaceApply(i64),
+    FaceFromUnit(u32),
+    FaceOrient(f32, f32, f32),
+    FaceApply(u32),
     FacePoint,
-    ApplyPlaceOnGround(i64),
+    ApplyPlaceOnGround(u32),
     /// `gUIManager->GetMainGameForm() != NULL`; its `mRefreshGroup = true`.
     MainForm,
     RefreshGroup,
@@ -518,7 +518,7 @@ pub enum WorldOp {
     PlacedCreate,
     /// `gWorld.mEnvironmentManager != NULL`, its `SetEnabled(a != 0)`.
     EnvExists,
-    EnvSet(i64),
+    EnvSet(bool),
     /// Computer player `a`'s toggles `SetActive` .. `SetCanGather` (`n`, n 0..7: active,
     /// cheating, attack, defend, build, explore, ignore others, gather) with `b != 0`.
     AiSetActive(i32, bool),
@@ -1343,7 +1343,7 @@ mod tests {
     #[test]
     fn routes_preserve_the_original_channel_boundaries() {
         assert_eq!(route(WorldOp::CreateUnits), R::Run);
-        assert_eq!(route(WorldOp::CameraMove(0, 0, [false; 2], 0, 0.0)), R::Run);
+        assert_eq!(route(WorldOp::CameraMove(None, None, [false; 2], 0, 0.0)), R::Run);
         assert_eq!(route(WorldOp::Player(0)), R::Class);
         assert_eq!(route(WorldOp::AiNextAttackNow(0)), R::Class);
         assert_eq!(route(WorldOp::ReadTechNode(0, 0)), R::Read);

@@ -493,21 +493,36 @@ fn town_center_and_units_near() {
 }
 
 #[test]
+fn placement_rules_keep_trace_ids_and_charge_the_original_radius() {
+    for (name, rule, id, rings) in [
+        ("ring", PlacementMode::Ring, 0, 4),
+        ("tower", PlacementMode::Tower, 1, 4),
+        ("adjacent", PlacementMode::Adjacent, 2, 4),
+        ("centre", PlacementMode::Centre, 3, 30),
+        ("classic", PlacementMode::Classic, 4, 30),
+        ("dock", PlacementMode::Dock, 5, 30),
+    ] {
+        assert_eq!(PlacementMode::from_name(name.as_bytes()), Some(rule));
+        assert_eq!(rule.capture_id(), id);
+        assert_eq!(rule.charged_rings(4), rings);
+    }
+}
+
+#[test]
 fn next_place_search_rings() {
     let mut h = Fake::default();
     let s = EeCpPlacement::default();
     // ring 0 is the tile itself (with the margin)
-    let r = next_place_search(&mut h, Some(&s), CP_TYPE_BARRACKS, CP_PLACE_RING, [10, 10], 0, 3, &[], 0);
+    let r = next_place_search(&mut h, Some(&s), CP_TYPE_BARRACKS, PlacementMode::Ring, [10, 10], 0, 3, &[], 0);
     assert_eq!((r.found, r.x, r.y, r.gap), (1, 10, 10, -1));
     // blocked there: the first tile of ring 1 that fits (the top row, left to right)
     h.add(CP_TYPE_HOUSE, [11, 11], false);
-    let r = next_place_search(&mut h, Some(&s), CP_TYPE_BARRACKS, CP_PLACE_RING, [10, 10], 0, 3, &[], 0);
+    let r = next_place_search(&mut h, Some(&s), CP_TYPE_BARRACKS, PlacementMode::Ring, [10, 10], 0, 3, &[], 0);
     assert_eq!(r.found, 1);
     assert!(can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [r.x, r.y], 2, true, true, [10, 10]));
-    // a find at (0, 0) is none, as is an unknown mode or no placement
-    let r = next_place_search(&mut h, Some(&s), CP_TYPE_BARRACKS, 9, [10, 10], 0, 3, &[], 0);
-    assert_eq!((r.found, r.x, r.y), (0, -1, -1));
-    let r = next_place_search(&mut h, None, CP_TYPE_BARRACKS, CP_PLACE_RING, [10, 10], 0, 3, &[], 0);
+    // The Lua entry rejects unknown rules before invoking a search.
+    assert_eq!(PlacementMode::from_name(b"unknown"), None);
+    let r = next_place_search(&mut h, None, CP_TYPE_BARRACKS, PlacementMode::Ring, [10, 10], 0, 3, &[], 0);
     assert_eq!(r.found, 0);
 }
 
@@ -517,7 +532,7 @@ fn next_place_adjacent_prefers_the_touching_tile() {
     let s = EeCpPlacement::default();
     let mine = h.add(0x60, [20, 20], false);
     let id = h.units[mine as usize - 1].id as i64;
-    let r = next_place_search(&mut h, Some(&s), CP_TYPE_SETTLEMENT, CP_PLACE_ADJACENT, [20, 20], 0, 6, &[id], 0);
+    let r = next_place_search(&mut h, Some(&s), CP_TYPE_SETTLEMENT, PlacementMode::Adjacent, [20, 20], 0, 6, &[id], 0);
     assert_eq!(r.found, 1);
     // the nearest gap the margin allows, and of those the one nearest the town
     assert_eq!(r.gap, 1);

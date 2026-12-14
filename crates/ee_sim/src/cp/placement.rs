@@ -82,13 +82,6 @@ pub(crate) mod names {
     /// `kTechNodeKindWonder`: a tech node of kind 4 builds a wonder
     pub(crate) const CP_NODE_WONDER: i32 = 4;
 
-    /// `kNextPlaceRing` .. `kNextPlaceDock` (ee/EECPNext.h)
-    pub(crate) const CP_PLACE_RING: i32 = 0;
-    pub(crate) const CP_PLACE_TOWER: i32 = 1;
-    pub(crate) const CP_PLACE_ADJACENT: i32 = 2;
-    pub(crate) const CP_PLACE_CENTRE: i32 = 3;
-    pub(crate) const CP_PLACE_CLASSIC: i32 = 4;
-    pub(crate) const CP_PLACE_DOCK: i32 = 5;
     /// `kNextDockReach`, `kNextDockSpacing` (tiles)
     pub(crate) const CP_NEXT_DOCK_REACH: i64 = 30;
     pub(crate) const CP_NEXT_DOCK_SPACING: i64 = 12;
@@ -1608,6 +1601,51 @@ fn next_dock_fish_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile, fish: &
     found
 }
 
+/// Building-site rules supported by the Lua `ai.place` binding.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PlacementMode {
+    Ring,
+    Tower,
+    Adjacent,
+    Centre,
+    Classic,
+    Dock,
+}
+
+impl PlacementMode {
+    pub fn from_name(mode: &[u8]) -> Option<Self> {
+        Some(match mode {
+            b"ring" => Self::Ring,
+            b"tower" => Self::Tower,
+            b"adjacent" => Self::Adjacent,
+            b"centre" => Self::Centre,
+            b"classic" => Self::Classic,
+            b"dock" => Self::Dock,
+            _ => return None,
+        })
+    }
+
+    /// `kNextPlaceRing` through `kNextPlaceDock` from EECPNext.h are recorded in placement traces.
+    pub(crate) fn capture_id(self) -> i64 {
+        match self {
+            Self::Ring => 0,
+            Self::Tower => 1,
+            Self::Adjacent => 2,
+            Self::Centre => 3,
+            Self::Classic => 4,
+            Self::Dock => 5,
+        }
+    }
+
+    /// Lua charges the three fixed-range searches for thirty rings regardless of the requested limit.
+    pub(crate) fn charged_rings(self, last: i32) -> i64 {
+        match self {
+            Self::Centre | Self::Classic | Self::Dock => 30,
+            Self::Ring | Self::Tower | Self::Adjacent => i64::from(last),
+        }
+    }
+}
+
 /// What `EECPNextPlaceSearch` returns: found, x, y, gap.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCpPlaceResult {
@@ -1623,7 +1661,7 @@ pub fn next_place_search<H: PlaceHost + ?Sized>(
     h: &mut H,
     s: Option<&EeCpPlacement>,
     class: i32,
-    mode: i32,
+    mode: PlacementMode,
     at: Tile,
     first: i32,
     last: i32,
@@ -1637,9 +1675,9 @@ pub fn next_place_search<H: PlaceHost + ?Sized>(
     let s = s.unwrap();
     let mut tile: Tile = [0, 0];
     let found = match mode {
-        CP_PLACE_RING => next_ring_site(h, class, at, first, last, &mut tile),
-        CP_PLACE_TOWER => next_tower_ring_site(h, class, at, first, last, &mut tile),
-        CP_PLACE_ADJACENT => {
+        PlacementMode::Ring => next_ring_site(h, class, at, first, last, &mut tile),
+        PlacementMode::Tower => next_tower_ring_site(h, class, at, first, last, &mut tile),
+        PlacementMode::Adjacent => {
             let mut list: Vec<(Tile, i32)> = Vec::new();
             for &id in units {
                 let u = h.world_unit(id as u32);
@@ -1653,7 +1691,7 @@ pub fn next_place_search<H: PlaceHost + ?Sized>(
             }
             next_adjacent_site(h, class, at, last, &list, &mut tile, &mut r.gap)
         }
-        CP_PLACE_CENTRE => {
+        PlacementMode::Centre => {
             let centers = h.centers();
             if site < 0 || site as usize >= centers.len() {
                 false
@@ -1662,14 +1700,13 @@ pub fn next_place_search<H: PlaceHost + ?Sized>(
                 c != 0 && rc::find_build_site(h, c, class, &mut tile)
             }
         }
-        CP_PLACE_CLASSIC => find_site(h, s, class, &mut tile),
-        CP_PLACE_DOCK => {
+        PlacementMode::Classic => find_site(h, s, class, &mut tile),
+        PlacementMode::Dock => {
             let mut fish: Tile = [-1, -1];
             let found = next_dock_fish_site(h, &mut tile, &mut fish);
             r.gap = if fish[0] >= 0 { fish[0].wrapping_mul(65536).wrapping_add(fish[1]) } else { -1 };
             found
         }
-        _ => return r,
     };
     if !found || (tile[0] == 0 && tile[1] == 0) {
         return r;

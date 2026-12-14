@@ -459,9 +459,9 @@ fn answer_from(
                 WorldOp::AttributeUnitComplex(arg0) => b(by(arg0 as u64).is_some_and(|u| u.complex_unit_handle() != 0)),
                 WorldOp::UnitClass(arg0) => Some(h(by(arg0 as u64).and_then(|u| u.class()).map(|k| k.handle()))),
                 // the run host's (effect.rs)
-                WorldOp::Unit(arg0, arg1) => {
-                    let handle = look.unit(arg0);
-                    let answer = read_world(|world| unit_value(world, handle, arg1));
+                WorldOp::Unit(id, field) => {
+                    let handle = look.unit(i64::from(id));
+                    let answer = read_world(|world| unit_value(world, handle, field));
                     Some(answer.map_or(0, |a| a.finish(&w)))
                 }
                 WorldOp::AreaCenter(arg0) => Some(look.area_center(arg0)),
@@ -531,8 +531,8 @@ fn answer_from(
                     m.mFields.mUnitID = arg1;
                     m.mFields.mUnitID as i64
                 }),
-                WorldOp::TimeOfDayRuns(arg0) => {
-                    put_rec(w.physics()?, |f| f.mTimeOfDayRuns = arg0 != 0);
+                WorldOp::TimeOfDayRuns(enabled) => {
+                    put_rec(w.physics()?, |f| f.mTimeOfDayRuns = enabled);
                     Some(0)
                 }
                 WorldOp::SoundLocal(arg0) => {
@@ -543,9 +543,9 @@ fn answer_from(
                 // the effect run's single statements' (world_compose.rs; units by id, players by index)
                 WorldOp::HasComplex(arg0) => b(complex(arg0).is_some_and(|c| c.complex_unit_handle() != 0)),
                 WorldOp::GoalKind(arg0) => Some(complex(arg0).and_then(|c| c.goal()).map_or(0, |g| g.0 as i64)),
-                WorldOp::LocationAt(arg0, arg1, arg2) => {
-                    let m = complex(arg0)?.transform();
-                    Some(bits(*m.get(arg1 as usize)?.get(arg2 as usize)?))
+                WorldOp::LocationAt(id, row, column) => {
+                    let m = complex(i64::from(id))?.transform();
+                    Some(bits(*m.get(row)?.get(column)?))
                 }
                 WorldOp::TileExists(arg0, arg1) => b(tile(arg0, arg1).is_some()),
                 WorldOp::EnvExists => b(!rec(w.fields(), |f| f.mEnvironmentManager).is_null()),

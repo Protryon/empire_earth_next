@@ -69,7 +69,7 @@ fn a_transport_is_identified_by_its_class() {
     let f = crate::world::view_tests::fixture_with_category(
         crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32,
     );
-    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER, EffectUnitField::Transport)), Some(1));
+    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER as u32, EffectUnitField::Transport)), Some(1));
 }
 
 #[test]
@@ -78,9 +78,9 @@ fn a_unit_s_values_by_id() {
     write_world(|world| world.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = None);
     // A complex unit without a container reports -1. A plain unit has no
     // complex record and follows the missing-field fallback instead.
-    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER, EffectUnitField::Container)), Some(-1));
+    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER as u32, EffectUnitField::Container)), Some(-1));
     let _container = ArenaContainerGuard::install(&mut f);
-    let v = |field| ask(&f, 0, WorldOp::Unit(SOLDIER, field));
+    let v = |field| ask(&f, 0, WorldOp::Unit(SOLDIER as u32, field));
     assert_eq!(v(EffectUnitField::Exists), Some(1));
     assert_eq!(ask(&f, 0, WorldOp::Unit(7, EffectUnitField::Exists)), Some(0));
     assert_eq!(v(EffectUnitField::Complex), Some(1));
@@ -97,7 +97,7 @@ fn a_unit_s_values_by_id() {
     assert_eq!(v(EffectUnitField::Cargo), Some(2));
     assert_eq!(v(EffectUnitField::Transport), Some(0));
     // the tree is an EEUnit without a class: the class's values are 0, as no read reached them
-    let tree = |field| ask(&f, 0, WorldOp::Unit(TREE, field));
+    let tree = |field| ask(&f, 0, WorldOp::Unit(TREE as u32, field));
     assert_eq!(tree(EffectUnitField::Container), Some(0));
     assert_eq!(
         (tree(EffectUnitField::Complex), tree(EffectUnitField::Type), tree(EffectUnitField::HitPoints)),
@@ -117,8 +117,8 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     assert_eq!(x(WorldOp::Category(SOLDIER)), Some(6));
     assert_eq!(x(WorldOp::GoalKind(SOLDIER)), Some(11));
     assert_eq!(x(WorldOp::UnitZ(SOLDIER)), Some(bits(30.0)));
-    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER, 1, 3)), Some(bits(20.0)));
-    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER, 4, 0)), None);
+    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER as u32, 1, 3)), Some(bits(20.0)));
+    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER as u32, 4, 0)), None);
     // the map: tile (1, 0) missing, (0, 0) deep water (terrain 1)
     let tile = |op| ask(&f, 0, op);
     assert_eq!((tile(WorldOp::TileExists(0, 0)), tile(WorldOp::TileExists(1, 0))), (Some(1), Some(0)));

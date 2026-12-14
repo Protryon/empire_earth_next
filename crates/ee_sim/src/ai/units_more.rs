@@ -15,6 +15,7 @@
 use std::ffi::{c_int, CStr};
 
 use super::*;
+use crate::cp::placement::PlacementMode;
 use crate::world::{NodeView, TechTreeView};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -32,7 +33,7 @@ pub struct EeAiUnitsImproveCost {
 #[derive(Clone, Copy, Debug)]
 pub struct EeAiUnitsPlace<'a> {
     pub unit_type: i32,
-    pub mode: i32,
+    pub mode: PlacementMode,
     pub x: i32,
     pub y: i32,
     pub first: i32,
@@ -1326,8 +1327,7 @@ pub(super) fn lua_place(l: LuaCtx<'_>) -> i32 {
     let s = StateRef::of(me_ptr);
     let unit_type = class_arg(l, 1);
     let mode: &[u8] = if l.type_of(2) == LUA_TSTRING { l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) } else { b"" };
-    const MODES: [&[u8]; 6] = [b"ring", b"tower", b"adjacent", b"centre", b"classic", b"dock"];
-    let kind = MODES.iter().position(|m| *m == mode).map_or(-1, |k| k as i32);
+    let mode = PlacementMode::from_name(mode);
     let (mut x, mut y, mut first, mut last, mut site): (i32, i32, i32, i32, i32) = (-1, -1, 0, 6, 0);
     opt_int(l, 3, c"x", &mut x);
     opt_int(l, 3, c"y", &mut y);
@@ -1345,18 +1345,17 @@ pub(super) fn lua_place(l: LuaCtx<'_>) -> i32 {
     }
     let first = first.max(0);
     let last = last.min(30);
-    if kind < 0 || unit_type < 0 {
+    let Some(mode) = mode.filter(|_| unit_type >= 0) else {
         charge(l, s, COST_CALL);
         return 0;
-    }
-    // classic, centre, dock: 30 rings
-    let rings: i64 = if kind == 4 || kind == 3 || kind == 5 { 30 } else { last as i64 };
+    };
+    let rings = mode.charged_rings(last);
     let ids_len = s.with(|st| st.ids.len() as i64);
     charge(l, s, COST_CALL + (2 * rings + 1) * (2 * rings + 1) * 6 + ids_len * 50);
     let units = s.with(|st| st.ids.clone());
     let mut p = EeAiUnitsPlace {
         unit_type,
-        mode: kind,
+        mode,
         x,
         y,
         first,
