@@ -165,20 +165,12 @@ pub const EE_UNITS_UC_FARM_TYPE: i32 = 330;
 pub const EE_UNITS_UC_PLAYER_ID: i32 = 333;
 /// player `a`'s `CanProduce(class b->GetTechnology(), 0x20, 1, false, 3, NULL)`
 pub const EE_UNITS_UC_CAN_PRODUCE: i32 = 334;
-/// class `a`'s `CreateUnit(b's low 32 bits, b's high 32 bits, c, false, NULL)`
-pub const EE_UNITS_UC_CREATE_UNIT_FOR: i32 = 335;
 /// unit `a`'s `MoveTo(b, c, true)`
 pub const EE_UNITS_UC_MOVE_TO: i32 = 337;
 /// complex unit `a`'s `SetAnimation(b, -1, 0)`
 pub const EE_UNITS_UC_SET_ANIMATION_OF: i32 = 340;
 /// complex unit `a`'s `mPhysicalModel.SetLocation(the supplied transformation)`
 pub const EE_UNITS_UC_SET_PHYSICAL_LOCATION: i32 = 342;
-/// class `a`'s `CreateUnitAt(the supplied transformation, c, false, NULL)`
-pub const EE_UNITS_UC_CREATE_AT_FOR: i32 = 345;
-/// class `a`'s `CreateUnitAt(the supplied transformation, c, false, unit)`
-pub const EE_UNITS_UC_CREATE_AT_BY: i32 = 346;
-/// class `a`'s `CreateUnit(b's low 32 bits, b's high 32 bits, c, false, unit)`
-pub const EE_UNITS_UC_CREATE_UNIT_BY: i32 = 347;
 /// `class->mProjectileClass`
 pub const EE_UNITS_UC_PROJECTILE_CLASS: i32 = 348;
 /// class `a`'s `LaunchProjectile(complex unit b, GE3DPoint(f[0], f[1], f[2]))`
@@ -331,11 +323,6 @@ impl<H: UcHost + ?Sized> S<'_, H> {
     }
 }
 
-/// The tile pair a `CreateUnit` statement takes in `b`
-pub(super) fn tile_pair(x: i64, y: i64) -> i64 {
-    (x as u32 as i64) | ((y as u32 as i64) << 32)
-}
-
 fn set_position(t: &mut GeTransformation, p: [f32; 3]) {
     t.m[0][3] = p[0];
     t.m[1][3] = p[1];
@@ -461,7 +448,7 @@ fn add_created<H: UcHost + ?Sized>(
 
 /// The buttons a mobile unit's class preloads
 fn check_buttons<H: UcHost + ?Sized>(s: &mut S<'_, H>, class: u64, player: u64) {
-    if s.a(EE_UNITS_UC_IS_LAND_BUILDING, class) == 0 {
+    if !s.h.is_land_building(class) {
         s.h.created(s.class, CreationEvent::ClassMedia { player, buttons: true });
     }
 }
@@ -604,7 +591,7 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
                 && h.block_takes(player, farm_type as i32, x as i32, y as i32, size as i32, size as i32)
             {
                 let mut s = S { h: &mut *h, class, unit };
-                let wall = s.abc(EE_UNITS_UC_CREATE_UNIT_FOR, farm_class, tile_pair(x, y), player_id) as u64;
+                let wall = s.h.spawn_on_tile(farm_class, None, [x as i32, y as i32], player_id as i32);
                 s.h.set_unit_hit_points(wall, 1);
                 s.abc(EE_UNITS_UC_MOVE_TO, wall, x, y);
                 if farm_type == UNIT_TYPE_ROBOTIC_FARM {
@@ -670,15 +657,8 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
         t.m[2][3] = 0.3;
     }
     let s = S { h, class, unit };
-    let id = i64::from(s.h.unit_player_id(s.unit));
-    s.h.uc_typed(UcTypedOp::CreateUnitAt {
-        op: EE_UNITS_UC_CREATE_AT_FOR,
-        class,
-        unit,
-        target_class: remains,
-        m: t.m,
-        player: id,
-    });
+    let id = s.h.unit_player_id(s.unit) as i32;
+    s.h.spawn_at(remains, None, t.m, i64::from(id));
 }
 
 fn flatten(t: &GeTransformation) -> [f32; 16] {
@@ -801,8 +781,8 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     if s.s(EE_UNITS_UC_SPECIAL_ATTACK) != 0 {
         if out.flaming != 0 {
             shot_class = s.s(EE_UNITS_UC_FLAMING_CLASS) as u64;
-            let id = i64::from(s.h.unit_player_id(s.unit));
-            created = s.abc(EE_UNITS_UC_CREATE_UNIT_BY, shot_class, tile_pair(x, y), id) as u64;
+            let id = s.h.unit_player_id(s.unit) as i32;
+            created = s.h.spawn_on_tile(shot_class, Some(unit), [x as i32, y as i32], id);
         }
         if s.a(EE_UNITS_UC_CAN_ATTACK_CLASS, target) == 0 {
             s.h.start_unit_action(unit, ACTION_IDLE);
@@ -816,8 +796,8 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     }
     if created == 0 {
         let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
-        let id = i64::from(s.h.unit_player_id(s.unit));
-        created = s.abc(EE_UNITS_UC_CREATE_UNIT_BY, projectile, tile_pair(x, y), id) as u64;
+        let id = s.h.unit_player_id(s.unit) as i32;
+        created = s.h.spawn_on_tile(projectile, Some(unit), [x as i32, y as i32], id);
         shot_class = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
     }
     if s.h.paratrooper_bomber(unit) {
@@ -857,15 +837,8 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     let t = unflatten(&out.launch);
     let mut s = S { h, class, unit };
     let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
-    let id = i64::from(s.h.unit_player_id(s.unit));
-    let shot = s.h.uc_typed(UcTypedOp::CreateUnitAt {
-        op: EE_UNITS_UC_CREATE_AT_BY,
-        class,
-        unit,
-        target_class: projectile,
-        m: t.m,
-        player: id,
-    }) as u64;
+    let id = s.h.unit_player_id(s.unit) as i32;
+    let shot = s.h.spawn_at(projectile, Some(unit), t.m, i64::from(id));
     let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
     arm_shot(&mut s, shot, projectile, target, location);
 }

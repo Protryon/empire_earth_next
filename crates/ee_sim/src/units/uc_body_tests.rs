@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    produced: Vec<(u64, u64, u64)>,
+    spawned: Vec<(u64, u64, [i32; 2], i32)>,
     command: i64,
     stopped_effects: Vec<u64>,
     clock: crate::units::rec::Tick,
@@ -52,6 +54,25 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
+        self.produced.push((class, unit, made));
+        false
+    }
+    fn is_land_building(&mut self, _: u64) -> bool {
+        false
+    }
+    fn spawn_owner(&mut self, unit: u64) -> Option<u32> {
+        assert_eq!(unit, 1);
+        Some(3)
+    }
+    fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
+        self.spawned.push((class, creator.unwrap_or_default(), tile, player));
+        8
+    }
+    fn complex_handle(&mut self, unit: u64) -> u64 {
+        assert_eq!(unit, 8);
+        9
+    }
     fn unit_command(&mut self, _: u64) -> i64 {
         self.command
     }
@@ -153,7 +174,7 @@ fn building_production_counts_down_and_produces() {
         .answer(EE_UNITS_UC_RESEARCH_MAKES_UNIT, 0, 1)
         .answer(EE_UNITS_UC_RESEARCH_CLASS, 0, 40);
     update_building(&mut h, 100, 1);
-    assert!(h.log.contains(&(EE_UNITS_UC_PRODUCE_UNIT, 40, 0, 0)));
+    assert_eq!(h.produced, [(100, 1, 40)]);
     assert!(h.edits.contains(&(1, UnitEdit::ProductionTime(5000))), "a failed production waits 5 s");
     // the garrison's healing (uc_anim.rs) reads the healing points first: none here
     assert_eq!(h.ops().last(), Some(&crate::units::uc_anim::EE_UNITS_UC_HEALING_POINTS));
@@ -222,11 +243,10 @@ fn the_death_unit_is_launched_from_the_ground() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_DEATH_SPAWN_CLASS, 0, 40)
         .with_coords(5, 6)
-        .answer(EE_UNITS_UC_CREATE_UNIT, 40, 9)
         .answer(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, 77)
         .answer(EE_UNITS_UC_MUZZLE_FLASH, 9, 3);
     create_death_unit(&mut h, 100, 1);
-    assert!(h.log.contains(&(EE_UNITS_UC_CREATE_UNIT, 40, 5, 6)));
+    assert_eq!(h.spawned, [(40, 0, [5, 6], 3)]);
     assert!(h.log.contains(&(EE_UNITS_UC_SET_GOAL, 9, 77, 0)));
     assert_eq!(h.started, [(9, 10003)]);
     assert_eq!(h.changed, [9]);

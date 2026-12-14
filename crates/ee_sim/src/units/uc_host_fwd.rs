@@ -24,7 +24,6 @@ use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 
 fn ptr_mut<T>(addr: u64) -> *mut T {
@@ -217,10 +216,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::world::game_hooks::with_world_mut(|w| w.unit_classes_mut().set_slot(ClassId::new(b as u16), a));
             0
         }
-        EE_UNITS_UC_EFFECT_OWNER => {
-            crate::ids::AreaOwnerHandle::opt_raw(crate::world::game_hooks::area_records().fields(a as usize).mUnit)
-                as i64
-        }
         EE_UNITS_UC_IN_VIEW => {
             // Query at the sound refresh point, after its tick filters. Never
             // hold the unit arena while taking camera or model reader locks.
@@ -280,10 +275,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[0] = audio::volume(a);
             0
         }
-        EE_UNITS_UC_PLAY_SAMPLE => {
-            audio::play(a, Playback::DefaultVolume);
-            0
-        }
         EE_UNITS_UC_SOUND_NONE | EE_UNITS_UC_SOUND_SAMPLE | EE_UNITS_UC_SET_SOUND_PARAMETERS => {
             let node = with_unit(unit, |u| u.complex.mSound)
                 .flatten()
@@ -326,18 +317,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::astar::objects::with_continent(a, |c| c.category).unwrap_or(0)
                 == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8,
         ),
-        EE_UNITS_UC_AREA_EFFECT_AT => {
-            let (tx, ty, pid) = crate::units::host_fwd::with_unit_and_class(other, |w, u, _| {
-                let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-                (u.rts.mTileX, u.rts.mTileY, w.player_by_handle(player).map_or(0, |p| p.raw_id()))
-            })?;
-            crate::ids::AreaEffectHandle::opt_raw(crate::world::game_hooks::area_records().find(
-                crate::tech::area_records::Search::Effect(crate::tech::area_effect::EE_AREA_EFFECT_CLOAKING),
-                ee_base::math::types::Ge2DPoint { x: tx as f32, y: ty as f32 },
-                pid,
-                None,
-            )) as i64
-        }
         EE_UNITS_UC_PHYSICS_STEP => {
             let kind = crate::units::uc_view::physics_model_kind(class_links(class)?.mPhysicsModel.raw())?;
             crate::units::pm::ee_units_pm_step(kind, p(unit));

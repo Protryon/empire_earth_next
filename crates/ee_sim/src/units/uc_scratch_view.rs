@@ -8,7 +8,6 @@
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use crate::units::uc_rest::{
     EE_UNITS_UC_R_CLASS_DEREFERENCE, EE_UNITS_UC_R_ELEVATION_ATTACKER, EE_UNITS_UC_R_ELEVATION_LAUNCHER,
     EE_UNITS_UC_R_ELEVATION_TARGET, EE_UNITS_UC_R_SET_GONE_TIME, EE_UNITS_UC_R_VEC_TILES_CLEAR,
@@ -16,8 +15,6 @@ use crate::units::uc_rest::{
 };
 use crate::units::uc_view::Ctx;
 use crate::world::unit_fields::EeUnitsEffectHandle;
-use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::GeTransformation;
 
 #[derive(Default)]
 pub(crate) struct Scratch {
@@ -104,35 +101,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             scratch.tile = crate::units::uu_body::game::update_tile(unit, matrix);
             0
         }
-        UcTypedOp::AlignYaw { target, placement, adjusted, .. } => {
-            let Some(m) = crate::units::rec::with_unit(target, |u| u.physical_model.location.m) else {
-                return 0;
-            };
-            let mut adj = GeTransformation { m };
-            let yaw = GeTransformation { m: *placement }.orientation().yaw;
-            adj.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-            *adjusted = adj.m;
-            crate::units::u12a_small::game::set_transformation_of(target, adjusted, true);
-            0
-        }
-        UcTypedOp::CreateUnitAt { op, unit, target_class, m, player, .. } => {
-            use crate::units::uck_dispatch::game::create_unit_at;
-            match op {
-                EE_UNITS_UC_CREATE_AT => {
-                    let Some(pid) = crate::world::game_hooks::with_world(|w| {
-                        let u = crate::units::rec::unit_in(w, unit)?;
-                        let ph = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-                        Some(w.player_by_handle(ph)?.rts.mPlayerID as i64)
-                    }) else {
-                        return 0;
-                    };
-                    create_unit_at(target_class, unit, Some(m), pid, 0)
-                }
-                EE_UNITS_UC_CREATE_AT_FOR => create_unit_at(target_class, 0, Some(m), player as i32 as i64, 0),
-                EE_UNITS_UC_CREATE_AT_BY => create_unit_at(target_class, unit, Some(m), player as i32 as i64, 0),
-                _ => 0,
-            }
-        }
     }
 }
 
@@ -189,9 +157,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
         }
         EE_UNITS_UC_TILE_OUT_X => scratch.tile[0] as i64,
         EE_UNITS_UC_TILE_OUT_Y => scratch.tile[1] as i64,
-        EE_UNITS_UC_EFFECT_COVERS => {
-            i64::from(crate::world::game_hooks::area_records().covers_from_owner(x.a as usize, b as u64))
-        }
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
         EE_UNITS_UC_R_CLASS_DEREFERENCE => 0,
         // The unit arena and effect registry each own their references.
