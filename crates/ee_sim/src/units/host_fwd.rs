@@ -325,7 +325,7 @@ pub(crate) fn tech_node_ptr(player: u64, id: i64) -> u64 {
 
 /// Charge the player for the class technology (shared by the UB and world statements).
 fn pay_class(player: u64, class: u64) {
-    let tech_id = i64::from(crate::units::uu_cases::class_technology(class));
+    let tech_id = i64::from(crate::units::uu_body::ClassSummary::lookup(class).technology);
     let node = tech_node_ptr(player, tech_id);
     crate::units::player_kind::ee_units_player_pay(p(player), p(node), 0x20, 1.);
 }
@@ -1534,9 +1534,6 @@ pub(in crate::units) fn ub<C>(
                 None,
             ) != 0,
         ),
-        EE_UNITS_UB_IS_LAND_BUILDING => {
-            crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, a)
-        }
         EE_UNITS_UB_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
         EE_UNITS_UB_TARGET_IGNORED => i64::from(
             crate::units::cu_small::game::ee_units_cu_small(
@@ -1596,7 +1593,7 @@ pub(in crate::units) fn ub<C>(
         // gPhysics->mRandom.Generate() as bits
         EE_UNITS_UB_RANDOM_GENERATE => i64::from(crate::units::uc_view::physics_generate().to_bits()),
         EE_UNITS_UB_SET_CLASS_MEDIA | EE_UNITS_UB_UNLOAD_CLASS_MEDIA => {
-            let ut = super::uu_cases::class_type(b);
+            let ut = crate::units::uu_body::ClassSummary::lookup(b).kind as i32;
             let action = if op == EE_UNITS_UB_SET_CLASS_MEDIA {
                 crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD
             } else {
@@ -1737,7 +1734,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         }
         // player a's CanProduce(class b's technology, 0x20, 1, true, 3, NULL)
         4 => {
-            let tech = crate::units::uu_cases::class_technology(b);
+            let tech = crate::units::uu_body::ClassSummary::lookup(b).technology;
             u64::from(crate::units::player_kind::ee_units_player_can_produce(p(a), tech, 0x20, 1, true, 3, null_mut()))
         }
         // a's player's mSavedGroups.Reset(x, y)
