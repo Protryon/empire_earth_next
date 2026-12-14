@@ -76,10 +76,6 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
     let me = ctx.player;
     let v = io.v;
     let (v0, v1) = (v[0] as i32, v[1] as i32);
-    let base_virtual = |player: u64, op: i32, object: u64, a: i64, b: i64| -> i64 {
-        let r = refs(player);
-        crate::units::player_econ::ee_units_player_virtual(&r, op, p(object), a, b, true)
-    };
     let tree = || {
         crate::units::player::with_player(me, |pl| crate::tech::tree_objects::tree_raw(pl.objects.mTechnologies))
             .unwrap_or(0)
@@ -116,15 +112,8 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             0
         }
         EE_CP_PLAYER_BEHAVIORS => 0,
-        EE_CP_PLAYER_BASE_POP_LIMIT => {
-            base_virtual(me, crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT, 0, 0, 0)
-        }
-        EE_CP_PLAYER_BASE_POP_LIMIT_OF => {
-            base_virtual(me, crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT, 0, v0 as i64, 0)
-        }
-        EE_CP_PLAYER_BASE_CAN_AFFORD => {
-            b(base_virtual(me, crate::units::player::EE_UNITS_PLAYER_CAN_AFFORD, a, v0 as i64, v1 as i64) != 0)
-        }
+        EE_CP_PLAYER_BASE_POP_LIMIT | EE_CP_PLAYER_BASE_POP_LIMIT_OF => i64::from(refs(me).base_population_limit()),
+        EE_CP_PLAYER_BASE_CAN_AFFORD => b(refs(me).base_can_afford(a, v0, v1)),
         EE_CP_PLAYER_TOTAL_POPULATION => total_population(me, v[0] != 0, v[1] != 0),
         EE_CP_PLAYER_UNIT_CONTINENT_AT => cm().unit_continent_at(a) as i64,
         EE_CP_PLAYER_IS_EPOCH => b(v0 >= 0 && v0 < crate::tech::tech_ids::ee_tech_epoch_count() as i32),

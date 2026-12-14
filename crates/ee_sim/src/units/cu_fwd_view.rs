@@ -455,7 +455,6 @@ pub(in crate::units) fn cu_fwd(
     fl: &mut [f32; 4],
 ) -> Option<i64> {
     {
-        use crate::units::player::{EE_UNITS_PLAYER_CAN_AFFORD, EE_UNITS_PLAYER_HERO_COUNT};
         use crate::units::player_econ::EE_UNITS_ECON_REFUND_TECHNOLOGY;
         use crate::units::player_kind as pk;
         // Resolve command and terrain callbacks before borrowing the edit target.
@@ -527,28 +526,11 @@ pub(in crate::units) fn cu_fwd(
             }
             EE_UNITS_CU_CAN_AFFORD => {
                 let (player, kind) = owner_and_type(unit);
-                let v = crate::units::player::refs_of(player).map_or(0, |refs| {
-                    crate::units::player_econ::ee_units_player_virtual(
-                        &refs,
-                        EE_UNITS_PLAYER_CAN_AFFORD,
-                        p(a),
-                        i64::from(kind),
-                        1,
-                        false,
-                    )
-                });
-                i64::from(v != 0)
+                i64::from(crate::units::player::refs_of(player).is_some_and(|r| r.can_afford(a, kind, 1)))
             }
-            EE_UNITS_CU_HERO_COUNT => crate::units::player::refs_of(owner(unit)).map_or(0, |refs| {
-                crate::units::player_econ::ee_units_player_virtual(
-                    &refs,
-                    EE_UNITS_PLAYER_HERO_COUNT,
-                    null_mut(),
-                    1,
-                    1,
-                    false,
-                )
-            }) as i32 as i64,
+            EE_UNITS_CU_HERO_COUNT => {
+                crate::units::player::refs_of(owner(unit)).map_or(0, |r| i64::from(r.hero_count(true, true)))
+            }
             EE_UNITS_CU_EE_PLAYER => owner(a) as i64,
             // the player's objects record
             EE_UNITS_CU_OFF_MAP_INFO => {

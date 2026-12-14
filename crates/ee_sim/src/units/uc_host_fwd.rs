@@ -320,16 +320,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_POPULATION_LIMIT => {
             let player = crate::units::rec::unit_player_handle(unit);
-            crate::units::player::refs_of(player).map_or(0, |refs| {
-                crate::units::player_econ::game::ee_units_player_virtual(
-                    &refs,
-                    crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
-                    null_mut(),
-                    0,
-                    0,
-                    false,
-                )
-            })
+            crate::units::player::refs_of(player).map_or(0, |refs| i64::from(refs.population_limit(0)))
         }
         EE_UNITS_UC_EFFECT_OWNER => {
             crate::ids::AreaOwnerHandle::opt_raw(crate::world::game_hooks::area_records().fields(a as usize).mUnit)

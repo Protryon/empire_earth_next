@@ -1309,14 +1309,7 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
                     null_mut(),
                 )
             } else {
-                player_econ::ee_units_player_virtual(
-                    &refs,
-                    player::EE_UNITS_PLAYER_POPULATION_LIMIT,
-                    null_mut(),
-                    0,
-                    0,
-                    false,
-                )
+                i64::from(refs.population_limit(0))
             };
             value as i32 as i64
         }
