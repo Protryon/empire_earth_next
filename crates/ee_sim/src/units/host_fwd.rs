@@ -17,7 +17,6 @@ use crate::units::cu_life::*;
 use crate::units::cu_misc::*;
 use crate::units::cu_small::*;
 use crate::units::cu_world::*;
-use crate::units::eu_body::*;
 use crate::units::eu_more::*;
 use crate::units::goal_obj::invoke;
 use crate::units::rec::{with_unit, with_unit_mut};
@@ -520,7 +519,7 @@ pub(crate) fn preload_post(message: MediaPost, player: u64, value: i32) {
 }
 
 /// `gUserInterface->PostIconBarOnce()` (the 0x424 post)
-fn post_424() -> i64 {
+pub(super) fn post_424() -> i64 {
     if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
         ui.icon_bar_once();
     }
@@ -1300,40 +1299,12 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             crate::world::game_hooks::shared().minimap.ping(pt);
             0
         }
-        EE_UNITS_EU_DEATH_SOUND_PLAY => {
-            let snd = with_world_read(|t| {
-                crate::units::rec::unit_view(t, unit).and_then(|u| u.stats()).map(|s| s.links().mDeathSound)
-            })
-            .unwrap_or_default();
-            let (vol, pan, pitch) = (f32::from_bits(a as u32), f32::from_bits(b as u32), f32::from_bits(c as u32));
-            audio::play(snd.raw() as u64, Playback::Spatial([vol, pan, pitch]));
-            0
-        }
-        EE_UNITS_EU_DOPPELGANGER_TILE_SHOWN => {
-            let (tx, ty) = tile_xy(unit);
-            crate::units::dm_body::game::ee_units_dm_body(
-                crate::units::dm_body::EE_UNITS_DM_DO_TILE_SHOWN,
-                p(a),
-                tx as i64,
-                ty as i64,
-                crate::units::rec::unit_player_handle(unit) as usize as i64,
-            );
-            0
-        }
-        EE_UNITS_EU_ACTIVATE_COMPLEX => {
-            crate::app::active_ffi::queue_unit(crate::units::rec::complex_handle(unit), true);
-            0
-        }
         EE_UNITS_EUM_DEACTIVATE => {
             crate::app::active_ffi::queue_unit(crate::units::rec::complex_handle(unit), false);
             0
         }
         EE_UNITS_EUM_RTS_INVALIDATE => {
             crate::units::player_roster::invalidate(unit);
-            0
-        }
-        EE_UNITS_EU_KILL_UNIT => {
-            crate::units::player_units::kill_unit(crate::units::rec::unit_player_handle(unit), unit, false);
             0
         }
         EE_UNITS_EUM_RANDOM => crate::units::uc_view::physics_random_range(b as i32, c as i32) as i64,
@@ -1343,34 +1314,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 crate::tech::area_records::Modifier::Damage(b as i32),
             ))
         }
-        // gDoppelgangerManager.GetDoppelganger(tile a, this, mPlayer->mPlayerID) != NULL (dm_body.rs)
-        EE_UNITS_EU_HAS_DOPPELGANGER => {
-            use crate::units::unit_geom::with_unit;
-            let id = with_unit(unit, |u| u.player().map_or(0, |p| p.id() as i32)).unwrap_or(0);
-            let d = crate::units::dm_body::game::ee_units_dm_body(
-                crate::units::dm_body::EE_UNITS_DM_DO_GET,
-                p(a),
-                unit as i64,
-                id as i64,
-                0,
-            );
-            i64::from(d != 0)
-        }
-        EE_UNITS_EU_CLEAR_CAMERA_UNIT | EE_UNITS_EU_CLEAR_CAMERA_UNIT_B => {
-            let slot = u32::from(op == EE_UNITS_EU_CLEAR_CAMERA_UNIT_B);
-            crate::world::game_hooks::shared().camera.release(slot, |id| {
-                let held = crate::units::ffi::ee_units_resolve(id);
-                if !held.is_null() {
-                    crate::units::cu_fwd_view::unit_dereference(held as u64);
-                }
-            });
-            0
-        }
-        EE_UNITS_EU_MINIMAP_MOVE => {
-            move_unit(unit, Movement::MoveTo([b as i32, c as i32]));
-            0
-        }
-        // gContinentManager (astar cm_inline.rs)
         crate::units::eu_hit::EE_UNITS_EU_STATS_RESET | crate::units::eu_hit::EE_UNITS_EU_HAS_UNITS_STATE => {
             let Some(pid) = u8::try_from(b).ok().and_then(crate::ids::PlayerId::new) else { return Some(0) };
             let is_reset = op == crate::units::eu_hit::EE_UNITS_EU_STATS_RESET;
@@ -1437,11 +1380,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             .unwrap_or_default();
             preload_post(MediaPost::class(op == EE_UNITS_EUM_POST_LOAD), owner, ty);
             0
-        }
-        // the camera's unit b (ee_game app camera_ffi.rs) resolved is this unit
-        EE_UNITS_EU_CAMERA_UNIT_IS_THIS => {
-            let id = crate::world::game_hooks::shared().camera.unit(b as u32);
-            i64::from(crate::units::ffi::ee_units_resolve(id) as u64 == unit)
         }
         EE_UNITS_EUM_UNLOAD_MEDIA | EE_UNITS_EUM_SET_CLASS_MEDIA => {
             let media = if op == EE_UNITS_EUM_UNLOAD_MEDIA {

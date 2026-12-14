@@ -843,7 +843,6 @@ pub(crate) fn eu_view(
     b: i64,
     c: i64,
 ) -> Option<i64> {
-    use crate::units::eu_body::*;
     use crate::units::eu_hit::*;
     let u = U(unit);
     let o_handle = if a != 0 { a } else { unit };
@@ -897,9 +896,6 @@ pub(crate) fn eu_view(
         EE_UNITS_EU_TARGETABLE => {
             i64::from(crate::units::uu_ffi::ee_units_uu_targetable(unit, rec::unit_class_handle(o_handle), 0))
         }
-        EE_UNITS_EU_CLOAKED_ENEMY => {
-            i64::from(crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current_player()?))
-        }
         EE_UNITS_EU_HIT_FORMULA => {
             let input = crate::combat::EeCombatHitPointsIn {
                 hit_points: b as i32,
@@ -910,8 +906,6 @@ pub(crate) fn eu_view(
             0
         }
         EE_UNITS_EU_SET_HIT_POINTS => edit(UnitEdit::HitPoints(b as i32)),
-        EE_UNITS_EU_SET_RESOURCE_AMOUNT => edit(UnitEdit::ResourceAmount(b as i32)),
-        EE_UNITS_EU_TAKE_RESOURCE => edit(UnitEdit::TakeResource(b as i32)),
         EE_UNITS_EU_CLEAR_TARGET_SEARCH_TIMER => edit(UnitEdit::ClearTargetSearchTimer),
         EE_UNITS_EU_CLEAR_FLIGHT_TIME => edit(UnitEdit::ClearFlightTime),
         _ => {
@@ -922,7 +916,6 @@ pub(crate) fn eu_view(
                 let cx = || units.get(u?.unit.mComplexUnit?);
                 let other_cx = || units.get(other()?.unit.mComplexUnit?);
                 let class = || w.class(u?.unit.mUnitClass?);
-                let upgrade = || w.upgrade(crate::ids::StatsHandle::opt_u64(u?.unit.mStats));
                 let player = || w.player(u?.rts.mPlayer?);
                 let player_handle = || rec::player_handle_in(w, u.and_then(|x| x.rts.mPlayer));
                 let v = match op {
@@ -938,7 +931,6 @@ pub(crate) fn eu_view(
                     }
                     EE_UNITS_EU_PREVIOUS_PART => units.handle_of_opt(cx().and_then(|x| x.complex.mPreviousPart)) as i64,
                     EE_UNITS_EU_ON_MAP => i64::from(other().is_some_and(|x| x.rts.mTileNode.is_some())),
-                    EE_UNITS_EU_HAS_TILE_NODE => i64::from(u.is_some_and(|x| x.rts.mTileNode.is_some())),
                     EE_UNITS_EU_SHOWS_DAMAGE => i64::from(
                         u.is_none_or(|x| x.rts.mTileNode.is_none()) || cx().is_some_and(|x| x.complex.mIsBuilt),
                     ),
@@ -963,9 +955,6 @@ pub(crate) fn eu_view(
                     EE_UNITS_EU_IS_CURRENT_PLAYER => {
                         i64::from(player_handle() == crate::world::WorldView::from_world(w)?.current_player()?.handle())
                     }
-                    EE_UNITS_EU_TILE => {
-                        u.and_then(|x| w.map()?.tile_at_pos(x.rts.mTile?)).map_or(0, |t| t.as_handle() as i64)
-                    }
                     EE_UNITS_EU_CONTAINER => {
                         units.handle_of_opt(rec::unit_in(w, a).and_then(|x| x.complex.mContainer)) as i64
                     }
@@ -976,7 +965,6 @@ pub(crate) fn eu_view(
                     EE_UNITS_EU_AMMUNITION => cx().map_or(0, |x| ulong(x.complex.mAmmunition)),
                     EE_UNITS_EU_FLIGHT_TIME => cx().map_or(0, |x| long(x.complex.mFlightTime)),
                     EE_UNITS_EU_PLAYER_ID => player().map_or(0, |p| ulong(p.rts.mPlayerID)),
-                    EE_UNITS_EU_HAS_DEATH_SOUND => i64::from(upgrade().is_some_and(|s| !s.links.mDeathSound.is_null())),
                     EE_UNITS_EU_HIT_POINTS => u.map_or(0, |x| long(x.unit.mHitPoints)),
                     EE_UNITS_EU_HAS_SPARKS => {
                         class().map_or(0, |cls| i64::from(!cls.links.mImpactSparksEffect.is_null()))
@@ -984,15 +972,9 @@ pub(crate) fn eu_view(
                     EE_UNITS_EU_HAS_BLOOD => {
                         class().map_or(0, |cls| i64::from(!cls.links.mImpactBloodEffect.is_null()))
                     }
-                    EE_UNITS_EU_HAS_DEATH_EFFECT => {
-                        class().map_or(0, |cls| i64::from(!cls.links.mDeathEffect.is_null()))
-                    }
-                    EE_UNITS_EU_DAMAGE_EFFECT => class().map_or(0, |cls| cls.links.mDamageEffect.raw() as i64),
                     EE_UNITS_EU_TILE_X => other().map_or(0, |x| long(x.rts.mTileX)),
                     EE_UNITS_EU_CATEGORY => class().map_or(0, |cls| ulong(cls.fields.mCategory)),
                     EE_UNITS_EU_UNIT_TYPE => class().map_or(0, |cls| ulong(cls.fields.mUnitType)),
-                    EE_UNITS_EU_CLASS_INACTIVE => class().map_or(0, |cls| i64::from(cls.fields.mIsInactive)),
-                    EE_UNITS_EU_RESOURCE_AMOUNT => u.map_or(0, |x| long(x.unit.mResourceAmount)),
                     _ => return None,
                 };
                 Some(v)

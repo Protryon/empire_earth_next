@@ -150,16 +150,6 @@ pub trait EuHost {
     fn part_take_hit(&mut self, units: (u64, u64), args: &[i64; 4]) {
         self.eu(EE_UNITS_EU_PART_TAKE_HIT, units.0, units.1, args.as_ptr() as usize as i64, 0);
     }
-    /// `ee_units_uck_sound(mUnitClass, this, mStats->mDeathSound, &out[0], &out[1], &out[2])`
-    fn death_sound_parameters(&mut self, unit: u64, out: &mut [f32; 3]) {
-        self.eu(
-            crate::units::eu_body::EE_UNITS_EU_DEATH_SOUND_PARAMETERS,
-            unit,
-            out.as_mut_ptr() as usize as u64,
-            0,
-            0,
-        );
-    }
 }
 
 struct S<'h, H: EuHost + ?Sized> {
@@ -379,23 +369,6 @@ pub mod game {
         }
         fn part_take_hit(&mut self, units: (u64, u64), args: &[i64; 4]) {
             run_take_hit((units.1, args[0] as u64), args[1] as i32 as i64, args[2] as u32, args[3] as i32 as i64);
-        }
-
-        fn death_sound_parameters(&mut self, unit: u64, out: &mut [f32; 3]) {
-            let death_sound = crate::units::rec::with_read(|t| {
-                crate::units::rec::unit_view(t, unit)
-                    .and_then(|u| u.stats())
-                    .map_or(std::ptr::null_mut(), |s| s.links().mDeathSound.as_ptr().cast())
-            });
-            let [f0, f1, f2] = out;
-            crate::units::uck_dispatch::game::ee_units_uck_sound(
-                crate::units::cu_fwd_view::p(crate::units::cu_fwd_view::class(unit)),
-                crate::units::cu_fwd_view::p(unit),
-                death_sound,
-                f0,
-                f1,
-                f2,
-            );
         }
     }
 
