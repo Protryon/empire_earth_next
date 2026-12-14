@@ -1186,7 +1186,8 @@ pub mod game {
                     })
                     .unwrap_or(0),
                     StreamTarget::ManagerMedia(mid) => crate::scenario::store::with_manager_mut(*mid, |mgr| {
-                        io_str(mgr.media_strings.section(slot as usize), &mut file)
+                        // The save stream has seven fields. Trigger text sections use a different order.
+                        io_str(mgr.media_strings.string(slot as usize), &mut file)
                     })
                     .unwrap_or(0),
                     StreamTarget::ManagerMessage(mid, msg_idx) => {
