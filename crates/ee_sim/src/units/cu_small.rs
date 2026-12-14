@@ -113,9 +113,7 @@ fn destroy_complex<H: CuHost + ?Sized>(h: &mut H, id: crate::ids::UnitId, unit: 
     for kind in [UnitEffectList::Affecting, UnitEffectList::Generated] {
         let Some(items) = take_effects(id, kind) else { return };
         #[cfg(not(test))]
-        for effect in items {
-            crate::world::game_hooks::area_records().release(effect);
-        }
+        crate::tech::area_records::release_effects(items);
         #[cfg(test)]
         assert!(items.is_empty(), "a fixture with live effects needs an effect manager");
     }

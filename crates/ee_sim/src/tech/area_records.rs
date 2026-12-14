@@ -577,6 +577,11 @@ impl AreaRecords {
 #[cfg(not(test))]
 pub(crate) fn release_list(unit: u64, kind: UnitEffectList) {
     let items = rec::with_unit(unit, |u| kind.get(&u.complex).items.clone()).expect("live effect owner");
+    release_effects(items);
+}
+
+#[cfg(not(test))]
+pub(crate) fn release_effects(items: Vec<AreaEffectHandle>) {
     let records = crate::world::game_hooks::area_records();
     for effect in items {
         records.release(effect, crate::host::game().ee_units_media_load);
