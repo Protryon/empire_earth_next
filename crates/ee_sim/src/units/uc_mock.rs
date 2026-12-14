@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub sea: crate::units::ucg_sea::tests::Sea,
     /// Unit, statements and edits completed when reading its transformation.
     pub transform_reads: Vec<(u64, usize, usize)>,
     pub queue_reads: Vec<(u64, usize)>,

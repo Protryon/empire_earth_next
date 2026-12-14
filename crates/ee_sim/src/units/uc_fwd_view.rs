@@ -11,7 +11,7 @@
 
 use crate::units::uc_view::{Ctx, Kind};
 use std::os::raw::c_void;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 use crate::units::cls_dispatch::*;
 use crate::units::cls_status_host::*;
@@ -23,7 +23,6 @@ use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
 use crate::units::ucs_impact::*;
 use crate::units::ucs_shots::*;
@@ -251,10 +250,6 @@ pub(crate) fn fwd_view(
             (Kind::Transports, EE_UNITS_UCX_SET_BUILT) => {
                 crate::units::cu_body::game::clear_built(unit);
                 0
-            }
-            // the ground classes'
-            (Kind::Ground, EE_UNITS_UCG_SET_LOCATION_OF) => {
-                done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_LOCATION, o, null(), 1, 0, f[0], f[1], f[2]))
             }
             // the shots'
             (Kind::Shots, EE_UNITS_UCS_PLACE_ON_GROUND) => {
