@@ -50,7 +50,7 @@ use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_create::game::call as uc_call;
 use crate::units::uc_produce::game::ee_units_uc_produce;
 use crate::units::uc_rest::game::call as uc_rest_call;
-use crate::units::ucb_release::game::ee_units_ucb_call;
+use crate::units::ucb_release::game::GameB;
 use crate::units::uck_dispatch::game::run_dispatch;
 use crate::units::uck_kinds::game::ee_units_uck_call;
 use crate::units::ucp_people::game::ee_units_ucp_call;
@@ -307,7 +307,8 @@ pub(crate) fn fwd_view(
                 0
             }
             (Kind::Buildings, EE_UNITS_UCB_BUILDING_UNIT_CREATED) => {
-                done(ee_units_ucb_call(EE_UNITS_UCB_DO_UNIT_CREATED, [class, unit, 0], [0, 0], None))
+                super::ucb_release::unit_created(&mut GameB::default(), class, unit);
+                0
             }
             (Kind::Buildings, EE_UNITS_UCB_SPACE_SET_BUILT) => {
                 crate::units::cu_body::game::set_built_with_input(unit, true, false, true, |unit_id| {

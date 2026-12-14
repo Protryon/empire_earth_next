@@ -480,14 +480,14 @@ fn kinds_call(
     c: i64,
     f: &mut [f32; 4],
 ) -> Option<i64> {
+    use super::ucb_gate::game::GameG;
+    use super::ucb_release::game::GameB;
     use crate::units::cls_host::{
         ee_units_cls_condition, ee_units_cls_landing_has_arrived, ee_units_tr_naval_has_arrived,
     };
     use crate::units::cls_move_host::ee_units_mv_has_arrived;
     use crate::units::uc_create::game::call as uc_call;
     use crate::units::uca_air::game::call as uca_call;
-    use crate::units::ucb_gate::game::ee_units_ucb_gate;
-    use crate::units::ucb_release::game::ee_units_ucb_call;
     use crate::units::ucg_ground::game::ee_units_ucg_call;
     use crate::units::ucg_sea::{game::call as sea_call, SeaArg};
     use crate::units::ucp_people::game::ee_units_ucp_call;
@@ -511,7 +511,7 @@ fn kinds_call(
                 ee_units_ucs_call(EE_UNITS_UCS_DO_BOMB_UPDATE, (k as usize as u64, u as usize as u64), 0, None);
             }
             EE_UNITS_UCK_PRIEST_UPDATE => {
-                return Some(ee_units_ucb_call(EE_UNITS_UCB_DO_PRIEST_UPDATE, [class, unit, 0], [0, 0], None));
+                return Some(i64::from(super::ucb_release::priest_update(&mut GameB::default(), class, unit)));
             }
             EE_UNITS_UCK_CITIZEN_UPDATE => {
                 ee_units_ucp_call(EE_UNITS_UCP_DO_UPDATE_CITIZEN, k, u, 0, 0);
@@ -530,13 +530,7 @@ fn kinds_call(
                 return Some(i64::from(ee_units_cls_landing_has_arrived(class, unit, f[0], b != 0)))
             }
             EE_UNITS_UCK_SPACE_BUILDING_ARRIVED => {
-                return Some(flag(ee_units_ucb_gate(
-                    EE_UNITS_UCB_DO_SPACE_ARRIVED,
-                    (k as usize as u64, u as usize as u64),
-                    (0, 0, 0),
-                    f[0],
-                    None,
-                )))
+                return Some(i64::from(super::ucb_gate::space_arrived(&mut GameG::default(), class, unit, f[0])));
             }
             EE_UNITS_UCK_NAVAL_TRANSPORT_ARRIVED => return Some(i64::from(ee_units_tr_naval_has_arrived(unit, f[0]))),
             EE_UNITS_UCK_NAVAL_ARRIVED => {
@@ -551,15 +545,14 @@ fn kinds_call(
                 return Some(flag(ee_units_ucx_call(EE_UNITS_UCX_DO_FORTRESS_HAS_ROOM, k, u, a, 0, 0)))
             }
             EE_UNITS_UCK_NAVAL_SELECT => {
-                return Some(flag(ee_units_ucb_call(
-                    EE_UNITS_UCB_DO_NAVAL_SELECT_TO_RELEASE,
-                    [class, unit, 0],
-                    [0, 0],
-                    None,
-                )))
+                return Some(i64::from(super::ucb_release::naval_select_to_release(
+                    &mut GameB::default(),
+                    class,
+                    unit,
+                )));
             }
             EE_UNITS_UCK_BUILDING_SELECT => {
-                return Some(flag(ee_units_ucb_call(EE_UNITS_UCB_DO_SELECT_TO_RELEASE, [class, unit, 0], [0, 0], None)))
+                return Some(i64::from(super::ucb_release::select_to_release(&mut GameB::default(), class, unit)));
             }
             EE_UNITS_UCK_GATE_SURROUNDING => {
                 super::ucb_gate::game::collect_surrounding((class, unit), lb, c != 0, &mut scratch.surrounding)
@@ -621,32 +614,43 @@ fn kinds_call(
             }
             // the creations (b the tile, x | y << 32; c the player * 2 + the foundation flag): the unit made
             EE_UNITS_UCK_D_MINING_CREATE_UNIT => {
-                return Some(ee_units_ucb_call(
-                    EE_UNITS_UCB_DO_MINING_CREATE_UNIT,
-                    [class, 0, a],
-                    [b, player * 2 + found],
-                    None,
-                ))
+                return Some(super::ucb_release::mining_create_unit(
+                    &mut GameB::default(),
+                    class,
+                    lb,
+                    (b >> 32) as i32 as i64,
+                    player,
+                    found != 0,
+                    a,
+                ) as i64);
             }
             EE_UNITS_UCK_D_NAVAL_CITIZEN_CREATE_UNIT => {
                 let w = EE_UNITS_UCG_DO_NAVAL_CITIZEN_CREATE_UNIT;
                 return Some(sea_call(w, [class, 0, a], [b, player * 2 + found], SeaArg::None));
             }
             EE_UNITS_UCK_D_SPACE_BUILDING_CREATE_UNIT => {
-                return Some(ee_units_ucb_call(
-                    EE_UNITS_UCB_DO_SPACE_CREATE_UNIT,
-                    [class, 0, a],
-                    [b, player * 2 + found],
-                    None,
-                ))
+                let mut t = ee_base::math::types::GeTransformation::IDENTITY;
+                t.m[0][3] = b as i32 as f32;
+                t.m[1][3] = (b >> 32) as i32 as f32;
+                return Some(super::ucb_release::space_create_unit(
+                    &mut GameB::default(),
+                    class,
+                    &mut t,
+                    player,
+                    found != 0,
+                    a,
+                ) as i64);
             }
             EE_UNITS_UCK_D_BUILDING_CREATE_UNIT => {
-                return Some(ee_units_ucb_call(
-                    EE_UNITS_UCB_DO_CREATE_UNIT,
-                    [class, 0, a],
-                    [b, player * 2 + found],
-                    None,
-                ))
+                return Some(super::ucb_release::create_unit(
+                    &mut GameB::default(),
+                    class,
+                    lb,
+                    (b >> 32) as i32 as i64,
+                    player,
+                    found != 0,
+                    a,
+                ) as i64);
             }
             EE_UNITS_UCK_D_SUBMERGED_CREATE_UNIT => {
                 let w = EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT;
@@ -710,31 +714,19 @@ fn kinds_call(
                 ee_units_ucx_call(EE_UNITS_UCX_DO_FORTRESS_CREATED, k, u, 0, 0, 0);
             }
             EE_UNITS_UCK_D_GATE_CREATED => {
-                ee_units_ucb_gate(
-                    EE_UNITS_UCB_DO_GATE_UNIT_CREATED,
-                    (k as usize as u64, u as usize as u64),
-                    (0, 0, 0),
-                    0.0,
-                    None,
-                );
+                super::ucb_gate::gate_unit_created(&mut GameG::default(), class, unit);
             }
             EE_UNITS_UCK_D_HELICOPTER_TRANSPORT_CREATED => {
                 ee_units_ucx_call(EE_UNITS_UCX_DO_HELICOPTER_CREATED, k, u, 0, 0, 0);
             }
             EE_UNITS_UCK_D_SPACE_BUILDING_CREATED => {
-                ee_units_ucb_gate(
-                    EE_UNITS_UCB_DO_SPACE_UNIT_CREATED,
-                    (k as usize as u64, u as usize as u64),
-                    (0, 0, 0),
-                    0.0,
-                    None,
-                );
+                super::ucb_gate::space_unit_created(&mut GameG::default(), class, unit);
             }
             EE_UNITS_UCK_D_SPACE_TRANSPORT_CREATED => {
                 ee_units_ucx_call(EE_UNITS_UCX_DO_SPACE_CREATED, k, u, 0, 0, 0);
             }
             EE_UNITS_UCK_D_BUILDING_CREATED => {
-                ee_units_ucb_call(EE_UNITS_UCB_DO_UNIT_CREATED, [class, unit, 0], [0, 0], None);
+                super::ucb_release::unit_created(&mut GameB::default(), class, unit);
             }
             EE_UNITS_UCK_D_LAND_CREATED => {
                 ee_units_ucg_call(EE_UNITS_UCG_DO_LAND_CREATED, k, u, 0, 0.0);

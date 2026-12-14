@@ -176,21 +176,6 @@ pub const EE_UNITS_UCB_BASE_SURROUNDING: i32 = 1086;
 /// complex unit `a`'s `mComplexUnit`
 pub const EE_UNITS_UCB_COMPLEX_FIELD_OF: i32 = 1087;
 
-// ---- the bodies (`ee_units_ucb_call`'s `what`)
-pub const EE_UNITS_UCB_DO_SELECT_TO_RELEASE: i32 = 1;
-pub const EE_UNITS_UCB_DO_NAVAL_SELECT_TO_RELEASE: i32 = 2;
-pub const EE_UNITS_UCB_DO_RELEASE_UNIT: i32 = 3;
-pub const EE_UNITS_UCB_DO_UNIT_CREATED: i32 = 4;
-pub const EE_UNITS_UCB_DO_UPDATE_ARMED: i32 = 5;
-pub const EE_UNITS_UCB_DO_PRIEST_UPDATE: i32 = 6;
-pub const EE_UNITS_UCB_DO_CREATE_UNIT_AT: i32 = 7;
-pub const EE_UNITS_UCB_DO_CREATE_UNIT: i32 = 8;
-pub const EE_UNITS_UCB_DO_MINING_CREATE_UNIT_AT: i32 = 9;
-pub const EE_UNITS_UCB_DO_MINING_CREATE_UNIT: i32 = 10;
-pub const EE_UNITS_UCB_DO_SPACE_CREATE_UNIT_AT: i32 = 11;
-pub const EE_UNITS_UCB_DO_SPACE_CREATE_UNIT: i32 = 12;
-pub const EE_UNITS_UCB_DO_SURROUNDING_TILES: i32 = 13;
-
 const FAMILY_AIRCRAFT: i64 = 5;
 const FAMILY_SPACE_FIGHTER: i64 = 0x39;
 const FAMILY_BOMBER: i64 = 0x14;
@@ -892,65 +877,6 @@ pub fn wall_piece_part(index: i64) -> (i64, bool) {
     (part, corner)
 }
 
-/// Runs body `what` of `class` on `unit` (`a`, `b`, `c` its arguments, `m` its transformation).
-#[allow(clippy::too_many_arguments)]
-pub fn run<H: UcHost + UcbRust + ?Sized>(
-    h: &mut H,
-    what: i32,
-    class: u64,
-    unit: u64,
-    a: u64,
-    b: i64,
-    c: i64,
-    m: Option<[[f32; 4]; 4]>,
-) -> i64 {
-    let m = m.unwrap_or(GeTransformation::IDENTITY.m);
-    let tile = |b: i64| ((b as i32) as i64, ((b >> 32) as i32) as i64);
-    match what {
-        EE_UNITS_UCB_DO_SELECT_TO_RELEASE => i64::from(select_to_release(h, class, unit)),
-        EE_UNITS_UCB_DO_NAVAL_SELECT_TO_RELEASE => i64::from(naval_select_to_release(h, class, unit)),
-        EE_UNITS_UCB_DO_RELEASE_UNIT => {
-            release_unit(h, class, unit);
-            0
-        }
-        EE_UNITS_UCB_DO_UNIT_CREATED => {
-            unit_created(h, class, unit);
-            0
-        }
-        EE_UNITS_UCB_DO_UPDATE_ARMED => {
-            update_armed(h, class, unit);
-            0
-        }
-        EE_UNITS_UCB_DO_PRIEST_UPDATE => i64::from(priest_update(h, class, unit)),
-        EE_UNITS_UCB_DO_CREATE_UNIT_AT => create_unit_at(h, class, m, b, c != 0, a) as i64,
-        EE_UNITS_UCB_DO_CREATE_UNIT => {
-            let (x, y) = tile(b);
-            create_unit(h, class, x, y, c >> 1, c & 1 != 0, a) as i64
-        }
-        EE_UNITS_UCB_DO_MINING_CREATE_UNIT_AT => mining_create_unit_at(h, class, m, b, c != 0, a) as i64,
-        EE_UNITS_UCB_DO_MINING_CREATE_UNIT => {
-            let (x, y) = tile(b);
-            mining_create_unit(h, class, x, y, c >> 1, c & 1 != 0, a) as i64
-        }
-        EE_UNITS_UCB_DO_SPACE_CREATE_UNIT_AT => {
-            let mut t = GeTransformation { m };
-            space_create_unit(h, class, &mut t, b, c != 0, a) as i64
-        }
-        EE_UNITS_UCB_DO_SPACE_CREATE_UNIT => {
-            let (x, y) = tile(b);
-            let mut t = GeTransformation::IDENTITY;
-            t.m[0][3] = x as i32 as f32;
-            t.m[1][3] = y as i32 as f32;
-            space_create_unit(h, class, &mut t, c >> 1, c & 1 != 0, a) as i64
-        }
-        EE_UNITS_UCB_DO_SURROUNDING_TILES => {
-            surrounding_tiles(h, class, unit, a, b, c != 0);
-            0
-        }
-        _ => 0,
-    }
-}
-
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
@@ -959,7 +885,7 @@ pub(crate) mod game {
 
     /// The buildings' host (`ee_units_uc_host`, EEUnitClass.cpp's since units round 14; the plain statements are the views').
     #[derive(Default)]
-    struct GameB {
+    pub(crate) struct GameB {
         pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
     }
 
@@ -1015,12 +941,6 @@ pub(crate) mod game {
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
             crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
         }
-    }
-
-    /// The buildings' body `stmt` (`EE_UNITS_UCB_DO_*`) of `objs = [class, unit, a]` with `args = [b, c]` and
-    /// optional transformation `matrix`; returns the created unit, the choice, or 0.
-    pub fn ee_units_ucb_call(stmt: i32, objs: [u64; 3], args: [i64; 2], matrix: Option<[[f32; 4]; 4]>) -> i64 {
-        run(&mut GameB::default(), stmt, objs[0], objs[1], objs[2], args[0], args[1], matrix)
     }
 
     /// `EEGetWallPiecePart(index, flag)`.
