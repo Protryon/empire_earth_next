@@ -1569,7 +1569,7 @@ pub(crate) mod direct {
     /// The world's scenario manager's round `op` (ee_sim scenario entry: `EE_SCENARIO_MN_*`).
     pub fn scenario_round(op: u32) {
         #[cfg(not(test))]
-        ee_sim::scenario::entry::ee_scenario_en_round(
+        ee_sim::scenario::entry::ee_scenario_en_round::<crate::gamecpp::scenario_host::Game>(
             crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void,
             op,
             std::ptr::null(),

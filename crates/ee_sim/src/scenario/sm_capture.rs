@@ -169,14 +169,6 @@ pub enum CaptureText {
     MediaSection(u64, i64),
 }
 
-/// Physics state owned by the game, accessed between simulation capture reads.
-pub enum CapturePhysics {
-    Seed,
-    LastChecksum,
-    Checksum(u32),
-    RestoreChecksum(u32),
-}
-
 /// File serializers accepted by the scenario capture host.
 #[repr(u32)]
 #[derive(Clone, Copy)]

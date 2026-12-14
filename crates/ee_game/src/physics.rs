@@ -332,15 +332,21 @@ fn unit_call(what: i32, unit: P, a: i64, b: i64) -> i64 {
 }
 
 /// `gWorld.mScenarioManager`'s `ShowDialogMessage` (`EE_SCENARIO_MN_*`)
-fn scenario_manager_op(op: u32) {
+pub(crate) fn scenario_manager_op(op: u32) {
     let m = crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void;
-    sys::ee_scenario_en_manager(m, op)
+    #[cfg(test)]
+    sys::ee_scenario_en_manager(m, op);
+    #[cfg(not(test))]
+    sys::ee_scenario_en_manager::<crate::gamecpp::scenario_host::Game>(m, op);
 }
 
 /// `gWorld.mScenarioManager`'s round method `op` over two numbers (`ReplaceUnit(old, new)`)
 fn scenario_manager_round(op: u32, a: i32, b: i32) {
     let m = crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void;
-    sys::ee_scenario_en_round(m, op, std::ptr::null(), a, b)
+    #[cfg(test)]
+    sys::ee_scenario_en_round(m, op, std::ptr::null(), a, b);
+    #[cfg(not(test))]
+    sys::ee_scenario_en_round::<crate::gamecpp::scenario_host::Game>(m, op, std::ptr::null(), a, b);
 }
 
 /// `EEComplexUnit::Step`: the unit's AI step unless it is disabled, then its class's `Update(unit)`.
@@ -1347,7 +1353,7 @@ fn tick(p: P) {
     {
         let manager = scenario_id();
         let difficulty = crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel);
-        ee_sim::scenario::entry::update_manager(manager, difficulty);
+        ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(manager, difficulty);
     }
     let mut new_result =
         if (view(|w| w.in_cinematic()) as i64) != 0 { 0 } else { with_scenario(|s| s.mGameResult) as i64 };

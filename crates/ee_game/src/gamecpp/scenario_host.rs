@@ -7,12 +7,7 @@ use core::ptr::{addr_of, null_mut};
 use ee_audio::sound::managerobj::{ee_sound_manager_set_latency, ee_sound_manager_stop_all_one_shots};
 use ee_base::math::types::Ge3DPoint;
 use ee_render::ge::smallobj::ee_ge_win_size;
-use ee_sim::scenario::cinematic::*;
 use ee_sim::scenario::elements::ee_scenario_message_clone;
-use ee_sim::scenario::manager_compose::*;
-use ee_sim::scenario::round::*;
-use ee_sim::scenario::sm_capture::CapturePhysics;
-use ee_sim::scenario::world_route::ee_scenario_f32_bits;
 
 use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::app_direct;
@@ -91,151 +86,117 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
     }
 }
 
-/// cbindgen:ignore
-pub(crate) fn round_op(
-    op: u32,
-    a: i64,
-    b: i64,
-    _time: f32,
-    msg: Option<&ee_sim::scenario::elements::EESMDialogMessage>,
-) -> i64 {
-    match op {
-        EE_SCENARIO_ROUND_TICK_SECONDS => ee_scenario_f32_bits(g_physics_saved().mTickSeconds),
-        EE_SCENARIO_ROUND_DIALOG_PAUSED => {
-            (!g::have!(gCommunications)
-                || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0)
-                as i64
+pub(crate) struct Game;
+impl ee_sim::scenario::entry::ScenarioGame for Game {
+    fn seed() -> u32 {
+        let physics = g::get!(gPhysics);
+        if physics.is_null() {
+            return 0;
         }
-        EE_SCENARIO_ROUND_LINE_START => {
-            let s = g_rts().mLine.start;
-            ((s.x.to_bits() as u64) | ((s.y.to_bits() as u64) << 32)) as i64
-        }
-        EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED => ee_scenario_f32_bits(gobj::with_pref(|p| p.mSideScrollSpeed)),
-        EE_SCENARIO_ROUND_CAMERA_SET_START => {
-            let mut s = g_rts().mLine.start;
-            s.x = f32::from_bits(a as u32);
-            s.y = f32::from_bits(b as u32);
-            #[cfg(not(test))]
-            camera_io::set_location(&s, false, true);
-            0
-        }
-        EE_SCENARIO_ROUND_LETTERBOX => ee_scenario_f32_bits(g::get!(gF4BE374)),
-        EE_SCENARIO_ROUND_LATENCY => {
-            let sm = g::get!(gSoundManager) as usize;
-            ee_sound_manager_set_latency(sm, a as i32 as u32);
-            0
-        }
-        EE_SCENARIO_ROUND_POST_HIDE => {
-            crate::screens::ui_objects::UiSignal::HideMessages.post();
-            0
-        }
-        EE_SCENARIO_ROUND_STOP_SOUNDS => {
-            let sm = g::get!(gSoundManager) as usize;
-            ee_sound_manager_stop_all_one_shots(sm);
-            0
-        }
-        EE_SCENARIO_ROUND_LETTERBOX_OUT => {
-            graphics_post(0x509, 3000);
-            0
-        }
-        EE_SCENARIO_ROUND_LETTERBOX_IN => {
-            graphics_post(0x508, 3000);
-            0
-        }
-        EE_SCENARIO_ROUND_FADE_IN => {
-            graphics_post(0x506, 0);
-            0
-        }
-        EE_SCENARIO_ROUND_SAVE_GAME_SPEED => {
-            let s = g_rts().mGameSpeed;
-            g_fields().mSavedGameSpeed = s;
-            ee_scenario_f32_bits(s)
-        }
-        EE_SCENARIO_ROUND_RESTORE_GAME_SPEED => {
-            app_direct::set_game_speed(g_world(), g_fields().mSavedGameSpeed);
-            0
-        }
-        EE_SCENARIO_ROUND_CLOSE_MAIN_FORM => {
-            #[cfg(not(test))]
-            crate::screens::ui_objects::ui_post(0x419, crate::screens::ui_objects::main_game_form(), null_mut());
-            0
-        }
-        EE_SCENARIO_ROUND_FORM_UI_STATE => {
-            #[cfg(not(test))]
-            crate::screens::main_form_ffi::set_ui_state_of(
-                crate::screens::ui_objects::main_game_form(),
-                a as u32 as i64,
-            );
-            0
-        }
-        EE_SCENARIO_ROUND_FORM_CURSOR_LOCK => {
-            let locked = a != 0;
-            crate::gamecpp::records::with_main_form(|r| r.mIsCursorLocked = locked);
-            locked as i64
-        }
-        EE_SCENARIO_ROUND_MOUSE_POINTER => {
-            ee_render::gfx::input_views::set_mouse_pointer(a as i32);
-            a as i32 as i64
-        }
-        EE_SCENARIO_ROUND_MOUSE_CENTER => {
-            let win = g::get!(gGameWindow) as usize;
-            let x = (exec_sc(ScCmd::WinSize(win, false)) / 2) as f32;
-            let y = (exec_sc(ScCmd::WinSize(win, true)) / 2) as f32;
-            ee_render::gfx::input_views::set_mouse_position(ee_base::records::Ge2DPoint { x, y });
-            0
-        }
-        EE_SCENARIO_ROUND_POST_DIALOG => {
-            #[cfg(not(test))]
-            if let Some(msg) = msg {
-                exec_sc(ScCmd::PostDialog(msg));
-            }
-            0
-        }
-        EE_SCENARIO_ROUND_MESSAGE_MOVE_TO | EE_SCENARIO_ROUND_MESSAGE_MOVE_TO_FACING => {
-            if let Some(msg) = msg {
-                #[allow(clippy::unnecessary_cast)]
-                let u = ee_sim::world::game_hooks::world_unit(msg.mFields.mUnitID as u32) as usize;
-                let off = Ge3DPoint { x: -10000.0, y: 0.0, z: 0.0 };
-                let (ub, yaw) =
-                    if op == EE_SCENARIO_ROUND_MESSAGE_MOVE_TO_FACING { (u, 3.1415927f32) } else { (0, 0.0f32) };
-                camera_move_to(u, off, true, msg.mFields.mScrollSpeed as f32, ub, off, false, 0.1, yaw, 0.0);
-            }
-            0
-        }
-        EE_SCENARIO_ROUND_MEDIA_UNLOAD => {
-            #[cfg(not(test))]
-            {
-                let pl = g_player(a as u32 as usize);
-                ee_sim::units::host_fwd::player_class_media(
-                    pl as u64,
-                    b as i32,
-                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-                );
-            }
-            0
-        }
-        EE_SCENARIO_ROUND_MEDIA_TRACE => 0,
-        _ => 0,
+        crate::gamecpp::records::physics_obj(physics as P).random.seed
     }
-}
-
-/// Calculate a checksum without holding a physics record borrow across the simulation call.
-pub(crate) fn capture_physics(query: CapturePhysics) -> u32 {
-    let physics = g::get!(gPhysics);
-    if let CapturePhysics::Checksum(flags) = query {
-        return ee_physics_out_of_synch_checksum(physics, false, flags);
+    fn last_checksum() -> u32 {
+        let physics = g::get!(gPhysics);
+        if physics.is_null() {
+            return 0;
+        }
+        crate::gamecpp::records::physics_obj(physics as P).members.mLastOutOfSynchChecksum
     }
-    if physics.is_null() {
-        return 0;
+    fn checksum(flags: u32) -> u32 {
+        ee_physics_out_of_synch_checksum(g::get!(gPhysics), false, flags)
     }
-    let ph = crate::gamecpp::records::physics_obj(physics as P);
-    if let CapturePhysics::Seed = query {
-        return ph.random.seed;
+    fn restore_checksum(value: u32) -> u32 {
+        let physics = g::get!(gPhysics);
+        if physics.is_null() {
+            return 0;
+        }
+        crate::gamecpp::records::physics_obj(physics as P).members.mLastOutOfSynchChecksum = value;
+        value
     }
-    if let CapturePhysics::RestoreChecksum(saved) = query {
-        ph.members.mLastOutOfSynchChecksum = saved;
+    fn tick_seconds() -> f32 {
+        g_physics_saved().mTickSeconds
     }
-    ph.members.mLastOutOfSynchChecksum
+    fn dialog_paused() -> bool {
+        !g::have!(gCommunications)
+            || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0
+    }
+    fn line_start() -> [f32; 2] {
+        let s = g_rts().mLine.start;
+        [s.x, s.y]
+    }
+    fn side_scroll_speed() -> f32 {
+        gobj::with_pref(|p| p.mSideScrollSpeed)
+    }
+    fn camera_set_start(x: f32, y: f32) {
+        let mut s = g_rts().mLine.start;
+        s.x = x;
+        s.y = y;
+        camera_io::set_location(&s, false, true);
+    }
+    fn letterbox() -> f32 {
+        g::get!(gF4BE374)
+    }
+    fn latency(value: u32) {
+        ee_sound_manager_set_latency(g::get!(gSoundManager) as usize, value);
+    }
+    fn hide_messages() {
+        crate::screens::ui_objects::UiSignal::HideMessages.post();
+    }
+    fn stop_sounds() {
+        ee_sound_manager_stop_all_one_shots(g::get!(gSoundManager) as usize);
+    }
+    fn letterbox_out() {
+        graphics_post(0x509, 3000);
+    }
+    fn letterbox_in() {
+        graphics_post(0x508, 3000);
+    }
+    fn fade_in() {
+        graphics_post(0x506, 0);
+    }
+    fn save_game_speed() -> f32 {
+        let s = g_rts().mGameSpeed;
+        g_fields().mSavedGameSpeed = s;
+        s
+    }
+    fn restore_game_speed() {
+        app_direct::set_game_speed(g_world(), g_fields().mSavedGameSpeed);
+    }
+    fn close_main_form() {
+        crate::screens::ui_objects::ui_post(0x419, crate::screens::ui_objects::main_game_form(), null_mut());
+    }
+    fn ui_state(state: u32) {
+        crate::screens::main_form_ffi::set_ui_state_of(crate::screens::ui_objects::main_game_form(), state as i64);
+    }
+    fn cursor_lock(locked: bool) {
+        crate::gamecpp::records::with_main_form(|r| r.mIsCursorLocked = locked);
+    }
+    fn mouse_pointer(index: i32) {
+        ee_render::gfx::input_views::set_mouse_pointer(index);
+    }
+    fn center_mouse() {
+        let win = g::get!(gGameWindow) as usize;
+        let x = (exec_sc(ScCmd::WinSize(win, false)) / 2) as f32;
+        let y = (exec_sc(ScCmd::WinSize(win, true)) / 2) as f32;
+        ee_render::gfx::input_views::set_mouse_position(ee_base::records::Ge2DPoint { x, y });
+    }
+    fn post_dialog(msg: &ee_sim::scenario::elements::EESMDialogMessage) {
+        exec_sc(ScCmd::PostDialog(msg));
+    }
+    fn message_move(msg: &ee_sim::scenario::elements::EESMDialogMessage, facing: bool) {
+        let u = ee_sim::world::game_hooks::world_unit(msg.mFields.mUnitID as u32) as usize;
+        let off = Ge3DPoint { x: -10000.0, y: 0.0, z: 0.0 };
+        let (ub, yaw) = if facing { (u, 3.1415927f32) } else { (0, 0.0f32) };
+        camera_move_to(u, off, true, msg.mFields.mScrollSpeed as f32, ub, off, false, 0.1, yaw, 0.0);
+    }
+    fn unload_media(player: u32, unit_class: i32) {
+        let pl = g_player(player as usize);
+        ee_sim::units::host_fwd::player_class_media(
+            pl as u64,
+            unit_class,
+            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+        );
+    }
 }
 
 /// The campaign's sound folder ("" outside a campaign).

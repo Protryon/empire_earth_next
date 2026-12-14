@@ -514,7 +514,10 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             a[2] != 0,
         ) as i64,
         O::SmAddPendingCopy => {
-            en::ee_scenario_en_round(cpp, en::EE_SCENARIO_MN_ADD_PENDING, a[0] as *const c_void, 0, 0);
+            en::add_pending_copy(
+                ee_sim::ids::ScenarioManagerId::from_raw(cpp as usize as u64).expect("live manager"),
+                ee_sim::ids::ScenarioElementId::from_raw(a[0] as u64),
+            );
             0
         }
         O::SmSortList => {
