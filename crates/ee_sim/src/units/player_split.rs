@@ -5,13 +5,9 @@
 //! Rust, in the original's order.
 
 use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_REASON};
-use crate::units::player_diplomacy::{
-    EE_UNITS_PLAYER_ALLY, EE_UNITS_PLAYER_EVENTS_SIGHT, EE_UNITS_PLAYER_SHARERS, EE_UNITS_PLAYER_UNITS_SIGHT,
-};
 use crate::units::player_units::{
-    EE_UNITS_PLAYER_CAMOUFLAGE, EE_UNITS_PLAYER_COMPLEX_SIGHT, EE_UNITS_PLAYER_REMOVE_FOREST,
-    EE_UNITS_PLAYER_SET_VALUE, EE_UNITS_PLAYER_SIGHT_SHARER, EE_UNITS_PLAYER_STATS_RESET, EE_UNITS_PLAYER_TECH_ALLOW,
-    EE_UNITS_PLAYER_WONDER_LIST, EE_UNITS_PLAYER_WONDER_STARTED,
+    EE_UNITS_PLAYER_CAMOUFLAGE, EE_UNITS_PLAYER_REMOVE_FOREST, EE_UNITS_PLAYER_SET_VALUE, EE_UNITS_PLAYER_STATS_RESET,
+    EE_UNITS_PLAYER_TECH_ALLOW, EE_UNITS_PLAYER_WONDER_LIST, EE_UNITS_PLAYER_WONDER_STARTED,
 };
 
 // ---- the one-statement operations (EEPlayerHost's cases)
@@ -19,34 +15,12 @@ use crate::units::player_units::{
 pub const EE_UNITS_PLAYER_X_CAMOUFLAGE_ON: i32 = 300;
 /// `DisableCamouflagePower()`
 pub const EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF: i32 = 301;
-/// player `i[0]` (0 this one)`->AddSightSharer(this)`
-pub const EE_UNITS_PLAYER_X_SHARER_ADD: i32 = 304;
-/// player `i[0]` (0 this one)`->RemoveSightSharer(this)`
-pub const EE_UNITS_PLAYER_X_SHARER_REMOVE: i32 = 305;
-/// unit `i[0]`'s complex unit's `SightOnHere()`
-pub const EE_UNITS_PLAYER_X_COMPLEX_SIGHT_ON: i32 = 306;
-/// unit `i[0]`'s complex unit's `SightOffHere()`
-pub const EE_UNITS_PLAYER_X_COMPLEX_SIGHT_OFF: i32 = 307;
 /// complex unit `i[0]`'s `SetFlightTime(i[1])`
 pub const EE_UNITS_PLAYER_X_SET_FLIGHT_TIME: i32 = 308;
 /// complex unit `i[0]`'s `SetPower(i[1])`
 pub const EE_UNITS_PLAYER_X_SET_POWER: i32 = 309;
 /// unit `i[0]`'s `SetHitPoints(i[1])`
 pub const EE_UNITS_PLAYER_X_SET_HIT_POINTS: i32 = 310;
-/// player `i[0]` (0 this one)`->mEvents.ShowEvents(it)`
-pub const EE_UNITS_PLAYER_X_EVENTS_SHOW: i32 = 311;
-/// player `i[0]` (0 this one)`->mEvents.HideEvents(it)`
-pub const EE_UNITS_PLAYER_X_EVENTS_HIDE: i32 = 312;
-/// player `i[0]` (0 this one)`->mAllies.push_back(player i[1] (0 this one))`
-pub const EE_UNITS_PLAYER_X_ALLY_ADD: i32 = 313;
-/// player `i[0]` (0 this one)`->RemoveAlly(player i[1] (0 this one))`
-pub const EE_UNITS_PLAYER_X_ALLY_REMOVE: i32 = 314;
-/// `mSightSharers.push_back(player i[0] (0 this one))`
-pub const EE_UNITS_PLAYER_X_SHARERS_PUSH: i32 = 315;
-/// whether `mSightSharers` holds player `i[0]` (0 this one)
-pub const EE_UNITS_PLAYER_X_SHARERS_HAS: i32 = 316;
-/// `mSightSharers.erase(std::find(..., player i[0] (0 this one)))`
-pub const EE_UNITS_PLAYER_X_SHARERS_ERASE: i32 = 317;
 /// `mWonders->Add(unit i[0])`
 pub const EE_UNITS_PLAYER_X_WONDERS_ADD: i32 = 320;
 /// `mWonders->Remove(unit i[0])`
@@ -61,12 +35,6 @@ pub const EE_UNITS_PLAYER_X_STATS_LOWER: i32 = 324;
 pub const EE_UNITS_PLAYER_X_FIRST_UNIT: i32 = 325;
 /// unit `i[0]`'s `mNext`
 pub const EE_UNITS_PLAYER_X_NEXT_UNIT: i32 = 326;
-/// unit `i[0]`'s class `IsLandBuilding()`
-pub const EE_UNITS_PLAYER_X_LAND_BUILDING: i32 = 327;
-/// unit `i[0]`'s `SightOnHere()`
-pub const EE_UNITS_PLAYER_X_SIGHT_ON: i32 = 328;
-/// unit `i[0]`'s `SightOffHere()`
-pub const EE_UNITS_PLAYER_X_SIGHT_OFF: i32 = 329;
 /// `gWorld.mPlayers[i[0]] == this`
 pub const EE_UNITS_PLAYER_X_IS_SELF: i32 = 330;
 /// `gWorld.mPlayers[i[0]]->WonderStarted(complex unit i[1])`
@@ -108,12 +76,6 @@ pub(crate) fn split(op: i32, io: &mut EeUnitsPlayerIo, f: Call) -> Option<i64> {
         EE_UNITS_PLAYER_CAMOUFLAGE => {
             ask(f, on(a[0], EE_UNITS_PLAYER_X_CAMOUFLAGE_ON, EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF), &[]);
         }
-        EE_UNITS_PLAYER_SIGHT_SHARER => {
-            ask(f, on(a[1], EE_UNITS_PLAYER_X_SHARER_ADD, EE_UNITS_PLAYER_X_SHARER_REMOVE), &[a[0]]);
-        }
-        EE_UNITS_PLAYER_COMPLEX_SIGHT => {
-            ask(f, on(a[1], EE_UNITS_PLAYER_X_COMPLEX_SIGHT_ON, EE_UNITS_PLAYER_X_COMPLEX_SIGHT_OFF), &[a[0]]);
-        }
         EE_UNITS_PLAYER_SET_VALUE => {
             let x = match a[2] {
                 0 => EE_UNITS_PLAYER_X_SET_FLIGHT_TIME,
@@ -121,19 +83,6 @@ pub(crate) fn split(op: i32, io: &mut EeUnitsPlayerIo, f: Call) -> Option<i64> {
                 _ => EE_UNITS_PLAYER_X_SET_HIT_POINTS,
             };
             ask(f, x, &[a[0], a[1]]);
-        }
-        EE_UNITS_PLAYER_EVENTS_SIGHT => {
-            ask(f, on(a[1], EE_UNITS_PLAYER_X_EVENTS_SHOW, EE_UNITS_PLAYER_X_EVENTS_HIDE), &[a[0]]);
-        }
-        EE_UNITS_PLAYER_ALLY => {
-            ask(f, on(a[2], EE_UNITS_PLAYER_X_ALLY_ADD, EE_UNITS_PLAYER_X_ALLY_REMOVE), &[a[0], a[1]]);
-        }
-        EE_UNITS_PLAYER_SHARERS => {
-            if a[1] != 0 {
-                ask(f, EE_UNITS_PLAYER_X_SHARERS_PUSH, &[a[0]]);
-            } else if ask(f, EE_UNITS_PLAYER_X_SHARERS_HAS, &[a[0]]) != 0 {
-                ask(f, EE_UNITS_PLAYER_X_SHARERS_ERASE, &[a[0]]);
-            }
         }
         EE_UNITS_PLAYER_WONDER_LIST => {
             if a[1] != 0 {
@@ -144,15 +93,6 @@ pub(crate) fn split(op: i32, io: &mut EeUnitsPlayerIo, f: Call) -> Option<i64> {
                 ask(f, EE_UNITS_PLAYER_X_WONDERS_REMOVE, &[a[0]]);
                 ask(f, EE_UNITS_PLAYER_X_CLOAKED_CLEAR, &[a[0]]);
                 ask(f, EE_UNITS_PLAYER_X_STATS_LOWER, &[0x10, 1]);
-            }
-        }
-        EE_UNITS_PLAYER_UNITS_SIGHT => {
-            let mut u = ask(f, EE_UNITS_PLAYER_X_FIRST_UNIT, &[a[0]]);
-            while u != 0 {
-                if a[2] == 0 || ask(f, EE_UNITS_PLAYER_X_LAND_BUILDING, &[u]) != 0 {
-                    ask(f, on(a[1], EE_UNITS_PLAYER_X_SIGHT_ON, EE_UNITS_PLAYER_X_SIGHT_OFF), &[u]);
-                }
-                u = ask(f, EE_UNITS_PLAYER_X_NEXT_UNIT, &[u]);
             }
         }
         EE_UNITS_PLAYER_WONDER_STARTED => {
@@ -204,15 +144,8 @@ mod tests {
     fn the_choices_are_the_flags() {
         assert_eq!(run(EE_UNITS_PLAYER_CAMOUFLAGE, &[1], &[]).1[0].0, EE_UNITS_PLAYER_X_CAMOUFLAGE_ON);
         assert_eq!(run(EE_UNITS_PLAYER_CAMOUFLAGE, &[0], &[]).1[0].0, EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF);
-        assert_eq!(
-            run(EE_UNITS_PLAYER_SIGHT_SHARER, &[7, 0], &[]).1,
-            vec![(EE_UNITS_PLAYER_X_SHARER_REMOVE, vec![7, 0])]
-        );
         assert_eq!(run(EE_UNITS_PLAYER_SET_VALUE, &[5, 9, 1], &[]).1, vec![(EE_UNITS_PLAYER_X_SET_POWER, vec![5, 9])]);
         assert_eq!(run(EE_UNITS_PLAYER_SET_VALUE, &[5, 9, 2], &[]).1[0].0, EE_UNITS_PLAYER_X_SET_HIT_POINTS);
-        assert_eq!(run(EE_UNITS_PLAYER_ALLY, &[3, 4, 1], &[]).1, vec![(EE_UNITS_PLAYER_X_ALLY_ADD, vec![3, 4])]);
-        assert_eq!(run(EE_UNITS_PLAYER_EVENTS_SIGHT, &[3, 0], &[]).1[0].0, EE_UNITS_PLAYER_X_EVENTS_HIDE);
-        assert_eq!(run(EE_UNITS_PLAYER_COMPLEX_SIGHT, &[3, 1], &[]).1[0].0, EE_UNITS_PLAYER_X_COMPLEX_SIGHT_ON);
         assert_eq!(
             run(EE_UNITS_PLAYER_REASON, &[0x500, 3], &[]).1,
             vec![(EE_UNITS_PLAYER_X_STRING, vec![10059, 0x500])]
@@ -223,34 +156,6 @@ mod tests {
 
     #[test]
     fn the_tests_and_loops_ask_first() {
-        // a sharer not there is not erased
-        let (_, log) = run(EE_UNITS_PLAYER_SHARERS, &[7, 0], &[]);
-        assert_eq!(log, vec![(EE_UNITS_PLAYER_X_SHARERS_HAS, vec![7, 0])]);
-        let (_, log) = run(EE_UNITS_PLAYER_SHARERS, &[7, 0], &[(EE_UNITS_PLAYER_X_SHARERS_HAS, 1)]);
-        assert_eq!(log[1], (EE_UNITS_PLAYER_X_SHARERS_ERASE, vec![7, 0]));
-        // the land buildings of a unit chain 0x10 -> 0x20 -> end; only 0x20 is one
-        let (_, log) = run(
-            EE_UNITS_PLAYER_UNITS_SIGHT,
-            &[0, 1, 1],
-            &[
-                (EE_UNITS_PLAYER_X_FIRST_UNIT, 0x10),
-                (EE_UNITS_PLAYER_X_LAND_BUILDING, 0),
-                (EE_UNITS_PLAYER_X_NEXT_UNIT, 0x20),
-                (EE_UNITS_PLAYER_X_LAND_BUILDING, 1),
-            ],
-        );
-        let ops: Vec<i32> = log.iter().map(|l| l.0).collect();
-        assert_eq!(
-            ops,
-            vec![
-                EE_UNITS_PLAYER_X_FIRST_UNIT,
-                EE_UNITS_PLAYER_X_LAND_BUILDING,
-                EE_UNITS_PLAYER_X_NEXT_UNIT,
-                EE_UNITS_PLAYER_X_LAND_BUILDING,
-                EE_UNITS_PLAYER_X_SIGHT_ON,
-                EE_UNITS_PLAYER_X_NEXT_UNIT,
-            ]
-        );
         // the wonders: add, the time, the statistic
         let (_, log) = run(EE_UNITS_PLAYER_WONDER_LIST, &[0x40, 1], &[]);
         assert_eq!(log[2], (EE_UNITS_PLAYER_STATS_RESET, vec![0x10, 1]));

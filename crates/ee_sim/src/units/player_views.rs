@@ -7,9 +7,8 @@
 use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
 #[cfg(not(test))]
 use crate::units::patrol_group::{game_dereference, game_last, game_remove, reference};
-use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_IS_LOCAL, EE_UNITS_PLAYER_NODE_INFO};
+use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_NODE_INFO};
 use crate::units::player_areas::{EE_UNITS_PLAYER_AREA_AT, EE_UNITS_PLAYER_AREA_COUNT};
-use crate::units::player_diplomacy::{EE_UNITS_PLAYER_IS_CURRENT, EE_UNITS_PLAYER_VIEW, EE_UNITS_PLAYER_VIEWED_OF};
 use crate::units::player_split_more::EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT;
 #[cfg(not(test))]
 use crate::units::player_split_more::{
@@ -82,10 +81,7 @@ pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
         let w = WorldView::global(t)?;
         let me = crate::units::rec::player_view(t, player)?;
         let (a0, a1) = (io.i[0], io.i[1]);
-        // the diplomacy's operand: 0 this player
-        let other = if a0 != 0 { a0 as u64 } else { player };
         let unit = |h: i64| crate::units::rec::unit_view(t, h as u64);
-        let current = w.current_player().map_or(0, |p| p.handle());
         let a = &mut io.i;
         Some(match op {
             EE_UNITS_PLAYER_CONTAINER_CATEGORY => unit(a0)?.class()?.category() as i64,
@@ -106,8 +102,6 @@ pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
                 a[1] = x.power();
                 0
             }
-            EE_UNITS_PLAYER_IS_LOCAL => i64::from(player == current),
-            EE_UNITS_PLAYER_IS_CURRENT => i64::from(other == current),
             EE_UNITS_PLAYER_NUM_PLAYERS => w.num_players() as i64,
             EE_UNITS_PLAYER_ID => i64::from(me.id()),
             EE_UNITS_PLAYER_AT => {
@@ -116,18 +110,6 @@ pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
                 } else {
                     0
                 }
-            }
-            EE_UNITS_PLAYER_VIEW => {
-                let p = crate::units::rec::player_view(t, other)?;
-                a[2] = p.enemy(a1 as usize) as i64;
-                a[0] = i64::from(p.id());
-                a[1] = i64::from(p.save_vis_map());
-                0
-            }
-            EE_UNITS_PLAYER_VIEWED_OF => {
-                let viewed = me.viewed_unit_handle();
-                let owner = if viewed != 0 { unit(viewed as i64)?.player().map_or(0, |p| p.handle()) } else { 0 };
-                i64::from(viewed != 0 && owner == other)
             }
             EE_UNITS_PLAYER_AREA_COUNT => (if a0 == 0 { me.towns_len() } else { me.herds_len() }) as i64,
             EE_UNITS_PLAYER_NODE_INFO => {

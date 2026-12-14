@@ -42,6 +42,9 @@ impl World {
 }
 
 impl PlayerHost for World {
+    fn local(&self) -> bool {
+        self.local
+    }
     fn class(&mut self, t: i64) -> Option<Class> {
         let c = self.classes.iter().find(|c| c.0 == t)?;
         Some(Class {
@@ -129,7 +132,6 @@ impl PlayerHost for World {
                 self.log.push(format!("lower {} {}", a[0], a[1]));
                 0
             }
-            EE_UNITS_PLAYER_IS_LOCAL => i64::from(self.local),
             _ => panic!("op {op}"),
         }
     }

@@ -564,24 +564,14 @@ pub fn player_op(p: u64, list: u32, op: ListOp) -> u64 {
 /// on player `p`'s lists, `i` the operation's arguments (a player 0 is `p`); None for the others.
 #[cfg(not(test))]
 pub fn answer_player(p: u64, op: i32, i: &[i64; 8]) -> Option<i64> {
-    use crate::units::player_split::{
-        EE_UNITS_PLAYER_X_ALLY_ADD, EE_UNITS_PLAYER_X_ALLY_REMOVE, EE_UNITS_PLAYER_X_SHARERS_ERASE,
-        EE_UNITS_PLAYER_X_SHARERS_HAS, EE_UNITS_PLAYER_X_SHARERS_PUSH, EE_UNITS_PLAYER_X_WONDERS_ADD,
-        EE_UNITS_PLAYER_X_WONDERS_REMOVE,
-    };
+    use crate::units::player_split::{EE_UNITS_PLAYER_X_WONDERS_ADD, EE_UNITS_PLAYER_X_WONDERS_REMOVE};
     use crate::units::player_split_more::{
         EE_UNITS_PLAYER_X_HERDS_ERASE, EE_UNITS_PLAYER_X_HERDS_PUSH, EE_UNITS_PLAYER_X_TOWNS_ERASE,
         EE_UNITS_PLAYER_X_TOWNS_PUSH,
     };
     use crate::units::player_units::EE_UNITS_PLAYER_REMOVE_SITE;
-    let or_me = |x: i64| if x != 0 { x as u64 } else { p };
     let (player, list, op) = match op {
         EE_UNITS_PLAYER_REMOVE_SITE => (p, EE_UNITS_LISTS_SITES, ListOp::Remove(i[0] as u64)),
-        EE_UNITS_PLAYER_X_ALLY_ADD => (or_me(i[0]), EE_UNITS_LISTS_ALLIES, ListOp::Add(or_me(i[1]))),
-        EE_UNITS_PLAYER_X_ALLY_REMOVE => (or_me(i[0]), EE_UNITS_LISTS_ALLIES, ListOp::Remove(or_me(i[1]))),
-        EE_UNITS_PLAYER_X_SHARERS_PUSH => (p, EE_UNITS_LISTS_SIGHT_SHARERS, ListOp::Add(or_me(i[0]))),
-        EE_UNITS_PLAYER_X_SHARERS_HAS => (p, EE_UNITS_LISTS_SIGHT_SHARERS, ListOp::Has(or_me(i[0]))),
-        EE_UNITS_PLAYER_X_SHARERS_ERASE => (p, EE_UNITS_LISTS_SIGHT_SHARERS, ListOp::Remove(or_me(i[0]))),
         EE_UNITS_PLAYER_X_WONDERS_ADD => (p, EE_UNITS_LISTS_WONDERS, ListOp::Add(i[0] as u64)),
         EE_UNITS_PLAYER_X_WONDERS_REMOVE => (p, EE_UNITS_LISTS_WONDERS, ListOp::Remove(i[0] as u64)),
         EE_UNITS_PLAYER_X_TOWNS_PUSH => (p, EE_UNITS_LISTS_TOWNS, ListOp::Add(i[0] as u64)),

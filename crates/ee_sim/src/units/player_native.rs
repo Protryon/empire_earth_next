@@ -837,7 +837,6 @@ enum PlayerRead {
     TileX,
     TileY,
     Resource,
-    LandBuilding,
     Holder,
     Complex,
 }
@@ -868,7 +867,6 @@ impl PlayerRead {
             Self::TileX => unit()?.tile_xy().0,
             Self::TileY => unit()?.tile_xy().1,
             Self::Resource => unit()?.resource_amount(),
-            Self::LandBuilding => i64::from(unit()?.class_in(world)?.land_building()),
             Self::Holder => world.units().handle_of_opt(unit()?.holder_id()) as i64,
             Self::Complex => unit()?.complex_unit_handle_in(world) as i64,
         }))
@@ -884,7 +882,6 @@ pub fn player(
     io: &mut crate::units::player::EeUnitsPlayerIo,
     host: (&'static dyn crate::units::player::PlayerServices, usize),
 ) -> Option<i64> {
-    use crate::units::player_diplomacy::EE_UNITS_PLAYER_RESET_WONDER_TIMERS;
     use crate::units::player_split::*;
     use crate::units::player_split_more::*;
     use crate::units::player_units::{EE_UNITS_PLAYER_CLEAR_FOOTPRINT, EE_UNITS_PLAYER_NEXT_COMPLEX};
@@ -902,7 +899,6 @@ pub fn player(
         EE_UNITS_PLAYER_X_TILE_X => Some(PlayerRead::TileX),
         EE_UNITS_PLAYER_X_TILE_Y => Some(PlayerRead::TileY),
         EE_UNITS_PLAYER_X_RESOURCE => Some(PlayerRead::Resource),
-        EE_UNITS_PLAYER_X_LAND_BUILDING => Some(PlayerRead::LandBuilding),
         crate::units::player_areas::EE_UNITS_PLAYER_HOLDER => Some(PlayerRead::Holder),
         EE_UNITS_PLAYER_X_COMPLEX => Some(PlayerRead::Complex),
         _ => None,
@@ -957,48 +953,12 @@ pub fn player(
                     crate::units::player_units::ee_units_player_units(&refs, 7, uv, false, false);
                     return Some(0);
                 }
-                EE_UNITS_PLAYER_X_SHARER_ADD | EE_UNITS_PLAYER_X_SHARER_REMOVE => {
-                    let other = if u0 != 0 { u0 } else { p };
-                    let refs = crate::units::player::refs_of(other)?;
-                    let what = if op == EE_UNITS_PLAYER_X_SHARER_ADD { 1 } else { 2 };
-                    crate::units::player_diplomacy::ee_units_player_diplomacy(&refs, what, pv, 0, false);
-                    return Some(0);
-                }
                 pu::EE_UNITS_PLAYER_SWAP_KIND => return Some(crate::app::active::swap_kind(u0)),
                 crate::units::player_areas::EE_UNITS_PLAYER_RANDOM => {
                     return Some(crate::units::uc_view::physics_random_range(u0 as i32, a1 as i32) as i64)
                 }
                 pu::EE_UNITS_PLAYER_GENERATE => {
                     io.f[0] = crate::units::uc_view::physics_generate();
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_EVENTS_SHOW | EE_UNITS_PLAYER_X_EVENTS_HIDE => {
-                    use crate::units::player_events::{
-                        player_call, EE_UNITS_EVENTS_HIDE_ALL, EE_UNITS_EVENTS_SHOW_ALL,
-                    };
-                    let other = if u0 != 0 { u0 } else { p };
-                    let what = if op == EE_UNITS_PLAYER_X_EVENTS_SHOW {
-                        EE_UNITS_EVENTS_SHOW_ALL
-                    } else {
-                        EE_UNITS_EVENTS_HIDE_ALL
-                    };
-                    player_call(other, other, what, 0.0)?;
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_COMPLEX_SIGHT_ON => {
-                    unit_call(vc::EE_UNITS_VC_SIGHT_ON_HERE, complex_of(u0), 0, 0);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_COMPLEX_SIGHT_OFF => {
-                    unit_call(vc::EE_UNITS_VC_SIGHT_OFF_HERE, complex_of(u0), 0, 0);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_SIGHT_ON => {
-                    unit_call(vc::EE_UNITS_VC_SIGHT_ON_HERE, u0, 0, 0);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_SIGHT_OFF => {
-                    unit_call(vc::EE_UNITS_VC_SIGHT_OFF_HERE, u0, 0, 0);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_SET_FLIGHT_TIME => {
@@ -1085,19 +1045,6 @@ pub fn player(
             EE_UNITS_PLAYER_X_CAMOUFLAGE_ON | EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF => {
                 let on = i64::from(op == EE_UNITS_PLAYER_X_CAMOUFLAGE_ON);
                 crate::units::player_body::camouflage(&mut crate::units::group_host::GameGroups, p, on != 0);
-                return Some(0);
-            }
-            EE_UNITS_PLAYER_RESET_WONDER_TIMERS => {
-                let other = if a0 != 0 { a0 as u64 } else { p };
-                crate::units::player_rest::reset_wonder_timers(&mut crate::units::player_rest::game::Game, p, other);
-                return Some(0);
-            }
-            crate::units::player_diplomacy::EE_UNITS_PLAYER_UNVIEW => {
-                crate::units::group_host::selection_call(p, 0, (0, 0), &[], (true, false));
-                return Some(0);
-            }
-            crate::units::player_diplomacy::EE_UNITS_PLAYER_STORE_TABLE => {
-                crate::units::us_fill::game::ee_units_store_player_table(p);
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_CLOAKED_CLEAR => {
@@ -1386,33 +1333,18 @@ pub fn player(
                 _ => {}
             }
         }
+        if !matches!(op, EE_UNITS_PLAYER_X_IS_SELF | EE_UNITS_PLAYER_X_CLOAKED_NOW) {
+            return None;
+        }
         let t = WorldRead::begin();
-        Some(match op {
-            EE_UNITS_PLAYER_X_IS_SELF
-            | EE_UNITS_PLAYER_X_CLOAKED_NOW
-            | crate::units::player_diplomacy::EE_UNITS_PLAYER_REFRESH_TERRAIN => {
-                let world = WorldView::global(&t)?;
-                match op {
-                    EE_UNITS_PLAYER_X_IS_SELF => i64::from(world.player(a0 as usize).is_some_and(|o| o.handle() == p)),
-                    EE_UNITS_PLAYER_X_CLOAKED_NOW => {
-                        let gt = world.game_time() as _;
-                        drop(t);
-                        edit_unit(a0 as u64, |u| u.complex.mCloaked = gt);
-                        0
-                    }
-                    _ => {
-                        let current = world.current_player().map_or(0, |c| c.handle());
-                        drop(t);
-                        crate::units::player_body::refresh_terrain_visibility(
-                            &mut crate::units::group_host::GameGroups,
-                            current,
-                        );
-                        0
-                    }
-                }
-            }
-            _ => return None,
-        })
+        let world = WorldView::global(&t)?;
+        if op == EE_UNITS_PLAYER_X_IS_SELF {
+            return Some(i64::from(world.player(a0 as usize).is_some_and(|o| o.handle() == p)));
+        }
+        let gt = world.game_time() as _;
+        drop(t);
+        edit_unit(a0 as u64, |u| u.complex.mCloaked = gt);
+        Some(0)
     }
 }
 
