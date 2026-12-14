@@ -349,11 +349,6 @@ pub(crate) fn scratch_view(
             let group = x.u()?.player()?.active_group_handle();
             i64::from(crate::units::group_obj::contains(ptr_mut(group), x.unit))
         }
-        // a gate's first part's `GetCommandType()` (uc_rest.rs)
-        crate::units::uck_dispatch::EE_UNITS_UCK_D_FIRST_PART_COMMAND => {
-            let first = crate::units::uc_rest::first_part(&mut crate::units::uc_body::game::Game::default(), x.unit);
-            i64::from(unit_view(x.t, first)?.command_type())
-        }
         // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
         crate::units::uc_rest::EE_UNITS_UC_R_CAN_HEAL => {
             i64::from(crate::units::uu_fill::game::ee_units_lf_can_heal(x.unit, x.a) != 0)

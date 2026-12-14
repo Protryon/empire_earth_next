@@ -484,14 +484,7 @@ fn immediate_cargo_unload(m: P) {
             unit_class(transport) as u64,
             ee_sim::units::uc_is::EE_UNITS_UC_IS_TRANSPORT,
         ) {
-            text = super::uck_dispatch(
-                ee_sim::units::cls_dispatch::EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID,
-                unit_class(transport),
-                0,
-                0,
-                0,
-                std::ptr::null_mut(),
-            ) as i32;
+            text = ee_sim::units::cls_dispatch::unload_failed_text(unit_class(transport) as u64);
         }
         let (x, y) = (rts(transport).mTileX, rts(transport).mTileY);
         let owner = crate::gamecpp::gameops_direct::un_player(transport, &[], &[]) as usize;

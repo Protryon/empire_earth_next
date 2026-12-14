@@ -317,8 +317,8 @@ pub mod game {
     use crate::units::unit_geom::with_unit;
     use crate::units::uu::UuHost;
     use crate::units::{
-        cls_dispatch, cu_body, cu_misc, eu_body, host_fwd, rec, tech_cases, u12a_small, uc_rest, ucb_release,
-        uck_dispatch, uck_kinds, ucn_noted, unit_geom, uu_ffi,
+        cu_body, cu_misc, eu_body, host_fwd, rec, tech_cases, u12a_small, uc_rest, ucb_release, uck_dispatch,
+        uck_kinds, ucn_noted, unit_geom, uu_ffi,
     };
     pub struct GameG;
 
@@ -347,10 +347,9 @@ pub mod game {
         unit: u64,
         mut replace_child: impl FnMut(crate::units::uu_body::Replacement) -> u64,
     ) {
-        use crate::units::cls_dispatch::{EE_UNITS_BODY_GATE_REPLACED, EE_UNIT_CLASS_BODIES};
+        use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_GATE};
         let class = crate::units::rec::with_unit_class(gate, |_, class| {
-            let row = &EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_GATE_REPLACED];
-            (row.get(class.fields.mCategory as usize) == Some(&1)).then(|| class.as_handle())
+            (class_kinds_of(class.fields.mCategory) & EE_CLASS_KIND_GATE != 0).then(|| class.as_handle())
         })
         .flatten();
         if let Some(class) = class {
@@ -504,13 +503,7 @@ pub mod game {
             with_unit(unit, |u| u.next_part_handle()).unwrap_or_default()
         }
         fn append_part(&mut self, class: u64, unit: u64, corners: i32, out: &mut Vec<[i32; 2]>) {
-            if uck_dispatch::game::run_dispatch(
-                cls_dispatch::EE_UNITS_BODY_IS_PART_LEFT_OUT as usize,
-                (class, unit),
-                (0, 0, 0),
-                None,
-            ) == 0
-            {
+            if !uck_dispatch::game::part_left_out(class, unit) {
                 uc_rest::game::collect_surrounding((class, unit), corners.into(), true, out);
             }
         }

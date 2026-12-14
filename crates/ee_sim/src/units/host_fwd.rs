@@ -1551,14 +1551,7 @@ pub(in crate::units) fn ub<C>(
             0
         }
         EE_UNITS_UB_TECH_NUM_CLASSES => crate::units::rec::with_node_data(a, |d| d.class_count() as i64).unwrap_or(0),
-        EE_UNITS_UB_PART_LEFT_OUT => i64::from(
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_IS_PART_LEFT_OUT,
-                (a, b),
-                (0, 0, 0),
-                None,
-            ) != 0,
-        ),
+        EE_UNITS_UB_PART_LEFT_OUT => i64::from(crate::units::uck_dispatch::game::part_left_out(a, b)),
         EE_UNITS_UB_IS_LAND_BUILDING => i64::from(crate::units::cls_dispatch::class_is_land_building(a)),
         EE_UNITS_UB_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
         EE_UNITS_UB_TARGET_IGNORED => i64::from(
@@ -1887,14 +1880,9 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
 /// The answer of `ee_units_uu_host_spot`'s question `which` (None: the C++ switch answers it).
 pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> {
     Some(match which {
-        1 => i32::from(
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_IS_PART_LEFT_OUT,
-                (crate::units::rec::unit_class_handle(unit), unit),
-                (0, 0, 0),
-                None,
-            ) != 0,
-        ),
+        1 => {
+            i32::from(crate::units::uck_dispatch::game::part_left_out(crate::units::rec::unit_class_handle(unit), unit))
+        }
         8 => {
             out[0] = with_complex_unit(unit, |u| u.physical_model.scale).unwrap_or(1.0);
             0
@@ -2068,12 +2056,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         world_float(W::kWorldReloadTimeRandomRange as u32, endpoint != 0)
     }
     fn unload_failed_text(&mut self, unit: u64) -> i64 {
-        crate::units::uck_dispatch::game::run_dispatch(
-            crate::units::cls_dispatch::EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID,
-            (crate::units::cu_fwd_view::transport_class(unit), 0),
-            (0, 0, 0),
-            None,
-        ) as i32 as i64
+        i64::from(crate::units::cls_dispatch::unload_failed_text(crate::units::cu_fwd_view::transport_class(unit)))
     }
     fn capture_ignore(&mut self, unit: u64, target: u64) {
         crate::combat::cg_query::cgq_capture_ignored(crate::combat::cg_query::EE_COMBAT_XR_IGNORE, unit, target, 0, 0);
