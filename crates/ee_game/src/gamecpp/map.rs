@@ -529,7 +529,7 @@ pub(super) fn pick_default_terrain(m: P, saved: bool) -> P {
 /// The tile's texture table and its terrain type, if available.
 pub(super) fn tile_terrain(m: P, x: i32, y: i32) -> Option<(P, i32)> {
     let table = db_media::terrain_get(texture_set_id(m, x as u32, y as u32) as i32);
-    (table != 0).then(|| (table, crate::gamecpp::records::terrain(table).mTerrainType as i32))
+    (table != 0).then(|| (table, crate::gamecpp::records::terrain(table).mTerrainType))
 }
 
 /// SET_TYPE (and the map host's SET_TERRAIN_TYPE): the tile's terrain type.

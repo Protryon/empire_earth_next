@@ -386,7 +386,7 @@ impl MapIo for EeGamecppMxSaveContext {
         let (width, height, players) = (r.mL195614, r.mL195610, r.mU19561C);
         super::map::rts_create(self.map, width, height, players, false);
     }
-    fn load_tile(&mut self, x: i32, y: i32, present: bool) {
+    fn load_tile(&mut self, [x, y]: [i32; 2], present: bool) {
         let idx = if present {
             let tile = super::map::map_load_tile(self.map, self.major, self.minor, self.file, x, y);
             crate::rts::map::map(self.map).array_index_of_handle(tile as u64)
@@ -395,7 +395,7 @@ impl MapIo for EeGamecppMxSaveContext {
         };
         crate::rts::map::map_mut(self.map).set_grid_slot(x as usize, y as usize, idx);
     }
-    fn save_tile(&mut self, x: i32, y: i32) -> i32 {
+    fn save_tile(&mut self, [x, y]: [i32; 2]) -> i32 {
         map_save_tile(self.map, self.file, x, y)
     }
     fn load_mesh(&mut self) -> i32 {
@@ -408,25 +408,25 @@ impl MapIo for EeGamecppMxSaveContext {
     fn choose_default(&mut self, saved: bool) {
         self.default = super::map::pick_default_terrain(self.map, saved);
     }
-    fn valid_tile(&self, x: i32, y: i32) -> bool {
+    fn valid_tile(&self, [x, y]: [i32; 2]) -> bool {
         terrain_of(self.map).is_valid_tile(x as u32, y as u32)
     }
-    fn select_terrain(&mut self, x: i32, y: i32) -> Option<i32> {
+    fn select_terrain(&mut self, [x, y]: [i32; 2]) -> Option<i32> {
         let table = super::map::tile_terrain(self.map, x, y);
         self.terrain = table.map_or(0, |(id, _)| id);
         table.map(|(_, kind)| kind)
     }
-    fn space_tile(&self, x: i32, y: i32) -> bool {
+    fn space_tile(&self, [x, y]: [i32; 2]) -> bool {
         terrain_of(self.map).is_space_tile(x as u32, y as u32)
     }
-    fn set_terrain_type(&mut self, x: i32, y: i32, kind: i32) {
-        map_set_terrain_type(self.map, x, y, kind);
+    fn set_terrain_type(&mut self, [x, y]: [i32; 2], terrain_type: i32) {
+        map_set_terrain_type(self.map, x, y, terrain_type);
     }
     fn load_selected_terrain(&mut self) {
         let render = super::rast::render_terrain_of_mut(self.map);
         super::db_media::ee_gamecpp_db_terrain_mesh(self.terrain as *mut c_void, render, true);
     }
-    fn apply_default(&mut self, x: i32, y: i32) {
+    fn apply_default(&mut self, [x, y]: [i32; 2]) {
         map_save_set_default(self.map, self.default, x, y);
     }
     fn valid_cliff(&self, id: u32) -> bool {
