@@ -1990,6 +1990,37 @@ mod tests {
     }
 
     #[test]
+    fn tribute_transfers_follow_the_ledger_order_and_chat_uses_the_display_order() {
+        let mut h =
+            Script::default().on(Question::Sender, 0x50).on(Question::ByIndex, 0x60).on(Question::Current, 0x60);
+        let mut r = record(
+            t::PAY_TRIBUTE,
+            &[
+                (1, &21u32.to_le_bytes()),
+                (2, &52u32.to_le_bytes()),
+                (3, &63u32.to_le_bytes()),
+                (4, &44u32.to_le_bytes()),
+                (5, &35u32.to_le_bytes()),
+                (6, &[2]),
+            ],
+        );
+        run(&mut h, t::PAY_TRIBUTE, &mut r, &[]);
+        let amounts = [0, 0, 21, 35, 44, 52, 63];
+        let mut ledger = Vec::new();
+        for resource in [2, 5, 6, 4, 3] {
+            let amount = i64::from(amounts[resource as usize]);
+            ledger.push((0x50, ResourceChange::Tribute { received: false }, resource, amount));
+            ledger.push((0x60, ResourceChange::Add, resource, amount));
+            ledger.push((0x60, ResourceChange::Tribute { received: true }, resource, amount));
+        }
+        assert_eq!(h.resources, ledger);
+        assert_eq!(
+            h.world,
+            [WorldCommand::TributeText { from: 0x50, to_player: 0x60, viewer: 2, order: vec![2, 3, 4, 5, 6], amounts }]
+        );
+    }
+
+    #[test]
     fn a_take_is_tested_and_recorded() {
         let mut h = Script::default().on(Question::ByIndex, 0x70).on(Question::Player(PlayerField::Resource), 500);
         let members: [(u32, &[u8]); 3] =

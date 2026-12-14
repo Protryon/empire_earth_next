@@ -1,11 +1,6 @@
-//! The unit utilities' combat leaves (R5b.2, thirteenth round): `EEIsInRangeToHit`, `EEIsInContactRange`,
-//! `EEIsAttackedBy`, `EEGetLeadPosition`, `EEGetFiringPosition`, `EEIsSeenBy` over the world host ([`WorldHost`]: the reads, store-backed through
-//! [`Stored`], and the operations), and `EEUUGetIsUnitClassTargetable` with `EECanTargetClass` over a plain record of
-//! the class's fields (their C++ callers hand classes, not units).
-//!
-//! Each body is the original's statements in their order; the formulas' captures (CBRH, CBRC) are an operation at the
-//! place the C++ wrapper wrote them. Determinism: the original's `f32` operations in order, its square roots through
-//! `f64`, `UMQuadraticEquation` as ee_ge's; no random draw.
+//! Range, lead position, visibility and drop point calculations.
+//! Keep captures at the point of each decision and preserve the original order of
+//! float operations, including double-precision square roots.
 
 use crate::combat::damage_table::ee_combat_damage_factor;
 use crate::combat::decide::{
@@ -15,37 +10,10 @@ use crate::combat::reads::{EE_COMBAT_CLASS_MELEE, EE_COMBAT_CLASS_WALL};
 
 use crate::combat::screen::{hit_distance as screen_hit_distance, EeCombatHitDistanceIn};
 use crate::combat::walks::EeCombatHandle;
-use crate::combat::world::{WorldHost, EE_COMBAT_W_LINE_BLOCKED, EE_COMBAT_W_OTHER_CONTINENT};
+use crate::combat::world::WorldHost;
 use crate::combat::{can_reach, range, EeCombatRangeIn, EeCombatReachIn, CONTACT_MARGIN};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um::{sqrt, um_quadratic};
-
-// ---- the operations (world.rs's numbering goes on from damage.rs's 53)
-
-/// a formula's capture record (TEST ONLY): `a[0]` the tag, `a[1]`/`a[2]` the input's address and size, `a[3]`/`a[4]`
-/// the output's.
-pub const EE_COMBAT_W_CAPTURE: i32 = 60;
-/// a complex unit's `GetPathStart(point, index)` from a default point: the point's bits out in `a[0..3]`.
-pub const EE_COMBAT_W_PATH_START: i32 = 61;
-/// `gWorld.GetMap()->GetTileAtLocation(U2DPoint<long>(a[0], a[1])) != NULL`.
-pub const EE_COMBAT_W_TILE_AT: i32 = 62;
-/// `EEGetWallSpot(object, other, point)`: the point's bits in and out in `a[0..3]`, the answer.
-pub const EE_COMBAT_W_WALL_SPOT: i32 = 63;
-/// `EEFindNewTargetNearOld(object, other)`.
-pub const EE_COMBAT_W_NEW_TARGET_NEAR_OLD: i32 = 64;
-/// `EEGetFiringPosition`'s ring: the sorted ring tiles at `a[0]` and `a[0] + 1` around `other` from `object`'s
-/// position, nearest to `object` first, and `EEPickTileNear` of them (the point's bits in and out in `a[1..4]`).
-pub const EE_COMBAT_W_FIRING_RING: i32 = 65;
-/// `EEGetFootprintTiles(object, tiles)` into the host's list: its size.
-pub const EE_COMBAT_W_FOOTPRINT: i32 = 66;
-/// of the player `object`: `gWorld.mMap != NULL && mSaveVisMap` (the seen test's start; an operation: a player is no
-/// unit the store's reads may take).
-pub const EE_COMBAT_W_SEES_MAP: i32 = 69;
-/// the host's footprint tile `a[0]`: x, y out in `a[0]`, `a[1]`.
-pub const EE_COMBAT_W_FOOTPRINT_TILE: i32 = 67;
-/// whether the player `object` sees tile (`a[0]`, `a[1]`) (`GetTileAtLocation` when `a[3]`, else `GetTile`): a NULL
-/// tile never; `IsSeenBy(player)` when `a[2]` (explored), else `GetVisibility(id) > 1`.
-pub const EE_COMBAT_W_TILE_SEEN: i32 = 68;
 
 /// The tags of the captures made here.
 const TAG_RANGE: u32 = u32::from_le_bytes(*b"CBRH");
@@ -106,9 +74,9 @@ pub fn in_range_to_hit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: Ee
     if out == 0 {
         return false;
     }
-    let mut result = h.op(EE_COMBAT_W_OTHER_CONTINENT, unit, target, &mut [0; 12]) == 0;
+    let mut result = !h.other_continent(unit, target);
     if result && !h.shoots_high(unit) && !h.fire_over_walls(unit) {
-        result = h.op(EE_COMBAT_W_LINE_BLOCKED, unit, target, &mut [0; 12]) == 0;
+        result = h.obstruction(unit, target).is_none();
     }
     result
 }
@@ -164,13 +132,7 @@ pub fn lead_position<H: WorldHost>(h: &mut H, attacker: EeCombatHandle, target: 
         let distance = from.distance_to(position);
         let speed = h.max_velocity(attacker);
         let target_speed = h.max_velocity(complex);
-        let mut a = [0i64; 12];
-        h.op(EE_COMBAT_W_PATH_START, complex, 0, &mut a);
-        let next = Ge3DPoint {
-            x: f32::from_bits(a[0] as u32),
-            y: f32::from_bits(a[1] as u32),
-            z: f32::from_bits(a[2] as u32),
-        };
+        let next = h.path_start(complex);
         let (move_x, move_y, move_z) = (next.x - position.x, next.y - position.y, next.z - position.z);
         let (to_x, to_y, to_z) = (from.x - position.x, from.y - position.y, from.z - position.z);
         let to_length = sqrt(to_y * to_y + to_x * to_x + to_z * to_z);
@@ -190,10 +152,7 @@ pub fn lead_position<H: WorldHost>(h: &mut H, attacker: EeCombatHandle, target: 
             }
         }
         // `U2DPoint<long>((long)x, (long)y)`: truncation
-        let mut t = [0i64; 12];
-        t[0] = i64::from(out.x as i32);
-        t[1] = i64::from(out.y as i32);
-        if h.op(EE_COMBAT_W_TILE_AT, 0, 0, &mut t) == 0 {
+        if !h.has_tile([out.x as i32, out.y as i32]) {
             result = false;
         }
         if result {
@@ -201,20 +160,6 @@ pub fn lead_position<H: WorldHost>(h: &mut H, attacker: EeCombatHandle, target: 
         }
     }
     *out = translation(&h.location(complex));
-}
-
-fn point_args(a: &mut [i64; 12], at: usize, p: &Ge3DPoint) {
-    a[at] = i64::from(p.x.to_bits());
-    a[at + 1] = i64::from(p.y.to_bits());
-    a[at + 2] = i64::from(p.z.to_bits());
-}
-
-fn args_point(a: &[i64; 12], at: usize) -> Ge3DPoint {
-    Ge3DPoint {
-        x: f32::from_bits(a[at] as u32),
-        y: f32::from_bits(a[at + 1] as u32),
-        z: f32::from_bits(a[at + 2] as u32),
-    }
 }
 
 /// `EEGetFiringPosition(attacker, target, out)`: where the attacker stands to fire: where it is when it already
@@ -229,12 +174,8 @@ pub fn firing_position<H: WorldHost>(h: &mut H, attacker: EeCombatHandle, target
         if in_contact_range(h, attacker, target, -1.0) {
             *out = translation(&h.location(attacker));
         } else {
-            let mut a = [0i64; 12];
-            point_args(&mut a, 0, out);
-            let found = h.op(EE_COMBAT_W_WALL_SPOT, attacker, target, &mut a) != 0;
-            *out = args_point(&a, 0);
-            if !found {
-                h.op(EE_COMBAT_W_NEW_TARGET_NEAR_OLD, attacker, target_unit, &mut [0; 12]);
+            if !h.wall_spot(attacker, target, out) {
+                h.retarget_nearby(attacker, target_unit);
             }
         }
         return;
@@ -257,12 +198,7 @@ pub fn firing_position<H: WorldHost>(h: &mut H, attacker: EeCombatHandle, target
         range = 0;
     }
     range /= 2;
-    let mut a = [0i64; 12];
-    a[0] = i64::from(range);
-    point_args(&mut a, 1, out);
-    let found = h.op(EE_COMBAT_W_FIRING_RING, attacker, target, &mut a) != 0;
-    *out = args_point(&a, 1);
-    if found {
+    if h.firing_ring(attacker, target, range, out) {
         return;
     }
     if target_unit != 0 {
@@ -292,28 +228,12 @@ pub fn host_attack_position(
     *point = [out.x, out.y, out.z];
 }
 
-fn tile_seen<H: WorldHost>(
-    h: &mut H,
-    player: EeCombatHandle,
-    x: i64,
-    y: i64,
-    explored: bool,
-    at_location: bool,
-) -> bool {
-    let mut a = [0i64; 12];
-    a[0] = x;
-    a[1] = y;
-    a[2] = i64::from(explored);
-    a[3] = i64::from(at_location);
-    h.op(EE_COMBAT_W_TILE_SEEN, player, 0, &mut a) != 0
-}
-
 /// `EEIsSeenBy(unit, player, explored)`: true without a map or for a player that keeps no visibility; never a cloaked
 /// enemy; else any tile of a large unit's or a gate's footprint, or the unit's
 /// tile, seen (`explored`: explored is enough) by the player.
 pub fn is_seen_by<H: WorldHost>(h: &mut H, unit: EeCombatHandle, player: EeCombatHandle, explored: bool) -> bool {
     let mut result = true;
-    if h.op(EE_COMBAT_W_SEES_MAP, player, 0, &mut [0; 12]) == 0 {
+    if !h.tracks_visibility(player) {
         return result;
     }
     if unit != 0 {
@@ -334,21 +254,10 @@ pub fn is_seen_by<H: WorldHost>(h: &mut H, unit: EeCombatHandle, player: EeComba
         return result;
     }
     if h.tile_size(unit) > 1 || h.category(unit) == CATEGORY_GATE {
-        let count = h.op(EE_COMBAT_W_FOOTPRINT, unit, 0, &mut [0; 12]);
-        let mut found = false;
-        for i in 0..count {
-            if found {
-                break;
-            }
-            let mut a = [0i64; 12];
-            a[0] = i as i64;
-            h.op(EE_COMBAT_W_FOOTPRINT_TILE, unit, 0, &mut a);
-            found = tile_seen(h, player, a[0], a[1], explored, false);
-        }
-        return found;
+        return h.footprint(unit).into_iter().any(|tile| h.sees_tile(player, tile, explored));
     }
-    let (x, y) = (h.tile_x(unit), h.tile_y(unit));
-    tile_seen(h, player, i64::from(x), i64::from(y), explored, true)
+    let xy = [h.tile_x(unit), h.tile_y(unit)];
+    h.sees_tile(player, xy, explored)
 }
 
 /// `EEIsSeenBy(unit, player, explored)` over `host`.
@@ -359,15 +268,6 @@ pub fn host_is_seen_by(unit: u64, player: u64, explored: bool, host: &crate::com
 }
 
 // ---- the drop location and the hit distance (R5b.2, fifteenth round)
-
-/// `object->mActiveGoal->GetGoalLocation(point)`: the point's bits out in `a[0..3]`.
-pub const EE_COMBAT_W_GOAL_LOCATION: i32 = 70;
-/// `object->GetModel()->mModel != NULL`; the model's `mDefaultPoint` bits out in `a[0..3]`.
-pub const EE_COMBAT_W_DROP_MODEL: i32 = 71;
-/// `object->mTile != NULL`; the tile's `GetHeight()` bits out in `a[0]`.
-pub const EE_COMBAT_W_TILE_HEIGHT: i32 = 72;
-/// `object->GetPosition(point)` (the virtual: a simple unit's tile centre): the point's bits out in `a[0..3]`.
-pub const EE_COMBAT_W_POSITION: i32 = 73;
 
 const TAG_DROP: u32 = u32::from_le_bytes(*b"CBDP");
 const TAG_HIT_DISTANCE: u32 = u32::from_le_bytes(*b"CBHD");
@@ -406,30 +306,25 @@ pub fn find_drop_location<H: WorldHost>(
     let mut target = target_in;
     if target == 0 && h.active_goal_kind(unit) != GOAL_ATTACK_UNIT {
         input.kind = DROP_KIND_GOAL;
-        let mut a = [0i64; 12];
-        h.op(EE_COMBAT_W_GOAL_LOCATION, unit, 0, &mut a);
-        location = args_point(&a, 0);
+        location = h.goal_location(unit);
     } else {
         if target == 0 {
             target = h.active_goal_target(unit);
         }
         let complex = h.complex_unit(target);
-        let mut model = [0i64; 12];
-        let mut tile = [0i64; 12];
-        if complex != 0 && h.op(EE_COMBAT_W_DROP_MODEL, target, 0, &mut model) != 0 {
+        if let Some(offset) = (complex != 0).then(|| h.model_offset(target)).flatten() {
             input.kind = DROP_KIND_MODEL;
-            let offset = args_point(&model, 0);
-            input.offset = [offset.x, offset.y, offset.z];
+            input.offset = offset;
             input.scale = h.model_scale(complex);
             input.built = i32::from(h.built(complex));
             input.hit_points = h.hit_points(target);
             input.max_hit_points = h.max_hit_points(target);
             input.transformation = h.location(complex).m;
-        } else if h.op(EE_COMBAT_W_TILE_HEIGHT, target, 0, &mut tile) != 0 {
+        } else if let Some(height) = h.tile_height(target) {
             input.kind = DROP_KIND_TILE;
             input.tile_x = h.tile_x(target);
             input.tile_y = h.tile_y(target);
-            input.tile_height = f32::from_bits(tile[0] as u32);
+            input.tile_height = height;
         } else {
             input.kind = DROP_KIND_NONE;
             target = 0;
@@ -457,9 +352,7 @@ pub fn hit_distance_squared<H: WorldHost>(
     let to = if h.class_flags(unit) & EE_COMBAT_CLASS_MELEE == 0 {
         find_drop_location(h, unit, target).1
     } else {
-        let mut a = [0i64; 12];
-        h.op(EE_COMBAT_W_POSITION, target, 0, &mut a);
-        args_point(&a, 0)
+        h.hit_position(target)
     };
     let input = EeCombatHitDistanceIn { from: [from.x, from.y, from.z], to: [to.x, to.y, to.z], x, y };
     let distance = screen_hit_distance(&input);

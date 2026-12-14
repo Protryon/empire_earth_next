@@ -11,11 +11,49 @@
 
 use std::ffi::c_void;
 
+use crate::units::host::EE_UNIT_ID_NONE;
 use crate::units::host::{EeGoalSpec, GoalHandle, Host, HostRef};
-use crate::units::host::{
-    EE_GOAL_CTOR_ATTACK_UNIT, EE_GOAL_CTOR_BUILD_REPAIR, EE_GOAL_CTOR_CAST_CALAMITY, EE_GOAL_CTOR_HEAL_UNIT,
-    EE_GOAL_CTOR_LOCATION, EE_GOAL_CTOR_UNLOAD_TRANSPORT, EE_UNIT_ID_NONE,
-};
+
+/// USGC output fields. Constructor numbers are recorded for comparisons only.
+pub(super) struct GoalTrace {
+    pub tag: u32,
+    pub kind: u8,
+    pub units: [u32; 2],
+    pub point: [f32; 3],
+    pub first: bool,
+    second: bool,
+    pub route: HostRef,
+}
+pub(super) fn goal_trace(spec: EeGoalSpec) -> GoalTrace {
+    use EeGoalSpec::*;
+    let base = |tag, kind, first| GoalTrace {
+        tag,
+        kind,
+        first,
+        second: false,
+        units: [EE_UNIT_ID_NONE; 2],
+        point: [0.; 3],
+        route: HostRef(std::ptr::null_mut()),
+    };
+    match spec {
+        Explore { b1c } => base(1, 10, b1c),
+        AttackGround { point, b1c } => GoalTrace { point, ..base(2, 3, b1c) },
+        AttackUnit { attacker, target, b1c, convert } => {
+            GoalTrace { units: [attacker, target], second: convert, ..base(3, 2, b1c) }
+        }
+        Gather { resource, dropoff, b1c } => GoalTrace { units: [resource, dropoff], ..base(4, 6, b1c) },
+        Heal { target, b1c } => GoalTrace { units: [target, EE_UNIT_ID_NONE], ..base(5, 15, b1c) },
+        Patrol { b1c } => base(6, 9, b1c),
+        PatrolRoute { route, target, b1c } => GoalTrace { route, units: [target, EE_UNIT_ID_NONE], ..base(7, 9, b1c) },
+        Location { point, forced, rotating, .. } => GoalTrace { point, second: rotating, ..base(8, 1, forced) },
+        Unload { first, tile: [x, y], b1c } => {
+            GoalTrace { units: [first, EE_UNIT_ID_NONE], point: [x, y, 0.], ..base(9, 8, b1c) }
+        }
+        Move { point: [x, y], b1c } => GoalTrace { point: [x, y, 0.], ..base(if b1c { 11 } else { 10 }, 1, false) },
+        Cast { caster, target, b1c, .. } => GoalTrace { units: [caster, target], ..base(12, 11, b1c) },
+        Build { target, b1c } => GoalTrace { units: [target, EE_UNIT_ID_NONE], ..base(13, 4, b1c) },
+    }
+}
 
 // the log's events (the words after each code are its values)
 const NEW_GROUP: u32 = 1; // tag
@@ -351,38 +389,36 @@ impl<G: Host> Host for DryHost<G> {
         out.clone_from(&self.groups[tag(group)]);
     }
     fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
-        let kind = spec.kind();
-        let made = kind.is_some()
-            && match spec.ctor {
-                EE_GOAL_CTOR_ATTACK_UNIT => resolved(spec.unit_b) != EE_UNIT_ID_NONE,
-                EE_GOAL_CTOR_HEAL_UNIT
-                | EE_GOAL_CTOR_CAST_CALAMITY
-                | EE_GOAL_CTOR_UNLOAD_TRANSPORT
-                | EE_GOAL_CTOR_BUILD_REPAIR => resolved(spec.unit_a) != EE_UNIT_ID_NONE,
-                _ => true,
-            };
+        use EeGoalSpec::*;
+        let made = match *spec {
+            AttackUnit { target, .. }
+            | Heal { target, .. }
+            | Build { target, .. }
+            | Cast { caster: target, .. }
+            | Unload { first: target, .. } => resolved(target) != EE_UNIT_ID_NONE,
+            _ => true,
+        };
+        let trace = goal_trace(*spec);
+        let [x, y, z] = trace.point.map(bits);
         self.log(&[
             LOG_GOAL_NEW,
-            spec.ctor,
-            spec.unit_a,
-            spec.unit_b,
-            bits(spec.point[0]),
-            bits(spec.point[1]),
-            bits(spec.point[2]),
-            u32::from(spec.flag_a),
-            u32::from(spec.flag_b),
+            trace.tag,
+            trace.units[0],
+            trace.units[1],
+            x,
+            y,
+            z,
+            u32::from(trace.first),
+            u32::from(trace.second),
         ]);
-        if spec.ctor == EE_GOAL_CTOR_LOCATION {
-            self.log(&[bits(spec.value), u32::from(spec.flag_c)]);
+        match *spec {
+            Location { facing, group_movement, .. } => self.log(&[bits(facing), u32::from(group_movement)]),
+            Cast { tile: [x, y], technology, .. } => self.log(&[x as u32, y as u32, technology as u32]),
+            _ => {}
         }
-        if spec.ctor == EE_GOAL_CTOR_CAST_CALAMITY {
-            self.log(&[spec.ints[0] as u32, spec.ints[1] as u32, spec.ints[2] as u32]);
-        }
-        self.log_route(HostRef(spec.object));
+        self.log_route(trace.route);
         self.log(&[u32::from(made)]);
-        made.then(|| {
-            self.handle(DryGoal { ctor: spec.ctor, kind: kind.unwrap_or(0), unit: 0, real: std::ptr::null_mut() })
-        })
+        made.then(|| self.handle(DryGoal { ctor: trace.tag, kind: trace.kind, unit: 0, real: std::ptr::null_mut() }))
     }
     fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
         self.goal_of(goal.as_ptr()).kind

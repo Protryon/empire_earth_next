@@ -21,6 +21,8 @@ struct FakeMachine {
 #[derive(Default)]
 pub(in crate::astar) struct Fake {
     short_runs: usize,
+    snaps: usize,
+    pending: Vec<u64>,
     capture: bool,
     pub(in crate::astar) records: Vec<Vec<u8>>,
     pub(in crate::astar) location: (f32, f32),
@@ -85,18 +87,6 @@ impl PathHost for Fake {
         }
         let h = io.h[0];
         match op {
-            EE_PATH_UNIT_ID => (h - UNIT) as i64,
-            EE_PATH_UNIT_RESOLVE => io.i[0] + UNIT as i64,
-            EE_PATH_UNIT_REFERENCE => {
-                *self.refs.entry(h).or_default() += 1;
-                0
-            }
-            EE_PATH_UNIT_DEREFERENCE => {
-                *self.refs.entry(h).or_default() -= 1;
-                0
-            }
-            EE_PATH_SUB_SECTORS => 9,
-            EE_PATH_MAP => 0x77,
             EE_PATH_PM_NEW => self.machine(false) as i64,
             EE_PATH_GM_NEW => self.machine(true) as i64,
             EE_PATH_PM_DELETE | EE_PATH_GM_DELETE => {
@@ -144,44 +134,12 @@ impl PathHost for Fake {
                 self.machines.get_mut(&h).unwrap().max_revs = io.i[1];
                 0
             }
-            EE_PATH_PATH_REVS | EE_PATH_GRAPH_REVS => {
+            EE_PATH_GRAPH_REVS => {
                 io.i[0] = 10;
                 io.i[1] = 1;
                 io.i[2] = EE_PATH_NO_UNIT as i64;
                 0
             }
-            EE_PATH_UNIT_PLAYER => 1,
-            EE_PATH_UNIT_WAYPOINTS => self.waypoints.len() as i64,
-            crate::astar::pm_bounded::EE_PATH_CAPTURE_ACTIVE => i64::from(self.capture),
-            crate::astar::pm_bounded::EE_PATH_CAPTURE_COMMIT => {
-                if let PathPayload::Bytes(bytes) = std::mem::take(&mut io.payload) {
-                    self.records.push(bytes);
-                }
-                0
-            }
-            crate::astar::pm_bounded::EE_PATH_UNIT_WAYPOINT_POINTS => {
-                io.payload = PathPayload::Points(self.waypoints.clone());
-                0
-            }
-            crate::astar::pm_bounded::EE_PATH_UNIT_LOCATION => {
-                io.i[0] = self.location.0.to_bits() as i64;
-                io.i[1] = self.location.1.to_bits() as i64;
-                0
-            }
-            crate::astar::pm_bounded::EE_PATH_UNIT_DROP_PATH => {
-                self.dropped += 1;
-                self.waypoints.clear();
-                0
-            }
-            crate::astar::pm_bounded::EE_PATH_UNIT_PATH_DONE
-            | crate::astar::pm_bounded::EE_PATH_UNIT_TAKE_PATH
-            | crate::astar::pm_bounded::EE_PATH_UNIT_SNAP => {
-                self.unit_ops += 1;
-                0
-            }
-
-            EE_PATH_UNIT_PATH_TYPE => 1,
-            EE_PATH_UNIT_COUNT_REQUEST => 1,
             EE_PATH_PM_LOAD => 1,
             _ => 0,
         }
@@ -218,7 +176,7 @@ fn tile_search_runs_until_done() {
     m.update(&mut host);
     assert!(m.paths.is_empty());
     // the short search's result and the tile search's: each snaps the unit's last waypoint
-    assert_eq!(host.count(crate::astar::pm_bounded::EE_PATH_UNIT_SNAP), 2);
+    assert_eq!(host.snaps, 2);
     assert_eq!(host.refs[&unit(7)], 0);
     assert_eq!(m.spare_paths.len(), 1);
     assert!(m.is_path_done(&mut host, unit(7)));
@@ -323,7 +281,7 @@ fn pending_last_first() {
     m.pending.push(Pending { unit: 5, x: 2, y: 2 });
     m.request_pending_paths(&mut host);
     assert!(m.pending.is_empty());
-    let units: Vec<u64> = host.log.iter().filter(|e| e.0 == EE_PATH_PENDING_UNIT).map(|e| e.1).collect();
+    let units = host.pending;
     assert_eq!(units, [unit(5), unit(4)]);
 }
 
@@ -598,5 +556,90 @@ impl crate::astar::path_search::Bounded for Fake {
     }
     fn tile_kind(&mut self, _: u64) -> i64 {
         0
+    }
+}
+
+impl crate::astar::pm_host::PathUnits for Fake {
+    fn path_unit_id(&mut self, unit: u64) -> u32 {
+        (unit - UNIT) as u32
+    }
+    fn resolve_unit(&mut self, id: u32) -> u64 {
+        UNIT + u64::from(id)
+    }
+    fn unit_reference(&mut self, unit: u64, add: bool) {
+        *self.refs.entry(unit).or_default() += if add { 1 } else { -1 };
+    }
+    fn rebuild_regions(&mut self) -> bool {
+        false
+    }
+    fn sub_sectors(&mut self) -> i64 {
+        9
+    }
+    fn has_sector(&mut self, _: i32) -> bool {
+        false
+    }
+    fn current_map(&mut self) -> u64 {
+        0x77
+    }
+    fn map_extent(&mut self, _: u64) -> i32 {
+        0
+    }
+    fn recording(&mut self) -> bool {
+        self.capture
+    }
+    fn commit_record(&mut self, tag: u32, bytes: &[u8]) {
+        assert_eq!(tag, 0x5053_4d50);
+        self.records.push(bytes.to_vec());
+    }
+    fn unit_location(&mut self, _: u64) -> (f32, f32) {
+        self.location
+    }
+    fn unit_tile(&mut self, _: u64) -> Tile {
+        (0, 0)
+    }
+    fn unit_player(&mut self, _: u64) -> i64 {
+        1
+    }
+    fn path_type(&mut self, _: u64) -> i64 {
+        1
+    }
+    fn path_budget(&mut self, _: u64, _: Tile, _: Tile) -> i32 {
+        crate::astar::path_splice::path_revs(10, true, true)
+    }
+    fn waypoint_count(&mut self, _: u64) -> usize {
+        self.waypoints.len()
+    }
+    fn waypoints(&mut self, _: u64) -> Vec<EePathPoint> {
+        self.waypoints.clone()
+    }
+    fn goal_tile(&mut self, _: u64) -> Option<Tile> {
+        None
+    }
+    fn drop_path(&mut self, _: u64) {
+        self.dropped += 1;
+        self.waypoints.clear();
+    }
+    fn take_path(&mut self, _: u64, _: &[EePathPoint], _: bool) {
+        self.unit_ops += 1;
+    }
+    fn snap_path(&mut self, _: u64, _: bool) {
+        self.unit_ops += 1;
+        self.snaps += 1;
+    }
+    fn auto_path(&mut self, _: u64) -> Option<(Tile, Tile)> {
+        None
+    }
+    fn pending_path(&mut self, unit: u64) -> (Tile, bool) {
+        self.pending.push(unit);
+        ((0, 0), false)
+    }
+    fn count_request(&mut self, _: u64) -> bool {
+        true
+    }
+    fn path_done(&mut self, _: u64) {
+        self.unit_ops += 1;
+    }
+    fn capture_facts(&mut self, _: u64) -> (u32, (f32, f32)) {
+        Default::default()
     }
 }

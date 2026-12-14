@@ -181,7 +181,6 @@ query_reads! {
         MovesFreely moves_freely(object:u64) -> bool;
         GoalB1C goal_b1c(object:u64) -> bool;
         Ammunition ammunition(object:u64) -> u32;
-        ShotClass shot_class_flags() -> u32;
         TurretParts turret_parts(object:u64) -> u32;
         HighTechTools high_tech_tools(object:u64) -> bool;
         SparksEffect sparks_effect(object:u64) -> bool;
@@ -447,12 +446,6 @@ mod live {
     pub(super) fn ammunition(_: &Host<'_>, object: u64) -> u32 {
         read_world(|w| super::class_value(w, object, true, |u, _| u.complex_fields().mAmmunition as u32))
             .unwrap_or_default()
-    }
-
-    pub(super) fn shot_class_flags(h: &Host<'_>) -> u32 {
-        let Some(ctx) = h.ctx else { return 0 };
-        let class = ctx.borrow().class;
-        crate::combat::cg_view::shot_class(class).unwrap_or(0)
     }
 
     pub(super) fn turret_parts(_: &Host<'_>, object: u64) -> u32 {

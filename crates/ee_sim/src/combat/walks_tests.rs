@@ -366,7 +366,22 @@ fn choose_target_takes_the_first_that_passes_in_the_original_order() {
     assert_eq!(choose_target(&[1, 2, 3], true, &mut r), Some(2));
     assert_eq!(
         r.log,
-        ["2 1", "2 2", "3 2", "4 2", "5 2", "2 3", "3 3", "4 3", "6 3", "7 3", "8 3", "9 3", "10 3", "11 3"]
+        [
+            "not_enemy 1",
+            "not_enemy 2",
+            "disabled 2",
+            "nature 2",
+            "attacked_by 2",
+            "not_enemy 3",
+            "disabled 3",
+            "nature 3",
+            "can_target_class 3",
+            "foundation 3",
+            "seen 3",
+            "part_left_out 3",
+            "can_attack_class 3",
+            "ignored 3"
+        ]
     );
     // the kind test: asked per candidate unless skipped; its last answer stays for the next candidates when skipped
     let mut r = regions();

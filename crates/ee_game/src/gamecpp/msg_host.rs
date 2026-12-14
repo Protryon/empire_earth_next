@@ -164,7 +164,20 @@ impl MsgHost for Network {
         msg_selection(command, player as P)
     }
     fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool {
-        msg_can_place(player as P, kind, at[0], at[1], tile[0], tile[1])
+        if crate::gamecpp::gameops_direct::map_tile(0, &tile, &[]) == 0 {
+            return false;
+        }
+        let free_camera = crate::sim_world::shared().camera.free();
+        ee_sim::units::uu_adapt::ee_units_uu_can_place_at(
+            free_camera,
+            player,
+            kind as i32,
+            [at[0] as f32, at[1] as f32, 0.0],
+            tile[0] as i32,
+            tile[1] as i32,
+            false,
+            0,
+        )
     }
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
         unit_order(player, group, order, super::unit_ai_host::apply_unit_action)

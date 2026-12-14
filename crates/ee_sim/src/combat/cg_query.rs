@@ -21,9 +21,6 @@ pub struct QueryContext {
     pub(crate) fixture: Option<Box<crate::combat::world::tests::World>>,
     pub unit: u64,
     pub goal: u64,
-    pub class: u64,
-    pub point: ee_base::math::types::Ge3DPoint,
-    pub footprint: Vec<[i32; 2]>,
 }
 
 /// Each record family suppresses only its own descendants. A shot update

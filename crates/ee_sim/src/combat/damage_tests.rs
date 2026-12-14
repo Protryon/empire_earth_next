@@ -2,7 +2,6 @@ use super::*;
 use crate::combat::query_views::{Field, FixtureReads};
 use crate::combat::reads::Link;
 use crate::combat::reads::QueryHost;
-use crate::combat::world::EeCombatWorldArgs;
 use ee_base::math::types::{Ge3DLine, GeTransformation};
 use std::collections::BTreeMap;
 
@@ -143,9 +142,6 @@ impl WorldHost for World {
         self.tiles.get(&(x, y)).cloned().unwrap_or_default()
     }
 
-    fn op(&mut self, _: i32, _: u64, _: u64, _: &mut EeCombatWorldArgs) -> u64 {
-        unreachable!()
-    }
     fn damage_inputs(&mut self, unit: u64, target: u64, factors: Option<(i32, i32)>, i: &mut EeCombatDamageIn) {
         self.log.push((Event::Factors, unit, target, i32::from(factors.is_some())));
         if factors.is_some() {
