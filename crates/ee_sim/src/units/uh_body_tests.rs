@@ -375,13 +375,29 @@ fn calamities_and_ghosts() {
     calamity_can_cast_at(&mut h, 51, 1, -1, 2, NONE);
     let cast = h.asked(EE_UNITS_UH_CAN_CAST_AT)[0];
     assert_eq!((cast.3 as u32 as i32, (cast.3 >> 32) as i32, cast.4), (-1, 2, i64::from(NONE)));
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UH_UNIT_TILE, 4, 0, 0, 40)
-        .answer(EE_UNITS_UH_UNIT_OF, 4, 0, 0, 44)
-        .answer(EE_UNITS_UH_TILE_DOPPELGANGERS, 0, 40, 0, 2)
-        .answer(EE_UNITS_UH_TILE_DOPPELGANGER_UNIT, 0, 40, 1, 44);
-    assert!(unit_ghost_seen(&mut h, 4));
-    let mut h = Mock::default();
-    assert!(!unit_ghost_seen(&mut h, 4));
     assert_eq!(map_height(&mut Mock::default().float(EE_UNITS_UH_MAP_HEIGHT, 3.5), 1.0, 2.0), 3.5);
+}
+
+#[test]
+fn ghost_requires_a_live_image_of_this_unit_on_its_current_tile() {
+    let mut w = crate::World::new();
+    let mut map = Box::new(crate::world::map::Map::new(1.0));
+    map.rts.mSize = 1;
+    map.rts.mU19561C = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    let (index, _) = map.take_next_tile(0.0).unwrap();
+    map.set_grid_slot(0, 0, Some(index));
+    let id = w.register_doppelganger(Default::default());
+    map.tile_mut(0, 0).unwrap().add_doppelganger(id);
+    w.install_map(map);
+    let (key, handle) = w.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
+    let handle = handle as usize;
+    assert!(!unit_ghost_seen(&w, handle));
+    w.units_mut().get_mut(key).unwrap().rts.mTile = Some(crate::ids::TilePos::new(0, 0));
+    assert!(!unit_ghost_seen(&w, handle));
+    w.doppelganger_mut(id).unwrap().base.mUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle);
+    assert!(unit_ghost_seen(&w, handle));
+    w.remove_doppelganger(id);
+    assert!(!unit_ghost_seen(&w, handle));
 }

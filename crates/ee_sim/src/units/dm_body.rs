@@ -1,9 +1,7 @@
 //! `EEDoppelgangerManager`'s bodies (the units' lane, round 7; were EEDoppelgangerManager.cpp): the saved record's
 //! `Load`, `Free`, the doppelganger finds, `AddToTiles` / `RemoveFromTiles`, `TileHidden`, `IsOutOfSight`,
-//! `AddForUnseenUnit`, `TileShown`, `UnregisterPlayer`. Every C++ statement of the originals is one operation of
-//! [`DmHost::dm`] (the game's: `ee_units_dm_host`, EEDoppelgangerManager.cpp, one statement a case), asked in the
-//! original's order; the loops, the tile arithmetic and the choices are here. `a` is an object (a doppelganger, a
-//! tile, a unit, a player), `b`, `c` values or a second object.
+//! `AddForUnseenUnit`, `TileShown`, `UnregisterPlayer`. The simulation implements [`DmHost::dm`] locally.
+//! The manager preserves traversal order as tiles gain or lose images.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -623,19 +621,23 @@ pub mod game {
             match op {
                 // units round 19: the doppelganger's kind tag (was the virtual IsComplex) and the calls by kind
                 // (dop_calls.rs; were the hosts' virtual calls)
-                EE_UNITS_DM_IS_COMPLEX => {
-                    return i64::from(
-                        crate::units::obj_fields::with_doppelganger(a, |d| d.base.mIsComplex).unwrap_or(false),
-                    );
+                EE_UNITS_DM_NEW => {
+                    let complex = b != 0;
+                    let handle = crate::units::obj_fields::new_doppelganger(complex);
+                    reset(self, handle);
+                    if complex {
+                        crate::units::dop_more::reset(&mut crate::units::dop_repair::game::Game::default(), handle);
+                    }
+                    return handle as i64;
                 }
-                EE_UNITS_DM_COMPLEX_OF => {
-                    return if crate::units::obj_fields::with_doppelganger(a, |d| d.base.mIsComplex).unwrap_or(false) {
-                        a as i64
-                    } else {
-                        0
-                    };
-                }
-                EE_UNITS_DM_CLEAR | EE_UNITS_DM_COMPLEX_CLEAR => {
+                EE_UNITS_DM_CLEAR
+                | EE_UNITS_DM_COMPLEX_CLEAR
+                | EE_UNITS_DM_COMPLEX_POOL_DELETE
+                | EE_UNITS_DM_POOL_DELETE => {
+                    let delete = matches!(op, EE_UNITS_DM_COMPLEX_POOL_DELETE | EE_UNITS_DM_POOL_DELETE);
+                    if delete && a == 0 {
+                        return 0;
+                    }
                     crate::units::dop_calls::ee_units_dop_call(
                         crate::units::dop_calls::EE_UNITS_DC_CLEAR,
                         a,
@@ -643,6 +645,9 @@ pub mod game {
                         0,
                         0,
                     );
+                    if delete {
+                        crate::units::obj_fields::remove_doppelganger(a);
+                    }
                     return 0;
                 }
                 EE_UNITS_DM_INITIALIZE => {
@@ -684,18 +689,13 @@ pub mod game {
                     crate::units::cu_fwd_view::release_unit_ref(a);
                     return 0;
                 }
-                EE_UNITS_DM_DG_SAVED_PLAYER => {
-                    let p = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mPlayer.raw()).unwrap_or(0);
-                    return i64::from(p as u32 as i32);
-                }
                 EE_UNITS_DM_DG_SAVED_UNIT => {
                     let id = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mUnit.raw() as u32).unwrap_or(0);
                     return crate::world::game_hooks::world_unit(id) as i64;
                 }
                 _ => {}
             }
-            crate::units::host_fwd::dm(op, a, b, c)
-                .unwrap_or_else(|| (crate::host::game().ee_units_dm_host)(op, a, b, c))
+            crate::units::host_fwd::dm(op, a, b, c).unwrap_or(0)
         }
     }
 

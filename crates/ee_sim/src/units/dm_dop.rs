@@ -1,6 +1,6 @@
 //! `EEDoppelganger`'s bodies (the units' lane, round 9; were EEDoppelganger.cpp): `Reset`, `Clear`, the two
 //! `Initialize`s, `Load`, `RepairPointers` and `Save`. Every C++ statement of the originals is one operation of the
-//! doppelganger manager's host ([`DmHost::dm`], `ee_units_dm_host` in EEDoppelgangerManager.cpp: its `EE_UNITS_DM_*`
+//! doppelganger manager's host ([`DmHost::dm`], using its `EE_UNITS_DM_*`
 //! and the doppelganger's `EE_UNITS_DM_DG_*` below), asked in the original's order. `d` is the doppelganger.
 
 use crate::units::dm_body::{

@@ -1769,7 +1769,7 @@ pub(crate) fn find_loaded_ghost(id: u32) -> u64 {
     }
 }
 
-/// The answer of `ee_units_dm_host`'s statement `op` (None: the C++ host answers it).
+/// Tile, minimap and media operations for the doppelganger manager.
 pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::dm_body::*;
     Some(match op {
@@ -1779,15 +1779,15 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             0
         }
-        EE_UNITS_DM_TILE_ADD => {
+        EE_UNITS_DM_TILE_ADD | EE_UNITS_DM_TILE_REMOVE => {
             if let Some(d) = crate::units::obj_fields::doppelganger_id(b as u64) {
-                crate::units::rec::with_tile_mut(a, |t| t.add_doppelganger(d));
-            }
-            0
-        }
-        EE_UNITS_DM_TILE_REMOVE => {
-            if let Some(d) = crate::units::obj_fields::doppelganger_id(b as u64) {
-                (crate::host::game().ee_gamecpp_tile_remove_image)(p(a), d);
+                crate::units::rec::with_tile_mut(a, |t| {
+                    if op == EE_UNITS_DM_TILE_ADD {
+                        t.add_doppelganger(d);
+                    } else {
+                        t.remove_doppelganger(d);
+                    }
+                });
             }
             0
         }
@@ -1838,8 +1838,7 @@ pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
         || x.wrapping_sub(y) == m.mL195610
 }
 
-/// The answer of `ee_units_uh_host`'s map statements and of the ones that share their point and tile (None: the C++
-/// host answers `op`).
+/// Unit helper operations that share a map point or tile.
 pub(crate) fn uh_map(
     host: &mut crate::units::uh_body::game::UhGame,
     op: i32,
@@ -2483,8 +2482,7 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option
     })
 }
 
-/// The answer of `ee_units_uu_host_world`'s question `which` (None: the C++ switch answers it;
-/// EEFOFindNewTargetNearOldTarget.cpp): the ones whose callee is Rust (units round 21), each the original statement.
+/// Unit utility operations on the simulation world.
 pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> Option<u64> {
     let body = |what: i32, u: u64, p1: i64, p2: i64, p3: i64| {
         crate::units::cu_body::game::ee_units_cu_body(what, p(u), p1, p2, p3);
@@ -2516,6 +2514,19 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
             a,
             b,
         )),
+        crate::units::uu_world_ops::UW_TILE_ADD => {
+            // Reference outside the map borrow. The reference operation accesses the World itself.
+            if a != 0 {
+                if b != 0 {
+                    crate::units::unit_calls::shims::reference(b as usize);
+                }
+                if crate::units::rec::with_tile_mut(a, |t| t.add_unit_raw(b)).is_none() && b != 0 {
+                    crate::units::unit_calls::shims::dereference(b as usize);
+                }
+            }
+            0
+        }
+        crate::units::uu_world_ops::UW_UNIT_UNDER_MOUSE => (crate::host::game().editor_unit_under_mouse)() as u64,
         26 => {
             let removed = crate::units::rec::with_tile_mut(a, |t| t.remove_unit_raw(b)).unwrap_or(false);
             if removed && b != 0 {

@@ -2,9 +2,8 @@
 //! `ee_units_host_*` bodies): the map height, the town patrol point, the build and repair orders, the patrol routes,
 //! the path's point, the wall plan, the building, the farms and their drop sites, the calamity class and its casters,
 //! the ghost test, the garrison's rally load, the load goals, the transport filter, the research node and the cheat's
-//! units. Every C++ statement of the originals is one `EE_UNITS_UH_*` case of `ee_units_uh_host` (EEUnitHost.cpp),
-//! asked in the original's order; units are ids (resolved through the registry by the statement), other objects
-//! handles. Each invocation owns its working tile, placement and farm search state.
+//! units. The simulation resolves unit IDs through the registry. Each invocation owns its working tile,
+//! placement and farm search state.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -14,7 +13,7 @@ use crate::units::host::{
     EE_UNITS_RESEARCH_EPOCH, EE_UNITS_RESEARCH_FOUND, EE_UNITS_RESEARCH_HERO, EE_UNITS_RESEARCH_MAKES_UNIT,
 };
 
-// ---- the statements (`ee_units_uh_host`'s `op`; `a` an id or object, `b` an object, `c`, `d` values, `f` floats)
+// ---- the statements (`a` an id or object, `b` an object, `c`, `d` values, `f` floats)
 /// `f[0] = gWorld.GetMap()->GetHeight(GE3DPoint(f[0], f[1], 0))`
 pub const EE_UNITS_UH_MAP_HEIGHT: i32 = 1;
 /// town `b`'s `mPatrolGroup`
@@ -91,13 +90,6 @@ pub const EE_UNITS_UH_CAST_BY_ALL: i32 = 50;
 pub const EE_UNITS_UH_CAN_CAST_AT: i32 = 51;
 /// active group `a`'s `SplitCalamityCasters(` class `b, ` node `c, ` unit d or NULL`)`
 pub const EE_UNITS_UH_SPLIT_CASTERS: i32 = 53;
-/// `UnitOf(a) != NULL ? UnitOf(a)->mTile : NULL`
-pub const EE_UNITS_UH_UNIT_TILE: i32 = 54;
-/// tile `b`'s `GetNumDoppelgangers()`, its doppelganger `c`'s `mUnit`
-pub const EE_UNITS_UH_TILE_DOPPELGANGERS: i32 = 55;
-pub const EE_UNITS_UH_TILE_DOPPELGANGER_UNIT: i32 = 56;
-/// `UnitOf(a)`
-pub const EE_UNITS_UH_UNIT_OF: i32 = 57;
 /// unit `a`'s class can be attacked and takes damage of kind `c`
 pub const EE_UNITS_UH_ATTACKABLE: i32 = 58;
 /// `ee_units_atc_clear_airport_queue(` unit `a`'s air traffic`, ComplexOf(a), 0)`
@@ -490,15 +482,11 @@ pub fn group_split_calamity_casters<H: UhHost + ?Sized>(
     q(h, EE_UNITS_UH_SPLIT_CASTERS, group, class, node, i64::from(target));
 }
 
-/// `ee_units_host_unit_ghost_seen`: the unit's tile has its doppelganger (a unit off the tiles has none).
-pub fn unit_ghost_seen<H: UhHost + ?Sized>(h: &mut H, unit: u32) -> bool {
-    let tile = qa(h, EE_UNITS_UH_UNIT_TILE, id(unit)) as u64;
-    if tile == 0 {
-        return false;
-    }
-    let object = qa(h, EE_UNITS_UH_UNIT_OF, id(unit));
-    let n = qb(h, EE_UNITS_UH_TILE_DOPPELGANGERS, tile);
-    (0..n).any(|i| q(h, EE_UNITS_UH_TILE_DOPPELGANGER_UNIT, 0, tile, i, 0) == object)
+/// Look up the unit, tile and images in one World, ignoring any retired image IDs.
+pub(super) fn unit_ghost_seen(w: &crate::World, handle: usize) -> bool {
+    let Some(unit) = w.units().get_by_handle(handle as u64) else { return false };
+    let Some(tile) = unit.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)) else { return false };
+    tile.doppelgangers().iter().any(|&id| w.doppelganger(id).is_some_and(|d| d.base.mUnit.raw() == handle))
 }
 
 /// `ee_units_host_garrison_rally_load` (EEMSetRallyGoal's garrison): a new load goal the garrison takes when it is
@@ -632,7 +620,7 @@ pub fn hack_create_building<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: i6
 pub(crate) mod game {
     use super::*;
 
-    /// The game's: `ee_units_uh_host` and the Rust patrol groups and unit utilities.
+    /// Unit helpers, patrol groups and unit utilities.
     #[derive(Default)]
     pub(crate) struct UhGame {
         pub(in crate::units) ground: [f32; 3],
@@ -660,10 +648,7 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::grp_fwd_view::uh_fwd(self, op, a, b, c, d) {
                     return v;
                 }
-                if let Some(v) = crate::units::host_fwd::uh_map(self, op, a, b, c, d, f) {
-                    return v;
-                }
-                (crate::host::game().ee_units_uh_host)(op, a, b, c, d)
+                crate::units::host_fwd::uh_map(self, op, a, b, c, d, f).unwrap_or(0)
             }
         }
         fn pg_nearest(&mut self, group: u64, x: i32, y: i32) -> u64 {

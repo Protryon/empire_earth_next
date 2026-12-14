@@ -90,7 +90,6 @@ pub struct GameHost {
     pub ee_scenariocpp_capture_f: fn(u32) -> f64,
     pub ee_contagion_world: fn(u32, u64, u64, u64, f32, crate::tech::contagion_store::EeContagionWorldIo<'_>) -> i64,
     pub load_unit_script: fn(&[u8]) -> Option<Vec<u8>>,
-    pub ee_units_dm_host: fn(i32, u64, i64, i64) -> i64,
     pub ee_units_dop_host: fn(i32, u64, u64, i64, i64) -> i64,
     /// (eu_more.rs's statements too: units round 14 merged `ee_units_eum_host` into it)
     pub ee_units_eu_host: fn(i32, u64) -> i64,
@@ -142,7 +141,6 @@ pub struct GameHost {
     pub ee_gamecpp_world_resort: fn(*mut c_void),
     pub ee_gamecpp_world_clear_ghosts: fn(*mut c_void),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
-    pub ee_gamecpp_tile_remove_image: fn(*mut c_void, crate::ids::DoppelgangerId),
     pub ee_gamecpp_find_loaded_ghost_unit: fn(u32) -> *mut c_void,
     /// `EEPhysics`' unit kind swap (physics.rs)
     pub ee_physics_unit_swap_kind: fn(*mut c_void, *mut c_void) -> i32,
@@ -245,10 +243,9 @@ pub struct GameHost {
     pub ee_app_sight_close: fn(),
     pub ee_rts_player_remove_killed_units: fn(*mut c_void),
     pub ee_rts_world_add_unit_entry: fn(u64, u64),
-    pub ee_units_uh_host: fn(i32, u64, u64, i64, i64) -> i64,
     pub ee_units_upgrade_host: fn(i32) -> i32,
     pub ee_screens_aem_template_media: fn(usize, u64, bool),
-    pub ee_units_uu_host_world: fn(i32, u64, u64, u64, i32, i32, f32) -> u64,
+    pub editor_unit_under_mouse: fn() -> i32,
     pub insurance_notice: fn(u64, &[u8]),
     /// Model parts copied into the caller's pending graphic, before the old angles are applied.
     pub graphic_orbital: fn(usize, usize) -> Option<crate::world::unit_fields::EeUnitsOrbital>,

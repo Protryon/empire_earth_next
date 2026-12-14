@@ -1,5 +1,5 @@
 //! `EEComplexUnit.cpp` hosts answered directly in Rust (sim round 4):
-//! `ee_units_cu_host`, `ee_units_eu_host`, and `ee_units_dm_host`.
+//! `ee_units_cu_host` and `ee_units_eu_host`.
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
@@ -16,8 +16,6 @@ use crate::gamecpp::wstr;
 #[cfg(not(test))]
 mod sys {
     pub(crate) use crate::screens::civ_whole_ffi::ee_screens_aem_collect;
-    pub(crate) use ee_sim::units::dm_dop::game::ee_units_dm_dop;
-    pub(crate) use ee_sim::units::dop_more::game::ee_units_dop_more;
 }
 
 pub(crate) fn insurance_notice(player: u64, text: &[u8]) {
@@ -200,63 +198,6 @@ pub fn eu_host(op: i32, unit: u64) -> i64 {
         EE_UNITS_EUM_DELETE => {
             #[cfg(not(test))]
             super::unit_objs::unit_delete(core::ptr::with_exposed_provenance_mut(unit as usize));
-            0
-        }
-        _ => 0,
-    }
-}
-
-/// `ee_units_dm_host` (was `EEComplexUnit.cpp` / `EEDoppelgangerManager`).
-/// cbindgen:ignore
-pub fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
-    use ee_sim::units::dm_body::{
-        EE_UNITS_DM_COMPLEX_POOL_DELETE, EE_UNITS_DM_DOPPELGANGER_AT, EE_UNITS_DM_NEW, EE_UNITS_DM_NUM_DOPPELGANGERS,
-        EE_UNITS_DM_POOL_DELETE,
-    };
-    use ee_sim::units::dm_dop::EE_UNITS_DM_DG_DO_RESET;
-    use ee_sim::units::dop_calls::EE_UNITS_DC_CLEAR;
-    use ee_sim::units::dop_more::EE_UNITS_DOPX_DO_RESET;
-    match op {
-        EE_UNITS_DM_NUM_DOPPELGANGERS => {
-            let dops = crate::gamecpp::map::tile_doppelgangers(a as usize);
-            dops.len() as i64
-        }
-        EE_UNITS_DM_DOPPELGANGER_AT => {
-            // the doppelganger crosses the manager's integer answer as its id (`to_raw`)
-            let dops = crate::gamecpp::map::tile_doppelgangers(a as usize);
-            dops[b as usize].to_raw() as i64
-        }
-        EE_UNITS_DM_NEW => {
-            #[cfg(not(test))]
-            {
-                let null = core::ptr::null_mut();
-                let is_complex = b != 0;
-                let handle = ee_sim::units::obj_fields::new_doppelganger(is_complex);
-                sys::ee_units_dm_dop(EE_UNITS_DM_DG_DO_RESET, handle, null, null, null);
-                if is_complex {
-                    ee_sim::units::obj_fields::with_doppelganger_mut(handle, |d| d.base.mIsComplex = true);
-                    sys::ee_units_dop_more(EE_UNITS_DOPX_DO_RESET, handle, 0, 0);
-                }
-                handle as i64
-            }
-            #[cfg(test)]
-            0
-        }
-        EE_UNITS_DM_COMPLEX_POOL_DELETE => {
-            #[cfg(not(test))]
-            if a != 0 {
-                ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, a, core::ptr::null_mut(), 0, 0);
-                ee_sim::units::obj_fields::with_doppelganger_mut(a, |d| d.base.mIsComplex = false);
-                let _ = ee_sim::units::obj_fields::remove_doppelganger(a);
-            }
-            0
-        }
-        EE_UNITS_DM_POOL_DELETE => {
-            #[cfg(not(test))]
-            if a != 0 {
-                ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, a, core::ptr::null_mut(), 0, 0);
-                let _ = ee_sim::units::obj_fields::remove_doppelganger(a);
-            }
             0
         }
         _ => 0,

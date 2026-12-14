@@ -35,7 +35,10 @@ fn dm_read(w: &crate::World, op: i32, a: u64, (b, c): (i64, i64)) -> Option<i64>
         // The doppelganger can outlive its unit. Its own fields still resolve
         // then, while missing unit fields read as zero and unknown classes
         // fall through to the host.
-        EE_UNITS_DM_DOPPELGANGER_PLAYER
+        EE_UNITS_DM_IS_COMPLEX
+        | EE_UNITS_DM_COMPLEX_OF
+        | EE_UNITS_DM_DG_SAVED_PLAYER
+        | EE_UNITS_DM_DOPPELGANGER_PLAYER
         | EE_UNITS_DM_DOPPELGANGER_UNIT
         | EE_UNITS_DM_DOPPELGANGER_TILE
         | EE_UNITS_DM_COMPLEX_TILE
@@ -48,6 +51,15 @@ fn dm_read(w: &crate::World, op: i32, a: u64, (b, c): (i64, i64)) -> Option<i64>
             let dop = doppelganger_id(a).and_then(|id| w.doppelganger(id));
             let unit = || rec::unit_in(w, dop?.base.mUnit.raw() as u64);
             match op {
+                EE_UNITS_DM_IS_COMPLEX => i64::from(dop?.base.mIsComplex),
+                EE_UNITS_DM_COMPLEX_OF => {
+                    if dop?.base.mIsComplex {
+                        a as i64
+                    } else {
+                        0
+                    }
+                }
+                EE_UNITS_DM_DG_SAVED_PLAYER => i64::from(dop?.base.mPlayer.raw() as u32 as i32),
                 EE_UNITS_DM_DOPPELGANGER_PLAYER => dop?.base.mPlayer.raw() as i64,
                 EE_UNITS_DM_DOPPELGANGER_UNIT => dop?.base.mUnit.raw() as i64,
                 EE_UNITS_DM_DOPPELGANGER_TILE => {
@@ -70,11 +82,15 @@ fn dm_read(w: &crate::World, op: i32, a: u64, (b, c): (i64, i64)) -> Option<i64>
 
         EE_UNITS_DM_PLAYER_ID => i64::from(w.player(w.player_id_of_addr(a as usize)?)?.raw_id()),
         EE_UNITS_DM_SAVES_VIS_MAP => i64::from(w.player(w.player_id_of_addr(a as usize)?)?.rts.mSaveVisMap),
-        EE_UNITS_DM_TILE_VISIBILITY => {
+        EE_UNITS_DM_TILE_VISIBILITY | EE_UNITS_DM_NUM_DOPPELGANGERS | EE_UNITS_DM_DOPPELGANGER_AT => {
             let m = w.map()?;
             let idx = m.array_index_of_handle(a)?;
             let tl = m.tile_by_array_index(idx as usize)?;
-            i64::from(tl.visibility(b as u32 as usize))
+            match op {
+                EE_UNITS_DM_NUM_DOPPELGANGERS => tl.doppelgangers().len() as i64,
+                EE_UNITS_DM_DOPPELGANGER_AT => tl.doppelgangers().get(b as usize)?.to_raw() as i64,
+                _ => i64::from(tl.visibility(b as u32 as usize)),
+            }
         }
         EE_UNITS_DM_PLAYER_AT => world()?.player(b as usize).map_or(0, |q| q.handle() as i64),
         EE_UNITS_DM_IS_CURRENT => {
@@ -142,7 +158,10 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
                 Some(0)
             })
         }
-        EE_UNITS_DM_DOPPELGANGER_PLAYER
+        EE_UNITS_DM_IS_COMPLEX
+        | EE_UNITS_DM_COMPLEX_OF
+        | EE_UNITS_DM_DG_SAVED_PLAYER
+        | EE_UNITS_DM_DOPPELGANGER_PLAYER
         | EE_UNITS_DM_DOPPELGANGER_UNIT
         | EE_UNITS_DM_DOPPELGANGER_TILE
         | EE_UNITS_DM_COMPLEX_TILE
@@ -155,6 +174,8 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
         | EE_UNITS_DM_PLAYER_ID
         | EE_UNITS_DM_SAVES_VIS_MAP
         | EE_UNITS_DM_TILE_VISIBILITY
+        | EE_UNITS_DM_NUM_DOPPELGANGERS
+        | EE_UNITS_DM_DOPPELGANGER_AT
         | EE_UNITS_DM_PLAYER_AT
         | EE_UNITS_DM_IS_CURRENT
         | EE_UNITS_DM_UNIT_TYPE

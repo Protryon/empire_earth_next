@@ -1,5 +1,5 @@
 //! `EEUnitAI.cpp` hosts answered directly in Rust (sim round 3): unit AI script file I/O,
-//! goal host (`GoalOp`), and unit helper host (`ee_units_uh_host`).
+//! and goal host (`GoalOp`).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use core::cell::RefCell;
@@ -15,7 +15,6 @@ use ee_sim::units::rust_goal::{
     EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
 };
 use ee_sim::units::script::{read_script, ScriptFile};
-use ee_sim::units::uh_body::{EE_UNITS_UH_TILE_DOPPELGANGERS, EE_UNITS_UH_TILE_DOPPELGANGER_UNIT};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records::{self as rec};
@@ -168,18 +167,6 @@ pub fn ee_gamecpp_goal_debug_line(goal: u64, text: *mut c_void) {
     run_goal_cmd(EE_UNITS_GOAL_DEBUG_LINE, goal, ctx);
 }
 
-/// `ee_units_uh_host` (was `EEUnitAI.cpp`).
-/// cbindgen:ignore
-pub fn uh_host(op: i32, _a: u64, b: u64, c: i64, _d: i64) -> i64 {
-    match op {
-        EE_UNITS_UH_TILE_DOPPELGANGERS => crate::gamecpp::map::tile_doppelgangers(b as P).len() as i64,
-        EE_UNITS_UH_TILE_DOPPELGANGER_UNIT => {
-            crate::gamecpp::map::tile_doppelgangers(b as P).get(c as usize).map_or(0, |&d| rec::dop::unit(d) as i64)
-        }
-        _ => 0,
-    }
-}
-
 /// Unused `CStr` import guard helper for clippy.
 #[allow(dead_code)]
 fn _cstr_marker(_: &CStr) {}
@@ -243,29 +230,15 @@ pub fn uu_host_sound_view(which: i32, location: Option<&[f32; 3]>, out_values: O
     }
 }
 
-/// `ee_units_uu_host_world` (was `EEFOFindNewTargetNearOldTarget.cpp`).
-/// cbindgen:ignore
-pub fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: i32, _y: i32, _f: f32) -> u64 {
-    match which {
-        25 => {
-            if a != 0 {
-                rec::at_head_mut::<ee_sim::world::Tile>(a as usize, 0).add_unit(b);
-            }
-            0
-        }
-        35 => {
-            #[cfg(not(test))]
-            {
-                // UW_UNIT_UNDER_MOUSE uses -1 for an empty view. A form registry
-                // token cannot be dereferenced as a Rust scenario editor form.
-                use crate::screens::{editor_groups::TAB_UNITS, editor_groups_ffi::unit_tab};
-                unit_tab(TAB_UNITS as usize + 1).map_or(-1, |tab| tab.state().under_mouse) as i64 as u64
-            }
-            #[cfg(test)]
-            0
-        }
-        _ => 0,
+/// The editor uses -1 when no unit is under the mouse.
+pub fn editor_unit_under_mouse() -> i32 {
+    #[cfg(not(test))]
+    {
+        use crate::screens::{editor_groups::TAB_UNITS, editor_groups_ffi::unit_tab};
+        unit_tab(TAB_UNITS as usize + 1).map_or(-1, |tab| tab.state().under_mouse)
     }
+    #[cfg(test)]
+    0
 }
 
 // ---- EEUnitClass.cpp upgrade lock host

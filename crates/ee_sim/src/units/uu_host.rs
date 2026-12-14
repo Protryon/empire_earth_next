@@ -14,7 +14,7 @@ use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::UuWorld;
 use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead, WorldView};
 
-/// `ee_units_uu_host_world`'s questions and writes (one C++ switch).
+/// Unit utility queries and writes.
 const WORLD_CAN_PRODUCE: i32 = 4;
 const WORLD_REGIONS_FOOTPRINT: i32 = 8;
 const WORLD_LOADING: i32 = 9;
@@ -467,7 +467,7 @@ fn world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> u64 {
     crate::units::uu_cases::world(which, a, x)
         .or_else(|| crate::units::uu_cases::calls::world(which, a, b))
         .or_else(|| crate::units::host_fwd::uu_world(which, a, b, c, x, y, f))
-        .unwrap_or_else(|| (crate::host::game().ee_units_uu_host_world)(which, a, b, c, x, y, f))
+        .unwrap_or(0)
 }
 
 fn world_f(which: i32, a: u64, b: u64, f: f32) -> f32 {

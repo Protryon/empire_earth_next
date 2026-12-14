@@ -297,7 +297,7 @@ pub(crate) fn ghost(op: i32, a: u64, b: i64) -> Option<i64> {
         .then(|| Some(class_table(node_class(node_of(a as usize, b)))? as i64))?
 }
 
-/// The unit host's statement `op` (EEUnitHost.cpp `ee_units_uh_host`).
+/// Unit helper technology operations.
 pub(crate) fn uh(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
     use crate::units::uh_body::{
         EE_UNITS_UH_NODE_HERO, EE_UNITS_UH_NODE_KIND, EE_UNITS_UH_TECH_CLASS, EE_UNITS_UH_TECH_NODE,

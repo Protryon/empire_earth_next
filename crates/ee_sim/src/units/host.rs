@@ -868,7 +868,7 @@ pub mod game {
             crate::combat::cg_query::ee_units_cgq_is_seen_by(by_id(unit) as u64, player.0 as u64, true)
         }
         fn unit_ghost_seen(&mut self, unit: u32) -> bool {
-            uh::unit_ghost_seen(&mut UhGame::default(), unit)
+            unit != EE_UNIT_ID_NONE && crate::units::ffi::with_resolved_id(unit, false, uh::unit_ghost_seen)
         }
         fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
             uh::UhHost::uh(

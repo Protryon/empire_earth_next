@@ -1288,8 +1288,7 @@ mod eu_world_tests {
     }
 }
 
-/// The answer of `ee_units_uh_host`'s statement `op` (EEUnitHost.cpp; uh_body.rs's statements: units by id, other
-/// objects by address) when it is a plain record read or store (None: the game's host answers it).
+/// Unit helper reads and writes over unit IDs and object handles.
 pub(crate) fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::goal_spec::resolve;
     use crate::units::uh_body::*;
@@ -1312,8 +1311,7 @@ pub(crate) fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut [f32; 4
         EE_UNITS_UH_PLAYER_ID => rec::with_player(a, |p| ulong(p.rts().get().mPlayerID)).unwrap_or(0),
         EE_UNITS_UH_UNIT_TYPE_OF => rec::with_unit_class(b, |_, c| ulong(c.fields.mUnitType)).unwrap_or(0),
         EE_UNITS_UH_COMPLEX_OF_UNIT => rec::complex_handle(b) as i64,
-        EE_UNITS_UH_COMPLEX | EE_UNITS_UH_UNIT_OF => id_h() as i64,
-        EE_UNITS_UH_UNIT_TILE => rec::unit_tile_handle(id_h()) as i64,
+        EE_UNITS_UH_COMPLEX => id_h() as i64,
         EE_UNITS_UH_MAX_VELOCITY => {
             f[0] = rec::with_read(|t| Some(rec::unit_view(t, id_h())?.stats()?.fields().get().mMaxVelocity))
                 .unwrap_or(0.0);

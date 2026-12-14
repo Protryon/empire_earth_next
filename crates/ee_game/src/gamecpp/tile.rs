@@ -1,8 +1,8 @@
 //! A map tile's game side in Rust (game core lane, round 9; was EETile.cpp): the building images' part of the
-//! checksum, the load, the out-of-sync dump and the save, an image's removal, and the terrain type (deep and shallow
+//! checksum, the load, the out-of-sync dump and the save, and the terrain type (deep and shallow
 //! water from the tile's height and its corners). Each C++ call or member is a case of the lane B chain
 //! (EEMiniMap.cpp's `EECore9OpB3`). The map's Rust calls these bodies directly (`ee_gamecpp_tile_*`; EETile's C++
-//! forwards are gone since the scenario/RTS lane's round 4), and an image's removal from C++. The RTSTile part of the
+//! forwards are gone since the scenario/RTS lane's round 4), with image removal handled by the simulation. The RTSTile part of the
 //! checksum, load, dump and save is rts tile.rs', called directly.
 //!
 //! Simulation code (RUST_PLAN 2.1): the terrain type's comparisons are the C++'s.
@@ -88,15 +88,6 @@ pub fn tile_dump(t: P, file: P, players: u32) {
         fwrite_bytes(file, s.as_bytes());
     }
     base(|c| rts_tile::dump(c, t as usize, file, players));
-}
-
-/// EETile::RemoveDoppelganger: the image removed from the tile, if it is there.
-pub fn ee_gamecpp_tile_remove_image(tile: *mut c_void, image: ee_sim::ids::DoppelgangerId) {
-    let t = tile as P;
-    if let Some(i) = images(t).iter().position(|&d| d == image) {
-        // SAFETY: live tile
-        super::records::at_head_mut::<ee_sim::world::Tile>(t, 0).remove_doppelganger_at(i);
-    }
 }
 
 /// EETile::Save: the tile and its valid building images that belong to it (or to none); the first error.
