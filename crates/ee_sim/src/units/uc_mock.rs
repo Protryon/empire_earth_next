@@ -11,6 +11,16 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub struct Mock {
     pub transport: crate::units::ucx_transports::tests::Transport,
+    pub grounded: Option<[f32; 3]>,
+    pub ground_calls: Vec<(u64, [f32; 3])>,
+    pub locations_2d: Vec<[f32; 2]>,
+    pub new_goal_2d: u64,
+    pub start_actions: Vec<(u64, i64)>,
+    pub changed_actions: Vec<u64>,
+    pub action_at: usize,
+    pub goals_queued: Vec<(u64, u64)>,
+    pub copied_goal: u64,
+    pub goal_cleared: Vec<u64>,
     pub sea: crate::units::ucg_sea::tests::Sea,
     /// Statement count, unit handle and height for each transformation applied.
     pub transform_writes: Vec<(usize, u64, f32)>,
@@ -193,6 +203,38 @@ impl UcHost for Mock {
         }
     }
 
+    fn world_map(&mut self) -> u64 {
+        0
+    }
+    fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
+        self.ground_calls.push((class, *at));
+        if let Some(p) = self.grounded {
+            *at = p;
+        }
+    }
+    fn new_location_2d(&mut self, xy: [f32; 2]) -> u64 {
+        self.locations_2d.push(xy);
+        self.new_goal_2d
+    }
+    fn start_unit_action(&mut self, unit: u64, action: i64) {
+        self.action_at = self.log.len();
+        self.start_actions.push((unit, action));
+    }
+    fn unit_action_changed(&mut self, unit: u64) {
+        self.changed_actions.push(unit)
+    }
+    fn goal_suits(&mut self, _: u64, _: u64) -> bool {
+        self.copied_goal != 0
+    }
+    fn clone_goal(&mut self, _: u64) -> u64 {
+        self.copied_goal
+    }
+    fn queue_goal(&mut self, unit: u64, goal: u64) {
+        self.goals_queued.push((unit, goal))
+    }
+    fn clear_goal_queue(&mut self, unit: u64) {
+        self.goal_cleared.push(unit)
+    }
     fn complex_handle(&mut self, unit: u64) -> u64 {
         self.complex_reads.push(unit);
         self.linked_unit
