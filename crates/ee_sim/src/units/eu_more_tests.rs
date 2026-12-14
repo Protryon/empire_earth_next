@@ -19,6 +19,9 @@ impl Mock {
 }
 
 impl EumHost for Mock {
+    fn delete_unit(&mut self, _: u64) {
+        panic!("unexpected unit deletion")
+    }
     fn eum(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
         assert_eq!(unit, 1);
         self.log.push((op, a, b, c));
@@ -133,16 +136,20 @@ fn the_last_attacker_moves_its_reference() {
 
 #[test]
 fn clear_and_last_dereference_in_the_originals_order() {
-    struct R(Vec<i32>);
+    struct R(Vec<i32>, Vec<(u64, usize)>);
     impl EumHost for R {
+        fn delete_unit(&mut self, unit: u64) {
+            self.1.push((unit, self.0.len()));
+        }
         fn eum(&mut self, op: i32, _unit: u64, _a: u64, _b: i64, _c: i64) -> i64 {
             self.0.push(op);
             0
         }
     }
-    let mut r = R(vec![]);
+    let mut r = R(vec![], vec![]);
     clear(&mut r, 1);
     last_dereference(&mut r, 1);
+    assert_eq!(r.1, [(1, 5)]);
     assert_eq!(
         r.0,
         [
@@ -151,7 +158,6 @@ fn clear_and_last_dereference_in_the_originals_order() {
             EE_UNITS_EUM_SET_INVALID,
             EE_UNITS_EUM_FREE_NODE,
             EE_UNITS_EUM_ZERO_REFERENCES,
-            EE_UNITS_EUM_DELETE
         ]
     );
 }
@@ -160,6 +166,9 @@ fn clear_and_last_dereference_in_the_originals_order() {
 fn the_constructors_and_the_destructor_in_the_originals_order() {
     struct R(Vec<(i32, i64)>);
     impl EumHost for R {
+        fn delete_unit(&mut self, _: u64) {
+            panic!("destruction must not recursively delete the unit")
+        }
         fn eum(&mut self, op: i32, _unit: u64, _a: u64, b: i64, _c: i64) -> i64 {
             self.0.push((op, b));
             0
@@ -184,4 +193,18 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     let mut r = R(vec![]);
     destroy(&mut r, 1);
     assert_eq!(r.0, [(EE_UNITS_EUM_SET_OBJECT_KIND, 1), (EE_UNITS_EUM_FREE_NODE, 0)]);
+}
+
+#[test]
+fn unlink_clears_the_tile_link_and_never_removes_a_reused_slot() {
+    use crate::world::unit::{RtsUnitLink, Unit, Units};
+    let mut units = Units::new();
+    let (id, handle) = units.insert(Box::new(Unit::new(false)), false);
+    units.get_mut(id).unwrap().tile_node = Some(RtsUnitLink::default());
+    let old = unlink_unit(&mut units, id).unwrap();
+    assert!(old.unit.tile_node.is_none());
+    assert!(units.get_by_handle(handle).is_none());
+    let (new_id, _) = units.insert(Box::new(Unit::new(false)), false);
+    assert!(unlink_unit(&mut units, id).is_none());
+    assert!(units.get(new_id).is_some());
 }

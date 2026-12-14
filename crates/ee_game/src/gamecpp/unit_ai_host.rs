@@ -293,16 +293,6 @@ pub fn upgrade_host(op: i32) -> i32 {
 
 // ---- EEComplexUnit.cpp hosts
 
-/// `ee_units_dop_host` (was `EEComplexUnit.cpp`).
-/// cbindgen:ignore
-pub fn dop_host(op: i32, unit: u64, _a: u64, b: i64, _c: i64) -> i64 {
-    if op == ee_sim::units::dop_repair::EE_UNITS_DOP_ADD_WONDER {
-        let pl = rec::unit_player(unit as usize);
-        crate::gamecpp::gameops_direct::pl_add_wonder(pl, &[unit as i64, i64::from(b != 0)], &[]);
-    }
-    0
-}
-
 /// `ee_rtsucpp_dummy_head`, `_head_first_slot` (was `EEComplexUnit.cpp`).
 /// The world's unit list head when `link` is it, else 0.
 pub fn rtsucpp_dummy_head(link: usize) -> usize {

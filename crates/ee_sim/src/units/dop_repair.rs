@@ -1,8 +1,6 @@
 //! `EEComplexUnit::RepairPointers` over its C++ statements (the units' lane, round 7; was EEComplexDoppelganger.cpp).
-//! Every C++ statement of the original is one operation of [`DopHost::dop`] (the game's: `ee_units_dop_host`,
-//! EEComplexDoppelganger.cpp, one statement a case), asked in the original's order; the choices, loops and the
-//! result's bookkeeping are here. `unit` is the `EEComplexUnit*`, `a` an object (a goal, a unit, a node), `b`, `c`
-//! values.
+//! Repair follows the original statement order. The record operations use [`DopHost`];
+//! [`RepairHost`] restores completed wonders on their owning player.
 
 // ---- the statements (`op`; the answer)
 /// `EEUnit::RepairPointers(b, c)`
@@ -193,8 +191,6 @@ pub const EE_UNITS_DOP_NODE_KIND: i32 = 92;
 pub const EE_UNITS_DOP_HIT_POINTS: i32 = 93;
 /// `mIsBuilt == true`
 pub const EE_UNITS_DOP_IS_BUILT: i32 = 94;
-/// `GetPlayer()->AddWonder(this, b != 0)`
-pub const EE_UNITS_DOP_ADD_WONDER: i32 = 95;
 /// `mHeldUnits[b] = EEUnitCast<EEComplexUnit>(gWorld.GetUnit(USavedID(mHeldUnits[b])))`
 pub const EE_UNITS_DOP_HELD_RESOLVE: i32 = 96;
 /// `mHeldUnits[b]`
@@ -305,6 +301,12 @@ pub trait DopHost {
     }
 }
 
+/// Operations specific to repairing a live complex unit.
+pub trait RepairHost: DopHost {
+    /// Restore the owning player's wonder power. Older saves also need to start its timer.
+    fn add_wonder(&mut self, unit: u64, loading: bool);
+}
+
 struct S<'h, H: DopHost + ?Sized> {
     h: &'h mut H,
     unit: u64,
@@ -356,7 +358,7 @@ fn fix_attacker<H: DopHost + ?Sized>(s: &mut S<'_, H>, goal: u64, major: i64, mi
 /// `EEComplexUnit::RepairPointers(major, minor)`: the loaded ids back into units, groups, research and behaviour,
 /// dropping the missing ones; a unit whose transport or owner vanished is stranded; a goal queue that fails to
 /// repair is cleared. The last status (a goal's repair or the patrol group's 3).
-pub fn repair_pointers<H: DopHost + ?Sized>(h: &mut H, unit: u64, major: i64, minor: i64) -> i64 {
+pub fn repair_pointers<H: RepairHost + ?Sized>(h: &mut H, unit: u64, major: i64, minor: i64) -> i64 {
     let s = &mut S { h, unit };
     let mut lost_container = false;
     let mut auto_waypoint = false;
@@ -598,7 +600,7 @@ pub fn repair_pointers<H: DopHost + ?Sized>(h: &mut H, unit: u64, major: i64, mi
         && s.q(EE_UNITS_DOP_HIT_POINTS) > 0
         && s.yes(EE_UNITS_DOP_IS_BUILT)
     {
-        s.qb(EE_UNITS_DOP_ADD_WONDER, i64::from(!(major == 0 && minor < 0xe2)));
+        s.h.add_wonder(s.unit, !(major == 0 && minor < 0xe2));
     }
     s.qa(EE_UNITS_DOP_SET_HERD, 0);
     let mut linked = s.q(EE_UNITS_DOP_HELD_COUNT) - 1;
@@ -737,6 +739,14 @@ pub(crate) mod game {
         repair: RepairBuffers,
     }
 
+    impl RepairHost for Game {
+        fn add_wonder(&mut self, unit: u64, loading: bool) {
+            let owner = crate::units::rec::unit_player_handle(unit);
+            let refs = crate::units::player::refs_of(owner).expect("a player host");
+            crate::units::player::with_ref(&refs, |p| p.add_wonder(unit as i64, loading));
+        }
+    }
+
     impl DopHost for Game {
         fn dop(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
             if let Some(v) = crate::units::tech_cases::dop(op, unit, a, b) {
@@ -756,10 +766,7 @@ pub(crate) mod game {
                     class,
                 );
             }
-            if let Some(v) = crate::units::host_fwd::dop(op, unit, a, b, c) {
-                return v;
-            }
-            (crate::host::game().ee_units_dop_host)(op, unit, a, b, c)
+            crate::units::host_fwd::dop(op, unit, a, b, c).unwrap_or(0)
         }
 
         fn push_ignored_target(&mut self, unit: u64, entry: [i64; 6]) {

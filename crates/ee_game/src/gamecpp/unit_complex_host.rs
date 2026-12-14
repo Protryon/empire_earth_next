@@ -1,5 +1,5 @@
 //! `EEComplexUnit.cpp` hosts answered directly in Rust (sim round 4):
-//! `ee_units_cu_host`, `ee_units_eu_host`, and `ee_units_dm_host`.
+//! `ee_units_cu_host` and `ee_units_dm_host`.
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
@@ -187,20 +187,6 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
             } else {
                 graphic as i64
             }
-        }
-        _ => 0,
-    }
-}
-
-/// `ee_units_eu_host` (was `EEComplexUnit.cpp`).
-/// cbindgen:ignore
-pub fn eu_host(op: i32, unit: u64) -> i64 {
-    use ee_sim::units::eu_more::EE_UNITS_EUM_DELETE;
-    match op {
-        EE_UNITS_EUM_DELETE => {
-            #[cfg(not(test))]
-            super::unit_objs::unit_delete(core::ptr::with_exposed_provenance_mut(unit as usize));
-            0
         }
         _ => 0,
     }

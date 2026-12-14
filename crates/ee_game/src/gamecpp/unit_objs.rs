@@ -127,14 +127,6 @@ mod runtime {
         u as usize as u64
     }
 
-    pub(crate) fn unit_delete(unit: *mut c_void) {
-        if !unit.is_null() {
-            let handle = unit as usize as u64;
-            drop_unit(crate::gamecpp::records::at_head_mut::<Unit>(unit as usize, 0));
-            remove_unit_handle(handle);
-        }
-    }
-
     pub(crate) fn complex_pool_op(op: i32, unit: *mut c_void, b: i64, c: i64) -> i64 {
         use ee_sim::units::cu_life::*;
         use ee_sim::units::cu_small::*;

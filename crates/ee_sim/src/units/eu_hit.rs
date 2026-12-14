@@ -387,10 +387,7 @@ pub mod game {
             if let Some(v) = unsafe { crate::units::cu_fwd_view::eu_fwd(op, unit, a, b, c) } {
                 return v;
             }
-            if let Some(v) = crate::units::cu_view::eu_view(&mut self.hit, op, unit, a, b, c) {
-                return v;
-            }
-            (crate::host::game().ee_units_eu_host)(op, unit)
+            crate::units::cu_view::eu_view(&mut self.hit, op, unit, a, b, c).unwrap_or(0)
         }
 
         fn tile_xy(&mut self, unit: u64, other: u64) -> (i64, i64) {

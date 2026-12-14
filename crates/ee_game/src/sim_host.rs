@@ -62,8 +62,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_contagion_world: crate::gamecpp::calamity_io::world::ee_contagion_world,
     load_unit_script: crate::gamecpp::unit_ai_host::load_unit_script,
     ee_units_dm_host: crate::gamecpp::unit_complex_host::dm_host,
-    ee_units_dop_host: crate::gamecpp::unit_ai_host::dop_host,
-    ee_units_eu_host: crate::gamecpp::unit_complex_host::eu_host,
     ee_units_game_over_host: crate::gamecpp::app_direct_ops::ee_units_game_over_host,
     ee_units_ghost_host: crate::gamecpp::unit_ai_host::ghost_host,
     ee_units_map_mesh_q: crate::gamecpp::unit_map::ee_units_map_mesh_q,
