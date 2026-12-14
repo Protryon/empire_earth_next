@@ -1780,17 +1780,7 @@ pub mod game {
 
     /// Queue a detached effect copy. Editor replay also uses this with no running game.
     pub fn add_pending_copy(mid: crate::ids::ScenarioManagerId, effect: Option<crate::ids::ScenarioElementId>) {
-        use crate::scenario::store;
-        if store::with_manager(mid, |mgr| mgr.fields.mB234).expect("live manager") {
-            return;
-        }
-        let Some(to) = store::new_element(lists::EE_SCENARIO_LIST_EFFECTS) else { return };
-        if let Some(from) = effect {
-            store::with_two_elements(to, from, |dst, src| {
-                dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
-            });
-        }
-        store::with_manager_mut(mid, |mgr| mgr.lists.list_mut(lists::EE_SCENARIO_LIST_PENDING).push(to));
+        crate::scenario::store::with_mut(|store| store.add_pending_copy(mid, effect));
     }
 
     pub fn reset_manager(mid: crate::ids::ScenarioManagerId) {
