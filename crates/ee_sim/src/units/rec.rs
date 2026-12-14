@@ -303,16 +303,42 @@ pub(crate) fn with_node<R>(node: u64, f: impl FnOnce(crate::world::tech_view::No
     with_read(|t| node_view(t, node).map(f))
 }
 
-/// Runs `f` on the active [`Map`](crate::world::map::Map) when `map` is 0 or matches its handle.
-/// Never call any host function or `with_world*` inside `f`.
-pub(crate) fn with_map<R>(map: u64, f: impl FnOnce(&crate::world::map::Map) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| {
-        let m = w.map()?;
-        if map != 0 && m.as_handle() != map {
-            return None;
+/// The last installed map can differ from the game's RTS map in the editor.
+/// Active queries retain the optional handle check; terrain queries resolve
+/// the exact installed handle, including an editor map behind a test game.
+#[derive(Clone, Copy)]
+pub(crate) enum MapSource {
+    Active(u64),
+    Installed(u64),
+}
+
+impl MapSource {
+    #[cfg(not(test))]
+    pub(crate) fn terrain(handle: u64) -> Self {
+        use crate::units::uu::UuHost;
+        Self::Installed(if handle == 0 { crate::units::uu_host::Game.map() } else { handle })
+    }
+
+    fn select(self, world: &crate::World) -> Option<&crate::world::Map> {
+        match self {
+            Self::Installed(handle) => world.map_by_handle(handle),
+            Self::Active(expected) => world.map().filter(|m| expected == 0 || m.as_handle() == expected),
         }
-        Some(f(m))
-    })
+    }
+
+    pub(crate) fn read<R>(self, f: impl FnOnce(&crate::world::Map) -> R) -> Option<R> {
+        crate::world::game_hooks::with_world(|world| self.select(world).map(f))
+    }
+
+    pub(crate) fn edit<R>(self, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
+        crate::world::game_hooks::with_world_mut(|world| {
+            let map = match self {
+                Self::Installed(handle) => world.map_by_handle_mut(handle),
+                Self::Active(expected) => world.map_mut().filter(|m| expected == 0 || m.as_handle() == expected),
+            }?;
+            Some(f(map))
+        })
+    }
 }
 
 /// Runs `f` mutably on the tile for `tile` in the active map.
@@ -321,11 +347,12 @@ pub(crate) fn with_tile_mut<R>(tile: u64, f: impl FnOnce(&mut crate::world::map:
     if tile == 0 {
         return None;
     }
-    crate::world::game_hooks::with_world_mut(|w| {
-        let m = w.map_mut()?;
-        let idx = m.array_index_of_handle(tile)?;
-        m.tile_by_array_index_mut(idx as usize).map(f)
-    })
+    MapSource::Active(0)
+        .edit(|m| {
+            let idx = m.array_index_of_handle(tile)?;
+            m.tile_by_array_index_mut(idx as usize).map(f)
+        })
+        .flatten()
 }
 
 /// Runs `f` on the player for `player` in `World`.
@@ -419,4 +446,22 @@ pub(crate) fn with_graphic_fields<R>(object: u64, f: impl FnOnce(&EeDataGraphicO
     }
     let fields = (crate::host::game().ee_units_gobj_fields)(object)?;
     Some(f(&fields))
+}
+
+#[cfg(test)]
+mod terrain_tests {
+    use super::MapSource;
+
+    #[test]
+    fn editor_and_test_maps_keep_independent_terrain_handles() {
+        let mut w = crate::World::new();
+        let first = w.install_map(Box::new(crate::world::Map::new(1.0)));
+        let second = w.install_map(Box::new(crate::world::Map::new(2.0)));
+        let named = MapSource::Installed(first);
+        assert_eq!(named.select(&w).unwrap().as_handle(), first);
+        assert_eq!(MapSource::Active(0).select(&w).unwrap().as_handle(), second);
+        assert!(MapSource::Active(first).select(&w).is_none());
+        w.remove_map(first);
+        assert!(named.select(&w).is_none());
+    }
 }

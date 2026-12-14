@@ -382,7 +382,7 @@ pub(crate) fn scratch_view(
         EE_UNITS_UC_HANDLE => i64::from(scratch.handle.mValue),
         // Save coordinates for the two following tile queries.
         EE_UNITS_UC_CLOSEST_TILE => {
-            let (_, tx, ty) = (crate::host::game().ee_units_map_closest_tile)(0, [f[0], f[1], f[2]]);
+            let (_, tx, ty) = crate::terrain::ground::closest_tile([f[0], f[1], f[2]]);
             scratch.tile = [tx, ty];
             0
         }
@@ -433,12 +433,12 @@ pub(crate) fn scratch_view(
         // the world's map: the ground point of f, the mesh's height at f's x and y or at the vertex (b, c) (CreateUnit's
         // map, which may be one being made, stays the C++ host's)
         EE_UNITS_UCG_GROUND_POINT | EE_UNITS_UCS_GROUND_POINT => {
-            let out = (crate::host::game().ee_units_pm_host_ground_point)(f[0], f[1], f[2]);
+            let out = crate::terrain::ground::project(0, [f[0], f[1], f[2]]);
             f[..3].copy_from_slice(&out);
             0
         }
         EE_UNITS_UCG_MESH_Z | EE_UNITS_UCB_MESH_Z => {
-            f[0] = (crate::host::game().ee_units_pm_host_mesh)(1, f[0], f[1]);
+            f[0] = crate::terrain::ground::mesh_z(f[0], f[1]);
             0
         }
         EE_UNITS_UCG_TERRAIN_Z => {

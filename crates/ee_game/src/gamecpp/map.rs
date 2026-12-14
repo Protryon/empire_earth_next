@@ -12,7 +12,6 @@
 
 use std::ffi::c_void;
 
-use ee_base::math::ffi::ee_ge_um_arccos;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
@@ -26,8 +25,9 @@ use ee_sim::units::uu_ffi::tiles_near_point;
 use ee_sim::world::map_fields::{EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};
 use ee_sim::world::view::{MapView, PlayerView, WorldView};
 
-use crate::app::world_capture::{ee_app_capture_map_checksum, ee_app_capture_slope, SlopeAxis};
+use crate::app::world_capture::ee_app_capture_map_checksum;
 use crate::sight_capture::ee_app_sight_record;
+use ee_sim::terrain::ground::SlopeAxis;
 
 /// cbindgen:ignore
 #[cfg(not(test))]
@@ -42,11 +42,6 @@ use super::{fwrite_bytes, position, ptr, P};
 
 /// `kUnitTypeCameraObject` (static_assert'd in EEEffectHost.cpp).
 const MP_TYPE_CAMERA_OBJECT: u32 = 0x167;
-/// `kSlopeScale` (0x441cf8: GetTerrainPitch / GetTerrainRoll).
-const MP_SLOPE_SCALE: f32 = -0.769_230_8;
-/// The pitch's and roll's quarter turn.
-const MP_QUARTER_TURN: f32 = 1.570_796_4;
-
 fn map_mut<'a>(m: P) -> &'a mut ee_sim::world::Map {
     // SAFETY: a live `Map` owned by `World`
     crate::rts::map::map_mut(m)
@@ -83,9 +78,7 @@ pub(crate) fn local_player() -> P {
 }
 
 /// The four diagonal boundaries of the diamond, shared by physics and game operations.
-pub(crate) fn is_edge_tile(map: &EeUnitsRtsMapFields, x: i32, y: i32) -> bool {
-    x + y == map.mL195608 || y - x == map.mL195610 || x + y == map.mL19560C || x - y == map.mL195610
-}
+pub(crate) use ee_sim::terrain::ground::is_edge_tile;
 
 /// The map `m`'s `GetTile((unsigned long)x, (unsigned long)y)` (0: off the map).
 pub(crate) fn map_tile(m: P, x: i64, y: i64) -> P {
@@ -210,27 +203,9 @@ fn ceil_unsigned(value: f32) -> u32 {
     r
 }
 
-/// The inline `GETransformation::Apply(const GEVector&, GEVector&)`, in its order of terms.
-fn apply_vector(t: &GeTransformation, v: GeVector) -> GeVector {
-    let m = &t.m;
-    GeVector {
-        x: v.z * m[0][2] + v.y * m[0][1] + v.x * m[0][0],
-        y: v.x * m[1][0] + v.z * m[1][2] + v.y * m[1][1],
-        z: v.x * m[2][0] + v.z * m[2][2] + v.y * m[2][1],
-    }
-}
-
-/// `EEMap::GetGroundPoint` over the map's mesh: x and y kept, z the mesh's height there on a valid tile (the tile
-/// under the point's floor), the point's own z off the map.
-pub(crate) fn terrain_ground_point(terrain: &TerrainField, at: &Ge3DPoint) -> Ge3DPoint {
-    let (x, y) = (um::floor_unsigned(at.x) as u32, um::floor_unsigned(at.y) as u32);
-    let z = if terrain.is_valid_tile(x, y) { terrain.mesh_z(at.x, at.y) } else { at.z };
-    Ge3DPoint { x: at.x, y: at.y, z }
-}
-
 /// The map's ground point under `at`.
 pub(crate) fn ground_point(m: P, at: &Ge3DPoint) -> Ge3DPoint {
-    terrain_ground_point(super::rast::terrain_of(m), at)
+    ee_sim::terrain::ground::ground_point(super::rast::terrain_of(m), at)
 }
 
 /// The world's map's ground point under `at` (`gWorld.mMap->GetGroundPoint`).
@@ -441,23 +416,10 @@ pub fn ee_gamecpp_map_tile_location(map: *mut c_void, x: i32, y: i32, out: *mut 
     true
 }
 
-/// The ground's slope under a location along `offset` (0.65 ahead and behind, or to either side).
 fn slope(m: P, t: &GeTransformation, axis: SlopeAxis) -> f32 {
-    let (offset, back) = match axis {
-        SlopeAxis::Pitch => (GeVector::new(0.0, 0.65, 0.0), GeVector::new(0.0, -0.65, 0.0)),
-        SlopeAxis::Roll => (GeVector::new(0.65, 0.0, 0.0), GeVector::new(-0.65, 0.0, 0.0)),
-    };
-    let mut front = position(t);
-    let mut behind = front;
-    let d = apply_vector(t, offset);
-    front = Ge3DPoint::new(front.x + d.x, front.y + d.y, front.z + d.z);
-    let front_ground = ground_point(m, &front);
-    let d = apply_vector(t, back);
-    behind = Ge3DPoint::new(behind.x + d.x, behind.y + d.y, behind.z + d.z);
-    let back_ground = ground_point(m, &behind);
-    let r = ee_ge_um_arccos((front_ground.z - back_ground.z) * MP_SLOPE_SCALE) - MP_QUARTER_TURN;
-    ee_app_capture_slope(axis, t, r); // MAPP (TEST ONLY)
-    r
+    let result = ee_sim::terrain::ground::slope(super::rast::terrain_of(m), t, axis);
+    ee_sim::terrain::ground::capture_slope(axis, t, result);
+    result
 }
 
 /// EEMap::GetTerrainPitch: from the ground heights 0.65 ahead of and behind the location.
@@ -927,11 +889,5 @@ mod tests {
         assert_eq!(ceil_unsigned(64.0 / 3.0), 22);
         assert_eq!(ceil_unsigned(30.0 / 10.0), 3);
         assert_eq!(ceil_unsigned(0.0), 0);
-    }
-
-    #[test]
-    fn the_inline_apply_rotates_a_vector() {
-        let t = GeTransformation::IDENTITY;
-        assert_eq!(apply_vector(&t, GeVector::new(1.0, 2.0, 3.0)), GeVector::new(1.0, 2.0, 3.0));
     }
 }

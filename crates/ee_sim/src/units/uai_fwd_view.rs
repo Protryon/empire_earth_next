@@ -147,15 +147,17 @@ fn sunk_top_z(unit: u64) -> f32 {
 pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&mut EeUnitsCondIo>) -> Option<i64> {
     Some(match op {
         // `gWorld.mMap->mTerrainMesh->GetIsValidTile(c, d)` (sim round 1)
-        crate::units::uai_cond::EE_UNITS_UAI_VALID_TILE => {
-            crate::units::host_fwd::world_mesh_q(crate::units::host_fwd::MAP_Q_VALID_TILE, c, d)
-        }
+        crate::units::uai_cond::EE_UNITS_UAI_VALID_TILE => i64::from(
+            crate::units::rec::MapSource::terrain(0)
+                .read(|m| m.terrain.is_valid_tile(c as u32, d as u32))
+                .unwrap_or(false),
+        ),
         crate::units::uai_cond::EE_UNITS_UAI_FIND_DROP => {
             crate::combat::cg_query::ee_units_cgq_find_drop_location(a, 0, &mut io?.p) as i64
         }
         crate::units::uai_cond::EE_UNITS_UAI_GROUND_POINT => {
             let io = io?;
-            io.f = (crate::host::game().ee_units_map_ground_point)(0, io.p)[2];
+            io.f = crate::terrain::ground::project(0, io.p)[2];
             0
         }
         crate::units::uai_cond::EE_UNITS_UAI_STRAY => {

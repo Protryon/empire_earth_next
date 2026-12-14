@@ -1,8 +1,4 @@
-//! The physics models' host calls ee_sim cannot answer itself (ee_sim units pm_host.rs declares them): the collision
-//! period and flags, the map's edge tiles, ground point and tilt, the terrain mesh's planes, validity and height, the
-//! effects and the carrier's tag points. Game core round 27: they were EEPhysics.cpp's C++ (its EEPhysicsModel.cpp
-//! section), each the original statement over the world's objects; here each is that statement over the Rust parts
-//! (the map's record and mesh, the effect manager, the tag lists).
+//! Physics model operations provided by the game for collision settings, effects, and carrier tags.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
@@ -14,7 +10,7 @@ use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
 use ee_render::gfx::tags;
 use ee_sim::world::view::UnitView;
 
-use super::{map, rast, records as rec, P};
+use super::{records as rec, P};
 
 /// `EEUnitClass::GetEffects()` indexes: the death and splash effects (ee_sim pm_host.rs' too)
 const CLASS_EFFECT_DEATH: usize = 1;
@@ -44,55 +40,6 @@ pub fn ee_units_pm_host_collision(flags: u8) -> u32 {
         rec::g_fields().mCollisionDetectionFlags as u32
     } else {
         super::globals::get!(gCollisionPeriod) as u32
-    }
-}
-
-/// `gWorld.mMap->IsEdgeTile(x, y)`.
-pub fn ee_units_pm_host_is_edge_tile(x: i32, y: i32) -> u8 {
-    u8::from(map::is_edge_tile(&rec::world_map_rts(), x, y))
-}
-
-/// `gWorld.mMap->GetGroundPoint(GE3DPoint(x, y, z), out)`.
-pub fn ee_units_pm_host_ground_point(x: f32, y: f32, z: f32) -> [f32; 3] {
-    let p = map::world_ground_point(&Ge3DPoint { x, y, z });
-    [p.x, p.y, p.z]
-}
-
-/// `gWorld.mMap->GetTerrainRoll(m)` (roll) or `GetTerrainPitch(m)`.
-pub fn ee_units_pm_host_terrain_tilt(m: &[f32; 16], roll: u8) -> f32 {
-    let t = &transform(m);
-    let world_map = map::world_map() as *mut c_void;
-    if roll != 0 {
-        map::ee_gamecpp_map_terrain_roll(world_map, t)
-    } else {
-        map::ee_gamecpp_map_terrain_pitch(world_map, t)
-    }
-}
-
-/// The terrain mesh's left, right, front and back planes (`which` 0..3).
-pub fn ee_units_pm_host_edge_plane(which: i32) -> ee_base::math::types::Ge3DPlane {
-    // GetLeftPlane, GetRightPlane, GetFrontPlane, GetBackPlane: the mesh's planes 2, 3, 0, 1
-    let plane = match which {
-        0 => 2,
-        1 => 3,
-        2 => 0,
-        _ => 1,
-    };
-    rast::world_terrain().planes()[plane]
-}
-
-/// The terrain mesh: its tile at the point's floors is valid (`which` 0: 1.0 or 0.0), its height at the point.
-pub fn ee_units_pm_host_mesh(which: i32, x: f32, y: f32) -> f32 {
-    let terrain = rast::world_terrain();
-    if which == 0 {
-        let (tx, ty) = (ee_base::math::um::floor_unsigned(x), ee_base::math::um::floor_unsigned(y));
-        if terrain.is_valid_tile(tx as u32, ty as u32) {
-            1.0
-        } else {
-            0.0
-        }
-    } else {
-        terrain.mesh_z(x, y)
     }
 }
 

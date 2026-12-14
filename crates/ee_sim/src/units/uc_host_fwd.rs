@@ -41,10 +41,6 @@ use crate::units::ucs_impact::*;
 use crate::units::ucs_shots::*;
 use crate::units::ucx_transports::*;
 
-fn ptr_ref<T>(addr: u64) -> *const T {
-    std::ptr::with_exposed_provenance(addr as usize)
-}
-
 fn ptr_mut<T>(addr: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(addr as usize)
 }
@@ -401,7 +397,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
         EE_UNITS_UC_GROUND_POINT => {
-            let out = (crate::host::game().ee_units_map_ground_point)(a, [f[0], f[1], f[2]]);
+            let out = crate::terrain::ground::project(a, [f[0], f[1], f[2]]);
             f[..3].copy_from_slice(&out);
             0
         }
@@ -589,16 +585,9 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let pm = class_links(class)?.mPhysicsModel.raw();
             i64::from(crate::units::uc_view::physics_model_kind(pm).is_some_and(|k| k == 1 || k == 10))
         }
-        EE_UNITS_UC_TERRAIN_PITCH => {
-            f[0] = (crate::host::game().ee_gamecpp_map_terrain_pitch)(p(a), ptr_ref::<[[f32; 4]; 4]>(b as u64).cast());
-            0
-        }
-        EE_UNITS_UC_TERRAIN_ROLL => {
-            f[0] = (crate::host::game().ee_gamecpp_map_terrain_roll)(p(a), ptr_ref::<[[f32; 4]; 4]>(b as u64).cast());
-            0
-        }
         EE_UNITS_UC_LEVEL_GROUND => {
-            let mesh = (crate::host::game().ee_units_map_mesh_handle)(a);
+            use crate::units::uu::UuHost;
+            let mesh = if a == 0 { crate::units::uu_host::Game.map() } else { a };
             crate::units::cls_level_host::ee_units_lv_level_ground(
                 class,
                 mesh,
@@ -1223,17 +1212,21 @@ pub(crate) fn cls(
             (crate::host::game().stop_camera_following)();
             0
         }
-        EE_UNITS_CLS_MV_CLOSEST_TILE => (crate::host::game().ee_units_map_closest_tile)(0, io.p).0 as i64,
+        EE_UNITS_CLS_MV_CLOSEST_TILE => crate::terrain::ground::closest_tile(io.p).0 as i64,
         crate::units::cls_level_host::EE_UNITS_CLS_LV_MESH_Z => {
-            io.f = (crate::host::game().ee_units_mesh_handle_z)(a, c as u32, d as u32, false, 0.0);
+            io.f = crate::units::rec::MapSource::Installed(a)
+                .read(|m| m.terrain.z(c as u32, d as u32))
+                .expect("level terrain");
             0
         }
         crate::units::cls_level_host::EE_UNITS_CLS_LV_SET_MESH_Z => {
-            (crate::host::game().ee_units_mesh_handle_z)(a, c as u32, d as u32, true, io.f);
+            crate::units::rec::MapSource::Installed(a)
+                .edit(|m| m.terrain.set_z(c as u32, d as u32, io.f))
+                .expect("level terrain");
             0
         }
         crate::units::cls_level_host::EE_UNITS_CLS_LV_MAP_MESH => {
-            (crate::host::game().ee_units_map_mesh_handle)(0) as i64
+            crate::units::uu::UuHost::map(&mut crate::units::uu_host::Game) as i64
         }
         crate::units::cls_host::EE_UNITS_CLS_R_TILE_LOCATION => {
             (crate::host::game().ee_gamecpp_map_tile_location)(

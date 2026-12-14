@@ -478,7 +478,7 @@ mod game {
                 return Some(i);
             }
             let point = *points.get(i)?;
-            let (_, qx, qy) = (crate::host::game().ee_units_map_closest_tile)(0, point);
+            let (_, qx, qy) = crate::terrain::ground::closest_tile(point);
             if (i64::from(qx), i64::from(qy)) == (x, y) {
                 return Some(i);
             }
@@ -813,7 +813,7 @@ pub fn waypoint_at_tile_in(world: &crate::World, unit: crate::ids::UnitId, x: i3
         let (mut wx, mut wy) = (i64::from(ee_base::math::um::floor(p[0])), i64::from(ee_base::math::um::floor(p[1])));
         let on = world.map().is_some_and(|m| m.tile(wx, wy).is_some());
         if !on {
-            let (_, qx, qy) = (crate::host::game().ee_units_map_closest_tile)(0, [p[0], p[1], p[2]]);
+            let (_, qx, qy) = crate::terrain::ground::closest_tile([p[0], p[1], p[2]]);
             wx = i64::from(qx);
             wy = i64::from(qy);
         }

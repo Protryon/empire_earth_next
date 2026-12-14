@@ -82,6 +82,22 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn terrain_tilt(
+        &mut self,
+        map: u64,
+        _location: &ee_base::math::types::GeTransformation,
+        axis: crate::terrain::ground::SlopeAxis,
+    ) -> f32 {
+        use crate::terrain::ground::SlopeAxis;
+        let op = match axis {
+            SlopeAxis::Pitch => crate::units::uc_create::EE_UNITS_UC_TERRAIN_PITCH,
+            SlopeAxis::Roll => crate::units::uc_create::EE_UNITS_UC_TERRAIN_ROLL,
+        };
+        let mut out = [0.0; 4];
+        self.uc(op, 0, 0, map, 0, 0, &mut out);
+        out[0]
+    }
+
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
         self.edits.push((self.log.len(), unit, edit));
     }
