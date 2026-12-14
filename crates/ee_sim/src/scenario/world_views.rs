@@ -542,7 +542,7 @@ fn answer_from(
                 WorldOp::UnitId(arg0) => Some(by(arg0).map_or(0, |u| u.id() as i64)),
                 // the effect run's single statements' (world_compose.rs; units by id, players by index)
                 WorldOp::HasComplex(arg0) => b(complex(arg0).is_some_and(|c| c.complex_unit_handle() != 0)),
-                WorldOp::GoalKind(arg0) => Some(complex(arg0).and_then(|c| c.goal()).map_or(0, |g| g.0 as i64)),
+                WorldOp::GoalKind(arg0) => Some(complex(arg0.into()).and_then(|c| c.goal()).map_or(0, |g| g.0 as i64)),
                 WorldOp::LocationAt(id, row, column) => {
                     let m = complex(i64::from(id))?.transform();
                     Some(bits(*m.get(row)?.get(column)?))

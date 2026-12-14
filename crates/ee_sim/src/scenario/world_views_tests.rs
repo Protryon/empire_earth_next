@@ -115,7 +115,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     assert_eq!(x(WorldOp::ContainerNull(SOLDIER)), Some(0));
     assert_eq!(x(WorldOp::ContainerOnTile(SOLDIER)), Some(1));
     assert_eq!(x(WorldOp::Category(SOLDIER)), Some(6));
-    assert_eq!(x(WorldOp::GoalKind(SOLDIER)), Some(11));
+    assert_eq!(x(WorldOp::GoalKind(SOLDIER as u32)), Some(11));
     assert_eq!(x(WorldOp::UnitZ(SOLDIER)), Some(bits(30.0)));
     assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER as u32, 1, 3)), Some(bits(20.0)));
     assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER as u32, 4, 0)), None);

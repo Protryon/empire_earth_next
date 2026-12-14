@@ -361,7 +361,7 @@ pub enum WorldOp {
     UgoalCanUnload,
     UgoalDelete,
     /// `SMEComplex(a)->GetGoal()->mKind`.
-    GoalKind(i64),
+    GoalKind(u32),
     /// `inRun->mGoal = EELoadGarrisonGoalCast(SMEComplex(a)->GetGoal())`, the transport's, `inRun->mGoal->AddLoadUnits(
     /// inRun->mLoad)`, `inRun->mGoal = EEUGRust::NewLoad(a, SMEComplex(b), inRun->mLoad, true)`.
     GoalCastGarrison(u32),
