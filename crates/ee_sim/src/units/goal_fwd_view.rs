@@ -540,7 +540,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 crate::units::host_fwd::find_loaded_ghost(a as u32) as i64
             }
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_LOADED_GHOST_UNIT => {
-                (crate::host::game().ee_gamecpp_find_loaded_ghost_unit)(a as u32) as usize as i64
+                crate::units::world_save::loaded_ghost(a as u32) as i64
             }
             _ => return None,
         })

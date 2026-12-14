@@ -917,7 +917,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             i64::from(crate::units::host_fwd::with_player(player, |pl| pl.fields.mShiftMode).unwrap_or(false))
         }
         EE_UNITS_UCB_REMOVE_KILLED => {
-            (crate::host::game().ee_rts_player_remove_killed_units)(p(a));
+            crate::units::player_roster::remove_killed_units(a);
             0
         }
         EE_UNITS_UCB_FLUSH_PLACEMENTS => {

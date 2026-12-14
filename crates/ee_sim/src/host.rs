@@ -58,12 +58,9 @@ pub struct GameHost {
     pub ee_screens_ae_removed_from: fn(usize, usize),
     pub ee_gamecpp_world_resort: fn(*mut c_void),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
-    pub ee_gamecpp_find_loaded_ghost_unit: fn(u32) -> *mut c_void,
     /// `EEPhysics`' unit kind swap (physics.rs)
     pub ee_physics_unit_swap_kind: fn(*mut c_void, *mut c_void) -> i32,
-    /// `RTSUnit::Invalidate`, `RTSPlayer::KillUnit` (rts)
     pub ee_app_camera_unit: fn(u32) -> u32,
-    pub ee_rts_unit_invalidate: fn(*mut c_void),
     /// the minimap's unit move and sight cell count (gamecpp minimap.rs)
     pub ee_gamecpp_minimap_move_unit: fn(u64, i32, i32, i32, i32),
     pub ee_gamecpp_minimap_count_cell: fn(i32, i32, bool),
@@ -112,14 +109,12 @@ pub struct GameHost {
     pub ee_screens_cb_set_blinking: fn(bool) -> i32,
     pub ee_gamecpp_db_button_release: fn(*mut c_void) -> i32,
     pub ee_gamecpp_db_button_acquire: fn(*mut c_void) -> i32,
-    pub ee_rts_player_add_unit: fn(*mut c_void, *mut c_void, bool),
     pub ee_game_log_unit_lost: fn(u64, u64),
     pub ee_screens_ui_in_scenario_editor: fn() -> bool,
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
     pub ee_app_sight_open_tile: fn(u32, *const c_void, *const c_void, i32, i32, u32),
     pub ee_app_sight_open_circle: fn(u32, *const c_void, f32, f32, f32, f32, f32, u32),
     pub ee_app_sight_close: fn(),
-    pub ee_rts_player_remove_killed_units: fn(*mut c_void),
     pub ee_rts_world_add_unit_entry: fn(u64, u64),
     pub upgrade_database: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
     pub upgrade_buttons: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,

@@ -1334,7 +1334,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             0
         }
         EE_UNITS_EUM_RTS_INVALIDATE => {
-            (crate::host::game().ee_rts_unit_invalidate)(p(unit));
+            crate::units::player_roster::invalidate(unit);
             0
         }
         EE_UNITS_EU_KILL_UNIT => {
@@ -1684,7 +1684,7 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
 
 /// `EEFindLoadedGhost(id)`: the unit made for the ghost, when it is a complex unit (0: none).
 pub(crate) fn find_loaded_ghost(id: u32) -> u64 {
-    let u = (crate::host::game().ee_gamecpp_find_loaded_ghost_unit)(id) as u64;
+    let u = crate::units::world_save::loaded_ghost(id);
     let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
     let ok = with_unit(u, |unit| {
         kinds[unit.rts.mObjectKind.mValue as u8 as usize] & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0

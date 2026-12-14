@@ -203,7 +203,7 @@ fn player_body(pl: P, what: u32) {
 #[cfg(not(test))]
 mod rts {
     use super::{c_void, P};
-    use crate::rts::{units::ffi as units, world::ffi as world};
+    use crate::rts::world::ffi as world;
 
     /// `RTSWorld::FlushQueuedPlacements`.
     pub fn flush_queued(w: P) {
@@ -237,7 +237,7 @@ mod rts {
 
     /// `RTSPlayer::RemoveKilledUnits`.
     pub fn remove_killed(pl: P) {
-        units::ee_rts_player_remove_killed_units(pl as *mut c_void);
+        ee_sim::units::player_roster::remove_killed_units(pl as u64);
     }
 
     /// `EEPlayer::ReleasePendingUnits`.

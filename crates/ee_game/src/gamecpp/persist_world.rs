@@ -15,7 +15,6 @@ use crate::gamecpp::pobj;
 use std::ffi::c_void;
 
 use ee_base::fs::CppFile;
-use ee_base::math::types::GeTransformation;
 use ee_sim::ai::next_game::schedule;
 use ee_sim::app::active_ffi::{active_list, active_set_list, ee_app_active_set};
 use ee_sim::astar::cm_file::ee_astar_cm_load_regions;
@@ -29,7 +28,7 @@ use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
 use ee_sim::units::save_prim::game::ee_units_save_primitive;
 use ee_sim::units::world_save::*;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
-use ee_sim::world::view::{ClassView, MapView};
+use ee_sim::world::view::MapView;
 
 use super::persistent::{Pf, PF_BEYOND_END, PF_OK};
 use super::P;
@@ -760,63 +759,6 @@ fn ghost_fields(u: P, io: &mut EeUnitsWorldIo) {
         io.v[6] = cxf(u).mIsBuilt as i64;
         crate::gamecpp::gameops_direct::cx_location(u, &[io.m.as_mut_ptr() as usize as i64], &[]);
     }
-}
-
-fn ghost_unit_id(unit: *mut c_void) -> u32 {
-    unit_id(unit as P)
-}
-
-/// `EEFindLoadedGhostUnit` (save 0.262 on): the unit made for the ghost of id `id` (made at the first ask, held by
-/// world_save.rs until the first tick), or null.
-pub fn ee_gamecpp_find_loaded_ghost_unit(id: u32) -> *mut c_void {
-    let made = ee_units_world_ghost_made_find(id, ghost_unit_id);
-    if !made.is_null() {
-        return made;
-    }
-    let Some(g) = ee_units_world_ghost_find(id) else {
-        return std::ptr::null_mut();
-    };
-    let class = {
-        // SAFETY: the loading thread holds the world
-        let token = crate::gamecpp::records::world_read();
-        ClassView::by_index(&token, g.unit_type as usize).map_or(0, |c| c.handle() as P)
-    };
-    let pl = if g.player < num_players() { player(g.player as u64) } else { 0 };
-    if class == 0 || pl == 0 {
-        return std::ptr::null_mut();
-    }
-    // one reference, world_save.rs's until the first tick
-    let unit = if g.is_complex {
-        let cx = crate::gamecpp::gameops_direct::pw_complex_create();
-        crate::gamecpp::gameops_direct::pw_cx_init_unit(cx, class, pl);
-        cxf(cx).mIsBuilt = g.is_built;
-        crate::gamecpp::gameops_direct::pw_cx_set_placement(cx, &GeTransformation { m: g.placement });
-        cx
-    } else {
-        // 0.275: a simple unit, off the map as the load makes one (EEPlayer's Load: tile -10000)
-        crate::gamecpp::gameops_direct::pw_unit_create(class, -10000, -10000, pl)
-    };
-    rts(unit).mUnitID = g.id;
-    unf(unit).mHitPoints = g.hit_points;
-    rts(unit).mTileX = g.tile_x;
-    rts(unit).mTileY = g.tile_y;
-    // a used-up simple resource keeps its tile pointer, off the tile's lists (the gather goal's ResourceAccessible
-    // reads its terrain), as MoveTo sets it without adding the unit to the tile
-    if !g.is_complex && map() != 0 {
-        let tile = crate::gamecpp::gameops_direct::map_tile(0, &[g.tile_x as i64, g.tile_y as i64], &[]) as usize;
-        rts(unit).mTile = (tile != 0).then(|| ee_sim::ids::TilePos::new(g.tile_x as u16, g.tile_y as u16));
-    }
-    if g.resource_type != u32::MAX {
-        // 0.272
-        unf(unit).mResourceType = g.resource_type;
-        unf(unit).mResourceAmount = g.resource_amount;
-    }
-    rts(unit).mIsValid = false; // out of the world, as the dead unit was (FreeNode asserts it)
-                                // the running game's handles still resolve a dead unit's id until its last reference
-                                // SAFETY: the new unit's record
-    crate::rts::units::ee_rts_unit_registry(rts(unit), unit as *mut c_void, true);
-    ee_units_world_ghost_made(unit as *mut c_void);
-    unit as *mut c_void
 }
 
 /// The ids of a player's tech tree nodes (`GetNodeIDs`), with the tree (0 for none).
