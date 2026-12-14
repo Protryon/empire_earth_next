@@ -587,6 +587,119 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn projectile_class(&mut self, class: u64) -> u64 {
+        crate::units::rec::with_class(class, |c| c.projectile_class_handle()).unwrap_or_default()
+    }
+    fn special_attack(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit(unit, |u| u.complex.mIsSpecialAttack).unwrap_or_default()
+    }
+    fn weapon_tag(&mut self, unit: u64) -> i64 {
+        crate::units::rec::with_unit(unit, |u| i64::from(u.complex.mWeaponTagPoint as u32)).unwrap_or_default()
+    }
+    fn turret_yaw(&mut self, unit: u64, index: usize) -> f32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mTurretAngles[index]).unwrap_or_default()
+    }
+    fn unit_stats_scale(&mut self, unit: u64) -> f32 {
+        crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.scale()))
+            .unwrap_or_default()
+    }
+    fn flight_height(&mut self, unit: u64) -> f32 {
+        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map(|v| v.height())).unwrap_or_default()
+    }
+    fn restore_health(&mut self, unit: u64) {
+        if let Some(max) =
+            crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.max_hit_points()))
+        {
+            self.set_unit_hit_points(unit, max as i32);
+        }
+    }
+    fn farm_type(&mut self, player: u64) -> i64 {
+        #[cfg(not(test))]
+        {
+            crate::units::uc_host_fwd::farm_type(player)
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected farm_type {player:?}")
+        }
+    }
+    fn farm_owner(&mut self, player: u64, class: u64) -> Option<i64> {
+        #[cfg(not(test))]
+        {
+            crate::units::uc_host_fwd::farm_owner(player, class)
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected farm_owner {player:?} {class:?}")
+        }
+    }
+    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
+        #[cfg(not(test))]
+        {
+            crate::units::eu_body::game::move_to(unit, (i64::from(xy[0]), i64::from(xy[1])), true);
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected move_unit_to {unit:?} {xy:?}")
+        }
+    }
+    fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
+        #[cfg(not(test))]
+        {
+            let (_, x, y) = crate::terrain::ground::closest_tile(point);
+            [x, y]
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected closest_launch_tile {point:?}")
+        }
+    }
+    fn flaming_class(&mut self) -> u64 {
+        #[cfg(not(test))]
+        {
+            let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
+            let ty = crate::tech::civ::with_tables(|t| t.power(power).map_or(0, |p| p.mUnitType));
+            crate::units::uc_host_fwd::class_at(ty as i32 as usize)
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected flaming_class ")
+        }
+    }
+    fn can_attack_target(&mut self, unit: u64, target: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::units::host_fwd::can_attack_class(unit, crate::units::rec::unit_class_handle(target))
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected can_attack_target {unit:?} {target:?}")
+        }
+    }
+    fn transfer_passengers(&mut self, from: u64, to: u64) {
+        #[cfg(not(test))]
+        {
+            crate::units::uu_body::game::transfer_passengers(to, from);
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected transfer_passengers {from:?} {to:?}")
+        }
+    }
+    fn stray_distance(&mut self) -> f32 {
+        #[cfg(not(test))]
+        {
+            f32::from_bits(crate::units::host_fwd::world_float(
+                crate::units::uc_create::WORLD_TILE_STRAY_DISTANCE as u32,
+                false,
+            ) as u32)
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected stray_distance ")
+        }
+    }
+
     fn tick_ms(&mut self) -> i32 {
         crate::units::rec::current_tick().ms
     }

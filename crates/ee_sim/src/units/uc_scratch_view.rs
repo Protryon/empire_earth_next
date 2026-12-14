@@ -182,13 +182,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
         }
         EE_UNITS_UC_HANDLE => i64::from(scratch.handle.mValue),
         // Save coordinates for the two following tile queries.
-        EE_UNITS_UC_CLOSEST_TILE => {
-            let (_, tx, ty) = crate::terrain::ground::closest_tile([f[0], f[1], f[2]]);
-            scratch.tile = [tx, ty];
-            0
-        }
-        EE_UNITS_UC_TILE_OUT_X => scratch.tile[0] as i64,
-        EE_UNITS_UC_TILE_OUT_Y => scratch.tile[1] as i64,
         EE_UNITS_UC_EFFECT_COVERS => {
             i64::from(crate::world::game_hooks::area_records().covers_from_owner(x.a as usize, b as u64))
         }
@@ -234,10 +227,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             0
         }
         // A direct passenger transfer never converts ownership.
-        EE_UNITS_UC_MOVE_PASSENGERS => {
-            crate::units::uu_body::game::transfer_passengers(x.a, x.unit);
-            0
-        }
         EE_UNITS_UC_R_VEC_TILES_CLEAR => {
             scratch.surrounding.clear();
             0

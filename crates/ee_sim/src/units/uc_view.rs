@@ -306,7 +306,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
             f[0] = sight + u.sight();
             0
         }
-        EE_UNITS_UC_R_HEIGHT | EE_UNITS_UC_HEIGHT_FIELD => {
+        EE_UNITS_UC_R_HEIGHT => {
             f[0] = u()?.height();
             0
         }
@@ -343,18 +343,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
             crate::world::unit_class::class_id_to_handle(cls()?.links().mDeathSpawnClass) as i64
         }
         // the creations', launches' and deaths'
-        EE_UNITS_UC_PLAYER_ID => i64::from(x.op()?.id()),
-        EE_UNITS_UC_PROJECTILE_CLASS => cls()?.projectile_class_handle() as i64,
-        EE_UNITS_UC_SPECIAL_ATTACK => i64::from(u()?.complex_fields().mIsSpecialAttack),
-        EE_UNITS_UC_WEAPON_TAG => ulong(u()?.complex_fields().mWeaponTagPoint),
-        EE_UNITS_UC_STATS_SCALE | EE_UNITS_UC_STATS_SCALE_FIELD => {
-            f[0] = u()?.stats()?.scale();
-            0
-        }
-        EE_UNITS_UC_TURRET_ANGLE => {
-            f[0] = u()?.complex_fields().mTurretAngles[b as usize];
-            0
-        }
         // the per-tick bodies'
         EE_UNITS_UC_ANIMATION => ulong(u()?.complex_fields().mAnimation),
         EE_UNITS_UC_PAUSED => i64::from(u()?.complex_fields().mIsAnimationPaused),

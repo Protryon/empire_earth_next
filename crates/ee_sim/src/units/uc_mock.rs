@@ -86,6 +86,12 @@ pub struct Mock {
     pub death_calls: Vec<(u64, u64)>,
     pub death_audio: u64,
     pub sounds_played: Vec<(u64, [f32; 3])>,
+    pub farm: Option<i64>,
+    pub moves: Vec<(u64, [i32; 2])>,
+    pub projectile: u64,
+    pub projections_to_tile: Vec<[f32; 3]>,
+    pub turret_reads: Vec<usize>,
+    pub restored: Vec<u64>,
     pub new_unit: u64,
     pub notices: Vec<CreationEvent>,
     pub projections: Vec<[f32; 3]>,
@@ -306,6 +312,42 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn farm_type(&mut self, _: u64) -> i64 {
+        self.farm.unwrap_or_default()
+    }
+    fn farm_owner(&mut self, _: u64, _: u64) -> Option<i64> {
+        self.farm.map(|_| 0)
+    }
+    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
+        self.moves.push((unit, xy));
+    }
+    fn projectile_class(&mut self, _: u64) -> u64 {
+        self.projectile
+    }
+    fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
+        self.projections_to_tile.push(point);
+        [0, 0]
+    }
+    fn turret_yaw(&mut self, _: u64, index: usize) -> f32 {
+        self.turret_reads.push(index);
+        0.
+    }
+    fn restore_health(&mut self, unit: u64) {
+        self.restored.push(unit);
+    }
+    fn stray_distance(&mut self) -> f32 {
+        0.25
+    }
+    fn special_attack(&mut self, _: u64) -> bool {
+        false
+    }
+    fn weapon_tag(&mut self, _: u64) -> i64 {
+        0
+    }
+    fn unit_stats_scale(&mut self, _: u64) -> f32 {
+        0.
+    }
+
     fn living(&mut self, unit: u64) -> bool {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)

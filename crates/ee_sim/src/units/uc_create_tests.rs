@@ -66,17 +66,13 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
 
 #[test]
 fn replant_farm_plants_the_eight_plots_around_the_unit() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_FARM_TYPE, 0x2a)
-        .tile_size(2)
-        .with_coords(10, 20)
-        .answer(EE_UNITS_UC_CAN_PRODUCE, 1);
+    let mut h = Mock::default().tile_size(2).with_coords(10, 20);
+    h.farm = Some(0x2a);
     h.takes = true;
     replant_farm(&mut h, 1, 2, 3);
     // the 3x3 grid from (8, 22) by steps of 2; the centre plot (10, 20) is skipped
     assert_eq!(h.count(EE_UNITS_UC_CREATE_UNIT_FOR), 8);
-    let first = h.args(EE_UNITS_UC_MOVE_TO)[0];
-    assert_eq!((first.1, first.2), (8, 22));
+    assert_eq!(h.moves[0].1, [8, 22]);
     assert!(!h.has(EE_UNITS_UC_SET_PHYSICAL_LOCATION));
 }
 
@@ -90,10 +86,8 @@ fn replant_farm_stops_when_the_player_cannot_produce() {
 
 #[test]
 fn a_wall_farm_turns_its_pieces() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_FARM_TYPE, UNIT_TYPE_ROBOTIC_FARM)
-        .tile_size(1)
-        .answer(EE_UNITS_UC_CAN_PRODUCE, 1);
+    let mut h = Mock::default().tile_size(1);
+    h.farm = Some(UNIT_TYPE_ROBOTIC_FARM);
     h.takes = true;
     replant_farm(&mut h, 1, 2, 3);
     // the corner pieces (0, 2, 6, 8) are animated; the centre (4) is the unit's own tile
@@ -112,11 +106,8 @@ fn remains_rise_to_a_minimum_height() {
 
 #[test]
 fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_PROJECTILE_CLASS, 30)
-        .with_tile(1)
-        .answer(EE_UNITS_UC_CREATE_UNIT_BY, 90)
-        .with_complex(91);
+    let mut h = Mock::default().with_tile(1).answer(EE_UNITS_UC_CREATE_UNIT_BY, 90).with_complex(91);
+    h.projectile = 30;
     h.attack_goal = 92;
     h.creation.creation_effect = 1;
     h.velocity = 2.5;
@@ -130,7 +121,7 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
         && target == 91
         && matches!(edit, UnitEdit::Height(_))));
     assert_eq!(h.args(EE_UNITS_UC_LAUNCH_PROJECTILE)[0].0, 30);
-    assert!(!h.has(EE_UNITS_UC_CLOSEST_TILE));
+    assert!(h.projections_to_tile.is_empty());
 }
 
 #[test]
@@ -139,7 +130,7 @@ fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
     h.class_by_unit.insert(77, 33);
     h.velocity = 2.5;
     launch_shot(&mut h, 1, 2, 0, [5.0, 6.0, 0.0], 77);
-    assert!(h.has(EE_UNITS_UC_CLOSEST_TILE));
+    assert!(!h.projections_to_tile.is_empty());
     assert!(!h.has(EE_UNITS_UC_CREATE_UNIT_BY));
     assert_eq!(h.args(EE_UNITS_UC_LAUNCH_PROJECTILE)[0].0, 33);
     assert!(h.has(EE_UNITS_UC_NEW_ATTACK_GROUND));
@@ -160,7 +151,7 @@ fn the_turret_launch_fires_from_the_part() {
     h.turret = Some(2);
     h.velocity = 2.5;
     launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0]);
-    assert_eq!(h.args(EE_UNITS_UC_TURRET_ANGLE), [(0, 2, 0)]);
+    assert_eq!(h.turret_reads, [2]);
     assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLT);
     assert!(h.notices.is_empty());
     assert!(h.edits.iter().any(|(_, _, e)| matches!(e, UnitEdit::Velocity(2.5))));
@@ -211,11 +202,7 @@ fn a_goalless_unit_walks_to_its_tile_centre() {
 
 #[test]
 fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
-    let mut h = Mock::default()
-        .with_goal(3)
-        .with_coords(4, 5)
-        .with_physical([4.5, 4.0, 0.0])
-        .float(EE_UNITS_UC_WORLD_FLOAT, [0.25, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default().with_goal(3).with_coords(4, 5).with_physical([4.5, 4.0, 0.0]);
     move_to_tile_centre(&mut h, 1, 2);
     assert_eq!(h.orientation(2).yaw, 0.0);
     assert!(h.has(EE_UNITS_UC_UPDATE_UNIT_TILE));
@@ -225,16 +212,16 @@ fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
 fn a_created_unit_is_set_up_in_order() {
     let mut h = Mock::default();
     base_unit_created(&mut h, 1, 2);
-    assert_eq!(h.ops(), [EE_UNITS_UC_SET_FULL_HIT_POINTS]);
-    assert_eq!(h.class_actions, [(1, 2, 1, 4)]);
+    assert_eq!(h.restored, [2]);
+    assert_eq!(h.class_actions, [(1, 2, 0, 4)]);
     assert_eq!(h.start_actions[0].1, ACTION_IDLE);
     assert_eq!(
         h.edits,
         [
             (0, 2, UnitEdit::HealDelayFrom(1)),
-            (1, 2, UnitEdit::RememberMaxHitPoints),
-            (1, 2, UnitEdit::Velocity(0.)),
-            (1, 2, UnitEdit::LoadoutFrom(1))
+            (0, 2, UnitEdit::RememberMaxHitPoints),
+            (0, 2, UnitEdit::Velocity(0.)),
+            (0, 2, UnitEdit::LoadoutFrom(1))
         ]
     );
 }
