@@ -165,9 +165,9 @@ const GOAL_LOAD_GARRISON: u8 = 12;
 const DRY_BUILDING: u32 = 0x7e00_0002;
 const DRY_FARMS: [u32; 2] = [0x7e00_0004, 0x7e00_0003];
 /// `kUnitTypeAirport`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
+const UNIT_TYPE_AIRPORT: u32 = 0x42;
+const CATEGORY_LAND_CITIZEN: u32 = 6;
+const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 
 #[derive(Clone, Copy)]
 struct DryGoal {
@@ -219,6 +219,19 @@ fn resolved(unit: u32) -> u32 {
     }
 }
 
+struct DryClass {
+    category: u32,
+    unit_type: u32,
+    attack_ground: bool,
+    special_attack: bool,
+}
+
+impl DryClass {
+    fn citizen(self) -> bool {
+        matches!(self.category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+    }
+}
+
 #[cfg(not(test))]
 mod reads {
     //! The objects' reads the dry host makes itself (the C++ dry branches' member reads), over the world views.
@@ -242,15 +255,18 @@ mod reads {
         unit(id, |u| u.commandable() && u.hit_points() > 0).unwrap_or(false)
     }
 
-    /// The unit's class's category, type, `mCanAttackGround`, `mHasSpecialAttack` (-1, -1, false, false: none).
-    pub(super) fn class(id: u32) -> (i64, i64, bool, bool) {
+    pub(super) fn class(id: u32) -> Option<super::DryClass> {
         unit(id, |u| {
-            u.class().map_or((-1, -1, false, false), |c| {
-                let f = &c.unit_class().fields;
-                (c.category() as i64, c.unit_type() as i64, f.mCanAttackGround, f.mHasSpecialAttack)
+            let c = u.class()?;
+            let f = &c.unit_class().fields;
+            Some(super::DryClass {
+                category: f.mCategory,
+                unit_type: f.mUnitType,
+                attack_ground: f.mCanAttackGround,
+                special_attack: f.mHasSpecialAttack,
             })
         })
-        .unwrap_or((-1, -1, false, false))
+        .flatten()
     }
 
     /// `mStats->GetMaxVelocity()`
@@ -291,8 +307,8 @@ mod reads {
     pub(super) fn live_commandable(_id: u32) -> bool {
         true
     }
-    pub(super) fn class(_id: u32) -> (i64, i64, bool, bool) {
-        (1, 1, true, true)
+    pub(super) fn class(_id: u32) -> Option<super::DryClass> {
+        Some(super::DryClass { category: 1, unit_type: 1, attack_ground: true, special_attack: true })
     }
     pub(super) fn max_velocity(_id: u32) -> f32 {
         1.0
@@ -453,7 +469,9 @@ impl<G: Host> Host for DryHost<G> {
         let mut i = 0;
         while i < units.len() {
             let u = units[i];
-            if reads::live_commandable(u) && (reads::max_velocity(u) != 0.0 || reads::class(u).1 == UNIT_TYPE_AIRPORT) {
+            if reads::live_commandable(u)
+                && (reads::max_velocity(u) != 0.0 || reads::class(u).is_some_and(|c| c.unit_type == UNIT_TYPE_AIRPORT))
+            {
                 i += 1;
             } else {
                 remove_first(units, u);
@@ -496,7 +514,9 @@ impl<G: Host> Host for DryHost<G> {
         h
     }
     fn group_keep_ground_attackers(&mut self, group: HostRef) {
-        self.keep(group, KEEP_GROUND, crate::units::ffi::ee_units_keeps_ground_attacker, |u| reads::class(u).2);
+        self.keep(group, KEEP_GROUND, crate::units::ffi::ee_units_keeps_ground_attacker, |u| {
+            reads::class(u).is_some_and(|c| c.attack_ground)
+        });
     }
     fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
         self.log(&[SEND_COMMAND, tag(group) as u32, target, pid(player), command as u32, queue as u32]);
@@ -542,8 +562,8 @@ impl<G: Host> Host for DryHost<G> {
     }
     fn group_keep_non_citizens(&mut self, group: HostRef) {
         self.keep(group, KEEP_NON_CITIZENS, crate::units::ffi::ee_units_keeps_non_citizen, |u| {
-            let c = reads::class(u).0;
-            reads::live_commandable(u) && c != CATEGORY_LAND_CITIZEN && c != CATEGORY_NAVAL_CITIZEN
+            let citizen = reads::class(u).is_some_and(DryClass::citizen);
+            reads::live_commandable(u) && !citizen
         });
     }
     fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32) {
@@ -584,8 +604,8 @@ impl<G: Host> Host for DryHost<G> {
     }
     fn group_keep_citizens(&mut self, group: HostRef) {
         self.keep(group, KEEP_CITIZENS, crate::units::ffi::ee_units_keeps_citizen, |u| {
-            let c = reads::class(u).0;
-            reads::live_commandable(u) && (c == CATEGORY_LAND_CITIZEN || c == CATEGORY_NAVAL_CITIZEN)
+            let citizen = reads::class(u).is_some_and(DryClass::citizen);
+            reads::live_commandable(u) && citizen
         });
     }
     fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> Vec<u64> {
@@ -743,11 +763,13 @@ impl<G: Host> Host for DryHost<G> {
         let mut i = 0;
         while i < units.len() {
             let u = units[i];
-            let (_, unit_type, _, special) = reads::class(u);
+            let caster = reads::class(u);
             if reads::live_commandable(u)
-                && special
-                && self.game.unit_power(u) >= self.game.calamity_cost(class)
-                && self.game.technology_contains(player, technology, unit_type)
+                && caster.is_some_and(|c| {
+                    c.special_attack
+                        && self.game.unit_power(u) >= self.game.calamity_cost(class)
+                        && self.game.technology_contains(player, technology, i64::from(c.unit_type))
+                })
             {
                 i += 1;
             } else {
