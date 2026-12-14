@@ -42,9 +42,6 @@ pub const EE_UNITS_CU_SET99_HAS_TYPE: i32 = 282;
 /// the transport class's `mDomains`
 pub const EE_UNITS_CU_TRANSPORT_DOMAINS: i32 = 283;
 
-/// the index of unit `a` in `mCitizenBuildQueue` (`std::find`; -1: none)
-pub const EE_UNITS_CU_BUILD_QUEUE_FIND: i32 = 291;
-
 /// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
 const TECH_NONE: i64 = 100000;
 const AI_KIND_HERO: i64 = 0x1b;
@@ -649,7 +646,7 @@ pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     h.clear_goals(unit);
     h.start_action(unit, ACTION_IDLE);
     h.action_changed(unit);
-    let at = sa(h, EE_UNITS_CU_BUILD_QUEUE_FIND, unit, target);
+    let at = h.read_record(unit, Query::BuildQueueIndex(target));
     if at < 0 {
         h.reference_other(unit, target);
     } else {
@@ -661,7 +658,7 @@ pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
 
 /// `AddBuildTarget(target)`: `target` appended to the build queue unless queued.
 pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    if sa(h, EE_UNITS_CU_BUILD_QUEUE_FIND, unit, target) < 0 {
+    if h.read_record(unit, Query::BuildQueueIndex(target)) < 0 {
         h.reference_other(unit, target);
         h.write_record(unit, Change::Link(Link::AppendTarget, target));
     }

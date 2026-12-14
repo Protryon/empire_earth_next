@@ -30,9 +30,6 @@ pub const EE_UNITS_CU_SIGHT_OFF: i32 = 723;
 /// `EEMoveSightCircle(f[0], f[1], f[2], f[3], GetLineOfSight(), mPlayer)`
 pub const EE_UNITS_CU_MOVE_SIGHT_CIRCLE: i32 = 724;
 
-/// `GetUnitClass()->mProjectileClass`
-pub const EE_UNITS_CU_PROJECTILE_CLASS: i32 = 732;
-
 /// `GetPosition(the scratch position = GE3DPoint(0.0f, 0.0f, 0.0f))`
 pub const EE_UNITS_CU_GET_POSITION: i32 = 735;
 
@@ -353,7 +350,7 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
     if h.read_record(unit, Query::Class(ClassField::IsMelee)) != 0 {
         return is_next_to_tile(h, unit, x, y);
     }
-    let projectile = h.cu(EE_UNITS_CU_PROJECTILE_CLASS, unit, 0, 0, 0, &mut [0.0; 4]) as u64;
+    let projectile = h.read_record(unit, Query::ProjectileClass) as u64;
     if projectile != 0 {
         let category = h.read_record(unit, Query::SelectedClass(projectile, ClassField::Category));
         if category == CATEGORY_PROJECTILE || category == CATEGORY_BOMB {

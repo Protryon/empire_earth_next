@@ -21,7 +21,6 @@ use crate::units::uc_rest::{
 };
 use crate::units::uc_view::Ctx;
 use crate::units::ucs_impact::EE_UNITS_UCS_GROUND_POINT;
-use crate::units::ucx_transports::EE_UNITS_UCX_UNLOAD_COST;
 use crate::world::unit_fields::EeUnitsEffectHandle;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
@@ -34,8 +33,6 @@ pub(crate) struct Scratch {
     regenerate: EeCombatRegenerateOut,
     handle: EeUnitsEffectHandle,
     tile: Tile,
-    line: Vec<Tile>,
-    pub(super) boarding: Vec<Tile>,
     pub(super) surrounding: Vec<Tile>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.
     pub(super) tags: Vec<crate::geom::graphic::Tag>,
@@ -173,14 +170,7 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
 }
 
 /// The statement `op` when it is one of the scratch values'.
-pub(crate) fn scratch_view(
-    scratch: &mut Scratch,
-    x: &Ctx<'_>,
-    op: i32,
-    b: i64,
-    c: i64,
-    f: &mut [f32; 4],
-) -> Option<i64> {
+pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     let interval = || crate::tech::civ::rules().combat.regeneration_interval;
     Some(match op {
         EE_UNITS_UC_TAG_LIST | EE_UNITS_UC_RIPPLE_TAGS | EE_UNITS_UC_FIND_TURRET_PART => {
@@ -306,20 +296,11 @@ pub(crate) fn scratch_view(
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
         EE_UNITS_UC_R_CLASS_DEREFERENCE => 0,
         // The unit arena and effect registry each own their references.
-        EE_UNITS_UC_REFERENCE => {
-            crate::units::cu_fwd_view::unit_reference(x.a);
-            0
-        }
-        EE_UNITS_UC_DEREFERENCE => {
-            crate::units::cu_fwd_view::unit_dereference(x.a);
-            0
-        }
         EE_UNITS_UCS_GROUND_POINT => {
             let out = crate::terrain::ground::project(0, [f[0], f[1], f[2]]);
             f[..3].copy_from_slice(&out);
             0
         }
-        EE_UNITS_UCX_UNLOAD_COST => i64::from(crate::units::ucx_transports::FORTRESS_UNLOAD_COST),
         // `gWorld.mTimeOfDay`
         EE_UNITS_UC_TIME_OF_DAY => {
             f[0] = x.world()?.fields().get().mTimeOfDay;
@@ -340,11 +321,6 @@ pub(crate) fn scratch_view(
             crate::units::uc_view::with_class_mut(&x.cls()?, |c| {
                 c.mLastUnitGoneTime = ee_base::time::ee_time_get() as i32;
             });
-            0
-        }
-        // unit a's first goal queue's new goal b (goals.rs)
-        EE_UNITS_UC_QUEUE_GOAL_ON => {
-            crate::units::goals::ee_units_unit_queue_goal(x.a, b as u64, 0);
             0
         }
         // `ee_units_group_contains(theUnit->GetPlayer()->mActiveGroup, theUnit)` (group_obj.rs)
@@ -377,22 +353,6 @@ pub(crate) fn scratch_view(
             crate::units::uu_body::game::transfer_passengers(x.a, x.unit);
             0
         }
-        // ProduceUnit's tile line: from unit a's tile to (b, c), both ends, thin (EEGetTileLine; uu_line.rs)
-        EE_UNITS_UC_LINE_RESET => {
-            scratch.line.clear();
-            0
-        }
-        EE_UNITS_UC_TILE_LINE => {
-            let (tx, ty) = x.o()?.tile_xy();
-            let mut h = crate::units::uu_line::game_host();
-            let line =
-                crate::units::uu_line::tile_line_recorded(&mut h, tx as i32, ty as i32, b as i32, c as i32, true, true);
-            scratch.line = line.iter().map(|&(x, y)| [x, y]).collect();
-            0
-        }
-        EE_UNITS_UC_LINE_LEN => scratch.line.len() as i64,
-        EE_UNITS_UC_LINE_X => scratch.line.get(b as usize).map_or(0, |t| i64::from(t[0])),
-        EE_UNITS_UC_LINE_Y => scratch.line.get(b as usize).map_or(0, |t| i64::from(t[1])),
         EE_UNITS_UC_R_VEC_TILES_CLEAR => {
             scratch.surrounding.clear();
             0

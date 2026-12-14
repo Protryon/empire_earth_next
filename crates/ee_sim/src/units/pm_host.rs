@@ -8,7 +8,6 @@ use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation};
 
 use crate::app::capture_record;
-use crate::units::cls_dispatch::{EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING};
 
 use crate::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
 
@@ -126,19 +125,6 @@ fn cu_tiny_call(action: i32, obj: u64, m: Option<&[f32; 16]>, v: [f32; 3]) {
     let ptr = m.map_or(std::ptr::null(), |m| m.as_ptr().cast());
     // SAFETY: the live complex unit; optional 16-float matrix lives for the call
     cu_tiny(action, vp(obj), ptr, 1, 0, v[0], v[1], v[2]);
-}
-
-/// Pure class dispatch over the already resolved class. The same category
-/// has different body codes for flight and land building tests.
-fn class_flag(row: usize, class: &crate::world::UnitClass) -> bool {
-    let f = &class.fields;
-    let chosen = crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[row].get(f.mCategory as usize).copied().unwrap_or(0);
-    match chosen {
-        1 => true,
-        2 => row == EE_UNITS_BODY_FLIES_OVER && f.mDomains & 1 != 0,
-        3 => row == EE_UNITS_BODY_IS_LAND_BUILDING,
-        _ => false,
-    }
 }
 
 /// `HasSwimAnimation()`: the unit can move on terrain kind 1 and its model has more than one frame of animation 2.
@@ -550,7 +536,10 @@ impl PmHost for Game {
         with_unit_class(unit, |_, c| c.fields.mCategory).unwrap_or(0)
     }
     fn flies_over(&mut self, unit: u64) -> bool {
-        with_unit_class(unit, |_, c| class_flag(EE_UNITS_BODY_FLIES_OVER, c)).unwrap_or(false)
+        with_unit_class(unit, |_, c| {
+            crate::units::cls_dispatch::flies_over(c.fields.mCategory as usize, c.fields.mDomains)
+        })
+        .unwrap_or(false)
     }
     fn has_arrived(&mut self, obj: u64, distance: f32) -> bool {
         crate::units::ucn_noted::ee_units_ucn_has_arrived(class_of(obj), obj, distance)
@@ -728,7 +717,7 @@ impl PmHost for Game {
     fn unbuilt_land_building(&mut self, unit: u64) -> bool {
         // `mUnitClass->IsLandBuilding() && !mComplexUnit->mIsBuilt`
         with_unit_and_class(unit, |w, u, cls| {
-            cls.is_some_and(|c| class_flag(EE_UNITS_BODY_IS_LAND_BUILDING, c))
+            cls.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
                 && !u.unit.mComplexUnit.and_then(|id| w.units().get(id)).is_some_and(|linked| linked.complex.mIsBuilt)
         })
         .unwrap_or(false)

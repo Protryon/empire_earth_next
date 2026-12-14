@@ -32,12 +32,7 @@ mod k {
 pub(super) const GOAL_GATHER: u8 = 6;
 
 pub(super) fn land_building(class: &ClassView<'_>) -> bool {
-    crate::units::uck_dispatch::game::run_dispatch(
-        crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
-        (class.handle(), 0),
-        (0, 0, 0),
-        None,
-    ) != 0
+    crate::units::cls_dispatch::is_land_building(class.category() as usize)
 }
 
 pub(super) fn can_place(me: CpHandle, ty: i32, x: i32, y: i32) -> bool {

@@ -69,7 +69,7 @@ fn turrets_aim_at_a_simple_target_tile() {
     let mut h = Mock::default().with_goal(5).with_goal_kind(GOAL_ATTACK_UNIT).with_target(9).with_coords(3, 0);
     turn_turrets(&mut h, 1, 2);
     assert!(h.coord_reads == [9]);
-    assert!(!h.has(EE_UNITS_UC_LOCATION));
+    assert!(h.physical_reads.is_empty());
 }
 
 #[test]

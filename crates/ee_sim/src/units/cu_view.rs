@@ -1,18 +1,8 @@
-//! The unit host's plain reads and stores (the units' lane, round 13): the `EE_UNITS_CU_*` statements of
-//! `ee_units_cu_host` (EEComplexUnit.cpp) that only read or write a member of the unit's, another unit's, a class's,
-//! a class upgrade's or a player's Rust record (or a pointer member the world layout registers) are answered here,
-//! before the game's host is asked ([`cu_view`], from cu_body.rs `Game::cu`). Each answer has the C++ statement's
-//! type conversion: a `long` sign-extends, an `unsigned long`, a `uint32_t` or a float's bits zero-extend, a pointer
-//! is its address, a `bool` 0 or 1.
+//! Typed complex-unit services and shared reads for goals, classes and combat.
 
 use crate::units::atc;
-use crate::units::cu_body::*;
-use crate::units::cu_cargo::*;
-use crate::units::cu_life::*;
-use crate::units::cu_more::*;
 use crate::units::cu_records::Query;
 use crate::units::cu_small::*;
-use crate::units::cu_world::*;
 use crate::units::goals;
 use crate::units::rec;
 use crate::units::u12a_small::*;
@@ -23,10 +13,6 @@ const CU_VIEW_GOAL_BUILD_REPAIR: u8 = 4;
 
 fn pm<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
-fn pc<T>(h: u64) -> *const T {
-    std::ptr::with_exposed_provenance(h as usize)
 }
 
 /// `player->mAirTraffic[kind - 1]`
@@ -147,95 +133,6 @@ pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
 /// `gPhysics->mGameTime` (the physics' `long`)
 pub(crate) fn game_time() -> i64 {
     crate::units::goal_obj::with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time()))
-}
-
-/// The answer of `ee_units_cu_host`'s statement `op` when it is a plain record read or store (None: the game's
-/// host answers it).
-///
-/// # Safety
-/// As the host's: `unit` is the live complex unit of the body (0 for the pool's statements), `a` the statement's
-/// object, on the simulation thread inside the C++ member that handed over the unit.
-pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    // Decode before borrowing. Calls into goals, media or the host must remain
-    // outside this branch so that a callback can freely re-enter the world.
-    enum Read {
-        NumPlayers,
-        Player(usize),
-        ComplexScale,
-        ComplexCommand,
-        ComplexLocation(usize),
-        Projectile,
-        BuildQueueIndex,
-    }
-    let read = match op {
-        EE_UNITS_CU_NUM_PLAYERS => Some(Read::NumPlayers),
-        EE_UNITS_CU_PLAYER_AT => Some(Read::Player(Some(usize::from(b as u16)).filter(|&i| i < 17)?)),
-        EE_UNITS_CUM_SCALE_OF => Some(Read::ComplexScale),
-        EE_UNITS_CU_COMMAND_OR_ZERO => Some(Read::ComplexCommand),
-        EE_UNITS_CU_CHECKSUM_LOCATION => Some(Read::ComplexLocation(match b {
-            0 => 0,
-            1 => 1,
-            _ => 2,
-        })),
-        EE_UNITS_CU_PROJECTILE_CLASS => Some(Read::Projectile),
-        EE_UNITS_CU_BUILD_QUEUE_FIND => Some(Read::BuildQueueIndex),
-        _ => None,
-    };
-    if let Some(read) = read {
-        return Some(crate::world::game_hooks::with_world(|w| {
-            let units = w.units();
-            let complex = |handle| rec::unit_in(w, handle).and_then(|x| x.unit.mComplexUnit);
-            match read {
-                Read::NumPlayers => {
-                    crate::world::WorldView::from_world(w).map_or(0, |v| ulong(v.rts().get().mNumPlayers))
-                }
-                Read::Player(index) => player_slot_handle(w, index) as i64,
-                Read::ComplexScale => {
-                    f[0] = complex(a).and_then(|id| units.get(id)).map_or(0.0, |x| x.physical_model.scale);
-                    0
-                }
-                Read::ComplexCommand => complex(unit)
-                    .and_then(|id| crate::world::UnitView::from_world_id(w, id))
-                    .map_or(0, |x| i64::from(x.command_type())),
-                Read::ComplexLocation(axis) => bits(
-                    complex(unit).and_then(|id| units.get(id)).map_or(0.0, |x| x.physical_model.location.m[axis][3]),
-                ),
-                Read::Projectile => rec::unit_in(w, unit)
-                    .and_then(|u| w.class(u.unit.mUnitClass?))
-                    .and_then(|class| w.class(class.links.mProjectileClass?))
-                    .map_or(0, |cls| cls.as_handle() as i64),
-                Read::BuildQueueIndex => {
-                    let target = units.id_of_handle(a);
-                    units
-                        .get_by_handle(unit)
-                        .and_then(|u| u.complex.mCitizenBuildQueue.iter().position(|&t| t == target))
-                        .map_or(-1, |i| i as i64)
-                }
-            }
-        }));
-    }
-    let v = match op {
-        EE_UNITS_CUM_QUEUE_UNCAPTURED => {
-            crate::units::cu_cargo::queue_research(
-                &mut crate::units::cu_body::game::Game::default(),
-                unit,
-                b as i32 as i64,
-                c != 0,
-            );
-            0
-        }
-        EE_UNITS_CUM_STATS_SCALE => {
-            f[0] = rec::with_unit_stats(unit, |s| s.mScale).unwrap_or(0.0);
-            0
-        }
-        EE_UNITS_CU_TRANSFORMATION_COPY => {
-            // SAFETY: Init passes its placement and a writable matrix for this call.
-            unsafe { *pm::<[[f32; 4]; 4]>(b as u64) = *pc::<[[f32; 4]; 4]>(a) };
-            0
-        }
-        _ => return None,
-    };
-    Some(v)
 }
 
 pub(super) use crate::units::eu_more::record::UnitEdit;
@@ -715,38 +612,6 @@ pub(crate) fn cond_host_view(
         EE_UNITS_UAI_COMPLEX_OF => o.complex().0 as i64,
         _ => return None,
     })
-}
-
-/// The answer of `EEUnitSaveOperation`'s statement `op` (EEComplexDoppelganger.cpp; dop_save.rs's and dop_load.rs's
-/// statements on the complex unit `unit`) when it is a plain record read or store or one Rust call (None: the game's
-/// callback answers it).
-pub(crate) fn save_view(
-    unit: u64,
-    op: i32,
-    index: u32,
-    io: &mut crate::units::unit_save::EeUnitsUnitSaveIo,
-) -> Option<i32> {
-    use crate::units::dop_records::SaveQuery;
-    use crate::units::dop_save::*;
-    let i = index as usize;
-    let query = match op {
-        EE_UNITS_DOPS_TURRET_ANGLE => SaveQuery::TurretAngle(i),
-        EE_UNITS_DOPS_GOAL_QUEUE_COUNT => SaveQuery::GoalQueueCount,
-        EE_UNITS_DOPS_HAS_HERD => SaveQuery::Herd,
-        EE_UNITS_DOPS_CITIZEN_QUEUE_SIZE => SaveQuery::CitizenCount,
-        EE_UNITS_DOPS_CITIZEN_VALID => SaveQuery::CitizenValid(i),
-        EE_UNITS_DOPS_CITIZEN_ID => SaveQuery::CitizenId(i),
-        EE_UNITS_DOPS_IGNORED_COUNT => SaveQuery::IgnoredCount,
-        EE_UNITS_DOPS_IGNORED_TILE_X => SaveQuery::IgnoredTileX(i),
-        EE_UNITS_DOPS_IGNORED_TILE_Y => SaveQuery::IgnoredTileY(i),
-        EE_UNITS_DOPS_IGNORED_FROM_X => SaveQuery::IgnoredFromX(i),
-        EE_UNITS_DOPS_IGNORED_FROM_Y => SaveQuery::IgnoredFromY(i),
-        EE_UNITS_DOPS_IGNORED_UNIT_ID => SaveQuery::IgnoredUnitId(i),
-        EE_UNITS_DOPS_IGNORED_TIME => SaveQuery::IgnoredTime(i),
-        _ => return None,
-    };
-    crate::world::game_hooks::with_world(|world| query.read(world, unit, io));
-    Some(0)
 }
 
 impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game {

@@ -35,6 +35,10 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn physical_position(&mut self, unit: u64) -> [f32; 3] {
+        assert_eq!(unit, 1);
+        [1., 2., -1.]
+    }
     fn tile_coords(&mut self, _unit: u64) -> [i32; 2] {
         self.coords
     }
@@ -49,7 +53,6 @@ impl UcHost for Mock {
         assert_eq!((class, unit), (100, 1));
         self.log.push((op, a, b, c));
         match op {
-            EE_UNITS_UC_LOCATION => *f = [1.0, 2.0, -1.0, 0.0],
             EE_UNITS_UC_SOUND_PARAMETERS => f[0] = 0.5,
             EE_UNITS_UC_SET_SOUND_PARAMETERS | EE_UNITS_UC_NEW_ATTACK_GROUND | EE_UNITS_UC_PLACED_EFFECT => {
                 self.points.push(*f)

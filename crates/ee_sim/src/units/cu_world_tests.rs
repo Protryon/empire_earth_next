@@ -214,7 +214,7 @@ fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
     assert!(!can_reach_tile(&mut h, U, 4, 4));
     // a ballistic unit needs its pitch
     let mut h = Mock::default()
-        .answer(Trace::Other(EE_UNITS_CU_PROJECTILE_CLASS), 0, 0, 80)
+        .answer(Trace::Read(Query::ProjectileClass), 0, 0, 80)
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::Category)), 80, 0, CATEGORY_BOMB)
         .answer(Trace::BallisticPitch, 0, 0, 1);
     assert!(can_reach_tile(&mut h, U, 4, 4));

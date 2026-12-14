@@ -73,8 +73,8 @@ impl CuCargoHost for Mock {
 fn taking_off_the_map_walks_the_parts_and_the_viewers() {
     let mut h = Mock::default()
         .answer(Trace::Peer(Query::NextPart), 1, 2)
-        .answer(Trace::Other(EE_UNITS_CU_NUM_PLAYERS), 0, 3)
-        .answer(Trace::Other(EE_UNITS_CU_PLAYER_AT), 0, 70)
+        .answer(Trace::Read(Query::NumPlayers), 0, 3)
+        .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
         .answer(Trace::Other(EE_UNITS_CU_PLAYER_VIEWS), 2, 1)
         .answer(Trace::Read(Query::HasGoalState), 0, 1);
     take_off_map(&mut h, 1);

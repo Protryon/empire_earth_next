@@ -59,11 +59,8 @@ fn creation_passes_its_arguments_to_the_chosen_body() {
 
 #[test]
 fn the_plain_answers() {
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2).answer(EE_UNITS_UCK_D_DOMAINS, 3);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_FLIES_OVER, 0, 0, 0), 1);
     let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 1);
     assert_eq!(run(&mut h, EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID, 0, 0, 0), 0x7c39);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_IS_LAND_BUILDING, 0, 0, 0), 1);
     assert_eq!(run(&mut h, EE_UNITS_BODY_CHECK_WATER_IMPACT, 0, 0, 0), 0);
     assert_eq!(run(&mut h, EE_UNITS_BODY_IS_PICKABLE, 0, 0, 0), 0);
     let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2).unit_type(UNIT_TYPE_VOLCANO);
@@ -88,16 +85,28 @@ fn the_ground_location_lifts_or_drops_the_point() {
 }
 
 #[test]
-fn unit_creation_runs_the_kind_body_or_the_base() {
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 9);
-    run(&mut h, EE_UNITS_BODY_UNIT_CREATED, 0, 0, 0);
-    assert!(h.has(EE_UNITS_UCK_D_LAND_CREATED));
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 14);
-    run(&mut h, EE_UNITS_BODY_UNIT_CREATED, 0, 0, 0);
-    assert!(h.has(EE_UNITS_UCK_D_TRANSPORT_CREATED));
-    let mut h = Mock::default();
-    run(&mut h, EE_UNITS_BODY_UNIT_CREATED, 0, 0, 0);
-    assert!(h.has(crate::units::uc_create::EE_UNITS_UC_CLASS_ACTION_CHANGED));
+fn creation_matches_all_categories() {
+    let bodies = [
+        Initializer::Base,
+        Initializer::AirAnimal,
+        Initializer::Fortress,
+        Initializer::Gate,
+        Initializer::Helicopter,
+        Initializer::HelicopterTransport,
+        Initializer::SpaceBuilding,
+        Initializer::SpaceTransport,
+        Initializer::Building,
+        Initializer::Land,
+        Initializer::Landable,
+        Initializer::Missile,
+        Initializer::Naval,
+        Initializer::Projectile,
+        Initializer::Transport,
+    ];
+    for (cat, &kinds) in crate::units::kinds::EE_UNIT_CLASS_KINDS.iter().enumerate() {
+        let expected = EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_UNIT_CREATED][cat] as usize;
+        assert_eq!(initializer(kinds), bodies[expected], "category {cat}");
+    }
 }
 
 #[test]
