@@ -54,7 +54,6 @@ pub mod calamity_hosts;
 pub mod effect_host;
 pub mod map;
 pub mod minimap;
-pub mod pm_host;
 pub mod tile;
 //
 //
