@@ -34,7 +34,6 @@ use super::wstr::{self, WStr};
 use super::{cptr, pa, ptr, P};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
-use ee_sim::netmsg::session::EE_NETMSG_SESS_DO_SLOT_INFO;
 use ee_sim::unit_ids::EEUnitGoalKind as GK;
 
 use ee_sim::units::group_host::{self as gh, ee_units_selection};
@@ -934,7 +933,7 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
             // every human has loaded: the slots sent, the main screen shown everywhere
             // EEServer::SendPlayerSlotInfo: the session's member on the host's server
             let server = super::globals::get!(gCommunications) as P;
-            super::session_objs::session(server, true, EE_NETMSG_SESS_DO_SLOT_INFO, 0, 0, 0, 0);
+            super::session_objs::send_slot_info(server);
             with_host_tail(|t| t.mLoadState = 2);
             let message = super::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,

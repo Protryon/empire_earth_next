@@ -42,82 +42,6 @@ fn lobby_options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
     super::records::lobby_options()
 }
 
-fn rw_bool(at: &mut bool, set: bool, v: i64) -> i64 {
-    if set {
-        *at = v != 0;
-    }
-    *at as i64
-}
-
-fn rw_u8(at: &mut u8, set: bool, v: i64) -> i64 {
-    if set {
-        *at = v as u8;
-    }
-    *at as i64
-}
-
-fn rw_u16(at: &mut u16, set: bool, v: i64) -> i64 {
-    if set {
-        *at = v as u16;
-    }
-    *at as i64
-}
-
-/// Whether member `which` is the server's: the four both classes have are the frame's object's, the votes, loads
-/// and lag mask the server's, the rest the client's.
-fn server_member(which: i64, frame_server: bool) -> bool {
-    match which {
-        EE_NETMSG_SESS_SELF_HAS_LEFT
-        | EE_NETMSG_SESS_SELF_MIGRATING
-        | EE_NETMSG_SESS_SELF_FAST_ID
-        | EE_NETMSG_SESS_SELF_EXECUTING => frame_server,
-        _ => which < EE_NETMSG_SESS_SELF_UI_SLOT,
-    }
-}
-
-/// The server's and client's members (EESessionMember) in their plain tails (session_objs.rs): the voted flags by
-/// index (a negative index set clears all 256), the others by id; the four both classes have are the frame's
-/// object's, the others the server's or the client's.
-fn member(f: &session_objs::Frame, which: i64, index: i64, set: bool, v: i64) -> i64 {
-    let comms = f.comms;
-    if server_member(which, f.server) {
-        session_objs::with_server_tail(comms, |t| match which {
-            EE_NETMSG_SESS_SELF_VOTED => {
-                if set && index < 0 {
-                    t.mVoted = [false; 256];
-                    return 0;
-                }
-                rw_bool(&mut t.mVoted[(index & 0xff) as usize], set, v)
-            }
-            EE_NETMSG_SESS_SELF_HAS_LEFT => rw_bool(&mut t.mHasLeftGame, set, v),
-            EE_NETMSG_SESS_SELF_MIGRATING => rw_bool(&mut t.mIsMigrating, set, v),
-            EE_NETMSG_SESS_SELF_FAST_ID => rw_u8(&mut t.mFastSelectionID, set, v),
-            EE_NETMSG_SESS_SELF_EXECUTING => rw_bool(&mut t.mIsExecutingSelection, set, v),
-            EE_NETMSG_SESS_SELF_LOAD_STATE => rw_u8(&mut t.mLoadState, set, v),
-            EE_NETMSG_SESS_SELF_DROPPED_LOADERS => rw_u8(&mut t.mNumDroppedLoaders, set, v),
-            EE_NETMSG_SESS_SELF_VOTE_EDICT => rw_u16(&mut t.mVoteEdict, set, v),
-            EE_NETMSG_SESS_SELF_YES_VOTES => rw_u16(&mut t.mYesVotes, set, v),
-            EE_NETMSG_SESS_SELF_NO_VOTES => rw_u16(&mut t.mNoVotes, set, v),
-            EE_NETMSG_SESS_SELF_NUM_VOTES => rw_u8(&mut t.mNumVotes, set, v),
-            _ => rw_u16(&mut t.mLagMask, set, v),
-        })
-    } else {
-        session_objs::with_client_tail(comms, |t| match which {
-            EE_NETMSG_SESS_SELF_HAS_LEFT => rw_bool(&mut t.mHasLeftGame, set, v),
-            EE_NETMSG_SESS_SELF_MIGRATING => rw_bool(&mut t.mIsMigrating, set, v),
-            EE_NETMSG_SESS_SELF_FAST_ID => rw_u8(&mut t.mFastSelectionID, set, v),
-            EE_NETMSG_SESS_SELF_EXECUTING => rw_bool(&mut t.mIsExecutingSelection, set, v),
-            EE_NETMSG_SESS_SELF_UI_SLOT => rw_u8(&mut t.mUISlotNumber, set, v),
-            EE_NETMSG_SESS_SELF_ALLOW_MIGRATION => rw_bool(&mut t.mAllowServerMigration, set, v),
-            EE_NETMSG_SESS_SELF_IGNORE_TIMEOUT => rw_bool(&mut t.mIgnoreConnectionTimeout, set, v),
-            EE_NETMSG_SESS_SELF_SERVER_LOST => rw_bool(&mut t.mIsServerLost, set, v),
-            EE_NETMSG_SESS_SELF_HAS_LOADED => rw_bool(&mut t.mHasLoaded, set, v),
-            EE_NETMSG_SESS_SELF_LOST_AFTER_LOADING => rw_bool(&mut t.mServerLostAfterLoading, set, v),
-            _ => rw_bool(&mut t.mWasBooted, set, v),
-        })
-    }
-}
-
 /// A lobby slot player's plain member (EESessionPlayerField): read, or written then read (the ping as its float's bits).
 pub fn player_field(r: &mut EeAppOptionsPlayerFields, field: i64, set: bool, v: i64) -> i64 {
     match field {
@@ -799,12 +723,16 @@ impl SessHost for session_objs::Frame {
         super::mrecord::fixed_fields(message as P)
     }
 
+    fn server<R>(&mut self, edit: impl FnOnce(&mut ee_sim::records::EeServerFields) -> R) -> R {
+        session_objs::with_server_tail(self.comms, edit)
+    }
+    fn client<R>(&mut self, edit: impl FnOnce(&mut ee_sim::records::EeClientFields) -> R) -> R {
+        session_objs::with_client_tail(self.comms, edit)
+    }
     fn op(&mut self, op: u32, v: [i64; 8]) -> i64 {
         match op {
             EE_NETMSG_SESS_OP_LOCK => lock(self, &v),
             EE_NETMSG_SESS_OP_FACT => fact(self, &v),
-            EE_NETMSG_SESS_OP_SELF_GET => member(self, v[0], v[1], false, 0),
-            EE_NETMSG_SESS_OP_SELF_SET => member(self, v[0], v[1], true, v[2]),
             EE_NETMSG_SESS_OP_REG => reg(self, &v),
             EE_NETMSG_SESS_OP_SEND => send(self, &v),
             EE_NETMSG_SESS_OP_MSG => message(self, &v),
@@ -865,26 +793,5 @@ mod tests {
         assert_eq!(player_field(&mut r, 99, true, 3), 3);
         assert_eq!(r.mEngine, 3);
         assert_eq!(player_field(&mut r, EE_NETMSG_SESS_FIELD_TEAM, false, 9), 0);
-    }
-
-    #[test]
-    fn the_members_pick_the_server_or_the_client() {
-        assert!(server_member(EE_NETMSG_SESS_SELF_HAS_LEFT, true));
-        assert!(!server_member(EE_NETMSG_SESS_SELF_HAS_LEFT, false));
-        assert!(!server_member(EE_NETMSG_SESS_SELF_FAST_ID, false));
-        assert!(server_member(EE_NETMSG_SESS_SELF_LAG_MASK, false));
-        assert!(server_member(EE_NETMSG_SESS_SELF_VOTED, false));
-        assert!(!server_member(EE_NETMSG_SESS_SELF_UI_SLOT, true));
-        assert!(!server_member(1000, true));
-    }
-
-    #[test]
-    fn the_members_read_and_write_as_their_types() {
-        let (mut b, mut c, mut s) = (false, 0u8, 0u16);
-        assert_eq!(rw_bool(&mut b, true, 5), 1);
-        assert_eq!(rw_bool(&mut b, false, 0), 1);
-        assert_eq!(rw_u8(&mut c, true, 0x1ff), 0xff);
-        assert_eq!(rw_u16(&mut s, true, 0x1_0002), 2);
-        assert_eq!(rw_u16(&mut s, false, 9), 2);
     }
 }
