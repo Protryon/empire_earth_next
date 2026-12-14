@@ -77,6 +77,14 @@ pub struct Mock {
     /// Number of host calls completed at each edit, target handle and value.
     pub edits: Vec<(usize, u64, UnitEdit)>,
     pub tile_units: BTreeMap<u64, Vec<u64>>,
+    pub tag_reads: Vec<u64>,
+    pub weapon_count: Option<usize>,
+    pub turret: Option<u32>,
+    pub planet_units: Vec<u64>,
+    pub class_by_unit: BTreeMap<u64, u64>,
+    pub class_queries: Vec<i64>,
+    pub passengers: u32,
+    pub elevation: f32,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
     pub log: Vec<(i32, u64, i64, i64)>,
     /// answers by op (any a)
@@ -171,6 +179,14 @@ impl Mock {
                 _ => None,
             })
             .expect("orientation edit")
+    }
+    pub fn with_passengers(mut self, count: u32) -> Self {
+        self.passengers = count;
+        self
+    }
+    pub fn at_height(mut self, height: f32) -> Self {
+        self.elevation = height;
+        self
     }
     pub fn complex(mut self, complex: i32) -> Self {
         self.creation.complex = complex;
@@ -287,6 +303,25 @@ impl UcHost for Mock {
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         self.coord_reads.push(unit);
         self.coords
+    }
+    fn class_by_type(&mut self, unit_type: i64) -> u64 {
+        self.class_queries.push(unit_type);
+        0
+    }
+    fn class_of_unit(&mut self, unit: u64) -> u64 {
+        self.class_by_unit.get(&unit).copied().unwrap_or_default()
+    }
+    fn passenger_count(&self, _: u64) -> u32 {
+        self.passengers
+    }
+    fn ground_height(&self, _: u64) -> f32 {
+        self.elevation
+    }
+    fn unit_ground_height(&self, _: u64) -> f32 {
+        self.elevation
+    }
+    fn set_land_planet(&mut self, unit: u64) {
+        self.planet_units.push(unit);
     }
     fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
         self.tile_queries.push(xy);
@@ -475,6 +510,13 @@ impl UcCreateRust for Mock {
     }
     fn escape_point(&mut self, _unit: u64) -> Option<[f32; 2]> {
         self.escape
+    }
+    fn weapon_points(&mut self, unit: u64) -> Option<usize> {
+        self.tag_reads.push(unit);
+        self.weapon_count
+    }
+    fn turret_part(&mut self, _: u64) -> Option<u32> {
+        self.turret
     }
     fn tag_chain(&mut self, _unit: u64, _index: usize) -> Option<crate::units::uc_create::TagChain> {
         self.launch_tag.take()
