@@ -200,7 +200,9 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             0
         }
         UcTypedOp::WorldLine { out, .. } => {
-            *out = (crate::host::game().world_line)();
+            *out = crate::units::rec::with_read(|token| {
+                crate::world::WorldView::global(token).expect("active world").rts().get().mLine
+            });
             0
         }
         UcTypedOp::ScaleTags { unit, from_stats, matrix, .. } => {

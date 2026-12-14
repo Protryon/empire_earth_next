@@ -1146,7 +1146,7 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
                 op == EE_UNITS_PLAYER_BODY_MEDIA_LOAD,
             );
         }
-        rest::EE_UNITS_PLAYER_BODY_SHARE_REMOVE => (crate::host::game().remove_share_bonus)(),
+        rest::EE_UNITS_PLAYER_BODY_SHARE_REMOVE => crate::units::player_units::share_bonus(true),
         _ => {
             // SAFETY: each body passes its operation's live records.
             return unsafe { crate::units::player_native::body(op, player, a, b, c) }

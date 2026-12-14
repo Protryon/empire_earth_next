@@ -773,6 +773,7 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
 
 /// Player operations which must resolve a linked record before writing it.
 pub(super) enum PlayerEdit {
+    ShareBonus { remove: bool },
     Kill { player: u64, unit: u64, force: bool },
     Healed { player: u64, index: Option<usize> },
     Sight { unit: u64, value: Option<f32> },
@@ -785,6 +786,25 @@ impl PlayerEdit {
 
     fn apply_in(self, world: &mut crate::World) -> Option<i64> {
         match self {
+            Self::ShareBonus { remove } => {
+                let view = crate::world::WorldView::from_world(world)?;
+                let players = view.num_players() as usize;
+                if players == 0 {
+                    return Some(0);
+                }
+                let limit = view.player_population_limit() as i32;
+                let bonus = ee_data::tables::ee_data_world_entry(
+                    ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32,
+                );
+                crate::units::player_units::apply_share_bonus(
+                    world,
+                    players,
+                    remove,
+                    bonus.mFloatValue,
+                    bonus.mFloatValue2,
+                    limit,
+                );
+            }
             Self::Kill { player, unit, force } => {
                 return crate::units::player_units::queue_kill_in(world, player, unit, force)
             }

@@ -51,7 +51,6 @@ pub struct GameHost {
     pub execute_player_message: fn(usize),
     pub player_effect_media: fn(u32) -> usize,
     pub move_unit_to: fn(usize, [f32; 3]),
-    pub remove_share_bonus: fn(),
     pub ee_screens_ui_in_scenario_editor: fn() -> bool,
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
     pub editor_unit_under_mouse: fn() -> i32,
@@ -59,7 +58,6 @@ pub struct GameHost {
     pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
-    pub world_line: fn() -> ee_base::math::types::Ge3DLine,
     pub ee_units_uc_host: fn(crate::units::uc_class::UnitClassRequest<'_>) -> i64,
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),
     /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)

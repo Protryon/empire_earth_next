@@ -128,17 +128,7 @@ pub(crate) mod hosts {
     /// EEWorld::ApplyShareBonus (`remove` false) and RemoveShareBonus over every player's records (ee_units
     /// player_units.rs; was EEPlayer.cpp's EEPlayerShareBonus).
     pub fn share_bonus(remove: bool) {
-        let n = crate::gamecpp::map::num_players() as usize;
-        if n == 0 {
-            return;
-        }
-        let e = ee_data::tables::ee_data_world_entry(
-            ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32,
-        );
-        let limit = records::g_rts().mPlayerPopulationLimit;
-        crate::sim_world::with_world_mut(|world| {
-            ee_sim::units::player_units::apply_share_bonus(world, n, remove, e.mFloatValue, e.mFloatValue2, limit);
-        });
+        ee_sim::units::player_units::share_bonus(remove);
     }
 
     // ---- the player's host (ee_units player.rs: the economy, the units, the compound operations)
