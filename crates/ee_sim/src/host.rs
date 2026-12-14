@@ -27,7 +27,6 @@ pub struct GameHost {
     pub ee_ai_game_seed: fn() -> u32,
     /// Shared random seed and count of processed input messages, after unit checksums.
     pub ee_ai_physics_counters: fn() -> (i64, i64),
-    pub ee_game_log_line: fn(&[u8]),
     /// The game lazily reads the manifest once. The simulation selects the seat's entry.
     pub ee_ai_next_catalog: fn() -> &'static [crate::ai::manifest::Entry],
     /// The game executes the same message records as a human player.
@@ -96,13 +95,11 @@ pub struct GameHost {
     pub dock_shortcut: fn(Option<i32>),
     pub move_unit_to: fn(usize, [f32; 3]),
     pub remove_share_bonus: fn(),
-    pub ee_game_log_income: fn(u64, i32, i32),
     pub ee_gamecpp_civ_reapply: fn(u64) -> i32,
     pub ee_screens_cb_set_blinking: fn(bool) -> i32,
     pub ee_gamecpp_db_button_release: fn(*mut c_void) -> i32,
     pub ee_gamecpp_db_button_acquire: fn(*mut c_void) -> i32,
     pub ee_rts_player_add_unit: fn(*mut c_void, *mut c_void, bool),
-    pub ee_game_log_unit_lost: fn(u64, u64),
     pub ee_screens_ui_in_scenario_editor: fn() -> bool,
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
     pub ee_app_sight_open_tile: fn(u32, *const c_void, *const c_void, i32, i32, u32),

@@ -816,6 +816,7 @@ impl PlayerEdit {
 /// while these player and unit references are live.
 enum PlayerRead {
     TechnologyCost,
+    LogLost,
     Upgrade(crate::units::player_upgrades::Query),
     Contains,
     TownPatrol,
@@ -844,6 +845,10 @@ impl PlayerRead {
                 return Some(crate::units::player_upgrades::Reply::TechnologyCost(
                     crate::tech::pricing::PreparedCost::in_world(world, node, io.i[2] as i32),
                 ));
+            }
+            Self::LogLost => {
+                world.shared.log.unit_lost(world, p, a);
+                0
             }
             Self::Upgrade(query) => return query.read(world, p, io),
             Self::Contains => i64::from(crate::app::unit_sets::contains_in(world, a as u32 as usize, io.i[1] as u32)),
@@ -885,6 +890,7 @@ pub fn player(
     use crate::units::player_upgrades::{factors, Reply};
     let query = match op {
         crate::units::player::EE_UNITS_PLAYER_NODE_COST => Some(PlayerRead::TechnologyCost),
+        crate::units::player_units::EE_UNITS_PLAYER_LOG_LOST => Some(PlayerRead::LogLost),
         crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS => Some(PlayerRead::Contains),
         EE_UNITS_PLAYER_X_TOWN_PATROL_OF => Some(PlayerRead::TownPatrol),
         EE_UNITS_PLAYER_X_FIRST_UNIT => Some(PlayerRead::First),
@@ -956,10 +962,6 @@ pub fn player(
                 }
                 pu::EE_UNITS_PLAYER_UNIT_PLACED => {
                     crate::units::player_kind::unit_placed(p, u0);
-                    return Some(0);
-                }
-                pu::EE_UNITS_PLAYER_LOG_LOST => {
-                    (crate::host::game().ee_game_log_unit_lost)(p, u0);
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_OWNER_ADD_WONDER => {

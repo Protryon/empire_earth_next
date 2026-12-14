@@ -8,7 +8,6 @@ use ee_sim::host::GameHost;
 pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_ai_game_seed: || crate::gamecpp::records::user_interface().seed(),
     ee_ai_physics_counters: crate::ai_host::physics_counters,
-    ee_game_log_line: crate::game_log::log_line_bytes,
     ee_ai_next_catalog: crate::cp_engine::ais,
     ee_ai_execute: crate::ai_host::exec,
     ee_ai_stance: |player, other, ally| {
@@ -74,13 +73,11 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     dock_shortcut: crate::screens::hud_shortcuts::live::dock,
     move_unit_to: crate::gamecpp::player_hosts::hosts::move_unit_to,
     remove_share_bonus: || crate::gamecpp::player_hosts::share_bonus(true),
-    ee_game_log_income: crate::game_log::ee_game_log_income,
     ee_gamecpp_civ_reapply: crate::civilization::ee_gamecpp_civ_reapply,
     ee_screens_cb_set_blinking: crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking,
     ee_gamecpp_db_button_release: crate::gamecpp::db_media::ee_gamecpp_db_button_release,
     ee_gamecpp_db_button_acquire: crate::gamecpp::db_media::ee_gamecpp_db_button_acquire,
     ee_rts_player_add_unit: crate::rts::units::ffi::ee_rts_player_add_unit,
-    ee_game_log_unit_lost: crate::game_log::ee_game_log_unit_lost,
     ee_screens_ui_in_scenario_editor: crate::screens::ui_objects::ee_screens_ui_in_scenario_editor,
     ee_units_pm_host_effect: crate::gamecpp::pm_host::ee_units_pm_host_effect,
     ee_app_sight_open_tile: crate::sight_capture::ee_app_sight_open_tile,

@@ -1411,7 +1411,11 @@ fn physics_log(message: P, time: i32, select: u8) {
         let kind = crate::lle::nemsg::message_type(message);
         let record = crate::lle::nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
         let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
-        ee_sim::units::order_log::ee_units_order_log(player as u64, group as u64, kind, bytes, time as u32, select);
+        if let Some(line) =
+            ee_sim::units::order_log::ee_units_order_log(player as u64, group as u64, kind, bytes, time as u32, select)
+        {
+            crate::game_log::log_line_bytes(line.split('\0').next().unwrap_or_default().as_bytes());
+        }
     }
 }
 
