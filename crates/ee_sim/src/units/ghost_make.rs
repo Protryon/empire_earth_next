@@ -1,7 +1,6 @@
 //! The placement ghosts' creation (the units' lane, round 7; were EEGhostUnit.cpp): `EEGhostUnit::Create` (a unit's
 //! ghost, an airport's runways, a granary's farm ghosts), `CreateGate` (a gate's three parts) and `EEBuildWallGhosts`
-//! (one ghost per planned wall tile). Every C++ statement is one operation of `ee_units_ghost_host` (after
-//! ghost_body.rs's), asked in the original's order. Only a drawn game reaches these (the placement cursor).
+//! (one ghost per planned wall tile). Construction follows the original statement order.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -199,17 +198,6 @@ pub mod game {
     /// `class` and `player` are live, on the thread that owns the ghosts.
     pub fn ee_units_ghost_create_gate(rotation: f32, class: *mut c_void, player: *mut c_void) {
         create_gate(&mut Game::default(), rotation, class as usize as u64, player as usize as u64);
-    }
-
-    /// `EEBuildWallGhosts` over typed tile and corner slices.
-    pub fn ee_units_ghost_build_walls(
-        tiles: &[[i32; 2]],
-        corners: &[i32],
-        technology: i64,
-        player: *mut c_void,
-        rotation: f32,
-    ) {
-        build_wall_ghosts(&mut Game::default(), tiles, corners, technology, player as usize as u64, rotation);
     }
 }
 

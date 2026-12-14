@@ -1,6 +1,6 @@
 //! `EEGhostUnit`'s remaining bodies (the units' lane, round 9; were EEGhostUnit.cpp): the constructor's and the
 //! destructor's media, `Reset`, `Load`, `Save`, `SetFarmSlotTile` and `SetAnimation`. Every C++ statement of the
-//! originals is one operation of the ghost host ([`GhostHost::ghost`], `ee_units_ghost_host`: its
+//! originals is one operation of the ghost host ([`GhostHost::ghost`], its
 //! `EE_UNITS_GHOST_*` and the `EE_UNITS_GHOST_M_*` below), asked in the original's order.
 
 use crate::units::ghost_body::{
