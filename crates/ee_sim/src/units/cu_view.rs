@@ -21,7 +21,6 @@ use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
 
 /// `kGoalBuildRepair` (an `EEUnitGoal`'s `mKind`)
 const CU_VIEW_GOAL_BUILD_REPAIR: u8 = 4;
-/// `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`
 
 fn pm<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -126,7 +125,6 @@ impl U {
 pub(crate) fn units_enemy_state(a: u64, b: u64) -> u32 {
     Query::Stance(b).live(a) as u32
 }
-
 
 /// `ee_units_cu_body(what, unit, a, b, c)` (an `EEComplexUnit` member's Rust body); the host's 0
 fn body(what: i32, unit: u64, a: i64, b: i64, c: i64) -> i64 {
