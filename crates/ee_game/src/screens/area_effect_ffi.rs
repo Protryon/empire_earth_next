@@ -6,11 +6,11 @@ use std::sync::atomic::AtomicBool;
 
 use super::area_effect_lists::EffectList;
 use ee_sim::ids::AreaEffectHandle;
-use ee_sim::tech::area_effect::{is_immunity, UnitEffectList};
+use ee_sim::tech::area_effect::UnitEffectList;
 
 use crate::screens::ae_direct;
 use crate::screens::area_effect_obj as obj;
-use crate::screens::game_cpp::{Cpp, Ffi};
+use crate::screens::game_cpp::Ffi;
 
 pub fn ee_screens_ael_add(unit: usize, effect: AreaEffectHandle) {
     ae_direct::ael_add(EffectList(unit, UnitEffectList::Generated), effect)
@@ -35,14 +35,9 @@ pub fn ee_screens_ae_radius(effect: usize) -> f32 {
     obj::radius(&mut Ffi, effect)
 }
 
-/// `IsImmunity` (`aem_is_immunity`).
-pub fn ee_screens_ae_is_immunity(effect: usize) -> bool {
-    is_immunity(&obj::fields(effect))
-}
-
 /// `Recount(arg)` (`ael_recount`; the argument unread).
 pub fn ee_screens_ae_recount(effect: usize, _value: f32) {
-    obj::recount(&mut Ffi, effect)
+    ee_sim::world::game_hooks::area_records().recount(AreaEffectHandle::from_raw(effect).expect("live effect"))
 }
 
 /// `Tick(unit, elapsed)` (`ael_tick`).
@@ -53,23 +48,6 @@ pub fn ee_screens_ae_tick(effect: usize, unit: usize, elapsed: f32) {
 /// `ShowOn(unit)` (`ael_show_on`).
 pub fn ee_screens_ae_show_on(effect: usize, unit: usize) {
     obj::show_on(&mut Ffi, effect, unit)
-}
-
-/// `IsInRange(point)` (`aem_in_range`).
-pub fn ee_screens_ae_in_range(effect: usize, x: f32, y: f32) -> bool {
-    obj::in_range(&mut Ffi, effect, x, y)
-}
-
-/// The effect's template's `AffectsPlayer(player, (long)(unsigned long)other)` (`aem_affects_player`).
-pub fn ee_screens_ae_affects_player(effect: usize, player: i64, other: u64) -> bool {
-    let t = Ffi.ae_template(effect);
-    obj::template_affects(&mut Ffi, t, player as i32, other as u32 as i32 as i32, false)
-}
-
-/// The same reversed (`aem_affects_player_reversed`).
-pub fn ee_screens_ae_affects_player_reversed(effect: usize, player: i64, other: u64) -> bool {
-    let t = Ffi.ae_template(effect);
-    obj::template_affects(&mut Ffi, t, player as i32, other as u32 as i32 as i32, true)
 }
 
 pub fn ee_screens_aem_tick(elapsed: f32) {

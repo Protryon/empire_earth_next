@@ -12,8 +12,10 @@ pub mod check;
 pub mod cxx;
 /// cbindgen:ignore
 pub mod effects;
+pub mod environment;
 /// cbindgen:ignore
 pub mod game_hooks;
+pub mod game_log;
 pub mod goal;
 pub mod group;
 pub mod heads;
@@ -24,6 +26,7 @@ pub mod player_fields;
 pub mod state;
 pub mod stats_fields;
 pub mod tech_view;
+pub mod ui_posts;
 pub mod unit;
 pub mod unit_arrays;
 pub mod unit_class;

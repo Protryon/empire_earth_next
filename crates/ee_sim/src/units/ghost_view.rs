@@ -88,6 +88,9 @@ enum Query {
     ClassCategory(u64),
     AirportSize,
     StartFrame(usize),
+    ClassMedia(Option<i32>),
+    PostUnload,
+    WritePlayer,
     Volcano([i32; 2]),
     TileExists(i32, i32),
     Terrain(i64, i64),
@@ -111,6 +114,9 @@ enum Query {
 #[derive(Debug, PartialEq)]
 enum Read {
     Value(i64),
+    ClassMedia { player: u64, upgrade: u64, request: crate::units::upgrade_media::Request },
+    PostUnload { player: u32, unit_type: i32 },
+    WritePlayer(u32),
     Volcano { player: u32, tile: [i32; 2] },
     StartFrame { model: u64, index: usize },
     LandBuilding(u64),
@@ -121,13 +127,30 @@ fn read_in(w: &World, ghost: u64, query: Query) -> Option<Read> {
     let fields = || Some(&w.ghost(ghost_id(ghost)?)?.fields);
     let class = || w.class(fields()?.mUnitClass?);
     let unit = |a| crate::units::rec::unit_in(w, a);
+    let player = || fields().map_or(0, |f| f.mPlayer.raw() as u64);
+    let owner = || w.player_by_handle(player());
+    let owner_id = || owner().map_or(0, |p| p.raw_id());
+    let unit_type = || class().map_or(0, |c| c.fields.mUnitType as i32);
     Some(Read::Value(match query {
+        Query::ClassMedia(load_type) => {
+            let Some(owner) = owner() else { return Some(Read::Value(0)) };
+            let ty = load_type.unwrap_or_else(unit_type) as u32 as usize;
+            let Some(&upgrade) = owner.objects.upgrades.get(ty) else { return Some(Read::Value(0)) };
+            let request = if load_type.is_some() {
+                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD
+            } else {
+                crate::units::upgrade_media::Request::Unload
+            };
+            return Some(Read::ClassMedia { player: player(), upgrade, request });
+        }
+        Query::PostUnload => return Some(Read::PostUnload { player: owner_id(), unit_type: unit_type() }),
+        Query::WritePlayer => return Some(Read::WritePlayer(owner_id())),
         Query::Volcano(tile) => {
-            let player = w.player_by_handle(fields()?.mPlayer.raw() as u64)?.raw_id();
+            let player = owner()?.raw_id();
             return Some(Read::Volcano { player, tile });
         }
         Query::StartFrame(index) => {
-            let owner = w.player_by_handle(fields()?.mPlayer.raw() as u64)?;
+            let owner = owner()?;
             let unit_type = class()?.fields.mUnitType as usize;
             let upgrade = *owner.objects.upgrades.get(unit_type)?;
             return Some(Read::StartFrame { model: w.upgrade(upgrade)?.model_handle(), index });
@@ -210,6 +233,10 @@ pub(crate) fn ghost_view(
         EE_UNITS_GHOST_UNIT_TYPE => Operation::Read(Query::UnitType),
         EE_UNITS_GHOST_CATEGORY => Operation::Read(Query::Category),
         EE_UNITS_GHOST_HAS_AREA_EFFECT_3 => Operation::Read(Query::Volcano([b as i32, c as i32])),
+        EE_UNITS_GHOST_M_SET_CLASS_MEDIA => Operation::Read(Query::ClassMedia(Some(b as i32))),
+        EE_UNITS_GHOST_M_UNLOAD_CLASS_MEDIA => Operation::Read(Query::ClassMedia(None)),
+        EE_UNITS_GHOST_M_POST_UNLOAD => Operation::Read(Query::PostUnload),
+        EE_UNITS_GHOST_M_WRITE_PLAYER_ID => Operation::Read(Query::WritePlayer),
         EE_UNITS_GHOST_M_START_FRAME => Operation::Read(Query::StartFrame(b as usize)),
         EE_UNITS_GHOST_TILE_SIZE => Operation::Read(Query::TileSize),
         EE_UNITS_GHOST_IS_COMPLEX => Operation::Read(Query::Complex),
@@ -258,6 +285,29 @@ pub(crate) fn ghost_view(
         Operation::Write(edit) => return with_world_mut(|w| write_in(w, ghost, edit)),
         Operation::Read(query) => match with_world(|w| read_in(w, ghost, query))? {
             Read::Value(v) => v,
+            #[cfg(not(test))]
+            Read::ClassMedia { player, upgrade, request } => {
+                crate::units::upgrade_media::game::player_media(upgrade, player, request);
+                0
+            }
+            #[cfg(not(test))]
+            Read::PostUnload { player, unit_type } => {
+                (crate::host::game().preload_post)(crate::host::PreloadPost {
+                    message: 0x409,
+                    player: player as i32,
+                    value: unit_type,
+                });
+                0
+            }
+            #[cfg(not(test))]
+            Read::WritePlayer(id) => {
+                let mut io = crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(id), ..Default::default() };
+                i64::from(crate::units::save_prim::game::ee_units_save_primitive(
+                    crate::units::player_save::SaveCtx(a as usize),
+                    crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
+                    &mut io,
+                ))
+            }
             Read::Volcano { player, tile } => i64::from(volcano_blocked(player, tile)),
             #[cfg(not(test))]
             Read::StartFrame { model, index } => {
@@ -329,6 +379,16 @@ mod tests {
         write_in(&mut world, ghost, Edit::Player(handle as usize)).unwrap();
         assert_eq!(read_in(&world, ghost, Query::StartFrame(5)), Some(Read::StartFrame { model: 47, index: 5 }));
         assert_eq!(read_in(&world, ghost, Query::Volcano([4, 7])), Some(Read::Volcano { player: 12, tile: [4, 7] }));
+        assert_eq!(
+            read_in(&world, ghost, Query::ClassMedia(None)),
+            Some(Read::ClassMedia {
+                player: handle,
+                upgrade: stats,
+                request: crate::units::upgrade_media::Request::Unload
+            })
+        );
+        assert_eq!(read_in(&world, ghost, Query::PostUnload), Some(Read::PostUnload { player: 12, unit_type: 1 }));
+        assert_eq!(read_in(&world, ghost, Query::WritePlayer), Some(Read::WritePlayer(12)));
         world.remove_upgrade(stats).unwrap();
         assert_eq!(read_in(&world, ghost, Query::StartFrame(5)), None);
     }

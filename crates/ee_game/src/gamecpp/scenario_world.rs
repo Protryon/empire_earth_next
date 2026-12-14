@@ -27,9 +27,9 @@ use ee_sim::scenario::world_compose::{
     EE_SCENARIO_WC_FLUSH, EE_SCENARIO_WC_PLACE_ON_GROUND, EE_SCENARIO_WC_T_ORIENT,
     EE_SCENARIO_WX_CAL_IS_VALID_LOCATION, EE_SCENARIO_WX_CAL_IS_VALID_TARGET, EE_SCENARIO_WX_CIV_ADD,
     EE_SCENARIO_WX_CIV_BLINK, EE_SCENARIO_WX_ENV_SET, EE_SCENARIO_WX_FACE_ORIENT, EE_SCENARIO_WX_FADE_IN,
-    EE_SCENARIO_WX_FADE_OUT, EE_SCENARIO_WX_MAIN_FORM, EE_SCENARIO_WX_MINIMAP_REDRAW, EE_SCENARIO_WX_POST_424,
-    EE_SCENARIO_WX_REFRESH_GROUP, EE_SCENARIO_WX_REMOVE_PLAYER, EE_SCENARIO_WX_TERRAIN_PITCH,
-    EE_SCENARIO_WX_TERRAIN_ROLL, EE_SCENARIO_WX_TRUMPETS, EE_SCENARIO_WX_TRUMPETS_PLAY,
+    EE_SCENARIO_WX_FADE_OUT, EE_SCENARIO_WX_MAIN_FORM, EE_SCENARIO_WX_MINIMAP_REDRAW, EE_SCENARIO_WX_REFRESH_GROUP,
+    EE_SCENARIO_WX_REMOVE_PLAYER, EE_SCENARIO_WX_TERRAIN_PITCH, EE_SCENARIO_WX_TERRAIN_ROLL, EE_SCENARIO_WX_TRUMPETS,
+    EE_SCENARIO_WX_TRUMPETS_PLAY,
 };
 use ee_sim::scenario::world_route::{ee_scenario_bits_f32 as fb, ee_scenario_f32_bits as bits};
 
@@ -166,7 +166,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                 drop(Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAppCameraKey>(a[0] as usize)))
             }
             EE_SCENARIO_WC_FLUSH => {
-                crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world);
+                ee_sim::units::placement::flush();
             }
             // `gWorld.mMap->PlaceUnitOnGround(unit)` (a0 the unit)
             EE_SCENARIO_WC_PLACE_ON_GROUND => ee_sim::units::cu_more::game::place_unit_on_ground(a[0] as u64),
@@ -226,10 +226,6 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             }
             EE_SCENARIO_WX_FADE_IN => super::scenario_host::graphics_post(0x506, 3000),
             EE_SCENARIO_WX_FADE_OUT => super::scenario_host::graphics_post(0x507, 3000),
-            EE_SCENARIO_WX_POST_424 => {
-                #[cfg(not(test))]
-                crate::screens::ui_objects::post_icon_bar_once();
-            }
             EE_SCENARIO_WY_SOUND_REGISTER => {
                 let sm = super::globals::get!(gSoundManager) as usize;
                 ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(sm, a[0] as u32, a[1] as u32);

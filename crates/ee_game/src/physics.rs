@@ -50,7 +50,7 @@ pub struct EePhysicsMembers {
     pub mInputMessagesProcessed: i32,
     /// GetOutOfSynchChecksum's last result (written, never read)
     pub mLastOutOfSynchChecksum: u32,
-    /// the queued save and load requests and unit swaps (Rust's: [`Lists`]; were two `std::vector`s)
+    /// the queued save and load requests (Rust's: [`Lists`]; were two `std::vector`s)
     mLists: Box<Lists>,
 }
 
@@ -65,21 +65,11 @@ pub struct EePhysicsObject {
     pub random: ee_base::random::EeURandom,
 }
 
-/// The physics' queues: the save and load requests (`NEMessage*`, referenced; under `mSaveGameLock`) and the unit
-/// swaps (old, new).
+/// The physics' queues: the save and load requests (`NEMessage*`, referenced; under `mSaveGameLock`).
 #[cfg_attr(test, allow(dead_code))] // (the tests run no physics)
 #[derive(Default)]
 struct Lists {
     load_save: Vec<P>,
-    swaps: Vec<[P; 2]>,
-}
-
-/// The swaps as the units' and players' Rust reads them (the `vector` argument of `ee_units_player_units_swapped_kind`:
-/// was a `std::vector<EEPUnitSwap>*`).
-#[repr(C)]
-pub struct EePhysicsSwapList {
-    pub data: *const [usize; 2],
-    pub len: usize,
 }
 
 #[cfg_attr(test, allow(dead_code))] // (the tests run no physics)
@@ -135,11 +125,6 @@ enum EePhysCpp {
     LoadSaveSetNull,
     LoadSaveClear,
     LoadSavePush,
-    SwapCount,
-    SwapOld,
-    SwapNew,
-    SwapPush,
-    SwapClear,
     // ---- the communications
     /// `gCommunications != NULL && gCommunications->IsServer()`
     ProcessLocalInput,
@@ -150,8 +135,6 @@ enum EePhysCpp {
     UnitNext,
     CheckUnitList,
     // ---- a player (p: an EEPlayer*)
-    /// `UnitsSwapped(((EEPhysics*)a0)->mUnitSwaps)`
-    PlayerUnitsSwapped,
     PlayerSavedGroupLast,
     // ---- the groups (p: an EESelectedGroup*, an EEGroup* for the Group ones)
     // ---- a unit (p: an EEComplexUnit*)
@@ -188,7 +171,7 @@ mod sys {
 /// statement each; each arm names the statement it replaces).
 #[cfg(not(test))]
 mod answers {
-    use super::{lists, object, EePhysCpp, EePhysicsSwapList, P};
+    use super::{lists, object, EePhysCpp, P};
     use crate::gamecpp as gc;
     use ee_base::ts;
     use std::ffi::c_void;
@@ -233,17 +216,6 @@ mod answers {
                 lists(p).load_save.push(a[0] as P);
                 0
             }
-            O::SwapCount => lists(p).swaps.len() as i64,
-            O::SwapOld => lists(p).swaps[a[0] as usize][0] as i64,
-            O::SwapNew => lists(p).swaps[a[0] as usize][1] as i64,
-            O::SwapPush => {
-                lists(p).swaps.push([a[0] as P, a[1] as P]);
-                0
-            }
-            O::SwapClear => {
-                lists(p).swaps.clear();
-                0
-            }
             // gCommunications->ProcessLocalUserInput(message, slot)
             O::ProcessLocalInput => i64::from(gc::net::global().local_input(p, a[0] as u8)),
             // SERVER->LogResponse(message)
@@ -262,22 +234,7 @@ mod answers {
             O::UnitNext => gc::records::unit_tile_next(p) as i64,
             // EE_CHECK_UNIT_LIST(&gWorld.mUnits, "EEPhysics::FlushWorld (start)")
             O::CheckUnitList => {
-                crate::rts::units::ffi::ee_rts_unit_check_list(
-                    (gc::records::g_world() + core::mem::offset_of!(gc::global_objects::WorldM, mUnits))
-                        as *const c_void,
-                    c"EEPhysics::FlushWorld (start)",
-                );
-                0
-            }
-            // player->UnitsSwapped(physics->mUnitSwaps)
-            O::PlayerUnitsSwapped => {
-                let swaps = &lists(a[0] as P).swaps;
-                let list = EePhysicsSwapList { data: swaps.as_ptr(), len: swaps.len() };
-                ee_sim::units::player_kind::ee_units_player_units_swapped_kind(
-                    p as *mut c_void,
-                    swaps,
-                    &list as *const EePhysicsSwapList as *mut c_void,
-                );
+                ee_sim::units::placement::check_unit_list(c"EEPhysics::FlushWorld (start)");
                 0
             }
             O::PlayerSavedGroupLast => i64::from(gc::world_stats::player_last(p, a[0] as u32 as usize)),
@@ -531,12 +488,6 @@ fn unit_view<R>(u: P, f: impl FnOnce(UnitView<'_>) -> R) -> R {
 }
 
 /// A complex unit's `GetPlayer()`, `mIsCitizen`; a unit's `mUnitID`.
-fn unit_player(u: P) -> P {
-    unit_view(u, |v| v.player().map_or(0, |pl| pl.handle() as P))
-}
-fn unit_is_citizen(u: P) -> bool {
-    unit_view(u, |v| v.complex_fields().mIsCitizen)
-}
 fn unit_id(u: P) -> i64 {
     unit_view(u, |v| v.id() as u32 as i64)
 }
@@ -930,10 +881,10 @@ fn auto_save(_p: P) {
 
 /// `FlushWorld`: the queued placements, every player's pending units, the born units' deactivations, the queued unit
 /// swaps, then every player's killed units removed.
-fn flush_world(p: P) {
+fn flush_world(_p: P) {
     let players = num_players();
     h0(O::CheckUnitList);
-    crate::gamecpp::world::rts_flush_queued(world());
+    ee_sim::units::placement::flush();
     for i in 0..players {
         let player = player_at(i);
         if player != 0 {
@@ -942,7 +893,7 @@ fn flush_world(p: P) {
         }
     }
     crate::gamecpp::world::ee_gamecpp_world_queue_born();
-    process_unit_swaps(p);
+    process_unit_swaps();
     for i in 0..players {
         let player = player_at(i);
         if player != 0 {
@@ -1064,7 +1015,7 @@ fn dump_out_of_synch(p: P, flags: u32) {
     if flags & 0x10 != 0 {
         crate::gamecpp::calamity_objects::calamity_dump_all(crate::gamecpp::calamity_objects::calamity_manager(), file);
         crate::gamecpp::calamity_objects::contagion_rust()
-            .dump(&mut ee_sim::tech::contagion_store_ffi::CppWorld, file as u64);
+            .dump(&mut crate::gamecpp::calamity_io::GameContagion, file as u64);
     }
     let mut unit = crate::gamecpp::records::world_units_first();
     while unit != 0 {
@@ -1208,34 +1159,6 @@ fn format_game_clock(time: f32, speed: f32) -> String {
     } else {
         format!("{:03.2} {:03}:{:02}:{:02}", speed, hours as i32, minutes as i32, seconds as i32)
     }
-}
-
-/// `GetUnitSwapKind`: the unit's role in the queued unit swaps (the earliest wins): old 1, new 3; another owner 2 /
-/// 4; citizen to non-citizen 5 / 7, non-citizen to citizen 6 / 8; 0 when it is not swapped.
-fn unit_swap_kind(p: P, unit: P) -> i32 {
-    let mut result = 0;
-    let mut i = h(O::SwapCount, p, &[]) - 1;
-    while i >= 0 {
-        let old = hp(O::SwapOld, p, &[i]);
-        let new = hp(O::SwapNew, p, &[i]);
-        let is_old = old == unit;
-        if is_old || new == unit {
-            if (unit_player(old) as i64) == (unit_player(new) as i64) {
-                result = if is_old { 1 } else { 3 };
-                if unit_is_citizen(old) {
-                    if !unit_is_citizen(new) {
-                        result = if is_old { 5 } else { 7 };
-                    }
-                } else if unit_is_citizen(new) {
-                    result = if is_old { 6 } else { 8 };
-                }
-            } else {
-                result = if is_old { 2 } else { 4 };
-            }
-        }
-        i -= 1;
-    }
-    result
 }
 
 /// `HandleMessage`: start (the tick clock restarts), the time of day's toggle and reset, the scenario dialog, re-init,
@@ -1404,7 +1327,18 @@ fn tick(p: P) {
     // The log can open on this tick. Sample its state after advancing it.
     let ai_time = get!(r, mGameTime) as u32;
     crate::game_log::ee_game_log_tick(ai_time);
-    ee_sim::ai::next_game::schedule::ee_ai_update(ai_time, crate::game_log::ee_game_log_on());
+    if let Some((tick, hash)) = ee_sim::ai::next_game::schedule::Tick::begin(ai_time, crate::game_log::ee_game_log_on())
+    {
+        if let Some(sample) = hash {
+            let physics = object(p);
+            sample.write(physics.random.seed, physics.members.mInputMessagesProcessed);
+        }
+        let scripts = ee_sim::ai::next_game::ScriptInputs {
+            game_seed: crate::screens::ui_objects::ui().map(|ui| ui.seed()),
+            catalog: crate::cp_engine::ais(),
+        };
+        tick.update(scripts);
+    }
     let mut result = 0;
     if (view(|w| w.in_cinematic()) as i64) == 0 {
         result = with_scenario(|s| s.mGameResult) as i64;
@@ -1484,7 +1418,11 @@ fn physics_log(message: P, time: i32, select: u8) {
         let kind = crate::lle::nemsg::message_type(message);
         let record = crate::lle::nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
         let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
-        ee_sim::units::order_log::ee_units_order_log(player as u64, group as u64, kind, bytes, time as u32, select);
+        if let Some(line) =
+            ee_sim::units::order_log::ee_units_order_log(player as u64, group as u64, kind, bytes, time as u32, select)
+        {
+            crate::game_log::log_line_bytes(line.split('\0').next().unwrap_or_default().as_bytes());
+        }
     }
 }
 
@@ -1668,7 +1606,7 @@ fn swap_unit(old: P, new: P) {
         }
     }
     crate::gamecpp::calamity_objects::contagion_rust().swap_unit(
-        &mut ee_sim::tech::contagion_store_ffi::CppWorld,
+        &mut crate::gamecpp::calamity_io::GameContagion,
         old as u64,
         new as u64,
     );
@@ -1681,26 +1619,22 @@ fn swap_unit(old: P, new: P) {
 }
 
 /// `ProcessUnitSwaps`: every player but player 0 told, each pair swapped and both units released, the queue cleared.
-fn process_unit_swaps(p: P) {
-    if h(O::SwapCount, p, &[]) <= 0 {
-        return;
-    }
-    for i in 1..num_players() {
-        h(O::PlayerUnitsSwapped, player_at(i), &[p as i64]);
-    }
-    let mut k = 0;
-    while k < h(O::SwapCount, p, &[]) {
-        let old = hp(O::SwapOld, p, &[k]);
-        let new = hp(O::SwapNew, p, &[k]);
-        swap_unit(old, new);
-        // SAFETY: the swap's live units
-        {
+fn process_unit_swaps() {
+    ee_sim::app::active::flush_swaps(
+        |swaps| {
+            #[cfg(not(test))]
+            for i in 1..num_players() {
+                ee_sim::units::player_kind::ee_units_player_units_swapped_kind(player_at(i) as *mut c_void, swaps);
+            }
+            #[cfg(test)]
+            let _ = swaps;
+        },
+        |old, new| {
+            swap_unit(old, new);
             ee_sim::units::cu_fwd_view::unit_dereference(old as u64);
             ee_sim::units::cu_fwd_view::unit_dereference(new as u64);
-        }
-        k += 1;
-    }
-    h(O::SwapClear, p, &[]);
+        },
+    );
 }
 
 /// `UpdateTiming`: the ticks per game second and the tick's length (s and ms) from the tick rate and the game speed.
@@ -1714,16 +1648,6 @@ fn update_timing(p: P) {
     set!(r, mTickSeconds, 1.0f32 / get!(r, mTicksPerGameSecond));
     set!(r, mTickTime, get!(r, mTickSeconds) * 1000.0f32);
     set!(r, mTickTimeMs, lrintf(get!(r, mTickTime)) as i32);
-}
-
-/// `QueueUnitSwap`: `old` replaced by `new` at the next flush, both referenced.
-fn queue_unit_swap(p: P, old: P, new: P) {
-    // SAFETY: the swap's live units
-    {
-        ee_sim::units::cu_fwd_view::unit_reference(old as u64);
-        ee_sim::units::cu_fwd_view::unit_reference(new as u64);
-    }
-    h(O::SwapPush, p, &[old as i64, new as i64]);
 }
 
 /// `UpdateAreaEffectsClock`: the area effects tick once per 2 s of game time.
@@ -1960,10 +1884,6 @@ fn explicit_hud_times_split_at_minute_boundaries() {
     }
 }
 
-pub fn ee_physics_unit_swap_kind(p: *mut c_void, unit: *mut c_void) -> i32 {
-    unit_swap_kind(this(p), unit as P)
-}
-
 pub fn ee_physics_handle_message(p: *mut c_void, message: u32, parameter1: *mut c_void, _parameter2: *mut c_void) {
     handle_message(this(p), message, parameter1 as usize)
 }
@@ -1988,10 +1908,6 @@ pub fn ee_physics_post(p: *mut c_void, message: u32) -> i32 {
 
 pub fn ee_physics_update_timing(p: *mut c_void) {
     update_timing(this(p))
-}
-
-pub fn ee_physics_queue_unit_swap(p: *mut c_void, old: *mut c_void, new: *mut c_void) {
-    queue_unit_swap(this(p), old as P, new as P)
 }
 
 #[cfg(test)]

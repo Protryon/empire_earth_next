@@ -360,11 +360,11 @@ impl OrderWorld for Game<'_> {
 /// for a human `player`'s message of type
 /// `ty` (its `EEMRecord::mRecord` bytes, or empty for a message that is not a record) at game time `time`;
 /// `group` is the player's `mActiveGroup`.
-pub fn ee_units_order_log(player: u64, group: u64, ty: u8, bytes: &[u8], time: u32, select: u8) {
+pub fn ee_units_order_log(player: u64, group: u64, ty: u8, bytes: &[u8], time: u32, select: u8) -> Option<String> {
     if player == 0 {
-        return;
+        return None;
     }
-    let line = crate::units::rec::with_read(|t| {
+    crate::units::rec::with_read(|t| {
         let w = crate::world::WorldView::global(t)?;
         let p = (0..w.num_players() as usize).find_map(|i| w.player(i).filter(|p| p.handle() == player))?;
         if !crate::units::uu_direct::with_game(|g| g.is_human(player)) {
@@ -379,10 +379,7 @@ pub fn ee_units_order_log(player: u64, group: u64, ty: u8, bytes: &[u8], time: u
         } else {
             order_line(ty, &Wire { ty, record: bytes }, &mut w, u64::from(time), id)
         }
-    });
-    if let Some(line) = line {
-        (crate::host::game().ee_game_log_line)(line.split('\0').next().unwrap_or_default().as_bytes());
-    }
+    })
 }
 
 #[cfg(test)]

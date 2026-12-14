@@ -648,9 +648,7 @@ fn missile_sweep() {
                     crate::gamecpp::gameops_direct::cx_set_flight_time(m, &[300], &[]);
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
-                let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr();
-                // SAFETY: the live world, under the world lock
-                super::sed_host::ee_rts_world_flush_queued_placements(world as usize);
+                ee_sim::units::placement::flush();
                 h(O::PlayerAddPendingUnits, owner, &[]);
                 let mut t = 0;
                 while t < 120
@@ -707,7 +705,7 @@ pub fn sight_capture_sweep() {
     }
     if n > 1 {
         let last = crate::gamecpp::records::g_player((n - 1) as usize);
-        crate::gamecpp::cheats::explore_unseen(last);
+        ee_sim::units::tile_sight_host::explore_unseen(last as u64);
         h(O::MapFogSeen, last, &[]);
     }
     // two full cycles of the checksum's 64 x 64 windows

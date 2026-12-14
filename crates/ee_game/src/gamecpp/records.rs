@@ -501,29 +501,9 @@ pub fn unit_next(u: P) -> P {
     with_units(|units| units.get_by_handle(u as u64).map_or(0, |unit| units.handle_of_opt(unit.rts.mNext) as P))
 }
 
-/// `unit->mTileNode->mNext` (`which` 0) or `->mPrev` (1): the unit's neighbours in the world's chain.
-fn tile_link(u: P, which: usize) -> P {
-    try_with_unit(u, |unit| {
-        let Some(link) = unit.tile_node else {
-            return 0;
-        };
-        if which == 0 {
-            link.next
-        } else {
-            link.prev
-        }
-    })
-    .unwrap_or(0)
-}
-
-/// `static_cast<EEUnit*>(unit->mTileNode->mNext)`
+/// The following unit in the world's x-sorted chain.
 pub fn unit_tile_next(u: P) -> P {
-    tile_link(u, 0)
-}
-
-/// `static_cast<EEUnit*>(unit->mTileNode->mPrev)`
-pub fn unit_tile_prev(u: P) -> P {
-    tile_link(u, 1)
+    try_with_unit(u, |unit| unit.tile_node.map_or(0, |link| link.next)).unwrap_or(0)
 }
 
 /// `player->IsHuman()` (its kind tag)

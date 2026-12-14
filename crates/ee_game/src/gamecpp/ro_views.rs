@@ -27,7 +27,6 @@ use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
-use super::globals;
 use super::rast::{
     frame_viewport, rast, scene, view_rectangle, world_render_terrain_mut, world_terrain, BLEND_INV_SRC_ALPHA,
     BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL, CULL_NONE, Z_BUFFER_TEST_ONLY,
@@ -785,15 +784,9 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
 
 // ---- EEEffect's storm bounds (EEEffectHost.cpp)
 
-/// A `U2DRectangle<long>` as the C++ stores it: bottom, left, right, top.
-pub struct EeGameCppTileBounds {
-    bottom: i32,
-    left: i32,
-    right: i32,
-    top: i32,
-}
+use ee_sim::world::environment::StormRect;
 
-fn fx_put_bounds(out: &mut EeGameCppTileBounds, b: &[i32; 4]) {
+fn fx_put_bounds(out: &mut StormRect, b: &[i32; 4]) {
     out.left = b[0] as i32;
     out.top = b[1] as i32;
     out.right = b[2] as i32;
@@ -805,7 +798,7 @@ fn fx_put_bounds(out: &mut EeGameCppTileBounds, b: &[i32; 4]) {
 ///
 /// # Safety
 /// `effect` is a live effect, `bounds` its caller's rectangle.
-pub fn ee_gamecpp_fx_storm_move(effect: *mut c_void, x: i32, y: i32, out: &mut EeGameCppTileBounds) {
+pub fn ee_gamecpp_fx_storm_move(effect: *mut c_void, x: i32, y: i32, out: &mut StormRect) {
     let mut b = [out.left as i32, out.top as i32, out.right as i32, out.bottom as i32];
     if exec_rv(RvCmd::StormMove(effect, x as i32, y as i32, &mut b)) != 0 {
         fx_put_bounds(out, &b);
@@ -813,7 +806,7 @@ pub fn ee_gamecpp_fx_storm_move(effect: *mut c_void, x: i32, y: i32, out: &mut E
 }
 
 /// EEEffect::GetBounds: the storm's tiles' bounds, written when it has tiles.
-pub fn ee_gamecpp_fx_storm_bounds(record: *const c_void, bounds: &mut EeGameCppTileBounds) {
+pub fn ee_gamecpp_fx_storm_bounds(record: *const c_void, bounds: &mut StormRect) {
     let mut b = [0i32; 4];
     if ee_gfx_storm_bounds(super::records::ref_of(record.cast::<EeGfxEffectRecord>()), &mut b) {
         fx_put_bounds(bounds, &b);

@@ -84,12 +84,12 @@ pub fn game_options_ptr() -> usize {
 
 /// `gWorld.mGhostUnitsLock->Enter()`.
 pub fn ghosts_lock_enter() {
-    crate::gamecpp::ghost_lock(true)
+    crate::sim_world::shared().ghost_units.enter()
 }
 
 /// `gWorld.mGhostUnitsLock->Leave()`.
 pub fn ghosts_lock_leave() {
-    crate::gamecpp::ghost_lock(false)
+    crate::sim_world::shared().ghost_units.leave()
 }
 
 // ---- plain globals

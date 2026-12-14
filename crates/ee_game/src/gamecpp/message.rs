@@ -1167,7 +1167,8 @@ pub fn msg_resource(pl: P, how: i64, r: i64, amount: i64, from: i64) {
             *trade = trade.wrapping_add(amount as i32);
         }
         _ => {
-            md::add_tribute(pl, from as i32, r as i32, amount as i32);
+            ee_sim::units::player_stats::Tribute { resource: r as i32, amount: amount as i32 }
+                .record(pl as u64, from != 0);
         }
     }
 }

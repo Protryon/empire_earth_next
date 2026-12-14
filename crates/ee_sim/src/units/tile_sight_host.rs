@@ -212,3 +212,8 @@ pub fn sight_near(player: u64, [x, y]: [f32; 2], radius: f32, shared: bool, add:
         })
     });
 }
+
+/// Explore previously unseen tiles in a single whole-map sight capture.
+pub fn explore_unseen(player: u64) {
+    crate::app::sight_capture::whole(Sight::ExploreUnseen, player, || map_sight(Sight::ExploreUnseen, player));
+}

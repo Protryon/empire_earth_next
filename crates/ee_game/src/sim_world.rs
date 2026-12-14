@@ -21,7 +21,12 @@ use ee_sim::World;
 type WorldStore = parking_lot::ReentrantMutex<WorldAccess>;
 
 fn owned_world() -> WorldStore {
-    WorldStore::new(WorldAccess::new(World::new()))
+    let mut world = World::new();
+    // The cache may contain assets loaded before the game hooks were registered.
+    // Bind this session to its existing slots before the first shared borrow.
+    std::sync::Arc::get_mut(&mut world.shared).expect("new world's shared records").models =
+        ee_render::model_cache::cache().model_reader();
+    WorldStore::new(WorldAccess::new(world))
 }
 
 #[derive(Default)]
@@ -294,7 +299,7 @@ fn in_render_draw_pass() -> bool {
     IN_RENDER_DRAW_PASS.with(Cell::get)
 }
 
-/// State requests retain all draw-pass and guard checks. Recording requests
+/// State requests retain all draw-pass and guard checks. Other requests
 /// clone only the independent session handle while under the reentrant lock.
 #[cfg(not(test))]
 pub(crate) fn read_request(caller: &'static Location<'static>, request: ee_sim::world::game_hooks::ReadRequest<'_>) {

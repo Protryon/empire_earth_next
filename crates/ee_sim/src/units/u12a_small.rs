@@ -6,13 +6,12 @@
 //! records or its location: `ClearGarrison`, `ClearCollisionState`, the squared distances.
 
 use crate::combat::cg_query::CaptureScope;
+use crate::units::cu_body::ComplexService;
 use crate::units::cu_body::{
     CuHost, EE_UNITS_CU_CLEAR_HOLDER_FIELD, EE_UNITS_CU_DEREFERENCE, EE_UNITS_CU_HOLDER, EE_UNITS_CU_OWNER,
 };
 use crate::units::cu_cargo::EE_UNITS_CU_REFERENCE;
-use crate::units::cu_life::EE_UNITS_CU_AFFECTING_COUNT;
 use crate::units::cu_small::{EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_RESET_COMPLEX, EE_UNITS_CU_S_RESET_UNIT};
-use crate::units::cu_world::EE_UNITS_CU_AFFECTING_KIND;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
 // ---- the statements (`op`; the answer). `a` is another object, `b`, `c` values, `f` floats.
@@ -28,8 +27,6 @@ pub const EE_UNITS_CU_T_PM_SET_LOCATION: i32 = 12003;
 pub const EE_UNITS_CU_T_PM_SET_MODEL: i32 = 12004;
 /// `mPhysicalModel.SetScale(GetUnitClass()->GetTileSize())`
 pub const EE_UNITS_CU_T_PM_SET_TILE_SCALE: i32 = 12005;
-/// a unit from the pool (from the heap with `EE_UNIT_POOL=0`: `b`); no unit yet
-pub const EE_UNITS_CU_T_POOL_NEW: i32 = 12006;
 /// `Init(class, transformation, player, goal queue count)`: `a` the four words
 pub const EE_UNITS_CU_T_INIT: i32 = 12007;
 /// `mWeaponTagPoint`
@@ -45,10 +42,10 @@ fn q<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64, c: i64) 
     h.cu(op, unit, a, b, c, &mut [0.0; 4])
 }
 
-/// A statement on no unit (the pool's): `a` is 1, because the host's preamble reads the unit's class unless `a` names
-/// an object.
-fn pool<H: CuHost + ?Sized>(h: &mut H, op: i32, b: i64, c: i64) -> i64 {
-    h.cu(op, 0, 1, b, c, &mut [0.0; 4])
+fn allocate<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
+    let mut unit = 0;
+    h.service(ComplexService::Create { heap, unit: &mut unit });
+    unit
 }
 
 fn move_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tiles: bool) {
@@ -82,7 +79,7 @@ pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64) {
 
 /// `EEComplexUnit::Create()`: a pool unit reset to its defaults.
 pub fn create<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
-    let unit = pool(h, EE_UNITS_CU_T_POOL_NEW, i64::from(heap), 0) as u64;
+    let unit = allocate(h, heap);
     for op in [EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_RESET_UNIT, EE_UNITS_CU_S_RESET_COMPLEX] {
         q(h, op, unit, 0, 0, 0);
     }
@@ -92,7 +89,7 @@ pub fn create<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
 /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: a pool unit initialised (`args` the
 /// four words).
 pub fn create_init<H: CuHost + ?Sized>(h: &mut H, heap: bool, args: u64) -> u64 {
-    let unit = pool(h, EE_UNITS_CU_T_POOL_NEW, i64::from(heap), 0) as u64;
+    let unit = allocate(h, heap);
     q(h, EE_UNITS_CU_T_INIT, unit, args, 0, 0);
     unit
 }
@@ -131,14 +128,7 @@ pub fn clear_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `HasEffect(kind)`: whether an area effect of a kind acts on the unit (`GetEffect` into a dummy).
 pub fn has_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> bool {
-    let mut k = 0;
-    while k < q(h, EE_UNITS_CU_AFFECTING_COUNT, unit, 0, 0, 0) {
-        if q(h, EE_UNITS_CU_AFFECTING_KIND, unit, 0, k, 0) == kind {
-            return true;
-        }
-        k += 1;
-    }
-    false
+    crate::units::cu_world::get_effect(h, unit, kind).is_some()
 }
 
 /// `ClearGarrison()`.
@@ -276,15 +266,7 @@ pub mod game {
 
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
     pub fn cu_create_init(class: u64, transformation: u64, player: u64, goal_queues: u32) -> u64 {
-        let unit = crate::units::cu_body::CuHost::cu(
-            &mut Game::default(),
-            EE_UNITS_CU_T_POOL_NEW,
-            0,
-            0,
-            i64::from(heap()),
-            0,
-            &mut [0.0; 4],
-        ) as u64;
+        let unit = allocate(&mut Game::default(), heap());
         crate::units::cu_life::game::ee_units_cu_init(unit, (class, transformation, player, goal_queues));
         unit
     }
@@ -307,11 +289,30 @@ mod tests {
 
     #[derive(Default)]
     struct Rec {
+        allocations: Vec<(bool, usize)>,
+        templates: Vec<usize>,
         log: Vec<(i32, u64, u64, i64, i64, [f32; 3])>,
         answers: Vec<(i32, i64)>,
     }
 
     impl CuHost for Rec {
+        fn affecting_effects(&mut self, _: u64) -> Vec<crate::ids::AreaEffectHandle> {
+            (1..=2).filter_map(crate::ids::AreaEffectHandle::from_raw).collect()
+        }
+        fn service(&mut self, request: ComplexService<'_>) {
+            match request {
+                ComplexService::Create { heap, unit } => {
+                    self.allocations.push((heap, self.log.len()));
+                    *unit = 0x500;
+                }
+                ComplexService::Template { effect, result } => {
+                    self.templates.push(effect.raw());
+                    *result = (5, 0);
+                }
+                _ => unreachable!(),
+            }
+        }
+
         fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
             self.log.push((op, unit, a, b, c, [f[0], f[1], f[2]]));
             self.answers.iter().find(|e| e.0 == op).map_or(0, |e| e.1)
@@ -359,17 +360,15 @@ mod tests {
 
     #[test]
     fn the_pool_bodies_in_the_originals_order() {
-        let mut r = Rec { answers: vec![(EE_UNITS_CU_T_POOL_NEW, 0x500)], ..Default::default() };
+        let mut r = Rec::default();
         assert_eq!(create(&mut r, true), 0x500);
-        assert_eq!(
-            ops(&r),
-            [EE_UNITS_CU_T_POOL_NEW, EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_RESET_UNIT, EE_UNITS_CU_S_RESET_COMPLEX]
-        );
-        assert_eq!(r.log[0].3, 1);
-        assert!(r.log[1..].iter().all(|e| e.1 == 0x500));
-        let mut r = Rec { answers: vec![(EE_UNITS_CU_T_POOL_NEW, 0x500)], ..Default::default() };
+        assert_eq!(r.allocations, [(true, 0)]);
+        assert_eq!(ops(&r), [EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_RESET_UNIT, EE_UNITS_CU_S_RESET_COMPLEX]);
+        assert!(r.log.iter().all(|e| e.1 == 0x500));
+        let mut r = Rec::default();
         assert_eq!(create_init(&mut r, false, 0x90), 0x500);
-        assert_eq!(r.log[1], (EE_UNITS_CU_T_INIT, 0x500, 0x90, 0, 0, [0.0; 3]));
+        assert_eq!(r.allocations, [(false, 0)]);
+        assert_eq!(r.log[0], (EE_UNITS_CU_T_INIT, 0x500, 0x90, 0, 0, [0.0; 3]));
         assert!(pool_off(Some(b"0")) && pool_off(Some(b"0x")) && !pool_off(Some(b"1")) && !pool_off(None));
         assert!(!pool_off(Some(b"")));
     }
@@ -412,15 +411,9 @@ mod tests {
         let mut r = Rec::default();
         clear_holder(&mut r, 1);
         assert_eq!(ops(&r), [EE_UNITS_CU_HOLDER, EE_UNITS_CU_CLEAR_HOLDER_FIELD]);
-        let mut r = Rec {
-            answers: vec![(EE_UNITS_CU_AFFECTING_COUNT, 2), (EE_UNITS_CU_AFFECTING_KIND, 5)],
-            ..Default::default()
-        };
+        let mut r = Rec::default();
         assert!(has_effect(&mut r, 1, 5) && !has_effect(&mut r, 1, 6));
-        assert_eq!(
-            r.log.iter().filter(|e| e.0 == EE_UNITS_CU_AFFECTING_KIND).map(|e| e.3).collect::<Vec<_>>(),
-            [0, 0, 1]
-        );
+        assert_eq!(r.templates, [1, 1, 2]);
     }
 
     #[test]

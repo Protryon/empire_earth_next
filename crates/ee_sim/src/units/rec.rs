@@ -126,7 +126,7 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
 
 /// Resolve a unit and a linked record under the same World borrow.
 #[inline]
-pub(super) fn with_world_unit<R>(handle: u64, read: impl FnOnce(&crate::World, &Unit) -> R) -> Option<R> {
+pub(crate) fn with_world_unit<R>(handle: u64, read: impl FnOnce(&crate::World, &Unit) -> R) -> Option<R> {
     if handle == 0 {
         return None;
     }
@@ -432,7 +432,7 @@ pub(crate) fn with_graphic_fields<R>(object: u64, f: impl FnOnce(&EeDataGraphicO
     if object == 0 {
         return None;
     }
-    let fields = (crate::host::game().ee_units_gobj_fields)(object)?;
+    let fields = crate::world::game_hooks::shared().graphics.fields(object)?;
     Some(f(&fields))
 }
 

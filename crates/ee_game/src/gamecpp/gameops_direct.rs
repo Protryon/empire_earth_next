@@ -30,6 +30,10 @@ mod stubs {
         unreachable!("UnTileNode: no C++ in the tests")
     }
 
+    pub(crate) fn unit_position(_: P) -> ee_base::math::types::Ge3DPoint {
+        unreachable!("unit position requires a running world")
+    }
+
     pub(crate) fn un_position(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UnPosition: no C++ in the tests")
     }
@@ -58,20 +62,8 @@ mod stubs {
         unreachable!("CxLocation: no C++ in the tests")
     }
 
-    pub(crate) fn pw_complex_create() -> P {
-        unreachable!("the loaded ghost's complex unit: no C++ in the tests")
-    }
-
-    pub(crate) fn pw_cx_init_unit(_: P, _: P, _: P) {
-        unreachable!("EEUnit::Init: no C++ in the tests")
-    }
-
     pub(crate) fn pw_cx_set_placement(_: P, _: &ee_base::math::types::GeTransformation) {
         unreachable!("SetLocation: no C++ in the tests")
-    }
-
-    pub(crate) fn pw_unit_create(_: P, _: i64, _: i64, _: P) -> P {
-        unreachable!("EEUnit::Create: no C++ in the tests")
     }
 
     pub(crate) fn pw_gather_goal(_: P) -> P {
@@ -571,7 +563,7 @@ mod imp {
     use ee_sim::world::view::{UnitView, WorldRead};
 
     use crate::screens::area_effect_ffi::{ee_screens_ae_radius, ee_screens_ael_add};
-    use crate::screens::civ_whole_ffi::{ee_screens_ael_remove, ee_screens_aem_find};
+    use crate::screens::civ_whole_ffi::ee_screens_ael_remove;
 
     use super::super::records as rec;
     use super::super::{map, rast, P};
@@ -586,7 +578,6 @@ mod imp {
     use ee_sim::units::cu_more::game::ee_units_cu_more;
     use ee_sim::units::eu_body::game::ee_units_eu_body;
     use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
-    use ee_sim::units::eu_more::game::ee_units_eu_more;
     use ee_sim::units::goal_calls::ee_units_goal_new_call;
     use ee_sim::units::goal_calls::ee_units_goal_new_location;
     use ee_sim::units::goal_calls::ee_units_goal_new_point;
@@ -679,7 +670,7 @@ mod imp {
     }
 
     /// `EEUnit::GetPosition`: a complex unit's model's location, else the centre of its tile at ground height.
-    fn unit_position(u: P) -> Ge3DPoint {
+    pub(crate) fn unit_position(u: P) -> Ge3DPoint {
         if complex_cast(u) != 0 {
             let t = location(u);
             return Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
@@ -863,39 +854,9 @@ mod imp {
 
     // ---- the loaded ghosts' units and the gather goals' units (player/tech round 13: were EESaveLoad.cpp's Pw cases)
 
-    /// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, ...)`: a new complex unit (one reference).
-    pub(crate) fn pw_complex_create() -> P {
-        // SAFETY: the units' own constructor (no unit, no arguments)
-        {
-            ee_units_cu_tiny(
-                ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_CREATE,
-                std::ptr::null_mut(),
-                std::ptr::null(),
-                0,
-                0,
-                0.0,
-                0.0,
-                0.0,
-            ) as P
-        }
-    }
-
-    /// `cx->EEUnit::Init(class, player)`.
-    pub(crate) fn pw_cx_init_unit(cx: P, class: P, player: P) {
-        // SAFETY: the new complex unit, a live class and player
-        {
-            ee_units_eu_more(ee_sim::units::eu_more::EE_UNITS_EUM_DO_INIT_COMPLEX, v(cx), v(class), 0, player as i64)
-        }
-    }
-
     /// `cx->mPhysicalModel.SetLocation(t)`.
     pub(crate) fn pw_cx_set_placement(cx: P, t: &GeTransformation) {
         *location(cx) = *t;
-    }
-
-    /// `EEUnit::Create(class, x, y, player)`: a new simple unit (`new EEUnit`, then its Init; the class host's case).
-    pub(crate) fn pw_unit_create(class: P, x: i64, y: i64, player: P) -> P {
-        ee_sim::units::eu_more::game::create_unit(class as u64, [x as i32, y as i32], player as u64) as P
     }
 
     /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
@@ -1751,14 +1712,32 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn ae_has(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        i64::from(ee_screens_aem_find(l(a[0]), l(a[1]) as f32, l(a[2]) as f32, l(a[3]) as u32, false, None).is_some())
+        i64::from(
+            ee_sim::world::game_hooks::area_records()
+                .find(
+                    ee_sim::tech::area_records::Search::Effect(l(a[0])),
+                    ee_base::math::types::Ge2DPoint { x: l(a[1]) as f32, y: l(a[2]) as f32 },
+                    l(a[3]) as u32,
+                    None,
+                )
+                .is_some(),
+        )
     }
 
     /// `AeHas2`.
     #[allow(unused_variables)]
     pub(crate) fn ae_has2(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        i64::from(ee_screens_aem_find(l(a[0]), l(a[1]) as f32, l(a[2]) as f32, l(a[3]) as u32, true, None).is_some())
+        i64::from(
+            ee_sim::world::game_hooks::area_records()
+                .find(
+                    ee_sim::tech::area_records::Search::Immunity(l(a[0])),
+                    ee_base::math::types::Ge2DPoint { x: l(a[1]) as f32, y: l(a[2]) as f32 },
+                    l(a[3]) as u32,
+                    None,
+                )
+                .is_some(),
+        )
     }
 
     /// `AeCreate`.

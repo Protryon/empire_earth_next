@@ -210,7 +210,7 @@ fn with_world_record<R>(apply: impl FnOnce(&mut WorldM) -> R) -> R {
 }
 
 pub fn world_units_first() -> usize {
-    with_world_record(|world| world.mUnits as usize)
+    ee_sim::world::game_hooks::world_units_first() as usize
 }
 
 /// Access one options record while its owner is live. The callback must
@@ -273,12 +273,13 @@ struct GameStateM {
     mChecksum: *mut ee_base::error::checksum::EeErrorChecksum,
 }
 
-/// `EEWorld` (ee/EEWorld.h): its two records, the dummy unit head, the two options, the camera control and voting.
+/// `EEWorld` (ee/EEWorld.h): its two records, the reserved chain slot, the two options, the camera control and voting.
 #[repr(C)]
 pub(crate) struct WorldM {
     pub(crate) rts: ee_sim::records::EeRtsWorldFields,
     pub(crate) fields: ee_sim::records::EeWorldFields,
-    pub(crate) mUnits: *mut c_void,
+    // Preserve following record offsets; the chain head is now owned by Units.
+    reserved_chain_head: usize,
     pub(crate) mGameOptions: GameOptionsM,
     pub(crate) mLobbyOptions: GameOptionsM,
     pub(crate) mCameraControl: crate::app::camera::EeAppCameraFields,
@@ -576,7 +577,7 @@ pub(crate) unsafe fn init_globals() {
     init_game_settings(&mut (*gGamePreferences.as_mut_ptr().cast::<GamePreferencesM>()).mSettings);
 
     let w = gWorld.as_mut_ptr().cast::<WorldM>();
-    (*w).mUnits = core::ptr::null_mut();
+    (*w).reserved_chain_head = 0;
     init_game_options(&mut (*w).mGameOptions);
     init_game_options(&mut (*w).mLobbyOptions);
     let cam = addr_of_mut!((*w).mCameraControl);
