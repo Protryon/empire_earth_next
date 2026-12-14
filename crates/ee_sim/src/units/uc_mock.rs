@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub human: bool,
     pub limit: i32,
     pub cargo_rooms: Vec<i32>,
     pub transport: crate::units::ucx_transports::tests::Transport,
@@ -304,6 +305,15 @@ impl UcHost for Mock {
     }
     fn unit_action_changed(&mut self, unit: u64) {
         self.changed_actions.push(unit)
+    }
+    fn human_owner(&mut self, _: u64) -> bool {
+        self.human
+    }
+    fn producer_type(&mut self, _: u64) -> i64 {
+        self.creation.unit_type
+    }
+    fn paratrooper_bomber(&mut self, _: u64) -> bool {
+        false
     }
     fn population_limit(&mut self, _: u64) -> i32 {
         self.limit

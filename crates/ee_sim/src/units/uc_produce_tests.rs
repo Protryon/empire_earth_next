@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 /// `sequences`; the searches answer `placed` and record their arguments.
 #[derive(Default)]
 struct Mock {
+    handed: Vec<(u64, u64)>,
+    changed: Vec<u64>,
     limit: i32,
     population: i32,
     aircraft: bool,
@@ -101,6 +103,33 @@ impl Production for Mock {
     }
 }
 impl UcHost for Mock {
+    fn human_owner(&mut self, _: u64) -> bool {
+        false
+    }
+    fn producer_type(&mut self, _: u64) -> i64 {
+        0
+    }
+    fn paratrooper_bomber(&mut self, _: u64) -> bool {
+        false
+    }
+    fn clear_goal_queue(&mut self, unit: u64) {
+        assert_eq!(unit, 9);
+        self.handed.clear()
+    }
+    fn goal_suits(&mut self, goal: u64, unit: u64) -> bool {
+        assert_eq!(unit, 9);
+        goal == 71
+    }
+    fn clone_goal(&mut self, goal: u64) -> u64 {
+        assert_eq!(goal, 71);
+        81
+    }
+    fn queue_goal(&mut self, unit: u64, goal: u64) {
+        self.handed.push((unit, goal))
+    }
+    fn unit_action_changed(&mut self, unit: u64) {
+        self.changed.push(unit)
+    }
     fn population_limit(&mut self, _: u64) -> i32 {
         self.limit
     }
@@ -236,7 +265,6 @@ fn the_queued_goals_are_handed_on() {
         .with_first_goal(70)
         .sequence(EE_UNITS_UC_QUEUE_LEN, 0, &[2, 2, 2])
         .sequence(EE_UNITS_UC_QUEUE_GOAL, 0, &[71, 72])
-        .answer(EE_UNITS_UC_GOAL_SUITS, 71, 1)
         .with_goal_kind(71, 4)
         .with_goal_kind(80, 1)
         .answer(EE_UNITS_UC_OUTER_SPHERE, 9, i64::from(0.25f32.to_bits()))
@@ -249,8 +277,8 @@ fn the_queued_goals_are_handed_on() {
     assert_eq!((moved.unit, moved.rings, moved.flags), (9, 2, [true, true, true, false]));
     assert_eq!(h.moved, [(80, [7., 0., 0.])]);
     assert_eq!((moved.x, moved.y, moved.point), (3, 0, [4., 3., 0.]));
-    assert!(h.log.contains(&(EE_UNITS_UC_QUEUE_GOAL_ON, 9, 80, 0)));
-    assert_eq!(h.count(EE_UNITS_UC_QUEUE_GOAL_ON), 1);
+    assert_eq!(h.handed, [(9, 80)]);
+    assert_eq!(h.changed, [9]);
     assert_eq!(h.count(EE_UNITS_UC_START_GOAL_ACTION), 1);
 }
 
@@ -261,8 +289,6 @@ fn a_citizens_attack_becomes_gathering() {
         .with_first_goal(70)
         .sequence(EE_UNITS_UC_QUEUE_LEN, 0, &[1, 1])
         .answer(EE_UNITS_UC_QUEUE_GOAL, 0, 71)
-        .answer(EE_UNITS_UC_GOAL_SUITS, 71, 1)
-        .answer(EE_UNITS_UC_GOAL_CLONE, 71, 81)
         .with_goal_kind(81, 2)
         .answer(EE_UNITS_UC_UNIT_CATEGORY, 9, 6)
         .with_target(81, 50)
@@ -270,6 +296,6 @@ fn a_citizens_attack_becomes_gathering() {
         .answer(EE_UNITS_UC_NEW_GATHER, 50, 82);
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     assert!(h.log.contains(&(EE_UNITS_UC_DELETE_GOAL, 81, 0, 0)));
-    assert!(h.log.contains(&(EE_UNITS_UC_QUEUE_GOAL_ON, 9, 82, 0)));
+    assert_eq!(h.handed, [(9, 82)]);
     assert_eq!(h.count(EE_UNITS_UC_GATHER_BEHAVIOR), 1);
 }

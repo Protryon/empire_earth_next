@@ -12,7 +12,7 @@ use std::ptr::null_mut;
 use crate::combat::goal_attack::attack_of;
 
 use crate::unit_ids::EEUnitGoalKind as K;
-use crate::units::goal_calls::{ee_units_goal_new_location, ee_units_goal_point};
+use crate::units::goal_calls::ee_units_goal_point;
 use crate::units::host_fwd::{graphic_effect, unit_model_state, world_float};
 use crate::units::rec::with_unit;
 use crate::units::rust_goal::*;
@@ -127,11 +127,6 @@ fn node_unit_class(n: &crate::world::tech_view::NodeView<'_>) -> Option<i32> {
 
 pub(super) fn technology_class(player: u64, tech: i32) -> u64 {
     tech_node(player, tech.into(), node_unit_class).flatten().map_or(0, |i| class_at(i as usize))
-}
-
-/// `player->IsHuman()`: its kind tag (player_kind.rs)
-fn is_human(player: u64) -> i64 {
-    i64::from(crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
 }
 
 /// `CreateUnitEffect` ignoring its output handle.
@@ -452,9 +447,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 as i64
         }
         // the new goals (EEUGRust::New*)
-        EE_UNITS_UC_NEW_LOCATION => {
-            ee_units_goal_new_location(false, f[0], f[1], f[2], true, false, 0.0, false, 0) as i64
-        }
         EE_UNITS_UC_NEW_GATHER => crate::units::goal_calls::gather(true, a, 0) as i64,
         EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
         EE_UNITS_UC_NEW_ATTACK_UNIT => crate::units::goal_calls::attack(false, other, b as u64, false) as i64,
@@ -562,8 +554,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_R_CONTINENT_OF => crate::units::host_fwd::cm().unit_continent_at(other) as i64,
         // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
-        // the players' (player_kind.rs: `IsHuman` is the kind tag; the rts lists are ee_game's)
-        EE_UNITS_UC_IS_HUMAN => is_human(crate::units::rec::unit_player_handle(unit)),
         // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
         // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies
         EE_UNITS_UC_POSITION | EE_UNITS_UCS_POSITION => {

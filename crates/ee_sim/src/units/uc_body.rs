@@ -778,6 +778,16 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected action change for unit {unit}");
     }
+    fn human_owner(&mut self, unit: u64) -> bool {
+        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+        kind_of(crate::units::rec::unit_player_handle(unit)) == EeUnitsPlayerKindTag::Human
+    }
+    fn producer_type(&mut self, unit: u64) -> i64 {
+        crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnitType as i32)).unwrap_or_default()
+    }
+    fn paratrooper_bomber(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsParatrooperBomber).unwrap_or_default()
+    }
     fn population_limit(&mut self, unit: u64) -> i32 {
         #[cfg(test)]
         panic!("unexpected population limit for {unit}");
