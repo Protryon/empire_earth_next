@@ -3,14 +3,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::c_void;
-
-/// Town `t`'s three addresses as ee_cp's town bodies take them (EETown.h: the object, its `EEAIArea`, its record).
-fn town_parts(t: u64) -> (*mut c_void, *mut c_void, *mut crate::cp::town::EeTownFields) {
-    let area = ptr(t);
-    (ptr(t), area, town(t))
-}
-
 /// `EEPlayer::RestartTowns` of player `p`: every town's `UpdateNearWater`, the last first.
 ///
 /// # Safety
@@ -21,8 +13,7 @@ pub fn restart_towns(p: u64) {
     for i in (0..n).rev() {
         let t = player_op(p, EE_UNITS_LISTS_TOWNS, ListOp::At(i));
         if t != 0 {
-            let (town, area, f) = town_parts(t);
-            crate::cp::town_game::update_near_water(town, area, f);
+            crate::cp::town_game::update_near_water(t);
         }
     }
 }
@@ -32,14 +23,8 @@ pub(super) fn ptr<T>(v: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(v as usize)
 }
 
-/// Town `t`'s record (an `EETown*`).
-fn town(t: u64) -> *mut crate::cp::town::EeTownFields {
-    crate::astar::objects::town_fields_ptr(t)
-}
-
 pub(super) fn refresh_town(town: u64) {
-    let (t, area, f) = town_parts(town);
-    crate::cp::town_game::ee_cp_town_refresh_patrol_group(t, area, f);
+    crate::cp::town_game::ee_cp_town_refresh_patrol_group(town);
 }
 
 use crate::cp::town_world::game::ee_cp_town_is_town_unit as g_cp_town_is_town_unit;
@@ -200,10 +185,7 @@ impl Areas for EeUnitsPlayerRefs {
     }
     fn can_take(&self, kind: AreaKind, area: i64, unit: i64) -> bool {
         match kind {
-            Town => {
-                let (t, a, f) = town_parts(area as u64);
-                town_game::can_take(t, a, f, unit as u64)
-            }
+            Town => town_game::can_take(area as u64, unit as u64),
             Herd => herd_game::can_take(area as u64, unit as u64, true),
         }
     }
@@ -212,18 +194,14 @@ impl Areas for EeUnitsPlayerRefs {
     }
     fn add(&mut self, kind: AreaKind, area: i64, unit: i64) -> bool {
         match kind {
-            Town => {
-                let (t, a, f) = town_parts(area as u64);
-                town_game::add_unit(t, a, f, unit as u64)
-            }
+            Town => town_game::add_unit(area as u64, unit as u64),
             Herd => herd_game::add_unit(area as u64, unit as u64),
         }
     }
     fn remove(&mut self, kind: AreaKind, area: i64, unit: i64) {
         match kind {
             Town => {
-                let (t, a, f) = town_parts(area as u64);
-                town_game::remove_unit(t, a, f, unit as u64);
+                town_game::remove_unit(area as u64, unit as u64);
             }
             Herd => {
                 herd_game::remove_unit(area as u64, unit as u64);
@@ -316,9 +294,8 @@ impl Areas for EeUnitsPlayerRefs {
         }
     }
     fn merge_members(&mut self, town: i64, old: i64) {
-        let (t, a, f) = town_parts(town as u64);
         if let Some(fields) = crate::astar::objects::town_fields_get(old as u64) {
-            town_game::ee_cp_town_merge(t, a, f, old as u64, &fields);
+            town_game::ee_cp_town_merge(town as u64, old as u64, &fields);
         }
     }
     fn group(&self, town: i64) -> i64 {
