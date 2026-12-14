@@ -96,11 +96,23 @@ pub fn own_pay_improvement(p: u64, class: u64, improvement: i32) {
     }
 }
 
-/// `EEPlayer::UnitPlaced` (1), `UnitTaken` (2, `flag`: swapped), `UnitCompleted` (3): the unit bookkeeping.
-pub fn own_unit(p: u64, what: u32, unit: u64, flag: bool) {
-    #[cfg(not(test))]
-    if let Some(r) = crate::units::player::refs_of(p) {
-        crate::units::player_units::run_units(&r, what, unit, (flag, false));
+/// Base bookkeeping also used by computer players before their AI notifications.
+#[cfg(not(test))]
+pub(crate) fn own_unit_placed(player: u64, unit: u64) {
+    if let Some(refs) = super::player::refs_of(player) {
+        super::player::with_ref(&refs, |p| p.unit_placed(unit as i64));
+    }
+}
+#[cfg(not(test))]
+pub(crate) fn own_unit_taken(player: u64, unit: u64, swapped: bool) {
+    if let Some(refs) = super::player::refs_of(player) {
+        super::player::with_ref(&refs, |p| p.unit_taken(unit as i64, swapped));
+    }
+}
+#[cfg(not(test))]
+pub(crate) fn own_unit_completed(player: u64, unit: u64) {
+    if let Some(refs) = super::player::refs_of(player) {
+        super::player::with_ref(&refs, |p| p.unit_completed(unit as i64));
     }
 }
 
@@ -198,7 +210,7 @@ pub fn can_produce(
 pub fn unit_placed(p: u64, unit: u64) {
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_placed(p, unit),
-        _ => own_unit(p, 1, unit, false),
+        _ => own_unit_placed(p, unit),
     }
 }
 
@@ -207,7 +219,7 @@ pub fn unit_placed(p: u64, unit: u64) {
 pub fn unit_taken(p: u64, unit: u64, swapped: bool) {
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_taken(p, unit, swapped),
-        _ => own_unit(p, 2, unit, swapped),
+        _ => own_unit_taken(p, unit, swapped),
     }
 }
 
@@ -216,7 +228,7 @@ pub fn unit_taken(p: u64, unit: u64, swapped: bool) {
 pub fn unit_completed(p: u64, unit: u64) {
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_completed(p, unit),
-        _ => own_unit(p, 3, unit, false),
+        _ => own_unit_completed(p, unit),
     }
 }
 

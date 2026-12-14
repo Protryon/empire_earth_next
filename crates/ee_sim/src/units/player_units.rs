@@ -1,6 +1,4 @@
-//! The player's unit bookkeeping and wonders (`EEPlayer`, EEPlayer.cpp; the player lane, round 2): the counts a
-//! player keeps of its units as the C++ bodies in their order over the player's host ([`PlayerHost`], the C++
-//! `EEPlayerHost`'s operations 25 on):
+//! Player unit bookkeeping and wonders in simulation order over [`PlayerHost`].
 //!
 //! - `AddUnit`, `UnitPlaced`, `UnitTaken`, `UnitCompleted`: the population, the end-of-game count (the vital
 //!   units), the vital buildings (the camouflage power on the first, off at the last), the capitols (the capitol
@@ -26,8 +24,6 @@
 
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
-
-use std::ffi::c_void;
 
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 
@@ -369,7 +365,7 @@ pub fn add_pending_units(player: u64, keep_id: bool, release: bool) {
     group_obj::with_player_groups_mut(player, group_obj::EeUnitsPlayerGroups::start_pending);
     visit_pending(player, |unit| {
         if let Some(refs) = crate::units::player::refs_of(player) {
-            run_units(&refs, 0, unit, (keep_id, false));
+            super::player::with_ref(&refs, |p| p.add_unit(unit as i64, keep_id));
         }
     });
     if release {
@@ -1091,39 +1087,6 @@ pub fn share_change(balance: i32, remove: bool, bonus: f32, bonus2: f32, limit: 
     } else {
         amount
     }
-}
-
-// ---- the C ABI
-/// Safe internal entry for `ee_units_player_units`.
-pub(crate) fn run_units(r: &EeUnitsPlayerRefs, action: u32, unit: u64, flags: (bool, bool)) -> i32 {
-    let x = unit as i64;
-    let (a, b) = flags;
-    crate::units::player::with_ref(r, |p| {
-        match action {
-            0 => p.add_unit(x, a),
-            1 => p.unit_placed(x),
-            2 => p.unit_taken(x, a),
-            3 => p.unit_completed(x),
-            4 => p.recount_population(),
-            5 => p.recount_heroes_and_teleporters(),
-            6 => return p.total_population(a, b),
-            7 => p.add_wonder(x, a),
-            8 => p.remove_wonder(x),
-            9 => p.add_wonder_power(x),
-            10 => p.remove_wonder_power(x),
-            11 => return p.num_heroes(a, b),
-            _ => p.update_free_unit_power(),
-        }
-        0
-    })
-}
-
-/// The unit bookkeeping on `unit` (`a`, `b` the flags): `what` 0 `AddUnit(unit, a keep id)`, 1 `UnitPlaced`, 2
-/// `UnitTaken(unit, a swapped)`, 3 `UnitCompleted`, 4 `RecountPopulation`, 5 `RecountHeroesAndTeleporters`, 6
-/// `GetTotalPopulation(a, b)`, 7 `AddWonder(unit, a loading)`, 8 `RemoveWonder`, 9 `AddWonderPower`, 10
-/// `RemoveWonderPower`, 11 `GetNumHeroes(a, b)`, 12 `UpdateFreeUnitPower` (the result: the count asked, else 0).
-pub fn ee_units_player_units(refs: &EeUnitsPlayerRefs, what: u32, unit: *mut c_void, a: bool, b: bool) -> i32 {
-    run_units(refs, what, unit as u64, (a, b))
 }
 
 /// `EEWorld::ApplyShareBonus` (`remove` false) and `RemoveShareBonus` over `World`'s owned players `0..num_players`.
