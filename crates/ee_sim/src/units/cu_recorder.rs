@@ -3,6 +3,112 @@ use super::{CuHost, UnitActions, UnitProperties, UnitServices};
 use crate::units::cu_records::Trace;
 
 impl<H: CuHost + ?Sized> UnitProperties for H {
+    fn command_type(&mut self, unit: u64) -> i64 {
+        self.record(Trace::CommandType, unit, 0, 0, 0, &mut [0.0; 4])
+    }
+    fn unit_tile(&mut self, unit: u64) -> i64 {
+        self.record(Trace::UnitTile, unit, 0, 0, 0, &mut [0.0; 4])
+    }
+    fn goal_queue_count(&mut self, unit: u64) -> i64 {
+        self.record(Trace::GoalQueueCount, unit, 0, 0, 0, &mut [0.0; 4])
+    }
+    fn hold_peer(&mut self, unit: u64, other: u64) {
+        self.record(Trace::HoldPeer, unit, other, 0, 0, &mut [0.0; 4]);
+    }
+    fn create_death_unit(&mut self, unit: u64) {
+        self.record(Trace::CreateDeathUnit, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn start_action(&mut self, unit: u64, action: i64) {
+        self.record(Trace::StartAction, unit, 0, action, 0, &mut [0.0; 4]);
+    }
+    fn play_effect(&mut self, unit: u64, technology: i64) {
+        self.record(Trace::PlayEffect, unit, 0, technology, 0, &mut [0.0; 4]);
+    }
+    fn clear_goals(&mut self, unit: u64) {
+        self.record(Trace::ClearGoals, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn update_jit(&mut self, unit: u64) {
+        self.record(Trace::UpdateJit, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn kill_cargo(&mut self, unit: u64) {
+        self.record(Trace::KillCargo, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn cancel_queued_production(&mut self, unit: u64) {
+        self.record(Trace::CancelQueuedProduction, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn release_fire_effect(&mut self, unit: u64) {
+        self.record(Trace::ReleaseFireEffect, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn release_conversion_effect(&mut self, unit: u64) {
+        self.record(Trace::ReleaseConversionEffect, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn update_camouflage(&mut self, unit: u64, action: i64) {
+        self.record(Trace::UpdateCamouflage, unit, 0, action, 0, &mut [0.0; 4]);
+    }
+    fn update_camouflage_command(&mut self, unit: u64) {
+        self.record(Trace::UpdateCamouflageCommand, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn link_part_to(&mut self, unit: u64, part: u64) {
+        self.record(Trace::LinkPartTo, unit, part, 0, 0, &mut [0.0; 4]);
+    }
+    fn add_build_target_unit(&mut self, unit: u64, target: u64) {
+        self.record(Trace::AddBuildTargetUnit, unit, target, 0, 0, &mut [0.0; 4]);
+    }
+    fn release_cargo(&mut self, unit: u64, cargo: u64) {
+        self.record(Trace::ReleaseCargo, unit, cargo, 0, 0, &mut [0.0; 4]);
+    }
+    fn take_off_map(&mut self, unit: u64, other: u64) {
+        self.record(Trace::TakeOffMap, unit, other, 0, 0, &mut [0.0; 4]);
+    }
+    fn set_animation_state(&mut self, unit: u64, animation: i64) {
+        self.record(Trace::SetAnimationState, unit, 0, animation, 0, &mut [0.0; 4]);
+    }
+    fn update_water_state_off(&mut self, unit: u64) {
+        self.record(Trace::UpdateWaterStateOff, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn set_hit_points(&mut self, unit: u64, hit_points: i64) {
+        self.record(Trace::SetHitPoints, unit, 0, hit_points, 0, &mut [0.0; 4]);
+    }
+    fn clear_gathered_resource(&mut self, unit: u64) {
+        self.record(Trace::ClearGatheredResource, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn clear_goal_queue(&mut self, unit: u64, index: i64) {
+        self.record(Trace::ClearGoalQueue, unit, 0, index, 0, &mut [0.0; 4]);
+    }
+    fn pay_insurance(&mut self, unit: u64, amount: f32) {
+        self.record(Trace::PayInsurance, unit, 0, i64::from(amount.to_bits()), 0, &mut [0.0; 4]);
+    }
+    fn copy_animation(&mut self, unit: u64, other: u64) {
+        self.record(Trace::CopyAnimation, unit, other, 0, 0, &mut [0.0; 4]);
+    }
+    fn clear_holder(&mut self, unit: u64) {
+        self.record(Trace::ClearHolder, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn set_owner(&mut self, unit: u64, owner: u64) {
+        self.record(Trace::SetOwner, unit, owner, 0, 0, &mut [0.0; 4]);
+    }
+    fn release_heal_effect(&mut self, unit: u64) {
+        self.record(Trace::ReleaseHealEffect, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn release_sound(&mut self, unit: u64) {
+        self.record(Trace::ReleaseSound, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn copy_sound(&mut self, unit: u64, other: u64) {
+        self.record(Trace::CopySound, unit, other, 0, 0, &mut [0.0; 4]);
+    }
+    fn set_animation_frame(&mut self, unit: u64, frame: i64) {
+        self.record(Trace::SetAnimationFrame, unit, 0, frame, 0, &mut [0.0; 4]);
+    }
+    fn copy_animation_frame(&mut self, unit: u64, other: u64) {
+        self.record(Trace::CopyAnimationFrame, unit, other, 0, 0, &mut [0.0; 4]);
+    }
+    fn patrol_remove(&mut self, unit: u64) {
+        self.record(Trace::PatrolRemove, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn patrol_dereference(&mut self, unit: u64) {
+        self.record(Trace::PatrolDereference, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
         self.record(Trace::AtcRemoveAirport, unit, 0, traffic_type, 0, &mut [0.0; 4]);
     }
@@ -108,6 +214,37 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
 }
 
 impl<H: CuHost + ?Sized> UnitServices for H {
+    fn reference_other(&mut self, unit: u64, other: u64) {
+        self.record(Trace::ReferenceOther, unit, other, 0, 0, &mut [0.0; 4]);
+    }
+    fn clear_references(&mut self, unit: u64) {
+        self.record(Trace::ClearReferences, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn reset_complex(&mut self, unit: u64) {
+        self.record(Trace::ResetComplex, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn free_node(&mut self, unit: u64) {
+        self.record(Trace::FreeNode, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn reset_rts(&mut self, unit: u64) {
+        self.record(Trace::ResetRts, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn generated_count(&mut self, unit: u64) -> i64 {
+        self.record(Trace::GeneratedCount, unit, 0, 0, 0, &mut [0.0; 4])
+    }
+    fn reset_unit(&mut self, unit: u64) {
+        self.record(Trace::ResetUnit, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn action_changed(&mut self, unit: u64) {
+        self.record(Trace::ActionChanged, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn unit_action_changed(&mut self, unit: u64, other: u64) {
+        self.record(Trace::UnitActionChanged, unit, other, 0, 0, &mut [0.0; 4]);
+    }
+    fn unit_copy_from(&mut self, unit: u64, other: u64) {
+        self.record(Trace::UnitCopyFrom, unit, other, 0, 0, &mut [0.0; 4]);
+    }
+
     fn unit_taken(&mut self, unit: u64, suppress: bool) {
         self.record(Trace::UnitTaken, unit, 0, i64::from(suppress), 0, &mut [0.0; 4]);
     }
@@ -210,6 +347,13 @@ impl<H: CuHost + ?Sized> UnitServices for H {
 }
 
 impl<H: CuHost + ?Sized> UnitActions for H {
+    fn has_camouflage(&mut self, unit: u64) -> bool {
+        self.record(Trace::HasCamouflage, unit, 0, 0, 0, &mut [0.0; 4]) != 0
+    }
+    fn camouflage_set(&mut self, unit: u64) -> i64 {
+        self.record(Trace::CamouflageSet, unit, 0, 0, 0, &mut [0.0; 4])
+    }
+
     fn insurance_sound(&mut self, unit: u64) -> i64 {
         self.record(Trace::InsuranceSound, unit, 0, 0, 0, &mut [0.0; 4])
     }

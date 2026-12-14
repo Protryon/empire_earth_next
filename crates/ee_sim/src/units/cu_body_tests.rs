@@ -94,7 +94,7 @@ fn kill_releases_the_world_in_order() {
         .sequence(Trace::Read(Query::Holder), 0, &[80, 80])
         .answer(Trace::Read(Query::Class(ClassField::AirTrafficType)), 0, 2)
         .answer(Trace::Read(Query::NextPart), 0, 90)
-        .sequence(Trace::Other(EE_UNITS_CU_GOAL_QUEUE_COUNT), 0, &[2, 2, 2]);
+        .sequence(Trace::GoalQueueCount, 0, &[2, 2, 2]);
     kill(&mut h, 1, true, false, false);
     assert_eq!(h.count(Trace::UpdateFreeUnitPower), 2);
     assert!(h.log.contains(&(Trace::ResetStatistics, 0, 1, 0)));
@@ -102,18 +102,18 @@ fn kill_releases_the_world_in_order() {
     assert!(h.log.contains(&(Trace::Dereference, 70, 0, 0)));
     assert!(h.log.contains(&(Trace::Dereference, 80, 0, 0)));
     assert!(h.log.contains(&(Trace::AtcRemoveCargo, 0, 2, 0)));
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_START_ACTION), 0, 6000, 0)));
+    assert!(h.log.contains(&(Trace::StartAction, 0, 6000, 0)));
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_KILL_PART), 90, 1, 0)));
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_CLEAR_GOAL_QUEUE)), 2);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_CANCEL_QUEUED_PRODUCTION)), 1);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_CREATE_DEATH_UNIT)), 0);
+    assert_eq!(h.count(Trace::ClearGoalQueue), 2);
+    assert_eq!(h.count(Trace::CancelQueuedProduction), 1);
+    assert_eq!(h.count(Trace::CreateDeathUnit), 0);
     // the order of the releases
     let ops = h.ops();
     let at = |op| ops.iter().position(|&o| o == op).unwrap();
     assert!(at(Trace::UnitTaken) < at(Trace::SwapKind));
     assert!(at(Trace::Other(EE_UNITS_CU_HOLDER_RELEASE)) < at(Trace::Link(Link::Holder)));
     assert_eq!(h.cancelled, Some(at(Trace::DropPath)));
-    assert!(at(Trace::Other(EE_UNITS_CU_START_ACTION)) < at(Trace::Other(EE_UNITS_CU_ACTION_CHANGED)));
+    assert!(at(Trace::StartAction) < at(Trace::ActionChanged));
     assert_eq!(ops.last(), Some(&Trace::Other(EE_UNITS_CU_UNIT_KILL)));
     assert_eq!(h.log.last().unwrap().2, 1);
 }
@@ -125,10 +125,10 @@ fn a_research_keeping_kill_suppresses_the_death_units_and_keeps_production() {
         .answer(Trace::Read(Query::Class(ClassField::HasDeathSpawn)), 0, 1)
         .answer(Trace::SwapKind, 0, 1);
     kill(&mut h, 1, false, true, false);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_CREATE_DEATH_UNIT)), 0);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_CANCEL_QUEUED_PRODUCTION)), 0);
+    assert_eq!(h.count(Trace::CreateDeathUnit), 0);
+    assert_eq!(h.count(Trace::CancelQueuedProduction), 0);
     assert_eq!(h.count(Trace::AddDeadStatistic), 0);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_START_ACTION), 0, 6003, 0)));
+    assert!(h.log.contains(&(Trace::StartAction, 0, 6003, 0)));
     assert!(h.log.contains(&(Trace::UnitTaken, 0, 1, 0)));
     assert_eq!(h.log.last().unwrap().2, 2);
 }
@@ -142,11 +142,11 @@ fn the_insurance_pays_a_covered_unit() {
         .answer(Trace::Other(EE_UNITS_CU_INSURANCE_COVERS), 0, 1)
         .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 0x2a);
     kill(&mut h, 1, true, false, false);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PAY_INSURANCE)), 0, "an unbuilt farm is not covered");
+    assert_eq!(h.count(Trace::PayInsurance), 0, "an unbuilt farm is not covered");
     let mut h = h.answer(Trace::Read(Query::Built), 0, 1);
     kill(&mut h, 1, true, false, false);
     // (the power record is the host's to fill: the mock leaves its amount 0)
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PAY_INSURANCE), 0, bits(0.0), 0)));
+    assert!(h.log.contains(&(Trace::PayInsurance, 0, bits(0.0), 0)));
 }
 
 #[test]
@@ -158,10 +158,10 @@ fn invalidate_releases_every_reference() {
         .answer(Trace::Read(Query::NextPart), 0, 9)
         .answer(Trace::IsLandBuilding, 0, 1);
     invalidate(&mut h, 1);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PLAY_EFFECT), 0, 100000, 0)));
+    assert!(h.log.contains(&(Trace::PlayEffect, 0, 100000, 0)));
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_BUILD_TARGET_DEREFERENCE)), 2);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PATROL_REMOVE)), 1);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PATROL_DEREFERENCE)), 0);
+    assert_eq!(h.count(Trace::PatrolRemove), 1);
+    assert_eq!(h.count(Trace::PatrolDereference), 0);
     assert!(h.log.contains(&(Trace::Dereference, 9, 0, 0)));
     assert_eq!(h.count(Trace::Link(Link::NextPart)), 1);
     assert_eq!(h.count(Trace::Link(Link::Mine)), 0);
@@ -186,7 +186,7 @@ fn start_production_starts_the_first_available_entry() {
         .answer(Trace::BuildTimeScale, 0, bits(1.5))
         .answer(Trace::NodeBuildTime, 40, 7);
     start_production(&mut h, 1);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PLAY_EFFECT), 0, 300, 0)));
+    assert!(h.log.contains(&(Trace::PlayEffect, 0, 300, 0)));
     assert!(h.log.contains(&(Trace::SetProductionTime, 0, 10, 0)), "7 * 1.5 rounds to even");
     assert_eq!(h.jit_count, 0);
     assert_eq!(h.ops().last(), Some(&Trace::SetRemoveProduction));
@@ -263,11 +263,7 @@ fn set_built_walks_the_parts() {
 
 #[test]
 fn a_dying_unit_refuses_other_actions() {
-    let mut h = Mock::default().answer(Trace::Read(Query::HasCommand), 0, 1).answer(
-        Trace::Other(EE_UNITS_CU_COMMAND_TYPE),
-        0,
-        6001,
-    );
+    let mut h = Mock::default().answer(Trace::Read(Query::HasCommand), 0, 1).answer(Trace::CommandType, 0, 6001);
     start_action(&mut h, 1, 2000);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SET_COMMAND)), 0);
     start_action(&mut h, 1, 6005);
