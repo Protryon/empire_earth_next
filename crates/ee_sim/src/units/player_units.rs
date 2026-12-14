@@ -325,7 +325,7 @@ pub fn add_pending_units(player: u64, keep_id: bool, release: bool) {
 #[cfg(not(test))]
 pub fn release_pending_units(player: u64) {
     use crate::units::{group_obj, player_lists};
-    group_obj::with_player_groups_mut(player, |groups| groups.clear(group_obj::EE_UNITS_PLAYER_GROUPS_PENDING));
+    group_obj::with_player_groups_mut(player, |groups| groups.pending.clear());
     visit_pending(player, |unit| crate::units::unit_calls::shims::dereference(unit as usize));
     crate::units::player::with_player_mut(player, |pl| {
         if let Some(lists) = pl.lists.as_deref_mut() {

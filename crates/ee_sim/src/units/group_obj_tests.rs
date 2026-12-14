@@ -39,7 +39,7 @@ struct World {
     selected: u64,
     hot_keys: Vec<u64>,
     slot_reads: usize,
-    lists: BTreeMap<(u64, u32), Vec<u64>>,
+    lists: BTreeMap<(u64, GroupList), Vec<u64>>,
     computed: u32,
     keeps: BTreeMap<u32, bool>,
     selections: [u64; 2],
@@ -242,13 +242,13 @@ impl GroupHost for World {
     fn player_id(&mut self, player: u64) -> i64 {
         (player >> 8) as i64
     }
-    fn player_groups(&mut self, player: u64, list: u32) -> Vec<u64> {
+    fn player_groups(&mut self, player: u64, list: GroupList) -> Vec<u64> {
         self.lists.get(&(player, list)).cloned().unwrap_or_default()
     }
-    fn player_groups_clear(&mut self, player: u64, list: u32) {
+    fn player_groups_clear(&mut self, player: u64, list: GroupList) {
         self.lists.remove(&(player, list));
     }
-    fn player_groups_erase(&mut self, player: u64, list: u32, group: u64) {
+    fn player_groups_erase(&mut self, player: u64, list: GroupList, group: u64) {
         let l = self.lists.entry((player, list)).or_default();
         if let Some(i) = l.iter().position(|&g| g == group) {
             l.remove(i);
@@ -257,7 +257,7 @@ impl GroupHost for World {
     fn player_selection(&mut self, _player: u64, which: u32) -> u64 {
         self.selections[which as usize]
     }
-    fn player_groups_push(&mut self, player: u64, list: u32, group: u64) {
+    fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
         self.lists.entry((player, list)).or_default().push(group);
     }
     fn compute_values(&mut self, _group: u64) {
@@ -507,7 +507,7 @@ fn an_active_group_fills_moves_members_and_finishes() {
         assert_eq!(references(g), 3, "its own and its two units'");
         // a second group taking the unit takes it out of the first
         let g2 = new(&mut w, EE_UNITS_GROUP_KIND_ACTIVE, PLAYER, 0);
-        w.lists.insert((PLAYER, 0), vec![g as u64]);
+        w.lists.insert((PLAYER, GroupList::Running), vec![g as u64]);
         add_member(&mut w, g2, a, true);
         assert_eq!(units(g), vec![c]);
         assert_eq!(w.u(a).active_group, g2 as u64);
@@ -526,7 +526,7 @@ fn an_active_group_fills_moves_members_and_finishes() {
         assert!(destinations(g).is_empty());
         assert!(active_group_fields(g as usize as u64).mIsFinished);
         assert!(w.log.contains(&"delete goal 0xaa".to_string()));
-        assert_eq!(w.lists[&(PLAYER, 2)], vec![g as u64]);
+        assert_eq!(w.lists[&(PLAYER, GroupList::Finished)], vec![g as u64]);
         assert_eq!(references(g), 2, "its own and the finished list's");
         dereference(&mut w, g);
         dereference(&mut w, g);
@@ -627,7 +627,7 @@ fn active_groups_save_load_and_restore() {
         tell_group(&mut w, g, b, [4.0, 5.0, 6.0]);
         set_goal_raw(g as usize as u64, 0x77);
         request_all_paths(&mut w, g);
-        w.lists.insert((PLAYER, 0), vec![g as u64]);
+        w.lists.insert((PLAYER, GroupList::Running), vec![g as u64]);
         let mut f = File::default();
         save_all(&mut w, &mut f);
         let path = requests(g)[0].1.path;
@@ -650,7 +650,7 @@ fn active_groups_save_load_and_restore() {
         assert_eq!(s.formation.heading, 1.5);
         w.lists.clear();
         restore_all(&mut w, &mut lists);
-        let r = w.lists[&(PLAYER, 0)][0] as G;
+        let r = w.lists[&(PLAYER, GroupList::Running)][0] as G;
         assert_eq!(units(r), vec![a, b]);
         assert_eq!(w.u(a).active_group, r as u64);
         assert_eq!(type_counts(r), vec![(7, 1), (9, 1)]);
@@ -678,11 +678,11 @@ fn the_players_groups_finish_release_and_validate() {
     let busy = new(&mut w, EE_UNITS_GROUP_KIND_ACTIVE, PLAYER, 0);
     {
         add_member(&mut w, busy, a, false);
-        w.lists.insert((PLAYER, 0), vec![empty as u64, busy as u64]);
+        w.lists.insert((PLAYER, GroupList::Running), vec![empty as u64, busy as u64]);
         // the empty running group finishes (referenced by the finished list), then is released twice and dropped
         removals_done(&mut w, PLAYER);
-        assert_eq!(w.lists[&(PLAYER, 0)], vec![busy as u64]);
-        assert!(!w.lists.contains_key(&(PLAYER, 2)));
+        assert_eq!(w.lists[&(PLAYER, GroupList::Running)], vec![busy as u64]);
+        assert!(!w.lists.contains_key(&(PLAYER, GroupList::Finished)));
         assert_eq!(references(busy), 2);
         // validation: a dead unit leaves the running group, which finishes
         w.selections = [
@@ -694,10 +694,10 @@ fn the_players_groups_finish_release_and_validate() {
         validate_player(&mut w, PLAYER);
         assert_eq!(w.slot_reads, 1);
         assert_eq!(len(busy), 0);
-        assert_eq!(w.lists[&(PLAYER, 2)], vec![busy as u64]);
+        assert_eq!(w.lists[&(PLAYER, GroupList::Finished)], vec![busy as u64]);
         clear_selections(&mut w, PLAYER);
         release_running(&mut w, PLAYER);
-        assert!(!w.lists.contains_key(&(PLAYER, 0)));
+        assert!(!w.lists.contains_key(&(PLAYER, GroupList::Running)));
         release_others(&mut w, PLAYER);
         assert_eq!(w.slot_reads, 2);
     }
@@ -852,37 +852,22 @@ fn refreshed_upgrades_rescale_the_classes_units() {
 fn the_player_group_lists_keep_the_vectors_order() {
     use crate::units::group_obj::EeUnitsPlayerGroups;
     let mut l = EeUnitsPlayerGroups::default();
-    l.push(1, 0x10);
-    l.push(1, 0x20);
-    l.push(0, 0x30);
+    l.pending.extend([0x10, 0x20]);
+    l.running.push(0x30);
     l.start_pending();
-    assert_eq!(l.get(0), &[0x30, 0x10, 0x20]);
-    // the pending groups stay until ReleasePendingUnits
-    assert_eq!(l.get(1), &[0x10, 0x20]);
-    l.push(0, 0x10);
-    l.erase_first(0, 0x10);
-    assert_eq!(l.get(0), &[0x30, 0x20, 0x10]);
-    l.erase_first(0, 0x99);
-    assert_eq!(l.get(0).len(), 3);
-    l.clear(1);
-    assert!(l.get(1).is_empty());
-    // an unknown list is empty and takes nothing
-    l.push(7, 1);
-    assert!(l.get(7).is_empty());
-    // the C ABI over a box
-    let p = crate::units::group_obj::ee_units_player_groups_new();
-    unsafe {
-        crate::units::group_obj::ee_units_player_groups_push(&mut *p, 2, 0x40 as *mut _);
-        assert_eq!(crate::units::group_obj::ee_units_player_groups_len(&*p, 2), 1);
-        assert_eq!(crate::units::group_obj::ee_units_player_groups_at(&*p, 2, 0) as usize, 0x40);
-        assert!(crate::units::group_obj::ee_units_player_groups_at(&*p, 2, 1).is_null());
-        crate::units::group_obj::ee_units_player_groups_push(&mut *p, 1, 0x50 as *mut _);
-        (*p).start_pending();
-        assert_eq!(crate::units::group_obj::ee_units_player_groups_len(&*p, 0), 1);
-        (*p).clear(crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING);
-        assert_eq!(crate::units::group_obj::ee_units_player_groups_len(&*p, 1), 0);
-        drop(Box::from_raw(p));
-    }
+    assert_eq!(l.running, [0x30, 0x10, 0x20]);
+    assert_eq!(l.pending, [0x10, 0x20]);
+    l.running.push(0x10);
+    l.erase_first(GroupList::Running, 0x10);
+    assert_eq!(l.running, [0x30, 0x20, 0x10]);
+    l.erase_first(GroupList::Running, 0x99);
+    assert_eq!(l.running.len(), 3);
+    l.get_mut(GroupList::Finished).push(0x40);
+    assert_eq!(l.finished.first(), Some(&0x40));
+    assert_eq!(l.finished.get(1), None);
+    l.pending.clear();
+    assert!(l.pending.is_empty());
+    assert_eq!(l.running, [0x30, 0x20, 0x10]);
 }
 
 // ---- the player's bodies (player_body.rs) over the same world
