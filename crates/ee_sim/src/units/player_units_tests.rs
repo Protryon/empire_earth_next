@@ -776,6 +776,10 @@ fn pending_entries_are_reloaded_after_each_add() {
     });
     assert_eq!(seen, [11, 12, 13]);
     assert_eq!(pending_unit(player, 3), None);
+    with_world_mut(|w| {
+        assert_eq!(UnitQuery::Pending { player, index: 2 }.resolve(w), Some(13));
+        assert_eq!(UnitQuery::Pending { player, index: 3 }.resolve(w), None);
+    });
     with_world_mut(|w| drop(w.take_player_by_addr(player as usize)));
 }
 

@@ -220,29 +220,6 @@ pub const EE_UNITS_UB_GOAL_KIND: i32 = 150;
 pub const EE_UNITS_UB_GATHER_GOAL: i32 = 151;
 /// gather goal `a`'s `GetGatherResource()`
 pub const EE_UNITS_UB_GATHER_RESOURCE: i32 = 152;
-/// upgrade `a`'s `mUnitClass->mHitPoints`
-pub const EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS: i32 = 153;
-/// upgrade `a`'s `GetMaxHitPoints()`
-pub const EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS: i32 = 154;
-// (155: the C++ EEHitPointUpgrader's construction; the functor is Rust's `hit_point_apply` now)
-/// upgrade `a`'s `mMaxHitPoints = c`
-pub const EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS: i32 = 156;
-/// `gLoadingSavedGame`
-pub const EE_UNITS_UB_LOADING_SAVED_GAME: i32 = 157;
-/// player `a`'s `mFirstUnit`
-pub const EE_UNITS_UB_FIRST_UNIT: i32 = 158;
-/// unit `a`'s `mNext`
-pub const EE_UNITS_UB_NEXT_UNIT: i32 = 159;
-// (160: the C++ functor's `ApplyToUnit`; units round 19: the functors are gone)
-/// `ee_screens_ael_mark_dirty(&complex a->mAreaEffects)` (was EEPSuggestRecomputeAllAreaEffects' `Apply`)
-pub const EE_UNITS_UB_MARK_AREA_EFFECTS: i32 = 161;
-/// player `a`'s `GetNumPendingUnits()`
-pub const EE_UNITS_UB_NUM_PENDING: i32 = 162;
-/// player `a`'s `GetPendingUnit(c)`
-pub const EE_UNITS_UB_PENDING_UNIT: i32 = 163;
-/// `gWorld.mNumPlayers`
-pub const EE_UNITS_UB_NUM_PLAYERS: i32 = 164;
-// (165, 166: the C++ EEHitPointUpgrader's type and ratio)
 /// class `gUnitClassTable[c]`'s `mModel`
 pub const EE_UNITS_UB_TABLE_MODEL: i32 = 172;
 /// player `a`'s `mUnitClassUpgrades[c]->mModel`
@@ -504,10 +481,11 @@ pub trait UbHost {
     #[allow(clippy::too_many_arguments)]
     fn ub(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, f: &mut [f32; 4]) -> i64;
     /// Read the next list link and its complex unit together. Only handles leave the read.
-    fn next_complex_link(&mut self, previous: u64) -> Option<(u64, u64)> {
-        let unit = obj(self, EE_UNITS_UB_NEXT_UNIT, previous);
-        (unit != 0).then(|| (unit, obj(self, EE_UNITS_UB_COMPLEX_OF, unit)))
-    }
+    fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)>;
+    fn pending_complex(&mut self, player: u64, index: usize) -> Option<u64>;
+    fn mark_area_effects(&mut self, unit: u64);
+    fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32>;
+    fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32>;
     fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4];
 }
 
@@ -1095,41 +1073,29 @@ fn unit_list<H: UbHost + ?Sized>(h: &mut H) -> Vec<u64> {
     (0..n).map(|k| obj_c(h, EE_UNITS_UB_LIST_UNIT, k)).collect()
 }
 
-/// `EEUpgradeHitPoints(upgrade, type, factor, player)`: the upgrade's hit points raised by `factor` of its class's
-/// base; the player's units of the type follow (not while a saved game loads).
-pub fn upgrade_hit_points<H: UbHost + ?Sized>(h: &mut H, upgrade: u64, unit_type: i64, factor: f32, player: u64) {
-    let base = sa(h, EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS, upgrade) as i32;
-    let max = sa(h, EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS, upgrade) as i32;
-    let max2 = sa(h, EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS, upgrade) as i32;
-    let ratio = (base as f32 * factor + max as f32) / max2 as f32;
-    let bonus = sa(h, EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS, upgrade) as i32;
-    if bonus <= 0 {
-        return;
+/// Adjust the upgrade first. The ratio uses its unrounded value, even when
+/// the stored maximum is rounded and clamped to one hit point.
+pub(super) fn raise_max_hp(base: i32, max: &mut i32, factor: f32) -> Option<f32> {
+    if base <= 0 {
+        return None;
     }
-    let factor = factor * bonus as f32;
-    let max = sa(h, EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS, upgrade) as i32;
-    let hit_points = ee_base::math::um::lrintf(max as f32 + factor).max(1);
-    sac(h, EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS, upgrade, i64::from(hit_points.max(1)));
-    if !yes(s(h, EE_UNITS_UB_LOADING_SAVED_GAME)) {
-        // EEForEachUnitOf with the EEHitPointUpgrader functor (its ApplyToUnit does nothing)
-        each_complex_of(h, player, true, &mut |h, unit| {
-            hit_point_apply(h, unit_type as u32, ratio, unit);
-        });
+    let bonus = base as f32 * factor;
+    let ratio = (bonus + *max as f32) / *max as f32;
+    *max = ee_base::math::um::lrintf(*max as f32 + bonus).max(1);
+    Some(ratio)
+}
+
+/// `EEUpgradeHitPoints`: scale living, finished units only after the upgrade edit
+/// has released the world. Saved games restore their unit health separately.
+pub fn upgrade_hit_points<H: UbHost + ?Sized>(h: &mut H, upgrade: u64, unit_type: i64, factor: f32, player: u64) {
+    if let Some(ratio) = h.raise_max_hp(upgrade, factor) {
+        each_complex_of(h, player, true, &mut |h, unit| hit_point_apply(h, unit_type as u32, ratio, unit));
     }
 }
 
-/// `EEHitPointUpgrader::Apply(unit)`: a living, finished unit of the upgraded type scaled by the ratio (at least 1).
 pub fn hit_point_apply<H: UbHost + ?Sized>(h: &mut H, unit_type: u32, ratio: f32, unit: u64) {
-    let class = h.unit_class(unit);
-    if class.kind as u32 != unit_type {
-        return;
-    }
-    if sa(h, EE_UNITS_UB_HIT_POINTS, unit) as i32 <= 0 || yes(sa(h, EE_UNITS_UB_IS_FOUNDATION, unit)) {
-        return;
-    }
-    let hit_points = sa(h, EE_UNITS_UB_HIT_POINTS, unit) as i32;
-    if hit_points > 0 {
-        let scaled = ee_base::math::um::lrintf(hit_points as f32 * ratio).max(1);
+    if let Some(hp) = h.upgradeable_hp(unit, unit_type) {
+        let scaled = ee_base::math::um::lrintf(hp as f32 * ratio).max(1);
         sac(h, EE_UNITS_UB_SET_HIT_POINTS, unit, i64::from(scaled));
     }
 }
@@ -1138,14 +1104,12 @@ pub fn hit_point_apply<H: UbHost + ?Sized>(h: &mut H, unit_type: u32, ratio: f32
 /// false)`; units round 19): every complex unit of the player has its area effects marked for recomputation.
 pub fn recompute_area_effects<H: UbHost + ?Sized>(h: &mut H, player: u64) {
     each_complex_of(h, player, false, &mut |h, unit| {
-        sa(h, EE_UNITS_UB_MARK_AREA_EFFECTS, unit);
+        h.mark_area_effects(unit);
     });
 }
 
-fn next_complex_link_in(units: &crate::world::unit::Units, previous: u64) -> Option<(u64, u64)> {
-    let id = units.get_by_handle(previous)?.rts.mNext?;
-    let unit = units.get(id)?;
-    Some((unit.as_handle(), units.handle_of_opt(unit.unit.mComplexUnit)))
+fn complex_in(w: &crate::World, unit: u64) -> u64 {
+    w.units().handle_of_opt(w.units().get_by_handle(unit).and_then(|u| u.unit.mComplexUnit))
 }
 
 /// Both functors' plain-unit operation is empty. Resolve the *following* link only
@@ -1154,27 +1118,21 @@ fn each_complex_of<H: UbHost + ?Sized>(h: &mut H, player: u64, pending: bool, ap
     if player == 0 {
         return;
     }
-    let head = obj(h, EE_UNITS_UB_FIRST_UNIT, player);
-    let mut link = (head != 0).then(|| (head, obj(h, EE_UNITS_UB_COMPLEX_OF, head)));
-    while let Some((unit, complex)) = link {
+    let mut previous = 0;
+    while let Some((unit, complex)) = h.next_complex_link(player, previous) {
         if complex != 0 {
             apply(h, complex);
         }
-        link = h.next_complex_link(unit);
+        previous = unit;
     }
-    if !pending {
-        return;
-    }
-    let mut i = 0u32;
-    while i < sa(h, EE_UNITS_UB_NUM_PENDING, player) as u32 {
-        // The original pending walk fetched the entry for each functor method.
-        obj_ac(h, EE_UNITS_UB_PENDING_UNIT, player, i64::from(i));
-        let u = obj_ac(h, EE_UNITS_UB_PENDING_UNIT, player, i64::from(i));
-        let complex = obj(h, EE_UNITS_UB_COMPLEX_OF, u);
-        if complex != 0 {
-            apply(h, complex);
+    if pending {
+        let mut index = 0;
+        while let Some(complex) = h.pending_complex(player, index) {
+            if complex != 0 {
+                apply(h, complex);
+            }
+            index += 1;
         }
-        i += 1;
     }
 }
 
@@ -1446,8 +1404,34 @@ pub mod game {
         fn class_at(&self, unit_type: i64) -> ClassSummary {
             ClassSummary::slot(unit_type).map(ClassSummary::lookup).unwrap_or_default()
         }
-        fn next_complex_link(&mut self, previous: u64) -> Option<(u64, u64)> {
-            crate::units::rec::with_units(|units| next_complex_link_in(units, previous))
+        fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)> {
+            crate::units::player_units::UnitQuery::Next { player, previous }
+                .read(|w, unit| (unit != 0).then(|| (unit, complex_in(w, unit))))
+                .flatten()
+        }
+
+        fn pending_complex(&mut self, player: u64, index: usize) -> Option<u64> {
+            crate::units::player_units::UnitQuery::Pending { player, index }.read(complex_in)
+        }
+
+        fn mark_area_effects(&mut self, unit: u64) {
+            crate::world::game_hooks::area_records().mark_generated_dirty(unit);
+        }
+
+        fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
+            let ratio = crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |up, (class, _)| {
+                raise_max_hp(class?.fields.mHitPoints, &mut up.fields.mMaxHitPoints, factor)
+            })??;
+            (!crate::units::rec::loading_saved_game()).then_some(ratio)
+        }
+
+        fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {
+            crate::units::rec::with_unit_and_class(unit, |_, u, class| {
+                let foundation =
+                    u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation;
+                let hp = u.unit.mHitPoints;
+                (class.map_or(0, |c| c.fields.mUnitType) == unit_type && hp > 0 && !foundation).then_some(hp)
+            })?
         }
 
         fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
@@ -1490,7 +1474,6 @@ pub mod game {
                     self.tiles.clear();
                     0
                 }
-                EE_UNITS_UB_LOADING_SAVED_GAME => i64::from(rec::loading_saved_game()),
                 // units round 19 (was the C++ case over EEFOFindNewTargetNearOldTarget)
                 EE_UNITS_UB_FIND_NEW_TARGET => i64::from(
                     crate::units::uu_search::game::find_new_target_screened(

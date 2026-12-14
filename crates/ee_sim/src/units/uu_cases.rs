@@ -195,7 +195,6 @@ enum Edit {
     ClearCount,
     ClearState,
     Height(f32),
-    MaxHp(i32),
     ClearResource,
 }
 
@@ -214,7 +213,7 @@ impl Edit {
     fn body(op: i32, c: i64) -> Option<Self> {
         use crate::units::uu_body::{
             EE_UNITS_UB_CLEAR_COLLISION_COUNT, EE_UNITS_UB_CLEAR_COLLISION_STATE, EE_UNITS_UB_CLEAR_PRODUCTION_TIME,
-            EE_UNITS_UB_SET_HEIGHT, EE_UNITS_UB_SET_PAID_FOR, EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS,
+            EE_UNITS_UB_SET_HEIGHT, EE_UNITS_UB_SET_PAID_FOR,
         };
         Some(match op {
             EE_UNITS_UB_CLEAR_PRODUCTION_TIME => Edit::ClearProduction,
@@ -222,7 +221,6 @@ impl Edit {
             EE_UNITS_UB_CLEAR_COLLISION_COUNT => Edit::ClearCount,
             EE_UNITS_UB_CLEAR_COLLISION_STATE => Edit::ClearState,
             EE_UNITS_UB_SET_HEIGHT => Edit::Height(f32::from_bits(c as u32)),
-            EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS => Edit::MaxHp(c as i32),
             _ => return None,
         })
     }
@@ -235,12 +233,6 @@ impl Edit {
             w.sight_updates_enabled = enabled;
             return;
         }
-        if let Self::MaxHp(value) = self {
-            if let Some(s) = w.upgrade_mut(a) {
-                s.fields.mMaxHitPoints = value;
-            }
-            return;
-        }
         let Some(u) = unit_mut_in(w, a) else {
             return;
         };
@@ -251,7 +243,7 @@ impl Edit {
             Self::ClearState => u.complex.mCollisionState = 0,
             Self::Height(value) => u.complex.mHeight = value,
             Self::ClearResource => u.unit.mResourceAmount = 0,
-            Self::Chain(_) | Self::MaxHp(_) | Self::SightEnabled(_) => unreachable!(),
+            Self::Chain(_) | Self::SightEnabled(_) => unreachable!(),
         }
     }
 }
@@ -461,27 +453,19 @@ pub(crate) mod views {
     /// Unit-body queries.
     pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
         use crate::units::uu_body::{
-            EE_UNITS_UB_COMMAND, EE_UNITS_UB_CURRENT_PLAYER, EE_UNITS_UB_FIRST_UNIT, EE_UNITS_UB_GOAL_KIND,
-            EE_UNITS_UB_LOADING_SAVED_GAME, EE_UNITS_UB_NUM_PLAYERS, EE_UNITS_UB_PLAYER_AT, EE_UNITS_UB_PLAYER_ID,
-            EE_UNITS_UB_TILE_NODE,
+            EE_UNITS_UB_COMMAND, EE_UNITS_UB_CURRENT_PLAYER, EE_UNITS_UB_GOAL_KIND, EE_UNITS_UB_PLAYER_AT,
+            EE_UNITS_UB_PLAYER_ID, EE_UNITS_UB_TILE_NODE,
         };
         let a = a as usize;
         read(|t| {
             Some(match op {
-                EE_UNITS_UB_PLAYER_AT
-                | EE_UNITS_UB_CURRENT_PLAYER
-                | EE_UNITS_UB_NUM_PLAYERS
-                | EE_UNITS_UB_LOADING_SAVED_GAME => {
+                EE_UNITS_UB_PLAYER_AT | EE_UNITS_UB_CURRENT_PLAYER => {
                     let world = WorldView::global(t)?;
-                    match op {
-                        EE_UNITS_UB_PLAYER_AT => world.player(c as usize).map_or(0, |p| p.handle() as i64),
-                        EE_UNITS_UB_CURRENT_PLAYER => world.current_player().map_or(0, |p| p.handle() as i64),
-                        EE_UNITS_UB_NUM_PLAYERS => world.num_players() as i64,
-                        _ => i64::from(world.loading_saved_game()),
-                    }
+                    let player =
+                        if op == EE_UNITS_UB_PLAYER_AT { world.player(c as usize) } else { world.current_player() };
+                    player.map_or(0, |p| p.handle() as i64)
                 }
                 EE_UNITS_UB_PLAYER_ID => player_read(a as u64, |p| Some(i64::from(p.id())))?,
-                EE_UNITS_UB_FIRST_UNIT => player_read(a as u64, |p| Some(p.player().objects.mFirstUnit.raw() as i64))?,
                 EE_UNITS_UB_TILE_NODE => crate::units::rec::with_unit(a as u64, |u| {
                     crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode) as i64
                 })?,
@@ -525,7 +509,7 @@ mod tests {
 
     #[test]
     fn linked_records_and_edits_stay_in_the_supplied_world() {
-        use crate::units::uu_body::{EE_UNITS_UB_SET_HEIGHT, EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS};
+        use crate::units::uu_body::{raise_max_hp, EE_UNITS_UB_SET_HEIGHT};
         let mut w = World::new();
         let class = ClassId::new(4);
         let mut c = UnitClass::new();
@@ -549,7 +533,9 @@ mod tests {
         v.complex.mAnimation = 7;
         v.complex.mGarrisonCount = 2;
         v.complex.mGarrisonPopulation = 5;
-        Edit::body(EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS, 60).unwrap().apply_in(&mut w, stats);
+        let hp = &mut w.upgrade_mut(stats).unwrap().fields.mMaxHitPoints;
+        *hp = 50;
+        assert_eq!(raise_max_hp(20, hp, 0.5), Some(1.2));
         Edit::body(EE_UNITS_UB_SET_HEIGHT, i64::from((-3.25_f32).to_bits())).unwrap().apply_in(&mut w, a);
         Edit::Paid.apply_in(&mut w, b);
         use crate::units::cu_records::{Change, Field as UnitField};
