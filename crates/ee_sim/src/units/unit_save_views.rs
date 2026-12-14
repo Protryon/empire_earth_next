@@ -14,16 +14,12 @@
 
 use crate::units::unit_load::*;
 use crate::units::unit_save::*;
-use crate::world::view::{UnitView, WorldRead};
-
-fn read_token() -> WorldRead {
-    crate::units::rec::read_token()
-}
+use crate::world::view::UnitView;
 
 /// `(unsigned long)-1`, the original's "no unit" id
 const NONE: u32 = u32::MAX;
 
-/// A section's values gathered under the read token, then written through the host (no view across its calls).
+/// A section's values gathered from one World borrow, then written through the host (no view across its calls).
 enum Section {
     /// `long` count, then the `unsigned long` ids (the cargo, the held units)
     Ids(Vec<u32>),
@@ -37,78 +33,30 @@ enum Section {
     Contacts(u64, Vec<u32>),
 }
 
-/// A unit's `GetUnitID()` (`mUnitID`).
-fn id_of(u: &UnitView<'_>) -> u32 {
-    u.id()
-}
-
-/// Resolves a live or dying unit handle to a [`UnitView`] in `world` (or the global `Units` arena when `None`).
-fn unit_view_at<'t>(t: &'t WorldRead, world: Option<&crate::World>, handle: u64) -> Option<UnitView<'t>> {
-    match world {
-        Some(w) => UnitView::of_handle_in(t, w, handle),
-        None => crate::units::rec::unit_view(t, handle),
-    }
-}
-
-/// Resolves a live or dying [`UnitId`](crate::ids::UnitId) to a [`UnitView`] in `world` (or the global `Units` arena when `None`).
-fn unit_view_by_id<'t>(
-    t: &'t WorldRead,
-    world: Option<&crate::World>,
-    id: Option<crate::ids::UnitId>,
-) -> Option<UnitView<'t>> {
-    let id = id?;
-    match world {
-        Some(w) => UnitView::of_id_in(t, w, id),
-        None => UnitView::of_id(t, id),
-    }
-}
-
-/// The saved `mUnitID` of the unit referenced by `id` (`(unsigned long)-1` when `None` or absent).
-fn unit_id_or_none_by_id(world: Option<&crate::World>, id: Option<crate::ids::UnitId>) -> u32 {
-    let Some(id) = id else {
-        return NONE;
-    };
-    match world {
-        Some(w) => w.units().get(id).map_or(NONE, |o| o.rts.mUnitID),
-        None => crate::units::rec::with_units(|units| units.get(id).map_or(NONE, |o| o.rts.mUnitID)),
-    }
+/// The serialized id of a linked unit. Stale links have the same sentinel as missing links.
+fn saved_unit_id(world: &crate::World, id: Option<crate::ids::UnitId>) -> u32 {
+    id.and_then(|id| world.units().get(id)).map_or(NONE, |o| o.rts.mUnitID)
 }
 
 /// The answer to a query (`EE_UNITS_UNIT_SAVE_MAX`, `_FLOAT`, `_COLLISION_TILE`, `_ID`) of the unit `unit`; None
 /// for one the C++ host answers.
-pub(crate) fn query(
-    t: &WorldRead,
-    world: Option<&crate::World>,
-    unit: u64,
-    op: i32,
-    index: u32,
-) -> Option<EeUnitsUnitSaveIo> {
-    let u = unit_view_at(t, world, unit)?;
+fn answer_in(world: &crate::World, unit: u64, op: i32, index: u32) -> Option<Answer> {
+    let u = UnitView::from_world_handle(world, unit)?;
     let mut io = EeUnitsUnitSaveIo::default();
     match op {
+        EE_UNITS_UNIT_SAVE_SECTION if u.is_complex() => return section(world, &u, index).map(Answer::Section),
         EE_UNITS_UNIT_SAVE_MAX if u.is_unit() => {
             io.i = match index {
                 EE_UNITS_UNIT_SAVE_MAX_HIT_POINTS => u.stats()?.upgrade().fields.mMaxHitPoints as i64,
                 EE_UNITS_UNIT_SAVE_MAX_FLIGHT_TIME => u.stats()?.upgrade().fields.mFlightTime as i64,
                 EE_UNITS_UNIT_SAVE_MAX_POWER => u.stats()?.upgrade().fields.mPower as i64,
-                _ => {
-                    match world {
-                        Some(w) => u.class_in(w)?,
-                        None => u.class()?,
-                    }
-                    .unit_class()
-                    .fields
-                    .mGarrisonCapacity as i64
-                }
+                _ => u.class_in(world)?.unit_class().fields.mGarrisonCapacity as i64,
             }
         }
         EE_UNITS_UNIT_SAVE_FLOAT if u.is_complex() => {
             let c = u.contact_location();
             io.f = match index {
-                EE_UNITS_UNIT_SAVE_FLOAT_SCALE => match world {
-                    Some(w) => u.model_scale_in(w),
-                    None => u.model_scale(),
-                },
+                EE_UNITS_UNIT_SAVE_FLOAT_SCALE => u.model_scale_in(world),
                 EE_UNITS_UNIT_SAVE_FLOAT_CONTACT_X => c[0],
                 EE_UNITS_UNIT_SAVE_FLOAT_CONTACT_Y => c[1],
                 _ => c[2],
@@ -122,55 +70,41 @@ pub(crate) fn query(
             let id: u32 = match index {
                 EE_UNITS_UNIT_SAVE_ID_FRAME => u.model_frame() as u32,
                 EE_UNITS_UNIT_SAVE_ID_LAUNCHER_CLASS => {
-                    match crate::units::rec::class_view(t, u.launcher_class_handle()) {
-                        None => 0,
-                        Some(c) => c.unit_type() as u32,
+                    u.launcher_class_id().and_then(|id| world.class(id)).map_or(0, |c| c.fields.mUnitType as u32)
+                }
+                EE_UNITS_UNIT_SAVE_ID_PATROL_GROUP => match u.patrol_group_id() {
+                    None => NONE,
+                    Some(id) => world.patrol_groups().get(id).map_or(0, |g| g.id()),
+                },
+                EE_UNITS_UNIT_SAVE_ID_PREVIOUS_PART => saved_unit_id(world, u.previous_part_id()),
+                EE_UNITS_UNIT_SAVE_ID_NEXT_PART => saved_unit_id(world, u.next_part_id()),
+                EE_UNITS_UNIT_SAVE_ID_HOME_BASE => saved_unit_id(world, u.home_base_id()),
+                EE_UNITS_UNIT_SAVE_ID_CONTAINER => {
+                    match u.container_id().and_then(|id| UnitView::from_world_id(world, id)) {
+                        Some(c) if c.class_in(world)?.unit_class().fields.mTransportCapacity != 0 => c.id(),
+                        _ => NONE,
                     }
                 }
-                EE_UNITS_UNIT_SAVE_ID_PATROL_GROUP => match u.patrol_group_handle() {
-                    0 => NONE,
-                    // a live unit's patrol group is live while it points to it (patrol_group.rs' object)
-                    g => crate::units::patrol_group::group_fields(g).id as u32,
-                },
-                EE_UNITS_UNIT_SAVE_ID_PREVIOUS_PART => unit_id_or_none_by_id(world, u.previous_part_id()),
-                EE_UNITS_UNIT_SAVE_ID_NEXT_PART => unit_id_or_none_by_id(world, u.next_part_id()),
-                EE_UNITS_UNIT_SAVE_ID_HOME_BASE => unit_id_or_none_by_id(world, u.home_base_id()),
-                EE_UNITS_UNIT_SAVE_ID_CONTAINER => match unit_view_by_id(t, world, u.container_id()) {
-                    Some(c)
-                        if match world {
-                            Some(w) => c.class_in(w),
-                            None => c.class(),
-                        }?
-                        .unit_class()
-                        .fields
-                        .mTransportCapacity
-                            != 0 =>
-                    {
-                        id_of(&c)
-                    }
-                    _ => NONE,
-                },
                 EE_UNITS_UNIT_SAVE_ID_COMMAND => u.command_type() as u32,
-                EE_UNITS_UNIT_SAVE_ID_GATHERED_RESOURCE => unit_id_or_none_by_id(world, u.gathered_resource_id()),
-                EE_UNITS_UNIT_SAVE_ID_LAST_ATTACKER => unit_id_or_none_by_id(world, u.last_attacker_id()),
-                EE_UNITS_UNIT_SAVE_ID_OWNER => unit_id_or_none_by_id(world, u.owner_id()),
-                EE_UNITS_UNIT_SAVE_ID_MINE => unit_id_or_none_by_id(world, u.mine_id()),
-                EE_UNITS_UNIT_SAVE_ID_HERD => match u.herd_handle() {
-                    0 => 0,
-                    h => u32::from(crate::world::view::herd_id(h)),
-                },
-                EE_UNITS_UNIT_SAVE_ID_HOLDER => unit_id_or_none_by_id(world, u.holder_id()),
+                EE_UNITS_UNIT_SAVE_ID_GATHERED_RESOURCE => saved_unit_id(world, u.gathered_resource_id()),
+                EE_UNITS_UNIT_SAVE_ID_LAST_ATTACKER => saved_unit_id(world, u.last_attacker_id()),
+                EE_UNITS_UNIT_SAVE_ID_OWNER => saved_unit_id(world, u.owner_id()),
+                EE_UNITS_UNIT_SAVE_ID_MINE => saved_unit_id(world, u.mine_id()),
+                EE_UNITS_UNIT_SAVE_ID_HERD => {
+                    world.areas().herd_fields(u.herd_handle()).map_or(0, |f| u32::from(f.mID))
+                }
+                EE_UNITS_UNIT_SAVE_ID_HOLDER => saved_unit_id(world, u.holder_id()),
                 EE_UNITS_UNIT_SAVE_ID_BEHAVIOR => {
                     u.behavior_id().filter(|b| b.raw() < 8).map_or(8, |b| u32::from(b.raw()))
                 }
-                EE_UNITS_UNIT_SAVE_ID_LAST_RESOURCE => unit_id_or_none_by_id(world, u.last_resource_id()),
+                EE_UNITS_UNIT_SAVE_ID_LAST_RESOURCE => saved_unit_id(world, u.last_resource_id()),
                 EE_UNITS_UNIT_SAVE_ID_CONVERSION_EFFECT => {
                     io.i = u.conversion_effect() as i32 as i64;
-                    return Some(io);
+                    return Some(Answer::Value(io));
                 }
                 EE_UNITS_UNIT_SAVE_ID_HEAL_EFFECT => {
                     io.i = u.heal_effect() as i32 as i64;
-                    return Some(io);
+                    return Some(Answer::Value(io));
                 }
                 _ => NONE,
             };
@@ -178,30 +112,13 @@ pub(crate) fn query(
         }
         _ => return None,
     }
-    Some(io)
+    Some(Answer::Value(io))
 }
 
 /// The values of a section the views answer (None: the C++ host's section).
-fn section(t: &WorldRead, world: Option<&crate::World>, unit: u64, index: u32) -> Option<Section> {
-    let u = unit_view_at(t, world, unit)?;
-    if !u.is_complex() {
-        return None;
-    }
-    let ids = |handles: Vec<u64>| -> Option<Vec<u32>> {
-        handles.into_iter().map(|h| unit_view_at(t, world, h).map(|o| id_of(&o))).collect()
-    };
+fn section(world: &crate::World, u: &UnitView<'_>, index: u32) -> Option<Section> {
     let ids_from_unit_ids = |unit_ids: &[Option<crate::ids::UnitId>]| -> Option<Vec<u32>> {
-        unit_ids
-            .iter()
-            .map(|&oid| {
-                let id = oid?;
-                let v = match world {
-                    Some(w) => UnitView::of_id_in(t, w, id)?,
-                    None => UnitView::of_id(t, id)?,
-                };
-                Some(id_of(&v))
-            })
-            .collect()
+        unit_ids.iter().map(|&id| Some(world.units().get(id?)?.rts.mUnitID)).collect()
     };
     Some(match index {
         EE_UNITS_UNIT_SAVE_SECTION_BUILD_QUEUE => Section::BuildQueue(u.build_queue()),
@@ -210,11 +127,10 @@ fn section(t: &WorldRead, world: Option<&crate::World>, unit: u64, index: u32) -
         EE_UNITS_UNIT_SAVE_SECTION_UNIT_VARIABLES => Section::Longs(u.unit_variables()),
         EE_UNITS_UNIT_SAVE_SECTION_BOUNDED_PATH_TILES => Section::Tiles(u.bounded_path_tiles()),
         EE_UNITS_UNIT_SAVE_SECTION_CONTACTS => {
-            let (count, handles) = match world {
-                Some(w) => u.contacts_in(w),
-                None => u.contacts(),
-            };
-            Section::Contacts(count, ids(handles)?)
+            let contacts = world.units().get(u.unit_id()?)?.contacts();
+            let ids =
+                contacts.iter().map(|&h| Some(world.units().get_by_handle(h)?.rts.mUnitID)).collect::<Option<_>>()?;
+            Section::Contacts(contacts.len() as u64, ids)
         }
         _ => return None,
     })
@@ -300,53 +216,47 @@ impl<H: SaveHost> ViewSaveHost<'_, H> {
             }
         }
     }
-    pub(crate) fn run_section(&mut self, world: Option<&crate::World>, index: u32) -> Option<i32> {
-        let s = section(&read_token(), world, self.unit, index)?;
-        Some(self.write_section(s))
-    }
-    pub(crate) fn run_op(
-        &mut self,
-        world: Option<&crate::World>,
-        action: i32,
-        index: u32,
-        io: &mut EeUnitsUnitSaveIo,
-    ) -> i32 {
-        match action {
-            EE_UNITS_UNIT_SAVE_MAX
-            | EE_UNITS_UNIT_SAVE_FLOAT
-            | EE_UNITS_UNIT_SAVE_COLLISION_TILE
-            | EE_UNITS_UNIT_SAVE_ID => {
-                let answer = query(&read_token(), world, self.unit, action, index);
-                if let Some(a) = answer {
-                    *io = a;
-                    return 0;
-                }
+    fn finish(&mut self, answer: Option<Answer>, action: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
+        match answer {
+            Some(Answer::Value(v)) => {
+                *io = v;
+                0
             }
-            EE_UNITS_UNIT_SAVE_SECTION => {
-                if let Some(r) = self.run_section(world, index) {
-                    return r;
-                }
-            }
-            _ => {}
+            Some(Answer::Section(s)) => self.write_section(s),
+            None => self.inner.op(action, index, io),
         }
-        self.inner.op(action, index, io)
     }
+}
+
+enum Answer {
+    Value(EeUnitsUnitSaveIo),
+    Section(Section),
 }
 
 impl<H: SaveHost> SaveHost for ViewSaveHost<'_, H> {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
-        self.run_op(None, op, index, io)
+        if !matches!(
+            op,
+            EE_UNITS_UNIT_SAVE_MAX
+                | EE_UNITS_UNIT_SAVE_FLOAT
+                | EE_UNITS_UNIT_SAVE_COLLISION_TILE
+                | EE_UNITS_UNIT_SAVE_ID
+                | EE_UNITS_UNIT_SAVE_SECTION
+        ) {
+            return self.inner.op(op, index, io);
+        }
+        // Both file writes and fallback callbacks may access the World themselves.
+        let answer = crate::world::game_hooks::with_world(|w| answer_in(w, self.unit, op, index));
+        self.finish(answer, op, index, io)
     }
 }
 
-// ---- the loads' plain stores (unit_load.rs `EE_UNITS_UNIT_LOAD_SET`)
-
 /// Resolves the launcher class id for `EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS` before borrowing `Units`.
-fn resolve_launcher_class(v: u32) -> Option<crate::ids::ClassId> {
+fn resolve_launcher_class(world: &crate::World, v: u32) -> Option<crate::ids::ClassId> {
     if v == 0 || v == u32::MAX {
         None
     } else {
-        crate::world::unit_class::class_handle_at(v as usize).map(|_| crate::ids::ClassId::new(v as u16))
+        world.unit_classes().handle_at(v as usize).map(|_| crate::ids::ClassId::new(v as u16))
     }
 }
 
@@ -438,7 +348,6 @@ fn load_set_unit(
 }
 
 /// Applies one plain load store to `id` in `world`.
-#[cfg(test)]
 pub(crate) fn load_set_in(
     world: &mut crate::World,
     id: crate::ids::UnitId,
@@ -446,16 +355,19 @@ pub(crate) fn load_set_in(
     io: &EeUnitsUnitSaveIo,
 ) -> bool {
     let launcher_class =
-        if index == EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS { resolve_launcher_class(io.i as u32) } else { None };
+        if index == EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS { resolve_launcher_class(world, io.i as u32) } else { None };
     world.units_mut().get_mut(id).is_some_and(|u| load_set_unit(u, index, io, launcher_class))
 }
 
 /// The load's plain member stores into the unit being loaded (`EEComplexUnitLoad`'s set cases that are one store);
 /// false for one the C++ host does (a method, a reference count, the class's action, the scale's rule).
 fn load_set(unit: u64, index: u32, io: &EeUnitsUnitSaveIo) -> bool {
-    let launcher_class =
-        if index == EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS { resolve_launcher_class(io.i as u32) } else { None };
-    crate::units::rec::with_unit_mut(unit, |u| load_set_unit(u, index, io, launcher_class)).unwrap_or(false)
+    if unit == 0 {
+        return false;
+    }
+    crate::world::game_hooks::with_world_mut(|w| {
+        w.units().id_of_handle(unit).is_some_and(|id| load_set_in(w, id, index, io))
+    })
 }
 
 /// The C++ host with the load's plain stores in front of it.

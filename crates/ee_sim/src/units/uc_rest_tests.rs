@@ -5,7 +5,7 @@ impl UcRestRust for Mock {
     fn set_upgrade_media(&mut self, upgrade: crate::ids::StatsHandle, slot: usize, value: u64) {
         let upgrade = upgrade.raw_u64();
         // A media callback can reenter the World while resetting the upgrade.
-        assert!(crate::world::unit_class_upgrade::is_live_upgrade(upgrade));
+        assert!(crate::world::unit_class_upgrade::with_upgrade(upgrade, |_| ()).is_some());
         self.log.push((-6, upgrade, slot as i64, value as i64));
     }
 

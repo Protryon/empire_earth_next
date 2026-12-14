@@ -1304,8 +1304,9 @@ pub fn ee_rmap_initialize_generators() {
 /// The static `EERandomMap::CreateRandomMap`: the generator found by name; 7 (`kErrorNoMoreFiles`) when its script
 /// names another generator, else the map made and its start location in `out` -> 0.
 pub fn create_random_map_by_name(world: World, player: u32, generator: &[u8], seed: u32, out: &mut [f32; 3]) -> i32 {
-    // Only the selected script is needed during creation. Release the catalog before any host call.
-    let found = crate::world::game_hooks::with_world(|w| w.rmap_generators.script(generator).cloned());
+    // Keep the immutable catalog snapshot alive through creation. Host calls can replace the world catalog.
+    let catalog = generator_catalog();
+    let found = catalog.script(generator);
     h(O::Verify, 0, &[found.is_some() as i64, 1340]);
     let Some(found) = found else { return 7 };
     // `PlatStrICmp(mModuleName, "Default") == 0`

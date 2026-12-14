@@ -123,14 +123,6 @@ pub fn new_upgrade(unit_class: Option<ClassId>) -> u64 {
     register_upgrade(UnitClassUpgrade::new(unit_class))
 }
 
-/// Returns `true` if `handle` names a live [`UnitClassUpgrade`] owned by [`World`](crate::world::World).
-pub fn is_live_upgrade(handle: u64) -> bool {
-    if handle == 0 {
-        return false;
-    }
-    crate::world::game_hooks::with_world(|w| w.is_live_upgrade(handle))
-}
-
 /// Shared checked access to a live [`UnitClassUpgrade`] by handle.
 pub fn with_upgrade<R>(handle: u64, f: impl FnOnce(&UnitClassUpgrade) -> R) -> Option<R> {
     if handle == 0 {

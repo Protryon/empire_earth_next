@@ -54,7 +54,7 @@ pub trait UsHost {
     fn store_check_unlisted(&mut self, objects: &[EeUnitRecord], check: &mut EeUnitStoreCheck) -> u32;
     /// `ee_units_store_check_on_map`
     fn store_check_on_map(&mut self, ids: &[u32], objects: &[u64]) -> u32;
-    /// `ee_units_store_checksum_flag1`, `_flag2`
+    /// Both store checksums in a single traversal.
     fn store_checksum_flags(&mut self) -> (u64, u64);
     /// `ee_units_player_check`
     fn player_check(&mut self, objects: &[u64], ids: &[u32], enemies: &[u32]) -> u32;
@@ -233,7 +233,7 @@ pub mod game {
             store_check_on_map(ids, objects)
         }
         fn store_checksum_flags(&mut self) -> (u64, u64) {
-            (ee_units_store_checksum_flag1(), ee_units_store_checksum_flag2())
+            store_checksums()
         }
         fn player_check(&mut self, objects: &[u64], ids: &[u32], enemies: &[u32]) -> u32 {
             check_players(objects, ids, enemies)

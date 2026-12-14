@@ -592,6 +592,8 @@ pub struct EeUnitStoreCheck {
 /// The id of a unit that has none (`RTSUnit::Reset`'s 0xffffffff): its record is by object (`Store::unlisted`).
 pub const EE_UNIT_ID_UNLISTED: u32 = 0xffff_ffff;
 
+/// A standalone store owns only its indexes. For live units, use [`StoreCtx`]
+/// or the `*_in` operations to update the owning World's saved-ID index too.
 #[derive(Debug, Default)]
 pub struct Store {
     records: BTreeMap<u32, EeUnitRecord>,
@@ -659,9 +661,7 @@ impl Store {
     /// A unit entering a player's list: its record replaces any under its id (an object's address names the newest
     /// record made of it).
     pub fn insert(&mut self, record: EeUnitRecord) {
-        if let Some((saved, object)) = self.insert_record(record) {
-            crate::units::rec::with_units_mut(|units| Self::sync_saved_id(units, saved, object, true));
-        }
+        self.insert_record(record);
     }
 
     fn remove_record(&mut self, id: u32, object: u64) -> (bool, Option<crate::ids::SavedUnitId>) {
@@ -688,11 +688,7 @@ impl Store {
     /// A unit leaving its player's list; only the record of that object (else the object's unlisted record: its
     /// destructor). True when there was one.
     pub fn remove(&mut self, id: u32, object: u64) -> bool {
-        let (removed, saved) = self.remove_record(id, object);
-        if let Some(saved) = saved {
-            crate::units::rec::with_units_mut(|units| Self::sync_saved_id(units, saved, object, false));
-        }
-        removed
+        self.remove_record(id, object).0
     }
 
     /// A unit made out of every list: its record by object (replacing any of that object).
@@ -734,22 +730,12 @@ impl Store {
 
     /// A player object goes: every record of its list goes. The count removed.
     pub fn clear_player(&mut self, player: u64) -> usize {
-        let (removed, gone) = self.clear_player_records(player);
-        if !gone.is_empty() {
-            crate::units::rec::with_units_mut(|units| {
-                for r in &gone {
-                    Self::sync_saved_id(units, crate::ids::SavedUnitId::new(r.id), r.object, false);
-                }
-            });
-        }
-        removed
+        self.clear_player_records(player).0
     }
 
     fn clear_records(&mut self) -> Vec<(u32, u64)> {
         let gone: Vec<(u32, u64)> = self.records.values().map(|r| (r.id, r.object)).collect();
-        self.records.clear();
-        self.by_object.clear();
-        self.unlisted.clear();
+        self.clear();
         gone
     }
 
@@ -766,14 +752,9 @@ impl Store {
 
     /// Everything (the world's teardown).
     pub fn clear(&mut self) {
-        let gone = self.clear_records();
-        if !gone.is_empty() {
-            crate::units::rec::with_units_mut(|units| {
-                for (id, object) in gone {
-                    Self::sync_saved_id(units, crate::ids::SavedUnitId::new(id), object, false);
-                }
-            });
-        }
+        self.records.clear();
+        self.by_object.clear();
+        self.unlisted.clear();
     }
 
     /// The record of an object (its `RTSUnit*`'s address), when the store has one of that object.
@@ -1074,24 +1055,18 @@ impl<'a> StoreCtx<'a> {
         self.store.is_empty()
     }
 
-    pub fn checksum_flag1(&self) -> u64 {
+    /// Each on-map complex unit contributes to both flags at the same instant.
+    pub fn checksums(&self) -> (u64, u64) {
         self.store
             .records
             .values()
             .chain(self.store.unlisted.values())
             .filter(|r| r.on_map != 0 && r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
             .map(|r| fresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts)))
-            .fold(0u64, |sum, r| sum.wrapping_add(r.hit_points.wrapping_add(r.tile_y).wrapping_add(r.tile_x) as u64))
-    }
-
-    pub fn checksum_flag2(&self) -> u64 {
-        self.store
-            .records
-            .values()
-            .chain(self.store.unlisted.values())
-            .filter(|r| r.on_map != 0 && r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-            .map(|r| fresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts)))
-            .fold(0u64, |sum, r| sum.wrapping_add(r.flag2() as u64))
+            .fold((0u64, 0u64), |(first, second), r| {
+                let position = r.hit_points.wrapping_add(r.tile_y).wrapping_add(r.tile_x);
+                (first.wrapping_add(position as u64), second.wrapping_add(r.flag2() as u64))
+            })
     }
 
     pub fn check_on_map(&self, chain: &[(u32, u64)]) -> u32 {
@@ -1411,6 +1386,45 @@ mod tests {
         s.insert_unlisted(shot(0x8000));
         s.clear_player(0x77);
         assert_eq!(s.unlisted_len(), 0);
+    }
+
+    #[test]
+    fn live_store_syncs_only_its_own_saved_unit_ids() {
+        let mut world = crate::World::new();
+        let (unit, object) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let record = EeUnitRecord { object, ..rec(42, 3) };
+        let saved = crate::ids::SavedUnitId::new(record.id);
+        world.with_unit_store_ctx(|store, _| store.insert(record));
+        assert_eq!(world.units().id_by_saved(saved), Some(unit));
+        let mut detached = Store::new();
+        detached.insert(record);
+        detached.clear();
+        assert_eq!(world.units().id_by_saved(saved), Some(unit));
+        world.with_unit_store_ctx(|store, _| assert!(store.remove(record.id, object)));
+        assert_eq!(world.units().id_by_saved(saved), None);
+        world.with_unit_store_ctx(|store, _| {
+            store.insert(record);
+            assert_eq!(store.clear_player(record.player), 1);
+        });
+        assert_eq!(world.units().saved_id_len(), 0);
+        world.with_unit_store_ctx(|store, _| {
+            store.insert(record);
+            store.clear();
+        });
+        assert_eq!(world.units().saved_id_len(), 0);
+    }
+
+    #[test]
+    fn combined_checksums_match_independent_wrapping_sums() {
+        let mut world = crate::World::new();
+        let sums = world.with_unit_store_ctx(|store, _| {
+            store.insert(EeUnitRecord { hit_points: i64::MAX, command: -1, ..rec(1, 1) });
+            store.insert(EeUnitRecord { on_map: 0, ..rec(2, 1) });
+            store.insert(EeUnitRecord { object_kind: 0, ..rec(3, 1) });
+            store.insert_unlisted(EeUnitRecord { id: u32::MAX, height: (-0.0f32).to_bits(), ..rec(4, 1) });
+            store.checksums()
+        });
+        assert_eq!(sums, (world.unit_store.checksum_flag1(), world.unit_store.checksum_flag2()));
     }
 
     #[test]

@@ -1152,11 +1152,14 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32) -> u32 {
     }
     let mut sum: u32 = 0;
     let add = |sum: &mut u32, v: i64| *sum = sum.wrapping_add(v as u32);
-    if flags & 1 != 0 {
-        add(&mut sum, ee_sim::units::ffi::ee_units_store_checksum_flag1() as i64);
-    }
-    if flags & 2 != 0 {
-        add(&mut sum, ee_sim::units::ffi::ee_units_store_checksum_flag2() as i64);
+    if flags & 3 != 0 {
+        let (first, second) = ee_sim::units::ffi::store_checksums();
+        if flags & 1 != 0 {
+            add(&mut sum, first as i64);
+        }
+        if flags & 2 != 0 {
+            add(&mut sum, second as i64);
+        }
     }
     let unit_flags = flags & !3;
     if unit_flags & (0x20 | 8) != 0 {

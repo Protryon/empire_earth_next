@@ -231,11 +231,6 @@ impl<'t> UnitView<'t> {
         })?
     }
 
-    /// A view this view's pointer member names (a live object of the same world).
-    fn other(&self, handle: usize) -> Option<UnitView<'t>> {
-        Self::from_live_handle(handle)
-    }
-
     /// `mComplexUnit` resolved against `world` without re-entering the global world lock.
     pub fn complex_unit_in(&self, world: &crate::World) -> Option<UnitView<'t>> {
         let id = self.unit_fields().mComplexUnit?;
@@ -727,10 +722,6 @@ impl<'t> UnitView<'t> {
     }
     pub fn last_resource_handle(&self) -> u64 {
         Self::handle_of_opt(self.complex_fields().mLastResource)
-    }
-    /// A unit pointer member as a view (`home_base_handle` etc.; the C++ dereferenced it as a live unit).
-    pub fn unit_at(&self, handle: u64) -> Option<UnitView<'t>> {
-        self.other(handle as usize)
     }
     /// `mHeldUnits`' [`crate::ids::UnitId`]s
     pub fn held_unit_ids(&self) -> &[Option<crate::ids::UnitId>] {

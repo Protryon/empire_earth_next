@@ -54,14 +54,15 @@ impl EeUnitsGhostFields {
     }
 }
 
-impl EeUnitsDopFields {
-    /// Transitional handle of `mTile` (0 when none).
-    pub fn tile_handle(&self) -> u64 {
-        let Some(idx) = self.mTile else { return 0 };
-        crate::world::game_hooks::with_world(|w| {
-            w.map().and_then(|m| m.tile_by_array_index(idx as usize)).map_or(0, crate::world::map::Tile::as_handle)
-        })
-    }
+/// Resolve the doppelganger and its dense tile index against the same map.
+fn doppelganger_tile_in(w: &crate::World, id: DoppelgangerId) -> Option<u64> {
+    let index = w.doppelganger(id)?.base.mTile?;
+    Some(w.map()?.tile_by_array_index(index as usize)?.as_handle())
+}
+
+/// The tile's transitional handle, or zero for an absent tile or stale doppelganger.
+pub fn doppelganger_tile(id: DoppelgangerId) -> u64 {
+    crate::world::game_hooks::with_world(|w| doppelganger_tile_in(w, id).unwrap_or(0))
 }
 
 /// `EEComplexDoppelganger`'s plain members and its `mTransformation`, the unit's location.
@@ -243,6 +244,23 @@ mod tests {
         let (g, d) = (EeUnitsGhostFields::default(), EeUnitsComplexDopFields::default());
         assert!(g.mPlayer.is_null() && g.mUnitClass.is_none() && d.mModel.is_null());
         assert!(g.mHeights.iter().all(|h| *h == 0.0) && !g.mFootprint[11][11] && d.mPackedHitPoints == 0);
+    }
+
+    #[test]
+    fn tile_lookup_checks_both_the_owner_and_dense_slot() {
+        let mut world = crate::World::new();
+        let mut map = Box::new(crate::world::map::Map::new(1.0));
+        map.reserve_tiles(1);
+        let (index, tile) = map.take_next_tile(0.0).unwrap();
+        world.install_map(map);
+        let id = world.register_doppelganger(DoppelgangerObj::default());
+        assert_eq!(doppelganger_tile_in(&world, id), None);
+        world.doppelganger_mut(id).unwrap().base.mTile = Some(index);
+        assert_eq!(doppelganger_tile_in(&world, id), Some(tile));
+        world.doppelganger_mut(id).unwrap().base.mTile = Some(index + 1);
+        assert_eq!(doppelganger_tile_in(&world, id), None);
+        world.remove_doppelganger(id);
+        assert_eq!(doppelganger_tile_in(&world, id), None);
     }
 
     #[test]
