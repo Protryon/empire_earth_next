@@ -697,7 +697,8 @@ impl MapHost for MapIoHost {
         }
     }
     fn sight_enabled(&mut self) -> bool {
-        crate::gamecpp::globals::get!(gSightUpdatesEnabled)
+        let _guard = super::WorldReadGuard::acquire();
+        ee_sim::units::uu_cases::sight_updates_enabled()
     }
     fn local_sees(&mut self, shared: bool) -> bool {
         let local = local_player();

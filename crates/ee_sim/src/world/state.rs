@@ -103,6 +103,8 @@ pub struct World {
     pub(crate) app_ghosts: Vec<GhostId>,
     /// Whether the placement ghosts should be emitted by the next render pass.
     pub(crate) ghost_units_changed: bool,
+    /// Paused during load and when entering the scenario editor.
+    pub(crate) sight_updates_enabled: bool,
     /// World teams (`EEWorld::mTeams`; moved from `app::teams_ffi::TEAMS`).
     pub(crate) teams: crate::app::teams::Teams,
     /// Group formations registry (`EEFormation`; moved from `formations::units::FORMATIONS`).
@@ -228,6 +230,7 @@ impl Default for World {
             active_lists: crate::app::active::ActiveLists::new(),
             app_ghosts: Vec::new(),
             ghost_units_changed: false,
+            sight_updates_enabled: true,
             teams: Vec::new(),
             formations: crate::formations::units::FormationStore::new(),
             rmap_generators: Default::default(),

@@ -5,7 +5,7 @@
 
 use core::ffi::c_void;
 
-use crate::gamecpp::globals::{get, have, set};
+use crate::gamecpp::globals::{get, have};
 use crate::screens::game_cpp::EeScreensShimULongOut;
 
 // ---- the globals
@@ -38,7 +38,8 @@ pub(crate) fn ug_free_camera() -> bool {
     get!(gFreeCamera)
 }
 pub(crate) fn ug_sight_on() {
-    set!(gSightUpdatesEnabled, true);
+    let _guard = crate::gamecpp::WorldReadGuard::acquire();
+    ee_sim::units::uu_cases::set_sight_updates(true);
 }
 
 // ---- other modules' exports

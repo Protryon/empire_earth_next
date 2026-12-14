@@ -140,8 +140,6 @@ pub struct GameHost {
     // the game's globals (ee_game gamecpp globals.rs, global_objects.rs)
     /// `gFreeCamera`
     pub g_free_camera: fn() -> bool,
-    /// `gSightUpdatesEnabled`
-    pub g_sight_updates_enabled: fn() -> bool,
     /// `gWorld.mGhostUnitsLock->Enter()` / `Leave()`
     pub g_ghost_lock: fn(bool),
     /// `gCameraFollowing`
