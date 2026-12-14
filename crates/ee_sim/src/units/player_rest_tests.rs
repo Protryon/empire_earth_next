@@ -43,6 +43,13 @@ impl World {
 impl RestHost for World {
     fn body(&mut self, op: i32, _: u64, a: u64, b: i64, c: i64) -> i64 {
         self.calls.push((op, a, b, c));
+        if op == EE_UNITS_PLAYER_BODY_TECH_SAVE {
+            assert_eq!(ee_base::fs::CppFile(a as *mut _).write_i32(0x4321), 0);
+        } else if op == EE_UNITS_PLAYER_BODY_TECH_LOAD {
+            let mut marker = 0;
+            assert_eq!(ee_base::fs::CppFile(a as *mut _).read_i32(&mut marker), 0);
+            assert_eq!(marker, 0x4321);
+        }
         self.answers
             .iter()
             .rev()
@@ -361,7 +368,7 @@ fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
 
 #[test]
 fn the_tech_tree_reloads_through_a_memory_file() {
-    let mut w = World::default().answer(EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW, None, None, 0x500);
+    let mut w = World::default();
     reload_tech_tree(&mut w, 1, false);
     assert_eq!(w.refs, vec![('t', 0), ('u', 0)]);
     assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE, 0, 2, 9)));
@@ -369,7 +376,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
     let unloads: Vec<i64> =
         w.calls.iter().filter(|c| c.0 == EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA).map(|c| c.2).collect();
     assert_eq!(unloads, vec![31, 32]);
-    assert_eq!(w.calls.last(), Some(&(EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE, 0x500, 0, 0)));
+    assert_eq!(w.calls.last(), Some(&(EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA, 0, 32, 0)));
     // a failed load applies nothing
     let mut w = World::default().answer(EE_UNITS_PLAYER_BODY_TECH_LOAD, None, None, 5);
     reload_tech_tree(&mut w, 1, true);

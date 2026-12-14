@@ -94,14 +94,10 @@ pub const EE_UNITS_PLAYER_BODY_MESH_VALID: i32 = 275;
 pub const EE_UNITS_PLAYER_BODY_DROP_PATH: i32 = 277;
 pub const EE_UNITS_PLAYER_BODY_START_IDLE: i32 = 278;
 pub const EE_UNITS_PLAYER_BODY_ACTION_CHANGED: i32 = 279;
-/// `ReloadTechTree`'s: a new `FSMemoryFile(1000, true, 1)` and its `delete`, the tech tree's `Save` into file `a`,
-/// `gWorld.RemoveShareBonus()`, the file's rewind, the tree's `Load` from file `a` (the result), its
-/// `ResetEpochRange(b, c)`, its `ApplySavedState(true, b)`, `UnloadUnitClassMedia(b)`
-pub const EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW: i32 = 280;
-pub const EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE: i32 = 281;
+/// ReloadTechTree saves the tree to the scoped file in `a`, removes the share
+/// bonus, reloads it and reapplies the epoch range, research and media state.
 pub const EE_UNITS_PLAYER_BODY_TECH_SAVE: i32 = 282;
 pub const EE_UNITS_PLAYER_BODY_SHARE_REMOVE: i32 = 283;
-pub const EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND: i32 = 284;
 pub const EE_UNITS_PLAYER_BODY_TECH_LOAD: i32 = 285;
 pub const EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE: i32 = 286;
 pub const EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED: i32 = 287;
@@ -589,21 +585,20 @@ pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, p: u64, building: u64) {
 /// unloaded.
 pub fn reload_tech_tree<H: RestHost + ?Sized>(h: &mut H, p: u64, flag: bool) {
     let (start, end) = h.epoch_range(p);
-    let file = h.body(EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW, p, 0, 0, 0) as u64;
+    let mut file = ee_base::fs::spec::EeFsMemFileObj::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
     let media = h.loaded_media_classes(p);
-    h.body(EE_UNITS_PLAYER_BODY_TECH_SAVE, p, file, 0, 0);
+    h.body(EE_UNITS_PLAYER_BODY_TECH_SAVE, p, std::ptr::from_mut(&mut file) as u64, 0, 0);
     h.body(EE_UNITS_PLAYER_BODY_SHARE_REMOVE, p, 0, 0, 0);
     h.reset_tech_tree(p);
     h.refresh_upgrades(p);
-    h.body(EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND, p, file, 0, 0);
-    if h.body(EE_UNITS_PLAYER_BODY_TECH_LOAD, p, file, 0, 0) == 0 {
+    file.state_mut().set_position(0, 0);
+    if h.body(EE_UNITS_PLAYER_BODY_TECH_LOAD, p, std::ptr::from_mut(&mut file) as u64, 0, 0) == 0 {
         h.body(EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE, p, 0, start as i64, end as i64);
         h.body(EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED, p, 0, i64::from(!flag), 0);
     }
     for class in media {
         h.body(EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA, p, 0, class as i64, 0);
     }
-    h.body(EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE, p, file, 0, 0);
 }
 
 /// `CheckButtonsPreloaded(class)` (`buttons`) and `LoadUnitClassMedia(class)` (which loads nothing): a warning for
