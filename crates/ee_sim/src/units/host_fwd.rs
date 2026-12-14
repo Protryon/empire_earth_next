@@ -378,7 +378,7 @@ pub(crate) fn tech_node_ptr(player: u64, id: i64) -> u64 {
 
 /// Charge the player for the class technology (shared by the UB and world statements).
 fn pay_class(player: u64, class: u64) {
-    let tech_id = crate::units::rec::with_class_ref(class, |cls| cls.fields.mTechnology as i64).unwrap_or(0);
+    let tech_id = i64::from(crate::units::uu_cases::class_technology(class));
     let node = tech_node_ptr(player, tech_id);
     crate::units::player_kind::ee_units_player_pay(p(player), p(node), 0x20, 1.);
 }
@@ -2003,7 +2003,11 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             Some(0)
         }
         crate::units::ghost_make::EE_UNITS_GHOST_CLEAR_GHOSTS => {
-            (crate::host::game().ee_gamecpp_world_clear_ghosts)(p(world_address()));
+            if crate::app::ghosts::count() != 0 {
+                ghost_lock(true);
+                crate::app::ghosts::clear_locked();
+                ghost_lock(false);
+            }
             Some(0)
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_FREE_CAMERA => Some(free_camera()),
@@ -2016,9 +2020,8 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             (crate::host::game().ee_gamecpp_map_raised_corners)(p(world_map()), b as i32 as u32, c as i32 as u32)
         })),
         crate::units::ghost_body::EE_UNITS_GHOST_IS_EDGE_TILE => Some(i64::from(is_edge_tile(b as i32, c as i32))),
-        // gGhostUnitsChanged = b != 0 (its storage: ee_game gamecpp globals.rs)
         crate::units::ghost_body::EE_UNITS_GHOST_SET_CHANGED => {
-            (crate::host::game().g_set_ghost_units_changed)(b != 0);
+            crate::app::ghosts::set_changed(b != 0);
             Some(0)
         }
         _ => None,
@@ -2556,7 +2559,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         44 => (crate::host::game().ee_gamecpp_map_raised_corners)(p(world_map()), x as u32, y as u32) as i64 as u64,
         // player a's CanProduce(class b's technology, 0x20, 1, true, 3, NULL)
         4 => {
-            let tech = crate::units::rec::with_class_ref(b, |cls| cls.fields.mTechnology).unwrap_or(0);
+            let tech = crate::units::uu_cases::class_technology(b);
             u64::from(crate::units::player_kind::ee_units_player_can_produce(p(a), tech, 0x20, 1, true, 3, null_mut()))
         }
         // a's player's mSavedGroups.Reset(x, y)

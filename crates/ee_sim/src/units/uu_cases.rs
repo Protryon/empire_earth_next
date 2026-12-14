@@ -88,6 +88,11 @@ fn read_field(field: Field, a: u64) -> i64 {
     crate::world::game_hooks::with_world(|w| field.read_in(w, a))
 }
 
+/// The same class tech drives both the production check and payment.
+pub(super) fn class_technology(class: u64) -> i32 {
+    read_field(Field::Technology, class) as i32
+}
+
 /// Resolve the civilization power and its linked unit set before releasing the world.
 pub(super) fn power_set(power: i32) -> i64 {
     read_field(Field::PowerSet(power), 0)
