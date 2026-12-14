@@ -16,14 +16,13 @@ struct Fake {
     group_first: i64,
     node: i64,
     button: i64,
-    set: i64,
     replacement: i64,
     hp: Vec<(i64, i32)>,
     sight: Vec<(i64, bool)>,
     buttons: Vec<(i64, u32)>,
     media: Vec<(i64, u32, MediaSlot, i64)>,
     groups: Vec<i64>,
-    paths: Vec<(i64, i64, i32, bool)>,
+    paths: Vec<(u32, i64, i32, bool)>,
     copies: Vec<(i64, i64)>,
     queued: Vec<(i64, i64, i32)>,
     replaced: Vec<(i64, i32, i64)>,
@@ -72,8 +71,8 @@ impl EventEffects for Fake {
     fn current_player(&mut self) -> i64 {
         PLAYER
     }
-    fn class(&mut self, _index: i64) -> i64 {
-        CLASS
+    fn class_info(&mut self, _index: i64) -> Option<(i64, u32)> {
+        Some((CLASS, self.class.mUnitType))
     }
     fn path_upgrade(&mut self, target: ClassTarget) -> i64 {
         if target.unit_type < 10 {
@@ -167,9 +166,6 @@ impl EventEffects for Fake {
     fn set_contains(&mut self, _set: u32, _unit_type: u32) -> bool {
         false
     }
-    fn unit_set(&mut self, _set: u32) -> i64 {
-        self.set
-    }
     fn variant_factor(&mut self, _unit_type: u32) -> f32 {
         1.0
     }
@@ -187,7 +183,7 @@ impl EventEffects for Fake {
     fn restore_behavior(&mut self, _unit: i64) {}
     fn set_range(&mut self, _upgrade: i64, _value: f32) {}
     fn set_velocity(&mut self, _upgrade: i64, _value: f32) {}
-    fn pathfinding(&mut self, set: i64, player: i64, effect: &EeScenarioEvEffect) {
+    fn pathfinding(&mut self, set: u32, player: i64, effect: &EeScenarioEvEffect) {
         self.paths.push((set, player, effect.mTerrainType, effect.mValue == 1.0))
     }
 }
@@ -354,10 +350,9 @@ fn terrain_changes_the_mask_and_walks_the_set() {
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mValue: 1.0, mTerrainType: 3, mUnitSet: 4, ..effect(2, 42) }];
     h.events = vec![vec![0]];
-    h.set = 0x77;
     trigger(&mut h, 0, 1, 0, PLAYER, 0);
     assert_eq!(h.upgrade.mTerrainMask as u32, effects::terrain_mask(0, 3, true));
-    assert_eq!(h.paths, [(0x77, PLAYER, 3, true)]);
+    assert_eq!(h.paths, [(4, PLAYER, 3, true)]);
     h.upgrade.mTerrainMask = 0;
     assert!(pathfinding(&mut h, PLAYER, 3, true, 2));
     assert_eq!(h.upgrade.mTerrainMask as u32, effects::terrain_mask(0, 3, true));

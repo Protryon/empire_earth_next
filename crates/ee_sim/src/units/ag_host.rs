@@ -234,7 +234,7 @@ impl AgHost for AgGame {
     }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         // `EEGetAngleFromNorth(from, to)` (uu_ffi.rs)
-        crate::units::uu_ffi::ee_units_uu_angle(1, 0, 0, from, to)
+        crate::units::uu_ffi::angle_from_north(from, to)
     }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         // the tile's nodes' units in order (a NULL unit as 0)
