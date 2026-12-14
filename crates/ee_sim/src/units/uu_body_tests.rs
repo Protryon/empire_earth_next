@@ -8,7 +8,13 @@ struct Mock {
     influence: Vec<(u32, [i32; 4])>,
     region_search: Option<(u64, [i32; 4], [i32; 2], f32)>,
     list_search: Option<(u64, [i32; 2])>,
+    source: Purchases,
+    recipient: Purchases,
     grants: Vec<(u64, u32, usize)>,
+    shuffled: Vec<Vec<u32>>,
+    acquired: Vec<Acquisition>,
+    restored: Vec<(u64, u32, usize)>,
+    announcements: Vec<(u64, Vec<u8>)>,
     copied: Vec<(u64, u64)>,
     rebuilt: Vec<u64>,
     children: Vec<(u64, u64)>,
@@ -57,6 +63,36 @@ impl ConstructionHost for Mock {
         panic!("unexpected wall restore")
     }
 
+    fn purchases(&self, player: u64) -> Purchases {
+        if player == PLAYER {
+            self.recipient.clone()
+        } else {
+            self.source.clone()
+        }
+    }
+    fn power_count(&self) -> u32 {
+        3
+    }
+    fn shuffle(&mut self, upgrades: &mut [u32]) {
+        self.shuffled.push(upgrades.to_vec());
+        upgrades.reverse();
+    }
+    fn acquisition(&mut self, kind: Acquisition) -> (u32, Vec<u8>) {
+        self.acquired.push(kind);
+        (
+            match kind {
+                Acquisition::Power(_) => 77,
+                Acquisition::Upgrade(u) => u,
+            },
+            b"gift".to_vec(),
+        )
+    }
+    fn restore_points(&mut self, player: u64, points: u32) {
+        self.restored.push((player, points, self.log.len()));
+    }
+    fn announce(&mut self, unit: u64, name: &[u8]) {
+        self.announcements.push((unit, name.to_vec()));
+    }
     fn grant(&mut self, player: u64, upgrade: u32) {
         self.grants.push((player, upgrade, self.log.len()));
     }
@@ -156,19 +192,17 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
         .answer(EE_UNITS_UB_UNIT_CLASS, UNIT, CLASS as i64)
         .answer(EE_UNITS_UB_CLASS_TYPE, CLASS, UNIT_TYPE_TOWN_CENTER)
         .answer(EE_UNITS_UB_IS_BUILT, UNIT, 1)
-        .answer_c(EE_UNITS_UB_HAS_POWER, CIV_POWER_ADAPTATION, 1)
-        .answer(EE_UNITS_UB_NUM_POWERS, 0, 3)
-        .answer_c(EE_UNITS_UB_UNIT_HAS_POWER, 0x27, 1)
-        .answer_c(EE_UNITS_UB_MAKE_POWER_UPGRADE, 0x27, 77)
-        .answer(EE_UNITS_UB_AVAILABLE_POINTS, PLAYER, 12)
         .answer_c(EE_UNITS_UB_CURRENT_PLAYER, 0, PLAYER as i64)
         .answer_c(EE_UNITS_UB_CLASS_OF_TYPE, UNIT_TYPE_SETTLEMENT, 32);
+    h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
+    h.recipient.points = 12;
+    h.source.powers.push(0x27);
     convert_unit(&mut h, UNIT, 1, true);
-    let restored = h.ops().iter().position(|&op| op == EE_UNITS_UB_SET_POINTS).unwrap();
-    assert_eq!(h.grants, [(PLAYER, 77, restored)]);
-    assert_eq!(h.find(EE_UNITS_UB_SET_POINTS)[0].3, 12);
-    assert_eq!(h.count(EE_UNITS_UB_UPGRADES_SHUFFLE), 0);
-    assert_eq!(h.count(EE_UNITS_UB_ADAPTATION_CHAT), 1);
+    assert_eq!(h.acquired, [Acquisition::Power(0x27)]);
+    assert_eq!(h.grants[0].1, 77);
+    assert_eq!(h.restored, [(PLAYER, 12, h.grants[0].2)]);
+    assert!(h.shuffled.is_empty());
+    assert_eq!(h.announcements, [(UNIT, b"gift".to_vec())]);
     assert_eq!(h.find(EE_UNITS_UB_CREATE_UNIT)[0].1, 32);
     // the conversion's statistics: the new owner's series 5, then the building series of the old owner
     assert_eq!(h.find(EE_UNITS_UB_STATS_RESET)[0].3, 5);
@@ -181,20 +215,15 @@ fn without_a_power_to_grant_a_shuffled_upgrade_is_given() {
         .answer_c(EE_UNITS_UB_PLAYER_AT, 1, PLAYER as i64)
         .answer(EE_UNITS_UB_UNIT_CLASS, UNIT, CLASS as i64)
         .answer(EE_UNITS_UB_CLASS_TYPE, CLASS, UNIT_TYPE_SETTLEMENT)
-        .answer(EE_UNITS_UB_IS_BUILT, UNIT, 1)
-        .answer_c(EE_UNITS_UB_HAS_POWER, CIV_POWER_ADAPTATION, 1)
-        .answer(EE_UNITS_UB_NUM_POWERS, 0, 2)
-        .answer(EE_UNITS_UB_UPGRADES_COUNT, 0, 3)
-        .answer_c(EE_UNITS_UB_UPGRADE_AT, 0, 54)
-        .answer_c(EE_UNITS_UB_UPGRADE_AT, 1, 55)
-        .answer_c(EE_UNITS_UB_HAS_UPGRADE, 54, 1);
+        .answer(EE_UNITS_UB_IS_BUILT, UNIT, 1);
+    h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
+    h.source.upgrades = vec![56, 55, 54];
+    h.recipient.upgrades = vec![54];
     convert_unit(&mut h, UNIT, 1, false);
-    let ops = h.ops();
-    let copy = ops.iter().position(|&o| o == EE_UNITS_UB_UPGRADES_COPY).unwrap();
-    assert_eq!(ops[copy + 1], EE_UNITS_UB_UPGRADES_SHUFFLE);
-    assert_eq!(h.find(EE_UNITS_UB_UPGRADE_NAME)[0].3, 55);
+    assert_eq!(h.shuffled, [vec![56, 55, 54]]);
+    assert_eq!(h.acquired, [Acquisition::Upgrade(55)]);
     assert_eq!(h.grants[0].1, 55);
-    assert_eq!(h.count(EE_UNITS_UB_ADAPTATION_CHAT), 0);
+    assert!(h.announcements.is_empty());
 }
 
 #[test]
@@ -379,18 +408,11 @@ fn the_functor_scales_a_living_unit_of_its_type() {
 }
 
 #[test]
-fn the_upgrade_text_needs_both_strings() {
-    let mut h = Mock::default().floats(EE_UNITS_UB_LOOKUP_LEVEL, [0.105, 0.0, 0.0, 0.0]).answer(
-        EE_UNITS_UB_CATEGORY_NAME_ID,
-        0,
-        1,
-    );
-    assert!(upgrade_text(&mut h, 9));
-    // (long)(0.105 * 100 + 0.5) = 11
-    assert_eq!(h.find(EE_UNITS_UB_LEVEL_TEXT), vec![(EE_UNITS_UB_LEVEL_TEXT, 0, 0, 11, 0, 0)]);
-    let mut h = Mock::default().answer(EE_UNITS_UB_CATEGORY_NAME_ID, 0, 1).answer(EE_UNITS_UB_ATTRIBUTE_STRING, 0, 1);
-    assert!(!upgrade_text(&mut h, 9));
-    assert_eq!(h.count(EE_UNITS_UB_LEVEL_TEXT) + h.count(EE_UNITS_UB_POWER_TEXT), 0);
+fn upgrade_text_preserves_the_resource_adapters_inverted_result() {
+    assert_eq!(upgrade_text(0.105, None, || None, || false), b":  11%");
+    assert!(upgrade_text(0.105, Some(vec![1]), || panic!(), || panic!()).is_empty());
+    assert!(upgrade_text(0.105, None, || Some(vec![2]), || panic!()).is_empty());
+    assert!(upgrade_text(0.105, None, || None, || true).is_empty());
 }
 
 #[test]

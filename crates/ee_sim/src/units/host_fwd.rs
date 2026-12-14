@@ -1488,11 +1488,6 @@ pub(in crate::units) fn ub<C>(
             0
         }
         // gCivPowersManager.HasPower(player a or unit a's player, c)
-        EE_UNITS_UB_HAS_POWER => i64::from(crate::units::player_civ::has_power(a as usize, c as u32 as i32)),
-        EE_UNITS_UB_UNIT_HAS_POWER => has_power(a, c as u32 as i32),
-        EE_UNITS_UB_MAKE_POWER_UPGRADE => i64::from(crate::tech::civ::ee_tech_civ_power_upgrade(
-            crate::tech::civ::ee_tech_civ_power_level(c as u32 as u32),
-        )),
         EE_UNITS_UB_KILL => {
             crate::units::unit_calls::game::kill(a, c & 1 != 0, c & 2 != 0, c & 4 != 0);
             0
