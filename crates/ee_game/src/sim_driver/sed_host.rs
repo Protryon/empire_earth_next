@@ -480,7 +480,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
     use ee_sim::scenario::entry as en;
     let _ = f;
     let cpp = p as *mut c_void;
-    let null = std::ptr::null_mut::<c_void>();
+    use ee_sim::scenario::lists;
+    let manager =
+        || lists::LiveLists::new(ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id"));
     let r = match op {
         // the world, the ghosts, the brush (the Rust bodies the C++ forwarded to)
         O::WorldMap => gc::map::world_map() as i64,
@@ -495,7 +497,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
         O::SmObjectIndex => {
             let objects = ee_sim::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
-            en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_INDEX_OF, objects, 0, 0, a[0] as *mut c_void) as i32 as i64
+            lists::index_of(&mut manager(), objects, a[0] as *mut c_void) as i64
         }
         O::SmExportText => en::transfer_text::<gc::scenario_text::Language>(
             cpp,
@@ -519,12 +521,11 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             0
         }
         O::SmSortList => {
-            en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_SORT, a[0] as u32, 0, 0, null);
+            lists::sort(&mut manager(), a[0] as u32);
             0
         }
         O::SmMoveEntry => {
-            let (list, from, up) = (a[0] as u32, a[1] as u32 as i64, (a[2] != 0) as i64);
-            en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_MOVE, list, from, up, null);
+            lists::move_entry(&mut manager(), a[0] as u32, a[1] as u32, a[2] != 0);
             0
         }
         _ => return crate::test_fixture::sed_direct(op, p, a, f, s),
@@ -542,7 +543,6 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
     use ee_sim::wide_text::WideText;
     use ee_sim::world::unit_arrays::VecMember;
     let e = p as *mut c_void;
-    let null = std::ptr::null_mut::<c_void>();
     let index = a[0] as usize;
     let elem_id = || ScenarioElementId::from_raw(p as u64).expect("live scenario element id");
     let bytes = || s.map_or(&[][..], CStr::to_bytes);
@@ -557,7 +557,9 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
         })
         .unwrap_or(0)
     };
-    let find = |list: u32| en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_FIND, list, a[0] as i32 as i64, 0, null);
+    use ee_sim::scenario::lists;
+    let manager = || lists::LiveLists::new(mgr_id());
+    let find = |list: u32| lists::find(&mut manager(), list, a[0] as i32) as usize as i64;
     Some(match op {
         O::SmTimedCount => store::with_manager(mgr_id(), |mgr| mgr.timed.entries.len() as u32 as i64).unwrap_or(0),
         O::SmTimedEffect => {
@@ -585,16 +587,12 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
             store::with_manager(mgr_id(), |mgr| mgr.data.mImportErrors.items.len() as i64).unwrap_or(0)
         }
         O::SmNewEntry => {
-            en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_NEW, a[0] as u32, 0, 0, null);
+            lists::new(&mut manager(), a[0] as u32);
             0
         }
-        O::SmDeleteEntry => {
-            let i = a[1] as u32 as i64;
-            (en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_DELETE, a[0] as u32, i, 0, null) != 0) as i64
-        }
+        O::SmDeleteEntry => lists::delete(&mut manager(), a[0] as u32, a[1] as u32) as i64,
         O::SmDuplicateEntry => {
-            let i = a[1] as u32 as i64;
-            en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_DUPLICATE, a[0] as u32, i, 0, null);
+            lists::duplicate(&mut manager(), a[0] as u32, a[1] as u32);
             0
         }
         O::TriggerConditionCount | O::TriggerGetConditionCount => {

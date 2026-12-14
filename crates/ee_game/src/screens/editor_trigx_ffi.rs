@@ -76,7 +76,7 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
     use ee_sim::scenario::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
     use ee_sim::scenario::lists::*;
     use ee_sim::scenario::store;
-    use ee_sim::scenario::trigger_members::*;
+    use ee_sim::scenario::trigger_members::TriggerList;
     use ee_sim::world::unit_arrays::VecMember;
     const GET_CONDITIONS: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CONDITIONS as u32;
     const GET_EFFECTS: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_EFFECTS as u32;
@@ -94,8 +94,6 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
     let eid = || ScenarioElementId::from_raw(p[0] as u64).expect("live scenario element id");
     let input = call.input;
     let index = |v: i32| v as u32 as u32;
-    let ul = |v: i32| v as u32 as i64;
-    let none = core::ptr::null_mut();
     let with_effect_text = |k: u32, f: &mut dyn FnMut(&mut ee_sim::wide_text::WideText)| {
         store::with_effect_mut(eid(), |r| {
             let s = match k {
@@ -119,8 +117,11 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             f(s);
         });
     };
-    let member = |m: u32, k: i64, a: i64, b: i64, c: i64| ee_scenario_trigger_member(e, m, k, a, b, c);
-    let manager = scenario_manager;
+    let lists = || {
+        LiveLists::new(
+            ee_sim::ids::ScenarioManagerId::from_raw(scenario_manager() as usize as u64).expect("live manager"),
+        )
+    };
     use crate::tech_tree::objects::{get, global_tree, handle_of, nd};
     let tech = |id: i32| get(global_tree(), id);
     let class = |k: i32| {
@@ -165,24 +166,23 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
         }
         // the manager's lists
         EE_SCREENS_SEETX_SM_SORT => {
-            ee_scenario_en_list(manager(), EE_SCENARIO_LS_SORT, i[0] as u32, 0, 0, none);
+            ee_sim::scenario::lists::sort(&mut lists(), i[0] as u32);
             0
         }
         EE_SCREENS_SEETX_SM_MOVE => {
-            let (a, b) = (index(i[1]) as i64, (i[2] != 0) as i64);
-            ee_scenario_en_list(manager(), EE_SCENARIO_LS_MOVE, i[0] as u32, a, b, none);
+            ee_sim::scenario::lists::move_entry(&mut lists(), i[0] as u32, index(i[1]), i[2] != 0);
             0
         }
         EE_SCREENS_SEETX_SM_DELETE => {
-            ee_scenario_en_list(manager(), EE_SCENARIO_LS_DELETE, i[0] as u32, index(i[1]) as i64, 0, none);
+            ee_sim::scenario::lists::delete(&mut lists(), i[0] as u32, index(i[1]));
             0
         }
         EE_SCREENS_SEETX_SM_DUPLICATE => {
-            ee_scenario_en_list(manager(), EE_SCENARIO_LS_DUPLICATE, i[0] as u32, index(i[1]) as i64, 0, none);
+            ee_sim::scenario::lists::duplicate(&mut lists(), i[0] as u32, index(i[1]));
             0
         }
         EE_SCREENS_SEETX_SM_NEW => {
-            ee_scenario_en_list(manager(), EE_SCENARIO_LS_NEW, i[0] as u32, 0, 0, none);
+            ee_sim::scenario::lists::new(&mut lists(), i[0] as u32);
             0
         }
         // the unit class table (`gUnitClassTable[i0]`'s presence and record)
@@ -221,8 +221,18 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             let b = store::with_trigger(eid(), |t| t.mText.bytes_vec()).unwrap_or_default();
             call.write(&b)
         }
-        EE_SCREENS_SETRX_CONDITION => call.found(member(EE_SCENARIO_TRM_GET, 0, ul(i[0]), 0, 0) as usize),
-        EE_SCREENS_SETRX_EFFECT => call.found(member(EE_SCENARIO_TRM_GET, 1, ul(i[0]), 0, 0) as usize),
+        EE_SCREENS_SETRX_CONDITION => call.found(
+            store::with_trigger(eid(), |t| {
+                t.mConditions.items.get(i[0] as u32 as usize).map_or(0, |id| id.to_raw() as usize)
+            })
+            .unwrap_or_default(),
+        ),
+        EE_SCREENS_SETRX_EFFECT => call.found(
+            store::with_trigger(eid(), |t| {
+                t.mEffects.items.get(i[0] as u32 as usize).map_or(0, |id| id.to_raw() as usize)
+            })
+            .unwrap_or_default(),
+        ),
         EE_SCREENS_SETRX_CONDITION_VALUE => {
             ScenarioCondEntryId::from_raw(p[0] as u64).and_then(store::cond_entry).map_or(0, |c| c.mValue as i32)
         }
@@ -236,13 +246,14 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             ScenarioEffEntryId::from_raw(p[0] as u64).and_then(store::eff_entry).map_or(0, |e| e.mOperator as i32)
         }
         EE_SCREENS_SETRX_SET_CONDITION_OPERATOR | EE_SCREENS_SETRX_SET_EFFECT_OPERATOR => {
-            let k = (op == EE_SCREENS_SETRX_SET_EFFECT_OPERATOR) as i64;
-            member(EE_SCENARIO_TRM_SET_OPERATOR, k, ul(i[0]), i[1] as i32 as i64, 0);
+            let k =
+                if op == EE_SCREENS_SETRX_SET_EFFECT_OPERATOR { TriggerList::Effects } else { TriggerList::Conditions };
+            store::with_mut(|s| s.set_trigger_operator(eid(), k, i[0] as u32 as usize, i[1]));
             0
         }
         EE_SCREENS_SETRX_DELETE_CONDITION | EE_SCREENS_SETRX_DELETE_EFFECT => {
-            let k = (op == EE_SCREENS_SETRX_DELETE_EFFECT) as i64;
-            member(EE_SCENARIO_TRM_DELETE, k, ul(i[0]), 0, 0);
+            let k = if op == EE_SCREENS_SETRX_DELETE_EFFECT { TriggerList::Effects } else { TriggerList::Conditions };
+            store::with_mut(|s| s.delete_trigger_entry(eid(), k, i[0] as u32 as usize));
             0
         }
         EE_SCREENS_SETRX_CONDITION_IS_OBJECT => {
@@ -279,11 +290,11 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             0
         }
         EE_SCREENS_SETRX_SET_CONDITION => {
-            member(EE_SCENARIO_TRM_SET, 0, ul(i[0]), (i[1] != 0) as i64, ul(i[2]));
+            store::with_mut(|s| s.set_trigger_condition(eid(), i[0] as u32 as usize, i[1] != 0, i[2] as u32));
             0
         }
         EE_SCREENS_SETRX_SET_EFFECT => {
-            member(EE_SCENARIO_TRM_SET, 1, ul(i[0]), i[1] as i32 as u32 as i64, ul(i[2]));
+            store::with_mut(|s| s.set_trigger_effect(eid(), i[0] as u32 as usize, i[1] as u32, i[2] as u32));
             0
         }
         // ee_screenscpp_searx: the area
