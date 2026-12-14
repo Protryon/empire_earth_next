@@ -12,6 +12,7 @@ struct World {
     effect: EeScenarioEffectFields,
     added: Option<EeScenarioEffectFields>,
     has_upgrade: bool,
+    captured: Option<[i32; 7]>,
 }
 
 impl World {
@@ -23,6 +24,7 @@ impl World {
             effect: EeScenarioEffectFields::default(),
             added: None,
             has_upgrade: true,
+            captured: None,
         };
         w.class.mUnitType = 7;
         w.class.mReloadTime = 3;
@@ -39,6 +41,9 @@ impl World {
         let mut upgrade = self.upgrade;
         let w = self;
         let mut cpp = |request: WorldOp| -> i64 {
+            if let WorldOp::Capture(args, ..) = request {
+                w.captured = Some(args);
+            }
             let (op, v) = request.trace();
             w.ops.push((op, v.to_vec()));
             match op {
@@ -220,4 +225,16 @@ fn pending_effect_and_capture() {
     ));
     assert_eq!(*w.ops().last().unwrap(), Trace::Capture);
     assert_eq!(w.ops.last().unwrap().1[..], [ATTACK_PLUS | 1 << 32, 3 | (-1i64 << 32), 15 | (2 << 32), 10, 0, 99]);
+}
+
+#[test]
+fn capture_keeps_signed_values_and_resolved_class_identity() {
+    let mut w = World::new();
+    w.class.mUnitType = 0x2e7;
+    let change = crate::scenario::world_route::ClassChange { attribute: 27, percent: true, amount: -15, mode: 2 };
+    w.run(WorldOp::CaCapture(2, Some(7), change, u32::MAX));
+    assert_eq!(w.captured, Some([27, 1, 3, 0x2e7, -15, 2, 0]));
+    assert_eq!(w.ops.last().unwrap().1[3..], [10, 20, i64::from(u32::MAX)]);
+    w.run(WorldOp::CaCapture(-1, None, change, 0));
+    assert_eq!(w.captured, Some([27, 1, -1, -1, -15, 2, 0]));
 }

@@ -103,7 +103,6 @@ pub enum WorldOp {
     /// Unit a: `mBehavior = EEUnitBehavior::sTable[b]`.
     Behavior(u32, usize),
     /// Change a unit by optional id, attribute, percentage flag, amount and mode.
-    /// f the mode.
     ChangeUnit(Option<u32>, u32, bool, i32, i32),
     /// Player a: `SetGameResult(b ? 1 : 2)`, `RemovePlayerFromGame(b, a)`.
     PlayerResult(i32, bool),
@@ -1514,20 +1513,31 @@ mod trace {
             pub(crate) enum Trace { AiFields, AiStore, CaCapture, Capture, $($name,)+ }
             impl std::fmt::Display for Trace {
                 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                    let id = match self { Self::CaCapture=>198,Self::Capture=>746,Self::AiFields => 764, Self::AiStore => 84, $(Self::$name => $id,)+ };
+                    let id = match self {
+                        Self::CaCapture => 198,
+                        Self::Capture => 746,
+                        Self::AiFields => 764,
+                        Self::AiStore => 84,
+                        $(Self::$name => $id,)+
+                    };
                     write!(f, "{id}")
                 }
             }
             impl WorldOp {
                 pub(crate) fn trace(self) -> (Trace, [i64; 6]) {
                     match self {
-                        Self::CaCapture(slot,ty,change,seed)=>(Trace::CaCapture,[
-                            i64::from(slot),ty.trace_value(), i64::from(change.attribute)|(i64::from(change.percent)<<32),
-                            i64::from(change.amount),i64::from(change.mode),i64::from(seed),
+                        Self::CaCapture(slot, ty, change, seed) => (Trace::CaCapture, [
+                            i64::from(slot), ty.trace_value(),
+                            i64::from(change.attribute) | (i64::from(change.percent) << 32),
+                            i64::from(change.amount), i64::from(change.mode), i64::from(seed),
                         ]),
-                        Self::Capture(args,player,upgrade,seed)=>{
-                            let pair=|lo:i32,hi:i32| i64::from(lo as u32)|(i64::from(hi)<<32);
-                            (Trace::Capture,[pair(args[0],args[1]),pair(args[2],args[3]),pair(args[4],args[5]),player as i64,upgrade as i64,i64::from(seed)])
+                        Self::Capture(args, player, upgrade, seed) => {
+                            // Preserve the historical test trace without packing the live request.
+                            let pair = |lo: i32, hi: i32| i64::from(lo as u32) | (i64::from(hi) << 32);
+                            (Trace::Capture, [
+                                pair(args[0], args[1]), pair(args[2], args[3]), pair(args[4], args[5]),
+                                player as i64, upgrade as i64, i64::from(seed),
+                            ])
                         }
                         Self::AiStore(player, write) => (Trace::AiStore, [
                             player.trace_value(), write.kind.trace_value(), write.field.trace_value(),

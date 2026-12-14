@@ -296,6 +296,23 @@ fn owner_converts_farms_last_and_the_newest_first() {
 }
 
 #[test]
+fn unit_attribute_distinguishes_absent_and_high_bit_ids() {
+    let mut w = World::new(2);
+    let mut e = effect(1);
+    e.mObjectAction = 12;
+    e.mAttribute = 3;
+    e.mUsesPercent = true;
+    e.mAttributeAmount = (-7i32) as u32;
+    e.mAttributeMode = 2;
+    e.mAttributeUnit = u32::MAX;
+    change_attribute(&mut w, &e);
+    e.mAttributeUnit = 0x80000001;
+    change_attribute(&mut w, &e);
+    let action = Trace::ChangeUnit;
+    assert_eq!(of(&w, action), [format!("{action} -1 3 1 -7 2"), format!("{action} 2147483649 3 1 -7 2")]);
+}
+
+#[test]
 fn class_attributes_go_once_to_each_type_and_player() {
     let mut w = World::new(4)
         .object(0, &[1, 2, 3])

@@ -15,7 +15,7 @@ use crate::scenario::entry::{
 };
 use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::unit_change::*;
-use crate::scenario::world_route::{ee_scenario_bits_f32 as fb, ee_scenario_f32_bits as bits};
+use crate::scenario::world_route::ee_scenario_f32_bits as bits;
 use crate::units::ag_host as ag;
 use crate::units::goal_calls as gc;
 use crate::units::group_host as go;
