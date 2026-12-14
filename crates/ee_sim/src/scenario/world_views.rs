@@ -434,7 +434,6 @@ fn answer_from(
             let trigger = |e| ScenarioElementId::from_raw(e).and_then(|id| store::with_trigger(id, |r| r.mFields));
             let condition = |e| ScenarioElementId::from_raw(e).and_then(|id| store::with_condition(id, |r| r.mFields));
             let object = |e| ScenarioElementId::from_raw(e).and_then(|id| store::with_object(id, |r| r.mFields));
-            let context_complex = || by(ctx_host.unit as u64).and_then(|u| u.complex_unit());
             let player = |i: i64| if i < 0 { None } else { w.player(i as usize) };
             let tile = |x: i32, y: i32| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y)));
             let effect_object_id = || look.object(effect()?.mObject);
@@ -691,10 +690,6 @@ fn answer_from(
                 ),
                 WorldOp::Tile(arg0, arg1) => Some(h(tile(arg0, arg1).map(|k| k.handle()))),
                 WorldOp::TileTerrain(arg0) => Some(tile_of(arg0).map_or(0, |k| k.terrain_type())),
-                WorldOp::UnitVariable(arg0) => {
-                    Some(context_complex().and_then(|c| c.unit_variables().get(arg0 as usize).copied()).unwrap_or(0))
-                }
-                WorldOp::UnitScale => Some(context_complex().map_or(0, |c| bits(c.model_scale()))),
                 _ => None,
             }
         }
