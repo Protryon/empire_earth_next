@@ -33,12 +33,7 @@ pub(crate) fn class_of(unit: u64) -> u64 {
 
 /// `class->ActionChanged(unit)` (its inline body's one call)
 pub(crate) fn action_changed(class: u64, unit: u64) -> i64 {
-    crate::units::uck_kinds::game::call(
-        crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-        [class, unit, 0],
-        [0, 0],
-        0.0,
-    );
+    crate::units::uck_kinds::game::action_changed(class, unit);
     0
 }
 

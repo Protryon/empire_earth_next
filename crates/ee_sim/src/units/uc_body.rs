@@ -825,7 +825,7 @@ pub trait UcHost {
     /// Initiating class is explicit at creation, even when the unit record differs.
     fn class_action_changed(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
-        crate::units::uck_kinds::action_changed(&mut crate::units::uck_kinds::game::GameK::default(), class, unit);
+        crate::units::uck_kinds::game::action_changed(class, unit);
         #[cfg(test)]
         panic!("unexpected action change for class {class} unit {unit}");
     }
@@ -1278,17 +1278,7 @@ pub(crate) mod game {
             if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
                 return v;
             }
-            if let Some(v) = crate::units::uc_view::uc_view(
-                &mut self.scratch,
-                crate::units::uc_view::Kind::Class,
-                op,
-                class,
-                unit,
-                a,
-                b,
-                c,
-                f,
-            ) {
+            if let Some(v) = crate::units::uc_view::uc_view(&mut self.scratch, op, class, unit, a, b, c, f) {
                 return v;
             }
             uc_host(op, [class, unit, a], [b, c], f)

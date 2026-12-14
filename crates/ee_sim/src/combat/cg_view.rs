@@ -647,8 +647,7 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
             })?,
             EE_COMBAT_W_ACTION_CHANGED => {
                 let class = read_world(|w| Some(UnitView::from_world_handle(w, object)?.class_in(w)?.handle()))?;
-                let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-                crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(object), 0, 0, 0, 0.0);
+                crate::units::uck_kinds::game::action_changed(class, object);
                 0
             }
             EE_COMBAT_W_START_ACTION => {

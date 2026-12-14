@@ -287,16 +287,8 @@ pub mod game {
                 );
             }
             EE_CP_HERD_ACTION_CHANGED => {
-                let class = p(crate::units::rec::unit_class_handle(a));
-                crate::units::uck_kinds::game::ee_units_uck_call(
-                    crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    class,
-                    p(a),
-                    0,
-                    0,
-                    0,
-                    0.0,
-                );
+                let class = crate::units::rec::unit_class_handle(a);
+                crate::units::uck_kinds::game::action_changed(class, a);
             }
             EE_CP_HERD_DELETE_GOAL => crate::units::goal_obj::goal_delete(b),
             EE_CP_HERD_CREATE_UNIT => {

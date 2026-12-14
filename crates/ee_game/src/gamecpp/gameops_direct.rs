@@ -557,7 +557,7 @@ mod imp {
     use ee_sim::units::player_lists::ee_units_off_map_info;
     use ee_sim::units::player_units::ee_units_player_units;
     use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
-    use ee_sim::units::uck_kinds::game::ee_units_uck_call;
+
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
@@ -566,7 +566,6 @@ mod imp {
     // the bodies' constants (ee_sim's, as the C++ passed them)
 
     use ee_sim::units::u12a_small::{EE_UNITS_CU_T_DO_SET_LOCATION, EE_UNITS_CU_T_DO_SET_OWNER};
-    use ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 
     /// `kAIPathNonSpace` (rust/sim/game_ids.h)
     const AI_PATH_NON_SPACE: i32 = 4;
@@ -1381,23 +1380,9 @@ mod imp {
 
     /// `UcActionChanged`.
     #[allow(unused_variables)]
-    pub(crate) fn uc_action_changed(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_units_uck_call(
-                    EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    v(p),
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                    0,
-                    0,
-                    0,
-                    0.0,
-                );
-                0
-            }
-        }
+    pub(crate) fn uc_action_changed(p: P, a: &[i64], _: &[f32]) -> i64 {
+        ee_sim::units::uck_kinds::game::action_changed(p as u64, a.first().copied().unwrap_or(0) as usize as u64);
+        0
     }
 
     /// `UcIsLandBuilding`.

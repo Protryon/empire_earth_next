@@ -9,7 +9,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::uc_view::{Ctx, Kind};
+use crate::units::uc_view::Ctx;
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
@@ -21,12 +21,10 @@ use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::uck_kinds::*;
 
 use crate::units::cu_small::game::ee_units_cu_small;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_produce::game::ee_units_uc_produce;
-use crate::units::uck_kinds::game::ee_units_uck_call;
 
 fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -67,7 +65,6 @@ pub(crate) fn complex_of(unit: i64) -> i64 {
 /// The statement `op` of the host `kind` when it is such a call.
 pub(crate) fn fwd_view(
     scratch: &mut super::uc_scratch_view::Scratch,
-    kind: Kind,
     x: &Ctx<'_>,
     op: i32,
     b: i64,
@@ -77,13 +74,13 @@ pub(crate) fn fwd_view(
     let (class, unit, a) = (x.class, x.unit, x.a);
     let (k, u, o, n) = (p(class), p(unit), p(a), null_mut::<c_void>());
     {
-        let v = match (kind, op) {
+        let v = match op {
             // the class host's (every kind's host passes them on)
-            (_, EE_UNITS_UC_DROP_PATH) => {
+            EE_UNITS_UC_DROP_PATH => {
                 crate::units::waypoints::ee_units_waypoints_drop(unit);
                 0
             }
-            (_, EE_UNITS_UC_SET_ANIMATION) => {
+            EE_UNITS_UC_SET_ANIMATION => {
                 crate::units::cu_body::set_animation(
                     &mut crate::units::cu_body::game::Game::default(),
                     unit,
@@ -93,56 +90,57 @@ pub(crate) fn fwd_view(
                 );
                 0
             }
-            (_, EE_UNITS_UC_R_CAN_REACH) => i64::from(ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, u, o, 0) != 0),
-            (_, EE_UNITS_UC_R_FACES_POINT) => {
+            EE_UNITS_UC_R_CAN_REACH => i64::from(ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, u, o, 0) != 0),
+            EE_UNITS_UC_R_FACES_POINT => {
                 i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
             }
-            (_, EE_UNITS_UC_CLASS_FLIES_OVER) => i64::from(crate::units::cls_dispatch::class_flies_over(a)),
-            (_, EE_UNITS_UC_IS_LAND_BUILDING) => i64::from(crate::units::cls_dispatch::class_is_land_building(a)),
-            (_, EE_UNITS_UC_CLOAKABLE_CHAIN) => {
+            EE_UNITS_UC_CLASS_FLIES_OVER => i64::from(crate::units::cls_dispatch::class_flies_over(a)),
+            EE_UNITS_UC_IS_LAND_BUILDING => i64::from(crate::units::cls_dispatch::class_is_land_building(a)),
+            EE_UNITS_UC_CLOAKABLE_CHAIN => {
                 crate::units::player_rest::game::ee_units_cloak_chain(a, 0, true);
                 0
             }
 
-            (_, EE_UNITS_UC_PRODUCE_UNIT) => i64::from(ee_units_uc_produce(k, u, o, true)),
-            (_, EE_UNITS_UC_PLAY_NO_EFFECT) => {
+            EE_UNITS_UC_PRODUCE_UNIT => i64::from(ee_units_uc_produce(k, u, o, true)),
+            EE_UNITS_UC_PLAY_NO_EFFECT => {
                 crate::units::cu_misc::play_effect(&mut crate::units::cu_body::game::Game::default(), unit, 100000);
                 0
             }
-            (_, EE_UNITS_UC_UPDATE_ORBITALS) => {
+            EE_UNITS_UC_UPDATE_ORBITALS => {
                 update_orbitals(&mut crate::units::uc_body::game::Game::default(), unit);
                 0
             }
-            (_, EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER) => {
+            EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER => {
                 ee_units_st_camouflage(class, unit);
                 0
             }
-            (_, EE_UNITS_UC_UPDATE_EFFECTS) => {
-                done(ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE_EFFECTS, k, u, 0, 0, 0, 0.0))
+            EE_UNITS_UC_UPDATE_EFFECTS => {
+                crate::units::uck_kinds::game::update_effects(class, unit);
+                0
             }
-            (_, EE_UNITS_UC_UPDATE_RESOURCES_ROTTING) => {
+            EE_UNITS_UC_UPDATE_RESOURCES_ROTTING => {
                 crate::units::ucp_people::game::resources_rotting(unit);
                 0
             }
-            (_, EE_UNITS_UC_SET_OWNER) => done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, o, u, 0, 0, 0.0, 0.0, 0.0)),
-            (_, EE_UNITS_UC_SET_GOAL) => {
+            EE_UNITS_UC_SET_OWNER => done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, o, u, 0, 0, 0.0, 0.0, 0.0)),
+            EE_UNITS_UC_SET_GOAL => {
                 crate::units::goals::ee_units_unit_set_goal(a, b as u64, false, 0);
                 0
             }
-            (_, EE_UNITS_UC_SET_GOAL_SELF) => {
+            EE_UNITS_UC_SET_GOAL_SELF => {
                 crate::units::goals::ee_units_unit_set_goal(unit, a, false, 0);
                 0
             }
-            (_, EE_UNITS_UC_SET_FULL_HIT_POINTS) => {
+            EE_UNITS_UC_SET_FULL_HIT_POINTS => {
                 let max = x.u()?.stats()?.max_hit_points();
                 crate::units::eu_body::game::set_hit_points(unit, max);
                 0
             }
-            (_, EE_UNITS_UC_MOVE_TO) => {
+            EE_UNITS_UC_MOVE_TO => {
                 crate::units::eu_body::game::move_to(a, (long(b), long(c)), true);
                 0
             }
-            (_, EE_UNITS_UC_SET_ANIMATION_OF) => {
+            EE_UNITS_UC_SET_ANIMATION_OF => {
                 crate::units::cu_body::set_animation(
                     &mut crate::units::cu_body::game::Game::default(),
                     a,
@@ -152,37 +150,37 @@ pub(crate) fn fwd_view(
                 );
                 0
             }
-            (_, EE_UNITS_UC_SET_ANIMATION_FRAME) => {
+            EE_UNITS_UC_SET_ANIMATION_FRAME => {
                 done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME, u, n, b as u32 as i64))
             }
-            (_, EE_UNITS_UC_RELEASE_SOUND) => done(ee_units_cu_small(EE_UNITS_CU_S_DO_RELEASE_SOUND, u, n, 0)),
-            (_, EE_UNITS_UC_SET_SOUND) => done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_SOUND, u, o, 0)),
-            (_, EE_UNITS_UC_FIRE_SHOT) => {
+            EE_UNITS_UC_RELEASE_SOUND => done(ee_units_cu_small(EE_UNITS_CU_S_DO_RELEASE_SOUND, u, n, 0)),
+            EE_UNITS_UC_SET_SOUND => done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_SOUND, u, o, 0)),
+            EE_UNITS_UC_FIRE_SHOT => {
                 crate::units::ucn_noted::ee_units_ucn_fire_shot(class, unit);
                 0
             }
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
-            (_, EE_UNITS_UC_R_LANDING_POINT) => {
+            EE_UNITS_UC_R_LANDING_POINT => {
                 let mut pt = [f[0], f[1], f[2]];
                 crate::units::landing::ee_units_find_landing_point(unit, &mut pt);
                 f[..3].copy_from_slice(&pt);
                 0
             }
             // the one-call statements of round 17 (fork B): the members' Rust bodies, as the members called them
-            (_, EE_UNITS_UC_HEAL_IN_RANGE) => {
+            EE_UNITS_UC_HEAL_IN_RANGE => {
                 let target = crate::combat::goal_heal::ee_combat_heal_target(a);
                 i64::from(crate::combat::cg_query::cgq_heal_in_range(unit, target))
             }
-            (_, EE_UNITS_UC_R_HEIGHT_AT) => {
+            EE_UNITS_UC_R_HEIGHT_AT => {
                 f[0] = crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, f[0], f[1], f[2]);
                 0
             }
-            (_, EE_UNITS_UC_CREATE_UNIT) => {
+            EE_UNITS_UC_CREATE_UNIT => {
                 let player = i64::from(x.u()?.player()?.id());
                 complex_of(create_unit(a, 0, xy(long(b), long(c)), player, false))
             }
-            (_, EE_UNITS_UC_CREATE_UNIT_FOR) => create_unit(a, 0, b, long(c), false),
-            (_, EE_UNITS_UC_CREATE_UNIT_BY) => create_unit(a, unit, b, long(c), false),
+            EE_UNITS_UC_CREATE_UNIT_FOR => create_unit(a, 0, b, long(c), false),
+            EE_UNITS_UC_CREATE_UNIT_BY => create_unit(a, unit, b, long(c), false),
             _ => return None,
         };
         Some(v)

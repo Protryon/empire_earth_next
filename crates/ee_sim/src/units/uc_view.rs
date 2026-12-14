@@ -78,13 +78,6 @@ pub(crate) fn ulong(v: u32) -> i64 {
     v as u64 as i64
 }
 
-/// The host a body's statements go to: the class host's, or a kind's (whose own statements are tried first).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Kind {
-    Class,
-    Kinds,
-}
-
 /// A statement's objects over one world read: the class, its unit and the object `a`.
 pub(crate) struct Ctx<'t> {
     pub(crate) t: &'t WorldRead,
@@ -143,7 +136,6 @@ pub(crate) fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn uc_view(
     scratch: &mut super::uc_scratch_view::Scratch,
-    kind: Kind,
     op: i32,
     class: u64,
     unit: u64,
@@ -152,17 +144,9 @@ pub(crate) fn uc_view(
     c: i64,
     f: &mut [f32; 4],
 ) -> Option<i64> {
-    if let Some(v) = shots(scratch.capture, op, class, unit, b) {
-        return Some(v);
-    }
     crate::units::uu_host::read(|t| {
         let x = Ctx { t, class, unit, a };
-        if kind != Kind::Class {
-            if let Some(v) = crate::units::uc_kind_view::kind_view(scratch, kind, &x, op, b, c, f) {
-                return Some(v);
-            }
-        }
-        if let Some(v) = crate::units::uc_fwd_view::fwd_view(scratch, kind, &x, op, b, c, f) {
+        if let Some(v) = crate::units::uc_fwd_view::fwd_view(scratch, &x, op, b, c, f) {
             return Some(v);
         }
         if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, b, f) {
@@ -170,38 +154,6 @@ pub(crate) fn uc_view(
         }
         base(&x, op, b, c, f)
     })
-}
-
-/// The shots' ActionChanged, Update and trigger tests of `class` on `unit` (`b` the event): their Rust bodies (units
-/// round 21: were the class host's cases, EECombatShotStep and EECombatCondition).
-fn shots(scope: crate::combat::cg_query::CaptureScope, op: i32, class: u64, unit: u64, b: i64) -> Option<i64> {
-    use crate::combat::cg_query::*;
-    use crate::combat::goals::{EE_COMBAT_GOAL_MISSILE, EE_COMBAT_GOAL_PROJECTILE, EE_COMBAT_GOAL_TORPEDO};
-    use crate::combat::shots::{
-        shot_step_of, EE_COMBAT_SHOT_MISSILE, EE_COMBAT_SHOT_PROJECTILE, EE_COMBAT_SHOT_TORPEDO,
-    };
-    use crate::units::uck_kinds::*;
-    let step = |kind: i32, update: bool, func: u32| {
-        shot_step_of(scope, kind, update, func, class, unit);
-        Some(0)
-    };
-    let condition = |kind: i32| {
-        let target = crate::combat::cg_query::cgq_shot_target(unit);
-        Some(i64::from(crate::combat::cg_goal::ee_units_cg_condition(kind, unit, b as u32, target, 0, class)))
-    };
-    match op {
-        EE_UNITS_UCK_MISSILE_ACTION_CHANGED => step(EE_COMBAT_SHOT_MISSILE, false, EE_COMBAT_SO_MISSILE_ACTION),
-        EE_UNITS_UCK_PROJECTILE_ACTION_CHANGED => {
-            step(EE_COMBAT_SHOT_PROJECTILE, false, EE_COMBAT_SO_PROJECTILE_ACTION)
-        }
-        EE_UNITS_UCK_TORPEDO_UPDATE => step(EE_COMBAT_SHOT_TORPEDO, true, EE_COMBAT_SO_TORPEDO_UPDATE),
-        EE_UNITS_UCK_MISSILE_UPDATE => step(EE_COMBAT_SHOT_MISSILE, true, EE_COMBAT_SO_MISSILE_UPDATE),
-        EE_UNITS_UCK_PROJECTILE_UPDATE => step(EE_COMBAT_SHOT_PROJECTILE, true, EE_COMBAT_SO_PROJECTILE_UPDATE),
-        EE_UNITS_UCK_TORPEDO_CONDITION => condition(EE_COMBAT_GOAL_TORPEDO),
-        EE_UNITS_UCK_MISSILE_CONDITION => condition(EE_COMBAT_GOAL_MISSILE),
-        EE_UNITS_UCK_PROJECTILE_CONDITION => condition(EE_COMBAT_GOAL_PROJECTILE),
-        _ => None,
-    }
 }
 
 /// The class host's own statements.

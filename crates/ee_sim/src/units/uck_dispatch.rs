@@ -208,21 +208,7 @@ pub mod game {
     };
     use std::os::raw::c_void;
 
-    /// The kinds' host (`ee_units_uck_host`, through uck_kinds.rs's; the class host's statements pass through it)
-    #[derive(Default)]
-    struct GameD(crate::units::uck_kinds::GameK);
-
-    impl UcHost for GameD {
-        #[allow(clippy::too_many_arguments)]
-        fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            self.0.uc(op, class, unit, a, b, c, f)
-        }
-        fn uc_typed(&mut self, op: crate::units::uc_body::UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(&mut self.0.scratch, op)
-        }
-    }
-
-    fn kinds(class: u64) -> u64 {
+    pub(crate) fn kinds(class: u64) -> u64 {
         crate::units::rec::with_class(class, |c| crate::units::kinds::class_kinds_of(c.category() as u32)).unwrap_or(0)
     }
 
@@ -234,7 +220,9 @@ pub mod game {
             TilePlacement::Ambient => ucg_ground::ambient_tiles(&mut Game::default(), class, unit, add),
             TilePlacement::Resource => ucg_ground::resource_add(&mut Game::default(), class, unit),
             TilePlacement::Submerged => ucg_sea::submerged_add_to_tile(&mut Game::default(), class, unit),
-            TilePlacement::Base => uc_rest::base_tile(&mut GameD::default(), class, unit, add),
+            TilePlacement::Base => {
+                uc_rest::base_tile(&mut crate::units::uc_body::game::Game::default(), class, unit, add)
+            }
         }
     }
     pub(crate) fn region_membership(class: u64, unit: u64, add: bool) {
@@ -333,7 +321,9 @@ pub mod game {
             Initializer::AirAnimal => uca_air::air_animal_created(&mut Game::default(), class, unit),
             Initializer::Fortress => ucx_transports::fortress_created(&mut Game::default(), class, unit),
             Initializer::Gate => ucb_gate::gate_unit_created(&mut GameG, class, unit),
-            Initializer::Helicopter => uc_rest::helicopter_priest_created(&mut GameD::default(), class, unit),
+            Initializer::Helicopter => {
+                uc_rest::helicopter_priest_created(&mut crate::units::uc_body::game::Game::default(), class, unit)
+            }
             Initializer::HelicopterTransport => ucx_transports::helicopter_created(&mut Game::default(), class, unit),
             Initializer::SpaceBuilding => ucb_gate::space_unit_created(&mut GameG, class, unit),
             Initializer::SpaceTransport => ucx_transports::space_created(&mut Game::default(), class, unit),
@@ -344,7 +334,9 @@ pub mod game {
             Initializer::Naval => ucg_ground::naval_created(&mut Game::default(), class, unit),
             Initializer::Projectile => ucs_shots::projectile_created(&mut Game::default(), class, unit),
             Initializer::Transport => ucx_transports::transport_created(&mut Game::default(), class, unit),
-            Initializer::Base => uc_create::base_unit_created(&mut GameD::default(), class, unit),
+            Initializer::Base => {
+                uc_create::base_unit_created(&mut crate::units::uc_body::game::Game::default(), class, unit)
+            }
         }
     }
 
@@ -484,7 +476,7 @@ pub mod game {
     }
 
     pub(crate) fn sound_params([class, unit, sound]: [u64; 3], outs: &mut SoundOuts<'_>) {
-        let h = &mut GameD::default();
+        let h = &mut crate::units::uc_body::game::Game::default();
         match sound_kind(kinds(class)) {
             SoundKind::Air => crate::units::uc_host_fwd::air_sound(class, unit, sound, outs),
             SoundKind::HelicopterPriest => uc_rest::helicopter_priest_sound(h, class, unit, sound, outs),

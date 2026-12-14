@@ -303,12 +303,7 @@ mod game {
             }
             EE_UNITS_WP_ACTION_CHANGED => {
                 let class = crate::units::rec::unit_class_handle(unit);
-                crate::units::uck_kinds::game::call(
-                    crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    [class, unit, 0],
-                    [0, 0],
-                    0.0,
-                );
+                crate::units::uck_kinds::game::action_changed(class, unit);
                 return 0;
             }
             // units round 20 (fork C): `GetPlayer()->IsHuman()` (the player's kind tag)

@@ -40,7 +40,6 @@ mod sys {
 
     pub use crate::units::player_kind::{detach_unit, unit_taken};
     pub use crate::units::u12a_small::game::ee_units_cu_tiny;
-    pub use crate::units::uck_kinds::game::ee_units_uck_call;
 }
 
 fn p(h: u64) -> *mut c_void {
@@ -104,7 +103,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
 
     use crate::units::cu_body::game::set_built_with_input;
 
-    use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
     use crate::units::uu_body::UnitAction;
     let replant = |unit_id| G::unit_action(UnitAction::Replant { unit_id });
     with_read(|t| {
@@ -271,7 +269,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     let (c, cls) = read_complex(unit(a[0]), |w, c, u| {
                         (c, u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle))
                     });
-                    sys::ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(cls), p(c), 0, 0, 0, 0.0);
+                    crate::units::uck_kinds::game::action_changed(cls, c);
                     0
                 }
                 EE_SCENARIO_WX_TAKE_OFF_MAP => {
@@ -343,7 +341,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     let (c, cls) = read_complex(ctx_host.unit as u64, |w, c, u| {
                         (c, u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle))
                     });
-                    sys::ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(cls), p(c), 0, 0, 0, 0.0);
+                    crate::units::uck_kinds::game::action_changed(cls, c);
                     0
                 }
                 EE_SCENARIO_WY_CU_KILL => {

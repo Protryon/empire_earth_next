@@ -910,8 +910,7 @@ pub mod game {
             crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, 5000);
         }
         fn action_changed(&mut self, unit: u64) {
-            use crate::units::uck_kinds as uc;
-            uc::game::call(uc::EE_UNITS_UCK_DO_ACTION_CHANGED, [rec::unit_class_handle(unit), unit, 0], [0, 0], 0.0);
+            crate::units::uck_kinds::game::action_changed(rec::unit_class_handle(unit), unit);
         }
         fn remove_shared_bonus(&mut self) {
             crate::units::player_units::share_bonus(true);

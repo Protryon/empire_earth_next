@@ -554,18 +554,7 @@ pub mod game {
         }
         fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64 {
             let class = class.unwrap_or_else(|| crate::units::uai_fwd_view::class_of(self.0 as usize as u64));
-            let what = crate::units::uck_kinds::EE_UNITS_UCK_DO_EVALUATE_CONDITION;
-            let event = trigger as i32 as u32 as i64;
-            let result = crate::units::uck_kinds::game::ee_units_uck_call(
-                what,
-                class as usize as *mut c_void,
-                self.0,
-                0,
-                event,
-                0,
-                0.0,
-            );
-            result as i32 as i64
+            i64::from(crate::units::cls_host::ee_units_cls_condition(class, self.0 as usize as u64, trigger as u32))
         }
         fn ai(&mut self, op: i32, a: u64, b: i64) -> i64 {
             let unit = self.0 as usize as u64;

@@ -452,11 +452,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies
         EE_UNITS_UC_R_CONTINENT_AT_TILE => Game.continent_at(b as i32 as i32, c as i32 as i32) as i64,
         EE_UNITS_UC_R_EDGE_TILE => i64::from(Game.is_edge_tile(b as i32 as i32, c as i32 as i32)),
-        crate::units::uck_kinds::EE_UNITS_UCK_ACTION_CHANGED => {
-            let target = crate::units::upd_entry::UpdateTarget::of(unit);
-            crate::units::upd_entry::ee_units_class_action_changed(b as i32, class, target);
-            0
-        }
         EE_UNITS_UC_ATTACK_FRAME_SET => {
             let (special, firing_high, over_walls, unit_type) =
                 crate::units::host_fwd::with_unit_and_class(unit, |w, u, class| {

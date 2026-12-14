@@ -1637,15 +1637,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
             0
         }
         24 => {
-            crate::units::uck_kinds::game::ee_units_uck_call(
-                crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                p(crate::units::rec::unit_class_handle(a)),
-                p(a),
-                0,
-                0,
-                0,
-                0.0,
-            );
+            crate::units::uck_kinds::game::action_changed(crate::units::rec::unit_class_handle(a), a);
             0
         }
         // Kill(), the player's KillUnit(a, false)
