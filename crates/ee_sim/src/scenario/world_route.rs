@@ -1,6 +1,8 @@
 //! Scenario world operations and their owners. Trace numbers are for
 //! replay assertions only. Dispatch does not depend on declaration order.
 
+use crate::ids::ScenarioMessageId;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WorldOp {
     /// A unit's value (`a` the unit id, `b` the requested property); the unit must exist except for `EXISTS`.
@@ -93,17 +95,17 @@ pub enum WorldOp {
     /// Unit a's tile, or its container's: packed, -1 when the tile is NULL.
     FlareUnitTile(i64),
     /// Player a: a mini map flare at tile (b, c).
-    Flare(i64, i64, i64),
+    Flare(i32, i32, i32),
     /// Trigger a: b 0 `mConditionStartTime`, 1 `mIsOn`, 2 `mHasFired` = c.
     TriggerSet(i64, i64, i64),
     /// The effect's sound file played once.
     PlaySound,
     /// The media text a (hints, instructions, history) cleared (b 1) or extended by the description; trumpets, blinking.
-    ChangeText(i64, i64),
+    ChangeText(u32, bool),
     /// The effect's message with its tags expanded, kept for the dialogue or chat.
     ExpandMessage,
     /// The current player's dialogue message (a the cinematic flag) queued.
-    Dialogue(i64),
+    Dialogue(bool),
     /// `DisplayMessage` of the run's empty media text (another player's dialogue).
     DisplayEmpty,
     /// The chat log's entry for the expanded message over the effect's duration.
@@ -157,7 +159,7 @@ pub enum WorldOp {
     /// Computer player a: one Set AI Variable store (b: a pointer to an `EeScenarioAiWrite`).
     AiStore(i64, i64, i64, i64, i64),
     /// A copy of the effect for player value a as a pending effect.
-    AddPendingPlayer(i64),
+    AddPendingPlayer(u32),
     /// `ResetPath()`.
     CameraReset,
     /// `mTurnYaw = 0`.
@@ -737,42 +739,42 @@ pub enum WorldOp {
     /// The context's effect as its `EeScenarioEffectFields*`.
     TextEffectFields,
     /// Player a0's `mEvents.AddEvent(U2DPoint<long>(a1, a2), 3, a0, -1, true)`.
-    TextFlare(i64, i64, i64),
+    TextFlare(u64, i32, i32),
     /// `EELoadSound("Sounds\\" + SMESoundPath() + the effect's mFileName, 0x31, *a0, *a1, 0)` (a0, a1 `unsigned
     /// long*`), `gSoundManager->RegisterOneShotSound(a0, a1)`.
     SoundLoad,
-    SoundRegister(i64, i64),
+    SoundRegister(u32, u32),
     /// `EEUISCIFormManager::Get()`; the media strings' section a0 emptied, or appended `"\n"` and the effect's
     /// `mDescription`; `EESoundObject::Get(a0)`, its `Play()`; form a0's `SetBlinking(true)`.
     SciForm,
-    SectionClear(i64),
-    SectionAppend(i64),
-    SoundObject(i64),
-    SoundPlay(i64),
-    FormBlink(i64),
+    SectionClear(usize),
+    SectionAppend(usize),
+    SoundObject(u32),
+    SoundPlay(usize),
+    FormBlink(usize),
     /// `new EESMDialogMessage`; message a0's `mText += the run's mText`, `mDuration`, `mIsCinematic`, `mUnitType`,
     /// `mScrollSpeed`, `mUnitID` = a1, `mSound = SMESoundPath() + the effect's mFileName`; the manager's
     /// `AddMessage(*a0)`; `delete` a0; unit a0's `mUnitID`.
     MsgNew,
-    MsgText(i64),
-    MsgDuration(i64, i64),
-    MsgCinematic(i64, i64),
-    MsgUnitType(i64, i64),
-    MsgScroll(i64, i64),
-    MsgUnitId(i64, i64),
-    MsgSound(i64),
-    MsgAdd(i64),
-    MsgFree(i64),
+    MsgText(ScenarioMessageId),
+    MsgDuration(ScenarioMessageId, u32),
+    MsgCinematic(ScenarioMessageId, bool),
+    MsgUnitType(ScenarioMessageId, u32),
+    MsgScroll(ScenarioMessageId, i32),
+    MsgUnitId(ScenarioMessageId, u32),
+    MsgSound(ScenarioMessageId),
+    MsgAdd(ScenarioMessageId),
+    MsgFree(ScenarioMessageId),
     UnitId(i64),
     /// `gUserInterface->AddChatLogEntry(GEColor(), UWideString(), the run's mText, a0, 1)`; the chat text (a copy of
     /// the run's `mText`); `gUIManager->DisplayMessage(it, 1, NULL, NULL, true)`.
-    TextChatLog(i64),
+    TextChatLog(u32),
     ChatText,
     TextChatBox,
     /// The run's `mCalamity = GetCalamityClass(a0)` (`!= NULL`); `GetCalamityType(a0, *a1)` (a1 a `long*`); the run's
     /// `mCalamity->GetTargetKind()`.
-    TextCalClass(i64),
-    TextCalType(i64),
+    TextCalClass(u32),
+    TextCalType(u32),
     TextCalTargetKind,
     /// `new EECameraKey`; key a0's `mOffset = the camera's GetEndOffset()`, `GetUnitPoint(unit a1, mFocus)`,
     /// `GetUnitTurn(unit a1, mT40)`, `mWait` (float bits a1), `mChanged = a1 != 0`, `mRate` (float bits a1); the
@@ -1429,6 +1431,11 @@ mod trace {
         }
     }
 
+    impl TraceValue for crate::ids::ScenarioMessageId {
+        fn trace_value(self) -> i64 {
+            self.to_raw() as i64
+        }
+    }
     impl TraceValue for crate::scenario::effect::EffectUnitField {
         fn trace_value(self) -> i64 {
             match self {

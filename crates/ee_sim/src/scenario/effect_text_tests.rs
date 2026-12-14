@@ -75,7 +75,7 @@ fn flare_and_sound() {
 #[test]
 fn change_text_by_section() {
     let mut e = EeScenarioEffectFields::default();
-    let (_, o) = run(WorldOp::ChangeText(1, 0), &mut e, &|op, _| (op == Trace::SciForm).then_some(40));
+    let (_, o) = run(WorldOp::ChangeText(1, false), &mut e, &|op, _| (op == Trace::SciForm).then_some(40));
     assert_eq!(
         o,
         vec![
@@ -86,19 +86,20 @@ fn change_text_by_section() {
             (Trace::FormBlink, 40, 0)
         ]
     );
-    let (_, o) = run(WorldOp::ChangeText(2, 1), &mut e, &|op, _| (op == Trace::SoundObject).then_some(0));
+    let (_, o) = run(WorldOp::ChangeText(2, true), &mut e, &|op, _| (op == Trace::SoundObject).then_some(0));
     assert_eq!(ops(&o), vec![Trace::SciForm, Trace::SectionClear, Trace::SoundObject, Trace::FormBlink]);
     assert_eq!(o[1].1, 2);
     // out of range: no section
-    let (_, o) = run(WorldOp::ChangeText(3, 0), &mut e, &none);
+    let (_, o) = run(WorldOp::ChangeText(3, false), &mut e, &none);
     assert!(!ops(&o).contains(&Trace::SectionAppend));
 }
 
 #[test]
 fn dialogue_with_and_without_a_unit() {
     let mut e = EeScenarioEffectFields { mDuration: 4, mObject: 6, mIntValue1: -2, ..Default::default() };
+    let message = crate::ids::ScenarioMessageId::from_parts(50, 1).to_raw() as i64;
     let with = |op: Trace, _: &[i64; 6]| match op {
-        Trace::MsgNew => Some(50),
+        Trace::MsgNew => Some(message),
         Trace::Object => Some(60),
         Trace::ObjectUnitCount => Some(2),
         Trace::ObjectUnitAt => Some(123),
@@ -107,13 +108,13 @@ fn dialogue_with_and_without_a_unit() {
         Trace::UnitId => Some(123),
         _ => None,
     };
-    let (_, o) = run(WorldOp::Dialogue(1), &mut e, &with);
-    assert!(o.contains(&(Trace::MsgDuration, 50, 4000)));
-    assert!(o.contains(&(Trace::MsgCinematic, 50, 1)));
+    let (_, o) = run(WorldOp::Dialogue(true), &mut e, &with);
+    assert!(o.contains(&(Trace::MsgDuration, message, 4000)));
+    assert!(o.contains(&(Trace::MsgCinematic, message, 1)));
     assert!(o.contains(&(Trace::Object, 6, 0)));
-    assert!(o.contains(&(Trace::MsgUnitType, 50, 17)));
-    assert!(o.contains(&(Trace::MsgScroll, 50, -2)));
-    assert!(o.contains(&(Trace::MsgUnitId, 50, 123)));
+    assert!(o.contains(&(Trace::MsgUnitType, message, 17)));
+    assert!(o.contains(&(Trace::MsgScroll, message, -2)));
+    assert!(o.contains(&(Trace::MsgUnitId, message, 123)));
     assert_eq!(ops(&o)[ops(&o).len() - 3..], [Trace::MsgSound, Trace::MsgAdd, Trace::MsgFree]);
     let evaluate = ops(&o).iter().position(|&x| x == Trace::ReadObjectEvaluate).unwrap();
     let count = ops(&o).iter().position(|&x| x == Trace::ObjectUnitCount).unwrap();
@@ -122,8 +123,8 @@ fn dialogue_with_and_without_a_unit() {
         Trace::ObjectUnitCount => Some(0),
         _ => with(op, v),
     };
-    let (_, o) = run(WorldOp::Dialogue(0), &mut e, &without);
-    assert!(o.contains(&(Trace::MsgUnitType, 50, 0)));
+    let (_, o) = run(WorldOp::Dialogue(false), &mut e, &without);
+    assert!(o.contains(&(Trace::MsgUnitType, message, 0)));
     assert!(!ops(&o).contains(&Trace::MsgScroll));
 }
 

@@ -311,7 +311,7 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             11 => {
                 if exists(h) {
                     if let Some((x, y)) = flare_tile(h, e) {
-                        h.world(WorldOp::Flare(p64, x, y));
+                        h.world(WorldOp::Flare(p, x as i32, y as i32));
                     }
                 }
             }
@@ -351,14 +351,14 @@ fn media_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool)
             h.world(WorldOp::PlaySound);
         }
         1 => {
-            h.world(WorldOp::ChangeText(e.mTextObject as i64, e.mIsClearText as i64));
+            h.world(WorldOp::ChangeText(e.mTextObject, e.mIsClearText));
         }
         2 => {
             h.world(WorldOp::ExpandMessage);
             let list = players(h, e.mMessagePlayer);
             for &p in &list {
                 if p as i64 == h.world(WorldOp::CurrentPlayer) {
-                    h.world(WorldOp::Dialogue(cinematic as i64));
+                    h.world(WorldOp::Dialogue(cinematic));
                 } else {
                     h.world(WorldOp::DisplayEmpty);
                 }
@@ -863,7 +863,7 @@ fn set_ai_variable<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         }
         if deferred {
             let id = h.read(ScenarioRead::PlayerId(p));
-            h.world(WorldOp::AddPendingPlayer(id + 6));
+            h.world(WorldOp::AddPendingPlayer((id + 6) as u32));
         }
     }
 }
