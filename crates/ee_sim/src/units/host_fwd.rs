@@ -320,7 +320,7 @@ pub(crate) fn tech_node_ptr(player: u64, id: i64) -> u64 {
 
 /// Charge the player for the class technology (shared by the UB and world statements).
 fn pay_class(player: u64, class: u64) {
-    let tech_id = i64::from(crate::units::uu_cases::class_technology(class));
+    let tech_id = i64::from(crate::units::uu_body::ClassSummary::lookup(class).technology);
     let node = tech_node_ptr(player, tech_id);
     crate::units::player_kind::ee_units_player_pay(p(player), p(node), 0x20, 1.);
 }
@@ -598,14 +598,14 @@ pub(super) fn unit_media(unit: u64, load: bool, background: bool) {
 /// The answer of the sight host's statement `op` (the tile sight's and the cloaking utilities'; None: the C++ host
 /// answers it). `a`, `b` objects, `c`, `d` values.
 pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -> Option<i64> {
-    use crate::units::dm_body::{game::ee_units_dm_body, EE_UNITS_DM_DO_TILE_HIDDEN, EE_UNITS_DM_DO_TILE_SHOWN};
+    use crate::units::dm_body;
     Some(match op {
         crate::units::tile_sight_host::EE_UNITS_TILE_SIGHT_SHOWN => {
-            ee_units_dm_body(EE_UNITS_DM_DO_TILE_SHOWN, p(a), c as i32 as i64, d as i32 as i64, b as i64);
+            dm_body::tile_shown(&mut dm_body::game::Game::default(), a, c as i32 as i64, d as i32 as i64, b);
             0
         }
         crate::units::tile_sight_host::EE_UNITS_TILE_SIGHT_HIDDEN => {
-            ee_units_dm_body(EE_UNITS_DM_DO_TILE_HIDDEN, p(a), b as i64, 0, 0);
+            dm_body::tile_hidden(&mut dm_body::game::Game::default(), a, b);
             0
         }
         crate::units::sight_host::EE_UNITS_SIGHT_ENABLED => i64::from(crate::units::uu_cases::sight_updates_enabled()),
@@ -1045,7 +1045,6 @@ pub(in crate::units) fn ub<C>(
         }
         EE_UNITS_UB_TECH_NUM_CLASSES => crate::units::rec::with_node_data(a, |d| d.class_count() as i64).unwrap_or(0),
         EE_UNITS_UB_PART_LEFT_OUT => i64::from(crate::units::uck_dispatch::game::part_left_out(a, b)),
-        EE_UNITS_UB_IS_LAND_BUILDING => i64::from(crate::units::cls_dispatch::class_is_land_building(a)),
         EE_UNITS_UB_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
         EE_UNITS_UB_TARGET_IGNORED => i64::from(crate::units::cu_small::is_target_ignored(
             &mut crate::units::cu_body::game::Game::default(),
@@ -1103,7 +1102,7 @@ pub(in crate::units) fn ub<C>(
         // gPhysics->mRandom.Generate() as bits
         EE_UNITS_UB_RANDOM_GENERATE => i64::from(crate::units::uc_view::physics_generate().to_bits()),
         EE_UNITS_UB_SET_CLASS_MEDIA | EE_UNITS_UB_UNLOAD_CLASS_MEDIA => {
-            let ut = super::uu_cases::class_type(b);
+            let ut = crate::units::uu_body::ClassSummary::lookup(b).kind as i32;
             let action = if op == EE_UNITS_UB_SET_CLASS_MEDIA {
                 crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD
             } else {
@@ -1239,7 +1238,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         }
         // player a's CanProduce(class b's technology, 0x20, 1, true, 3, NULL)
         4 => {
-            let tech = crate::units::uu_cases::class_technology(b);
+            let tech = crate::units::uu_body::ClassSummary::lookup(b).technology;
             u64::from(crate::units::player_kind::ee_units_player_can_produce(p(a), tech, 0x20, 1, true, 3, null_mut()))
         }
         // a's player's mSavedGroups.Reset(x, y)

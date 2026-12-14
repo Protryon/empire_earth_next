@@ -64,20 +64,6 @@ pub const EE_UNITS_UC_R_IS_SEEN: i32 = 3127;
 pub const EE_UNITS_UC_R_DOPPLER_PITCH: i32 = 3128;
 /// unit `a`'s `mTileNode != NULL`
 pub const EE_UNITS_UC_R_HAS_TILE_NODE: i32 = 3129;
-/// unit `a`'s `mTile`
-pub const EE_UNITS_UC_R_RTS_TILE_OF: i32 = 3136;
-/// RTS tile `a`'s `mUnits = AddUnit(unit b, mUnits)`
-pub const EE_UNITS_UC_R_RTS_TILE_ADD: i32 = 3137;
-/// RTS tile `a`'s `RemoveUnit(unit b)`
-pub const EE_UNITS_UC_R_RTS_TILE_REMOVE: i32 = 3138;
-/// class `a`'s `Dereference()`
-pub const EE_UNITS_UC_R_CLASS_DEREFERENCE: i32 = 3140;
-/// `gUnitClassTable[b]`
-pub const EE_UNITS_UC_R_TABLE_GET: i32 = 3141;
-/// `gUnitClassTable[b] = class a`
-pub const EE_UNITS_UC_R_TABLE_SET: i32 = 3142;
-/// `EEUnitClassCount()`
-pub const EE_UNITS_UC_R_CLASS_COUNT: i32 = 3144;
 
 /// `std::sort(sUnitTypes, EEUnitClassNameLess())`: MSVC's sort over each class's localized name in byte order.
 #[cfg_attr(test, allow(dead_code))]
@@ -98,10 +84,6 @@ pub fn ee_units_unit_type_at(index: u32) -> u32 {
         w.unit_classes().sorted_types().get(index as usize).map_or(0, |id| u32::from(id.raw()))
     })
 }
-/// `--class->mNumUnits` (its new value)
-pub const EE_UNITS_UC_R_UNIT_REMOVED: i32 = 3145;
-/// `class->mLastUnitGoneTime = TMGetTime()`
-pub const EE_UNITS_UC_R_SET_GONE_TIME: i32 = 3146;
 /// `unit->mActiveGroup`
 pub const EE_UNITS_UC_R_ACTIVE_GROUP: i32 = 3147;
 /// `f[0] = ` group `a`'s `GetInverseMaxVelocity(unit)`
@@ -361,43 +343,35 @@ pub fn update_orbitals<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 /// `BaseAddToTile(unit)` (`add`) / `BaseRemoveFromTile(unit)`: the unit on (off) its tile's list.
-pub fn base_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool) {
-    let mut s = S { h, class, unit: 0 };
-    let tile = s.a(EE_UNITS_UC_R_RTS_TILE_OF, unit) as u64;
+pub fn base_tile<H: UcHost + crate::units::ucg_ground::UcgRust + ?Sized>(h: &mut H, unit: u64, add: bool) {
+    let tile = h.unit_tile(unit);
     if tile != 0 {
-        s.ab(if add { EE_UNITS_UC_R_RTS_TILE_ADD } else { EE_UNITS_UC_R_RTS_TILE_REMOVE }, tile, unit as i64);
+        h.tile_membership(tile, unit, add);
     }
 }
 
-/// `ReleaseUnitClass(type)`: the table's class for the type dereferenced and cleared.
-pub fn release_class<H: UcHost + ?Sized>(h: &mut H, unit_type: i64) {
-    let mut s = S { h, class: 0, unit: 0 };
-    let entry = s.b(EE_UNITS_UC_R_TABLE_GET, unit_type) as u64;
-    if entry != 0 {
-        s.a(EE_UNITS_UC_R_CLASS_DEREFERENCE, entry);
+/// Releasing a class empties its slot and drops the owned links. Keep the
+/// slot count and the unpublished classes for the next load.
+fn release_classes(table: &mut crate::world::UnitClassTable) {
+    for index in 0..table.len() {
+        table.set_slot(crate::ids::ClassId::new(index as u16), 0);
     }
-    s.ab(EE_UNITS_UC_R_TABLE_SET, 0, unit_type);
 }
 
-/// `ReleaseUnitClasses()`: every table slot's class released.
-pub fn release_classes<H: UcHost + ?Sized>(h: &mut H) {
-    let mut i: u32 = 0;
-    loop {
-        let count = S { h: &mut *h, class: 0, unit: 0 }.s(EE_UNITS_UC_R_CLASS_COUNT) as u32;
-        if i >= count {
-            break;
+fn record_removal(fields: &mut crate::world::unit_class_fields::EeUnitsUnitClassFields, now: impl FnOnce() -> i32) {
+    fields.mNumUnits -= 1;
+    if fields.mNumUnits == 0 {
+        fields.mLastUnitGoneTime = now();
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn unit_removed(class: u64) {
+    crate::world::game_hooks::with_world_mut(|world| {
+        if let Some(class) = world.unit_classes_mut().by_handle_mut(class) {
+            record_removal(&mut class.fields, || ee_base::time::ee_time_get() as i32);
         }
-        release_class(&mut *h, i64::from(i));
-        i += 1;
-    }
-}
-
-/// `UnitRemoved()`: one unit of the class fewer; the time the last one went.
-pub fn unit_removed<H: UcHost + ?Sized>(h: &mut H, class: u64) {
-    let mut s = S { h, class, unit: 0 };
-    if s.s(EE_UNITS_UC_R_UNIT_REMOVED) as i32 == 0 {
-        s.s(EE_UNITS_UC_R_SET_GONE_TIME);
-    }
+    });
 }
 
 /// `EEComplexUnit::GetInverseMaxVelocity()`: the active group's, or the unit's stats'.
@@ -739,7 +713,7 @@ pub mod game {
         super::fourth_part(&mut Game::default(), gate)
     }
     pub fn release_classes() {
-        super::release_classes(&mut Game::default());
+        crate::world::game_hooks::with_world_mut(|w| super::release_classes(w.unit_classes_mut()));
     }
 }
 

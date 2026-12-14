@@ -21,8 +21,6 @@ pub const EE_UNITS_UC_ANIMATION: i32 = 420;
 pub const EE_UNITS_UC_PAUSED: i32 = 421;
 /// `unit->mStats->mCanFireOverWalls`
 pub const EE_UNITS_UC_CAN_FIRE_OVER_WALLS: i32 = 425;
-/// `unit->IsFoundation()`
-pub const EE_UNITS_UC_IS_FOUNDATION: i32 = 426;
 /// `unit->mAnimationTime`
 pub const EE_UNITS_UC_ANIMATION_TIME: i32 = 427;
 /// `f[0] = class->GetMaxVelocity()`
@@ -227,10 +225,10 @@ fn animation_fields<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> EeUnitsAnimateIn {
     s.h.animation_model(s.unit, &mut i);
     i.can_fire_over_walls =
         if i.paused && i.loops && state == 8 { s.s(EE_UNITS_UC_CAN_FIRE_OVER_WALLS) != 0 } else { false };
-    i.foundation = if !i.paused && !i.loops { s.s(EE_UNITS_UC_IS_FOUNDATION) != 0 } else { false };
+    i.foundation = if !i.paused && !i.loops { s.h.foundation(s.unit) } else { false };
     i.tick_ms = s.h.tick_ms() as u32;
     i.time = s.s(EE_UNITS_UC_ANIMATION_TIME) as u32;
-    i.frame = s.s(EE_UNITS_UC_FRAME) as u32;
+    i.frame = s.h.animation_frame(s.unit) as u32;
     if !i.paused && i.speed_scaled {
         i.velocity = s.h.unit_velocity(s.unit);
         i.max_velocity = s.float(EE_UNITS_UC_MAX_VELOCITY, 0, 0);
@@ -331,7 +329,7 @@ pub fn fire_on_attack_frame<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64
     let mut frames = EeUnitsAnimateIn { state: index as u32, ..Default::default() };
     s.h.animation_model(unit, &mut frames);
     let (first, last) = (frames.sound1_frame, frames.sound2_frame);
-    let old = s.s(EE_UNITS_UC_FRAME) as u32;
+    let old = s.h.animation_frame(s.unit) as u32;
     let frame = frame as u32;
     if s.s(EE_UNITS_UC_ANIMATION) as u32 == index as u32
         && arg != 0
@@ -354,7 +352,7 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
         alive: s.h.living(unit),
         turn_rate: s.float(EE_UNITS_UC_TURRET_RATE, 0, 0),
         tick_seconds: s.h.tick_seconds(),
-        scale: s.float(EE_UNITS_UC_STATS_SCALE, 0, 0),
+        scale: s.h.unit_stats_scale(s.unit),
         ..Default::default()
     };
     s.h.read_transform(unit, &mut i.location);
@@ -374,11 +372,11 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
             index: k as usize,
             out: &mut part.transform,
         });
-        part.angle = s.float(EE_UNITS_UC_TURRET_ANGLE, 0, k);
+        part.angle = s.h.turret_yaw(s.unit, k as usize);
     }
     turn(&i, &mut parts);
     for (k, part) in parts.iter().enumerate() {
-        if s.float(EE_UNITS_UC_TURRET_ANGLE, 0, k as i64) != part.angle {
+        if s.h.turret_yaw(s.unit, k as usize) != part.angle {
             s.h.edit_unit(s.unit, UnitEdit::TurretAngle(k, part.angle));
         }
     }

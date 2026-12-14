@@ -63,46 +63,6 @@ impl AlertSounds {
     }
 }
 
-#[cfg(test)]
-mod alert_tests {
-    use super::*;
-    use std::cell::RefCell;
-    #[test]
-    fn load_and_shutdown_preserve_slot_order_and_skip_missing_alerts() {
-        let mut loaded = Vec::new();
-        let mut alerts = AlertSounds::load(|id| if id == 8 { 0 } else { id as usize }, |sound| loaded.push(sound));
-        assert_eq!(loaded, [397, 134, 0x7d0, 0x7d0]);
-        let mut unloaded = Vec::new();
-        alerts.shutdown(|sound| unloaded.push(sound), |_| panic!("no current alert"));
-        assert_eq!(loaded, unloaded);
-    }
-    #[test]
-    fn play_replaces_the_current_reference_then_shutdown_releases_it_once() {
-        let log = RefCell::new(Vec::new());
-        let mut alerts = AlertSounds { samples: [5, 0, 0, 0, 0], current: 7 };
-        let release = |id| log.borrow_mut().push(("release", id));
-        let retain = |id| log.borrow_mut().push(("retain", id));
-        alerts.play(AlertSound::Garrison, |_| panic!("no sample"), retain, release);
-        assert_eq!(alerts.current, 7);
-        alerts.play(
-            AlertSound::UnderAttack,
-            |id| {
-                log.borrow_mut().push(("play", id));
-                9
-            },
-            retain,
-            release,
-        );
-        assert_eq!(alerts.current, 9);
-        alerts.shutdown(|id| log.borrow_mut().push(("unload", id)), release);
-        alerts.shutdown(|_| panic!("already unloaded"), release);
-        assert_eq!(
-            log.into_inner(),
-            [("play", 5), ("release", 7), ("retain", 9), ("release", 9), ("unload", 5), ("release", 9)]
-        );
-    }
-}
-
 #[cfg(not(test))]
 pub use game::*;
 #[cfg(not(test))]
@@ -248,5 +208,45 @@ pub(crate) mod hosts {
         fn variant_factor(&self, unit_type: i64) -> f32 {
             crate::gamecpp::app_direct::variant_factor(unit_type)
         }
+    }
+}
+
+#[cfg(test)]
+mod alert_tests {
+    use super::*;
+    use std::cell::RefCell;
+    #[test]
+    fn load_and_shutdown_preserve_slot_order_and_skip_missing_alerts() {
+        let mut loaded = Vec::new();
+        let mut alerts = AlertSounds::load(|id| if id == 8 { 0 } else { id as usize }, |sound| loaded.push(sound));
+        assert_eq!(loaded, [397, 134, 0x7d0, 0x7d0]);
+        let mut unloaded = Vec::new();
+        alerts.shutdown(|sound| unloaded.push(sound), |_| panic!("no current alert"));
+        assert_eq!(loaded, unloaded);
+    }
+    #[test]
+    fn play_replaces_the_current_reference_then_shutdown_releases_it_once() {
+        let log = RefCell::new(Vec::new());
+        let mut alerts = AlertSounds { samples: [5, 0, 0, 0, 0], current: 7 };
+        let release = |id| log.borrow_mut().push(("release", id));
+        let retain = |id| log.borrow_mut().push(("retain", id));
+        alerts.play(AlertSound::Garrison, |_| panic!("no sample"), retain, release);
+        assert_eq!(alerts.current, 7);
+        alerts.play(
+            AlertSound::UnderAttack,
+            |id| {
+                log.borrow_mut().push(("play", id));
+                9
+            },
+            retain,
+            release,
+        );
+        assert_eq!(alerts.current, 9);
+        alerts.shutdown(|id| log.borrow_mut().push(("unload", id)), release);
+        alerts.shutdown(|_| panic!("already unloaded"), release);
+        assert_eq!(
+            log.into_inner(),
+            [("play", 5), ("release", 7), ("retain", 9), ("release", 9), ("unload", 5), ("release", 9)]
+        );
     }
 }

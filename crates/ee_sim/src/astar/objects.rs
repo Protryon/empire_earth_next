@@ -699,12 +699,6 @@ pub fn herd_fields_ptr(handle: u64) -> *mut EeHerdFields {
     with_herd_fields(handle, |herd| core::ptr::from_ref(herd).cast_mut()).unwrap_or(std::ptr::null_mut())
 }
 
-/// Resolves a town handle's `EeTownFields` pointer via [`World::towns`](crate::world::World::towns) (null for 0 or a
-/// handle the world does not hold).
-pub fn town_fields_ptr(handle: u64) -> *mut EeTownFields {
-    with_town_fields(handle, |town| core::ptr::from_ref(town).cast_mut()).unwrap_or(std::ptr::null_mut())
-}
-
 /// Runs `f` on the `EeHerdFields` of a live herd handle owned by [`World::areas`](crate::world::World::areas).
 pub(crate) fn with_herd_fields<R>(handle: u64, f: impl FnOnce(&EeHerdFields) -> R) -> Option<R> {
     if handle == 0 {
@@ -809,7 +803,7 @@ mod tests {
         delete_herd_storage(herd);
         for h in [0, town, herd] {
             assert!(with_area(h, |_, _| ()).is_none());
-            assert!(town_fields_ptr(h).is_null());
+            assert!(with_town_fields(h, |_| ()).is_none());
             assert!(herd_fields_ptr(h).is_null());
         }
     }

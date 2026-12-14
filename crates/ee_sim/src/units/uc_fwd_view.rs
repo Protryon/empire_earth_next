@@ -12,24 +12,16 @@
 use crate::units::uc_view::{Ctx, Kind};
 use std::os::raw::c_void;
 
-use crate::units::cls_status_host::*;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::uck_kinds::*;
 
 use crate::units::uc_produce::game::ee_units_uc_produce;
-use crate::units::uck_kinds::game::ee_units_uck_call;
 
 fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
-/// A statement's answer: 0 (the member returned nothing, or its answer was dropped).
-fn done(_: i64) -> i64 {
-    0
 }
 
 fn long(v: i64) -> i64 {
@@ -95,21 +87,6 @@ pub(crate) fn fwd_view(
             }
 
             (_, EE_UNITS_UC_PRODUCE_UNIT) => i64::from(ee_units_uc_produce(k, u, o, true)),
-            (_, EE_UNITS_UC_UPDATE_ORBITALS) => {
-                update_orbitals(&mut crate::units::uc_body::game::Game::default(), unit);
-                0
-            }
-            (_, EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER) => {
-                ee_units_st_camouflage(class, unit);
-                0
-            }
-            (_, EE_UNITS_UC_UPDATE_EFFECTS) => {
-                done(ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE_EFFECTS, k, u, 0, 0, 0, 0.0))
-            }
-            (_, EE_UNITS_UC_UPDATE_RESOURCES_ROTTING) => {
-                crate::units::ucp_people::game::resources_rotting(unit);
-                0
-            }
             (_, EE_UNITS_UC_SET_OWNER) => {
                 crate::units::u12a_small::set_owner(&mut crate::units::cu_body::game::Game::default(), a, unit);
                 0
@@ -120,15 +97,6 @@ pub(crate) fn fwd_view(
             }
             (_, EE_UNITS_UC_SET_GOAL_SELF) => {
                 crate::units::goals::ee_units_unit_set_goal(unit, a, false, 0);
-                0
-            }
-            (_, EE_UNITS_UC_SET_FULL_HIT_POINTS) => {
-                let max = x.u()?.stats()?.max_hit_points();
-                crate::units::eu_body::game::set_hit_points(unit, max);
-                0
-            }
-            (_, EE_UNITS_UC_MOVE_TO) => {
-                crate::units::eu_body::game::move_to(a, (long(b), long(c)), true);
                 0
             }
             (_, EE_UNITS_UC_SET_ANIMATION_FRAME) => {

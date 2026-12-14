@@ -13,7 +13,9 @@ use std::ffi::c_void;
 
 use ee_base::fs::{CppFile, FsFile};
 
-use ee_sim::units::dop_calls::{ee_units_dop_call, EE_UNITS_DC_SAVE};
+#[cfg(not(test))]
+use ee_sim::units::dm_body;
+use ee_sim::units::dop_calls;
 
 use super::{fwrite_bytes, P};
 use crate::rts::tile as rts_tile;
@@ -62,13 +64,7 @@ pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
     if result == 0 {
         for _ in 0..count {
             #[cfg(not(test))]
-            let d = ee_sim::units::dm_body::game::ee_units_dm_body(
-                ee_sim::units::dm_body::EE_UNITS_DM_DO_LOAD,
-                file as *mut c_void,
-                major as i64,
-                minor as i64,
-                0,
-            ) as P;
+            let d = dm_body::load(&mut dm_body::game::Game::default(), file as u64, major as i64, minor as i64) as P;
             #[cfg(test)]
             let d: P = {
                 let _ = (major, minor);
@@ -105,13 +101,8 @@ pub fn tile_save(t: P, file: P, players: u32) -> i32 {
         if result == 0 {
             let mut j = 0;
             while j < kept.len() && result == 0 {
-                result = ee_units_dop_call(
-                    EE_UNITS_DC_SAVE,
-                    kept[j].to_raw(),
-                    core::ptr::with_exposed_provenance_mut::<c_void>(file),
-                    0,
-                    0,
-                ) as i32;
+                result =
+                    dop_calls::save(kept[j].to_raw(), CppFile(core::ptr::with_exposed_provenance_mut(file))) as i32;
                 j += 1;
             }
         }

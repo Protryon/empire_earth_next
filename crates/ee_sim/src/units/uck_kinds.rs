@@ -6,7 +6,6 @@
 //! through to EEUnitClass.cpp's).
 
 use crate::units::actions::*;
-use crate::units::cls_dispatch::*;
 use crate::units::kinds::*;
 use crate::units::uc_body::UcHost;
 use crate::units::uc_create::S;
@@ -15,8 +14,6 @@ use crate::units::update::*;
 // ---- the statements (2200..2399)
 /// `EEUnitClassKinds(class)`
 pub const EE_UNITS_UCK_KINDS: i32 = 2200;
-/// `EEClassBody(class, b)`
-pub const EE_UNITS_UCK_BODY: i32 = 2201;
 /// `class->MissileActionChanged(unit)`
 pub const EE_UNITS_UCK_MISSILE_ACTION_CHANGED: i32 = 2202;
 /// `class->ProjectileActionChanged(unit)`
@@ -100,63 +97,123 @@ pub const EE_UNITS_UCK_DO_SELECT_TO_RELEASE: i32 = 7;
 pub const EE_UNITS_UCK_DO_BOARDING_LOCATION: i32 = 8;
 pub const EE_UNITS_UCK_DO_SURROUNDING_TILES: i32 = 9;
 
-/// `ActionChanged`'s body kinds (actions.rs) by its dispatch row's answer; 15 and 17 the shots' members
-const ACTIONS: [i32; 20] = [
-    EE_UNITS_ACTION_BASE,
-    EE_UNITS_ACTION_AIR_ANIMAL,
-    EE_UNITS_ACTION_AIRPLANE,
-    EE_UNITS_ACTION_BUILDING_PRIEST,
-    EE_UNITS_ACTION_GATE,
-    EE_UNITS_ACTION_HELICOPTER_PRIEST,
-    EE_UNITS_ACTION_HELICOPTER_TRANSPORT,
-    EE_UNITS_ACTION_MINING_BUILDING,
-    EE_UNITS_ACTION_PLANET_SPACESHIP,
-    EE_UNITS_ACTION_CITIZEN,
-    EE_UNITS_ACTION_BASIC_PRIEST,
-    EE_UNITS_ACTION_BUILDING,
-    EE_UNITS_ACTION_HELICOPTER,
-    EE_UNITS_ACTION_LAND,
-    EE_UNITS_ACTION_LANDABLE,
-    EE_UNITS_ACTION_BASE,
-    EE_UNITS_ACTION_NAVAL,
-    EE_UNITS_ACTION_BASE,
-    EE_UNITS_ACTION_SPACESHIP,
-    EE_UNITS_ACTION_SUBMERGED_NAVAL,
-];
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Action {
+    Sequence(i32),
+    Missile,
+    Projectile,
+}
+fn action_for(k: u64) -> Action {
+    if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+        Action::Sequence(EE_UNITS_ACTION_AIR_ANIMAL)
+    } else if k & EE_CLASS_KIND_AIRPLANE != 0 {
+        Action::Sequence(EE_UNITS_ACTION_AIRPLANE)
+    } else if k & EE_CLASS_KIND_BUILDING_PRIEST != 0 {
+        Action::Sequence(EE_UNITS_ACTION_BUILDING_PRIEST)
+    } else if k & EE_CLASS_KIND_GATE != 0 {
+        Action::Sequence(EE_UNITS_ACTION_GATE)
+    } else if k & EE_CLASS_KIND_HELICOPTER_PRIEST != 0 {
+        Action::Sequence(EE_UNITS_ACTION_HELICOPTER_PRIEST)
+    } else if k & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
+        Action::Sequence(EE_UNITS_ACTION_HELICOPTER_TRANSPORT)
+    } else if k & EE_CLASS_KIND_MINING_BUILDING != 0 {
+        Action::Sequence(EE_UNITS_ACTION_MINING_BUILDING)
+    } else if k & EE_CLASS_KIND_PLANET_SPACESHIP != 0 {
+        Action::Sequence(EE_UNITS_ACTION_PLANET_SPACESHIP)
+    } else if k & EE_CLASS_KIND_BASIC_CITIZEN != 0 {
+        Action::Sequence(EE_UNITS_ACTION_CITIZEN)
+    } else if k & EE_CLASS_KIND_BASIC_PRIEST != 0 {
+        Action::Sequence(EE_UNITS_ACTION_BASIC_PRIEST)
+    } else if k & EE_CLASS_KIND_BUILDING != 0 {
+        Action::Sequence(EE_UNITS_ACTION_BUILDING)
+    } else if k & EE_CLASS_KIND_HELICOPTER != 0 {
+        Action::Sequence(EE_UNITS_ACTION_HELICOPTER)
+    } else if k & EE_CLASS_KIND_LAND != 0 {
+        Action::Sequence(EE_UNITS_ACTION_LAND)
+    } else if k & EE_CLASS_KIND_LANDABLE != 0 {
+        Action::Sequence(EE_UNITS_ACTION_LANDABLE)
+    } else if k & EE_CLASS_KIND_MISSILE != 0 {
+        Action::Missile
+    } else if k & EE_CLASS_KIND_NAVAL != 0 {
+        Action::Sequence(EE_UNITS_ACTION_NAVAL)
+    } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
+        Action::Projectile
+    } else if k & EE_CLASS_KIND_SPACESHIP != 0 {
+        Action::Sequence(EE_UNITS_ACTION_SPACESHIP)
+    } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+        Action::Sequence(EE_UNITS_ACTION_SUBMERGED_NAVAL)
+    } else {
+        Action::Sequence(EE_UNITS_ACTION_BASE)
+    }
+}
 
-/// `Update`'s sequences (update.rs) by its dispatch row's answer; -1 the members
-const UPDATES: [i32; 27] = [
-    -1,
-    EE_UNITS_UPDATE_AIR_ANIMAL,
-    EE_UNITS_UPDATE_FORTRESS,
-    -1,
-    -1,
-    EE_UNITS_UPDATE_GATE,
-    EE_UNITS_UPDATE_HELICOPTER_TRANSPORT,
-    EE_UNITS_UPDATE_LAND_CITIZEN,
-    EE_UNITS_UPDATE_LAND_TRANSPORT,
-    EE_UNITS_UPDATE_MINING_BUILDING,
-    EE_UNITS_UPDATE_NAVAL_BUILDING,
-    EE_UNITS_UPDATE_NAVAL_CITIZEN,
-    EE_UNITS_UPDATE_SPACE_BUILDING,
-    -1,
-    EE_UNITS_UPDATE_AMBIENT,
-    -1,
-    EE_UNITS_UPDATE_BASIC_PRIEST,
-    EE_UNITS_UPDATE_BUILDING,
-    EE_UNITS_UPDATE_HELICOPTER,
-    EE_UNITS_UPDATE_LAND,
-    EE_UNITS_UPDATE_LANDABLE,
-    -1,
-    EE_UNITS_UPDATE_NAVAL,
-    -1,
-    EE_UNITS_UPDATE_SPACESHIP,
-    EE_UNITS_UPDATE_SUBMERGED_NAVAL,
-    EE_UNITS_UPDATE_TRANSPORT,
-];
-
-fn body<H: UcHost + ?Sized>(s: &mut S<'_, H>, row: usize) -> usize {
-    s.b(EE_UNITS_UCK_BODY, row as i64) as usize
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Update {
+    Sequence(i32),
+    Bomb,
+    Priest,
+    Torpedo,
+    Citizen,
+    Missile,
+    Projectile,
+    None,
+}
+fn update_for(k: u64) -> Update {
+    if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_AIR_ANIMAL)
+    } else if k & EE_CLASS_KIND_FORTRESS != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_FORTRESS)
+    } else if k & EE_CLASS_KIND_BOMB != 0 {
+        Update::Bomb
+    } else if k & EE_CLASS_KIND_BUILDING_PRIEST != 0 {
+        Update::Priest
+    } else if k & EE_CLASS_KIND_GATE != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_GATE)
+    } else if k & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_HELICOPTER_TRANSPORT)
+    } else if k & EE_CLASS_KIND_LAND_CITIZEN != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_LAND_CITIZEN)
+    } else if k & EE_CLASS_KIND_LAND_TRANSPORT != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_LAND_TRANSPORT)
+    } else if k & EE_CLASS_KIND_MINING_BUILDING != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_MINING_BUILDING)
+    } else if k & EE_CLASS_KIND_NAVAL_BUILDING != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_NAVAL_BUILDING)
+    } else if k & EE_CLASS_KIND_NAVAL_CITIZEN != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_NAVAL_CITIZEN)
+    } else if k & EE_CLASS_KIND_SPACE_BUILDING != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_SPACE_BUILDING)
+    } else if k & EE_CLASS_KIND_TORPEDO != 0 {
+        Update::Torpedo
+    } else if k & EE_CLASS_KIND_AMBIENT != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_AMBIENT)
+    } else if k & EE_CLASS_KIND_BASIC_CITIZEN != 0 {
+        Update::Citizen
+    } else if k & EE_CLASS_KIND_BASIC_PRIEST != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_BASIC_PRIEST)
+    } else if k & EE_CLASS_KIND_BUILDING != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_BUILDING)
+    } else if k & EE_CLASS_KIND_HELICOPTER != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_HELICOPTER)
+    } else if k & EE_CLASS_KIND_LAND != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_LAND)
+    } else if k & EE_CLASS_KIND_LANDABLE != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_LANDABLE)
+    } else if k & EE_CLASS_KIND_MISSILE != 0 {
+        Update::Missile
+    } else if k & EE_CLASS_KIND_NAVAL != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_NAVAL)
+    } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
+        Update::Projectile
+    } else if k & EE_CLASS_KIND_SPACESHIP != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_SPACESHIP)
+    } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_SUBMERGED_NAVAL)
+    } else if k & EE_CLASS_KIND_TRANSPORT != 0 {
+        Update::Sequence(EE_UNITS_UPDATE_TRANSPORT)
+    } else {
+        Update::None
+    }
 }
 
 fn kinds<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> u64 {
@@ -166,10 +223,10 @@ fn kinds<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> u64 {
 /// `ActionChanged(unit)`: the body of the class's kind.
 pub fn action_changed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    match body(&mut s, EE_UNITS_BODY_ACTION_CHANGED) {
-        15 => s.s(EE_UNITS_UCK_MISSILE_ACTION_CHANGED),
-        17 => s.s(EE_UNITS_UCK_PROJECTILE_ACTION_CHANGED),
-        b => s.b(EE_UNITS_UCK_ACTION_CHANGED, i64::from(ACTIONS[b])),
+    match action_for(kinds(&mut s)) {
+        Action::Missile => s.s(EE_UNITS_UCK_MISSILE_ACTION_CHANGED),
+        Action::Projectile => s.s(EE_UNITS_UCK_PROJECTILE_ACTION_CHANGED),
+        Action::Sequence(kind) => s.b(EE_UNITS_UCK_ACTION_CHANGED, i64::from(kind)),
     };
 }
 
@@ -178,17 +235,15 @@ pub fn action_changed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 struct ClassUpdate {
     target: crate::units::upd_entry::UpdateTarget,
     class: u64,
-    body: usize,
+    update: Update,
 }
 
 impl ClassUpdate {
     fn read(unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
-        let category = class.fields.mCategory as usize;
-        let body = EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_UPDATE].get(category).copied().unwrap_or(0);
         Self {
             target: crate::units::upd_entry::UpdateTarget::from_unit(unit),
             class: class.as_handle(),
-            body: usize::from(body),
+            update: update_for(class_kinds_of(class.fields.mCategory)),
         }
     }
 
@@ -197,11 +252,10 @@ impl ClassUpdate {
         host: &mut H,
         sequence: impl FnOnce(i32, u64, crate::units::upd_entry::UpdateTarget) -> bool,
     ) -> bool {
-        let kind = UPDATES[self.body];
-        if kind >= 0 {
+        if let Update::Sequence(kind) = self.update {
             sequence(kind, self.class, self.target)
         } else {
-            update_member(&mut S { h: host, class: self.class, unit: self.target.unit }, self.body)
+            update_member(&mut S { h: host, class: self.class, unit: self.target.unit }, self.update)
         }
     }
 }
@@ -210,66 +264,82 @@ impl ClassUpdate {
 #[cfg(test)]
 fn update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    let b = body(&mut s, EE_UNITS_BODY_UPDATE);
-    if UPDATES[b] >= 0 {
-        s.b(EE_UNITS_UCK_UPDATE, i64::from(UPDATES[b]));
-        return;
+    match update_for(kinds(&mut s)) {
+        Update::Sequence(kind) => {
+            s.b(EE_UNITS_UCK_UPDATE, i64::from(kind));
+        }
+        member => {
+            update_member(&mut s, member);
+        }
     }
-    update_member(&mut s, b);
 }
 
-fn update_member<H: UcHost + ?Sized>(s: &mut S<'_, H>, b: usize) -> bool {
-    match b {
-        3 => {
+fn update_member<H: UcHost + ?Sized>(s: &mut S<'_, H>, update: Update) -> bool {
+    match update {
+        Update::Bomb => {
             s.s(EE_UNITS_UCK_BOMB_UPDATE);
         }
-        4 => {
-            if s.s(EE_UNITS_UCK_PRIEST_UPDATES) != 0 {
-                return s.s(EE_UNITS_UCK_PRIEST_UPDATE) != 0;
-            }
-        }
-        13 => {
+        Update::Priest => return s.s(EE_UNITS_UCK_PRIEST_UPDATES) != 0 && s.s(EE_UNITS_UCK_PRIEST_UPDATE) != 0,
+        Update::Torpedo => {
             s.s(EE_UNITS_UCK_TORPEDO_UPDATE);
         }
-        15 => {
+        Update::Citizen => {
             s.s(EE_UNITS_UCK_CITIZEN_UPDATE);
         }
-        21 => {
+        Update::Missile => {
             s.s(EE_UNITS_UCK_MISSILE_UPDATE);
         }
-        23 => {
+        Update::Projectile => {
             s.s(EE_UNITS_UCK_PROJECTILE_UPDATE);
         }
-        _ => {}
+        Update::None => {}
+        Update::Sequence(_) => unreachable!("update sequence handled at dispatch"),
     }
     false
 }
 
-/// `UpdateEffects(unit)`: the ripples (bodies 2..5, each with its own condition), the trail (6) or the projectile's
-/// effects (7); the others have none.
+/// Ripple visibility depends on the kind, including the Catalina and dock exceptions.
 pub fn update_effects<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    match body(&mut s, EE_UNITS_BODY_UPDATE_EFFECTS) {
-        b @ 2..=5 => {
-            let due = [
-                EE_UNITS_UCK_RIPPLES_DUE,
-                EE_UNITS_UCK_RIPPLES_DUE_3,
-                EE_UNITS_UCK_RIPPLES_DUE_4,
-                EE_UNITS_UCK_RIPPLES_DUE_5,
-            ];
-            if s.s(due[b - 2]) != 0 {
-                s.s(EE_UNITS_UCK_UPDATE_RIPPLES);
-            }
-        }
-        6 => {
+    let k = kinds(&mut s);
+    if k & (EE_CLASS_KIND_AIR_ANIMAL
+        | EE_CLASS_KIND_FORTRESS
+        | EE_CLASS_KIND_HELICOPTER_PRIEST
+        | EE_CLASS_KIND_HELICOPTER_TRANSPORT
+        | EE_CLASS_KIND_SPACE_BUILDING)
+        != 0
+    {
+        return;
+    }
+    let ripple = if k & EE_CLASS_KIND_AIRPLANE != 0 {
+        EE_UNITS_UCK_RIPPLES_DUE
+    } else if k
+        & (EE_CLASS_KIND_NAVAL_BUILDING
+            | EE_CLASS_KIND_SEA_ANIMAL
+            | EE_CLASS_KIND_TORPEDO
+            | EE_CLASS_KIND_BASIC_CITIZEN
+            | EE_CLASS_KIND_BASIC_PRIEST
+            | EE_CLASS_KIND_NAVAL
+            | EE_CLASS_KIND_TRANSPORT)
+        != 0
+    {
+        EE_UNITS_UCK_RIPPLES_DUE_3
+    } else if k & EE_CLASS_KIND_BUILDING != 0 {
+        EE_UNITS_UCK_RIPPLES_DUE_4
+    } else if k & EE_CLASS_KIND_LAND != 0 {
+        EE_UNITS_UCK_RIPPLES_DUE_5
+    } else {
+        if k & EE_CLASS_KIND_MISSILE != 0 {
             if s.s(EE_UNITS_UCK_TRAIL_DUE) != 0 {
                 s.s(EE_UNITS_UCK_UPDATE_TRAIL);
             }
-        }
-        7 => {
+        } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
             s.s(EE_UNITS_UCK_PROJECTILE_EFFECTS);
         }
-        _ => {}
+        return;
+    };
+    if s.s(ripple) != 0 {
+        s.s(EE_UNITS_UCK_UPDATE_RIPPLES);
     }
 }
 

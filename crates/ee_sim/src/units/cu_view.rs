@@ -201,49 +201,6 @@ pub(crate) fn current_player() -> Option<u64> {
     })
 }
 
-/// The answer of the AI step's statement `op` (ai.rs's statements; the calls: EEUnitAI.cpp) when it is a plain
-/// record read or store (None: the game's host answers it).
-pub(crate) fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
-    use crate::units::ai::*;
-    let u = U(unit);
-    let v = match op {
-        // units round 15 (fork D): the statements that were one Rust call
-        EE_UNITS_AI_H_DROP_FINISHED_GOALS => {
-            goals::ee_units_unit_drop_finished_goals(unit, false);
-            0
-        }
-        EE_UNITS_AI_H_UPDATE_CAMOUFLAGE => {
-            crate::units::cu_misc::update_camouflage(
-                &mut crate::units::cu_body::game::Game::default(),
-                unit,
-                b as i32 as i64,
-            );
-            0
-        }
-        EE_UNITS_AI_H_COMMAND_TYPE => u.command_type(),
-        EE_UNITS_AI_H_NEXT_TRIGGER_TIME => ulong(with_unit(unit, |x| x.complex.mNextTriggerTime).unwrap_or(0)),
-        EE_UNITS_AI_H_GOAL_KIND => u.goal_kind().map_or(-1, i64::from),
-        EE_UNITS_AI_H_COMMAND => {
-            with_unit(unit, |x| crate::ids::ActionHandle::opt_raw(x.complex.mCommand) as i64).unwrap_or(0)
-        }
-        EE_UNITS_AI_H_HAS_GOAL => i64::from(with_unit(unit, |x| x.complex.mGoalState.is_some()).unwrap_or(false)),
-        EE_UNITS_AI_H_ACTION_TYPE => i64::from(crate::units::script::action_kind(a).unwrap_or(0)),
-        EE_UNITS_AI_H_SET_COMMAND => {
-            UnitEdit::Command(a).apply(unit);
-            0
-        }
-        EE_UNITS_AI_H_SET_NEXT_TRIGGER_TIME => {
-            UnitEdit::NextTriggerTime(b as u32).apply(unit);
-            0
-        }
-        EE_UNITS_AI_H_UNIT_ID => ulong(with_unit(unit, |x| x.rts.mUnitID).unwrap_or(0)),
-        EE_UNITS_AI_H_IS_CITIZEN => i64::from(with_unit(unit, |x| x.complex.mIsCitizen).unwrap_or(false)),
-        EE_UNITS_AI_H_GAME_TIME => game_time(),
-        _ => return None,
-    };
-    Some(v)
-}
-
 /// The answer of the cloaking utilities' statement `op` (uu_cloak.rs's statements) when it is a plain record read or
 /// store (None: a world call, the sight host's: EEComplexUnit.cpp). Units round 14: EECloakingUtilities.cpp is gone.
 pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
