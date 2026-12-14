@@ -272,7 +272,6 @@ pub enum UcTypedOp<'a> {
         class: u64,
         unit: u64,
         list: u64,
-        from_stats: bool,
         matrix: &'a mut ee_base::math::types::GeTransformation,
     },
     ProjectedTag {
@@ -280,7 +279,6 @@ pub enum UcTypedOp<'a> {
         unit: u64,
         list: u64,
         index: usize,
-        cargo: Option<u64>,
         matrix: &'a ee_base::math::types::GeTransformation,
         out: &'a mut [f32; 3],
     },
@@ -322,12 +320,6 @@ pub enum UcTypedOp<'a> {
         target_class: u64,
         m: [[f32; 4]; 4],
         player: i64,
-    },
-    UnloadById {
-        class: u64,
-        unit: u64,
-        m: &'a [[f32; 4]; 4],
-        cargo_id: i64,
     },
 }
 
@@ -775,19 +767,11 @@ pub trait UcHost {
             UcTypedOp::WorldLine { class, unit, .. } => {
                 self.uc(crate::units::ucg_sea::EE_UNITS_UCG_WORLD_LINE, class, unit, 0, 0, 0, &mut [0.0; 4])
             }
-            UcTypedOp::ScaleTags { class, unit, list, from_stats, .. } => {
-                let op = if from_stats {
-                    crate::units::ucb_release::EE_UNITS_UCB_TAGS_SCALE_STATS
-                } else {
-                    crate::units::uc_anim::EE_UNITS_UC_TAGS_SCALE
-                };
-                self.uc(op, class, unit, list, 0, 0, &mut [0.0; 4])
+            UcTypedOp::ScaleTags { class, unit, list, .. } => {
+                self.uc(crate::units::uc_anim::EE_UNITS_UC_TAGS_SCALE, class, unit, list, 0, 0, &mut [0.0; 4])
             }
-            UcTypedOp::ProjectedTag { class, unit, list, index, cargo, out, .. } => {
-                let (op, arg) = match cargo {
-                    Some(cargo) => (crate::units::ucb_release::EE_UNITS_UCB_TAG0_POINT, cargo as i64),
-                    None => (crate::units::uc_anim::EE_UNITS_UC_TAG_POINT_AT, index as i64),
-                };
+            UcTypedOp::ProjectedTag { class, unit, list, index, out, .. } => {
+                let (op, arg) = (crate::units::uc_anim::EE_UNITS_UC_TAG_POINT_AT, index as i64);
                 let mut coords = [out[0], out[1], out[2], 0.0];
                 let result = self.uc(op, class, unit, list, arg, 0, &mut coords);
                 out.copy_from_slice(&coords[..3]);
@@ -817,15 +801,6 @@ pub trait UcHost {
             UcTypedOp::CreateUnitAt { op, class, unit, target_class, player, .. } => {
                 self.uc(op, class, unit, target_class, 0, player, &mut [0.0; 4])
             }
-            UcTypedOp::UnloadById { class, unit, m, cargo_id } => self.uc(
-                crate::units::ucb_release::EE_UNITS_UCB_UNLOAD_BY_ID,
-                class,
-                unit,
-                std::ptr::from_ref(m) as usize as u64,
-                cargo_id,
-                0,
-                &mut [0.0; 4],
-            ),
         }
     }
 }
@@ -1060,6 +1035,9 @@ pub(crate) mod game {
     }
 
     impl UcHost for Game {
+        fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
+            crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
+        }
         #[allow(clippy::too_many_arguments)]
         fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
             if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {

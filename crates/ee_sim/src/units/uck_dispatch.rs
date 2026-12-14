@@ -420,7 +420,8 @@ pub mod game {
 
     /// Typed `CreateUnitAt` dispatch: passes `mat` by value instead of packing a raw matrix pointer into `b`.
     pub fn create_unit_at(class: u64, creator: u64, mat: Option<[[f32; 4]; 4]>, player: i64, found: i64) -> i64 {
-        use crate::units::ucb_release::{self, game::GameB};
+        use crate::units::uc_body::game::Game;
+        use crate::units::ucb_release;
         use crate::units::ucg_sea::{
             game::call as sea_call, SeaArg, EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT,
             EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT_AT,
@@ -428,9 +429,7 @@ pub mod game {
         use ee_base::math::types::GeTransformation;
         let m = mat.unwrap_or(GeTransformation::IDENTITY.m);
         match body_of(class, EE_UNITS_BODY_CREATE_UNIT_AT) {
-            1 => {
-                ucb_release::mining_create_unit_at(&mut GameB::default(), class, m, player, found != 0, creator) as i64
-            }
+            1 => ucb_release::mining_create_unit_at(&mut Game::default(), class, m, player, found != 0, creator) as i64,
             2 => sea_call(
                 EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT,
                 [class, 0, creator],
@@ -438,14 +437,14 @@ pub mod game {
                 SeaArg::Matrix(&m),
             ),
             3 => ucb_release::space_create_unit(
-                &mut GameB::default(),
+                &mut Game::default(),
                 class,
                 &mut GeTransformation { m },
                 player,
                 found != 0,
                 creator,
             ) as i64,
-            4 => ucb_release::create_unit_at(&mut GameB::default(), class, m, player, found != 0, creator) as i64,
+            4 => ucb_release::create_unit_at(&mut Game::default(), class, m, player, found != 0, creator) as i64,
             5 => sea_call(
                 EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT_AT,
                 [class, 0, creator],

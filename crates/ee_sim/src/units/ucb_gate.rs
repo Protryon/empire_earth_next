@@ -515,7 +515,7 @@ pub mod game {
             }
         }
         fn created(&mut self, class: u64, unit: u64) {
-            ucb_release::unit_created(&mut ucb_release::game::GameB::default(), class, unit)
+            ucb_release::unit_created(&mut crate::units::uc_body::game::Game::default(), class, unit)
         }
         fn close_head(&mut self, class: u64, unit: u64) {
             cu_body::start_action(&mut Game::default(), unit, ACTION_CLOSED);

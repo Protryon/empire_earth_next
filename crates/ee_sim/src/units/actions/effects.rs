@@ -47,7 +47,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            ucb_release::release_unit(&mut ucb_release::game::GameB::default(), class, unit);
+            ucb_release::release_unit(&mut crate::units::uc_body::game::Game::default(), class, unit);
         }
     }
     pub(super) fn attacked(&mut self) {

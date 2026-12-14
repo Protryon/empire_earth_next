@@ -347,7 +347,11 @@ impl UpdateSteps for LiveUpdate {
     }
     fn update_armed(&mut self) {
         notes::update(54, 0, 0);
-        ucb_release::update_armed(&mut ucb_release::game::GameB::default(), self.queries.class, self.queries.unit);
+        ucb_release::update_armed(
+            &mut crate::units::uc_body::game::Game::default(),
+            self.queries.class,
+            self.queries.unit,
+        );
     }
     fn deplete_mine(&mut self) {
         notes::update(60, 0, 0);
