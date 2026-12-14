@@ -59,11 +59,8 @@ fn creation_passes_its_arguments_to_the_chosen_body() {
 
 #[test]
 fn the_plain_answers() {
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2).answer(EE_UNITS_UCK_D_DOMAINS, 3);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_FLIES_OVER, 0, 0, 0), 1);
     let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 1);
     assert_eq!(run(&mut h, EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID, 0, 0, 0), 0x7c39);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_IS_LAND_BUILDING, 0, 0, 0), 1);
     assert_eq!(run(&mut h, EE_UNITS_BODY_CHECK_WATER_IMPACT, 0, 0, 0), 0);
     assert_eq!(run(&mut h, EE_UNITS_BODY_IS_PICKABLE, 0, 0, 0), 0);
     let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2).unit_type(UNIT_TYPE_VOLCANO);

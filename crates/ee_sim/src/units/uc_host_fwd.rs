@@ -866,8 +866,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_UPDATE_DONE => 0,
         EE_UNITS_UCS_TARGET_BUILDING => {
             let k = crate::units::rec::unit_class_handle(a);
-            let land =
-                crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, k);
+            let land = i64::from(crate::units::cls_dispatch::class_is_land_building(k));
             i64::from(land != 0 || crate::units::host_fwd::with_class(k, |cf| cf.fields.mIsWall)?)
         }
         // the players' tech trees (tech_view.rs: `mTechnologies->Get(id)`)

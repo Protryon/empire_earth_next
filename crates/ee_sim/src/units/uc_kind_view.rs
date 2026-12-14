@@ -153,7 +153,6 @@ fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
         | EE_UNITS_UCK_RIPPLES_DUE_4
         | EE_UNITS_UCK_RIPPLES_DUE_5
         | EE_UNITS_UCK_TRAIL_DUE => i64::from(effects_due(x, op)?),
-        EE_UNITS_UCK_D_DOMAINS => i64::from(x.cls()?.unit_class().fields.mDomains),
         EE_UNITS_UCK_D_IS_FLARE => i64::from(x.cls()?.unit_class().fields.mIsFlare),
         EE_UNITS_UCK_D_UNIT_TYPE_OF => x.o()?.class()?.unit_type() as i64,
         // `EEUnitClassKinds(theClass)`, `EEClassBody(theClass, inB)` (the category's rows of kinds.rs, cls_dispatch.rs)

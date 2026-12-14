@@ -387,14 +387,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_int(l, c"pop", f.mWeight as i32);
     {
         let d: u8 = f.mDomains;
-        let domain = if (d & MOVE_AIR) != 0
-            && crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_FLIES_OVER,
-                (c.handle(), 0),
-                (0, 0, 0),
-                None,
-            ) == 0
-        {
+        let domain = if (d & MOVE_AIR) != 0 && !crate::units::cls_dispatch::flies_over(c.category() as usize, d) {
             c"air"
         } else if (d & MOVE_SEA) != 0 {
             c"sea"

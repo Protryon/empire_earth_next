@@ -134,12 +134,8 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_R_FACES_POINT) => {
                 i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
             }
-            (_, EE_UNITS_UC_CLASS_FLIES_OVER) => {
-                i64::from(run_dispatch(EE_UNITS_BODY_FLIES_OVER as usize, (a, 0), (0, 0, 0), None) != 0)
-            }
-            (_, EE_UNITS_UC_IS_LAND_BUILDING) => {
-                i64::from(run_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING as usize, (a, 0), (0, 0, 0), None) != 0)
-            }
+            (_, EE_UNITS_UC_CLASS_FLIES_OVER) => i64::from(crate::units::cls_dispatch::class_flies_over(a)),
+            (_, EE_UNITS_UC_IS_LAND_BUILDING) => i64::from(crate::units::cls_dispatch::class_is_land_building(a)),
             (_, EE_UNITS_UC_CLOAKABLE_CHAIN) => {
                 crate::units::player_rest::game::ee_units_cloak_chain(a, 0, true);
                 0

@@ -4,7 +4,6 @@
 //! (virtuals, the towns and herds, the tech tree, the RNG, the sound and UI) stay host calls. The unit tests' hosts
 //! answer every operation themselves, so the bodies' tests are unchanged.
 
-use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
 #[cfg(not(test))]
 use crate::units::patrol_group::{game_dereference, game_last, game_remove, reference};
 use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_NODE_INFO};
@@ -33,8 +32,7 @@ fn population(c: &ClassView<'_>) -> i32 {
 /// `IsLandBuilding()`: the class body table's answer for its category (1 or 3)
 pub(crate) fn land_building(c: &ClassView<'_>) -> bool {
     let category = c.category();
-    let body = if category < 256 { EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING][category as usize] } else { 0 };
-    body == 1 || body == 3
+    crate::units::cls_dispatch::is_land_building(category as usize)
 }
 
 /// `EE_UNITS_PLAYER_UNIT_INFO`'s record of unit `u` (the C++ read the class, then the unit, then its complex unit)

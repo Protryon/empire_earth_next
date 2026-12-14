@@ -60,8 +60,6 @@ pub const EE_UNITS_UCK_D_SPACE_BUILDING_CREATE_UNIT_AT: i32 = 3522;
 pub const EE_UNITS_UCK_D_BUILDING_CREATE_UNIT_AT: i32 = 3523;
 pub const EE_UNITS_UCK_D_SUBMERGED_CREATE_UNIT_AT: i32 = 3524;
 pub const EE_UNITS_UCK_D_BASE_CREATE_UNIT_AT: i32 = 3525;
-/// `class->mDomains`
-pub const EE_UNITS_UCK_D_DOMAINS: i32 = 3526;
 /// `class->AirGetSoundParameters(unit a, sound b, the three borrowed outputs)`
 pub const EE_UNITS_UCK_D_AIR_SOUND: i32 = 3528;
 /// `class->BuildingGroundLocation(f[0..3])`
@@ -117,7 +115,6 @@ pub const EE_UNITS_UCK_D_FORTRESS_UNLOAD_AT: i32 = 3563;
 /// `class->TransportUnloadAt(unit, b, c)`
 pub const EE_UNITS_UCK_D_TRANSPORT_UNLOAD_AT: i32 = 3564;
 
-const MOVEMENT_AIR: i64 = 1;
 const UNIT_TYPE_AMB_CATTAILS_1: i64 = 0x234;
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_VOLCANO: i64 = 0x16e;
@@ -230,13 +227,6 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
             };
             return s.abc(op, a, b, c);
         }
-        EE_UNITS_BODY_FLIES_OVER => {
-            return match chosen {
-                1 => 1,
-                2 => i64::from(s.s(EE_UNITS_UCK_D_DOMAINS) & MOVEMENT_AIR != 0),
-                _ => 0,
-            }
-        }
         EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID => {
             return match chosen {
                 1 => 0x7c39,
@@ -275,7 +265,6 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
                 _ => 0,
             }
         }
-        EE_UNITS_BODY_IS_LAND_BUILDING => return i64::from(chosen == 1 || chosen == 3),
         EE_UNITS_BODY_IS_PART_LEFT_OUT => {
             return i64::from(
                 chosen == 1
@@ -438,7 +427,9 @@ pub mod game {
                 creator,
             ) as i64,
             4 => ucb_release::create_unit_at(&mut Game::default(), class, m, player, found != 0, creator) as i64,
-            5 => ucg_sea::submerged_create_unit_at(&mut GameG::default(), class, &m, player, found != 0, creator) as i64,
+            5 => {
+                ucg_sea::submerged_create_unit_at(&mut GameG::default(), class, &m, player, found != 0, creator) as i64
+            }
             _ => crate::units::uc_create::base_create_unit_at(
                 &mut crate::units::uc_body::game::Game::default(),
                 class,

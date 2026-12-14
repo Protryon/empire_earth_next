@@ -130,8 +130,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::UnitIsBuilding => {
             // EEUnitClass::IsBuilding: the class body table's row by category (ee/EEUnitKind.h EEClassBody)
             let category = rec::uc(rec::unit_class(p)).mCategory;
-            use ee_sim::units::cls_dispatch::{EE_UNITS_BODY_IS_BUILDING, EE_UNIT_CLASS_BODIES};
-            i64::from(category < 256 && EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_BUILDING][category as usize] == 1)
+            i64::from(ee_sim::units::cls_dispatch::is_building(category as usize))
         }
         O::UnitType => rec::uc(rec::unit_class(p)).mUnitType as i32 as i64,
         O::ComplexOnMap => i64::from(rec::rts(p).mTileNode.is_some()),

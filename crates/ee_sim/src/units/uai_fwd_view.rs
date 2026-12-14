@@ -198,10 +198,7 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
         EE_UNITS_AI_H_START_ACTION => start_action(a, c),
         EE_UNITS_AI_H_ACTION_CHANGED => action_changed(class_of(a), a),
         // units round 20 (fork C): the target's class's IsLandBuilding (uck_dispatch.rs); the record's queue
-        EE_UNITS_UAI_IS_LAND_BUILDING => crate::units::cu_fwd_view::class_test(
-            crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
-            class_of(b),
-        ),
+        EE_UNITS_UAI_IS_LAND_BUILDING => i64::from(crate::units::cls_dispatch::class_is_land_building(class_of(b))),
         // units round 21 (fork B): the trigger host's one-call statements
         EE_UNITS_COND_CAN_BE_ATTACKED => {
             i64::from(crate::units::host_fwd::with_class(b, |c| !c.fields.mIsFlare).unwrap_or(false))

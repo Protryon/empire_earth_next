@@ -447,9 +447,8 @@ pub mod game {
         }
 
         fn classify(&mut self, class: u64) {
-            use crate::units::{cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, uck_dispatch::game::run_dispatch};
             crate::world::game_hooks::with_world_mut(|world| apply_unit_sets(world, class));
-            let land = run_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING, (class, 0), (0, 0, 0), None) != 0;
+            let land = crate::units::cls_dispatch::class_is_land_building(class);
             ClassOp::LandBuilding(land).run(class);
         }
     }

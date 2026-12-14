@@ -26,8 +26,7 @@ fn b(v: bool) -> i64 {
 
 /// Class dispatch uses row zero's category for an absent class.
 pub(super) fn building(category: u32) -> bool {
-    use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_BUILDING, EE_UNIT_CLASS_BODIES};
-    EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_BUILDING].get(category as usize) == Some(&1)
+    crate::units::cls_dispatch::is_building(category as usize)
 }
 
 /// `EEPlayerRefs(player)` (the player's records and host).
@@ -223,12 +222,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
         EE_CP_PLAYER_CLASS_IS_PRIEST => {
             b(crate::units::uc_is::ee_units_uc_is(a, crate::units::uc_is::EE_UNITS_UC_IS_PRIEST))
         }
-        EE_CP_PLAYER_CLASS_FLIES_OVER => b(crate::units::uck_dispatch::game::run_dispatch(
-            crate::units::cls_dispatch::EE_UNITS_BODY_FLIES_OVER,
-            (a, 0),
-            (0, 0, 0),
-            None,
-        ) != 0),
+        EE_CP_PLAYER_CLASS_FLIES_OVER => b(crate::units::cls_dispatch::class_flies_over(a)),
         EE_CP_PLAYER_ADD_STRANDED => {
             crate::units::player_lists::player_op(
                 me,
