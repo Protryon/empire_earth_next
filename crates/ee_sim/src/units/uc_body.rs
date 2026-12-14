@@ -100,47 +100,10 @@ pub(crate) enum TickCall {
 
 /// Typed host operations that pass Rust structs/matrices by reference instead of raw stack pointers.
 pub enum UcTypedOp<'a> {
-    TickStart {
-        unit: u64,
-        remember: bool,
-        out: &'a mut Option<UnitTick>,
-    },
-    AnimationInput {
-        class: u64,
-        unit: u64,
-        out: &'a mut Option<crate::units::animate::EeUnitsAnimateIn>,
-    },
-    SetPhysical {
-        class: u64,
-        unit: u64,
-        target: u64,
-        matrix: &'a [[f32; 4]; 4],
-    },
-    Ripple {
-        class: u64,
-        unit: u64,
-        matrix: &'a [[f32; 4]; 4],
-    },
-    TurretTransform {
-        class: u64,
-        unit: u64,
-        index: usize,
-        out: &'a mut [[f32; 4]; 4],
-    },
-    ScaleTags {
-        class: u64,
-        unit: u64,
-        list: u64,
-        matrix: &'a mut ee_base::math::types::GeTransformation,
-    },
-    ProjectedTag {
-        class: u64,
-        unit: u64,
-        list: u64,
-        index: usize,
-        matrix: &'a ee_base::math::types::GeTransformation,
-        out: &'a mut [f32; 3],
-    },
+    TickStart { unit: u64, remember: bool, out: &'a mut Option<UnitTick> },
+    AnimationInput { class: u64, unit: u64, out: &'a mut Option<crate::units::animate::EeUnitsAnimateIn> },
+    SetPhysical { class: u64, unit: u64, target: u64, matrix: &'a [[f32; 4]; 4] },
+    TurretTransform { class: u64, unit: u64, index: usize, out: &'a mut [[f32; 4]; 4] },
 }
 
 /// Inline unit changes. Each edit targets a single unit and finishes before
@@ -717,6 +680,74 @@ pub trait UcHost {
         crate::units::rec::current_tick().number
     }
 
+    fn trail_timer(&mut self, unit: u64) -> i32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mTrailEffectTimer).unwrap_or_default()
+    }
+    fn wake_timer(&mut self, unit: u64) -> i32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mWakeTimer).unwrap_or_default()
+    }
+    fn physical_scale(&mut self, unit: u64) -> f32 {
+        #[cfg(not(test))]
+        {
+            crate::units::host_fwd::unit_scale(unit)
+        }
+        #[cfg(test)]
+        panic!("unexpected model scale for {unit}")
+    }
+    /// Emit first, then consult the class again for the reset delay.
+    fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
+        #[cfg(not(test))]
+        {
+            use crate::units::uc_host_fwd::{class_links, unit_effect};
+            unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, false);
+            let fx = class_links(class)?.mTrailEffect.raw() as u64;
+            Some(crate::units::uc_view::effect_fields(fx).mTime1 as i32)
+        }
+        #[cfg(test)]
+        panic!("unexpected trail for {class}, {unit}")
+    }
+    fn ripple_times(&mut self, class: u64) -> [u32; 2] {
+        #[cfg(not(test))]
+        {
+            let Some(links) = crate::units::uc_host_fwd::class_links(class) else { return [0; 2] };
+            let fx = crate::units::uc_view::effect_fields(links.mRippleEffect.raw() as u64);
+            [fx.mTime1, fx.mTime2 as u32]
+        }
+        #[cfg(test)]
+        panic!("unexpected ripple times for {class}")
+    }
+    #[cfg(not(test))]
+    fn inverse_max_velocity(&mut self, unit: u64) -> f32;
+    #[cfg(test)]
+    fn inverse_max_velocity(&mut self, unit: u64) -> f32 {
+        panic!("unexpected inverse velocity for {unit}")
+    }
+    #[cfg(not(test))]
+    fn ripple_points(&mut self, unit: u64) -> usize;
+    #[cfg(test)]
+    fn ripple_points(&mut self, unit: u64) -> usize {
+        panic!("unexpected ripple points for {unit}")
+    }
+    #[cfg(not(test))]
+    fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint;
+    #[cfg(test)]
+    fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
+        panic!("unexpected ripple point {index} for {unit}")
+    }
+    fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
+        #[cfg(not(test))]
+        {
+            use crate::world::effects::{effects, EffectPlace, EffectRequest};
+            if let Some(links) = crate::units::uc_host_fwd::class_links(class) {
+                effects().create(&EffectRequest {
+                    graphic_effect: links.mRippleEffect.raw() as u64,
+                    place: EffectPlace::Transformation(*at),
+                });
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected ripple for {class} at {:?}", at.m);
+    }
     fn unit_velocity(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
@@ -1363,9 +1394,6 @@ pub trait UcHost {
                 0,
                 &mut [0.; 4],
             ),
-            UcTypedOp::Ripple { class, unit, .. } => {
-                self.uc(crate::units::uc_anim::EE_UNITS_UC_RIPPLE_EFFECT_AT, class, unit, 0, 0, 0, &mut [0.; 4])
-            }
             UcTypedOp::TurretTransform { class, unit, index, .. } => self.uc(
                 crate::units::uc_anim::EE_UNITS_UC_TURRET_PART_TRANSFORM,
                 class,
@@ -1375,16 +1403,6 @@ pub trait UcHost {
                 0,
                 &mut [0.0; 4],
             ),
-            UcTypedOp::ScaleTags { class, unit, list, .. } => {
-                self.uc(crate::units::uc_anim::EE_UNITS_UC_TAGS_SCALE, class, unit, list, 0, 0, &mut [0.0; 4])
-            }
-            UcTypedOp::ProjectedTag { class, unit, list, index, out, .. } => {
-                let (op, arg) = (crate::units::uc_anim::EE_UNITS_UC_TAG_POINT_AT, index as i64);
-                let mut coords = [out[0], out[1], out[2], 0.0];
-                let result = self.uc(op, class, unit, list, arg, 0, &mut coords);
-                out.copy_from_slice(&coords[..3]);
-                result
-            }
         }
     }
 }
@@ -1583,20 +1601,31 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 pub(crate) mod game {
     use super::*;
 
-    /// Safe handle-based class host statement for Rust callers.
-    pub(crate) fn uc_host(stmt: i32, objs: [u64; 3], args: [i64; 2], f: &mut [f32; 4]) -> i64 {
-        let [class, unit, a] = objs;
-        let [b, c] = args;
-        crate::units::uc_host_fwd::uc(stmt, class, unit, a, b, c, f).unwrap_or_default()
-    }
-
-    /// The game's host (`uc_host`).
     #[derive(Default)]
     pub(crate) struct Game {
         pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
     }
 
     impl UcHost for Game {
+        fn inverse_max_velocity(&mut self, unit: u64) -> f32 {
+            crate::units::uc_rest::inverse_max_velocity(self, unit)
+        }
+        fn ripple_points(&mut self, unit: u64) -> usize {
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            let part = crate::world::game_hooks::shared().graphics.part(
+                model.handle,
+                model.animation as u8 as usize,
+                crate::geom::graphic::Tags::Kind(0x22),
+            );
+            self.scratch.tags = part.points;
+            part.tag_count.map_or(0, |_| self.scratch.tags.len())
+        }
+        fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
+            crate::units::uc_create::UcCreateRust::tag_chain(self, unit, index)
+                .map(|point| point.offset())
+                .unwrap_or_default()
+        }
+
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
         }
@@ -1605,13 +1634,13 @@ pub(crate) mod game {
             if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
                 return v;
             }
-            if let Some(v) = crate::units::uc_view::uc_view(&mut self.scratch, op, class, unit, a, b, c, f) {
+            if let Some(v) = crate::units::uc_view::uc_view(op, class, unit, a, b, c, f) {
                 return v;
             }
-            uc_host(op, [class, unit, a], [b, c], f)
+            crate::units::uc_host_fwd::uc(op, unit, b, c, f).unwrap_or_default()
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(&self.scratch, op)
+            crate::units::uc_scratch_view::run_typed(op)
         }
     }
 }

@@ -6,7 +6,7 @@
 #![deny(unreachable_patterns, non_snake_case)]
 
 use crate::units::audio::{self, Playback};
-use crate::units::uc_rest::{base_sound, inverse_max_velocity};
+use crate::units::uc_rest::base_sound;
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
@@ -184,22 +184,7 @@ pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32
 }
 
 /// Resolve a class statement, delegating only requests for game resources and presentation.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    // These operations act on the source or on the argument. Resolve any
-    // dependent class or continent before committing the change.
-    let edit = match op {
-        EE_UNITS_UC_RESET_TRAIL_TIMER => {
-            let fx = class_links(class)?.mTrailEffect.raw() as u64;
-            let time = crate::units::uc_view::effect_fields(fx).mTime1 as i32;
-            Some((unit, UnitEdit::TrailTimer(time)))
-        }
-        _ => None,
-    };
-    if let Some((target, edit)) = edit {
-        apply_unit_edit(target, edit);
-        return Some(0);
-    }
+pub(crate) fn uc(op: i32, unit: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     Some(match op {
         // These operations need the live RTS world's camera or player slots.
         // Copy only the requested data before any callback can change them.
@@ -208,17 +193,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_IN_STORM => {
             let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY))?;
             i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.in_snow([tx, ty])))
-        }
-        // `EEComputeSoundParameters(volume, the point f, f[0], f[1], f[2], 4)` (uu_ffi.rs)
-        // the goals' members (EEUnitAI.cpp's one-call bodies)
-        EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
-            f[0] = inverse_max_velocity(&mut crate::units::uc_body::game::Game::default(), unit);
-            0
-        }
-        // the effects (world effects.rs: the game's registered ones)
-        EE_UNITS_UC_TRAIL_EFFECT_ON => {
-            unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, false);
-            0
         }
         EE_UNITS_UC_HORSE_BREATH => {
             between_units(

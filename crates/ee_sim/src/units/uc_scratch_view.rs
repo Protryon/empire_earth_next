@@ -16,9 +16,8 @@ pub(crate) struct Scratch {
     pub(super) tags: Vec<crate::geom::graphic::Tag>,
 }
 
-
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
-pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
+pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
     match op {
         UcTypedOp::TickStart { unit, remember, out } => {
             *out = if remember {
@@ -42,16 +41,6 @@ pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
             crate::units::host_fwd::set_unit_transform(target, *matrix);
             0
         }
-        UcTypedOp::Ripple { class, matrix, .. } => {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            if let Some(links) = crate::units::uc_host_fwd::class_links(class) {
-                effects().create(&EffectRequest {
-                    graphic_effect: links.mRippleEffect.raw() as u64,
-                    place: EffectPlace::Transformation(ee_base::math::types::GeTransformation { m: *matrix }),
-                });
-            }
-            0
-        }
         UcTypedOp::TurretTransform { unit, index, out, .. } => {
             let model = crate::units::host_fwd::unit_model(unit);
             if let Some(part) = crate::world::game_hooks::shared().graphics.turret(model, index) {
@@ -59,48 +48,12 @@ pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
             }
             0
         }
-        UcTypedOp::ScaleTags { unit, matrix, .. } => {
-            let scale = crate::units::host_fwd::unit_scale(unit);
-            crate::geom::graphic::scale(matrix, scale);
-            0
-        }
-        UcTypedOp::ProjectedTag { unit, list, index, matrix, out, .. } => {
-            let point = scratch
-                .tags
-                .get(index)
-                .copied()
-                .filter(|_| list != 0)
-                .map(|tag| {
-                    let frame = crate::units::host_fwd::unit_frame(unit);
-                    matrix.apply_point(crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset())
-                })
-                .unwrap_or_default();
-            *out = [point.x, point.y, point.z];
-            0
-        }
     }
 }
 
 /// The statement `op` when it is one of the scratch values'.
-pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
     Some(match op {
-        EE_UNITS_UC_RIPPLE_TAGS => {
-            let model = crate::units::host_fwd::unit_model_state(x.unit);
-            let part = crate::world::game_hooks::shared().graphics.part(
-                model.handle,
-                model.animation as u8 as usize,
-                crate::geom::graphic::Tags::Kind(0x22),
-            );
-            scratch.tags = part.points;
-            i64::from(part.tag_count.is_some())
-        }
-        EE_UNITS_UC_TAGS_SIZE => {
-            if x.a == 0 {
-                0
-            } else {
-                scratch.tags.len() as i64
-            }
-        }
         // `gPhysics->GetRandom()`
         EE_UNITS_UC_RANDOM => {
             f[0] = crate::units::uc_view::physics_generate();

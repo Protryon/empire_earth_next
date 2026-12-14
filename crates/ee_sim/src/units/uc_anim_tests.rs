@@ -68,48 +68,47 @@ fn turrets_aim_at_a_simple_target_tile() {
 
 #[test]
 fn the_trail_timer_counts_down_then_fires() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_TRAIL_TIMER, 30).with_ms(100);
+    let mut h = Mock::default().with_ms(100);
+    h.trail = 30;
     update_trail(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::TrailTimer(0)));
+    assert!(h.trail_emissions.is_empty());
     let mut h = Mock::default();
+    h.trail_duration = 75;
     update_trail(&mut h, 1, 2);
-    assert_eq!(h.ops()[1..], [EE_UNITS_UC_TRAIL_EFFECT_ON, EE_UNITS_UC_RESET_TRAIL_TIMER]);
+    assert_eq!(h.trail_emissions, [(1, 2, 0)]);
+    assert!(h.edited(2, UnitEdit::TrailTimer(75)));
 }
 
 #[test]
 fn ripples_wait_on_land_and_count_on_water() {
-    let mut h = Mock::default().on_tile(4).answer(EE_UNITS_UC_TILE_TERRAIN, 0);
+    let mut h = Mock::default().on_tile(4);
     update_ripples(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UC_WAKE_TIMER));
-    let mut h = Mock::default()
-        .on_tile(4)
-        .answer(EE_UNITS_UC_TILE_TERRAIN, TERRAIN_DEEP_WATER)
-        .answer(EE_UNITS_UC_RIPPLE_TIME2, 1000)
-        .with_ms(100);
+    assert!(h.wake_reads.is_empty());
+    let mut h = Mock::default().on_tile(4).with_ms(100);
+    h.terrain = TERRAIN_DEEP_WATER;
+    h.ripple_interval = [100, 1000];
     update_ripples(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::WakeTimer(100)));
-    let mut h = Mock::default()
-        .on_tile(4)
-        .answer(EE_UNITS_UC_TILE_TERRAIN, TERRAIN_SHALLOW_WATER)
-        .answer(EE_UNITS_UC_WAKE_TIMER, 5);
+    let mut h = Mock::default().on_tile(4).with_velocity(2.);
+    h.terrain = TERRAIN_SHALLOW_WATER;
+    h.ripple_interval = [100, 1000];
+    h.group_inverse = Some(0.25);
+    h.wake = 550;
     update_ripples(&mut h, 1, 2);
-    assert!(h.has(EE_UNITS_UC_RIPPLE_TAGS));
+    assert_eq!(h.ripple_sources, [2]);
     assert!(h.edited(2, UnitEdit::WakeTimer(0)));
 }
 
 #[test]
 fn ripples_appear_only_under_water() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_RIPPLE_TAGS, 3)
-        .sequence(EE_UNITS_UC_TAGS_SIZE, &[2, 2, 2, 2])
-        .visible()
-        .with_tile(8)
-        .at_height(-1.0)
-        .float(EE_UNITS_UC_TAG_POINT_AT, [1.0, 2.0, -0.5, 0.0]);
+    let mut h = Mock::default().visible().with_tile(8).at_height(-1.0);
+    h.ripple_points = vec![[1., 2., -0.5], [3., 4., 0.], [5., 6., -0.25]];
     create_ripples(&mut h, 1, 2);
-    assert_eq!(h.args(EE_UNITS_UC_TAG_POINT_AT), [(3, 0, 0), (3, 1, 0)]);
-    assert_eq!(h.count(EE_UNITS_UC_RIPPLE_EFFECT_AT), 2);
-    let mut h = Mock::default().answer(EE_UNITS_UC_RIPPLE_TAGS, 3).answer(EE_UNITS_UC_TAGS_SIZE, 2);
+    assert_eq!(h.tile_queries, [[1, 2], [3, 4], [5, 6]]);
+    assert_eq!(h.ripple_emissions, [(1, [1., 2., -0.5]), (1, [5., 6., -0.25])]);
+    let mut h = Mock::default();
+    h.ripple_points = vec![[1., 2., -0.5]];
     create_ripples(&mut h, 1, 2);
     assert!(h.transform_reads.is_empty());
 }
