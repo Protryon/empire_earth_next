@@ -6,11 +6,25 @@ use ee_sim::host::GameHost;
 
 /// The table (crates/ee_sim/src/host.rs).
 pub(crate) static GAME_HOST: GameHost = GameHost {
-    ee_ai_next_host: crate::ai_host::ee_ai_next_host,
+    ee_game_log_on: crate::game_log::ee_game_log_on,
+    ee_game_log_tick: crate::game_log::ee_game_log_tick,
+    ee_ai_game_seed: || crate::gamecpp::records::user_interface().seed(),
+    ee_ai_physics_counters: crate::ai_host::physics_counters,
     ee_game_log_line: crate::game_log::log_line_bytes,
     ee_ai_engine_log: crate::cp_engine::log,
     ee_ai_next_catalog: crate::ai_host::next_catalog,
-    ee_ai_units_host_cpp: crate::ai_host::ee_ai_units_host_cpp,
+    ee_ai_execute: crate::ai_host::exec,
+    ee_ai_stance: |player, other, ally| {
+        crate::gamecpp::world::ee_gamecpp_world_set_stance(
+            crate::gamecpp::records::g_world() as *mut c_void,
+            player,
+            other,
+            i32::from(!ally),
+        )
+    },
+    ee_ai_tribute: |player, received, resource, amount| {
+        crate::gamecpp::msg_direct::add_tribute(player, i32::from(received), resource, amount)
+    },
     ee_astar_cm_unit_host: crate::continent_host::ee_astar_cm_unit_host,
     ee_path_after_load: crate::path_host::ee_path_after_load,
     ee_path_after_load_last: crate::path_host::ee_path_after_load_last,

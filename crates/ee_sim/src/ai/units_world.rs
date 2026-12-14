@@ -1,7 +1,7 @@
 //! The classic_lua units host's operations whose bodies moved to Rust in the AI Thread cluster's round 8 (were
 //! EECPNextUnits.cpp's): the enemies near a tile through the fog (the influence table's region sums and the regions'
 //! units), the citizen upgrade test, the tribute, the epoch's wall and gate classes and the Lua verbs' placement
-//! search. What only C++ holds is one `ee_ai_units_host_cpp` case each (EE_AI_UNITS_HOST_* from 134). (The wall path
+//! search. (The wall path
 //! and the wall routes are the Paths lane's: units_more.rs over ee_sim::astar pm_entry.rs, request.rs.)
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
@@ -11,35 +11,29 @@ use super::*;
 use crate::ai::CpHandle;
 use crate::world::UnitView;
 
-// ---- the C++ host's cases these bodies ask (EECPNextUnits.cpp ee_ai_units_host_cpp)
-/// the player `a`'s `TakeResource(b, c)`, `AddResource(b, c)`, `AddTribute(b >> 32, (int32_t)b, c)`
-pub const EE_AI_UNITS_HOST_TAKE_RESOURCE: i32 = 138;
-pub const EE_AI_UNITS_HOST_ADD_RESOURCE: i32 = 139;
-pub const EE_AI_UNITS_HOST_ADD_TRIBUTE: i32 = 140;
-
-use super::cpp_call as cpp;
-
 /// The caller has validated the destination before charging any resource.
 /// Resolve it again for each transfer, since notifications may reenter the game.
 pub(super) fn tribute(g: &Game<'_>, other: i32, resource: u64, amount: i32) {
     let receiver = g.world.player(other as usize);
-    let to = receiver.as_ref().map_or(0, |p| p.handle()) as i64;
+    let to = receiver.as_ref().map_or(0, |p| p.handle()) as usize;
     let receiver_cp = receiver.as_ref().map_or(0, |p| p.computer_player_handle());
     let sender = g.me.id() as i32;
     let me = g.me_ptr;
-    let (b, c) = (resource as i64, amount as i64);
-    let me_ptr = me.as_ptr();
-    let me64 = me.0 as i64;
-    cpp(EE_AI_UNITS_HOST_TAKE_RESOURCE, me_ptr, me64, b, c, std::ptr::null_mut());
-    cpp(EE_AI_UNITS_HOST_ADD_TRIBUTE, me_ptr, me64, b & 0xffff_ffff, c, std::ptr::null_mut());
-    cpp(EE_AI_UNITS_HOST_ADD_RESOURCE, me_ptr, to, b, c, std::ptr::null_mut());
-    cpp(EE_AI_UNITS_HOST_ADD_TRIBUTE, me_ptr, to, (1 << 32) | (b & 0xffff_ffff), c, std::ptr::null_mut());
+    let resource = resource as i32;
+    crate::units::player_kind::ee_units_player_take_resource(me.as_ptr(), resource, amount);
+    (crate::host::game().ee_ai_tribute)(me.0 as usize, false, resource, amount);
+    crate::units::player_kind::ee_units_player_add_resource(
+        std::ptr::with_exposed_provenance_mut(to),
+        resource,
+        amount,
+    );
+    (crate::host::game().ee_ai_tribute)(to, true, resource, amount);
     if receiver_cp != 0 {
         crate::ai::next_game::next_event_add(
             CpHandle(receiver_cp),
             crate::ai::names::EVENT_TRIBUTE as i32,
             sender,
-            c as i32,
+            amount,
         );
     }
 }

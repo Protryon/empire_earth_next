@@ -831,7 +831,7 @@ pub mod game {
     pub use crate::units::player_lists::herds_of_type;
     use std::ffi::c_void;
 
-    struct Game;
+    pub(crate) struct Game;
 
     impl RestHost for Game {
         fn body(&mut self, op: i32, p: u64, a: u64, b: i64, c: i64) -> i64 {

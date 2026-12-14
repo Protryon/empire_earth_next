@@ -1,25 +1,19 @@
 //! The classic_lua units host's operations whose bodies moved to Rust in the AI Thread cluster's round 7 (were
-//! EECPNextUnits.cpp's cases and helpers): a unit's facts (`EE_AI_UNITS_HOST_FACTS`), ai.tuning's values, the
+//! EECPNextUnits.cpp's cases and helpers): a unit's facts, ai.tuning's values, the
 //! continent manager's random points (an area's, a forest's, a hill's, a choke point's), the largest sea's shore, the
-//! wall lines and their blocking test, the gate side. What only C++ holds is one `ee_ai_units_host_cpp` case each
-//! (EE_AI_UNITS_HOST_* from 95). The capture notes (UUNT, CNTQ) are the same Rust calls the C++ made, in its order.
+//! wall lines and their blocking test, the gate side.
+//! The capture notes (UUNT, CNTQ) are the same Rust calls the C++ made, in its order.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use std::ffi::c_void;
 
-use super::more::{self, EeAiUnitsArea, EeAiUnitsAreaPick, EeAiUnitsTiles, EeAiUnitsTuning};
+use super::more::{EeAiUnitsArea, EeAiUnitsAreaPick, EeAiUnitsTiles, EeAiUnitsTuning};
 use super::*;
 use crate::ai::personality;
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::continent::EeAStarContinentList;
 use crate::world::UnitView;
-
-// ---- the C++ host's cases these bodies ask (EECPNextUnits.cpp ee_ai_units_host_cpp)
-/// `((EEUnitGoal*)a)->GetGoalLocation(*(GE3DPoint*)out)`
-pub const EE_AI_UNITS_HOST_GOAL_LOCATION: i32 = 95;
-/// `EEDoesWallGateFitOnUnit(a, b, c, units)`
-pub const EE_AI_UNITS_HOST_GATE_FITS: i32 = 100;
 
 /// cbindgen:ignore
 mod k {
@@ -33,8 +27,6 @@ mod k {
     pub(super) const TILE_CLIFF: usize = 3;
     pub(super) const TILE_FOREST: usize = 4;
 }
-
-use super::cpp_call as cpp;
 
 pub(super) const GOAL_GATHER: u8 = 6;
 
@@ -110,7 +102,7 @@ pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
     n
 }
 
-/// `EE_AI_UNITS_HOST_FACTS`: the goal's place and target, a gatherer's kind and wait, a stalled builder, the home
+/// The goal's place and target, a gatherer's kind and wait, a stalled builder, the home
 /// base, the terrain it crosses, the garrison, the stance.
 pub(super) fn facts(u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
     f.reset();
@@ -198,7 +190,7 @@ pub(super) fn facts(u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
 /// ai.tuning's values beyond the computer player's record.
 pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
     let me = g.me_ptr.as_ptr();
-    let q = |op: i32, a: i64| cpp(op, me, a, 0, 0, std::ptr::null_mut());
+
     t.deathmatch = crate::cp::player_game::is_deathmatch();
     let options = crate::world::view::world_options(false);
     t.all_managers = options.mResources == 5;
@@ -211,8 +203,8 @@ pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
         t.space_tiles = r.num_space_tiles;
         t.largest_sea = r.largest_continent(k::CATEGORY_WATER);
     }
-    t.fills_garrison = q(more::EE_AI_UNITS_HOST_FILLS_GARRISON, 0) != 0;
-    t.sees_all = q(EE_AI_UNITS_HOST_SEES_ALL, 0) != 0;
+    t.fills_garrison = (crate::host::game().ee_cp_engine_fills_garrison)(me);
+    t.sees_all = (crate::host::game().ee_cp_engine_sees_all)(me);
     let fields = &g.me.player().fields;
     t.population_limit = fields
         .mPopulationLimitBonus
@@ -457,7 +449,7 @@ pub(super) fn gate_side(player: CpHandle, x: i32, y: i32) -> i64 {
     // GetHitPoints() and the rest are the unit's own (a wall piece answers for its whole wall)
     // Resolve each candidate against one world snapshot. The fit checks
     // below call the engine and must run after this borrow ends.
-    let Some((wall, wall_type)) = crate::ai::ai_world(|world| {
+    let Some(((wall_x, wall_y), wall_type)) = crate::ai::ai_world(|world| {
         units.into_iter().find_map(|handle| {
             let u = UnitView::from_world_handle(world, handle)?;
             let class = u.class_in(world)?;
@@ -465,13 +457,19 @@ pub(super) fn gate_side(player: CpHandle, x: i32, y: i32) -> i64 {
                 && u.hit_points() > 0
                 && u.player_in(world)?.handle() == me as u64
                 && u.complex_unit_in(world)?.is_built())
-            .then_some((handle, class.unit_type() as i64))
+            .then(|| (u.tile_xy(), class.unit_type() as u32))
         })
     }) else {
         return 0;
     };
     for side in 1..=4 {
-        if cpp(EE_AI_UNITS_HOST_GATE_FITS, me, wall as i64, side, wall_type, std::ptr::null_mut()) != 0 {
+        if crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
+            wall_x as i32,
+            wall_y as i32,
+            side as i32,
+            wall_type,
+            &mut Vec::new(),
+        ) {
             return side;
         }
     }

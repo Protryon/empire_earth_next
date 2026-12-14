@@ -1,13 +1,9 @@
 //! The computer players' schedule (was EEArtificialIntelligence.cpp, the AI Thread cluster's round 8): the game's
 //! computer players collected after a game is set up, and the physics tick's AI step: the game log's tick, the sim
 //! hash (EE_AI_TRACE), the next engine's micro step, then one computer player's Update per interval (1000 ms over
-//! the players), timed for the EE-AIPROF lines while the trace is on. A child module of `next_game`. What only C++
-//! holds is one `ee_ai_next_host` case each (EE_AI_NEXT_HOST_* from 66).
+//! the players), timed for the EE-AIPROF lines while the trace is on. A child module of `next_game`.
 
 use super::*;
-
-/// `EEGameLogTick(a)`
-pub const EE_AI_NEXT_HOST_GAME_LOG_TICK: i32 = 66;
 
 /// `EEArtificialIntelligence`'s members: the players (`EEComputerPlayer*`), the interval, the next time and player.
 #[derive(Debug)]
@@ -54,9 +50,10 @@ fn computer(p: &PlayerView<'_>) -> u64 {
 /// turn it is.
 pub fn ee_ai_update() {
     let time = now();
-    let log = host(EE_AI_NEXT_HOST_GAME_LOG_TICK, CpHandle::NULL, time as i64, 0, 0);
+    (crate::host::game().ee_game_log_tick)(time);
+    let log = (crate::host::game().ee_game_log_on)();
     let (count, session) = crate::ai::ai_world(|w| (w.ai_schedule.players.len(), w.ai_session.clone()));
-    if log != 0 {
+    if log {
         crate::ai::personality::set_trace_on(&session);
     }
     if crate::ai::personality::trace_hash_on(&session) && count > 0 {

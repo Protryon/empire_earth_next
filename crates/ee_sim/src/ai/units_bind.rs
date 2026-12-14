@@ -1,8 +1,6 @@
 //! The per-unit Lua interface in the game (EECPNextUnits.cpp before; docs/AI_LUA_UNITS.md): the state's C ABI, the
 //! game's hooks, the enemy memory and the danger layers' rebuild, and the `ai.*` bindings that read the world
-//! (queries, the danger layers, the route, the held set). The world is read through `ee_sim::world`'s views; what
-//! the views do not hold (the unit lookup, a goal's facts, the continents, the names, the trace) is one C++ host,
-//! `ee_ai_units_host` (EECPNextUnits.cpp). Absent from a test binary (`units_state.rs` holds the tested logic).
+//! (queries, the danger layers, the route, the held set). Absent from a test binary (`units_state.rs` holds the tested logic).
 //!
 //! Every binding makes the Lua calls the C++ made, in its order (the same tables, the same sizes, the same fields
 //! in the same order: the trace golden, tools/ai_binding_golden.py, holds them). A Lua error (a charge over the
@@ -15,6 +13,7 @@
 use std::ffi::{c_int, c_void, CStr, CString};
 
 use crate::ai::lua_api::*;
+use crate::ai::units_command::{message, Message as EeAiUnitsMessage, Value as V, *};
 use crate::ai::units_events::{is_building, Notice, CAT_LAND_CITIZEN, CAT_NAVAL_CITIZEN, NO_TILE};
 use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
 use crate::ai::units_state::*;
@@ -25,19 +24,9 @@ use ee_base::math::um;
 // ---------------------------------------------------------------------------------------------------------------
 // The host
 
-/// `gWorld.GetUnit(a)` (0: none).
-pub const EE_AI_UNITS_HOST_UNIT: i32 = 3;
-/// `EECPNextClassByName(a)` (a NUL-terminated name).
-pub const EE_AI_UNITS_HOST_CLASS_BY_NAME: i32 = 5;
-/// `EECPNextClassName(a)` into `out` (1024 bytes, NUL-terminated) -> its length.
-pub const EE_AI_UNITS_HOST_CLASS_NAME: i32 = 6;
-/// With the trace on: `EECPTraceOut(player, a, "%s", b)` under the "next" scope.
-pub const EE_AI_UNITS_HOST_TRACE: i32 = 12;
-/// The facts of the unit `a` (an own or allied complex unit's record, `EeAiUnitsFacts`) into `out`.
-pub const EE_AI_UNITS_HOST_FACTS: i32 = 13;
 // (17..20, the teams: ee_sim app teams_ffi.rs, read directly)
 
-/// What a unit's record needs beyond the views (`EE_AI_UNITS_HOST_FACTS`): its goal's place and target, its home
+/// What a unit's record needs beyond the views: its goal's place and target, its home
 /// base, the terrain it crosses, its stance.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeAiUnitsFacts {
@@ -66,19 +55,10 @@ pub struct EeAiUnitsFacts {
 }
 
 impl EeAiUnitsFacts {
-    /// `EE_AI_UNITS_HOST_FACTS`'s record before it is filled: no goal, no gathers (-1), no stance (-1).
+    /// The record before it is filled: no goal, no gathers (-1), no stance (-1).
     pub fn reset(&mut self) {
         *self = EeAiUnitsFacts { gathers: -1, stance: -1, ..Default::default() };
     }
-}
-
-/// Only operations implemented by ee_game still cross the host boundary.
-pub(super) fn cpp_call(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
-    (crate::host::game().ee_ai_units_host_cpp)(op, me as usize as u64, [a, b, c], out as usize as u64)
-}
-
-fn host(op: i32, me: CpHandle, a: i64, b: i64, c: i64) -> i64 {
-    (crate::host::game().ee_ai_units_host_cpp)(op, me.0, [a, b, c], 0)
 }
 
 fn continent(x: i32, y: i32, sea: bool) -> u16 {
@@ -90,7 +70,11 @@ fn class_by_name(l: LuaCtx<'_>, name: &CStr) -> i32 {
 }
 
 fn unit_handle(id: i32) -> u64 {
-    host(EE_AI_UNITS_HOST_UNIT, CpHandle::NULL, id as i64, 0, 0) as u64
+    if id > 0 {
+        crate::world::game_hooks::world_unit(id as u32)
+    } else {
+        0
+    }
 }
 
 fn trace(me: CpHandle, event: &CStr, text: &str) {
@@ -1748,75 +1732,8 @@ fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------
 // The commands: a human's messages run on the computer player's selection (AI_LUA_UNITS §3)
 
-/// The message `out` (an `EeAiUnitsMessage`) run (its mode says how).
-pub const EE_AI_UNITS_HOST_EXEC: i32 = 32;
-/// `EECPNextTechByName(a)` (a NUL-terminated name).
-pub const EE_AI_UNITS_HOST_TECH_BY_NAME: i32 = 33;
 fn is_transport(class: &ClassView<'_>) -> bool {
     matches!(class.category(), 0x10 | 0x11 | 0x12 | 0x21 | 0x1d)
-}
-
-/// `EEMRecord`'s members as a command sends them: an integer (`kind` 0), a float (1) or a point (2: `x`, `y`).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct EeAiUnitsMsgValue {
-    pub kind: i32,
-    pub i: i64,
-    pub x: f32,
-    pub y: f32,
-}
-
-/// A command's message (`EE_AI_UNITS_HOST_EXEC`): `message` one of `EE_AI_UNITS_MSG_*`, `mode` 0 run on the
-/// selection under the borrowed slot (`EECPUnitsRun`), 1 run as it is (`Execute`).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct EeAiUnitsMessage {
-    pub message: i32,
-    pub mode: i32,
-    pub count: i32,
-    pub values: [EeAiUnitsMsgValue; 8],
-}
-
-pub const EE_AI_UNITS_MSG_PATH_TO: i32 = 1;
-pub const EE_AI_UNITS_MSG_ATTACK_UNIT: i32 = 2;
-pub const EE_AI_UNITS_MSG_ATTACK_GROUND: i32 = 3;
-pub const EE_AI_UNITS_MSG_GATHER: i32 = 4;
-pub const EE_AI_UNITS_MSG_BUILD: i32 = 5;
-pub const EE_AI_UNITS_MSG_REPAIR: i32 = 6;
-pub const EE_AI_UNITS_MSG_LOAD_GARRISON: i32 = 7;
-pub const EE_AI_UNITS_MSG_LOAD_TRANSPORT: i32 = 8;
-pub const EE_AI_UNITS_MSG_UNLOAD: i32 = 9;
-pub const EE_AI_UNITS_MSG_RESEARCH: i32 = 10;
-pub const EE_AI_UNITS_MSG_BEHAVIOR: i32 = 11;
-pub const EE_AI_UNITS_MSG_STOP: i32 = 12;
-pub const EE_AI_UNITS_MSG_EXPLORE: i32 = 13;
-pub const EE_AI_UNITS_MSG_KILL: i32 = 14;
-pub const EE_AI_UNITS_MSG_HEAL: i32 = 15;
-pub const EE_AI_UNITS_MSG_RALLY: i32 = 16;
-pub const EE_AI_UNITS_MSG_REMOVE_TECH: i32 = 17;
-pub const EE_AI_UNITS_MSG_FORMATION: i32 = 18;
-pub const EE_AI_UNITS_MSG_PACK: i32 = 19;
-pub const EE_AI_UNITS_MSG_DROPOFF: i32 = 20;
-pub const EE_AI_UNITS_MSG_REPLANT: i32 = 21;
-pub const EE_AI_UNITS_MSG_SMART_FARMERS: i32 = 22;
-pub const EE_AI_UNITS_MSG_CAST: i32 = 23;
-pub const EE_AI_UNITS_MSG_PATROL_POINT: i32 = 24;
-pub const EE_AI_UNITS_MSG_LOCK: i32 = 25;
-
-enum V {
-    I(i64),
-    F(f32),
-    P(f32, f32),
-}
-
-fn message(id: i32, mode: i32, values: &[V]) -> EeAiUnitsMessage {
-    let mut m = EeAiUnitsMessage { message: id, mode, count: values.len() as i32, ..Default::default() };
-    for (k, v) in values.iter().enumerate() {
-        m.values[k] = match *v {
-            V::I(i) => EeAiUnitsMsgValue { kind: 0, i, ..Default::default() },
-            V::F(f) => EeAiUnitsMsgValue { kind: 1, x: f, ..Default::default() },
-            V::P(x, y) => EeAiUnitsMsgValue { kind: 2, x, y, ..Default::default() },
-        };
-    }
-    m
 }
 
 // the refusal reasons (`CmdReason`; units_lua.rs REASON_NAMES)
@@ -2618,11 +2535,6 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------
 // The searches over the player's units, the map and the classic's information cheat
 
-/// `EECPEngineSeesAll(player)`: the manifest's "sees_all".
-pub const EE_AI_UNITS_HOST_SEES_ALL: i32 = 43;
-/// `EEPlayerBlockTakes(player, a, b - 1, c - 1, size + 2, size + 2, 0)` with `out` the size (a `c_long`).
-pub const EE_AI_UNITS_HOST_BLOCK_TAKES: i32 = 44;
-
 const TYPE_TOWN_CENTER: u64 = 0x23;
 const TYPE_CAPITOL: u64 = 0x29;
 const TYPE_SETTLEMENT: u64 = 0x2b;
@@ -2682,7 +2594,7 @@ fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
-    if host(EE_AI_UNITS_HOST_SEES_ALL, me_ptr, 0, 0, 0) == 0 || !(1..=4).all(|i| is_int(l, i)) {
+    if !(crate::host::game().ee_cp_engine_sees_all)(me_ptr.as_ptr()) || !(1..=4).all(|i| is_int(l, i)) {
         return 0;
     }
     let Some(g) = input.game() else { return 0 };
@@ -2729,7 +2641,7 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
-    if host(EE_AI_UNITS_HOST_SEES_ALL, me_ptr, 0, 0, 0) == 0 || !is_int(l, 1) {
+    if !(crate::host::game().ee_cp_engine_sees_all)(me_ptr.as_ptr()) || !is_int(l, 1) {
         return 0;
     }
     let Some(g) = input.game() else { return 0 };
@@ -3074,11 +2986,11 @@ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"build_unsafe", Binding::Local(more::lua_build_unsafe)),
     (c"request_help", Binding::World(more::lua_request_help)),
     (c"llm", Binding::World(more::lua_llm)),
-    (c"say", Binding::Local(more::lua_say)),
+    (c"say", Binding::Local(more::unsupported_identity)),
     (c"chat", Binding::Local(more::lua_chat)),
-    (c"name", Binding::Local(more::lua_name)),
-    (c"color", Binding::Local(more::lua_color)),
-    (c"civ", Binding::Local(more::lua_civ)),
+    (c"name", Binding::Local(more::unsupported_identity)),
+    (c"color", Binding::Local(more::unsupported_identity)),
+    (c"civ", Binding::Local(more::unsupported_identity)),
 ];
 
 unsafe extern "C-unwind" fn untraced<const K: usize>(l: *mut lua_State) -> c_int {

@@ -19,13 +19,19 @@ use ee_base::math::types::Ge3DPoint;
 
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
-    pub ee_ai_next_host: fn(i32, u64, [i64; 3], u64) -> i64,
+    pub ee_game_log_on: fn() -> bool,
+    pub ee_game_log_tick: fn(u32),
+    pub ee_ai_game_seed: fn() -> u32,
+    /// Shared random seed and count of processed input messages, after unit checksums.
+    pub ee_ai_physics_counters: fn() -> (i64, i64),
     pub ee_game_log_line: fn(&[u8]),
     pub ee_ai_engine_log: fn(&[u8]),
     /// Looks up the AI catalog: `None` -> classic AI id, `Some(id)` -> script path for `id`.
     pub ee_ai_next_catalog: fn(Option<&[u8]>) -> Option<Vec<u8>>,
-    /// The operations on the game's objects (EECPNextUnits.cpp).
-    pub ee_ai_units_host_cpp: fn(i32, u64, [i64; 3], u64) -> i64,
+    /// The game executes the same message records as a human player.
+    pub ee_ai_execute: fn(&crate::ai::units_command::Message, u8),
+    pub ee_ai_stance: fn(u32, i32, bool),
+    pub ee_ai_tribute: fn(usize, bool, i32, i32),
     /// 0: the terrain mesh's `GetIsSpaceMap()`; 1: complex unit `unit`'s `mPlanetID`, given its land continent
     /// (`EEGetLandContinentOf`, with the original's trace) when 0 (EEAIContinentManager.cpp)
     pub ee_astar_cm_unit_host: fn(i32, u64) -> u32,

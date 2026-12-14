@@ -1,8 +1,5 @@
-//! The next engine host's operations whose bodies moved to Rust in the AI Thread cluster's round 7 (were
-//! EECPNext.cpp's ee_ai_next_host cases): the trace line under a scope, the town centre tile, the population
-//! figures, the resource centres, a goal's target, a forest's point, the danger zones, the reflexes' orders, a
-//! player's units of a type, the units' distance, the micro step's players, the "%.2f" text. What only C++ holds is
-//! one case each (EE_AI_NEXT_HOST_* from 63; the computer player's EE_CP_PLAYER_* from ee_sim::cp).
+//! Simulation operations used by the next AI engine, including resource centres,
+//! population, reflex orders, and synchronization checksums.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
@@ -13,20 +10,6 @@ use crate::astar::cm::EeAStarCmTable;
 use crate::cp::lists::EeCpDangerZone;
 use crate::cp::place_game::{self as pg, EeCpPlaceIo};
 use crate::cp::player_game::{self as pl, ctx_of};
-
-/// unit `a`'s `SetGoal(NewAttackUnit(a, b, false, false), 0, 0)`; `SetGoal(NewLocation(GE2DPoint(b, c), true, true,
-/// false, 0, false, false), 0, 0)`
-pub const EE_AI_NEXT_HOST_SET_ATTACK: i32 = 64;
-pub const EE_AI_NEXT_HOST_SET_LOCATION: i32 = 65;
-/// the units' sim hash (round 9): `gWorld.mUnits.mFirst`; unit `a`'s `mTileNode->mNext`; its `GetChecksum(3)`;
-/// `gPhysics`'s `mCurrentTick`, `mRandom.GetSeed()`, `mInputMessagesProcessed`
-pub const EE_AI_NEXT_HOST_SIM_FIRST_UNIT: i32 = 69;
-pub const EE_AI_NEXT_HOST_SIM_NEXT_UNIT: i32 = 70;
-pub const EE_AI_NEXT_HOST_SIM_CHECKSUM: i32 = 71;
-pub const EE_AI_NEXT_HOST_SIM_SEED: i32 = 73;
-pub const EE_AI_NEXT_HOST_SIM_INPUTS: i32 = 74;
-/// player `a`'s `GetNearestArea(EETileCoordinate(b, c), true)` (an `EEAIArea*`)
-pub const EE_AI_NEXT_HOST_NEAREST_AREA: i32 = 75;
 
 /// `kActionPrepareToMove`
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
@@ -50,10 +33,6 @@ pub(super) enum GoalTargetKind {
     Build,
 }
 
-fn cpp(op: i32, me: CpHandle, args: [i64; 3]) -> i64 {
-    super::host(op, me, args[0], args[1], args[2])
-}
-
 /// One of the computer player's host operations (ee_sim::cp's EE_CP_PLAYER_*, EE_CP_CENTER_*).
 fn player_op(me: CpHandle, op: i32, a: u64, v: &[i64]) -> i64 {
     // the reflexes' orders have no player (`me` null): their unit operations read none
@@ -75,7 +54,13 @@ pub(super) fn stderr_write(text: &str) {
 }
 
 pub(super) fn area_hull(player: u64, tile: [i32; 2]) -> Option<(i32, i32)> {
-    let area = cpp(EE_AI_NEXT_HOST_NEAREST_AREA, CpHandle::NULL, [player as i64, tile[0] as i64, tile[1] as i64]);
+    let area = crate::units::player_rest::nearest_area(
+        &mut crate::units::player_rest::game::Game,
+        player,
+        tile[0],
+        tile[1],
+        true,
+    );
     if area == 0 {
         return None;
     }
@@ -87,18 +72,25 @@ pub(super) fn area_hull(player: u64, tile: [i32; 2]) -> Option<(i32, i32)> {
 }
 
 pub(super) fn sim_hash() -> [i64; 5] {
-    let (mut units, mut count): (u32, u32) = (0, 0);
-    let mut u = cpp(EE_AI_NEXT_HOST_SIM_FIRST_UNIT, CpHandle::NULL, [0, 0, 0]);
-    while u != 0 {
-        units = units.wrapping_add(cpp(EE_AI_NEXT_HOST_SIM_CHECKSUM, CpHandle::NULL, [u, 0, 0]) as u32);
-        count = count.wrapping_add(1);
-        u = cpp(EE_AI_NEXT_HOST_SIM_NEXT_UNIT, CpHandle::NULL, [u, 0, 0]);
-    }
-    let tick = crate::ai::ai_world_read(|t| {
-        crate::world::WorldView::global(t).and_then(|w| w.physics()).map_or(0, |r| r.get().mCurrentTick as i64)
+    let (tick, count, units) = crate::ai::ai_world_read(|t| {
+        let mut current = crate::world::game_hooks::world_units_first();
+        let (mut count, mut units) = (0u32, 0u32);
+        // The world chain uses the tile node, not the owning player's mNext.
+        // Finish a unit's checksum before following the link.
+        while let Some(unit) = crate::world::UnitView::of(t, current) {
+            if unit.kind() >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                let checksum =
+                    crate::units::cu_life::get_checksum(&mut crate::units::cu_body::game::Game::default(), current, 3);
+                units = units.wrapping_add(checksum as u32);
+            }
+            count = count.wrapping_add(1);
+            current = crate::units::rec::tile_node_links(unit.unit_id().expect("live unit").to_raw()).0;
+        }
+        let tick =
+            crate::world::WorldView::global(t).and_then(|w| w.physics()).map_or(0, |r| r.get().mCurrentTick as i64);
+        (tick, count, units)
     });
-    let seed = cpp(EE_AI_NEXT_HOST_SIM_SEED, CpHandle::NULL, [0, 0, 0]);
-    let inputs = cpp(EE_AI_NEXT_HOST_SIM_INPUTS, CpHandle::NULL, [0, 0, 0]);
+    let (seed, inputs) = (crate::host::game().ee_ai_physics_counters)();
     [tick, count as i64, units as i64, seed, inputs]
 }
 
@@ -222,13 +214,34 @@ fn order_common(unit: u64, reference: bool, set_goal: impl FnOnce()) {
 
 pub(super) fn order_attack(unit: u64, target: u64, reference: bool) {
     order_common(unit, reference, || {
-        cpp(EE_AI_NEXT_HOST_SET_ATTACK, CpHandle::NULL, [unit as i64, target as i64, 0]);
+        let goal = crate::units::goal_calls::ee_units_goal_new_call(
+            super::GOAL_ATTACK_UNIT,
+            false,
+            crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK,
+            unit,
+            target,
+            0,
+            0,
+            0,
+        );
+        crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
     });
 }
 
 pub(super) fn order_move(unit: u64, tile: [i32; 2]) {
     order_common(unit, true, || {
-        cpp(EE_AI_NEXT_HOST_SET_LOCATION, CpHandle::NULL, [unit as i64, tile[0] as i64, tile[1] as i64]);
+        let goal = crate::units::goal_calls::ee_units_goal_new_location(
+            true,
+            tile[0] as f32,
+            tile[1] as f32,
+            0.0,
+            true,
+            false,
+            0.0,
+            false,
+            0,
+        );
+        crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
     });
 }
 
