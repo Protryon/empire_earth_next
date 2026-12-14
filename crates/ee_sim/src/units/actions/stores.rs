@@ -7,7 +7,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let note = crate::units::notes::noting().then_some((tag as i32, value, 0));
-            if edit.commit(self.host.unit, self.host.host.class, note) {
+            if edit.commit(self.host.unit, self.host.class, note) {
                 return;
             }
         }
@@ -118,7 +118,7 @@ impl ActionReads<'_> {
                 if !u.is_complex() {
                     return None;
                 }
-                Some(crate::world::ClassView::from_world_handle(w, self.host.host.class)?.effect_handle(1))
+                Some(crate::world::ClassView::from_world_handle(w, self.host.class)?.effect_handle(1))
             });
             if let Some(graphic_effect) = graphic_effect {
                 effects().create(&EffectRequest {
