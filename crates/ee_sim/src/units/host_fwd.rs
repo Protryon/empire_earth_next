@@ -595,64 +595,14 @@ pub(super) fn unit_media(unit: u64, load: bool, background: bool) {
     }
 }
 
-/// The answer of the sight host's statement `op` (the tile sight's and the cloaking utilities'; None: the C++ host
-/// answers it). `a`, `b` objects, `c`, `d` values.
-pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -> Option<i64> {
-    use crate::units::dm_body;
+/// Remaining world queries used by the cloak host.
+pub(crate) fn sight(op: i32, _a: u64, _b: u64, c: i64, d: i64, _f: &mut [f32; 3]) -> Option<i64> {
     Some(match op {
-        crate::units::tile_sight_host::EE_UNITS_TILE_SIGHT_SHOWN => {
-            dm_body::tile_shown(&mut dm_body::game::Game::default(), a, c as i32 as i64, d as i32 as i64, b);
-            0
-        }
-        crate::units::tile_sight_host::EE_UNITS_TILE_SIGHT_HIDDEN => {
-            dm_body::tile_hidden(&mut dm_body::game::Game::default(), a, b);
-            0
-        }
-        crate::units::sight_host::EE_UNITS_SIGHT_ENABLED => i64::from(crate::units::uu_cases::sight_updates_enabled()),
-        // the unit's tech tree node's kind (-1: none)
-        crate::units::sight_host::EE_UNITS_SIGHT_U_NODE_KIND => node_kind(a) as i32 as i64,
-        // the player a's first sighting: mSavedGroups.Reset(0x18, 1)
-        crate::units::tile_sight_host::EE_UNITS_TILE_SIGHT_FIRST => {
-            crate::units::player_stats::player_record(a, 1, 0x18, 1);
-            0
-        }
-        crate::units::sight_host::EE_UNITS_SIGHT_SHOW | crate::units::sight_host::EE_UNITS_SIGHT_SHOW_OFF => {
-            let on = op == crate::units::sight_host::EE_UNITS_SIGHT_SHOW;
-            crate::app::minimap::live::count_cell(c as i32, d as i32, on);
-            0
-        }
         crate::units::uu_cloak::EE_UNITS_CK_FREE_CAMERA => free_camera(),
         crate::units::uu_cloak::EE_UNITS_CK_SPACE_MAP => is_space_map(),
-        // `gWorld.mMap`'s AddSight / RemoveSight of player a at (f[0], f[1]) with the wonder sight radius
-        crate::units::sight_host::EE_UNITS_SIGHT_WONDER | crate::units::sight_host::EE_UNITS_SIGHT_WONDER_OFF => {
-            let radius = f32::from_bits(world_float(W::kWorldWonderSightRadius as u32, false) as u32);
-            let add = op == crate::units::sight_host::EE_UNITS_SIGHT_WONDER;
-            crate::units::tile_sight_host::sight_near(a, [f[0], f[1]], radius, false, add);
-            0
-        }
-        // the mesh's ReferenceTile / DereferenceTile of the tile (c, d)
-        crate::units::sight_host::EE_UNITS_SIGHT_SHOW_TILE | crate::units::sight_host::EE_UNITS_SIGHT_SHOW_TILE_OFF => {
-            crate::units::rec::MapSource::terrain(0)
-                .edit(|m| {
-                    if op == crate::units::sight_host::EE_UNITS_SIGHT_SHOW_TILE {
-                        m.terrain.reference_tile(c as u32, d as u32);
-                    } else {
-                        m.terrain.dereference_tile(c as u32, d as u32);
-                    }
-                })
-                .expect("sight terrain");
-            0
-        }
         // `DestroyEffect` of the handle in c's low 32 bits
         crate::units::uu_cloak::EE_UNITS_CK_DESTROY_EFFECT => destroy_effect(c as u32),
         crate::units::uu_cloak::EE_UNITS_CK_CONTINENT => i64::from(cm().region_id(c as i32, d as i32, PATH_NON_SPACE)),
-        // unit a's AddCenterOffset of f[0], f[1] (cu_more.rs)
-        crate::units::sight_host::EE_UNITS_SIGHT_CENTER => {
-            let (x, y) = crate::units::cu_more::game::center_offset(a, f[0], f[1]);
-            f[0] = x;
-            f[1] = y;
-            0
-        }
         _ => return None,
     })
 }

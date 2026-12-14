@@ -1,37 +1,30 @@
-//! The tile sight's world in the game (tile_sight.rs): the map, tiles and players read through the world views
-//! (ee_sim::world), the visibility words written through each tile's `mVisibility`, and the C++ calls through
-//! the sight host `ee_units_sight_host` (EEComplexUnit.cpp; units round 14: was `ee_units_tile_sight_host`). The entry
-//! points the C++ forwarders and the sight bodies call, each inside its TSGT capture scope (app/sight_capture.rs;
-//! units round 14: were EESightRings.cpp's helpers). Absent from a test binary.
+//! Tile visibility and shared sight changes. Each transition runs in its TSGT capture scope.
 
 #![cfg(not(test))]
 
 use crate::app::sight_capture::{Scope, Sight};
-use crate::units::sight_host::{
-    EE_UNITS_SIGHT_SHOW, EE_UNITS_SIGHT_SHOW_OFF, EE_UNITS_SIGHT_SHOW_TILE, EE_UNITS_SIGHT_SHOW_TILE_OFF,
-};
+use crate::units::dm_body;
 use crate::units::tile_sight::{self, SightWorld};
 use crate::world::{WorldRead, WorldView};
-
-/// `gDoppelgangerManager.TileShown(tile a, x c, y d, player b)`
-pub const EE_UNITS_TILE_SIGHT_SHOWN: i32 = 14040;
-/// `gDoppelgangerManager.TileHidden(tile a, player b)`
-pub const EE_UNITS_TILE_SIGHT_HIDDEN: i32 = 14041;
-/// player a's `mSavedGroups.Reset(0x18, 1)`
-pub const EE_UNITS_TILE_SIGHT_FIRST: i32 = 14042;
-// (the minimap's and the terrain mesh's counts are the sight host's EE_UNITS_SIGHT_SHOW* statements)
 
 pub(crate) struct Game<'t> {
     pub(crate) world: Option<WorldView<'t>>,
     pub(super) token: &'t WorldRead,
 }
 
-impl<'t> Game<'t> {
-    fn host(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) {
-        // SAFETY: all sight ops are answered in Rust
-        {
-            let _ = crate::units::host_fwd::sight(op, a, b, c, d, &mut [0.0; 3]);
-        }
+impl Game<'_> {
+    /// Both visibility paths update the minimap before the matching terrain reference.
+    pub(super) fn show_tile(&mut self, x: i32, y: i32, on: bool) {
+        crate::app::minimap::live::count_cell(x, y, on);
+        crate::units::rec::MapSource::terrain(0)
+            .edit(|m| {
+                if on {
+                    m.terrain.reference_tile(x as u32, y as u32);
+                } else {
+                    m.terrain.dereference_tile(x as u32, y as u32);
+                }
+            })
+            .expect("sight terrain");
     }
 }
 
@@ -73,22 +66,16 @@ impl SightWorld for Game<'_> {
         self.world.and_then(|w| w.player(i)).map_or(0, |p| p.handle())
     }
     fn tile_shown(&mut self, tile: u64, x: i64, y: i64, player: u64) {
-        self.host(EE_UNITS_TILE_SIGHT_SHOWN, tile, player, x, y);
+        dm_body::tile_shown(&mut dm_body::game::Game::default(), tile, x as i32 as i64, y as i32 as i64, player);
     }
     fn tile_hidden(&mut self, tile: u64, player: u64) {
-        self.host(EE_UNITS_TILE_SIGHT_HIDDEN, tile, player, 0, 0);
+        dm_body::tile_hidden(&mut dm_body::game::Game::default(), tile, player);
     }
     fn first_sighting(&mut self, player: u64) {
-        self.host(EE_UNITS_TILE_SIGHT_FIRST, player, 0, 0, 0);
+        crate::units::player_stats::player_record(player, 1, 0x18, 1);
     }
     fn show(&mut self, on: bool, x: i64, y: i64) {
-        let (count, mesh) = if on {
-            (EE_UNITS_SIGHT_SHOW, EE_UNITS_SIGHT_SHOW_TILE)
-        } else {
-            (EE_UNITS_SIGHT_SHOW_OFF, EE_UNITS_SIGHT_SHOW_TILE_OFF)
-        };
-        self.host(count, 0, 0, x, y);
-        self.host(mesh, 0, 0, x, y);
+        self.show_tile(x as i32, y as i32, on);
     }
 }
 
