@@ -6,24 +6,43 @@ use std::collections::{BTreeMap, VecDeque};
 #[derive(Default)]
 struct Units {
     counts: BTreeMap<u64, i64>,
-    calls: Vec<(i32, u64)>,
+    calls: Vec<RefChange>,
     world: Vec<u64>,
 }
 
-impl ListsHost for Units {
-    fn call(&mut self, op: i32, value: u64) -> u64 {
-        self.calls.push((op, value));
-        match op {
-            EE_UNITS_LISTS_HOST_REFERENCE => *self.counts.entry(value).or_default() += 1,
-            EE_UNITS_LISTS_HOST_DEREFERENCE => *self.counts.entry(value).or_default() -= 1,
-            EE_UNITS_LISTS_HOST_UNIT_ID => return value / 0x10,
-            EE_UNITS_LISTS_HOST_UNIT_BY_ID => {
-                return self.world.iter().copied().find(|&u| u / 0x10 == value).unwrap_or(0)
-            }
+impl ListReferences for Units {
+    fn change(&mut self, change: RefChange) {
+        self.calls.push(change);
+        match change {
+            RefChange::Retain(ListReference::Unit(value)) => *self.counts.entry(value).or_default() += 1,
+            RefChange::Release(ListReference::Unit(value)) => *self.counts.entry(value).or_default() -= 1,
             _ => {}
         }
-        0
     }
+}
+impl UnitLookup for Units {
+    fn unit_id(&mut self, value: u64) -> u32 {
+        (value / 0x10) as u32
+    }
+    fn unit_by_id(&mut self, id: u32) -> u64 {
+        self.world.iter().copied().find(|&u| u / 0x10 == u64::from(id)).unwrap_or(0)
+    }
+}
+
+#[test]
+fn replacing_a_patrol_releases_before_retaining_outside_the_list_borrow() {
+    let mut lists = EeUnitsPlayerLists::default();
+    let mut changes = Vec::new();
+    lists.add(&mut changes, EE_UNITS_LISTS_PATROLS, 7);
+    lists.apply(&mut changes, EE_UNITS_LISTS_PATROLS, ListOp::Replace(7, 9));
+    assert_eq!(
+        changes,
+        [
+            RefChange::Retain(ListReference::Patrol(7)),
+            RefChange::Release(ListReference::Patrol(7)),
+            RefChange::Retain(ListReference::Patrol(9))
+        ]
+    );
 }
 
 #[derive(Default)]
@@ -74,7 +93,7 @@ fn the_unit_lists_add_once_with_a_reference_and_release_from_the_last() {
     assert!(l.lists[EE_UNITS_LISTS_REPATROL as usize].is_empty());
     assert_eq!(
         &h.calls[h.calls.len() - 2..],
-        &[(EE_UNITS_LISTS_HOST_DEREFERENCE, 0x300), (EE_UNITS_LISTS_HOST_DEREFERENCE, 0x200)]
+        &[RefChange::Release(ListReference::Unit(0x300)), RefChange::Release(ListReference::Unit(0x200))]
     );
     // the stranded list cleared without its references (KillStrandedUnits dereferences them itself)
     l.clear(&mut h, EE_UNITS_LISTS_STRANDED, false);

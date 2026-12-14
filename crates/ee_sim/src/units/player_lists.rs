@@ -7,8 +7,8 @@
 //! wonders and the media warnings; were `std::vector`s and `UReferenceContainer<EEComplexUnit*>`s on EEPlayer). Round 6:
 //! the pending and the killed units.
 //!
-//! The units are `RTSUnit*` addresses; their reference counts are the C++'s (`ee_units_lists_host`: reference,
-//! dereference, a unit's id, the world's unit by id). Kept: the stranded and repatrol lists add a unit once (a
+//! Unit and patrol handles are retained by the lists that own references.
+//! The stranded and repatrol lists add a unit once (a
 //! reference each); the id lists push without a test; the media list skips 0; a removal takes the first match; the
 //! off-map lookups and removals walk from the last record; a record's load stores the id it read (the original's
 //! `reinterpret_cast`) whatever the read returned; a record's save writes -1 for no unit.
@@ -80,20 +80,34 @@ pub const EE_UNITS_LISTS_PENDING: u32 = 14;
 pub const EE_UNITS_LISTS_KILLED: u32 = 15;
 const LISTS: usize = 16;
 
-/// The host's operations (`ee_units_lists_host(op, value)`).
-pub const EE_UNITS_LISTS_HOST_REFERENCE: i32 = 0;
-pub const EE_UNITS_LISTS_HOST_DEREFERENCE: i32 = 1;
-/// the unit's `GetUnitID()`
-pub const EE_UNITS_LISTS_HOST_UNIT_ID: i32 = 2;
-/// `gWorld.GetUnit(id)` (0 none)
-pub const EE_UNITS_LISTS_HOST_UNIT_BY_ID: i32 = 3;
-/// a patrol group referenced, dereferenced (patrol_group.rs: answered in Rust)
-pub const EE_UNITS_LISTS_HOST_PG_REFERENCE: i32 = 4;
-pub const EE_UNITS_LISTS_HOST_PG_DEREFERENCE: i32 = 5;
+/// Retains and releases are replayed in order when an operation finishes
+/// mutating a player's lists. Both variants carry the live object handle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListReference {
+    Unit(u64),
+    Patrol(u64),
+}
 
-/// The C++ side: the units' reference counts and ids.
-pub trait ListsHost {
-    fn call(&mut self, op: i32, value: u64) -> u64;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefChange {
+    Retain(ListReference),
+    Release(ListReference),
+}
+
+pub trait ListReferences {
+    fn change(&mut self, change: RefChange);
+}
+
+/// Saved IDs may only be resolved outside the World borrow used for edits.
+pub trait UnitLookup: ListReferences {
+    fn unit_id(&mut self, unit: u64) -> u32;
+    fn unit_by_id(&mut self, id: u32) -> u64;
+}
+
+impl ListReferences for Vec<RefChange> {
+    fn change(&mut self, change: RefChange) {
+        self.push(change)
+    }
 }
 
 /// The player's lists.
@@ -105,13 +119,12 @@ pub struct EeUnitsPlayerLists {
     pub warnings: Vec<std::ffi::CString>,
 }
 
-/// Lists whose entries hold a unit's reference, a patrol group's (the host's reference and dereference).
-fn references(list: u32) -> Option<(i32, i32)> {
+fn reference_for(list: u32, value: u64) -> Option<ListReference> {
     match list {
         EE_UNITS_LISTS_STRANDED | EE_UNITS_LISTS_REPATROL | EE_UNITS_LISTS_SITES | EE_UNITS_LISTS_WONDERS => {
-            Some((EE_UNITS_LISTS_HOST_REFERENCE, EE_UNITS_LISTS_HOST_DEREFERENCE))
+            Some(ListReference::Unit(value))
         }
-        EE_UNITS_LISTS_PATROLS => Some((EE_UNITS_LISTS_HOST_PG_REFERENCE, EE_UNITS_LISTS_HOST_PG_DEREFERENCE)),
+        EE_UNITS_LISTS_PATROLS => Some(ListReference::Patrol(value)),
         _ => None,
     }
 }
@@ -141,16 +154,21 @@ pub enum ListOp {
     Resize(usize),
 }
 
-fn call_refs(h: &mut dyn ListsHost, list: u32, value: u64, release: bool) {
-    if let Some((reference, dereference)) = references(list) {
-        h.call(if release { dereference } else { reference }, value);
+fn retain(h: &mut dyn ListReferences, list: u32, value: u64) {
+    if let Some(r) = reference_for(list, value) {
+        h.change(RefChange::Retain(r));
+    }
+}
+fn release_entry(h: &mut dyn ListReferences, list: u32, value: u64) {
+    if let Some(r) = reference_for(list, value) {
+        h.change(RefChange::Release(r));
     }
 }
 
 impl EeUnitsPlayerLists {
     /// `AddStrandedUnit`, `AddUnitToRepatrol` (once, referenced), `AddLoadedMedia` (not 0), the ids' push_back.
     /// The construction sites', wonders' and patrol groups' `Add` (referenced, pushed), the other lists' push_back.
-    pub fn add(&mut self, h: &mut dyn ListsHost, list: u32, value: u64) -> bool {
+    pub fn add(&mut self, h: &mut dyn ListReferences, list: u32, value: u64) -> bool {
         let Some(l) = self.lists.get_mut(list as usize) else { return false };
         if (list == EE_UNITS_LISTS_STRANDED || list == EE_UNITS_LISTS_REPATROL) && l.contains(&value) {
             return false;
@@ -158,12 +176,12 @@ impl EeUnitsPlayerLists {
         if list == EE_UNITS_LISTS_MEDIA && value == 0 {
             return false;
         }
-        call_refs(h, list, value, false);
+        retain(h, list, value);
         l.push(value);
         true
     }
     /// One [`ListOp`] on list `list` (0 for a list past the last).
-    pub fn apply(&mut self, h: &mut dyn ListsHost, list: u32, op: ListOp) -> u64 {
+    pub fn apply(&mut self, h: &mut dyn ListReferences, list: u32, op: ListOp) -> u64 {
         if self.lists.get(list as usize).is_none() {
             return 0;
         }
@@ -182,7 +200,7 @@ impl EeUnitsPlayerLists {
             ListOp::Remove(v) => match l.iter().position(|&x| x == v) {
                 Some(i) => {
                     l.remove(i);
-                    call_refs(h, list, v, true);
+                    release_entry(h, list, v);
                     1
                 }
                 None => 0,
@@ -196,8 +214,8 @@ impl EeUnitsPlayerLists {
             ListOp::Replace(old, new) => match l.iter().position(|&x| x == old) {
                 Some(i) => {
                     l[i] = new;
-                    call_refs(h, list, old, true);
-                    call_refs(h, list, new, false);
+                    release_entry(h, list, old);
+                    retain(h, list, new);
                     1
                 }
                 None => 0,
@@ -232,7 +250,7 @@ impl EeUnitsPlayerLists {
     }
     /// Emptied; `release`: `ClearUnitsToRepatrol` dereferences its units from the last, the construction sites',
     /// wonders' (`UReferenceContainer::Clear`) and patrol groups' (`EEPDereferencer`) from the first.
-    pub fn clear(&mut self, h: &mut dyn ListsHost, list: u32, release: bool) {
+    pub fn clear(&mut self, h: &mut dyn ListReferences, list: u32, release: bool) {
         let Some(l) = self.lists.get_mut(list as usize) else { return };
         let mut taken = std::mem::take(l);
         if release {
@@ -241,18 +259,18 @@ impl EeUnitsPlayerLists {
             }
             for &u in &taken {
                 if u != 0 {
-                    call_refs(h, list, u, true);
+                    release_entry(h, list, u);
                 }
             }
         }
     }
 
     /// `AddOffMapUnit`: a record of `unit` (referenced) at its tile and the game time.
-    pub fn off_map_add(&mut self, h: &mut dyn ListsHost, unit: u64, x: i32, y: i32, time: u32) {
+    pub fn off_map_add(&mut self, h: &mut dyn ListReferences, unit: u64, x: i32, y: i32, time: u32) {
         if unit == 0 {
             return;
         }
-        h.call(EE_UNITS_LISTS_HOST_REFERENCE, unit);
+        h.change(RefChange::Retain(ListReference::Unit(unit)));
         self.off_map.push(Box::new(EeUnitsOffMapInfo {
             mLocation: [x, y],
             mUnit: RtsUnitHandle::from_raw(unit as usize),
@@ -268,7 +286,7 @@ impl EeUnitsPlayerLists {
         self.off_map.iter_mut().rev().find(|r| r.mUnit.raw() as u64 == unit).map(|b| &mut **b)
     }
     /// `RemoveOffMapUnit`: the last record of `unit` deleted (its reference released).
-    pub fn off_map_remove(&mut self, h: &mut dyn ListsHost, unit: u64) {
+    pub fn off_map_remove(&mut self, h: &mut dyn ListReferences, unit: u64) {
         if unit == 0 {
             return;
         }
@@ -278,19 +296,19 @@ impl EeUnitsPlayerLists {
         }
     }
     /// The records deleted (the destructor's and `Clear`'s `EEDeletePointers`: in order, each releasing its unit).
-    pub fn off_map_clear(&mut self, h: &mut dyn ListsHost) {
+    pub fn off_map_clear(&mut self, h: &mut dyn ListReferences) {
         for r in std::mem::take(&mut self.off_map) {
             release(h, &r);
         }
     }
     /// `RepairPointers`' walk from the last record: each saved id back to its unit (referenced), the records whose
     /// unit is gone deleted.
-    pub fn off_map_repair(&mut self, h: &mut dyn ListsHost) {
+    pub fn off_map_repair(&mut self, h: &mut dyn UnitLookup) {
         for i in (0..self.off_map.len()).rev() {
             let id = self.off_map[i].mUnit.raw() as u32;
-            let unit = h.call(EE_UNITS_LISTS_HOST_UNIT_BY_ID, u64::from(id));
+            let unit = h.unit_by_id(id);
             if unit != 0 {
-                h.call(EE_UNITS_LISTS_HOST_REFERENCE, unit);
+                h.change(RefChange::Retain(ListReference::Unit(unit)));
             }
             self.off_map[i].mUnit = RtsUnitHandle::from_raw(unit as usize);
             if unit == 0 {
@@ -301,9 +319,9 @@ impl EeUnitsPlayerLists {
 }
 
 /// `EEWUnitsOffMapInfo::ReleaseUnit`
-fn release(h: &mut dyn ListsHost, r: &EeUnitsOffMapInfo) {
+fn release(h: &mut dyn ListReferences, r: &EeUnitsOffMapInfo) {
     if !r.mUnit.is_null() {
-        h.call(EE_UNITS_LISTS_HOST_DEREFERENCE, r.mUnit.raw() as u64);
+        h.change(RefChange::Release(ListReference::Unit(r.mUnit.raw() as u64)));
     }
 }
 
@@ -331,9 +349,8 @@ pub fn off_map_load(r: &mut EeUnitsOffMapInfo, f: &mut dyn SaveIo) -> i32 {
 }
 
 /// `EEWUnitsOffMapInfo::Save`: the unit's id (-1 none), the tile, the time, the reason; the first error.
-pub fn off_map_save(r: &EeUnitsOffMapInfo, h: &mut dyn ListsHost, f: &mut dyn SaveIo) -> i32 {
-    let id =
-        if r.mUnit.is_null() { u32::MAX } else { h.call(EE_UNITS_LISTS_HOST_UNIT_ID, r.mUnit.raw() as u64) as u32 };
+pub fn off_map_save(r: &EeUnitsOffMapInfo, h: &mut dyn UnitLookup, f: &mut dyn SaveIo) -> i32 {
+    let id = if r.mUnit.is_null() { u32::MAX } else { h.unit_id(r.mUnit.raw() as u64) };
     let mut result = f.write_ulong(id);
     if result != 0 {
         return result;
@@ -352,62 +369,50 @@ pub fn off_map_save(r: &EeUnitsOffMapInfo, h: &mut dyn ListsHost, f: &mut dyn Sa
     result
 }
 
-// ---- FFI
-
-struct Ffi {
-    deferred: Option<Vec<(i32, u64)>>,
-}
-
-impl Ffi {
-    fn immediate() -> Self {
-        Self { deferred: None }
-    }
-    fn deferred() -> Self {
-        Self { deferred: Some(Vec::new()) }
-    }
-    fn flush(self) {
-        if let Some(calls) = self.deferred {
-            for (op, val) in calls {
-                ffi_call(op, val);
-            }
+struct Game;
+impl ListReferences for Game {
+    fn change(&mut self, change: RefChange) {
+        #[cfg(not(test))]
+        match change {
+            RefChange::Retain(ListReference::Unit(unit)) => super::cu_fwd_view::add_unit_ref(unit),
+            RefChange::Release(ListReference::Unit(unit)) => super::cu_fwd_view::release_unit_ref(unit),
+            RefChange::Retain(ListReference::Patrol(group)) => super::patrol_group::reference(group),
+            RefChange::Release(ListReference::Patrol(group)) => super::patrol_group::game_dereference(group),
         }
+        #[cfg(test)]
+        let _ = change;
     }
 }
 
-impl ListsHost for Ffi {
-    fn call(&mut self, op: i32, value: u64) -> u64 {
-        if let Some(calls) = &mut self.deferred {
-            calls.push((op, value));
+impl UnitLookup for Game {
+    fn unit_id(&mut self, unit: u64) -> u32 {
+        #[cfg(not(test))]
+        {
+            super::rec::with_unit(unit, |u| u.rts.mUnitID as u32).unwrap_or(0)
+        }
+        #[cfg(test)]
+        {
+            let _ = unit;
             0
-        } else {
-            ffi_call(op, value)
+        }
+    }
+    fn unit_by_id(&mut self, id: u32) -> u64 {
+        #[cfg(not(test))]
+        {
+            crate::world::game_hooks::world_unit(id)
+        }
+        #[cfg(test)]
+        {
+            let _ = id;
+            0
         }
     }
 }
 
-/// The units' and the patrol groups' (patrol_group.rs) counts, the units' ids and lookup (player/tech round 12: was
-/// EEPlayer.cpp's `ee_units_lists_host`).
-#[cfg(not(test))]
-fn ffi_call(op: i32, value: u64) -> u64 {
-    use crate::units::patrol_group::{game_dereference, reference};
-    match op {
-        EE_UNITS_LISTS_HOST_PG_REFERENCE => reference(value),
-        EE_UNITS_LISTS_HOST_PG_DEREFERENCE => game_dereference(value),
-        // the unit's `GetUnitID()` (its record's `mUnitID`)
-        EE_UNITS_LISTS_HOST_UNIT_ID => {
-            return crate::units::rec::with_unit(value, |u| u.rts.mUnitID as u64).unwrap_or(0);
-        }
-        EE_UNITS_LISTS_HOST_REFERENCE => crate::units::cu_fwd_view::add_unit_ref(value),
-        EE_UNITS_LISTS_HOST_DEREFERENCE => crate::units::cu_fwd_view::release_unit_ref(value),
-        EE_UNITS_LISTS_HOST_UNIT_BY_ID => return crate::world::game_hooks::world_unit(value as u32),
-        _ => {}
+fn flush(changes: Vec<RefChange>) {
+    for change in changes {
+        Game.change(change);
     }
-    0
-}
-
-#[cfg(test)]
-fn ffi_call(_: i32, _: u64) -> u64 {
-    0
 }
 
 /// Player `p`'s lists (its `mLists`).
@@ -502,17 +507,17 @@ pub fn player_off_map(p: u64, op: OffMapOp) {
         else {
             return;
         };
-        let mut host = Ffi::immediate();
+        let mut host = Game;
         resolved.resize(ids.len(), 0);
         for i in (0..ids.len()).rev() {
-            let unit = host.call(EE_UNITS_LISTS_HOST_UNIT_BY_ID, u64::from(ids[i]));
+            let unit = host.unit_by_id(ids[i]);
             if unit != 0 {
-                host.call(EE_UNITS_LISTS_HOST_REFERENCE, unit);
+                host.change(RefChange::Retain(ListReference::Unit(unit)));
             }
             resolved[i] = unit;
         }
     }
-    let mut host = Ffi::deferred();
+    let mut host = Vec::new();
     let _ = with_player_lists_mut(p, |l| match op {
         OffMapOp::Add { unit, x, y, time } => l.off_map_add(&mut host, unit, x, y, time),
         OffMapOp::Remove { unit } => l.off_map_remove(&mut host, unit),
@@ -527,7 +532,7 @@ pub fn player_off_map(p: u64, op: OffMapOp) {
             }
         }
     });
-    host.flush();
+    flush(host);
 }
 
 /// One [`ListOp`] on player `p`'s list `list` (the game's hosts').
@@ -542,9 +547,9 @@ pub fn player_op(p: u64, list: u32, op: ListOp) -> u64 {
         })
         .expect("live player for mLists"),
         _ => {
-            let mut host = Ffi::deferred();
+            let mut host = Vec::new();
             let result = with_lists_mut(p, |l| l.apply(&mut host, list, op));
-            host.flush();
+            flush(host);
             result
         }
     }
@@ -553,7 +558,7 @@ pub fn player_op(p: u64, list: u32, op: ListOp) -> u64 {
 /// Unit `unit`'s `GetUnitID()` (the C++ host's).
 #[cfg(not(test))]
 pub fn unit_id(unit: u64) -> u64 {
-    Ffi::immediate().call(EE_UNITS_LISTS_HOST_UNIT_ID, unit)
+    u64::from(Game.unit_id(unit))
 }
 
 /// One [`ListOp`] on a lone list `v` (kind `list`; the references' calls dropped): the test hosts'.
@@ -561,7 +566,7 @@ pub fn unit_id(unit: u64) -> u64 {
 pub fn apply_vec(v: &mut Vec<u64>, list: u32, op: ListOp) -> u64 {
     let mut l = EeUnitsPlayerLists::default();
     l.lists[list as usize] = std::mem::take(v);
-    let r = l.apply(&mut Recorder(&mut Vec::new()), list, op);
+    let r = l.apply(&mut Vec::new(), list, op);
     *v = std::mem::take(&mut l.lists[list as usize]);
     r
 }
@@ -576,24 +581,13 @@ pub fn player_list(p: u64, list: u32) -> Vec<u64> {
 #[derive(Default)]
 pub struct FakeLists {
     pub players: std::collections::BTreeMap<u64, EeUnitsPlayerLists>,
-    pub refs: Vec<(i32, u64)>,
-}
-
-#[cfg(test)]
-struct Recorder<'a>(&'a mut Vec<(i32, u64)>);
-
-#[cfg(test)]
-impl ListsHost for Recorder<'_> {
-    fn call(&mut self, op: i32, value: u64) -> u64 {
-        self.0.push((op, value));
-        0
-    }
+    pub refs: Vec<RefChange>,
 }
 
 #[cfg(test)]
 impl FakeLists {
     pub fn op(&mut self, p: u64, list: u32, op: ListOp) -> u64 {
-        self.players.entry(p).or_default().apply(&mut Recorder(&mut self.refs), list, op)
+        self.players.entry(p).or_default().apply(&mut self.refs, list, op)
     }
     /// player `p`'s list `list`
     pub fn list(&mut self, p: u64, list: u32) -> &mut Vec<u64> {
@@ -608,7 +602,7 @@ pub fn ee_units_lists_new() -> *mut EeUnitsPlayerLists {
 
 /// [`EeUnitsPlayerLists::add`]
 pub fn ee_units_lists_add(l: &mut EeUnitsPlayerLists, list: u32, value: u64) -> bool {
-    l.add(&mut Ffi::immediate(), list, value)
+    l.add(&mut Game, list, value)
 }
 
 /// The list's length.
@@ -656,7 +650,7 @@ impl EeUnitsPlayerLists {
     /// One off-map operation with the game's host (`unit` a live unit for add and remove; the world loaded for
     /// the repair). The host's calls never reach the lists.
     pub fn off_map(&mut self, op: OffMapOp) {
-        let mut host = Ffi::immediate();
+        let mut host = Game;
         match op {
             OffMapOp::Add { unit, x, y, time } => self.off_map_add(&mut host, unit, x, y, time),
             OffMapOp::Remove { unit } => self.off_map_remove(&mut host, unit),
@@ -674,7 +668,7 @@ impl EeUnitsPlayerLists {
                 0
             }
             OffMapFile::Save(index) => {
-                self.off_map.get(index as usize).map_or(0, |r| off_map_save(r, &mut Ffi::immediate(), &mut file))
+                self.off_map.get(index as usize).map_or(0, |r| off_map_save(r, &mut Game, &mut file))
             }
             OffMapFile::Resize => {
                 self.off_map.clear();
@@ -689,7 +683,7 @@ impl EeUnitsPlayerLists {
 /// Saves a single copied [`EeUnitsOffMapInfo`] record outside any `World` borrow.
 pub fn off_map_save_one(r: &EeUnitsOffMapInfo, ctx: *mut c_void) -> i32 {
     let mut file = SaveCtx::from_ptr(ctx);
-    off_map_save(r, &mut Ffi::immediate(), &mut file)
+    off_map_save(r, &mut Game, &mut file)
 }
 
 #[cfg(test)]
