@@ -200,7 +200,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
     // These operations act on the source or on the argument. Resolve any
     // dependent class or continent before committing the change.
     let edit = match op {
-        EE_UNITS_UC_GATHER_BEHAVIOR => Some((other, UnitEdit::GatherBehavior)),
         EE_UNITS_UC_RESET_TRAIL_TIMER => {
             let fx = class_links(class)?.mTrailEffect.raw() as u64;
             let time = crate::units::uc_view::effect_fields(fx).mTime1 as i32;
@@ -385,56 +384,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
         EE_UNITS_UC_R_GOAL_DESTINATION => point(crate::units::rust_goal::GoalAction::Destination, a, unit, f),
 
-        EE_UNITS_UC_GOAL_IS_LOAD => i64::from(kind(a) == 7 || kind(a) == 12),
-        EE_UNITS_UC_GOAL_ADD_CREATED => {
-            call(crate::units::rust_goal::GoalAction::AddCreatedUnit, a, b as u64, 0);
-            0
-        }
-        EE_UNITS_UC_LOAD_CONTAINER => {
-            call(crate::units::rust_goal::GoalAction::LoadFields, cast(a, K::kGoalLoadGarrison), 0, 0)
-        }
-        EE_UNITS_UC_ADD_LOAD_UNIT => {
-            call(crate::units::rust_goal::GoalAction::LoadAddUnit, cast(a, K::kGoalLoadGarrison), b as u64, 0);
-            0
-        }
         EE_UNITS_UC_R_GATHER_RESOURCE => call(crate::units::rust_goal::GoalAction::GatherFields, a, 0, 0),
-        // `delete goal`: its destructor's DESTROY, then its storage
-        EE_UNITS_UC_DELETE_GOAL => {
-            if a != 0 {
-                call(crate::units::rust_goal::GoalAction::Destroy, a, 0, 0);
-                crate::units::goal_obj::dealloc(a);
-            }
-            0
-        }
-        EE_UNITS_UC_QUEUE_LEN => crate::units::goals::queue_len(unit, b as u32 as usize).unwrap_or(0) as i64,
-        EE_UNITS_UC_QUEUE_GOAL => {
-            crate::units::goals::with_queue(unit, b as u32 as usize, |q| q.goal(c as usize).unwrap_or(0)).unwrap_or(0)
-                as i64
-        }
-        // the new goals (EEUGRust::New*)
-        EE_UNITS_UC_NEW_GATHER => crate::units::goal_calls::gather(true, a, 0) as i64,
         EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
-        // the unit's Rust bodies on a goal's answer
-        EE_UNITS_UC_ADD_BUILD_TARGET => {
-            let target =
-                call(crate::units::rust_goal::GoalAction::BuildFields, cast(b as u64, K::kGoalBuildRepair), 0, 0);
-            crate::units::cu_cargo::add_build_target(
-                &mut crate::units::cu_body::game::Game::default(),
-                other,
-                target as u64,
-            );
-            0
-        }
-        EE_UNITS_UC_START_GOAL_ACTION => {
-            let goal = crate::units::cls_host::current_goal(other);
-            let action = call(crate::units::rust_goal::GoalAction::StartAction, goal, 0, 0) as i32;
-            crate::units::cu_body::start_action(
-                &mut crate::units::cu_body::game::Game::default(),
-                other,
-                action as i64,
-            );
-            0
-        }
         EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
             f[0] = inverse_max_velocity(&mut crate::units::uc_body::game::Game::default(), unit);
             0
