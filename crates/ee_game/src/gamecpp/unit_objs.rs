@@ -19,7 +19,7 @@ mod runtime {
     use crate::rts::units::ffi::ee_rts_unit_construct;
     use crate::screens::ae_direct::effect_dereference;
     use ee_sim::units::eu_more::game::ee_units_eu_more;
-    use ee_sim::units::goals::{clear_unit_goal_queues, resize_unit_goal_queues};
+    use ee_sim::units::goals::clear_unit_goal_queues;
     use ee_sim::units::unit_calls::game::ee_units_unit_call;
     use ee_sim::units::us_fill::game::ee_units_store_remove_object;
     use ee_sim::world::heads::ee_world_record_bases_check;
@@ -96,10 +96,6 @@ mod runtime {
         clear_unit_goal_queues(u);
     }
 
-    fn resize_goal_queues(u: &mut Unit, new_len: usize) {
-        resize_unit_goal_queues(u, new_len);
-    }
-
     fn alloc_unit(complex: bool, pooled: bool) -> u64 {
         let (_, handle) = crate::gamecpp::records::with_units_mut(|u| u.insert(Box::new(Unit::new(complex)), pooled));
         handle
@@ -138,33 +134,16 @@ mod runtime {
         }
     }
 
-    pub(crate) fn complex_pool_op(op: i32, unit: *mut c_void, b: i64, c: i64) -> i64 {
-        use ee_sim::units::cu_life::*;
-        use ee_sim::units::cu_small::*;
-        use ee_sim::units::u12a_small::*;
-        let handle = unit as usize as u64;
-        match op {
-            EE_UNITS_CU_T_POOL_NEW => {
-                let new_handle = alloc_unit(true, b == 0);
-                init_complex(crate::gamecpp::records::at_head_mut::<Unit>(new_handle as usize, 0));
-                new_handle as i64
-            }
-            EE_UNITS_CU_S_POOL_DELETE => {
-                if !unit.is_null() {
-                    drop_complex(crate::gamecpp::records::at_head_mut::<Unit>(unit as usize, 0));
-                    remove_unit_handle(handle);
-                }
-                0
-            }
-            EE_UNITS_CU_RESET_GOAL_QUEUES => {
-                clear_goal_queues(crate::gamecpp::records::at_head_mut::<Unit>(unit as usize, 0));
-                0
-            }
-            EE_UNITS_CU_RESIZE_GOAL_QUEUES => {
-                resize_goal_queues(crate::gamecpp::records::at_head_mut::<Unit>(unit as usize, 0), b as usize);
-                0
-            }
-            _ => 0,
+    pub(crate) fn create_complex(heap: bool) -> u64 {
+        let handle = alloc_unit(true, !heap);
+        init_complex(crate::gamecpp::records::at_head_mut::<Unit>(handle as usize, 0));
+        handle
+    }
+
+    pub(crate) fn delete_complex(handle: u64) {
+        if handle != 0 {
+            drop_complex(crate::gamecpp::records::at_head_mut::<Unit>(handle as usize, 0));
+            remove_unit_handle(handle);
         }
     }
 

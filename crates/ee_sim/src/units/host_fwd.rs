@@ -964,10 +964,6 @@ pub(in crate::units) fn cu(
             }
             0
         }
-        EE_UNITS_CU_RESET_WAYPOINTS => {
-            crate::units::waypoints::with_list(unit, |w| w.clear());
-            0
-        }
         EE_UNITS_CU_COPY_WAYPOINTS => {
             if unit != a {
                 crate::units::rec::with_units_mut(|units| {

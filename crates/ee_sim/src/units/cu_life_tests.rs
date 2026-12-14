@@ -189,7 +189,7 @@ fn reset_draws_the_heading_and_clears_every_field() {
     assert_eq!(
         h.edits,
         [
-            (h.at(EE_UNITS_CU_RESET_WAYPOINTS), LifeUpdate::ResetCollections),
+            (0, LifeUpdate::ResetCollections),
             (h.at(EE_UNITS_CU_AFFECTING_ITEMS_CLEAR) + 1, LifeUpdate::ResetMapState),
             (
                 h.at(EE_UNITS_CU_CLASS_BEHAVIOR),
@@ -202,20 +202,47 @@ fn reset_draws_the_heading_and_clears_every_field() {
                 })
             ),
             (h.at(EE_UNITS_CU_PM_CLEAR_MODEL), LifeUpdate::ResetLinks),
-            (h.at(EE_UNITS_CU_PM_RESET_FRAME) + 1, LifeUpdate::ResetAppearance),
+            (h.at(EE_UNITS_CU_PM_RESET_FRAME) + 1, LifeUpdate::ResetAppearance { queues: 4 }),
             (h.at(crate::units::cu_world::EE_UNITS_CU_HELD_CLEAR) + 1, LifeUpdate::ResetAfterRelease),
         ]
     );
-    assert!(h.asked(EE_UNITS_CU_RESIZE_GOAL_QUEUES, 0, 4));
     assert_eq!(h.reset_reads, [(h.at(EE_UNITS_CU_RANDOM) + 1, true)]);
     assert_eq!(h.reset_reads[0].0, h.at(EE_UNITS_CU_IS_LAND_BUILDING));
-    assert!(h.at(crate::units::cu_world::EE_UNITS_CU_HELD_CLEAR) > h.at(EE_UNITS_CU_RESIZE_GOAL_QUEUES));
+    assert!(h.at(crate::units::cu_world::EE_UNITS_CU_HELD_CLEAR) > h.at(EE_UNITS_CU_PM_RESET_FRAME));
     // no random heading: no draw, no class: the default behaviour
     let mut h = Mock::default().answer(EE_UNITS_CU_BEHAVIOR_TABLE, 0, BEHAVIOR_DEFAULT, 9);
     reset(&mut h, 1, 1, false);
     assert_eq!(h.count(EE_UNITS_CU_RANDOM), 0);
     assert!(h.reset_reads.is_empty());
     assert!(h.asked(EE_UNITS_CU_SET_BEHAVIOR, 9, 0));
+}
+
+#[test]
+fn resetting_waypoints_and_queues_detaches_goals_before_destruction() {
+    let mut u = crate::world::Unit::new(true);
+    let path = u.waypoints.insert(Box::default());
+    path.add([1.0; 3], [0.0; 3]);
+    for id in 1..=2 {
+        u.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
+            goals: vec![id],
+            ..Default::default()
+        }));
+    }
+    let QueueCleanup::Removed(queues) = LifeUpdate::ResetCollections.apply_to_unit(&mut u) else { panic!() };
+    assert_eq!(queues[0].goals, [1]);
+    assert_eq!(queues[1].goals, [2]);
+    assert!(u.waypoints.as_ref().unwrap().is_empty());
+    assert!(u.goal_queues().is_empty());
+    assert!(matches!(LifeUpdate::ResetAppearance { queues: 3 }.apply_to_unit(&mut u), QueueCleanup::Done));
+    assert_eq!(u.goal_queues().len(), 3);
+    let QueueCleanup::Excess(queue, remaining) = (LifeUpdate::ResetAppearance { queues: 1 }).apply_to_unit(&mut u)
+    else {
+        panic!()
+    };
+    assert_eq!((remaining, u.goal_queues().len()), (1, 2));
+    assert_eq!(queue.unit, u.as_handle());
+    assert!(matches!(QueueCleanup::pop(&mut u, remaining), QueueCleanup::Excess(_, 0)));
+    assert_eq!(u.goal_queues().len(), 1);
 }
 
 #[test]

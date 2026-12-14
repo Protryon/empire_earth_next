@@ -281,17 +281,7 @@ mod game {
                 }
                 0
             }
-            _ => {
-                let mut f = [0.0f32; 4];
-                if let Some(p) = point.as_deref() {
-                    f[..3].copy_from_slice(p);
-                }
-                let r = (crate::host::game().ee_units_cu_host)(op, unit, arg, 0, 0, Some(&mut f));
-                if let Some(p) = point {
-                    p.copy_from_slice(&f[..3]);
-                }
-                r
-            }
+            _ => 0,
         }
     }
 

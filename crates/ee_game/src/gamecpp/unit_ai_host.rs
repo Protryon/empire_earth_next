@@ -11,7 +11,7 @@ use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
 use ee_sim::units::goal_obj::ee_units_goal_register_host;
 use ee_sim::units::goal_split::*;
 use ee_sim::units::rust_goal::{
-    run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DEBUG_LINE, EE_UNITS_GOAL_DUMP,
+    run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DUMP,
     EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
 };
 use ee_sim::units::script::{read_script, ScriptFile};
@@ -159,12 +159,6 @@ pub(crate) fn goal_dump(goal: usize) -> String {
         return String::new();
     }
     run_goal_cmd(EE_UNITS_GOAL_DUMP, goal as u64, EeUnitsGoalContext::default())
-}
-
-/// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
-pub fn ee_gamecpp_goal_debug_line(goal: u64, text: *mut c_void) {
-    let ctx = EeUnitsGoalContext { text, ..Default::default() };
-    run_goal_cmd(EE_UNITS_GOAL_DEBUG_LINE, goal, ctx);
 }
 
 /// Unused `CStr` import guard helper for clippy.

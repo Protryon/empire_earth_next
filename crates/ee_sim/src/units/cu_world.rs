@@ -163,14 +163,8 @@ pub const EE_UNITS_CU_QUEUE_GOAL: i32 = 775;
 pub const EE_UNITS_CU_AREA_EFFECTS_SIZE: i32 = 776;
 /// `mAreaEffects.mItems[b]->GetRadius()` (its bits)
 pub const EE_UNITS_CU_AREA_EFFECT_RADIUS: i32 = 777;
-/// `gAEManager.CollectEffects(the float of the bits b, the location's x and y (in f), c, &mAreaEffects, this)`
-pub const EE_UNITS_CU_COLLECT_EFFECTS: i32 = 778;
 /// `mPlayer->mPlayerID`
 pub const EE_UNITS_CU_PLAYER_ID: i32 = 779;
-/// `mAffectingAreaEffects.mItems[b]->mTemplate->mKind`
-pub const EE_UNITS_CU_AFFECTING_KIND: i32 = 780;
-/// Graphic of the affecting template at index `b` (zero for an invisible effect).
-pub const EE_UNITS_CU_AFFECTING_GRAPHIC: i32 = 781;
 /// `mCitizenBuildQueue.front()`
 pub const EE_UNITS_CU_CITIZEN_FRONT: i32 = 782;
 /// `mCitizenBuildQueue.pop_front()`
@@ -805,18 +799,19 @@ pub fn apply_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         }
         k += 1;
     }
-    s.qbc(EE_UNITS_CU_COLLECT_EFFECTS, bits(radius), player);
+    if let Some(point) = s.h.effect_origin(unit) {
+        s.h.service(crate::units::cu_body::ComplexService::Collect { unit, radius, point, player: player as u32 });
+    }
 }
 
 /// The first matching effect can grant immunity even if its graphic is zero.
-fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> Option<usize> {
-    let s = &mut S { h, unit };
-    let mut k = 0;
-    while k < s.q(EE_UNITS_CU_AFFECTING_COUNT) {
-        if s.qb(EE_UNITS_CU_AFFECTING_KIND, k) == kind {
-            return Some(s.qb(EE_UNITS_CU_AFFECTING_GRAPHIC, k) as usize);
+pub(super) fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> Option<usize> {
+    for effect in h.affecting_effects(unit) {
+        let mut result = (0, 0);
+        h.service(crate::units::cu_body::ComplexService::Template { effect, result: &mut result });
+        if i64::from(result.0) == kind {
+            return Some(result.1);
         }
-        k += 1;
     }
     None
 }

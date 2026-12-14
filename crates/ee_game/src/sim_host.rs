@@ -180,7 +180,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     editor_unit_under_mouse: crate::gamecpp::unit_ai_host::editor_unit_under_mouse,
     insurance_notice: crate::gamecpp::unit_complex_host::insurance_notice,
     graphic_components: crate::preload_media::graphic_components,
-    ee_units_cu_host: crate::gamecpp::unit_complex_host::cu_host,
+    complex_service: crate::gamecpp::unit_complex_host::service,
     ee_gamecpp_calamity_class_can_cast: crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_can_cast,
     ee_units_uu_host_sound_view: crate::gamecpp::unit_ai_host::uu_host_sound_view,
     model_frame: crate::gamecpp::unit_gfx::model_frame,

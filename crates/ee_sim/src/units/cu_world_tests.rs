@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 /// `sequences` answer each ask of (op, a, b) in turn.
 #[derive(Default)]
 struct Mock {
+    collected: Option<(u64, f32, [f32; 2], u32)>,
+    templates: Vec<usize>,
     contacts_taken: Vec<u64>,
     log: Vec<(i32, u64, i64, i64, [f32; 4])>,
     answers: BTreeMap<(i32, u64, i64), i64>,
@@ -32,6 +34,25 @@ impl Mock {
 }
 
 impl CuHost for Mock {
+    fn effect_origin(&mut self, _: u64) -> Option<[f32; 2]> {
+        Some([2.0, -0.5])
+    }
+    fn affecting_effects(&mut self, _: u64) -> Vec<crate::ids::AreaEffectHandle> {
+        (1..=3).filter_map(crate::ids::AreaEffectHandle::from_raw).collect()
+    }
+    fn service(&mut self, request: ComplexService<'_>) {
+        match request {
+            ComplexService::Collect { unit, radius, point, player } => {
+                self.collected = Some((unit, radius, point, player))
+            }
+            ComplexService::Template { effect, result } => {
+                self.templates.push(effect.raw());
+                *result = [(1, 42), (3, 0), (3, 99)][effect.raw() - 1];
+            }
+            _ => unreachable!(),
+        }
+    }
+
     fn take_contacts(&mut self, unit: u64) -> Vec<u64> {
         self.contacts_taken.push(unit);
         Vec::new()
@@ -289,7 +310,7 @@ fn the_area_effects_use_the_largest_radius() {
         .answer(EE_UNITS_CU_AREA_EFFECT_RADIUS, 0, 0, bits(4.0))
         .answer(EE_UNITS_CU_AREA_EFFECT_RADIUS, 0, 1, bits(6.0));
     apply_area_effects(&mut h, U);
-    assert!(h.log.iter().any(|e| e.0 == EE_UNITS_CU_COLLECT_EFFECTS && e.2 == bits(6.0) && e.3 == 3));
+    assert_eq!(h.collected, Some((U, 6., [2.0, -0.5], 3)));
 }
 
 #[test]
@@ -354,17 +375,11 @@ fn the_reload_range_is_read_once() {
 
 #[test]
 fn absent_effect_is_distinct_from_an_invisible_matching_effect() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_CU_AFFECTING_COUNT, 0, 0, 3)
-        .answer(EE_UNITS_CU_AFFECTING_KIND, 0, 0, 1)
-        .answer(EE_UNITS_CU_AFFECTING_KIND, 0, 1, 3)
-        .answer(EE_UNITS_CU_AFFECTING_KIND, 0, 2, 3)
-        .answer(EE_UNITS_CU_AFFECTING_GRAPHIC, 0, 0, 42)
-        .answer(EE_UNITS_CU_AFFECTING_GRAPHIC, 0, 2, 99);
+    let mut h = Mock::default();
     assert_eq!(get_effect(&mut h, U, 2), None);
     assert_eq!(get_effect(&mut h, U, 1), Some(42));
     assert_eq!(get_effect(&mut h, U, 3), Some(0));
-    assert_eq!(h.count(EE_UNITS_CU_AFFECTING_GRAPHIC), 2);
+    assert_eq!(h.templates, [1, 2, 3, 1, 1, 2]);
 }
 
 #[test]
