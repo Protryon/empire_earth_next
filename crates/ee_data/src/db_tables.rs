@@ -130,11 +130,13 @@ impl ButtonTable {
     pub fn set(&self, index: usize, row: impl Button + 'static) {
         let row: Arc<dyn Button> = Arc::new(row);
         let mut table = self.0.write().unwrap();
-        let old = table.rows[index].replace(row.clone());
+        let Some(slot) = table.rows.get_mut(index) else { return };
+        let handle = Self::handle(&row);
+        let old = slot.replace(row);
         if let Some(previous) = &old {
             table.indices.remove(&Self::handle(previous));
         }
-        table.indices.insert(Self::handle(&row), index);
+        table.indices.insert(handle, index);
         drop(table);
         drop(old);
     }
@@ -244,6 +246,44 @@ pub fn media() -> &'static EeDbPtrTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn button_texture_cleanup_can_reenter_the_table() {
+        struct Image(std::sync::Weak<ButtonTable>);
+        impl Button for Image {
+            fn fields(&self) -> crate::tables::EeDataButtonFields {
+                Default::default()
+            }
+            fn name(&self) -> &std::ffi::CStr {
+                c"test"
+            }
+            fn count(&self) -> u32 {
+                0
+            }
+            fn load_media(&self, _: bool) -> i32 {
+                0
+            }
+        }
+        impl Drop for Image {
+            fn drop(&mut self) {
+                let table = self.0.upgrade().unwrap();
+                assert!(table.0.try_read().is_ok());
+            }
+        }
+
+        let table = Arc::new(ButtonTable::default());
+        let image = || Image(Arc::downgrade(&table));
+        table.reset(1);
+        table.set(1, image());
+        assert!(table.snapshot().is_empty());
+        table.set(0, image());
+        let first = table.at(0);
+        table.set(0, image());
+        assert!(table.lookup(first).is_none());
+        assert!(table.lookup(table.at(0)).is_some());
+        table.reset(0);
+        assert_eq!(table.at(0), 0);
+    }
 
     #[test]
     fn last_loaded_matching_animal_retains_its_record_id() {
