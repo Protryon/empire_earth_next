@@ -27,7 +27,6 @@ use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
-use super::globals;
 use super::rast::{
     frame_viewport, rast, scene, view_rectangle, world_render_terrain_mut, world_terrain, BLEND_INV_SRC_ALPHA,
     BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL, CULL_NONE, Z_BUFFER_TEST_ONLY,

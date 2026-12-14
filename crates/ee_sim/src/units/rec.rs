@@ -126,7 +126,7 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
 
 /// Resolve a unit and a linked record under the same World borrow.
 #[inline]
-fn with_linked_unit<R>(handle: u64, read: impl FnOnce(&crate::World, &Unit) -> Option<R>) -> Option<R> {
+pub(crate) fn with_linked_unit<R>(handle: u64, read: impl FnOnce(&crate::World, &Unit) -> Option<R>) -> Option<R> {
     if handle == 0 {
         return None;
     }

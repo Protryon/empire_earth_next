@@ -768,10 +768,6 @@ fn null() -> *mut c_void {
 }
 
 /// `gPhysics`.
-fn physics() -> *mut c_void {
-    ptr(crate::world::game_hooks::physics_ptr())
-}
-
 /// Unit `u`'s owner (`mPlayer`).
 fn owner_of(u: u64) -> u64 {
     crate::units::rec::unit_player_handle(u)
@@ -978,9 +974,7 @@ pub fn player(
                     crate::units::player_diplomacy::ee_units_player_diplomacy(&refs, what, pv, 0, false);
                     return Some(0);
                 }
-                pu::EE_UNITS_PLAYER_SWAP_KIND => {
-                    return Some((crate::host::game().ee_physics_unit_swap_kind)(physics(), uv) as i64)
-                }
+                pu::EE_UNITS_PLAYER_SWAP_KIND => return Some(crate::app::active::swap_kind(u0)),
                 crate::units::player_areas::EE_UNITS_PLAYER_RANDOM => {
                     return Some(crate::units::uc_view::physics_random_range(u0 as i32, a1 as i32) as i64)
                 }

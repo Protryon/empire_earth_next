@@ -821,7 +821,7 @@ pub(in crate::units) fn cu(
             crate::app::active_ffi::queue_unit(unit, false);
             0
         }
-        EE_UNITS_CU_SWAP_KIND => (crate::host::game().ee_physics_unit_swap_kind)(p(physics()), p(unit)) as i64,
+        EE_UNITS_CU_SWAP_KIND => crate::app::active::swap_kind(unit),
         // the civilization powers and the camouflage set
         EE_UNITS_CU_HAS_INSURANCE => has_power(unit, POWER_INSURANCE),
         EE_UNITS_CU_HAS_CAMOUFLAGE | EE_UNITS_CU_HAS_CAMOUFLAGE_POWER => has_power(unit, POWER_CAMOUFLAGE),
@@ -2260,7 +2260,7 @@ pub(in crate::units) fn ub(
         .unwrap_or(0) as u32 as i64,
         EE_UNITS_UB_PENDING_UNIT => crate::units::player_units::pending_unit(a, c as u32 as usize).unwrap_or(0) as i64,
         EE_UNITS_UB_QUEUE_SWAP => {
-            (crate::host::game().ee_physics_queue_unit_swap)(p(physics()), p(a), p(b));
+            crate::app::active::queue_swap(a, b);
             0
         }
         EE_UNITS_UB_WAYPOINT_COUNT => crate::units::waypoints::with_list(a, |w| w.len() as i32 as i64).unwrap_or(0),
