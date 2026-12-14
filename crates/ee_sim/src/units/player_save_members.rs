@@ -65,12 +65,12 @@ pub fn answer(op: i32, p: u64, index: u32, io: &mut EeUnitsPlayerSaveIo, file: S
         let atc_id = crate::units::player::with_player(p, |pl| pl.objects.mAirTraffic[index as usize])??;
         return Some(if op == EE_UNITS_PLAYER_SAVE_AIR_LOAD {
             let mut loaded = crate::units::atc::EeUnitsAtc::default();
-            let rc = crate::units::atc_save::ee_units_atc_load(&mut loaded, f, file_primitive);
+            let rc = crate::units::atc_save::load(&mut loaded, &mut crate::units::player_save::SaveCtx(file.file));
             crate::units::atc::AtcRef::new(atc_id).with(|atc| *atc = loaded);
             rc
         } else {
             let snapshot = crate::units::atc::with_atc(atc_id, Clone::clone)?;
-            crate::units::atc_save::ee_units_atc_save(&snapshot, f, file_primitive, unit_id)
+            crate::units::atc_save::save(&snapshot, &mut crate::units::player_save::SaveCtx(file.file), &mut unit_id)
         });
     }
     if matches!(op, EE_UNITS_PLAYER_SAVE_RTS_LOAD | EE_UNITS_PLAYER_SAVE_RTS_SAVE) {
@@ -86,11 +86,11 @@ pub fn answer(op: i32, p: u64, index: u32, io: &mut EeUnitsPlayerSaveIo, file: S
     match op {
         EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD | EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE => {
             let g = crate::units::player::with_player(p, |pl| pl.objects.mActiveGroup.cast())?;
-            return Some(crate::units::group_host::ee_units_group_file(g, save, f, file_primitive));
+            return Some(crate::units::group_host::ee_units_group_file(g, save, f));
         }
         EE_UNITS_PLAYER_SAVE_GROUP_LOAD | EE_UNITS_PLAYER_SAVE_GROUP_SAVE => {
             let g = crate::units::player::with_player(p, |pl| pl.objects.mGroups[index as usize].cast())?;
-            return Some(crate::units::group_host::ee_units_group_file(g, save, f, file_primitive));
+            return Some(crate::units::group_host::ee_units_group_file(g, save, f));
         }
         crate::units::player_save_split::EE_UNITS_PLAYER_SAVE_X_PATROL_LOAD => {
             return Some(crate::units::patrol_group::game_load(io.i as u64, major, minor, f as usize as u64));

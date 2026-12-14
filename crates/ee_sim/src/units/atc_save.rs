@@ -11,14 +11,13 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::atc::{EeUnitsAtc, Item, Slot, Unit};
-use crate::units::player_save::{EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, PlayerSaveHost};
-use std::ffi::c_void;
+use crate::units::save_prim::SaveIo;
 
 const OK: i32 = 0;
 
 /// `EEAirTrafficControl::Load`: the airports with their queued planes (unit ids), then the cargo totals; the first
 /// read error.
-pub fn load<H: PlayerSaveHost + ?Sized>(a: &mut EeUnitsAtc, h: &mut H) -> i32 {
+pub fn load<H: SaveIo + ?Sized>(a: &mut EeUnitsAtc, h: &mut H) -> i32 {
     let mut item = Item::new(std::ptr::null_mut(), 0);
     let mut slots: u32 = 0;
     let mut items: u32 = 0;
@@ -68,7 +67,7 @@ pub fn load<H: PlayerSaveHost + ?Sized>(a: &mut EeUnitsAtc, h: &mut H) -> i32 {
 
 /// `EEAirTrafficControl::Save`: the airports (unit id, item count, then each landing's and takeoff's unit id and
 /// kind), then the cargo totals; the first write error. `ids` gives a unit's id.
-pub fn save<H: PlayerSaveHost + ?Sized>(a: &EeUnitsAtc, h: &mut H, ids: &mut dyn FnMut(Unit) -> u32) -> i32 {
+pub fn save<H: SaveIo + ?Sized>(a: &EeUnitsAtc, h: &mut H, ids: &mut dyn FnMut(Unit) -> u32) -> i32 {
     let mut result = h.write_ulong(a.slots.len() as u32);
     for slot in &a.slots {
         if result != OK {
@@ -100,40 +99,10 @@ pub fn save<H: PlayerSaveHost + ?Sized>(a: &EeUnitsAtc, h: &mut H, ids: &mut dyn
 
 // ---- FFI
 
-struct FfiHost {
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-}
-
-impl PlayerSaveHost for FfiHost {
-    fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        (self.f)(crate::units::player_save::SaveCtx::from_ptr(self.ctx), op, index, io)
-    }
-}
-
-/// `EEAirTrafficControl::Load` into `p` over the file in `f`.
-pub fn ee_units_atc_load(p: &mut EeUnitsAtc, ctx: *mut c_void, f: EeUnitsPlayerSaveFn) -> i32 {
-    load(p, &mut FfiHost { ctx, f })
-}
-
-/// `EEAirTrafficControl::Save` of `p` over the file in `f`; `unit_id` gives each unit's id.
-pub fn ee_units_atc_save(
-    p: &EeUnitsAtc,
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    unit_id: fn(*mut c_void) -> u32,
-) -> i32 {
-    let a = p.clone();
-    save(&a, &mut FfiHost { ctx, f }, &mut |u| unit_id(u))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::player_save::{
-        EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_LONG,
-        EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-    };
+    use crate::units::save_prim::Primitive;
     use std::collections::VecDeque;
 
     /// A file of numbers; a failing read or write by count.
@@ -146,32 +115,38 @@ mod tests {
         fail_write: Option<usize>,
     }
 
-    impl PlayerSaveHost for File {
-        fn call(&mut self, op: i32, _: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-            match op {
-                EE_UNITS_PLAYER_SAVE_WRITE_ULONG | EE_UNITS_PLAYER_SAVE_WRITE_LONG => {
+    impl SaveIo for File {
+        fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+            use Primitive::*;
+            match field {
+                WriteU32(_) | WriteI32(_) => {
                     self.writes += 1;
                     if self.fail_write == Some(self.writes) {
                         return 4;
                     }
-                    self.words.push_back(io.i);
+                    self.words.push_back(match field {
+                        WriteU32(v) => i64::from(v),
+                        WriteI32(v) => i64::from(v),
+                        _ => unreachable!(),
+                    });
                 }
-                EE_UNITS_PLAYER_SAVE_READ_ULONG | EE_UNITS_PLAYER_SAVE_READ_LONG => {
+                ReadU32(_) | ReadI32(_) => {
                     self.reads += 1;
                     if self.fail_read == Some(self.reads) {
                         return 2;
                     }
-                    match self.words.pop_front() {
-                        Some(v) => io.i = v,
-                        None => return 2,
+                    let Some(v) = self.words.pop_front() else { return 2 };
+                    match field {
+                        ReadU32(out) => *out = v as u32,
+                        ReadI32(out) => *out = v as i32,
+                        _ => unreachable!(),
                     }
                 }
-                _ => {}
+                _ => panic!("unexpected field {field:?}"),
             }
-            OK
+            0
         }
     }
-
     fn u(id: usize) -> Unit {
         id as Unit
     }
