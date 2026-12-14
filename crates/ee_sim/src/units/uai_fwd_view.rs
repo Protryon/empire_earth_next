@@ -311,8 +311,6 @@ pub(crate) fn upd_read_fwd(ctx: &EeUnitsUpdateContext, code: i32) -> Option<i64>
         crate::units::update::EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE => {
             i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.calamities.is_active(0x17)))
         }
-        // units round 21 (fork E): `gPhysics->GetRandom()` (its bits)
-        EE_UNITS_ACT_R_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
         crate::units::update::EE_UNITS_UPD_R_WORK_TIME_FACTOR => {
             i64::from(crate::units::host_fwd::game_variant_fields().mWorkTimeFactor.to_bits())
         }

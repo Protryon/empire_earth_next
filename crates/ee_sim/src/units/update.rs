@@ -249,7 +249,6 @@ pub(crate) fn stat_field(s: &crate::units::stats::EeUnitStatsRecord, code: i32) 
         EE_UNITS_UPD_R_STATS_POWER => s.power,
         EE_UNITS_UPD_R_GATHER_TIME_2 => s.gather_times[2],
         EE_UNITS_UPD_R_GATHER_TIME_6 => s.gather_times[6],
-        crate::units::actions::EE_UNITS_ACT_R_FIRE_OVER_WALLS => i64::from(s.can_fire_over_walls),
         _ => return None,
     })
 }
