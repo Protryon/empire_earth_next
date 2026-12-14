@@ -147,17 +147,16 @@ pub(crate) fn missile_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: 
 /// `ProjectileUpdateEffects(unit)`: a living projectile's trail (when moving) and ripples, as the effect detail
 /// allows them.
 pub(crate) fn projectile_effects<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h: &mut *h, class, unit };
-    if !s.h.living(unit) {
+    if !h.living(unit) {
         return;
     }
-    let trail = s.h.trail(class);
-    if trail != 0 && s.h.unit_velocity(s.unit) != 0.0 && s.h.detailed(trail) {
-        update_trail(s.h, class, unit);
+    let trail = h.trail(class);
+    if trail != 0 && h.unit_velocity(unit) != 0.0 && h.detailed(trail) {
+        update_trail(h, class, unit);
     }
-    let ripple = s.h.ripple(class);
-    if ripple != 0 && s.h.detailed(ripple) {
-        update_ripples(s.h, class, unit);
+    let ripple = h.ripple(class);
+    if ripple != 0 && h.detailed(ripple) {
+        update_ripples(h, class, unit);
     }
 }
 
