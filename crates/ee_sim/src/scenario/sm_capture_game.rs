@@ -112,7 +112,7 @@ impl<T: CaptureRead> CaptureWorld for Game<T> {
         // the manager's lists (Rust's): EE_SCENARIO_CAP_TRIGGERS .. _PENDING_AT, a count and an element a list
         if (EE_SCENARIO_CAP_TRIGGERS..=EE_SCENARIO_CAP_PENDING_AT).contains(&op) {
             let Some(mid) = crate::ids::ScenarioManagerId::from_raw(p) else { return 0 };
-            let list_kind = (op - EE_SCENARIO_CAP_TRIGGERS) / 2;
+            let list_kind = super::lists::ScenarioElementKind::from_slot((op - EE_SCENARIO_CAP_TRIGGERS) / 2);
             return crate::scenario::store::with_manager(mid, |mgr| {
                 let list = mgr.lists.list(list_kind);
                 if (op - EE_SCENARIO_CAP_TRIGGERS).is_multiple_of(2) {

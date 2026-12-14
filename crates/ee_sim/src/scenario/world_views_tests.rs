@@ -310,7 +310,7 @@ fn the_capture_answers_no_element_record_by_address() {
     // back as if it were its record's address; sm_capture.rs reads the records in the scenario store by id now
     let f = fixture();
     let world = Some(WorldView::fixture(&f.world));
-    let oid = crate::scenario::store::new_element(crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS).unwrap();
+    let oid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Objects);
     for op in [50, 60, 62, 65, 68] {
         assert_eq!(capture_from(world, (op, oid.to_raw(), [0, 0])), None, "op {op}");
     }

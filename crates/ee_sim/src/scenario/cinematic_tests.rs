@@ -169,7 +169,7 @@ fn the_end_delays_the_other_triggers_and_restores_the_camera() {
     l.f.mSavedZoom = 0.5;
     l.cinematic = true;
     let mk = |f: EeScenarioTriggerFields| {
-        let id = crate::scenario::store::new_element(crate::scenario::lists::EE_SCENARIO_LIST_TRIGGERS).unwrap();
+        let id = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Triggers);
         crate::scenario::store::with_trigger_mut(id, |t| t.mFields = f);
         id
     };

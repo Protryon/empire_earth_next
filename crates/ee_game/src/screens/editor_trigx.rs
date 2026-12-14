@@ -345,7 +345,7 @@ fn c_str(t: &[u8]) -> &[u8] {
 }
 
 /// The scenario's list `list`'s entry operation (`EE_SCREENS_SEOB_SM_*`; the screens' list buttons).
-fn entry_list(x: &mut Trgx, list: u32, op: i32, entry: i32) {
+fn entry_list(x: &mut Trgx, list: ScenarioElementKind, op: i32, entry: i32) {
     let l = list as i32;
     match op {
         EE_SCREENS_SEOB_SM_SORT => st(x, EE_SCREENS_SEETX_SM_SORT, [0; 3], [l, 0, 0, 0]),
@@ -536,7 +536,7 @@ pub fn seet(
             call.found(e)
         }
         EE_SCREENS_SEET_OP_LIST => {
-            let list = if condition { EE_SCENARIO_LIST_CONDITIONS } else { EE_SCENARIO_LIST_EFFECTS };
+            let list = if condition { ScenarioElementKind::Conditions } else { ScenarioElementKind::Effects };
             entry_list(x, list, i[2], i[3]);
             0
         }
@@ -621,7 +621,7 @@ pub fn seob(x: &mut Trgx, op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], _
             n
         }
         EE_SCREENS_SEOB_OP_SM => {
-            entry_list(x, EE_SCENARIO_LIST_OBJECTS, i[0], i[1]);
+            entry_list(x, ScenarioElementKind::Objects, i[0], i[1]);
             0
         }
         EE_SCREENS_SEOB_OP_TRIGGER_TEXT => {
@@ -741,7 +741,7 @@ pub fn setr(x: &mut Trgx, op: u32, _p: [usize; 3], i: &mut [i32; 4]) -> Option<i
     }
     Some(match op {
         EE_SCREENS_SETR_OP_SM => {
-            entry_list(x, EE_SCENARIO_LIST_TRIGGERS, i[0], i[1]);
+            entry_list(x, ScenarioElementKind::Triggers, i[0], i[1]);
             0
         }
         EE_SCREENS_SETR_OP_EXISTS => 1,
@@ -893,7 +893,7 @@ fn sets_view(x: &mut Trgx, editor: usize, enter: bool) {
 pub fn sear(x: &mut Trgx, op: u32, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     Some(match op {
         EE_SCREENS_SEAR_OP_LIST => {
-            entry_list(x, EE_SCENARIO_LIST_AREAS, i[0], i[1]);
+            entry_list(x, ScenarioElementKind::Areas, i[0], i[1]);
             0
         }
         EE_SCREENS_SEAR_OP_ACTIVATE => {

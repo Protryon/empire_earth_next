@@ -4,42 +4,13 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use super::lists::{
-    EE_SCENARIO_LIST_AREAS, EE_SCENARIO_LIST_CONDITIONS, EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_OBJECTS,
-    EE_SCENARIO_LIST_PENDING, EE_SCENARIO_LIST_TRIGGERS,
-};
+pub use super::lists::ScenarioElementKind;
 use super::{save, store};
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::world::unit_arrays::VecMember;
 use ee_base::fs::{CppFile, FsFile};
 
-/// Typed scenario element list identifier for [`Stream`] load/save operations.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScenarioElementKind {
-    Triggers,
-    Conditions,
-    Effects,
-    Objects,
-    Areas,
-    Pending,
-}
-
-impl ScenarioElementKind {
-    pub const fn code(self) -> u32 {
-        match self {
-            Self::Triggers => EE_SCENARIO_LIST_TRIGGERS,
-            Self::Conditions => EE_SCENARIO_LIST_CONDITIONS,
-            Self::Effects => EE_SCENARIO_LIST_EFFECTS,
-            Self::Objects => EE_SCENARIO_LIST_OBJECTS,
-            Self::Areas => EE_SCENARIO_LIST_AREAS,
-            Self::Pending => EE_SCENARIO_LIST_PENDING,
-        }
-    }
-}
-
-/// The trigger's condition entries (`EESMTConditionWrapper`) and effect entries (`EESMTEffectWrapper`).
-pub const EE_SCENARIO_ENTRIES_CONDITIONS: u32 = 0;
-pub const EE_SCENARIO_ENTRIES_EFFECTS: u32 = 1;
+use super::trigger_members::TriggerList;
 
 /// One trigger entry: the NOT flag (0/1) or the delay, the operator, the condition or effect index.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -61,17 +32,17 @@ pub trait Stream {
     fn write_bool(&mut self, value: bool) -> i32;
     fn load_string(&mut self, slot: u32) -> i32;
     fn save_string(&mut self, slot: u32) -> i32;
-    fn list_clear(&mut self, slot: u32);
-    fn list_push(&mut self, slot: u32, value: u32);
-    fn list_count(&mut self, slot: u32) -> u32;
-    fn list_at(&mut self, slot: u32, index: u32) -> u32;
-    fn entry_count(&mut self, _slot: u32) -> u32 {
+    fn list_clear(&mut self);
+    fn list_push(&mut self, value: u32);
+    fn list_count(&mut self) -> u32;
+    fn list_at(&mut self, index: u32) -> u32;
+    fn entry_count(&mut self, _slot: TriggerList) -> u32 {
         0
     }
-    fn entry_at(&mut self, _slot: u32, _index: u32) -> EeScenarioEntry {
+    fn entry_at(&mut self, _slot: TriggerList, _index: u32) -> EeScenarioEntry {
         EeScenarioEntry::default()
     }
-    fn entry_set(&mut self, _slot: u32, _index: u32, _entry: EeScenarioEntry) {}
+    fn entry_set(&mut self, _slot: TriggerList, _index: u32, _entry: EeScenarioEntry) {}
     fn element_load(&mut self, _kind: ScenarioElementKind) -> i32 {
         0
     }
@@ -293,35 +264,33 @@ impl Stream for EeScenarioStream<'_> {
     fn save_string(&mut self, slot: u32) -> i32 {
         self.string(slot, true)
     }
-    fn list_clear(&mut self, _slot: u32) {
+    fn list_clear(&mut self) {
         self.id_list(|v| v.clear());
     }
-    fn list_push(&mut self, _slot: u32, value: u32) {
+    fn list_push(&mut self, value: u32) {
         self.id_list(|v| v.push(value));
     }
-    fn list_count(&mut self, _slot: u32) -> u32 {
+    fn list_count(&mut self) -> u32 {
         self.id_list(|v| v.len() as u32)
     }
-    fn list_at(&mut self, _slot: u32, index: u32) -> u32 {
+    fn list_at(&mut self, index: u32) -> u32 {
         self.id_list(|v| v.as_slice()[index as usize])
     }
-    fn entry_count(&mut self, slot: u32) -> u32 {
+    fn entry_count(&mut self, slot: TriggerList) -> u32 {
         let t = self.element_id();
-        super::store::with(|s| s.entry_count(t, super::trigger_members::TriggerList::from_slot(slot))) as u32
+        store::with(|s| s.entry_count(t, slot)) as u32
     }
-    fn entry_at(&mut self, slot: u32, index: u32) -> EeScenarioEntry {
+    fn entry_at(&mut self, slot: TriggerList, index: u32) -> EeScenarioEntry {
         let t = self.element_id();
-        super::store::with(|s| s.trigger_entry(t, super::trigger_members::TriggerList::from_slot(slot), index as usize))
+        store::with(|s| s.trigger_entry(t, slot, index as usize))
     }
-    fn entry_set(&mut self, slot: u32, index: u32, entry: EeScenarioEntry) {
+    fn entry_set(&mut self, slot: TriggerList, index: u32, entry: EeScenarioEntry) {
         let t = self.element_id();
-        super::store::with_mut(|s| {
-            s.put_trigger_entry(t, super::trigger_members::TriggerList::from_slot(slot), index as usize, entry)
-        });
+        store::with_mut(|s| s.put_trigger_entry(t, slot, index as usize, entry));
     }
     fn element_load(&mut self, kind: ScenarioElementKind) -> i32 {
         use super::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
-        let id = store::new_element(kind.code()).expect("valid scenario list");
+        let id = store::new_element(kind);
         let result = record_io(kind, id, self.file, self.major, self.minor, false);
         // The original drops conditions on object zero, and restores pending
         // effects only for saved games. Failed reads still free the new record.
@@ -335,19 +304,19 @@ impl Stream for EeScenarioStream<'_> {
                 _ => true,
             };
         if keep {
-            store::with_manager_mut(self.manager_id(), |mgr| mgr.lists.list_mut(kind.code()).push(id));
+            store::with_manager_mut(self.manager_id(), |mgr| mgr.lists.list_mut(kind).push(id));
         } else {
             store::remove_element(id);
         }
         result
     }
     fn element_save(&mut self, kind: ScenarioElementKind, index: u32) -> i32 {
-        let id = store::with_manager(self.manager_id(), |mgr| mgr.lists.list(kind.code())[index as usize])
-            .expect("live manager");
+        let id =
+            store::with_manager(self.manager_id(), |mgr| mgr.lists.list(kind)[index as usize]).expect("live manager");
         record_io(kind, id, self.file, self.major, self.minor, true)
     }
     fn element_count(&mut self, kind: ScenarioElementKind) -> u32 {
-        store::with_manager(self.manager_id(), |mgr| mgr.lists.list(kind.code()).len() as u32).unwrap_or(0)
+        store::with_manager(self.manager_id(), |mgr| mgr.lists.list(kind).len() as u32).unwrap_or(0)
     }
     fn media(&mut self, save: bool) -> i32 {
         with_target_stream(self.file, StreamTarget::ManagerMedia(self.manager_id()), 0, 0, |stream| {
@@ -441,7 +410,7 @@ impl<'a, S: Stream> Seq<'a, S> {
     }
     /// A list read as the effect's (the original's): its count into a local, the list cleared, then each element
     /// pushed until a read fails.
-    pub fn list_replace(&mut self, slot: u32) {
+    pub fn list_replace(&mut self) {
         if self.r != 0 {
             return;
         }
@@ -450,7 +419,7 @@ impl<'a, S: Stream> Seq<'a, S> {
         if self.r != 0 {
             return;
         }
-        self.s.list_clear(slot);
+        self.s.list_clear();
         let mut i: u32 = 0;
         while i < count {
             let mut value: u32 = 0;
@@ -458,23 +427,23 @@ impl<'a, S: Stream> Seq<'a, S> {
             if self.r != 0 {
                 break;
             }
-            self.s.list_push(slot, value);
+            self.s.list_push(value);
             i += 1;
         }
     }
     /// A list written as the effect's and the object's: its count, then each element until a write fails.
-    pub fn put_list(&mut self, slot: u32) {
+    pub fn put_list(&mut self) {
         if self.r != 0 {
             return;
         }
-        let count = self.s.list_count(slot);
+        let count = self.s.list_count();
         self.r = self.s.write_ulong(count);
         if self.r != 0 {
             return;
         }
         let mut i: u32 = 0;
         while i < count {
-            let value = self.s.list_at(slot, i);
+            let value = self.s.list_at(i);
             self.r = self.s.write_ulong(value);
             if self.r != 0 {
                 break;
@@ -485,7 +454,7 @@ impl<'a, S: Stream> Seq<'a, S> {
 }
 
 /// TEST ONLY: a stream over bytes, the file's fixed widths (4-byte `long`s, 1-byte `bool`s, a string as its 4-byte
-/// size with the NUL and its bytes), the strings and lists as slots; a read past the end fails (9) and leaves the
+/// size with the NUL and its bytes), the string slots and one id list; a read past the end fails (9) and leaves the
 /// value.
 #[cfg(test)]
 #[derive(Default)]
@@ -493,7 +462,7 @@ pub struct Bytes {
     pub data: Vec<u8>,
     pub at: usize,
     pub strings: Vec<Vec<u8>>,
-    pub lists: Vec<Vec<u32>>,
+    pub ids: Vec<u32>,
     pub entries: [Vec<EeScenarioEntry>; 2],
     /// The manager's element lists: each element is one 4-byte value in the file.
     pub elements: [Vec<u32>; 6],
@@ -588,25 +557,25 @@ impl Stream for Bytes {
         self.data.push(0);
         0
     }
-    fn list_clear(&mut self, slot: u32) {
-        self.list(slot).clear();
+    fn list_clear(&mut self) {
+        self.ids.clear();
     }
-    fn list_push(&mut self, slot: u32, value: u32) {
-        self.list(slot).push(value);
+    fn list_push(&mut self, value: u32) {
+        self.ids.push(value);
     }
-    fn list_count(&mut self, slot: u32) -> u32 {
-        self.list(slot).len() as u32
+    fn list_count(&mut self) -> u32 {
+        self.ids.len() as u32
     }
-    fn list_at(&mut self, slot: u32, index: u32) -> u32 {
-        self.list(slot)[index as usize]
+    fn list_at(&mut self, index: u32) -> u32 {
+        self.ids[index as usize]
     }
-    fn entry_count(&mut self, slot: u32) -> u32 {
+    fn entry_count(&mut self, slot: TriggerList) -> u32 {
         self.entries[slot as usize].len() as u32
     }
-    fn entry_at(&mut self, slot: u32, index: u32) -> EeScenarioEntry {
+    fn entry_at(&mut self, slot: TriggerList, index: u32) -> EeScenarioEntry {
         self.entries[slot as usize][index as usize]
     }
-    fn entry_set(&mut self, slot: u32, index: u32, entry: EeScenarioEntry) {
+    fn entry_set(&mut self, slot: TriggerList, index: u32, entry: EeScenarioEntry) {
         let list = &mut self.entries[slot as usize];
         let i = index as usize;
         list[i].first = entry.first;
@@ -671,12 +640,6 @@ impl Bytes {
         while self.strings.len() <= slot as usize {
             self.strings.push(Vec::new());
         }
-    }
-    fn list(&mut self, slot: u32) -> &mut Vec<u32> {
-        while self.lists.len() <= slot as usize {
-            self.lists.push(Vec::new());
-        }
-        &mut self.lists[slot as usize]
     }
     /// A reader over `data`.
     pub fn over(data: Vec<u8>) -> Self {
@@ -766,7 +729,7 @@ mod tests {
             [(Triggers, true, true), (Conditions, false, false), (Pending, true, false), (Pending, false, true)]
         {
             scenario_file(|s, _| {
-                let id = store::new_element(kind.code()).unwrap();
+                let id = store::new_element(kind);
                 if kind == Conditions {
                     store::with_condition_mut(id, |c| {
                         c.mFields.mType = super::super::ids::EE_SCENARIO_SM_CONDITION_OBJECT as u32;
@@ -787,7 +750,7 @@ mod tests {
                 assert_eq!(s.element_count(kind), u32::from(keep));
                 if kind == Triggers {
                     let mid = s.manager_id();
-                    let loaded = store::with_manager(mid, |m| m.lists.list(kind.code())[0]).unwrap();
+                    let loaded = store::with_manager(mid, |m| m.lists.list(kind)[0]).unwrap();
                     store::with(|store| {
                         use super::super::trigger_members::TriggerList;
                         assert_eq!(
@@ -848,17 +811,17 @@ mod tests {
     #[test]
     fn lists_round_trip_and_a_short_list_stops_with_what_it_read() {
         let mut b = Bytes::default();
-        b.lists = vec![vec![], vec![5, 6, 0xffff_ffff]];
+        b.ids = vec![5, 6, 0xffff_ffff];
         let mut s = Seq::new(&mut b);
-        s.put_list(1);
+        s.put_list();
         assert_eq!(s.r, 0);
         let data = b.data.clone();
         assert_eq!(data.len(), 16);
         let mut r = Bytes::over(data[..12].to_vec());
-        r.lists = vec![vec![], vec![1, 2, 3, 4]];
+        r.ids = vec![1, 2, 3, 4];
         let mut s = Seq::new(&mut r);
-        s.list_replace(1);
+        s.list_replace();
         assert_eq!(s.r, 9);
-        assert_eq!(r.lists[1], vec![5, 6]);
+        assert_eq!(r.ids, vec![5, 6]);
     }
 }

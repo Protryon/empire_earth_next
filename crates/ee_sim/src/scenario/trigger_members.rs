@@ -14,16 +14,6 @@ pub enum TriggerList {
 }
 use TriggerList::*;
 
-impl TriggerList {
-    pub(super) fn from_slot(slot: u32) -> Self {
-        if slot == 0 {
-            Conditions
-        } else {
-            Effects
-        }
-    }
-}
-
 impl ScenarioStore {
     fn trigger(&self, id: ScenarioElementId) -> &super::elements::EESMTrigger {
         self.element(id).and_then(|e| e.as_trigger()).expect("live trigger")

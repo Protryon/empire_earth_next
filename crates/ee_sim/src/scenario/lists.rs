@@ -16,17 +16,29 @@ use crate::scenario::fields::{
 use crate::scenario::host::Host;
 use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue};
 
-/// The lists, by the manager's member: `mTriggers`, `mConditions`, `mEffects`, `mObjects`, `mAreas`,
-/// `mPendingEffects` (the last only for the index upkeep).
-pub const EE_SCENARIO_LIST_TRIGGERS: u32 = 0;
-pub const EE_SCENARIO_LIST_CONDITIONS: u32 = 1;
-pub const EE_SCENARIO_LIST_EFFECTS: u32 = 2;
-pub const EE_SCENARIO_LIST_OBJECTS: u32 = 3;
-pub const EE_SCENARIO_LIST_AREAS: u32 = 4;
-pub const EE_SCENARIO_LIST_PENDING: u32 = 5;
+/// Manager list slots shared by the editor, replay fixtures and save stream.
+/// Pending effects occupy the sixth slot and are not normally editable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum ScenarioElementKind {
+    Triggers = 0,
+    Conditions = 1,
+    Effects = 2,
+    Objects = 3,
+    Areas = 4,
+    Pending = 5,
+}
+impl ScenarioElementKind {
+    pub const EDITABLE: [Self; 5] = [Self::Triggers, Self::Conditions, Self::Effects, Self::Objects, Self::Areas];
+    /// The manager historically maps every out-of-range slot to its pending list.
+    pub fn from_slot(slot: u32) -> Self {
+        Self::EDITABLE.get(slot as usize).copied().unwrap_or(Self::Pending)
+    }
+    pub const fn code(self) -> u32 {
+        self as u32
+    }
+}
 
-/// The name lists (`GetTriggerNames`, `GetAllConditionNames`, `GetUserConditionNames`, `GetAllEffectNames`,
-/// `GetUserEffectNames`, `GetObjectNames`, `GetUserObjectNames`, `GetAreaNames`, `GetUserAreaNames`).
 pub const EE_SCENARIO_NAMES_TRIGGERS: u32 = 0;
 pub const EE_SCENARIO_NAMES_CONDITIONS: u32 = 1;
 pub const EE_SCENARIO_NAMES_USER_CONDITIONS: u32 = 2;
@@ -59,19 +71,19 @@ pub type Element = *mut c_void;
 
 /// The C++ lists and elements, one operation at a time. Each borrow ends before the next call.
 pub trait Lists {
-    fn count(&mut self, list: u32) -> usize;
-    fn at(&mut self, list: u32, index: usize) -> Element;
-    fn set(&mut self, list: u32, index: usize, element: Element);
-    fn insert(&mut self, list: u32, index: usize, element: Element);
-    fn erase(&mut self, list: u32, index: usize);
-    fn push(&mut self, list: u32, element: Element);
-    fn create(&mut self, list: u32) -> Element;
-    fn copy(&mut self, list: u32, from: usize, to: Element);
-    fn destroy(&mut self, list: u32, element: Element);
-    fn name(&mut self, list: u32, element: Element) -> Vec<u8>;
-    fn set_name(&mut self, list: u32, element: Element, name: &[u8]);
-    fn id(&mut self, list: u32, element: Element) -> u32;
-    fn set_id(&mut self, list: u32, element: Element, id: u32);
+    fn count(&mut self, list: ScenarioElementKind) -> usize;
+    fn at(&mut self, list: ScenarioElementKind, index: usize) -> Element;
+    fn set(&mut self, list: ScenarioElementKind, index: usize, element: Element);
+    fn insert(&mut self, list: ScenarioElementKind, index: usize, element: Element);
+    fn erase(&mut self, list: ScenarioElementKind, index: usize);
+    fn push(&mut self, list: ScenarioElementKind, element: Element);
+    fn create(&mut self, list: ScenarioElementKind) -> Element;
+    fn copy(&mut self, list: ScenarioElementKind, from: usize, to: Element);
+    fn destroy(&mut self, list: ScenarioElementKind, element: Element);
+    fn name(&mut self, list: ScenarioElementKind, element: Element) -> Vec<u8>;
+    fn set_name(&mut self, list: ScenarioElementKind, element: Element, name: &[u8]);
+    fn id(&mut self, list: ScenarioElementKind, element: Element) -> u32;
+    fn set_id(&mut self, list: ScenarioElementKind, element: Element, id: u32);
     fn with_condition(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioConditionFields));
     fn with_effect(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioEffectFields));
     fn with_object(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioObjectFields));
@@ -140,10 +152,10 @@ fn stem(name: &[u8]) -> Vec<u8> {
 
 /// The first condition that is an object's (its index, the count when none): the user conditions end there.
 fn first_object_condition<L: Lists + ?Sized>(l: &mut L) -> usize {
-    let n = l.count(EE_SCENARIO_LIST_CONDITIONS);
+    let n = l.count(ScenarioElementKind::Conditions);
     (0..n)
         .find(|&i| {
-            let e = l.at(EE_SCENARIO_LIST_CONDITIONS, i);
+            let e = l.at(ScenarioElementKind::Conditions, i);
             let mut is_obj = false;
             l.with_condition(e, &mut |c| is_obj = c.mType == CONDITION_OBJECT);
             is_obj
@@ -151,12 +163,12 @@ fn first_object_condition<L: Lists + ?Sized>(l: &mut L) -> usize {
         .unwrap_or(n)
 }
 
-fn snapshot<L: Lists + ?Sized>(l: &mut L, list: u32) -> Vec<Element> {
+fn snapshot<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind) -> Vec<Element> {
     (0..l.count(list)).map(|i| l.at(list, i)).collect()
 }
 
 /// The old-to-new map of a reordered list (`EESMIDMap`: from new index `from` on, each element's old place).
-fn map_of<L: Lists + ?Sized>(l: &mut L, list: u32, old: &[Element], from: usize) -> Vec<(u32, u32)> {
+fn map_of<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, old: &[Element], from: usize) -> Vec<(u32, u32)> {
     let mut map: Vec<(u32, u32)> = Vec::new();
     for new in from..l.count(list) {
         let e = l.at(list, new);
@@ -176,7 +188,7 @@ fn remap_id(id: &mut u32, map: &[(u32, u32)]) {
 }
 
 /// `std::stable_sort` of `list[from..to]` by name (`UWideString::operator<`: `PlatMbsCmp`, byte order).
-fn sort_range<L: Lists + ?Sized>(l: &mut L, list: u32, from: usize, to: usize) {
+fn sort_range<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, from: usize, to: usize) {
     if from >= to {
         return;
     }
@@ -194,27 +206,27 @@ fn sort_range<L: Lists + ?Sized>(l: &mut L, list: u32, from: usize, to: usize) {
 
 /// An index change of `list`'s entries passed to every element that refers to the list (`Renumber*`: `old` and
 /// `new` swapped, or `old` deleted when `new` is [`DELETED`]).
-pub fn renumber<L: Lists + ?Sized>(l: &mut L, list: u32, old: u32, new: u32) {
+pub fn renumber<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, old: u32, new: u32) {
     match list {
-        EE_SCENARIO_LIST_TRIGGERS | EE_SCENARIO_LIST_OBJECTS | EE_SCENARIO_LIST_AREAS => {
+        ScenarioElementKind::Triggers | ScenarioElementKind::Objects | ScenarioElementKind::Areas => {
             let kind = match list {
-                EE_SCENARIO_LIST_TRIGGERS => EE_SCENARIO_RENUMBER_TRIGGERS,
-                EE_SCENARIO_LIST_OBJECTS => EE_SCENARIO_RENUMBER_OBJECTS,
+                ScenarioElementKind::Triggers => EE_SCENARIO_RENUMBER_TRIGGERS,
+                ScenarioElementKind::Objects => EE_SCENARIO_RENUMBER_OBJECTS,
                 _ => EE_SCENARIO_RENUMBER_AREAS,
             };
-            if list != EE_SCENARIO_LIST_AREAS {
-                for i in 0..l.count(EE_SCENARIO_LIST_CONDITIONS) {
-                    let e = l.at(EE_SCENARIO_LIST_CONDITIONS, i);
+            if list != ScenarioElementKind::Areas {
+                for i in 0..l.count(ScenarioElementKind::Conditions) {
+                    let e = l.at(ScenarioElementKind::Conditions, i);
                     l.with_condition(e, &mut |c| fields::condition_renumber(c, kind, old, new));
                 }
             }
-            for effects in [EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_OBJECTS, EE_SCENARIO_LIST_PENDING] {
-                if effects == EE_SCENARIO_LIST_OBJECTS {
-                    if list == EE_SCENARIO_LIST_TRIGGERS {
+            for effects in [ScenarioElementKind::Effects, ScenarioElementKind::Objects, ScenarioElementKind::Pending] {
+                if effects == ScenarioElementKind::Objects {
+                    if list == ScenarioElementKind::Triggers {
                         continue;
                     }
-                    for i in 0..l.count(EE_SCENARIO_LIST_OBJECTS) {
-                        let e = l.at(EE_SCENARIO_LIST_OBJECTS, i);
+                    for i in 0..l.count(ScenarioElementKind::Objects) {
+                        let e = l.at(ScenarioElementKind::Objects, i);
                         l.with_object(e, &mut |o| fields::object_renumber(o, kind, old, new));
                     }
                     continue;
@@ -222,7 +234,7 @@ pub fn renumber<L: Lists + ?Sized>(l: &mut L, list: u32, old: u32, new: u32) {
                 for i in 0..l.count(effects) {
                     let e = l.at(effects, i);
                     l.with_effect(e, &mut |ef| fields::effect_renumber(ef, kind, old, new));
-                    if list == EE_SCENARIO_LIST_OBJECTS {
+                    if list == ScenarioElementKind::Objects {
                         l.with_effect_objects(e, &mut |objs| {
                             for id in objs {
                                 fields::renumber(id, old, new);
@@ -232,10 +244,10 @@ pub fn renumber<L: Lists + ?Sized>(l: &mut L, list: u32, old: u32, new: u32) {
                 }
             }
         }
-        EE_SCENARIO_LIST_CONDITIONS | EE_SCENARIO_LIST_EFFECTS => {
-            let effects = list == EE_SCENARIO_LIST_EFFECTS;
-            for t in 0..l.count(EE_SCENARIO_LIST_TRIGGERS) {
-                let e = l.at(EE_SCENARIO_LIST_TRIGGERS, t);
+        ScenarioElementKind::Conditions | ScenarioElementKind::Effects => {
+            let effects = list == ScenarioElementKind::Effects;
+            for t in 0..l.count(ScenarioElementKind::Triggers) {
+                let e = l.at(ScenarioElementKind::Triggers, t);
                 for k in 0..l.entry_count(e, effects) {
                     l.with_entry(e, effects, k, &mut |id| fields::renumber(id, old, new));
                 }
@@ -249,29 +261,29 @@ pub fn renumber<L: Lists + ?Sized>(l: &mut L, list: u32, old: u32, new: u32) {
 }
 
 /// An old-to-new map of `list`'s indices applied to every element that refers to the list (`Remap*`).
-pub fn remap<L: Lists + ?Sized>(l: &mut L, list: u32, map: &[(u32, u32)]) {
+pub fn remap<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, map: &[(u32, u32)]) {
     match list {
-        EE_SCENARIO_LIST_TRIGGERS | EE_SCENARIO_LIST_OBJECTS | EE_SCENARIO_LIST_AREAS => {
-            if list != EE_SCENARIO_LIST_AREAS {
-                for i in 0..l.count(EE_SCENARIO_LIST_CONDITIONS) {
-                    let e = l.at(EE_SCENARIO_LIST_CONDITIONS, i);
+        ScenarioElementKind::Triggers | ScenarioElementKind::Objects | ScenarioElementKind::Areas => {
+            if list != ScenarioElementKind::Areas {
+                for i in 0..l.count(ScenarioElementKind::Conditions) {
+                    let e = l.at(ScenarioElementKind::Conditions, i);
                     l.with_condition(e, &mut |c| {
                         remap_id(
-                            if list == EE_SCENARIO_LIST_TRIGGERS { &mut c.mTrigger } else { &mut c.mObjectIndex },
+                            if list == ScenarioElementKind::Triggers { &mut c.mTrigger } else { &mut c.mObjectIndex },
                             map,
                         );
                     });
                 }
             }
-            for effects in [EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_OBJECTS, EE_SCENARIO_LIST_PENDING] {
-                if effects == EE_SCENARIO_LIST_OBJECTS {
-                    if list == EE_SCENARIO_LIST_TRIGGERS {
+            for effects in [ScenarioElementKind::Effects, ScenarioElementKind::Objects, ScenarioElementKind::Pending] {
+                if effects == ScenarioElementKind::Objects {
+                    if list == ScenarioElementKind::Triggers {
                         continue;
                     }
-                    for i in 0..l.count(EE_SCENARIO_LIST_OBJECTS) {
-                        let e = l.at(EE_SCENARIO_LIST_OBJECTS, i);
+                    for i in 0..l.count(ScenarioElementKind::Objects) {
+                        let e = l.at(ScenarioElementKind::Objects, i);
                         l.with_object(e, &mut |o| {
-                            if list == EE_SCENARIO_LIST_AREAS {
+                            if list == ScenarioElementKind::Areas {
                                 remap_id(&mut o.mArea, map);
                             } else {
                                 remap_id(&mut o.mParent, map);
@@ -284,12 +296,12 @@ pub fn remap<L: Lists + ?Sized>(l: &mut L, list: u32, map: &[(u32, u32)]) {
                 for i in 0..l.count(effects) {
                     let e = l.at(effects, i);
                     l.with_effect(e, &mut |f| match list {
-                        EE_SCENARIO_LIST_AREAS => {
+                        ScenarioElementKind::Areas => {
                             for id in [&mut f.mTaskArea, &mut f.mTargetArea, &mut f.mPlaceArea, &mut f.mLocationArea] {
                                 remap_id(id, map);
                             }
                         }
-                        EE_SCENARIO_LIST_OBJECTS => {
+                        ScenarioElementKind::Objects => {
                             for id in [
                                 &mut f.mObject,
                                 &mut f.mLocationObject,
@@ -302,7 +314,7 @@ pub fn remap<L: Lists + ?Sized>(l: &mut L, list: u32, map: &[(u32, u32)]) {
                         }
                         _ => remap_id(&mut f.mTrigger, map),
                     });
-                    if list == EE_SCENARIO_LIST_OBJECTS {
+                    if list == ScenarioElementKind::Objects {
                         l.with_effect_objects(e, &mut |objs| {
                             for id in objs {
                                 remap_id(id, map);
@@ -312,10 +324,10 @@ pub fn remap<L: Lists + ?Sized>(l: &mut L, list: u32, map: &[(u32, u32)]) {
                 }
             }
         }
-        EE_SCENARIO_LIST_CONDITIONS | EE_SCENARIO_LIST_EFFECTS => {
-            let effects = list == EE_SCENARIO_LIST_EFFECTS;
-            for t in 0..l.count(EE_SCENARIO_LIST_TRIGGERS) {
-                let e = l.at(EE_SCENARIO_LIST_TRIGGERS, t);
+        ScenarioElementKind::Conditions | ScenarioElementKind::Effects => {
+            let effects = list == ScenarioElementKind::Effects;
+            for t in 0..l.count(ScenarioElementKind::Triggers) {
+                let e = l.at(ScenarioElementKind::Triggers, t);
                 for k in 0..l.entry_count(e, effects) {
                     l.with_entry(e, effects, k, &mut |id| remap_id(id, map));
                 }
@@ -333,38 +345,38 @@ pub fn remap<L: Lists + ?Sized>(l: &mut L, list: u32, map: &[(u32, u32)]) {
 /// `Sort*`: the user entries by name, then every reference remapped. Areas from 2 (the built-ins first), effects
 /// from 1 (Do Nothing first, the timed effects dropped), objects from 1 (None first; then the object conditions by
 /// name and the conditions remapped), conditions from 1 to the first object condition, triggers all.
-pub fn sort<L: Lists + ?Sized>(l: &mut L, list: u32) {
+pub fn sort<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind) {
     let old = snapshot(l, list);
     let n = old.len();
     match list {
-        EE_SCENARIO_LIST_AREAS => {
+        ScenarioElementKind::Areas => {
             sort_range(l, list, 2, n);
             let map = map_of(l, list, &old, 0);
             remap(l, list, &map);
         }
-        EE_SCENARIO_LIST_CONDITIONS => {
+        ScenarioElementKind::Conditions => {
             let end = first_object_condition(l);
             sort_range(l, list, 1, end);
             let map = map_of(l, list, &old, 0);
             remap(l, list, &map);
         }
-        EE_SCENARIO_LIST_EFFECTS => {
+        ScenarioElementKind::Effects => {
             l.with_timed(&mut |q| q.entries.clear());
             sort_range(l, list, 1, n);
             let map = map_of(l, list, &old, 1);
             remap(l, list, &map);
         }
-        EE_SCENARIO_LIST_OBJECTS => {
-            let old_conditions = snapshot(l, EE_SCENARIO_LIST_CONDITIONS);
+        ScenarioElementKind::Objects => {
+            let old_conditions = snapshot(l, ScenarioElementKind::Conditions);
             sort_range(l, list, 1, n);
             let start = first_object_condition(l);
-            sort_range(l, EE_SCENARIO_LIST_CONDITIONS, start, old_conditions.len());
+            sort_range(l, ScenarioElementKind::Conditions, start, old_conditions.len());
             let map = map_of(l, list, &old, 1);
             remap(l, list, &map);
-            let map = map_of(l, EE_SCENARIO_LIST_CONDITIONS, &old_conditions, 1);
-            remap(l, EE_SCENARIO_LIST_CONDITIONS, &map);
+            let map = map_of(l, ScenarioElementKind::Conditions, &old_conditions, 1);
+            remap(l, ScenarioElementKind::Conditions, &map);
         }
-        EE_SCENARIO_LIST_TRIGGERS => {
+        ScenarioElementKind::Triggers => {
             sort_range(l, list, 0, n);
             let map = map_of(l, list, &old, 0);
             remap(l, list, &map);
@@ -374,18 +386,18 @@ pub fn sort<L: Lists + ?Sized>(l: &mut L, list: u32) {
 }
 
 /// The counter of the list's ids (`mNextTriggerID` ...).
-fn next_id(m: &mut EeScenarioManagerFields, list: u32) -> &mut u32 {
+fn next_id(m: &mut EeScenarioManagerFields, list: ScenarioElementKind) -> &mut u32 {
     match list {
-        EE_SCENARIO_LIST_TRIGGERS => &mut m.mNextTriggerID,
-        EE_SCENARIO_LIST_CONDITIONS => &mut m.mNextConditionID,
-        EE_SCENARIO_LIST_EFFECTS => &mut m.mNextEffectID,
-        EE_SCENARIO_LIST_OBJECTS => &mut m.mNextObjectID,
+        ScenarioElementKind::Triggers => &mut m.mNextTriggerID,
+        ScenarioElementKind::Conditions => &mut m.mNextConditionID,
+        ScenarioElementKind::Effects => &mut m.mNextEffectID,
+        ScenarioElementKind::Objects => &mut m.mNextObjectID,
         _ => &mut m.mNextAreaID,
     }
 }
 
 /// `++counter`.
-fn bump<L: Lists + ?Sized>(l: &mut L, list: u32) -> u32 {
+fn bump<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind) -> u32 {
     let mut out = 0;
     l.with_manager(&mut |m| {
         let id = next_id(m, list);
@@ -397,20 +409,20 @@ fn bump<L: Lists + ?Sized>(l: &mut L, list: u32) -> u32 {
 
 /// An object's Exists condition, appended (`NewObject` and `DuplicateObject` name it themselves).
 fn add_object_condition<L: Lists + ?Sized>(l: &mut L) -> Element {
-    let c = l.create(EE_SCENARIO_LIST_CONDITIONS);
-    l.push(EE_SCENARIO_LIST_CONDITIONS, c);
+    let c = l.create(ScenarioElementKind::Conditions);
+    l.push(ScenarioElementKind::Conditions, c);
     c
 }
 
 /// `New*`: a new element named "<KindN>" (N the counter before its increment, the id the counter after); a
 /// condition goes before the object conditions (the conditions remapped), an object gets its Exists condition
 /// (not the first object, None). Returns the element.
-pub fn new<L: Lists + ?Sized>(l: &mut L, list: u32) -> Element {
+pub fn new<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind) -> Element {
     let kind: &[u8] = match list {
-        EE_SCENARIO_LIST_TRIGGERS => b"Trigger",
-        EE_SCENARIO_LIST_CONDITIONS => b"Condition",
-        EE_SCENARIO_LIST_EFFECTS => b"Effect",
-        EE_SCENARIO_LIST_OBJECTS => {
+        ScenarioElementKind::Triggers => b"Trigger",
+        ScenarioElementKind::Conditions => b"Condition",
+        ScenarioElementKind::Effects => b"Effect",
+        ScenarioElementKind::Objects => {
             let o = l.create(list);
             let id = bump(l, list);
             l.set_id(list, o, id);
@@ -419,15 +431,15 @@ pub fn new<L: Lists + ?Sized>(l: &mut L, list: u32) -> Element {
                 return o;
             }
             let c = add_object_condition(l);
-            let id = bump(l, EE_SCENARIO_LIST_CONDITIONS);
+            let id = bump(l, ScenarioElementKind::Conditions);
             let exists = l.resource(EE_SCENARIO_STRING_EXISTS);
             let object_name = l.name(list, o);
             l.set_name(
-                EE_SCENARIO_LIST_CONDITIONS,
+                ScenarioElementKind::Conditions,
                 c,
                 &cat(&[b"<", &num(id), b":", &object_name, b" ", &exists, b">"]),
             );
-            l.set_id(EE_SCENARIO_LIST_CONDITIONS, c, id);
+            l.set_id(ScenarioElementKind::Conditions, c, id);
             let n = l.count(list);
             l.with_condition(c, &mut |f| {
                 f.mType = CONDITION_OBJECT;
@@ -437,15 +449,15 @@ pub fn new<L: Lists + ?Sized>(l: &mut L, list: u32) -> Element {
         }
         _ => b"Area",
     };
-    let old = if list == EE_SCENARIO_LIST_CONDITIONS { snapshot(l, list) } else { Vec::new() };
-    let at = if list == EE_SCENARIO_LIST_CONDITIONS { first_object_condition(l) } else { 0 };
+    let old = if list == ScenarioElementKind::Conditions { snapshot(l, list) } else { Vec::new() };
+    let at = if list == ScenarioElementKind::Conditions { first_object_condition(l) } else { 0 };
     let mut counter = 0;
     l.with_manager(&mut |m| counter = *next_id(m, list));
     let id = bump(l, list);
     let e = l.create(list);
     l.set_name(list, e, &cat(&[b"<", kind, &num(counter), b">"]));
     l.set_id(list, e, id);
-    if list == EE_SCENARIO_LIST_CONDITIONS {
+    if list == ScenarioElementKind::Conditions {
         l.insert(list, at, e);
         let map = map_of(l, list, &old, 0);
         remap(l, list, &map);
@@ -459,15 +471,15 @@ pub fn new<L: Lists + ?Sized>(l: &mut L, list: u32) -> Element {
 /// a built-in entry, the first user entry moved up, the last moved down, a condition moved down onto an object
 /// condition. An object's Exists condition moves with it. An index past the end does nothing (the original read
 /// and wrote past the vector).
-pub fn move_entry<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32, up: bool) {
+pub fn move_entry<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, index: u32, up: bool) {
     let n = l.count(list) as u32;
     if index >= n {
         return;
     }
     let other = if up {
         let first = match list {
-            EE_SCENARIO_LIST_AREAS => 3,
-            EE_SCENARIO_LIST_TRIGGERS => 1,
+            ScenarioElementKind::Areas => 3,
+            ScenarioElementKind::Triggers => 1,
             _ => 2,
         };
         if index < first {
@@ -476,14 +488,14 @@ pub fn move_entry<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32, up: bool)
         index - 1
     } else {
         let first = match list {
-            EE_SCENARIO_LIST_AREAS => 2,
-            EE_SCENARIO_LIST_TRIGGERS => 0,
+            ScenarioElementKind::Areas => 2,
+            ScenarioElementKind::Triggers => 0,
             _ => 1,
         };
         if index < first || index == n - 1 {
             return;
         }
-        if list == EE_SCENARIO_LIST_CONDITIONS && index + 1 >= first_object_condition(l) as u32 {
+        if list == ScenarioElementKind::Conditions && index + 1 >= first_object_condition(l) as u32 {
             return;
         }
         index + 1
@@ -493,21 +505,21 @@ pub fn move_entry<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32, up: bool)
     let b = l.at(list, j);
     l.set(list, i, b);
     l.set(list, j, a);
-    if list == EE_SCENARIO_LIST_OBJECTS {
-        let count = l.count(EE_SCENARIO_LIST_CONDITIONS);
+    if list == ScenarioElementKind::Objects {
+        let count = l.count(ScenarioElementKind::Conditions);
         let end = if up { count } else { count.saturating_sub(1) };
         for k in 1..end {
-            let c = l.at(EE_SCENARIO_LIST_CONDITIONS, k);
+            let c = l.at(ScenarioElementKind::Conditions, k);
             let mut matched = false;
             l.with_condition(c, &mut |f| matched = f.mType == CONDITION_OBJECT && f.mObjectIndex == index);
             if !matched {
                 continue;
             }
             let k2 = if up { k - 1 } else { k + 1 };
-            let d = l.at(EE_SCENARIO_LIST_CONDITIONS, k2);
-            l.set(EE_SCENARIO_LIST_CONDITIONS, k, d);
-            l.set(EE_SCENARIO_LIST_CONDITIONS, k2, c);
-            renumber(l, EE_SCENARIO_LIST_CONDITIONS, k as u32, k2 as u32);
+            let d = l.at(ScenarioElementKind::Conditions, k2);
+            l.set(ScenarioElementKind::Conditions, k, d);
+            l.set(ScenarioElementKind::Conditions, k2, c);
+            renumber(l, ScenarioElementKind::Conditions, k as u32, k2 as u32);
             break;
         }
     }
@@ -517,10 +529,10 @@ pub fn move_entry<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32, up: bool)
 /// `Delete*`: the entry erased and freed and the references renumbered (references to it become 0); an effect's
 /// timed entries go first, an object's Exists condition after it. False (nothing done) for a built-in entry (the
 /// first two areas, Always True, Do Nothing, None) or an index past the end (the original erased past the vector).
-pub fn delete<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32) -> bool {
+pub fn delete<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, index: u32) -> bool {
     let first = match list {
-        EE_SCENARIO_LIST_AREAS => 2,
-        EE_SCENARIO_LIST_TRIGGERS => 0,
+        ScenarioElementKind::Areas => 2,
+        ScenarioElementKind::Triggers => 0,
         _ => 1,
     };
     if index < first || index >= l.count(list) as u32 {
@@ -528,18 +540,18 @@ pub fn delete<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32) -> bool {
     }
     let i = index as usize;
     let e = l.at(list, i);
-    if list == EE_SCENARIO_LIST_EFFECTS {
+    if list == ScenarioElementKind::Effects {
         l.with_timed(&mut |q| q.remove_effect(index as i32));
     }
     l.erase(list, i);
     l.destroy(list, e);
-    if list == EE_SCENARIO_LIST_OBJECTS {
-        for k in 1..l.count(EE_SCENARIO_LIST_CONDITIONS) {
-            let c = l.at(EE_SCENARIO_LIST_CONDITIONS, k);
+    if list == ScenarioElementKind::Objects {
+        for k in 1..l.count(ScenarioElementKind::Conditions) {
+            let c = l.at(ScenarioElementKind::Conditions, k);
             let mut matched = false;
             l.with_condition(c, &mut |f| matched = f.mType == CONDITION_OBJECT && f.mObjectIndex == index);
             if matched {
-                delete(l, EE_SCENARIO_LIST_CONDITIONS, k as u32);
+                delete(l, ScenarioElementKind::Conditions, k as u32);
                 break;
             }
         }
@@ -551,19 +563,19 @@ pub fn delete<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32) -> bool {
 /// `Duplicate*`: a copy of entry `index` named "<stem_Copy>" with the next id, appended (a condition inserted
 /// before the object conditions, the conditions remapped; an object named "stem_Copy" when its name was not
 /// bracketed, with its own "name Exists" condition). Returns the copy (NULL for an index past the end).
-pub fn duplicate<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32) -> Element {
+pub fn duplicate<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, index: u32) -> Element {
     if index >= l.count(list) as u32 {
         return std::ptr::null_mut();
     }
     let i = index as usize;
-    let old = if list == EE_SCENARIO_LIST_CONDITIONS { snapshot(l, list) } else { Vec::new() };
-    let at = if list == EE_SCENARIO_LIST_CONDITIONS { first_object_condition(l) } else { 0 };
+    let old = if list == ScenarioElementKind::Conditions { snapshot(l, list) } else { Vec::new() };
+    let at = if list == ScenarioElementKind::Conditions { first_object_condition(l) } else { 0 };
     let source = l.at(list, i);
     let name = l.name(list, source);
     let copy = l.resource(EE_SCENARIO_STRING_COPY);
-    let new_name = if list == EE_SCENARIO_LIST_OBJECTS && !(chars(&name) > 2 && char_at(&name, 0) == b'<') {
+    let new_name = if list == ScenarioElementKind::Objects && !(chars(&name) > 2 && char_at(&name, 0) == b'<') {
         cat(&[&name, b"_", &copy])
-    } else if list == EE_SCENARIO_LIST_OBJECTS {
+    } else if list == ScenarioElementKind::Objects {
         // the original's own strip: a name without its closing bracket keeps its opening one
         let stripped = after_first(&name);
         let n = chars(stripped);
@@ -582,24 +594,24 @@ pub fn duplicate<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32) -> Element
     let id = bump(l, list);
     l.set_id(list, e, id);
     match list {
-        EE_SCENARIO_LIST_CONDITIONS => {
+        ScenarioElementKind::Conditions => {
             l.insert(list, at, e);
             let map = map_of(l, list, &old, 0);
             remap(l, list, &map);
         }
-        EE_SCENARIO_LIST_OBJECTS => {
+        ScenarioElementKind::Objects => {
             l.push(list, e);
             let c = add_object_condition(l);
             let exists = l.resource(EE_SCENARIO_STRING_EXISTS);
             let object_name = l.name(list, e);
-            l.set_name(EE_SCENARIO_LIST_CONDITIONS, c, &cat(&[&object_name, b" ", &exists]));
+            l.set_name(ScenarioElementKind::Conditions, c, &cat(&[&object_name, b" ", &exists]));
             let n = l.count(list);
             l.with_condition(c, &mut |f| {
                 f.mType = CONDITION_OBJECT;
                 f.mObjectIndex = (n - 1) as u32;
             });
-            let id = bump(l, EE_SCENARIO_LIST_CONDITIONS);
-            l.set_id(EE_SCENARIO_LIST_CONDITIONS, c, id);
+            let id = bump(l, ScenarioElementKind::Conditions);
+            l.set_id(ScenarioElementKind::Conditions, c, id);
         }
         _ => l.push(list, e),
     }
@@ -607,7 +619,7 @@ pub fn duplicate<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32) -> Element
 }
 
 /// `Find*ByID` (conditions, effects, objects by `mL64`): the first element with the id, NULL without one.
-pub fn find<L: Lists + ?Sized>(l: &mut L, list: u32, id: i32) -> Element {
+pub fn find<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, id: i32) -> Element {
     for i in 0..l.count(list) {
         let e = l.at(list, i);
         if l.id(list, e) == id as u32 {
@@ -621,14 +633,14 @@ pub fn find<L: Lists + ?Sized>(l: &mut L, list: u32, id: i32) -> Element {
 /// object's index renamed "name Exists". An object not in the list has index -1, which matches a condition of index
 /// `0xffffffff` (the original's `unsigned long == long`).
 pub fn rename_object_conditions<L: Lists + ?Sized>(l: &mut L, object: Element) {
-    let index = index_of(l, EE_SCENARIO_LIST_OBJECTS, object) as u32;
-    let name = cat(&[&l.name(EE_SCENARIO_LIST_OBJECTS, object), b" Exists"]);
-    for i in 1..l.count(EE_SCENARIO_LIST_CONDITIONS) {
-        let c = l.at(EE_SCENARIO_LIST_CONDITIONS, i);
+    let index = index_of(l, ScenarioElementKind::Objects, object) as u32;
+    let name = cat(&[&l.name(ScenarioElementKind::Objects, object), b" Exists"]);
+    for i in 1..l.count(ScenarioElementKind::Conditions) {
+        let c = l.at(ScenarioElementKind::Conditions, i);
         let mut matched = false;
         l.with_condition(c, &mut |f| matched = f.mType == CONDITION_OBJECT && f.mObjectIndex == index);
         if matched {
-            l.set_name(EE_SCENARIO_LIST_CONDITIONS, c, &name);
+            l.set_name(ScenarioElementKind::Conditions, c, &name);
         }
     }
 }
@@ -637,11 +649,11 @@ pub fn rename_object_conditions<L: Lists + ?Sized>(l: &mut L, object: Element) {
 /// comes back to an object already met, the object itself included: then the parent is 0.
 pub fn set_parent<L: Lists + ?Sized>(l: &mut L, object: Element, parent: i32) {
     l.with_object(object, &mut |o| o.mParent = parent as u32);
-    let root = l.at(EE_SCENARIO_LIST_OBJECTS, 0);
+    let root = l.at(ScenarioElementKind::Objects, 0);
     let mut visited = vec![object];
     let mut next = parent as u32;
     loop {
-        let o = l.at(EE_SCENARIO_LIST_OBJECTS, next as usize);
+        let o = l.at(ScenarioElementKind::Objects, next as usize);
         if o.is_null() || o == root {
             break;
         }
@@ -656,7 +668,7 @@ pub fn set_parent<L: Lists + ?Sized>(l: &mut L, object: Element, parent: i32) {
 }
 
 /// `GetObjectIndex`: the element's place in the list, -1 when it is not there.
-pub fn index_of<L: Lists + ?Sized>(l: &mut L, list: u32, element: Element) -> i32 {
+pub fn index_of<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, element: Element) -> i32 {
     (0..l.count(list)).find(|&i| l.at(list, i) == element).map_or(-1, |i| i as i32)
 }
 
@@ -665,22 +677,22 @@ pub fn index_of<L: Lists + ?Sized>(l: &mut L, list: u32, element: Element) -> i3
 /// "<object name Exists>" (English text, as the original).
 pub fn names<L: Lists + ?Sized>(l: &mut L, which: u32) {
     let (list, from) = match which {
-        EE_SCENARIO_NAMES_TRIGGERS => (EE_SCENARIO_LIST_TRIGGERS, 0),
-        EE_SCENARIO_NAMES_CONDITIONS => (EE_SCENARIO_LIST_CONDITIONS, 0),
-        EE_SCENARIO_NAMES_USER_CONDITIONS => (EE_SCENARIO_LIST_CONDITIONS, 1),
-        EE_SCENARIO_NAMES_EFFECTS => (EE_SCENARIO_LIST_EFFECTS, 0),
-        EE_SCENARIO_NAMES_USER_EFFECTS => (EE_SCENARIO_LIST_EFFECTS, 1),
-        EE_SCENARIO_NAMES_OBJECTS => (EE_SCENARIO_LIST_OBJECTS, 0),
-        EE_SCENARIO_NAMES_USER_OBJECTS => (EE_SCENARIO_LIST_OBJECTS, 1),
-        EE_SCENARIO_NAMES_AREAS => (EE_SCENARIO_LIST_AREAS, 0),
-        EE_SCENARIO_NAMES_USER_AREAS => (EE_SCENARIO_LIST_AREAS, 2),
+        EE_SCENARIO_NAMES_TRIGGERS => (ScenarioElementKind::Triggers, 0),
+        EE_SCENARIO_NAMES_CONDITIONS => (ScenarioElementKind::Conditions, 0),
+        EE_SCENARIO_NAMES_USER_CONDITIONS => (ScenarioElementKind::Conditions, 1),
+        EE_SCENARIO_NAMES_EFFECTS => (ScenarioElementKind::Effects, 0),
+        EE_SCENARIO_NAMES_USER_EFFECTS => (ScenarioElementKind::Effects, 1),
+        EE_SCENARIO_NAMES_OBJECTS => (ScenarioElementKind::Objects, 0),
+        EE_SCENARIO_NAMES_USER_OBJECTS => (ScenarioElementKind::Objects, 1),
+        EE_SCENARIO_NAMES_AREAS => (ScenarioElementKind::Areas, 0),
+        EE_SCENARIO_NAMES_USER_AREAS => (ScenarioElementKind::Areas, 2),
         _ => return,
     };
     let mut debug = false;
     l.with_manager(&mut |m| debug = m.mShowDebugIDs);
     for i in from..l.count(list) {
         let e = l.at(list, i);
-        if list == EE_SCENARIO_LIST_CONDITIONS {
+        if list == ScenarioElementKind::Conditions {
             let mut info = (false, 0u32);
             l.with_condition(e, &mut |f| info = (f.mType == CONDITION_OBJECT, f.mObjectIndex));
             let (is_object, object) = info;
@@ -688,10 +700,10 @@ pub fn names<L: Lists + ?Sized>(l: &mut L, which: u32) {
                 continue;
             }
             if is_object && which == EE_SCENARIO_NAMES_CONDITIONS {
-                let o = l.at(EE_SCENARIO_LIST_OBJECTS, object as usize);
+                let o = l.at(ScenarioElementKind::Objects, object as usize);
                 if !o.is_null() {
-                    let object_name = l.name(EE_SCENARIO_LIST_OBJECTS, o);
-                    l.set_name(EE_SCENARIO_LIST_CONDITIONS, e, &cat(&[b"<", &object_name, b" Exists>"]));
+                    let object_name = l.name(ScenarioElementKind::Objects, o);
+                    l.set_name(ScenarioElementKind::Conditions, e, &cat(&[b"<", &object_name, b" Exists>"]));
                 }
             }
         }
@@ -726,62 +738,62 @@ impl<'a> LiveLists<'a> {
     fn elem_ptr(id: crate::ids::ScenarioElementId) -> Element {
         core::ptr::with_exposed_provenance_mut(id.to_raw() as usize)
     }
-    fn edit(&mut self, list: u32, f: impl FnOnce(&mut Vec<crate::ids::ScenarioElementId>)) {
+    fn edit(&mut self, list: ScenarioElementKind, f: impl FnOnce(&mut Vec<crate::ids::ScenarioElementId>)) {
         super::store::with_manager_mut(self.manager, |m| f(m.lists.list_mut(list)));
     }
 }
 
 #[cfg(not(test))]
 impl Lists for LiveLists<'_> {
-    fn count(&mut self, list: u32) -> usize {
+    fn count(&mut self, list: ScenarioElementKind) -> usize {
         super::store::with_manager(self.manager, |m| m.lists.list(list).len()).unwrap_or(0)
     }
-    fn at(&mut self, list: u32, index: usize) -> Element {
+    fn at(&mut self, list: ScenarioElementKind, index: usize) -> Element {
         super::store::with_manager(self.manager, |m| m.lists.list(list).get(index).copied())
             .flatten()
             .map_or(std::ptr::null_mut(), Self::elem_ptr)
     }
-    fn set(&mut self, list: u32, index: usize, element: Element) {
+    fn set(&mut self, list: ScenarioElementKind, index: usize, element: Element) {
         self.edit(list, |v| v[index] = Self::elem_id(element));
     }
-    fn insert(&mut self, list: u32, index: usize, element: Element) {
+    fn insert(&mut self, list: ScenarioElementKind, index: usize, element: Element) {
         self.edit(list, |v| v.insert(index, Self::elem_id(element)));
     }
-    fn erase(&mut self, list: u32, index: usize) {
+    fn erase(&mut self, list: ScenarioElementKind, index: usize) {
         self.edit(list, |v| {
             v.remove(index);
         });
     }
-    fn push(&mut self, list: u32, element: Element) {
+    fn push(&mut self, list: ScenarioElementKind, element: Element) {
         self.edit(list, |v| v.push(Self::elem_id(element)));
     }
-    fn create(&mut self, list: u32) -> Element {
-        super::store::new_element(list).map_or(std::ptr::null_mut(), Self::elem_ptr)
+    fn create(&mut self, list: ScenarioElementKind) -> Element {
+        Self::elem_ptr(super::store::new_element(list))
     }
-    fn copy(&mut self, list: u32, from: usize, to: Element) {
+    fn copy(&mut self, list: ScenarioElementKind, from: usize, to: Element) {
         let src = super::store::with_manager(self.manager, |m| m.lists.list(list)[from]).expect("live manager");
         super::entry::game::record_copy(list, to, Self::elem_ptr(src));
     }
-    fn destroy(&mut self, _list: u32, element: Element) {
+    fn destroy(&mut self, _list: ScenarioElementKind, element: Element) {
         if let Some(id) = crate::ids::ScenarioElementId::from_raw(element as usize as u64) {
             super::store::remove_element(id);
         }
     }
-    fn name(&mut self, _list: u32, element: Element) -> Vec<u8> {
+    fn name(&mut self, _list: ScenarioElementKind, element: Element) -> Vec<u8> {
         crate::scenario::store::element_name_bytes(Self::elem_id(element))
     }
-    fn set_name(&mut self, list: u32, element: Element, name: &[u8]) {
+    fn set_name(&mut self, list: ScenarioElementKind, element: Element, name: &[u8]) {
         let name = name.split(|b| *b == 0).next().unwrap_or_default();
-        if list == EE_SCENARIO_LIST_OBJECTS {
+        if list == ScenarioElementKind::Objects {
             super::entry::ee_scenario_en_object_set_name(element, name);
         } else {
             super::store::set_element_name_bytes(Self::elem_id(element), name);
         }
     }
-    fn id(&mut self, _list: u32, element: Element) -> u32 {
+    fn id(&mut self, _list: ScenarioElementKind, element: Element) -> u32 {
         crate::scenario::store::element_id(Self::elem_id(element)).unwrap_or(0)
     }
-    fn set_id(&mut self, _list: u32, element: Element, id: u32) {
+    fn set_id(&mut self, _list: ScenarioElementKind, element: Element, id: u32) {
         crate::scenario::store::set_element_id(Self::elem_id(element), id);
     }
     fn with_condition(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioConditionFields)) {
@@ -862,7 +874,7 @@ const CONDITION_ALWAYS_TRUE: u32 = 0;
 const EFFECT_NONE: u32 = 0;
 
 /// `DeleteVectorContents(list)`: every element deleted, then the list emptied.
-fn delete_all<L: Lists + ?Sized>(l: &mut L, list: u32) {
+fn delete_all<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind) {
     let n = l.count(list);
     for i in 0..n {
         let e = l.at(list, i);
@@ -874,7 +886,7 @@ fn delete_all<L: Lists + ?Sized>(l: &mut L, list: u32) {
 }
 
 /// A new element of `list` named by string `name` (an object through `SetName`), pushed.
-fn builtin<L: Lists + ?Sized>(l: &mut L, list: u32, name: usize) -> Element {
+fn builtin<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, name: usize) -> Element {
     let e = l.create(list);
     let text = l.resource(name);
     l.set_name(list, e, &text);
@@ -885,23 +897,23 @@ fn builtin<L: Lists + ?Sized>(l: &mut L, list: u32, name: usize) -> Element {
 /// Nothing, the objects only None, the areas only Off Map (anchor -10000) and Previous Location (anchor -1), each
 /// list emptied (its elements deleted) just before its built-ins are made.
 pub fn reset<L: Lists + ?Sized>(l: &mut L) {
-    delete_all(l, EE_SCENARIO_LIST_TRIGGERS);
-    delete_all(l, EE_SCENARIO_LIST_CONDITIONS);
-    let c = builtin(l, EE_SCENARIO_LIST_CONDITIONS, EE_SCENARIO_STRING_ALWAYS_TRUE);
+    delete_all(l, ScenarioElementKind::Triggers);
+    delete_all(l, ScenarioElementKind::Conditions);
+    let c = builtin(l, ScenarioElementKind::Conditions, EE_SCENARIO_STRING_ALWAYS_TRUE);
     l.with_condition(c, &mut |f| f.mType = CONDITION_ALWAYS_TRUE);
-    l.push(EE_SCENARIO_LIST_CONDITIONS, c);
-    delete_all(l, EE_SCENARIO_LIST_EFFECTS);
-    let e = builtin(l, EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_STRING_DO_NOTHING);
+    l.push(ScenarioElementKind::Conditions, c);
+    delete_all(l, ScenarioElementKind::Effects);
+    let e = builtin(l, ScenarioElementKind::Effects, EE_SCENARIO_STRING_DO_NOTHING);
     l.with_effect(e, &mut |f| f.mType = EFFECT_NONE);
-    l.push(EE_SCENARIO_LIST_EFFECTS, e);
-    delete_all(l, EE_SCENARIO_LIST_OBJECTS);
-    let o = builtin(l, EE_SCENARIO_LIST_OBJECTS, EE_SCENARIO_STRING_NONE);
-    l.push(EE_SCENARIO_LIST_OBJECTS, o);
-    delete_all(l, EE_SCENARIO_LIST_AREAS);
+    l.push(ScenarioElementKind::Effects, e);
+    delete_all(l, ScenarioElementKind::Objects);
+    let o = builtin(l, ScenarioElementKind::Objects, EE_SCENARIO_STRING_NONE);
+    l.push(ScenarioElementKind::Objects, o);
+    delete_all(l, ScenarioElementKind::Areas);
     for (name, anchor) in [(EE_SCENARIO_STRING_OFF_MAP, -10000), (EE_SCENARIO_STRING_PREVIOUS_LOCATION, -1)] {
-        let a = builtin(l, EE_SCENARIO_LIST_AREAS, name);
+        let a = builtin(l, ScenarioElementKind::Areas, name);
         l.set_anchor(a, anchor, anchor);
-        l.push(EE_SCENARIO_LIST_AREAS, a);
+        l.push(ScenarioElementKind::Areas, a);
     }
 }
 
@@ -913,12 +925,12 @@ const OBJECT_ACTION_CREATE: u32 = 0;
 /// object is not picked on the map, whose owner choice names one player (`ChoosePlayer`, listed) and whose class
 /// exists has that player's media of the class loaded.
 pub fn prepare_media<L: Lists + ?Sized, H: Host>(l: &mut L, h: &mut H) {
-    for t in 0..l.count(EE_SCENARIO_LIST_TRIGGERS) {
-        let trigger = l.at(EE_SCENARIO_LIST_TRIGGERS, t);
+    for t in 0..l.count(ScenarioElementKind::Triggers) {
+        let trigger = l.at(ScenarioElementKind::Triggers, t);
         for k in 0..l.entry_count(trigger, true) {
             let mut index = 0usize;
             l.with_entry(trigger, true, k, &mut |v| index = *v as usize);
-            let effect = l.at(EE_SCENARIO_LIST_EFFECTS, index);
+            let effect = l.at(ScenarioElementKind::Effects, index);
             if effect.is_null() {
                 continue; // the original indexed past the list
             }
@@ -927,7 +939,7 @@ pub fn prepare_media<L: Lists + ?Sized, H: Host>(l: &mut L, h: &mut H) {
             if e.mType != EFFECT_OBJECT || e.mObjectAction != OBJECT_ACTION_CREATE {
                 continue;
             }
-            let object = l.at(EE_SCENARIO_LIST_OBJECTS, e.mObject as usize);
+            let object = l.at(ScenarioElementKind::Objects, e.mObject as usize);
             if object.is_null() {
                 continue;
             }
@@ -975,7 +987,7 @@ mod tests {
     }
 
     impl Mock {
-        fn add(&mut self, list: u32, name: &str) -> usize {
+        fn add(&mut self, list: ScenarioElementKind, name: &str) -> usize {
             let n = self.names.len();
             self.names.push(name.as_bytes().to_vec());
             self.ids.push(n as u32 + 100);
@@ -987,37 +999,37 @@ mod tests {
             self.lists[list as usize].push(n);
             n
         }
-        fn list_names(&self, list: u32) -> Vec<String> {
+        fn list_names(&self, list: ScenarioElementKind) -> Vec<String> {
             self.lists[list as usize].iter().map(|&n| String::from_utf8(self.names[n].clone()).unwrap()).collect()
         }
     }
 
     impl Lists for Mock {
-        fn count(&mut self, list: u32) -> usize {
+        fn count(&mut self, list: ScenarioElementKind) -> usize {
             self.lists[list as usize].len()
         }
-        fn at(&mut self, list: u32, index: usize) -> Element {
+        fn at(&mut self, list: ScenarioElementKind, index: usize) -> Element {
             self.lists[list as usize].get(index).map_or(std::ptr::null_mut(), |&n| el(n))
         }
-        fn set(&mut self, list: u32, index: usize, element: Element) {
+        fn set(&mut self, list: ScenarioElementKind, index: usize, element: Element) {
             self.lists[list as usize][index] = un(element);
         }
-        fn insert(&mut self, list: u32, index: usize, element: Element) {
+        fn insert(&mut self, list: ScenarioElementKind, index: usize, element: Element) {
             self.lists[list as usize].insert(index, un(element));
         }
-        fn erase(&mut self, list: u32, index: usize) {
+        fn erase(&mut self, list: ScenarioElementKind, index: usize) {
             self.lists[list as usize].remove(index);
         }
-        fn push(&mut self, list: u32, element: Element) {
+        fn push(&mut self, list: ScenarioElementKind, element: Element) {
             self.lists[list as usize].push(un(element));
         }
-        fn create(&mut self, list: u32) -> Element {
+        fn create(&mut self, list: ScenarioElementKind) -> Element {
             let n = self.add(list, "None");
             self.lists[list as usize].pop();
             self.ids[n] = 0;
             el(n)
         }
-        fn copy(&mut self, list: u32, from: usize, to: Element) {
+        fn copy(&mut self, list: ScenarioElementKind, from: usize, to: Element) {
             let f = self.lists[list as usize][from];
             let t = un(to);
             self.names[t] = self.names[f].clone();
@@ -1027,19 +1039,19 @@ mod tests {
             self.objects[t] = self.objects[f];
             self.effect_objects[t] = self.effect_objects[f].clone();
         }
-        fn destroy(&mut self, _list: u32, element: Element) {
+        fn destroy(&mut self, _list: ScenarioElementKind, element: Element) {
             self.destroyed.push(un(element));
         }
-        fn name(&mut self, _list: u32, element: Element) -> Vec<u8> {
+        fn name(&mut self, _list: ScenarioElementKind, element: Element) -> Vec<u8> {
             self.names[un(element)].clone()
         }
-        fn set_name(&mut self, _list: u32, element: Element, name: &[u8]) {
+        fn set_name(&mut self, _list: ScenarioElementKind, element: Element, name: &[u8]) {
             self.names[un(element)] = name.to_vec();
         }
-        fn id(&mut self, _list: u32, element: Element) -> u32 {
+        fn id(&mut self, _list: ScenarioElementKind, element: Element) -> u32 {
             self.ids[un(element)]
         }
-        fn set_id(&mut self, _list: u32, element: Element, id: u32) {
+        fn set_id(&mut self, _list: ScenarioElementKind, element: Element, id: u32) {
             self.ids[un(element)] = id;
         }
         fn with_condition(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioConditionFields)) {
@@ -1081,11 +1093,21 @@ mod tests {
         }
     }
 
-    const T: u32 = EE_SCENARIO_LIST_TRIGGERS;
-    const C: u32 = EE_SCENARIO_LIST_CONDITIONS;
-    const E: u32 = EE_SCENARIO_LIST_EFFECTS;
-    const O: u32 = EE_SCENARIO_LIST_OBJECTS;
-    const A: u32 = EE_SCENARIO_LIST_AREAS;
+    #[test]
+    fn manager_slots_match_the_editor_and_capture_order() {
+        use ScenarioElementKind::*;
+        for (slot, kind) in [Triggers, Conditions, Effects, Objects, Areas, Pending].into_iter().enumerate() {
+            assert_eq!(kind.code(), slot as u32);
+            assert_eq!(ScenarioElementKind::from_slot(slot as u32), kind);
+        }
+        assert_eq!(ScenarioElementKind::from_slot(u32::MAX), Pending);
+    }
+
+    const T: ScenarioElementKind = ScenarioElementKind::Triggers;
+    const C: ScenarioElementKind = ScenarioElementKind::Conditions;
+    const E: ScenarioElementKind = ScenarioElementKind::Effects;
+    const O: ScenarioElementKind = ScenarioElementKind::Objects;
+    const A: ScenarioElementKind = ScenarioElementKind::Areas;
 
     /// A scenario's built-ins: two areas, Always True, Do Nothing, the None object.
     fn base() -> Mock {

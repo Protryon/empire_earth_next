@@ -14,7 +14,7 @@ use crate::scenario::entry::{
     ee_scenario_en_object_pick_unit_type, ee_scenario_en_round, EeScenarioHostContext, EE_SCENARIO_MN_ADD_PENDING,
     EE_SCENARIO_MN_END_CINEMATIC, EE_SCENARIO_MN_SET_TIMED_HAS_RUN, EE_SCENARIO_MN_START_CINEMATIC,
 };
-use crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
+use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::unit_change::*;
 use crate::scenario::world_route::{ee_scenario_bits_f32 as fb, ee_scenario_f32_bits as bits};
 use crate::units::ag_host as ag;
@@ -103,7 +103,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
             crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
                 .and_then(|mid| {
                     crate::scenario::store::with_manager(mid, |mgr| {
-                        mgr.lists.list(EE_SCENARIO_LIST_OBJECTS).get(i as u32 as usize).map_or(0, |id| id.to_raw())
+                        mgr.lists.list(ScenarioElementKind::Objects).get(i as u32 as usize).map_or(0, |id| id.to_raw())
                     })
                 })
                 .unwrap_or(0)
@@ -1086,7 +1086,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     .and_then(|mid| {
                         crate::scenario::store::with_manager(mid, |mgr| {
                             mgr.lists
-                                .list(crate::scenario::lists::EE_SCENARIO_LIST_AREAS)
+                                .list(crate::scenario::lists::ScenarioElementKind::Areas)
                                 .get(a[0] as u32 as usize)
                                 .map_or(0, |e| e.to_raw() as i64)
                         })
@@ -1225,12 +1225,11 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
         ee_scenario_en_area_contains_tile, ee_scenario_en_object_evaluate, ee_scenario_en_unit_attribute,
     };
     use crate::scenario::host::*;
-    use crate::scenario::lists::EE_SCENARIO_LIST_AREAS;
 
     // `gWorld.GetUnit((unsigned long)(uint32_t)id)`
     let by_id = |id: i32| unit(id as u32 as i64);
     // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
-    let entry = |list: u32, a: i32| {
+    let entry = |list: ScenarioElementKind, a: i32| {
         crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
             .and_then(|mid| {
                 crate::scenario::store::with_manager(mid, |mgr| {
@@ -1306,14 +1305,14 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
             bits(time)
         }
         ScenarioRead::ObjectPick(a) => {
-            ee_scenario_en_object_pick_unit_type::<G>(p(entry(EE_SCENARIO_LIST_OBJECTS, a))) as i64
+            ee_scenario_en_object_pick_unit_type::<G>(p(entry(ScenarioElementKind::Objects, a))) as i64
         }
         ScenarioRead::EvaluateObject(a, b) => {
-            ee_scenario_en_object_evaluate::<G>(p(entry(EE_SCENARIO_LIST_OBJECTS, a)), b != 0) as i64
+            ee_scenario_en_object_evaluate::<G>(p(entry(ScenarioElementKind::Objects, a)), b != 0) as i64
         }
         ScenarioRead::UnitAttribute(a, b, c) => ee_scenario_en_unit_attribute(b as u32, c != 0, p(by_id(a))) as i64,
         ScenarioRead::AreaContainsTile(a, b, c) => {
-            ee_scenario_en_area_contains_tile::<G>(p(entry(EE_SCENARIO_LIST_AREAS, a)), b as i32, c as i32) as i64
+            ee_scenario_en_area_contains_tile::<G>(p(entry(ScenarioElementKind::Areas, a)), b as i32, c as i32) as i64
         }
         ScenarioRead::BlockTakes(a, b, c, d) => {
             crate::units::uu_ffi::ee_units_uu_block_takes(0, a, b, c, d, d, 0) as i64
