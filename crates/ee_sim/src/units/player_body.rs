@@ -271,9 +271,9 @@ const OFF_MAP: i64 = -10000;
 
 /// The C++ the player's bodies call beyond the groups and the selection.
 pub trait PlayerBodyHost: SelectionHost {
-    /// one operation (`EE_UNITS_PLAYER_BODY_*`) on player `player`; `swaps` the swaps' vector where one is named
+    /// one operation (`EE_UNITS_PLAYER_BODY_*`) on player `player`
     fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64;
-    fn replace_complex(&mut self, unit: u64, vector: u64);
+    fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
     /// `ee_units_player_reset(record, id, part)` (player_tick.rs)
     fn reset_record(&mut self, player: u64, part: u32);
@@ -355,12 +355,12 @@ pub fn execute_selection_message<H: PlayerBodyHost>(h: &mut H, p: u64, message: 
 /// `UnitsSwapped(swaps)`: every complex unit and air traffic controller replaces the old units by the new ones; each
 /// (old, new) pair (both there) moves out of the selection and the hot-key groups (the new unit in when it is of
 /// the old one's player), the interface is told for the local player, an unbuilt wall becomes a construction site
-/// and a wonder is replaced. `vector` the swaps' `std::vector<EEPUnitSwap>`.
-pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)], vector: u64) {
+/// and a wonder is replaced.
+pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)]) {
     let group = h.player_selection(p, 0) as G;
     let mut u = op(h, EE_UNITS_PLAYER_BODY_NEXT_COMPLEX, p, 0, 0, 0) as u64;
     while u != 0 {
-        h.replace_complex(u, vector);
+        h.replace_complex(u, swaps);
         u = op(h, EE_UNITS_PLAYER_BODY_NEXT_COMPLEX, p, u, 0, 0) as u64;
     }
     h.replace_air_traffic(p, swaps);
@@ -1173,16 +1173,14 @@ pub mod game {
         fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
             body_host(op, player, a, b, c)
         }
-        fn replace_complex(&mut self, unit: u64, vector: u64) {
-            use crate::units::cu_world::EE_UNITS_CU_DO_REPLACE_UNITS;
-            crate::units::cu_body::game::run_body(EE_UNITS_CU_DO_REPLACE_UNITS, unit, (vector as i64, 0, 0));
+        fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
+            crate::units::cu_world::replace_units(&mut crate::units::cu_body::game::Game::default(), unit, swaps);
         }
         fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]) {
-            let pairs: Vec<_> = swaps.iter().map(|&(old, new)| (old as *mut c_void, new as *mut c_void)).collect();
             for i in 0..4 {
                 let id = crate::units::player::with_player(player, |p| p.objects.mAirTraffic[i]).flatten();
                 if let Some(id) = id {
-                    crate::units::atc::ee_units_atc_replace(id, &pairs);
+                    crate::units::atc::ee_units_atc_replace(id, swaps);
                 }
             }
         }
@@ -1225,18 +1223,16 @@ pub mod game {
         run(&mut GameGroups, player, what, args.0, args.1, args.2, f)
     }
 
-    /// The player's members (`what`, `EE_UNITS_PLAYER_DO_*`) over the game; `swaps`/`n` `UnitsSwapped`'s pairs
-    /// (`EEPUnitSwap`: old, new), `vector` their `std::vector`.
+    /// The player's members (`what`, `EE_UNITS_PLAYER_DO_*`) over the game.
     ///
     /// # Safety
-    /// `player` a live player; `a` the member's object where it takes one; `swaps` `n` pairs.
+    /// `player` a live player; `a` the member's object where it takes one.
     pub fn ee_units_player_body(player: *mut c_void, what: u32, a: u64, b: i64, c: i64, f: f32) -> i64 {
         run_body(player as u64, what, (a, b, c), f)
     }
 
     /// `UnitsSwapped(swaps)`.
-    pub(crate) fn ee_units_player_units_swapped(player: u64, swaps: &[[usize; 2]], vector: u64) {
-        let pairs: Vec<_> = swaps.iter().map(|&[old, new]| (old as u64, new as u64)).collect();
-        units_swapped(&mut GameGroups, player, &pairs, vector)
+    pub(crate) fn ee_units_player_units_swapped(player: u64, swaps: &[(u64, u64)]) {
+        units_swapped(&mut GameGroups, player, swaps)
     }
 }
