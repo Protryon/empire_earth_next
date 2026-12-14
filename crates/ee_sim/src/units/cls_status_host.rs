@@ -1,47 +1,13 @@
-//! The status ticks' host in the game ([`StatusHost`] over the unit utilities' reads, the class bodies' C++ switch
-//! `EEUnitClassMoveOp` and step.rs' decisions) and the entry points the `EEUnitClass` members call (cls_status.rs).
-//! Absent from a test binary.
+//! Status effects and camouflage for live units.
 
 #![cfg(not(test))]
 
-use crate::units::cls_host::{ClsGame, EeUnitsClsIo};
+use crate::units::cls_host::ClsGame;
 use crate::units::cls_status::{self as st, Clock, StatusHost};
 use crate::units::step::{store_step_camouflage, store_step_power, EeUnitsCamoEvent, EeUnitsPowerIn, EeUnitsPowerOut};
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-
-/// `gWorld.mInCinematic`
-pub const EE_UNITS_CLS_ST_CINEMATIC_INTERVAL: i32 = 95;
-/// `EEIsCloakedEnemyOf(unit a, the current player)`
-pub const EE_UNITS_CLS_ST_CLOAKED_ENEMY: i32 = 96;
-/// `gMiniMap->MoveUnit(a, its tile, -10000, -10000)` (off it)
-pub const EE_UNITS_CLS_ST_MINI_MAP: i32 = 97;
-/// unit `a`'s `SetCloakableChain(d != 0)`
-pub const EE_UNITS_CLS_ST_CHAIN: i32 = 98;
-/// class `b`'s `UpdateCloakDetection(unit a)`
-pub const EE_UNITS_CLS_ST_CLOAK_DETECTION: i32 = 99;
-
-/// Return unit `a`'s cloaking radius after applying modifier 3 to zero.
-pub const EE_UNITS_CLS_ST_AREA_CLOAK: i32 = 102;
-/// `gWorldTable.GetFloatValue(kWorldCamouflageTiming)` into `io.f`
-pub const EE_UNITS_CLS_ST_CAMOUFLAGE_TIMING: i32 = 103;
-/// `gMiniMap->MoveUnit(a, -10000, -10000, its tile)`
-pub const EE_UNITS_CLS_ST_MINI_MAP_SHOW: i32 = 228;
-/// unit `a`'s `SetCloakedChain(d != 0)`
-pub const EE_UNITS_CLS_ST_CLOAKED_CHAIN: i32 = 229;
-/// unit `a`'s `SetOpacityChain(io.f)`
-pub const EE_UNITS_CLS_ST_OPACITY_CHAIN: i32 = 230;
-/// unit `a`'s `HasEffect(8)`
-pub const EE_UNITS_CLS_ST_HAS_AREA_CLOAK: i32 = 231;
-
-impl ClsGame {
-    fn st(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: f32) -> (i64, EeUnitsClsIo) {
-        let mut io = EeUnitsClsIo { f, ..Default::default() };
-        let r = self.call(op, a, b, c, d, &mut io);
-        (r, io)
-    }
-}
 
 impl StatusHost for ClsGame {
     fn status(&mut self, obj: u64) -> st::StatusFields {
@@ -77,14 +43,19 @@ impl StatusHost for ClsGame {
         crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
     }
     fn area_cloak_radius(&mut self, unit: u64) -> Option<i64> {
-        // the area effects' cloaking radius (modifier 3) when one covers the unit
-        if self.st(EE_UNITS_CLS_ST_HAS_AREA_CLOAK, unit, 0, 0, 0, 0.0).0 == 0 {
-            return None;
-        }
-        Some(self.st(EE_UNITS_CLS_ST_AREA_CLOAK, unit, 0, 0, 0, 0.0).0)
+        let covered = crate::units::u12a_small::has_effect(&mut crate::units::cu_body::game::Game::default(), unit, 8);
+        covered.then(|| {
+            i64::from(
+                crate::world::game_hooks::area_records()
+                    .apply_modifiers(unit, crate::tech::area_records::Modifier::Cloak),
+            )
+        })
     }
     fn camouflage_timing(&mut self) -> f32 {
-        self.st(EE_UNITS_CLS_ST_CAMOUFLAGE_TIMING, 0, 0, 0, 0, 0.0).1.f
+        f32::from_bits(crate::units::host_fwd::world_float(
+            ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32,
+            false,
+        ) as u32)
     }
     fn position(&mut self, obj: u64) -> [f32; 3] {
         self.0.position(obj)
@@ -96,7 +67,7 @@ impl StatusHost for ClsGame {
         self.0.enemy(player, id)
     }
     fn max_velocity(&mut self, unit: u64) -> f32 {
-        self.st(crate::units::cls_move_host::EE_UNITS_CLS_MV_MAX_VELOCITY, unit, 0, 0, 0, 0.0).1.p[0]
+        crate::units::pm_flight::unit_rate(unit, crate::units::pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY)
     }
     fn random(&mut self) -> f32 {
         crate::units::uc_view::physics_generate()
@@ -130,29 +101,38 @@ impl StatusHost for ClsGame {
         })
     }
     fn in_cinematic(&mut self) -> bool {
-        self.st(EE_UNITS_CLS_ST_CINEMATIC_INTERVAL, 0, 0, 0, 0, 0.0).0 != 0
+        crate::units::goal_obj::with_world_read(|t| {
+            crate::world::WorldView::global(t).is_some_and(|w| w.in_cinematic())
+        })
     }
     fn power_interval(&mut self) -> i64 {
         // `EEGetRules().mCombat.mPowerRegenerationInterval` (the C++ rules mirror these)
         i64::from(crate::tech::civ::rules().combat.power_regeneration_interval)
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
-        self.st(EE_UNITS_CLS_ST_CLOAKED_ENEMY, unit, 0, 0, 0, 0.0).0 != 0
+        let Some(current) = crate::units::goal_obj::with_world_read(|t| {
+            let w = crate::world::WorldView::global(t)?;
+            Some(w.player(w.current_player_index() as usize).map_or(0, |p| p.handle()))
+        }) else {
+            return false;
+        };
+        crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current)
     }
     fn mini_map_move(&mut self, unit: u64, show: bool) {
-        self.st(if show { EE_UNITS_CLS_ST_MINI_MAP_SHOW } else { EE_UNITS_CLS_ST_MINI_MAP }, unit, 0, 0, 0, 0.0);
+        use crate::app::minimap::live::{move_unit, Movement};
+        move_unit(unit, if show { Movement::Show } else { Movement::Hide });
     }
     fn set_cloakable_chain(&mut self, unit: u64, on: bool) {
-        self.st(EE_UNITS_CLS_ST_CHAIN, unit, 0, 0, i64::from(on), 0.0);
+        crate::units::player_rest::game::ee_units_cloak_chain(unit, 0, on);
     }
     fn set_cloaked_chain(&mut self, unit: u64, on: bool) {
-        self.st(EE_UNITS_CLS_ST_CLOAKED_CHAIN, unit, 0, 0, i64::from(on), 0.0);
+        crate::units::player_rest::game::ee_units_cloak_chain(unit, 1, on);
     }
     fn set_opacity_chain(&mut self, unit: u64, opacity: f32) {
-        self.st(EE_UNITS_CLS_ST_OPACITY_CHAIN, unit, 0, 0, 0, opacity);
+        crate::units::uca_air::opacity_chain(unit, opacity);
     }
     fn cloak_detection(&mut self, class: u64, unit: u64) {
-        self.st(EE_UNITS_CLS_ST_CLOAK_DETECTION, unit, class, 0, 0, 0.0);
+        ee_units_st_cloak_detection(class, unit);
     }
     fn noting(&mut self) -> bool {
         crate::units::notes::noting()
