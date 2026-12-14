@@ -28,7 +28,6 @@ enum Field {
     HitPoints,
     Goal,
     SignedId,
-    FiresOverWalls,
     X,
     Y,
     MaxHp,
@@ -49,8 +48,6 @@ enum Field {
     Domains,
     Height,
     TileSize,
-    AmmoType,
-    ClassShootsHigh,
     LastResource,
     UnitType,
     Deletable,
@@ -59,8 +56,6 @@ enum Field {
     CargoRoom,
     PlainWall,
     UnitCategory,
-    ComplexCommand,
-    ComplexAnimation,
     ComplexHp,
     ComplexMaxHp,
     Scale,
@@ -179,7 +174,6 @@ impl Field {
             Goal => unit().and_then(|u| u.complex.mGoalState).map_or(0, crate::ids::GoalId::to_raw) as i64,
             SignedId if a == 0 => -2,
             SignedId => unit().map_or(0, |u| u.rts.mUnitID as i32 as i64),
-            FiresOverWalls => stats(a).map_or(0, |s| i64::from(s.fields.mCanFireOverWalls)),
             X => unit().map_or(0, |u| u.rts.mTileX as i64),
             Y => unit().map_or(0, |u| u.rts.mTileY as i64),
             MaxHp => stats(a).map_or(0, |s| s.fields.mMaxHitPoints as i64),
@@ -220,8 +214,6 @@ impl Field {
             Domains => by_handle(a).map_or(0, |c| c.fields.mDomains as i64),
             Height => unit().map_or(0, |u| u.complex.mHeight.to_bits() as i64),
             TileSize => by_handle(a).map_or(0, |c| c.fields.mTileSize as i64),
-            AmmoType => by_handle(a).map_or(0, |c| c.fields.mAmmoType as i64),
-            ClassShootsHigh => i64::from(by_handle(a).is_some_and(|c| c.fields.mShootsHigh)),
             LastResource => unit().map_or(0, |u| w.units().handle_of_opt(u.complex.mLastResource) as i64),
             UnitType => class().map_or(0, |c| c.fields.mUnitType as i64),
             Deletable => i64::from(class().is_some_and(|c| c.fields.mIsDeletable)),
@@ -230,15 +222,6 @@ impl Field {
             CargoRoom => unit().map_or(0, |u| u.complex.mCargoRoom as i64),
             PlainWall => i64::from(class().is_some_and(|c| c.fields.mIsWall && !c.fields.mIsTower)),
             UnitCategory => class().map_or(0, |c| c.fields.mCategory as i64),
-            ComplexCommand => unit_in(w, complex())
-                .and_then(|u| {
-                    crate::units::script::action_kind_in(
-                        &w.scripts,
-                        crate::ids::ActionHandle::opt_u64(u.complex.mCommand),
-                    )
-                })
-                .map_or(0, |kind| kind as i32 as i64),
-            ComplexAnimation => unit_in(w, complex()).map_or(0, |u| u.complex.mAnimation as i32 as i64),
             ComplexHp => unit_in(w, complex()).map_or(0, |u| u.unit.mHitPoints as i64),
             ComplexMaxHp => stats(complex()).map_or(0, |s| s.fields.mMaxHitPoints as i64),
             Scale => stats(a).map_or(0, |s| s.fields.mScale.to_bits() as i64),
@@ -316,14 +299,13 @@ impl Edit {
 /// Unit-body record reads and edits.
 pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
     use crate::units::uu_body::{
-        EE_UNITS_UB_AMMO_TYPE, EE_UNITS_UB_CATEGORY, EE_UNITS_UB_CLASS_OF_TYPE, EE_UNITS_UB_CLASS_TECHNOLOGY,
-        EE_UNITS_UB_CLASS_TYPE, EE_UNITS_UB_COLLISION_STATE, EE_UNITS_UB_COMPLEX_OF, EE_UNITS_UB_DOMAINS,
-        EE_UNITS_UB_FIRES_OVER_WALLS, EE_UNITS_UB_GOAL_STATE, EE_UNITS_UB_HEIGHT, EE_UNITS_UB_HIT_FRACTION,
-        EE_UNITS_UB_HIT_POINTS, EE_UNITS_UB_IS_BUILT, EE_UNITS_UB_IS_PAID_FOR, EE_UNITS_UB_IS_TOWER,
-        EE_UNITS_UB_IS_WALL, EE_UNITS_UB_MAX_HIT_POINTS, EE_UNITS_UB_NEXT_PART, EE_UNITS_UB_PLAYER_OF,
-        EE_UNITS_UB_PREVIOUS_PART, EE_UNITS_UB_PRODUCTION_TIME, EE_UNITS_UB_PURCHASED_AT, EE_UNITS_UB_PURCHASED_COUNT,
-        EE_UNITS_UB_SHOOTS_HIGH, EE_UNITS_UB_SHUTDOWN, EE_UNITS_UB_TILE_SIZE, EE_UNITS_UB_TILE_X, EE_UNITS_UB_TILE_Y,
-        EE_UNITS_UB_UNIT_CLASS,
+        EE_UNITS_UB_CATEGORY, EE_UNITS_UB_CLASS_OF_TYPE, EE_UNITS_UB_CLASS_TECHNOLOGY, EE_UNITS_UB_CLASS_TYPE,
+        EE_UNITS_UB_COLLISION_STATE, EE_UNITS_UB_COMPLEX_OF, EE_UNITS_UB_DOMAINS, EE_UNITS_UB_GOAL_STATE,
+        EE_UNITS_UB_HEIGHT, EE_UNITS_UB_HIT_FRACTION, EE_UNITS_UB_HIT_POINTS, EE_UNITS_UB_IS_BUILT,
+        EE_UNITS_UB_IS_PAID_FOR, EE_UNITS_UB_IS_TOWER, EE_UNITS_UB_IS_WALL, EE_UNITS_UB_MAX_HIT_POINTS,
+        EE_UNITS_UB_NEXT_PART, EE_UNITS_UB_PLAYER_OF, EE_UNITS_UB_PREVIOUS_PART, EE_UNITS_UB_PRODUCTION_TIME,
+        EE_UNITS_UB_PURCHASED_AT, EE_UNITS_UB_PURCHASED_COUNT, EE_UNITS_UB_SHUTDOWN, EE_UNITS_UB_TILE_SIZE,
+        EE_UNITS_UB_TILE_X, EE_UNITS_UB_TILE_Y, EE_UNITS_UB_UNIT_CLASS,
     };
     if let Some(edit) = Edit::body(op, c) {
         return Some(edit_field(edit, a));
@@ -356,9 +338,6 @@ pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
         EE_UNITS_UB_HEIGHT => Field::Height,
         EE_UNITS_UB_GOAL_STATE => Field::Goal,
         EE_UNITS_UB_TILE_SIZE => Field::TileSize,
-        EE_UNITS_UB_AMMO_TYPE => Field::AmmoType,
-        EE_UNITS_UB_SHOOTS_HIGH => Field::ClassShootsHigh,
-        EE_UNITS_UB_FIRES_OVER_WALLS => Field::FiresOverWalls,
         EE_UNITS_UB_CLASS_OF_TYPE => Field::ClassAt(c),
         EE_UNITS_UB_SHUTDOWN => return Some(i64::from(ee_base::util::system::ee_util_shutdown_in_progress())),
         _ => return None,
@@ -423,7 +402,6 @@ pub(crate) mod calls {
 
     use crate::units::cu_small::game::ee_units_cu_small;
     use crate::units::dm_body::game::ee_units_dm_body;
-    use crate::units::uu_search::game::ee_units_sr_search_along_list;
 
     fn p(handle: u64) -> *mut c_void {
         std::ptr::with_exposed_provenance_mut(handle as usize)
@@ -434,29 +412,16 @@ pub(crate) mod calls {
     }
 
     /// Unit-body queries.
-    pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<i64> {
+    pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
         use crate::units::cu_small::{EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_CU_S_DO_IGNORE_TARGET};
         use crate::units::dm_body::EE_UNITS_DM_DO_ADD_FOR_UNSEEN;
         use crate::units::uu_body::{
             EE_UNITS_UB_ADD_FOR_UNSEEN, EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_UB_CLEAR_BLOCKING,
             EE_UNITS_UB_CLEAR_BUILD_TARGETS, EE_UNITS_UB_DROP_PATH, EE_UNITS_UB_DROP_UNSUITED_GOALS,
             EE_UNITS_UB_IGNORE_TARGET, EE_UNITS_UB_NUM_POWERS, EE_UNITS_UB_OUTERMOST_CARRIER, EE_UNITS_UB_PLAY_EFFECT,
-            EE_UNITS_UB_REPLACE_RESEARCH, EE_UNITS_UB_SEARCH_ALONG_LIST, EE_UNITS_UB_SET_ANIMATION_OF,
-            EE_UNITS_UB_START_COMMAND_OF,
+            EE_UNITS_UB_REPLACE_RESEARCH,
         };
         Some(match op {
-            EE_UNITS_UB_START_COMMAND_OF | EE_UNITS_UB_SET_ANIMATION_OF => {
-                let start = op == EE_UNITS_UB_START_COMMAND_OF;
-                let field = if start { super::Field::ComplexCommand } else { super::Field::ComplexAnimation };
-                let value = super::read_field(field, b);
-                let mut host = crate::units::cu_body::game::Game::default();
-                if start {
-                    crate::units::cu_body::start_action(&mut host, a, value);
-                } else {
-                    crate::units::cu_body::set_animation(&mut host, a, value, -1, false);
-                }
-                0
-            }
             EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES => {
                 ee_units_cu_small(EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES, p(a), std::ptr::null_mut(), 0);
                 0
@@ -505,9 +470,6 @@ pub(crate) mod calls {
             EE_UNITS_UB_OUTERMOST_CARRIER => {
                 crate::units::cu_inline::ee_units_cu_outermost_carrier(ptr_mut(a)) as usize as i64
             }
-            EE_UNITS_UB_SEARCH_ALONG_LIST => {
-                ee_units_sr_search_along_list(a, c as i32 as i32, d as i32 as i32, f32::from_bits(e as u32)) as i64
-            }
             EE_UNITS_UB_NUM_POWERS => crate::tech::civ::ee_tech_civ_power_count() as i64,
             _ => return None,
         })
@@ -555,31 +517,25 @@ pub(crate) mod views {
 
     /// `gPhysics->mNumTicksDone` (0 before the physics exists): the UUTL record's tick.
     pub(crate) fn ticks() -> u32 {
-        read(|t| WorldView::global(t).and_then(|w| crate::units::rec::physics_saved(&w)).map_or(0, |p| p.mNumTicksDone))
+        crate::units::rec::current_tick().number
     }
 
     /// Unit-body queries.
-    pub(crate) fn ub(op: i32, a: u64, c: i64, area: [i32; 4]) -> Option<i64> {
+    pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
         use crate::units::uu_body::{
             EE_UNITS_UB_COMMAND, EE_UNITS_UB_CURRENT_PLAYER, EE_UNITS_UB_FIRST_UNIT, EE_UNITS_UB_GOAL_KIND,
             EE_UNITS_UB_LOADING_SAVED_GAME, EE_UNITS_UB_NUM_PLAYERS, EE_UNITS_UB_PLAYER_AT, EE_UNITS_UB_PLAYER_ID,
-            EE_UNITS_UB_SUM_OTHERS_INFLUENCE, EE_UNITS_UB_TILE_NODE,
+            EE_UNITS_UB_TILE_NODE,
         };
         let a = a as usize;
         read(|t| {
             Some(match op {
                 EE_UNITS_UB_PLAYER_AT
-                | EE_UNITS_UB_SUM_OTHERS_INFLUENCE
                 | EE_UNITS_UB_CURRENT_PLAYER
                 | EE_UNITS_UB_NUM_PLAYERS
                 | EE_UNITS_UB_LOADING_SAVED_GAME => {
                     let world = WorldView::global(t)?;
                     match op {
-                        EE_UNITS_UB_SUM_OTHERS_INFLUENCE => {
-                            let Some((table, size)) = world.influence_table() else { return Some(0) };
-                            crate::units::uu_body::influence_rect(area, size)
-                                .map_or(0, |rect| i64::from(table.sum_others_value(c as u32, rect)))
-                        }
                         EE_UNITS_UB_PLAYER_AT => world.player(c as usize).map_or(0, |p| p.handle() as i64),
                         EE_UNITS_UB_CURRENT_PLAYER => world.current_player().map_or(0, |p| p.handle() as i64),
                         EE_UNITS_UB_NUM_PLAYERS => world.num_players() as i64,
@@ -680,8 +636,11 @@ mod tests {
         assert_eq!(Field::PreviousPart.read_in(&w, b), a as i64);
         assert_eq!(Field::ComplexBuilt.read_in(&w, a), 1);
         assert_eq!(Field::ComplexHp.read_in(&w, a), 15);
-        assert_eq!(Field::ComplexAnimation.read_in(&w, a), 7);
-        assert_eq!(Field::ComplexCommand.read_in(&w, a), 0);
+        use super::super::uu_body::{wall_state, WallState};
+        let mut gate = UnitClass::new();
+        gate.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryGate as u32;
+        assert_eq!(wall_state(&w, searcher, w.class(class).unwrap()), Some(WallState::Animation(7)));
+        assert_eq!(wall_state(&w, searcher, &gate), Some(WallState::GateCommand(0)));
         assert_eq!(Field::ComplexMaxHp.read_in(&w, a), 60);
         assert_eq!(Field::HitFraction.read_in(&w, b), i64::from(0.25_f32.to_bits()));
         w.units_mut().remove(second);
@@ -689,7 +648,7 @@ mod tests {
         assert_eq!(Field::HasComplex.read_in(&w, a), 1);
         assert_eq!(Field::Complex.read_in(&w, a), 0);
         assert_eq!(Field::ComplexMaxHp.read_in(&w, a), 0);
-        assert_eq!(Field::ComplexAnimation.read_in(&w, a), 0);
+        assert_eq!(wall_state(&w, unit_in(&w, a).unwrap(), w.class(class).unwrap()), Some(WallState::Animation(0)));
         assert_eq!(Field::Paid.read_in(&w, b), 0);
         assert_eq!(Field::ClassAt(-1).read_in(&w, 0), 0);
     }

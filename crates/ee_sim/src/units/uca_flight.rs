@@ -142,13 +142,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         crate::world::unit_fields::behavior_fields(behavior).is_some_and(|b| b.mCanTargetEnemies)
     }
     fn nearby_target(&mut self, unit: u64, tile: [i32; 2], radius: f32) -> u64 {
-        crate::units::uu_body::find_target_near(
-            &mut crate::units::uu_body::game::host(),
-            unit,
-            i64::from(tile[0]),
-            i64::from(tile[1]),
-            radius,
-        )
+        crate::units::uu_body::find_target_near(&mut crate::units::uu_body::game::host(), unit, tile, radius)
     }
     fn set_attack_target(&mut self, goal: u64, enemy: u64) {
         goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::SetTarget, (enemy, 0));
