@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 /// `sequences`; the searches answer `placed` and record their arguments.
 #[derive(Default)]
 struct Mock {
+    lines: Vec<(u64, [i32; 2])>,
+    moved: Vec<(u64, [f32; 3])>,
     coords: [i32; 2],
     queued: u64,
     targets: BTreeMap<u64, u64>,
@@ -59,7 +61,23 @@ impl Mock {
     }
 }
 
+impl Production for Mock {
+    fn production_line(&mut self, created: u64, to: [i32; 2]) -> Vec<(i32, i32)> {
+        self.lines.push((created, to));
+        vec![(1, 0), (3, 0), (4, 0)]
+    }
+    fn set_goal_location(&mut self, goal: u64, at: [f32; 3]) {
+        self.moved.push((goal, at));
+    }
+}
 impl UcHost for Mock {
+    fn new_location(&mut self, at: [f32; 3]) -> u64 {
+        assert_eq!(at, [5.5, 6.5, 0.]);
+        80
+    }
+    fn physical_position(&mut self, _: u64) -> [f32; 3] {
+        [4.0, 3.0, 0.]
+    }
     fn tile_coords(&mut self, _unit: u64) -> [i32; 2] {
         self.coords
     }
@@ -174,19 +192,17 @@ fn the_queued_goals_are_handed_on() {
         .sequence(EE_UNITS_UC_QUEUE_GOAL, 0, &[71, 72])
         .answer(EE_UNITS_UC_GOAL_SUITS, 71, 1)
         .with_goal_kind(71, 4)
-        .answer(EE_UNITS_UC_NEW_LOCATION, 0, 80)
         .with_goal_kind(80, 1)
-        .answer(EE_UNITS_UC_LINE_LEN, 0, 2)
-        .answer(EE_UNITS_UC_LINE_X, 0, 3)
         .answer(EE_UNITS_UC_OUTER_SPHERE, 9, i64::from(0.25f32.to_bits()))
         .answer(EE_UNITS_UC_GOAL_STATE, 9, 1);
-    h.standable.push((3, 0));
+    h.standable.extend([(1, 0), (3, 0)]);
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     assert!(h.log.contains(&(EE_UNITS_UC_ADD_BUILD_TARGET, 9, 71, 0)));
-    assert!(h.log.contains(&(EE_UNITS_UC_TILE_LINE, 9, 5, 6)), "the goal point's floor");
+    assert_eq!(h.lines, [(9, [5, 6])]);
     let moved = h.finds.last().unwrap();
     assert_eq!((moved.unit, moved.rings, moved.flags), (9, 2, [true, true, true, false]));
-    assert_eq!(h.count(EE_UNITS_UC_GOAL_SET_LOCATION), 1);
+    assert_eq!(h.moved, [(80, [7., 0., 0.])]);
+    assert_eq!((moved.x, moved.y, moved.point), (3, 0, [4., 3., 0.]));
     assert!(h.log.contains(&(EE_UNITS_UC_QUEUE_GOAL_ON, 9, 80, 0)));
     assert_eq!(h.count(EE_UNITS_UC_QUEUE_GOAL_ON), 1);
     assert_eq!(h.count(EE_UNITS_UC_START_GOAL_ACTION), 1);

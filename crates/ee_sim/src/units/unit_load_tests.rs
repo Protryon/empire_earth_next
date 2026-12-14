@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::unit_save::stream::*;
+
 use crate::units::unit_save::*;
 
 /// A file of primitive values: the saves push, the loads pop (a read past the end fails, leaving the old value);
@@ -10,14 +10,47 @@ struct File {
     loaded: Option<Box<crate::world::Unit>>,
     live: Option<crate::units::dop_load::EeUnitsLiveState>,
     data: std::collections::VecDeque<(i64, u32, u8)>,
-    log: Vec<(i32, u32, i64)>,
+    log: Vec<&'static str>,
     fail_at: Option<usize>,
     reads: usize,
 }
 
 impl crate::units::save_prim::SaveIo for File {
     fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
-        record(field, |tag, io| self.op(tag, 0, io))
+        use crate::units::save_prim::Primitive::*;
+        let slot = match field {
+            WriteU32(v) => (i64::from(v), 0, 0),
+            WriteI32(v) => (i64::from(v), 0, 0),
+            WriteF32(v) => (0, v.to_bits(), 0),
+            WriteBool(v) => (0, 0, u8::from(v)),
+            WriteU16(v) => (i64::from(v), 0, 0),
+            read => {
+                self.log.push(match &read {
+                    ReadU32(_) => "u32",
+                    ReadI32(_) => "i32",
+                    ReadU16(_) => "u16",
+                    ReadF32(_) => "f32",
+                    ReadBool(_) => "bool",
+                    _ => unreachable!(),
+                });
+                self.reads += 1;
+                if self.fail_at == Some(self.reads) {
+                    return 1;
+                }
+                let Some((i, f, b)) = self.data.pop_front() else { return 1 };
+                match read {
+                    ReadU32(v) => *v = i as u32,
+                    ReadI32(v) => *v = i as i32,
+                    ReadU16(v) => *v = i as u16,
+                    ReadF32(v) => *v = f32::from_bits(f),
+                    ReadBool(v) => *v = b != 0,
+                    _ => unreachable!(),
+                }
+                return 0;
+            }
+        };
+        self.data.push_back(slot);
+        0
     }
 }
 impl crate::units::dop_load::Restore for File {
@@ -104,63 +137,94 @@ impl Loader for File {
         0
     }
 }
-impl SaveHost for File {
-    fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
-        self.log.push((op, index, io.i));
-        match op {
-            w if is_write(w) => {
-                self.data.push_back((io.i, io.f.to_bits(), io.b));
-                0
-            }
-            EE_UNITS_UNIT_SAVE_MAX => {
-                io.i = 100;
-                0
-            }
-            EE_UNITS_UNIT_SAVE_ID => {
-                io.i = 500 + i64::from(index);
-                0
-            }
-            // the C++ sides that are not symmetric: the turret section writes a count the load reads itself (here
-            // none), the goal queues' load section reads the two effect handles the save wrote, the contact point's
-            // load parts read the floats the save wrote
-            EE_UNITS_UNIT_SAVE_SECTION if index == EE_UNITS_UNIT_SAVE_SECTION_TURRET_ANGLES => {
-                self.data.push_back((0, 0, 0));
-                0
-            }
-            // the containers' save sections (the views' in the game) of an empty container: the count alone
-            EE_UNITS_UNIT_SAVE_SECTION
-                if [
-                    EE_UNITS_UNIT_SAVE_SECTION_BUILD_QUEUE,
-                    EE_UNITS_UNIT_SAVE_SECTION_CITIZEN_QUEUE,
-                    EE_UNITS_UNIT_SAVE_SECTION_CARGO,
-                    EE_UNITS_UNIT_SAVE_SECTION_HELD_UNITS,
-                    EE_UNITS_UNIT_SAVE_SECTION_UNIT_VARIABLES,
-                ]
-                .contains(&index) =>
-            {
-                self.data.push_back((0, 0, 0));
-                0
-            }
-            r if is_read(r) => {
-                self.reads += 1;
-                if self.fail_at == Some(self.reads) {
-                    return 1;
-                }
-                match self.data.pop_front() {
-                    Some((i, f, b)) => {
-                        io.i = i;
-                        io.f = f32::from_bits(f);
-                        io.b = b;
-                        0
-                    }
-                    None => 1,
-                }
-            }
-            _ => 0,
+impl Writer for File {
+    fn maximum(&mut self, _: Maximum) -> i64 {
+        100
+    }
+    fn id(&mut self, key: SavedId) -> i64 {
+        match key {
+            SavedId::PatrolGroup => 502,
+            SavedId::LastResource => 515,
+            SavedId::Herd => 512,
+            _ => 500,
         }
     }
+    fn scale(&mut self) -> f32 {
+        0.
+    }
+    fn contact(&mut self, _: usize) -> f32 {
+        0.
+    }
+    fn collision_tile(&mut self) -> (i64, i64) {
+        (0, 0)
+    }
+    fn save_build_queue(&mut self) -> i32 {
+        self.data.push_back((0, 0, 0));
+        0
+    }
+    fn save_citizen_queue(&mut self) -> i32 {
+        self.data.push_back((0, 0, 0));
+        0
+    }
+    fn save_cargo(&mut self) -> i32 {
+        self.data.push_back((0, 0, 0));
+        0
+    }
+    fn save_waypoints(&mut self) -> i32 {
+        0
+    }
+    fn save_turret_angles(&mut self) -> i32 {
+        self.data.push_back((0, 0, 0));
+        0
+    }
+    fn save_goal_queues(&mut self) -> i32 {
+        0
+    }
+    fn save_held_units(&mut self) -> i32 {
+        self.data.push_back((0, 0, 0));
+        0
+    }
+    fn save_unit_variables(&mut self) -> i32 {
+        self.data.push_back((0, 0, 0));
+        0
+    }
+    fn save_ignored_targets(&mut self) -> i32 {
+        0
+    }
+    fn save_bounded_path_tiles(&mut self) -> i32 {
+        0
+    }
+    fn save_contacts(&mut self) -> i32 {
+        0
+    }
+    fn save_projectile_start(&mut self) -> i32 {
+        0
+    }
+    fn save_location(&mut self) -> i32 {
+        0
+    }
+    fn save_angular_velocity(&mut self) -> i32 {
+        0
+    }
+    fn save_orientation(&mut self) -> i32 {
+        0
+    }
+    fn save_pair(&mut self) -> i32 {
+        0
+    }
+    fn save_color(&mut self) -> i32 {
+        0
+    }
+    fn save_fire_effect(&mut self) -> i32 {
+        0
+    }
+    fn save_path(&mut self) -> i32 {
+        0
+    }
+    fn save_last_map_position(&mut self) -> i32 {
+        0
+    }
 }
-
 fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFields) {
     let rts = EeUnitsRtsUnitFields {
         mTileX: 40,
@@ -277,11 +341,8 @@ fn a_failed_read_goes_on_at_the_original_labels() {
     let mut c2 = EeUnitsComplexUnitFields::default();
     let base = unit_load(&mut f, &mut r2, &mut u2);
     complex_load_rest(&mut f, &mut c2, &NOW, base);
-    let reads: Vec<usize> = f.log.iter().enumerate().filter(|(_, e)| is_read(e.0)).map(|(i, _)| i).collect();
-    let after = &f.log[reads[height_at - 1] + 1..];
-    // no further reads of the height's chain: the next read is LoadFlags' unsigned long
-    let next = after.iter().find(|e| is_read(e.0)).unwrap();
-    assert_eq!(next.0, READ_U32);
+    // On height failure, the flags tail starts with conversion time.
+    assert_eq!(f.log[height_at], "u32");
     assert_eq!(c2.mVelocity, 0.0);
     // EEUnit::Load failing: straight to LoadFinalVersions (no section)
     let mut f = File::default();

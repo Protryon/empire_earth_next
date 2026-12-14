@@ -33,7 +33,6 @@ pub(crate) struct Scratch {
     regenerate: EeCombatRegenerateOut,
     handle: EeUnitsEffectHandle,
     tile: Tile,
-    line: Vec<Tile>,
     pub(super) surrounding: Vec<Tile>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.
     pub(super) tags: Vec<crate::geom::graphic::Tag>,
@@ -171,14 +170,7 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
 }
 
 /// The statement `op` when it is one of the scratch values'.
-pub(crate) fn scratch_view(
-    scratch: &mut Scratch,
-    x: &Ctx<'_>,
-    op: i32,
-    b: i64,
-    c: i64,
-    f: &mut [f32; 4],
-) -> Option<i64> {
+pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     let interval = || crate::tech::civ::rules().combat.regeneration_interval;
     Some(match op {
         EE_UNITS_UC_TAG_LIST | EE_UNITS_UC_RIPPLE_TAGS | EE_UNITS_UC_FIND_TURRET_PART => {
@@ -366,22 +358,6 @@ pub(crate) fn scratch_view(
             crate::units::uu_body::game::transfer_passengers(x.a, x.unit);
             0
         }
-        // ProduceUnit's tile line: from unit a's tile to (b, c), both ends, thin (EEGetTileLine; uu_line.rs)
-        EE_UNITS_UC_LINE_RESET => {
-            scratch.line.clear();
-            0
-        }
-        EE_UNITS_UC_TILE_LINE => {
-            let (tx, ty) = x.o()?.tile_xy();
-            let mut h = crate::units::uu_line::game_host();
-            let line =
-                crate::units::uu_line::tile_line_recorded(&mut h, tx as i32, ty as i32, b as i32, c as i32, true, true);
-            scratch.line = line.iter().map(|&(x, y)| [x, y]).collect();
-            0
-        }
-        EE_UNITS_UC_LINE_LEN => scratch.line.len() as i64,
-        EE_UNITS_UC_LINE_X => scratch.line.get(b as usize).map_or(0, |t| i64::from(t[0])),
-        EE_UNITS_UC_LINE_Y => scratch.line.get(b as usize).map_or(0, |t| i64::from(t[1])),
         EE_UNITS_UC_R_VEC_TILES_CLEAR => {
             scratch.surrounding.clear();
             0
