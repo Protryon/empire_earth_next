@@ -82,7 +82,7 @@ pub fn reset() {
         e.collision_model = set_entry_model(&mut e.model, None);
     }
     k.count = 0;
-    k.viewport = *super::records::at_head_mut::<GeViewport>(super::rast::frame_viewport() as P, 0);
+    k.viewport = super::rast::frame_viewport();
     k.orthographic = super::orthographic();
     k.show_hidden = super::global_objects::with_pref(|p| p.mL5BC);
 }

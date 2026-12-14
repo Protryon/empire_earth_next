@@ -52,7 +52,6 @@ pub struct GameHost {
     pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
-    pub ee_units_uu_host_sound_view: fn([f32; 3]) -> crate::units::uu_world::SoundProjection,
     pub world_line: fn() -> ee_base::math::types::Ge3DLine,
     pub ee_units_uc_host: fn(crate::units::uc_class::UnitClassRequest<'_>) -> i64,
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),

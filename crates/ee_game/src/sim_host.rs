@@ -35,7 +35,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     insurance_notice: crate::gamecpp::unit_complex_host::insurance_notice,
     complex_service: crate::gamecpp::unit_complex_host::service,
     ee_gamecpp_calamity_class_can_cast: crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_can_cast,
-    ee_units_uu_host_sound_view: crate::gamecpp::utilities::project_sound,
     world_line: || crate::gamecpp::records::g_rts().mLine,
     ee_units_uc_host: crate::gamecpp::unit_class_host::uc_host,
     apply_unit_action: crate::gamecpp::unit_ai_host::apply_unit_action,

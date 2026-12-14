@@ -780,7 +780,7 @@ pub fn path_length_to(unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -
 /// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
 pub(crate) fn compute_sound(volume: f32, at: [f32; 3]) -> [f32; 3] {
     let view = uu_world::sound_view(crate::units::uu_host::sound_camera(Some(at)), || {
-        (crate::host::game().ee_units_uu_host_sound_view)(at)
+        uu_world::project_sound(&crate::world::game_hooks::shared().camera, at)
     });
     let _n = Note::begin(82);
     uu_world::sound_parameters(&view, volume, at)
