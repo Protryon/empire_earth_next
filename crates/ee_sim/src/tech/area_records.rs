@@ -375,7 +375,7 @@ mod tests {
         let a = WorldAccess::new(crate::World::new());
         let b = WorldAccess::new(crate::World::new());
         let areas = a.areas();
-        a.update(|world| assert!(std::sync::Arc::ptr_eq(&world.area_records, &a.areas())));
+        a.update(|world| assert!(std::sync::Arc::ptr_eq(&world.shared.areas, &a.areas())));
         assert!(!std::sync::Arc::ptr_eq(&areas, &b.areas()));
     }
 

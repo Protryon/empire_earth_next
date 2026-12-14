@@ -134,6 +134,11 @@ fn cell() -> &'static WorldCell {
     WORLD.get_or_init(WorldCell::new)
 }
 
+/// Records that remain available during drawing and reentrant teardown.
+pub fn shared() -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
+    cell().world.lock().shared()
+}
+
 /// Marks whether `gWorld`'s lock lifecycle has been initialized (`RTSWorld::RTSWorld`).
 pub fn mark_lock_ready(ready: bool) {
     cell().lock_ready.store(ready, Ordering::Release);
@@ -281,7 +286,7 @@ pub(crate) fn read_request(caller: &'static Location<'static>, request: ee_sim::
     use ee_sim::world::game_hooks::ReadRequest;
     match request {
         ReadRequest::State(f) => with_world_at(caller, f),
-        ReadRequest::Areas(slot) => *slot = Some(cell().world.lock().areas()),
+        ReadRequest::Shared(slot) => *slot = Some(shared()),
         ReadRequest::Recording(slot) => *slot = Some(cell().world.lock().recording()),
     }
 }
