@@ -17,6 +17,16 @@ struct Citizen {
 }
 
 impl UcHost for Citizen {
+    fn start_unit_action(&mut self, u: u64, a: i64) {
+        self.base.start_unit_action(u, a)
+    }
+    fn unit_action_changed(&mut self, u: u64) {
+        self.base.unit_action_changed(u)
+    }
+    fn class_action_changed(&mut self, c: u64, u: u64) {
+        self.base.class_action_changed(c, u)
+    }
+
     fn world_position(&mut self, unit: u64) -> [f32; 3] {
         self.base.world_position(unit)
     }
@@ -88,7 +98,7 @@ fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
     let mut h =
         Citizen { base: Mock::default().answer(EE_UNITS_UC_HIT_POINTS, 10), goals: vec![4, 1], ..Default::default() };
     play_unit_effect(&mut h, 1, 2, 77);
-    assert_eq!(h.base.args(EE_UNITS_UC_START_ACTION_SELF), [(0, ACTION_IDLE, 0)]);
+    assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
     assert_eq!(h.completed, [77]);
     assert!(h.placed.is_empty() && h.sounds.is_empty());
 }
@@ -101,7 +111,7 @@ fn a_unit_removed_by_its_research_gets_the_epoch_media() {
         ..Default::default()
     };
     play_unit_effect(&mut h, 1, 2, 77);
-    assert!(!h.base.has(EE_UNITS_UC_START_ACTION_SELF));
+    assert!(h.base.start_actions.is_empty());
     assert_eq!(h.placed, [8, 9]);
     assert_eq!(h.sounds, [(5, [0.5, 0., -1.]), (6, [0.5, 0., 1.])]);
 }
@@ -178,6 +188,16 @@ enum Event {
 }
 use Event::*;
 impl UcHost for Priest {
+    fn start_unit_action(&mut self, u: u64, a: i64) {
+        self.base.start_unit_action(u, a)
+    }
+    fn unit_action_changed(&mut self, u: u64) {
+        self.base.unit_action_changed(u)
+    }
+    fn class_action_changed(&mut self, c: u64, u: u64) {
+        self.base.class_action_changed(c, u)
+    }
+
     fn world_position(&mut self, unit: u64) -> [f32; 3] {
         self.base.world_position(unit)
     }
@@ -315,7 +335,7 @@ fn a_priest_stops_converting_an_ally() {
     let mut h = Priest::default();
     update_conversion(&mut h, 1, 2, convert);
     assert_eq!(h.events, [Release, Clear]);
-    assert_eq!(h.base.args(EE_UNITS_UC_START_ACTION_SELF), [(0, ACTION_IDLE, 0)]);
+    assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
 }
 
 #[test]

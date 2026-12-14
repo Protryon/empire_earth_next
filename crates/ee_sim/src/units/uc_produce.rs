@@ -443,7 +443,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
         }
         if p.a(EE_UNITS_UC_GOAL_STATE, created) != 0 {
             p.a(EE_UNITS_UC_START_GOAL_ACTION, created);
-            p.a(EE_UNITS_UC_ACTION_CHANGED, created);
+            p.h.unit_action_changed(created);
         }
     }
     if p.s(EE_UNITS_UC_PRODUCER_IS_CURRENT) != 0 {

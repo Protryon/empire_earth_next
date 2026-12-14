@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 /// `sequences`; the searches answer `placed` and record their arguments.
 #[derive(Default)]
 struct Mock {
+    started: Vec<(u64, i64)>,
+    changed: Vec<u64>,
     lines: Vec<(u64, [i32; 2])>,
     moved: Vec<(u64, [f32; 3])>,
     coords: [i32; 2],
@@ -71,6 +73,13 @@ impl Production for Mock {
     }
 }
 impl UcHost for Mock {
+    fn start_unit_action(&mut self, u: u64, a: i64) {
+        self.started.push((u, a))
+    }
+    fn unit_action_changed(&mut self, u: u64) {
+        self.changed.push(u)
+    }
+
     fn new_location(&mut self, at: [f32; 3]) -> u64 {
         assert_eq!(at, [5.5, 6.5, 0.]);
         80

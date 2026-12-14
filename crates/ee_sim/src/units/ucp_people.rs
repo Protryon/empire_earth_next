@@ -75,8 +75,8 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64, t
     let stop = s.h.queue_requires_idle(unit);
     s.h.edit_unit(unit, UnitEdit::ClearResourceAmount);
     if stop {
-        s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_IDLE);
-        s.s(EE_UNITS_UC_ACTION_CHANGED_SELF);
+        s.h.start_unit_action(unit, ACTION_IDLE);
+        s.h.unit_action_changed(unit);
     }
     s.s(EE_UNITS_UC_PLAY_NO_EFFECT);
     s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
@@ -183,9 +183,9 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         s.h.clear_goals(unit);
         hide_conversion(s.h, class, unit);
         if s.h.current_goal(s.unit) == 0 {
-            s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_IDLE);
+            s.h.start_unit_action(unit, ACTION_IDLE);
         }
-        s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
+        s.h.class_action_changed(s.class, s.unit);
         return;
     }
     if s.h.indicator(unit) == u32::MAX {

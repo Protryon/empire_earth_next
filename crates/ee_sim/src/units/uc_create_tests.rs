@@ -220,7 +220,8 @@ fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
 fn a_created_unit_is_set_up_in_order() {
     let mut h = Mock::default();
     base_unit_created(&mut h, 1, 2);
-    assert_eq!(h.ops(), [EE_UNITS_UC_SET_FULL_HIT_POINTS, EE_UNITS_UC_CLASS_ACTION_CHANGED]);
+    assert_eq!(h.ops(), [EE_UNITS_UC_SET_FULL_HIT_POINTS]);
+    assert_eq!(h.class_actions, [(1, 2, 1, 4)]);
     assert_eq!(h.start_actions[0].1, ACTION_IDLE);
     assert_eq!(
         h.edits,

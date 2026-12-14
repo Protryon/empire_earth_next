@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    started: Vec<(u64, i64)>,
+    changed: Vec<u64>,
     coords: [i32; 2],
     physics: bool,
     edits: Vec<(u64, UnitEdit)>,
@@ -35,6 +37,13 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn start_unit_action(&mut self, u: u64, a: i64) {
+        self.started.push((u, a))
+    }
+    fn unit_action_changed(&mut self, u: u64) {
+        self.changed.push(u)
+    }
+
     fn physical_position(&mut self, unit: u64) -> [f32; 3] {
         assert_eq!(unit, 1);
         [1., 2., -1.]
@@ -192,7 +201,8 @@ fn the_death_unit_is_launched_from_the_ground() {
     create_death_unit(&mut h, 100, 1);
     assert!(h.log.contains(&(EE_UNITS_UC_CREATE_UNIT, 40, 5, 6)));
     assert!(h.log.contains(&(EE_UNITS_UC_SET_GOAL, 9, 77, 0)));
-    assert!(h.log.contains(&(EE_UNITS_UC_START_ACTION, 9, 10003, 0)));
+    assert_eq!(h.started, [(9, 10003)]);
+    assert_eq!(h.changed, [9]);
     assert_eq!(h.points[0], [1.0, 2.0, 0.3, 0.0], "a point under the ground is raised");
     assert_eq!(h.points.len(), 2);
     assert!(h.edits.contains(&(9, UnitEdit::ProjectileStart([1., 2., 0.3]))));
