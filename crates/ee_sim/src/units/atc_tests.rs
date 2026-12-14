@@ -31,9 +31,9 @@ struct World {
     units: BTreeMap<usize, U>,
     /// the control a kill reenters (the plane's weight off the used cargo, as `EEComplexUnit::Kill` does)
     atc: Option<crate::ids::AtcId>,
+    requeue_on_reroute: Option<AtcRef>,
     append_on_release: Option<(AtcRef, Unit)>,
-    lines: Vec<String>,
-    log: Vec<(i32, usize)>,
+    released: Vec<usize>,
 }
 
 fn u(n: usize) -> Unit {
@@ -50,87 +50,92 @@ impl World {
 }
 
 impl AtcHost for World {
-    fn call(&mut self, op: i32, unit: Unit, other: Unit, io: &mut EeUnitsAtcIo) -> i64 {
-        if op != EE_UNITS_ATC_DUMP_LINE && op != EE_UNITS_ATC_RESOLVE {
-            self.log.push((op, unit as usize));
+    fn weight(&mut self, unit: Unit) -> i32 {
+        self.unit(unit).weight as i32
+    }
+    fn capacity(&mut self, unit: Unit) -> i32 {
+        self.unit(unit).capacity as i32
+    }
+    fn reference(&mut self, unit: Unit) {
+        self.unit(unit).refs += 1;
+    }
+    fn dereference(&mut self, unit: Unit) {
+        self.released.push(unit as usize);
+        self.unit(unit).refs -= 1;
+        if let Some((control, airport)) = self.append_on_release.take() {
+            add_airport(control, self, airport);
         }
-        match op {
-            EE_UNITS_ATC_WEIGHT => self.unit(unit).weight,
-            EE_UNITS_ATC_TRANSPORT_CAPACITY => self.unit(unit).capacity,
-            EE_UNITS_ATC_REFERENCE => {
-                self.unit(unit).refs += 1;
-                0
-            }
-            EE_UNITS_ATC_DEREFERENCE => {
-                self.unit(unit).refs -= 1;
-                if let Some((control, airport)) = self.append_on_release.take() {
-                    add_airport(control, self, airport);
-                }
-                0
-            }
-            EE_UNITS_ATC_SET_CLEARANCE => {
-                self.unit(unit).clearance = io.a != 0;
-                0
-            }
-            EE_UNITS_ATC_CLEARANCE => self.unit(unit).clearance as i64,
-            EE_UNITS_ATC_HIT_POINTS => self.unit(unit).hp,
-            EE_UNITS_ATC_CARGO_ROOM => self.unit(unit).cargo_room,
-            EE_UNITS_ATC_IN_CARGO => self.unit(unit).cargo.contains(&other) as i64,
-            EE_UNITS_ATC_FAMILY => self.unit(unit).family,
-            EE_UNITS_ATC_COMMAND_TYPE => self.unit(unit).command,
-            EE_UNITS_ATC_RELEASE_EXITING => {
-                if self.unit(unit).exiting == Some(other) {
-                    self.unit(unit).exiting = None;
-                }
-                0
-            }
-            EE_UNITS_ATC_TILE => {
-                let (x, y) = self.unit(unit).tile;
-                io.a = x;
-                io.b = y;
-                0
-            }
-            EE_UNITS_ATC_LOCATION => {
-                io.p = self.unit(unit).loc;
-                0
-            }
-            EE_UNITS_ATC_AIR_TRAFFIC_TYPE => self.unit(unit).traffic,
-            EE_UNITS_ATC_CRUISE_ALTITUDE => {
-                io.f = self.unit(unit).cruise;
-                0
-            }
-            EE_UNITS_ATC_IN_CONTAINER => self.unit(unit).container as i64,
-            EE_UNITS_ATC_KILL => {
-                self.unit(unit).killed = true;
-                self.unit(unit).hp = 0;
-                if let Some(atc) = self.atc {
-                    remove_cargo_weight(AtcRef::new(atc), self, unit);
-                }
-                0
-            }
-            EE_UNITS_ATC_REROUTE => {
-                self.unit(unit).home = other;
-                self.unit(unit).rerouted = Some(other);
-                0
-            }
-            EE_UNITS_ATC_IS_AIRCRAFT => self.unit(unit).aircraft as i64,
-            EE_UNITS_ATC_HOME_BASE => self.unit(unit).home as usize as i64,
-            EE_UNITS_ATC_UNIT_ID => unit as usize as i64 + 0x1000,
-            EE_UNITS_ATC_RESOLVE => {
-                let n = io.a as usize - 0x1000;
-                if self.units.contains_key(&n) {
-                    n as i64
-                } else {
-                    0
-                }
-            }
-            EE_UNITS_ATC_DUMP_LINE => {
-                // SAFETY: the NUL-terminated line dump passes
-                let text = unsafe { std::ffi::CStr::from_ptr(unit as *const std::os::raw::c_char) };
-                self.lines.push(text.to_string_lossy().into_owned());
-                0
-            }
-            _ => panic!("op {op}"),
+    }
+    fn set_clearance(&mut self, unit: Unit, value: bool) {
+        self.unit(unit).clearance = value;
+    }
+    fn clearance(&mut self, unit: Unit) -> bool {
+        self.unit(unit).clearance
+    }
+    fn hit_points(&mut self, unit: Unit) -> i32 {
+        self.unit(unit).hp as i32
+    }
+    fn cargo_room(&mut self, unit: Unit) -> i32 {
+        self.unit(unit).cargo_room as i32
+    }
+    fn in_cargo(&mut self, airport: Unit, plane: Unit) -> bool {
+        self.unit(airport).cargo.contains(&plane)
+    }
+    fn family(&mut self, unit: Unit) -> i64 {
+        self.unit(unit).family
+    }
+    fn command_type(&mut self, unit: Unit) -> i64 {
+        self.unit(unit).command
+    }
+    fn release_exiting(&mut self, airport: Unit, plane: Unit) {
+        if self.unit(airport).exiting == Some(plane) {
+            self.unit(airport).exiting = None;
+        }
+    }
+    fn tile(&mut self, unit: Unit) -> (i64, i64) {
+        self.unit(unit).tile
+    }
+    fn position(&mut self, unit: Unit) -> [f32; 3] {
+        self.unit(unit).loc
+    }
+    fn traffic_type(&mut self, unit: Unit) -> i64 {
+        self.unit(unit).traffic
+    }
+    fn cruise_altitude(&mut self, unit: Unit) -> f32 {
+        self.unit(unit).cruise
+    }
+    fn in_container(&mut self, unit: Unit) -> bool {
+        self.unit(unit).container
+    }
+    fn kill(&mut self, unit: Unit) {
+        self.unit(unit).killed = true;
+        self.unit(unit).hp = 0;
+        if let Some(atc) = self.atc {
+            remove_cargo_weight(AtcRef::new(atc), self, unit);
+        }
+    }
+    fn reroute(&mut self, plane: Unit, target: Unit) {
+        self.unit(plane).home = target;
+        self.unit(plane).rerouted = Some(target);
+        if let Some(control) = self.requeue_on_reroute {
+            assert_eq!(queue_request(control, self, target, plane, 1), 0);
+        }
+    }
+    fn is_aircraft(&mut self, unit: Unit) -> bool {
+        self.unit(unit).aircraft
+    }
+    fn home_base(&mut self, unit: Unit) -> Unit {
+        self.unit(unit).home
+    }
+    fn unit_id(&mut self, unit: Unit) -> u32 {
+        unit as usize as u32 + 0x1000
+    }
+    fn resolve(&mut self, id: u32) -> Unit {
+        let n = id as usize - 0x1000;
+        if self.units.contains_key(&n) {
+            u(n)
+        } else {
+            std::ptr::null_mut()
         }
     }
 }
@@ -333,6 +338,20 @@ fn a_lost_airport_kills_low_departures_and_sends_landings_away() {
 }
 
 #[test]
+fn rerouting_can_reenter_the_control_before_the_lost_airport_is_removed() {
+    let (mut w, p) = world();
+    assert_eq!(queue_request(p, &mut w, u(1), u(10), 1), 0);
+    w.requeue_on_reroute = Some(p);
+    remove_airport(p, &mut w, u(1));
+    assert_eq!(w.units[&10].home, u(3));
+    assert_eq!(queue_position(p, &mut w, u(10), 1), 0);
+    assert_eq!(w.units[&10].refs, 1);
+    assert_eq!(w.units[&1].refs, 0);
+    destroy(p, &mut w);
+    assert_eq!(w.units[&10].refs, 0);
+}
+
+#[test]
 fn replaced_planes_hand_over_their_entries_and_weight() {
     let (mut w, p) = world();
     add_cargo_weight(p, &mut w, u(10));
@@ -377,16 +396,17 @@ fn the_checksum_and_the_dump_read_every_entry() {
     p.with(|a| a.used_cargo = 3);
     let ids = 0x1001 + 0x1002 + 0x1003 + 0x100a + 1 + 0x100b;
     assert_eq!(checksum(p, &mut w), 24 + 3 + ids);
-    dump(p, &mut w);
-    assert_eq!(w.lines.len(), 7);
-    assert_eq!(w.lines[0], "EEAirTrafficControl::DumpOOSInformation - The max cargo weight is 24\n");
-    assert_eq!(w.lines[3], "EEAirTrafficControl::DumpOOSInformation - The Airport 1 ID is #00001002\n");
+    let mut lines = Vec::new();
+    dump(p, &mut w, |line| lines.push(line));
+    assert_eq!(lines.len(), 7);
+    assert_eq!(lines[0], "EEAirTrafficControl::DumpOOSInformation - The max cargo weight is 24\n");
+    assert_eq!(lines[3], "EEAirTrafficControl::DumpOOSInformation - The Airport 1 ID is #00001002\n");
     assert_eq!(
-        w.lines[4],
+        lines[4],
         "EEAirTrafficControl::DumpOOSInformation - The Landing Request 0 has a unit ID of #0000100a with a request of 1\n"
     );
     assert_eq!(
-        w.lines[5],
+        lines[5],
         "EEAirTrafficControl::DumpOOSInformation - The Takeoff Request 0 has a unit ID of #0000100b with a request of 0\n"
     );
 }
@@ -408,10 +428,8 @@ fn destroy_rechecks_slots_after_reentrant_dereference() {
     w.append_on_release = Some((p, u(4)));
     queue_request(p, &mut w, u(2), u(10), 1);
     queue_request(p, &mut w, u(2), u(11), 0);
-    w.log.clear();
+    w.released.clear();
     destroy(p, &mut w);
-    let releases: Vec<_> =
-        w.log.iter().filter(|(op, _)| *op == EE_UNITS_ATC_DEREFERENCE).map(|&(_, unit)| unit).collect();
-    assert_eq!(releases, [1, 11, 10, 2, 3, 4]);
+    assert_eq!(w.released, [1, 11, 10, 2, 3, 4]);
     assert!(w.units.values().all(|unit| unit.refs == 0));
 }

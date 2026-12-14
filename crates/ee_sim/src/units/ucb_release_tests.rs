@@ -142,7 +142,7 @@ impl UcbRust for Mock {
 }
 #[test]
 fn a_healed_unit_with_a_goal_is_picked_to_leave() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CARGO_COUNT, 2);
+    let mut h = Mock::default().with_passengers(2);
     h.building.passengers = vec![
         (70, Passenger { goal: 8, ..Default::default() }),
         (71, Passenger { id: 333, goal: 9, healed: true, ..Default::default() }),
@@ -155,7 +155,7 @@ fn a_healed_unit_with_a_goal_is_picked_to_leave() {
 
 #[test]
 fn a_human_bomber_leaves_by_its_rally_queue() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CARGO_COUNT, 1).with_first_goal(5);
+    let mut h = Mock::default().with_passengers(1).with_first_goal(5);
     h.building.passengers.push((
         70,
         Passenger { healed: true, human: true, family: FAMILY_BOMBER, paratrooper: true, ..Default::default() },
@@ -173,7 +173,7 @@ fn nobody_leaves_an_empty_building() {
 
 #[test]
 fn a_human_ship_with_a_move_goal_leaves_the_dock() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CARGO_COUNT, 1);
+    let mut h = Mock::default().with_passengers(1);
     h.building.passengers.push((70, Passenger { id: 7, healed: true, human: true, ..Default::default() }));
     h.building.queues.insert((70, 1), vec![44]);
     h.building.kind = Rally::Location;
@@ -196,10 +196,13 @@ fn airfield(mut h: Mock) -> Mock {
 }
 #[test]
 fn a_release_uses_the_passenger_frame_and_the_projected_height() {
-    let mut h = airfield(Mock::default().answer(EE_UNITS_UC_TAG_LIST, 42));
+    let mut h = airfield(Mock::default());
+    h.weapon_count = Some(1);
     h.building.exit.traffic = 0;
     release_unit(&mut h, 1, 2);
     assert_eq!(h.building.scale, Some((70, 2.75)));
+    assert_eq!(h.tag_reads, [2]);
+    assert_eq!(h.planet_units, [70]);
     assert_eq!(h.building.unloaded, Some((2, 12, [4.0, 5.0, 2.75])));
 }
 
@@ -214,19 +217,21 @@ fn a_released_unit_without_goals_goes_back_in() {
 
 #[test]
 fn a_released_unit_copies_its_own_queue_and_takes_off() {
-    let mut h = airfield(Mock::default().answer(EE_UNITS_UC_GOAL_SUITS, 1).answer(EE_UNITS_UC_GOAL_CLONE, 88));
+    let mut h = airfield(Mock::default());
+    h.copied_goal = 88;
     h.building.exit.facing = 1;
     h.building.queues.insert((70, 1), vec![42, 43]);
     release_unit(&mut h, 1, 2);
     assert_eq!(h.orientation(70).yaw, std::f32::consts::PI);
-    assert_eq!(h.args(EE_UNITS_UC_QUEUE_GOAL_ON), [(70, 88, 0), (70, 88, 0)]);
-    assert_eq!(h.args(EE_UNITS_UC_START_ACTION), [(70, ACTION_TAKEOFF, 0)]);
-    assert_eq!(h.building.home, Some((70, 2, h.at(EE_UNITS_UC_START_ACTION))));
+    assert_eq!(h.goals_queued, [(70, 88), (70, 88)]);
+    assert_eq!(h.start_actions, [(70, ACTION_TAKEOFF)]);
+    assert_eq!(h.building.home, Some((70, 2, h.action_at)));
 }
 
 #[test]
 fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
-    let mut h = airfield(Mock::default().with_first_goal(5).with_tile(9).answer(EE_UNITS_UC_NEW_LOCATION, 55));
+    let mut h = airfield(Mock::default().with_first_goal(5).with_tile(9));
+    h.forced_move = 55;
     h.building.passengers[0].1 = Passenger {
         id: 12,
         human: true,
@@ -237,7 +242,7 @@ fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
     };
     h.building.queues.insert((2, 4), vec![40, 41]);
     release_unit(&mut h, 1, 2);
-    assert_eq!(h.args(EE_UNITS_UC_QUEUE_GOAL_ON), [(70, 55, 0), (70, 66, 0)]);
+    assert_eq!(h.goals_queued, [(70, 55), (70, 66)]);
     assert_eq!(h.building.drop, Some((70, [0, 0])));
 }
 
@@ -264,18 +269,18 @@ fn a_disabled_armed_building_skips_its_tick() {
 
 #[test]
 fn an_armed_building_ticks_and_rots() {
-    let mut h = Mock::default().physics().answer(EE_UNITS_UC_COMMAND_KIND, ACTION_UNIT_ROTTING);
+    let mut h = Mock::default().physics().with_command(ACTION_UNIT_ROTTING);
     update_armed(&mut h, 1, 2);
     assert!(h.has(EE_UNITS_UC_PHYSICS_STEP));
     assert!(h.building.turned);
     assert!(h.has(EE_UNITS_UC_UPDATE_ROTTING));
     assert_eq!(h.at(EE_UNITS_UC_UPDATE_RELOAD_TIMER) + 1, h.at(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER));
-    assert!(h.at(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER) < h.at(EE_UNITS_UC_COMMAND_KIND));
+    assert!(h.at(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER) < h.command_reads[0].1);
 }
 
 #[test]
 fn a_converting_temple_keeps_its_conversion_effects() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_COMMAND_KIND, ACTION_CONVERT_ENEMY_UNIT);
+    let mut h = Mock::default().with_command(ACTION_CONVERT_ENEMY_UNIT);
     assert!(priest_update(&mut h, 1, 2));
     assert_eq!(h.building.power, Some((1, 2)));
     assert!(h.building.ended.is_none());
@@ -293,22 +298,22 @@ fn buildings_sit_just_above_the_ground_and_docks_on_the_water() {
     let mut h = Mock::default().complex(1);
     create_unit_at(&mut h, 1, m, 3, false, 0);
     // the transformation BaseCreateUnitAt levels: its z read into the levelling
-    assert_eq!(h.floats_of(EE_UNITS_UC_LEVEL_GROUND)[0][0], 2.0 + BUILDING_LIFT);
+    assert_eq!(h.levels[0], 2.0 + BUILDING_LIFT);
     let mut h = Mock::default().unit_type(UNIT_TYPE_DOCK).complex(1);
     create_unit_at(&mut h, 1, m, 3, false, 0);
-    assert_eq!(h.floats_of(EE_UNITS_UC_LEVEL_GROUND)[0][0], 0.0);
+    assert_eq!(h.levels[0], 0.0);
 }
 
 #[test]
 fn an_off_map_building_gets_the_sentinel() {
     let mut h = Mock::default().complex(1);
     create_unit(&mut h, 1, 3, 4, 1, false, 0);
-    assert!(!h.has(EE_UNITS_UC_GROUND_POINT));
+    assert!(h.projections.is_empty());
 }
 
 #[test]
 fn a_mine_ties_to_the_first_resource_it_can_gather() {
-    let mut h = Mock::default().tile_size(2).answer(EE_UNITS_UC_SIMPLE_CREATE, 50).with_tile(9).units_at(9, &[77, 78]);
+    let mut h = Mock::default().tile_size(2).allocating(50).with_tile(9).units_at(9, &[77, 78]);
     let mine = mining_create_unit_at(&mut h, 1, GeTransformation::IDENTITY.m, 2, false, 0);
     assert_eq!(mine, 50);
     assert_eq!(h.building.mine, Some((50, 77)));

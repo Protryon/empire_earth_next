@@ -182,11 +182,7 @@ impl Repair {
             self.edit(UnitEdit::CurrentResearch(TECH_NONE));
             self.edit(UnitEdit::ProductionTime(0));
         }
-        if cu_fwd_view::class_test(
-            crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
-            rec::unit_class_handle(self.unit),
-        ) != 0
-        {
+        if crate::units::cls_dispatch::class_is_land_building(rec::unit_class_handle(self.unit)) {
             let current = self.read(|u| u.complex.mCurrentResearch);
             if current != TECH_NONE && current < TECH_LIMIT {
                 tech_cases::repair_technology(self.unit, current, true);

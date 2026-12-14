@@ -4,17 +4,17 @@ use crate::units::uc_mock::Mock;
 #[test]
 fn a_paused_unit_only_counts_its_hold() {
     // a paused, non-looping state: the clock asks nothing more than the reads; no sound
-    let mut h = Mock::default().answer(EE_UNITS_UC_PAUSED, 1).answer(EE_UNITS_UC_TICK_MS, 100);
+    let mut h = Mock::default().answer(EE_UNITS_UC_PAUSED, 1).with_ms(100);
     let steps = animate(&mut h, 1, 2);
     assert_eq!(steps, 0);
     assert!(!h.has(EE_UNITS_UC_IS_FOUNDATION));
-    assert!(!h.has(EE_UNITS_UC_GET_VELOCITY));
+    assert!(h.velocity_reads.is_empty());
     assert!(!h.edits.iter().any(|e| matches!(e.2, UnitEdit::AnimationFrame { .. })));
 }
 
 #[test]
 fn a_running_unit_steps_its_frames_and_sets_the_next() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_TICK_MS, 100);
+    let mut h = Mock::default().with_ms(100);
     h.animation_models.insert(
         0,
         EeUnitsAnimateIn { frame_time: 50, frame_count: 10, last_frame: 9, loops: true, ..Default::default() },
@@ -49,7 +49,7 @@ fn turrets_without_a_combat_goal_turn_back_and_only_changed_angles_are_stored() 
         .answer(EE_UNITS_UC_HIT_POINTS, 10)
         .answer(EE_UNITS_UC_TURRET_PART_COUNT, 2)
         .float(EE_UNITS_UC_TURRET_RATE, [10.0, 0.0, 0.0, 0.0])
-        .float(EE_UNITS_UC_TICK_SECONDS, [0.1, 0.0, 0.0, 0.0]);
+        .with_seconds(0.1);
     turn_turrets(&mut h, 1, 2);
     assert!(h.goal_queries.is_empty());
     assert_eq!(h.count(EE_UNITS_UC_TURRET_PART_POSITION), 2);
@@ -69,12 +69,12 @@ fn turrets_aim_at_a_simple_target_tile() {
     let mut h = Mock::default().with_goal(5).with_goal_kind(GOAL_ATTACK_UNIT).with_target(9).with_coords(3, 0);
     turn_turrets(&mut h, 1, 2);
     assert!(h.coord_reads == [9]);
-    assert!(!h.has(EE_UNITS_UC_LOCATION));
+    assert!(h.physical_reads.is_empty());
 }
 
 #[test]
 fn the_trail_timer_counts_down_then_fires() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_TRAIL_TIMER, 30).answer(EE_UNITS_UC_TICK_MS, 100);
+    let mut h = Mock::default().answer(EE_UNITS_UC_TRAIL_TIMER, 30).with_ms(100);
     update_trail(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::TrailTimer(0)));
     let mut h = Mock::default();
@@ -84,18 +84,18 @@ fn the_trail_timer_counts_down_then_fires() {
 
 #[test]
 fn ripples_wait_on_land_and_count_on_water() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_UNIT_TILE, 4).answer(EE_UNITS_UC_TILE_TERRAIN, 0);
+    let mut h = Mock::default().on_tile(4).answer(EE_UNITS_UC_TILE_TERRAIN, 0);
     update_ripples(&mut h, 1, 2);
     assert!(!h.has(EE_UNITS_UC_WAKE_TIMER));
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_UNIT_TILE, 4)
+        .on_tile(4)
         .answer(EE_UNITS_UC_TILE_TERRAIN, TERRAIN_DEEP_WATER)
         .answer(EE_UNITS_UC_RIPPLE_TIME2, 1000)
-        .answer(EE_UNITS_UC_TICK_MS, 100);
+        .with_ms(100);
     update_ripples(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::WakeTimer(100)));
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_UNIT_TILE, 4)
+        .on_tile(4)
         .answer(EE_UNITS_UC_TILE_TERRAIN, TERRAIN_SHALLOW_WATER)
         .answer(EE_UNITS_UC_WAKE_TIMER, 5);
     update_ripples(&mut h, 1, 2);
@@ -110,7 +110,7 @@ fn ripples_appear_only_under_water() {
         .sequence(EE_UNITS_UC_TAGS_SIZE, &[2, 2, 2, 2])
         .answer(EE_UNITS_UC_SEEN_BY_CURRENT, 1)
         .with_tile(8)
-        .float(EE_UNITS_UC_TILE_HEIGHT_OF, [-1.0, 0.0, 0.0, 0.0])
+        .at_height(-1.0)
         .float(EE_UNITS_UC_TAG_POINT_AT, [1.0, 2.0, -0.5, 0.0]);
     create_ripples(&mut h, 1, 2);
     assert_eq!(h.args(EE_UNITS_UC_TAG_POINT_AT), [(3, 0, 0), (3, 1, 0)]);
@@ -124,17 +124,15 @@ fn ripples_appear_only_under_water() {
 fn a_garrison_heals_each_due_tick_and_refreshes_the_panel() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_HEALING_POINTS, 5)
-        .answer(EE_UNITS_UC_CARGO_COUNT, 2)
-        .answer(EE_UNITS_UC_COMBAT_TIMER, 1)
-        .answer(EE_UNITS_UC_GET_HIT_POINTS, 10)
-        .answer(EE_UNITS_UC_COMBAT_HEAL, 1)
-        .answer(EE_UNITS_UC_HEAL_HIT_POINTS, 7)
-        .answer(EE_UNITS_UC_IS_CURRENT_PLAYER, 1)
-        .answer(EE_UNITS_UC_GROUP_CONTAINS, 1)
-        .answer(EE_UNITS_UC_TIMER_VALUE, 3);
+        .with_passengers(2)
+        .sequence(EE_UNITS_UC_CARGO_AT, &[12, 14]);
+    h.selected_unit = Some(2);
+    h.regeneration =
+        crate::combat::EeCombatRegenerateIn { tick_ms: 1, interval: 3, hit_points: 10, ..Default::default() };
+    h.healing = crate::combat::EeCombatHealIn { hit_points: 2, healing: 5, max_hit_points: 10 };
     heal_garrison(&mut h, 1, 2);
-    assert_eq!(h.count(EE_UNITS_UC_SET_HIT_POINTS_OF), 2);
-    assert!(h.has(EE_UNITS_UC_RESET_GROUP_PANEL));
+    assert_eq!(h.health_changes, [(12, 7), (14, 7)]);
+    assert_eq!(h.panel_resets, 1);
     assert!(h.edited(2, UnitEdit::RegenerationTimer(3)));
 }
 
@@ -142,21 +140,28 @@ fn a_garrison_heals_each_due_tick_and_refreshes_the_panel() {
 fn no_garrison_healing_in_a_cinematic() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_HEALING_POINTS, 5)
-        .answer(EE_UNITS_UC_CARGO_COUNT, 2)
+        .with_passengers(2)
         .answer(EE_UNITS_UC_WORLD_IN_CINEMATIC, 1);
     heal_garrison(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UC_COMBAT_TIMER));
+    assert!(h.regeneration_reads.is_empty());
 }
 
 #[test]
 fn regeneration_sets_the_hit_points_and_the_timer() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_COMBAT_REGENERATE, 1)
-        .answer(EE_UNITS_UC_REGENERATE_HIT_POINTS, 9)
-        .answer(EE_UNITS_UC_REGENERATE_TIMER, 4);
+    let mut h = Mock {
+        regeneration: crate::combat::EeCombatRegenerateIn {
+            timer: 0,
+            tick_ms: 1,
+            interval: 4,
+            hit_points: 5,
+            regeneration: 4,
+            max_hit_points: 10,
+        },
+        ..Default::default()
+    };
     regenerate(&mut h, 1, 2);
-    assert_eq!(h.args(EE_UNITS_UC_SET_HIT_POINTS_SELF), [(0, 9, 0)]);
-    assert!(!h.has(EE_UNITS_UC_RESET_GROUP_PANEL));
+    assert_eq!(h.health_changes, [(2, 9)]);
+    assert_eq!(h.panel_resets, 0);
     assert!(h.edited(2, UnitEdit::RegenerationTimer(4)));
 }
 
@@ -213,11 +218,11 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
         let mut h = Mock::default()
             .answer(EE_UNITS_UC_ANIMATION, 8)
             .answer(EE_UNITS_UC_ANIMATION_TIME, 17)
-            .answer(EE_UNITS_UC_TICK_MS, 100)
+            .with_ms(100)
             .answer(EE_UNITS_UC_FRAME, 7)
             .answer(EE_UNITS_UC_PAUSED, i64::from(paused))
             .answer(EE_UNITS_UC_CAN_FIRE_OVER_WALLS, 1)
-            .float(EE_UNITS_UC_GET_VELOCITY, [4.5; 4])
+            .with_velocity(4.5)
             .float(EE_UNITS_UC_MAX_VELOCITY, [6.0; 4])
             .float(EE_UNITS_UC_YAW_VELOCITY, [-2.0; 4])
             .float(EE_UNITS_UC_MAX_ANGULAR_VELOCITY, [3.0; 4]);

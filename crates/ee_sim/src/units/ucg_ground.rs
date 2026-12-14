@@ -8,7 +8,6 @@
 
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::floor;
@@ -119,31 +118,29 @@ pub(crate) fn approach_tile([x, mut y]: [i32; 2], mut exists: impl FnMut(i32, i3
 
 /// `LandCallParatroopPlane(unit)`: a paratroop plane over the last map tile beyond the unit in +y, flying to the
 /// unit's goal location to unload its cargo.
-pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, [x, y]: [i32; 2]) {
-    let mut s = S { h: &mut *h, class, unit };
-    let plane_class = s.b(EE_UNITS_UC_CLASS_AT, UNIT_TYPE_PARATROOPER_PLANE) as u64;
+pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit: u64, [x, y]: [i32; 2]) {
+    let (plane_class, plane_profile) = h.class_by_type(UNIT_TYPE_PARATROOPER_PLANE);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;
-    t.m[2][3] = s.h.class_profile(plane_class).cruise;
+    t.m[2][3] = plane_profile.cruise;
     t.set_orientation(RotationOrder::Ypr, YAW_PI, 0.0, 0.0);
-    let plane = s.h.create_plane(plane_class, unit, &t);
-    s.h.carrier_aircraft(unit, plane);
-    s.h.edit_unit(
+    let plane = h.create_plane(plane_class, unit, &t);
+    h.carrier_aircraft(unit, plane);
+    h.edit_unit(
         plane,
         UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch: 0.0, roll: 0.0 }),
     );
     let mut target = [0.0f32; 3];
-    let goal = s.h.current_goal(s.unit);
-    s.h.read_goal_location(goal, &mut target);
-    let unload = s.h.unload_goal(plane, [target[0] as i32, target[1] as i32]);
-    s.ab(EE_UNITS_UC_QUEUE_GOAL_ON, plane, unload as i64);
-    s.h.edit_unit(plane, UnitEdit::FlightTime(1_000_000));
+    let goal = h.current_goal(unit);
+    h.read_goal_location(goal, &mut target);
+    let unload = h.unload_goal(plane, [target[0] as i32, target[1] as i32]);
+    h.queue_goal(plane, unload);
+    h.edit_unit(plane, UnitEdit::FlightTime(1_000_000));
     let start = [t.m[0][3], t.m[1][3], t.m[2][3]];
     h.path_toward(plane, start, target, true);
-    let mut s = S { h, class, unit };
-    s.ab(EE_UNITS_UC_START_ACTION, plane, ACTION_FLY);
-    s.a(EE_UNITS_UC_ACTION_CHANGED, plane);
+    h.start_unit_action(plane, ACTION_FLY);
+    h.unit_action_changed(plane);
 }
 
 /// `NavalUnitCreated(unit)`: a new ship at sea level (z 0), with the class's resource type and amount.
@@ -162,7 +159,7 @@ pub fn naval_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
 // the original's `mCollisionRadius < inValue ? false : true` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     let hull = s.h.hull(unit);
     if hull.sinking || value <= ARRIVED_SPEED {
         return true;
@@ -171,7 +168,7 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
     if s.h.tile_coords(s.unit) == [floor(position[0]) as i32, floor(position[1]) as i32]
         && (count > 1
             || hull.radius >= 2.0
-            || (s.b(EE_UNITS_UC_QUEUE_LEN, 0) as u32 > 1 && {
+            || (s.h.queued_goal_at(unit, 0, 1).is_some() && {
                 let goal = s.h.current_goal(s.unit);
                 goal != 0 && s.h.goal_type(goal) == GOAL_LOCATION
             }))
@@ -185,7 +182,7 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
 pub fn update_resource_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
     s.s(EE_UNITS_UC_UPDATE_ORBITALS);
-    let command = s.s(EE_UNITS_UC_COMMAND_KIND);
+    let command = s.h.unit_command(s.unit);
     if command == ACTION_RESOURCES_ROTTING {
         s.s(EE_UNITS_UC_UPDATE_RESOURCES_ROTTING);
     } else if command == ACTION_UNIT_ROTTING {

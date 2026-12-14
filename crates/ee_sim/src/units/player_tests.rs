@@ -152,11 +152,6 @@ impl PlayerHost for World {
     fn lower_stat(&mut self, series: i32, value: i32) {
         self.log.push(format!("lower {series} {value}"));
     }
-    fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-        assert_eq!(op, EE_UNITS_PLAYER_REASON);
-        self.log.push(format!("reason {}", io.i[1]));
-        0
-    }
 }
 
 struct Run {
@@ -289,33 +284,34 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     });
     r.w.saved.borrow_mut().mPopulationCount = 9;
     // 2 + 9 > 0 + 10, and 9 == 10 - 1 but 11 > 10: over the limit
-    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, 7)));
-    assert_eq!(r.w.log, ["reason 3"]);
+    let mut reason = None;
+    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut reason)));
+    assert_eq!(reason.take(), Some(Rejection::Population));
     r.w.extra = 1;
     // the hero limit (1 hero of 1)
     r.w.log.clear();
-    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, 7)));
-    assert_eq!(r.w.log, ["reason 2"]);
+    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut reason)));
+    assert_eq!(reason.take(), Some(Rejection::HeroLimit));
     // no wonder mode: no hero test; the cost asked through the virtual CanAfford
     r.w.log.clear();
-    assert!(r.p(|p| p.can_produce(1003, 0, 1, true, 0, 7)));
+    assert!(r.p(|p| p.can_produce(1003, 0, 1, true, 0, &mut reason)));
     assert_eq!(r.w.log, ["can afford"]);
     // a scenario game ignores the hero limit
     r.w.scenario = true;
-    assert!(r.p(|p| p.can_produce(1003, 0, 1, false, 3, 0)));
+    assert!(r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut None)));
     r.w.scenario = false;
-    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, 0)));
+    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut None)));
     // the teleporter: one
     r.w.classes[0].4 = true;
     r.fields.mNumTeleporters = 1;
-    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, 0)));
+    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut None)));
     // an unavailable node or one without a unit class: no
     r.w.nodes[0].6 = false;
-    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, 0)));
+    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut None)));
     r.w.nodes[0].6 = true;
     r.w.nodes[0].1 = false;
     r.w.nodes[0].8.clear();
-    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, 0)));
+    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut None)));
 }
 
 fn improving() -> Run {
@@ -346,14 +342,15 @@ fn the_level_counts_the_queue_and_can_buy_counts_its_points_and_cost() {
     assert_eq!(r.p(|p| p.level(41, 3)), -1);
     // points: 2 (its own) + 1 + 2 + 3 + 2 = 10 > 10 is false: 10 <= 10; the level 3 <= 3; the cost 100 * 3 * 0.5
     r.caps([0, 0, 149, 0, 0, 0, 0]);
-    assert!(!r.p(|p| p.can_buy(40, 3, 7)));
-    assert_eq!(*r.w.log.last().unwrap(), "reason 4");
+    let mut reason = None;
+    assert!(!r.p(|p| p.can_buy(40, 3, &mut reason)));
+    assert_eq!(reason.take(), Some(Rejection::Construction));
     r.caps([0, 0, 150, 0, 0, 0, 0]);
-    assert!(r.p(|p| p.can_buy(40, 3, 7)));
+    assert!(r.p(|p| p.can_buy(40, 3, &mut reason)));
     // one more queued: 12 points, the maximum
     r.fields.mQueued.map.get_mut(&40).unwrap().1.push(3);
-    assert!(!r.p(|p| p.can_buy(40, 3, 7)));
-    assert_eq!(*r.w.log.last().unwrap(), "reason 6");
+    assert!(!r.p(|p| p.can_buy(40, 3, &mut reason)));
+    assert_eq!(reason.take(), Some(Rejection::Improvements));
     assert!(r.p(|p| p.is_improvement_maxed(40, 3)));
     // CanImprove ignores the queue; improvement 12 has no step
     assert!(r.p(|p| p.can_improve(40, 3)));

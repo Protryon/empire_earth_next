@@ -1357,3 +1357,17 @@ mod tests {
         assert_eq!(CNTR.to_le_bytes(), *b"CNTR");
     }
 }
+
+/// Remove a town or herd from the continent manager before erasing its list entry.
+#[cfg(not(test))]
+pub(crate) fn unregister_player_area(handle: u64) {
+    let mut cm = Cm::registered().expect("live continent manager");
+    cm.rec_mut().remove_object_area(handle);
+}
+
+/// Update the registered forest after the departing tree has stopped supplying wood.
+#[cfg(not(test))]
+pub(crate) fn remove_player_forest_tile(unit: u64) {
+    let mut cm = Cm::registered().expect("live continent manager");
+    cm_queries::remove_forest_tile(cm.rec_mut(), unit);
+}

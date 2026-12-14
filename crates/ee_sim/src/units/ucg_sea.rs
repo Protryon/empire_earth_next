@@ -8,7 +8,6 @@
 
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use crate::units::ucg_ground::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
@@ -196,10 +195,9 @@ pub fn submerged_create_unit_at<H: UcHost + UcgSeaRust + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let mut s = S { h: &mut *h, class, unit: 0 };
     let mut t = GeTransformation { m: *t };
     let mut position = [t.m[0][3], t.m[1][3], t.m[2][3]];
-    s.point(EE_UNITS_UC_GROUND_LOCATION, 0, 0, 0, &mut position);
+    h.ground_location(class, &mut position);
     t.m[0][3] = position[0];
     t.m[1][3] = position[1];
     t.m[2][3] = position[2];
@@ -219,8 +217,7 @@ pub fn submerged_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let mut s = S { h: &mut *h, class, unit: 0 };
-    s.point(EE_UNITS_UC_GROUND_LOCATION, 0, 0, 0, &mut position);
+    h.ground_location(class, &mut position);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = position[0];
     t.m[1][3] = position[1];
@@ -248,7 +245,7 @@ pub fn submerged_add_to_tile<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64
 // the original's `!(mCollisionRadius < inValue)` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     let hull = s.h.hull(unit);
     if hull.sinking {
         return true;
@@ -256,7 +253,7 @@ pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64
     let (count, position) = s.h.waypoints(unit);
     if s.h.tile_coords(s.unit) == [floor(position[0]) as i32, floor(position[1]) as i32]
         && (count > 1
-            || (s.b(EE_UNITS_UC_QUEUE_LEN, 0) as u32 > 1 && {
+            || (s.h.queued_goal_at(unit, 0, 1).is_some() && {
                 let goal = s.h.current_goal(s.unit);
                 goal != 0 && s.h.goal_type(goal) == GOAL_LOCATION
             }))
@@ -318,9 +315,8 @@ pub fn sea_animal_adjust_path<H: UcHost + UcgSeaRust + ?Sized>(
 
 /// `EEComplexUnit::UpdateWheels()`: each wheel's update.
 pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
-    let mut s = S { h, class: 0, unit };
-    let tick_seconds = s.float(crate::units::uc_anim::EE_UNITS_UC_TICK_SECONDS, 0, 0);
-    s.h.edit_unit(unit, UnitEdit::AdvanceWheels(tick_seconds));
+    let tick_seconds = h.tick_seconds();
+    h.edit_unit(unit, UnitEdit::AdvanceWheels(tick_seconds));
 }
 
 #[cfg(not(test))]

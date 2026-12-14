@@ -73,55 +73,135 @@ pub struct EeUnitsPlayerUnit {
     pub build_queue: i32,
 }
 
-// ---- the host's operations (the player's host, after player.rs's)
-/// `RTSPlayer::AddUnit(i[0], i[1])`
-pub const EE_UNITS_PLAYER_RTS_ADD_UNIT: i32 = 29;
-/// `gWorld.ActivateUnit(i[0])`
-pub const EE_UNITS_PLAYER_ACTIVATE: i32 = 30;
-/// `UnitPlaced(i[0])` (virtual)
-pub const EE_UNITS_PLAYER_UNIT_PLACED: i32 = 35;
-/// `EEAddDeadUnitStatistic(i[0])` (the series, 0: none)
-pub const EE_UNITS_PLAYER_DEAD_STATISTIC: i32 = 40;
-/// `mSavedGroups.Reset(i[0], i[1])`
-pub const EE_UNITS_PLAYER_STATS_RESET: i32 = 41;
-/// `AddUnitToTown(i[0])`
-pub const EE_UNITS_PLAYER_ADD_TO_TOWN: i32 = 43;
-/// `AddUnitToHerd(i[0])`
-pub const EE_UNITS_PLAYER_ADD_TO_HERD: i32 = 44;
-/// the exploration power's pulse: `PulseSight(true, its amount, unit i[0]'s id)`
-pub const EE_UNITS_PLAYER_PULSE_EXPLORATION: i32 = 46;
-// (47 was UpdateWallUnit: ee_sim::astar cm_unit.rs; the tests' host still notes it under 47)
-#[cfg(test)]
-const UPDATE_WALL_NOTE: i32 = 47;
-/// `EEGameLogUnitLost(this, i[0])` (the game log)
-pub const EE_UNITS_PLAYER_LOG_LOST: i32 = 48;
-/// `RemoveUnitFromTown(i[0])`
-pub const EE_UNITS_PLAYER_REMOVE_FROM_TOWN: i32 = 50;
-/// `RemoveUnitFromHerd(i[0])`
-pub const EE_UNITS_PLAYER_REMOVE_FROM_HERD: i32 = 51;
-/// `RemoveConstructionSite(i[0])`
-pub const EE_UNITS_PLAYER_REMOVE_SITE: i32 = 52;
-/// `SuggestRecomputeAllAreaEffects()` (virtual)
-pub const EE_UNITS_PLAYER_RECOMPUTE_AREAS: i32 = 53;
-/// a tree's end: its `mResourceAmount` to 0 (when not 0), then `gContinentManager.RemoveForestTile(i[0])`
-pub const EE_UNITS_PLAYER_REMOVE_FOREST: i32 = 54;
-/// `EnableCamouflagePower()` (`i[0]` 1) or `DisableCamouflagePower()`
-pub const EE_UNITS_PLAYER_CAMOUFLAGE: i32 = 55;
-/// `i[0]->mPlayer->AddWonder(i[0], false)` (the unit's owner)
-pub const EE_UNITS_PLAYER_OWNER_ADD_WONDER: i32 = 56;
-/// `gWorld.mPlayers[i[0]]->WonderStarted(i[1])` (virtual) unless that player is this one
-pub const EE_UNITS_PLAYER_WONDER_STARTED: i32 = 57;
-/// `ClearFootprint(i[0])`
-pub const EE_UNITS_PLAYER_CLEAR_FOOTPRINT: i32 = 58;
-/// the wonder list: `i[1]` 1 `mWonders->Add(i[0])`, its timer (`mCloaked`) at the game time, statistic 0x10 up;
-/// 0 `mWonders->Remove(i[0])`, its timer 0, statistic 0x10 down
-pub const EE_UNITS_PLAYER_WONDER_LIST: i32 = 62;
-/// `mHealedUnitSet = gUnitSetManager.GetSet(i[0])` (`i[1]` 1) or NULL
-pub const EE_UNITS_PLAYER_HEALED_SET: i32 = 69;
-/// complex unit `i[0]`'s `SetFlightTime(i[1])` (`i[2]` 0) or `SetPower(i[1])` (1); unit `i[0]`'s `SetHitPoints(i[1])`
-/// (2)
-pub const EE_UNITS_PLAYER_SET_VALUE: i32 = 107;
+#[derive(Clone, Copy, Debug)]
+pub enum Capacity {
+    Flight(i32),
+    Power(i32),
+}
 
+impl Capacity {
+    pub(super) fn scale(self, value: i32, old: i32) -> i32 {
+        let (Self::Flight(new) | Self::Power(new)) = self;
+        trunc_long(value as f32 / old as f32 * new as f32)
+    }
+}
+/// Side effects performed at the original points in the unit bookkeeping walks.
+pub trait UnitChanges {
+    fn register(&mut self, unit: u64, keep: bool);
+    fn activate(&mut self, unit: u64);
+    fn placed(&mut self, unit: u64);
+    fn reset_deaths(&mut self, unit: u64);
+    fn join_town(&mut self, unit: i64);
+    fn join_herd(&mut self, unit: i64);
+    fn leave_town(&mut self, unit: i64);
+    fn leave_herd(&mut self, unit: i64);
+    fn remove_site(&mut self, unit: u64);
+    fn lost(&mut self, unit: u64);
+    fn pulse(&mut self, unit: u64);
+    fn wall(&mut self, unit: u64, remove: bool);
+    fn recompute(&mut self);
+    fn remove_tree(&mut self, unit: u64);
+    fn camouflage(&mut self, on: bool);
+    fn register_wonder(&mut self, unit: u64);
+    fn clear_footprint(&mut self, unit: u64);
+    fn wonder(&mut self, unit: u64, add: bool);
+    fn heal_set(&mut self, index: Option<u32>);
+    fn rescale(&mut self, unit: u64, old: i32, target: Capacity);
+    fn hit_points(&mut self, unit: u64, value: i32);
+}
+
+#[cfg(not(test))]
+struct LostUnit(u64);
+#[cfg(not(test))]
+impl super::player::PlayerQuery for LostUnit {
+    type Output = ();
+    fn read(self, w: &crate::World, player: u64) {
+        w.shared.log.unit_lost(w, player, self.0);
+    }
+}
+#[cfg(not(test))]
+impl UnitChanges for EeUnitsPlayerRefs {
+    fn register(&mut self, unit: u64, keep: bool) {
+        super::player_roster::add_unit(self.player as u64, unit, keep);
+    }
+    fn activate(&mut self, unit: u64) {
+        crate::app::active_ffi::queue_unit(unit, true);
+    }
+    fn placed(&mut self, unit: u64) {
+        super::player_kind::unit_placed(self.player as u64, unit);
+    }
+    fn reset_deaths(&mut self, unit: u64) {
+        let series = super::player_rest::game::ee_units_dead_unit_statistic(unit);
+        if series != 0 {
+            super::player_stats::player_record(self.player as u64, 1, i64::from(series), 1);
+        }
+    }
+    fn join_town(&mut self, unit: i64) {
+        super::player::with_ref(self, |p| p.add_unit_to_town(unit));
+    }
+    fn join_herd(&mut self, unit: i64) {
+        super::player::with_ref(self, |p| p.add_unit_to_herd(unit));
+    }
+    fn leave_town(&mut self, unit: i64) {
+        super::player::with_ref(self, |p| p.remove_unit_from_town(unit));
+    }
+    fn leave_herd(&mut self, unit: i64) {
+        super::player::with_ref(self, |p| p.remove_unit_from_herd(unit));
+    }
+    fn remove_site(&mut self, unit: u64) {
+        super::player_lists::player_op(
+            self.player as u64,
+            super::player_lists::EE_UNITS_LISTS_SITES,
+            super::player_lists::ListOp::Remove(unit),
+        );
+    }
+    fn lost(&mut self, unit: u64) {
+        self.read(LostUnit(unit));
+    }
+    fn pulse(&mut self, unit: u64) {
+        let amount = crate::tech::civ::with_tables(|t| t.power(POWER_EXPLORATION).map_or(0.0, |q| q.mAmount));
+        let id = super::rec::with_unit(unit, |u| u.rts.mUnitID as i32).unwrap_or(0);
+        super::player_body::pulse_sight(&mut super::group_host::GameGroups, self.player as u64, true, amount, id);
+    }
+    fn wall(&mut self, unit: u64, remove: bool) {
+        crate::astar::cm_unit::update_wall_unit(unit, remove);
+    }
+    fn recompute(&mut self) {
+        super::uu_body::recompute_area_effects(&mut super::uu_body::game::Game::new(()), self.player as u64);
+    }
+    fn remove_tree(&mut self, unit: u64) {
+        super::player_native::PlayerEdit::DepleteTree { unit }.apply();
+        crate::astar::cm_passes::remove_player_forest_tile(unit);
+    }
+    fn camouflage(&mut self, on: bool) {
+        super::player_body::camouflage(&mut super::group_host::GameGroups, self.player as u64, on);
+    }
+    fn register_wonder(&mut self, unit: u64) {
+        if let Some(owner) = super::player::refs_of(super::rec::unit_player_handle(unit)) {
+            super::player::with_ref(&owner, |p| p.add_wonder(unit as i64, false));
+        }
+    }
+    fn clear_footprint(&mut self, unit: u64) {
+        super::player_rest::clear_footprint(&mut super::player_rest::game::Game, unit);
+    }
+    fn wonder(&mut self, unit: u64, add: bool) {
+        use super::player_lists::{player_op, ListOp, EE_UNITS_LISTS_WONDERS};
+        let player = self.player as u64;
+        player_op(player, EE_UNITS_LISTS_WONDERS, if add { ListOp::Add(unit) } else { ListOp::Remove(unit) });
+        super::player_native::PlayerEdit::WonderTimer { unit, add }.apply();
+        super::player_stats::player_record(player, if add { 1 } else { 2 }, 0x10, 1);
+    }
+    fn heal_set(&mut self, index: Option<u32>) {
+        super::player_native::PlayerEdit::Healed { player: self.player as u64, index: index.map(|i| i as usize) }
+            .apply();
+    }
+    fn rescale(&mut self, unit: u64, old: i32, target: Capacity) {
+        super::player_native::PlayerEdit::Capacity { unit, old, target }.apply();
+    }
+    fn hit_points(&mut self, unit: u64, value: i32) {
+        super::eu_body::game::set_hit_points(unit, i64::from(value));
+    }
+}
 /// `kAIKindHero`
 const AI_KIND_HERO: u32 = 0x1b;
 /// `kUnitTypeTeleporter`, `kUnitTypeTownCenter`, `kUnitTypeCapitol`, `kUnitTypeHouse`
@@ -375,19 +455,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub(crate) fn wonders<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerWonders) -> R) -> R {
         self.fields_mut(|fl| f(&mut fl.mWonderState))
     }
-    fn update_wall(&mut self, unit: i64, flag: bool) {
-        // `gContinentManager.UpdateWallUnit(unit, flag)` (cm_unit.rs)
-        #[cfg(not(test))]
-        // SAFETY: the player's live unit
-        crate::astar::cm_unit::update_wall_unit(unit as u64, flag);
-        // the tests' host notes it under the code the C++ case had
-        #[cfg(test)]
-        self.h.ask(UPDATE_WALL_NOTE, &[unit, i64::from(flag)]);
-    }
     /// the exploration power's pulse at a new town center or capitol
     fn exploration_pulse(&mut self, unit: i64, unit_type: u32) {
         if self.h.civ_power(POWER_EXPLORATION) && (unit_type == TYPE_TOWN_CENTER || unit_type == TYPE_CAPITOL) {
-            self.h.ask(EE_UNITS_PLAYER_PULSE_EXPLORATION, &[unit]);
+            self.h.changes().pulse(unit as u64);
         }
     }
     fn is_wonder_node(&mut self, node: i64) -> bool {
@@ -401,11 +472,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let u = self.unit(x);
         let complex = u.complex;
         self.saved_mut(|s| s.mPopulationCount = s.mPopulationCount.wrapping_add(u.population));
-        self.h.ask(EE_UNITS_PLAYER_RTS_ADD_UNIT, &[x, i64::from(keep_id)]);
+        self.h.changes().register(x as u64, keep_id);
         if complex != 0 {
             let c = self.unit(complex as i64);
             if (!c.inactive || c.hit_points <= 0) && c.first_part && c.tile_x != OFF_MAP {
-                self.h.ask(EE_UNITS_PLAYER_ACTIVATE, &[complex as i64]);
+                self.h.changes().activate(complex);
             }
         }
         let tech = self.unit(x).technology;
@@ -419,7 +490,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if was_unavailable {
             self.h.set_available(tech, false);
         }
-        self.h.ask(EE_UNITS_PLAYER_UNIT_PLACED, &[x]);
+        self.h.changes().placed(x as u64);
         let u = self.unit(x);
         if !u.land_building && u.vital && (u.complex == 0 || u.first_part) {
             self.saved_mut(|s| s.mEndOfGameCount = s.mEndOfGameCount.wrapping_add(1));
@@ -444,10 +515,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if u.complex == 0 || self.h.swapped_out(u.complex) {
             return;
         }
-        let series = self.h.ask(EE_UNITS_PLAYER_DEAD_STATISTIC, &[x]);
-        if series != 0 {
-            self.h.ask(EE_UNITS_PLAYER_STATS_RESET, &[series, 1]);
-        }
+        self.h.changes().reset_deaths(x as u64);
     }
 
     /// `EEPlayer::UnitPlaced` (outside a load, on the game screen): the heroes and teleporters, the town and the
@@ -465,16 +533,16 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 self.fields_mut(|f| f.mNumTeleporters = f.mNumTeleporters.wrapping_add(1));
             }
             if !self.h.foundation(x as u64) {
-                self.h.ask(EE_UNITS_PLAYER_ADD_TO_TOWN, &[u.complex as i64]);
+                self.h.changes().join_town(u.complex as i64);
             }
-            self.h.ask(EE_UNITS_PLAYER_ADD_TO_HERD, &[u.complex as i64]);
+            self.h.changes().join_herd(u.complex as i64);
             let unit_type = self.unit(x).unit_type;
             self.exploration_pulse(x, unit_type);
         }
         if !self.h.foundation(x as u64) {
             let u = self.unit(x);
             if u.blocks_tile || u.category == CATEGORY_GATE {
-                self.update_wall(x, false);
+                self.h.changes().wall(x as u64, false);
             }
         }
     }
@@ -484,7 +552,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// allows a capitol again), the houses' area effects, the walls and the forest.
     pub fn unit_taken(&mut self, x: i64, swapped: bool) {
         if !swapped {
-            self.h.ask(EE_UNITS_PLAYER_LOG_LOST, &[x]);
+            self.h.changes().lost(x as u64);
         }
         let u = self.unit(x);
         self.saved_mut(|s| s.mPopulationCount = s.mPopulationCount.wrapping_sub(u.population));
@@ -503,17 +571,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     s.mNumVitalBuildings
                 });
                 if left == 0 {
-                    self.h.ask(EE_UNITS_PLAYER_CAMOUFLAGE, &[0]);
+                    self.h.changes().camouflage(false);
                 }
             }
         }
         let u = self.unit(x);
         if u.complex != 0 && !self.h.play_state().clearing {
-            self.h.ask(EE_UNITS_PLAYER_REMOVE_FROM_TOWN, &[u.complex as i64]);
+            self.h.changes().leave_town(u.complex as i64);
         }
         let u = self.unit(x);
         if u.complex != 0 {
-            self.h.ask(EE_UNITS_PLAYER_REMOVE_FROM_HERD, &[u.complex as i64]);
+            self.h.changes().leave_herd(u.complex as i64);
         }
         let u = self.unit(x);
         if u.complex != 0 && self.unit(u.complex as i64).ai_kind == AI_KIND_HERO {
@@ -527,7 +595,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.fields_mut(|f| f.mNumTeleporters = f.mNumTeleporters.wrapping_sub(1));
         }
         if u.wall && u.on_tile && u.complex != 0 && !u.built {
-            self.h.ask(EE_UNITS_PLAYER_REMOVE_SITE, &[u.complex as i64]);
+            self.h.changes().remove_site(u.complex);
         }
         let u = self.unit(x);
         if self.h.citizen_contains(u.unit_type) {
@@ -549,34 +617,27 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
         let u = self.unit(x);
         if u.unit_type == TYPE_HOUSE {
-            self.h.ask(EE_UNITS_PLAYER_RECOMPUTE_AREAS, &[]);
+            self.h.changes().recompute();
         }
         let u = self.unit(x);
         if !(!self.h.play_state().clearing && (u.blocks_tile || u.category == CATEGORY_GATE)) {
             return;
         }
-        self.update_wall(x, true);
+        self.h.changes().wall(x as u64, true);
         if !self.unit(x).tree || !self.h.play_state().game_screen {
             return;
         }
-        self.h.ask(EE_UNITS_PLAYER_REMOVE_FOREST, &[x]);
+        self.h.changes().remove_tree(x as u64);
     }
 
-    /// `EEPlayer::UnitCompleted`: a wonder (its owner's, the other players told when victory is on), the vital
+    /// `EEPlayer::UnitCompleted`: the owner's wonder, the vital
     /// units and buildings, the exploration pulse, the footprint, the houses' area effects, a wall's construction
     /// site, then (outside a load, on the game screen) the town and the walls.
     pub fn unit_completed(&mut self, c: i64) {
         let tech = self.unit(c).technology;
         let node = self.h.node(tech);
         if self.is_wonder_node(node) {
-            self.h.ask(EE_UNITS_PLAYER_OWNER_ADD_WONDER, &[c]);
-            if self.h.play_state().victory {
-                let mut i = 0;
-                while i < self.h.player_count() {
-                    self.h.ask(EE_UNITS_PLAYER_WONDER_STARTED, &[i, c]);
-                    i += 1;
-                }
-            }
+            self.h.changes().register_wonder(c as u64);
         }
         let u = self.unit(c);
         if u.land_building && u.first_part && u.vital {
@@ -588,25 +649,25 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 s.mNumVitalBuildings
             });
             if count == 1 {
-                self.h.ask(EE_UNITS_PLAYER_CAMOUFLAGE, &[1]);
+                self.h.changes().camouflage(true);
             }
         }
         let unit_type = self.unit(c).unit_type;
         self.exploration_pulse(c, unit_type);
-        self.h.ask(EE_UNITS_PLAYER_CLEAR_FOOTPRINT, &[c]);
+        self.h.changes().clear_footprint(c as u64);
         if self.unit(c).unit_type == TYPE_HOUSE {
-            self.h.ask(EE_UNITS_PLAYER_RECOMPUTE_AREAS, &[]);
+            self.h.changes().recompute();
         }
         if self.unit(c).wall {
-            self.h.ask(EE_UNITS_PLAYER_REMOVE_SITE, &[c]);
+            self.h.changes().remove_site(c as u64);
         }
         if self.h.play_state().loading || !self.h.play_state().game_screen {
             return;
         }
-        self.h.ask(EE_UNITS_PLAYER_ADD_TO_TOWN, &[c]);
+        self.h.changes().join_town(c);
         let u = self.unit(c);
         if u.blocks_tile || u.category == CATEGORY_GATE {
-            self.update_wall(c, u.category == CATEGORY_GATE);
+            self.h.changes().wall(c as u64, u.category == CATEGORY_GATE);
         }
     }
 
@@ -718,7 +779,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// power.
     pub fn add_wonder(&mut self, x: i64, loading: bool) {
         if !loading {
-            self.h.ask(EE_UNITS_PLAYER_WONDER_LIST, &[x, 1]);
+            self.h.changes().wonder(x as u64, true);
         }
         let unit_type = self.unit(x).unit_type as i32;
         let first = self.wonders(|w| match w.counts.get_mut(&unit_type) {
@@ -739,7 +800,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::RemoveWonder`: the wonder off the list; the last of its type takes its power away. (A type never
     /// counted goes to -1 and stays, as `operator[]`'s did.)
     pub fn remove_wonder(&mut self, x: i64) {
-        self.h.ask(EE_UNITS_PLAYER_WONDER_LIST, &[x, 0]);
+        self.h.changes().wonder(x as u64, false);
         let unit_type = self.unit(x).unit_type as i32;
         let last = self.wonders(|w| {
             let n = w.counts.entry(unit_type).or_insert(0);
@@ -817,7 +878,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             6 => {
                 self.fields_mut(|f| f.mHealsUnits = true);
                 self.saved_mut(|s| s.mHealTimer = EE_UNITS_PLAYER_HEAL_INTERVAL);
-                self.h.ask(EE_UNITS_PLAYER_HEALED_SET, &[u.wonder_unit_set as i64, 1]);
+                self.h.changes().heal_set(Some(u.wonder_unit_set as u32));
                 push(self, 6);
             }
             _ => {}
@@ -848,7 +909,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
             6 => {
                 self.fields_mut(|f| f.mHealsUnits = false);
-                self.h.ask(EE_UNITS_PLAYER_HEALED_SET, &[0, 0]);
+                self.h.changes().heal_set(None);
                 self.take_power(6);
             }
             _ => {}
@@ -906,14 +967,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let [class_flight, flight, power, hit_points] = self.h.upgrade_values(unit_type).unwrap_or_default();
         match improvement {
             8 if old != 0 => {
-                let (new, what) = if class_flight > 0 { (flight, 0) } else { (power, 1) };
+                let target = if class_flight > 0 { Capacity::Flight(flight) } else { Capacity::Power(power) };
                 for (_, u) in self.units_of(ty) {
                     if u.complex == 0 {
                         continue;
                     }
-                    let values = self.h.complex_values(u.complex);
-                    let scaled = trunc_long(values[what] as f32 / old as f32 * new as f32);
-                    self.h.ask(EE_UNITS_PLAYER_SET_VALUE, &[u.complex as i64, scaled as i64, what as i64]);
+                    self.h.changes().rescale(u.complex, old, target);
                 }
             }
             9 if old != 0 => {
@@ -924,7 +983,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     }
                     let scaled = u.hit_points as f32 / old as f32 * hit_points as f32;
                     let value = trunc_long(crate::units::load::um_ceil(scaled) as f32);
-                    self.h.ask(EE_UNITS_PLAYER_SET_VALUE, &[x, value as i64, 2]);
+                    self.h.changes().hit_points(x as u64, value);
                 }
             }
             11 => self.complex_sight(ty, true),

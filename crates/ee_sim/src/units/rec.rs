@@ -393,15 +393,12 @@ pub(crate) fn with_world_fields_mut<R>(f: impl FnOnce(&mut crate::records::EeWor
     Some(f(unsafe { crate::world::unit_arrays::mut_at(ptr as usize) }))
 }
 
-/// Reads `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), if `gPhysics` is live.
-pub(crate) fn physics_saved(w: &WorldView<'_>) -> Option<crate::units::physics_save::EeUnitsPhysicsSaved> {
-    Some(*w.physics()?.get())
-}
-
-/// Tick data used by unit searches and captures. Copy only these two words,
+/// Tick data used by unit updates, searches and captures. Copy the clock values
 /// without retaining a borrow of physics across any simulation call.
 #[derive(Default)]
 pub(super) struct Tick {
+    pub ms: i32,
+    pub seconds: f32,
     pub number: u32,
     pub random: i32,
 }
@@ -412,7 +409,7 @@ pub(super) fn current_tick() -> Tick {
             return Tick::default();
         };
         let tick = record.get();
-        Tick { number: tick.mNumTicksDone, random: tick.mTickRandom }
+        Tick { ms: tick.mTickTimeMs, seconds: tick.mTickSeconds, number: tick.mNumTicksDone, random: tick.mTickRandom }
     })
 }
 

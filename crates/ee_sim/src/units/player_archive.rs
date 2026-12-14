@@ -58,7 +58,7 @@ impl PlayerFile<'_> {
             kind,
             self.file.major,
             self.file.minor,
-            SaveCtx(self.file.file).as_ptr(),
+            SaveCtx(self.file.file),
         )
     }
 }

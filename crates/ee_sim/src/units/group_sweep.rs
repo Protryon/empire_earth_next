@@ -605,7 +605,6 @@ pub mod game {
     use std::ffi::c_void;
 
     use super::*;
-    use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
     use crate::units::host::GameHost;
     use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 
@@ -617,7 +616,7 @@ pub mod game {
 
     fn land_building(c: &ClassView<'_>) -> bool {
         let k = c.category();
-        k < 256 && matches!(EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING][k as usize], 1 | 3)
+        crate::units::cls_dispatch::is_land_building(k as usize)
     }
 
     /// `IsTransport()`: land, helicopter, naval and space transports and the fortress

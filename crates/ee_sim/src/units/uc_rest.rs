@@ -14,7 +14,6 @@
 use crate::combat::EeCombatElevationIn;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::lrintf;
 
@@ -357,9 +356,8 @@ pub fn helicopter_priest_sound<H: UcHost + ?Sized>(
 
 /// `EEComplexUnit::UpdateOrbitals()`: each orbital's update.
 pub fn update_orbitals<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
-    let mut s = S { h, class: 0, unit };
-    let tick_seconds = s.float(crate::units::uc_anim::EE_UNITS_UC_TICK_SECONDS, 0, 0);
-    s.h.edit_unit(unit, UnitEdit::AdvanceOrbitals(tick_seconds));
+    let tick_seconds = h.tick_seconds();
+    h.edit_unit(unit, UnitEdit::AdvanceOrbitals(tick_seconds));
 }
 
 /// `BaseAddToTile(unit)` (`add`) / `BaseRemoveFromTile(unit)`: the unit on (off) its tile's list.
@@ -424,13 +422,12 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
 /// buildings' host).
 pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     use ee_base::math::um::{floor, um_cos};
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     let [min, max] = s.h.volcano_radii().unwrap_or_else(|| {
         s.h.missing_volcano();
         [0.0; 2]
     });
-    let mut center = [0.0; 3];
-    s.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut center);
+    let center = s.h.world_position(unit);
     // Each rejected tile consumes both draws, in the same order as GetRandomLocation.
     let point = loop {
         let angle = s.h.volcano_draw() * std::f32::consts::TAU - std::f32::consts::PI;
@@ -503,8 +500,7 @@ pub fn find_target_near<H: UcHost + UcRestRust + ?Sized>(
 ) -> bool {
     let mut s = S { h: &mut *h, class, unit };
     let range = if range == 0.0 { s.float(EE_UNITS_UC_R_LINE_OF_SIGHT, 0, 0) } else { range };
-    let mut position = [0.0f32; 3];
-    s.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut position);
+    let position = s.h.world_position(unit);
     *out = 0;
     let units = h.units_near(position, range);
     let mut s = S { h, class, unit };

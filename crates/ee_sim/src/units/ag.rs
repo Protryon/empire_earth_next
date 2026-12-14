@@ -66,8 +66,7 @@ const SLOW_SPEED: f32 = 0.5;
 const QUARTER_TURN: f32 = 1.5707964;
 const FLT_MAX: f32 = 3.402_823_5e38;
 
-/// A unit as the bodies read it: its members, its class's and its stats' (`ee_units_ag_host`'s `EE_UNITS_AG_UNIT`
-/// fills it from the objects at the moment of the read).
+/// The unit, class and stats fields at the moment of the read.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsAgUnit {
     pub obj: u64,

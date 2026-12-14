@@ -101,7 +101,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
         crate::scenario::host::ScenarioHostTarget::Host(h) => (&mut **h, None),
         crate::scenario::host::ScenarioHostTarget::Run(r) => (&mut r.ctx, Some(&mut r.state)),
     };
-    use crate::units::cls_dispatch::EE_UNITS_BODY_FLIES_OVER;
+
     use crate::units::cu_body::game::set_built_with_input;
 
     use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
@@ -318,16 +318,10 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     });
                     0
                 }
-                EE_SCENARIO_WX_CLASS_FLIES_OVER => {
-                    let class = crate::world::view::ClassView::by_index(t, a[0] as usize).map_or(0, |k| k.handle());
-                    let r = crate::units::uck_dispatch::game::run_dispatch(
-                        EE_UNITS_BODY_FLIES_OVER,
-                        (class, 0),
-                        (0, 0, 0),
-                        None,
-                    );
-                    (r != 0) as i64
-                }
+                EE_SCENARIO_WX_CLASS_FLIES_OVER => i64::from(
+                    crate::world::view::ClassView::by_index(t, a[0] as usize)
+                        .is_some_and(|k| crate::units::cls_dispatch::flies_over(k.category() as usize, k.domains())),
+                ),
                 // the object reads' (object_reads.rs): the context's unit's previous location
                 EE_SCENARIO_WZ_PREVIOUS_X => {
                     read_complex(ctx_host.unit as u64, |_, _, u| u.complex.mU0DC.x as i32 as i64)
@@ -524,26 +518,34 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 EE_SCENARIO_WX_GROUP_CLEAR_GOAL => {
-                    go::ee_units_group_do(ctx_run.as_deref_mut().expect("effect run").mGroup, 16, std::ptr::null_mut());
+                    crate::units::group_obj::clear_goal(
+                        &mut crate::units::group_host::GameGroups,
+                        ctx_run.as_deref_mut().expect("effect run").mGroup,
+                    );
                     0
                 }
                 EE_SCENARIO_WX_GROUP_FINISH => {
-                    go::ee_units_group_do(ctx_run.as_deref_mut().expect("effect run").mGroup, 15, std::ptr::null_mut());
+                    crate::units::group_obj::finish(
+                        &mut crate::units::group_host::GameGroups,
+                        ctx_run.as_deref_mut().expect("effect run").mGroup,
+                    );
                     0
                 }
                 EE_SCENARIO_WX_GROUP_ADD_COMPLEX => {
-                    go::ee_units_group_do(
+                    crate::units::group_obj::add_member(
+                        &mut crate::units::group_host::GameGroups,
                         ctx_run.as_deref_mut().expect("effect run").mGroup,
-                        13,
-                        p(complex_of(unit(a[0]))),
+                        complex_of(unit(a[0])),
+                        true,
                     );
                     0
                 }
                 EE_SCENARIO_WORLD_GROUP_ADD => {
-                    go::ee_units_group_do(
+                    crate::units::group_obj::add_member(
+                        &mut crate::units::group_host::GameGroups,
                         ctx_run.as_deref_mut().expect("effect run").mGroup,
-                        13,
-                        p(complex_of(unit(a[0]))),
+                        complex_of(unit(a[0])),
+                        true,
                     );
                     0
                 }
@@ -1006,17 +1008,10 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 EE_SCENARIO_WX_PLACE_ON_GROUND => {
                     let f = ctx_run.as_deref_mut().expect("effect run").mFacePoint;
-                    crate::units::cu_more::game::ee_units_cu_more(
-                        crate::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND,
+                    crate::units::cu_more::place_on_ground(
+                        &mut crate::units::cu_body::game::Game::default(),
                         complex_of(unit(a[0])),
-                        0,
-                        0,
-                        0,
-                        f.x,
-                        f.y,
-                        f.z,
-                        None,
-                        None,
+                        [f.x, f.y, f.z],
                     );
                     0
                 }
@@ -1152,7 +1147,12 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 EE_SCENARIO_WX_GROUP_ADD_REJECTED => {
                     let u = ctx_run.as_deref_mut().expect("effect run").lists().rejected[a[0] as usize];
-                    go::ee_units_group_do(ctx_run.as_deref_mut().expect("effect run").mGroup, 13, p(u));
+                    crate::units::group_obj::add_member(
+                        &mut crate::units::group_host::GameGroups,
+                        ctx_run.as_deref_mut().expect("effect run").mGroup,
+                        u,
+                        true,
+                    );
                     0
                 }
                 // `goal->AddUnits(load)`

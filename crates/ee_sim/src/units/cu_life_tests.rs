@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 /// `sequences` answer each ask of (op, a, b) in turn; `floats` fill f for an op.
 #[derive(Default)]
 struct Mock {
+    placement: Option<[[f32; 4]; 4]>,
     record: EeUnitsComplexUnitFields,
     source: EeUnitsComplexUnitFields,
     reset_reads: Vec<(usize, bool)>,
@@ -43,6 +44,10 @@ impl Mock {
 }
 
 impl CuHost for Mock {
+    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+        self.placement = Some(*m);
+        self.record(Trace::TPmSetLocation, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
     fn copy_step(&mut self, handles: [u64; 2], step: CopyStep) {
         assert_eq!(handles, [1, 7]);
         self.copies.push((self.log.len(), step));
@@ -116,8 +121,8 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
     let mut transferred = None;
     copy_from(&mut h, 1, other, 8, |h| transferred = Some(h.log.len()));
     let transfer = transferred.expect("transfer called after movement");
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_COPY_LOCATION)), 1);
-    assert_eq!(h.copies[1], (h.at(Trace::Other(EE_UNITS_CU_COPY_LOCATION)) + 1, CopyStep::State { same_size: true }));
+    assert_eq!(h.count(Trace::CopyLocation), 1);
+    assert_eq!(h.copies[1], (h.at(Trace::CopyLocation) + 1, CopyStep::State { same_size: true }));
     assert!(h.asked(Trace::SetUnloadTransport, 40, 0));
     assert!(h.asked(Trace::Other(EE_UNITS_CU_QUEUE_PUSH_GOAL), 41, 0));
     assert!(h.asked(Trace::Other(EE_UNITS_CU_GOAL_SET_QUEUE_OWNER), 41, 0));
@@ -160,18 +165,10 @@ fn copy_self_assigns_both_effect_lists_on_the_source_unit() {
     let ops: Vec<_> = h
         .log
         .iter()
-        .filter(|op| {
-            matches!(
-                op.0,
-                Trace::Other(EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS) | Trace::Other(EE_UNITS_CU_SELF_ASSIGN_AFFECTING)
-            )
-        })
+        .filter(|op| matches!(op.0, Trace::ClearGenerated | Trace::ClearAffecting))
         .map(|op| (op.0, op.1))
         .collect();
-    assert_eq!(
-        ops,
-        [(Trace::Other(EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS), 7), (Trace::Other(EE_UNITS_CU_SELF_ASSIGN_AFFECTING), 7)]
-    );
+    assert_eq!(ops, [(Trace::ClearGenerated, 7), (Trace::ClearAffecting, 7)]);
 }
 
 #[test]
@@ -202,7 +199,7 @@ fn reset_draws_the_heading_and_clears_every_field() {
         h.edits,
         [
             (0, LifeUpdate::ResetCollections),
-            (h.at(Trace::Other(EE_UNITS_CU_AFFECTING_ITEMS_CLEAR)) + 1, LifeUpdate::ResetMapState),
+            (h.at(Trace::ClearAffecting) + 1, LifeUpdate::ResetMapState),
             (
                 h.at(Trace::Read(Query::Class(ClassField::Behavior))),
                 LifeUpdate::ResetRecord(EeUnitsComplexResetIn {
@@ -214,13 +211,13 @@ fn reset_draws_the_heading_and_clears_every_field() {
                 })
             ),
             (h.at(Trace::Other(EE_UNITS_CU_PM_CLEAR_MODEL)), LifeUpdate::ResetLinks),
-            (h.at(Trace::Other(EE_UNITS_CU_PM_RESET_FRAME)) + 1, LifeUpdate::ResetAppearance { queues: 4 }),
+            (h.at(Trace::SetModelFrame) + 1, LifeUpdate::ResetAppearance { queues: 4 }),
             (h.at(Trace::SetClearHeld) + 1, LifeUpdate::ResetAfterRelease),
         ]
     );
     assert_eq!(h.reset_reads, [(h.at(Trace::Random) + 1, true)]);
     assert_eq!(h.reset_reads[0].0, h.at(Trace::IsLandBuilding));
-    assert!(h.at(Trace::SetClearHeld) > h.at(Trace::Other(EE_UNITS_CU_PM_RESET_FRAME)));
+    assert!(h.at(Trace::SetClearHeld) > h.at(Trace::SetModelFrame));
     // no random heading: no draw, no class: the default behaviour
     let mut h = Mock::default().answer(Trace::BehaviorTable, 0, BEHAVIOR_DEFAULT, 9);
     reset(&mut h, 1, 1, false);
@@ -272,21 +269,24 @@ fn init_offsets_a_large_units_placement() {
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::TileSize)), 50, 0, 3)
         .answer(Trace::UpgradeAreaTemplate, 60, 2, 12)
         .answer(Trace::CreateAreaEffect, 0, 12, 70);
-    init(&mut h, 1, 50, 55, 60, 4);
-    // the placement is copied into the body's own (the host's statement; the mock leaves it zero), offset by
-    // half the footprint less half a tile and set
-    assert!(h.at(Trace::Other(EE_UNITS_CU_TRANSFORMATION_COPY)) < h.at(Trace::Other(EE_UNITS_CU_UNIT_INIT)));
-    let set = h.log.iter().find(|e| e.0 == Trace::TPmSetLocation).unwrap();
-    assert_ne!(set.1, 0);
+    let mut placement = [[0.0; 4]; 4];
+    placement[0][3] = 10.5;
+    placement[1][3] = -7.25;
+    placement[2][3] = 5.0;
+    init(&mut h, 1, 50, placement, 60, 4);
+    assert!(h.at(Trace::UnitInit) < h.at(Trace::TPmSetLocation));
+    let set = h.placement.unwrap();
+    assert_eq!((set[0][3], set[1][3], set[2][3]), (11.5, -6.25, 5.0));
+    assert_eq!((placement[0][3], placement[1][3]), (10.5, -7.25));
     assert!(h.record.mIsCitizen);
     assert!(!h.record.mIsDeletable);
     assert_eq!((h.record.mCargoRoom, h.record.mCollisionRadius), (6, 2.25));
     assert_eq!(h.edits.last().unwrap().0, h.at(Trace::UpgradeAreaTemplate));
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_AREA_EFFECTS_ADD), 70, 0));
+    assert!(h.asked(Trace::AddGeneratedEffect, 70, 0));
     assert!(h.asked(Trace::EffectDereference, 70, 0));
     let (reset_at, _) = h.edits.iter().find(|(_, edit)| matches!(edit, LifeUpdate::ResetRecord(_))).unwrap();
-    assert!(h.at(Trace::Other(EE_UNITS_CU_UNIT_INIT)) < *reset_at);
-    assert!(*reset_at < h.at(Trace::Other(EE_UNITS_CU_INIT_COLLIDABLE)));
+    assert!(h.at(Trace::UnitInit) < *reset_at);
+    assert!(*reset_at < h.at(Trace::InitializeCollision));
 }
 
 #[test]
@@ -323,7 +323,7 @@ fn swap_graphic_keeps_the_animation_progress() {
 
     swap_graphic(&mut h, 1, old, new);
     assert!(h.asked(Trace::SetAnimationFrame, 0, 110));
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_NEXT_FRAME), 0, 111));
+    assert!(h.asked(Trace::SetNextFrame, 0, 111));
     assert_eq!(h.record.mTurretAngles, [0.25, 0.0, 0.0]);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (1, 1));
     assert_eq!((h.record.mOrbitals[0].angle, h.record.mOrbitals[0].speed), (1.5, 8.0));
@@ -402,7 +402,7 @@ fn inactive_cloaks_skip_the_palette_and_repeat_ticks_skip_writes() {
     assert_eq!(h.count(Trace::SetClearCloakedTime), 1);
     let mut h = h.answer(Trace::Read(Query::CloakTime), 0, 0, 99);
     assert_eq!(fanaticism_pulse(&mut h, 1, || FanaticismColors { time: 99, ..FanaticismColors::START }), None);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SET_COLOR)), 1);
+    assert_eq!(h.count(Trace::SetColor), 1);
 }
 
 #[test]
@@ -413,18 +413,18 @@ fn the_fanaticism_colour_pulses_once_a_tick() {
         .answer(Trace::Read(Query::HasCloakTime), 0, 0, 1)
         .answer(Trace::GameTime, 0, 0, 1000)
         .answer(Trace::Read(Query::CloakTime), 0, 0, 1250)
-        .answer(Trace::Other(EE_UNITS_CU_FANATICISM_PERIOD), 0, 0, 500)
-        .answer(Trace::Other(EE_UNITS_CU_FANATICISM_PARAM), 0, 1, bits(1.0));
+        .answer(Trace::FanaticismPeriod, 0, 0, 500)
+        .answer(Trace::FanaticismParam, 0, 1, bits(1.0));
     update_fanaticism_color(&mut h, 1, c);
     // phase 250 of 500: half way
     assert_eq!(c.color, [0.5, 0.0, 0.0]);
     assert_eq!(c.time, 1000);
-    let set = h.log.iter().find(|e| e.0 == Trace::Other(EE_UNITS_CU_SET_COLOR)).unwrap();
+    let set = h.log.iter().find(|e| e.0 == Trace::SetColor).unwrap();
     assert_eq!(set.4[0], 0.5);
     // the same tick again: no new reading, the colour set again
     update_fanaticism_color(&mut h, 1, c);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_FANATICISM_PERIOD)), 1);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SET_COLOR)), 2);
+    assert_eq!(h.count(Trace::FanaticismPeriod), 1);
+    assert_eq!(h.count(Trace::SetColor), 2);
     // run out: the tint cleared
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCloakTime), 0, 0, 1)
@@ -432,7 +432,7 @@ fn the_fanaticism_colour_pulses_once_a_tick() {
         .answer(Trace::Read(Query::CloakTime), 0, 0, 1250);
     update_fanaticism_color(&mut h, 1, c);
     assert_eq!(h.count(Trace::SetTinted), 1);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SET_COLOR)), 0);
+    assert_eq!(h.count(Trace::SetColor), 0);
 }
 
 #[test]
@@ -441,9 +441,9 @@ fn the_checksum_sums_the_selected_parts_as_longs() {
         .answer(Trace::Read(Query::HitPoints), 0, 0, 10)
         .answer(Trace::Read(Query::TileY), 0, 0, 3)
         .answer(Trace::Read(Query::TileX), 0, 0, 4)
-        .answer(Trace::Other(EE_UNITS_CU_CHECKSUM_LOCATION), 0, 0, bits(-1.0))
+        .answer(Trace::Read(Query::ComplexLocation(0)), 0, 0, bits(-1.0))
         .answer(Trace::Read(Query::HasActiveGroup), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_CHECKSUM), 0, 3, 100);
+        .answer(Trace::UnitChecksum, 0, 3, 100);
     let x = i64::from((-1.0f32).to_bits() as i32);
     assert_eq!(get_checksum(&mut h, 1, 3), (100 + 17 + 1 + x) as i32 as i64);
     // the goals and effects only with their flags

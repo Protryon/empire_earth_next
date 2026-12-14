@@ -32,8 +32,6 @@ pub const EE_UNITS_UC_HIT_POINTS: i32 = 12;
 pub const EE_UNITS_UC_PRODUCTION_TIME: i32 = 13;
 /// `gInCinematic`
 pub const EE_UNITS_UC_IN_CINEMATIC: i32 = 14;
-/// `gPhysics->mTickTimeMs`
-pub const EE_UNITS_UC_TICK_MS: i32 = 15;
 /// `unit->mPlayer->mInstantBuild`
 pub const EE_UNITS_UC_INSTANT_BUILD: i32 = 16;
 /// `unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mMakesUnit`
@@ -46,16 +44,12 @@ pub const EE_UNITS_UC_IS_LAND_BUILDING: i32 = 19;
 pub const EE_UNITS_UC_PRODUCE_UNIT: i32 = 20;
 /// `unit->mPlayer->mTechnologies->Research(unit->mCurrentResearch, unit)`
 pub const EE_UNITS_UC_RESEARCH: i32 = 21;
-/// `unit->PlayEffect(100000)`
-pub const EE_UNITS_UC_PLAY_NO_EFFECT: i32 = 22;
 /// `unit->UpdateOrbitals()`
 pub const EE_UNITS_UC_UPDATE_ORBITALS: i32 = 24;
 /// `class->UpdateCamouflageTimer(unit)`
 pub const EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER: i32 = 25;
 /// `class->UpdateEffects(unit)`
 pub const EE_UNITS_UC_UPDATE_EFFECTS: i32 = 26;
-/// `unit->mCommand != NULL ? unit->mCommand->mType : 0`
-pub const EE_UNITS_UC_COMMAND_KIND: i32 = 27;
 /// `unit->UpdateRottingAwayTime()`
 pub const EE_UNITS_UC_UPDATE_ROTTING: i32 = 28;
 /// unit `a`'s `mNextPart` (0: the unit's)
@@ -70,8 +64,6 @@ pub const EE_UNITS_UC_PHYSICS_STEP: i32 = 37;
 pub const EE_UNITS_UC_UPDATE_RELOAD_TIMER: i32 = 38;
 /// `unit->UpdateTargetSearchTimer()`
 pub const EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER: i32 = 39;
-/// `unit->GetCommandType()`
-pub const EE_UNITS_UC_COMMAND_TYPE: i32 = 42;
 /// `unit->UpdateResourcesRotting()`
 pub const EE_UNITS_UC_UPDATE_RESOURCES_ROTTING: i32 = 44;
 /// `class->UpdateDone(unit)`
@@ -80,8 +72,6 @@ pub const EE_UNITS_UC_UPDATE_DONE: i32 = 45;
 pub const EE_UNITS_UC_HAS_SOUND: i32 = 46;
 /// `UIsNone32(gSoundManager->GetInstanceID(unit->mSound))`
 pub const EE_UNITS_UC_SOUND_NONE: i32 = 47;
-/// `gPhysics->mNumTicksDone`
-pub const EE_UNITS_UC_TICKS_DONE: i32 = 48;
 /// `unit->mUnitID`
 pub const EE_UNITS_UC_UNIT_ID: i32 = 49;
 /// `unit->mPhysicalModel.Intersects(gViewport, gOrthographicView)`
@@ -102,8 +92,6 @@ pub const EE_UNITS_UC_SET_SOUND_PARAMETERS: i32 = 56;
 pub const EE_UNITS_UC_DEATH_SPAWN_CLASS: i32 = 57;
 /// `unit->mContainer`
 pub const EE_UNITS_UC_CONTAINER: i32 = 58;
-/// unit `a`'s location's X, Y, Z into `f[0..3]`
-pub const EE_UNITS_UC_LOCATION: i32 = 59;
 /// `class a->CreateUnit(b, c, unit->mPlayer->GetPlayerID(), false, NULL)->GetComplexUnit()`
 pub const EE_UNITS_UC_CREATE_UNIT: i32 = 62;
 /// `EEUGRust::NewAttackGround(f[0..3], false)`
@@ -112,10 +100,6 @@ pub const EE_UNITS_UC_NEW_ATTACK_GROUND: i32 = 63;
 pub const EE_UNITS_UC_SET_OWNER: i32 = 66;
 /// complex unit `a`'s `SetGoal(goal b, 0, 0)`
 pub const EE_UNITS_UC_SET_GOAL: i32 = 68;
-/// complex unit `a`'s `StartAction(b)`
-pub const EE_UNITS_UC_START_ACTION: i32 = 69;
-/// complex unit `a`'s `mUnitClass->ActionChanged(a)`
-pub const EE_UNITS_UC_ACTION_CHANGED: i32 = 70;
 /// complex unit `a`'s `mUnitClass->mMuzzleFlashEffect`
 pub const EE_UNITS_UC_MUZZLE_FLASH: i32 = 71;
 /// `gEffectManager->CreatePlacedEffect(f[0..3], effect a, NULL)`
@@ -224,13 +208,6 @@ pub enum UcTypedOp<'a> {
         class: u64,
         unit: u64,
         matrix: &'a [[f32; 4]; 4],
-    },
-    Ballistic {
-        class: u64,
-        unit: u64,
-        from: [f32; 3],
-        to: [f32; 3],
-        pitch: &'a mut f32,
     },
     Elevation {
         class: u64,
@@ -628,6 +605,115 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn tick_ms(&mut self) -> i32 {
+        crate::units::rec::current_tick().ms
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        crate::units::rec::current_tick().seconds
+    }
+    fn ticks_done(&mut self) -> u32 {
+        crate::units::rec::current_tick().number
+    }
+
+    fn unit_velocity(&mut self, unit: u64) -> f32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mVelocity).unwrap_or_default()
+    }
+    fn new_attack_goal(&mut self, unit: u64, target: u64) -> u64 {
+        crate::units::goal_calls::attack(false, unit, target, false)
+    }
+    fn remains_class(&mut self, class: u64) -> u64 {
+        crate::world::game_hooks::with_world(|w| {
+            let id = w.unit_classes().by_handle(class)?.links.mRemainsClass?;
+            Some(w.class(id)?.as_handle())
+        })
+        .unwrap_or_default()
+    }
+    fn place_death_class(&mut self, class: u64, unit: u64) {
+        #[cfg(not(test))]
+        {
+            let spec = crate::units::rec::with_world_unit(unit, |w, u| {
+                let id = w.unit_classes().by_handle(class)?.links.mDeathClass?;
+                let death = w.class(id)?.as_handle();
+                w.map()?.tile_at_pos(u.rts.mTile?)?;
+                let owner = crate::world::WorldView::from_world(w)?.player(0)?.id();
+                Some((death, owner, u.rts.mTileX, u.rts.mTileY))
+            })
+            .flatten();
+            if let Some((death, owner, x, y)) = spec {
+                crate::units::uc_fwd_view::create_unit(
+                    death,
+                    0,
+                    crate::units::uc_create::tile_pair(x.into(), y.into()),
+                    owner as i32 as i64,
+                    false,
+                );
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected death class {class} {unit}")
+    }
+    fn death_sound(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_read(|t| {
+            Some(crate::units::rec::unit_view(t, unit)?.stats()?.links().mDeathSound.raw() as u64)
+        })
+        .unwrap_or_default()
+    }
+    fn play_death_sound(&mut self, sound: u64, parameters: [f32; 3]) {
+        #[cfg(not(test))]
+        crate::units::audio::play(sound, crate::units::audio::Playback::Spatial(parameters));
+        #[cfg(test)]
+        panic!("unexpected sound {sound} {parameters:?}")
+    }
+    fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
+        #[cfg(not(test))]
+        match placement {
+            crate::units::uc_create::Placement::Tile(tile) => {
+                crate::units::eu_more::game::create_unit(class, tile, player)
+            }
+            crate::units::uc_create::Placement::Complex { matrix, queues } => {
+                crate::units::u12a_small::game::cu_create_init(class, &matrix, player, queues)
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected allocation {class} {player} {placement:?}")
+    }
+    fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
+        #[cfg(not(test))]
+        event.apply(class);
+        #[cfg(test)]
+        panic!("unexpected creation event {class} {event:?}");
+    }
+    fn placement_player(&mut self, id: i64) -> u64 {
+        crate::units::rec::with_read(|t| crate::world::WorldView::global(t)?.player(id as usize).map(|p| p.handle()))
+            .unwrap_or_default()
+    }
+    fn project_ground(&mut self, map: u64, point: [f32; 3]) -> [f32; 3] {
+        #[cfg(test)]
+        panic!("unexpected map projection {map} {point:?}");
+        #[cfg(not(test))]
+        crate::terrain::ground::project(map, point)
+    }
+    fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32) {
+        #[cfg(not(test))]
+        {
+            use crate::units::uu::UuHost;
+            let mesh = if map == 0 { crate::units::uu_host::Game.map() } else { map };
+            crate::units::cls_level_host::ee_units_lv_level_ground(
+                class,
+                mesh,
+                xy[0] as u32 as u64,
+                xy[1] as u32 as u64,
+                height,
+            );
+        }
+        #[cfg(test)]
+        panic!("unexpected leveling {class} {map} {xy:?} {height}")
+    }
+    /// The forced move used to redirect produced and released units.
+    fn new_location(&mut self, [x, y, z]: [f32; 3]) -> u64 {
+        crate::units::goal_calls::ee_units_goal_new_location(false, x, y, z, true, false, 0., false, 0)
+    }
+
     /// Complex units use their model position, simple units the centre of the tile at its height.
     fn world_position(&mut self, unit: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of(unit)
@@ -639,8 +725,41 @@ pub trait UcHost {
         [m[0][3], m[1][3], m[2][3]]
     }
 
+    fn unit_tile(&mut self, unit: u64) -> u64 {
+        crate::units::rec::unit_tile_handle(unit)
+    }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
+    }
+    /// Resolve the table row and its construction inputs in one read, before any creation callback.
+    fn class_by_type(&mut self, unit_type: i64) -> (u64, crate::units::uc_create::ClassProfile) {
+        crate::units::rec::with_read(|token| {
+            let row = crate::world::view::ClassView::by_index(token, unit_type as usize)?;
+            Some((row.handle(), crate::units::uc_create::ClassProfile::from_class(row.unit_class())))
+        })
+        .unwrap_or_default()
+    }
+    fn class_of_unit(&mut self, unit: u64) -> u64 {
+        crate::units::rec::unit_class_handle(unit)
+    }
+    fn passenger_count(&self, unit: u64) -> u32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mCargo.len() as u32).unwrap_or_default()
+    }
+    fn ground_height(&self, tile: u64) -> f32 {
+        crate::units::rec::with_tile(tile, |t| t.height()).unwrap_or_default()
+    }
+    fn unit_ground_height(&self, unit: u64) -> f32 {
+        crate::units::unit_geom::with_unit(unit, |u| u.tile().map_or(0., |t| t.height())).unwrap_or_default()
+    }
+    fn set_land_planet(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            use crate::units::uu_cloak::{game::Game, land_continent_of};
+            let planet = land_continent_of(&mut Game::default(), unit);
+            self.edit_unit(unit, UnitEdit::Planet(planet));
+        }
+        #[cfg(test)]
+        panic!("unexpected planet assignment for unit {unit}");
     }
     fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
         #[cfg(not(test))]
@@ -665,6 +784,9 @@ pub trait UcHost {
             *out = matrix;
         }
     }
+    fn queued_goal_at(&mut self, unit: u64, queue: usize, index: usize) -> Option<u64> {
+        crate::units::goals::with_queue(unit, queue, |q| q.goal(index)).flatten()
+    }
     fn first_queued_goal(&mut self, unit: u64, queue: usize) -> u64 {
         crate::units::goals::queued_goal(unit, queue)
     }
@@ -685,6 +807,105 @@ pub trait UcHost {
         }
     }
 
+    /// Only the map published as gWorld.mMap is visible during creation.
+    fn world_map(&mut self) -> u64 {
+        crate::units::rec::with_published_map(|m| m.handle()).unwrap_or_default()
+    }
+    fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
+        #[cfg(not(test))]
+        crate::units::uck_dispatch::game::run_dispatch(
+            crate::units::cls_dispatch::EE_UNITS_BODY_GROUND_LOCATION as usize,
+            (class, 0),
+            (0, 0, 0),
+            Some(at),
+        );
+        #[cfg(test)]
+        panic!("unexpected ground projection on {class}: {at:?}");
+    }
+    fn new_location_2d(&mut self, [x, y]: [f32; 2]) -> u64 {
+        self.new_location([x, y, 0.0])
+    }
+    fn unit_command(&mut self, unit: u64) -> i64 {
+        crate::units::rec::with_read(|t| {
+            crate::units::rec::unit_view(t, unit).map_or(0, |u| i64::from(u.command_type()))
+        })
+    }
+    /// Resolve the staged player too. Its gameplay ID can differ from the table slot.
+    fn unit_player_id(&mut self, unit: u64) -> u32 {
+        crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.player()?.id()))
+            .unwrap_or_default()
+    }
+    fn stop_unit_effect(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        crate::units::cu_misc::play_effect(&mut crate::units::cu_body::game::Game::default(), unit, 100000);
+        #[cfg(test)]
+        panic!("unexpected effect stop on unit {unit}");
+    }
+    fn start_unit_action(&mut self, unit: u64, action: i64) {
+        #[cfg(not(test))]
+        crate::units::cu_body::start_action(
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            action as i32 as i64,
+        );
+        #[cfg(test)]
+        panic!("unexpected action {action} for unit {unit}");
+    }
+    /// Initiating class is explicit at creation, even when the unit record differs.
+    fn class_action_changed(&mut self, class: u64, unit: u64) {
+        #[cfg(not(test))]
+        crate::units::uck_kinds::action_changed(&mut crate::units::uck_kinds::game::GameK::default(), class, unit);
+        #[cfg(test)]
+        panic!("unexpected action change for class {class} unit {unit}");
+    }
+    fn unit_action_changed(&mut self, unit: u64) {
+        let class = crate::units::rec::unit_class_handle(unit);
+        if class != 0 {
+            self.class_action_changed(class, unit);
+        }
+    }
+    fn human_owner(&mut self, unit: u64) -> bool {
+        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+        kind_of(crate::units::rec::unit_player_handle(unit)) == EeUnitsPlayerKindTag::Human
+    }
+    fn producer_type(&mut self, unit: u64) -> i64 {
+        crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnitType as i32)).unwrap_or_default()
+    }
+    fn paratrooper_bomber(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsParatrooperBomber).unwrap_or_default()
+    }
+    fn population_limit(&mut self, unit: u64) -> i32 {
+        #[cfg(test)]
+        panic!("unexpected population limit for {unit}");
+        #[cfg(not(test))]
+        {
+            let player = crate::units::rec::unit_player_handle(unit);
+            crate::units::player::refs_of(player).map_or(0, |refs| refs.population_limit(0))
+        }
+    }
+    fn cargo_room(&mut self, unit: u64) -> i32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mCargoRoom).unwrap_or_default()
+    }
+    fn goal_suits(&mut self, goal: u64, unit: u64) -> bool {
+        crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0
+    }
+    fn clone_goal(&mut self, goal: u64) -> u64 {
+        use crate::units::goal_obj;
+        goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Clone, (0, u64::from(goal_obj::goal_b1c(goal))))
+            as u64
+    }
+    fn queue_goal(&mut self, unit: u64, goal: u64) {
+        #[cfg(test)]
+        panic!("unexpected queue of goal {goal} for unit {unit}");
+        #[cfg(not(test))]
+        crate::units::goals::ee_units_unit_queue_goal(unit, goal, 0);
+    }
+    fn clear_goal_queue(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+        #[cfg(test)]
+        panic!("unexpected goal clear for unit {unit}");
+    }
     fn complex_handle(&mut self, unit: u64) -> u64 {
         crate::units::rec::complex_handle(unit)
     }
@@ -695,6 +916,60 @@ pub trait UcHost {
     fn goal_type(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_kind_at(goal as usize)
     }
+    fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
+        #[cfg(not(test))]
+        crate::units::eu_body::game::set_hit_points(unit, i64::from(hit_points));
+        #[cfg(test)]
+        panic!("unexpected hit point update on {unit}: {hit_points}");
+    }
+
+    /// Hit point changes can affect the active group, so resolve it after the setter.
+    fn refresh_active_group(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            let owner = crate::units::rec::unit_player_handle(unit);
+            if owner != 0 && Some(owner) == crate::units::cu_view::current_player() {
+                let group = crate::units::player_lists::active_group(owner);
+                if crate::units::group_obj::contains(group.cast(), unit) {
+                    crate::world::game_hooks::shared().ui.reset_panel();
+                }
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected panel check on {unit}");
+    }
+
+    fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
+        let mut input = crate::units::rec::with_world_unit(unit, |w, u| {
+            let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            Some(crate::combat::EeCombatRegenerateIn {
+                timer: u.complex.mRegenerationTimer,
+                tick_ms: crate::world::WorldView::from_world(w)?.tick_ms() as i32,
+                hit_points: u.unit.mHitPoints,
+                regeneration: stats.fields.mRegeneration,
+                max_hit_points: stats.fields.mMaxHitPoints,
+                interval: 0,
+            })
+        })
+        .flatten()
+        .unwrap_or_default();
+        input.interval = crate::tech::civ::rules().combat.regeneration_interval;
+        input
+    }
+
+    fn healing_input(&mut self, unit: u64, cargo: u64) -> Option<crate::combat::EeCombatHealIn> {
+        crate::units::rec::with_world_unit(unit, |w, u| {
+            let target = crate::units::rec::unit_in(w, cargo)?;
+            let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
+            Some(crate::combat::EeCombatHealIn {
+                hit_points: target.unit.mHitPoints,
+                healing: healer_stats.fields.mHealingPoints,
+                max_hit_points: target_stats.fields.mMaxHitPoints,
+            })
+        })?
+    }
+
     /// Read one animation state from the current graphic, including both sound cues.
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         #[cfg(not(test))]
@@ -755,13 +1030,6 @@ pub trait UcHost {
             ),
             UcTypedOp::Ripple { class, unit, .. } => {
                 self.uc(crate::units::uc_anim::EE_UNITS_UC_RIPPLE_EFFECT_AT, class, unit, 0, 0, 0, &mut [0.; 4])
-            }
-            UcTypedOp::Ballistic { class, unit, pitch, .. } => {
-                let mut f = [0.; 4];
-                let result =
-                    self.uc(crate::units::ucs_shots::EE_UNITS_UCS_BALLISTIC_PITCH, class, unit, 0, 0, 0, &mut f);
-                *pitch = f[0];
-                result
             }
             UcTypedOp::Elevation { class, unit, out, .. } => {
                 let mut f = [0.; 4];
@@ -896,7 +1164,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
     };
     if production > 0 && b.s(EE_UNITS_UC_IN_CINEMATIC) == 0 {
-        let mut step = b.s(EE_UNITS_UC_TICK_MS) as i32;
+        let mut step = b.h.tick_ms();
         if step == 0 {
             step = 1;
         }
@@ -913,7 +1181,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
                 }
             } else {
                 b.s(EE_UNITS_UC_RESEARCH);
-                b.s(EE_UNITS_UC_PLAY_NO_EFFECT);
+                b.h.stop_unit_effect(unit);
             }
         }
         b.h.edit_unit(b.unit, UnitEdit::ProductionTime(left));
@@ -921,7 +1189,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     b.s(EE_UNITS_UC_UPDATE_ORBITALS);
     b.s(EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER);
     b.s(EE_UNITS_UC_UPDATE_EFFECTS);
-    if b.s(EE_UNITS_UC_COMMAND_KIND) == ACTION_UNIT_ROTTING {
+    if b.h.unit_command(unit) == ACTION_UNIT_ROTTING {
         let time = b.s(EE_UNITS_UC_UPDATE_ROTTING);
         let mut linked = b.sa(EE_UNITS_UC_NEXT_PART, 0) as u64;
         while linked != 0 {
@@ -944,7 +1212,7 @@ pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     b.h.uc_typed(UcTypedOp::CombatTimers { class, unit });
     let result = crate::units::uc_anim::animate(b.h, class, unit);
     refresh_sound(b.h, class, unit);
-    match b.s(EE_UNITS_UC_COMMAND_TYPE) {
+    match b.h.unit_command(unit) {
         ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
             crate::units::uc_anim::fire_on_attack_frame(b.h, class, unit, result, frame);
         }
@@ -966,7 +1234,7 @@ pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if b.s(EE_UNITS_UC_HAS_SOUND) == 0 || b.s(EE_UNITS_UC_SOUND_NONE) != 0 {
         return;
     }
-    let tick = b.s(EE_UNITS_UC_TICKS_DONE) as u32;
+    let tick = b.h.ticks_done();
     let id = b.s(EE_UNITS_UC_UNIT_ID) as u32;
     if id % 3 != tick % 3 {
         return;
@@ -1001,8 +1269,8 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     let container = b.s(EE_UNITS_UC_CONTAINER) as u64;
     let at = if container == 0 { unit } else { container };
-    let mut point = [0.0; 4];
-    b.sf(EE_UNITS_UC_LOCATION, at, &mut point);
+    let [px, py, pz] = b.h.physical_position(at);
+    let mut point = [px, py, pz, 0.];
     let [x, y] = b.h.tile_coords(at).map(i64::from);
     if !(point[2] > 0.0) {
         point[2] = 0.3;
@@ -1014,8 +1282,8 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     b.sa(EE_UNITS_UC_SET_OWNER, created);
     b.h.edit_unit(created, UnitEdit::ProjectileStart([point[0], point[1], point[2]]));
     b.sab(EE_UNITS_UC_SET_GOAL, created, goal);
-    b.sab(EE_UNITS_UC_START_ACTION, created, ACTION_ADVANCE);
-    b.sa(EE_UNITS_UC_ACTION_CHANGED, created);
+    b.h.start_unit_action(created, ACTION_ADVANCE);
+    b.h.unit_action_changed(created);
     let flash = b.sa(EE_UNITS_UC_MUZZLE_FLASH, created) as u64;
     if flash != 0 {
         b.sf(EE_UNITS_UC_PLACED_EFFECT, flash, &mut point.clone());

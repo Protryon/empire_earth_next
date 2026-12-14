@@ -210,7 +210,6 @@ fn table_bounds_and_class_presence_are_distinct_during_load() {
 
 #[test]
 fn unit_and_launcher_stats_require_a_live_upgrade() {
-    use crate::units::ucs_shots::EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED;
     use crate::world::UnitClassUpgrade;
     let (unit, weapon, base) = with_world_mut(|w| {
         let owner = PlayerId::new(1).unwrap();
@@ -237,12 +236,9 @@ fn unit_and_launcher_stats_require_a_live_upgrade() {
         (w.units_mut().insert(u, false).1, weapon, base)
     });
     assert_eq!(with_world(|w| max_hit_points_in(w, unit)), Some(164));
-    let mut out = [1.0; 4];
-    assert_eq!(ucs(EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED, unit, &mut out), Some(0));
-    assert_eq!(out, [25.5, 1.0, 1.0, 1.0]);
+    assert_eq!(with_world(|w| launch_speed_in(w, unit)), Some(25.5));
     with_world_mut(|w| drop(w.remove_upgrade(weapon)));
-    assert_eq!(ucs(EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED, unit, &mut out), None);
-    assert_eq!(out[0], 25.5);
+    assert_eq!(with_world(|w| launch_speed_in(w, unit)), None);
     with_world_mut(|w| {
         w.clear();
         drop(w.remove_upgrade(base));

@@ -59,6 +59,16 @@ struct Flight {
 }
 
 impl UcHost for Flight {
+    fn start_unit_action(&mut self, u: u64, a: i64) {
+        self.base.start_unit_action(u, a)
+    }
+    fn unit_action_changed(&mut self, u: u64) {
+        self.base.unit_action_changed(u)
+    }
+    fn class_action_changed(&mut self, c: u64, u: u64) {
+        self.base.class_action_changed(c, u)
+    }
+
     fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
         self.base.uc(op, class, unit, a, b, c, f)
     }
@@ -495,10 +505,11 @@ fn a_plane_leaving_flies_off_the_map() {
             FlightTime(70, 1_000_000),
             NewLocation([600.5, 800.5, 0.], true),
             DropPath,
-            Waypoint(70, [600.5, 800.5, 0.], true)
+            Waypoint(70, [600.5, 800.5, 0.], true),
+            SetGoal(60)
         ]
     );
-    assert_eq!(h.base.args(EE_UNITS_UC_START_ACTION), [(70, ACTION_FLY, 0)]);
+    assert_eq!(h.base.start_actions, [(70, ACTION_FLY)]);
 }
 
 #[test]

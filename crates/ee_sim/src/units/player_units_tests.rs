@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::player::{EeUnitsPlayerIo, Node};
+use crate::units::player::Node;
 use crate::units::player_stats::EeUnitsPlayerStats;
 
 /// A player's world: its units by address (1..), their order, the tech nodes (id -> node kind, made class), the
@@ -29,7 +29,79 @@ struct World {
     produces: Vec<bool>,
 }
 
+impl UnitChanges for World {
+    fn register(&mut self, unit: u64, keep: bool) {
+        self.log.push(format!("register {unit} {keep}"));
+    }
+    fn activate(&mut self, unit: u64) {
+        self.log.push(format!("activate {unit}"));
+    }
+    fn placed(&mut self, unit: u64) {
+        self.log.push(format!("placed {unit}"));
+    }
+    fn reset_deaths(&mut self, unit: u64) {
+        self.log.push(format!("reset_deaths {unit}"));
+    }
+    fn join_town(&mut self, unit: i64) {
+        self.log.push(format!("join_town {unit}"));
+    }
+    fn join_herd(&mut self, unit: i64) {
+        self.log.push(format!("join_herd {unit}"));
+    }
+    fn leave_town(&mut self, unit: i64) {
+        self.log.push(format!("leave_town {unit}"));
+    }
+    fn leave_herd(&mut self, unit: i64) {
+        self.log.push(format!("leave_herd {unit}"));
+    }
+    fn remove_site(&mut self, unit: u64) {
+        self.log.push(format!("remove_site {unit}"));
+    }
+    fn lost(&mut self, unit: u64) {
+        self.log.push(format!("lost {unit}"));
+    }
+    fn pulse(&mut self, unit: u64) {
+        self.log.push(format!("pulse {unit}"));
+    }
+    fn wall(&mut self, unit: u64, remove: bool) {
+        self.log.push(format!("wall {unit} {remove}"));
+    }
+    fn recompute(&mut self) {
+        self.log.push("recompute".into());
+    }
+    fn remove_tree(&mut self, unit: u64) {
+        self.log.push(format!("remove_tree {unit}"));
+    }
+    fn camouflage(&mut self, on: bool) {
+        self.log.push(format!("camouflage {on}"));
+    }
+    fn register_wonder(&mut self, unit: u64) {
+        self.log.push(format!("register_wonder {unit}"));
+    }
+    fn clear_footprint(&mut self, unit: u64) {
+        self.log.push(format!("clear_footprint {unit}"));
+    }
+    fn wonder(&mut self, unit: u64, add: bool) {
+        self.log.push(format!("wonder {unit} {add}"));
+    }
+    fn heal_set(&mut self, index: Option<u32>) {
+        self.log.push(format!("heal_set {index:?}"));
+    }
+    fn rescale(&mut self, unit: u64, old: i32, target: Capacity) {
+        let (key, value) = match target {
+            Capacity::Flight(_) => ("flight", self.values.0),
+            Capacity::Power(_) => ("power", self.values.1),
+        };
+        self.log.push(format!("{key} {unit} {}", target.scale(value, old)));
+    }
+    fn hit_points(&mut self, unit: u64, value: i32) {
+        self.log.push(format!("hit_points {unit} {value}"));
+    }
+}
 impl PlayerHost for World {
+    fn changes(&mut self) -> &mut dyn UnitChanges {
+        self
+    }
     fn next_unit(&mut self, previous: i64) -> i64 {
         let index = if previous == 0 { 0 } else { self.order.iter().position(|&u| u == previous).map_or(0, |i| i + 1) };
         self.order.get(index).copied().unwrap_or(0)
@@ -68,9 +140,6 @@ impl PlayerHost for World {
         } else {
             0
         }
-    }
-    fn complex_values(&mut self, _: u64) -> [i32; 2] {
-        [self.values.0, self.values.1]
     }
     fn generate(&mut self) -> f32 {
         self.draws.remove(0)
@@ -159,20 +228,6 @@ impl PlayerHost for World {
     fn unit_info(&mut self, unit: u64) -> EeUnitsPlayerUnit {
         self.units[unit as usize - 1]
     }
-    fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-        let a = io.i;
-        match op {
-            EE_UNITS_PLAYER_DEAD_STATISTIC => 7,
-            EE_UNITS_PLAYER_SET_VALUE => {
-                self.log.push(format!("{op} {} {} {}", a[0], a[1], a[2]));
-                0
-            }
-            _ => {
-                self.log.push(format!("{op} {} {}", a[0], a[1]));
-                0
-            }
-        }
-    }
 }
 
 fn unit(unit_type: u32) -> EeUnitsPlayerUnit {
@@ -237,19 +292,19 @@ fn add_unit_counts_population_vital_units_and_the_first_capitol() {
     assert_eq!(
         w.log[..9],
         [
-            "29 1 0", // RTSPlayer::AddUnit
-            "30 1 0", // activated (active class, first part, on the map)
+            "register 1 false", // RTSPlayer::AddUnit
+            "activate 1",       // activated (active class, first part, on the map)
             "available 500 true",
             "research 500",        // built: researched
             "available 500 false", // made unavailable again (it was)
-            "35 1 0",              // UnitPlaced
+            "placed 1",            // UnitPlaced
             "jit",                 // the first capitol: the JIT buttons
             "allow 1028 true",
             "allow 1025 false",
         ]
     );
     assert_eq!(w.log[9], "allow 1053 false");
-    assert_eq!(w.log[10], "41 7 1", "the dead units' statistic");
+    assert_eq!(w.log[10], "reset_deaths 1", "the dead units' statistic");
 }
 
 #[test]
@@ -260,7 +315,7 @@ fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
     r.run(&mut w, |p| p.add_unit(1, false));
     let allows: Vec<&String> = w.log.iter().filter(|l| l.starts_with("allow ")).collect();
     assert_eq!(allows, ["allow 1025 true", "allow 1053 false"]);
-    assert!(!w.log.iter().any(|l| l.starts_with("41 ")), "no complex unit: no statistic");
+    assert!(!w.log.iter().any(|l| l.starts_with("reset_deaths ")), "no complex unit: no statistic");
     // the shutdown skips it
     let mut w = World {
         players: 3,
@@ -291,7 +346,7 @@ fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
         p.unit_placed(2);
     });
     assert_eq!((r.fields.mNumHeroes, r.fields.mNumTeleporters), (1, 1));
-    assert_eq!(w.log, ["43 1 0", "44 1 0", "43 2 0", "44 2 0", "47 2 0"]);
+    assert_eq!(w.log, ["join_town 1", "join_herd 1", "join_town 2", "join_herd 2", "wall 2 false"]);
     // while loading nothing
     w.state.loading = true;
     w.log.clear();
@@ -324,14 +379,14 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
     assert_eq!(
         w.log,
         [
-            "48 1 0", // the game log
-            "55 0 0", // the last vital building: camouflage off
-            "50 1 0", // out of its town
-            "51 1 0", // and its herd
-            "jit",    // the last capitol: the JIT buttons
+            "lost 1",           // the game log
+            "camouflage false", // the last vital building: camouflage off
+            "leave_town 1",     // out of its town
+            "leave_herd 1",     // and its herd
+            "jit",              // the last capitol: the JIT buttons
             "allow 1053 true",
             "allow 1028 false",
-            "47 1 1", // the walls
+            "wall 1 true", // the walls
         ]
     );
 }
@@ -357,7 +412,7 @@ fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
         p.unit_taken(1, true);
         p.unit_taken(2, true);
     });
-    assert_eq!(w.log, ["47 1 1", "54 1 0", "50 2 0", "51 2 0", "52 2 0"]);
+    assert_eq!(w.log, ["wall 1 true", "remove_tree 1", "leave_town 2", "leave_herd 2", "remove_site 2"]);
     // while the world clears, no town and no walls
     w.state.clearing = true;
     w.log.clear();
@@ -366,9 +421,9 @@ fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
 }
 
 #[test]
-fn unit_completed_registers_the_wonder_and_tells_the_other_players() {
+fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
     let mut w = World {
-        state: crate::units::player::PlayState { game_screen: true, victory: true, ..Default::default() },
+        state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
         players: 3,
         nodes: vec![(900, NODE_KIND_WONDER, 0)],
         ..Default::default()
@@ -381,7 +436,7 @@ fn unit_completed_registers_the_wonder_and_tells_the_other_players() {
     let mut r = Records::new();
     r.run(&mut w, |p| p.unit_completed(1));
     assert_eq!((r.saved.mEndOfGameCount, r.saved.mNumVitalBuildings), (1, 1));
-    assert_eq!(w.log, ["56 1 0", "57 0 1", "57 1 1", "57 2 1", "55 1 0", "58 1 0", "43 1 0"]);
+    assert_eq!(w.log, ["register_wonder 1", "camouflage true", "clear_footprint 1", "join_town 1"]);
 }
 
 #[test]
@@ -436,7 +491,7 @@ fn wonders_count_per_type_and_grant_their_power_once() {
     });
     assert_eq!(r.fields.mWonderState.powers, [5]);
     assert_eq!(r.fields.mWonderState.counts.get(&0x80), Some(&2));
-    assert_eq!(w.log, ["62 1 1", "request 102 true"], "the listing, then the one enemy shares its sight");
+    assert_eq!(w.log, ["wonder 1 true", "request 102 true"], "the listing, then the one enemy shares its sight");
     w.log.clear();
     r.run(&mut w, |p| {
         p.remove_wonder(1);
@@ -444,7 +499,7 @@ fn wonders_count_per_type_and_grant_their_power_once() {
     });
     assert!(r.fields.mWonderState.powers.is_empty());
     assert!(r.fields.mWonderState.counts.is_empty());
-    assert_eq!(w.log, ["62 1 0", "62 2 0", "request 102 false"]);
+    assert_eq!(w.log, ["wonder 1 false", "wonder 2 false", "request 102 false"]);
 }
 
 #[test]
@@ -461,7 +516,7 @@ fn wonder_powers_set_their_members() {
     assert_eq!(r.fields.mWonderState.powers, [1, 2, 3, 4, 5, 6]);
     assert!(r.fields.mAreaConversion && r.fields.mHealsUnits);
     assert_eq!(r.saved.mHealTimer, EE_UNITS_PLAYER_HEAL_INTERVAL);
-    assert_eq!(w.log, ["hp 0 150", "hp 3 150", "share true", "share false", "69 0 1"]);
+    assert_eq!(w.log, ["hp 0 150", "hp 3 150", "share true", "share false", "heal_set Some(0)"]);
     w.log.clear();
     for bonus in [2, 4, 6, 1] {
         u.wonder_bonus = bonus;
@@ -470,13 +525,13 @@ fn wonder_powers_set_their_members() {
     }
     assert_eq!(r.fields.mWonderState.powers, [3, 5]);
     assert!(!r.fields.mAreaConversion && !r.fields.mHealsUnits);
-    assert_eq!(w.log, ["hp 0 -150", "hp 3 -150", "share true", "share false", "69 0 0"]);
+    assert_eq!(w.log, ["hp 0 -150", "hp 3 -150", "share true", "share false", "heal_set None"]);
     // a power not held: nothing to take
     u.wonder_bonus = 1;
     w.units[0] = u;
     r.run(&mut w, |p| p.remove_wonder_power(1));
     assert_eq!(r.fields.mWonderState.powers, [3, 5]);
-    assert_eq!(w.log, ["hp 0 -150", "hp 3 -150", "share true", "share false", "69 0 0"]);
+    assert_eq!(w.log, ["hp 0 -150", "hp 3 -150", "share true", "share false", "heal_set None"]);
 }
 
 fn view(holds: bool, enemies: &[(usize, u32)]) -> Option<ShareView> {
@@ -549,12 +604,19 @@ fn an_improvement_rescales_the_units_of_its_type() {
     let mut r = Records::new();
     r.run(&mut w, |p| p.apply_improvement(0x90, 9, false));
     // 50 / 100 * 120 = 60; the unbuilt unit keeps its hit points
-    assert_eq!(w.log, ["level 144 9 1", "107 1 60 2"]);
+    assert_eq!(w.log, ["level 144 9 1", "hit_points 1 60"]);
     // the power (a class that does not fly): 30 / 40 * 50 = 37.5, truncated
     w.log.clear();
     w.upgrade = Some([0, 0, 40, 100]);
     r.run(&mut w, |p| p.apply_improvement(0x90, 8, true));
-    assert_eq!(w.log, ["level 144 8 -1", "107 1 37 1", "107 2 37 1"]);
+    assert_eq!(w.log, ["level 144 8 -1", "power 1 37", "power 2 37"]);
+    // A flying class rescales the remaining flight time and leaves power alone.
+    w.log.clear();
+    w.values = (8, 30);
+    w.upgrade = Some([1, 12, 40, 100]);
+    w.changed = Some([1, 20, 50, 120]);
+    r.run(&mut w, |p| p.apply_improvement(0x90, 8, false));
+    assert_eq!(w.log, ["level 144 8 1", "flight 1 13", "flight 2 13"]);
     // the sight: off before, on after; another improvement only changes the level
     w.log.clear();
     r.run(&mut w, |p| {
@@ -605,9 +667,6 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
         }
         fn civ_power(&mut self, power: i32) -> bool {
             power == POWER_SLAVERY
-        }
-        fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-            self.0.call(op, io)
         }
     }
     let mut h = Slavery(w);

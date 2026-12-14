@@ -12,18 +12,8 @@ use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
 // ---- the statements (`op`; the answer). `a` is another object, `b`, `c` values, `f` floats.
 
-/// `mPhysicalModel.SetLocationXY(f[0], f[1])`
-pub const EE_UNITS_CU_T_PM_SET_XY: i32 = 12001;
-/// `mPhysicalModel.SetLocationXYZ(GE3DPoint(f[0], f[1], f[2]))`
-pub const EE_UNITS_CU_T_PM_SET_XYZ: i32 = 12002;
-
 /// `mPhysicalModel.SetModel((GEModel*)a)`
 pub const EE_UNITS_CU_T_PM_SET_MODEL: i32 = 12004;
-/// `mPhysicalModel.SetScale(GetUnitClass()->GetTileSize())`
-pub const EE_UNITS_CU_T_PM_SET_TILE_SCALE: i32 = 12005;
-
-/// `EECombatCaptureHostRead(EE_COMBAT_HR_IN_REACH, this, a, b != 0, c, mWeaponTagPoint)` (TEST ONLY: CBQR)
-pub const EE_UNITS_CU_T_CAPTURE_IN_REACH: i32 = 12015;
 
 fn q<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
     h.cu(op, unit, a, b, c, &mut [0.0; 4])
@@ -40,13 +30,13 @@ fn move_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tile
 /// `SetLocationXY(x, y, update tiles)`: the unit moved, then its model's 2D location.
 pub fn set_location_xy<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tiles: bool) {
     move_to(h, unit, x, y, update_tiles);
-    h.cu(EE_UNITS_CU_T_PM_SET_XY, unit, 0, 0, 0, &mut [x, y, 0.0, 0.0]);
+    h.edit_unit(unit, crate::units::uc_body::UnitEdit::Position(x, y, None));
 }
 
 /// `SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.
 pub fn set_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, p: [f32; 3], update_tiles: bool) {
     move_to(h, unit, p[0], p[1], update_tiles);
-    h.cu(EE_UNITS_CU_T_PM_SET_XYZ, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.0]);
+    h.edit_unit(unit, crate::units::uc_body::UnitEdit::Position(p[0], p[1], Some(p[2])));
 }
 
 /// Move to the matrix translation before applying the model transform.
@@ -58,7 +48,7 @@ pub fn set_transformation<H: CuHost + ?Sized>(h: &mut H, unit: u64, m: &[[f32; 4
 /// `SetScaledModel(model)`: the model, scaled by the class's tile size.
 pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64) {
     q(h, EE_UNITS_CU_T_PM_SET_MODEL, unit, model, 0, 0);
-    q(h, EE_UNITS_CU_T_PM_SET_TILE_SCALE, unit, 0, 0, 0);
+    h.set_tile_scale(unit);
 }
 
 /// `EEComplexUnit::Create()`: a pool unit reset to its defaults.
@@ -71,9 +61,9 @@ pub fn create<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
 }
 
 /// Initialize only after publishing the new unit to its arena.
-fn create_init(heap: bool, args: (u64, u64, u64, u32), init: impl FnOnce(u64, (u64, u64, u64, u32))) -> u64 {
+fn create_init(heap: bool, init: impl FnOnce(u64)) -> u64 {
     let unit = allocate(heap);
-    init(unit, args);
+    init(unit);
     unit
 }
 
@@ -83,7 +73,7 @@ pub(crate) fn is_in_reach<H: CuHost + ?Sized>(scope: CaptureScope, h: &mut H, un
     let tag_before = h.read_record(unit, Query::WeaponTag);
     let reach = h.in_reach(unit, target);
     if !scope.query {
-        q(h, EE_UNITS_CU_T_CAPTURE_IN_REACH, unit, target, i64::from(reach), tag_before);
+        h.capture_in_reach(unit, target, (reach, tag_before));
     }
     reach
 }
@@ -226,13 +216,6 @@ pub mod game {
         set_transformation(&mut Game::default(), unit, m, update_tiles);
     }
 
-    /// `EEComplexUnit::SetTransformation(*m, update_tiles)` from a live transformation matrix handle.
-    pub(crate) fn set_transformation_handle(unit: u64, m: u64, update_tiles: bool) {
-        // SAFETY: `m` is a live row-major 4x4 transformation matrix on the simulation thread.
-        let rows = *unsafe { crate::world::view::Record::<[[f32; 4]; 4]>::at_offset(m as usize, 0) }.get();
-        set_transformation_of(unit, &rows, update_tiles);
-    }
-
     /// `EEComplexUnit::SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and
     /// y (its row-major matrix's translation), then its model's transformation.
     pub fn ee_units_cu_set_transformation(unit: u64, m: &[[f32; 4]; 4], update_tiles: bool) {
@@ -245,8 +228,17 @@ pub mod game {
     }
 
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
-    pub fn cu_create_init(class: u64, transformation: u64, player: u64, goal_queues: u32) -> u64 {
-        create_init(heap(), (class, transformation, player, goal_queues), crate::units::cu_life::game::ee_units_cu_init)
+    pub fn cu_create_init(class: u64, transformation: &[[f32; 4]; 4], player: u64, goal_queues: u32) -> u64 {
+        create_init(heap(), |unit| {
+            crate::units::cu_life::init(
+                &mut Game::default(),
+                unit,
+                class,
+                *transformation,
+                player,
+                i64::from(goal_queues),
+            );
+        })
     }
 
     /// `EEComplexUnit::DistanceSquaredTo`: between two transformations' positions (row-major 4 x 4: x and y are
@@ -302,19 +294,13 @@ mod tests {
         set_location_xy(&mut r, 1, 2.5, 3.5, true);
         assert_eq!(
             r.log,
-            [
-                (Trace::MoveToLocation, 1, 0, 1, 0, [2.5, 3.5, 0.0]),
-                (Trace::Other(EE_UNITS_CU_T_PM_SET_XY), 1, 0, 0, 0, [2.5, 3.5, 0.0])
-            ]
+            [(Trace::MoveToLocation, 1, 0, 1, 0, [2.5, 3.5, 0.0]), (Trace::SetModelXY, 1, 0, 0, 0, [2.5, 3.5, 0.0])]
         );
         let mut r = Rec::default();
         set_location(&mut r, 1, [4.0, 5.0, 6.0], false);
         assert_eq!(
             r.log,
-            [
-                (Trace::MoveToLocation, 1, 0, 0, 0, [4.0, 5.0, 0.0]),
-                (Trace::Other(EE_UNITS_CU_T_PM_SET_XYZ), 1, 0, 0, 0, [4.0, 5.0, 6.0])
-            ]
+            [(Trace::MoveToLocation, 1, 0, 0, 0, [4.0, 5.0, 0.0]), (Trace::SetModelXYZ, 1, 0, 0, 0, [4.0, 5.0, 6.0])]
         );
         let mut r = Rec::default();
         let mut matrix = [[0.0; 4]; 4];
@@ -330,7 +316,7 @@ mod tests {
         );
         let mut r = Rec::default();
         set_scaled_model(&mut r, 1, 0x80);
-        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_T_PM_SET_MODEL), Trace::Other(EE_UNITS_CU_T_PM_SET_TILE_SCALE)]);
+        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_T_PM_SET_MODEL), Trace::SetTileScale]);
         assert_eq!(r.log[0].2, 0x80);
     }
 
@@ -342,9 +328,9 @@ mod tests {
         assert!(r.log.iter().all(|e| e.1 == heap));
         let mut observed = None;
         let args = (0x90, 0x91, 0x92, 3);
-        let pool = create_init(false, args, |unit, params| {
+        let pool = create_init(false, |unit| {
             assert!(crate::units::rec::unit_id(unit).is_some());
-            observed = Some((unit, params));
+            observed = Some((unit, args));
         });
         assert_eq!(observed, Some((pool, args)));
         crate::units::rec::with_units_mut(|arena| {
@@ -367,11 +353,8 @@ mod tests {
         let mut r =
             Rec { answers: vec![(Trace::Read(Query::WeaponTag), 3), (Trace::InReach, 1)], ..Default::default() };
         assert!(is_in_reach(CaptureScope::default(), &mut r, 1, 9));
-        assert_eq!(
-            ops(&r),
-            [Trace::Read(Query::WeaponTag), Trace::InReach, Trace::Other(EE_UNITS_CU_T_CAPTURE_IN_REACH),]
-        );
-        assert_eq!(r.log[2], (Trace::Other(EE_UNITS_CU_T_CAPTURE_IN_REACH), 1, 9, 1, 3, [0.0; 3]));
+        assert_eq!(ops(&r), [Trace::Read(Query::WeaponTag), Trace::InReach, Trace::TCaptureInReach,]);
+        assert_eq!(r.log[2], (Trace::TCaptureInReach, 1, 9, 1, 3, [0.0; 3]));
         let mut r = Rec::default();
         assert!(!is_in_reach(CaptureScope::default().in_query(), &mut r, 1, 9));
         assert_eq!(ops(&r), [Trace::Read(Query::WeaponTag), Trace::InReach]);

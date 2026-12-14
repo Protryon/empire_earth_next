@@ -10,7 +10,6 @@ use crate::combat::EeCombatConversionIn;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_LOAD_TRANSPORT: i64 = 7;
@@ -76,17 +75,16 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64, t
     let stop = s.h.queue_requires_idle(unit);
     s.h.edit_unit(unit, UnitEdit::ClearResourceAmount);
     if stop {
-        s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_IDLE);
-        s.s(EE_UNITS_UC_ACTION_CHANGED_SELF);
+        s.h.start_unit_action(unit, ACTION_IDLE);
+        s.h.unit_action_changed(unit);
     }
-    s.s(EE_UNITS_UC_PLAY_NO_EFFECT);
+    s.h.stop_unit_effect(s.unit);
     s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
     s.h.research(unit, technology);
     if s.s(EE_UNITS_UC_HIT_POINTS) > 0 {
         return;
     }
-    let mut position = [0.0f32; 3];
-    s.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut position);
+    let position = s.h.world_position(unit);
     let sound = s.h.epoch_sound(unit, false);
     let media = s.h.removal_media(unit);
     for effect in media.removal_effects {
@@ -119,7 +117,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let timer = s.h.work_timer(unit);
     let mut step: i32 = 0;
     if timer > 0 {
-        step = s.s(EE_UNITS_UC_TICK_MS) as i32;
+        step = s.h.tick_ms();
         if step == 0 {
             step = 1;
         }
@@ -127,7 +125,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         s.h.edit_unit(unit, UnitEdit::WorkTimer(step.max(0)));
     }
     if timer == 0 || (timer > 0 && step <= 0) {
-        let action = s.s(EE_UNITS_UC_COMMAND_KIND);
+        let action = s.h.unit_command(s.unit);
         if action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE {
             let goal = s.h.current_goal(s.unit);
             if goal != 0 {
@@ -145,7 +143,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if s.h.current_research(unit) == TECH_NONE {
         return;
     }
-    let mut frame = s.s(EE_UNITS_UC_TICK_MS) as i32;
+    let mut frame = s.h.tick_ms();
     if frame == 0 {
         frame = 1;
     }
@@ -159,7 +157,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         if bundeswehr {
             play_unit_effect(s.h, class, unit, technology);
         }
-        s.s(EE_UNITS_UC_PLAY_NO_EFFECT);
+        s.h.stop_unit_effect(s.unit);
         s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
         if !bundeswehr {
             s.h.research(unit, technology);
@@ -185,9 +183,9 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         s.h.clear_goals(unit);
         hide_conversion(s.h, class, unit);
         if s.h.current_goal(s.unit) == 0 {
-            s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_IDLE);
+            s.h.start_unit_action(unit, ACTION_IDLE);
         }
-        s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
+        s.h.class_action_changed(s.class, s.unit);
         return;
     }
     if s.h.indicator(unit) == u32::MAX {
@@ -203,7 +201,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         return;
     }
     let work_timer = s.h.elapsed(unit);
-    let tick_seconds = s.float(EE_UNITS_UC_TICK_SECONDS, 0, 0);
+    let tick_seconds = s.h.tick_seconds();
     let i = s.h.attempt(unit, target, work_timer, tick_seconds);
     let o = crate::combat::captured::ee_combat_conversion_captured(&i);
     let time = o.timer;
@@ -227,15 +225,14 @@ fn convert_target<H: ConversionHost + ?Sized>(
     target: u64,
     mut convert: impl FnMut(&mut H, u64) -> u64,
 ) {
-    let mut s = S { h: &mut *h, class, unit };
+    let s = S { h: &mut *h, class, unit };
     let old_player = s.h.owner(target);
     s.h.release(unit);
     hide_conversion(s.h, class, unit);
     let converted = convert(s.h, target);
     let stats = s.h.stats(converted);
     if s.h.area_conversion(unit) {
-        let mut location = [0.; 3];
-        s.point(EE_UNITS_UC_LOCATION, converted, 0, 0, &mut location);
+        let location = s.h.physical_position(converted);
         let near = s.h.nearby(location);
         for &other in near.iter().rev() {
             let complex = s.h.complex_handle(other);
@@ -318,8 +315,7 @@ fn show_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64)
     if h.create_effect(unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
         h.edit_unit(unit, UnitEdit::GrowTime(handle));
     }
-    let mut at = [0.; 3];
-    S { h: &mut *h, class, unit }.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut at);
+    let at = h.world_position(unit);
     h.play_tower(at);
 }
 
@@ -723,15 +719,7 @@ pub mod game {
                     i.target_cyber = i32::from(c.unit_class().fields.mIsCyber);
                     let cat = c.category();
                     i.target_land_priest = i32::from(cat as i64 == CATEGORY_LAND_PRIEST);
-                    i.target_land_building = i32::from(
-                        cat < 256
-                            && matches!(
-                                crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES
-                                    [crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING]
-                                    [cat as usize],
-                                1 | 3
-                            ),
-                    );
+                    i.target_land_building = i32::from(crate::units::cls_dispatch::is_land_building(cat as usize));
                     if let Some(pc) = &pc {
                         i.damage = conversion_damage(pc.unit_class().fields.mAmmoType, |ammo| {
                             crate::combat::damage_table::ee_combat_damage_factor(c.family() as i32, ammo)
@@ -785,7 +773,7 @@ pub mod game {
         update_conversion(&mut Game::default(), class, unit, |h, target| {
             // Resolve the same live or staged owner as creation and use the
             // player's actual ID, which can differ from its staging slot.
-            let id = S { h, class, unit }.s(EE_UNITS_UC_UNIT_PLAYER_ID);
+            let id = i64::from(h.unit_player_id(unit));
             crate::units::uu_body::game::convert(target, id, true, &mut commands)
         });
     }

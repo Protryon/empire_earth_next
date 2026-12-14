@@ -1,23 +1,9 @@
-//! Plain doppelganger and active-group operations over the world and unit records.
+//! Plain doppelganger operations over the world and unit records.
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
 use crate::world::view::WorldView;
-use std::os::raw::c_void;
-
-fn p(h: u64) -> *mut c_void {
-    h as usize as *mut c_void
-}
-
-/// `kResourceAny`
-const RESOURCE_ANY: u64 = 1;
-
-/// `EEComplexUnit::CanTake(cargo, kind)`: the unit takes any resource or this one.
-fn can_take(resource_type: u64, kind: i64) -> i64 {
-    i64::from(resource_type == RESOURCE_ANY || resource_type == kind as u32 as u64)
-}
-
 /// Read a doppelganger, its linked unit or a tile from the same world snapshot.
 fn dm_read(w: &crate::World, op: i32, a: u64, (b, c): (i64, i64)) -> Option<i64> {
     use crate::units::dm_body::*;
@@ -195,79 +181,4 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
         | EE_UNITS_DM_MAP_TILE => crate::world::game_hooks::with_world(|w| dm_read(w, op, a, (b, c))),
         _ => None,
     }
-}
-
-/// `ee_units_ag_host`'s statement `op` (`a` the unit, `b` a goal or a unit, `c` a value).
-pub(crate) fn ag_plain(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
-    use crate::units::ag_host::*;
-    Some(match op {
-        // units round 15 (fork D): the squadron goals' bodies (a the unit, b the goal)
-        EE_UNITS_AG_QUEUE_SQUADRON | EE_UNITS_AG_SET_SQUADRON => {
-            if op == EE_UNITS_AG_QUEUE_SQUADRON {
-                crate::units::cu_world::queue_squadron_goals(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    a,
-                    b,
-                    c != 0,
-                );
-            } else {
-                crate::units::cu_world::set_squadron_goals(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    a,
-                    b,
-                    c != 0,
-                );
-            }
-            0
-        }
-        EE_UNITS_AG_CLEAR_QUEUE => {
-            crate::units::cu_misc::clear_goal_queue(
-                &mut crate::units::cu_body::game::Game::default(),
-                a,
-                c as u32 as i64,
-            );
-            0
-        }
-        EE_UNITS_AG_CLEAR_GOALS => {
-            crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), a, c as i32 as i64);
-            0
-        }
-        EE_UNITS_AG_SET_GOAL => {
-            crate::units::goals::ee_units_unit_set_goal(a, b, false, c as i32 as i32);
-            0
-        }
-        EE_UNITS_AG_CLEAR_GATHERED => {
-            crate::units::cu_misc::set_gathered_resource(&mut crate::units::cu_body::game::Game::default(), a, 0);
-            0
-        }
-        // `CanTake` asks the unit's own resource type (the cargo is not read)
-        EE_UNITS_AG_CAN_TAKE => {
-            let r = crate::units::rec::with_unit(a, |u| u.unit.mResourceType as u64)?;
-            can_take(r, c)
-        }
-        EE_UNITS_AG_REFRESH_GOALS => {
-            crate::units::goals::ee_units_unit_refresh_goals(a);
-            0
-        }
-        EE_UNITS_AG_REFRESH_ACTIVE_GOAL => {
-            crate::units::goals::ee_units_unit_refresh_active_goal(a);
-            0
-        }
-        EE_UNITS_AG_START_ACTION => {
-            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), a, c as i32 as i64);
-            0
-        }
-        EE_UNITS_AG_ACTION_CHANGED => {
-            let class = crate::units::rec::unit_class_handle(a);
-            if class == 0 {
-                return None;
-            }
-            let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-            // SAFETY: the member's call on the live unit and its class
-            crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(a), 0, 0, 0, 0.0);
-            0
-        }
-        EE_UNITS_AG_POWER => crate::units::rec::with_unit(a, |u| u.complex.mPower as i64)?,
-        _ => return None,
-    })
 }

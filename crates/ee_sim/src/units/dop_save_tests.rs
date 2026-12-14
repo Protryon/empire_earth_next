@@ -1,144 +1,63 @@
 use super::*;
-use crate::units::unit_save::stream::*;
-use std::collections::BTreeMap;
-
-/// A recording callback: each operation (op, index, the io's i, f, b on the way in); answers from `ints`, `floats`
-/// keyed by (op, index) into the io, `results` as the result (0 else).
-#[derive(Default)]
-struct Mock {
-    log: Vec<(i32, u32, i64, f32, u8)>,
-    ints: BTreeMap<(i32, u32), i64>,
-    floats: BTreeMap<(i32, u32), f32>,
-    results: BTreeMap<(i32, u32), i32>,
-}
-
-impl Mock {
-    fn int(mut self, op: i32, index: u32, v: i64) -> Self {
-        self.ints.insert((op, index), v);
-        self
-    }
-    fn float(mut self, op: i32, index: u32, v: f32) -> Self {
-        self.floats.insert((op, index), v);
-        self
-    }
-    fn result(mut self, op: i32, index: u32, r: i32) -> Self {
-        self.results.insert((op, index), r);
-        self
-    }
-    fn ops(&self) -> Vec<(i32, u32)> {
-        self.log.iter().map(|e| (e.0, e.1)).collect()
-    }
-    fn writes(&self) -> Vec<(i32, i64, f32, u8)> {
-        self.log
-            .iter()
-            .filter(|e| matches!(e.0, WRITE_I32 | WRITE_U32 | WRITE_F32 | WRITE_BOOL))
-            .map(|e| (e.0, e.2, e.3, e.4))
-            .collect()
-    }
-}
-
-impl crate::units::save_prim::SaveIo for Mock {
-    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
-        record(field, |tag, io| self.op(tag, 0, io))
-    }
-}
-impl SaveHost for Mock {
-    fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
-        self.log.push((op, index, io.i, io.f, io.b));
-        if let Some(v) = self.ints.get(&(op, index)) {
-            io.i = *v;
-            io.b = u8::from(*v != 0);
-        }
-        if let Some(v) = self.floats.get(&(op, index)) {
-            io.f = *v;
-        }
-        *self.results.get(&(op, index)).unwrap_or(&0)
-    }
-}
-
-fn run(m: &mut Mock, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
-    DopSaveHost { inner: m }.op(op, index, io)
-}
-
-const L: i32 = WRITE_I32;
-const UL: i32 = WRITE_U32;
-const F: i32 = WRITE_F32;
-const B: i32 = WRITE_BOOL;
+use crate::units::unit_save::stream::{Field::*, Tape};
 
 #[test]
-fn other_operations_pass_through() {
-    let mut m = Mock::default().result(EE_UNITS_UNIT_SAVE_PART, EE_UNITS_UNIT_SAVE_PART_COLOR, 3);
-    let mut io = EeUnitsUnitSaveIo::default();
-    assert_eq!(run(&mut m, EE_UNITS_UNIT_SAVE_PART, EE_UNITS_UNIT_SAVE_PART_COLOR, &mut io), 3);
-    assert_eq!(m.ops(), vec![(EE_UNITS_UNIT_SAVE_PART, EE_UNITS_UNIT_SAVE_PART_COLOR)]);
+fn valid_citizens_are_counted_then_reread_in_order() {
+    let mut tape = Tape::default();
+    let mut reads = vec![];
+    assert_eq!(
+        citizens(&mut tape, 3, |i| {
+            reads.push(i);
+            [Some(70), None, Some(72)][i]
+        }),
+        0
+    );
+    assert_eq!(reads, [0, 1, 2, 0, 1, 2]);
+    assert_eq!(tape.log, [I32(2), U32(70), U32(72)]);
 }
 
 #[test]
-fn the_citizen_queue_writes_its_valid_entries() {
-    let mut m = Mock::default()
-        .int(EE_UNITS_DOPS_CITIZEN_QUEUE_SIZE, 0, 3)
-        .int(EE_UNITS_DOPS_CITIZEN_VALID, 0, 1)
-        .int(EE_UNITS_DOPS_CITIZEN_VALID, 2, 1)
-        .int(EE_UNITS_DOPS_CITIZEN_ID, 0, 70)
-        .int(EE_UNITS_DOPS_CITIZEN_ID, 2, 72);
-    let r = run(&mut m, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_CITIZEN_QUEUE, &mut Default::default());
-    assert_eq!(r, 0);
-    assert_eq!(m.writes(), vec![(L, 2, 0.0, 0), (UL, 70, 0.0, 0), (UL, 72, 0.0, 0)]);
-}
-
-#[test]
-fn the_waypoints_stop_at_the_first_error() {
-    let mut m = Mock::default()
-        .int(EE_UNITS_DOPS_WAYPOINT_COUNT, 0, 2)
-        .float(EE_UNITS_DOPS_WAYPOINT_DISTANCE, 0, 1.5)
-        .float(EE_UNITS_DOPS_WAYPOINT_START_DISTANCE, 0, 2.5)
-        .result(EE_UNITS_DOPS_WAYPOINT_SAVE_LOCATION, 1, 9);
-    let r = run(&mut m, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_WAYPOINTS, &mut Default::default());
-    assert_eq!(r, 9);
-    assert_eq!(m.writes(), vec![(L, 2, 0.0, 0), (F, 0, 1.5, 0), (F, 0, 2.5, 0)]);
-    let saves: Vec<u32> = m.log.iter().filter(|e| e.0 == EE_UNITS_DOPS_WAYPOINT_SAVE_LOCATION).map(|e| e.1).collect();
-    assert_eq!(saves, vec![0, 1]);
+fn waypoint_writes_stop_at_the_first_location_failure() {
+    let mut tape = Tape::default();
+    let status = waypoints(&mut tape, 3, |_, i| {
+        assert!(i < 2);
+        (if i == 1 { 9 } else { 0 }, EeUnitsWaypoint { distance: 1.5, start_distance: 2.5, ..Default::default() })
+    });
+    assert_eq!(status, 9);
+    assert_eq!(tape.log, [I32(3), F32(1.5), F32(2.5)]);
 }
 
 #[test]
 fn turrets_goal_queues_and_ignored_targets() {
-    let mut m = Mock::default().int(EE_UNITS_DOPS_MODEL_PARTS, 0, 2).float(EE_UNITS_DOPS_TURRET_ANGLE, 0, 0.25).float(
-        EE_UNITS_DOPS_TURRET_ANGLE,
-        1,
-        0.5,
-    );
-    run(&mut m, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_TURRET_ANGLES, &mut Default::default());
-    assert_eq!(m.writes(), vec![(L, 2, 0.0, 0), (F, 0, 0.25, 0), (F, 0, 0.5, 0)]);
-
-    let mut m = Mock::default().int(EE_UNITS_DOPS_GOAL_QUEUE_COUNT, 0, 3).result(EE_UNITS_DOPS_GOAL_QUEUE_SAVE, 1, 4);
-    let r = run(&mut m, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_GOAL_QUEUES, &mut Default::default());
-    assert_eq!(r, 4);
-    assert_eq!(m.writes(), vec![(UL, 3, 0.0, 0)]);
-    assert_eq!(m.log.iter().filter(|e| e.0 == EE_UNITS_DOPS_GOAL_QUEUE_SAVE).count(), 2);
-
-    let mut m = Mock::default()
-        .int(EE_UNITS_DOPS_IGNORED_COUNT, 0, 1)
-        .int(EE_UNITS_DOPS_IGNORED_TILE_X, 0, 1)
-        .int(EE_UNITS_DOPS_IGNORED_TILE_Y, 0, 2)
-        .int(EE_UNITS_DOPS_IGNORED_FROM_X, 0, 3)
-        .int(EE_UNITS_DOPS_IGNORED_FROM_Y, 0, 4)
-        .int(EE_UNITS_DOPS_IGNORED_UNIT_ID, 0, 5)
-        .int(EE_UNITS_DOPS_IGNORED_TIME, 0, 6);
-    run(&mut m, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_IGNORED_TARGETS, &mut Default::default());
-    let w: Vec<(i32, i64)> = m.writes().iter().map(|w| (w.0, w.1)).collect();
-    assert_eq!(w, vec![(UL, 1), (L, 1), (L, 2), (L, 3), (L, 4), (UL, 5), (UL, 6)]);
-}
-
-#[test]
-fn the_path_part_and_the_herd() {
-    let mut m = Mock::default().int(EE_UNITS_DOPS_PATH_GOAL, 0, 1);
-    run(&mut m, EE_UNITS_UNIT_SAVE_PART, EE_UNITS_UNIT_SAVE_PART_PATH, &mut Default::default());
+    let mut tape = Tape::default();
+    assert_eq!(turrets(&mut tape, 2, |i| [0.25, 0.5][i]), 0);
+    assert_eq!(tape.log, [I32(2), F32(0.25), F32(0.5)]);
+    tape.log.clear();
+    let mut calls = vec![];
     assert_eq!(
-        m.ops(),
-        vec![(EE_UNITS_DOPS_TILE_RESET, 0), (EE_UNITS_DOPS_PATH_GOAL, 0), (B, 0), (EE_UNITS_DOPS_TILE_SAVE, 0)]
+        queues(&mut tape, 3, |_, i| {
+            calls.push(i);
+            if i == 1 {
+                4
+            } else {
+                0
+            }
+        }),
+        4
     );
-    assert_eq!(m.writes(), vec![(B, 0, 0.0, 1)]);
-    let mut m = Mock::default();
-    assert_eq!(run(&mut m, EE_UNITS_UNIT_SAVE_PART, EE_UNITS_UNIT_SAVE_PART_HERD_HAS_UNIT, &mut Default::default()), 0);
-    assert_eq!(m.ops(), vec![(EE_UNITS_DOPS_HAS_HERD, 0)]);
+    assert_eq!(calls, [0, 1]);
+    assert_eq!(tape.log, [U32(3)]);
+    tape.log.clear();
+    assert_eq!(
+        ignored(&mut tape, 1, |_| EeUnitsIgnoredTarget {
+            mTileX: -3,
+            mTileY: 2,
+            mFromX: 3,
+            mFromY: -4,
+            mUnitID: u32::MAX,
+            mTime: 6
+        }),
+        0
+    );
+    assert_eq!(tape.log, [U32(1), I32(-3), I32(2), I32(3), I32(-4), U32(u32::MAX), U32(6)]);
 }

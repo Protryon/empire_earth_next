@@ -1132,7 +1132,7 @@ pub mod game {
         }
         fn add_to_town(&mut self, player: u64, unit: u64) {
             if let Some(refs) = player::refs_of(player) {
-                crate::units::player_areas::run_areas(&refs, 0, unit as i64);
+                player::with_ref(&refs, |p| p.add_unit_to_town(unit as i64));
             }
         }
         fn has_civ_points(&mut self, player: u64) -> bool {
