@@ -1365,7 +1365,11 @@ pub fn ee_gamecpp_startup_database() {
     let r = super::db_text::find_in_data_path(super::db_text::DB_EFFECTS_FILE, &mut effects);
     verify(r == KESE_OK, 0x3e5);
     verify(effects != 0, 0x3e6);
-    let r = i64::from(ee_sim::scenario::event::ee_scenario_ev_load(events as *mut c_void, effects as *mut c_void));
+    let r = i64::from(ee_sim::scenario::event::ee_scenario_ev_load(
+        events as *mut c_void,
+        effects as *mut c_void,
+        super::unit_ai_host::apply_unit_action,
+    ));
     verify(r == KESE_OK, 0x3e8);
     super::file_spec_delete(events);
     super::file_spec_delete(effects);
