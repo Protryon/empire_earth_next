@@ -1,7 +1,7 @@
 //! The kinds' hosts' plain statements over the world views (the units' lane, round 13):
-//! `_UCB_*`, `_UCG_*`, `_UCK_*`, `_UCP_*`, `_UCS_*` and `_UCX_*` statement that reads or stores one member of a
+//! `_UCB_*`, `_UCG_*`, `_UCK_*`, `_UCS_*` and `_UCX_*` statement that reads or stores one member of a
 //! Rust record or layout entry, answered here before the kind's C++ host (EEUnitClassAir.cpp, Buildings, Ground,
-//! Kinds, People, Shots, Transports) is asked; their cases left those switches. The kinds' operation values
+//! Kinds, Shots, Transports) is asked; their cases left those switches. The kinds' operation values
 //! overlap each other, so each kind has its own match, asked only by its own host ([`uc_view`]'s `kind`).
 //!
 //! As uc_view.rs: `class` the class, `unit` its unit, `a` an object (a unit, a class, a player, a goal, a tile or a
@@ -20,7 +20,6 @@ use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_dispatch::*;
 use crate::units::uck_kinds::*;
-use crate::units::ucp_people::*;
 use crate::units::ucs_impact::*;
 use crate::units::ucs_shots::*;
 use crate::units::ucx_transports::*;
@@ -39,7 +38,6 @@ pub(crate) fn kind_view(
         Kind::Class => None,
         Kind::Ground => ground(x, op, b, c, f),
         Kind::Kinds => kinds(x, op, b).or_else(|| kinds_call(scratch, x, op, b, c, f)),
-        Kind::People => people(x, op, f).or_else(|| crate::units::ucp_view::people_view(scratch, x, op, b, c, f)),
         Kind::Shots => shots(x, op, b, c, f),
         Kind::Transports => {
             transports(x, op, f).or_else(|| crate::units::ucx_view::transports_view(scratch, x, op, b, c, f))
@@ -178,46 +176,6 @@ fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
             let u = x.u()?;
             let cx = u.complex_fields();
             i64::from(!cx.mIsFoundation || u.hit_points() <= 0 || cx.mCurrentPhysicsAction == 2)
-        }
-        _ => return None,
-    })
-}
-
-fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
-    let (u, o) = (|| x.u(), || x.o());
-    Some(match op {
-        EE_UNITS_UCP_POWER => u()?.power(),
-        EE_UNITS_UCP_ENEMY_STATE => {
-            let other = o()?.player()?.id() as usize;
-            u()?.player()?.enemy(other) as i64
-        }
-        EE_UNITS_UCP_RESISTANCE => {
-            f[0] = o()?.stats()?.upgrade().fields.mConversionResistance;
-            0
-        }
-        EE_UNITS_UCP_UNIT_CATEGORY => u()?.class()?.category() as i64,
-        EE_UNITS_UCP_TYPE_OF => o()?.class()?.unit_type() as i64,
-        EE_UNITS_UCP_CONVERSION_RATE => {
-            f[0] = u()?.stats()?.upgrade().fields.mConversionRate;
-            0
-        }
-        EE_UNITS_UCP_CONVERSION_FACTOR => {
-            f[0] = o()?.player()?.player().fields.mConversionFactor;
-            0
-        }
-        EE_UNITS_UCP_DISABLED_OF => i64::from(o()?.complex_unit()?.complex_fields().mIsDisabled),
-        EE_UNITS_UCP_PLAYER_OF => o()?.player().map_or(0, |p| p.handle() as i64),
-        EE_UNITS_UCP_STATS_OF => o()?.stats().map_or(0, |s| s.handle() as i64),
-        EE_UNITS_UCP_CONVERSION_START => ulong(u()?.complex_fields().mConversionStartTime),
-        EE_UNITS_UCP_STATS_CREATION_SOUND => {
-            let s = crate::units::rec::stats_view(x.t, x.a)?;
-            s.links().mCreationSound.raw() as i64
-        }
-        EE_UNITS_UCP_CLASS_CATEGORY => x.cls()?.category() as i64,
-        EE_UNITS_UCP_CLOAKED => ulong(u()?.complex_fields().mCloaked),
-        EE_UNITS_UCP_RANDOM => {
-            f[0] = physics_generate();
-            0
         }
         _ => return None,
     })

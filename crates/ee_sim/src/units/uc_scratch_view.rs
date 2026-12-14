@@ -37,8 +37,6 @@ pub(crate) struct Scratch {
     handle: EeUnitsEffectHandle,
     tile: Tile,
     line: Vec<Tile>,
-    pub(super) conversion: EeUnitsEffectHandle,
-    pub(super) nearby: Vec<u64>,
     pub(super) boarding: Vec<Tile>,
     pub(super) surrounding: Vec<Tile>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.
@@ -49,7 +47,6 @@ type Tile = [i32; 2];
 
 // the map's C++ reads (EEPhysics.cpp, EEFOFindNewTargetNearOldTarget.cpp)
 use crate::units::uu_host::ee_units_uu_host_mesh_z;
-
 
 #[inline]
 fn ptr_mut<T>(h: u64) -> *mut T {

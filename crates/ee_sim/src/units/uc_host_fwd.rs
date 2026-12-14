@@ -16,7 +16,7 @@ use crate::units::goal_calls::{
     ee_units_goal_location_point_any, ee_units_goal_new_call, ee_units_goal_new_io, ee_units_goal_new_location,
     ee_units_goal_new_point, ee_units_goal_point, ee_units_location_goal_set_point,
 };
-use crate::units::host_fwd::{destroy_effect, graphic_effect, unit_model_state, world_float};
+use crate::units::host_fwd::{graphic_effect, unit_model_state, world_float};
 use crate::units::rec::{with_tile_mut, with_unit};
 use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
@@ -30,7 +30,6 @@ use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 use crate::units::ucg_ground::*;
-use crate::units::ucp_people::*;
 use crate::units::ucs_impact::*;
 use crate::units::ucs_shots::*;
 use crate::units::ucx_transports::*;
@@ -339,63 +338,21 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             class_op(ClassOp::MediaLoaded(b != 0));
             0
         }
-        // Resolve linked records together. Release them before cargo
-        // transfer, research lookup or conversion event dispatch.
-        EE_UNITS_UCP_TILE_SEEN | EE_UNITS_UCP_CONVERSION_EVENT | EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
-            enum LinkedData {
-                Death { owner: u32, death: u64, tx: i32, ty: i32 },
-                Visibility { seen: bool, player: u64 },
-                Conversion { player: u64, tile: (i32, i32), from: (i32, i32) },
-            }
-            let action = crate::world::game_hooks::with_world(|w| {
-                use crate::units::rec::{player_handle_in, unit_in};
-                let source = unit_in(w, unit);
-                Some(match op {
-                    EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
-                        let owner = WorldView::from_world(w)?.player(0)?.id();
-                        let unit = source?;
-                        let id = w.unit_classes().by_handle(class)?.links.mDeathClass;
-                        let death = id.and_then(|id| w.class(id)).map_or(0, |k| k.as_handle());
-                        LinkedData::Death { owner, death, tx: unit.rts.mTileX, ty: unit.rts.mTileY }
-                    }
-                    EE_UNITS_UCP_TILE_SEEN => {
-                        let player = source.and_then(|u| u.rts.mPlayer);
-                        let pid = player.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as usize);
-                        let seen = unit_in(w, a)
-                            .and_then(|o| w.map()?.tile_at_pos(o.rts.mTile?))
-                            .is_some_and(|tile| tile.visibility(pid) > 1);
-                        LinkedData::Visibility { seen, player: player_handle_in(w, player) }
-                    }
-                    EE_UNITS_UCP_CONVERSION_EVENT => {
-                        let target = unit_in(w, a)?;
-                        let tile = |u: &crate::world::Unit| (u.rts.mTileX, u.rts.mTileY);
-                        LinkedData::Conversion {
-                            player: player_handle_in(w, target.rts.mPlayer),
-                            tile: tile(target),
-                            from: tile(source?),
-                        }
-                    }
-                    _ => return None,
-                })
+        EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
+            let (owner, death, tx, ty) = crate::world::game_hooks::with_world(|w| {
+                let owner = WorldView::from_world(w)?.player(0)?.id();
+                let source = crate::units::rec::unit_in(w, unit)?;
+                let id = w.unit_classes().by_handle(class)?.links.mDeathClass;
+                let death = id.and_then(|id| w.class(id)).map_or(0, |k| k.as_handle());
+                Some((owner, death, source.rts.mTileX, source.rts.mTileY))
             })?;
-            match action {
-                LinkedData::Death { owner, death, tx, ty } => {
-                    crate::units::uck_dispatch::game::run_dispatch(
-                        crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-                        (death, 0),
-                        (0, (tx as u32 as i64) | ((ty as u32 as u64 as i64) << 32), owner as i32 as i64 * 2),
-                        None,
-                    );
-                    0
-                }
-                // A player under construction can be staged outside the owned slots.
-                LinkedData::Visibility { seen, player } => {
-                    i64::from(seen || read_player(player, |p| p.sees_all()).unwrap_or(false))
-                }
-                LinkedData::Conversion { player, tile: (x, y), from } => {
-                    crate::units::host_fwd::add_event(player, x, y, from, 1, -1)
-                }
-            }
+            crate::units::uck_dispatch::game::run_dispatch(
+                crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
+                (death, 0),
+                (0, (tx as u32 as i64) | ((ty as u32 as u64 as i64) << 32), owner as i32 as i64 * 2),
+                None,
+            );
+            0
         }
         // These operations need the live RTS world's camera or player slots.
         // Copy only the requested data before any callback can change them.
@@ -485,29 +442,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             0
         }
-        EE_UNITS_UCP_PLAY_FULL => {
-            audio::play(a, Playback::Once([1.0, 0.0, 1.0]));
-            0
-        }
-        EE_UNITS_UCP_TOWER_SOUND_AT => {
-            let snd = crate::world::game_hooks::shared()
-                .sounds
-                .handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32) as u64;
-            let vol = audio::volume(snd);
-            let loc = [f[0], f[1], f[2]];
-            let out = crate::units::uu_ffi::compute_sound(vol, loc);
-            f[0] = out[0];
-            f[1] = out[1];
-            f[2] = out[2];
-            0
-        }
-        EE_UNITS_UCP_PLAY_TOWER_SOUND => {
-            let snd = crate::world::game_hooks::shared()
-                .sounds
-                .handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32) as u64;
-            audio::play(snd, Playback::Once([f[0], f[1], f[2]]));
-            0
-        }
         EE_UNITS_UC_R_RTS_TILE_ADD | EE_UNITS_UCG_TILE_ADD => {
             // Never take a second world borrow via reference while the tile is live.
             if with_tile_mut(a, |t| t.add_unit_raw(b as u64)).is_some() && b != 0 {
@@ -568,9 +502,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_CAN_ATTACK_CLASS => {
             i64::from(crate::units::host_fwd::can_attack_class(unit, crate::units::rec::unit_class_handle(a)))
         }
-        EE_UNITS_UCP_PROTECTED_OF => {
-            i64::from(crate::units::host_fwd::is_protected(crate::units::rec::complex_handle(other)))
-        }
         EE_UNITS_UC_LEVEL_GROUND => {
             use crate::units::uu::UuHost;
             let mesh = if a == 0 { crate::units::uu_host::Game.map() } else { a };
@@ -617,7 +548,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_ATTACK_TARGET => attack_of(cast(a, K::kGoalAttackUnit)).target as i64,
         EE_UNITS_UCS_ATTACK_TARGET => attack_of(state()).target as i64,
 
-        EE_UNITS_UCP_CONVERSION_TARGET => attack_of(cast(state(), K::kGoalAttackUnit)).target as i64,
         EE_UNITS_UC_GOAL_SUITS => i64::from(call(EE_UNITS_GOAL_SUITS, a, b as u64, 0) != 0),
         EE_UNITS_UC_GOAL_CLONE => call(EE_UNITS_GOAL_CLONE, a, 0, u64::from(crate::units::goal_obj::goal_b1c(a))),
         EE_UNITS_UC_GOAL_IS_LOAD => i64::from(kind(a) == 7 || kind(a) == 12),
@@ -729,17 +659,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             );
             0
         }
-        EE_UNITS_UCP_HAS_ADAPTATION => {
-            crate::units::host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32)
-        }
-        EE_UNITS_UCP_DESTROY_CLOAKED_EFFECT => {
-            let fx = with_unit(unit, |u| u.complex.mCloaked as u32).unwrap_or(0);
-            destroy_effect(fx)
-        }
-        EE_UNITS_UCP_DESTROY_GROW_EFFECT => {
-            let fx = with_unit(unit, |u| u.complex.mGrowTime as u32).unwrap_or(0);
-            destroy_effect(fx)
-        }
         // the world's
         EE_UNITS_UC_WORLD_FLOAT | EE_UNITS_UC_R_WORLD_FLOAT => {
             f[0] = f32::from_bits(world_float(b as u32, false) as u32);
@@ -812,7 +731,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_R_CONTINENT_OF => crate::units::host_fwd::cm().unit_continent_at(other) as i64,
         // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
-        EE_UNITS_UCP_CONVERSION_COST => conversion_cost(other),
         // the players' (player_kind.rs: `IsHuman` is the kind tag; the rts lists are ee_game's)
         EE_UNITS_UC_IS_HUMAN => is_human(crate::units::rec::unit_player_handle(unit)),
         EE_UNITS_UC_ADD_UNIT_ENTRY => {
