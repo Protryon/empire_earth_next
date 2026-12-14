@@ -58,16 +58,6 @@ pub(crate) fn fwd_view(
                 crate::units::waypoints::ee_units_waypoints_drop(unit);
                 0
             }
-            (_, EE_UNITS_UC_SET_ANIMATION) => {
-                crate::units::cu_body::set_animation(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    unit,
-                    long(b),
-                    -1,
-                    false,
-                );
-                0
-            }
             (_, EE_UNITS_UC_R_CAN_REACH) => i64::from(ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, u, o, 0) != 0),
             (_, EE_UNITS_UC_R_FACES_POINT) => {
                 i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
@@ -104,16 +94,6 @@ pub(crate) fn fwd_view(
             }
             (_, EE_UNITS_UC_MOVE_TO) => {
                 crate::units::eu_body::game::move_to(a, (long(b), long(c)), true);
-                0
-            }
-            (_, EE_UNITS_UC_SET_ANIMATION_OF) => {
-                crate::units::cu_body::set_animation(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    a,
-                    long(b),
-                    -1,
-                    false,
-                );
                 0
             }
             (_, EE_UNITS_UC_SET_ANIMATION_FRAME) => {

@@ -1,6 +1,107 @@
-//! The player's C++ hosts in Rust (player/tech round 13: were EEPlayer.cpp's): the event list's world
-//! (`ee_plcpp_events_host`: the sight's mesh reference, the mini map's cells and ping, the alert sounds, the chat
-//! text). The ee_sim callers keep their symbols; the C++ that is left is reached through the gamecpp ops.
+//! Game-owned player alerts, media, messages and shared bonuses.
+
+use ee_sim::units::player_events::AlertSound;
+
+/// A player's five alerts and the one node retained for playback checks.
+#[derive(Debug, Default)]
+struct AlertSounds {
+    samples: [usize; 5],
+    current: usize,
+}
+
+impl AlertSounds {
+    fn load(mut get: impl FnMut(u32) -> usize, mut load: impl FnMut(usize)) -> Self {
+        // Attack, garrison, flare and the two unused slots.
+        let samples = [397, 134, 8, 0x7d0, 0x7d0].map(|index| {
+            let sample = get(index);
+            if sample != 0 {
+                load(sample);
+            }
+            sample
+        });
+        Self { samples, current: 0 }
+    }
+
+    fn play(
+        &mut self,
+        sound: AlertSound,
+        play: impl FnOnce(usize) -> usize,
+        retain: impl FnOnce(usize),
+        mut release: impl FnMut(usize),
+    ) {
+        let sample = self.samples[match sound {
+            AlertSound::UnderAttack => 0,
+            AlertSound::Garrison => 1,
+            AlertSound::Flare => 2,
+        }];
+        if sample == 0 {
+            return;
+        }
+        // Play returns a referenced node. Replace the previous node before
+        // taking the list's reference and releasing the playback reference.
+        let node = play(sample);
+        if self.current != 0 {
+            release(self.current);
+        }
+        self.current = node;
+        if node != 0 {
+            retain(node);
+            release(node);
+        }
+    }
+
+    fn shutdown(&mut self, mut unload: impl FnMut(usize), release: impl FnOnce(usize)) {
+        for sample in std::mem::take(&mut self.samples) {
+            if sample != 0 {
+                unload(sample);
+            }
+        }
+        let node = std::mem::take(&mut self.current);
+        if node != 0 {
+            release(node);
+        }
+    }
+}
+
+#[cfg(test)]
+mod alert_tests {
+    use super::*;
+    use std::cell::RefCell;
+    #[test]
+    fn load_and_shutdown_preserve_slot_order_and_skip_missing_alerts() {
+        let mut loaded = Vec::new();
+        let mut alerts = AlertSounds::load(|id| if id == 8 { 0 } else { id as usize }, |sound| loaded.push(sound));
+        assert_eq!(loaded, [397, 134, 0x7d0, 0x7d0]);
+        let mut unloaded = Vec::new();
+        alerts.shutdown(|sound| unloaded.push(sound), |_| panic!("no current alert"));
+        assert_eq!(loaded, unloaded);
+    }
+    #[test]
+    fn play_replaces_the_current_reference_then_shutdown_releases_it_once() {
+        let log = RefCell::new(Vec::new());
+        let mut alerts = AlertSounds { samples: [5, 0, 0, 0, 0], current: 7 };
+        let release = |id| log.borrow_mut().push(("release", id));
+        let retain = |id| log.borrow_mut().push(("retain", id));
+        alerts.play(AlertSound::Garrison, |_| panic!("no sample"), retain, release);
+        assert_eq!(alerts.current, 7);
+        alerts.play(
+            AlertSound::UnderAttack,
+            |id| {
+                log.borrow_mut().push(("play", id));
+                9
+            },
+            retain,
+            release,
+        );
+        assert_eq!(alerts.current, 9);
+        alerts.shutdown(|id| log.borrow_mut().push(("unload", id)), release);
+        alerts.shutdown(|_| panic!("already unloaded"), release);
+        assert_eq!(
+            log.into_inner(),
+            [("play", 5), ("release", 7), ("retain", 9), ("release", 9), ("unload", 5), ("release", 9)]
+        );
+    }
+}
 
 #[cfg(not(test))]
 pub use game::*;
@@ -15,17 +116,21 @@ pub fn player_update(_: crate::gamecpp::P, _: u32) {}
 
 #[cfg(not(test))]
 mod game {
+    use super::AlertSound;
     use crate::gamecpp::P;
-    use ee_sim::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEventList};
-    use ee_sim::units::player_events::{EE_UNITS_EVENTS_PLAYING, EE_UNITS_EVENTS_STOP_PING, EE_UNITS_EVENTS_TEXT};
-    use ee_sim::units::player_events_split::*;
-
     use ee_audio::sound::managerobj::{ee_sound_manager_node_is_playing, ee_sound_manager_play_node};
     use ee_audio::sound::objects::{ee_sound_node_dereference, ee_sound_node_reference};
+    use ee_sim::units::player_events::PlayerAlerts;
 
-    /// The alert sounds (the event's kind - 1): kSoundUnderAttack, kSoundGarrison, kSoundFlare, 0x7d0, 0x7d0.
-    const EVENT_SOUNDS: [u32; 5] = [397, 134, 8, 0x7d0, 0x7d0];
-
+    #[derive(Debug)]
+    pub struct Alerts(super::AlertSounds);
+    impl Alerts {
+        pub fn load() -> Self {
+            Self(super::AlertSounds::load(crate::preload_media::sound_get, |sound| {
+                crate::preload_media::sound_load_media(sound);
+            }))
+        }
+    }
     pub(super) fn sound_manager() -> usize {
         crate::gamecpp::globals::get!(gSoundManager) as usize
     }
@@ -36,62 +141,51 @@ mod game {
         crate::preload_media::sound_sample_id(sound)
     }
 
-    /// The event list's world, one statement an operation (were EEPlayer.cpp's; the compound ones are
-    /// player_events_split.rs').
-    pub fn ee_plcpp_events_host(l: &mut EeUnitsPlayerEventList, _player: u64, op: i32, ev: &EeUnitsPlayerEvent) -> i32 {
-        let sound_at = |l: &EeUnitsPlayerEventList| l.mSounds[(ev.kind - 1) as usize].raw();
-        {
-            match op {
-                EE_UNITS_EVENTS_PLAYING => {
-                    return (!l.mSound.is_null() && ee_sound_manager_node_is_playing(sound_manager(), l.mSound.raw()))
-                        as i32
-                }
-                EE_UNITS_EVENTS_TEXT => {
-                    if ev.text != -1 {
-                        let text = crate::screens::hud_direct::resource_string(ev.text as i64).unwrap_or(b"");
-                        crate::gamecpp::wstr::add_chat_text(text);
-                    }
-                }
-                EE_UNITS_EVENTS_STOP_PING => {
-                    crate::rts::minimap::with_map_mut(|map| map.mB12185 = false);
-                }
-                EE_UNITS_EVENTS_X_CELL_ON => ee_sim::app::minimap::live::count_cell(ev.x, ev.y, true),
-                EE_UNITS_EVENTS_X_CELL_OFF => ee_sim::app::minimap::live::count_cell(ev.x, ev.y, false),
-                EE_UNITS_EVENTS_X_TILE_ON => crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map())
-                    .reference_tile(ev.x as _, ev.y as _),
-                EE_UNITS_EVENTS_X_TILE_OFF => crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map())
-                    .dereference_tile(ev.x as _, ev.y as _),
-                EE_UNITS_EVENTS_X_PLAY => {
-                    l.mPlayed = ee_sim::units::player_events::EventSoundInstHandle::from_raw(
-                        ee_sound_manager_play_node(sound_manager(), sample_id(sound_at(l)), 1.0, 0.0, 1.0, false),
-                    )
-                }
-                EE_UNITS_EVENTS_X_CURRENT_RELEASE => ee_sound_node_dereference(l.mSound.raw()),
-                EE_UNITS_EVENTS_X_PLAYED_REFERENCE => ee_sound_node_reference(l.mPlayed.raw()),
-                EE_UNITS_EVENTS_X_PING_X => {
-                    crate::rts::minimap::with_map_mut(|map| map.mU1216C.x = ev.source_x as f32);
-                }
-                EE_UNITS_EVENTS_X_PING_Y => {
-                    crate::rts::minimap::with_map_mut(|map| map.mU1216C.y = ev.source_y as f32);
-                }
-                EE_UNITS_EVENTS_X_PING_ON => {
-                    crate::rts::minimap::with_map_mut(|map| map.mB12185 = true);
-                }
-                EE_UNITS_EVENTS_X_SOUND_GET => {
-                    l.mSounds[(ev.kind - 1) as usize] = ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(
-                        crate::preload_media::sound_get(EVENT_SOUNDS[(ev.kind - 1) as usize] as _),
-                    )
-                }
-                EE_UNITS_EVENTS_X_SOUND_LOAD => {
-                    crate::preload_media::sound_load_media(sound_at(l));
-                }
-                EE_UNITS_EVENTS_X_SOUND_UNLOAD => {
-                    crate::preload_media::sound_unload_media(sound_at(l));
-                }
-                _ => {}
+    impl PlayerAlerts for Alerts {
+        fn tile(&mut self, x: i32, y: i32, on: bool) {
+            let terrain = crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map());
+            if on {
+                terrain.reference_tile(x as _, y as _);
+            } else {
+                terrain.dereference_tile(x as _, y as _);
             }
         }
-        0
+        fn playing(&self) -> bool {
+            let current = self.0.current;
+            current != 0 && ee_sound_manager_node_is_playing(sound_manager(), current)
+        }
+        fn play(&mut self, sound: AlertSound) {
+            self.0.play(
+                sound,
+                |sample| ee_sound_manager_play_node(sound_manager(), sample_id(sample), 1., 0., 1., false),
+                ee_sound_node_reference,
+                ee_sound_node_dereference,
+            );
+        }
+        fn ping(&mut self, x: i32, y: i32) {
+            crate::rts::minimap::with_map_mut(|map| {
+                map.mU1216C.x = x as f32;
+                map.mU1216C.y = y as f32;
+                map.mB12185 = true;
+            });
+        }
+        fn stop_ping(&mut self) {
+            crate::rts::minimap::with_map_mut(|map| map.mB12185 = false);
+        }
+        fn text(&mut self, id: i32) {
+            if id != -1 {
+                let text = crate::screens::hud_direct::resource_string(i64::from(id)).unwrap_or(b"");
+                crate::gamecpp::wstr::add_chat_text(text);
+            }
+        }
+        fn shutdown(&mut self) {
+            self.0.shutdown(
+                |sample| {
+                    crate::preload_media::sound_unload_media(sample);
+                },
+                ee_sound_node_dereference,
+            );
+        }
     }
 }
 

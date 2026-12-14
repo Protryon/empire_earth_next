@@ -99,7 +99,7 @@ fn a_wall_farm_turns_its_pieces() {
     h.takes = true;
     replant_farm(&mut h, 1, 2, 3);
     // the corner pieces (0, 2, 6, 8) are animated; the centre (4) is the unit's own tile
-    assert_eq!(h.count(EE_UNITS_UC_SET_ANIMATION_OF), 4);
+    assert_eq!(h.animations.iter().map(|a| a.1).collect::<Vec<_>>(), [0xb; 4]);
     assert_eq!(h.count(EE_UNITS_UC_SET_PHYSICAL_LOCATION), 8);
 }
 
@@ -176,7 +176,7 @@ fn a_dying_unit_spawns_plays_and_stops() {
     assert_eq!(h.death_calls, [(1, 2)]);
     assert!(h.notices.contains(&CreationEvent::Attach { unit: 2, effect: 8, keep: false }));
     assert_eq!(h.sounds_played, [(7, [0.5, 0.25, 1.])]);
-    assert_eq!(h.args(EE_UNITS_UC_SET_ANIMATION), [(0, 4, 0)]);
+    assert_eq!(h.animations, [(2, 4)]);
     assert_eq!(*h.ops().last().unwrap(), EE_UNITS_UC_DROP_PATH);
 }
 
@@ -187,7 +187,7 @@ fn an_icbm_dies_silently() {
     h.creation.death_effect = 8;
     unit_died(&mut h, 1, 2);
     assert!(h.sounds_played.is_empty() && h.notices.is_empty());
-    assert!(!h.has(EE_UNITS_UC_SET_ANIMATION));
+    assert!(h.animations.is_empty());
 }
 
 #[test]

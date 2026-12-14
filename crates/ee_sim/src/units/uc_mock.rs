@@ -12,6 +12,17 @@ use std::collections::BTreeMap;
 pub struct Mock {
     pub spawn_tiles: Vec<(u64, u64, [i32; 2], i32)>,
     pub spawn_points: Vec<(u64, u64, [[f32; 4]; 4], i64)>,
+    pub in_cinematic: bool,
+    pub on_map: bool,
+    pub visible_to_current: bool,
+    pub seen_reads: Vec<(usize, u64)>,
+    pub life: std::collections::VecDeque<bool>,
+    pub life_reads: Vec<u64>,
+    pub production: i32,
+    pub instant: bool,
+    pub number: u32,
+    pub animations: Vec<(u64, i64)>,
+
     pub velocity: f32,
     pub velocity_reads: Vec<u64>,
     pub command: i64,
@@ -120,6 +131,36 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn visible(mut self) -> Self {
+        self.visible_to_current = true;
+        self
+    }
+    pub fn placed(mut self) -> Self {
+        self.on_map = true;
+        self
+    }
+    pub fn during_cinematic(mut self) -> Self {
+        self.in_cinematic = true;
+        self
+    }
+
+    pub fn with_life(mut self, living: &[bool]) -> Self {
+        self.life = living.iter().copied().collect();
+        self
+    }
+    pub fn with_production(mut self, time: i32) -> Self {
+        self.production = time;
+        self
+    }
+    pub fn with_number(mut self, number: u32) -> Self {
+        self.number = number;
+        self
+    }
+    pub fn with_instant_build(mut self) -> Self {
+        self.instant = true;
+        self
+    }
+
     pub fn with_velocity(mut self, v: f32) -> Self {
         self.velocity = v;
         self
@@ -284,6 +325,34 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn cinematic(&self) -> bool {
+        self.in_cinematic
+    }
+    fn seen_by_current(&mut self, u: u64) -> bool {
+        self.seen_reads.push((self.log.len(), u));
+        self.visible_to_current
+    }
+    fn has_tile_node(&self, _: u64) -> bool {
+        self.on_map
+    }
+
+    fn living(&mut self, unit: u64) -> bool {
+        self.life_reads.push(unit);
+        self.life.pop_front().unwrap_or(false)
+    }
+    fn unit_number(&self, _unit: u64) -> u32 {
+        self.number
+    }
+    fn instant_build(&self, _unit: u64) -> bool {
+        self.instant
+    }
+    fn production_time(&self, _unit: u64) -> i32 {
+        self.production
+    }
+    fn play_animation(&mut self, unit: u64, animation: i64) {
+        self.animations.push((unit, animation));
+    }
+
     fn unit_player_id(&mut self, _: u64) -> u32 {
         self.owner_id
     }

@@ -12,8 +12,6 @@ pub const EE_UNITS_UC_HEAL_GOAL: i32 = 1;
 pub const EE_UNITS_UC_DROP_PATH: i32 = 2;
 /// `EECombatHealInRange(unit, heal goal a's GetHealTarget())`
 pub const EE_UNITS_UC_HEAL_IN_RANGE: i32 = 3;
-/// `unit->SetAnimation(b, -1, 0)`
-pub const EE_UNITS_UC_SET_ANIMATION: i32 = 4;
 /// `unit->mUnitClass->mHealEffect`
 pub const EE_UNITS_UC_HEAL_EFFECT: i32 = 5;
 /// effect `a`'s `mKind`
@@ -26,14 +24,6 @@ pub const EE_UNITS_UC_HEAL_ON_TARGET: i32 = 8;
 pub const EE_UNITS_UC_HEAL_HANDLE: i32 = 9;
 /// `unit->mIsDisabled`
 pub const EE_UNITS_UC_DISABLED: i32 = 11;
-/// `unit->mHitPoints`
-pub const EE_UNITS_UC_HIT_POINTS: i32 = 12;
-/// `unit->mProductionTime`
-pub const EE_UNITS_UC_PRODUCTION_TIME: i32 = 13;
-/// `gInCinematic`
-pub const EE_UNITS_UC_IN_CINEMATIC: i32 = 14;
-/// `unit->mPlayer->mInstantBuild`
-pub const EE_UNITS_UC_INSTANT_BUILD: i32 = 16;
 /// `unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mMakesUnit`
 pub const EE_UNITS_UC_RESEARCH_MAKES_UNIT: i32 = 17;
 /// `gUnitClassTable[unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mUnitClass]`
@@ -68,8 +58,6 @@ pub const EE_UNITS_UC_UPDATE_DONE: i32 = 45;
 pub const EE_UNITS_UC_HAS_SOUND: i32 = 46;
 /// `UIsNone32(gSoundManager->GetInstanceID(unit->mSound))`
 pub const EE_UNITS_UC_SOUND_NONE: i32 = 47;
-/// `unit->mUnitID`
-pub const EE_UNITS_UC_UNIT_ID: i32 = 49;
 /// `unit->mPhysicalModel.Intersects(gViewport, gOrthographicView)`
 pub const EE_UNITS_UC_IN_VIEW: i32 = 50;
 /// `gSoundManager->GetSampleID(unit->mSound)`
@@ -907,6 +895,50 @@ pub trait UcHost {
     fn goal_type(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_kind_at(goal as usize)
     }
+    fn cinematic(&self) -> bool {
+        crate::scenario::world_views::in_cinematic()
+    }
+    fn has_tile_node(&self, unit: u64) -> bool {
+        crate::units::rec::with_unit(unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
+    }
+    fn seen_by_current(&mut self, unit: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            let viewer = crate::units::cu_view::current_player().unwrap_or_default();
+            crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, viewer, true)
+        }
+        #[cfg(test)]
+        panic!("unexpected visibility query on unit {unit}");
+    }
+    fn living(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit(unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
+    }
+
+    fn unit_number(&self, unit: u64) -> u32 {
+        crate::units::rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or_default()
+    }
+
+    fn production_time(&self, unit: u64) -> i32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mProductionTime).unwrap_or_default()
+    }
+
+    fn instant_build(&self, unit: u64) -> bool {
+        let player = crate::units::rec::unit_player_handle(unit);
+        crate::units::rec::with_player(player, |p| p.player().fields.mInstantBuild).unwrap_or(false)
+    }
+
+    fn play_animation(&mut self, unit: u64, animation: i64) {
+        #[cfg(not(test))]
+        crate::units::cu_body::set_animation(
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            animation as i32 as i64,
+            -1,
+            false,
+        );
+        #[cfg(test)]
+        panic!("unexpected animation {animation} for unit {unit}");
+    }
     fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
         #[cfg(not(test))]
         crate::units::eu_body::game::set_hit_points(unit, i64::from(hit_points));
@@ -1068,9 +1100,6 @@ impl<H: UcHost + ?Sized> Body<'_, H> {
     fn sa(&mut self, op: i32, a: u64) -> i64 {
         self.h.uc(op, self.class, self.unit, a, 0, 0, &mut [0.0; 4])
     }
-    fn sb(&mut self, op: i32, b: i64) -> i64 {
-        self.h.uc(op, self.class, self.unit, 0, b, 0, &mut [0.0; 4])
-    }
     fn sab(&mut self, op: i32, a: u64, b: i64) -> i64 {
         self.h.uc(op, self.class, self.unit, a, b, 0, &mut [0.0; 4])
     }
@@ -1088,7 +1117,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if goal == 0 || b.sa(EE_UNITS_UC_HEAL_IN_RANGE, goal) == 0 {
         return;
     }
-    b.sb(EE_UNITS_UC_SET_ANIMATION, 3);
+    b.h.play_animation(unit, 3);
     let effect = b.s(EE_UNITS_UC_HEAL_EFFECT) as u64;
     if effect == 0 {
         return;
@@ -1129,23 +1158,23 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             0
         }
     } else {
-        if b.s(EE_UNITS_UC_DISABLED) != 0 && b.s(EE_UNITS_UC_HIT_POINTS) > 0 {
+        if b.s(EE_UNITS_UC_DISABLED) != 0 && b.h.living(unit) {
             return;
         }
-        let time = b.s(EE_UNITS_UC_PRODUCTION_TIME) as i32;
-        if time > 0 && b.s(EE_UNITS_UC_HIT_POINTS) > 0 {
+        let time = b.h.production_time(unit);
+        if time > 0 && b.h.living(unit) {
             time
         } else {
             0
         }
     };
-    if production > 0 && b.s(EE_UNITS_UC_IN_CINEMATIC) == 0 {
+    if production > 0 && !b.h.cinematic() {
         let mut step = b.h.tick_ms();
         if step == 0 {
             step = 1;
         }
         let mut left = production.wrapping_sub(step);
-        if b.s(EE_UNITS_UC_INSTANT_BUILD) != 0 && left >= 0 {
+        if b.h.instant_build(unit) && left >= 0 {
             left = -1;
         }
         if left <= 0 {
@@ -1211,7 +1240,7 @@ pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         return;
     }
     let tick = b.h.ticks_done();
-    let id = b.s(EE_UNITS_UC_UNIT_ID) as u32;
+    let id = b.h.unit_number(unit);
     if id % 3 != tick % 3 {
         return;
     }
