@@ -36,23 +36,14 @@ use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
 use ee_sim::netmsg::session::EE_NETMSG_SESS_DO_SLOT_INFO;
 use ee_sim::unit_ids::EEUnitGoalKind as GK;
-use ee_sim::units::cu_cargo::{
-    EE_UNITS_CU_DO_REMOVE_RESEARCH, EE_UNITS_CU_DO_TOGGLE_JIT, EE_UNITS_CU_DO_UNLOAD_CARGO_NOW,
-    EE_UNITS_CU_DO_UPDATE_JIT,
-};
+
 use ee_sim::units::cu_small::EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES;
-use ee_sim::units::cu_world::{EE_UNITS_CU_DO_GO_FANATIC, EE_UNITS_CU_DO_SET_HOME_BASE};
+
 use ee_sim::units::group_host::{self as gh, ee_units_selection};
 use ee_sim::units::group_obj::EeUnitsGroup;
-use ee_sim::units::player_body::game::ee_units_player_body;
-use ee_sim::units::player_body::{
-    EE_UNITS_PLAYER_DO_CLEAR_SAVED_GROUP, EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED, EE_UNITS_PLAYER_DO_UNSELECT_ALL,
-};
 use ee_sim::units::player_econ::{
     EE_UNITS_ECON_CAN_BUY, EE_UNITS_ECON_COUNT_QUEUED, EE_UNITS_ECON_QUEUE_IMPROVEMENT, EE_UNITS_ECON_REMOVE_QUEUED,
 };
-use ee_sim::units::player_rest::game::ee_units_player_rest;
-use ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT;
 use ee_sim::world::view::PlayerView;
 
 // ---- the constants the bodies pass (EEMessage.cpp static_asserts them)
@@ -160,14 +151,6 @@ fn patrol_group(u: P) -> u64 {
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_id(u: P) -> u32 {
     crate::gamecpp::records::try_with_unit(u, |v| v.rts.mUnitID as u32).unwrap_or(0)
-}
-
-// ---- the complex units' bodies (ee_sim units cu_body.rs, cu_small.rs: EEComplexUnit's inline members call them)
-
-/// `EEComplexUnit`'s body `what` (`EE_UNITS_CU_DO_*`) on the live unit `u`.
-pub(super) fn cu(what: i32, u: P, a: i64) -> i64 {
-    // SAFETY: a live complex unit, on the thread that runs the world
-    ee_sim::units::cu_body::game::ee_units_cu_body(what, u as *mut c_void, a, 0, 0)
 }
 
 /// Validate both identities and the cargo link in one arena read. Copy just the
@@ -299,31 +282,9 @@ fn replace_unit(unit: P, player: i64, class: P) -> P {
     ) as P
 }
 
-/// `EEUnitClassOfKind<EE_CLASS_KIND_GATE>(class)`: the class when it is a gate's, else 0.
-fn gate_class(class: P) -> P {
-    use ee_sim::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
-    let is_gate = class != 0 && {
-        let c = ucf(class).mCategory as u32;
-        c < 256 && EE_UNIT_CLASS_KINDS[c as usize] & EE_CLASS_KIND_GATE != 0
-    };
-    if is_gate {
-        class
-    } else {
-        0
-    }
-}
-
-/// A gate's second or fourth part of `unit` (`what`: `EE_UNITS_UC_DO_R_*_PART`), or 0.
-fn gate_part(what: i32, gate: P, unit: P) -> P {
-    units_sys::uc_rest_call(what, (gate as u64, 0), (unit as u64, 0, 0)) as P
-}
-
 /// ee_sim units' exports of private modules, and the C++ formation's.
 /// cbindgen:ignore
-mod units_sys {
-    pub(crate) use ee_sim::units::uc_create::game::call as ee_units_uc_call;
-    pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
-}
+mod units_sys {}
 
 fn unit_class(u: P) -> P {
     crate::gamecpp::records::unit_class(u)
@@ -513,7 +474,11 @@ fn immediate_cargo_unload(m: P) {
     let Some((carrier, passenger)) = super::records::with_units(|units| unload_pair(units, transport, cargo)) else {
         return;
     };
-    if cu(EE_UNITS_CU_DO_UNLOAD_CARGO_NOW, carrier, pa(passenger)) == 0 {
+    if !ee_sim::units::cu_cargo::unload_cargo_now(
+        &mut ee_sim::units::cu_body::game::Game::default(),
+        carrier as u64,
+        passenger as u64,
+    ) {
         let mut text: i32 = 0;
         if ee_sim::units::uc_is::ee_units_uc_is(
             unit_class(transport) as u64,
@@ -1121,17 +1086,12 @@ fn select(pl: P, op: i32, id: i64, flag: bool, flag2: bool) {
 /// EEPlayer::SetGameResult.
 fn set_game_result(pl: P, state: i64) {
     // SAFETY: the live player
-    ee_units_player_rest(pl as *mut c_void, EE_UNITS_PLAYER_REST_SET_GAME_RESULT, 0, state as i32 as i64, 0);
-}
-
-/// The player's member `what` with one argument (EEPlayer's one-call members over ee_sim player_body.rs).
-fn player_body(pl: P, what: u32, a: u64) {
-    ee_units_player_body(pl as *mut c_void, what, a, 0, 0, 0.0);
+    ee_sim::units::player_rest::set_game_result(&mut ee_sim::units::player_rest::game::Game, pl as u64, state as i32);
 }
 
 /// EEPlayer::UnselectAllUnits.
 fn unselect_all(pl: P) {
-    player_body(pl, EE_UNITS_PLAYER_DO_UNSELECT_ALL, 0);
+    ee_sim::units::player_body::unselect_all_units(&mut ee_sim::units::group_host::GameGroups, pl as u64);
 }
 
 /// EE_NETMSG_OP_RESOURCE: a resource added (0), taken (1), traded (2) or a tribute recorded.
@@ -1196,27 +1156,31 @@ pub fn msg_unit_act(i: &[i64], a: P, u: P) {
             crate::gamecpp::gameops_direct::uc_action_changed(unit_class(u), &[pa(u)], &[]);
         }
         EE_NETMSG_ACT_GO_FANATIC => {
-            cu(EE_UNITS_CU_DO_GO_FANATIC, u, 0);
+            ee_sim::units::cu_world::go_fanatic(&mut ee_sim::units::cu_body::game::Game::default(), u as u64);
         }
         EE_NETMSG_ACT_JIT => {
-            cu(EE_UNITS_CU_DO_TOGGLE_JIT, u, 0);
-            cu(EE_UNITS_CU_DO_UPDATE_JIT, u, 0);
+            ee_sim::units::cu_cargo::toggle_jit(&mut ee_sim::units::cu_body::game::Game::default(), u as u64);
+            ee_sim::units::cu_cargo::update_jit(&mut ee_sim::units::cu_body::game::Game::default(), u as u64);
         }
         EE_NETMSG_ACT_JIT_TOGGLE => {
-            cu(EE_UNITS_CU_DO_TOGGLE_JIT, u, 0);
+            ee_sim::units::cu_cargo::toggle_jit(&mut ee_sim::units::cu_body::game::Game::default(), u as u64);
         }
         EE_NETMSG_ACT_REMOVE_RESEARCH => {
-            cu(EE_UNITS_CU_DO_REMOVE_RESEARCH, u, i[1] as i32 as i64);
+            ee_sim::units::cu_cargo::remove_research(
+                &mut ee_sim::units::cu_body::game::Game::default(),
+                u as u64,
+                i[1] as i32 as i64,
+                0,
+            );
         }
         EE_NETMSG_ACT_LOCK_GATE => {
             // a gate built as one piece (scenario Create effect) has no second or fourth part
-            let gate = gate_class(unit_class(u));
             cf(u).mIsLocked = i[1] != 0;
-            let part = gate_part(ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_SECOND_PART, gate, u);
+            let part = ee_sim::units::uc_rest::game::second_part(u as u64) as P;
             if part != 0 {
                 cf(part).mIsLocked = i[1] != 0;
             }
-            let part = gate_part(ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_FOURTH_PART, gate, u);
+            let part = ee_sim::units::uc_rest::game::fourth_part(u as u64) as P;
             if part != 0 {
                 cf(part).mIsLocked = i[1] != 0;
             }
@@ -1234,16 +1198,14 @@ pub fn msg_unit_act(i: &[i64], a: P, u: P) {
             }
         }
         EE_NETMSG_ACT_REPLANT => {
-            units_sys::ee_units_uc_call(
-                ee_sim::units::uc_create::EE_UNITS_UC_DO_REPLANT_FARM,
-                [unit_class(u) as u64, u as u64, a as u64],
-                [0, 0],
-                None,
-                None,
-            );
+            ee_sim::units::uc_create::game::replant(unit_class(u) as u64, u as u64, a as u64);
         }
         EE_NETMSG_ACT_HOME_BASE => {
-            cu(EE_UNITS_CU_DO_SET_HOME_BASE, u, pa(a));
+            ee_sim::units::cu_world::set_home_base(
+                &mut ee_sim::units::cu_body::game::Game::default(),
+                u as u64,
+                a as u64,
+            );
         }
         EE_NETMSG_ACT_LAND => {
             crate::gamecpp::gameops_direct::cx_set_flight_time(u, &[0], &[]);
@@ -1357,7 +1319,11 @@ pub fn msg_player_act(i: &[i64], pl: P) {
         }
         EE_NETMSG_PACT_CLEAR_SAVED => {
             // SAFETY: the live player (EEPlayer::ClearSavedGroup)
-            player_body(pl, EE_UNITS_PLAYER_DO_CLEAR_SAVED_GROUP, i[1] as u8 as u64);
+            ee_sim::units::player_body::clear_saved_group(
+                &mut ee_sim::units::group_host::GameGroups,
+                pl as u64,
+                i[1] as u8 as i32,
+            );
         }
         EE_NETMSG_PACT_ASSIGN_SAVED => {
             group_with(md::saved_group(pl, i[1]), 3, crate::gamecpp::pobj(pl).mActiveGroup.raw());
@@ -1438,7 +1404,11 @@ pub fn msg_selection(i: &[i64], pl: P) -> i64 {
         EE_NETMSG_SEL_COPY => {
             let (selection, viewed) = selected_group_and_viewed(pl);
             group_with(selection, 2, crate::gamecpp::pobj(pl).mActiveGroup.raw());
-            player_body(pl, EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED, viewed);
+            ee_sim::units::player_body::set_selected_viewed_unit(
+                &mut ee_sim::units::group_host::GameGroups,
+                pl as u64,
+                viewed,
+            );
         }
         EE_NETMSG_SEL_RESET => {
             unselect_all(pl);

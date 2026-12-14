@@ -16,10 +16,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::player_save::{
-    EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_ULONG,
-    EE_UNITS_PLAYER_SAVE_WRITE_BOOL, EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-};
+use crate::units::save_prim::SaveIo;
 
 /// The series of a player's statistics.
 pub const EE_UNITS_STATS_SERIES: usize = 31;
@@ -188,33 +185,23 @@ impl EeUnitsPlayerStats {
 }
 
 /// `Load` after the name: the end time, the count, each series' maximum, flag (dropped) and points.
-pub fn load<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(
-    stats: &mut EeUnitsPlayerStats,
-    end_time: &mut u32,
-    mut prim: F,
-) -> i32 {
-    let read = |value: &mut u32, prim: &mut F| {
-        let mut io = EeUnitsPlayerSaveIo { i: *value as i64, ..Default::default() };
-        let r = prim(EE_UNITS_PLAYER_SAVE_READ_ULONG, &mut io);
-        *value = io.i as u32;
-        r
-    };
-    let mut result = read(end_time, &mut prim);
+pub fn load(stats: &mut EeUnitsPlayerStats, end_time: &mut u32, prim: &mut impl SaveIo) -> i32 {
+    let mut result = prim.read_ulong(end_time);
     let mut count: u32 = 0;
     if result == 0 {
-        result = read(&mut count, &mut prim);
+        result = prim.read_ulong(&mut count);
     }
     let mut points: u32 = 0;
     let mut scratch = Series::default();
     let mut i: u32 = 0;
     while i < count && result == 0 {
         let s = stats.series.get_mut(i as usize).unwrap_or(&mut scratch);
-        result = read(&mut s.max, &mut prim);
+        result = prim.read_ulong(&mut s.max);
         if result == 0 {
-            result = prim(EE_UNITS_PLAYER_SAVE_READ_BOOL, &mut EeUnitsPlayerSaveIo::default());
+            result = prim.read_bool(&mut false);
         }
         if result == 0 {
-            result = read(&mut points, &mut prim);
+            result = prim.read_ulong(&mut points);
         }
         if result == 0 {
             s.points.resize(points as usize, EeUnitsStatPoint::default());
@@ -223,9 +210,9 @@ pub fn load<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(
         while p < points && result == 0 {
             let s = stats.series.get_mut(i as usize).unwrap_or(&mut scratch);
             let mut point = s.points.get(p as usize).copied().unwrap_or_default();
-            result = read(&mut point.value, &mut prim);
+            result = prim.read_ulong(&mut point.value);
             if result == 0 {
-                result = read(&mut point.time, &mut prim);
+                result = prim.read_ulong(&mut point.time);
             }
             if let Some(slot) = s.points.get_mut(p as usize) {
                 *slot = point;
@@ -238,39 +225,29 @@ pub fn load<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(
 }
 
 /// `Save` after the name: the end time, 31, each series' maximum, flag and points.
-pub fn save<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(
-    stats: &EeUnitsPlayerStats,
-    end_time: u32,
-    mut prim: F,
-) -> i32 {
-    let ulong = |value: u32, prim: &mut F| {
-        prim(EE_UNITS_PLAYER_SAVE_WRITE_ULONG, &mut EeUnitsPlayerSaveIo { i: value as i64, ..Default::default() })
-    };
-    let mut result = ulong(end_time, &mut prim);
+pub fn save(stats: &EeUnitsPlayerStats, end_time: u32, prim: &mut impl SaveIo) -> i32 {
+    let mut result = prim.write_ulong(end_time);
     if result == 0 {
-        result = ulong(EE_UNITS_STATS_SERIES as u32, &mut prim);
+        result = prim.write_ulong(EE_UNITS_STATS_SERIES as u32);
     }
     for s in &stats.series {
         if result != 0 {
             break;
         }
-        result = ulong(s.max, &mut prim);
+        result = prim.write_ulong(s.max);
         if result == 0 {
-            result = prim(
-                EE_UNITS_PLAYER_SAVE_WRITE_BOOL,
-                &mut EeUnitsPlayerSaveIo { b: u8::from(s.keep), ..Default::default() },
-            );
+            result = prim.write_bool(s.keep);
         }
         if result == 0 {
-            result = ulong(s.points.len() as u32, &mut prim);
+            result = prim.write_ulong(s.points.len() as u32);
         }
         for p in &s.points {
             if result != 0 {
                 break;
             }
-            result = ulong(p.value, &mut prim);
+            result = prim.write_ulong(p.value);
             if result == 0 {
-                result = ulong(p.time, &mut prim);
+                result = prim.write_ulong(p.time);
             }
         }
     }
@@ -314,31 +291,49 @@ impl Tribute {
     }
 }
 
+/// Session state sampled after unit changes. An editor outside gameplay
+/// commits placements immediately and suppresses gameplay statistics.
+#[cfg(not(test))]
+#[derive(Default)]
+pub(super) struct Activity {
+    time: i64,
+    loading: bool,
+    active: bool,
+}
+#[cfg(not(test))]
+impl Activity {
+    pub(super) fn current() -> Self {
+        if !crate::world::game_hooks::is_installed() {
+            return Self::default();
+        }
+        crate::units::rec::with_read(|t| {
+            crate::world::WorldView::global(t)
+                .map(|w| Self { time: w.game_time(), loading: w.loading_saved_game(), active: w.game_screen_active() })
+                .unwrap_or_default()
+        })
+    }
+    pub(super) fn editing(&self) -> bool {
+        crate::world::game_hooks::shared().editor.in_editor() && !self.active
+    }
+}
+
 /// `EEPlayerStatistics::Record` (`Set` 0, `Reset` 1, `Lower` 2 of `series` by `value`) on player `player`'s
 /// statistics (`mSavedGroups`): Set's gate (a shutdown, a saved game loading, the scenario editor outside the game
 /// screen) and the game time (`gPhysics->mGameTime`, 0 without the physics), then [`ee_units_stats_set`].
 #[cfg(not(test))]
 pub fn player_record(player: u64, op: u32, series: i64, value: i64) {
-    let in_editor = || crate::world::game_hooks::shared().editor.in_editor();
-    let (time, loading, active) = if crate::world::game_hooks::is_installed() {
-        crate::units::rec::with_read(|t| {
-            crate::world::WorldView::global(t)
-                .map_or((0, false, false), |w| (w.game_time(), w.loading_saved_game(), w.game_screen_active()))
-        })
-    } else {
-        (0, false, false)
-    };
+    let state = Activity::current();
     let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
         EE_UNITS_STATS_SHUTDOWN
-    } else if loading {
+    } else if state.loading {
         EE_UNITS_STATS_LOADING
-    } else if in_editor() && !active {
+    } else if state.editing() {
         EE_UNITS_STATS_EDITOR
     } else {
         0
     };
     crate::units::player::with_player_mut(player, |pl| {
-        ee_units_stats_set(&mut pl.stats_store, op, series as i32, value as i32, time as i32 as u32, flags);
+        ee_units_stats_set(&mut pl.stats_store, op, series as i32, value as i32, state.time as i32 as u32, flags);
     });
 }
 

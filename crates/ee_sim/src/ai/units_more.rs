@@ -277,14 +277,7 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     for i in 1..g.world.num_players() as usize {
         let Some(p) = g.world.player(i) else { continue };
         let Some(tree) = p.tech_tree().filter(|_| !p.observer()) else { continue };
-        let team = crate::units::player_body::game::ee_units_player_body(
-            std::ptr::with_exposed_provenance_mut(p.handle() as usize),
-            crate::units::player_body::EE_UNITS_PLAYER_DO_TEAM_INDEX,
-            0,
-            0,
-            0,
-            0.0,
-        ) as i32;
+        let team = crate::units::player_body::team_index(&mut crate::units::group_host::GameGroups, p.handle()) as i32;
         l.create_table(0, 3);
         set_int(l, c"player", p.id() as i32);
         set_int(l, c"team", team);
@@ -1207,13 +1200,12 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         if n > 0 && c.is_built() && c.hit_points() > 0 && capacity > 0 {
             let fields = c.complex_fields();
             let count = (fields.mGarrisonCount as i32).wrapping_add(n);
-            done = crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_GARRISON,
-                std::ptr::with_exposed_provenance_mut(c.handle() as usize),
+            done = crate::units::cu_cargo::add_garrison(
+                &mut crate::units::cu_body::game::Game::default(),
+                c.handle() as u64,
                 count as i64,
                 fields.mGarrisonPopulation as i32 as i64,
-                0,
-            ) != 0;
+            );
         }
     }
     trace(me_ptr, c"next.garrison_fill", &format!("id={} n={} done={}", int_at(l, 1), n, done as i32));

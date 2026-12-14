@@ -1,13 +1,13 @@
 //! The player's saved state (`EEPlayer::Load` 0x565cfa, `EEPlayer::Save` 0x569c46): the plain numbers as a record the
 //! C++ class derives from (`class EEPlayer : public RTSPlayer, public EeUnitsPlayerSaved`, ee/EEPlayer.h; the fields
 //! keep their C++ names and types). The simulation owns the active file, stand-in upgrades
-//! and units, player queues and member dispatch. File primitives still use the
+//! and units, player queues and member records. File primitives still use the
 //! original FSFile overloads and read into the previous value for each
 //! operation. The original's four load bodies (one per save era: minor < 0xd7, < 0xe1, < 0xe8, later) were the
 //! same reads, each later era appending its own; [`load`] is that one sequence with the era's returns.
 //!
-//! The record is read and written through its raw pointer, never by a reference held across a host call: a
-//! primitive read copies the record, reads into the copy's field and stores the copy back before the next call.
+//! Each primitive read copies the record and stores it back before the next
+//! call, so no player borrow survives a callback.
 //! Kept quirks: the results the original ignored (the upgrades' count, a real upgrade's load, `RTSPlayer`'s
 //! record, the saved groups, the population count, the save's air traffic and per-id writes), `theCount`,
 //! `theColumns` and the scratch words carried from one read to the next, the queued improvements' loop that runs
@@ -32,7 +32,7 @@ pub struct EeUnitsPlayerSaveIo {
     pub b: u8,
 }
 
-/// Opaque context handle passed to [`EeUnitsPlayerSaveFn`] (a save context or open `FSFile` address).
+/// Address of an open save stream.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SaveCtx(pub usize);
 
@@ -46,9 +46,6 @@ impl SaveCtx {
         core::ptr::with_exposed_provenance_mut(self.0)
     }
 }
-
-/// The host: `(ctx, op, index, io) -> the operation's result` (kErrorOK 0; a query's answer for the queries).
-pub type EeUnitsPlayerSaveFn = fn(SaveCtx, i32, u32, &mut EeUnitsPlayerSaveIo) -> i32;
 
 // ---- the operations (the callback's `op`)
 // the file's primitives: io holds the old value in, the read value out
@@ -78,155 +75,119 @@ pub fn is_save_write(op: i32) -> bool {
     (EE_UNITS_PLAYER_SAVE_WRITE_ULONG..=EE_UNITS_PLAYER_SAVE_WRITE_BOOL).contains(&op)
         || op == EE_UNITS_PLAYER_SAVE_WRITE_USHORT
 }
-// the load's parts
-/// a stand-in upgrade of the first unit class (index: the era's assertion line)
-pub const EE_UNITS_PLAYER_SAVE_UPGRADE_DUMMY_NEW: i32 = 10;
-/// upgrade `io.i`'s record into the player's upgrade (0) or the stand-in (its result)
-pub const EE_UNITS_PLAYER_SAVE_UPGRADE_LOAD: i32 = 11;
-pub const EE_UNITS_PLAYER_SAVE_UPGRADE_DUMMY_DELETE: i32 = 12;
-pub const EE_UNITS_PLAYER_SAVE_RTS_LOAD: i32 = 13;
-/// `sGoalCounter = io.i`
-pub const EE_UNITS_PLAYER_SAVE_SET_GOAL_COUNTER: i32 = 14;
-pub const EE_UNITS_PLAYER_SAVE_TECH_DELETE: i32 = 15;
-/// a new tech tree, the game's copied, bound to the player, loaded
-pub const EE_UNITS_PLAYER_SAVE_TECH_LOAD: i32 = 16;
-pub const EE_UNITS_PLAYER_SAVE_PATROL_CLEAR: i32 = 17;
-/// a new patrol group loaded, added when it loaded, dereferenced
-pub const EE_UNITS_PLAYER_SAVE_PATROL_LOAD: i32 = 18;
-pub const EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_LOAD: i32 = 19;
-/// `EEUnitStorePlayerTable` (the store's diplomacy table)
-pub const EE_UNITS_PLAYER_SAVE_STORE_PLAYER_TABLE: i32 = 20;
-pub const EE_UNITS_PLAYER_SAVE_AIR_LOAD: i32 = 21;
-pub const EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD: i32 = 22;
-pub const EE_UNITS_PLAYER_SAVE_CIV_LOAD: i32 = 23;
-pub const EE_UNITS_PLAYER_SAVE_GROUP_LOAD: i32 = 24;
-pub const EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD: i32 = 25;
-/// `mQueuedImprovements[io.i]` (made if absent): its float into `io.f`
-pub const EE_UNITS_PLAYER_SAVE_QUEUED_FLOAT: i32 = 26;
-/// `mQueuedImprovements[io.i].first = io.f`
-pub const EE_UNITS_PLAYER_SAVE_QUEUED_SET_FLOAT: i32 = 27;
-/// `FSLoadVector` into `mQueuedImprovements[io.i].second`
-pub const EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_LOAD: i32 = 28;
-pub const EE_UNITS_PLAYER_SAVE_CONSTRUCTION_PUSH: i32 = 29;
-/// `mHerds.resize(io.i, NULL)`
-pub const EE_UNITS_PLAYER_SAVE_HERDS_RESIZE: i32 = 30;
-/// `mHerds[index] = new EEHerd`, loaded
-pub const EE_UNITS_PLAYER_SAVE_HERD_LOAD: i32 = 31;
-pub const EE_UNITS_PLAYER_SAVE_EVENTS_LOAD: i32 = 32;
-pub const EE_UNITS_PLAYER_SAVE_OFFMAP_RESIZE: i32 = 33;
-pub const EE_UNITS_PLAYER_SAVE_OFFMAP_LOAD: i32 = 34;
-pub const EE_UNITS_PLAYER_SAVE_WONDER_PUSH: i32 = 35;
-pub const EE_UNITS_PLAYER_SAVE_WONDERS_CLEAR: i32 = 36;
-// the save's parts (queries answer by the result or `io.i`/`io.f`)
-/// `mUnitClassUpgrades.size()` into `io.i`
-pub const EE_UNITS_PLAYER_SAVE_UPGRADE_SLOTS: i32 = 40;
-/// 1: upgrade `index` is not NULL
-pub const EE_UNITS_PLAYER_SAVE_UPGRADE_PRESENT: i32 = 41;
-pub const EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE: i32 = 42;
-pub const EE_UNITS_PLAYER_SAVE_RTS_SAVE: i32 = 43;
-/// `sGoalCounter` into `io.i`
-pub const EE_UNITS_PLAYER_SAVE_GOAL_COUNTER: i32 = 44;
-/// 1: the player has a tech tree
-pub const EE_UNITS_PLAYER_SAVE_TECH_PRESENT: i32 = 45;
-pub const EE_UNITS_PLAYER_SAVE_TECH_SAVE: i32 = 46;
-/// `mPatrolGroups.size()` into `io.i`
-pub const EE_UNITS_PLAYER_SAVE_PATROL_SLOTS: i32 = 47;
-/// patrol group `index`: 0 NULL, 1 a town's, 2 another
-pub const EE_UNITS_PLAYER_SAVE_PATROL_KIND: i32 = 48;
-pub const EE_UNITS_PLAYER_SAVE_PATROL_SAVE: i32 = 49;
-pub const EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_SAVE: i32 = 50;
-pub const EE_UNITS_PLAYER_SAVE_AIR_SAVE: i32 = 51;
-pub const EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE: i32 = 52;
-pub const EE_UNITS_PLAYER_SAVE_CIV_SAVE: i32 = 53;
-pub const EE_UNITS_PLAYER_SAVE_GROUP_SAVE: i32 = 54;
-pub const EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE: i32 = 55;
-/// `mQueuedImprovements.size()` into `io.i`
-pub const EE_UNITS_PLAYER_SAVE_QUEUED_COUNT: i32 = 56;
-/// the `index`th entry (key order): its key into `io.i`, its float into `io.f`
-pub const EE_UNITS_PLAYER_SAVE_QUEUED_ENTRY: i32 = 57;
-/// `FSSaveVector` of the `index`th entry's list
-pub const EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_SAVE: i32 = 58;
-/// `mConstructionSites->GetSize()` into `io.i`
-pub const EE_UNITS_PLAYER_SAVE_CONSTRUCTION_COUNT: i32 = 59;
-/// the `index`th construction site's unit id into `io.i`
-pub const EE_UNITS_PLAYER_SAVE_CONSTRUCTION_ID: i32 = 60;
-pub const EE_UNITS_PLAYER_SAVE_HERD_COUNT: i32 = 61;
-pub const EE_UNITS_PLAYER_SAVE_HERD_SAVE: i32 = 62;
-pub const EE_UNITS_PLAYER_SAVE_EVENTS_SAVE: i32 = 63;
-pub const EE_UNITS_PLAYER_SAVE_OFFMAP_COUNT: i32 = 64;
-pub const EE_UNITS_PLAYER_SAVE_OFFMAP_SAVE: i32 = 65;
-/// `mWonders->GetSize()` into `io.i`
-pub const EE_UNITS_PLAYER_SAVE_WONDER_COUNT: i32 = 66;
-pub const EE_UNITS_PLAYER_SAVE_WONDER_ID: i32 = 67;
-// `LoadUnit`'s and `SaveUnit`'s parts (load_unit, save_unit: their own context)
-/// whether unit type `io.i`'s class fits the saved kind (`io.b`: complex)
-pub const EE_UNITS_PLAYER_SAVE_UNIT_FITS: i32 = 68;
-/// a unit of class `io.i` made on the player off the map, loaded, killed when it was queued for delete
-pub const EE_UNITS_PLAYER_SAVE_UNIT_LOAD: i32 = 69;
-/// a stand-in unit (complex: `io.b`) loaded, its id kept, repaired, cleared and dropped
-pub const EE_UNITS_PLAYER_SAVE_UNIT_STANDIN: i32 = 70;
-/// the unit saved: its type into `io.i`, whether it is a path point into `io.b`; the result whether it is complex
-pub const EE_UNITS_PLAYER_SAVE_UNIT_KIND: i32 = 71;
-/// the unit's own `Save`
-pub const EE_UNITS_PLAYER_SAVE_UNIT_SAVE: i32 = 72;
-
 const OK: i32 = 0;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Patrol {
+    Town,
+    Regular,
+}
 
-/// The player's C++ side: one call per operation.
+/// The member records owned by the player. Keep their file order in load and save.
+pub trait PlayerArchive: PlayerSaveHost {
+    fn load_saved_groups(&mut self) -> i32;
+    fn save_saved_groups(&mut self) -> i32;
+    fn load_rts(&mut self) -> i32;
+    fn save_rts(&mut self) -> i32;
+    fn load_air(&mut self, index: u32) -> i32;
+    fn save_air(&mut self, index: u32) -> i32;
+    fn load_active(&mut self) -> i32;
+    fn save_active(&mut self) -> i32;
+    fn load_civ(&mut self) -> i32;
+    fn save_civ(&mut self) -> i32;
+    fn load_group(&mut self, index: u32) -> i32;
+    fn save_group(&mut self, index: u32) -> i32;
+    fn load_civfile(&mut self) -> i32;
+    fn save_civfile(&mut self) -> i32;
+    fn load_events(&mut self) -> i32;
+    fn save_events(&mut self) -> i32;
+    fn load_herd(&mut self, index: u32) -> i32;
+    fn save_herd(&mut self, index: u32) -> i32;
+    fn load_offmap(&mut self, index: u32) -> i32;
+    fn save_offmap(&mut self, index: u32) -> i32;
+    fn begin_upgrades(&mut self, line: u32);
+    fn end_upgrades(&mut self);
+    fn load_upgrade(&mut self, index: u32) -> i32;
+    fn upgrade_slots(&mut self) -> usize;
+    fn has_upgrade(&mut self, index: u32) -> bool;
+    fn save_upgrade(&mut self, index: u32) -> i32;
+    fn set_goal_counter(&mut self, value: u32);
+    fn goal_counter(&mut self) -> u32;
+    fn delete_tech(&mut self);
+    fn has_tech(&mut self) -> bool;
+    fn load_tech(&mut self) -> i32;
+    fn save_tech(&mut self) -> i32;
+    fn store_player_table(&mut self);
+    fn clear_patrols(&mut self);
+    fn load_patrol(&mut self) -> i32;
+    fn patrol_kind(&mut self, index: u32) -> Option<Patrol>;
+    fn save_patrol(&mut self, index: u32) -> i32;
+    fn patrol_slots(&mut self) -> u32;
+    fn construction_count(&mut self) -> u32;
+    fn wonder_count(&mut self) -> u32;
+    fn herd_count(&mut self) -> u32;
+    fn construction_id(&mut self, index: u32) -> u32;
+    fn push_construction(&mut self, value: i32);
+    fn wonder_id(&mut self, index: u32) -> u32;
+    fn push_wonder(&mut self, value: i32);
+    fn clear_wonders(&mut self);
+    fn resize_herds(&mut self, value: u32);
+    fn resize_off_map(&mut self, value: u32);
+    fn offmap_count(&mut self) -> u32;
+    fn load_queue(&mut self, id: u32) -> i32;
+    fn queue_len(&mut self) -> u32;
+    fn queue_entry(&mut self, index: u32) -> (u32, f32);
+    fn save_queue_list(&mut self, index: u32) -> i32;
+}
+
+/// Sparse class tables can have gaps at the beginning.
+fn first_class(mut slot: impl FnMut(usize) -> Option<u64>) -> Option<u64> {
+    (0..).map_while(&mut slot).find(|&h| h != 0)
+}
+
+/// Only the substitute upgrade propagates its read error.
+fn read_upgrade(real: u64, stand_in: u64, read: impl FnOnce(u64) -> i32) -> i32 {
+    if real == 0 {
+        read(stand_in)
+    } else {
+        read(real);
+        OK
+    }
+}
+
+/// A successful load adds the patrol to the player before the loader drops
+/// its reference. A failed load still releases the temporary group.
+fn finish_patrol(result: i32, add: impl FnOnce(), release: impl FnOnce()) -> i32 {
+    if result == OK {
+        add();
+    }
+    release();
+    result
+}
+
+const TYPE_PATH_POINT: u32 = 0xdf;
+fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
+    details.is_some_and(
+        |(ty, flag)| if complex { ty == TYPE_PATH_POINT || flag == 1 } else { ty != TYPE_PATH_POINT && flag == 0 },
+    )
+}
+
+pub trait UnitArchive: PlayerSaveHost {
+    fn read_unit(&mut self, ty: u32, complex: bool) -> i32;
+    /// Type id, path point flag, complex unit flag.
+    fn unit_kind(&self) -> (u32, bool, bool);
+    fn write_unit(&mut self) -> i32;
+}
+
+/// File primitives shared by the save readers and writers.
 pub trait PlayerSaveHost {
-    fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32;
-
-    fn op(&mut self, op: i32) -> i32 {
-        self.call(op, 0, &mut EeUnitsPlayerSaveIo::default())
-    }
-    fn op_at(&mut self, op: i32, index: u32) -> i32 {
-        self.call(op, index, &mut EeUnitsPlayerSaveIo::default())
-    }
-    fn op_with(&mut self, op: i32, value: i64) -> i32 {
-        self.call(op, 0, &mut EeUnitsPlayerSaveIo { i: value, ..Default::default() })
-    }
-    /// A query's `io` after the call.
-    fn query(&mut self, op: i32, index: u32) -> EeUnitsPlayerSaveIo {
-        let mut io = EeUnitsPlayerSaveIo::default();
-        self.call(op, index, &mut io);
-        io
-    }
-    fn read_ulong(&mut self, v: &mut u32) -> i32 {
-        let mut io = EeUnitsPlayerSaveIo { i: *v as i64, ..Default::default() };
-        let r = self.call(EE_UNITS_PLAYER_SAVE_READ_ULONG, 0, &mut io);
-        *v = io.i as u32;
-        r
-    }
-    fn read_long(&mut self, v: &mut i32) -> i32 {
-        let mut io = EeUnitsPlayerSaveIo { i: *v as i64, ..Default::default() };
-        let r = self.call(EE_UNITS_PLAYER_SAVE_READ_LONG, 0, &mut io);
-        *v = io.i as i32;
-        r
-    }
-    fn read_float(&mut self, v: &mut f32) -> i32 {
-        let mut io = EeUnitsPlayerSaveIo { f: *v, ..Default::default() };
-        let r = self.call(EE_UNITS_PLAYER_SAVE_READ_FLOAT, 0, &mut io);
-        *v = io.f;
-        r
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut io = EeUnitsPlayerSaveIo { b: u8::from(*v), ..Default::default() };
-        let r = self.call(EE_UNITS_PLAYER_SAVE_READ_BOOL, 0, &mut io);
-        *v = io.b != 0;
-        r
-    }
-    fn write_ulong(&mut self, v: u32) -> i32 {
-        self.call(EE_UNITS_PLAYER_SAVE_WRITE_ULONG, 0, &mut EeUnitsPlayerSaveIo { i: v as i64, ..Default::default() })
-    }
-    fn write_long(&mut self, v: i32) -> i32 {
-        self.call(EE_UNITS_PLAYER_SAVE_WRITE_LONG, 0, &mut EeUnitsPlayerSaveIo { i: v as i64, ..Default::default() })
-    }
-    fn write_float(&mut self, v: f32) -> i32 {
-        self.call(EE_UNITS_PLAYER_SAVE_WRITE_FLOAT, 0, &mut EeUnitsPlayerSaveIo { f: v, ..Default::default() })
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.call(EE_UNITS_PLAYER_SAVE_WRITE_BOOL, 0, &mut EeUnitsPlayerSaveIo { b: u8::from(v), ..Default::default() })
-    }
+    fn read_ulong(&mut self, v: &mut u32) -> i32;
+    fn write_ulong(&mut self, v: u32) -> i32;
+    fn read_long(&mut self, v: &mut i32) -> i32;
+    fn write_long(&mut self, v: i32) -> i32;
+    fn read_float(&mut self, v: &mut f32) -> i32;
+    fn write_float(&mut self, v: f32) -> i32;
+    fn read_bool(&mut self, v: &mut bool) -> i32;
+    fn write_bool(&mut self, v: bool) -> i32;
 }
 
 /// Access to a player's `EeUnitsPlayerSaved` record: either via `World` by player handle (game path, releasing the
@@ -273,7 +234,7 @@ fn has_live_state(major: u32, minor: u32) -> bool {
 }
 
 /// `EEPlayer::Load`: the player's saved state; the read status (some reads' errors ignored, as in the original).
-pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, minor: u32) -> i32 {
+pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, minor: u32) -> i32 {
     // the original's four bodies: era 1 < 0xd7, 2 < 0xe1, 3 < 0xe8, 4 the rest (any later major)
     let era = match (major, minor) {
         (0, m) if m < 0xd7 => 1,
@@ -300,27 +261,27 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32,
     // the class upgrades: a real one's result is ignored, the stand-in's ends the loop
     h.read_ulong(&mut count);
     let mut upgrade_result = h.read_ulong(&mut format_version);
-    h.op_at(EE_UNITS_PLAYER_SAVE_UPGRADE_DUMMY_NEW, verify_line);
+    h.begin_upgrades(verify_line);
     i = 0;
     while upgrade_result == OK && i < count {
         upgrade_result = h.read_ulong(&mut id);
         if upgrade_result == OK {
-            upgrade_result = h.op_with(EE_UNITS_PLAYER_SAVE_UPGRADE_LOAD, id as i64);
+            upgrade_result = h.load_upgrade(id);
         }
         i += 1;
     }
-    h.op(EE_UNITS_PLAYER_SAVE_UPGRADE_DUMMY_DELETE);
-    h.op(EE_UNITS_PLAYER_SAVE_RTS_LOAD);
+    h.end_upgrades();
+    h.load_rts();
     result = h.read_ulong(&mut goal_counter);
     if result == OK {
-        h.op_with(EE_UNITS_PLAYER_SAVE_SET_GOAL_COUNTER, goal_counter as i64);
+        h.set_goal_counter(goal_counter);
     }
-    h.op(EE_UNITS_PLAYER_SAVE_TECH_DELETE);
+    h.delete_tech();
     let mut have_tech_tree = false;
     result = h.read_bool(&mut have_tech_tree);
     if result == OK {
         if have_tech_tree {
-            result = h.op(EE_UNITS_PLAYER_SAVE_TECH_LOAD);
+            result = h.load_tech();
         }
         if result == OK {
             result = rec.read(h, |h, s| h.read_long(&mut s.mPopLimit));
@@ -341,10 +302,10 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32,
             if result == OK {
                 let mut patrol_result = h.read_ulong(&mut count);
                 if patrol_result == OK && count > 0 {
-                    h.op(EE_UNITS_PLAYER_SAVE_PATROL_CLEAR);
+                    h.clear_patrols();
                     i = 0;
                     while i < count && patrol_result == OK {
-                        patrol_result = h.op(EE_UNITS_PLAYER_SAVE_PATROL_LOAD);
+                        patrol_result = h.load_patrol();
                         i += 1;
                     }
                 }
@@ -352,7 +313,7 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32,
         }
     }
     // the original discards these results, even after a failed record
-    h.op(EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_LOAD);
+    h.load_saved_groups();
     rec.read(h, |h, s| h.read_long(&mut s.mPopulationCount));
     result = rec.read(h, |h, s| h.read_long(&mut s.mEndOfGameCount));
     i = 0;
@@ -363,18 +324,18 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32,
         }
         i += 1;
     }
-    h.op(EE_UNITS_PLAYER_SAVE_STORE_PLAYER_TABLE);
+    h.store_player_table();
     if result == OK {
         result = h.read_ulong(&mut count);
     }
     if result == OK {
         i = 0;
         while i < count && result == OK {
-            result = h.op_at(EE_UNITS_PLAYER_SAVE_AIR_LOAD, i as u32);
+            result = h.load_air(i as u32);
             i += 1;
         }
         if result == OK {
-            result = h.op(EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD);
+            result = h.load_active();
         }
         if result == OK {
             result = rec.read(h, |h, s| h.read_ulong(&mut s.mCombatState));
@@ -390,16 +351,16 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32,
             result = rec.read(h, |h, s| h.read_ulong(&mut s.mChatType));
         }
         if result == OK {
-            result = h.op(EE_UNITS_PLAYER_SAVE_CIV_LOAD);
+            result = h.load_civ();
         }
     }
     for g in 0..20 {
         if result == OK {
-            result = h.op_at(EE_UNITS_PLAYER_SAVE_GROUP_LOAD, g);
+            result = h.load_group(g);
         }
     }
     if result == OK {
-        result = h.op(EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD);
+        result = h.load_civfile();
     }
     if result == OK {
         result = h.read_ulong(&mut count);
@@ -410,18 +371,7 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32,
         while i < count {
             result = h.read_ulong(&mut id);
             if result == OK {
-                let mut io = EeUnitsPlayerSaveIo { i: id as i64, ..Default::default() };
-                h.call(EE_UNITS_PLAYER_SAVE_QUEUED_FLOAT, 0, &mut io);
-                let mut first = io.f;
-                result = h.read_float(&mut first);
-                h.call(
-                    EE_UNITS_PLAYER_SAVE_QUEUED_SET_FLOAT,
-                    0,
-                    &mut EeUnitsPlayerSaveIo { i: id as i64, f: first, b: 0 },
-                );
-                if result == OK {
-                    result = h.op_with(EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_LOAD, id as i64);
-                }
+                result = h.load_queue(id);
             }
             i += 1;
         }
@@ -435,7 +385,7 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32,
             let mut unit_id: i32 = 0;
             result = h.read_long(&mut unit_id);
             if result == OK {
-                h.op_with(EE_UNITS_PLAYER_SAVE_CONSTRUCTION_PUSH, unit_id as i64);
+                h.push_construction(unit_id);
             }
             i += 1;
         }
@@ -444,10 +394,10 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32,
         count = 0;
         result = h.read_ulong(&mut count);
         if result == OK {
-            h.op_with(EE_UNITS_PLAYER_SAVE_HERDS_RESIZE, count as i64);
+            h.resize_herds(count);
             i = 0;
             while i < count && result == OK {
-                result = h.op_at(EE_UNITS_PLAYER_SAVE_HERD_LOAD, i as u32);
+                result = h.load_herd(i as u32);
                 i += 1;
             }
         }
@@ -477,7 +427,7 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32,
         result = rec.read(h, |h, s| h.read_ulong(&mut s.mGameResult));
     }
     if result == OK {
-        result = h.op(EE_UNITS_PLAYER_SAVE_EVENTS_LOAD);
+        result = h.load_events();
     }
     if result == OK {
         result = rec.read(h, |h, s| h.read_float(&mut s.mHighGroundBonus));
@@ -504,10 +454,10 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32,
         count = 0;
         result = h.read_ulong(&mut count);
         if result == OK {
-            h.op_with(EE_UNITS_PLAYER_SAVE_OFFMAP_RESIZE, count as i64);
+            h.resize_off_map(count);
             i = 0;
             while i < count && result == OK {
-                result = h.op_at(EE_UNITS_PLAYER_SAVE_OFFMAP_LOAD, i as u32);
+                result = h.load_offmap(i as u32);
                 i += 1;
             }
         }
@@ -524,14 +474,14 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32,
                 let mut unit_id: i32 = 0;
                 result = h.read_long(&mut unit_id);
                 if result == OK {
-                    h.op_with(EE_UNITS_PLAYER_SAVE_WONDER_PUSH, unit_id as i64);
+                    h.push_wonder(unit_id);
                 }
                 i += 1;
             }
         }
     }
     if major == 0 && minor < 0xe2 {
-        h.op(EE_UNITS_PLAYER_SAVE_WONDERS_CLEAR);
+        h.clear_wonders();
     }
     if era == 3 {
         return result;
@@ -577,17 +527,17 @@ pub fn load<H: PlayerSaveHost + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32,
 }
 
 /// `EEPlayer::Save`: the player's state; the write status (some writes' errors ignored, as in the original).
-pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, minor: u32) -> i32 {
+pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, minor: u32) -> i32 {
     let mut result = OK;
     let mut i: u32 = 0;
     while i < 10 && result == OK {
         result = h.write_ulong(rec.get().mScenarioVariables[i as usize]);
         i += 1;
     }
-    let slots = h.query(EE_UNITS_PLAYER_SAVE_UPGRADE_SLOTS, 0).i as u64;
+    let slots = h.upgrade_slots() as u64;
     let mut count: u64 = 0;
     for j in 0..slots {
-        if h.op_at(EE_UNITS_PLAYER_SAVE_UPGRADE_PRESENT, j as u32) != 0 {
+        if h.has_upgrade(j as u32) {
             count += 1;
         }
     }
@@ -596,25 +546,25 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, min
     if result == OK {
         let mut u: u64 = 0;
         while u < slots && result == OK {
-            if h.op_at(EE_UNITS_PLAYER_SAVE_UPGRADE_PRESENT, u as u32) != 0 {
+            if h.has_upgrade(u as u32) {
                 result = h.write_ulong(u as u32);
                 if result == OK {
-                    result = h.op_at(EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE, u as u32);
+                    result = h.save_upgrade(u as u32);
                 }
             }
             u += 1;
         }
     }
-    h.op(EE_UNITS_PLAYER_SAVE_RTS_SAVE);
-    let goal_counter = h.query(EE_UNITS_PLAYER_SAVE_GOAL_COUNTER, 0).i;
+    h.save_rts();
+    let goal_counter = h.goal_counter();
     result = h.write_ulong(goal_counter as u32);
     if result == OK {
-        let have_tech_tree = h.op(EE_UNITS_PLAYER_SAVE_TECH_PRESENT) != 0;
+        let have_tech_tree = h.has_tech();
         result = h.write_bool(have_tech_tree);
     }
     if result == OK {
         // the tree's record when it has one (the host answers OK without)
-        result = h.op(EE_UNITS_PLAYER_SAVE_TECH_SAVE);
+        result = h.save_tech();
         if result == OK {
             result = h.write_long(rec.get().mPopLimit);
         }
@@ -627,36 +577,35 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, min
                     r += 1;
                 }
             }
-            let patrols = h.query(EE_UNITS_PLAYER_SAVE_PATROL_SLOTS, 0).i as u64;
+            let patrols = h.patrol_slots() as u64;
             if result == OK && has_live_state(major, minor) {
                 // port (0.254): every patrol group, the towns' too, in their order
-                let n = (0..patrols).filter(|&p| h.op_at(EE_UNITS_PLAYER_SAVE_PATROL_KIND, p as u32) != 0).count();
+                let n = (0..patrols).filter(|&p| h.patrol_kind(p as u32).is_some()).count();
                 result = h.write_ulong(n as u32);
                 let mut p = 0;
                 while p < patrols && result == OK {
-                    if h.op_at(EE_UNITS_PLAYER_SAVE_PATROL_KIND, p as u32) != 0 {
-                        result = h.op_at(EE_UNITS_PLAYER_SAVE_PATROL_SAVE, p as u32);
+                    if h.patrol_kind(p as u32).is_some() {
+                        result = h.save_patrol(p as u32);
                     }
                     p += 1;
                 }
             } else if result == OK {
                 // the original: the towns' groups left out, the others written backwards
-                let n =
-                    (0..patrols).rev().filter(|&p| h.op_at(EE_UNITS_PLAYER_SAVE_PATROL_KIND, p as u32) == 2).count();
+                let n = (0..patrols).rev().filter(|&p| h.patrol_kind(p as u32) == Some(Patrol::Regular)).count();
                 result = h.write_ulong(n as u32);
                 if result == OK && n > 0 {
                     let mut p = patrols;
                     while p > 0 && result == OK {
                         p -= 1;
-                        if h.op_at(EE_UNITS_PLAYER_SAVE_PATROL_KIND, p as u32) == 2 {
-                            result = h.op_at(EE_UNITS_PLAYER_SAVE_PATROL_SAVE, p as u32);
+                        if h.patrol_kind(p as u32) == Some(Patrol::Regular) {
+                            result = h.save_patrol(p as u32);
                         }
                     }
                 }
             }
         }
     }
-    h.op(EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_SAVE);
+    h.save_saved_groups();
     h.write_long(rec.get().mPopulationCount);
     h.write_long(rec.get().mEndOfGameCount);
     for e in 0..17 {
@@ -669,11 +618,11 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, min
     }
     i = 0;
     while i < 4 && result == OK {
-        result = h.op_at(EE_UNITS_PLAYER_SAVE_AIR_SAVE, i);
+        result = h.save_air(i);
         i += 1;
     }
     if result == OK {
-        result = h.op(EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE);
+        result = h.save_active();
     }
     if result == OK {
         result = h.write_ulong(rec.get().mCombatState);
@@ -688,52 +637,52 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, min
         result = h.write_ulong(rec.get().mChatType);
     }
     if result == OK {
-        result = h.op(EE_UNITS_PLAYER_SAVE_CIV_SAVE);
+        result = h.save_civ();
     }
     if result == OK {
         for g in 0..20 {
             if result == OK {
-                result = h.op_at(EE_UNITS_PLAYER_SAVE_GROUP_SAVE, g);
+                result = h.save_group(g);
             }
         }
     }
     if result == OK {
-        result = h.op(EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE);
+        result = h.save_civfile();
     }
     if result == OK {
-        let size = h.query(EE_UNITS_PLAYER_SAVE_QUEUED_COUNT, 0).i;
+        let size = h.queue_len();
         result = h.write_ulong(size as u32);
         if result == OK {
             for k in 0..size as u32 {
-                let entry = h.query(EE_UNITS_PLAYER_SAVE_QUEUED_ENTRY, k);
-                result = h.write_ulong(entry.i as u32);
+                let (id, value) = h.queue_entry(k);
+                result = h.write_ulong(id);
                 if result != OK {
                     continue;
                 }
-                result = h.write_float(entry.f);
+                result = h.write_float(value);
                 if result == OK {
-                    result = h.op_at(EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_SAVE, k);
+                    result = h.save_queue_list(k);
                 }
             }
         }
     }
     if result == OK {
-        let size = h.query(EE_UNITS_PLAYER_SAVE_CONSTRUCTION_COUNT, 0).i;
+        let size = h.construction_count();
         result = h.write_ulong(size as u32);
         if result == OK {
             // every id written, the last write's result kept
             for k in 0..size as u32 {
-                let unit_id = h.query(EE_UNITS_PLAYER_SAVE_CONSTRUCTION_ID, k).i;
+                let unit_id = h.construction_id(k);
                 result = h.write_ulong(unit_id as u32);
             }
         }
     }
     if result == OK {
-        let herds = h.query(EE_UNITS_PLAYER_SAVE_HERD_COUNT, 0).i as u64;
+        let herds = h.herd_count() as u64;
         result = h.write_ulong(herds as u32);
         let mut k = 0;
         while k < herds && result == OK {
-            result = h.op_at(EE_UNITS_PLAYER_SAVE_HERD_SAVE, k as u32);
+            result = h.save_herd(k as u32);
             k += 1;
         }
     }
@@ -754,7 +703,7 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, min
         result = h.write_ulong(rec.get().mGameResult);
     }
     if result == OK {
-        result = h.op(EE_UNITS_PLAYER_SAVE_EVENTS_SAVE);
+        result = h.save_events();
     }
     if result == OK {
         result = h.write_float(rec.get().mHighGroundBonus);
@@ -775,20 +724,20 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, min
         result = h.write_bool(rec.get().mCivUpgradesPurchased);
     }
     if result == OK {
-        let offmap = h.query(EE_UNITS_PLAYER_SAVE_OFFMAP_COUNT, 0).i as u64;
+        let offmap = h.offmap_count() as u64;
         result = h.write_ulong(offmap as u32);
         let mut k = 0;
         while k < offmap && result == OK {
-            result = h.op_at(EE_UNITS_PLAYER_SAVE_OFFMAP_SAVE, k as u32);
+            result = h.save_offmap(k as u32);
             k += 1;
         }
     }
     if result == OK {
-        let wonders = h.query(EE_UNITS_PLAYER_SAVE_WONDER_COUNT, 0).i as u64;
+        let wonders = h.wonder_count() as u64;
         result = h.write_ulong(wonders as u32);
         let mut k = 0;
         while k < wonders && result == OK {
-            let unit_id = h.query(EE_UNITS_PLAYER_SAVE_WONDER_ID, k as u32).i;
+            let unit_id = h.wonder_id(k as u32);
             result = h.write_ulong(unit_id as u32);
             k += 1;
         }
@@ -822,7 +771,7 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, min
 /// `EEPlayer::LoadUnit`: the unit's type, from 0.223 whether it was saved (none: done), whether it is complex, then the
 /// unit: made on the player when its class fits the kind, else loaded into a stand-in whose id is kept. (The original's
 /// two bodies by era, the earlier one passing major 0, which is its major.)
-pub fn load_unit<H: PlayerSaveHost + ?Sized>(h: &mut H, major: u32, minor: u32) -> i32 {
+pub fn load_unit<H: UnitArchive + ?Sized>(h: &mut H, major: u32, minor: u32) -> i32 {
     let mut unit_type: u32 = 0;
     let mut result = h.read_ulong(&mut unit_type);
     if result != OK {
@@ -840,28 +789,26 @@ pub fn load_unit<H: PlayerSaveHost + ?Sized>(h: &mut H, major: u32, minor: u32) 
     if result != OK {
         return result;
     }
-    let mut io = EeUnitsPlayerSaveIo { i: unit_type as i64, b: u8::from(complex), f: 0.0 };
-    let fits = h.call(EE_UNITS_PLAYER_SAVE_UNIT_FITS, 0, &mut io) != 0;
-    h.call(if fits { EE_UNITS_PLAYER_SAVE_UNIT_LOAD } else { EE_UNITS_PLAYER_SAVE_UNIT_STANDIN }, 0, &mut io)
+
+    h.read_unit(unit_type, complex)
 }
 
 /// `EEPlayer::SaveUnit`: the type, whether it is saved (not a path point before 0.254's live state), whether it is
 /// complex, then the unit's own save.
-pub fn save_unit<H: PlayerSaveHost + ?Sized>(h: &mut H, major: u32, minor: u32) -> i32 {
-    let mut io = EeUnitsPlayerSaveIo::default();
-    let complex = h.call(EE_UNITS_PLAYER_SAVE_UNIT_KIND, 0, &mut io) != 0;
-    let mut result = h.write_ulong(io.i as u32);
+pub fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, major: u32, minor: u32) -> i32 {
+    let (unit_type, path_point, complex) = h.unit_kind();
+    let mut result = h.write_ulong(unit_type);
     if result != OK {
         return result;
     }
-    let saved = io.b == 0 || has_live_state(major, minor);
+    let saved = !path_point || has_live_state(major, minor);
     result = h.write_bool(saved);
     if !saved {
         return result;
     }
     result = h.write_bool(complex);
     if result == OK {
-        result = h.op(EE_UNITS_PLAYER_SAVE_UNIT_SAVE);
+        result = h.write_unit();
     }
     result
 }
@@ -883,268 +830,36 @@ struct PlayerFile<'a> {
     unit: u64,
 }
 
-/// Player list operations and member records use the file directly. No
-/// reference into the player is held while loading units or groups.
-#[cfg(not(test))]
-fn lists_answer(p: u64, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo, tree_file: SaveFile) -> Option<i32> {
-    use crate::units::player_lists::{
-        player_op, unit_id, ListOp, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_SITES,
-        EE_UNITS_LISTS_SITE_IDS, EE_UNITS_LISTS_WONDERS, EE_UNITS_LISTS_WONDER_IDS,
-    };
-    use crate::units::player_save_members::file_primitive;
-    use crate::units::player_save_split::{
-        EE_UNITS_PLAYER_SAVE_X_HERD_LOAD, EE_UNITS_PLAYER_SAVE_X_HERD_NEW, EE_UNITS_PLAYER_SAVE_X_PATROL_ADD,
-        EE_UNITS_PLAYER_SAVE_X_PATROL_AT, EE_UNITS_PLAYER_SAVE_X_WONDERS_CLEAR,
-        EE_UNITS_PLAYER_SAVE_X_WONDERS_ITEMS_CLEAR,
-    };
-    let stream = SaveCtx(tree_file.file).as_ptr();
-    // the player's own Rust calls and plain reads (player_native.rs); SAFETY: a live player's save (p 0: a unit's)
-    if let Some(r) = crate::units::player_native::save(op, p, index, io, tree_file) {
-        return Some(r);
-    }
-    if let Some(r) = crate::units::player_upgrades::save(op, p, index, io) {
-        return Some(r);
-    }
-    if p == 0 {
-        return None;
-    }
-    let at = |list: u32| player_op(p, list, ListOp::At(index as usize));
-    let len = |list: u32| player_op(p, list, ListOp::Len) as i64;
-    match op {
-        crate::units::player_save_split::EE_UNITS_PLAYER_SAVE_X_LOADED_ID => {
-            player_op(p, crate::units::player_lists::EE_UNITS_LISTS_LOADED_IDS, ListOp::Add(unit_id(io.i as u64)));
-        }
-        EE_UNITS_PLAYER_SAVE_PATROL_CLEAR => {
-            player_op(p, EE_UNITS_LISTS_PATROLS, ListOp::Clear(false));
-        }
-        EE_UNITS_PLAYER_SAVE_HERDS_RESIZE => {
-            player_op(p, EE_UNITS_LISTS_HERDS, ListOp::Resize(io.i as u32 as usize));
-        }
-        // a herd made, loaded and saved (player/tech round 11: a Rust object, cp herd_game.rs; was the C++ host's)
-        EE_UNITS_PLAYER_SAVE_X_HERD_NEW => {
-            io.i = crate::cp::herd_game::new_default() as i64;
-            player_op(p, EE_UNITS_LISTS_HERDS, ListOp::Set(index as usize, io.i as u64));
-        }
-        EE_UNITS_PLAYER_SAVE_X_HERD_LOAD | EE_UNITS_PLAYER_SAVE_HERD_SAVE => {
-            let h = at(EE_UNITS_LISTS_HERDS);
-            let (ctx, major, minor) = (stream, tree_file.major, tree_file.minor);
-            return Some(if op == EE_UNITS_PLAYER_SAVE_HERD_SAVE {
-                crate::cp::herd_game::save(h, major, minor, ctx, crate::units::player_save_members::file_primitive)
-            } else {
-                crate::cp::herd_game::load(h, major, minor, ctx, crate::units::player_save_members::file_primitive)
-            });
-        }
-        EE_UNITS_PLAYER_SAVE_PATROL_SAVE => {
-            let patrol = at(EE_UNITS_LISTS_PATROLS);
-            io.i = patrol as i64;
-            return Some(crate::units::patrol_group::game_save(
-                patrol,
-                tree_file.major,
-                tree_file.minor,
-                tree_file.file as u64,
-            ));
-        }
-        EE_UNITS_PLAYER_SAVE_PATROL_SLOTS => io.i = len(EE_UNITS_LISTS_PATROLS),
-        EE_UNITS_PLAYER_SAVE_X_PATROL_AT => io.i = at(EE_UNITS_LISTS_PATROLS) as i64,
-        EE_UNITS_PLAYER_SAVE_X_PATROL_ADD => {
-            player_op(p, EE_UNITS_LISTS_PATROLS, ListOp::Add(io.i as u64));
-        }
-        EE_UNITS_PLAYER_SAVE_HERD_COUNT => io.i = len(EE_UNITS_LISTS_HERDS),
-        EE_UNITS_PLAYER_SAVE_CONSTRUCTION_COUNT => io.i = len(EE_UNITS_LISTS_SITES),
-        EE_UNITS_PLAYER_SAVE_CONSTRUCTION_ID => io.i = unit_id(at(EE_UNITS_LISTS_SITES)) as i64,
-        EE_UNITS_PLAYER_SAVE_WONDER_COUNT => io.i = len(EE_UNITS_LISTS_WONDERS),
-        EE_UNITS_PLAYER_SAVE_WONDER_ID => io.i = unit_id(at(EE_UNITS_LISTS_WONDERS)) as i64,
-        EE_UNITS_PLAYER_SAVE_X_WONDERS_CLEAR => {
-            player_op(p, EE_UNITS_LISTS_WONDERS, ListOp::Clear(true));
-        }
-        EE_UNITS_PLAYER_SAVE_X_WONDERS_ITEMS_CLEAR => {
-            player_op(p, EE_UNITS_LISTS_WONDERS, ListOp::Clear(false));
-        }
-        EE_UNITS_PLAYER_SAVE_CONSTRUCTION_PUSH => {
-            player_op(p, EE_UNITS_LISTS_SITE_IDS, ListOp::Add(io.i as i32 as u64));
-        }
-        EE_UNITS_PLAYER_SAVE_WONDER_PUSH => {
-            player_op(p, EE_UNITS_LISTS_WONDER_IDS, ListOp::Add(io.i as i32 as u64));
-        }
-        // the off-map records' count, save, made and load, over the save's own file primitives
-        EE_UNITS_PLAYER_SAVE_OFFMAP_COUNT
-        | EE_UNITS_PLAYER_SAVE_OFFMAP_SAVE
-        | EE_UNITS_PLAYER_SAVE_OFFMAP_RESIZE
-        | EE_UNITS_PLAYER_SAVE_OFFMAP_LOAD => {
-            use crate::units::player_lists::OffMapFile;
-            let what = match op {
-                EE_UNITS_PLAYER_SAVE_OFFMAP_COUNT => OffMapFile::Count,
-                EE_UNITS_PLAYER_SAVE_OFFMAP_SAVE => OffMapFile::Save(index),
-                EE_UNITS_PLAYER_SAVE_OFFMAP_RESIZE => OffMapFile::Resize,
-                _ => OffMapFile::Load(index),
-            };
-            if let OffMapFile::Save(idx) = what {
-                let rec = crate::units::player_lists::with_player_lists(p, |lists| {
-                    lists.off_map.get(idx as usize).map(|b| **b)
-                })
-                .flatten();
-                return Some(
-                    rec.map_or(0, |r| crate::units::player_lists::off_map_save_one(&r, stream, file_primitive)),
-                );
-            }
-            return Some(crate::units::player_lists::with_lists_mut(p, |lists| {
-                lists.off_map_file(what, stream, file_primitive, io)
-            }));
-        }
-        // the member objects' loads and saves (player_save_members.rs)
-        _ => return crate::units::player_save_members::answer(op, p, index, io, tree_file),
-    }
-    Some(OK)
-}
-
 #[cfg(not(test))]
 impl PlayerSaveHost for PlayerFile<'_> {
-    fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        if let Some(r) = crate::units::player_save_split::split(op, index, io, &mut |op, i, v| self.call(op, i, v)) {
-            return r;
-        }
-        use crate::units::player_save_split::*;
-        use crate::units::{improvement, player_upgrades, u12a_small, unit_calls, upgrade_media};
-        let file = SaveCtx(self.file.file);
-        let (major, minor) = (self.file.major, self.file.minor);
-        let primitive =
-            |op, io: &mut EeUnitsPlayerSaveIo| crate::units::save_prim::game::ee_units_save_primitive(file, op, io);
-        if is_save_read(op) || is_save_write(op) {
-            return primitive(op, io);
-        }
-        if let Some(r) = lists_answer(self.player, op, index, io, self.file) {
-            return r;
-        }
-        // the goals' counter is Rust's (goal_obj.rs)
-        match op {
-            EE_UNITS_PLAYER_SAVE_SET_GOAL_COUNTER => {
-                crate::units::goal_obj::ee_units_goal_counter_set(io.i as u32);
-                return OK;
-            }
-            EE_UNITS_PLAYER_SAVE_GOAL_COUNTER => {
-                io.i = crate::units::goal_obj::ee_units_goal_counter() as i64;
-                return OK;
-            }
-            _ => {}
-        }
-        if let Some(q) = self.queued.as_deref_mut() {
-            match op {
-                EE_UNITS_PLAYER_SAVE_QUEUED_FLOAT => {
-                    io.f = q.entry(io.i as u32).0;
-                    return OK;
-                }
-                EE_UNITS_PLAYER_SAVE_QUEUED_SET_FLOAT => {
-                    q.entry(io.i as u32).0 = io.f;
-                    return OK;
-                }
-                EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_LOAD => {
-                    let list = &mut q.entry(io.i as u32).1;
-                    return load_list(list, primitive);
-                }
-                EE_UNITS_PLAYER_SAVE_QUEUED_COUNT => {
-                    io.i = q.map.len() as i64;
-                    return OK;
-                }
-                EE_UNITS_PLAYER_SAVE_QUEUED_ENTRY => {
-                    if let Some((&key, entry)) = q.map.iter().nth(index as usize) {
-                        io.i = key as i64;
-                        io.f = entry.0;
-                    }
-                    return OK;
-                }
-                EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_SAVE => {
-                    let Some((_, entry)) = q.map.iter().nth(index as usize) else { return OK };
-                    return save_list(&entry.1, primitive);
-                }
-                _ => {}
-            }
-        }
-        let item = io.i as u64;
-        match op {
-            EE_UNITS_PLAYER_SAVE_X_DUMMY_NEW => {
-                let class = player_upgrades::class_slot(index as usize, 0).handle;
-                self.dummy = upgrade_media::game::create_upgrade(class);
-            }
-            EE_UNITS_PLAYER_SAVE_X_DUMMY_CLEAR => self.dummy = 0,
-            EE_UNITS_PLAYER_SAVE_X_DUMMY_VERIFY => {
-                if self.dummy == 0 {
-                    verify(index);
-                }
-            }
-            EE_UNITS_PLAYER_SAVE_X_DUMMY_DELETE => {
-                if self.dummy != 0 {
-                    upgrade_media::game::destroy_upgrade(self.dummy);
-                }
-            }
-            EE_UNITS_PLAYER_SAVE_X_DUMMY_LOAD
-            | EE_UNITS_PLAYER_SAVE_X_UPGRADE_LOAD
-            | EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE => {
-                let upgrade = match op {
-                    EE_UNITS_PLAYER_SAVE_X_DUMMY_LOAD => self.dummy,
-                    EE_UNITS_PLAYER_SAVE_X_UPGRADE_LOAD => player_upgrades::at(self.player, item as usize),
-                    _ => player_upgrades::at(self.player, index as usize),
-                };
-                return crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |upgrade, classes| {
-                    let mut record = improvement::Record { upgrade, file, classes };
-                    if op == EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE {
-                        improvement::upgrade_save(&mut record)
-                    } else {
-                        improvement::upgrade_load(&mut record, major, minor)
-                    }
-                })
-                .unwrap_or(0);
-            }
-            EE_UNITS_PLAYER_SAVE_X_UNIT_CREATE => {
-                let class = player_upgrades::class_slot(item as usize, 0).handle;
-                let off = (-10000i32 as u32) as f32 + 0.5;
-                io.i = crate::units::uc_create::create_at_point(
-                    &mut crate::units::uc_body::game::Game::default(),
-                    class,
-                    self.player,
-                    [off, off, 0.0],
-                    -10000,
-                    -10000,
-                    0,
-                    std::f32::consts::PI,
-                ) as i64;
-            }
-            EE_UNITS_PLAYER_SAVE_UNIT_SAVE | EE_UNITS_PLAYER_SAVE_X_UNIT_LOAD => {
-                let reading = op == EE_UNITS_PLAYER_SAVE_X_UNIT_LOAD;
-                let unit = if reading { item } else { self.unit };
-                let kind =
-                    crate::units::rec::with_unit(unit, |u| i32::from(u.rts.mObjectKind.mValue)).expect("unit file");
-                return crate::units::unit_file::ee_units_unit_file(reading, unit, kind, major, minor, file.as_ptr());
-            }
-            EE_UNITS_PLAYER_SAVE_X_UNIT_KILL => crate::units::player_units::kill_unit(self.player, item, true),
-            EE_UNITS_PLAYER_SAVE_X_COMPLEX_NEW => {
-                io.i = u12a_small::game::call(u12a_small::EE_UNITS_CU_T_DO_CREATE, [0; 2], [0; 2], [0.0; 3])
-            }
-            EE_UNITS_PLAYER_SAVE_X_UNIT_NEW => io.i = crate::units::eu_more::game::new_unit() as i64,
-            EE_UNITS_PLAYER_SAVE_X_UNIT_REPAIR => {
-                unit_calls::game::call(
-                    unit_calls::EE_UNITS_VC_REPAIR_POINTERS,
-                    item,
-                    [major.into(), minor.into(), 0, 0],
-                );
-            }
-            EE_UNITS_PLAYER_SAVE_X_UNIT_CLEAR => {
-                unit_calls::game::call(unit_calls::EE_UNITS_VC_CLEAR, item, [0; 4]);
-            }
-            EE_UNITS_PLAYER_SAVE_X_UNIT_RELEASE => unit_calls::shims::dereference(item as usize),
-            EE_UNITS_PLAYER_SAVE_X_SAVED_TYPE => {
-                return crate::units::rec::with_unit_class(self.unit, |_, c| c.fields.mUnitType as i32)
-                    .expect("saved unit class")
-            }
-            EE_UNITS_PLAYER_SAVE_X_SAVED_COMPLEX => {
-                return crate::units::rec::with_unit(self.unit, |u| i32::from(u.unit.mComplexUnit.is_some()))
-                    .expect("saved unit")
-            }
-            _ => verify(op as u32),
-        }
-        OK
+    fn read_ulong(&mut self, v: &mut u32) -> i32 {
+        crate::units::save_prim::SaveIo::read_ulong(&mut SaveCtx(self.file.file), v)
+    }
+    fn write_ulong(&mut self, v: u32) -> i32 {
+        crate::units::save_prim::SaveIo::write_ulong(&mut SaveCtx(self.file.file), v)
+    }
+    fn read_long(&mut self, v: &mut i32) -> i32 {
+        crate::units::save_prim::SaveIo::read_long(&mut SaveCtx(self.file.file), v)
+    }
+    fn write_long(&mut self, v: i32) -> i32 {
+        crate::units::save_prim::SaveIo::write_long(&mut SaveCtx(self.file.file), v)
+    }
+    fn read_float(&mut self, v: &mut f32) -> i32 {
+        crate::units::save_prim::SaveIo::read_float(&mut SaveCtx(self.file.file), v)
+    }
+    fn write_float(&mut self, v: f32) -> i32 {
+        crate::units::save_prim::SaveIo::write_float(&mut SaveCtx(self.file.file), v)
+    }
+    fn read_bool(&mut self, v: &mut bool) -> i32 {
+        crate::units::save_prim::SaveIo::read_bool(&mut SaveCtx(self.file.file), v)
+    }
+    fn write_bool(&mut self, v: bool) -> i32 {
+        crate::units::save_prim::SaveIo::write_bool(&mut SaveCtx(self.file.file), v)
     }
 }
-
+#[cfg(not(test))]
+#[path = "player_archive.rs"]
+mod archive;
 #[cfg(not(test))]
 fn verify(value: u32) {
     ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", value, "false");

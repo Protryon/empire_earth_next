@@ -8,11 +8,7 @@ use crate::units::player_lists::{
     ListOp, EE_UNITS_LISTS_MEDIA, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_SITES, EE_UNITS_LISTS_TOWNS,
     EE_UNITS_LISTS_WONDERS,
 };
-use crate::units::player_save::{
-    EeUnitsPlayerSaveIo, PlayerSaveHost, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_FLOAT,
-    EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_BOOL,
-    EE_UNITS_PLAYER_SAVE_WRITE_FLOAT, EE_UNITS_PLAYER_SAVE_WRITE_LONG, EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-};
+use crate::units::save_prim::{Primitive, SaveIo};
 use std::collections::{BTreeMap, VecDeque};
 
 const PLAYER: u64 = 0x5000;
@@ -418,36 +414,28 @@ struct File {
     loaded: VecDeque<u64>,
 }
 
-impl PlayerSaveHost for File {
-    fn call(&mut self, op: i32, _index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        let kind = match op {
-            EE_UNITS_PLAYER_SAVE_WRITE_ULONG | EE_UNITS_PLAYER_SAVE_READ_ULONG => 0,
-            EE_UNITS_PLAYER_SAVE_WRITE_LONG | EE_UNITS_PLAYER_SAVE_READ_LONG => 1,
-            EE_UNITS_PLAYER_SAVE_WRITE_FLOAT | EE_UNITS_PLAYER_SAVE_READ_FLOAT => 2,
-            _ => 3,
-        };
-        match op {
-            EE_UNITS_PLAYER_SAVE_WRITE_ULONG | EE_UNITS_PLAYER_SAVE_WRITE_LONG => {
-                self.values.push_back((kind, io.i, 0.0))
+impl SaveIo for File {
+    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        use Primitive::*;
+        match field {
+            WriteU32(v) => self.values.push_back((0, i64::from(v), 0.0)),
+            WriteI32(v) => self.values.push_back((1, i64::from(v), 0.0)),
+            WriteF32(v) => self.values.push_back((2, 0, v)),
+            WriteBool(v) => self.values.push_back((3, i64::from(v), 0.0)),
+            read => {
+                let Some((kind, i, f)) = self.values.pop_front() else { return 2 };
+                match (kind, read) {
+                    (0, ReadU32(out)) => *out = i as u32,
+                    (1, ReadI32(out)) => *out = i as i32,
+                    (2, ReadF32(out)) => *out = f,
+                    (3, ReadBool(out)) => *out = i as u8 != 0,
+                    (k, r) => panic!("unexpected group field {r:?} for stored type {k}"),
+                }
             }
-            EE_UNITS_PLAYER_SAVE_WRITE_FLOAT => self.values.push_back((kind, 0, io.f)),
-            EE_UNITS_PLAYER_SAVE_WRITE_BOOL => self.values.push_back((kind, io.b as i64, 0.0)),
-            EE_UNITS_PLAYER_SAVE_READ_ULONG
-            | EE_UNITS_PLAYER_SAVE_READ_LONG
-            | EE_UNITS_PLAYER_SAVE_READ_FLOAT
-            | EE_UNITS_PLAYER_SAVE_READ_BOOL => {
-                let Some((k, i, f)) = self.values.pop_front() else { return 2 };
-                assert_eq!(k, kind, "the read's type is the write's");
-                io.i = i;
-                io.f = f;
-                io.b = i as u8;
-            }
-            _ => panic!("op {op}"),
         }
         0
     }
 }
-
 impl SavedPaths for File {
     fn save_path(&mut self, path: u64) {
         self.paths.push(path);
@@ -900,6 +888,12 @@ fn the_player_group_lists_keep_the_vectors_order() {
 // ---- the player's bodies (player_body.rs) over the same world
 
 impl crate::units::player_body::PlayerBodyHost for World {
+    fn delete_town(&mut self, town: u64) {
+        self.log.push(format!("delete town {town:#x}"));
+    }
+    fn delete_herd(&mut self, herd: u64) {
+        self.log.push(format!("delete herd {herd:#x}"));
+    }
     fn body(&mut self, op: i32, _player: u64, a: u64, b: i64, c: i64) -> i64 {
         use crate::units::player_body::*;
         self.log.push(format!("body {op} {a:#x} {b} {c}"));

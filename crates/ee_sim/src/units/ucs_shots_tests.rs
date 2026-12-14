@@ -34,7 +34,7 @@ fn a_projectile_launches_at_the_ballistic_pitch() {
     assert!(projectile_launch(&mut h, 1, 2, [5.0, 5.0, 0.0]));
     assert_eq!(h.args(EE_UNITS_UCS_SET_FLIGHT_TIME), [(0, 0, 0)]);
     // the identity faces y: yaw 0; the pitch 0 (the host wrote none): full launch speed
-    assert_eq!(h.floats_of(EE_UNITS_UC_SET_VELOCITY_OF)[0][0], 10.0);
+    assert!(h.edited(2, UnitEdit::Velocity(10.)));
     assert!(h.has(EE_UNITS_UC_UPDATE_UNIT_TILE));
 }
 
@@ -44,9 +44,9 @@ fn a_bomb_drops_pitched_down_by_its_tilt() {
         .float(EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED, [4.0, 0.0, 0.0, 0.0])
         .float(EE_UNITS_UCS_LAUNCH_PITCH, [-0.25, 0.0, 0.0, 0.0]);
     assert!(bomb_launch(&mut h, 1, 2));
-    let pitch = h.floats_of(EE_UNITS_UC_SET_ORIENTATION)[0][1];
+    let pitch = h.orientation(2).pitch;
     assert_eq!(pitch, um_arccos(-0.0) - HALF_PI - 0.25);
-    assert_eq!(h.floats_of(EE_UNITS_UC_SET_VELOCITY_OF)[0][0], um_cos(pitch) * 4.0);
+    assert!(h.edited(2, UnitEdit::Velocity(um_cos(pitch) * 4.)));
 }
 
 #[test]
@@ -54,8 +54,8 @@ fn a_missile_waits_its_launch_delay() {
     let mut h = Mock::default();
     assert!(missile_launch(&mut h, 1, 2));
     assert!(h.edited(2, UnitEdit::LaunchTimers));
-    assert_eq!(h.edit_at(UnitEdit::LaunchTimers), h.at(EE_UNITS_UC_STOP));
-    assert_eq!(h.ops()[h.at(EE_UNITS_UC_UPDATE_UNIT_TILE)..], [EE_UNITS_UC_UPDATE_UNIT_TILE, EE_UNITS_UC_STOP]);
+    assert_eq!(h.edits, [(h.log.len(), 2, UnitEdit::LaunchTimers), (h.log.len(), 2, UnitEdit::Velocity(0.))]);
+    assert_eq!(h.ops().last(), Some(&EE_UNITS_UC_UPDATE_UNIT_TILE));
 }
 
 #[test]

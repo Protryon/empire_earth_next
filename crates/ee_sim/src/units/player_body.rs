@@ -261,6 +261,8 @@ const OFF_MAP: i64 = -10000;
 
 /// The C++ the player's bodies call beyond the groups and the selection.
 pub trait PlayerBodyHost: SelectionHost {
+    fn delete_town(&mut self, town: u64);
+    fn delete_herd(&mut self, herd: u64);
     /// one operation (`EE_UNITS_PLAYER_BODY_*`) on player `player`
     fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64;
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
@@ -539,16 +541,14 @@ pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
 
 /// The towns' (`towns`) or the herds' `EEDeletePointers`: each area deleted in order, then the list cleared.
 fn delete_areas<H: PlayerBodyHost>(h: &mut H, p: u64, towns: bool) {
-    use crate::units::player_rest::EE_UNITS_PLAYER_BODY_HERD_DELETE;
-    use crate::units::town_split::EE_UNITS_PLAYER_BODY_TOWN_DELETE;
-    let (list, delete) = if towns {
-        (EE_UNITS_LISTS_TOWNS, EE_UNITS_PLAYER_BODY_TOWN_DELETE)
-    } else {
-        (EE_UNITS_LISTS_HERDS, EE_UNITS_PLAYER_BODY_HERD_DELETE)
-    };
+    let list = if towns { EE_UNITS_LISTS_TOWNS } else { EE_UNITS_LISTS_HERDS };
     for i in 0..h.list_len(p, list) {
         let area = h.list_at(p, list, i);
-        op(h, delete, p, area, 0, 0);
+        if towns {
+            h.delete_town(area);
+        } else {
+            h.delete_herd(area);
+        }
     }
     h.list_clear(p, list, false);
 }
@@ -1031,79 +1031,11 @@ pub fn construct<H: PlayerBodyHost>(h: &mut H, p: u64, named: bool, id: i64) {
     op(h, EE_UNITS_PLAYER_BODY_HUMAN_CLEAR, p, 0, 0, 0);
 }
 
-// ---- the entry point
-/// `ee_units_player_body`'s `what`: the members above.
-pub const EE_UNITS_PLAYER_DO_DESTROY: u32 = 0;
-pub const EE_UNITS_PLAYER_DO_RESET: u32 = 1;
-pub const EE_UNITS_PLAYER_DO_CLEAR: u32 = 2;
-/// `SetSelectedViewedUnit(unit a)`
-pub const EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED: u32 = 5;
-pub const EE_UNITS_PLAYER_DO_UNSELECT_ALL: u32 = 6;
-/// `ClearSavedGroup(a)`
-pub const EE_UNITS_PLAYER_DO_CLEAR_SAVED_GROUP: u32 = 7;
-pub const EE_UNITS_PLAYER_DO_LOAD_EFFECTS: u32 = 8;
-pub const EE_UNITS_PLAYER_DO_UNLOAD_EFFECTS: u32 = 9;
-pub const EE_UNITS_PLAYER_DO_UNLOAD_ALL_MEDIA: u32 = 10;
-pub const EE_UNITS_PLAYER_DO_KILL_STRANDED: u32 = 11;
-pub const EE_UNITS_PLAYER_DO_RESTORE_PATROLS: u32 = 12;
-
-/// `PulseSight(by id b, sight f, id a)`
-pub const EE_UNITS_PLAYER_DO_PULSE_SIGHT: u32 = 13;
-/// `EnableCamouflagePower()` (b 1) / `DisableCamouflagePower()`
-pub const EE_UNITS_PLAYER_DO_CAMOUFLAGE: u32 = 15;
-/// `GetNearestConstructionSite(unit a)` (the answer)
-pub const EE_UNITS_PLAYER_DO_NEAREST_SITE: u32 = 16;
-pub const EE_UNITS_PLAYER_DO_CITIZEN_PASSABILITY: u32 = 17;
-pub const EE_UNITS_PLAYER_DO_TEAM_INDEX: u32 = 18;
-/// `SwapClassButtonMedia(class b, first a, second c)`
-pub const EE_UNITS_PLAYER_DO_SWAP_BUTTONS: u32 = 19;
-pub const EE_UNITS_PLAYER_DO_REFRESH_TERRAIN: u32 = 20;
-/// `GetPatrolGroup(id a)` (the answer)
-pub const EE_UNITS_PLAYER_DO_PATROL_GROUP: u32 = 21;
-/// `DamageTaken(from b, amount c, unit)`
-pub const EE_UNITS_PLAYER_DO_DAMAGE: u32 = 22;
-pub const EE_UNITS_PLAYER_DO_RESET_TECH_TREE: u32 = 23;
-/// `GetNextComplexUnit(unit a)` (the answer)
-pub const EE_UNITS_PLAYER_DO_NEXT_COMPLEX: u32 = 24;
-/// the constructors (b 1: `EEPlayer(name, id c)`)
-pub const EE_UNITS_PLAYER_DO_CONSTRUCT: u32 = 25;
-
-/// Runs member `what` on `player` (`a`, `b`, `c`, `f` its arguments; the answer for those that have one).
-pub fn run<H: PlayerBodyHost>(h: &mut H, player: u64, what: u32, a: u64, b: i64, c: i64, f: f32) -> i64 {
-    match what {
-        EE_UNITS_PLAYER_DO_DESTROY => destroy(h, player),
-        EE_UNITS_PLAYER_DO_RESET => reset(h, player),
-        EE_UNITS_PLAYER_DO_CLEAR => clear(h, player),
-        EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED => set_selected_viewed_unit(h, player, a),
-        EE_UNITS_PLAYER_DO_UNSELECT_ALL => unselect_all_units(h, player),
-        EE_UNITS_PLAYER_DO_CLEAR_SAVED_GROUP => clear_saved_group(h, player, a as i32),
-        EE_UNITS_PLAYER_DO_LOAD_EFFECTS => load_player_effects(h, player),
-        EE_UNITS_PLAYER_DO_UNLOAD_EFFECTS => unload_player_effects(h, player),
-        EE_UNITS_PLAYER_DO_UNLOAD_ALL_MEDIA => unload_all_media(h, player),
-        EE_UNITS_PLAYER_DO_KILL_STRANDED => kill_stranded_units(h, player),
-        EE_UNITS_PLAYER_DO_RESTORE_PATROLS => restore_patrols(h, player),
-        EE_UNITS_PLAYER_DO_PULSE_SIGHT => pulse_sight(h, player, b != 0, f, a as i32),
-        EE_UNITS_PLAYER_DO_CAMOUFLAGE => camouflage(h, player, b != 0),
-        EE_UNITS_PLAYER_DO_NEAREST_SITE => return nearest_construction_site(h, player, a) as i64,
-        EE_UNITS_PLAYER_DO_CITIZEN_PASSABILITY => return citizen_passability(h, player) as i64,
-        EE_UNITS_PLAYER_DO_TEAM_INDEX => return team_index(h, player),
-        EE_UNITS_PLAYER_DO_SWAP_BUTTONS => swap_class_button_media(h, player, b, a, c as u64),
-        EE_UNITS_PLAYER_DO_REFRESH_TERRAIN => refresh_terrain_visibility(h, player),
-        EE_UNITS_PLAYER_DO_PATROL_GROUP => return patrol_group(h, player, a) as i64,
-        EE_UNITS_PLAYER_DO_DAMAGE => damage_taken(h, player, b, c),
-        EE_UNITS_PLAYER_DO_RESET_TECH_TREE => reset_tech_tree(h, player),
-        EE_UNITS_PLAYER_DO_NEXT_COMPLEX => return next_complex_unit(h, player, a) as i64,
-        EE_UNITS_PLAYER_DO_CONSTRUCT => construct(h, player, b != 0, c),
-        _ => {}
-    }
-    0
-}
-
 /// Shared simulation operations for player, town and media bodies. Only calls
 /// requiring a game-owned service cross the game boundary.
 #[cfg(not(test))]
 pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
-    use crate::units::{player_rest as rest, player_upgrades, upgrade_media};
+    use crate::units::{player_upgrades, upgrade_media};
     match op {
         EE_UNITS_PLAYER_BODY_ATC_NEW => return crate::units::atc::ee_units_atc_new_game().to_raw() as i64,
         EE_UNITS_PLAYER_BODY_NEW_PATROL_GOAL => {
@@ -1128,19 +1060,12 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
                 upgrade_media::game::destroy_upgrade(upgrade);
             }
         }
-        rest::EE_UNITS_PLAYER_BODY_GOAL_QUEUES => return crate::units::goals::unit_queues(a).len() as i64,
-        rest::EE_UNITS_PLAYER_BODY_GOALS0_SIZE => return crate::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
-        rest::EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA => {
-            crate::units::host_fwd::player_class_media(player, b as i32, upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD)
-        }
         EE_UNITS_PLAYER_BODY_EFFECT => return crate::units::host_fwd::graphic_effect(b as u32) as i64,
         EE_UNITS_PLAYER_BODY_MEDIA_LOAD | EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD => {
             crate::units::upgrade_media::object_media(a as usize, op == EE_UNITS_PLAYER_BODY_MEDIA_LOAD);
         }
-        rest::EE_UNITS_PLAYER_BODY_SHARE_REMOVE => crate::units::player_units::share_bonus(true),
         _ => {
-            // SAFETY: each body passes its operation's live records.
-            return unsafe { crate::units::player_native::body(op, player, a, b, c) }
+            return crate::units::player_native::body(op, player, a, b, c)
                 .or_else(|| player_upgrades::body(op, player, b))
                 .unwrap_or_default();
         }
@@ -1153,9 +1078,14 @@ pub mod game {
     use super::*;
     use crate::units::group_host::GameGroups;
     use crate::units::group_obj::GroupHost;
-    use std::ffi::c_void;
 
     impl PlayerBodyHost for GameGroups {
+        fn delete_town(&mut self, town: u64) {
+            crate::cp::town_game::delete_town(town);
+        }
+        fn delete_herd(&mut self, herd: u64) {
+            crate::cp::herd_game::delete_herd(herd);
+        }
         fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
             body_host(op, player, a, b, c)
         }
@@ -1199,22 +1129,8 @@ pub mod game {
             crate::units::patrol_group::game_repair(group);
         }
         fn adopt_town_patrol(&mut self, player: u64, town: u64) -> bool {
-            use crate::units::player_rest::{game::run_rest, EE_UNITS_PLAYER_REST_ADOPT_TOWN_PATROL};
-            run_rest(player, EE_UNITS_PLAYER_REST_ADOPT_TOWN_PATROL, (town, 0, 0)) != 0
+            crate::units::player_rest::adopt_town_patrol(&mut crate::units::player_rest::game::Game, player, town)
         }
-    }
-
-    /// Safe internal entry for `EE_UNITS_PLAYER_DO_*` actions on `player`.
-    pub(crate) fn run_body(player: u64, what: u32, args: (u64, i64, i64), f: f32) -> i64 {
-        run(&mut GameGroups, player, what, args.0, args.1, args.2, f)
-    }
-
-    /// The player's members (`what`, `EE_UNITS_PLAYER_DO_*`) over the game.
-    ///
-    /// # Safety
-    /// `player` a live player; `a` the member's object where it takes one.
-    pub fn ee_units_player_body(player: *mut c_void, what: u32, a: u64, b: i64, c: i64, f: f32) -> i64 {
-        run_body(player as u64, what, (a, b, c), f)
     }
 
     /// `UnitsSwapped(swaps)`.

@@ -5,11 +5,8 @@
 //! player's body operations and the file's primitives
 //! through save_prim.rs.
 
+use crate::cp::town::EeTownFields;
 use crate::units::player_lists::ListOp;
-use crate::units::player_rest::{
-    EE_UNITS_PLAYER_BODY_HULL_COUNT, EE_UNITS_PLAYER_BODY_HULL_POINT, EE_UNITS_PLAYER_BODY_TOWN_ADD_AREA,
-    EE_UNITS_PLAYER_BODY_TOWN_CONTINENT, EE_UNITS_PLAYER_BODY_TOWN_SERIAL,
-};
 use crate::units::save_prim::FilePrims;
 use crate::units::town_save::{
     EeUnitsTownIo, TownHost, EE_UNITS_TOWN_AREA, EE_UNITS_TOWN_GET, EE_UNITS_TOWN_HULL_POINT, EE_UNITS_TOWN_MAKE,
@@ -32,31 +29,17 @@ pub const EE_UNITS_TOWN_X_AREA_WRITE: i32 = 325;
 /// the context's file (an `FSFile*`)
 pub const EE_UNITS_TOWN_X_FILE: i32 = 326;
 
-// ---- the player's body host's town operations (player_rest.rs's numbering; `a` the town)
-/// town `a`'s `mTownID` and its store (`b`)
-pub const EE_UNITS_PLAYER_BODY_TOWN_ID: i32 = 246;
-pub const EE_UNITS_PLAYER_BODY_TOWN_SET_ID: i32 = 247;
-/// town `a`'s counter `b` (mValue, mNumWalls, mL80, mNumWonders, mNumDocks, mNumAirports, mNumUnits, mReach) and its
-/// store (`c`)
-pub const EE_UNITS_PLAYER_BODY_TOWN_COUNTER: i32 = 248;
-pub const EE_UNITS_PLAYER_BODY_TOWN_SET_COUNTER: i32 = 249;
-/// town `a`'s `mNearWater`, `mNearMapEdge` and their stores (`b`)
-pub const EE_UNITS_PLAYER_BODY_TOWN_NEAR_WATER: i32 = 250;
-pub const EE_UNITS_PLAYER_BODY_TOWN_SET_NEAR_WATER: i32 = 251;
-pub const EE_UNITS_PLAYER_BODY_TOWN_NEAR_EDGE: i32 = 252;
-pub const EE_UNITS_PLAYER_BODY_TOWN_SET_NEAR_EDGE: i32 = 253;
-/// town `a`'s `mContinent = b`
-pub const EE_UNITS_PLAYER_BODY_TOWN_SET_CONTINENT: i32 = 254;
-/// `new EETown(this, b)`, `delete` town `a`
-pub const EE_UNITS_PLAYER_BODY_TOWN_NEW: i32 = 255;
-pub const EE_UNITS_PLAYER_BODY_TOWN_DELETE: i32 = 256;
-/// `EEReadAreaBytes(the b bytes at c, *town a)` (b and c: an address and a length)
-pub const EE_UNITS_PLAYER_BODY_TOWN_READ_AREA: i32 = 259;
-
-/// The towns' C++: its own host's operations, the player's body host, the file.
+/// Save and restore a town without passing pointers into temporary byte buffers.
 pub trait TownSplitHost {
     fn town(&mut self, op: i32, player: u32, index: u32, io: &mut EeUnitsTownIo) -> i32;
-    fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64;
+    fn fields(&self, town: u64) -> EeTownFields;
+    fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields));
+    fn hull_count(&self, town: u64) -> u32;
+    fn hull_point(&self, town: u64, index: usize) -> (i32, i32);
+    fn create(&mut self, player: u64, id: i32) -> u64;
+    fn restore_area(&mut self, town: u64, bytes: &[u8]) -> bool;
+    fn delete(&mut self, town: u64);
+    fn register_area(&mut self, town: u64);
     fn file(&mut self) -> Box<dyn FilePrims + '_>;
     /// one operation on the player's towns (`mTowns`: player_lists.rs)
     fn towns(&mut self, player: u64, op: ListOp) -> u64;
@@ -68,7 +51,18 @@ pub struct TownSplit<H: TownSplitHost> {
     pub made: Vec<u64>,
 }
 
-const COUNTERS: usize = 8;
+fn restore_fields(town: &mut EeTownFields, io: &EeUnitsTownIo) {
+    town.mValue = io.counters[0] as u32;
+    town.mNumWalls = io.counters[1];
+    town.mL80 = io.counters[2];
+    town.mNumWonders = io.counters[3];
+    town.mNumDocks = io.counters[4];
+    town.mNumAirports = io.counters[5];
+    town.mNumUnits = io.counters[6];
+    town.mReach = io.counters[7];
+    town.mNearWater = io.near_water != 0;
+    town.mNearMapEdge = io.near_map_edge != 0;
+}
 
 impl<H: TownSplitHost> TownSplit<H> {
     pub fn new(h: H) -> Self {
@@ -103,13 +97,6 @@ impl<H: TownSplitHost> TownSplit<H> {
             0
         }
     }
-    fn set_saved(&mut self, p: u64, town: u64, io: &EeUnitsTownIo) {
-        for c in 0..COUNTERS {
-            self.h.body(EE_UNITS_PLAYER_BODY_TOWN_SET_COUNTER, p, town, c as i64, io.counters[c] as i64);
-        }
-        self.h.body(EE_UNITS_PLAYER_BODY_TOWN_SET_NEAR_WATER, p, town, i64::from(io.near_water != 0), 0);
-        self.h.body(EE_UNITS_PLAYER_BODY_TOWN_SET_NEAR_EDGE, p, town, i64::from(io.near_map_edge != 0), 0);
-    }
 }
 
 impl<H: TownSplitHost> TownHost for TownSplit<H> {
@@ -133,22 +120,28 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
                 if town == 0 {
                     return 0;
                 }
-                io.id = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_ID, p, town, 0, 0) as i32;
-                io.points = self.h.body(EE_UNITS_PLAYER_BODY_HULL_COUNT, p, town, 0, 0) as u32;
-                for c in 0..COUNTERS {
-                    io.counters[c] = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_COUNTER, p, town, c as i64, 0) as i32;
-                }
-                io.near_water = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_NEAR_WATER, p, town, 0, 0) as u8;
-                io.near_map_edge = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_NEAR_EDGE, p, town, 0, 0) as u8;
-                io.continent = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_CONTINENT, p, town, 0, 0) as i32;
+                let fields = self.h.fields(town);
+                io.id = fields.mTownID;
+                io.points = self.h.hull_count(town);
+                io.counters = [
+                    fields.mValue as i32,
+                    fields.mNumWalls,
+                    fields.mL80,
+                    fields.mNumWonders,
+                    fields.mNumDocks,
+                    fields.mNumAirports,
+                    fields.mNumUnits,
+                    fields.mReach,
+                ];
+                io.near_water = u8::from(fields.mNearWater);
+                io.near_map_edge = u8::from(fields.mNearMapEdge);
+                io.continent = i32::from(fields.mContinent);
                 1
             }
             EE_UNITS_TOWN_HULL_POINT => {
                 let p = self.player(player);
                 let town = self.town(p, index);
-                let point = self.h.body(EE_UNITS_PLAYER_BODY_HULL_POINT, p, town, io.prim.i as u32 as i64, 0);
-                io.x = (point >> 32) as i32;
-                io.y = point as i32;
+                (io.x, io.y) = self.h.hull_point(town, io.prim.i as u32 as usize);
                 0
             }
             EE_UNITS_TOWN_AREA => {
@@ -175,35 +168,28 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
             }
             EE_UNITS_TOWN_MAKE => {
                 let p = self.player(player);
-                let town = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_NEW, p, 0, io.id as i64, 0) as u64;
-                if self.h.body(
-                    EE_UNITS_PLAYER_BODY_TOWN_READ_AREA,
-                    p,
-                    town,
-                    io.bytes.as_ptr() as usize as i64,
-                    io.bytes.len() as i64,
-                ) == 0
-                {
-                    self.h.body(EE_UNITS_PLAYER_BODY_TOWN_DELETE, p, town, 0, 0);
+                let town = self.h.create(p, io.id);
+                if !self.h.restore_area(town, &io.bytes) {
+                    self.h.delete(town);
                     return 0;
                 }
-                self.h.body(EE_UNITS_PLAYER_BODY_TOWN_SET_CONTINENT, p, town, io.continent as u16 as i64, 0);
-                self.set_saved(p, town, io);
+                self.h.edit_fields(town, |fields| {
+                    fields.mContinent = io.continent as u16;
+                    restore_fields(fields, io);
+                });
                 self.made.push(town);
                 1
             }
             EE_UNITS_TOWN_MAKE_DISCARD => {
-                let p = self.player(player);
                 for town in std::mem::take(&mut self.made) {
-                    self.h.body(EE_UNITS_PLAYER_BODY_TOWN_DELETE, p, town, 0, 0);
+                    self.h.delete(town);
                 }
                 0
             }
             EE_UNITS_TOWN_MAKE_COMMIT => {
                 let p = self.player(player);
                 for town in std::mem::take(&mut self.made) {
-                    self.h.body(EE_UNITS_PLAYER_BODY_TOWN_SERIAL, p, town, 0, 0);
-                    self.h.body(EE_UNITS_PLAYER_BODY_TOWN_ADD_AREA, p, town, 0, 0);
+                    self.h.register_area(town);
                     self.h.towns(p, ListOp::Add(town));
                 }
                 0
@@ -211,8 +197,10 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
             EE_UNITS_TOWN_SET_SAVED => {
                 let p = self.player(player);
                 let town = self.town(p, index);
-                self.h.body(EE_UNITS_PLAYER_BODY_TOWN_SET_ID, p, town, io.id as i64, 0);
-                self.set_saved(p, town, io);
+                self.h.edit_fields(town, |fields| {
+                    fields.mTownID = io.id;
+                    restore_fields(fields, io);
+                });
                 0
             }
             // (the towns by id: written, never read; gone)
@@ -291,8 +279,33 @@ pub mod game {
             }
             0
         }
-        fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
-            crate::units::player_body::body_host(op, player, a, b, c)
+        fn fields(&self, town: u64) -> EeTownFields {
+            crate::astar::objects::town_fields_get(town).expect("live town")
+        }
+        fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields)) {
+            crate::astar::objects::with_town_fields_mut(town, edit).expect("live town");
+        }
+        fn hull_count(&self, town: u64) -> u32 {
+            crate::astar::objects::with_area(town, |area, _| area.hull_points().len() as u32).unwrap_or_default()
+        }
+        fn hull_point(&self, town: u64, index: usize) -> (i32, i32) {
+            crate::astar::objects::with_area(town, |area, _| {
+                let point = area.hull_points()[index];
+                (point.x, point.y)
+            })
+            .expect("live town")
+        }
+        fn create(&mut self, player: u64, id: i32) -> u64 {
+            crate::cp::town_game::new_town(player, id)
+        }
+        fn restore_area(&mut self, town: u64, bytes: &[u8]) -> bool {
+            crate::astar::cm_io::read_area_bytes(town, bytes)
+        }
+        fn delete(&mut self, town: u64) {
+            crate::cp::town_game::delete_town(town);
+        }
+        fn register_area(&mut self, town: u64) {
+            crate::astar::cm_passes::register_player_area(town);
         }
         fn file(&mut self) -> Box<dyn FilePrims + '_> {
             Box::new(crate::units::save_prim::game::GameFile(self.file as *mut c_void))

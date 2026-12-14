@@ -222,14 +222,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
         }
         EE_CP_PLAYER_SEEN_BY => b(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b_, true)),
         EE_CP_PLAYER_KILL => {
-            crate::units::unit_calls::game::ee_units_unit_call(
-                crate::units::unit_calls::EE_UNITS_VC_KILL,
-                p(a),
-                1,
-                0,
-                0,
-                0,
-            );
+            crate::units::unit_calls::game::kill(a, true, false, false);
             0
         }
         EE_CP_PLAYER_CLASS_IS_TRANSPORT => {
@@ -283,32 +276,20 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
         }
         EE_CP_PLAYER_GOAL_COUNT => crate::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
         EE_CP_PLAYER_CLEAR_GOALS => {
-            crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE,
-                p(a),
-                0,
-                0,
-                0,
-            );
+            crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), a, 0);
             0
         }
         EE_CP_PLAYER_START_ACTION => {
-            crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
-                p(a),
-                v0 as i64,
-                0,
-                0,
-            );
+            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), a, v0 as i64);
             0
         }
         EE_CP_PLAYER_UNLOAD_AT => {
-            crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_cargo::EE_UNITS_CU_DO_UNLOAD_CARGO_AT_TILE,
-                p(a),
+            crate::units::cu_cargo::unload_cargo_at_tile(
+                &mut crate::units::cu_body::game::Game::default(),
+                a,
                 v0 as i64,
                 v1 as i64,
-                1,
+                true,
             );
             0
         }
@@ -323,14 +304,9 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             0,
         ) as usize as i64,
         // ---- the placement's (EE_CP_PLACE_*)
-        EE_CP_PLACE_PASSABILITY => crate::units::player_body::game::ee_units_player_body(
-            p(me),
-            crate::units::player_body::EE_UNITS_PLAYER_DO_CITIZEN_PASSABILITY,
-            0,
-            0,
-            0,
-            0.0,
-        ) as i32 as i64,
+        EE_CP_PLACE_PASSABILITY => {
+            crate::units::player_body::citizen_passability(&mut crate::units::group_host::GameGroups, me) as i64
+        }
         EE_CP_PLACE_WORLD_UNIT => crate::world::game_hooks::world_unit(v[0] as u32) as i64,
         EE_CP_PLAYER_SET_EMPTY
         | EE_CP_PLAYER_SET_HAS
@@ -435,11 +411,6 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
         EE_CP_CENTER_TEMPLATE_RADIUS => {
             io.f[0] = crate::world::game_hooks::area_records().template_radius(v0 as u32);
             0
-        }
-        #[cfg(not(test))]
-        EE_CP_PLAYER_SAVE_PRIMITIVE => {
-            (crate::units::player_save_members::file_primitive as crate::units::player_save::EeUnitsPlayerSaveFn)
-                as usize as i64
         }
         _ => 0,
     }

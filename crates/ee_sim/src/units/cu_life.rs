@@ -264,15 +264,6 @@ pub(crate) fn reset_after_release(cx: &mut EeUnitsComplexUnitFields) {
     cx.mFireEffect.mValue = 0;
 }
 
-// ---- the bodies (`ee_units_cu_body`'s `what`)
-pub const EE_UNITS_CU_DO_RESET: i32 = 61;
-pub const EE_UNITS_CU_DO_FREE_NODE: i32 = 63;
-pub const EE_UNITS_CU_DO_SWAP_GRAPHIC: i32 = 64;
-pub const EE_UNITS_CU_DO_CLEAR_GOALS: i32 = 65;
-pub const EE_UNITS_CU_DO_IS_NEXT_TO_TILE: i32 = 67;
-pub const EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR: i32 = 68;
-pub const EE_UNITS_CU_DO_GET_CHECKSUM: i32 = 69;
-
 /// `kGoalUnloadTransport`
 const GOAL_UNLOAD_TRANSPORT: i64 = 8;
 /// the behaviour table's harass, cautious and default entries
@@ -809,38 +800,12 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
     (s.qb(EE_UNITS_CU_UNIT_CHECKSUM, i64::from(flags)) as i32).wrapping_add(sum) as i64
 }
 
-/// Runs body `what` (`EE_UNITS_CU_DO_*` of this module) on `unit`; None for another module's.
-pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, _c: i64) -> Option<i64> {
-    Some(match what {
-        // a: the goal queue count, b: the random heading
-        EE_UNITS_CU_DO_RESET => {
-            reset(h, unit, a, b != 0);
-            0
-        }
-        EE_UNITS_CU_DO_FREE_NODE => {
-            free_node(h, unit);
-            0
-        }
-        EE_UNITS_CU_DO_SWAP_GRAPHIC => {
-            swap_graphic(h, unit, a as u64, b as u64);
-            0
-        }
-        EE_UNITS_CU_DO_CLEAR_GOALS => {
-            clear_goals(h, unit, a);
-            0
-        }
-        EE_UNITS_CU_DO_IS_NEXT_TO_TILE => i64::from(is_next_to_tile(h, unit, a, b)),
-        EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR => {
-            if let Some(colors) =
-                fanaticism_pulse(h, unit, || crate::world::game_hooks::with_world(|w| w.fanaticism_colors))
-            {
-                crate::world::game_hooks::with_world_mut(|w| w.fanaticism_colors = colors);
-            }
-            0
-        }
-        EE_UNITS_CU_DO_GET_CHECKSUM => get_checksum(h, unit, a as u32),
-        _ => return crate::units::cu_world::run(h, what, unit, a, b, _c),
-    })
+/// Skip the world color read entirely when a unit is not pulsing.
+#[cfg(not(test))]
+pub(crate) fn pulse_live_colors<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    if let Some(colors) = fanaticism_pulse(h, unit, || crate::world::game_hooks::with_world(|w| w.fanaticism_colors)) {
+        crate::world::game_hooks::with_world_mut(|w| w.fanaticism_colors = colors);
+    }
 }
 
 /// Class fields sampled after setting the model scale. No callbacks occur
@@ -992,8 +957,7 @@ pub(crate) mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
 
-    /// `EEComplexUnit::Init(class, placement, player, goal_queues)` on `unit` (more arguments than
-    /// `ee_units_cu_body` carries).
+    /// `EEComplexUnit::Init(class, placement, player, goal_queues)` on `unit`.
     pub fn ee_units_cu_init(unit: u64, args: (u64, u64, u64, u32)) {
         init(&mut Game::default(), unit, args.0, args.1, args.2, i64::from(args.3));
     }

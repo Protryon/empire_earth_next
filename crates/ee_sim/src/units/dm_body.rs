@@ -626,7 +626,7 @@ pub mod game {
                     let handle = crate::units::obj_fields::new_doppelganger(complex);
                     reset(self, handle);
                     if complex {
-                        crate::units::dop_more::reset(&mut crate::units::dop_repair::game::Game::default(), handle);
+                        crate::units::dop_more::reset(handle);
                     }
                     return handle as i64;
                 }

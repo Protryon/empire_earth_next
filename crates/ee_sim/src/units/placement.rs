@@ -383,8 +383,8 @@ fn place_entry(unit: u64, creator: u64) {
     }
     super::uu_cases::change_chain(unit, Change::Place { anchor, x });
     if super::rec::with_unit(unit, |u| u.unit.mHitPoints > 0 && u.complex.mIsCollidable != 0).unwrap_or(false) {
-        super::cu_body::game::run_body(super::cu_world::EE_UNITS_CU_DO_CLEAR_CONTACTS, unit, (0, 0, 0));
-        super::cu_body::game::run_body(super::cu_body::EE_UNITS_CU_DO_FIND_CONTACTS, unit, (0, 0, 0));
+        crate::units::cu_world::clear_contacts(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_body::find_contacts(&mut crate::units::cu_body::game::Game::default(), unit);
     }
 }
 

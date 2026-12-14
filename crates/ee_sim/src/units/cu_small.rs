@@ -97,7 +97,7 @@ fn destroy_complex<H: CuHost + ?Sized>(h: &mut H, id: crate::ids::UnitId, unit: 
     // FreeNode runs again at the start of the complex destructor, before
     // releasing the affecting list and then the unit's own effects.
     #[cfg(not(test))]
-    crate::units::unit_calls::game::call(crate::units::unit_calls::EE_UNITS_VC_FREE_NODE, unit, [0; 4]);
+    crate::units::unit_calls::game::free_node(unit);
     for kind in [UnitEffectList::Affecting, UnitEffectList::Generated] {
         let Some(items) = take_effects(id, kind) else { return };
         #[cfg(not(test))]

@@ -393,14 +393,15 @@ fn links_move_their_references() {
 
 #[test]
 fn the_reload_range_is_read_once() {
-    let mut range = None;
+    let mut world = crate::World::new();
+    assert_eq!(world.reload_range, None);
     let mut h = Mock::default()
         .answer(Trace::ReloadRange, 0, 0, bits(0.5))
         .answer(Trace::ReloadRange, 0, 1, bits(1.5))
         .answer(Trace::Other(EE_UNITS_CU_RANDOM_BETWEEN), 0, bits(0.5), bits(2.0))
         .answer(Trace::FloatToLong, 0, bits(2.0 * 100.0), 200);
-    set_random_reload_timer(&mut h, U, 100, &mut range);
-    set_random_reload_timer(&mut h, U, 100, &mut range);
+    set_random_reload_timer(&mut h, U, 100, &mut world.reload_range);
+    set_random_reload_timer(&mut h, U, 100, &mut world.reload_range);
     assert_eq!(h.count(Trace::ReloadRange), 2);
     assert_eq!(h.count(Trace::SetReloadTimer), 2);
     assert!(h.asked(Trace::SetReloadTimer, 0, 200));

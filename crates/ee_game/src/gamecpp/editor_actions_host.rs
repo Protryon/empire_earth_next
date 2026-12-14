@@ -14,7 +14,6 @@ use crate::gamecpp::P;
 #[cfg(not(test))]
 mod sys {
 
-    pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_body;
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
 }
 
@@ -150,13 +149,7 @@ pub(crate) fn seax(
             #[cfg(not(test))]
             {
                 let u = sep_unit(iv(0));
-                sys::ee_units_eu_body(
-                    ee_sim::units::eu_body::EE_UNITS_EU_DO_MOVE_TO,
-                    u as *mut c_void,
-                    -10000,
-                    -10000,
-                    1,
-                );
+                ee_sim::units::eu_body::game::move_to(u as u64, (-10000, -10000), true);
             }
             0
         }
@@ -383,7 +376,7 @@ pub(crate) fn seax(
         }
         EE_SCREENS_SEAX_COMPLEX_MOVE_TO | EE_SCREENS_SEAX_UNIT_MOVE_TO => {
             #[cfg(not(test))]
-            sys::ee_units_eu_body(ee_sim::units::eu_body::EE_UNITS_EU_DO_MOVE_TO, p, iv(0) as i64, iv(1) as i64, 1);
+            ee_sim::units::eu_body::game::move_to(p as usize as u64, (iv(0) as i64, iv(1) as i64), true);
             0
         }
         EE_SCREENS_SEAX_T_FROM_LOCATION => {

@@ -35,7 +35,6 @@ ee_base::cpp_shims! {
 /// The calls [`WorldCpp`] answers in Rust: what were the world's virtuals (EEWorld's bodies).
 #[cfg(not(test))]
 mod rust {
-    use core::ffi::c_void;
     use ee_sim::records::EeRtsWorldFields;
     /// `EEWorld` derives from `EeRtsWorldFields` at offset 0 (no virtuals).
     pub fn fields(world: usize) -> *mut EeRtsWorldFields {
@@ -47,13 +46,18 @@ mod rust {
             crate::gamecpp::app_direct_ops::st_delete_map(map);
         }
     }
-    /// `ioChecksum->AddChecksum("RTSWorld", inPlayers)`
-    pub fn checksum_add_world(checksum: usize, players: u32) {
-        // SAFETY: live `ESChecksum*` (pointer to `EeErrorChecksum` at offset 0)
-        unsafe {
-            let c = *(checksum as *const *mut ee_base::error::checksum::EeErrorChecksum);
-            (*c).add(b"RTSWorld", players);
+    struct Checksum(usize);
+
+    impl ee_sim::units::player_rest::ChecksumTarget for Checksum {
+        fn target(&mut self) -> &mut ee_base::error::checksum::EeErrorChecksum {
+            // SAFETY: RTSWorld supplies a live ESChecksum whose first member
+            // points to the output. Each borrow ends before any game callback.
+            unsafe { &mut **(self.0 as *const *mut ee_base::error::checksum::EeErrorChecksum) }
         }
+    }
+    pub fn checksum_add_world(checksum: usize, players: u32) {
+        use ee_sim::units::player_rest::ChecksumTarget;
+        Checksum(checksum).target().add(b"RTSWorld", players);
     }
     /// `EEPlayer::Delete` (gamecpp player_alloc.rs)
     pub fn player_delete(player: usize) {
@@ -77,9 +81,12 @@ mod rust {
     }
     /// `EEPlayer::GetChecksum` (player_rest.rs)
     pub fn player_checksum(player: usize, checksum: usize) {
-        use ee_sim::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_CHECKSUM};
         // SAFETY: the live player and checksum
-        ee_units_player_rest(player as *mut c_void, EE_UNITS_PLAYER_REST_CHECKSUM, checksum as u64, 0, 0);
+        ee_sim::units::player_rest::checksum(
+            &mut ee_sim::units::player_rest::game::Game,
+            player as u64,
+            &mut Checksum(checksum),
+        );
     }
     /// `EEPlayer::GetUnit` (`RTSPlayer::GetUnit`)
     pub fn player_unit(player: usize, id: u32) -> usize {

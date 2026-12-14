@@ -172,15 +172,6 @@ pub const EE_UNITS_CU_MAP_TILE: i32 = 179;
 /// complex unit `a`'s `AddContact(complex unit b)`
 pub const EE_UNITS_CU_ADD_CONTACT: i32 = 189;
 
-// ---- the bodies (`ee_units_cu_body`'s `what`)
-pub const EE_UNITS_CU_DO_KILL: i32 = 1;
-pub const EE_UNITS_CU_DO_INVALIDATE: i32 = 2;
-pub const EE_UNITS_CU_DO_START_PRODUCTION: i32 = 3;
-pub const EE_UNITS_CU_DO_START_ACTION: i32 = 5;
-pub const EE_UNITS_CU_DO_SET_ANIMATION: i32 = 6;
-pub const EE_UNITS_CU_DO_PAY_INSURANCE: i32 = 7;
-pub const EE_UNITS_CU_DO_FIND_CONTACTS: i32 = 8;
-
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_FARM: i64 = 0x2a;
@@ -1313,41 +1304,13 @@ pub fn find_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// Runs body `what` on the complex unit `unit` (`a`, `b`, `c` its arguments as its C++ member takes them; a float
-/// as its bits).
-pub fn run<H: crate::units::cu_cargo::CuCargoHost + ?Sized>(
-    h: &mut H,
-    what: i32,
-    unit: u64,
-    a: i64,
-    b: i64,
-    c: i64,
-) -> i64 {
-    match what {
-        EE_UNITS_CU_DO_KILL => kill(h, unit, a & 1 != 0, a & 2 != 0, a & 4 != 0),
-        EE_UNITS_CU_DO_INVALIDATE => invalidate(h, unit),
-        EE_UNITS_CU_DO_START_PRODUCTION => start_production(h, unit),
-        EE_UNITS_CU_DO_START_ACTION => start_action(h, unit, a),
-        EE_UNITS_CU_DO_SET_ANIMATION => set_animation(h, unit, a, b, c != 0),
-        EE_UNITS_CU_DO_PAY_INSURANCE => pay_insurance(h, unit, float(a)),
-        EE_UNITS_CU_DO_FIND_CONTACTS => find_contacts(h, unit),
-        _ => {
-            return crate::units::cu_cargo::run(h, what, unit, a, b, c)
-                .or_else(|| crate::units::cu_life::run(h, what, unit, a, b, c))
-                .unwrap_or(0)
-        }
-    }
-    0
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use std::os::raw::c_void;
 
     /// the game's host (the other cu_* modules' extern functions use it too)
     #[derive(Default)]
-    pub(crate) struct Game {
+    pub struct Game {
         geometry: crate::units::cu_more::Geometry,
     }
 
@@ -1518,19 +1481,6 @@ pub mod game {
         } else {
             clear_built(unit);
         }
-    }
-
-    /// Safe internal entry for `EE_UNITS_CU_DO_*` bodies on `unit`.
-    pub(crate) fn run_body(action: i32, unit: u64, args: (i64, i64, i64)) -> i64 {
-        run(&mut Game::default(), action, unit, args.0, args.1, args.2)
-    }
-
-    /// `EEComplexUnit`'s body `what` (`EE_UNITS_CU_DO_*`) on `unit`.
-    ///
-    /// # Safety
-    /// `unit` is a live `EEComplexUnit`, on the simulation thread.
-    pub fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64 {
-        run(&mut Game::default(), what, unit as usize as u64, a, b, c)
     }
 }
 

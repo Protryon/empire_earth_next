@@ -24,17 +24,14 @@ mod sys {
 
     pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
     pub(crate) use ee_sim::combat::goal_objects::ee_combat_ground_target_point;
-    pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
     pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_can_gather;
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
-    pub(crate) use ee_sim::units::ghost_more::game::ee_units_ghost_more;
     pub(crate) use ee_sim::units::goal_calls::ee_units_location_goal_point;
     pub(crate) use ee_sim::units::group_host::ee_units_group_len;
     pub(crate) use ee_sim::units::group_host::ee_units_group_unit;
     pub(crate) use ee_sim::units::group_sweep::game::ee_units_group_command_sweep;
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
     pub(crate) use ee_sim::units::script::ee_units_script_find;
-    pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest_f;
 }
 
 #[inline]
@@ -50,10 +47,8 @@ fn cptr<T>(h: usize) -> *const T {
 /// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
 /// `EEFixtureHost`. Returns `None` for operations still handled by C++.
 pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
-    use ee_sim::units::cu_world::{EE_UNITS_CU_DO_CAN_DELETE, EE_UNITS_CU_DO_FIND_NEAREST_TOWN};
     use ee_sim::units::goal_obj;
     use ee_sim::units::rust_goal::{EE_UNITS_GOAL_PATROL_GROUP, EE_UNITS_GOAL_PATROL_TARGET};
-    use ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_DISTANCE_3D;
     use gc::records as rec;
     use EeFixtureOp as Op;
 
@@ -179,24 +174,17 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from({ sys::ee_units_cu_body(EE_UNITS_CU_DO_CAN_DELETE, ptr(c.h as usize), 0, 0, 0) } != 0)
+            i64::from(ee_sim::units::cu_world::can_delete(
+                &mut ee_sim::units::cu_body::game::Game::default(),
+                c.h as u64,
+            ))
         }
         Op::Distance => {
             if c.h == 0 {
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            c.f[0] = {
-                sys::ee_units_uc_rest_f(
-                    EE_UNITS_UC_DO_R_DISTANCE_3D,
-                    null_mut(),
-                    ptr(c.h as usize),
-                    0,
-                    c.f[0],
-                    c.f[1],
-                    c.f[2],
-                )
-            };
+            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(c.h as u64, [c.f[0], c.f[1], c.f[2]]);
             0
         }
         Op::PatrolAction => {
@@ -248,7 +236,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                sys::ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, ptr(c.h as usize), 0, 0, 0)
+                ee_sim::units::cu_world::find_nearest_town(
+                    &mut ee_sim::units::cu_body::game::Game::default(),
+                    c.h as u64,
+                ) as i64
             }
         }
         Op::FxGoalAttackTarget => {
@@ -637,7 +628,6 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
 
 /// Direct Rust answers for [`EeSimDriverSed`] cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed`.
 pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Option<i64> {
-    use ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE;
     use gc::records as rec;
     use EeSimDriverSed as O;
 
@@ -799,15 +789,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             if p == 0 {
                 return Some(0);
             }
-            {
-                sys::ee_units_ghost_more(
-                    EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE,
-                    p as u64,
-                    null_mut(),
-                    i64::from(a[0] as i32),
-                    0,
-                );
-            }
+            ee_sim::units::ghost_more::move_to_farm_slot(p as u64, a[0] as i32);
             0
         }
         #[cfg(not(test))]

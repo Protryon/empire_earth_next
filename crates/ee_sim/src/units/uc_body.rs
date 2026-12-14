@@ -24,8 +24,6 @@ pub const EE_UNITS_UC_HEAL_BETWEEN: i32 = 7;
 pub const EE_UNITS_UC_HEAL_ON_TARGET: i32 = 8;
 /// `unit->mHealEffect.mValue`
 pub const EE_UNITS_UC_HEAL_HANDLE: i32 = 9;
-/// `unit->mHealEffect.mValue = b`
-pub const EE_UNITS_UC_SET_HEAL_HANDLE: i32 = 10;
 /// `unit->mIsDisabled`
 pub const EE_UNITS_UC_DISABLED: i32 = 11;
 /// `unit->mHitPoints`
@@ -66,8 +64,6 @@ pub const EE_UNITS_UC_NEXT_PART: i32 = 29;
 pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
 /// `unit->mPhysicalModel.GetFrame()`
 pub const EE_UNITS_UC_FRAME: i32 = 33;
-/// `class->mPhysicsModel != NULL`
-pub const EE_UNITS_UC_HAS_PHYSICS_MODEL: i32 = 35;
 /// `unit->GetTileX()`
 pub const EE_UNITS_UC_TILE_X: i32 = 36;
 /// `class->mPhysicsModel->Step(unit)`
@@ -118,12 +114,8 @@ pub const EE_UNITS_UC_UNIT_TILE_Y: i32 = 61;
 pub const EE_UNITS_UC_CREATE_UNIT: i32 = 62;
 /// `EEUGRust::NewAttackGround(f[0..3], false)`
 pub const EE_UNITS_UC_NEW_ATTACK_GROUND: i32 = 63;
-/// complex unit `a`'s `SetVelocity(0.0f)`
-pub const EE_UNITS_UC_STOP: i32 = 64;
 /// complex unit `a`'s `SetOwner(unit)`
 pub const EE_UNITS_UC_SET_OWNER: i32 = 66;
-/// complex unit `a`'s `SetProjectileStart(f[0..3])`
-pub const EE_UNITS_UC_SET_PROJECTILE_START: i32 = 67;
 /// complex unit `a`'s `SetGoal(goal b, 0, 0)`
 pub const EE_UNITS_UC_SET_GOAL: i32 = 68;
 /// complex unit `a`'s `StartAction(b)`
@@ -138,13 +130,6 @@ pub const EE_UNITS_UC_PLACED_EFFECT: i32 = 72;
 pub const EE_UNITS_UC_RESET_HANDLE: i32 = 73;
 /// `the handle.mValue`
 pub const EE_UNITS_UC_HANDLE: i32 = 74;
-
-// ---- the bodies (`ee_units_uc_body`'s `what`)
-pub const EE_UNITS_UC_DO_HEAL: i32 = 1;
-pub const EE_UNITS_UC_DO_UPDATE_BUILDING: i32 = 2;
-pub const EE_UNITS_UC_DO_UPDATE_ANIMAL: i32 = 3;
-pub const EE_UNITS_UC_DO_REFRESH_SOUND: i32 = 4;
-pub const EE_UNITS_UC_DO_CREATE_DEATH_UNIT: i32 = 5;
 
 /// The effect kinds `Heal` draws between the healer and its target, and those it puts on the target.
 const HEAL_BETWEEN_KINDS: [u32; 5] = [0x14, 0x16, 0x21, 0x26, 0x40];
@@ -338,13 +323,6 @@ pub enum UcTypedOp<'a> {
         m: [[f32; 4]; 4],
         player: i64,
     },
-    TurnGatePart {
-        class: u64,
-        unit: u64,
-        m: &'a mut [[f32; 4]; 4],
-        direction: i64,
-        index: i64,
-    },
     UnloadById {
         class: u64,
         unit: u64,
@@ -378,22 +356,33 @@ pub enum UnitEdit {
     RegenerationTimer(i32),
     PhysicsAction(u32),
     DisableCommands,
+    Commandable(bool),
+    Ammunition(u32),
     AnimationPaused(bool),
     AnimationTime(u32),
     NextFrame(i32),
-    AnimationFrame { next: i32, fraction: f32 },
+    AnimationFrame {
+        next: i32,
+        fraction: f32,
+    },
     TrailTimer(i32),
     RememberHitPoints,
     RememberMaxHitPoints,
     OwnLauncher,
     Launcher(u64),
     Height(f32),
+    /// Aircraft assign height unconditionally, including the sign of zero.
+    FlightHeight(f32),
     GateDirection(u32),
-    GateAppearance { tinted: bool, direction: u32 },
+    GateAppearance {
+        tinted: bool,
+        direction: u32,
+    },
     ExitingUnit(i32),
     Facing(u32),
     Tinted(bool),
     Power(i32),
+    SpendFaith(i64),
     HealDelayFrom(u64),
     LoadoutFrom(u64),
     RestoreBehavior,
@@ -414,6 +403,7 @@ pub enum UnitEdit {
     GrowTime(u32),
     Contact(ee_base::math::types::Ge3DPoint),
     StartContact([f32; 3]),
+    ProjectileStart([f32; 3]),
     RaiseToCruise(u64),
     Opacity(f32),
     Orientation(ee_base::math::types::GeOrientation),
@@ -506,6 +496,12 @@ impl UnitEdit {
             Self::Cloaked(v) => c.mCloaked = v,
             Self::GrowTime(v) => c.mGrowTime = v,
             Self::Contact(p) => c.mInitialContactLocation = p,
+            Self::ProjectileStart([x, y, z]) => {
+                let start = &mut c.mProjectileStart;
+                if start.x != x || start.y != y || start.z != z {
+                    *start = ee_base::math::types::Ge3DPoint { x, y, z };
+                }
+            }
             Self::StartContact([x, y, z]) => {
                 let p = ee_base::math::types::Ge3DPoint { x, y, z };
                 if c.mInitialContactLocation != p {
@@ -593,6 +589,8 @@ impl UnitEdit {
             Self::RottingTime(time) => c.mRottingAwayTime = time,
             Self::RegenerationTimer(time) => c.mRegenerationTimer = time,
             Self::PhysicsAction(action) => c.mCurrentPhysicsAction = action,
+            Self::Commandable(allowed) => c.mIsCommandable = allowed,
+            Self::Ammunition(count) => c.mAmmunition = count,
             Self::DisableCommands => c.mIsCommandable = false,
             Self::AnimationPaused(paused) => c.mIsAnimationPaused = paused,
             Self::AnimationTime(time) => c.mAnimationTime = time,
@@ -609,14 +607,21 @@ impl UnitEdit {
             // Preserve the sign of zero when the previous and new heights compare equal.
             Self::Height(height) if c.mHeight != height => c.mHeight = height,
             Self::Height(_) => {}
+            Self::FlightHeight(height) => c.mHeight = height,
             Self::GateDirection(direction) => c.mGateDirection = direction,
             Self::GateAppearance { tinted, direction } => {
+                if tinted && c.mIsTinted {
+                    return Some(());
+                }
+                let component = if tinted { 0. } else { 1. };
+                c.mColor = ee_base::math::types::GeColor { red: component, green: 1., blue: component };
                 c.mIsTinted = tinted;
                 c.mGateDirection = direction;
             }
             Self::ExitingUnit(id) => c.mExitingUnitID = id,
             Self::Facing(facing) => c.mFacing = facing,
             Self::Tinted(tinted) => c.mIsTinted = tinted,
+            Self::SpendFaith(cost) => c.mPower = (i64::from(c.mPower) - cost) as i32,
             Self::Power(power) => c.mPower = power,
         }
         if matches!(self, Self::Transform(_) | Self::CopyTransform(_) | Self::Position(..)) {
@@ -666,6 +671,10 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
+        crate::units::uc_create::ClassProfile::read(class).unwrap_or_default()
+    }
+
     fn terrain_tilt(
         &mut self,
         map: u64,
@@ -791,8 +800,7 @@ pub trait UcHost {
                 self.uc(crate::units::uc_create::EE_UNITS_UC_UPDATE_UNIT_TILE, class, unit, 0, 0, 0, &mut [0.0; 4])
             }
             UcTypedOp::LocationMatrix { op, class, unit, target, .. } => {
-                let a = if op == crate::units::uca_air::EE_UNITS_UCA_LOCATION_MATRIX { 0 } else { target };
-                self.uc(op, class, unit, a, 0, 0, &mut [0.0; 4])
+                self.uc(op, class, unit, target, 0, 0, &mut [0.; 4])
             }
             UcTypedOp::AlignYaw { class, unit, target, .. } => {
                 self.uc(crate::units::uc_produce::EE_UNITS_UC_ALIGN_YAW, class, unit, target, 0, 0, &mut [0.0; 4])
@@ -809,15 +817,6 @@ pub trait UcHost {
             UcTypedOp::CreateUnitAt { op, class, unit, target_class, player, .. } => {
                 self.uc(op, class, unit, target_class, 0, player, &mut [0.0; 4])
             }
-            UcTypedOp::TurnGatePart { class, unit, direction, index, .. } => self.uc(
-                crate::units::ucb_gate::EE_UNITS_UCB_TURN_GATE_PART,
-                class,
-                unit,
-                0,
-                direction,
-                index,
-                &mut [0.0; 4],
-            ),
             UcTypedOp::UnloadById { class, unit, m, cargo_id } => self.uc(
                 crate::units::ucb_release::EE_UNITS_UCB_UNLOAD_BY_ID,
                 class,
@@ -887,7 +886,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     let handle = b.s(EE_UNITS_UC_HANDLE);
     if b.s(EE_UNITS_UC_HEAL_HANDLE) != handle {
-        b.sb(EE_UNITS_UC_SET_HEAL_HANDLE, handle);
+        b.h.edit_unit(unit, UnitEdit::HealEffect(handle as u32));
     }
 }
 
@@ -958,8 +957,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut b = Body { h, class, unit };
     let (frame, start) = UnitTick::remember(b.h, class, unit);
-    if b.s(EE_UNITS_UC_HAS_PHYSICS_MODEL) != 0 && start.map_or_else(|| b.s(EE_UNITS_UC_TILE_X) != -10000, |t| t.on_map)
-    {
+    if b.h.class_profile(class).physics && start.map_or_else(|| b.s(EE_UNITS_UC_TILE_X) != -10000, |t| t.on_map) {
         b.s(EE_UNITS_UC_PHYSICS_STEP);
     }
     b.s(EE_UNITS_UC_UPDATE_EFFECTS);
@@ -1031,10 +1029,10 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     let created = b.h.uc(EE_UNITS_UC_CREATE_UNIT, class, unit, spawn, x, y, &mut [0.0; 4]) as u64;
     let goal = b.sf(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, &mut point.clone());
-    b.sa(EE_UNITS_UC_STOP, created);
+    b.h.edit_unit(created, UnitEdit::Velocity(0.));
     b.h.edit_unit(created, UnitEdit::OwnLauncher);
     b.sa(EE_UNITS_UC_SET_OWNER, created);
-    b.sf(EE_UNITS_UC_SET_PROJECTILE_START, created, &mut point.clone());
+    b.h.edit_unit(created, UnitEdit::ProjectileStart([point[0], point[1], point[2]]));
     b.sab(EE_UNITS_UC_SET_GOAL, created, goal);
     b.sab(EE_UNITS_UC_START_ACTION, created, ACTION_ADVANCE);
     b.sa(EE_UNITS_UC_ACTION_CHANGED, created);
@@ -1044,22 +1042,9 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
 }
 
-/// Runs body `what` of class `class` on unit `unit`.
-pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64) {
-    match what {
-        EE_UNITS_UC_DO_HEAL => heal(h, class, unit),
-        EE_UNITS_UC_DO_UPDATE_BUILDING => update_building(h, class, unit),
-        EE_UNITS_UC_DO_UPDATE_ANIMAL => update_animal(h, class, unit),
-        EE_UNITS_UC_DO_REFRESH_SOUND => refresh_sound(h, class, unit),
-        EE_UNITS_UC_DO_CREATE_DEATH_UNIT => create_death_unit(h, class, unit),
-        _ => {}
-    }
-}
-
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use std::os::raw::c_void;
 
     /// Safe handle-based class host statement for Rust callers.
     pub(crate) fn uc_host(stmt: i32, objs: [u64; 3], args: [i64; 2], f: &mut [f32; 4]) -> i64 {
@@ -1098,11 +1083,6 @@ pub(crate) mod game {
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
             crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
         }
-    }
-
-    /// `EEUnitClass`'s body `what` (`EE_UNITS_UC_DO_*`) of `class` on `unit`.
-    pub fn ee_units_uc_body(what: i32, class: *mut c_void, unit: *mut c_void) {
-        run(&mut Game::default(), what, class as usize as u64, unit as usize as u64)
     }
 }
 

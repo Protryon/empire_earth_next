@@ -112,41 +112,6 @@ pub const EE_UNITS_CU_DESTROY_CONVERSION_EFFECT: i32 = 808;
 /// `gPhysics->GetRandom(the floats of the bits b, c)` (its bits)
 pub const EE_UNITS_CU_RANDOM_BETWEEN: i32 = 822;
 
-// ---- the bodies (`ee_units_cu_body`'s `what`)
-pub const EE_UNITS_CU_DO_CONDITION_TARGET: i32 = 80;
-pub const EE_UNITS_CU_DO_REPLACE_UNIT: i32 = 81;
-pub const EE_UNITS_CU_DO_IS_PASSABLE_BY: i32 = 84;
-pub const EE_UNITS_CU_DO_CAN_REACH_TILE: i32 = 85;
-pub const EE_UNITS_CU_DO_IS_ON_OTHER_CONTINENT: i32 = 86;
-pub const EE_UNITS_CU_DO_IS_ON_OTHER_CONTINENT_THAN: i32 = 87;
-pub const EE_UNITS_CU_DO_FIND_AREA_TILE: i32 = 88;
-pub const EE_UNITS_CU_DO_FIND_NEAREST_TOWN: i32 = 89;
-pub const EE_UNITS_CU_DO_MOVE_TO_LOCATION: i32 = 90;
-pub const EE_UNITS_CU_DO_SET_GROWTH: i32 = 91;
-pub const EE_UNITS_CU_DO_MAKE_AREA_EFFECTS: i32 = 92;
-pub const EE_UNITS_CU_DO_QUEUE_SQUADRON_GOALS: i32 = 93;
-pub const EE_UNITS_CU_DO_SET_SQUADRON_GOALS: i32 = 94;
-pub const EE_UNITS_CU_DO_APPLY_AREA_EFFECTS: i32 = 95;
-pub const EE_UNITS_CU_DO_POP_BUILD_TARGET: i32 = 97;
-pub const EE_UNITS_CU_DO_GO_FANATIC: i32 = 98;
-pub const EE_UNITS_CU_DO_CAN_DELETE: i32 = 99;
-pub const EE_UNITS_CU_DO_RELEASE_HELD: i32 = 100;
-pub const EE_UNITS_CU_DO_RELEASE_HELD_UNITS: i32 = 101;
-pub const EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS: i32 = 102;
-pub const EE_UNITS_CU_DO_CLEAR_CONTACTS: i32 = 103;
-pub const EE_UNITS_CU_DO_REMOVE_CONTACT_UNIT: i32 = 104;
-pub const EE_UNITS_CU_DO_REMOVE_AFFECTING: i32 = 105;
-pub const EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT: i32 = 106;
-pub const EE_UNITS_CU_DO_SET_HOLDER: i32 = 107;
-pub const EE_UNITS_CU_DO_SET_MINE: i32 = 108;
-pub const EE_UNITS_CU_DO_SET_BLOCKING_UNIT: i32 = 109;
-pub const EE_UNITS_CU_DO_SET_LAST_RESOURCE: i32 = 110;
-pub const EE_UNITS_CU_DO_SET_HOME_BASE: i32 = 111;
-pub const EE_UNITS_CU_DO_SET_PATROL_GROUP: i32 = 112;
-pub const EE_UNITS_CU_DO_FIND_PASSENGER: i32 = 113;
-pub const EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID: i32 = 114;
-pub const EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER: i32 = 115;
-
 /// `kUnitCategoryGate`, `kUnitCategoryProjectile`, `kUnitCategoryBomb`
 const CATEGORY_GATE: i64 = 0x19;
 const CATEGORY_PROJECTILE: i64 = 9;
@@ -938,113 +903,12 @@ pub fn set_random_reload_timer<H: CuHost + ?Sized>(h: &mut H, unit: u64, reload:
     s.h.write_record(s.unit, Change::Field(Field::ReloadTimer(timer as i32)));
 }
 
-/// Runs body `what` (`EE_UNITS_CU_DO_*` of this module) on `unit`; None for another module's.
-pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, c: i64) -> Option<i64> {
-    let (ua, ub) = (a as u64, b as u64);
-    Some(match what {
-        EE_UNITS_CU_DO_CONDITION_TARGET => condition_target(h, unit) as i64,
-        EE_UNITS_CU_DO_REPLACE_UNIT => {
-            replace_unit(h, unit, ua, ub);
-            0
-        }
-        EE_UNITS_CU_DO_IS_PASSABLE_BY => i64::from(is_passable_by(h, unit, ua)),
-        EE_UNITS_CU_DO_CAN_REACH_TILE => i64::from(can_reach_tile(h, unit, a, b)),
-        EE_UNITS_CU_DO_IS_ON_OTHER_CONTINENT => i64::from(is_on_other_continent(h, unit, a, b)),
-        EE_UNITS_CU_DO_IS_ON_OTHER_CONTINENT_THAN => i64::from(is_on_other_continent_than(h, unit, ua)),
-        EE_UNITS_CU_DO_FIND_AREA_TILE => {
-            let (x, y) = find_area_tile(h, unit, a != 0, b);
-            i64::from(x as u32) | i64::from(y as u32) << 32
-        }
-        EE_UNITS_CU_DO_FIND_NEAREST_TOWN => find_nearest_town(h, unit) as i64,
-        EE_UNITS_CU_DO_MOVE_TO_LOCATION => {
-            move_to_location(h, unit, float(a), float(b), c != 0);
-            0
-        }
-        EE_UNITS_CU_DO_SET_GROWTH => {
-            set_growth(h, unit, float(a));
-            0
-        }
-        EE_UNITS_CU_DO_MAKE_AREA_EFFECTS => {
-            make_area_effects(h, unit);
-            0
-        }
-        EE_UNITS_CU_DO_QUEUE_SQUADRON_GOALS => {
-            queue_squadron_goals(h, unit, ua, b != 0);
-            0
-        }
-        EE_UNITS_CU_DO_SET_SQUADRON_GOALS => {
-            set_squadron_goals(h, unit, ua, b != 0);
-            0
-        }
-        #[cfg(not(test))]
-        EE_UNITS_CU_DO_APPLY_AREA_EFFECTS => {
-            apply_area_effects(h, unit);
-            0
-        }
-        EE_UNITS_CU_DO_POP_BUILD_TARGET => pop_build_target(h, unit) as i64,
-        EE_UNITS_CU_DO_GO_FANATIC => {
-            go_fanatic(h, unit);
-            0
-        }
-        EE_UNITS_CU_DO_CAN_DELETE => i64::from(can_delete(h, unit)),
-        EE_UNITS_CU_DO_RELEASE_HELD => i64::from(release_held(h, unit, ua)),
-        EE_UNITS_CU_DO_RELEASE_HELD_UNITS => {
-            release_held_units(h, unit);
-            0
-        }
-        EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS => {
-            clear_build_targets(h, unit);
-            0
-        }
-        EE_UNITS_CU_DO_CLEAR_CONTACTS => {
-            clear_contacts(h, unit);
-            0
-        }
-        EE_UNITS_CU_DO_REMOVE_CONTACT_UNIT => {
-            remove_contact_unit(h, unit, ua);
-            0
-        }
-        EE_UNITS_CU_DO_REMOVE_AFFECTING => {
-            remove_affecting_area_effects(h, unit);
-            0
-        }
-        EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT => {
-            release_conversion_effect(h, unit);
-            0
-        }
-        EE_UNITS_CU_DO_SET_HOLDER => {
-            set_holder(h, unit, ua);
-            0
-        }
-        EE_UNITS_CU_DO_SET_MINE => {
-            set_mine(h, unit, ua);
-            0
-        }
-        EE_UNITS_CU_DO_SET_BLOCKING_UNIT => {
-            set_link(h, unit, ua, Query::Blocking, Link::BlockingUnit);
-            0
-        }
-        EE_UNITS_CU_DO_SET_LAST_RESOURCE => {
-            set_link(h, unit, ua, Query::LastResource, Link::LastResource);
-            0
-        }
-        EE_UNITS_CU_DO_SET_HOME_BASE => {
-            set_home_base(h, unit, ua);
-            0
-        }
-        EE_UNITS_CU_DO_SET_PATROL_GROUP => {
-            set_patrol_group(h, unit, ua);
-            0
-        }
-        EE_UNITS_CU_DO_FIND_PASSENGER => find_passenger(h, unit, a) as i64,
-        EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER => {
-            let mut range = crate::world::game_hooks::with_world(|w| w.reload_range);
-            set_random_reload_timer(h, unit, a, &mut range);
-            crate::world::game_hooks::with_world_mut(|w| w.reload_range = range);
-            0
-        }
-        _ => return None,
-    })
+/// Resolve the cached reload range before drawing the timer and persist it after callbacks.
+#[cfg(not(test))]
+pub(crate) fn refresh_reload_timer<H: CuHost + ?Sized>(h: &mut H, unit: u64, reload: i64) {
+    let mut range = crate::world::game_hooks::with_world(|w| w.reload_range);
+    set_random_reload_timer(h, unit, reload, &mut range);
+    crate::world::game_hooks::with_world_mut(|w| w.reload_range = range);
 }
 
 #[cfg(not(test))]

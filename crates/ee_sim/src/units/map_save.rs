@@ -4,13 +4,19 @@
 //! from (ee/EEMap.h; names, C++ types and order kept). `RTSMap::Load`/`Save` (the size, the player count, the tiles of
 //! the map's diamond row by row, the terrain mesh) and `EEMap::Load`/`Save` (the base terrain, the re-typing of every
 //! tile, the characteristics and the cliff terrain; the original's two era bodies as one sequence) are [`load`] and
-//! [`save`] over player_save.rs's host (the file's primitives, `EESavePrimitive`) and the map's C++ parts by
-//! operation (`EEMapSaveOperation`, EEMap.cpp): the tiles, the terrain tables and the mesh stay C++ objects.
+//! [`save`] over the save stream and the active map's tile, terrain and mesh operations.
 
 #![allow(non_snake_case)]
 
-use crate::units::player_save::{EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, PlayerSaveHost};
-use std::ffi::c_void;
+use crate::units::player_save::EeUnitsPlayerSaveIo;
+use crate::units::save_prim::SaveIo;
+
+pub trait MapIo: SaveIo {
+    fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32;
+    fn op(&mut self, op: i32) -> i32 {
+        self.call(op, 0, &mut EeUnitsPlayerSaveIo::default())
+    }
+}
 
 pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
@@ -128,7 +134,7 @@ pub fn diamond_rows(size: i32, height: i32) -> Vec<(i32, i32)> {
 
 /// A tile operation's call: `index` the tile's y, `io.i` its x (with a value in the upper 32 bits), `io.b` a flag in;
 /// the operation's `io` out (`io.i` the result for the load and save of a tile).
-fn tile(h: &mut impl PlayerSaveHost, op: i32, x: i32, y: i32, value: i64, flag: bool) -> EeUnitsPlayerSaveIo {
+fn tile(h: &mut impl MapIo, op: i32, x: i32, y: i32, value: i64, flag: bool) -> EeUnitsPlayerSaveIo {
     let mut io = EeUnitsPlayerSaveIo { i: (value << 32) | i64::from(x as u32), f: 0.0, b: u8::from(flag) };
     let r = h.call(op, y as u32, &mut io);
     if op == EE_UNITS_MAP_SAVE_TILE_SAVE || op == EE_UNITS_MAP_SAVE_LOAD_TILE {
@@ -139,7 +145,7 @@ fn tile(h: &mut impl PlayerSaveHost, op: i32, x: i32, y: i32, value: i64, flag: 
 
 /// `RTSMap::Load`: the width, height and player count, the map made again, its diamond's tiles loaded row by row (the
 /// rest NULL), the terrain mesh; the first read error.
-fn rts_load(h: &mut impl PlayerSaveHost, r: &impl MapRecords) -> i32 {
+fn rts_load(h: &mut impl MapIo, r: &impl MapRecords) -> i32 {
     let mut result = read_rts!(h, r, mL195614, read_long);
     if result != OK {
         return result;
@@ -163,7 +169,7 @@ fn rts_load(h: &mut impl PlayerSaveHost, r: &impl MapRecords) -> i32 {
 }
 
 /// `RTSMap::Save`: the width, height and player count, every tile there is (row-major), the mesh; the first error.
-fn rts_save(h: &mut impl PlayerSaveHost, r: &impl MapRecords) -> i32 {
+fn rts_save(h: &mut impl MapIo, r: &impl MapRecords) -> i32 {
     let (width, height, players) = r.read(|rec, _| (rec.mL195614, rec.mL195610, rec.mU19561C));
     let mut result = h.write_long(width);
     if result == OK {
@@ -195,7 +201,7 @@ fn rts_save(h: &mut impl PlayerSaveHost, r: &impl MapRecords) -> i32 {
 /// table's media loaded), the characteristics, the cliff terrain (up to 0.203 not saved: the first; later an unusable
 /// one becomes the first), the region tables and cliffs. The result: up to 0.203 the characteristics' read, later
 /// the cliff terrain's.
-fn load(h: &mut impl PlayerSaveHost, r: &impl MapRecords, major: u32, minor: u32) -> i32 {
+fn load(h: &mut impl MapIo, r: &impl MapRecords, major: u32, minor: u32) -> i32 {
     let old = major == 0 && minor <= 0xcb;
     let loaded = rts_load(h, r) == OK && read_map!(h, r, mU195650, read_ulong) == OK;
     h.call(EE_UNITS_MAP_SAVE_PICK_DEFAULT, 0, &mut EeUnitsPlayerSaveIo { b: u8::from(loaded), ..Default::default() });
@@ -240,7 +246,7 @@ fn load(h: &mut impl PlayerSaveHost, r: &impl MapRecords, major: u32, minor: u32
 }
 
 /// `EEMap::Save`: the base's part, the base terrain, the characteristics and the cliff terrain; the first error.
-fn save(h: &mut impl PlayerSaveHost, r: &impl MapRecords) -> i32 {
+fn save(h: &mut impl MapIo, r: &impl MapRecords) -> i32 {
     let mut result = rts_save(h, r);
     if result != OK {
         return result;
@@ -257,34 +263,16 @@ fn save(h: &mut impl PlayerSaveHost, r: &impl MapRecords) -> i32 {
     result
 }
 
-struct FfiHost {
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
+pub fn ee_units_map_load(host: &mut impl MapIo, map_handle: u64, major: u32, minor: u32) -> i32 {
+    load(host, &WorldMap(map_handle), major, minor)
 }
-
-impl PlayerSaveHost for FfiHost {
-    fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        (self.f)(crate::units::player_save::SaveCtx::from_ptr(self.ctx), op, index, io)
-    }
+pub fn ee_units_map_save(host: &mut impl MapIo, map_handle: u64) -> i32 {
+    save(host, &WorldMap(map_handle))
 }
-
-/// `EEMap::Load` over the `World`-owned map `map_handle`; the file's primitives and the map's parts through `f`.
-pub fn ee_units_map_load(ctx: *mut c_void, f: EeUnitsPlayerSaveFn, map_handle: u64, major: u32, minor: u32) -> i32 {
-    load(&mut FfiHost { ctx, f }, &WorldMap(map_handle), major, minor)
-}
-
-/// `EEMap::Save` over the `World`-owned map `map_handle`.
-pub fn ee_units_map_save(ctx: *mut c_void, f: EeUnitsPlayerSaveFn, map_handle: u64) -> i32 {
-    save(&mut FfiHost { ctx, f }, &WorldMap(map_handle))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::player_save::{
-        EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_BOOL,
-        EE_UNITS_PLAYER_SAVE_WRITE_LONG, EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-    };
+    use crate::units::save_prim::Primitive;
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::rc::Rc;
@@ -324,23 +312,32 @@ mod tests {
         cliff_valid: bool,
     }
 
-    impl PlayerSaveHost for Map {
-        fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-            match op {
-                EE_UNITS_PLAYER_SAVE_READ_ULONG | EE_UNITS_PLAYER_SAVE_READ_LONG => {
+    impl SaveIo for Map {
+        fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+            match field {
+                Primitive::ReadU32(_) | Primitive::ReadI32(_) => {
                     self.reads += 1;
                     if self.fail_read == Some(self.reads) {
                         return 3;
                     }
-                    io.i = self.words[self.at];
+                    let word = self.words[self.at];
                     self.at += 1;
-                    0
+                    match field {
+                        Primitive::ReadU32(v) => *v = word as u32,
+                        Primitive::ReadI32(v) => *v = word as i32,
+                        _ => unreachable!(),
+                    }
                 }
-                EE_UNITS_PLAYER_SAVE_WRITE_ULONG..=EE_UNITS_PLAYER_SAVE_WRITE_BOOL => {
-                    assert!(op == EE_UNITS_PLAYER_SAVE_WRITE_ULONG || op == EE_UNITS_PLAYER_SAVE_WRITE_LONG);
-                    self.words.push(io.i);
-                    0
-                }
+                Primitive::WriteU32(v) => self.words.push(i64::from(v)),
+                Primitive::WriteI32(v) => self.words.push(i64::from(v)),
+                _ => panic!("unexpected map field"),
+            }
+            0
+        }
+    }
+    impl MapIo for Map {
+        fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
+            match op {
                 EE_UNITS_MAP_SAVE_CREATE => {
                     // Create: the size is width + height
                     let mut rts = self.rts.as_ref().unwrap().borrow_mut();

@@ -8,12 +8,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::cu_body::game::ee_units_cu_body;
-use crate::units::cu_body::*;
-use crate::units::cu_cargo::*;
-use crate::units::cu_life::*;
-use crate::units::cu_misc::*;
-use crate::units::cu_world::*;
 use crate::units::goal_more::EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT;
 use crate::units::goal_split::*;
 use crate::units::rust_goal::*;
@@ -92,7 +86,7 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
             // the one-call members
             EE_UNITS_GOAL_HOST_X_START_ACTION => {
                 let action = i0 as u32 as i32 as i64;
-                ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(a), action, 0, 0);
+                crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), a, action);
                 0
             }
             EE_UNITS_GOAL_HOST_DROP_PATH => {
@@ -100,14 +94,33 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
                 0
             }
             EE_UNITS_GOAL_HOST_CLEAR_GOALS => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, p(a), long(b as i64), 0, 0))
+                crate::units::cu_life::clear_goals(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    a,
+                    long(b as i64),
+                );
+                0
             }
-            EE_UNITS_GOAL_HOST_LOAD_CARGO => long(ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, p(a), b as i64, 0, 0)),
-            EE_UNITS_GOAL_HOST_GARRISON_UNIT => {
-                i64::from(ee_units_cu_body(EE_UNITS_CU_DO_GARRISON_UNIT, p(a), b as i64, 0, 0) != 0)
+            EE_UNITS_GOAL_HOST_LOAD_CARGO => long(crate::units::cu_cargo::load_cargo(
+                &mut crate::units::cu_body::game::Game::default(),
+                a,
+                b as u64,
+                false,
+                false,
+            )),
+            EE_UNITS_GOAL_HOST_GARRISON_UNIT => i64::from(crate::units::cu_cargo::garrison_unit(
+                &mut crate::units::cu_body::game::Game::default(),
+                a,
+                b as u64,
+            )),
+            EE_UNITS_GOAL_HOST_PLAY_EFFECT => {
+                crate::units::cu_misc::play_effect(&mut crate::units::cu_body::game::Game::default(), a, long(i0));
+                0
             }
-            EE_UNITS_GOAL_HOST_PLAY_EFFECT => done(ee_units_cu_body(EE_UNITS_CU_DO_PLAY_EFFECT, p(a), long(i0), 0, 0)),
-            EE_UNITS_GOAL_HOST_X_KILL => done(ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(a), 0, 0, 0)),
+            EE_UNITS_GOAL_HOST_X_KILL => {
+                crate::units::cu_body::kill(&mut crate::units::cu_body::game::Game::default(), a, false, false, false);
+                0
+            }
             EE_UNITS_GOAL_HOST_SET_HIT_POINTS => set_hit_points(a, long(i0)),
             EE_UNITS_GOAL_HOST_FACE_TARGET => {
                 let w = crate::units::cu_more::EE_UNITS_CUM_DO_FACE_TARGET;
@@ -120,17 +133,28 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
                 0
             }
             EE_UNITS_GOAL_HOST_SET_GATHERED => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_SET_GATHERED_RESOURCE, p(a), b as i64, 0, 0))
+                crate::units::cu_misc::set_gathered_resource(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    a,
+                    b as u64,
+                );
+                0
             }
             EE_UNITS_GOAL_HOST_RELEASE_FIRE => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_RELEASE_FIRE_EFFECT, p(a), 0, 0, 0))
+                crate::units::cu_misc::release_fire_effect(&mut crate::units::cu_body::game::Game::default(), a);
+                0
             }
             EE_UNITS_GOAL_HOST_X_SET_LAST_RESOURCE => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_SET_LAST_RESOURCE, p(a), b as i64, 0, 0))
+                crate::units::cu_world::set_last_resource(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    a,
+                    b as u64,
+                );
+                0
             }
             EE_UNITS_GOAL_HOST_X_DEPLETE_ONE => {
-                let w = crate::units::eu_body::EE_UNITS_EU_DO_DEPLETE_RESOURCE;
-                done(crate::units::eu_body::game::ee_units_eu_body(w, p(a), 1, 0, 0))
+                crate::units::eu_body::game::deplete_resource(a, 1);
+                0
             }
             _ => return None,
         })
@@ -141,15 +165,9 @@ fn long(v: i64) -> i64 {
     v as i32 as i64
 }
 
-/// A statement's answer: 0 (the member returned nothing).
-fn done(_: i64) -> i64 {
-    0
-}
-
 /// `SetHitPoints(value)` of the unit `unit`.
 fn set_hit_points(unit: u64, value: i64) -> i64 {
-    let w = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-    crate::units::eu_body::game::run_eu(w, unit, (value, 0, 0));
+    crate::units::eu_body::game::set_hit_points(unit, value);
     0
 }
 
@@ -168,7 +186,12 @@ pub(crate) fn gt_view(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
         EE_UNITS_GT_CAN_TAKE => Query::CanTake(3).read(a)?,
         EE_UNITS_GT_MAP_TILE => Query::MapTile(c as i32 as i64, d as i32 as i64).read(a)?,
         EE_UNITS_GT_SET_GATHERED => {
-            done(ee_units_cu_body(EE_UNITS_CU_DO_SET_GATHERED_RESOURCE, a as usize as *mut c_void, b as i64, 0, 0))
+            crate::units::cu_misc::set_gathered_resource(
+                &mut crate::units::cu_body::game::Game::default(),
+                a,
+                b as u64,
+            );
+            0
         }
         EE_UNITS_GT_FAMILY => Query::Family.read(a)?,
         _ => return None,

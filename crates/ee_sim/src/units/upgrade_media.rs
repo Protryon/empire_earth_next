@@ -451,12 +451,10 @@ pub mod game {
             // the class's LoadMedia/UnloadMedia (the kinds' dispatcher) or LoadButtons/UnloadButtons for the call's
             // player (units round 21: were the host's cases)
             use crate::units::cls_dispatch::{EE_UNITS_BODY_LOAD_MEDIA, EE_UNITS_BODY_UNLOAD_MEDIA};
-            use crate::units::uc_media::{EE_UNITS_UC_DO_LOAD_BUTTONS, EE_UNITS_UC_DO_UNLOAD_BUTTONS};
             let Some(class) = upgrade_class_handle(self.upgrade.raw_u64()) else { return };
             let player = self.player;
             if buttons {
-                let what = if load { EE_UNITS_UC_DO_LOAD_BUTTONS } else { EE_UNITS_UC_DO_UNLOAD_BUTTONS };
-                crate::units::uc_create::game::call(what, [class, 0, player], [0, 0], None, None);
+                crate::units::uc_media::buttons(class, player, load);
             } else {
                 let row = if load { EE_UNITS_BODY_LOAD_MEDIA } else { EE_UNITS_BODY_UNLOAD_MEDIA };
                 crate::units::uck_dispatch::game::call(row, [class, 0, player], [0, 0], None);
@@ -483,7 +481,7 @@ pub mod game {
     pub fn create_upgrade(class: u64) -> u64 {
         let id = crate::world::unit_class::class_id_of_handle(class);
         let handle = crate::world::unit_class_upgrade::new_upgrade(id);
-        crate::units::uc_rest::game::call(crate::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT, (0, 0), (handle, 0, 0));
+        crate::units::uc_rest::upgrade_init(&mut crate::units::uc_body::game::Game::default(), handle);
         handle
     }
 

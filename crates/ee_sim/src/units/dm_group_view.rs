@@ -18,10 +18,6 @@ fn can_take(resource_type: u64, kind: i64) -> i64 {
     i64::from(resource_type == RESOURCE_ANY || resource_type == kind as u32 as u64)
 }
 
-fn cu_body(what: i32, unit: u64, a: i64, b: i64, c: i64) -> i64 {
-    crate::units::cu_body::game::run_body(what, unit, (a, b, c))
-}
-
 /// Read a doppelganger, its linked unit or a tile from the same world snapshot.
 fn dm_read(w: &crate::World, op: i32, a: u64, (b, c): (i64, i64)) -> Option<i64> {
     use crate::units::dm_body::*;
@@ -204,27 +200,36 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
 /// `ee_units_ag_host`'s statement `op` (`a` the unit, `b` a goal or a unit, `c` a value).
 pub(crate) fn ag_plain(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
     use crate::units::ag_host::*;
-    use crate::units::cu_body::*;
-    use crate::units::cu_life::*;
-    use crate::units::cu_misc::*;
     Some(match op {
         // units round 15 (fork D): the squadron goals' bodies (a the unit, b the goal)
         EE_UNITS_AG_QUEUE_SQUADRON | EE_UNITS_AG_SET_SQUADRON => {
-            use crate::units::cu_world::{EE_UNITS_CU_DO_QUEUE_SQUADRON_GOALS, EE_UNITS_CU_DO_SET_SQUADRON_GOALS};
-            let what = if op == EE_UNITS_AG_QUEUE_SQUADRON {
-                EE_UNITS_CU_DO_QUEUE_SQUADRON_GOALS
+            if op == EE_UNITS_AG_QUEUE_SQUADRON {
+                crate::units::cu_world::queue_squadron_goals(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    a,
+                    b,
+                    c != 0,
+                );
             } else {
-                EE_UNITS_CU_DO_SET_SQUADRON_GOALS
-            };
-            cu_body(what, a, b as i64, i64::from(c != 0), 0);
+                crate::units::cu_world::set_squadron_goals(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    a,
+                    b,
+                    c != 0,
+                );
+            }
             0
         }
         EE_UNITS_AG_CLEAR_QUEUE => {
-            cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, a, c as u32 as i64, 0, 0);
+            crate::units::cu_misc::clear_goal_queue(
+                &mut crate::units::cu_body::game::Game::default(),
+                a,
+                c as u32 as i64,
+            );
             0
         }
         EE_UNITS_AG_CLEAR_GOALS => {
-            cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, a, c as i32 as i64, 0, 0);
+            crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), a, c as i32 as i64);
             0
         }
         EE_UNITS_AG_SET_GOAL => {
@@ -232,7 +237,7 @@ pub(crate) fn ag_plain(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
             0
         }
         EE_UNITS_AG_CLEAR_GATHERED => {
-            cu_body(EE_UNITS_CU_DO_SET_GATHERED_RESOURCE, a, 0, 0, 0);
+            crate::units::cu_misc::set_gathered_resource(&mut crate::units::cu_body::game::Game::default(), a, 0);
             0
         }
         // `CanTake` asks the unit's own resource type (the cargo is not read)
@@ -249,7 +254,7 @@ pub(crate) fn ag_plain(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
             0
         }
         EE_UNITS_AG_START_ACTION => {
-            cu_body(EE_UNITS_CU_DO_START_ACTION, a, c as i32 as i64, 0, 0);
+            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), a, c as i32 as i64);
             0
         }
         EE_UNITS_AG_ACTION_CHANGED => {

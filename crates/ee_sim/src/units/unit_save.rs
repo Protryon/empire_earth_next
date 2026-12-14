@@ -25,12 +25,6 @@ pub type EeUnitsUnitSaveIo = crate::units::player_save::EeUnitsPlayerSaveIo;
 /// The host callback: `(op, index, io) -> the operation's result` (kErrorOK 0; a query's answer in `io`).
 pub type EeUnitsUnitSaveFn<'a> = &'a mut dyn FnMut(i32, u32, &mut EeUnitsUnitSaveIo) -> i32;
 
-// ---- the file's primitives (io holds the value)
-pub const EE_UNITS_UNIT_SAVE_WRITE_LONG: i32 = crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_LONG;
-pub const EE_UNITS_UNIT_SAVE_WRITE_ULONG: i32 = crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_ULONG;
-pub const EE_UNITS_UNIT_SAVE_WRITE_FLOAT: i32 = crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_FLOAT;
-pub const EE_UNITS_UNIT_SAVE_WRITE_BOOL: i32 = crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_BOOL;
-pub const EE_UNITS_UNIT_SAVE_WRITE_USHORT: i32 = crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_USHORT;
 // ---- queries (the answer in io.i)
 /// `mStats->mMaxHitPoints`, `mStats->mFlightTime`, `mStats->mPower`, `GetUnitClass()->mGarrisonCapacity`
 pub const EE_UNITS_UNIT_SAVE_MAX: i32 = 20;
@@ -108,7 +102,7 @@ pub struct EeUnitsUnitSaveIn {
 }
 
 /// The host as a Rust value (the game's callback, a recording mock in the tests).
-pub trait SaveHost {
+pub trait SaveHost: crate::units::save_prim::SaveIo {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32;
     fn register_live_state(&mut self, _state: crate::units::dop_load::EeUnitsLiveState) {}
 }
@@ -129,6 +123,7 @@ impl LoadCursor {
 
 /// The game's host: the callback and unit handle.
 pub(crate) struct CallbackHost<'a> {
+    file: crate::units::player_save::SaveCtx,
     f: EeUnitsUnitSaveFn<'a>,
     cursor: LoadCursor,
     /// the complex unit's handle when the layout is registered (its plain statements are cu_view.rs's), else 0
@@ -137,11 +132,16 @@ pub(crate) struct CallbackHost<'a> {
 }
 
 impl<'a> CallbackHost<'a> {
-    pub(crate) fn new(f: EeUnitsUnitSaveFn<'a>, unit: u64) -> Self {
-        Self { f, unit, cursor: LoadCursor::default() }
+    pub(crate) fn new(file: crate::units::player_save::SaveCtx, f: EeUnitsUnitSaveFn<'a>, unit: u64) -> Self {
+        Self { file, f, unit, cursor: LoadCursor::default() }
     }
 }
 
+impl crate::units::save_prim::SaveIo for CallbackHost<'_> {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        self.file.transfer(field)
+    }
+}
 impl SaveHost for CallbackHost<'_> {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
         #[cfg(not(test))]
@@ -171,23 +171,19 @@ struct W<'a, H: SaveHost> {
 
 impl<H: SaveHost> W<'_, H> {
     fn long(&mut self, v: i64) -> i32 {
-        self.host.op(EE_UNITS_UNIT_SAVE_WRITE_LONG, 0, &mut EeUnitsUnitSaveIo { i: v, ..Default::default() })
+        self.host.write_long(v as i32)
     }
     fn ulong(&mut self, v: i64) -> i32 {
-        self.host.op(EE_UNITS_UNIT_SAVE_WRITE_ULONG, 0, &mut EeUnitsUnitSaveIo { i: v, ..Default::default() })
+        self.host.write_ulong(v as u32)
     }
     fn float(&mut self, v: f32) -> i32 {
-        self.host.op(EE_UNITS_UNIT_SAVE_WRITE_FLOAT, 0, &mut EeUnitsUnitSaveIo { f: v, ..Default::default() })
+        self.host.write_float(v)
     }
     fn bool(&mut self, v: u8) -> i32 {
-        self.host.op(EE_UNITS_UNIT_SAVE_WRITE_BOOL, 0, &mut EeUnitsUnitSaveIo { b: v, ..Default::default() })
+        self.host.write_bool(v != 0)
     }
     fn ushort(&mut self, v: u16) -> i32 {
-        self.host.op(
-            EE_UNITS_UNIT_SAVE_WRITE_USHORT,
-            0,
-            &mut EeUnitsUnitSaveIo { i: i64::from(v), ..Default::default() },
-        )
+        self.host.write_ushort(v)
     }
     fn query(&mut self, op: i32, index: u32) -> EeUnitsUnitSaveIo {
         let mut io = EeUnitsUnitSaveIo::default();
@@ -590,10 +586,16 @@ fn save_to_final<H: SaveHost>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) {
 
 /// `RTSUnit::Save` (`depth == 0`), `EEUnit::Save` (`depth == 1`) or `EEComplexUnit::Save` (`depth >= 2`) of one unit
 /// in the `Units` arena over the host callback.
-pub fn ee_units_unit_save(f: EeUnitsUnitSaveFn<'_>, unit_handle: u64, depth: i32, inp: &EeUnitsUnitSaveIn) -> i32 {
+pub fn ee_units_unit_save(
+    file: crate::units::player_save::SaveCtx,
+    f: EeUnitsUnitSaveFn<'_>,
+    unit_handle: u64,
+    depth: i32,
+    inp: &EeUnitsUnitSaveIn,
+) -> i32 {
     let complex_h =
         if crate::world::game_hooks::is_installed() && unit_handle != 0 && depth >= 2 { unit_handle } else { 0 };
-    let mut c_host = CallbackHost::new(f, complex_h);
+    let mut c_host = CallbackHost::new(file, f, complex_h);
     // the C++ loops' parts in Rust over the callback's statements (dop_save.rs)
     let mut callback = crate::units::dop_save::DopSaveHost { inner: &mut c_host };
     // the views answer the plain reads once the layout is registered (unit_save_views.rs)
@@ -630,6 +632,9 @@ fn save_with<H: SaveHost>(
     complex_save_rest(host, complex_ref, inp)
 }
 
+#[cfg(test)]
+#[path = "unit_stream_tests.rs"]
+pub(super) mod stream;
 #[cfg(test)]
 #[path = "unit_save_tests.rs"]
 mod tests;

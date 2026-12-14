@@ -16,7 +16,7 @@ use std::ffi::c_void;
 
 use crate::app::teams_ffi::TeamChange;
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerHost};
-use crate::units::player_units::{EE_UNITS_PLAYER_SHARE_BONUS, EE_UNITS_PLAYER_SIGHT_SHARER};
+use crate::units::player_units::EE_UNITS_PLAYER_SIGHT_SHARER;
 
 // ---- the host's operations (the player's host, after player_units.rs's)
 /// player `i[0]`'s id (`i[0]`), `mSaveVisMap` (`i[1]`) and stance toward player `i[1]` (`i[2]`)
@@ -41,8 +41,6 @@ pub const EE_UNITS_PLAYER_UNVIEW: i32 = 79;
 pub const EE_UNITS_PLAYER_IS_CURRENT: i32 = 80;
 /// the local player's `RefreshTerrainVisibility()`
 pub const EE_UNITS_PLAYER_REFRESH_TERRAIN: i32 = 81;
-/// `gMiniMap->Redraw()` when there is one
-pub const EE_UNITS_PLAYER_MINIMAP_REDRAW: i32 = 82;
 /// `mWonders`' count of power `i[0]` (the Rust list: player_units.rs)
 const POWER_ENEMY_SIGHT: i64 = 5;
 
@@ -146,9 +144,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.h.ask(EE_UNITS_PLAYER_REFRESH_TERRAIN, &[]);
         }
         self.set_stance(o.id, stance);
-        self.h.ask(EE_UNITS_PLAYER_SHARE_BONUS, &[1]);
-        self.h.ask(EE_UNITS_PLAYER_SHARE_BONUS, &[0]);
-        self.h.ask(EE_UNITS_PLAYER_MINIMAP_REDRAW, &[]);
+        self.h.share_bonus(true);
+        self.h.share_bonus(false);
+        self.h.redraw_minimap();
     }
 
     /// `AddSightSharer` (`add`) / `RemoveSightSharer`: player `other` in or out of the sharers, the land

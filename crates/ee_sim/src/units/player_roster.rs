@@ -180,11 +180,11 @@ impl Action {
                     if sight {
                         shims::sight_off_here(unit as usize);
                     }
-                    player_rest::removing_unit(&mut player_rest::game::Game, player, unit);
+                    player_rest::removing_unit(&mut player_rest::game::Game, unit);
                 }
                 Self::Removed { unit, .. } => {
                     store::ee_units_store_remove_object(unit);
-                    player_rest::unit_removed(&mut player_rest::game::Game, player, unit);
+                    player_rest::unit_removed(&mut player_rest::game::Game, unit);
                 }
                 Self::Release { unit, .. } => {
                     shims::invalidate(unit as usize);

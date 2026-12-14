@@ -264,15 +264,16 @@ pub(crate) fn aem_for_each(pass: u32, arg: usize, elapsed: f32) {
 }
 
 pub(crate) fn aem_apply_area_effects(unit: usize) {
-    use ee_sim::units::cu_world::EE_UNITS_CU_DO_APPLY_AREA_EFFECTS;
     // SAFETY: a live complex unit, on the simulation thread
-    ee_sim::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_APPLY_AREA_EFFECTS, unit as *mut c_void, 0, 0, 0);
+    ee_sim::units::cu_world::apply_area_effects(&mut ee_sim::units::cu_body::game::Game::default(), unit as u64);
 }
 
 pub(crate) fn aem_remove_affecting(unit: usize) {
-    use ee_sim::units::cu_world::EE_UNITS_CU_DO_REMOVE_AFFECTING;
     // SAFETY: as above
-    ee_sim::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_REMOVE_AFFECTING, unit as *mut c_void, 0, 0, 0);
+    ee_sim::units::cu_world::remove_affecting_area_effects(
+        &mut ee_sim::units::cu_body::game::Game::default(),
+        unit as u64,
+    );
 }
 
 /// `unit->UpdateAreaEffects((unsigned long)elapsed)`: its own effects moved to its 2D location and recounted.

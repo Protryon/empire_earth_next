@@ -70,26 +70,6 @@ pub const EE_UNITS_CU_BUILD_QUEUE_FIND: i32 = 291;
 /// `ClearGoals(0)`
 pub const EE_UNITS_CU_CLEAR_GOALS: i32 = 294;
 
-// ---- the bodies (`ee_units_cu_body`'s `what`, from 20)
-pub const EE_UNITS_CU_DO_UPDATE_JIT: i32 = 20;
-pub const EE_UNITS_CU_DO_CANCEL_QUEUED_PRODUCTION: i32 = 21;
-pub const EE_UNITS_CU_DO_TOGGLE_JIT: i32 = 22;
-pub const EE_UNITS_CU_DO_REMOVE_RESEARCH: i32 = 23;
-pub const EE_UNITS_CU_DO_REPLACE_RESEARCH: i32 = 24;
-pub const EE_UNITS_CU_DO_QUEUE_RESEARCH: i32 = 25;
-pub const EE_UNITS_CU_DO_LOAD_CARGO: i32 = 26;
-pub const EE_UNITS_CU_DO_GARRISON_UNIT: i32 = 27;
-pub const EE_UNITS_CU_DO_ADD_GARRISON: i32 = 28;
-pub const EE_UNITS_CU_DO_KILL_CARGO: i32 = 29;
-pub const EE_UNITS_CU_DO_RELEASE_CARGO: i32 = 30;
-pub const EE_UNITS_CU_DO_REPLACE_CARGO: i32 = 31;
-pub const EE_UNITS_CU_DO_UNLOAD_CARGO_AT: i32 = 32;
-pub const EE_UNITS_CU_DO_UNLOAD_CARGO_AT_TILE: i32 = 33;
-pub const EE_UNITS_CU_DO_UNLOAD_CARGO_NOW: i32 = 34;
-pub const EE_UNITS_CU_DO_ORDER_REPAIR: i32 = 35;
-pub const EE_UNITS_CU_DO_ADD_BUILD_TARGET: i32 = 36;
-pub const EE_UNITS_CU_DO_ADD_CONTACT: i32 = 37;
-
 /// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
 const TECH_NONE: i64 = 100000;
 const AI_KIND_HERO: i64 = 0x1b;
@@ -724,69 +704,6 @@ pub fn add_contact<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
         sa(h, EE_UNITS_CU_REFERENCE, unit, other);
         h.write_record(unit, Change::Field(Field::AddContact(other)));
     }
-}
-
-/// Runs body `what` (`EE_UNITS_CU_DO_*` from 20) on `unit`; `None` for another body.
-pub fn run<H: CuCargoHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, c: i64) -> Option<i64> {
-    Some(match what {
-        EE_UNITS_CU_DO_UPDATE_JIT => {
-            update_jit(h, unit);
-            0
-        }
-        EE_UNITS_CU_DO_CANCEL_QUEUED_PRODUCTION => {
-            cancel_queued_production(h, unit);
-            0
-        }
-        EE_UNITS_CU_DO_TOGGLE_JIT => {
-            toggle_jit(h, unit);
-            0
-        }
-        EE_UNITS_CU_DO_REMOVE_RESEARCH => {
-            remove_research(h, unit, a, b);
-            0
-        }
-        EE_UNITS_CU_DO_REPLACE_RESEARCH => {
-            replace_research(h, unit, a, b);
-            0
-        }
-        EE_UNITS_CU_DO_QUEUE_RESEARCH => {
-            queue_research(h, unit, a, b != 0);
-            0
-        }
-        EE_UNITS_CU_DO_LOAD_CARGO => load_cargo(h, unit, a as u64, b != 0, c != 0),
-        EE_UNITS_CU_DO_GARRISON_UNIT => i64::from(garrison_unit(h, unit, a as u64)),
-        EE_UNITS_CU_DO_ADD_GARRISON => i64::from(add_garrison(h, unit, a, b)),
-        EE_UNITS_CU_DO_KILL_CARGO => {
-            kill_cargo(h, unit);
-            0
-        }
-        EE_UNITS_CU_DO_RELEASE_CARGO => {
-            release_cargo(h, unit, a as u64);
-            0
-        }
-        EE_UNITS_CU_DO_REPLACE_CARGO => {
-            replace_cargo(h, unit, a as u64, b as u64);
-            0
-        }
-        EE_UNITS_CU_DO_UNLOAD_CARGO_AT_TILE => {
-            unload_cargo_at_tile(h, unit, a, b, c != 0);
-            0
-        }
-        EE_UNITS_CU_DO_UNLOAD_CARGO_NOW => i64::from(unload_cargo_now(h, unit, a as u64)),
-        EE_UNITS_CU_DO_ORDER_REPAIR => {
-            order_repair(h, unit, a as u64);
-            0
-        }
-        EE_UNITS_CU_DO_ADD_BUILD_TARGET => {
-            add_build_target(h, unit, a as u64);
-            0
-        }
-        EE_UNITS_CU_DO_ADD_CONTACT => {
-            add_contact(h, unit, a as u64);
-            0
-        }
-        _ => return crate::units::cu_misc::run(h, what, unit, a, b),
-    })
 }
 
 #[cfg(test)]

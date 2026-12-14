@@ -21,9 +21,6 @@ pub(crate) fn shot_op(
     op: i32,
     arg: i32,
 ) -> Option<i32> {
-    use crate::units::cu_body::game::ee_units_cu_body;
-    use crate::units::cu_body::*;
-    use crate::units::cu_cargo::*;
     let p = |h: u64| core::ptr::with_exposed_provenance_mut::<c_void>(h as usize);
     let null = |q: *mut c_void| i32::from(!q.is_null());
     Some(match op {
@@ -69,12 +66,21 @@ pub(crate) fn shot_op(
         // ---- operations
         // `theClass->CreateRemainsUnit(theUnit)` (its inline body's one call)
         EE_COMBAT_SHOT_CREATE_REMAINS => {
-            let w = crate::units::uc_create::EE_UNITS_UC_DO_CREATE_REMAINS_UNIT;
-            crate::units::uc_create::game::call(w, [class, unit, 0], [0, 0], None, None);
+            crate::units::uc_create::create_remains_unit(
+                &mut crate::units::uc_body::game::Game::default(),
+                class,
+                unit,
+            );
             0
         }
         EE_COMBAT_SHOT_SET_ANIMATION => {
-            ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, p(unit), i64::from(arg), -1, 0);
+            crate::units::cu_body::set_animation(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                i64::from(arg),
+                -1,
+                false,
+            );
             0
         }
         EE_COMBAT_SHOT_SET_ROTTING
@@ -94,7 +100,7 @@ pub(crate) fn shot_op(
             0
         }
         EE_COMBAT_SHOT_KILL_CARGO => {
-            ee_units_cu_body(EE_UNITS_CU_DO_KILL_CARGO, p(unit), 0, 0, 0);
+            crate::units::cu_cargo::kill_cargo(&mut crate::units::cu_body::game::Game::default(), unit);
             0
         }
         EE_COMBAT_SHOT_FIRE_SHOT => {
@@ -102,12 +108,15 @@ pub(crate) fn shot_op(
             0
         }
         EE_COMBAT_SHOT_SET_HIT_POINTS => {
-            let w = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-            crate::units::eu_body::game::ee_units_eu_body(w, p(unit), i64::from(arg), 0, 0);
+            crate::units::eu_body::game::set_hit_points(unit, i64::from(arg));
             0
         }
         EE_COMBAT_SHOT_START_ACTION => {
-            ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(unit), arg as i32 as i64, 0, 0);
+            crate::units::cu_body::start_action(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                arg as i32 as i64,
+            );
             0
         }
         EE_COMBAT_SHOT_ACTION_CHANGED => {
@@ -122,8 +131,7 @@ pub(crate) fn shot_op(
             0
         }
         EE_COMBAT_SHOT_ORBITALS => {
-            let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_UPDATE_ORBITALS;
-            crate::units::uc_rest::game::call(w, (0, unit), (0, 0, 0));
+            crate::units::uc_rest::update_orbitals(&mut crate::units::uc_body::game::Game::default(), unit);
             0
         }
         EE_COMBAT_SHOT_EFFECTS => {
@@ -132,9 +140,7 @@ pub(crate) fn shot_op(
             0
         }
         EE_COMBAT_SHOT_SET_OPACITY => {
-            let mut f = [f32::from_bits(arg as u32), 0.0, 0.0];
-            let w = crate::units::uca_air::EE_UNITS_UCA_DO_OPACITY_CHAIN;
-            crate::units::uca_air::game::run_uca(w, (0, unit), &mut f);
+            crate::units::uca_air::opacity_chain(unit, f32::from_bits(arg as u32));
             0
         }
         _ => return None,

@@ -7,9 +7,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::cu_body::*;
-use crate::units::cu_cargo::{
-    CuCargoHost, EE_UNITS_CU_REFERENCE, EE_UNITS_CU_UNIT_ACTION_CHANGED, EE_UNITS_CU_UNIT_START_ACTION,
-};
+use crate::units::cu_cargo::{EE_UNITS_CU_REFERENCE, EE_UNITS_CU_UNIT_ACTION_CHANGED, EE_UNITS_CU_UNIT_START_ACTION};
 use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
 // ---- the statements (from 300)
@@ -72,20 +70,6 @@ pub const EE_UNITS_CU_FLEE_GOAL: i32 = 376;
 
 /// `mGoalQueues[0].mGoals.size()`
 pub const EE_UNITS_CU_FIRST_QUEUE_LEN: i32 = 381;
-
-// ---- the bodies (from 40)
-pub const EE_UNITS_CU_DO_TAKE_OFF_MAP: i32 = 40;
-pub const EE_UNITS_CU_DO_UPDATE_WATER_STATE: i32 = 41;
-pub const EE_UNITS_CU_DO_LOAD_MEDIA: i32 = 42;
-pub const EE_UNITS_CU_DO_SET_DISABLED: i32 = 43;
-pub const EE_UNITS_CU_DO_UPDATE_CAMOUFLAGE: i32 = 44;
-pub const EE_UNITS_CU_DO_SET_GATHERED_RESOURCE: i32 = 45;
-pub const EE_UNITS_CU_DO_PLAY_EFFECT: i32 = 46;
-pub const EE_UNITS_CU_DO_RELEASE_FIRE_EFFECT: i32 = 47;
-pub const EE_UNITS_CU_DO_HALT: i32 = 48;
-pub const EE_UNITS_CU_DO_FLEE_AFTER_CALAMITY: i32 = 49;
-pub const EE_UNITS_CU_DO_LINK_PART: i32 = 50;
-pub const EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE: i32 = 51;
 
 const GOAL_CAST_CALAMITY: i64 = 11;
 const ACTION_IDLE: i64 = 5000;
@@ -414,26 +398,6 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
         h.refresh_goals(unit);
         h.refresh_active_goal(unit);
     }
-}
-
-/// Runs body `what` (`EE_UNITS_CU_DO_*` from 40) on `unit`; `None` for another body.
-pub fn run<H: CuCargoHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64) -> Option<i64> {
-    match what {
-        EE_UNITS_CU_DO_TAKE_OFF_MAP => take_off_map(h, unit),
-        EE_UNITS_CU_DO_UPDATE_WATER_STATE => update_water_state(h, unit, a != 0),
-        EE_UNITS_CU_DO_LOAD_MEDIA => load_media(h, unit, a != 0),
-        EE_UNITS_CU_DO_SET_DISABLED => set_disabled(h, unit, a != 0, b),
-        EE_UNITS_CU_DO_UPDATE_CAMOUFLAGE => update_camouflage(h, unit, a),
-        EE_UNITS_CU_DO_SET_GATHERED_RESOURCE => set_gathered_resource(h, unit, a as u64),
-        EE_UNITS_CU_DO_PLAY_EFFECT => play_effect(h, unit, a),
-        EE_UNITS_CU_DO_RELEASE_FIRE_EFFECT => release_fire_effect(h, unit),
-        EE_UNITS_CU_DO_HALT => halt(h, unit),
-        EE_UNITS_CU_DO_FLEE_AFTER_CALAMITY => flee_after_calamity(h, unit, a),
-        EE_UNITS_CU_DO_LINK_PART => link_part(h, unit, a as u64),
-        EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE => clear_goal_queue(h, unit, a),
-        _ => return None,
-    }
-    Some(0)
 }
 
 #[cfg(test)]

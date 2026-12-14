@@ -501,11 +501,6 @@ pub mod game {
         }
     }
 
-    /// `ee_units_cu_body(what, ComplexOf(unit), a, b, 0)` (units round 19: were EEGroup.cpp's shims)
-    fn cu_body(what: i32, unit: u32, a: i64, b: i64) {
-        crate::units::cu_body::game::run_body(what, by_id(unit) as u64, (a, b, 0));
-    }
-
     fn view_of<R>(id: u32, f: impl FnOnce(&crate::world::UnitView) -> R) -> Option<R> {
         if id == u32::MAX {
             return None;
@@ -752,10 +747,18 @@ pub mod game {
             uh::sort_farms(&mut UhGame::default(), farms, x, y, greater)
         }
         fn unit_add_farm_target(&mut self, unit: u32, target: u32) {
-            cu_body(crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_BUILD_TARGET, unit, by_id(target) as i64, 0)
+            crate::units::cu_cargo::add_build_target(
+                &mut crate::units::cu_body::game::Game::default(),
+                by_id(unit) as u64,
+                by_id(target) as u64,
+            )
         }
         fn unit_order_build(&mut self, unit: u32, target: u32) {
-            cu_body(crate::units::cu_cargo::EE_UNITS_CU_DO_ORDER_REPAIR, unit, by_id(target) as i64, 0)
+            crate::units::cu_cargo::order_repair(
+                &mut crate::units::cu_body::game::Game::default(),
+                by_id(unit) as u64,
+                by_id(target) as u64,
+            )
         }
         fn unit_start_action(&mut self, unit: u32, action: i32) {
             uh::unit_start_action(&mut UhGame::default(), unit, action)
@@ -778,7 +781,11 @@ pub mod game {
             ) != 0
         }
         fn unit_drop_gathered(&mut self, unit: u32) {
-            cu_body(crate::units::cu_misc::EE_UNITS_CU_DO_SET_GATHERED_RESOURCE, unit, 0, 0)
+            crate::units::cu_misc::set_gathered_resource(
+                &mut crate::units::cu_body::game::Game::default(),
+                by_id(unit) as u64,
+                0,
+            )
         }
         fn work_farm(&mut self, farm: u32, unit: u32) {
             // `EEWorkFarm(ComplexOf(farm), ComplexOf(unit))` (uu_body.rs)
@@ -863,7 +870,7 @@ pub mod game {
             go::remove_unit(&mut GameGroups, grp(group), complex)
         }
         fn unit_clear_goals(&mut self, unit: u32) {
-            cu_body(crate::units::cu_life::EE_UNITS_CU_DO_CLEAR_GOALS, unit, 0, 0)
+            crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), by_id(unit) as u64, 0)
         }
         fn object_hit_points(&mut self, unit: u32) -> i64 {
             view_of(unit, |u| u.hit_points()).unwrap_or(0)
@@ -928,7 +935,11 @@ pub mod game {
         }
         fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
             // (the queue an `unsigned long`)
-            cu_body(crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, unit, queue as u32 as i64, 0)
+            crate::units::cu_misc::clear_goal_queue(
+                &mut crate::units::cu_body::game::Game::default(),
+                by_id(unit) as u64,
+                queue as u32 as i64,
+            )
         }
         fn unit_clear_all_goal_queues(&mut self, unit: u32) {
             crate::units::cu_small::game::run_small(
@@ -1006,7 +1017,10 @@ pub mod game {
             crate::units::goals::ee_units_unit_refresh_active_goal(object);
         }
         fn unit_clear_build_targets(&mut self, unit: u32) {
-            cu_body(crate::units::cu_world::EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS, unit, 0, 0)
+            crate::units::cu_world::clear_build_targets(
+                &mut crate::units::cu_body::game::Game::default(),
+                by_id(unit) as u64,
+            )
         }
         fn unit_action_changed(&mut self, unit: u32) {
             let complex = by_id(unit);
@@ -1025,7 +1039,7 @@ pub mod game {
             );
         }
         fn unit_halt(&mut self, unit: u32) {
-            cu_body(crate::units::cu_misc::EE_UNITS_CU_DO_HALT, unit, 0, 0)
+            crate::units::cu_misc::halt(&mut crate::units::cu_body::game::Game::default(), by_id(unit) as u64)
         }
         fn unit_load_traits(&mut self, unit: u32) -> u8 {
             uh::unit_load_traits(&mut UhGame::default(), unit)

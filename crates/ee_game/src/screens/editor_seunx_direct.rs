@@ -17,7 +17,6 @@ mod sys {
     pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
     pub(crate) use crate::gamecpp::ghost_preview::{preview_at, preview_gate_at};
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create_gate;
-    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
 }
 
 static SEUNX_TILES: std::sync::Mutex<Vec<[i32; 2]>> = std::sync::Mutex::new(Vec::new());
@@ -71,7 +70,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
     use crate::screens::editor_unit::*;
     use crate::screens::editor_whole::*;
     use crate::screens::game_actions::{EE_SCREENS_GA_EDITOR_CLICK, EE_SCREENS_GA_EDITOR_LASSO};
-    use ee_sim::units::ucb_gate::{EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS, EE_UNITS_UCB_DO_FIND_GATE_WALL};
+    use ee_sim::units::ucb_gate::{self, game::GameG};
     let mut slot = |v: usize| *out = v;
     let mouse = || crate::gamecpp::msg_direct::mouse_position();
     match op {
@@ -79,14 +78,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS => {
             let g = unit_gate(p[0]).snapshot();
             let player = g_player(g.player as u32 as usize) as u64;
-            let what = EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS;
-            ee_sim::units::ucb_gate::game::ee_units_ucb_gate(
-                what,
-                (0, 0),
-                (player, g.wall_type as i32 as i64, 0),
-                0.0,
-                None,
-            );
+            ucb_gate::clear_gate_highlights(&mut GameG, player, g.wall_type as i32 as i64);
         }
         EE_SCREENS_SEUN_OP_GATE_PLAYER => {
             let g = unit_gate(p[1]).snapshot();
@@ -140,10 +132,11 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => sys::preview_at(mouse()),
         EE_SCREENS_SEUNX_PREVIEW_GATE => sys::preview_gate_at(mouse(), &mut i[2]),
         EE_SCREENS_SEUNX_FIND_GATE_WALL => {
-            let tile = (i[0] as i32 as u32 as i64) | ((i[1] as i32 as u32 as i64) << 32);
-            let what = EE_UNITS_UCB_DO_FIND_GATE_WALL;
-            let r = ee_sim::units::ucb_gate::game::ee_units_ucb_gate(what, (0, 0), (0, tile, 0), 0.0, Some(&mut i[2]));
-            return Some((r != 0) as i32);
+            let Some(dir) = ucb_gate::find_gate_wall(&mut GameG, [i[0], i[1]]).filter(|d| *d >= 0) else {
+                return Some(0);
+            };
+            i[2] = dir as i32;
+            return Some(1);
         }
         EE_SCREENS_SEUNX_CREATE_GATE => {
             let g = unit_gate(p[1]).snapshot();
@@ -157,7 +150,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         EE_SCREENS_SEUNX_PICK_UNIT => slot(pick_unit(f[0], f[1])),
         EE_SCREENS_SEUNX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(p[1] as _),
         EE_SCREENS_SEUNX_UNIT_KILL => {
-            sys::ee_units_unit_call(ee_sim::units::unit_calls::EE_UNITS_VC_KILL, p[1] as *mut c_void, 0, 0, 0, 0);
+            ee_sim::units::unit_calls::game::kill(p[1] as u64, false, false, false);
         }
         EE_SCREENS_SEUNX_L_DOUBLE => return Some(crate::screens::input_direct::mouse_left_just_double_pressed() as i32),
         EE_SCREENS_SEUNX_KEY_DELETE => slot(crate::screens::input_direct::key(0xd3).0),
