@@ -371,42 +371,6 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 0
             }
             EE_UNITS_EU_IS_FOUNDATION => is_foundation(unit),
-            EE_UNITS_EU_SIGHT_MOVED => {
-                if let Some((true, tx, ty)) = with_unit(unit, |u| {
-                    (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, u.rts.mTileX as i64, u.rts.mTileY as i64)
-                }) {
-                    crate::units::cu_world::game::ee_units_cu_sight_moved(p(unit), tx, ty, b, c);
-                }
-                0
-            }
-            EE_UNITS_EU_REMOVE_FROM_REGION => crate::units::uck_dispatch::game::run_dispatch(
-                EE_UNITS_BODY_REMOVE_FROM_REGION,
-                (class(unit), 0),
-                (unit, 0, 0),
-                None,
-            ),
-            EE_UNITS_EU_REMOVE_FROM_TILE => crate::units::uck_dispatch::game::run_dispatch(
-                EE_UNITS_BODY_REMOVE_FROM_TILE,
-                (class(unit), 0),
-                (unit, 0, 0),
-                None,
-            ),
-            EE_UNITS_EU_ADD_TO_TILE => crate::units::uck_dispatch::game::run_dispatch(
-                EE_UNITS_BODY_ADD_TO_TILE,
-                (class(unit), 0),
-                (unit, 0, 0),
-                None,
-            ),
-            EE_UNITS_EU_ADD_TO_REGION => crate::units::uck_dispatch::game::run_dispatch(
-                EE_UNITS_BODY_ADD_TO_REGION,
-                (class(unit), 0),
-                (unit, 0, 0),
-                None,
-            ),
-            EE_UNITS_EU_UPDATE_HIDDEN => {
-                crate::units::hidden::ee_units_update_hidden(unit);
-                0
-            }
             EE_UNITS_EU_SIGHT_OFF_HERE => sight_here(unit, false),
             EE_UNITS_EU_SIGHT_ON_HERE => sight_here(unit, true),
             // eu_more.rs's
@@ -933,5 +897,120 @@ pub(in crate::units) fn cu_fwd(
             // units round 21 (fork C): the statements whose callee is Rust (host_fwd.rs)
             _ => return crate::units::host_fwd::cu(geometry, op, unit, a, b, c, fl),
         })
+    }
+}
+
+/// The unit remains a handle across visibility and placement callbacks.
+pub(super) struct MovingUnit(pub(super) u64);
+impl Relocation for MovingUnit {
+    fn prepare(&mut self, origin: &MoveOrigin, (x, y): (i64, i64)) {
+        use crate::app::minimap::live::{move_unit, Movement};
+        use crate::units::{cu_view, host_fwd, player_lists, rec};
+        let unit = self.0;
+        let (tx, ty) = origin.coords;
+        if x == crate::units::eu_body::OFF_MAP {
+            let player = rec::unit_player_handle(unit);
+            let time = if host_fwd::physics() != 0 { cu_view::game_time() as u32 } else { 0 };
+            player_lists::player_off_map(
+                player,
+                player_lists::OffMapOp::Add { unit, x: tx as i32, y: ty as i32, time },
+            );
+        } else if tx == crate::units::eu_body::OFF_MAP {
+            player_lists::player_off_map(owner(unit), player_lists::OffMapOp::Remove { unit });
+        }
+        if origin.complex {
+            cu_view::UnitEdit::KeepCollisionCount.apply(unit);
+            cu_view::UnitEdit::ClearCollisionCount.apply(unit);
+        }
+        if with_unit(unit, |u| u.unit.mHitPoints != 0).unwrap_or(false)
+            && !cu_view::current_player().is_some_and(|p| crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, p) != 0)
+            && (cu_view::current_player() == Some(rec::unit_player_handle(unit)) || is_foundation(unit) == 0)
+        {
+            move_unit(unit, Movement::MoveTo([x as i32, y as i32]));
+        }
+        if let Some((true, tx, ty)) =
+            with_unit(unit, |u| (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, u.rts.mTileX, u.rts.mTileY))
+        {
+            crate::units::cu_world::game::ee_units_cu_sight_moved(p(unit), i64::from(tx), i64::from(ty), x, y);
+        }
+    }
+    fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool {
+        use crate::units::{rec, uck_dispatch::game::run_dispatch};
+        let unit = self.0;
+        let Some(same_region) = rec::with_unit_and_class(unit, |w, u, c| {
+            let map = w.map()?;
+            map.tile_at_pos(u.rts.mTile?)?;
+            if c.is_some_and(|c| c.fields.mTileSize > 1) {
+                return Some(false);
+            }
+            let size = map
+                .unit_regions_ref()
+                .filter(|_| map.unit_regions_handle() == origin.regions as usize)
+                .map_or(0, |r| r.size() as i32);
+            Some(
+                within_region(origin.coords, to, size)
+                    && crate::world::WorldView::from_world(w).is_some_and(|v| !v.rts().get().mMap.is_null())
+                    && map.tile(i64::from(to.0 as u32), i64::from(to.1 as u32)).is_some(),
+            )
+        })
+        .flatten() else {
+            return false;
+        };
+        if !same_region {
+            run_dispatch(EE_UNITS_BODY_REMOVE_FROM_REGION, (class(unit), 0), (unit, 0, 0), None);
+            if rec::with_unit_class(unit, |_, c| c.fields.mInfluence != 0).unwrap_or(false) {
+                crate::units::host_fwd::update_influence(unit, None);
+            }
+        }
+        run_dispatch(EE_UNITS_BODY_REMOVE_FROM_TILE, (class(unit), 0), (unit, 0, 0), None);
+        same_region
+    }
+    fn relocate(&mut self, to: (i64, i64)) -> Option<bool> {
+        use crate::units::{cu_view, rec};
+        const AIR: u8 = 1;
+        let unit = self.0;
+        rec::with_unit_mut(unit, |u| set_moved_coordinates(u, to));
+        if to.0 != crate::units::eu_body::OFF_MAP
+            && rec::with_unit_class(unit, |_, c| {
+                let k = &c.fields;
+                k.mIsObstacle && k.mDomains & AIR == 0 && !k.mIsProjectile && k.mMaxVelocity == 0.0
+            })
+            .unwrap_or(false)
+        {
+            crate::units::hidden::ee_units_update_hidden(unit);
+        }
+        let has_map = rec::with_unit_and_class(unit, |w, _, _| {
+            crate::world::WorldView::from_world(w).is_some_and(|v| !v.rts().get().mMap.is_null())
+        })
+        .unwrap_or(false);
+        if !has_map {
+            return None;
+        }
+        cu_view::UnitEdit::Tile(to.0 as u32, to.1 as u32).apply(unit);
+        Some(with_unit(unit, |u| u.rts.mTile.is_some()).unwrap_or(false))
+    }
+    fn enter(&mut self, origin: &MoveOrigin, to: (i64, i64), same_region: bool) {
+        use crate::units::{rec, uck_dispatch::game::run_dispatch};
+        let unit = self.0;
+        run_dispatch(EE_UNITS_BODY_ADD_TO_TILE, (class(unit), 0), (unit, 0, 0), None);
+        if !same_region {
+            run_dispatch(EE_UNITS_BODY_ADD_TO_REGION, (class(unit), 0), (unit, 0, 0), None);
+            if rec::with_unit_class(unit, |_, c| c.fields.mInfluence != 0).unwrap_or(false) {
+                crate::units::host_fwd::update_influence(unit, Some((to.0 as i32, to.1 as i32)));
+            }
+        }
+        if !origin.on_tile
+            && origin.complex
+            && rec::with_unit_and_class(unit, |w, u, c| {
+                u.unit.mComplexUnit.and_then(|id| w.units().get(id)).is_none_or(|cx| cx.complex.mPreviousPart.is_none())
+                    && (c.is_none_or(|c| !c.fields.mIsInactive) || u.unit.mHitPoints <= 0)
+            })
+            .unwrap_or(false)
+        {
+            crate::app::active_ffi::queue_unit(rec::complex_handle(unit), true);
+        }
+    }
+    fn resort(&mut self) {
+        super::placement::resort(self.0)
     }
 }
