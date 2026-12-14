@@ -57,13 +57,13 @@ impl PathToward for Mock {
 
 #[test]
 fn a_footprint_is_walked_from_its_own_tile() {
-    let mut h = Mock::default().tile_size(2).answer(EE_UNITS_UC_GET_TILE, 9);
+    let mut h = Mock::default().tile_size(2).with_tile(9);
     h.ground.at = [5, 6];
     ambient_tiles(&mut h, 1, 2, true);
-    let tiles: Vec<(i64, i64)> = h.args(EE_UNITS_UC_GET_TILE).iter().map(|e| (e.1, e.2)).collect();
+    let tiles: Vec<(i64, i64)> = h.tile_queries.iter().map(|&[x, y]| (i64::from(x), i64::from(y))).collect();
     assert_eq!(tiles, [(5, 6), (5, 7), (6, 6), (6, 7)]);
     assert_eq!(h.ground.tiles, [(9, 2, true); 4]);
-    let mut h = Mock::default().tile_size(1).answer(EE_UNITS_UC_GET_TILE, 9);
+    let mut h = Mock::default().tile_size(1).with_tile(9);
     ambient_tiles(&mut h, 1, 2, false);
     assert_eq!(h.ground.tiles, [(9, 2, false)]);
 }
@@ -73,7 +73,7 @@ fn a_resource_queued_for_deletion_stays_off_its_tiles() {
     let mut h = Mock::default().tile_size(1);
     h.ground.queued = true;
     resource_add(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UC_GET_TILE));
+    assert!(h.tile_queries.is_empty());
 }
 
 #[test]

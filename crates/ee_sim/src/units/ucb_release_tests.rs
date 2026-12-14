@@ -226,9 +226,7 @@ fn a_released_unit_copies_its_own_queue_and_takes_off() {
 
 #[test]
 fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
-    let mut h = airfield(
-        Mock::default().with_first_goal(5).answer(EE_UNITS_UC_GET_TILE, 9).answer(EE_UNITS_UC_NEW_LOCATION, 55),
-    );
+    let mut h = airfield(Mock::default().with_first_goal(5).with_tile(9).answer(EE_UNITS_UC_NEW_LOCATION, 55));
     h.building.passengers[0].1 = Passenger {
         id: 12,
         human: true,
@@ -310,11 +308,7 @@ fn an_off_map_building_gets_the_sentinel() {
 
 #[test]
 fn a_mine_ties_to_the_first_resource_it_can_gather() {
-    let mut h = Mock::default()
-        .tile_size(2)
-        .answer(EE_UNITS_UC_SIMPLE_CREATE, 50)
-        .answer(EE_UNITS_UC_GET_TILE, 9)
-        .units_at(9, &[77, 78]);
+    let mut h = Mock::default().tile_size(2).answer(EE_UNITS_UC_SIMPLE_CREATE, 50).with_tile(9).units_at(9, &[77, 78]);
     let mine = mining_create_unit_at(&mut h, 1, GeTransformation::IDENTITY.m, 2, false, 0);
     assert_eq!(mine, 50);
     assert_eq!(h.building.mine, Some((50, 77)));

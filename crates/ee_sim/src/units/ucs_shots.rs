@@ -285,7 +285,7 @@ pub fn on_target_tiles<H: UcHost + ?Sized>(h: &mut H, unit: u64, target: u64) ->
                 let mut y = s.a(EE_UNITS_UCS_TILE_Y_OF, part) as u32;
                 let end_y = y.wrapping_add(size as u32);
                 while y < end_y && !result {
-                    result = tile == s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x as i32), i64::from(y as i32));
+                    result = tile as u64 == s.h.tile_at([x as i32, y as i32]);
                     y = y.wrapping_add(1);
                 }
                 x = x.wrapping_add(1);

@@ -118,9 +118,6 @@ pub const EE_UNITS_UC_PRODUCER_IS_CURRENT: i32 = 164;
 pub const EE_UNITS_UC_CREATION_SOUND: i32 = 165;
 /// `gSoundManager->Play(sound a's sample, its volume, 0, 1, false, NULL)`
 pub const EE_UNITS_UC_PLAY_SAMPLE: i32 = 166;
-/// `unit->GetTileX()`, `unit->GetTileY()`
-pub const EE_UNITS_UC_PRODUCER_TILE_X: i32 = 167;
-pub const EE_UNITS_UC_PRODUCER_TILE_Y: i32 = 168;
 
 const UNIT_TYPE_CP_MISSILE_BASE: i64 = 0x2ed;
 const UNIT_TYPE_AIRPORT: i64 = 0x42;
@@ -322,12 +319,13 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
         } else if domains & MOVEMENT_SPACE != 0 {
             p.h.dock_ship_placement(goal_point, made, unit, have_goal_point, false, &mut placement)
         } else {
+            let [x, y] = p.h.tile_coords(p.unit).map(|v| v as u32);
             let find = FindPlacement {
                 point: goal_point,
                 unit: 0,
                 class: made,
-                x: p.s(EE_UNITS_UC_PRODUCER_TILE_X) as u32,
-                y: p.s(EE_UNITS_UC_PRODUCER_TILE_Y) as u32,
+                x,
+                y,
                 size: p.h.class_profile(p.class).tile_size,
                 rings,
                 flags: [p.s(EE_UNITS_UC_IS_HUMAN) == 0, false, have_goal_point, false],

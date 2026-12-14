@@ -181,8 +181,6 @@ pub const EE_UNITS_UC_STATS_SCALE: i32 = 364;
 pub const EE_UNITS_UC_STATS_SCALE_FIELD: i32 = 365;
 /// `EECombatChainCapture(a, launch input b, the chain, launch output c)`
 pub const EE_UNITS_UC_CHAIN_CAPTURE: i32 = 369;
-/// `gWorld.mMap->GetTile(b, c)`
-pub const EE_UNITS_UC_GET_TILE: i32 = 370;
 /// the closest tile to `f[0..3]` from (`b`, `c`): `gWorld.mMap->GetClosestTile`, into the tile scratch
 pub const EE_UNITS_UC_CLOSEST_TILE: i32 = 371;
 /// the tile scratch's x
@@ -597,8 +595,7 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
     {
         let mut s = S { h: &mut *h, class, unit };
         farm_class = s.b(EE_UNITS_UC_CLASS_AT, farm_type) as u64;
-        center_x = s.s(EE_UNITS_UC_PRODUCER_TILE_X);
-        center_y = s.s(EE_UNITS_UC_PRODUCER_TILE_Y);
+        [center_x, center_y] = s.h.tile_coords(s.unit).map(i64::from);
         size = i64::from(s.h.class_profile(farm_class).tile_size);
         player_id = s.a(EE_UNITS_UC_PLAYER_ID, player);
         if s.ab(EE_UNITS_UC_CAN_PRODUCE, player, farm_class as i64) == 0 {
@@ -667,7 +664,7 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
         if remains == 0 {
             return;
         }
-        tile = (s.s(EE_UNITS_UC_PRODUCER_TILE_X), s.s(EE_UNITS_UC_PRODUCER_TILE_Y));
+        tile = s.h.tile_coords(s.unit);
         size = i64::from(s.h.class_profile(s.class).tile_size);
         human = s.s(EE_UNITS_UC_IS_HUMAN) != 0;
     }
@@ -675,8 +672,8 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
         point: position(&t),
         unit: 0,
         class: remains,
-        x: tile.0 as u32,
-        y: tile.1 as u32,
+        x: tile[0] as u32,
+        y: tile[1] as u32,
         size: size as i32,
         rings: 1,
         flags: [!human, false, false, false],
@@ -822,7 +819,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     let mut s = S { h, class, unit };
     let mut x = i64::from(out.tile[0]);
     let mut y = i64::from(out.tile[1]);
-    if s.abc(EE_UNITS_UC_GET_TILE, 0, x, y) == 0 {
+    if s.h.tile_at([x as i32, y as i32]) == 0 {
         let mut p = position(&t);
         s.point(EE_UNITS_UC_CLOSEST_TILE, 0, x, y, &mut p);
         x = s.s(EE_UNITS_UC_TILE_OUT_X);
@@ -951,8 +948,7 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
     if s.h.current_goal(s.unit) == 0 {
         s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(0));
         s.s(EE_UNITS_UC_DROP_PATH);
-        let x = s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 as f32 + 0.5;
-        let y = s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as i32 as f32 + 0.5;
+        let [x, y] = s.h.tile_coords(s.unit).map(|v| v as f32 + 0.5);
         let z = if s.s(EE_UNITS_UC_CAN_FLY) == 1 {
             s.float(EE_UNITS_UC_HEIGHT_FIELD, 0, 0)
         } else {
@@ -962,8 +958,7 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         let goal = s.f(EE_UNITS_UC_NEW_LOCATION, 0, 0, 0, &mut f);
         s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
     } else {
-        let tx = s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 as f32 + 0.5;
-        let ty = s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as i32 as f32 + 0.5;
+        let [tx, ty] = s.h.tile_coords(s.unit).map(|v| v as f32 + 0.5);
         let mut here = [0.0f32; 3];
         s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut here);
         let target = [tx, ty, here[2]];

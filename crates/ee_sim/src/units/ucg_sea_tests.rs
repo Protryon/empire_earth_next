@@ -72,7 +72,7 @@ fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
 
 #[test]
 fn a_submarine_joins_its_tile_as_its_complex_unit() {
-    let mut h = Mock::default().with_complex(8).answer(EE_UNITS_UC_GET_TILE, 5);
+    let mut h = Mock::default().with_complex(8).with_tile(5);
     submerged_add_to_tile(&mut h, 1, 7);
     assert_eq!(h.ground.tiles, [(5, 8, true)]);
     let mut h = Mock::default().with_complex(8);
@@ -85,7 +85,7 @@ fn a_submarine_arrives_when_slow_or_sinking() {
     let mut h = Mock::default();
     h.ground.hull.sinking = true;
     assert!(submerged_has_arrived(&mut h, 1, 2, 9.0));
-    let mut h = Mock::default().answer(EE_UNITS_UC_PRODUCER_TILE_X, 3);
+    let mut h = Mock::default().with_coords(3, 0);
     assert!(submerged_has_arrived(&mut h, 1, 2, 0.05));
     assert!(!submerged_has_arrived(&mut h, 1, 2, 0.06));
     let mut h = Mock::default();
