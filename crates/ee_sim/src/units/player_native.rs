@@ -940,7 +940,7 @@ pub fn player(
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_ACTIVATE => {
-                    (crate::host::game().ee_gamecpp_world_activate)(uv);
+                    crate::app::active_ffi::queue_unit(u0, true);
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_UNIT_PLACED => {

@@ -111,9 +111,7 @@ pub struct GameHost {
     pub goal_dump: fn(usize) -> String,
     pub ee_screens_ae_removed_from: fn(usize, usize),
     pub ee_screens_ael_keep_strongest: fn(usize),
-    /// `EEWorld::ActivateUnit`, `DeactivateUnit`, `ResortUnit` (gamecpp)
-    pub ee_gamecpp_world_activate: fn(*mut c_void),
-    pub ee_gamecpp_world_deactivate: fn(*mut c_void),
+    /// `EEWorld::ResortUnit` (gamecpp)
     pub ee_gamecpp_world_resort: fn(*mut c_void),
     pub ee_gamecpp_world_clear_ghosts: fn(*mut c_void),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),

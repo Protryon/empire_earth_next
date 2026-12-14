@@ -97,8 +97,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     goal_dump: crate::gamecpp::unit_ai_host::goal_dump,
     ee_screens_ae_removed_from: crate::screens::area_effect_ffi::ee_screens_ae_removed_from,
     ee_screens_ael_keep_strongest: crate::screens::area_effect_ffi::ee_screens_ael_keep_strongest,
-    ee_gamecpp_world_activate: crate::gamecpp::world::ee_gamecpp_world_activate,
-    ee_gamecpp_world_deactivate: crate::gamecpp::world::ee_gamecpp_world_deactivate,
     ee_gamecpp_world_resort: crate::gamecpp::world::ee_gamecpp_world_resort,
     ee_gamecpp_world_clear_ghosts: crate::gamecpp::world::ee_gamecpp_world_clear_ghosts,
     ee_gamecpp_state_doppelganger_push: crate::gamecpp::state::ee_gamecpp_state_doppelganger_push,

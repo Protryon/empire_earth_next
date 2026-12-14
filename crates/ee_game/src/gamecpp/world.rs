@@ -1276,21 +1276,6 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
     }
 }
 
-/// EEWorld::ActivateUnit: queued for activation unless NULL, without an id, a path point or already queued.
-pub fn ee_gamecpp_world_activate(cx: *mut c_void) {
-    let cx = cx as P;
-    if cx == 0 || rts(cx).mUnitID as u32 == u32::MAX || ucf(unit_class(cx)).mUnitType == UNIT_TYPE_PATH_POINT {
-        return;
-    }
-    if ee_sim::app::active_ffi::ee_app_active_activate(rts(cx).mUnitID as u32) {
-        crate::gamecpp::unit_reference(cx);
-    }
-}
-
-/// The deactivations queued before the unit had an id (`EEWorld::DeactivateUnit`), each holding a reference, in
-/// call order (was EEWorld.cpp's `sUnbornDeactivations`).
-static UNBORN: std::sync::Mutex<Vec<P>> = std::sync::Mutex::new(Vec::new());
-
 /// The active lists' reference changes (ee_sim app active.rs), applied to the unit of the id as each is made. A queued
 /// entry holds a reference, so a unit it invalidated (out of every list) is still alive and resolved (the original's
 /// queues kept pointers); an id with no unit at all is skipped.
@@ -1310,8 +1295,8 @@ fn active_refs(id: u32, delta: i32) {
 /// The active lists emptied with their references; the waiting deactivations' references go after the queues'.
 fn active_clear() {
     ee_sim::app::active::Lists::world().clear(&mut active_refs, &mut || {
-        for cx in std::mem::take(&mut *UNBORN.lock().unwrap_or_else(|e| e.into_inner())) {
-            super::app_direct::unit_dereference(cx);
+        for cx in ee_sim::app::active::Lists::world().take_unborn() {
+            super::app_direct::unit_dereference(cx as P);
         }
     });
 }
@@ -1323,32 +1308,12 @@ pub fn ee_gamecpp_world_update_active() {
     ee_sim::app::active::Lists::world().update(&mut active_refs);
 }
 
-/// EEWorld::DeactivateUnit: queued for deactivation unless a path point or already queued; a unit without an id
-/// waits by pointer (as the original's queue held it).
-pub fn ee_gamecpp_world_deactivate(cx: *mut c_void) {
-    let cx = cx as P;
-    if ucf(unit_class(cx)).mUnitType == UNIT_TYPE_PATH_POINT {
-        return;
-    }
-    let mut unborn = UNBORN.lock().unwrap_or_else(|e| e.into_inner());
-    if unborn.contains(&cx) {
-        return;
-    }
-    if rts(cx).mUnitID as u32 == u32::MAX {
-        unborn.push(cx);
-        crate::gamecpp::unit_reference(cx);
-        return;
-    }
-    if ee_sim::app::active_ffi::ee_app_active_deactivate(rts(cx).mUnitID as u32) {
-        crate::gamecpp::unit_reference(cx);
-    }
-}
-
 /// EEWorld::QueueBornDeactivations: the waiting deactivations whose units have an id now join the queue; a unit
 /// still without one is dropped.
 pub fn ee_gamecpp_world_queue_born() {
-    let waiting = std::mem::take(&mut *UNBORN.lock().unwrap_or_else(|e| e.into_inner()));
+    let waiting = ee_sim::app::active::Lists::world().take_unborn();
     for cx in waiting {
+        let cx = cx as P;
         if rts(cx).mUnitID as u32 == u32::MAX
             || !ee_sim::app::active_ffi::ee_app_active_deactivate(rts(cx).mUnitID as u32)
         {

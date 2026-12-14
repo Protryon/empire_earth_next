@@ -49,3 +49,19 @@ fn clear_drops_every_reference_in_the_cs_order() {
     s.set_active(4, false);
     assert!(l.borrow().active.is_empty());
 }
+
+#[test]
+fn pending_deactivation_holds_one_reference_until_the_unit_has_an_id() {
+    let (l, o) = (RefCell::new(ActiveLists::new()), RefCell::new(UpdateOrder::new()));
+    let s = Lists::Local { lists: &l, order: &o };
+    assert!(s.deactivate_unit(10, u32::MAX));
+    assert!(!s.deactivate_unit(10, u32::MAX));
+    assert!(s.deactivate_unit(20, u32::MAX));
+    assert!(!s.deactivate_unit(10, 4));
+    assert!(s.list(2).is_empty());
+    assert_eq!(s.take_unborn(), [10, 20]);
+    assert!(s.deactivate(4));
+    assert!(!s.deactivate_unit(10, 4));
+    assert_eq!(s.list(2), [4]);
+    assert!(s.take_unborn().is_empty());
+}

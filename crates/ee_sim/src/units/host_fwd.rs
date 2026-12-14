@@ -779,21 +779,21 @@ pub(in crate::units) fn cu(
             });
             destroy_effect(effect.unwrap_or(0))
         }
-        // the world's activation queue (gamecpp)
+        // the world's activation queue
         EE_UNITS_CU_ACTIVATE => {
-            (crate::host::game().ee_gamecpp_world_activate)(p(unit));
+            crate::app::active_ffi::queue_unit(unit, true);
             0
         }
         EE_UNITS_CU_ACTIVATE_UNIT => {
-            (crate::host::game().ee_gamecpp_world_activate)(p(a));
+            crate::app::active_ffi::queue_unit(a, true);
             0
         }
         EE_UNITS_CU_DEACTIVATE_UNIT => {
-            (crate::host::game().ee_gamecpp_world_deactivate)(p(a));
+            crate::app::active_ffi::queue_unit(a, false);
             0
         }
         EE_UNITS_CU_DEACTIVATE_THIS => {
-            (crate::host::game().ee_gamecpp_world_deactivate)(p(unit));
+            crate::app::active_ffi::queue_unit(unit, false);
             0
         }
         EE_UNITS_CU_SWAP_KIND => (crate::host::game().ee_physics_unit_swap_kind)(p(physics()), p(unit)) as i64,
@@ -1374,7 +1374,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             0
         }
         EE_UNITS_EU_ACTIVATE_COMPLEX => {
-            (crate::host::game().ee_gamecpp_world_activate)(p(crate::units::rec::complex_handle(unit)));
+            crate::app::active_ffi::queue_unit(crate::units::rec::complex_handle(unit), true);
             0
         }
         EE_UNITS_EU_RESORT => {
@@ -1382,7 +1382,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             0
         }
         EE_UNITS_EUM_DEACTIVATE => {
-            (crate::host::game().ee_gamecpp_world_deactivate)(p(crate::units::rec::complex_handle(unit)));
+            crate::app::active_ffi::queue_unit(crate::units::rec::complex_handle(unit), false);
             0
         }
         EE_UNITS_EUM_RTS_INVALIDATE => {
