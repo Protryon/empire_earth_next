@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub launch_tags: Vec<u64>,
+    pub pitch_maps: Vec<u64>,
+    pub roll_maps: Vec<u64>,
     pub wall: bool,
     pub computer: bool,
     pub flying: Option<f32>,
@@ -166,7 +169,6 @@ pub struct Mock {
     pub sequences: BTreeMap<i32, Vec<i64>>,
     pub floats: BTreeMap<i32, [f32; 4]>,
     /// the floats each statement was handed
-    pub floats_in: Vec<(i32, [f32; 4])>,
     pub placement: bool,
     pub placements: Vec<FindPlacement>,
     pub takes: bool,
@@ -365,15 +367,8 @@ impl Mock {
     pub fn has(&self, op: i32) -> bool {
         self.count(op) > 0
     }
-    /// the position of op's first ask
-    pub fn at(&self, op: i32) -> usize {
-        self.log.iter().position(|e| e.0 == op).unwrap_or_else(|| panic!("op {op} never asked"))
-    }
     pub fn args(&self, op: i32) -> Vec<(u64, i64, i64)> {
         self.log.iter().filter(|e| e.0 == op).map(|e| (e.1, e.2, e.3)).collect()
-    }
-    pub fn floats_of(&self, op: i32) -> Vec<[f32; 4]> {
-        self.floats_in.iter().filter(|e| e.0 == op).map(|e| e.1).collect()
     }
 }
 
@@ -816,13 +811,11 @@ impl UcHost for Mock {
         axis: crate::terrain::ground::SlopeAxis,
     ) -> f32 {
         use crate::terrain::ground::SlopeAxis;
-        let op = match axis {
-            SlopeAxis::Pitch => crate::units::uc_create::EE_UNITS_UC_TERRAIN_PITCH,
-            SlopeAxis::Roll => crate::units::uc_create::EE_UNITS_UC_TERRAIN_ROLL,
-        };
-        let mut out = [0.0; 4];
-        self.uc(op, 0, 0, map, 0, 0, &mut out);
-        out[0]
+        match axis {
+            SlopeAxis::Pitch => self.pitch_maps.push(map),
+            SlopeAxis::Roll => self.roll_maps.push(map),
+        }
+        0.
     }
 
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
@@ -835,23 +828,17 @@ impl UcHost for Mock {
 
     fn capture_formula(&mut self, record: crate::combat::captured::UnitCapture<'_>) {
         use crate::combat::captured::UnitCapture;
-        let (op, a, b) = match record {
-            UnitCapture::Launch { tag, .. } => (crate::units::uc_create::EE_UNITS_UC_CHAIN_CAPTURE, u64::from(tag), 0),
+        match record {
+            UnitCapture::Launch { tag, .. } => self.launch_tags.push(u64::from(tag)),
             UnitCapture::Impact { water, .. } => {
-                self.shots.events.push(crate::units::ucs_shots::fixture::Event::Capture(water));
-                return;
+                self.shots.events.push(crate::units::ucs_shots::fixture::Event::Capture(water))
             }
-            UnitCapture::CanConvert { input, output } => {
-                self.conversion_records.push((*input, *output));
-                return;
-            }
-        };
-        self.uc(op, 0, 0, a, b, 0, &mut [0.0; 4]);
+            UnitCapture::CanConvert { input, output } => self.conversion_records.push((*input, *output)),
+        }
     }
 
     fn uc(&mut self, op: i32, _class: u64, _unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
         self.log.push((op, a, b, c));
-        self.floats_in.push((op, *f));
         if let Some(out) = self.floats.get(&op) {
             *f = *out;
         }

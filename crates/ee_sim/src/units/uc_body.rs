@@ -90,8 +90,6 @@ pub(crate) enum TickCall {
 
 /// Typed host operations that pass Rust structs/matrices by reference instead of raw stack pointers.
 pub enum UcTypedOp<'a> {
-    TickStart { unit: u64, remember: bool, out: &'a mut Option<UnitTick> },
-    SetPhysical { class: u64, unit: u64, target: u64, matrix: &'a [[f32; 4]; 4] },
 }
 
 /// Inline unit changes. Each edit targets a single unit and finishes before
@@ -1508,16 +1506,6 @@ pub trait UcHost {
     fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
         match op {
             // Hosts without arena access supply individual fields instead.
-            UcTypedOp::TickStart { .. } => 0,
-            UcTypedOp::SetPhysical { class, unit, target, .. } => self.uc(
-                crate::units::uc_create::EE_UNITS_UC_SET_PHYSICAL_LOCATION,
-                class,
-                unit,
-                target,
-                0,
-                0,
-                &mut [0.; 4],
-            ),
         }
     }
 }

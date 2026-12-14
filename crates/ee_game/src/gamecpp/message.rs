@@ -1175,7 +1175,7 @@ pub fn msg_unit_act(i: &[i64], a: P, u: P) {
             }
         }
         EE_NETMSG_ACT_REPLANT => {
-            ee_sim::units::uc_create::game::replant(unit_class(u) as u64, u as u64, a as u64);
+            ee_sim::units::uc_create::game::replant(u as u64, a as u64);
         }
         EE_NETMSG_ACT_HOME_BASE => {
             ee_sim::units::cu_world::set_home_base(

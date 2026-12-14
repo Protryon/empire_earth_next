@@ -254,7 +254,7 @@ fn an_airport_faces_its_quarter() {
     assert_eq!(h.building.built, Some(2));
     assert!(h.edited(2, UnitEdit::ResourceFrom(1)));
     assert!(h.edited(2, UnitEdit::Facing(2)));
-    assert!(h.has(EE_UNITS_UC_SET_PHYSICAL_LOCATION));
+    assert!(h.edits.iter().any(|(_, unit, edit)| *unit == 2 && matches!(edit, UnitEdit::Transform(_))));
     // BaseUnitCreated's statements ran before the resource stock
     assert!(h.edit_at(UnitEdit::HealDelayFrom(1)) <= h.edit_at(UnitEdit::ResourceFrom(1)));
 }

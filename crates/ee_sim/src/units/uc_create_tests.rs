@@ -27,8 +27,8 @@ fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
     h.leveled = Some(2.5);
     let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 1.0);
     assert_eq!(made, 80);
-    assert!(h.has(EE_UNITS_UC_TERRAIN_PITCH));
-    assert!(!h.has(EE_UNITS_UC_TERRAIN_ROLL));
+    assert_eq!(h.pitch_maps, [9]);
+    assert!(h.roll_maps.is_empty());
     assert_eq!(h.levels, [2.25]);
     let Placement::Complex { matrix, .. } = h.allocations[0].2 else { panic!() };
     assert_eq!(matrix[2][3], 2.5);
@@ -69,20 +69,20 @@ fn replant_farm_plants_the_eight_plots_around_the_unit() {
     let mut h = Mock::default().tile_size(2).with_coords(10, 20);
     h.farm = Some(0x2a);
     h.takes = true;
-    replant_farm(&mut h, 1, 2, 3);
+    replant_farm(&mut h, 2, 3);
     // the 3x3 grid from (8, 22) by steps of 2; the centre plot (10, 20) is skipped
     assert_eq!(h.spawn_tiles.len(), 8);
     assert_eq!(h.spawn_tiles[0].2, [8, 22]);
     assert_eq!(h.spawn_tiles[0].1, 0);
     assert_eq!(h.moves[0].1, [8, 22]);
-    assert!(!h.has(EE_UNITS_UC_SET_PHYSICAL_LOCATION));
+    assert!(!h.edits.iter().any(|(_, _, e)| matches!(e, UnitEdit::Transform(_))));
 }
 
 #[test]
 fn replant_farm_stops_when_the_player_cannot_produce() {
     let mut h = Mock::default().tile_size(1);
     h.takes = true;
-    replant_farm(&mut h, 1, 2, 3);
+    replant_farm(&mut h, 2, 3);
     assert!(h.spawn_tiles.is_empty());
 }
 
@@ -91,10 +91,10 @@ fn a_wall_farm_turns_its_pieces() {
     let mut h = Mock::default().tile_size(1);
     h.farm = Some(UNIT_TYPE_ROBOTIC_FARM);
     h.takes = true;
-    replant_farm(&mut h, 1, 2, 3);
+    replant_farm(&mut h, 2, 3);
     // the corner pieces (0, 2, 6, 8) are animated; the centre (4) is the unit's own tile
     assert_eq!(h.animations.iter().map(|a| a.1).collect::<Vec<_>>(), [0xb; 4]);
-    assert_eq!(h.count(EE_UNITS_UC_SET_PHYSICAL_LOCATION), 8);
+    assert_eq!(h.edits.iter().filter(|(_, _, e)| matches!(e, UnitEdit::Transform(_))).count(), 8);
 }
 
 #[test]
@@ -116,13 +116,13 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
     h.creation.creation_effect = 1;
     h.velocity = 2.5;
     launch_shot(&mut h, 1, 2, 60, [5.0, 6.0, 0.0], 0);
-    assert!(h.has(EE_UNITS_UC_CHAIN_CAPTURE));
-    assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLS);
+    assert_eq!(h.launch_tags, [TAG_CBLS]);
     assert!(h.notices.contains(&CreationEvent::Attach { unit: 90, effect: 1, keep: false }));
     assert_eq!(h.assigned, [(91, 92)]);
     assert!(h.edits.iter().any(|(_, _, e)| matches!(e, UnitEdit::Velocity(2.5))));
-    assert!(h.edits[..h.launches[0].0].iter().any(|&(_, target, edit)| target == 91
-        && matches!(edit, UnitEdit::Height(_))));
+    assert!(h.edits[..h.launches[0].0]
+        .iter()
+        .any(|&(_, target, edit)| target == 91 && matches!(edit, UnitEdit::Height(_))));
     assert_eq!(h.launches[0].1, 30);
     assert!(h.projections_to_tile.is_empty());
 }
@@ -147,7 +147,7 @@ fn without_a_turret_part_the_turret_launch_is_a_plain_shot() {
     h.velocity = 2.5;
     launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0]);
     assert_eq!(h.tag_reads, [2]);
-    assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLS);
+    assert_eq!(h.launch_tags, [TAG_CBLS]);
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn the_turret_launch_fires_from_the_part() {
     launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0]);
     assert_eq!(h.spawn_points[0].1, 2);
     assert_eq!(h.turret_reads, [2]);
-    assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLT);
+    assert_eq!(h.launch_tags, [TAG_CBLT]);
     assert!(h.notices.is_empty());
     assert!(h.edits.iter().any(|(_, _, e)| matches!(e, UnitEdit::Velocity(2.5))));
 }
@@ -190,12 +190,12 @@ fn an_icbm_dies_silently() {
 #[test]
 fn a_safe_location_is_sought_by_computer_players_only() {
     let mut h = Mock { escape: Some([1.0, 2.0]), ..Default::default() };
-    find_safe_location(&mut h, 1, 2);
+    find_safe_location(&mut h, 2);
     assert!(h.start_actions.is_empty() && h.path_drops.is_empty());
     let mut h = Mock { computer: true, ..Default::default() };
     h.new_goal_2d = 44;
     h.escape = Some([1.0, 2.0]);
-    find_safe_location(&mut h, 1, 2);
+    find_safe_location(&mut h, 2);
     assert_eq!(h.start_actions[0].1, ACTION_PREPARE_TO_MOVE);
     assert_eq!(h.assigned, [(2, 44)]);
 }
@@ -203,17 +203,17 @@ fn a_safe_location_is_sought_by_computer_players_only() {
 #[test]
 fn a_goalless_unit_walks_to_its_tile_centre() {
     let mut h = Mock::default().with_coords(4, 5).at_height(1.5);
-    move_to_tile_centre(&mut h, 1, 2);
+    move_to_tile_centre(&mut h, 2);
     assert_eq!(h.locations_3d[0], [4.5, 5.5, 1.5]);
     h.flying = Some(10.0);
-    move_to_tile_centre(&mut h, 1, 2);
+    move_to_tile_centre(&mut h, 2);
     assert_eq!(h.locations_3d[1], [4.5, 5.5, 10.0]);
 }
 
 #[test]
 fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
     let mut h = Mock::default().with_goal(3).with_coords(4, 5).with_physical([4.5, 4.0, 0.0]);
-    move_to_tile_centre(&mut h, 1, 2);
+    move_to_tile_centre(&mut h, 2);
     assert_eq!(h.orientation(2).yaw, 0.0);
     assert_eq!(h.tile_updates, [(2, 1, [4.5, 6.25, 0.0])]);
 }
@@ -241,7 +241,7 @@ fn a_farm_placement_preserves_signed_tile_coordinates() {
     let mut h = Mock::default().tile_size(2).with_coords(-9998, 5);
     h.farm = Some(0x2a);
     h.takes = true;
-    replant_farm(&mut h, 1, 2, 3);
+    replant_farm(&mut h, 2, 3);
     assert_eq!(h.spawn_tiles[0].2, [-10000, 7]);
 }
 

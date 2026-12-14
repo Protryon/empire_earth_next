@@ -27,8 +27,6 @@ pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
             };
             0
         }
-        UcTypedOp::SetPhysical { target, matrix, .. } => {
-            crate::units::host_fwd::set_unit_transform(target, *matrix);
             0
         }
     }
