@@ -184,7 +184,7 @@ pub fn op(
         WorldOp::LocationY => return Some(bits(s.mCreateLocation.y)),
         WorldOp::LocationSet(arg0, arg1) => s.mCreateLocation = Ge2DPoint { x: float(arg0), y: float(arg1) },
         WorldOp::TFrom(arg0) => s.mCreateTransform = location(op, arg0)?,
-        WorldOp::PlaceSet(arg0, arg1) => s.mPlace = Ge2DPoint { x: float(arg0), y: float(arg1) },
+        WorldOp::PlaceSet(arg0, arg1) => s.mPlace = Ge2DPoint { x: arg0, y: arg1 },
         WorldOp::PlaceX => return Some(bits(s.mPlace.x)),
         WorldOp::PlaceY => return Some(bits(s.mPlace.y)),
         WorldOp::FaceFromUnit(arg0) => s.mFace = location(op, arg0)?,
@@ -236,7 +236,7 @@ mod tests {
         t.m[2][3] = 6.0;
         let mut loc = |_: WorldOp, id: i64| (id == 7).then_some(t);
         let mut run = |s: &mut EeScenarioRunState, o| op(s, o, &mut loc);
-        assert_eq!(run(&mut s, WorldOp::PlaceSet(bits(1.5), bits(2.5))), Some(0));
+        assert_eq!(run(&mut s, WorldOp::PlaceSet(1.5, 2.5)), Some(0));
         assert_eq!(run(&mut s, WorldOp::PlaceY), Some(bits(2.5)));
         assert_eq!(run(&mut s, WorldOp::TFromUnit(8)), None);
         assert_eq!(run(&mut s, WorldOp::TFromUnit(7)), Some(0));
