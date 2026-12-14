@@ -168,7 +168,6 @@ pub const EE_UNITS_GOAL_HOST_GROUP_POINT: i32 = 38;
 // the cast calamity's
 pub const EE_UNITS_GOAL_HOST_CALAMITY_CLASS: i32 = 50;
 pub const EE_UNITS_GOAL_HOST_CALAMITY_PLACE: i32 = 51;
-pub const EE_UNITS_GOAL_HOST_CALAMITY_INFO: i32 = 52;
 pub const EE_UNITS_GOAL_HOST_CREATE_CALAMITY: i32 = 53;
 pub const EE_UNITS_GOAL_HOST_RESET_SAVED_GROUP: i32 = 54;
 pub const EE_UNITS_GOAL_HOST_CAN_CAST_AT: i32 = 56;
@@ -853,19 +852,22 @@ impl PatrolHost for OpHost<'_> {
 }
 
 impl CalamityHost for OpHost<'_> {
-    fn calamity_class(&mut self, unit: u64, technology: i32) -> (u64, i64, i64) {
+    fn calamity_class(&mut self, unit: u64, technology: i32) -> Option<crate::units::calamity::CastClass> {
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = i64::from(technology);
-        let class = self.call(EE_UNITS_GOAL_HOST_CALAMITY_CLASS, unit, 0, &mut io) as u64;
-        (class, io.i[1], io.i[2])
+        let handle = self.call(EE_UNITS_GOAL_HOST_CALAMITY_CLASS, unit, 0, &mut io) as u64;
+        (handle != 0).then_some(crate::units::calamity::CastClass {
+            handle,
+            index: io.i[0],
+            calamity: io.i[0],
+            target: io.i[1],
+            cost: io.i[2] as i32,
+            range: io.i[3] as i32,
+            volcano_unit: (io.i[4] != 0).then_some(io.i[5] as i32),
+        })
     }
-    fn calamity_place(&mut self, class: u64, unit: u64, x: i32, y: i32) {
-        self.op_ints(EE_UNITS_GOAL_HOST_CALAMITY_PLACE, class, unit, &[i64::from(x), i64::from(y)]);
-    }
-    fn calamity_info(&mut self, class: u64) -> (i64, i32, i32) {
-        let mut io = EeUnitsGoalIo::default();
-        self.call(EE_UNITS_GOAL_HOST_CALAMITY_INFO, class, 0, &mut io);
-        (io.i[0], io.i[1] as i32, io.i[2] as i32)
+    fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32) {
+        self.op_ints(EE_UNITS_GOAL_HOST_CALAMITY_PLACE, 0, unit, &[i64::from(x), i64::from(y), i64::from(unit_class)]);
     }
     fn create_calamity(
         &mut self,

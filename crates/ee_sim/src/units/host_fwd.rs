@@ -1873,12 +1873,6 @@ pub(crate) fn uh_map(
             host.xy = xy;
             0
         }
-        EE_UNITS_UH_NODE_CALAMITY_CLASS => {
-            let cal = crate::tech::tree_objects::from_handle(b as i64)
-                .and_then(|n| crate::tech::tree_objects::with_node_data(n, |d| d.fields.mCalamity))
-                .unwrap_or(0);
-            (crate::host::game().ee_units_g_calamity_class)(cal as u32) as usize as i64
-        }
         EE_UNITS_UH_CLEAR_AIR_TRAFFIC => {
             let u = resolve(a as u32);
             let player = crate::units::rec::unit_player_handle(u);
@@ -2140,10 +2134,9 @@ pub(in crate::units) fn ub(
             0
         }
         EE_UNITS_UB_CALAMITY_RANGE => {
-            let cal = (crate::host::game().ee_units_g_calamity_class)(
-                crate::units::rec::with_node_data(a, |d| d.fields.mCalamity).unwrap_or(0) as u32,
-            );
-            (crate::host::game().ee_units_g_calamity_class_fields)(cal as usize as u64).map_or(0, |c| c.mRange as i64)
+            let index = crate::units::rec::with_node_data(a, |d| d.fields.mCalamity).unwrap_or(0);
+            (crate::host::game().calamity_class)(crate::tech::calamity_class::ClassKey::Index(index as u32))
+                .map_or(0, |c| i64::from(c.range))
         }
         EE_UNITS_UB_POSITION => {
             let pos = unit_position(a);

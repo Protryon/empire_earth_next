@@ -374,9 +374,18 @@ fn the_retarget_follows_the_target_into_its_container() {
 #[test]
 fn the_flaming_set_asks_for_the_target_type() {
     let mut h = Statements::default();
-    h.answers.insert(EE_COMBAT_SHOT_X_UNIT_SET, 7);
+    h.answers.insert(EE_COMBAT_SHOT_X_FLAMING_SET_INDEX, 7);
+    h.answers.insert(EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET, 18);
     h.answers.insert(EE_COMBAT_SHOT_X_UNIT_TYPE_OF, 0x2d5);
     h.answers.insert(EE_COMBAT_SHOT_X_SET_CONTAINS, 1);
     assert_eq!(compose(&mut h, EE_COMBAT_SHOT_R_FLAMING_SET), Some(1));
-    assert_eq!(h.log.last(), Some(&(EE_COMBAT_SHOT_X_SET_CONTAINS, 7, 0x2d5)));
+    assert_eq!(
+        h.log,
+        [
+            (EE_COMBAT_SHOT_X_FLAMING_SET_INDEX, 0, 0),
+            (EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET, 0, 0),
+            (EE_COMBAT_SHOT_X_UNIT_TYPE_OF, 18, 0),
+            (EE_COMBAT_SHOT_X_SET_CONTAINS, 7, 0x2d5)
+        ]
+    );
 }

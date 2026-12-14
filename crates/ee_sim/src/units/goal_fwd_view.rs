@@ -53,7 +53,15 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 0
             }
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_CALAMITY_PLACE => {
-                (crate::host::game().ee_gamecpp_calamity_class_place)(p(a), p(b), io.i[0] as u32, io.i[1] as u32);
+                let class = usize::try_from(io.i[2]).map_or(0, crate::units::host_fwd::class_at);
+                crate::units::uu_ffi::ee_units_uu_step_aside(
+                    0,
+                    class,
+                    rec::unit_player_handle(b),
+                    io.i[0] as i32,
+                    io.i[1] as i32,
+                    1,
+                );
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY => i64::from((crate::host::game()
@@ -230,17 +238,6 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 game_hooks::world_unit_of_kind(a as u32 as u32, kinds::EE_OBJECT_KIND_COMPLEX_UNIT) as i64
             }
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_PLAIN => game_hooks::world_unit(a as u32 as u32) as i64,
-            goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_TARGET_KIND => {
-                let class_enum =
-                    (crate::host::game().ee_units_g_calamity_class_fields)(a).map_or(0, |c| c.mClassEnum as i32);
-                crate::tech::calamity_class::ee_calamity_class_target_kind(class_enum) as i32 as i64
-            }
-            goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_COST => {
-                (crate::host::game().ee_units_g_calamity_class_fields)(a).map_or(0, |c| c.mCost as i64)
-            }
-            goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_RANGE => {
-                (crate::host::game().ee_units_g_calamity_class_fields)(a).map_or(0, |c| c.mRange as i64)
-            }
             goal_split::EE_UNITS_GOAL_HOST_X_IN_CONTACT_RANGE => {
                 i64::from(crate::combat::cg_query::cgq_in_contact_range(a, b, io.f[0]))
             }
@@ -526,7 +523,16 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             }
             // the calamity manager's class of the enum i[0]
             goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF => {
-                (crate::host::game().ee_units_g_calamity_class)(io.i[0] as u32) as usize as i64
+                use crate::tech::calamity_class::{ee_calamity_class_target_kind, ClassKey};
+                let Some(class) = (crate::host::game().calamity_class)(ClassKey::Index(io.i[0] as u32)) else {
+                    return Some(0);
+                };
+                io.i[1] = i64::from(ee_calamity_class_target_kind(class.kind));
+                io.i[2] = i64::from(class.cost);
+                io.i[3] = i64::from(class.range);
+                io.i[4] = i64::from(class.kind == crate::tech::calamity_update::kind::VOLCANO);
+                io.i[5] = i64::from(class.unit_class);
+                class.handle as i64
             }
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_WIDTH => crate::units::host_fwd::map_size(0),
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_HEIGHT => crate::units::host_fwd::map_size(1),

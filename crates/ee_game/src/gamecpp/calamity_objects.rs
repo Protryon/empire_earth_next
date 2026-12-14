@@ -26,7 +26,7 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
-use ee_base::math::um::{floor, um_cos};
+use ee_base::math::um::floor;
 use ee_sim::tech::calamity_cast::{EeCalamityCast, EeCalamityCastMode};
 use ee_sim::tech::calamity_class::{
     self as cc, EeCalamityClassFields, EeCalamityClassMedia, EeCalamityData, EeCalamityReset,
@@ -40,8 +40,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields,
 use super::{cptr, pa, ptr, P};
 use crate::gamecpp::calamity_capture as cap;
 
-/// `kCalamityVolcano`, `kCalamitySpecialAttack`; the effect kind `kEffectDamaged`; the action `kActionIdle`.
-const CAL_O_VOLCANO: i32 = 9;
+/// `kCalamitySpecialAttack`; the effect kind `kEffectDamaged`; the action `kActionIdle`.
 const CAL_O_SPECIAL_ATTACK: i32 = 18;
 const CAL_O_EFFECT_DAMAGED: i64 = 0x3e;
 const CAL_O_ACTION_IDLE: i64 = 5000;
@@ -494,14 +493,34 @@ pub fn ee_gamecpp_calamity_class_of(m: *mut c_void, class_enum: u32) -> *mut c_v
     }
 }
 
-/// Validated snapshot of a live `EECalamityClass`'s fields (`None` if not registered on `EECalamityManager`).
-pub fn calamity_class_fields(kl: u64) -> Option<EeCalamityClassFields> {
+/// Index lookups already prove membership. Validate retained handles against the live manager
+/// before reading them, including after a class reload.
+fn registered_class(key: cc::ClassKey) -> Option<P> {
     let m = calamity_manager();
-    if m == 0 || kl == 0 {
+    if m == 0 {
         return None;
     }
-    let target = kl as P;
-    (0..classes(m) as usize).any(|i| class_at(m, i) == target).then(|| *klass(target))
+    let list = &mgr(m).mCalamityClasses;
+    let target = match key {
+        cc::ClassKey::Index(i) => *list.get(i as usize)? as P,
+        cc::ClassKey::Handle(h) => {
+            let target = P::try_from(h).ok()?;
+            if target == 0 || !list.contains(&(target as *mut _)) {
+                return None;
+            }
+            target
+        }
+    };
+    (target != 0).then_some(target)
+}
+
+pub fn class_snapshot(key: cc::ClassKey) -> Option<cc::ClassSnapshot> {
+    let handle = registered_class(key)?;
+    Some(cc::ClassSnapshot::read(handle as u64, klass(handle)))
+}
+
+pub fn calamity_class_fields(kl: u64) -> Option<EeCalamityClassFields> {
+    registered_class(cc::ClassKey::Handle(kl)).map(|target| *klass(target))
 }
 
 /// The class of the enum if its base is `kind` (the original's GetCalamityClass<T> dynamic_cast).
@@ -1192,52 +1211,6 @@ pub fn calamity_class_valid_target(kl: P, cx: P, target_unit: P) -> bool {
         return functor_can_infect(klass(kl).mFunctor as P, target_unit);
     }
     valid_target(kl, cx, target_unit)
-}
-
-/// `GetRandomLocation` (the volcano's): a random location of a map tile between the minimum and maximum radius
-/// around the centre, at the tile's height.
-pub fn ee_gamecpp_calamity_class_random_location(kl: u64, center: &[f32; 3], out: &mut [f32; 3]) {
-    let kl = kl as P;
-    let (center, o) = (*center, *out);
-    let center = Ge3DPoint::new(center[0], center[1], center[2]);
-    let mut o = Ge3DPoint::new(o[0], o[1], o[2]);
-    let mut tile;
-    loop {
-        let angle = crate::gamecpp::physics_random() * 6.2831855 - 3.1415927;
-        let fraction = crate::gamecpp::physics_random();
-        let cos = um_cos(angle);
-        let sin = um_cos(1.5707964 - angle);
-        let f = *klass(kl);
-        let distance = (1.0 - fraction) * f.mMinimumRadius + fraction * f.mMaximumRadius;
-        o.x = cos * distance;
-        o.y = sin * distance;
-        o.x += center.x;
-        o.y += center.y;
-        o.z += center.z;
-        tile = crate::gamecpp::gameops_direct::map_tile(0, &[floor(o.x) as i64, floor(o.y) as i64], &[]) as usize;
-        if tile != 0 {
-            break;
-        }
-    }
-    o.z = crate::gamecpp::gameops_direct::tile_height_f(tile, &[], &[]) as f32;
-    *out = [o.x, o.y, o.z];
-}
-
-/// `Place`: the volcano makes units step aside from its site at the tile; nothing for the other classes.
-pub fn ee_gamecpp_calamity_class_place(kl: *mut c_void, u: *mut c_void, x: u32, y: u32) {
-    let kl = kl as P;
-    if klass(kl).mClassEnum != CAL_O_VOLCANO {
-        return;
-    }
-    let class = crate::tech_tree::objects::class_at(klass(kl).mUnitClassIndex as i64);
-    ee_sim::units::uu_ffi::ee_units_uu_step_aside(
-        0,
-        class as u64,
-        unit_player(u as P) as u64,
-        x as i32 as i32,
-        y as i32 as i32,
-        1,
-    );
 }
 
 // ---- the contagion functors

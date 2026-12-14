@@ -814,8 +814,8 @@ pub mod game {
             view_of(unit, |u| u.power()).unwrap_or(0)
         }
         fn calamity_cost(&mut self, class: HostRef) -> i64 {
-            (crate::host::game().ee_units_g_calamity_class_fields)(class.0 as usize as u64)
-                .map_or(0, |c| c.mCost as i64)
+            (crate::host::game().calamity_class)(crate::tech::calamity_class::ClassKey::Handle(class.0 as usize as u64))
+                .map_or(0, |c| i64::from(c.cost))
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
             // the unit's mPlayer

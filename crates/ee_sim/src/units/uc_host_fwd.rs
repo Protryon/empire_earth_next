@@ -549,15 +549,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UCP_PROTECTED_OF => {
             i64::from(crate::units::host_fwd::is_protected(crate::units::rec::complex_handle(other)))
         }
-        EE_UNITS_UCB_R_RANDOM_LOCATION => {
-            let center = [f[0], f[1], f[2]];
-            let mut out = [f[0], f[1], f[2]];
-            (crate::host::game().ee_gamecpp_calamity_class_random_location)(a, &center, &mut out);
-            f[0] = out[0];
-            f[1] = out[1];
-            f[2] = out[2];
-            0
-        }
         EE_UNITS_UCB_ADD_PENDING => {
             (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), false, true);
             0
@@ -605,14 +596,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             2,
             0x274e,
         ),
-        // The calamity manager's class media for player a and the volcano class handle.
+        // The calamity manager's class media for player a.
         EE_UNITS_UC_CALAMITY_LOAD | EE_UNITS_UC_CALAMITY_UNLOAD => {
             (crate::host::game().ee_units_g_calamity_media)(p(a), b as u32, op == EE_UNITS_UC_CALAMITY_LOAD);
             0
-        }
-        EE_UNITS_UCB_R_VOLCANO_CLASS => {
-            let class = (crate::host::game().ee_units_g_calamity_class)(9);
-            class as usize as i64
         }
         EE_UNITS_UCS_DECAL => {
             (crate::host::game().ee_gamecpp_fx_place_impact_decal)(p(unit), f.as_ptr().cast());
@@ -1399,8 +1386,10 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
     use crate::combat::shots::*;
     let at = [f[0], f[1], f[2], 0.0];
     Some(match op {
-        // the flaming calamity's class handle
-        EE_COMBAT_SHOT_X_FLAMING_CLASS => (crate::host::game().ee_units_g_calamity_class)(0x17) as usize as i64,
+        EE_COMBAT_SHOT_X_FLAMING_SET_INDEX => {
+            (crate::host::game().calamity_class)(crate::tech::calamity_class::ClassKey::Index(0x17))
+                .map_or(0, |c| i64::from(c.unit_set))
+        }
         EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET => {
             let cx_h = crate::units::rec::complex_handle(unit);
             let goal =
@@ -1412,7 +1401,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
             crate::units::rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as i64)
                 .unwrap_or(0)
         }
-        EE_COMBAT_SHOT_X_SET_CONTAINS => i64::from(crate::app::unit_sets::contains_handle(a, b as u32)),
+        EE_COMBAT_SHOT_X_SET_CONTAINS => i64::from(crate::app::unit_sets::ee_unit_sets_contains(a as usize, b as u32)),
         // `EEUnitCast<EEComplexUnit>(a)`: the unit when it is a complex one
         EE_COMBAT_SHOT_X_COMPLEX_CAST => {
             let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
@@ -1468,10 +1457,6 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
             let [f0, f1, f2, _] = f;
             crate::units::uck_dispatch::game::ee_units_uck_sound(p(class), p(unit), p(a), f0, f1, f2);
             0
-        }
-        EE_COMBAT_SHOT_X_UNIT_SET => {
-            let set = (crate::host::game().ee_units_g_calamity_class_fields)(a).map_or(0, |c| c.mUnitSet as usize);
-            crate::app::unit_sets::set_handle(set) as i64
         }
         EE_COMBAT_SHOT_X_PLAY => {
             (crate::host::game().ee_units_snd_play_sample)(a, at[0], at[1], at[2], false, true);

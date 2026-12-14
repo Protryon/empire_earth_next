@@ -166,15 +166,13 @@ pub trait ShotHost {
 
 // ---- the statements of the composed operations (the units' lane, round 9; EEShotOp64, EEUnitClassShots.cpp)
 
-/// `GetCalamityClass(0x17, the class pointer at a)` (the flaming arrows)
-pub const EE_COMBAT_SHOT_X_FLAMING_CLASS: i32 = 3600;
-/// `gUnitSetManager.GetSet(calamity class a->GetUnitSet())`
-pub const EE_COMBAT_SHOT_X_UNIT_SET: i32 = 3601;
+/// The flaming arrows calamity class's unit set index.
+pub const EE_COMBAT_SHOT_X_FLAMING_SET_INDEX: i32 = 3600;
 /// `static_cast<EEUGRust*>(unit->mComplexUnit->mGoalState)->GetAttackTarget()`
 pub const EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET: i32 = 3602;
 /// unit `a`'s `mUnitClass->mUnitType`
 pub const EE_COMBAT_SHOT_X_UNIT_TYPE_OF: i32 = 3603;
-/// unit set `a`'s `Contains(b)`
+/// unit set at index `a`'s `Contains(b)`
 pub const EE_COMBAT_SHOT_X_SET_CONTAINS: i32 = 3604;
 /// `unit->GetPosition(f[0..3])`
 pub const EE_COMBAT_SHOT_X_POSITION: i32 = 3605;
@@ -242,9 +240,8 @@ fn xa<H: ShotStatements + ?Sized>(h: &mut H, op: i32, a: u64) -> u64 {
 pub fn compose<H: ShotStatements + ?Sized>(h: &mut H, op: i32) -> Option<i32> {
     match op {
         EE_COMBAT_SHOT_R_FLAMING_SET => {
-            let calamity = xa(h, EE_COMBAT_SHOT_X_FLAMING_CLASS, 0);
+            let set = xa(h, EE_COMBAT_SHOT_X_FLAMING_SET_INDEX, 0);
             let target = xa(h, EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET, 0);
-            let set = xa(h, EE_COMBAT_SHOT_X_UNIT_SET, calamity);
             let unit_type = h.x(EE_COMBAT_SHOT_X_UNIT_TYPE_OF, target, 0, &mut [0.0; 4]);
             Some(h.x(EE_COMBAT_SHOT_X_SET_CONTAINS, set, unit_type, &mut [0.0; 4]) as i32)
         }

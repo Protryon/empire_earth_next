@@ -315,7 +315,8 @@ impl AgHost for AgGame {
         }
     }
     fn can_cast(&mut self, u: u64, calamity: u64, node: u64) -> bool {
-        let cost = (crate::host::game().ee_units_g_calamity_class_fields)(calamity).map_or(0, |c| c.mCost as i64);
+        let cost = (crate::host::game().calamity_class)(crate::tech::calamity_class::ClassKey::Handle(calamity))
+            .map_or(0, |c| i64::from(c.cost));
         self.op(EE_UNITS_AG_POWER, u, 0, 0, 0) >= cost && self.op(EE_UNITS_AG_NODE_HAS_TYPE, node, u, 0, 0) != 0
     }
     fn reference(&mut self, u: u64) {

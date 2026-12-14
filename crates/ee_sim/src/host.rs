@@ -90,11 +90,9 @@ pub struct GameHost {
     pub ee_units_ghost_host: fn(u64, crate::units::ghost_body::GhostRequest<'_>) -> i64,
     /// The calamity manager's and the weather's answers (ee_game gamecpp unit_map.rs)
     pub ee_units_g_calamity_active: fn(i32) -> bool,
-    pub ee_units_g_calamity_class: fn(u32) -> *mut c_void,
-    pub ee_units_g_calamity_class_fields: fn(u64) -> Option<crate::tech::calamity_class::EeCalamityClassFields>,
+    pub calamity_class: fn(crate::tech::calamity_class::ClassKey) -> Option<crate::tech::calamity_class::ClassSnapshot>,
     pub ee_units_g_calamity_media: fn(*mut c_void, u32, bool),
     pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
-    pub ee_gamecpp_calamity_class_place: fn(*mut c_void, *mut c_void, u32, u32),
     pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,
     pub ee_gamecpp_civ_add_upgrades: fn(u64, &[u32], i32, bool),
     /// Food through iron in resource order, before the computer player's scaling.
@@ -219,7 +217,6 @@ pub struct GameHost {
     pub ee_units_cu_host: fn(i32, u64, u64, i64, i64, Option<&mut [f32; 4]>) -> i64,
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
-    pub ee_gamecpp_calamity_class_random_location: fn(u64, &[f32; 3], &mut [f32; 3]),
     pub ee_units_uu_host_sound_view: fn(i32, Option<&[f32; 3]>, Option<&mut [f32; 4]>) -> f32,
     pub ee_units_gemod_box_top: fn(Option<crate::geom::model_handle::ModelHandle>, u32) -> [f32; 3],
     pub ee_units_gemod_box_transform_top_z:

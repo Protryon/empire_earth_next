@@ -1,7 +1,25 @@
 use super::*;
 use crate::units::uc_mock::Mock;
 
+const VOLCANO_RADII: i32 = -71;
+const VOLCANO_DRAW: i32 = -72;
+const VOLCANO_TILE: i32 = -73;
+
 impl UcRestRust for Mock {
+    fn volcano_radii(&mut self) -> Option<[f32; 2]> {
+        self.log.push((VOLCANO_RADII, 0, 0, 0));
+        self.floats.get(&VOLCANO_RADII).map(|f| [f[0], f[1]])
+    }
+    fn volcano_draw(&mut self) -> f32 {
+        let index = self.args(VOLCANO_DRAW).len();
+        self.log.push((VOLCANO_DRAW, 0, 0, 0));
+        self.floats.get(&VOLCANO_DRAW).map_or(0.0, |f| f[index])
+    }
+    fn volcano_tile_height(&mut self, [x, y]: [i32; 2]) -> Option<f32> {
+        self.log.push((VOLCANO_TILE, 0, x.into(), y.into()));
+        (x >= 0).then_some(3.5)
+    }
+
     fn set_upgrade_media(&mut self, upgrade: crate::ids::StatsHandle, slot: usize, value: u64) {
         let upgrade = upgrade.raw_u64();
         // A media callback can reenter the World while resetting the upgrade.
@@ -167,15 +185,17 @@ fn the_parts_follow_their_links() {
 
 #[test]
 fn the_volcano_erupts_toward_a_random_point() {
-    let mut h = Mock::default().answer(EE_UNITS_UCB_R_VOLCANO_CLASS, 0);
+    let mut h = Mock::default();
     assert!(erupt_volcano(&mut h, 1, 2));
     assert_eq!(
         h.ops(),
         [
-            EE_UNITS_UCB_R_VOLCANO_CLASS,
+            VOLCANO_RADII,
             EE_UNITS_UCB_R_VOLCANO_VERIFY,
             EE_UNITS_UC_POSITION,
-            EE_UNITS_UCB_R_RANDOM_LOCATION,
+            VOLCANO_DRAW,
+            VOLCANO_DRAW,
+            VOLCANO_TILE,
             EE_UNITS_UCB_R_ATTACK_GROUND
         ]
     );
@@ -264,11 +284,19 @@ fn an_upgrade_copies_its_class_then_reapplies() {
 }
 
 #[test]
-fn volcano_location_uses_the_returned_class() {
-    let mut h = Mock::default().answer(EE_UNITS_UCB_R_VOLCANO_CLASS, 18);
+fn volcano_retries_off_map_after_two_draws_and_uses_the_accepted_tile_height() {
+    let mut h = Mock::default()
+        .float(VOLCANO_RADII, [2.0, 6.0, 0.0, 0.0])
+        .float(EE_UNITS_UC_POSITION, [1.25, 4.25, 8.0, 0.0])
+        .float(VOLCANO_DRAW, [0.0, 0.0, 0.5, 0.75]);
     assert!(erupt_volcano(&mut h, 1, 2));
     assert!(!h.has(EE_UNITS_UCB_R_VOLCANO_VERIFY));
-    assert_eq!(h.args(EE_UNITS_UCB_R_RANDOM_LOCATION), [(18, 0, 0)]);
+    assert_eq!(h.args(VOLCANO_RADII).len(), 1);
+    assert_eq!(h.args(VOLCANO_DRAW).len(), 4);
+    assert_eq!(h.args(VOLCANO_TILE), [(0, -1, 4), (0, 6, 4)]);
+    let [x, y, z, _] = h.floats_of(EE_UNITS_UCB_R_ATTACK_GROUND)[0];
+    assert!((x - 6.25).abs() < 0.001 && (y - 4.25).abs() < 0.001);
+    assert_eq!(z, 3.5);
 }
 
 #[test]

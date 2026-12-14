@@ -81,11 +81,6 @@ pub const EE_UNITS_UH_COMPLEX_OF_UNIT: i32 = 45;
 pub const EE_UNITS_UH_CAN_TAKE: i32 = 46;
 /// player `a`'s `mTechnologies->Get(c)`
 pub const EE_UNITS_UH_TECH_NODE: i32 = 47;
-/// the calamity class of node `b`'s `mData->mCalamity`
-pub const EE_UNITS_UH_NODE_CALAMITY_CLASS: i32 = 48;
-/// calamity class `b`'s `mClassEnum`, `mIsCastByAllSelected`
-pub const EE_UNITS_UH_CLASS_ENUM: i32 = 49;
-pub const EE_UNITS_UH_CAST_BY_ALL: i32 = 50;
 /// calamity class `b`'s `CanCastAt(ComplexOf(a), ` the point`, ` c's low and high words`, true, ` unit d or NULL`)`
 pub const EE_UNITS_UH_CAN_CAST_AT: i32 = 51;
 /// active group `a`'s `SplitCalamityCasters(` class `b, ` node `c, ` unit d or NULL`)`
@@ -167,6 +162,8 @@ const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
 
 /// The C++ statements and the Rust the bodies call.
 pub trait UhHost {
+    /// The node's class and command metadata in one manager lookup.
+    fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot>;
     /// The tile list in traversal order, detached before the first unit callback.
     fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
         Vec::new()
@@ -454,13 +451,10 @@ pub fn farm_drop_sites<H: UhHost + ?Sized>(h: &mut H, farm: u32, out: &mut Vec<u
 /// `ee_units_host_calamity_of`: the technology's calamity class (EEMCastCalamity), its enum and cast-by-all flag.
 pub fn calamity_of<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32) -> (u64, i32, bool) {
     let node = q(h, EE_UNITS_UH_TECH_NODE, player, 0, i64::from(technology), 0) as u64;
-    let class = if node != 0 { qb(h, EE_UNITS_UH_NODE_CALAMITY_CLASS, node) as u64 } else { 0 };
-    if class == 0 {
+    if node == 0 {
         return (0, 0, false);
     }
-    let class_enum = qb(h, EE_UNITS_UH_CLASS_ENUM, class) as i32;
-    let all = qb(h, EE_UNITS_UH_CAST_BY_ALL, class) != 0;
-    (class, class_enum, all)
+    h.node_calamity(node).map_or((0, 0, false), |c| (c.handle, c.kind, c.cast_by_all))
 }
 
 /// `ee_units_host_calamity_can_cast_at`: `CanCastAt` with the check (the location its unused out-value).
@@ -631,6 +625,10 @@ pub(crate) mod game {
     }
 
     impl UhHost for UhGame {
+        fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot> {
+            let index = crate::units::rec::with_node_data(node, |d| d.fields.mCalamity).unwrap_or(0);
+            (crate::host::game().calamity_class)(crate::tech::calamity_class::ClassKey::Index(index as u32))
+        }
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
         }
