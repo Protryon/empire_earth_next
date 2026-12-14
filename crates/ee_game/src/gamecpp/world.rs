@@ -527,6 +527,17 @@ pub fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
     player_body(super::records::world_current_player(w), pb::EE_UNITS_PLAYER_DO_REFRESH_TERRAIN);
 }
 
+/// The civilization's effects (including game-owned media) must run before
+/// any player repairs. Failed upgrades do not abort pointer repair.
+fn repair_loaded_player(
+    player: u64,
+    version: (u32, u32),
+    pending: Option<&mut ee_sim::cp::player_game::DeferredManagers>,
+) {
+    crate::civilization::reapply_purchased(player);
+    ee_sim::units::player_kind::repair_pointers(player, version, pending);
+}
+
 /// EEWorld::ReplacePlayer: a human player copied from the player by a save and load replaces it; the old player's
 /// units killed, its alliances, pending units and media moved to the copy.
 fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void) {
@@ -580,7 +591,7 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
         load_foundations(new);
     }
     load_unit_media(new, true);
-    ee_sim::units::player_kind::repair_pointers(new as u64, (major, minor), None);
+    repair_loaded_player(new as u64, (major, minor), None);
 }
 
 /// EEWorld::RemoveAllUnits: every player's units (pending ones included) killed and removed, the queued placements
@@ -1151,7 +1162,7 @@ fn world_create_players(w: P, st: P) {
         let mut i: i64 = 0;
         while (i as usize) < super::state::players_len() {
             let pl = super::state::player(i as usize);
-            ee_sim::units::player_kind::repair_pointers(pl as u64, (major as u32, minor as u32), pending.as_mut());
+            repair_loaded_player(pl as u64, (major as u32, minor as u32), pending.as_mut());
             let cp = pobj(pl).mComputerPlayer.raw();
             if cp != 0 && cpf(cp).mReplaceOnLoad {
                 world_replace_player(w, i as u32, major as u32, minor as u32, sf(st).mMap as *mut c_void);
@@ -1169,7 +1180,7 @@ fn world_create_players(w: P, st: P) {
     let mut i: i64 = 0;
     while (i as usize) < super::state::loaded_len() {
         let pl = super::state::loaded(i as usize);
-        ee_sim::units::player_kind::repair_pointers(pl as u64, (major as u32, minor as u32), None);
+        repair_loaded_player(pl as u64, (major as u32, minor as u32), None);
         super::player_alloc::delete(super::state::loaded(i as usize));
         i += 1;
     }

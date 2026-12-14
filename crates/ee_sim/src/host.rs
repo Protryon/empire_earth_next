@@ -96,7 +96,6 @@ pub struct GameHost {
     pub move_unit_to: fn(usize, [f32; 3]),
     pub remove_share_bonus: fn(),
     pub ee_game_log_income: fn(u64, i32, i32),
-    pub ee_gamecpp_civ_reapply: fn(u64) -> i32,
     pub ee_screens_cb_set_blinking: fn(bool) -> i32,
     pub ee_gamecpp_db_button_release: fn(*mut c_void) -> i32,
     pub ee_gamecpp_db_button_acquire: fn(*mut c_void) -> i32,

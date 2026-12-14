@@ -64,7 +64,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     move_unit_to: crate::gamecpp::player_hosts::hosts::move_unit_to,
     remove_share_bonus: || crate::gamecpp::player_hosts::share_bonus(true),
     ee_game_log_income: crate::game_log::ee_game_log_income,
-    ee_gamecpp_civ_reapply: crate::civilization::ee_gamecpp_civ_reapply,
     ee_screens_cb_set_blinking: crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking,
     ee_gamecpp_db_button_release: crate::gamecpp::db_media::ee_gamecpp_db_button_release,
     ee_gamecpp_db_button_acquire: crate::gamecpp::db_media::ee_gamecpp_db_button_acquire,
