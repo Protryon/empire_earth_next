@@ -182,8 +182,8 @@ pub fn op(
     match op {
         WorldOp::LocationX => return Some(bits(s.mCreateLocation.x)),
         WorldOp::LocationY => return Some(bits(s.mCreateLocation.y)),
-        WorldOp::LocationSet(arg0, arg1) => s.mCreateLocation = Ge2DPoint { x: float(arg0), y: float(arg1) },
-        WorldOp::TFrom(arg0) => s.mCreateTransform = location(op, arg0)?,
+        WorldOp::LocationSet(x, y) => s.mCreateLocation = Ge2DPoint { x, y },
+        WorldOp::TFrom(handle) => s.mCreateTransform = location(op, handle as i64)?,
         WorldOp::PlaceSet(arg0, arg1) => s.mPlace = Ge2DPoint { x: arg0, y: arg1 },
         WorldOp::PlaceX => return Some(bits(s.mPlace.x)),
         WorldOp::PlaceY => return Some(bits(s.mPlace.y)),
@@ -250,7 +250,7 @@ mod tests {
         run(&mut s, WorldOp::CameraPoint(1, bits(1.0), bits(2.0), bits(3.0)));
         run(&mut s, WorldOp::CameraPoint(0, bits(4.0), bits(5.0), bits(6.0)));
         assert_eq!((s.mStart.z, s.mEnd.x), (3.0, 4.0));
-        run(&mut s, WorldOp::LocationSet(bits(0.5), bits(0.25)));
+        run(&mut s, WorldOp::LocationSet(0.5, 0.25));
         assert_eq!(run(&mut s, WorldOp::LocationX), Some(bits(0.5)));
         assert_eq!(run(&mut s, WorldOp::GroundIdentity), Some(0));
         assert_eq!(s.mGround, GeTransformation::IDENTITY);

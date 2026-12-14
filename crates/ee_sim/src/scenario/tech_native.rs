@@ -45,8 +45,8 @@ pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
             return Some(crate::units::rec::with_player(p, |pl| i64::from(pl.rts().get().mObserverMode)).unwrap_or(0));
         }
         WorldOp::CreationTechNode(a0, a1) | WorldOp::CreationTechKind(a0, a1) => {
-            let tech = crate::units::rec::with_class(a1 as u64, |c| c.unit_class().fields.mTechnology).unwrap_or(0);
-            let n = to::tree_get(to::player_tree(to::world_player(a0 as i32 as i64)), tech);
+            let tech = crate::units::rec::with_class(a1, |c| c.unit_class().fields.mTechnology).unwrap_or(0);
+            let n = to::tree_get(to::player_tree(to::world_player(a0.into())), tech);
             return Some(if matches!(op, WorldOp::CreationTechNode(..)) {
                 to::handle(n)
             } else {

@@ -707,11 +707,14 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 // ---- sim round 1: the run's goals, town patrol and lists (run_state.rs), the units' refits
                 // `complex->GetComplexUnit()->SetFlightTime(complex->GetStats()->mFlightTime)` and its ammunition twin
                 // (units by id); Create Units' on a unit's handle
-                WorldOp::ApplyRefuel(arg0) | WorldOp::CreationRefuel(arg0) | WorldOp::SetPower(arg0) => {
-                    let base = if matches!(op, WorldOp::ApplyRefuel(..)) { unit(arg0) } else { arg0 as u64 };
-                    let is_wx = matches!(op, WorldOp::ApplyRefuel(..));
+                WorldOp::ApplyRefuel(..) | WorldOp::CreationRefuel(..) | WorldOp::SetPower(..) => {
+                    let (base, resolve_complex) = match op {
+                        WorldOp::ApplyRefuel(id) => (unit(id), true),
+                        WorldOp::CreationRefuel(handle) | WorldOp::SetPower(handle) => (handle, false),
+                        _ => unreachable!(),
+                    };
                     write_world(|w| {
-                        let u = if is_wx { complex_in(w, base) } else { base };
+                        let u = if resolve_complex { complex_in(w, base) } else { base };
                         let Some(uid) = unit_id_in(w, u) else {
                             return;
                         };
@@ -738,11 +741,14 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     });
                     0
                 }
-                WorldOp::ApplyRearm(arg0) | WorldOp::CreationRearm(arg0) => {
-                    let base = if matches!(op, WorldOp::ApplyRearm(..)) { unit(arg0) } else { arg0 as u64 };
-                    let is_wx = matches!(op, WorldOp::ApplyRearm(..));
+                WorldOp::ApplyRearm(..) | WorldOp::CreationRearm(..) => {
+                    let (base, resolve_complex) = match op {
+                        WorldOp::ApplyRearm(id) => (unit(id), true),
+                        WorldOp::CreationRearm(handle) => (handle, false),
+                        _ => unreachable!(),
+                    };
                     write_world(|w| {
-                        let u = if is_wx { complex_in(w, base) } else { base };
+                        let u = if resolve_complex { complex_in(w, base) } else { base };
                         let Some(uid) = unit_id_in(w, u) else {
                             return;
                         };
@@ -766,7 +772,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::SetBuilt(arg0) => {
-                    set_built_with_input(complex_of(arg0 as u64), true, false, true, replant);
+                    set_built_with_input(complex_of(arg0), true, false, true, replant);
                     0
                 }
                 WorldOp::FindPlacement(arg0) => {
@@ -782,26 +788,21 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 // `class->CreateUnit(NULL, (long)x, (long)y, player, false)` at the run's location
                 WorldOp::Create(arg0, arg1) => {
                     let l = ctx_run.as_deref_mut().expect("effect run").mCreateLocation;
-                    crate::units::uck_dispatch::game::create_unit(
-                        arg0 as u64,
-                        0,
-                        [l.x as i32, l.y as i32],
-                        arg1 as i32,
-                        false,
-                    )
+                    crate::units::uck_dispatch::game::create_unit(arg0, 0, [l.x as i32, l.y as i32], arg1, false)
                 }
-                WorldOp::CreationTApply(arg0) | WorldOp::ApplyTApply(arg0) | WorldOp::FaceApply(arg0) => {
+                WorldOp::CreationTApply(..) | WorldOp::ApplyTApply(..) | WorldOp::FaceApply(..) => {
                     let s = ctx_run.as_deref_mut().expect("effect run");
                     let (u, t) = match op {
-                        WorldOp::CreationTApply(arg0) => (complex_of(arg0 as u64), &s.mCreateTransform),
+                        WorldOp::CreationTApply(arg0) => (complex_of(arg0), &s.mCreateTransform),
                         WorldOp::ApplyTApply(arg0) => (complex_of(unit(arg0)), &s.mTransformation),
-                        _ => (complex_of(unit(arg0)), &s.mFace),
+                        WorldOp::FaceApply(id) => (complex_of(unit(id)), &s.mFace),
+                        _ => unreachable!(),
                     };
                     crate::units::u12a_small::game::ee_units_cu_set_transformation(u, &t.m, true);
                     0
                 }
                 WorldOp::PushCreated(arg0) => {
-                    let id = read_unit(arg0 as u64, |u| u.rts.mUnitID);
+                    let id = read_unit(arg0, |u| u.rts.mUnitID);
                     ctx_run.as_deref_mut().expect("effect run").lists().created.push(id);
                     0
                 }
@@ -1304,7 +1305,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::CreationPlaceOnGround(arg0) => {
-                    crate::units::cu_more::game::place_unit_on_ground(arg0 as u64);
+                    crate::units::cu_more::game::place_unit_on_ground(arg0);
                     0
                 }
                 WorldOp::MinimapRedraw => {
@@ -1355,7 +1356,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::TOrient(arg0) => {
                     ctx_run.as_deref_mut()?.mCreateTransform.set_orientation(
                         ee_base::math::transform::RotationOrder::Ypr,
-                        fb(arg0),
+                        arg0,
                         0.,
                         0.,
                     );
