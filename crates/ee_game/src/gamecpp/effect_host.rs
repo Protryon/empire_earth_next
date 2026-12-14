@@ -739,8 +739,7 @@ pub fn ee_gamecpp_fx_goal_step(_: *mut c_void, unit: u32, queue: u32, goal: u32)
     if cast != 0 {
         step.has_target = true;
         step.target = if kind == FX_GOAL_LOAD_GARRISON {
-            ee_sim::units::goal_obj::invoke(cast as u64, ee_sim::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS, (0, 0))
-                as P
+            ee_sim::units::goal_obj::invoke(cast as u64, ee_sim::units::rust_goal::GoalAction::LoadFields, (0, 0)) as P
         } else {
             ee_sim::combat::goal_attack::ee_combat_attack_of(cast as u64).target as P
         } as *mut c_void;

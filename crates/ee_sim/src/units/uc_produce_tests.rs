@@ -5,6 +5,11 @@ use std::collections::BTreeMap;
 /// `sequences`; the searches answer `placed` and record their arguments.
 #[derive(Default)]
 struct Mock {
+    lines: Vec<(u64, [i32; 2])>,
+    moved: Vec<(u64, [f32; 3])>,
+    coords: [i32; 2],
+    queued: u64,
+    targets: BTreeMap<u64, u64>,
     goal_kinds: BTreeMap<u64, u8>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
@@ -17,6 +22,18 @@ struct Mock {
 }
 
 impl Mock {
+    fn with_coords(mut self, x: i32, y: i32) -> Self {
+        self.coords = [x, y];
+        self
+    }
+    fn with_first_goal(mut self, goal: u64) -> Self {
+        self.queued = goal;
+        self
+    }
+    fn with_target(mut self, goal: u64, target: u64) -> Self {
+        self.targets.insert(goal, target);
+        self
+    }
     fn with_goal_kind(mut self, goal: u64, kind: u8) -> Self {
         self.goal_kinds.insert(goal, kind);
         self
@@ -44,7 +61,35 @@ impl Mock {
     }
 }
 
+impl Production for Mock {
+    fn production_line(&mut self, created: u64, to: [i32; 2]) -> Vec<(i32, i32)> {
+        self.lines.push((created, to));
+        vec![(1, 0), (3, 0), (4, 0)]
+    }
+    fn set_goal_location(&mut self, goal: u64, at: [f32; 3]) {
+        self.moved.push((goal, at));
+    }
+}
 impl UcHost for Mock {
+    fn new_location(&mut self, at: [f32; 3]) -> u64 {
+        assert_eq!(at, [5.5, 6.5, 0.]);
+        80
+    }
+    fn physical_position(&mut self, _: u64) -> [f32; 3] {
+        [4.0, 3.0, 0.]
+    }
+    fn tile_coords(&mut self, _unit: u64) -> [i32; 2] {
+        self.coords
+    }
+    fn first_queued_goal(&mut self, _: u64, _: usize) -> u64 {
+        self.queued
+    }
+    fn attack_unit_target(&mut self, goal: u64) -> u64 {
+        self.targets.get(&goal).copied().unwrap_or_default()
+    }
+    fn read_goal_location(&mut self, _goal: u64, point: &mut [f32; 3]) {
+        *point = [5.5, 6.5, 0.0];
+    }
     fn goal_type(&mut self, goal: u64) -> u8 {
         self.goal_kinds.get(&goal).copied().unwrap_or_default()
     }
@@ -52,12 +97,9 @@ impl UcHost for Mock {
         self.classes.get(&class).copied().unwrap_or_default()
     }
     #[allow(clippy::too_many_arguments)]
-    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
+    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, _f: &mut [f32; 4]) -> i64 {
         assert_eq!((class, unit), (100, 1));
         self.log.push((op, a, b, c));
-        if op == EE_UNITS_UC_GOAL_LOCATION {
-            *f = [5.5, 6.5, 0.0, 0.0];
-        }
         if let Some(values) = self.sequences.get_mut(&(op, a)) {
             if !values.is_empty() {
                 return values.remove(0);
@@ -130,8 +172,7 @@ fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     assert_eq!(h.docks, [true]);
     assert_eq!(h.count(EE_UNITS_UC_ALIGN_YAW), 1);
-    let mut h =
-        base().answer(EE_UNITS_UC_PRODUCER_TILE_X, 0, 12).tile_size(100, 2).answer(EE_UNITS_UC_CREATE_AT, 40, 9);
+    let mut h = base().with_coords(12, 0).tile_size(100, 2).answer(EE_UNITS_UC_CREATE_AT, 40, 9);
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     let find = h.finds[0];
     assert_eq!((find.x, find.size, find.rings, find.target, find.class), (12, 2, 5, 1, 40));
@@ -146,24 +187,22 @@ fn the_queued_goals_are_handed_on() {
     // two queued goals: a build target (kept as such) and a location moved onto standable ground
     let mut h = base()
         .answer(EE_UNITS_UC_CREATE_AT, 40, 9)
-        .answer(EE_UNITS_UC_QUEUED_GOAL, 0, 70)
+        .with_first_goal(70)
         .sequence(EE_UNITS_UC_QUEUE_LEN, 0, &[2, 2, 2])
         .sequence(EE_UNITS_UC_QUEUE_GOAL, 0, &[71, 72])
         .answer(EE_UNITS_UC_GOAL_SUITS, 71, 1)
         .with_goal_kind(71, 4)
-        .answer(EE_UNITS_UC_NEW_LOCATION, 0, 80)
         .with_goal_kind(80, 1)
-        .answer(EE_UNITS_UC_LINE_LEN, 0, 2)
-        .answer(EE_UNITS_UC_LINE_X, 0, 3)
         .answer(EE_UNITS_UC_OUTER_SPHERE, 9, i64::from(0.25f32.to_bits()))
         .answer(EE_UNITS_UC_GOAL_STATE, 9, 1);
-    h.standable.push((3, 0));
+    h.standable.extend([(1, 0), (3, 0)]);
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     assert!(h.log.contains(&(EE_UNITS_UC_ADD_BUILD_TARGET, 9, 71, 0)));
-    assert!(h.log.contains(&(EE_UNITS_UC_TILE_LINE, 9, 5, 6)), "the goal point's floor");
+    assert_eq!(h.lines, [(9, [5, 6])]);
     let moved = h.finds.last().unwrap();
     assert_eq!((moved.unit, moved.rings, moved.flags), (9, 2, [true, true, true, false]));
-    assert_eq!(h.count(EE_UNITS_UC_GOAL_SET_LOCATION), 1);
+    assert_eq!(h.moved, [(80, [7., 0., 0.])]);
+    assert_eq!((moved.x, moved.y, moved.point), (3, 0, [4., 3., 0.]));
     assert!(h.log.contains(&(EE_UNITS_UC_QUEUE_GOAL_ON, 9, 80, 0)));
     assert_eq!(h.count(EE_UNITS_UC_QUEUE_GOAL_ON), 1);
     assert_eq!(h.count(EE_UNITS_UC_START_GOAL_ACTION), 1);
@@ -173,14 +212,14 @@ fn the_queued_goals_are_handed_on() {
 fn a_citizens_attack_becomes_gathering() {
     let mut h = base()
         .answer(EE_UNITS_UC_CREATE_AT, 40, 9)
-        .answer(EE_UNITS_UC_QUEUED_GOAL, 0, 70)
+        .with_first_goal(70)
         .sequence(EE_UNITS_UC_QUEUE_LEN, 0, &[1, 1])
         .answer(EE_UNITS_UC_QUEUE_GOAL, 0, 71)
         .answer(EE_UNITS_UC_GOAL_SUITS, 71, 1)
         .answer(EE_UNITS_UC_GOAL_CLONE, 71, 81)
         .with_goal_kind(81, 2)
         .answer(EE_UNITS_UC_UNIT_CATEGORY, 9, 6)
-        .answer(EE_UNITS_UC_ATTACK_TARGET, 81, 50)
+        .with_target(81, 50)
         .answer(EE_UNITS_UC_CAN_GATHER, 9, 1)
         .answer(EE_UNITS_UC_NEW_GATHER, 50, 82);
     assert!(produce_unit(&mut h, 100, 1, 40, false));

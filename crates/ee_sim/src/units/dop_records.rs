@@ -260,59 +260,10 @@ impl RecordEdit {
     }
 }
 
-pub(super) enum SaveQuery {
-    TurretAngle(usize),
-    GoalQueueCount,
-    Herd,
-    CitizenCount,
-    CitizenValid(usize),
-    CitizenId(usize),
-    IgnoredCount,
-    IgnoredTileX(usize),
-    IgnoredTileY(usize),
-    IgnoredFromX(usize),
-    IgnoredFromY(usize),
-    IgnoredUnitId(usize),
-    IgnoredTime(usize),
-    HasClass,
-    ClassScale,
-    LastAttacker,
-    Owner,
-}
-
-impl SaveQuery {
-    /// Only the requested scalar is written. Some callers pass the angle
-    /// index in the integer channel and read the result from the float channel.
-    pub(super) fn read(self, world: &World, unit: u64, io: &mut crate::units::unit_save::EeUnitsUnitSaveIo) {
-        let u = rec::unit_in(world, unit);
-        let x = u.map(|u| &u.complex);
-        let citizen = |i: usize| world.units().get(x?.mCitizenBuildQueue[i]?);
-        match self {
-            Self::TurretAngle(i) => io.f = x.map_or(0.0, |x| x.mTurretAngles[i]),
-            Self::ClassScale => io.f = u.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0.0, |c| c.fields.mScale),
-            Self::GoalQueueCount => io.i = u.map_or(0, |u| u.goal_queues().len() as i64),
-            Self::Herd => io.i = i64::from(x.is_some_and(|x| x.mHerd.is_some())),
-            Self::CitizenCount => io.i = x.map_or(0, |x| x.mCitizenBuildQueue.len() as i64),
-            Self::CitizenValid(i) => io.i = i64::from(citizen(i).is_some_and(|t| t.rts.mIsValid)),
-            Self::CitizenId(i) => io.i = citizen(i).map_or(0, |t| i64::from(t.rts.mUnitID)),
-            Self::IgnoredCount => io.i = x.map_or(0, |x| x.mIgnoredTargets.len() as i64),
-            Self::IgnoredTileX(i) => io.i = x.map_or(0, |x| i64::from(x.mIgnoredTargets[i].mTileX)),
-            Self::IgnoredTileY(i) => io.i = x.map_or(0, |x| i64::from(x.mIgnoredTargets[i].mTileY)),
-            Self::IgnoredFromX(i) => io.i = x.map_or(0, |x| i64::from(x.mIgnoredTargets[i].mFromX)),
-            Self::IgnoredFromY(i) => io.i = x.map_or(0, |x| i64::from(x.mIgnoredTargets[i].mFromY)),
-            Self::IgnoredUnitId(i) => io.i = x.map_or(0, |x| i64::from(x.mIgnoredTargets[i].mUnitID)),
-            Self::IgnoredTime(i) => io.i = x.map_or(0, |x| i64::from(x.mIgnoredTargets[i].mTime)),
-            Self::HasClass => io.i = i64::from(u.is_some_and(|u| u.unit.mUnitClass.is_some())),
-            Self::LastAttacker => io.i = i64::from(x.is_some_and(|x| x.mLastAttacker.is_some())),
-            Self::Owner => io.i = i64::from(x.is_some_and(|x| x.mOwner.is_some())),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::unit_save::EeUnitsUnitSaveIo;
+
     use crate::world::unit_fields::EeUnitsIgnoredTarget;
 
     #[test]
@@ -348,7 +299,6 @@ mod tests {
 
     #[test]
     fn save_queries_resolve_citizens_in_the_supplied_world_and_preserve_scalar_widths() {
-        use SaveQuery::*;
         let mut w = World::new();
         let mut target = Box::new(Unit::new(true));
         target.rts.mIsValid = true;
@@ -368,40 +318,13 @@ mod tests {
         u.complex.mTurretAngles = vec![1.0, 2.0];
         UnitEdit::TurretAngle(1, -3.25).apply(&mut u);
         let (_, h) = w.units_mut().insert(u, false);
-        let mut io = EeUnitsUnitSaveIo { i: 1, f: 0.0, b: 7 };
-        TurretAngle(1).read(&w, h, &mut io);
-        assert_eq!((io.i, io.f, io.b), (1, -3.25, 7));
-        for (q, expected) in [
-            (CitizenCount, 2),
-            (CitizenId(0), i64::from(u32::MAX - 1)),
-            (CitizenValid(0), 1),
-            (CitizenValid(1), 0),
-            (IgnoredCount, 1),
-            (IgnoredTileX(0), -3),
-            (IgnoredTileY(0), 5),
-            (IgnoredFromX(0), 71),
-            (IgnoredFromY(0), -1),
-            (IgnoredUnitId(0), i64::from(u32::MAX)),
-            (IgnoredTime(0), 33),
-            (HasClass, 0),
-            (Herd, 0),
-            (LastAttacker, 0),
-            (Owner, 0),
-            (GoalQueueCount, 0),
-        ] {
-            q.read(&w, h, &mut io);
-            assert_eq!(io.i, expected);
-            assert_eq!((io.f, io.b), (-3.25, 7));
-        }
-        ClassScale.read(&w, h, &mut io);
-        assert_eq!(io.f, 0.0);
-        CitizenId(0).read(&World::new(), h, &mut io);
-        assert_eq!(io.i, 0);
+        let saved = rec::unit_in(&w, h).unwrap();
+        assert_eq!(saved.complex.mTurretAngles[1], -3.25);
+        assert_eq!(crate::units::dop_save::citizen_id(&w, h, 0), Some(u32::MAX - 1));
+        assert_eq!(crate::units::dop_save::citizen_id(&w, h, 1), None);
+        assert_eq!(crate::units::dop_save::citizen_id(&World::new(), h, 0), None);
         RecordEdit::Unit(UnitEdit::ResizeTurrets(0)).apply(&mut w, h);
-        rec::unit_mut_in(&mut w, h).unwrap().complex.mIgnoredTargets.clear();
         assert!(rec::unit_in(&w, h).unwrap().complex.mTurretAngles.is_empty());
-        IgnoredCount.read(&w, h, &mut io);
-        assert_eq!(io.i, 0);
     }
 
     #[test]

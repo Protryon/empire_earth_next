@@ -129,7 +129,6 @@ pub(crate) mod hosts {
                 game_screen: w.mGameScreenActive,
                 clearing: w.mClearing,
                 shutdown: ee_base::util::system::ee_util_shutdown_in_progress(),
-                victory: w.mVictoryEnabled,
                 interface: crate::gamecpp::globals::get!(gUserInterface) as usize != 0,
             }
         }

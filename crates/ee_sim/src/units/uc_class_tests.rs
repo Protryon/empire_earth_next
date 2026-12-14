@@ -1,91 +1,77 @@
 use super::*;
-use crate::units::uc_mock::Mock;
+use crate::ids::ClassId;
 
-impl ClassHost for Mock {
-    fn install_media(&mut self, class: u64, record: u64) -> [u32; EFFECTS] {
-        self.class_media.push((class, record));
-        self.class_effects
-    }
-
-    fn graphic_effect(&mut self, id: u32) -> u64 {
-        u64::from(id)
-    }
-
-    fn classify(&mut self, class: u64) {
-        self.classified.push(class);
-    }
+fn row(kind: i32, category: i32) -> ClassRow {
+    let mut row = ClassRow([0; ee_data::tables::EE_DATA_OBJECT_RECORD]);
+    row.0[offset_of!(D, mIsEnabled)] = 1;
+    set(&mut row, offset_of!(D, mUnitType), kind);
+    set(&mut row, offset_of!(D, mCategory), category);
+    row
+}
+fn set(row: &mut ClassRow, off: usize, value: i32) {
+    row.0[off..off + 4].copy_from_slice(&value.to_le_bytes())
 }
 
 #[test]
-fn the_constructor_references_each_effect_found_before_storing_it() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_RECORD_ATTRIBUTES, 2);
-    h.class_effects[1] = 7;
-    construct(&mut h, 1, 2, 1, 3);
-    assert_eq!(h.args(EE_UNITS_UC_RESEARCH_SET).iter().map(|e| e.1).collect::<Vec<_>>(), [0, 1]);
-    assert_eq!(h.class_media, [(1, 2)]);
-    assert_eq!(h.count(EE_UNITS_UC_SET_EFFECT), EFFECTS);
-    let referenced = h.at(EE_UNITS_UC_EFFECT_REFERENCE);
-    assert_eq!(h.log[referenced + 1], (EE_UNITS_UC_SET_EFFECT, 7, 1, 0));
-    assert_eq!(h.args(EE_UNITS_UC_EFFECT_REFERENCE), [(7, 0, 0)]);
-    assert_eq!(h.args(EE_UNITS_UC_SET_EFFECT)[1], (7, 1, 0));
-    assert_eq!(h.count(EE_UNITS_UC_CLEAR_RELATED), 6);
-    assert!(h.has(EE_UNITS_UC_CLEAR_AI_SCRIPT));
-    assert!(!h.has(EE_UNITS_UC_LOS_WARNING));
-    assert!(h.at(EE_UNITS_UC_CLASS_FILL) < h.at(EE_UNITS_UC_SET_CLASS_BEHAVIOR));
+fn effects_are_retained_individually_in_constructor_order() {
+    let mut ids = [0; EFFECTS];
+    ids[..4].copy_from_slice(&[1, 0, 2, 1]);
+    let events = std::cell::RefCell::new(Vec::new());
+    let effects = retained_effects(
+        ids,
+        |id| {
+            events.borrow_mut().push(id as i32);
+            id as u64
+        },
+        |handle| events.borrow_mut().push(-(handle as i32)),
+    );
+    assert_eq!(&effects[..4], &[1, 0, 2, 1]);
+    assert_eq!(&events.borrow()[..7], &[1, -1, 0, 2, -2, 1, -1]);
 }
 
 #[test]
-fn the_fill_input_reads_the_animal_the_epoch_and_the_calamity_powers() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_FIND_ANIMAL, 4)
-        .answer(EE_UNITS_UC_ANIMAL_ID, 77)
-        .answer(EE_UNITS_UC_RECORD_TECH_NODE, 5)
-        .answer(EE_UNITS_UC_NODE_EPOCH, 9)
-        .answer(EE_UNITS_UC_NUM_RESEARCH, 3)
-        .sequence(EE_UNITS_UC_RESEARCH_TECH_NODE, &[6, 8, 9])
-        .sequence(EE_UNITS_UC_NODE_KIND, &[1, 5])
-        .answer(EE_UNITS_UC_SCRIPT_NAME_LENGTH, 4)
-        .answer(EE_UNITS_UC_AI_SCRIPT, 66);
-    construct(&mut h, 1, 2, 0, 0);
-    assert_eq!(h.args(EE_UNITS_UC_ANIMAL_ID), [(4, 0, 0)]);
-    assert_eq!(h.args(EE_UNITS_UC_NODE_EPOCH), [(5, 0, 0)]);
-    assert!(h.at(EE_UNITS_UC_AI_SCRIPT) < h.at(EE_UNITS_UC_CLASS_FILL));
-    // the search stops at the first calamity technology
-    assert_eq!(h.count(EE_UNITS_UC_RESEARCH_TECH_NODE), 2);
-    assert!(h.has(EE_UNITS_UC_SET_AI_SCRIPT));
-}
-
-#[test]
-fn classes_are_built_by_category_and_linked() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_DB_COUNT, 2)
-        .answer(EE_UNITS_UC_RECORD_ENABLED, 1)
-        .sequence(EE_UNITS_UC_DB_RECORD, &[10, 11, 10, 11, 10, 11])
-        .sequence(EE_UNITS_UC_RECORD_TYPE, &[5, 900, 5, 900, 5, 5, 900, 900])
-        .sequence(EE_UNITS_UC_RECORD_CATEGORY, &[2, 0x40])
-        .answer(EE_UNITS_UC_NEW_CLASS, 20)
-        .answer(EE_UNITS_UC_CLASS_AT, 20)
-        .sequence(EE_UNITS_UC_RECORD_RELATED, &[0, 3]);
-    create_unit_classes(&mut h, Ok(()));
-    assert!(!h.has(EE_UNITS_UC_VERIFY));
-    assert_eq!(h.args(EE_UNITS_UC_TABLE_ASSIGN), [(0, 901, 0)]);
-    // the building category's model 8; an unknown category registers no class
-    assert_eq!(h.args(EE_UNITS_UC_NEW_CLASS), [(10, 8, 0)]);
-    assert_eq!(h.args(EE_UNITS_UC_REGISTER_CLASS), [(20, 0, 0), (0, 0, 0)]);
-    assert!(h.at(EE_UNITS_UC_REGISTER_CLASS) < h.at(EE_UNITS_UC_SET_RELATED));
-    assert_eq!(h.args(EE_UNITS_UC_SET_RELATED), [(20, 1, 3)]);
-    assert_eq!(h.classified, [20, 20]);
-    assert!(h.at(EE_UNITS_UC_DB_CLEAR) < h.at(EE_UNITS_UC_SORT_TYPES));
-}
-
-#[test]
-fn class_creation_stops_before_allocating_when_the_db_read_fails() {
-    for failure in [5710, 5713] {
-        let mut h = Mock::default();
-        create_unit_classes(&mut h, Err(failure));
-        assert_eq!(h.args(EE_UNITS_UC_VERIFY), [(0, 0, i64::from(failure))]);
-        assert!(!h.has(EE_UNITS_UC_TABLE_ASSIGN));
+fn fill_uses_animal_epoch_and_stops_at_first_calamity() {
+    let mut r = row(0, 2);
+    set(&mut r, offset_of!(D, mNumAttributes), 3);
+    for i in 0..3 {
+        set(&mut r, offset_of!(D, mAttributes) + i * 4, i as i32 + 1);
     }
+    let input = r.fill_input(
+        true,
+        Some(77),
+        Some(9),
+        |tech| {
+            assert!(tech <= 2);
+            tech == 2
+        },
+        66,
+    );
+    assert!(input.has_tech_node && input.has_animal && input.has_calamity_powers);
+    assert_eq!((input.animal_id, input.tech_epoch, input.ai_script), (77, 9, 66));
+}
+
+#[test]
+fn publish_sparse_slots_before_linking_forward_references() {
+    let mut first = row(5, 2);
+    set(&mut first, offset_of!(D, mScaffoldingType), 900);
+    let specs = [first.enabled().unwrap(), row(900, 5).enabled().unwrap()];
+    assert_eq!(slot_count(2, &specs), 901);
+    assert_eq!(specs[0].model(), Some(8));
+    assert_eq!(row(1, 64).enabled().unwrap().model(), None);
+    assert!(row(-1, 5).enabled().is_none());
+    assert!(ClassRow([0; ee_data::tables::EE_DATA_OBJECT_RECORD]).enabled().is_none());
+    let mut table = UnitClassTable::default();
+    table.assign_slots(901);
+    for spec in &specs {
+        let handle = table.alloc_pending();
+        let class = table.by_handle_mut(handle).unwrap();
+        class.fields = crate::units::unit_class_fields::fill_from_bytes(&spec.row.0, &Default::default());
+        table.register_pending(handle);
+    }
+    let handle = specs[0].link(&mut table).unwrap();
+    let class = table.by_handle(handle).unwrap();
+    assert_eq!(class.related_ids, [None, Some(ClassId::new(900)), None, None, None, None]);
+    assert!(class.fields.mIsLandBuildingClass);
 }
 
 #[test]
@@ -167,25 +153,18 @@ fn class_construction_keeps_research_and_names_through_registration() {
     assert_eq!(row.research(200), None);
     assert_eq!(row.research(usize::MAX), None);
     let mut table = crate::world::UnitClassTable::default();
-    ClassOp::Assign(1).apply(&mut table, 0);
-    let handle = ClassOp::Allocate.apply(&mut table, 0).unwrap() as u64;
-    ClassOp::Name(row.name()).apply(&mut table, handle);
-    ClassOp::ScriptName(row.script()).apply(&mut table, handle);
-    ClassOp::Resize(1).apply(&mut table, handle);
-    ClassOp::Research(0, row.research(199).unwrap()).apply(&mut table, handle);
-    assert_eq!(ClassOp::ScriptLength.apply(&mut table, handle), Some(3));
-    ClassOp::Register(ClassId::new(0), handle).apply(&mut table, 0);
-    ClassOp::Script(123).apply(&mut table, handle);
-    ClassOp::MediaLoaded(true).apply(&mut table, handle);
-    ClassOp::LandBuilding(true).apply(&mut table, handle);
+    table.assign_slots(1);
+    let handle = table.alloc_pending();
+    set(&mut row, offset_of!(D, mNumAttributes), 1);
+    set(&mut row, offset_of!(D, mAttributes), 1337);
+    row.initialize(table.by_handle_mut(handle).unwrap());
+    table.set_slot(ClassId::new(0), handle);
     let class = table.by_handle(handle).unwrap();
-    assert!(class.is_media_loaded && class.fields.mIsLandBuildingClass);
-    assert_eq!(class.links.mAIScript, crate::world::unit_class_fields::AiScriptHandle::from_raw(123));
-    assert_eq!(table.by_handle(handle).unwrap().name_str(), "Gold");
-    assert_eq!(ClassOp::Technology(0).apply(&mut table, handle), Some(1337));
-    assert_eq!(ClassOp::Technology(1).apply(&mut table, handle), None);
+    assert_eq!(class.ai_script_name_len(), 3);
+    assert_eq!(class.name_str(), "Gold");
+    assert_eq!(class.research_technologies(), &[1337]);
     table.clear();
-    assert_eq!(ClassOp::Count.apply(&mut table, handle), None);
+    assert!(table.by_handle(handle).is_none());
 }
 
 #[test]

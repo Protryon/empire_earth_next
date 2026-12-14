@@ -292,8 +292,7 @@ fn completing_a_building() {
         .answer(EE_UNITS_GOAL_HOST_X_CLASS_UNIT_TYPE, 9, 0x2fe)
         .answer(EE_UNITS_GOAL_HOST_X_PLAYER_TECH_AVAILABLE, 60, 1)
         .answer(EE_UNITS_GOAL_HOST_X_CURRENT_PLAYER, 0, 60)
-        .answer(EE_UNITS_GOAL_HOST_X_CREATION_SOUND, 9, 5)
-        .answer(EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM, 0, 1);
+        .answer(EE_UNITS_GOAL_HOST_X_CREATION_SOUND, 9, 5);
     split(&mut h, EE_UNITS_GOAL_HOST_COMPLETE_BUILDING, 2, 9, &mut io_ints(&[1]));
     assert_eq!(
         h.ops(),
@@ -309,7 +308,6 @@ fn completing_a_building() {
             EE_UNITS_GOAL_HOST_X_CURRENT_PLAYER,
             EE_UNITS_GOAL_HOST_X_CREATION_SOUND,
             EE_UNITS_GOAL_HOST_X_PLAY_SAMPLE,
-            EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM,
             EE_UNITS_GOAL_HOST_X_REFRESH_GROUP
         ]
     );

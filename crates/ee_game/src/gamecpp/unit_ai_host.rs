@@ -6,13 +6,8 @@ use core::ffi::CStr;
 
 use ee_base::fs::path_obj::FoundFile;
 use ee_base::ustring::EeUWideStringObj;
-use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
 use ee_sim::units::goal_obj::ee_units_goal_register_host;
-use ee_sim::units::goal_split::*;
-use ee_sim::units::rust_goal::{
-    run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DUMP,
-    EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
-};
+use ee_sim::units::rust_goal::{run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, GoalService};
 use ee_sim::units::script::{read_script, ScriptFile, ScriptSource};
 
 use crate::gamecpp::records::{self as rec};
@@ -89,34 +84,28 @@ fn wonder_started_chat(unit: usize, target: usize) {
     wstr::free_wide(&mut name);
 }
 
-/// `GoalOp`: world host for unit goals (was `EEUnitAI.cpp`).
-pub fn goal_host_op(ctx: &EeUnitsGoalContext, op: i32, targets: [u64; 2], io: &mut EeUnitsGoalIo) -> i64 {
-    let [a, b] = targets;
-    match op {
-        EE_UNITS_GOAL_HOST_X_HAS_TEXT => i64::from(!ctx.text.is_null()),
-        EE_UNITS_GOAL_HOST_X_APPEND_TEXT => {
-            wstr::append(ctx.text as usize, io.text.as_bytes());
+/// Game-owned services used while executing unit and combat goals.
+pub fn goal_host_op(request: GoalService<'_>) -> i64 {
+    match request {
+        GoalService::AppendText { buffer, text } => {
+            wstr::append(buffer, text.as_bytes());
             0
         }
-        EE_UNITS_GOAL_HOST_X_APPEND_DUMP => {
-            ctx.dump.borrow_mut().push_str(&io.text);
-            0
-        }
-        EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME => {
+        GoalService::AppendClassName { buffer, unit: a } => {
             if let Some(name) = rec::try_with_unit_class(a as usize, |class| class.name_str().to_owned()) {
-                wstr::append(ctx.text as usize, name.as_bytes());
+                wstr::append(buffer, name.as_bytes());
             }
             0
         }
-        EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT => super::app_direct::goal_random_continent() as i64,
-        EE_UNITS_GOAL_HOST_X_NODE_NEW_CLASS => {
+        GoalService::RandomContinent => super::app_direct::goal_random_continent() as i64,
+        GoalService::ResearchedClass { node: a } => {
             let node = crate::tech_tree::objects::live(a as usize);
             let ev_id = crate::tech_tree::objects::nd(node).mResearchedEvent;
             let eff_idx = ee_sim::scenario::event::event_effect_index(ev_id, 0).expect("researched event effect");
             let eff = ee_sim::scenario::event::effect_by_index(eff_idx as u32).expect("event effect");
             eff.mNewUnitClass as i64
         }
-        EE_UNITS_GOAL_HOST_X_REPLACE_UNIT => {
+        GoalService::ReplaceUnit { unit: a, class: b } => {
             use ee_sim::units::uu_body::{game::replace_for_player, Replacement};
             // Staged players may have no world slot yet. Resolve the same
             // player handle as the old unit before replacement mutates it.
@@ -130,23 +119,26 @@ pub fn goal_host_op(ctx: &EeUnitsGoalContext, op: i32, targets: [u64; 2], io: &m
         }
         // The worker's FinishBuilding transaction may submit a local replant
         // before loading buttons or advancing to the next building part.
-        EE_UNITS_GOAL_HOST_X_SET_BUILT => {
+        GoalService::FinishBuilding { building: a } => {
             ee_sim::units::cu_body::game::set_built_with_input(a, true, true, true, replant);
             0
         }
-        EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM => crate::screens::ui_objects::main_game_form() as usize as i64,
-        EE_UNITS_GOAL_HOST_X_REFRESH_GROUP => {
-            crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
+        GoalService::RefreshGroup => {
+            if crate::screens::ui_objects::main_game_form() as usize != 0 {
+                crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
+            }
+
             0
         }
-        EE_UNITS_GOAL_HOST_X_WONDER_CHAT => {
+        GoalService::WonderChat { unit: a, building: b } => {
             wonder_started_chat(a as usize, b as usize);
             0
         }
-        EE_COMBAT_G_VERIFY_TARGET => {
+        GoalService::VerifyTarget { attacker: a, target } => {
+            #[cfg(test)]
+            let _ = (a, target);
             #[cfg(not(test))]
             {
-                let target = io.i[0] as u64;
                 let class = rec::unit_class(target as usize) as u64;
                 if sys::ee_units_uu_targetable(a, class, 0) == 0 {
                     ee_base::error::verify(
@@ -162,7 +154,6 @@ pub fn goal_host_op(ctx: &EeUnitsGoalContext, op: i32, targets: [u64; 2], io: &m
             }
             0
         }
-        _ => 0,
     }
 }
 
@@ -171,7 +162,7 @@ pub(crate) fn register_goal_host() {
     ee_units_goal_register_host(goal_host_op);
 }
 
-fn run_goal_cmd(cmd: i32, goal: u64, ctx: EeUnitsGoalContext) -> String {
+fn run_goal_cmd(cmd: ee_sim::units::rust_goal::GoalAction, goal: u64, ctx: EeUnitsGoalContext) -> String {
     let host = EeUnitsGoalHost { context: ctx, op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
     let k = ee_sim::units::goal_obj::goal_kind_at(goal as usize);
@@ -183,7 +174,7 @@ pub(crate) fn goal_dump(goal: usize) -> String {
     if goal == 0 {
         return String::new();
     }
-    run_goal_cmd(EE_UNITS_GOAL_DUMP, goal as u64, EeUnitsGoalContext::default())
+    run_goal_cmd(ee_sim::units::rust_goal::GoalAction::Dump, goal as u64, EeUnitsGoalContext::default())
 }
 
 /// Unused `CStr` import guard helper for clippy.

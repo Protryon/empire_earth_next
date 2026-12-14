@@ -225,15 +225,12 @@ mod live {
             }
             EE_SCENARIO_WX_UGOAL_CAST => {
                 let cal = head.state.lists().calamities[a[4] as usize];
-                let goal = crate::units::goal_calls::ee_units_goal_new_call(
-                    11,
+                let goal = crate::units::goal_calls::calamity(
                     true,
-                    crate::units::rust_goal::EE_UNITS_GOAL_NEW_CALAMITY,
                     cx_of(a[0]),
                     if a[1] < 0 { 0 } else { resolve_unit(a[1]) },
-                    a[2] as i32 as i64,
-                    a[3] as i32 as i64,
-                    cal as i64,
+                    [a[2] as i32, a[3] as i32],
+                    (cal) as i32,
                 );
                 head.state.mUnitGoal = goal;
                 return goal as i64;
@@ -341,13 +338,11 @@ mod live {
                         world.unit_classes().handle_at(class as usize)
                     })
                     .unwrap_or(0);
-                    crate::units::uu_body::game::ee_units_ub_body(
-                        crate::units::uu_body::EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY,
+                    crate::units::uu_body::replace_queued_technology(
+                        &mut crate::units::uu_body::game::host(),
                         player(a[0]),
                         cls,
                         100000,
-                        0,
-                        0,
                     );
                 } else {
                     crate::units::host_fwd::player_class_media(

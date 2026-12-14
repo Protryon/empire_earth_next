@@ -1,29 +1,21 @@
 //! The player host's plain operations answered through the world views (the object-storage plan's lane P): the
 //! reads of a unit, its class and complex unit, the player and the world that `EEPlayerHost` (EEPlayer.cpp) used to
-//! answer. [`FnHost`](crate::units::player::FnHost) asks [`answer`] before calling the C++; the other operations
+//! answer. [`FnHost`](crate::units::player::EeUnitsPlayerRefs) asks [`answer`] before calling the C++; the other operations
 //! (virtuals, the towns and herds, the tech tree, the RNG, the sound and UI) stay host calls. The unit tests' hosts
 //! answer every operation themselves, so the bodies' tests are unchanged.
 
-use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
+use super::player::PlayerQuery;
 #[cfg(not(test))]
 use crate::units::patrol_group::{game_dereference, game_last, game_remove, reference};
-use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_NODE_INFO};
+use crate::units::player::EeUnitsPlayerIo;
 use crate::units::player_areas::{EE_UNITS_PLAYER_AREA_AT, EE_UNITS_PLAYER_AREA_COUNT};
-use crate::units::player_split_more::EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT;
 #[cfg(not(test))]
 use crate::units::player_split_more::{
     EE_UNITS_PLAYER_X_PG_DEREFERENCE, EE_UNITS_PLAYER_X_PG_LAST, EE_UNITS_PLAYER_X_PG_REFERENCE,
     EE_UNITS_PLAYER_X_PG_REMOVE,
 };
-use crate::units::player_units::{
-    EeUnitsPlayerUnit, EE_UNITS_PLAYER_AT, EE_UNITS_PLAYER_BUILD_QUEUE_TECH, EE_UNITS_PLAYER_COMPLEX_VALUES,
-    EE_UNITS_PLAYER_CONTAINER_CATEGORY, EE_UNITS_PLAYER_ID, EE_UNITS_PLAYER_NEXT_UNIT, EE_UNITS_PLAYER_NUM_PLAYERS,
-    EE_UNITS_PLAYER_PENDING_COUNT, EE_UNITS_PLAYER_PENDING_POPULATION,
-};
+use crate::units::player_units::EeUnitsPlayerUnit;
 use crate::world::{ClassView, UnitView, WorldView};
-
-/// `kCivPowerExploration`
-const POWER_EXPLORATION: i32 = 0x2c;
 
 /// `GetPopulationCost()`: every class kind's body is `mWeight`
 fn population(c: &ClassView<'_>) -> i32 {
@@ -33,11 +25,10 @@ fn population(c: &ClassView<'_>) -> i32 {
 /// `IsLandBuilding()`: the class body table's answer for its category (1 or 3)
 pub(crate) fn land_building(c: &ClassView<'_>) -> bool {
     let category = c.category();
-    let body = if category < 256 { EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING][category as usize] } else { 0 };
-    body == 1 || body == 3
+    crate::units::cls_dispatch::is_land_building(category as usize)
 }
 
-/// `EE_UNITS_PLAYER_UNIT_INFO`'s record of unit `u` (the C++ read the class, then the unit, then its complex unit)
+/// Bookkeeping record of unit `u` (the C++ read the class, then the unit, then its complex unit)
 pub(crate) fn unit_info(world: &crate::World, handle: u64) -> EeUnitsPlayerUnit {
     let Some(u) = UnitView::from_world_handle(world, handle) else { return EeUnitsPlayerUnit::default() };
     let mut r = EeUnitsPlayerUnit::default();
@@ -70,6 +61,44 @@ pub(crate) fn unit_info(world: &crate::World, handle: u64) -> EeUnitsPlayerUnit 
     r
 }
 
+/// The pending list is not mutated during population counting. Sum it within one arena read.
+pub(super) struct PendingPopulation;
+impl PlayerQuery for PendingPopulation {
+    type Output = i32;
+    fn read(self, w: &crate::World, p: u64) -> i32 {
+        let Some(pl) = crate::world::PlayerView::from_world_handle(w, p) else { return 0 };
+        (0..pl.pending_units_len())
+            .filter_map(|i| {
+                let u = UnitView::from_world_handle(w, pl.pending_unit_handle(i))?;
+                Some(population(&u.class_in(w)?))
+            })
+            .fold(0, i32::wrapping_add)
+    }
+}
+pub(super) struct Players;
+impl PlayerQuery for Players {
+    type Output = i64;
+    fn read(self, w: &crate::World, _: u64) -> i64 {
+        WorldView::from_world(w).map_or(0, |v| v.num_players() as i64)
+    }
+}
+pub(super) struct PlayerAt(pub i64);
+impl PlayerQuery for PlayerAt {
+    type Output = i64;
+    fn read(self, w: &crate::World, _: u64) -> i64 {
+        WorldView::from_world(w)
+            .filter(|v| (self.0 as u64) < v.num_players())
+            .and_then(|v| v.player(self.0 as usize))
+            .map_or(0, |p| p.handle() as i64)
+    }
+}
+pub(super) struct InSet(pub i32, pub u32);
+impl PlayerQuery for InSet {
+    type Output = bool;
+    fn read(self, w: &crate::World, _: u64) -> bool {
+        crate::app::unit_sets::contains_in(w, self.0 as u32 as usize, self.1)
+    }
+}
 /// The answer of a plain operation `op` of player `player`'s host (None: the C++ answers it).
 pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
     // no game hooks yet (a unit test's host never gets here: its hosts answer every operation)
@@ -77,64 +106,10 @@ pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
         return None;
     }
     crate::units::rec::with_read(|t| {
-        // `&gWorld` (registered with the layout)
-        let w = WorldView::global(t)?;
         let me = crate::units::rec::player_view(t, player)?;
         let (a0, a1) = (io.i[0], io.i[1]);
-        let unit = |h: i64| crate::units::rec::unit_view(t, h as u64);
-        let a = &mut io.i;
         Some(match op {
-            EE_UNITS_PLAYER_CONTAINER_CATEGORY => unit(a0)?.class()?.category() as i64,
-            EE_UNITS_PLAYER_NEXT_UNIT => {
-                let next = if a0 == 0 { me.first_unit() } else { unit(a0)?.next() };
-                next.map_or(0, |u| u.handle() as i64)
-            }
-            EE_UNITS_PLAYER_BUILD_QUEUE_TECH => unit(a0)?.build_queue_technology(a1 as usize).unwrap_or(0),
-            EE_UNITS_PLAYER_PENDING_COUNT => me.pending_units_len() as i64,
-            EE_UNITS_PLAYER_PENDING_POPULATION => {
-                let pending = me.pending_unit_handle(a0 as usize) as i64;
-                population(&unit(pending)?.class()?) as i64
-            }
-            EE_UNITS_PLAYER_COMPLEX_VALUES => {
-                let x = unit(a0)?;
-                let flight: i32 = x.complex_fields().mFlightTime;
-                a[0] = flight as i64;
-                a[1] = x.power();
-                0
-            }
-            EE_UNITS_PLAYER_NUM_PLAYERS => w.num_players() as i64,
-            EE_UNITS_PLAYER_ID => i64::from(me.id()),
-            EE_UNITS_PLAYER_AT => {
-                if (a0 as u64) < w.num_players() {
-                    w.player(a0 as usize).map_or(0, |p| p.handle() as i64)
-                } else {
-                    0
-                }
-            }
             EE_UNITS_PLAYER_AREA_COUNT => (if a0 == 0 { me.towns_len() } else { me.herds_len() }) as i64,
-            EE_UNITS_PLAYER_NODE_INFO => {
-                // the node's data (EEPlayerHost read mData without a test: none answers zeros)
-                // SAFETY: the operation's live node
-                let node = crate::units::rec::node_view(t, a0 as u64);
-                *a = [0; 8];
-                if let Some((n, d)) = node.and_then(|n| n.data().map(|d| (n, d))) {
-                    *a = [
-                        i64::from(d.mMakesUnit),
-                        d.mUnitClass as i64,
-                        d.mCostResource as i64,
-                        d.mRequiredStatistic as i64,
-                        d.mRequiredStatisticValue as i64,
-                        d.mKind as i64,
-                        n.unit_classes_len() as i64,
-                        i64::from(n.researched()),
-                    ];
-                }
-                0
-            }
-            EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT => {
-                io.f[0] = crate::tech::civ::with_tables(|t| t.power(POWER_EXPLORATION).map_or(0.0, |p| p.mAmount));
-                0
-            }
             // the patrol groups (patrol_group.rs)
             #[cfg(not(test))]
             EE_UNITS_PLAYER_X_PG_LAST => game_last(a0 as u64) as i64,

@@ -89,6 +89,17 @@ impl ClassField {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Query {
+    WorldClearing,
+    UnitSet(u32),
+    SetHasType(u64),
+    InUnitSet(u32),
+    NumPlayers,
+    PlayerAt(u16),
+    ComplexCommand,
+    ComplexLocation(usize),
+    ComplexScale,
+    ProjectileClass,
+    BuildQueueIndex(u64),
     Class(ClassField),
     SelectedClass(u64, ClassField),
     LookupClass(i32),
@@ -176,6 +187,7 @@ pub enum Query {
     Cargo(usize),
     CargoId(usize),
     BuildTarget(usize),
+    Held(usize),
     HeldByUnit(usize),
     ContactMissing(u64),
     FindHeld(u64),
@@ -217,6 +229,37 @@ impl Query {
             |handle| rec::unit_in(world, handle).and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id));
         let units = world.units();
         match self {
+            Self::WorldClearing => {
+                return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.clearing()))
+            }
+            Self::UnitSet(index) => return crate::app::unit_sets::set_handle_in(world, index as usize) as i64,
+            Self::SetHasType(_) | Self::InUnitSet(_) => {
+                let ty = units
+                    .get_by_handle(handle)
+                    .and_then(|u| world.class(u.unit.mUnitClass?))
+                    .map_or(0, |c| c.fields.mUnitType);
+                return i64::from(match self {
+                    Self::SetHasType(id) => crate::app::unit_sets::contains_handle_in(world, id, ty),
+                    Self::InUnitSet(index) => crate::app::unit_sets::contains_in(world, index as usize, ty),
+                    _ => unreachable!(),
+                });
+            }
+            Self::NumPlayers => {
+                return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.rts().get().mNumPlayers))
+            }
+            Self::PlayerAt(slot) => {
+                return crate::ids::PlayerId::from_index(usize::from(slot))
+                    .filter(|_| slot < 17)
+                    .and_then(|id| world.player(id))
+                    .map_or(0, |p| p.as_handle() as i64)
+            }
+            Self::BuildQueueIndex(other) => {
+                let target = units.id_of_handle(other);
+                return units
+                    .get_by_handle(handle)
+                    .and_then(|u| u.complex.mCitizenBuildQueue.iter().position(|&t| t == target))
+                    .map_or(-1, |i| i as i64);
+            }
             Self::Class(field) => return selected(0).map_or(0, |cls| field.get(cls)),
             Self::SelectedClass(other, field) => return selected(other).map_or(0, |cls| field.get(cls)),
             Self::LookupClass(index) => {
@@ -261,7 +304,32 @@ impl Query {
             Some((left, right))
         };
         match self {
-            Self::Class(_) | Self::SelectedClass(..) | Self::LookupClass(_) | Self::AtcCargo(..) => unreachable!(),
+            Self::ComplexCommand => x
+                .unit
+                .mComplexUnit
+                .and_then(|id| crate::world::UnitView::from_world_id(world, id))
+                .map_or(0, |x| i64::from(x.command_type())),
+            Self::ComplexLocation(axis) => {
+                complex().map_or(0, |x| i64::from(x.physical_model.location.m[axis.min(2)][3].to_bits()))
+            }
+            Self::ComplexScale => complex().map_or(0, |x| i64::from(x.physical_model.scale.to_bits())),
+            Self::ProjectileClass => x
+                .unit
+                .mUnitClass
+                .and_then(|id| world.class(id))
+                .and_then(|class| world.class(class.links.mProjectileClass?))
+                .map_or(0, |cls| cls.as_handle() as i64),
+            Self::WorldClearing
+            | Self::UnitSet(_)
+            | Self::SetHasType(_)
+            | Self::InUnitSet(_)
+            | Self::NumPlayers
+            | Self::PlayerAt(_)
+            | Self::BuildQueueIndex(_)
+            | Self::Class(_)
+            | Self::SelectedClass(..)
+            | Self::LookupClass(_)
+            | Self::AtcCargo(..) => unreachable!(),
 
             Self::Stance(other) => stance(owner(), other_owner(other)),
             Self::StanceToward(handle) => stance(owner(), explicit(handle)),
@@ -372,6 +440,7 @@ impl Query {
                 cx.mCargo[index].and_then(|id| units.get(id)).map_or(0, |u| i64::from(u.rts.mUnitID))
             }
             Self::BuildTarget(index) => linked(cx.mCitizenBuildQueue[index]),
+            Self::Held(index) => linked(cx.mHeldUnits[index]),
             Self::HeldByUnit(index) => i64::from(
                 cx.mHeldUnits[index].and_then(|id| units.get(id)).is_some_and(|held| held.complex.mHolder == Some(id)),
             ),
@@ -625,6 +694,136 @@ mod recording {
     #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
     pub enum Trace {
         Other(i32),
+        SetCommand,
+        UnitSetPlanet,
+        SetNextFrame,
+        KeepMapPosition,
+        LandContinent,
+        ApplyCommand,
+        RefundTechnology,
+        PartUnitCompleted,
+        PlayerViews,
+        PlayerSelectedViews,
+        PlayerUpdateSelection,
+        PlayerClearSelectedViewed,
+        SetOffMapReason,
+        FliesOver,
+        ClassIsAircraft,
+        TransportDomains,
+        TransportUnloadRange,
+        TCaptureInReach,
+        SCaptureCanReach,
+        SCaptureBordering,
+        SightOn,
+        SightOff,
+        KillPart,
+        KillUnit,
+        UnitKill,
+        UnitRemove,
+        UnitLoadMedia,
+        RemoveCloakEffect,
+        RandomPointAhead,
+        PartSetAway,
+        InReachOf,
+        GetPosition,
+        DistanceSquaredToTile,
+        UnitContainerDereference,
+        HolderRelease,
+        UnitInit,
+        UnitChecksum,
+        SoundParameters,
+        HasSwimAnimation,
+        IsSwimming,
+        FanaticismPeriod,
+        FanaticismParam,
+        WorldCanReach,
+        WorldBordering,
+        QueueUncaptured,
+        KeepStrongest,
+        ReleaseContainer,
+        HeldClearHolder,
+        HeldDereference,
+        BuildTargetDereference,
+        CitizenFrontDereference,
+        CargoDereferenceAt,
+        FirstQueueLen,
+        QueueFrontGoal,
+        QueueGoalCount,
+        UnitGoalCount,
+        QueueGoalAt,
+        UnitGoalAt,
+        GoalChanged,
+        StatsAreaTemplate,
+        ModelStartFrame,
+        ModelLastFrame,
+        ModelSound1Frame,
+        ModelSound2Frame,
+        GraphicStartFrame,
+        GraphicFrameCount,
+        GraphicLastFrame,
+        RefundTotal,
+        Resource,
+        SetRefundTotal,
+        AddContact,
+        ReplaceCargoWithThis,
+        UnitStartAction,
+        PartAtcAddAirport,
+        CargoAdded,
+        CargoRemoved,
+        CargoUnloaded,
+        MapTile,
+        CanStandOn,
+        MoveToTile,
+        MoveToUpdate,
+        TileDestination,
+        MoveToLocation,
+        CommandType,
+        UnitTile,
+        GoalQueueCount,
+        HoldPeer,
+        CreateDeathUnit,
+        StartAction,
+        PlayEffect,
+        ClearGoals,
+        UpdateJit,
+        KillCargo,
+        CancelQueuedProduction,
+        ReleaseFireEffect,
+        ReleaseConversionEffect,
+        UpdateCamouflage,
+        UpdateCamouflageCommand,
+        LinkPartTo,
+        AddBuildTargetUnit,
+        ReleaseCargo,
+        TakeOffMap,
+        SetAnimationState,
+        UpdateWaterStateOff,
+        SetHitPoints,
+        ClearGatheredResource,
+        ClearGoalQueue,
+        PayInsurance,
+        CopyAnimation,
+        ClearHolder,
+        SetOwner,
+        ReleaseHealEffect,
+        ReleaseSound,
+        CopySound,
+        SetAnimationFrame,
+        CopyAnimationFrame,
+        PatrolRemove,
+        PatrolDereference,
+        ReferenceOther,
+        ClearReferences,
+        ResetComplex,
+        FreeNode,
+        ResetRts,
+        GeneratedCount,
+        ResetUnit,
+        ActionChanged,
+        UnitActionChanged,
+        UnitCopyFrom,
+        HasCamouflage,
+        CamouflageSet,
         AtcRemoveAirport,
         AtcRemoveCargo,
         AtcAddAirport,
@@ -836,11 +1035,76 @@ mod recording {
         SetAddContact,
         SetRemoveContact,
     }
+    impl Trace {
+        /// Operations on an explicit graphic, player, peer or tile do not receive the caller's unit.
+        pub(in crate::units) fn subject(self, caller: u64) -> u64 {
+            match self {
+                Self::FanaticismParam
+                | Self::FanaticismPeriod
+                | Self::KillPart
+                | Self::KillUnit
+                | Self::LandContinent
+                | Self::KeepMapPosition
+                | Self::PartSetAway
+                | Self::PartUnitCompleted
+                | Self::PlayerClearSelectedViewed
+                | Self::PlayerSelectedViews
+                | Self::PlayerUpdateSelection
+                | Self::PlayerViews
+                | Self::SetOffMapReason
+                | Self::UnitChecksum
+                | Self::UnitContainerDereference
+                | Self::UnitSetPlanet
+                | Self::UnitGoalCount
+                | Self::UnitGoalAt
+                | Self::ModelStartFrame
+                | Self::ModelLastFrame
+                | Self::ModelSound1Frame
+                | Self::ModelSound2Frame
+                | Self::GraphicStartFrame
+                | Self::GraphicFrameCount
+                | Self::GraphicLastFrame
+                | Self::RefundTotal
+                | Self::Resource
+                | Self::SetRefundTotal
+                | Self::AddContact
+                | Self::UnitStartAction
+                | Self::PartAtcAddAirport
+                | Self::MapTile
+                | Self::TileDestination => 0,
+                _ => caller,
+            }
+        }
+    }
     impl Query {
         pub(in crate::units) fn trace(self, peer: Option<u64>) -> (Trace, u64, i64) {
             let mut a = peer.unwrap_or(0);
             let mut b = 0;
             let key = match self {
+                Query::UnitSet(index) => {
+                    b = i64::from(index);
+                    Query::UnitSet(0)
+                }
+                Query::InUnitSet(index) => {
+                    b = i64::from(index);
+                    Query::InUnitSet(0)
+                }
+                Query::SetHasType(handle) => {
+                    a = handle;
+                    Query::SetHasType(0)
+                }
+                Query::PlayerAt(slot) => {
+                    b = i64::from(slot);
+                    Query::PlayerAt(0)
+                }
+                Query::BuildQueueIndex(target) => {
+                    a = target;
+                    Query::BuildQueueIndex(0)
+                }
+                Query::ComplexLocation(axis) => {
+                    b = axis as i64;
+                    Query::ComplexLocation(0)
+                }
                 Query::SelectedClass(handle, field) => {
                     a = handle;
                     Query::SelectedClass(0, field)
@@ -1064,6 +1328,25 @@ mod tests {
         assert_eq!(Query::Stance(b).get(&world, a), 0);
         assert_eq!(Query::Friend(pb).get(&world, a), 1);
         assert_eq!(Query::Friend(pa).get(&world, 0), 1);
+    }
+
+    #[test]
+    fn linked_model_reads_preserve_bits_and_missing_targets() {
+        let mut world = World::new();
+        let mut linked = Box::new(Unit::new(true));
+        linked.physical_model.scale = -0.0;
+        linked.physical_model.location.m[2][3] = -22.5;
+        let (id, _) = world.units_mut().insert(linked, true);
+        let mut record = Box::new(Unit::new(false));
+        record.unit.mComplexUnit = Some(id);
+        let (_, unit) = world.units_mut().insert(record, false);
+        assert_eq!(Query::ComplexScale.get(&world, unit), i64::from((-0.0f32).to_bits()));
+        assert_eq!(Query::ComplexLocation(2).get(&world, unit), i64::from((-22.5f32).to_bits()));
+        world.units_mut().remove(id);
+        assert_eq!(Query::ComplexScale.get(&world, unit), 0);
+        assert_eq!(Query::ComplexLocation(2).get(&world, unit), 0);
+        assert_eq!(Query::BuildQueueIndex(unit).get(&world, 0), -1);
+        assert_eq!(Query::PlayerAt(u16::MAX).get(&world, unit), 0);
     }
 
     #[test]

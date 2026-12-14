@@ -66,14 +66,10 @@ fn a_dead_unit_does_not_turn_its_turrets_back() {
 
 #[test]
 fn turrets_aim_at_a_simple_target_tile() {
-    let mut h = Mock::default()
-        .with_goal(5)
-        .with_goal_kind(GOAL_ATTACK_UNIT)
-        .answer(EE_UNITS_UC_ATTACK_TARGET, 9)
-        .answer(EE_UNITS_UC_UNIT_TILE_X, 3);
+    let mut h = Mock::default().with_goal(5).with_goal_kind(GOAL_ATTACK_UNIT).with_target(9).with_coords(3, 0);
     turn_turrets(&mut h, 1, 2);
-    assert!(h.has(EE_UNITS_UC_UNIT_TILE_X));
-    assert!(!h.has(EE_UNITS_UC_LOCATION));
+    assert!(h.coord_reads == [9]);
+    assert!(h.physical_reads.is_empty());
 }
 
 #[test]
@@ -113,7 +109,7 @@ fn ripples_appear_only_under_water() {
         .answer(EE_UNITS_UC_RIPPLE_TAGS, 3)
         .sequence(EE_UNITS_UC_TAGS_SIZE, &[2, 2, 2, 2])
         .answer(EE_UNITS_UC_SEEN_BY_CURRENT, 1)
-        .answer(EE_UNITS_UC_GET_TILE, 8)
+        .with_tile(8)
         .float(EE_UNITS_UC_TILE_HEIGHT_OF, [-1.0, 0.0, 0.0, 0.0])
         .float(EE_UNITS_UC_TAG_POINT_AT, [1.0, 2.0, -0.5, 0.0]);
     create_ripples(&mut h, 1, 2);
@@ -121,7 +117,7 @@ fn ripples_appear_only_under_water() {
     assert_eq!(h.count(EE_UNITS_UC_RIPPLE_EFFECT_AT), 2);
     let mut h = Mock::default().answer(EE_UNITS_UC_RIPPLE_TAGS, 3).answer(EE_UNITS_UC_TAGS_SIZE, 2);
     create_ripples(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UC_LOCATION_MATRIX));
+    assert!(h.transform_reads.is_empty());
 }
 
 #[test]
@@ -166,11 +162,7 @@ fn regeneration_sets_the_hit_points_and_the_timer() {
 
 #[test]
 fn a_placed_unit_joins_the_region_of_its_tile() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_TILE_NODE, 1)
-        .answer(EE_UNITS_UC_UNIT_TILE_X, 17)
-        .answer(EE_UNITS_UC_UNIT_TILE_Y, 9)
-        .with_complex(55);
+    let mut h = Mock::default().answer(EE_UNITS_UC_TILE_NODE, 1).with_coords(17, 9).with_complex(55);
     h.region_size = 8;
     region(&mut h, 1, 2, true);
     region(&mut h, 1, 2, false);

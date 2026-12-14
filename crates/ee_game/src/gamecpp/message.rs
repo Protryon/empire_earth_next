@@ -478,14 +478,7 @@ fn immediate_cargo_unload(m: P) {
             unit_class(transport) as u64,
             ee_sim::units::uc_is::EE_UNITS_UC_IS_TRANSPORT,
         ) {
-            text = super::uck_dispatch(
-                ee_sim::units::cls_dispatch::EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID,
-                unit_class(transport),
-                0,
-                0,
-                0,
-                std::ptr::null_mut(),
-            ) as i32;
+            text = ee_sim::units::cls_dispatch::unload_failed_text(unit_class(transport) as u64);
         }
         let (x, y) = (rts(transport).mTileX, rts(transport).mTileY);
         let owner = crate::gamecpp::gameops_direct::un_player(transport, &[], &[]) as usize;
@@ -627,12 +620,7 @@ fn queue_add_time(cx: P, i: i64, ms: i32) {
 
 /// An unload goal's `GetUnloadTransport()`.
 fn unload_transport(goal: P) -> P {
-    ee_sim::units::goal_calls::ee_units_goal_unload_transport(
-        ee_sim::units::rust_goal::EE_UNITS_GOAL_UNLOAD_FIELDS,
-        goal as u64,
-        None,
-        None,
-    ) as P
+    ee_sim::units::goal_calls::unload_transport(goal as u64) as P
 }
 
 /// Borrow the requested file name and the fixed saved-game directory for the duration of the request.

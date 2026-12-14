@@ -4,10 +4,10 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation};
 
 use crate::app::capture_record;
-use crate::units::cls_dispatch::{EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING};
 
 use crate::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
 
@@ -69,8 +69,8 @@ fn goal_kind_of(goal: u64) -> u8 {
 fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
     use crate::unit_ids::EEUnitGoalKind as K;
     let cast = |kind: K| if goal != 0 && goal_kind_of(goal) == kind as u8 { goal } else { 0 };
-    let fields = |op: i32| crate::units::goal_obj::invoke(goal, op, (0, 0)) as u64;
-    let point = |op: i32, seed: bool, out: &mut [f32; 3]| {
+    let fields = |op: GoalAction| crate::units::goal_obj::invoke(goal, op, (0, 0)) as u64;
+    let point = |op: GoalAction, seed: bool, out: &mut [f32; 3]| {
         let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
         if seed {
             io.f[..3].copy_from_slice(out);
@@ -84,11 +84,11 @@ fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
         ASK_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(goal).target,
         ASK_HEAL_CAST => cast(K::kGoalHealUnit),
         ASK_HEAL_TARGET => crate::combat::goal_heal::ee_combat_heal_target(goal),
-        ASK_GATHER_RESOURCE => fields(crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS),
-        ASK_BUILD_TARGET => fields(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS),
+        ASK_GATHER_RESOURCE => fields(GoalAction::GatherFields),
+        ASK_BUILD_TARGET => fields(GoalAction::BuildFields),
         ASK_CAST_CALAMITY => cast(K::kGoalCastCalamity),
-        ASK_CALAMITY_LOCATION => point(crate::units::rust_goal::EE_UNITS_GOAL_CALAMITY_TARGET_LOCATION, false, out),
-        ASK_LOCATION => point(crate::units::rust_goal::EE_UNITS_GOAL_LOCATION, true, out),
+        ASK_CALAMITY_LOCATION => point(GoalAction::CalamityTargetLocation, false, out),
+        ASK_LOCATION => point(GoalAction::Location, true, out),
         ASK_HAS_LOCATION => {
             let k = if goal != 0 { goal_kind_of(goal) } else { 0 };
             u64::from(goal != 0 && (k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8))
@@ -125,19 +125,6 @@ fn cu_tiny_call(action: i32, obj: u64, m: Option<&[f32; 16]>, v: [f32; 3]) {
     let ptr = m.map_or(std::ptr::null(), |m| m.as_ptr().cast());
     // SAFETY: the live complex unit; optional 16-float matrix lives for the call
     cu_tiny(action, vp(obj), ptr, 1, 0, v[0], v[1], v[2]);
-}
-
-/// Pure class dispatch over the already resolved class. The same category
-/// has different body codes for flight and land building tests.
-fn class_flag(row: usize, class: &crate::world::UnitClass) -> bool {
-    let f = &class.fields;
-    let chosen = crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[row].get(f.mCategory as usize).copied().unwrap_or(0);
-    match chosen {
-        1 => true,
-        2 => row == EE_UNITS_BODY_FLIES_OVER && f.mDomains & 1 != 0,
-        3 => row == EE_UNITS_BODY_IS_LAND_BUILDING,
-        _ => false,
-    }
 }
 
 /// `HasSwimAnimation()`: the unit can move on terrain kind 1 and its model has more than one frame of animation 2.
@@ -549,7 +536,10 @@ impl PmHost for Game {
         with_unit_class(unit, |_, c| c.fields.mCategory).unwrap_or(0)
     }
     fn flies_over(&mut self, unit: u64) -> bool {
-        with_unit_class(unit, |_, c| class_flag(EE_UNITS_BODY_FLIES_OVER, c)).unwrap_or(false)
+        with_unit_class(unit, |_, c| {
+            crate::units::cls_dispatch::flies_over(c.fields.mCategory as usize, c.fields.mDomains)
+        })
+        .unwrap_or(false)
     }
     fn has_arrived(&mut self, obj: u64, distance: f32) -> bool {
         crate::units::ucn_noted::ee_units_ucn_has_arrived(class_of(obj), obj, distance)
@@ -727,7 +717,7 @@ impl PmHost for Game {
     fn unbuilt_land_building(&mut self, unit: u64) -> bool {
         // `mUnitClass->IsLandBuilding() && !mComplexUnit->mIsBuilt`
         with_unit_and_class(unit, |w, u, cls| {
-            cls.is_some_and(|c| class_flag(EE_UNITS_BODY_IS_LAND_BUILDING, c))
+            cls.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
                 && !u.unit.mComplexUnit.and_then(|id| w.units().get(id)).is_some_and(|linked| linked.complex.mIsBuilt)
         })
         .unwrap_or(false)

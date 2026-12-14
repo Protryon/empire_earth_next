@@ -101,7 +101,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
         crate::scenario::host::ScenarioHostTarget::Host(h) => (&mut **h, None),
         crate::scenario::host::ScenarioHostTarget::Run(r) => (&mut r.ctx, Some(&mut r.state)),
     };
-    use crate::units::cls_dispatch::EE_UNITS_BODY_FLIES_OVER;
+
     use crate::units::cu_body::game::set_built_with_input;
 
     use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
@@ -318,16 +318,10 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     });
                     0
                 }
-                EE_SCENARIO_WX_CLASS_FLIES_OVER => {
-                    let class = crate::world::view::ClassView::by_index(t, a[0] as usize).map_or(0, |k| k.handle());
-                    let r = crate::units::uck_dispatch::game::run_dispatch(
-                        EE_UNITS_BODY_FLIES_OVER,
-                        (class, 0),
-                        (0, 0, 0),
-                        None,
-                    );
-                    (r != 0) as i64
-                }
+                EE_SCENARIO_WX_CLASS_FLIES_OVER => i64::from(
+                    crate::world::view::ClassView::by_index(t, a[0] as usize)
+                        .is_some_and(|k| crate::units::cls_dispatch::flies_over(k.category() as usize, k.domains())),
+                ),
                 // the object reads' (object_reads.rs): the context's unit's previous location
                 EE_SCENARIO_WZ_PREVIOUS_X => {
                     read_complex(ctx_host.unit as u64, |_, _, u| u.complex.mU0DC.x as i32 as i64)
@@ -813,31 +807,18 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 | EE_SCENARIO_WX_GOAL_MOVE
                 | EE_SCENARIO_WX_GOAL_EXPLORE
                 | EE_SCENARIO_WX_GOAL_TOWN_PATROL => {
-                    use crate::units::rust_goal::*;
-                    let gather = crate::unit_ids::EEUnitGoalKind::kGoalGather as u8;
                     let s = ctx_run.as_deref_mut().expect("effect run");
                     let goal = match op {
-                        EE_SCENARIO_WX_GOAL_GATHER => {
-                            gc::ee_units_goal_new_io(gather, true, EE_UNITS_GOAL_NEW_GATHER, unit(a[0]), 0, None)
-                        }
-                        EE_SCENARIO_WX_GOAL_ATTACK => gc::ee_units_goal_new_call(
-                            2,
+                        EE_SCENARIO_WX_GOAL_GATHER => crate::units::goal_calls::gather(true, unit(a[0]), 0),
+                        EE_SCENARIO_WX_GOAL_ATTACK => crate::units::goal_calls::attack(
                             true,
-                            crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK,
                             go::ee_units_group_unit(s.mGroup, 0) as u64,
                             unit(a[0]),
-                            0,
-                            0,
-                            0,
+                            false,
                         ),
-                        EE_SCENARIO_WX_GOAL_DROPOFF => gc::ee_units_goal_new_io(
-                            gather,
-                            true,
-                            EE_UNITS_GOAL_NEW_GATHER,
-                            0,
-                            complex_of(unit(a[0])),
-                            None,
-                        ),
+                        EE_SCENARIO_WX_GOAL_DROPOFF => {
+                            crate::units::goal_calls::gather(true, 0, complex_of(unit(a[0])))
+                        }
                         EE_SCENARIO_WX_GOAL_TILE => gc::ee_units_goal_new_location(
                             true,
                             a[0] as i32 as f32,
@@ -853,11 +834,9 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                             let (c, patrol) = read_complex(unit(a[0]), |_, c, u| {
                                 (c, u.complex.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
                             });
-                            gc::ee_units_goal_new_io(9, true, EE_UNITS_GOAL_NEW_PATROL, patrol, c, None)
+                            crate::units::goal_calls::patrol(true, patrol, c)
                         }
-                        EE_SCENARIO_WX_GOAL_PATROL_NEW => {
-                            gc::ee_units_goal_new_io(9, true, EE_UNITS_GOAL_PATROL_NEW_EMPTY, 0, 0, None)
-                        }
+                        EE_SCENARIO_WX_GOAL_PATROL_NEW => crate::units::goal_calls::empty_patrol(true),
                         EE_SCENARIO_WX_GOAL_MOVE => gc::ee_units_goal_new_location(
                             true,
                             fb(a[0]),
@@ -869,16 +848,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                             false,
                             0,
                         ),
-                        EE_SCENARIO_WX_GOAL_EXPLORE => {
-                            gc::ee_units_goal_new_io(10, true, EE_UNITS_GOAL_NEW_EXPLORE, 0, 0, None)
-                        }
-                        _ => gc::ee_units_goal_new_io(
-                            9,
+                        EE_SCENARIO_WX_GOAL_EXPLORE => crate::units::goal_calls::explore(true),
+                        _ => crate::units::goal_calls::patrol(
                             true,
-                            EE_UNITS_GOAL_NEW_PATROL,
                             s.mPatrol.map_or(0, crate::ids::PatrolGroupId::to_raw),
                             s.mPatrolTarget as u64,
-                            None,
                         ),
                     };
                     s.mGroupGoal = goal;
@@ -898,14 +872,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 | EE_SCENARIO_WX_UGOAL_UNLOAD
                 | EE_SCENARIO_WX_UGOAL_POINT => {
                     let goal = match op {
-                        EE_SCENARIO_WX_UGOAL_HEAL => gc::ee_units_goal_new_io(
-                            15,
-                            true,
-                            crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_HEAL,
-                            complex_of(unit(a[0])),
-                            0,
-                            None,
-                        ),
+                        EE_SCENARIO_WX_UGOAL_HEAL => crate::units::goal_calls::heal(true, complex_of(unit(a[0]))),
                         EE_SCENARIO_WX_UGOAL_LOCATION => gc::ee_units_goal_new_location(
                             true,
                             fb(a[0]),
@@ -917,15 +884,10 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                             false,
                             0,
                         ),
-                        EE_SCENARIO_WX_UGOAL_UNLOAD => gc::ee_units_goal_new_call(
-                            8,
+                        EE_SCENARIO_WX_UGOAL_UNLOAD => crate::units::goal_calls::unload(
                             true,
-                            crate::units::rust_goal::EE_UNITS_GOAL_NEW_UNLOAD,
                             complex_of(unit(a[0])),
-                            0,
-                            fb(a[1]) as i32 as i64,
-                            fb(a[2]) as i32 as i64,
-                            0,
+                            [fb(a[1]) as i32, fb(a[2]) as i32],
                         ),
                         _ => gc::ee_units_goal_new_location(true, fb(a[0]), fb(a[1]), 0.0, true, false, 0.0, false, 0),
                     };
@@ -945,7 +907,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     let goal = ctx_run.as_deref().expect("effect run").mUnitGoal;
                     let can = crate::units::goal_obj::invoke(
                         goal,
-                        crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD,
+                        crate::units::rust_goal::GoalAction::UnloadCanUnload,
                         (0, 0),
                     );
                     (can != 0) as i64
@@ -1008,7 +970,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     // the goal's group crosses its integer answer (the id's `to_raw`)
                     let group = crate::units::goal_obj::invoke(
                         s.mGroupGoal,
-                        crate::units::rust_goal::EE_UNITS_GOAL_PATROL_GROUP,
+                        crate::units::rust_goal::GoalAction::PatrolGroup,
                         (0, 0),
                     ) as u64;
                     let first = go::ee_units_group_unit(s.mGroup, 0) as u64;
@@ -1204,11 +1166,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 EE_SCENARIO_WX_GOAL_ADD_LOAD => {
                     let goal = ctx_run.as_deref_mut().expect("effect run").mGoal;
                     for u in ctx_run.as_deref_mut().expect("effect run").lists().load.clone() {
-                        crate::units::goal_obj::invoke(
-                            goal,
-                            crate::units::rust_goal::EE_UNITS_GOAL_LOAD_ADD_UNIT,
-                            (u, 0),
-                        );
+                        crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::LoadAddUnit, (u, 0));
                     }
                     0
                 }

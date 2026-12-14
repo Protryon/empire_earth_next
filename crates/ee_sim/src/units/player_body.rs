@@ -1198,14 +1198,7 @@ pub mod game {
                 .unwrap_or_default()
         }
         fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64 {
-            crate::units::goal_calls::ee_units_goal_new_io(
-                9,
-                true,
-                crate::units::rust_goal::EE_UNITS_GOAL_NEW_PATROL,
-                patrol,
-                point,
-                None,
-            ) as u64
+            crate::units::goal_calls::patrol(true, patrol, point)
         }
         fn keep_mobile(&mut self, group: u64) {
             crate::units::ag_host::ee_units_ag_keep_mobile(group);

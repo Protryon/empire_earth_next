@@ -213,10 +213,7 @@ mod live {
             self.queries.ground()
         }
         fn land_building(&self, class: Class) -> bool {
-            crate::units::cu_fwd_view::class_test(
-                crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
-                class.handle,
-            ) != 0
+            crate::units::cls_dispatch::class_is_land_building(class.handle)
         }
         fn move_farm(&mut self, g: u64, direction: i32) {
             crate::units::ghost_more::move_to_farm_slot(g, direction);

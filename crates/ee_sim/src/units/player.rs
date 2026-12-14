@@ -31,6 +31,10 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
+use crate::tech::{
+    nodes::{EeTechNodeOp, EeTechTreeOp},
+    tree_objects as tree,
+};
 use std::ffi::c_void;
 
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsQueued};
@@ -86,30 +90,9 @@ pub struct EeUnitsPlayerIo {
 }
 
 // ---- the host's operations
-/// `mTechnologies->Get(i[0])` (the result: the node, 0 none)
-pub const EE_UNITS_PLAYER_NODE: i32 = 1;
-/// node `i[0]`'s data into `i`: makes a unit, its unit class, the cost resource, the required statistic and value,
-/// the kind, the unit classes' count, researched
-pub const EE_UNITS_PLAYER_NODE_INFO: i32 = 2;
-/// node `i[0]`'s `GetIsAvailable()` (virtual)
-pub const EE_UNITS_PLAYER_NODE_AVAILABLE: i32 = 3;
-/// node `i[0]`'s `GetUnitClass(i[1])`
-pub const EE_UNITS_PLAYER_NODE_UNIT_CLASS: i32 = 4;
-/// node `i[0]`'s `GetCost(i[1], i[2], 1.0f)` (virtual; the TCST capture's)
-pub const EE_UNITS_PLAYER_NODE_COST: i32 = 5;
-/// `ScaleCost(i[0])` (virtual)
-pub const EE_UNITS_PLAYER_SCALE_COST: i32 = 6;
-/// `gCivPowersManager.HasPower(this, kCivPowerMetallurgy)`
-pub const EE_UNITS_PLAYER_METALLURGY: i32 = 7;
-/// `TakeResource(i[0], i[1])` (virtual)
-pub const EE_UNITS_PLAYER_TAKE: i32 = 8;
-/// `AddResource(i[0], i[1])` (virtual)
-pub const EE_UNITS_PLAYER_ADD: i32 = 9;
 /// the reason text `i[1]` (1 the maximum built, 2 the hero limit, 3 the population limit, 4 the construction's
 /// resources, 5 the research's, 6 the improvements' maximum) into the `UWideString*` `i[0]`
 pub const EE_UNITS_PLAYER_REASON: i32 = 16;
-/// `mSavedGroups.Lower(i[0], i[1])`
-pub const EE_UNITS_PLAYER_STATS_LOWER: i32 = 17;
 
 const REASON_MAXIMUM_BUILT: i64 = 1;
 const REASON_HERO_LIMIT: i64 = 2;
@@ -118,15 +101,110 @@ const REASON_CONSTRUCTION: i64 = 4;
 const REASON_RESEARCH: i64 = 5;
 const REASON_IMPROVEMENTS: i64 = 6;
 
-/// The player's C++ side: one call per operation.
+/// Player decisions and effects. Tests can supply a focused model for each subsystem.
 pub trait PlayerHost {
+    #[cfg(test)]
+    fn changes(&mut self) -> &mut dyn super::player_units::UnitChanges {
+        panic!("unexpected player unit mutation")
+    }
+    #[cfg(not(test))]
+    fn changes(&mut self) -> &mut dyn super::player_units::UnitChanges;
+
+    fn node(&mut self, tech: i32) -> i64 {
+        tree::handle(tree::tree_get(self.live().read(PlayerTree), tech))
+    }
+    fn node_info(&mut self, node: i64) -> Node {
+        tree::from_handle(node)
+            .and_then(|id| {
+                crate::tech::store::with(|store| {
+                    let data = store.node_data(id)?;
+                    let d = &data.fields;
+                    Some(Node {
+                        makes_unit: d.mMakesUnit,
+                        unit_class: d.mUnitClass as i64,
+                        cost_resource: d.mCostResource as i32,
+                        required_statistic: d.mRequiredStatistic as i32,
+                        required_value: d.mRequiredStatisticValue as i32,
+                        kind: d.mKind as i32,
+                        unit_classes: data.unit_classes().len() as i64,
+                        researched: store.fields(id).mIsResearched,
+                    })
+                })
+            })
+            .unwrap_or_default()
+    }
+    fn node_class(&mut self, node: i64, index: usize) -> i64 {
+        i64::from(tree::unit_class(tree::from_handle(node).expect("live node"), index))
+    }
+    fn available(&mut self, node: i64) -> bool {
+        tree::walk_node(tree::from_handle(node).expect("live node"), EeTechNodeOp::IsAvailable, 0, false, 0) != 0
+    }
+    fn availability_flag(&mut self, node: i64) -> bool {
+        super::rec::update_node(node as u64, |n| n.mIsAvailable)
+    }
+    fn set_available(&mut self, tech: i32, on: bool) {
+        tree::walk_tree(self.live().read(PlayerTree), EeTechTreeOp::SetNodeAvailable, tech, i32::from(on), 0);
+    }
+    fn research(&mut self, tech: i32) {
+        tree::walk_tree(self.live().read(PlayerTree), EeTechTreeOp::Research, tech, 0, 0);
+    }
+    fn allow(&mut self, tech: i64, on: bool) {
+        let node = self.node(tech as i32);
+        if node != 0 {
+            super::rec::update_node(node as u64, |n| n.mIsAllowed = on);
+        }
+    }
+    fn obsolete(&mut self, tech: i64) -> bool {
+        tree::from_handle(self.node(tech as i32)).is_some_and(tree::is_obsolete)
+    }
+    fn citizen_contains(&mut self, unit_type: u32) -> bool {
+        let node = self.node(crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32);
+        tree::with_node_data(tree::from_handle(node).expect("the citizen"), |d| d.contains_class(unit_type as i32))
+            .expect("the citizen's data")
+    }
+    fn cost(&mut self, node: i64, resource: i32, unit_class: i32) -> i32 {
+        let cost = self.live().read(Price { node: tree::from_handle(node).expect("live node"), unit_class });
+        cost.resource(resource, 1.0)
+    }
+    fn scale_cost(&mut self, cost: i32) -> i32 {
+        with_player(self.live().player as u64, |pl| {
+            pl.computer.as_deref().map_or(cost, |cp| cp.fields.scale_cost(cost))
+        })
+        .unwrap_or(cost)
+    }
+    fn civ_power(&mut self, power: i32) -> bool {
+        super::player_civ::has_power(self.live().player as usize, power)
+    }
+    fn take(&mut self, resource: i32, amount: i32) {
+        let p = self.live().player as u64;
+        if with_player_mut(p, |pl| super::player_objects::take_resource(pl, i64::from(resource), amount)) == Some(true)
+        {
+            #[cfg(not(test))]
+            crate::cp::player_game::ee_cp_pl_take_resource(p, resource, amount);
+            #[cfg(test)]
+            panic!("test requested the computer player's resource accounting");
+        }
+    }
+    fn add(&mut self, resource: i32, amount: i32) {
+        #[cfg(not(test))]
+        super::player_kind::ee_units_player_add_resource(self.live().player, resource, amount);
+        #[cfg(test)]
+        panic!("unexpected resource credit {resource} {amount}");
+    }
+    fn lower_stat(&mut self, series: i32, value: i32) {
+        #[cfg(not(test))]
+        super::player_stats::player_record(self.live().player as u64, 2, i64::from(series), i64::from(value));
+        #[cfg(test)]
+        panic!("unexpected statistic debit {series} {value}");
+    }
+
     /// Simulation-only test doubles can override the operations they exercise.
     #[cfg(test)]
-    fn live(&self) -> &FnHost {
+    fn live(&self) -> &EeUnitsPlayerRefs {
         panic!("test requested a live player")
     }
     #[cfg(not(test))]
-    fn live(&self) -> &FnHost;
+    fn live(&self) -> &EeUnitsPlayerRefs;
     #[cfg(test)]
     fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy {
         panic!("test host does not implement diplomacy")
@@ -152,16 +230,16 @@ pub trait PlayerHost {
         panic!("test did not provide a local player");
     }
     fn play_state(&mut self) -> PlayState {
-        self.live().f.play_state()
+        self.live().host.play_state()
     }
     fn refresh_group(&mut self) {
-        self.live().f.refresh_group();
+        self.live().host.refresh_group();
     }
     fn play_slavery_sound(&mut self) {
-        self.live().f.play_slavery_sound();
+        self.live().host.play_slavery_sound();
     }
     fn redraw_minimap(&mut self) {
-        self.live().f.redraw_minimap();
+        self.live().host.redraw_minimap();
     }
     fn foundation(&mut self, unit: u64) -> bool {
         crate::units::rec::with_complex_unit(unit, |u| u.complex.mIsFoundation).unwrap_or(false)
@@ -179,7 +257,7 @@ pub trait PlayerHost {
         panic!("unexpected share bonus {remove}");
     }
     fn wonder_factors(&mut self, unit_type: i64) -> (f32, f32) {
-        let factor = self.live().f.variant_factor(unit_type);
+        let factor = self.live().host.variant_factor(unit_type);
         let row = ee_data::world_constants::EEWorldConstant::kWorldWonderHitPointBonus;
         (factor, ee_data::tables::ee_data_world_entry(row as u32).mFloatValue)
     }
@@ -207,7 +285,7 @@ pub trait PlayerHost {
     }
     fn population_limit(&mut self) -> i32 {
         #[cfg(not(test))]
-        return self.live().refs().population_limit(0);
+        return self.live().population_limit(0);
         #[cfg(test)]
         panic!("missing population limit")
     }
@@ -216,13 +294,13 @@ pub trait PlayerHost {
     }
     fn hero_count(&mut self, living: bool, requests: bool) -> i32 {
         #[cfg(not(test))]
-        return self.live().refs().hero_count(living, requests);
+        return self.live().hero_count(living, requests);
         #[cfg(test)]
         panic!("missing hero count {living} {requests}")
     }
     fn can_afford(&mut self, node: u64, unit_type: i32, count: i32) -> bool {
         #[cfg(not(test))]
-        return self.live().refs().can_afford(node, unit_type, count);
+        return self.live().can_afford(node, unit_type, count);
         #[cfg(test)]
         panic!("missing affordability {node} {unit_type} {count}")
     }
@@ -297,14 +375,68 @@ pub trait PlayerHost {
         io.i[..args.len()].copy_from_slice(args);
         (self.call(op, &mut io), io)
     }
-    /// Snapshot of unit `unit` for player bookkeeping (`EE_UNITS_PLAYER_UNIT_INFO`).
+    fn next_unit(&mut self, previous: i64) -> i64 {
+        super::player_units::UnitQuery::Next { player: self.live().player as u64, previous: previous as u64 }
+            .read(|_, unit| unit as i64)
+            .unwrap_or(0)
+    }
+    fn next_complex(&mut self, previous: i64) -> i64 {
+        #[cfg(not(test))]
+        return super::player_body::next_complex_unit(
+            &mut super::group_host::GameGroups,
+            self.live().player as u64,
+            previous as u64,
+        ) as i64;
+        #[cfg(test)]
+        panic!("no complex iterator for {previous}");
+    }
+    fn player_count(&mut self) -> i64 {
+        self.live().read(super::player_views::Players)
+    }
+    fn player_id(&mut self) -> i64 {
+        with_player(self.live().player as u64, |pl| i64::from(pl.raw_id())).unwrap_or(0)
+    }
+    fn player_at(&mut self, index: i64) -> i64 {
+        self.live().read(super::player_views::PlayerAt(index))
+    }
+    fn swapped_out(&mut self, unit: u64) -> bool {
+        #[cfg(not(test))]
+        return crate::app::active::swap_kind(unit) == 3;
+        #[cfg(test)]
+        panic!("no swap for {unit}");
+    }
+    fn queue_tech(&mut self, unit: u64, i: usize) -> i32 {
+        super::player_units::UnitQuery::Unit(unit)
+            .read(|w, h| crate::world::UnitView::from_world_handle(w, h)?.build_queue_technology(i))
+            .flatten()
+            .unwrap_or(0) as i32
+    }
+    fn pending_population(&mut self) -> i32 {
+        self.live().read(super::player_views::PendingPopulation)
+    }
+    fn set_contains(&mut self, set: i32, t: u32) -> bool {
+        self.live().read(super::player_views::InSet(set, t))
+    }
+    fn container_category(&mut self, unit: u64) -> i32 {
+        super::player_units::UnitQuery::Unit(unit)
+            .read(|w, h| Some(crate::world::UnitView::from_world_handle(w, h)?.class_in(w)?.category() as i32))
+            .flatten()
+            .unwrap_or(0)
+    }
+    fn generate(&mut self) -> f32 {
+        #[cfg(not(test))]
+        return super::uc_view::physics_generate();
+        #[cfg(test)]
+        panic!("test requested the live random stream")
+    }
+    /// Snapshot of unit `unit` for player bookkeeping.
     fn unit_info(&mut self, _unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
         crate::units::player_units::EeUnitsPlayerUnit::default()
     }
     /// Resolve one link and its bookkeeping record. The next link must be read
     /// after any intervening callback that could change the owner's unit list.
     fn next_unit_info(&mut self, previous: i64) -> Option<(i64, crate::units::player_units::EeUnitsPlayerUnit)> {
-        let unit = self.ask(crate::units::player_units::EE_UNITS_PLAYER_NEXT_UNIT, &[previous]);
+        let unit = self.next_unit(previous);
         (unit != 0).then(|| (unit, self.unit_info(unit as u64)))
     }
     /// Moves patrol goals referencing any group in `old` onto `town`'s patrol group and dereferences `old` (through
@@ -325,9 +457,9 @@ pub fn trunc_long(v: f32) -> i32 {
     }
 }
 
-/// A node's data (`EE_UNITS_PLAYER_NODE_INFO`).
+/// Economic and production data copied under one tech store borrow.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Node {
+pub struct Node {
     makes_unit: bool,
     pub(crate) unit_class: i64,
     cost_resource: i32,
@@ -336,6 +468,12 @@ pub(crate) struct Node {
     pub(crate) kind: i32,
     unit_classes: i64,
     researched: bool,
+}
+#[cfg(test)]
+impl Node {
+    pub(crate) fn for_test(kind: i32, unit_class: i64) -> Self {
+        Self { kind, unit_class, ..Default::default() }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -414,37 +552,6 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
     }
 
-    pub(crate) fn node(&mut self, tech: i32) -> i64 {
-        self.h.ask(EE_UNITS_PLAYER_NODE, &[tech as i64])
-    }
-    pub(crate) fn node_info(&mut self, node: i64) -> Node {
-        let (_, io) = self.h.info(EE_UNITS_PLAYER_NODE_INFO, &[node]);
-        Node {
-            makes_unit: io.i[0] != 0,
-            unit_class: io.i[1],
-            cost_resource: io.i[2] as i32,
-            required_statistic: io.i[3] as i32,
-            required_value: io.i[4] as i32,
-            kind: io.i[5] as i32,
-            unit_classes: io.i[6],
-            researched: io.i[7] != 0,
-        }
-    }
-    fn cost(&mut self, node: i64, resource: i32, unit_class: i32) -> i32 {
-        self.h.ask(EE_UNITS_PLAYER_NODE_COST, &[node, resource as i64, unit_class as i64]) as i32
-    }
-    fn scale_cost(&mut self, cost: i32) -> i32 {
-        self.h.ask(EE_UNITS_PLAYER_SCALE_COST, &[cost as i64]) as i32
-    }
-    fn metallurgy(&mut self) -> bool {
-        self.h.ask(EE_UNITS_PLAYER_METALLURGY, &[]) != 0
-    }
-    fn take(&mut self, resource: i32, amount: i32) {
-        self.h.ask(EE_UNITS_PLAYER_TAKE, &[resource as i64, amount as i64]);
-    }
-    fn add(&mut self, resource: i32, amount: i32) {
-        self.h.ask(EE_UNITS_PLAYER_ADD, &[resource as i64, amount as i64]);
-    }
     fn reason(&mut self, reason: i64, kind: i64) {
         if reason != 0 {
             self.h.ask(EE_UNITS_PLAYER_REASON, &[reason, kind]);
@@ -458,8 +565,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `ScaleCost((long)(GetCost(r) * scale + 0.0001f)) * count`
     fn scaled_cost(&mut self, node: i64, resource: i32, unit_class: i32, scale: f32, count: i32) -> i32 {
-        let cost = self.cost(node, resource, unit_class) as f32 * scale + 0.0001;
-        self.scale_cost(trunc_long(cost)).wrapping_mul(count)
+        let cost = self.h.cost(node, resource, unit_class) as f32 * scale + 0.0001;
+        self.h.scale_cost(trunc_long(cost)).wrapping_mul(count)
     }
 
     /// `CanAffordScaled`: every resource covers its scaled cost (with metallurgy iron and gold together).
@@ -472,7 +579,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         while i < 7 && result {
             let amount = self.cap(i);
             result = amount >= self.scaled_cost(node, i, unit_class, scale, count);
-            if !result && (i == 6 || i == 5) && self.metallurgy() {
+            if !result
+                && (i == 6 || i == 5)
+                && self.h.civ_power(crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32)
+            {
                 let cost = self
                     .scaled_cost(node, IRON, unit_class, scale, count)
                     .wrapping_add(self.scaled_cost(node, GOLD, unit_class, scale, count));
@@ -491,28 +601,31 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if node == 0 {
             return false;
         }
-        let n = self.node_info(node);
+        let n = self.h.node_info(node);
         let mut result = false;
         if n.cost_resource == 0 || n.required_value == 0 {
             return false;
         }
         if n.cost_resource != 1 && {
             let have = self.cap(n.cost_resource);
-            let cost = self.cost(node, n.cost_resource, unit_class);
-            have >= self.scale_cost(cost).wrapping_mul(count)
+            let cost = self.h.cost(node, n.cost_resource, unit_class);
+            have >= self.h.scale_cost(cost).wrapping_mul(count)
         } {
             result = true;
         } else {
             let mut i: i32 = 2;
             while i < 7 && !result {
                 let amount = self.cap(i);
-                let cost = self.cost(node, i, unit_class);
-                result = amount >= self.scale_cost(cost).wrapping_mul(count);
-                if !result && (i == 6 || i == 5) && self.metallurgy() {
-                    let iron = self.cost(node, IRON, unit_class) as f32 + 0.0001;
-                    let iron = self.scale_cost(trunc_long(iron)).wrapping_mul(count);
-                    let gold = self.cost(node, GOLD, unit_class) as f32 + 0.0001;
-                    let cost = iron.wrapping_add(self.scale_cost(trunc_long(gold)).wrapping_mul(count));
+                let cost = self.h.cost(node, i, unit_class);
+                result = amount >= self.h.scale_cost(cost).wrapping_mul(count);
+                if !result
+                    && (i == 6 || i == 5)
+                    && self.h.civ_power(crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32)
+                {
+                    let iron = self.h.cost(node, IRON, unit_class) as f32 + 0.0001;
+                    let iron = self.h.scale_cost(trunc_long(iron)).wrapping_mul(count);
+                    let gold = self.h.cost(node, GOLD, unit_class) as f32 + 0.0001;
+                    let cost = iron.wrapping_add(self.h.scale_cost(trunc_long(gold)).wrapping_mul(count));
                     if self.cap(IRON).wrapping_add(self.cap(GOLD)) >= cost {
                         result = true;
                     }
@@ -536,7 +649,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `CanAffordTechnology`
     pub fn can_afford_technology(&mut self, tech: i32, scale: f32, reason: i64) -> bool {
-        let node = self.node(tech);
+        let node = self.h.node(tech);
         let result = self.can_afford_scaled(node, 0, scale, 1);
         if !result {
             self.reason(reason, REASON_CONSTRUCTION);
@@ -556,11 +669,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         wonder_mode: i32,
         reason: i64,
     ) -> bool {
-        let node = self.node(tech);
-        if node == 0 || self.h.ask(EE_UNITS_PLAYER_NODE_AVAILABLE, &[node]) == 0 {
+        let node = self.h.node(tech);
+        if node == 0 || !self.h.available(node) {
             return false;
         }
-        let n = self.node_info(node);
+        let n = self.h.node_info(node);
         let mut allowed = true;
         if n.makes_unit {
             if let Some(class) = self.h.class(n.unit_class) {
@@ -610,10 +723,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             allowed = n.unit_classes > 0;
             let mut i = n.unit_classes - 1;
             while i >= 0 && !allowed {
-                let unit_type = self.h.ask(EE_UNITS_PLAYER_NODE_UNIT_CLASS, &[node, i]);
+                let unit_type = self.h.node_class(node, i as usize);
                 let (_, tech) = self.tech_of(unit_type);
-                let producer = self.node(tech);
-                allowed = producer != 0 && self.node_info(producer).researched;
+                let producer = self.h.node(tech);
+                allowed = producer != 0 && self.h.node_info(producer).researched;
                 i -= 1;
             }
         }
@@ -624,21 +737,21 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn take_gold_and_iron(&mut self, cost: i32) {
         if self.cap(GOLD) >= self.cap(IRON) {
             let iron = self.cap(IRON);
-            self.take(GOLD, cost.wrapping_sub(iron));
+            self.h.take(GOLD, cost.wrapping_sub(iron));
             let iron = self.cap(IRON);
-            self.take(IRON, iron);
+            self.h.take(IRON, iron);
         } else {
             let gold = self.cap(GOLD);
-            self.take(IRON, cost.wrapping_sub(gold));
+            self.h.take(IRON, cost.wrapping_sub(gold));
             let gold = self.cap(GOLD);
-            self.take(GOLD, gold);
+            self.h.take(GOLD, gold);
         }
     }
 
     /// `ScaleCost((long)(GetCost(r) * fraction))` (`Pay`'s: no `+ 0.0001f`)
     fn pay_cost(&mut self, node: i64, resource: i32, unit_type: i32, fraction: f32) -> i32 {
-        let cost = self.cost(node, resource, unit_type) as f32 * fraction;
-        self.scale_cost(trunc_long(cost))
+        let cost = self.h.cost(node, resource, unit_type) as f32 * fraction;
+        self.h.scale_cost(trunc_long(cost))
     }
 
     /// `EEPlayer::Pay`: a single resource's cost when it can be paid so (and the required statistic lowered), else
@@ -648,12 +761,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             return;
         }
         if self.can_afford_single(node, unit_type, 1) {
-            let n = self.node_info(node);
+            let n = self.h.node_info(node);
             if n.cost_resource == 1 {
                 for i in 2..7 {
                     let cost = self.pay_cost(node, i, unit_type, fraction);
                     if self.cap(i) >= cost {
-                        self.take(i, cost);
+                        self.h.take(i, cost);
                         break;
                     }
                 }
@@ -663,15 +776,15 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 if cost > self.cap(resource) {
                     if (resource == 5 || resource == 6)
                         && self.cap(GOLD).wrapping_add(self.cap(IRON)) >= cost
-                        && self.metallurgy()
+                        && self.h.civ_power(crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32)
                     {
                         self.take_gold_and_iron(cost);
                     }
                 } else {
-                    self.take(resource, cost);
+                    self.h.take(resource, cost);
                 }
             }
-            self.h.ask(EE_UNITS_PLAYER_STATS_LOWER, &[n.required_statistic as i64, n.required_value as i64]);
+            self.h.lower_stat(n.required_statistic, n.required_value);
             return;
         }
         let mut insufficient = false;
@@ -688,7 +801,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         if insufficient {
-            if only_interchangeable && self.metallurgy() {
+            if only_interchangeable && self.h.civ_power(crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32) {
                 let gold = self.pay_cost(node, GOLD, unit_type, fraction);
                 let iron = self.pay_cost(node, IRON, unit_type, fraction);
                 let cost = gold.wrapping_add(iron);
@@ -697,7 +810,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     for i in 2..7 {
                         if i != 5 && i != 6 {
                             let other = self.pay_cost(node, i, unit_type, fraction);
-                            self.take(i, other);
+                            self.h.take(i, other);
                         }
                     }
                 }
@@ -708,7 +821,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 if cost > self.cap(i) {
                     return;
                 }
-                self.take(i, cost);
+                self.h.take(i, cost);
             }
         }
     }
@@ -716,9 +829,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `RefundTechnology`: each resource's cost times `fraction` added back.
     pub fn refund_technology(&mut self, node: i64, unit_type: i32, fraction: f32) {
         for i in 2..7 {
-            let cost = self.cost(node, i, unit_type);
-            let amount = trunc_long(self.scale_cost(cost) as f32 * fraction);
-            self.add(i, amount);
+            let cost = self.h.cost(node, i, unit_type);
+            let amount = trunc_long(self.h.scale_cost(cost) as f32 * fraction);
+            self.h.add(i, amount);
         }
     }
 
@@ -729,7 +842,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if class.is_none() || tech == EE_UNITS_PLAYER_TECH_NONE {
             return None;
         }
-        let node = self.node(tech);
+        let node = self.h.node(tech);
         if node == 0 || !class.is_some_and(|c| c.improvements) {
             return None;
         }
@@ -739,8 +852,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `ScaleCost((long)(GetCost(r, 0) * scale + 0.0001f))`
     fn improvement_cost(&mut self, node: i64, resource: i32, scale: f32) -> i32 {
-        let cost = self.cost(node, resource, 0) as f32 * scale + 0.0001;
-        self.scale_cost(trunc_long(cost))
+        let cost = self.h.cost(node, resource, 0) as f32 * scale + 0.0001;
+        self.h.scale_cost(trunc_long(cost))
     }
 
     /// `EEPlayer::PayImprovement`: each resource's cost at the queued level; a short gold or iron paid by the other.
@@ -751,17 +864,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             if self.cap(i).wrapping_sub(cost) < 0 {
                 if i == 6 {
                     let iron = self.cap(IRON);
-                    self.take(GOLD, cost.wrapping_sub(iron));
+                    self.h.take(GOLD, cost.wrapping_sub(iron));
                     let iron = self.cap(IRON);
-                    self.take(i, iron);
+                    self.h.take(i, iron);
                 } else if i == 5 {
                     let gold = self.cap(GOLD);
-                    self.take(IRON, cost.wrapping_sub(gold));
+                    self.h.take(IRON, cost.wrapping_sub(gold));
                     let gold = self.cap(GOLD);
-                    self.take(i, gold);
+                    self.h.take(i, gold);
                 }
             } else {
-                self.take(i, cost);
+                self.h.take(i, cost);
             }
         }
     }
@@ -770,9 +883,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn refund_improvement(&mut self, unit_type: u32, improvement: i32, fraction: f32) {
         let Some((node, scale)) = self.improvement_scale(unit_type, improvement) else { return };
         for i in 2..7 {
-            let cost = trunc_long(self.cost(node, i, 0) as f32 * scale + 0.0001);
-            let amount = trunc_long(self.scale_cost(cost) as f32 * fraction);
-            self.add(i, amount);
+            let cost = trunc_long(self.h.cost(node, i, 0) as f32 * scale + 0.0001);
+            let amount = trunc_long(self.h.scale_cost(cost) as f32 * fraction);
+            self.h.add(i, amount);
         }
     }
 
@@ -966,7 +1079,6 @@ pub struct PlayState {
     pub game_screen: bool,
     pub clearing: bool,
     pub shutdown: bool,
-    pub victory: bool,
     pub interface: bool,
 }
 
@@ -1032,11 +1144,25 @@ pub(crate) trait PlayerQuery: Sized {
     }
 }
 
-impl FnHost {
-    #[cfg(not(test))]
-    fn refs(&self) -> EeUnitsPlayerRefs {
-        EeUnitsPlayerRefs { player: self.player, host: self.f, stats: self.stats }
+struct PlayerTree;
+impl PlayerQuery for PlayerTree {
+    type Output = usize;
+    fn read(self, w: &crate::World, p: u64) -> usize {
+        tree::tree_raw(w.player_by_handle(p).and_then(|pl| pl.objects.mTechnologies))
     }
+}
+struct Price {
+    node: crate::ids::TechNodeId,
+    unit_class: i32,
+}
+impl PlayerQuery for Price {
+    type Output = crate::tech::pricing::PreparedCost;
+    fn read(self, w: &crate::World, _: u64) -> Self::Output {
+        Self::Output::in_world(w, self.node, self.unit_class)
+    }
+}
+
+impl EeUnitsPlayerRefs {
     pub(crate) fn resolve(&self, other: i64) -> u64 {
         if other == 0 {
             self.player as u64
@@ -1049,19 +1175,17 @@ impl FnHost {
     }
 }
 
-pub struct FnHost {
-    player: *mut c_void,
-    f: &'static dyn PlayerServices,
-    /// the player's statistics (its refs' `stats`: EEPlayer's virtuals in Rust, player_native.rs)
-    stats: *const EeUnitsPlayerStats,
-}
+impl PlayerHost for EeUnitsPlayerRefs {
+    #[cfg(not(test))]
+    fn changes(&mut self) -> &mut dyn super::player_units::UnitChanges {
+        self
+    }
 
-impl PlayerHost for FnHost {
     #[cfg(not(test))]
     fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy {
         self
     }
-    fn live(&self) -> &FnHost {
+    fn live(&self) -> &EeUnitsPlayerRefs {
         self
     }
 
@@ -1076,13 +1200,13 @@ impl PlayerHost for FnHost {
 
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
         #[cfg_attr(test, allow(unused_variables))]
-        let (player, f, stats) = (self.player, self.f, self.stats);
+        let player = self.player;
         let direct = |op: i32, io: &mut EeUnitsPlayerIo| -> Option<i64> {
             if let Some(v) = crate::units::player_views::answer(player as u64, op, io) {
                 return Some(v);
             }
             #[cfg(not(test))]
-            if let Some(v) = crate::units::player_native::player(op, player as u64, io, (f, stats as usize)) {
+            if let Some(v) = crate::units::player_native::player(op, player as u64, io) {
                 return Some(v);
             }
             None
@@ -1105,8 +1229,8 @@ impl PlayerHost for FnHost {
 }
 
 /// Runs `body` over the player of `r`.
-pub(crate) fn with_ref<R>(r: &EeUnitsPlayerRefs, body: impl FnOnce(&mut Player<FnHost>) -> R) -> R {
-    let mut h = FnHost { player: r.player, f: r.host, stats: r.stats };
+pub(crate) fn with_ref<R>(r: &EeUnitsPlayerRefs, body: impl FnOnce(&mut Player<EeUnitsPlayerRefs>) -> R) -> R {
+    let mut h = *r;
     body(&mut Player { h: &mut h, backing: PlayerBacking::World(r.player as usize as u64) })
 }
 

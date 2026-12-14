@@ -64,8 +64,6 @@ pub const EE_UNITS_UC_NEXT_PART: i32 = 29;
 pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
 /// `unit->mPhysicalModel.GetFrame()`
 pub const EE_UNITS_UC_FRAME: i32 = 33;
-/// `unit->GetTileX()`
-pub const EE_UNITS_UC_TILE_X: i32 = 36;
 /// `class->mPhysicsModel->Step(unit)`
 pub const EE_UNITS_UC_PHYSICS_STEP: i32 = 37;
 /// `unit->UpdateReloadTimer()`
@@ -106,10 +104,6 @@ pub const EE_UNITS_UC_DEATH_SPAWN_CLASS: i32 = 57;
 pub const EE_UNITS_UC_CONTAINER: i32 = 58;
 /// unit `a`'s location's X, Y, Z into `f[0..3]`
 pub const EE_UNITS_UC_LOCATION: i32 = 59;
-/// unit `a`'s `GetTileX()`
-pub const EE_UNITS_UC_UNIT_TILE_X: i32 = 60;
-/// unit `a`'s `GetTileY()`
-pub const EE_UNITS_UC_UNIT_TILE_Y: i32 = 61;
 /// `class a->CreateUnit(b, c, unit->mPlayer->GetPlayerID(), false, NULL)->GetComplexUnit()`
 pub const EE_UNITS_UC_CREATE_UNIT: i32 = 62;
 /// `EEUGRust::NewAttackGround(f[0..3], false)`
@@ -252,21 +246,11 @@ pub enum UcTypedOp<'a> {
         pan: &'a mut f32,
         pitch: &'a mut f32,
     },
-    AnimalId {
-        class: u64,
-        record: u64,
-        out: &'a mut Option<i32>,
-    },
     TurretTransform {
         class: u64,
         unit: u64,
         index: usize,
         out: &'a mut [[f32; 4]; 4],
-    },
-    WorldLine {
-        class: u64,
-        unit: u64,
-        out: &'a mut ee_base::math::types::Ge3DLine,
     },
     ScaleTags {
         class: u64,
@@ -282,22 +266,10 @@ pub enum UcTypedOp<'a> {
         matrix: &'a ee_base::math::types::GeTransformation,
         out: &'a mut [f32; 3],
     },
-    ClassFill {
-        class: u64,
-        record: u64,
-        input: &'a crate::units::unit_class_fields::EeUnitsUnitClassFillIn,
-    },
     UpdateUnitTile {
         class: u64,
         unit: u64,
         matrix: &'a [[f32; 4]; 4],
-    },
-    LocationMatrix {
-        op: i32,
-        class: u64,
-        unit: u64,
-        target: u64,
-        out: &'a mut [[f32; 4]; 4],
     },
     AlignYaw {
         class: u64,
@@ -305,13 +277,6 @@ pub enum UcTypedOp<'a> {
         target: u64,
         placement: &'a [[f32; 4]; 4],
         adjusted: &'a mut [[f32; 4]; 4],
-    },
-    BaseCreateAt {
-        class: u64,
-        unit: u64,
-        m: [[f32; 4]; 4],
-        player_flag: i64,
-        creator: u64,
     },
     CreateUnitAt {
         op: i32,
@@ -663,6 +628,176 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
+        #[cfg(not(test))]
+        match placement {
+            crate::units::uc_create::Placement::Tile(tile) => {
+                crate::units::eu_more::game::create_unit(class, tile, player)
+            }
+            crate::units::uc_create::Placement::Complex { matrix, queues } => {
+                crate::units::u12a_small::game::cu_create_init(class, &matrix, player, queues)
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected allocation {class} {player} {placement:?}")
+    }
+    fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
+        #[cfg(not(test))]
+        event.apply(class);
+        #[cfg(test)]
+        panic!("unexpected creation event {class} {event:?}");
+    }
+    fn placement_player(&mut self, id: i64) -> u64 {
+        crate::units::rec::with_read(|t| crate::world::WorldView::global(t)?.player(id as usize).map(|p| p.handle()))
+            .unwrap_or_default()
+    }
+    fn project_ground(&mut self, map: u64, point: [f32; 3]) -> [f32; 3] {
+        #[cfg(test)]
+        panic!("unexpected map projection {map} {point:?}");
+        #[cfg(not(test))]
+        crate::terrain::ground::project(map, point)
+    }
+    fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32) {
+        #[cfg(not(test))]
+        {
+            use crate::units::uu::UuHost;
+            let mesh = if map == 0 { crate::units::uu_host::Game.map() } else { map };
+            crate::units::cls_level_host::ee_units_lv_level_ground(
+                class,
+                mesh,
+                xy[0] as u32 as u64,
+                xy[1] as u32 as u64,
+                height,
+            );
+        }
+        #[cfg(test)]
+        panic!("unexpected leveling {class} {map} {xy:?} {height}")
+    }
+    /// The forced move used to redirect produced and released units.
+    fn new_location(&mut self, [x, y, z]: [f32; 3]) -> u64 {
+        crate::units::goal_calls::ee_units_goal_new_location(false, x, y, z, true, false, 0., false, 0)
+    }
+
+    /// Complex units use their model position, simple units the centre of the tile at its height.
+    fn world_position(&mut self, unit: u64) -> [f32; 3] {
+        crate::units::unit_geom::position_of(unit)
+    }
+    /// The physical model's translation, without a tile-centre fallback.
+    fn physical_position(&mut self, unit: u64) -> [f32; 3] {
+        let mut m = [[0.; 4]; 4];
+        self.read_transform(unit, &mut m);
+        [m[0][3], m[1][3], m[2][3]]
+    }
+
+    fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
+        crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
+    }
+    fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
+        #[cfg(not(test))]
+        {
+            use crate::units::{uu::UuHost, uu_host::Game};
+            let map = Game.map();
+            Game.map_tile(map, xy[0], xy[1])
+        }
+        #[cfg(test)]
+        panic!("unexpected tile read at {xy:?}");
+    }
+
+    /// Set the complex unit's transformation, updating tile membership.
+    fn apply_transform(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+        #[cfg(not(test))]
+        crate::units::u12a_small::game::set_transformation_of(unit, m, true);
+        #[cfg(test)]
+        panic!("unexpected transformation of unit {unit}: {m:?}");
+    }
+    fn read_transform(&mut self, unit: u64, out: &mut [[f32; 4]; 4]) {
+        if let Some(matrix) = crate::units::rec::with_unit(unit, |u| u.physical_model.location.m) {
+            *out = matrix;
+        }
+    }
+    fn first_queued_goal(&mut self, unit: u64, queue: usize) -> u64 {
+        crate::units::goals::queued_goal(unit, queue)
+    }
+    fn read_goal_location(&mut self, goal: u64, point: &mut [f32; 3]) {
+        crate::units::goal_calls::ee_units_goal_point(
+            crate::units::rust_goal::GoalAction::Location,
+            goal,
+            0,
+            point,
+            true,
+        );
+    }
+    fn attack_unit_target(&mut self, goal: u64) -> u64 {
+        if self.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
+            crate::combat::goal_attack::attack_of(goal).target
+        } else {
+            0
+        }
+    }
+
+    /// Only the map published as gWorld.mMap is visible during creation.
+    fn world_map(&mut self) -> u64 {
+        crate::units::rec::with_published_map(|m| m.handle()).unwrap_or_default()
+    }
+    fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
+        #[cfg(not(test))]
+        crate::units::uck_dispatch::game::run_dispatch(
+            crate::units::cls_dispatch::EE_UNITS_BODY_GROUND_LOCATION as usize,
+            (class, 0),
+            (0, 0, 0),
+            Some(at),
+        );
+        #[cfg(test)]
+        panic!("unexpected ground projection on {class}: {at:?}");
+    }
+    fn new_location_2d(&mut self, [x, y]: [f32; 2]) -> u64 {
+        self.new_location([x, y, 0.0])
+    }
+    fn start_unit_action(&mut self, unit: u64, action: i64) {
+        #[cfg(not(test))]
+        crate::units::cu_body::start_action(
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            action as i32 as i64,
+        );
+        #[cfg(test)]
+        panic!("unexpected action {action} for unit {unit}");
+    }
+    fn unit_action_changed(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            let class = crate::units::rec::unit_class_handle(unit);
+            if class != 0 {
+                crate::units::uck_kinds::action_changed(
+                    &mut crate::units::uck_kinds::game::GameK::default(),
+                    class,
+                    unit,
+                );
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected action change for unit {unit}");
+    }
+    fn goal_suits(&mut self, goal: u64, unit: u64) -> bool {
+        crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0
+    }
+    fn clone_goal(&mut self, goal: u64) -> u64 {
+        use crate::units::goal_obj;
+        goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Clone, (0, u64::from(goal_obj::goal_b1c(goal))))
+            as u64
+    }
+    fn queue_goal(&mut self, unit: u64, goal: u64) {
+        #[cfg(test)]
+        panic!("unexpected queue of goal {goal} for unit {unit}");
+        #[cfg(not(test))]
+        crate::units::goals::ee_units_unit_queue_goal(unit, goal, 0);
+    }
+    fn clear_goal_queue(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+        #[cfg(test)]
+        panic!("unexpected goal clear for unit {unit}");
+    }
     fn complex_handle(&mut self, unit: u64) -> u64 {
         crate::units::rec::complex_handle(unit)
     }
@@ -756,22 +891,6 @@ pub trait UcHost {
                 0,
                 &mut [0.; 4],
             ),
-            UcTypedOp::AnimalId { class, record, out } => {
-                let animal =
-                    self.uc(crate::units::uc_class::EE_UNITS_UC_FIND_ANIMAL, class, record, 0, 0, 0, &mut [0.; 4]);
-                *out = (animal != 0).then(|| {
-                    self.uc(
-                        crate::units::uc_class::EE_UNITS_UC_ANIMAL_ID,
-                        class,
-                        record,
-                        animal as u64,
-                        0,
-                        0,
-                        &mut [0.; 4],
-                    ) as i32
-                });
-                0
-            }
             UcTypedOp::TurretTransform { class, unit, index, .. } => self.uc(
                 crate::units::uc_anim::EE_UNITS_UC_TURRET_PART_TRANSFORM,
                 class,
@@ -781,9 +900,6 @@ pub trait UcHost {
                 0,
                 &mut [0.0; 4],
             ),
-            UcTypedOp::WorldLine { class, unit, .. } => {
-                self.uc(crate::units::ucg_sea::EE_UNITS_UCG_WORLD_LINE, class, unit, 0, 0, 0, &mut [0.0; 4])
-            }
             UcTypedOp::ScaleTags { class, unit, list, .. } => {
                 self.uc(crate::units::uc_anim::EE_UNITS_UC_TAGS_SCALE, class, unit, list, 0, 0, &mut [0.0; 4])
             }
@@ -794,27 +910,12 @@ pub trait UcHost {
                 out.copy_from_slice(&coords[..3]);
                 result
             }
-            UcTypedOp::ClassFill { class, record, .. } => {
-                self.uc(crate::units::uc_class::EE_UNITS_UC_CLASS_FILL, class, record, 0, 0, 0, &mut [0.0; 4])
-            }
             UcTypedOp::UpdateUnitTile { class, unit, .. } => {
                 self.uc(crate::units::uc_create::EE_UNITS_UC_UPDATE_UNIT_TILE, class, unit, 0, 0, 0, &mut [0.0; 4])
-            }
-            UcTypedOp::LocationMatrix { op, class, unit, target, .. } => {
-                self.uc(op, class, unit, target, 0, 0, &mut [0.; 4])
             }
             UcTypedOp::AlignYaw { class, unit, target, .. } => {
                 self.uc(crate::units::uc_produce::EE_UNITS_UC_ALIGN_YAW, class, unit, target, 0, 0, &mut [0.0; 4])
             }
-            UcTypedOp::BaseCreateAt { class, unit, player_flag, creator, .. } => self.uc(
-                crate::units::ucg_sea::EE_UNITS_UCG_BASE_CREATE_AT,
-                class,
-                unit,
-                0,
-                player_flag,
-                creator as i64,
-                &mut [0.0; 4],
-            ),
             UcTypedOp::CreateUnitAt { op, class, unit, target_class, player, .. } => {
                 self.uc(op, class, unit, target_class, 0, player, &mut [0.0; 4])
             }
@@ -949,7 +1050,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut b = Body { h, class, unit };
     let (frame, start) = UnitTick::remember(b.h, class, unit);
-    if b.h.class_profile(class).physics && start.map_or_else(|| b.s(EE_UNITS_UC_TILE_X) != -10000, |t| t.on_map) {
+    if b.h.class_profile(class).physics && start.map_or_else(|| b.h.tile_coords(b.unit)[0] != -10000, |t| t.on_map) {
         b.s(EE_UNITS_UC_PHYSICS_STEP);
     }
     b.s(EE_UNITS_UC_UPDATE_EFFECTS);
@@ -1013,9 +1114,9 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     let container = b.s(EE_UNITS_UC_CONTAINER) as u64;
     let at = if container == 0 { unit } else { container };
-    let mut point = [0.0; 4];
-    b.sf(EE_UNITS_UC_LOCATION, at, &mut point);
-    let (x, y) = (b.sa(EE_UNITS_UC_UNIT_TILE_X, at), b.sa(EE_UNITS_UC_UNIT_TILE_Y, at));
+    let [px, py, pz] = b.h.physical_position(at);
+    let mut point = [px, py, pz, 0.];
+    let [x, y] = b.h.tile_coords(at).map(i64::from);
     if !(point[2] > 0.0) {
         point[2] = 0.3;
     }

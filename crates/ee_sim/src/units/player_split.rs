@@ -1,56 +1,9 @@
-//! The player host's compound operations as one-statement C++ operations (the groups lane, round 2): the bodies
-//! (player.rs, player_units.rs, player_diplomacy.rs and their tests) keep asking `EE_UNITS_PLAYER_CAMOUFLAGE(on)`,
-//! `EE_UNITS_PLAYER_UNITS_SIGHT(player, on, land only)` and the like; in the game, [`split`] makes each such ask the
-//! C++ statements it was (EEPlayer.cpp's `EEPlayerHost`: one statement a case), the choice, the loop and the test in
-//! Rust, in the original's order.
-
-use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_REASON};
-use crate::units::player_units::{
-    EE_UNITS_PLAYER_CAMOUFLAGE, EE_UNITS_PLAYER_REMOVE_FOREST, EE_UNITS_PLAYER_SET_VALUE, EE_UNITS_PLAYER_STATS_RESET,
-    EE_UNITS_PLAYER_TECH_ALLOW, EE_UNITS_PLAYER_WONDER_LIST, EE_UNITS_PLAYER_WONDER_STARTED,
-};
-
-// ---- the one-statement operations (EEPlayerHost's cases)
-/// `EnableCamouflagePower()`
-pub const EE_UNITS_PLAYER_X_CAMOUFLAGE_ON: i32 = 300;
-/// `DisableCamouflagePower()`
-pub const EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF: i32 = 301;
-/// complex unit `i[0]`'s `SetFlightTime(i[1])`
-pub const EE_UNITS_PLAYER_X_SET_FLIGHT_TIME: i32 = 308;
-/// complex unit `i[0]`'s `SetPower(i[1])`
-pub const EE_UNITS_PLAYER_X_SET_POWER: i32 = 309;
-/// unit `i[0]`'s `SetHitPoints(i[1])`
-pub const EE_UNITS_PLAYER_X_SET_HIT_POINTS: i32 = 310;
-/// `mWonders->Add(unit i[0])`
-pub const EE_UNITS_PLAYER_X_WONDERS_ADD: i32 = 320;
-/// `mWonders->Remove(unit i[0])`
-pub const EE_UNITS_PLAYER_X_WONDERS_REMOVE: i32 = 321;
-/// complex unit `i[0]`'s `mCloaked = gPhysics->mGameTime`
-pub const EE_UNITS_PLAYER_X_CLOAKED_NOW: i32 = 322;
-/// complex unit `i[0]`'s `mCloaked = 0`
-pub const EE_UNITS_PLAYER_X_CLOAKED_CLEAR: i32 = 323;
-/// `mSavedGroups.Lower(i[0], i[1])` (as `EE_UNITS_PLAYER_STATS_LOWER`)
-pub const EE_UNITS_PLAYER_X_STATS_LOWER: i32 = 324;
-/// player `i[0]` (0 this one)'s `mFirstUnit` (an `RTSUnit*`)
+//! Legacy area iteration and player reason labels.
+use super::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_REASON};
 pub const EE_UNITS_PLAYER_X_FIRST_UNIT: i32 = 325;
 /// unit `i[0]`'s `mNext`
 pub const EE_UNITS_PLAYER_X_NEXT_UNIT: i32 = 326;
 /// `gWorld.mPlayers[i[0]] == this`
-pub const EE_UNITS_PLAYER_X_IS_SELF: i32 = 330;
-/// `gWorld.mPlayers[i[0]]->WonderStarted(complex unit i[1])`
-pub const EE_UNITS_PLAYER_X_WONDER_STARTED: i32 = 331;
-/// unit `i[0]`'s `mResourceAmount`
-pub const EE_UNITS_PLAYER_X_RESOURCE: i32 = 332;
-/// unit `i[0]`'s `mResourceAmount = 0`
-pub const EE_UNITS_PLAYER_X_RESOURCE_CLEAR: i32 = 333;
-/// `gContinentManager.RemoveForestTile(unit i[0])`
-pub const EE_UNITS_PLAYER_X_FOREST_REMOVE: i32 = 334;
-/// node `i[0]`'s `mIsAllowed = i[1] != 0`
-pub const EE_UNITS_PLAYER_X_NODE_ALLOW: i32 = 335;
-/// `mTechnologies->Get(i[0])` (0 none)
-pub const EE_UNITS_PLAYER_X_NODE: i32 = 339;
-
-/// `gResource->GetString(i[0], *(UWideString*)i[1])`
 pub const EE_UNITS_PLAYER_X_STRING: i32 = 340;
 
 /// The reasons' strings (`EE_UNITS_PLAYER_REASON`'s kinds 1..6): `IDS_YOU_HAVE_ALREADY_BUILT_MAXIMUM`,
@@ -61,113 +14,13 @@ const REASONS: [i64; 7] = [0, 23001, 23000, 10059, 10042, 10061, 10060];
 /// One answer of the C++.
 pub(crate) type Call<'a> = &'a mut dyn FnMut(i32, &mut EeUnitsPlayerIo) -> i64;
 
-fn ask(f: Call, op: i32, args: &[i64]) -> i64 {
-    let mut io = EeUnitsPlayerIo::default();
-    io.i[..args.len()].copy_from_slice(args);
-    f(op, &mut io)
-}
-
-/// Operation `op` over the one-statement operations of `f` when it is a compound one (its answer); `None` for the
-/// others (`f` answers them as they are).
 pub(crate) fn split(op: i32, io: &mut EeUnitsPlayerIo, f: Call) -> Option<i64> {
-    let a = io.i;
-    let on = |x: i64, yes: i32, no: i32| if x != 0 { yes } else { no };
-    match op {
-        EE_UNITS_PLAYER_CAMOUFLAGE => {
-            ask(f, on(a[0], EE_UNITS_PLAYER_X_CAMOUFLAGE_ON, EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF), &[]);
-        }
-        EE_UNITS_PLAYER_SET_VALUE => {
-            let x = match a[2] {
-                0 => EE_UNITS_PLAYER_X_SET_FLIGHT_TIME,
-                1 => EE_UNITS_PLAYER_X_SET_POWER,
-                _ => EE_UNITS_PLAYER_X_SET_HIT_POINTS,
-            };
-            ask(f, x, &[a[0], a[1]]);
-        }
-        EE_UNITS_PLAYER_WONDER_LIST => {
-            if a[1] != 0 {
-                ask(f, EE_UNITS_PLAYER_X_WONDERS_ADD, &[a[0]]);
-                ask(f, EE_UNITS_PLAYER_X_CLOAKED_NOW, &[a[0]]);
-                ask(f, EE_UNITS_PLAYER_STATS_RESET, &[0x10, 1]);
-            } else {
-                ask(f, EE_UNITS_PLAYER_X_WONDERS_REMOVE, &[a[0]]);
-                ask(f, EE_UNITS_PLAYER_X_CLOAKED_CLEAR, &[a[0]]);
-                ask(f, EE_UNITS_PLAYER_X_STATS_LOWER, &[0x10, 1]);
-            }
-        }
-        EE_UNITS_PLAYER_WONDER_STARTED => {
-            if ask(f, EE_UNITS_PLAYER_X_IS_SELF, &[a[0]]) == 0 {
-                ask(f, EE_UNITS_PLAYER_X_WONDER_STARTED, &[a[0], a[1]]);
-            }
-        }
-        EE_UNITS_PLAYER_REMOVE_FOREST => {
-            if ask(f, EE_UNITS_PLAYER_X_RESOURCE, &[a[0]]) != 0 {
-                ask(f, EE_UNITS_PLAYER_X_RESOURCE_CLEAR, &[a[0]]);
-            }
-            ask(f, EE_UNITS_PLAYER_X_FOREST_REMOVE, &[a[0]]);
-        }
-        EE_UNITS_PLAYER_TECH_ALLOW => {
-            let node = ask(f, EE_UNITS_PLAYER_X_NODE, &[a[0]]);
-            if node != 0 {
-                ask(f, EE_UNITS_PLAYER_X_NODE_ALLOW, &[node, a[1]]);
-            }
-        }
-        EE_UNITS_PLAYER_REASON => {
-            ask(f, EE_UNITS_PLAYER_X_STRING, &[REASONS[a[1] as usize], a[0]]);
-        }
-        _ => return None,
+    if op != EE_UNITS_PLAYER_REASON {
+        return None;
     }
+    let mut text = EeUnitsPlayerIo::default();
+    text.i[0] = REASONS[io.i[1] as usize];
+    text.i[1] = io.i[0];
+    f(EE_UNITS_PLAYER_X_STRING, &mut text);
     Some(0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn run(op: i32, args: &[i64], answers: &[(i32, i64)]) -> (Option<i64>, Vec<(i32, Vec<i64>)>) {
-        let mut log = Vec::new();
-        let mut io = EeUnitsPlayerIo::default();
-        io.i[..args.len()].copy_from_slice(args);
-        let mut queue: Vec<(i32, i64)> = answers.to_vec();
-        let mut f = |op: i32, io: &mut EeUnitsPlayerIo| {
-            log.push((op, io.i[..2].to_vec()));
-            match queue.iter().position(|&(o, _)| o == op) {
-                Some(k) => queue.remove(k).1,
-                None => 0,
-            }
-        };
-        let r = split(op, &mut io, &mut f);
-        (r, log)
-    }
-
-    #[test]
-    fn the_choices_are_the_flags() {
-        assert_eq!(run(EE_UNITS_PLAYER_CAMOUFLAGE, &[1], &[]).1[0].0, EE_UNITS_PLAYER_X_CAMOUFLAGE_ON);
-        assert_eq!(run(EE_UNITS_PLAYER_CAMOUFLAGE, &[0], &[]).1[0].0, EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF);
-        assert_eq!(run(EE_UNITS_PLAYER_SET_VALUE, &[5, 9, 1], &[]).1, vec![(EE_UNITS_PLAYER_X_SET_POWER, vec![5, 9])]);
-        assert_eq!(run(EE_UNITS_PLAYER_SET_VALUE, &[5, 9, 2], &[]).1[0].0, EE_UNITS_PLAYER_X_SET_HIT_POINTS);
-        assert_eq!(
-            run(EE_UNITS_PLAYER_REASON, &[0x500, 3], &[]).1,
-            vec![(EE_UNITS_PLAYER_X_STRING, vec![10059, 0x500])]
-        );
-        // not compound: the host answers it
-        assert_eq!(run(1, &[], &[]), (None, vec![]));
-    }
-
-    #[test]
-    fn the_tests_and_loops_ask_first() {
-        // the wonders: add, the time, the statistic
-        let (_, log) = run(EE_UNITS_PLAYER_WONDER_LIST, &[0x40, 1], &[]);
-        assert_eq!(log[2], (EE_UNITS_PLAYER_STATS_RESET, vec![0x10, 1]));
-        // a forest with no wood left is not written; the tile goes either way
-        let (_, log) = run(EE_UNITS_PLAYER_REMOVE_FOREST, &[0x40], &[]);
-        assert_eq!(
-            log.iter().map(|l| l.0).collect::<Vec<_>>(),
-            vec![EE_UNITS_PLAYER_X_RESOURCE, EE_UNITS_PLAYER_X_FOREST_REMOVE]
-        );
-        // a wonder started by the player itself tells no one
-        assert_eq!(run(EE_UNITS_PLAYER_WONDER_STARTED, &[2, 0x40], &[(EE_UNITS_PLAYER_X_IS_SELF, 1)]).1.len(), 1);
-        // a missing node is not allowed
-        assert_eq!(run(EE_UNITS_PLAYER_TECH_ALLOW, &[1025, 1], &[]).1.len(), 1);
-    }
 }

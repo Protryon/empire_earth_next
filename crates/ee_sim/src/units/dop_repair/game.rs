@@ -23,7 +23,7 @@ impl GoalRepair for Repair {
     fn repair(&mut self, goal: u64) -> i32 {
         goal_obj::invoke(
             goal,
-            crate::units::rust_goal::EE_UNITS_GOAL_REPAIR,
+            crate::units::rust_goal::GoalAction::Repair,
             (self.version.major.into(), self.version.minor.into()),
         ) as i32
     }
@@ -182,11 +182,7 @@ impl Repair {
             self.edit(UnitEdit::CurrentResearch(TECH_NONE));
             self.edit(UnitEdit::ProductionTime(0));
         }
-        if cu_fwd_view::class_test(
-            crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
-            rec::unit_class_handle(self.unit),
-        ) != 0
-        {
+        if crate::units::cls_dispatch::class_is_land_building(rec::unit_class_handle(self.unit)) {
             let current = self.read(|u| u.complex.mCurrentResearch);
             if current != TECH_NONE && current < TECH_LIMIT {
                 tech_cases::repair_technology(self.unit, current, true);

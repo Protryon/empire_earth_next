@@ -39,9 +39,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             i64::from(r != 0)
         }
         EE_UNITS_CG_ATTACK_IMPACT => {
-            use crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK;
-            use crate::units::goal_calls::ee_units_goal_new_call;
-            let goal = ee_units_goal_new_call(2, false, EE_COMBAT_GOAL_NEW_ATTACK, unit, a, 0, 0, 0);
+            let goal = crate::units::goal_calls::attack(false, unit, a, false);
             crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
             0
         }
@@ -64,8 +62,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             Some(i64::from(hp > 0 && hp < stats_in(w, &o)?.max_hit_points() && o.is_built()))
         })?,
         EE_UNITS_CG_RETARGET_GATE => {
-            use crate::combat::goal_dispatch::EE_COMBAT_GOAL_RETARGET_GATE;
-            crate::units::goal_obj::invoke(a, EE_COMBAT_GOAL_RETARGET_GATE, (0, 0));
+            crate::units::goal_obj::invoke(a, crate::units::rust_goal::GoalAction::RetargetGate, (0, 0));
             0
         }
         // units round 20 (fork C): the owner's kind tag; EEGetAttackFrameSet over the records
@@ -290,8 +287,7 @@ pub(crate) fn query_context_read(ctx: &RefCell<QueryContext>, code: i32, object:
             u32::from(cgq_world(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, object, 0, None, None) != 0)
         }
         EE_COMBAT_Q_BALLISTIC_HIT => {
-            let what = crate::units::uu_body::EE_UNITS_UB_DO_CAN_BALLISTIC_HIT;
-            u32::from(crate::units::uu_body::game::ee_units_ub_body(what, unit, object, 0, 0, 0) != 0)
+            u32::from(crate::units::uu_body::can_ballistic_hit(&mut crate::units::uu_body::game::host(), unit, object))
         }
         EE_COMBAT_Q_CONTACT_RANGE => u32::from(cgq_in_contact_range_bits(unit, object, arg)),
         // `EEQueryShotClass(mClass)`: a projectile class, ammunition, a muzzle flash, a shot effect
@@ -410,8 +406,11 @@ pub(crate) fn world_context(
                 }
             }
             EE_COMBAT_W_LAUNCH_STORED_MISSILE => {
-                let what = crate::units::ucs_shots::EE_UNITS_UCS_DO_LAUNCH_STORED;
-                crate::units::ucs_shots::game::ee_units_ucs_call(what, (class as usize as u64, object), 0, None);
+                crate::units::ucs_shots::launch_stored(
+                    &mut crate::units::ucs_shots::game::GameS::default(),
+                    class as usize as u64,
+                    object,
+                );
                 0
             }
             EE_COMBAT_W_RELOAD => {
@@ -470,8 +469,11 @@ pub(crate) fn world_context(
                 r
             }
             crate::combat::leaves::EE_COMBAT_W_NEW_TARGET_NEAR_OLD => {
-                let what = crate::units::uu_body::EE_UNITS_UB_DO_FIND_NEW_TARGET_NEAR_OLD;
-                crate::units::uu_body::game::ee_units_ub_body(what, object, other, 0, 0, 0);
+                crate::units::uu_body::find_new_target_near_old(
+                    &mut crate::units::uu_body::game::host(),
+                    object,
+                    other,
+                );
                 0
             }
             EE_COMBAT_W_SEEN_BY_OWNER => u64::from(ee_units_cgq_is_seen_by(object, player_of(other), true)),

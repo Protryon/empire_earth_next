@@ -4,12 +4,43 @@
 
 use crate::units::uc_anim::UcRegions;
 use crate::units::uc_body::{UcHost, UnitEdit};
-use crate::units::uc_create::UcCreateRust;
+use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub transport: crate::units::ucx_transports::tests::Transport,
+    pub grounded: Option<[f32; 3]>,
+    pub ground_calls: Vec<(u64, [f32; 3])>,
+    pub locations_2d: Vec<[f32; 2]>,
+    pub locations_3d: Vec<[f32; 3]>,
+    pub forced_move: u64,
+    pub new_goal_2d: u64,
+    pub start_actions: Vec<(u64, i64)>,
+    pub changed_actions: Vec<u64>,
+    pub action_at: usize,
+    pub goals_queued: Vec<(u64, u64)>,
+    pub copied_goal: u64,
+    pub goal_cleared: Vec<u64>,
+    pub physical: [f32; 3],
+    pub physical_reads: Vec<u64>,
+    pub position: [f32; 3],
+    pub position_reads: Vec<(usize, u64)>,
+    pub sea: crate::units::ucg_sea::tests::Sea,
+    pub coords: [i32; 2],
+    pub coord_reads: Vec<u64>,
+    pub tile_queries: Vec<[i32; 2]>,
+    pub tile_answer: u64,
+    pub tile_results: std::collections::VecDeque<u64>,
+    /// Statement count, unit handle and height for each transformation applied.
+    pub transform_writes: Vec<(usize, u64, f32)>,
+    /// Unit, statements and edits completed when reading its transformation.
+    pub transform_reads: Vec<(u64, usize, usize)>,
+    pub queue_reads: Vec<(u64, usize)>,
+    pub first_goal: u64,
+    pub target: u64,
+    pub goal_location: Option<[f32; 3]>,
     pub goal_kind: u8,
     pub goal_handle: u64,
     pub goal_queries: Vec<u64>,
@@ -19,16 +50,21 @@ pub struct Mock {
     pub model_reads: Vec<(u64, u32)>,
     pub conversion_records:
         Vec<(crate::combat::decide::EeCombatCanConvertIn, crate::combat::decide::EeCombatCanConvertOut)>,
+    pub ground: crate::units::ucg_ground::tests::Ground,
     pub volcano_missing: bool,
     pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
+    pub allocations: Vec<(u64, u64, Placement)>,
+    pub new_unit: u64,
+    pub notices: Vec<CreationEvent>,
+    pub projections: Vec<[f32; 3]>,
+    pub projected: Option<[f32; 3]>,
+    pub levels: Vec<f32>,
+    pub leveled: Option<f32>,
     pub creation_reads: Vec<(usize, u64)>,
     /// Number of host calls completed at each edit, target handle and value.
     pub edits: Vec<(usize, u64, UnitEdit)>,
     pub media_requests: Vec<(u64, u64, bool, bool)>,
-    pub class_media: Vec<(u64, u64)>,
-    pub class_effects: [u32; crate::world::unit_class_fields::EE_UNIT_CLASS_EFFECTS],
-    pub classified: Vec<u64>,
     pub tile_units: BTreeMap<u64, Vec<u64>>,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
     pub log: Vec<(i32, u64, i64, i64)>,
@@ -51,6 +87,42 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn allocating(mut self, unit: u64) -> Self {
+        self.new_unit = unit;
+        self
+    }
+    pub fn with_physical(mut self, point: [f32; 3]) -> Self {
+        self.physical = point;
+        self
+    }
+    pub fn with_position(mut self, point: [f32; 3]) -> Self {
+        self.position = point;
+        self
+    }
+    pub fn with_coords(mut self, x: i32, y: i32) -> Self {
+        self.coords = [x, y];
+        self
+    }
+    pub fn with_tile(mut self, tile: u64) -> Self {
+        self.tile_answer = tile;
+        self
+    }
+    pub fn with_tiles(mut self, tiles: &[u64]) -> Self {
+        self.tile_results.extend(tiles);
+        self
+    }
+    pub fn with_first_goal(mut self, goal: u64) -> Self {
+        self.first_goal = goal;
+        self
+    }
+    pub fn with_target(mut self, target: u64) -> Self {
+        self.target = target;
+        self
+    }
+    pub fn with_location(mut self, location: [f32; 3]) -> Self {
+        self.goal_location = Some(location);
+        self
+    }
     pub fn with_goal(mut self, goal: u64) -> Self {
         self.goal_handle = goal;
         self
@@ -151,6 +223,98 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn new_location(&mut self, p: [f32; 3]) -> u64 {
+        self.locations_3d.push(p);
+        self.forced_move
+    }
+    fn allocate_unit(&mut self, class: u64, player: u64, placement: Placement) -> u64 {
+        self.allocations.push((class, player, placement));
+        self.new_unit
+    }
+    fn created(&mut self, _class: u64, event: CreationEvent) {
+        self.notices.push(event);
+    }
+    fn placement_player(&mut self, _id: i64) -> u64 {
+        0
+    }
+    fn project_ground(&mut self, _map: u64, point: [f32; 3]) -> [f32; 3] {
+        self.projections.push(point);
+        self.projected.unwrap_or(point)
+    }
+    fn level_ground(&mut self, _class: u64, _map: u64, _xy: [i32; 2], height: &mut f32) {
+        self.levels.push(*height);
+        if let Some(z) = self.leveled {
+            *height = z;
+        }
+    }
+    fn world_position(&mut self, unit: u64) -> [f32; 3] {
+        self.position_reads.push((self.log.len(), unit));
+        self.position
+    }
+    fn physical_position(&mut self, unit: u64) -> [f32; 3] {
+        self.physical_reads.push(unit);
+        self.physical
+    }
+    fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
+        self.coord_reads.push(unit);
+        self.coords
+    }
+    fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
+        self.tile_queries.push(xy);
+        self.tile_results.pop_front().unwrap_or(self.tile_answer)
+    }
+
+    fn apply_transform(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+        self.transform_writes.push((self.log.len(), unit, m[2][3]));
+    }
+    fn read_transform(&mut self, unit: u64, _: &mut [[f32; 4]; 4]) {
+        self.transform_reads.push((unit, self.log.len(), self.edits.len()));
+    }
+    fn first_queued_goal(&mut self, unit: u64, queue: usize) -> u64 {
+        self.queue_reads.push((unit, queue));
+        self.first_goal
+    }
+    fn attack_unit_target(&mut self, _goal: u64) -> u64 {
+        self.target
+    }
+    fn read_goal_location(&mut self, _goal: u64, point: &mut [f32; 3]) {
+        if let Some(p) = self.goal_location {
+            *point = p;
+        }
+    }
+
+    fn world_map(&mut self) -> u64 {
+        0
+    }
+    fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
+        self.ground_calls.push((class, *at));
+        if let Some(p) = self.grounded {
+            *at = p;
+        }
+    }
+    fn new_location_2d(&mut self, xy: [f32; 2]) -> u64 {
+        self.locations_2d.push(xy);
+        self.new_goal_2d
+    }
+    fn start_unit_action(&mut self, unit: u64, action: i64) {
+        self.action_at = self.log.len();
+        self.start_actions.push((unit, action));
+    }
+    fn unit_action_changed(&mut self, unit: u64) {
+        self.changed_actions.push(unit)
+    }
+    fn goal_suits(&mut self, _: u64, _: u64) -> bool {
+        self.copied_goal != 0
+    }
+    fn clone_goal(&mut self, _: u64) -> u64 {
+        self.copied_goal
+    }
+    fn queue_goal(&mut self, unit: u64, goal: u64) {
+        self.goals_queued.push((unit, goal))
+    }
+    fn clear_goal_queue(&mut self, unit: u64) {
+        self.goal_cleared.push(unit)
+    }
     fn complex_handle(&mut self, unit: u64) -> u64 {
         self.complex_reads.push(unit);
         self.linked_unit

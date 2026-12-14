@@ -17,16 +17,11 @@ use ee_base::math::um::{floor, um_arctan2};
 
 // ---- the statements (`op`; `a` an object, `b`, `c` values, `f` floats)
 
-/// `QueueResearchUncaptured(b, c != 0)`
-pub const EE_UNITS_CUM_QUEUE_UNCAPTURED: i32 = 1004;
-
 /// `mPhysicalModel.GetLocation().Apply(` the model's bounding box (frame: the current if `b`, else 0) top right
 /// back`, ` the point `= GE3DPoint(0, 0, 0))`
 pub const EE_UNITS_CUM_EFFECT_TOP: i32 = 1010;
 /// `f[0..3] = ` the point
 pub const EE_UNITS_CUM_POINT_OUT: i32 = 1011;
-/// `f[0] = GetStats()->GetScale()`
-pub const EE_UNITS_CUM_STATS_SCALE: i32 = 1012;
 
 /// the transformation `= mPhysicalModel.GetLocation()`
 pub const EE_UNITS_CUM_LOAD_LOCATION: i32 = 1016;
@@ -54,8 +49,7 @@ pub const EE_UNITS_CUM_SET_LOCATION: i32 = 1029;
 
 /// Return true for a complex unit with a main model, writing its top point to `f[0..3]`.
 pub const EE_UNITS_CUM_TOP_POINT_OF: i32 = 1034;
-/// `f[0] = ` unit `a`'s `GetComplexUnit()->mPhysicalModel.GetScale()`
-pub const EE_UNITS_CUM_SCALE_OF: i32 = 1035;
+
 /// unit `a`'s `GetComplexUnit()->mPhysicalModel.GetLocation().Apply(GE3DPoint(f[0..3]), ` the point `)`
 pub const EE_UNITS_CUM_APPLY_OF: i32 = 1036;
 /// unit `a`'s `GetPosition(` the point `)`
@@ -76,6 +70,7 @@ pub const TQRS: u32 = u32::from_le_bytes(*b"TQRS");
 
 /// The world the bodies reach beside the statements.
 pub trait CuMoreHost: CuHost {
+    fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool);
     /// `EESimCaptureRecord::Active()`
     fn capture_active(&mut self) -> bool;
     /// a record's commit
@@ -111,7 +106,7 @@ fn with<H: CuMoreHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, f: [f32; 
 /// technology, front flag and the queue's size before and after).
 pub fn queue_research<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, technology: i32, front: bool) {
     if !h.capture_active() {
-        h.cu(EE_UNITS_CUM_QUEUE_UNCAPTURED, unit, 0, i64::from(technology), i64::from(front), &mut [0.0; 4]);
+        h.queue_uncaptured(unit, technology, front);
         return;
     }
     let mut r = Record::new(TQRS);
@@ -121,7 +116,7 @@ pub fn queue_research<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, technology: 
     r.i32(technology as i32);
     r.u32(u32::from(front));
     r.u32(h.read_record(unit, Query::QueueSize) as u32);
-    h.cu(EE_UNITS_CUM_QUEUE_UNCAPTURED, unit, 0, i64::from(technology), i64::from(front), &mut [0.0; 4]);
+    h.queue_uncaptured(unit, technology, front);
     r.u32(h.read_record(unit, Query::QueueSize) as u32);
     h.commit(&r);
 }
@@ -155,7 +150,7 @@ pub fn add_center_offset<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, x: f32, y
 pub fn effect_height<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, current_frame: bool) -> f32 {
     qb(h, EE_UNITS_CUM_EFFECT_TOP, unit, i64::from(current_frame));
     let z = floats(h, EE_UNITS_CUM_POINT_OUT, unit, 0)[2];
-    let scale = floats(h, EE_UNITS_CUM_STATS_SCALE, unit, 0)[0];
+    let scale = f32::from_bits(h.read_record(unit, Query::Scale) as u32);
     let mut height = scale * z;
     if h.read_record(unit, Query::Built) == 0 {
         let hit_points = h.read_record(unit, Query::HitPoints) as i32;
@@ -220,7 +215,7 @@ pub fn face_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     }
     let mut top = [0.0; 4];
     if h.cu(EE_UNITS_CUM_TOP_POINT_OF, unit, target, 0, 0, &mut top) != 0 {
-        let scale = floats(h, EE_UNITS_CUM_SCALE_OF, unit, target)[0];
+        let scale = f32::from_bits(h.read_peer(unit, target, Query::ComplexScale) as u32);
         with(h, EE_UNITS_CUM_APPLY_OF, unit, target, [top[0] * scale, top[1] * scale, top[2], 0.0]);
     } else {
         qa(h, EE_UNITS_CUM_POSITION_OF, unit, target);
@@ -282,6 +277,9 @@ pub mod game {
     use crate::units::cu_body::game::Game;
 
     impl CuMoreHost for Game {
+        fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool) {
+            crate::units::cu_cargo::queue_research(&mut Game::default(), unit, i64::from(technology), front);
+        }
         fn capture_active(&mut self) -> bool {
             crate::app::capture_record::active()
         }

@@ -130,8 +130,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::UnitIsBuilding => {
             // EEUnitClass::IsBuilding: the class body table's row by category (ee/EEUnitKind.h EEClassBody)
             let category = rec::uc(rec::unit_class(p)).mCategory;
-            use ee_sim::units::cls_dispatch::{EE_UNITS_BODY_IS_BUILDING, EE_UNIT_CLASS_BODIES};
-            i64::from(category < 256 && EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_BUILDING][category as usize] == 1)
+            i64::from(ee_sim::units::cls_dispatch::is_building(category as usize))
         }
         O::UnitType => rec::uc(rec::unit_class(p)).mUnitType as i32 as i64,
         O::ComplexOnMap => i64::from(rec::rts(p).mTileNode.is_some()),
@@ -216,7 +215,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::DmWorldFirstUnit => rec::world_units_first() as i64,
         O::DmActiveUnitId => unit_id(crate::rts::units::ee_rts_unit_resolve(a[0] as u32) as usize),
         O::DmGoalOos => {
-            let r = ee_sim::units::goal_obj::invoke(p as u64, GOAL_CHECKSUM, (0, 0));
+            let r = ee_sim::units::goal_obj::invoke(p as u64, ee_sim::units::rust_goal::GoalAction::Checksum, (0, 0));
             i64::from(r as i32 as u32)
         }
         O::DmCalOos => i64::from(gc::calamity_objects::ee_gamecpp_calamity_checksum(cpp) as u32),
@@ -258,7 +257,6 @@ const UCK_GROUND_IMPACT: usize = ee_sim::units::cls_dispatch::EE_UNITS_BODY_CHEC
 const UCK_WATER_IMPACT: usize = ee_sim::units::cls_dispatch::EE_UNITS_BODY_CHECK_WATER_IMPACT;
 const UCK_CREATE_UNIT: usize = ee_sim::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT;
 const UCK_LAUNCH_PROJECTILE: usize = ee_sim::units::cls_dispatch::EE_UNITS_BODY_LAUNCH_PROJECTILE;
-const GOAL_CHECKSUM: i32 = ee_sim::units::rust_goal::EE_UNITS_GOAL_CHECKSUM;
 
 /// An operation with integer arguments.
 pub fn h(op: O, p: usize, a: &[i64]) -> i64 {

@@ -107,7 +107,7 @@ fn walk_sight(mut step: impl FnMut(u64) -> Option<(u64, bool)>, mut apply: impl 
 }
 
 #[cfg(not(test))]
-impl Diplomacy for super::player::FnHost {
+impl Diplomacy for super::player::EeUnitsPlayerRefs {
     fn view(&self, player: i64, toward: usize) -> View {
         self.read(Stance { player, toward })
     }

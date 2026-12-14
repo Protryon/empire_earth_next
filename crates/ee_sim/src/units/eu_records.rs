@@ -152,6 +152,29 @@ mod eu_world_tests {
     }
 
     #[test]
+    fn only_shift_build_follows_the_complex_link_for_command_edits() {
+        let mut w = crate::World::new();
+        let (linked, _) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let mut source = Box::new(crate::world::Unit::new(false));
+        source.complex.mBoundedPathTiles.push(Default::default());
+        let (id, unit) = w.units_mut().insert(source, false);
+        w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(linked);
+
+        QueueShiftBuild.apply_in(&mut w, unit);
+        Command(42).apply_in(&mut w, unit);
+        NextTriggerTime(123).apply_in(&mut w, unit);
+        ClearBoundedPath.apply_in(&mut w, unit);
+        let source = &w.units().get(id).unwrap().complex;
+        assert!(!source.mHasShiftQueuedBuild);
+        assert!(source.mBoundedPathTiles.is_empty());
+        assert_eq!(crate::ids::ActionHandle::opt_raw(source.mCommand), 42);
+        assert_eq!(source.mNextTriggerTime, 123);
+        assert!(w.units().get(linked).unwrap().complex.mHasShiftQueuedBuild);
+        Command(0).apply_in(&mut w, unit);
+        assert!(w.units().get(id).unwrap().complex.mCommand.is_none());
+    }
+
+    #[test]
     fn resource_copy_supports_self_missing_and_foreign_handles() {
         let mut w = crate::World::new();
         let (_, src) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);

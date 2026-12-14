@@ -4,6 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::GeTransformation;
 use std::ffi::c_void;
 
@@ -97,16 +98,7 @@ pub(crate) fn goal_of_kind(goal: usize, kind: u8) -> usize {
 
 /// `EEUGRust::NewAttackUnit(attacker, target, arg, false)`
 pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
-    crate::units::goal_spec::make(&crate::units::goal_spec::GoalPlan {
-        kind: 2,
-        arg,
-        op: crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK,
-        a: attacker,
-        b: target,
-        i: [0; 4],
-        f: [0.0; 4],
-        group_movement: None,
-    }) as usize
+    crate::units::goal_calls::attack(arg, attacker, target, false) as usize
 }
 
 /// The internal transform and bounding box come from one model frame.
@@ -198,10 +190,7 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
         EE_UNITS_AI_H_START_ACTION => start_action(a, c),
         EE_UNITS_AI_H_ACTION_CHANGED => action_changed(class_of(a), a),
         // units round 20 (fork C): the target's class's IsLandBuilding (uck_dispatch.rs); the record's queue
-        EE_UNITS_UAI_IS_LAND_BUILDING => crate::units::cu_fwd_view::class_test(
-            crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
-            class_of(b),
-        ),
+        EE_UNITS_UAI_IS_LAND_BUILDING => i64::from(crate::units::cls_dispatch::class_is_land_building(class_of(b))),
         // units round 21 (fork B): the trigger host's one-call statements
         EE_UNITS_COND_CAN_BE_ATTACKED => {
             i64::from(crate::units::host_fwd::with_class(b, |c| !c.fields.mIsFlare).unwrap_or(false))
@@ -226,14 +215,15 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
             0
         }
         EE_UNITS_UAI_GOAL_FORCED_MOVE => i64::from(crate::units::goal_calls::ee_units_location_goal_of(b).forced_move),
-        EE_UNITS_UAI_FIND_TARGET_NEAR => {
-            let f = io.as_ref()?.f.to_bits() as i64;
-            let w = crate::units::uu_body::EE_UNITS_UB_DO_FIND_TARGET_NEAR;
-            crate::units::uu_body::game::ee_units_ub_body(w, a, 0, c as i32 as i64, d as i32 as i64, f)
-        }
+        EE_UNITS_UAI_FIND_TARGET_NEAR => crate::units::uu_body::find_target_near(
+            &mut crate::units::uu_body::game::host(),
+            a,
+            c as i32 as i64,
+            d as i32 as i64,
+            io.as_ref()?.f,
+        ) as i64,
         EE_UNITS_UAI_FIND_NEARBY_TARGET => {
-            let w = crate::units::uu_body::EE_UNITS_UB_DO_FIND_NEARBY_TARGET;
-            crate::units::uu_body::game::ee_units_ub_body(w, a, 0, 0, 0, 0)
+            crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::host(), a) as i64
         }
         EE_UNITS_UAI_NEW_ATTACK => new_attack(a, b, false) as i64,
         EE_UNITS_UAI_SET_GOAL => {
@@ -242,9 +232,8 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
         }
         // `EEUGRust::NewBuildRepair(theUnit->GetPlayer(), b, true)`
         EE_UNITS_UAI_NEW_BUILD_REPAIR => {
-            let op = crate::units::rust_goal::EE_UNITS_GOAL_NEW_BUILD;
             let owner = crate::units::cu_fwd_view::owner(a);
-            crate::units::goal_calls::ee_units_goal_new_io(4, true, op, owner, b, None) as usize as i64
+            crate::units::goal_calls::build(true, owner, b) as usize as i64
         }
         EE_UNITS_UAI_ATTACK_GOAL => {
             let goal =
@@ -274,7 +263,7 @@ fn herd_animal_fields(herd: u64) -> ee_data::tables::EeDataAnimalFields {
 }
 
 /// `unit->mGoalState->Call(op, unit)` (`Work`, `Step`, the face-yaw call)
-pub(crate) fn goal_state_call(unit: u64, op: i32) -> i64 {
+pub(crate) fn goal_state_call(unit: u64, op: GoalAction) -> i64 {
     use crate::units::goal_obj::GoalCall;
     let call = crate::units::host_fwd::with_world_unit(unit, |world, u| {
         let goal = u.complex.mGoalState;

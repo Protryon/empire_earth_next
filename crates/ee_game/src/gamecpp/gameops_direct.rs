@@ -548,9 +548,9 @@ mod imp {
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
     use ee_sim::units::cu_more::game::ee_units_cu_more;
     use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
-    use ee_sim::units::goal_calls::ee_units_goal_new_call;
+
     use ee_sim::units::goal_calls::ee_units_goal_new_location;
-    use ee_sim::units::goal_calls::ee_units_goal_new_point;
+
     use ee_sim::units::goals::ee_units_unit_set_goal;
     use ee_sim::units::group_host::ee_units_group_tell;
     use ee_sim::units::group_host::ee_units_selection;
@@ -560,25 +560,19 @@ mod imp {
     use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
     use ee_sim::units::uck_kinds::game::ee_units_uck_call;
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
-    use ee_sim::units::uu_body::game::ee_units_ub_body;
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
     use ee_sim::units::waypoints::ee_units_waypoints_next;
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
-    use ee_sim::combat::goal_dispatch::{EE_COMBAT_GOAL_NEW_ATTACK, EE_COMBAT_GOAL_NEW_GROUND};
-    use ee_sim::units::cls_dispatch::{
-        EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_GROUND_LOCATION, EE_UNITS_BODY_IS_LAND_BUILDING,
-    };
+
+    use ee_sim::units::cls_dispatch::{EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_GROUND_LOCATION};
 
     use ee_sim::units::cu_more::EE_UNITS_CUM_DO_EFFECT_HEIGHT;
-    use ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_CALAMITY;
+
     use ee_sim::units::u12a_small::{EE_UNITS_CU_T_DO_SET_LOCATION, EE_UNITS_CU_T_DO_SET_OWNER};
     use ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-    use ee_sim::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC;
 
-    /// `kGoalAttackGround` (rust/sim/unit_ids.h)
-    const GOAL_ATTACK_GROUND: u8 = 3;
     /// `kAIPathNonSpace` (rust/sim/game_ids.h)
     const AI_PATH_NON_SPACE: i32 = 4;
     /// `kFileAccessRead` (rust/base/lle_enums.h)
@@ -637,17 +631,11 @@ mod imp {
         let cx = complex_cast(u);
         if cx != 0 && rec::cx(cx).mIsFoundation {
             let un = rec::un(u);
-            // SAFETY: EEGetPlayerClassGraphic's body (uu_body.rs)
-            return {
-                ee_units_ub_body(
-                    EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
-                    rec::unit_player(u) as u64,
-                    rec::class_handle(un.mUnitClass) as u64,
-                    0,
-                    0,
-                    0,
-                )
-            } as P;
+            return ee_sim::units::uu_body::player_class_graphic(
+                &mut ee_sim::units::uu_body::game::host(),
+                rec::unit_player(u) as u64,
+                rec::class_handle(un.mUnitClass) as u64,
+            ) as P;
         }
         rec::stats_links(ee_sim::ids::StatsHandle::opt_raw(rec::un(u).mStats)).mModel.raw()
     }
@@ -1359,7 +1347,7 @@ mod imp {
         {
             {
                 let t = *at::<Ge3DPoint>(a[0]);
-                ee_units_goal_new_point(GOAL_ATTACK_GROUND, b(a[1]), EE_COMBAT_GOAL_NEW_GROUND, t.x, t.y, t.z) as i64
+                ee_sim::units::goal_calls::attack_ground(b(a[1]), [t.x, t.y, t.z]) as i64
             }
         }
     }
@@ -1370,8 +1358,7 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
-            ee_units_goal_new_call(2, b(a[1]), EE_COMBAT_GOAL_NEW_ATTACK, p as u64, a[0] as u64, b(a[2]) as i64, 0, 0)
-                as i64
+            ee_sim::units::goal_calls::attack(b(a[1]), p as u64, a[0] as u64, b(a[2])) as i64
         }
     }
 
@@ -1381,16 +1368,7 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
-            ee_units_goal_new_call(
-                11,
-                b(a[4]),
-                EE_UNITS_GOAL_NEW_CALAMITY,
-                p as u64,
-                a[0] as u64,
-                l(a[1]) as i64,
-                l(a[2]) as i64,
-                l(a[3]) as i64,
-            ) as i64
+            ee_sim::units::goal_calls::calamity(b(a[4]), p as u64, a[0] as u64, [l(a[1]), l(a[2])], l(a[3])) as i64
         }
     }
 
@@ -1435,7 +1413,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn uc_is_land_building(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        (uck_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING, p, 0, 0, 0, std::ptr::null_mut()) != 0) as i64
+        ee_sim::units::cls_dispatch::class_is_land_building(p as u64) as i64
     }
 
     /// `UcGroundLocation`.

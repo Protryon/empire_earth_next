@@ -9,39 +9,12 @@ use crate::units::{
     unit_sweep::{ClassInfo, PlacementHost, UnitOrders},
 };
 
-use crate::combat::goal_dispatch::{EE_COMBAT_GOAL_NEW_ATTACK, EE_COMBAT_GOAL_NEW_GROUND, EE_COMBAT_GOAL_NEW_HEAL};
-use crate::units::cls_dispatch::{
-    EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_IS_BUILDING, EE_UNITS_BODY_IS_LAND_BUILDING,
-};
-use crate::units::goal_calls::{
-    ee_units_goal_new_call, ee_units_goal_new_io, ee_units_goal_new_location, ee_units_goal_new_point,
-    ee_units_goal_point, ee_units_location_goal_set_group,
-};
-use crate::units::rust_goal::{
-    EE_UNITS_GOAL_LOCATION, EE_UNITS_GOAL_NEW_EXPLORE, EE_UNITS_GOAL_NEW_GATHER, EE_UNITS_GOAL_NEW_PATROL,
-    EE_UNITS_GOAL_NEW_UNLOAD,
+use crate::units::{
+    cls_dispatch::{self, EE_UNITS_BODY_CREATE_UNIT},
+    goal_calls as goals,
+    rust_goal::GoalAction,
 };
 pub(super) struct Game;
-
-/// the goal kinds (`EEUnitGoal::New*`'s first argument)
-const KIND_ATTACK_UNIT: u8 = 2;
-const KIND_GATHER: u8 = 6;
-const KIND_UNLOAD: u8 = 8;
-const KIND_PATROL: u8 = 9;
-const KIND_EXPLORE: u8 = 10;
-const KIND_HEAL: u8 = 15;
-
-/// `EEClassBody(class, row)` (ee/EEUnitKind.h)
-fn body(class: u64, row: usize) -> u8 {
-    crate::units::uu_host::class_read(class, |c| {
-        let category = c.category() as u32;
-        if category < 256 {
-            crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[row][category as usize]
-        } else {
-            0
-        }
-    })
-}
 
 /// `EEUnit::GetPosition(out)`: a complex unit's location, else its tile's centre at the tile's height.
 fn position(unit: u64) -> [f32; 3] {
@@ -74,11 +47,11 @@ impl PlacementHost for Game {
 }
 impl UnitOrders for Game {
     fn is_building(&mut self, class: u64) -> bool {
-        body(class, EE_UNITS_BODY_IS_BUILDING) == 1
+        crate::units::uu_host::class_read(class, |c| cls_dispatch::is_building(c.category() as usize))
     }
     fn class_info(&mut self, class: u64) -> ClassInfo {
         let building = self.is_building(class);
-        let land = crate::units::cu_fwd_view::class_test(EE_UNITS_BODY_IS_LAND_BUILDING, class) != 0;
+        let land = cls_dispatch::class_is_land_building(class);
         let aircraft = crate::units::cu_fwd_view::is_aircraft(class) != 0;
         let model = crate::units::rec::with_class_ref(class, |c| c.links.mPhysicsModel.raw()).unwrap_or(0);
         ClassInfo {
@@ -103,7 +76,7 @@ impl UnitOrders for Game {
             self.attack_unit(unit, target)
         } else {
             let [x, y, z] = position(target);
-            ee_units_goal_new_location(false, x, y, z, true, false, 0.0, false, 0)
+            goals::ee_units_goal_new_location(false, x, y, z, true, false, 0.0, false, 0)
         };
         crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
     }
@@ -111,14 +84,14 @@ impl UnitOrders for Game {
 
 impl GroupCapture for Game {
     fn move_goal(&mut self, [x, y, z]: [f32; 3], yaw: f32) -> u64 {
-        ee_units_goal_new_location(true, x, y, z, true, yaw != 0.0, yaw, false, 0)
+        goals::ee_units_goal_new_location(true, x, y, z, true, yaw != 0.0, yaw, false, 0)
     }
     fn move_together(&mut self, goal: u64, together: bool) {
-        ee_units_location_goal_set_group(goal, 0, u8::from(together));
+        goals::ee_units_location_goal_set_group(goal, 0, u8::from(together));
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         let mut point = [0.; 3];
-        ee_units_goal_point(EE_UNITS_GOAL_LOCATION, goal, 0, &mut point, true);
+        goals::ee_units_goal_point(GoalAction::Location, goal, 0, &mut point, true);
         point
     }
     fn pending_count(&mut self, player: u64) -> u32 {
@@ -151,42 +124,26 @@ impl ActiveGroups for Game {
         go::tell_group(&mut GameGroups, group as go::G, unit, at);
     }
     fn attack_unit(&mut self, unit: u64, target: u64) -> u64 {
-        ee_units_goal_new_call(KIND_ATTACK_UNIT, true, EE_COMBAT_GOAL_NEW_ATTACK, unit, target, 0, 0, 0)
+        goals::attack(true, unit, target, false)
     }
-    fn attack_ground(&mut self, [x, y, z]: [f32; 3]) -> u64 {
-        ee_units_goal_new_point(
-            crate::unit_ids::EEUnitGoalKind::kGoalAttackGround as u8,
-            true,
-            EE_COMBAT_GOAL_NEW_GROUND,
-            x,
-            y,
-            z,
-        )
+    fn attack_ground(&mut self, point: [f32; 3]) -> u64 {
+        goals::attack_ground(true, point)
     }
     fn gather(&mut self, resource: u64, storage: u64) -> u64 {
-        ee_units_goal_new_io(KIND_GATHER, true, EE_UNITS_GOAL_NEW_GATHER, resource, storage, None)
+        goals::gather(true, resource, storage)
     }
     fn heal(&mut self, target: u64) -> u64 {
-        ee_units_goal_new_io(KIND_HEAL, true, EE_COMBAT_GOAL_NEW_HEAL, target, 0, None)
+        goals::heal(true, target)
     }
     fn explore(&mut self) -> u64 {
-        ee_units_goal_new_io(KIND_EXPLORE, true, EE_UNITS_GOAL_NEW_EXPLORE, 0, 0, None)
+        goals::explore(true)
     }
     fn unload(&mut self, unit: u64, (x, y): (i64, i64)) -> u64 {
         // Retain the original point buffer's float conversion before encoding the tile.
-        ee_units_goal_new_call(
-            KIND_UNLOAD,
-            true,
-            EE_UNITS_GOAL_NEW_UNLOAD,
-            unit,
-            0,
-            x as f32 as i32 as i64,
-            y as f32 as i32 as i64,
-            0,
-        )
+        goals::unload(true, unit, [x as f32 as i32, y as f32 as i32])
     }
     fn patrol(&mut self, patrol: u64) -> u64 {
         let last = crate::units::patrol_group::game_last(patrol);
-        ee_units_goal_new_io(KIND_PATROL, true, EE_UNITS_GOAL_NEW_PATROL, patrol, last, None)
+        goals::patrol(true, patrol, last)
     }
 }

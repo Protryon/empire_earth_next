@@ -75,8 +75,12 @@ fn a_helicopter_priest_aims_at_its_attack_and_lands() {
 fn a_new_helicopter_priest_takes_its_height() {
     let mut h = Mock::default().float(EE_UNITS_UC_R_HEIGHT_AT, [4.5, 0.0, 0.0, 0.0]);
     helicopter_priest_created(&mut h, 1, 2);
-    assert!(h.at(EE_UNITS_UC_LOCATION_MATRIX) < h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED));
-    assert!(h.at(EE_UNITS_UC_R_HEIGHT_AT) < h.at(EE_UNITS_UC_R_SET_TRANSFORMATION));
+    let (unit, completed, _) = h.transform_reads[0];
+    assert_eq!(unit, 2);
+    assert!(completed <= h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED));
+    let (at, id, z) = h.transform_writes[0];
+    assert!(h.at(EE_UNITS_UC_R_HEIGHT_AT) < at);
+    assert_eq!((id, z), (2, 4.5));
     assert!(h.edited(2, UnitEdit::Height(4.5)));
 }
 
@@ -125,8 +129,7 @@ fn the_elevation_factor_reads_the_launcher_and_heights() {
 #[test]
 fn a_simple_unit_sounds_at_its_tile_corner() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_R_TILE_X_OF, 4)
-        .answer(EE_UNITS_UC_R_TILE_Y_OF, 5)
+        .with_coords(4, 5)
         .float(EE_UNITS_UC_R_TILE_HEIGHT_OF, [0.5, 0.0, 0.0, 0.0])
         .float(EE_UNITS_UC_R_COMPUTE_SOUND, [0.1, 0.2, 0.3, 0.0]);
     let (mut v, mut p, mut q) = (9.0f32, 9.0f32, 9.0f32);
@@ -144,7 +147,7 @@ fn a_simple_unit_sounds_at_its_tile_corner() {
 fn registration_reads_pending_types_before_publishing_their_slots() {
     use crate::ids::ClassId;
     use crate::world::game_hooks::with_world_mut;
-    let handles = with_world_mut(|world| {
+    with_world_mut(|world| {
         let table = world.unit_classes_mut();
         table.assign_slots(10);
         let handles = [table.alloc_pending(), table.alloc_pending()];
@@ -152,14 +155,10 @@ fn registration_reads_pending_types_before_publishing_their_slots() {
             assert!(table.by_handle(handle).is_none());
             table.by_handle_mut(handle).unwrap().fields.mUnitType = kind;
         }
-        handles
-    });
-    register_class(0);
-    for handle in handles {
-        register_class(handle);
-    }
-    with_world_mut(|world| {
-        let table = world.unit_classes_mut();
+        table.register_pending(0);
+        for handle in handles {
+            table.register_pending(handle);
+        }
         assert_eq!(table.sorted_types(), &[ClassId::new(4), ClassId::new(7)]);
         assert_eq!(table.handle_at(0), None);
         assert_eq!(table.handle_at(4), Some(handles[0]));
@@ -214,7 +213,8 @@ fn the_volcano_erupts_toward_a_random_point() {
     assert!(erupt_volcano(&mut h, 1, 2));
     assert!(h.volcano_missing);
     assert_eq!(h.eruption, Some((2, [0., 0., 3.5])));
-    assert_eq!(h.ops(), [VOLCANO_RADII, EE_UNITS_UC_POSITION, VOLCANO_DRAW, VOLCANO_DRAW, VOLCANO_TILE,]);
+    assert_eq!(h.position_reads, [(1, 2)]);
+    assert_eq!(h.ops(), [VOLCANO_RADII, VOLCANO_DRAW, VOLCANO_DRAW, VOLCANO_TILE]);
 }
 
 #[test]
@@ -233,7 +233,7 @@ fn the_target_near_is_the_last_healable_reachable_unit() {
 fn the_container_continent_scans_the_tiles_from_the_end() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_R_CONTINENT_AT_TILE, 7)
-        .answer(EE_UNITS_UC_R_MAP_TILE_AT_TILE, 8)
+        .with_tile(8)
         .sequence(EE_UNITS_UC_R_CONTINENT_IS_LAND, &[0, 1]);
     assert_eq!(container_continent(&mut h, 1, 2, 0), 7);
     let tiles: Vec<(i64, i64)> = h.args(EE_UNITS_UC_R_CONTINENT_AT_TILE).iter().map(|e| (e.1, e.2)).collect();
@@ -244,19 +244,16 @@ fn the_container_continent_scans_the_tiles_from_the_end() {
 
 #[test]
 fn a_free_tile_is_no_cliff_water_space_or_edge() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_GET_TILE, 4).answer(EE_UNITS_UC_R_TERRAIN_OF, 3);
+    let mut h = Mock::default().with_tile(4).answer(EE_UNITS_UC_R_TERRAIN_OF, 3);
     assert!(tile_free(&mut h, 1, 2));
-    let mut h = Mock::default().answer(EE_UNITS_UC_GET_TILE, 4).answer(EE_UNITS_UC_R_TERRAIN_OF, TERRAIN_SPACE);
+    let mut h = Mock::default().with_tile(4).answer(EE_UNITS_UC_R_TERRAIN_OF, TERRAIN_SPACE);
     assert!(!tile_free(&mut h, 1, 2));
     assert!(!h.has(EE_UNITS_UC_R_EDGE_TILE));
 }
 
 #[test]
 fn a_unit_faces_its_target_tile_centre_when_simple() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_R_TILE_X_OF, 3)
-        .answer(EE_UNITS_UC_R_TILE_Y_OF, 4)
-        .answer(EE_UNITS_UC_R_FACES_POINT, 1);
+    let mut h = Mock::default().with_coords(3, 4).answer(EE_UNITS_UC_R_FACES_POINT, 1);
     assert!(faces_target(&mut h, 1, 2, 9, true));
     assert_eq!(h.floats_of(EE_UNITS_UC_R_FACES_POINT)[0], [3.5, 4.5, 0.0, 0.0]);
     assert_eq!(h.args(EE_UNITS_UC_R_FACES_POINT), [(0, 1, 0)]);
@@ -304,7 +301,7 @@ fn an_upgrade_copies_its_class_then_reapplies() {
 fn volcano_retries_off_map_after_two_draws_and_uses_the_accepted_tile_height() {
     let mut h = Mock::default()
         .float(VOLCANO_RADII, [2.0, 6.0, 0.0, 0.0])
-        .float(EE_UNITS_UC_POSITION, [1.25, 4.25, 8.0, 0.0])
+        .with_position([1.25, 4.25, 8.0])
         .float(VOLCANO_DRAW, [0.0, 0.0, 0.5, 0.75]);
     assert!(erupt_volcano(&mut h, 1, 2));
     assert!(!h.volcano_missing);
