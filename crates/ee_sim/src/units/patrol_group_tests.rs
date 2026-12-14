@@ -256,9 +256,12 @@ fn select_stops_at_the_first_refusal() {
 #[test]
 fn save_load_repair_round_trip_and_the_id_counter() {
     reset_ids();
-    assert_eq!(next_id(), 0);
-    assert_eq!(next_id(), 1);
     let mut m = Mock::new();
+    for expected in 0..2 {
+        let handle = new_group();
+        assert_eq!(group_id(handle), expected);
+        assert!(dereference(handle, &mut m));
+    }
     let p = m.with_points(&[(0, 0), (5, 0)]);
     m.fields.insert(G, GroupFields { id: 9, is_loop: true, is_town_patrol: true });
     assert_eq!(save(G, 0, 254, &mut m), 0);
@@ -281,6 +284,9 @@ fn save_load_repair_round_trip_and_the_id_counter() {
     assert_eq!(load(G, 0, 254, &mut l), 0);
     assert_eq!(l.fields(G), GroupFields { id: 9, is_loop: true, is_town_patrol: true });
     assert_eq!(current_id(), 40);
+    let next = new_group();
+    assert_eq!(group_id(next), 40);
+    assert!(dereference(next, &mut m));
     assert_eq!(l.points[&G], vec![u64::from(l.ids[&a]), u64::from(l.ids[&b])]);
     assert_eq!(repair_pointers(G, &mut l), 0);
     assert_eq!(l.points[&G], vec![a, b]);
