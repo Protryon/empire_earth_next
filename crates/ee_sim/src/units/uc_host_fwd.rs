@@ -268,8 +268,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             Some((other, UnitEdit::ModelScale(s)))
         }
         EE_UNITS_UC_SET_PLANET => {
-            use crate::units::uu_cloak::{game::ee_units_ck_body, EE_UNITS_CK_DO_LAND_CONTINENT_OF};
-            let planet = ee_units_ck_body(EE_UNITS_CK_DO_LAND_CONTINENT_OF, other, 0, 0, 0) as u16;
+            use crate::units::uu_cloak::{game::Game, land_continent_of};
+            let planet = land_continent_of(&mut Game::default(), other);
             Some((other, UnitEdit::Planet(planet)))
         }
         _ => None,

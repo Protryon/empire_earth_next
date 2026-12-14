@@ -994,9 +994,12 @@ impl WorldHost for FfiHost {
     }
     fn after_load(&mut self, pending: Pending) {
         let f = self.f;
-        crate::world::game_hooks::after_load(Box::new(move || {
-            restore(&mut FfiHost { ctx: std::ptr::null_mut(), f }, &pending);
-        }));
+        crate::world::game_hooks::after_load(
+            crate::world::game_hooks::LoadPhase::Restore,
+            Box::new(move || {
+                restore(&mut FfiHost { ctx: std::ptr::null_mut(), f }, &pending);
+            }),
+        );
     }
 }
 

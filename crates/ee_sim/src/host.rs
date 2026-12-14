@@ -24,27 +24,18 @@ pub struct GameHost {
     pub ee_ai_physics_counters: fn() -> (i64, i64),
     pub ee_game_log_line: fn(&[u8]),
     pub ee_ai_engine_log: fn(&[u8]),
-    /// Looks up the AI catalog: `None` -> classic AI id, `Some(id)` -> script path for `id`.
-    pub ee_ai_next_catalog: fn(Option<&[u8]>) -> Option<Vec<u8>>,
+    /// The game lazily reads the manifest once. The simulation selects the seat's entry.
+    pub ee_ai_next_catalog: fn() -> &'static [crate::ai::manifest::Entry],
     /// The game executes the same message records as a human player.
     pub ee_ai_execute: fn(&crate::ai::units_command::Message, u8),
     pub ee_ai_stance: fn(u32, i32, bool),
     pub ee_ai_tribute: fn(usize, bool, i32, i32),
-    /// 0: the terrain mesh's `GetIsSpaceMap()`; 1: complex unit `unit`'s `mPlanetID`, given its land continent
-    /// (`EEGetLandContinentOf`, with the original's trace) when 0 (EEAIContinentManager.cpp)
-    pub ee_astar_cm_unit_host: fn(i32, u64) -> u32,
-    /// `EEAfterLoad(fixup)` (ee_game path_host.rs).
-    pub ee_path_after_load: fn(fn()),
-    /// `EEAfterLoadLast(f)` (ee_game path_host.rs)
-    pub ee_path_after_load_last: fn(fn()),
     #[cfg(not(test))]
     pub apply_computer_civilization: fn(u64, &[u8]),
     pub defer_computer_restore: fn() -> bool,
     pub base_player_load: fn(usize, u32, u32, usize) -> i32,
     pub base_player_save: fn(usize, u32, u32, usize) -> i32,
     pub explore_unseen: fn(u64),
-    pub ee_cp_engine_sees_all: fn(*mut c_void) -> bool,
-    pub ee_cp_engine_fills_garrison: fn(*mut c_void) -> bool,
     pub ee_screens_civm_has_power: fn(usize, i32) -> bool,
     pub ee_screens_ae_radius: fn(usize) -> f32,
     pub ee_screens_ae_recount: fn(usize, f32),

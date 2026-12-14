@@ -2226,20 +2226,18 @@ pub fn load_part(part: SavedPart, file: CppFile) -> Result<(), i32> {
     if r != 0 {
         return Err(r);
     }
-    match part {
-        SavedPart::Running => (crate::host::game().ee_path_after_load)(after_load_running),
-        SavedPart::Searches => (crate::host::game().ee_path_after_load)(after_load_searches),
-        SavedPart::GraphSearches => {}
-    }
+    let restore = match part {
+        SavedPart::Running => PathCall::ApplyRunning,
+        SavedPart::Searches => PathCall::RestoreSearches,
+        SavedPart::GraphSearches => return Ok(()),
+    };
+    crate::world::game_hooks::after_load(
+        crate::world::game_hooks::LoadPhase::Restore,
+        Box::new(move || {
+            call(restore);
+        }),
+    );
     Ok(())
-}
-
-fn after_load_running() {
-    call(PathCall::ApplyRunning);
-}
-
-fn after_load_searches() {
-    call(PathCall::RestoreSearches);
 }
 
 /// The dumps of the game's manager.

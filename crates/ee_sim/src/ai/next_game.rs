@@ -50,6 +50,13 @@ pub fn engine_ai(me: *mut c_void) -> Vec<u8> {
     with_next_mut(me, |s| s.ai.clone())
 }
 
+/// The persisted id selects capabilities even when a script override is active.
+pub(super) fn engine_entry(me: CpHandle) -> Option<&'static crate::ai::manifest::Entry> {
+    let id = engine_ai(me.as_ptr());
+    let entries = (crate::host::game().ee_ai_next_catalog)();
+    crate::ai::manifest::find_id(entries, &id).map(|index| &entries[index])
+}
+
 /// `EECPEngineName`: what computer player `me` plays (its AI's id; "none" for a seat without one).
 pub fn engine_name(me: *mut c_void) -> Vec<u8> {
     let ai = engine_ai(me);
@@ -1834,12 +1841,13 @@ fn script_override(id: u32) -> Vec<u8> {
 fn choose_script(id: u32, s: &mut NextState) -> Vec<u8> {
     let mut script = script_override(id);
     if script.is_empty() {
+        let entries = (crate::host::game().ee_ai_next_catalog)();
         if s.ai.is_empty() {
-            s.ai = (crate::host::game().ee_ai_next_catalog)(None).unwrap_or_else(|| b"none".to_vec());
+            s.ai = entries.iter().find(|e| e.classic).map_or_else(|| b"none".to_vec(), |e| e.id.clone());
         }
         let end = s.ai.iter().position(|&c| c == 0).unwrap_or(s.ai.len());
-        if let Some(v) = (crate::host::game().ee_ai_next_catalog)(Some(&s.ai[..end])) {
-            script = v;
+        if let Some(index) = crate::ai::manifest::find_id(entries, &s.ai[..end]) {
+            script.clone_from(&entries[index].script);
         }
     }
     script

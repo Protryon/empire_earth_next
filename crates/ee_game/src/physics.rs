@@ -703,16 +703,16 @@ pub fn ee_physics_after_load_call(last: bool, run: extern "C" fn(usize), data: u
     queue_fixup(last, Fixup::Cpp(run, data));
 }
 
-/// Queues a Rust fixup (ee_sim's `game_hooks::after_load`: EEAfterLoad's list).
+/// Queues a game fixup on EEAfterLoad’s list.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn after_load_rust(fixup: Box<dyn FnOnce() + Send>) {
     queue_fixup(false, Fixup::Rust(fixup));
 }
 
-/// Queues a Rust fixup to run after every owner's fixups (`EEAfterLoadLast`).
+/// Queues a simulation fixup in its original first-tick phase.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn after_load_rust_last(fixup: Box<dyn FnOnce() + Send>) {
-    queue_fixup(true, Fixup::Rust(fixup));
+pub(crate) fn after_load_sim(phase: ee_sim::world::game_hooks::LoadPhase, fixup: Box<dyn FnOnce() + Send>) {
+    queue_fixup(phase == ee_sim::world::game_hooks::LoadPhase::Resolve, Fixup::Rust(fixup));
 }
 
 /// Queues a Rust fixup receiving `&mut World` (ee_sim's `game_hooks::after_load_world`: EEAfterLoad's list).

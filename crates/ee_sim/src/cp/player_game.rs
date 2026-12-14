@@ -715,12 +715,12 @@ pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[EeCpUnitSwap], vector: u64) 
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNITS_SWAPPED);
     s.i(swaps.len() as i64);
-    if cp.units_state().is_some() {
+    if let Some(state_id) = cp.units_state() {
         let now = cp.now() as i32;
-        // Script updates borrow AI state through the World. Retain only the
-        // notification values while walking the unit arena, in swap order.
-        let notifications: Vec<_> = crate::cp::cp_world(|world| {
-            swaps
+        // These are local changes to the script's event queue. Resolve each
+        // swapped pair in order before any centre or player callback can run.
+        crate::cp::cp_world_mut(|world| {
+            let notifications: Vec<_> = swaps
                 .iter()
                 .filter_map(|swap| {
                     let old = UnitView::from_world_handle(world, swap.old)?;
@@ -733,12 +733,11 @@ pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[EeCpUnitSwap], vector: u64) 
                     let ty = new.class_in(world).map_or(0, |c| c.unit_type() as i32);
                     Some((old.id() as i32, new.id() as i32, new_mine, ty))
                 })
-                .collect()
+                .collect();
+            if let Some(state) = world.ai_units_states_mut().get_mut(state_id) {
+                state.on_swaps(notifications, now);
+            }
         });
-        for (old, new, new_mine, ty) in notifications {
-            crate::ai::units_bind::on_swap(cp.cp_handle(), old, new, new_mine, ty, now);
-        }
-        crate::ai::units_bind::forward_expire(cp.cp_handle(), now);
     }
     for w in swaps {
         let class = class_of(w.new, |c| c.handle()).unwrap_or(0);
@@ -1180,8 +1179,10 @@ fn trace_start(cp: &Cp) {
     let extra = if crate::ai::personality::cheat_on(id, ops::CHEAT_EXTRA as i32) { extra } else { 0 };
     let me = cp.me_ptr();
     let engine = crate::ai::next_game::engine_name(me);
-    let (sees_all, fills) =
-        ((crate::host::game().ee_cp_engine_sees_all)(me), (crate::host::game().ee_cp_engine_fills_garrison)(me));
+    let entries = (crate::host::game().ee_ai_next_catalog)();
+    let entry = crate::ai::manifest::find_id(entries, &engine).map(|index| &entries[index]);
+    let sees_all = entry.is_some_and(|e| e.sees_all);
+    let fills = entry.is_some_and(|e| e.fills_garrison);
     let sees_all = if sees_all { " sees_all=1" } else { "" };
     let fills = if fills { " fills_garrison=1" } else { "" };
     // SAFETY: Rust's static experiment text

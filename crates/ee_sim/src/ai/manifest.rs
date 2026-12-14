@@ -22,6 +22,11 @@ pub struct Entry {
     pub classic: bool,
 }
 
+/// Saved seat identifiers match complete manifest ids, including their case.
+pub fn find_id(entries: &[Entry], id: &[u8]) -> Option<usize> {
+    entries.iter().position(|a| a.id == id)
+}
+
 /// What a read gives: the entries kept and the log lines, in order. `listed`: the document had its "ais" array (the
 /// C++ then writes its summary line after these).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
