@@ -309,7 +309,7 @@ pub fn submerged_has_arrived<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u6
 pub fn sea_animal_adjust_path<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, path: &mut [[f32; 3]]) {
     let mut s = S { h, class, unit };
     let mut t = GeTransformation::IDENTITY;
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+    s.h.read_transform(unit, &mut t.m);
     let mut depth = t.m[2][3];
     let mut surfaced = true;
     for i in (0..path.len()).rev() {

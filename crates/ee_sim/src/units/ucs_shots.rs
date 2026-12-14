@@ -11,7 +11,6 @@
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2, um_cos};
@@ -153,7 +152,7 @@ fn forward(t: &GeTransformation) -> (GeVector, f32) {
 pub fn projectile_launch<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, location: [f32; 3]) -> bool {
     let mut s = S { h, class, unit };
     let mut t = GeTransformation::IDENTITY;
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+    s.h.read_transform(unit, &mut t.m);
     let mut angle = 0.;
     let result = s.h.uc_typed(crate::units::uc_body::UcTypedOp::Ballistic {
         class,
@@ -173,7 +172,7 @@ pub fn projectile_launch<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, l
 pub fn bomb_launch<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let mut s = S { h, class, unit };
     let mut t = GeTransformation::IDENTITY;
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+    s.h.read_transform(unit, &mut t.m);
     let speed = s.float(EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED, 0, 0);
     let (direction, yaw) = forward(&t);
     let tilt = s.float(EE_UNITS_UCS_LAUNCH_PITCH, 0, 0);
@@ -191,7 +190,7 @@ pub fn missile_launch<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> b
     let pitch = s.float(EE_UNITS_UCS_LAUNCH_PITCH, 0, 0);
     rotation.set_orientation(RotationOrder::Ypr, 0.0, pitch, 0.0);
     let mut here = GeTransformation::IDENTITY;
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut here.m);
+    s.h.read_transform(unit, &mut here.m);
     let t = here.compose(&rotation);
     s.update_tile(&t.m);
     s.h.edit_unit(unit, UnitEdit::LaunchTimers);
@@ -225,7 +224,7 @@ pub fn bomb_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if s.s(EE_UNITS_UCS_UNIT_TYPE) == UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
         let goal = s.h.current_goal(s.unit);
         if goal != 0 && s.h.goal_type(goal) == GOAL_ATTACK_UNIT {
-            let attacked = s.a(EE_UNITS_UC_ATTACK_TARGET, goal) as u64;
+            let attacked = s.h.attack_unit_target(goal);
             let target = s.a(EE_UNITS_UCS_COMPLEX_CAST, attacked) as u64;
             if target != 0 {
                 let time = (s.s(EE_UNITS_UCS_FLIGHT_TIME) as u32) % 1000;

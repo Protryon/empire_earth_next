@@ -10,6 +10,12 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    /// Unit, statements and edits completed when reading its transformation.
+    pub transform_reads: Vec<(u64, usize, usize)>,
+    pub queue_reads: Vec<(u64, usize)>,
+    pub first_goal: u64,
+    pub target: u64,
+    pub goal_location: Option<[f32; 3]>,
     pub goal_kind: u8,
     pub goal_handle: u64,
     pub goal_queries: Vec<u64>,
@@ -51,6 +57,18 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn with_first_goal(mut self, goal: u64) -> Self {
+        self.first_goal = goal;
+        self
+    }
+    pub fn with_target(mut self, target: u64) -> Self {
+        self.target = target;
+        self
+    }
+    pub fn with_location(mut self, location: [f32; 3]) -> Self {
+        self.goal_location = Some(location);
+        self
+    }
     pub fn with_goal(mut self, goal: u64) -> Self {
         self.goal_handle = goal;
         self
@@ -151,6 +169,22 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn read_transform(&mut self, unit: u64, _: &mut [[f32; 4]; 4]) {
+        self.transform_reads.push((unit, self.log.len(), self.edits.len()));
+    }
+    fn first_queued_goal(&mut self, unit: u64, queue: usize) -> u64 {
+        self.queue_reads.push((unit, queue));
+        self.first_goal
+    }
+    fn attack_unit_target(&mut self, _goal: u64) -> u64 {
+        self.target
+    }
+    fn read_goal_location(&mut self, _goal: u64, point: &mut [f32; 3]) {
+        if let Some(p) = self.goal_location {
+            *point = p;
+        }
+    }
+
     fn complex_handle(&mut self, unit: u64) -> u64 {
         self.complex_reads.push(unit);
         self.linked_unit

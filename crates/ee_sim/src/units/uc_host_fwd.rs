@@ -610,10 +610,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // the goals' members (EEUnitAI.cpp's one-call bodies)
         EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
-        EE_UNITS_UC_GOAL_LOCATION => point(EE_UNITS_GOAL_LOCATION, a, 0, f),
         EE_UNITS_UCS_GOAL_LOCATION => point(EE_UNITS_GOAL_LOCATION, state(), 0, f),
         EE_UNITS_UC_R_GOAL_DESTINATION | EE_UNITS_UCX_DESTINATION => point(EE_UNITS_GOAL_DESTINATION, a, unit, f),
-        EE_UNITS_UC_ATTACK_TARGET => attack_of(cast(a, K::kGoalAttackUnit)).target as i64,
         EE_UNITS_UCS_ATTACK_TARGET => attack_of(state()).target as i64,
 
         EE_UNITS_UCP_CONVERSION_TARGET => attack_of(cast(state(), K::kGoalAttackUnit)).target as i64,
@@ -642,7 +640,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             0
         }
-        EE_UNITS_UC_QUEUED_GOAL => crate::units::goals::ee_units_unit_queued_goal(unit, b as u32 as u32) as i64,
         EE_UNITS_UC_QUEUE_LEN => crate::units::goals::queue_len(unit, b as u32 as usize).unwrap_or(0) as i64,
         EE_UNITS_UC_QUEUE_GOAL => {
             crate::units::goals::with_queue(unit, b as u32 as usize, |q| q.goal(c as usize).unwrap_or(0)).unwrap_or(0)

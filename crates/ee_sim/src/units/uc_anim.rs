@@ -12,7 +12,6 @@ use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
 use crate::units::turret::{turn_turrets as turn, EeUnitsTurretPart, EeUnitsTurretsIn};
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, um_arctan2};
@@ -408,7 +407,7 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
         scale: s.float(EE_UNITS_UC_STATS_SCALE, 0, 0),
         ..Default::default()
     };
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut i.location);
+    s.h.read_transform(unit, &mut i.location);
     i.target_x = x;
     i.target_y = y;
     let count = s.s(EE_UNITS_UC_TURRET_PART_COUNT) as u32 as usize;
@@ -456,7 +455,7 @@ pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     let mut target = [0.0f32; 3];
     if kind == GOAL_ATTACK_UNIT {
-        let attacked = s.a(EE_UNITS_UC_ATTACK_TARGET, goal) as u64;
+        let attacked = s.h.attack_unit_target(goal);
         let complex = s.h.complex_handle(attacked);
         if complex != 0 {
             s.point(EE_UNITS_UC_LOCATION, complex, 0, 0, &mut target);
@@ -465,7 +464,7 @@ pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             target[1] = s.a(EE_UNITS_UC_UNIT_TILE_Y, attacked) as i32 as f32;
         }
     } else {
-        s.point(EE_UNITS_UC_GOAL_LOCATION, goal, 0, 0, &mut target);
+        s.h.read_goal_location(goal, &mut target);
     }
     turn_turrets_toward(h, class, unit, true, target[0], target[1]);
 }
@@ -528,7 +527,7 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if tags == 0 || s.a(EE_UNITS_UC_TAGS_SIZE, tags) == 0 || s.s(EE_UNITS_UC_SEEN_BY_CURRENT) == 0 {
         return;
     }
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut model.m);
+    s.h.read_transform(unit, &mut model.m);
     s.h.uc_typed(UcTypedOp::ScaleTags { class, unit, list: tags, matrix: &mut model });
     let mut i = 0i64;
     while (i as u64) < s.a(EE_UNITS_UC_TAGS_SIZE, tags) as u64 {

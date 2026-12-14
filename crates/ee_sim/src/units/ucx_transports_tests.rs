@@ -57,7 +57,9 @@ fn a_badly_hurt_transport_unloads_everyone() {
 fn a_transport_helicopter_lifts_off_after_its_set_up() {
     let mut h = Mock::default().float(EE_UNITS_UCX_HEIGHT_AT, [6.0, 0.0, 0.0, 0.0]);
     helicopter_created(&mut h, 1, 2);
-    assert!(h.at(EE_UNITS_UC_LOCATION_MATRIX) < h.edit_at(UnitEdit::HealDelayFrom(1)));
+    let (unit, _, completed) = h.transform_reads[0];
+    assert_eq!(unit, 2);
+    assert!(h.edits[completed..].iter().any(|e| e.2 == UnitEdit::HealDelayFrom(1)));
     assert!(h.at(EE_UNITS_UCX_SET_RESOURCE_TYPE) < h.at(EE_UNITS_UCX_HEIGHT_AT));
     assert!(h.edited(2, UnitEdit::Height(6.0)));
     let mut h = Mock::default();

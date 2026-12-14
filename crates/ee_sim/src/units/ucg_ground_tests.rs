@@ -49,7 +49,7 @@ fn the_paratroop_plane_comes_in_beyond_the_map() {
         .sequence(EE_UNITS_UCG_MAP_TILE, &[1, 1, 0])
         .answer(EE_UNITS_UCG_CREATE_PLANE, 40)
         .answer(EE_UNITS_UCG_NEW_UNLOAD_TRANSPORT, 41)
-        .float(EE_UNITS_UC_GOAL_LOCATION, [7.5, 8.5, 0.0, 0.0]);
+        .with_location([7.5, 8.5, 0.0]);
     call_paratroop_plane(&mut h, 1, 2);
     assert_eq!(h.args(EE_UNITS_UCG_NEW_UNLOAD_TRANSPORT), [(40, 7, 8)]);
     assert_eq!(h.args(EE_UNITS_UC_QUEUE_GOAL_ON), [(40, 41, 0)]);
@@ -61,7 +61,9 @@ fn the_paratroop_plane_comes_in_beyond_the_map() {
 fn a_new_ship_sits_at_sea_level() {
     let mut h = Mock::default();
     naval_created(&mut h, 1, 2);
-    assert!(h.at(EE_UNITS_UC_LOCATION_MATRIX) < h.edit_at(UnitEdit::HealDelayFrom(1)));
+    let (unit, _, completed) = h.transform_reads[0];
+    assert_eq!(unit, 2);
+    assert!(h.edits[completed..].iter().any(|e| e.2 == UnitEdit::HealDelayFrom(1)));
     assert!(h.at(EE_UNITS_UCG_SET_TRANSFORMATION) > h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED));
 }
 

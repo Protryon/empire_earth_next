@@ -182,7 +182,7 @@ pub trait UcRestRust {
 
 fn location<H: UcHost + ?Sized>(s: &mut S<'_, H>, unit: u64) -> GeTransformation {
     let mut t = GeTransformation::IDENTITY;
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+    s.h.read_transform(unit, &mut t.m);
     t
 }
 
@@ -206,7 +206,7 @@ pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class:
         s.point(EE_UNITS_UC_R_GOAL_DESTINATION, goal, 0, 0, &mut target);
         s.point(EE_UNITS_UC_R_PRIEST_DESTINATION, 0, 0, 0, &mut target);
     } else if kind == GOAL_HEAL_UNIT {
-        s.point(EE_UNITS_UC_GOAL_LOCATION, goal, 0, 0, &mut target);
+        s.h.read_goal_location(goal, &mut target);
     } else {
         s.point(EE_UNITS_UC_R_GOAL_DESTINATION, goal, 0, 0, &mut target);
     }

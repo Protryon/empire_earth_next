@@ -151,7 +151,7 @@ pub fn select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, un
             continue;
         }
         let queue = family_queue(p.family, p.paratrooper);
-        let leave = p.human && !s.h.shift_mode(unit, queue) && s.b(EE_UNITS_UC_QUEUED_GOAL, queue as i64) != 0;
+        let leave = p.human && !s.h.shift_mode(unit, queue) && s.h.first_queued_goal(s.unit, queue) != 0;
         let selected = leave || p.goal != 0;
         if selected {
             s.h.edit_unit(unit, UnitEdit::ExitingUnit(p.id));
@@ -206,15 +206,15 @@ pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u
 fn copy_goal<H: UcHost + UcbRust + ?Sized>(s: &mut S<'_, H>, goal: u64, cargo: u64, position: &mut [f32; 3]) -> u64 {
     if goal != 0 && s.h.rally(goal) == Rally::Attack {
         let attack = goal;
-        if s.ab(EE_UNITS_UC_GOAL_SUITS, attack, cargo as i64) != 0 && s.a(EE_UNITS_UC_ATTACK_TARGET, attack) != 0 && {
-            let target = s.a(EE_UNITS_UC_ATTACK_TARGET, attack) as u64;
+        if s.ab(EE_UNITS_UC_GOAL_SUITS, attack, cargo as i64) != 0 && s.h.attack_unit_target(attack) != 0 && {
+            let target = s.h.attack_unit_target(attack);
             s.h.alive(target)
         } {
             s.a(EE_UNITS_UC_GOAL_CLONE, attack) as u64
         } else {
-            let target = s.a(EE_UNITS_UC_ATTACK_TARGET, attack) as u64;
+            let target = s.h.attack_unit_target(attack);
             let x = s.a(EE_UNITS_UC_UNIT_TILE_X, target) as i32 as f32;
-            let target = s.a(EE_UNITS_UC_ATTACK_TARGET, attack) as u64;
+            let target = s.h.attack_unit_target(attack);
             let y = s.a(EE_UNITS_UC_UNIT_TILE_Y, target) as i32 as f32;
             let mut f = [x, y, 0.0, 0.0];
             s.f(EE_UNITS_UC_NEW_LOCATION_2D, 0, 0, 0, &mut f) as u64
@@ -222,7 +222,7 @@ fn copy_goal<H: UcHost + UcbRust + ?Sized>(s: &mut S<'_, H>, goal: u64, cargo: u
     } else if s.ab(EE_UNITS_UC_GOAL_SUITS, goal, cargo as i64) != 0 {
         s.a(EE_UNITS_UC_GOAL_CLONE, goal) as u64
     } else {
-        s.point(EE_UNITS_UC_GOAL_LOCATION, goal, 0, 0, position);
+        s.h.read_goal_location(goal, position);
         let mut p = *position;
         s.point(EE_UNITS_UC_NEW_LOCATION, 0, 0, 0, &mut p) as u64
     }
@@ -244,7 +244,7 @@ pub fn release_unit<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
     let mut s = st(h, class, unit);
     let mut position = [0.0f32; 3];
     let mut t = GeTransformation::IDENTITY;
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+    s.h.read_transform(unit, &mut t.m);
     let mut queue = 0usize;
     let exit = s.h.exit(unit);
     let cargo_id = exit.id;
@@ -306,7 +306,7 @@ pub fn release_unit<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
             queue = family_queue(p.family, p.paratrooper);
         }
         if queue != 0 {
-            goal = s.b(EE_UNITS_UC_QUEUED_GOAL, queue as i64) as u64;
+            goal = s.h.first_queued_goal(s.unit, queue);
         }
         if !p.human || goal == 0 {
             if p.goal != 0 {
@@ -327,7 +327,7 @@ pub fn release_unit<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
                     if rally != 0 {
                         let mut target = [0.0f32; 3];
                         let last = i + 1 == s.h.queue_length(unit, 4);
-                        s.point(EE_UNITS_UC_GOAL_LOCATION, rally, 0, 0, &mut target);
+                        s.h.read_goal_location(rally, &mut target);
                         goal = drop_goal(&mut s, cargo, target, last);
                     }
                 } else {
@@ -339,7 +339,7 @@ pub fn release_unit<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
         } else if !p.human && p.unit_type == UNIT_TYPE_PARATROOPER_PLANE && p.goal != 0 {
             let mut target = [0.0f32; 3];
             let own = p.goal;
-            s.point(EE_UNITS_UC_GOAL_LOCATION, own, 0, 0, &mut target);
+            s.h.read_goal_location(own, &mut target);
             let copy = drop_goal(&mut s, cargo, target, true);
             s.ab(EE_UNITS_UC_QUEUE_GOAL_ON, cargo, copy as i64);
         }
@@ -353,7 +353,7 @@ pub fn release_unit<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
 /// `BuildingUnitCreated(unit)`: a new building set up (built, its resource stock, regeneration); an airport turned
 /// to its map quarter, a navy yard's facing, a space dock's yaw.
 pub fn unit_created<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = st(h, class, unit);
+    let s = st(h, class, unit);
     s.h.clear_built(unit);
     crate::units::uc_create::base_unit_created(s.h, class, unit);
     s.h.edit_unit(unit, UnitEdit::ResourceFrom(class));
@@ -361,7 +361,7 @@ pub fn unit_created<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
     let unit_type = s.h.class_profile(s.class).unit_type;
     if unit_type == UNIT_TYPE_AIRPORT {
         let mut t = GeTransformation::IDENTITY;
-        s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+        s.h.read_transform(unit, &mut t.m);
         let quarter = s.h.airport_quarter(unit);
         s.h.edit_unit(s.unit, UnitEdit::Facing(quarter as u32));
         let yaw = FACING_YAWS[quarter as usize];
@@ -377,7 +377,7 @@ pub fn unit_created<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
         s.h.edit_unit(s.unit, UnitEdit::Facing(facing as u32));
     } else if unit_type == UNIT_TYPE_SPACE_DOCK {
         let mut t = GeTransformation::IDENTITY;
-        s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+        s.h.read_transform(unit, &mut t.m);
         let yaw = s.h.space_dock_yaw(unit);
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
         s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
