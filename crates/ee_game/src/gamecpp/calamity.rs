@@ -38,7 +38,7 @@ use super::{cptr, pa, position, ptr, set_position, P};
 fn helper_add_unit(helper: P, unit: P) {
     // SAFETY: the calamity's live helper (the world's manager's, by address)
     let helper = super::records::at_head_mut::<ee_sim::tech::contagion_store::EeContagionHelper>(helper, 0);
-    helper.add_unit(&mut ee_sim::tech::contagion_store_ffi::CppWorld, unit as u64, true);
+    helper.add_unit(&mut crate::gamecpp::calamity_io::GameContagion, unit as u64, true);
 }
 
 /// The calamity classes (`EECalamityEnum`, ee/EECalamityManager.h).
@@ -1308,7 +1308,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
         }
         C::DestroyHelper => {
             let done = super::calamity_objects::contagion_rust()
-                .destroy(&mut ee_sim::tech::contagion_store_ffi::CppWorld, call.index as i32);
+                .destroy(&mut crate::gamecpp::calamity_io::GameContagion, call.index as i32);
             crate::gamecpp::gameops_direct::verify(0, &[done as i64, call.value as i64], &[]);
         }
         C::StartHelper => {

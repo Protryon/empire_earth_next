@@ -592,3 +592,20 @@ pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<T
     crate::units::ucn_noted::ee_units_ucn_surrounding_tiles(class, unit, &mut tiles, corners, false);
     tiles
 }
+
+/// The unprojected camera position for Doppler, or for a visible sound source.
+/// A spectator still needs a valid tile. Do not borrow the world while projecting.
+pub(crate) fn sound_camera(source: Option<[f32; 3]>) -> Option<[f32; 3]> {
+    read(|t| {
+        let w = WorldView::global(t)?;
+        if let Some(at) = source {
+            let tile = w.map()?.tile(i64::from(at[0].floor() as i32 as u32), i64::from(at[1].floor() as i32 as u32))?;
+            let player = w.current_player()?;
+            if !player.sees_all() && tile.visibility(player.id() as usize) <= 1 {
+                return None;
+            }
+        }
+        let m = &w.rts().get().mTransformation.m;
+        Some([m[0][3], m[1][3], m[2][3]])
+    })
+}

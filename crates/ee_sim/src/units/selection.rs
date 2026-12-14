@@ -246,8 +246,6 @@ pub trait UpgradesHost: SelectionHost {
     fn set_hit_points(&mut self, unit: u64, value: i32);
     fn set_flight_time(&mut self, complex: u64, value: i32);
     fn make_area_effects(&mut self, complex: u64);
-    /// `mCivilization.AddUpgrades(mCivilization.GetPurchasedUpgrades(), GetPlayerID(), false)`
-    fn add_civilization_upgrades(&mut self, player: u64);
 }
 
 /// A value scaled from `old` to `new` as the original did: `(float)value / old * new`, rounded up (`UMCeil`).
@@ -258,7 +256,7 @@ fn rescale(value: i32, old: i32, new: i32) -> i32 {
 
 /// `EEPlayer::RefreshUpgrades`: each class's upgrade made again from its class; where its hit points, flight time or
 /// first area effect changed, the player's units of the class take them (hit points and flight time scaled, at least
-/// one), then the civilization's purchased upgrades applied again.
+/// one), before the game reapplies civilization upgrades.
 pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
     for class in 0..h.class_count() {
         let upgrade = h.upgrade(player, class);
@@ -298,5 +296,4 @@ pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
             }
         }
     }
-    h.add_civilization_upgrades(player);
 }

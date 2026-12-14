@@ -335,9 +335,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         EE_SCREENS_SEUN_OP_IN_VIEW => return Some(Ffi.view_contains(f[0], f[1]) as i32),
         // ---- the statements
         EE_SCREENS_SEUNX_RELEASE_ACTION => Ffi.action_dereference(p[1]),
-        EE_SCREENS_SEUNX_CLEAR_GHOSTS => {
-            crate::gamecpp::world::ee_gamecpp_world_clear_ghosts(crate::gamecpp::records::g_world() as *mut c_void)
-        }
+        EE_SCREENS_SEUNX_CLEAR_GHOSTS => crate::gamecpp::world::clear_ghosts(),
         EE_SCREENS_SEUNX_GAME_VIEW => crate::screens::cpp_direct::set_game_view(f[0], f[1], f[2], f[3]),
         EE_SCREENS_SEUNX_CLEAR_B529066 => set!(gB529066, false),
         EE_SCREENS_SEUNX_CLEAR_FOLLOWING => crate::sim_world::shared().camera.set_following(false),

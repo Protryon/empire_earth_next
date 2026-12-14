@@ -132,14 +132,14 @@ pub fn own_clear(p: u64) {
     crate::units::player_body::game::run_body(p, crate::units::player_body::EE_UNITS_PLAYER_DO_CLEAR, (0, 0, 0), 0.0);
 }
 
-/// `EEPlayer::UnitsSwapped`: (old, new) pairs, the data of `vector` (a `std::vector<EEPUnitSwap>`).
-pub fn own_units_swapped(p: u64, swaps: &[[usize; 2]], vector: u64) {
+/// `EEPlayer::UnitsSwapped`: replace handles in physics order.
+pub fn own_units_swapped(p: u64, swaps: &[(u64, u64)]) {
     #[cfg(not(test))]
     {
-        crate::units::player_body::game::ee_units_player_units_swapped(p, swaps, vector);
+        crate::units::player_body::game::ee_units_player_units_swapped(p, swaps);
     }
     #[cfg(test)]
-    let _ = (p, swaps, vector);
+    let _ = (p, swaps);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -311,17 +311,15 @@ pub(crate) fn unit_stranded(player: u64, unit: u64) {
     }
 }
 
-/// `UnitsSwapped(swaps)`: (old, new) pairs (`EEPUnitSwap`s), the data of `vector` (a `std::vector<EEPUnitSwap>`).
+/// Convert the physics pairs once. AI, player, goal and air traffic updates
+/// all borrow the same ordered list, including pairs with a null handle.
 #[cfg(not(test))]
-pub fn ee_units_player_units_swapped_kind(player: *mut c_void, swaps: &[[usize; 2]], vector: *mut c_void) {
+pub fn ee_units_player_units_swapped_kind(player: *mut c_void, swaps: &[[usize; 2]]) {
     let p = player as u64;
+    let pairs: Vec<_> = swaps.iter().map(|&[old, new]| (old as u64, new as u64)).collect();
     match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => {
-            let pairs: Vec<cp::EeCpUnitSwap> =
-                swaps.iter().map(|&[old, new]| cp::EeCpUnitSwap { old: old as u64, new: new as u64 }).collect();
-            cp::ee_cp_pl_units_swapped(p, &pairs, vector as u64)
-        }
-        _ => own_units_swapped(p, swaps, vector as u64),
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_units_swapped(p, &pairs),
+        _ => own_units_swapped(p, &pairs),
     }
 }
 

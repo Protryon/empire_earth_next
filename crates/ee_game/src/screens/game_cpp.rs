@@ -1969,13 +1969,6 @@ shims! {
     fn aeh_owner_scale(owner: usize) -> f32 = civ_direct::aeh_owner_scale;
     fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;
     fn aeh_garrison_bonus(owner: usize) -> f32 = civ_direct::aeh_garrison_bonus;
-    fn aeh_rect_top(v: i32) = ae_direct::aeh_rect_top;
-    fn aeh_rect_left(v: i32) = ae_direct::aeh_rect_left;
-    fn aeh_rect_right(v: i32) = ae_direct::aeh_rect_right;
-    fn aeh_rect_bottom(v: i32) = ae_direct::aeh_rect_bottom;
-    fn aeh_units_clear() = ae_direct::aeh_units_clear;
-    fn aeh_count_in_rect(effect: usize) -> i32 = ae_direct::aeh_count_in_rect;
-    fn aeh_count_in_range(effect: usize, x: i32, y: i32, range: f32) -> i32 = ae_direct::aeh_count_in_range;
     // EEAEManager.cpp's (area_effect_manager.rs)
     fn aem_units_clear() = ae_direct::aem_units_clear;
     fn aem_rect_top(v: i32) = ae_direct::aem_rect_top;
@@ -1993,10 +1986,6 @@ shims! {
     fn aem_applied_to(effect: usize, unit: usize) = crate::screens::area_effect_ffi::ee_screens_ae_applied_to;
     fn aem_effects_count(manager: usize) -> usize = ae_direct::aem_effects_count;
     fn aem_effects_at(manager: usize, index: usize) -> usize = ae_direct::aem_effects_at;
-    fn aem_is_immunity(effect: usize) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_is_immunity;
-    fn aem_affects_player(effect: usize, player: i64, other: u64) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_affects_player;
-    fn aem_affects_player_reversed(effect: usize, player: i64, other: u64) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_affects_player_reversed;
-    fn aem_in_range(effect: usize, x: f32, y: f32) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_in_range;
     // EEUserInterface.cpp's message host (ui_message_calls.rs)
     fn uim_pause(ui: usize) = ui14a_direct::uim_pause;
     fn uim_resume(ui: usize) = ui14a_direct::uim_resume;

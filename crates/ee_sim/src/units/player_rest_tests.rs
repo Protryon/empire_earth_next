@@ -369,7 +369,9 @@ fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
 #[test]
 fn the_tech_tree_reloads_through_a_memory_file() {
     let mut w = World::default();
-    reload_tech_tree(&mut w, 1, false);
+    let reload = TechTreeReload::save_and_reset(&mut w, 1);
+    assert!(!w.ops().contains(&EE_UNITS_PLAYER_BODY_TECH_LOAD));
+    reload.restore_with(&mut w, false);
     assert_eq!(w.refs, vec![('t', 0), ('u', 0)]);
     assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE, 0, 2, 9)));
     assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED, 0, 1, 0)));
@@ -379,7 +381,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
     assert_eq!(w.calls.last(), Some(&(EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA, 0, 32, 0)));
     // a failed load applies nothing
     let mut w = World::default().answer(EE_UNITS_PLAYER_BODY_TECH_LOAD, None, None, 5);
-    reload_tech_tree(&mut w, 1, true);
+    TechTreeReload::save_and_reset(&mut w, 1).restore_with(&mut w, true);
     assert!(!w.ops().contains(&EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE));
 }
 

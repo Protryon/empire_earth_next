@@ -840,9 +840,6 @@ impl crate::units::selection::UpgradesHost for World {
     fn make_area_effects(&mut self, complex: u64) {
         self.log.push(format!("effects {complex:#x}"));
     }
-    fn add_civilization_upgrades(&mut self, _player: u64) {
-        self.log.push("civ".into());
-    }
 }
 
 #[test]
@@ -856,11 +853,11 @@ fn refreshed_upgrades_rescale_the_classes_units() {
     // hit points 10 -> 30, flight time 10 -> 20: 7 / 10 * 30 = 21, 5 / 10 * 20 = 10
     w.upgrade_values = (10, 10, 0, 7);
     crate::units::selection::refresh_upgrades(&mut w, PLAYER);
-    assert_eq!(w.log, vec!["hp 0x10 21", "flight 0x10 10", "civ"]);
-    // unchanged: only the civilization's upgrades
+    assert_eq!(w.log, vec!["hp 0x10 21", "flight 0x10 10"]);
+    // Unchanged class values need no rescaling.
     w.log.clear();
     crate::units::selection::refresh_upgrades(&mut w, PLAYER);
-    assert_eq!(w.log, vec!["civ"]);
+    assert!(w.log.is_empty());
 }
 
 #[test]
@@ -932,8 +929,8 @@ impl crate::units::player_body::PlayerBodyHost for World {
         }
         self.body_answers.get_mut(&op).and_then(|q| q.pop_front()).unwrap_or(0)
     }
-    fn replace_complex(&mut self, unit: u64, vector: u64) {
-        self.log.push(format!("swaps complex {unit:#x} {vector:#x}"));
+    fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
+        self.log.push(format!("swaps complex {unit:#x} {swaps:x?}"));
     }
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]) {
         self.log.push(format!("swaps traffic {player:#x} {swaps:x?}"));
@@ -983,7 +980,10 @@ fn a_selection_message_runs_on_the_network_selection() {
     let viewed = w.unit(0x10, 1, 7, 0);
     w.viewed = viewed;
     w.log.clear();
-    execute_selection_message(&mut w, PLAYER, 0x777);
+    execute_selection_message(&mut w, PLAYER, |w| {
+        assert_eq!(w.selections, [selected as u64; 2]);
+        w.log.push("body execute".into());
+    });
     assert_eq!(w.selections, [active as u64, selected as u64]);
     let (a, s) = (active as u64, selected as u64);
     assert_eq!(
@@ -992,7 +992,7 @@ fn a_selection_message_runs_on_the_network_selection() {
             format!("body {EE_UNITS_PLAYER_BODY_UNIT_REFERENCE} 0x10 0 0"),
             format!("body {EE_UNITS_PLAYER_BODY_SET_ACTIVE} {s:#x} 0 0"),
             format!("body {EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL} 0x0 1 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_EXECUTE} 0x777 0 0"),
+            "body execute".into(),
             format!("body {EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL} 0x0 0 0"),
             format!("body {EE_UNITS_PLAYER_BODY_SET_SELECTED} {s:#x} 0 0"),
             format!("body {EE_UNITS_PLAYER_BODY_SET_ACTIVE} {a:#x} 0 0"),
@@ -1034,7 +1034,7 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     w.complex_order = vec![old, new_unit];
     w.current = PLAYER;
     w.log.clear();
-    units_swapped(&mut w, PLAYER, &[(0, new_unit), (old, new_unit)], 0x999);
+    units_swapped(&mut w, PLAYER, &[(0, new_unit), (old, new_unit)]);
     {
         assert!(!contains(active, old) && contains(active, new_unit));
         assert!(contains(selected, new_unit));
@@ -1046,9 +1046,9 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
         b[..6],
         [
             format!("body {EE_UNITS_PLAYER_BODY_NEXT_COMPLEX} 0x0 0 0"),
-            "swaps complex 0x10 0x999".to_string(),
+            "swaps complex 0x10 [(0, 20), (10, 20)]".to_string(),
             format!("body {EE_UNITS_PLAYER_BODY_NEXT_COMPLEX} 0x10 0 0"),
-            "swaps complex 0x20 0x999".to_string(),
+            "swaps complex 0x20 [(0, 20), (10, 20)]".to_string(),
             format!("body {EE_UNITS_PLAYER_BODY_NEXT_COMPLEX} 0x20 0 0"),
             format!("swaps traffic {PLAYER:#x} [(0, 20), (10, 20)]"),
         ]
@@ -1073,7 +1073,7 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     // a foreign new unit leaves the groups without joining them; an unbuilt wall becomes a site
     w.body_answers.insert(EE_UNITS_PLAYER_BODY_UNBUILT_WALL, [1].into());
     w.log.clear();
-    units_swapped(&mut w, PLAYER, &[(new_unit, foreign)], 0x999);
+    units_swapped(&mut w, PLAYER, &[(new_unit, foreign)]);
     {
         assert!(!contains(active, new_unit) && !contains(active, foreign));
         assert!(!contains(h3, foreign));

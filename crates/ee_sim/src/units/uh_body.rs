@@ -627,7 +627,7 @@ pub(crate) mod game {
     impl UhHost for UhGame {
         fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot> {
             let index = crate::units::rec::with_node_data(node, |d| d.fields.mCalamity).unwrap_or(0);
-            (crate::host::game().calamity_class)(crate::tech::calamity_class::ClassKey::Index(index as u32))
+            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(index as u32))
         }
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()

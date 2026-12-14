@@ -25,8 +25,6 @@ pub const EE_UNITS_PLAYER_BODY_SET_SELECTED: i32 = 4;
 pub const EE_UNITS_PLAYER_BODY_SET_HOT_KEY: i32 = 5;
 /// `gWorld.mExecutingLocalSelection = b != 0`
 pub const EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL: i32 = 6;
-/// `reinterpret_cast<NEMessage*>(a)->Execute()`
-pub const EE_UNITS_PLAYER_BODY_EXECUTE: i32 = 7;
 /// `mSelectedViewedUnit` (no reference counted)
 pub const EE_UNITS_PLAYER_BODY_SELECTED_VIEWED: i32 = 8;
 /// `mSelectedViewedUnit = a`
@@ -263,9 +261,9 @@ const OFF_MAP: i64 = -10000;
 
 /// The C++ the player's bodies call beyond the groups and the selection.
 pub trait PlayerBodyHost: SelectionHost {
-    /// one operation (`EE_UNITS_PLAYER_BODY_*`) on player `player`; `swaps` the swaps' vector where one is named
+    /// one operation (`EE_UNITS_PLAYER_BODY_*`) on player `player`
     fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64;
-    fn replace_complex(&mut self, unit: u64, vector: u64);
+    fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
     /// `ee_units_player_reset(record, id, part)` (player_tick.rs)
     fn reset_record(&mut self, player: u64, part: u32);
@@ -322,7 +320,7 @@ pub fn set_selected_viewed_unit<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64)
 
 /// `ExecuteSelectionMessage(message)`: the message runs on the network selection (swapped in as the active one,
 /// the local selection flag up); the viewed unit is kept across it.
-pub fn execute_selection_message<H: PlayerBodyHost>(h: &mut H, p: u64, message: u64) {
+pub fn execute_selection_message<H: PlayerBodyHost>(h: &mut H, p: u64, execute: impl FnOnce(&mut H)) {
     let unit = h.viewed_unit(p);
     let group = h.player_selection(p, 0);
     if unit != 0 {
@@ -331,7 +329,7 @@ pub fn execute_selection_message<H: PlayerBodyHost>(h: &mut H, p: u64, message: 
     let selected = h.player_selection(p, 1);
     op(h, EE_UNITS_PLAYER_BODY_SET_ACTIVE, p, selected, 0, 0);
     op(h, EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL, p, 0, 1, 0);
-    op(h, EE_UNITS_PLAYER_BODY_EXECUTE, p, message, 0, 0);
+    execute(h);
     op(h, EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL, p, 0, 0, 0);
     let active = h.player_selection(p, 0);
     op(h, EE_UNITS_PLAYER_BODY_SET_SELECTED, p, active, 0, 0);
@@ -347,12 +345,12 @@ pub fn execute_selection_message<H: PlayerBodyHost>(h: &mut H, p: u64, message: 
 /// `UnitsSwapped(swaps)`: every complex unit and air traffic controller replaces the old units by the new ones; each
 /// (old, new) pair (both there) moves out of the selection and the hot-key groups (the new unit in when it is of
 /// the old one's player), the interface is told for the local player, an unbuilt wall becomes a construction site
-/// and a wonder is replaced. `vector` the swaps' `std::vector<EEPUnitSwap>`.
-pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)], vector: u64) {
+/// and a wonder is replaced.
+pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)]) {
     let group = h.player_selection(p, 0) as G;
     let mut u = op(h, EE_UNITS_PLAYER_BODY_NEXT_COMPLEX, p, 0, 0, 0) as u64;
     while u != 0 {
-        h.replace_complex(u, vector);
+        h.replace_complex(u, swaps);
         u = op(h, EE_UNITS_PLAYER_BODY_NEXT_COMPLEX, p, u, 0, 0) as u64;
     }
     h.replace_air_traffic(p, swaps);
@@ -1038,8 +1036,6 @@ pub fn construct<H: PlayerBodyHost>(h: &mut H, p: u64, named: bool, id: i64) {
 pub const EE_UNITS_PLAYER_DO_DESTROY: u32 = 0;
 pub const EE_UNITS_PLAYER_DO_RESET: u32 = 1;
 pub const EE_UNITS_PLAYER_DO_CLEAR: u32 = 2;
-/// `ExecuteSelectionMessage(message a)`
-pub const EE_UNITS_PLAYER_DO_EXECUTE_SELECTION: u32 = 4;
 /// `SetSelectedViewedUnit(unit a)`
 pub const EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED: u32 = 5;
 pub const EE_UNITS_PLAYER_DO_UNSELECT_ALL: u32 = 6;
@@ -1078,7 +1074,6 @@ pub fn run<H: PlayerBodyHost>(h: &mut H, player: u64, what: u32, a: u64, b: i64,
         EE_UNITS_PLAYER_DO_DESTROY => destroy(h, player),
         EE_UNITS_PLAYER_DO_RESET => reset(h, player),
         EE_UNITS_PLAYER_DO_CLEAR => clear(h, player),
-        EE_UNITS_PLAYER_DO_EXECUTE_SELECTION => execute_selection_message(h, player, a),
         EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED => set_selected_viewed_unit(h, player, a),
         EE_UNITS_PLAYER_DO_UNSELECT_ALL => unselect_all_units(h, player),
         EE_UNITS_PLAYER_DO_CLEAR_SAVED_GROUP => clear_saved_group(h, player, a as i32),
@@ -1138,12 +1133,14 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
         rest::EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA => {
             crate::units::host_fwd::player_class_media(player, b as i32, upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD)
         }
-        EE_UNITS_PLAYER_BODY_EXECUTE => (crate::host::game().execute_player_message)(a as usize),
         EE_UNITS_PLAYER_BODY_EFFECT => return (crate::host::game().player_effect_media)(b as u32) as i64,
         EE_UNITS_PLAYER_BODY_MEDIA_LOAD | EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD => {
-            (crate::host::game().ee_units_media_load)(a, op == EE_UNITS_PLAYER_BODY_MEDIA_LOAD);
+            (crate::host::game().ee_units_media_load)(
+                crate::units::upgrade_media::MediaRef::Object(a),
+                op == EE_UNITS_PLAYER_BODY_MEDIA_LOAD,
+            );
         }
-        rest::EE_UNITS_PLAYER_BODY_SHARE_REMOVE => (crate::host::game().remove_share_bonus)(),
+        rest::EE_UNITS_PLAYER_BODY_SHARE_REMOVE => crate::units::player_units::share_bonus(true),
         _ => {
             // SAFETY: each body passes its operation's live records.
             return unsafe { crate::units::player_native::body(op, player, a, b, c) }
@@ -1165,16 +1162,14 @@ pub mod game {
         fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
             body_host(op, player, a, b, c)
         }
-        fn replace_complex(&mut self, unit: u64, vector: u64) {
-            use crate::units::cu_world::EE_UNITS_CU_DO_REPLACE_UNITS;
-            crate::units::cu_body::game::run_body(EE_UNITS_CU_DO_REPLACE_UNITS, unit, (vector as i64, 0, 0));
+        fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
+            crate::units::cu_world::replace_units(&mut crate::units::cu_body::game::Game::default(), unit, swaps);
         }
         fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]) {
-            let pairs: Vec<_> = swaps.iter().map(|&(old, new)| (old as *mut c_void, new as *mut c_void)).collect();
             for i in 0..4 {
                 let id = crate::units::player::with_player(player, |p| p.objects.mAirTraffic[i]).flatten();
                 if let Some(id) = id {
-                    crate::units::atc::ee_units_atc_replace(id, &pairs);
+                    crate::units::atc::ee_units_atc_replace(id, swaps);
                 }
             }
         }
@@ -1217,18 +1212,16 @@ pub mod game {
         run(&mut GameGroups, player, what, args.0, args.1, args.2, f)
     }
 
-    /// The player's members (`what`, `EE_UNITS_PLAYER_DO_*`) over the game; `swaps`/`n` `UnitsSwapped`'s pairs
-    /// (`EEPUnitSwap`: old, new), `vector` their `std::vector`.
+    /// The player's members (`what`, `EE_UNITS_PLAYER_DO_*`) over the game.
     ///
     /// # Safety
-    /// `player` a live player; `a` the member's object where it takes one; `swaps` `n` pairs.
+    /// `player` a live player; `a` the member's object where it takes one.
     pub fn ee_units_player_body(player: *mut c_void, what: u32, a: u64, b: i64, c: i64, f: f32) -> i64 {
         run_body(player as u64, what, (a, b, c), f)
     }
 
     /// `UnitsSwapped(swaps)`.
-    pub(crate) fn ee_units_player_units_swapped(player: u64, swaps: &[[usize; 2]], vector: u64) {
-        let pairs: Vec<_> = swaps.iter().map(|&[old, new]| (old as u64, new as u64)).collect();
-        units_swapped(&mut GameGroups, player, &pairs, vector)
+    pub(crate) fn ee_units_player_units_swapped(player: u64, swaps: &[(u64, u64)]) {
+        units_swapped(&mut GameGroups, player, swaps)
     }
 }

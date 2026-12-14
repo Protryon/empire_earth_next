@@ -327,8 +327,11 @@ pub(crate) mod game {
             match op {
                 EE_UNITS_LF_TAG_LIST => {
                     let anim = crate::units::rec::with_unit(b, |u| u.complex.mAnimation as usize).unwrap_or(0);
-                    self.part =
-                        (crate::host::game().graphic_part)(a, anim, crate::geom::graphic::Tags::WeaponWithTurrets);
+                    self.part = crate::world::game_hooks::shared().graphics.part(
+                        a,
+                        anim,
+                        crate::geom::graphic::Tags::WeaponWithTurrets,
+                    );
                     i64::from(self.part.tag_count.is_some())
                 }
                 EE_UNITS_LF_NUM_PARTS => self.part.turrets as i64,
@@ -363,12 +366,14 @@ pub(crate) mod game {
         fn box_top(&mut self, q: LfBoxTopQuery) -> [f32; 3] {
             // A target can be queried without a tag lookup. The stored points belong to the shooter.
             let slot = crate::units::rec::with_unit(q.complex, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let source = crate::geom::graphic::FrameSource::Animation { graphic: q.model, slot };
-            let p = (crate::host::game().model_frame)(source, q.frame).bounds.top_right_back;
+            let assets = crate::world::game_hooks::shared();
+            let source = assets.graphics.model(q.model, slot);
+            let p = assets.models.frame(source, q.frame).bounds.top_right_back;
             [p.x, p.y, p.z]
         }
         fn tag_chain(&mut self, point: u64, frame: u32) -> crate::units::uc_create::TagChain {
-            self.tag(point).map_or_else(Default::default, |tag| (crate::host::game().tag_chain)(tag, frame))
+            self.tag(point)
+                .map_or_else(Default::default, |tag| crate::world::game_hooks::shared().models.tag_chain(tag, frame))
         }
         fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
             crate::units::uu_ffi::tile_top_above(x, y, height, bare)

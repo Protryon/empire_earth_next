@@ -34,9 +34,7 @@ pub use crate::tech::area_effect::{
     EeAreaEffectTemplateLinks, EeAreaEffectTemplateList,
 };
 pub use crate::tech::calamity_class::EeCalamityClassFields;
-pub use crate::tech::calamity_record::{
-    EeCalamityFields, EeCalamityLinks, EeCalamityManagerFields, EeCalamityTail, EeCalamityTile,
-};
+pub use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks, EeCalamityTail, EeCalamityTile};
 pub use crate::tech::contagion_functor::EeContagionFunctorFields;
 pub use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 pub use crate::units::group_obj::EeUnitsGroup;
@@ -108,7 +106,7 @@ pub use crate::units::kinds::{
 // - [`EeGameStateFields`]: `EEGameState`'s plain members (its second base, after `TSLockable`); the options, the map
 //   centre last; the checksum and the file spec stay C++ members;
 // - [`EeServerFields`], [`EeClientFields`]: the session objects' plain tails (votes, loads, selection ids, flags);
-// - [`EeEnvironmentFields`]: the weather manager's numbers and its storms (a Rust vector, gamecpp weather.rs).
+// - [`EeEnvironmentFields`]: the weather manager's numbers. Storms live in the world's environment.
 
 use crate::world::cxx as x;
 use ee_base::math::types as m;
@@ -143,8 +141,8 @@ pub struct EeRtsWorldFields {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeWorldFields {
-    /// `CreateCriticalSection` in the constructor
-    pub mGhostUnitsLock: *mut x::EeCxxCriticalSection,
+    /// Preserve record offsets. The shared World owns the placement lock.
+    pub mReservedGhostLock: usize,
     /// what ee/EEEffectManager.h calls gEffectManager
     pub mEffectManager: *mut x::EeCxxEffectManager,
     pub mInfluenceTable: *mut x::EeCxxInfluenceTable,
@@ -333,9 +331,6 @@ pub struct EeEnvironmentFields {
     /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
     pub mC18: m::GeColor,
     pub mC24: m::GeColor,
-    /// the storms (was `std::vector<EEEMStorm*> mStorms`): a `Box<Vec<_>>` of ee_game gamecpp weather.rs' storms,
-    /// 0 until the first one (game core round 25)
-    pub mStorms: usize,
 }
 
 impl Default for EeGameStateFields {
@@ -395,7 +390,7 @@ impl Default for EeWorldFields {
     /// All zero (no managers, every flag false).
     fn default() -> Self {
         Self {
-            mGhostUnitsLock: core::ptr::null_mut(),
+            mReservedGhostLock: 0,
             mEffectManager: core::ptr::null_mut(),
             mInfluenceTable: core::ptr::null_mut(),
             mScenarioManager: core::ptr::null_mut(),

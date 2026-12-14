@@ -30,6 +30,10 @@ mod stubs {
         unreachable!("UnTileNode: no C++ in the tests")
     }
 
+    pub(crate) fn unit_position(_: P) -> ee_base::math::types::Ge3DPoint {
+        unreachable!("unit position requires a running world")
+    }
+
     pub(crate) fn un_position(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UnPosition: no C++ in the tests")
     }
@@ -559,7 +563,7 @@ mod imp {
     use ee_sim::world::view::{UnitView, WorldRead};
 
     use crate::screens::area_effect_ffi::{ee_screens_ae_radius, ee_screens_ael_add};
-    use crate::screens::civ_whole_ffi::{ee_screens_ael_remove, ee_screens_aem_find};
+    use crate::screens::civ_whole_ffi::ee_screens_ael_remove;
 
     use super::super::records as rec;
     use super::super::{map, rast, P};
@@ -666,7 +670,7 @@ mod imp {
     }
 
     /// `EEUnit::GetPosition`: a complex unit's model's location, else the centre of its tile at ground height.
-    fn unit_position(u: P) -> Ge3DPoint {
+    pub(crate) fn unit_position(u: P) -> Ge3DPoint {
         if complex_cast(u) != 0 {
             let t = location(u);
             return Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
@@ -1708,14 +1712,32 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn ae_has(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        i64::from(ee_screens_aem_find(l(a[0]), l(a[1]) as f32, l(a[2]) as f32, l(a[3]) as u32, false, None).is_some())
+        i64::from(
+            ee_sim::world::game_hooks::area_records()
+                .find(
+                    ee_sim::tech::area_records::Search::Effect(l(a[0])),
+                    ee_base::math::types::Ge2DPoint { x: l(a[1]) as f32, y: l(a[2]) as f32 },
+                    l(a[3]) as u32,
+                    None,
+                )
+                .is_some(),
+        )
     }
 
     /// `AeHas2`.
     #[allow(unused_variables)]
     pub(crate) fn ae_has2(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        i64::from(ee_screens_aem_find(l(a[0]), l(a[1]) as f32, l(a[2]) as f32, l(a[3]) as u32, true, None).is_some())
+        i64::from(
+            ee_sim::world::game_hooks::area_records()
+                .find(
+                    ee_sim::tech::area_records::Search::Immunity(l(a[0])),
+                    ee_base::math::types::Ge2DPoint { x: l(a[1]) as f32, y: l(a[2]) as f32 },
+                    l(a[3]) as u32,
+                    None,
+                )
+                .is_some(),
+        )
     }
 
     /// `AeCreate`.

@@ -143,8 +143,6 @@ pub use screens_sys::*;
 #[allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 mod screens_sys {
     use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement};
-    #[cfg(not(test))]
-    use core::ffi::c_void;
 
     macro_rules! fwd {
         ($body:expr) => {{
@@ -457,10 +455,6 @@ mod screens_sys {
     pub fn ee_screens_gate_cancel(gate: &Placement<EeScreensBuildGateFields>) {
         let _ = gate;
         fwd!(crate::screens::placement_ffi::ee_screens_gate_cancel(gate))
-    }
-    pub fn ee_rts_world_flush_queued_placements(world: usize) {
-        let _ = world;
-        fwd!(crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world as *mut c_void))
     }
 }
 

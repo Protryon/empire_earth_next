@@ -18,7 +18,7 @@ use ee_sim::tech::area_effect::{
     EeAreaEffectTemplateLinks, UnitEffectList,
 };
 use ee_sim::world::heads::AreaEffectTemplateHead;
-use ee_sim::world::{UnitView, WorldRead, WorldView};
+use ee_sim::world::{UnitView, WorldRead};
 
 use crate::screens::area_effect_obj;
 use crate::screens::game_cpp::{EeScreensShimULongOut, Ffi};
@@ -302,20 +302,16 @@ pub(crate) fn aem_update_area_effects(unit: usize, elapsed: f32) {
     );
 }
 
-// ---- the collector's scratch (the manager's living units, the morale buildings around an effect)
+// ---- the collector's scratch (the manager's living units and the continent query tile)
 
 struct Scratch {
     /// the manager's rectangle (left, top, right, bottom) and units
     aem: [i32; 4],
     aem_units: Vec<u64>,
-    /// the host's rectangle, units and tile
-    aeh: [i32; 4],
-    aeh_units: Vec<u64>,
     tile: [i32; 2],
 }
 
-static SCRATCH: Mutex<Scratch> =
-    Mutex::new(Scratch { aem: [0; 4], aem_units: Vec::new(), aeh: [0; 4], aeh_units: Vec::new(), tile: [0; 2] });
+static SCRATCH: Mutex<Scratch> = Mutex::new(Scratch { aem: [0; 4], aem_units: Vec::new(), tile: [0; 2] });
 
 fn scratch<R>(f: impl FnOnce(&mut Scratch) -> R) -> R {
     f(&mut SCRATCH.lock().unwrap_or_else(|e| e.into_inner()))
@@ -362,26 +358,6 @@ pub(crate) fn aem_unit_complex(index: usize) -> usize {
     with_unit(u as usize, 0, |v| v.complex_unit_handle() as usize)
 }
 
-pub(crate) fn aeh_rect_left(v: i32) {
-    scratch(|s| s.aeh[0] = v);
-}
-
-pub(crate) fn aeh_rect_top(v: i32) {
-    scratch(|s| s.aeh[1] = v);
-}
-
-pub(crate) fn aeh_rect_right(v: i32) {
-    scratch(|s| s.aeh[2] = v);
-}
-
-pub(crate) fn aeh_rect_bottom(v: i32) {
-    scratch(|s| s.aeh[3] = v);
-}
-
-pub(crate) fn aeh_units_clear() {
-    scratch(|s| s.aeh_units.clear());
-}
-
 pub(crate) fn aeh_tile_x(v: i32) {
     scratch(|s| s.tile[0] = v);
 }
@@ -394,59 +370,6 @@ pub(crate) fn aeh_tile_y(v: i32) {
 pub(crate) fn aeh_continent() -> i32 {
     let tile = scratch(|s| s.tile);
     crate::gamecpp::gameops_direct::continent_of_tile(0, &[tile[0] as i64, tile[1] as i64], &[]) as i32
-}
-
-/// The effect's owner's player (`gWorld.mPlayers[effect->mPlayer]`).
-fn effect_player(effect: usize) -> u64 {
-    let id = area_records().effects.read(effect, |e| e.fields.mPlayer);
-    let t = token();
-    usize::try_from(id).ok().and_then(|i| WorldView::global(&t).and_then(|w| w.player(i))).map_or(0, |p| p.handle())
-}
-
-/// The owner's living, built morale building (combat.yaml's morale buildings) for which `place` holds (its tile and
-/// class tile size).
-fn morale_building(unit: u64, player: u64, place: impl FnOnce(i64, i64, i64) -> bool) -> bool {
-    with_unit(unit as usize, false, |u| {
-        let Some(class) = u.class() else { return false };
-        let mine = u.player().map_or(0, |p| p.handle()) == player;
-        let kind = class.unit_type() as u32 as i32;
-        let morale = ee_sim::tech::civ::rules().combat.morale_buildings.iter().any(|&b| b as i32 == kind);
-        let (x, y) = u.tile_xy();
-        mine && morale && u.hit_points() as i32 > 0 && u.is_built() && place(x, y, class.tile_size())
-    })
-}
-
-/// The morale buildings whose footprint meets the host's rectangle (`EEAEMFBBuildingInRectangle`); their number.
-pub(crate) fn aeh_count_in_rect(effect: usize) -> i32 {
-    let player = effect_player(effect);
-    let (rect, mut units) = scratch(|s| (s.aeh, core::mem::take(&mut s.aeh_units)));
-    let [l, t, r, b] = rect.map(i64::from);
-    let n = ee_sim::units::uu_ffi::collect_units(
-        (rect[0], rect[1], rect[2], rect[3]),
-        |u| morale_building(u, player, |x, y, size| l < x + size && r >= x && t < y + size && b >= y),
-        &mut units,
-    );
-    scratch(|s| s.aeh_units = units);
-    n
-}
-
-/// The morale buildings within `range` (squared) of `(x, y)` under the host's rectangle (`EEAEMFBBuildingInRange`).
-pub(crate) fn aeh_count_in_range(effect: usize, x: i32, y: i32, range: f32) -> i32 {
-    let player = effect_player(effect);
-    let (rect, mut units) = scratch(|s| (s.aeh, core::mem::take(&mut s.aeh_units)));
-    let n = ee_sim::units::uu_ffi::collect_units(
-        (rect[0], rect[1], rect[2], rect[3]),
-        |u| {
-            morale_building(u, player, |ux, uy, _| {
-                let dx = (x as i32).wrapping_sub(ux as i32);
-                let dy = (y as i32).wrapping_sub(uy as i32);
-                (dx.wrapping_mul(dx) as f32) + (dy.wrapping_mul(dy) as f32) <= range
-            })
-        },
-        &mut units,
-    );
-    scratch(|s| s.aeh_units = units);
-    n
 }
 
 // ---- the graphic effects and media
@@ -540,11 +463,4 @@ pub(crate) fn aec_media_count() -> u64 {
 
 pub(crate) fn aec_media_at(index: u64) -> usize {
     crate::preload_media::media_get(index as u32 as u64)
-}
-
-/// `EEMedia::Get(index)` for the scenario events' media effect (ee_sim scenario event_native.rs: was EEAEManager.cpp's
-/// shim)
-#[cfg(not(test))]
-pub fn ee_screenscpp_aec_media_at(index: u64) -> usize {
-    aec_media_at(index)
 }

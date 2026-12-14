@@ -154,7 +154,7 @@ pub(crate) fn native(
         // the ghost crosses the answer as its id (`to_raw`, 0 past the end)
         EE_SCREENS_SEAX_GHOST => ee_sim::app::ghosts::at(i(0) as usize).map_or(0, |g| g.to_raw() as isize),
         CLEAR_GHOSTS => {
-            crate::gamecpp::world::ee_gamecpp_world_clear_ghosts(g_world() as *mut c_void);
+            crate::gamecpp::world::clear_ghosts();
             0
         }
         SEP_PITCHES => uc(uc_at(i(0) as usize)).mPitchesWithTerrain as isize,
@@ -219,9 +219,9 @@ pub(crate) fn native(
             ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize).unwrap_or(0) as isize
         }
         EE_SCREENS_SEAX_ADD_UNIT_ENTRY => {
-            let unit =
-                ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize).unwrap_or(0) as *mut c_void;
-            crate::rts::world::ffi::ee_rts_world_add_unit_entry(g_world() as *mut c_void, unit, core::ptr::null_mut());
+            if let Some(unit) = ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize) {
+                ee_sim::units::placement::queue(unit, 0);
+            }
             0
         }
         EE_SCREENS_SEAX_UNIT_LOAD_MEDIA => {
@@ -454,11 +454,11 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_GHOST_ENTER => {
-            crate::gamecpp::ghost_lock(true);
+            crate::sim_world::shared().ghost_units.enter();
             0
         }
         EE_SCREENS_SEAX_GHOST_LEAVE => {
-            crate::gamecpp::ghost_lock(false);
+            crate::sim_world::shared().ghost_units.leave();
             0
         }
         EE_SCREENS_SEAX_BUILD_GATE => {

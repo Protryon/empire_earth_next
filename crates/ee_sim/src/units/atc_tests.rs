@@ -339,13 +339,13 @@ fn replaced_planes_hand_over_their_entries_and_weight() {
     queue_request(p, &mut w, u(1), u(10), 1);
     queue_request(p, &mut w, u(2), u(10), 0);
     w.unit(u(11)).weight = 3;
-    replace_units(p, &mut w, &[(u(10), u(11))]);
+    replace_units(p, &mut w, &[(10, 11)]);
     assert_eq!(p.with(|a| a.used_cargo), 3);
     assert_eq!(p.with(|a| a.slots[1].takeoff[0].unit_ptr()), u(11));
     assert_eq!((w.units[&10].refs, w.units[&11].refs), (0, 2));
     // no aircraft any more: out of every queue
     w.unit(u(12)).aircraft = false;
-    replace_units(p, &mut w, &[(u(11), u(12))]);
+    replace_units(p, &mut w, &[(11, 12)]);
     assert!(p.with(|a| a.slots.iter().all(|s| s.landing.is_empty() && s.takeoff.is_empty())));
     assert_eq!(p.with(|a| a.used_cargo), 0);
 }

@@ -158,7 +158,7 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             0
         }
         // EEMedia::Get(a0) as an EEGraphicObject* (its first base: the same address)
-        EE_SCENARIO_EV_MEDIA => (crate::host::game().ee_screenscpp_aec_media_at)(a[0] as u32 as u64) as i64,
+        EE_SCENARIO_EV_MEDIA => ee_data::db_tables::media().at(a[0] as u32 as usize) as usize as i64,
         EE_SCENARIO_EV_UPGRADE_MODEL => {
             UpgradeSource::Handle(a[0] as u64).read(|_, u| u.model_handle() as i64).unwrap_or(0)
         }

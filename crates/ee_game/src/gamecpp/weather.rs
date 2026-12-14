@@ -4,7 +4,7 @@
 //! [`StormHost`] over one-statement cases), the environment manager's storms, wind and save, and the TEST ONLY storm
 //! record (STRM) and sweep. Each C++ call is a one-statement case of Empire Earth.cpp's `EECore10OpD2`
 //! ([`super::EeGameCpp`]'s `Ds` ops). A storm is Rust's [`Storm`] (was the C++ class EEEMStorm; game core round 25),
-//! and the manager's storms a Rust vector of them (`EeEnvironmentFields::mStorms`).
+//! and the simulation owns the ordered storm lists and shared bounds.
 //!
 //! Simulation code (RUST_PLAN 2.1): the random draws are the C++'s, in its order (the player, the town, the snow's
 //! coin, the steps; the storm roll and its extra draw); the wind's step is the same f32 sum and its rate the C++'s
@@ -18,7 +18,7 @@ use ee_sim::app::capture_record::{self, Record};
 use ee_sim::app::storm::{self as st, EeAppStormFields, StormHost};
 use ee_sim::astar::modifier_obj::{handle, new_storm_planner, new_storm_shaper};
 use ee_sim::astar::request::{dereference, is_done, path_tiles};
-use ee_sim::astar::storage::AStarRect;
+use ee_sim::world::environment::{Environment, StormArea, StormRect};
 
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_TOWNS};
 
@@ -42,38 +42,6 @@ const WIND_MINIMUM: f32 = 1.25e-06;
 const WIND_MAXIMUM: f32 = 1.4285714e-06;
 const WIND_STEP_MINIMUM: f32 = 1e-08;
 
-/// `U2DRectangle<long>` in its member order (bottom, left, right, top).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeGamecppStormRect {
-    pub bottom: i32,
-    pub left: i32,
-    pub right: i32,
-    pub top: i32,
-}
-
-impl EeGamecppStormRect {
-    /// `Set(point)`
-    pub fn at(p: [i32; 2]) -> EeGamecppStormRect {
-        EeGamecppStormRect { bottom: p[1], left: p[0], right: p[0], top: p[1] }
-    }
-
-    /// the edges out by `by`, clamped to [0, size] (the C++'s `max(x - by, 0)` and `min(x + by, size)`)
-    pub fn grown(self, by: i32, size: i32) -> EeGamecppStormRect {
-        let lo = |v: i32| if v - by > 0 { v - by } else { 0 };
-        let hi = |v: i32| if v + by < size { v + by } else { size };
-        EeGamecppStormRect { top: lo(self.top), left: lo(self.left), right: hi(self.right), bottom: hi(self.bottom) }
-    }
-
-    /// `Contains(point)`
-    pub fn contains(&self, p: [i32; 2]) -> bool {
-        p[0] >= self.left && p[0] <= self.right && p[1] >= self.top && p[1] <= self.bottom
-    }
-
-    fn astar(self) -> AStarRect {
-        AStarRect { bottom: self.bottom as i32, left: self.left as i32, right: self.right as i32, top: self.top as i32 }
-    }
-}
-
 // ---- the storm
 
 /// A storm of the environment manager (was the C++ class EEEMStorm, sizeof 0x74: its name, which nothing read, went
@@ -85,7 +53,7 @@ pub struct Storm {
     /// the route, last tile first (`mPath`)
     path: Vec<[i32; 2]>,
     /// the effect's tiles' bounds (`IsInStorm`'s)
-    area: EeGamecppStormRect,
+    area: StormArea,
     start: [i32; 2],
     goal: [i32; 2],
     /// the weather effect (an `EEEffect*`, referenced; its saved handle between Load and Restore)
@@ -123,8 +91,8 @@ fn storm_center(effect: P) -> [i32; 2] {
     [s.center_x as i32, s.center_y as i32]
 }
 
-fn area<'a>(s: P) -> &'a mut EeGamecppStormRect {
-    &mut sm(s).area
+fn area(s: P) -> StormRect {
+    sm(s).area.bounds()
 }
 
 /// The storm's effect's record (its head's first member).
@@ -213,7 +181,7 @@ fn point_io(pt: &mut [i32; 2], file: Pf, save: bool) -> i64 {
     i64::from(ee_base::math::u2d::point_io_long(&mut file.f(), pt, save))
 }
 
-fn rect_io(rect: &mut EeGamecppStormRect, file: Pf, save: bool) {
+fn rect_io(rect: &mut StormRect, file: Pf, save: bool) {
     let mut fields = [rect.bottom, rect.left, rect.right, rect.top];
     ee_base::math::u2d::rect_io_long(&mut file.f(), file.is_open(), &mut fields, save);
     if !save {
@@ -257,11 +225,11 @@ fn storm_begin(s: P) {
     let start = sm(s).start;
     let goal = sm(s).goal;
     let size = super::records::world_map_rts().mSize;
-    let inner = EeGamecppStormRect::at(start).grown(4, size);
+    let inner = StormRect::at(start).grown(4, size);
     let outer = inner.grown(4, size);
     let steps = super::app_direct::random_long(0x2d, 0x87);
     let shaper = new_storm_shaper(inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
-    let bounds = EeGamecppStormRect::at(start).grown(30, size);
+    let bounds = StormRect::at(start).grown(30, size);
     let map = super::records::g_rts().mMap as usize as u64;
     let window = ee_sim::astar::pm_entry::EePathWindow {
         top: bounds.top,
@@ -379,10 +347,12 @@ fn storm_load(s: P, f: Pf) -> i32 {
     if r != 0 {
         return 0;
     }
-    rect_io(area(s), f, false);
+    let mut bounds = area(s);
+    rect_io(&mut bounds, f, false);
     point_io(&mut sm(s).start, f, false);
     point_io(&mut sm(s).goal, f, false);
-    rect_io(area(s), f, false);
+    rect_io(&mut bounds, f, false);
+    sm(s).area.set(bounds);
     let mut buf = [0u8; 4];
     r = super::cpp_file_read_bytes(f.0, &mut buf) as i64;
     let handle = u32::from_ne_bytes(buf);
@@ -438,10 +408,10 @@ fn storm_save(s: P, f: Pf) -> i32 {
     if r != 0 {
         return 0;
     }
-    rect_io(area(s), f, true);
+    rect_io(&mut area(s), f, true);
     point_io(&mut sm(s).start, f, true);
     point_io(&mut sm(s).goal, f, true);
-    rect_io(area(s), f, true);
+    rect_io(&mut area(s), f, true);
     let handle = effect_record(s).handle;
     let k = *fields(s);
     if f.write_ulong(handle) == 0
@@ -491,12 +461,9 @@ impl StormHost for Host {
     }
     fn move_to(&mut self, goal: bool) {
         let t = target(self.0, goal);
-        super::ro_views::ee_gamecpp_fx_storm_move(
-            *effect(self.0) as *mut c_void,
-            t[0],
-            t[1],
-            super::records::at_head_mut(area(self.0) as *mut _ as P, 0),
-        );
+        let mut bounds = area(self.0);
+        super::ro_views::ee_gamecpp_fx_storm_move(*effect(self.0) as *mut c_void, t[0], t[1], &mut bounds);
+        sm(self.0).area.set(bounds);
     }
     fn tile_count(&mut self) -> u32 {
         effect_tile_count(*effect(self.0))
@@ -543,8 +510,9 @@ fn end_effect(s: P) {
 /// The storm's area from its effect's tiles (`ee_gamecpp_fx_storm_bounds`).
 fn effect_bounds(s: P) {
     let record = effect_record(s) as *mut EeGfxEffectRecord as *const c_void;
-    // SAFETY: the effect's record and the storm's rectangle (a U2DRectangle<long>, the bounds' layout)
-    super::ro_views::ee_gamecpp_fx_storm_bounds(record, super::records::at_head_mut(area(s) as *mut _ as P, 0));
+    let mut bounds = area(s);
+    super::ro_views::ee_gamecpp_fx_storm_bounds(record, &mut bounds);
+    sm(s).area.set(bounds);
 }
 
 /// `Step`: ee_sim app storm.rs's step over the host, then its STRM record (TEST ONLY).
@@ -573,7 +541,7 @@ fn capture_storm(s: P, phase: u32, time: u32) {
     r.u32(k.mNextMoveTime as u32);
     r.u32(k.mEndTime as u32);
     r.u32(k.mIsSevere as u32);
-    let (start, goal, a) = (sm(s).start, sm(s).goal, *area(s));
+    let (start, goal, a) = (sm(s).start, sm(s).goal, area(s));
     for v in [start[0], start[1], goal[0], goal[1], a.top, a.left, a.bottom, a.right] {
         r.i32(v as i32);
     }
@@ -604,7 +572,8 @@ pub fn ee_gamecpp_capture_storm_sweep() {
     for kind in [STORM_RAIN, STORM_SNOW, STORM_HURRICANE, STORM_BLIZZARD] {
         let s = new_storm(kind, m);
         capture_storm(s, 0, 0);
-        list(m).push(s);
+        let storm = sm(s);
+        environment().add_storm(m, s, &storm.fields, storm.area.clone());
     }
 }
 
@@ -631,50 +600,18 @@ pub fn ee_gamecpp_env_init(manager: *mut c_void) {
     ef(m).mMaxStorms = 3;
     ef(m).mF40 = 0.25;
     ef(m).mF44 = 0.75;
-    ef(m).mStorms = 0; // no storm list yet (the C++ constructor leaves the record's members unset)
 }
 
-/// The manager's storms (`mStorms`: a Rust vector, made on first use, freed by [`ee_gamecpp_env_delete_storms`]).
-fn list<'a>(m: P) -> &'a mut Vec<P> {
-    let f = ef(m);
-    if f.mStorms == 0 {
-        f.mStorms = Box::into_raw(Box::new(Vec::<P>::new())) as usize;
+fn environment() -> std::sync::Arc<Environment> {
+    ee_sim::world::game_hooks::environment().expect("world registered before weather updates")
+}
+
+/// Only the installed manager affects units. A save can be loading its
+/// storms before the old world has been detached.
+pub(super) fn install_manager(manager: P) {
+    if let Some(env) = ee_sim::world::game_hooks::environment() {
+        env.install_manager(manager);
     }
-    // SAFETY: the manager's vector (made above), on the simulation thread
-    super::records::at_head_mut(f.mStorms, 0)
-}
-
-fn storms(m: P) -> i64 {
-    if ef(m).mStorms == 0 {
-        0
-    } else {
-        list(m).len() as i64
-    }
-}
-
-fn storm_at(m: P, i: i64) -> P {
-    list(m)[i as usize]
-}
-
-/// `IsInStorm`: whether a tile is inside a rain or hurricane storm (`rain`) and/or a snow or blizzard storm (`snow`).
-pub fn ee_gamecpp_env_is_in_storm(manager: *mut c_void, tile: *const c_void, rain: bool, snow: bool) -> bool {
-    let m = manager as P;
-    // SAFETY: the caller's U2DPoint<long>
-    let p = *super::records::at_head_mut::<[i32; 2]>(tile as P, 0);
-    let mut result = false;
-    let mut i = storms(m) - 1;
-    while i >= 0 && !result {
-        let s = storm_at(m, i);
-        let kind = fields(s).mType;
-        if rain && is_rain(kind) {
-            result = area(s).contains(p);
-        }
-        if snow && is_snow(kind) {
-            result = area(s).contains(p);
-        }
-        i -= 1;
-    }
-    result
 }
 
 /// `Step`: the storms and the wind, a finished state cleared, the next step by the game speed (the time of day the
@@ -695,19 +632,20 @@ pub fn ee_gamecpp_env_step(manager: *mut c_void, time: u32) {
 /// `UpdateStorms`: each storm stepped, the ones over released and deleted; then a roll for a new storm below the
 /// limit that never makes one (the roll, its extra draw and the rain effect's lookup are all it does).
 fn update_storms(m: P, time: u32) {
-    let mut i = storms(m) - 1;
-    while i >= 0 {
-        storm_step(storm_at(m, i), time);
-        let s = storm_at(m, i);
+    let env = environment();
+    let storms = env.storm_handles(m);
+    let mut remaining = storms.len();
+    for (i, s) in storms.into_iter().enumerate().rev() {
+        storm_step(s, time);
         if storm_is_over(s) {
             storm_release(s);
-            list(m).remove(i as usize);
+            env.remove_storm(m, i);
+            remaining -= 1;
             delete_storm(s);
         }
-        i -= 1;
     }
     let max = ef(m).mMaxStorms as u32;
-    if (storms(m) as u64) < max as u64
+    if (remaining as u64) < max as u64
         && (crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[0.0001, 1.0]) as f32) <= 0.2
     {
         crate::gamecpp::physics_random();
@@ -771,13 +709,15 @@ pub fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -> i32 {
     if r != 0 {
         return r as i32;
     }
-    list(m).resize(count as usize, 0);
-    for i in 0..count {
+    let env = environment();
+    env.clear_storms(m);
+    for _ in 0..count {
         let s = new_storm(STORM_UNKNOWN, m);
-        list(m)[i as usize] = s;
         if r == 0 {
             r = storm_load(s, f) as i64;
         }
+        let storm = sm(s);
+        env.add_storm(m, s, &storm.fields, storm.area.clone());
     }
     if r != 0 {
         return r as i32;
@@ -823,14 +763,12 @@ pub fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -> i32 {
 /// `RepairPointers`: the loaded storms reconnected, the ones that fail deleted; 0.
 pub fn ee_gamecpp_env_repair(manager: *mut c_void) -> i32 {
     let m = manager as P;
-    let mut i = storms(m) - 1;
-    while i >= 0 {
-        let s = storm_at(m, i);
+    let env = environment();
+    for (i, s) in env.storm_handles(m).into_iter().enumerate().rev() {
         if storm_restore(s) != 0 {
             delete_storm(s);
-            list(m).remove(i as usize);
+            env.remove_storm(m, i);
         }
-        i -= 1;
     }
     0
 }
@@ -838,14 +776,15 @@ pub fn ee_gamecpp_env_repair(manager: *mut c_void) -> i32 {
 /// `Save`: as `Load`; the first write error.
 pub fn ee_gamecpp_env_save(manager: *mut c_void, file: *mut c_void) -> i32 {
     let (m, f) = (manager as P, Pf(file as P));
-    let count = storms(m) as u32;
+    let storms = environment().storm_handles(m);
+    let count = storms.len() as u32;
     let mut r = f.write_ulong(count);
     if r != 0 {
         return r as i32;
     }
-    for i in 0..count {
+    for s in storms {
         if r == 0 {
-            r = storm_save(storm_at(m, i as i64), f) as i64;
+            r = storm_save(s, f) as i64;
         }
     }
     if r != 0 {
@@ -905,19 +844,12 @@ pub fn ee_gamecpp_env_set_enabled(manager: *mut c_void, enabled: bool) {
 /// this; a later storm makes a new one).
 pub fn ee_gamecpp_env_delete_storms(manager: *mut c_void) {
     let m = manager as P;
-    let mut i = storms(m) - 1;
-    while i >= 0 {
-        let s = storm_at(m, i);
+    let env = environment();
+    for s in env.storm_handles(m).into_iter().rev() {
         storm_release(s);
         delete_storm(s);
-        i -= 1;
     }
-    let f = ef(m);
-    if f.mStorms != 0 {
-        // SAFETY: made by list, not used after
-        drop(super::take_boxed::<Vec<P>>(f.mStorms as usize));
-        f.mStorms = 0;
-    }
+    env.clear_storms(m);
 }
 
 #[cfg(test)]
@@ -926,10 +858,10 @@ mod tests {
 
     #[test]
     fn the_rectangles_grow_clamped_in_the_cpp_order() {
-        let r = EeGamecppStormRect::at([2, 50]).grown(4, 52);
-        assert_eq!(r, EeGamecppStormRect { bottom: 52, left: 0, right: 6, top: 46 });
+        let r = StormRect::at([2, 50]).grown(4, 52);
+        assert_eq!(r, StormRect { bottom: 52, left: 0, right: 6, top: 46 });
         assert!(r.contains([0, 46]) && r.contains([6, 52]) && !r.contains([7, 50]));
-        assert_eq!(std::mem::size_of::<EeGamecppStormRect>(), 4 * std::mem::size_of::<i32>());
+        assert_eq!(std::mem::size_of::<StormRect>(), 4 * std::mem::size_of::<i32>());
         let a = r.astar();
         assert_eq!((a.bottom, a.left, a.right, a.top), (52, 0, 6, 46));
     }

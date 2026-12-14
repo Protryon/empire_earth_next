@@ -25,7 +25,8 @@ pub fn cu_release_pool() {
 
 /// `EEUnitClass::CreateUnitClasses()`
 pub fn create_unit_classes() {
-    ee_sim::units::uc_class::game::load_classes();
+    let objects = super::unit_class_host::load_objects();
+    ee_sim::units::uc_class::game::load_classes(objects, &mut super::unit_ai_host::UnitScript::default());
 }
 
 /// `EEUnitClass::ReleaseUnitClasses()`
@@ -39,11 +40,6 @@ pub fn release_unit_classes() {
 pub fn unit_call(what: i32, unit: P, a: i64) {
     // SAFETY: a live unit
     sys::ee_units_unit_call(what, unit as *mut c_void, a, 0, 0, 0);
-}
-
-/// `ee_units_uck_dispatch(row, class, NULL, unit, 0, 0, NULL)` (AddToTile, AddToRegion)
-pub fn class_dispatch(row: usize, class: P, unit: P) {
-    super::uck_dispatch(row, class, unit as u64, 0, 0, std::ptr::null_mut());
 }
 
 /// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_SCALED_MODEL, complex, model, ...)`

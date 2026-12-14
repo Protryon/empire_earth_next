@@ -50,12 +50,6 @@ pub(crate) fn set_stance(player: P, other: P, stance: u32, flag: bool) {
     ee_sim::units::player_diplomacy::ee_units_player_diplomacy(&refs, 0, other as *mut c_void, stance, flag);
 }
 
-/// `ee_cp_influence_unit(table->mTable, true, unit, x, y)` (`mTable` is EEInfluenceTable's first member).
-pub(crate) fn influence_add_unit(table: P, unit: P, x: i32, y: i32) {
-    let t = *rec::at_head_mut::<P>(table, 0);
-    ee_sim::cp::ffi::ee_cp_influence_unit(rec::at_head_mut(t, 0), true, unit as u64, x as i32, y as i32);
-}
-
 /// `ee_gfx_manager_clear(manager->mRust)` (`mRust` is EEEffectManager's only member).
 pub(crate) fn clear_effects(manager: P) {
     ee_render::gfx::ffi_manager::ee_gfx_manager_clear(*rec::at_head_mut(manager, 0));
@@ -247,21 +241,6 @@ pub(crate) fn server_migration_action() -> P {
 /// `world->mLock->WriteLock()` (`lock`) or `WriteUnlock()` via [`crate::sim_world::WorldCell`].
 pub(crate) fn world_write_lock(_w: P, lock: bool) {
     super::world_write_lock(lock);
-}
-
-/// `world->mGhostUnitsLock->Enter()` (`enter`) or `Leave()`.
-pub(crate) fn ghost_lock(w: P, enter: bool) {
-    let section = rec::at_head_mut::<ee_base::ts::EeTsSection>(rec::world(w).mGhostUnitsLock as P, 0);
-    if enter {
-        section.enter(&ee_base::ts::PlatHost);
-    } else {
-        section.leave(&ee_base::ts::PlatHost);
-    }
-}
-
-/// `TSScheduler::CreateCriticalSection(world->mGhostUnitsLock)`.
-pub(crate) fn ghost_lock_create(w: P) {
-    rec::world(w).mGhostUnitsLock = ee_base::ts::ee_ts_section_new().cast();
 }
 
 /// `gWorld.GetGameVariant()->GetFactor(unit type)` (screens civ_direct2.rs, absent from the test build).
