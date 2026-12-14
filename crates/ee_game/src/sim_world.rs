@@ -95,6 +95,8 @@ pub struct WorldCell {
     gate: RwGate,
     #[cfg(not(test))]
     world: WorldStore,
+    #[cfg(not(test))]
+    shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     lock_ready: AtomicBool,
     enforce_guard: AtomicBool,
     #[cfg(not(test))]
@@ -103,10 +105,16 @@ pub struct WorldCell {
 
 impl WorldCell {
     fn new() -> Self {
+        #[cfg(not(test))]
+        let world = owned_world();
+        #[cfg(not(test))]
+        let shared = world.lock().shared();
         Self {
             gate: RwGate::new(),
             #[cfg(not(test))]
-            world: owned_world(),
+            shared,
+            #[cfg(not(test))]
+            world,
             lock_ready: AtomicBool::new(false),
             enforce_guard: AtomicBool::new(false),
             #[cfg(not(test))]
@@ -136,7 +144,14 @@ fn cell() -> &'static WorldCell {
 
 /// Records that remain available during drawing and reentrant teardown.
 pub fn shared() -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
-    cell().world.lock().shared()
+    #[cfg(not(test))]
+    {
+        std::sync::Arc::clone(&cell().shared)
+    }
+    #[cfg(test)]
+    {
+        ee_sim::world::game_hooks::shared()
+    }
 }
 
 /// Marks whether `gWorld`'s lock lifecycle has been initialized (`RTSWorld::RTSWorld`).
