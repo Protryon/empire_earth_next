@@ -7,7 +7,6 @@ use ee_sim::host::GameHost;
 /// The table (crates/ee_sim/src/host.rs).
 pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_game_log_on: crate::game_log::ee_game_log_on,
-    ee_game_log_tick: crate::game_log::ee_game_log_tick,
     ee_ai_game_seed: || crate::gamecpp::records::user_interface().seed(),
     ee_ai_physics_counters: crate::ai_host::physics_counters,
     ee_game_log_line: crate::game_log::log_line_bytes,
@@ -102,7 +101,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     graphic_turret: crate::preload_media::graphic_turret,
     ee_units_gobj_fields: crate::preload_media::graphic_object_fields_by_handle,
     player_chat_result: crate::gamecpp::player_hosts::hosts::player_chat_result,
-    player_dump_text: |file, text| crate::preload_media::print(file as usize, text),
     execute_player_message: crate::lle::nemsg::execute,
     player_effect_media: crate::gamecpp::player_hosts::hosts::effect_media,
     dock_shortcut: crate::screens::hud_shortcuts::live::dock,

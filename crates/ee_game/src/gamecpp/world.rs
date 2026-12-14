@@ -670,7 +670,9 @@ pub fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: boo
     let (w, file) = (w as P, file as P);
     for i in 0..num_players(w) {
         if player(w, i) != 0 {
-            player_rest(player(w, i), pr::EE_UNITS_PLAYER_REST_DUMP_MEDIA, file as u64, 0, 0);
+            ee_sim::units::player_rest::game::write_media(player(w, i) as u64, |bytes| {
+                crate::preload_media::print(file, bytes)
+            });
         }
         dump_file_bytes(file, b"\n\n");
     }

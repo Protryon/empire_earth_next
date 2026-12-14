@@ -1127,6 +1127,7 @@ pub(crate) fn graphic_sound(model: usize, second: bool, index: usize) -> usize {
     slots.get(index).copied().unwrap_or_default()
 }
 
+#[cfg(not(test))]
 pub(crate) fn graphic_components(handle: u64) -> ee_sim::units::cu_life::GraphicComponents {
     let Some(row) = graphic_row(handle as usize) else { return Default::default() };
     let storage = row.storage.lock().unwrap();

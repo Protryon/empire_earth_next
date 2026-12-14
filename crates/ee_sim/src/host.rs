@@ -17,7 +17,6 @@ use ee_base::math::types::Ge3DPoint;
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
     pub ee_game_log_on: fn() -> bool,
-    pub ee_game_log_tick: fn(u32),
     pub ee_ai_game_seed: fn() -> u32,
     /// Shared random seed and count of processed input messages, after unit checksums.
     pub ee_ai_physics_counters: fn() -> (i64, i64),
@@ -123,7 +122,6 @@ pub struct GameHost {
     pub graphic_turret: fn(u64, usize) -> Option<crate::geom::graphic::TurretPart>,
     pub ee_units_gobj_fields: fn(u64) -> Option<ee_data::tables::EeDataGraphicObjectFields>,
     pub player_chat_result: fn(&[u8], &[u8]),
-    pub player_dump_text: fn(u64, &[u8]),
     pub execute_player_message: fn(usize),
     pub player_effect_media: fn(u32) -> usize,
     pub dock_shortcut: fn(Option<i32>),

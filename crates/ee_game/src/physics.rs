@@ -1312,8 +1312,8 @@ fn idle(p: P) {
 }
 
 /// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
-/// 1), every player updated, then each stepped unit stepped (last first); the stepped units' count.
-fn update_units() -> u32 {
+/// 1), every player updated, then each stepped unit stepped (last first).
+fn update_units() {
     let players = num_players() as u32;
     let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
     crate::sim_world::with_world_mut(|world| ee_sim::units::tick::begin_unit_tick(world, detection_unit));
@@ -1336,7 +1336,6 @@ fn update_units() -> u32 {
     crate::gamecpp::globals::set!(gPhysicsSteppingUnit, std::ptr::null_mut());
     // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)
     ee_sim::units::notes::ee_units_note_step_commit(ticks_done().unwrap_or(0) as u32);
-    count
 }
 
 /// The live game's physics ticks done (`mNumTicksDone`; None without a physics object).
@@ -1424,8 +1423,10 @@ fn tick(p: P) {
         crate::gamecpp::calamity_objects::calamity_manager(),
         get!(r, mTickTime),
     );
-    // SAFETY: on the physics thread, under the world (the AI's one computer player per interval)
-    ee_sim::ai::next_game::schedule::ee_ai_update();
+    // The log can open on this tick. Sample its state after advancing it.
+    let ai_time = get!(r, mGameTime) as u32;
+    crate::game_log::ee_game_log_tick(ai_time);
+    ee_sim::ai::next_game::schedule::ee_ai_update(ai_time, crate::game_log::ee_game_log_on());
     let mut result = 0;
     if (view(|w| w.in_cinematic()) as i64) == 0 {
         result = with_scenario(|s| s.mGameResult) as i64;
