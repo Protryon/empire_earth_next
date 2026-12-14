@@ -117,7 +117,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_rts_player_pending_unit: crate::rts::units::ffi::ee_rts_player_pending_unit,
     ee_physics_queue_unit_swap: crate::physics::ee_physics_queue_unit_swap,
     ee_rts_world_flush_queued_placements: world_flush_queued_placements,
-    ee_rts_world_unit: world_unit,
     ee_rts_eeplayer_add_pending_units: crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units,
     ee_ge_pm_set_model: ee_render::model_cache::set_placed_model,
     ee_rts_minimap_ping: minimap_ping,
@@ -214,10 +213,6 @@ fn minimap_ping(point: &[f32; 2]) {
 
 fn world_flush_queued_placements() {
     crate::rts::world::ffi::ee_rts_world_flush_queued_placements(crate::gamecpp::records::g_world() as *mut c_void)
-}
-
-fn world_unit(id: u32) -> *mut c_void {
-    crate::rts::world::g_world_unit(id) as *mut c_void
 }
 
 fn world_add_unit_entry(unit: u64, after: u64) {

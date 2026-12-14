@@ -24,8 +24,6 @@ pub type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
 pub struct GameHooks {
     /// Stateless adapter to the renderer's effect manager.
     pub effects: super::effects::Provider,
-    /// `gWorld.GetUnit(id)`: the unit of an id in the one world, 0 if none (ee_game rts/world.rs `g_world_unit`)
-    pub world_unit: fn(u32) -> usize,
     /// `EEAfterLoad(f)`: `f` run at the loaded game's first tick, in order with the C++ fixups (ee_game physics.rs)
     pub after_load: fn(Box<dyn FnOnce() + Send>),
     /// `EEAfterLoad(f)` with exclusive `&mut World` access at the loaded game's first tick (ee_game physics.rs)
@@ -352,7 +350,7 @@ pub fn sound_sample_id(sound: u64) -> u32 {
 
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).
 pub fn world_unit(id: u32) -> u64 {
-    hooks().map_or(0, |h| (h.world_unit)(id)) as u64
+    crate::units::uu_cases::world_unit(id, None)
 }
 
 /// `EEAfterLoad(f)` (unregistered: dropped, as no game runs).
@@ -413,15 +411,7 @@ pub fn scenario_world(ctx: *mut std::ffi::c_void, op: u32, a: &[i64]) -> Option<
 /// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`
 /// (`EE_OBJECT_KIND_UNIT`, `EE_OBJECT_KIND_COMPLEX_UNIT`), else 0.
 pub fn world_unit_of_kind(id: u32, bit: u32) -> u64 {
-    let unit = world_unit(id);
-    if unit != 0
-        && crate::units::rec::with_unit(unit, |u| crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue))
-            .is_some_and(|k| k & bit != 0)
-    {
-        unit
-    } else {
-        0
-    }
+    crate::units::uu_cases::world_unit(id, Some(bit))
 }
 
 /// `EEUnitCast<EEComplexUnit>(gWorld.GetUnit(id))`

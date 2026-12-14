@@ -12,6 +12,7 @@ use crate::World;
 /// other hosts without entering the arena. Linked records are resolved within the same read.
 #[derive(Clone, Copy)]
 enum Field {
+    WorldUnit(u32, Option<u32>),
     PowerSet(i32),
     SamePlayer(u64),
     EnemyOf(u64),
@@ -92,6 +93,26 @@ pub(super) fn power_set(power: i32) -> i64 {
     read_field(Field::PowerSet(power), 0)
 }
 
+/// Resolve the RTS id via its owning player's hash bucket. During reload the
+/// header may point at a staged player, so use the actual slot in mPlayers.
+pub(crate) fn world_unit_in(w: &World, id: u32) -> u64 {
+    let Some(view) = crate::world::WorldView::from_world(w) else { return 0 };
+    let index = (id >> 24) as usize;
+    if index as u64 >= view.num_players() {
+        return 0;
+    }
+    let Some(player) = view.player(index) else { return 0 };
+    let bucket = player.player().buckets[id as usize & 0x7f];
+    crate::units::player_units::find_bucket_unit(w.units(), bucket, id) as u64
+}
+
+pub(crate) fn world_unit(id: u32, mask: Option<u32>) -> u64 {
+    if !crate::world::game_hooks::is_installed() {
+        return 0;
+    }
+    read_field(Field::WorldUnit(id, mask), 0) as u64
+}
+
 impl Field {
     fn read_in(self, w: &World, a: u64) -> i64 {
         use Field::*;
@@ -103,6 +124,19 @@ impl Field {
         let table = |index: i64| usize::try_from(index).ok().and_then(|i| w.unit_classes().handle_at(i));
         let stats = |h| w.upgrade(crate::ids::StatsHandle::opt_u64(unit_in(w, h)?.unit.mStats));
         match self {
+            WorldUnit(id, mask) => {
+                let handle = world_unit_in(w, id);
+                if let Some(bit) = mask {
+                    if !w
+                        .units()
+                        .get_by_handle(handle)
+                        .is_some_and(|u| crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue) & bit != 0)
+                    {
+                        return 0;
+                    }
+                }
+                handle as i64
+            }
             PowerSet(power) => {
                 let index = w.civ_tables.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
                 crate::app::unit_sets::set_handle_in(w, index) as i64
@@ -427,6 +461,7 @@ pub(crate) fn world(which: i32, a: u64, x: i32) -> Option<u64> {
         return Some(edit_field(edit, a) as u64);
     }
     let field = match which {
+        crate::units::uu_world_ops::UW_WORLD_UNIT => Field::WorldUnit(x as u32, None),
         41 => Field::WeightAt(i64::from(x)),
         12 => Field::LastResource,
         20 => Field::SignedId,

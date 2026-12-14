@@ -141,7 +141,6 @@ pub struct GameHost {
     pub ee_physics_queue_unit_swap: fn(*mut c_void, *mut c_void, *mut c_void),
     /// `RTSWorld::FlushQueuedPlacements` (rts world)
     pub ee_rts_world_flush_queued_placements: fn(),
-    pub ee_rts_world_unit: fn(u32) -> *mut c_void,
     pub ee_rts_eeplayer_add_pending_units: fn(*mut c_void, bool, bool),
     pub ee_ge_pm_set_model: fn(
         &mut Option<crate::geom::model_handle::ModelHandle>,

@@ -119,7 +119,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
     #[cfg(not(test))]
     let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
         effects: ee_sim::world::effects::Provider::new(&ee_render::gfx::sim_effects::RENDER_EFFECTS),
-        world_unit: world_unit_hook,
         after_load: physics::after_load_rust,
         after_load_world: physics::after_load_world_rust,
         rts_free_node: |unit| {
@@ -232,12 +231,6 @@ fn dispatch_llm_request(req: ee_sim::ai::llm::LlmRequest, on_complete: ee_sim::a
     ee_net::llm::dispatch_on_active_runtime(post, move |answer| {
         on_complete(ee_sim::ai::llm::LlmResponse { player, seq, answer: answer.into_bytes() });
     })
-}
-
-/// `gWorld.GetUnit(id)` for ee_sim (rts/world.rs).
-#[cfg(not(test))]
-fn world_unit_hook(id: u32) -> usize {
-    rts::world::g_world_unit(id)
 }
 
 // ee_combat's mirrors of ee_units' goal host and block, and the operation numbers it copies

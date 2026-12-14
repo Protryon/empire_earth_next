@@ -2528,7 +2528,6 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
             );
             0
         }
-        36 => (crate::host::game().ee_rts_world_unit)(x as u32) as usize as u64,
         42 => with_unit_and_class(a, |w, _, cls| {
             let table_class = u16::try_from(x).ok().and_then(|i| w.class(crate::ids::ClassId::new(i)));
             match (table_class, cls) {
