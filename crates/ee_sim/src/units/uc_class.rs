@@ -88,7 +88,6 @@ pub const EE_UNITS_UC_SORT_TYPES: i32 = 667;
 
 /// Presentation and area effect queries during gameplay.
 pub enum UnitClassRequest {
-    EffectCovers { effect: usize, player: u32, unit: usize, point: [f32; 2] },
     InView(usize),
     ResetGroupPanel,
 }

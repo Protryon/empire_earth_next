@@ -16,11 +16,6 @@ pub fn ee_screens_ael_add(unit: usize, effect: AreaEffectHandle) {
     ae_direct::ael_add(EffectList(unit, UnitEffectList::Generated), effect)
 }
 
-/// `Covers(player, unit, point)` (`aem_covers`).
-pub fn ee_screens_ae_covers(effect: usize, player: u64, unit: usize, x: f32, y: f32) -> bool {
-    obj::covers(&mut Ffi, effect, player, unit, x, y)
-}
-
 /// `GetStrength` (`ael_strength`).
 pub fn ee_screens_ae_strength(effect: usize) -> i64 {
     obj::strength(&mut Ffi, effect) as i64

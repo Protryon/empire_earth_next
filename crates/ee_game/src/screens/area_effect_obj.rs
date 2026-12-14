@@ -6,7 +6,6 @@
 // the forwards are the FFI module's (absent from a test binary)
 #![cfg_attr(test, allow(dead_code))]
 
-use ee_base::math::types::Ge2DPoint;
 use ee_sim::tech::area_effect::{
     self as ae, AreaEffectHost, EeAreaEffectCall, EeAreaEffectData, EeAreaEffectFields, EeAreaEffectReply,
     EeAreaEffectTemplateFields,
@@ -52,15 +51,6 @@ pub(crate) fn tfields(t: usize) -> EeAreaEffectTemplateFields {
 fn template_of<C: Cpp + ?Sized>(c: &mut C, effect: usize) -> EeAreaEffectTemplateFields {
     let t = c.ae_template(effect);
     tfields(t)
-}
-
-/// `Covers(player, unit, point)`: the player as the original's `(int32_t)` of an unsigned long.
-pub(crate) fn covers<C: Cpp + ?Sized>(c: &mut C, effect: usize, player: u64, unit: usize, x: f32, y: f32) -> bool {
-    let e = fields(effect);
-    let t = template_of(c, effect);
-    let owner = c.ae_unit_player_id(unit);
-    let mut h = Host { c, effect, target: unit };
-    ae::covers(&mut h, &e, &t, player as i32, owner, Ge2DPoint { x, y })
 }
 
 /// `GetStrength`.

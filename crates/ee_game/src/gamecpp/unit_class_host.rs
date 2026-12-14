@@ -33,9 +33,6 @@ use ee_sim::units::improvement::change_level_with_classes;
 pub(crate) fn uc_host(request: ee_sim::units::uc_class::UnitClassRequest) -> i64 {
     use ee_sim::units::uc_class::UnitClassRequest::*;
     match request {
-        EffectCovers { effect, player, unit, point: [x, y] } => {
-            i64::from(crate::screens::area_effect_ffi::ee_screens_ae_covers(effect, u64::from(player), unit, x, y))
-        }
         InView(unit) => {
             // Release the world borrow before accessing the renderer's model cache.
             let (placed, built) = crate::gamecpp::records::with_unit(unit, |u| {
