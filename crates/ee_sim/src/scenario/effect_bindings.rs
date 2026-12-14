@@ -52,7 +52,7 @@ pub trait EffectBindings {
 
 use crate::ids::ScenarioElementId;
 #[cfg(not(test))]
-use crate::ids::{ScenarioMessageId, StatsHandle};
+use crate::ids::StatsHandle;
 fn effect_technology(id: Option<ScenarioElementId>) -> Option<i32> {
     crate::scenario::store::with_effect(id?, |e| e.mFields.mTechnology)
 }
@@ -88,7 +88,7 @@ mod live {
         manager: impl FnOnce() -> Option<crate::ids::ScenarioManagerId>,
     ) -> i64 {
         if let WorldOp::TextFlare(arg0, arg1, arg2) = op {
-            crate::units::player_events::player_add(arg0 as u64, (arg1 as i32, arg2 as i32), 3, arg0 as u64, -1, true);
+            crate::units::player_events::player_add(arg0, (arg1, arg2), 3, arg0, -1, true);
             return 0;
         }
         let Some(head) = ctx.run_mut() else { return 0 };
@@ -109,7 +109,7 @@ mod live {
                     .unwrap_or_default();
                 if let Some(mid) = manager() {
                     store::with_manager_mut(mid, |mgr| {
-                        let sec = mgr.media_strings.section(arg0 as usize);
+                        let sec = mgr.media_strings.section(arg0);
                         let mut text = sec.bytes_vec();
                         text.push(b'\n');
                         text.extend_from_slice(&desc);
@@ -117,25 +117,21 @@ mod live {
                     });
                 }
             }
-            WorldOp::MsgText(arg0) => {
-                if let Some(mid) = ScenarioMessageId::from_raw(arg0 as u64) {
-                    let head_text = head.text.bytes_vec();
-                    store::with_message_mut(mid, |msg| {
-                        let mut text = msg.mText.bytes_vec();
-                        text.extend_from_slice(&head_text);
-                        msg.mText.assign_bytes(&text);
-                    });
-                }
+            WorldOp::MsgText(mid) => {
+                let head_text = head.text.bytes_vec();
+                store::with_message_mut(mid, |msg| {
+                    let mut text = msg.mText.bytes_vec();
+                    text.extend_from_slice(&head_text);
+                    msg.mText.assign_bytes(&text);
+                });
             }
-            WorldOp::MsgSound(arg0) => {
-                if let Some(mid) = ScenarioMessageId::from_raw(arg0 as u64) {
-                    let file_name = file_name();
-                    let mut text = G::sound_path();
-                    text.extend_from_slice(&file_name);
-                    store::with_message_mut(mid, |msg| msg.mSound.assign_bytes(&text));
-                }
+            WorldOp::MsgSound(mid) => {
+                let file_name = file_name();
+                let mut text = G::sound_path();
+                text.extend_from_slice(&file_name);
+                store::with_message_mut(mid, |msg| msg.mSound.assign_bytes(&text));
             }
-            WorldOp::TextChatLog(arg0) => G::chat_log(&head.text.bytes_vec(), arg0 as u32),
+            WorldOp::TextChatLog(arg0) => G::chat_log(&head.text.bytes_vec(), arg0),
             WorldOp::TextChatBox => G::display(&head.text.bytes_vec()),
             _ => {}
         }

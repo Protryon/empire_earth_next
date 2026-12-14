@@ -431,7 +431,7 @@ fn answer_from(
             };
             let node_of = |handle| NodeView::of(t, handle);
             let tile_of = |handle| TileView::of(t, handle);
-            use crate::ids::{ScenarioElementId, ScenarioMessageId};
+            use crate::ids::ScenarioElementId;
             use crate::scenario::store;
             let trigger = |e| ScenarioElementId::from_raw(e).and_then(|id| store::with_trigger(id, |r| r.mFields));
             let condition = |e| ScenarioElementId::from_raw(e).and_then(|id| store::with_condition(id, |r| r.mFields));
@@ -442,7 +442,6 @@ fn answer_from(
             let effect_object_id = || look.object(effect()?.mObject as i64);
             let effect_object = || effect_object_id().and_then(|id| store::with_object(id, |o| o.mFields));
             let area = |i: i64| look.area(i).and_then(|id| store::with_area(id, |r| r.mFields));
-            let msg_id = |m: i64| ScenarioMessageId::from_raw(m as u64);
             let trigger_id_at = |i: i64| look.trigger(i);
             // the effect's technology's node in player slot `i`'s tree
             let effect_node = |i: i64| player(i)?.tech_tree()?.node(effect()?.mTechnology as i64);
@@ -512,24 +511,24 @@ fn answer_from(
                 }
                 WorldOp::AttributeEffectFields(arg0) => Some(arg0 as i64),
                 WorldOp::TextEffectFields => Some(ctx_host.effect as usize as i64),
-                WorldOp::MsgDuration(arg0, arg1) => store::with_message_mut(msg_id(arg0)?, |m| {
-                    m.mFields.mDuration = arg1 as u32;
+                WorldOp::MsgDuration(arg0, arg1) => store::with_message_mut(arg0, |m| {
+                    m.mFields.mDuration = arg1;
                     m.mFields.mDuration as i64
                 }),
-                WorldOp::MsgCinematic(arg0, arg1) => b(store::with_message_mut(msg_id(arg0)?, |m| {
-                    m.mFields.mIsCinematic = arg1 != 0;
+                WorldOp::MsgCinematic(arg0, arg1) => b(store::with_message_mut(arg0, |m| {
+                    m.mFields.mIsCinematic = arg1;
                     m.mFields.mIsCinematic
                 })?),
-                WorldOp::MsgUnitType(arg0, arg1) => store::with_message_mut(msg_id(arg0)?, |m| {
-                    m.mFields.mUnitType = arg1 as u32;
+                WorldOp::MsgUnitType(arg0, arg1) => store::with_message_mut(arg0, |m| {
+                    m.mFields.mUnitType = arg1;
                     m.mFields.mUnitType as i64
                 }),
-                WorldOp::MsgScroll(arg0, arg1) => store::with_message_mut(msg_id(arg0)?, |m| {
-                    m.mFields.mScrollSpeed = arg1 as i32;
+                WorldOp::MsgScroll(arg0, arg1) => store::with_message_mut(arg0, |m| {
+                    m.mFields.mScrollSpeed = arg1;
                     m.mFields.mScrollSpeed as i64
                 }),
-                WorldOp::MsgUnitId(arg0, arg1) => store::with_message_mut(msg_id(arg0)?, |m| {
-                    m.mFields.mUnitID = arg1 as u32;
+                WorldOp::MsgUnitId(arg0, arg1) => store::with_message_mut(arg0, |m| {
+                    m.mFields.mUnitID = arg1;
                     m.mFields.mUnitID as i64
                 }),
                 WorldOp::TimeOfDayRuns(arg0) => {

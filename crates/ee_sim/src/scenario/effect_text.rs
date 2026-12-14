@@ -12,7 +12,7 @@ use crate::scenario::world_route::WorldOp;
 /// `kSoundTrumpets`
 pub(crate) const SOUND_TRUMPETS: i64 = 0x1b7;
 /// Change Text's sections by action: hints, instructions, history (`GetSection`'s slots).
-const SECTIONS: [i64; 3] = [0, 3, 2];
+const SECTIONS: [usize; 3] = [0, 3, 2];
 
 #[cfg(test)]
 fn bits(v: f32) -> i64 {
@@ -29,8 +29,8 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
     };
     Some(match op {
         WorldOp::Flare(arg0, arg1, arg2) => {
-            let player = w(WorldOp::Player(arg0));
-            w(WorldOp::TextFlare(player, arg1, arg2));
+            let player = w(WorldOp::Player(i64::from(arg0)));
+            w(WorldOp::TextFlare(player as u64, arg1, arg2));
             0
         }
         WorldOp::PlaySound => {
@@ -39,34 +39,33 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             let instance = (packed >> 32) as u32;
             // UIsNone32: the low 32 bits all set
             if instance != u32::MAX {
-                w(WorldOp::SoundRegister(sample as i64, instance as i64));
+                w(WorldOp::SoundRegister(sample, instance));
             }
             0
         }
         WorldOp::ChangeText(arg0, arg1) => {
             let form = w(WorldOp::SciForm);
-            if (0..3).contains(&arg0) {
-                let slot = SECTIONS[arg0 as usize];
-                if arg1 != 0 {
+            if let Some(&slot) = SECTIONS.get(arg0 as usize) {
+                if arg1 {
                     w(WorldOp::SectionClear(slot));
                 } else {
                     w(WorldOp::SectionAppend(slot));
                 }
             }
             // SMEPlayTrumpets
-            let sound = w(WorldOp::SoundObject(SOUND_TRUMPETS));
+            let sound = w(WorldOp::SoundObject(SOUND_TRUMPETS as u32));
             if sound != 0 {
-                w(WorldOp::SoundPlay(sound));
+                w(WorldOp::SoundPlay(sound as usize));
             }
-            w(WorldOp::FormBlink(form));
+            w(WorldOp::FormBlink(form as usize));
             0
         }
         WorldOp::Dialogue(arg0) => {
             let e = effect(w);
-            let m = w(WorldOp::MsgNew);
+            let m = crate::ids::ScenarioMessageId::from_raw(w(WorldOp::MsgNew) as u64).expect("new dialogue message");
             w(WorldOp::MsgText(m));
-            w(WorldOp::MsgDuration(m, e.mDuration.wrapping_mul(1000) as i64));
-            w(WorldOp::MsgCinematic(m, (arg0 != 0) as i64));
+            w(WorldOp::MsgDuration(m, e.mDuration.wrapping_mul(1000)));
+            w(WorldOp::MsgCinematic(m, arg0));
             let object = w(WorldOp::Object(e.mObject as i32)) as u64;
             w(WorldOp::ReadObjectEvaluate(object));
             let unit = if w(WorldOp::ObjectUnitCount(object)) > 0 {
@@ -77,10 +76,10 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             };
             if unit != 0 {
                 let unit_type = w(WorldOp::UnitType(unit as u64));
-                w(WorldOp::MsgUnitType(m, unit_type));
-                w(WorldOp::MsgScroll(m, e.mIntValue1 as i64));
+                w(WorldOp::MsgUnitType(m, unit_type as u32));
+                w(WorldOp::MsgScroll(m, e.mIntValue1));
                 let id = w(WorldOp::UnitId(unit));
-                w(WorldOp::MsgUnitId(m, id));
+                w(WorldOp::MsgUnitId(m, id as u32));
             } else {
                 w(WorldOp::MsgUnitType(m, 0));
             }
@@ -91,7 +90,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         }
         WorldOp::ChatLog => {
             let e = effect(w);
-            w(WorldOp::TextChatLog(e.mDuration.wrapping_mul(1000) as i64));
+            w(WorldOp::TextChatLog(e.mDuration.wrapping_mul(1000)));
             0
         }
         WorldOp::ChatBox => {
@@ -99,10 +98,10 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::TextChatBox);
             0
         }
-        WorldOp::CalClass(arg0) => w(WorldOp::TextCalClass(arg0)),
-        WorldOp::CalType(arg0) => w(WorldOp::TextCalType(arg0)),
+        WorldOp::CalClass(arg0) => w(WorldOp::TextCalClass(arg0 as u32)),
+        WorldOp::CalType(arg0) => w(WorldOp::TextCalType(arg0 as u32)),
         WorldOp::CalTargetKind(arg0) => {
-            if w(WorldOp::TextCalClass(arg0)) != 0 {
+            if w(WorldOp::TextCalClass(arg0 as u32)) != 0 {
                 w(WorldOp::TextCalTargetKind)
             } else {
                 -1
@@ -113,7 +112,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::EffectCopy(copy));
             let eid = crate::ids::ScenarioElementId::from_raw(w(WorldOp::AttributeEffectFields(copy)) as u64)
                 .expect("live effect id");
-            crate::scenario::store::with_effect_mut(eid, |ef| ef.mFields.mPlayer = arg0 as u32);
+            crate::scenario::store::with_effect_mut(eid, |ef| ef.mFields.mPlayer = arg0);
             w(WorldOp::EffectAdd(copy));
             w(WorldOp::EffectFree(copy));
             0

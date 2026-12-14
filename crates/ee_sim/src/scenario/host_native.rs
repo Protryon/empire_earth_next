@@ -1156,11 +1156,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::TextCalClass(arg0) => {
-                    let class = class_snapshot(ClassKey::Index(arg0 as u32)).map_or(0, |c| c.handle);
+                    let class = class_snapshot(ClassKey::Index(arg0)).map_or(0, |c| c.handle);
                     ctx_run.as_deref_mut()?.mCalamity = class;
                     i64::from(class != 0)
                 }
-                WorldOp::TextCalType(arg0) => class_snapshot(ClassKey::Index(arg0 as u32))
+                WorldOp::TextCalType(arg0) => class_snapshot(ClassKey::Index(arg0))
                     .map_or(-1, |c| crate::tech::calamity_class::ee_calamity_class_target_kind(c.kind) as i32 as i64),
                 WorldOp::CameraStart => {
                     G::start_camera_path();
@@ -1281,21 +1281,21 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::SoundRegister(arg0, arg1) => {
-                    G::register_sound(arg0 as u32, arg1 as u32);
+                    G::register_sound(arg0, arg1);
                     0
                 }
                 WorldOp::SciForm => G::scenario_form() as i64,
                 WorldOp::SectionClear(arg0) => {
                     if let Some(mid) = crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64) {
                         crate::scenario::store::with_manager_mut(mid, |mgr| {
-                            mgr.media_strings.section(arg0 as usize).assign_str("")
+                            mgr.media_strings.section(arg0).assign_str("")
                         });
                     }
                     0
                 }
-                WorldOp::SoundObject(arg0) => G::scenario_sound(arg0 as u32) as i64,
+                WorldOp::SoundObject(arg0) => G::scenario_sound(arg0) as i64,
                 WorldOp::SoundPlay(arg0) => {
-                    G::play_scenario_sound(arg0 as usize);
+                    G::play_scenario_sound(arg0);
                     0
                 }
                 WorldOp::FormBlink(..) => {

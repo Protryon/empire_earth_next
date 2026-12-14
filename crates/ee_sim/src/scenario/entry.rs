@@ -316,28 +316,24 @@ pub mod game {
                 return v;
             }
             {
-                use crate::ids::ScenarioMessageId;
                 match op {
                     WorldOp::MsgNew => return crate::scenario::store::new_message().to_raw() as i64,
-                    WorldOp::MsgAdd(arg0) => {
-                        if let Some(id) = ScenarioMessageId::from_raw(arg0 as u64) {
-                            let mgr = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
-                            if let Some(mid) = opt_mgr_id(mgr) {
-                                crate::scenario::store::with_mut(|s| {
-                                    if let Some(copy) = s.message(id).map(|m| m.clone_of()) {
-                                        if let Some(m) = s.manager_mut(mid) {
-                                            m.messages.items.push(copy);
-                                        }
+
+                    WorldOp::MsgAdd(id) => {
+                        let mgr = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
+                        if let Some(mid) = opt_mgr_id(mgr) {
+                            crate::scenario::store::with_mut(|s| {
+                                if let Some(copy) = s.message(id).map(|m| m.clone_of()) {
+                                    if let Some(m) = s.manager_mut(mid) {
+                                        m.messages.items.push(copy);
                                     }
-                                });
-                            }
+                                }
+                            });
                         }
                         return 0;
                     }
-                    WorldOp::MsgFree(arg0) => {
-                        if let Some(id) = ScenarioMessageId::from_raw(arg0 as u64) {
-                            crate::scenario::store::remove_message(id);
-                        }
+                    WorldOp::MsgFree(id) => {
+                        crate::scenario::store::remove_message(id);
                         return 0;
                     }
                     _ => {}
