@@ -5,35 +5,15 @@ use super::message::*;
 use super::{pobj, P};
 use crate::app::game_options::EeAppOptionsFields;
 
-/// The world's facts about `gCommunications` and collision mode.
-fn net_fact(which: NetworkField) -> i64 {
-    use ee_net::net::{ffi_client as cl, ffi_server as sv};
-    let comms = super::net::global();
-    let object = super::globals::get!(gCommunications) as P;
-    let server = comms.server != 0;
-    let playing = 3; // kRecordModePlaying
-    match which {
-        NetworkField::ExecutingSelection => {
-            ((comms.is_client() && super::session_objs::with_client_tail(object, |t| t.mIsExecutingSelection))
-                || (server && super::session_objs::with_server_tail(object, |t| t.mIsExecutingSelection)))
-                as i64
-        }
-        NetworkField::IsServer => server as i64,
-        NetworkField::Playback => {
-            ((comms.is_client() && cl::ee_net_cl_record_playback_mode(comms.client) == playing)
-                || (server && sv::ee_net_sv_record_playback_mode(comms.server) == playing)) as i64
-        }
-        NetworkField::LoadedHumans => {
-            humans(comms) - super::session_objs::with_server_tail(object, |t| t.mNumDroppedLoaders) as i64
-        }
-        NetworkField::LoadResponses => super::session_objs::with_server_tail(object, |t| t.mNumLoadResponses) as i64,
-        NetworkField::Humans => humans(comms),
-        NetworkField::CollisionSphereMode => super::globals::get!(gCollisionSphereMode) as i64,
+/// Borrow only the live role's fast-selection IDs. The edit must not re-enter the session table.
+fn with_selection_ids<R>(edit: impl FnOnce(u8, &mut [u8; 16]) -> R) -> R {
+    let server = super::net::global().is_server();
+    let comms = super::globals::get!(gCommunications) as P;
+    if server {
+        super::session_objs::with_server_tail(comms, |t| edit(t.mFastSelectionID, &mut t.mFastSelection))
+    } else {
+        super::session_objs::with_client_tail(comms, |t| edit(t.mFastSelectionID, &mut t.mFastSelection))
     }
-}
-/// `GetNumHumanPlayers`.
-fn humans(comms: super::net::Net) -> i64 {
-    comms.get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8 as i64
 }
 
 /// Option `which` of the lobby's game options set from the message's value (2 the map type,
@@ -64,8 +44,34 @@ fn option(o: &mut EeAppOptionsFields, which: i64, v: i64) -> bool {
 
 pub struct Network;
 impl MsgHost for Network {
-    fn network(&mut self, field: NetworkField) -> i64 {
-        net_fact(field)
+    fn executing_selection(&mut self) -> bool {
+        let comms = super::net::global();
+        let object = super::globals::get!(gCommunications) as P;
+        (comms.is_client() && super::session_objs::with_client_tail(object, |t| t.mIsExecutingSelection))
+            || (comms.server != 0 && super::session_objs::with_server_tail(object, |t| t.mIsExecutingSelection))
+    }
+    fn is_server(&mut self) -> bool {
+        super::net::global().server != 0
+    }
+    fn is_playback(&mut self) -> bool {
+        use ee_net::net::{ffi_client as cl, ffi_server as sv};
+        let comms = super::net::global();
+        let playing = 3;
+        (comms.is_client() && cl::ee_net_cl_record_playback_mode(comms.client) == playing)
+            || (comms.server != 0 && sv::ee_net_sv_record_playback_mode(comms.server) == playing)
+    }
+    fn collision_mode(&mut self) -> i32 {
+        super::globals::get!(gCollisionSphereMode)
+    }
+    fn loaded_humans(&mut self) -> i16 {
+        let object = super::globals::get!(gCommunications) as P;
+        i16::from(self.humans()) - i16::from(super::session_objs::with_server_tail(object, |t| t.mNumDroppedLoaders))
+    }
+    fn load_responses(&mut self) -> u8 {
+        super::session_objs::with_server_tail(super::globals::get!(gCommunications) as P, |t| t.mNumLoadResponses)
+    }
+    fn humans(&mut self) -> u8 {
+        super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8
     }
     fn sender(&mut self, message: u64) -> u64 {
         player_by_slot(i64::from(crate::lle::nemsg::originating_slot(message as P))) as u64
@@ -82,10 +88,10 @@ impl MsgHost for Network {
     fn saved_group(&mut self, player: u64, index: i64) -> u64 {
         super::msg_direct::saved_group(player as P, index) as u64
     }
-    fn group_count(&mut self, handle: u64) -> i64 {
-        group_len(handle as P) as i64
+    fn group_count(&mut self, handle: u64) -> u32 {
+        group_len(handle as P)
     }
-    fn group_unit(&mut self, handle: u64, index: i64) -> u64 {
+    fn group_unit(&mut self, handle: u64, index: u32) -> u64 {
         group_unit(handle as P, index as i32) as u64
     }
     fn group_contains(&mut self, handle: u64, unit: u64) -> bool {
@@ -160,8 +166,31 @@ impl MsgHost for Network {
             option(super::records::lobby_options(), key, value);
         }
     }
-    fn selection(&mut self, player: u64, command: FastSelection) -> i64 {
-        msg_selection(command, player as P)
+    fn lock_selection(&mut self, lock: bool) {
+        super::msg_direct::fast_selection_lock(lock);
+    }
+    fn mark_local_selection(&mut self, local: bool) {
+        crate::gamecpp::records::world(world()).mExecutingLocalSelection = local;
+    }
+    fn selection_id(&mut self) -> u8 {
+        with_selection_ids(|current, _| current)
+    }
+    fn last_selection_id(&mut self, player: u64) -> u8 {
+        let index = prts(player as P).mPlayerID as u8 as usize;
+        with_selection_ids(|_, ids| ids[index])
+    }
+    fn set_last_selection_id(&mut self, player: u64, id: u8) {
+        let index = prts(player as P).mPlayerID as u8 as usize;
+        with_selection_ids(|_, ids| ids[index] = id);
+    }
+    fn copy_selection(&mut self, player: u64) {
+        copy_local_selection(player as P);
+    }
+    fn reset_selection(&mut self, player: u64) {
+        reset_local_selection(player as P);
+    }
+    fn disable_jit(&mut self, player: u64) {
+        disable_player_jit(player as P);
     }
     fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool {
         if crate::gamecpp::gameops_direct::map_tile(0, &tile, &[]) == 0 {

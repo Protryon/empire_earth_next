@@ -10,55 +10,6 @@ use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
 use crate::netmsg::units;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UnitField {
-    HitPoints,
-    Type,
-    Category,
-    MaxHitPoints,
-    CanDisband,
-    IsPacked,
-    PackedClass,
-    FlightTime,
-    DeathSpawn,
-    CanChangeBehavior,
-    Complex,
-    TileNode,
-    Owner,
-    PaidFor,
-    Built,
-    TileX,
-    TileY,
-    Domains,
-    Next,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlayerField {
-    Observer,
-    CivChosen,
-    Slot,
-    ChatType,
-    Enemy,
-    SendsChat,
-    Id,
-    Resource,
-    FirstUnit,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClassField {
-    Type,
-    TileSize,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NetworkField {
-    ExecutingSelection,
-    IsServer,
-    Playback,
-    CollisionSphereMode,
-    LoadedHumans,
-    LoadResponses,
-    Humans,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameMessage {
     CivUpgradesPurchased,
     CivUpgradesRequested,
@@ -110,7 +61,7 @@ pub enum UnitCommand {
     Scramble { x: i64, y: i64 },
     Pack { class: u64, player_id: i64 },
     Unpack { class: u64, player_id: i64, owner: u64 },
-    Sphere { mode: i64, grow: bool },
+    Sphere { mode: i32, grow: bool },
     Radius { source: u64 },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,7 +104,7 @@ pub enum WorldCommand {
     TimerExpired,
     StartGame,
     ClearSendToSlots,
-    LoadResponses { count: i64 },
+    LoadResponses { count: u8 },
     SendToSlot { player: i64, index: i64 },
     AllLoaded,
     ChatLog { sender: u64 },
@@ -162,17 +113,6 @@ pub enum WorldCommand {
     TributeText { from: u64, to_player: u64, viewer: i64, order: Vec<u8>, amounts: [u32; 7] },
     ResignText { player: u64 },
     Flush,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FastSelection {
-    Lock { lock: bool },
-    MarkLocal { local: bool },
-    CurrentId,
-    LastId,
-    SetLastId { id: u8 },
-    Copy,
-    Reset,
-    JitOff,
 }
 /// Localized message labels. The game owns the translated string IDs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -204,15 +144,15 @@ const KIND_TRIBUTE_ORDER: i64 = 8;
 const KIND_TRIBUTE_VIEWER: i64 = 9;
 const KIND_DISBAND_REFUND: i64 = 10;
 
-const SLOT_NONE: i64 = 0xff;
+const SLOT_NONE: u8 = 0xff;
 const RESOURCE_GOLD: i64 = 5;
-const UNIT_TYPE_GRANARY: i64 = 0x34;
-const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
-const UNIT_TYPE_GRANARY_IMPROVED: i64 = 0x2ba;
-const CATEGORY_AIRPLANE: i64 = 3;
-const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
-const MOVEMENT_SEA: i64 = 4;
+const UNIT_TYPE_GRANARY: u32 = 0x34;
+const UNIT_TYPE_AIRPORT: u32 = 0x42;
+const UNIT_TYPE_PATH_POINT: u32 = 0xdf;
+const UNIT_TYPE_GRANARY_IMPROVED: u32 = 0x2ba;
+const CATEGORY_AIRPLANE: u32 = 3;
+const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
+const MOVEMENT_SEA: u8 = 4;
 const UNIT_SET_FANATICS: i64 = 0x2f;
 
 // the message types (ee/EEMessageID.h)
@@ -351,17 +291,24 @@ pub type OrderResult = (f32, f32);
 
 /// What the bodies ask of the world.
 pub trait MsgHost {
-    fn read(&mut self, fact: Fact) -> i64 {
-        fact.read()
+    fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
+        crate::world::game_hooks::with_world(|w| read(&mut View(w)))
     }
-    fn network(&mut self, field: NetworkField) -> i64;
+    fn executing_selection(&mut self) -> bool;
+    fn is_server(&mut self) -> bool;
+    fn is_playback(&mut self) -> bool;
+    fn collision_mode(&mut self) -> i32;
+    fn loaded_humans(&mut self) -> i16;
+    fn load_responses(&mut self) -> u8;
+    fn humans(&mut self) -> u8;
+
     fn sender(&mut self, message: u64) -> u64;
     fn player(&mut self, index: i64) -> u64;
     fn current(&mut self) -> u64;
     fn group(&mut self, player: u64) -> u64;
     fn saved_group(&mut self, player: u64, index: i64) -> u64;
-    fn group_count(&mut self, handle: u64) -> i64;
-    fn group_unit(&mut self, handle: u64, index: i64) -> u64;
+    fn group_count(&mut self, handle: u64) -> u32;
+    fn group_unit(&mut self, handle: u64, index: u32) -> u64;
     fn group_contains(&mut self, handle: u64, unit: u64) -> bool;
     fn unit(&mut self, id: i64) -> u64;
     fn group_add(&mut self, handle: u64, unit: u64);
@@ -386,7 +333,15 @@ pub trait MsgHost {
     fn player_command(&mut self, player: u64, command: PlayerCommand);
     fn world_command(&mut self, message: u64, command: WorldCommand);
     fn option(&mut self, message: u64, key: i64, value: i64);
-    fn selection(&mut self, player: u64, command: FastSelection) -> i64;
+    fn lock_selection(&mut self, lock: bool);
+    fn mark_local_selection(&mut self, local: bool);
+    fn selection_id(&mut self) -> u8;
+    fn last_selection_id(&mut self, player: u64) -> u8;
+    fn set_last_selection_id(&mut self, player: u64, id: u8);
+    fn copy_selection(&mut self, player: u64);
+    fn reset_selection(&mut self, player: u64);
+    fn disable_jit(&mut self, player: u64);
+
     fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool;
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult;
 }
@@ -503,10 +458,10 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn group(&mut self, player: u64) -> u64 {
         self.h.group(player)
     }
-    fn count(&mut self, group: u64) -> i64 {
+    fn count(&mut self, group: u64) -> u32 {
         self.h.group_count(group)
     }
-    fn unit_at(&mut self, group: u64, index: i64) -> u64 {
+    fn unit_at(&mut self, group: u64, index: u32) -> u64 {
         self.h.group_unit(group, index)
     }
     fn first(&mut self, group: u64) -> u64 {
@@ -515,14 +470,14 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn unit(&mut self, id: i64) -> u64 {
         self.h.unit(id)
     }
-    fn hp(&mut self, unit: u64) -> i64 {
-        self.h.read(Fact::Unit { handle: unit, field: UnitField::HitPoints })
+    fn hp(&mut self, unit: u64) -> i32 {
+        self.h.inspect(|v| v.hp(unit))
     }
-    fn unit_type(&mut self, unit: u64) -> i64 {
-        self.h.read(Fact::Unit { handle: unit, field: UnitField::Type })
+    fn unit_type(&mut self, unit: u64) -> u32 {
+        self.h.inspect(|v| v.unit_type(unit))
     }
     fn complex(&mut self, unit: u64) -> u64 {
-        self.h.read(Fact::Unit { handle: unit, field: UnitField::Complex }) as u64
+        self.h.inspect(|v| v.complex(unit))
     }
     fn decision(&mut self, kind: i64, values: &[i64]) {
         self.h.decision(kind, values);
@@ -545,7 +500,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
 
     /// The selection toggles' passes (twice while a selection is replayed), recorded.
     fn passes(&mut self) -> u32 {
-        let executing = self.h.network(NetworkField::ExecutingSelection) as u8;
+        let executing = self.h.executing_selection() as u8;
         let passes = decide::ee_netmsg_selection_passes(executing);
         self.decision(KIND_SELECTION_PASSES, &[executing as i64, passes as i64]);
         passes
@@ -564,19 +519,19 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
 
     /// `ExecuteMessage`'s and the playback bodies' test: a recorded game playing back, the sender the local player.
     fn local_playback(&mut self) -> bool {
-        if self.h.network(NetworkField::Playback) == 0 {
+        if !self.h.is_playback() {
             return false;
         }
         let local = self.current();
-        self.slot as i64 == self.h.read(Fact::Player { handle: local, field: PlayerField::Slot, index: 0 })
+        self.slot == self.h.inspect(|v| v.slot(local))
     }
 }
 
-fn is_granary(unit_type: i64) -> bool {
+fn is_granary(unit_type: u32) -> bool {
     unit_type == UNIT_TYPE_GRANARY_IMPROVED || unit_type == UNIT_TYPE_GRANARY
 }
 
-fn is_aircraft(category: i64) -> bool {
+fn is_aircraft(category: u32) -> bool {
     category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP
 }
 
@@ -601,43 +556,42 @@ pub fn execute_framed<H: MsgHost + ?Sized>(
     if p == 0 {
         return;
     }
-    let server = b.h.network(NetworkField::IsServer) as u8;
+    let server = b.h.is_server() as u8;
     if selection {
         let current = b.current();
-        let local = (b.h.read(Fact::Player { handle: p, field: PlayerField::Id, index: 0 })
-            == b.h.read(Fact::Player { handle: current, field: PlayerField::Id, index: 0 })) as u8;
-        b.h.selection(p, FastSelection::Lock { lock: true });
+        let local = b.h.inspect(|v| v.player_id(p) == v.player_id(current)) as u8;
+        b.h.lock_selection(true);
         let marks = decide::ee_netmsg_selection_marks_local(server, local);
         b.decision(KIND_SELECTION_MARKS_LOCAL, &[server as i64, local as i64, marks as i64]);
         if marks != 0 {
-            b.h.selection(p, FastSelection::MarkLocal { local: true });
+            b.h.mark_local_selection(true);
         }
         let Body { h, m, list, .. } = &mut b;
         execute(*h, message, message_type, slot, m.bytes, list);
         if marks != 0 {
-            b.h.selection(p, FastSelection::MarkLocal { local: false });
+            b.h.mark_local_selection(false);
         }
-        let current_id = b.h.selection(p, FastSelection::CurrentId) as u8;
+        let current_id = b.h.selection_id();
         let copies = decide::ee_netmsg_selection_copies(local, fast_id, current_id);
         b.decision(KIND_SELECTION_COPIES, &[local as i64, fast_id as i64, current_id as i64, copies as i64]);
         if copies != 0 {
-            b.h.selection(p, FastSelection::Copy);
+            b.h.copy_selection(p);
         }
-        b.h.selection(p, FastSelection::SetLastId { id: fast_id });
-        b.h.selection(p, FastSelection::Lock { lock: false });
-        b.h.selection(p, FastSelection::JitOff);
+        b.h.set_last_selection_id(p, fast_id);
+        b.h.lock_selection(false);
+        b.h.disable_jit(p);
     } else {
-        b.h.selection(p, FastSelection::Lock { lock: true });
-        let last = b.h.selection(p, FastSelection::LastId) as u8;
+        b.h.lock_selection(true);
+        let last = b.h.last_selection_id(p);
         let runs = decide::ee_netmsg_command_runs(server, message_type, fast_id, last);
         b.decision(KIND_COMMAND_RUNS, &[server as i64, message_type as i64, fast_id as i64, last as i64, runs as i64]);
         if runs == 0 {
-            b.h.selection(p, FastSelection::Reset);
+            b.h.reset_selection(p);
         } else {
             let Body { h, m, list, .. } = &mut b;
             execute(*h, message, message_type, slot, m.bytes, list);
         }
-        b.h.selection(p, FastSelection::Lock { lock: false });
+        b.h.lock_selection(false);
     }
 }
 
@@ -858,10 +812,14 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let g = b.group(p);
             if b.first(g) != 0 {
                 b.each_unit(g, false, |b, u| {
-                    let hp = b.hp(u);
-                    let max =
-                        if hp > 0 { b.h.read(Fact::Unit { handle: u, field: UnitField::MaxHitPoints }) } else { 1 };
-                    let can = hp > 0 && b.h.read(Fact::Unit { handle: u, field: UnitField::CanDisband }) != 0;
+                    let (hp, max, can) = b.h.inspect(|v| {
+                        let hp = i64::from(v.hp(u));
+                        if hp > 0 {
+                            (hp, i64::from(v.max_hp(u)), v.can_disband(u))
+                        } else {
+                            (hp, 1, false)
+                        }
+                    });
                     let (refund, fraction) = match crate::netmsg::execute::disband_refund(hp, max, can) {
                         Some(f) => (1u8, f),
                         None => (0u8, 0.0f32),
@@ -880,13 +838,11 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
         t::GO_FANATIC => {
             let p = b.sender();
             let g = b.group(p);
-            let mut i = b.count(g) - 1;
-            while i >= 0 {
+            for i in (0..b.count(g)).rev() {
                 let u = b.unit_at(g, i);
                 if b.h.in_set(u, UNIT_SET_FANATICS) && b.hp(u) > 0 {
                     b.h.unit_command(u, UnitCommand::GoFanatic);
                 }
-                i -= 1;
             }
         }
         // EEMHaltSelectedGroup (0x4bf8c8): every unit's goals cleared, idle
@@ -949,30 +905,29 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let pack = b.m.bool(1);
             let mut no_room = false;
             if b.first(g) != 0 {
-                let id = b.h.read(Fact::Player { handle: p, field: PlayerField::Id, index: 0 });
+                let id = i64::from(b.h.inspect(|v| v.player_id(p)));
                 b.each_unit(g, false, |b, u| {
-                    if b.hp(u) <= 0 {
+                    let Some((class, at)) = b.h.inspect(|v| {
+                        if v.hp(u) <= 0 || v.packed(u) == pack {
+                            return None;
+                        }
+                        let class = v.packed_class(u);
+                        if class == 0 {
+                            return None;
+                        }
+                        let at = (!pack).then(|| (i64::from(v.tile_x(u)), i64::from(v.tile_y(u))));
+                        Some((class, at))
+                    }) else {
                         return;
-                    }
-                    let packed = b.h.read(Fact::Unit { handle: u, field: UnitField::IsPacked }) != 0;
-                    if pack && !packed {
-                        let class = b.h.read(Fact::Unit { handle: u, field: UnitField::PackedClass }) as u64;
-                        if class != 0 {
-                            b.h.unit_command(u, UnitCommand::Pack { class, player_id: id });
+                    };
+                    if let Some((x, y)) = at {
+                        if can_unpack(b, class, p, x, y) {
+                            b.h.unit_command(u, UnitCommand::Unpack { class, player_id: id, owner: p });
+                        } else {
+                            no_room = true;
                         }
-                    } else if !pack && packed {
-                        let class = b.h.read(Fact::Unit { handle: u, field: UnitField::PackedClass }) as u64;
-                        if class != 0 {
-                            let (x, y) = (
-                                b.h.read(Fact::Unit { handle: u, field: UnitField::TileX }),
-                                b.h.read(Fact::Unit { handle: u, field: UnitField::TileY }),
-                            );
-                            if can_unpack(b, class, p, x, y) {
-                                b.h.unit_command(u, UnitCommand::Unpack { class, player_id: id, owner: p });
-                            } else {
-                                no_room = true;
-                            }
-                        }
+                    } else {
+                        b.h.unit_command(u, UnitCommand::Pack { class, player_id: id });
                     }
                 });
             }
@@ -992,7 +947,10 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 b.each_unit(g, false, |b, o| {
                     let other = b.unit_type(o);
                     if b.hp(o) > 0 && other == kind && b.complex(o) != 0 {
-                        b.h.player_command(p, PlayerCommand::RemoveImprovement { category: other, item: improvement });
+                        b.h.player_command(
+                            p,
+                            PlayerCommand::RemoveImprovement { category: i64::from(other), item: improvement },
+                        );
                     }
                 });
             }
@@ -1040,10 +998,10 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 }
             } else {
                 let u = b.unit(id as i64);
-                if u != 0 && b.h.read(Fact::Unit { handle: u, field: UnitField::TileNode }) != 0 {
+                if u != 0 && b.h.inspect(|v| v.has_tile(u)) {
                     let farm = b.complex(u);
                     if is_granary(b.unit_type(farm)) {
-                        let owner = b.h.read(Fact::Unit { handle: farm, field: UnitField::Owner }) as u64;
+                        let owner = b.h.inspect(|v| v.owner(farm));
                         b.h.unit_command(farm, UnitCommand::Replant { player: owner });
                         b.h.world_command(b.message, WorldCommand::Flush);
                     }
@@ -1062,10 +1020,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 if base != 0 {
                     let mut last = 0;
                     b.each_unit(g, true, |b, u| {
-                        if u != 0
-                            && is_aircraft(b.h.read(Fact::Unit { handle: u, field: UnitField::Category }))
-                            && b.h.read(Fact::Unit { handle: u, field: UnitField::FlightTime }) > 0
-                        {
+                        if u != 0 && b.h.inspect(|v| is_aircraft(v.category(u)) && v.flight_time(u) > 0) {
                             b.h.unit_command(u, UnitCommand::HomeBase { base });
                             if !keep {
                                 b.h.unit_command(u, UnitCommand::Land);
@@ -1084,7 +1039,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let u = b.unit(b.m.i32(3) as i64);
             if u != 0 {
                 let a = b.complex(u);
-                if a != 0 && is_aircraft(b.h.read(Fact::Unit { handle: a, field: UnitField::Category })) {
+                if a != 0 && is_aircraft(b.h.inspect(|v| v.category(a))) {
                     let (x, y) = (b.m.i32(1) as i64, b.m.i32(2) as i64);
                     b.h.unit_command(a, UnitCommand::Scramble { x, y });
                 }
@@ -1096,7 +1051,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let g = b.group(p);
             if b.first(g) != 0 {
                 b.each_unit(g, false, |b, u| {
-                    if b.hp(u) > 0 && b.h.read(Fact::Unit { handle: u, field: UnitField::DeathSpawn }) != 0 {
+                    if b.h.inspect(|v| v.hp(u) > 0 && v.death_spawn(u)) {
                         b.h.kill(u);
                     }
                 });
@@ -1110,7 +1065,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let g = b.group(p);
             let behavior = b.m.i32(1) as i64;
             b.each_unit(g, true, |b, u| {
-                if b.h.read(Fact::Unit { handle: u, field: UnitField::CanChangeBehavior }) != 0 {
+                if b.h.inspect(|v| v.can_change_behavior(u)) {
                     b.h.unit_command(u, UnitCommand::Behavior { index: behavior });
                 }
             });
@@ -1129,24 +1084,26 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 return true;
             }
             let mut others = Vec::new();
-            if b.h.read(Fact::Unit { handle: u, field: UnitField::Domains }) & MOVEMENT_SEA != 0 {
+            if b.h.inspect(|v| v.domains(u)) & MOVEMENT_SEA != 0 {
                 let kind = b.unit_type(u);
-                for i in 1..b.h.read(Fact::PlayerCount) {
-                    let pl = b.player(i);
+                for i in 1..b.h.inspect(|v| v.player_count()) {
+                    let pl = b.player(i as i64);
                     if pl == 0 {
                         continue;
                     }
-                    let mut o = b.h.read(Fact::Player { handle: pl, field: PlayerField::FirstUnit, index: 0 }) as u64;
-                    while o != 0 {
-                        let c = b.complex(o);
-                        if c != 0 && b.unit_type(o) == kind {
-                            others.push(c);
+                    b.h.inspect(|v| {
+                        let mut o = v.first_unit(pl);
+                        while o != 0 {
+                            let c = v.complex(o);
+                            if c != 0 && v.unit_type(o) == kind {
+                                others.push(c);
+                            }
+                            o = v.next(o);
                         }
-                        o = b.h.read(Fact::Unit { handle: o, field: UnitField::Next }) as u64;
-                    }
+                    });
                 }
             }
-            let mode = b.h.network(NetworkField::CollisionSphereMode);
+            let mode = b.h.collision_mode();
             if mode != 9 && mode != 10 {
                 return true;
             }
@@ -1169,12 +1126,13 @@ fn delete_unit<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, u: u64) {
     let c = b.complex(u);
     let refundable = c != 0
         && b.h.land_building(c)
-        && b.h.read(Fact::Unit { handle: c, field: UnitField::PaidFor }) != 0
-        && {
-            let cc = b.complex(c);
-            b.h.read(Fact::Unit { handle: cc, field: UnitField::Built }) == 0
-        }
-        && !is_granary(b.unit_type(c));
+        && b.h.inspect(|v| {
+            if !v.paid(c) {
+                return false;
+            }
+            let cc = v.complex(c);
+            !v.built(cc) && !is_granary(v.unit_type(c))
+        });
     if refundable {
         b.h.delete_refund(u);
     }
@@ -1183,8 +1141,7 @@ fn delete_unit<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, u: u64) {
 
 /// `CanUnpack` (0x4c259d): the class fits for the player on every tile of its footprint around (x, y).
 fn can_unpack<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, class: u64, player: u64, x: i64, y: i64) -> bool {
-    let kind = b.h.read(Fact::Class { handle: class, field: ClassField::Type });
-    let mut size = b.h.read(Fact::Class { handle: class, field: ClassField::TileSize });
+    let (kind, mut size) = b.h.inspect(|v| (i64::from(v.class_type(class)), i64::from(v.tile_size(class))));
     let (start_x, start_y);
     if size <= 1 {
         (start_x, start_y) = (x, y);
@@ -1214,11 +1171,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             let p = b.player(b.m.i32(2) as i64);
             let (amount, resource, add) = (b.m.u32(1), b.m.i32(3) as i64, b.m.u8(4));
             // the take's test compares unsigned, as on Windows (the decision); an add reads nothing
-            let have = if add != 0 {
-                0
-            } else {
-                b.h.read(Fact::Player { handle: p, field: PlayerField::Resource, index: (resource) as usize })
-            };
+            let have = if add != 0 { 0 } else { i64::from(b.h.inspect(|v| v.resource(p, resource as usize))) };
             let decision = decide::ee_netmsg_add_remove(add, amount, have);
             b.decision(KIND_ADD_REMOVE, &[add as i64, amount as i64, have, decision as i64]);
             if decision == 1 || decision == 2 {
@@ -1237,11 +1190,11 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             let (sell, resource) = (b.m.u8(1), b.m.i32(2) as i64);
             let count = if b.m.u8(3) != 0 { 5 } else { 1 };
             for _ in 0..count {
-                let price = b.h.read(Fact::Price { player: p as usize, resource: resource as i32, buy: sell != 0 });
-                let have = b.h.read(Fact::Player {
-                    handle: p,
-                    field: PlayerField::Resource,
-                    index: (if sell != 0 { resource } else { RESOURCE_GOLD }) as usize,
+                let (price, have) = b.h.inspect(|v| {
+                    (
+                        i64::from(v.price(p as usize, resource as i32, sell != 0)),
+                        i64::from(v.resource(p, (if sell != 0 { resource } else { RESOURCE_GOLD }) as usize)),
+                    )
                 });
                 let s = decide::ee_netmsg_exchange_step(sell, price, have);
                 b.decision(KIND_EXCHANGE_STEP, &[sell as i64, price, have, s.apply as i64, s.cost, s.amount]);
@@ -1322,7 +1275,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
         // EEMResign (0x4c44bb): the sender out as resigned (observers excepted); the others see it in the chat
         t::RESIGN => {
             let p = b.sender();
-            if b.h.read(Fact::Player { handle: p, field: PlayerField::Observer, index: 0 }) == 0 {
+            if !b.h.inspect(|v| v.observer(p)) {
                 b.h.player_command(p, PlayerCommand::Remove);
                 if p != b.current() {
                     b.h.world_command(b.message, WorldCommand::ResignText { player: p });
@@ -1333,17 +1286,15 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
         // of the choice (the timer-expired event; every other player's civilization locked)
         t::CIV_TIMER_EXPIRED => {
             let local = b.current();
-            if b.h.read(Fact::Player { handle: local, field: PlayerField::CivChosen, index: 0 }) == 0
-                && b.h.read(Fact::Player { handle: local, field: PlayerField::Observer, index: 0 }) == 0
-            {
+            if b.h.inspect(|v| !v.civ_chosen(local) && !v.observer(local)) {
                 if b.m.u8(1) != 0 {
                     b.sound(MessageSound::ClockTick);
                     b.chat_text(ChatText::RunningOut, false);
                 } else {
                     b.h.world_command(b.message, WorldCommand::TimerExpired);
                     b.chat_text(ChatText::SelectionExpired, false);
-                    let current = b.h.read(Fact::CurrentIndex);
-                    for i in 1..b.h.read(Fact::PlayerCount) {
+                    let (current, count) = b.h.inspect(|v| (v.current_index(), v.player_count() as i64));
+                    for i in 1..count {
                         if i != current {
                             let pl = b.player(i);
                             b.h.player_command(pl, PlayerCommand::LockCiv);
@@ -1365,42 +1316,34 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
                 b.h.world_command(b.message, WorldCommand::ChatLog { sender: s });
             }
             if s != 0 && l != 0 {
-                let local_id = b.h.read(Fact::Player { handle: l, field: PlayerField::Id, index: 0 });
-                let kind = b.h.read(Fact::Player { handle: s, field: PlayerField::ChatType, index: 0 });
-                let reaches = l == s
-                    || (b.h.read(Fact::Player { handle: s, field: PlayerField::Slot, index: 0 }) != SLOT_NONE
-                        && (kind == 0
-                            || (kind == 1
-                                && b.h.read(Fact::Player {
-                                    handle: s,
-                                    field: PlayerField::Enemy,
-                                    index: (local_id) as usize,
-                                }) == 0)
-                            || (kind == 2
-                                && b.h.read(Fact::Player {
-                                    handle: s,
-                                    field: PlayerField::Enemy,
-                                    index: (local_id) as usize,
-                                }) != 0)
-                            || (kind == 3
-                                && b.h.read(Fact::Player {
-                                    handle: s,
-                                    field: PlayerField::SendsChat,
-                                    index: (local_id) as usize,
-                                }) != 0)));
-                if reaches {
-                    let observer = b.h.read(Fact::Player { handle: s, field: PlayerField::Observer, index: 0 }) != 0;
-                    if !observer || b.h.read(Fact::Player { handle: l, field: PlayerField::Observer, index: 0 }) != 0 {
-                        let text = match kind {
-                            3 => Some(ChatText::SetupCustom),
-                            2 => Some(ChatText::SetupEnemies),
-                            1 => Some(ChatText::SetupAllies),
-                            0 => Some(ChatText::SetupAll),
-                            _ => None,
-                        };
-                        let observers = observer.then_some(ChatText::Observers);
-                        b.h.world_command(b.message, WorldCommand::ShowChat { sender: s, local: l, text, observers });
+                let chat = b.h.inspect(|v| {
+                    let local_id = v.player_id(l) as usize;
+                    let kind = v.chat_type(s);
+                    let reaches = l == s
+                        || (v.slot(s) != SLOT_NONE
+                            && match kind {
+                                0 => true,
+                                1 => v.enemy(s, local_id) == 0,
+                                2 => v.enemy(s, local_id) != 0,
+                                3 => v.sends_chat(s, local_id),
+                                _ => false,
+                            });
+                    if !reaches {
+                        return None;
                     }
+                    let observer = v.observer(s);
+                    (!observer || v.observer(l)).then_some((kind, observer))
+                });
+                if let Some((kind, observer)) = chat {
+                    let text = match kind {
+                        3 => Some(ChatText::SetupCustom),
+                        2 => Some(ChatText::SetupEnemies),
+                        1 => Some(ChatText::SetupAllies),
+                        0 => Some(ChatText::SetupAll),
+                        _ => None,
+                    };
+                    let observers = observer.then_some(ChatText::Observers);
+                    b.h.world_command(b.message, WorldCommand::ShowChat { sender: s, local: l, text, observers });
                 }
                 b.h.world_command(b.message, WorldCommand::LastChat);
             }
@@ -1466,7 +1409,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
         // the loading: EEMLoadMainScreenResponse (0x4c0b60) and EEMStartLoadingResponse (0x4c7e84) count each slot's
         // first answer on the server; when all have answered the game starts, or every player shows the main screen
         t::LOAD_MAIN_SCREEN_RESPONSE => {
-            if b.h.network(NetworkField::IsServer) == 0 {
+            if !b.h.is_server() {
                 return;
             }
             let slot = b.m.u8(1);
@@ -1487,16 +1430,16 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             }) else {
                 return;
             };
-            if start as i64 == b.h.network(NetworkField::LoadedHumans) {
+            if i16::from(start) == b.h.loaded_humans() {
                 b.h.world_command(b.message, WorldCommand::StartGame);
                 crate::world::game_hooks::with_world_mut(|w| w.netmsg_load_main_screen.1 = 0);
             }
         }
         t::START_LOADING_RESPONSE => {
-            if b.h.network(NetworkField::IsServer) == 0 {
+            if !b.h.is_server() {
                 return;
             }
-            let n = b.h.network(NetworkField::LoadResponses);
+            let n = b.h.load_responses();
             if n == 0 {
                 b.h.world_command(b.message, WorldCommand::ClearSendToSlots);
             }
@@ -1515,14 +1458,14 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             if dup {
                 return;
             }
-            b.h.world_command(b.message, WorldCommand::LoadResponses { count: (n + 1) & 0xff });
+            b.h.world_command(b.message, WorldCommand::LoadResponses { count: n.wrapping_add(1) });
             if b.m.u8(2) != 0xff {
                 b.h.world_command(
                     b.message,
                     WorldCommand::SendToSlot { player: b.m.u8(2) as i64, index: b.m.u8(3) as i64 },
                 );
             }
-            if n + 1 == b.h.network(NetworkField::Humans) {
+            if u16::from(n) + 1 == u16::from(b.h.humans()) {
                 b.h.world_command(b.message, WorldCommand::AllLoaded);
             }
         }
@@ -1666,87 +1609,185 @@ pub fn unit_order(
     (0.0, 0.0)
 }
 
-/// Resolve read-only message queries against a single world. Calls which
-/// can invoke the engine are dispatched separately, after the borrow ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fact {
-    Unit { handle: u64, field: UnitField },
-    Player { handle: u64, field: PlayerField, index: usize },
-    Class { handle: u64, field: ClassField },
-    Price { player: usize, resource: i32, buy: bool },
-    PlayerCount,
-    CurrentIndex,
+/// A message may inspect several facts under one world borrow. Mutation and
+/// command execution are deliberately excluded from the view.
+pub trait Simulation {
+    fn hp(&mut self, handle: u64) -> i32;
+    fn unit_type(&mut self, handle: u64) -> u32;
+    fn category(&mut self, handle: u64) -> u32;
+    fn max_hp(&mut self, handle: u64) -> i32;
+    fn can_disband(&mut self, handle: u64) -> bool;
+    fn packed(&mut self, handle: u64) -> bool;
+    fn packed_class(&mut self, handle: u64) -> u64;
+    fn flight_time(&mut self, handle: u64) -> i32;
+    fn death_spawn(&mut self, handle: u64) -> bool;
+    fn can_change_behavior(&mut self, handle: u64) -> bool;
+    fn complex(&mut self, handle: u64) -> u64;
+    fn has_tile(&mut self, handle: u64) -> bool;
+    fn owner(&mut self, handle: u64) -> u64;
+    fn paid(&mut self, handle: u64) -> bool;
+    fn built(&mut self, handle: u64) -> bool;
+    fn tile_x(&mut self, handle: u64) -> i32;
+    fn tile_y(&mut self, handle: u64) -> i32;
+    fn domains(&mut self, handle: u64) -> u8;
+    fn next(&mut self, handle: u64) -> u64;
+    fn observer(&mut self, handle: u64) -> bool;
+    fn civ_chosen(&mut self, handle: u64) -> bool;
+    fn slot(&mut self, handle: u64) -> u8;
+    fn chat_type(&mut self, handle: u64) -> u32;
+    fn enemy(&mut self, handle: u64, index: usize) -> u32;
+    fn sends_chat(&mut self, handle: u64, index: usize) -> bool;
+    fn player_id(&mut self, handle: u64) -> u32;
+    fn resource(&mut self, handle: u64, index: usize) -> i32;
+    fn first_unit(&mut self, handle: u64) -> u64;
+    fn class_type(&mut self, handle: u64) -> u32;
+    fn tile_size(&mut self, handle: u64) -> i32;
+
+    fn player_count(&mut self) -> u64;
+    fn current_index(&mut self) -> i64;
+    fn price(&mut self, player: usize, resource: i32, buy: bool) -> i32;
 }
 
-impl Fact {
-    fn read(self) -> i64 {
-        crate::world::game_hooks::with_world(|world| self.read_in(world).unwrap_or(0))
+struct View<'a>(&'a crate::World);
+impl Simulation for View<'_> {
+    fn hp(&mut self, handle: u64) -> i32 {
+        self.0.units().get_by_handle(handle).map_or(0, |u| u.unit.mHitPoints)
+    }
+    fn unit_type(&mut self, handle: u64) -> u32 {
+        self.0
+            .units()
+            .get_by_handle(handle)
+            .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mUnitType))
+            .unwrap_or_default()
+    }
+    fn category(&mut self, handle: u64) -> u32 {
+        self.0
+            .units()
+            .get_by_handle(handle)
+            .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mCategory))
+            .unwrap_or_default()
+    }
+    fn max_hp(&mut self, handle: u64) -> i32 {
+        self.0
+            .units()
+            .get_by_handle(handle)
+            .and_then(|u| {
+                Some(self.0.upgrade(crate::ids::StatsHandle::opt_raw(u.unit.mStats) as u64)?.fields.mMaxHitPoints)
+            })
+            .unwrap_or_default()
+    }
+    fn can_disband(&mut self, handle: u64) -> bool {
+        self.0
+            .units()
+            .get_by_handle(handle)
+            .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mCanDisband))
+            .unwrap_or_default()
+    }
+    fn packed(&mut self, handle: u64) -> bool {
+        self.0.units().get_by_handle(handle).is_some_and(|u| u.complex.mIsPacked)
+    }
+    fn packed_class(&mut self, handle: u64) -> u64 {
+        self.0
+            .units()
+            .get_by_handle(handle)
+            .and_then(|u| Some(self.0.class(self.0.class(u.unit.mUnitClass?)?.links.mPackedClass?)?.as_handle() as u64))
+            .unwrap_or_default()
+    }
+    fn flight_time(&mut self, handle: u64) -> i32 {
+        self.0.units().get_by_handle(handle).map_or(0, |u| u.complex.mFlightTime)
+    }
+    fn death_spawn(&mut self, handle: u64) -> bool {
+        self.0
+            .units()
+            .get_by_handle(handle)
+            .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.links.mDeathSpawnClass.is_some()))
+            .unwrap_or_default()
+    }
+    fn can_change_behavior(&mut self, handle: u64) -> bool {
+        self.0
+            .units()
+            .get_by_handle(handle)
+            .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mCanChangeBehavior))
+            .unwrap_or_default()
+    }
+    fn complex(&mut self, handle: u64) -> u64 {
+        self.0.units().get_by_handle(handle).map_or(0, |u| self.0.units().handle_of_opt(u.unit.mComplexUnit))
+    }
+    fn has_tile(&mut self, handle: u64) -> bool {
+        self.0.units().get_by_handle(handle).is_some_and(|u| u.rts.mTileNode.is_some())
+    }
+    fn owner(&mut self, handle: u64) -> u64 {
+        self.0
+            .units()
+            .get_by_handle(handle)
+            .and_then(|u| Some(self.0.player_handle(u.rts.mPlayer?)))
+            .unwrap_or_default()
+    }
+    fn paid(&mut self, handle: u64) -> bool {
+        self.0.units().get_by_handle(handle).is_some_and(|u| u.complex.mIsPaidFor)
+    }
+    fn built(&mut self, handle: u64) -> bool {
+        self.0.units().get_by_handle(handle).is_some_and(|u| u.complex.mIsBuilt)
+    }
+    fn tile_x(&mut self, handle: u64) -> i32 {
+        self.0.units().get_by_handle(handle).map_or(0, |u| u.rts.mTileX)
+    }
+    fn tile_y(&mut self, handle: u64) -> i32 {
+        self.0.units().get_by_handle(handle).map_or(0, |u| u.rts.mTileY)
+    }
+    fn domains(&mut self, handle: u64) -> u8 {
+        self.0
+            .units()
+            .get_by_handle(handle)
+            .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mDomains))
+            .unwrap_or_default()
+    }
+    fn next(&mut self, handle: u64) -> u64 {
+        self.0.units().get_by_handle(handle).map_or(0, |u| self.0.units().handle_of_opt(u.rts.mNext))
+    }
+    fn observer(&mut self, handle: u64) -> bool {
+        self.0.player_by_handle(handle).is_some_and(|p| p.rts.mObserverMode)
+    }
+    fn civ_chosen(&mut self, handle: u64) -> bool {
+        self.0.player_by_handle(handle).is_some_and(|p| p.saved.mCivilizationChosen)
+    }
+    fn slot(&mut self, handle: u64) -> u8 {
+        self.0.player_by_handle(handle).map_or(0, |p| p.rts.mSlot)
+    }
+    fn chat_type(&mut self, handle: u64) -> u32 {
+        self.0.player_by_handle(handle).map_or(0, |p| p.saved.mChatType)
+    }
+    fn enemy(&mut self, handle: u64, index: usize) -> u32 {
+        self.0.player_by_handle(handle).and_then(|p| p.saved.mEnemies.get(index).copied()).unwrap_or_default()
+    }
+    fn sends_chat(&mut self, handle: u64, index: usize) -> bool {
+        self.0.player_by_handle(handle).and_then(|p| p.saved.mSendChatMessage.get(index).copied()).unwrap_or_default()
+    }
+    fn player_id(&mut self, handle: u64) -> u32 {
+        self.0.player_by_handle(handle).map_or(0, |p| p.rts.mPlayerID)
+    }
+    fn resource(&mut self, handle: u64, index: usize) -> i32 {
+        self.0.player_by_handle(handle).and_then(|p| p.saved.mResourceCaps.get(index).copied()).unwrap_or_default()
+    }
+    fn first_unit(&mut self, handle: u64) -> u64 {
+        self.0.player_by_handle(handle).map_or(0, |p| p.objects.mFirstUnit.raw() as u64)
+    }
+    fn class_type(&mut self, handle: u64) -> u32 {
+        self.0.unit_classes().by_handle(handle).map_or(0, |c| c.fields.mUnitType)
+    }
+    fn tile_size(&mut self, handle: u64) -> i32 {
+        self.0.unit_classes().by_handle(handle).map_or(0, |c| c.fields.mTileSize)
     }
 
-    fn read_in(self, world: &crate::World) -> Option<i64> {
-        Some(match self {
-            Self::Price { player, resource, buy } => decide::player_trade_price_in(world, player, resource, buy) as i64,
-            Self::PlayerCount => crate::world::WorldView::from_world(world)?.num_players() as i64,
-            Self::CurrentIndex => crate::world::WorldView::from_world(world)?.current_player_index(),
-            Self::Player { handle, field, index } => {
-                let p = world.player_by_handle(handle)?;
-                match field {
-                    PlayerField::Observer => p.rts.mObserverMode as i64,
-                    PlayerField::CivChosen => p.saved.mCivilizationChosen as i64,
-                    PlayerField::Slot => p.rts.mSlot as i64,
-                    PlayerField::ChatType => p.saved.mChatType as i64,
-                    PlayerField::Enemy => p.saved.mEnemies.get(index).copied()? as i64,
-                    PlayerField::FirstUnit => p.objects.mFirstUnit.raw() as i64,
-                    PlayerField::SendsChat => p.saved.mSendChatMessage.get(index).copied()? as i64,
-                    PlayerField::Id => p.rts.mPlayerID as i64,
-                    PlayerField::Resource => p.saved.mResourceCaps.get(index).copied()? as i64,
-                }
-            }
-            Self::Class { handle, field } => {
-                let class = world.unit_classes().by_handle(handle)?;
-                if field == ClassField::Type {
-                    class.fields.mUnitType as i64
-                } else {
-                    class.fields.mTileSize as i64
-                }
-            }
-            Self::Unit { handle, field } => {
-                let units = world.units();
-                let u = units.get_by_handle(handle)?;
-                let class = || world.class(u.unit.mUnitClass?);
-                match field {
-                    UnitField::HitPoints => u.unit.mHitPoints as i64,
-                    UnitField::Type => class()?.fields.mUnitType as i64,
-                    UnitField::Category => class()?.fields.mCategory as i64,
-                    UnitField::MaxHitPoints => {
-                        // the unit's upgrade's record (mStats)
-                        let stats = world.upgrade(crate::ids::StatsHandle::opt_raw(u.unit.mStats) as u64)?;
-                        stats.fields.mMaxHitPoints as i64
-                    }
-                    UnitField::CanDisband => class()?.fields.mCanDisband as i64,
-                    UnitField::IsPacked => u.complex.mIsPacked as i64,
-                    UnitField::FlightTime => u.complex.mFlightTime as i64,
-                    UnitField::CanChangeBehavior => class()?.fields.mCanChangeBehavior as i64,
-                    UnitField::Complex => units.handle_of_opt(u.unit.mComplexUnit) as i64,
-                    UnitField::PaidFor => u.complex.mIsPaidFor as i64,
-                    UnitField::Built => u.complex.mIsBuilt as i64,
-                    UnitField::Domains => class()?.fields.mDomains as i64,
-                    UnitField::PackedClass => world.class(class()?.links.mPackedClass?)?.as_handle() as i64,
-                    UnitField::DeathSpawn => class()?.links.mDeathSpawnClass.is_some() as i64,
-                    UnitField::TileX => u.rts.mTileX as i64,
-                    UnitField::TileY => u.rts.mTileY as i64,
-                    UnitField::TileNode => u.rts.mTileNode.is_some() as i64,
-                    UnitField::Owner => world.player_handle(u.rts.mPlayer?) as i64,
-                    UnitField::Next => units.handle_of_opt(u.rts.mNext) as i64,
-                }
-            }
-        })
+    fn player_count(&mut self) -> u64 {
+        crate::world::WorldView::from_world(self.0).map_or(0, |v| v.num_players())
     }
-}
-
-/// The HUD and incoming resource exchange messages use the same market price.
-pub fn player_trade_price(player: usize, resource: i32, buy: bool) -> i64 {
-    Fact::Price { player, resource, buy }.read()
+    fn current_index(&mut self) -> i64 {
+        crate::world::WorldView::from_world(self.0).map_or(0, |v| v.current_player_index())
+    }
+    fn price(&mut self, player: usize, resource: i32, buy: bool) -> i32 {
+        decide::player_trade_price_in(self.0, player, resource, buy)
+    }
 }
 
 /// `EEMRecord::Execute` (`framing` 0), `EEMessage::ExecuteSelectionMessage` (1) or `ExecuteMessage` (2): the type's
@@ -1772,6 +1813,66 @@ pub fn ee_netmsg_execute(
 mod tests {
     use super::*;
     use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum UnitField {
+        HitPoints,
+        Type,
+        Category,
+        MaxHitPoints,
+        CanDisband,
+        IsPacked,
+        PackedClass,
+        FlightTime,
+        DeathSpawn,
+        CanChangeBehavior,
+        Complex,
+        TileNode,
+        Owner,
+        PaidFor,
+        Built,
+        TileX,
+        TileY,
+        Domains,
+        Next,
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum PlayerField {
+        Observer,
+        CivChosen,
+        Slot,
+        ChatType,
+        Enemy,
+        SendsChat,
+        Id,
+        Resource,
+        FirstUnit,
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum ClassField {
+        Type,
+        TileSize,
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum NetworkField {
+        ExecutingSelection,
+        IsServer,
+        Playback,
+        CollisionSphereMode,
+        LoadedHumans,
+        LoadResponses,
+        Humans,
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum FastSelection {
+        Lock { lock: bool },
+        MarkLocal { local: bool },
+        CurrentId,
+        LastId,
+        SetLastId { id: u8 },
+        Copy,
+        Reset,
+        JitOff,
+    }
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     enum Question {
         Unit(UnitField),
@@ -1784,7 +1885,7 @@ mod tests {
         ByIndex,
         Group,
         Count,
-        At(i64),
+        At(u32),
         FindUnit,
         CanPlace,
     }
@@ -1814,18 +1915,134 @@ mod tests {
             self.answers.iter().rev().find(|a| a.0 == q).map_or(0, |a| a.1)
         }
     }
+    impl Simulation for Script {
+        fn hp(&mut self, _handle: u64) -> i32 {
+            self.answer(Question::Unit(UnitField::HitPoints)) as i32
+        }
+        fn unit_type(&mut self, _handle: u64) -> u32 {
+            self.answer(Question::Unit(UnitField::Type)) as u32
+        }
+        fn category(&mut self, _handle: u64) -> u32 {
+            self.answer(Question::Unit(UnitField::Category)) as u32
+        }
+        fn max_hp(&mut self, _handle: u64) -> i32 {
+            self.answer(Question::Unit(UnitField::MaxHitPoints)) as i32
+        }
+        fn can_disband(&mut self, _handle: u64) -> bool {
+            self.answer(Question::Unit(UnitField::CanDisband)) != 0
+        }
+        fn packed(&mut self, _handle: u64) -> bool {
+            self.answer(Question::Unit(UnitField::IsPacked)) != 0
+        }
+        fn packed_class(&mut self, _handle: u64) -> u64 {
+            self.answer(Question::Unit(UnitField::PackedClass)) as u64
+        }
+        fn flight_time(&mut self, _handle: u64) -> i32 {
+            self.answer(Question::Unit(UnitField::FlightTime)) as i32
+        }
+        fn death_spawn(&mut self, _handle: u64) -> bool {
+            self.answer(Question::Unit(UnitField::DeathSpawn)) != 0
+        }
+        fn can_change_behavior(&mut self, _handle: u64) -> bool {
+            self.answer(Question::Unit(UnitField::CanChangeBehavior)) != 0
+        }
+        fn complex(&mut self, _handle: u64) -> u64 {
+            self.answer(Question::Unit(UnitField::Complex)) as u64
+        }
+        fn has_tile(&mut self, _handle: u64) -> bool {
+            self.answer(Question::Unit(UnitField::TileNode)) != 0
+        }
+        fn owner(&mut self, _handle: u64) -> u64 {
+            self.answer(Question::Unit(UnitField::Owner)) as u64
+        }
+        fn paid(&mut self, _handle: u64) -> bool {
+            self.answer(Question::Unit(UnitField::PaidFor)) != 0
+        }
+        fn built(&mut self, _handle: u64) -> bool {
+            self.answer(Question::Unit(UnitField::Built)) != 0
+        }
+        fn tile_x(&mut self, _handle: u64) -> i32 {
+            self.answer(Question::Unit(UnitField::TileX)) as i32
+        }
+        fn tile_y(&mut self, _handle: u64) -> i32 {
+            self.answer(Question::Unit(UnitField::TileY)) as i32
+        }
+        fn domains(&mut self, _handle: u64) -> u8 {
+            self.answer(Question::Unit(UnitField::Domains)) as u8
+        }
+        fn next(&mut self, _handle: u64) -> u64 {
+            self.answer(Question::Unit(UnitField::Next)) as u64
+        }
+        fn observer(&mut self, _handle: u64) -> bool {
+            self.answer(Question::Player(PlayerField::Observer)) != 0
+        }
+        fn civ_chosen(&mut self, _handle: u64) -> bool {
+            self.answer(Question::Player(PlayerField::CivChosen)) != 0
+        }
+        fn slot(&mut self, _handle: u64) -> u8 {
+            self.answer(Question::Player(PlayerField::Slot)) as u8
+        }
+        fn chat_type(&mut self, _handle: u64) -> u32 {
+            self.answer(Question::Player(PlayerField::ChatType)) as u32
+        }
+        fn enemy(&mut self, _handle: u64, _index: usize) -> u32 {
+            self.answer(Question::Player(PlayerField::Enemy)) as u32
+        }
+        fn sends_chat(&mut self, _handle: u64, _index: usize) -> bool {
+            self.answer(Question::Player(PlayerField::SendsChat)) != 0
+        }
+        fn player_id(&mut self, _handle: u64) -> u32 {
+            self.answer(Question::Player(PlayerField::Id)) as u32
+        }
+        fn resource(&mut self, _handle: u64, _index: usize) -> i32 {
+            self.answer(Question::Player(PlayerField::Resource)) as i32
+        }
+        fn first_unit(&mut self, _handle: u64) -> u64 {
+            self.answer(Question::Player(PlayerField::FirstUnit)) as u64
+        }
+        fn class_type(&mut self, _handle: u64) -> u32 {
+            self.answer(Question::Class(ClassField::Type)) as u32
+        }
+        fn tile_size(&mut self, _handle: u64) -> i32 {
+            self.answer(Question::Class(ClassField::TileSize)) as i32
+        }
+
+        fn player_count(&mut self) -> u64 {
+            0
+        }
+        fn current_index(&mut self) -> i64 {
+            0
+        }
+        fn price(&mut self, _player: usize, _resource: i32, _buy: bool) -> i32 {
+            0
+        }
+    }
     impl MsgHost for Script {
-        fn read(&mut self, fact: Fact) -> i64 {
-            self.answer(match fact {
-                Fact::Unit { field, .. } => Question::Unit(field),
-                Fact::Player { field, .. } => Question::Player(field),
-                Fact::Class { field, .. } => Question::Class(field),
-                _ => return 0,
-            })
+        fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
+            read(self)
         }
-        fn network(&mut self, field: NetworkField) -> i64 {
-            self.answer(Question::Network(field))
+        fn executing_selection(&mut self) -> bool {
+            self.answer(Question::Network(NetworkField::ExecutingSelection)) != 0
         }
+        fn is_server(&mut self) -> bool {
+            self.answer(Question::Network(NetworkField::IsServer)) != 0
+        }
+        fn is_playback(&mut self) -> bool {
+            self.answer(Question::Network(NetworkField::Playback)) != 0
+        }
+        fn collision_mode(&mut self) -> i32 {
+            self.answer(Question::Network(NetworkField::CollisionSphereMode)) as i32
+        }
+        fn loaded_humans(&mut self) -> i16 {
+            self.answer(Question::Network(NetworkField::LoadedHumans)) as i16
+        }
+        fn load_responses(&mut self) -> u8 {
+            self.answer(Question::Network(NetworkField::LoadResponses)) as u8
+        }
+        fn humans(&mut self) -> u8 {
+            self.answer(Question::Network(NetworkField::Humans)) as u8
+        }
+
         fn sender(&mut self, _message: u64) -> u64 {
             self.answer(Question::Sender) as u64
         }
@@ -1841,10 +2058,10 @@ mod tests {
         fn saved_group(&mut self, _player: u64, _index: i64) -> u64 {
             0
         }
-        fn group_count(&mut self, _handle: u64) -> i64 {
-            self.answer(Question::Count)
+        fn group_count(&mut self, _handle: u64) -> u32 {
+            self.answer(Question::Count) as u32
         }
-        fn group_unit(&mut self, _handle: u64, index: i64) -> u64 {
+        fn group_unit(&mut self, _handle: u64, index: u32) -> u64 {
             self.answer(Question::At(index)) as u64
         }
         fn group_contains(&mut self, _handle: u64, _unit: u64) -> bool {
@@ -1897,10 +2114,47 @@ mod tests {
         fn option(&mut self, _message: u64, key: i64, value: i64) {
             self.options.push((key, value));
         }
-        fn selection(&mut self, _player: u64, command: FastSelection) -> i64 {
+        fn lock_selection(&mut self, lock: bool) {
+            let command = FastSelection::Lock { lock };
             self.selection.push(command);
-            self.answer(Question::Selection(command))
+            self.answer(Question::Selection(command));
         }
+        fn mark_local_selection(&mut self, local: bool) {
+            let command = FastSelection::MarkLocal { local };
+            self.selection.push(command);
+            self.answer(Question::Selection(command));
+        }
+        fn selection_id(&mut self) -> u8 {
+            let command = FastSelection::CurrentId;
+            self.selection.push(command);
+            self.answer(Question::Selection(command)) as u8
+        }
+        fn last_selection_id(&mut self, _player: u64) -> u8 {
+            let command = FastSelection::LastId;
+            self.selection.push(command);
+            self.answer(Question::Selection(command)) as u8
+        }
+        fn set_last_selection_id(&mut self, _player: u64, id: u8) {
+            let command = FastSelection::SetLastId { id };
+            self.selection.push(command);
+            self.answer(Question::Selection(command));
+        }
+        fn copy_selection(&mut self, _player: u64) {
+            let command = FastSelection::Copy;
+            self.selection.push(command);
+            self.answer(Question::Selection(command));
+        }
+        fn reset_selection(&mut self, _player: u64) {
+            let command = FastSelection::Reset;
+            self.selection.push(command);
+            self.answer(Question::Selection(command));
+        }
+        fn disable_jit(&mut self, _player: u64) {
+            let command = FastSelection::JitOff;
+            self.selection.push(command);
+            self.answer(Question::Selection(command));
+        }
+
         fn can_place(&mut self, _player: u64, _kind: i64, _at: [i64; 2], tile: [i64; 2]) -> bool {
             self.tiles.push((tile[0], tile[1]));
             self.answer(Question::CanPlace) != 0
@@ -2140,17 +2394,26 @@ mod tests {
         player.saved.mResourceCaps[4] = 750;
         let handle = player.as_handle();
         assert!(world.set_player(player_id, player).is_none());
-        let resource = |index| Fact::Player { handle, field: PlayerField::Resource, index };
-        assert_eq!(resource(4).read_in(&world), Some(750));
-        assert_eq!(resource(usize::MAX).read_in(&world), None);
-        assert_eq!(resource(4).read_in(&crate::World::new()), None);
+        assert_eq!(View(&world).resource(handle, 4), 750);
+        assert_eq!(View(&world).resource(handle, usize::MAX), 0);
+        assert_eq!(View(&crate::World::new()).resource(handle, 4), 0);
 
         let mut unit = Box::new(crate::world::unit::Unit::new(true));
         unit.rts.mPlayer = Some(player_id);
         let (_, handle) = world.units_mut().insert(unit, false);
-        let owner = || Fact::Unit { handle, field: UnitField::Owner };
-        assert_eq!(owner().read_in(&world), Some(world.player_handle(player_id) as i64));
-        assert_eq!(owner().read_in(&crate::World::new()), None);
+        assert_eq!(View(&world).owner(handle), world.player_handle(player_id));
+        assert_eq!(View(&crate::World::new()).owner(handle), 0);
+    }
+
+    #[test]
+    fn loading_response_byte_wraps_but_the_completion_check_does_not() {
+        let mut host = Script::default()
+            .on(Question::Network(NetworkField::IsServer), 1)
+            .on(Question::Network(NetworkField::LoadResponses), 255)
+            .on(Question::Network(NetworkField::Humans), 0);
+        let mut r = record(t::START_LOADING_RESPONSE, &[(1, &[211]), (2, &[0xff])]);
+        run(&mut host, t::START_LOADING_RESPONSE, &mut r, &[]);
+        assert_eq!(host.world, [WorldCommand::LoadResponses { count: 0 }]);
     }
 
     #[test]

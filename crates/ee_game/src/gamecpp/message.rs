@@ -909,7 +909,7 @@ pub fn msg_world_act(m: P, command: WorldCommand) {
             ee_net::net::ffi_server::ee_net_sv_clear_send_to_slot_array(super::net::global().server);
         }
         WorldCommand::LoadResponses { count } => {
-            with_host_tail(|t| t.mNumLoadResponses = count as u8);
+            with_host_tail(|t| t.mNumLoadResponses = count);
         }
         WorldCommand::SendToSlot { player, index } => {
             let to = super::session_objs::ee_gamecpp_server_send_to_slot(index as u8) as i64;
@@ -1313,65 +1313,32 @@ fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTai
     with_server_tail(super::globals::get!(gCommunications) as P, f)
 }
 
-/// the communications object's fast-selection state (the server's or the client's).
-pub fn msg_selection(command: FastSelection, pl: P) -> i64 {
-    let server = crate::gamecpp::net::global().is_server();
-    match command {
-        FastSelection::Lock { lock } => {
-            md::fast_selection_lock(lock);
-        }
-        FastSelection::MarkLocal { local } => {
-            crate::gamecpp::records::world(world()).mExecutingLocalSelection = local;
-        }
-        FastSelection::CurrentId | FastSelection::LastId | FastSelection::SetLastId { .. } => {
-            let idx = prts(pl).mPlayerID as u8 as usize;
-            let update = |current: u8, ids: &mut [u8; 16]| match command {
-                FastSelection::CurrentId => i64::from(current),
-                FastSelection::LastId => i64::from(ids[idx]),
-                FastSelection::SetLastId { id } => {
-                    ids[idx] = id;
-                    0
-                }
-                _ => unreachable!(),
-            };
-            let comms = super::globals::get!(gCommunications) as P;
-            return if server {
-                with_server_tail(comms, |t| update(t.mFastSelectionID, &mut t.mFastSelection))
-            } else {
-                with_client_tail(comms, |t| update(t.mFastSelectionID, &mut t.mFastSelection))
-            };
-        }
-        FastSelection::Copy => {
-            let (selection, viewed) = selected_group_and_viewed(pl);
-            group_obj::copy_selection(
-                &mut gh::GameGroups,
-                group(selection),
-                group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
-            );
-            ee_sim::units::player_body::set_selected_viewed_unit(
-                &mut ee_sim::units::group_host::GameGroups,
-                pl as u64,
-                viewed,
-            );
-        }
-        FastSelection::Reset => {
-            unselect_all(pl);
-            group_obj::copy_selection(
-                &mut gh::GameGroups,
-                group(selected_group(pl)),
-                group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
-            );
-        }
-        FastSelection::JitOff => {
-            if pfields(pl).mJITManufacturing {
-                pfields(pl).mJITManufacturing = false;
-                if pl == current() {
-                    md::ui_update_jit();
-                }
-            }
+pub(super) fn copy_local_selection(pl: P) {
+    let (selection, viewed) = selected_group_and_viewed(pl);
+    group_obj::copy_selection(
+        &mut gh::GameGroups,
+        group(selection),
+        group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
+    );
+    ee_sim::units::player_body::set_selected_viewed_unit(&mut ee_sim::units::group_host::GameGroups, pl as u64, viewed);
+}
+
+pub(super) fn reset_local_selection(pl: P) {
+    unselect_all(pl);
+    group_obj::copy_selection(
+        &mut gh::GameGroups,
+        group(selected_group(pl)),
+        group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
+    );
+}
+
+pub(super) fn disable_player_jit(pl: P) {
+    if pfields(pl).mJITManufacturing {
+        pfields(pl).mJITManufacturing = false;
+        if pl == current() {
+            md::ui_update_jit();
         }
     }
-    0
 }
 
 /// EESendGroupCommand: the local command markers of a group order (move 0xb8, attack 0xb9, target 0xba, unload
