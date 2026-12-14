@@ -9,6 +9,8 @@ pub trait EffectBindings {
     fn unit_action(action: crate::units::uu_body::UnitAction);
     fn acknowledge(player: u64, sound: u64);
     fn play_creation_sound(sound: u64);
+    fn scenario_sound(index: u32) -> usize;
+    fn play_scenario_sound(sound: usize);
     fn sound_path() -> Vec<u8>;
     fn load_sound(path: &[u8]) -> (u32, u32);
     fn chat_log(text: &[u8], color: u32);
