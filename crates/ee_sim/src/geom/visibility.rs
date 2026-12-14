@@ -1,19 +1,13 @@
-//! `GEPhysicalModel`'s per-triangle tests (`GEPhysicalModel.cpp`): a line against one model triangle (the inner step
-//! of `Intersects(location, model, frame, line, ...)`) and a triangle's bounding box (`ComputeTriangleBox`, the
-//! model-against-model test's step). The C++ keeps the walks over the model, its materials, sub-models and vertex
-//! arrays, and calls these per triangle.
-//!
-//! Units ask whether a projectile's line meets a target's model (`EEUnitClass.cpp`), so this is simulation code
-//! (RUST_PLAN 2.1): the C++'s operations in its order, through the same `ee_ge` functions the C++ math forwards to.
+//! Shared physical model visibility tests for rendering, picking and sound updates.
 
-use crate::ge::viewport::GeViewport;
+use crate::geom::viewport::GeViewport;
+use crate::world::unit::ModelVolumes;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
-use ee_sim::world::unit::ModelVolumes;
 
 /// `GEPhysicalModel::Intersects(viewport, orthographic)`: whether a model placed at `location` with `scale`, at a
 /// frame with `internal` transform, `center`, bounding `radius` and `bbox`, can be visible in the viewport: its
 /// bounding sphere against the four side planes and the clip distances, or (orthographic) its box against the
-/// orthographic rectangle. The graphics thread and the unit picker call it (not the simulation).
+/// orthographic rectangle.
 #[allow(clippy::too_many_arguments)]
 pub fn model_visible(
     location: &GeTransformation,

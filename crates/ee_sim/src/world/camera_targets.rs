@@ -2,6 +2,8 @@
 //! reference. The holder releases it before publishing the empty slot.
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use crate::geom::viewport::GeViewport;
+
 const NONE: u32 = u32::MAX;
 
 #[derive(Debug)]
@@ -10,6 +12,7 @@ pub struct CameraTargets {
     free: AtomicBool,
     following: AtomicBool,
     reset_target: AtomicBool,
+    projection: std::sync::RwLock<(GeViewport, bool)>,
 }
 
 impl Default for CameraTargets {
@@ -19,11 +22,22 @@ impl Default for CameraTargets {
             free: AtomicBool::new(false),
             following: AtomicBool::new(false),
             reset_target: AtomicBool::new(false),
+            projection: Default::default(),
         }
     }
 }
 
 impl CameraTargets {
+    /// The game viewport and projection mode are changed together. Readers
+    /// never retain a lock while accessing models, sound or the world.
+    pub fn projection(&self) -> (GeViewport, bool) {
+        *self.projection.read().unwrap()
+    }
+
+    pub fn set_projection(&self, viewport: GeViewport, orthographic: bool) {
+        *self.projection.write().unwrap() = (viewport, orthographic);
+    }
+
     pub fn free(&self) -> bool {
         self.free.load(Ordering::Relaxed)
     }
