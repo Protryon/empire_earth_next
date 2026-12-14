@@ -82,8 +82,8 @@ fn taking_off_the_map_walks_the_parts_and_the_viewers() {
     // players 1 and 2 of three, for each of the two parts
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PLAYER_VIEWS)), 4);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PLAYER_UPDATE_SELECTION)), 2, "the second part is viewed");
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_START_ACTION), 0, 5000)));
-    assert_eq!(h.ops().last(), Some(&Trace::Other(EE_UNITS_CU_RELEASE_FIRE_EFFECT)));
+    assert!(h.log.contains(&(Trace::StartAction, 0, 5000)));
+    assert_eq!(h.ops().last(), Some(&Trace::ReleaseFireEffect));
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn the_water_state_by_level_or_kind() {
     let base = || {
         Mock::default()
             .answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 4)
-            .answer(Trace::Other(EE_UNITS_CU_TILE), 0, 5)
+            .answer(Trace::UnitTile, 0, 5)
             .answer(Trace::TileTerrain, 5, 10)
     };
     let mut h = base().answer(Trace::TileLevel, 5, 1).answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 2);
@@ -159,8 +159,8 @@ fn disabling_an_air_base_and_the_time_warp() {
 fn the_camouflage_clock() {
     let base = || {
         Mock::default()
-            .answer(Trace::Other(EE_UNITS_CU_HAS_CAMOUFLAGE), 0, 1)
-            .answer(Trace::Other(EE_UNITS_CU_CAMOUFLAGE_SET), 0, 40)
+            .answer(Trace::HasCamouflage, 0, 1)
+            .answer(Trace::CamouflageSet, 0, 40)
             .answer(Trace::Other(EE_UNITS_CU_SET_HAS_TYPE), 40, 1)
             .answer(Trace::Read(Query::VitalBuildings), 0, 1)
             .answer(Trace::CamouflageTiming, 0, 77)
@@ -173,7 +173,7 @@ fn the_camouflage_clock() {
     assert_eq!(h.count(Trace::SetClearCloaked), 1);
     let mut h = Mock::default();
     update_camouflage(&mut h, 1, 5000);
-    assert_eq!(h.ops(), [Trace::Other(EE_UNITS_CU_HAS_CAMOUFLAGE), Trace::SetCamouflageTimer, Trace::SetU32C]);
+    assert_eq!(h.ops(), [Trace::HasCamouflage, Trace::SetCamouflageTimer, Trace::SetU32C]);
 }
 
 #[test]
@@ -206,10 +206,10 @@ fn play_effect_switches_the_research_media() {
 fn halt_flee_link_and_clear() {
     let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::Circles)), 0, 1);
     halt(&mut h, 1);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_START_ACTION), 0, 1008)));
+    assert!(h.log.contains(&(Trace::StartAction, 0, 1008)));
     let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_RANDOM_POINT_AHEAD), 0, 1);
     flee_after_calamity(&mut h, 1, 0);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_START_ACTION), 0, 8000)));
+    assert!(h.log.contains(&(Trace::StartAction, 0, 8000)));
     let mut h =
         Mock::default().answer(Trace::Read(Query::PreviousPart), 0, 4).answer(Trace::Read(Query::PreviousNext), 0, 1);
     link_part(&mut h, 1, 6);

@@ -17,12 +17,6 @@ use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 /// `mPlayer->RefundTechnology(node a, GetUnitClass()->mUnitType, 1.0f)`
 pub const EE_UNITS_CU_REFUND_ONE: i32 = 211;
 
-/// unit `a`'s `Reference()`
-pub const EE_UNITS_CU_REFERENCE: i32 = 230;
-
-/// complex unit `a`'s `TakeOffMap()`
-pub const EE_UNITS_CU_TAKE_OFF_MAP: i32 = 233;
-
 /// off-map info `a`'s `mReason = b`
 pub const EE_UNITS_CU_SET_OFF_MAP_REASON: i32 = 235;
 
@@ -50,14 +44,9 @@ pub const EE_UNITS_CU_UNIT_SET_PLANET: i32 = 264;
 
 /// complex unit `a`'s `StartAction(b)`
 pub const EE_UNITS_CU_UNIT_START_ACTION: i32 = 271;
-/// complex unit `a`'s `mUnitClass->ActionChanged(a)`
-pub const EE_UNITS_CU_UNIT_ACTION_CHANGED: i32 = 272;
 
 /// the transport class's `mUnloadRange` (its bits)
 pub const EE_UNITS_CU_TRANSPORT_UNLOAD_RANGE: i32 = 276;
-
-/// `ReleaseCargo(complex unit a)`
-pub const EE_UNITS_CU_RELEASE_CARGO: i32 = 279;
 
 /// `gUnitSetManager.GetSet(99)->Contains(GetUnitClass()->GetUnitType())`
 pub const EE_UNITS_CU_SET99_HAS_TYPE: i32 = 282;
@@ -66,9 +55,6 @@ pub const EE_UNITS_CU_TRANSPORT_DOMAINS: i32 = 283;
 
 /// the index of unit `a` in `mCitizenBuildQueue` (`std::find`; -1: none)
 pub const EE_UNITS_CU_BUILD_QUEUE_FIND: i32 = 291;
-
-/// `ClearGoals(0)`
-pub const EE_UNITS_CU_CLEAR_GOALS: i32 = 294;
 
 /// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
 const TECH_NONE: i64 = 100000;
@@ -110,10 +96,6 @@ fn s<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64) -> i64 {
 
 fn sa<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64) -> i64 {
     h.cu(op, unit, a, 0, 0, &mut [0.0; 4])
-}
-
-fn sb<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, b: i64) -> i64 {
-    h.cu(op, unit, 0, b, 0, &mut [0.0; 4])
 }
 
 fn sab<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64) -> i64 {
@@ -218,7 +200,7 @@ pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.set_node_allowed(unit, node, true);
     release_queued_hero(h, unit, node);
     sab(h, EE_UNITS_CU_REFUND_TECHNOLOGY, unit, node, i64::from(1.0f32.to_bits()));
-    sb(h, EE_UNITS_CU_PLAY_EFFECT, unit, 100000);
+    h.play_effect(unit, 100000);
     h.write_record(unit, Change::Field(Field::ProductionTime(0)));
 }
 
@@ -268,10 +250,9 @@ pub fn remove_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64
 /// `ReplaceResearch(technology, new)`: the current research's effect switched (a hero counted), the queued
 /// entries of `technology` renamed (or, for no new technology, dropped), from the back.
 pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, new: i64) {
-    use crate::units::cu_body::*;
     let (technology, new) = (long(technology), long(new));
     if long(h.read_record(unit, Query::Research)) == technology {
-        sb(h, EE_UNITS_CU_PLAY_EFFECT, unit, i64::from(new));
+        h.play_effect(unit, i64::from(new));
         if i64::from(new) == TECH_NONE {
             h.write_record(unit, Change::Field(Field::ProductionTime(0)));
         } else {
@@ -352,12 +333,12 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
     }
     h.write_record(unit, Change::Field(Field::CargoRoom(room.wrapping_sub(cost))));
     h.write_record(unit, Change::Link(Link::AppendCargo, cargo));
-    sa(h, EE_UNITS_CU_REFERENCE, unit, cargo);
+    h.reference_other(unit, cargo);
     if h.read_peer(unit, cargo, Query::Container) as u64 != unit {
         h.write_peer(unit, cargo, Change::Link(Link::Container, unit));
         h.reference_unit(unit);
     }
-    sa(h, EE_UNITS_CU_TAKE_OFF_MAP, unit, cargo);
+    h.take_off_map(unit, cargo);
     let info = h.off_map_info(unit, cargo) as u64;
     if info != 0 {
         if h.is_transport(unit) {
@@ -385,7 +366,7 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bo
     h.write_record(unit, Change::Field(Field::GarrisonCount(count.wrapping_add(cost))));
     let population = long(h.read_record(unit, Query::GarrisonPopulation));
     h.write_record(unit, Change::Field(Field::GarrisonPopulation(population.wrapping_add(value))));
-    sa(h, EE_UNITS_CU_TAKE_OFF_MAP, unit, cargo);
+    h.take_off_map(unit, cargo);
     let info = h.off_map_info(unit, cargo) as u64;
     if info != 0 {
         sab(h, EE_UNITS_CU_SET_OFF_MAP_REASON, unit, info, 7);
@@ -492,7 +473,7 @@ pub fn replace_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u6
     let room = room.wrapping_sub(cost);
     h.write_record(unit, Change::Field(Field::CargoRoom(room)));
     h.write_record(unit, Change::Field(Field::CargoRoom(if room > 0 { room } else { 0 })));
-    sa(h, EE_UNITS_CU_REFERENCE, unit, new);
+    h.reference_other(unit, new);
     if h.read_peer(unit, new, Query::Container) as u64 != unit {
         h.write_peer(unit, new, Change::Link(Link::Container, unit));
         h.reference_unit(unit);
@@ -546,7 +527,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
                 && h.read_peer(unit, cargo, Query::Class(ClassField::UnitType)) != UNIT_TYPE_SP15_SPACE_FIGHTER))
     {
         sab(h, EE_UNITS_CU_UNIT_START_ACTION, unit, cargo, ACTION_IDLE);
-        sa(h, EE_UNITS_CU_UNIT_ACTION_CHANGED, unit, cargo);
+        h.unit_action_changed(unit, cargo);
     }
     let category = h.read_peer(unit, cargo, Query::Class(ClassField::Category));
     if h.read_peer(unit, cargo, Query::IsHuman) != 0 || !citizen(category) {
@@ -623,7 +604,7 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
                 }
             }
         } else {
-            sa(h, EE_UNITS_CU_RELEASE_CARGO, unit, cargo);
+            h.release_cargo(unit, cargo);
         }
         i -= 1;
     }
@@ -644,7 +625,7 @@ pub fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u6
         return false;
     }
     if long(h.read_peer(unit, cargo, Query::HitPoints)) <= 0 {
-        sa(h, EE_UNITS_CU_RELEASE_CARGO, unit, cargo);
+        h.release_cargo(unit, cargo);
         return true;
     }
     let rings = unload_rings(h, unit, transport);
@@ -670,19 +651,18 @@ pub fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u6
 /// `OrderRepair(target)`: the citizen's current build target kept first, its goals dropped, idle, `target` first in
 /// its build queue (referenced once).
 pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    use crate::units::cu_body::*;
     if h.goal_is_build(unit) {
         let current = h.build_goal_target(unit) as u64;
-        sa(h, EE_UNITS_CU_REFERENCE, unit, current);
+        h.reference_other(unit, current);
         h.write_record(unit, Change::Link(Link::PrependTarget, current));
     }
     h.drop_finished_goals(unit);
-    s(h, EE_UNITS_CU_CLEAR_GOALS, unit);
-    sb(h, EE_UNITS_CU_START_ACTION, unit, ACTION_IDLE);
-    s(h, EE_UNITS_CU_ACTION_CHANGED, unit);
+    h.clear_goals(unit);
+    h.start_action(unit, ACTION_IDLE);
+    h.action_changed(unit);
     let at = sa(h, EE_UNITS_CU_BUILD_QUEUE_FIND, unit, target);
     if at < 0 {
-        sa(h, EE_UNITS_CU_REFERENCE, unit, target);
+        h.reference_other(unit, target);
     } else {
         h.write_record(unit, Change::Field(Field::RemoveTarget(at as usize)));
     }
@@ -693,7 +673,7 @@ pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
 /// `AddBuildTarget(target)`: `target` appended to the build queue unless queued.
 pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     if sa(h, EE_UNITS_CU_BUILD_QUEUE_FIND, unit, target) < 0 {
-        sa(h, EE_UNITS_CU_REFERENCE, unit, target);
+        h.reference_other(unit, target);
         h.write_record(unit, Change::Link(Link::AppendTarget, target));
     }
 }
@@ -701,7 +681,7 @@ pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
 /// `AddContact(other)`: `other` added to the contacts unless there.
 pub fn add_contact<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     if h.read_record(unit, Query::ContactMissing(other)) != 0 {
-        sa(h, EE_UNITS_CU_REFERENCE, unit, other);
+        h.reference_other(unit, other);
         h.write_record(unit, Change::Field(Field::AddContact(other)));
     }
 }

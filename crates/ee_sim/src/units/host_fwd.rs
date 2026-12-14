@@ -761,9 +761,7 @@ pub(in crate::units) fn cu(
         // the world's activation queue
 
         // the civilization powers and the camouflage set
-        EE_UNITS_CU_HAS_CAMOUFLAGE | EE_UNITS_CU_HAS_CAMOUFLAGE_POWER => has_power(unit, POWER_CAMOUFLAGE),
 
-        EE_UNITS_CU_CAMOUFLAGE_SET | EE_UNITS_CU_CAMOUFLAGE_POWER_SET => camouflage_set(0),
         // the world table
 
         // the statistics (mPlayer's, or unit a's mPlayer's), the icon bar post, the preloading posts, the continents
@@ -2069,6 +2067,13 @@ pub(crate) fn lf(op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64> {
 }
 
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
+    fn has_camouflage(&mut self, unit: u64) -> bool {
+        has_power(unit, POWER_CAMOUFLAGE) != 0
+    }
+    fn camouflage_set(&mut self, _unit: u64) -> i64 {
+        camouflage_set(0)
+    }
+
     fn insurance_sound(&mut self, _unit: u64) -> i64 {
         crate::world::game_hooks::shared().sounds.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32)
             as i64

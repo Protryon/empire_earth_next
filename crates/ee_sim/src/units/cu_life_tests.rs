@@ -122,15 +122,12 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
     assert!(h.asked(Trace::Other(EE_UNITS_CU_QUEUE_PUSH_GOAL), 41, 0));
     assert!(h.asked(Trace::Other(EE_UNITS_CU_GOAL_SET_QUEUE_OWNER), 41, 0));
     assert!(h.asked(Trace::Other(EE_UNITS_CU_REPLACE_CARGO_WITH_THIS), 90, other as i64));
-    assert_eq!(
-        h.copies[3],
-        (h.at(Trace::Other(EE_UNITS_CU_UPDATE_CAMOUFLAGE_COMMAND)), CopyStep::Scaled(Default::default()))
-    );
+    assert_eq!(h.copies[3], (h.at(Trace::UpdateCamouflageCommand), CopyStep::Scaled(Default::default())));
     assert_eq!(h.copies[4], (transfer, CopyStep::Movement));
     assert_eq!(h.copies[6], (h.at(Trace::Read(Query::HomeBase)), CopyStep::Production));
     assert_eq!(transfer, h.at(Trace::Other(EE_UNITS_CU_TAKE_OVER_LOAD)));
     assert!(transfer < h.at(Trace::GoalClone));
-    assert_eq!(h.log.last().map(|e| (e.0, e.1)), Some((Trace::Other(EE_UNITS_CU_UNIT_COPY_FROM), 8)));
+    assert_eq!(h.log.last().map(|e| (e.0, e.1)), Some((Trace::UnitCopyFrom, 8)));
     // no human: the behaviour is not tested against the table
     assert_eq!(h.count(Trace::BehaviorIs), 0);
 }
@@ -325,7 +322,7 @@ fn swap_graphic_keeps_the_animation_progress() {
     h.record.mOrbitals.push(EeUnitsOrbital { angle: 1.5, ..Default::default() });
 
     swap_graphic(&mut h, 1, old, new);
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_ANIMATION_FRAME), 0, 110));
+    assert!(h.asked(Trace::SetAnimationFrame, 0, 110));
     assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_NEXT_FRAME), 0, 111));
     assert_eq!(h.record.mTurretAngles, [0.25, 0.0, 0.0]);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (1, 1));
@@ -336,7 +333,7 @@ fn swap_graphic_keeps_the_animation_progress() {
 #[test]
 fn clear_goals_stops_at_a_suiting_goal() {
     let mut h = Mock::default()
-        .answer(Trace::Other(EE_UNITS_CU_GOAL_QUEUE_COUNT), 0, 0, 1)
+        .answer(Trace::GoalQueueCount, 0, 0, 1)
         .sequence(Trace::Other(EE_UNITS_CU_QUEUE_GOAL_COUNT), 0, 0, &[2, 1])
         .answer(Trace::Other(EE_UNITS_CU_QUEUE_FRONT_GOAL), 0, 0, 44)
         .answer(Trace::GoalSuits, 44, 0, 1);
@@ -348,17 +345,14 @@ fn clear_goals_stops_at_a_suiting_goal() {
     // a queue past the count: only the resource cleared
     let mut h = Mock::default();
     clear_goals(&mut h, 1, 3);
-    assert_eq!(
-        h.ops(),
-        [Trace::Other(EE_UNITS_CU_CLEAR_GATHERED_RESOURCE), Trace::Other(EE_UNITS_CU_GOAL_QUEUE_COUNT)]
-    );
+    assert_eq!(h.ops(), [Trace::ClearGatheredResource, Trace::GoalQueueCount]);
 }
 
 #[test]
 fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_COMMAND_KIND), 0, 0, ACTION_IDLE)
+        .answer(Trace::CommandType, 0, 0, ACTION_IDLE)
         .answer(Trace::Read(Query::MaxVelocity), 0, 0, bits(2.0))
         .answer(Trace::Read(Query::Friend(0)), 9, 0, 1)
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::TileSize)), 50, 0, 1)
@@ -372,11 +366,11 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
     let goal = h.log.iter().find(|e| e.0 == Trace::Other(EE_UNITS_CU_NEW_LOCATION_GOAL)).unwrap();
     assert_eq!((goal.4[0], goal.4[1]), (11.5, 12.5));
     assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_GOAL), 77, 0));
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_START_ACTION), 0, ACTION_PREPARE_TO_MOVE));
+    assert!(h.asked(Trace::StartAction, 0, ACTION_PREPARE_TO_MOVE));
     // an enemy's footprint does not move it
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_COMMAND_KIND), 0, 0, ACTION_IDLE)
+        .answer(Trace::CommandType, 0, 0, ACTION_IDLE)
         .answer(Trace::Read(Query::MaxVelocity), 0, 0, bits(2.0));
     assert!(!step_aside(&mut h, 1, 9, 50, 10, 10, false));
     assert_eq!(h.count(Trace::ScratchTilesShuffle), 0);
@@ -453,12 +447,12 @@ fn the_checksum_sums_the_selected_parts_as_longs() {
     let x = i64::from((-1.0f32).to_bits() as i32);
     assert_eq!(get_checksum(&mut h, 1, 3), (100 + 17 + 1 + x) as i32 as i64);
     // the goals and effects only with their flags
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_GOAL_QUEUE_COUNT)), 0);
+    assert_eq!(h.count(Trace::GoalQueueCount), 0);
     let mut h = Mock::default()
-        .sequence(Trace::Other(EE_UNITS_CU_GOAL_QUEUE_COUNT), 0, 0, &[1, 1])
+        .sequence(Trace::GoalQueueCount, 0, 0, &[1, 1])
         .answer(Trace::Other(EE_UNITS_CU_QUEUE_GOAL_COUNT), 0, 0, 2)
         .answer(Trace::Other(EE_UNITS_CU_GOAL_CHECKSUM), 0, 0, 5)
-        .sequence(Trace::Other(EE_UNITS_CU_AREA_EFFECT_COUNT), 0, 0, &[1, 1])
+        .sequence(Trace::GeneratedCount, 0, 0, &[1, 1])
         .answer(Trace::Other(EE_UNITS_CU_AREA_EFFECT_CHECKSUM), 0, 0, 7);
     assert_eq!(get_checksum(&mut h, 1, 0x28), 17);
 }
