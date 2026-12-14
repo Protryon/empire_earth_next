@@ -9,13 +9,8 @@ use crate::units::player_areas::{
     EE_UNITS_PLAYER_TOWNS, EE_UNITS_PLAYER_TOWN_MERGE, EE_UNITS_PLAYER_TOWN_PATROL,
 };
 use crate::units::player_split::{EE_UNITS_PLAYER_X_FIRST_UNIT, EE_UNITS_PLAYER_X_NEXT_UNIT};
-use crate::units::player_units::EE_UNITS_PLAYER_PULSE_EXPLORATION;
 
 // ---- the one-statement operations (EEPlayerHost's cases)
-/// the exploration power's `mAmount` into `f[0]` (answered in Rust: the civ powers' table)
-pub const EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT: i32 = 416;
-/// `PulseSight(true, f[0], unit i[0]'s mUnitID)`
-pub const EE_UNITS_PLAYER_X_PULSE_SIGHT: i32 = 417;
 /// a new town (`new EETown(this, ++gWorld.mTownIDCounter)`), a new herd of unit `i[0]`'s animal (`new EEHerd(this,
 /// mAnimalID, ++gWorld.mHerdIDCounter)`)
 pub const EE_UNITS_PLAYER_X_TOWN_NEW: i32 = 424;
@@ -77,13 +72,6 @@ fn ask(f: Call, op: i32, args: &[i64]) -> i64 {
     f(op, &mut io)
 }
 
-fn askf(f: Call, op: i32, args: &[i64]) -> f32 {
-    let mut io = EeUnitsPlayerIo::default();
-    io.i[..args.len()].copy_from_slice(args);
-    f(op, &mut io);
-    io.f[0]
-}
-
 fn unpack(v: i64) -> (i64, i64) {
     ((v >> 32) as i32 as i64, v as i32 as i64)
 }
@@ -115,14 +103,6 @@ pub(crate) fn town_repatrol(town: i64, old: &[i64], f: Call) {
 pub(crate) fn split(op: i32, io: &mut EeUnitsPlayerIo, f: Call) -> Option<i64> {
     let a = io.i;
     match op {
-        EE_UNITS_PLAYER_PULSE_EXPLORATION => {
-            let amount = askf(f, EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT, &[]);
-            let mut call = EeUnitsPlayerIo::default();
-            call.i[0] = a[0];
-            call.f[0] = amount;
-            f(EE_UNITS_PLAYER_X_PULSE_SIGHT, &mut call);
-            Some(0)
-        }
         EE_UNITS_PLAYER_AREA_NEW => {
             let town = a[0] == EE_UNITS_PLAYER_TOWNS;
             let x = |t: i32, h: i32| if town { t } else { h };

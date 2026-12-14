@@ -554,16 +554,11 @@ pub fn player_op(p: u64, list: u32, op: ListOp) -> u64 {
 /// on player `p`'s lists, `i` the operation's arguments (a player 0 is `p`); None for the others.
 #[cfg(not(test))]
 pub fn answer_player(p: u64, op: i32, i: &[i64; 8]) -> Option<i64> {
-    use crate::units::player_split::{EE_UNITS_PLAYER_X_WONDERS_ADD, EE_UNITS_PLAYER_X_WONDERS_REMOVE};
     use crate::units::player_split_more::{
         EE_UNITS_PLAYER_X_HERDS_ERASE, EE_UNITS_PLAYER_X_HERDS_PUSH, EE_UNITS_PLAYER_X_TOWNS_ERASE,
         EE_UNITS_PLAYER_X_TOWNS_PUSH,
     };
-    use crate::units::player_units::EE_UNITS_PLAYER_REMOVE_SITE;
     let (player, list, op) = match op {
-        EE_UNITS_PLAYER_REMOVE_SITE => (p, EE_UNITS_LISTS_SITES, ListOp::Remove(i[0] as u64)),
-        EE_UNITS_PLAYER_X_WONDERS_ADD => (p, EE_UNITS_LISTS_WONDERS, ListOp::Add(i[0] as u64)),
-        EE_UNITS_PLAYER_X_WONDERS_REMOVE => (p, EE_UNITS_LISTS_WONDERS, ListOp::Remove(i[0] as u64)),
         EE_UNITS_PLAYER_X_TOWNS_PUSH => (p, EE_UNITS_LISTS_TOWNS, ListOp::Add(i[0] as u64)),
         EE_UNITS_PLAYER_X_HERDS_PUSH => (p, EE_UNITS_LISTS_HERDS, ListOp::Add(i[0] as u64)),
         EE_UNITS_PLAYER_X_TOWNS_ERASE => (p, EE_UNITS_LISTS_TOWNS, ListOp::EraseAt(i[0] as usize)),

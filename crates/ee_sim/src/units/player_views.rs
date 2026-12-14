@@ -1,6 +1,6 @@
 //! The player host's plain operations answered through the world views (the object-storage plan's lane P): the
 //! reads of a unit, its class and complex unit, the player and the world that `EEPlayerHost` (EEPlayer.cpp) used to
-//! answer. [`FnHost`](crate::units::player::FnHost) asks [`answer`] before calling the C++; the other operations
+//! answer. [`FnHost`](crate::units::player::EeUnitsPlayerRefs) asks [`answer`] before calling the C++; the other operations
 //! (virtuals, the towns and herds, the tech tree, the RNG, the sound and UI) stay host calls. The unit tests' hosts
 //! answer every operation themselves, so the bodies' tests are unchanged.
 
@@ -10,7 +10,6 @@ use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_B
 use crate::units::patrol_group::{game_dereference, game_last, game_remove, reference};
 use crate::units::player::EeUnitsPlayerIo;
 use crate::units::player_areas::{EE_UNITS_PLAYER_AREA_AT, EE_UNITS_PLAYER_AREA_COUNT};
-use crate::units::player_split_more::EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT;
 #[cfg(not(test))]
 use crate::units::player_split_more::{
     EE_UNITS_PLAYER_X_PG_DEREFERENCE, EE_UNITS_PLAYER_X_PG_LAST, EE_UNITS_PLAYER_X_PG_REFERENCE,
@@ -18,9 +17,6 @@ use crate::units::player_split_more::{
 };
 use crate::units::player_units::EeUnitsPlayerUnit;
 use crate::world::{ClassView, UnitView, WorldView};
-
-/// `kCivPowerExploration`
-const POWER_EXPLORATION: i32 = 0x2c;
 
 /// `GetPopulationCost()`: every class kind's body is `mWeight`
 fn population(c: &ClassView<'_>) -> i32 {
@@ -116,10 +112,6 @@ pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
         let (a0, a1) = (io.i[0], io.i[1]);
         Some(match op {
             EE_UNITS_PLAYER_AREA_COUNT => (if a0 == 0 { me.towns_len() } else { me.herds_len() }) as i64,
-            EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT => {
-                io.f[0] = crate::tech::civ::with_tables(|t| t.power(POWER_EXPLORATION).map_or(0.0, |p| p.mAmount));
-                0
-            }
             // the patrol groups (patrol_group.rs)
             #[cfg(not(test))]
             EE_UNITS_PLAYER_X_PG_LAST => game_last(a0 as u64) as i64,
