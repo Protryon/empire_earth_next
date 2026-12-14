@@ -156,17 +156,10 @@ mod game {
             pg::EE_CP_PLACE_EPOCH
             | pg::EE_CP_PLACE_RANGE
             | pg::EE_CP_CENTER_EFFECT_TEMPLATES
-            | pg::EE_CP_PLACE_TECH_KIND
             | pg::EE_CP_PLACE_OWN_UNITS
             | pg::EE_CP_PLACE_NATURE_UNITS
             | pg::EE_CP_PLACE_HAS_PLAYER0
-            | pg::EE_CP_PLAYER_HUMAN
             | pg::EE_CP_PLACE_TOWNS => crate::cp::cp_world(|w| {
-                if op == pg::EE_CP_PLAYER_HUMAN {
-                    return crate::ids::PlayerId::from_index(v0 as usize)
-                        .and_then(|id| w.player(id))
-                        .map_or(-1, |p| i64::from(p.is_human()));
-                }
                 let nature = matches!(op, pg::EE_CP_PLACE_NATURE_UNITS | pg::EE_CP_PLACE_HAS_PLAYER0);
                 let owner = if nature {
                     crate::ids::PlayerId::from_index(0).and_then(|id| w.player(id))
@@ -178,11 +171,6 @@ mod game {
                     pg::EE_CP_PLACE_HAS_PLAYER0 => i64::from(owner.is_some()),
                     pg::EE_CP_PLACE_EPOCH => {
                         tree.and_then(|id| w.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch as i64)
-                    }
-                    pg::EE_CP_PLACE_TECH_KIND => {
-                        let Some(id) = tree.and_then(|t| w.tech().tree_get(t, v0 as i32)) else { return 0 };
-                        io.v[0] = w.tech().node_data(id).map_or(0, |d| d.fields.mKind as i64);
-                        1
                     }
                     pg::EE_CP_PLACE_RANGE | pg::EE_CP_CENTER_EFFECT_TEMPLATES => {
                         let upgrade = owner
@@ -321,16 +309,6 @@ mod game {
                             == AREA_EFFECT_MORALE_FROM_BUILDINGS
                     })
                     .unwrap_or(0)
-            }
-            // the id of the path area at tile (v0, v1), 0 for none (GetPathAreaAt's CNTQ record as the C++ asked it)
-            pg::EE_CP_PLAYER_PATH_AREA_ID => {
-                let Some(r) = crate::astar::world_view::cm() else { return Some(0) };
-                let area = r.area_at(crate::astar::cm_queries::CmArea::PathArea, v0 as i32, v1 as i32);
-                if area == 0 {
-                    0
-                } else {
-                    crate::astar::objects::with_path_area(area, |p| i64::from(p.id)).unwrap_or(0)
-                }
             }
             pg::EE_CP_CENTER_DISTANCE_TO_UNIT => {
                 io.f[0] = distance_squared_to_unit(a, b);
