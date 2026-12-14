@@ -148,10 +148,10 @@ impl ActionReads<'_> {
                     );
                 }
                 _ => {
-                    crate::units::uc_rest::game::call(
-                        crate::units::uc_rest::EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_PATH,
-                        pair,
-                        (0, 0, 0),
+                    crate::units::uc_rest::helicopter_priest_path(
+                        &mut crate::units::uc_body::game::Game::default(),
+                        pair.0,
+                        pair.1,
                     );
                 }
             }

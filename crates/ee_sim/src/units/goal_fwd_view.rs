@@ -235,12 +235,11 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 let (x, y) = (io.i[0] as i32 as i32, io.i[1] as i32 as i32);
                 i64::from(crate::units::ucn_noted::ee_units_ucn_can_unload_at(class_of(a), a, x, y))
             }
-            goal_split::EE_UNITS_GOAL_HOST_X_TILE_FREE => {
-                let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_TILE_FREE;
-                let (x, y) = (io.i[0] as i32 as u32 as i64, io.i[1] as i32 as u32 as i64);
-                let r = crate::units::uc_rest::game::call(w, (0, a), (0, x, y));
-                i64::from(r != 0)
-            }
+            goal_split::EE_UNITS_GOAL_HOST_X_TILE_FREE => i64::from(crate::units::uc_rest::tile_free(
+                &mut crate::units::uc_body::game::Game::default(),
+                io.i[0] as u32,
+                io.i[1] as u32,
+            )),
             // `FindUnloadNear(unit, unit->GetCargo(0), &tiles[0], &tiles[1], &tiles[2])` (tiles in `io.i[0..6]`)
             goal_split::EE_UNITS_GOAL_HOST_X_CAN_UNLOAD_NEAR => {
                 let t0 = [io.i[0] as i32, io.i[1] as i32];
@@ -358,9 +357,13 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             }
             rust_goal::EE_UNITS_GOAL_HOST_IN_WORK_REACH => i64::from(crate::combat::cg_query::cgq_in_work_reach(a, b)),
             crate::combat::goal_objects::EE_COMBAT_G_CAN_REACH_TILE => {
-                let w = crate::units::cu_world::EE_UNITS_CU_DO_CAN_REACH_TILE;
                 let (x, y) = (io.i[0] as i32 as i64, io.i[1] as i32 as i64);
-                i64::from(crate::units::cu_body::game::ee_units_cu_body(w, p(a), x, y, 0) != 0)
+                i64::from(crate::units::cu_world::can_reach_tile(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    a,
+                    x,
+                    y,
+                ))
             }
             crate::combat::goal_dispatch::EE_COMBAT_G_STEP => {
                 crate::combat::cg_goal::game::ee_units_cg_step(io.i[0] as i32, a, io.i[2] as u64, io.i[1] as u64);

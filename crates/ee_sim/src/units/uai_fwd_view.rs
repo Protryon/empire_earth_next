@@ -4,6 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::GeTransformation;
 use std::ffi::c_void;
 
@@ -12,8 +13,7 @@ use crate::units::cls_condition::{
     EeUnitsCondIo, EE_UNITS_COND_CAN_BE_ATTACKED, EE_UNITS_COND_CAN_CONVERT, EE_UNITS_COND_DAMAGE_FACTOR,
     EE_UNITS_COND_DISTANCE_3D, EE_UNITS_COND_ENEMY_IN_RANGE, EE_UNITS_COND_HIT_DISTANCE, EE_UNITS_COND_MAX_VELOCITY,
 };
-use crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION;
-use crate::units::cu_world::EE_UNITS_CU_DO_FIND_PASSENGER;
+
 use crate::units::rec::with_unit;
 use crate::units::uai_cond::{
     EE_UNITS_UAI_ATTACK_GOAL, EE_UNITS_UAI_ATTACK_TARGET, EE_UNITS_UAI_CITIZEN_QUEUE_SIZE, EE_UNITS_UAI_CONVERT_ATTACK,
@@ -42,20 +42,15 @@ pub(crate) fn action_changed(class: u64, unit: u64) -> i64 {
     0
 }
 
-pub(crate) fn cu_body(stmt: i32, unit: u64, args: [i64; 2]) -> i64 {
-    // SAFETY: live complex unit handle
-    crate::units::cu_body::game::ee_units_cu_body(stmt, p(unit), args[0], args[1], 0)
-}
-
 /// `unit->StartAction(action)`
 pub(crate) fn start_action(unit: u64, action: i64) -> i64 {
-    cu_body(EE_UNITS_CU_DO_START_ACTION, unit, [action as i32 as i64, 0]);
+    crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, action as i32 as i64);
     0
 }
 
 /// `unit->FindPassenger(id)`
 pub(crate) fn find_passenger(unit: u64, id: u32) -> i64 {
-    cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, unit, [id as i64, 0])
+    crate::units::cu_world::find_passenger(&mut crate::units::cu_body::game::Game::default(), unit, id as i64) as i64
 }
 
 /// `unit->GetNextWaypointPoint(*point)`
@@ -71,7 +66,7 @@ pub(crate) fn next_waypoint_point(unit: u64, point: &mut [f32; 3]) -> i64 {
 
 /// `unit->DistanceSquared3D(point)`
 fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
-    crate::units::uc_rest::game::call_f(crate::units::uc_rest::EE_UNITS_UC_DO_R_DISTANCE_3D, [0, unit, 0], point)
+    crate::units::uc_rest::game::distance_3d(unit, point)
 }
 
 /// `player->NoticeForeignUnit(unit)`: a player meets another when it first sees a unit of a non-gaia player.
@@ -103,16 +98,7 @@ pub(crate) fn goal_of_kind(goal: usize, kind: u8) -> usize {
 
 /// `EEUGRust::NewAttackUnit(attacker, target, arg, false)`
 pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
-    crate::units::goal_spec::make(&crate::units::goal_spec::GoalPlan {
-        kind: 2,
-        arg,
-        op: crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK,
-        a: attacker,
-        b: target,
-        i: [0; 4],
-        f: [0.0; 4],
-        group_movement: None,
-    }) as usize
+    crate::units::goal_calls::attack(arg, attacker, target, false) as usize
 }
 
 /// The internal transform and bounding box come from one model frame.
@@ -248,9 +234,8 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
         }
         // `EEUGRust::NewBuildRepair(theUnit->GetPlayer(), b, true)`
         EE_UNITS_UAI_NEW_BUILD_REPAIR => {
-            let op = crate::units::rust_goal::EE_UNITS_GOAL_NEW_BUILD;
             let owner = crate::units::cu_fwd_view::owner(a);
-            crate::units::goal_calls::ee_units_goal_new_io(4, true, op, owner, b, None) as usize as i64
+            crate::units::goal_calls::build(true, owner, b) as usize as i64
         }
         EE_UNITS_UAI_ATTACK_GOAL => {
             let goal =
@@ -280,7 +265,7 @@ fn herd_animal_fields(herd: u64) -> ee_data::tables::EeDataAnimalFields {
 }
 
 /// `unit->mGoalState->Call(op, unit)` (`Work`, `Step`, the face-yaw call)
-pub(crate) fn goal_state_call(unit: u64, op: i32) -> i64 {
+pub(crate) fn goal_state_call(unit: u64, op: GoalAction) -> i64 {
     use crate::units::goal_obj::GoalCall;
     let call = crate::units::host_fwd::with_world_unit(unit, |world, u| {
         let goal = u.complex.mGoalState;

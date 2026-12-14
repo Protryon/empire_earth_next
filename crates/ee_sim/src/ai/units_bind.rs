@@ -1697,7 +1697,7 @@ fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         if goal == 0 || crate::units::goal_obj::goal_kind_at(goal as usize) != host_ops::GOAL_GATHER {
             continue;
         }
-        let target = crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS, (0, 0));
+        let target = crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0));
         let id = g.unit(target as u64).filter(|u| u.valid()).map_or(0, |u| u.id() as i32);
         if id != 0 {
             *counts.entry(id).or_insert(0) += 1;

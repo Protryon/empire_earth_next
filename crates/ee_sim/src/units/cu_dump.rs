@@ -37,7 +37,7 @@ fn action_name(action: u32) -> String {
 }
 
 fn write_location(text: &mut String, goal: u64, point: &mut [f32; 3]) {
-    goal_calls::ee_units_goal_point(crate::units::rust_goal::EE_UNITS_GOAL_LOCATION, goal, 0, point, true);
+    goal_calls::ee_units_goal_point(crate::units::rust_goal::GoalAction::Location, goal, 0, point, true);
     for (axis, v) in ['x', 'y', 'z'].into_iter().zip(*point) {
         if v.is_finite() {
             text.push_str(&format!("OUT OF SYNCH DUMP:  Goal Location ({axis}): {:6.6}\n", f64::from(v)));
@@ -207,9 +207,15 @@ pub mod game {
             has_cmd.then(|| action_name(crate::units::unit_geom::with_unit(unit, |u| u.command_type()).unwrap_or(0)));
         text.append_str(&describe_text(action.as_deref(), collision_state, tile, velocity));
         if let Some(goal) = goal {
-            use crate::units::rust_goal::{EeUnitsGoalContext, EE_UNITS_GOAL_DEBUG_LINE};
+            use crate::units::rust_goal::EeUnitsGoalContext;
             let context = EeUnitsGoalContext { text: std::ptr::from_mut(text).cast(), ..Default::default() };
-            crate::units::goal_obj::call_in(EE_UNITS_GOAL_DEBUG_LINE, goal.to_raw(), 0, 0, context);
+            crate::units::goal_obj::call_in(
+                crate::units::rust_goal::GoalAction::DebugLine,
+                goal.to_raw(),
+                0,
+                0,
+                context,
+            );
         }
     }
 }

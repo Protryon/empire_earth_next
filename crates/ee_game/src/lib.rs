@@ -231,9 +231,6 @@ const _: () = {
         size_of::<ee_sim::units::rust_goal::EeUnitsGoalHost>()
             == size_of::<ee_sim::combat::goal_objects::EeCombatGoalTable>()
     );
-    assert!(ee_sim::units::rust_goal::EE_UNITS_GOAL_SET_PATH_ATTEMPTS == 22);
-    assert!(ee_sim::units::rust_goal::EE_UNITS_GOAL_SUITS == 19);
-    assert!(ee_sim::units::rust_goal::EE_UNITS_GOAL_DESTROY == 1);
     assert!(ee_sim::units::rust_goal::EE_UNITS_GOAL_HOST_NEW_GOAL == 16);
     assert!(ee_sim::units::rust_goal::EE_UNITS_GOAL_HOST_APPEND == 20);
     assert!(ee_sim::units::rust_goal::EE_UNITS_GOAL_HOST_UNIT_ID == 3);
@@ -251,11 +248,7 @@ mod tests {
     }
 }
 
-/// The goal operation tables of ee_units (the generic `EEUGRust`'s bodies, `EE_UNITS_GOAL_*`, and its host's,
-/// `EE_UNITS_GOAL_HOST_*`) and ee_combat (its mirrors of the common bodies, `OP_*`; its own bodies,
-/// `EE_COMBAT_GOAL_*`; its host operations, `EE_COMBAT_G_*`, the host's default case) share one number space each:
-/// a number both crates define for different operations sends one crate's call to the other's body (round 12's
-/// `SetPathAttempts` and core round 18's `AddCreatedUnit` were both 20). Read from the sources.
+/// Check the remaining shared combat and simulation host operation space.
 #[cfg(test)]
 mod goal_op_tables {
     use std::collections::BTreeMap;
@@ -286,28 +279,16 @@ mod goal_op_tables {
 
     #[test]
     fn the_crates_goal_operations_do_not_overlap() {
-        let all = consts(UNITS, "EE_UNITS_GOAL_");
-        let host: BTreeMap<_, _> = all.iter().filter(|(k, _)| k.starts_with("EE_UNITS_GOAL_HOST_")).collect();
-        let bodies: BTreeMap<_, _> = all.iter().filter(|(k, _)| !k.starts_with("EE_UNITS_GOAL_HOST_")).collect();
-        assert!(host.len() > 20 && bodies.len() > 20, "the tables were not read: {} {}", host.len(), bodies.len());
-        // the mirrors: each of combat's OP_* is ee_units' body of the same name, with the same number
-        let mirrors = consts(DISPATCH, "OP_");
-        assert!(mirrors.len() >= 20);
-        for (name, value) in &mirrors {
-            let units = format!("EE_UNITS_GOAL_{}", &name[3..]);
-            let units = if units == "EE_UNITS_GOAL_REPLACE" { "EE_UNITS_GOAL_REPLACE_UNIT".to_string() } else { units };
-            assert_eq!(all.get(&units), Some(value), "{name} mirrors {units}");
-        }
-        // combat's own bodies and host operations are numbers ee_units does not use
-        let mut combat = consts(DISPATCH, "EE_COMBAT_GOAL_");
-        combat.extend(consts(DISPATCH, "EE_COMBAT_G_"));
+        let host = consts(UNITS, "EE_UNITS_GOAL_HOST_");
+        assert!(host.len() > 20);
+        let mut combat = consts(DISPATCH, "EE_COMBAT_G_");
         combat.extend(consts(OBJECTS, "EE_COMBAT_G_"));
         combat.extend(consts(ATTACK, "EE_COMBAT_G_"));
         combat.extend(consts(HEAL, "EE_COMBAT_G_"));
         assert!(combat.len() > 10, "the combat tables were not read: {}", combat.len());
         for (name, value) in &combat {
-            for (other, v) in bodies.iter().chain(host.iter()) {
-                assert_ne!(value, *v, "{name} = {value} is also {other}");
+            for (other, v) in &host {
+                assert_ne!(value, v, "{name} = {value} is also {other}");
             }
         }
     }

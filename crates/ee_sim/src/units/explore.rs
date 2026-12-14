@@ -12,6 +12,7 @@
 
 use crate::astar::continent_grid::EePoint;
 use crate::astar::sparse::{PointList, SparseArray};
+use crate::units::rust_goal::GoalAction;
 
 use crate::units::goal_obj::{with_goals, with_goals_mut};
 use crate::units::physics::lrintf;
@@ -341,40 +342,40 @@ pub fn load(goal: u64, host: &mut dyn ExploreHost) -> i32 {
     result
 }
 
-/// The goal's body `op` (rust_goal.rs `EE_UNITS_GOAL_*`).
-pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn ExploreHost) -> i64 {
+/// The goal's body `op` (rust_goal.rs `GoalAction`).
+pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn ExploreHost) -> i64 {
     use crate::units::rust_goal::*;
     match op {
-        EE_UNITS_GOAL_NEW_EXPLORE => create(goal),
-        EE_UNITS_GOAL_DESTROY => destroy(goal),
-        EE_UNITS_GOAL_CLONE => {
+        GoalAction::NewExplore => create(goal),
+        GoalAction::Destroy => destroy(goal),
+        GoalAction::Clone => {
             let copy = host.new_goal(GOAL_EXPLORE, b != 0);
             create(copy);
             return copy as i64;
         }
-        EE_UNITS_GOAL_CHECKSUM => return checksum(goal),
-        EE_UNITS_GOAL_DUMP => dump(goal, host),
-        EE_UNITS_GOAL_DEBUG_TEXT => host.append("Exploring"),
-        EE_UNITS_GOAL_LOCATION | EE_UNITS_GOAL_DESTINATION => {
+        GoalAction::Checksum => return checksum(goal),
+        GoalAction::Dump => dump(goal, host),
+        GoalAction::DebugText => host.append("Exploring"),
+        GoalAction::Location | GoalAction::Destination => {
             let (x, y) = tile(goal);
             let p = host.tile_location(i64::from(x), i64::from(y));
             io.f[..3].copy_from_slice(&p);
-            if op == EE_UNITS_GOAL_DESTINATION {
+            if op == GoalAction::Destination {
                 host.tell_group(a, p);
             }
         }
-        EE_UNITS_GOAL_START_ACTION => return ACTION_FIND_UNEXPLORED_AREA,
-        EE_UNITS_GOAL_START => host.start_action(a, ACTION_FIND_UNEXPLORED_AREA),
-        EE_UNITS_GOAL_STEP => step(goal, a, host),
-        EE_UNITS_GOAL_SAVE => return i64::from(save(goal, host)),
-        EE_UNITS_GOAL_LOAD => return i64::from(load(goal, host)),
-        EE_UNITS_GOAL_EVALUATE => return i64::from(evaluate(goal, b as i64)),
-        EE_UNITS_GOAL_EXPLORE_TILE => {
+        GoalAction::StartAction => return ACTION_FIND_UNEXPLORED_AREA,
+        GoalAction::Start => host.start_action(a, ACTION_FIND_UNEXPLORED_AREA),
+        GoalAction::Step => step(goal, a, host),
+        GoalAction::Save => return i64::from(save(goal, host)),
+        GoalAction::Load => return i64::from(load(goal, host)),
+        GoalAction::Evaluate => return i64::from(evaluate(goal, b as i64)),
+        GoalAction::ExploreTile => {
             let (x, y) = tile(goal);
             io.i[0] = i64::from(x);
             io.i[1] = i64::from(y);
         }
-        EE_UNITS_GOAL_EXPLORE_SET_TILE => {
+        GoalAction::ExploreSetTile => {
             let mut e = get(goal);
             (e.x, e.y) = (io.i[0] as i32, io.i[1] as i32);
             put(goal, e);
@@ -705,20 +706,20 @@ mod tests {
         );
         let mut io = EeUnitsGoalIo::default();
         w.text.clear();
-        body(EE_UNITS_GOAL_DEBUG_TEXT, goal, 0, 0, &mut io, &mut w);
+        body(GoalAction::DebugText, goal, 0, 0, &mut io, &mut w);
         assert_eq!(w.text, "Exploring");
-        body(EE_UNITS_GOAL_LOCATION, goal, 0, 0, &mut io, &mut w);
+        body(GoalAction::Location, goal, 0, 0, &mut io, &mut w);
         assert_eq!(io.f[..3], [11.0, -12.0, 1.0]);
-        body(EE_UNITS_GOAL_EXPLORE_TILE, goal, 0, 0, &mut io, &mut w);
+        body(GoalAction::ExploreTile, goal, 0, 0, &mut io, &mut w);
         assert_eq!(io.i[..2], [11, -12]);
         io.i[..2].copy_from_slice(&[4, 5]);
-        body(EE_UNITS_GOAL_EXPLORE_SET_TILE, other, 0, 0, &mut io, &mut w);
+        body(GoalAction::ExploreSetTile, other, 0, 0, &mut io, &mut w);
         assert_eq!(tile(other), (4, 5));
         // the copy starts afresh
-        let copy = body(EE_UNITS_GOAL_CLONE, goal, 0, 0, &mut io, &mut w) as u64;
+        let copy = body(GoalAction::Clone, goal, 0, 0, &mut io, &mut w) as u64;
         assert_eq!(get(copy), Explore::default());
         w.log.clear();
-        body(EE_UNITS_GOAL_START, goal, 0x900, 0, &mut io, &mut w);
+        body(GoalAction::Start, goal, 0x900, 0, &mut io, &mut w);
         assert_eq!(w.log, ["start 900 11002"]);
         for g in [goal, other, third, copy] {
             destroy(g);

@@ -45,10 +45,7 @@ pub(crate) fn cls_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsC
         EE_UNITS_CLS_MV_SIDESTEP => crate::combat::goal_attack::ee_combat_attack_of(b).sidestep as u32 as i64,
         // `io->f = inUnit->DistanceSquared3D(p)`
         EE_UNITS_CLS_MV_DISTANCE_3D => {
-            let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_DISTANCE_3D;
-            let [x, y, z] = io.p;
-            let unit = a as usize as *mut std::ffi::c_void;
-            io.f = crate::units::uc_rest::game::ee_units_uc_rest_f(w, std::ptr::null_mut(), unit, 0, x, y, z);
+            io.f = crate::units::uc_rest::game::distance_3d(a, io.p);
             0
         }
         // `io->f = class b->GetHeightAt(inUnit, p)`
@@ -70,7 +67,7 @@ pub(crate) fn cls_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsC
         }
         // `goal b->GetExploreTileCenter(p)`
         EE_UNITS_CLS_R_EXPLORE_CENTER => {
-            let w = crate::units::rust_goal::EE_UNITS_GOAL_EXPLORE_TILE;
+            let w = crate::units::rust_goal::GoalAction::ExploreTile;
             crate::units::goal_calls::ee_units_goal_explore_center(w, b, &mut io.p);
             0
         }

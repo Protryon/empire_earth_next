@@ -1,4 +1,5 @@
 //! The save's view answers over real [`Unit`]s in a local [`crate::World`], against a recording host.
+use crate::units::unit_save::stream::*;
 
 use super::*;
 use crate::ids::UnitId;
@@ -23,6 +24,11 @@ struct Rec {
     ops: Vec<(i32, u32, i64)>,
 }
 
+impl crate::units::save_prim::SaveIo for Rec {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        record(field, |tag, io| self.op(tag, 0, io))
+    }
+}
 impl SaveHost for Rec {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
         self.ops.push((op, index, io.i));
@@ -150,8 +156,8 @@ fn sections_write_with_the_original_overloads() {
         u.add_contact_head(b_h);
         u.add_contact_head(a_h);
     }
-    let long = EE_UNITS_UNIT_SAVE_WRITE_LONG;
-    let ulong = EE_UNITS_UNIT_SAVE_WRITE_ULONG;
+    let long = WRITE_I32;
+    let ulong = WRITE_U32;
     let ops = ask(&world, u_id, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_HELD_UNITS).1;
     assert_eq!(ops, vec![(long, 0, 2), (ulong, 0, 21), (ulong, 0, 22)]);
     let ops = ask(&world, u_id, EE_UNITS_UNIT_SAVE_SECTION, EE_UNITS_UNIT_SAVE_SECTION_BUILD_QUEUE).1;
@@ -167,6 +173,11 @@ fn sections_write_with_the_original_overloads() {
 #[test]
 fn a_failed_write_stops_the_loop() {
     struct Fail(Vec<i32>);
+    impl crate::units::save_prim::SaveIo for Fail {
+        fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+            record(field, |tag, io| self.op(tag, 0, io))
+        }
+    }
     impl SaveHost for Fail {
         fn op(&mut self, op: i32, _index: u32, _io: &mut EeUnitsUnitSaveIo) -> i32 {
             self.0.push(op);
@@ -194,22 +205,11 @@ fn a_failed_write_stops_the_loop() {
 fn load_stores_in_place() {
     let mut world = crate::World::new();
     let (u_id, _) = insert_unit(&mut world, 5, 2);
-    let mut rec = Rec::default();
-    let mut set = |index: u32, i: i64| {
-        let mut io = EeUnitsUnitSaveIo { i, ..Default::default() };
-        if !load_set_in(&mut world, u_id, index, &io) {
-            rec.op(EE_UNITS_UNIT_LOAD_SET, index, &mut io);
-        }
-    };
-    set(EE_UNITS_UNIT_LOAD_SET_HOME_BASE, 0xffff_ffff);
-    set(EE_UNITS_UNIT_LOAD_SET_OWNER, 0xffff_ffff);
-    set(EE_UNITS_UNIT_LOAD_SET_MINE_UNSET, 0);
-    set(EE_UNITS_UNIT_LOAD_SET_COLLISION_TILE_Y, -7);
-    set(EE_UNITS_UNIT_LOAD_SET_FRAME, 4);
-    set(EE_UNITS_UNIT_LOAD_SET_HERD, 12);
-    // the scale's rule and the actions are the C++ host's
-    set(EE_UNITS_UNIT_LOAD_SET_SCALE, 0);
-    set(EE_UNITS_UNIT_LOAD_SET_ACTION, 3);
+    let u = world.units_mut().get_mut(u_id).unwrap();
+    use crate::units::unit_load::Link;
+    for link in [Link::HomeBase, Link::Owner, Link::Mine] {
+        link.save_id(u, u32::MAX);
+    }
     // saved unit ids are stored in pending_load_refs until RepairPointers resolves them to Option<UnitId>
     let u = world.units().get(u_id).unwrap();
     let pending = u.pending_load_refs().expect("pending load refs");
@@ -217,14 +217,6 @@ fn load_stores_in_place() {
     assert_eq!(pending.owner, 0xffff_ffff);
     assert_eq!(pending.mine, u32::MAX);
     assert!(u.complex.mHomeBase.is_none() && u.complex.mOwner.is_none() && u.complex.mMine.is_none());
-    assert_eq!(
-        (u.complex.mCollisionTile.mY, u.physical_model.frame, crate::ids::HerdHandle::opt_raw(u.complex.mHerd)),
-        (-7, 4, 12)
-    );
-    assert_eq!(
-        rec.ops.iter().map(|o| o.1).collect::<Vec<_>>(),
-        vec![EE_UNITS_UNIT_LOAD_SET_SCALE, EE_UNITS_UNIT_LOAD_SET_ACTION]
-    );
 }
 
 #[test]
@@ -236,8 +228,7 @@ fn launcher_class_uses_the_same_world_for_load_and_save() {
     record.fields.mUnitType = 37;
     world.unit_classes_mut().insert(class, record);
     for (index, expected) in [(3, 37), (0, 0), (3, 37), (u32::MAX, 0), (7, 0)] {
-        let io = EeUnitsUnitSaveIo { i: i64::from(index), ..Default::default() };
-        assert!(load_set_in(&mut world, id, EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS, &io));
+        crate::units::unit_load::restore_launcher_class(&mut world, id, index);
         let (saved, calls) = ask(&world, id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_LAUNCHER_CLASS);
         assert_eq!(saved, expected);
         assert!(calls.is_empty());

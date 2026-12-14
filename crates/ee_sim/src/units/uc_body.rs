@@ -131,13 +131,6 @@ pub const EE_UNITS_UC_RESET_HANDLE: i32 = 73;
 /// `the handle.mValue`
 pub const EE_UNITS_UC_HANDLE: i32 = 74;
 
-// ---- the bodies (`ee_units_uc_body`'s `what`)
-pub const EE_UNITS_UC_DO_HEAL: i32 = 1;
-pub const EE_UNITS_UC_DO_UPDATE_BUILDING: i32 = 2;
-pub const EE_UNITS_UC_DO_UPDATE_ANIMAL: i32 = 3;
-pub const EE_UNITS_UC_DO_REFRESH_SOUND: i32 = 4;
-pub const EE_UNITS_UC_DO_CREATE_DEATH_UNIT: i32 = 5;
-
 /// The effect kinds `Heal` draws between the healer and its target, and those it puts on the target.
 const HEAL_BETWEEN_KINDS: [u32; 5] = [0x14, 0x16, 0x21, 0x26, 0x40];
 const HEAL_ON_TARGET_KINDS: [u32; 24] = [
@@ -293,13 +286,6 @@ pub enum UcTypedOp<'a> {
         class: u64,
         unit: u64,
         matrix: &'a [[f32; 4]; 4],
-    },
-    LocationMatrix {
-        op: i32,
-        class: u64,
-        unit: u64,
-        target: u64,
-        out: &'a mut [[f32; 4]; 4],
     },
     AlignYaw {
         class: u64,
@@ -658,6 +644,48 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn read_transform(&mut self, unit: u64, out: &mut [[f32; 4]; 4]) {
+        if let Some(matrix) = crate::units::rec::with_unit(unit, |u| u.physical_model.location.m) {
+            *out = matrix;
+        }
+    }
+    fn first_queued_goal(&mut self, unit: u64, queue: usize) -> u64 {
+        crate::units::goals::queued_goal(unit, queue)
+    }
+    fn read_goal_location(&mut self, goal: u64, point: &mut [f32; 3]) {
+        crate::units::goal_calls::ee_units_goal_point(
+            crate::units::rust_goal::GoalAction::Location,
+            goal,
+            0,
+            point,
+            true,
+        );
+    }
+    fn attack_unit_target(&mut self, goal: u64) -> u64 {
+        if self.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
+            crate::combat::goal_attack::attack_of(goal).target
+        } else {
+            0
+        }
+    }
+
+    fn complex_handle(&mut self, unit: u64) -> u64 {
+        crate::units::rec::complex_handle(unit)
+    }
+    fn current_goal(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw))
+            .unwrap_or_default()
+    }
+    fn goal_type(&mut self, goal: u64) -> u8 {
+        crate::units::goal_obj::goal_kind_at(goal as usize)
+    }
+    /// Read one animation state from the current graphic, including both sound cues.
+    fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        #[cfg(not(test))]
+        crate::units::uc_anim::animation_model(unit, input);
+        #[cfg(test)]
+        let _ = (unit, input);
+    }
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
         crate::units::uc_create::ClassProfile::read(class).unwrap_or_default()
     }
@@ -774,9 +802,6 @@ pub trait UcHost {
             }
             UcTypedOp::UpdateUnitTile { class, unit, .. } => {
                 self.uc(crate::units::uc_create::EE_UNITS_UC_UPDATE_UNIT_TILE, class, unit, 0, 0, 0, &mut [0.0; 4])
-            }
-            UcTypedOp::LocationMatrix { op, class, unit, target, .. } => {
-                self.uc(op, class, unit, target, 0, 0, &mut [0.; 4])
             }
             UcTypedOp::AlignYaw { class, unit, target, .. } => {
                 self.uc(crate::units::uc_produce::EE_UNITS_UC_ALIGN_YAW, class, unit, target, 0, 0, &mut [0.0; 4])
@@ -1000,22 +1025,9 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
 }
 
-/// Runs body `what` of class `class` on unit `unit`.
-pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64) {
-    match what {
-        EE_UNITS_UC_DO_HEAL => heal(h, class, unit),
-        EE_UNITS_UC_DO_UPDATE_BUILDING => update_building(h, class, unit),
-        EE_UNITS_UC_DO_UPDATE_ANIMAL => update_animal(h, class, unit),
-        EE_UNITS_UC_DO_REFRESH_SOUND => refresh_sound(h, class, unit),
-        EE_UNITS_UC_DO_CREATE_DEATH_UNIT => create_death_unit(h, class, unit),
-        _ => {}
-    }
-}
-
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use std::os::raw::c_void;
 
     /// Safe handle-based class host statement for Rust callers.
     pub(crate) fn uc_host(stmt: i32, objs: [u64; 3], args: [i64; 2], f: &mut [f32; 4]) -> i64 {
@@ -1057,11 +1069,6 @@ pub(crate) mod game {
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
             crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
         }
-    }
-
-    /// `EEUnitClass`'s body `what` (`EE_UNITS_UC_DO_*`) of `class` on `unit`.
-    pub fn ee_units_uc_body(what: i32, class: *mut c_void, unit: *mut c_void) {
-        run(&mut Game::default(), what, class as usize as u64, unit as usize as u64)
     }
 }
 

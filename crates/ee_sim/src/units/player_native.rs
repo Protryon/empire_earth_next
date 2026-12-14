@@ -4,25 +4,12 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::units::player_body::*;
-use crate::units::player_rest::{
-    EE_UNITS_PLAYER_BODY_ADD_CHECKSUM, EE_UNITS_PLAYER_BODY_ATC_UPDATE, EE_UNITS_PLAYER_BODY_CLOAKED,
-    EE_UNITS_PLAYER_BODY_DETACHED, EE_UNITS_PLAYER_BODY_GAME_TIME, EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT,
-    EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT, EE_UNITS_PLAYER_BODY_SET_CLOAKED, EE_UNITS_PLAYER_BODY_SET_DETACHED,
-    EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED, EE_UNITS_PLAYER_BODY_TECH_CHECKSUM, EE_UNITS_PLAYER_BODY_TECH_LOAD,
-    EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE, EE_UNITS_PLAYER_BODY_TECH_SAVE, EE_UNITS_PLAYER_BODY_TILE_EMPTY,
-    EE_UNITS_PLAYER_BODY_TOWN_CONTINENT,
-};
-use ee_base::sparse::EePoint;
 use std::ffi::c_void;
 
-/// The world table's row `row`: `GetLongValue` (`unsigned long`), `GetLongValue2`.
+/// The world table's row `row`: `GetLongValue` (`unsigned long`).
 fn world_long(row: i64) -> i64 {
     ee_data::tables::ee_data_world_entry(row as u32).mLongValue as u32 as i64
 }
-fn world_long2(row: i64) -> u32 {
-    ee_data::tables::ee_data_world_entry(row as u32).mLongValue2 as u32
-}
-use ee_data::world_constants::EEWorldConstant as W;
 
 /// Town `t`'s three addresses as ee_cp's town bodies take them (EETown.h: the object, its `EEAIArea`, its record).
 fn town_parts(t: u64) -> (*mut c_void, *mut c_void, *mut crate::cp::town::EeTownFields) {
@@ -51,10 +38,6 @@ fn ptr<T>(v: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(v as usize)
 }
 
-fn cptr<T>(v: u64) -> *const T {
-    std::ptr::with_exposed_provenance(v as usize)
-}
-
 use crate::units::player::{with_player, with_player_mut};
 
 /// Town `t`'s record (an `EETown*`).
@@ -62,17 +45,16 @@ fn town(t: u64) -> *mut crate::cp::town::EeTownFields {
     crate::astar::objects::town_fields_ptr(t)
 }
 
-/// The answer of body operation `op` of player `p` (None: the C++ does it).
-///
-/// # Safety
-/// `p` is a live `EEPlayer` and `a`, `b`, `c` the operation's live objects and values, as the C++ host takes them.
-pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(super) fn refresh_town(town: u64) {
+    let (t, area, f) = town_parts(town);
+    crate::cp::town_game::ee_cp_town_refresh_patrol_group(t, area, f);
+}
+
+pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     if !crate::world::game_hooks::is_installed() {
         return None;
     }
-    // SAFETY (every block below): the caller's contract; the offsets are the build's (EEWorldLayout.cpp), the records
-    // the player's own
-    unsafe {
+    {
         use crate::units::player_objects::{
             ComputerPlayerHandle, GroupHandle, HumanPlayerHandle, RtsUnitHandle, SelectedGroupHandle, UnitSetHandle,
         };
@@ -111,13 +93,13 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 return with_player(p, |pl| pl.objects.mSelectedViewedUnit.raw() as i64)
             }
             EE_UNITS_PLAYER_BODY_LAST_UNIT => return with_player(p, |pl| pl.objects.mLastUnit.raw() as i64),
-            EE_UNITS_PLAYER_BODY_ATC_DELETE | EE_UNITS_PLAYER_BODY_ATC_REPAIR | EE_UNITS_PLAYER_BODY_ATC_UPDATE => {
+            EE_UNITS_PLAYER_BODY_ATC_DELETE | EE_UNITS_PLAYER_BODY_ATC_REPAIR => {
                 // The control may call back into the same player. Copy just its arena id.
                 let Some(id) = with_player(p, |pl| pl.objects.mAirTraffic[b as usize])? else { return Some(0) };
                 match op {
                     EE_UNITS_PLAYER_BODY_ATC_DELETE => crate::units::atc::delete(id),
                     EE_UNITS_PLAYER_BODY_ATC_REPAIR => return Some(crate::units::atc::host_repair_pointers(id) as i64),
-                    _ => crate::units::atc::host_update(id),
+                    _ => unreachable!(),
                 }
             }
             EE_UNITS_PLAYER_BODY_STORE_TABLE => crate::units::us_fill::game::ee_units_store_player_table(p),
@@ -130,12 +112,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             | EE_UNITS_PLAYER_BODY_TECH_OBSOLETE
             | EE_UNITS_PLAYER_BODY_TECH_ALLOW
             | EE_UNITS_PLAYER_BODY_TECH_SET_INDEX
-            | EE_UNITS_PLAYER_BODY_TECH_SET_PLAYER
-            | EE_UNITS_PLAYER_BODY_TECH_SAVE
-            | EE_UNITS_PLAYER_BODY_TECH_LOAD
-            | EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE
-            | EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED => {
-                use crate::tech::nodes::EeTechTreeOp;
+            | EE_UNITS_PLAYER_BODY_TECH_SET_PLAYER => {
                 use crate::tech::tree_objects as to;
                 let tb = to::tree_bodies()?;
                 let (tree, pid) = with_player(p, |pl| (to::tree_raw(pl.objects.mTechnologies), pl.raw_id() as i32))?;
@@ -156,53 +133,12 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                             t.mPlayerIndex = pid;
                         });
                     }
-                    EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE => {
-                        to::walk_tree(tree, EeTechTreeOp::ResetEpochRange, b as i32, c as i32, 0);
-                    }
-                    EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED => {
-                        to::walk_tree(tree, EeTechTreeOp::ApplySavedState, 1, i32::from(b != 0), 0);
-                    }
-                    _ => {
-                        let load = op == EE_UNITS_PLAYER_BODY_TECH_LOAD;
-                        let (major, minor) = (tb.save_version)();
-                        let r = (tb.file)(tree, a as usize, load, major, minor);
-                        return Some(if load { r as i64 } else { 0 });
-                    }
+                    _ => unreachable!(),
                 }
-            }
-            // TEST ONLY: the headless simulation's idle local human (platform/PlatSim.h; player/tech round 12: were
-            // EEPlayer.cpp's cases)
-            EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT => {
-                return Some(ee_base::plat_core::sim::gPlatSimNoHumanDefeat.get() as i64)
-            }
-            EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT => {
-                let hits = &ee_base::plat_core::sim::gPlatSimNoHumanDefeatHits;
-                hits.set(hits.get().wrapping_add(1))
             }
             // `gWorld.mExecutingLocalSelection = b != 0` (player/tech round 12: was EEPlayer.cpp's case)
             EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL => {
                 crate::units::rec::with_world_fields_mut(|w| w.mExecutingLocalSelection = b != 0)?;
-            }
-            // ESChecksum contains a single pointer to its record. Finish the tech
-            // walk before borrowing the output, as the walk can re-enter the host.
-            EE_UNITS_PLAYER_BODY_ADD_CHECKSUM
-            | EE_UNITS_PLAYER_BODY_TECH_CHECKSUM
-            | crate::units::player_rest::EE_UNITS_PLAYER_BODY_RTS_CHECKSUM => {
-                let tech_sum = if op == EE_UNITS_PLAYER_BODY_TECH_CHECKSUM {
-                    use crate::tech::{nodes::EeTechTreeOp, tree_objects as to};
-                    let tree = with_player(p, |pl| to::tree_raw(pl.objects.mTechnologies))?;
-                    Some(to::walk_tree(tree, EeTechTreeOp::Checksum, 0, 0, 0) as u32)
-                } else {
-                    None
-                };
-                let out = &mut **cptr::<*mut ee_base::error::checksum::EeErrorChecksum>(a);
-                if let Some(value) = tech_sum {
-                    out.add(b"EETechTree", value);
-                } else if op == EE_UNITS_PLAYER_BODY_ADD_CHECKSUM {
-                    out.add(b"EEPlayer", b as u32);
-                } else {
-                    with_player(p, |player| crate::units::player_units::checksum(player, out))?;
-                }
             }
             EE_UNITS_PLAYER_BODY_QUEUED_NEW | EE_UNITS_PLAYER_BODY_QUEUED_FREE => {
                 with_player_mut(p, |pl| pl.fields.mQueued.map.clear())?;
@@ -241,28 +177,14 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_DAMAGE_ADD => with_player_mut(p, |pl| pl.fields.mDamageFrom[b as usize] += c as i32)?,
             EE_UNITS_PLAYER_BODY_SET_COMBAT => with_player_mut(p, |pl| pl.saved.mCombatState = b as _)?,
             EE_UNITS_PLAYER_BODY_CAPITOLS => return with_player(p, |pl| pl.saved.mNumCapitols as i64),
-            crate::units::player_rest::EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL => {
-                crate::astar::objects::with_town_fields_mut(a, |town| {
-                    town.mPatrolGroup = crate::ids::PatrolGroupId::from_raw(b as u64)
-                })?;
-            }
-            EE_UNITS_PLAYER_BODY_SET_DETACHED => edit_unit(a, |u| u.complex.mIsDetachedFromAI = b != 0),
-            EE_UNITS_PLAYER_BODY_SET_CLOAKED => edit_unit(a, |u| u.complex.mCloaked = b as _),
             EE_UNITS_PLAYER_BODY_SET_CAMOUFLAGE_TIMER => edit_unit(a, |u| u.complex.mCamouflageTimer = b as _),
             EE_UNITS_PLAYER_BODY_CLEAR_U32C => edit_unit(a, |u| u.complex.mU32C = 0),
-            EE_UNITS_PLAYER_BODY_TOWN_CONTINENT
-            | EE_UNITS_PLAYER_BODY_TOWN_PATROL
-            | crate::units::player_rest::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE
-            | EE_UNITS_PLAYER_BODY_DETACHED
+            EE_UNITS_PLAYER_BODY_TOWN_PATROL
             | EE_UNITS_PLAYER_BODY_DISABLED
-            | EE_UNITS_PLAYER_BODY_CLOAKED
             | EE_UNITS_PLAYER_BODY_CAMOUFLAGE_SET
             | EE_UNITS_PLAYER_BODY_SET_HAS
-            | crate::units::player_rest::EE_UNITS_PLAYER_BODY_SET_MANAGER_CONTAINS
             | EE_UNITS_PLAYER_BODY_TERRAIN_MASK
             | EE_UNITS_PLAYER_BODY_BUTTON_LOADS
-            | crate::units::player_rest::EE_UNITS_PLAYER_BODY_STATS_TYPE
-            | crate::units::player_rest::EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT
             | EE_UNITS_PLAYER_BODY_TEAM_COUNT
             | EE_UNITS_PLAYER_BODY_TEAM_HAS
             | EE_UNITS_PLAYER_BODY_CLASS_COUNT
@@ -272,29 +194,18 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             | EE_UNITS_PLAYER_BODY_TILE_Y
             | EE_UNITS_PLAYER_BODY_PATROL_OF
             | EE_UNITS_PLAYER_BODY_COMMAND_TYPE
-            | crate::units::player_rest::EE_UNITS_PLAYER_BODY_ACTIVE_GROUP
             | EE_UNITS_PLAYER_BODY_LINE_OF_SIGHT
             | EE_UNITS_PLAYER_BODY_UNBUILT_WALL => {
                 return crate::world::game_hooks::with_world(|world| {
-                    use crate::units::player_rest as pr;
                     match op {
-                        EE_UNITS_PLAYER_BODY_TOWN_CONTINENT | EE_UNITS_PLAYER_BODY_TOWN_PATROL => {
-                            let town = &world.towns().get(a)?.town;
-                            return Some(match op {
-                                EE_UNITS_PLAYER_BODY_TOWN_CONTINENT => i64::from(town.mContinent),
-                                _ => town.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw) as i64,
-                            });
+                        EE_UNITS_PLAYER_BODY_TOWN_PATROL => {
+                            return Some(
+                                world.towns().get(a)?.town.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw)
+                                    as i64,
+                            )
                         }
-                        pr::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE
-                        | EE_UNITS_PLAYER_BODY_DETACHED
-                        | EE_UNITS_PLAYER_BODY_DISABLED
-                        | EE_UNITS_PLAYER_BODY_CLOAKED => {
-                            return Some(crate::units::rec::unit_in(world, a).map_or(0, |u| match op {
-                                pr::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE => u.complex.mCitizenBuildQueue.len() as i64,
-                                EE_UNITS_PLAYER_BODY_DETACHED => i64::from(u.complex.mIsDetachedFromAI),
-                                EE_UNITS_PLAYER_BODY_DISABLED => i64::from(u.complex.mIsDisabled),
-                                _ => u.complex.mCloaked as i64,
-                            }));
+                        EE_UNITS_PLAYER_BODY_DISABLED => {
+                            return Some(i64::from(crate::units::rec::unit_in(world, a)?.complex.mIsDisabled))
                         }
                         EE_UNITS_PLAYER_BODY_CAMOUFLAGE_SET => {
                             // The original GetPowerRecord indexes by power, even for unloaded slots.
@@ -307,13 +218,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         EE_UNITS_PLAYER_BODY_SET_HAS => {
                             return Some(i64::from(crate::app::unit_sets::contains_handle_in(world, a, b as u32)))
                         }
-                        pr::EE_UNITS_PLAYER_BODY_SET_MANAGER_CONTAINS => {
-                            return Some(i64::from(crate::app::unit_sets::contains_in(
-                                world,
-                                c as u32 as usize,
-                                b as u32,
-                            )))
-                        }
                         EE_UNITS_PLAYER_BODY_TEAM_COUNT => return Some(crate::app::teams_ffi::count_in(world) as i64),
                         EE_UNITS_PLAYER_BODY_TEAM_HAS => {
                             return Some(i64::from(crate::app::teams_ffi::contains_in(world, b as usize, c as u32)))
@@ -324,12 +228,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         EE_UNITS_PLAYER_BODY_BUTTON_LOADS => {
                             return Some(world.upgrade(a)?.fields.mButtonLoadCount as i64)
                         }
-                        pr::EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT => {
-                            return Some(world.upgrade(a)?.fields.mMediaCount as i64)
-                        }
-                        pr::EE_UNITS_PLAYER_BODY_STATS_TYPE => {
-                            return Some(world.class(world.upgrade(a)?.class_id()?)?.fields.mUnitType as i64)
-                        }
                         _ => {}
                     }
                     let u = crate::world::UnitView::from_world_handle(world, a)?;
@@ -339,7 +237,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         EE_UNITS_PLAYER_BODY_TILE_Y => u.tile_xy().1,
                         EE_UNITS_PLAYER_BODY_PATROL_OF => u.patrol_group_handle() as i64,
                         EE_UNITS_PLAYER_BODY_COMMAND_TYPE => u.command_type() as i64,
-                        crate::units::player_rest::EE_UNITS_PLAYER_BODY_ACTIVE_GROUP => u.active_group_handle() as i64,
                         EE_UNITS_PLAYER_BODY_LINE_OF_SIGHT => {
                             u.stats()?.fields().get().mLineOfSight.to_bits() as i32 as i64
                         }
@@ -361,41 +258,17 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_LIVE_STATE => {
                 return Some(i64::from(crate::save_versions::EESaveHasLiveState(b as u32, c as u32)))
             }
-            crate::units::player_rest::EE_UNITS_PLAYER_BODY_CONTINENT_ID => {
-                let r = crate::astar::world_view::registered();
-                return Some(i64::from(r.continent_id_at(b as i32, c as i32)));
-            }
-            // unit `a` out of the world's influence table at tile (b, c) (ee_cp's table)
-            #[cfg(not(test))]
-            crate::units::player_rest::EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE => {
-                let (table, _) = crate::astar::modifier_obj::mod_host_influence();
-                let table = ptr::<crate::cp::influence::EeCpInfluence>(table as u64);
-                if !table.is_null() {
-                    crate::cp::ffi::ee_cp_influence_unit(&mut *table, false, a, b as i32, c as i32);
-                }
-            }
-            crate::units::player_rest::EE_UNITS_PLAYER_BODY_TOWN_CLOSEST => {
-                let q = crate::astar::cm_io::closest_town_tile(a, EePoint { x: b as i32, y: c as i32 });
-                return Some(((q.x as u32 as u64) << 32 | q.y as u32 as u64) as i64);
-            }
-            // town `a`'s RefreshPatrolGroup, herd `a`'s RepairPointers(b, c) (ee_cp's bodies)
-            EE_UNITS_PLAYER_BODY_TOWN_REFRESH => {
-                let (t, area, f) = town_parts(a);
-                crate::cp::town_game::ee_cp_town_refresh_patrol_group(t, area, f);
-            }
+            EE_UNITS_PLAYER_BODY_TOWN_REFRESH => refresh_town(a),
             EE_UNITS_PLAYER_BODY_HERD_REPAIR => {
                 crate::cp::herd_game::repair_pointers(a, b as u32, c as u32);
             }
             EE_UNITS_PLAYER_BODY_ADD_OFF_MAP if a == 0 => return Some(0),
             EE_UNITS_PLAYER_BODY_ADD_OFF_MAP
-            | EE_UNITS_PLAYER_BODY_GAME_TIME
             | EE_UNITS_PLAYER_BODY_IS_LOCAL
             | EE_UNITS_PLAYER_BODY_MAP_SIZE
             | EE_UNITS_PLAYER_BODY_WATERLESS
             | EE_UNITS_PLAYER_BODY_NOT_SPACE
-            | crate::units::player_rest::EE_UNITS_PLAYER_BODY_MESH_VALID
             | EE_UNITS_PLAYER_BODY_TILE_PRESENT
-            | EE_UNITS_PLAYER_BODY_TILE_EMPTY
             | EE_UNITS_PLAYER_BODY_TILE_VISIBILITY
             | EE_UNITS_PLAYER_BODY_IS_SELF
             | EE_UNITS_PLAYER_BODY_ENEMY_OF => {
@@ -412,19 +285,12 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         );
                         0
                     }
-                    EE_UNITS_PLAYER_BODY_GAME_TIME => world.game_time(),
                     EE_UNITS_PLAYER_BODY_IS_LOCAL => i64::from(world.current_player().is_some_and(|c| c.handle() == p)),
                     EE_UNITS_PLAYER_BODY_MAP_SIZE => world.map()?.size(),
                     EE_UNITS_PLAYER_BODY_NOT_SPACE => i64::from(!world.map()?.as_map().terrain.is_space_map()),
-                    crate::units::player_rest::EE_UNITS_PLAYER_BODY_MESH_VALID => {
-                        i64::from(world.map()?.as_map().terrain.is_valid_tile(b as u32, c as u32))
-                    }
                     EE_UNITS_PLAYER_BODY_WATERLESS => {
                         i64::from(world.map()?.fields().get().mMapCharacteristics & 2 == 2)
                     }
-                    EE_UNITS_PLAYER_BODY_TILE_EMPTY => i64::from(
-                        world.map().and_then(|map| map.tile(b, c)).is_some_and(|tile| tile.as_tile().is_units_empty()),
-                    ),
                     EE_UNITS_PLAYER_BODY_TILE_VISIBILITY => {
                         let (x, y) = (b as u32, c as u32);
                         let id = with_player(p, crate::world::Player::raw_id)? as usize;
@@ -468,7 +334,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 use crate::units::player_rest as pr;
                 use crate::units::unit_calls as vc;
                 let pv = ptr(p);
-                let av = ptr(a);
                 match op {
                     EE_UNITS_PLAYER_BODY_EVENTS_CLEAR => {
                         let player = if b != 0 { p } else { 0 };
@@ -491,59 +356,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     EE_UNITS_PLAYER_BODY_STATS_NAME => {
                         with_player_mut(p, |pl| pl.statistics.mName.assign(&pl.names.mName))?
                     }
-                    #[cfg(not(test))]
-                    pr::EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA | pr::EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA => {
-                        let load = op == pr::EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA;
-                        let class = if load {
-                            crate::world::unit_class_upgrade::upgrade_class_handle(a)?
-                        } else {
-                            crate::units::player_upgrades::class_slot(b as usize, 0).handle
-                        };
-                        crate::units::uc_media::class_media(class, load);
-                    }
-                    pr::EE_UNITS_PLAYER_BODY_WAYPOINTS | pr::EE_UNITS_PLAYER_BODY_PATH_START => {
-                        if op == pr::EE_UNITS_PLAYER_BODY_WAYPOINTS {
-                            let n = crate::units::rec::with_unit(a, |u| u.waypoints.as_deref().map_or(0, |w| w.len()));
-                            return Some(n.unwrap_or(0) as i64);
-                        }
-                        let start =
-                            crate::units::rec::with_unit(a, |u| u.waypoints.as_deref().and_then(|w| w.path_start()))
-                                .flatten();
-                        return Some(match start {
-                            Some((point, length)) => {
-                                let (out, out_length) = (ptr::<[f32; 3]>(b as u64), ptr::<f32>(c as u64));
-                                if !out.is_null() {
-                                    *out = point;
-                                }
-                                if !out_length.is_null() {
-                                    *out_length = length;
-                                }
-                                0
-                            }
-                            None => crate::units::waypoints::EE_UNITS_WAYPOINTS_NONE as i32 as i64,
-                        });
-                    }
-                    #[cfg(not(test))]
-                    pr::EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE | pr::EE_UNITS_PLAYER_BODY_REMOVE_FROM_REGION => {
-                        let row = if op == pr::EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE {
-                            crate::units::cls_dispatch::EE_UNITS_BODY_REMOVE_FROM_TILE
-                        } else {
-                            crate::units::cls_dispatch::EE_UNITS_BODY_REMOVE_FROM_REGION
-                        };
-                        let class = std::ptr::with_exposed_provenance_mut::<c_void>(
-                            crate::units::rec::unit_class_handle(a) as usize,
-                        );
-                        crate::units::uck_dispatch::game::ee_units_uck_dispatch(
-                            row,
-                            class,
-                            null(),
-                            a,
-                            0,
-                            0,
-                            std::ptr::null_mut(),
-                        );
-                    }
-                    #[cfg(not(test))]
                     EE_UNITS_PLAYER_BODY_MAKE_SAVED_TOWNS | EE_UNITS_PLAYER_BODY_APPLY_SAVED_TOWNS => {
                         let id = with_player(p, crate::world::Player::raw_id)?;
                         let apply = op == EE_UNITS_PLAYER_BODY_APPLY_SAVED_TOWNS;
@@ -583,9 +395,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     EE_UNITS_PLAYER_BODY_KILL => {
                         vc::game::kill(a, false, false, false);
                     }
-                    pr::EE_UNITS_PLAYER_BODY_KILL_KILLED => {
-                        vc::game::kill(a, b != 0, false, false);
-                    }
                     EE_UNITS_PLAYER_BODY_KILL_UNIT => crate::units::player_units::kill_unit(p, a, false),
                     EE_UNITS_PLAYER_BODY_COMPLEX_SIGHT_OFF => {
                         vc::game::sight_here(complex_of(a), false);
@@ -607,39 +416,11 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         let button = crate::world::unit_class_fields::ButtonHandle::from_raw(a as usize);
                         button.load_media(op == EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE);
                     }
-                    pr::EE_UNITS_PLAYER_BODY_CLEAR_GOAL_QUEUE => {
-                        let what = crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE;
-                        crate::units::cu_body::game::ee_units_cu_body(what, av, b as u32 as i64, 0, 0);
-                    }
-                    pr::EE_UNITS_PLAYER_BODY_FINISH_LOAD => {
-                        vc::game::finish_load(a, b as i32, c as i32);
-                    }
-                    pr::EE_UNITS_PLAYER_BODY_GROUP_REMOVE => {
-                        crate::units::group_host::ee_units_group_do(ptr(a), 1, ptr(b as u64))
-                    }
-                    pr::EE_UNITS_PLAYER_BODY_NEXT_WAYPOINT => {
-                        return Some(crate::units::waypoints::ee_units_waypoints_next(a) as i32 as i64)
-                    }
                     EE_UNITS_PLAYER_BODY_NEAREST_TOWN => {
-                        let what = crate::units::cu_world::EE_UNITS_CU_DO_FIND_NEAREST_TOWN;
-                        return Some(crate::units::cu_body::game::ee_units_cu_body(what, av, 0, 0, 0));
-                    }
-                    pr::EE_UNITS_PLAYER_BODY_DROP_PATH => crate::units::waypoints::ee_units_waypoints_drop(a),
-                    pr::EE_UNITS_PLAYER_BODY_START_IDLE => {
-                        crate::units::cu_body::game::ee_units_cu_body(
-                            crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
-                            av,
-                            5000,
-                            0,
-                            0,
-                        );
-                    }
-                    pr::EE_UNITS_PLAYER_BODY_ACTION_CHANGED => {
-                        let class = std::ptr::with_exposed_provenance_mut::<c_void>(
-                            crate::units::rec::unit_class_handle(a) as usize,
-                        );
-                        let what = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-                        crate::units::uck_kinds::game::ee_units_uck_call(what, class, av, 0, 0, 0, 0.0);
+                        return Some(crate::units::cu_world::find_nearest_town(
+                            &mut crate::units::cu_body::game::Game::default(),
+                            a,
+                        ) as i64);
                     }
                     _ => return None,
                 }
@@ -666,8 +447,8 @@ fn owner_of(u: u64) -> u64 {
     crate::units::rec::unit_player_handle(u)
 }
 
-fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    crate::units::rec::with_unit_mut(unit, f);
+pub(super) fn edit_unit<R: Default>(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> R) -> R {
+    crate::units::rec::with_unit_mut(unit, f).unwrap_or_default()
 }
 
 /// Player operations which must resolve a linked record before writing it.
@@ -727,10 +508,14 @@ impl PlayerEdit {
 
 /// Arena-only player questions. No production call, payment, or tech-tree walk may run
 /// while these player and unit references are live.
+enum Reply {
+    TechnologyCost(crate::tech::pricing::PreparedCost),
+    Answer(i64),
+}
+
 enum PlayerRead {
     TechnologyCost,
     LogLost,
-    Upgrade(crate::units::player_upgrades::Query),
     Contains,
     TownPatrol,
     First,
@@ -738,32 +523,27 @@ enum PlayerRead {
     TileX,
     TileY,
     Resource,
-    LandBuilding,
     Holder,
     Complex,
 }
 
 impl PlayerRead {
-    fn read(
-        self,
-        world: &crate::World,
-        p: u64,
-        io: &mut crate::units::player::EeUnitsPlayerIo,
-    ) -> Option<crate::units::player_upgrades::Reply> {
+    fn read(self, world: &crate::World, p: u64, io: &mut crate::units::player::EeUnitsPlayerIo) -> Option<Reply> {
         let a = io.i[0] as u64;
         let unit = || crate::world::UnitView::from_world_handle(world, a);
-        Some(crate::units::player_upgrades::Reply::Answer(match self {
+        Some(Reply::Answer(match self {
             Self::TechnologyCost => {
                 let node = crate::tech::tree_objects::from_handle(io.i[0]).expect("a live tech node");
-                return Some(crate::units::player_upgrades::Reply::TechnologyCost(
-                    crate::tech::pricing::PreparedCost::in_world(world, node, io.i[2] as i32),
-                ));
+                return Some(Reply::TechnologyCost(crate::tech::pricing::PreparedCost::in_world(
+                    world,
+                    node,
+                    io.i[2] as i32,
+                )));
             }
             Self::LogLost => {
                 world.shared.log.unit_lost(world, p, a);
                 0
             }
-            Self::Upgrade(query) => return query.read(world, p, io),
             Self::Contains => i64::from(crate::app::unit_sets::contains_in(world, a as u32 as usize, io.i[1] as u32)),
             Self::TownPatrol => {
                 world.towns().get(a)?.town.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw) as i64
@@ -773,7 +553,6 @@ impl PlayerRead {
             Self::TileX => unit()?.tile_xy().0,
             Self::TileY => unit()?.tile_xy().1,
             Self::Resource => unit()?.resource_amount(),
-            Self::LandBuilding => i64::from(unit()?.class_in(world)?.land_building()),
             Self::Holder => world.units().handle_of_opt(unit()?.holder_id()) as i64,
             Self::Complex => unit()?.complex_unit_handle_in(world) as i64,
         }))
@@ -789,7 +568,6 @@ pub fn player(
     io: &mut crate::units::player::EeUnitsPlayerIo,
     host: (&'static dyn crate::units::player::PlayerServices, usize),
 ) -> Option<i64> {
-    use crate::units::player_diplomacy::EE_UNITS_PLAYER_RESET_WONDER_TIMERS;
     use crate::units::player_split::*;
     use crate::units::player_split_more::*;
     use crate::units::player_units::{EE_UNITS_PLAYER_CLEAR_FOOTPRINT, EE_UNITS_PLAYER_NEXT_COMPLEX};
@@ -797,7 +575,6 @@ pub fn player(
     if !crate::world::game_hooks::is_installed() {
         return None;
     }
-    use crate::units::player_upgrades::{factors, Reply};
     let query = match op {
         crate::units::player::EE_UNITS_PLAYER_NODE_COST => Some(PlayerRead::TechnologyCost),
         crate::units::player_units::EE_UNITS_PLAYER_LOG_LOST => Some(PlayerRead::LogLost),
@@ -808,32 +585,15 @@ pub fn player(
         EE_UNITS_PLAYER_X_TILE_X => Some(PlayerRead::TileX),
         EE_UNITS_PLAYER_X_TILE_Y => Some(PlayerRead::TileY),
         EE_UNITS_PLAYER_X_RESOURCE => Some(PlayerRead::Resource),
-        EE_UNITS_PLAYER_X_LAND_BUILDING => Some(PlayerRead::LandBuilding),
         crate::units::player_areas::EE_UNITS_PLAYER_HOLDER => Some(PlayerRead::Holder),
         EE_UNITS_PLAYER_X_COMPLEX => Some(PlayerRead::Complex),
-        _ => crate::units::player_upgrades::Query::decode(op).map(PlayerRead::Upgrade),
+        _ => None,
     };
     if let Some(query) = query {
         let reply = crate::world::game_hooks::with_world(|world| query.read(world, p, io))?;
         return Some(match reply {
             Reply::TechnologyCost(cost) => i64::from(cost.resource(io.i[1] as i32, 1.0)),
             Reply::Answer(value) => value,
-            Reply::Node { tree, technology } => {
-                use crate::tech::tree_objects as to;
-                to::handle(to::tree_get(to::tree_raw(tree), technology))
-            }
-            Reply::Factors { table, index, found } => {
-                let row = ee_data::tables::upgrade_by_addr(table);
-                let points = found.then(|| world_long(W::kWorldUnitImprovementPointsMax as i64));
-                factors(io, index, row.as_ref(), points)
-            }
-            Reply::Payment { class, improvement } => {
-                crate::units::player_kind::pay_improvement(p, class, improvement);
-                0
-            }
-            Reply::Production { class, complex, made } => i64::from(
-                crate::units::uc_produce::game::ee_units_uc_produce(ptr(class), ptr(complex), ptr(made), false),
-            ),
         });
     }
     let a0 = io.i[0];
@@ -877,48 +637,12 @@ pub fn player(
                     crate::units::player_units::ee_units_player_units(&refs, 7, uv, false, false);
                     return Some(0);
                 }
-                EE_UNITS_PLAYER_X_SHARER_ADD | EE_UNITS_PLAYER_X_SHARER_REMOVE => {
-                    let other = if u0 != 0 { u0 } else { p };
-                    let refs = crate::units::player::refs_of(other)?;
-                    let what = if op == EE_UNITS_PLAYER_X_SHARER_ADD { 1 } else { 2 };
-                    crate::units::player_diplomacy::ee_units_player_diplomacy(&refs, what, pv, 0, false);
-                    return Some(0);
-                }
                 pu::EE_UNITS_PLAYER_SWAP_KIND => return Some(crate::app::active::swap_kind(u0)),
                 crate::units::player_areas::EE_UNITS_PLAYER_RANDOM => {
                     return Some(crate::units::uc_view::physics_random_range(u0 as i32, a1 as i32) as i64)
                 }
                 pu::EE_UNITS_PLAYER_GENERATE => {
                     io.f[0] = crate::units::uc_view::physics_generate();
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_EVENTS_SHOW | EE_UNITS_PLAYER_X_EVENTS_HIDE => {
-                    use crate::units::player_events::{
-                        player_call, EE_UNITS_EVENTS_HIDE_ALL, EE_UNITS_EVENTS_SHOW_ALL,
-                    };
-                    let other = if u0 != 0 { u0 } else { p };
-                    let what = if op == EE_UNITS_PLAYER_X_EVENTS_SHOW {
-                        EE_UNITS_EVENTS_SHOW_ALL
-                    } else {
-                        EE_UNITS_EVENTS_HIDE_ALL
-                    };
-                    player_call(other, other, what, 0.0)?;
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_COMPLEX_SIGHT_ON => {
-                    vc::game::sight_here(complex_of(u0), true);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_COMPLEX_SIGHT_OFF => {
-                    vc::game::sight_here(complex_of(u0), false);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_SIGHT_ON => {
-                    vc::game::sight_here(u0, true);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_SIGHT_OFF => {
-                    vc::game::sight_here(u0, false);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_SET_FLIGHT_TIME => {
@@ -952,8 +676,7 @@ pub fn player(
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_UNPATROL => {
-                    let what = crate::units::cu_world::EE_UNITS_CU_DO_SET_PATROL_GROUP;
-                    crate::units::cu_body::game::ee_units_cu_body(what, uv, 0, 0, 0);
+                    crate::units::cu_world::set_patrol_group(&mut crate::units::cu_body::game::Game::default(), u0, 0);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_KILL => {
@@ -1007,19 +730,6 @@ pub fn player(
                 crate::units::player_body::camouflage(&mut crate::units::group_host::GameGroups, p, on != 0);
                 return Some(0);
             }
-            EE_UNITS_PLAYER_RESET_WONDER_TIMERS => {
-                let other = if a0 != 0 { a0 as u64 } else { p };
-                crate::units::player_rest::reset_wonder_timers(&mut crate::units::player_rest::game::Game, p, other);
-                return Some(0);
-            }
-            crate::units::player_diplomacy::EE_UNITS_PLAYER_UNVIEW => {
-                crate::units::group_host::selection_call(p, 0, (0, 0), &[], (true, false));
-                return Some(0);
-            }
-            crate::units::player_diplomacy::EE_UNITS_PLAYER_STORE_TABLE => {
-                crate::units::us_fill::game::ee_units_store_player_table(p);
-                return Some(0);
-            }
             EE_UNITS_PLAYER_X_CLOAKED_CLEAR => {
                 edit_unit(a0 as u64, |u| u.complex.mCloaked = 0);
                 return Some(0);
@@ -1048,37 +758,8 @@ pub fn player(
                 return Some(0);
             }
             EE_UNITS_PLAYER_CLEAR_FOOTPRINT => {
-                crate::units::player_rest::clear_footprint(&mut crate::units::player_rest::game::Game, p, a0 as u64);
+                crate::units::player_rest::clear_footprint(&mut crate::units::player_rest::game::Game, a0 as u64);
                 return Some(0);
-            }
-            // the virtuals EEComputerPlayer overrides, dispatched here on the player's `mComputerPlayer`
-            // (ee/EEComputerPlayer.h): ScaleCost, TakeResource; GetExtraPopulation is 1 and WonderStarted empty for
-            // every player
-            // EEPlayer's virtuals that EEComputerPlayer overrides, dispatched on `mComputerPlayer` (player_econ.rs)
-            #[cfg(not(test))]
-            crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT
-            | crate::units::player::EE_UNITS_PLAYER_HERO_COUNT
-            | crate::units::player::EE_UNITS_PLAYER_CAN_AFFORD => {
-                let refs = crate::units::player::EeUnitsPlayerRefs {
-                    player: pv,
-                    host: host.0,
-                    stats: std::ptr::with_exposed_provenance(host.1),
-                };
-                let (object, a, b) = match op {
-                    crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT => (0, 0, 0),
-                    crate::units::player::EE_UNITS_PLAYER_HERO_COUNT => {
-                        (0, i64::from(a0 != 0), i64::from(io.i[1] != 0))
-                    }
-                    _ => (a0, io.i[1] as i32 as i64, io.i[2] as i32 as i64),
-                };
-                return Some(crate::units::player_econ::ee_units_player_virtual(
-                    &refs,
-                    op,
-                    object as usize as *mut c_void,
-                    a,
-                    b,
-                    false,
-                ));
             }
             crate::units::player::EE_UNITS_PLAYER_SCALE_COST => {
                 return Some(
@@ -1096,7 +777,6 @@ pub fn player(
                 }
                 return Some(0);
             }
-            crate::units::player::EE_UNITS_PLAYER_EXTRA_POPULATION => return Some(1),
             EE_UNITS_PLAYER_X_WONDER_STARTED => return Some(0),
             // the dead unit's statistic (player_rest.rs)
             #[cfg(not(test))]
@@ -1217,9 +897,12 @@ pub fn player(
             }
             crate::units::player_split_more::EE_UNITS_PLAYER_X_GOAL_PATROL_GROUP
             | crate::units::player_split_more::EE_UNITS_PLAYER_X_GOAL_SET_PATROL => {
-                use crate::units::rust_goal::{EE_UNITS_GOAL_PATROL_GROUP, EE_UNITS_GOAL_PATROL_SET_GROUP};
                 let set = op == crate::units::player_split_more::EE_UNITS_PLAYER_X_GOAL_SET_PATROL;
-                let what = if set { EE_UNITS_GOAL_PATROL_SET_GROUP } else { EE_UNITS_GOAL_PATROL_GROUP };
+                let what = if set {
+                    crate::units::rust_goal::GoalAction::PatrolSetGroup
+                } else {
+                    crate::units::rust_goal::GoalAction::PatrolGroup
+                };
                 let r = crate::units::goal_obj::invoke(a0 as u64, what, (io.i[1] as u64, 0));
                 return Some(if set { 0 } else { r });
             }
@@ -1261,13 +944,6 @@ pub fn player(
                 let (t, ar, f) = town_parts(a0 as u64);
                 crate::cp::town_game::ee_cp_town_refresh_patrol_group(t, ar, f);
                 return Some(0);
-            }
-            EE_UNITS_PLAYER_X_IMPROVEMENT_TIME1 | EE_UNITS_PLAYER_X_IMPROVEMENT_TIME2 => {
-                // `(long)` of GetLongValue(2)(EEWorldImprovementTime(a[0]))
-                let row = W::kWorldImprovementTimeAreaEffect as i64 + a0 as i32 as i64;
-                let v =
-                    if op == EE_UNITS_PLAYER_X_IMPROVEMENT_TIME1 { world_long(row) as u32 } else { world_long2(row) };
-                return Some(v as i32 as i64);
             }
             _ => {}
         }
@@ -1313,32 +989,17 @@ pub fn player(
                 _ => {}
             }
         }
+        if !matches!(op, EE_UNITS_PLAYER_X_IS_SELF | EE_UNITS_PLAYER_X_CLOAKED_NOW) {
+            return None;
+        }
         let t = WorldRead::begin();
-        Some(match op {
-            EE_UNITS_PLAYER_X_IS_SELF
-            | EE_UNITS_PLAYER_X_CLOAKED_NOW
-            | crate::units::player_diplomacy::EE_UNITS_PLAYER_REFRESH_TERRAIN => {
-                let world = WorldView::global(&t)?;
-                match op {
-                    EE_UNITS_PLAYER_X_IS_SELF => i64::from(world.player(a0 as usize).is_some_and(|o| o.handle() == p)),
-                    EE_UNITS_PLAYER_X_CLOAKED_NOW => {
-                        let gt = world.game_time() as _;
-                        drop(t);
-                        edit_unit(a0 as u64, |u| u.complex.mCloaked = gt);
-                        0
-                    }
-                    _ => {
-                        let current = world.current_player().map_or(0, |c| c.handle());
-                        drop(t);
-                        crate::units::player_body::refresh_terrain_visibility(
-                            &mut crate::units::group_host::GameGroups,
-                            current,
-                        );
-                        0
-                    }
-                }
-            }
-            _ => return None,
-        })
+        let world = WorldView::global(&t)?;
+        if op == EE_UNITS_PLAYER_X_IS_SELF {
+            return Some(i64::from(world.player(a0 as usize).is_some_and(|o| o.handle() == p)));
+        }
+        let gt = world.game_time() as _;
+        drop(t);
+        edit_unit(a0 as u64, |u| u.complex.mCloaked = gt);
+        Some(0)
     }
 }

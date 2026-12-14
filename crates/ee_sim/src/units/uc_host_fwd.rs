@@ -10,11 +10,10 @@ use std::os::raw::c_void;
 use std::ptr::null_mut;
 
 use crate::combat::goal_attack::attack_of;
-use crate::combat::goal_dispatch::{EE_COMBAT_GOAL_NEW_ATTACK, EE_COMBAT_GOAL_NEW_GROUND, EE_COMBAT_GOAL_SET_TARGET};
+
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls::{
-    ee_units_goal_location_point_any, ee_units_goal_new_call, ee_units_goal_new_io, ee_units_goal_new_location,
-    ee_units_goal_new_point, ee_units_goal_point, ee_units_location_goal_set_point,
+    ee_units_goal_location_point_any, ee_units_goal_new_location, ee_units_goal_point, ee_units_location_goal_set_point,
 };
 use crate::units::host_fwd::{destroy_effect, graphic_effect, unit_model_state, world_float};
 use crate::units::rec::with_unit;
@@ -63,12 +62,12 @@ fn has_location(goal: u64) -> i64 {
 }
 
 /// `goal->Call(op, a, b)` (no answer block)
-fn call(op: i32, goal: u64, a: u64, b: u64) -> i64 {
+fn call(op: crate::units::rust_goal::GoalAction, goal: u64, a: u64, b: u64) -> i64 {
     crate::units::goal_obj::invoke(goal, op, (a, b))
 }
 
 /// `goal->GetGoalLocation(f)` / `GetDestination(unit, f)`: the point operation seeded with `f[0..3]`
-fn point(op: i32, goal: u64, unit: u64, f: &mut [f32; 4]) -> i64 {
+fn point(op: crate::units::rust_goal::GoalAction, goal: u64, unit: u64, f: &mut [f32; 4]) -> i64 {
     let mut io = EeUnitsGoalIo::default();
     io.f[..3].copy_from_slice(&f[..3]);
     crate::units::goal_obj::invoke_io(goal, op, (unit, 0), &mut io);
@@ -84,7 +83,7 @@ fn set_goal(unit: u64, goal: u64) -> i64 {
 
 /// `EEUGRust::NewAttackGround(point, arg)`
 fn new_ground(f: &[f32; 4], arg: bool) -> u64 {
-    ee_units_goal_new_point(K::kGoalAttackGround as u8, arg, EE_COMBAT_GOAL_NEW_GROUND, f[0], f[1], f[2])
+    crate::units::goal_calls::attack_ground(arg, [f[0], f[1], f[2]])
 }
 
 pub(super) fn erupt_at(unit: u64, [x, y, z]: [f32; 3]) {
@@ -96,7 +95,7 @@ pub(super) fn new_unload(transport: u64, [x, y]: [i32; 2]) -> u64 {
     crate::units::goal_spec::make(&crate::units::goal_spec::GoalPlan {
         kind: K::kGoalUnloadTransport as u8,
         arg: false,
-        op: EE_UNITS_GOAL_NEW_UNLOAD,
+        op: crate::units::rust_goal::GoalAction::NewUnload,
         a: transport,
         b: 0,
         i: [i64::from(x), i64::from(y), 0, 0],
@@ -194,11 +193,7 @@ pub(crate) fn conversion_cost(unit: u64) -> i64 {
 }
 
 pub(super) fn air_sound(class: u64, unit: u64, sound: u64, outs: &mut crate::units::uc_rest::SoundOuts<'_>) {
-    crate::units::uc_rest::game::ee_units_uc_rest_sound(
-        crate::units::uc_rest::EE_UNITS_UC_SOUND_BASE,
-        [class, unit, sound],
-        outs,
-    );
+    base_sound(&mut crate::units::uc_body::game::Game::default(), class, unit, sound, outs);
     let cam = crate::units::uu_host::sound_camera(None).unwrap_or_default();
     let (loc, vel) =
         crate::units::host_fwd::with_complex_unit(unit, |u| (u.physical_model.location.m, u.complex.mVelocity))
@@ -300,16 +295,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_POPULATION_LIMIT => {
             let player = crate::units::rec::unit_player_handle(unit);
-            crate::units::player::refs_of(player).map_or(0, |refs| {
-                crate::units::player_econ::game::ee_units_player_virtual(
-                    &refs,
-                    crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
-                    null_mut(),
-                    0,
-                    0,
-                    false,
-                )
-            })
+            crate::units::player::refs_of(player).map_or(0, |refs| i64::from(refs.population_limit(0)))
         }
         EE_UNITS_UC_EFFECT_OWNER => {
             crate::ids::AreaOwnerHandle::opt_raw(crate::world::game_hooks::area_records().fields(a as usize).mUnit)
@@ -344,15 +330,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // Resolve linked records together. Release them before cargo
         // transfer, research lookup or conversion event dispatch.
-        EE_UNITS_UCP_TILE_SEEN
-        | EE_UNITS_UCP_CONVERSION_EVENT
-        | EE_UNITS_UCP_RESEARCH_NODE
-        | EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
+        EE_UNITS_UCP_TILE_SEEN | EE_UNITS_UCP_CONVERSION_EVENT | EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
             enum LinkedData {
                 Death { owner: u32, death: u64, tx: i32, ty: i32 },
                 Visibility { seen: bool, player: u64 },
                 Conversion { player: u64, tile: (i32, i32), from: (i32, i32) },
-                Research(u64, i64),
             }
             let action = crate::world::game_hooks::with_world(|w| {
                 use crate::units::rec::{player_handle_in, unit_in};
@@ -382,10 +364,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                             from: tile(source?),
                         }
                     }
-                    _ => {
-                        let u = source?;
-                        LinkedData::Research(player_handle_in(w, u.rts.mPlayer), u.complex.mCurrentResearch as i64)
-                    }
+                    _ => return None,
                 })
             })?;
             match action {
@@ -404,9 +383,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 }
                 LinkedData::Conversion { player, tile: (x, y), from } => {
                     crate::units::host_fwd::add_event(player, x, y, from, 1, -1)
-                }
-                LinkedData::Research(player, research) => {
-                    tech_node(player, research, |n| n.handle()).unwrap_or(0) as i64
                 }
             }
         }
@@ -496,10 +472,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             if let Some(id) = crate::ids::SoundInstanceHandle::from_u64(a) {
                 crate::world::game_hooks::shared().sounds.release(id);
             }
-            0
-        }
-        EE_UNITS_UCP_SOUND_PLAY => {
-            audio::one_shot(a as usize, [f[0], f[1], f[2]]);
             0
         }
         EE_UNITS_UCP_PLAY_FULL => {
@@ -606,36 +578,39 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.in_snow([tx, ty])))
         }
         // `EEComputeSoundParameters(volume, the point f, f[0], f[1], f[2], 4)` (uu_ffi.rs)
-        EE_UNITS_UC_R_COMPUTE_SOUND | EE_UNITS_UCP_SOUND_AT => {
+        EE_UNITS_UC_R_COMPUTE_SOUND => {
             let at = [f[0], f[1], f[2]];
-            let volume = if op == EE_UNITS_UC_R_COMPUTE_SOUND { f[3] } else { 1.0 };
+            let volume = f[3];
             let out = crate::units::uu_ffi::compute_sound(volume, at);
             f[..3].copy_from_slice(&out);
             0
         }
         // the goals' members (EEUnitAI.cpp's one-call bodies)
         EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
-        EE_UNITS_UC_GOAL_LOCATION => point(EE_UNITS_GOAL_LOCATION, a, 0, f),
-        EE_UNITS_UCS_GOAL_LOCATION => point(EE_UNITS_GOAL_LOCATION, state(), 0, f),
-        EE_UNITS_UC_R_GOAL_DESTINATION | EE_UNITS_UCX_DESTINATION => point(EE_UNITS_GOAL_DESTINATION, a, unit, f),
-        EE_UNITS_UC_GOAL_KIND => i64::from(kind(a)),
-        EE_UNITS_UC_ATTACK_TARGET => attack_of(cast(a, K::kGoalAttackUnit)).target as i64,
+        EE_UNITS_UCS_GOAL_LOCATION => point(crate::units::rust_goal::GoalAction::Location, state(), 0, f),
+        EE_UNITS_UC_R_GOAL_DESTINATION | EE_UNITS_UCX_DESTINATION => {
+            point(crate::units::rust_goal::GoalAction::Destination, a, unit, f)
+        }
         EE_UNITS_UCS_ATTACK_TARGET => attack_of(state()).target as i64,
 
         EE_UNITS_UCP_CONVERSION_TARGET => attack_of(cast(state(), K::kGoalAttackUnit)).target as i64,
-        EE_UNITS_UC_GOAL_SUITS => i64::from(call(EE_UNITS_GOAL_SUITS, a, b as u64, 0) != 0),
-        EE_UNITS_UC_GOAL_CLONE => call(EE_UNITS_GOAL_CLONE, a, 0, u64::from(crate::units::goal_obj::goal_b1c(a))),
+        EE_UNITS_UC_GOAL_SUITS => i64::from(call(crate::units::rust_goal::GoalAction::Suits, a, b as u64, 0) != 0),
+        EE_UNITS_UC_GOAL_CLONE => {
+            call(crate::units::rust_goal::GoalAction::Clone, a, 0, u64::from(crate::units::goal_obj::goal_b1c(a)))
+        }
         EE_UNITS_UC_GOAL_IS_LOAD => i64::from(kind(a) == 7 || kind(a) == 12),
         EE_UNITS_UC_GOAL_ADD_CREATED => {
-            call(EE_UNITS_GOAL_ADD_CREATED_UNIT, a, b as u64, 0);
+            call(crate::units::rust_goal::GoalAction::AddCreatedUnit, a, b as u64, 0);
             0
         }
-        EE_UNITS_UC_LOAD_CONTAINER => call(EE_UNITS_GOAL_LOAD_FIELDS, cast(a, K::kGoalLoadGarrison), 0, 0),
+        EE_UNITS_UC_LOAD_CONTAINER => {
+            call(crate::units::rust_goal::GoalAction::LoadFields, cast(a, K::kGoalLoadGarrison), 0, 0)
+        }
         EE_UNITS_UC_ADD_LOAD_UNIT => {
-            call(EE_UNITS_GOAL_LOAD_ADD_UNIT, cast(a, K::kGoalLoadGarrison), b as u64, 0);
+            call(crate::units::rust_goal::GoalAction::LoadAddUnit, cast(a, K::kGoalLoadGarrison), b as u64, 0);
             0
         }
-        EE_UNITS_UC_R_GATHER_RESOURCE => call(EE_UNITS_GOAL_GATHER_FIELDS, a, 0, 0),
+        EE_UNITS_UC_R_GATHER_RESOURCE => call(crate::units::rust_goal::GoalAction::GatherFields, a, 0, 0),
         EE_UNITS_UC_GOAL_SET_LOCATION => {
             ee_units_location_goal_set_point(a, f[0], f[1], f[2]);
             0
@@ -643,20 +618,15 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // `delete goal`: its destructor's DESTROY, then its storage
         EE_UNITS_UC_DELETE_GOAL => {
             if a != 0 {
-                call(EE_UNITS_GOAL_DESTROY, a, 0, 0);
+                call(crate::units::rust_goal::GoalAction::Destroy, a, 0, 0);
                 crate::units::goal_obj::dealloc(a);
             }
             0
         }
-        EE_UNITS_UC_QUEUED_GOAL => crate::units::goals::ee_units_unit_queued_goal(unit, b as u32 as u32) as i64,
         EE_UNITS_UC_QUEUE_LEN => crate::units::goals::queue_len(unit, b as u32 as usize).unwrap_or(0) as i64,
         EE_UNITS_UC_QUEUE_GOAL => {
             crate::units::goals::with_queue(unit, b as u32 as usize, |q| q.goal(c as usize).unwrap_or(0)).unwrap_or(0)
                 as i64
-        }
-        EE_UNITS_UCP_GOAL_WORK => {
-            call(EE_UNITS_GOAL_WORK, state(), unit, 0);
-            0
         }
         // the new goals (EEUGRust::New*)
         EE_UNITS_UC_NEW_LOCATION => {
@@ -665,32 +635,33 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_NEW_LOCATION_2D => {
             ee_units_goal_new_location(false, f[0], f[1], 0.0, true, false, 0.0, false, 0) as i64
         }
-        EE_UNITS_UC_NEW_GATHER => {
-            ee_units_goal_new_io(K::kGoalGather as u8, true, EE_UNITS_GOAL_NEW_GATHER, a, 0, None) as i64
-        }
+        EE_UNITS_UC_NEW_GATHER => crate::units::goal_calls::gather(true, a, 0) as i64,
         EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
-        EE_UNITS_UC_NEW_ATTACK_UNIT => {
-            ee_units_goal_new_call(K::kGoalAttackUnit as u8, false, EE_COMBAT_GOAL_NEW_ATTACK, other, b as u64, 0, 0, 0)
-                as i64
-        }
+        EE_UNITS_UC_NEW_ATTACK_UNIT => crate::units::goal_calls::attack(false, other, b as u64, false) as i64,
         EE_UNITS_UCS_ATTACK_GROUND => set_goal(unit, new_ground(f, false)),
         // the unit's Rust bodies on a goal's answer
         EE_UNITS_UC_ADD_BUILD_TARGET => {
-            use crate::units::{cu_body::game::ee_units_cu_body, cu_cargo::EE_UNITS_CU_DO_ADD_BUILD_TARGET};
-            let target = call(EE_UNITS_GOAL_BUILD_FIELDS, cast(b as u64, K::kGoalBuildRepair), 0, 0);
-            ee_units_cu_body(EE_UNITS_CU_DO_ADD_BUILD_TARGET, p(other), target, 0, 0);
+            let target =
+                call(crate::units::rust_goal::GoalAction::BuildFields, cast(b as u64, K::kGoalBuildRepair), 0, 0);
+            crate::units::cu_cargo::add_build_target(
+                &mut crate::units::cu_body::game::Game::default(),
+                other,
+                target as u64,
+            );
             0
         }
         EE_UNITS_UC_START_GOAL_ACTION => {
-            use crate::units::cu_body::{game::ee_units_cu_body, EE_UNITS_CU_DO_START_ACTION};
             let goal = with_unit(other, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
-            let action = call(EE_UNITS_GOAL_START_ACTION, goal, 0, 0) as i32;
-            ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(other), action as i64, 0, 0);
+            let action = call(crate::units::rust_goal::GoalAction::StartAction, goal, 0, 0) as i32;
+            crate::units::cu_body::start_action(
+                &mut crate::units::cu_body::game::Game::default(),
+                other,
+                action as i64,
+            );
             0
         }
         EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
-            use crate::units::uc_rest::game::ee_units_uc_rest_f;
-            f[0] = ee_units_uc_rest_f(EE_UNITS_UC_DO_R_INVERSE_MAX_VELOCITY, null_mut(), p(unit), 0, 0.0, 0.0, 0.0);
+            f[0] = inverse_max_velocity(&mut crate::units::uc_body::game::Game::default(), unit);
             0
         }
         EE_UNITS_UC_UNIT_LOAD_MEDIA => {
@@ -750,16 +721,12 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_EXTRA_POPULATION => 1,
         // more Rust bodies (round 21, fork D's second pass)
-        EE_UNITS_UC_UPDATE_ROTTING => {
-            use crate::units::ucp_people::{game::ee_units_ucp_call, EE_UNITS_UCP_DO_ROTTING_TIME};
-            ee_units_ucp_call(EE_UNITS_UCP_DO_ROTTING_TIME, null_mut(), p(unit), 0, 0) as i32 as i64
-        }
+        EE_UNITS_UC_UPDATE_ROTTING => crate::units::ucp_people::game::rotting_time(unit) as i64,
         EE_UNITS_UC_CONTINUE_PRODUCTION => {
-            use crate::units::cu_body::{game::ee_units_cu_body, EE_UNITS_CU_DO_START_PRODUCTION};
             let ready = with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
                 .unwrap_or(false);
             if ready {
-                ee_units_cu_body(EE_UNITS_CU_DO_START_PRODUCTION, p(unit), 0, 0, 0);
+                crate::units::cu_body::start_production(&mut crate::units::cu_body::game::Game::default(), unit);
             }
             0
         }
@@ -902,10 +869,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0x2a
             }
         }
-        EE_UNITS_UCP_REMOVAL_SOUND | EE_UNITS_UCP_THUNDER_SOUND => {
-            let epoch = crate::units::host_fwd::player_epoch(crate::units::rec::unit_player_handle(unit));
-            crate::units::host_fwd::epoch_sound(epoch, op == EE_UNITS_UCP_THUNDER_SOUND) as i64
-        }
         EE_UNITS_UC_MODEL_SOUND1
         | EE_UNITS_UC_MODEL_SOUND2
         | EE_UNITS_UC_MODEL_SOUNDS1_AT
@@ -1004,18 +967,18 @@ pub(crate) fn cls(
         EE_UNITS_CLS_GOAL_HAS_LOCATION => has_location(state()),
         EE_UNITS_CLS_QUEUE_GOALS => crate::units::goals::queue_len(a, c as u32 as usize).unwrap_or(0) as i64,
         EE_UNITS_CLS_MV_GOAL_LOCATION => {
-            ee_units_goal_point(EE_UNITS_GOAL_LOCATION, b, 0, &mut io.p, true);
+            ee_units_goal_point(crate::units::rust_goal::GoalAction::Location, b, 0, &mut io.p, true);
             0
         }
         EE_UNITS_CLS_MV_GOAL_DESTINATION => {
-            ee_units_goal_point(EE_UNITS_GOAL_DESTINATION, b, a, &mut io.p, true);
+            ee_units_goal_point(crate::units::rust_goal::GoalAction::Destination, b, a, &mut io.p, true);
             0
         }
         EE_UNITS_CLS_MV_AUTO_WAYPOINT => {
             i64::from(crate::units::goal_calls::ee_units_location_goal_of(b).auto_waypoint)
         }
         EE_UNITS_CLS_MV_GATHER_GOAL => cast(b, K::kGoalGather) as i64,
-        EE_UNITS_CLS_MV_GATHER_RESOURCE => call(EE_UNITS_GOAL_GATHER_FIELDS, b, 0, 0),
+        EE_UNITS_CLS_MV_GATHER_RESOURCE => call(crate::units::rust_goal::GoalAction::GatherFields, b, 0, 0),
         // `GetAttackTarget()->GetComplexUnit()`
         EE_UNITS_CLS_MV_ATTACK_TARGET => crate::units::rec::complex_handle(attack_of(b).target) as i64,
         EE_UNITS_CLS_MV_AVOIDS_ENEMIES => {
@@ -1051,7 +1014,7 @@ pub(crate) fn cls(
         }
         EE_UNITS_CLS_R_ATTACK_GOAL => cast(state(), K::kGoalAttackUnit) as i64,
         EE_UNITS_CLS_R_ATTACK_TARGET_OF => attack_of(b).target as i64,
-        EE_UNITS_CLS_R_PATROL_TARGET => call(EE_UNITS_GOAL_PATROL_TARGET, b, 0, 0),
+        EE_UNITS_CLS_R_PATROL_TARGET => call(crate::units::rust_goal::GoalAction::PatrolTarget, b, 0, 0),
         // round 21, fork H: the minimap's dot, the cloak's area effects, the trial location
         crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP
         | crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP_SHOW => {
@@ -1128,8 +1091,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             crate::units::rec::with_unit(target, |u| u.unit.mHitPoints as i32).unwrap_or(0)
         }
         EE_COMBAT_SHOT_UPDATE_ROTTING => {
-            use crate::units::ucp_people::{game::ee_units_ucp_call, EE_UNITS_UCP_DO_ROTTING_TIME};
-            ee_units_ucp_call(EE_UNITS_UCP_DO_ROTTING_TIME, null_mut(), p(unit), 0, 0);
+            crate::units::ucp_people::game::rotting_time(unit);
             0
         }
         EE_COMBAT_SHOT_DEATH_EFFECT => {
@@ -1137,10 +1099,14 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             0
         }
         EE_COMBAT_SHOT_UNLOAD_CARGO => {
-            use crate::units::cu_body::game::ee_units_cu_body;
-            use crate::units::cu_cargo::EE_UNITS_CU_DO_UNLOAD_CARGO_AT_TILE;
             let (x, y) = (f32::from_bits(arg as u32) as i32, f32::from_bits(arg1 as u32) as i32);
-            ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_AT_TILE, p(unit), x as i64, y as i64, 0);
+            crate::units::cu_cargo::unload_cargo_at_tile(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                x as i64,
+                y as i64,
+                false,
+            );
             0
         }
         EE_COMBAT_SHOT_SIGHT_OFF | EE_COMBAT_SHOT_SIGHT_ON => {
@@ -1154,8 +1120,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             0
         }
         EE_COMBAT_SHOT_REFRESH_SOUND => {
-            use crate::units::uc_body::{game::ee_units_uc_body, EE_UNITS_UC_DO_REFRESH_SOUND};
-            ee_units_uc_body(EE_UNITS_UC_DO_REFRESH_SOUND, p(class), p(unit));
+            refresh_sound(&mut crate::units::uc_body::game::Game::default(), class, unit);
             0
         }
         EE_COMBAT_SHOT_CREATE_CALAMITY => {
@@ -1236,12 +1201,12 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
         }
         EE_COMBAT_SHOT_X_ATTACK_GROUND => set_goal(unit, new_ground(&at, b != 0)),
         EE_COMBAT_SHOT_X_SET_ATTACK_TARGET => {
-            call(EE_COMBAT_GOAL_SET_TARGET, a, b as u64, 0);
+            call(crate::units::rust_goal::GoalAction::SetTarget, a, b as u64, 0);
             0
         }
         EE_COMBAT_SHOT_X_GOAL_LOCATION => {
             let mut pt = [f[0], f[1], f[2]];
-            ee_units_goal_point(EE_UNITS_GOAL_LOCATION, a, 0, &mut pt, true);
+            ee_units_goal_point(crate::units::rust_goal::GoalAction::Location, a, 0, &mut pt, true);
             f[..3].copy_from_slice(&pt);
             0
         }

@@ -5,7 +5,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
 
 use crate::units::ag_host::{EE_UNITS_AG_ADD_TIME, EE_UNITS_AG_CAN_GET_TO, EE_UNITS_AG_HAS_ACTION};
 use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
@@ -44,8 +43,6 @@ pub(crate) fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
 
 /// The answer of the unit bodies' host's statement `op` when its member's body is Rust (None: the C++ host's).
 pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
-    use crate::units::cu_body::game::ee_units_cu_body;
-    let p = |h: u64| h as usize as *mut c_void;
     // `UnitOf(a)` / `ComplexOf(a)` (the registry's unit of the id a; None for none)
     let id = || match crate::units::goal_spec::resolve(a as u32) {
         0 => None,
@@ -76,14 +73,17 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
         // units round 20 (EEGroup.cpp deleted): one Rust call or record read each
         // `UnitOf(a)->mComplexUnit`'s AddBuildTarget / OrderRepair of `UnitOf(b)`
         EE_UNITS_UH_ADD_BUILD_TARGET | EE_UNITS_UH_ORDER_REPAIR => {
-            use crate::units::cu_cargo::{EE_UNITS_CU_DO_ADD_BUILD_TARGET, EE_UNITS_CU_DO_ORDER_REPAIR};
-            let what = if op == EE_UNITS_UH_ADD_BUILD_TARGET {
-                EE_UNITS_CU_DO_ADD_BUILD_TARGET
-            } else {
-                EE_UNITS_CU_DO_ORDER_REPAIR
-            };
             let target = crate::units::goal_spec::resolve(b as u32);
-            ee_units_cu_body(what, p(complex_of(id()?)), target as i64, 0, 0);
+            let unit = complex_of(id()?);
+            if op == EE_UNITS_UH_ADD_BUILD_TARGET {
+                crate::units::cu_cargo::add_build_target(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    unit,
+                    target,
+                );
+            } else {
+                crate::units::cu_cargo::order_repair(&mut crate::units::cu_body::game::Game::default(), unit, target);
+            }
             0
         }
         // `ee_units_unit_set_goal(ComplexOf(a), goal b, 0, 0)`
@@ -192,11 +192,10 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
         }
         // goal `b`'s `GetPatrolGroup()`, `GetGatherResource()` (goal_obj.rs)
         EE_UNITS_UH_GOAL_PATROL_GROUP | EE_UNITS_UH_GATHER_RESOURCE => {
-            use crate::units::rust_goal::{EE_UNITS_GOAL_GATHER_FIELDS, EE_UNITS_GOAL_PATROL_GROUP};
             let what = if op == EE_UNITS_UH_GOAL_PATROL_GROUP {
-                EE_UNITS_GOAL_PATROL_GROUP
+                crate::units::rust_goal::GoalAction::PatrolGroup
             } else {
-                EE_UNITS_GOAL_GATHER_FIELDS
+                crate::units::rust_goal::GoalAction::GatherFields
             };
             crate::units::goal_obj::invoke(b, what, (0, 0))
         }

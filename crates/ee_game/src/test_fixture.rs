@@ -24,7 +24,6 @@ mod sys {
 
     pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
     pub(crate) use ee_sim::combat::goal_objects::ee_combat_ground_target_point;
-    pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
     pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_can_gather;
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
     pub(crate) use ee_sim::units::goal_calls::ee_units_location_goal_point;
@@ -33,7 +32,6 @@ mod sys {
     pub(crate) use ee_sim::units::group_sweep::game::ee_units_group_command_sweep;
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
     pub(crate) use ee_sim::units::script::ee_units_script_find;
-    pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest_f;
 }
 
 #[inline]
@@ -49,10 +47,8 @@ fn cptr<T>(h: usize) -> *const T {
 /// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
 /// `EEFixtureHost`. Returns `None` for operations still handled by C++.
 pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
-    use ee_sim::units::cu_world::{EE_UNITS_CU_DO_CAN_DELETE, EE_UNITS_CU_DO_FIND_NEAREST_TOWN};
     use ee_sim::units::goal_obj;
-    use ee_sim::units::rust_goal::{EE_UNITS_GOAL_PATROL_GROUP, EE_UNITS_GOAL_PATROL_TARGET};
-    use ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_DISTANCE_3D;
+
     use gc::records as rec;
     use EeFixtureOp as Op;
 
@@ -178,24 +174,17 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from({ sys::ee_units_cu_body(EE_UNITS_CU_DO_CAN_DELETE, ptr(c.h as usize), 0, 0, 0) } != 0)
+            i64::from(ee_sim::units::cu_world::can_delete(
+                &mut ee_sim::units::cu_body::game::Game::default(),
+                c.h as u64,
+            ))
         }
         Op::Distance => {
             if c.h == 0 {
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            c.f[0] = {
-                sys::ee_units_uc_rest_f(
-                    EE_UNITS_UC_DO_R_DISTANCE_3D,
-                    null_mut(),
-                    ptr(c.h as usize),
-                    0,
-                    c.f[0],
-                    c.f[1],
-                    c.f[2],
-                )
-            };
+            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(c.h as u64, [c.f[0], c.f[1], c.f[2]]);
             0
         }
         Op::PatrolAction => {
@@ -247,7 +236,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                sys::ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, ptr(c.h as usize), 0, 0, 0)
+                ee_sim::units::cu_world::find_nearest_town(
+                    &mut ee_sim::units::cu_body::game::Game::default(),
+                    c.h as u64,
+                ) as i64
             }
         }
         Op::FxGoalAttackTarget => {
@@ -372,8 +364,8 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         }
         Op::FxGoalGatherResource | Op::FxGoalPatrolTarget | Op::FxGoalPatrolGroup if c.h == 0 => 0,
         Op::FxGoalGatherResource => goal_obj::gather_units(c.h).0 as i64,
-        Op::FxGoalPatrolTarget => goal_obj::invoke(c.h, EE_UNITS_GOAL_PATROL_TARGET, (0, 0)),
-        Op::FxGoalPatrolGroup => goal_obj::invoke(c.h, EE_UNITS_GOAL_PATROL_GROUP, (0, 0)),
+        Op::FxGoalPatrolTarget => goal_obj::invoke(c.h, ee_sim::units::rust_goal::GoalAction::PatrolTarget, (0, 0)),
+        Op::FxGoalPatrolGroup => goal_obj::invoke(c.h, ee_sim::units::rust_goal::GoalAction::PatrolGroup, (0, 0)),
         Op::FxGoalLocationAt => {
             if c.h == 0 {
                 c.f[0] = 0.0;

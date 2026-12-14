@@ -20,7 +20,7 @@ const UNIT_TYPE_DOCK: i64 = 0x24;
 const UNIT_TYPE_NAVY_YARD: i64 = 0x41;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
-const GOAL_LOCATION: i64 = 1;
+const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `kSeaAnimalBottomClearance`
 const SEA_ANIMAL_BOTTOM_CLEARANCE: f32 = 0.09;
 /// `kSeaAnimalMaximumStep`
@@ -181,7 +181,7 @@ pub fn submerged_location_to_tile<H: UcHost + UcgSeaRust + ?Sized>(
 
 /// The unit's seabed placement after a creation: `unit->mComplexUnit->SetLocation(position at the seabed's depth)`
 fn to_seabed<H: UcHost + UcgSeaRust + ?Sized>(h: &mut H, class: u64, unit: u64, mut position: [f32; 3]) {
-    let complex = S { h: &mut *h, class, unit: 0 }.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
+    let complex = h.complex_handle(unit);
     position[2] = h.seabed(complex, position);
     h.place(complex, position);
 }
@@ -235,11 +235,11 @@ pub fn submerged_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
 /// `SubmergedNavalAddToTile(unit)`: the unit's complex unit on its map tile.
 pub fn submerged_add_to_tile<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit: 0 };
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, unit);
+    let complex = s.h.complex_handle(unit);
     let ([x, y], _) = s.h.tile_status(unit);
     let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x), i64::from(y)) as u64;
     if tile != 0 {
-        s.h.tile_membership(tile, complex as u64, true);
+        s.h.tile_membership(tile, complex, true);
     }
 }
 
@@ -258,8 +258,8 @@ pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64
         && s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as i32 == floor(position[1]) as i32
         && (count > 1
             || (s.b(EE_UNITS_UC_QUEUE_LEN, 0) as u32 > 1 && {
-                let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
-                goal != 0 && s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_LOCATION
+                let goal = s.h.current_goal(s.unit);
+                goal != 0 && s.h.goal_type(goal) == GOAL_LOCATION
             }))
     {
         return !(hull.radius < value);
@@ -277,7 +277,7 @@ pub fn sea_animal_adjust_path<H: UcHost + UcgSeaRust + ?Sized>(
 ) {
     let mut s = S { h, class, unit };
     let mut t = GeTransformation::IDENTITY;
-    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
+    s.h.read_transform(unit, &mut t.m);
     let mut depth = t.m[2][3];
     let mut surfaced = true;
     for i in (0..path.len()).rev() {

@@ -11,6 +11,21 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub struct Mock {
     pub sea: crate::units::ucg_sea::tests::Sea,
+    /// Unit, statements and edits completed when reading its transformation.
+    pub transform_reads: Vec<(u64, usize, usize)>,
+    pub queue_reads: Vec<(u64, usize)>,
+    pub first_goal: u64,
+    pub target: u64,
+    pub goal_location: Option<[f32; 3]>,
+    pub goal_kind: u8,
+    pub goal_handle: u64,
+    pub goal_queries: Vec<u64>,
+    pub linked_unit: u64,
+    pub complex_reads: Vec<u64>,
+    pub animation_models: BTreeMap<u32, crate::units::animate::EeUnitsAnimateIn>,
+    pub model_reads: Vec<(u64, u32)>,
+    pub conversion_records:
+        Vec<(crate::combat::decide::EeCombatCanConvertIn, crate::combat::decide::EeCombatCanConvertOut)>,
     pub ground: crate::units::ucg_ground::tests::Ground,
     pub volcano_missing: bool,
     pub eruption: Option<(u64, [f32; 3])>,
@@ -44,6 +59,30 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn with_first_goal(mut self, goal: u64) -> Self {
+        self.first_goal = goal;
+        self
+    }
+    pub fn with_target(mut self, target: u64) -> Self {
+        self.target = target;
+        self
+    }
+    pub fn with_location(mut self, location: [f32; 3]) -> Self {
+        self.goal_location = Some(location);
+        self
+    }
+    pub fn with_goal(mut self, goal: u64) -> Self {
+        self.goal_handle = goal;
+        self
+    }
+    pub fn with_goal_kind(mut self, kind: u8) -> Self {
+        self.goal_kind = kind;
+        self
+    }
+    pub fn with_complex(mut self, unit: u64) -> Self {
+        self.linked_unit = unit;
+        self
+    }
     pub fn tile_size(mut self, size: i32) -> Self {
         self.creation.tile_size = size;
         self
@@ -132,6 +171,39 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn read_transform(&mut self, unit: u64, _: &mut [[f32; 4]; 4]) {
+        self.transform_reads.push((unit, self.log.len(), self.edits.len()));
+    }
+    fn first_queued_goal(&mut self, unit: u64, queue: usize) -> u64 {
+        self.queue_reads.push((unit, queue));
+        self.first_goal
+    }
+    fn attack_unit_target(&mut self, _goal: u64) -> u64 {
+        self.target
+    }
+    fn read_goal_location(&mut self, _goal: u64, point: &mut [f32; 3]) {
+        if let Some(p) = self.goal_location {
+            *point = p;
+        }
+    }
+
+    fn complex_handle(&mut self, unit: u64) -> u64 {
+        self.complex_reads.push(unit);
+        self.linked_unit
+    }
+    fn current_goal(&mut self, _unit: u64) -> u64 {
+        self.goal_handle
+    }
+    fn goal_type(&mut self, goal: u64) -> u8 {
+        self.goal_queries.push(goal);
+        self.goal_kind
+    }
+    fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        self.model_reads.push((unit, input.state));
+        if let Some(frames) = self.animation_models.get(&input.state) {
+            *input = crate::units::animate::EeUnitsAnimateIn { state: input.state, paused: input.paused, ..*frames };
+        }
+    }
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
         self.creation_reads.push((self.log.len(), class));
         self.creation
@@ -167,7 +239,10 @@ impl UcHost for Mock {
             UnitCapture::Impact { water, .. } => {
                 (crate::units::ucs_impact::EE_UNITS_UCS_CAPTURE_IMPACT, 0, i64::from(water))
             }
-            UnitCapture::CanConvert { .. } => (crate::units::ucp_people::EE_UNITS_UCP_CAN_CONVERT_CAPTURE, 0, 0),
+            UnitCapture::CanConvert { input, output } => {
+                self.conversion_records.push((*input, *output));
+                return;
+            }
         };
         self.uc(op, 0, 0, a, b, 0, &mut [0.0; 4]);
     }

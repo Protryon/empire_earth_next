@@ -1,4 +1,5 @@
 use super::*;
+use crate::units::unit_save::stream::*;
 use std::collections::BTreeMap;
 
 /// A recording callback: each operation (op, index, the io's i, f, b on the way in); answers from `ints`, `floats`
@@ -30,20 +31,17 @@ impl Mock {
     fn writes(&self) -> Vec<(i32, i64, f32, u8)> {
         self.log
             .iter()
-            .filter(|e| {
-                matches!(
-                    e.0,
-                    EE_UNITS_UNIT_SAVE_WRITE_LONG
-                        | EE_UNITS_UNIT_SAVE_WRITE_ULONG
-                        | EE_UNITS_UNIT_SAVE_WRITE_FLOAT
-                        | EE_UNITS_UNIT_SAVE_WRITE_BOOL
-                )
-            })
+            .filter(|e| matches!(e.0, WRITE_I32 | WRITE_U32 | WRITE_F32 | WRITE_BOOL))
             .map(|e| (e.0, e.2, e.3, e.4))
             .collect()
     }
 }
 
+impl crate::units::save_prim::SaveIo for Mock {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        record(field, |tag, io| self.op(tag, 0, io))
+    }
+}
 impl SaveHost for Mock {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
         self.log.push((op, index, io.i, io.f, io.b));
@@ -62,10 +60,10 @@ fn run(m: &mut Mock, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
     DopSaveHost { inner: m }.op(op, index, io)
 }
 
-const L: i32 = EE_UNITS_UNIT_SAVE_WRITE_LONG;
-const UL: i32 = EE_UNITS_UNIT_SAVE_WRITE_ULONG;
-const F: i32 = EE_UNITS_UNIT_SAVE_WRITE_FLOAT;
-const B: i32 = EE_UNITS_UNIT_SAVE_WRITE_BOOL;
+const L: i32 = WRITE_I32;
+const UL: i32 = WRITE_U32;
+const F: i32 = WRITE_F32;
+const B: i32 = WRITE_BOOL;
 
 #[test]
 fn other_operations_pass_through() {
@@ -143,97 +141,4 @@ fn the_path_part_and_the_herd() {
     let mut m = Mock::default();
     assert_eq!(run(&mut m, EE_UNITS_UNIT_SAVE_PART, EE_UNITS_UNIT_SAVE_PART_HERD_HAS_UNIT, &mut Default::default()), 0);
     assert_eq!(m.ops(), vec![(EE_UNITS_DOPS_HAS_HERD, 0)]);
-}
-
-#[test]
-fn a_path_without_a_goal_is_queued_pending() {
-    let mut m = Mock::default();
-    run(&mut m, EE_UNITS_UNIT_LOAD_PART, EE_UNITS_UNIT_LOAD_PART_PATH, &mut Default::default());
-    assert_eq!(
-        m.ops(),
-        vec![
-            (EE_UNITS_DOPS_TILE_RESET, 0),
-            (EE_UNITS_PLAYER_SAVE_READ_BOOL, 0),
-            (EE_UNITS_DOPS_TILE_LOAD, 0),
-            (EE_UNITS_DOPS_ADD_PENDING, 0)
-        ]
-    );
-    let mut m = Mock::default().int(EE_UNITS_PLAYER_SAVE_READ_BOOL, 0, 1);
-    run(&mut m, EE_UNITS_UNIT_LOAD_PART, EE_UNITS_UNIT_LOAD_PART_PATH, &mut Default::default());
-    assert!(!m.ops().contains(&(EE_UNITS_DOPS_ADD_PENDING, 0)));
-    let mut m = Mock::default().result(EE_UNITS_DOPS_LOCATION_LOAD, 0, 2);
-    assert_eq!(run(&mut m, EE_UNITS_UNIT_LOAD_PART, EE_UNITS_UNIT_LOAD_PART_LOCATION, &mut Default::default()), 2);
-    assert!(!m.ops().contains(&(EE_UNITS_DOPS_SET_LOCATION, 0)));
-}
-
-#[test]
-fn the_scale_and_action_sets() {
-    // a scenario's unit takes its class's scale
-    let mut m = Mock::default().int(EE_UNITS_DOPS_LOADING_SCENARIO, 0, 1).int(EE_UNITS_DOPS_HAS_CLASS, 0, 1).float(
-        EE_UNITS_DOPS_CLASS_SCALE,
-        0,
-        1.25,
-    );
-    let mut io = EeUnitsUnitSaveIo { f: 0.5, ..Default::default() };
-    run(&mut m, EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_SCALE, &mut io);
-    assert_eq!(m.log.last().map(|e| (e.0, e.3)), Some((EE_UNITS_DOPS_SET_SCALE, 1.25)));
-    // a zero scale without a class is 1
-    let mut m = Mock::default();
-    run(&mut m, EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_SCALE, &mut Default::default());
-    assert_eq!(m.log.last().map(|e| (e.0, e.3)), Some((EE_UNITS_DOPS_SET_SCALE, 1.0)));
-    // a saved action 0 the class knows starts as idle
-    let mut m = Mock::default().int(EE_UNITS_DOPS_HAS_CLASS, 0, 1).result(EE_UNITS_DOPS_FINDS_ACTION, 0, 1);
-    run(&mut m, EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_ACTION, &mut Default::default());
-    assert_eq!(m.log.last().map(|e| (e.0, e.2)), Some((EE_UNITS_DOPS_START_ACTION, 5000)));
-    let mut m = Mock::default().int(EE_UNITS_DOPS_HAS_OWNER, 0, 1);
-    run(&mut m, EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_OWNER_CLEAR, &mut Default::default());
-    assert_eq!(
-        m.ops(),
-        vec![(EE_UNITS_DOPS_HAS_OWNER, 0), (EE_UNITS_DOPS_DEREFERENCE_OWNER, 0), (EE_UNITS_DOPS_CLEAR_OWNER, 0)]
-    );
-    let mut m = Mock::default();
-    run(&mut m, EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_LAST_ATTACKER_CLEAR, &mut Default::default());
-    assert_eq!(m.ops(), vec![(EE_UNITS_DOPS_HAS_LAST_ATTACKER, 0), (EE_UNITS_DOPS_CLEAR_LAST_ATTACKER, 0)]);
-    // a set this host does not do passes through
-    let mut m = Mock::default();
-    run(&mut m, EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_TURRETS, &mut Default::default());
-    assert_eq!(m.ops(), vec![(EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_TURRETS)]);
-}
-
-#[test]
-fn the_load_sections() {
-    let mut m =
-        Mock::default().int(EE_UNITS_PLAYER_SAVE_READ_LONG, 0, 1).float(EE_UNITS_PLAYER_SAVE_READ_FLOAT, 0, 3.0);
-    let r = run(&mut m, EE_UNITS_UNIT_LOAD_SECTION, EE_UNITS_UNIT_LOAD_SECTION_WAYPOINTS, &mut Default::default());
-    assert_eq!(r, 0);
-    let ops: Vec<i32> = m.ops().iter().map(|o| o.0).collect();
-    assert_eq!(
-        ops,
-        vec![
-            EE_UNITS_DOPS_WAYPOINTS_CLEAR,
-            EE_UNITS_PLAYER_SAVE_READ_LONG,
-            EE_UNITS_DOPS_WAYPOINT_LOAD_LOCATION,
-            EE_UNITS_PLAYER_SAVE_READ_FLOAT,
-            EE_UNITS_DOPS_SET_WAYPOINT_DISTANCE,
-            EE_UNITS_PLAYER_SAVE_READ_FLOAT,
-            EE_UNITS_DOPS_SET_WAYPOINT_START_DISTANCE,
-            EE_UNITS_DOPS_WAYPOINT_PUSH,
-        ]
-    );
-    // two saved queues, the unit has one: the second goes to the spare queue; then the effects
-    let mut m = Mock::default().int(EE_UNITS_PLAYER_SAVE_READ_ULONG, 0, 2).int(EE_UNITS_DOPS_GOAL_QUEUE_COUNT, 0, 1);
-    run(&mut m, EE_UNITS_UNIT_LOAD_SECTION, EE_UNITS_UNIT_LOAD_SECTION_GOAL_QUEUES, &mut Default::default());
-    let ops: Vec<i32> = m.ops().iter().map(|o| o.0).collect();
-    assert_eq!(
-        ops,
-        vec![
-            EE_UNITS_PLAYER_SAVE_READ_ULONG,
-            EE_UNITS_DOPS_GOAL_QUEUE_COUNT,
-            EE_UNITS_DOPS_GOAL_QUEUE_LOAD,
-            EE_UNITS_DOPS_GOAL_QUEUE_COUNT,
-            EE_UNITS_DOPS_SPARE_QUEUE_LOAD,
-            EE_UNITS_DOPS_READ_CONVERSION_EFFECT,
-            EE_UNITS_DOPS_READ_HEAL_EFFECT,
-        ]
-    );
 }

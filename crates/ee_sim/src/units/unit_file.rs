@@ -1,11 +1,14 @@
-//! A unit's Load or Save (units round 18, fork B; were EEComplexDoppelganger.cpp's `EEUnitFile` and
-//! `EEUnitSaveOperation`): [`ee_units_unit_file`] runs unit_save.rs's or unit_load.rs's body over the records of the
-//! unit's parts with [`operation`] as its host: the file's primitives, then the statements the views do not answer
-//! (cu_view.rs `save_view`, dop_fwd_view.rs), each as the original made it.
+//! The unit stream binds independent save and load sequences to the arena.
+//! Release the arena before every file transfer or goal callback.
 
 #![cfg(not(test))]
 
+use crate::units::cu_body::game::Game;
+use crate::units::dop_load::Restore;
+use crate::units::dop_records::UnitEdit;
 use crate::units::dop_save::*;
+use crate::units::rec::{with_unit, with_unit_mut};
+use crate::units::save_prim::SaveIo;
 use crate::units::unit_load::*;
 use crate::units::unit_save::*;
 use ee_base::fs::{CppFile, FsFile, FsWrite};
@@ -21,8 +24,6 @@ struct Context {
     minor: u32,
     spare: Option<crate::units::goals::EeUnitsGoalQueue>,
     goal_tile: U2DPointLong,
-    location: GeTransformation,
-    waypoint: crate::units::waypoints::EeUnitsWaypoint,
     loading_scenario: bool,
 }
 
@@ -39,8 +40,6 @@ pub(super) fn ee_units_unit_file(load: bool, u: u64, depth: c_int, major: u32, m
         minor,
         spare,
         goal_tile: U2DPointLong { x: 0, y: 0 },
-        location: GeTransformation::IDENTITY,
-        waypoint: Default::default(),
         loading_scenario: load && crate::scenario::store::with(crate::scenario::store::ScenarioStore::loading_scenario),
     };
     let input = EeUnitsUnitSaveIn {
@@ -49,20 +48,11 @@ pub(super) fn ee_units_unit_file(load: bool, u: u64, depth: c_int, major: u32, m
         live_state: u8::from(is_complex && crate::save_versions::EESaveHasLiveState(major, minor)),
         running_state: u8::from(is_complex && crate::save_versions::EESaveHasRunningState(major, minor)),
     };
-    let mut op_fn = |op: i32, index: u32, io: &mut EeUnitsUnitSaveIo| -> i32 {
-        if crate::units::save_prim::is_primitive(op) {
-            return crate::units::save_prim::game::ee_units_save_primitive(
-                crate::units::player_save::SaveCtx::from_ptr(ctx.file),
-                op,
-                io,
-            );
-        }
-        statement(&mut ctx, op, index, io)
-    };
     let r = if load {
-        ee_units_unit_load(&mut op_fn, u, depth, &input)
+        load_with(&mut ctx, u, depth, &input)
     } else {
-        ee_units_unit_save(&mut op_fn, u, depth, &input)
+        let file = crate::units::player_save::SaveCtx::from_ptr(ctx.file);
+        ee_units_unit_save(file, &mut |op, index, io| statement(&mut ctx, op, index, io), u, depth, &input)
     };
     if let Some(mut spare) = ctx.spare {
         spare.clear_owned(&mut crate::units::goals::Goals);
@@ -73,7 +63,6 @@ pub(super) fn ee_units_unit_file(load: bool, u: u64, depth: c_int, major: u32, m
 /// One statement of [`operation`] (its switch).
 #[allow(clippy::unnecessary_cast)] // c_long/c_ulong are 32-bit on Windows, 64-bit on LP64
 fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
-    use crate::units::rec::{with_unit, with_unit_mut};
     let file = ctx.file;
     let mut f = CppFile(file);
     let unit = ctx.unit;
@@ -166,53 +155,131 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
         }
         // `mHerd->HasUnit(this)`: a read whose answer the original dropped
         EE_UNITS_DOPS_HERD_HAS_UNIT => 0,
-        EE_UNITS_DOPS_LOCATION_LOAD => ee_data::value_codecs::transform_load(&mut ctx.location, CppFile(file)),
-        EE_UNITS_DOPS_TILE_LOAD => {
-            let tile = ctx.goal_tile;
-            let mut pair = [tile.x, tile.y];
+        _ => 0,
+    };
+    r
+}
+
+impl SaveIo for Context {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        crate::units::player_save::SaveCtx::from_ptr(self.file).transfer(field)
+    }
+}
+impl Restore for Context {
+    fn edit(&mut self, edit: UnitEdit) {
+        self.update(|u| edit.apply(u))
+    }
+    fn turrets(&self) -> Vec<f32> {
+        with_unit(self.unit, |u| {
+            let x = &u.complex;
+            x.mTurretAngles.iter().take(x.mNumTurretAngles.max(0) as usize).copied().collect()
+        })
+        .unwrap_or_default()
+    }
+    fn defer(&mut self, state: crate::units::dop_load::EeUnitsLiveState) {
+        crate::units::dop_contacts::register_live_state(self.unit, state);
+    }
+}
+
+impl Loader for Context {
+    fn update(&mut self, f: impl FnOnce(&mut crate::world::Unit)) {
+        with_unit_mut(self.unit, f);
+    }
+    fn launcher_class(&mut self, index: u32) {
+        crate::world::game_hooks::with_world_mut(|w| {
+            if let Some(id) = w.units().id_of_handle(self.unit) {
+                restore_launcher_class(w, id, index);
+            }
+        });
+    }
+    fn scale(&mut self, saved: f32) {
+        let scale = saved_scale(saved, self.loading_scenario, || {
+            crate::units::rec::with_unit_class(self.unit, |_, c| c.fields.mScale)
+        });
+        self.edit(UnitEdit::Scale(scale));
+    }
+    fn start_action(&mut self, action: u32) {
+        let unit = self.unit;
+        if let Some(value) = saved_action(action, |id| {
+            with_unit(unit, |u| u.unit.mUnitClass.is_some()).unwrap_or(false)
+                && crate::units::goal_fwd_view::find_action(crate::units::uai_fwd_view::class_of(unit), i64::from(id))
+                    != 0
+        }) {
+            crate::units::cu_body::start_action(&mut Game::default(), unit, value);
+        }
+    }
+    fn release_attacker(&mut self) {
+        if let Some(id) = with_unit(self.unit, |u| u.complex.mLastAttacker).flatten() {
+            crate::units::cu_fwd_view::unit_dereference(crate::units::rec::unit_handle(Some(id)));
+        }
+        self.edit(UnitEdit::ClearLastAttacker);
+    }
+    fn release_owner(&mut self) {
+        if let Some(id) = with_unit(self.unit, |u| u.complex.mOwner).flatten() {
+            crate::units::cu_fwd_view::unit_dereference(crate::units::rec::unit_handle(Some(id)));
+        }
+        self.edit(UnitEdit::ClearOwner);
+    }
+    fn allocate_turrets(&mut self, count: u32) {
+        crate::units::cu_more::resize_turret_angles(&mut Game::default(), self.unit, count);
+    }
+    fn path(&mut self) -> i32 {
+        let mut f = CppFile(self.file);
+        let (r, pending) = pending_path(self, || {
+            let mut pair = [0, 0];
             let r = ee_base::math::u2d::point_io_long(&mut f, &mut pair, false);
-            ctx.goal_tile = U2DPointLong { x: pair[0], y: pair[1] };
-            r
+            (r, pair)
+        });
+        if let Some([x, y]) = pending {
+            let id = with_unit(self.unit, |u| u.rts.mUnitID).unwrap_or_default();
+            crate::astar::pm::call(crate::astar::pm::PathCall::AddPending { unit: id, tile: (x, y) });
         }
-        EE_UNITS_DOPS_ADD_PENDING => {
-            let tile = ctx.goal_tile;
-            let unit_id = with_unit(unit, |u| u.rts.mUnitID as u32).unwrap_or(0);
-            crate::astar::pm::call(crate::astar::pm::PathCall::AddPending {
-                unit: unit_id,
-                tile: (tile.x as i32, tile.y as i32),
-            });
-            0
+        r
+    }
+    fn location(&mut self) -> i32 {
+        let mut t = GeTransformation::IDENTITY;
+        let r = ee_data::value_codecs::transform_load(&mut t, CppFile(self.file));
+        if r == 0 {
+            self.edit(UnitEdit::Location(t));
         }
-        EE_UNITS_DOPS_LOADING_SCENARIO => {
-            io.i = i64::from(ctx.loading_scenario);
-            0
+        r
+    }
+    fn waypoints(&mut self) -> i32 {
+        self.edit(UnitEdit::ClearWaypoints);
+        let mut n = 0;
+        let mut r = self.read_long(&mut n);
+        for _ in 0..n {
+            if r != 0 {
+                break;
+            }
+            let mut point = ee_base::math::types::Ge3DPoint::default();
+            r = ee_data::value_codecs::point_3d_load(&mut point, CppFile(self.file));
+            if r != 0 {
+                break;
+            }
+            let mut waypoint = crate::units::waypoints::EeUnitsWaypoint {
+                location: [point.x, point.y, point.z],
+                ..Default::default()
+            };
+            r = self.read_float(&mut waypoint.distance);
+            if r == 0 {
+                r = self.read_float(&mut waypoint.start_distance);
+            }
+            if r == 0 {
+                self.edit(UnitEdit::PushWaypoint(waypoint));
+            }
         }
-        EE_UNITS_DOPS_DEREFERENCE_LAST_ATTACKER => {
-            let attacker = with_unit(unit, |u| u.complex.mLastAttacker).flatten();
-            crate::units::cu_fwd_view::unit_dereference(crate::units::rec::unit_handle(attacker));
-            0
-        }
-        EE_UNITS_DOPS_DEREFERENCE_OWNER => {
-            let owner = with_unit(unit, |u| u.complex.mOwner).flatten();
-            crate::units::cu_fwd_view::unit_dereference(crate::units::rec::unit_handle(owner));
-            0
-        }
-        EE_UNITS_DOPS_WAYPOINT_LOAD_LOCATION => {
-            let w = &mut ctx.waypoint;
-            let mut pt = ee_base::math::types::Ge3DPoint { x: w.location[0], y: w.location[1], z: w.location[2] };
-            let r = ee_data::value_codecs::point_3d_load(&mut pt, CppFile(file));
-            w.location = [pt.x, pt.y, pt.z];
-            r
-        }
-        EE_UNITS_DOPS_SET_WAYPOINT_DISTANCE => {
-            ctx.waypoint.distance = io.f;
-            0
-        }
-        EE_UNITS_DOPS_SET_WAYPOINT_START_DISTANCE => {
-            ctx.waypoint.start_distance = io.f;
-            0
-        }
-        EE_UNITS_DOPS_GOAL_QUEUE_LOAD => {
+        r
+    }
+    fn goal_queues(&mut self) -> i32 {
+        let mut r = load_queues(self, |ctx, index| {
+            let unit = ctx.unit;
+            let file = ctx.file;
+            if index as usize >= crate::units::goals::unit_queues(unit).len() {
+                let q = ctx.spare.as_mut().expect("spare goal queue for complex load");
+                return crate::units::goals::ee_units_gq_load_file(q, file, ctx.major, ctx.minor);
+            }
+
             let mut q = crate::units::goals::with_queue(unit, index as usize, |q| {
                 let taken = std::mem::take(q);
                 q.unit = unit;
@@ -222,111 +289,85 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
             let r = crate::units::goals::ee_units_gq_load_file(&mut q, file, ctx.major, ctx.minor);
             crate::units::goals::with_queue(unit, index as usize, |slot| *slot = q);
             r
+        });
+        if r == 0 {
+            let mut v = with_unit(self.unit, |u| u.complex.mConversionEffect.mValue).unwrap_or(0);
+            r = self.read_ulong(&mut v);
+            self.edit(UnitEdit::ConversionEffect(v));
         }
-        EE_UNITS_DOPS_SPARE_QUEUE_LOAD => {
-            let q = ctx.spare.as_mut().expect("spare goal queue for complex load");
-            crate::units::goals::ee_units_gq_load_file(q, file, ctx.major, ctx.minor)
+        if r == 0 {
+            let mut v = with_unit(self.unit, |u| u.complex.mHealEffect.mValue).unwrap_or(0);
+            r = self.read_ulong(&mut v);
+            self.edit(UnitEdit::HealEffect(v));
         }
-        EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_TURRETS => {
-            crate::units::cu_more::game::ee_units_cu_more(
-                crate::units::cu_more::EE_UNITS_CUM_DO_RESIZE_TURRETS,
-                unit,
-                io.i as i32 as u32 as i64,
-                0,
-                0,
-                0.0,
-                0.0,
-                0.0,
-                None,
-                None,
-            );
-            0
-        }
-        _ => {
-            use crate::units::dop_records::UnitEdit;
-            // Seed each codec with the existing field. The file can re-enter
-            // the game, so only commit the decoded field after it returns.
-            let (status, edit) = match op {
-                EE_UNITS_DOPS_SET_LOCATION => (0, UnitEdit::Location(ctx.location)),
-                EE_UNITS_DOPS_SET_SCALE => (0, UnitEdit::Scale(io.f)),
-                EE_UNITS_DOPS_WAYPOINTS_CLEAR => (0, UnitEdit::ClearWaypoints),
-                EE_UNITS_DOPS_WAYPOINT_PUSH => (0, UnitEdit::PushWaypoint(ctx.waypoint)),
-                EE_UNITS_DOPS_READ_CONVERSION_EFFECT => {
-                    let mut v = with_unit(unit, |u| u.complex.mConversionEffect.mValue).unwrap_or(0);
-                    let r = f.read_u32(&mut v) as i32;
-                    (r, UnitEdit::ConversionEffect(v))
-                }
-                EE_UNITS_DOPS_READ_HEAL_EFFECT => {
-                    let mut v = with_unit(unit, |u| u.complex.mHealEffect.mValue).unwrap_or(0);
-                    let r = f.read_u32(&mut v) as i32;
-                    (r, UnitEdit::HealEffect(v))
-                }
-                // ---- the loads (unit_load.rs)
-                EE_UNITS_UNIT_LOAD_TURRET_ANGLE => {
-                    let mut v = with_unit(unit, |u| u.complex.mTurretAngles[index as usize]).unwrap_or(0.0);
-                    let r = f.read_f32(&mut v) as i32;
-                    (r, UnitEdit::TurretAngle(index as usize, v))
-                }
-                EE_UNITS_UNIT_LOAD_PART => match index {
-                    EE_UNITS_UNIT_LOAD_PART_PROJECTILE_START => {
-                        let mut pt = with_unit(unit, |u| u.complex.mProjectileStart).unwrap_or_default();
-                        let r = ee_data::value_codecs::point_3d_load(&mut pt, CppFile(file));
-                        (r, UnitEdit::ProjectileStart(pt))
-                    }
-                    EE_UNITS_UNIT_LOAD_PART_ANGULAR_VELOCITY => {
-                        let mut v = with_unit(unit, |u| u.complex.mAngularVelocity).unwrap_or_default();
-                        let r = ee_data::value_codecs::orientation_load(&mut v, CppFile(file));
-                        (r, UnitEdit::AngularVelocity(v))
-                    }
-                    EE_UNITS_UNIT_LOAD_PART_ORIENTATION => {
-                        let mut v = with_unit(unit, |u| u.complex.mOrientation).unwrap_or_default();
-                        let r = ee_data::value_codecs::orientation_load(&mut v, CppFile(file));
-                        (r, UnitEdit::Orientation(v))
-                    }
-                    EE_UNITS_UNIT_LOAD_PART_U0DC => {
-                        let p = with_unit(unit, |u| u.complex.mU0DC).unwrap_or_default();
-                        let mut pair = [p.x, p.y];
-                        let r = ee_base::math::u2d::point_io_float(&mut f, &mut pair, false);
-                        (r, UnitEdit::Pair(pair))
-                    }
-                    EE_UNITS_UNIT_LOAD_PART_COLOR => {
-                        let c = with_unit(unit, |u| u.complex.mColor).unwrap_or_default();
-                        let mut rgb = [c.red, c.green, c.blue];
-                        let r = ee_data::value_codecs::color_load(&mut rgb, CppFile(file));
-                        (r, UnitEdit::Color(rgb))
-                    }
-                    EE_UNITS_UNIT_LOAD_PART_FIRE_EFFECT => {
-                        let mut v = with_unit(unit, |u| u.complex.mFireEffect.mValue).unwrap_or(0);
-                        let r = f.read_u32(&mut v) as i32;
-                        (r, UnitEdit::FireEffect(v))
-                    }
-                    EE_UNITS_UNIT_LOAD_PART_LAST_MAP_POSITION => {
-                        let mut pt = with_unit(unit, |u| u.complex.mLastMapPosition).unwrap_or_default();
-                        let r = ee_data::value_codecs::point_3d_load(&mut pt, CppFile(file));
-                        (r, UnitEdit::LastMapPosition(pt))
-                    }
-                    EE_UNITS_UNIT_LOAD_PART_CONTACT_X => {
-                        let mut v = with_unit(unit, |u| u.complex.mInitialContactLocation.x).unwrap_or(0.0);
-                        let r = f.read_f32(&mut v) as i32;
-                        (r, UnitEdit::ContactX(v))
-                    }
-                    EE_UNITS_UNIT_LOAD_PART_CONTACT_Y => {
-                        let mut v = with_unit(unit, |u| u.complex.mInitialContactLocation.y).unwrap_or(0.0);
-                        let r = f.read_f32(&mut v) as i32;
-                        (r, UnitEdit::ContactY(v))
-                    }
-                    EE_UNITS_UNIT_LOAD_PART_CONTACT_Z => {
-                        let mut v = with_unit(unit, |u| u.complex.mInitialContactLocation.z).unwrap_or(0.0);
-                        let r = f.read_f32(&mut v) as i32;
-                        (r, UnitEdit::ContactZ(v))
-                    }
-                    _ => return 0,
-                },
-                _ => return 0,
-            };
-            with_unit_mut(unit, |u| edit.apply(u));
-            status
-        }
-    };
-    r as i32
+        r
+    }
+    fn turret(&mut self, index: usize) -> i32 {
+        let mut v = with_unit(self.unit, |u| u.complex.mTurretAngles[index]).unwrap_or(0.0);
+        let r = CppFile(self.file).read_f32(&mut v) as i32;
+        self.edit(UnitEdit::TurretAngle(index, v));
+        r
+    }
+    fn projectile_start(&mut self) -> i32 {
+        let mut pt = with_unit(self.unit, |u| u.complex.mProjectileStart).unwrap_or_default();
+        let r = ee_data::value_codecs::point_3d_load(&mut pt, CppFile(self.file));
+        self.edit(UnitEdit::ProjectileStart(pt));
+        r
+    }
+    fn angular_velocity(&mut self) -> i32 {
+        let mut v = with_unit(self.unit, |u| u.complex.mAngularVelocity).unwrap_or_default();
+        let r = ee_data::value_codecs::orientation_load(&mut v, CppFile(self.file));
+        self.edit(UnitEdit::AngularVelocity(v));
+        r
+    }
+    fn orientation(&mut self) -> i32 {
+        let mut v = with_unit(self.unit, |u| u.complex.mOrientation).unwrap_or_default();
+        let r = ee_data::value_codecs::orientation_load(&mut v, CppFile(self.file));
+        self.edit(UnitEdit::Orientation(v));
+        r
+    }
+    fn pair(&mut self) -> i32 {
+        let p = with_unit(self.unit, |u| u.complex.mU0DC).unwrap_or_default();
+        let mut pair = [p.x, p.y];
+        let r = ee_base::math::u2d::point_io_float(&mut CppFile(self.file), &mut pair, false);
+        self.edit(UnitEdit::Pair(pair));
+        r
+    }
+    fn color(&mut self) -> i32 {
+        let c = with_unit(self.unit, |u| u.complex.mColor).unwrap_or_default();
+        let mut rgb = [c.red, c.green, c.blue];
+        let r = ee_data::value_codecs::color_load(&mut rgb, CppFile(self.file));
+        self.edit(UnitEdit::Color(rgb));
+        r
+    }
+    fn fire_effect(&mut self) -> i32 {
+        let mut v = with_unit(self.unit, |u| u.complex.mFireEffect.mValue).unwrap_or(0);
+        let r = CppFile(self.file).read_u32(&mut v) as i32;
+        self.edit(UnitEdit::FireEffect(v));
+        r
+    }
+    fn last_map_position(&mut self) -> i32 {
+        let mut pt = with_unit(self.unit, |u| u.complex.mLastMapPosition).unwrap_or_default();
+        let r = ee_data::value_codecs::point_3d_load(&mut pt, CppFile(self.file));
+        self.edit(UnitEdit::LastMapPosition(pt));
+        r
+    }
+    fn contact_x(&mut self) -> i32 {
+        let mut v = with_unit(self.unit, |u| u.complex.mInitialContactLocation.x).unwrap_or(0.0);
+        let r = CppFile(self.file).read_f32(&mut v) as i32;
+        self.edit(UnitEdit::ContactX(v));
+        r
+    }
+    fn contact_y(&mut self) -> i32 {
+        let mut v = with_unit(self.unit, |u| u.complex.mInitialContactLocation.y).unwrap_or(0.0);
+        let r = CppFile(self.file).read_f32(&mut v) as i32;
+        self.edit(UnitEdit::ContactY(v));
+        r
+    }
+    fn contact_z(&mut self) -> i32 {
+        let mut v = with_unit(self.unit, |u| u.complex.mInitialContactLocation.z).unwrap_or(0.0);
+        let r = CppFile(self.file).read_f32(&mut v) as i32;
+        self.edit(UnitEdit::ContactZ(v));
+        r
+    }
 }

@@ -18,7 +18,7 @@ const UNIT_TYPE_PARATROOPER_PLANE: i64 = 0x2e1;
 const ACTION_FLY: i64 = 1006;
 const ACTION_RESOURCES_ROTTING: i64 = 6001;
 const ACTION_UNIT_ROTTING: i64 = 6002;
-const GOAL_LOCATION: i64 = 1;
+const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `3.1415927f` (the paratroop plane's yaw)
 const YAW_PI: f32 = std::f32::consts::PI;
 /// a slow request's speed (`NavalHasArrived`)
@@ -135,8 +135,8 @@ pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64,
         UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch: 0.0, roll: 0.0 }),
     );
     let mut target = [0.0f32; 3];
-    let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
-    s.point(EE_UNITS_UC_GOAL_LOCATION, goal, 0, 0, &mut target);
+    let goal = s.h.current_goal(s.unit);
+    s.h.read_goal_location(goal, &mut target);
     let unload = s.h.unload_goal(plane, [target[0] as i32, target[1] as i32]);
     s.ab(EE_UNITS_UC_QUEUE_GOAL_ON, plane, unload as i64);
     s.h.edit_unit(plane, UnitEdit::FlightTime(1_000_000));
@@ -150,7 +150,7 @@ pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64,
 /// `NavalUnitCreated(unit)`: a new ship at sea level (z 0), with the class's resource type and amount.
 pub fn naval_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut t = GeTransformation::IDENTITY;
-    h.uc_typed(UcTypedOp::LocationMatrix { op: EE_UNITS_UC_LOCATION_MATRIX, class, unit, target: unit, out: &mut t.m });
+    h.read_transform(unit, &mut t.m);
     base_unit_created(&mut *h, class, unit);
     let mut s = S { h, class, unit };
     t.m[2][3] = 0.0;
@@ -174,8 +174,8 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
         && (count > 1
             || hull.radius >= 2.0
             || (s.b(EE_UNITS_UC_QUEUE_LEN, 0) as u32 > 1 && {
-                let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
-                goal != 0 && s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_LOCATION
+                let goal = s.h.current_goal(s.unit);
+                goal != 0 && s.h.goal_type(goal) == GOAL_LOCATION
             }))
     {
         return !(hull.radius < value);

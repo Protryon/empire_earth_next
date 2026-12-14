@@ -1,200 +1,251 @@
 use super::*;
-use std::collections::BTreeMap;
+use crate::ids::UnitId;
+use crate::world::Unit;
 
-/// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
-#[derive(Default)]
-struct Mock {
-    log: Vec<(i32, u64, i64, i64)>,
-    answers: BTreeMap<(i32, u64), i64>,
+#[derive(Debug, PartialEq)]
+enum Event {
+    RtsReset(u8),
+    ComplexReset,
+    Initialize(bool),
+    Move((i32, i32)),
+    Free(u8),
+    Retire(UnitId),
+    Removed,
+    Media(bool, bool),
+    Deactivate,
+    Invalidate,
+    Release(u64),
+    Reference(u64),
+    Draw(i32, i32),
+    Regrow(i32, i32),
+    Renew(u32),
 }
+use Event::*;
 
-impl Mock {
-    fn answer(mut self, op: i32, a: u64, v: i64) -> Self {
-        self.answers.insert((op, a), v);
-        self
+struct Fixture {
+    world: crate::World,
+    log: Vec<Event>,
+    shutdown: bool,
+    rock: bool,
+    due: bool,
+}
+impl Fixture {
+    fn new() -> Self {
+        Self { world: crate::World::new(), log: vec![], shutdown: false, rock: false, due: true }
     }
-    fn ops(&self) -> Vec<i32> {
-        self.log.iter().map(|e| e.0).collect()
+    fn add(&mut self) -> (UnitId, u64) {
+        self.world.units_mut().insert(Box::new(Unit::new(true)), false)
+    }
+    fn unit(&self, u: u64) -> &Unit {
+        rec::unit_in(&self.world, u).unwrap()
     }
 }
-
-impl EumHost for Mock {
-    fn delete_unit(&mut self, _: u64) {
-        panic!("unexpected unit deletion")
+impl Lifecycle for Fixture {
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+        change(&mut self.world)
     }
-    fn eum(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
-        assert_eq!(unit, 1);
-        self.log.push((op, a, b, c));
-        *self.answers.get(&(op, a)).unwrap_or(&0)
+    fn rts_reset(&mut self, u: u64) {
+        self.log.push(RtsReset(self.unit(u).rts.mObjectKind.mValue))
+    }
+    fn reset_complex(&mut self, _: u64) {
+        self.log.push(ComplexReset)
+    }
+    fn initialize(&mut self, _: u64, linked: bool) {
+        self.log.push(Initialize(linked))
+    }
+    fn move_to(&mut self, _: u64, tile: (i32, i32)) {
+        self.log.push(Move(tile))
+    }
+    fn free_node(&mut self, u: u64) {
+        self.log.push(Free(self.unit(u).rts.mObjectKind.mValue))
+    }
+    fn retire(&mut self, id: UnitId) {
+        assert_eq!(self.world.units().holders(id), Some(0));
+        self.log.push(Retire(id))
+    }
+    fn removed(&mut self, _: u64) {
+        self.log.push(Removed)
+    }
+    fn shutting_down(&self) -> bool {
+        self.shutdown
+    }
+    fn media(&mut self, _: u64, load: bool, bg: bool) {
+        self.log.push(Media(load, bg))
+    }
+    fn deactivate(&mut self, u: u64) {
+        assert_eq!(self.unit(u).unit.mHitPoints, 0);
+        self.log.push(Deactivate)
+    }
+    fn invalidate(&mut self, _: u64) {
+        self.log.push(Invalidate)
+    }
+    fn release(&mut self, u: u64) {
+        self.log.push(Release(u))
+    }
+    fn reference(&mut self, u: u64) {
+        self.log.push(Reference(u))
+    }
+}
+impl Forest for Fixture {
+    fn kind(&self, _: u64) -> u32 {
+        if self.rock {
+            0x2fb
+        } else {
+            1
+        }
+    }
+    fn due_forest(&self, _: u64) -> Option<u64> {
+        assert!(!self.rock);
+        self.due.then_some(40)
+    }
+    fn citizen(&self, by: u64) -> bool {
+        by == 7
+    }
+    fn draw(&mut self, min: i32, max: i32) -> i32 {
+        self.log.push(Draw(min, max));
+        min
+    }
+    fn regrow(&mut self, forest: u64, _: u64, r: i32, c: i32) {
+        assert_eq!(forest, 40);
+        self.log.push(Regrow(r, c))
+    }
+    fn time(&self) -> i32 {
+        i32::MAX
+    }
+    fn renew(&mut self, _: u64, next: u32) {
+        self.log.push(Renew(next))
     }
 }
 
 #[test]
 fn remove_unloads_in_the_background_unless_shutting_down() {
-    let mut h = Mock::default();
-    remove(&mut h, 1, true);
-    assert_eq!(
-        h.ops(),
-        vec![
-            EE_UNITS_EUM_UNIT_REMOVED,
-            EE_UNITS_EUM_SHUTDOWN,
-            EE_UNITS_EUM_CLEARING,
-            EE_UNITS_EUM_POST_UNLOAD,
-            EE_UNITS_EUM_ZERO_HIT_POINTS,
-            EE_UNITS_EUM_HAS_COMPLEX,
-            EE_UNITS_EUM_RTS_INVALIDATE,
-        ]
-    );
-    let mut h = Mock::default().answer(EE_UNITS_EUM_SHUTDOWN, 0, 1).answer(EE_UNITS_EUM_HAS_COMPLEX, 0, 1);
-    remove(&mut h, 1, true);
-    assert!(h.ops().contains(&EE_UNITS_EUM_UNLOAD_MEDIA));
-    assert!(!h.ops().contains(&EE_UNITS_EUM_CLEARING));
-    assert!(h.ops().contains(&EE_UNITS_EUM_DEACTIVATE));
-    let mut h = Mock::default();
-    remove(&mut h, 1, false);
-    assert!(!h.ops().contains(&EE_UNITS_EUM_SHUTDOWN));
+    let mut h = Fixture::new();
+    let (_, u) = h.add();
+    remove(&mut h, u, true);
+    assert_eq!(h.log, [Removed, Media(false, true), Invalidate]);
+    h.log.clear();
+    h.shutdown = true;
+    UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
+    UnitEdit::HitPoints(5).apply_in(&mut h.world, u);
+    remove(&mut h, u, true);
+    assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate]);
+    h.log.clear();
+    h.shutdown = false;
+    remove(&mut h, u, false);
+    load_media(&mut h, u, true);
+    assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate, Media(true, true)]);
 }
 
 #[test]
 fn copy_from_scales_the_health_fraction() {
-    // 7 of 10 hit points onto a maximum of 15: 10.5 rounds to even, 10
-    let mut h = Mock::default()
-        .answer(EE_UNITS_EUM_AS_UNIT, 9, 8)
-        .answer(EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS, 8, 10)
-        .answer(EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS, 1, 15)
-        .answer(EE_UNITS_EUM_HIT_POINTS_OF, 8, 7);
-    copy_from(&mut h, 1, 9);
-    let set = h.log.iter().find(|e| e.0 == EE_UNITS_EUM_SET_HIT_POINTS_FIELD).unwrap();
-    assert_eq!(set.2, 10);
-    assert_eq!(*h.ops().last().unwrap(), EE_UNITS_EUM_RTS_COPY_FROM);
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    let mut h = Fixture::new();
+    let mut owner = Box::new(Player::new());
+    owner.rts.mPlayerID = 1;
+    owner.objects.upgrades = vec![0; 3];
+    let [from, to] = [(1, 10), (2, 15)].map(|(idx, max)| {
+        let mut class = UnitClass::new();
+        class.fields.mUnitType = idx;
+        let id = ClassId::new(idx as u16);
+        h.world.unit_classes_mut().insert(id, class);
+        let mut upgrade = UnitClassUpgrade::new(Some(id));
+        upgrade.fields.mMaxHitPoints = max;
+        owner.objects.upgrades[idx as usize] = h.world.register_upgrade(upgrade);
+        let mut u = Box::new(Unit::new(false));
+        u.unit.mUnitClass = Some(id);
+        u.rts.mPlayer = PlayerId::new(1);
+        u.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+        h.world.units_mut().insert(u, false).1
+    });
+    h.world.set_player(PlayerId::new(1).unwrap(), owner);
+    let u = rec::unit_mut_in(&mut h.world, from).unwrap();
+    u.unit.mHitPoints = 7;
+    u.unit.mResourceType = 3;
+    u.unit.mResourceAmount = 91;
+    copy_from(&mut h, to, from);
+    let u = &h.unit(to).unit;
+    assert_eq!((u.mHitPoints, u.mResourceType, u.mResourceAmount), (10, 3, 91));
 }
 
 #[test]
 fn the_inits() {
-    let mut h = Mock::default();
-    init_at(&mut h, 1, 5, -2, 3, 6);
-    assert_eq!(h.log[0], (EE_UNITS_EUM_INITIALIZE, 0, 0, 0));
-    assert_eq!(h.ops()[1..8].len(), 7);
-    assert!(h.ops().contains(&EE_UNITS_EUM_REFERENCE_ONE));
-    assert!(h.ops().contains(&EE_UNITS_EUM_SET_STATS));
-    assert_eq!(*h.log.last().unwrap(), (EE_UNITS_EUM_MOVE_TO_TILE, 0, -2, 3));
-    let mut h = Mock::default().answer(EE_UNITS_EUM_REFERENCE_COUNT, 0, 2);
-    init_complex(&mut h, 1, 0, 6);
-    assert_eq!(h.log[0], (EE_UNITS_EUM_INITIALIZE, 0, 1, 0));
-    assert!(!h.ops().contains(&EE_UNITS_EUM_REFERENCE_ONE));
-    assert!(!h.ops().contains(&EE_UNITS_EUM_SET_STATS));
-    assert!(h.ops().contains(&EE_UNITS_EUM_SET_COMPLEX_SELF));
-    // the packed tile of the FFI
-    let mut h = Mock::default();
-    run(&mut h, EE_UNITS_EUM_DO_INIT_AT, 1, 5, i64::from(-2i32 as u32) | 3 << 32, 6);
-    assert_eq!(*h.log.last().unwrap(), (EE_UNITS_EUM_MOVE_TO_TILE, 0, -2, 3));
+    let mut h = Fixture::new();
+    let (id, u) = h.add();
+    h.world.units_mut().set_holders(id, 0);
+    init_at(&mut h, u, 0, (-2, 3), 0);
+    assert_eq!(h.log, [Initialize(false), Move((-2, 3))]);
+    assert_eq!(h.world.units().holders(id), Some(1));
+    assert_eq!(h.unit(u).unit.mComplexUnit, None);
+    h.world.units_mut().set_holders(id, 2);
+    h.log.clear();
+    init_complex(&mut h, u, 0, 0);
+    assert_eq!(h.log, [Initialize(true)]);
+    assert_eq!(h.world.units().holders(id), Some(2));
+    assert_eq!(h.unit(u).unit.mComplexUnit, Some(id));
 }
 
 #[test]
 fn regrowing_a_forest() {
-    // a citizen's cut: radius and count drawn, then the renewal at time + draw
-    let mut h = Mock::default()
-        .answer(EE_UNITS_EUM_FOREST, 0, 40)
-        .answer(EE_UNITS_EUM_FOREST_DUE, 40, 1)
-        .answer(EE_UNITS_EUM_FOREST_TILES, 40, 2)
-        .answer(EE_UNITS_EUM_CATEGORY_OF, 7, 6)
-        .answer(EE_UNITS_EUM_GAME_TIME, 0, 1000);
+    let mut h = Fixture::new();
     regrow_forest(&mut h, 1, 7);
-    let randoms: Vec<(i64, i64)> = h.log.iter().filter(|e| e.0 == EE_UNITS_EUM_RANDOM).map(|e| (e.2, e.3)).collect();
-    assert_eq!(randoms, vec![(0, 2), (1, 2), (125_000, 275_000)]);
-    assert_eq!(h.log.iter().find(|e| e.0 == EE_UNITS_EUM_SET_NEXT_RENEWAL).unwrap().2, 1000);
-    // not due
-    let mut h = Mock::default().answer(EE_UNITS_EUM_FOREST, 0, 40);
+    assert_eq!(h.log, [Draw(0, 2), Draw(1, 2), Regrow(0, 1), Draw(125000, 275000), Renew(i32::MAX as u32 + 125000)]);
+    h.log.clear();
     regrow_forest(&mut h, 1, 0);
-    assert!(!h.ops().contains(&EE_UNITS_EUM_REGROW));
-    // carbon rock
-    let mut h = Mock::default().answer(EE_UNITS_EUM_CARBON_ROCK, 0, 1);
-    regrow_forest(&mut h, 1, 0);
-    assert_eq!(h.ops(), vec![EE_UNITS_EUM_CARBON_ROCK]);
+    assert_eq!(h.log, [Regrow(3, 3), Draw(125000, 275000), Renew(i32::MAX as u32 + 125000)]);
+    h.log.clear();
+    h.due = false;
+    regrow_forest(&mut h, 1, 7);
+    h.rock = true;
+    regrow_forest(&mut h, 1, 7);
+    assert!(h.log.is_empty());
 }
 
 #[test]
 fn the_last_attacker_moves_its_reference() {
-    let mut h = Mock::default().answer(EE_UNITS_EUM_LAST_ATTACKER, 0, 4);
-    set_last_attacker(&mut h, 1, 5);
-    assert_eq!(
-        h.ops(),
-        vec![
-            EE_UNITS_EUM_LAST_ATTACKER,
-            EE_UNITS_EUM_DEREFERENCE_LAST_ATTACKER,
-            EE_UNITS_EUM_SET_LAST_ATTACKER,
-            EE_UNITS_EUM_REFERENCE_OF
-        ]
-    );
-    let mut h = Mock::default().answer(EE_UNITS_EUM_LAST_ATTACKER, 0, 4);
-    set_last_attacker(&mut h, 1, 4);
-    assert_eq!(h.ops(), vec![EE_UNITS_EUM_LAST_ATTACKER]);
-    let mut h = Mock::default();
-    load_media(&mut h, 1, true);
-    assert_eq!(h.ops(), vec![EE_UNITS_EUM_POST_LOAD]);
+    let mut h = Fixture::new();
+    let (_, u) = h.add();
+    let (_, a) = h.add();
+    let (id, b) = h.add();
+    set_last_attacker(&mut h, u, a);
+    set_last_attacker(&mut h, u, a);
+    set_last_attacker(&mut h, u, b);
+    assert_eq!(h.log, [Reference(a), Release(a), Reference(b)]);
+    assert_eq!(h.unit(u).complex.mLastAttacker, Some(id));
 }
 
 #[test]
 fn clear_and_last_dereference_in_the_originals_order() {
-    struct R(Vec<i32>, Vec<(u64, usize)>);
-    impl EumHost for R {
-        fn delete_unit(&mut self, unit: u64) {
-            self.1.push((unit, self.0.len()));
-        }
-        fn eum(&mut self, op: i32, _unit: u64, _a: u64, _b: i64, _c: i64) -> i64 {
-            self.0.push(op);
-            0
-        }
-    }
-    let mut r = R(vec![], vec![]);
-    clear(&mut r, 1);
-    last_dereference(&mut r, 1);
-    assert_eq!(r.1, [(1, 5)]);
-    assert_eq!(
-        r.0,
-        [
-            EE_UNITS_EUM_RESET_EE_UNIT,
-            EE_UNITS_EUM_RTS_RESET,
-            EE_UNITS_EUM_SET_INVALID,
-            EE_UNITS_EUM_FREE_NODE,
-            EE_UNITS_EUM_ZERO_REFERENCES,
-        ]
-    );
+    let mut h = Fixture::new();
+    let (id, u) = h.add();
+    h.world.units_mut().get_mut(id).unwrap().rts.mIsValid = true;
+    construct(&mut h, u, false);
+    h.log.clear();
+    clear(&mut h, u);
+    assert!(!h.unit(u).rts.mIsValid);
+    last_dereference(&mut h, u);
+    assert_eq!(h.log, [RtsReset(EE_OBJECT_UNIT), Free(EE_OBJECT_UNIT), Retire(id)]);
 }
 
 #[test]
 fn the_constructors_and_the_destructor_in_the_originals_order() {
-    struct R(Vec<(i32, i64)>);
-    impl EumHost for R {
-        fn delete_unit(&mut self, _: u64) {
-            panic!("destruction must not recursively delete the unit")
-        }
-        fn eum(&mut self, op: i32, _unit: u64, _a: u64, b: i64, _c: i64) -> i64 {
-            self.0.push((op, b));
-            0
-        }
-    }
-    let mut r = R(vec![]);
-    construct(&mut r, 1);
-    assert_eq!(
-        r.0,
-        [
-            (EE_UNITS_EUM_SET_OBJECT_KIND, 1),
-            (EE_UNITS_EUM_RTS_RESET, 0),
-            (EE_UNITS_EUM_RESET_EE_UNIT, 0),
-            (EE_UNITS_EUM_ZERO_REFERENCES, 0)
-        ]
-    );
-    let mut r = R(vec![]);
-    construct_complex(&mut r, 1);
-    assert_eq!(r.0[0], (EE_UNITS_EUM_SET_OBJECT_KIND, 2));
-    assert_eq!(r.0[1].0, EE_UNITS_EUM_CX_ZERO_DISABLED_REASON);
-    assert_eq!(r.0[4].0, EE_UNITS_EUM_CX_RESET_COMPLEX);
-    let mut r = R(vec![]);
-    destroy(&mut r, 1);
-    assert_eq!(r.0, [(EE_UNITS_EUM_SET_OBJECT_KIND, 1), (EE_UNITS_EUM_FREE_NODE, 0)]);
+    let mut h = Fixture::new();
+    let (id, u) = h.add();
+    let cx = &mut h.world.units_mut().get_mut(id).unwrap().complex;
+    cx.mDisabledReason = 4;
+    cx.mFlightTime = 12;
+    construct(&mut h, u, false);
+    construct(&mut h, u, true);
+    assert_eq!(h.unit(u).complex.mDisabledReason, 0);
+    assert_eq!(h.world.units().holders(id), Some(0));
+    UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
+    UnitEdit::ClearFlightTime.apply_in(&mut h.world, u);
+    UnitEdit::Tile(10, 20).apply_in(&mut h.world, u);
+    assert_eq!(h.unit(u).complex.mFlightTime, 0);
+    assert_eq!(h.unit(u).rts.mTile, None);
+    destroy(&mut h, u);
+    assert_eq!(h.log, [RtsReset(EE_OBJECT_UNIT), RtsReset(EE_OBJECT_COMPLEX_UNIT), ComplexReset, Free(EE_OBJECT_UNIT)]);
 }
-
 #[test]
 fn unlink_clears_the_tile_link_and_never_removes_a_reused_slot() {
     use crate::world::unit::{RtsUnitLink, Unit, Units};

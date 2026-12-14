@@ -14,13 +14,13 @@ fn a_paused_unit_only_counts_its_hold() {
 
 #[test]
 fn a_running_unit_steps_its_frames_and_sets_the_next() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_TICK_MS, 100)
-        .answer(EE_UNITS_UC_MODEL_FRAME_TIME, 50)
-        .answer(EE_UNITS_UC_MODEL_FRAME_COUNT, 10)
-        .answer(EE_UNITS_UC_MODEL_LAST_FRAME, 9)
-        .answer(EE_UNITS_UC_MODEL_LOOPS, 1);
+    let mut h = Mock::default().answer(EE_UNITS_UC_TICK_MS, 100);
+    h.animation_models.insert(
+        0,
+        EeUnitsAnimateIn { frame_time: 50, frame_count: 10, last_frame: 9, loops: true, ..Default::default() },
+    );
     animate(&mut h, 1, 2);
+    assert_eq!(h.model_reads, [(2, 0)]);
     assert!(h.edits.iter().any(|e| matches!(e.2, UnitEdit::AnimationFrame { .. })));
     assert!(!h.has(EE_UNITS_UC_IS_FOUNDATION));
 }
@@ -30,17 +30,15 @@ fn a_shot_fires_when_the_frame_crosses_the_sound_frame() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_ATTACK_FRAME_SET, 3)
         .answer(EE_UNITS_UC_ANIMATION, 3)
-        .answer(EE_UNITS_UC_MODEL_SOUND1_FRAME, 5)
-        .answer(EE_UNITS_UC_MODEL_SOUND2_FRAME, 50)
         .answer(EE_UNITS_UC_FRAME, 4);
+    h.animation_models.insert(3, EeUnitsAnimateIn { sound1_frame: 5, sound2_frame: 50, ..Default::default() });
     fire_on_attack_frame(&mut h, 1, 2, 1, 6);
     assert!(h.has(EE_UNITS_UC_FIRE_SHOT));
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_ATTACK_FRAME_SET, 3)
         .answer(EE_UNITS_UC_ANIMATION, 3)
-        .answer(EE_UNITS_UC_MODEL_SOUND1_FRAME, 5)
-        .answer(EE_UNITS_UC_MODEL_SOUND2_FRAME, 50)
         .answer(EE_UNITS_UC_FRAME, 6);
+    h.animation_models.insert(3, EeUnitsAnimateIn { sound1_frame: 5, sound2_frame: 50, ..Default::default() });
     fire_on_attack_frame(&mut h, 1, 2, 0, 7);
     assert!(!h.has(EE_UNITS_UC_FIRE_SHOT));
 }
@@ -53,7 +51,7 @@ fn turrets_without_a_combat_goal_turn_back_and_only_changed_angles_are_stored() 
         .float(EE_UNITS_UC_TURRET_RATE, [10.0, 0.0, 0.0, 0.0])
         .float(EE_UNITS_UC_TICK_SECONDS, [0.1, 0.0, 0.0, 0.0]);
     turn_turrets(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UC_GOAL_KIND));
+    assert!(h.goal_queries.is_empty());
     assert_eq!(h.count(EE_UNITS_UC_TURRET_PART_POSITION), 2);
     // both angles start at 0 and stay there
     assert!(!h.edits.iter().any(|e| matches!(e.2, UnitEdit::TurretAngle(..))));
@@ -68,11 +66,8 @@ fn a_dead_unit_does_not_turn_its_turrets_back() {
 
 #[test]
 fn turrets_aim_at_a_simple_target_tile() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_GOAL_STATE_SELF, 5)
-        .answer(EE_UNITS_UC_GOAL_KIND, GOAL_ATTACK_UNIT)
-        .answer(EE_UNITS_UC_ATTACK_TARGET, 9)
-        .answer(EE_UNITS_UC_UNIT_TILE_X, 3);
+    let mut h =
+        Mock::default().with_goal(5).with_goal_kind(GOAL_ATTACK_UNIT).with_target(9).answer(EE_UNITS_UC_UNIT_TILE_X, 3);
     turn_turrets(&mut h, 1, 2);
     assert!(h.has(EE_UNITS_UC_UNIT_TILE_X));
     assert!(!h.has(EE_UNITS_UC_LOCATION));
@@ -123,7 +118,7 @@ fn ripples_appear_only_under_water() {
     assert_eq!(h.count(EE_UNITS_UC_RIPPLE_EFFECT_AT), 2);
     let mut h = Mock::default().answer(EE_UNITS_UC_RIPPLE_TAGS, 3).answer(EE_UNITS_UC_TAGS_SIZE, 2);
     create_ripples(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UC_LOCATION_MATRIX));
+    assert!(h.transform_reads.is_empty());
 }
 
 #[test]
@@ -172,7 +167,7 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
         .answer(EE_UNITS_UC_TILE_NODE, 1)
         .answer(EE_UNITS_UC_UNIT_TILE_X, 17)
         .answer(EE_UNITS_UC_UNIT_TILE_Y, 9)
-        .answer(EE_UNITS_UC_COMPLEX_OF, 55);
+        .with_complex(55);
     h.region_size = 8;
     region(&mut h, 1, 2, true);
     region(&mut h, 1, 2, false);
@@ -227,20 +222,26 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
             .answer(EE_UNITS_UC_FRAME, 7)
             .answer(EE_UNITS_UC_PAUSED, i64::from(paused))
             .answer(EE_UNITS_UC_CAN_FIRE_OVER_WALLS, 1)
-            .answer(EE_UNITS_UC_MODEL_LOOPS, 1)
-            .answer(EE_UNITS_UC_MODEL_SPEED_SCALED, 1)
-            .answer(EE_UNITS_UC_MODEL_SHARES_FRAMES, 1)
-            .answer(EE_UNITS_UC_MODEL_HOLD_TIME, 150)
-            .answer(EE_UNITS_UC_MODEL_START_FRAME, 6)
-            .answer(EE_UNITS_UC_MODEL_LAST_FRAME, 11)
-            .answer(EE_UNITS_UC_MODEL_FRAME_COUNT, 6)
-            .answer(EE_UNITS_UC_MODEL_FRAME_TIME, 50)
-            .answer(EE_UNITS_UC_MODEL_SOUND1_FRAME, 8)
-            .answer(EE_UNITS_UC_MODEL_SOUND2_FRAME, 10)
             .float(EE_UNITS_UC_GET_VELOCITY, [4.5; 4])
             .float(EE_UNITS_UC_MAX_VELOCITY, [6.0; 4])
             .float(EE_UNITS_UC_YAW_VELOCITY, [-2.0; 4])
             .float(EE_UNITS_UC_MAX_ANGULAR_VELOCITY, [3.0; 4]);
+        h.animation_models.insert(
+            8,
+            EeUnitsAnimateIn {
+                loops: true,
+                speed_scaled: true,
+                shares_frames: true,
+                hold_time: 150,
+                start_frame: 6,
+                last_frame: 11,
+                frame_count: 6,
+                frame_time: 50,
+                sound1_frame: 8,
+                sound2_frame: 10,
+                ..Default::default()
+            },
+        );
         assert_eq!(snapshot.input(&g), animation_fields(&mut S { h: &mut h, class, unit: 1 }));
     }
     u.complex.mIsFoundation = true;

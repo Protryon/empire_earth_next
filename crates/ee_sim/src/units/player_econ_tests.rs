@@ -10,6 +10,9 @@ struct Host {
 }
 
 impl PlayerHost for Host {
+    fn class(&mut self, _: i64) -> Option<crate::units::player::Class> {
+        None
+    }
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
         self.calls.push(op);
         match op {

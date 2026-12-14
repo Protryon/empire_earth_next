@@ -1,21 +1,114 @@
 use super::*;
+use crate::units::unit_save::stream::*;
 use crate::units::unit_save::*;
 
 /// A file of primitive values: the saves push, the loads pop (a read past the end fails, leaving the old value);
 /// every operation recorded; the sections and parts read and write nothing (their C++ is not here).
 #[derive(Default)]
 struct File {
+    sections: Vec<&'static str>,
+    loaded: Option<Box<crate::world::Unit>>,
+    live: Option<crate::units::dop_load::EeUnitsLiveState>,
     data: std::collections::VecDeque<(i64, u32, u8)>,
     log: Vec<(i32, u32, i64)>,
     fail_at: Option<usize>,
     reads: usize,
 }
 
+impl crate::units::save_prim::SaveIo for File {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        record(field, |tag, io| self.op(tag, 0, io))
+    }
+}
+impl crate::units::dop_load::Restore for File {
+    fn edit(&mut self, edit: crate::units::dop_records::UnitEdit) {
+        edit.apply(self.loaded.get_or_insert_with(|| Box::new(crate::world::Unit::new(true))));
+    }
+    fn turrets(&self) -> Vec<f32> {
+        vec![]
+    }
+    fn defer(&mut self, state: crate::units::dop_load::EeUnitsLiveState) {
+        self.live = Some(state)
+    }
+}
+
+impl Loader for File {
+    fn update(&mut self, f: impl FnOnce(&mut Unit)) {
+        f(self.loaded.get_or_insert_with(|| Box::new(Unit::new(true))))
+    }
+    fn launcher_class(&mut self, _: u32) {}
+    fn scale(&mut self, v: f32) {
+        self.update(|u| u.physical_model.scale = v)
+    }
+    fn start_action(&mut self, _: u32) {}
+    fn release_attacker(&mut self) {
+        self.update(|u| u.complex.mLastAttacker = None)
+    }
+    fn release_owner(&mut self) {
+        self.update(|u| u.complex.mOwner = None)
+    }
+    fn allocate_turrets(&mut self, count: u32) {
+        self.update(|u| u.complex.mTurretAngles.resize(count as usize, 0.))
+    }
+    fn turret(&mut self, _: usize) -> i32 {
+        0
+    }
+    fn waypoints(&mut self) -> i32 {
+        self.sections.push("waypoints");
+        0
+    }
+    fn goal_queues(&mut self) -> i32 {
+        self.sections.push("goals");
+        self.data.pop_front();
+        self.data.pop_front();
+        0
+    }
+    fn last_map_position(&mut self) -> i32 {
+        self.sections.push("map");
+        0
+    }
+    fn contact_x(&mut self) -> i32 {
+        self.data.pop_front();
+        0
+    }
+    fn contact_y(&mut self) -> i32 {
+        self.data.pop_front();
+        0
+    }
+    fn contact_z(&mut self) -> i32 {
+        self.data.pop_front();
+        0
+    }
+    fn projectile_start(&mut self) -> i32 {
+        0
+    }
+    fn location(&mut self) -> i32 {
+        0
+    }
+    fn angular_velocity(&mut self) -> i32 {
+        0
+    }
+    fn orientation(&mut self) -> i32 {
+        0
+    }
+    fn pair(&mut self) -> i32 {
+        0
+    }
+    fn color(&mut self) -> i32 {
+        0
+    }
+    fn fire_effect(&mut self) -> i32 {
+        0
+    }
+    fn path(&mut self) -> i32 {
+        0
+    }
+}
 impl SaveHost for File {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
         self.log.push((op, index, io.i));
         match op {
-            w if crate::units::player_save::is_save_write(w) => {
+            w if is_write(w) => {
                 self.data.push_back((io.i, io.f.to_bits(), io.b));
                 0
             }
@@ -48,18 +141,7 @@ impl SaveHost for File {
                 self.data.push_back((0, 0, 0));
                 0
             }
-            EE_UNITS_UNIT_LOAD_SECTION if index == EE_UNITS_UNIT_LOAD_SECTION_GOAL_QUEUES => {
-                self.data.pop_front();
-                self.data.pop_front();
-                0
-            }
-            EE_UNITS_UNIT_LOAD_PART
-                if (EE_UNITS_UNIT_LOAD_PART_CONTACT_X..=EE_UNITS_UNIT_LOAD_PART_CONTACT_Z).contains(&index) =>
-            {
-                self.data.pop_front();
-                0
-            }
-            r if crate::units::player_save::is_save_read(r) => {
+            r if is_read(r) => {
                 self.reads += 1;
                 if self.fail_at == Some(self.reads) {
                     return 1;
@@ -174,16 +256,12 @@ fn a_load_reads_back_what_the_save_wrote() {
         ..cx
     };
     assert_eq!(c2, expect);
-    // the ids the save wrote are set again, in order
-    let sets: Vec<(u32, i64)> = f.log.iter().filter(|e| e.0 == EE_UNITS_UNIT_LOAD_SET).map(|e| (e.1, e.2)).collect();
-    assert!(sets.contains(&(EE_UNITS_UNIT_LOAD_SET_PATROL_GROUP, 502)));
-    assert!(sets.contains(&(EE_UNITS_UNIT_LOAD_SET_LAST_RESOURCE, 515)));
-    assert!(sets.contains(&(EE_UNITS_UNIT_LOAD_SET_HERD, 512)));
-    // everything written was read
+    let u = f.loaded.as_ref().unwrap();
+    let pending = u.pending_load_refs().unwrap();
+    assert_eq!((pending.patrol_group, pending.last_resource), (502, 515));
+    assert_eq!(crate::ids::HerdHandle::opt_raw(u.complex.mHerd), 512);
     assert!(f.data.is_empty());
-    let sections: Vec<u32> = f.log.iter().filter(|e| e.0 == EE_UNITS_UNIT_LOAD_SECTION).map(|e| e.1).collect();
-    // the waypoints and the goal queues (the containers' sections are dop_load.rs's reads)
-    assert_eq!(sections, [3, 4]);
+    assert_eq!(f.sections, ["waypoints", "goals", "map"]);
 }
 
 #[test]
@@ -199,17 +277,11 @@ fn a_failed_read_goes_on_at_the_original_labels() {
     let mut c2 = EeUnitsComplexUnitFields::default();
     let base = unit_load(&mut f, &mut r2, &mut u2);
     complex_load_rest(&mut f, &mut c2, &NOW, base);
-    let reads: Vec<usize> = f
-        .log
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| crate::units::player_save::is_save_read(e.0))
-        .map(|(i, _)| i)
-        .collect();
+    let reads: Vec<usize> = f.log.iter().enumerate().filter(|(_, e)| is_read(e.0)).map(|(i, _)| i).collect();
     let after = &f.log[reads[height_at - 1] + 1..];
     // no further reads of the height's chain: the next read is LoadFlags' unsigned long
-    let next = after.iter().find(|e| crate::units::player_save::is_save_read(e.0)).unwrap();
-    assert_eq!(next.0, EE_UNITS_UNIT_LOAD_READ_ULONG);
+    let next = after.iter().find(|e| is_read(e.0)).unwrap();
+    assert_eq!(next.0, READ_U32);
     assert_eq!(c2.mVelocity, 0.0);
     // EEUnit::Load failing: straight to LoadFinalVersions (no section)
     let mut f = File::default();
@@ -233,7 +305,7 @@ fn old_saves_take_their_eras_reads() {
     assert_eq!(c.mOpacity, 0.5);
     assert_eq!(c.mFormationRank, 9);
     assert!(!c.mIsCloaked && !c.mIsFoundation);
-    assert!(!f.log.iter().any(|e| e.0 == EE_UNITS_UNIT_LOAD_PART && e.1 == EE_UNITS_UNIT_LOAD_PART_LAST_MAP_POSITION));
+    assert!(!f.sections.contains(&"map"));
     // the RTS part up to 0.6 reads the same order as later (only its save differs)
     let mut f = saved(&EeUnitsUnitSaveIn { major: 0, minor: 0x118, ..Default::default() });
     let mut r = EeUnitsRtsUnitFields::default();
@@ -299,4 +371,50 @@ pub(crate) fn loaded_built_flag(true_byte: u8) -> bool {
     assert_eq!(base, 0);
     assert_eq!(complex_load_rest(&mut file, &mut complex, &NOW, base), 0);
     complex.mIsBuilt
+}
+
+#[test]
+fn path_marker_partial_reads_and_early_failure() {
+    let mut f = File::default();
+    f.data.push_back((0, 0, 1));
+    assert_eq!(pending_path(&mut f, || (0, [1, 2])), (0, None));
+    f.data.push_back((0, 0, 0));
+    assert_eq!(pending_path(&mut f, || (4, [7, 0])), (4, Some([7, 0])));
+    assert_eq!(pending_path(&mut f, || panic!("tile after short read")), (1, Some([0, 0])));
+}
+#[test]
+fn queue_load_stops_before_overflow_after_failure() {
+    let mut f = File::default();
+    f.data.push_back((3, 0, 0));
+    let mut ids = Vec::new();
+    let status = load_queues(&mut f, |_, index| {
+        ids.push(index);
+        if index == 1 {
+            5
+        } else {
+            0
+        }
+    });
+    assert_eq!(status, 5);
+    assert_eq!(ids, [0, 1]);
+}
+#[test]
+fn scenario_scale_and_action_resolution() {
+    assert_eq!(saved_scale(2.0, true, || Some(1.25)), 1.25);
+    assert_eq!(saved_scale(2.0, false, || panic!("no class needed")), 2.0);
+    assert_eq!(saved_scale(0.0, false, || None), 1.0);
+    assert_eq!(saved_action(0, |id| id == 0), Some(5000));
+    assert_eq!(saved_action(3, |_| false), None);
+    assert_eq!(saved_action(7, |_| true), Some(7));
+}
+#[test]
+fn loading_the_arena_reacquires_blocks_between_reads() {
+    let h =
+        crate::world::game_hooks::with_world_mut(|world| world.units_mut().insert(Box::new(Unit::new(true)), false).1);
+    let mut f = saved(&NOW);
+    assert_eq!(load_with(&mut f, h, 2, &NOW), 0);
+    assert_eq!(
+        crate::units::rec::with_unit(h, |u| (u.rts.mTileX, u.unit.mResourceAmount, u.complex.mHeight)),
+        Some((40, 300, 1.25))
+    );
 }
