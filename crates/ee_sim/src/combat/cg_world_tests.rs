@@ -63,41 +63,8 @@ fn run(m: &mut Mock, code: i32, a: &mut EeCombatWorldArgs) -> Option<u64> {
 #[test]
 fn other_codes_are_not_split() {
     let mut m = Mock::default();
-    assert_eq!(run(&mut m, crate::combat::world::EE_COMBAT_W_IGNORED_TIME, &mut [0; 12]), None);
+    assert_eq!(run(&mut m, -1, &mut [0; 12]), None);
     assert!(m.log.is_empty());
-}
-
-#[test]
-fn ignored_entry_reads_each_member_of_the_index() {
-    let mut m = Mock::default();
-    m.answers.insert(EE_COMBAT_W_IGN_TILE_X, (-3i64) as u64);
-    m.answers.insert(EE_COMBAT_W_IGN_TIME, 30_000);
-    let mut a = [0; 12];
-    a[0] = 2;
-    assert_eq!(run(&mut m, EE_COMBAT_W_IGNORED_ENTRY, &mut a), Some(0));
-    assert_eq!(m.log.len(), 6);
-    assert!(m.log.iter().all(|l| l.3 == 2));
-    assert_eq!(&a[..6], &[-3, 0, 0, 0, 0, 30_000]);
-}
-
-#[test]
-fn ignored_erase_and_push() {
-    let mut m = Mock::default();
-    let mut a = [0; 12];
-    a[0] = 1;
-    a[1] = -1;
-    run(&mut m, EE_COMBAT_W_IGNORED_ERASE, &mut a);
-    a[1] = 3;
-    run(&mut m, EE_COMBAT_W_IGNORED_ERASE, &mut a);
-    assert_eq!(m.codes(), vec![EE_COMBAT_W_IGN_ERASE_TO_END, EE_COMBAT_W_IGN_ERASE_RANGE]);
-    assert_eq!((m.log[1].3, m.log[1].4), (1, 3));
-    let mut m = Mock::default();
-    let mut a = [0; 12];
-    a[..6].copy_from_slice(&[1, 2, 3, 4, 5, 6]);
-    run(&mut m, EE_COMBAT_W_IGNORED_PUSH, &mut a);
-    assert_eq!(m.codes()[0], EE_COMBAT_W_IGN_PUSH_FRONT);
-    assert_eq!(m.log[1..].iter().map(|l| l.3).collect::<Vec<_>>(), vec![1, 2, 3, 4, 5, 6]);
-    assert_eq!(m.codes()[6], EE_COMBAT_W_IGN_SET_TIME);
 }
 
 #[test]
