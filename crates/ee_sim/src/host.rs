@@ -32,8 +32,6 @@ pub struct GameHost {
     #[cfg(not(test))]
     pub apply_computer_civilization: fn(u64, &[u8]),
     pub defer_computer_restore: fn() -> bool,
-    pub base_player_load: fn(usize, u32, u32, usize) -> i32,
-    pub base_player_save: fn(usize, u32, u32, usize) -> i32,
     pub explore_unseen: fn(u64),
     pub ee_screens_civm_has_power: fn(usize, i32) -> bool,
     pub ee_screens_ae_recount: fn(usize, f32),
@@ -142,9 +140,6 @@ pub struct GameHost {
     pub ee_game_log_unit_lost: fn(u64, u64),
     pub ee_gamecpp_civ_load: fn(&mut crate::units::player_civ::EeGameCivFields, u32, u32, *mut c_void) -> i32,
     pub ee_gamecpp_civ_save: fn(&crate::units::player_civ::EeGameCivFields, *mut c_void) -> i32,
-    #[allow(non_snake_case)]
-    pub EEPlayerUnitOperation: crate::units::player_save::EeUnitsPlayerSaveFn,
-    pub ee_rts_player_save_units: fn(*mut c_void, u32, u32, *mut c_void) -> i32,
     pub ee_screens_ui_in_scenario_editor: fn() -> bool,
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
     /// the virtual `LoadMedia` / `UnloadMedia` of a node or an epoch (ee_game tech_tree objects.rs)

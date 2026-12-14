@@ -65,7 +65,7 @@ pub const EE_UNITS_PLAYER_SAVE_X_TECH_NULL: i32 = 323;
 pub const EE_UNITS_PLAYER_SAVE_X_HERD_NEW: i32 = 324;
 pub const EE_UNITS_PLAYER_SAVE_X_HERD_LOAD: i32 = 325;
 
-// LoadUnit's and SaveUnit's (EEPlayerUnitOperation's cases): `io.i` the class id or the unit
+// LoadUnit and SaveUnit: `io.i` the class id or the unit
 /// `gUnitClassTable[io.i]` is there
 pub const EE_UNITS_PLAYER_SAVE_X_CLASS_THERE: i32 = 330;
 /// that class's `mUnitType`

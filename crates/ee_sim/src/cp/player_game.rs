@@ -3,7 +3,7 @@
 //! epochs, payments), the tick (`Update` with `EECPNextUpdate`'s bookkeeping), the start, `Clear`, the load's and
 //! save's C++ parts with their after-load fixups, `RepairPointers` and the deferred `RestoreManagers`, the
 //! experiment timers' and resource state's save blocks, the favourite screener and the hero count. Game-owned
-//! operations such as the base player file transfer and sight capture are typed callbacks. The CPEV
+//! operations such as sight capture are typed callbacks. The CPEV
 //! and PLCE scopes (TEST ONLY) open here in the original's places. The rules are [`super::player_ops`]. Absent from
 //! a test binary.
 
@@ -1473,7 +1473,10 @@ fn make_save_file<'a>(c: &'a SaveCtx) -> super::file::SaveFile<'a> {
 /// `Save`: the player's, then ee_sim::cp::save's block.
 pub fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i32 {
     let cp = Cp::of(player);
-    let r = (crate::host::game().base_player_save)(player as usize, major, minor, file as usize);
+    let r = crate::units::player_save::player_save(
+        player,
+        crate::units::player_save::SaveFile { file: file as usize, major, minor },
+    );
     let now = cp.now();
     let primitive = primitive();
     let c = SaveCtx { cp, file, major, minor, primitive };
@@ -1486,7 +1489,10 @@ pub fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i32 {
 /// put back at the first tick (the load's EnterEpoch picks new favourites after this).
 pub fn ee_cp_pl_load(player: u64, major: u32, minor: u32, file: u64) -> i32 {
     let cp = Cp::of(player);
-    let r = (crate::host::game().base_player_load)(player as usize, major, minor, file as usize);
+    let r = crate::units::player_save::player_load(
+        player,
+        crate::units::player_save::SaveFile { file: file as usize, major, minor },
+    );
     let primitive = primitive();
     let c = SaveCtx { cp, file, major, minor, primitive };
     let mut loaded = EeCpLoaded::default();

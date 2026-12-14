@@ -535,9 +535,9 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     let old = player(w, index);
     rts_flush_queued(w);
     let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
-    super::player_hosts::player_save(old, major as u32, minor as u32, file);
+    ee_sim::units::player_save::player_save(old as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
     super::mem_file_rewind(file);
-    super::player_hosts::player_load(new, major as u32, minor as u32, file);
+    ee_sim::units::player_save::player_load(new as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
     kill_units(old);
     drop_queued();
     for i in 0..num_players(w) {
