@@ -3,7 +3,7 @@
 //! the floats it writes from `floats`.
 
 use crate::units::uc_anim::UcRegions;
-use crate::units::uc_body::{UcHost, UnitEdit};
+use crate::units::uc_body::{TickCall, UcHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
 use std::collections::BTreeMap;
@@ -15,6 +15,13 @@ pub struct Mock {
     pub on_map: bool,
     pub visible_to_current: bool,
     pub seen_reads: Vec<(usize, u64)>,
+    /// Unit, edit count before placement, and resulting requested translation.
+    pub tile_updates: Vec<(u64, usize, [f32; 3])>,
+    pub frame: i64,
+    pub rot_time: i32,
+    pub ticks: Vec<TickCall>,
+    pub foundation_reads: Vec<u64>,
+    pub timers_at: usize,
     pub life: std::collections::VecDeque<bool>,
     pub life_reads: Vec<u64>,
     pub production: i32,
@@ -143,6 +150,10 @@ impl Mock {
         self
     }
 
+    pub fn with_frame(mut self, frame: i64) -> Self {
+        self.frame = frame;
+        self
+    }
     pub fn with_life(mut self, living: &[bool]) -> Self {
         self.life = living.iter().copied().collect();
         self
@@ -338,6 +349,39 @@ impl UcHost for Mock {
         self.on_map
     }
 
+    fn animation_frame(&mut self, _: u64) -> i64 {
+        self.frame
+    }
+    fn foundation(&mut self, unit: u64) -> bool {
+        self.foundation_reads.push(unit);
+        false
+    }
+    fn update_unit_tile(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+        self.tile_updates.push((unit, self.edits.len(), [m[0][3], m[1][3], m[2][3]]));
+    }
+    fn step_physics(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Physics(class, unit));
+    }
+    fn advance_orbitals(&mut self, unit: u64) {
+        self.ticks.push(TickCall::Orbitals(unit));
+    }
+    fn advance_camouflage(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Camouflage(class, unit));
+    }
+    fn advance_effects(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Effects(class, unit));
+    }
+    fn advance_rot(&mut self, unit: u64) -> i32 {
+        self.ticks.push(TickCall::Rot(unit));
+        self.rot_time
+    }
+    fn decay_resources(&mut self, unit: u64) {
+        self.ticks.push(TickCall::Resources(unit));
+    }
+    fn advance_combat_timers(&mut self, unit: u64) {
+        self.ticks.push(TickCall::CombatTimers(unit));
+        self.timers_at = self.log.len();
+    }
     fn living(&mut self, unit: u64) -> bool {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)

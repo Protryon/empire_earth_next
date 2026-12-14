@@ -124,13 +124,13 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
     assert_eq!(h.count(Trace::CopyLocation), 1);
     assert_eq!(h.copies[1], (h.at(Trace::CopyLocation) + 1, CopyStep::State { same_size: true }));
     assert!(h.asked(Trace::SetUnloadTransport, 40, 0));
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_QUEUE_PUSH_GOAL), 41, 0));
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_GOAL_SET_QUEUE_OWNER), 41, 0));
+    assert!(h.asked(Trace::QueuePushGoal, 41, 0));
+    assert!(h.asked(Trace::GoalSetQueueOwner, 41, 0));
     assert!(h.asked(Trace::ReplaceCargoWithThis, 90, other as i64));
     assert_eq!(h.copies[3], (h.at(Trace::UpdateCamouflageCommand), CopyStep::Scaled(Default::default())));
     assert_eq!(h.copies[4], (transfer, CopyStep::Movement));
     assert_eq!(h.copies[6], (h.at(Trace::Read(Query::HomeBase)), CopyStep::Production));
-    assert_eq!(transfer, h.at(Trace::Other(EE_UNITS_CU_TAKE_OVER_LOAD)));
+    assert_eq!(transfer, h.at(Trace::TakeOverLoad));
     assert!(transfer < h.at(Trace::GoalClone));
     assert_eq!(h.log.last().map(|e| (e.0, e.1)), Some((Trace::UnitCopyFrom, 8)));
     // no human: the behaviour is not tested against the table
@@ -210,7 +210,7 @@ fn reset_draws_the_heading_and_clears_every_field() {
                     ..Default::default()
                 })
             ),
-            (h.at(Trace::Other(EE_UNITS_CU_PM_CLEAR_MODEL)), LifeUpdate::ResetLinks),
+            (h.at(Trace::ClearModel), LifeUpdate::ResetLinks),
             (h.at(Trace::SetModelFrame) + 1, LifeUpdate::ResetAppearance { queues: 4 }),
             (h.at(Trace::SetClearHeld) + 1, LifeUpdate::ResetAfterRelease),
         ]
@@ -299,7 +299,7 @@ fn free_node_drops_parts_before_clearing_the_model() {
     h.record.mTurretAngles.push(0.3);
     free_node(&mut h, 1);
     assert_eq!(h.edits, [(0, LifeUpdate::FreeParts)]);
-    assert_eq!(h.ops(), [Trace::Other(EE_UNITS_CU_PM_CLEAR_MODEL), Trace::UnitFreeNode]);
+    assert_eq!(h.ops(), [Trace::ClearModel, Trace::UnitFreeNode]);
     assert!(h.record.mTurretAngles.is_empty() && h.record.mOrbitals.is_empty() && h.record.mWheels.is_empty());
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (0, 0));
 }
@@ -356,16 +356,16 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
         .answer(Trace::Read(Query::MaxVelocity), 0, 0, bits(2.0))
         .answer(Trace::Read(Query::Friend(0)), 9, 0, 1)
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::TileSize)), 50, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_NEW_LOCATION_GOAL), 0, 0, 77);
+        .answer(Trace::NewLocationGoal, 0, 0, 77);
     // the tiles are tried from the back (the mock's shuffle leaves them): x 12 taken, (11, 12) free
     h.answers.insert((Trace::CanStandOn, 0, 12), 0);
     h.answers.insert((Trace::CanStandOn, 0, 11), 1);
     assert!(step_aside(&mut h, 1, 9, 50, 10, 10, false));
     // the ring of a 1-tile footprint: 5 x 5 less the inner 3 x 3 = 16 tiles, shuffled
     assert!(h.log.iter().any(|e| e.0 == Trace::ScratchTilesShuffle && e.2 == 16));
-    let goal = h.log.iter().find(|e| e.0 == Trace::Other(EE_UNITS_CU_NEW_LOCATION_GOAL)).unwrap();
+    let goal = h.log.iter().find(|e| e.0 == Trace::NewLocationGoal).unwrap();
     assert_eq!((goal.4[0], goal.4[1]), (11.5, 12.5));
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_SET_GOAL), 77, 0));
+    assert!(h.asked(Trace::SetGoal, 77, 0));
     assert!(h.asked(Trace::StartAction, 0, ACTION_PREPARE_TO_MOVE));
     // an enemy's footprint does not move it
     let mut h = Mock::default()
@@ -451,9 +451,9 @@ fn the_checksum_sums_the_selected_parts_as_longs() {
     let mut h = Mock::default()
         .sequence(Trace::GoalQueueCount, 0, 0, &[1, 1])
         .answer(Trace::QueueGoalCount, 0, 0, 2)
-        .answer(Trace::Other(EE_UNITS_CU_GOAL_CHECKSUM), 0, 0, 5)
+        .answer(Trace::GoalChecksum, 0, 0, 5)
         .sequence(Trace::GeneratedCount, 0, 0, &[1, 1])
-        .answer(Trace::Other(EE_UNITS_CU_AREA_EFFECT_CHECKSUM), 0, 0, 7);
+        .answer(Trace::AreaEffectChecksum, 0, 0, 7);
     assert_eq!(get_checksum(&mut h, 1, 0x28), 17);
 }
 

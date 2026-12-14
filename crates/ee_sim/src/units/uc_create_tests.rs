@@ -218,7 +218,7 @@ fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
         .float(EE_UNITS_UC_WORLD_FLOAT, [0.25, 0.0, 0.0, 0.0]);
     move_to_tile_centre(&mut h, 1, 2);
     assert_eq!(h.orientation(2).yaw, 0.0);
-    assert!(h.has(EE_UNITS_UC_UPDATE_UNIT_TILE));
+    assert_eq!(h.tile_updates, [(2, 1, [4.5, 6.25, 0.0])]);
 }
 
 #[test]

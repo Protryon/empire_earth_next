@@ -1,23 +1,12 @@
 //! `EEComplexUnit`'s last small bodies (the units' lane, round 12; were EEComplexUnit.cpp, ee/EEUnit.h and
 //! EEWorld.cpp): the pool's `Create`s, `SetPoolSize`, `ReleasePool` and `EEReportLeakingUnits`, the location setters
 //! (`SetLocationXY`, `SetLocation`, `SetTransformation`), `SetScaledModel`, `IsInReach` with its CBQR record,
-//! `SetOwner` and `ClearHolder`, as statements of the unit's host ([`CuHost::cu`], `ee_units_cu_host`: the
-//! `EE_UNITS_CU_T_*` below) asked in the original's order; and the bodies that only read or write the unit's
-//! records or its location: `ClearGarrison`, `ClearCollisionState`, the squared distances.
+//! `SetOwner` and `ClearHolder`. The record functions also cover garrison, collision and squared distances.
 
 use crate::combat::cg_query::CaptureScope;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{Change, Link, Query};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
-
-// ---- the statements (`op`; the answer). `a` is another object, `b`, `c` values, `f` floats.
-
-/// `mPhysicalModel.SetModel((GEModel*)a)`
-pub const EE_UNITS_CU_T_PM_SET_MODEL: i32 = 12004;
-
-fn q<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
-    h.cu(op, unit, a, b, c, &mut [0.0; 4])
-}
 
 fn allocate(heap: bool) -> u64 {
     crate::units::eu_more::allocate_unit(true, !heap)
@@ -47,7 +36,7 @@ pub fn set_transformation<H: CuHost + ?Sized>(h: &mut H, unit: u64, m: &[[f32; 4
 
 /// `SetScaledModel(model)`: the model, scaled by the class's tile size.
 pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64) {
-    q(h, EE_UNITS_CU_T_PM_SET_MODEL, unit, model, 0, 0);
+    h.set_placed_model(unit, model);
     h.set_tile_scale(unit);
 }
 
@@ -316,7 +305,7 @@ mod tests {
         );
         let mut r = Rec::default();
         set_scaled_model(&mut r, 1, 0x80);
-        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_T_PM_SET_MODEL), Trace::SetTileScale]);
+        assert_eq!(ops(&r), [Trace::SetPlacedModel, Trace::SetTileScale]);
         assert_eq!(r.log[0].2, 0x80);
     }
 

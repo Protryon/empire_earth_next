@@ -218,7 +218,7 @@ pub mod game {
             self.0.uc(op, class, unit, a, b, c, f)
         }
         fn uc_typed(&mut self, op: crate::units::uc_body::UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(&mut self.0.scratch, op)
+            crate::units::uc_scratch_view::run_typed(&self.0.scratch, op)
         }
     }
 
@@ -234,7 +234,7 @@ pub mod game {
             TilePlacement::Ambient => ucg_ground::ambient_tiles(&mut Game::default(), class, unit, add),
             TilePlacement::Resource => ucg_ground::resource_add(&mut Game::default(), class, unit),
             TilePlacement::Submerged => ucg_sea::submerged_add_to_tile(&mut Game::default(), class, unit),
-            TilePlacement::Base => uc_rest::base_tile(&mut GameD::default(), class, unit, add),
+            TilePlacement::Base => uc_rest::base_tile(&mut Game::default(), unit, add),
         }
     }
     pub(crate) fn region_membership(class: u64, unit: u64, add: bool) {
