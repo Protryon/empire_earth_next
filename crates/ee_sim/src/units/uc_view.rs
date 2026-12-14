@@ -254,8 +254,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_INSTANT_BUILD
         | EE_UNITS_UC_UNIT_PLAYER_ID
         | EE_UNITS_UC_COMPUTER_PLAYER
-        | EE_UNITS_UC_IS_CURRENT_PLAYER
-        | EE_UNITS_UC_PLAYER_IS_CURRENT
         | EE_UNITS_UC_PRODUCER_IS_CURRENT
         | EE_UNITS_UC_TILE_NODE
         | EE_UNITS_UC_PRODUCER_TYPE
@@ -288,8 +286,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 | EE_UNITS_UC_INSTANT_BUILD
                 | EE_UNITS_UC_UNIT_PLAYER_ID
                 | EE_UNITS_UC_COMPUTER_PLAYER
-                | EE_UNITS_UC_IS_CURRENT_PLAYER
-                | EE_UNITS_UC_PLAYER_IS_CURRENT
                 | EE_UNITS_UC_PRODUCER_IS_CURRENT
                 | EE_UNITS_UC_PRODUCER_TYPE
                 | EE_UNITS_UC_TRANSPORT_CAPACITY
@@ -303,9 +299,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 _ => a,
             };
             let current = match op {
-                EE_UNITS_UC_IS_CURRENT_PLAYER | EE_UNITS_UC_PLAYER_IS_CURRENT | EE_UNITS_UC_PRODUCER_IS_CURRENT => {
-                    Some(x.current_player()?)
-                }
+                EE_UNITS_UC_PRODUCER_IS_CURRENT => Some(x.current_player()?),
                 _ => None,
             };
             crate::units::host_fwd::with_world_unit(source, |w, u| {
@@ -329,9 +323,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                     EE_UNITS_UC_COMPUTER_PLAYER => player()?.computer_player_handle() as i64,
                     EE_UNITS_UC_UNIT_PLAYER_ID => i64::from(player()?.id()),
                     EE_UNITS_UC_INSTANT_BUILD => i64::from(player()?.player().fields.mInstantBuild),
-                    EE_UNITS_UC_IS_CURRENT_PLAYER | EE_UNITS_UC_PLAYER_IS_CURRENT | EE_UNITS_UC_PRODUCER_IS_CURRENT => {
-                        i64::from(player().map_or(0, |p| p.handle()) == current?)
-                    }
+                    EE_UNITS_UC_PRODUCER_IS_CURRENT => i64::from(player().map_or(0, |p| p.handle()) == current?),
                     EE_UNITS_UC_HEAL_EFFECT => class()?.links.mHealEffect.raw() as i64,
                     EE_UNITS_UC_PRODUCER_TYPE => long(class()?.fields.mUnitType as i32),
                     EE_UNITS_UC_TRANSPORT_CAPACITY => long(class()?.fields.mTransportCapacity),

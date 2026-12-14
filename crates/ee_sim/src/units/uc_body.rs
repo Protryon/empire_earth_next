@@ -700,6 +700,29 @@ pub trait UcHost {
     fn goal_type(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_kind_at(goal as usize)
     }
+    fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
+        #[cfg(not(test))]
+        crate::units::eu_body::game::set_hit_points(unit, i64::from(hit_points));
+        #[cfg(test)]
+        panic!("unexpected hit point update on {unit}: {hit_points}");
+    }
+
+    /// Hit point changes can affect the active group, so resolve it after the setter.
+    fn refresh_active_group(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            let owner = crate::units::rec::unit_player_handle(unit);
+            if owner != 0 && Some(owner) == crate::units::cu_view::current_player() {
+                let group = crate::units::player_lists::active_group(owner);
+                if crate::units::group_obj::contains(group.cast(), unit) {
+                    crate::world::game_hooks::shared().ui.reset_panel();
+                }
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected panel check on {unit}");
+    }
+
     fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
         let mut input = crate::units::rec::with_world_unit(unit, |w, u| {
             let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;

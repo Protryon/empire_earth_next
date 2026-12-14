@@ -278,10 +278,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             0
         }
         // `ee_units_group_contains(theUnit->GetPlayer()->mActiveGroup, theUnit)` (group_obj.rs)
-        EE_UNITS_UC_GROUP_CONTAINS | EE_UNITS_UC_PLAYER_GROUP_CONTAINS => {
-            let group = x.u()?.player()?.active_group_handle();
-            i64::from(crate::units::group_obj::contains(ptr_mut(group), x.unit))
-        }
         // a gate's first part's `GetCommandType()` (uc_rest.rs)
         crate::units::uck_dispatch::EE_UNITS_UCK_D_FIRST_PART_COMMAND => {
             let first = crate::units::uc_rest::first_part(&mut crate::units::uc_body::game::Game::default(), x.unit);

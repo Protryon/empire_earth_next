@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub health_changes: Vec<(u64, i32)>,
+    pub selected_unit: Option<u64>,
+    pub panel_resets: usize,
     pub regeneration: crate::combat::EeCombatRegenerateIn,
     pub regeneration_reads: Vec<u64>,
     pub healing: crate::combat::EeCombatHealIn,
@@ -248,6 +251,14 @@ impl UcHost for Mock {
     fn goal_type(&mut self, goal: u64) -> u8 {
         self.goal_queries.push(goal);
         self.goal_kind
+    }
+    fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
+        self.health_changes.push((unit, hit_points));
+    }
+    fn refresh_active_group(&mut self, unit: u64) {
+        if self.selected_unit == Some(unit) {
+            self.panel_resets += 1;
+        }
     }
     fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
         self.regeneration_reads.push(unit);

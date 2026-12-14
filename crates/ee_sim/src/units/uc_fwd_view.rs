@@ -192,14 +192,6 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_UNIT_CREATED) => {
                 done(run_dispatch(EE_UNITS_BODY_UNIT_CREATED as usize, (class, a), (0, 0, 0), None))
             }
-            (_, EE_UNITS_UC_SET_HIT_POINTS_OF) => {
-                crate::units::eu_body::game::set_hit_points(a, long(b));
-                0
-            }
-            (_, EE_UNITS_UC_SET_HIT_POINTS_SELF) => {
-                crate::units::eu_body::game::set_hit_points(unit, long(b));
-                0
-            }
             (_, EE_UNITS_UC_SET_FULL_HIT_POINTS) => {
                 let max = x.u()?.stats()?.max_hit_points();
                 crate::units::eu_body::game::set_hit_points(unit, max);

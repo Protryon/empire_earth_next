@@ -116,18 +116,6 @@ pub const EE_UNITS_UC_CARGO_COUNT: i32 = 486;
 pub const EE_UNITS_UC_WORLD_IN_CINEMATIC: i32 = 487;
 /// `unit->GetCargo(b)`
 pub const EE_UNITS_UC_CARGO_AT: i32 = 491;
-/// `unit->GetPlayer() == gWorld.GetCurrentPlayer()`
-pub const EE_UNITS_UC_IS_CURRENT_PLAYER: i32 = 494;
-/// `unit->GetPlayer()->mActiveGroup->Contains(unit)`
-pub const EE_UNITS_UC_GROUP_CONTAINS: i32 = 495;
-/// `gUIManager->GetMainGameForm()->mGroups[0]->Reset()`
-pub const EE_UNITS_UC_RESET_GROUP_PANEL: i32 = 496;
-/// `unit->SetHitPoints(b)`
-pub const EE_UNITS_UC_SET_HIT_POINTS_SELF: i32 = 501;
-/// `unit->mPlayer == gWorld.GetCurrentPlayer()`
-pub const EE_UNITS_UC_PLAYER_IS_CURRENT: i32 = 502;
-/// `unit->mPlayer->mActiveGroup->Contains(unit)`
-pub const EE_UNITS_UC_PLAYER_GROUP_CONTAINS: i32 = 503;
 /// simple unit `a`'s `mTileNode`
 pub const EE_UNITS_UC_TILE_NODE: i32 = 504;
 /// simple unit `a`'s `IsPathMarker()`
@@ -558,12 +546,12 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             let Some(input) = s.h.healing_input(unit, cargo) else { continue };
             let change = ee_combat_heal_captured(&input);
             if change.set != 0 {
-                s.ab(EE_UNITS_UC_SET_HIT_POINTS_OF, cargo, i64::from(change.hit_points));
+                s.h.set_unit_hit_points(cargo, change.hit_points);
                 healed = true;
             }
         }
-        if healed && s.s(EE_UNITS_UC_IS_CURRENT_PLAYER) != 0 && s.s(EE_UNITS_UC_GROUP_CONTAINS) != 0 {
-            s.s(EE_UNITS_UC_RESET_GROUP_PANEL);
+        if healed {
+            s.h.refresh_active_group(unit);
         }
     }
     s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(timer.timer));
@@ -577,10 +565,8 @@ pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     let change = ee_combat_regenerate_captured(&s.h.regeneration_input(unit));
     if change.set != 0 {
-        s.b(EE_UNITS_UC_SET_HIT_POINTS_SELF, i64::from(change.hit_points));
-        if s.s(EE_UNITS_UC_PLAYER_IS_CURRENT) != 0 && s.s(EE_UNITS_UC_PLAYER_GROUP_CONTAINS) != 0 {
-            s.s(EE_UNITS_UC_RESET_GROUP_PANEL);
-        }
+        s.h.set_unit_hit_points(unit, change.hit_points);
+        s.h.refresh_active_group(unit);
     }
     s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(change.timer));
 }

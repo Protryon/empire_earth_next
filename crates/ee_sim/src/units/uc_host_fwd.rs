@@ -259,10 +259,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     .is_some_and(|info| frame_visible(&location, scale, &info, frame, &viewport, ortho)),
             })
         }
-        EE_UNITS_UC_RESET_GROUP_PANEL => {
-            crate::world::game_hooks::shared().ui.reset_panel();
-            0
-        }
         EE_UNITS_UC_SIMPLE_CREATE => crate::units::eu_more::game::create_unit(class, [b as i32, c as i32], a) as i64,
         EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
             let (owner, death, tx, ty) = crate::world::game_hooks::with_world(|w| {
