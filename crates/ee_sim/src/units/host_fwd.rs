@@ -1660,8 +1660,7 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             );
             0
         }
-        crate::units::dop_repair::EE_UNITS_DOP_MODEL_PARTS
-        | crate::units::dop_load::EE_UNITS_DOP_MODEL_PARTS_OR_ZERO => crate::units::dop_repair::game::model_parts(unit),
+        crate::units::dop_repair::EE_UNITS_DOP_MODEL_PARTS => crate::units::dop_repair::game::model_parts(unit),
         crate::units::dop_repair::EE_UNITS_DOP_TAGS_EXCEEDED => {
             let model = unit_stats_model(unit) as usize as u64;
             let (anim, wtp) =

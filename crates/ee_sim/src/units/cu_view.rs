@@ -136,9 +136,6 @@ impl U {
     fn frame(self) -> u32 {
         with_unit(self.0, |u| u.physical_model.frame).unwrap_or(0)
     }
-    fn set_frame(self, frame: u32) {
-        with_unit_mut(self.0, |u| u.physical_model.frame = frame);
-    }
     /// `mComplexUnit`
     fn complex(self) -> U {
         U(rec::complex_handle(self.0))
@@ -1895,7 +1892,6 @@ pub(crate) fn dop_view(
     c: i64,
 ) -> Option<i64> {
     use crate::units::dop_file::*;
-    use crate::units::dop_load::*;
     use crate::units::dop_more::*;
     use crate::units::dop_records::{CopyField, DopEdit, RecordEdit, UnitEdit};
     use crate::units::dop_repair::*;
@@ -2001,10 +1997,6 @@ pub(crate) fn dop_view(
             goals::pop_delete_queue(unit, 0, false);
             0
         }
-        EE_UNITS_DOP_SET_FRAME => {
-            u.set_frame(b as u32);
-            0
-        }
         // the seen unit's virtual IsFoundation (a complex unit's mIsFoundation)
         EE_UNITS_DOP_SEEN_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
         // units round 18 (fork B): the units of saved ids through the world (game_hooks.rs)
@@ -2019,7 +2011,6 @@ pub(crate) fn dop_view(
             u.set_link(resolved, |x| &mut x.mHeldUnits[b as usize])
         }
         EE_UNITS_DOP_WORLD_COMPLEX => crate::world::game_hooks::world_complex(b as u32 as u32) as i64,
-        EE_UNITS_DOP_IS_WORLD_UNIT => i64::from(crate::world::game_hooks::world_unit(b as u32 as u32) == unit),
         EE_UNITS_DOP_GATHERED_LINK => {
             crate::world::game_hooks::world_eeunit(pending_ref(unit, |p| p.gathered_resource)) as i64
         }
@@ -2122,9 +2113,6 @@ pub(crate) fn dop_view(
         EE_UNITS_DOP_CURRENT_RESEARCH => with_unit(unit, |x| long(x.complex.mCurrentResearch)).unwrap_or(0),
         EE_UNITS_DOP_NUM_TURRET_ANGLES => with_unit(unit, |x| long(x.complex.mNumTurretAngles)).unwrap_or(0),
         EE_UNITS_DOP_TURRET_ANGLE => with_unit(unit, |x| bits(x.complex.mTurretAngles[b as usize])).unwrap_or(0),
-        EE_UNITS_DOP_HAS_TURRET_ANGLES => {
-            with_unit(unit, |x| i64::from(!x.complex.mTurretAngles.is_empty())).unwrap_or(0)
-        }
         // units round 22: RepairPointers' new angles (were the C++'s sRepairTurrets, new float[] and delete[])
         // units round 22 (were the C++ host's): a build goal's technology, the behaviours' table (ee_data's)
         EE_UNITS_DOP_BUILD_TECH => i64::from(crate::units::build::technology(a)),
@@ -2232,7 +2220,6 @@ pub(crate) fn dop_view(
         _ => {
             let edit = match op {
                 EE_UNITS_DOP_CITIZEN_QUEUE_CLEAR => RecordEdit::Unit(UnitEdit::ClearCitizens),
-                EE_UNITS_DOP_IGNORED_TARGETS_CLEAR => RecordEdit::Unit(UnitEdit::ClearIgnored),
                 EE_UNITS_DOP_CARGO_CLEAR => RecordEdit::Unit(UnitEdit::ClearCargo),
                 EE_UNITS_DOP_CARGO_ASSIGN => RecordEdit::Unit(UnitEdit::RestoreCargo(repair)),
                 EE_UNITS_DOP_SET_PATROL_GROUP => RecordEdit::Unit(UnitEdit::Patrol(PatrolGroupId::from_raw(a))),
@@ -2242,20 +2229,10 @@ pub(crate) fn dop_view(
                 }
                 EE_UNITS_DOP_SET_HERD => RecordEdit::Unit(UnitEdit::Herd(crate::ids::HerdHandle::from_u64(a))),
                 EE_UNITS_DOP_HELD_ERASE => RecordEdit::Unit(UnitEdit::EraseHeld(b as usize)),
-                EE_UNITS_DOP_BOUNDED_PATH_TILES_CLEAR => RecordEdit::Unit(UnitEdit::ClearTiles),
-                EE_UNITS_DOP_BOUNDED_PATH_TILES_PUSH => {
-                    RecordEdit::Unit(UnitEdit::PushTile(crate::world::unit_fields::EeUnitsTilePoint {
-                        mX: b as i32,
-                        mY: c as i32,
-                    }))
-                }
                 EE_UNITS_DOP_SET_PHYSICS_ACTION => RecordEdit::Unit(UnitEdit::PhysicsAction(b as i32 as u32)),
                 EE_UNITS_DOP_SET_PRODUCTION_TIME => RecordEdit::Unit(UnitEdit::ProductionTime(b as i32)),
                 EE_UNITS_DOP_TURRETS_DELETE => RecordEdit::Unit(UnitEdit::ClearTurrets),
                 EE_UNITS_DOP_TURRETS_ASSIGN => RecordEdit::Unit(UnitEdit::Turrets(std::mem::take(&mut repair.turrets))),
-                EE_UNITS_DOP_SET_TURRET_ANGLE => {
-                    RecordEdit::Unit(UnitEdit::TurretAngle(b as usize, f32::from_bits(c as u32)))
-                }
                 EE_UNITS_DOP_SET_WEAPON_TAG_POINT => RecordEdit::Unit(UnitEdit::WeaponTag(b as i32 as u32)),
                 EE_UNITS_DOP_AREA_EFFECTS_CLEAR => {
                     crate::tech::area_records::release_list(unit, crate::tech::area_effect::UnitEffectList::Generated);
@@ -2264,22 +2241,6 @@ pub(crate) fn dop_view(
                 EE_UNITS_DOP_SET_NUM_AREA_EFFECTS => RecordEdit::Unit(UnitEdit::AreaEffects(b as u32)),
                 EE_UNITS_DOP_SET_ROTTING_AWAY_TIME => RecordEdit::Unit(UnitEdit::RottingTime(b as i32)),
                 EE_UNITS_DOP_SET_RESOURCE_AMOUNT => RecordEdit::Unit(UnitEdit::Resource(b as i32)),
-                EE_UNITS_DOP_SET_ANIMATION_FRACTION => {
-                    RecordEdit::Unit(UnitEdit::AnimationFraction(f32::from_bits(b as u32)))
-                }
-                EE_UNITS_DOP_SET_NEXT_FRAME => RecordEdit::Unit(UnitEdit::NextFrame(b as i32)),
-                EE_UNITS_DOP_SET_COLLISION_RADIUS => {
-                    RecordEdit::Unit(UnitEdit::CollisionRadius(f32::from_bits(b as u32)))
-                }
-                EE_UNITS_DOP_SET_PUSH_VELOCITY_X => RecordEdit::Unit(UnitEdit::PushX(f32::from_bits(b as u32))),
-                EE_UNITS_DOP_SET_PUSH_VELOCITY_Y => RecordEdit::Unit(UnitEdit::PushY(f32::from_bits(b as u32))),
-                EE_UNITS_DOP_SET_F24C => RecordEdit::Unit(UnitEdit::F24C(f32::from_bits(b as u32))),
-                EE_UNITS_DOP_SET_AI_STATE => RecordEdit::Unit(UnitEdit::AIState(b as i32)),
-                EE_UNITS_DOP_SET_NEXT_TRIGGER_TIME => RecordEdit::Unit(UnitEdit::TriggerTime(b as u32)),
-                EE_UNITS_DOP_SET_FLIGHT_TIME => RecordEdit::Unit(UnitEdit::FlightTime(b as i32)),
-                EE_UNITS_DOP_SET_LAST_HIT_POINTS => RecordEdit::Unit(UnitEdit::LastHitPoints(b as i32)),
-                EE_UNITS_DOP_SET_GARRISON_COUNT => RecordEdit::Unit(UnitEdit::GarrisonCount(b as i32)),
-                EE_UNITS_DOP_SET_POWER => RecordEdit::Unit(UnitEdit::Power(b as i32)),
                 EE_UNITS_DOP_DELETABLE_FROM_CLASS => RecordEdit::ClassDeletability,
                 EE_UNITS_DOPX_FINISH_FRACTIONS => RecordEdit::FinishFractions,
                 EE_UNITS_DOP_TRANSFORMATION_OF => RecordEdit::Copy(CopyField::Transformation, a),
