@@ -15,9 +15,9 @@ fn media_are_filed_by_kind_in_table_order() {
         (13, Some(0)),
         (14, Some(u32::MAX)),
     ]);
-    assert_eq!(table.kind_list(3), vec![10, 12]);
-    assert_eq!(table.kind_list(0), vec![13]);
-    assert_eq!((0..KINDS).map(|k| table.kind_list(k as i32).len()).sum::<usize>(), 3);
+    assert_eq!(table.kind_list(GraphicKind(3)), vec![10, 12]);
+    assert_eq!(table.kind_list(GraphicKind(0)), vec![13]);
+    assert_eq!((0..KINDS).map(|k| table.kind_list(GraphicKind(k as i32)).len()).sum::<usize>(), 3);
     assert_eq!(ee_gfx_geffect_kind_count(3), 2);
     assert_eq!(ee_gfx_geffect_kind_at(3, 1) as usize, 12);
     assert_eq!(ee_gfx_geffect_kind_at(3, 2), std::ptr::null_mut());

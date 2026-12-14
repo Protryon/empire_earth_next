@@ -1,13 +1,16 @@
 //! Renderer view of the session's retained graphic effect records.
 use ee_data::tables::EeDataGraphicEffectFields;
-use ee_sim::world::{game_hooks::shared, graphic_effects::GraphicEffectRecord};
+use ee_sim::world::{
+    game_hooks::shared,
+    graphic_effects::{GraphicEffectRecord, GraphicKind},
+};
 use std::ffi::c_void;
 
 pub(super) fn read_effect<T>(handle: usize, read: impl FnOnce(&GraphicEffectRecord) -> T) -> Option<T> {
     shared().graphic_effects.read(handle, read)
 }
 pub(super) fn set_kind(handle: usize, kind: i32) {
-    shared().graphic_effects.set_kind(handle, kind);
+    shared().graphic_effects.set_kind(handle, GraphicKind(kind));
 }
 
 #[cfg(test)]
@@ -44,10 +47,10 @@ pub fn ee_gfx_geffect_sort_media(media: &[(usize, Option<u32>)]) {
     shared().graphic_effects.file_media(media)
 }
 pub fn ee_gfx_geffect_kind_count(kind: i32) -> u32 {
-    shared().graphic_effects.kind_list(kind).len() as u32
+    shared().graphic_effects.kind_list(GraphicKind(kind)).len() as u32
 }
 pub fn ee_gfx_geffect_kind_at(kind: i32, index: i32) -> *mut c_void {
-    let list = shared().graphic_effects.kind_list(kind);
+    let list = shared().graphic_effects.kind_list(GraphicKind(kind));
     std::ptr::with_exposed_provenance_mut(list.get(index as usize).copied().unwrap_or(0))
 }
 
