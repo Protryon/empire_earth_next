@@ -701,11 +701,12 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
                         return Some(i64::from(kind_of(p) == EeUnitsPlayerKindTag::Human));
                     }
-                    EE_UNITS_PLAYER_BODY_BUTTON_RELEASE => {
-                        (crate::host::game().ee_gamecpp_db_button_release)(av);
-                    }
-                    EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE => {
-                        (crate::host::game().ee_gamecpp_db_button_acquire)(av);
+                    EE_UNITS_PLAYER_BODY_BUTTON_RELEASE | EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE => {
+                        let button = crate::world::unit_class_fields::ButtonHandle::from_raw(a as usize);
+                        (crate::host::game().ee_units_media_load)(
+                            crate::units::upgrade_media::MediaRef::Button(button),
+                            op == EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE,
+                        );
                     }
                     pr::EE_UNITS_PLAYER_BODY_CLEAR_GOAL_QUEUE => {
                         let what = crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE;

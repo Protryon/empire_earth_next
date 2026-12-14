@@ -19,7 +19,7 @@ pub(crate) struct Scratch {
     pub(crate) position: [f32; 3],
     pub(crate) xy: [i32; 2],
     piece: bool,
-    file: u64,
+    pub(crate) file: u64,
     value: u32,
     transform: GeTransformation,
     points: Vec<[i32; 2]>,
@@ -164,9 +164,6 @@ impl Scratch {
                 i64::from(r)
             }
             EE_UNITS_GHOST_M_VALUE => self.value as i64,
-            EE_UNITS_GHOST_M_WRITE_ULONG | EE_UNITS_GHOST_M_WRITE_PLAYER_ID => {
-                return crate::units::host_fwd::ghost(op, ghost, self.file, b, c);
-            }
             EE_UNITS_GHOST_POSITION_FROM_TRANSFORM | EE_UNITS_GHOST_SCRATCH_TRANSFORM_GET => {
                 let tr = with_ghost(ghost, |g| g.transformation)?;
                 if op == EE_UNITS_GHOST_POSITION_FROM_TRANSFORM {

@@ -338,8 +338,8 @@ pub mod game {
             let host = crate::host::game();
             let sound = |id| SoundObjectHandle::from_ptr((host.ee_units_snd_get)(id).cast());
             // These are catalog lookups only. Complete them before borrowing the pending class.
-            let button = ButtonHandle::from_ptr((host.ee_units_btn_get)(media.button).cast());
-            let model = GraphicObjectHandle::from_ptr((host.ee_units_media_get)(media.graphic).cast());
+            let button = ButtonHandle::from_index(media.button);
+            let model = GraphicObjectHandle::from_media_index(media.graphic);
             let creation = sound(media.creation);
             let acknowledge = media.acknowledge.map(sound);
             let selection = media.selection.map(sound);
