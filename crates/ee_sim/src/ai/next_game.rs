@@ -33,6 +33,18 @@ use ee_base::math::um;
 pub struct ScriptInputs<'a> {
     pub game_seed: Option<u32>,
     pub catalog: &'a [crate::ai::manifest::Entry],
+    open: lua_host::OpenFn,
+}
+
+impl<'a> ScriptInputs<'a> {
+    /// Specialize the Lua bindings when the script opens. No input reference
+    /// survives in the persistent interpreter or its command closures.
+    pub fn new<E: crate::ai::units_command::CommandExecutor + Copy + Default>(
+        game_seed: Option<u32>,
+        catalog: &'a [crate::ai::manifest::Entry],
+    ) -> Self {
+        Self { game_seed, catalog, open: crate::ai::units_bind::ee_ai_units_open::<E> }
+    }
 }
 
 /// `EECPNextGetState`: computer player `me`'s next state, made when missing.
@@ -1858,7 +1870,8 @@ fn choose_script(id: u32, s: &mut NextState, entries: &[crate::ai::manifest::Ent
     script
 }
 
-fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, play: bool) -> LuaHost {
+fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, open: Option<lua_host::OpenFn>) -> LuaHost {
+    let play = open.is_some();
     let config = Config {
         session: session.clone(),
         seed,
@@ -1867,7 +1880,7 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, play: bool) -> LuaH
         read: Some(Box::new(|path: &str| read_script(path))),
         write: if play { Some(std::rc::Rc::new(move |text| print(me, text))) } else { None },
         check_memory: true,
-        open: if play { Some(crate::ai::units_bind::ee_ai_units_open) } else { None },
+        open,
         open_context: if play { me.as_ptr() } else { std::ptr::null_mut() },
     };
     LuaHost::new(config)
@@ -1884,7 +1897,7 @@ fn last_error(h: &LuaHost) -> (u32, Vec<u8>) {
 fn open(session: &Arc<Session>, me: CpHandle, id: u32, scripts: ScriptInputs<'_>) -> bool {
     let seed = scripts.game_seed.expect("game seed when opening a computer player script");
     with_next_mut(me, |s| s.bind_manifest(scripts.catalog));
-    let mut lua = new_host(session, lua_value::seed(seed, id as u32), me, true);
+    let mut lua = new_host(session, lua_value::seed(seed, id as u32), me, Some(scripts.open));
     let (module, name) = with_next_mut(me, |s| (cstr(&s.script), String::from_utf8_lossy(&s.script).into_owned()));
     if !lua.load(Some(&module), false) {
         let (st, e) = last_error(&lua);
@@ -2230,7 +2243,7 @@ fn save_check(session: &Arc<Session>, me: CpHandle, s: &mut NextState, bytes: &[
     let mut restored = false;
     s.shadow = None;
     if ok && copy.restore {
-        let mut shadow = new_host(session, 0, me, false);
+        let mut shadow = new_host(session, 0, me, None);
         let module = cstr(&copy.script);
         restored = shadow.load(Some(&module), false) && shadow.restore_memory(&copy.restore_bytes);
         if restored {
