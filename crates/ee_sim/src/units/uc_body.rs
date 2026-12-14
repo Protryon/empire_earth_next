@@ -663,6 +663,13 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    /// Read one animation state from the current graphic, including both sound cues.
+    fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        #[cfg(not(test))]
+        crate::units::uc_anim::animation_model(unit, input);
+        #[cfg(test)]
+        let _ = (unit, input);
+    }
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
         crate::units::uc_create::ClassProfile::read(class).unwrap_or_default()
     }

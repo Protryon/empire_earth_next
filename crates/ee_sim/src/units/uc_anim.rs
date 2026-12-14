@@ -22,32 +22,12 @@ use ee_base::math::um::{floor, um_arctan2};
 pub const EE_UNITS_UC_ANIMATION: i32 = 420;
 /// `unit->mIsAnimationPaused`
 pub const EE_UNITS_UC_PAUSED: i32 = 421;
-/// `unit->GetModel()->mLoops[b]`
-pub const EE_UNITS_UC_MODEL_LOOPS: i32 = 422;
-/// `unit->GetModel()->mIsSpeedScaled[b]`
-pub const EE_UNITS_UC_MODEL_SPEED_SCALED: i32 = 423;
-/// `unit->GetModel()->mSharesFrames[b]`
-pub const EE_UNITS_UC_MODEL_SHARES_FRAMES: i32 = 424;
 /// `unit->mStats->mCanFireOverWalls`
 pub const EE_UNITS_UC_CAN_FIRE_OVER_WALLS: i32 = 425;
 /// `unit->IsFoundation()`
 pub const EE_UNITS_UC_IS_FOUNDATION: i32 = 426;
 /// `unit->mAnimationTime`
 pub const EE_UNITS_UC_ANIMATION_TIME: i32 = 427;
-/// `unit->GetModel()->mHoldTimes[b]`
-pub const EE_UNITS_UC_MODEL_HOLD_TIME: i32 = 428;
-/// `unit->GetModel()->mStartFrames[b]`
-pub const EE_UNITS_UC_MODEL_START_FRAME: i32 = 429;
-/// `unit->GetModel()->mLastFrames[b]`
-pub const EE_UNITS_UC_MODEL_LAST_FRAME: i32 = 430;
-/// `unit->GetModel()->mFrameCounts[b]`
-pub const EE_UNITS_UC_MODEL_FRAME_COUNT: i32 = 431;
-/// `unit->GetModel()->mFrameTimes[b]`
-pub const EE_UNITS_UC_MODEL_FRAME_TIME: i32 = 432;
-/// `unit->GetModel()->mSound1Frames[b]`
-pub const EE_UNITS_UC_MODEL_SOUND1_FRAME: i32 = 433;
-/// `unit->GetModel()->mSound2Frames[b]`
-pub const EE_UNITS_UC_MODEL_SOUND2_FRAME: i32 = 434;
 /// `f[0] = class->GetMaxVelocity()`
 pub const EE_UNITS_UC_MAX_VELOCITY: i32 = 435;
 /// `f[0] = unit->mAngularVelocity.GetYaw()`
@@ -233,17 +213,7 @@ impl AnimationSnapshot {
 
     pub(super) fn input(self, graphic: &ee_data::tables::EeDataGraphicObjectFields) -> EeUnitsAnimateIn {
         let mut input = self.input;
-        let i = input.state as usize;
-        input.loops = graphic.mLoops[i];
-        input.speed_scaled = graphic.mIsSpeedScaled[i];
-        input.shares_frames = graphic.mSharesFrames[i];
-        input.hold_time = graphic.mHoldTimes[i];
-        input.start_frame = graphic.mStartFrames[i];
-        input.last_frame = graphic.mLastFrames[i];
-        input.frame_count = graphic.mFrameCounts[i];
-        input.frame_time = graphic.mFrameTimes[i];
-        input.sound1_frame = graphic.mSound1Frames[i];
-        input.sound2_frame = graphic.mSound2Frames[i];
+        apply_animation_model(&mut input, graphic);
         input.can_fire_over_walls &= input.paused && input.loops && input.state == 8;
         if input.paused || !input.speed_scaled {
             input.velocity = 0.0;
@@ -255,26 +225,63 @@ impl AnimationSnapshot {
     }
 }
 
+fn apply_animation_model(input: &mut EeUnitsAnimateIn, graphic: &ee_data::tables::EeDataGraphicObjectFields) {
+    let i = input.state as usize;
+    input.loops = graphic.mLoops[i];
+    input.speed_scaled = graphic.mIsSpeedScaled[i];
+    input.shares_frames = graphic.mSharesFrames[i];
+    input.hold_time = graphic.mHoldTimes[i];
+    input.start_frame = graphic.mStartFrames[i];
+    input.last_frame = graphic.mLastFrames[i];
+    input.frame_count = graphic.mFrameCounts[i];
+    input.frame_time = graphic.mFrameTimes[i];
+    input.sound1_frame = graphic.mSound1Frames[i];
+    input.sound2_frame = graphic.mSound2Frames[i];
+}
+
+#[cfg(not(test))]
+pub(super) fn animation_model(unit: u64, input: &mut EeUnitsAnimateIn) {
+    // Only a foundation uses the player-specific graphic. Release the unit borrow
+    // before looking up the player graphic, which can re-enter the simulation.
+    enum Source {
+        Foundation(u64, u64),
+        Model(u64),
+    }
+    let source = crate::world::game_hooks::with_world(|w| {
+        let view = crate::world::view::UnitView::from_world_handle(w, unit)?;
+        let u = crate::units::rec::unit_in(w, unit)?;
+        if view.is_complex() && u.complex.mIsFoundation {
+            let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
+            let class = u.unit.mUnitClass.and_then(|cid| w.class(cid)).map_or(0, crate::world::UnitClass::as_handle);
+            Some(Source::Foundation(player, class))
+        } else {
+            let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            Some(Source::Model(stats.links.mModel.raw() as u64))
+        }
+    });
+    let model = match source {
+        None => return,
+        Some(Source::Model(handle)) => handle,
+        Some(Source::Foundation(player, class)) => crate::units::uu_body::game::call(
+            crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
+            [player, class],
+            [0; 3],
+        ) as u64,
+    };
+    crate::units::rec::with_graphic_fields(model, |graphic| apply_animation_model(input, graphic));
+}
+
 fn animation_fields<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> EeUnitsAnimateIn {
     let state = s.s(EE_UNITS_UC_ANIMATION);
     let mut i = EeUnitsAnimateIn { paused: s.s(EE_UNITS_UC_PAUSED) != 0, ..Default::default() };
-    i.loops = s.b(EE_UNITS_UC_MODEL_LOOPS, state) != 0;
-    i.speed_scaled = s.b(EE_UNITS_UC_MODEL_SPEED_SCALED, state) != 0;
-    i.shares_frames = s.b(EE_UNITS_UC_MODEL_SHARES_FRAMES, state) != 0;
+    i.state = state as u32;
+    s.h.animation_model(s.unit, &mut i);
     i.can_fire_over_walls =
         if i.paused && i.loops && state == 8 { s.s(EE_UNITS_UC_CAN_FIRE_OVER_WALLS) != 0 } else { false };
     i.foundation = if !i.paused && !i.loops { s.s(EE_UNITS_UC_IS_FOUNDATION) != 0 } else { false };
-    i.state = state as u32;
     i.tick_ms = s.s(EE_UNITS_UC_TICK_MS) as u32;
     i.time = s.s(EE_UNITS_UC_ANIMATION_TIME) as u32;
     i.frame = s.s(EE_UNITS_UC_FRAME) as u32;
-    i.hold_time = s.b(EE_UNITS_UC_MODEL_HOLD_TIME, state) as u32;
-    i.start_frame = s.b(EE_UNITS_UC_MODEL_START_FRAME, state) as u32;
-    i.last_frame = s.b(EE_UNITS_UC_MODEL_LAST_FRAME, state) as u32;
-    i.frame_count = s.b(EE_UNITS_UC_MODEL_FRAME_COUNT, state) as u32;
-    i.frame_time = s.b(EE_UNITS_UC_MODEL_FRAME_TIME, state) as u32;
-    i.sound1_frame = s.b(EE_UNITS_UC_MODEL_SOUND1_FRAME, state) as u32;
-    i.sound2_frame = s.b(EE_UNITS_UC_MODEL_SOUND2_FRAME, state) as u32;
     if !i.paused && i.speed_scaled {
         i.velocity = s.float(EE_UNITS_UC_GET_VELOCITY, 0, 0);
         i.max_velocity = s.float(EE_UNITS_UC_MAX_VELOCITY, 0, 0);
@@ -372,8 +379,9 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
 pub fn fire_on_attack_frame<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, arg: i64, frame: i64) {
     let mut s = S { h, class, unit };
     let index = s.s(EE_UNITS_UC_ATTACK_FRAME_SET);
-    let first = s.b(EE_UNITS_UC_MODEL_SOUND1_FRAME, index) as u32;
-    let last = s.b(EE_UNITS_UC_MODEL_SOUND2_FRAME, index) as u32;
+    let mut frames = EeUnitsAnimateIn { state: index as u32, ..Default::default() };
+    s.h.animation_model(unit, &mut frames);
+    let (first, last) = (frames.sound1_frame, frames.sound2_frame);
     let old = s.s(EE_UNITS_UC_FRAME) as u32;
     let frame = frame as u32;
     if s.s(EE_UNITS_UC_ANIMATION) as u32 == index as u32

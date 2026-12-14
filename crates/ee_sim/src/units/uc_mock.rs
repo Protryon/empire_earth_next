@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 pub struct Mock {
     pub conversion_records:
         Vec<(crate::combat::decide::EeCombatCanConvertIn, crate::combat::decide::EeCombatCanConvertOut)>,
+    pub animation_models: BTreeMap<u32, crate::units::animate::EeUnitsAnimateIn>,
+    pub model_reads: Vec<(u64, u32)>,
     pub volcano_missing: bool,
     pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
@@ -132,6 +134,12 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        self.model_reads.push((unit, input.state));
+        if let Some(frames) = self.animation_models.get(&input.state) {
+            *input = crate::units::animate::EeUnitsAnimateIn { state: input.state, paused: input.paused, ..*frames };
+        }
+    }
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
         self.creation_reads.push((self.log.len(), class));
         self.creation

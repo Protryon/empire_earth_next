@@ -14,13 +14,13 @@ fn a_paused_unit_only_counts_its_hold() {
 
 #[test]
 fn a_running_unit_steps_its_frames_and_sets_the_next() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_TICK_MS, 100)
-        .answer(EE_UNITS_UC_MODEL_FRAME_TIME, 50)
-        .answer(EE_UNITS_UC_MODEL_FRAME_COUNT, 10)
-        .answer(EE_UNITS_UC_MODEL_LAST_FRAME, 9)
-        .answer(EE_UNITS_UC_MODEL_LOOPS, 1);
+    let mut h = Mock::default().answer(EE_UNITS_UC_TICK_MS, 100);
+    h.animation_models.insert(
+        0,
+        EeUnitsAnimateIn { frame_time: 50, frame_count: 10, last_frame: 9, loops: true, ..Default::default() },
+    );
     animate(&mut h, 1, 2);
+    assert_eq!(h.model_reads, [(2, 0)]);
     assert!(h.edits.iter().any(|e| matches!(e.2, UnitEdit::AnimationFrame { .. })));
     assert!(!h.has(EE_UNITS_UC_IS_FOUNDATION));
 }
@@ -30,17 +30,15 @@ fn a_shot_fires_when_the_frame_crosses_the_sound_frame() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_ATTACK_FRAME_SET, 3)
         .answer(EE_UNITS_UC_ANIMATION, 3)
-        .answer(EE_UNITS_UC_MODEL_SOUND1_FRAME, 5)
-        .answer(EE_UNITS_UC_MODEL_SOUND2_FRAME, 50)
         .answer(EE_UNITS_UC_FRAME, 4);
+    h.animation_models.insert(3, EeUnitsAnimateIn { sound1_frame: 5, sound2_frame: 50, ..Default::default() });
     fire_on_attack_frame(&mut h, 1, 2, 1, 6);
     assert!(h.has(EE_UNITS_UC_FIRE_SHOT));
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_ATTACK_FRAME_SET, 3)
         .answer(EE_UNITS_UC_ANIMATION, 3)
-        .answer(EE_UNITS_UC_MODEL_SOUND1_FRAME, 5)
-        .answer(EE_UNITS_UC_MODEL_SOUND2_FRAME, 50)
         .answer(EE_UNITS_UC_FRAME, 6);
+    h.animation_models.insert(3, EeUnitsAnimateIn { sound1_frame: 5, sound2_frame: 50, ..Default::default() });
     fire_on_attack_frame(&mut h, 1, 2, 0, 7);
     assert!(!h.has(EE_UNITS_UC_FIRE_SHOT));
 }
@@ -227,20 +225,26 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
             .answer(EE_UNITS_UC_FRAME, 7)
             .answer(EE_UNITS_UC_PAUSED, i64::from(paused))
             .answer(EE_UNITS_UC_CAN_FIRE_OVER_WALLS, 1)
-            .answer(EE_UNITS_UC_MODEL_LOOPS, 1)
-            .answer(EE_UNITS_UC_MODEL_SPEED_SCALED, 1)
-            .answer(EE_UNITS_UC_MODEL_SHARES_FRAMES, 1)
-            .answer(EE_UNITS_UC_MODEL_HOLD_TIME, 150)
-            .answer(EE_UNITS_UC_MODEL_START_FRAME, 6)
-            .answer(EE_UNITS_UC_MODEL_LAST_FRAME, 11)
-            .answer(EE_UNITS_UC_MODEL_FRAME_COUNT, 6)
-            .answer(EE_UNITS_UC_MODEL_FRAME_TIME, 50)
-            .answer(EE_UNITS_UC_MODEL_SOUND1_FRAME, 8)
-            .answer(EE_UNITS_UC_MODEL_SOUND2_FRAME, 10)
             .float(EE_UNITS_UC_GET_VELOCITY, [4.5; 4])
             .float(EE_UNITS_UC_MAX_VELOCITY, [6.0; 4])
             .float(EE_UNITS_UC_YAW_VELOCITY, [-2.0; 4])
             .float(EE_UNITS_UC_MAX_ANGULAR_VELOCITY, [3.0; 4]);
+        h.animation_models.insert(
+            8,
+            EeUnitsAnimateIn {
+                loops: true,
+                speed_scaled: true,
+                shares_frames: true,
+                hold_time: 150,
+                start_frame: 6,
+                last_frame: 11,
+                frame_count: 6,
+                frame_time: 50,
+                sound1_frame: 8,
+                sound2_frame: 10,
+                ..Default::default()
+            },
+        );
         assert_eq!(snapshot.input(&g), animation_fields(&mut S { h: &mut h, class, unit: 1 }));
     }
     u.complex.mIsFoundation = true;

@@ -51,28 +51,6 @@ type Tile = [i32; 2];
 // the map's C++ reads (EEPhysics.cpp, EEFOFindNewTargetNearOldTarget.cpp)
 use crate::units::uu_host::ee_units_uu_host_mesh_z;
 
-fn ub_body(stmt: i32, objs: [u64; 2], args: [i64; 3]) -> i64 {
-    crate::units::uu_body::game::call(stmt, objs, args)
-}
-
-/// `theUnit->GetModel()`: a complex foundation's is its player's foundation graphic (uu_body.rs), else its upgrade's
-/// model.
-fn unit_model(x: &Ctx<'_>) -> Option<u64> {
-    let u = x.u()?;
-    if u.is_complex() && u.complex_fields().mIsFoundation {
-        let w = crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC;
-        let (player, class) = crate::world::game_hooks::with_world(|w| {
-            let u = crate::units::rec::unit_in(w, x.unit)?;
-            Some((
-                crate::units::rec::player_handle_in(w, u.rts.mPlayer),
-                u.unit.mUnitClass.and_then(|cid| w.class(cid)).map_or(0, crate::world::UnitClass::as_handle),
-            ))
-        })?;
-        return Some(ub_body(w, [player, class], [0, 0, 0]) as u64);
-    }
-    Some(u.stats()?.links().mModel.raw() as u64)
-}
-
 /// `EEGetRules().Epoch(unit's player's mTechnologies->mCurrentEpoch)`: the rules' epoch (clamped; the defaults
 /// without epochs, as ee_data's `ee_data_rules_epoch`).
 pub(super) fn unit_epoch_media(x: &Ctx<'_>) -> Option<ee_data::generated::rules_gen::EpochMedia> {
@@ -465,31 +443,6 @@ pub(crate) fn scratch_view(
         EE_UNITS_UC_SORT_TYPES => {
             crate::units::uc_rest::unit_types_sort_by_resource_name();
             0
-        }
-        // the unit's model's animation state b (its record's arrays: `GetModel()->mLoops[b]` ..)
-        EE_UNITS_UC_MODEL_LOOPS
-        | EE_UNITS_UC_MODEL_SPEED_SCALED
-        | EE_UNITS_UC_MODEL_SHARES_FRAMES
-        | EE_UNITS_UC_MODEL_HOLD_TIME
-        | EE_UNITS_UC_MODEL_START_FRAME
-        | EE_UNITS_UC_MODEL_LAST_FRAME
-        | EE_UNITS_UC_MODEL_FRAME_COUNT
-        | EE_UNITS_UC_MODEL_FRAME_TIME
-        | EE_UNITS_UC_MODEL_SOUND1_FRAME
-        | EE_UNITS_UC_MODEL_SOUND2_FRAME => {
-            let i = b as usize;
-            crate::units::rec::with_graphic_fields(unit_model(x)?, |g| match op {
-                EE_UNITS_UC_MODEL_LOOPS => i64::from(g.mLoops[i]),
-                EE_UNITS_UC_MODEL_SPEED_SCALED => i64::from(g.mIsSpeedScaled[i]),
-                EE_UNITS_UC_MODEL_SHARES_FRAMES => i64::from(g.mSharesFrames[i]),
-                EE_UNITS_UC_MODEL_HOLD_TIME => g.mHoldTimes[i] as u64 as i64,
-                EE_UNITS_UC_MODEL_START_FRAME => g.mStartFrames[i] as u64 as i64,
-                EE_UNITS_UC_MODEL_LAST_FRAME => g.mLastFrames[i] as u64 as i64,
-                EE_UNITS_UC_MODEL_FRAME_COUNT => g.mFrameCounts[i] as u64 as i64,
-                EE_UNITS_UC_MODEL_FRAME_TIME => g.mFrameTimes[i] as u64 as i64,
-                EE_UNITS_UC_MODEL_SOUND1_FRAME => g.mSound1Frames[i] as u64 as i64,
-                _ => g.mSound2Frames[i] as u64 as i64,
-            })?
         }
         // effect a's `static_cast<unsigned long>(mKind)` (its record); sound a's `mSampleID`
         EE_UNITS_UC_EFFECT_KIND => crate::units::uc_view::effect_fields(x.a).mKind as u32 as u64 as i64,
