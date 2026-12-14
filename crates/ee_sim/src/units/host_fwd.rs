@@ -556,97 +556,6 @@ pub(crate) fn map_size(b: i64) -> i64 {
 pub(in crate::units) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::combat::cg_query::{cgq_capture_ignored, cgq_world, EE_COMBAT_XR_IS_IGNORED};
     use crate::combat::world as cw;
-    use crate::units::u12a_small::{
-        EE_UNITS_CU_T_PM_SET_TILE_SCALE, EE_UNITS_CU_T_PM_SET_XY, EE_UNITS_CU_T_PM_SET_XYZ,
-    };
-
-    // Gather inputs before taking the mutable borrow. Height and class tests
-    // may call back into the game, including other edits of the same unit.
-    use crate::tech::area_effect::UnitEffectList;
-    // The legacy assignment clears the destination before reading the source.
-    // Both lists are the same, so it leaves the other unit's list empty.
-    let edit_unit = match op {
-        EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS | EE_UNITS_CU_SELF_ASSIGN_AFFECTING => a,
-        _ => unit,
-    };
-    let edit = match op {
-        EE_UNITS_CU_AREA_EFFECTS_ADD => {
-            let effect = crate::ids::AreaEffectHandle::from_raw(a as usize).expect("live area effect");
-            crate::world::game_hooks::area_records().effects.retain(effect.raw());
-            Some(UnitEdit::AddGeneratedEffect(effect))
-        }
-        EE_UNITS_CU_AFFECTING_CLEAR
-        | EE_UNITS_CU_SELF_ASSIGN_AFFECTING
-        | EE_UNITS_CU_AREA_EFFECTS_CLEAR
-        | EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS => {
-            let kind = if matches!(op, EE_UNITS_CU_AFFECTING_CLEAR | EE_UNITS_CU_SELF_ASSIGN_AFFECTING) {
-                UnitEffectList::Affecting
-            } else {
-                UnitEffectList::Generated
-            };
-            crate::tech::area_records::release_list(edit_unit, kind);
-            Some(UnitEdit::ClearReleasedEffects(kind))
-        }
-        EE_UNITS_CU_T_PM_SET_XY => Some(UnitEdit::Position(f[0], f[1], None)),
-        EE_UNITS_CU_T_PM_SET_XYZ => Some(UnitEdit::Position(f[0], f[1], Some(f[2]))),
-        EE_UNITS_CU_T_PM_SET_TILE_SCALE => {
-            let scale = crate::units::rec::with_unit_class(unit, |_, c| c.fields.mTileSize as f32).unwrap_or(0.0);
-            Some(UnitEdit::ModelScale(scale))
-        }
-        EE_UNITS_CU_S_SET_MODEL_FRAME | EE_UNITS_CU_PM_SET_FRAME => Some(UnitEdit::ModelFrame(b as u32)),
-        EE_UNITS_CU_PM_RESET_FRAME => Some(UnitEdit::ModelFrame(0)),
-        EE_UNITS_CU_PM_SET_SCALE => Some(UnitEdit::ModelScale(f32::from_bits(b as u32))),
-        EE_UNITS_CU_PM_RESET_LOCATION => Some(UnitEdit::Transform(ee_base::math::types::GeTransformation::default().m)),
-        EE_UNITS_CU_COPY_LOCATION => Some(UnitEdit::CopyTransform(a)),
-        EE_UNITS_CU_SET_COLOR => {
-            Some(UnitEdit::Color(ee_base::math::types::GeColor { red: f[0], green: f[1], blue: f[2] }))
-        }
-        EE_UNITS_CU_SET_HEIGHT_AT_POINT => {
-            let h = crate::units::ucn_noted::ee_units_ucn_height_at(
-                crate::units::rec::unit_class_handle(unit),
-                unit,
-                f[0],
-                f[1],
-                f[2],
-            );
-            Some(UnitEdit::Height(h))
-        }
-        // mCloaked = gPhysics->mGameTime + the fanaticism's time
-        EE_UNITS_CU_START_FANATICISM => {
-            let time = crate::units::cu_view::game_time() as i32 as u32;
-            let cloaked = time.wrapping_add(world_long(W::kWorldFanaticism as u32) as u32);
-            Some(UnitEdit::Cloaked(cloaked))
-        }
-        // Init's flags from the class (a, else the unit's): collidable unless an aircraft that does not fly
-        // over, a projectile or a waypoint; hideable when a mobile ground unit or an anti-air building
-        EE_UNITS_CU_INIT_COLLIDABLE | EE_UNITS_CU_INIT_CAN_BE_HIDDEN => {
-            use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
-            let class = if a != 0 { a } else { crate::units::rec::unit_class_handle(unit) };
-            let Some(k) = class_fields_opt(class) else {
-                return Some(0);
-            };
-            let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
-            let edit = if op == EE_UNITS_CU_INIT_COLLIDABLE {
-                let flies_over = || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains);
-                let v = k.mIsCollidable
-                    && (!air || flies_over())
-                    && !k.mIsProjectile
-                    && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
-                UnitEdit::Collidable(v)
-            } else {
-                let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
-                    || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
-                UnitEdit::Hideable(hideable)
-            };
-            Some(edit)
-        }
-        _ => None,
-    };
-    if let Some(edit) = edit {
-        crate::units::uc_body::apply_unit_edit(edit_unit, edit);
-        return Some(0);
-    }
-
     let set_unit_pm_model = |unit: u64, model: Option<crate::geom::model_handle::ModelHandle>| {
         let Some(mut cur) = with_unit(unit, |u| u.physical_model.model) else {
             return;
@@ -1782,6 +1691,49 @@ pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> 
 }
 
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
+    fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {
+        crate::tech::area_records::release_list(unit, list);
+        self.edit_unit(unit, UnitEdit::ClearReleasedEffects(list));
+    }
+    fn add_generated_effect(&mut self, unit: u64, effect: u64) {
+        let effect = crate::ids::AreaEffectHandle::from_raw(effect as usize).expect("live area effect");
+        crate::world::game_hooks::area_records().effects.retain(effect.raw());
+        self.edit_unit(unit, UnitEdit::AddGeneratedEffect(effect));
+    }
+    fn set_tile_scale(&mut self, unit: u64) {
+        let scale = crate::units::rec::with_unit_class(unit, |_, class| class.fields.mTileSize as f32).unwrap_or(0.0);
+        self.edit_unit(unit, UnitEdit::ModelScale(scale));
+    }
+    fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]) {
+        let height = crate::units::ucn_noted::ee_units_ucn_height_at(
+            crate::units::rec::unit_class_handle(unit),
+            unit,
+            point[0],
+            point[1],
+            point[2],
+        );
+        self.edit_unit(unit, UnitEdit::Height(height));
+    }
+    fn start_fanaticism(&mut self, unit: u64) {
+        let time = crate::units::cu_view::game_time() as u32;
+        let until = time.wrapping_add(world_long(W::kWorldFanaticism as u32) as u32);
+        self.edit_unit(unit, UnitEdit::Cloaked(until));
+    }
+    fn initialize_collision(&mut self, unit: u64, class: u64) {
+        use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
+        let class = if class != 0 { class } else { crate::units::rec::unit_class_handle(unit) };
+        let Some(k) = class_fields_opt(class) else { return };
+        let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
+        let collidable = k.mIsCollidable
+            && (!air || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains))
+            && !k.mIsProjectile
+            && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
+        let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
+            || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
+        self.edit_unit(unit, UnitEdit::Collidable(collidable));
+        self.edit_unit(unit, UnitEdit::Hideable(hideable));
+    }
+
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_world(
             crate::combat::world::EE_COMBAT_WORLD_CAN_REACH_UNIT,
