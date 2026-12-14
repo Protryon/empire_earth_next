@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub shots: crate::units::ucs_shots::fixture::Shots,
     pub goal_kind: u8,
     pub goal_handle: u64,
     pub goal_queries: Vec<u64>,
@@ -156,6 +157,7 @@ impl UcHost for Mock {
         self.linked_unit
     }
     fn current_goal(&mut self, _unit: u64) -> u64 {
+        self.shots.events.push(crate::units::ucs_shots::fixture::Event::Goal);
         self.goal_handle
     }
     fn goal_type(&mut self, goal: u64) -> u8 {
@@ -201,7 +203,8 @@ impl UcHost for Mock {
         let (op, a, b) = match record {
             UnitCapture::Launch { tag, .. } => (crate::units::uc_create::EE_UNITS_UC_CHAIN_CAPTURE, u64::from(tag), 0),
             UnitCapture::Impact { water, .. } => {
-                (crate::units::ucs_impact::EE_UNITS_UCS_CAPTURE_IMPACT, 0, i64::from(water))
+                self.shots.events.push(crate::units::ucs_shots::fixture::Event::Capture(water));
+                return;
             }
             UnitCapture::CanConvert { input, output } => {
                 self.conversion_records.push((*input, *output));

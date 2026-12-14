@@ -15,7 +15,6 @@ use std::ptr::{null, null_mut};
 
 use crate::units::cls_dispatch::*;
 use crate::units::cls_status_host::*;
-use crate::units::cu_more::*;
 use crate::units::cu_small::*;
 use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
@@ -27,11 +26,8 @@ use crate::units::uc_rest::*;
 use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
-use crate::units::ucs_impact::*;
-use crate::units::ucs_shots::*;
 use crate::units::ucx_transports::*;
 
-use crate::units::cu_more::game::ee_units_cu_more;
 use crate::units::cu_small::game::ee_units_cu_small;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_produce::game::ee_units_uc_produce;
@@ -258,43 +254,6 @@ pub(crate) fn fwd_view(
             (Kind::Ground, EE_UNITS_UCG_SET_TRANSFORMATION) => set_transformation(unit, a),
             (Kind::Ground, EE_UNITS_UCG_SET_LOCATION_OF) => {
                 done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_LOCATION, o, null(), 1, 0, f[0], f[1], f[2]))
-            }
-            // the shots'
-            (Kind::Shots, EE_UNITS_UCS_PLACE_ON_GROUND) => {
-                ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, unit, 0, 0, 0, f[0], f[1], f[2], None, None);
-                0
-            }
-            (Kind::Shots, EE_UNITS_UCS_CAN_MOVE) => {
-                let me = x.u()?;
-                let terrain = me.tile()?.terrain_type();
-                let stats = me.stats();
-                let classf = x.cls()?;
-                i64::from(
-                    crate::units::cls_answers::ee_units_cls_can_move_on_terrain(
-                        classf.fields().get(),
-                        stats.map(|s| s.fields().get()),
-                        terrain as i32,
-                    ) != 0,
-                )
-            }
-            (Kind::Shots, EE_UNITS_UCS_UNLOAD_NOW) => {
-                crate::units::cu_cargo::unload_cargo_now(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    unit,
-                    a as u64,
-                );
-                0
-            }
-            (Kind::Shots, EE_UNITS_UCS_LAUNCH_SHOT) => {
-                launch_shot(
-                    &mut crate::units::uc_body::game::Game::default(),
-                    class,
-                    unit,
-                    a,
-                    [f[0], f[1], f[2]],
-                    b as u64,
-                );
-                0
             }
             // the transports'
             (Kind::Transports, EE_UNITS_UCX_UNLOAD_AT_TILE) => {

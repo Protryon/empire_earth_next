@@ -411,7 +411,7 @@ pub(crate) fn world_context(
             }
             EE_COMBAT_W_LAUNCH_STORED_MISSILE => {
                 crate::units::ucs_shots::launch_stored(
-                    &mut crate::units::ucs_shots::game::GameS::default(),
+                    &mut crate::units::uc_body::game::Game::default(),
                     class as usize as u64,
                     object,
                 );

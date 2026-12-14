@@ -22,7 +22,6 @@ use crate::units::uc_rest::{
 };
 use crate::units::uc_view::Ctx;
 use crate::units::ucg_sea::{EE_UNITS_UCG_GROUND_POINT, EE_UNITS_UCG_MESH_Z, EE_UNITS_UCG_TERRAIN_Z};
-use crate::units::ucs_impact::EE_UNITS_UCS_GROUND_POINT;
 use crate::units::ucx_transports::EE_UNITS_UCX_UNLOAD_COST;
 use crate::world::unit_fields::EeUnitsEffectHandle;
 use ee_base::math::transform::RotationOrder;
@@ -96,9 +95,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 });
             }
             0
-        }
-        UcTypedOp::Ballistic { unit, from, to, pitch, .. } => {
-            crate::units::uc_host_fwd::ballistic(unit, from, to, pitch).unwrap_or(0)
         }
         UcTypedOp::Elevation { input, out, .. } => {
             *out = crate::combat::captured::ee_combat_elevation_captured(input);
@@ -361,7 +357,7 @@ pub(crate) fn scratch_view(
         }
         // the world's map: the ground point of f, the mesh's height at f's x and y or at the vertex (b, c) (CreateUnit's
         // map, which may be one being made, stays the C++ host's)
-        EE_UNITS_UCG_GROUND_POINT | EE_UNITS_UCS_GROUND_POINT => {
+        EE_UNITS_UCG_GROUND_POINT => {
             let out = crate::terrain::ground::project(0, [f[0], f[1], f[2]]);
             f[..3].copy_from_slice(&out);
             0
