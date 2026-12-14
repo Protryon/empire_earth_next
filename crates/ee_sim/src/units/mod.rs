@@ -144,7 +144,6 @@ pub mod player_civ;
 pub mod player_diplomacy;
 pub mod player_econ;
 pub mod player_events;
-pub mod player_events_split;
 pub mod player_kind;
 pub mod player_lists;
 #[cfg(not(test))]
@@ -155,8 +154,6 @@ pub mod player_roster;
 pub mod player_save;
 #[cfg(not(test))]
 pub mod player_save_members;
-pub mod player_split;
-pub mod player_split_more;
 pub mod player_stats;
 pub mod player_tick;
 pub mod player_units;

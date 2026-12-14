@@ -113,8 +113,7 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
             }
             GoalOp::SetHitPoints => set_hit_points(a, long(i0)),
             GoalOp::FaceTarget => {
-                let w = crate::units::cu_more::EE_UNITS_CUM_DO_FACE_TARGET;
-                crate::units::cu_more::game::ee_units_cu_more(w, a, b as i64, 0, 0, 0.0, 0.0, 0.0, None, None);
+                crate::units::cu_more::face_target(&mut crate::units::cu_body::game::Game::default(), a, b);
                 0
             }
             GoalOp::PartFinished => {

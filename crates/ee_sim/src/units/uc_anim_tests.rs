@@ -7,7 +7,7 @@ fn a_paused_unit_only_counts_its_hold() {
     let mut h = Mock::default().answer(EE_UNITS_UC_PAUSED, 1).with_ms(100);
     let steps = animate(&mut h, 1, 2);
     assert_eq!(steps, 0);
-    assert!(!h.has(EE_UNITS_UC_IS_FOUNDATION));
+    assert!(h.foundation_reads.is_empty());
     assert!(h.velocity_reads.is_empty());
     assert!(!h.edits.iter().any(|e| matches!(e.2, UnitEdit::AnimationFrame { .. })));
 }
@@ -22,22 +22,16 @@ fn a_running_unit_steps_its_frames_and_sets_the_next() {
     animate(&mut h, 1, 2);
     assert_eq!(h.model_reads, [(2, 0)]);
     assert!(h.edits.iter().any(|e| matches!(e.2, UnitEdit::AnimationFrame { .. })));
-    assert!(!h.has(EE_UNITS_UC_IS_FOUNDATION));
+    assert!(h.foundation_reads.is_empty());
 }
 
 #[test]
 fn a_shot_fires_when_the_frame_crosses_the_sound_frame() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_ATTACK_FRAME_SET, 3)
-        .answer(EE_UNITS_UC_ANIMATION, 3)
-        .answer(EE_UNITS_UC_FRAME, 4);
+    let mut h = Mock::default().answer(EE_UNITS_UC_ATTACK_FRAME_SET, 3).answer(EE_UNITS_UC_ANIMATION, 3).with_frame(4);
     h.animation_models.insert(3, EeUnitsAnimateIn { sound1_frame: 5, sound2_frame: 50, ..Default::default() });
     fire_on_attack_frame(&mut h, 1, 2, 1, 6);
     assert!(h.has(EE_UNITS_UC_FIRE_SHOT));
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_ATTACK_FRAME_SET, 3)
-        .answer(EE_UNITS_UC_ANIMATION, 3)
-        .answer(EE_UNITS_UC_FRAME, 6);
+    let mut h = Mock::default().answer(EE_UNITS_UC_ATTACK_FRAME_SET, 3).answer(EE_UNITS_UC_ANIMATION, 3).with_frame(6);
     h.animation_models.insert(3, EeUnitsAnimateIn { sound1_frame: 5, sound2_frame: 50, ..Default::default() });
     fire_on_attack_frame(&mut h, 1, 2, 0, 7);
     assert!(!h.has(EE_UNITS_UC_FIRE_SHOT));
@@ -46,7 +40,7 @@ fn a_shot_fires_when_the_frame_crosses_the_sound_frame() {
 #[test]
 fn turrets_without_a_combat_goal_turn_back_and_only_changed_angles_are_stored() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_HIT_POINTS, 10)
+        .with_life(&[true])
         .answer(EE_UNITS_UC_TURRET_PART_COUNT, 2)
         .float(EE_UNITS_UC_TURRET_RATE, [10.0, 0.0, 0.0, 0.0])
         .with_seconds(0.1);
@@ -108,7 +102,7 @@ fn ripples_appear_only_under_water() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_RIPPLE_TAGS, 3)
         .sequence(EE_UNITS_UC_TAGS_SIZE, &[2, 2, 2, 2])
-        .answer(EE_UNITS_UC_SEEN_BY_CURRENT, 1)
+        .visible()
         .with_tile(8)
         .at_height(-1.0)
         .float(EE_UNITS_UC_TAG_POINT_AT, [1.0, 2.0, -0.5, 0.0]);
@@ -138,24 +132,23 @@ fn a_garrison_heals_each_due_tick_and_refreshes_the_panel() {
 
 #[test]
 fn no_garrison_healing_in_a_cinematic() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_HEALING_POINTS, 5)
-        .with_passengers(2)
-        .answer(EE_UNITS_UC_WORLD_IN_CINEMATIC, 1);
+    let mut h = Mock::default().answer(EE_UNITS_UC_HEALING_POINTS, 5).with_passengers(2).during_cinematic();
     heal_garrison(&mut h, 1, 2);
     assert!(h.regeneration_reads.is_empty());
 }
 
 #[test]
 fn regeneration_sets_the_hit_points_and_the_timer() {
-    let mut h = Mock::default();
-    h.regeneration = crate::combat::EeCombatRegenerateIn {
-        timer: 0,
-        tick_ms: 1,
-        interval: 4,
-        hit_points: 5,
-        regeneration: 4,
-        max_hit_points: 10,
+    let mut h = Mock {
+        regeneration: crate::combat::EeCombatRegenerateIn {
+            timer: 0,
+            tick_ms: 1,
+            interval: 4,
+            hit_points: 5,
+            regeneration: 4,
+            max_hit_points: 10,
+        },
+        ..Default::default()
     };
     regenerate(&mut h, 1, 2);
     assert_eq!(h.health_changes, [(2, 9)]);
@@ -165,12 +158,12 @@ fn regeneration_sets_the_hit_points_and_the_timer() {
 
 #[test]
 fn a_placed_unit_joins_the_region_of_its_tile() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_TILE_NODE, 1).with_coords(17, 9).with_complex(55);
+    let mut h = Mock::default().placed().with_coords(17, 9).with_complex(55);
     h.region_size = 8;
     region(&mut h, 1, 2, true);
     region(&mut h, 1, 2, false);
     assert_eq!(h.regions, [(true, 2, 1, 55), (false, 2, 1, 55)]);
-    let mut h = Mock::default().answer(EE_UNITS_UC_TILE_NODE, 1).answer(EE_UNITS_UC_IS_PATH_MARKER, 1);
+    let mut h = Mock::default().placed().answer(EE_UNITS_UC_IS_PATH_MARKER, 1);
     region(&mut h, 1, 2, true);
     assert!(h.regions.is_empty());
 }
@@ -217,7 +210,7 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
             .answer(EE_UNITS_UC_ANIMATION, 8)
             .answer(EE_UNITS_UC_ANIMATION_TIME, 17)
             .with_ms(100)
-            .answer(EE_UNITS_UC_FRAME, 7)
+            .with_frame(7)
             .answer(EE_UNITS_UC_PAUSED, i64::from(paused))
             .answer(EE_UNITS_UC_CAN_FIRE_OVER_WALLS, 1)
             .with_velocity(4.5)

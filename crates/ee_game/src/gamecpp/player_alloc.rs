@@ -35,10 +35,8 @@ mod game {
         player.names.mHumanName = WideText::new();
         crate::civilization::ee_gamecpp_civ_init(&mut player.civilization);
         player.statistics.mName = WideText::new();
-        ee_sim::units::player_events::ee_units_events_init(
-            &mut player.events,
-            crate::gamecpp::player_hosts::ee_plcpp_events_host,
-        );
+        player.events =
+            ee_sim::units::player_events::EeUnitsPlayerEventList::new(crate::gamecpp::player_hosts::Alerts::load());
         let pv = std::ptr::from_mut(&mut *player).cast::<c_void>();
         let p = crate::sim_world::with_world_mut(|w| w.register_unplaced_player(player)) as P;
         // the constructor's body
@@ -91,10 +89,7 @@ mod game {
         let Some(mut pl) = crate::sim_world::with_world_mut(|w| w.take_player_by_addr(p)) else {
             return;
         };
-        ee_sim::units::player_events::ee_units_events_destroy(
-            &mut pl.events,
-            crate::gamecpp::player_hosts::ee_plcpp_events_host,
-        );
+        pl.events.shutdown();
         ee_sim::units::player_civ::ee_civ_free(&mut pl.civilization);
     }
 }

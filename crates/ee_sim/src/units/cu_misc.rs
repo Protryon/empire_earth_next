@@ -1,7 +1,6 @@
 //! More of `EEComplexUnit`'s bodies over its C++ members (the units' lane, round 6; were EEComplexUnit.cpp):
 //! `TakeOffMap`, `UpdateWaterState`, `LoadMedia`, `SetDisabled`, `UpdateCamouflage`, `SetGatheredResource`,
-//! `PlayEffect`, `ReleaseFireEffect`, `Halt`, `FleeAfterCalamity`, `LinkPart`, `ClearGoalQueue`. As cu_body.rs:
-//! each C++ statement one `EE_UNITS_CU_*` case of `ee_units_cu_host`, asked in the original's order.
+//! `PlayEffect`, `ReleaseFireEffect`, `Halt`, `FleeAfterCalamity`, `LinkPart`, `ClearGoalQueue`.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -9,34 +8,6 @@
 use crate::units::cu_body::*;
 
 use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
-
-// ---- the statements (from 300)
-
-/// `GetPlayer()->LoadUnitClassButtons(GetUnitClass()->GetUnitType())`
-pub const EE_UNITS_CU_LOAD_BUTTONS: i32 = 319;
-
-/// `mPhysicalModel.SetModel(EEGetPlayerClassGraphic(GetPlayer(), GetUnitClass())->mModel)`
-pub const EE_UNITS_CU_PM_SET_FOUNDATION_MODEL: i32 = 321;
-/// `mPhysicalModel.SetModel(model a's mModels[mAnimation])`
-pub const EE_UNITS_CU_PM_SET_ANIMATION_MODEL: i32 = 322;
-
-/// `gMiniMap->MoveUnit(this, -10000, -10000, GetTileX(), GetTileY())`
-pub const EE_UNITS_CU_MINIMAP_REMOVE: i32 = 349;
-
-/// `gWorld.ReleaseResourceUser(mGatheredResource)`
-pub const EE_UNITS_CU_RELEASE_RESOURCE_USER: i32 = 357;
-
-/// `EEGetWaitingGatherer(mGatheredResource)`
-pub const EE_UNITS_CU_WAITING_GATHERER: i32 = 359;
-
-/// `gWorld.AddResourceUser(mGatheredResource)`
-pub const EE_UNITS_CU_ADD_RESOURCE_USER: i32 = 361;
-
-/// `gEffectManager->DestroyEffect(mFireEffect)`; `mFireEffect.mValue = 0` (in order)
-pub const EE_UNITS_CU_DESTROY_FIRE_EFFECT: i32 = 368;
-
-/// `SetGoal(EEUGRust::NewLocation(GE2DPoint(f[0], f[1]), true, true, false, 0.0f, false, false), 0, 0)`
-pub const EE_UNITS_CU_FLEE_GOAL: i32 = 376;
 
 const GOAL_CAST_CALAMITY: i64 = 11;
 const ACTION_IDLE: i64 = 5000;
@@ -52,14 +23,6 @@ const MOVEMENT_SEA_OR_SPACE: i64 = 4 | 8;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_GATE: i64 = 0x19;
 const UNIT_TYPE_MARKET_CP: i64 = 0x321;
-
-fn s<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64) -> i64 {
-    h.cu(op, unit, 0, 0, 0, &mut [0.0; 4])
-}
-
-fn sa<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64) -> i64 {
-    h.cu(op, unit, a, 0, 0, &mut [0.0; 4])
-}
 
 /// `TakeOffMap()`: the unit and its parts deselected (by every player's view), moved away and deactivated; idle
 /// unless casting the 0x77c calamity; stopped, its effects and tint released.
@@ -146,15 +109,15 @@ pub fn update_water_state<H: CuHost + ?Sized>(h: &mut H, unit: u64, on_tile: boo
 pub fn load_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
     h.unit_load_media(unit, foundation);
     if !h.is_land_building(unit) {
-        s(h, EE_UNITS_CU_LOAD_BUTTONS, unit);
+        h.load_buttons(unit);
     }
     h.write_record(unit, Change::Field(Field::Foundation(foundation)));
     if foundation {
-        s(h, EE_UNITS_CU_PM_SET_FOUNDATION_MODEL, unit);
+        h.set_foundation_model(unit);
         return;
     }
     let model = h.model(unit);
-    sa(h, EE_UNITS_CU_PM_SET_ANIMATION_MODEL, unit, model);
+    h.set_graphic_model(unit, model);
     let parts = h.graphic_components(model);
     h.update_life(unit, crate::units::cu_life::LifeUpdate::LoadParts(parts));
 }
@@ -202,7 +165,7 @@ pub fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) 
     if (h.read_record(unit, Query::VitalBuildings) as i32) < 1 {
         let cloaked = h.read_record(unit, Query::Cloakable) != 0 && h.read_record(unit, Query::Cloaked) != 0;
         if cloaked && h.cloaked_enemy(unit) {
-            s(h, EE_UNITS_CU_MINIMAP_REMOVE, unit);
+            h.show_on_minimap(unit);
         }
         h.write_record(unit, Change::Field(Field::ClearCloakable));
         h.write_record(unit, Change::Field(Field::ClearCloaked));
@@ -224,12 +187,12 @@ pub fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) 
 pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource: u64) {
     let old = h.read_record(unit, Query::Gathered) as u64;
     if old != 0 {
-        s(h, EE_UNITS_CU_RELEASE_RESOURCE_USER, unit);
+        h.set_gathering(unit, false);
         if h.read_record(unit, Query::GatheredValid) != 0
             && h.read_record(unit, Query::HasCommand) != 0
             && h.command_type(unit) != ACTION_WAIT_FOR_OPEN_POSITION
         {
-            let waiting = s(h, EE_UNITS_CU_WAITING_GATHERER, unit) as u64;
+            let waiting = h.waiting_gatherer(unit);
             if waiting != 0 {
                 h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE);
                 h.unit_action_changed(unit, waiting);
@@ -244,7 +207,7 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource:
     }
     h.write_record(unit, Change::Link(Link::GatheredResource, resource));
     h.reference_other(unit, resource);
-    s(h, EE_UNITS_CU_ADD_RESOURCE_USER, unit);
+    h.set_gathering(unit, true);
 }
 
 /// `PlayEffect(technology)`: the current research's media released (a hero's slot given back), the new research
@@ -275,7 +238,7 @@ pub fn release_fire_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         || h.read_record(unit, Query::Class(ClassField::IsWall)) != 0
     {
         if h.read_record(unit, Query::FireEffect) as u32 > 0 {
-            s(h, EE_UNITS_CU_DESTROY_FIRE_EFFECT, unit);
+            h.destroy_fire_effect(unit);
             h.write_record(unit, Change::Field(Field::ClearFire));
         }
     } else if h.read_record(unit, Query::Class(ClassField::UnsignedType)) == UNIT_TYPE_MARKET_CP {
@@ -310,7 +273,7 @@ pub fn flee_after_calamity<H: CuHost + ?Sized>(h: &mut H, unit: u64, stay: i64) 
         if h.random_point_ahead(unit, &mut point) == 0 {
             return;
         }
-        h.cu(EE_UNITS_CU_FLEE_GOAL, unit, 0, 0, 0, &mut point);
+        h.flee_goal(unit, &mut point);
         h.start_action(unit, ACTION_PREPARE_TO_MOVE);
     }
     h.action_changed(unit);

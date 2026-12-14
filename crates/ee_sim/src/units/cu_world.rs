@@ -1,9 +1,7 @@
 //! `EEComplexUnit`'s world bodies over its C++ members (the units' lane, round 7; were EEComplexUnit.cpp): the
 //! condition target, the unit swaps, the sight's move, passability, reach and continents, the area tile and the
 //! nearest town, the move to a location, growth, the area effects, the squadron goals, the build queue's pop,
-//! fanaticism, the held units, contacts and the reference-counted links. Every C++ statement of the originals is
-//! one operation of [`CuHost::cu`] (the game's: `ee_units_cu_host`, EEComplexUnit.cpp, one statement a case), asked
-//! in the original's order. `unit` is the `EEComplexUnit*`, `a` an object, `b`, `c` values (floats as their bits).
+//! fanaticism, the held units, contacts and the reference-counted links.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -11,49 +9,6 @@
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
 use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
-
-// ---- the statements (`op`; `a` an object)
-
-/// ground attack goal `a`'s `GetGroundTarget()`'s x, y (b 0, 1; its bits)
-pub const EE_UNITS_CU_GROUND_TARGET: i32 = 707;
-
-/// goal `a`'s `ReplaceUnit((EEUnit*)b, (EEUnit*)c, this)`
-pub const EE_UNITS_CU_GOAL_REPLACE: i32 = 717;
-
-/// `EEMoveSightCircle(f[0], f[1], f[2], f[3], GetLineOfSight(), mPlayer)`
-pub const EE_UNITS_CU_MOVE_SIGHT_CIRCLE: i32 = 724;
-
-/// `gContinentManager.CanGetTo(this, b, c)`
-pub const EE_UNITS_CU_CAN_GET_TO: i32 = 739;
-
-/// `gContinentManager.GetContinent(EETileCoordinate(b, c), kAIPathNonSpace)`
-pub const EE_UNITS_CU_TILE_CONTINENT_NON_SPACE: i32 = 742;
-
-/// `gContinentManager.GetContinentID(b, c)`
-pub const EE_UNITS_CU_CONTINENT_ID: i32 = 749;
-
-/// `GetNextWaypointPoint(the point f = GE3DPoint(0.0f, 0.0f, 0.0f))`
-pub const EE_UNITS_CU_NEXT_WAYPOINT_POINT: i32 = 760;
-/// `SetHeight(GetUnitClass()->GetHeightAt(this, the point f))`
-pub const EE_UNITS_CU_SET_HEIGHT_AT_POINT: i32 = 761;
-
-/// `QueueGoal(goal a, b)`
-pub const EE_UNITS_CU_QUEUE_GOAL: i32 = 775;
-
-/// `mAreaEffects.mItems[b]->GetRadius()` (its bits)
-pub const EE_UNITS_CU_AREA_EFFECT_RADIUS: i32 = 777;
-
-/// `mCloaked = gPhysics->mGameTime + gWorldTable.GetLongValue(kWorldFanaticism)`
-pub const EE_UNITS_CU_START_FANATICISM: i32 = 785;
-
-/// `mAffectingAreaEffects.mItems.size()` is EE_UNITS_CU_AFFECTING_COUNT; its `[b]->RemovedFrom(this)`
-pub const EE_UNITS_CU_AFFECTING_REMOVED_FROM: i32 = 806;
-
-/// `gEffectManager->DestroyEffect(mConversionEffect)`
-pub const EE_UNITS_CU_DESTROY_CONVERSION_EFFECT: i32 = 808;
-
-/// `gPhysics->GetRandom(the floats of the bits b, c)` (its bits)
-pub const EE_UNITS_CU_RANDOM_BETWEEN: i32 = 822;
 
 /// `kUnitCategoryGate`, `kUnitCategoryProjectile`, `kUnitCategoryBomb`
 const CATEGORY_GATE: i64 = 0x19;
@@ -81,30 +36,7 @@ struct S<'h, H: CuHost + ?Sized> {
     unit: u64,
 }
 
-impl<H: CuHost + ?Sized> S<'_, H> {
-    fn q(&mut self, op: i32) -> i64 {
-        self.h.cu(op, self.unit, 0, 0, 0, &mut [0.0; 4])
-    }
-    fn qa(&mut self, op: i32, a: u64) -> i64 {
-        self.h.cu(op, self.unit, a, 0, 0, &mut [0.0; 4])
-    }
-    fn qb(&mut self, op: i32, b: i64) -> i64 {
-        self.h.cu(op, self.unit, 0, b, 0, &mut [0.0; 4])
-    }
-    fn qab(&mut self, op: i32, a: u64, b: i64) -> i64 {
-        self.h.cu(op, self.unit, a, b, 0, &mut [0.0; 4])
-    }
-    fn qbc(&mut self, op: i32, b: i64, c: i64) -> i64 {
-        self.h.cu(op, self.unit, 0, b, c, &mut [0.0; 4])
-    }
-    fn qabc(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64 {
-        self.h.cu(op, self.unit, a, b, c, &mut [0.0; 4])
-    }
-    fn qf(&mut self, op: i32, a: u64, f: &mut [f32; 4]) -> i64 {
-        self.h.cu(op, self.unit, a, 0, 0, f)
-    }
-}
-
+#[cfg(test)]
 fn bits(v: f32) -> i64 {
     i64::from(v.to_bits())
 }
@@ -134,8 +66,8 @@ pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
     } else {
         let ground = s.h.ground_goal_of(s.unit, last) as u64;
         if ground != 0 {
-            let dx = s.h.location_x(s.unit) - float(s.qab(EE_UNITS_CU_GROUND_TARGET, ground, 0));
-            let dy = s.h.location_y(s.unit) - float(s.qab(EE_UNITS_CU_GROUND_TARGET, ground, 1));
+            let dx = s.h.location_x(s.unit) - s.h.ground_target(ground, false);
+            let dy = s.h.location_y(s.unit) - s.h.ground_target(ground, true);
             let radius = float(s.h.read_peer(s.unit, last, Query::AreaEffect));
             if dx * dx + dy * dy <= radius * radius {
                 return last;
@@ -191,7 +123,7 @@ pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u6
         while j < h.queue_goal_count(unit, i) {
             let goal = h.queue_goal_at(unit, (i, j));
             for &(old, new) in pairs {
-                h.cu(EE_UNITS_CU_GOAL_REPLACE, unit, goal, old as i64, new as i64, &mut [0.0; 4]);
+                h.goal_replace(unit, goal, (old, new));
                 if h.goal_changed(unit, goal, (i, j)) {
                     break;
                 }
@@ -246,7 +178,7 @@ pub fn sight_moved<H: CuHost + ?Sized>(h: &mut H, unit: u64, ox: i64, oy: i64, n
             };
             let at = |v: i64| v as i32 as f32 + offset;
             let mut f = [at(ox), at(oy), at(nx), at(ny)];
-            s.h.cu(EE_UNITS_CU_MOVE_SIGHT_CIRCLE, unit, 0, 0, 0, &mut f);
+            s.h.move_sight_circle(unit, &mut f);
             return;
         }
         s.h.sight_on(s.unit, (nx, ny));
@@ -300,12 +232,12 @@ pub fn is_passable_by<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> b
 pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     let s = &mut S { h, unit };
     if s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
-        return s.qbc(EE_UNITS_CU_CAN_GET_TO, x, y) == 0;
+        return s.h.can_get_to(s.unit, (x, y)) == 0;
     }
     s.h.is_space_map(s.unit)
         && s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_SPACE == 0
         && s.h.read_record(s.unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_SPACE_TURRET
-        && s.h.continent_non_space(s.unit) != s.qbc(EE_UNITS_CU_TILE_CONTINENT_NON_SPACE, x, y)
+        && s.h.continent_non_space(s.unit) != s.h.tile_continent_non_space(x, y)
 }
 
 /// `IsOnOtherContinentThan(other)`: whether another unit is on another continent (space docks and turrets by their
@@ -388,7 +320,7 @@ pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, rang
                     y += 1;
                     continue;
                 }
-                let id = s.qbc(EE_UNITS_CU_CONTINENT_ID, x, y);
+                let id = s.h.continent_id(x, y);
                 let other = if id != 0 { s.h.continent_by_id(s.unit, id) as u64 } else { 0 };
                 if other == 0 || s.h.continent_category(s.unit, other) != flag {
                     y += 1;
@@ -463,8 +395,8 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
     {
         // the original's local point (units round 14: the body's floats, was a C++ scratch static)
         let mut point = [0.0f32; 4];
-        s.qf(EE_UNITS_CU_NEXT_WAYPOINT_POINT, 0, &mut point);
-        s.qf(EE_UNITS_CU_SET_HEIGHT_AT_POINT, 0, &mut point);
+        s.h.next_waypoint_point(s.unit, &mut point);
+        s.h.set_height_at_point(unit, [point[0], point[1], point[2]]);
     }
     if !s.h.has_swim_animation(s.unit) {
         return;
@@ -485,12 +417,12 @@ pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
     s.h.write_record(s.unit, Change::Field(Field::Growth(scale)));
     if scale >= 1.0 {
         let model_scale = s.h.read_record(s.unit, Query::Scale);
-        s.qb(EE_UNITS_CU_PM_SET_SCALE, model_scale);
+        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(f32::from_bits(model_scale as u32)));
         let sphere = s.h.read_record(s.unit, Query::Class(ClassField::InnerSphere));
         s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(f32::from_bits(sphere as u32))));
     } else {
         let model_scale = f32::from_bits(s.h.read_record(s.unit, Query::Scale) as u32) * scale;
-        s.qb(EE_UNITS_CU_PM_SET_SCALE, bits(model_scale));
+        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(model_scale));
         if f32::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::InnerSphere)) as u32) > 0.0 {
             let radius = f32::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::InnerSphere)) as u32)
                 * f32::from_bits(s.h.read_record(s.unit, Query::Growth) as u32);
@@ -505,7 +437,7 @@ pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
 /// `MakeAreaEffects()`: the unit's area effects made again from the four templates of its stats.
 pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let s = &mut S { h, unit };
-    s.q(EE_UNITS_CU_AREA_EFFECTS_CLEAR);
+    s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
 
     s.h.write_record(s.unit, Change::Field(Field::ResetEffectCount));
     for i in 0..4 {
@@ -514,7 +446,7 @@ pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             continue;
         }
         let effect = s.h.create_area_effect(s.unit, template) as u64;
-        s.qa(EE_UNITS_CU_AREA_EFFECTS_ADD, effect);
+        s.h.add_generated_effect(unit, effect);
         s.h.effect_dereference(s.unit, effect);
         s.h.write_record(s.unit, Change::Field(Field::CountEffect));
     }
@@ -536,9 +468,9 @@ pub fn queue_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64,
     for i in 1..=last {
         let g = if !clone && i <= 1 { goal } else { s.h.goal_clone(s.unit, goal) as u64 };
         if s.h.queued_goal(s.unit, i) != 0 {
-            s.qab(EE_UNITS_CU_QUEUE_GOAL, g, i);
+            s.h.queue_goal(s.unit, (g, i));
         } else {
-            s.qabc(EE_UNITS_CU_SET_GOAL, g, 0, i);
+            s.h.set_goal(s.unit, g, (false, i));
         }
     }
 }
@@ -551,10 +483,10 @@ pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, c
         let s = &mut S { h: &mut *h, unit };
         s.h.clear_goal_queue(s.unit, i);
         if !clone && i <= 1 {
-            s.qabc(EE_UNITS_CU_SET_GOAL, goal, 0, i);
+            s.h.set_goal(s.unit, goal, (false, i));
         } else {
             let g = s.h.goal_clone(s.unit, goal) as u64;
-            s.qabc(EE_UNITS_CU_SET_GOAL, g, 0, i);
+            s.h.set_goal(s.unit, g, (false, i));
         }
     }
 }
@@ -571,7 +503,7 @@ fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::
     }
     let mut k = 0;
     while k < s.h.generated_count(s.unit) {
-        let r = float(s.qb(EE_UNITS_CU_AREA_EFFECT_RADIUS, k));
+        let r = s.h.area_effect_radius(s.unit, k);
         if r > radius {
             radius = r;
         }
@@ -626,7 +558,7 @@ pub fn go_fanatic<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     if s.h.read_record(s.unit, Query::HasCloakTime) != 0 {
         return;
     }
-    s.q(EE_UNITS_CU_START_FANATICISM);
+    s.h.start_fanaticism(unit);
     let cost = s.h.fanaticism_cost(s.unit);
     let mut hit_points = ((1.0 - cost) * s.h.read_record(s.unit, Query::HitPoints) as i32 as f32) as i32 as i64;
     if hit_points < 1 {
@@ -708,17 +640,17 @@ pub fn remove_affecting_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let s = &mut S { h, unit };
     let mut k = 0;
     while k < s.h.affecting_count(s.unit) {
-        s.qb(EE_UNITS_CU_AFFECTING_REMOVED_FROM, k);
+        s.h.affecting_removed_from(s.unit, k);
         k += 1;
     }
-    s.q(EE_UNITS_CU_AFFECTING_CLEAR);
+    s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
 }
 
 /// `ReleaseConversionEffect()`: the conversion graphic effect destroyed, if any.
 pub fn release_conversion_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let s = &mut S { h, unit };
     if s.h.read_record(s.unit, Query::NoConversion) == 0 {
-        s.q(EE_UNITS_CU_DESTROY_CONVERSION_EFFECT);
+        s.h.destroy_conversion_effect(s.unit);
         s.h.write_record(s.unit, Change::Field(Field::ClearConversion));
     }
 }
@@ -834,7 +766,7 @@ pub fn set_random_reload_timer<H: CuHost + ?Sized>(h: &mut H, unit: u64, reload:
         *range = Some((minimum, maximum));
     }
     let (minimum, maximum) = range.unwrap_or_default();
-    let factor = float(s.qbc(EE_UNITS_CU_RANDOM_BETWEEN, minimum, maximum));
+    let factor = s.h.random_between(f32::from_bits(minimum as u32), f32::from_bits(maximum as u32));
     let timer = s.h.float_to_long(s.unit, factor * reload as i32 as f32);
     s.h.write_record(s.unit, Change::Field(Field::ReloadTimer(timer as i32)));
 }

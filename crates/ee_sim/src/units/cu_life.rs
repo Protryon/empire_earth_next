@@ -2,8 +2,7 @@
 //! `CopyFrom`, `ResetEEComplexUnit`, `Init`, `FreeNode`, `SwapGraphic`, `ClearGoals`, `StepAside`, `IsNextToTile`,
 //! `UpdateFanaticismColor`, `GetChecksum`. The host operations keep the original callback order.
 //! Consecutive record writes share a borrow between callbacks. The choices, loops and arithmetic
-//! are here. `unit` is the `EEComplexUnit*`, `a` an object,
-//! `b`, `c` values, `f` floats in and out.
+//! are here.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -13,34 +12,8 @@ use crate::units::cu_records::{Change, ClassField, Field, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
-// ---- the statements (`op`; `a` the other unit unless noted)
-
-/// `mPhysicalModel.SetLocation(a->mPhysicalModel.GetLocation())`
-pub const EE_UNITS_CU_COPY_LOCATION: i32 = 504;
-
-/// `EETakeOverLoad(this, a)`
-pub const EE_UNITS_CU_TAKE_OVER_LOAD: i32 = 542;
-
-/// `mGoalQueues[b].mGoals.push_back(goal a)`
-pub const EE_UNITS_CU_QUEUE_PUSH_GOAL: i32 = 550;
-/// goal `a`'s `SetOwner(mGoalQueues[b].GetUnit())`
-pub const EE_UNITS_CU_GOAL_SET_QUEUE_OWNER: i32 = 551;
-
-/// `a->mAreaEffects = a->mAreaEffects` (the original's self-assignment, which clears them)
-pub const EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS: i32 = 554;
-/// `a->mAffectingAreaEffects = a->mAffectingAreaEffects`
-pub const EE_UNITS_CU_SELF_ASSIGN_AFFECTING: i32 = 555;
-
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
 
-/// `mPhysicalModel.SetModel(NULL)`
-pub const EE_UNITS_CU_PM_CLEAR_MODEL: i32 = 583;
-/// `mPhysicalModel.SetScale(the float of the bits b)`
-pub const EE_UNITS_CU_PM_SET_SCALE: i32 = 584;
-/// `mPhysicalModel.SetLocation(GETransformation())`
-pub const EE_UNITS_CU_PM_RESET_LOCATION: i32 = 585;
-/// `mPhysicalModel.SetFrame(0)`
-pub const EE_UNITS_CU_PM_RESET_FRAME: i32 = 586;
 // FreeNode's
 
 // ClearGoals'
@@ -49,37 +22,13 @@ pub const EE_UNITS_CU_PM_RESET_FRAME: i32 = 586;
 
 // StepAside's
 
-/// `EEUGRust::NewLocation(GE2DPoint(f[0], f[1]), false, true, false, 0.0f, false, 0)`
-pub const EE_UNITS_CU_NEW_LOCATION_GOAL: i32 = 649;
-/// `SetGoal(goal a, b, c)`
-pub const EE_UNITS_CU_SET_GOAL: i32 = 650;
 // IsNextToTile's
 
 // UpdateFanaticismColor's
 
-/// `SetColor(GEColor(f[0], f[1], f[2]))` (the function static `sColor`'s copy)
-pub const EE_UNITS_CU_SET_COLOR: i32 = 662;
 // GetChecksum's
 
-/// goal `mGoalQueues[b].mGoals[c]`'s `GetOutOfSynchChecksum()`
-pub const EE_UNITS_CU_GOAL_CHECKSUM: i32 = 668;
-
-/// `mAffectingAreaEffects.mItems[b]->Checksum()`
-pub const EE_UNITS_CU_AFFECTING_CHECKSUM: i32 = 670;
-
-/// `mAreaEffects.mItems[b]->Checksum()`
-pub const EE_UNITS_CU_AREA_EFFECT_CHECKSUM: i32 = 672;
-
 // Init's
-
-/// `mIsCollidable =` class `a`'s collidable rule (collidable, not air unless it flies over, not a projectile or a
-/// waypoint)
-pub const EE_UNITS_CU_INIT_COLLIDABLE: i32 = 675;
-/// `mCanBeHidden =` class `a`'s hiding rule
-pub const EE_UNITS_CU_INIT_CAN_BE_HIDDEN: i32 = 676;
-
-/// `mAreaEffects.Add(effect a)`
-pub const EE_UNITS_CU_AREA_EFFECTS_ADD: i32 = 689;
 
 /// The four maxima used to scale the replacement unit. Snapshot one
 /// upgrade at a time, before invoking the camouflage checks.
@@ -224,30 +173,7 @@ struct S<'h, H: CuHost + ?Sized> {
     unit: u64,
 }
 
-impl<H: CuHost + ?Sized> S<'_, H> {
-    fn q(&mut self, op: i32) -> i64 {
-        self.h.cu(op, self.unit, 0, 0, 0, &mut [0.0; 4])
-    }
-    fn qa(&mut self, op: i32, a: u64) -> i64 {
-        self.h.cu(op, self.unit, a, 0, 0, &mut [0.0; 4])
-    }
-    fn qb(&mut self, op: i32, b: i64) -> i64 {
-        self.h.cu(op, self.unit, 0, b, 0, &mut [0.0; 4])
-    }
-    fn qab(&mut self, op: i32, a: u64, b: i64) -> i64 {
-        self.h.cu(op, self.unit, a, b, 0, &mut [0.0; 4])
-    }
-    fn qbc(&mut self, op: i32, b: i64, c: i64) -> i64 {
-        self.h.cu(op, self.unit, 0, b, c, &mut [0.0; 4])
-    }
-    fn qabc(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64 {
-        self.h.cu(op, self.unit, a, b, c, &mut [0.0; 4])
-    }
-    fn qf(&mut self, op: i32, a: u64, f: &mut [f32; 4]) -> i64 {
-        self.h.cu(op, self.unit, a, 0, 0, f)
-    }
-}
-
+#[cfg(test)]
 fn bits(v: f32) -> i64 {
     i64::from(v.to_bits())
 }
@@ -268,7 +194,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.h.copy_animation(s.unit, other);
     let same_size = s.h.read_record(s.unit, Query::SameTileSize(other)) != 0;
     if same_size {
-        s.qa(EE_UNITS_CU_COPY_LOCATION, other);
+        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::CopyTransform(other));
     }
     s.h.copy_step(pair, CopyStep::State { same_size });
     if (s.h.read_record(s.unit, Query::IsHuman) != 0)
@@ -288,7 +214,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
         s.h.copy_step(pair, CopyStep::Angles { turrets: common_parts as usize });
     }
     if s.h.read_record(s.unit, Query::Sound) as u64 != 0 {
-        s.q(EE_UNITS_CU_SOUND_STOP);
+        s.h.stop_sound(s.unit, false);
     }
     s.h.copy_sound(s.unit, other);
     // the record's copies and the fractions scaled to this unit's maxima (unit_bulk.rs copy_first)
@@ -314,7 +240,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.h.update_camouflage_command(s.unit);
     s.h.copy_step(pair, CopyStep::Movement);
     transfer_passengers(s.h);
-    s.qa(EE_UNITS_CU_TAKE_OVER_LOAD, other);
+    s.h.take_over_load(s.unit, other);
     let mut i = 0;
     while i < s.h.unit_goal_queue_count(s.unit, other) && i < s.h.unit_goal_queue_count(s.unit, unit) {
         s.h.goal_queue_clear(s.unit, i);
@@ -327,8 +253,8 @@ pub fn copy_from<H: CuHost + ?Sized>(
                 s.h.set_unload_transport(s.unit, goal);
             }
             goal = s.h.goal_clone(s.unit, goal) as u64;
-            s.qab(EE_UNITS_CU_QUEUE_PUSH_GOAL, goal, i);
-            s.qab(EE_UNITS_CU_GOAL_SET_QUEUE_OWNER, goal, i);
+            s.h.queue_push_goal(s.unit, (goal, i));
+            s.h.goal_set_queue_owner(s.unit, (goal, i));
             j += 1;
         }
         i += 1;
@@ -338,8 +264,8 @@ pub fn copy_from<H: CuHost + ?Sized>(
     let research = s.h.read_peer(s.unit, other, Query::Research);
     s.h.play_effect(s.unit, research);
     // the original assigns each of the other unit's containers to itself, which clears them
-    s.qa(EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS, other);
-    s.qa(EE_UNITS_CU_SELF_ASSIGN_AFFECTING, other);
+    s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Generated);
+    s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Affecting);
     s.h.copy_step(pair, CopyStep::Production);
     let base = s.h.read_record(s.unit, Query::HomeBase) as u64;
     if base != 0 {
@@ -375,9 +301,8 @@ fn default_behavior<H: CuHost + ?Sized>(s: &mut S<'_, H>) {
 pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_heading: bool) {
     let s = &mut S { h, unit };
     s.h.update_life(unit, LifeUpdate::ResetCollections);
-    for op in [EE_UNITS_CU_AREA_EFFECTS_CLEAR, EE_UNITS_CU_AFFECTING_CLEAR] {
-        s.q(op);
-    }
+    s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
+    s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
     s.h.update_life(unit, LifeUpdate::ResetMapState);
     // the record's members, from the class and stats as the original read them (the heading's draw first)
     let has_class = s.h.read_record(s.unit, Query::HasClass) != 0;
@@ -394,10 +319,13 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     };
     s.h.set_behavior(s.unit, behavior);
     s.h.update_life(unit, LifeUpdate::ResetLinks);
-    s.q(EE_UNITS_CU_PM_CLEAR_MODEL);
-    s.qb(EE_UNITS_CU_PM_SET_SCALE, bits(1.0));
-    s.q(EE_UNITS_CU_PM_RESET_LOCATION);
-    s.q(EE_UNITS_CU_PM_RESET_FRAME);
+    s.h.clear_model(s.unit);
+    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(1.0));
+    s.h.edit_unit(
+        unit,
+        crate::units::uc_body::UnitEdit::Transform(ee_base::math::types::GeTransformation::default().m),
+    );
+    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(0));
     s.h.update_life(unit, LifeUpdate::ResetAppearance { queues: goal_queues as usize });
     crate::units::cu_world::release_held_units(s.h, unit);
     s.h.update_life(unit, LifeUpdate::ResetAfterRelease);
@@ -418,8 +346,7 @@ pub fn init<H: CuHost + ?Sized>(
     let (x, y) = (t[0][3], t[1][3]);
     s.h.unit_init(s.unit, (class, player as i64));
     reset(s.h, unit, goal_queues, true);
-    s.qa(EE_UNITS_CU_INIT_COLLIDABLE, class);
-    s.qa(EE_UNITS_CU_INIT_CAN_BE_HIDDEN, class);
+    s.h.initialize_collision(unit, class);
     let tx = s.h.floor_coordinate(s.unit, x);
     let ty = s.h.floor_coordinate(s.unit, y);
     s.h.move_to_tile(s.unit, (tx, ty));
@@ -431,7 +358,7 @@ pub fn init<H: CuHost + ?Sized>(
     }
     s.h.pm_set_location(unit, &t);
     let scale = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::Scale));
-    s.qb(EE_UNITS_CU_PM_SET_SCALE, scale);
+    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(f32::from_bits(scale as u32)));
     let properties = s.h.initial_properties(unit, class);
     s.h.update_life(unit, LifeUpdate::Initialize(properties));
     for i in 0..4 {
@@ -440,7 +367,7 @@ pub fn init<H: CuHost + ?Sized>(
             continue;
         }
         let effect = s.h.create_area_effect(s.unit, template) as u64;
-        s.qa(EE_UNITS_CU_AREA_EFFECTS_ADD, effect);
+        s.h.add_generated_effect(unit, effect);
         s.h.effect_dereference(s.unit, effect);
     }
 }
@@ -449,7 +376,7 @@ pub fn init<H: CuHost + ?Sized>(
 pub fn free_node<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let s = &mut S { h, unit };
     s.h.update_life(unit, LifeUpdate::FreeParts);
-    s.q(EE_UNITS_CU_PM_CLEAR_MODEL);
+    s.h.clear_model(s.unit);
     s.h.unit_free_node(s.unit);
 }
 
@@ -580,9 +507,8 @@ pub fn step_aside<H: CuHost + ?Sized>(
     if !found {
         return false;
     }
-    let mut f = [fx as i32 as f32 + 0.5, fy as i32 as f32 + 0.5, 0.0, 0.0];
-    let goal = s.qf(EE_UNITS_CU_NEW_LOCATION_GOAL, 0, &mut f) as u64;
-    s.qabc(EE_UNITS_CU_SET_GOAL, goal, i64::from(command == ACTION_GATHER_RESOURCE), 0);
+    let goal = s.h.new_location_goal([fx as i32 as f32 + 0.5, fy as i32 as f32 + 0.5]);
+    s.h.set_goal(s.unit, goal, (command == ACTION_GATHER_RESOURCE, 0));
     s.h.start_action(s.unit, ACTION_PREPARE_TO_MOVE);
     s.h.action_changed(s.unit);
     true
@@ -671,8 +597,14 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
             c.color[k] = c.base[k] * rest + c.cloaked[k] * fraction;
         }
     }
-    let mut f = [c.color[0], c.color[1], c.color[2], 0.0];
-    s.qf(EE_UNITS_CU_SET_COLOR, 0, &mut f);
+    s.h.edit_unit(
+        unit,
+        crate::units::uc_body::UnitEdit::Color(ee_base::math::types::GeColor {
+            red: c.color[0],
+            green: c.color[1],
+            blue: c.color[2],
+        }),
+    );
     changed.then_some(c)
 }
 
@@ -704,7 +636,7 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
         while i < s.h.goal_queue_count(s.unit) {
             let count = s.h.queue_goal_count(s.unit, i);
             for j in 0..count {
-                add(&mut sum, s.qbc(EE_UNITS_CU_GOAL_CHECKSUM, i, j));
+                add(&mut sum, s.h.goal_checksum(s.unit, (i, j)));
             }
             i += 1;
         }
@@ -712,12 +644,12 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
     if flags & 8 != 0 {
         let mut k = 0;
         while k < s.h.affecting_count(s.unit) {
-            add(&mut sum, s.qb(EE_UNITS_CU_AFFECTING_CHECKSUM, k));
+            add(&mut sum, s.h.affecting_checksum(s.unit, k));
             k += 1;
         }
         let mut k = 0;
         while k < s.h.generated_count(s.unit) {
-            add(&mut sum, s.qb(EE_UNITS_CU_AREA_EFFECT_CHECKSUM, k));
+            add(&mut sum, s.h.area_effect_checksum(s.unit, k));
             k += 1;
         }
     }

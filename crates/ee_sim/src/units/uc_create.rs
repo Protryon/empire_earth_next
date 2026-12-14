@@ -37,29 +37,30 @@ pub struct ClassProfile {
 
 impl ClassProfile {
     pub(crate) fn read(class: u64) -> Option<Self> {
-        crate::units::rec::with_class_ref(class, |record| {
-            let k = &record.fields;
-            Self {
-                complex: k.mIsComplex,
-                category: i64::from(k.mCategory),
-                family: i64::from(k.mFamily),
-                tile_size: k.mTileSize,
-                weight: k.mWeight,
-                traffic: k.mAirTrafficType,
-                cruise: k.mCruiseAltitude,
-                horse: k.mIsHorse,
-                special_attack: k.mHasSpecialAttack,
-                physics: !record.links.mPhysicsModel.is_null(),
-                unit_type: i64::from(k.mUnitType),
-                domains: k.mDomains,
-                pitch: k.mPitchesWithTerrain,
-                roll: k.mRollsWithTerrain,
-                goal_queues: crate::units::cls_answers::num_goal_queues(k) as u32,
-                attached_effect: record.links.mAttachedEffect.raw() as u64,
-                creation_effect: record.links.mCreationEffect.raw() as u64,
-                death_effect: record.links.mDeathEffect.raw() as u64,
-            }
-        })
+        crate::units::rec::with_class_ref(class, Self::from_class)
+    }
+    pub(crate) fn from_class(record: &crate::world::UnitClass) -> Self {
+        let k = &record.fields;
+        Self {
+            complex: k.mIsComplex,
+            category: i64::from(k.mCategory),
+            family: i64::from(k.mFamily),
+            tile_size: k.mTileSize,
+            weight: k.mWeight,
+            traffic: k.mAirTrafficType,
+            cruise: k.mCruiseAltitude,
+            horse: k.mIsHorse,
+            special_attack: k.mHasSpecialAttack,
+            physics: !record.links.mPhysicsModel.is_null(),
+            unit_type: i64::from(k.mUnitType),
+            domains: k.mDomains,
+            pitch: k.mPitchesWithTerrain,
+            roll: k.mRollsWithTerrain,
+            goal_queues: crate::units::cls_answers::num_goal_queues(k) as u32,
+            attached_effect: record.links.mAttachedEffect.raw() as u64,
+            creation_effect: record.links.mCreationEffect.raw() as u64,
+            death_effect: record.links.mDeathEffect.raw() as u64,
+        }
     }
     // The production and transport code reads the unsigned type field as a signed long.
     pub fn signed_type(self) -> i64 {
@@ -168,8 +169,6 @@ pub const EE_UNITS_UC_CAN_PRODUCE: i32 = 334;
 pub const EE_UNITS_UC_CREATE_UNIT_FOR: i32 = 335;
 /// unit `a`'s `MoveTo(b, c, true)`
 pub const EE_UNITS_UC_MOVE_TO: i32 = 337;
-/// complex unit `a`'s `SetAnimation(b, -1, 0)`
-pub const EE_UNITS_UC_SET_ANIMATION_OF: i32 = 340;
 /// complex unit `a`'s `mPhysicalModel.SetLocation(the supplied transformation)`
 pub const EE_UNITS_UC_SET_PHYSICAL_LOCATION: i32 = 342;
 /// class `a`'s `CreateUnitAt(the supplied transformation, c, false, NULL)`
@@ -218,8 +217,6 @@ pub const EE_UNITS_UC_CAN_FLY: i32 = 398;
 pub const EE_UNITS_UC_HEIGHT_FIELD: i32 = 399;
 /// `f[0] = gWorldTable.GetFloatValue(b)`
 pub const EE_UNITS_UC_WORLD_FLOAT: i32 = 401;
-/// `EEUpdateUnitTile(the transformation at a, unit, the tile scratch)`
-pub const EE_UNITS_UC_UPDATE_UNIT_TILE: i32 = 402;
 /// `unit->SetHitPoints(unit->mStats->mMaxHitPoints)`
 pub const EE_UNITS_UC_SET_FULL_HIT_POINTS: i32 = 404;
 
@@ -324,9 +321,6 @@ impl<H: UcHost + ?Sized> S<'_, H> {
         let r = self.h.uc(op, self.class, self.unit, a, b, c, &mut f);
         p.copy_from_slice(&f[..3]);
         r
-    }
-    pub(crate) fn update_tile(&mut self, matrix: &[[f32; 4]; 4]) {
-        self.h.uc_typed(UcTypedOp::UpdateUnitTile { class: self.class, unit: self.unit, matrix });
     }
 }
 
@@ -576,9 +570,10 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
     let farm_class;
     {
         let mut s = S { h: &mut *h, class, unit };
-        farm_class = s.h.class_by_type(farm_type);
+        let (handle, farm) = s.h.class_by_type(farm_type);
+        farm_class = handle;
         [center_x, center_y] = s.h.tile_coords(s.unit).map(i64::from);
-        size = i64::from(s.h.class_profile(farm_class).tile_size);
+        size = i64::from(farm.tile_size);
         player_id = s.a(EE_UNITS_UC_PLAYER_ID, player);
         if s.ab(EE_UNITS_UC_CAN_PRODUCE, player, farm_class as i64) == 0 {
             return;
@@ -609,7 +604,7 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
                     let (piece, corner) = crate::units::ucb_release::wall_piece_part(row + column);
                     if corner {
                         let complex = s.h.complex_handle(wall);
-                        s.ab(EE_UNITS_UC_SET_ANIMATION_OF, complex, 0xb);
+                        s.h.play_animation(complex, 0xb);
                     }
                     let mut t = GeTransformation::IDENTITY;
                     let complex = s.h.complex_handle(wall);
@@ -887,7 +882,7 @@ pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(2));
     if s.s(EE_UNITS_UC_UNIT_IS_WALL) == 0 {
-        s.b(EE_UNITS_UC_SET_ANIMATION, 4);
+        s.h.play_animation(s.unit, 4);
     }
     s.h.edit_unit(s.unit, UnitEdit::DisableCommands);
     s.s(EE_UNITS_UC_DROP_PATH);
@@ -941,7 +936,7 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         let depth = 1.0f32 - s.float(EE_UNITS_UC_WORLD_FLOAT, 0, WORLD_TILE_STRAY_DISTANCE);
         let p = t.apply_point(Ge3DPoint { x: 0.0, y: depth, z: 0.0 });
         set_position(&mut t, [p.x, p.y, p.z]);
-        s.update_tile(&t.m);
+        s.h.update_unit_tile(unit, &t.m);
     }
 }
 

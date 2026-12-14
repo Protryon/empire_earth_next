@@ -261,21 +261,28 @@ fn an_airport_faces_its_quarter() {
 
 #[test]
 fn a_disabled_armed_building_skips_its_tick() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_HIT_POINTS, 3);
+    let mut h = Mock::default().with_life(&[true]);
     h.building.disabled = true;
     update_armed(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UC_UPDATE_ORBITALS));
+    assert!(h.ticks.is_empty());
 }
 
 #[test]
 fn an_armed_building_ticks_and_rots() {
     let mut h = Mock::default().physics().with_command(ACTION_UNIT_ROTTING);
     update_armed(&mut h, 1, 2);
-    assert!(h.has(EE_UNITS_UC_PHYSICS_STEP));
     assert!(h.building.turned);
-    assert!(h.has(EE_UNITS_UC_UPDATE_ROTTING));
-    assert_eq!(h.at(EE_UNITS_UC_UPDATE_RELOAD_TIMER) + 1, h.at(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER));
-    assert!(h.at(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER) < h.command_reads[0].1);
+    assert_eq!(
+        h.ticks,
+        [
+            TickCall::Physics(1, 2),
+            TickCall::Orbitals(2),
+            TickCall::Camouflage(1, 2),
+            TickCall::CombatTimers(2),
+            TickCall::Rot(2)
+        ]
+    );
+    assert!(h.timers_at <= h.command_reads[0].1);
 }
 
 #[test]

@@ -93,7 +93,6 @@ use EeSimDriverSim as O;
 /// cbindgen:ignore
 mod sys {
 
-    pub(crate) use ee_sim::units::uck_dispatch::game::call as class_call;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
     pub(crate) use ee_sim::units::uu_search::game::ee_units_sr_search_along_list;
 }
@@ -154,19 +153,19 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             0
         }
         O::ClassCount => crate::tech_tree::objects::class_count(),
-        O::ClassCreateUnit => {
-            let xy = i64::from(a[0] as u32) | (i64::from(a[1] as u32) << 32);
-            let player = a[2] as u32 as i32 as i64;
-            sys::class_call(UCK_CREATE_UNIT, [p as u64, 0, a[3] as u64], [xy, player * 2], None)
-        }
+        O::ClassCreateUnit => ee_sim::units::uck_dispatch::game::create_unit(
+            p as u64,
+            a[3] as u64,
+            [a[0] as i32, a[1] as i32],
+            a[2] as i32,
+            false,
+        ),
         O::ClassLaunchProjectile => {
-            let mut at = [f[0], f[1], f[2]];
-            sys::class_call(UCK_LAUNCH_PROJECTILE, [p as u64, a[0] as u64, 0], [0, 0], Some(&mut at));
+            ee_sim::units::uck_dispatch::game::launch_projectile(p as u64, a[0] as u64, [f[0], f[1], f[2]]);
             0
         }
         O::ClassWaterImpact | O::ClassGroundImpact => {
-            let row = if op == O::ClassWaterImpact { UCK_WATER_IMPACT } else { UCK_GROUND_IMPACT };
-            i64::from(sys::class_call(row, [p as u64, a[0] as u64, 0], [0, 0], None) != 0)
+            i64::from(ee_sim::units::uck_dispatch::game::check_impact(p as u64, a[0] as u64, op == O::ClassWaterImpact))
         }
         // the map's sight (EEMap::AddSight, RemoveSight, FogSeen of the world's map)
         O::MapAddSight | O::MapRemoveSight => {
@@ -252,11 +251,6 @@ fn direct_float(op: O, p: usize, a: &[i64; 6]) -> Option<f64> {
         _ => return crate::test_fixture::sim_direct_float(op, p, a),
     })
 }
-
-const UCK_GROUND_IMPACT: usize = ee_sim::units::cls_dispatch::EE_UNITS_BODY_CHECK_GROUND_IMPACT;
-const UCK_WATER_IMPACT: usize = ee_sim::units::cls_dispatch::EE_UNITS_BODY_CHECK_WATER_IMPACT;
-const UCK_CREATE_UNIT: usize = ee_sim::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT;
-const UCK_LAUNCH_PROJECTILE: usize = ee_sim::units::cls_dispatch::EE_UNITS_BODY_LAUNCH_PROJECTILE;
 
 /// An operation with integer arguments.
 pub fn h(op: O, p: usize, a: &[i64]) -> i64 {

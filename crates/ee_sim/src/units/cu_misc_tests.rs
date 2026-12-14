@@ -36,7 +36,7 @@ impl Mock {
 impl CuHost for Mock {
     fn graphic_components(&mut self, graphic: u64) -> GraphicComponents {
         assert_eq!(graphic, 30);
-        assert_eq!(self.ops().last(), Some(&Trace::Other(EE_UNITS_CU_PM_SET_ANIMATION_MODEL)));
+        assert_eq!(self.ops().last(), Some(&Trace::SetGraphicModel));
         self.components.take().expect("one media snapshot")
     }
 
@@ -51,7 +51,7 @@ impl CuHost for Mock {
         if op == Trace::RandomPointAhead {
             f[0] = 3.0;
         }
-        if op == Trace::Other(EE_UNITS_CU_FLEE_GOAL) {
+        if op == Trace::FleeGoal {
             assert_eq!(f[0], 3.0, "the point ahead is the goal's");
         }
         if let Some(values) = self.sequences.get_mut(&(op, a)) {
@@ -127,7 +127,7 @@ fn load_media_copies_the_models_orbitals_and_wheels() {
     h.record.mNumOrbitals = 1;
     h.record.mOrbitals.push(EeUnitsOrbital { angle: 1.5, ..Default::default() });
     load_media(&mut h, 1, false);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_LOAD_BUTTONS)), 0, "a land building loads no buttons here");
+    assert_eq!(h.count(Trace::LoadButtons), 0, "a land building loads no buttons here");
     assert_eq!(h.record.mTurretAngles, [0.0, 0.0]);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (2, 1));
     assert_eq!((h.record.mOrbitals[0].angle, h.record.mOrbitals[1].speed), (0.25, 1.0));
@@ -138,7 +138,7 @@ fn load_media_copies_the_models_orbitals_and_wheels() {
     assert!(h.record.mOrbitals.is_empty() && h.record.mWheels.is_empty() && h.record.mTurretAngles.is_empty());
     let mut h = Mock::default();
     load_media(&mut h, 1, true);
-    assert_eq!(h.ops().last(), Some(&Trace::Other(EE_UNITS_CU_PM_SET_FOUNDATION_MODEL)));
+    assert_eq!(h.ops().last(), Some(&Trace::SetFoundationModel));
 }
 
 #[test]
@@ -182,11 +182,11 @@ fn a_released_resource_calls_its_waiting_gatherer() {
         .answer(Trace::Read(Query::Gathered), 0, 9)
         .answer(Trace::Read(Query::GatheredValid), 0, 1)
         .answer(Trace::Read(Query::HasCommand), 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_WAITING_GATHERER), 0, 8);
+        .answer(Trace::WaitingGatherer, 0, 8);
     set_gathered_resource(&mut h, 1, 7);
     assert!(h.log.contains(&(Trace::UnitStartAction, 8, 8008)));
     assert!(h.log.contains(&(Trace::Dereference, 9, 0)));
-    assert_eq!(h.ops().last(), Some(&Trace::Other(EE_UNITS_CU_ADD_RESOURCE_USER)));
+    assert_eq!(h.ops().last(), Some(&Trace::SetGathering));
 }
 
 #[test]

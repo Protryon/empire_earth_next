@@ -1114,11 +1114,11 @@ pub mod game {
                 .unwrap_or((0, 0, false))
         }
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
-            crate::units::cu_more::game::run_more(
-                crate::units::cu_more::EE_UNITS_CUM_DO_QUEUE_RESEARCH,
+            crate::units::cu_more::queue_research(
+                &mut crate::units::cu_body::game::Game::default(),
                 by_id(unit) as u64,
-                (i64::from(technology), i64::from(front), 0),
-                &mut [0.0; 4],
+                technology,
+                front,
             );
         }
         fn player_hack_class(&mut self, player: HostRef) -> i32 {

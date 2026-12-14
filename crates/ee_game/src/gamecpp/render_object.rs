@@ -818,39 +818,15 @@ impl FillHost for GameFill<'_> {
         ee_sim::world::ClassView::from_world_handle(self.0, class).is_some_and(|c| c.land_building())
     }
     fn ground_location(&mut self, class: u64, mut point: [f32; 3]) -> [f32; 3] {
-        use ee_sim::units::cls_dispatch::{EE_UNITS_BODY_GROUND_LOCATION, EE_UNIT_CLASS_BODIES};
         if let Some(cls) = self.0.unit_classes().by_handle(class) {
-            let cat = cls.fields.mCategory as usize;
-            let chosen = if cat < 256 { EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_GROUND_LOCATION][cat] } else { 0 };
-            let ut = cls.fields.mUnitType as i64;
-            match chosen {
-                1 => point[2] = 0.0,
-                2 => {
-                    if point[2] < 0.0 {
-                        point[2] = 0.0;
-                    }
-                }
-                3 => point[2] = cls.fields.mCruiseAltitude,
-                4 => {
-                    if ut == 0x234 {
-                        point[2] = 0.0;
-                    }
-                }
-                5 => {
-                    if ut == 0x24 || ut == 0x41 {
-                        point[2] = 0.0;
-                    } else {
-                        point[2] += 0.001;
-                    }
-                }
-                6 => {
-                    let mz = self.mesh_z(point[0], point[1]);
-                    if mz >= point[2] {
-                        point[2] = mz;
-                    }
-                }
-                _ => {}
-            }
+            let f = &cls.fields;
+            ee_sim::units::uck_dispatch::project_ground(
+                f.mCategory,
+                f.mUnitType,
+                f.mCruiseAltitude,
+                &mut point,
+                |x, y| self.mesh_z(x, y),
+            );
         }
         point
     }

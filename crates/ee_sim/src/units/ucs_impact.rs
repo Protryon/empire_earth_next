@@ -176,7 +176,7 @@ pub(crate) fn missile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, uni
         let unit = s.unit;
         s.h.read_transform(unit, &mut t.m);
         t.m[2][3] += out.offset;
-        s.update_tile(&t.m);
+        s.h.update_unit_tile(unit, &t.m);
     }
     if out.decal != 0 {
         s.h.decal(s.unit, position);
