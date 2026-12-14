@@ -2,8 +2,7 @@
 //! touch the world. Only plain record operations may run under the borrow.
 use crate::ids::{PatrolGroupId, SoundInstanceHandle};
 use crate::units::{
-    cu_body::*, cu_cargo::*, cu_dump::*, cu_life::*, cu_misc::*, cu_more::*, cu_small::*, cu_world::*, rec,
-    u12a_small::*,
+    cu_body::*, cu_cargo::*, cu_life::*, cu_misc::*, cu_more::*, cu_small::*, cu_world::*, rec, u12a_small::*,
 };
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Player;
@@ -160,7 +159,6 @@ impl Statement {
             }
             EE_UNITS_CU_TILE_X_FIELD | EE_UNITS_CU_GET_TILE_X => Read(unit, Query::TileX),
             EE_UNITS_CU_TILE_Y => Read(unit, Query::TileY),
-            EE_UNITS_CU_COLLISION_STATE => Read(unit, Query::CollisionState),
             EE_UNITS_CU_HAS_GOAL_STATE => Read(unit, Query::HasGoalState),
             EE_UNITS_CU_DISABLED => Read(unit, Query::Disabled),
             EE_UNITS_CU_IS_CLOAKED => Read(unit, Query::HasCloakTime),
@@ -287,7 +285,6 @@ pub(super) enum Query {
     CargoCount,
     TileX,
     TileY,
-    CollisionState,
     HasGoalState,
     Disabled,
     HasCloakTime,
@@ -441,7 +438,6 @@ impl Query {
             Self::CargoCount => cx.mCargo.len() as i64,
             Self::TileX => i64::from(x.rts.mTileX),
             Self::TileY => i64::from(x.rts.mTileY),
-            Self::CollisionState => i64::from(cx.mCollisionState),
             Self::HasGoalState => i64::from(cx.mGoalState.is_some()),
             Self::Disabled => i64::from(cx.mIsDisabled),
             Self::HasCloakTime => i64::from(cx.mCloaked > 0),

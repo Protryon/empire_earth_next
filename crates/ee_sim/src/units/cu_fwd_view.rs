@@ -12,7 +12,6 @@ use std::ptr::null_mut;
 use crate::units::cls_dispatch::*;
 use crate::units::cu_body::*;
 use crate::units::cu_cargo::*;
-use crate::units::cu_dump::*;
 use crate::units::cu_life::*;
 use crate::units::cu_misc::*;
 use crate::units::cu_small::*;
@@ -643,7 +642,7 @@ pub(in crate::units) fn cu_fwd(
             EE_UNITS_CU_FLIES_OVER => class_test(EE_UNITS_BODY_FLIES_OVER, the_class()),
             EE_UNITS_CU_CLASS_IS_AIRCRAFT => is_aircraft(the_class()),
             // the area-effect lists' sizes (the record's)
-            EE_UNITS_CU_AFFECTING_SIZE | EE_UNITS_CU_AFFECTING_COUNT => {
+            EE_UNITS_CU_AFFECTING_COUNT => {
                 with_unit(unit, |u| u.complex.mAffectingAreaEffects.len() as i64).unwrap_or(0)
             }
             EE_UNITS_CU_AREA_EFFECTS_SIZE | EE_UNITS_CU_AREA_EFFECT_COUNT => {
