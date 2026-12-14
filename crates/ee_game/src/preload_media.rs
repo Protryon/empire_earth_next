@@ -546,10 +546,11 @@ pub fn find_turret_part(object: P, model: Option<ModelHandle>, index: &mut u32) 
 
 /// `DumpIDs`: each effect used without being preloaded (its recorded id read as a table index, as the original).
 pub fn dump_effect_ids(file: P) {
-    let ids = crate::sim_world::shared().graphic_effects.ids();
+    let session = crate::sim_world::shared();
+    let ids = session.graphic_effects.ids();
     print(file, b"\n\nMEDIA DUMP OF ALL GRAPHIC EFFECTS THAT WERE NOT LOADED CORRECTLY\n\n");
     for id in ids {
-        let Some(fields) = table::geffect_fields(id) else { continue };
+        let Some(fields) = session.graphic_effects.fields(id) else { continue };
         let id = fields.mID as i32;
         print(
             file,
