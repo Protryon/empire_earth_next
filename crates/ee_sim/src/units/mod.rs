@@ -246,6 +246,8 @@ pub mod unit_fields;
 pub mod unit_file;
 pub mod unit_geom;
 pub mod unit_load;
+#[cfg(not(test))]
+pub(crate) mod unit_queries;
 pub mod unit_save;
 pub mod unit_save_views;
 pub mod unit_sweep;

@@ -17,8 +17,7 @@
 use crate::units::store::EeUnitRecord;
 #[cfg(not(test))]
 use crate::units::{store::with_store, update::UpdateHost};
-#[cfg(not(test))]
-mod queries;
+
 #[cfg(not(test))]
 type ActionHost<'a> = crate::units::update_views::ViewUpdateHost<'a>;
 #[cfg(test)]
@@ -1215,7 +1214,11 @@ pub fn ee_units_action_changed(
     object: u64,
     host: &crate::units::update::EeUnitsUpdateHost<'_>,
 ) -> bool {
-    let h = crate::units::update_views::ViewUpdateHost { host, unit: object };
+    let h = crate::units::update_views::ViewUpdateHost {
+        host,
+        unit: object,
+        queries: crate::units::unit_queries::UnitQueries { unit: object, class: host.class },
+    };
     let mut record = || with_store(|s| crate::units::step::record_of(s, id, object).copied());
     action_changed(kind, h, &mut record)
 }

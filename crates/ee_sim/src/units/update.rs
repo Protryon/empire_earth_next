@@ -804,7 +804,11 @@ pub fn update(
 #[cfg(not(test))]
 pub fn ee_units_update(kind: i32, target: crate::units::upd_entry::UpdateTarget, host: &EeUnitsUpdateHost<'_>) -> bool {
     let crate::units::upd_entry::UpdateTarget { unit: object, id, frame } = target;
-    let mut h = crate::units::update_views::ViewUpdateHost { host, unit: object };
+    let mut h = crate::units::update_views::ViewUpdateHost {
+        host,
+        unit: object,
+        queries: crate::units::unit_queries::UnitQueries { unit: object, class: host.class },
+    };
     let mut record = || with_store(|s| crate::units::step::record_of(s, id, object).copied());
     update(kind, frame, &mut h, &mut record)
 }

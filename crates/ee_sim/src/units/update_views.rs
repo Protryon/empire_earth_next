@@ -110,6 +110,16 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
 pub struct ViewUpdateHost<'h> {
     pub host: &'h EeUnitsUpdateHost<'h>,
     pub unit: u64,
+    #[cfg(not(test))]
+    pub(crate) queries: crate::units::unit_queries::UnitQueries,
+}
+
+#[cfg(not(test))]
+impl std::ops::Deref for ViewUpdateHost<'_> {
+    type Target = crate::units::unit_queries::UnitQueries;
+    fn deref(&self) -> &Self::Target {
+        &self.queries
+    }
 }
 
 impl UpdateHost for ViewUpdateHost<'_> {
