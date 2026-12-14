@@ -855,7 +855,7 @@ pub mod game {
     use crate::units::patrol_group::{game_dereference, group_is_town_patrol, group_points, reference};
     use std::ffi::c_void;
 
-    struct Game;
+    pub(crate) struct Game;
 
     impl RestHost for Game {
         fn body(&mut self, op: i32, p: u64, a: u64, b: i64, c: i64) -> i64 {

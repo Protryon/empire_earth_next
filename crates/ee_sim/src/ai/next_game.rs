@@ -3,11 +3,6 @@
 //! view, the gather safety's tests, the strategy step on the script's Lua state, the orders, the save of the state
 //! block, the micro step and the citizens' losses trace.
 //!
-//! The world is read through `ee_sim::world`'s views; what they do not hold (the computer player's own objects: the
-//! placement's town tile, the resource centres, the danger zones; a goal's target; the continent manager's areas and
-//! forests; the tech nodes' methods with bodies; the trace, the game log, the files) is one C++ host,
-//! `ee_ai_next_host` (EECPNext.cpp). Every read and every host call is the C++'s, in its order (the oracle's `ai=`
-//! hashes and the bindings' golden hold them).
 #![cfg(not(test))]
 #![allow(clippy::missing_safety_doc)] // each function's contract is its doc's "Safety:"
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
@@ -31,97 +26,6 @@ use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, Threat, View
 use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_BUILDING, EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
 use crate::world::{ClassView, NodeView, PlayerView, TechTreeView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
-
-// ---------------------------------------------------------------------------------------------------------------
-// The host (EECPNext.cpp ee_ai_next_host)
-
-/// `EEGameLogOn()`
-pub const EE_AI_NEXT_HOST_GAME_LOG_ON: i32 = 4;
-/// `gPlatSimMode`
-pub const EE_AI_NEXT_HOST_SIM_MODE: i32 = 6;
-/// `fprintf(stderr, "%s", a)`, flushed
-pub const EE_AI_NEXT_HOST_STDERR: i32 = 7;
-/// `gUserInterface->mRandomSeed`
-pub const EE_AI_NEXT_HOST_GAME_SEED: i32 = 9;
-/// the file `a` (a game path, PlatFOpen "rb") appended to `out` (a `Vec<u8>`) -> 1, 0: none
-pub const EE_AI_NEXT_HOST_READ: i32 = 10;
-/// whether the file `a` opens
-pub const EE_AI_NEXT_HOST_EXISTS: i32 = 11;
-/// `EECPNextClassName(a)` appended to `out`
-pub const EE_AI_NEXT_HOST_CLASS_NAME: i32 = 12;
-/// the manifest's classic AI's id appended to `out` -> 1, 0: none
-pub const EE_AI_NEXT_HOST_CLASSIC_AI: i32 = 13;
-/// the script of the manifest's AI `a` (a C string) appended to `out` -> 1, 0: not in the manifest
-pub const EE_AI_NEXT_HOST_AI_SCRIPT: i32 = 14;
-/// the placement's town centre tile into `out` (two i64) -> 1, 0: no placement
-pub const EE_AI_NEXT_HOST_TOWN: i32 = 16;
-/// a: 0 `GetTotalPopulation(true, false)`, 1 `GetPopulationLimit(0)`, 2 `GetTotalPopulation(true, true)`,
-/// 3 `EEPlayer::GetPopulationLimit(0)`, 4 `mPopulationCap`, 5 `mDropOffDistance`
-pub const EE_AI_NEXT_HOST_POPULATION: i32 = 17;
-/// `EECPPendingEpoch(player)`
-pub const EE_AI_NEXT_HOST_PENDING_EPOCH: i32 = 18;
-/// `GetNumResourceCenters()`
-pub const EE_AI_NEXT_HOST_RC_COUNT: i32 = 21;
-/// the centre `a`'s `mUnit` (handle), `mIsActive`, `mUnits.size()` into `out` (three i64)
-pub const EE_AI_NEXT_HOST_RC: i32 = 22;
-/// the centre `a`'s `mUnits[b]` (an `EEUnit*`)
-pub const EE_AI_NEXT_HOST_RC_UNIT: i32 = 23;
-/// the centre `a`'s `GetCenter` tile into `out` (two i64)
-pub const EE_AI_NEXT_HOST_RC_CENTER: i32 = 24;
-/// `gWorld.GetResourceUsers(a)`
-pub const EE_AI_NEXT_HOST_RESOURCE_USERS: i32 = 27;
-/// the goal `a`'s target unit (b: 0 `GetGatherResource`, 1 `GetAttackTarget`, 2 `GetBuildTarget`; 0: none)
-pub const EE_AI_NEXT_HOST_GOAL_UNIT: i32 = 28;
-/// `gContinentManager.GetContinent(a, kAIPathLandMass)` (a unit)
-pub const EE_AI_NEXT_HOST_CONTINENT_OF: i32 = 29;
-/// the player `a`'s `GetNearestArea((b, c), true)`'s closest hull point to (b, c) into `out` -> 1, 0: no area
-pub const EE_AI_NEXT_HOST_AREA_HULL: i32 = 30;
-/// `gContinentManager.mForests.size()`
-pub const EE_AI_NEXT_HOST_FORESTS: i32 = 31;
-/// the forest `a`'s `GetID()` -> -1 when `mForests[a]` is NULL
-pub const EE_AI_NEXT_HOST_FOREST: i32 = 32;
-/// the forest `a`'s point closest to (b, c) into `out` (out[2]: 0 `GetClosestPoint`, 1 `GetClosestHullPoint`)
-pub const EE_AI_NEXT_HOST_FOREST_POINT: i32 = 33;
-/// `gWorld.GetUnit(a)` (0: none)
-pub const EE_AI_NEXT_HOST_UNIT: i32 = 34;
-/// the node `a`'s `GetIsAvailable()` (b 0) or `GetIsObsolete()` (b 1)
-pub const EE_AI_NEXT_HOST_NODE_TEST: i32 = 36;
-/// `EEEpochCount()`
-pub const EE_AI_NEXT_HOST_EPOCH_COUNT: i32 = 37;
-/// `EECPNextGetState(player)` (made when missing)
-pub const EE_AI_NEXT_HOST_STATE: i32 = 43;
-/// the player slot `a`'s computer player when it is active with a per-unit and a next state (0: none)
-pub const EE_AI_NEXT_HOST_MICRO_PLAYER: i32 = 44;
-/// the player's `mPlayerID`
-/// `mDangerZones.size()`
-pub const EE_AI_NEXT_HOST_DANGER_COUNT: i32 = 25;
-/// the zone `a` (x, y, time) into `out` (three i64)
-pub const EE_AI_NEXT_HOST_DANGER: i32 = 26;
-/// `mDangerZones.push_back(((a, b), c))`
-pub const EE_AI_NEXT_HOST_DANGER_ADD: i32 = 50;
-/// `mDangerZones.erase(begin() + a)`
-pub const EE_AI_NEXT_HOST_DANGER_ERASE: i32 = 51;
-/// the complex unit `a`'s order (out: kind 0 attack the complex unit out[1] / 1 go to the tile (out[2], out[3]);
-/// out[4]: inside `Reference`/`Dereference`): `ClearGoalQueue(0)`, `SetGoal(EEUGRust::NewAttackUnit(unit, target,
-/// false, false) | NewLocation(tile, true, true, false, 0.0f, false, false), 0, 0)`,
-/// `StartAction(kActionPrepareToMove)`, `GetUnitClass()->ActionChanged(unit)`
-pub const EE_AI_NEXT_HOST_ORDER: i32 = 52;
-/// `EEGetPlayerUnitsOfType(a, b, units)`: their handles pushed onto `out` (a `Vec<u64>`)
-pub const EE_AI_NEXT_HOST_UNITS_OF_TYPE: i32 = 53;
-/// the complex unit `a`'s `mCitizenBuildQueue.size()`
-pub const EE_AI_NEXT_HOST_CITIZEN_QUEUE: i32 = 54;
-/// the player `a`'s `IsHuman()`
-pub const EE_AI_NEXT_HOST_IS_HUMAN: i32 = 55;
-/// `snprintf("%.2f", a)` (a: the double's bits) appended to `out` (the C library's rounding)
-pub const EE_AI_NEXT_HOST_FORMAT_F2: i32 = 57;
-/// the complex unit `a`'s `DistanceSquaredToUnit(b)` (the float's bits)
-pub const EE_AI_NEXT_HOST_DISTANCE2: i32 = 58;
-/// the dump's AREAS line (the continent manager's areas, its serial counter and its lists' sizes) appended to `out`:
-/// the one read of the continent manager's `mAreas` (Lane C re-points it)
-pub const EE_AI_NEXT_HOST_AREAS: i32 = 60;
-/// the sim hash's parts into `out` (five i64): the tick, the units counted, the sum of their `GetChecksum(3)`, the
-/// shared random seed, the inputs processed
-pub const EE_AI_NEXT_HOST_SIM_HASH: i32 = 62;
 
 /// `EECPNextGetState`: computer player `me`'s next state, made when missing.
 pub fn next_state_get(me: *mut c_void) -> *mut c_void {
@@ -164,16 +68,6 @@ pub(crate) fn next_state_of(me: CpHandle) -> *mut NextState {
     crate::cp::objects::with_objects(me.0, |o| o.mNextState.cast::<NextState>())
 }
 
-fn host_raw(op: i32, me: CpHandle, args: [i64; 3], out: *mut c_void) -> i64 {
-    crate::ai::units_bind::tech_ops::next(op, args[0], args[1])
-        .unwrap_or_else(|| (crate::host::game().ee_ai_next_host)(op, me.0, args, out as usize as u64))
-}
-
-fn host(op: i32, me: CpHandle, a: i64, b: i64, c: i64) -> i64 {
-    host_raw(op, me, [a, b, c], std::ptr::null_mut())
-}
-
-// the host's operations whose bodies are Rust (AI Thread cluster round 7; were EECPNext.cpp's)
 #[path = "next_host.rs"]
 pub mod next_host;
 
@@ -194,9 +88,9 @@ fn trace_line(me: CpHandle, manager: Option<&'static str>, event: &str, text: &[
 }
 
 /// A trace line to the debug output and, when a game log is open, the log (EECPTraceOut's end).
-pub(crate) fn debug_and_log(me: CpHandle, line: &CStr) {
+pub(crate) fn debug_and_log(line: &CStr) {
     debug_out(line);
-    if host(EE_AI_NEXT_HOST_GAME_LOG_ON, me, 0, 0, 0) != 0 {
+    if (crate::host::game().ee_game_log_on)() {
         (crate::host::game().ee_game_log_line)(line.to_bytes());
     }
 }
@@ -432,7 +326,7 @@ impl<'t> G<'t> {
         UnitView::of(self.t, handle)
     }
     fn by_id(&self, id: i32) -> Option<UnitView<'t>> {
-        self.unit(host(EE_AI_NEXT_HOST_UNIT, CpHandle::NULL, id as i64, 0, 0) as u64)
+        self.unit(crate::world::game_hooks::world_unit(id as u32))
     }
     fn id(&self) -> u32 {
         self.me.id() as u32
@@ -678,7 +572,11 @@ fn assigned(g: &G<'_>, resource: u64) -> i32 {
 /// `EECPNextHasRoom`
 fn has_room(g: &G<'_>, resource: &UnitView<'_>) -> bool {
     let limit = g.mining_limit();
-    let users = host(EE_AI_NEXT_HOST_RESOURCE_USERS, CpHandle::NULL, resource.handle() as i64, 0, 0) as i32;
+    let users = (crate::host::game().ee_gamecpp_world_resource_users)(
+        std::ptr::null_mut(),
+        std::ptr::with_exposed_provenance_mut(resource.handle() as usize),
+        0,
+    ) as i32;
     if users >= limit || assigned(g, resource.handle()) >= limit {
         return false;
     }
@@ -937,7 +835,7 @@ fn scan(g: &G<'_>, s: &mut NextState, now: i32) {
                 hit_points: hp(&u),
                 strength: if matches!(kind, SEEN_SOLDIER | SEEN_TOWER | SEEN_SHIP) { strength(&u) } else { 0 },
                 continent: if matches!(kind, SEEN_SOLDIER | SEEN_CITIZEN) {
-                    host(EE_AI_NEXT_HOST_CONTINENT_OF, CpHandle::NULL, u.handle() as i64, 0, 0) as u16
+                    crate::astar::world_view::cm().map_or(0, |cm| cm.unit_region_id(u.handle(), 2))
                 } else {
                     0
                 },
@@ -1002,7 +900,12 @@ struct Place {
 }
 
 fn node_test(node: &NodeView<'_>, obsolete: bool) -> bool {
-    host(EE_AI_NEXT_HOST_NODE_TEST, CpHandle::NULL, node.handle() as i64, obsolete as i64, 0) != 0
+    crate::world::game_hooks::is_installed()
+        && if obsolete {
+            crate::tech::tree_objects::is_obsolete(node.node_id())
+        } else {
+            crate::ai::units_bind::tech_ops::available(node.node_id())
+        }
 }
 
 fn build_view(g: &G<'_>, s: &mut NextState) -> View {
@@ -1013,14 +916,14 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     update_home(g, s);
     let mut v = View::default();
     let current = tree.as_ref().map_or(0, |t| t.current_epoch() as i32);
-    let epochs = host(EE_AI_NEXT_HOST_EPOCH_COUNT, me, 0, 0, 0) as i32;
+    let epochs = if crate::world::game_hooks::is_installed() { crate::tech::tech_ids::epoch_count() as i32 } else { 0 };
     let epoch_end = crate::world::view::world_options(false).mEpochEnd;
     v.player = g.id() as i32;
     v.time = now as i32;
     v.epoch = current;
     v.epoch_start = s.epoch_start as i32;
     v.last_epoch = if epoch_end < epochs - 1 { epoch_end } else { epochs - 1 };
-    v.advancing = (host(EE_AI_NEXT_HOST_PENDING_EPOCH, me, 0, 0, 0) != TECH_NONE) as i32;
+    v.advancing = (i64::from(crate::cp::player_game::ee_cp_pl_pending_epoch(me.0)) != TECH_NONE) as i32;
     let caps: [i32; 7] = g.me.player().saved.mResourceCaps;
     for i in 0..5 {
         v.stock[i] = caps[RESOURCE_FOOD as usize + i];
@@ -1887,14 +1790,14 @@ fn error(me: CpHandle, s: Option<&mut NextState>, what: &str, status: u32, messa
     let id = player_id(me);
     let t = now();
     if !trace_line(me, NEXT, "next.error", format!("in={what} status={status} msg={message}").as_bytes())
-        && host(EE_AI_NEXT_HOST_GAME_LOG_ON, me, 0, 0, 0) != 0
+        && (crate::host::game().ee_game_log_on)()
     {
         let mut line = format!("EE-AI {t} p{id} next next.error in={what} status={status} msg={message}\n");
         truncate(&mut line, 699);
         let c = cstr(line.as_bytes());
         (crate::host::game().ee_game_log_line)(c.to_bytes());
     }
-    if host(EE_AI_NEXT_HOST_SIM_MODE, me, 0, 0, 0) != 0 {
+    if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
         next_host::stderr_write(&format!("SIM next.error p{id} t={t} in={what} status={status} msg={message}\n"));
     }
 }
@@ -1970,7 +1873,7 @@ fn last_error(h: &LuaHost) -> (u32, Vec<u8>) {
 /// No `&mut NextState` reference lives across a Lua call: the script's top level and its steps call the bindings,
 /// which reach the state again (the gather safety's tests).
 fn open(session: &Arc<Session>, me: CpHandle, id: u32) -> bool {
-    let seed = host(EE_AI_NEXT_HOST_GAME_SEED, me, 0, 0, 0) as u32;
+    let seed = (crate::host::game().ee_ai_game_seed)();
     let mut lua = new_host(session, lua_value::seed(seed, id as u32), me, true);
     let (module, name) = with_next_mut(me, |s| (cstr(&s.script), String::from_utf8_lossy(&s.script).into_owned()));
     if !lua.load(Some(&module), false) {
@@ -2429,7 +2332,7 @@ pub(crate) fn ee_ai_next_micro_tick(session: &Arc<Session>, time: u32) {
             if trace_on(session) {
                 trace_line(cp, NEXT, "next.error", format!("in=micro status={status} msg={msg}").as_bytes());
             }
-            if host(EE_AI_NEXT_HOST_SIM_MODE, cp, 0, 0, 0) != 0 {
+            if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
                 let id = player_id(cp);
                 next_host::stderr_write(&format!(
                     "SIM next.error p{id} t={} in=micro status={status} msg={msg}\n",

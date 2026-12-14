@@ -18,34 +18,9 @@ use super::*;
 use crate::world::{NodeView, TechTreeView};
 
 // ---------------------------------------------------------------------------------------------------------------
-// The host's further operations (EECPNextUnits.cpp ee_ai_units_host)
+// Additional Lua command records
 
-/// `EECPNextTechName(a)` into `out` (1024 bytes, NUL-terminated) -> its length.
-pub const EE_AI_UNITS_HOST_TECH_NAME: i32 = 59;
-/// The next level's cost of the class `a`'s improvement `b` (`EeAiUnitsImproveCost` into `out`) -> 1, or 0: no
-/// node now or no such improvement.
-pub const EE_AI_UNITS_HOST_IMPROVE_COST: i32 = 64;
-/// `player->CanBuy(a, b, NULL)`.
-pub const EE_AI_UNITS_HOST_CAN_BUY: i32 = 65;
-/// `gWorld.SetDiplomaticStance(player, a, b)`.
-pub const EE_AI_UNITS_HOST_STANCE: i32 = 70;
-/// `EECPNextPlaceSearch` with `out` an `EeAiUnitsPlace` -> 1 found.
-pub const EE_AI_UNITS_HOST_PLACE: i32 = 76;
-/// `EECPEngineFillsGarrison(player)`.
-pub const EE_AI_UNITS_HOST_FILLS_GARRISON: i32 = 77;
-/// The seat's tuning beyond its record (`EeAiUnitsTuning` into `out`).
-pub const EE_AI_UNITS_HOST_TUNING: i32 = 78;
-/// `ai.say`'s line: `a` is the UTF-8 text; the game log, the AI's chat inbox and the UI (0 in the headless
-/// simulation).
-pub const EE_AI_UNITS_HOST_SAY: i32 = 79;
-/// `a` is the player's new name (the UI's and the chat's).
-pub const EE_AI_UNITS_HOST_NAME: i32 = 161;
-/// The player's new colour: `a`, `b`, `c` are the red, green and blue halves' bits (0..1).
-pub const EE_AI_UNITS_HOST_COLOR: i32 = 162;
-/// `a` is the civilization name the game shows for the player (UTF-8).
-pub const EE_AI_UNITS_HOST_CIV: i32 = 163;
-
-/// `EE_AI_UNITS_HOST_IMPROVE_COST`'s answer.
+/// The next improvement's cost.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeAiUnitsImproveCost {
     pub cost: [i32; 5],
@@ -53,7 +28,7 @@ pub struct EeAiUnitsImproveCost {
     pub max: i32,
 }
 
-/// `EE_AI_UNITS_HOST_PLACE`'s arguments and answer.
+/// Building placement request and result.
 #[derive(Clone, Copy, Debug)]
 pub struct EeAiUnitsPlace<'a> {
     pub unit_type: i32,
@@ -70,7 +45,7 @@ pub struct EeAiUnitsPlace<'a> {
     pub out_gap: i32,
 }
 
-/// What `ai.tuning` reads beyond the computer player's record (`EE_AI_UNITS_HOST_TUNING`): the game's options,
+/// What `ai.tuning` reads beyond the computer player's record: the game's options,
 /// the map, the continents, the manifest's switches, the cheats, the personality and the experiments, the
 /// behaviour table's values.
 #[derive(Clone, Copy, Debug)]
@@ -176,12 +151,7 @@ impl Default for EeAiUnitsTuning {
     }
 }
 
-pub const EE_AI_UNITS_MSG_IMPROVE: i32 = 27;
-pub const EE_AI_UNITS_MSG_HACK_NEW_UNIT: i32 = 28;
-pub const EE_AI_UNITS_MSG_BUILD_GATE: i32 = 29;
-pub const EE_AI_UNITS_MSG_EXCHANGE: i32 = 30;
-
-/// `EE_AI_UNITS_HOST_EXEC`'s modes beyond 0 (the selection) and 1 (as it is): 2 under the borrowed slot; 3 under
+/// Command modes beyond 0 (the selection) and 1 (as it is): 2 under the borrowed slot; 3 under
 /// it when it names the player
 const MODE_BORROWED: i32 = 2;
 const MODE_BORROWED_CHECKED: i32 = 3;
@@ -296,7 +266,7 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
     let Some(g) = input.game() else { return 0 };
-    let all = host(EE_AI_UNITS_HOST_SEES_ALL, me_ptr, 0, 0, 0) != 0;
+    let all = (crate::host::game().ee_cp_engine_sees_all)(me_ptr.as_ptr());
     l.create_table(0, 4);
     set_bool(l, c"victory", g.world.victory_enabled());
     set_int(l, c"to_win", g.world.wonders_to_win() as i32);
@@ -908,15 +878,11 @@ fn tuning_behavior(l: LuaCtx<'_>, g: &Game<'_>, cp: &crate::cp::fields::EeCpFiel
 // The AI's voice and identity (the Age of AI port): its chat lines and inbox, the language model transport, and the
 // player's name, colour and civilization name
 
-/// `ai.say(text)` -> whether the line went out: a chat line as this computer player (the game's log, the AI's inbox
-/// and the chat log); false in the headless simulation
-pub(super) fn lua_say(l: LuaCtx<'_>) -> i32 {
-    let me_ptr = me_of(l);
-    let s = StateRef::of(me_ptr);
-    charge(l, s, COST_CALL);
-    let ok = l.type_of(1) == LUA_TSTRING
-        && l.to_cstr(1).is_some_and(|text| host(EE_AI_UNITS_HOST_SAY, me_ptr, text.as_ptr() as i64, 0, 0) != 0);
-    l.push_boolean(ok);
+/// The game does not implement the Lua voice and identity setters (say, name,
+/// color or civ). Keep their binding, call budget and false result.
+pub(super) fn unsupported_identity(l: LuaCtx<'_>) -> i32 {
+    charge(l, StateRef::of(me_of(l)), COST_CALL);
+    l.push_boolean(false);
     1
 }
 
@@ -937,46 +903,6 @@ pub(super) fn lua_chat(l: LuaCtx<'_>) -> i32 {
             1
         }
     }
-}
-
-/// `ai.name(text)` -> whether the player's name was set (the UI's and the chat's)
-pub(super) fn lua_name(l: LuaCtx<'_>) -> i32 {
-    let me_ptr = me_of(l);
-    let s = StateRef::of(me_ptr);
-    charge(l, s, COST_CALL);
-    let ok = l.type_of(1) == LUA_TSTRING
-        && l.to_cstr(1).is_some_and(|text| host(EE_AI_UNITS_HOST_NAME, me_ptr, text.as_ptr() as i64, 0, 0) != 0);
-    l.push_boolean(ok);
-    1
-}
-
-/// `ai.color(r, g, b)` -> whether the player's colour was set (0..1, or 0..255 when any is above 1)
-pub(super) fn lua_color(l: LuaCtx<'_>) -> i32 {
-    let me_ptr = me_of(l);
-    let s = StateRef::of(me_ptr);
-    charge(l, s, COST_CALL);
-    let (mut r, mut g, mut b) = (l.to_number(1) as f32, l.to_number(2) as f32, l.to_number(3) as f32);
-    if r > 1.0 || g > 1.0 || b > 1.0 {
-        r /= 255.0;
-        g /= 255.0;
-        b /= 255.0;
-    }
-    let ok =
-        host(EE_AI_UNITS_HOST_COLOR, me_ptr, i64::from(r.to_bits()), i64::from(g.to_bits()), i64::from(b.to_bits()))
-            != 0;
-    l.push_boolean(ok);
-    1
-}
-
-/// `ai.civ(text)` -> whether the civilization name the game shows was set
-pub(super) fn lua_civ(l: LuaCtx<'_>) -> i32 {
-    let me_ptr = me_of(l);
-    let s = StateRef::of(me_ptr);
-    charge(l, s, COST_CALL);
-    let ok = l.type_of(1) == LUA_TSTRING
-        && l.to_cstr(1).is_some_and(|text| host(EE_AI_UNITS_HOST_CIV, me_ptr, text.as_ptr() as i64, 0, 0) != 0);
-    l.push_boolean(ok);
-    1
 }
 
 /// A table field's text (`""` when absent or not a string), pushed and popped.
@@ -1081,7 +1007,9 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     };
     let improvement = int_at(l, 2);
     let unit_type = unit.class().map_or(0, |c| c.unit_type()) as i64;
-    if host(EE_AI_UNITS_HOST_CAN_BUY, me_ptr, unit_type, improvement as i64, 0) == 0 {
+    use crate::units::player_econ::{game::run_econ, EconArgs, EE_UNITS_ECON_CAN_BUY};
+    let args = EconArgs { a: unit_type as i32 as i64, b: improvement as i64, ..Default::default() };
+    if !crate::units::player::refs_of(me_ptr.0).is_some_and(|refs| run_econ(&refs, EE_UNITS_ECON_CAN_BUY, &args) != 0) {
         return result(l, CANNOT_AFFORD, 0, 0);
     }
     exec(&g, MODE_BORROWED, EE_AI_UNITS_MSG_IMPROVE, &[V::I(unit.id() as i64), V::I(improvement as i64)]);
@@ -1245,7 +1173,7 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let v = if ally { 0 } else { 1 };
-    host(EE_AI_UNITS_HOST_STANCE, me_ptr, other as i64, v, 0);
+    (crate::host::game().ee_ai_stance)(g.me.id(), other, ally);
     trace_cmd(&g, s, "diplomacy", OK, 1, other, v as i32);
     result(l, OK, 1, 0)
 }
@@ -1256,7 +1184,7 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_COMMAND);
-    if host(EE_AI_UNITS_HOST_FILLS_GARRISON, me_ptr, 0, 0, 0) == 0 || !is_int(l, 1) || !is_int(l, 2) {
+    if !(crate::host::game().ee_cp_engine_fills_garrison)(me_ptr.as_ptr()) || !is_int(l, 1) || !is_int(l, 2) {
         l.push_boolean(false);
         return 1;
     }
@@ -1358,7 +1286,7 @@ pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     };
     let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let near = if host(EE_AI_UNITS_HOST_SEES_ALL, me_ptr, 0, 0, 0) == 0 {
+    let near = if !(crate::host::game().ee_cp_engine_sees_all)(me_ptr.as_ptr()) {
         crate::ai::next_game::next_site_threat(me_ptr.as_ptr(), x, y, false).0 != 0
     } else {
         world_ops::enemy_near_all(&g, &map, x, y) > 0
@@ -1465,30 +1393,10 @@ pub(super) fn lua_used(l: LuaCtx<'_>) -> i32 {
 // planner's utilities and the path manager's requests). The continent manager's objects are reached only through
 // these host ops: lane C re-points them when the continents move.
 
-/// The area `a`'s id, category and tile count (`EeAiUnitsArea` into `out`).
-pub const EE_AI_UNITS_HOST_AREA_INFO: i32 = 82;
-/// A random tile of the area `a` from a stream seeded `(unsigned long)b` (`EeAiUnitsArea`'s x, y) -> 1, or 0 for an
-/// empty area.
-pub const EE_AI_UNITS_HOST_AREA_POINT: i32 = 83;
-/// A forest's, a hill's or a choke point's random point (`EeAiUnitsAreaPick` in and out).
-pub const EE_AI_UNITS_HOST_AREA_PICK: i32 = 84;
-/// The shore tiles of the largest water body next to the land mass at (a, b) into `out` (a `EeAiUnitsTiles`) ->
-/// their count, -1 when the water body does not touch it.
-pub const EE_AI_UNITS_HOST_WATER_SHORE: i32 = 85;
-/// `EEGetWallLine(from, to)` into `out` (a `EeAiUnitsTiles`) -> the count.
-pub const EE_AI_UNITS_HOST_WALL_LINE: i32 = 86;
-/// The wall line `out` (a `EeAiUnitsTiles`) is blocked by a land building (IsPathBlocked).
-pub const EE_AI_UNITS_HOST_WALL_BLOCKED: i32 = 87;
-/// `EEAreTilesLevel` of the five tiles `out` (a `EeAiUnitsTiles`).
-pub const EE_AI_UNITS_HOST_TILES_LEVEL: i32 = 89;
 // (90..93 were the wall path and the wall routes' request, state and take: Rust since the paths lane's round 2,
 // wall_path_tiles and the route functions below over ee_sim::astar pm_entry.rs and request.rs)
 
-/// The list the last op handed out (it did not fit) again into `out` (a `EeAiUnitsTiles`) -> its length: no list is
-/// computed twice (the shore's GetTilesNextTo and FindPath are captured).
-pub const EE_AI_UNITS_HOST_TILES_AGAIN: i32 = 94;
-
-/// An area's facts (`EE_AI_UNITS_HOST_AREA_INFO`, `AREA_POINT`).
+/// An area's facts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeAiUnitsArea {
     pub id: i32,
@@ -1498,7 +1406,7 @@ pub struct EeAiUnitsArea {
     pub y: i32,
 }
 
-/// `EE_AI_UNITS_HOST_AREA_PICK`: `kind` 0 the land's forests, 1 its hills (those whose hull holds (x, y) or comes
+/// Area choice: `kind` 0 the land's forests, 1 its hills (those whose hull holds (x, y) or comes
 /// within r tiles), 2 its choke points (the `r` nearest when r is above 0); the (pick mod count)-th one's random
 /// point
 #[derive(Clone, Copy, Debug, Default)]

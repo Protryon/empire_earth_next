@@ -1,8 +1,7 @@
 //! The computer players' trace lines beyond the decisions (EECPTrace.cpp before; lane A, round 3; docs/AI_RESEARCH.md
 //! §5): the stats lines every 30 game s, the losses' counters and the unit.death line, the income and the TEST ONLY
 //! spending, the real-time profile, the sim hash line every 10 game s, the computer players' share of the
-//! out-of-synch checksum and its TEST ONLY dump. A child module of `next_game` (its host and its reads); the
-//! continent manager's areas are read through one host op (`EE_AI_NEXT_HOST_AREAS`) Lane C can re-point.
+//! out-of-synch checksum and its TEST ONLY dump. A child module of `next_game`.
 
 use super::*;
 

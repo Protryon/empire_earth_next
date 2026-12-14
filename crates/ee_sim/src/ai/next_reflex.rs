@@ -2,7 +2,7 @@
 //! militia, the danger zones and the gatherers' flight from them, the naval flight. They act on the damage events
 //! (EEComputerPlayer::DamageTaken); ai.reflex turns them off and on for a seat. A child module of `next_game` (its
 //! host and its reads). The danger zones stay the computer player's member (`mDangerZones`), read and written
-//! through the host; the orders are the C++'s goal calls (`EE_AI_NEXT_HOST_ORDER`).
+//! through the host. Orders use the simulation's goal constructors.
 
 use super::*;
 
@@ -163,7 +163,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
         }
         if category == CAT_LAND_CITIZEN
             && rm_near(&u, x, y, MILITIA_RANGE)
-            && host(EE_AI_NEXT_HOST_CITIZEN_QUEUE, me, c.handle() as i64, 0, 0) == 0
+            && c.complex_fields().mCitizenBuildQueue.is_empty()
         {
             citizens.push(c);
             hp_sum += hp(&u) as f32;
@@ -314,7 +314,7 @@ pub(crate) fn ee_ai_next_note_danger(me: CpHandle, citizen: u64, attacker: u32) 
             militia(&g, &citizen, &foe); // (ai.reflex{militia = false}: a script's own militia instead)
             return;
         }
-        if host(EE_AI_NEXT_HOST_IS_HUMAN, CpHandle::NULL, foe.handle() as i64, 0, 0) == 0 && !experiment(me, c"flee") {
+        if foe.player().objects.mHumanPlayer.is_null() && !experiment(me, c"flee") {
             return;
         }
         let (cx, cy) = xy(&citizen);

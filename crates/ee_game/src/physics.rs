@@ -438,11 +438,6 @@ fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
     sys::ee_physcpp(op, p, &ai)
 }
 
-/// `inMessage->SetOriginatingSlot(slot)` (the per-unit interface's borrowed slot: ai_host.rs)
-pub(crate) fn set_originating_slot(message: P, slot: u8) {
-    crate::lle::nemsg::set_originating_slot(message, slot);
-}
-
 fn h(op: O, p: P, a: &[i64]) -> i64 {
     hf(op, p, a, &[])
 }

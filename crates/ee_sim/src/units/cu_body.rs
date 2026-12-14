@@ -1247,14 +1247,6 @@ pub mod game {
     use super::*;
     use std::os::raw::c_void;
 
-    /// complex unit `unit`'s `mCitizenBuildQueue.size()` (the next engine's citizen queue)
-    ///
-    /// # Safety
-    /// `unit` is a live complex unit handle (or 0).
-    pub fn citizen_queue_len(unit: u64) -> i64 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mCitizenBuildQueue.len() as i64).unwrap_or(0)
-    }
-
     /// the game's host (the other cu_* modules' extern functions use it too)
     #[derive(Default)]
     pub(crate) struct Game {

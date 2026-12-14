@@ -81,7 +81,7 @@ pub(crate) fn trace_out(player: CpHandle, manager: Option<&str>, event: &[u8], t
         l.truncate(end);
     }
     let c = std::ffi::CString::new(l).unwrap_or_default();
-    super::next_game::debug_and_log(player, &c);
+    super::next_game::debug_and_log(&c);
     true
 }
 
