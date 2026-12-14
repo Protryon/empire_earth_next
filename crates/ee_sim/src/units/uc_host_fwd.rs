@@ -608,7 +608,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // the weather's IsInStorm(the unit's tile, false, true)
         EE_UNITS_UC_IN_STORM => {
             let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY))?;
-            i64::from((crate::host::game().ee_units_g_in_storm)(tx, ty))
+            i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.in_snow([tx, ty])))
         }
         // `EEReplaceUnit(a, b, class c)` (uu_body.rs)
         EE_UNITS_UCB_REPLACE_UNIT => crate::units::uu_body::game::ee_units_ub_body(

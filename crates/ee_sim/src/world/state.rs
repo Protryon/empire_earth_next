@@ -70,7 +70,7 @@ pub struct World {
     // ---- the tech trees' nodes, epochs and node data (Arena<TechNodeId, _>, Arena<TechDataId, _>) ----
     /// Outlives a game ([`World::clear`] keeps it): the database's tree is loaded once.
     tech: crate::tech::store::TechStore,
-    pub(crate) calamities: std::sync::Arc<crate::tech::calamity_record::Calamities>,
+    pub(crate) environment: std::sync::Arc<crate::world::environment::Environment>,
 
     // ---- Wave 4 Lane 1: owned stores folded from legacy module globals ----
     /// Owned `EEDoppelganger` / `EEComplexDoppelganger` objects, addressed by [`DoppelgangerId`].
@@ -210,7 +210,7 @@ impl Default for World {
             units: Units::new(),
             collision: CollisionStore::new(),
             tech: crate::tech::store::TechStore::default(),
-            calamities: Default::default(),
+            environment: Default::default(),
             doppelgangers: Arena::new(),
             ghosts: Arena::new(),
             atcs: Arena::new(),

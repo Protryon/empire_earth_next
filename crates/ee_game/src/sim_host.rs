@@ -77,7 +77,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gamecpp_civ_add_upgrades: crate::civilization::ee_gamecpp_civ_add_upgrades,
     ee_gamecpp_tech_resource_costs: crate::tech_tree::host::resource_costs,
     ee_gamecpp_tech_obj_cost: crate::tech_tree::objects::ee_gamecpp_tech_obj_cost,
-    ee_units_g_in_storm: crate::gamecpp::unit_map::ee_units_g_in_storm,
     ee_gamecpp_fx_place_impact_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_impact_decal,
     ee_gamecpp_fx_place_track_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_track_decal,
     ee_gamecpp_mx_sight: crate::gamecpp::map_more::ee_gamecpp_mx_sight,

@@ -404,8 +404,12 @@ pub fn contagion_create(functor: P, c: P, target: P) -> i32 {
 // ---- EECalamityManager
 
 use ee_sim::tech::calamity_record::Calamities;
-use ee_sim::world::game_hooks::calamities;
+use ee_sim::world::game_hooks::environment;
 use std::sync::Arc;
+
+fn calamities() -> Option<Arc<Calamities>> {
+    environment().map(|env| Arc::clone(&env.calamities))
+}
 
 /// Legacy callers use the world's index address as an identity token. It
 /// is never dereferenced, and is unavailable before database startup.

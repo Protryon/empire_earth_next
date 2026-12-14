@@ -310,7 +310,7 @@ pub(crate) fn upd_read_fwd(ctx: &EeUnitsUpdateContext, code: i32) -> Option<i64>
         }
         // the calamity manager's `IsCalamityActive(0x17)`
         crate::units::update::EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE => {
-            i64::from(crate::world::game_hooks::calamities().is_some_and(|index| index.is_active(0x17)))
+            i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.calamities.is_active(0x17)))
         }
         // units round 21 (fork E): `gPhysics->GetRandom()` (its bits)
         EE_UNITS_ACT_R_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),

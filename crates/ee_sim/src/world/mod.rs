@@ -11,6 +11,7 @@ pub mod check;
 pub mod cxx;
 /// cbindgen:ignore
 pub mod effects;
+pub mod environment;
 /// cbindgen:ignore
 pub mod game_hooks;
 pub mod goal;

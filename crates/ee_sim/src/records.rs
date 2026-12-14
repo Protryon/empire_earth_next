@@ -106,7 +106,7 @@ pub use crate::units::kinds::{
 // - [`EeGameStateFields`]: `EEGameState`'s plain members (its second base, after `TSLockable`); the options, the map
 //   centre last; the checksum and the file spec stay C++ members;
 // - [`EeServerFields`], [`EeClientFields`]: the session objects' plain tails (votes, loads, selection ids, flags);
-// - [`EeEnvironmentFields`]: the weather manager's numbers and its storms (a Rust vector, gamecpp weather.rs).
+// - [`EeEnvironmentFields`]: the weather manager's numbers. Storms live in the world's environment.
 
 use crate::world::cxx as x;
 use ee_base::math::types as m;
@@ -331,9 +331,6 @@ pub struct EeEnvironmentFields {
     /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
     pub mC18: m::GeColor,
     pub mC24: m::GeColor,
-    /// the storms (was `std::vector<EEEMStorm*> mStorms`): a `Box<Vec<_>>` of ee_game gamecpp weather.rs' storms,
-    /// 0 until the first one (game core round 25)
-    pub mStorms: usize,
 }
 
 impl Default for EeGameStateFields {

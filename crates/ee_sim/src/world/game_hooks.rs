@@ -3,7 +3,7 @@
 //! to the explicit APIs. Optional queries can use [`try_with_world`] before registration.
 
 use crate::app::capture::Recording;
-use crate::tech::calamity_record::Calamities;
+use crate::world::environment::Environment;
 use std::cell::{Cell, RefCell, RefMut};
 use std::panic::Location;
 use std::sync::{Arc, OnceLock};
@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 pub enum ReadRequest<'a> {
     State(&'a mut dyn FnMut(&crate::World)),
     Recording(&'a mut Option<Arc<Recording>>),
-    Calamities(&'a mut Option<Arc<Calamities>>),
+    Environment(&'a mut Option<Arc<Environment>>),
 }
 
 pub type WorldReadHook = fn(&'static Location<'static>, ReadRequest<'_>);
@@ -90,15 +90,15 @@ pub(super) fn hooks() -> Option<&'static GameHooks> {
 /// A query only clones a session handle. The game never receives a borrow
 /// of the index while running its media or capture callbacks.
 #[track_caller]
-pub fn calamities() -> Option<Arc<Calamities>> {
+pub fn environment() -> Option<Arc<Environment>> {
     if let Some(game) = hooks() {
         let mut index = None;
-        (game.world_read)(Location::caller(), ReadRequest::Calamities(&mut index));
+        (game.world_read)(Location::caller(), ReadRequest::Environment(&mut index));
         return index;
     }
     #[cfg(any(test, feature = "test-world"))]
     {
-        TEST_WORLD.with(|access| Some(access.calamities()))
+        TEST_WORLD.with(|access| Some(access.environment()))
     }
     #[cfg(not(any(test, feature = "test-world")))]
     {
@@ -139,7 +139,7 @@ thread_local! {
 /// world. A nested call must fail before it can observe the borrowed state.
 pub struct WorldAccess {
     recording: Arc<Recording>,
-    calamities: Arc<Calamities>,
+    environment: Arc<Environment>,
     world: RefCell<crate::World>,
     caller: Cell<&'static Location<'static>>,
 }
@@ -148,7 +148,7 @@ impl WorldAccess {
     pub fn new(world: crate::World) -> Self {
         Self {
             recording: Arc::clone(&world.recording),
-            calamities: Arc::clone(&world.calamities),
+            environment: Arc::clone(&world.environment),
             world: RefCell::new(world),
             caller: Cell::new(Location::caller()),
         }
@@ -160,8 +160,8 @@ impl WorldAccess {
     }
 
     /// The database index is also used by game services during a World borrow.
-    pub fn calamities(&self) -> Arc<Calamities> {
-        Arc::clone(&self.calamities)
+    pub fn environment(&self) -> Arc<Environment> {
+        Arc::clone(&self.environment)
     }
 
     /// Read this owner directly, without consulting registered hooks.

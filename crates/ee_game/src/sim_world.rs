@@ -282,7 +282,7 @@ pub(crate) fn read_request(caller: &'static Location<'static>, request: ee_sim::
     match request {
         ReadRequest::State(f) => with_world_at(caller, f),
         ReadRequest::Recording(slot) => *slot = Some(cell().world.lock().recording()),
-        ReadRequest::Calamities(slot) => *slot = Some(cell().world.lock().calamities()),
+        ReadRequest::Environment(slot) => *slot = Some(cell().world.lock().environment()),
     }
 }
 

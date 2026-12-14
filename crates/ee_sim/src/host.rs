@@ -90,7 +90,6 @@ pub struct GameHost {
     /// Food through iron in resource order, before the computer player's scaling.
     pub ee_gamecpp_tech_resource_costs: fn(crate::ids::TechNodeId, i32) -> [i32; 5],
     pub ee_gamecpp_tech_obj_cost: fn(crate::ids::TechNodeId, i32, i32, f32) -> i32,
-    pub ee_units_g_in_storm: fn(i32, i32) -> bool,
     /// The decals (gamecpp effect_host.rs), the map's sight (map_more.rs)
     pub ee_gamecpp_fx_place_impact_decal: fn(*mut c_void, *const Ge3DPoint),
     pub ee_gamecpp_fx_place_track_decal: fn(*mut c_void),
