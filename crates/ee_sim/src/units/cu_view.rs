@@ -171,7 +171,7 @@ impl U {
 
 /// `a->mPlayer->mEnemies[b->mPlayer->GetPlayerID()]` of two units (the players' records in place)
 pub(crate) fn units_enemy_state(a: u64, b: u64) -> u32 {
-    crate::world::game_hooks::with_world(|w| Query::Stance(b).get(w, a) as u32)
+    Query::Stance(b).live(a) as u32
 }
 
 /// `kUnitCategorySubmergedNaval`, `kUnitCategorySeaAnimal`, `kActionUnderAttack`
@@ -216,11 +216,9 @@ pub(crate) fn game_time() -> i64 {
 /// As the host's: `unit` is the live complex unit of the body (0 for the pool's statements), `a` the statement's
 /// object, on the simulation thread inside the C++ member that handed over the unit.
 pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    use crate::units::cu_records::{Access, Statement};
     // Decode before borrowing. Calls into goals, media or the host must remain
     // outside this branch so that a callback can freely re-enter the world.
     enum Read {
-        Record(u64, Query),
         NumPlayers,
         Player(usize),
         ComplexScale,
@@ -229,39 +227,30 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         Projectile,
         BuildQueueIndex,
     }
-    let access = if op == EE_UNITS_CU_AFFECTING_KEEP_STRONGEST {
+    if op == EE_UNITS_CU_AFFECTING_KEEP_STRONGEST {
         use crate::units::cu_records::{Change, Field};
         let kept = crate::world::game_hooks::area_records().replace_affecting(unit);
-        Some(Access::Write(unit, Change::Field(Field::ReplaceAffecting(kept))))
-    } else {
-        (Statement { op, unit, a, b, c }).decode()
-    };
-    let read = match access {
-        Some(Access::Write(handle, change)) => {
-            return Some(crate::world::game_hooks::with_world_mut(|w| change.apply(w, handle)));
-        }
-        Some(Access::Read(handle, query)) => Some(Read::Record(handle, query)),
-        None => match op {
-            EE_UNITS_CU_NUM_PLAYERS => Some(Read::NumPlayers),
-            EE_UNITS_CU_PLAYER_AT => Some(Read::Player(Some(usize::from(b as u16)).filter(|&i| i < 17)?)),
-            EE_UNITS_CUM_SCALE_OF => Some(Read::ComplexScale),
-            EE_UNITS_CU_COMMAND_OR_ZERO => Some(Read::ComplexCommand),
-            EE_UNITS_CU_CHECKSUM_LOCATION => Some(Read::ComplexLocation(match b {
-                0 => 0,
-                1 => 1,
-                _ => 2,
-            })),
-            EE_UNITS_CU_PROJECTILE_CLASS => Some(Read::Projectile),
-            EE_UNITS_CU_BUILD_QUEUE_FIND => Some(Read::BuildQueueIndex),
-            _ => None,
-        },
+        return Some(Change::Field(Field::ReplaceAffecting(kept)).commit(unit));
+    }
+    let read = match op {
+        EE_UNITS_CU_NUM_PLAYERS => Some(Read::NumPlayers),
+        EE_UNITS_CU_PLAYER_AT => Some(Read::Player(Some(usize::from(b as u16)).filter(|&i| i < 17)?)),
+        EE_UNITS_CUM_SCALE_OF => Some(Read::ComplexScale),
+        EE_UNITS_CU_COMMAND_OR_ZERO => Some(Read::ComplexCommand),
+        EE_UNITS_CU_CHECKSUM_LOCATION => Some(Read::ComplexLocation(match b {
+            0 => 0,
+            1 => 1,
+            _ => 2,
+        })),
+        EE_UNITS_CU_PROJECTILE_CLASS => Some(Read::Projectile),
+        EE_UNITS_CU_BUILD_QUEUE_FIND => Some(Read::BuildQueueIndex),
+        _ => None,
     };
     if let Some(read) = read {
         return Some(crate::world::game_hooks::with_world(|w| {
             let units = w.units();
             let complex = |handle| rec::unit_in(w, handle).and_then(|x| x.unit.mComplexUnit);
             match read {
-                Read::Record(handle, query) => query.get(w, handle),
                 Read::NumPlayers => {
                     crate::world::WorldView::from_world(w).map_or(0, |v| ulong(v.rts().get().mNumPlayers))
                 }
