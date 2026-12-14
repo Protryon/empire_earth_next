@@ -1467,6 +1467,17 @@ mod tests {
     }
 
     #[test]
+    fn absent_graphic_has_no_model_tags_or_parts() {
+        let part = graphic_part(0, 0, Tags::WeaponWithTurrets);
+        assert!(part.model.is_none());
+        assert_eq!(part.tag_count, None);
+        assert!(part.points.is_empty());
+        assert!(graphic_turret(0, 0).is_none());
+        assert_eq!(graphic_part_count(0, true), 0);
+        assert_eq!(graphic_part_count(0, false), 0);
+    }
+
+    #[test]
     fn graphic_part_reads_one_animation_and_survives_teardown() {
         let mut row = graphic_new(Box::new(std::array::from_fn(|_| Box::<[u8]>::default())));
         let model = ModelHandle::new(2, std::num::NonZeroU32::MIN);
