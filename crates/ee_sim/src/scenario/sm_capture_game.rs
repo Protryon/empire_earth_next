@@ -59,12 +59,23 @@ impl<T: CaptureRead> CaptureWorld for Game<T> {
         let e = core::ptr::with_exposed_provenance_mut(object as usize);
         let file = core::ptr::from_mut(file).cast();
         let (major, minor) = ((version >> 32) as u32, version as u32);
+        use super::stream::{record_io, ScenarioElementKind};
+        let save = |kind| {
+            record_io(
+                kind,
+                crate::ids::ScenarioElementId::from_raw(object).expect("live captured element"),
+                ee_base::fs::CppFile(file),
+                major,
+                minor,
+                true,
+            )
+        };
         i64::from(match kind {
-            CaptureSave::Trigger => ee_scenario_en_trigger_io(e, file, true),
-            CaptureSave::Condition => ee_scenario_en_condition_io(e, file, true),
-            CaptureSave::Effect => ee_scenario_en_effect_io(e, file, major, minor, true),
-            CaptureSave::Object => ee_scenario_en_object_io(e, file, major, minor, true),
-            CaptureSave::Area => ee_scenario_en_area_io(e, file, true),
+            CaptureSave::Trigger => save(ScenarioElementKind::Triggers),
+            CaptureSave::Condition => save(ScenarioElementKind::Conditions),
+            CaptureSave::Effect => save(ScenarioElementKind::Effects),
+            CaptureSave::Object => save(ScenarioElementKind::Objects),
+            CaptureSave::Area => save(ScenarioElementKind::Areas),
             CaptureSave::Manager => ee_scenario_en_manager_save(e, file, major, minor),
             CaptureSave::Groups => crate::scenario::world_views::write_world(|w| {
                 w.player_by_handle_mut(object).map_or(0, |pl| {

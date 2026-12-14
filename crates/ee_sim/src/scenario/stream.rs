@@ -1,60 +1,17 @@
-//! Scenario saves use the file's typed scalar reads and writes. The record callback handles
-//! strings, id lists, manager entries and nested records by slot.
+//! Scenario streams carry a file, a typed record target, and the save version.
+//! Nested records borrow their fields only for the duration of each read or write.
 
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use super::lists::{
+    EE_SCENARIO_LIST_AREAS, EE_SCENARIO_LIST_CONDITIONS, EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_OBJECTS,
+    EE_SCENARIO_LIST_PENDING, EE_SCENARIO_LIST_TRIGGERS,
+};
+use super::{save, store};
+use crate::ids::{ScenarioElementId, ScenarioManagerId};
+use crate::world::unit_arrays::VecMember;
 use ee_base::fs::{CppFile, FsFile};
-use std::ffi::c_void;
-
-/// `FSFile::Read(unsigned long&)` into `*value`.
-pub const EE_SCENARIO_IO_READ_ULONG: u32 = 0;
-/// `FSFile::Write(const unsigned long&)` of `*value`.
-pub const EE_SCENARIO_IO_WRITE_ULONG: u32 = 4;
-/// `UWideString::Load` of the object's string `slot`.
-pub const EE_SCENARIO_IO_LOAD_STRING: u32 = 8;
-/// `UWideString::Save` of the object's string `slot`.
-pub const EE_SCENARIO_IO_SAVE_STRING: u32 = 9;
-/// The object's id list `slot`: `clear()`.
-pub const EE_SCENARIO_IO_LIST_CLEAR: u32 = 10;
-/// The object's id list `slot`: `push_back(*value)` (an `unsigned long`).
-pub const EE_SCENARIO_IO_LIST_PUSH: u32 = 11;
-/// The object's id list `slot`: its `size()` into `*value` (an `unsigned long`).
-pub const EE_SCENARIO_IO_LIST_COUNT: u32 = 12;
-/// The object's id list `slot`: element `index` into `*value` (an `unsigned long`).
-pub const EE_SCENARIO_IO_LIST_AT: u32 = 13;
-/// The trigger's entries `slot` (0 conditions, 1 effects): their number into `*value` (an `unsigned long`).
-pub const EE_SCENARIO_IO_ENTRY_COUNT: u32 = 14;
-/// The trigger's entry `index` of `slot` into `*value` (an [`EeScenarioEntry`]).
-pub const EE_SCENARIO_IO_ENTRY_AT: u32 = 15;
-/// The trigger's entry `index` of `slot` set from `*value` (an [`EeScenarioEntry`]): `SetCondition(index, first,
-/// value)` then `SetConditionOperator(index, op)`, or `SetEffect(index, first, value)` then `SetEffectOperator`.
-pub const EE_SCENARIO_IO_ENTRY_SET: u32 = 16;
-
-/// The manager's element list `slot` (`EE_SCENARIO_ELEMENT_*`): a new element read by its `Load` and kept as the
-/// original kept it (the result the element's).
-pub const EE_SCENARIO_IO_ELEMENT_LOAD: u32 = 17;
-/// The manager's element `index` of list `slot`: its `Save` (the result).
-pub const EE_SCENARIO_IO_ELEMENT_SAVE: u32 = 18;
-/// The manager's element list `slot`: its `size()` into `*value` (an `unsigned long`).
-pub const EE_SCENARIO_IO_ELEMENT_COUNT: u32 = 19;
-/// The manager's media strings: `Load` (`slot` 0) or `Save` (1).
-pub const EE_SCENARIO_IO_MEDIA: u32 = 20;
-/// The media strings' `Save(major, minor, file)` (`EE_SCENARIO_IO_MEDIA` is their `Load`).
-pub const EE_SCENARIO_IO_MEDIA_SAVE: u32 = 3000;
-/// The manager's dialog messages (`EESMLoadVector` / `EESMSaveVector`): `slot` 0 load, 1 save.
-pub const EE_SCENARIO_IO_MESSAGES: u32 = 21;
-/// The stream's trigger (`EESMTrigger*`) into `*value` (a pointer): the entries are its members'
-/// (trigger_members.rs). 32: manager_compose.rs's statements hold 22..31.
-pub const EE_SCENARIO_IO_TRIGGER: u32 = 32;
-
-/// The manager's element lists: triggers, conditions, effects, objects, areas, pending effects.
-pub const EE_SCENARIO_ELEMENT_TRIGGERS: u32 = 0;
-pub const EE_SCENARIO_ELEMENT_CONDITIONS: u32 = 1;
-pub const EE_SCENARIO_ELEMENT_EFFECTS: u32 = 2;
-pub const EE_SCENARIO_ELEMENT_OBJECTS: u32 = 3;
-pub const EE_SCENARIO_ELEMENT_AREAS: u32 = 4;
-pub const EE_SCENARIO_ELEMENT_PENDING: u32 = 5;
 
 /// Typed scenario element list identifier for [`Stream`] load/save operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,12 +27,12 @@ pub enum ScenarioElementKind {
 impl ScenarioElementKind {
     pub const fn code(self) -> u32 {
         match self {
-            Self::Triggers => EE_SCENARIO_ELEMENT_TRIGGERS,
-            Self::Conditions => EE_SCENARIO_ELEMENT_CONDITIONS,
-            Self::Effects => EE_SCENARIO_ELEMENT_EFFECTS,
-            Self::Objects => EE_SCENARIO_ELEMENT_OBJECTS,
-            Self::Areas => EE_SCENARIO_ELEMENT_AREAS,
-            Self::Pending => EE_SCENARIO_ELEMENT_PENDING,
+            Self::Triggers => EE_SCENARIO_LIST_TRIGGERS,
+            Self::Conditions => EE_SCENARIO_LIST_CONDITIONS,
+            Self::Effects => EE_SCENARIO_LIST_EFFECTS,
+            Self::Objects => EE_SCENARIO_LIST_OBJECTS,
+            Self::Areas => EE_SCENARIO_LIST_AREAS,
+            Self::Pending => EE_SCENARIO_LIST_PENDING,
         }
     }
 }
@@ -132,34 +89,177 @@ pub trait Stream {
     }
 }
 
-/// Typed argument for [`EeScenarioStream`] I/O callbacks.
-pub enum StreamArg<'a> {
-    None,
-    U32Ref(&'a mut u32),
-    U32(u32),
-    PtrRef(&'a mut *mut c_void),
-    Ptr(*mut c_void),
+enum StreamTarget<'a> {
+    Element(crate::ids::ScenarioElementId),
+    ManagerStrings(crate::ids::ScenarioManagerId),
+    ManagerMedia(crate::ids::ScenarioManagerId),
+    ManagerMessage(crate::ids::ScenarioManagerId, usize),
+    Media(&'a mut crate::scenario::elements::EESMMediaStrings),
 }
 
-/// The stream host: an I/O callback (`value` the typed field or local the operation reads or writes).
-pub struct EeScenarioStream<'a> {
-    pub(crate) file: CppFile,
-    pub io: &'a mut dyn FnMut(u32, u32, u32, StreamArg<'_>) -> i32,
+pub(super) struct EeScenarioStream<'a> {
+    file: CppFile,
+    target: StreamTarget<'a>,
+    major: u32,
+    minor: u32,
+}
+
+fn with_target_stream<R>(
+    file: CppFile,
+    target: StreamTarget<'_>,
+    major: u32,
+    minor: u32,
+    f: impl FnOnce(&mut EeScenarioStream<'_>) -> R,
+) -> R {
+    f(&mut EeScenarioStream { file, target, major, minor })
 }
 
 impl EeScenarioStream<'_> {
-    fn call(&mut self, op: u32, slot: u32, index: u32, value: StreamArg<'_>) -> i32 {
-        (self.io)(op, slot, index, value)
+    pub(super) fn for_manager(file: CppFile, mid: ScenarioManagerId, major: u32, minor: u32) -> Self {
+        Self { file, target: StreamTarget::ManagerStrings(mid), major, minor }
+    }
+    fn manager_id(&self) -> ScenarioManagerId {
+        let StreamTarget::ManagerStrings(id) = self.target else { panic!("expected manager stream") };
+        id
+    }
+    fn element_id(&self) -> ScenarioElementId {
+        let StreamTarget::Element(id) = self.target else { panic!("expected element stream") };
+        id
+    }
+    fn id_list<R: Default>(&mut self, f: impl FnOnce(&mut super::elements::EeScenarioObjectUnits) -> R) -> R {
+        store::with_element_mut(self.element_id(), |e| e.id_list_mut().map(f)).flatten().unwrap_or_default()
+    }
+    fn string(&mut self, slot: u32, save: bool) -> i32 {
+        use crate::wide_text::WideText;
+        let mut file = self.file;
+        let io_str = |s: &mut WideText, file: &mut CppFile| if save { s.save(file) } else { s.load(file) };
+        match &mut self.target {
+            StreamTarget::Element(id) => {
+                store::with_element_mut(*id, |elem| elem.string_mut(slot).map_or(0, |s| io_str(s, &mut file)))
+                    .unwrap_or(0)
+            }
+            StreamTarget::ManagerStrings(mid) => store::with_manager_mut(*mid, |mgr| {
+                let s = if slot == 0 { &mut mgr.data.mExportFileName } else { &mut mgr.data.mLastChatText };
+                io_str(s, &mut file)
+            })
+            .unwrap_or(0),
+            StreamTarget::ManagerMedia(mid) => store::with_manager_mut(*mid, |mgr| {
+                // The save stream has seven fields. Trigger text sections use a different order.
+                io_str(mgr.media_strings.string(slot as usize), &mut file)
+            })
+            .unwrap_or(0),
+            StreamTarget::ManagerMessage(mid, msg_idx) => {
+                let msg_idx = *msg_idx;
+                store::with_manager_mut(*mid, |mgr| {
+                    let msg = &mut mgr.messages.as_mut_slice()[msg_idx];
+                    let s = if slot == 0 { &mut msg.mText } else { &mut msg.mSound };
+                    io_str(s, &mut file)
+                })
+                .unwrap_or(0)
+            }
+            StreamTarget::Media(media) => io_str(media.string(slot as usize), &mut file),
+        }
     }
 }
 
-impl EeScenarioStream<'_> {
-    /// The stream's trigger (`EE_SCENARIO_IO_TRIGGER`).
-    fn trigger(&mut self) -> crate::ids::ScenarioElementId {
-        let mut t: *mut c_void = std::ptr::null_mut();
-        self.call(EE_SCENARIO_IO_TRIGGER, 0, 0, StreamArg::PtrRef(&mut t));
-        crate::ids::ScenarioElementId::from_raw(t as usize as u64).expect("live trigger")
+/// Save or load just one element, committing partial fields even if the file ended early.
+pub(super) fn record_io(
+    kind: ScenarioElementKind,
+    id: ScenarioElementId,
+    file: CppFile,
+    major: u32,
+    minor: u32,
+    save: bool,
+) -> i32 {
+    with_target_stream(file, StreamTarget::Element(id), major, minor, |stream| match kind {
+        ScenarioElementKind::Conditions => {
+            let mut fields = store::with_condition(id, |r| r.mFields).expect("live condition");
+            let result =
+                if save { save::condition_save(stream, &fields) } else { save::condition_load(stream, &mut fields) };
+            if !save {
+                store::with_condition_mut(id, |r| r.mFields = fields);
+            }
+            result
+        }
+        ScenarioElementKind::Effects | ScenarioElementKind::Pending => {
+            let mut fields = store::with_effect(id, |r| r.mFields).expect("live effect");
+            let result = if save {
+                save::effect_save(stream, &fields, major, minor)
+            } else {
+                save::effect_load(stream, &mut fields, major, minor)
+            };
+            if !save {
+                store::with_effect_mut(id, |r| r.mFields = fields);
+            }
+            result
+        }
+        ScenarioElementKind::Objects => {
+            let mut fields = store::with_object(id, |r| r.mFields).expect("live object");
+            let result = if save {
+                save::object_save(stream, &fields, minor)
+            } else {
+                save::object_load(stream, &mut fields, major, minor)
+            };
+            if !save {
+                store::with_object_mut(id, |r| r.mFields = fields);
+            }
+            result
+        }
+        ScenarioElementKind::Triggers => {
+            let mut fields = store::with_trigger(id, |r| r.mFields).expect("live trigger");
+            let result =
+                if save { save::trigger_save(stream, &fields) } else { save::trigger_load(stream, &mut fields) };
+            if !save {
+                store::with_trigger_mut(id, |r| r.mFields = fields);
+            }
+            result
+        }
+        ScenarioElementKind::Areas => {
+            let mut fields = store::with_area(id, |r| r.mFields.save_record()).expect("live area");
+            let result = if save { save::area_save(stream, &fields) } else { save::area_load(stream, &mut fields) };
+            store::with_area_mut(id, |r| r.mFields.store_save_record(&fields));
+            result
+        }
+    })
+}
+
+pub(super) fn media_io(media: &mut super::elements::EESMMediaStrings, file: CppFile, save: bool) -> i32 {
+    with_target_stream(file, StreamTarget::Media(media), 0, 0, |stream| save::strings(stream, 7, save))
+}
+
+/// `EESMDialogMessage::Load` / `Save` for a manager's message at `index`.
+fn manager_message_io(
+    mid: crate::ids::ScenarioManagerId,
+    index: usize,
+    file: CppFile,
+    (major, minor): (u32, u32),
+    save: bool,
+) -> i32 {
+    let mut n = store::with_manager(mid, |mgr| {
+        let message = &mgr.messages.as_slice()[index];
+        save::MessageNumbers {
+            scroll_speed: message.mFields.mScrollSpeed,
+            unit_type: message.mFields.mUnitType,
+            duration: message.mFields.mDuration,
+            unit_id: message.mFields.mUnitID,
+            cinematic: message.mFields.mIsCinematic,
+        }
+    })
+    .expect("live manager");
+    let r = with_target_stream(file, StreamTarget::ManagerMessage(mid, index), major, minor, |t| {
+        save::message_io(t, &mut n, major, minor, save)
+    });
+    if !save {
+        store::with_manager_mut(mid, |mgr| {
+            let message = &mut mgr.messages.as_mut_slice()[index];
+            message.mFields.mScrollSpeed = n.scroll_speed;
+            message.mFields.mUnitType = n.unit_type;
+            message.mFields.mDuration = n.duration;
+            message.mFields.mUnitID = n.unit_id;
+            message.mFields.mIsCinematic = n.cinematic;
+        });
     }
+    r
 }
 
 impl Stream for EeScenarioStream<'_> {
@@ -188,65 +288,90 @@ impl Stream for EeScenarioStream<'_> {
         self.file.write_bool(value)
     }
     fn load_string(&mut self, slot: u32) -> i32 {
-        self.call(EE_SCENARIO_IO_LOAD_STRING, slot, 0, StreamArg::None)
+        self.string(slot, false)
     }
     fn save_string(&mut self, slot: u32) -> i32 {
-        self.call(EE_SCENARIO_IO_SAVE_STRING, slot, 0, StreamArg::None)
+        self.string(slot, true)
     }
-    fn list_clear(&mut self, slot: u32) {
-        self.call(EE_SCENARIO_IO_LIST_CLEAR, slot, 0, StreamArg::None);
+    fn list_clear(&mut self, _slot: u32) {
+        self.id_list(|v| v.clear());
     }
-    fn list_push(&mut self, slot: u32, value: u32) {
-        self.call(EE_SCENARIO_IO_LIST_PUSH, slot, 0, StreamArg::U32(value));
+    fn list_push(&mut self, _slot: u32, value: u32) {
+        self.id_list(|v| v.push(value));
     }
-    fn list_count(&mut self, slot: u32) -> u32 {
-        let mut value: u32 = 0;
-        self.call(EE_SCENARIO_IO_LIST_COUNT, slot, 0, StreamArg::U32Ref(&mut value));
-        value
+    fn list_count(&mut self, _slot: u32) -> u32 {
+        self.id_list(|v| v.len() as u32)
     }
-    fn list_at(&mut self, slot: u32, index: u32) -> u32 {
-        let mut value: u32 = 0;
-        self.call(EE_SCENARIO_IO_LIST_AT, slot, index, StreamArg::U32Ref(&mut value));
-        value
+    fn list_at(&mut self, _slot: u32, index: u32) -> u32 {
+        self.id_list(|v| v.as_slice()[index as usize])
     }
     fn entry_count(&mut self, slot: u32) -> u32 {
-        let t = self.trigger();
+        let t = self.element_id();
         super::store::with(|s| s.entry_count(t, super::trigger_members::TriggerList::from_slot(slot))) as u32
     }
     fn entry_at(&mut self, slot: u32, index: u32) -> EeScenarioEntry {
-        let t = self.trigger();
+        let t = self.element_id();
         super::store::with(|s| s.trigger_entry(t, super::trigger_members::TriggerList::from_slot(slot), index as usize))
     }
     fn entry_set(&mut self, slot: u32, index: u32, entry: EeScenarioEntry) {
-        let t = self.trigger();
+        let t = self.element_id();
         super::store::with_mut(|s| {
             s.put_trigger_entry(t, super::trigger_members::TriggerList::from_slot(slot), index as usize, entry)
         });
     }
     fn element_load(&mut self, kind: ScenarioElementKind) -> i32 {
-        // composed of the C++'s single statements (manager_compose.rs)
-        crate::scenario::manager_compose::element_load(
-            &mut |op, slot, index, value| self.call(op, slot, index, value),
-            kind.code(),
-        )
+        use super::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
+        let id = store::new_element(kind.code()).expect("valid scenario list");
+        let result = record_io(kind, id, self.file, self.major, self.minor, false);
+        // The original drops conditions on object zero, and restores pending
+        // effects only for saved games. Failed reads still free the new record.
+        let keep = result == 0
+            && match kind {
+                ScenarioElementKind::Conditions => !store::with_condition(id, |c| {
+                    c.mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32 && c.mFields.mObjectIndex == 0
+                })
+                .unwrap_or(false),
+                ScenarioElementKind::Pending => !store::with(store::ScenarioStore::loading_scenario),
+                _ => true,
+            };
+        if keep {
+            store::with_manager_mut(self.manager_id(), |mgr| mgr.lists.list_mut(kind.code()).push(id));
+        } else {
+            store::remove_element(id);
+        }
+        result
     }
     fn element_save(&mut self, kind: ScenarioElementKind, index: u32) -> i32 {
-        self.call(EE_SCENARIO_IO_ELEMENT_SAVE, kind.code(), index, StreamArg::None)
+        let id = store::with_manager(self.manager_id(), |mgr| mgr.lists.list(kind.code())[index as usize])
+            .expect("live manager");
+        record_io(kind, id, self.file, self.major, self.minor, true)
     }
     fn element_count(&mut self, kind: ScenarioElementKind) -> u32 {
-        let mut value: u32 = 0;
-        self.call(EE_SCENARIO_IO_ELEMENT_COUNT, kind.code(), 0, StreamArg::U32Ref(&mut value));
-        value
+        store::with_manager(self.manager_id(), |mgr| mgr.lists.list(kind.code()).len() as u32).unwrap_or(0)
     }
     fn media(&mut self, save: bool) -> i32 {
-        let op = if save { EE_SCENARIO_IO_MEDIA_SAVE } else { EE_SCENARIO_IO_MEDIA };
-        self.call(op, 0, 0, StreamArg::None)
+        with_target_stream(self.file, StreamTarget::ManagerMedia(self.manager_id()), 0, 0, |stream| {
+            save::strings(stream, 7, save)
+        })
     }
     fn messages(&mut self, save: bool) -> i32 {
-        crate::scenario::manager_compose::messages(
-            &mut |op, slot, index, value| self.call(op, slot, index, value),
-            save,
-        )
+        let mid = self.manager_id();
+        let mut count = 0;
+        let mut result = if save {
+            count = store::with_manager(mid, |mgr| mgr.messages.len() as u32).unwrap_or(0);
+            self.write_ulong(count)
+        } else {
+            let r = self.read_ulong(&mut count);
+            store::with_manager_mut(mid, |mgr| mgr.messages.resize(count as usize));
+            r
+        };
+        for index in 0..count {
+            if result != 0 {
+                break;
+            }
+            result = manager_message_io(mid, index as usize, self.file, (self.major, self.minor), save);
+        }
+        result
     }
 }
 
@@ -569,7 +694,8 @@ mod tests {
         use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
         let mut memory = EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1));
         let file = CppFile(std::ptr::from_mut(&mut memory).cast());
-        let mut stream = EeScenarioStream { file, io: &mut |_, _, _, _| unreachable!() };
+        let mid = store::new_manager();
+        let mut stream = EeScenarioStream::for_manager(file, mid, 1, 0);
         assert_eq!(stream.write_ulong(0x81234567), 0);
         assert_eq!(stream.write_long(-2), 0);
         assert_eq!(stream.write_float(1.25), 0);
@@ -590,19 +716,122 @@ mod tests {
         assert_eq!(stream.read_bool(&mut flag), 0);
         assert!(!flag);
         assert_ne!(stream.read_long(&mut i), 0);
+        store::remove_manager(mid);
+    }
+
+    fn scenario_file(test: impl FnOnce(&mut EeScenarioStream<'_>, ScenarioManagerId)) {
+        use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
+        let mut memory = EeFsMemFileObj::new(EeFsMemFile::new(1024, true, 1));
+        let file = CppFile(std::ptr::from_mut(&mut memory).cast());
+        let mid = store::new_manager();
+        test(&mut EeScenarioStream::for_manager(file, mid, 1, 300), mid);
+        store::remove_manager(mid);
     }
 
     #[test]
-    fn the_media_strings_load_and_save_are_two_operations() {
-        let mut log: Vec<(u32, u32)> = Vec::new();
-        let mut io = |op: u32, slot: u32, _index: u32, _value: StreamArg<'_>| {
-            log.push((op, slot));
-            0
-        };
-        let mut s = EeScenarioStream { file: CppFile(std::ptr::null_mut()), io: &mut io };
-        s.media(false);
-        s.media(true);
-        assert_eq!(log, vec![(EE_SCENARIO_IO_MEDIA, 0), (EE_SCENARIO_IO_MEDIA_SAVE, 0)]);
+    fn media_uses_all_seven_strings_in_save_order() {
+        scenario_file(|s, mid| {
+            store::with_manager_mut(mid, |mgr| {
+                mgr.media_strings.mAftermath.assign_str("A");
+                mgr.media_strings.mHints.assign_str("H");
+                mgr.media_strings.mMapFile.assign_str("X");
+            });
+            assert_eq!(s.media(true), 0);
+            let mut expected = vec![2, 0, 0, 0, b'A', 0, 2, 0, 0, 0, b'H', 0];
+            expected.extend([1, 0, 0, 0, 0].repeat(4));
+            expected.extend([2, 0, 0, 0, b'X', 0]);
+            assert_eq!(s.file.set_position(0, 0, false), 0);
+            let mut read = vec![0; expected.len()];
+            assert_eq!(s.file.read_bytes(&mut read).0, 0);
+            assert_eq!(read, expected);
+            // Standalone campaign media uses the same bytes as a manager record.
+            let mut media = super::super::elements::EESMMediaStrings::new();
+            assert_eq!(s.file.set_position(0, 0, false), 0);
+            assert_eq!(media_io(&mut media, s.file, false), 0);
+            assert_eq!(media.mAftermath.bytes(), b"A");
+            assert_eq!(media.mHints.bytes(), b"H");
+            assert_eq!(media.mMapFile.bytes(), b"X");
+            media.destroy();
+            store::with_manager_mut(mid, |m| m.media_strings.mHints.assign_str("changed"));
+            assert_eq!(s.file.set_position(0, 0, false), 0);
+            assert_eq!(s.media(false), 0);
+            store::with_manager(mid, |m| assert_eq!(m.media_strings.mHints.bytes(), b"H"));
+        });
+    }
+
+    #[test]
+    fn elements_keep_valid_triggers_and_drop_object_zero_and_scenario_pending() {
+        use ScenarioElementKind::*;
+        for (kind, scenario, keep) in
+            [(Triggers, true, true), (Conditions, false, false), (Pending, true, false), (Pending, false, true)]
+        {
+            scenario_file(|s, _| {
+                let id = store::new_element(kind.code()).unwrap();
+                if kind == Conditions {
+                    store::with_condition_mut(id, |c| {
+                        c.mFields.mType = super::super::ids::EE_SCENARIO_SM_CONDITION_OBJECT as u32;
+                        c.mFields.mObjectIndex = 0;
+                    });
+                } else if kind == Triggers {
+                    use super::super::trigger_members::TriggerList;
+                    store::with_mut(|store| {
+                        store.set_trigger_condition(id, 0, true, 8);
+                        store.set_trigger_operator(id, TriggerList::Effects, 0, 1);
+                        store.set_trigger_effect(id, 1, u32::MAX, 17);
+                    });
+                }
+                assert_eq!(record_io(kind, id, s.file, s.major, s.minor, true), 0);
+                store::remove_element(id);
+                assert_eq!(s.file.set_position(0, 0, false), 0);
+                assert_eq!(store::during_load(scenario, || s.element_load(kind)), 0);
+                assert_eq!(s.element_count(kind), u32::from(keep));
+                if kind == Triggers {
+                    let mid = s.manager_id();
+                    let loaded = store::with_manager(mid, |m| m.lists.list(kind.code())[0]).unwrap();
+                    store::with(|store| {
+                        use super::super::trigger_members::TriggerList;
+                        assert_eq!(
+                            store.trigger_entry(loaded, TriggerList::Conditions, 0),
+                            EeScenarioEntry { first: 1, value: 8, op: 0 }
+                        );
+                        assert_eq!(
+                            store.trigger_entry(loaded, TriggerList::Effects, 1),
+                            EeScenarioEntry { first: u32::MAX, value: 17, op: 0 }
+                        );
+                    });
+                }
+                assert_ne!(s.element_load(kind), 0);
+                assert_eq!(s.element_count(kind), u32::from(keep));
+            });
+        }
+    }
+
+    #[test]
+    fn messages_resize_first_then_stop_at_an_incomplete_record() {
+        scenario_file(|s, mid| {
+            store::with_manager_mut(mid, |m| {
+                m.messages.resize(1);
+                let msg = &mut m.messages.as_mut_slice()[0];
+                msg.mText.assign_str("dialog");
+                msg.mFields.mUnitType = 97;
+                msg.mFields.mIsCinematic = true;
+            });
+            assert_eq!(s.messages(true), 0);
+            assert_eq!(s.file.set_position(0, 0, false), 0);
+            // A three-message count followed by only the first complete record.
+            assert_eq!(s.write_ulong(3), 0);
+            assert_eq!(s.file.set_position(0, 0, false), 0);
+            store::with_manager_mut(mid, |m| m.messages.resize(0));
+            assert_ne!(s.messages(false), 0);
+            store::with_manager(mid, |m| {
+                let msgs = m.messages.as_slice();
+                assert_eq!(msgs.len(), 3);
+                assert_eq!(msgs[0].mText.bytes(), b"dialog");
+                assert_eq!(msgs[0].mFields.mUnitType, 97);
+                assert!(msgs[0].mFields.mIsCinematic);
+                assert_eq!(msgs[2].mFields.mScrollSpeed, -1);
+            });
+        });
     }
 
     #[test]

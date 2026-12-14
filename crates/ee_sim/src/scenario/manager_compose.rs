@@ -1,9 +1,5 @@
-//! The scenario manager's members and stream operations that were C++ statement sequences
-//! (Scenario Manager/EEScenarioManager.cpp; the scenario editor lane's round 4): the destructor, `AddV134Effect`,
-//! `SetTimedEffectHasRun`, `MoveCameraToStart`, `ObjectChanged`, the round's capture, and the save's element loads
-//! (`EESMLoadElement` and the dropped "object 0" conditions) and dialog message vector (`EESMLoadVector` /
-//! `EESMSaveVector`). Composed here of single C++ statements, in the C++'s order: the round host's
-//! (`EE_SCENARIO_ROUND_*` from 76, `RoundOp`) and the stream's (`EE_SCENARIO_IO_*` from 22, `EESMManagerIO`).
+//! Scenario manager teardown, timed effects, camera control and round capture.
+//! The save format and record filtering live in `stream`.
 
 // c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
@@ -11,7 +7,6 @@
 use std::ffi::c_void;
 
 use crate::scenario::round::{camera_step, EeScenarioRoundHost, Round, EE_SCENARIO_ROUND_CAPTURE};
-use crate::scenario::stream::*;
 
 // ---- the round host's statements (on the manager `m`)
 /// TEST ONLY: `EESMCaptureUpdate(m, a != 0)`.
@@ -37,69 +32,6 @@ pub const EE_SCENARIO_ROUND_LINE_START: u32 = 90;
 pub const EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD: u32 = 92;
 pub const EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED: u32 = 93;
 pub const EE_SCENARIO_ROUND_CAMERA_SET_START: u32 = 94;
-
-// ---- the stream's statements (`slot` an element list, `value` as each says)
-/// A new element of list `slot`: its handle into `*value` (a `void*`).
-pub const EE_SCENARIO_IO_ELEMENT_NEW: u32 = 22;
-/// The element `value` of list `slot`: its `Load` (the result), `push_back` onto the list, `delete`.
-pub const EE_SCENARIO_IO_ELEMENT_READ: u32 = 23;
-pub const EE_SCENARIO_IO_ELEMENT_KEEP: u32 = 24;
-pub const EE_SCENARIO_IO_ELEMENT_FREE: u32 = 25;
-/// `GetIsLoadingScenario()` (1/0).
-pub const EE_SCENARIO_IO_LOADING_SCENARIO: u32 = 26;
-/// The condition `value` names object 0 (`mType == kSMConditionObject && mObjectIndex == 0`; 1/0).
-pub const EE_SCENARIO_IO_CONDITION_OBJECT_ZERO: u32 = 27;
-/// The manager's `mMessages.size()` into `*value` (an `unsigned long`), `resize(*value)`, message `index`'s `Load`
-/// and `Save` (the result).
-pub const EE_SCENARIO_IO_MESSAGES_COUNT: u32 = 28;
-pub const EE_SCENARIO_IO_MESSAGES_RESIZE: u32 = 29;
-pub const EE_SCENARIO_IO_MESSAGE_LOAD: u32 = 30;
-pub const EE_SCENARIO_IO_MESSAGE_SAVE: u32 = 31;
-
-/// One stream statement: `io(op, slot, index, value)`.
-pub type Io<'a> = dyn FnMut(u32, u32, u32, crate::scenario::stream::StreamArg<'_>) -> i32 + 'a;
-
-/// A new element of list `kind` read by its `Load` and kept as the original kept it: a condition naming object 0
-/// is dropped, a pending effect kept only while a saved game (not a scenario) loads; freed when not kept. The
-/// result is the element's `Load`'s.
-pub fn element_load(io: &mut Io, kind: u32) -> i32 {
-    use crate::scenario::stream::StreamArg;
-    let mut element: *mut c_void = std::ptr::null_mut();
-    io(EE_SCENARIO_IO_ELEMENT_NEW, kind, 0, StreamArg::PtrRef(&mut element));
-    let r = io(EE_SCENARIO_IO_ELEMENT_READ, kind, 0, StreamArg::Ptr(element));
-    let mut keep = r == 0;
-    if keep && kind == EE_SCENARIO_ELEMENT_CONDITIONS {
-        keep = io(EE_SCENARIO_IO_CONDITION_OBJECT_ZERO, kind, 0, StreamArg::Ptr(element)) == 0;
-    }
-    if keep && kind == EE_SCENARIO_ELEMENT_PENDING {
-        keep = io(EE_SCENARIO_IO_LOADING_SCENARIO, kind, 0, StreamArg::None) == 0;
-    }
-    let op = if keep { EE_SCENARIO_IO_ELEMENT_KEEP } else { EE_SCENARIO_IO_ELEMENT_FREE };
-    io(op, kind, 0, StreamArg::Ptr(element));
-    r
-}
-
-/// The dialog messages' vector (`EESMLoadVector` / `EESMSaveVector`): the count, then each message's `Load` (the
-/// vector resized to the count read) or `Save` while the result is 0; the first error.
-pub fn messages(io: &mut Io, save: bool) -> i32 {
-    use crate::scenario::stream::StreamArg;
-    let mut count: u32 = 0;
-    let mut r;
-    if save {
-        io(EE_SCENARIO_IO_MESSAGES_COUNT, 0, 0, StreamArg::U32Ref(&mut count));
-        r = io(EE_SCENARIO_IO_WRITE_ULONG, 0, 0, StreamArg::U32(count));
-    } else {
-        r = io(EE_SCENARIO_IO_READ_ULONG, 0, 0, StreamArg::U32Ref(&mut count));
-        io(EE_SCENARIO_IO_MESSAGES_RESIZE, 0, 0, StreamArg::U32(count));
-    }
-    let op = if save { EE_SCENARIO_IO_MESSAGE_SAVE } else { EE_SCENARIO_IO_MESSAGE_LOAD };
-    let mut i: u32 = 0;
-    while i < count && r == 0 {
-        r = io(op, 0, i, StreamArg::None);
-        i += 1;
-    }
-    r
-}
 
 /// `EEScenarioManager::~EEScenarioManager`: the media unloaded, the element lists deleted, the timed queue freed.
 pub fn destroy<H: Round>(h: &mut H) {
