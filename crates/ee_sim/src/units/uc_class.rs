@@ -214,7 +214,6 @@ impl ClassSpec {
 
     // Forward references become valid only after every pending class is published.
     fn link(&self, classes: &mut UnitClassTable) -> Option<u64> {
-        use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
         let handle = classes.handle_at(self.kind as usize)?;
         let targets = self.related.map(|kind| {
             if kind <= 0 {
@@ -228,7 +227,7 @@ impl ClassSpec {
         }
         let category = class.fields.mCategory as usize;
         class.fields.mIsLandBuildingClass =
-            matches!(EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING].get(category), Some(1 | 3));
+            crate::units::cls_dispatch::is_land_building(category);
         Some(handle)
     }
 }
