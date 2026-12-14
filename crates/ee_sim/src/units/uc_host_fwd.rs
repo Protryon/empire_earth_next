@@ -1265,7 +1265,7 @@ pub(crate) fn cls(
             0
         }
         crate::units::cls_level_host::EE_UNITS_CLS_LV_CAMERA_OFF => {
-            (crate::host::game().stop_camera_following)();
+            crate::world::game_hooks::shared().camera.set_following(false);
             0
         }
         EE_UNITS_CLS_MV_CLOSEST_TILE => crate::terrain::ground::closest_tile(io.p).0 as i64,

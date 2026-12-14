@@ -62,16 +62,13 @@ pub struct GameHost {
     /// `EEPhysics`' unit kind swap (physics.rs)
     pub ee_physics_unit_swap_kind: fn(*mut c_void, *mut c_void) -> i32,
     /// `RTSUnit::Invalidate`, `RTSPlayer::KillUnit` (rts)
-    pub ee_app_camera_unit: fn(u32) -> u32,
     pub ee_rts_unit_invalidate: fn(*mut c_void),
     /// the minimap's unit move and sight cell count (gamecpp minimap.rs)
     pub ee_gamecpp_minimap_move_unit: fn(u64, i32, i32, i32, i32),
     pub ee_gamecpp_minimap_count_cell: fn(i32, i32, bool),
     /// A new area effect of the manager (screens)
     pub ee_screens_aem_create: fn(u64, usize) -> usize,
-    /// the camera's units cleared (gamecpp camera_io.rs), a doppelganger's minimap dot (gamecpp minimap.rs)
-    pub ee_screenscpp_camera_clear_unit_a: fn(),
-    pub ee_screenscpp_camera_clear_unit_b: fn(),
+    /// A doppelganger's minimap dot (gamecpp minimap.rs)
     pub ee_gamecpp_minimap_doppelganger: fn(crate::ids::DoppelgangerId, i32, i32, bool, bool),
     /// `gUserInterface`'s once-only icon bar post (screens ui_objects_ffi.rs; its record is the class's only base)
     pub ee_screens_ui_post_icon_bar_once: fn(),
@@ -138,12 +135,8 @@ pub struct GameHost {
     pub ee_units_uc_host: fn(crate::units::uc_class::UnitClassRequest<'_>) -> i64,
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),
     // the game's globals (ee_game gamecpp globals.rs, global_objects.rs)
-    /// `gFreeCamera`
-    pub g_free_camera: fn() -> bool,
     /// `gWorld.mGhostUnitsLock->Enter()` / `Leave()`
     pub g_ghost_lock: fn(bool),
-    /// `gCameraFollowing`
-    pub stop_camera_following: fn(),
     /// `gMiniMap`
     /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)
     pub preload_post: fn(PreloadPost),
