@@ -84,7 +84,6 @@ pub struct GameHost {
     pub graphic_part: fn(u64, usize, crate::geom::graphic::Tags) -> crate::geom::graphic::GraphicPart,
     pub graphic_turret: fn(u64, usize) -> Option<crate::geom::graphic::TurretPart>,
     pub ee_units_gobj_fields: fn(u64) -> Option<ee_data::tables::EeDataGraphicObjectFields>,
-    pub player_chat_result: fn(&[u8], &[u8]),
     pub execute_player_message: fn(usize),
     pub player_effect_media: fn(u32) -> usize,
     pub move_unit_to: fn(usize, [f32; 3]),
@@ -97,7 +96,6 @@ pub struct GameHost {
     pub upgrade_database: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
     pub upgrade_buttons: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
     pub editor_unit_under_mouse: fn() -> i32,
-    pub insurance_notice: fn(u64, &[u8]),
     /// Model parts copied into the caller's pending graphic, before the old angles are applied.
     pub graphic_components: fn(u64) -> crate::units::cu_life::GraphicComponents,
     pub ee_units_cu_host: fn(i32, u64, u64, i64, i64, Option<&mut [f32; 4]>) -> i64,
@@ -108,7 +106,7 @@ pub struct GameHost {
     pub tag_chain: fn(crate::geom::graphic::Tag, u32) -> crate::units::uc_create::TagChain,
     pub world_line: fn() -> ee_base::math::types::Ge3DLine,
     pub ee_units_uc_host: fn(crate::units::uc_class::UnitClassRequest<'_>) -> i64,
-    pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),
+    pub apply_unit_action: fn(crate::units::uu_body::UnitAction),
     // the game's globals (ee_game gamecpp globals.rs, global_objects.rs)
     /// `gWorld.mGhostUnitsLock->Enter()` / `Leave()`
     pub g_ghost_lock: fn(bool),

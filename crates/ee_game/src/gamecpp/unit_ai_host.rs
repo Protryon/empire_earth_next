@@ -250,7 +250,7 @@ pub fn editor_unit_under_mouse() -> i32 {
 
 /// Execute immediately: conversion must grant the upgrade before copying the unit,
 /// and replanting posts to the local input stream in simulation order.
-pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction<'_>) {
+pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction) {
     use ee_sim::units::player_objects::with_player_civ_mut;
     use ee_sim::units::uu_body::UnitAction;
     match action {
@@ -261,15 +261,6 @@ pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction<'_>) {
                 civ.mAvailablePoints = civ.mMaxPoints;
             });
             crate::civilization::buy_for_player(player, upgrade);
-        }
-        UnitAction::Announce { player, message } => {
-            wstr::add_chat_line(
-                crate::gamecpp::pcolor(player as usize),
-                &crate::gamecpp::player_name(player as usize),
-                message,
-                wstr::chat_time().wrapping_mul(2),
-                0,
-            );
         }
         UnitAction::Replant { unit_id } => {
             let msg = crate::gamecpp::mrecord::new_record(

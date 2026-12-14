@@ -480,10 +480,9 @@ const FOUNDATION_1: i64 = 0x136;
 const FOUNDATION_2: i64 = 0x132;
 const FOUNDATION_3: i64 = 0x133;
 
-/// Operations requiring game-owned lobby rules, chat or local input.
-pub enum UnitAction<'a> {
+/// Operations requiring game-owned lobby rules or local input.
+pub enum UnitAction {
     Grant { player: u64, upgrade: u32 },
-    Announce { player: u64, message: &'a [u8] },
     Replant { unit_id: u32 },
 }
 
@@ -1641,7 +1640,11 @@ pub mod game {
                 }
                 EE_UNITS_UB_ADAPTATION_CHAT => {
                     let player = rec::unit_player_handle(a);
-                    (crate::host::game().apply_unit_action)(UnitAction::Announce { player, message: &self.message });
+                    let sender = rec::with_player(player, |p| (p.color(), p.player().names.mName.bytes_vec()));
+                    if let Some((colour, name)) = sender {
+                        let message = crate::world::ui_posts::ChatMessage::announcement(colour, &name, &self.message);
+                        crate::world::game_hooks::shared().ui.post_chat(message);
+                    }
                     0
                 }
                 EE_UNITS_UB_REPLANT_FARMS => {

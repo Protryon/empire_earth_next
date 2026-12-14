@@ -8,16 +8,11 @@ use ee_base::fs::spec::EeFsSpec;
 use ee_base::fs::CppFile;
 
 use crate::gamecpp::records::{self as rec};
-use crate::gamecpp::wstr;
 
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
     pub(crate) use crate::screens::civ_whole_ffi::ee_screens_aem_collect;
-}
-
-pub(crate) fn insurance_notice(player: u64, text: &[u8]) {
-    wstr::add_chat_line(crate::gamecpp::pcolor(player as usize), b"", text, 5000, 2);
 }
 
 fn write_fs_str(spec: *mut EeFsSpec, s: &[u8]) {

@@ -942,7 +942,8 @@ pub mod game {
             crate::units::host_fwd::player_id_of(p)
         }
         fn chat_result(&mut self, title: &[u8], line: &[u8]) {
-            (crate::host::game().player_chat_result)(title, line);
+            let message = crate::world::ui_posts::ChatMessage::announcement([1.0; 3], title, line);
+            crate::world::game_hooks::shared().ui.post_chat(message);
         }
         fn media_count(&mut self, upgrade: u64) -> Option<(String, i32)> {
             crate::world::unit_class_upgrade::with_upgrade_class(upgrade, |up, class| {

@@ -1280,7 +1280,11 @@ pub mod game {
         }
 
         fn insurance_notice(&mut self, _unit: u64, player: u64, text: &[u8]) {
-            (crate::host::game().insurance_notice)(player, text);
+            if let Some(colour) = crate::units::rec::with_player(player, |p| p.color()) {
+                crate::world::game_hooks::shared()
+                    .ui
+                    .post_chat(crate::world::ui_posts::ChatMessage::insurance(colour, text));
+            }
         }
 
         fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
