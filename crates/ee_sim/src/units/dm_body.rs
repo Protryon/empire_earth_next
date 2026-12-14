@@ -1,128 +1,10 @@
 //! `EEDoppelgangerManager`'s bodies (the units' lane, round 7; were EEDoppelgangerManager.cpp): the saved record's
 //! `Load`, `Free`, the doppelganger finds, `AddToTiles` / `RemoveFromTiles`, `TileHidden`, `IsOutOfSight`,
-//! `AddForUnseenUnit`, `TileShown`, `UnregisterPlayer`. The simulation implements [`DmHost::dm`] locally.
+//! `AddForUnseenUnit`, `TileShown`, `UnregisterPlayer`.
 //! The manager preserves traversal order as tiles gain or lose images.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
-
-// ---- the statements (`op`; the answer)
-/// Bind the saved game file for this invocation (0 on success).
-pub const EE_UNITS_DM_SET_FILE: i32 = 1;
-/// the file's `Read(an unsigned long)`
-pub const EE_UNITS_DM_READ_ULONG: i32 = 2;
-/// the file's `Read(a long)`
-pub const EE_UNITS_DM_READ_LONG: i32 = 3;
-/// the file's `Read(a bool)` (kept: `EE_UNITS_DM_FLAG`)
-pub const EE_UNITS_DM_READ_BOOL: i32 = 4;
-/// the bool read last
-pub const EE_UNITS_DM_FLAG: i32 = 5;
-/// `NewDoppelganger(b != 0)`
-pub const EE_UNITS_DM_NEW: i32 = 6;
-/// doppelganger `a`'s `Load(b, c, the file)`
-pub const EE_UNITS_DM_LOAD: i32 = 7;
-/// `gGameState.mRestorables.push_back(doppelganger a)`
-pub const EE_UNITS_DM_RESTORABLE: i32 = 8;
-/// doppelganger `a`'s `IsComplex()`
-pub const EE_UNITS_DM_IS_COMPLEX: i32 = 9;
-/// `dynamic_cast<EEComplexDoppelganger*>(a)->Clear()`
-pub const EE_UNITS_DM_COMPLEX_CLEAR: i32 = 10;
-/// `mComplexPool.Delete(dynamic_cast<EEComplexDoppelganger*>(a))`
-pub const EE_UNITS_DM_COMPLEX_POOL_DELETE: i32 = 11;
-/// doppelganger `a`'s `Clear()`
-pub const EE_UNITS_DM_CLEAR: i32 = 12;
-/// `mPool.Delete(a)`
-pub const EE_UNITS_DM_POOL_DELETE: i32 = 13;
-/// `gWorld.mPlayers[b]`
-pub const EE_UNITS_DM_PLAYER_AT: i32 = 14;
-/// tile `a`'s `GetNumDoppelgangers()`
-pub const EE_UNITS_DM_NUM_DOPPELGANGERS: i32 = 15;
-/// tile `a`'s `mDoppelgangers[b]`
-pub const EE_UNITS_DM_DOPPELGANGER_AT: i32 = 16;
-/// doppelganger `a`'s `mPlayer`
-pub const EE_UNITS_DM_DOPPELGANGER_PLAYER: i32 = 17;
-/// doppelganger `a`'s `mUnit`
-pub const EE_UNITS_DM_DOPPELGANGER_UNIT: i32 = 18;
-/// doppelganger `a`'s `mUnit->mUnitClass->mTileSize`
-pub const EE_UNITS_DM_DOPPELGANGER_TILE_SIZE: i32 = 19;
-/// `gWorld.mMap->GetTile(b, c)`
-pub const EE_UNITS_DM_MAP_TILE: i32 = 20;
-/// tile `a`'s `AddDoppelganger((EEDoppelganger*)b)`
-pub const EE_UNITS_DM_TILE_ADD: i32 = 21;
-/// tile `a`'s `RemoveDoppelganger((EEDoppelganger*)b)`
-pub const EE_UNITS_DM_TILE_REMOVE: i32 = 22;
-/// doppelganger `a`'s `mUnit->mComplexUnit->mFacing`
-pub const EE_UNITS_DM_DOPPELGANGER_FACING: i32 = 23;
-/// `gWorld.mPlayers[gWorld.mCurrentPlayer] == player a`
-pub const EE_UNITS_DM_IS_CURRENT: i32 = 24;
-/// player `a`'s `mPlayerID`
-pub const EE_UNITS_DM_PLAYER_ID: i32 = 25;
-/// tile `a`'s `GetVisibility(b)`
-pub const EE_UNITS_DM_TILE_VISIBILITY: i32 = 27;
-/// unit `a`'s `mUnitClass->mUnitType`
-pub const EE_UNITS_DM_UNIT_TYPE: i32 = 30;
-/// unit `a`'s class is a flare or a booby trap (`mIsFlare`, `mIsBoobyTrap`: b 0, 1)
-pub const EE_UNITS_DM_CLASS_FLAG: i32 = 31;
-/// unit `a`'s `mUnitClass->mCategory`
-pub const EE_UNITS_DM_CATEGORY: i32 = 32;
-/// unit `a`'s `mUnitClass->mFamily`
-pub const EE_UNITS_DM_FAMILY: i32 = 33;
-/// unit `a`'s `mUnitClass->IsLandBuilding()`
-pub const EE_UNITS_DM_IS_LAND_BUILDING: i32 = 34;
-/// unit `a`'s `mHitPoints`
-pub const EE_UNITS_DM_HIT_POINTS: i32 = 35;
-/// unit `a`'s `mComplexUnit->IsFoundation()`
-pub const EE_UNITS_DM_IS_FOUNDATION: i32 = 36;
-/// unit `a`'s `mPlayer`
-pub const EE_UNITS_DM_UNIT_PLAYER: i32 = 37;
-/// unit `a`'s `mTile`
-pub const EE_UNITS_DM_UNIT_TILE: i32 = 38;
-/// unit `a`'s `mComplexUnit`
-pub const EE_UNITS_DM_UNIT_COMPLEX: i32 = 39;
-/// complex unit `a`'s `mPreviousPart`
-pub const EE_UNITS_DM_PREVIOUS_PART: i32 = 40;
-/// complex unit `a`'s `mNextPart`
-pub const EE_UNITS_DM_NEXT_PART: i32 = 41;
-/// unit `a`'s `mUnitClass->mScale != 0.0f`
-pub const EE_UNITS_DM_HAS_SCALE: i32 = 42;
-/// unit `a`'s `mUnitClass->mTileSize`
-pub const EE_UNITS_DM_UNIT_TILE_SIZE: i32 = 43;
-/// doppelganger `a`'s `Initialize((EEUnit*)b, (EEPlayer*)c, the unit's mTile)`
-pub const EE_UNITS_DM_INITIALIZE: i32 = 44;
-/// `gMiniMap->AddDoppelganger(doppelganger a, unit b's mTileX, mTileY, c != 0)`
-pub const EE_UNITS_DM_MINIMAP_ADD: i32 = 45;
-/// unit `a`'s `mTileX`, `mTileY` (b 0, 1)
-pub const EE_UNITS_DM_UNIT_TILE_XY: i32 = 46;
-/// complex unit `a`'s tech tree node is a wonder's (`GetTechTreeNode() != NULL && ...->mData->mKind == 4`)
-pub const EE_UNITS_DM_IS_WONDER: i32 = 47;
-/// complex unit `a`'s `mIsCloakable ? mIsCloaked : false`
-pub const EE_UNITS_DM_IS_CLOAKED: i32 = 48;
-/// player `a`'s `mSaveVisMap == true`
-pub const EE_UNITS_DM_SAVES_VIS_MAP: i32 = 49;
-/// `EECombatIsSeenBy(unit a, (EEPlayer*)b, true)`
-pub const EE_UNITS_DM_IS_SEEN_BY: i32 = 50;
-/// unit `a`'s `mComplexUnit->mIsCloakable`
-pub const EE_UNITS_DM_IS_CLOAKABLE: i32 = 51;
-/// unit `a`'s `GetPlayer()`
-pub const EE_UNITS_DM_GET_PLAYER: i32 = 52;
-/// doppelganger `a`'s `GetComplexDoppelganger()`
-pub const EE_UNITS_DM_COMPLEX_OF: i32 = 53;
-/// complex doppelganger `a`'s `mTileX`, `mTileY` (b 0, 1)
-pub const EE_UNITS_DM_COMPLEX_TILE: i32 = 54;
-/// `gMiniMap->RemoveDoppelganger(doppelganger a, b, c, false)`
-pub const EE_UNITS_DM_MINIMAP_REMOVE: i32 = 55;
-/// `gMiniMap->RemoveDoppelganger(doppelganger a, b, c, true)`
-pub const EE_UNITS_DM_MINIMAP_REMOVE_WALL: i32 = 56;
-/// `gWorld.mMap != NULL`
-pub const EE_UNITS_DM_HAS_MAP: i32 = 57;
-/// `gWorld.mMap->mSize`
-pub const EE_UNITS_DM_MAP_SIZE: i32 = 58;
-/// doppelganger `a`'s `GetTile()`
-pub const EE_UNITS_DM_DOPPELGANGER_TILE: i32 = 59;
-/// doppelganger `a`'s `GetPlayer()`
-pub const EE_UNITS_DM_DOPPELGANGER_GET_PLAYER: i32 = 60;
-/// doppelganger `a`'s `mUnit->mUnitClass->mUnitType`
-pub const EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE: i32 = 61;
 
 /// `kUnitTypePathPoint`, `kUnitTypeWaypoint`, `kUnitTypeAirport`
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
@@ -136,141 +18,164 @@ const FAMILY_FISH: i64 = 0x12;
 /// a tile out of a player's sight (`GetVisibility` at most this)
 const OUT_OF_SIGHT: i64 = 1;
 
-/// The C++ statements of the bodies.
+#[derive(Default, Clone, Copy)]
+pub struct Image {
+    pub unit: u64,
+    pub player: u64,
+    pub tile: u64,
+    pub complex: bool,
+    pub at: (i64, i64),
+    pub size: i64,
+    pub kind: i64,
+    pub facing: i64,
+    pub owner: u64,
+    pub valid_id: Option<u32>,
+}
+#[derive(Default, Clone, Copy)]
+pub struct Source {
+    pub tile: u64,
+    pub player: u64,
+    pub complex: u64,
+    pub previous: u64,
+    pub next: u64,
+    pub at: (i64, i64),
+    pub size: i64,
+    pub kind: i64,
+    pub category: i64,
+    pub family: i64,
+    pub transient: bool,
+    pub scaled: bool,
+    pub alive: bool,
+    pub cloaked: bool,
+    pub cloakable: bool,
+}
+#[derive(Default, Clone, Copy)]
+pub struct Viewer {
+    pub id: i64,
+    pub current: bool,
+    pub saves: bool,
+}
+
+/// Immutable views are scoped to one query. In particular, drop the read
+/// guard before updating the minimap, referencing a unit or loading media.
+pub trait Records {
+    fn image(&self, image: u64) -> Image;
+    fn source(&self, unit: u64) -> Source;
+    fn viewer(&self, player: u64) -> Viewer;
+    fn player_at(&self, index: i64) -> u64;
+    fn slot(&self, tile: u64, index: usize) -> Option<u64>;
+    fn visibility(&self, tile: u64, player: i64) -> i64;
+    fn map_size(&self) -> i64;
+}
+
 pub trait DmHost {
-    /// The tile list in traversal order, detached before the first unit callback.
-    fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
-        Vec::new()
-    }
-
-    /// one statement (`EE_UNITS_DM_*`) of the manager
-    fn dm(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64;
+    type View: Records;
+    fn read<R>(&self, f: impl FnOnce(&Self::View) -> R) -> R;
+    fn set_file(&mut self, file: u64) -> i64;
+    fn read_value(&mut self) -> u32;
+    fn read_coordinate(&mut self) -> (i64, i32);
+    fn link(&mut self, tile: u64, image: u64, add: bool);
+    fn dispose(&mut self, image: u64);
 }
 
-fn q<H: DmHost + ?Sized>(h: &mut H, op: i32, a: u64) -> i64 {
-    h.dm(op, a, 0, 0)
+pub trait ImageManager: DmHost {
+    fn snapshot_units(&mut self, tile: u64) -> Vec<u64>;
+    fn read_flag(&mut self) -> (i64, bool);
+    fn allocate(&mut self, complex: bool) -> u64;
+    fn queue_repair(&mut self, image: u64);
+    fn map_tile(&mut self, x: i32, y: i32) -> u64;
+    fn initialize(&mut self, image: u64, source: ImageSource);
+    fn load_image(&mut self, image: u64, version: (i64, i64));
+    fn add_marker(&mut self, image: u64, unit: u64, wall: bool);
+    fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool);
+    fn land_building(&self, unit: u64) -> bool;
+    fn foundation(&self, complex: u64) -> bool;
+    fn wonder(&self, unit: u64) -> bool;
+    fn seen_by(&self, unit: u64, player: u64) -> bool;
+}
+pub struct ImageSource {
+    pub unit: u64,
+    pub player: u64,
 }
 
-fn qb<H: DmHost + ?Sized>(h: &mut H, op: i32, a: u64, b: i64) -> i64 {
-    h.dm(op, a, b, 0)
-}
-
-/// `Load(major, minor, file)`: one saved doppelganger read into a new pooled one and queued for pointer repair; an
-/// old record (minor < 0xbd) skipped. The doppelganger or 0.
-pub fn load<H: DmHost + ?Sized>(h: &mut H, file: u64, major: i64, minor: i64) -> u64 {
-    if q(h, EE_UNITS_DM_SET_FILE, file) != 0 {
+/// Legacy records are skipped. Modern ones are registered for repair even
+/// when the nested image load itself could not finish.
+pub fn load<H: ImageManager + ?Sized>(h: &mut H, file: u64, major: i64, minor: i64) -> u64 {
+    if h.set_file(file) != 0 {
         return 0;
     }
     if major == 0 && minor < 0xbd {
-        // old saves: the record is skipped
-        let six = [
-            EE_UNITS_DM_READ_ULONG,
-            EE_UNITS_DM_READ_LONG,
-            EE_UNITS_DM_READ_LONG,
-            EE_UNITS_DM_READ_LONG,
-            EE_UNITS_DM_READ_ULONG,
-        ];
-        if minor <= 0x18 {
-            for op in six {
-                q(h, op, 0);
-            }
-            q(h, EE_UNITS_DM_READ_BOOL, 0);
-        } else {
-            for op in six {
-                q(h, op, 0);
-            }
-            if minor <= 0x64 {
-                q(h, EE_UNITS_DM_READ_BOOL, 0);
-                if minor < 0x27 {
-                    return 0;
-                }
-            }
-            q(h, EE_UNITS_DM_READ_ULONG, 0);
-            q(h, EE_UNITS_DM_READ_ULONG, 0);
+        h.read_value();
+        for _ in 0..3 {
+            h.read_coordinate();
+        }
+        h.read_value();
+        if minor <= 0x64 {
+            h.read_flag();
+        }
+        if minor >= 0x27 {
+            h.read_value();
+            h.read_value();
         }
         return 0;
     }
-    if q(h, EE_UNITS_DM_READ_BOOL, 0) != 0 {
+    let (status, complex) = h.read_flag();
+    if status != 0 {
         return 0;
     }
-    let complex = q(h, EE_UNITS_DM_FLAG, 0);
-    let d = qb(h, EE_UNITS_DM_NEW, 0, complex) as u64;
-    h.dm(EE_UNITS_DM_LOAD, d, major, minor);
-    q(h, EE_UNITS_DM_RESTORABLE, d);
+    let d = h.allocate(complex);
+    h.load_image(d, (major, minor));
+    h.queue_repair(d);
     d
 }
 
 /// `Free(doppelganger)`: cleared and returned to its pool.
 pub fn free<H: DmHost + ?Sized>(h: &mut H, d: u64) {
-    if q(h, EE_UNITS_DM_IS_COMPLEX, d) != 0 {
-        q(h, EE_UNITS_DM_COMPLEX_CLEAR, d);
-        q(h, EE_UNITS_DM_COMPLEX_POOL_DELETE, d);
-    } else {
-        q(h, EE_UNITS_DM_CLEAR, d);
-        q(h, EE_UNITS_DM_POOL_DELETE, d);
-    }
+    h.dispose(d);
 }
 
-/// `HasDoppelganger(tile, unit, player)`: whether the tile holds the player's doppelganger of a unit.
+fn lookup(view: &impl Records, tile: u64, unit: u64, player: Option<i64>) -> Option<u64> {
+    let viewer = player.map(|p| view.player_at(p));
+    let mut index = 0;
+    while let Some(d) = view.slot(tile, index) {
+        let image = view.image(d);
+        if image.unit == unit && viewer.is_none_or(|v| v == image.player) {
+            return Some(d);
+        }
+        index += 1;
+    }
+    None
+}
+
 pub fn has_doppelganger_of<H: DmHost + ?Sized>(h: &mut H, tile: u64, unit: u64, player: i64) -> bool {
-    let p = qb(h, EE_UNITS_DM_PLAYER_AT, 0, player);
-    let mut found = false;
-    if tile != 0 {
-        let mut i = 0;
-        while i < q(h, EE_UNITS_DM_NUM_DOPPELGANGERS, tile) && !found {
-            let d = qb(h, EE_UNITS_DM_DOPPELGANGER_AT, tile, i) as u64;
-            found =
-                q(h, EE_UNITS_DM_DOPPELGANGER_PLAYER, d) == p && unit == q(h, EE_UNITS_DM_DOPPELGANGER_UNIT, d) as u64;
-            i += 1;
-        }
-    }
-    found
+    tile != 0 && h.read(|v| lookup(v, tile, unit, Some(player)).is_some())
 }
 
-/// `HasDoppelganger(tile, unit)`: whether the tile holds any player's doppelganger of a unit.
 pub fn has_doppelganger<H: DmHost + ?Sized>(h: &mut H, tile: u64, unit: u64) -> bool {
-    let mut i = 0;
-    while i < q(h, EE_UNITS_DM_NUM_DOPPELGANGERS, tile) {
-        let d = qb(h, EE_UNITS_DM_DOPPELGANGER_AT, tile, i) as u64;
-        if unit == q(h, EE_UNITS_DM_DOPPELGANGER_UNIT, d) as u64 {
-            return true;
-        }
-        i += 1;
-    }
-    false
+    h.read(|v| lookup(v, tile, unit, None).is_some())
 }
 
-/// `GetDoppelganger(tile, unit, player)`: the player's doppelganger of a unit on a tile, or 0.
 pub fn get_doppelganger<H: DmHost + ?Sized>(h: &mut H, tile: u64, unit: u64, player: i64) -> u64 {
-    let p = qb(h, EE_UNITS_DM_PLAYER_AT, 0, player);
-    let mut i = 0;
-    while i < q(h, EE_UNITS_DM_NUM_DOPPELGANGERS, tile) {
-        let d = qb(h, EE_UNITS_DM_DOPPELGANGER_AT, tile, i) as u64;
-        if q(h, EE_UNITS_DM_DOPPELGANGER_PLAYER, d) == p && unit == q(h, EE_UNITS_DM_DOPPELGANGER_UNIT, d) as u64 {
-            return d;
-        }
-        i += 1;
-    }
-    0
+    h.read(|v| lookup(v, tile, unit, Some(player)).unwrap_or(0))
 }
 
 /// `AddToTiles` (`add`) / `RemoveFromTiles`: a doppelganger on (off) every tile of its unit's square, for an
 /// airport also the 3 runway squares ahead.
-pub fn tiles<H: DmHost + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, runways: bool, add: bool) {
-    let size = q(h, EE_UNITS_DM_DOPPELGANGER_TILE_SIZE, d) as u32 as i64;
-    let op = if add { EE_UNITS_DM_TILE_ADD } else { EE_UNITS_DM_TILE_REMOVE };
+pub fn tiles<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, runways: bool, add: bool) {
+    let image = h.read(|v| v.image(d));
+    let size = image.size as u32 as i64;
     for i in 0..size {
         for j in 0..size {
-            let tile = h.dm(EE_UNITS_DM_MAP_TILE, 0, (x + j) as i32 as i64, (y + i) as i32 as i64) as u64;
+            let tile = h.map_tile((x + j) as i32, (y + i) as i32);
             if tile != 0 {
-                qb(h, op, tile, d as i64);
+                h.link(tile, d, add);
             }
         }
     }
     if !runways {
         return;
     }
-    let facing = q(h, EE_UNITS_DM_DOPPELGANGER_FACING, d);
+    let facing = image.facing;
     for k in 1..=3 {
         let (dx, dy) = match facing {
             0 => (0, k * size),
@@ -285,217 +190,168 @@ pub fn tiles<H: DmHost + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, runways: boo
 /// `TileHidden(tile, player)`: as a tile drops out of a player's sight, he is left doppelgangers of the resources,
 /// ambients, fish and built land buildings there (foundations only his own) wholly out of sight; all parts of a
 /// complex one.
-pub fn tile_hidden<H: DmHost + ?Sized>(h: &mut H, tile: u64, player: u64) {
-    let current = q(h, EE_UNITS_DM_IS_CURRENT, player) != 0;
-    let id = q(h, EE_UNITS_DM_PLAYER_ID, player);
+pub fn tile_hidden<H: ImageManager + ?Sized>(h: &mut H, tile: u64, player: u64) {
+    let viewer = h.read(|v| v.viewer(player));
     if tile == 0 {
         return;
     }
     let units = h.snapshot_units(tile);
-    if units.is_empty() || qb(h, EE_UNITS_DM_TILE_VISIBILITY, tile, id) > OUT_OF_SIGHT {
+    if units.is_empty() || h.read(|v| v.visibility(tile, viewer.id)) > OUT_OF_SIGHT {
         return;
     }
-    for mut unit in units {
-        if unit != 0 && remembered(h, unit, player, id) {
-            let complex = q(h, EE_UNITS_DM_UNIT_COMPLEX, unit) as u64;
-            if complex != 0 {
-                let mut carrier = complex;
-                loop {
-                    let previous = q(h, EE_UNITS_DM_PREVIOUS_PART, carrier) as u64;
-                    if previous == 0 {
-                        break;
-                    }
-                    carrier = previous;
-                }
-                unit = carrier;
+    for unit in units.into_iter().filter(|u| *u != 0) {
+        let source = h.read(|v| v.source(unit));
+        if source.transient || matches!(source.kind, UNIT_TYPE_PATH_POINT | UNIT_TYPE_WAYPOINT) {
+            continue;
+        }
+        if !(source.natural()
+            || h.land_building(unit) && source.alive && (!h.foundation(source.complex) || source.player == player))
+        {
+            continue;
+        }
+        if has_doppelganger_of(h, source.tile, unit, viewer.id) || !is_out_of_sight(h, unit, player) {
+            continue;
+        }
+        let mut part = h.read(|v| carrier(v, unit));
+        let airport = h.read(|v| v.source(part).kind == UNIT_TYPE_AIRPORT);
+        while part != 0 {
+            let info = h.read(|v| v.source(part));
+            if info.tile != 0 && info.scaled {
+                add_doppelganger(h, part, player, viewer.current, airport);
             }
-            let wall = q(h, EE_UNITS_DM_UNIT_TYPE, unit) == UNIT_TYPE_AIRPORT;
-            while unit != 0 {
-                let t = q(h, EE_UNITS_DM_UNIT_TILE, unit);
-                if t != 0 && q(h, EE_UNITS_DM_HAS_SCALE, unit) != 0 {
-                    add_doppelganger(h, unit, player, current, wall);
-                }
-                let complex = q(h, EE_UNITS_DM_UNIT_COMPLEX, unit) as u64;
-                unit = if complex != 0 && !wall { q(h, EE_UNITS_DM_NEXT_PART, complex) as u64 } else { 0 };
-            }
+            part = if airport { 0 } else { h.read(|v| next(v, part)) };
         }
     }
 }
 
-/// `TileHidden`'s test of a unit: a kind the player remembers, no doppelganger of his yet, and wholly out of sight.
-fn remembered<H: DmHost + ?Sized>(h: &mut H, unit: u64, player: u64, id: i64) -> bool {
-    let kind = q(h, EE_UNITS_DM_UNIT_TYPE, unit);
-    let category = q(h, EE_UNITS_DM_CATEGORY, unit);
-    kind != UNIT_TYPE_PATH_POINT
-        && kind != UNIT_TYPE_WAYPOINT
-        && qb(h, EE_UNITS_DM_CLASS_FLAG, unit, 0) == 0
-        && qb(h, EE_UNITS_DM_CLASS_FLAG, unit, 1) == 0
-        && (category == CATEGORY_RESOURCE
-            || category == CATEGORY_AMBIENT
-            || q(h, EE_UNITS_DM_FAMILY, unit) == FAMILY_FISH
-            || (q(h, EE_UNITS_DM_IS_LAND_BUILDING, unit) != 0
-                && q(h, EE_UNITS_DM_HIT_POINTS, unit) > 0
-                && (q(h, EE_UNITS_DM_IS_FOUNDATION, unit) == 0
-                    || q(h, EE_UNITS_DM_UNIT_PLAYER, unit) as u64 == player)))
-        && {
-            let t = q(h, EE_UNITS_DM_UNIT_TILE, unit) as u64;
-            !has_doppelganger_of(h, t, unit, id)
-        }
-        && is_out_of_sight(h, unit, player)
+impl Source {
+    fn natural(&self) -> bool {
+        matches!(self.category, CATEGORY_RESOURCE | CATEGORY_AMBIENT) || self.family == FAMILY_FISH
+    }
 }
 
-/// A new doppelganger of a unit for a player (complex for a complex or large unit), on the minimap for the current
-/// player and on its tiles.
-fn add_doppelganger<H: DmHost + ?Sized>(h: &mut H, unit: u64, player: u64, current: bool, wall: bool) {
-    let complex = q(h, EE_UNITS_DM_UNIT_COMPLEX, unit) != 0 || q(h, EE_UNITS_DM_UNIT_TILE_SIZE, unit) > 1;
-    let d = qb(h, EE_UNITS_DM_NEW, 0, i64::from(complex)) as u64;
-    h.dm(EE_UNITS_DM_INITIALIZE, d, unit as i64, player as i64);
+fn carrier(v: &impl Records, unit: u64) -> u64 {
+    let mut part = v.source(unit).complex;
+    if part == 0 {
+        return unit;
+    }
+    loop {
+        let previous = v.source(part).previous;
+        if previous == 0 {
+            return part;
+        }
+        part = previous;
+    }
+}
+
+fn next(v: &impl Records, unit: u64) -> u64 {
+    let part = v.source(unit).complex;
+    if part == 0 {
+        0
+    } else {
+        v.source(part).next
+    }
+}
+
+fn add_doppelganger<H: ImageManager + ?Sized>(h: &mut H, unit: u64, player: u64, current: bool, wall: bool) {
+    let info = h.read(|v| v.source(unit));
+    let d = h.allocate(info.complex != 0 || info.size > 1);
+    h.initialize(d, ImageSource { unit, player });
     if current {
-        h.dm(EE_UNITS_DM_MINIMAP_ADD, d, unit as i64, i64::from(wall));
+        h.add_marker(d, unit, wall);
     }
-    let x = qb(h, EE_UNITS_DM_UNIT_TILE_XY, unit, 0);
-    let y = qb(h, EE_UNITS_DM_UNIT_TILE_XY, unit, 1);
+    let (x, y) = h.read(|v| v.source(unit).at);
     tiles(h, d, x, y, wall, true);
 }
 
-/// `IsOutOfSight(unit, player)`: whether every tile under the unit (all parts of a complex one) is out of the
-/// player's sight; false for a cloaked unit or a wonder.
-pub fn is_out_of_sight<H: DmHost + ?Sized>(h: &mut H, unit: u64, player: u64) -> bool {
-    let mut unit = unit;
-    let mut result = true;
-    let complex = q(h, EE_UNITS_DM_UNIT_COMPLEX, unit) as u64;
-    if complex != 0 {
-        let mut carrier = complex;
-        loop {
-            let previous = q(h, EE_UNITS_DM_PREVIOUS_PART, carrier) as u64;
-            if previous == 0 {
-                break;
-            }
-            carrier = previous;
-        }
-        unit = carrier;
-        result = q(h, EE_UNITS_DM_IS_WONDER, carrier) == 0;
-        result &= q(h, EE_UNITS_DM_IS_CLOAKED, carrier) == 0;
+pub fn is_out_of_sight<H: ImageManager + ?Sized>(h: &mut H, unit: u64, player: u64) -> bool {
+    let (mut part, complex, id) = h.read(|v| (carrier(v, unit), v.source(unit).complex != 0, v.viewer(player).id));
+    if complex && (h.wonder(part) || h.read(|v| v.source(part).cloaked)) {
+        return false;
     }
-    while unit != 0 && result {
-        let mut size = q(h, EE_UNITS_DM_UNIT_TILE_SIZE, unit) as i32;
-        if size <= 1 {
-            size = 1;
-        }
-        let x = qb(h, EE_UNITS_DM_UNIT_TILE_XY, unit, 0) as i32 as u32;
-        let y = qb(h, EE_UNITS_DM_UNIT_TILE_XY, unit, 1) as i32 as u32;
-        let (x_end, y_end) = (x.wrapping_add(size as u32), y.wrapping_add(size as u32));
-        let id = q(h, EE_UNITS_DM_PLAYER_ID, player);
-        let mut i = x;
-        while i < x_end && result {
-            let mut j = y;
-            while j < y_end && result {
-                let tile = h.dm(EE_UNITS_DM_MAP_TILE, 0, i as i32 as i64, j as i32 as i64) as u64;
-                result = tile != 0 && qb(h, EE_UNITS_DM_TILE_VISIBILITY, tile, id) <= OUT_OF_SIGHT;
-                j = j.wrapping_add(1);
+    while part != 0 {
+        let info = h.read(|v| v.source(part));
+        let size = (info.size as i32).max(1) as u32;
+        let (x, y) = (info.at.0 as u32, info.at.1 as u32);
+        for i in x..x.wrapping_add(size) {
+            for j in y..y.wrapping_add(size) {
+                let tile = h.map_tile(i as i32, j as i32);
+                if tile == 0 || h.read(|v| v.visibility(tile, id)) > OUT_OF_SIGHT {
+                    return false;
+                }
             }
-            i = i.wrapping_add(1);
         }
-        let complex = q(h, EE_UNITS_DM_UNIT_COMPLEX, unit) as u64;
-        unit = if complex != 0 { q(h, EE_UNITS_DM_NEXT_PART, complex) as u64 } else { 0 };
+        part = h.read(|v| next(v, part));
     }
-    result
+    true
 }
 
-/// `AddForUnseenUnit(unit)`: a resource, ambient, fish or building its own player cannot see (when he keeps a
-/// visibility map) remembered: his doppelgangers on its tile cleared, a new one there and on the minimap.
-pub fn add_for_unseen_unit<H: DmHost + ?Sized>(h: &mut H, unit: u64) {
-    let tile = q(h, EE_UNITS_DM_UNIT_TILE, unit) as u64;
-    let player = q(h, EE_UNITS_DM_UNIT_PLAYER, unit) as u64;
-    if tile == 0
-        || q(h, EE_UNITS_DM_SAVES_VIS_MAP, player) == 0
-        || qb(h, EE_UNITS_DM_IS_SEEN_BY, unit, player as i64) != 0
+pub fn add_for_unseen_unit<H: ImageManager + ?Sized>(h: &mut H, unit: u64) {
+    let source = h.read(|v| v.source(unit));
+    let player = source.player;
+    if source.tile == 0 || !h.read(|v| v.viewer(player).saves) || h.seen_by(unit, player) {
+        return;
+    }
+    let info = h.read(|v| v.source(unit));
+    if !(info.natural()
+        || h.land_building(unit)
+            && info.alive
+            && !info.cloakable
+            && (!h.foundation(info.complex) || info.player == player))
+        || !info.scaled
     {
         return;
     }
-    let family = q(h, EE_UNITS_DM_FAMILY, unit);
-    let category = q(h, EE_UNITS_DM_CATEGORY, unit);
-    let skip = ((q(h, EE_UNITS_DM_IS_LAND_BUILDING, unit) == 0
-        || q(h, EE_UNITS_DM_HIT_POINTS, unit) <= 0
-        || q(h, EE_UNITS_DM_IS_CLOAKABLE, unit) != 0
-        || (q(h, EE_UNITS_DM_IS_FOUNDATION, unit) != 0 && q(h, EE_UNITS_DM_UNIT_PLAYER, unit) as u64 != player))
-        && category != CATEGORY_RESOURCE
-        && category != CATEGORY_AMBIENT
-        && family != FAMILY_FISH)
-        || q(h, EE_UNITS_DM_HAS_SCALE, unit) == 0;
-    if skip {
-        return;
-    }
-    let x = qb(h, EE_UNITS_DM_UNIT_TILE_XY, unit, 0);
-    let y = qb(h, EE_UNITS_DM_UNIT_TILE_XY, unit, 1);
-    let owner = q(h, EE_UNITS_DM_GET_PLAYER, unit) as u64;
-    tile_shown(h, tile, x, y, owner);
-    let wall = q(h, EE_UNITS_DM_UNIT_TYPE, unit) == UNIT_TYPE_AIRPORT;
-    let current = q(h, EE_UNITS_DM_IS_CURRENT, player) != 0;
-    add_doppelganger(h, unit, player, current, wall);
+    tile_shown(h, source.tile, info.at.0, info.at.1, info.player);
+    let (airport, current) = h.read(|v| (v.source(unit).kind == UNIT_TYPE_AIRPORT, v.viewer(player).current));
+    add_doppelganger(h, unit, player, current, airport);
 }
 
 /// The minimap removal of a doppelganger at (x, y).
-fn minimap_remove<H: DmHost + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, wall: bool) {
-    h.dm(if wall { EE_UNITS_DM_MINIMAP_REMOVE_WALL } else { EE_UNITS_DM_MINIMAP_REMOVE }, d, x, y);
+fn minimap_remove<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, wall: bool) {
+    h.remove_marker(d, [x as i32, y as i32], wall);
 }
 
 /// `TileShown(tile, x, y, player)`: as a tile comes into a player's sight, his doppelgangers on it are taken off the
 /// map and the minimap and freed.
-pub fn tile_shown<H: DmHost + ?Sized>(h: &mut H, tile: u64, x: i64, y: i64, player: u64) {
-    let current = q(h, EE_UNITS_DM_IS_CURRENT, player) != 0;
-    let mut i = 0;
-    while i < q(h, EE_UNITS_DM_NUM_DOPPELGANGERS, tile) {
-        let d = qb(h, EE_UNITS_DM_DOPPELGANGER_AT, tile, i) as u64;
-        let complex = q(h, EE_UNITS_DM_COMPLEX_OF, d) as u64;
-        if q(h, EE_UNITS_DM_DOPPELGANGER_PLAYER, d) as u64 == player {
-            let wall = q(h, EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE, d) == UNIT_TYPE_AIRPORT;
-            let (tx, ty) = if complex != 0 {
-                (qb(h, EE_UNITS_DM_COMPLEX_TILE, complex, 0), qb(h, EE_UNITS_DM_COMPLEX_TILE, complex, 1))
-            } else {
-                (x, y)
-            };
-            if current {
-                minimap_remove(h, d, tx, ty, wall);
-            }
-            tiles(h, d, tx, ty, wall, false);
-            free(h, d);
-        } else {
-            i += 1;
+pub fn tile_shown<H: ImageManager + ?Sized>(h: &mut H, tile: u64, x: i64, y: i64, player: u64) {
+    let current = h.read(|v| v.viewer(player).current);
+    let mut index = 0;
+    while let Some((d, image)) = h.read(|v| v.slot(tile, index).map(|d| (d, v.image(d)))) {
+        if image.player != player {
+            index += 1;
+            continue;
         }
+        let wall = image.kind == UNIT_TYPE_AIRPORT;
+        let (tx, ty) = if image.complex { image.at } else { (x, y) };
+        if current {
+            minimap_remove(h, d, tx, ty, wall);
+        }
+        tiles(h, d, tx, ty, wall, false);
+        free(h, d);
+        // The next entry slid into this slot. Read it after the callbacks.
     }
 }
 
-/// `UnregisterPlayer(player)`: every doppelganger the player sees or owns the unit of removed and freed, over the
-/// whole map.
-pub fn unregister_player<H: DmHost + ?Sized>(h: &mut H, player: u64) {
-    let current = q(h, EE_UNITS_DM_IS_CURRENT, player) != 0;
-    if q(h, EE_UNITS_DM_HAS_MAP, 0) == 0 {
-        return;
-    }
-    let size = q(h, EE_UNITS_DM_MAP_SIZE, 0);
+pub fn unregister_player<H: ImageManager + ?Sized>(h: &mut H, player: u64) {
+    let (current, size) = h.read(|v| (v.viewer(player).current, v.map_size()));
     for x in 0..size {
         for y in 0..size {
-            let tile = h.dm(EE_UNITS_DM_MAP_TILE, 0, x, y) as u64;
+            let tile = h.map_tile(x as i32, y as i32);
             if tile == 0 {
                 continue;
             }
-            let mut i = 0;
-            while i < q(h, EE_UNITS_DM_NUM_DOPPELGANGERS, tile) {
-                let d = qb(h, EE_UNITS_DM_DOPPELGANGER_AT, tile, i) as u64;
-                let at = q(h, EE_UNITS_DM_DOPPELGANGER_TILE, d) as u64;
-                if (at == 0 || at == tile)
-                    && (q(h, EE_UNITS_DM_DOPPELGANGER_PLAYER, d) as u64 == player
-                        || q(h, EE_UNITS_DM_DOPPELGANGER_GET_PLAYER, d) as u64 == player)
-                {
-                    let wall = q(h, EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE, d) == UNIT_TYPE_AIRPORT;
-                    if current && q(h, EE_UNITS_DM_DOPPELGANGER_PLAYER, d) as u64 == player {
+            let mut index = 0;
+            while let Some((d, image)) = h.read(|v| v.slot(tile, index).map(|d| (d, v.image(d)))) {
+                if (image.tile == 0 || image.tile == tile) && (image.player == player || image.owner == player) {
+                    let wall = image.kind == UNIT_TYPE_AIRPORT;
+                    if current && image.player == player {
                         minimap_remove(h, d, x, y, wall);
                     }
                     tiles(h, d, x, y, wall, false);
                     free(h, d);
                 } else {
-                    i += 1;
+                    index += 1;
                 }
             }
         }
@@ -548,102 +404,145 @@ pub mod game {
         saved: Option<DmFile<CppFileIo>>,
     }
 
-    impl DmHost for Game {
+    impl ImageManager for Game {
+        fn map_tile(&mut self, x: i32, y: i32) -> u64 {
+            crate::units::cu_view::map_tile(i64::from(x), i64::from(y)) as u64
+        }
+        fn initialize(&mut self, image: u64, ImageSource { unit, player }: ImageSource) {
+            let tile = crate::units::rec::unit_tile_handle(unit);
+            crate::units::dop_calls::initialize(image, unit, player, tile);
+        }
+        fn load_image(&mut self, image: u64, (major, minor): (i64, i64)) {
+            // A nested load advances the same file but has separate scratch values.
+            if let Some(saved) = &self.saved {
+                let CppFileIo(file) = &saved.file;
+                crate::units::dop_calls::load(image, *file, major, minor);
+            }
+        }
+        fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
+            use crate::app::minimap::live::{building, Building};
+            building(image, Building::AddAt(unit), wall);
+        }
+        fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool) {
+            use crate::app::minimap::live::{building, Building};
+            building(image, Building::RemoveAt(at), wall);
+        }
+
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
         }
+        fn read_flag(&mut self) -> (i64, bool) {
+            let s = self.saved.as_mut().unwrap();
+            (i64::from(s.read_flag()), s.flag != 0)
+        }
+        fn allocate(&mut self, complex: bool) -> u64 {
+            let handle = crate::units::obj_fields::new_doppelganger(complex);
+            crate::units::dm_dop::reset(self, handle);
+            if complex {
+                crate::units::dop_more::reset(handle);
+            }
+            handle
+        }
+        fn queue_repair(&mut self, image: u64) {
+            if let Some(d) = crate::units::obj_fields::doppelganger_id(image) {
+                crate::world::game_hooks::shared().restorables.push(crate::world::restore::Restorable::Doppelganger(d));
+            }
+        }
+        fn land_building(&self, unit: u64) -> bool {
+            crate::units::cls_dispatch::class_is_land_building(crate::units::rec::unit_class_handle(unit))
+        }
+        fn foundation(&self, complex: u64) -> bool {
+            crate::units::cu_fwd_view::is_foundation(complex) != 0
+        }
+        fn wonder(&self, unit: u64) -> bool {
+            crate::units::host_fwd::node_kind(unit) == 4
+        }
+        fn seen_by(&self, unit: u64, player: u64) -> bool {
+            crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, player, true)
+        }
+    }
 
-        fn dm(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64 {
-            use crate::units::dm_dop::*;
-            if op == EE_UNITS_DM_SET_FILE {
-                if a == 0 {
-                    self.saved = None;
-                    return i64::from(status::FAILED);
-                }
-                self.saved = Some(DmFile::new(CppFileIo(CppFile(a as *mut c_void))));
-                return 0;
+    impl DmHost for Game {
+        type View = crate::World;
+        fn read<R>(&self, f: impl FnOnce(&Self::View) -> R) -> R {
+            crate::world::game_hooks::with_world(f)
+        }
+        fn set_file(&mut self, file: u64) -> i64 {
+            if file == 0 {
+                self.saved = None;
+                return i64::from(status::FAILED);
             }
-            if let Some(saved) = &mut self.saved {
-                match op {
-                    EE_UNITS_DM_READ_ULONG => return i64::from(saved.read_value()),
-                    EE_UNITS_DM_READ_LONG => return i64::from(saved.read_coordinate()),
-                    EE_UNITS_DM_READ_BOOL => return i64::from(saved.read_flag()),
-                    EE_UNITS_DM_DG_WRITE_BOOL => return i64::from(saved.write_flag(b != 0)),
-                    EE_UNITS_DM_DG_WRITE_ULONG => return i64::from(saved.write_id(b as u32)),
-                    EE_UNITS_DM_FLAG => return i64::from(saved.flag != 0),
-                    EE_UNITS_DM_DG_VALUE => return i64::from(saved.value),
-                    EE_UNITS_DM_DG_COORDINATE => return i64::from(saved.coordinate),
-                    _ => {}
-                }
-            }
-            if let Some(v) = crate::units::dm_group_view::dm_plain(op, a, b, c) {
-                return v;
-            }
-            // units round 20 (fork C): the unit's class's IsLandBuilding
-            if op == EE_UNITS_DM_IS_LAND_BUILDING {
-                let class = crate::units::rec::unit_class_handle(a);
-                return i64::from(crate::units::cls_dispatch::class_is_land_building(class));
-            }
-            match op {
-                // units round 19: the doppelganger's kind tag (was the virtual IsComplex) and the calls by kind
-                // (dop_calls.rs; were the hosts' virtual calls)
-                EE_UNITS_DM_NEW => {
-                    let complex = b != 0;
-                    let handle = crate::units::obj_fields::new_doppelganger(complex);
-                    reset(self, handle);
-                    if complex {
-                        crate::units::dop_more::reset(handle);
+            self.saved = Some(DmFile::new(CppFileIo(CppFile(file as *mut c_void))));
+            0
+        }
+        fn read_value(&mut self) -> u32 {
+            let s = self.saved.as_mut().unwrap();
+            s.read_value();
+            s.value
+        }
+        fn read_coordinate(&mut self) -> (i64, i32) {
+            let s = self.saved.as_mut().unwrap();
+            (i64::from(s.read_coordinate()), s.coordinate)
+        }
+        fn link(&mut self, tile: u64, image: u64, add: bool) {
+            if let Some(d) = crate::units::obj_fields::doppelganger_id(image) {
+                crate::units::rec::with_tile_mut(tile, |t| {
+                    if add {
+                        t.add_doppelganger(d);
+                    } else {
+                        t.remove_doppelganger(d);
                     }
-                    return handle as i64;
-                }
-                EE_UNITS_DM_CLEAR
-                | EE_UNITS_DM_COMPLEX_CLEAR
-                | EE_UNITS_DM_COMPLEX_POOL_DELETE
-                | EE_UNITS_DM_POOL_DELETE => {
-                    let delete = matches!(op, EE_UNITS_DM_COMPLEX_POOL_DELETE | EE_UNITS_DM_POOL_DELETE);
-                    if delete && a == 0 {
-                        return 0;
-                    }
-                    crate::units::dop_calls::clear(a);
-                    if delete {
-                        crate::units::obj_fields::remove_doppelganger(a);
-                    }
-                    return 0;
-                }
-                EE_UNITS_DM_INITIALIZE => {
-                    // Initialize(unit b, player c, b's tile)
-                    let tile = crate::units::rec::unit_tile_handle(b as u64);
-                    crate::units::dop_calls::initialize(a, b as u64, c as u64, tile);
-                    return 0;
-                }
-                EE_UNITS_DM_LOAD => {
-                    // The child host reads from this position, after the complex flag.
-                    let Some(saved) = &self.saved else { return i64::from(status::FAILED) };
-                    let CppFileIo(file) = &saved.file;
-                    crate::units::dop_calls::load(a, *file, b, c);
-                    return 0;
-                }
-                EE_UNITS_DM_IS_FOUNDATION => {
-                    let complex = crate::units::rec::with_units(|units| {
-                        units.get_by_handle(a).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
-                    });
-                    return crate::units::cu_fwd_view::is_foundation(complex);
-                }
-                EE_UNITS_DM_DG_REFERENCE => {
-                    crate::units::cu_fwd_view::add_unit_ref(a);
-                    return 0;
-                }
-                EE_UNITS_DM_DG_DEREFERENCE => {
-                    crate::units::cu_fwd_view::release_unit_ref(a);
-                    return 0;
-                }
-                EE_UNITS_DM_DG_SAVED_UNIT => {
-                    let id = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mUnit.raw() as u32).unwrap_or(0);
-                    return crate::world::game_hooks::world_unit(id) as i64;
-                }
-                _ => {}
+                });
             }
-            crate::units::host_fwd::dm(op, a, b, c).unwrap_or(0)
+        }
+        fn dispose(&mut self, image: u64) {
+            crate::units::dop_calls::clear(image);
+            if image != 0 {
+                // The original manager cleared before returning the image to its pool,
+                // whose destructor cleared again before releasing the slot.
+                crate::units::dop_calls::clear(image);
+                crate::units::obj_fields::remove_doppelganger(image);
+            }
+        }
+    }
+    use crate::units::dm_dop::{ImageRecord, Links};
+    impl ImageRecord for Game {
+        fn write_flag(&mut self, flag: bool) -> i64 {
+            i64::from(self.saved.as_mut().unwrap().write_flag(flag))
+        }
+        fn write_id(&mut self, id: u32) -> i64 {
+            i64::from(self.saved.as_mut().unwrap().write_id(id))
+        }
+        fn resolve_unit(&self, id: u32) -> u64 {
+            crate::world::game_hooks::world_unit(id) as u64
+        }
+        fn reference(&mut self, unit: u64) {
+            crate::units::cu_fwd_view::add_unit_ref(unit);
+        }
+        fn release(&mut self, unit: u64) {
+            crate::units::cu_fwd_view::release_unit_ref(unit);
+        }
+        fn media(&mut self, unit: u64, load: bool) {
+            let model = crate::units::host_fwd::unit_stats_model(unit);
+            crate::units::upgrade_media::object_media(model as usize, load);
+        }
+        fn update(&mut self, image: u64, links: Links) {
+            use crate::units::player_objects::{HumanPlayerHandle, UnitPtrHandle};
+            let Some(id) = crate::units::obj_fields::doppelganger_id(image) else { return };
+            crate::world::game_hooks::with_world_mut(|w| {
+                let tile = links.tile.map(|t| if t == 0 { None } else { w.map()?.array_index_of_handle(t) });
+                if let Some(d) = w.doppelganger_mut(id) {
+                    if let Some(unit) = links.unit {
+                        d.base.mUnit = UnitPtrHandle::from_raw(unit as usize)
+                    }
+                    if let Some(player) = links.player {
+                        d.base.mPlayer = HumanPlayerHandle::from_raw(player as usize)
+                    }
+                    if let Some(tile) = tile {
+                        d.base.mTile = tile
+                    }
+                }
+            });
         }
     }
 }
