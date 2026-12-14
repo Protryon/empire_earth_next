@@ -249,7 +249,16 @@ def aliases_in(code):
     return aliases
 
 
-def classify(path, ty, mutable, local, aliases):
+# Only these exact declarations were reviewed. The sole PlayerServices
+# registration is the fieldless ee_game::gamecpp::player_hosts::Services.
+# Kind is the fieldless physics model enum. Keep checking nested storage.
+REVIEWED_DECLARATIONS = {
+    ('src/units/player.rs', 'PLAYER_HOST', "std::sync::OnceLock<&'static dyn PlayerServices>"): {'dyn', 'PlayerServices'},
+    ('src/units/pm.rs', 'MODELS', '[Kind; 12]'): {'Kind'},
+}
+
+
+def classify(path, ty, mutable, local, aliases, declaration=None):
     tags = []
     if mutable:
         tags.append('static_mut')
@@ -273,7 +282,8 @@ def classify(path, ty, mutable, local, aliases):
         if words & {'Once', 'OnceLock', 'OnceCell', 'LazyLock'}:
             tags.append('wrapped')
         return 'mutable', list(dict.fromkeys(tags))
-    known = TABLES.get(path.removeprefix(CRATE + '/'), set())
+    relative = path.removeprefix(CRATE + '/')
+    known = TABLES.get(relative, set()) | REVIEWED_DECLARATIONS.get((relative, declaration, ty), set())
     unknown = sorted(w for w in words - PLAIN - known - {'callback', 'unsafe', 'extern'}
                      if not re.fullmatch(r'[iuf](?:size|8|16|32|64|128)|[A-Z][A-Z0-9_]*_COUNT', w))
     if unknown or not words:
@@ -301,7 +311,7 @@ def census(files):
         aliases = aliases_in(code)
         for m in STATIC.finditer(code):
             ty = ' '.join(code[m.end():end_of(code, m.end(), '=;')].split())
-            category, tags = classify(path, ty, m[1], inside(m.start(), tls), aliases)
+            category, tags = classify(path, ty, m[1], inside(m.start(), tls), aliases, m[2])
             scope = 'test' if test_file(path) or inside(m.start(), spans) else 'production'
             rows.append(dict(path=path, line=text.count('\n', 0, m.start()) + 1,
                              name=m[2], type=ty, scope=scope, category=category, tags=tags))

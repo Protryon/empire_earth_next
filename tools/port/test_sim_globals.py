@@ -19,6 +19,20 @@ def rows(text, **extra):
 
 
 class CensusTests(unittest.TestCase):
+    def test_unit_services_and_physics_models_are_declaration_specific(self):
+        sites = rows('', **{'units/player.rs': """
+            static PLAYER_HOST: std::sync::OnceLock<&'static dyn PlayerServices> = init();
+            static OTHER: std::sync::OnceLock<&'static dyn PlayerServices> = init();
+        """, 'units/pm.rs': """
+            static MODELS: [Kind; 12] = init();
+            static EXTRA: [Kind; 12] = init();
+            static LOCK: Mutex<[Kind; 12]> = init();
+        """})
+        self.assertEqual({s['name']: s['category'] for s in sites}, {
+            'PLAYER_HOST': 'once', 'OTHER': 'ambiguous', 'MODELS': 'immutable',
+            'EXTRA': 'ambiguous', 'LOCK': 'mutable',
+        })
+
     def test_workspace_global_storage(self):
         # Keep the absolute limit even when the PR base predates the cleanup.
         # Remove the exception once the remaining test callers pass an owner.
