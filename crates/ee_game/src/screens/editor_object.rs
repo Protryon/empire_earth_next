@@ -290,7 +290,7 @@ pub trait ObjectHost: SeplHost {
 
     fn unit_sets(&mut self) -> Vec<(u32, Vec<u8>)>;
     fn class_name(&mut self, id: u32) -> Vec<u8>;
-    fn scenario_names(&mut self, kind: u32) -> Vec<String>;
+    fn scenario_names(&mut self, kind: ee_sim::scenario::lists::NameList) -> Vec<String>;
 }
 
 /// The parent and proximity lists share the scenario's object names, including built-ins.
@@ -608,7 +608,7 @@ impl Object {
             model.object_fields.player_count = players.max(0) as u32;
             model.object_fields.player_lines = [None; 3];
         }
-        let areas = h.scenario_names(ee_sim::scenario::lists::EE_SCENARIO_NAMES_AREAS);
+        let areas = h.scenario_names(ee_sim::scenario::lists::NameList::Areas);
         {
             let mut model = self.model.lock();
             model.object_fields.area_names = areas.into();
@@ -690,7 +690,7 @@ impl Object {
     pub fn load<H: ObjectHost + ?Sized>(&self, h: &mut H, selection: u32, mode_changed: impl FnOnce(ObjectMode)) {
         let e = selection.wrapping_add(1);
         self.cancel_selection(h);
-        let objects = h.scenario_names(ee_sim::scenario::lists::EE_SCENARIO_NAMES_OBJECTS);
+        let objects = h.scenario_names(ee_sim::scenario::lists::NameList::Objects);
         {
             let mut model = self.model.lock();
             model.object_fields.object_names = objects.into();
@@ -925,8 +925,8 @@ mod tests {
             self.class_reads += 1;
             format!("Class{id}").into_bytes()
         }
-        fn scenario_names(&mut self, kind: u32) -> Vec<String> {
-            if kind == ee_sim::scenario::lists::EE_SCENARIO_NAMES_AREAS {
+        fn scenario_names(&mut self, kind: ee_sim::scenario::lists::NameList) -> Vec<String> {
+            if kind == ee_sim::scenario::lists::NameList::Areas {
                 vec!["Off Map".into(), "A".into()]
             } else {
                 vec!["None".into(), "B".into(), "C".into()]

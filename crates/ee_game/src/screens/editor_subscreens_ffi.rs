@@ -10,6 +10,10 @@ macro_rules! host {
         struct $name;
 
         impl SeplHost for $name {
+            fn target_names(&mut self, kind: ee_sim::scenario::lists::NameList) -> Vec<Vec<u8>> {
+                super::editor_trigx_ffi::scenario_names(kind)
+            }
+
             fn op(&mut self, op: u32, args: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
                 self.trigger(op, &mut crate::screens::editor_trigx::Statement { args, ..Default::default() }, i, f)
             }

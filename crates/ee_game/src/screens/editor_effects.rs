@@ -42,9 +42,6 @@ pub const EE_SCREENS_SEET_OP_SET_EFFECT_TEXT: u32 = 59;
 pub const EE_SCREENS_SEET_OP_OBJECT_COUNT: u32 = 60;
 pub const EE_SCREENS_SEET_OP_OBJECT: u32 = 61;
 pub const EE_SCREENS_SEET_OP_SET_OBJECTS: u32 = 62;
-/// The scenario's names of the kind i2 kept by the host -> their count / the kept name i2 into the output slice.
-pub const EE_SCREENS_SEET_OP_NAMES: u32 = 63;
-pub const EE_SCREENS_SEET_OP_NAME: u32 = 64;
 /// The scenario object / trigger i2's name into the output slice -> its length, -1 when there is none.
 pub const EE_SCREENS_SEET_OP_OBJECT_NAME: u32 = 65;
 pub const EE_SCREENS_SEET_OP_TRIGGER_NAME: u32 = 66;
@@ -139,10 +136,7 @@ pub(crate) const MODE_TRIGGER: i32 = 0;
 pub(crate) const MODE_OBJECT: i32 = 3;
 pub(crate) const MODE_AREA: i32 = 4;
 
-/// The scenario's names (`EE_SCENARIO_NAMES_TRIGGERS`, `OBJECTS`, `AREAS`).
-pub(crate) const NAMES_TRIGGERS: i32 = ee_sim::scenario::lists::EE_SCENARIO_NAMES_TRIGGERS as i32;
-pub(crate) const NAMES_OBJECTS: i32 = ee_sim::scenario::lists::EE_SCENARIO_NAMES_OBJECTS as i32;
-pub(crate) const NAMES_AREAS: i32 = ee_sim::scenario::lists::EE_SCENARIO_NAMES_AREAS as i32;
+pub(crate) use ee_sim::scenario::lists::NameList;
 
 /// The screen events (`EE_SCREENS_SE_*`) and the editor events (`kSEE*`) the types make.
 pub(crate) use crate::screens::editor_effects_ids::*;
@@ -441,7 +435,7 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn target_rect(&self, k: u32) -> [f32; 4] {
         self.target(k).bounds.unwrap_or_default().map(|v| v as f32)
     }
-    pub(crate) fn show_target(&mut self, k: u32, origin: [f32; 2], width: i32, source: Option<(i32, i32)>) {
+    pub(crate) fn show_target(&mut self, k: u32, origin: [f32; 2], width: i32, source: Option<(i32, NameList)>) {
         let [x, y] = origin.map(|v| v as i32);
         let lines = source.map_or_else(Vec::new, |(_, kind)| self.names(kind));
         let targets = &mut self.model.lock().trigger_draft.effect_targets;
@@ -466,9 +460,9 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     }
     pub(crate) fn fill_scenario(&mut self, label: u32, scen: u32, areas: bool) {
         let (title, mode, kind) = if areas {
-            (IDS_AREA, MODE_AREA, NAMES_AREAS)
+            (IDS_AREA, MODE_AREA, NameList::Areas)
         } else {
-            (IDS_TRIGGER_SCREEN_TAB_OBJECT, MODE_OBJECT, NAMES_OBJECTS)
+            (IDS_TRIGGER_SCREEN_TAB_OBJECT, MODE_OBJECT, NameList::Objects)
         };
         self.text_id(label, title);
         let names = self.names(kind);
@@ -481,7 +475,7 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     /// `FillPlaceComboBox(areas, mLabels[label], mComboBoxes[combo])`.
     pub(crate) fn fill_place(&mut self, label: u32, combo: u32, areas: bool) {
         let (title, kind) =
-            if areas { (IDS_AREA, NAMES_AREAS) } else { (IDS_TRIGGER_SCREEN_TAB_OBJECT, NAMES_OBJECTS) };
+            if areas { (IDS_AREA, NameList::Areas) } else { (IDS_TRIGGER_SCREEN_TAB_OBJECT, NameList::Objects) };
         self.text_id(label, title);
         let names = self.names(kind);
         let field = &mut self.model.lock().trigger_draft.effect_choices[combo as usize];
@@ -529,9 +523,8 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
             &mut [0.0; 4],
         );
     }
-    pub(crate) fn names(&mut self, kind: i32) -> Vec<Vec<u8>> {
-        let n = self.op(EE_SCREENS_SEET_OP_NAMES, 0, 0, kind, 0).max(0);
-        (0..n).map(|k| self.read(EE_SCREENS_SEET_OP_NAME, 0, [0, 0, k, 0], 1).unwrap_or_default()).collect()
+    pub(crate) fn names(&mut self, kind: NameList) -> Vec<Vec<u8>> {
+        self.h.target_names(kind)
     }
     pub(crate) fn object_name(&mut self, k: u32) -> Option<Vec<u8>> {
         self.read(EE_SCREENS_SEET_OP_OBJECT_NAME, 0, [0, 0, k as i32, 0], 1)
@@ -744,7 +737,7 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         EE_SCREENS_SEET_SHOW => {
             label(c, 2, IDS_TRIGGER_EFFECT, 4.0, 616.0, 206.0, 20.0);
             label(c, 0, IDS_TRIGGER_SCREEN_TAB_TRIGGER, 10.0, 641.0, 200.0, 20.0);
-            c.show_target(0, [10.0, 666.0], 200, Some((MODE_TRIGGER, NAMES_TRIGGERS)));
+            c.show_target(0, [10.0, 666.0], 200, Some((MODE_TRIGGER, NameList::Triggers)));
             let x = c.right(Caption, 0) + 10.0;
             label(c, 1, IDS_STATE, x, 641.0, 200.0, 20.0);
             c.show_choice_ids(5, [x, 666.0], 200, IDS_TRIGGER_SWITCH_STATE_FIRST..=IDS_NOT_FIRED);
