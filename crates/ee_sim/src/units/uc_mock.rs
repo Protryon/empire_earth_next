@@ -70,8 +70,8 @@ pub struct Mock {
     pub weapon_count: Option<usize>,
     pub turret: Option<u32>,
     pub planet_units: Vec<u64>,
-    passengers: u32,
-    elevation: f32,
+    pub passengers: u32,
+    pub elevation: f32,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
     pub log: Vec<(i32, u64, i64, i64)>,
     /// answers by op (any a)
