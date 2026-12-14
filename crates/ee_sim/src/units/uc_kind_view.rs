@@ -34,9 +34,6 @@ pub(crate) fn kind_view(
         Kind::Class => None,
         Kind::Kinds => kinds(x, op, b).or_else(|| kinds_call(scratch, x, op, b, c, f)),
         Kind::Shots => shots(x, op, b, c, f),
-        Kind::Transports => {
-            transports(x, op, f).or_else(|| crate::units::ucx_view::transports_view(scratch, x, op, b, c, f))
-        }
     }
 }
 
@@ -191,30 +188,6 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
     })
 }
 
-fn transports(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
-    let (u, o) = (|| x.u(), || x.o());
-    Some(match op {
-        EE_UNITS_UCX_DOMAINS_OF => i64::from(o()?.class()?.unit_class().fields.mDomains),
-        EE_UNITS_UCX_MAX_VELOCITY_OF => {
-            f[0] = o()?.stats()?.upgrade().fields.mMaxVelocity;
-            0
-        }
-        EE_UNITS_UCX_TILE_SIZE_OF => o()?.class()?.tile_size(),
-        EE_UNITS_UCX_RESOURCE_TYPE => o()?.resource_type() as i64,
-        EE_UNITS_UCX_CARGO_COUNT_OF => o()?.cargo_len() as u32 as i64,
-        EE_UNITS_UCX_TILE_X_OF => o()?.tile_xy().0,
-        EE_UNITS_UCX_TILE_Y_OF => o()?.tile_xy().1,
-        EE_UNITS_UCX_TYPE_OF => o()?.class()?.unit_type() as i64,
-        EE_UNITS_UCX_POWER => u()?.power(),
-        EE_UNITS_UCX_CRUISE_ALTITUDE => {
-            f[0] = x.cls()?.unit_class().fields.mCruiseAltitude;
-            0
-        }
-        EE_UNITS_UCX_TRANSPORT_CAPACITY => long(u()?.class()?.unit_class().fields.mTransportCapacity),
-        _ => return None,
-    })
-}
-
 /// `unit->mPlayer->mPopulationCount -=` (or `+=`) `a->mUnitClass->GetPopulationCost()`.
 fn population(x: &Ctx<'_>, add: bool) -> Option<()> {
     let cost: i32 = x.o()?.class()?.unit_class().fields.mWeight;
@@ -247,12 +220,7 @@ fn kinds_call(
     };
     use crate::units::cls_move_host::ee_units_mv_has_arrived;
     use crate::units::ucs_shots::game::GameS;
-    use crate::units::ucx_transports::game::ee_units_ucx_call;
-    use std::os::raw::c_void;
-    use std::ptr::{null_mut, with_exposed_provenance_mut};
     let (class, unit, a) = (x.class, x.unit, x.a);
-    let p = |h: u64| with_exposed_provenance_mut::<c_void>(h as usize);
-    let (k, u, n) = (p(class), p(unit), null_mut::<c_void>());
     // `(long)inB`, `(long)inC`, `inC != 0`, `(long)(inC >> 1)` and `inC & 1`, as the members took them
     let (lb, lc) = (b as i32 as i64, c as i32 as i64);
     let (player, found) = ((c >> 1) as i32 as i64, c & 1);
@@ -295,7 +263,7 @@ fn kinds_call(
             }
             EE_UNITS_UCK_BASE_ARRIVED => return Some(i64::from(ee_units_mv_has_arrived(class, unit, f[0]) != 0)),
             EE_UNITS_UCK_FORTRESS_HAS_ROOM => {
-                return Some(flag(ee_units_ucx_call(EE_UNITS_UCX_DO_FORTRESS_HAS_ROOM, k, u, a, 0, 0)))
+                return Some(i64::from(fortress_has_room(&mut Game::default(), class, unit, a)))
             }
             EE_UNITS_UCK_NAVAL_SELECT => {
                 return Some(i64::from(super::ucb_release::naval_select_to_release(&mut Game::default(), class, unit)));
@@ -316,7 +284,7 @@ fn kinds_call(
                 region(&mut crate::units::uc_body::game::Game::default(), class, a, true);
             }
             EE_UNITS_UCK_D_SPACE_TRANSPORT_ADD_TO_TILE => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_SPACE_ADD, k, n, a, 0, 0);
+                space_tile(&mut Game::default(), class, a, true);
             }
             EE_UNITS_UCK_D_AMBIENT_ADD_TO_TILE => {
                 ambient_tiles(&mut Game::default(), class, a, true);
@@ -328,7 +296,7 @@ fn kinds_call(
                 submerged_add_to_tile(&mut Game::default(), class, a);
             }
             EE_UNITS_UCK_D_LAND_TRANSPORT_BADLY_HURT => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_BADLY_HURT, k, n, a, 0, 0);
+                badly_hurt(&mut Game::default(), a);
             }
             EE_UNITS_UCK_D_LAND_CALL_PARATROOP_PLANE => {
                 let (tx, ty) = x.u()?.tile_xy();
@@ -459,16 +427,16 @@ fn kinds_call(
                 region(&mut crate::units::uc_body::game::Game::default(), class, a, false);
             }
             EE_UNITS_UCK_D_SPACE_TRANSPORT_REMOVE => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_SPACE_REMOVE, k, n, a, 0, 0);
+                space_tile(&mut Game::default(), class, a, false);
             }
             EE_UNITS_UCK_D_AMBIENT_REMOVE => {
                 ambient_tiles(&mut Game::default(), class, a, false);
             }
             EE_UNITS_UCK_D_FORTRESS_UNLOAD_AT => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_FORTRESS_UNLOAD_AT, k, u, 0, lb, lc);
+                fortress_unload_at(&mut Game::default(), class, unit, lb, lc);
             }
             EE_UNITS_UCK_D_TRANSPORT_UNLOAD_AT => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_UNLOAD_AT, k, u, 0, lb, lc);
+                unload_at(&mut Game::default(), class, unit, lb, lc);
             }
             _ => return None,
         }
