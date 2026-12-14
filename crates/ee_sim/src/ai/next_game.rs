@@ -94,12 +94,6 @@ fn trace_line(me: CpHandle, manager: Option<&'static str>, event: &str, text: &[
     super::trace_line::trace_out(me, manager, cstr(event.as_bytes()).as_bytes(), cstr(text).as_bytes())
 }
 
-/// A trace line to the debug output and, when a game log is open, the log (EECPTraceOut's end).
-pub(crate) fn debug_and_log(line: &CStr) {
-    debug_out(line);
-    (crate::host::game().ee_game_log_line)(line.to_bytes());
-}
-
 /// The binding trace's output (`ESDebugOut("%s", text)`).
 pub(crate) fn debug_out(text: &CStr) {
     ee_base::error::debug_out(text.to_bytes());
@@ -1780,7 +1774,7 @@ fn status_text(status: u32) -> String {
 
 /// `EECPNextError`: a failed call: a next.error line in the AI trace and the game log; EE-SIM also writes it to
 /// stderr. The seat issues no orders this step; the reflexes go on.
-fn error(me: CpHandle, s: Option<&mut NextState>, what: &str, status: u32, message: &[u8]) {
+fn error(session: &Session, me: CpHandle, s: Option<&mut NextState>, what: &str, status: u32, message: &[u8]) {
     let status = status_text(status);
     let message = next_value::one_line(message);
     let message =
@@ -1794,7 +1788,7 @@ fn error(me: CpHandle, s: Option<&mut NextState>, what: &str, status: u32, messa
         let mut line = format!("EE-AI {t} p{id} next next.error in={what} status={status} msg={message}\n");
         truncate(&mut line, 699);
         let c = cstr(line.as_bytes());
-        (crate::host::game().ee_game_log_line)(c.to_bytes());
+        session.game_log.line(c.to_bytes());
     }
     if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
         next_host::stderr_write(&format!("SIM next.error p{id} t={t} in={what} status={status} msg={message}\n"));
@@ -1810,10 +1804,10 @@ fn truncate(s: &mut String, n: usize) {
     }
 }
 
-fn engine_log(text: &str) {
+fn engine_log(session: &Session, text: &str) {
     crate::ai::manifest::write_engine_log(text.as_bytes(), |line| {
         ee_base::error::debug_out(line);
-        (crate::host::game().ee_game_log_line)(line);
+        session.game_log.line(line);
     });
 }
 
@@ -1882,7 +1876,7 @@ fn open(session: &Arc<Session>, me: CpHandle, id: u32) -> bool {
         let (st, e) = last_error(&lua);
         with_next_mut(me, |s| {
             s.lua = Some(lua);
-            error(me, Some(s), "load", st, &e);
+            error(session, me, Some(s), "load", st, &e);
         });
         return false;
     }
@@ -1899,7 +1893,7 @@ fn open(session: &Arc<Session>, me: CpHandle, id: u32) -> bool {
             let (st, e) = last_error(&lua);
             with_next_mut(me, |s| {
                 s.lua = Some(lua);
-                error(me, Some(s), "restore", st, &e);
+                error(session, me, Some(s), "restore", st, &e);
             });
             return false;
         }
@@ -1929,10 +1923,13 @@ fn prepare(session: &Arc<Session>, me: CpHandle) -> bool {
         if s.script.is_empty() {
             s.script = choose_script(id, s);
             if s.script.is_empty() {
-                engine_log(&format!(
-                    "p{id}: the AI '{}' is not in Data/ai/ais.json: the seat stands idle",
-                    String::from_utf8_lossy(&s.ai)
-                ));
+                engine_log(
+                    session,
+                    &format!(
+                        "p{id}: the AI '{}' is not in Data/ai/ais.json: the seat stands idle",
+                        String::from_utf8_lossy(&s.ai)
+                    ),
+                );
                 s.failed = true;
                 return (false, false);
             }
@@ -1947,11 +1944,14 @@ fn prepare(session: &Arc<Session>, me: CpHandle) -> bool {
     }
     if !open(session, me, id) {
         with_next_mut(me, |s| {
-            engine_log(&format!(
-                "p{id}: the AI '{}' (script {}) did not load: the seat stands idle",
-                String::from_utf8_lossy(&s.ai),
-                String::from_utf8_lossy(&s.script)
-            ));
+            engine_log(
+                session,
+                &format!(
+                    "p{id}: the AI '{}' (script {}) did not load: the seat stands idle",
+                    String::from_utf8_lossy(&s.ai),
+                    String::from_utf8_lossy(&s.script)
+                ),
+            );
             s.failed = true;
         });
         return false;
@@ -1974,9 +1974,9 @@ fn trace_step(session: &Session, id: u32, what: &str, view: &Value, orders: &Val
     crate::ai::binding_trace::trace_step(session, id as i64, what, &v, &o);
 }
 
-fn run_orders(me: CpHandle, s: &mut NextState, orders: &Value, what: &str) {
+fn run_orders(session: &Session, me: CpHandle, s: &mut NextState, orders: &Value, what: &str) {
     match next_value::run_orders(orders) {
-        Err(m) => error(me, Some(s), what, STATUS_BAD_VALUE, m.as_bytes()),
+        Err(m) => error(session, me, Some(s), what, STATUS_BAD_VALUE, m.as_bytes()),
         Ok((lines, results)) => {
             for (event, text) in lines {
                 trace(me, None, event, &text);
@@ -1994,7 +1994,7 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View) {
             if s.script.is_empty() {
                 s.failed = true;
                 let m = format!("the AI '{}' is not in Data/ai/ais.json", String::from_utf8_lossy(&s.ai));
-                error(me, Some(s), "load", STATUS_NO_FILE, m.as_bytes());
+                error(session, me, Some(s), "load", STATUS_NO_FILE, m.as_bytes());
                 return (true, false);
             }
         }
@@ -2024,10 +2024,10 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View) {
     if !started {
         if !lua.entry(c"init", true, &value, 0, &mut orders, &mut found) {
             let (st, e) = last_error(&lua);
-            with_next_mut(me, |s| error(me, Some(s), "init", st, &e));
+            with_next_mut(me, |s| error(session, me, Some(s), "init", st, &e));
         } else {
             trace_step(session, id, "init", &value, &orders);
-            with_next_mut(me, |s| run_orders(me, s, &orders, "init"));
+            with_next_mut(me, |s| run_orders(session, me, s, &orders, "init"));
         }
     }
     let ok = lua.entry(c"step", false, &value, 0, &mut orders, &mut found);
@@ -2035,7 +2035,7 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View) {
         let (st, e) = last_error(&lua);
         with_next_mut(me, |s| {
             s.lua = Some(lua);
-            error(me, Some(s), "step", st, &e);
+            error(session, me, Some(s), "step", st, &e);
         });
         return;
     }
@@ -2047,7 +2047,7 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View) {
     if has_shadow {
         shadow_step(me, &value, &orders);
     }
-    with_next_mut(me, |s| run_orders(me, s, &orders, "step"));
+    with_next_mut(me, |s| run_orders(session, me, s, &orders, "step"));
 }
 
 /// The per-unit interface was used (`EECPUnitsUsed`)
@@ -2223,7 +2223,7 @@ fn save_check(session: &Arc<Session>, me: CpHandle, s: &mut NextState, bytes: &[
             s.shadow = Some(shadow);
         } else {
             let (st, e) = last_error(&shadow);
-            error(me, Some(s), "savecheck", st, &e);
+            error(session, me, Some(s), "savecheck", st, &e);
         }
     }
     trace(
@@ -2253,7 +2253,7 @@ pub fn next_save(me: CpHandle, out: &mut Vec<u8>) -> bool {
                 if let Some(lua) = s.lua.as_mut() {
                     if !lua.save_memory(&mut m) {
                         let (st, e) = last_error(lua);
-                        error(me, Some(s), "save", st, &e);
+                        error(&session, me, Some(s), "save", st, &e);
                         m.clear();
                         ok = false;
                     }

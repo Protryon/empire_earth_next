@@ -201,6 +201,7 @@ pub struct World {
 
 impl Default for World {
     fn default() -> Self {
+        let ai_session = std::sync::Arc::new(crate::ai::Session::default());
         Self {
             unit_classes: UnitClassTable::default(),
             sound_turns: Default::default(),
@@ -221,9 +222,12 @@ impl Default for World {
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
-            shared: Default::default(),
+            shared: std::sync::Arc::new(super::game_hooks::SharedWorld {
+                log: ai_session.game_log.clone(),
+                areas: Default::default(),
+            }),
             recording: Default::default(),
-            ai_session: Default::default(),
+            ai_session,
             towns: TownTable::default(),
             scenario: ScenarioStore::new(),
             tick_count: 0,

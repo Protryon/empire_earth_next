@@ -64,9 +64,8 @@ pub fn own_add_resource(p: u64, index: i32, amount: i32) {
     crate::units::rec::with_player_mut(p, |pl| {
         let caps = &mut pl.saved.mResourceCaps;
         caps[index as usize] = caps[index as usize].wrapping_add(amount);
+        pl.ai_session().game_log.income(pl, index, amount);
     });
-    #[cfg(not(test))]
-    (crate::host::game().ee_game_log_income)(p, index, amount);
 }
 
 /// `EEPlayer::TakeResource`.

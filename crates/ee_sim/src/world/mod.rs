@@ -13,6 +13,7 @@ pub mod cxx;
 pub mod effects;
 /// cbindgen:ignore
 pub mod game_hooks;
+pub mod game_log;
 pub mod goal;
 pub mod group;
 pub mod heads;
