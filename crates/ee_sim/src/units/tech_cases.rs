@@ -260,24 +260,13 @@ pub(crate) fn uca(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     })
 }
 
-/// Technology operations during doppelganger repair.
-pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
-    use crate::units::dop_repair::{
-        EE_UNITS_DOP_NODE_CLASS_MISSING, EE_UNITS_DOP_NODE_DISALLOW, EE_UNITS_DOP_NODE_KIND, EE_UNITS_DOP_TECH_NODE,
-    };
-    Some(match op {
-        EE_UNITS_DOP_TECH_NODE => h(node_of(unit_player(unit)?, b)),
-        EE_UNITS_DOP_NODE_CLASS_MISSING => {
-            let c = node_class(nd(a));
-            i64::from(c < 0 || class_table(c)? == 0)
-        }
-        EE_UNITS_DOP_NODE_DISALLOW => {
-            update(nd(a), |f| f.mIsAllowed = false);
-            0
-        }
-        EE_UNITS_DOP_NODE_KIND => data(nd(a)).mKind as i64,
-        _ => return None,
-    })
+/// A missing technology drops the order. A missing class only disallows the node.
+pub(crate) fn repair_technology(unit: u64, tech: i32, check_class: bool) -> bool {
+    let Some(node) = unit_player(unit).and_then(|player| node_of(player, i64::from(tech))) else { return false };
+    if check_class && class_table(node_class(Some(node))).unwrap_or(0) == 0 {
+        to::with_node_mut(node, |f| f.mIsAllowed = false);
+    }
+    true
 }
 
 /// The active group host's statement `op` (EEActiveGroup.cpp `ee_units_ag_host`).

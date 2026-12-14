@@ -18,8 +18,7 @@ pub(super) enum UnitEdit<'a> {
     Scale(f32),
     ClearWaypoints,
     PushWaypoint(EeUnitsWaypoint),
-    ClearBuild,
-    RestoreResearch(&'a mut RepairBuffers),
+    BuildQueue(Vec<EeUnitsProductionEntry>),
     ClearCitizens,
     ClearIgnored,
     ClearCargo,
@@ -91,8 +90,7 @@ impl UnitEdit<'_> {
                     ws.push_back(point);
                 }
             }
-            Self::ClearBuild => x.mBuildQueue.clear(),
-            Self::RestoreResearch(buffer) => buffer.assign_research(x),
+            Self::BuildQueue(queue) => x.mBuildQueue = queue,
             Self::ClearCitizens => {
                 x.mCitizenBuildQueue.clear();
                 if let Some(p) = u.pending_load_refs.as_deref_mut() {
@@ -274,6 +272,13 @@ pub(super) enum RecordEdit<'a> {
 }
 
 impl RecordEdit<'_> {
+    /// Shared commit point for live loads and repairs. Resolve links and change
+    /// the target under one borrow, after all technology and goal callbacks.
+    #[cfg(not(test))]
+    pub(super) fn commit(self, target: u64) {
+        crate::world::game_hooks::with_world_mut(|world| self.apply(world, target));
+    }
+
     pub(super) fn apply(self, world: &mut World, target: u64) {
         match self {
             Self::Unit(edit) => {
@@ -376,17 +381,18 @@ mod tests {
         assert_eq!(unit.complex.mCitizenBuildQueue, [None]);
         assert_eq!(unit.complex.mUnitVariables, [0, -42]);
         assert_eq!(unit.complex.mBuildQueue, [entry]);
-        for edit in [ClearCitizens, ClearCargo, ClearBuild, EraseHeld(0)] {
+        for edit in [ClearCitizens, ClearCargo, BuildQueue(Vec::new()), EraseHeld(0)] {
             edit.apply(&mut unit);
         }
         assert!(unit.complex.mCitizenBuildQueue.is_empty());
         let pending = unit.pending_load_refs().unwrap();
         assert!(pending.citizen_build_queue.is_empty() && pending.cargo.is_empty());
         assert_eq!(unit.complex.mHeldUnits, [None]);
-        let mut buffer = RepairBuffers { research: vec![entry], cargo: vec![None], ..Default::default() };
-        RestoreResearch(&mut buffer).apply(&mut unit);
+        let mut buffer = RepairBuffers { cargo: vec![None], ..Default::default() };
         RestoreCargo(&mut buffer).apply(&mut unit);
-        assert!(buffer.research.is_empty() && buffer.cargo.is_empty());
+        assert!(buffer.cargo.is_empty());
+        assert!(unit.complex.mBuildQueue.is_empty());
+        BuildQueue(vec![entry]).apply(&mut unit);
         assert_eq!(unit.complex.mBuildQueue, [entry]);
         assert_eq!(unit.complex.mCargo, [None]);
     }

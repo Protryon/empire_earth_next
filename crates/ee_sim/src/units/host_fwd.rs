@@ -1546,9 +1546,6 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     let cls_fields = |u: u64| crate::units::rec::with_unit_class(u, |_, c| c.fields).unwrap_or_default();
     Some(match op {
         crate::units::dop_file::EE_UNITS_DOP_MESH_Z => mesh_z_bits(b, c),
-        crate::units::dop_repair::EE_UNITS_DOP_OWN_TECH_NODE => {
-            tech_node_ptr(crate::units::rec::unit_player_handle(unit), cls_fields(unit).mTechnology as i64) as i64
-        }
         crate::units::dop_file::EE_UNITS_DOP_MODEL_FOUNDATION | crate::units::dop_file::EE_UNITS_DOP_MODEL_OF => {
             let model = if op == crate::units::dop_file::EE_UNITS_DOP_MODEL_FOUNDATION {
                 crate::units::uu_body::game::ee_units_ub_body(

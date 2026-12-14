@@ -2,21 +2,17 @@
 //! Repair follows the original statement order. The record operations use [`DopHost`];
 //! [`RepairHost`] restores completed wonders on their owning player.
 
+use crate::world::unit_fields::EeUnitsProductionEntry;
+
 // ---- the statements (`op`; the answer)
 /// `EEUnit::RepairPointers(b, c)`
 pub const EE_UNITS_DOP_BASE_REPAIR: i32 = 1;
-/// `mCommand == NULL`
-pub const EE_UNITS_DOP_COMMAND_IS_NULL: i32 = 2;
-/// `GetUnitClass() != NULL`
-pub const EE_UNITS_DOP_HAS_CLASS: i32 = 3;
 /// `StartAction(b)`
 pub const EE_UNITS_DOP_START_ACTION: i32 = 4;
 /// `mPatrolGroup = a`
 pub const EE_UNITS_DOP_SET_PATROL_GROUP: i32 = 5;
 /// `mCurrentResearch = b`
 pub const EE_UNITS_DOP_SET_CURRENT_RESEARCH: i32 = 6;
-/// `mBuildQueue.clear()`
-pub const EE_UNITS_DOP_BUILD_QUEUE_CLEAR: i32 = 7;
 /// `mCitizenBuildQueue.clear()`
 pub const EE_UNITS_DOP_CITIZEN_QUEUE_CLEAR: i32 = 8;
 /// `mCargo.clear()`
@@ -125,24 +121,8 @@ pub const EE_UNITS_DOP_HAS_CARGO_ID: i32 = 59;
 pub const EE_UNITS_DOP_CURRENT_RESEARCH: i32 = 60;
 /// `mProductionTime = b`
 pub const EE_UNITS_DOP_SET_PRODUCTION_TIME: i32 = 61;
-/// `mPlayer->mTechnologies->Get(b)`
-pub const EE_UNITS_DOP_TECH_NODE: i32 = 62;
 /// `GetUnitClass()->IsLandBuilding()`
 pub const EE_UNITS_DOP_IS_LAND_BUILDING: i32 = 63;
-/// node `a`'s `mData->mUnitClass < 0 || gUnitClassTable[mData->mUnitClass] == NULL`
-pub const EE_UNITS_DOP_NODE_CLASS_MISSING: i32 = 64;
-/// node `a`'s `mIsAllowed = false`
-pub const EE_UNITS_DOP_NODE_DISALLOW: i32 = 65;
-/// `mBuildQueue.size()`
-pub const EE_UNITS_DOP_BUILD_QUEUE_COUNT: i32 = 66;
-/// `mBuildQueue[b].mTechnology`
-pub const EE_UNITS_DOP_BUILD_QUEUE_TECH: i32 = 67;
-/// the scratch research's `clear()` (the original's local `theResearch`)
-pub const EE_UNITS_DOP_SCRATCH_RESEARCH_CLEAR: i32 = 68;
-/// the scratch research's `push_back(mBuildQueue[b])`
-pub const EE_UNITS_DOP_SCRATCH_RESEARCH_PUSH: i32 = 69;
-/// `mBuildQueue = the scratch research`
-pub const EE_UNITS_DOP_BUILD_QUEUE_ASSIGN: i32 = 70;
 /// `dynamic_cast<EEUnit*>(gWorld.GetUnit(USavedID(mGatheredResource)))`
 pub const EE_UNITS_DOP_GATHERED_LINK: i32 = 71;
 /// unit `a`'s `GetUnitID() != 0 || mResourceType != kResourceNone`
@@ -183,10 +163,6 @@ pub const EE_UNITS_DOP_PAST_LAST_FRAME: i32 = 88;
 pub const EE_UNITS_DOP_RESTART_ANIMATION: i32 = 89;
 /// `gDataPreLoading->PostLoadTechnology(GetPlayer()->mPlayerID, b)`
 pub const EE_UNITS_DOP_POST_LOAD_TECHNOLOGY: i32 = 90;
-/// `GetTechTreeNode()`
-pub const EE_UNITS_DOP_OWN_TECH_NODE: i32 = 91;
-/// node `a`'s `mData->mKind`
-pub const EE_UNITS_DOP_NODE_KIND: i32 = 92;
 /// `GetHitPoints()`
 pub const EE_UNITS_DOP_HIT_POINTS: i32 = 93;
 /// `mIsBuilt == true`
@@ -281,7 +257,7 @@ const TECH_NONE: i64 = 100000;
 /// the technologies (below) and the units' production ids (from 200000 on)
 const TECH_LIMIT: i64 = 200000;
 /// a tech tree node's kind of a wonder
-const NODE_KIND_WONDER: i64 = 4;
+const NODE_KIND_WONDER: i32 = 4;
 /// the physics action RepairPointers forces after a failed first queue
 const PHYSICS_ACTION_REPAIRED: i64 = 3;
 /// the saved behaviours are indices below this; `EEUnitBehavior::sTable`'s size
@@ -301,8 +277,21 @@ pub trait DopHost {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct RepairState {
+    pub has_class: bool,
+    pub command_missing: bool,
+}
+
 /// Operations specific to repairing a live complex unit.
 pub trait RepairHost: DopHost {
+    fn repair_state(&self, unit: u64) -> RepairState;
+    fn build_queue(&self, unit: u64) -> Vec<EeUnitsProductionEntry>;
+    fn replace_build_queue(&mut self, unit: u64, queue: Vec<EeUnitsProductionEntry>);
+    /// Returns true for existing nodes even when their missing class makes them unavailable.
+    fn repair_technology(&mut self, unit: u64, tech: i32, check_class: bool) -> bool;
+    fn own_tech_kind(&mut self, unit: u64) -> Option<i32>;
+
     /// Restore the owning player's wonder power. Older saves also need to start its timer.
     fn add_wonder(&mut self, unit: u64, loading: bool);
 }
@@ -366,13 +355,15 @@ pub fn repair_pointers<H: RepairHost + ?Sized>(h: &mut H, unit: u64, major: i64,
     if result != 0 {
         return result;
     }
-    if s.yes(EE_UNITS_DOP_COMMAND_IS_NULL) && s.yes(EE_UNITS_DOP_HAS_CLASS) {
+    let mut state = s.h.repair_state(unit);
+    if state.command_missing && state.has_class {
         s.qb(EE_UNITS_DOP_START_ACTION, ACTION_IDLE);
+        state = s.h.repair_state(unit);
     }
-    if !s.yes(EE_UNITS_DOP_HAS_CLASS) {
+    if !state.has_class {
         s.qa(EE_UNITS_DOP_SET_PATROL_GROUP, 0);
         s.qb(EE_UNITS_DOP_SET_CURRENT_RESEARCH, TECH_NONE);
-        s.q(EE_UNITS_DOP_BUILD_QUEUE_CLEAR);
+        s.h.replace_build_queue(unit, Vec::new());
         s.q(EE_UNITS_DOP_CITIZEN_QUEUE_CLEAR);
         s.q(EE_UNITS_DOP_CARGO_CLEAR);
         for op in [
@@ -462,7 +453,7 @@ pub fn repair_pointers<H: RepairHost + ?Sized>(h: &mut H, unit: u64, major: i64,
         }
         if failed {
             s.qb(EE_UNITS_DOP_GOAL_QUEUE_CLEAR, item);
-            if !(item != 0 || !s.yes(EE_UNITS_DOP_HAS_CLASS) || s.q(EE_UNITS_DOP_COMMAND_TYPE) == ACTION_DYING) {
+            if !(item != 0 || !s.h.repair_state(unit).has_class || s.q(EE_UNITS_DOP_COMMAND_TYPE) == ACTION_DYING) {
                 s.qb(EE_UNITS_DOP_START_ACTION, ACTION_IDLE);
                 if s.q(EE_UNITS_DOP_PHYSICS_ACTION) != PHYSICS_ACTION_REPAIRED {
                     s.qb(EE_UNITS_DOP_SET_PHYSICS_ACTION, PHYSICS_ACTION_REPAIRED);
@@ -509,36 +500,17 @@ pub fn repair_pointers<H: RepairHost + ?Sized>(h: &mut H, unit: u64, major: i64,
     let research = s.q(EE_UNITS_DOP_CURRENT_RESEARCH);
     if research == TECH_NONE {
         s.qb(EE_UNITS_DOP_SET_PRODUCTION_TIME, 0);
-    } else if research < TECH_LIMIT && s.qb(EE_UNITS_DOP_TECH_NODE, research) == 0 {
+    } else if research < TECH_LIMIT && !s.h.repair_technology(unit, research as i32, false) {
         s.qb(EE_UNITS_DOP_SET_CURRENT_RESEARCH, TECH_NONE);
         s.qb(EE_UNITS_DOP_SET_PRODUCTION_TIME, 0);
     }
     if s.yes(EE_UNITS_DOP_IS_LAND_BUILDING) {
         let research = s.q(EE_UNITS_DOP_CURRENT_RESEARCH);
         if research != TECH_NONE && research < TECH_LIMIT {
-            let node = s.qb(EE_UNITS_DOP_TECH_NODE, research) as u64;
-            if node != 0 && s.qa(EE_UNITS_DOP_NODE_CLASS_MISSING, node) != 0 {
-                s.qa(EE_UNITS_DOP_NODE_DISALLOW, node);
-            }
+            s.h.repair_technology(unit, research as i32, true);
         }
     }
-    s.q(EE_UNITS_DOP_SCRATCH_RESEARCH_CLEAR);
-    let mut k = 0;
-    while k < s.q(EE_UNITS_DOP_BUILD_QUEUE_COUNT) {
-        let tech = s.qb(EE_UNITS_DOP_BUILD_QUEUE_TECH, k);
-        if tech < TECH_LIMIT {
-            let node = s.qb(EE_UNITS_DOP_TECH_NODE, tech) as u64;
-            if node != 0 {
-                if s.qa(EE_UNITS_DOP_NODE_CLASS_MISSING, node) != 0 {
-                    s.qa(EE_UNITS_DOP_NODE_DISALLOW, node);
-                }
-                s.qb(EE_UNITS_DOP_SCRATCH_RESEARCH_PUSH, k);
-            }
-        }
-        k += 1;
-    }
-    s.q(EE_UNITS_DOP_BUILD_QUEUE_CLEAR);
-    s.q(EE_UNITS_DOP_BUILD_QUEUE_ASSIGN);
+    repair_build_queue(s.h, unit);
     let link = s.obj(EE_UNITS_DOP_GATHERED_LINK);
     s.qa(EE_UNITS_DOP_SET_GATHERED_FIELD, 0);
     if link != 0 && s.qa(EE_UNITS_DOP_LINK_USABLE, link) != 0 {
@@ -566,7 +538,7 @@ pub fn repair_pointers<H: RepairHost + ?Sized>(h: &mut H, unit: u64, major: i64,
             lost_container = true;
         }
     }
-    if s.yes(EE_UNITS_DOP_MINE_IS_UNSET) || !s.yes(EE_UNITS_DOP_HAS_CLASS) {
+    if s.yes(EE_UNITS_DOP_MINE_IS_UNSET) || !s.h.repair_state(unit).has_class {
         s.qa(EE_UNITS_DOP_SET_MINE, 0);
     } else {
         let mine = s.obj(EE_UNITS_DOP_MINE_LINK);
@@ -594,9 +566,7 @@ pub fn repair_pointers<H: RepairHost + ?Sized>(h: &mut H, unit: u64, major: i64,
     if research != TECH_NONE {
         s.qb(EE_UNITS_DOP_POST_LOAD_TECHNOLOGY, research);
     }
-    let node = s.obj(EE_UNITS_DOP_OWN_TECH_NODE);
-    if node != 0
-        && s.qa(EE_UNITS_DOP_NODE_KIND, node) == NODE_KIND_WONDER
+    if s.h.own_tech_kind(unit) == Some(NODE_KIND_WONDER)
         && s.q(EE_UNITS_DOP_HIT_POINTS) > 0
         && s.yes(EE_UNITS_DOP_IS_BUILT)
     {
@@ -651,7 +621,7 @@ pub fn repair_pointers<H: RepairHost + ?Sized>(h: &mut H, unit: u64, major: i64,
         }
     }
     if s.obj(EE_UNITS_DOP_BEHAVIOR) == 0 {
-        if s.yes(EE_UNITS_DOP_HAS_CLASS) {
+        if s.h.repair_state(unit).has_class {
             let b = s.obj(EE_UNITS_DOP_CLASS_BEHAVIOR);
             s.qa(EE_UNITS_DOP_SET_BEHAVIOR, b);
         }
@@ -709,20 +679,25 @@ pub fn repair_pointers<H: RepairHost + ?Sized>(h: &mut H, unit: u64, major: i64,
     result
 }
 
+fn repair_build_queue(h: &mut (impl RepairHost + ?Sized), unit: u64) {
+    // End the source borrow before resolving technologies. A nested repair has
+    // its own list and the source remains intact until the final assignment.
+    let mut queue = h.build_queue(unit);
+    queue.retain(|entry| {
+        i64::from(entry.mTechnology) < TECH_LIMIT && h.repair_technology(unit, entry.mTechnology, true)
+    });
+    h.replace_build_queue(unit, queue);
+}
+
 /// Kept entries for one RepairPointers traversal. The source lists remain
 /// readable until the corresponding assignment statement.
 #[derive(Default)]
 pub(crate) struct RepairBuffers {
-    pub(crate) research: Vec<crate::world::unit_fields::EeUnitsProductionEntry>,
     pub(crate) cargo: Vec<Option<crate::ids::UnitId>>,
     pub(crate) turrets: Vec<f32>,
 }
 
 impl RepairBuffers {
-    pub(crate) fn assign_research(&mut self, unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
-        unit.mBuildQueue = std::mem::take(&mut self.research);
-    }
-
     pub(crate) fn assign_cargo(&mut self, unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
         unit.mCargo = std::mem::take(&mut self.cargo);
     }
@@ -740,6 +715,29 @@ pub(crate) mod game {
     }
 
     impl RepairHost for Game {
+        fn repair_state(&self, unit: u64) -> RepairState {
+            crate::units::rec::with_unit(unit, |u| RepairState {
+                has_class: u.unit.mUnitClass.is_some(),
+                command_missing: u.complex.mCommand.is_none(),
+            })
+            .unwrap_or_default()
+        }
+        fn build_queue(&self, unit: u64) -> Vec<EeUnitsProductionEntry> {
+            crate::units::rec::with_unit(unit, |u| u.complex.mBuildQueue.clone()).unwrap_or_default()
+        }
+        fn replace_build_queue(&mut self, unit: u64, queue: Vec<EeUnitsProductionEntry>) {
+            use crate::units::dop_records::{RecordEdit, UnitEdit};
+            RecordEdit::Unit(UnitEdit::BuildQueue(queue)).commit(unit);
+        }
+        fn repair_technology(&mut self, unit: u64, tech: i32, check_class: bool) -> bool {
+            crate::units::tech_cases::repair_technology(unit, tech, check_class)
+        }
+        fn own_tech_kind(&mut self, unit: u64) -> Option<i32> {
+            let tech = crate::units::rec::with_unit_class(unit, |_, c| c.fields.mTechnology).unwrap_or_default();
+            let node = crate::units::host_fwd::tech_node_ptr(crate::units::rec::unit_player_handle(unit), tech as i64);
+            crate::units::rec::with_node_data(node, |d| d.fields.mKind)
+        }
+
         fn add_wonder(&mut self, unit: u64, loading: bool) {
             let owner = crate::units::rec::unit_player_handle(unit);
             let refs = crate::units::player::refs_of(owner).expect("a player host");
@@ -749,9 +747,6 @@ pub(crate) mod game {
 
     impl DopHost for Game {
         fn dop(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
-            if let Some(v) = crate::units::tech_cases::dop(op, unit, a, b) {
-                return v;
-            }
             if let Some(v) = crate::units::cu_view::dop_view(&mut self.repair, op, unit, a, b, c) {
                 return v;
             }
