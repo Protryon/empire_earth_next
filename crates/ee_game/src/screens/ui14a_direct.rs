@@ -643,16 +643,19 @@ pub(crate) fn pl_unlock_cursor() {
 pub(crate) fn pl_main_cancel() {
     main_form_ffi::set_ui_state_of(main_game_form(), 0)
 }
-/// `ee_units_ucb_gate(what, NULL, NULL, gWorld.GetPlayer(player), wall_type, 0, 0.0f)`.
-fn gate_walls(what: i32, player: i32, wall_type: i32) {
-    let p = r::g_player(player as usize) as u64;
-    ee_sim::units::ucb_gate::game::ee_units_ucb_gate(what, (0, 0), (p, wall_type as i64, 0), 0.0, None);
-}
 pub(crate) fn pl_gate_highlight(player: i32, wall_type: i32) {
-    gate_walls(ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_HIGHLIGHT_GATE_WALLS, player, wall_type)
+    ee_sim::units::ucb_gate::highlight_gate_walls(
+        &mut ee_sim::units::ucb_gate::game::GameG::default(),
+        r::g_player(player as usize) as u64,
+        i64::from(wall_type),
+    )
 }
 pub(crate) fn pl_gate_unhighlight(player: i32, wall_type: i32) {
-    gate_walls(ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS, player, wall_type)
+    ee_sim::units::ucb_gate::clear_gate_highlights(
+        &mut ee_sim::units::ucb_gate::game::GameG::default(),
+        r::g_player(player as usize) as u64,
+        i64::from(wall_type),
+    )
 }
 
 // ---- the UI object's members (`EEUserInterface`'s: each a Rust export; the `ui` argument is `gUserInterface`)

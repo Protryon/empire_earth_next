@@ -155,17 +155,6 @@ pub const EE_UNITS_UCB_ACTION_CHANGED: i32 = 1174;
 /// `unit->SetBuilt(1, 0, 1)`
 pub const EE_UNITS_UCB_SPACE_SET_BUILT: i32 = 1175;
 
-// ---- the bodies (`ee_units_ucb_gate`'s `what`)
-pub const EE_UNITS_UCB_DO_WALL_GATE_FIT: i32 = 3;
-pub const EE_UNITS_UCB_DO_HIGHLIGHT_GATE_WALLS: i32 = 4;
-pub const EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS: i32 = 5;
-pub const EE_UNITS_UCB_DO_FIND_GATE_WALL: i32 = 6;
-pub const EE_UNITS_UCB_DO_NEAREST_TARGET_BUILDING: i32 = 7;
-pub const EE_UNITS_UCB_DO_GATE_SURROUNDING: i32 = 8;
-pub const EE_UNITS_UCB_DO_GATE_UNIT_CREATED: i32 = 9;
-pub const EE_UNITS_UCB_DO_SPACE_ARRIVED: i32 = 10;
-pub const EE_UNITS_UCB_DO_SPACE_UNIT_CREATED: i32 = 11;
-
 const ACTION_IDLE: i64 = 5000;
 const ACTION_CLOSED: i64 = 15001;
 /// a slow request's speed (`SpaceBuildingHasArrived`)
@@ -539,35 +528,13 @@ impl<H: UcHost + ?Sized> S<'_, H> {
     }
 }
 
-/// Runs body `what` (`EE_UNITS_UCB_DO_*`) of `class` on `unit`; `a`, `b`, `c`, `f` its arguments (see each
-/// [`ee_units_ucb_gate`] caller); the answer, or 0.
-#[allow(clippy::too_many_arguments)]
-pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: f32) -> i64 {
-    let tile = [b as u32 as i32, (b >> 32) as u32 as i32];
-    match what {
-        EE_UNITS_UCB_DO_WALL_GATE_FIT => {
-            return i64::from(wall_gate_fit(h, tile, c as u32 as i32, i64::from((c >> 32) as u32), a))
-        }
-        EE_UNITS_UCB_DO_HIGHLIGHT_GATE_WALLS => highlight_gate_walls(h, a, b),
-        EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS => clear_gate_highlights(h, a, b),
-        EE_UNITS_UCB_DO_FIND_GATE_WALL => return find_gate_wall(h, tile).unwrap_or(-1),
-        EE_UNITS_UCB_DO_NEAREST_TARGET_BUILDING => return nearest_target_building(h, class, a) as i64,
-        EE_UNITS_UCB_DO_GATE_SURROUNDING => gate_surrounding(h, class, unit, a, b, c != 0),
-        EE_UNITS_UCB_DO_GATE_UNIT_CREATED => gate_unit_created(h, class, unit),
-        EE_UNITS_UCB_DO_SPACE_ARRIVED => return i64::from(space_arrived(h, class, unit, f)),
-        EE_UNITS_UCB_DO_SPACE_UNIT_CREATED => space_unit_created(h, class, unit),
-        _ => {}
-    }
-    0
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::uc_body::game::uc_host;
 
     #[derive(Default)]
-    struct GameG {
+    pub struct GameG {
         pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
     }
 
@@ -640,35 +607,6 @@ pub mod game {
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
             crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
         }
-    }
-
-    /// Safe handle-based entry point for Rust callers (excluding `EE_UNITS_UCB_DO_FIND_GATE_WALL`).
-    pub(crate) fn call(stmt: i32, objs: [u64; 3], args: [i64; 2], f: f32) -> i64 {
-        debug_assert_ne!(stmt, EE_UNITS_UCB_DO_FIND_GATE_WALL);
-        run(&mut GameG::default(), stmt, objs[0], objs[1], objs[2], args[0], args[1], f)
-    }
-
-    /// The gates' and buildings' body `what` (`EE_UNITS_UCB_DO_*`): `class` and `unit` the member's, `a` an object
-    /// `objs = (class, unit)`, `args = (a, b, c)`; the answer, or 0 (`EE_UNITS_UCB_DO_FIND_GATE_WALL`: whether found,
-    /// the direction written to `out_dir`).
-    pub fn ee_units_ucb_gate(
-        what: i32,
-        objs: (u64, u64),
-        args: (u64, i64, i64),
-        f: f32,
-        out_dir: Option<&mut i32>,
-    ) -> i64 {
-        let r = run(&mut GameG::default(), what, objs.0, objs.1, args.0, args.1, args.2, f);
-        if what != EE_UNITS_UCB_DO_FIND_GATE_WALL {
-            return r;
-        }
-        if r < 0 {
-            return 0;
-        }
-        if let Some(out) = out_dir {
-            *out = r as i32;
-        }
-        1
     }
 
     /// The nested fit body has its own tile lists. Only the selected walls

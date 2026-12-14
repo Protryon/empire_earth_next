@@ -15,7 +15,6 @@ use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_rest::*;
 use crate::units::uca_air::*;
-use crate::units::ucb_release::*;
 use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
@@ -31,7 +30,7 @@ use std::ptr::null_mut;
 pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
     use crate::units::uc_create::game::call as uc;
     use crate::units::uca_air::game::{call as uca, landable_op_call};
-    use crate::units::ucb_release::game::ee_units_ucb_call as ucb;
+    use crate::units::ucb_release::{self, game::GameB};
     use crate::units::ucp_people::game::ee_units_ucp_call as ucp;
     let (class, unit) = (x.mClass as *mut c_void, x.mUnit as *mut c_void);
     let (ch, uh) = (x.mClass as usize as u64, x.mUnit as usize as u64);
@@ -116,11 +115,11 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
         }
         EE_UNITS_UPD_NEXT_FLIGHT_STATE => crate::units::ucn_noted::ee_units_ucn_next_flight_state(ch, uh) as u32 as i64,
         EE_UNITS_UPD_UPDATE_ARMED => {
-            ucb(EE_UNITS_UCB_DO_UPDATE_ARMED, [ch, uh, 0], [0, 0], None);
+            ucb_release::update_armed(&mut GameB::default(), ch, uh);
             0
         }
         EE_UNITS_ACT_RELEASE_UNIT => {
-            ucb(EE_UNITS_UCB_DO_RELEASE_UNIT, [ch, uh, 0], [0, 0], None);
+            ucb_release::release_unit(&mut GameB::default(), ch, uh);
             0
         }
         EE_UNITS_UPD_DEPLETE_MINE => {
