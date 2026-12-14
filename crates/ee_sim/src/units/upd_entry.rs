@@ -21,36 +21,43 @@ impl UpdateTarget {
 }
 
 #[cfg(not(test))]
-pub fn ee_units_class_update(kind: i32, class: u64, target: UpdateTarget) -> bool {
-    use crate::units::{unit_queries::UnitQueries, update_steps::LiveUpdate};
-    let UpdateTarget { unit, id, frame } = target;
-    let mut run = LiveUpdate { queries: UnitQueries { unit, class }, conversion_due: false };
-    let mut record = || crate::units::store::with_store(|s| crate::units::step::record_of(s, id, unit).copied());
-    crate::units::update::update(kind, frame, &mut run, &mut record);
-    run.conversion_due
+impl UpdateTarget {
+    fn record(self) -> Option<crate::units::store::EeUnitRecord> {
+        crate::units::store::with_store(|s| crate::units::step::record_of(s, self.id, self.unit).copied())
+    }
+
+    /// Record reads validate the original unit identity after each callback.
+    pub(super) fn update(self, class: u64, sequence: crate::units::update::UpdateSequence) -> bool {
+        use crate::units::{unit_queries::UnitQueries, update_steps::LiveUpdate};
+        let mut run = LiveUpdate { queries: UnitQueries { unit: self.unit, class }, conversion_due: false };
+        sequence.run(self.frame, &mut run, &mut || self.record());
+        run.conversion_due
+    }
+
+    pub(super) fn action_changed(self, class: u64, sequence: crate::units::actions::ActionSequence) {
+        action_scope(
+            self,
+            crate::units::notes::ee_units_note_action_begin,
+            |target| {
+                let host = crate::units::unit_queries::UnitQueries { unit: target.unit, class };
+                sequence.run(host, &mut || target.record());
+            },
+            crate::units::notes::ee_units_note_action_end,
+        );
+    }
 }
 
-/// Begin and end the USST scope even when a class has no action implementation.
+/// Keep both notes around the entire action, including any early return.
 fn action_scope<R>(
     target: UpdateTarget,
     begin: impl FnOnce(u32),
-    action: impl FnOnce(u32, u64) -> R,
+    action: impl FnOnce(UpdateTarget) -> R,
     end: impl FnOnce(),
 ) -> R {
     begin(target.id);
-    let outcome = action(target.id, target.unit);
+    let outcome = action(target);
     end();
     outcome
-}
-
-#[cfg(not(test))]
-pub fn ee_units_class_action_changed(kind: i32, class: u64, target: UpdateTarget) {
-    action_scope(
-        target,
-        crate::units::notes::ee_units_note_action_begin,
-        |id, unit| crate::units::actions::ee_units_action_changed(kind, id, unit, class),
-        crate::units::notes::ee_units_note_action_end,
-    );
 }
 
 #[cfg(test)]
@@ -75,7 +82,7 @@ mod tests {
         let handled = action_scope(
             target,
             |id| events.borrow_mut().push(format!("begin {id}")),
-            |id, unit| {
+            |UpdateTarget { id, unit, .. }| {
                 events.borrow_mut().push(format!("action {id} {unit}"));
                 false
             },

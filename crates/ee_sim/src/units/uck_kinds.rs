@@ -1,59 +1,59 @@
 //! Choose the most specific unit class behavior before invoking any simulation callbacks.
-use crate::units::{actions::*, kinds::*, update::*};
+use crate::units::{actions::ActionSequence, kinds::*, update::UpdateSequence};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Action {
-    Sequence(i32),
+    Sequence(ActionSequence),
     Missile,
     Projectile,
 }
 fn action_for(k: u64) -> Action {
     if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
-        Action::Sequence(EE_UNITS_ACTION_AIR_ANIMAL)
+        Action::Sequence(ActionSequence::AirAnimal)
     } else if k & EE_CLASS_KIND_AIRPLANE != 0 {
-        Action::Sequence(EE_UNITS_ACTION_AIRPLANE)
+        Action::Sequence(ActionSequence::Airplane)
     } else if k & EE_CLASS_KIND_BUILDING_PRIEST != 0 {
-        Action::Sequence(EE_UNITS_ACTION_BUILDING_PRIEST)
+        Action::Sequence(ActionSequence::BuildingPriest)
     } else if k & EE_CLASS_KIND_GATE != 0 {
-        Action::Sequence(EE_UNITS_ACTION_GATE)
+        Action::Sequence(ActionSequence::Gate)
     } else if k & EE_CLASS_KIND_HELICOPTER_PRIEST != 0 {
-        Action::Sequence(EE_UNITS_ACTION_HELICOPTER_PRIEST)
+        Action::Sequence(ActionSequence::HelicopterPriest)
     } else if k & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
-        Action::Sequence(EE_UNITS_ACTION_HELICOPTER_TRANSPORT)
+        Action::Sequence(ActionSequence::HelicopterTransport)
     } else if k & EE_CLASS_KIND_MINING_BUILDING != 0 {
-        Action::Sequence(EE_UNITS_ACTION_MINING_BUILDING)
+        Action::Sequence(ActionSequence::MiningBuilding)
     } else if k & EE_CLASS_KIND_PLANET_SPACESHIP != 0 {
-        Action::Sequence(EE_UNITS_ACTION_PLANET_SPACESHIP)
+        Action::Sequence(ActionSequence::PlanetSpaceship)
     } else if k & EE_CLASS_KIND_BASIC_CITIZEN != 0 {
-        Action::Sequence(EE_UNITS_ACTION_CITIZEN)
+        Action::Sequence(ActionSequence::Citizen)
     } else if k & EE_CLASS_KIND_BASIC_PRIEST != 0 {
-        Action::Sequence(EE_UNITS_ACTION_BASIC_PRIEST)
+        Action::Sequence(ActionSequence::BasicPriest)
     } else if k & EE_CLASS_KIND_BUILDING != 0 {
-        Action::Sequence(EE_UNITS_ACTION_BUILDING)
+        Action::Sequence(ActionSequence::Building)
     } else if k & EE_CLASS_KIND_HELICOPTER != 0 {
-        Action::Sequence(EE_UNITS_ACTION_HELICOPTER)
+        Action::Sequence(ActionSequence::Helicopter)
     } else if k & EE_CLASS_KIND_LAND != 0 {
-        Action::Sequence(EE_UNITS_ACTION_LAND)
+        Action::Sequence(ActionSequence::Land)
     } else if k & EE_CLASS_KIND_LANDABLE != 0 {
-        Action::Sequence(EE_UNITS_ACTION_LANDABLE)
+        Action::Sequence(ActionSequence::Landable)
     } else if k & EE_CLASS_KIND_MISSILE != 0 {
         Action::Missile
     } else if k & EE_CLASS_KIND_NAVAL != 0 {
-        Action::Sequence(EE_UNITS_ACTION_NAVAL)
+        Action::Sequence(ActionSequence::Naval)
     } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
         Action::Projectile
     } else if k & EE_CLASS_KIND_SPACESHIP != 0 {
-        Action::Sequence(EE_UNITS_ACTION_SPACESHIP)
+        Action::Sequence(ActionSequence::Spaceship)
     } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
-        Action::Sequence(EE_UNITS_ACTION_SUBMERGED_NAVAL)
+        Action::Sequence(ActionSequence::SubmergedNaval)
     } else {
-        Action::Sequence(EE_UNITS_ACTION_BASE)
+        Action::Sequence(ActionSequence::Base)
     }
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Update {
-    Sequence(i32),
+    Sequence(UpdateSequence),
     Bomb,
     Priest,
     Torpedo,
@@ -64,57 +64,57 @@ enum Update {
 }
 fn update_for(k: u64) -> Update {
     if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_AIR_ANIMAL)
+        Update::Sequence(UpdateSequence::AirAnimal)
     } else if k & EE_CLASS_KIND_FORTRESS != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_FORTRESS)
+        Update::Sequence(UpdateSequence::Fortress)
     } else if k & EE_CLASS_KIND_BOMB != 0 {
         Update::Bomb
     } else if k & EE_CLASS_KIND_BUILDING_PRIEST != 0 {
         Update::Priest
     } else if k & EE_CLASS_KIND_GATE != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_GATE)
+        Update::Sequence(UpdateSequence::Gate)
     } else if k & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_HELICOPTER_TRANSPORT)
+        Update::Sequence(UpdateSequence::HelicopterTransport)
     } else if k & EE_CLASS_KIND_LAND_CITIZEN != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_LAND_CITIZEN)
+        Update::Sequence(UpdateSequence::LandCitizen)
     } else if k & EE_CLASS_KIND_LAND_TRANSPORT != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_LAND_TRANSPORT)
+        Update::Sequence(UpdateSequence::LandTransport)
     } else if k & EE_CLASS_KIND_MINING_BUILDING != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_MINING_BUILDING)
+        Update::Sequence(UpdateSequence::MiningBuilding)
     } else if k & EE_CLASS_KIND_NAVAL_BUILDING != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_NAVAL_BUILDING)
+        Update::Sequence(UpdateSequence::NavalBuilding)
     } else if k & EE_CLASS_KIND_NAVAL_CITIZEN != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_NAVAL_CITIZEN)
+        Update::Sequence(UpdateSequence::NavalCitizen)
     } else if k & EE_CLASS_KIND_SPACE_BUILDING != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_SPACE_BUILDING)
+        Update::Sequence(UpdateSequence::SpaceBuilding)
     } else if k & EE_CLASS_KIND_TORPEDO != 0 {
         Update::Torpedo
     } else if k & EE_CLASS_KIND_AMBIENT != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_AMBIENT)
+        Update::Sequence(UpdateSequence::Ambient)
     } else if k & EE_CLASS_KIND_BASIC_CITIZEN != 0 {
         Update::Citizen
     } else if k & EE_CLASS_KIND_BASIC_PRIEST != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_BASIC_PRIEST)
+        Update::Sequence(UpdateSequence::BasicPriest)
     } else if k & EE_CLASS_KIND_BUILDING != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_BUILDING)
+        Update::Sequence(UpdateSequence::Building)
     } else if k & EE_CLASS_KIND_HELICOPTER != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_HELICOPTER)
+        Update::Sequence(UpdateSequence::Helicopter)
     } else if k & EE_CLASS_KIND_LAND != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_LAND)
+        Update::Sequence(UpdateSequence::Land)
     } else if k & EE_CLASS_KIND_LANDABLE != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_LANDABLE)
+        Update::Sequence(UpdateSequence::Landable)
     } else if k & EE_CLASS_KIND_MISSILE != 0 {
         Update::Missile
     } else if k & EE_CLASS_KIND_NAVAL != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_NAVAL)
+        Update::Sequence(UpdateSequence::Naval)
     } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
         Update::Projectile
     } else if k & EE_CLASS_KIND_SPACESHIP != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_SPACESHIP)
+        Update::Sequence(UpdateSequence::Spaceship)
     } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_SUBMERGED_NAVAL)
+        Update::Sequence(UpdateSequence::SubmergedNaval)
     } else if k & EE_CLASS_KIND_TRANSPORT != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_TRANSPORT)
+        Update::Sequence(UpdateSequence::Transport)
     } else {
         Update::None
     }
@@ -262,9 +262,7 @@ pub mod game {
             Action::Projectile => {
                 shot_step_of(scope, EE_COMBAT_SHOT_PROJECTILE, false, EE_COMBAT_SO_PROJECTILE_ACTION, class, unit)
             }
-            Action::Sequence(kind) => {
-                upd_entry::ee_units_class_action_changed(kind, class, upd_entry::UpdateTarget::of(unit))
-            }
+            Action::Sequence(kind) => upd_entry::UpdateTarget::of(unit).action_changed(class, kind),
         }
     }
 
@@ -279,7 +277,7 @@ pub mod game {
         let class = update.class;
         let shot = |kind, func| shot_step_of(CaptureScope::default(), kind, true, func, class, unit);
         let convert = match update.update {
-            Update::Sequence(kind) => upd_entry::ee_units_class_update(kind, class, update.target),
+            Update::Sequence(kind) => update.target.update(class, kind),
             Update::Priest => ucb_release::priest_update(&mut Game::default(), class, unit),
             Update::Bomb => return ucs_shots::bomb_update(&mut Game::default(), class, unit),
             Update::Torpedo => return shot(EE_COMBAT_SHOT_TORPEDO, EE_COMBAT_SO_TORPEDO_UPDATE),
