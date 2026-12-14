@@ -242,10 +242,10 @@ mod live {
             }
             WorldOp::DisplayEmpty => G::display(&[]),
             WorldOp::FoundCanGather(arg0, arg1) => {
-                let u = resolve_unit(arg1);
+                let u = resolve_unit(arg1.into());
                 let Some((x, y)) = rec::with_unit(u, |u| (u.rts.mTileX, u.rts.mTileY)) else { return 0 };
                 return i64::from(crate::units::eu_body::game::run_can_gather(
-                    (head.state.mFound[arg0 as usize] as u64, u),
+                    (head.state.mFound[arg0] as u64, u),
                     (x as i64, y as i64),
                     (true, false),
                 ));
@@ -284,12 +284,12 @@ mod live {
                     return 0;
                 };
                 let sound = crate::units::upgrade_media::game::sound(stats, false, -1);
-                G::acknowledge(player(arg0), sound);
+                G::acknowledge(player(arg0.into()), sound);
             }
             WorldOp::QueueAddTime(arg0, arg1, arg2) => {
-                let cx = cx_of(arg0);
+                let cx = cx_of(arg0.into());
                 let now = crate::units::goal_obj::game_time();
-                crate::units::goals::with_queue(cx, arg1 as usize, |queue| queue.add_time(arg2 as i32, now));
+                crate::units::goals::with_queue(cx, arg1, |queue| queue.add_time(arg2, now));
             }
             WorldOp::CalClear => head.state.lists().calamities.clear(),
             WorldOp::NodeIds(arg0) => {

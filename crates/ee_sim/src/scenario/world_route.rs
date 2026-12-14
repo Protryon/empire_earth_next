@@ -1,6 +1,12 @@
 //! Scenario world operations and their owners. Trace numbers are for
 //! replay assertions only. Dispatch does not depend on declaration order.
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadKind {
+    Garrison,
+    Transport,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WorldOp {
     /// A unit's value (`a` the unit id, `b` the requested property); the unit must exist except for `EXISTS`.
@@ -34,17 +40,17 @@ pub enum WorldOp {
     /// Unit a: `Kill(b, false, false)`, then off the map `GetPlayer()->KillUnit(unit, false)`.
     Kill(i64, i64),
     /// Unit a: `ClearGoals(b)`.
-    ClearGoals(i64, i64),
+    ClearGoals(u32, u32),
     /// Unit a: `ClearGoalQueue(b)`.
-    ClearQueue(i64, i64),
+    ClearQueue(u32, u32),
     /// Unit a: `StartAction(b)`, then its class's `ActionChanged(unit)`.
     Action(i64, i64),
     /// Unit a: `SetIsDeletable(b)`.
-    SetDeletable(i64, i64),
+    SetDeletable(u32, bool),
     /// Unit a: `SetDisabled(b, 0)`.
-    SetDisabled(i64, i64),
+    SetDisabled(u32, bool),
     /// Unit a: `SetIsCommandable(b)`.
-    SetCommandable(i64, i64),
+    SetCommandable(u32, bool),
     /// `EEConvertUnit(unit a, b, 0)`.
     Convert(i64, i64),
     /// Unit a: whether its yaw is at least a degree from `b` (an `f32`'s bits).
@@ -176,52 +182,52 @@ pub enum WorldOp {
     /// unit for -1).
     CameraMove(i64, i64, i64, i64, i64),
     /// Unit a: detached from its player's AI, enabled, commandable, deletable as its class.
-    TaskPrepare(i64),
+    TaskPrepare(u32),
     /// A new active group of player a, in its pending groups: the run's group.
     GroupNew(u32),
     /// Unit a joins the group (an idle aircraft refuelled and rearmed first).
-    GroupAddTasked(i64),
+    GroupAddTasked(u32),
     /// Unit a's complex unit joins the group.
-    GroupAdd(i64),
+    GroupAdd(u32),
     /// The group's unit count.
     GroupCount,
     /// The group's unit a's id.
-    GroupUnit(i64),
+    GroupUnit(i32),
     /// The group's first unit's id, -1 for none.
     GroupFirst,
     /// The group's `KeepMobileUnits()`.
     GroupKeepMobile,
     /// Whether the group's citizen or fishing boat can gather from unit a.
-    GroupCanGather(i64),
+    GroupCanGather(u32),
     /// The group gathers from unit a.
-    GroupGather(i64),
+    GroupGather(u32),
     /// The group attacks unit a.
-    GroupAttack(i64),
+    GroupAttack(u32),
     /// `EECanHeal(unit a, unit b)`.
-    CanHeal(i64, i64),
+    CanHeal(u32, u32),
     /// Unit a heals unit b.
-    Heal(i64, i64),
+    Heal(u32, u32),
     /// The load list cleared.
     LoadClear,
     /// Unit a appended to the load list.
-    LoadPush(i64),
+    LoadPush(u32),
     /// The load list's count.
     LoadCount,
     /// The load list's entry a's id.
-    LoadAt(i64),
-    /// The run's goal: unit b's load goal of kind a (0 garrison, 1 transport) given the load list (1), or a new one
+    LoadAt(usize),
+    /// The run's goal: unit b's load goal of kind a given the load list (1), or a new one
     /// (0: its current goal was one, the list added to it).
-    LoadGoal(i64, i64),
+    LoadGoal(LoadKind, u32),
     /// The run's goal's `IsLoadGarrisonValid()`.
     GoalValid,
     /// Unit a: `ClearGoals(0)`, the run's goal set, `StartAction(b)`, `ActionChanged`.
-    SetGoal(i64, i64),
+    SetGoal(u32, i32),
     /// Unit a: `ClearGoals(0)`, a clone of the run's goal set, `StartAction(b)`, `ActionChanged`.
-    SetGoalClone(i64, i64),
+    SetGoalClone(u32, i32),
     /// The run's goal deleted.
     GoalDelete,
     /// The load list = the group's units but transport a, filtered by the transport (the refused into the rejected).
-    LoadFilter(i64),
+    LoadFilter(u32),
     /// The run's goal's `GetLoadUnitTile()`, packed.
     GoalLoadTile,
     /// The rejected units' count.
@@ -231,13 +237,13 @@ pub enum WorldOp {
     /// The group's `SpreadAroundTile(a, b)`.
     GroupSpread(i32, i32),
     /// Unit a repairs unit b (`OrderRepair`, idle).
-    Repair(i64, i64),
+    Repair(u32, u32),
     /// The group drops its resources off at unit a.
-    GroupDropoff(i64),
+    GroupDropoff(u32),
     /// Player a's acknowledgement of the group's first unit, played for the local player.
-    Acknowledge(i64),
+    Acknowledge(u32),
     /// The group patrols path point a's patrol group.
-    GroupPatrolPoint(i64),
+    GroupPatrolPoint(u32),
     /// The group patrols between its first unit's tile and (b, c) for player a (d: only when that tile is on the
     /// map).
     GroupPatrolTo(u32, f32, f32, bool),
@@ -259,9 +265,9 @@ pub enum WorldOp {
     /// (c, e).
     Cast(i64, i64, i64, i64, i64),
     /// Unit a taken off the map (the Task-Area effect with an unset area).
-    AreaTakeOffMap(i64),
+    AreaTakeOffMap(u32),
     /// Off-map unit a placed in the task area (the object's area check pointed at it for the placement).
-    AreaPlace(i64),
+    AreaPlace(u32),
     /// Unit a unloads at tile (b, c) when it is a loaded transport that can, else moves there.
     Unload(u32, f32, f32),
     /// `gWorld.UpdateActiveUnits()`.
@@ -304,11 +310,11 @@ pub enum WorldOp {
     /// `inRun->mFound[0] = theGroup->FindUnitWithFlags(kUnitKindCitizen)`, `[1]` the naval citizen's; `inRun->mFound[a]
     /// != NULL`; `inRun->mFound[a]->CanGather(SMEUnit(b), SMEUnit(b)->GetTileX(), SMEUnit(b)->GetTileY(), true, false)`.
     GroupFind,
-    FoundCanGather(i64, i64),
+    FoundCanGather(usize, u32),
     /// `theGroup->SpreadAroundTile(SMEUnit(a)->GetTileX(), SMEUnit(a)->GetTileY())`.
-    GroupSpreadAtUnit(i64),
+    GroupSpreadAtUnit(u32),
     /// `theGroup->SpreadAroundUnit(SMEUnit(a), SMEUnit(a)->GetTileX(), SMEUnit(a)->GetTileY())`.
-    GroupSpreadAround(i64),
+    GroupSpreadAround(u32),
     /// `theGroup->ClearGoal()`.
     GroupClearGoal,
     /// The group's goal (`inRun->mGroupGoal`): `NewGather(SMEUnit(a), NULL, true)`, `NewAttackUnit(theGroup->GetFirstUnit(),
@@ -316,11 +322,11 @@ pub enum WorldOp {
     /// (float)(long)b), true, true, false, 0, false, 0)`, `NewPatrol(SMEUnit(a)->GetComplexUnit()->mPatrolGroup,
     /// SMEUnit(a)->GetComplexUnit(), true)`, `NewPatrol(true)`, `NewLocation(GE2DPoint(f(a), f(b)), true, c != 0, false, 0,
     /// false, 0)`, `NewExplore(true)`, `NewPatrol(inRun->mPatrol, inRun->mPatrolTarget, true)`.
-    GoalGather(i64),
-    GoalAttack(i64),
-    GoalDropoff(i64),
+    GoalGather(u32),
+    GoalAttack(u32),
+    GoalDropoff(u32),
     GoalTile(i32, i32),
-    GoalPatrolPoint(i64),
+    GoalPatrolPoint(u32),
     GoalPatrolNew,
     GoalMove(f32, f32, bool),
     GoalExplore,
@@ -333,7 +339,7 @@ pub enum WorldOp {
     /// c != 0, false, 0, false, 0)`, `NewCastCalamity(SMEComplex(a), SMEUnitOrNull(b), c, d, inRun->mCalamities[e],
     /// true)`, `NewUnloadTransport(SMEComplex(a), (long)f(b), (long)f(c), true)`, `NewLocation(f(a), f(b), 0, true, true,
     /// false, 0, false, 0)`, `NewLocation(&GE3DPoint(SMEComplex(a)'s location), true, true, true, f(b), false, false)`.
-    UgoalHeal(i64),
+    UgoalHeal(u32),
     UgoalLocation(f32, f32, bool),
     UgoalCast(i64, i64, i64, i64, i64),
     UgoalUnload(u32, f32, f32),
@@ -341,32 +347,32 @@ pub enum WorldOp {
     UgoalFace(i64, i64),
     /// `SMEComplex(a)->SetGoal(inRun->mUnitGoal, 0, 0)`; `inRun->mUnitGoal->CanUnloadAtDestination()`; `delete
     /// inRun->mUnitGoal`.
-    UnitSetGoal(i64),
+    UnitSetGoal(u32),
     UgoalCanUnload,
     UgoalDelete,
     /// `SMEComplex(a)->GetGoal()->mKind`.
     GoalKind(i64),
     /// `inRun->mGoal = EELoadGarrisonGoalCast(SMEComplex(a)->GetGoal())`, the transport's, `inRun->mGoal->AddLoadUnits(
     /// inRun->mLoad)`, `inRun->mGoal = EEUGRust::NewLoad(a, SMEComplex(b), inRun->mLoad, true)`.
-    GoalCastGarrison(i64),
-    GoalCastTransport(i64),
+    GoalCastGarrison(u32),
+    GoalCastTransport(u32),
     GoalAddLoad,
-    GoalNewLoad(i64, i64),
+    GoalNewLoad(u8, u32),
     /// `SMEComplex(a)->SetGoal(inRun->mGoal, 0, 0)` and with `inRun->mGoal->Clone()`.
-    SetRunGoal(i64),
-    SetRunGoalClone(i64),
+    SetRunGoal(u32),
+    SetRunGoalClone(u32),
     /// `theGroup->GetUnit(a) != SMEUnit(b)`; `inRun->mLoad.push_back(theGroup->GetUnit(a))`; the target's class's
     /// `FilterLoadable(&inRun->mLoad, SMEUnit(a)->GetComplexUnit(), &inRun->mRejected)`.
-    GroupUnitIsNot(i64, i64),
-    LoadPushGroupUnit(i64),
-    FilterLoadable(i64),
+    GroupUnitIsNot(i32, u32),
+    LoadPushGroupUnit(i32),
+    FilterLoadable(u32),
     /// `theGroup->Finish()`, `theGroup->AddMember(inRun->mRejected[a], true)`.
     GroupFinish,
-    GroupAddRejected(i64),
+    GroupAddRejected(usize),
     /// `SMEComplex(a)->OrderRepair(SMEUnit(b))`.
-    OrderRepair(i64, i64),
+    OrderRepair(u32, u32),
     /// `EEPlayForLocalPlayer(SMEPlayer(a), theGroup->GetFirstUnit()->GetStats()->GetAcknowledgeSound(-1))`.
-    ApplyAcknowledge(i64),
+    ApplyAcknowledge(u32),
     /// The group's first unit's `GetTileX()`, `GetTileY()`; `ee_units_pg_add_point` of the group goal's patrol group at
     /// the first unit's tile (`a` the kind) and at `f(b)`, `f(c)`; the first unit's player's `AddPatrolGroup` of it.
     FirstTileX,
@@ -377,7 +383,7 @@ pub enum WorldOp {
     /// `SMEComplex(a)->QueueGoal(EEUGRust::NewLocation(GE2DPoint(f(b), f(c)), true, d != 0, false, 0, false, 0), e)`;
     /// `SMEComplex(a)->mGoalQueues[b].AddTime(c)`.
     QueueLocation(u32, f32, f32, bool, u32),
-    QueueAddTime(i64, i64, i64),
+    QueueAddTime(u32, usize, i32),
     /// The calamity nodes: `inRun->mCalamities.clear()`, `SMEPlayer(a)->GetTechTree()->GetNodeIDs(inRun->mNodeIDs)`,
     /// `inRun->mNodeIDs.size()`, node `b`'s `mData->mCalamity`, its `GetIsAvailable()`, `inRun->mCalamities.push_back(
     /// inRun->mNodeIDs[a])`, `inRun->mCalamities.size()`, whether `SMEPlayer(b)->GetTechTree()->Get(mCalamities[c])`
@@ -523,7 +529,7 @@ pub enum WorldOp {
     StartAction(i64, i64),
     ActionChanged(i64),
     GroupFindNaval,
-    Found(i64),
+    Found(usize),
     /// Task-Area's placement (`SMETakeOffMap`, `SMEPlaceInArea`) on unit `a` (`SMEUnit(a)->GetComplexUnit()` its complex
     /// unit) and the run's transformation `mT` (`inRun->mTransformation`): the complex class's `IsLandBuilding()`;
     /// `mT = location`; `Set2DPosition(U2DPoint<float>(mT.GetX(), mT.GetY()))`; the unit class's air traffic type and
@@ -1392,6 +1398,19 @@ mod trace {
     /// player handle into a generic slot.
     pub(super) trait TraceValue {
         fn trace_value(self) -> i64;
+    }
+    impl TraceValue for super::LoadKind {
+        fn trace_value(self) -> i64 {
+            match self {
+                Self::Garrison => 0,
+                Self::Transport => 1,
+            }
+        }
+    }
+    impl TraceValue for u8 {
+        fn trace_value(self) -> i64 {
+            self.into()
+        }
     }
     impl TraceValue for i64 {
         fn trace_value(self) -> i64 {

@@ -237,11 +237,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::OrderRepair(arg0, arg1) => {
-                    let c = complex_of(unit(arg0));
+                    let c = complex_of(unit(arg0.into()));
                     crate::units::cu_cargo::order_repair(
                         &mut crate::units::cu_body::game::Game::default(),
                         c,
-                        unit(arg1) as u64,
+                        unit(arg1.into()) as u64,
                     );
                     0
                 }
@@ -385,31 +385,26 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::ClearGoals(arg0, arg1) => {
-                    let c = complex_of(unit(arg0));
+                    let c = complex_of(unit(arg0.into()));
                     crate::units::cu_life::clear_goals(
                         &mut crate::units::cu_body::game::Game::default(),
                         c,
-                        arg1 as u32 as i32 as i64,
+                        arg1.into(),
                     );
                     0
                 }
                 WorldOp::ClearQueue(arg0, arg1) => {
-                    let c = complex_of(unit(arg0));
+                    let c = complex_of(unit(arg0.into()));
                     crate::units::cu_misc::clear_goal_queue(
                         &mut crate::units::cu_body::game::Game::default(),
                         c,
-                        arg1 as u32 as i64,
+                        arg1.into(),
                     );
                     0
                 }
                 WorldOp::SetDisabled(arg0, arg1) => {
-                    let c = complex_of(unit(arg0));
-                    crate::units::cu_misc::set_disabled(
-                        &mut crate::units::cu_body::game::Game::default(),
-                        c,
-                        arg1 != 0,
-                        0,
-                    );
+                    let c = complex_of(unit(arg0.into()));
+                    crate::units::cu_misc::set_disabled(&mut crate::units::cu_body::game::Game::default(), c, arg1, 0);
                     0
                 }
                 WorldOp::ComputerSetActive(arg0, arg1) => {
@@ -493,11 +488,9 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     );
                     ctx_run.as_deref_mut().expect("effect run").mFound[i] as i64
                 }
-                WorldOp::Found(arg0) => {
-                    (!ctx_run.as_deref_mut().expect("effect run").mFound[arg0 as usize].is_null()) as i64
-                }
+                WorldOp::Found(arg0) => (!ctx_run.as_deref_mut().expect("effect run").mFound[arg0].is_null()) as i64,
                 WorldOp::GroupSpreadAtUnit(arg0) => {
-                    let (x, y) = tile_xy_of(unit(arg0));
+                    let (x, y) = tile_xy_of(unit(arg0.into()));
                     ag::ee_units_ag_spread_around_tile(
                         ctx_run.as_deref_mut().expect("effect run").mGroup as u64,
                         x as i32,
@@ -507,7 +500,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::GroupSpreadAround(arg0) => {
-                    let u = unit(arg0);
+                    let u = unit(arg0.into());
                     let (x, y) = tile_xy_of(u);
                     ag::ee_units_ag_spread_around_unit(
                         ctx_run.as_deref_mut().expect("effect run").mGroup as u64,
@@ -553,7 +546,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     crate::units::group_obj::add_member(
                         &mut crate::units::group_host::GameGroups,
                         ctx_run.as_deref_mut().expect("effect run").mGroup,
-                        complex_of(unit(arg0)),
+                        complex_of(unit(arg0.into())),
                         true,
                     );
                     0
@@ -574,9 +567,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::GroupUnitIsNot(arg0, arg1) => {
-                    (go::ee_units_group_unit(ctx_run.as_deref_mut().expect("effect run").mGroup, arg0 as u32 as i32)
-                        as u64
-                        != unit(arg1)) as i64
+                    (go::ee_units_group_unit(ctx_run.as_deref_mut().expect("effect run").mGroup, arg0) as u64
+                        != unit(arg1.into())) as i64
                 }
                 WorldOp::FirstTileX | WorldOp::FirstTileY => {
                     let (x, y) = tile_xy_of(go::ee_units_group_unit(
@@ -593,7 +585,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     go::ee_units_group_len(ctx_run.as_deref_mut().expect("effect run").mGroup) as i64
                 }
                 WorldOp::GroupUnit(..) | WorldOp::GroupFirst => {
-                    let i = if let WorldOp::GroupUnit(arg0) = op { arg0 as u32 as i32 } else { 0 };
+                    let i = if let WorldOp::GroupUnit(arg0) = op { arg0 } else { 0 };
                     // `SMEID(unit)`: its id as 32 bits, -1 for none
                     let h = go::ee_units_group_unit(ctx_run.as_deref_mut().expect("effect run").mGroup, i) as u64;
                     read_unit(h, |u| Some(u.rts.mUnitID as i64)).unwrap_or(-1)
@@ -805,14 +797,16 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 | WorldOp::GoalTownPatrol => {
                     let s = ctx_run.as_deref_mut().expect("effect run");
                     let goal = match op {
-                        WorldOp::GoalGather(arg0) => crate::units::goal_calls::gather(true, unit(arg0), 0),
+                        WorldOp::GoalGather(arg0) => crate::units::goal_calls::gather(true, unit(arg0.into()), 0),
                         WorldOp::GoalAttack(arg0) => crate::units::goal_calls::attack(
                             true,
                             go::ee_units_group_unit(s.mGroup, 0) as u64,
-                            unit(arg0),
+                            unit(arg0.into()),
                             false,
                         ),
-                        WorldOp::GoalDropoff(arg0) => crate::units::goal_calls::gather(true, 0, complex_of(unit(arg0))),
+                        WorldOp::GoalDropoff(arg0) => {
+                            crate::units::goal_calls::gather(true, 0, complex_of(unit(arg0.into())))
+                        }
                         WorldOp::GoalTile(arg0, arg1) => gc::ee_units_goal_new_location(
                             true,
                             arg0 as f32,
@@ -825,7 +819,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                             0,
                         ),
                         WorldOp::GoalPatrolPoint(arg0) => {
-                            let (c, patrol) = read_complex(unit(arg0), |_, c, u| {
+                            let (c, patrol) = read_complex(unit(arg0.into()), |_, c, u| {
                                 (c, u.complex.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
                             });
                             crate::units::goal_calls::patrol(true, patrol, c)
@@ -858,7 +852,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 | WorldOp::UgoalUnload(..)
                 | WorldOp::UgoalPoint(..) => {
                     let goal = match op {
-                        WorldOp::UgoalHeal(arg0) => crate::units::goal_calls::heal(true, complex_of(unit(arg0))),
+                        WorldOp::UgoalHeal(arg0) => crate::units::goal_calls::heal(true, complex_of(unit(arg0.into()))),
                         WorldOp::UgoalLocation(arg0, arg1, arg2) => {
                             gc::ee_units_goal_new_location(true, arg0, arg1, 0.0, arg2, false, 0.0, false, 0)
                         }
@@ -877,7 +871,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 WorldOp::UnitSetGoal(arg0) => {
                     crate::units::goals::ee_units_unit_set_goal(
-                        complex_of(unit(arg0)),
+                        complex_of(unit(arg0.into())),
                         ctx_run.as_deref_mut().expect("effect run").mUnitGoal,
                         false,
                         0,
@@ -910,7 +904,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     } else {
                         crate::unit_ids::EEUnitGoalKind::kGoalLoadTransport
                     } as u8;
-                    let handle = unit(arg0);
+                    let handle = unit(arg0.into());
                     let goal = read_world(|w| {
                         let id = unit_id_in(w, handle)?;
                         let (_, complex) = complex_of_id_in(w, id)?;
@@ -923,7 +917,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 WorldOp::SetRunGoal(arg0) => {
                     crate::units::goals::ee_units_unit_set_goal(
-                        complex_of(unit(arg0)),
+                        complex_of(unit(arg0.into())),
                         ctx_run.as_deref_mut().expect("effect run").mGoal,
                         false,
                         0,
@@ -933,7 +927,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::SetRunGoalClone(arg0) => {
                     let goal = ctx_run.as_deref_mut().expect("effect run").mGoal;
                     let clone = crate::units::goal_obj::clone_goal(goal);
-                    crate::units::goals::ee_units_unit_set_goal(complex_of(unit(arg0)), clone, false, 0);
+                    crate::units::goals::ee_units_unit_set_goal(complex_of(unit(arg0.into())), clone, false, 0);
                     0
                 }
                 WorldOp::GoalValid => {
@@ -1045,11 +1039,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // `SetIsDeletable` / `SetIsCommandable` (each writes only a changed value: the same)
                 WorldOp::SetDeletable(arg0, arg1) => {
-                    mutate_complex(unit(arg0), |u| u.complex.mIsDeletable = arg1 != 0);
+                    mutate_complex(unit(arg0.into()), |u| u.complex.mIsDeletable = arg1);
                     0
                 }
                 WorldOp::SetCommandable(arg0, arg1) => {
-                    mutate_complex(unit(arg0), |u| u.complex.mIsCommandable = arg1 != 0);
+                    mutate_complex(unit(arg0.into()), |u| u.complex.mIsCommandable = arg1);
                     0
                 }
                 // the object reads' (on handles)
@@ -1098,26 +1092,24 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::LoadPush(arg0) => {
-                    let c = complex_of(unit(arg0));
+                    let c = complex_of(unit(arg0.into()));
                     ctx_run.as_deref_mut().expect("effect run").lists().load.push(c);
                     0
                 }
                 WorldOp::LoadPushGroupUnit(arg0) => {
-                    let u =
-                        go::ee_units_group_unit(ctx_run.as_deref_mut().expect("effect run").mGroup, arg0 as u32 as i32)
-                            as u64;
+                    let u = go::ee_units_group_unit(ctx_run.as_deref_mut().expect("effect run").mGroup, arg0) as u64;
                     ctx_run.as_deref_mut().expect("effect run").lists().load.push(u);
                     0
                 }
                 WorldOp::LoadCount => ctx_run.as_deref_mut().expect("effect run").lists().load.len() as i64,
                 // `SMEID(unit)`: its id as 32 bits, -1 for none
                 WorldOp::LoadAt(arg0) => {
-                    let h = ctx_run.as_deref_mut().expect("effect run").lists().load[arg0 as usize];
+                    let h = ctx_run.as_deref_mut().expect("effect run").lists().load[arg0];
                     read_unit(h, |u| Some(u.rts.mUnitID as i64)).unwrap_or(-1)
                 }
                 WorldOp::RejectedCount => ctx_run.as_deref_mut().expect("effect run").lists().rejected.len() as i64,
                 WorldOp::GroupAddRejected(arg0) => {
-                    let u = ctx_run.as_deref_mut().expect("effect run").lists().rejected[arg0 as usize];
+                    let u = ctx_run.as_deref_mut().expect("effect run").lists().rejected[arg0];
                     crate::units::group_obj::add_member(
                         &mut crate::units::group_host::GameGroups,
                         ctx_run.as_deref_mut().expect("effect run").mGroup,
@@ -1136,17 +1128,17 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // `EEUGRust::NewLoad(kind, true, container, load)` (it sorts the list by id and drops the repeats)
                 WorldOp::GoalNewLoad(arg0, arg1) => {
-                    let container = complex_of(unit(arg1));
+                    let container = complex_of(unit(arg1.into()));
                     let mut load = std::mem::take(&mut ctx_run.as_deref_mut().expect("effect run").lists().load);
                     gc::sort_load_units(&mut load);
-                    let goal = gc::new_load(arg0 as u8, true, container, &load);
+                    let goal = gc::new_load(arg0, true, container, &load);
                     ctx_run.as_deref_mut().expect("effect run").lists().load = load;
                     ctx_run.as_deref_mut().expect("effect run").mGoal = goal;
                     goal as i64
                 }
                 // the transport's class's FilterLoadable (NULL for a class of another kind, as the C++ cast's)
                 WorldOp::FilterLoadable(arg0) => {
-                    let u = unit(arg0);
+                    let u = unit(arg0.into());
                     let (class, transport) = read_world(|w| {
                         unit_id_in(w, u).and_then(|id| w.units().get(id)).map_or((0, 0), |unit| {
                             let class = unit.unit.mUnitClass.and_then(|cid| w.class(cid));
@@ -1165,7 +1157,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::CanHeal(arg0, arg1) => {
-                    let (u0, u1) = (unit(arg0), unit(arg1));
+                    let (u0, u1) = (unit(arg0.into()), unit(arg1.into()));
                     let (c, target) = read_world(|w| (complex_in(w, u0), complex_in(w, u1)));
                     (crate::units::uu_fill::game::ee_units_lf_can_heal(c, target) != 0) as i64
                 }
