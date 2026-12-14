@@ -74,33 +74,25 @@ impl Adjustment {
 }
 
 /// `EEModifyUnitAttribute(attribute, percent, player, its upgrade of unit_type, amount, mode)`: `player` -1 for none,
-/// `unit_type` -1 for no upgrade (nothing changes, no pending effect).
+/// `unit_type` None for no upgrade (nothing changes, no pending effect).
 pub fn modify_unit_attribute<H: Host>(
     h: &mut H,
-    player: i64,
-    unit_type: i64,
+    player: i32,
+    unit_type: Option<u32>,
     attribute: u32,
     percent: bool,
     amount: i32,
     mode: i32,
 ) {
     let seed = h.read(ScenarioRead::CaptureSeed);
-    let upgrade = player >= 0
-        && unit_type >= 0
-        && h.world(WorldOp::CaModify(player, unit_type, attribute, percent, amount, mode)) != 0;
-    if upgrade {
-        h.world(WorldOp::CaPending(player, unit_type, attribute, percent, amount, mode));
+    let upgrade = unit_type
+        .filter(|&ty| player >= 0 && h.world(WorldOp::CaModify(player, ty, attribute, percent, amount, mode)) != 0);
+    if let Some(ty) = upgrade {
+        h.world(WorldOp::CaPending(player, ty, attribute, percent, amount, mode));
     }
     if seed >= 0 {
-        let attr = attribute as i64 | (percent as i64) << 32;
-        h.world(WorldOp::CaCapture(
-            player,
-            if upgrade { unit_type } else { -1 },
-            attr,
-            amount as i64,
-            mode as i64,
-            seed,
-        ));
+        let change = crate::scenario::world_route::ClassChange { attribute, percent, amount, mode };
+        h.world(WorldOp::CaCapture(player, upgrade, change, seed as u32));
     }
 }
 
@@ -158,14 +150,14 @@ mod tests {
     #[test]
     fn class_changes_are_pending_even_for_an_unknown_attribute() {
         let mut w = World::default();
-        modify_unit_attribute(&mut w, 2, 7, 26, true, 10, 0);
+        modify_unit_attribute(&mut w, 2, Some(7), 26, true, 10, 0);
         assert_eq!(w.log, ["modify [2, 7, 26, 1, 10, 0]", "pending [2, 7, 26, 1, 10, 0]"]);
         let mut w = World::default();
-        modify_unit_attribute(&mut w, 2, 7, 5, false, 1, 0);
+        modify_unit_attribute(&mut w, 2, Some(7), 5, false, 1, 0);
         assert_eq!(w.log, ["modify [2, 7, 5, 0, 1, 0]", "pending [2, 7, 5, 0, 1, 0]"]);
         let mut w = World { no_upgrade: true, ..Default::default() };
-        modify_unit_attribute(&mut w, 2, 7, 26, false, 1, 0);
-        modify_unit_attribute(&mut w, -1, 7, 26, false, 1, 0);
+        modify_unit_attribute(&mut w, 2, Some(7), 26, false, 1, 0);
+        modify_unit_attribute(&mut w, -1, Some(7), 26, false, 1, 0);
         assert_eq!(w.log, ["modify [2, 7, 26, 0, 1, 0]"]);
     }
 

@@ -122,7 +122,7 @@ const NONE: u32 = u32::MAX;
 
 /// Unit `id`'s value `field`.
 pub(crate) fn unit<H: Host>(h: &mut H, id: i64, field: EffectUnitField) -> i64 {
-    h.world(WorldOp::Unit(id, field))
+    h.world(WorldOp::Unit(id as u32, field))
 }
 
 /// Whether unit `id` exists (`gWorld.GetUnit(id) != NULL`).
@@ -157,12 +157,12 @@ pub(crate) fn unit_at<H: Host>(h: &mut H, object: u32, i: u32) -> i64 {
 
 /// `GetScenarioObject(object)->Evaluate(false)` (-1 for no object).
 pub(crate) fn evaluate<H: Host>(h: &mut H, object: u32) -> i64 {
-    h.world(WorldOp::ObjectEvaluate(object as i64))
+    h.world(WorldOp::ObjectEvaluate(object))
 }
 
 /// `GetArea(area)`: `None` for no area, else (unset, off the map).
 pub(crate) fn area_state<H: Host>(h: &mut H, area: u32) -> Option<(bool, bool)> {
-    let s = h.world(WorldOp::AreaState(area as i64));
+    let s = h.world(WorldOp::AreaState(area));
     (s >= 0).then_some((s & 1 != 0, s & 2 != 0))
 }
 
@@ -173,10 +173,6 @@ pub(crate) fn area_usable<H: Host>(h: &mut H, area: u32) -> bool {
 
 pub(crate) fn unpack(v: i64) -> (i64, i64) {
     (v as u32 as i32 as i64, (v >> 32) as u32 as i32 as i64)
-}
-
-fn bits(v: f32) -> i64 {
-    v.to_bits() as i64
 }
 
 /// The chosen players of a choice that takes them (`ChoosePlayer(kind, &players, true)`).
@@ -207,18 +203,18 @@ pub fn execute<H: Host>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool) 
         },
         2 => player_effect(h, e),
         3 => {
-            let t = e.mTrigger as i64;
-            let set = |h: &mut H, which: i64, value: i64| {
-                h.world(WorldOp::TriggerSet(t, which, value));
+            use crate::scenario::world_route::TriggerChange::*;
+            let mut set = |change| {
+                h.world(WorldOp::TriggerSet(e.mTrigger, change));
             };
             match e.mTriggerState {
                 0 => {
-                    set(h, 0, 0);
-                    set(h, 1, 1);
+                    set(ResetTimer);
+                    set(SetOn(true));
                 }
-                1 => set(h, 1, 0),
-                2 => set(h, 2, 1),
-                3 => set(h, 2, 0),
+                1 => set(SetOn(false)),
+                2 => set(SetFired(true)),
+                3 => set(SetFired(false)),
                 _ => {}
             }
         }
@@ -250,11 +246,11 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
             0 | 2 => {
                 if p != 0 && exists(h) {
-                    if h.world(WorldOp::PlayerObserver(p64)) == 0 {
+                    if h.world(WorldOp::PlayerObserver(p)) == 0 {
                         h.world(WorldOp::PlayerResult(p, e.mPlayerAction == 0));
                     }
                     if h.read(ScenarioRead::PlayerComputer(p)) != 0 {
-                        h.world(WorldOp::ComputerSetActive(p64, 0));
+                        h.world(WorldOp::ComputerSetActive(p, false));
                     }
                 }
             }
@@ -266,21 +262,21 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                             continue;
                         }
                         let id = h.read(ScenarioRead::PlayerId(p));
-                        h.world(WorldOp::SetStance(id, o as i64, e.mDiplomacy as i64));
+                        h.world(WorldOp::SetStance(id as i32, o, e.mDiplomacy as u32));
                         if e.mDiplomacy != 1 {
-                            h.world(WorldOp::NoticeTarget(p64, o as i64));
+                            h.world(WorldOp::NoticeTarget(p, o));
                         }
                     }
                 }
             }
             7 => {
                 if p64 == h.world(WorldOp::CurrentPlayer) {
-                    h.world(WorldOp::Fade(1));
+                    h.world(WorldOp::FadeIn);
                 }
             }
             8 => {
                 if h.world(WorldOp::InCinematic) != 0 && p64 == h.world(WorldOp::CurrentPlayer) {
-                    h.world(WorldOp::Fade(0));
+                    h.world(WorldOp::FadeOut);
                 }
             }
             4 => h.change_player(
@@ -300,12 +296,12 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
             9 | 10 => {
                 if exists(h) {
-                    h.world(WorldOp::SeesAll(p64, (e.mPlayerAction == 9) as i64));
+                    h.world(WorldOp::SeesAll(p, e.mPlayerAction == 9));
                 }
             }
             6 => {
                 if exists(h) {
-                    h.world(WorldOp::CivPoints(p64, e.mCivPoints as i64));
+                    h.world(WorldOp::CivPoints(p, e.mCivPoints));
                 }
             }
             11 => {
@@ -328,7 +324,7 @@ fn flare_tile<H: Host>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i64, i6
         if off || unset {
             return None;
         }
-        let (x, y) = unpack(h.world(WorldOp::AreaCenter(e.mLocationArea as i64)));
+        let (x, y) = unpack(h.world(WorldOp::AreaCenter(e.mLocationArea)));
         return (h.read(ScenarioRead::MapTileExists(x as i32, y as i32)) != 0).then_some((x, y));
     }
     evaluate(h, e.mLocationObject);
@@ -341,7 +337,7 @@ fn flare_tile<H: Host>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i64, i6
         }
         i += 1;
     }
-    let packed = h.world(WorldOp::FlareUnitTile(found?));
+    let packed = h.world(WorldOp::FlareUnitTile(found? as u32));
     (packed != -1).then(|| unpack(packed))
 }
 
@@ -386,10 +382,10 @@ fn game_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     match e.mGameAction {
         0 => {
             let hour = (e.mDaylightHour.wrapping_add(18) % 24) as f32;
-            h.world(WorldOp::SetTimeOfDay(bits(hour * HOUR_FRACTION)));
+            h.world(WorldOp::SetTimeOfDay(hour * HOUR_FRACTION));
         }
         1 => {
-            h.world(WorldOp::TimeOfDayRuns((e.mCycleTime > 0) as i64));
+            h.world(WorldOp::TimeOfDayRuns(e.mCycleTime > 0));
         }
         2 => calamity(h, e),
         3 => graphic_effect(h, e),
@@ -398,7 +394,7 @@ fn game_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             // the original rounds x * 0.1f, then adds 0.1f
             let mut speed = e.mDaylightHour as f32 * 0.1f32;
             speed += 0.1f32;
-            h.world(WorldOp::SetGameSpeed(bits(speed)));
+            h.world(WorldOp::SetGameSpeed(speed));
         }
         5 => {
             if h.world(WorldOp::DialogIdle) != 0 {
@@ -408,7 +404,7 @@ fn game_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
         }
         6 => {
-            h.world(WorldOp::Weather(e.mIsOn as i64));
+            h.world(WorldOp::Weather(e.mIsOn));
         }
         _ => {}
     }
@@ -573,11 +569,11 @@ fn freeze_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields, freeze: bool) {
             h.world(WorldOp::ClearGoals(id as u32, 0));
             let category = unit(h, id, EffectUnitField::Category);
             if flies(category) && unit(h, id, EffectUnitField::Command) != EE_SCENARIO_K_ACTION_IDLE {
-                h.world(WorldOp::Action(id, EE_SCENARIO_K_ACTION_CIRCLE));
+                h.world(WorldOp::Action(id as u32, EE_SCENARIO_K_ACTION_CIRCLE as i32));
             } else if category == EE_SCENARIO_K_CATEGORY_GATE {
-                h.world(WorldOp::Action(id, EE_SCENARIO_K_ACTION_CLOSING));
+                h.world(WorldOp::Action(id as u32, EE_SCENARIO_K_ACTION_CLOSING as i32));
             } else if unit(h, id, EffectUnitField::Wall) == 0 {
-                h.world(WorldOp::Action(id, EE_SCENARIO_K_ACTION_IDLE));
+                h.world(WorldOp::Action(id as u32, EE_SCENARIO_K_ACTION_IDLE as i32));
             }
             h.world(WorldOp::SetDeletable(id as u32, false));
         } else {
@@ -598,7 +594,7 @@ fn kill_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) {
     for i in 0..n {
         let id = unit_at(h, e.mObject, i);
         if exists(h, id) && unit(h, id, EffectUnitField::HitPoints) > 0 {
-            h.world(WorldOp::Kill(id, kill as i64));
+            h.world(WorldOp::Kill(id as u32, kill));
         }
     }
 }
@@ -651,7 +647,8 @@ fn face_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         {
             continue;
         }
-        let yaw = bits(e.mAttributeAmount as f32 * DEGREE);
+        let yaw = e.mAttributeAmount as f32 * DEGREE;
+        let id = id as u32;
         if h.world(WorldOp::FaceTest(id, yaw)) == 0 {
             continue;
         }
@@ -689,7 +686,7 @@ fn set_class_name<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     } else {
         let list = players(h, f.mOwner);
         for &p in &list {
-            let class = h.world(WorldOp::ObjectPick(e.mObject as i64));
+            let class = h.world(WorldOp::ObjectPick(e.mObject));
             if class >= 0 {
                 h.world(WorldOp::RenameClass(p, class as u32));
             }
@@ -712,18 +709,18 @@ fn set_units_stance<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         }
         match e.mStance {
             0 => {
-                h.world(WorldOp::StanceExplore(id));
+                h.world(WorldOp::StanceExplore(id as u32));
             }
             1 => {
                 h.world(WorldOp::ClearQueue(id as u32, 0));
                 let action = if flies(unit(h, id, EffectUnitField::Category)) { 0x3f0 } else { 0x1388 };
-                h.world(WorldOp::Action(id, action));
+                h.world(WorldOp::Action(id as u32, action));
             }
             2 | 3 => {
-                h.world(WorldOp::Lock(id, (e.mStance == 2) as i64));
+                h.world(WorldOp::Lock(id as u32, e.mStance == 2));
             }
             4 => {
-                h.world(WorldOp::StanceTownPatrol(id));
+                h.world(WorldOp::StanceTownPatrol(id as u32));
             }
             5..=10 => {
                 h.world(WorldOp::Behavior(id as u32, (e.mStance - 5) as usize));
@@ -736,10 +733,10 @@ fn set_units_stance<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 /// Unit-Attribute / Class-Attribute: the object's units' attribute, or a class attribute of each (type, player) the
 /// object covers; without an object, the effect's own unit or the player's class upgrade.
 fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
-    let attr = e.mAttribute as i64;
-    let percent = e.mUsesPercent as i64;
-    let amount = e.mAttributeAmount as i64;
-    let mode = e.mAttributeMode as i64;
+    let attr = e.mAttribute;
+    let percent = e.mUsesPercent;
+    let amount = e.mAttributeAmount as i32;
+    let mode = e.mAttributeMode as i32;
     let object = h.object(e.mObject as i32);
     match object {
         Some(f) if e.mAttributeUnit == NONE && e.mAttributeUnitType == 0 => {
@@ -753,21 +750,18 @@ fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                             || unit(h, id, EffectUnitField::HitPoints) > 0
                             || unit(h, id, EffectUnitField::Tree) != 0)
                     {
-                        h.world(WorldOp::ChangeUnit(id, attr, percent, amount, mode));
+                        h.world(WorldOp::ChangeUnit(u32::try_from(id).ok(), attr, percent, amount, mode));
                     }
                 }
                 return;
             }
-            let mut targets: Vec<(i64, i64)> = Vec::new();
+            let mut targets: Vec<(Option<u32>, i32)> = Vec::new();
             if !selects(&f) {
                 let list = players(h, f.mOwner);
                 for &p in &list {
-                    let class = h.world(WorldOp::ObjectPick(e.mObject as i64));
-                    if class < 0 {
-                        continue;
-                    }
-                    if !targets.contains(&(class, p as i64)) {
-                        targets.push((class, p as i64));
+                    let Ok(class) = u32::try_from(h.world(WorldOp::ObjectPick(e.mObject))) else { continue };
+                    if !targets.contains(&(Some(class), p)) {
+                        targets.push((Some(class), p));
                     }
                 }
             } else {
@@ -778,40 +772,27 @@ fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     if !exists(h, id) || unit(h, id, EffectUnitField::HitPoints) <= 0 {
                         continue;
                     }
-                    let target = (unit(h, id, EffectUnitField::Type), unit(h, id, EffectUnitField::Player));
+                    let target = (
+                        u32::try_from(unit(h, id, EffectUnitField::Type)).ok(),
+                        unit(h, id, EffectUnitField::Player) as i32,
+                    );
                     if !targets.contains(&target) {
                         targets.push(target);
                     }
                 }
             }
             for &(class, p) in &targets {
-                modify_unit_attribute(
-                    h,
-                    p,
-                    class,
-                    e.mAttribute,
-                    e.mUsesPercent,
-                    e.mAttributeAmount as i32,
-                    e.mAttributeMode as i32,
-                );
+                modify_unit_attribute(h, p, class, attr, percent, amount, mode);
             }
         }
         _ => {
             if e.mAttribute >= ATTRIBUTE_CLASS_FIRST {
                 // the effect's own player (none below 0) and its upgrade of the unit type (none for type 0)
-                let p = e.mAttributePlayer as i64;
-                let class = if p >= 0 && e.mAttributeUnitType != 0 { e.mAttributeUnitType as i64 } else { -1 };
-                modify_unit_attribute(
-                    h,
-                    p,
-                    class,
-                    e.mAttribute,
-                    e.mUsesPercent,
-                    e.mAttributeAmount as i32,
-                    e.mAttributeMode as i32,
-                );
+                let p = e.mAttributePlayer;
+                let class = (p >= 0 && e.mAttributeUnitType != 0).then_some(e.mAttributeUnitType);
+                modify_unit_attribute(h, p, class, attr, percent, amount, mode);
             } else {
-                let id = if e.mAttributeUnit != NONE { e.mAttributeUnit as i64 } else { -1 };
+                let id = (e.mAttributeUnit != NONE).then_some(e.mAttributeUnit);
                 h.world(WorldOp::ChangeUnit(id, attr, percent, amount, mode));
             }
         }
@@ -823,7 +804,7 @@ fn computer_players<H: Host>(h: &mut H, kind: u32) -> Vec<i32> {
     let list = players(h, kind);
     let mut out = Vec::new();
     for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) != 0 && h.world(WorldOp::PlayerIsHuman(p as i64)) == 0 {
+        if h.read(ScenarioRead::PlayerExists(p)) != 0 && h.world(WorldOp::PlayerIsHuman(p)) == 0 {
             out.push(p);
         }
     }
@@ -833,7 +814,7 @@ fn computer_players<H: Host>(h: &mut H, kind: u32) -> Vec<i32> {
 fn set_ai_toggle<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     let list = players(h, e.mPlayer);
     for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.world(WorldOp::PlayerIsHuman(p as i64)) != 0 {
+        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.world(WorldOp::PlayerIsHuman(p)) != 0 {
             continue;
         }
         let toggle = match e.mAIToggle {
@@ -858,7 +839,7 @@ fn set_ai_variable<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     let deferred = ai_variable(e, &mut writes);
     let list = players(h, e.mPlayer);
     for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.world(WorldOp::PlayerIsHuman(p as i64)) != 0 {
+        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.world(WorldOp::PlayerIsHuman(p)) != 0 {
             continue;
         }
         for write in &writes {
@@ -875,7 +856,7 @@ fn set_ai_variable<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 /// class is a moving unit of that kind (air and sea ones must attack).
 fn set_favorite_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     for p in computer_players(h, e.mPlayer) {
-        let air = h.world(WorldOp::Class(e.mObject as i64));
+        let air = h.world(WorldOp::Class(e.mObject as i32));
         if air & EE_SCENARIO_CLASS_EXISTS != 0
             && air & EE_SCENARIO_CLASS_AIR != 0
             && air & (EE_SCENARIO_CLASS_PROJECTILE | EE_SCENARIO_CLASS_LAND_BUILDING) == 0
@@ -884,7 +865,7 @@ fn set_favorite_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         {
             h.world(WorldOp::AiFavorite(p, Favorite::Air, e.mObject));
         }
-        let land = h.world(WorldOp::Class(e.mIntValue1 as i64));
+        let land = h.world(WorldOp::Class(e.mIntValue1));
         if land & EE_SCENARIO_CLASS_EXISTS != 0
             && land & EE_SCENARIO_CLASS_SEA == 0
             && (land & EE_SCENARIO_CLASS_AIR == 0 || land & EE_SCENARIO_CLASS_FLIES_OVER != 0)
@@ -894,7 +875,7 @@ fn set_favorite_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         {
             h.world(WorldOp::AiFavorite(p, Favorite::Land, e.mIntValue1 as u32));
         }
-        let sea = h.world(WorldOp::Class(e.mIntValue2 as i64));
+        let sea = h.world(WorldOp::Class(e.mIntValue2));
         if sea & EE_SCENARIO_CLASS_EXISTS != 0
             && sea & EE_SCENARIO_CLASS_SEA != 0
             && sea & EE_SCENARIO_CLASS_PROJECTILE == 0
@@ -947,25 +928,23 @@ pub fn script_camera<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
             for (j, &id) in units.iter().enumerate() {
                 let step = if units.len() == 1 || j != 0 { duration } else { 0 };
-                h.world(WorldOp::CameraKey(id, step));
+                h.world(WorldOp::CameraKey(id as u32, step));
             }
             h.world(WorldOp::CameraStart);
             return;
         }
     }
-    let mut end_unit = -1;
-    let mut start_unit = -1;
+    let mut end_unit = None;
+    let mut start_unit = None;
     let mut end = NO_POINT;
     let mut start = NO_POINT;
-    let first_unit = |h: &mut H, o: u32| -> i64 {
+    let first_unit = |h: &mut H, o: u32| -> Option<u32> {
         evaluate(h, o);
-        if count(h, o) != 0 {
-            let id = unit_at(h, o, 0);
-            if exists(h, id) {
-                return id;
-            }
+        if count(h, o) == 0 {
+            return None;
         }
-        -1
+        let id = unit_at(h, o, 0);
+        (exists(h, id) && id >= 0).then_some(id as u32)
     };
     if e.mUsesLocationArea {
         if let Some(p) = area_point(h, e.mLocationArea) {
@@ -1001,7 +980,7 @@ fn area_point<H: Host>(h: &mut H, area: u32) -> Option<(f32, f32, f32)> {
     if !area_usable(h, area) {
         return None;
     }
-    let (x, y) = unpack(h.world(WorldOp::AreaCenter(area as i64)));
+    let (x, y) = unpack(h.world(WorldOp::AreaCenter(area)));
     let height = h.world(WorldOp::TileHeight(x as i32, y as i32));
     (height >= 0).then(|| (x as i32 as f32 + 0.5, y as i32 as f32 + 0.5, f32::from_bits(height as u32)))
 }

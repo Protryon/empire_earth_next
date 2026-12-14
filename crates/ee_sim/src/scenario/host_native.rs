@@ -15,7 +15,7 @@ use crate::scenario::entry::{
 };
 use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::unit_change::*;
-use crate::scenario::world_route::{ee_scenario_bits_f32 as fb, ee_scenario_f32_bits as bits};
+use crate::scenario::world_route::ee_scenario_f32_bits as bits;
 use crate::units::ag_host as ag;
 use crate::units::goal_calls as gc;
 use crate::units::group_host as go;
@@ -94,13 +94,13 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
         let w = WorldView::global(t);
         let manager = || crate::ids::ScenarioManagerId::from_raw(w?.fields().get().mScenarioManager as usize as u64);
         // `gWorld.GetPlayer((unsigned long)i)`
-        let player_at = |i: i64| w.and_then(|w| w.player(i as u32 as usize)).map_or(0, |p| p.handle());
+        let player_at = |i: i32| w.and_then(|w| w.player(i as u32 as usize)).map_or(0, |p| p.handle());
         // `gWorld.mScenarioManager->GetScenarioObject((unsigned long)i)` (NULL past the end)
-        let object_at = |i: i64| {
+        let object_at = |i: u32| {
             manager()
                 .and_then(|mid| {
                     crate::scenario::store::with_manager(mid, |mgr| {
-                        mgr.lists.list(ScenarioElementKind::Objects).get(i as u32 as usize).map_or(0, |id| id.to_raw())
+                        mgr.lists.list(ScenarioElementKind::Objects).get(i as usize).map_or(0, |id| id.to_raw())
                     })
                 })
                 .unwrap_or(0)
@@ -134,43 +134,26 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
             };
             Some(match op {
                 // a class attribute's and Set AI Variable's (ca_compose.rs, ai_store.rs; on handles)
-                WorldOp::Capture(arg0, arg1, arg2, arg3, arg4, arg5) => {
-                    // TEST ONLY: SMCU
-                    let args: [i32; 7] = [
-                        arg0 as u32 as i32,
-                        (arg0 >> 32) as i32,
-                        arg1 as u32 as i32,
-                        (arg1 >> 32) as i32,
-                        arg2 as u32 as i32,
-                        (arg2 >> 32) as i32,
-                        0,
-                    ];
-                    ee_scenario_en_cap_unit_change::<G>(
-                        1,
-                        &args,
-                        std::ptr::null(),
-                        p(arg3 as u64),
-                        p(arg4 as u64),
-                        arg5 as u32,
-                    );
+                WorldOp::Capture(args, player, upgrade, seed) => {
+                    ee_scenario_en_cap_unit_change::<G>(1, &args, std::ptr::null(), p(player), p(upgrade), seed);
                     0
                 }
                 WorldOp::SightOff(arg0) => {
-                    crate::units::unit_calls::game::sight_here(complex_of(arg0 as u64), false);
+                    crate::units::unit_calls::game::sight_here(complex_of(arg0), false);
                     0
                 }
                 WorldOp::SightOn(arg0) => {
-                    crate::units::unit_calls::game::sight_here(arg0 as u64, true);
+                    crate::units::unit_calls::game::sight_here(arg0, true);
                     0
                 }
                 WorldOp::AiNextAttackNow(index) => {
                     let time = w.map_or(0, |w| w.game_time());
-                    sys::ee_cp_pl_set_next_attack_time(player_at(i64::from(index)), time as u32);
+                    sys::ee_cp_pl_set_next_attack_time(player_at(index), time as u32);
                     0
                 }
                 // the effect run's single statements (world_compose.rs; units by id, players by index)
                 WorldOp::Detach(arg0) => {
-                    let u = unit(arg0);
+                    let u = unit(arg0.into());
                     let (pl, c) = read_world(|w| {
                         unit_id_in(w, u).and_then(|id| w.units().get(id)).map_or((0, 0), |unit| {
                             (
@@ -192,16 +175,16 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::StartAction(arg0, arg1) => {
-                    let c = complex_of(unit(arg0));
+                    let c = complex_of(unit(arg0.into()));
                     crate::units::cu_body::start_action(
                         &mut crate::units::cu_body::game::Game::default(),
                         c,
-                        arg1 as i32 as i64,
+                        i64::from(arg1),
                     );
                     0
                 }
                 WorldOp::ActionChanged(arg0) => {
-                    let (c, cls) = read_complex(unit(arg0), |w, c, u| {
+                    let (c, cls) = read_complex(unit(arg0.into()), |w, c, u| {
                         (c, u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle))
                     });
                     crate::units::uck_kinds::game::action_changed(cls, c);
@@ -210,59 +193,59 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::TakeOffMap(arg0) => {
                     crate::units::cu_misc::take_off_map(
                         &mut crate::units::cu_body::game::Game::default(),
-                        complex_of(unit(arg0)),
+                        complex_of(unit(arg0.into())),
                     );
                     0
                 }
                 WorldOp::AiSetActive(index, on) => {
-                    sys::ee_cp_pl_set_active(player_at(i64::from(index)), on);
+                    sys::ee_cp_pl_set_active(player_at(index), on);
                     0
                 }
                 WorldOp::AiSetCheating(index, value) => {
-                    with_cp(player_at(i64::from(index)), &|c| c.mIsCheating = value);
+                    with_cp(player_at(index), &|c| c.mIsCheating = value);
                     0
                 }
                 WorldOp::AiSetAttack(index, value) => {
-                    with_cp(player_at(i64::from(index)), &|c| c.mCanAttack = value);
+                    with_cp(player_at(index), &|c| c.mCanAttack = value);
                     0
                 }
                 WorldOp::AiSetDefense(index, value) => {
-                    with_cp(player_at(i64::from(index)), &|c| c.mCanDefend = value);
+                    with_cp(player_at(index), &|c| c.mCanDefend = value);
                     0
                 }
                 WorldOp::AiSetBuilding(index, value) => {
-                    with_cp(player_at(i64::from(index)), &|c| c.mCanBuild = value);
+                    with_cp(player_at(index), &|c| c.mCanBuild = value);
                     0
                 }
                 WorldOp::AiSetExploration(index, value) => {
-                    with_cp(player_at(i64::from(index)), &|c| c.mCanExplore = value);
+                    with_cp(player_at(index), &|c| c.mCanExplore = value);
                     0
                 }
                 WorldOp::AiIgnoreOthers(index, value) => {
-                    with_cp(player_at(i64::from(index)), &|c| c.mIgnoreOthers = value);
+                    with_cp(player_at(index), &|c| c.mIgnoreOthers = value);
                     0
                 }
                 WorldOp::AiSetGathering(index, value) => {
-                    with_cp(player_at(i64::from(index)), &|c| c.mCanGather = value);
+                    with_cp(player_at(index), &|c| c.mCanGather = value);
                     0
                 }
                 WorldOp::AiFavoriteAir(index, value) => {
-                    with_cp(player_at(i64::from(index)), &|c| c.mFavoriteAirType = value);
+                    with_cp(player_at(index), &|c| c.mFavoriteAirType = value);
                     0
                 }
                 WorldOp::AiFavoriteLand(index, value) => {
-                    with_cp(player_at(i64::from(index)), &|c| c.mFavoriteLandType = value);
+                    with_cp(player_at(index), &|c| c.mFavoriteLandType = value);
                     0
                 }
                 WorldOp::AiFavoriteSea(index, value) => {
-                    with_cp(player_at(i64::from(index)), &|c| c.mFavoriteSeaType = value);
+                    with_cp(player_at(index), &|c| c.mFavoriteSeaType = value);
                     0
                 }
-                WorldOp::U0DcX(arg0) => bits(read_complex(unit(arg0), |_, _, u| u.complex.mU0DC.x)),
-                WorldOp::U0DcY(arg0) => bits(read_complex(unit(arg0), |_, _, u| u.complex.mU0DC.y)),
+                WorldOp::U0DcX(arg0) => bits(read_complex(unit(arg0.into()), |_, _, u| u.complex.mU0DC.x)),
+                WorldOp::U0DcY(arg0) => bits(read_complex(unit(arg0.into()), |_, _, u| u.complex.mU0DC.y)),
                 WorldOp::LastMapPosition(arg0) => {
                     let m = ctx_run.as_deref_mut().expect("effect run").mTransformation.m;
-                    mutate_complex(unit(arg0), |u| {
+                    mutate_complex(unit(arg0.into()), |u| {
                         u.complex.mLastMapPosition =
                             ee_base::math::types::Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
                     });
@@ -277,7 +260,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::PreviousY => read_complex(ctx_host.unit as u64, |_, _, u| u.complex.mU0DC.y as i32 as i64),
                 // the run host's (effect.rs)
                 WorldOp::PlayerIsHuman(arg0) => (kind_of(player_at(arg0)) == EeUnitsPlayerKindTag::Human) as i64,
-                WorldOp::PlayerIsComputer(arg0) => (kind_of(player_at(arg0)) == EeUnitsPlayerKindTag::Computer) as i64,
                 WorldOp::ObjectPick(arg0) => ee_scenario_en_object_pick_unit_type::<G>(p(object_at(arg0))) as i64,
                 WorldOp::CreateUnits => {
                     ee_scenario_en_effect_create_units::<G>(ctx_host.effect);
@@ -308,7 +290,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 WorldOp::ComputerSetActive(arg0, arg1) => {
                     let player = w.and_then(|w| w.player(arg0 as u32 as usize));
-                    sys::ee_cp_pl_set_active(player.map_or(0, |p| p.computer_player_handle()), arg1 != 0);
+                    sys::ee_cp_pl_set_active(player.map_or(0, |p| p.computer_player_handle()), arg1);
                     0
                 }
                 WorldOp::DialogIdle => {
@@ -325,11 +307,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // the upgrade's SetRange and SetMaxVelocity (a class attribute's; on handles)
                 WorldOp::SetRange(arg0, arg1) => {
-                    crate::scenario::event_native::set_range(arg0 as u64, arg1);
+                    crate::scenario::event_native::set_range(arg0, arg1);
                     0
                 }
                 WorldOp::SetVelocity(arg0, arg1) => {
-                    crate::scenario::event_native::set_max_velocity(arg0 as u64, arg1);
+                    crate::scenario::event_native::set_max_velocity(arg0, arg1);
                     0
                 }
                 // EEPlayer::NoticeTargetPlayer: empty, never overridden
@@ -385,13 +367,15 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     ctx_run.as_deref_mut().expect("effect run").mGroup = crate::units::group_obj::new(
                         &mut go::GameGroups,
                         crate::world::group::GroupKind::Active,
-                        player_at(arg0.into()),
+                        player_at(arg0 as i32),
                         0,
                     );
                     ctx_run.as_deref_mut().expect("effect run").mGroup as i64
                 }
                 WorldOp::UnitGroupCreate(arg0) => {
-                    let pl = read_complex(unit(arg0), |w, _, u| crate::units::rec::player_handle_in(w, u.rts.mPlayer));
+                    let pl = read_complex(unit(arg0.into()), |w, _, u| {
+                        crate::units::rec::player_handle_in(w, u.rts.mPlayer)
+                    });
                     ctx_run.as_deref_mut().expect("effect run").mGroup = crate::units::group_obj::new(
                         &mut go::GameGroups,
                         crate::world::group::GroupKind::Active,
@@ -401,11 +385,13 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     ctx_run.as_deref_mut().expect("effect run").mGroup as i64
                 }
                 WorldOp::GroupPend(arg0) => {
-                    pend(player_at(arg0.into()), ctx_run.as_deref_mut().expect("effect run").mGroup);
+                    pend(player_at(arg0 as i32), ctx_run.as_deref_mut().expect("effect run").mGroup);
                     0
                 }
                 WorldOp::UnitGroupPend(arg0) => {
-                    let pl = read_complex(unit(arg0), |w, _, u| crate::units::rec::player_handle_in(w, u.rts.mPlayer));
+                    let pl = read_complex(unit(arg0.into()), |w, _, u| {
+                        crate::units::rec::player_handle_in(w, u.rts.mPlayer)
+                    });
                     pend(pl, ctx_run.as_deref_mut().expect("effect run").mGroup);
                     0
                 }
@@ -472,7 +458,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     crate::units::group_obj::add_member(
                         &mut crate::units::group_host::GameGroups,
                         ctx_run.as_deref_mut().expect("effect run").mGroup,
-                        complex_of(unit(arg0)),
+                        complex_of(unit(arg0.into())),
                         true,
                     );
                     0
@@ -526,13 +512,13 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     read_unit(h, |u| Some(u.rts.mUnitID as i64)).unwrap_or(-1)
                 }
                 WorldOp::Hold(arg0) => {
-                    ctx_run.as_deref_mut().expect("effect run").mHeld = p(unit(arg0));
+                    ctx_run.as_deref_mut().expect("effect run").mHeld = p(unit(arg0.into()));
                     ctx_run.as_deref_mut().expect("effect run").mHeld as i64
                 }
                 WorldOp::HeldKill(arg0) => {
                     crate::units::unit_calls::game::kill(
                         ctx_run.as_deref_mut().expect("effect run").mHeld as usize as u64,
-                        arg0 != 0,
+                        arg0,
                         false,
                         false,
                     );
@@ -562,7 +548,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // the airport's controller: the complex unit's player's `mAirTraffic[class's mAirTrafficType - 1]`
                 WorldOp::AirportRemove(arg0) | WorldOp::AirportAdd(arg0) => {
-                    let u = unit(arg0);
+                    let u = unit(arg0.into());
                     let (c, atc) = read_world(|w| {
                         let Some(uid) = unit_id_in(w, u) else {
                             return (0, None);
@@ -595,7 +581,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // the complex unit's off-map record in its player's lists (its reason set to 2)
                 WorldOp::OffMapInfo(arg0) | WorldOp::OffMapReason(arg0) => {
-                    let handle = unit(arg0);
+                    let handle = unit(arg0.into());
                     write_world(|w| {
                         let Some((c, cid)) = unit_id_in(w, handle).and_then(|id| complex_of_id_in(w, id)) else {
                             return 0;
@@ -620,7 +606,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 // (units by id); Create Units' on a unit's handle
                 WorldOp::ApplyRefuel(..) | WorldOp::CreationRefuel(..) | WorldOp::SetPower(..) => {
                     let (base, resolve_complex) = match op {
-                        WorldOp::ApplyRefuel(id) => (unit(id), true),
+                        WorldOp::ApplyRefuel(id) => (unit(id.into()), true),
                         WorldOp::CreationRefuel(handle) | WorldOp::SetPower(handle) => (handle, false),
                         _ => unreachable!(),
                     };
@@ -654,7 +640,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 WorldOp::ApplyRearm(..) | WorldOp::CreationRearm(..) => {
                     let (base, resolve_complex) = match op {
-                        WorldOp::ApplyRearm(id) => (unit(id), true),
+                        WorldOp::ApplyRearm(id) => (unit(id.into()), true),
                         WorldOp::CreationRearm(handle) => (handle, false),
                         _ => unreachable!(),
                     };
@@ -705,8 +691,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     let s = ctx_run.as_deref_mut().expect("effect run");
                     let (u, t) = match op {
                         WorldOp::CreationTApply(arg0) => (complex_of(arg0), &s.mCreateTransform),
-                        WorldOp::ApplyTApply(arg0) => (complex_of(unit(arg0)), &s.mTransformation),
-                        WorldOp::FaceApply(id) => (complex_of(unit(id)), &s.mFace),
+                        WorldOp::ApplyTApply(arg0) => (complex_of(unit(arg0.into())), &s.mTransformation),
+                        WorldOp::FaceApply(id) => (complex_of(unit(i64::from(id))), &s.mFace),
                         _ => unreachable!(),
                     };
                     crate::units::u12a_small::game::ee_units_cu_set_transformation(u, &t.m, true);
@@ -907,17 +893,17 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::ApplyObjectEvaluate(arg0) => {
                     crate::scenario::entry::ee_scenario_en_object_evaluate::<G>(p(object_at(arg0)), false) as i64
                 }
-                WorldOp::ApplyPlaceOnGround(arg0) => {
+                WorldOp::ApplyPlaceOnGround(id) => {
                     let f = ctx_run.as_deref_mut().expect("effect run").mFacePoint;
                     crate::units::cu_more::place_on_ground(
                         &mut crate::units::cu_body::game::Game::default(),
-                        complex_of(unit(arg0)),
+                        complex_of(unit(i64::from(id))),
                         [f.x, f.y, f.z],
                     );
                     0
                 }
                 WorldOp::UnloadCargo(arg0) => {
-                    let (id, container) = read_complex(unit(arg0), |w, _, u| {
+                    let (id, container) = read_complex(unit(arg0.into()), |w, _, u| {
                         (u.rts.mUnitID as i64, w.units().handle_of_opt(u.complex.mContainer))
                     });
                     let t = ctx_run.as_deref_mut().expect("effect run").mTransformation.m;
@@ -928,7 +914,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::TownFind(arg0) => {
                     let town = crate::units::cu_world::find_nearest_town(
                         &mut crate::units::cu_body::game::Game::default(),
-                        complex_of(unit(arg0)),
+                        complex_of(unit(arg0.into())),
                     );
                     ctx_run.as_deref_mut().expect("effect run").mTown =
                         core::ptr::with_exposed_provenance_mut(town as usize);
@@ -942,7 +928,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     pg.map_or(0, crate::ids::PatrolGroupId::to_raw) as i64
                 }
                 WorldOp::PatrolNearest(arg0) => {
-                    let (x, y) = read_complex(unit(arg0), |_, _, u| (u.rts.mTileX as i64, u.rts.mTileY as i64));
+                    let (x, y) = read_complex(unit(arg0.into()), |_, _, u| (u.rts.mTileX as i64, u.rts.mTileY as i64));
                     let group =
                         ctx_run.as_deref().expect("effect run").mPatrol.map_or(0, crate::ids::PatrolGroupId::to_raw);
                     let target = crate::units::patrol_group::ee_units_pg_nearest(group, (x as i32, y as i32));
@@ -952,7 +938,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     ctx_run.as_deref_mut().expect("effect run").mPatrolTarget as i64
                 }
                 WorldOp::TaskFindPlacement(arg0) => {
-                    let u = unit(arg0);
+                    let u = unit(arg0.into());
                     let kind = read_world(|w| {
                         unit_id_in(w, u)
                             .and_then(|id| w.units().get(id))
@@ -962,7 +948,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     });
                     let s = ctx_run.as_deref_mut().expect("effect run");
                     ee_scenario_en_find_placement::<G>(
-                        p(object_at(effect().mObject as i64)),
+                        p(object_at(effect().mObject)),
                         kind,
                         &mut s.mPlace.x,
                         &mut s.mPlace.y,
@@ -1083,7 +1069,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // The linked parts are resolved directly from the gate unit.
                 WorldOp::GateSecond(arg0) | WorldOp::GateFourth(arg0) => {
-                    let c = read_complex(unit(arg0), |_, c, _| c);
+                    let c = read_complex(unit(arg0.into()), |_, c, _| c);
                     if matches!(op, WorldOp::GateSecond(..)) {
                         crate::units::uc_rest::game::second_part(c) as i64
                     } else {
@@ -1117,13 +1103,17 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 WorldOp::CalIsValidTarget(arg0, arg1) => {
                     let class = ctx_run.as_deref_mut()?.mCalamity;
-                    i64::from(crate::tech::calamity_cast_world::target(class, complex_of(unit(arg0)), unit(arg1)))
+                    i64::from(crate::tech::calamity_cast_world::target(
+                        class,
+                        complex_of(unit(arg0.into())),
+                        unit(arg1.into()),
+                    ))
                 }
                 WorldOp::CalIsValidLocation(arg0, arg1, arg2) => {
                     let class = ctx_run.as_deref_mut()?.mCalamity;
                     i64::from(crate::tech::calamity_cast_world::location(
                         class,
-                        complex_of(unit(arg0)),
+                        complex_of(unit(arg0.into())),
                         arg1 as u32,
                         arg2 as u32,
                     ))
@@ -1221,8 +1211,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     G::blink_civilization();
                     0
                 }
-                WorldOp::EnvSet(arg0) => {
-                    G::enable_environment(arg0 != 0);
+                WorldOp::EnvSet(enabled) => {
+                    G::enable_environment(enabled);
                     0
                 }
                 WorldOp::UpdateActive => {
@@ -1232,23 +1222,23 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::SetStance(arg0, arg1, arg2) => {
                     crate::units::player_diplomacy::set_world_stance(
                         [arg0 as u32, arg1 as u32],
-                        [player_at(arg0), player_at(arg1)],
-                        arg2 as u32,
+                        [player_at(arg0),player_at(arg1)],
+                        arg2,
                         w.is_some_and(|view| view.map().is_some()),
                     );
                     0
                 }
-                WorldOp::SetTimeOfDay(arg0) => {
-                    G::set_time_of_day(fb(arg0));
+                WorldOp::SetTimeOfDay(hour) => {
+                    G::set_time_of_day(hour);
                     0
                 }
-                WorldOp::SetGameSpeed(arg0) => {
-                    G::set_game_speed(fb(arg0));
+                WorldOp::SetGameSpeed(speed) => {
+                    G::set_game_speed(speed);
                     0
                 }
                 WorldOp::CameraMove(end_unit, start_unit, tracking, duration, level) => {
                     let s = ctx_run.as_deref_mut()?;
-                    let units = [end_unit, start_unit].map(|id| if id < 0 { 0 } else { unit(id) as usize });
+                    let units = [end_unit, start_unit].map(|id| id.map_or(0, |id| unit(i64::from(id)) as usize));
                     G::move_camera(units, [s.mEnd, s.mStart], tracking, duration as f32, level);
                     0
                 }
@@ -1261,13 +1251,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     );
                     0
                 }
-                WorldOp::FaceOrient(arg0, arg1, arg2) => {
-                    ctx_run?.mFace.set_orientation(
-                        ee_base::math::transform::RotationOrder::Ypr,
-                        fb(arg0),
-                        fb(arg1),
-                        fb(arg2),
-                    );
+                WorldOp::FaceOrient(yaw, pitch, roll) => {
+                    ctx_run?.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, pitch, roll);
                     0
                 }
                 WorldOp::MainForm => i64::from(G::has_main_form()),

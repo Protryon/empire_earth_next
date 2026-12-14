@@ -1,6 +1,15 @@
 //! Scenario world operations and their owners. Trace numbers are for
 //! replay assertions only. Dispatch does not depend on declaration order.
 
+use crate::ids::ScenarioMessageId;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TriggerChange {
+    ResetTimer,
+    SetOn(bool),
+    SetFired(bool),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AiToggle {
     Active,
@@ -19,7 +28,12 @@ pub enum Favorite {
     Land,
     Sea,
 }
-use crate::ids::ScenarioMessageId;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskTarget {
+    Unit(u32),
+    Tile(i32, i32),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadKind {
@@ -27,44 +41,51 @@ pub enum LoadKind {
     Transport,
 }
 
+/// A class change as supplied by a scenario, before resolving the upgrade.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClassChange {
+    pub attribute: u32,
+    pub percent: bool,
+    pub amount: i32,
+    pub mode: i32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WorldOp {
     /// A unit's value (`a` the unit id, `b` the requested property); the unit must exist except for `EXISTS`.
-    Unit(i64, crate::scenario::effect::EffectUnitField),
+    Unit(u32, crate::scenario::effect::EffectUnitField),
     /// `gWorld.mCurrentPlayer`.
     CurrentPlayer,
     /// `gInCinematic` (the free camera's cinematic flag).
     InCinematic,
     /// `GetPlayer(a)->mObserverMode`.
-    PlayerObserver(i64),
+    PlayerObserver(i32),
     /// `GetPlayer(a)->IsHuman()`.
-    PlayerIsHuman(i64),
-    /// `dynamic_cast<EEComputerPlayer*>(GetPlayer(a)) != NULL`.
-    PlayerIsComputer(i64),
+    PlayerIsHuman(i32),
     /// `GetArea(a)`: -1 for none, else bit 0 `IsUnset()`, bit 1 `IsOffMap()`.
-    AreaState(i64),
+    AreaState(u32),
     /// `GetArea(a)->GetCenterTile()`, packed (x low, y high).
-    AreaCenter(i64),
+    AreaCenter(u32),
     /// `GetScenarioObject(a) != NULL ? Evaluate(false) : -1`.
-    ObjectEvaluate(i64),
+    ObjectEvaluate(u32),
     /// `!mIsShowingDialog && GetNumMessages() == 0` (the manager's).
     DialogIdle,
     /// Unit class `a`'s tests for the favourite units (`EE_SCENARIO_CLASS_*` bits; 0 for no class).
-    Class(i64),
+    Class(i32),
     /// `GetScenarioObject(a)->PickUnitType()`.
-    ObjectPick(i64),
+    ObjectPick(u32),
     /// The map tile (a, b): -1 for none, else its height's bits.
     TileHeight(i32, i32),
     /// `CreateUnits()` (create.rs over its own host).
     CreateUnits,
     /// Unit a: `Kill(b, false, false)`, then off the map `GetPlayer()->KillUnit(unit, false)`.
-    Kill(i64, i64),
+    Kill(u32, bool),
     /// Unit a: `ClearGoals(b)`.
     ClearGoals(u32, u32),
     /// Unit a: `ClearGoalQueue(b)`.
     ClearQueue(u32, u32),
     /// Unit a: `StartAction(b)`, then its class's `ActionChanged(unit)`.
-    Action(i64, i64),
+    Action(u32, i32),
     /// Unit a: `SetIsDeletable(b)`.
     SetDeletable(u32, bool),
     /// Unit a: `SetDisabled(b, 0)`.
@@ -73,12 +94,12 @@ pub enum WorldOp {
     SetCommandable(u32, bool),
     /// `EEConvertUnit(unit a, b, 0)`.
     Convert(u32, i32),
-    /// Unit a: whether its yaw is at least a degree from `b` (an `f32`'s bits).
-    FaceTest(i64, i64),
+    /// Whether the requested yaw differs from the unit heading by at least one degree.
+    FaceTest(u32, f32),
     /// Unit a: turned to yaw `b` at once (transformation, ground).
-    FaceSet(i64, i64),
+    FaceSet(u32, f32),
     /// Unit a: a turn goal to yaw `b`.
-    FaceGoal(i64, i64),
+    FaceGoal(u32, f32),
     /// Unit a's stats take the effect's new name.
     RenameUnit(u32),
     /// Player a's upgrade of class b's unit type takes the effect's new name.
@@ -86,26 +107,23 @@ pub enum WorldOp {
     /// The main game form's group panel refreshed.
     RefreshPanel,
     /// Unit a: explores (a new active group).
-    StanceExplore(i64),
+    StanceExplore(u32),
     /// Unit a (and a gate's second and fourth parts): locked (b 1) or unlocked.
-    Lock(i64, i64),
+    Lock(u32, bool),
     /// Unit a: patrols its nearest town.
-    StanceTownPatrol(i64),
+    StanceTownPatrol(u32),
     /// Unit a: `mBehavior = EEUnitBehavior::sTable[b]`.
     Behavior(u32, usize),
-    /// `EEChangeUnit(c, d, unit a (none for -1), e, 0, false, f)`: c the attribute, d the percent flag, e the amount,
-    /// f the mode.
-    ChangeUnit(i64, i64, i64, i64, i64),
+    /// Change a unit by optional id, attribute, percentage flag, amount and mode.
+    ChangeUnit(Option<u32>, u32, bool, i32, i32),
     /// Player a: `SetGameResult(b ? 1 : 2)`, `RemovePlayerFromGame(b, a)`.
     PlayerResult(i32, bool),
     /// Player a's `mComputerPlayer->SetActive(b)`.
-    ComputerSetActive(i64, i64),
+    ComputerSetActive(i32, bool),
     /// `SetDiplomaticStance(a, b, c)`.
-    SetStance(i64, i64, i64),
+    SetStance(i32, i32, u32),
     /// Player a: `NoticeTargetPlayer(GetPlayer(b), false)`.
-    NoticeTarget(i64, i64),
-    /// `PostFadeIn(3000)` (a 1) or `PostFadeOut(3000)`.
-    Fade(i64),
+    NoticeTarget(i32, i32),
     /// Player a: the effect's technology added (made available; past the epochs researched, with its media).
     TechAdd(i32),
     /// Player a: the effect's technology made obsolete (its unit class's queued production replaced).
@@ -113,15 +131,15 @@ pub enum WorldOp {
     /// `AddV134Effect(*this)` (a pending effect).
     AddPending,
     /// Player a: `mSeesAll = b`, the mini map redrawn for the current player.
-    SeesAll(i64, i64),
+    SeesAll(i32, bool),
     /// Player a: b civilization points, the builder button blinking, the trumpets.
-    CivPoints(i64, i64),
+    CivPoints(i32, u32),
     /// Unit a's tile, or its container's: packed, -1 when the tile is NULL.
-    FlareUnitTile(i64),
+    FlareUnitTile(u32),
     /// Player a: a mini map flare at tile (b, c).
     Flare(i32, i32, i32),
-    /// Trigger a: b 0 `mConditionStartTime`, 1 `mIsOn`, 2 `mHasFired` = c.
-    TriggerSet(i64, i64, i64),
+    /// Change one field of the indexed trigger.
+    TriggerSet(u32, TriggerChange),
     /// The effect's sound file played once.
     PlaySound,
     /// The media text a (hints, instructions, history) cleared (b 1) or extended by the description; trumpets, blinking.
@@ -137,9 +155,9 @@ pub enum WorldOp {
     /// A message box with the expanded message.
     ChatBox,
     /// `SetTimeOfDay(a's f32)`.
-    SetTimeOfDay(i64),
+    SetTimeOfDay(f32),
     /// `gPhysics->mTimeOfDayRuns = a`.
-    TimeOfDayRuns(i64),
+    TimeOfDayRuns(bool),
     /// Calamity class `a` kept for the run: whether there is one.
     CalClass(u32),
     /// `GetCalamityType(a, type)`: the type, -1 when it answers false.
@@ -167,13 +185,13 @@ pub enum WorldOp {
     /// `StartCinematic()`.
     StartCinematic,
     /// `SetGameSpeed(a's f32)`.
-    SetGameSpeed(i64),
+    SetGameSpeed(f32),
     /// `EndCinematic()`.
     EndCinematic,
     /// `SetTimedEffectHasRun(this, false)`.
     TimedNotRun,
     /// The environment manager's `SetEnabled(a)` (when there is one).
-    Weather(i64),
+    Weather(bool),
     /// Computer player a's toggle b (`kSMAIToggle*`) set to c.
     AiToggle(i32, AiToggle, bool),
     /// Computer player, preferred domain and unit type.
@@ -189,16 +207,16 @@ pub enum WorldOp {
     /// Set camera mode 3 and apply the zoom level.
     CameraZoom(f32),
     /// A path key at unit a over b ms.
-    CameraKey(i64, i32),
+    CameraKey(u32, i32),
     /// `StartPath()`.
     CameraStart,
     /// Stage a camera point. The flag selects the start point when true, the end point otherwise.
     CameraPoint(bool, f32, f32, f32),
     /// `SetMode(3)`.
     CameraMode,
-    /// End and start unit ids (-1 for absent), tracking flags in the same
+    /// Optional end and start unit ids, tracking flags in the same
     /// order, duration and zoom level.
-    CameraMove(i64, i64, [bool; 2], i32, f32),
+    CameraMove(Option<u32>, Option<u32>, [bool; 2], i32, f32),
     /// Unit a: detached from its player's AI, enabled, commandable, deletable as its class.
     TaskPrepare(u32),
     /// A new active group of player a, in its pending groups: the run's group.
@@ -272,16 +290,15 @@ pub enum WorldOp {
     /// The group moves to (a, b) (c: normal).
     GroupMove(f32, f32, bool),
     /// Player a's available technologies of calamity b, kept for the run (the node ids appended to the run's list).
-    CalNodes(i64, i64),
+    CalNodes(u32, u32),
     /// Calamity class a kept for the run: its target kind, -1 for no class.
-    CalTargetKind(i64),
+    CalTargetKind(u32),
     /// The kept class as a unit calamity: `IsValidTarget(unit a, unit b)` (0 when it is none).
-    CalValidTarget(i64, i64),
+    CalValidTarget(u32, u32),
     /// The kept class as a location calamity: `IsValidLocation(unit a, b, c)` (0 when it is none).
-    CalValidLocation(i64, i64, i64),
-    /// Unit a casts the first kept technology of player d's whose node holds its type at unit b (-1: none) or tile
-    /// (c, e).
-    Cast(i64, i64, i64, i64, i64),
+    CalValidLocation(u32, i32, i32),
+    /// The caster uses the first matching technology of its player on a unit or tile.
+    Cast(u32, u32, TaskTarget),
     /// Unit a taken off the map (the Task-Area effect with an unset area).
     AreaTakeOffMap(u32),
     /// Off-map unit a placed in the task area (the object's area check pointed at it for the placement).
@@ -293,25 +310,24 @@ pub enum WorldOp {
     /// The placement's location = (a, b)'s f32s.
     AreaLocation(f32, f32),
     /// Apply one scenario attribute change. Returns whether the player's upgrade exists.
-    CaModify(i64, i64, u32, bool, i32, i32),
+    CaModify(i32, u32, u32, bool, i32, i32),
     /// `AddV134Effect` of the Unit-Attribute effect for player a's upgrade of type b: attribute c, percent d, amount e,
     /// mode f.
-    CaPending(i64, i64, u32, bool, i32, i32),
-    /// TEST ONLY: the SMCU record (kind 1) for player a (-1 none), type b (-1 no upgrade), attribute c (the percent flag
-    /// in bit 32), amount d, mode e, the seed before f.
-    CaCapture(i64, i64, i64, i64, i64, i64),
+    CaPending(i32, u32, u32, bool, i32, i32),
+    /// SMCU inputs. A missing upgrade is recorded as unit type -1.
+    CaCapture(i32, Option<u32>, ClassChange, u32),
     /// `SMEUnit(a)->GetPlayer()->DetachUnitFromAI(SMEUnit(a)->GetComplexUnit())`.
-    Detach(i64),
+    Detach(u32),
     /// `inRun->mGroup = new EEActiveGroup(SMEPlayer(a))`.
     GroupCreate(u32),
     /// `SMEPlayer(a)->mPendingGroups.push_back(inRun->mGroup)`.
     GroupPend(u32),
     /// `SMEComplex(a)->GetComplexUnit() != NULL`.
-    HasComplex(i64),
+    HasComplex(u32),
     /// `SMEComplex(a)->GetComplexUnit()->SetFlightTime(SMEComplex(a)->GetStats()->mFlightTime)`.
-    ApplyRefuel(i64),
+    ApplyRefuel(u32),
     /// `SMEComplex(a)->GetComplexUnit()->SetAmmunition(SMEComplex(a)->GetUnitClass()->mAmmunition)`.
-    ApplyRearm(i64),
+    ApplyRearm(u32),
     /// `inRun->mFound[0] = theGroup->FindUnitWithFlags(kUnitKindCitizen)`, `[1]` the naval citizen's; `inRun->mFound[a]
     /// != NULL`; `inRun->mFound[a]->CanGather(SMEUnit(b), SMEUnit(b)->GetTileX(), SMEUnit(b)->GetTileY(), true, false)`.
     GroupFind,
@@ -346,17 +362,17 @@ pub enum WorldOp {
     /// false, 0, false, 0)`, `NewLocation(&GE3DPoint(SMEComplex(a)'s location), true, true, true, f(b), false, false)`.
     UgoalHeal(u32),
     UgoalLocation(f32, f32, bool),
-    UgoalCast(i64, i64, i64, i64, i64),
+    UgoalCast(u32, TaskTarget, usize),
     UgoalUnload(u32, f32, f32),
     UgoalPoint(f32, f32),
-    UgoalFace(i64, i64),
+    UgoalFace(u32, f32),
     /// `SMEComplex(a)->SetGoal(inRun->mUnitGoal, 0, 0)`; `inRun->mUnitGoal->CanUnloadAtDestination()`; `delete
     /// inRun->mUnitGoal`.
     UnitSetGoal(u32),
     UgoalCanUnload,
     UgoalDelete,
     /// `SMEComplex(a)->GetGoal()->mKind`.
-    GoalKind(i64),
+    GoalKind(u32),
     /// `inRun->mGoal = EELoadGarrisonGoalCast(SMEComplex(a)->GetGoal())`, the transport's, `inRun->mGoal->AddLoadUnits(
     /// inRun->mLoad)`, `inRun->mGoal = EEUGRust::NewLoad(a, SMEComplex(b), inRun->mLoad, true)`.
     GoalCastGarrison(u32),
@@ -394,68 +410,68 @@ pub enum WorldOp {
     /// inRun->mNodeIDs[a])`, `inRun->mCalamities.size()`, whether `SMEPlayer(b)->GetTechTree()->Get(mCalamities[c])`
     /// contains `SMEComplex(a)`'s class's type.
     CalClear,
-    NodeIds(i64),
+    NodeIds(u32),
     NodeCount,
-    NodeCalamity(i64, i64),
-    ApplyNodeAvailable(i64, i64),
-    CalPush(i64),
+    NodeCalamity(u32, usize),
+    ApplyNodeAvailable(u32, usize),
+    CalPush(usize),
     CalCount,
-    CalContains(i64, i64, i64),
+    CalContains(u32, u32, usize),
     /// `inRun->mCalamity != NULL`, its `GetTargetKind()`, `IsValidTarget(SMEComplex(a), SMEUnit(b))`,
     /// `IsValidLocation(SMEComplex(a), b, c)`.
     CalHas,
     CalKind,
-    CalIsValidTarget(i64, i64),
-    CalIsValidLocation(i64, i64, i64),
+    CalIsValidTarget(u32, u32),
+    CalIsValidLocation(u32, i32, i32),
     /// `inRun->mPlace = GE2DPoint(f(a), f(b))`.
     PlaceSet(f32, f32),
     /// An area's `GetArea(a) != NULL`, `IsUnset()`, `IsOffMap()`; an object's `!= NULL`, `Evaluate(false)`.
-    AreaExists(i64),
-    AreaUnset(i64),
-    AreaOffMap(i64),
-    ObjectExists(i64),
-    ApplyObjectEvaluate(i64),
+    AreaExists(u32),
+    AreaUnset(u32),
+    AreaOffMap(u32),
+    ObjectExists(u32),
+    ApplyObjectEvaluate(u32),
     /// The map tile (a, b): `!= NULL`, `mHeight`'s bits.
     TileExists(i32, i32),
     ApplyTileHeight(i32, i32),
     /// `inRun->mHeld = SMEUnit(a)`; its `Kill(a != 0, false, false)`, `mTileNode != NULL`, `GetPlayer()->KillUnit(it,
     /// false)`.
-    Hold(i64),
-    HeldKill(i64),
+    Hold(u32),
+    HeldKill(bool),
     HeldOnNode,
     HeldPlayerKill,
     /// `SMEComplex(a)`'s location's element (b, c), bits.
-    LocationAt(i64, i64, i64),
+    LocationAt(u32, usize, usize),
     /// `inRun->mFace = SMEComplex(a)->mPhysicalModel.GetLocation()`, `inRun->mFace.SetOrientationYPR(f(a), f(b), f(c))`,
     /// `SMEComplex(a)->SetTransformation(inRun->mFace, true)`, `inRun->mFacePoint = GE3DPoint(mFace's x, y, z)`,
     /// `SMEComplex(a)->PlaceOnGround(inRun->mFacePoint)`.
-    FaceFromUnit(i64),
-    FaceOrient(i64, i64, i64),
-    FaceApply(i64),
+    FaceFromUnit(u32),
+    FaceOrient(f32, f32, f32),
+    FaceApply(u32),
     FacePoint,
-    ApplyPlaceOnGround(i64),
+    ApplyPlaceOnGround(u32),
     /// `gUIManager->GetMainGameForm() != NULL`; its `mRefreshGroup = true`.
     MainForm,
     RefreshGroup,
     /// `inRun->mGroup = new EEActiveGroup(SMEComplex(a)->mPlayer)`, `SMEComplex(a)->mPlayer->mPendingGroups.push_back(
     /// inRun->mGroup)` (a stance's group).
-    UnitGroupCreate(i64),
-    UnitGroupPend(i64),
+    UnitGroupCreate(u32),
+    UnitGroupPend(u32),
     /// `theGroup->AddMember(SMEComplex(a), true)`.
-    GroupAddComplex(i64),
+    GroupAddComplex(u32),
     /// `SMEComplex(a)->mIsLocked`, `= b != 0`; the gate's second and fourth parts (the `EEComplexUnit*`), a part's
     /// `mIsLocked` (a the part), `= b != 0` (world_views.rs answers the part's two).
-    Locked(i64),
-    SetLocked(i64, i64),
-    GateSecond(i64),
-    GateFourth(i64),
-    PartLocked(i64),
-    PartSetLocked(i64, i64),
+    Locked(u32),
+    SetLocked(u32, bool),
+    GateSecond(u32),
+    GateFourth(u32),
+    PartLocked(u64),
+    PartSetLocked(u64, bool),
     /// `(inRun->mTown = SMEComplex(a)->FindNearestTown()) != NULL`, `(inRun->mPatrol = inRun->mTown->mPatrolGroup) !=
     /// NULL`, `(inRun->mPatrolTarget = ee_units_pg_nearest(inRun->mPatrol, SMEComplex(a)'s tile)) != NULL`.
-    TownFind(i64),
+    TownFind(u32),
     TownPatrol,
-    PatrolNearest(i64),
+    PatrolNearest(u32),
     /// `SMEComplex(a)->mBehavior == EEUnitBehavior::sTable[b]`; `= sTable[b]`.
     BehaviorIs(u32, usize),
     SetBehavior(u32, usize),
@@ -473,28 +489,28 @@ pub enum WorldOp {
     TechObsolete(i32),
     /// `SMEPlayer(a)->mSeesAll = b != 0`; `SMEPlayer(a) == gWorld.GetPlayer(gWorld.mCurrentPlayer)`;
     /// `gMiniMap->Redraw()`.
-    SetSeesAll(i64, i64),
-    PlayerIsCurrent(i64),
+    SetSeesAll(i32, bool),
+    PlayerIsCurrent(i32),
     MinimapRedraw,
     /// `SMEPlayer(a)->mCivilization.AddPoints(b)`; `EESetCivBuilderButtonBlinking(true)`; the trumpets' sound object
     /// `!= NULL`, its `Play()`.
-    CivAdd(i64, i64),
+    CivAdd(i32, u32),
     CivBlink,
     Trumpets,
     TrumpetsPlay,
     /// A unit's raw tile (`mTile != NULL`, `mTileX`, `mTileY`) and its container's.
-    UnitOnTile(i64),
-    UnitTileX(i64),
-    UnitTileY(i64),
-    UnitHasComplex(i64),
-    UnitInContainer(i64),
-    ContainerOnTile(i64),
-    ContainerTileX(i64),
-    ContainerTileY(i64),
+    UnitOnTile(u32),
+    UnitTileX(u32),
+    UnitTileY(u32),
+    UnitHasComplex(u32),
+    UnitInContainer(u32),
+    ContainerOnTile(u32),
+    ContainerTileX(u32),
+    ContainerTileY(u32),
     /// `GetTrigger(a)->mConditionStartTime = b`, `mIsOn = b != 0`, `mHasFired = b != 0`.
-    TriggerStart(i64, i64),
-    ApplyTriggerOn(i64, i64),
-    ApplyTriggerFired(i64, i64),
+    TriggerStart(u32, u32),
+    ApplyTriggerOn(u32, bool),
+    ApplyTriggerFired(u32, bool),
     /// `inRun->mGraphic = EEGraphicEffect::Get(a)` (its record, `EeDataGraphicEffectFields*`, or null), its
     /// `Load(false)`, its record's `mKind` (a the record: world_views.rs answers it).
     GfxGet(u32),
@@ -513,7 +529,7 @@ pub enum WorldOp {
     PlacedCreate,
     /// `gWorld.mEnvironmentManager != NULL`, its `SetEnabled(a != 0)`.
     EnvExists,
-    EnvSet(i64),
+    EnvSet(bool),
     /// Computer player `a`'s toggles `SetActive` .. `SetCanGather` (`n`, n 0..7: active,
     /// cheating, attack, defend, build, explore, ignore others, gather) with `b != 0`.
     AiSetActive(i32, bool),
@@ -531,8 +547,8 @@ pub enum WorldOp {
     /// `theCamera.SetZoom(f(a))`.
     CameraSetZoom(f32),
     /// `SMEComplex(a)->StartAction(b)`; `SMEComplex(a)->GetUnitClass()->ActionChanged(SMEComplex(a))` (`SMEAction`).
-    StartAction(i64, i64),
-    ActionChanged(i64),
+    StartAction(u32, i32),
+    ActionChanged(u32),
     GroupFindNaval,
     Found(usize),
     /// Task-Area's placement (`SMETakeOffMap`, `SMEPlaceInArea`) on unit `a` (`SMEUnit(a)->GetComplexUnit()` its complex
@@ -541,21 +557,21 @@ pub enum WorldOp {
     /// the complex class's `IsAirBase()`; `ee_units_atc_remove_airport` / `_add_airport` of the player's air traffic;
     /// the local player's selection holds it; `gUserInterface->PostMessage424Once()`; `TakeOffMap()`; the player's
     /// off-map info `!= NULL`, its `mReason = 2`; `mLastMapPosition = GE3DPoint(mT)`.
-    LandBuilding(i64),
-    TFromUnit(i64),
+    LandBuilding(u32),
+    TFromUnit(u32),
     Set2DFromT(u32),
-    Airport(i64),
-    AirportRemove(i64),
-    AirportAdd(i64),
+    Airport(u32),
+    AirportRemove(u32),
+    AirportAdd(u32),
     SelectedLocally(u32),
     Post424,
-    TakeOffMap(i64),
-    OffMapInfo(i64),
-    OffMapReason(i64),
-    LastMapPosition(i64),
+    TakeOffMap(u32),
+    OffMapInfo(u32),
+    OffMapReason(u32),
+    LastMapPosition(u32),
     /// The effect's object's `mInAreaCheck`, `mArea`, `mNearCheck` (`_SET_*`: `= a`); the effect's `mTaskArea`, the task
-    /// area's `IsOffMap()`; the object's `FindPlacement(SMEUnit(a)'s class's type, inRun->mPlace, true)`; `mT.SetX(f(a))`,
-    /// `SetY`, `mMatrix[2][3] = f(a)`, `mT.GetX()`, `GetY()`; the complex unit's `mU0DC` x and y; `inRun->mPlace`'s x and
+    /// area's `IsOffMap()`; the object's `FindPlacement(SMEUnit(a)'s class's type, inRun->mPlace, true)`; `mT.SetX(a)`,
+    /// `SetY`, `mMatrix[2][3] = a`, `mT.GetX()`, `GetY()`; the complex unit's `mU0DC` x and y; `inRun->mPlace`'s x and
     /// y; `GetTile((long)mPlace.x, (long)mPlace.y) != NULL`, its `GetHeight()`; the unit class's air
     /// domain, the complex unit's location's z, the class's `GetCruiseAltitude()`; the ground transformation
     /// `inRun->mGround`'s `MakeIdentity()` and `SetPosition(GE3DPoint(mT))`; the class's `mPitchesWithTerrain` /
@@ -566,37 +582,37 @@ pub enum WorldOp {
     ObjInAreaCheck,
     ObjArea,
     ObjNearCheck,
-    ObjSetInAreaCheck(i64),
-    ObjSetArea(i64),
-    ObjSetNearCheck(i64),
+    ObjSetInAreaCheck(u32),
+    ObjSetArea(u32),
+    ObjSetNearCheck(u32),
     TaskAreaOffMap,
-    TaskFindPlacement(i64),
-    TSetX(i64),
-    TSetY(i64),
-    TSetZ(i64),
+    TaskFindPlacement(u32),
+    TSetX(f32),
+    TSetY(f32),
+    TSetZ(f32),
     TX,
-    U0DcX(i64),
-    U0DcY(i64),
+    U0DcX(u32),
+    U0DcY(u32),
     PlaceX,
     PlaceY,
-    UnitAir(i64),
-    UnitZ(i64),
-    Cruise(i64),
+    UnitAir(u32),
+    UnitZ(u32),
+    Cruise(u32),
     GroundIdentity,
     GroundPosition,
-    Pitches(i64),
-    Rolls(i64),
+    Pitches(u32),
+    Rolls(u32),
     TerrainPitch,
     TerrainRoll,
     TOrientHeading(u32),
-    ContainerNull(i64),
-    ApplyTApply(i64),
-    UnloadCargo(i64),
-    TileSize(i64),
+    ContainerNull(u32),
+    ApplyTApply(u32),
+    UnloadCargo(u32),
+    TileSize(u32),
     TSetLocation(u32),
-    Category(i64),
-    FlightTime(i64),
-    HomeBase(i64),
+    Category(u32),
+    FlightTime(u32),
+    HomeBase(u32),
     /// Modify Tech Tree's add (`SMETechAdd`) for player `a` and the effect's technology `t`: `t`, `EEEpochCount()`, the
     /// tree's `mEndEpoch`, `ResetEpochRange(mStartEpoch, t)`, node `t`'s `MakeAvailable()`, `mEpoch = 0`, `mObsoleteEpoch
     /// = EEEpochCount()`, `SetScenEditorObsoleted(false, false)`, `SetObsolete(false, false)`, `NeedsUnitMedia() == true
@@ -621,15 +637,15 @@ pub enum WorldOp {
     /// NULL`, its air and sea domains, `GetIsProjectile()`, `IsLandBuilding()`, `GetAttack() > 0`, `GetMaxVelocity() >
     /// 0`, `FliesOver()`, `GetCategory()`.
     ClassCount,
-    ClassExists(i64),
-    ClassAir(i64),
-    ClassSea(i64),
-    ClassProjectile(i64),
-    ClassLandBuilding(i64),
-    ClassAttacks(i64),
-    ClassMoves(i64),
-    ClassFliesOver(i64),
-    ClassCategory(i64),
+    ClassExists(i32),
+    ClassAir(i32),
+    ClassSea(i32),
+    ClassProjectile(i32),
+    ClassLandBuilding(i32),
+    ClassAttacks(i32),
+    ClassMoves(i32),
+    ClassFliesOver(i32),
+    ClassCategory(i32),
     TY,
     EffectTaskArea,
     /// Create Units' unit (`EESMCreateUnit`; the context a plain `EESMHostContext`, `L` its `*mLocation`; a class `c` and
@@ -676,33 +692,27 @@ pub enum WorldOp {
     Sound(u64),
     SoundLocal(u64),
     CreationSoundPlay(u64),
-    /// `SMEPlayer(a0)`; player a0's `GetUpgrade(a1)`; upgrade a0 as its `EeUnitsUnitClassUpgradeFields*`; its
-    /// `mUnitClass`; class a0 as its `EeUnitsUnitClassFields*`; player a0's `mPlayerID`.
-    Player(i64),
-    Upgrade(i64, i64),
-    UpgradeFields(i64),
-    AttributeClass(i64),
-    ClassFields(i64),
-    PlayerId(i64),
-    /// TEST ONLY: `EESMCaptureUnitChange(1, the 7 longs at a0, NULL, player a1, upgrade a2, (unsigned int)a3)`.
-    Capture(i64, i64, i64, i64, i64, i64),
-    /// `new EESMEffect`, effect a0 as its `EeScenarioEffectFields*`, `gWorld.mScenarioManager->AddV134Effect(*a0)`,
-    /// `delete` a0.
+    /// Resolve player slots and unit types to stable handles.
+    Player(i32),
+    Upgrade(u64, u32),
+    AttributeClass(u64),
+    PlayerId(u64),
+    /// Seven SMCU fields, player and upgrade handles, and the initial seed.
+    Capture([i32; 7], u64, u64, u32),
     EffectNew,
-    AttributeEffectFields(u64),
     EffectAdd(u64),
     EffectFree(u64),
     /// Upgrade a0's `SetRange(float a1)`, `SetMaxVelocity(float a1)`.
-    SetRange(i64, f32),
-    SetVelocity(i64, f32),
+    SetRange(u64, f32),
+    SetVelocity(u64, f32),
     /// Player a0's `mFirstUnit`; unit a0's `mNext`, `mComplexUnit != NULL`, `mUnitClass`, `mComplexUnit->SightOffHere()`,
     /// `SightOnHere()`.
-    AttributeFirstUnit(i64),
-    AttributeNextUnit(i64),
-    AttributeUnitComplex(i64),
-    UnitClass(i64),
-    SightOff(i64),
-    SightOn(i64),
+    AttributeFirstUnit(u64),
+    AttributeNextUnit(u64),
+    AttributeUnitComplex(u64),
+    UnitClass(u64),
+    SightOff(u64),
+    SightOn(u64),
     /// Update a computer player's next attack time to the current game time.
     AiNextAttackNow(i32),
     /// Player a0's tech node a1 (`GetTechTree()->Get(a1)`); node a0's `mData->mMakesUnit`, `mIsResearched`,
@@ -830,491 +840,6 @@ pub enum WorldOp {
     UnitScale,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EeScenarioWorldRoute {
-    Class,
-    Read,
-    Text,
-    Object,
-    Create,
-    Atom,
-    Run,
-}
-
-pub(crate) fn route(op: WorldOp) -> EeScenarioWorldRoute {
-    use EeScenarioWorldRoute as R;
-    use WorldOp::*;
-    match op {
-        Unit(..)
-        | CurrentPlayer
-        | InCinematic
-        | PlayerObserver(..)
-        | PlayerIsHuman(..)
-        | PlayerIsComputer(..)
-        | AreaState(..)
-        | AreaCenter(..)
-        | ObjectEvaluate(..)
-        | DialogIdle
-        | Class(..)
-        | ObjectPick(..)
-        | TileHeight(..)
-        | CreateUnits
-        | Kill(..)
-        | ClearGoals(..)
-        | ClearQueue(..)
-        | Action(..)
-        | SetDeletable(..)
-        | SetDisabled(..)
-        | SetCommandable(..)
-        | Convert(..)
-        | FaceTest(..)
-        | FaceSet(..)
-        | FaceGoal(..)
-        | RenameUnit(..)
-        | RenameClass(..)
-        | RefreshPanel
-        | StanceExplore(..)
-        | Lock(..)
-        | StanceTownPatrol(..)
-        | Behavior(..)
-        | ChangeUnit(..)
-        | PlayerResult(..)
-        | ComputerSetActive(..)
-        | SetStance(..)
-        | NoticeTarget(..)
-        | Fade(..)
-        | TechAdd(..)
-        | TechRemove(..)
-        | AddPending
-        | SeesAll(..)
-        | CivPoints(..)
-        | FlareUnitTile(..)
-        | Flare(..)
-        | TriggerSet(..)
-        | PlaySound
-        | ChangeText(..)
-        | ExpandMessage
-        | Dialogue(..)
-        | DisplayEmpty
-        | ChatLog
-        | ChatBox
-        | SetTimeOfDay(..)
-        | TimeOfDayRuns(..)
-        | CalClass(..)
-        | CalType(..)
-        | CalCanCast(..)
-        | CalGlobal(..)
-        | CalLocation(..)
-        | CalUnit(..)
-        | CalTryUnit(..)
-        | GfxBegin(..)
-        | GfxPlaced(..)
-        | GfxBetween(..)
-        | GfxUnit(..)
-        | GfxEnd
-        | StartCinematic
-        | SetGameSpeed(..)
-        | EndCinematic
-        | TimedNotRun
-        | Weather(..)
-        | AiToggle(..)
-        | AiFavorite(..)
-        | AiStore(..)
-        | AddPendingPlayer(..)
-        | CameraReset
-        | CameraTurnReset
-        | CameraZoom(..)
-        | CameraKey(..)
-        | CameraStart
-        | CameraPoint(..)
-        | CameraMode
-        | CameraMove(..)
-        | TaskPrepare(..)
-        | GroupNew(..)
-        | GroupAddTasked(..)
-        | GroupAdd(..)
-        | GroupCount
-        | GroupUnit(..)
-        | GroupFirst
-        | GroupKeepMobile
-        | GroupCanGather(..)
-        | GroupGather(..)
-        | GroupAttack(..)
-        | CanHeal(..)
-        | Heal(..)
-        | LoadClear
-        | LoadPush(..)
-        | LoadCount
-        | LoadAt(..)
-        | LoadGoal(..)
-        | GoalValid
-        | SetGoal(..)
-        | SetGoalClone(..)
-        | GoalDelete
-        | LoadFilter(..)
-        | GoalLoadTile
-        | RejectedCount
-        | RejectedMove(..)
-        | GroupSpread(..)
-        | Repair(..)
-        | GroupDropoff(..)
-        | Acknowledge(..)
-        | GroupPatrolPoint(..)
-        | GroupPatrolTo(..)
-        | AirQueue(..)
-        | LocationGoal(..)
-        | GroupMove(..)
-        | CalNodes(..)
-        | CalTargetKind(..)
-        | CalValidTarget(..)
-        | CalValidLocation(..)
-        | Cast(..)
-        | AreaTakeOffMap(..)
-        | AreaPlace(..)
-        | Unload(..)
-        | UpdateActive
-        | AreaLocation(..)
-        | CaModify(..)
-        | CaPending(..)
-        | CaCapture(..) => R::Run,
-        Detach(..)
-        | GroupCreate(..)
-        | GroupPend(..)
-        | HasComplex(..)
-        | ApplyRefuel(..)
-        | ApplyRearm(..)
-        | GroupFind
-        | FoundCanGather(..)
-        | GroupSpreadAtUnit(..)
-        | GroupSpreadAround(..)
-        | GroupClearGoal
-        | GoalGather(..)
-        | GoalAttack(..)
-        | GoalDropoff(..)
-        | GoalTile(..)
-        | GoalPatrolPoint(..)
-        | GoalPatrolNew
-        | GoalMove(..)
-        | GoalExplore
-        | GoalTownPatrol
-        | GroupSetGoal
-        | GroupAction(..)
-        | GroupPlan
-        | UgoalHeal(..)
-        | UgoalLocation(..)
-        | UgoalCast(..)
-        | UgoalUnload(..)
-        | UgoalPoint(..)
-        | UgoalFace(..)
-        | UnitSetGoal(..)
-        | UgoalCanUnload
-        | UgoalDelete
-        | GoalKind(..)
-        | GoalCastGarrison(..)
-        | GoalCastTransport(..)
-        | GoalAddLoad
-        | GoalNewLoad(..)
-        | SetRunGoal(..)
-        | SetRunGoalClone(..)
-        | GroupUnitIsNot(..)
-        | LoadPushGroupUnit(..)
-        | FilterLoadable(..)
-        | GroupFinish
-        | GroupAddRejected(..)
-        | OrderRepair(..)
-        | ApplyAcknowledge(..)
-        | FirstTileX
-        | FirstTileY
-        | PatrolAddFirst(..)
-        | PatrolAdd(..)
-        | FirstAddPatrol
-        | QueueLocation(..)
-        | QueueAddTime(..)
-        | CalClear
-        | NodeIds(..)
-        | NodeCount
-        | NodeCalamity(..)
-        | ApplyNodeAvailable(..)
-        | CalPush(..)
-        | CalCount
-        | CalContains(..)
-        | CalHas
-        | CalKind
-        | CalIsValidTarget(..)
-        | CalIsValidLocation(..)
-        | PlaceSet(..)
-        | AreaExists(..)
-        | AreaUnset(..)
-        | AreaOffMap(..)
-        | ObjectExists(..)
-        | ApplyObjectEvaluate(..)
-        | TileExists(..)
-        | ApplyTileHeight(..)
-        | Hold(..)
-        | HeldKill(..)
-        | HeldOnNode
-        | HeldPlayerKill
-        | LocationAt(..)
-        | FaceFromUnit(..)
-        | FaceOrient(..)
-        | FaceApply(..)
-        | FacePoint
-        | ApplyPlaceOnGround(..)
-        | MainForm
-        | RefreshGroup
-        | UnitGroupCreate(..)
-        | UnitGroupPend(..)
-        | GroupAddComplex(..)
-        | Locked(..)
-        | SetLocked(..)
-        | GateSecond(..)
-        | GateFourth(..)
-        | PartLocked(..)
-        | PartSetLocked(..)
-        | TownFind(..)
-        | TownPatrol
-        | PatrolNearest(..)
-        | BehaviorIs(..)
-        | SetBehavior(..)
-        | SetGameResult(..)
-        | RemovePlayer(..)
-        | FadeIn
-        | FadeOut
-        | TechMakesUnit(..)
-        | TechClassExists(..)
-        | TechReplaceQueued(..)
-        | TechObsolete(..)
-        | SetSeesAll(..)
-        | PlayerIsCurrent(..)
-        | MinimapRedraw
-        | CivAdd(..)
-        | CivBlink
-        | Trumpets
-        | TrumpetsPlay
-        | UnitOnTile(..)
-        | UnitTileX(..)
-        | UnitTileY(..)
-        | UnitHasComplex(..)
-        | UnitInContainer(..)
-        | ContainerOnTile(..)
-        | ContainerTileX(..)
-        | ContainerTileY(..)
-        | TriggerStart(..)
-        | ApplyTriggerOn(..)
-        | ApplyTriggerFired(..)
-        | GfxGet(..)
-        | GfxLoad
-        | GfxKind(..)
-        | TilesClear
-        | TilesPush(..)
-        | WeatherCreate
-        | TileGetHeight(..)
-        | TileWater(..)
-        | PointSet(..)
-        | PlacedCreate
-        | EnvExists
-        | EnvSet(..)
-        | AiSetActive(..)
-        | AiSetCheating(..)
-        | AiSetAttack(..)
-        | AiSetDefense(..)
-        | AiSetBuilding(..)
-        | AiSetExploration(..)
-        | AiIgnoreOthers(..)
-        | AiSetGathering(..)
-        | AiFavoriteAir(..)
-        | AiFavoriteLand(..)
-        | AiFavoriteSea(..)
-        | CameraSetZoom(..)
-        | StartAction(..)
-        | ActionChanged(..)
-        | GroupFindNaval
-        | Found(..)
-        | LandBuilding(..)
-        | TFromUnit(..)
-        | Set2DFromT(..)
-        | Airport(..)
-        | AirportRemove(..)
-        | AirportAdd(..)
-        | SelectedLocally(..)
-        | Post424
-        | TakeOffMap(..)
-        | OffMapInfo(..)
-        | OffMapReason(..)
-        | LastMapPosition(..)
-        | ObjInAreaCheck
-        | ObjArea
-        | ObjNearCheck
-        | ObjSetInAreaCheck(..)
-        | ObjSetArea(..)
-        | ObjSetNearCheck(..)
-        | TaskAreaOffMap
-        | TaskFindPlacement(..)
-        | TSetX(..)
-        | TSetY(..)
-        | TSetZ(..)
-        | TX
-        | U0DcX(..)
-        | U0DcY(..)
-        | PlaceX
-        | PlaceY
-        | UnitAir(..)
-        | UnitZ(..)
-        | Cruise(..)
-        | GroundIdentity
-        | GroundPosition
-        | Pitches(..)
-        | Rolls(..)
-        | TerrainPitch
-        | TerrainRoll
-        | TOrientHeading(..)
-        | ContainerNull(..)
-        | ApplyTApply(..)
-        | UnloadCargo(..)
-        | TileSize(..)
-        | TSetLocation(..)
-        | Category(..)
-        | FlightTime(..)
-        | HomeBase(..)
-        | EffectTech
-        | EpochCount
-        | TreeEndEpoch(..)
-        | TreeResetRange(..)
-        | TechMakeAvailable(..)
-        | TechEpochZero(..)
-        | TechObsoleteEpoch(..)
-        | TechScenObsoleted(..)
-        | TechSetObsolete(..)
-        | TechNeedsMedia(..)
-        | TechLoadMedia(..)
-        | TechMediaLoaded(..)
-        | ApplyTechKind(..)
-        | TreeWondersZero(..)
-        | TechResearch(..)
-        | ClassCount
-        | ClassExists(..)
-        | ClassAir(..)
-        | ClassSea(..)
-        | ClassProjectile(..)
-        | ClassLandBuilding(..)
-        | ClassAttacks(..)
-        | ClassMoves(..)
-        | ClassFliesOver(..)
-        | ClassCategory(..)
-        | TY
-        | EffectTaskArea => R::Atom,
-        CreationClass(..)
-        | ObjectUnitClass(..)
-        | FindPlacement(..)
-        | CreationTechNode(..)
-        | CreationTechKind(..)
-        | LocationX
-        | LocationY
-        | LocationSet(..)
-        | PlanWall(..)
-        | PiecesFirst
-        | PiecesClear
-        | IsLandBuilding(..)
-        | Create(..)
-        | OnNode(..)
-        | SetBuilt(..)
-        | Air(..)
-        | CreationRefuel(..)
-        | CreationRearm(..)
-        | MapSize
-        | TFrom(..)
-        | TOrient(..)
-        | CreationTApply(..)
-        | ComplexPower(..)
-        | SetPower(..)
-        | Pending(..)
-        | Flush
-        | CreationPlaceOnGround(..)
-        | AttributeCheck
-        | CreationChangeUnit(..)
-        | PushCreated(..)
-        | Sound(..)
-        | SoundLocal(..)
-        | CreationSoundPlay(..) => R::Create,
-        Player(..)
-        | Upgrade(..)
-        | UpgradeFields(..)
-        | AttributeClass(..)
-        | ClassFields(..)
-        | PlayerId(..)
-        | Capture(..)
-        | EffectNew
-        | AttributeEffectFields(..)
-        | EffectAdd(..)
-        | EffectFree(..)
-        | SetRange(..)
-        | SetVelocity(..)
-        | AttributeFirstUnit(..)
-        | AttributeNextUnit(..)
-        | AttributeUnitComplex(..)
-        | UnitClass(..)
-        | SightOff(..)
-        | SightOn(..)
-        | AiNextAttackNow(..) => R::Class,
-        ReadTechNode(..)
-        | NodeMakesUnit(..)
-        | NodeResearched(..)
-        | NodeSetResearched(..)
-        | ReadNodeAvailable(..)
-        | Object(..)
-        | FindObject(..)
-        | ReadObjectEvaluate(..)
-        | ObjectHasAttributeCheck(..)
-        | ObjectUnitCount(..)
-        | ObjectUnitAt(..)
-        | ObjectAttribute(..)
-        | ObjectAttributePercent(..)
-        | ObjectUnitAttribute(..)
-        | ObjectFirstUnit(..)
-        | ReadUnit(..)
-        | UnitType(..)
-        | Trigger(..)
-        | ReadTriggerFired(..)
-        | ReadTriggerOn(..)
-        | Condition(..)
-        | FindCondition(..)
-        | ConditionEvaluate(..)
-        | ConditionType(..)
-        | ConditionPlayer(..)
-        | ConditionAttribute(..)
-        | EffectCopy(..) => R::Read,
-        TextEffectFields | TextFlare(..) | SoundLoad | SoundRegister(..) | SciForm | SectionClear(..)
-        | SectionAppend(..) | SoundObject(..) | SoundPlay(..) | FormBlink(..) | MsgNew | MsgText(..)
-        | MsgDuration(..) | MsgCinematic(..) | MsgUnitType(..) | MsgScroll(..) | MsgUnitId(..) | MsgSound(..)
-        | MsgAdd(..) | MsgFree(..) | UnitId(..) | TextChatLog(..) | ChatText | TextChatBox | TextCalClass(..)
-        | TextCalType(..) | TextCalTargetKind | KeyNew | KeyOffset(..) | KeyFocus(..) | KeyTurn(..) | KeyWait(..)
-        | KeyChanged(..) | KeyRate(..) | KeyAdd(..) | KeyFree(..) => R::Text,
-        ObjectUnit(..)
-        | UnitHitPoints(..)
-        | UnitIsTree(..)
-        | ObjectUnitComplex(..)
-        | UnitCarried(..)
-        | PlayerSlot(..)
-        | GroupContains(..)
-        | ViewedUnit(..)
-        | FirstPlayerUnit(..)
-        | ObjectNextUnit(..)
-        | Cursor
-        | SetCursor(..)
-        | ChainUnit(..)
-        | Area(..)
-        | AreaContainsUnit(..)
-        | Tile(..)
-        | TileTerrain(..)
-        | FootprintDistance(..)
-        | NearestTile(..)
-        | PreviousX
-        | PreviousY
-        | UnitVariable(..)
-        | UnitScale => R::Object,
-    }
-}
-
 /// A float's bits as the scenario channels carry them (the low 32 bits).
 pub fn ee_scenario_f32_bits(value: f32) -> i64 {
     value.to_bits() as i64
@@ -1332,23 +857,22 @@ pub fn ee_scenario_pack_xy(x: i32, y: i32) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::EeScenarioWorldRoute as R;
     use super::*;
 
     #[test]
-    fn routes_preserve_the_original_channel_boundaries() {
-        assert_eq!(route(WorldOp::CreateUnits), R::Run);
-        assert_eq!(route(WorldOp::CameraMove(0, 0, [false; 2], 0, 0.0)), R::Run);
-        assert_eq!(route(WorldOp::Player(0)), R::Class);
-        assert_eq!(route(WorldOp::AiNextAttackNow(0)), R::Class);
-        assert_eq!(route(WorldOp::ReadTechNode(0, 0)), R::Read);
-        assert_eq!(route(WorldOp::EffectCopy(0)), R::Read);
-        assert_eq!(route(WorldOp::TextEffectFields), R::Text);
-        assert_eq!(route(WorldOp::ObjectUnit(0)), R::Object);
-        assert_eq!(route(WorldOp::UnitScale), R::Object);
-        assert_eq!(route(WorldOp::CreationClass(0)), R::Create);
-        assert_eq!(route(WorldOp::CreationSoundPlay(0)), R::Create);
-        assert_eq!(route(WorldOp::Detach(0)), R::Atom);
+    fn trace_ids_are_stable_across_operation_families() {
+        for (op, tag) in [
+            (WorldOp::CreateUnits, "20"),
+            (WorldOp::CameraMove(None, None, [false; 2], 0, 0.0), "93"),
+            (WorldOp::Detach(0), "400"),
+            (WorldOp::CreationClass(0), "700"),
+            (WorldOp::ReadTechNode(0, 0), "770"),
+            (WorldOp::EffectCopy(0), "801"),
+            (WorldOp::TextEffectFields, "810"),
+            (WorldOp::UnitScale, "930"),
+        ] {
+            assert_eq!(op.trace().0.to_string(), tag);
+        }
     }
 
     #[test]
@@ -1509,19 +1033,65 @@ mod trace {
             i64::from(self[0]) | (i64::from(self[1]) << 1)
         }
     }
+    impl super::TaskTarget {
+        // The capture has separate slots for the unit and both tile coordinates.
+        fn trace_args(self) -> (i64, i64, i64) {
+            match self {
+                Self::Unit(id) => (id.into(), -10000, -10000),
+                Self::Tile(x, y) => (-1, x.into(), y.into()),
+            }
+        }
+    }
     macro_rules! trace_ids {
         ( $( $name:ident $(($($value:ident),+))? = $id:literal, )+ ) => {
             #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-            pub(crate) enum Trace { AiFields, AiStore, $($name,)+ }
+            pub(crate) enum Trace { AiFields, AiStore, CaCapture, Capture, TriggerSet, Cast, UgoalCast, $($name,)+ }
             impl std::fmt::Display for Trace {
                 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                    let id = match self { Self::AiFields => 764, Self::AiStore => 84, $(Self::$name => $id,)+ };
+                    let id = match self {
+                        Self::CaCapture => 198,
+                        Self::Capture => 746,
+                        Self::AiFields => 764,
+                        Self::AiStore => 84,
+                        Self::TriggerSet => 54, Self::Cast => 179, Self::UgoalCast => 425,
+                        $(Self::$name => $id,)+
+                    };
                     write!(f, "{id}")
                 }
             }
             impl WorldOp {
                 pub(crate) fn trace(self) -> (Trace, [i64; 6]) {
                     match self {
+                        Self::TriggerSet(trigger, change) => {
+                            use super::TriggerChange::*;
+                            let (field, value) = match change {
+                                ResetTimer => (0, 0),
+                                SetOn(on) => (1, i64::from(on)),
+                                SetFired(fired) => (2, i64::from(fired)),
+                            };
+                            (Trace::TriggerSet, [i64::from(trigger), field, value, 0, 0, 0])
+                        }
+                        Self::Cast(caster, player, target) => {
+                            let (id, x, y) = target.trace_args();
+                            (Trace::Cast, [caster.into(), id, x, player.into(), y, 0])
+                        }
+                        Self::UgoalCast(caster, target, index) => {
+                            let (id, x, y) = target.trace_args();
+                            (Trace::UgoalCast, [caster.into(), id, x, y, index as i64, 0])
+                        }
+                        Self::CaCapture(slot, ty, change, seed) => (Trace::CaCapture, [
+                            i64::from(slot), ty.trace_value(),
+                            i64::from(change.attribute) | (i64::from(change.percent) << 32),
+                            i64::from(change.amount), i64::from(change.mode), i64::from(seed),
+                        ]),
+                        Self::Capture(args, player, upgrade, seed) => {
+                            // Preserve the historical test trace without packing the live request.
+                            let pair = |lo: i32, hi: i32| i64::from(lo as u32) | (i64::from(hi) << 32);
+                            (Trace::Capture, [
+                                pair(args[0], args[1]), pair(args[2], args[3]), pair(args[4], args[5]),
+                                player as i64, upgrade as i64, i64::from(seed),
+                            ])
+                        }
                         Self::AiStore(player, write) => (Trace::AiStore, [
                             player.trace_value(), write.kind.trace_value(), write.field.trace_value(),
                             write.long_value.trace_value(), write.float_value.trace_value(), 0,
@@ -1543,7 +1113,6 @@ mod trace {
         InCinematic = 2,
         PlayerObserver(v0) = 3,
         PlayerIsHuman(v0) = 4,
-        PlayerIsComputer(v0) = 5,
         AreaState(v0) = 6,
         AreaCenter(v0) = 7,
         ObjectEvaluate(v0) = 8,
@@ -1575,7 +1144,6 @@ mod trace {
         ComputerSetActive(v0,v1) = 43,
         SetStance(v0,v1,v2) = 44,
         NoticeTarget(v0,v1) = 45,
-        Fade(v0) = 46,
         TechAdd(v0) = 47,
         TechRemove(v0) = 48,
         AddPending = 49,
@@ -1583,7 +1151,6 @@ mod trace {
         CivPoints(v0,v1) = 51,
         FlareUnitTile(v0) = 52,
         Flare(v0,v1,v2) = 53,
-        TriggerSet(v0,v1,v2) = 54,
         PlaySound = 55,
         ChangeText(v0,v1) = 56,
         ExpandMessage = 57,
@@ -1660,7 +1227,6 @@ mod trace {
         CalTargetKind(v0) = 176,
         CalValidTarget(v0,v1) = 177,
         CalValidLocation(v0,v1,v2) = 178,
-        Cast(v0,v1,v2,v3,v4) = 179,
         AreaTakeOffMap(v0) = 180,
         AreaPlace(v0) = 181,
         Unload(v0,v1,v2) = 182,
@@ -1668,7 +1234,6 @@ mod trace {
         AreaLocation(v0,v1) = 184,
         CaModify(v0,v1,v2,v3,v4,v5) = 193,
         CaPending(v0,v1,v2,v3,v4,v5) = 197,
-        CaCapture(v0,v1,v2,v3,v4,v5) = 198,
         Detach(v0) = 400,
         GroupCreate(v0) = 401,
         GroupPend(v0) = 402,
@@ -1694,7 +1259,6 @@ mod trace {
         GroupPlan = 422,
         UgoalHeal(v0) = 423,
         UgoalLocation(v0,v1,v2) = 424,
-        UgoalCast(v0,v1,v2,v3,v4) = 425,
         UgoalUnload(v0,v1,v2) = 426,
         UgoalPoint(v0,v1) = 427,
         UgoalFace(v0,v1) = 428,
@@ -1930,13 +1494,9 @@ mod trace {
         CreationSoundPlay(v0) = 732,
         Player(v0) = 740,
         Upgrade(v0,v1) = 741,
-        UpgradeFields(v0) = 742,
         AttributeClass(v0) = 743,
-        ClassFields(v0) = 744,
         PlayerId(v0) = 745,
-        Capture(v0,v1,v2,v3,v4,v5) = 746,
         EffectNew = 747,
-        AttributeEffectFields(v0) = 748,
         EffectAdd(v0) = 749,
         EffectFree(v0) = 750,
         SetRange(v0,v1) = 751,

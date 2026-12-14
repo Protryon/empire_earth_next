@@ -45,10 +45,6 @@ const ONE_DEGREE: f32 = 0.017_453_292;
 const CALAMITY_TARGET_UNIT: i64 = crate::tech::calamity_class::EE_CALAMITY_TARGET_UNIT as i64;
 const CALAMITY_TARGET_LOCATION: i64 = crate::tech::calamity_class::EE_CALAMITY_TARGET_LOCATION as i64;
 
-fn bits(v: f32) -> i64 {
-    v.to_bits() as i64
-}
-
 fn float(v: i64) -> f32 {
     f32::from_bits(v as u32)
 }
@@ -61,7 +57,7 @@ fn pack(x: i64, y: i64) -> i64 {
 pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> {
     let w = cpp;
     // SMEAction: the action, then the class's ActionChanged
-    let action = |w: &mut dyn FnMut(WorldOp) -> i64, unit: i64, act: i64| {
+    let action = |w: &mut dyn FnMut(WorldOp) -> i64, unit: u32, act: i32| {
         w(WorldOp::StartAction(unit, act));
         w(WorldOp::ActionChanged(unit));
     };
@@ -71,14 +67,14 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         w(WorldOp::GroupAction(act as i32));
         w(WorldOp::GroupPlan);
     };
-    let unit = |w: &mut dyn FnMut(WorldOp) -> i64, id: i64, field: EffectUnitField| w(WorldOp::Unit(id, field));
+    let unit = |w: &mut dyn FnMut(WorldOp) -> i64, id: i64, field: EffectUnitField| w(WorldOp::Unit(id as u32, field));
     Some(match op {
         WorldOp::Action(arg0, arg1) => {
             action(w, arg0, arg1);
             0
         }
         WorldOp::TaskPrepare(arg0) => {
-            w(WorldOp::Detach(arg0.into()));
+            w(WorldOp::Detach(arg0));
             w(WorldOp::SetDisabled(arg0, false));
             w(WorldOp::SetCommandable(arg0, true));
             let deletable = unit(w, arg0.into(), EffectUnitField::ClassDeletable);
@@ -91,12 +87,12 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             0
         }
         WorldOp::GroupAddTasked(arg0) => {
-            if w(WorldOp::HasComplex(arg0.into())) != 0
+            if w(WorldOp::HasComplex(arg0)) != 0
                 && unit(w, arg0.into(), EffectUnitField::Air) != 0
                 && unit(w, arg0.into(), EffectUnitField::Command) == ACTION_IDLE
             {
-                w(WorldOp::ApplyRefuel(arg0.into()));
-                w(WorldOp::ApplyRearm(arg0.into()));
+                w(WorldOp::ApplyRefuel(arg0));
+                w(WorldOp::ApplyRearm(arg0));
             }
             w(WorldOp::GroupAdd(arg0));
             0
@@ -129,7 +125,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::UgoalHeal(arg1));
             w(WorldOp::ClearQueue(arg0, 0));
             w(WorldOp::UnitSetGoal(arg0));
-            action(w, arg0.into(), ACTION_TURN_TO_FACE_HEALEE);
+            action(w, arg0, ACTION_TURN_TO_FACE_HEALEE as i32);
             0
         }
         WorldOp::LoadGoal(load, target) => {
@@ -138,9 +134,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
                 LoadKind::Garrison => (kGoalLoadGarrison, WorldOp::GoalCastGarrison(target)),
                 LoadKind::Transport => (kGoalLoadTransport, WorldOp::GoalCastTransport(target)),
             };
-            if unit(w, target.into(), EffectUnitField::HasGoal) != 0
-                && w(WorldOp::GoalKind(target.into())) == kind as i64
-            {
+            if unit(w, target.into(), EffectUnitField::HasGoal) != 0 && w(WorldOp::GoalKind(target)) == kind as i64 {
                 w(cast);
                 w(WorldOp::GoalAddLoad);
                 return Some(0);
@@ -152,7 +146,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::ClearGoals(arg0, 0));
             let set = if matches!(op, WorldOp::SetGoal(..)) { WorldOp::SetRunGoal } else { WorldOp::SetRunGoalClone };
             w(set(arg0));
-            action(w, arg0.into(), arg1.into());
+            action(w, arg0, arg1);
             0
         }
         WorldOp::LoadFilter(arg0) => {
@@ -179,7 +173,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         }
         WorldOp::Repair(arg0, arg1) => {
             w(WorldOp::OrderRepair(arg0, arg1));
-            action(w, arg0.into(), ACTION_IDLE);
+            action(w, arg0, ACTION_IDLE as i32);
             0
         }
         WorldOp::Acknowledge(arg0) => {
@@ -221,7 +215,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::ClearGoals(arg0, 0));
             w(WorldOp::UnitSetGoal(arg0));
             if !arg4 || unit(w, arg0.into(), EffectUnitField::Container) < 0 {
-                action(w, arg0.into(), ACTION_TAKEOFF);
+                action(w, arg0, ACTION_TAKEOFF as i32);
             }
             0
         }
@@ -234,38 +228,34 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         WorldOp::CalNodes(arg0, arg1) => {
             w(WorldOp::CalClear);
             w(WorldOp::NodeIds(arg0));
-            let n = w(WorldOp::NodeCount);
+            let n = w(WorldOp::NodeCount).max(0) as usize;
             for i in 0..n {
-                if w(WorldOp::NodeCalamity(arg0, i)) as u32 == arg1 as u32
-                    && w(WorldOp::ApplyNodeAvailable(arg0, i)) != 0
-                {
+                if w(WorldOp::NodeCalamity(arg0, i)) as u32 == arg1 && w(WorldOp::ApplyNodeAvailable(arg0, i)) != 0 {
                     w(WorldOp::CalPush(i));
                 }
             }
             0
         }
-        WorldOp::CalValidTarget(arg0, arg1) | WorldOp::CalValidLocation(arg0, arg1, _) => {
-            let target = matches!(op, WorldOp::CalValidTarget(..));
-            let arg2 = if let WorldOp::CalValidLocation(_, _, y) = op { y } else { 0 };
-            let kind = if target { CALAMITY_TARGET_UNIT } else { CALAMITY_TARGET_LOCATION };
-            (w(WorldOp::CalHas) != 0
-                && w(WorldOp::CalKind) == kind
-                && if target {
-                    w(WorldOp::CalIsValidTarget(arg0, arg1)) != 0
-                } else {
-                    w(WorldOp::CalIsValidLocation(arg0, arg1, arg2)) != 0
-                }) as i64
-        }
-        WorldOp::Cast(arg0, arg1, arg2, arg3, arg4) => {
-            let n = w(WorldOp::CalCount);
+        WorldOp::CalValidTarget(caster, target) => i64::from(
+            w(WorldOp::CalHas) != 0
+                && w(WorldOp::CalKind) == CALAMITY_TARGET_UNIT
+                && w(WorldOp::CalIsValidTarget(caster, target)) != 0,
+        ),
+        WorldOp::CalValidLocation(caster, x, y) => i64::from(
+            w(WorldOp::CalHas) != 0
+                && w(WorldOp::CalKind) == CALAMITY_TARGET_LOCATION
+                && w(WorldOp::CalIsValidLocation(caster, x, y)) != 0,
+        ),
+        WorldOp::Cast(caster, player, target) => {
+            let n = w(WorldOp::CalCount).max(0) as usize;
             for i in 0..n {
-                if w(WorldOp::CalContains(arg0, arg3, i)) == 0 {
+                if w(WorldOp::CalContains(caster, player, i)) == 0 {
                     continue;
                 }
-                w(WorldOp::UgoalCast(arg0, arg1, arg2, arg4, i));
-                w(WorldOp::ClearGoals(arg0 as u32, 0));
-                w(WorldOp::UnitSetGoal(arg0 as u32));
-                action(w, arg0, ACTION_PREPARE_TO_MOVE);
+                w(WorldOp::UgoalCast(caster, target, i));
+                w(WorldOp::ClearGoals(caster, 0));
+                w(WorldOp::UnitSetGoal(caster));
+                action(w, caster, ACTION_PREPARE_TO_MOVE as i32);
                 break;
             }
             0
@@ -284,7 +274,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
                 w(WorldOp::UgoalPoint(arg1, arg2));
                 w(WorldOp::UnitSetGoal(arg0));
             }
-            action(w, arg0.into(), ACTION_PREPARE_TO_MOVE);
+            action(w, arg0, ACTION_PREPARE_TO_MOVE as i32);
             0
         }
         WorldOp::AreaLocation(arg0, arg1) => w(WorldOp::PlaceSet(arg0, arg1)),
@@ -316,25 +306,25 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             }
             0
         }
-        WorldOp::FaceTest(arg0, arg1) => {
-            let y = w(WorldOp::LocationAt(arg0, 1, 0));
-            let x = w(WorldOp::LocationAt(arg0, 0, 0));
+        WorldOp::FaceTest(id, yaw) => {
+            let y = w(WorldOp::LocationAt(id, 1, 0));
+            let x = w(WorldOp::LocationAt(id, 0, 0));
             let heading = um_arctan2(float(y), float(x));
-            ((float(arg1) - heading).abs() >= ONE_DEGREE) as i64
+            ((yaw - heading).abs() >= ONE_DEGREE) as i64
         }
-        WorldOp::FaceSet(arg0, arg1) => {
-            w(WorldOp::FaceFromUnit(arg0));
-            w(WorldOp::FaceOrient(arg1, bits(0.0), bits(0.0)));
-            w(WorldOp::FaceApply(arg0));
+        WorldOp::FaceSet(id, yaw) => {
+            w(WorldOp::FaceFromUnit(id));
+            w(WorldOp::FaceOrient(yaw, 0.0, 0.0));
+            w(WorldOp::FaceApply(id));
             w(WorldOp::FacePoint);
-            w(WorldOp::ApplyPlaceOnGround(arg0));
+            w(WorldOp::ApplyPlaceOnGround(id));
             0
         }
-        WorldOp::FaceGoal(arg0, arg1) => {
-            w(WorldOp::ClearGoals(arg0 as u32, 0));
-            w(WorldOp::UgoalFace(arg0, arg1));
-            w(WorldOp::UnitSetGoal(arg0 as u32));
-            action(w, arg0, ACTION_PREPARE_TO_MOVE);
+        WorldOp::FaceGoal(id, yaw) => {
+            w(WorldOp::ClearGoals(id, 0));
+            w(WorldOp::UgoalFace(id, yaw));
+            w(WorldOp::UnitSetGoal(id));
+            action(w, id, ACTION_PREPARE_TO_MOVE as i32);
             0
         }
         WorldOp::RefreshPanel => {
@@ -352,12 +342,12 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         }
         WorldOp::Lock(arg0, arg1) => {
             // a single-piece unit (a non-gate, or a gate created by a Create effect) has no second or fourth part
-            if (w(WorldOp::Locked(arg0)) != 0) != (arg1 != 0) {
+            if (w(WorldOp::Locked(arg0)) != 0) != arg1 {
                 w(WorldOp::SetLocked(arg0, arg1));
             }
             for part in [WorldOp::GateSecond, WorldOp::GateFourth] {
-                let p = w(part(arg0));
-                if p != 0 && (w(WorldOp::PartLocked(p)) != 0) != (arg1 != 0) {
+                let p = w(part(arg0)) as u64;
+                if p != 0 && (w(WorldOp::PartLocked(p)) != 0) != arg1 {
                     w(WorldOp::PartSetLocked(p, arg1));
                 }
             }
@@ -384,7 +374,6 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::RemovePlayer(arg1, arg0));
             0
         }
-        WorldOp::Fade(arg0) => w(if arg0 != 0 { WorldOp::FadeIn } else { WorldOp::FadeOut }),
         WorldOp::TechRemove(arg0) => {
             if w(WorldOp::TechMakesUnit(arg0)) != 0 && w(WorldOp::TechClassExists(arg0)) != 0 {
                 w(WorldOp::TechReplaceQueued(arg0));
@@ -419,13 +408,13 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             let (x, y) = (w(WorldOp::ContainerTileX(arg0)), w(WorldOp::ContainerTileY(arg0)));
             pack(x, y)
         }
-        WorldOp::TriggerSet(arg0, arg1, arg2) => {
-            let set = match arg1 {
-                0 => WorldOp::TriggerStart,
-                1 => WorldOp::ApplyTriggerOn,
-                _ => WorldOp::ApplyTriggerFired,
-            };
-            w(set(arg0, arg2));
+        WorldOp::TriggerSet(index, change) => {
+            use crate::scenario::world_route::TriggerChange::*;
+            w(match change {
+                ResetTimer => WorldOp::TriggerStart(index, 0),
+                SetOn(on) => WorldOp::ApplyTriggerOn(index, on),
+                SetFired(fired) => WorldOp::ApplyTriggerFired(index, fired),
+            });
             0
         }
         WorldOp::GfxBegin(arg0) => {
@@ -453,9 +442,9 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::PlacedCreate);
             0
         }
-        WorldOp::Weather(arg0) => {
+        WorldOp::Weather(enabled) => {
             if w(WorldOp::EnvExists) != 0 {
-                w(WorldOp::EnvSet(arg0));
+                w(WorldOp::EnvSet(enabled));
             }
             0
         }
@@ -480,11 +469,11 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             0
         }
         WorldOp::AreaTakeOffMap(arg0) => {
-            take_off_map(w, arg0.into());
+            take_off_map(w, arg0);
             0
         }
         WorldOp::AreaPlace(arg0) => {
-            place_in_area(w, arg0.into());
+            place_in_area(w, arg0);
             0
         }
         WorldOp::TechAdd(arg0) => {
@@ -498,12 +487,12 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
 
 /// `SMETakeOffMap`: Task-Area with an unset area takes unit `id` off the map (its 2D position kept, out of its
 /// airport, out of the selection).
-fn take_off_map(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
+fn take_off_map(w: &mut dyn FnMut(WorldOp) -> i64, id: u32) {
     let airport_out = |w: &mut dyn FnMut(WorldOp) -> i64| {
         if w(WorldOp::Airport(id)) != 0 {
             w(WorldOp::AirportRemove(id));
         }
-        if w(WorldOp::SelectedLocally(id as u32)) != 0 {
+        if w(WorldOp::SelectedLocally(id)) != 0 {
             w(WorldOp::Post424);
         }
     };
@@ -511,7 +500,7 @@ fn take_off_map(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
         // (the original tests IsLandBuilding again here: its linked parts' branch is never taken)
         w(WorldOp::LandBuilding(id));
         w(WorldOp::TFromUnit(id));
-        w(WorldOp::Set2DFromT(id as u32));
+        w(WorldOp::Set2DFromT(id));
         airport_out(w);
         w(WorldOp::TakeOffMap(id));
         if w(WorldOp::OffMapInfo(id)) != 0 {
@@ -520,44 +509,44 @@ fn take_off_map(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
     } else {
         w(WorldOp::TFromUnit(id));
         w(WorldOp::LastMapPosition(id));
-        w(WorldOp::Set2DFromT(id as u32));
+        w(WorldOp::Set2DFromT(id));
     }
     airport_out(w);
 }
 
 /// `SMEPlaceInArea`: Task-Area's off-map unit `id` placed in the task area (the object's area check pointed at it
 /// for FindPlacement), on the ground at the location's tile, turned with the terrain, idle or circling.
-fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
-    let saved = [w(WorldOp::ObjInAreaCheck), w(WorldOp::ObjArea), w(WorldOp::ObjNearCheck)];
+fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: u32) {
+    let saved = [w(WorldOp::ObjInAreaCheck), w(WorldOp::ObjArea), w(WorldOp::ObjNearCheck)].map(|v| v as u32);
     w(WorldOp::ObjSetInAreaCheck(1));
-    let area = w(WorldOp::EffectTaskArea);
+    let area = w(WorldOp::EffectTaskArea) as u32;
     w(WorldOp::ObjSetArea(area));
     w(WorldOp::ObjSetNearCheck(0));
     if w(WorldOp::TaskAreaOffMap) != 0 || w(WorldOp::TaskFindPlacement(id)) != 0 {
         w(WorldOp::TFromUnit(id));
         if w(WorldOp::TaskAreaOffMap) != 0 {
             let x = w(WorldOp::U0DcX(id));
-            w(WorldOp::TSetX(x));
+            w(WorldOp::TSetX(float(x)));
             let y = w(WorldOp::U0DcY(id));
-            w(WorldOp::TSetY(y));
+            w(WorldOp::TSetY(float(y)));
         } else if float(w(WorldOp::PlaceX)) != -10000.0 {
             let x = float(w(WorldOp::PlaceX));
-            w(WorldOp::TSetX(bits(x + 0.5)));
+            w(WorldOp::TSetX(x + 0.5));
             let y = float(w(WorldOp::PlaceY));
-            w(WorldOp::TSetY(bits(y + 0.5)));
+            w(WorldOp::TSetY(y + 0.5));
             let tile = [x as i32, y as i32];
             if w(WorldOp::TileExists(tile[0], tile[1])) != 0 {
                 if w(WorldOp::UnitAir(id)) == 0 {
                     let height = w(WorldOp::ApplyTileHeight(tile[0], tile[1]));
-                    w(WorldOp::TSetZ(height));
+                    w(WorldOp::TSetZ(float(height)));
                 } else if float(w(WorldOp::UnitZ(id))) < float(w(WorldOp::ApplyTileHeight(tile[0], tile[1]))) {
                     let cruise = w(WorldOp::Cruise(id));
-                    w(WorldOp::TSetZ(cruise));
+                    w(WorldOp::TSetZ(float(cruise)));
                 }
             }
         } else {
-            w(WorldOp::TSetX(bits(-10000.0)));
-            w(WorldOp::TSetY(bits(-10000.0)));
+            w(WorldOp::TSetX(-10000.0));
+            w(WorldOp::TSetY(-10000.0));
         }
         if float(w(WorldOp::TX)) != -10000.0 {
             w(WorldOp::GroundIdentity);
@@ -568,7 +557,7 @@ fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
             if w(WorldOp::Rolls(id)) != 0 {
                 w(WorldOp::TerrainRoll);
             }
-            w(WorldOp::TOrientHeading(id as u32));
+            w(WorldOp::TOrientHeading(id));
             if w(WorldOp::ContainerNull(id)) != 0 {
                 w(WorldOp::ApplyTApply(id));
             } else {
@@ -578,10 +567,10 @@ fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
             if size > 1 {
                 let offset = size as f32 * 0.5;
                 let tx = float(w(WorldOp::TX));
-                w(WorldOp::TSetX(bits(tx + offset)));
+                w(WorldOp::TSetX(tx + offset));
                 let ty = float(w(WorldOp::TY));
-                w(WorldOp::TSetY(bits(ty + offset)));
-                w(WorldOp::TSetLocation(id as u32));
+                w(WorldOp::TSetY(ty + offset));
+                w(WorldOp::TSetLocation(id));
             }
             if w(WorldOp::Airport(id)) != 0 {
                 w(WorldOp::AirportAdd(id));
@@ -589,7 +578,7 @@ fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
             let category = w(WorldOp::Category(id));
             let circles = (category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP)
                 && (w(WorldOp::FlightTime(id)) != 0 || w(WorldOp::HomeBase(id)) != 0);
-            w(WorldOp::StartAction(id, if circles { ACTION_CIRCLE } else { ACTION_IDLE }));
+            w(WorldOp::StartAction(id, if circles { ACTION_CIRCLE } else { ACTION_IDLE } as i32));
             w(WorldOp::ActionChanged(id));
         }
     }
@@ -629,7 +618,7 @@ fn tech_add(w: &mut dyn FnMut(WorldOp) -> i64, p: i32) {
 }
 
 /// `SMEClassValue`: class `c`'s tests for Set Favorite Units (`EE_SCENARIO_CLASS_*`; 0 for no class).
-fn class_value(w: &mut dyn FnMut(WorldOp) -> i64, c: i64) -> i64 {
+fn class_value(w: &mut dyn FnMut(WorldOp) -> i64, c: i32) -> i64 {
     if c < 0 || c as u64 >= w(WorldOp::ClassCount) as u64 || w(WorldOp::ClassExists(c)) == 0 {
         return 0;
     }
@@ -710,7 +699,7 @@ pub fn create_unit(cpp: &mut dyn FnMut(WorldOp) -> i64, player: i32, unit_type: 
 }
 
 /// A stance's group of one unit: made, the unit added, pending on its player, kept mobile.
-fn stance_group(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
+fn stance_group(w: &mut dyn FnMut(WorldOp) -> i64, id: u32) {
     w(WorldOp::UnitGroupCreate(id));
     w(WorldOp::GroupAddComplex(id));
     w(WorldOp::UnitGroupPend(id));

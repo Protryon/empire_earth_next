@@ -1,6 +1,6 @@
 //! Verify the order and arguments of the steps in each effect.
 
-use crate::scenario::world_route::{Trace, WorldOp};
+use crate::scenario::world_route::{ee_scenario_f32_bits as bits, Trace, WorldOp};
 use std::collections::HashMap;
 
 use super::*;
@@ -113,9 +113,9 @@ fn an_unload_falls_back_to_a_move_when_the_transport_cannot_unload() {
 
 #[test]
 fn a_kill_holds_the_unit_and_removes_it_from_its_player_when_it_left_the_map() {
-    let (_, seen) = run(WorldOp::Kill(2, 1), &[]);
+    let (_, seen) = run(WorldOp::Kill(2, true), &[]);
     assert_eq!(ops(&seen), vec![Trace::Hold, Trace::HeldKill, Trace::HeldOnNode, Trace::HeldPlayerKill]);
-    let (_, seen) = run(WorldOp::Kill(2, 1), &[(Trace::HeldOnNode, 1)]);
+    let (_, seen) = run(WorldOp::Kill(2, true), &[(Trace::HeldOnNode, 1)]);
     assert_eq!(seen.len(), 3);
 }
 
@@ -124,16 +124,16 @@ fn the_facing_test_compares_the_heading_within_one_degree() {
     // the location's elements (1, 0) and (0, 0) both 1: the heading is atan2(1, 1)
     let element = [(Trace::LocationAt, bits(1.0))];
     let heading = um_arctan2(1.0, 1.0);
-    let near = run(WorldOp::FaceTest(1, bits(heading + 0.01)), &element);
+    let near = run(WorldOp::FaceTest(1, heading + 0.01), &element);
     assert_eq!(near.0, Some(0));
-    let far = run(WorldOp::FaceTest(1, bits(heading + 0.1)), &element);
+    let far = run(WorldOp::FaceTest(1, heading + 0.1), &element);
     assert_eq!(far.0, Some(1));
     assert_eq!(far.1[0].1, vec![1, 1]); // the element (1, 0) first
 }
 
 #[test]
 fn a_lock_sets_only_what_differs() {
-    let (_, seen) = run(WorldOp::Lock(6, 1), &[(Trace::Locked, 1), (Trace::GateSecond, 1), (Trace::GateFourth, 0)]);
+    let (_, seen) = run(WorldOp::Lock(6, true), &[(Trace::Locked, 1), (Trace::GateSecond, 1), (Trace::GateFourth, 0)]);
     assert_eq!(
         ops(&seen),
         vec![Trace::Locked, Trace::GateSecond, Trace::PartLocked, Trace::PartSetLocked, Trace::GateFourth,]
@@ -158,6 +158,36 @@ fn the_graphic_effect_kinds_answer_their_flags() {
 }
 
 #[test]
+fn player_effects_keep_callback_order_and_only_redraw_for_the_current_player() {
+    for (won, result) in [(true, 1), (false, 2)] {
+        let (_, seen) = run(WorldOp::PlayerResult(7, won), &[]);
+        assert_eq!(seen, [(Trace::SetGameResult, vec![7, result]), (Trace::RemovePlayer, vec![i64::from(won), 7])]);
+    }
+    let (_, seen) = run(WorldOp::SeesAll(7, true), &[(Trace::PlayerIsCurrent, 1)]);
+    assert_eq!(
+        seen,
+        [(Trace::SetSeesAll, vec![7, 1]), (Trace::PlayerIsCurrent, vec![7]), (Trace::MinimapRedraw, vec![])]
+    );
+    let (_, seen) = run(WorldOp::SeesAll(2, false), &[]);
+    assert_eq!(seen, [(Trace::SetSeesAll, vec![2]), (Trace::PlayerIsCurrent, vec![2])]);
+    let (_, seen) = run(WorldOp::CivPoints(7, u32::MAX), &[(Trace::Trumpets, 1)]);
+    assert_eq!(seen[0], (Trace::CivAdd, vec![7, i64::from(u32::MAX)]));
+    assert_eq!(ops(&seen), [Trace::CivAdd, Trace::CivBlink, Trace::Trumpets, Trace::TrumpetsPlay]);
+}
+
+#[test]
+fn trigger_changes_address_exactly_one_field() {
+    use crate::scenario::world_route::TriggerChange::*;
+    for (change, op, args) in [
+        (ResetTimer, Trace::TriggerStart, vec![5]),
+        (SetOn(true), Trace::ApplyTriggerOn, vec![5, 1]),
+        (SetFired(false), Trace::ApplyTriggerFired, vec![5]),
+    ] {
+        assert_eq!(run(WorldOp::TriggerSet(5, change), &[]).1, [(op, args)]);
+    }
+}
+
+#[test]
 fn the_flare_tile_is_the_units_or_its_containers() {
     let own = run(
         WorldOp::FlareUnitTile(1),
@@ -176,7 +206,17 @@ fn a_town_patrol_without_a_target_does_nothing_more() {
 }
 
 #[test]
+fn missing_area_and_object_skip_evaluation_and_keep_unsigned_indices() {
+    for (op, probe) in
+        [(WorldOp::AreaState(u32::MAX), Trace::AreaExists), (WorldOp::ObjectEvaluate(u32::MAX), Trace::ObjectExists)]
+    {
+        assert_eq!(run(op, &[]), (Some(-1), vec![(probe, vec![i64::from(u32::MAX)])]));
+    }
+}
+
+#[test]
 fn a_class_value_is_its_flags_and_nothing_for_a_missing_class() {
+    assert_eq!(run(WorldOp::Class(-1), &[]), (Some(0), vec![]));
     let (r, _) = run(WorldOp::Class(5), &[(Trace::ClassCount, 3)]);
     assert_eq!(r, Some(0));
     let answers = [(Trace::ClassCount, 10), (Trace::ClassExists, 1), (Trace::ClassSea, 1), (Trace::ClassCategory, 4)];
@@ -263,4 +303,158 @@ fn aircraft_queue_keeps_float_bits_and_enqueues_both_goals_before_time() {
             (Trace::QueueAddTime, vec![17, 1, 1])
         ]
     );
+}
+
+#[test]
+fn a_turn_keeps_the_yaw_bits_and_unit_identity() {
+    let yaw = -0.5;
+    let id = u32::MAX - 2;
+    let (_, immediate) = run(WorldOp::FaceSet(id, yaw), &[]);
+    assert_eq!(
+        immediate,
+        vec![
+            (Trace::FaceFromUnit, vec![i64::from(id)]),
+            (Trace::FaceOrient, vec![bits(yaw)]),
+            (Trace::FaceApply, vec![i64::from(id)]),
+            (Trace::FacePoint, vec![]),
+            (Trace::ApplyPlaceOnGround, vec![i64::from(id)]),
+        ]
+    );
+    let (_, goal) = run(WorldOp::FaceGoal(id, yaw), &[]);
+    assert_eq!(goal[1], (Trace::UgoalFace, vec![i64::from(id), bits(yaw)]));
+}
+
+#[test]
+fn weather_is_changed_only_with_an_environment_manager() {
+    for enabled in [false, true] {
+        let (_, no_manager) = run(WorldOp::Weather(enabled), &[]);
+        assert_eq!(ops(&no_manager), vec![Trace::EnvExists]);
+        let (_, manager) = run(WorldOp::Weather(enabled), &[(Trace::EnvExists, 1)]);
+        assert_eq!(ops(&manager), vec![Trace::EnvExists, Trace::EnvSet]);
+        assert_eq!(manager[1].1, if enabled { vec![1] } else { vec![] });
+    }
+}
+
+#[test]
+fn cast_keeps_unit_and_tile_trace_slots_and_uses_only_the_first_compatible_node() {
+    use crate::scenario::world_route::TaskTarget;
+    for (target, id, x, y) in
+        [(TaskTarget::Unit(0xffff_fffe), 0xffff_fffe, -10000, -10000), (TaskTarget::Tile(-5, 7), -1, -5, 7)]
+    {
+        let cast = WorldOp::Cast(11, 3, target);
+        assert_eq!(cast.trace(), (Trace::Cast, [11, id, x, 3, y, 0]));
+        let mut seen = Vec::new();
+        let mut host = |request: WorldOp| {
+            seen.push(request.trace());
+            match request {
+                WorldOp::CalCount => 3,
+                WorldOp::CalContains(11, 3, 1) => 1,
+                _ => 0,
+            }
+        };
+        assert_eq!(compose(&mut host, cast), Some(0));
+        assert_eq!(
+            seen,
+            [
+                (Trace::CalCount, [0; 6]),
+                (Trace::CalContains, [11, 3, 0, 0, 0, 0]),
+                (Trace::CalContains, [11, 3, 1, 0, 0, 0]),
+                (Trace::UgoalCast, [11, id, x, y, 1, 0]),
+                (Trace::ClearGoals, [11, 0, 0, 0, 0, 0]),
+                (Trace::UnitSetGoal, [11, 0, 0, 0, 0, 0]),
+                (Trace::StartAction, [11, ACTION_PREPARE_TO_MOVE, 0, 0, 0, 0]),
+                (Trace::ActionChanged, [11, 0, 0, 0, 0, 0]),
+            ]
+        );
+    }
+}
+
+#[test]
+fn incompatible_calamity_skips_native_target_validation() {
+    for (request, wrong_kind) in [
+        (WorldOp::CalValidTarget(7, 5), CALAMITY_TARGET_LOCATION),
+        (WorldOp::CalValidLocation(7, -1, 5), CALAMITY_TARGET_UNIT),
+    ] {
+        let (result, seen) = run(request, &[(Trace::CalHas, 1), (Trace::CalKind, wrong_kind)]);
+        assert_eq!(result, Some(0));
+        assert_eq!(ops(&seen), [Trace::CalHas, Trace::CalKind]);
+    }
+}
+
+#[test]
+fn taking_an_airport_off_map_checks_its_list_after_removal() {
+    let unit = 0xf000_0001;
+    let (_, seen) = run(WorldOp::AreaTakeOffMap(unit), &[(Trace::Airport, 1), (Trace::OffMapInfo, 1)]);
+    assert_eq!(
+        ops(&seen),
+        [
+            Trace::LandBuilding,
+            Trace::LandBuilding,
+            Trace::TFromUnit,
+            Trace::Set2DFromT,
+            Trace::Airport,
+            Trace::AirportRemove,
+            Trace::SelectedLocally,
+            Trace::TakeOffMap,
+            Trace::OffMapInfo,
+            Trace::OffMapReason,
+            Trace::Airport,
+            Trace::AirportRemove,
+            Trace::SelectedLocally,
+        ]
+    );
+    assert!(seen.iter().all(|(_, args)| args == &[i64::from(unit)]));
+}
+
+#[test]
+fn aircraft_placement_sets_tile_center_and_cruise_before_rejoining_air_traffic() {
+    let unit = 0x8100_0003;
+    let (_, seen) = run(
+        WorldOp::AreaPlace(unit),
+        &[
+            (Trace::TaskFindPlacement, 1),
+            (Trace::PlaceX, bits(6.0)),
+            (Trace::PlaceY, bits(2.0)),
+            (Trace::TileExists, 1),
+            (Trace::UnitAir, 1),
+            (Trace::UnitZ, bits(-1.0)),
+            (Trace::ApplyTileHeight, bits(0.25)),
+            (Trace::Cruise, bits(3.125)),
+            (Trace::ContainerNull, 1),
+            (Trace::Airport, 1),
+            (Trace::Category, CATEGORY_AIRPLANE),
+            (Trace::HomeBase, 1),
+            (Trace::ObjArea, i64::from(u32::MAX)),
+        ],
+    );
+    let changes: Vec<_> = seen
+        .iter()
+        .filter(|(tag, _)| {
+            matches!(
+                tag,
+                Trace::TSetX
+                    | Trace::TSetY
+                    | Trace::TSetZ
+                    | Trace::ApplyTApply
+                    | Trace::AirportAdd
+                    | Trace::StartAction
+                    | Trace::ActionChanged
+            )
+        })
+        .cloned()
+        .collect();
+    let id = i64::from(unit);
+    assert_eq!(
+        changes,
+        [
+            (Trace::TSetX, vec![bits(6.5)]),
+            (Trace::TSetY, vec![bits(2.5)]),
+            (Trace::TSetZ, vec![bits(3.125)]),
+            (Trace::ApplyTApply, vec![id]),
+            (Trace::AirportAdd, vec![id]),
+            (Trace::StartAction, vec![id, 1008]),
+            (Trace::ActionChanged, vec![id]),
+        ]
+    );
+    assert_eq!(seen[seen.len() - 2], (Trace::ObjSetArea, vec![i64::from(u32::MAX)]));
 }

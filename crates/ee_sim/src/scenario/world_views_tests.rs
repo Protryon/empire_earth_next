@@ -5,7 +5,7 @@ use crate::scenario::world_route::WorldOp;
 use std::ffi::c_void;
 
 use super::*;
-use crate::world::view_tests::{addr, fixture, Fixture};
+use crate::world::view_tests::{fixture, Fixture};
 
 /// The fixture's units by id; one effect record.
 struct Look<'f> {
@@ -24,16 +24,16 @@ impl Lookups for Look<'_> {
     fn effect(&self, _: *mut c_void) -> Option<EeScenarioEffectFields> {
         Some(self.effect)
     }
-    fn area_center(&self, index: i64) -> i64 {
-        index + 1
+    fn area_center(&self, index: u32) -> i64 {
+        i64::from(index) + 1
     }
-    fn area(&self, _: i64) -> Option<crate::ids::ScenarioElementId> {
+    fn area(&self, _: u32) -> Option<crate::ids::ScenarioElementId> {
         None
     }
-    fn object(&self, _: i64) -> Option<crate::ids::ScenarioElementId> {
+    fn object(&self, _: u32) -> Option<crate::ids::ScenarioElementId> {
         None
     }
-    fn trigger(&self, _: i64) -> Option<crate::ids::ScenarioElementId> {
+    fn trigger(&self, _: u32) -> Option<crate::ids::ScenarioElementId> {
         None
     }
     fn change_unit(&self, _: u32, _: bool, _: u64, _: i32, _: u32, _: bool, _: i32) {}
@@ -69,7 +69,7 @@ fn a_transport_is_identified_by_its_class() {
     let f = crate::world::view_tests::fixture_with_category(
         crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32,
     );
-    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER, EffectUnitField::Transport)), Some(1));
+    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER as u32, EffectUnitField::Transport)), Some(1));
 }
 
 #[test]
@@ -78,9 +78,9 @@ fn a_unit_s_values_by_id() {
     write_world(|world| world.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = None);
     // A complex unit without a container reports -1. A plain unit has no
     // complex record and follows the missing-field fallback instead.
-    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER, EffectUnitField::Container)), Some(-1));
+    assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER as u32, EffectUnitField::Container)), Some(-1));
     let _container = ArenaContainerGuard::install(&mut f);
-    let v = |field| ask(&f, 0, WorldOp::Unit(SOLDIER, field));
+    let v = |field| ask(&f, 0, WorldOp::Unit(SOLDIER as u32, field));
     assert_eq!(v(EffectUnitField::Exists), Some(1));
     assert_eq!(ask(&f, 0, WorldOp::Unit(7, EffectUnitField::Exists)), Some(0));
     assert_eq!(v(EffectUnitField::Complex), Some(1));
@@ -97,7 +97,7 @@ fn a_unit_s_values_by_id() {
     assert_eq!(v(EffectUnitField::Cargo), Some(2));
     assert_eq!(v(EffectUnitField::Transport), Some(0));
     // the tree is an EEUnit without a class: the class's values are 0, as no read reached them
-    let tree = |field| ask(&f, 0, WorldOp::Unit(TREE, field));
+    let tree = |field| ask(&f, 0, WorldOp::Unit(TREE as u32, field));
     assert_eq!(tree(EffectUnitField::Container), Some(0));
     assert_eq!(
         (tree(EffectUnitField::Complex), tree(EffectUnitField::Type), tree(EffectUnitField::HitPoints)),
@@ -110,15 +110,15 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     let mut f = fixture();
     let _container = ArenaContainerGuard::install(&mut f);
     let x = |op| ask(&f, 0, op);
-    assert_eq!((x(WorldOp::UnitTileX(SOLDIER)), x(WorldOp::UnitOnTile(SOLDIER))), (Some(1), Some(1)));
-    assert_eq!(x(WorldOp::UnitInContainer(SOLDIER)), Some(1));
-    assert_eq!(x(WorldOp::ContainerNull(SOLDIER)), Some(0));
-    assert_eq!(x(WorldOp::ContainerOnTile(SOLDIER)), Some(1));
-    assert_eq!(x(WorldOp::Category(SOLDIER)), Some(6));
-    assert_eq!(x(WorldOp::GoalKind(SOLDIER)), Some(11));
-    assert_eq!(x(WorldOp::UnitZ(SOLDIER)), Some(bits(30.0)));
-    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER, 1, 3)), Some(bits(20.0)));
-    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER, 4, 0)), None);
+    assert_eq!((x(WorldOp::UnitTileX(SOLDIER as u32)), x(WorldOp::UnitOnTile(SOLDIER as u32))), (Some(1), Some(1)));
+    assert_eq!(x(WorldOp::UnitInContainer(SOLDIER as u32)), Some(1));
+    assert_eq!(x(WorldOp::ContainerNull(SOLDIER as u32)), Some(0));
+    assert_eq!(x(WorldOp::ContainerOnTile(SOLDIER as u32)), Some(1));
+    assert_eq!(x(WorldOp::Category(SOLDIER as u32)), Some(6));
+    assert_eq!(x(WorldOp::GoalKind(SOLDIER as u32)), Some(11));
+    assert_eq!(x(WorldOp::UnitZ(SOLDIER as u32)), Some(bits(30.0)));
+    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER as u32, 1, 3)), Some(bits(20.0)));
+    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER as u32, 4, 0)), None);
     // the map: tile (1, 0) missing, (0, 0) deep water (terrain 1)
     let tile = |op| ask(&f, 0, op);
     assert_eq!((tile(WorldOp::TileExists(0, 0)), tile(WorldOp::TileExists(1, 0))), (Some(1), Some(0)));
@@ -130,25 +130,23 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     assert_eq!(x(WorldOp::PlayerIsCurrent(0)), Some(0));
     assert_eq!(x(WorldOp::ClassCount), Some(1));
     // a statement on C++ objects stays the C++ host's
-    assert_eq!(x(WorldOp::Detach(SOLDIER)), None);
+    assert_eq!(x(WorldOp::Detach(SOLDIER as u32)), None);
 }
 
 #[test]
 fn the_class_attribute_reads_on_handles_and_the_world_s() {
     let f = fixture();
     let k = |op| ask(&f, 0, op);
-    assert_eq!(k(WorldOp::Player(1 as i64)), Some(f.player_addr as i64));
-    assert_eq!(k(WorldOp::PlayerId(f.player_addr as i64)), Some(1));
-    assert_eq!(k(WorldOp::AttributeFirstUnit(f.player_addr as i64)), Some(f.tree_addr as i64));
-    assert_eq!(k(WorldOp::AttributeNextUnit(f.tree_addr as i64)), Some(f.soldier_addr as i64));
-    assert_eq!(k(WorldOp::UnitClass(f.soldier_addr as i64)), Some(f.class_addr as i64));
-    assert_eq!(k(WorldOp::AttributeUnitComplex(f.tree_addr as i64)), Some(0));
-    assert_eq!(k(WorldOp::ClassFields(f.class_addr as i64)), Some(f.class_fields_addr as i64));
-    assert_eq!(k(WorldOp::UpgradeFields(addr(&*f.stats) as i64)), Some(addr(&f.stats.fields) as i64));
+    assert_eq!(k(WorldOp::Player(1)), Some(f.player_addr as i64));
+    assert_eq!(k(WorldOp::PlayerId(f.player_addr as u64)), Some(1));
+    assert_eq!(k(WorldOp::AttributeFirstUnit(f.player_addr as u64)), Some(f.tree_addr as i64));
+    assert_eq!(k(WorldOp::AttributeNextUnit(f.tree_addr as u64)), Some(f.soldier_addr as i64));
+    assert_eq!(k(WorldOp::UnitClass(f.soldier_addr as u64)), Some(f.class_addr as i64));
+    assert_eq!(k(WorldOp::AttributeUnitComplex(f.tree_addr as u64)), Some(0));
     assert_eq!(k(WorldOp::CurrentPlayer), Some(1));
     assert_eq!(k(WorldOp::MapSize), Some(2));
     assert_eq!(k(WorldOp::UnitId(f.soldier_addr as u64)), Some(SOLDIER));
-    assert_eq!(k(WorldOp::AreaCenter(4 as i64)), Some(5));
+    assert_eq!(k(WorldOp::AreaCenter(4)), Some(5));
 }
 
 #[test]
@@ -239,11 +237,11 @@ fn the_events_rounds_and_host_reads_from_the_views() {
 fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answered() {
     let f = fixture();
     let soldier = f.soldier_addr as i64;
-    assert_eq!(ask(&f, 0, WorldOp::PartLocked(soldier)), Some(0));
+    assert_eq!(ask(&f, 0, WorldOp::PartLocked(soldier as u64)), Some(0));
     crate::scenario::world_views::write_world(|w| {
         w.units_mut().get_mut(f.soldier_id).unwrap().complex.mIsLocked = true;
     });
-    assert_eq!(ask(&f, 0, WorldOp::PartLocked(soldier)), Some(1));
+    assert_eq!(ask(&f, 0, WorldOp::PartLocked(soldier as u64)), Some(1));
     // Detached effects remain usable by their owners but cease to be scenario rows.
     let shared = crate::world::game_hooks::shared();
     let records = &shared.graphic_effects;

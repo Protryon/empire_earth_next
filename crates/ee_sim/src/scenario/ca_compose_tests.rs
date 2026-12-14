@@ -12,6 +12,7 @@ struct World {
     effect: EeScenarioEffectFields,
     added: Option<EeScenarioEffectFields>,
     has_upgrade: bool,
+    captured: Option<[i32; 7]>,
 }
 
 impl World {
@@ -23,6 +24,7 @@ impl World {
             effect: EeScenarioEffectFields::default(),
             added: None,
             has_upgrade: true,
+            captured: None,
         };
         w.class.mUnitType = 7;
         w.class.mReloadTime = 3;
@@ -39,6 +41,9 @@ impl World {
         let mut upgrade = self.upgrade;
         let w = self;
         let mut cpp = |request: WorldOp| -> i64 {
+            if let WorldOp::Capture(args, ..) = request {
+                w.captured = Some(args);
+            }
             let (op, v) = request.trace();
             w.ops.push((op, v.to_vec()));
             match op {
@@ -50,16 +55,13 @@ impl World {
                         0
                     }
                 }
-                Trace::UpgradeFields => core::ptr::from_mut(&mut w.upgrade) as usize as i64,
                 Trace::AttributeClass => 30,
-                Trace::ClassFields => core::ptr::from_mut(&mut w.class) as usize as i64,
                 Trace::PlayerId => 3,
                 Trace::EffectNew => {
                     let id = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Effects);
                     crate::scenario::store::with_effect_mut(id, |ef| ef.mFields = w.effect);
                     id.to_raw() as i64
                 }
-                Trace::AttributeEffectFields => v[0],
                 Trace::EffectAdd => {
                     let id = crate::ids::ScenarioElementId::from_raw(v[0] as u64).unwrap();
                     w.added = crate::scenario::store::with_effect(id, |ef| ef.mFields);
@@ -125,8 +127,16 @@ fn upgrade_test_looks_up_player_then_upgrade() {
     assert_eq!(w.run(WorldOp::CaModify(-1, 7, 5, false, 0, 0)), 0);
     assert!(w.ops.is_empty());
     let mut w = World::new();
-    assert_eq!(w.run(WorldOp::CaModify(2, -1, 5, false, 0, 0)), 0);
-    assert_eq!(w.ops(), vec![Trace::Player]);
+    assert_eq!(
+        w.run(WorldOp::CaCapture(
+            2,
+            None,
+            crate::scenario::world_route::ClassChange { attribute: 5, percent: false, amount: 0, mode: 0 },
+            0
+        )),
+        0
+    );
+    assert_eq!(w.ops(), vec![Trace::Player, Trace::PlayerId, Trace::Capture]);
 }
 
 #[test]
@@ -207,7 +217,24 @@ fn pending_effect_and_capture() {
     assert_eq!(*w.ops().last().unwrap(), Trace::EffectFree);
     let mut w = World::new();
     w.has_upgrade = false;
-    w.run(WorldOp::CaCapture(2, -1, ATTACK_PLUS | 1 << 32, 15, 2, 99));
+    w.run(WorldOp::CaCapture(
+        2,
+        None,
+        crate::scenario::world_route::ClassChange { attribute: ATTACK_PLUS as u32, percent: true, amount: 15, mode: 2 },
+        99,
+    ));
     assert_eq!(*w.ops().last().unwrap(), Trace::Capture);
-    assert_eq!(w.ops.last().unwrap().1[3..6], [10, 0, 99]);
+    assert_eq!(w.ops.last().unwrap().1[..], [ATTACK_PLUS | 1 << 32, 3 | (-1i64 << 32), 15 | (2 << 32), 10, 0, 99]);
+}
+
+#[test]
+fn capture_keeps_signed_values_and_resolved_class_identity() {
+    let mut w = World::new();
+    w.class.mUnitType = 0x2e7;
+    let change = crate::scenario::world_route::ClassChange { attribute: 27, percent: true, amount: -15, mode: 2 };
+    w.run(WorldOp::CaCapture(2, Some(7), change, u32::MAX));
+    assert_eq!(w.captured, Some([27, 1, 3, 0x2e7, -15, 2, 0]));
+    assert_eq!(w.ops.last().unwrap().1[3..], [10, 20, i64::from(u32::MAX)]);
+    w.run(WorldOp::CaCapture(-1, None, change, 0));
+    assert_eq!(w.captured, Some([27, 1, -1, -1, -15, 2, 0]));
 }

@@ -2,6 +2,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::c_void;
+use ee_sim::scenario::entry::current_manager;
 
 use crate::screens::editor_trigx::{self as trgx, *};
 use crate::screens::hud_direct::resource_string;
@@ -52,16 +53,10 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
     })
 }
 
-/// `gWorld.mScenarioManager`.
-pub(crate) fn scenario_manager() -> *mut c_void {
-    use ee_sim::scenario::entry::current_manager;
-    current_manager().map_or(std::ptr::null_mut(), |id| core::ptr::without_provenance_mut(id.to_raw() as usize))
-}
-
 /// Keep raw name bytes for the selector models.
 pub(crate) fn scenario_names(kind: ee_sim::scenario::lists::NameList) -> Vec<Vec<u8>> {
     use ee_sim::scenario::lists::{names, LiveLists};
-    let manager = ee_sim::ids::ScenarioManagerId::from_raw(scenario_manager() as usize as u64).expect("live manager");
+    let manager = current_manager().expect("live manager");
     names(&mut LiveLists::new(manager), kind)
 }
 
@@ -78,7 +73,7 @@ pub(crate) fn scenario_element(
     list: ee_sim::scenario::lists::ScenarioElementKind,
     index: u32,
 ) -> Option<ee_sim::ids::ScenarioElementId> {
-    let manager = ee_sim::ids::ScenarioManagerId::from_raw(scenario_manager() as usize as u64)?;
+    let manager = current_manager()?;
     ee_sim::scenario::store::with_manager(manager, |m| m.lists.list(list).get(index as usize).copied())?
 }
 
@@ -131,11 +126,7 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             f(s);
         });
     };
-    let lists = || {
-        LiveLists::new(
-            ee_sim::ids::ScenarioManagerId::from_raw(scenario_manager() as usize as u64).expect("live manager"),
-        )
-    };
+    let lists = || LiveLists::new(current_manager().expect("live manager"));
     use crate::tech_tree::objects::{get, global_tree, handle_of, nd};
     let tech = |id: i32| get(global_tree(), id);
     let class = |k: i32| {
@@ -283,13 +274,11 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
                 })
                 .unwrap_or(false) as i32
         }
-        EE_SCREENS_SETRX_CONDITION_COUNT => {
-            ee_sim::ids::ScenarioManagerId::from_raw(scenario_manager() as usize as u64)
-                .and_then(|mid| {
-                    store::with_manager(mid, |mgr| mgr.lists.list(ScenarioElementKind::Conditions).len() as u32 as i32)
-                })
-                .unwrap_or(0)
-        }
+        EE_SCREENS_SETRX_CONDITION_COUNT => current_manager()
+            .and_then(|mid| {
+                store::with_manager(mid, |mgr| mgr.lists.list(ScenarioElementKind::Conditions).len() as u32 as i32)
+            })
+            .unwrap_or(0),
         GET_CONDITIONS => store::with_trigger(eid(), |t| t.mConditions.items.len() as i32).unwrap_or(0),
         GET_EFFECTS => store::with_trigger(eid(), |t| t.mEffects.items.len() as i32).unwrap_or(0),
         SET_ON => {

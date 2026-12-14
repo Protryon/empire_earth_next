@@ -31,7 +31,6 @@ impl Default for EeScenarioHostContext {
     }
 }
 
-
 /// `IDS_SE_MAP_NONE` ("<NONE>"): a media name meaning no file.
 pub const EE_SCENARIO_IDS_SE_MAP_NONE: u16 = 20009;
 
@@ -208,10 +207,8 @@ pub mod game {
         ((major as u64 as i64) << 32) | (minor as u32 as i64)
     }
 
-    /// A world call: the host world_route.rs names for `op` (the dispatcher's range tests, in its order).
+    /// Resolve a scenario request before handing remaining effects to the game.
     pub(crate) fn world<G: ScenarioGame>(ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>, op: WorldOp) -> i64 {
-        use crate::scenario::world_route::{route, EeScenarioWorldRoute as R};
-
         {
             if let Some(v) = crate::scenario::tech_native::world(op, &mut || world::<G>(ctx, WorldOp::EffectTech)) {
                 return v;
@@ -308,18 +305,11 @@ pub mod game {
             if let Some(value) = crate::scenario::host_native::world::<G>(ctx, op, &unit_by_id) {
                 return value;
             }
-            match route(op) {
-                // Read statements are handled above. Unrecognized ones historically returned zero.
-                R::Read | R::Class | R::Object => 0,
-                R::Text => crate::scenario::effect_bindings::text::<G>(ctx, op, current_manager),
-                R::Run if op == WorldOp::ExpandMessage => {
-                    expand_message::<G>(ctx.run_mut().expect("effect run"));
-                    0
-                }
-                R::Create | R::Atom | R::Run => {
-                    crate::scenario::effect_bindings::apply::<G>(ctx.run_mut().expect("effect run"), op)
-                }
+            if matches!(op, WorldOp::ExpandMessage) {
+                expand_message::<G>(ctx.run_mut().expect("effect run"));
+                return 0;
             }
+            crate::scenario::effect_bindings::apply::<G>(ctx, op, current_manager)
         }
     }
 
@@ -332,14 +322,14 @@ pub mod game {
         fn effect(&self, effect: *mut c_void) -> Option<EeScenarioEffectFields> {
             opt_elem_id(effect).and_then(|id| crate::scenario::store::with_effect(id, |e| e.mFields))
         }
-        fn area(&self, index: i64) -> Option<crate::ids::ScenarioElementId> {
-            current_element(lists::ScenarioElementKind::Areas, index as u32 as usize)
+        fn area(&self, index: u32) -> Option<crate::ids::ScenarioElementId> {
+            current_element(lists::ScenarioElementKind::Areas, index as usize)
         }
-        fn object(&self, index: i64) -> Option<crate::ids::ScenarioElementId> {
-            current_element(lists::ScenarioElementKind::Objects, index as u32 as usize)
+        fn object(&self, index: u32) -> Option<crate::ids::ScenarioElementId> {
+            current_element(lists::ScenarioElementKind::Objects, index as usize)
         }
-        fn trigger(&self, index: i64) -> Option<crate::ids::ScenarioElementId> {
-            current_element(lists::ScenarioElementKind::Triggers, index as u32 as usize)
+        fn trigger(&self, index: u32) -> Option<crate::ids::ScenarioElementId> {
+            current_element(lists::ScenarioElementKind::Triggers, index as usize)
         }
         fn change_unit(
             &self,
@@ -361,7 +351,7 @@ pub mod game {
                 mode,
             );
         }
-        fn area_center(&self, index: i64) -> i64 {
+        fn area_center(&self, index: u32) -> i64 {
             let (x, y) = area_center_tile::<G>(
                 current_element(lists::ScenarioElementKind::Areas, index as usize).map_or_else(null, elem_ptr),
             );
@@ -970,7 +960,7 @@ pub mod game {
         use crate::scenario::world_views::Lookups;
         with_run::<G>(e, |h| {
             let index = crate::scenario::store::with_effect(elem_id(e), |ef| ef.mFields.mObject).expect("live effect");
-            let Some(object) = Look::<G>(std::marker::PhantomData).object(index as i64) else {
+            let Some(object) = Look::<G>(std::marker::PhantomData).object(index) else {
                 return;
             };
             h.ctx.host_mut().object = core::ptr::with_exposed_provenance_mut(object.to_raw() as usize);
