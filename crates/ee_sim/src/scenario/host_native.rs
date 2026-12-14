@@ -10,9 +10,8 @@ use crate::scenario::world_route::WorldOp;
 use std::ffi::c_void;
 
 use crate::scenario::entry::{
-    ee_scenario_en_cap_unit_change, ee_scenario_en_effect_create_units, ee_scenario_en_find_placement,
-    ee_scenario_en_object_pick_unit_type, ee_scenario_en_round, EeScenarioHostContext, EE_SCENARIO_MN_ADD_PENDING,
-    EE_SCENARIO_MN_END_CINEMATIC, EE_SCENARIO_MN_SET_TIMED_HAS_RUN, EE_SCENARIO_MN_START_CINEMATIC,
+    add_pending_copy, ee_scenario_en_cap_unit_change, ee_scenario_en_effect_create_units,
+    ee_scenario_en_find_placement, ee_scenario_en_object_pick_unit_type, round_host, EeScenarioHostContext,
 };
 use crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
 use crate::scenario::unit_change::*;
@@ -75,7 +74,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
     ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
     op: WorldOp,
     unit: &dyn Fn(i64) -> u64,
-    manager: &dyn Fn() -> *mut c_void,
 ) -> Option<i64> {
     if op == WorldOp::Post424 {
         if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
@@ -96,11 +94,12 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
     let replant = |unit_id| G::unit_action(UnitAction::Replant { unit_id });
     with_read(|t| {
         let w = WorldView::global(t);
+        let manager = || crate::ids::ScenarioManagerId::from_raw(w?.fields().get().mScenarioManager as usize as u64);
         // `gWorld.GetPlayer((unsigned long)i)`
         let player_at = |i: i64| w.and_then(|w| w.player(i as u32 as usize)).map_or(0, |p| p.handle());
         // `gWorld.mScenarioManager->GetScenarioObject((unsigned long)i)` (NULL past the end)
         let object_at = |i: i64| {
-            crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
+            manager()
                 .and_then(|mid| {
                     crate::scenario::store::with_manager(mid, |mgr| {
                         mgr.lists.list(EE_SCENARIO_LIST_OBJECTS).get(i as u32 as usize).map_or(0, |id| id.to_raw())
@@ -420,7 +419,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::DialogIdle => {
                     // `!mIsShowingDialog && mMessages.size() == 0` (the manager's records)
                     let m = manager();
-                    let idle = crate::ids::ScenarioManagerId::from_raw(m as usize as u64)
+                    let idle = m
                         .and_then(|mid| {
                             crate::scenario::store::with_manager(mid, |mgr| {
                                 !mgr.fields.mIsShowingDialog && mgr.messages.items.is_empty()
@@ -446,20 +445,50 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // EEPlayer::NoticeTargetPlayer: empty, never overridden
                 WorldOp::NoticeTarget(..) => 0,
+                WorldOp::MsgAdd(raw) => {
+                    if let (Some(id), Some(mid)) = (crate::ids::ScenarioMessageId::from_raw(raw as u64), manager()) {
+                        crate::scenario::store::with_mut(|s| s.queue_message(mid, id));
+                    }
+                    0
+                }
+                WorldOp::EffectAdd(raw) => {
+                    add_pending_copy(
+                        manager().expect("live manager"),
+                        crate::ids::ScenarioElementId::from_raw(raw as u64),
+                    );
+                    0
+                }
+                WorldOp::FindObject(index) | WorldOp::FindCondition(index) => {
+                    use crate::scenario::lists;
+                    let kind = if matches!(op, WorldOp::FindObject(_)) {
+                        lists::EE_SCENARIO_LIST_OBJECTS
+                    } else {
+                        lists::EE_SCENARIO_LIST_CONDITIONS
+                    };
+                    lists::find(&mut lists::LiveLists::new(manager().expect("live manager")), kind, index as i32)
+                        as usize as i64
+                }
                 WorldOp::AddPending => {
-                    ee_scenario_en_round::<G>(manager(), EE_SCENARIO_MN_ADD_PENDING, ctx_host.effect, 0, 0);
+                    add_pending_copy(
+                        manager().expect("live manager"),
+                        crate::ids::ScenarioElementId::from_raw(ctx_host.effect as usize as u64),
+                    );
                     0
                 }
                 WorldOp::StartCinematic => {
-                    ee_scenario_en_round::<G>(manager(), EE_SCENARIO_MN_START_CINEMATIC, std::ptr::null(), 0, 0);
+                    crate::scenario::cinematic::start_cinematic(&mut round_host::<G>(manager().expect("live manager")));
                     0
                 }
                 WorldOp::EndCinematic => {
-                    ee_scenario_en_round::<G>(manager(), EE_SCENARIO_MN_END_CINEMATIC, std::ptr::null(), 0, 0);
+                    crate::scenario::cinematic::end_cinematic(&mut round_host::<G>(manager().expect("live manager")));
                     0
                 }
                 WorldOp::TimedNotRun => {
-                    ee_scenario_en_round::<G>(manager(), EE_SCENARIO_MN_SET_TIMED_HAS_RUN, ctx_host.effect, 0, 0);
+                    crate::scenario::manager_compose::set_timed_has_run(
+                        &mut round_host::<G>(manager().expect("live manager")),
+                        crate::ids::ScenarioElementId::from_raw(ctx_host.effect as usize as u64),
+                        false,
+                    );
                     0
                 }
                 // the run's group, found units and held unit (run_state.rs: the record's)
@@ -1090,7 +1119,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                         &mut y,
                     ))
                 }
-                WorldOp::Area(arg0) => crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
+                WorldOp::Area(arg0) => manager()
                     .and_then(|mid| {
                         crate::scenario::store::with_manager(mid, |mgr| {
                             mgr.lists
@@ -1420,7 +1449,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 WorldOp::SciForm => G::scenario_form() as i64,
                 WorldOp::SectionClear(arg0) => {
-                    if let Some(mid) = crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64) {
+                    if let Some(mid) = manager() {
                         crate::scenario::store::with_manager_mut(mid, |mgr| {
                             mgr.media_strings.section(arg0 as usize).assign_str("")
                         });
@@ -1453,8 +1482,8 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
     ctx: &EeScenarioHostContext,
     op: ScenarioRead,
     unit: &dyn Fn(i64) -> u64,
-    manager: &dyn Fn() -> *mut c_void,
 ) -> i64 {
+    use crate::scenario::entry::{current_element, current_manager};
     use crate::scenario::entry::{
         ee_scenario_en_area_contains_tile, ee_scenario_en_object_evaluate, ee_scenario_en_unit_attribute,
     };
@@ -1464,14 +1493,11 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
     // `gWorld.GetUnit((unsigned long)(uint32_t)id)`
     let by_id = |id: i32| unit(id as u32 as i64);
     // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
-    let entry = |list: u32, a: i32| {
-        crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
-            .and_then(|mid| {
-                crate::scenario::store::with_manager(mid, |mgr| {
-                    mgr.lists.list(list).get(a as u32 as usize).map_or(0, |e| e.to_raw())
-                })
-            })
-            .unwrap_or(0)
+    let entry = |list: u32, a: i32| current_element(list, a as u32 as usize).map_or(0, |id| id.to_raw());
+    // Only the manager-backed reads need to consult the active world.
+    let mid = match op {
+        ScenarioRead::Time | ScenarioRead::ChatContains => current_manager(),
+        _ => None,
     };
     match op {
         ScenarioRead::Difficulty => ctx.difficulty as i64,
@@ -1504,7 +1530,6 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
             crate::combat::cg_query::ee_units_cgq_is_seen_by(u, player, false) as i64
         }
         ScenarioRead::ChatContains => {
-            let mid = crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64);
             let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);
             let (needle, haystack) = crate::scenario::store::with(|s| {
                 let needle = cond
@@ -1533,10 +1558,8 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
         }
         ScenarioRead::ContextUnit => ctx.unit as i64,
         ScenarioRead::Time => {
-            let m = manager();
-            let time = crate::ids::ScenarioManagerId::from_raw(m as usize as u64)
-                .and_then(|mid| crate::scenario::store::with_manager(mid, |mgr| mgr.fields.mTime))
-                .unwrap_or(0.0);
+            let time =
+                mid.and_then(|mid| crate::scenario::store::with_manager(mid, |mgr| mgr.fields.mTime)).unwrap_or(0.0);
             bits(time)
         }
         ScenarioRead::ObjectPick(a) => {

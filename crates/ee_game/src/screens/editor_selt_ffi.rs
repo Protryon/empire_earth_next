@@ -112,10 +112,9 @@ fn statement(op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64
         }
         // the manager's import errors (its Rust record): their count, error a0 into p2's a3 bytes
         EE_SCREENS_SELTX_ERROR_COUNT | EE_SCREENS_SELTX_ERROR => {
-            use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER};
+            use ee_sim::scenario::entry::current_manager;
             let _world = crate::gamecpp::WorldReadGuard::acquire();
-            let mid = ee_sim::ids::ScenarioManagerId::from_raw(element_record(EE_SCENARIO_EN_MANAGER, 0))
-                .expect("live manager");
+            let mid = current_manager().expect("live manager");
             ee_sim::scenario::store::with_manager(mid, |mgr| {
                 let errors = &mgr.data.mImportErrors;
                 if op == EE_SCREENS_SELTX_ERROR_COUNT {
@@ -131,12 +130,11 @@ fn statement(op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64
         }
         // the spec p1's file name against the manager's export file name (`UWideString(GetFile())`), or stored there
         EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
-            use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER};
+            use ee_sim::scenario::entry::current_manager;
             let _world = WorldWriteIfUnlocked::acquire();
             let spec = ee_base::fs::CppFile(p[1] as *mut c_void);
             let file = spec.file_name_bytes();
-            let mid = ee_sim::ids::ScenarioManagerId::from_raw(element_record(EE_SCENARIO_EN_MANAGER, 0))
-                .expect("live manager");
+            let mid = current_manager().expect("live manager");
             ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
                 let name = &mut mgr.data.mExportFileName;
                 if op == EE_SCREENS_SELTX_NAME_CHANGED {

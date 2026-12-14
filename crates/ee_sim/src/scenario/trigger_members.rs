@@ -197,12 +197,10 @@ fn evaluate(
 
 #[cfg(not(test))]
 pub(super) fn evaluate_trigger(host: &mut impl Host, t: ScenarioElementId, time: f32) {
-    use super::entry::{element_record, EE_SCENARIO_EN_MANAGER};
-    use crate::ids::ScenarioManagerId;
     for effect in evaluate(host, t, time, super::world_views::in_cinematic) {
-        let m = element_record(EE_SCENARIO_EN_MANAGER, 0);
+        let m = super::entry::current_manager();
         let cinematic = store::with_trigger(t, |tr| tr.mFields.mIsInCinematic).unwrap_or(false);
-        if let Some(mid) = ScenarioManagerId::from_raw(m) {
+        if let Some(mid) = m {
             store::with_manager_mut(mid, |mgr| mgr.timed.add(effect.effect as i32, effect.time, cinematic));
         }
     }

@@ -409,6 +409,13 @@ impl ScenarioStore {
         self.eff_entries.get_mut(id)
     }
 
+    /// The queue owns its copy, independent of the effect's temporary dialog.
+    pub fn queue_message(&mut self, manager: ScenarioManagerId, message: ScenarioMessageId) {
+        if let (Some(m), Some(source)) = (self.managers.get_mut(manager), self.messages.get(message)) {
+            m.messages.items.push(source.clone_of());
+        }
+    }
+
     pub fn new_message(&mut self) -> ScenarioMessageId {
         self.messages.insert(EESMDialogMessage::new())
     }
@@ -639,6 +646,26 @@ pub fn with_message_mut<R>(id: ScenarioMessageId, f: impl FnOnce(&mut EESMDialog
 mod tests {
     use super::*;
 
+    #[test]
+    fn queued_dialog_is_detached_and_stale_ids_are_ignored() {
+        let mut store = ScenarioStore::new();
+        let manager = store.new_manager();
+        let message = store.new_message();
+        store.message_mut(message).unwrap().mText.assign_bytes(b"first");
+        store.queue_message(manager, message);
+        store.message_mut(message).unwrap().mText.assign_bytes(b"second");
+        store.queue_message(manager, message);
+        store.remove_message(message);
+        let another = store.new_message();
+        store.queue_message(manager, message);
+        let dialogs = &store.manager(manager).unwrap().messages.items;
+        assert_eq!(dialogs.len(), 2);
+        assert_eq!(dialogs[0].mText.bytes_vec(), b"first");
+        assert_eq!(dialogs[1].mText.bytes_vec(), b"second");
+        store.remove_manager(manager);
+        store.queue_message(manager, another);
+        store.remove_message(another);
+    }
     #[test]
     fn nested_load_restores_the_outer_mode_after_failure() {
         assert!(!with(ScenarioStore::loading_scenario));

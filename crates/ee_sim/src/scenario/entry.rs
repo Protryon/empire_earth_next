@@ -37,42 +37,6 @@ impl Default for EeScenarioHostContext {
 /// cbindgen:ignore
 pub type EeScenarioNames = Vec<Vec<u8>>;
 
-// ------------------------------------------------------------------------------------------- the C++ answers
-// Scenario record operations.
-// (0, 3, 5, 8, 11, 15 and 17, an element's fields record, went: the elements are the scenario store's, read by id
-// through `store::with_*`)
-// (1 and 2, an effect's strings and objects, went: the effect is a Rust record, elements.rs)
-// (4, a condition's string, went: the condition is a Rust record, elements.rs)
-// (6 and 7, an object's name and units, went: the object is a Rust record, elements.rs)
-// (9, a trigger's string, went: the trigger is a Rust record, elements.rs)
-/// The media strings' string `a` (aftermath, hints, history, movie file, sound file, instructions, map file).
-pub const EE_SCENARIO_EN_MEDIA_STRING: u32 = 10;
-/// `manager->mTimedEffects` (its record's, scenario/RTS round 5).
-pub const EE_SCENARIO_EN_MANAGER_TIMED: u32 = 12;
-/// `&manager->mData` (its strings and lists, a Rust record: elements.rs `EeScenarioManagerData`).
-pub const EE_SCENARIO_EN_MANAGER_DATA: u32 = 13;
-/// `&manager->mMediaStrings`.
-pub const EE_SCENARIO_EN_MANAGER_MEDIA: u32 = 14;
-/// `&manager->mMessages` (the dialog messages, a Rust array: elements.rs `EeScenarioMessages`).
-pub const EE_SCENARIO_EN_MANAGER_MESSAGES: u32 = 16;
-// (18 and 19, an area's strings and tiles, went: the area is a Rust record, elements.rs)
-// the single statements
-/// `gWorld.mScenarioManager`.
-pub const EE_SCENARIO_EN_MANAGER: u32 = 20;
-/// `manager->Reset()`.
-pub const EE_SCENARIO_EN_MANAGER_RESET: u32 = 21;
-/// `unit->mUnitID`.
-pub const EE_SCENARIO_EN_UNIT_ID: u32 = 24;
-/// `gWorld.mScenarioManager->GetArea(a)`.
-pub const EE_SCENARIO_EN_AREA_AT: u32 = 26;
-/// `manager->mAreas.size()`.
-pub const EE_SCENARIO_EN_AREA_COUNT: u32 = 27;
-/// `manager->mAreas[a]`.
-pub const EE_SCENARIO_EN_AREA_INDEX: u32 = 28;
-// (32 .. 35, an id list's size, element, set and assignment, went with the object's list)
-/// `gPhysics->mCurrentTick`.
-pub const EE_SCENARIO_EN_PHYSICS_TICK: u32 = 36;
-
 /// `IDS_SE_MAP_NONE` ("<NONE>"): a media name meaning no file.
 pub const EE_SCENARIO_IDS_SE_MAP_NONE: u16 = 20009;
 
@@ -107,28 +71,6 @@ pub fn media_file(
     }
     Err(files[0].clone())
 }
-
-/// The manager's round entries (`ee_scenario_en_manager`).
-pub const EE_SCENARIO_MN_SHOW_DIALOG: u32 = 1;
-/// `Prepare`: the media unloaded, then the players' media prepared.
-pub const EE_SCENARIO_MN_PREPARE: u32 = 2;
-/// `Reset`: the numbers and the timed effects, the lists and their built-ins, the pending effects cleared.
-pub const EE_SCENARIO_MN_RESET: u32 = 3;
-// the manager's methods over its round host (`ee_scenario_en_round`; once each built the host in C++, EESMRoundHost)
-/// The destructor's body (manager_compose.rs destroy).
-pub const EE_SCENARIO_MN_DESTROY: u32 = 3000;
-/// `EndCinematic`, `ExitCinematic`, `StartCinematic`, `ApplyPendingEffects` (cinematic.rs).
-pub const EE_SCENARIO_MN_END_CINEMATIC: u32 = 3001;
-pub const EE_SCENARIO_MN_EXIT_CINEMATIC: u32 = 3002;
-pub const EE_SCENARIO_MN_START_CINEMATIC: u32 = 3003;
-pub const EE_SCENARIO_MN_APPLY_PENDING: u32 = 3004;
-/// `MoveCameraToStart` (manager_compose.rs).
-pub const EE_SCENARIO_MN_MOVE_CAMERA: u32 = 3005;
-/// `AddV134Effect(*effect)`, `SetTimedEffectHasRun(effect, a != 0)` (manager_compose.rs).
-pub const EE_SCENARIO_MN_ADD_PENDING: u32 = 3006;
-pub const EE_SCENARIO_MN_SET_TIMED_HAS_RUN: u32 = 3007;
-/// `ReplaceUnit(a, b)` (cinematic.rs).
-pub const EE_SCENARIO_MN_REPLACE_UNIT: u32 = 3008;
 
 /// The capture's wrapper of a run (the C++'s `if (!Active()) return run(); seed; r = run(); record(r, seed)`).
 pub fn captured<R: Copy>(
@@ -217,61 +159,22 @@ pub mod game {
         fn unload_media(player: u32, unit_class: i32);
     }
 
-    /// One scenario record or registered world member.
-    fn en(entry_id: u32, p: *mut c_void, a: i64) -> i64 {
-        use crate::world::view::WorldView;
-        if entry_id == EE_SCENARIO_EN_UNIT_ID {
-            return crate::scenario::world_views::read_unit(p as usize as u64, |u| u.rts.mUnitID as i64).unwrap_or(0);
-        }
-        // the manager's areas and pending effects: its lists are Rust's
-        match entry_id {
-            EE_SCENARIO_EN_AREA_AT => {
-                let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-                opt_mgr_id(m)
-                    .and_then(|mid| {
-                        crate::scenario::store::with_manager(mid, |mgr| {
-                            mgr.lists
-                                .list(lists::EE_SCENARIO_LIST_AREAS)
-                                .get(a as usize)
-                                .map_or(0, |id| id.to_raw() as i64)
-                        })
-                    })
-                    .unwrap_or(0)
-            }
-            EE_SCENARIO_EN_AREA_COUNT => opt_mgr_id(p)
-                .and_then(|mid| {
-                    crate::scenario::store::with_manager(mid, |mgr| {
-                        mgr.lists.list(lists::EE_SCENARIO_LIST_AREAS).len() as i64
-                    })
-                })
-                .unwrap_or(0),
-            EE_SCENARIO_EN_AREA_INDEX => opt_mgr_id(p)
-                .and_then(|mid| {
-                    crate::scenario::store::with_manager(mid, |mgr| {
-                        mgr.lists.list(lists::EE_SCENARIO_LIST_AREAS)[a as usize].to_raw() as i64
-                    })
-                })
-                .unwrap_or(0),
-            EE_SCENARIO_EN_PHYSICS_TICK | EE_SCENARIO_EN_MANAGER => crate::scenario::world_views::with_read(|t| {
-                let Some(world) = WorldView::global(t) else {
-                    return 0;
-                };
-                if entry_id == EE_SCENARIO_EN_MANAGER {
-                    world.fields().get().mScenarioManager as usize as i64
-                } else {
-                    world.physics().map_or(0, |r| r.get().mCurrentTick as i64)
-                }
-            }),
-            EE_SCENARIO_EN_MANAGER_TIMED => p as usize as i64,
-            _ => 0,
-        }
+    /// The manager ID belongs to the currently registered world. Do not cache it across callbacks.
+    pub fn current_manager() -> Option<crate::ids::ScenarioManagerId> {
+        v::with_read(|t| {
+            crate::ids::ScenarioManagerId::from_raw(
+                crate::world::view::WorldView::global(t)?.fields().get().mScenarioManager as usize as u64,
+            )
+        })
     }
-    /// One C++ member's value (`EE_SCENARIO_EN_*` on `p`).
-    pub fn en_value(op: u32, p: *mut c_void) -> i64 {
-        en(op, p, 0)
+    pub(crate) fn current_element(kind: u32, index: usize) -> Option<crate::ids::ScenarioElementId> {
+        store::with_manager(current_manager()?, |m| m.lists.list(kind).get(index).copied()).flatten()
     }
-    fn en_ptr(op: u32, p: *mut c_void, a: i64) -> *mut c_void {
-        core::ptr::with_exposed_provenance_mut(en(op, p, a) as usize)
+    fn unit_id(unit: *mut c_void) -> i32 {
+        if unit.is_null() {
+            return -1;
+        }
+        v::read_unit(unit as usize as u64, |unit| unit.rts.mUnitID as i32).unwrap_or(0)
     }
     fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
@@ -319,21 +222,6 @@ pub mod game {
                 use crate::ids::ScenarioMessageId;
                 match op {
                     WorldOp::MsgNew => return crate::scenario::store::new_message().to_raw() as i64,
-                    WorldOp::MsgAdd(arg0) => {
-                        if let Some(id) = ScenarioMessageId::from_raw(arg0 as u64) {
-                            let mgr = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
-                            if let Some(mid) = opt_mgr_id(mgr) {
-                                crate::scenario::store::with_mut(|s| {
-                                    if let Some(copy) = s.message(id).map(|m| m.clone_of()) {
-                                        if let Some(m) = s.manager_mut(mid) {
-                                            m.messages.items.push(copy);
-                                        }
-                                    }
-                                });
-                            }
-                        }
-                        return 0;
-                    }
                     WorldOp::MsgFree(arg0) => {
                         if let Some(id) = ScenarioMessageId::from_raw(arg0 as u64) {
                             crate::scenario::store::remove_message(id);
@@ -349,12 +237,6 @@ pub mod game {
                     WorldOp::EffectNew => {
                         return crate::scenario::store::new_element(lists::EE_SCENARIO_LIST_EFFECTS)
                             .map_or(0, |id| id.to_raw() as i64)
-                    }
-                    WorldOp::EffectAdd(arg0) => {
-                        let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
-                        let eff_p = core::ptr::with_exposed_provenance(arg0 as usize);
-                        ee_scenario_en_round::<G>(m, EE_SCENARIO_MN_ADD_PENDING, eff_p, 0, 0);
-                        return 0;
                     }
                     WorldOp::EffectFree(arg0) => {
                         if let Some(id) = ScenarioElementId::from_raw(arg0 as u64) {
@@ -397,23 +279,13 @@ pub mod game {
                     }
                     _ => {}
                 }
-                let m = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
                 let at = |list: u32, index: i64| {
-                    opt_mgr_id(m())
-                        .and_then(|mid| {
-                            crate::scenario::store::with_manager(mid, |mgr| {
-                                mgr.lists.list(list).get(index as u32 as usize).map_or(0, |id| id.to_raw() as i64)
-                            })
-                        })
-                        .unwrap_or(0)
+                    current_element(list, index as u32 as usize).map_or(0, |id| id.to_raw() as i64)
                 };
-                let find = |list: u32, index: i64| lists::find(&mut LiveLists::new(mgr_id(m())), list, index as i32) as usize as i64;
                 match op {
                     WorldOp::Object(arg0) => return at(lists::EE_SCENARIO_LIST_OBJECTS, arg0),
                     WorldOp::Trigger(arg0) => return at(lists::EE_SCENARIO_LIST_TRIGGERS, arg0),
                     WorldOp::Condition(arg0) => return at(lists::EE_SCENARIO_LIST_CONDITIONS, arg0),
-                    WorldOp::FindObject(arg0) => return find(lists::EE_SCENARIO_LIST_OBJECTS, arg0),
-                    WorldOp::FindCondition(arg0) => return find(lists::EE_SCENARIO_LIST_CONDITIONS, arg0),
                     WorldOp::ReadObjectEvaluate(arg0) => {
                         return ee_scenario_en_object_evaluate::<G>(
                             core::ptr::with_exposed_provenance_mut(arg0 as usize),
@@ -439,8 +311,7 @@ pub mod game {
             if let Some(value) = crate::scenario::world_views::answer(ctx, op, &Look::<G>(std::marker::PhantomData)) {
                 return value;
             }
-            let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-            if let Some(value) = crate::scenario::host_native::world::<G>(ctx, op, &unit_by_id, &manager) {
+            if let Some(value) = crate::scenario::host_native::world::<G>(ctx, op, &unit_by_id) {
                 return value;
             }
             match route(op) {
@@ -452,7 +323,7 @@ pub mod game {
                 },
                 // Read statements are handled above. Unrecognized ones historically returned zero.
                 R::Read | R::Class | R::Object => 0,
-                R::Text => crate::scenario::effect_bindings::text::<G>(ctx, op, || opt_mgr_id(manager())),
+                R::Text => crate::scenario::effect_bindings::text::<G>(ctx, op, current_manager),
                 R::Run if op == WorldOp::ExpandMessage => {
                     expand_message::<G>(ctx.run_mut().expect("effect run"));
                     0
@@ -474,31 +345,13 @@ pub mod game {
             opt_elem_id(effect).and_then(|id| crate::scenario::store::with_effect(id, |e| e.mFields))
         }
         fn area(&self, index: i64) -> Option<crate::ids::ScenarioElementId> {
-            let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-            opt_mgr_id(m).and_then(|mid| {
-                crate::scenario::store::with_manager(mid, |mgr| {
-                    mgr.lists.list(lists::EE_SCENARIO_LIST_AREAS).get(index as u32 as usize).copied()
-                })
-                .flatten()
-            })
+            current_element(lists::EE_SCENARIO_LIST_AREAS, index as u32 as usize)
         }
         fn object(&self, index: i64) -> Option<crate::ids::ScenarioElementId> {
-            let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-            opt_mgr_id(m).and_then(|mid| {
-                crate::scenario::store::with_manager(mid, |mgr| {
-                    mgr.lists.list(lists::EE_SCENARIO_LIST_OBJECTS).get(index as u32 as usize).copied()
-                })
-                .flatten()
-            })
+            current_element(lists::EE_SCENARIO_LIST_OBJECTS, index as u32 as usize)
         }
         fn trigger(&self, index: i64) -> Option<crate::ids::ScenarioElementId> {
-            let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-            opt_mgr_id(m).and_then(|mid| {
-                crate::scenario::store::with_manager(mid, |mgr| {
-                    mgr.lists.list(lists::EE_SCENARIO_LIST_TRIGGERS).get(index as u32 as usize).copied()
-                })
-                .flatten()
-            })
+            current_element(lists::EE_SCENARIO_LIST_TRIGGERS, index as u32 as usize)
         }
         fn change_unit(
             &self,
@@ -521,15 +374,11 @@ pub mod game {
             );
         }
         fn area_center(&self, index: i64) -> i64 {
-            let (x, y) = area_center_tile::<G>(en_ptr(EE_SCENARIO_EN_AREA_AT, std::ptr::null_mut(), index));
+            let (x, y) = area_center_tile::<G>(
+                current_element(lists::EE_SCENARIO_LIST_AREAS, index as usize).map_or_else(null, elem_ptr),
+            );
             crate::scenario::world_route::ee_scenario_pack_xy(x, y)
         }
-    }
-
-    /// The answer of the member `op` (`EE_SCENARIO_EN_*`, e.g. [`EE_SCENARIO_EN_MANAGER`]'s packed manager id) on
-    /// `element` (the editor screens).
-    pub fn element_record(op: u32, element: u64) -> u64 {
-        en(op, core::ptr::with_exposed_provenance_mut(element as usize), 0) as u64
     }
 
     /// `gWorld.GetUnit((unsigned long)id)`'s handle (sm_capture_game.rs).
@@ -791,9 +640,8 @@ pub mod game {
     pub(crate) fn object_write<G: ScenarioGame>(o: *mut c_void, edit: objeval::ObjectEdit) {
         use objeval::ObjectEdit;
         if let ObjectEdit::CopyParent(index) = edit {
-            let parent = manager_list(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0), lists::EE_SCENARIO_LIST_OBJECTS)
-                .get(index)
-                .and_then(|&id| crate::scenario::store::with_object(id, |obj| obj.mUnits.as_slice().to_vec()))
+            let parent = current_element(lists::EE_SCENARIO_LIST_OBJECTS, index)
+                .and_then(|id| store::with_object(id, |obj| obj.mUnits.as_slice().to_vec()))
                 .unwrap_or_default();
             with_object(o, |obj| obj.mUnits.assign(&parent));
             return;
@@ -818,15 +666,8 @@ pub mod game {
     /// The object reads of the record (objeval.rs, placement.rs): a unit count and id of the context's object or of
     /// the manager's object `a`; else None.
     fn object_read(ctx: &crate::scenario::host::ScenarioHostTarget<'_>, op: ScenarioRead) -> Option<i64> {
-        let indexed = |i: i32| {
-            let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
-            elem_ptr(
-                crate::scenario::store::with_manager(mgr_id(m), |mgr| {
-                    mgr.lists.list(lists::EE_SCENARIO_LIST_OBJECTS)[i as usize]
-                })
-                .expect("live manager"),
-            )
-        };
+        let indexed =
+            |i: i32| elem_ptr(current_element(lists::EE_SCENARIO_LIST_OBJECTS, i as usize).expect("live object"));
         let context = || ctx.host().object;
         Some(match op {
             ScenarioRead::ContextUnitCount => with_object(context(), |o| o.mUnits.len() as i64),
@@ -851,19 +692,12 @@ pub mod game {
             // the capture's seed (-1 outside a capture)
             return if active() { G::seed() as i64 } else { -1 };
         }
-        let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         let hctx = ctx.host_mut();
-        crate::scenario::host_native::read::<G>(hctx, op, &unit_by_id, &manager)
+        crate::scenario::host_native::read::<G>(hctx, op, &unit_by_id)
     }
 
     pub(crate) fn host_object(index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
-        let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
-        let id = opt_mgr_id(m).and_then(|mid| {
-            crate::scenario::store::with_manager(mid, |mgr| {
-                mgr.lists.list(lists::EE_SCENARIO_LIST_OBJECTS).get(index as u32 as usize).copied()
-            })
-            .flatten()
-        })?;
+        let id = current_element(lists::EE_SCENARIO_LIST_OBJECTS, index as u32 as usize)?;
         crate::scenario::store::with_object(id, |o| o.mFields)
     }
 
@@ -902,9 +736,8 @@ pub mod game {
         }
     }
 
-    /// The round host over `manager` (`EESMRoundHost`).
-    fn round_host<G: ScenarioGame>(manager: *mut c_void) -> EeScenarioRoundHost<G> {
-        EeScenarioRoundHost::new(mgr_id(manager), None)
+    pub fn round_host<G: ScenarioGame>(manager: crate::ids::ScenarioManagerId) -> EeScenarioRoundHost<G> {
+        EeScenarioRoundHost::new(manager, None)
     }
 
     fn null() -> *mut c_void {
@@ -1008,8 +841,8 @@ pub mod game {
         random: bool,
     ) -> bool {
         let obj_fields = with_object(o, |obj| obj.mFields);
-        let area = en_ptr(EE_SCENARIO_EN_AREA_AT, null(), obj_fields.mArea as i64);
-        let record = (!area.is_null()).then(|| with_area_fields(area, |f| f.record()));
+        let record = current_element(lists::EE_SCENARIO_LIST_AREAS, obj_fields.mArea as usize)
+            .and_then(|id| store::with_area(id, |area| area.mFields.record()));
         let mut ctx = EeScenarioHostContext::default();
         let mut h = host::<G>(&mut ctx);
         let result =
@@ -1058,18 +891,16 @@ pub mod game {
     /// `EESMObject::SetName` (the manager renames the conditions that use the object).
     pub fn ee_scenario_en_object_set_name(o: *mut c_void, name: &[u8]) {
         with_object(o, |obj| obj.mName.assign_bytes(name));
-        let manager = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
-        if !manager.is_null() {
-            lists::rename_object_conditions(&mut LiveLists::new(mgr_id(manager)), o);
+        if let Some(manager) = current_manager() {
+            lists::rename_object_conditions(&mut LiveLists::new(manager), o);
         }
     }
 
     /// `EESMObject::SetParent` (the manager breaks a cycle).
     pub fn ee_scenario_en_object_set_parent(o: *mut c_void, parent: i32) {
         with_object(o, |obj| obj.mFields.mParent = parent as u32);
-        let manager = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
-        if !manager.is_null() {
-            lists::set_parent(&mut LiveLists::new(mgr_id(manager)), o, parent);
+        if let Some(manager) = current_manager() {
+            lists::set_parent(&mut LiveLists::new(manager), o, parent);
         }
     }
 
@@ -1084,7 +915,7 @@ pub mod game {
         mode: i32,
     ) {
         let s = if active() { G::seed() } else { 0 };
-        let id: i32 = if unit.is_null() { -1 } else { en(EE_SCENARIO_EN_UNIT_ID, unit, 0) as i32 };
+        let id: i32 = unit_id(unit);
         {
             let mut ctx = EeScenarioHostContext { unit, ..Default::default() };
             let mut h = host::<G>(&mut ctx);
@@ -1249,26 +1080,6 @@ pub mod game {
         cap::ee_scenario_cap_unit_change::<G>(kind, args, unit, player, upgrade, seed, save_version());
     }
 
-    /// The manager's methods over its round host (`EE_SCENARIO_MN_DESTROY` ..): `effect` the effect of the pending and
-    /// timed ones, `a`, `b` their numbers.
-    pub fn ee_scenario_en_round<G: ScenarioGame>(m: *mut c_void, op: u32, effect: *const c_void, a: i32, b: i32) {
-        let mut h = round_host::<G>(m);
-        match op {
-            EE_SCENARIO_MN_DESTROY => mc::destroy(&mut h),
-            EE_SCENARIO_MN_END_CINEMATIC => cinematic::end_cinematic(&mut h),
-            EE_SCENARIO_MN_EXIT_CINEMATIC => cinematic::exit_cinematic(&mut h),
-            EE_SCENARIO_MN_START_CINEMATIC => cinematic::start_cinematic(&mut h),
-            EE_SCENARIO_MN_APPLY_PENDING => cinematic::apply_pending(&mut h),
-            EE_SCENARIO_MN_MOVE_CAMERA => mc::move_camera_to_start(&mut h),
-            EE_SCENARIO_MN_ADD_PENDING => {
-                add_pending_copy(h.manager, crate::ids::ScenarioElementId::from_raw(effect as usize as u64))
-            }
-            EE_SCENARIO_MN_SET_TIMED_HAS_RUN => mc::set_timed_has_run(&mut h, opt_elem_id(effect.cast_mut()), a != 0),
-            EE_SCENARIO_MN_REPLACE_UNIT => cinematic::replace_unit(&mut h, a, b),
-            _ => {}
-        }
-    }
-
     /// Run this tick with the same difficulty preference for every trigger.
     pub fn update_manager<G: ScenarioGame>(manager: crate::ids::ScenarioManagerId, difficulty: i32) {
         let mut host = EeScenarioRoundHost::<G>::new(manager, Some(difficulty));
@@ -1290,22 +1101,13 @@ pub mod game {
         });
     }
 
-    /// `ShowDialogMessage`, `Prepare` (`EE_SCENARIO_MN_*`).
-    pub fn ee_scenario_en_manager<G: ScenarioGame>(m: *mut c_void, op: u32) {
-        let mut h = round_host::<G>(m);
-        match op {
-            EE_SCENARIO_MN_SHOW_DIALOG => crate::scenario::round::show_dialog(&mut h),
-            EE_SCENARIO_MN_RESET => reset_manager(mgr_id(m)),
-            EE_SCENARIO_MN_PREPARE => {
-                cinematic::unload_media(&mut h, true);
-                let mut ctx = EeScenarioHostContext::default();
-                let mut sh = host::<G>(&mut ctx);
-                lists::prepare_media(&mut LiveLists::new(mgr_id(m)), &mut sh);
-            }
-            _ => {}
-        }
+    pub fn prepare_manager<G: ScenarioGame>(manager: crate::ids::ScenarioManagerId) {
+        let mut h = round_host::<G>(manager);
+        cinematic::unload_media(&mut h, true);
+        let mut ctx = EeScenarioHostContext::default();
+        let mut sh = host::<G>(&mut ctx);
+        lists::prepare_media(&mut LiveLists::new(manager), &mut sh);
     }
-
     /// `EEScenarioManager::ExportText` (`export`) or `ImportTriggerText` (`kind`, `validate`) of the open `file`.
     pub fn transfer_text<F: crate::scenario::text_file::FormatError>(
         m: *mut c_void,
@@ -1379,7 +1181,7 @@ pub mod game {
             area::contains_unit(&mut h, &record)
         };
         if active() {
-            let id: i32 = if unit.is_null() { -1 } else { en(EE_SCENARIO_EN_UNIT_ID, unit, 0) as i32 };
+            let id: i32 = unit_id(unit);
             cap::ee_scenario_cap_area::<G>(a, 0, id, 0, result as i32, 0, 0);
         }
         result
@@ -1421,7 +1223,11 @@ pub mod game {
     /// every read restarting the timer and returning a snapshot.
     pub fn ee_scenario_en_area_tiles<G: ScenarioGame>(a: *mut c_void) -> Vec<[i32; 2]> {
         use crate::scenario::area_fields::EeScenarioAreaPoint;
-        let tick = en(EE_SCENARIO_EN_PHYSICS_TICK, null(), 0) as u32;
+        let tick = v::with_read(|t| {
+            crate::world::view::WorldView::global(t)
+                .and_then(|w| w.physics())
+                .map_or(0, |p| p.get().mCurrentTick as u32)
+        });
         let stale = with_area(a, |area| {
             let count = area.mTiles.len();
             if area.mFields.tiles_stale(count, tick) {
@@ -1459,15 +1265,15 @@ pub mod game {
     /// The scenario manager's areas as the continent manager's `BuildRegions` reads them (`EEAIContinentManager`:
     /// for each area, [`area_fields::region_input`]), with their ids; empty without a manager.
     pub fn region_inputs() -> (Vec<crate::astar::manager::EeScenarioArea>, Vec<i32>) {
-        let manager = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
-        if manager.is_null() {
-            return (Vec::new(), Vec::new());
-        }
-        let n = en(EE_SCENARIO_EN_AREA_COUNT, manager, 0) as usize;
-        (0..n)
-            .map(|i| {
-                let area = en_ptr(EE_SCENARIO_EN_AREA_INDEX, manager, i as i64);
-                let fields = (!area.is_null()).then(|| with_area_fields(area, |f| *f));
+        let Some(mid) = current_manager() else {
+            return Default::default();
+        };
+        let areas =
+            store::with_manager(mid, |m| m.lists.list(lists::EE_SCENARIO_LIST_AREAS).to_vec()).unwrap_or_default();
+        areas
+            .into_iter()
+            .map(|area| {
+                let fields = store::with_area(area, |a| a.mFields);
                 area_fields::region_input(fields.as_ref())
             })
             .unzip()

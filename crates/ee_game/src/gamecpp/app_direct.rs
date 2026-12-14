@@ -164,9 +164,8 @@ pub(crate) fn scenario_prepare() {
     #[cfg(test)]
     unreachable!("no game in the tests");
     #[cfg(not(test))]
-    ee_sim::scenario::entry::ee_scenario_en_manager::<crate::gamecpp::scenario_host::Game>(
-        rec::g_fields().mScenarioManager.cast(),
-        ee_sim::scenario::entry::EE_SCENARIO_MN_PREPARE,
+    ee_sim::scenario::entry::prepare_manager::<crate::gamecpp::scenario_host::Game>(
+        ee_sim::ids::ScenarioManagerId::from_raw(rec::g_fields().mScenarioManager as u64).expect("live manager"),
     );
 }
 
