@@ -301,14 +301,7 @@ pub fn player(
             }
             // was EEPlayer::SuggestRecomputeAllAreaEffects
             crate::units::player_units::EE_UNITS_PLAYER_RECOMPUTE_AREAS => {
-                crate::units::uu_body::game::ee_units_ub_body(
-                    crate::units::uu_body::EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS,
-                    p,
-                    0,
-                    0,
-                    0,
-                    0,
-                );
+                crate::units::uu_body::recompute_area_effects(&mut crate::units::uu_body::game::host(), p);
                 return Some(0);
             }
             EE_UNITS_PLAYER_CLEAR_FOOTPRINT => {

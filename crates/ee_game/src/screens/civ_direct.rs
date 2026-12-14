@@ -156,13 +156,12 @@ pub(crate) fn civh_first_unit(player: i32) -> usize {
     aec_first_unit(player_handle(player as i64))
 }
 
-/// `ee_units_ub_body(EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS, gWorld.mPlayers[player])` (player/tech round 12: was
-/// EECivilizationBuilder.cpp's shim)
+/// Recompute the player's area effects after changing its civilization.
 pub(crate) fn civh_recompute_area_effects(player: i32) {
-    use ee_sim::units::uu_body::game::ee_units_ub_body;
-    use ee_sim::units::uu_body::EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS;
-    // SAFETY: the world's live player, on the simulation thread
-    ee_units_ub_body(EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS, player_handle(player as i64) as u64, 0, 0, 0, 0);
+    ee_sim::units::uu_body::recompute_area_effects(
+        &mut ee_sim::units::uu_body::game::host(),
+        player_handle(player as i64) as u64,
+    );
 }
 
 /// `ee_units_lists_add(gWorld.mPlayers[player]->mLists, EE_UNITS_LISTS_MEDIA, sound)` (an `EESoundObject*` is its

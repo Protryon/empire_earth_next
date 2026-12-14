@@ -338,13 +338,11 @@ mod live {
                         world.unit_classes().handle_at(class as usize)
                     })
                     .unwrap_or(0);
-                    crate::units::uu_body::game::ee_units_ub_body(
-                        crate::units::uu_body::EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY,
+                    crate::units::uu_body::replace_queued_technology(
+                        &mut crate::units::uu_body::game::host(),
                         player(a[0]),
                         cls,
                         100000,
-                        0,
-                        0,
                     );
                 } else {
                     crate::units::host_fwd::player_class_media(
