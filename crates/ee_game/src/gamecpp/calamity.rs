@@ -188,9 +188,7 @@ fn unit_position(u: P) -> Ge3DPoint {
 }
 
 fn location(cx: P) -> GeTransformation {
-    let mut t = GeTransformation::IDENTITY;
-    crate::gamecpp::gameops_direct::cx_location(cx, &[ptr(&mut t)], &[]);
-    t
+    crate::gamecpp::gameops_direct::cx_location(cx)
 }
 
 fn set_transformation(cx: P, t: &GeTransformation) {

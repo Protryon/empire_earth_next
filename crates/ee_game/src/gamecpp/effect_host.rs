@@ -110,9 +110,7 @@ fn unit_position(u: P) -> Ge3DPoint {
 
 /// A complex unit's physical model's location.
 fn cx_location(cx: P) -> GeTransformation {
-    let mut t = GeTransformation::IDENTITY;
-    crate::gamecpp::gameops_direct::cx_location(cx, &[ptr(&mut t)], &[]);
-    t
+    crate::gamecpp::gameops_direct::cx_location(cx)
 }
 
 /// `gWorld.mMap->GetTile(UMFloor(x), UMFloor(y))`.

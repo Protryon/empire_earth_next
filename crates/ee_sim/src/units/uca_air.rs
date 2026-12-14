@@ -2,7 +2,6 @@
 //! Flight operations use a typed host so no world borrow spans a goal or animation callback.
 use crate::ids::AtcId;
 use crate::unit_ids::EEUnitGoalKind as K;
-use crate::units::actions::*;
 use crate::units::cls_air::runway_direction;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -157,120 +156,124 @@ pub fn ground_height<H: UcaRust + ?Sized>(h: &mut H, _class: u64, p: [f32; 3]) -
     }
 }
 
-/// `EELandableActionOperation(op, class, unit, a, airport)`: the landing aircraft's `ActionChanged` operations that
-/// are more than a call (`airport`: FIND_NEAREST_AIRPORT's result, for SET_HOME_BASE_FOUND).
-pub fn landable_op<H: UcaRust + ?Sized>(h: &mut H, op: i32, class: u64, unit: u64, a: i64, airport: &mut u64) -> i64 {
-    match op {
-        EE_UNITS_ACT_APPROACH_CARRIER => h.approach_carrier(class, unit, a != 0),
-        EE_UNITS_ACT_BOARD_CARRIER => {
-            let control = h.traffic(unit);
-            h.remove_plane(control, unit);
-            h.load_at_home(unit);
-            h.set_home(unit, 0);
-            h.edit_unit(unit, UnitEdit::Commandable(true));
-            h.edit_unit(unit, UnitEdit::FlightHeight(0.));
-        }
-        EE_UNITS_ACT_TAKE_OFF_FROM_CARRIER => h.take_off_carrier(class, unit),
-        EE_UNITS_ACT_FIND_NEAREST_AIRPORT => {
-            let control = h.traffic(unit);
-            *airport = h.nearest_airport(control, unit);
-            return i64::from(*airport != 0);
-        }
-        EE_UNITS_ACT_SET_HOME_BASE_FOUND => h.set_home(unit, *airport),
-        EE_UNITS_ACT_APPROACH_LANDING => {
-            if matches!(h.traffic_type(unit), 1 | 3) {
-                let dir = runway_direction(h.home_facing(unit));
-                h.approach_runway(class, unit, dir);
-            } else {
-                h.approach_carrier(class, unit, a != 0);
-            }
-        }
-        EE_UNITS_ACT_SECONDARY_TARGET => {
-            let goal = h.goal(unit);
-            secondary_target(h, class, unit, goal);
-        }
-        EE_UNITS_ACT_TAKEOFF => {
-            let control = h.traffic(unit);
-            if h.home(unit) == 0 {
-                if let Some(first) = h.airport_slot(control, 0) {
-                    if h.container(unit) == 0 {
-                        h.set_home(unit, first);
-                    } else {
-                        let mut index = 0;
-                        while let Some(base) = h.airport_slot(control, index) {
-                            if h.container(unit) == base {
-                                h.set_home(unit, base);
-                            }
-                            index += 1;
-                        }
-                    }
-                    h.return_to_airport(class, unit);
-                } else {
-                    h.kill(unit);
-                }
-            } else if matches!(h.traffic_type(unit), 1 | 3) {
-                let dir = runway_direction(h.home_facing(unit));
-                h.take_off_runway(class, unit, dir);
-            } else {
-                h.take_off_carrier(class, unit);
-            }
-            if h.home(unit) == 0 {
-                return 0;
-            }
-            h.refuel(unit, class);
-            h.takeoff_animation(unit);
-            if let Some(p) = h.waypoint(unit) {
-                let height = h.height_at(class, unit, p);
-                h.edit_unit(unit, UnitEdit::FlightHeight(height));
-            }
-        }
-        EE_UNITS_ACT_QUEUE_LANDING => {
-            let control = h.traffic(unit);
-            return i64::from(h.queue_landing(control, unit));
-        }
-        EE_UNITS_ACT_BOMBER_GROUND_GOAL => {
-            let goal = h.goal(unit);
-            let mut target = [0.; 3];
-            h.drop_location(unit, &mut target);
-            let flag = h.goal_flag(goal);
-            h.attack_ground(unit, target, flag);
-        }
-        EE_UNITS_ACT_INITIAL_ATTACK_HEIGHT => h.edit_unit(unit, UnitEdit::RaiseToCruise(class)),
-        EE_UNITS_ACT_CONTACT_HERE => {
-            let position = h.location(unit);
-            h.edit_unit(unit, UnitEdit::StartContact(position));
-        }
-        EE_UNITS_ACT_LANDABLE_PATH => {
-            let position = h.location(unit);
-            let goal = h.goal(unit);
-            let mut target = [0.0f32; 3];
-            if h.goal_kind(goal) == K::kGoalAttackUnit as u8 {
-                let enemy = h.drop_location(unit, &mut target);
-                let complex = h.complex(enemy);
-                if complex != 0 {
-                    let velocity = h.velocity(complex);
-                    if velocity < -0.0001 || velocity > 0.0001 {
-                        let range = h.range(unit);
-                        if h.hit_distance_squared(unit, enemy) > range * range {
-                            h.destination(unit, goal, &mut target);
-                        }
-                    }
-                }
-            } else {
-                h.destination(unit, goal, &mut target);
-                if h.goal_kind(goal) == K::kGoalExplore as u8 {
-                    target[2] = h.cruise(class);
-                }
-            }
-            h.path_toward(unit, position, target, true);
-        }
-        EE_UNITS_ACT_DEATH_ROLL => death_roll(h, class, unit, false),
-        _ => {}
-    }
-    0
+#[cfg(not(test))]
+pub(crate) fn approach_carrier<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64), landing: bool) {
+    h.approach_carrier(class, unit, landing)
 }
-
-fn death_roll<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64, animal: bool) {
+pub(crate) fn board_carrier<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64)) {
+    let control = h.traffic(unit);
+    h.remove_plane(control, unit);
+    h.load_at_home(unit);
+    h.set_home(unit, 0);
+    h.edit_unit(unit, UnitEdit::Commandable(true));
+    h.edit_unit(unit, UnitEdit::FlightHeight(0.));
+}
+#[cfg(not(test))]
+pub(crate) fn take_off_from_carrier<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64)) {
+    h.take_off_carrier(class, unit)
+}
+pub(crate) fn find_nearest_airport<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64)) -> u64 {
+    let control = h.traffic(unit);
+    h.nearest_airport(control, unit)
+}
+pub(crate) fn set_home_base_found<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64), airport: u64) {
+    h.set_home(unit, airport)
+}
+#[cfg(not(test))]
+pub(crate) fn approach_landing<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64), landing: bool) {
+    if matches!(h.traffic_type(unit), 1 | 3) {
+        let dir = runway_direction(h.home_facing(unit));
+        h.approach_runway(class, unit, dir);
+    } else {
+        h.approach_carrier(class, unit, landing);
+    }
+}
+pub(crate) fn choose_secondary_target<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64)) {
+    let goal = h.goal(unit);
+    secondary_target(h, class, unit, goal);
+}
+pub(crate) fn takeoff<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64)) {
+    let control = h.traffic(unit);
+    if h.home(unit) == 0 {
+        if let Some(first) = h.airport_slot(control, 0) {
+            if h.container(unit) == 0 {
+                h.set_home(unit, first);
+            } else {
+                let mut index = 0;
+                while let Some(base) = h.airport_slot(control, index) {
+                    if h.container(unit) == base {
+                        h.set_home(unit, base);
+                    }
+                    index += 1;
+                }
+            }
+            h.return_to_airport(class, unit);
+        } else {
+            h.kill(unit);
+        }
+    } else if matches!(h.traffic_type(unit), 1 | 3) {
+        let dir = runway_direction(h.home_facing(unit));
+        h.take_off_runway(class, unit, dir);
+    } else {
+        h.take_off_carrier(class, unit);
+    }
+    if h.home(unit) == 0 {
+        return;
+    }
+    h.refuel(unit, class);
+    h.takeoff_animation(unit);
+    if let Some(p) = h.waypoint(unit) {
+        let height = h.height_at(class, unit, p);
+        h.edit_unit(unit, UnitEdit::FlightHeight(height));
+    }
+}
+#[cfg(not(test))]
+pub(crate) fn queue_landing<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64)) -> i64 {
+    let control = h.traffic(unit);
+    i64::from(h.queue_landing(control, unit))
+}
+pub(crate) fn bomber_ground_goal<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64)) {
+    let goal = h.goal(unit);
+    let mut target = [0.; 3];
+    h.drop_location(unit, &mut target);
+    let flag = h.goal_flag(goal);
+    h.attack_ground(unit, target, flag);
+}
+#[cfg(not(test))]
+pub(crate) fn initial_attack_height<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64)) {
+    h.edit_unit(unit, UnitEdit::RaiseToCruise(class))
+}
+#[cfg(not(test))]
+pub(crate) fn contact_here<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64)) {
+    let position = h.location(unit);
+    h.edit_unit(unit, UnitEdit::StartContact(position));
+}
+#[cfg(not(test))]
+pub(crate) fn landable_path<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64)) {
+    let position = h.location(unit);
+    let goal = h.goal(unit);
+    let mut target = [0.0f32; 3];
+    if h.goal_kind(goal) == K::kGoalAttackUnit as u8 {
+        let enemy = h.drop_location(unit, &mut target);
+        let complex = h.complex(enemy);
+        if complex != 0 {
+            let velocity = h.velocity(complex);
+            if velocity < -0.0001 || velocity > 0.0001 {
+                let range = h.range(unit);
+                if h.hit_distance_squared(unit, enemy) > range * range {
+                    h.destination(unit, goal, &mut target);
+                }
+            }
+        }
+    } else {
+        h.destination(unit, goal, &mut target);
+        if h.goal_kind(goal) == K::kGoalExplore as u8 {
+            target[2] = h.cruise(class);
+        }
+    }
+    h.path_toward(unit, position, target, true);
+}
+pub(crate) fn death_roll<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64, animal: bool) {
     if let Some(model) = h.physics_model(class).filter(|&m| animal || matches!(m, 1 | 10)) {
         let yaw = h.angular_velocity(unit).yaw;
         let roll = h.compute_roll(model, unit, yaw);
@@ -618,11 +621,6 @@ pub(crate) mod game {
         if let Some((position, instruction)) = flight {
             fly_off_map(&mut Game::default(), class, unit, position, instruction);
         }
-    }
-
-    /// Safe internal entry for `EELandableActionOperation`.
-    pub(crate) fn landable_op_call(objs: (u64, u64), mode: i32, c: i64, slot: &mut u64) -> i64 {
-        landable_op(&mut Game::default(), mode, objs.0, objs.1, c, slot)
     }
 }
 

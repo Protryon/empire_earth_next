@@ -196,14 +196,6 @@ pub(crate) fn uc_view(
         (Kind::Shots, EE_UNITS_UCS_SET_CONTACT_LOCATION) => Some((unit, UnitEdit::Contact(point(f)))),
         (Kind::Shots, EE_UNITS_UCS_SET_FLIGHT_TIME) => Some((unit, UnitEdit::FlightTime(b as i32))),
         (Kind::Shots, EE_UNITS_UCS_FULL_SPEED) => Some((unit, UnitEdit::FullSpeed)),
-        (_, EE_UNITS_UC_STOP) => Some((a, UnitEdit::Velocity(0.0))),
-        (_, EE_UNITS_UC_SET_VELOCITY_OF) => Some((a, UnitEdit::Velocity(f[0]))),
-        (_, EE_UNITS_UC_SET_ORIENTATION) => Some((a, UnitEdit::Orientation(orientation(f)))),
-        (_, EE_UNITS_UC_SET_HEAL_HANDLE) => Some((unit, UnitEdit::HealEffect(b as u32))),
-        (_, EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER) => Some((unit, UnitEdit::CamouflageTimer(b as u32))),
-        (_, EE_UNITS_UC_CLEAR_SPECIAL) => Some((unit, UnitEdit::ClearSpecial)),
-        (_, EE_UNITS_UC_SET_WAKE_TIMER) => Some((unit, UnitEdit::WakeTimer(b as i32))),
-        (_, EE_UNITS_UC_SET_TURRET_ANGLE) => Some((unit, UnitEdit::TurretAngle(b as usize, f[0]))),
         _ => None,
     };
     if let Some((target, edit)) = edit {
@@ -447,14 +439,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UC_HEAL_HANDLE => i64::from(u()?.heal_effect()),
         // ProduceUnit's (a a class or a unit)
-        EE_UNITS_UC_CLASS_UNIT_TYPE => long(oc()?.unit_type() as u32 as i32),
-        EE_UNITS_UC_CLASS_POPULATION_COST => long(oc()?.unit_class().fields.mWeight),
-        EE_UNITS_UC_CLASS_CATEGORY | EE_UNITS_UC_CLASS_CATEGORY_FIELD => oc()?.category() as i64,
-        EE_UNITS_UC_CLASS_AIR_TRAFFIC => long(oc()?.unit_class().fields.mAirTrafficType),
-        EE_UNITS_UC_CLASS_WEIGHT => long(oc()?.unit_class().fields.mWeight),
         EE_UNITS_UC_CARGO_ROOM => long(u()?.complex_fields().mCargoRoom),
-        EE_UNITS_UC_CLASS_FAMILY => oc()?.family() as i64,
-        EE_UNITS_UC_THIS_UNIT_TYPE => cls()?.unit_type() as i64,
         // round 9's bodies'
         EE_UNITS_UC_R_LINE_OF_SIGHT => {
             let u = u()?;
@@ -462,11 +447,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             f[0] = sight + u.sight();
             0
         }
-        EE_UNITS_UC_R_CRUISE_ALTITUDE => {
-            f[0] = cls()?.unit_class().fields.mCruiseAltitude;
-            0
-        }
-        EE_UNITS_UC_R_CATEGORY => cls()?.category() as i64,
         EE_UNITS_UC_R_HEIGHT | EE_UNITS_UC_HEIGHT_FIELD => {
             f[0] = u()?.height();
             0
@@ -500,8 +480,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UC_R_CAMOUFLAGE_TIMER => ulong(u()?.complex_fields().mCamouflageTimer),
         EE_UNITS_UC_R_TERRAIN_OF | EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
-        EE_UNITS_UC_CLASS_DOMAINS => i64::from(oc()?.unit_class().fields.mDomains),
-        EE_UNITS_UC_TILE_SIZE => cls()?.tile_size(),
         EE_UNITS_UC_ACTIVE_GOAL => o()?.active_goal_handle() as i64,
         EE_UNITS_UC_GOAL_STATE => o()?.goal_handle() as i64,
         EE_UNITS_UC_CREATION_SOUND => o()?.stats()?.links().mCreationSound.raw() as i64,
@@ -515,7 +493,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_COMMAND_KIND | EE_UNITS_UC_COMMAND_TYPE => i64::from(u()?.command_type()),
         // UpdateAnimal's
         EE_UNITS_UC_FRAME => u()?.model_frame() as i64,
-        EE_UNITS_UC_HAS_PHYSICS_MODEL => i64::from(!cls()?.links().mPhysicsModel.is_null()),
         // RefreshSound's
         EE_UNITS_UC_HAS_SOUND => i64::from(u()?.complex_fields().mSound.is_some()),
         EE_UNITS_UC_TICKS_DONE => ulong(physics_saved(&world()?)?.mNumTicksDone),
@@ -530,13 +507,9 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         // the creations', launches' and deaths'
-        EE_UNITS_UC_IS_COMPLEX => long(cls()?.unit_class().fields.mIsComplex),
-        EE_UNITS_UC_PITCHES => i64::from(cls()?.unit_class().fields.mPitchesWithTerrain),
-        EE_UNITS_UC_ROLLS => i64::from(cls()?.unit_class().fields.mRollsWithTerrain),
         EE_UNITS_UC_WORLD_MAP => world()?.map().map_or(0, |m| m.handle() as i64),
         EE_UNITS_UC_PLAYER_AT => world()?.player(b as usize).map_or(0, |p| p.handle() as i64),
         EE_UNITS_UC_ATTACHED_EFFECT => cls()?.links().mAttachedEffect.raw() as i64,
-        EE_UNITS_UC_CLASS_TILE_SIZE => oc()?.tile_size(),
         EE_UNITS_UC_PLAYER_ID => i64::from(x.op()?.id()),
         EE_UNITS_UC_REMAINS_CLASS => crate::world::unit_class::class_id_to_handle(cls()?.links().mRemainsClass) as i64,
         EE_UNITS_UC_PROJECTILE_CLASS => cls()?.projectile_class_handle() as i64,
@@ -546,7 +519,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_SPECIAL_ATTACK => i64::from(u()?.complex_fields().mIsSpecialAttack),
-        EE_UNITS_UC_HAS_SPECIAL_ATTACK => i64::from(cls()?.unit_class().fields.mHasSpecialAttack),
         EE_UNITS_UC_WEAPON_TAG => ulong(u()?.complex_fields().mWeaponTagPoint),
         EE_UNITS_UC_STATS_SCALE | EE_UNITS_UC_STATS_SCALE_FIELD => {
             f[0] = u()?.stats()?.scale();
@@ -574,7 +546,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_SOUND_INSTANCE => crate::ids::SoundInstanceHandle::opt_raw(u()?.complex_fields().mSound) as i64,
-        EE_UNITS_UC_IS_HORSE => i64::from(cls()?.unit_class().fields.mIsHorse),
         EE_UNITS_UC_TURRET_RATE => {
             f[0] = u()?.stats()?.upgrade().fields.mTurretMaxAngularVelocity;
             0
@@ -604,7 +575,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_RELATED_CLASS => {
             crate::world::unit_class::class_id_to_handle(cls()?.links().related_class(b as usize)) as i64
         }
-        EE_UNITS_UC_CLASS_TYPE_FIELD => oc()?.unit_type() as i64,
         EE_UNITS_UC_EFFECT_AT => cls()?.effect_handle(b as usize) as i64,
         EE_UNITS_UC_CLEAR_AI_SCRIPT => {
             with_links_mut(&cls()?, |l| l.mAIScript = crate::world::unit_class_fields::AiScriptHandle::NONE);

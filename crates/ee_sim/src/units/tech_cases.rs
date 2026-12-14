@@ -230,17 +230,16 @@ pub(crate) fn ucp(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
     })
 }
 
-/// The buildings' host's statement `op` (EEUnitClassBuildings.cpp `ee_units_ucb_host`), then the class host's.
-pub(crate) fn ucb(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
-    use crate::units::ucb_gate::{EE_UNITS_UCB_SPACE_GATES, EE_UNITS_UCB_TECH_CLASS};
-    Some(match op {
-        EE_UNITS_UCB_TECH_CLASS => class_table(node_class(node_of(a as usize, b)))? as i64,
-        EE_UNITS_UCB_SPACE_GATES => i64::from(
-            available(node_of(a as usize, T::kTechGateSpace as i64))
-                && class_unit_type(b as usize)? != crate::unit_ids::EEUnitTypeID::kUnitTypeGatePalisades as i64,
-        ),
-        _ => return uc(op, unit, a),
-    })
+#[cfg(not(test))]
+pub(crate) fn gate_class(player: u64, technology: i32) -> u64 {
+    class_table(node_class(node_of(player as usize, technology.into())))
+        .map_or_else(|| crate::units::uc_host_fwd::technology_class(player, technology), |k| k as u64)
+}
+#[cfg(not(test))]
+pub(crate) fn space_gates(player: u64, class: u64) -> bool {
+    available(node_of(player as usize, T::kTechGateSpace as i64))
+        && class_unit_type(class as usize)
+            .is_some_and(|kind| kind != crate::unit_ids::EEUnitTypeID::kUnitTypeGatePalisades as i64)
 }
 
 /// The fighters of the air host (EEUnitClassAir.cpp `kUcaFighters`).
@@ -253,24 +252,13 @@ pub(crate) fn carrier_fighter(player: i32, priority: usize) -> Option<usize> {
     (available(node) && fields(node).mIsAllowed).then(|| node_class(node) as usize)
 }
 
-/// Technology operations during doppelganger repair.
-pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
-    use crate::units::dop_repair::{
-        EE_UNITS_DOP_NODE_CLASS_MISSING, EE_UNITS_DOP_NODE_DISALLOW, EE_UNITS_DOP_NODE_KIND, EE_UNITS_DOP_TECH_NODE,
-    };
-    Some(match op {
-        EE_UNITS_DOP_TECH_NODE => h(node_of(unit_player(unit)?, b)),
-        EE_UNITS_DOP_NODE_CLASS_MISSING => {
-            let c = node_class(nd(a));
-            i64::from(c < 0 || class_table(c)? == 0)
-        }
-        EE_UNITS_DOP_NODE_DISALLOW => {
-            update(nd(a), |f| f.mIsAllowed = false);
-            0
-        }
-        EE_UNITS_DOP_NODE_KIND => data(nd(a)).mKind as i64,
-        _ => return None,
-    })
+/// A missing technology drops the order. A missing class only disallows the node.
+pub(crate) fn repair_technology(unit: u64, tech: i32, check_class: bool) -> bool {
+    let Some(node) = unit_player(unit).and_then(|player| node_of(player, i64::from(tech))) else { return false };
+    if check_class && class_table(node_class(Some(node))).unwrap_or(0) == 0 {
+        to::with_node_mut(node, |f| f.mIsAllowed = false);
+    }
+    true
 }
 
 /// The active group host's statement `op` (EEActiveGroup.cpp `ee_units_ag_host`).
@@ -280,10 +268,8 @@ pub(crate) fn ag(op: i32, a: u64, b: u64) -> Option<i64> {
         .then(|| Some(i64::from(contains(nd(a), class_unit_type(unit_class(b)?)?))))?
 }
 
-/// Ghost technology queries.
-pub(crate) fn ghost(op: i32, a: u64, b: i64) -> Option<i64> {
-    (op == crate::units::ghost_make::EE_UNITS_GHOST_TECH_CLASS)
-        .then(|| Some(class_table(node_class(node_of(a as usize, b)))? as i64))?
+pub(crate) fn wall_class(player: u64, tech: i64) -> u64 {
+    class_table(node_class(node_of(player as usize, tech))).unwrap_or(0) as u64
 }
 
 /// Unit helper technology operations.

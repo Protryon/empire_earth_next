@@ -283,7 +283,7 @@ fn wonder_timers_and_resources() {
     assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_SET_CLOAKED, 30, 90, 0)));
     reset_wonder_timers(&mut w, 1, 2);
     assert_eq!(w.calls.iter().filter(|c| *c == &(EE_UNITS_PLAYER_BODY_SET_CLOAKED, 30, 555, 0)).count(), 2);
-    assert_eq!(run(&mut w, 1, EE_UNITS_PLAYER_REST_WONDER_TIME, 0, 0, 0), 100);
+    assert_eq!(wonder_time(&mut w, 1, 0), 100);
     set_all_resources(&mut w, 1, 7);
     assert_eq!(w.saved.as_deref().unwrap().mResourceCaps, [0, 0, 7, 7, 7, 7, 7]);
 }

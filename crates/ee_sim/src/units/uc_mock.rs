@@ -10,6 +10,11 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub volcano_missing: bool,
+    pub eruption: Option<(u64, [f32; 3])>,
+    pub creation: crate::units::uc_create::ClassProfile,
+    pub related: BTreeMap<u64, crate::units::uc_create::ClassProfile>,
+    pub creation_reads: Vec<(usize, u64)>,
     /// Number of host calls completed at each edit, target handle and value.
     pub edits: Vec<(usize, u64, UnitEdit)>,
     pub class_media: Vec<(u64, u64)>,
@@ -36,6 +41,56 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn related_type(mut self, class: u64, unit_type: i64) -> Self {
+        self.related.entry(class).or_default().unit_type = unit_type;
+        self
+    }
+    pub fn tile_size(mut self, size: i32) -> Self {
+        self.creation.tile_size = size;
+        self
+    }
+    pub fn weight(mut self, weight: i32) -> Self {
+        self.creation.weight = weight;
+        self
+    }
+    pub fn family(mut self, family: i64) -> Self {
+        self.creation.family = family;
+        self
+    }
+    pub fn cruise(mut self, altitude: f32) -> Self {
+        self.creation.cruise = altitude;
+        self
+    }
+    pub fn physics(mut self) -> Self {
+        self.creation.physics = true;
+        self
+    }
+
+    pub fn orientation(&self, unit: u64) -> ee_base::math::types::GeOrientation {
+        self.edits
+            .iter()
+            .find_map(|&(_, target, edit)| match edit {
+                UnitEdit::Orientation(value) if target == unit => Some(value),
+                _ => None,
+            })
+            .expect("orientation edit")
+    }
+    pub fn complex(mut self, complex: i32) -> Self {
+        self.creation.complex = complex;
+        self
+    }
+    pub fn unit_type(mut self, unit_type: i64) -> Self {
+        self.creation.unit_type = unit_type;
+        self
+    }
+    pub fn pitch(mut self) -> Self {
+        self.creation.pitch = true;
+        self
+    }
+    pub fn domains(mut self, domains: u8) -> Self {
+        self.creation.domains = domains;
+        self
+    }
     pub fn edited(&self, unit: u64, change: UnitEdit) -> bool {
         self.edits.iter().any(|&(_, target, edit)| target == unit && edit == change)
     }
@@ -82,6 +137,10 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
+        self.creation_reads.push((self.log.len(), class));
+        self.related.get(&class).copied().unwrap_or(self.creation)
+    }
     fn terrain_tilt(
         &mut self,
         map: u64,

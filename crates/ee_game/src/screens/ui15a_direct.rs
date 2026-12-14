@@ -49,7 +49,6 @@ mod sys {
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
     pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest_f;
-    pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
     pub(crate) use ee_sim::units::ucp_people::game::ee_units_ucp_can_convert;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
@@ -1211,16 +1210,12 @@ pub(crate) fn mff_write_bool(file: usize, value: bool) -> i64 {
 }
 
 pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
-    let [x, y] = geometry::WALL_TILE.get();
-    let packed = (x as u32 as i64) | ((y as u32 as u64) << 32) as i64;
-    let out = direction.0;
-    sys::ee_units_ucb_gate(
-        ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_FIND_GATE_WALL,
-        (0, 0),
-        (0, packed, 0),
-        0.0,
-        Some(out),
-    ) != 0
+    use ee_sim::units::ucb_gate::{self, game::GameG};
+    let Some(dir) = ucb_gate::find_gate_wall(&mut GameG, geometry::WALL_TILE.get()).filter(|d| *d >= 0) else {
+        return false;
+    };
+    *direction.0 = dir as i32;
+    true
 }
 
 pub(crate) fn mf_preview_placement_mouse() {

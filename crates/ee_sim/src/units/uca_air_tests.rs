@@ -363,49 +363,48 @@ fn ground_height_is_never_below_sea_level() {
 #[test]
 fn the_carrier_boards_its_plane_in_order() {
     let mut h = Flight { traffic: true, ..Default::default() };
-    landable_op(&mut h, EE_UNITS_ACT_BOARD_CARRIER, 1, 2, 0, &mut 0);
+    board_carrier(&mut h, (1, 2));
     assert_eq!(h.events, [Traffic, Remove, Load, Home(0), Commandable(true), Height(0.)]);
 }
 
 #[test]
 fn the_nearest_airport_is_kept_for_the_next_operation() {
     let mut h = Flight { nearest: 44, ..Default::default() };
-    let mut airport = 0;
-    assert_eq!(landable_op(&mut h, EE_UNITS_ACT_FIND_NEAREST_AIRPORT, 1, 2, 0, &mut airport), 1);
+    let airport = find_nearest_airport(&mut h, (1, 2));
     assert_eq!(airport, 44);
-    landable_op(&mut h, EE_UNITS_ACT_SET_HOME_BASE_FOUND, 1, 2, 0, &mut airport);
+    set_home_base_found(&mut h, (1, 2), airport);
     assert_eq!(h.events, [Traffic, Home(44)]);
 }
 
 #[test]
 fn a_takeoff_without_a_home_base_finds_its_container_airport() {
     let mut h = Flight { traffic: true, container: 51, slots: vec![50, 51], ..Default::default() };
-    landable_op(&mut h, EE_UNITS_ACT_TAKEOFF, 1, 2, 0, &mut 0);
+    takeoff(&mut h, (1, 2));
     assert_eq!(h.events, [Traffic, Home(51), Return]);
 }
 
 #[test]
 fn a_takeoff_from_a_runway_sets_flight_ammunition_and_height() {
     let mut h = Flight { home: 50, traffic_type: 3, facing: 2, height: 4.5, ..Default::default() };
-    landable_op(&mut h, EE_UNITS_ACT_TAKEOFF, 1, 2, 0, &mut 0);
+    takeoff(&mut h, (1, 2));
     assert_eq!(h.events, [Traffic, Takeoff((1, 0)), Refuel, Animation, Height(4.5)]);
 }
 
 #[test]
 fn a_secondary_target_near_the_first_is_taken() {
     let mut h = Flight { kind: K::kGoalAttackUnit as u8, target: 30, tile: [4, 5], nearby: 31, ..Default::default() };
-    landable_op(&mut h, EE_UNITS_ACT_SECONDARY_TARGET, 1, 2, 0, &mut 0);
+    choose_secondary_target(&mut h, (1, 2));
     assert_eq!(h.events, [Search([4, 5], 3.), Attack(8, 31)]);
     h.nearby = 0;
     h.events.clear();
-    landable_op(&mut h, EE_UNITS_ACT_SECONDARY_TARGET, 1, 2, 0, &mut 0);
+    choose_secondary_target(&mut h, (1, 2));
     assert_eq!(h.events, [Search([4, 5], 3.), NewLocation([4.5, 5.5, 0.], true), SetGoal(60), Start(0), Changed]);
 }
 
 #[test]
 fn the_death_roll_copies_the_yaw_into_the_roll() {
     let mut h = Flight::default();
-    landable_op(&mut h, EE_UNITS_ACT_DEATH_ROLL, 1, 2, 0, &mut 0);
+    death_roll(&mut h, 1, 2, false);
     assert!(matches!(
         h.base.edits.as_slice(),
         [
@@ -428,7 +427,7 @@ fn a_bomb_lands_on_a_target_right_below() {
 #[test]
 fn bomber_retargets_ground_with_the_original_goal_flag() {
     let mut h = Flight { kind: K::kGoalAttackUnit as u8, drop_at: [3., 4., 5.], ..Default::default() };
-    landable_op(&mut h, EE_UNITS_ACT_BOMBER_GROUND_GOAL, 1, 2, 0, &mut 0);
+    bomber_ground_goal(&mut h, (1, 2));
     assert_eq!(h.events, [Drop, Ground(2, [3., 4., 5.], true)]);
 }
 #[test]
