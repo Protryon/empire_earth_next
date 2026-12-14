@@ -20,19 +20,15 @@ use crate::units::player_save::{EeUnitsPlayerSaveIo, SaveCtx};
 use crate::units::save_prim::SaveIo;
 use std::ffi::c_void;
 
-/// Allocates owned [`EeUnitsPlayerLists`] directly on `Player`, installing its transitional pointer.
+/// Allocates owned [`EeUnitsPlayerLists`] directly on `Player`.
 #[cfg(not(test))]
 pub(crate) fn alloc_for_player_in(pl: &mut crate::world::Player) -> Option<Box<EeUnitsPlayerLists>> {
-    let mut boxed = Box::new(EeUnitsPlayerLists::default());
-    let ptr = std::ptr::from_mut(&mut *boxed);
-    pl.objects.mLists = crate::units::player_objects::PlayerListsHandle::from_ptr(ptr);
-    pl.lists.replace(boxed)
+    pl.lists.replace(Box::default())
 }
 
-/// Frees the owned [`EeUnitsPlayerLists`] on `Player` and clears its transitional pointer.
+/// Frees the owned [`EeUnitsPlayerLists`] on `Player`.
 #[cfg(not(test))]
 pub(crate) fn free_for_player_in(pl: &mut crate::world::Player) -> Option<Box<EeUnitsPlayerLists>> {
-    pl.objects.mLists = crate::units::player_objects::PlayerListsHandle::NONE;
     pl.lists.take()
 }
 
@@ -114,7 +110,7 @@ impl ListReferences for Vec<RefChange> {
 #[derive(Debug, Default)]
 pub struct EeUnitsPlayerLists {
     pub lists: [Vec<u64>; LISTS],
-    pub off_map: Vec<Box<EeUnitsOffMapInfo>>,
+    pub off_map: Vec<EeUnitsOffMapInfo>,
     /// `mMediaWarnings` (`DumpMedia`'s lines)
     pub warnings: Vec<std::ffi::CString>,
 }
@@ -271,19 +267,19 @@ impl EeUnitsPlayerLists {
             return;
         }
         h.change(RefChange::Retain(ListReference::Unit(unit)));
-        self.off_map.push(Box::new(EeUnitsOffMapInfo {
+        self.off_map.push(EeUnitsOffMapInfo {
             mLocation: [x, y],
             mUnit: RtsUnitHandle::from_raw(unit as usize),
             mTime: time,
             mReason: 0,
-        }));
+        });
     }
     /// `GetOffMapInfo`: the last record of `unit` (none for 0).
     pub fn off_map_find(&mut self, unit: u64) -> Option<&mut EeUnitsOffMapInfo> {
         if unit == 0 {
             return None;
         }
-        self.off_map.iter_mut().rev().find(|r| r.mUnit.raw() as u64 == unit).map(|b| &mut **b)
+        self.off_map.iter_mut().rev().find(|r| r.mUnit.raw() as u64 == unit)
     }
     /// `RemoveOffMapUnit`: the last record of `unit` deleted (its reference released).
     pub fn off_map_remove(&mut self, h: &mut dyn ListReferences, unit: u64) {
@@ -413,12 +409,6 @@ fn flush(changes: Vec<RefChange>) {
     for change in changes {
         Game.change(change);
     }
-}
-
-/// Player `p`'s lists (its `mLists`).
-#[cfg(not(test))]
-pub fn player_lists(p: u64) -> *mut EeUnitsPlayerLists {
-    crate::units::player::with_player(p, |pl| pl.objects.mLists.as_ptr()).unwrap_or(std::ptr::null_mut())
 }
 
 /// Resolve the player and its area tables in the same world borrow. No
@@ -595,11 +585,6 @@ impl FakeLists {
     }
 }
 
-/// New, empty lists (the constructors').
-pub fn ee_units_lists_new() -> *mut EeUnitsPlayerLists {
-    Box::into_raw(Box::default())
-}
-
 /// [`EeUnitsPlayerLists::add`]
 pub fn ee_units_lists_add(l: &mut EeUnitsPlayerLists, list: u32, value: u64) -> bool {
     l.add(&mut Game, list, value)
@@ -613,11 +598,6 @@ pub fn ee_units_lists_len(l: &EeUnitsPlayerLists, list: u32) -> usize {
 /// Entry `i` (0 past the end).
 pub fn ee_units_lists_at(l: &EeUnitsPlayerLists, list: u32, i: usize) -> u64 {
     l.lists.get(list as usize).and_then(|v| v.get(i)).copied().unwrap_or(0)
-}
-
-/// `GetOffMapInfo(unit)`: the record (null none), live until the next off-map call.
-pub fn ee_units_off_map_info(l: &mut EeUnitsPlayerLists, unit: u64) -> *mut EeUnitsOffMapInfo {
-    l.off_map_find(unit).map_or(std::ptr::null_mut(), |r| r as *mut EeUnitsOffMapInfo)
 }
 
 /// An off-map records' operation.
@@ -672,7 +652,7 @@ impl EeUnitsPlayerLists {
             }
             OffMapFile::Resize => {
                 self.off_map.clear();
-                self.off_map.resize_with(io.i.max(0) as usize, Box::default);
+                self.off_map.resize_with(io.i.max(0) as usize, Default::default);
                 0
             }
             OffMapFile::Load(index) => self.off_map.get_mut(index as usize).map_or(0, |r| off_map_load(r, &mut file)),

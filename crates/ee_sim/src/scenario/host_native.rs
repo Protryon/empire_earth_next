@@ -674,7 +674,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                             return 0;
                         };
                         if op == EE_SCENARIO_WX_OFF_MAP_INFO {
-                            crate::units::player_lists::ee_units_off_map_info(lists, c) as i64
+                            i64::from(lists.off_map_find(c).is_some())
                         } else {
                             if let Some(info) = lists.off_map_find(c) {
                                 info.mReason = 2;

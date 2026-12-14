@@ -9,7 +9,6 @@
 
 #![allow(non_snake_case)]
 
-use super::player_lists::EeUnitsPlayerLists;
 use crate::units::obj_fields::EeCxxPlayer;
 use crate::wide_text::WideText;
 use crate::world::unit_fields::{
@@ -28,8 +27,6 @@ pub(crate) use crate::world::unit_class_fields::define_opaque_handle as define_p
 define_player_handle! {
     /// Opaque handle to a player's linked `EEUnit` (`mFirstUnit`, `mLastUnit`).
     UnitPtrHandle => EeCxxUnit;
-    /// Opaque handle to `EeUnitsPlayerLists`.
-    PlayerListsHandle => EeUnitsPlayerLists;
     /// Opaque handle to a player hot-key `EEGroup`.
     GroupHandle => EeCxxGroup;
     /// Opaque handle to a `EEComputerPlayer`.
@@ -92,8 +89,6 @@ pub struct EeUnitsPlayerObjects {
     /// its units, linked through `RTSUnit::mNext` (`RTSPlayer::RemoveKilledUnits` fixes both ends)
     pub mFirstUnit: UnitPtrHandle,
     pub mLastUnit: UnitPtrHandle,
-    /// the private lists (player_lists.rs; made by the constructors, freed by the destructor)
-    pub mLists: PlayerListsHandle,
     /// the saved (hot-key) groups, indexed by a byte
     pub mGroups: [GroupHandle; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
     /// non-null for a computer player (its `EEComputerPlayer`), for a human player (itself; player/tech round 9:
@@ -129,7 +124,6 @@ impl Default for EeUnitsPlayerObjects {
         EeUnitsPlayerObjects {
             mFirstUnit: UnitPtrHandle::NONE,
             mLastUnit: UnitPtrHandle::NONE,
-            mLists: PlayerListsHandle::NONE,
             mGroups: [GroupHandle::NONE; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
             mComputerPlayer: ComputerPlayerHandle::NONE,
             mHumanPlayer: HumanPlayerHandle::NONE,

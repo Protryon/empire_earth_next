@@ -47,7 +47,7 @@ impl PlayerFile<'_> {
         })
     }
     fn save_off_map(&self, index: u32) -> i32 {
-        let record = with_player_lists(self.player, |lists| lists.off_map.get(index as usize).map(|r| **r)).flatten();
+        let record = with_player_lists(self.player, |lists| lists.off_map.get(index as usize).copied()).flatten();
         record.map_or(OK, |r| off_map_save_one(&r, SaveCtx(self.file.file).as_ptr()))
     }
     fn unit_file(&self, unit: u64, reading: bool) -> i32 {
@@ -255,7 +255,7 @@ impl PlayerArchive for PlayerFile<'_> {
     fn resize_off_map(&mut self, value: u32) {
         with_lists_mut(self.player, |l| {
             l.off_map.clear();
-            l.off_map.resize_with(value as usize, Box::default);
+            l.off_map.resize_with(value as usize, Default::default);
         });
     }
     fn offmap_count(&mut self) -> u32 {

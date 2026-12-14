@@ -298,14 +298,6 @@ mod stubs {
         unreachable!("PlDeselect: no C++ in the tests")
     }
 
-    pub(crate) fn pl_off_map_info(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("PlOffMapInfo: no C++ in the tests")
-    }
-
-    pub(crate) fn off_map_set_reason(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("OffMapSetReason: no C++ in the tests")
-    }
-
     pub(crate) fn pl_load_class_media(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("PlLoadClassMedia: no C++ in the tests")
     }
@@ -554,7 +546,6 @@ mod imp {
     use ee_sim::units::group_host::ee_units_group_tell;
     use ee_sim::units::group_host::ee_units_selection;
     use ee_sim::units::player_kind::ee_units_player_pay;
-    use ee_sim::units::player_lists::ee_units_off_map_info;
     use ee_sim::units::player_units::ee_units_player_units;
     use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
     use ee_sim::units::uck_kinds::game::ee_units_uck_call;
@@ -1512,29 +1503,6 @@ mod imp {
             false,
         );
         0
-    }
-
-    /// `PlOffMapInfo`.
-    #[allow(unused_variables)]
-    pub(crate) fn pl_off_map_info(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        ee_units_off_map_info(
-            super::super::records::at_head_mut(super::super::pobj(p).mLists.as_ptr() as usize, 0),
-            a[0] as u64,
-        ) as i64
-    }
-
-    /// `OffMapSetReason`.
-    #[allow(unused_variables)]
-    pub(crate) fn off_map_set_reason(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                at::<ee_sim::units::player_lists::EeUnitsOffMapInfo>(p as i64).mReason = l(a[0]);
-                0
-            }
-        }
     }
 
     /// `PlLoadClassMedia`.

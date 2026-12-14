@@ -184,6 +184,8 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
         record.town.mTownID = 16;
         p.lists = Some(Box::default());
         p.lists.as_mut().unwrap().lists[EE_UNITS_LISTS_TOWNS as usize].extend([0, town]);
+        let view = crate::world::PlayerView::from_player(&p);
+        assert_eq!(view.list(EE_UNITS_LISTS_TOWNS), &[0, town]);
         (world.register_unplaced_player(p), town)
     });
     let center_x = |index| with_player_town(player, index, |area| area.hull_center.x);

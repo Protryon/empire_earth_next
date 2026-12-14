@@ -1182,16 +1182,7 @@ impl<'t> PlayerView<'t> {
     }
     /// The player's Rust list `list` (`mLists`, ee_units player_lists.rs; empty without one)
     pub fn list(&self, list: u32) -> &[u64] {
-        // a live player's lists (made by its constructor, freed by its destructor) or 0
-        let lists = self.player().objects.mLists;
-        if lists.is_null() {
-            return &[];
-        }
-        Record::<'t, crate::units::player_lists::EeUnitsPlayerLists>::at(lists.raw(), 0)
-            .get()
-            .lists
-            .get(list as usize)
-            .map_or(&[], Vec::as_slice)
+        self.player().lists.as_deref().and_then(|lists| lists.lists.get(list as usize)).map_or(&[], Vec::as_slice)
     }
     fn list_at(&self, list: u32, i: usize) -> u64 {
         self.list(list).get(i).copied().unwrap_or(0)
