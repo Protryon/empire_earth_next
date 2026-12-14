@@ -3,8 +3,6 @@
 // c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
-
 use crate::scenario::round::camera_step;
 pub trait ManagerOps: crate::scenario::cinematic::Media {
     fn delete_list(&mut self, kind: u32);
