@@ -151,7 +151,6 @@ pub(crate) use game::*;
 
 #[cfg(not(test))]
 pub mod game {
-    use std::ffi::c_void;
 
     use super::super::herd::{self, EeHerdIo};
     use super::*;
@@ -204,7 +203,6 @@ pub mod game {
     pub(crate) fn cpp(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> i64 {
         use herd::*;
         let _ = herd;
-        let p = |h: u64| std::ptr::with_exposed_provenance_mut::<c_void>(h as usize);
         let v = io.v;
         match op {
             EE_CP_HERD_REF => crate::units::unit_calls::shims::reference(a as usize),
@@ -287,16 +285,8 @@ pub mod game {
                 );
             }
             EE_CP_HERD_ACTION_CHANGED => {
-                let class = p(crate::units::rec::unit_class_handle(a));
-                crate::units::uck_kinds::game::ee_units_uck_call(
-                    crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    class,
-                    p(a),
-                    0,
-                    0,
-                    0,
-                    0.0,
-                );
+                let class = crate::units::rec::unit_class_handle(a);
+                crate::units::uck_kinds::game::action_changed(class, a);
             }
             EE_CP_HERD_DELETE_GOAL => crate::units::goal_obj::goal_delete(b),
             EE_CP_HERD_CREATE_UNIT => {

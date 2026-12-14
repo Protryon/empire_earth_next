@@ -509,7 +509,7 @@ pub mod game {
         }
         fn close_head(&mut self, class: u64, unit: u64) {
             cu_body::start_action(&mut Game::default(), unit, ACTION_CLOSED);
-            uck_kinds::action_changed(&mut uck_kinds::game::GameK::default(), class, unit);
+            uck_kinds::game::action_changed(class, unit);
         }
         fn complete_space(&mut self, unit: u64) {
             cu_body::game::set_built_with_input(unit, true, false, true, |id| {

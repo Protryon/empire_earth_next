@@ -1019,20 +1019,8 @@ pub mod game {
             )
         }
         fn unit_action_changed(&mut self, unit: u32) {
-            let complex = by_id(unit);
-            let class = std::ptr::with_exposed_provenance_mut::<c_void>(crate::units::rec::unit_class_handle(
-                complex as u64,
-            ) as usize);
-            // SAFETY: a registered unit is live; its class's ActionChanged
-            crate::units::uck_kinds::game::ee_units_uck_call(
-                crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                class,
-                complex,
-                0,
-                0,
-                0,
-                0.0,
-            );
+            let complex = by_id(unit) as u64;
+            crate::units::uck_kinds::game::action_changed(crate::units::rec::unit_class_handle(complex), complex);
         }
         fn unit_halt(&mut self, unit: u32) {
             crate::units::cu_misc::halt(&mut crate::units::cu_body::game::Game::default(), by_id(unit) as u64)

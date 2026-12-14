@@ -202,7 +202,6 @@ mod uc_fwd_view;
 #[cfg(not(test))]
 pub(crate) mod uc_host_fwd;
 pub mod uc_is;
-mod uc_kind_view;
 pub mod uc_media;
 #[cfg(test)]
 mod uc_mock;

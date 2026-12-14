@@ -11,7 +11,6 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) -> Option
     })
 }
 use crate::world::{UnitView, WorldView};
-use std::os::raw::c_void;
 
 /// `kResourceAny`
 const RESOURCE_ANY: u64 = 1;
@@ -39,7 +38,6 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
             }
             _ => {}
         }
-        let p = |h: u64| h as usize as *mut c_void;
         let i0 = io.i[0];
         Some(match op {
             GoalOp::ClassTechnology => crate::units::rec::with_class(a, |c| c.technology())?,
@@ -67,8 +65,7 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
             }
             GoalOp::ActionChanged => {
                 let class = Query::Class.read(a)? as u64;
-                let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-                crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(a), 0, 0, 0, 0.0);
+                crate::units::uck_kinds::game::action_changed(class, a);
                 0
             }
             GoalOp::FullHitPoints => set_hit_points(a, Query::MaxHitPoints.read(a)?),

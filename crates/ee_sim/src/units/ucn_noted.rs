@@ -64,10 +64,6 @@ fn done(n: Note) {
     n.end(&mut UcbdGame);
 }
 
-fn uck(what: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: f32) -> i64 {
-    crate::units::uck_kinds::game::call(what, [class, unit, a], [b, c], f)
-}
-
 use crate::units::uck_kinds as k;
 
 // ---- EEUnitClassKinds.cpp's dispatchers
@@ -162,7 +158,7 @@ pub fn ee_units_ucn_surrounding_tiles(class: u64, unit: u64, tiles: &mut Vec<[i3
 pub fn ee_units_ucn_has_arrived(class: u64, unit: u64, value: f32) -> bool {
     let mut n = note(7);
     n.c(&mut W, class).u(&mut W, unit).f(value);
-    let r = uck(k::EE_UNITS_UCK_DO_HAS_ARRIVED, class, unit, 0, 0, 0, value) != 0;
+    let r = k::game::has_arrived(class, unit, value);
     n.i(i64::from(r));
     done(n);
     r
@@ -172,7 +168,7 @@ pub fn ee_units_ucn_has_arrived(class: u64, unit: u64, value: f32) -> bool {
 pub fn ee_units_ucn_has_room(class: u64, unit: u64, cargo: u64) -> bool {
     let mut n = note(10);
     n.c(&mut W, class).u(&mut W, unit).u(&mut W, cargo);
-    let r = uck(k::EE_UNITS_UCK_DO_HAS_ROOM, class, unit, cargo, 0, 0, 0.0) != 0;
+    let r = k::game::has_room(class, unit, cargo);
     n.i(i64::from(r));
     done(n);
     r
@@ -182,7 +178,7 @@ pub fn ee_units_ucn_has_room(class: u64, unit: u64, cargo: u64) -> bool {
 pub fn ee_units_ucn_select_to_release(class: u64, unit: u64) -> bool {
     let mut n = note(30);
     n.c(&mut W, class).u(&mut W, unit);
-    let r = uck(k::EE_UNITS_UCK_DO_SELECT_TO_RELEASE, class, unit, 0, 0, 0, 0.0) != 0;
+    let r = k::game::select_to_release(class, unit);
     n.i(i64::from(r));
     done(n);
     r

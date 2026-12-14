@@ -187,15 +187,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
                 (_, UnitRead::Done(r)) => r,
                 (_, UnitRead::NotFound) => 0,
                 (EE_CP_PLAYER_ACTION_CHANGED, UnitRead::Class(class)) => {
-                    crate::units::uck_kinds::game::ee_units_uck_call(
-                        crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                        p(class),
-                        p(a),
-                        0,
-                        0,
-                        0,
-                        0.0,
-                    );
+                    crate::units::uck_kinds::game::action_changed(class, a);
                     0
                 }
                 (EE_CP_PLAYER_GROUP_REMOVE, UnitRead::Group(group)) => {
