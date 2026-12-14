@@ -134,8 +134,7 @@ pub fn boarding_location<H: UcHost + UcRust + ?Sized>(
         s.a(EE_UNITS_UCX_TILES_AROUND, cargo);
         return s.point(EE_UNITS_UCX_PICK_TILE_NEAR, cargo, 0, 0, out) != 0;
     }
-    let mut position = [0.0f32; 3];
-    s.point(EE_UNITS_UC_POSITION, transport, 0, 0, &mut position);
+    let position = s.h.world_position(transport);
     let size = s.a(EE_UNITS_UCX_TILE_SIZE_OF, cargo) as i32;
     let y = floor_unsigned(location[1]);
     let x = floor_unsigned(location[0]);
@@ -242,8 +241,7 @@ pub fn space_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: boo
 /// cruise altitude), at its landing point.
 pub fn helicopter_path<H: UcHost + UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h: &mut *h, class, unit };
-    let mut position = [0.0f32; 3];
-    s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut position);
+    let position = s.h.physical_position(unit);
     let goal = s.h.current_goal(s.unit);
     let mut target = [0.0f32; 3];
     s.point(EE_UNITS_UCX_DESTINATION, goal, 0, 0, &mut target);

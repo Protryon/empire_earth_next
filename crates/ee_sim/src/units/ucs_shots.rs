@@ -44,9 +44,7 @@ fn position(t: &GeTransformation) -> [f32; 3] {
 fn created<H: ShotHost + ?Sized>(s: &mut S<'_, H>) {
     let (class, unit) = (s.class, s.unit);
     base_unit_created(s.h, class, unit);
-    let mut here = [0.0f32; 3];
-    s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut here);
-    let [x, y, z] = here;
+    let [x,y,z]=s.h.physical_position(unit);
     s.h.edit_unit(unit, UnitEdit::Contact(Ge3DPoint { x, y, z }));
 }
 

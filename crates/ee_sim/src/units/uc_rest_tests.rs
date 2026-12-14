@@ -213,7 +213,8 @@ fn the_volcano_erupts_toward_a_random_point() {
     assert!(erupt_volcano(&mut h, 1, 2));
     assert!(h.volcano_missing);
     assert_eq!(h.eruption, Some((2, [0., 0., 3.5])));
-    assert_eq!(h.ops(), [VOLCANO_RADII, EE_UNITS_UC_POSITION, VOLCANO_DRAW, VOLCANO_DRAW, VOLCANO_TILE,]);
+    assert_eq!(h.position_reads, [(1, 2)]);
+    assert_eq!(h.ops(), [VOLCANO_RADII, VOLCANO_DRAW, VOLCANO_DRAW, VOLCANO_TILE]);
 }
 
 #[test]
@@ -300,7 +301,7 @@ fn an_upgrade_copies_its_class_then_reapplies() {
 fn volcano_retries_off_map_after_two_draws_and_uses_the_accepted_tile_height() {
     let mut h = Mock::default()
         .float(VOLCANO_RADII, [2.0, 6.0, 0.0, 0.0])
-        .float(EE_UNITS_UC_POSITION, [1.25, 4.25, 8.0, 0.0])
+        .with_position([1.25, 4.25, 8.0])
         .float(VOLCANO_DRAW, [0.0, 0.0, 0.5, 0.75]);
     assert!(erupt_volcano(&mut h, 1, 2));
     assert!(!h.volcano_missing);

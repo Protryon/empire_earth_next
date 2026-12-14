@@ -17,6 +17,9 @@ struct Citizen {
 }
 
 impl UcHost for Citizen {
+    fn world_position(&mut self, unit: u64) -> [f32; 3] {
+        self.base.world_position(unit)
+    }
     fn current_goal(&mut self, unit: u64) -> u64 {
         self.base.current_goal(unit)
     }
@@ -175,6 +178,12 @@ enum Event {
 }
 use Event::*;
 impl UcHost for Priest {
+    fn world_position(&mut self, unit: u64) -> [f32; 3] {
+        self.base.world_position(unit)
+    }
+    fn physical_position(&mut self, unit: u64) -> [f32; 3] {
+        self.base.physical_position(unit)
+    }
     fn current_goal(&mut self, unit: u64) -> u64 {
         self.base.current_goal(unit)
     }
@@ -375,6 +384,7 @@ fn only_a_temple_shows_and_hides_its_tower_effects() {
     show_conversion(&mut h, 1, 2);
     show_conversion(&mut h, 1, 2);
     assert_eq!(h.events, [Effect(2, 0xd9), Effect(2, 0xda), Tower]);
+    assert_eq!(h.base.position_reads.iter().map(|&(_, u)| u).collect::<Vec<_>>(), [2]);
     hide_conversion(&mut h, 1, 2);
     assert_eq!(&h.events[3..], [Destroy(0xda), Destroy(0xdb)]);
     assert_eq!((h.swirl, h.smoke), (0, 0));

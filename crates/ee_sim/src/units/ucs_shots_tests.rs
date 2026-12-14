@@ -4,7 +4,7 @@ use crate::units::uc_mock::Mock;
 
 #[test]
 fn a_projectile_starts_at_full_speed_advancing() {
-    let mut h = Mock::default().float(EE_UNITS_UC_LOCATION, [1.0, 2.0, 3.0, 0.0]);
+    let mut h = Mock::default().with_physical([1.0, 2.0, 3.0]);
     projectile_created(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::Contact(Ge3DPoint { x: 1., y: 2., z: 3. })));
     let tail = &h.ops()[h.edit_at(UnitEdit::FullSpeed)..];

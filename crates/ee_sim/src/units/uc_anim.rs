@@ -441,7 +441,7 @@ pub fn turn_turrets_back<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `TurnTurrets(unit)`: each turret turned toward the unit's attack, heal or calamity target; else back.
 pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h: &mut *h, class, unit };
+    let s = S { h: &mut *h, class, unit };
     let goal = s.h.current_goal(s.unit);
     let kind = if goal != 0 { s.h.goal_type(goal) } else { 0 };
     if goal == 0
@@ -458,7 +458,7 @@ pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         let attacked = s.h.attack_unit_target(goal);
         let complex = s.h.complex_handle(attacked);
         if complex != 0 {
-            s.point(EE_UNITS_UC_LOCATION, complex, 0, 0, &mut target);
+            target = s.h.physical_position(complex);
         } else {
             let [x, y] = s.h.tile_coords(attacked);
             target[0] = x as f32;
