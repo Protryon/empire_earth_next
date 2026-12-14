@@ -95,37 +95,9 @@ pub fn ee_units_resolve_referenced(id: u32) -> *mut c_void {
     with_resolved_id(id, true, |_, handle| core::ptr::with_exposed_provenance_mut(handle))
 }
 
-/// A unit enters a player's list: its record (replacing any under its id).
-pub fn store_insert(record: EeUnitRecord) {
-    with_store(|s| s.insert(record));
-}
-
-/// The twenty-sixth round's: a record's object records (the C++ `Fill` passes its unit's base subobjects, 0 for
-/// a record its class does not have) and its mirrored values read from them (`store::refresh`).
-pub fn store_set_fields(record: &mut EeUnitRecord, rts: u64, unit: u64, complex: u64) {
-    record.rts_fields = rts;
-    record.unit_fields = unit;
-    record.complex_fields = complex;
-    // what an object of a lesser class has of the pointer members' values (the refresh sets the others)
-    record.category = -1;
-    record.unit_type = -1;
-    record.goal_kind = -1;
-    crate::units::store::refresh(record);
-}
-
-/// A unit leaves its player's list (or is freed): the record of that object, if it is the one under the id.
-pub fn ee_units_store_remove(id: u32, object: u64) -> bool {
-    with_store(|s| s.remove(id, object))
-}
-
 /// A player object goes: the records of its list. The count removed.
 pub fn ee_units_store_clear_player(player: u64) -> u32 {
     with_store(|s| s.clear_player(player)) as u32
-}
-
-/// A holder's write (`EE_UNIT_FIELD_*`); ignored unless the record under `id` is `object`'s.
-pub fn ee_units_store_set(id: u32, object: u64, field: u32, value: i64) -> bool {
-    crate::world::game_hooks::with_world_mut(|w| w.unit_store.set(id, object, field, value))
 }
 
 /// Place a unit in the editor. Resolve its complex part, write the transform and
@@ -140,38 +112,9 @@ pub fn store_checksums() -> (u64, u64) {
     with_store(|s| s.checksums())
 }
 
-/// The number of stepped units listed.
-pub fn ee_units_order_count() -> u32 {
-    with_order(|o| o.len()) as u32
-}
-
 /// The stepped list replaced by `ids` in order (a load's reorder).
 pub fn order_reset(ids: &[u32]) {
     with_order(|o| o.reset(ids));
-}
-
-/// Compare the stepped order and report a new peak count of missing records.
-pub fn order_check(ids: &[u32]) -> (u32, Option<u32>) {
-    crate::world::game_hooks::with_world_mut(|world| {
-        let result = world.update_order.check(ids);
-        let missing = world.update_order.ids().iter().filter(|&&id| !world.unit_store.contains(id)).count();
-        (result, world.unit_diagnostics.new_peak(missing as u32))
-    })
-}
-
-/// TEST ONLY: the objects' fields (every unit of every player's list) against the records.
-pub fn store_check(objects: &[EeUnitRecord]) -> EeUnitStoreCheck {
-    with_store(|s| s.check(objects))
-}
-
-/// A unit made out of every list (a shot): its record by object (`Store::insert_unlisted`).
-pub fn store_insert_unlisted(record: EeUnitRecord) {
-    with_store(|s| s.insert_unlisted(record));
-}
-
-/// TEST ONLY: the unlisted records' objects.
-pub fn store_unlisted() -> Vec<u64> {
-    with_store(|s| s.unlisted_objects())
 }
 
 /// TEST ONLY: the unlisted records against `objects`: the mismatches (`out`'s first id and field when it had none).
@@ -605,15 +548,20 @@ mod tests {
             goal_kind: -1,
             ..Default::default()
         };
-        store_insert(rec);
-        assert!(ee_units_store_set(rec.id, 0x4000, crate::units::store::EE_UNIT_FIELD_HIT_POINTS, 55));
+        with_store(|store| store.insert(rec));
+        assert!(crate::world::game_hooks::with_world_mut(|w| w.unit_store.set(
+            rec.id,
+            0x4000,
+            crate::units::store::EE_UNIT_FIELD_HIT_POINTS,
+            55
+        )));
         let out = with_store(|s| s.get(rec.id).copied()).unwrap();
         assert_eq!(out.hit_points, 55);
         assert!(with_store(|s| !s.is_empty()));
-        assert!(!ee_units_store_remove(rec.id, 0x4001));
-        assert!(ee_units_store_remove(rec.id, 0x4000));
+        assert!(!with_store(|s| s.remove(rec.id, 0x4001)));
+        assert!(with_store(|s| s.remove(rec.id, 0x4000)));
         assert!(with_store(|s| s.get(rec.id).copied()).is_none());
-        store_insert(rec);
+        with_store(|store| store.insert(rec));
         assert_eq!(ee_units_store_clear_player(0xfc00), 1);
     }
 
@@ -633,7 +581,7 @@ mod tests {
             ..Default::default()
         };
         for id in [0xfb00_0001, 0xfb00_0002] {
-            store_insert(rec(id));
+            with_store(|store| store.insert(rec(id)));
         }
         let ids = [0xfb00_0002u32, 0xfb00_0009, 0xfb00_0001, 0xfb00_0002];
         assert_eq!(select_pick(0xfb00, &ids), &[0xfb00_0002, 0xfb00_0001]);
@@ -653,7 +601,7 @@ mod tests {
             ..Default::default()
         };
         for (id, hp) in [(0xfa00_0001, 5), (0xfa00_0002, 0)] {
-            store_insert(rec(id, hp));
+            with_store(|store| store.insert(rec(id, hp)));
         }
         let ids = [0xfa00_0002u32, 0xfa00_0009, 0xfa00_0001];
         assert_eq!(fill_members(&ids, 2), &[2]);
@@ -666,7 +614,7 @@ mod tests {
     fn the_ground_attackers_test_reads_the_process_store() {
         // an id and a player no other test of this crate uses
         let rec = EeUnitRecord { id: 0xf900_0001, player: 0xf900, can_attack_ground: 1, ..Default::default() };
-        store_insert(rec);
+        with_store(|store| store.insert(rec));
         assert!(ee_units_keeps_ground_attacker(0xf900_0001));
         assert!(!ee_units_keeps_ground_attacker(0xf900_0002));
         assert_eq!(ee_units_store_clear_player(0xf900), 1);

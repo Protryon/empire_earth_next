@@ -248,6 +248,11 @@ pub fn refresh(r: &mut EeUnitRecord) {
     refresh_with_ctx(r, None, None, None);
 }
 
+/// Resolve the live fields without re-entering global World access.
+pub(super) fn refresh_in(world: &crate::World, r: &mut EeUnitRecord) {
+    refresh_with_ctx(r, Some(world.goals()), Some(world.unit_classes()), Some(&world.scripts));
+}
+
 fn refresh_with_ctx(
     r: &mut EeUnitRecord,
     goals: Option<&crate::world::goal::Goals>,
@@ -975,6 +980,25 @@ impl<'a> StoreCtx<'a> {
         scripts: &'a crate::units::script::Scripts,
     ) -> Self {
         Self { store, goals, units, classes, scripts }
+    }
+
+    /// A removed or replaced saved ID must not clear its replacement.
+    pub(super) fn remove_stored_unit(&mut self, object: u64) {
+        let Some(u) = self.units.get_by_handle(object) else { return };
+        if u.rts.mInUnitStore {
+            self.remove(u.rts.mUnitID, object);
+            if let Some(u) = self.units.get_by_handle_mut(object) {
+                u.rts.mInUnitStore = false;
+            }
+        }
+    }
+
+    pub(super) fn sync_map_link(&mut self, object: u64) {
+        let Some(u) = self.units.get_by_handle(object) else { return };
+        if u.rts.mInUnitStore {
+            let linked = crate::units::us_fill::tile_link(self.units, u).is_some_and(|link| link.prev != 0);
+            self.store.set(u.rts.mUnitID, object, EE_UNIT_FIELD_ON_MAP, i64::from(linked));
+        }
     }
 
     pub fn insert(&mut self, record: EeUnitRecord) {

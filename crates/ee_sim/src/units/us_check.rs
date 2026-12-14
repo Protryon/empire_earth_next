@@ -8,6 +8,24 @@ use crate::units::us_fill::Roster;
 /// "USCK", as `EE_COMBAT_TAG` builds it (the first letter in the low byte)
 pub const USCK: u32 = u32::from_le_bytes(*b"USCK");
 
+/// The base unit contributes zero, and the complex unit contributes the
+/// record portions of flags 1 and 2. Neither flag visits goals or effects.
+fn chain_entry(world: &crate::World, u: &crate::world::unit::Unit) -> (u32, [u32; 2], u64) {
+    let flags = if u.rts.mObjectKind.mValue >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        crate::units::cu_life::record_checksums(3, |q| q.get(world, u.as_handle()))
+    } else {
+        [0; 2]
+    };
+    let next = crate::units::us_fill::tile_link(world.units(), u).map_or(0, |l| l.next as u64);
+    (u.rts.mUnitID, flags, next)
+}
+
+struct OrderCheck {
+    first_difference: u32,
+    stored_count: u32,
+    new_peak: Option<u32>,
+}
+
 /// The world's objects and the store's checks.
 trait UsHost {
     fn roster(&mut self, slot: usize) -> Option<Roster>;
@@ -17,10 +35,8 @@ trait UsHost {
     fn update_order(&mut self) -> Vec<u32>;
     fn tick(&mut self) -> u32;
     fn stop(&mut self);
-    /// `ee_units_store_check`
-    fn store_check(&mut self, objects: &[EeUnitRecord]) -> EeUnitStoreCheck;
-    /// `ee_units_store_unlisted`
-    fn store_unlisted(&mut self) -> Vec<u64>;
+    /// Compare the listed records and collect the next group under the same borrow.
+    fn store_check(&mut self, objects: &[EeUnitRecord]) -> (EeUnitStoreCheck, Vec<u64>);
     /// `ee_units_store_check_unlisted`
     fn store_check_unlisted(&mut self, objects: &[EeUnitRecord], check: &mut EeUnitStoreCheck) -> u32;
     /// `ee_units_store_check_on_map`
@@ -29,10 +45,7 @@ trait UsHost {
     fn store_checksum_flags(&mut self) -> (u64, u64);
     /// `ee_units_player_check`
     fn player_check(&mut self, objects: &[u64], ids: &[u32], enemies: &[u32]) -> u32;
-    /// `ee_units_order_check` (the index plus one of the first difference, 0 for none; a new peak unrecorded count)
-    fn order_check(&mut self, ids: &[u32]) -> (u32, Option<u32>);
-    /// `ee_units_order_count`
-    fn order_count(&mut self) -> u32;
+    fn order_check(&mut self, ids: &[u32]) -> OrderCheck;
     /// the USCK record
     fn record(&mut self, r: &Record);
 }
@@ -50,10 +63,9 @@ fn check<H: UsHost + ?Sized>(h: &mut H, at: u64) -> u64 {
         }
     }
     let listed = objects.len() as u64;
-    let mut check = h.store_check(&objects);
+    let (mut check, unlisted) = h.store_check(&objects);
     // the unlisted units' records (the shots, a scenario's path points) against their objects; a difference counts
     // like a field's (the compared count stays the listed units', so the USCK record is unchanged while there is none)
-    let unlisted = h.store_unlisted();
     let records: Vec<EeUnitRecord> = unlisted.iter().map(|&u| h.live_record(u, None).0).collect();
     let unlisted_bad = h.store_check_unlisted(&records, &mut check);
     if unlisted_bad != 0 {
@@ -113,9 +125,9 @@ fn check<H: UsHost + ?Sized>(h: &mut H, at: u64) -> u64 {
     }
     // the stepped units' deque against the Rust list (order.rs), in order; a difference counts like a field's
     let order_ids = h.update_order();
-    let (order_at, unrecorded) = h.order_check(&order_ids);
+    let OrderCheck { first_difference: order_at, stored_count: rust_count, new_peak: unrecorded } =
+        h.order_check(&order_ids);
     if order_at != 0 {
-        let rust_count = h.order_count();
         eprintln!(
             "EE-UNIT-STORE: the stepped units ({}) and the Rust list ({}) differ at index {}",
             order_ids.len(),
@@ -167,22 +179,7 @@ pub mod game {
             crate::world::game_hooks::world_units_first()
         }
         fn chain_entry(&mut self, unit: u64) -> (u32, [u32; 2], u64) {
-            use crate::units::rec;
-            let (id, kind) = rec::with_unit(unit, |u| (u.rts.mUnitID, u.rts.mObjectKind.mValue)).unwrap_or_default();
-            // Checksum callbacks can read the World. Drop the unit borrow first,
-            // and follow the link only once both checksums have been computed.
-            let flags = if kind >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                [1, 2].map(|flag| {
-                    crate::units::cu_life::get_checksum(&mut crate::units::cu_body::game::Game::default(), unit, flag)
-                        as u32
-                })
-            } else {
-                [0; 2]
-            };
-            let next = rec::with_world_unit(unit, crate::units::us_fill::tile_link)
-                .flatten()
-                .map_or(0, |link| link.next as u64);
-            (id, flags, next)
+            crate::units::rec::with_world_unit(unit, super::chain_entry).unwrap_or_default()
         }
         fn update_order(&mut self) -> Vec<u32> {
             crate::app::active_ffi::active_list(0)
@@ -193,11 +190,8 @@ pub mod game {
         fn stop(&mut self) {
             std::process::exit(3)
         }
-        fn store_check(&mut self, objects: &[EeUnitRecord]) -> EeUnitStoreCheck {
-            store_check(objects)
-        }
-        fn store_unlisted(&mut self) -> Vec<u64> {
-            store_unlisted()
+        fn store_check(&mut self, objects: &[EeUnitRecord]) -> (EeUnitStoreCheck, Vec<u64>) {
+            crate::units::store::with_store(|s| (s.check(objects), s.unlisted_objects()))
         }
         fn store_check_unlisted(&mut self, objects: &[EeUnitRecord], check: &mut EeUnitStoreCheck) -> u32 {
             store_check_unlisted(objects, check)
@@ -211,11 +205,16 @@ pub mod game {
         fn player_check(&mut self, objects: &[u64], ids: &[u32], enemies: &[u32]) -> u32 {
             check_players(objects, ids, enemies)
         }
-        fn order_check(&mut self, ids: &[u32]) -> (u32, Option<u32>) {
-            order_check(ids)
-        }
-        fn order_count(&mut self) -> u32 {
-            ee_units_order_count()
+        fn order_check(&mut self, ids: &[u32]) -> OrderCheck {
+            crate::world::game_hooks::with_world_mut(|world| {
+                let first_difference = world.update_order.check(ids);
+                let missing = world.update_order.ids().iter().filter(|&&id| !world.unit_store.contains(id)).count();
+                OrderCheck {
+                    first_difference,
+                    stored_count: world.update_order.len() as u32,
+                    new_peak: world.unit_diagnostics.new_peak(missing as u32),
+                }
+            })
         }
         fn record(&mut self, r: &Record) {
             r.commit();

@@ -608,29 +608,39 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
     changed.then_some(c)
 }
 
+/// The first two checksum flags only inspect record fields. Keep their
+/// wrapping sums separate so the store can check both in a single walk.
+pub(super) fn record_checksums(flags: u32, mut read: impl FnMut(Query) -> i64) -> [u32; 2] {
+    let mut parts = [0u32; 2];
+    if flags & 1 != 0 {
+        for q in [Query::HitPoints, Query::TileY, Query::TileX] {
+            parts[0] = parts[0].wrapping_add(read(q) as u32);
+        }
+    }
+    if flags & 2 != 0 {
+        for q in [
+            Query::TimesUpdated,
+            Query::ComplexLocation(0),
+            Query::HasActiveGroup,
+            Query::ComplexCommand,
+            Query::ComplexLocation(1),
+            Query::ComplexLocation(2),
+            Query::Height,
+        ] {
+            parts[1] = parts[1].wrapping_add(read(q) as u32);
+        }
+    }
+    parts
+}
+
 /// `GetChecksum(flags)`: the unit's out-of-sync checksum of the selected parts (the tile and hit points; the
 /// physics, the floats as their bits; the goals; the area effects), plus the base unit's; summed as the `long`s
 /// they were.
 pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64 {
     let s = &mut S { h, unit };
-    let mut sum: i32 = 0;
+    let [tile, physics] = record_checksums(flags, |q| s.h.read_record(s.unit, q));
+    let mut sum = tile.wrapping_add(physics) as i32;
     let add = |sum: &mut i32, v: i64| *sum = sum.wrapping_add(v as i32);
-    if flags & 1 != 0 {
-        let hp = s.h.read_record(s.unit, Query::HitPoints) as i32;
-        let ty = s.h.read_record(s.unit, Query::TileY) as i32;
-        let tx = s.h.read_record(s.unit, Query::TileX) as i32;
-        sum = hp.wrapping_add(ty).wrapping_add(tx);
-    }
-    if flags & 2 != 0 {
-        add(&mut sum, s.h.read_record(s.unit, Query::TimesUpdated));
-        let x = s.h.read_record(s.unit, Query::ComplexLocation(0)) as u32 as i32;
-        let group = s.h.read_record(s.unit, Query::HasActiveGroup) as i32;
-        let command = s.h.read_record(s.unit, Query::ComplexCommand) as i32;
-        sum = sum.wrapping_add(group.wrapping_add(command).wrapping_add(x as i32));
-        add(&mut sum, i64::from(s.h.read_record(s.unit, Query::ComplexLocation(1)) as u32 as i32));
-        add(&mut sum, i64::from(s.h.read_record(s.unit, Query::ComplexLocation(2)) as u32 as i32));
-        add(&mut sum, i64::from(s.h.read_record(s.unit, Query::Height) as u32 as i32));
-    }
     if flags & 0x20 != 0 {
         let mut i = 0;
         while i < s.h.goal_queue_count(s.unit) {
