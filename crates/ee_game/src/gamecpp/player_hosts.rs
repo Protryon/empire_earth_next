@@ -220,8 +220,4 @@ pub(crate) mod hosts {
         let time = crate::gamecpp::wstr::chat_time().wrapping_mul(2);
         crate::gamecpp::wstr::add_chat_line([1.0, 1.0, 1.0], title, line, time, 0);
     }
-
-    pub fn apply_computer_civilization(player: u64, file: &[u8]) {
-        crate::screens::civ_whole_ffi::apply_civilization_file(file, player as P);
-    }
 }
