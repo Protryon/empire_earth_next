@@ -24,38 +24,8 @@ impl SaveIo for NoFile {
     }
 }
 impl FilePrims for NoFile {
-    fn read_u32(&mut self, _: &mut u32) -> i32 {
-        7
-    }
-    fn read_i32(&mut self, _: &mut i32) -> i32 {
-        7
-    }
-    fn read_f32(&mut self, _: &mut f32) -> i32 {
-        7
-    }
-    fn read_bool(&mut self, _: &mut u8) -> i32 {
-        7
-    }
-    fn read_u16(&mut self, _: &mut u16) -> i32 {
-        7
-    }
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
         *read = data.len() as u32;
-        0
-    }
-    fn write_u32(&mut self, _: u32) -> i32 {
-        0
-    }
-    fn write_i32(&mut self, _: i32) -> i32 {
-        0
-    }
-    fn write_f32(&mut self, _: f32) -> i32 {
-        0
-    }
-    fn write_bool(&mut self, _: bool) -> i32 {
-        0
-    }
-    fn write_u16(&mut self, _: u16) -> i32 {
         0
     }
     fn write_bytes(&mut self, _: &[u8], _: &mut u32) -> i32 {

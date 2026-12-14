@@ -227,7 +227,6 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
 pub mod game {
     use super::*;
     use crate::units::town_save::{EE_UNITS_TOWN_COUNTER, EE_UNITS_TOWN_DEBUG, EE_UNITS_TOWN_SET_COUNTER};
-    use std::ffi::c_void;
 
     pub struct GameTowns {
         /// the save's and the load's `FSFile*`
@@ -309,7 +308,7 @@ pub mod game {
             crate::astar::cm_passes::register_player_area(town);
         }
         fn file(&mut self) -> impl FilePrims + SaveIo {
-            crate::units::save_prim::game::GameFile(self.file as *mut c_void)
+            crate::units::player_save::SaveCtx(self.file)
         }
         fn towns(&mut self, player: u64, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(player, crate::units::player_lists::EE_UNITS_LISTS_TOWNS, op)
