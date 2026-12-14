@@ -192,7 +192,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let world = Some(WorldView::fixture(&f.world));
     let (player, tree, soldier) = (f.player_addr as i64, f.tree_addr as i64, f.soldier_addr as i64);
     let round = |op, a| round_from(world, (op, a));
-    let owner = world.unwrap().player(1).unwrap();
+    let owner = WorldView::fixture(&f.world).player(1).unwrap();
     assert_eq!(owner.handle() as i64, player);
     assert_eq!(owner.id(), 1);
     assert_eq!(owner.first_unit().unwrap().handle() as i64, tree);

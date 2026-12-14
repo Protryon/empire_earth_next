@@ -170,13 +170,12 @@ pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mu
         EE_TECH_HOST_NEEDS_UNIT_MEDIA => return load::ee_gamecpp_tech_needs_unit_media(node(), true) as i32,
         EE_TECH_HOST_TRIGGER => {
             let (index, player) = (load::player_index(tree), load::player_pointer(tree));
-            ee_sim::scenario::event::ee_scenario_ev_trigger(
+            ee_sim::scenario::event::ee_scenario_ev_trigger::<crate::gamecpp::scenario_host::Game>(
                 v[0] as i32,
                 index,
                 v[1] as i32,
-                player as *mut c_void,
-                unit as *mut c_void,
-                crate::gamecpp::unit_ai_host::apply_unit_action,
+                player as u64,
+                unit as u64,
             );
         }
         EE_TECH_HOST_UPDATE_INTERFACE => ee_gamecpp_tech_update_interface(tree as *mut c_void, v[0] != 0),

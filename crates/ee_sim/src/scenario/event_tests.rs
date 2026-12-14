@@ -75,8 +75,12 @@ impl EventEffects for Fake {
     fn class(&mut self, _index: i64) -> i64 {
         CLASS
     }
-    fn class_count(&mut self) -> usize {
-        10
+    fn path_upgrade(&mut self, target: ClassTarget) -> i64 {
+        if target.unit_type < 10 {
+            self.upgrade(target.player, target.unit_type as usize)
+        } else {
+            0
+        }
     }
     fn upgrade(&mut self, player: i64, index: usize) -> i64 {
         self.upgrades.push((player, index));
@@ -120,7 +124,7 @@ impl EventEffects for Fake {
         0
     }
     fn tree_media(&mut self, _player: i64, _media: i32) {}
-    fn latest(&mut self, _player: i64, _id: i32, _unit_type: i32, _kind: i32) -> bool {
+    fn latest(&mut self, _target: ClassTarget, _id: i32, _kind: i32) -> bool {
         false
     }
     fn make_area_effects(&mut self, _unit: i64) {}
@@ -137,8 +141,8 @@ impl EventEffects for Fake {
     fn button(&mut self, _index: u32) -> i64 {
         self.button
     }
-    fn class_media(&mut self, player: i64, unit_type: u32, slot: MediaSlot, value: i64) {
-        self.media.push((player, unit_type, slot, value))
+    fn class_media(&mut self, target: ClassTarget, slot: MediaSlot, value: i64) {
+        self.media.push((target.player, target.unit_type, slot, value))
     }
     fn group_first(&mut self, _player: i64, _index: usize) -> i64 {
         self.group_first
@@ -163,7 +167,7 @@ impl EventEffects for Fake {
     fn set_contains(&mut self, _set: u32, _unit_type: u32) -> bool {
         false
     }
-    fn unit_set(&mut self, set: u32) -> i64 {
+    fn unit_set(&mut self, _set: u32) -> i64 {
         self.set
     }
     fn variant_factor(&mut self, _unit_type: u32) -> f32 {
@@ -175,16 +179,16 @@ impl EventEffects for Fake {
     fn replace_queued(&mut self, player: i64, class: i64, technology: i32) {
         self.queued.push((player, class, technology))
     }
-    fn move_queued(&mut self, _player: i64, _from: u32, _to: u32) {}
-    fn replace_unit(&mut self, unit: i64, index: i32, class: i64) -> i64 {
-        self.replaced.push((unit, index, class));
+    fn move_queued(&mut self, _target: ClassTarget, _to: u32) {}
+    fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> i64 {
+        self.replaced.push((request.unit as i64, request.player as i32, request.class as i64));
         self.replacement
     }
     fn restore_behavior(&mut self, _unit: i64) {}
     fn set_range(&mut self, _upgrade: i64, _value: f32) {}
     fn set_velocity(&mut self, _upgrade: i64, _value: f32) {}
-    fn pathfinding(&mut self, set: i64, player: i64, terrain: i32, enabled: bool) {
-        self.paths.push((set, player, terrain, enabled))
+    fn pathfinding(&mut self, set: i64, player: i64, effect: &EeScenarioEvEffect) {
+        self.paths.push((set, player, effect.mTerrainType, effect.mValue == 1.0))
     }
 }
 
@@ -195,11 +199,11 @@ impl EvHost for Fake {
     fn commit(&mut self, record: &Record) {
         self.records.push(record.clone());
     }
-    fn unit_step(&mut self, id: u32, _t: i32, _hp: i32, _f: u32, _fl: i32, applies: bool, value: i32) {
-        self.steps.push((id, applies, value));
+    fn unit_step(&mut self, unit: EventUnit, applies: bool, value: i32) {
+        self.steps.push((unit.id, applies, value));
     }
-    fn unit_walk(&mut self, walk: i32, effect: i32, unit_type: i32, a: i32, b: i32) {
-        self.walks.push([walk, effect, unit_type, a, b]);
+    fn unit_walk(&mut self, record: WalkRecord) {
+        self.walks.push(record.fields());
     }
     fn rescale(&mut self, what: i32, unit: u32, value: i32, _old: u32, _new: i32, _amount: f32) {
         self.rescales.push((what, unit, value));

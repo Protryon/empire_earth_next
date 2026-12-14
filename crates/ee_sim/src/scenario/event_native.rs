@@ -14,15 +14,6 @@ pub fn set_events_enabled(enabled: bool) {
     with_table(|table| table.set_events_enabled(enabled));
 }
 
-/// Unit `u`'s `mComplexUnit` (0: none).
-fn complex_of(u: i64) -> i64 {
-    crate::scenario::world_views::read_world(|w| {
-        crate::scenario::world_views::unit_id_in(w, u as u64)
-            .and_then(|id| w.units().get(id))
-            .map_or(0, |unit| w.units().handle_of_opt(unit.unit.mComplexUnit) as i64)
-    })
-}
-
 enum UpgradeSource {
     PlayerClass { player: u64, class: usize },
     Handle(u64),
@@ -31,7 +22,10 @@ enum UpgradeSource {
 impl UpgradeSource {
     /// Resolve the class bound, player slot and live upgrade under a single borrow.
     /// Release it before changing media or applying levels to a possibly identical target.
-    fn read<R>(self, visit: impl FnOnce(crate::ids::StatsHandle, &crate::world::UnitClassUpgrade) -> R) -> Option<R> {
+    fn read<R>(
+        self,
+        visit: impl FnOnce(&crate::World, crate::ids::StatsHandle, &crate::world::UnitClassUpgrade) -> R,
+    ) -> Option<R> {
         crate::scenario::world_views::read_world(|w| {
             let handle = match self {
                 Self::PlayerClass { player, class } => {
@@ -42,20 +36,20 @@ impl UpgradeSource {
                 }
                 Self::Handle(handle) => handle,
             };
-            Some(visit(crate::ids::StatsHandle::from_u64(handle)?, w.upgrade(handle)?))
+            Some(visit(w, crate::ids::StatsHandle::from_u64(handle)?, w.upgrade(handle)?))
         })
     }
 }
 
 /// The player's class setter `slot` (`EEPlayer::SetClass*`: the upgrade's media slot set, when it has one).
-fn set_class_media(player: i64, class: u32, slot: MediaSlot, value: i64) {
-    let source = UpgradeSource::PlayerClass { player: player as u64, class: class as u32 as usize };
-    if let Some(handle) = source.read(|handle, _| handle) {
+fn set_class_media(target: ClassTarget, slot: MediaSlot, value: i64) {
+    let source = UpgradeSource::PlayerClass { player: target.player as u64, class: target.unit_type as usize };
+    if let Some(handle) = source.read(|_, handle, _| handle) {
         crate::units::upgrade_media::game::set_slot(handle, slot, value as u64);
     }
 }
 
-impl<C: FnMut(crate::units::uu_body::UnitAction)> EventEffects for EeScenarioEvGame<C> {
+impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeScenarioEvGame<C> {
     fn loading(&mut self) -> bool {
         crate::units::rec::loading_saved_game()
     }
@@ -71,14 +65,20 @@ impl<C: FnMut(crate::units::uu_body::UnitAction)> EventEffects for EeScenarioEvG
     fn class(&mut self, index: i64) -> i64 {
         crate::world::unit_class::class_handle_at(index as usize).unwrap_or_default() as i64
     }
-    fn class_count(&mut self) -> usize {
-        crate::world::unit_class::class_table_len()
+    fn path_upgrade(&mut self, target: ClassTarget) -> i64 {
+        UpgradeSource::PlayerClass { player: target.player as u64, class: target.unit_type as usize }
+            .read(|_, handle, _| handle.raw_u64() as i64)
+            .unwrap_or_default()
     }
     fn upgrade(&mut self, player: i64, index: usize) -> i64 {
         crate::units::player_upgrades::at(player as u64, index) as i64
     }
     fn upgrade_class(&mut self, upgrade: i64) -> i64 {
-        UpgradeSource::Handle(upgrade as u64).read(|_, u| u.class_handle() as i64).unwrap_or_default()
+        UpgradeSource::Handle(upgrade as u64)
+            .read(|world, _, u| {
+                u.links.mUnitClass.and_then(|id| world.class(id)).map_or(0, |class| class.as_handle() as i64)
+            })
+            .unwrap_or_default()
     }
     fn unit_state(&mut self, unit: i64) -> EventUnit {
         crate::scenario::world_views::read_world(|w| EventUnit::read(w, unit))
@@ -121,17 +121,21 @@ impl<C: FnMut(crate::units::uu_body::UnitAction)> EventEffects for EeScenarioEvG
     fn tree_media(&mut self, player: i64, media: i32) {
         to::with_tree_mut(to::player_tree(player as usize), |t| t.mMediaID = media);
     }
-    fn latest(&mut self, player: i64, id: i32, unit_type: i32, kind: i32) -> bool {
-        let tree = to::player_tree(player as usize);
+    fn latest(&mut self, target: ClassTarget, id: i32, kind: i32) -> bool {
+        let tree = to::player_tree(target.player as usize);
         let Some(tid) = crate::ids::TechTreeId::from_raw(tree as u64) else { return false };
         let Some(host) = crate::world::game_hooks::tech_host() else { return false };
-        crate::tech::nodes::ee_tech_is_latest_effect(crate::tech::nodes::TechCtx(tree), host, tid, id, unit_type, kind)
+        crate::tech::nodes::ee_tech_is_latest_effect(
+            crate::tech::nodes::TechCtx(tree),
+            host,
+            tid,
+            id,
+            target.unit_type as i32,
+            kind,
+        )
     }
-    fn make_area_effects(&mut self, unit: i64) {
-        crate::units::cu_world::make_area_effects(
-            &mut crate::units::cu_body::game::Game::default(),
-            complex_of(unit) as u64,
-        );
+    fn make_area_effects(&mut self, complex: i64) {
+        crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::default(), complex as u64);
     }
     fn sight(&mut self, unit: i64, on: bool) {
         if on {
@@ -156,8 +160,8 @@ impl<C: FnMut(crate::units::uu_body::UnitAction)> EventEffects for EeScenarioEvG
     fn button(&mut self, index: u32) -> i64 {
         ee_data::db_tables::buttons().at(index as usize) as i64
     }
-    fn class_media(&mut self, player: i64, unit_type: u32, slot: MediaSlot, value: i64) {
-        set_class_media(player, unit_type, slot, value);
+    fn class_media(&mut self, target: ClassTarget, slot: MediaSlot, value: i64) {
+        set_class_media(target, slot, value);
     }
     fn group_first(&mut self, player: i64, index: usize) -> i64 {
         crate::scenario::world_views::read_world(|w| {
@@ -183,7 +187,7 @@ impl<C: FnMut(crate::units::uu_body::UnitAction)> EventEffects for EeScenarioEvG
         ee_data::db_tables::media().at(index as usize) as usize as i64
     }
     fn upgrade_model(&mut self, upgrade: i64) -> i64 {
-        UpgradeSource::Handle(upgrade as u64).read(|_, u| u.model_handle() as i64).unwrap_or_default()
+        UpgradeSource::Handle(upgrade as u64).read(|_, _, u| u.model_handle() as i64).unwrap_or_default()
     }
     fn swap_graphic(&mut self, unit: i64, old: i64, model: i64) {
         crate::units::cu_life::swap_graphic(
@@ -194,19 +198,10 @@ impl<C: FnMut(crate::units::uu_body::UnitAction)> EventEffects for EeScenarioEvG
         );
     }
     fn sound(&mut self, index: i32) -> i64 {
-        crate::world::game_hooks::scenario_world(
-            core::ptr::null_mut(),
-            crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_OBJECT,
-            &[i64::from(index), 0, 0, 0],
-        )
-        .unwrap_or_default()
+        C::scenario_sound(index as u32) as i64
     }
     fn play(&mut self, sound: i64) {
-        crate::world::game_hooks::scenario_world(
-            core::ptr::null_mut(),
-            crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_PLAY,
-            &[sound, 0, 0, 0],
-        );
+        C::play_scenario_sound(sound as usize);
     }
     fn obsolete(&mut self, player: i64, technology: i32) {
         to::walk_tree(
@@ -236,7 +231,7 @@ impl<C: FnMut(crate::units::uu_body::UnitAction)> EventEffects for EeScenarioEvG
         crate::scenario::world_views::read_world(|w| crate::units::player_civ::variant_factor(w, unit_type))
     }
     fn copy_levels(&mut self, from: i64, to: i64) {
-        if let Some(levels) = UpgradeSource::Handle(from as u64).read(|_, u| u.levels) {
+        if let Some(levels) = UpgradeSource::Handle(from as u64).read(|_, _, u| u.levels) {
             crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(to as u64, |upgrade, classes| {
                 let mut target = crate::units::improvement::Record { upgrade, classes, file: () };
                 crate::units::improvement::copy_levels_to(&mut target, &levels);
@@ -251,17 +246,15 @@ impl<C: FnMut(crate::units::uu_body::UnitAction)> EventEffects for EeScenarioEvG
             i64::from(technology),
         );
     }
-    fn move_queued(&mut self, player: i64, from: u32, to: u32) {
+    fn move_queued(&mut self, target: ClassTarget, to: u32) {
         crate::world::game_hooks::with_world_mut(|w| {
-            if let Some(p) = w.player_by_handle_mut(player as u64) {
-                crate::units::player::ee_units_queued_op(&mut p.fields.mQueued, 1, from, to);
+            if let Some(p) = w.player_by_handle_mut(target.player as u64) {
+                crate::units::player::ee_units_queued_op(&mut p.fields.mQueued, 1, target.unit_type, to);
             }
         });
     }
-    fn replace_unit(&mut self, unit: i64, index: i32, class: i64) -> i64 {
-        use crate::units::uu_body::{game::replace_for_player, Replacement};
-        let request = Replacement { unit: unit as u64, player: i64::from(index as u32), class: class as u64 };
-        replace_for_player(request, &mut self.commands) as i64
+    fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> i64 {
+        crate::units::uu_body::game::replace_for_player(request, &mut C::unit_action) as i64
     }
     fn restore_behavior(&mut self, unit: i64) {
         crate::units::uc_body::apply_unit_edit(unit as u64, crate::units::uc_body::UnitEdit::RestoreBehavior);
@@ -272,9 +265,9 @@ impl<C: FnMut(crate::units::uu_body::UnitAction)> EventEffects for EeScenarioEvG
     fn set_velocity(&mut self, upgrade: i64, value: f32) {
         set_max_velocity(upgrade as u64, value);
     }
-    fn pathfinding(&mut self, set: i64, player: i64, terrain: i32, enabled: bool) {
+    fn pathfinding(&mut self, set: i64, player: i64, effect: &EeScenarioEvEffect) {
         for unit_type in crate::app::unit_sets::members(set as u64) {
-            if !pathfinding(self, player, terrain, enabled, unit_type as i32) {
+            if !pathfinding(self, player, effect.mTerrainType, effect.mValue == 1.0, unit_type as i32) {
                 break;
             }
         }
