@@ -88,10 +88,10 @@ impl MsgHost for Network {
     fn saved_group(&mut self, player: u64, index: i64) -> u64 {
         super::msg_direct::saved_group(player as P, index) as u64
     }
-    fn group_count(&mut self, handle: u64) -> i64 {
-        group_len(handle as P) as i64
+    fn group_count(&mut self, handle: u64) -> u32 {
+        group_len(handle as P)
     }
-    fn group_unit(&mut self, handle: u64, index: i64) -> u64 {
+    fn group_unit(&mut self, handle: u64, index: u32) -> u64 {
         group_unit(handle as P, index as i32) as u64
     }
     fn group_contains(&mut self, handle: u64, unit: u64) -> bool {
