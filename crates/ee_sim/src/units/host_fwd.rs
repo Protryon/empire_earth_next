@@ -523,7 +523,7 @@ pub(crate) fn resource_users(unit: u64) -> i32 {
 
 /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind`, -1 without a node (its owner's tree's node of its class's
 /// technology: tech tree_objects.rs, as cp town_world.rs reads it)
-fn node_kind(unit: u64) -> i64 {
+pub(super) fn node_kind(unit: u64) -> i64 {
     with_world_read(|t| {
         let u = crate::units::rec::unit_view(t, unit)?;
         let technology = u.class()?.technology() as i64;
@@ -1152,58 +1152,6 @@ pub(crate) fn find_loaded_ghost(id: u32) -> u64 {
     } else {
         0
     }
-}
-
-/// Tile, minimap and media operations for the doppelganger manager.
-pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
-    use crate::units::dm_body::*;
-    Some(match op {
-        EE_UNITS_DM_RESTORABLE => {
-            if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
-                crate::world::game_hooks::shared().restorables.push(crate::world::restore::Restorable::Doppelganger(d));
-            }
-            0
-        }
-        EE_UNITS_DM_TILE_ADD | EE_UNITS_DM_TILE_REMOVE => {
-            if let Some(d) = crate::units::obj_fields::doppelganger_id(b as u64) {
-                crate::units::rec::with_tile_mut(a, |t| {
-                    if op == EE_UNITS_DM_TILE_ADD {
-                        t.add_doppelganger(d);
-                    } else {
-                        t.remove_doppelganger(d);
-                    }
-                });
-            }
-            0
-        }
-        // the doppelganger's minimap dot: added at unit b's tile (a wall's when c), removed at (b, c)
-        EE_UNITS_DM_MINIMAP_ADD => {
-            crate::app::minimap::live::building(a, crate::app::minimap::live::Building::AddAt(b as u64), c != 0);
-            0
-        }
-        EE_UNITS_DM_MINIMAP_REMOVE | EE_UNITS_DM_MINIMAP_REMOVE_WALL => {
-            let wall = op == EE_UNITS_DM_MINIMAP_REMOVE_WALL;
-            crate::app::minimap::live::building(
-                a,
-                crate::app::minimap::live::Building::RemoveAt([b as i32, c as i32]),
-                wall,
-            );
-            0
-        }
-        // GetTechTreeNode() != NULL && its mData->mKind == 4 (a wonder)
-        EE_UNITS_DM_IS_WONDER => i64::from(node_kind(a) == 4),
-        EE_UNITS_DM_IS_SEEN_BY => i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b as u64, true)),
-        crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA | crate::units::dm_dop::EE_UNITS_DM_DG_UNLOAD_MEDIA => {
-            let unit = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mUnit.raw() as u64).unwrap_or(0);
-            let model = unit_stats_model(unit) as usize as u64;
-            crate::units::upgrade_media::object_media(
-                model as usize,
-                op == crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA,
-            );
-            0
-        }
-        _ => return None,
-    })
 }
 
 /// `EEMap::IsEdgeTile(x, y)` of the world's map (the record's edge sums)

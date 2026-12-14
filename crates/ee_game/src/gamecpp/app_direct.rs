@@ -160,11 +160,6 @@ pub(crate) fn continents_shutdown() {
     continents().shutdown();
 }
 
-/// `gDoppelgangerManager.Release()`: each pool's statistics, then its release.
-pub(crate) fn doppelgangers_release() {
-    ee_sim::units::dm_dop::release(&mut ee_sim::units::dm_body::game::Game::default());
-}
-
 /// `gWorld.mScenarioManager->Prepare()`.
 pub(crate) fn scenario_prepare() {
     #[cfg(test)]
