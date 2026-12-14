@@ -60,6 +60,14 @@ impl ScriptFile for UnitScript {
 }
 
 impl ScriptSource for UnitScript {
+    fn departure(&self) -> ee_sim::units::script::AircraftDeparture {
+        ee_sim::units::script::AircraftDeparture {
+            distance: 1000.0,
+            flight_time_ms: 1_000_000,
+            transfer_to_neutral: |unit| ee_sim::units::uu_body::game::convert(unit, 0, false, apply_unit_action),
+        }
+    }
+
     fn read(&mut self, name: &[u8]) -> Option<Vec<u8>> {
         read_script(self, name)
     }

@@ -1656,6 +1656,10 @@ mod tests {
         crate::units::goal_obj::goal_set_id(goal, 0x1234);
         struct NoFiles;
         impl crate::units::script::ScriptSource for NoFiles {
+            fn departure(&self) -> crate::units::script::AircraftDeparture {
+                unreachable!("no departure in this script")
+            }
+
             fn read(&mut self, _: &[u8]) -> Option<Vec<u8>> {
                 None
             }
