@@ -110,11 +110,11 @@ pub fn netmsg_host(op: u32, c: &mut EeNetMsgCall, ids: &[i32]) -> i64 {
         EE_NETMSG_OP_GROUP_CONTAINS => group_contains(a, b) as i64,
         EE_NETMSG_OP_UNIT => crate::gamecpp::gameops_direct::world_unit(0, &[i[0]], &[]),
         EE_NETMSG_OP_GROUP_ADD => {
-            group_do(a, 0, b);
+            ee_sim::units::group_obj::add(&mut ee_sim::units::group_host::GameGroups, group(a), b as u64);
             0
         }
         EE_NETMSG_OP_GROUP_CLEAR => {
-            group_do(a, 2, 0);
+            ee_sim::units::group_obj::clear(&mut ee_sim::units::group_host::GameGroups, group(a));
             0
         }
         EE_NETMSG_OP_KILL => {

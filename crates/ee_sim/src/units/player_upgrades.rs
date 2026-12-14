@@ -215,18 +215,10 @@ pub(super) fn assign_stats_in(world: &mut crate::World, unit: u64, owner: u64) -
     Some(())
 }
 
-/// The shots' host statement `op` on complex unit `unit` (EEUnitClassShots.cpp `ee_units_ucs_host`): f0 = its
-/// player's upgrade of its launcher class's `mLaunchSpeed`.
-pub fn ucs(op: i32, unit: u64, f: &mut [f32; 4]) -> Option<i64> {
-    use crate::units::ucs_shots::{EE_UNITS_UCS_LAUNCH_SPEED, EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED};
-    if op != EE_UNITS_UCS_LAUNCH_SPEED && op != EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED {
-        return None;
-    }
-    f[0] = crate::world::game_hooks::with_world(|world| {
-        let handle = class_upgrade_in(world, unit, 0, true)?;
-        Some(world.upgrade(handle)?.fields.mLaunchSpeed)
-    })?;
-    Some(0)
+/// A shot's speed is the launcher's player-specific upgrade.
+pub(crate) fn launch_speed_in(world: &crate::World, unit: u64) -> Option<f32> {
+    let handle = class_upgrade_in(world, unit, 0, true)?;
+    Some(world.upgrade(handle)?.fields.mLaunchSpeed)
 }
 
 #[cfg(test)]

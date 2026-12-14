@@ -1,11 +1,5 @@
-//! `EEUnitClass`'s unit creation, launch and death bodies over their C++ statements (the units' lane, round 7; were
-//! EEUnitClass.cpp): `CreateUnitAtTile`/`CreateUnitAtPoint` (their shared body), `BaseCreateUnitAt`,
-//! `BaseCreateUnit`, `ReplantFarm`, `CreateRemainsUnit`, `LaunchShot`, `LaunchFromTurret`, `UnitDied`,
-//! `FindSafeLocation`, `MoveToTileCentre`, `BaseUnitCreated`. As uc_body.rs: each C++ statement one
-//! `EE_UNITS_UC_*` case of `ee_units_uc_host`, asked in the original's order; the transformations are Rust buffers
-//! (ee_base's `GeTransformation`, the functions the C++ inlines called), handed to a statement by address; the
-//! launch is ee_combat's (launch.rs) as the C++ called it; the unit utilities' searches are their FFI functions
-//! ([`UcCreateRust`]), with their notes.
+//! Unit creation, placement, launch and death. Allocation precedes the class
+//! callback. The pending list takes ownership before the caller releases its reference.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -35,6 +29,8 @@ pub struct ClassProfile {
     pub domains: u8,
     pub pitch: bool,
     pub roll: bool,
+    pub goal_queues: u32,
+    pub attached_effect: u64,
 }
 
 impl ClassProfile {
@@ -56,6 +52,8 @@ impl ClassProfile {
                 domains: k.mDomains,
                 pitch: k.mPitchesWithTerrain,
                 roll: k.mRollsWithTerrain,
+                goal_queues: crate::units::cls_answers::num_goal_queues(k) as u32,
+                attached_effect: record.links.mAttachedEffect.raw() as u64,
             }
         })
     }
@@ -68,61 +66,96 @@ impl ClassProfile {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Placement {
+    Tile([i32; 2]),
+    Complex { matrix: [[f32; 4]; 4], queues: u32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CreationEvent {
+    SimpleCreated(u64),
+    ComplexCreated(u64),
+    Pending { player: u64, unit: u64 },
+    ClassMedia { player: u64, buttons: bool },
+    UnitMedia { unit: u64, foundation: bool },
+    Entry { unit: u64, creator: u64 },
+    Runways { unit: u64, player: u64, foundation: bool },
+    Attach { unit: u64, effect: u64, keep: bool },
+    Count,
+    Unlisted(u64),
+    Release(u64),
+}
+
+#[cfg(not(test))]
+impl CreationEvent {
+    pub(super) fn apply(self, class: u64) {
+        use crate::units::{
+            cu_fwd_view, uc_host_fwd,
+            uck_dispatch::game::{simple_unit_created, unit_created},
+        };
+        match self {
+            Self::SimpleCreated(unit) => {
+                simple_unit_created(class, unit);
+            }
+            Self::ComplexCreated(unit) => {
+                unit_created(class, unit);
+            }
+            Self::Pending { player, unit } => {
+                crate::units::player_lists::with_lists_mut(player, |l| {
+                    l.lists[crate::units::player_lists::EE_UNITS_LISTS_PENDING as usize].push(unit)
+                });
+                cu_fwd_view::unit_reference(unit);
+            }
+            Self::ClassMedia { player, buttons } => {
+                if buttons && crate::units::host_fwd::free_camera() != 0 {
+                    return;
+                }
+                let Some(profile) = ClassProfile::read(class) else { return };
+                crate::units::player_rest::media_check(
+                    &mut crate::units::player_rest::game::Game,
+                    player,
+                    profile.unit_type as i32,
+                    buttons,
+                );
+            }
+            Self::UnitMedia { unit, foundation } => crate::units::unit_calls::game::load_media(unit, foundation),
+            Self::Entry { unit, creator } => crate::units::placement::queue(unit, creator),
+            Self::Runways { unit, player, foundation } => {
+                if let Some(id) = uc_host_fwd::player_id(player) {
+                    crate::units::cls_level_host::ee_units_lv_create_runways(
+                        class,
+                        unit,
+                        id as i32 as i64,
+                        u8::from(foundation),
+                    );
+                }
+            }
+            Self::Attach { unit, effect, keep } => {
+                uc_host_fwd::unit_effect(unit, effect, keep);
+            }
+            Self::Count => crate::world::game_hooks::with_world_mut(|w| {
+                if let Some(c) = w.unit_classes_mut().by_handle_mut(class) {
+                    c.fields.mNumUnits += 1;
+                }
+            }),
+            Self::Unlisted(unit) => {
+                crate::units::us_fill::game::ee_units_store_insert_unlisted_object(unit);
+            }
+            Self::Release(unit) => cu_fwd_view::unit_dereference(unit),
+        }
+    }
+}
+
 // ---- the statements (from 300; `class` the body's class, `unit` its unit, `a` an object, `b`, `c` values)
-/// `EEUnit::Create(class, b, c, player a)`
-pub const EE_UNITS_UC_SIMPLE_CREATE: i32 = 303;
-/// `class->SimpleUnitCreated(unit a)`
-pub const EE_UNITS_UC_SIMPLE_UNIT_CREATED: i32 = 304;
-/// map `a`'s `GetGroundPoint(f[0..3], f[0..3])`
-pub const EE_UNITS_UC_GROUND_POINT: i32 = 305;
-/// `class->GroundLocation(f[0..3])`
-pub const EE_UNITS_UC_GROUND_LOCATION: i32 = 306;
 /// `f[0] = ` map `a`'s `GetTerrainPitch(the supplied transformation)`
 #[cfg(test)]
 pub const EE_UNITS_UC_TERRAIN_PITCH: i32 = 307;
 /// `f[0] = ` map `a`'s `GetTerrainRoll(the supplied transformation)`
 #[cfg(test)]
 pub const EE_UNITS_UC_TERRAIN_ROLL: i32 = 308;
-/// `class->GetNumGoalQueues()`
-pub const EE_UNITS_UC_NUM_GOAL_QUEUES: i32 = 309;
-/// `class->LevelGround(&map a->mTerrainMesh, b, c, &f[0])`
-pub const EE_UNITS_UC_LEVEL_GROUND: i32 = 310;
-/// `EEComplexUnit::Create(class, the transformation at a, player b, c)`
-pub const EE_UNITS_UC_COMPLEX_CREATE: i32 = 311;
-/// `class->UnitCreated(complex unit a)`
-pub const EE_UNITS_UC_UNIT_CREATED: i32 = 312;
-/// player `a`'s `mPendingUnits.push_back(unit b)`
-pub const EE_UNITS_UC_PENDING_PUSH: i32 = 313;
-/// unit `a`'s `Reference()`
-pub const EE_UNITS_UC_REFERENCE: i32 = 314;
-/// `++class->mNumUnits`
-pub const EE_UNITS_UC_NUM_UNITS_INC: i32 = 315;
-/// unit `a`'s `Dereference()`
-pub const EE_UNITS_UC_DEREFERENCE: i32 = 316;
-/// `gWorld.mMap`
-pub const EE_UNITS_UC_WORLD_MAP: i32 = 317;
-/// `gWorld.mPlayers[b]`
-pub const EE_UNITS_UC_PLAYER_AT: i32 = 318;
-/// `gFreeCamera`
-pub const EE_UNITS_UC_FREE_CAMERA: i32 = 319;
-/// player `a`'s `CheckButtonsPreloaded(class->mUnitType)`
-pub const EE_UNITS_UC_CHECK_BUTTONS: i32 = 320;
 /// complex unit `a`'s `mPlanetID = EEGetLandContinentOf(a)`
 pub const EE_UNITS_UC_SET_PLANET: i32 = 321;
-/// player `a`'s `LoadUnitClassMedia(class->mUnitType)`
-pub const EE_UNITS_UC_LOAD_CLASS_MEDIA_OF: i32 = 323;
-/// unit `a`'s `LoadMedia(b != 0)`
-pub const EE_UNITS_UC_UNIT_LOAD_MEDIA: i32 = 324;
-/// `gWorld.AddUnitEntry(unit a, unit b)`
-pub const EE_UNITS_UC_ADD_UNIT_ENTRY: i32 = 325;
-/// `class->CreateRunways(complex unit a, player b, c != 0)`
-pub const EE_UNITS_UC_CREATE_RUNWAYS: i32 = 326;
-/// `class->mAttachedEffect`
-pub const EE_UNITS_UC_ATTACHED_EFFECT: i32 = 327;
-/// `gEffectManager->CreateUnitEffect(unit a, class->mAttachedEffect, NULL, b != 0, 0, 0)`
-pub const EE_UNITS_UC_ATTACHED_EFFECT_ON: i32 = 328;
-/// `EEUnitStoreInsertUnlisted(unit a)`
-pub const EE_UNITS_UC_INSERT_UNLISTED: i32 = 329;
 /// `EEGetFarmType(player a)`
 pub const EE_UNITS_UC_FARM_TYPE: i32 = 330;
 /// `gUnitClassTable[b]`
@@ -189,8 +222,6 @@ pub const EE_UNITS_UC_TILE_OUT_Y: i32 = 373;
 pub const EE_UNITS_UC_FLAMING_CLASS: i32 = 374;
 /// `unit->CanAttackClass(unit a->GetUnitClass())`
 pub const EE_UNITS_UC_CAN_ATTACK_CLASS: i32 = 375;
-/// `unit->StartAction(b)`
-pub const EE_UNITS_UC_START_ACTION_SELF: i32 = 376;
 /// complex unit `a`'s `GetUnitClass()`
 pub const EE_UNITS_UC_CLASS_OF: i32 = 378;
 /// `EEMovePassengers(complex unit a, unit, false)`
@@ -217,10 +248,10 @@ pub const EE_UNITS_UC_PLAY_SOUND: i32 = 389;
 pub const EE_UNITS_UC_UNIT_IS_WALL: i32 = 391;
 /// `unit->mPlayer->mComputerPlayer`
 pub const EE_UNITS_UC_COMPUTER_PLAYER: i32 = 393;
-/// `EEUGRust::NewLocation(GE2DPoint(f[0], f[1]), false, true, false, 0.0f, false, false)`
-pub const EE_UNITS_UC_NEW_LOCATION_2D: i32 = 394;
 /// `unit->SetGoal(goal a, 0, 0)`
 pub const EE_UNITS_UC_SET_GOAL_SELF: i32 = 395;
+/// `unit->StartAction(b)`
+pub const EE_UNITS_UC_START_ACTION_SELF: i32 = 376;
 /// `unit->mUnitClass->ActionChanged(unit)`
 pub const EE_UNITS_UC_ACTION_CHANGED_SELF: i32 = 396;
 /// `unit->mUnitClass->mCanFly`
@@ -341,11 +372,6 @@ impl<H: UcHost + ?Sized> S<'_, H> {
     }
 }
 
-/// A transformation buffer's address (a statement's object)
-pub(crate) fn addr<T>(value: &mut T) -> u64 {
-    value as *mut T as usize as u64
-}
-
 /// The tile pair a `CreateUnit` statement takes in `b`
 fn tile_pair(x: i64, y: i64) -> i64 {
     (x as u32 as i64) | ((y as u32 as i64) << 32)
@@ -377,8 +403,7 @@ fn reaches_planet(domains: i64, unit_type: i64) -> bool {
 
 /// The pending units' entry: pushed, referenced
 fn push_pending<H: UcHost + ?Sized>(s: &mut S<'_, H>, player: u64, unit: u64) {
-    s.ab(EE_UNITS_UC_PENDING_PUSH, player, unit as i64);
-    s.a(EE_UNITS_UC_REFERENCE, unit);
+    s.h.created(s.class, CreationEvent::Pending { player, unit });
 }
 
 /// `CreateUnitAtTile`'s and `CreateUnitAtPoint`'s body: a unit of `class` for `player` at `point` (tile `x`, `y`)
@@ -398,37 +423,37 @@ pub fn create_at_point<H: UcHost + ?Sized>(
     let unit;
     let kind = s.h.class_profile(class);
     if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
-        unit = s.abc(EE_UNITS_UC_SIMPLE_CREATE, player, x, y) as u64;
+        unit = s.h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
         if map != 0 {
-            s.a(EE_UNITS_UC_SIMPLE_UNIT_CREATED, unit);
+            s.h.created(s.class, CreationEvent::SimpleCreated(unit));
         }
     } else {
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, point);
         if map != 0 {
             let mut ground = point;
-            s.point(EE_UNITS_UC_GROUND_POINT, map, 0, 0, &mut ground);
-            s.point(EE_UNITS_UC_GROUND_LOCATION, 0, 0, 0, &mut ground);
+            ground = s.h.project_ground(map, ground);
+            s.h.ground_location(class, &mut ground);
             set_position(&mut t, ground);
             if !is_building_category(s.h.class_profile(class).category) {
                 orient(&mut s, &mut t, map, heading);
             }
         }
-        let goal_count = s.s(EE_UNITS_UC_NUM_GOAL_QUEUES);
+        let goal_count = s.h.class_profile(class).goal_queues;
         if map != 0 {
             let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-            s.f(EE_UNITS_UC_LEVEL_GROUND, map, x, y, &mut f);
+            s.h.level_ground(class, map, [x as i32, y as i32], &mut f[0]);
             t.m[2][3] = f[0];
         }
-        let complex = s.abc(EE_UNITS_UC_COMPLEX_CREATE, addr(&mut t.m), player as i64, goal_count) as u64;
+        let complex = s.h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count });
         unit = complex;
         if map != 0 {
-            s.a(EE_UNITS_UC_UNIT_CREATED, complex);
+            s.h.created(s.class, CreationEvent::ComplexCreated(complex));
         }
     }
     push_pending(&mut s, player, unit);
-    s.s(EE_UNITS_UC_NUM_UNITS_INC);
-    s.a(EE_UNITS_UC_DEREFERENCE, unit);
+    s.h.created(s.class, CreationEvent::Count);
+    s.h.created(s.class, CreationEvent::Release(unit));
     unit
 }
 
@@ -461,23 +486,24 @@ fn add_created<H: UcHost + ?Sized>(
     effect_flag: i64,
 ) {
     if !foundation {
-        s.a(EE_UNITS_UC_LOAD_CLASS_MEDIA_OF, player);
+        s.h.created(s.class, CreationEvent::ClassMedia { player, buttons: false });
     }
-    s.ab(EE_UNITS_UC_UNIT_LOAD_MEDIA, unit, i64::from(foundation));
+    s.h.created(s.class, CreationEvent::UnitMedia { unit, foundation });
     push_pending(s, player, unit);
-    s.ab(EE_UNITS_UC_ADD_UNIT_ENTRY, unit, creator as i64);
+    s.h.created(s.class, CreationEvent::Entry { unit, creator });
     if s.h.class_profile(s.class).unit_type == UNIT_TYPE_AIRPORT {
-        s.abc(EE_UNITS_UC_CREATE_RUNWAYS, complex, player as i64, i64::from(foundation));
+        s.h.created(s.class, CreationEvent::Runways { unit: complex, player, foundation });
     }
-    if s.s(EE_UNITS_UC_ATTACHED_EFFECT) != 0 {
-        s.ab(EE_UNITS_UC_ATTACHED_EFFECT_ON, unit, effect_flag);
+    let effect = s.h.class_profile(s.class).attached_effect;
+    if effect != 0 {
+        s.h.created(s.class, CreationEvent::Attach { unit, effect, keep: effect_flag != 0 });
     }
 }
 
 /// The buttons a mobile unit's class preloads
 fn check_buttons<H: UcHost + ?Sized>(s: &mut S<'_, H>, class: u64, player: u64) {
-    if s.a(EE_UNITS_UC_IS_LAND_BUILDING, class) == 0 && s.s(EE_UNITS_UC_FREE_CAMERA) == 0 {
-        s.a(EE_UNITS_UC_CHECK_BUTTONS, player);
+    if s.a(EE_UNITS_UC_IS_LAND_BUILDING, class) == 0 {
+        s.h.created(s.class, CreationEvent::ClassMedia { player, buttons: true });
     }
 }
 
@@ -494,33 +520,33 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
     let mut s = S { h, class, unit: 0 };
     let mut t = GeTransformation { m: transformation };
     let mut complex = 0u64;
-    let player = s.b(EE_UNITS_UC_PLAYER_AT, player_id) as u64;
+    let player = s.h.placement_player(player_id);
     check_buttons(&mut s, class, player);
     let unit;
     let kind = s.h.class_profile(class);
     if kind.complex != 1 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
-        unit = s.abc(EE_UNITS_UC_SIMPLE_CREATE, player, i64::from(x), i64::from(y)) as u64;
-        s.a(EE_UNITS_UC_SIMPLE_UNIT_CREATED, unit);
+        unit = s.h.allocate_unit(class, player, Placement::Tile([x, y]));
+        s.h.created(s.class, CreationEvent::SimpleCreated(unit));
     } else {
-        let id = s.s(EE_UNITS_UC_NUM_GOAL_QUEUES);
+        let id = s.h.class_profile(class).goal_queues;
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
-        let map = s.s(EE_UNITS_UC_WORLD_MAP) as u64;
+        let map = s.h.world_map();
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-        s.f(EE_UNITS_UC_LEVEL_GROUND, map, i64::from(x), i64::from(y), &mut f);
+        s.h.level_ground(class, map, [x, y], &mut f[0]);
         t.m[2][3] = f[0];
-        complex = s.abc(EE_UNITS_UC_COMPLEX_CREATE, addr(&mut t.m), player as i64, id) as u64;
+        complex = s.h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: id });
         unit = complex;
-        s.a(EE_UNITS_UC_UNIT_CREATED, complex);
+        s.h.created(s.class, CreationEvent::ComplexCreated(complex));
         if s.h.class_profile(class).reaches_planet() {
             s.a(EE_UNITS_UC_SET_PLANET, complex);
         }
     }
     add_created(&mut s, player, unit, complex, foundation, creator, 1);
-    s.s(EE_UNITS_UC_NUM_UNITS_INC);
-    s.a(EE_UNITS_UC_DEREFERENCE, unit);
+    s.h.created(s.class, CreationEvent::Count);
+    s.h.created(s.class, CreationEvent::Release(unit));
     unit
 }
 
@@ -536,48 +562,48 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
     creator: u64,
 ) -> u64 {
     let mut s = S { h, class, unit: 0 };
-    let map = s.s(EE_UNITS_UC_WORLD_MAP) as u64;
+    let map = s.h.world_map();
     let mut point = [x as i32 as f32, y as i32 as f32, 0.0f32];
     let mut complex = 0u64;
     if x != -10000 && y != -10000 {
         point[0] += 0.5;
         point[1] += 0.5;
     }
-    let player = s.b(EE_UNITS_UC_PLAYER_AT, player_id) as u64;
+    let player = s.h.placement_player(player_id);
     check_buttons(&mut s, class, player);
     let unit;
     let kind = s.h.class_profile(class);
     if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
-        unit = s.abc(EE_UNITS_UC_SIMPLE_CREATE, player, x, y) as u64;
-        s.a(EE_UNITS_UC_SIMPLE_UNIT_CREATED, unit);
+        unit = s.h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
+        s.h.created(s.class, CreationEvent::SimpleCreated(unit));
     } else {
         let mut t = GeTransformation::IDENTITY;
         let mut ground = point;
-        let world_map = s.s(EE_UNITS_UC_WORLD_MAP) as u64;
-        s.point(EE_UNITS_UC_GROUND_POINT, world_map, 0, 0, &mut ground);
+        let world_map = s.h.world_map();
+        ground = s.h.project_ground(world_map, ground);
         set_position(&mut t, ground);
         let mut pitch = 0.0f32;
         let mut roll = 0.0f32;
         if !is_building_category(s.h.class_profile(class).category) {
             (pitch, roll) = orient(&mut s, &mut t, map, YAW_PI);
         }
-        let goal_count = s.s(EE_UNITS_UC_NUM_GOAL_QUEUES);
+        let goal_count = s.h.class_profile(class).goal_queues;
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-        let world_map = s.s(EE_UNITS_UC_WORLD_MAP) as u64;
-        s.f(EE_UNITS_UC_LEVEL_GROUND, world_map, x, y, &mut f);
+        let world_map = s.h.world_map();
+        s.h.level_ground(class, world_map, [x as i32, y as i32], &mut f[0]);
         t.m[2][3] = f[0];
-        complex = s.abc(EE_UNITS_UC_COMPLEX_CREATE, addr(&mut t.m), player as i64, goal_count) as u64;
+        complex = s.h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count });
         unit = complex;
-        s.a(EE_UNITS_UC_UNIT_CREATED, complex);
+        s.h.created(s.class, CreationEvent::ComplexCreated(complex));
         if s.h.class_profile(class).reaches_planet() {
             s.a(EE_UNITS_UC_SET_PLANET, complex);
         }
         s.h.edit_unit(complex, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch, roll }));
     }
     add_created(&mut s, player, unit, complex, foundation, creator, 0);
-    s.s(EE_UNITS_UC_NUM_UNITS_INC);
-    s.a(EE_UNITS_UC_INSERT_UNLISTED, unit);
-    s.a(EE_UNITS_UC_DEREFERENCE, unit);
+    s.h.created(s.class, CreationEvent::Count);
+    s.h.created(s.class, CreationEvent::Unlisted(unit));
+    s.h.created(s.class, CreationEvent::Release(unit));
     unit
 }
 
@@ -742,9 +768,8 @@ fn arm_shot<H: UcHost + ?Sized>(
     let velocity = s.float(velocity_op, 0, 0);
     let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Velocity(velocity));
-    let mut here = [0.0f32; 3];
     let unit = s.unit;
-    s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut here);
+    let here = s.h.physical_position(unit);
     let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Height(here[2]));
     let mut p = location;
@@ -830,7 +855,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
             created = s.abc(EE_UNITS_UC_CREATE_UNIT_BY, shot_class, tile_pair(x, y), id) as u64;
         }
         if s.a(EE_UNITS_UC_CAN_ATTACK_CLASS, target) == 0 {
-            s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_IDLE);
+            s.h.start_unit_action(unit, ACTION_IDLE);
         }
         s.h.edit_unit(s.unit, UnitEdit::ClearSpecial);
     }
@@ -932,10 +957,9 @@ pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     };
     let mut s = S { h, class, unit };
     s.s(EE_UNITS_UC_DROP_PATH);
-    let mut f = [point[0], point[1], 0.0, 0.0];
-    let goal = s.f(EE_UNITS_UC_NEW_LOCATION_2D, 0, 0, 0, &mut f);
+    let goal = s.h.new_location_2d(point);
     s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
-    s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_PREPARE_TO_MOVE);
+    s.h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE);
     s.s(EE_UNITS_UC_ACTION_CHANGED_SELF);
 }
 
@@ -952,16 +976,13 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         } else {
             s.float(EE_UNITS_UC_TILE_HEIGHT, 0, 0)
         };
-        let mut f = [x, y, z, 0.0];
-        let goal = s.f(EE_UNITS_UC_NEW_LOCATION, 0, 0, 0, &mut f);
+        let goal = s.h.new_location([x, y, z]);
         s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
     } else {
         let [tx, ty] = s.h.tile_coords(s.unit).map(|v| v as f32 + 0.5);
-        let mut here = [0.0f32; 3];
-        s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut here);
+        let here = s.h.physical_position(unit);
         let target = [tx, ty, here[2]];
-        let mut current = [0.0f32; 3];
-        s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut current);
+        let current = here;
         let dx = target[0] - current[0];
         let heading = um_arctan2(-dx, target[1] - current[1]);
         let mut t = GeTransformation::IDENTITY;
@@ -986,7 +1007,7 @@ pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     s.h.edit_unit(s.unit, UnitEdit::RememberMaxHitPoints);
     s.h.edit_unit(unit, UnitEdit::Velocity(0.));
     s.h.edit_unit(s.unit, UnitEdit::LoadoutFrom(s.class));
-    s.ab(EE_UNITS_UC_START_ACTION, unit, ACTION_IDLE);
+    s.h.start_unit_action(unit, ACTION_IDLE);
     s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
 }
 

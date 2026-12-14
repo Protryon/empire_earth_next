@@ -111,6 +111,6 @@ pub(super) fn clear_selection(player: &PlayerView<'_>) -> bool {
     if group.is_null() {
         return false;
     }
-    crate::units::group_host::ee_units_group_do(group.cast(), 2, std::ptr::null_mut());
+    crate::units::group_obj::clear(&mut crate::units::group_host::GameGroups, group.cast());
     true
 }

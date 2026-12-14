@@ -97,9 +97,7 @@ pub(crate) mod game {
             return;
         }
         let class = rec::unit_class_handle(unit);
-        let land =
-            crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, class)
-                != 0;
+        let land = i64::from(crate::units::cls_dispatch::class_is_land_building(class)) != 0;
         let kind = || rec::with_unit_class(unit, |_, cls| cls.fields.mUnitType).unwrap_or_default();
         let unit_type = kind();
         if rec::with_unit_mut(unit, |u| old_foundation(u, land, unit_type)).unwrap_or(false) {

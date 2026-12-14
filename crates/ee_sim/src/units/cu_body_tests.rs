@@ -47,10 +47,10 @@ impl CuHost for Mock {
         if op == Trace::Read(Query::UnitId) {
             assert_eq!(unit, 1 + self.count(op) as u64, "read the newly completed part");
         } else {
-            assert_eq!(unit, 1);
+            assert_eq!(unit, op.subject(1));
         }
         self.log.push((op, a, b, c));
-        if op == Trace::Other(EE_UNITS_CU_SOUND_PARAMETERS) {
+        if op == Trace::SoundParameters {
             f[0] = 0.25;
         }
         if op == Trace::Other(EE_UNITS_CU_PLAY_FRAME_SOUND) {
@@ -82,10 +82,10 @@ fn a_dead_unit_is_not_killed_again() {
 fn kill_releases_the_world_in_order() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HitPoints), 0, 10)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_SET), 0, 50)
-        .answer(Trace::Other(EE_UNITS_CU_SET_HAS_TYPE), 50, 1)
-        .sequence(Trace::Other(EE_UNITS_CU_NUM_PLAYERS), 0, &[2, 2, 2])
-        .answer(Trace::Other(EE_UNITS_CU_PLAYER_AT), 0, 60)
+        .answer(Trace::Read(Query::UnitSet(0)), 0, 50)
+        .answer(Trace::Read(Query::SetHasType(0)), 50, 1)
+        .sequence(Trace::Read(Query::NumPlayers), 0, &[2, 2, 2])
+        .answer(Trace::Read(Query::PlayerAt(0)), 0, 60)
         .answer(Trace::Read(Query::EnemyState(0)), 60, 1)
         .answer(Trace::SwapKind, 0, 0)
         .answer(Trace::Read(Query::Class(ClassField::Category)), 0, 0x19)
@@ -103,7 +103,7 @@ fn kill_releases_the_world_in_order() {
     assert!(h.log.contains(&(Trace::Dereference, 80, 0, 0)));
     assert!(h.log.contains(&(Trace::AtcRemoveCargo, 0, 2, 0)));
     assert!(h.log.contains(&(Trace::StartAction, 0, 6000, 0)));
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_KILL_PART), 90, 1, 0)));
+    assert!(h.log.contains(&(Trace::KillPart, 90, 1, 0)));
     assert_eq!(h.count(Trace::ClearGoalQueue), 2);
     assert_eq!(h.count(Trace::CancelQueuedProduction), 1);
     assert_eq!(h.count(Trace::CreateDeathUnit), 0);
@@ -111,10 +111,10 @@ fn kill_releases_the_world_in_order() {
     let ops = h.ops();
     let at = |op| ops.iter().position(|&o| o == op).unwrap();
     assert!(at(Trace::UnitTaken) < at(Trace::SwapKind));
-    assert!(at(Trace::Other(EE_UNITS_CU_HOLDER_RELEASE)) < at(Trace::Link(Link::Holder)));
+    assert!(at(Trace::HolderRelease) < at(Trace::Link(Link::Holder)));
     assert_eq!(h.cancelled, Some(at(Trace::DropPath)));
     assert!(at(Trace::StartAction) < at(Trace::ActionChanged));
-    assert_eq!(ops.last(), Some(&Trace::Other(EE_UNITS_CU_UNIT_KILL)));
+    assert_eq!(ops.last(), Some(&Trace::UnitKill));
     assert_eq!(h.log.last().unwrap().2, 1);
 }
 
@@ -139,7 +139,7 @@ fn the_insurance_pays_a_covered_unit() {
         .answer(Trace::Read(Query::HitPoints), 0, 10)
         .answer(Trace::HasInsurance, 0, 1)
         .answer(Trace::GetInsurance, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_INSURANCE_COVERS), 0, 1)
+        .answer(Trace::Read(Query::InUnitSet(0)), 0, 1)
         .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 0x2a);
     kill(&mut h, 1, true, false, false);
     assert_eq!(h.count(Trace::PayInsurance), 0, "an unbuilt farm is not covered");
@@ -159,7 +159,7 @@ fn invalidate_releases_every_reference() {
         .answer(Trace::IsLandBuilding, 0, 1);
     invalidate(&mut h, 1);
     assert!(h.log.contains(&(Trace::PlayEffect, 0, 100000, 0)));
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_BUILD_TARGET_DEREFERENCE)), 2);
+    assert_eq!(h.count(Trace::BuildTargetDereference), 2);
     assert_eq!(h.count(Trace::PatrolRemove), 1);
     assert_eq!(h.count(Trace::PatrolDereference), 0);
     assert!(h.log.contains(&(Trace::Dereference, 9, 0, 0)));
@@ -201,8 +201,8 @@ fn start_production_refunds_unavailable_entries() {
         .sequence(Trace::ResearchNode, 0, &[40, 41])
         .sequence(Trace::Read(Query::QueueEmpty), 0, &[0, 1, 1]);
     start_production(&mut h, 1);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_REFUND_TECHNOLOGY)), 2);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_REFUND_TECHNOLOGY), 41, bits(1.0), 0)));
+    assert_eq!(h.count(Trace::RefundTechnology), 2);
+    assert!(h.log.contains(&(Trace::RefundTechnology, 41, bits(1.0), 0)));
     assert_eq!(h.jit_count, 2);
 }
 
@@ -231,7 +231,7 @@ fn explicit_input_submits_each_completed_part_before_buttons_and_payment() {
     set_built_with(&mut h, 1, true, true, |h, id| {
         sent.push((
             id,
-            h.count(Trace::Other(EE_UNITS_CU_PART_UNIT_COMPLETED)),
+            h.count(Trace::PartUnitCompleted),
             h.count(Trace::Other(EE_UNITS_CU_PART_LOAD_BUTTONS)),
             h.count(Trace::SetPaid),
         ));
@@ -248,7 +248,7 @@ fn set_built_walks_the_parts() {
         0x34,
     );
     set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PART_UNIT_COMPLETED), 1, 60, 0)));
+    assert!(h.log.contains(&(Trace::PartUnitCompleted, 1, 60, 0)));
     assert_eq!(h.replanted.len(), 0, "the second part has no player");
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PART_LOAD_BUTTONS)), 2);
     assert_eq!(h.count(Trace::SetPaid), 2);
@@ -265,27 +265,29 @@ fn set_built_walks_the_parts() {
 fn a_dying_unit_refuses_other_actions() {
     let mut h = Mock::default().answer(Trace::Read(Query::HasCommand), 0, 1).answer(Trace::CommandType, 0, 6001);
     start_action(&mut h, 1, 2000);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SET_COMMAND)), 0);
+    assert_eq!(h.count(Trace::SetCommand), 0);
+    h = h.answer(Trace::SetCommand, 0, 73);
     start_action(&mut h, 1, 6005);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_SET_COMMAND), 0, 6005, 0)));
+    assert_eq!(h.log.last(), Some(&(Trace::ApplyCommand, 73, 0, 0)));
+    assert!(h.log.contains(&(Trace::SetCommand, 0, 6005, 0)));
     let mut h = h.answer(Trace::IsLandBuilding, 0, 1);
     start_action(&mut h, 1, 2000);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_SET_COMMAND), 0, 2000, 0)));
+    assert!(h.log.contains(&(Trace::SetCommand, 0, 2000, 0)));
 }
 
 #[test]
 fn set_animation_plays_the_frames_sound() {
     let mut h = Mock::default()
         .answer(Trace::Model, 0, 30)
-        .answer(Trace::Other(EE_UNITS_CU_MODEL_START_FRAME), 30, 4)
-        .answer(Trace::Other(EE_UNITS_CU_MODEL_LAST_FRAME), 30, 9)
+        .answer(Trace::ModelStartFrame, 30, 4)
+        .answer(Trace::ModelLastFrame, 30, 9)
         .answer(Trace::ModelFrame, 0, 4)
-        .answer(Trace::Other(EE_UNITS_CU_MODEL_SOUND2_FRAME), 30, 4)
-        .answer(Trace::Other(EE_UNITS_CU_MODEL_SOUND1_FRAME), 30, 3)
+        .answer(Trace::ModelSound2Frame, 30, 4)
+        .answer(Trace::ModelSound1Frame, 30, 3)
         .answer(Trace::Other(EE_UNITS_CU_MODEL_SOUND2), 30, 44);
     set_animation(&mut h, 1, 3, -1, false);
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PM_SET_FRAME), 0, 4, 0)));
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_SET_NEXT_FRAME), 0, 5, 0)));
+    assert!(h.log.contains(&(Trace::SetNextFrame, 0, 5, 0)));
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PLAY_FRAME_SOUND), 44, 0, 0)));
     // the same death animation again: nothing
     let mut h = Mock::default().answer(Trace::Read(Query::Animation), 0, 0xd);
@@ -300,11 +302,11 @@ fn insurance_notices_pass_the_thresholds() {
         .answer(Trace::ClassTechNode, 60, 40)
         .answer(Trace::CurrentPlayerHandle, 0, 60)
         // food 90 -> 150 (passes 100: shown 100), wood 0 -> 10 (under 20: shown as is), the rest unchanged
-        .sequence(Trace::Other(EE_UNITS_CU_REFUND_TOTAL), 60, &[90, 0, 0, 0, 0, 90, 0, 0, 0, 0, 150, 10, 0, 0, 0]);
+        .sequence(Trace::RefundTotal, 60, &[90, 0, 0, 0, 0, 90, 0, 0, 0, 0, 150, 10, 0, 0, 0]);
     pay_insurance(&mut h, 1, 0.5);
     // one notice each for food and wood (units round 22: the text is cu_small.rs insurance_text's)
     assert_eq!(h.count(Trace::SInsuranceChatLine), 2);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PLAYER_REFUND_TECHNOLOGY), 40, bits(0.5), 0)));
+    assert!(h.log.contains(&(Trace::RefundTechnology, 40, bits(0.5), 0)));
     assert_eq!(h.count(Trace::DisbandEffect), 1);
 }
 
@@ -314,23 +316,23 @@ fn contacts_are_mutual_and_in_one_layer() {
         .answer(Trace::Read(Query::Class(ClassField::InnerSphere)), 0, bits(0.5))
         .answer(Trace::LocationX, 0, bits(10.5))
         .answer(Trace::LocationY, 0, bits(20.5))
-        .answer(Trace::Other(EE_UNITS_CU_MAP_TILE), 0, 5)
+        .answer(Trace::MapTile, 0, 5)
         .answer(Trace::ComplexUnit, 100, 7)
         .answer(Trace::Peer(Query::CollisionFlag), 7, 1)
         .answer(Trace::Peer(Query::HitPoints), 7, 5)
         .answer(Trace::Peer(Query::Class(ClassField::Handle)), 7, 70);
     find_contacts(&mut h, 1);
     // a radius of 0.5 covers tiles 10..=11 x 20..=21
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_MAP_TILE)), 4);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_MAP_TILE), 0, 10, 20)));
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_MAP_TILE), 0, 11, 21)));
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_ADD_CONTACT), 1, 7, 0)));
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_ADD_CONTACT), 7, 1, 0)));
+    assert_eq!(h.count(Trace::MapTile), 4);
+    assert!(h.log.contains(&(Trace::MapTile, 0, 10, 20)));
+    assert!(h.log.contains(&(Trace::MapTile, 0, 11, 21)));
+    assert!(h.log.contains(&(Trace::AddContact, 1, 7, 0)));
+    assert!(h.log.contains(&(Trace::AddContact, 7, 1, 0)));
     // another layer: no contact
-    let mut h = h.answer(Trace::Other(EE_UNITS_CU_FLIES_OVER), 70, 1);
+    let mut h = h.answer(Trace::FliesOver, 70, 1);
     h.log.clear();
     find_contacts(&mut h, 1);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_ADD_CONTACT)), 0);
+    assert_eq!(h.count(Trace::AddContact), 0);
 }
 
 #[test]

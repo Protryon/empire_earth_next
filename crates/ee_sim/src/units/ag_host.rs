@@ -297,14 +297,7 @@ impl AgHost for AgGame {
         // `EECanPriestConvert(u, target)` (uu_body.rs)
         // SAFETY: two live complex units
         {
-            crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_CAN_PRIEST_CONVERT,
-                u,
-                target,
-                0,
-                0,
-                0,
-            ) != 0
+            crate::units::uu_body::can_priest_convert(&mut crate::units::uu_body::game::host(), u, target)
         }
     }
     fn can_cast(&mut self, u: u64, calamity: u64, node: u64) -> bool {

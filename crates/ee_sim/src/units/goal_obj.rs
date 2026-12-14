@@ -16,11 +16,10 @@ use crate::units::gather::GOAL_GATHER;
 use crate::units::goals;
 use crate::units::location::GOAL_LOCATION;
 use crate::units::rust_goal::{
-    EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_HOST_BASE_FIELDS, EE_UNITS_GOAL_HOST_FILE_OPEN,
-    EE_UNITS_GOAL_HOST_GOAL_ARG, EE_UNITS_GOAL_HOST_LOCATION_GOAL, EE_UNITS_GOAL_HOST_NEW_GATHER,
-    EE_UNITS_GOAL_HOST_NEW_GOAL, EE_UNITS_GOAL_HOST_READ, EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH,
-    EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS, EE_UNITS_GOAL_HOST_SET_ACTIVE, EE_UNITS_GOAL_HOST_SET_GOAL,
-    EE_UNITS_GOAL_HOST_WRITE,
+    EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_HOST_BASE_FIELDS, EE_UNITS_GOAL_HOST_GOAL_ARG,
+    EE_UNITS_GOAL_HOST_LOCATION_GOAL, EE_UNITS_GOAL_HOST_NEW_GATHER, EE_UNITS_GOAL_HOST_NEW_GOAL,
+    EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH, EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS, EE_UNITS_GOAL_HOST_SET_ACTIVE,
+    EE_UNITS_GOAL_HOST_SET_GOAL,
 };
 use crate::world::goal::Goals;
 use crate::world::state::World;
@@ -350,10 +349,6 @@ pub fn base_host_op(inner: &EeUnitsGoalHost, op: i32, targets: [u64; 2], io: &mu
             }
             0
         }
-        // the typed file calls on the context's C++ file (`GetIsOpen`, `Write`, `Read` of `i[0]`'s kind)
-        EE_UNITS_GOAL_HOST_FILE_OPEN | EE_UNITS_GOAL_HOST_WRITE | EE_UNITS_GOAL_HOST_READ => {
-            file_call(&mut ee_base::fs::cppfile::CppFile(inner.context.file), op, io)
-        }
         // the compound operations in their statements (goal_split.rs), the rest one statement of the wrapped table
         _ => {
             let mut h = crate::units::goal_split::FfiSplit(inner);
@@ -361,44 +356,6 @@ pub fn base_host_op(inner: &EeUnitsGoalHost, op: i32, targets: [u64; 2], io: &mu
                 .unwrap_or_else(|| crate::units::goal_split::GoalSplitHost::raw(&mut h, op, a, b, io))
         }
     }
-}
-
-/// The goal file calls (the C++ `GoalOp`'s were `ReadInto<T>` and the typed `Write`s): `GetIsOpen()`; `Write` and
-/// `Read` of kind `i[0]` (0 `uint32_t`, 1 `int32_t`, 3 a float's bits, else `bool`) with the value in `i[1]`. A read
-/// starts from the old value and stores the value back whatever the status (a float as its bits, a bool as 0 or 1).
-pub fn file_call<F: GoalFile>(f: &mut F, op: i32, io: &mut EeUnitsGoalIo) -> i64 {
-    let v = io.i[1];
-    if op == EE_UNITS_GOAL_HOST_FILE_OPEN {
-        return i64::from(f.is_open());
-    }
-    if op == EE_UNITS_GOAL_HOST_WRITE {
-        return i64::from(match io.i[0] {
-            0 => f.write_u32(v as u32),
-            1 => f.write_i32(v as i32),
-            3 => f.write_f32(f32::from_bits(v as u32)),
-            _ => f.write_bool(v != 0),
-        });
-    }
-    let (status, value) = match io.i[0] {
-        0 => {
-            let mut x = v as u32;
-            (f.read_u32(&mut x), i64::from(x))
-        }
-        1 => {
-            let mut x = v as i32;
-            (f.read_i32(&mut x), i64::from(x))
-        }
-        3 => {
-            let mut x = f32::from_bits(v as u32);
-            (f.read_f32(&mut x), i64::from(x.to_bits()))
-        }
-        _ => {
-            let mut x = v != 0;
-            (f.read_bool(&mut x), i64::from(x))
-        }
-    };
-    io.i[1] = value;
-    i64::from(status)
 }
 
 /// The typed calls of a C++ `FSFile` the goals make ([`ee_base::fs::cppfile::CppFile`]; a test file in the tests).
@@ -802,43 +759,41 @@ mod tests {
         }
     }
 
-    fn io2(kind: i64, value: i64) -> EeUnitsGoalIo {
-        let mut io = EeUnitsGoalIo::default();
-        io.i[0] = kind;
-        io.i[1] = value;
-        io
-    }
-
     #[test]
-    fn the_file_calls_go_by_kind_and_store_the_read_value() {
+    fn combat_fields_retain_wire_width_and_failed_read_values() {
+        use crate::combat::goal_attack::{
+            EE_COMBAT_G_READ_BOOL, EE_COMBAT_G_READ_I32, EE_COMBAT_G_READ_U32, EE_COMBAT_G_WRITE_BOOL,
+            EE_COMBAT_G_WRITE_I32, EE_COMBAT_G_WRITE_U32,
+        };
+        use crate::combat::goal_objects::{transfer_field, EE_COMBAT_G_READ_F32, EE_COMBAT_G_WRITE_F32};
         let mut f = TestFile::default();
-        assert_eq!(file_call(&mut f, EE_UNITS_GOAL_HOST_FILE_OPEN, &mut io2(0, 0)), 1);
-        for (kind, value) in [(0, -1), (1, -2), (3, i64::from(1.5f32.to_bits())), (2, 7)] {
-            assert_eq!(file_call(&mut f, EE_UNITS_GOAL_HOST_WRITE, &mut io2(kind, value)), 0);
+        for (code, mut value) in [
+            (EE_COMBAT_G_WRITE_U32, -1),
+            (EE_COMBAT_G_WRITE_I32, -2),
+            (EE_COMBAT_G_WRITE_F32, i64::from(1.5f32.to_bits())),
+            (EE_COMBAT_G_WRITE_BOOL, 7),
+        ] {
+            assert_eq!(transfer_field(&mut f, code, &mut value), Some(0));
         }
-        assert_eq!(f.log, ["open", "w u32 4294967295", "w i32 -2", "w f32 1.5", "w bool true"]);
-        // reads: a u32 zero-extended, an i32 sign-extended, a float as its bits, a bool as 0 or 1
+        assert_eq!(f.log, ["w u32 4294967295", "w i32 -2", "open", "w f32 1.5", "w bool true"]);
         f.data = [0xffu8, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xff, 0xff].to_vec();
         f.data.extend_from_slice(&2.5f32.to_le_bytes());
         f.data.push(3);
-        let mut io = io2(0, 9);
-        assert_eq!(file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io), 0);
-        assert_eq!(io.i[1], 0xffff_ffff);
-        let mut io = io2(1, 9);
-        file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io);
-        assert_eq!(io.i[1], -2);
-        let mut io = io2(3, 9);
-        file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io);
-        assert_eq!(io.i[1], i64::from(2.5f32.to_bits()));
-        let mut io = io2(2, 0);
-        file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io);
-        assert_eq!(io.i[1], 1);
-        // a short read keeps the old value and passes the status on
-        let mut io = io2(1, -7);
-        assert_eq!(file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io), 0x12);
-        assert_eq!(io.i[1], -7);
-        let mut io = io2(2, 5);
-        file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io);
-        assert_eq!(io.i[1], 1);
+        for (code, expected) in [
+            (EE_COMBAT_G_READ_U32, 0xffff_ffff),
+            (EE_COMBAT_G_READ_I32, -2),
+            (EE_COMBAT_G_READ_F32, i64::from(2.5f32.to_bits())),
+            (EE_COMBAT_G_READ_BOOL, 1),
+        ] {
+            let mut value = 0;
+            assert_eq!(transfer_field(&mut f, code, &mut value), Some(0));
+            assert_eq!(value, expected);
+        }
+        let mut value = -7;
+        assert_eq!(transfer_field(&mut f, EE_COMBAT_G_READ_I32, &mut value), Some(0x12));
+        assert_eq!(value, -7);
+        value = 5;
+        assert_eq!(transfer_field(&mut f, EE_COMBAT_G_READ_BOOL, &mut value), Some(0x12));
+        assert_eq!(value, 1);
     }
 }

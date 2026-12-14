@@ -137,13 +137,13 @@ pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64,
     let goal = s.h.current_goal(s.unit);
     s.h.read_goal_location(goal, &mut target);
     let unload = s.h.unload_goal(plane, [target[0] as i32, target[1] as i32]);
-    s.ab(EE_UNITS_UC_QUEUE_GOAL_ON, plane, unload as i64);
+    s.h.queue_goal(plane, unload);
     s.h.edit_unit(plane, UnitEdit::FlightTime(1_000_000));
     let start = [t.m[0][3], t.m[1][3], t.m[2][3]];
     h.path_toward(plane, start, target, true);
-    let mut s = S { h, class, unit };
-    s.ab(EE_UNITS_UC_START_ACTION, plane, ACTION_FLY);
-    s.a(EE_UNITS_UC_ACTION_CHANGED, plane);
+    let s = S { h, class, unit };
+    s.h.start_unit_action(plane, ACTION_FLY);
+    s.h.unit_action_changed(plane);
 }
 
 /// `NavalUnitCreated(unit)`: a new ship at sea level (z 0), with the class's resource type and amount.

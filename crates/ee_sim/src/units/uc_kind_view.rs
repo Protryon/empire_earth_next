@@ -7,8 +7,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::rec::{unit_view, with_unit};
-use crate::units::uc_view::{effect_detailed, long, Ctx, Kind};
+use crate::units::uc_view::{effect_detailed, Ctx, Kind};
 
 use crate::units::uc_anim::*;
 use crate::units::uc_create::*;
@@ -33,30 +32,7 @@ pub(crate) fn kind_view(
     match kind {
         Kind::Class => None,
         Kind::Kinds => kinds(x, op, b).or_else(|| kinds_call(scratch, x, op, b, c, f)),
-        Kind::Shots => shots(x, op, b, c, f),
-        Kind::Transports => {
-            transports(x, op, f).or_else(|| crate::units::ucx_view::transports_view(scratch, x, op, b, c, f))
-        }
     }
-}
-
-/// `kUnitCategoryBomb`, `kUnitTypeCpMissileBase`, `kUnitTypeMissileBase` (rust/sim/unit_ids.h)
-const SHOTS_CATEGORY_BOMB: u64 = 11;
-const SHOTS_TYPE_CP_MISSILE_BASE: u64 = 749;
-const SHOTS_TYPE_MISSILE_BASE: u64 = 67;
-
-/// A goal's `mKind` (an `unsigned char`).
-fn goal_kind(goal: u64) -> Option<i64> {
-    if goal == 0 {
-        return None;
-    }
-    // SAFETY: a live goal's kind byte
-    Some(i64::from(crate::units::goal_obj::goal_kind_at(goal as usize)))
-}
-
-/// `GE3DPoint(f[0], f[1], f[2])`.
-pub(super) fn point(f: &[f32; 4]) -> ee_base::math::types::Ge3DPoint {
-    ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] }
 }
 
 const KINDS_TYPE_CATALINA: u64 = 731;
@@ -104,9 +80,6 @@ fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
         | EE_UNITS_UCK_RIPPLES_DUE_4
         | EE_UNITS_UCK_RIPPLES_DUE_5
         | EE_UNITS_UCK_TRAIL_DUE => i64::from(effects_due(x, op)?),
-        EE_UNITS_UCK_D_DOMAINS => i64::from(x.cls()?.unit_class().fields.mDomains),
-        EE_UNITS_UCK_D_IS_FLARE => i64::from(x.cls()?.unit_class().fields.mIsFlare),
-        EE_UNITS_UCK_D_UNIT_TYPE_OF => x.o()?.class()?.unit_type() as i64,
         // `EEUnitClassKinds(theClass)`, `EEClassBody(theClass, inB)` (the category's rows of kinds.rs, cls_dispatch.rs)
         EE_UNITS_UCK_KINDS => {
             let category = x.cls()?.category();
@@ -130,88 +103,6 @@ fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
             let cx = u.complex_fields();
             i64::from(!cx.mIsFoundation || u.hit_points() <= 0 || cx.mCurrentPhysicsAction == 2)
         }
-        _ => return None,
-    })
-}
-
-fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let (u, o) = (|| x.u(), || x.o());
-    Some(match op {
-        EE_UNITS_UCS_GOAL_STATE => u()?.goal_handle() as i64,
-        EE_UNITS_UCS_IMPACT_FLIGHT_TIME | EE_UNITS_UCS_FLIGHT_TIME => long(u()?.complex_fields().mFlightTime),
-        EE_UNITS_UCS_GOAL_KIND => goal_kind(x.a)?,
-        EE_UNITS_UCS_IMPACT_TILE_X | EE_UNITS_UCS_TILE_X_OF => o()?.tile_xy().0,
-        EE_UNITS_UCS_IMPACT_TILE_Y | EE_UNITS_UCS_TILE_Y_OF => o()?.tile_xy().1,
-        EE_UNITS_UCS_IMPACT_TILE_SIZE | EE_UNITS_UCS_TILE_SIZE_OF => o()?.class()?.tile_size(),
-        EE_UNITS_UCS_START_Z => {
-            f[0] = with_unit(x.unit, |u| u.complex.mProjectileStart.z)?;
-            0
-        }
-        EE_UNITS_UCS_UNIT_TYPE => u()?.class()?.unit_type() as i64,
-        EE_UNITS_UCS_LAUNCH_PITCH => {
-            let l = x.class_of(u()?.launcher_class_handle())?;
-            f[0] = l.unit_class().fields.mLaunchPitch;
-            0
-        }
-        EE_UNITS_UCS_FIRST_CARGO => u()?.cargo_handle(0) as i64,
-        EE_UNITS_UCS_COMPLEX_FIELD => o()?.complex_unit_handle() as i64,
-        EE_UNITS_UCS_TILE_OF => o()?.tile().map_or(0, |t| t.handle() as i64),
-        EE_UNITS_UCS_PREVIOUS_PART => o()?.previous_part_handle() as i64,
-        EE_UNITS_UCS_NEXT_PART => o()?.next_part_handle() as i64,
-        // units round 14: the shots' host's other plain statements
-        EE_UNITS_UCS_TRAIL_DETAILED => i64::from(effect_detailed(x.cls()?.links().mTrailEffect.raw() as u64)),
-        EE_UNITS_UCS_RIPPLE_DETAILED => i64::from(effect_detailed(x.cls()?.links().mRippleEffect.raw() as u64)),
-        EE_UNITS_UCS_IS_BOMB => i64::from(x.cls()?.category() == SHOTS_CATEGORY_BOMB),
-        EE_UNITS_UCS_LOCATION => {
-            let at = u()?.location();
-            f[..3].copy_from_slice(&at);
-            0
-        }
-        EE_UNITS_UCS_LAUNCHER_CP_BASE | EE_UNITS_UCS_LAUNCHER_MISSILE_BASE => {
-            let l = x.class_of(u()?.launcher_class_handle())?;
-            let ty =
-                if op == EE_UNITS_UCS_LAUNCHER_CP_BASE { SHOTS_TYPE_CP_MISSILE_BASE } else { SHOTS_TYPE_MISSILE_BASE };
-            i64::from(l.unit_type() == ty)
-        }
-        EE_UNITS_UCS_TILE_HEIGHT => {
-            f[0] = u()?.tile()?.height();
-            0
-        }
-        EE_UNITS_UCS_TILE_PRESENT => i64::from(x.world()?.map()?.tile(b as i32 as i64, c as i32 as i64).is_some()),
-        EE_UNITS_UCS_SAME_TILE => {
-            let (tx, ty) = (ee_base::random::float_to_long(f[0]), ee_base::random::float_to_long(f[1]));
-            let tile = x.world()?.map()?.tile(i64::from(tx), i64::from(ty)).map_or(0, |t| t.handle());
-            i64::from(tile == u()?.tile().map_or(0, |t| t.handle()))
-        }
-        EE_UNITS_UCS_SHELL_HOLE => i64::from(!u()?.class()?.links().mShellHoleEffect.is_null()),
-        EE_UNITS_UCS_HAS_TRAIL => i64::from(!x.cls()?.links().mTrailEffect.is_null()),
-        EE_UNITS_UCS_HAS_RIPPLE => i64::from(!x.cls()?.links().mRippleEffect.is_null()),
-        // `EEUnitCast<EEComplexUnit>(a)`
-        EE_UNITS_UCS_COMPLEX_CAST => unit_view(x.t, x.a).filter(|v| v.is_complex()).map_or(0, |v| v.handle() as i64),
-        _ => return None,
-    })
-}
-
-fn transports(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
-    let (u, o) = (|| x.u(), || x.o());
-    Some(match op {
-        EE_UNITS_UCX_DOMAINS_OF => i64::from(o()?.class()?.unit_class().fields.mDomains),
-        EE_UNITS_UCX_MAX_VELOCITY_OF => {
-            f[0] = o()?.stats()?.upgrade().fields.mMaxVelocity;
-            0
-        }
-        EE_UNITS_UCX_TILE_SIZE_OF => o()?.class()?.tile_size(),
-        EE_UNITS_UCX_RESOURCE_TYPE => o()?.resource_type() as i64,
-        EE_UNITS_UCX_CARGO_COUNT_OF => o()?.cargo_len() as u32 as i64,
-        EE_UNITS_UCX_TILE_X_OF => o()?.tile_xy().0,
-        EE_UNITS_UCX_TILE_Y_OF => o()?.tile_xy().1,
-        EE_UNITS_UCX_TYPE_OF => o()?.class()?.unit_type() as i64,
-        EE_UNITS_UCX_POWER => u()?.power(),
-        EE_UNITS_UCX_CRUISE_ALTITUDE => {
-            f[0] = x.cls()?.unit_class().fields.mCruiseAltitude;
-            0
-        }
-        EE_UNITS_UCX_TRANSPORT_CAPACITY => long(u()?.class()?.unit_class().fields.mTransportCapacity),
         _ => return None,
     })
 }
@@ -247,23 +138,16 @@ fn kinds_call(
         ee_units_cls_condition, ee_units_cls_landing_has_arrived, ee_units_tr_naval_has_arrived,
     };
     use crate::units::cls_move_host::ee_units_mv_has_arrived;
-    use crate::units::ucs_shots::game::GameS;
-    use crate::units::ucx_transports::game::ee_units_ucx_call;
-    use std::os::raw::c_void;
-    use std::ptr::{null_mut, with_exposed_provenance_mut};
     let (class, unit, a) = (x.class, x.unit, x.a);
-    let p = |h: u64| with_exposed_provenance_mut::<c_void>(h as usize);
-    let (k, u, n) = (p(class), p(unit), null_mut::<c_void>());
     // `(long)inB`, `(long)inC`, `inC != 0`, `(long)(inC >> 1)` and `inC & 1`, as the members took them
     let (lb, lc) = (b as i32 as i64, c as i32 as i64);
     let (player, found) = ((c >> 1) as i32 as i64, c & 1);
-    let flag = |v: i64| i64::from(v != 0);
     // the Rust entry points the C++ members called, with the live class, unit and objects the body handed
     // over, as the members passed them on
     {
         match op {
             EE_UNITS_UCK_BOMB_UPDATE => {
-                bomb_update(&mut GameS::default(), class, unit);
+                bomb_update(&mut Game::default(), class, unit);
             }
             EE_UNITS_UCK_PRIEST_UPDATE => {
                 return Some(i64::from(super::ucb_release::priest_update(&mut Game::default(), class, unit)));
@@ -278,7 +162,7 @@ fn kinds_call(
                 update_trail(&mut crate::units::uc_body::game::Game::default(), class, unit);
             }
             EE_UNITS_UCK_PROJECTILE_EFFECTS => {
-                projectile_effects(&mut GameS::default(), class, unit);
+                projectile_effects(&mut Game::default(), class, unit);
             }
             EE_UNITS_UCK_CONDITION => return Some(i64::from(ee_units_cls_condition(class, unit, b as u32))),
             EE_UNITS_UCK_LANDING_ARRIVED => {
@@ -296,7 +180,7 @@ fn kinds_call(
             }
             EE_UNITS_UCK_BASE_ARRIVED => return Some(i64::from(ee_units_mv_has_arrived(class, unit, f[0]) != 0)),
             EE_UNITS_UCK_FORTRESS_HAS_ROOM => {
-                return Some(flag(ee_units_ucx_call(EE_UNITS_UCX_DO_FORTRESS_HAS_ROOM, k, u, a, 0, 0)))
+                return Some(i64::from(fortress_has_room(&mut Game::default(), class, unit, a)))
             }
             EE_UNITS_UCK_NAVAL_SELECT => {
                 return Some(i64::from(super::ucb_release::naval_select_to_release(&mut Game::default(), class, unit)));
@@ -317,7 +201,7 @@ fn kinds_call(
                 region(&mut crate::units::uc_body::game::Game::default(), class, a, true);
             }
             EE_UNITS_UCK_D_SPACE_TRANSPORT_ADD_TO_TILE => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_SPACE_ADD, k, n, a, 0, 0);
+                space_tile(&mut Game::default(), class, a, true);
             }
             EE_UNITS_UCK_D_AMBIENT_ADD_TO_TILE => {
                 ambient_tiles(&mut Game::default(), class, a, true);
@@ -329,7 +213,7 @@ fn kinds_call(
                 submerged_add_to_tile(&mut Game::default(), class, a);
             }
             EE_UNITS_UCK_D_LAND_TRANSPORT_BADLY_HURT => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_BADLY_HURT, k, n, a, 0, 0);
+                badly_hurt(&mut Game::default(), a);
             }
             EE_UNITS_UCK_D_LAND_CALL_PARATROOP_PLANE => {
                 let (tx, ty) = x.u()?.tile_xy();
@@ -344,24 +228,20 @@ fn kinds_call(
             EE_UNITS_UCK_D_POPULATION_SUB | EE_UNITS_UCK_D_POPULATION_ADD => {
                 population(x, op == EE_UNITS_UCK_D_POPULATION_ADD)?
             }
-            EE_UNITS_UCK_D_BASE_SIMPLE_CREATED => {
-                let max = x.o()?.stats()?.max_hit_points();
-                crate::units::eu_body::game::set_hit_points(a, max);
-            }
             EE_UNITS_UCK_D_TORPEDO_GROUND_IMPACT => {
-                return Some(i64::from(torpedo_ground(&mut GameS::default(), class, unit)))
+                return Some(i64::from(torpedo_ground(&mut Game::default(), class, unit)))
             }
             EE_UNITS_UCK_D_MISSILE_GROUND_IMPACT => {
-                return Some(i64::from(missile_ground(&mut GameS::default(), class, unit)))
+                return Some(i64::from(missile_ground(&mut Game::default(), class, unit)))
             }
             EE_UNITS_UCK_D_PROJECTILE_GROUND_IMPACT => {
-                return Some(i64::from(projectile_ground(&mut GameS::default(), class, unit)))
+                return Some(i64::from(projectile_ground(&mut Game::default(), class, unit)))
             }
             EE_UNITS_UCK_D_MISSILE_WATER_IMPACT => {
-                return Some(i64::from(missile_water(&mut GameS::default(), class, unit)))
+                return Some(i64::from(missile_water(&mut Game::default(), class, unit)))
             }
             EE_UNITS_UCK_D_PROJECTILE_WATER_IMPACT => {
-                return Some(i64::from(projectile_water(&mut GameS::default(), class, unit)))
+                return Some(i64::from(projectile_water(&mut Game::default(), class, unit)))
             }
             // the creations (b the tile, x | y << 32; c the player * 2 + the foundation flag): the unit made
             EE_UNITS_UCK_D_MINING_CREATE_UNIT => {
@@ -447,14 +327,12 @@ fn kinds_call(
                 submerged_ground_location(&mut Game::default(), &mut pt);
                 f[..3].copy_from_slice(&pt);
             }
-            EE_UNITS_UCK_D_BOMB_LAUNCH => return Some(i64::from(bomb_launch(&mut GameS::default(), class, unit))),
-            EE_UNITS_UCK_D_MISSILE_LAUNCH => {
-                return Some(i64::from(missile_launch(&mut GameS::default(), class, unit)))
-            }
+            EE_UNITS_UCK_D_BOMB_LAUNCH => return Some(i64::from(bomb_launch(&mut Game::default(), class, unit))),
+            EE_UNITS_UCK_D_MISSILE_LAUNCH => return Some(i64::from(missile_launch(&mut Game::default(), class, unit))),
             EE_UNITS_UCK_D_PROJECTILE_LAUNCH => {
                 let pt = [f[0], f[1], f[2]];
                 return Some(i64::from(projectile_launch(
-                    &mut GameS::default(),
+                    &mut Game::default(),
                     class,
                     unit,
                     if a != 0 { pt } else { [0.; 3] },
@@ -464,62 +342,16 @@ fn kinds_call(
                 region(&mut crate::units::uc_body::game::Game::default(), class, a, false);
             }
             EE_UNITS_UCK_D_SPACE_TRANSPORT_REMOVE => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_SPACE_REMOVE, k, n, a, 0, 0);
+                space_tile(&mut Game::default(), class, a, false);
             }
             EE_UNITS_UCK_D_AMBIENT_REMOVE => {
                 ambient_tiles(&mut Game::default(), class, a, false);
             }
-            EE_UNITS_UCK_D_RESOURCE_SIMPLE_CREATED => {
-                resource_created(&mut Game::default(), class, a);
-            }
-            EE_UNITS_UCK_D_AIR_ANIMAL_CREATED => {
-                crate::units::uca_air::air_animal_created(
-                    &mut crate::units::uc_body::game::Game::default(),
-                    class,
-                    unit,
-                );
-            }
-            EE_UNITS_UCK_D_FORTRESS_CREATED => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_FORTRESS_CREATED, k, u, 0, 0, 0);
-            }
-            EE_UNITS_UCK_D_GATE_CREATED => {
-                super::ucb_gate::gate_unit_created(&mut GameG, class, unit);
-            }
-            EE_UNITS_UCK_D_HELICOPTER_TRANSPORT_CREATED => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_HELICOPTER_CREATED, k, u, 0, 0, 0);
-            }
-            EE_UNITS_UCK_D_SPACE_BUILDING_CREATED => {
-                super::ucb_gate::space_unit_created(&mut GameG, class, unit);
-            }
-            EE_UNITS_UCK_D_SPACE_TRANSPORT_CREATED => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_SPACE_CREATED, k, u, 0, 0, 0);
-            }
-            EE_UNITS_UCK_D_BUILDING_CREATED => {
-                super::ucb_release::unit_created(&mut Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_LAND_CREATED => {
-                land_created(&mut Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_LANDABLE_CREATED => {
-                crate::units::uca_air::landable_created(&mut crate::units::uc_body::game::Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_MISSILE_CREATED => {
-                missile_created(&mut GameS::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_NAVAL_CREATED => {
-                naval_created(&mut Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_PROJECTILE_CREATED => {
-                projectile_created(&mut GameS::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_TRANSPORT_CREATED => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_TRANSPORT_CREATED, k, u, 0, 0, 0);
-            }
             EE_UNITS_UCK_D_FORTRESS_UNLOAD_AT => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_FORTRESS_UNLOAD_AT, k, u, 0, lb, lc);
+                fortress_unload_at(&mut Game::default(), class, unit, lb, lc);
             }
             EE_UNITS_UCK_D_TRANSPORT_UNLOAD_AT => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_UNLOAD_AT, k, u, 0, lb, lc);
+                unload_at(&mut Game::default(), class, unit, lb, lc);
             }
             _ => return None,
         }

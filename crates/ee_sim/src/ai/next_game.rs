@@ -23,7 +23,6 @@ use crate::ai::names;
 use crate::ai::next_save;
 use crate::ai::next_state::*;
 use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, Threat, View, ViewEvent};
-use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_BUILDING, EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
 use crate::world::{ClassView, NodeView, PlayerView, TechTreeView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
 
@@ -217,23 +216,14 @@ const ROUTE_STEP: i32 = 2;
 const ROUTE_MARGIN: i32 = 1;
 const BUILD_HOME: i32 = 20;
 
-fn body(c: &ClassView<'_>, which: usize) -> u8 {
-    let k = c.category();
-    if k < 256 {
-        EE_UNIT_CLASS_BODIES[which][k as usize]
-    } else {
-        0
-    }
-}
-
 /// `EEUnitClass::IsBuilding`
 fn is_building(c: &ClassView<'_>) -> bool {
-    body(c, EE_UNITS_BODY_IS_BUILDING) == 1
+    crate::units::cls_dispatch::is_building(c.category() as usize)
 }
 
 /// `EEUnitClass::IsLandBuilding`
 fn is_land_building(c: &ClassView<'_>) -> bool {
-    matches!(body(c, EE_UNITS_BODY_IS_LAND_BUILDING), 1 | 3)
+    crate::units::cls_dispatch::is_land_building(c.category() as usize)
 }
 
 /// `EEUnitClass::IsDropSite`

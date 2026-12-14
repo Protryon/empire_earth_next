@@ -102,14 +102,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SPACE_WALL => {
-                crate::units::uu_body::game::ee_units_ub_body(
-                    crate::units::uu_body::EE_UNITS_UB_DO_SPACE_ENERGY_WALL,
-                    a,
-                    0,
-                    0,
-                    0,
-                    0,
-                );
+                crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), a, false);
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SCALED_COST => {
@@ -224,8 +217,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 i64::from(crate::combat::cg_query::cgq_in_contact_range(a, b, io.f[0]))
             }
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_NEARBY_TARGET => {
-                let w = crate::units::uu_body::EE_UNITS_UB_DO_FIND_NEARBY_TARGET;
-                crate::units::uu_body::game::ee_units_ub_body(w, a, 0, 0, 0, 0)
+                crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::host(), a) as i64
             }
             goal_split::EE_UNITS_GOAL_HOST_X_IS_TRANSPORT => i64::from(crate::units::uc_is::ee_units_uc_is(
                 class_of(a),
@@ -263,7 +255,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 crate::units::group_host::ee_units_group_len(a as usize as *mut _) as i64
             }
             goal_split::EE_UNITS_GOAL_HOST_X_GROUP_CLEAR => {
-                crate::units::group_host::ee_units_group_do(a as usize as *mut _, 2, null_mut());
+                crate::units::group_obj::clear(&mut crate::units::group_host::GameGroups, a as usize as *mut _);
                 0
             }
             goal_split::EE_UNITS_GOAL_HOST_X_CITIZEN_FIND_STORAGE => {

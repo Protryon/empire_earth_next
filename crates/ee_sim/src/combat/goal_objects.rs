@@ -62,6 +62,51 @@ pub type EeCombatGoalTable = crate::units::rust_goal::EeUnitsGoalHost;
 /// The goals' host over the C++ table: `args` are the block's ints, `unit` its first handle.
 pub struct TableHost<'a>(pub &'a EeCombatGoalTable);
 
+/// Combat stores a single value in the first argument. A read starts
+/// from its prior value and writes back even when the file reports EOF.
+pub(crate) fn transfer_field(
+    file: &mut impl crate::units::goal_obj::GoalFile,
+    code: i32,
+    value: &mut i64,
+) -> Option<i32> {
+    use crate::combat::goal_attack::{
+        EE_COMBAT_G_READ_BOOL, EE_COMBAT_G_READ_I32, EE_COMBAT_G_READ_U32, EE_COMBAT_G_WRITE_BOOL,
+        EE_COMBAT_G_WRITE_I32, EE_COMBAT_G_WRITE_U32,
+    };
+    Some(match code {
+        EE_COMBAT_G_WRITE_F32 | EE_COMBAT_G_READ_F32 if !file.is_open() => 4,
+        EE_COMBAT_G_WRITE_U32 => file.write_u32(*value as u32),
+        EE_COMBAT_G_WRITE_I32 => file.write_i32(*value as i32),
+        EE_COMBAT_G_WRITE_F32 => file.write_f32(f32::from_bits(*value as u32)),
+        EE_COMBAT_G_WRITE_BOOL => file.write_bool(*value != 0),
+        EE_COMBAT_G_READ_U32 => {
+            let mut v = *value as u32;
+            let status = file.read_u32(&mut v);
+            *value = v.into();
+            status
+        }
+        EE_COMBAT_G_READ_I32 => {
+            let mut v = *value as i32;
+            let status = file.read_i32(&mut v);
+            *value = v.into();
+            status
+        }
+        EE_COMBAT_G_READ_F32 => {
+            let mut v = f32::from_bits(*value as u32);
+            let status = file.read_f32(&mut v);
+            *value = v.to_bits().into();
+            status
+        }
+        EE_COMBAT_G_READ_BOOL => {
+            let mut v = *value != 0;
+            let status = file.read_bool(&mut v);
+            *value = v.into();
+            status
+        }
+        _ => return None,
+    })
+}
+
 impl TableHost<'_> {
     /// An operation of ee_units' common host with its whole block (`a`, `b` the handles).
     pub fn call(&mut self, code: i32, a: u64, b: u64, io: &mut EeCombatGoalIo) -> i64 {
@@ -370,38 +415,13 @@ impl TableHost<'_> {
     /// the action started, the unit and ghost found, the hit points set. None for another.
     fn common_op(&mut self, code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         use crate::combat::goal_attack::{
-            EE_COMBAT_G_DEREFERENCE, EE_COMBAT_G_FIND_GHOST, EE_COMBAT_G_FIND_UNIT, EE_COMBAT_G_READ_BOOL,
-            EE_COMBAT_G_READ_I32, EE_COMBAT_G_READ_U32, EE_COMBAT_G_REFERENCE, EE_COMBAT_G_WRITE_BOOL,
-            EE_COMBAT_G_WRITE_I32, EE_COMBAT_G_WRITE_U32,
+            EE_COMBAT_G_DEREFERENCE, EE_COMBAT_G_FIND_GHOST, EE_COMBAT_G_FIND_UNIT, EE_COMBAT_G_REFERENCE,
         };
         use crate::combat::goal_heal::EE_COMBAT_G_SET_HIT_POINTS;
         use crate::units::rust_goal as g;
         let mut io = EeCombatGoalIo::default();
-        // the typed file calls: GoalOp's kind 0 u32, 1 i32, 2 bool, 3 float bits, the value in i[1]
-        let kind = match code {
-            EE_COMBAT_G_WRITE_U32 | EE_COMBAT_G_READ_U32 => Some(0),
-            EE_COMBAT_G_WRITE_I32 | EE_COMBAT_G_READ_I32 => Some(1),
-            EE_COMBAT_G_WRITE_BOOL | EE_COMBAT_G_READ_BOOL => Some(2),
-            EE_COMBAT_G_WRITE_F32 | EE_COMBAT_G_READ_F32 => Some(3),
-            _ => None,
-        };
-        if let Some(kind) = kind {
-            // GE3DPoint's Save and Load: 4 on a closed file
-            if kind == 3 && self.call(g::EE_UNITS_GOAL_HOST_FILE_OPEN, 0, 0, &mut io) == 0 {
-                return Some(4);
-            }
-            io.i[0] = kind;
-            io.i[1] = a[0];
-            let write = matches!(
-                code,
-                EE_COMBAT_G_WRITE_U32 | EE_COMBAT_G_WRITE_I32 | EE_COMBAT_G_WRITE_BOOL | EE_COMBAT_G_WRITE_F32
-            );
-            if write {
-                return Some(self.call(g::EE_UNITS_GOAL_HOST_WRITE, 0, 0, &mut io));
-            }
-            let r = self.call(g::EE_UNITS_GOAL_HOST_READ, 0, 0, &mut io);
-            a[0] = io.i[1];
-            return Some(r);
+        if let Some(status) = transfer_field(&mut ee_base::fs::CppFile(self.0.context.file), code, &mut a[0]) {
+            return Some(i64::from(status));
         }
         match code {
             // EECombatAttackPosition(firing a[1], unit, target a[0], the point of a[2..5]'s bits): the point's bits

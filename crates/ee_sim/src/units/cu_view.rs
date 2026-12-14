@@ -1,19 +1,8 @@
-//! The unit host's plain reads and stores (the units' lane, round 13): the `EE_UNITS_CU_*` statements of
-//! `ee_units_cu_host` (EEComplexUnit.cpp) that only read or write a member of the unit's, another unit's, a class's,
-//! a class upgrade's or a player's Rust record (or a pointer member the world layout registers) are answered here,
-//! before the game's host is asked ([`cu_view`], from cu_body.rs `Game::cu`). Each answer has the C++ statement's
-//! type conversion: a `long` sign-extends, an `unsigned long`, a `uint32_t` or a float's bits zero-extend, a pointer
-//! is its address, a `bool` 0 or 1.
+//! Typed complex-unit services and shared reads for goals, classes and combat.
 
 use crate::units::atc;
-use crate::units::cu_body::*;
-use crate::units::cu_cargo::*;
-use crate::units::cu_life::*;
-use crate::units::cu_misc::*;
-use crate::units::cu_more::*;
 use crate::units::cu_records::Query;
 use crate::units::cu_small::*;
-use crate::units::cu_world::*;
 use crate::units::goals;
 use crate::units::rec;
 use crate::units::u12a_small::*;
@@ -24,10 +13,6 @@ const CU_VIEW_GOAL_BUILD_REPAIR: u8 = 4;
 
 fn pm<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
-fn pc<T>(h: u64) -> *const T {
-    std::ptr::with_exposed_provenance(h as usize)
 }
 
 /// `player->mAirTraffic[kind - 1]`
@@ -121,11 +106,6 @@ impl U {
     }
 }
 
-/// `a->mPlayer->mEnemies[b->mPlayer->GetPlayerID()]` of two units (the players' records in place)
-pub(crate) fn units_enemy_state(a: u64, b: u64) -> u32 {
-    Query::Stance(b).live(a) as u32
-}
-
 /// `mIsDisabled && !IsProtected()` of a complex unit (protected: disabled, by reason 0x1a or 0x1c)
 fn disabled_unprotected(u: U) -> bool {
     with_unit(u.0, |unit| {
@@ -148,281 +128,6 @@ pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
 /// `gPhysics->mGameTime` (the physics' `long`)
 pub(crate) fn game_time() -> i64 {
     crate::units::goal_obj::with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time()))
-}
-
-/// The answer of `ee_units_cu_host`'s statement `op` when it is a plain record read or store (None: the game's
-/// host answers it).
-///
-/// # Safety
-/// As the host's: `unit` is the live complex unit of the body (0 for the pool's statements), `a` the statement's
-/// object, on the simulation thread inside the C++ member that handed over the unit.
-pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    // Decode before borrowing. Calls into goals, media or the host must remain
-    // outside this branch so that a callback can freely re-enter the world.
-    enum Read {
-        NumPlayers,
-        Player(usize),
-        ComplexScale,
-        ComplexCommand,
-        ComplexLocation(usize),
-        Projectile,
-        BuildQueueIndex,
-    }
-    if op == EE_UNITS_CU_AFFECTING_KEEP_STRONGEST {
-        use crate::units::cu_records::{Change, Field};
-        let kept = crate::world::game_hooks::area_records().replace_affecting(unit);
-        return Some(Change::Field(Field::ReplaceAffecting(kept)).commit(unit));
-    }
-    let read = match op {
-        EE_UNITS_CU_NUM_PLAYERS => Some(Read::NumPlayers),
-        EE_UNITS_CU_PLAYER_AT => Some(Read::Player(Some(usize::from(b as u16)).filter(|&i| i < 17)?)),
-        EE_UNITS_CUM_SCALE_OF => Some(Read::ComplexScale),
-        EE_UNITS_CU_COMMAND_OR_ZERO => Some(Read::ComplexCommand),
-        EE_UNITS_CU_CHECKSUM_LOCATION => Some(Read::ComplexLocation(match b {
-            0 => 0,
-            1 => 1,
-            _ => 2,
-        })),
-        EE_UNITS_CU_PROJECTILE_CLASS => Some(Read::Projectile),
-        EE_UNITS_CU_BUILD_QUEUE_FIND => Some(Read::BuildQueueIndex),
-        _ => None,
-    };
-    if let Some(read) = read {
-        return Some(crate::world::game_hooks::with_world(|w| {
-            let units = w.units();
-            let complex = |handle| rec::unit_in(w, handle).and_then(|x| x.unit.mComplexUnit);
-            match read {
-                Read::NumPlayers => {
-                    crate::world::WorldView::from_world(w).map_or(0, |v| ulong(v.rts().get().mNumPlayers))
-                }
-                Read::Player(index) => player_slot_handle(w, index) as i64,
-                Read::ComplexScale => {
-                    f[0] = complex(a).and_then(|id| units.get(id)).map_or(0.0, |x| x.physical_model.scale);
-                    0
-                }
-                Read::ComplexCommand => complex(unit)
-                    .and_then(|id| crate::world::UnitView::from_world_id(w, id))
-                    .map_or(0, |x| i64::from(x.command_type())),
-                Read::ComplexLocation(axis) => bits(
-                    complex(unit).and_then(|id| units.get(id)).map_or(0.0, |x| x.physical_model.location.m[axis][3]),
-                ),
-                Read::Projectile => rec::unit_in(w, unit)
-                    .and_then(|u| w.class(u.unit.mUnitClass?))
-                    .and_then(|class| w.class(class.links.mProjectileClass?))
-                    .map_or(0, |cls| cls.as_handle() as i64),
-                Read::BuildQueueIndex => {
-                    let target = units.id_of_handle(a);
-                    units
-                        .get_by_handle(unit)
-                        .and_then(|u| u.complex.mCitizenBuildQueue.iter().position(|&t| t == target))
-                        .map_or(-1, |i| i as i64)
-                }
-            }
-        }));
-    }
-    let v = match op {
-        // units round 16 (fork C): the air traffic calls on the unit's player's controller
-        EE_UNITS_CU_PART_ATC_ADD_AIRPORT => {
-            if let Some(control) = player_atc(b as u64, c) {
-                atc::host_add_airport(control, p(a));
-            }
-            0
-        }
-
-        // units round 14: CanReachTile's destination (the tile's corner and height, into f) and
-        // attach point (unused: the C++ statics until then)
-        EE_UNITS_CU_SET_DESTINATION => {
-            let tile = map_tile(b, c);
-            if tile == 0 {
-                return None;
-            }
-            f[0] = b as i32 as f32;
-            f[1] = c as i32 as f32;
-            f[2] = rec::with_tile_mut(tile as u64, |t| t.height()).unwrap_or(0.0);
-            0
-        }
-
-        // the unit's own members
-
-        // units round 15: a goal's kind (its Rust record), the parts' arrays handed over
-
-        // units round 15 (fork D): the cases that were one call of a Rust body
-        EE_UNITS_CU_REPLACE_CARGO_WITH_THIS => {
-            crate::units::cu_cargo::replace_cargo(
-                &mut crate::units::cu_body::game::Game::default(),
-                a,
-                b as u64,
-                unit as u64,
-            );
-            0
-        }
-        EE_UNITS_CUM_QUEUE_UNCAPTURED => {
-            crate::units::cu_cargo::queue_research(
-                &mut crate::units::cu_body::game::Game::default(),
-                unit,
-                b as i32 as i64,
-                c != 0,
-            );
-            0
-        }
-
-        EE_UNITS_CU_CARGO_ADDED | EE_UNITS_CU_CARGO_REMOVED | EE_UNITS_CU_CARGO_UNLOADED => {
-            use crate::units::cls_dispatch::*;
-            let (row, flag) = match op {
-                EE_UNITS_CU_CARGO_ADDED => (EE_UNITS_BODY_CARGO_ADDED, i64::from(b != 0)),
-                EE_UNITS_CU_CARGO_REMOVED => (EE_UNITS_BODY_CARGO_REMOVED, 0),
-                _ => (EE_UNITS_BODY_CARGO_UNLOADED, 0),
-            };
-            crate::units::uck_dispatch::game::run_dispatch(
-                row,
-                (rec::unit_class_handle(unit), unit),
-                (a, flag, 0),
-                None,
-            );
-            0
-        }
-
-        // the Rust calls the C++ statements forwarded to
-        EE_UNITS_CU_CAN_STAND_ON => i64::from(crate::units::uu_ffi::ee_units_uu_can_stand_on(b as i32, c as i32, unit)),
-
-        // the members that are one Rust call (ee/EEUnit.h's inline forwarders), as the C++ statement made it
-        EE_UNITS_CU_UNIT_START_ACTION => {
-            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), a, b as i32 as i64);
-            0
-        }
-
-        EE_UNITS_CU_ADD_CONTACT => {
-            crate::units::cu_cargo::add_contact(&mut crate::units::cu_body::game::Game::default(), a, b as u64);
-            0
-        }
-
-        EE_UNITS_CU_T_MOVE_TO_LOCATION => {
-            crate::units::cu_world::move_to_location(
-                &mut crate::units::cu_body::game::Game::default(),
-                unit,
-                f[0],
-                f[1],
-                b != 0,
-            );
-            0
-        }
-
-        EE_UNITS_CU_MOVE_TO | EE_UNITS_CU_MOVE_TO_UPDATE => {
-            let update = op == EE_UNITS_CU_MOVE_TO_UPDATE && a != 0;
-            crate::units::eu_body::game::move_to(unit, (b as i32 as i64, c as i32 as i64), update);
-            0
-        }
-
-        // the held units, the cargo and the contacts (a vector's elements, the contact list's nodes)
-        // units round 18: the held units, unit variables and bounded path tiles are Rust-owned arrays
-        // units round 22 (G2: was the C++'s std::sort): MSVC's order of the held units by growth, ties included
-        EE_UNITS_CU_CONTAINER_RELEASE
-        | EE_UNITS_CU_HELD_CLEAR_HOLDER
-        | EE_UNITS_CU_HELD_DEREFERENCE
-        | EE_UNITS_CU_BUILD_TARGET_DEREFERENCE
-        | EE_UNITS_CU_CITIZEN_FRONT_DEREFERENCE
-        | EE_UNITS_CU_CARGO_DEREFERENCE_AT => {
-            // Resolve the link before releasing it: the last reference can invoke game code.
-            let target = rec::with_units(|units| {
-                let Some(x) = units.get_by_handle(unit) else { return 0 };
-                let cx = &x.complex;
-                let link = match op {
-                    EE_UNITS_CU_CONTAINER_RELEASE => cx.mContainer,
-                    EE_UNITS_CU_HELD_CLEAR_HOLDER | EE_UNITS_CU_HELD_DEREFERENCE => cx.mHeldUnits[b as usize],
-                    EE_UNITS_CU_BUILD_TARGET_DEREFERENCE => cx.mCitizenBuildQueue[b as usize],
-                    EE_UNITS_CU_CITIZEN_FRONT_DEREFERENCE => cx.mCitizenBuildQueue[0],
-                    _ => cx.mCargo[b as usize],
-                };
-                units.handle_of_opt(link)
-            });
-            match op {
-                EE_UNITS_CU_CONTAINER_RELEASE => {
-                    return Some({
-                        crate::units::cu_cargo::release_cargo(
-                            &mut crate::units::cu_body::game::Game::default(),
-                            target,
-                            unit as u64,
-                        );
-                        0
-                    })
-                }
-                EE_UNITS_CU_HELD_CLEAR_HOLDER => {
-                    crate::units::u12a_small::game::ee_units_cu_tiny(
-                        EE_UNITS_CU_T_DO_CLEAR_HOLDER,
-                        target as usize as _,
-                        std::ptr::null_mut(),
-                        0,
-                        0,
-                        0.0,
-                        0.0,
-                        0.0,
-                    );
-                }
-                _ => crate::units::cu_fwd_view::unit_dereference(target),
-            }
-            0
-        }
-        // the map's tiles (the units on one: snapshot cursor over `Tile::units`)
-        EE_UNITS_CU_MAP_TILE => map_tile(b, c),
-
-        // the goal queues (Rust's: goals.rs; past the queues the C++ indexed unchecked)
-        EE_UNITS_CU_FIRST_QUEUE_LEN => goals::queue_len(unit, 0)? as i64,
-        EE_UNITS_CU_QUEUE_GOAL_COUNT => goals::queue_len(unit, b as usize)? as i64,
-        EE_UNITS_CU_UNIT_GOAL_COUNT => goals::queue_len(a, b as usize)? as i64,
-        EE_UNITS_CU_QUEUE_GOAL_AT => goal_at(unit, b, c as usize)? as i64,
-        EE_UNITS_CU_UNIT_GOAL_AT => goal_at(a, b, c as usize)? as i64,
-        EE_UNITS_CU_QUEUE_FRONT_GOAL => goal_at(unit, b, 0)? as i64,
-        EE_UNITS_CU_GOAL_CHANGED => i64::from(goals::with_queue(unit, b as usize, |q| q.goal(c as usize) != Some(a))?),
-
-        // the players'
-        EE_UNITS_CU_REFUND_TOTAL => {
-            rec::with_player_ref(a, |p| p.saved.mInsuranceRefunds.get(b as usize).copied()).flatten().map(long)?
-        }
-        EE_UNITS_CU_SET_REFUND_TOTAL => {
-            rec::with_player_mut(a, |p| p.saved.mInsuranceRefunds.get_mut(b as usize).map(|slot| *slot = c as i32))
-                .flatten()?;
-            0
-        }
-        EE_UNITS_CU_RESOURCE => {
-            rec::with_player_ref(a, |p| p.saved.mResourceCaps.get(b as usize).copied()).flatten().map(long)?
-        }
-        // UnitClassUpgrade (mStats) reads via World::upgrades.
-        EE_UNITS_CUM_STATS_SCALE => {
-            f[0] = rec::with_unit_stats(unit, |s| s.mScale).unwrap_or(0.0);
-            0
-        }
-        EE_UNITS_CU_STATS_AREA_TEMPLATE => {
-            long(rec::with_unit_stats(unit, |s| s.mAreaEffectTemplates.get(b as usize).copied()).flatten()?)
-        }
-        EE_UNITS_CU_MODEL_START_FRAME => {
-            rec::with_graphic_fields(a, |g| long(g.mStartFrames[b as usize] as i32)).unwrap_or(0)
-        }
-        EE_UNITS_CU_MODEL_LAST_FRAME => {
-            rec::with_graphic_fields(a, |g| long(g.mLastFrames[b as usize] as i32)).unwrap_or(0)
-        }
-        EE_UNITS_CU_MODEL_SOUND1_FRAME => {
-            rec::with_graphic_fields(a, |g| long(g.mSound1Frames[b as usize] as i32)).unwrap_or(0)
-        }
-        EE_UNITS_CU_MODEL_SOUND2_FRAME => {
-            rec::with_graphic_fields(a, |g| long(g.mSound2Frames[b as usize] as i32)).unwrap_or(0)
-        }
-        EE_UNITS_CU_GRAPHIC_START_FRAME => {
-            rec::with_graphic_fields(a, |g| ulong(g.mStartFrames[b as usize])).unwrap_or(0)
-        }
-        EE_UNITS_CU_GRAPHIC_FRAME_COUNT => {
-            rec::with_graphic_fields(a, |g| ulong(g.mFrameCounts[b as usize])).unwrap_or(0)
-        }
-        EE_UNITS_CU_GRAPHIC_LAST_FRAME => {
-            rec::with_graphic_fields(a, |g| ulong(g.mLastFrames[b as usize])).unwrap_or(0)
-        }
-        EE_UNITS_CU_TRANSFORMATION_COPY => {
-            // SAFETY: Init passes its placement and a writable matrix for this call.
-            unsafe { *pm::<[[f32; 4]; 4]>(b as u64) = *pc::<[[f32; 4]; 4]>(a) };
-            0
-        }
-        _ => return None,
-    };
-    Some(v)
 }
 
 pub(super) use crate::units::eu_more::record::UnitEdit;
@@ -804,14 +509,7 @@ pub(crate) fn cond_host_view(
         }
         // units round 15 (fork D): the class's volcano and sinking bodies (b the class)
         EE_UNITS_UAI_ERUPT_VOLCANO => i64::from(i64::from(crate::units::uc_rest::game::erupt_volcano(b, a)) != 0),
-        EE_UNITS_UAI_HAS_SUNK => i64::from(
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_HAS_SUNK,
-                (b, a),
-                (0, 0, 0),
-                None,
-            ) != 0,
-        ),
+        EE_UNITS_UAI_HAS_SUNK => i64::from(crate::units::uck_dispatch::game::has_sunk(b, a)),
         EE_UNITS_COND_IN_REACH => {
             let r = crate::units::u12a_small::game::ee_units_cu_tiny(
                 EE_UNITS_CU_T_DO_IS_IN_REACH,
@@ -905,6 +603,188 @@ pub(crate) fn cond_host_view(
 }
 
 impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game {
+    fn keep_strongest(&mut self, unit: u64) {
+        use crate::units::cu_records::{Change, Field};
+        let kept = crate::world::game_hooks::area_records().replace_affecting(unit);
+        Change::Field(Field::ReplaceAffecting(kept)).commit(unit);
+    }
+    fn release_container(&mut self, unit: u64) {
+        let target = crate::units::cu_records::Query::Container.live(unit) as u64;
+        crate::units::cu_cargo::release_cargo(&mut crate::units::cu_body::game::Game::default(), target, unit);
+    }
+    fn held_clear_holder(&mut self, unit: u64, index: i64) {
+        let target = crate::units::cu_records::Query::Held(index as usize).live(unit) as u64;
+        crate::units::u12a_small::clear_holder(&mut crate::units::cu_body::game::Game::default(), target);
+    }
+    fn held_dereference(&mut self, unit: u64, index: i64) {
+        let target = crate::units::cu_records::Query::Held(index as usize).live(unit) as u64;
+        crate::units::cu_fwd_view::unit_dereference(target);
+    }
+    fn build_target_dereference(&mut self, unit: u64, index: i64) {
+        let target = crate::units::cu_records::Query::BuildTarget(index as usize).live(unit) as u64;
+        crate::units::cu_fwd_view::unit_dereference(target);
+    }
+    fn citizen_front_dereference(&mut self, unit: u64) {
+        let target = crate::units::cu_records::Query::BuildTarget(0).live(unit) as u64;
+        crate::units::cu_fwd_view::unit_dereference(target);
+    }
+    fn cargo_dereference_at(&mut self, unit: u64, index: i64) {
+        let target = crate::units::cu_records::Query::Cargo(index as usize).live(unit) as u64;
+        crate::units::cu_fwd_view::unit_dereference(target);
+    }
+    fn first_queue_len(&mut self, unit: u64) -> i64 {
+        goals::queue_len(unit, 0).unwrap_or(0) as i64
+    }
+    fn queue_front_goal(&mut self, unit: u64, queue: i64) -> u64 {
+        goal_at(unit, queue, 0).unwrap_or(0)
+    }
+    fn queue_goal_count(&mut self, unit: u64, queue: i64) -> i64 {
+        goals::queue_len(unit, queue as usize).unwrap_or(0) as i64
+    }
+    fn unit_goal_count(&mut self, other: u64, queue: i64) -> i64 {
+        goals::queue_len(other, queue as usize).unwrap_or(0) as i64
+    }
+    fn queue_goal_at(&mut self, unit: u64, slot: (i64, i64)) -> u64 {
+        let (queue, index) = slot;
+        goal_at(unit, queue, index as usize).unwrap_or(0)
+    }
+    fn unit_goal_at(&mut self, other: u64, slot: (i64, i64)) -> u64 {
+        let (queue, index) = slot;
+        goal_at(other, queue, index as usize).unwrap_or(0)
+    }
+    fn goal_changed(&mut self, unit: u64, goal: u64, slot: (i64, i64)) -> bool {
+        let (queue, index) = slot;
+        goals::with_queue(unit, queue as usize, |q| q.goal(index as usize) != Some(goal)).unwrap_or(false)
+    }
+    fn stats_area_template(&mut self, unit: u64, index: i64) -> i64 {
+        rec::with_unit_stats(unit, |s| s.mAreaEffectTemplates.get(index as usize).copied())
+            .flatten()
+            .map(long)
+            .unwrap_or(0)
+    }
+    fn model_start_frame(&mut self, graphic: u64, part: i64) -> i64 {
+        rec::with_graphic_fields(graphic, |g| long(g.mStartFrames[part as usize] as i32)).unwrap_or(0)
+    }
+    fn model_last_frame(&mut self, graphic: u64, part: i64) -> i64 {
+        rec::with_graphic_fields(graphic, |g| long(g.mLastFrames[part as usize] as i32)).unwrap_or(0)
+    }
+    fn model_sound1_frame(&mut self, graphic: u64, part: i64) -> i64 {
+        rec::with_graphic_fields(graphic, |g| long(g.mSound1Frames[part as usize] as i32)).unwrap_or(0)
+    }
+    fn model_sound2_frame(&mut self, graphic: u64, part: i64) -> i64 {
+        rec::with_graphic_fields(graphic, |g| long(g.mSound2Frames[part as usize] as i32)).unwrap_or(0)
+    }
+    fn graphic_start_frame(&mut self, graphic: u64, part: i64) -> i64 {
+        rec::with_graphic_fields(graphic, |g| ulong(g.mStartFrames[part as usize])).unwrap_or(0)
+    }
+    fn graphic_frame_count(&mut self, graphic: u64, part: i64) -> i64 {
+        rec::with_graphic_fields(graphic, |g| ulong(g.mFrameCounts[part as usize])).unwrap_or(0)
+    }
+    fn graphic_last_frame(&mut self, graphic: u64, part: i64) -> i64 {
+        rec::with_graphic_fields(graphic, |g| ulong(g.mLastFrames[part as usize])).unwrap_or(0)
+    }
+    fn refund_total(&mut self, player: u64, index: i64) -> i64 {
+        rec::with_player_ref(player, |p| p.saved.mInsuranceRefunds.get(index as usize).copied())
+            .flatten()
+            .map(long)
+            .unwrap_or(0)
+    }
+    fn resource(&mut self, player: u64, index: i64) -> i64 {
+        rec::with_player_ref(player, |p| p.saved.mResourceCaps.get(index as usize).copied())
+            .flatten()
+            .map(long)
+            .unwrap_or(0)
+    }
+    fn set_refund_total(&mut self, player: u64, refund: (i64, i64)) {
+        let (index, total) = refund;
+        rec::with_player_mut(player, |p| {
+            if let Some(slot) = p.saved.mInsuranceRefunds.get_mut(index as usize) {
+                *slot = total as i32;
+            }
+        });
+    }
+    fn add_contact(&mut self, owner: u64, other: u64) {
+        crate::units::cu_cargo::add_contact(&mut crate::units::cu_body::game::Game::default(), owner, other);
+    }
+    fn replace_cargo_with_this(&mut self, unit: u64, replacement: (u64, u64)) {
+        let (container, other) = replacement;
+        crate::units::cu_cargo::replace_cargo(
+            &mut crate::units::cu_body::game::Game::default(),
+            container,
+            other,
+            unit,
+        );
+    }
+    fn unit_start_action(&mut self, other: u64, action: i64) {
+        crate::units::cu_body::start_action(
+            &mut crate::units::cu_body::game::Game::default(),
+            other,
+            action as i32 as i64,
+        );
+    }
+    fn part_atc_add_airport(&mut self, part: u64, controller: (i64, i64)) {
+        let (player, traffic) = controller;
+        if let Some(control) = player_atc(player as u64, traffic) {
+            atc::host_add_airport(control, p(part));
+        }
+    }
+    fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool) {
+        crate::units::uck_dispatch::game::run_dispatch(
+            crate::units::cls_dispatch::EE_UNITS_BODY_CARGO_ADDED,
+            (rec::unit_class_handle(unit), unit),
+            (cargo, i64::from(flag), 0),
+            None,
+        );
+    }
+    fn cargo_removed(&mut self, unit: u64, cargo: u64) {
+        crate::units::uck_dispatch::game::run_dispatch(
+            crate::units::cls_dispatch::EE_UNITS_BODY_CARGO_REMOVED,
+            (rec::unit_class_handle(unit), unit),
+            (cargo, 0, 0),
+            None,
+        );
+    }
+    fn cargo_unloaded(&mut self, unit: u64, cargo: u64) {
+        crate::units::uck_dispatch::game::run_dispatch(
+            crate::units::cls_dispatch::EE_UNITS_BODY_CARGO_UNLOADED,
+            (rec::unit_class_handle(unit), unit),
+            (cargo, 0, 0),
+            None,
+        );
+    }
+    fn map_tile(&mut self, x: i64, y: i64) -> u64 {
+        map_tile(x, y) as u64
+    }
+    fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool {
+        let (x, y) = tile;
+        crate::units::uu_ffi::ee_units_uu_can_stand_on(x as i32, y as i32, unit) != 0
+    }
+    fn move_to_tile(&mut self, unit: u64, tile: (i64, i64)) {
+        let (x, y) = tile;
+        crate::units::eu_body::game::move_to(unit, (x as i32 as i64, y as i32 as i64), false);
+    }
+    fn move_to_update(&mut self, unit: u64, update: bool, tile: (i64, i64)) {
+        let (x, y) = tile;
+        crate::units::eu_body::game::move_to(unit, (x as i32 as i64, y as i32 as i64), update);
+    }
+    fn tile_destination(&mut self, x: i64, y: i64, dest: &mut [f32; 4]) {
+        let tile = map_tile(x, y);
+        if tile != 0 {
+            dest[0] = x as i32 as f32;
+            dest[1] = y as i32 as f32;
+            dest[2] = rec::with_tile_mut(tile as u64, |t| t.height()).unwrap_or(0.0);
+        }
+    }
+    fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2]) {
+        crate::units::cu_world::move_to_location(
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            point[0],
+            point[1],
+            update,
+        );
+    }
+
     fn command_type(&mut self, unit: u64) -> i64 {
         U(unit).command_type()
     }

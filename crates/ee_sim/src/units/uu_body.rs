@@ -387,23 +387,6 @@ pub const EE_UNITS_UB_AREA_LEFT: i32 = 209;
 /// the search area's `mRight = c`
 pub const EE_UNITS_UB_AREA_RIGHT: i32 = 210;
 
-// ---- the bodies (`ee_units_ub_body`'s `what`)
-pub const EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY: i32 = 6;
-pub const EE_UNITS_UB_DO_WORK_FARM: i32 = 7;
-pub const EE_UNITS_UB_DO_RETARGET_ATTACK: i32 = 8;
-pub const EE_UNITS_UB_DO_FIND_NEW_TARGET_NEAR_OLD: i32 = 9;
-pub const EE_UNITS_UB_DO_WAITING_GATHERER: i32 = 12;
-pub const EE_UNITS_UB_DO_UPGRADE_HIT_POINTS: i32 = 13;
-pub const EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS: i32 = 15;
-pub const EE_UNITS_UB_DO_TAKE_OVER_LOAD: i32 = 18;
-pub const EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC: i32 = 19;
-pub const EE_UNITS_UB_DO_FIND_TARGET_NEAR: i32 = 20;
-pub const EE_UNITS_UB_DO_FIND_NEARBY_TARGET: i32 = 21;
-pub const EE_UNITS_UB_DO_CAN_BALLISTIC_HIT: i32 = 22;
-pub const EE_UNITS_UB_DO_CAN_PRIEST_CONVERT: i32 = 23;
-pub const EE_UNITS_UB_DO_SPACE_ENERGY_WALL: i32 = 25;
-pub const EE_UNITS_UB_DO_HAS_CIVILIZATION_UPGRADE: i32 = 26;
-
 // ---- the original's constants
 const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
 const UNIT_TYPE_TOWN_CENTER: i64 = 0x23;
@@ -1393,56 +1376,6 @@ pub fn take_over_load<H: UbHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     sa(h, EE_UNITS_UB_CLEAR_GARRISON, other);
 }
 
-/// Runs body `what` (`EE_UNITS_UB_DO_*`; a float argument as its bits).
-pub fn run<H: UbHost + ?Sized>(h: &mut H, what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64 {
-    match what {
-        EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY => {
-            replace_queued_technology(h, a, b, c);
-            0
-        }
-        EE_UNITS_UB_DO_WORK_FARM => {
-            work_farm(h, a, b);
-            0
-        }
-        EE_UNITS_UB_DO_RETARGET_ATTACK => {
-            retarget_attack(h, a, b, c as u64);
-            0
-        }
-        EE_UNITS_UB_DO_FIND_NEW_TARGET_NEAR_OLD => {
-            find_new_target_near_old(h, a, b);
-            0
-        }
-        EE_UNITS_UB_DO_WAITING_GATHERER => waiting_gatherer(h, a) as i64,
-        EE_UNITS_UB_DO_UPGRADE_HIT_POINTS => {
-            upgrade_hit_points(h, a, c, flt(d), b);
-            0
-        }
-        EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS => {
-            recompute_area_effects(h, a);
-            0
-        }
-        EE_UNITS_UB_DO_TAKE_OVER_LOAD => {
-            take_over_load(h, a, b);
-            0
-        }
-        EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC => player_class_graphic(h, a, b) as i64,
-        EE_UNITS_UB_DO_FIND_TARGET_NEAR => find_target_near(h, a, c, d, flt(e)) as i64,
-        EE_UNITS_UB_DO_FIND_NEARBY_TARGET => find_nearby_target(h, a) as i64,
-        EE_UNITS_UB_DO_CAN_BALLISTIC_HIT => i64::from(can_ballistic_hit(h, a, b)),
-        EE_UNITS_UB_DO_CAN_PRIEST_CONVERT => i64::from(can_priest_convert(h, a, b)),
-        EE_UNITS_UB_DO_SPACE_ENERGY_WALL => {
-            space_energy_wall(h, a, c_bool(c));
-            0
-        }
-        EE_UNITS_UB_DO_HAS_CIVILIZATION_UPGRADE => i64::from(has_civilization_upgrade(h, a, c)),
-        _ => 0,
-    }
-}
-
-fn c_bool(v: i64) -> bool {
-    v & 0xff != 0
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -1808,17 +1741,9 @@ pub mod game {
         });
     }
 
-    /// Safe handle-based entry point for Rust callers.
-    pub(crate) fn call(stmt: i32, objs: [u64; 2], args: [i64; 3]) -> i64 {
-        run(&mut Game::new(()), stmt, objs[0], objs[1], args[0], args[1], args[2])
-    }
-
-    /// The unit utility `what` (`EE_UNITS_UB_DO_*`) over its arguments as the C++ function takes them.
-    ///
-    /// # Safety
-    /// The objects are live game objects, on the simulation thread.
-    pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64 {
-        call(what, [a, b], [c, d, e])
+    /// A fresh operation owns its scratch labels, collections, and search state.
+    pub fn host() -> impl UbHost {
+        Game::new(())
     }
 }
 

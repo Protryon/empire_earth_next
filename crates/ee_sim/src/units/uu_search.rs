@@ -538,7 +538,7 @@ pub mod game {
     }
 
     use crate::units::{
-        cls_dispatch, cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, tech_cases, uc_is, uck_dispatch, uu_body,
+        cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, tech_cases, uc_is, uck_dispatch, uu_body,
     };
     impl SrHost for Game {
         fn stats(&mut self, unit: u64) -> EeCombatSearchIn {
@@ -591,12 +591,7 @@ pub mod game {
             cu_world::is_on_other_continent_than(&mut cu_body::game::Game::default(), unit, t)
         }
         fn part_left_out(&mut self, t: u64, complex: u64) -> bool {
-            uck_dispatch::game::run_dispatch(
-                cls_dispatch::EE_UNITS_BODY_IS_PART_LEFT_OUT,
-                (rec::unit_class_handle(t), complex),
-                (0, 0, 0),
-                None,
-            ) != 0
+            uck_dispatch::game::part_left_out(rec::unit_class_handle(t), complex)
         }
         fn priest(&mut self, class: u64) -> bool {
             uc_is::ee_units_uc_is(class, uc_is::EE_UNITS_UC_IS_PRIEST)

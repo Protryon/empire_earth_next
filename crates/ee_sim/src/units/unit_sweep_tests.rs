@@ -15,14 +15,15 @@ fn the_rings_go_row_sides_row() {
 
 #[test]
 fn the_swept_models_and_categories() {
-    assert!(swept(1 << 8, 0x10));
-    assert!(swept(11 << 8, 0x10));
-    assert!(!swept(0xff << 8, 0x10), "no model");
-    assert!(!swept(0, 0x10), "the land model");
-    assert!(!swept(1 << 8 | 1, 0x10), "a building");
-    assert!(!swept(2 << 8 | 2, 0x10), "a land building");
-    assert!(!swept(5 << 8, CATEGORY_TORPEDO));
-    assert!(!swept(9 << 8, CATEGORY_BOMB));
+    let model = |kind| ClassInfo { model: Some(kind), ..ClassInfo::default() };
+    assert!(swept(model(1), 0x10));
+    assert!(swept(model(11), 0x10));
+    assert!(!swept(ClassInfo::default(), 0x10), "no model");
+    assert!(!swept(model(0), 0x10), "the land model");
+    assert!(!swept(ClassInfo { building: true, ..model(1) }, 0x10), "a building");
+    assert!(!swept(ClassInfo { land_building: true, ..model(2) }, 0x10), "a land building");
+    assert!(!swept(model(5), CATEGORY_TORPEDO));
+    assert!(!swept(model(9), CATEGORY_BOMB));
 }
 
 #[test]
@@ -93,31 +94,25 @@ fn completion_runs_after_placement_and_before_grounding() {
         unit: u64,
         placed: bool,
     }
-    impl SweepHost for Placement {
-        fn point(&mut self) -> &mut [f32; 4] {
-            unreachable!()
+    impl PlacementHost for Placement {
+        fn create_unit(&mut self, class: u64, player: u64, tile: (i64, i64)) -> u64 {
+            assert_eq!((class, player, tile), (1, 2, (3, 4)));
+            self.unit
         }
-
-        fn op(&mut self, op: i32, a: u64, _: u64, _: i64, _: i64) -> i64 {
-            match op {
-                EE_UNITS_SWEEP_OP_CREATE_UNIT => return self.unit as i64,
-                EE_UNITS_SWEEP_OP_ADD_PENDING => {}
-                EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS => {
-                    rec::with_unit_mut(self.unit, |u| {
-                        u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(u64::from(self.placed));
-                    })
-                    .unwrap();
-                }
-                EE_UNITS_SWEEP_OP_PLACE_ON_GROUND => {
-                    assert_eq!(a, self.unit);
-                    assert_eq!(rec::with_unit(a, |u| u.rts.mUnitID), Some(if self.placed { 8 } else { 7 }));
-                }
-                _ => unreachable!(),
-            }
-            0
+        fn add_pending(&mut self, player: u64) {
+            assert_eq!(player, 2);
+        }
+        fn flush_placements(&mut self) {
+            rec::with_unit_mut(self.unit, |u| {
+                u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(u64::from(self.placed));
+            })
+            .unwrap();
+        }
+        fn place_on_ground(&mut self, unit: u64) {
+            assert_eq!(unit, self.unit);
+            assert_eq!(rec::with_unit(unit, |u| u.rts.mUnitID), Some(if self.placed { 8 } else { 7 }));
         }
     }
-
     let t = rec::read_token();
     let (id, unit) = rec::with_units_mut(|units| {
         let mut u = Box::new(crate::world::unit::Unit::new(true));

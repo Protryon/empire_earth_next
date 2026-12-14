@@ -46,9 +46,9 @@ impl CuHost for Mock {
     }
 
     fn record(&mut self, op: Trace, unit: u64, a: u64, b: i64, _c: i64, f: &mut [f32; 4]) -> i64 {
-        assert_eq!(unit, 1);
+        assert_eq!(unit, op.subject(1));
         self.log.push((op, a, b));
-        if op == Trace::Other(EE_UNITS_CU_RANDOM_POINT_AHEAD) {
+        if op == Trace::RandomPointAhead {
             f[0] = 3.0;
         }
         if op == Trace::Other(EE_UNITS_CU_FLEE_GOAL) {
@@ -73,15 +73,15 @@ impl CuCargoHost for Mock {
 fn taking_off_the_map_walks_the_parts_and_the_viewers() {
     let mut h = Mock::default()
         .answer(Trace::Peer(Query::NextPart), 1, 2)
-        .answer(Trace::Other(EE_UNITS_CU_NUM_PLAYERS), 0, 3)
-        .answer(Trace::Other(EE_UNITS_CU_PLAYER_AT), 0, 70)
-        .answer(Trace::Other(EE_UNITS_CU_PLAYER_VIEWS), 2, 1)
+        .answer(Trace::Read(Query::NumPlayers), 0, 3)
+        .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
+        .answer(Trace::PlayerViews, 2, 1)
         .answer(Trace::Read(Query::HasGoalState), 0, 1);
     take_off_map(&mut h, 1);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PART_SET_AWAY)), 2);
+    assert_eq!(h.count(Trace::PartSetAway), 2);
     // players 1 and 2 of three, for each of the two parts
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PLAYER_VIEWS)), 4);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PLAYER_UPDATE_SELECTION)), 2, "the second part is viewed");
+    assert_eq!(h.count(Trace::PlayerViews), 4);
+    assert_eq!(h.count(Trace::PlayerUpdateSelection), 2, "the second part is viewed");
     assert!(h.log.contains(&(Trace::StartAction, 0, 5000)));
     assert_eq!(h.ops().last(), Some(&Trace::ReleaseFireEffect));
 }
@@ -161,7 +161,7 @@ fn the_camouflage_clock() {
         Mock::default()
             .answer(Trace::HasCamouflage, 0, 1)
             .answer(Trace::CamouflageSet, 0, 40)
-            .answer(Trace::Other(EE_UNITS_CU_SET_HAS_TYPE), 40, 1)
+            .answer(Trace::Read(Query::SetHasType(0)), 40, 1)
             .answer(Trace::Read(Query::VitalBuildings), 0, 1)
             .answer(Trace::CamouflageTiming, 0, 77)
     };
@@ -184,18 +184,15 @@ fn a_released_resource_calls_its_waiting_gatherer() {
         .answer(Trace::Read(Query::HasCommand), 0, 1)
         .answer(Trace::Other(EE_UNITS_CU_WAITING_GATHERER), 0, 8);
     set_gathered_resource(&mut h, 1, 7);
-    assert!(h.log.contains(&(Trace::Other(crate::units::cu_cargo::EE_UNITS_CU_UNIT_START_ACTION), 8, 8008)));
+    assert!(h.log.contains(&(Trace::UnitStartAction, 8, 8008)));
     assert!(h.log.contains(&(Trace::Dereference, 9, 0)));
     assert_eq!(h.ops().last(), Some(&Trace::Other(EE_UNITS_CU_ADD_RESOURCE_USER)));
 }
 
 #[test]
 fn play_effect_switches_the_research_media() {
-    let mut h = Mock::default().answer(Trace::Read(Query::Research), 0, 300).answer(
-        Trace::Other(EE_UNITS_CU_WORLD_CLEARING),
-        0,
-        1,
-    );
+    let mut h =
+        Mock::default().answer(Trace::Read(Query::Research), 0, 300).answer(Trace::Read(Query::WorldClearing), 0, 1);
     play_effect(&mut h, 1, 100000);
     assert_eq!(h.count(Trace::UnloadResearchMedia), 1);
     assert_eq!(h.count(Trace::PostLoadTechnology), 0);
@@ -207,7 +204,7 @@ fn halt_flee_link_and_clear() {
     let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::Circles)), 0, 1);
     halt(&mut h, 1);
     assert!(h.log.contains(&(Trace::StartAction, 0, 1008)));
-    let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_RANDOM_POINT_AHEAD), 0, 1);
+    let mut h = Mock::default().answer(Trace::RandomPointAhead, 0, 1);
     flee_after_calamity(&mut h, 1, 0);
     assert!(h.log.contains(&(Trace::StartAction, 0, 8000)));
     let mut h =
@@ -215,11 +212,8 @@ fn halt_flee_link_and_clear() {
     link_part(&mut h, 1, 6);
     assert_eq!(h.count(Trace::Dereference), 2);
     assert!(h.log.contains(&(Trace::Link(Link::PreviousPart), 6, 0)));
-    let mut h = Mock::default().sequence(Trace::Other(EE_UNITS_CU_FIRST_QUEUE_LEN), 0, &[2, 2, 2]).answer(
-        Trace::Read(Query::HasClass),
-        0,
-        1,
-    );
+    let mut h =
+        Mock::default().sequence(Trace::FirstQueueLen, 0, &[2, 2, 2]).answer(Trace::Read(Query::HasClass), 0, 1);
     clear_goal_queue(&mut h, 1, 0);
     assert_eq!(h.count(Trace::AbandonGoal), 2);
     assert_eq!(h.ops().last(), Some(&Trace::RefreshActiveGoal));
