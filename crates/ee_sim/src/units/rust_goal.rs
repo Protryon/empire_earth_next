@@ -1,17 +1,14 @@
-//! The goals whose class moved whole into Rust (RUST_PLAN R5b.4, rounds 16 and 17): one C++ class, `EEUGRust`
-//! (ee/EEUGRust.h), keeps the base goal's fields and vtable; every virtual is one call of
-//! [`ee_units_rust_goal`], which dispatches by the goal's kind to the class's bodies (`patrol`, `calamity`,
-//! `explore`, `unload`, `load`), their state a Rust table by the goal's object. The C++ answers through one operation callback
-//! ([`EeUnitsGoalHost`]): every read and world call the bodies make is one numbered operation
-//! (`EE_UNITS_GOAL_HOST_*`) with two handles and an argument block ([`EeUnitsGoalIo`]).
-//!
-//! Units, groups and goals are C++ objects held by handle (their addresses; an `EEComplexUnit` is its `EEUnit` at
-//! the same address). Text (the debug texts, the out-of-synch dump) is appended through the host as UTF-8.
+//! Goal behavior shared by movement, gathering, building and combat.
+//! Goal records live in the simulation arena. Only services that depend on
+//! game-side state cross the synchronous [`GoalService`] boundary.
 
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::goal_obj::GoalFile;
+use crate::units::{
+    goal_obj::{self, GoalFile},
+    goals,
+};
 use std::ffi::c_void;
 
 use crate::units::build::{BuildHost, GOAL_BUILD_REPAIR};
@@ -109,14 +106,13 @@ pub fn base_condition(event: i64) -> bool {
     event == TRIGGER_UNIT_FACING_NOT_REQUIRED
 }
 
-// ---- the C++ host: one operation callback
-/// The argument block of one operation (ints, floats, text, a tile sink, a list of handles).
+/// Shared scalar and collection results from goal requests.
 #[derive(Default)]
 pub struct EeUnitsGoalIo {
     pub i: [i64; 8],
     pub f: [f32; 8],
-    pub text: String,
-    /// Tiles collected by `EE_UNITS_GOAL_HOST_SURROUNDING_TILES`.
+
+    /// Tiles collected by `GoalOp::SurroundingTiles`.
     pub tiles: Vec<(i32, i32)>,
     /// Handles (units) handed with the operation: the load goals' units.
     pub list: Vec<u64>,
@@ -151,146 +147,425 @@ pub struct EeUnitsGoalHost {
     pub op: fn(GoalService<'_>) -> i64,
 }
 
-// the operations: the common ones
-pub const EE_UNITS_GOAL_HOST_REFERENCE: i32 = 1;
-pub const EE_UNITS_GOAL_HOST_DEREFERENCE: i32 = 2;
-pub const EE_UNITS_GOAL_HOST_UNIT_ID: i32 = 3;
-pub const EE_UNITS_GOAL_HOST_UNIT_TILE: i32 = 4;
-pub const EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS: i32 = 7;
-/// `i[0]`: the action, `i[1]` 1: without the class's `ActionChanged`
-pub const EE_UNITS_GOAL_HOST_START_ACTION: i32 = 8;
-pub const EE_UNITS_GOAL_HOST_FIND_UNIT: i32 = 9;
-pub const EE_UNITS_GOAL_HOST_TELL_GROUP: i32 = 12;
-pub const EE_UNITS_GOAL_HOST_DROP_PATH: i32 = 15;
-pub const EE_UNITS_GOAL_HOST_NEW_GOAL: i32 = 16;
-pub const EE_UNITS_GOAL_HOST_APPEND: i32 = 20;
-pub const EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME: i32 = 21;
-// the patrol's
-pub const EE_UNITS_GOAL_HOST_NEW_PATROL_GROUP: i32 = 30;
-pub const EE_UNITS_GOAL_HOST_GROUP_NEXT: i32 = 31;
-pub const EE_UNITS_GOAL_HOST_GROUP_PREVIOUS: i32 = 32;
-pub const EE_UNITS_GOAL_HOST_GROUP_COUNT: i32 = 33;
-pub const EE_UNITS_GOAL_HOST_GROUP_ID: i32 = 34;
-pub const EE_UNITS_GOAL_HOST_GROUP_NEAREST: i32 = 35;
-pub const EE_UNITS_GOAL_HOST_PLAYER_GROUP: i32 = 36;
-pub const EE_UNITS_GOAL_HOST_GROUP_POINTS: i32 = 37;
-pub const EE_UNITS_GOAL_HOST_GROUP_POINT: i32 = 38;
-// the cast calamity's
-pub const EE_UNITS_GOAL_HOST_CALAMITY_CLASS: i32 = 50;
-pub const EE_UNITS_GOAL_HOST_CALAMITY_PLACE: i32 = 51;
-pub const EE_UNITS_GOAL_HOST_CREATE_CALAMITY: i32 = 53;
-pub const EE_UNITS_GOAL_HOST_RESET_SAVED_GROUP: i32 = 54;
-pub const EE_UNITS_GOAL_HOST_CAN_CAST_AT: i32 = 56;
-pub const EE_UNITS_GOAL_HOST_FACES_TARGET: i32 = 57;
-pub const EE_UNITS_GOAL_HOST_FACES_POINT: i32 = 58;
-pub const EE_UNITS_GOAL_HOST_UNIT_IN_SET: i32 = 59;
-pub const EE_UNITS_GOAL_HOST_CONTACT_RANGE: i32 = 61;
-pub const EE_UNITS_GOAL_HOST_HIT_POINTS: i32 = 64;
-// the explore goal's
-pub const EE_UNITS_GOAL_HOST_PATH_AREA_BOUNDS: i32 = 74;
-pub const EE_UNITS_GOAL_HOST_TILE_SCREEN: i32 = 77;
-pub const EE_UNITS_GOAL_HOST_CELL_TAKEN: i32 = 78;
-// (80 was the path reach test: ee_sim::astar request.rs path_reachable)
-pub const EE_UNITS_GOAL_HOST_MAP_DIMENSIONS: i32 = 82;
-pub const EE_UNITS_GOAL_HOST_CONTINENT_POINT: i32 = 83;
-pub const EE_UNITS_GOAL_HOST_NOTICE_FOREIGN: i32 = 85;
-// the unload transport's
-pub const EE_UNITS_GOAL_HOST_CAN_UNLOAD_AT: i32 = 95;
-/// `i[0..8]`: the destination, unload, first cargo and found tiles in and out
-pub const EE_UNITS_GOAL_HOST_FIND_UNLOAD_TILES: i32 = 96;
-/// `i[0..6]`: the unload, first cargo and destination tiles in and out
-pub const EE_UNITS_GOAL_HOST_CAN_UNLOAD_NEAR: i32 = 97;
-pub const EE_UNITS_GOAL_HOST_FIRE_CARGO: i32 = 99;
-pub const EE_UNITS_GOAL_HOST_UNLOAD_AT: i32 = 100;
-/// `i[0]`: the space sound
-pub const EE_UNITS_GOAL_HOST_UNLOAD_SOUND: i32 = 101;
-// the load goals'
-/// `i`: the garrison count, cargo room, hit points, disabled, no waypoints, animation (zeros for no unit)
-pub const EE_UNITS_GOAL_HOST_LOAD_UNIT: i32 = 111;
-pub const EE_UNITS_GOAL_HOST_CAN_LOAD: i32 = 114;
-/// `f[0..3]`: the location, `f[3..6]` the result in and out
-pub const EE_UNITS_GOAL_HOST_BOARDING: i32 = 115;
-/// `list`: the units, `i[4]` the base class's rule; `i[0..4]` the tiles in and out
-pub const EE_UNITS_GOAL_HOST_RENDEZVOUS: i32 = 117;
-/// `i[0]`: the technology; out: the node, the class, available
-pub const EE_UNITS_GOAL_HOST_GARRISON_UPGRADE: i32 = 119;
-pub const EE_UNITS_GOAL_HOST_QUEUED_GOAL_KIND: i32 = 121;
-pub const EE_UNITS_GOAL_HOST_CLEAR_GOALS: i32 = 122;
-pub const EE_UNITS_GOAL_HOST_DEPOSIT: i32 = 123;
-pub const EE_UNITS_GOAL_HOST_GARRISON_UNIT: i32 = 124;
-pub const EE_UNITS_GOAL_HOST_LOAD_CARGO: i32 = 125;
-pub const EE_UNITS_GOAL_HOST_HAS_CARGO: i32 = 126;
-/// `i[0]`: the sound
-pub const EE_UNITS_GOAL_HOST_PLAY_SOUND: i32 = 127;
-pub const EE_UNITS_GOAL_HOST_REPLACE_CLASS: i32 = 128;
-pub const EE_UNITS_GOAL_HOST_GENERATE: i32 = 129;
-// the build/repair goal's (from 400: see the body operations below)
-/// `a`: the unit, `sink`: an `EeUnitsBuildUnit` it fills (zeros for no unit; `b` 1: only the class, player, tile and
-/// complex unit)
-pub const EE_UNITS_GOAL_HOST_BUILD_UNIT: i32 = 400;
-pub const EE_UNITS_GOAL_HOST_TECH_NODE: i32 = 401;
-pub const EE_UNITS_GOAL_HOST_NODE_INFO: i32 = 402;
-pub const EE_UNITS_GOAL_HOST_IN_WORK_REACH: i32 = 407;
-pub const EE_UNITS_GOAL_HOST_SURROUNDING_TILES: i32 = 408;
-pub const EE_UNITS_GOAL_HOST_COMPLETE_BUILDING: i32 = 409;
-pub const EE_UNITS_GOAL_HOST_PLAY_EFFECT: i32 = 410;
-pub const EE_UNITS_GOAL_HOST_FILL_PARTS: i32 = 412;
-pub const EE_UNITS_GOAL_HOST_CANCEL_FOUNDATION: i32 = 414;
-pub const EE_UNITS_GOAL_HOST_LOCATION_GOAL: i32 = 415;
-pub const EE_UNITS_GOAL_HOST_GATE_SIDE_PART: i32 = 419;
-pub const EE_UNITS_GOAL_HOST_BUILD_EVENT: i32 = 420;
-pub const EE_UNITS_GOAL_HOST_FACE_TARGET: i32 = 422;
-pub const EE_UNITS_GOAL_HOST_OTHER_GOAL_QUEUED: i32 = 428;
-pub const EE_UNITS_GOAL_HOST_NEW_GATHER: i32 = 430;
-pub const EE_UNITS_GOAL_HOST_SET_GOAL: i32 = 431;
-pub const EE_UNITS_GOAL_HOST_NEAREST_SITE: i32 = 432;
-pub const EE_UNITS_GOAL_HOST_CAN_PRODUCE: i32 = 434;
-pub const EE_UNITS_GOAL_HOST_CAN_AFFORD_REPAIR: i32 = 435;
-pub const EE_UNITS_GOAL_HOST_PAY: i32 = 439;
-pub const EE_UNITS_GOAL_HOST_SET_HIT_POINTS: i32 = 440;
-pub const EE_UNITS_GOAL_HOST_FOUNDATION_STARTED: i32 = 441;
-pub const EE_UNITS_GOAL_HOST_GOAL_ARG: i32 = 442;
-// the gather goal's
-pub const EE_UNITS_GOAL_HOST_NEXT_RESOURCE: i32 = 452;
-pub const EE_UNITS_GOAL_HOST_FIND_STORAGE: i32 = 453;
-pub const EE_UNITS_GOAL_HOST_STORAGE_SEARCH: i32 = 458;
-pub const EE_UNITS_GOAL_HOST_GATHER_SPOT: i32 = 459;
-pub const EE_UNITS_GOAL_HOST_NEXT_TREE: i32 = 462;
-pub const EE_UNITS_GOAL_HOST_HUNT: i32 = 464;
-pub const EE_UNITS_GOAL_HOST_SET_GATHERED: i32 = 465;
-pub const EE_UNITS_GOAL_HOST_LAST_WAYPOINT: i32 = 467;
-pub const EE_UNITS_GOAL_HOST_SET_ACTIVE: i32 = 470;
-pub const EE_UNITS_GOAL_HOST_FIND_GHOST: i32 = 471;
-pub const EE_UNITS_GOAL_HOST_LINE_TO_UNIT_BLOCKED: i32 = 474;
-pub const EE_UNITS_GOAL_HOST_ACCESSIBLE: i32 = 475;
-pub const EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH: i32 = 479;
-// the location goal's (from 490)
-/// `a`: the unit; `mGoalQueues[0].mGoals.size()`
-pub const EE_UNITS_GOAL_HOST_GOAL_QUEUE_LEN: i32 = 494;
-// the base goal's (round 22)
-/// `a`: the goal; `b` 0: its saved fields into `i[0..6]` ([`GoalBase`] in order), `b` 1: set from them
-pub const EE_UNITS_GOAL_HOST_BASE_FIELDS: i32 = 495;
-// the world searches' (world.rs; round 22): unit lists into `sink` (a `Vec<u64>`, `ee_units_goal_push_unit`)
-/// `a`: the unit; its class's `ActionChanged(unit)`
-pub const EE_UNITS_GOAL_HOST_ACTION_CHANGED: i32 = 502;
-// the gathering's (world.rs; round 22): `a` the resource and `b` the gatherer, or `a` the gatherer and `b` the
-// resource as named
-/// `a`: the resource, `b`: the gatherer: `TakeHit(gatherer, UMFloatToLong(its attack), 0, 1)`
-pub const EE_UNITS_GOAL_HOST_TAKE_HIT: i32 = 503;
-/// `a`: the resource, `b`: the gatherer: `DepleteResource(1)`, `AddResourceAmount(1)`, `SetLastResource`
-pub const EE_UNITS_GOAL_HOST_TAKE_ONE: i32 = 504;
-/// `a`: the tree, `b`: the gatherer: `RegrowForest`
-pub const EE_UNITS_GOAL_HOST_REGROW: i32 = 505;
-/// `a`: the gatherer, `b`: the resource: the gathering's work timer
-pub const EE_UNITS_GOAL_HOST_WORK_TIMER: i32 = 506;
-/// `a`: the gatherer: its epoch's high-tech tools; `ReleaseFireEffect()`
-pub const EE_UNITS_GOAL_HOST_HIGH_TECH_TOOLS: i32 = 507;
-pub const EE_UNITS_GOAL_HOST_RELEASE_FIRE: i32 = 508;
-/// `a`: the gatherer, `b`: the resource: the mining beam (the gatherer's fire effect)
-pub const EE_UNITS_GOAL_HOST_MINING_BEAM: i32 = 509;
-/// `a`: the gatherer, `b`: the centre: its class's `FindResourceOfKind(a, b, i[3], i[0], i[1], &list, i[2])`
-pub const EE_UNITS_GOAL_HOST_RESOURCE_OF_KIND: i32 = 511;
+impl EeUnitsGoalHost {
+    pub(crate) fn append(&self, text: &str) {
+        if self.context.text.is_null() {
+            self.context.dump.borrow_mut().push_str(text);
+        } else {
+            (self.op)(GoalService::AppendText { buffer: self.context.text as usize, text });
+        }
+    }
+}
 
+/// Shared goal requests. Combat and movement use the same Rust type without
+/// reserving numeric ranges or duplicating the common operations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum GoalOp {
+    Reference,
+    Dereference,
+    UnitId,
+    UnitTile,
+    /// `i[0]`: the action, `i[1]` 1: without the class's `ActionChanged`
+    StartAction,
+    FindUnit,
+    TellGroup,
+    DropPath,
+    NewPatrolGroup,
+    GroupNext,
+    GroupPrevious,
+    GroupCount,
+    GroupId,
+    GroupNearest,
+    PlayerGroup,
+    GroupPoints,
+    GroupPoint,
+    CalamityClass,
+    CalamityPlace,
+    CreateCalamity,
+    ResetSavedGroup,
+    CanCastAt,
+    FacesTarget,
+    FacesPoint,
+    UnitInSet,
+    ContactRange,
+    HitPoints,
+    PathAreaBounds,
+    TileScreen,
+    CellTaken,
+    MapDimensions,
+    ContinentPoint,
+    NoticeForeign,
+    CanUnloadAt,
+    /// `i[0..8]`: the destination, unload, first cargo and found tiles in and out
+    FindUnloadTiles,
+    /// `i[0..6]`: the unload, first cargo and destination tiles in and out
+    CanUnloadNear,
+    FireCargo,
+    UnloadAt,
+    /// `i[0]`: the space sound
+    UnloadSound,
+    /// `i`: the garrison count, cargo room, hit points, disabled, no waypoints, animation (zeros for no unit)
+    LoadUnit,
+    CanLoad,
+    /// `f[0..3]`: the location, `f[3..6]` the result in and out
+    Boarding,
+    /// `list`: the units, `i[4]` the base class's rule; `i[0..4]` the tiles in and out
+    Rendezvous,
+    /// `i[0]`: the technology; out: the node, the class, available
+    GarrisonUpgrade,
+    QueuedGoalKind,
+    ClearGoals,
+    Deposit,
+    GarrisonUnit,
+    LoadCargo,
+    HasCargo,
+    /// `i[0]`: the sound
+    PlaySound,
+    ReplaceClass,
+    Generate,
+    /// `a`: the unit, `sink`: an `EeUnitsBuildUnit` it fills (zeros for no unit; `b` 1: only the class, player, tile and
+    /// complex unit)
+    BuildUnit,
+    TechNode,
+    NodeInfo,
+    InWorkReach,
+    SurroundingTiles,
+    CompleteBuilding,
+    PlayEffect,
+    FillParts,
+    CancelFoundation,
+    GateSidePart,
+    BuildEvent,
+    FaceTarget,
+    OtherGoalQueued,
+    NearestSite,
+    CanProduce,
+    CanAffordRepair,
+    Pay,
+    SetHitPoints,
+    FoundationStarted,
+    NextResource,
+    FindStorage,
+    StorageSearch,
+    GatherSpot,
+    NextTree,
+    Hunt,
+    SetGathered,
+    LastWaypoint,
+    FindGhost,
+    LineToUnitBlocked,
+    Accessible,
+    /// `a`: the unit; `mGoalQueues[0].mGoals.size()`
+    GoalQueueLen,
+    /// `a`: the unit; its class's `ActionChanged(unit)`
+    ActionChanged,
+    /// `a`: the resource, `b`: the gatherer: `TakeHit(gatherer, UMFloatToLong(its attack), 0, 1)`
+    TakeHit,
+    /// `a`: the resource, `b`: the gatherer: `DepleteResource(1)`, `AddResourceAmount(1)`, `SetLastResource`
+    TakeOne,
+    /// `a`: the tree, `b`: the gatherer: `RegrowForest`
+    Regrow,
+    /// `a`: the gatherer, `b`: the resource: the gathering's work timer
+    WorkTimer,
+    /// `a`: the gatherer: its epoch's high-tech tools; `ReleaseFireEffect()`
+    HighTechTools,
+    ReleaseFire,
+    /// `a`: the gatherer, `b`: the resource: the mining beam (the gatherer's fire effect)
+    MiningBeam,
+    /// `a`: the gatherer, `b`: the centre: its class's `FindResourceOfKind(a, b, i[3], i[0], i[1], &list, i[2])`
+    ResourceOfKind,
+    /// `a->StartAction(i[0])`
+    BeginAction,
+    /// `EEUnitCast<EEComplexUnit>(gWorld.GetUnit(a))`
+    FindComplex,
+    /// `gWorld.GetUnit(a)`
+    FindPlain,
+    /// `a->mActiveGroup->TellGroup(a, f[0..3])`
+    NotifyGroup,
+    /// `a->mPlayer->mTechnologies->Get(i[0])`
+    PlayerTech,
+    /// node `a`'s `mData->mCalamity`
+    NodeCalamity,
+    /// `EECalamityManager::GetInstance()->GetCalamityClass(i[0])`
+    CalamityClassOf,
+    /// `a->mPlayer->GetPlayerID()`
+    UnitPlayerId,
+    /// `CreateUnitCalamity(i[0], i[1], i[2], i[3])`
+    CreateUnitCalamity,
+    /// `CreateLocationCalamity(i[0], i[1], i[2], i[3], i[4])`
+    CreateLocationCalamity,
+    /// `CreateGlobalCalamity(i[0], i[1], i[3])`
+    CreateGlobalCalamity,
+    /// `EEIsInContactRange(a, b, f[0])`
+    InContactRange,
+    /// `gContinentManager.GetPathAreaAt(a)`
+    PathAreaAt,
+    /// path area `a`'s `GetHullBounds().mTop`
+    AreaTop,
+    /// `.mBottom`
+    AreaBottom,
+    /// `.mLeft`
+    AreaLeft,
+    /// `.mRight`
+    AreaRight,
+    /// `gWorld.mMap->GetTile(i[0], i[1])`
+    MapTile,
+    /// `gWorld.mMap->IsEdgeTile(i[0], i[1])`
+    EdgeTile,
+    /// tile `b`'s `IsVisibleTo(a->mPlayer)`
+    TileVisible,
+    /// `a->mUnitClass->mDomains`
+    ClassDomains,
+    /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`
+    SpaceMap,
+    /// `a->mUnitClass->CanMoveOnTerrain(a, i[0])`
+    CanMoveOnTerrain,
+    /// `gMapWidth`
+    MapWidth,
+    /// `gMapHeight`
+    MapHeight,
+    /// `gWorld.mMap->mL195614`
+    MapL195614,
+    /// `gWorld.mMap->mL195610`
+    MapL195610,
+    /// `a->mUnitClass->mUnitType`
+    ClassUnitType,
+    /// `gContinentManager.GetContinentAt(a)` (as an `EEAIArea*`)
+    ContinentAt,
+    /// `gContinentManager.GetRandomContinent(kContinentCategoryNone, gPhysics->mRandom)` (a draw)
+    RandomContinent,
+    /// area `a`'s `GetRandomPoint()` into `i[0]`, `i[1]`
+    AreaRandomPoint,
+    /// `EEFindNearbyTarget(a)`
+    FindNearbyTarget,
+    /// `a->mPlayer->NoticeForeignUnit(b)`
+    NoticeForeignUnit,
+    /// `a`'s class is a transport (`EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>` not NULL)
+    IsTransport,
+    /// the transport class's `CanUnloadAt(a, i[0], i[1])`
+    TransportCanUnloadAt,
+    /// `EEIsTileFree(a, i[0], i[1])`
+    TileFree,
+    /// the transport class's `FindUnloadTiles(a, the four tiles of `text`)`
+    TransportUnloadTiles,
+    /// the airplane class's `FindUnloadTiles`
+    AirplaneUnloadTiles,
+    /// the transport class's `CanUnloadNear(a, a->GetCargo(0), the three tiles of `text`)`
+    CanUnloadAtPoint,
+    /// `gSpaceUnloadSoundID`
+    SpaceUnloadSound,
+    /// `EESoundObject::Get(i[0])`
+    SoundGet,
+    /// `a->mUnitClass->GetSoundParameters(a, b, &f[0], &f[1], &f[2])`
+    SoundParameters,
+    /// sound `a`'s `Play(f[0], f[1], f[2])`
+    SoundPlay,
+    /// sound `a`'s `Play()`
+    SoundPlayPlain,
+    /// `a->mWaypoints.empty()`
+    NoWaypoints,
+    /// the transport class's `CanLoad(a, b)`
+    TransportCanLoad,
+    /// the transport class's `FindRendezvousTiles(&` the shared complex unit list (goal_more.rs) `, a, the two tiles of `text`)`
+    FindRendezvous,
+    /// `a->mPlayer->GetTechTree()->Get(i[0])`
+    TechTreeGet,
+    /// node `a`'s researched event's first effect's `mNewUnitClass`
+    NodeNewClass,
+    /// `gUnitClassTable[i[0]]`
+    ClassTable,
+    /// class `a`'s `GetTechnology()`
+    ClassTechnology,
+    /// node `a`'s `GetIsAvailable()`
+    NodeAvailable,
+    /// `b->CanTake(a, i[0])`
+    CanTake,
+    /// `EEReplaceUnit(a, a->mPlayer->mPlayerID, class b)`
+    ReplaceUnit,
+    /// node `a`'s `mData->mID`
+    NodeId,
+    /// node `a`'s `mData->mKind`
+    NodeKind,
+    /// node `a`'s `GetBuildTime()`
+    NodeBuildTime,
+    /// `a->mPlayer`
+    UnitPlayer,
+    /// player `a`'s `mTechnologies != NULL`
+    PlayerHasTech,
+    /// player `a`'s `mTechnologies->Research(b->mUnitClass->GetTechnology(), NULL)`
+    ResearchClass,
+    /// player `a`'s `CheckButtonsPreloaded(i[0])`
+    CheckButtons,
+    /// `a->SetBuilt(1, 1, 1)`
+    SetBuilt,
+    /// player `a`'s `mTechnologies->Get(i[0])->GetIsAvailable()`
+    PlayerTechAvailable,
+    /// `EECreateSpaceWallEnergyWall(a)`
+    SpaceWall,
+    /// `gWorld.GetCurrentPlayer()`
+    CurrentPlayer,
+    /// `a->mStats->mCreationSound`
+    CreationSound,
+    /// `gSoundManager->Play(sound a's sample, its volume, 0, 1, false, NULL)`
+    PlaySample,
+    /// `gUIManager->GetMainGameForm()->mRefreshGroup = true`
+    RefreshGroup,
+    /// `a->mNextPart`
+    NextPart,
+    /// `a->SetHitPoints(a->mStats->mMaxHitPoints)`
+    FullHitPoints,
+    /// `a->Kill(0, 0, 0)`
+    Kill,
+    /// `a->GetPlayer()->ScaleCost(node b's GetCost(i[0], 0x20, 1.0f))`
+    ScaledCost,
+    /// `a->GetPlayer()->AddResource(i[0], i[1])`
+    AddResource,
+    /// player `a`'s `mEvents.AddEvent(b's tile, 2, a, i[0], false)`
+    AddEvent,
+    /// the wonder's chat line (another player's `a` started `b`)
+    WonderChat,
+    /// `a->mPlayer->LoadUnitClassMedia(b->mUnitClass->GetUnitType())`
+    LoadClassMedia,
+    /// `a->LoadMedia(false)`
+    LoadMedia,
+    /// `gDataPreLoading->PostUnloadUnitClass(a's player id, a's unit type)`
+    PostUnloadClass,
+    /// `a->PartFinished()`
+    PartFinished,
+    /// `a->mPlayer->IsHuman()`
+    IsHuman,
+    /// `a->mPlayer->mComputerPlayer`
+    ComputerPlayer,
+    /// computer player `a`'s `mActiveGroup`
+    CpActiveGroup,
+    /// selected group `a`'s `GetNumUnits()`
+    GroupNumUnits,
+    /// selected group `a`'s `Clear()`
+    GroupClear,
+    /// the basic citizen class's `FindStorage(a, i[0] != 0)`
+    CitizenFindStorage,
+    /// `a->mUnitClass->FindAction(i[0])`
+    FindAction,
+    /// `a->SetGoal(EEUGRust::NewAttackUnit(a, b, i[0] != 0, false), 1, 0)`
+    SetAttackGoal,
+    /// `EEFindLoadedGhost(a)`
+    FindLoadedGhost,
+    /// `EEFindLoadedGhostUnit(a)`
+    FindLoadedGhostUnit,
+    /// `a->DepleteResource(1)`
+    DepleteOne,
+    /// `a->AddResourceAmount(1)`
+    AddResourceAmount,
+    /// `a->SetLastResource(b)`
+    SetLastResource,
+    /// `a->mStats->mGatherTimes[i[0]]`
+    GatherTime,
+    /// the game variant's `mWorkTimeFactor` into `f[0]`
+    WorkTimeFactor,
+    /// `a->SetWorkTimer(i[0])`
+    SetWorkTimer,
+    /// container `b`'s transport class's `FindBoardingLocation(a, b, GE3DPoint(f[0..3]), ` the point at `f[3..6])`
+    /// (800 and 801, the shared point's store and read, are gone: the points travel in `f`, round 14)
+    BoardingFind,
+    /// `a->mUnitClass->FindNextResource(a, b, i[0], &` the unit list `)`
+    SelectNextResource,
+    /// `a->mUnitClass->FindResourceOfKind(a, b, unit i[3], i[0], i[1], &` the unit list `, i[2] != 0)`
+    LookupResourceOfKind,
+    /// Append this unit's surrounding tiles to the caller's tile list.
+    SurroundingFill,
+    /// Create the mining beam from `a` to `f[0..3]` and return its handle (zero if none).
+    MiningBeamEffect,
+    /// Assign the caller's handle `b` to `a->mFireEffect`.
+    SetFireEffect,
+    /// `inUnit->mTileNode != NULL`.
+    OnTile,
+    /// `inUnit->mComplexUnit` (a handle).
+    Complex,
+    /// the attacker's flags: `EE_COMBAT_G_HUMAN` (`mPlayer->IsHuman()`), `EE_COMBAT_G_PROJECTILE` (its class's
+    /// `mIsProjectile`), `EE_COMBAT_G_PRIEST` (its class's `IsPriest()`).
+    AttackerFlags,
+    /// the complex unit's `mNumAttackers`; with `args[0]` non-zero, adds it first.
+    NumAttackers,
+    /// the complex unit's parts: 1 `mNextPart != NULL`, 2 `mPreviousPart != NULL`.
+    Parts,
+    /// `EEGetAttackPart(unit, args[0])` (a handle).
+    AttackPart,
+    /// `mTileX`, `mTileY` into `args[0]`, `args[1]`; `GetTileX()`, `GetTileY()` (the location's tile) into `args[2]`, `args[3]`.
+    Tile,
+    /// the unit's class's `mFamily`.
+    Family,
+    /// the attacker's player's attacks: `args[0]` 1 begins one (the first sets the combat state 2), -1 ends one (the last
+    /// sets it 1), 2 a loaded one (`args[1]`: the save has the live state; see `repair`).
+    PlayerAttack,
+    /// SetTarget's checks (`ESVERIFY`: the target class targetable by the attacker, its weapon in the table).
+    VerifyTarget,
+    /// `::gWorld.GetUnit(args[0])` (a handle); with `args[1]` non-zero, `EEUnitCast<EEComplexUnit>` of it.
+    CombatFindUnit,
+    /// `EEFindLoadedGhostUnit(args[0])`.
+    CombatFindGhost,
+    /// `mUnitID` (`GetUnitID()`).
+    Id,
+    /// `mHitPoints`.
+    CombatHitPoints,
+    /// the class's `mCategory`.
+    Category,
+    /// the complex unit's `mVelocity` (float bits).
+    Velocity,
+    /// `EEGetLeadPosition(unit, args[0], p)` (args[1] 0) or `EEGetFiringPosition(unit, args[0], p)` (args[1] 1) on the
+    /// caller's point `p` (its bits in `args[2..5]`: both may leave parts of it as they were): the point's bits into
+    /// `args[0..3]`.
+    Position,
+    /// Suits' reads: `mPlayer` of the unit (a handle), the class's `mAmmoType`, the class's `CanBeAttacked()`.
+    Player,
+    AmmoType,
+    CanBeAttacked,
+    /// a player's `mPlayerID`; with `args[0]` set to 1, `mEnemies[args[1]]` instead.
+    PlayerRead,
+    /// the file's typed calls (the result answered; a read's value in and out of `args[0]`): `unsigned long`, `long`,
+    /// `bool`.
+    WriteU32,
+    ReadU32,
+    WriteI32,
+    ReadI32,
+    WriteBool,
+    ReadBool,
+    /// `gWorld.mInCinematic` into `args[0]`, `gPhysics->mTickTimeMs` into `args[1]`.
+    HealEnv,
+    /// the healee's `ReleaseHealEffect()`.
+    ReleaseHealEffect,
+    /// `EECanHeal(unit, args[0])`.
+    CanHeal,
+    /// TEST ONLY: `EECombatCaptureHealWork(unit, args[0], args[1])` (CBSO).
+    CaptureHealWork,
+    /// `EECombatStep(io.i[0], a, b, io.i[1])`: the kind, the unit, the goal, the target
+    Step,
+    /// `EECombatCondition(io.i[0], a, io.i[1], io.i[2], b, NULL)`: the kind, the unit, the event, the target, the goal
+    Evaluate,
+    /// the unit's class has a projectile class
+    ProjectileClass,
+    /// TEST ONLY: `EECombatCaptureGoal(io.i[0], io.i[1], a, io.i[2], io.i[3], point io.i[4..7] (bits), extras io.i[7]
+    /// low and high words)`
+    Capture,
+    /// the goal object `a`'s `mPathAttempts`
+    PathAttempts,
+    /// the save version `io.i[0]`.`io.i[1]`: 1 the live state (`EESaveHasLiveState`), 2 the goal ghosts
+    SaveFlags,
+    /// the unit's `mStats->mMaxHitPoints`
+    MaxHitPoints,
+    /// the unit's `mActiveGroup != NULL`
+    HasGroup,
+    /// `inUnit->CanReachTile(args[0], args[1])`.
+    CanReachTile,
+    /// the unit's location's x, y, z as float bits into `args[0..3]`.
+    UnitLocation,
+    /// `if (inUnit->mActiveGroup != NULL) inUnit->mActiveGroup->TellGroup(inUnit, point)`, the point's bits in
+    /// `args[0..3]`; answers whether the unit had a group.
+    CombatTellGroup,
+    /// the file's `Write(float)` of the bits in `args[0]`; answers the result.
+    WriteF32,
+    /// the file's `Read(float)` into `args[0]` (bits; its value before the read in `args[0]` too); answers the result.
+    ReadF32,
+}
 /// The base goal's saved fields (`EEUnitGoal`'s `mAction`, `mB1C`, `mID`, `mB1D`, `mStartTime`, `mCreationTime`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GoalBase {
@@ -356,30 +631,40 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, f: &GoalBase) -> i32 {
     result
 }
 
+/// Loading the six serialized fields must preserve the runtime active flag.
+/// Gathering changes only that flag.
+pub(super) enum GoalUpdate {
+    Restore(GoalBase),
+    Active(bool),
+}
+
 impl OpHost<'_> {
-    fn base_fields(&mut self, goal: u64) -> GoalBase {
-        let mut io = EeUnitsGoalIo::default();
-        self.call(EE_UNITS_GOAL_HOST_BASE_FIELDS, goal, 0, &mut io);
+    pub(super) fn base_fields(&self, goal: u64) -> GoalBase {
+        let Some(g) = goal_obj::goal_base(goal) else { return GoalBase::default() };
         GoalBase {
-            action: io.i[0] as u32,
-            b1c: io.i[1] != 0,
-            id: io.i[2] as u32,
-            b1d: io.i[3] != 0,
-            start_time: io.i[4] as u32,
-            creation_time: io.i[5] as u32,
+            action: g.action,
+            b1c: g.b1c,
+            id: g.id,
+            b1d: g.b1d,
+            start_time: g.start_time,
+            creation_time: g.creation_time,
         }
     }
-    fn set_base_fields(&mut self, goal: u64, f: &GoalBase) {
-        let mut io = EeUnitsGoalIo::default();
-        io.i[..6].copy_from_slice(&[
-            i64::from(f.action),
-            i64::from(f.b1c),
-            i64::from(f.id),
-            i64::from(f.b1d),
-            i64::from(f.start_time),
-            i64::from(f.creation_time),
-        ]);
-        self.call(EE_UNITS_GOAL_HOST_BASE_FIELDS, goal, 1, &mut io);
+    pub(super) fn update_goal(&self, goal: u64, change: GoalUpdate) {
+        goal_obj::with_goals_mut(|goals| {
+            let Some(g) = goals.get_raw_mut(goal) else { return };
+            match change {
+                GoalUpdate::Active(active) => g.is_active = active,
+                GoalUpdate::Restore(f) => {
+                    g.action = f.action;
+                    g.b1c = f.b1c;
+                    g.id = f.id;
+                    g.b1d = f.b1d;
+                    g.start_time = f.start_time;
+                    g.creation_time = f.creation_time;
+                }
+            }
+        })
     }
 
     /// the base record of a Save or Load (`a`, `b`: the version), before the kind's own; its status
@@ -389,12 +674,12 @@ impl OpHost<'_> {
             return base_save(self, &f);
         }
         let result = base_load(self, a as u32, b as u32, &mut f);
-        self.set_base_fields(goal, &f);
+        self.update_goal(goal, GoalUpdate::Restore(f));
         result
     }
 }
 
-/// A unit's fields the build/repair goal reads (`EE_UNITS_GOAL_HOST_BUILD_UNIT`; the complex unit's own only for
+/// A unit's fields the build/repair goal reads (`GoalOp::BuildUnit`; the complex unit's own only for
 /// a complex unit).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsBuildUnit {
@@ -539,7 +824,7 @@ pub(crate) fn class_drop_site(c: &crate::world::view::ClassView) -> bool {
             && resource < 7
 }
 
-/// The build/repair and gather goals' reads of a unit (`EE_UNITS_GOAL_HOST_BUILD_UNIT`, once a C++ record fill) over
+/// The build/repair and gather goals' reads of a unit (`GoalOp::BuildUnit`, once a C++ record fill) over
 /// the views; `basic`: RepairPointers' (the unit's other pointers are still saved ids: the class, player and tile
 /// only). The host is queried after collecting all unit fields.
 fn build_unit_fields(unit: u64, basic: bool) -> EeUnitsBuildUnit {
@@ -650,7 +935,7 @@ use crate::units::patrol_group as pg;
 pub struct OpHost<'a>(pub &'a EeUnitsGoalHost);
 
 impl OpHost<'_> {
-    fn call(&mut self, op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
+    pub(crate) fn call(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
         if let Some(v) = crate::units::tech_cases::goal(op, a, b, io.i[0]) {
             return v;
         }
@@ -658,24 +943,26 @@ impl OpHost<'_> {
         if let Some(v) = crate::units::goal_view::goal_view(op, a, b, io) {
             return v;
         }
-        crate::units::goal_obj::base_host_op(self.0, op, [a, b], io)
+        use crate::units::goal_split::{split, FfiSplit, GoalSplitHost};
+        let mut h = FfiSplit(self.0);
+        split(&mut h, op, a, b, io).unwrap_or_else(|| h.raw(op, a, b, io))
     }
-    fn op(&mut self, op: i32, a: u64, b: u64) -> i64 {
+    fn op(&mut self, op: GoalOp, a: u64, b: u64) -> i64 {
         let mut io = EeUnitsGoalIo::default();
         self.call(op, a, b, &mut io)
     }
-    fn op_ints(&mut self, op: i32, a: u64, b: u64, ints: &[i64]) -> i64 {
+    fn op_ints(&mut self, op: GoalOp, a: u64, b: u64, ints: &[i64]) -> i64 {
         let mut io = EeUnitsGoalIo::default();
         io.i[..ints.len()].copy_from_slice(ints);
         self.call(op, a, b, &mut io)
     }
-    fn op_point(&mut self, op: i32, a: u64, b: u64, ints: &[i64]) -> [f32; 3] {
+    fn op_point(&mut self, op: GoalOp, a: u64, b: u64, ints: &[i64]) -> [f32; 3] {
         let mut io = EeUnitsGoalIo::default();
         io.i[..ints.len()].copy_from_slice(ints);
         self.call(op, a, b, &mut io);
         [io.f[0], io.f[1], io.f[2]]
     }
-    fn op_with_point(&mut self, op: i32, a: u64, b: u64, p: [f32; 3]) -> i64 {
+    fn op_with_point(&mut self, op: GoalOp, a: u64, b: u64, p: [f32; 3]) -> i64 {
         let mut io = EeUnitsGoalIo::default();
         io.f[..3].copy_from_slice(&p);
         self.call(op, a, b, &mut io)
@@ -691,7 +978,7 @@ impl GoalHost for OpHost<'_> {
             #[cfg(not(test))]
             pg::reference(object);
         } else {
-            self.op(EE_UNITS_GOAL_HOST_REFERENCE, object, 0);
+            self.op(GoalOp::Reference, object, 0);
         }
     }
     fn dereference(&mut self, object: u64, group: bool) {
@@ -699,7 +986,7 @@ impl GoalHost for OpHost<'_> {
             #[cfg(not(test))]
             pg::game_dereference(object);
         } else {
-            self.op(EE_UNITS_GOAL_HOST_DEREFERENCE, object, 0);
+            self.op(GoalOp::Dereference, object, 0);
         }
     }
     fn unit_id(&mut self, unit: u64) -> u32 {
@@ -715,13 +1002,13 @@ impl GoalHost for OpHost<'_> {
         read_unit(unit, |u| i64::from(u.command_type()))
     }
     fn reset_path_attempts(&mut self, goal: u64) {
-        self.op(EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS, goal, 0);
+        goal_obj::set_path_attempts(goal, 0, None, Some(self.0));
     }
     fn start_action(&mut self, unit: u64, action: i64) {
-        self.op_ints(EE_UNITS_GOAL_HOST_START_ACTION, unit, 0, &[action]);
+        self.op_ints(GoalOp::StartAction, unit, 0, &[action]);
     }
     fn find_unit(&mut self, id: u32, complex: bool) -> u64 {
-        self.op(EE_UNITS_GOAL_HOST_FIND_UNIT, u64::from(id), u64::from(complex)) as u64
+        self.op(GoalOp::FindUnit, u64::from(id), u64::from(complex)) as u64
     }
     fn unit_position(&mut self, unit: u64) -> [f32; 3] {
         crate::units::uu_direct::with_game(|g| g.position(unit))
@@ -738,7 +1025,7 @@ impl GoalHost for OpHost<'_> {
         })
     }
     fn tell_group(&mut self, unit: u64, point: [f32; 3]) {
-        self.op_with_point(EE_UNITS_GOAL_HOST_TELL_GROUP, unit, 0, point);
+        self.op_with_point(GoalOp::TellGroup, unit, 0, point);
     }
     fn set_physics_action(&mut self, unit: u64, action: i64) {
         write_complex(unit, |c| c.mCurrentPhysicsAction = action as _);
@@ -747,10 +1034,10 @@ impl GoalHost for OpHost<'_> {
         crate::units::uu_direct::with_game(|g| g.set_animation(unit, animation as i32));
     }
     fn drop_path(&mut self, unit: u64) {
-        self.op(EE_UNITS_GOAL_HOST_DROP_PATH, unit, 0);
+        self.op(GoalOp::DropPath, unit, 0);
     }
     fn new_goal(&mut self, kind: u8, arg: bool) -> u64 {
-        self.op(EE_UNITS_GOAL_HOST_NEW_GOAL, u64::from(kind), u64::from(arg)) as u64
+        goal_obj::goal_new(kind, arg)
     }
     fn file_open(&mut self) -> bool {
         self.file().is_open()
@@ -774,11 +1061,10 @@ impl GoalHost for OpHost<'_> {
         self.file().read_bool(value)
     }
     fn append(&mut self, text: &str) {
-        let mut io = EeUnitsGoalIo { text: text.to_owned(), ..Default::default() };
-        self.call(EE_UNITS_GOAL_HOST_APPEND, 0, 0, &mut io);
+        self.0.append(text);
     }
     fn append_class_name(&mut self, unit: u64) {
-        self.op(EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME, unit, 0);
+        (self.0.op)(GoalService::AppendClassName { buffer: self.0.context.text as usize, unit });
     }
 }
 
@@ -806,7 +1092,7 @@ impl PatrolHost for OpHost<'_> {
         pg::ee_units_pg_nearest(group, (x as i32, y as i32))
     }
     fn player_group(&mut self, unit: u64, id: u32) -> u64 {
-        self.op(EE_UNITS_GOAL_HOST_PLAYER_GROUP, unit, u64::from(id)) as u64
+        self.op(GoalOp::PlayerGroup, unit, u64::from(id)) as u64
     }
     fn group_points(&mut self, group: u64) -> u32 {
         pg::group_points_len(group) as u32
@@ -820,31 +1106,31 @@ impl PatrolHost for OpHost<'_> {
 #[cfg(test)]
 impl PatrolHost for OpHost<'_> {
     fn new_group(&mut self) -> u64 {
-        self.op(EE_UNITS_GOAL_HOST_NEW_PATROL_GROUP, 0, 0) as u64
+        self.op(GoalOp::NewPatrolGroup, 0, 0) as u64
     }
     fn group_next(&mut self, group: u64, unit: u64) -> u64 {
-        self.op(EE_UNITS_GOAL_HOST_GROUP_NEXT, group, unit) as u64
+        self.op(GoalOp::GroupNext, group, unit) as u64
     }
     fn group_previous(&mut self, group: u64, unit: u64) -> u64 {
-        self.op(EE_UNITS_GOAL_HOST_GROUP_PREVIOUS, group, unit) as u64
+        self.op(GoalOp::GroupPrevious, group, unit) as u64
     }
     fn group_count(&mut self, group: u64) -> u32 {
-        self.op(EE_UNITS_GOAL_HOST_GROUP_COUNT, group, 0) as u32
+        self.op(GoalOp::GroupCount, group, 0) as u32
     }
     fn group_id(&mut self, group: u64) -> u32 {
-        self.op(EE_UNITS_GOAL_HOST_GROUP_ID, group, 0) as u32
+        self.op(GoalOp::GroupId, group, 0) as u32
     }
     fn group_nearest(&mut self, group: u64, x: i64, y: i64) -> u64 {
-        self.op_ints(EE_UNITS_GOAL_HOST_GROUP_NEAREST, group, 0, &[x, y]) as u64
+        self.op_ints(GoalOp::GroupNearest, group, 0, &[x, y]) as u64
     }
     fn player_group(&mut self, unit: u64, id: u32) -> u64 {
-        self.op(EE_UNITS_GOAL_HOST_PLAYER_GROUP, unit, u64::from(id)) as u64
+        self.op(GoalOp::PlayerGroup, unit, u64::from(id)) as u64
     }
     fn group_points(&mut self, group: u64) -> u32 {
-        self.op(EE_UNITS_GOAL_HOST_GROUP_POINTS, group, 0) as u32
+        self.op(GoalOp::GroupPoints, group, 0) as u32
     }
     fn group_point(&mut self, group: u64, index: u32) -> u64 {
-        self.op(EE_UNITS_GOAL_HOST_GROUP_POINT, group, u64::from(index)) as u64
+        self.op(GoalOp::GroupPoint, group, u64::from(index)) as u64
     }
 }
 
@@ -852,7 +1138,7 @@ impl CalamityHost for OpHost<'_> {
     fn calamity_class(&mut self, unit: u64, technology: i32) -> Option<crate::units::calamity::CastClass> {
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = i64::from(technology);
-        let handle = self.call(EE_UNITS_GOAL_HOST_CALAMITY_CLASS, unit, 0, &mut io) as u64;
+        let handle = self.call(GoalOp::CalamityClass, unit, 0, &mut io) as u64;
         (handle != 0).then_some(crate::units::calamity::CastClass {
             handle,
             index: io.i[0],
@@ -864,7 +1150,7 @@ impl CalamityHost for OpHost<'_> {
         })
     }
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32) {
-        self.op_ints(EE_UNITS_GOAL_HOST_CALAMITY_PLACE, 0, unit, &[i64::from(x), i64::from(y), i64::from(unit_class)]);
+        self.op_ints(GoalOp::CalamityPlace, 0, unit, &[i64::from(x), i64::from(y), i64::from(unit_class)]);
     }
     fn create_calamity(
         &mut self,
@@ -876,26 +1162,26 @@ impl CalamityHost for OpHost<'_> {
         unit: u64,
     ) -> bool {
         self.op_ints(
-            EE_UNITS_GOAL_HOST_CREATE_CALAMITY,
+            GoalOp::CreateCalamity,
             source,
             target,
             &[kind, calamity, i64::from(tile.0), i64::from(tile.1), unit as i64],
         ) != 0
     }
     fn reset_saved_group(&mut self, unit: u64) {
-        self.op(EE_UNITS_GOAL_HOST_RESET_SAVED_GROUP, unit, 0);
+        self.op(GoalOp::ResetSavedGroup, unit, 0);
     }
     fn spend_power(&mut self, unit: u64, cost: i32) {
         write_complex(unit, |c| c.mPower = (c.mPower as i32).wrapping_sub(cost) as _);
     }
     fn can_cast_at(&mut self, class: u64, unit: u64, x: i32, y: i32) -> bool {
-        self.op_ints(EE_UNITS_GOAL_HOST_CAN_CAST_AT, class, unit, &[i64::from(x), i64::from(y)]) != 0
+        self.op_ints(GoalOp::CanCastAt, class, unit, &[i64::from(x), i64::from(y)]) != 0
     }
     fn faces_target(&mut self, unit: u64, target: u64) -> bool {
-        self.op(EE_UNITS_GOAL_HOST_FACES_TARGET, unit, target) != 0
+        self.op(GoalOp::FacesTarget, unit, target) != 0
     }
     fn faces_point(&mut self, unit: u64, point: [f32; 3]) -> bool {
-        self.op_with_point(EE_UNITS_GOAL_HOST_FACES_POINT, unit, 0, point) != 0
+        self.op_with_point(GoalOp::FacesPoint, unit, 0, point) != 0
     }
     fn unit_in_set(&mut self, unit: u64, set: i64) -> bool {
         // gUnitSetManager.GetSet((long)set) != NULL && its Contains(the class's type) (the unit sets are Rust)
@@ -906,14 +1192,14 @@ impl CalamityHost for OpHost<'_> {
         );
         #[cfg(test)]
         {
-            self.op_ints(EE_UNITS_GOAL_HOST_UNIT_IN_SET, unit, 0, &[set]) != 0
+            self.op_ints(GoalOp::UnitInSet, unit, 0, &[set]) != 0
         }
     }
     fn stats_range(&mut self, unit: u64) -> f32 {
         read_unit(unit, |u| u.stats().expect("a unit's stats").range())
     }
     fn contact_range(&mut self, unit: u64, target: u64) -> bool {
-        self.op(EE_UNITS_GOAL_HOST_CONTACT_RANGE, unit, target) != 0
+        self.op(GoalOp::ContactRange, unit, target) != 0
     }
     fn distance_to_unit(&mut self, unit: u64, target: u64) -> f32 {
         crate::units::unit_geom::distance_squared_to_unit_of(unit, target)
@@ -960,7 +1246,7 @@ impl ExploreHost for OpHost<'_> {
     }
     fn path_area_bounds(&mut self, unit: u64) -> Option<[i32; 4]> {
         let mut io = EeUnitsGoalIo::default();
-        if self.call(EE_UNITS_GOAL_HOST_PATH_AREA_BOUNDS, unit, 0, &mut io) == 0 {
+        if self.call(GoalOp::PathAreaBounds, unit, 0, &mut io) == 0 {
             return None;
         }
         Some([io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, io.i[3] as i32])
@@ -978,7 +1264,7 @@ impl ExploreHost for OpHost<'_> {
         tiles
     }
     fn tile_screen(&mut self, unit: u64, x: i32, y: i32) -> bool {
-        self.op_ints(EE_UNITS_GOAL_HOST_TILE_SCREEN, unit, 0, &[i64::from(x), i64::from(y)]) != 0
+        self.op_ints(GoalOp::TileScreen, unit, 0, &[i64::from(x), i64::from(y)]) != 0
     }
     fn cell_taken(&mut self, unit: u64, x: i32, y: i32) -> bool {
         // mActiveGroup != NULL && mActiveGroup->IsCellTaken(the tile's centre) (ag_host.rs)
@@ -991,7 +1277,7 @@ impl ExploreHost for OpHost<'_> {
         }
         #[cfg(test)]
         {
-            self.op_ints(EE_UNITS_GOAL_HOST_CELL_TAKEN, unit, 0, &[i64::from(x), i64::from(y)]) != 0
+            self.op_ints(GoalOp::CellTaken, unit, 0, &[i64::from(x), i64::from(y)]) != 0
         }
     }
     fn can_stand(&mut self, unit: u64, x: i32, y: i32) -> bool {
@@ -1014,12 +1300,12 @@ impl ExploreHost for OpHost<'_> {
     }
     fn map_dimensions(&mut self) -> [i32; 4] {
         let mut io = EeUnitsGoalIo::default();
-        self.call(EE_UNITS_GOAL_HOST_MAP_DIMENSIONS, 0, 0, &mut io);
+        self.call(GoalOp::MapDimensions, 0, 0, &mut io);
         [io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, io.i[3] as i32]
     }
     fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)> {
         let mut io = EeUnitsGoalIo::default();
-        if self.call(EE_UNITS_GOAL_HOST_CONTINENT_POINT, unit, 0, &mut io) == 0 {
+        if self.call(GoalOp::ContinentPoint, unit, 0, &mut io) == 0 {
             return None;
         }
         Some((io.i[0] as i32, io.i[1] as i32))
@@ -1028,7 +1314,7 @@ impl ExploreHost for OpHost<'_> {
         crate::units::uu_direct::with_game(|g| g.random_long(low, high))
     }
     fn notice_foreign(&mut self, unit: u64) {
-        self.op(EE_UNITS_GOAL_HOST_NOTICE_FOREIGN, unit, 0);
+        self.op(GoalOp::NoticeForeign, unit, 0);
     }
     fn unit_family(&mut self, unit: u64) -> i64 {
         read_unit(unit, |u| u.class().expect("a unit's class").family() as i64)
@@ -1059,7 +1345,7 @@ impl crate::units::world::WorldHost for OpHost<'_> {
         crate::units::uu_direct::tile_unit_standing(unit, player, unit_type, false)
     }
     fn action_changed(&mut self, unit: u64) {
-        self.op(EE_UNITS_GOAL_HOST_ACTION_CHANGED, unit, 0);
+        self.op(GoalOp::ActionChanged, unit, 0);
     }
     fn new_build_goal(&mut self, player: u64, target: u64) -> u64 {
         // EEUGRust::NewBuildRepair(player, target, false): the object, then the build body's constructor
@@ -1079,25 +1365,25 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         i64::from(self.build_unit(unit).animation)
     }
     fn take_hit(&mut self, resource: u64, unit: u64) {
-        self.op(EE_UNITS_GOAL_HOST_TAKE_HIT, resource, unit);
+        self.op(GoalOp::TakeHit, resource, unit);
     }
     fn take_one(&mut self, resource: u64, unit: u64) {
-        self.op(EE_UNITS_GOAL_HOST_TAKE_ONE, resource, unit);
+        self.op(GoalOp::TakeOne, resource, unit);
     }
     fn regrow(&mut self, resource: u64, unit: u64) {
-        self.op(EE_UNITS_GOAL_HOST_REGROW, resource, unit);
+        self.op(GoalOp::Regrow, resource, unit);
     }
     fn work_timer(&mut self, unit: u64, resource: u64) {
-        self.op(EE_UNITS_GOAL_HOST_WORK_TIMER, unit, resource);
+        self.op(GoalOp::WorkTimer, unit, resource);
     }
     fn high_tech_tools(&mut self, unit: u64) -> bool {
-        self.op(EE_UNITS_GOAL_HOST_HIGH_TECH_TOOLS, unit, 0) != 0
+        self.op(GoalOp::HighTechTools, unit, 0) != 0
     }
     fn release_fire(&mut self, unit: u64) {
-        self.op(EE_UNITS_GOAL_HOST_RELEASE_FIRE, unit, 0);
+        self.op(GoalOp::ReleaseFire, unit, 0);
     }
     fn mining_beam(&mut self, unit: u64, resource: u64) {
-        self.op(EE_UNITS_GOAL_HOST_MINING_BEAM, unit, resource);
+        self.op(GoalOp::MiningBeam, unit, resource);
     }
     fn set_resource_type(&mut self, unit: u64, resource_type: i32) {
         crate::units::rec::with_unit_mut(unit, |u| u.unit.mResourceType = resource_type as u32);
@@ -1109,7 +1395,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         crate::units::gather_world::GatherWorldHost::resource_of_kind(self, unit, fish, fish, range, kind, &[], true)
     }
     fn random_draw(&mut self) -> f32 {
-        self.op_point(EE_UNITS_GOAL_HOST_GENERATE, 0, 0, &[])[0]
+        self.op_point(GoalOp::Generate, 0, 0, &[])[0]
     }
     fn can_fire_over_walls(&mut self, unit: u64) -> bool {
         read_unit(unit, |u| u.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls))
@@ -1149,18 +1435,18 @@ impl UnloadHost for OpHost<'_> {
         transport_kind(unit)
     }
     fn can_unload_at(&mut self, unit: u64, tile: (i32, i32)) -> bool {
-        self.op_ints(EE_UNITS_GOAL_HOST_CAN_UNLOAD_AT, unit, 0, &[i64::from(tile.0), i64::from(tile.1)]) != 0
+        self.op_ints(GoalOp::CanUnloadAt, unit, 0, &[i64::from(tile.0), i64::from(tile.1)]) != 0
     }
     fn find_unload_tiles(&mut self, unit: u64, tiles: &mut [(i32, i32); 4]) {
         let mut io = EeUnitsGoalIo::default();
         tiles_in(&mut io, tiles);
-        self.call(EE_UNITS_GOAL_HOST_FIND_UNLOAD_TILES, unit, 0, &mut io);
+        self.call(GoalOp::FindUnloadTiles, unit, 0, &mut io);
         tiles_out(&io, tiles);
     }
     fn can_unload_near(&mut self, unit: u64, tiles: &mut [(i32, i32); 3]) -> bool {
         let mut io = EeUnitsGoalIo::default();
         tiles_in(&mut io, tiles);
-        let near = self.call(EE_UNITS_GOAL_HOST_CAN_UNLOAD_NEAR, unit, 0, &mut io) != 0;
+        let near = self.call(GoalOp::CanUnloadNear, unit, 0, &mut io) != 0;
         tiles_out(&io, tiles);
         near
     }
@@ -1174,16 +1460,16 @@ impl UnloadHost for OpHost<'_> {
         read_unit(unit, |u| u.hit_points() as i32)
     }
     fn start_action_only(&mut self, unit: u64, action: i64) {
-        self.op_ints(EE_UNITS_GOAL_HOST_START_ACTION, unit, 0, &[action, 1]);
+        self.op_ints(GoalOp::StartAction, unit, 0, &[action, 1]);
     }
     fn fire_cargo(&mut self, unit: u64) {
-        self.op(EE_UNITS_GOAL_HOST_FIRE_CARGO, unit, 0);
+        self.op(GoalOp::FireCargo, unit, 0);
     }
     fn unload_at(&mut self, unit: u64, tile: (i32, i32)) {
-        self.op_ints(EE_UNITS_GOAL_HOST_UNLOAD_AT, unit, 0, &[i64::from(tile.0), i64::from(tile.1)]);
+        self.op_ints(GoalOp::UnloadAt, unit, 0, &[i64::from(tile.0), i64::from(tile.1)]);
     }
     fn unload_sound(&mut self, unit: u64, space: bool) {
-        self.op_ints(EE_UNITS_GOAL_HOST_UNLOAD_SOUND, unit, 0, &[i64::from(space)]);
+        self.op_ints(GoalOp::UnloadSound, unit, 0, &[i64::from(space)]);
     }
     fn complex_unit(&mut self, unit: u64) -> u64 {
         read_unit(unit, |u| u.complex_unit_handle())
@@ -1224,7 +1510,7 @@ impl LoadHost for OpHost<'_> {
     }
     fn load_unit(&mut self, unit: u64) -> LoadUnit {
         let mut io = EeUnitsGoalIo::default();
-        self.call(EE_UNITS_GOAL_HOST_LOAD_UNIT, unit, 0, &mut io);
+        self.call(GoalOp::LoadUnit, unit, 0, &mut io);
         LoadUnit {
             garrison_count: io.i[0] as i32,
             cargo_room: io.i[1] as i32,
@@ -1244,13 +1530,13 @@ impl LoadHost for OpHost<'_> {
         transport_kind(unit)
     }
     fn can_load(&mut self, container: u64, unit: u64) -> bool {
-        self.op(EE_UNITS_GOAL_HOST_CAN_LOAD, container, unit) != 0
+        self.op(GoalOp::CanLoad, container, unit) != 0
     }
     fn boarding_location(&mut self, unit: u64, container: u64, location: [f32; 3], out: &mut [f32; 3]) {
         let mut io = EeUnitsGoalIo::default();
         io.f[..3].copy_from_slice(&location);
         io.f[3..6].copy_from_slice(out);
-        self.call(EE_UNITS_GOAL_HOST_BOARDING, unit, container, &mut io);
+        self.call(GoalOp::Boarding, unit, container, &mut io);
         out.copy_from_slice(&io.f[3..6]);
     }
     fn pick_tile_near(&mut self, unit: u64, container: u64, out: &mut [f32; 3]) -> bool {
@@ -1261,7 +1547,7 @@ impl LoadHost for OpHost<'_> {
         let mut io = EeUnitsGoalIo { list: units.to_vec(), ..Default::default() };
         tiles_in(&mut io, tiles);
         io.i[4] = i64::from(base);
-        self.call(EE_UNITS_GOAL_HOST_RENDEZVOUS, container, 0, &mut io);
+        self.call(GoalOp::Rendezvous, container, 0, &mut io);
         tiles_out(&io, tiles);
     }
     fn center_offset(&mut self, container: u64, point: &mut [f32; 2]) {
@@ -1271,7 +1557,7 @@ impl LoadHost for OpHost<'_> {
     fn garrison_upgrade(&mut self, container: u64, technology: i32) -> (bool, i32, bool) {
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = i64::from(technology);
-        self.call(EE_UNITS_GOAL_HOST_GARRISON_UPGRADE, container, 0, &mut io);
+        self.call(GoalOp::GarrisonUpgrade, container, 0, &mut io);
         (io.i[0] != 0, io.i[1] as i32, io.i[2] != 0)
     }
     fn unit_goal(&mut self, unit: u64, goal_state: bool) -> (u64, i64) {
@@ -1289,34 +1575,34 @@ impl LoadHost for OpHost<'_> {
         })
     }
     fn queued_goal_kind(&mut self, unit: u64, index: i64) -> i64 {
-        self.op(EE_UNITS_GOAL_HOST_QUEUED_GOAL_KIND, unit, index as u64)
+        self.op(GoalOp::QueuedGoalKind, unit, index as u64)
     }
     fn clear_goals(&mut self, unit: u64, index: i64) {
-        self.op(EE_UNITS_GOAL_HOST_CLEAR_GOALS, unit, index as u64);
+        self.op(GoalOp::ClearGoals, unit, index as u64);
     }
     fn holder(&mut self, unit: u64) -> u64 {
         read_unit(unit, |u| u.container_handle())
     }
     fn deposit(&mut self, unit: u64, container: u64) {
-        self.op(EE_UNITS_GOAL_HOST_DEPOSIT, unit, container);
+        self.op(GoalOp::Deposit, unit, container);
     }
     fn garrison_unit(&mut self, container: u64, unit: u64) -> bool {
-        self.op(EE_UNITS_GOAL_HOST_GARRISON_UNIT, container, unit) != 0
+        self.op(GoalOp::GarrisonUnit, container, unit) != 0
     }
     fn load_cargo(&mut self, container: u64, unit: u64) -> i64 {
-        self.op(EE_UNITS_GOAL_HOST_LOAD_CARGO, container, unit)
+        self.op(GoalOp::LoadCargo, container, unit)
     }
     fn has_cargo(&mut self, container: u64, unit: u64) -> bool {
-        self.op(EE_UNITS_GOAL_HOST_HAS_CARGO, container, unit) != 0
+        self.op(GoalOp::HasCargo, container, unit) != 0
     }
     fn play_sound(&mut self, unit: u64, sound: i64) {
-        self.op_ints(EE_UNITS_GOAL_HOST_PLAY_SOUND, unit, 0, &[sound]);
+        self.op_ints(GoalOp::PlaySound, unit, 0, &[sound]);
     }
     fn replace_class(&mut self, container: u64, class: i32) {
-        self.op_ints(EE_UNITS_GOAL_HOST_REPLACE_CLASS, container, 0, &[i64::from(class)]);
+        self.op_ints(GoalOp::ReplaceClass, container, 0, &[i64::from(class)]);
     }
     fn generate(&mut self) -> f32 {
-        self.op_point(EE_UNITS_GOAL_HOST_GENERATE, 0, 0, &[])[0]
+        self.op_point(GoalOp::Generate, 0, 0, &[])[0]
     }
     fn fires_over_walls(&mut self, unit: u64) -> bool {
         read_unit(unit, |u| u.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls))
@@ -1361,12 +1647,12 @@ impl BuildHost for OpHost<'_> {
         }
         #[cfg(test)]
         {
-            self.op_ints(EE_UNITS_GOAL_HOST_TECH_NODE, player, 0, &[i64::from(technology)]) as u64
+            self.op_ints(GoalOp::TechNode, player, 0, &[i64::from(technology)]) as u64
         }
     }
     fn node_info(&mut self, node: u64) -> (i32, i32, i32) {
         let mut io = EeUnitsGoalIo::default();
-        self.call(EE_UNITS_GOAL_HOST_NODE_INFO, node, 0, &mut io);
+        self.call(GoalOp::NodeInfo, node, 0, &mut io);
         (io.i[0] as i32, io.i[1] as i32, io.i[2] as i32)
     }
     fn player_id(&mut self, player: u64) -> i32 {
@@ -1382,18 +1668,18 @@ impl BuildHost for OpHost<'_> {
         crate::units::uu_direct::attack_part(unit, target)
     }
     fn in_work_reach(&mut self, unit: u64, target: u64) -> bool {
-        self.op(EE_UNITS_GOAL_HOST_IN_WORK_REACH, unit, target) != 0
+        self.op(GoalOp::InWorkReach, unit, target) != 0
     }
     fn surrounding_tiles(&mut self, target: u64) -> Vec<(i32, i32)> {
         let mut io = EeUnitsGoalIo::default();
-        self.call(EE_UNITS_GOAL_HOST_SURROUNDING_TILES, target, 0, &mut io);
+        self.call(GoalOp::SurroundingTiles, target, 0, &mut io);
         io.tiles
     }
     fn complete_building(&mut self, worker: u64, outer: u64, target_type: i32) {
-        self.op_ints(EE_UNITS_GOAL_HOST_COMPLETE_BUILDING, worker, outer, &[i64::from(target_type)]);
+        self.op_ints(GoalOp::CompleteBuilding, worker, outer, &[i64::from(target_type)]);
     }
     fn play_effect(&mut self, unit: u64, effect: i32) {
-        self.op_ints(EE_UNITS_GOAL_HOST_PLAY_EFFECT, unit, 0, &[i64::from(effect)]);
+        self.op_ints(GoalOp::PlayEffect, unit, 0, &[i64::from(effect)]);
     }
     fn set_production_time(&mut self, unit: u64, time: i32) {
         write_complex(unit, |c| c.mProductionTime = time as _);
@@ -1402,20 +1688,22 @@ impl BuildHost for OpHost<'_> {
         write_complex(unit, |c| c.mWorkTimer = time as _);
     }
     fn face_target(&mut self, unit: u64, target: u64) {
-        self.op(EE_UNITS_GOAL_HOST_FACE_TARGET, unit, target);
+        self.op(GoalOp::FaceTarget, unit, target);
     }
     fn fill_parts(&mut self, outer: u64) {
-        self.op(EE_UNITS_GOAL_HOST_FILL_PARTS, outer, 0);
+        self.op(GoalOp::FillParts, outer, 0);
     }
     fn next_free_tile(&mut self, unit: u64, target: u64) -> Option<[f32; 3]> {
         let mut p = [0.0; 3];
         crate::units::uu_direct::spot(2, unit, target, &mut p).then_some(p)
     }
     fn cancel_foundation(&mut self, outer: u64, worker: u64, node: u64) {
-        self.op_ints(EE_UNITS_GOAL_HOST_CANCEL_FOUNDATION, outer, worker, &[node as i64]);
+        self.op_ints(GoalOp::CancelFoundation, outer, worker, &[node as i64]);
     }
     fn location_goal(&mut self, unit: u64, point: [f32; 3]) {
-        self.op_with_point(EE_UNITS_GOAL_HOST_LOCATION_GOAL, unit, 0, point);
+        let [x, y, z] = point;
+        let goal = crate::units::goal_calls::ee_units_goal_new_location(false, x, y, z, true, false, 0.0, false, 0);
+        goals::set_goal(unit, goal, false, 0, &mut goals::Goals);
     }
     fn help_build_nearby(&mut self, unit: u64, target: u64) {
         crate::units::world::help_build_nearby(self, unit, target);
@@ -1427,10 +1715,10 @@ impl BuildHost for OpHost<'_> {
         crate::units::gather_world::gather_near_building(self, unit, target);
     }
     fn gate_side_part(&mut self, target: u64) -> bool {
-        self.op(EE_UNITS_GOAL_HOST_GATE_SIDE_PART, target, 0) != 0
+        self.op(GoalOp::GateSidePart, target, 0) != 0
     }
     fn build_event(&mut self, player: u64, target: u64, repair: bool) {
-        self.op_ints(EE_UNITS_GOAL_HOST_BUILD_EVENT, player, target, &[i64::from(repair)]);
+        self.op_ints(GoalOp::BuildEvent, player, target, &[i64::from(repair)]);
     }
     fn abandon_building(&mut self, _unit: u64, _target: u64) {
         // (main's stage 6: the C++ build manager is gone; the Lua verbs send builders to the foundations left
@@ -1450,28 +1738,30 @@ impl BuildHost for OpHost<'_> {
         crate::units::world::site_free(self, target, player, target_type)
     }
     fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool {
-        self.op(EE_UNITS_GOAL_HOST_OTHER_GOAL_QUEUED, unit, goal) != 0
+        self.op(GoalOp::OtherGoalQueued, unit, goal) != 0
     }
     fn resource_users(&mut self, unit: u64) -> i32 {
         crate::units::uu_direct::with_game(|g| g.resource_users(unit))
     }
     fn new_gather(&mut self, resource: u64, storage: u64, arg: bool) -> u64 {
-        self.op_ints(EE_UNITS_GOAL_HOST_NEW_GATHER, resource, storage, &[i64::from(arg)]) as u64
+        crate::units::goal_calls::gather(arg, resource, storage)
     }
     fn set_goal(&mut self, unit: u64, goal: u64, queue: i32, flag: i32) {
-        self.op_ints(EE_UNITS_GOAL_HOST_SET_GOAL, unit, goal, &[i64::from(queue), i64::from(flag)]);
+        if let Ok(index) = usize::try_from(flag) {
+            goals::set_goal(unit, goal, queue != 0, index, &mut goals::Goals);
+        }
     }
     fn nearest_site(&mut self, unit: u64) -> u64 {
-        self.op(EE_UNITS_GOAL_HOST_NEAREST_SITE, unit, 0) as u64
+        self.op(GoalOp::NearestSite, unit, 0) as u64
     }
     fn clear_site(&mut self, target: u64) {
         crate::units::uu_direct::clear_site(target);
     }
     fn can_produce(&mut self, target: u64, outer: u64) -> bool {
-        self.op(EE_UNITS_GOAL_HOST_CAN_PRODUCE, target, outer) != 0
+        self.op(GoalOp::CanProduce, target, outer) != 0
     }
     fn can_afford_repair(&mut self, unit: u64, outer: u64, amount: i32) -> bool {
-        self.op_ints(EE_UNITS_GOAL_HOST_CAN_AFFORD_REPAIR, unit, outer, &[i64::from(amount)]) != 0
+        self.op_ints(GoalOp::CanAffordRepair, unit, outer, &[i64::from(amount)]) != 0
     }
     fn friendly(&mut self, player: u64, unit: u64) -> bool {
         // the unit is the player's, or the player is not at war with its owner
@@ -1489,19 +1779,19 @@ impl BuildHost for OpHost<'_> {
     fn pay(&mut self, player: u64, node: u64, fraction: f32) {
         let mut io = EeUnitsGoalIo::default();
         io.f[0] = fraction;
-        self.call(EE_UNITS_GOAL_HOST_PAY, player, node, &mut io);
+        self.call(GoalOp::Pay, player, node, &mut io);
     }
     fn set_hit_points(&mut self, unit: u64, hit_points: i32) {
-        self.op_ints(EE_UNITS_GOAL_HOST_SET_HIT_POINTS, unit, 0, &[i64::from(hit_points)]);
+        self.op_ints(GoalOp::SetHitPoints, unit, 0, &[i64::from(hit_points)]);
     }
     fn foundation_started(&mut self, outer: u64, target: u64, wonder: bool) {
-        self.op_ints(EE_UNITS_GOAL_HOST_FOUNDATION_STARTED, outer, target, &[i64::from(wonder)]);
+        self.op_ints(GoalOp::FoundationStarted, outer, target, &[i64::from(wonder)]);
     }
     fn goal_arg(&mut self, goal: u64) -> bool {
-        self.op(EE_UNITS_GOAL_HOST_GOAL_ARG, goal, 0) != 0
+        goal_obj::goal_b1c(goal)
     }
     fn deposit(&mut self, unit: u64, target: u64) {
-        self.op(EE_UNITS_GOAL_HOST_DEPOSIT, unit, target);
+        self.op(GoalOp::Deposit, unit, target);
     }
     fn goal_state(&mut self, unit: u64) -> u64 {
         read_unit(unit, |u| u.goal_handle())
@@ -1528,7 +1818,7 @@ impl crate::units::location::LocationHost for OpHost<'_> {
         write_complex(unit, |c| c.mTargetSearchTimer = value as _);
     }
     fn goal_queue_len(&mut self, unit: u64) -> i64 {
-        self.op(EE_UNITS_GOAL_HOST_GOAL_QUEUE_LEN, unit, 0)
+        self.op(GoalOp::GoalQueueLen, unit, 0)
     }
     fn write_f32(&mut self, value: f32) -> i32 {
         self.file().write_f32(value)
@@ -1540,7 +1830,7 @@ impl crate::units::location::LocationHost for OpHost<'_> {
 
 impl OpHost<'_> {
     #[cfg(test)]
-    fn op_point_io(&mut self, op: i32, a: u64, b: u64, out: &mut [f32; 3]) -> bool {
+    fn op_point_io(&mut self, op: GoalOp, a: u64, b: u64, out: &mut [f32; 3]) -> bool {
         let mut io = EeUnitsGoalIo::default();
         io.f[..3].copy_from_slice(out);
         let found = self.call(op, a, b, &mut io) != 0;
@@ -1568,10 +1858,10 @@ impl GatherHost for OpHost<'_> {
     fn next_resource(&mut self, unit: u64, resource: u64, kind: i32, passed: &[u64]) -> u64 {
         let mut io = EeUnitsGoalIo { list: passed.to_vec(), ..Default::default() };
         io.i[0] = i64::from(kind);
-        self.call(EE_UNITS_GOAL_HOST_NEXT_RESOURCE, unit, resource, &mut io) as u64
+        self.call(GoalOp::NextResource, unit, resource, &mut io) as u64
     }
     fn find_storage(&mut self, unit: u64, new: bool) -> u64 {
-        self.op_ints(EE_UNITS_GOAL_HOST_FIND_STORAGE, unit, 0, &[i64::from(new)]) as u64
+        self.op_ints(GoalOp::FindStorage, unit, 0, &[i64::from(new)]) as u64
     }
     fn free_tile(&mut self, unit: u64, storage: u64, out: &mut [f32; 3]) -> bool {
         crate::units::uu_direct::spot(2, unit, storage, out)
@@ -1586,7 +1876,7 @@ impl GatherHost for OpHost<'_> {
         crate::units::gather_world::next_farm(self, unit, resource);
     }
     fn storage_search(&mut self, unit: u64) -> Option<u64> {
-        let found = self.op(EE_UNITS_GOAL_HOST_STORAGE_SEARCH, unit, 0);
+        let found = self.op(GoalOp::StorageSearch, unit, 0);
         if found == -1 {
             None
         } else {
@@ -1600,7 +1890,7 @@ impl GatherHost for OpHost<'_> {
         #[cfg(test)]
         {
             let mut out = [0.0f32; 3];
-            self.op_point_io(EE_UNITS_GOAL_HOST_GATHER_SPOT, unit, resource, &mut out).then_some(out)
+            self.op_point_io(GoalOp::GatherSpot, unit, resource, &mut out).then_some(out)
         }
     }
     fn begin_gathering(&mut self, unit: u64, resource: u64) {
@@ -1610,22 +1900,22 @@ impl GatherHost for OpHost<'_> {
         crate::units::uu_direct::deposit_load(unit, storage);
     }
     fn next_tree(&mut self, unit: u64, resource: u64) -> u64 {
-        self.op(EE_UNITS_GOAL_HOST_NEXT_TREE, unit, resource) as u64
+        self.op(GoalOp::NextTree, unit, resource) as u64
     }
     fn build_farms(&mut self, unit: u64, goal: u64) {
         crate::units::world::build_farms(self, unit, goal);
     }
     fn hunt(&mut self, unit: u64, resource: u64, arg: bool) -> bool {
-        self.op_ints(EE_UNITS_GOAL_HOST_HUNT, unit, resource, &[i64::from(arg)]) != 0
+        self.op_ints(GoalOp::Hunt, unit, resource, &[i64::from(arg)]) != 0
     }
     fn set_gathered(&mut self, unit: u64, resource: u64) {
-        self.op(EE_UNITS_GOAL_HOST_SET_GATHERED, unit, resource);
+        self.op(GoalOp::SetGathered, unit, resource);
     }
     fn gather_room(&mut self, unit: u64, resource: u64) -> bool {
         crate::units::gather_world::has_gather_room(self, unit, resource)
     }
     fn last_waypoint(&mut self, unit: u64) -> [f32; 3] {
-        self.op_point(EE_UNITS_GOAL_HOST_LAST_WAYPOINT, unit, 0, &[])
+        self.op_point(GoalOp::LastWaypoint, unit, 0, &[])
     }
     fn resource_reach(&mut self, unit: u64, resource: u64, point: [f32; 3]) -> bool {
         crate::units::uu_direct::within_reach_of(point, unit, resource)
@@ -1639,10 +1929,10 @@ impl GatherHost for OpHost<'_> {
         })
     }
     fn set_active(&mut self, goal: u64, active: bool) {
-        self.op_ints(EE_UNITS_GOAL_HOST_SET_ACTIVE, goal, 0, &[i64::from(active)]);
+        self.update_goal(goal, GoalUpdate::Active(active));
     }
     fn find_ghost(&mut self, id: u32, complex: bool) -> u64 {
-        self.op(EE_UNITS_GOAL_HOST_FIND_GHOST, u64::from(id), u64::from(complex)) as u64
+        self.op(GoalOp::FindGhost, u64::from(id), u64::from(complex)) as u64
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it
@@ -1653,7 +1943,7 @@ impl GatherHost for OpHost<'_> {
         let result = if farm { on_tile } else { crate::units::uu_direct::within_reach(unit, resource) };
         let naval = read_unit(unit, |u| u.class().map_or(0, |c| c.category())) == CATEGORY_NAVAL_CITIZEN;
         if result && !naval {
-            self.op(EE_UNITS_GOAL_HOST_FACE_TARGET, unit, resource);
+            self.op(GoalOp::FaceTarget, unit, resource);
         }
         result
     }
@@ -1669,7 +1959,7 @@ impl GatherHost for OpHost<'_> {
         })
     }
     fn line_to_unit_blocked(&mut self, unit: u64, target: u64) -> bool {
-        self.op(EE_UNITS_GOAL_HOST_LINE_TO_UNIT_BLOCKED, unit, target) != 0
+        self.op(GoalOp::LineToUnitBlocked, unit, target) != 0
     }
     fn accessible(&mut self, unit: u64, resource: u64) -> bool {
         // EEGatherAccessible (gather_spot.rs; the goal host's case once)
@@ -1677,7 +1967,7 @@ impl GatherHost for OpHost<'_> {
         return crate::units::gather_spot::game_accessible(unit, resource);
         #[cfg(test)]
         {
-            self.op(EE_UNITS_GOAL_HOST_ACCESSIBLE, unit, resource) != 0
+            self.op(GoalOp::Accessible, unit, resource) != 0
         }
     }
     fn path_length(&mut self, unit: u64, tile: (i32, i32)) -> f32 {
@@ -1690,7 +1980,12 @@ impl GatherHost for OpHost<'_> {
         crate::units::world::naval_search(self, unit, resource)
     }
     fn reset_active_path(&mut self, unit: u64) {
-        self.op(EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH, unit, 0);
+        let active =
+            crate::units::rec::with_unit(unit, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw))
+                .unwrap_or(0);
+        if active != 0 {
+            goal_obj::set_path_attempts(active, 0, None, None);
+        }
     }
 }
 
@@ -1890,7 +2185,7 @@ pub fn hex8(value: u32) -> String {
 
 impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
     fn start_only(&mut self, unit: u64, action: i64) {
-        self.op_ints(EE_UNITS_GOAL_HOST_START_ACTION, unit, 0, &[action, 1]);
+        self.op_ints(GoalOp::StartAction, unit, 0, &[action, 1]);
     }
     fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>) {
         crate::units::uu_direct::farm_drop_sites(farm)
@@ -1914,7 +2209,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         io.i[1] = i64::from(kind);
         io.i[2] = i64::from(farms);
         io.i[3] = resource as i64;
-        self.call(EE_UNITS_GOAL_HOST_RESOURCE_OF_KIND, unit, center, &mut io) as u64
+        self.call(GoalOp::ResourceOfKind, unit, center, &mut io) as u64
     }
     fn resource_class(&mut self, class: u64) -> (bool, i32) {
         read_class(class, |c| (c.tree(), c.unit_class().fields.mAnimalID))

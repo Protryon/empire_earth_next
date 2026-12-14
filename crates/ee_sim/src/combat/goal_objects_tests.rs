@@ -8,29 +8,32 @@ struct Mock {
     file: Vec<u32>,
     read_at: usize,
     fail_at: Option<usize>,
-    log: Vec<(i32, u64, [i64; 3])>,
+    log: Vec<(GoalOp, u64, [i64; 3])>,
 }
 
 impl GoalHost for Mock {
-    fn op(&mut self, code: i32, unit: u64, args: &mut EeCombatGoalArgs) -> i64 {
+    fn allocate_goal(&mut self, _kind: u8, _arg: bool) -> u64 {
+        panic!("unexpected goal allocation")
+    }
+    fn op(&mut self, code: GoalOp, unit: u64, args: &mut EeCombatGoalArgs) -> i64 {
         self.log.push((code, unit, [args[0], args[1], args[2]]));
         match code {
-            EE_COMBAT_G_CAN_REACH_TILE => i64::from(self.reach),
-            EE_COMBAT_G_UNIT_LOCATION => {
+            GoalOp::CanReachTile => i64::from(self.reach),
+            GoalOp::UnitLocation => {
                 for (slot, b) in args.iter_mut().zip(self.location) {
                     *slot = i64::from(b);
                 }
                 0
             }
-            EE_COMBAT_G_TELL_GROUP => 1,
-            EE_COMBAT_G_WRITE_F32 => {
+            GoalOp::CombatTellGroup => 1,
+            GoalOp::WriteF32 => {
                 if self.fail_at == Some(self.file.len()) {
                     return 3;
                 }
                 self.file.push(args[0] as u32);
                 0
             }
-            EE_COMBAT_G_READ_F32 => {
+            GoalOp::ReadF32 => {
                 if self.fail_at == Some(self.read_at) {
                     return 3;
                 }
@@ -54,16 +57,16 @@ fn the_destination_is_the_unit_when_the_tile_is_reachable_else_the_target() {
     let out = ground_destination(&mut h, GOAL, UNIT);
     assert_eq!(out, h.location);
     // UMFloor of the target's x and y: 10 and -4
-    assert_eq!(h.log[0], (EE_COMBAT_G_CAN_REACH_TILE, UNIT, [10, -4, 0]));
-    assert_eq!(h.log[1].0, EE_COMBAT_G_UNIT_LOCATION);
+    assert_eq!(h.log[0], (GoalOp::CanReachTile, UNIT, [10, -4, 0]));
+    assert_eq!(h.log[1].0, GoalOp::UnitLocation);
     assert_eq!(
         h.log[2],
-        (EE_COMBAT_G_TELL_GROUP, UNIT, [1.0f32.to_bits() as i64, 2.0f32.to_bits() as i64, 0.5f32.to_bits() as i64])
+        (GoalOp::CombatTellGroup, UNIT, [1.0f32.to_bits() as i64, 2.0f32.to_bits() as i64, 0.5f32.to_bits() as i64])
     );
     let mut h = Mock::default();
     let out = ground_destination(&mut h, GOAL, UNIT);
     assert_eq!(out, bits([10.75, -3.25, 1.5]));
-    assert_eq!(h.log.iter().map(|l| l.0).collect::<Vec<_>>(), vec![EE_COMBAT_G_CAN_REACH_TILE, EE_COMBAT_G_TELL_GROUP]);
+    assert_eq!(h.log.iter().map(|l| l.0).collect::<Vec<_>>(), vec![GoalOp::CanReachTile, GoalOp::CombatTellGroup]);
     goal_drop(GOAL);
 }
 
