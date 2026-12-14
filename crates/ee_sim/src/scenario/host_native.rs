@@ -1210,7 +1210,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     bits(*field)
                 }
                 WorldOp::RemovePlayer(arg0, arg1) => {
-                    G::remove_player(arg0 != 0, arg1 as u32);
+                    G::remove_player(arg0, arg1 as u32);
                     0
                 }
                 WorldOp::CalIsValidTarget(arg0, arg1) => {
@@ -1247,7 +1247,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::CalCanCast(arg0, arg1, arg2) => {
                     let s = ctx_run.as_deref_mut()?;
                     let point = s.mPoint;
-                    let target = if arg2 < 0 { 0 } else { unit(arg2) };
+                    let target = arg2.map_or(0, |id| unit(i64::from(id)));
                     let refused = crate::tech::calamity_cast_world::check(
                         [s.mCalamity, 0, target],
                         &[point.x, point.y, point.z],
@@ -1259,13 +1259,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::CalGlobal(arg0) | WorldOp::CalLocation(arg0, ..) | WorldOp::CalUnit(arg0, _) => {
                     let (caster, target) = match op {
                         WorldOp::CalGlobal(..) => (0, CastTarget::Global),
-                        WorldOp::CalLocation(_, arg1, arg2) => {
-                            (u32::MAX, CastTarget::Location(arg1 as i32, arg2 as i32))
-                        }
-                        WorldOp::CalUnit(_, arg1) => (u32::MAX, CastTarget::Unit(arg1 as u32)),
+                        WorldOp::CalLocation(_, arg1, arg2) => (u32::MAX, CastTarget::Location(arg1, arg2)),
+                        WorldOp::CalUnit(_, arg1) => (u32::MAX, CastTarget::Unit(arg1)),
                         _ => unreachable!(),
                     };
-                    CastOrder { class: arg0 as u32, caster, player: 0, target }.execute();
+                    CastOrder { class: arg0, caster, player: 0, target }.execute();
                     0
                 }
                 WorldOp::TextCalClass(arg0) => {

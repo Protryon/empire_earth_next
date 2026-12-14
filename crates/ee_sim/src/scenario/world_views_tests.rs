@@ -147,7 +147,7 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
     assert_eq!(k(WorldOp::UpgradeFields(addr(&*f.stats) as i64)), Some(addr(&f.stats.fields) as i64));
     assert_eq!(k(WorldOp::CurrentPlayer), Some(1));
     assert_eq!(k(WorldOp::MapSize), Some(2));
-    assert_eq!(k(WorldOp::UnitId(f.soldier_addr as i64)), Some(SOLDIER));
+    assert_eq!(k(WorldOp::UnitId(f.soldier_addr as u64)), Some(SOLDIER));
     assert_eq!(k(WorldOp::AreaCenter(4 as i64)), Some(5));
 }
 

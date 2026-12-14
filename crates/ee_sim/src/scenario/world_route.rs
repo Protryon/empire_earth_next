@@ -48,7 +48,7 @@ pub enum WorldOp {
     /// Unit a: `SetIsCommandable(b)`.
     SetCommandable(i64, i64),
     /// `EEConvertUnit(unit a, b, 0)`.
-    Convert(i64, i64),
+    Convert(u32, i32),
     /// Unit a: whether its yaw is at least a degree from `b` (an `f32`'s bits).
     FaceTest(i64, i64),
     /// Unit a: turned to yaw `b` at once (transformation, ground).
@@ -56,9 +56,9 @@ pub enum WorldOp {
     /// Unit a: a turn goal to yaw `b`.
     FaceGoal(i64, i64),
     /// Unit a's stats take the effect's new name.
-    RenameUnit(i64),
+    RenameUnit(u32),
     /// Player a's upgrade of class b's unit type takes the effect's new name.
-    RenameClass(i64, i64),
+    RenameClass(i32, u32),
     /// The main game form's group panel refreshed.
     RefreshPanel,
     /// Unit a: explores (a new active group).
@@ -68,12 +68,12 @@ pub enum WorldOp {
     /// Unit a: patrols its nearest town.
     StanceTownPatrol(i64),
     /// Unit a: `mBehavior = EEUnitBehavior::sTable[b]`.
-    Behavior(i64, i64),
+    Behavior(u32, usize),
     /// `EEChangeUnit(c, d, unit a (none for -1), e, 0, false, f)`: c the attribute, d the percent flag, e the amount,
     /// f the mode.
     ChangeUnit(i64, i64, i64, i64, i64),
     /// Player a: `SetGameResult(b ? 1 : 2)`, `RemovePlayerFromGame(b, a)`.
-    PlayerResult(i64, i64),
+    PlayerResult(i32, bool),
     /// Player a's `mComputerPlayer->SetActive(b)`.
     ComputerSetActive(i64, i64),
     /// `SetDiplomaticStance(a, b, c)`.
@@ -117,17 +117,17 @@ pub enum WorldOp {
     /// `gPhysics->mTimeOfDayRuns = a`.
     TimeOfDayRuns(i64),
     /// Calamity class `a` kept for the run: whether there is one.
-    CalClass(i64),
+    CalClass(u32),
     /// `GetCalamityType(a, type)`: the type, -1 when it answers false.
-    CalType(i64),
+    CalType(u32),
     /// The kept class's `CanCastAt(NULL, the run's point, a, b, true, unit c or NULL for -1) == 0`.
-    CalCanCast(i64, i64, i64),
+    CalCanCast(i32, i32, Option<u32>),
     /// `CreateGlobalCalamity(a, 0, 0)`.
-    CalGlobal(i64),
+    CalGlobal(u32),
     /// `CreateLocationCalamity(a, -1, b, c, 0)`.
-    CalLocation(i64, i64, i64),
+    CalLocation(u32, i32, i32),
     /// `CreateUnitCalamity(a, -1, b, 0)`.
-    CalUnit(i64, i64),
+    CalUnit(u32, u32),
     /// Try casting calamity a on unit handle b, returning whether the attempt was allowed.
     CalTryUnit(i64, i64),
     /// `EEGraphicEffect::Get(a)` kept and loaded: -1 for none, else `EE_SCENARIO_GFX_*` bits of its kind.
@@ -448,11 +448,11 @@ pub enum WorldOp {
     TownPatrol,
     PatrolNearest(i64),
     /// `SMEComplex(a)->mBehavior == EEUnitBehavior::sTable[b]`; `= sTable[b]`.
-    BehaviorIs(i64, i64),
-    SetBehavior(i64, i64),
+    BehaviorIs(u32, usize),
+    SetBehavior(u32, usize),
     /// `SMEPlayer(a)->SetGameResult(b)`; `gWorld.RemovePlayerFromGame(a != 0, b)`.
-    SetGameResult(i64, i64),
-    RemovePlayer(i64, i64),
+    SetGameResult(i32, i32),
+    RemovePlayer(bool, i32),
     /// `gGraphics->PostFadeIn(3000)`, `PostFadeOut(3000)`.
     FadeIn,
     FadeOut,
@@ -534,11 +534,11 @@ pub enum WorldOp {
     /// off-map info `!= NULL`, its `mReason = 2`; `mLastMapPosition = GE3DPoint(mT)`.
     LandBuilding(i64),
     TFromUnit(i64),
-    Set2DFromT(i64),
+    Set2DFromT(u32),
     Airport(i64),
     AirportRemove(i64),
     AirportAdd(i64),
-    SelectedLocally(i64),
+    SelectedLocally(u32),
     Post424,
     TakeOffMap(i64),
     OffMapInfo(i64),
@@ -579,12 +579,12 @@ pub enum WorldOp {
     Rolls(i64),
     TerrainPitch,
     TerrainRoll,
-    TOrientHeading(i64),
+    TOrientHeading(u32),
     ContainerNull(i64),
     ApplyTApply(i64),
     UnloadCargo(i64),
     TileSize(i64),
-    TSetLocation(i64),
+    TSetLocation(u32),
     Category(i64),
     FlightTime(i64),
     HomeBase(i64),
@@ -765,7 +765,7 @@ pub enum WorldOp {
     MsgSound(ScenarioMessageId),
     MsgAdd(ScenarioMessageId),
     MsgFree(ScenarioMessageId),
-    UnitId(i64),
+    UnitId(u64),
     /// `gUserInterface->AddChatLogEntry(GEColor(), UWideString(), the run's mText, a0, 1)`; the chat text (a copy of
     /// the run's `mText`); `gUIManager->DisplayMessage(it, 1, NULL, NULL, true)`.
     TextChatLog(u32),
@@ -1368,6 +1368,14 @@ mod tests {
     }
 
     #[test]
+    fn effect_trace_distinguishes_absent_and_high_bit_targets() {
+        assert_eq!(WorldOp::CalCanCast(-2, 7, None).trace().1, [-2, 7, -1, 0, 0, 0]);
+        assert_eq!(WorldOp::CalCanCast(-2, 7, Some(0xffff_fffe)).trace().1, [-2, 7, 0xffff_fffe, 0, 0, 0]);
+        let message = ScenarioMessageId::from_parts(12, 4);
+        assert_eq!(WorldOp::MsgScroll(message, -3).trace().1, [0x4_0000_000c, -3, 0, 0, 0, 0]);
+    }
+
+    #[test]
     fn float_bits_round_trip() {
         assert_eq!(ee_scenario_f32_bits(1.0), 0x3f80_0000);
         assert_eq!(ee_scenario_f32_bits(-0.0), 0x8000_0000);
@@ -1431,6 +1439,11 @@ mod trace {
         }
     }
 
+    impl TraceValue for Option<u32> {
+        fn trace_value(self) -> i64 {
+            self.map_or(-1, i64::from)
+        }
+    }
     impl TraceValue for crate::ids::ScenarioMessageId {
         fn trace_value(self) -> i64 {
             self.to_raw() as i64
