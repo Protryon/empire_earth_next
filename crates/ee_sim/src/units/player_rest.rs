@@ -37,8 +37,8 @@ pub trait RestHost {
     fn tech_checksum(&mut self, player: u64) -> u32;
     fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj);
     fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32;
-    fn continent_id(&mut self, x: i32, y: i32) -> i64;
-    fn town_continent(&mut self, town: u64) -> i64;
+    fn continent_id(&mut self, x: i32, y: i32) -> u16;
+    fn town_continent(&mut self, town: u64) -> u16;
     fn closest_tile(&mut self, town: u64, point: (i32, i32)) -> (i32, i32);
     fn goal_queues(&mut self, unit: u64) -> u32;
     fn clear_goal_queue(&mut self, unit: u64, queue: u32);
@@ -46,7 +46,7 @@ pub trait RestHost {
     fn finish_load(&mut self, unit: u64, version: (i32, i32));
     fn class_count(&mut self) -> usize;
     fn class_stats(&mut self, player: u64, class: usize) -> u64;
-    fn preload_count(&mut self, stats: u64, buttons: bool) -> i64;
+    fn preload_count(&mut self, stats: u64, buttons: bool) -> i32;
     fn load_media(&mut self, stats: u64);
     fn stats_type(&mut self, stats: u64) -> u64;
     fn unload_media(&mut self, index: usize);
@@ -244,14 +244,13 @@ pub fn remove_patrol_group<H: RestHost + ?Sized>(h: &mut H, p: u64, group: u64) 
     h.pg_dereference(group);
 }
 
-/// `FinishUnitsLoad(major, minor)`: each unit's `FinishLoad`; 0.
-pub fn finish_units_load<H: RestHost + ?Sized>(h: &mut H, p: u64, major: i64, minor: i64) -> i64 {
+/// `FinishUnitsLoad(major, minor)`: each unit's `FinishLoad` in list order.
+pub fn finish_units_load<H: RestHost + ?Sized>(h: &mut H, p: u64, major: i32, minor: i32) {
     let mut u = h.next_unit(p, 0);
     while u != 0 {
-        h.finish_load(u, (major as i32, minor as i32));
+        h.finish_load(u, (major, minor));
         u = h.next_unit(p, u);
     }
-    0
 }
 
 /// `LoadAllClassMedia`: each class with media loads its class media and is recorded for the unload.
@@ -748,11 +747,11 @@ pub mod game {
             let (major, minor) = (tb.save_version)();
             (tb.file)(tree, std::ptr::from_mut(file) as usize, true, major, minor)
         }
-        fn continent_id(&mut self, x: i32, y: i32) -> i64 {
-            i64::from(crate::astar::world_view::registered().continent_id_at(x, y))
+        fn continent_id(&mut self, x: i32, y: i32) -> u16 {
+            crate::astar::world_view::registered().continent_id_at(x, y)
         }
-        fn town_continent(&mut self, town: u64) -> i64 {
-            crate::astar::objects::town_fields_get(town).map(|t| i64::from(t.mContinent)).unwrap_or_default()
+        fn town_continent(&mut self, town: u64) -> u16 {
+            crate::astar::objects::town_fields_get(town).map(|t| t.mContinent).unwrap_or_default()
         }
         fn closest_tile(&mut self, town: u64, (x, y): (i32, i32)) -> (i32, i32) {
             let pt = crate::astar::cm_io::closest_town_tile(town, ee_base::sparse::EePoint { x, y });
@@ -781,12 +780,12 @@ pub mod game {
         fn class_stats(&mut self, player: u64, class: usize) -> u64 {
             crate::units::player_upgrades::class_slot(class, player).upgrade
         }
-        fn preload_count(&mut self, stats: u64, buttons: bool) -> i64 {
+        fn preload_count(&mut self, stats: u64, buttons: bool) -> i32 {
             rec::with_stats(stats, |s| {
                 if buttons {
-                    s.fields().get().mButtonLoadCount as i64
+                    s.fields().get().mButtonLoadCount
                 } else {
-                    s.fields().get().mMediaCount as i64
+                    s.fields().get().mMediaCount
                 }
             })
             .unwrap_or_default()

@@ -12,11 +12,11 @@ impl PlayerHost for Host {
     fn class(&mut self, _: i64) -> Option<crate::units::player::Class> {
         None
     }
-    fn node(&mut self, tech: i32) -> i64 {
+    fn node(&mut self, tech: i32) -> u64 {
         self.calls.push("node");
-        i64::from(tech) + 1000
+        (i64::from(tech) + 1000) as u64
     }
-    fn cost(&mut self, _: i64, _: i32, _: i32) -> i32 {
+    fn cost(&mut self, _: u64, _: i32, _: i32) -> i32 {
         self.calls.push("cost");
         10
     }
@@ -24,7 +24,7 @@ impl PlayerHost for Host {
         self.calls.push("scale");
         cost
     }
-    fn available(&mut self, _: i64) -> bool {
+    fn available(&mut self, _: u64) -> bool {
         self.calls.push("available");
         false
     }
@@ -32,7 +32,7 @@ impl PlayerHost for Host {
         self.calls.push("power");
         false
     }
-    fn node_info(&mut self, _: i64) -> crate::units::player::Node {
+    fn node_info(&mut self, _: u64) -> crate::units::player::Node {
         self.calls.push("info");
         Default::default()
     }
@@ -71,8 +71,8 @@ impl EconHost for Econ {
             node as i32 - 1000
         }
     }
-    fn class_type(&mut self, class: u64) -> i64 {
-        class as i64 * 2
+    fn class_type(&mut self, class: u64) -> u32 {
+        class as u32 * 2
     }
     fn unit_max_hit_points(&mut self, _: u64) -> u32 {
         200
@@ -80,8 +80,8 @@ impl EconHost for Econ {
     fn unit_technology(&mut self, _: u64) -> i32 {
         7
     }
-    fn unit_type(&mut self, unit: u64) -> i64 {
-        unit as i64 + 1
+    fn unit_type(&mut self, unit: u64) -> u32 {
+        unit as u32 + 1
     }
     fn reason_text(&mut self, _: &mut EeUWideStringObj, _: Option<Rejection>) -> i32 {
         12

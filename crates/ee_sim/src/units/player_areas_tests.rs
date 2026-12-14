@@ -9,26 +9,26 @@ use crate::units::player_units::EeUnitsPlayerUnit;
 /// changes.
 #[derive(Default)]
 struct World {
-    towns: Vec<i64>,
-    herds: Vec<i64>,
-    takes: Vec<(i64, i64)>,
-    holds: Vec<(i64, i64)>,
-    tiles: Vec<(i64, i64)>,
-    contains: Vec<(i64, (i64, i64))>,
+    towns: Vec<u64>,
+    herds: Vec<u64>,
+    takes: Vec<(u64, u64)>,
+    holds: Vec<(u64, u64)>,
+    tiles: Vec<(u64, i32)>,
+    contains: Vec<(u64, (i32, i32))>,
     units: Vec<EeUnitsPlayerUnit>,
-    town_units: Vec<i64>,
-    animals: Vec<i64>,
-    holder: i64,
-    random: i64,
-    groups: Vec<(i64, i64)>,
+    town_units: Vec<u64>,
+    animals: Vec<u64>,
+    holder: u64,
+    random: i32,
+    groups: Vec<(u64, u64)>,
     reject: bool,
     points: Vec<u64>,
-    patrols: Vec<(i64, u64, i64)>,
+    patrols: Vec<(u64, u64, u64)>,
     log: Vec<String>,
 }
 
 impl PlayerHost for World {
-    fn next_unit(&mut self, previous: i64) -> i64 {
+    fn next_unit(&mut self, previous: u64) -> u64 {
         if (previous as usize) < self.units.len() {
             previous + 1
         } else {
@@ -43,13 +43,13 @@ impl PlayerHost for World {
     }
 }
 impl World {
-    fn list(&self, kind: AreaKind) -> &[i64] {
+    fn list(&self, kind: AreaKind) -> &[u64] {
         match kind {
             Town => &self.towns,
             Herd => &self.herds,
         }
     }
-    fn list_mut(&mut self, kind: AreaKind) -> &mut Vec<i64> {
+    fn list_mut(&mut self, kind: AreaKind) -> &mut Vec<u64> {
         match kind {
             Town => &mut self.towns,
             Herd => &mut self.herds,
@@ -57,87 +57,87 @@ impl World {
     }
 }
 impl Areas for World {
-    fn count(&self, kind: AreaKind) -> i64 {
-        self.list(kind).len() as i64
+    fn count(&self, kind: AreaKind) -> usize {
+        self.list(kind).len()
     }
-    fn at(&self, kind: AreaKind, index: i64) -> i64 {
-        self.list(kind)[index as usize]
+    fn at(&self, kind: AreaKind, index: usize) -> u64 {
+        self.list(kind)[index]
     }
-    fn town_unit(&self, unit: i64) -> bool {
+    fn town_unit(&self, unit: u64) -> bool {
         self.town_units.contains(&unit)
     }
-    fn animal(&self, unit: i64) -> bool {
+    fn animal(&self, unit: u64) -> bool {
         self.animals.contains(&unit)
     }
-    fn can_take(&self, _: AreaKind, area: i64, unit: i64) -> bool {
+    fn can_take(&self, _: AreaKind, area: u64, unit: u64) -> bool {
         self.takes.contains(&(area, unit))
     }
-    fn herd_has(&self, herd: i64, unit: i64) -> bool {
+    fn herd_has(&self, herd: u64, unit: u64) -> bool {
         self.holds.contains(&(herd, unit))
     }
-    fn add(&mut self, kind: AreaKind, area: i64, unit: i64) -> bool {
+    fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool {
         self.log.push(format!("add {kind:?} {area} {unit}"));
         !self.reject
     }
-    fn remove(&mut self, kind: AreaKind, area: i64, unit: i64) {
+    fn remove(&mut self, kind: AreaKind, area: u64, unit: u64) {
         self.log.push(format!("remove {kind:?} {area} {unit}"));
     }
-    fn holder(&self, _: i64) -> i64 {
+    fn holder(&self, _: u64) -> u64 {
         self.holder
     }
-    fn random(&mut self, hi: i64) -> i64 {
+    fn random(&mut self, hi: i32) -> i32 {
         self.log.push(format!("random 0 {hi}"));
         self.random
     }
-    fn tiles(&self, area: i64) -> i64 {
+    fn tiles(&self, area: u64) -> i32 {
         self.tiles.iter().find(|t| t.0 == area).map_or(1, |t| t.1)
     }
-    fn town_contains(&self, town: i64, tile: (i64, i64)) -> bool {
+    fn town_contains(&self, town: u64, tile: (i32, i32)) -> bool {
         self.contains.contains(&(town, tile))
     }
-    fn area_tile(&mut self, unit: i64) -> (i64, i64) {
+    fn area_tile(&mut self, unit: u64) -> (i32, i32) {
         self.assignment_tile(unit)
     }
-    fn assignment_tile(&self, unit: i64) -> (i64, i64) {
-        (unit * 10, unit * 10 + 1)
+    fn assignment_tile(&self, unit: u64) -> (i32, i32) {
+        (unit as i32 * 10, unit as i32 * 10 + 1)
     }
-    fn create(&mut self, kind: AreaKind, unit: i64) -> i64 {
+    fn create(&mut self, kind: AreaKind, unit: u64) -> u64 {
         self.log.push(format!("new {kind:?} {unit}"));
         match kind {
             Town => 150,
             Herd => 250,
         }
     }
-    fn publish(&mut self, area: i64) {
+    fn publish(&mut self, area: u64) {
         self.log.push(format!("publish {area}"));
     }
-    fn append(&mut self, kind: AreaKind, area: i64) {
+    fn append(&mut self, kind: AreaKind, area: u64) {
         self.log.push(format!("append {area}"));
         self.list_mut(kind).push(area);
     }
-    fn unregister(&mut self, area: i64) {
+    fn unregister(&mut self, area: u64) {
         self.log.push(format!("unregister {area}"));
     }
-    fn erase(&mut self, kind: AreaKind, index: i64) {
+    fn erase(&mut self, kind: AreaKind, index: usize) {
         self.log.push(format!("erase {kind:?} {index}"));
-        self.list_mut(kind).remove(index as usize);
+        self.list_mut(kind).remove(index);
     }
-    fn delete(&mut self, _: AreaKind, area: i64) {
+    fn delete(&mut self, _: AreaKind, area: u64) {
         self.log.push(format!("delete {area}"));
     }
-    fn merge_members(&mut self, town: i64, old: i64) {
+    fn merge_members(&mut self, town: u64, old: u64) {
         self.log.push(format!("merge {town} {old}"));
     }
-    fn group(&self, town: i64) -> i64 {
+    fn group(&self, town: u64) -> u64 {
         self.groups.iter().find(|g| g.0 == town).map_or(0, |g| g.1)
     }
-    fn refresh(&mut self, town: i64) {
+    fn refresh(&mut self, town: u64) {
         self.log.push(format!("refresh {town}"));
     }
-    fn last_point(&self, _: i64) -> u64 {
+    fn last_point(&self, _: u64) -> u64 {
         self.points.last().copied().unwrap_or(0)
     }
-    fn remove_point(&mut self, group: i64, point: u64) {
+    fn remove_point(&mut self, group: u64, point: u64) {
         assert_eq!(self.points.pop(), Some(point));
         self.log.push(format!("remove {group} {point}"));
     }
@@ -150,19 +150,19 @@ impl Areas for World {
     fn queue_kill(&mut self, point: u64) {
         self.log.push(format!("queue {point}"));
     }
-    fn retain(&mut self, group: i64) {
+    fn retain(&mut self, group: u64) {
         self.log.push(format!("retain {group}"));
     }
-    fn release(&mut self, group: i64) {
+    fn release(&mut self, group: u64) {
         self.log.push(format!("release {group}"));
     }
-    fn next_patrol(&self, previous: i64) -> Option<(i64, u64)> {
+    fn next_patrol(&self, previous: u64) -> Option<(u64, u64)> {
         self.patrols.iter().find(|u| u.0 > previous).map(|u| (u.0, u.1))
     }
-    fn patrol_group(&self, goal: u64) -> i64 {
+    fn patrol_group(&self, goal: u64) -> u64 {
         self.patrols.iter().find(|u| u.1 == goal).unwrap().2
     }
-    fn set_patrol(&mut self, goal: u64, group: i64) {
+    fn set_patrol(&mut self, goal: u64, group: u64) {
         self.log.push(format!("set {goal} {group}"));
     }
 }

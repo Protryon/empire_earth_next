@@ -12,8 +12,8 @@ use crate::world::group::GroupKind;
 /// `kActionMoveToNextPatrolPoint`
 const ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
 /// `kWorldStartingCitizensDefault`, `kWorldGatherersPerResourceMax` (the world table's rows)
-const WORLD_STARTING_CITIZENS: i64 = 48;
-const WORLD_GATHERERS_MAX: i64 = 22;
+const WORLD_STARTING_CITIZENS: u32 = 48;
+const WORLD_GATHERERS_MAX: u32 = 22;
 /// the effects every player loads (`sPlayerEffects`, 0x4429c0)
 const PLAYER_EFFECTS: [i64; 3] = [271, 274, 275];
 /// `kTechTownCenter`, `kTechSettlement`, `kTechCapitol`
@@ -59,7 +59,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn atc_set(&mut self, player: u64, control: u64, index: usize);
     fn atc_delete(&mut self, player: u64, index: usize);
     fn atc_repair(&mut self, player: u64, index: usize) -> i32;
-    fn world_long(&mut self, row: i64) -> i64;
+    fn world_long(&mut self, row: u32) -> i32;
     fn healed_clear(&mut self, player: u64);
     fn graphic_effect(&mut self, id: i64) -> u64;
     fn media_load(&mut self, media: u64);
@@ -77,7 +77,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn register_herds(&mut self, player: u64);
     fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32;
     fn requeue(&mut self, player: u64);
-    fn capitols(&mut self, player: u64) -> i64;
+    fn capitols(&mut self, player: u64) -> i32;
     fn tech_obsolete(&mut self, player: u64, tech: i64) -> bool;
     fn allow_tech(&mut self, player: u64, tech: i64, allowed: bool);
     fn town_refresh(&mut self, town: u64);
@@ -104,14 +104,14 @@ pub trait PlayerBodyHost: SelectionHost {
     fn has_camouflage(&mut self, player: u64) -> bool;
     fn camouflage_set(&mut self, player: u64) -> u64;
     fn camouflage_target(&mut self, player: u64, set: u64, unit: u64, on: bool) -> Option<u64>;
-    fn set_camouflage_timer(&mut self, unit: u64, timer: i64);
+    fn set_camouflage_timer(&mut self, unit: u64, timer: u32);
     fn cloakable_off(&mut self, unit: u64);
     fn cloaked_off(&mut self, unit: u64);
     fn clear_u32c(&mut self, unit: u64);
     fn unit_tile(&mut self, unit: u64) -> (i32, i32);
     fn class_stats(&mut self, player: u64, class: i64) -> u64;
-    fn terrain_mask(&mut self, stats: u64) -> i64;
-    fn team_of(&mut self, player: u64, id: i64) -> i64;
+    fn terrain_mask(&mut self, stats: u64) -> u32;
+    fn team_of(&mut self, player: u64, id: u32) -> usize;
     fn button_loads(&mut self, stats: u64) -> i32;
     fn is_human(&mut self, player: u64) -> bool;
     fn button_release(&mut self, button: u64);
@@ -120,7 +120,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn record_damage(&mut self, player: u64, damage: (usize, i32));
     fn is_enemy_attacker(&mut self, player: u64, from: usize) -> bool;
     fn set_combat(&mut self, player: u64, state: i64);
-    fn tech_set_index(&mut self, player: u64, id: i64);
+    fn tech_set_index(&mut self, player: u64, id: u32);
     fn tech_set_player(&mut self, player: u64);
     fn reset_economy(&mut self, player: u64);
     fn last_unit(&mut self, player: u64) -> u64;
@@ -390,8 +390,8 @@ pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
         let atc = h.atc_new();
         h.atc_set(p, atc, a);
     }
-    let citizens = h.world_long(WORLD_STARTING_CITIZENS) as i32;
-    let mining = h.world_long(WORLD_GATHERERS_MAX) as i32;
+    let citizens = h.world_long(WORLD_STARTING_CITIZENS);
+    let mining = h.world_long(WORLD_GATHERERS_MAX);
     h.reset_fields(p, citizens, mining);
     h.healed_clear(p);
     h.clear_events(p, true);
@@ -612,7 +612,7 @@ const TYPE_CITIZEN: i64 = 0x20;
 #[cfg(not(test))]
 const ACTION_IDLE: i64 = 5000;
 /// `kWorldCamouflageTiming`
-const WORLD_CAMOUFLAGE_TIMING: i64 = 85;
+const WORLD_CAMOUFLAGE_TIMING: u32 = 85;
 
 /// `PulseSight(by id, sight, id)`: the unit of the id (or every placed unit of type `id`) shows `sight` around it
 /// for a moment (its sight raised by the difference to its line of sight, on, then back to 0, on).
@@ -684,7 +684,7 @@ pub fn camouflage<H: PlayerBodyHost>(h: &mut H, p: u64, on: bool) {
         let Some(c) = h.camouflage_target(p, set, u, on) else { return };
         if on {
             let timing = h.world_long(WORLD_CAMOUFLAGE_TIMING);
-            h.set_camouflage_timer(c, timing);
+            h.set_camouflage_timer(c, timing as u32);
         } else {
             h.cloakable_off(c);
             h.cloaked_off(c);
@@ -738,7 +738,7 @@ pub fn citizen_passability<H: PlayerBodyHost>(h: &mut H, p: u64) -> i32 {
 }
 
 /// `GetTeamIndex()`: the first team holding the player's id (0 none).
-pub fn team_index<H: PlayerBodyHost>(h: &mut H, p: u64) -> i64 {
+pub fn team_index<H: PlayerBodyHost>(h: &mut H, p: u64) -> usize {
     let id = h.player_id(p);
     h.team_of(p, id)
 }
@@ -849,7 +849,7 @@ pub fn next_complex_unit<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64) -> u64
 
 /// The constructors' members (`named`: `EEPlayer(name, id)`, which binds the tech tree to player id `id` after
 /// `Reset`).
-pub fn construct<H: PlayerBodyHost>(h: &mut H, p: u64, named: bool, id: i64) {
+pub fn construct<H: PlayerBodyHost>(h: &mut H, p: u64, named: bool, id: u32) {
     h.set_viewed(p, 0);
     h.set_selected_viewed(p, 0);
     h.initialize_lists(p);
@@ -904,10 +904,10 @@ pub mod game {
     }
     struct TeamIndex(u32);
     impl PlayerQuery for TeamIndex {
-        type Output = i64;
-        fn read(self, w: &crate::World, _: u64) -> i64 {
+        type Output = usize;
+        fn read(self, w: &crate::World, _: u64) -> usize {
             use crate::app::teams_ffi::{contains_in, count_in};
-            (0..count_in(w)).find(|&index| contains_in(w, index, self.0)).unwrap_or(0) as i64
+            (0..count_in(w)).find(|&index| contains_in(w, index, self.0)).unwrap_or(0)
         }
     }
     struct Attacker(usize);
@@ -1089,8 +1089,8 @@ pub mod game {
                 .flatten()
                 .map_or(0, |id| crate::units::atc::host_repair_pointers(id) as i32)
         }
-        fn world_long(&mut self, row: i64) -> i64 {
-            ee_data::tables::ee_data_world_entry(row as u32).mLongValue as u32 as i64
+        fn world_long(&mut self, row: u32) -> i32 {
+            ee_data::tables::ee_data_world_entry(row).mLongValue
         }
         fn healed_clear(&mut self, player: u64) {
             with_player_mut(player, |pl| {
@@ -1126,7 +1126,7 @@ pub mod game {
         }
         fn add_to_town(&mut self, player: u64, unit: u64) {
             if let Some(refs) = player::refs_of(player) {
-                player::with_ref(&refs, |p| p.add_unit_to_town(unit as i64));
+                player::with_ref(&refs, |p| p.add_unit_to_town(unit));
             }
         }
         fn has_civ_points(&mut self, player: u64) -> bool {
@@ -1158,8 +1158,8 @@ pub mod game {
                 player::requeue(&refs);
             }
         }
-        fn capitols(&mut self, player: u64) -> i64 {
-            with_player(player, |pl| pl.saved.mNumCapitols as i64).unwrap_or_default()
+        fn capitols(&mut self, player: u64) -> i32 {
+            with_player(player, |pl| pl.saved.mNumCapitols).unwrap_or_default()
         }
         fn tech_obsolete(&mut self, player: u64, tech: i64) -> bool {
             tech_tree(player).is_some_and(|(_, tree, _)| {
@@ -1252,8 +1252,8 @@ pub mod game {
         fn camouflage_target(&mut self, player: u64, set: u64, unit: u64, on: bool) -> Option<u64> {
             CamouflageMember { unit, set, on }.query(player)
         }
-        fn set_camouflage_timer(&mut self, unit: u64, timer: i64) {
-            native::edit_unit(unit, |u| u.complex.mCamouflageTimer = timer as _);
+        fn set_camouflage_timer(&mut self, unit: u64, timer: u32) {
+            native::edit_unit(unit, |u| u.complex.mCamouflageTimer = timer);
         }
         fn cloakable_off(&mut self, unit: u64) {
             player_rest::game::CloakChange::Cloakable(false).apply(unit);
@@ -1270,11 +1270,11 @@ pub mod game {
         fn class_stats(&mut self, player: u64, class: i64) -> u64 {
             player_upgrades::class_slot(class as u32 as usize, player).upgrade
         }
-        fn terrain_mask(&mut self, stats: u64) -> i64 {
-            rec::with_stats(stats, |s| s.fields().get().mTerrainMask as i64).unwrap_or_default()
+        fn terrain_mask(&mut self, stats: u64) -> u32 {
+            rec::with_stats(stats, |s| s.fields().get().mTerrainMask).unwrap_or_default()
         }
-        fn team_of(&mut self, player: u64, id: i64) -> i64 {
-            TeamIndex(id as u32).query(player)
+        fn team_of(&mut self, player: u64, id: u32) -> usize {
+            TeamIndex(id).query(player)
         }
         fn button_loads(&mut self, stats: u64) -> i32 {
             rec::with_stats(stats, |s| s.fields().get().mButtonLoadCount as i32).unwrap_or_default()
@@ -1303,7 +1303,7 @@ pub mod game {
                 pl.saved.mCombatState = state as _;
             });
         }
-        fn tech_set_index(&mut self, player: u64, id: i64) {
+        fn tech_set_index(&mut self, player: u64, id: u32) {
             if let Some((_, tree, _)) = tech_tree(player) {
                 to::with_tree_mut(tree, |t| t.mPlayerIndex = id as i32);
             }

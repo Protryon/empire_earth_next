@@ -9,7 +9,7 @@ struct World {
     other_stance: u32,
     save_vis: bool,
     viewed_other: bool,
-    current: i64,
+    current: u64,
     log: Vec<String>,
 }
 
@@ -24,13 +24,13 @@ impl PlayerHost for World {
     fn diplomacy(&mut self) -> &mut dyn Diplomacy {
         self
     }
-    fn request_sharing(&mut self, other: i64, add: bool) {
+    fn request_sharing(&mut self, other: u64, add: bool) {
         self.log.push(format!("request {other} {add}"));
     }
 }
 
 impl Diplomacy for World {
-    fn view(&self, p: i64, _: usize) -> View {
+    fn view(&self, p: u64, _: usize) -> View {
         let other = p == 7;
         View {
             id: if other { 2 } else { 1 },
@@ -38,33 +38,33 @@ impl Diplomacy for World {
             stance: if other { self.other_stance } else { 0 },
         }
     }
-    fn sight(&mut self, p: i64, on: bool, land: bool) {
+    fn sight(&mut self, p: u64, on: bool, land: bool) {
         self.log.push(format!("sight {p} {on} {land}"));
     }
-    fn ally(&mut self, p: i64, other: i64, add: bool) {
+    fn ally(&mut self, p: u64, other: u64, add: bool) {
         self.log.push(format!("ally {p} {other} {add}"));
     }
-    fn events(&mut self, p: i64, show: bool) {
+    fn events(&mut self, p: u64, show: bool) {
         self.log.push(format!("events {p} {show}"));
     }
-    fn refresh_local(&mut self, other: i64) {
+    fn refresh_local(&mut self, other: u64) {
         if other == self.current || self.current == 0 {
             self.log.push("visibility".into());
         }
     }
-    fn viewing(&self, _: i64) -> bool {
+    fn viewing(&self, _: u64) -> bool {
         self.viewed_other
     }
     fn clear_view(&mut self) {
         self.log.push("clear selection".into());
     }
-    fn reset_wonders(&mut self, other: i64) {
+    fn reset_wonders(&mut self, other: u64) {
         self.log.push(format!("timers {other}"));
     }
     fn store_stance(&mut self) {
         self.log.push("store".into());
     }
-    fn set_sharer(&mut self, other: i64, add: bool) {
+    fn set_sharer(&mut self, other: u64, add: bool) {
         self.log.push(format!("sharers {other} {add}"));
     }
 }

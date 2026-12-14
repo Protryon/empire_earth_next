@@ -182,10 +182,10 @@ impl PlayerQuery for UnitTechnology {
 
 pub(crate) struct UpgradeLink(pub usize);
 impl PlayerQuery for UpgradeLink {
-    type Output = (u64, i64);
+    type Output = (u64, Option<crate::ids::ClassId>);
     fn read(self, w: &crate::World, p: u64) -> Self::Output {
         let handle = w.player_by_handle(p).and_then(|p| p.objects.upgrades.get(self.0)).copied().unwrap_or(0);
-        let kind = w.upgrade(handle).and_then(|u| u.links.mUnitClass).map_or(0, |id| i64::from(id.raw()));
+        let kind = w.upgrade(handle).and_then(|u| u.links.mUnitClass);
         (handle, kind)
     }
 }

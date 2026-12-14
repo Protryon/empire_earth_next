@@ -64,19 +64,19 @@ impl PlayerQuery for PendingPopulation {
 }
 pub(super) struct Players;
 impl PlayerQuery for Players {
-    type Output = i64;
-    fn read(self, w: &crate::World, _: u64) -> i64 {
-        WorldView::from_world(w).map_or(0, |v| v.num_players() as i64)
+    type Output = u32;
+    fn read(self, w: &crate::World, _: u64) -> u32 {
+        WorldView::from_world(w).map_or(0, |v| v.num_players() as u32)
     }
 }
-pub(super) struct PlayerAt(pub i64);
+pub(super) struct PlayerAt(pub u32);
 impl PlayerQuery for PlayerAt {
-    type Output = i64;
-    fn read(self, w: &crate::World, _: u64) -> i64 {
+    type Output = u64;
+    fn read(self, w: &crate::World, _: u64) -> u64 {
         WorldView::from_world(w)
-            .filter(|v| (self.0 as u64) < v.num_players())
+            .filter(|v| u64::from(self.0) < v.num_players())
             .and_then(|v| v.player(self.0 as usize))
-            .map_or(0, |p| p.handle() as i64)
+            .map_or(0, |p| p.handle())
     }
 }
 pub(super) struct InSet(pub i32, pub u32);

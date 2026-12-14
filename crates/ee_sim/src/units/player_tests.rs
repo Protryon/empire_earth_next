@@ -2,7 +2,7 @@ use super::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-type NodeRow = (i32, bool, i64, i32, i32, i32, bool, bool, Vec<i64>, [i32; 7]);
+type NodeRow = (i32, bool, i64, i32, i32, i32, bool, bool, Vec<i32>, [i32; 7]);
 type ClassRow = (i64, i32, i64, i32, bool, bool, bool);
 type UpgradeRow = (i64, [i32; 13], [i32; 13], i32, bool);
 
@@ -33,7 +33,7 @@ struct World {
 }
 
 impl World {
-    fn node_at(&self, ptr: i64) -> &NodeRow {
+    fn node_at(&self, ptr: u64) -> &NodeRow {
         &self.nodes[ptr as usize - 1]
     }
     fn upgrade(&self, t: i64) -> Option<&UpgradeRow> {
@@ -108,10 +108,10 @@ impl PlayerHost for World {
         self.scenario
     }
 
-    fn node(&mut self, tech: i32) -> i64 {
-        self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as i64 + 1)
+    fn node(&mut self, tech: i32) -> u64 {
+        self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
     }
-    fn node_info(&mut self, node: i64) -> Node {
+    fn node_info(&mut self, node: u64) -> Node {
         let n = self.node_at(node);
         Node {
             makes_unit: n.1,
@@ -124,13 +124,13 @@ impl PlayerHost for World {
             researched: n.7,
         }
     }
-    fn available(&mut self, node: i64) -> bool {
+    fn available(&mut self, node: u64) -> bool {
         self.node_at(node).6
     }
-    fn node_class(&mut self, node: i64, index: usize) -> i64 {
+    fn node_class(&mut self, node: u64, index: usize) -> i32 {
         self.node_at(node).8[index]
     }
-    fn cost(&mut self, node: i64, resource: i32, _: i32) -> i32 {
+    fn cost(&mut self, node: u64, resource: i32, _: i32) -> i32 {
         self.log.push(format!("cost {} {}", self.node_at(node).0, resource));
         self.node_at(node).9[resource as usize]
     }
