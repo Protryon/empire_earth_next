@@ -54,8 +54,7 @@ impl World {
                 Trace::ClassFields => core::ptr::from_mut(&mut w.class) as usize as i64,
                 Trace::PlayerId => 3,
                 Trace::EffectNew => {
-                    let id =
-                        crate::scenario::store::new_element(crate::scenario::lists::EE_SCENARIO_LIST_EFFECTS).unwrap();
+                    let id = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Effects);
                     crate::scenario::store::with_effect_mut(id, |ef| ef.mFields = w.effect);
                     id.to_raw() as i64
                 }

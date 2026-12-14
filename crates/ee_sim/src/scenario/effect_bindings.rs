@@ -440,8 +440,8 @@ mod effect_tech_tests {
     /// the scenario store by its element id (the context's `effect`), as the game's runs set it.
     #[test]
     fn the_running_effect_s_technology_is_read_by_its_id() {
-        use crate::scenario::{lists::EE_SCENARIO_LIST_EFFECTS, store};
-        let id = store::new_element(EE_SCENARIO_LIST_EFFECTS).expect("an effect");
+        use crate::scenario::{lists::ScenarioElementKind, store};
+        let id = store::new_element(ScenarioElementKind::Effects);
         store::with_effect_mut(id, |e| e.mFields.mTechnology = 37).expect("live effect");
         assert_eq!(effect_technology(Some(id)), Some(37));
         store::remove_element(id);

@@ -448,7 +448,7 @@ fn the_object_fields_by_kind() {
     assert_eq!(fake.seen[1].i[..2], [EE_SCREENS_SEOB_F_PARENT, -1]);
     assert_eq!(fake.seen[1].p0, handle(EE_SCREENS_SEETX_OBJECT));
     // the flags and numbers: in the object's record in the scenario store, by its id
-    let oid = ee_sim::scenario::store::new_element(ee_sim::scenario::lists::EE_SCENARIO_LIST_OBJECTS).unwrap();
+    let oid = ee_sim::scenario::store::new_element(ee_sim::scenario::lists::ScenarioElementKind::Objects);
     let mut fake = Fake::new(&[]);
     fake.object = Some(oid.to_raw() as usize);
     {

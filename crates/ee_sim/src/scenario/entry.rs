@@ -231,7 +231,7 @@ pub mod game {
                     .and_then(|mid| {
                         crate::scenario::store::with_manager(mid, |mgr| {
                             mgr.lists
-                                .list(lists::EE_SCENARIO_LIST_AREAS)
+                                .list(lists::ScenarioElementKind::Areas)
                                 .get(a as usize)
                                 .map_or(0, |id| id.to_raw() as i64)
                         })
@@ -241,14 +241,14 @@ pub mod game {
             EE_SCENARIO_EN_AREA_COUNT => opt_mgr_id(p)
                 .and_then(|mid| {
                     crate::scenario::store::with_manager(mid, |mgr| {
-                        mgr.lists.list(lists::EE_SCENARIO_LIST_AREAS).len() as i64
+                        mgr.lists.list(lists::ScenarioElementKind::Areas).len() as i64
                     })
                 })
                 .unwrap_or(0),
             EE_SCENARIO_EN_AREA_INDEX => opt_mgr_id(p)
                 .and_then(|mid| {
                     crate::scenario::store::with_manager(mid, |mgr| {
-                        mgr.lists.list(lists::EE_SCENARIO_LIST_AREAS)[a as usize].to_raw() as i64
+                        mgr.lists.list(lists::ScenarioElementKind::Areas)[a as usize].to_raw() as i64
                     })
                 })
                 .unwrap_or(0),
@@ -288,8 +288,8 @@ pub mod game {
     fn opt_mgr_id(m: *mut c_void) -> Option<crate::ids::ScenarioManagerId> {
         crate::ids::ScenarioManagerId::from_raw(m as usize as u64)
     }
-    /// A copy of the manager `m`'s list `list` (`EE_SCENARIO_LIST_*`; a NULL manager's: empty).
-    pub fn manager_list(m: *mut c_void, list: u32) -> Vec<crate::ids::ScenarioElementId> {
+    /// A copy of the manager `m`'s list `list` (`ScenarioElementKind`; a NULL manager's: empty).
+    pub fn manager_list(m: *mut c_void, list: lists::ScenarioElementKind) -> Vec<crate::ids::ScenarioElementId> {
         let Some(mid) = opt_mgr_id(m) else {
             return Vec::new();
         };
@@ -347,8 +347,7 @@ pub mod game {
                 use crate::ids::ScenarioElementId;
                 match op {
                     WorldOp::EffectNew => {
-                        return crate::scenario::store::new_element(lists::EE_SCENARIO_LIST_EFFECTS)
-                            .map_or(0, |id| id.to_raw() as i64)
+                        return crate::scenario::store::new_element(lists::ScenarioElementKind::Effects).to_raw() as i64
                     }
                     WorldOp::EffectAdd(arg0) => {
                         let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
@@ -398,7 +397,7 @@ pub mod game {
                     _ => {}
                 }
                 let m = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-                let at = |list: u32, index: i32| {
+                let at = |list: lists::ScenarioElementKind, index: i32| {
                     opt_mgr_id(m())
                         .and_then(|mid| {
                             crate::scenario::store::with_manager(mid, |mgr| {
@@ -407,13 +406,15 @@ pub mod game {
                         })
                         .unwrap_or(0)
                 };
-                let find = |list: u32, index: i32| lists::find(&mut LiveLists::new(mgr_id(m())), list, index) as usize as i64;
+                let find = |list: lists::ScenarioElementKind, index: i32| {
+                    lists::find(&mut LiveLists::new(mgr_id(m())), list, index) as usize as i64
+                };
                 match op {
-                    WorldOp::Object(arg0) => return at(lists::EE_SCENARIO_LIST_OBJECTS, arg0),
-                    WorldOp::Trigger(arg0) => return at(lists::EE_SCENARIO_LIST_TRIGGERS, arg0),
-                    WorldOp::Condition(arg0) => return at(lists::EE_SCENARIO_LIST_CONDITIONS, arg0),
-                    WorldOp::FindObject(arg0) => return find(lists::EE_SCENARIO_LIST_OBJECTS, arg0),
-                    WorldOp::FindCondition(arg0) => return find(lists::EE_SCENARIO_LIST_CONDITIONS, arg0),
+                    WorldOp::Object(arg0) => return at(lists::ScenarioElementKind::Objects, arg0),
+                    WorldOp::Trigger(arg0) => return at(lists::ScenarioElementKind::Triggers, arg0),
+                    WorldOp::Condition(arg0) => return at(lists::ScenarioElementKind::Conditions, arg0),
+                    WorldOp::FindObject(arg0) => return find(lists::ScenarioElementKind::Objects, arg0),
+                    WorldOp::FindCondition(arg0) => return find(lists::ScenarioElementKind::Conditions, arg0),
                     WorldOp::ReadObjectEvaluate(arg0) => {
                         return ee_scenario_en_object_evaluate::<G>(
                             core::ptr::with_exposed_provenance_mut(arg0 as usize),
@@ -477,7 +478,7 @@ pub mod game {
             let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
             opt_mgr_id(m).and_then(|mid| {
                 crate::scenario::store::with_manager(mid, |mgr| {
-                    mgr.lists.list(lists::EE_SCENARIO_LIST_AREAS).get(index as u32 as usize).copied()
+                    mgr.lists.list(lists::ScenarioElementKind::Areas).get(index as u32 as usize).copied()
                 })
                 .flatten()
             })
@@ -486,7 +487,7 @@ pub mod game {
             let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
             opt_mgr_id(m).and_then(|mid| {
                 crate::scenario::store::with_manager(mid, |mgr| {
-                    mgr.lists.list(lists::EE_SCENARIO_LIST_OBJECTS).get(index as u32 as usize).copied()
+                    mgr.lists.list(lists::ScenarioElementKind::Objects).get(index as u32 as usize).copied()
                 })
                 .flatten()
             })
@@ -495,7 +496,7 @@ pub mod game {
             let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
             opt_mgr_id(m).and_then(|mid| {
                 crate::scenario::store::with_manager(mid, |mgr| {
-                    mgr.lists.list(lists::EE_SCENARIO_LIST_TRIGGERS).get(index as u32 as usize).copied()
+                    mgr.lists.list(lists::ScenarioElementKind::Triggers).get(index as u32 as usize).copied()
                 })
                 .flatten()
             })
@@ -544,13 +545,13 @@ pub mod game {
         store, world_views as v,
     };
     impl<G> EeScenarioRoundHost<G> {
-        fn element(&self, kind: u32, index: usize) -> Option<crate::ids::ScenarioElementId> {
+        fn element(&self, kind: lists::ScenarioElementKind, index: usize) -> Option<crate::ids::ScenarioElementId> {
             store::with_manager(self.manager, |m| m.lists.list(kind).get(index).copied()).flatten()
         }
-        fn at(&self, kind: u32, index: usize) -> *mut c_void {
+        fn at(&self, kind: lists::ScenarioElementKind, index: usize) -> *mut c_void {
             self.element(kind, index).map_or(std::ptr::null_mut(), elem_ptr)
         }
-        fn len(&self, kind: u32) -> usize {
+        fn len(&self, kind: lists::ScenarioElementKind) -> usize {
             store::with_manager(self.manager, |m| m.lists.list(kind).len()).unwrap_or_default()
         }
         /// Give the UI a detached copy. Dialog callbacks can replace the queue.
@@ -597,16 +598,16 @@ pub mod game {
         }
         fn evaluate_trigger(&mut self, index: usize, time: f32) {
             ee_scenario_en_trigger_evaluate::<G>(
-                self.at(lists::EE_SCENARIO_LIST_TRIGGERS, index),
+                self.at(lists::ScenarioElementKind::Triggers, index),
                 time,
                 self.difficulty(),
             );
         }
         fn effect_exists(&mut self, index: u32) -> bool {
-            self.element(lists::EE_SCENARIO_LIST_EFFECTS, index as usize).is_some()
+            self.element(lists::ScenarioElementKind::Effects, index as usize).is_some()
         }
         fn execute(&mut self, index: u32, cinematic: bool) {
-            ee_scenario_en_effect_execute::<G>(self.at(lists::EE_SCENARIO_LIST_EFFECTS, index as usize), cinematic);
+            ee_scenario_en_effect_execute::<G>(self.at(lists::ScenarioElementKind::Effects, index as usize), cinematic);
         }
         fn clear_chat(&mut self) {
             store::with_manager_mut(self.manager, |mgr| elements::clear_wide(&mut mgr.data.mLastChatText));
@@ -637,10 +638,10 @@ pub mod game {
             G::latency(ms)
         }
         fn trigger_count(&mut self) -> usize {
-            self.len(lists::EE_SCENARIO_LIST_TRIGGERS)
+            self.len(lists::ScenarioElementKind::Triggers)
         }
         fn trigger(&mut self, index: usize) -> Option<crate::ids::ScenarioElementId> {
-            self.element(lists::EE_SCENARIO_LIST_TRIGGERS, index)
+            self.element(lists::ScenarioElementKind::Triggers, index)
         }
         fn post_hide(&mut self) {
             G::hide_messages()
@@ -718,18 +719,18 @@ pub mod game {
             G::letterbox_in()
         }
         fn pending_count(&mut self) -> usize {
-            self.len(lists::EE_SCENARIO_LIST_PENDING)
+            self.len(lists::ScenarioElementKind::Pending)
         }
         fn execute_pending(&mut self, index: usize) {
-            if let Some(id) = self.element(lists::EE_SCENARIO_LIST_PENDING, index) {
+            if let Some(id) = self.element(lists::ScenarioElementKind::Pending, index) {
                 ee_scenario_en_effect_execute::<G>(elem_ptr(id), false);
             }
         }
         fn object_count(&mut self) -> usize {
-            self.len(lists::EE_SCENARIO_LIST_OBJECTS)
+            self.len(lists::ScenarioElementKind::Objects)
         }
         fn replace_object_unit(&mut self, index: usize, old: i32, new: i32) {
-            ee_scenario_en_object_replace_unit(self.at(lists::EE_SCENARIO_LIST_OBJECTS, index), old, new);
+            ee_scenario_en_object_replace_unit(self.at(lists::ScenarioElementKind::Objects, index), old, new);
         }
         fn message_voiced(&mut self, index: usize) -> bool {
             store::with_manager_mut(self.manager, |m| !m.messages.as_mut_slice()[index].mSound.bytes_vec().is_empty())
@@ -761,7 +762,7 @@ pub mod game {
         }
     }
     impl<G: ScenarioGame> ManagerOps for EeScenarioRoundHost<G> {
-        fn delete_list(&mut self, kind: u32) {
+        fn delete_list(&mut self, kind: lists::ScenarioElementKind) {
             let ids = store::with_manager_mut(self.manager, |mgr| std::mem::take(mgr.lists.list_mut(kind)))
                 .unwrap_or_default();
             for id in ids {
@@ -770,7 +771,7 @@ pub mod game {
         }
         fn effect_index(&mut self, effect: crate::ids::ScenarioElementId) -> Option<u32> {
             store::with_manager(self.manager, |m| {
-                m.lists.list(lists::EE_SCENARIO_LIST_EFFECTS).iter().position(|id| *id == effect)
+                m.lists.list(lists::ScenarioElementKind::Effects).iter().position(|id| *id == effect)
             })?
             .map(|i| i as u32)
         }
@@ -791,7 +792,7 @@ pub mod game {
     pub(crate) fn object_write<G: ScenarioGame>(o: *mut c_void, edit: objeval::ObjectEdit) {
         use objeval::ObjectEdit;
         if let ObjectEdit::CopyParent(index) = edit {
-            let parent = manager_list(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0), lists::EE_SCENARIO_LIST_OBJECTS)
+            let parent = manager_list(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0), lists::ScenarioElementKind::Objects)
                 .get(index)
                 .and_then(|&id| crate::scenario::store::with_object(id, |obj| obj.mUnits.as_slice().to_vec()))
                 .unwrap_or_default();
@@ -822,7 +823,7 @@ pub mod game {
             let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
             elem_ptr(
                 crate::scenario::store::with_manager(mgr_id(m), |mgr| {
-                    mgr.lists.list(lists::EE_SCENARIO_LIST_OBJECTS)[i as usize]
+                    mgr.lists.list(lists::ScenarioElementKind::Objects)[i as usize]
                 })
                 .expect("live manager"),
             )
@@ -860,7 +861,7 @@ pub mod game {
         let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         let id = opt_mgr_id(m).and_then(|mid| {
             crate::scenario::store::with_manager(mid, |mgr| {
-                mgr.lists.list(lists::EE_SCENARIO_LIST_OBJECTS).get(index as u32 as usize).copied()
+                mgr.lists.list(lists::ScenarioElementKind::Objects).get(index as u32 as usize).copied()
             })
             .flatten()
         })?;
@@ -886,14 +887,14 @@ pub mod game {
     }
 
     /// `to->Copy(*from)` of two elements of the Rust record kind `kind`.
-    pub(crate) fn record_copy(kind: u32, to: *mut c_void, from: *mut c_void) {
+    pub(crate) fn record_copy(kind: lists::ScenarioElementKind, to: *mut c_void, from: *mut c_void) {
         match kind {
-            lists::EE_SCENARIO_LIST_AREAS => ee_scenario_en_area_copy(to, from),
-            lists::EE_SCENARIO_LIST_OBJECTS => ee_scenario_en_object_copy(to, from),
-            lists::EE_SCENARIO_LIST_TRIGGERS => {
+            lists::ScenarioElementKind::Areas => ee_scenario_en_area_copy(to, from),
+            lists::ScenarioElementKind::Objects => ee_scenario_en_object_copy(to, from),
+            lists::ScenarioElementKind::Triggers => {
                 crate::scenario::store::with_mut(|s| s.copy_trigger(elem_id(to), elem_id(from)));
             }
-            lists::EE_SCENARIO_LIST_EFFECTS | lists::EE_SCENARIO_LIST_PENDING => {
+            lists::ScenarioElementKind::Effects | lists::ScenarioElementKind::Pending => {
                 crate::scenario::store::with_two_elements(elem_id(to), elem_id(from), |dst, src| {
                     dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
                 });
@@ -1286,7 +1287,7 @@ pub mod game {
         });
         lists::reset(&mut LiveLists::new(mid));
         crate::scenario::store::with_manager_mut(mid, |mgr| {
-            mgr.lists.list_mut(lists::EE_SCENARIO_LIST_PENDING).clear();
+            mgr.lists.list_mut(lists::ScenarioElementKind::Pending).clear();
         });
     }
 
