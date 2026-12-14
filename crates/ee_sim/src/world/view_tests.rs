@@ -53,7 +53,6 @@ pub(crate) struct Fixture {
     pub(crate) soldier_addr: usize,
     /// The soldier's class (in the World's class table) and its plain members' address.
     pub(crate) class_addr: usize,
-    pub(crate) class_fields_addr: usize,
     pub(crate) stats: Box<FakeStats>,
     pub(crate) goal: u64,
     pub(crate) action: Box<crate::units::script::Action>,
@@ -97,7 +96,6 @@ pub(crate) fn fixture_with_category(category: u32) -> Fixture {
     class.fields.mUnloadRange = 2.0;
     class.fields.mTechnology = 12;
     class.fields.mIsWall = true;
-    let class_fields_addr = addr(&class.fields);
     let (class_guard, class_handles) = crate::world::unit_class::install_test_classes(vec![Some(class)]);
     let class_addr = class_handles[0] as usize;
 
@@ -154,7 +152,6 @@ pub(crate) fn fixture_with_category(category: u32) -> Fixture {
         tree_addr: tree_h as usize,
         soldier_addr: soldier_h as usize,
         class_addr,
-        class_fields_addr,
         stats: UnitClassUpgrade::new(None),
         goal,
         action: Box::new(crate::units::script::Action::new(5000)),

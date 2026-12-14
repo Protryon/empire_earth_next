@@ -98,8 +98,7 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
 pub fn pending_population(w: &mut dyn FnMut(WorldOp) -> i64, player: u32, amount: u32) {
     let effect = w(WorldOp::EffectNew) as u64;
     w(WorldOp::EffectCopy(effect));
-    let eid = crate::ids::ScenarioElementId::from_raw(w(WorldOp::AttributeEffectFields(effect)) as u64)
-        .expect("live effect id");
+    let eid = crate::ids::ScenarioElementId::from_raw(effect).expect("live effect id");
     crate::scenario::store::with_effect_mut(eid, |ef| {
         let e = &mut ef.mFields;
         e.mPlayer = player;
@@ -245,7 +244,6 @@ mod tests {
                 ops.push((op, v[0]));
                 match op {
                     Trace::EffectNew => ep,
-                    Trace::AttributeEffectFields => ep,
                     _ => 0,
                 }
             };
@@ -255,15 +253,6 @@ mod tests {
         crate::scenario::store::remove_element(eid);
         assert_eq!((e.mPlayer, e.mPlayerAttributeMode, e.mPlayerAttributeAmount), (2, 0, 150));
         let order: Vec<Trace> = ops.iter().map(|o| o.0).collect();
-        assert_eq!(
-            order,
-            vec![
-                Trace::EffectNew,
-                Trace::EffectCopy,
-                Trace::AttributeEffectFields,
-                Trace::EffectAdd,
-                Trace::EffectFree
-            ]
-        );
+        assert_eq!(order, vec![Trace::EffectNew, Trace::EffectCopy, Trace::EffectAdd, Trace::EffectFree]);
     }
 }

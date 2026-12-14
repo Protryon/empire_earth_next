@@ -307,7 +307,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
             &mut cpp,
             crate::scenario::world_views::with_class_fields,
             |up, f| {
-                crate::world::unit_class_upgrade::with_upgrade_mut(up as u64, |u| f(&mut u.fields));
+                crate::world::unit_class_upgrade::with_upgrade_mut(up, |u| f(&mut u.fields));
             },
             op,
         ) {

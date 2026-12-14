@@ -733,10 +733,10 @@ fn set_units_stance<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 /// Unit-Attribute / Class-Attribute: the object's units' attribute, or a class attribute of each (type, player) the
 /// object covers; without an object, the effect's own unit or the player's class upgrade.
 fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
-    let attr = e.mAttribute as i64;
-    let percent = e.mUsesPercent as i64;
-    let amount = e.mAttributeAmount as i64;
-    let mode = e.mAttributeMode as i64;
+    let attr = e.mAttribute;
+    let percent = e.mUsesPercent;
+    let amount = e.mAttributeAmount as i32;
+    let mode = e.mAttributeMode as i32;
     let object = h.object(e.mObject as i32);
     match object {
         Some(f) if e.mAttributeUnit == NONE && e.mAttributeUnitType == 0 => {
@@ -750,21 +750,18 @@ fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                             || unit(h, id, EffectUnitField::HitPoints) > 0
                             || unit(h, id, EffectUnitField::Tree) != 0)
                     {
-                        h.world(WorldOp::ChangeUnit(id, attr, percent, amount, mode));
+                        h.world(WorldOp::ChangeUnit(u32::try_from(id).ok(), attr, percent, amount, mode));
                     }
                 }
                 return;
             }
-            let mut targets: Vec<(i64, i64)> = Vec::new();
+            let mut targets: Vec<(Option<u32>, i32)> = Vec::new();
             if !selects(&f) {
                 let list = players(h, f.mOwner);
                 for &p in &list {
-                    let class = h.world(WorldOp::ObjectPick(e.mObject));
-                    if class < 0 {
-                        continue;
-                    }
-                    if !targets.contains(&(class, p as i64)) {
-                        targets.push((class, p as i64));
+                    let Ok(class) = u32::try_from(h.world(WorldOp::ObjectPick(e.mObject))) else { continue };
+                    if !targets.contains(&(Some(class), p)) {
+                        targets.push((Some(class), p));
                     }
                 }
             } else {
@@ -775,40 +772,27 @@ fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     if !exists(h, id) || unit(h, id, EffectUnitField::HitPoints) <= 0 {
                         continue;
                     }
-                    let target = (unit(h, id, EffectUnitField::Type), unit(h, id, EffectUnitField::Player));
+                    let target = (
+                        u32::try_from(unit(h, id, EffectUnitField::Type)).ok(),
+                        unit(h, id, EffectUnitField::Player) as i32,
+                    );
                     if !targets.contains(&target) {
                         targets.push(target);
                     }
                 }
             }
             for &(class, p) in &targets {
-                modify_unit_attribute(
-                    h,
-                    p,
-                    class,
-                    e.mAttribute,
-                    e.mUsesPercent,
-                    e.mAttributeAmount as i32,
-                    e.mAttributeMode as i32,
-                );
+                modify_unit_attribute(h, p, class, attr, percent, amount, mode);
             }
         }
         _ => {
             if e.mAttribute >= ATTRIBUTE_CLASS_FIRST {
                 // the effect's own player (none below 0) and its upgrade of the unit type (none for type 0)
-                let p = e.mAttributePlayer as i64;
-                let class = if p >= 0 && e.mAttributeUnitType != 0 { e.mAttributeUnitType as i64 } else { -1 };
-                modify_unit_attribute(
-                    h,
-                    p,
-                    class,
-                    e.mAttribute,
-                    e.mUsesPercent,
-                    e.mAttributeAmount as i32,
-                    e.mAttributeMode as i32,
-                );
+                let p = e.mAttributePlayer;
+                let class = (p >= 0 && e.mAttributeUnitType != 0).then_some(e.mAttributeUnitType);
+                modify_unit_attribute(h, p, class, attr, percent, amount, mode);
             } else {
-                let id = if e.mAttributeUnit != NONE { e.mAttributeUnit as i64 } else { -1 };
+                let id = (e.mAttributeUnit != NONE).then_some(e.mAttributeUnit);
                 h.world(WorldOp::ChangeUnit(id, attr, percent, amount, mode));
             }
         }
