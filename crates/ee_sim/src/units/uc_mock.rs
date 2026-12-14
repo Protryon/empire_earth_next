@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    /// Statement count, unit handle and height for each transformation applied.
+    pub transform_writes: Vec<(usize, u64, f32)>,
     /// Unit, statements and edits completed when reading its transformation.
     pub transform_reads: Vec<(u64, usize, usize)>,
     pub queue_reads: Vec<(u64, usize)>,
@@ -170,6 +172,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn apply_transform(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+        self.transform_writes.push((self.log.len(), unit, m[2][3]));
+    }
     fn read_transform(&mut self, unit: u64, _: &mut [[f32; 4]; 4]) {
         self.transform_reads.push((unit, self.log.len(), self.edits.len()));
     }

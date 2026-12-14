@@ -656,6 +656,13 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    /// Set the complex unit's transformation, updating tile membership.
+    fn apply_transform(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+        #[cfg(not(test))]
+        crate::units::u12a_small::game::set_transformation_of(unit, m, true);
+        #[cfg(test)]
+        panic!("unexpected transformation of unit {unit}: {m:?}");
+    }
     fn read_transform(&mut self, unit: u64, out: &mut [[f32; 4]; 4]) {
         if let Some(matrix) = crate::units::rec::with_unit(unit, |u| u.physical_model.location.m) {
             *out = matrix;

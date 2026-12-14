@@ -35,8 +35,6 @@ pub const EE_UNITS_UC_R_PRIEST_DESTINATION: i32 = 3106;
 pub const EE_UNITS_UC_R_LANDING_POINT: i32 = 3108;
 /// `f[0] = class->GetHeightAt(unit, f[0..3])`
 pub const EE_UNITS_UC_R_HEIGHT_AT: i32 = 3109;
-/// `unit->SetTransformation(the transformation at a, true)`
-pub const EE_UNITS_UC_R_SET_TRANSFORMATION: i32 = 3110;
 /// unit `a`'s `mUnitClass->mCategory`
 pub const EE_UNITS_UC_R_CATEGORY_OF: i32 = 3113;
 /// `EEGetRules().mCombat.IsElevationLauncher(b)`
@@ -227,7 +225,7 @@ pub fn helicopter_priest_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit
     s.f(EE_UNITS_UC_R_HEIGHT_AT, 0, 0, 0, &mut f);
     let z = f[0];
     t.m[2][3] = z;
-    s.a(EE_UNITS_UC_R_SET_TRANSFORMATION, addr(&mut t.m));
+    s.h.apply_transform(unit, &t.m);
     s.h.edit_unit(s.unit, UnitEdit::Height(z));
 }
 
