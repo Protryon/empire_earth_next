@@ -105,7 +105,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
         crate::scenario::host::ScenarioHostTarget::Run(r) => (&mut r.ctx, Some(&mut r.state)),
     };
     use crate::units::cls_dispatch::EE_UNITS_BODY_FLIES_OVER;
-    use crate::units::cu_body::{EE_UNITS_CU_DO_SET_BUILT, EE_UNITS_CU_DO_START_ACTION};
+    use crate::units::cu_body::{game::set_built_with_input, EE_UNITS_CU_DO_START_ACTION};
     use crate::units::cu_cargo::{EE_UNITS_CU_DO_ADD_GARRISON, EE_UNITS_CU_DO_ORDER_REPAIR};
     use crate::units::cu_life::EE_UNITS_CU_DO_CLEAR_GOALS;
     use crate::units::cu_misc::{
@@ -113,6 +113,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
     };
     use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
     use crate::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_SIGHT_OFF_HERE, EE_UNITS_VC_SIGHT_ON_HERE};
+    use crate::units::uu_body::UnitAction;
+    let replant = |unit_id| G::unit_action(UnitAction::Replant { unit_id });
     with_read(|t| {
         let w = WorldView::global(t);
         // `gWorld.GetPlayer((unsigned long)i)`
@@ -187,7 +189,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     }
                     EE_SCENARIO_CU_BUILT => {
                         let c = complex_of(u);
-                        sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, p(c), (a[1] != 0) as i64, 1, 1);
+                        set_built_with_input(c, a[1] != 0, true, true, replant);
                     }
                     _ => return None,
                 }
@@ -724,7 +726,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 EE_SCENARIO_WC_SET_BUILT => {
-                    sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, p(complex_of(a[0] as u64)), 1, 0, 1);
+                    set_built_with_input(complex_of(a[0] as u64), true, false, true, replant);
                     0
                 }
                 EE_SCENARIO_WC_FIND_PLACEMENT => {
