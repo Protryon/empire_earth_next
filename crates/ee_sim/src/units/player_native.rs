@@ -1033,8 +1033,7 @@ pub fn player(
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_SET_HIT_POINTS => {
-                    let what = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-                    crate::units::eu_body::game::ee_units_eu_body(what, uv, a1 as i32 as i64, 0, 0);
+                    crate::units::eu_body::game::set_hit_points(u0, a1 as i32 as i64);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_FOREST_REMOVE => {
@@ -1497,9 +1496,7 @@ pub fn tick(op: i32, p: u64, index: u32, io: &mut crate::units::player_save::EeU
             });
         }
         EE_UNITS_PLAYER_TICK_UNIT_SET_HIT_POINTS => {
-            let what = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-            let unit = io.i as usize as *mut c_void;
-            crate::units::eu_body::game::ee_units_eu_body(what, unit, index as i32 as i32 as i64, 0, 0);
+            crate::units::eu_body::game::set_hit_points(io.i as u64, index as i32 as i32 as i64);
         }
         EE_UNITS_PLAYER_TICK_X_VIEWED_ALONE
         | EE_UNITS_PLAYER_TICK_X_SELECTED_VIEWED_ALONE

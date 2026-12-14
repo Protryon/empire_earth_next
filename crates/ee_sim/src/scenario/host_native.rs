@@ -161,13 +161,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 let u = ctx_host.unit as u64;
                 match a[0] {
                     EE_SCENARIO_CU_HIT_POINTS => {
-                        crate::units::eu_body::game::ee_units_eu_body(
-                            crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
-                            p(u),
-                            a[1] as i32 as i64,
-                            0,
-                            0,
-                        );
+                        crate::units::eu_body::game::set_hit_points(u, a[1] as i32 as i64);
                     }
                     EE_SCENARIO_CU_SCALE => mutate_complex(u, |unit| unit.physical_model.scale = fb(a[1])),
                     EE_SCENARIO_CU_PAUSED => {

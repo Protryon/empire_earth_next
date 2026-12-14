@@ -22,7 +22,6 @@ use crate::units::cu_misc::*;
 use crate::units::cu_more::*;
 use crate::units::cu_small::*;
 use crate::units::cu_world::*;
-use crate::units::eu_body::*;
 use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
@@ -45,7 +44,7 @@ use crate::units::ucx_transports::*;
 use crate::units::cu_body::game::ee_units_cu_body;
 use crate::units::cu_more::game::ee_units_cu_more;
 use crate::units::cu_small::game::ee_units_cu_small;
-use crate::units::eu_body::game::{ee_units_eu_body, ee_units_eu_can_gather};
+use crate::units::eu_body::game::ee_units_eu_can_gather;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_create::game::call as uc_call;
 use crate::units::uc_produce::game::ee_units_uc_produce;
@@ -203,16 +202,22 @@ pub(crate) fn fwd_view(
                 done(run_dispatch(EE_UNITS_BODY_UNIT_CREATED as usize, (class, a), (0, 0, 0), None))
             }
             (_, EE_UNITS_UC_SET_HIT_POINTS_OF) => {
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, o, long(b), 0, 0))
+                crate::units::eu_body::game::set_hit_points(a, long(b));
+                0
             }
             (_, EE_UNITS_UC_SET_HIT_POINTS_SELF) => {
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, u, long(b), 0, 0))
+                crate::units::eu_body::game::set_hit_points(unit, long(b));
+                0
             }
             (_, EE_UNITS_UC_SET_FULL_HIT_POINTS) => {
                 let max = x.u()?.stats()?.max_hit_points();
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, u, max, 0, 0))
+                crate::units::eu_body::game::set_hit_points(unit, max);
+                0
             }
-            (_, EE_UNITS_UC_MOVE_TO) => done(ee_units_eu_body(EE_UNITS_EU_DO_MOVE_TO, o, long(b), long(c), 1)),
+            (_, EE_UNITS_UC_MOVE_TO) => {
+                crate::units::eu_body::game::move_to(a, (long(b), long(c)), true);
+                0
+            }
             (_, EE_UNITS_UC_SET_ANIMATION_OF) | (Kind::Buildings, EE_UNITS_UCB_SET_ANIMATION_OF) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, o, long(b), -1, 0))
             }
@@ -476,12 +481,14 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_CREATE_UNIT_BY) => create_unit(a, unit, b, long(c), false),
             (_, EE_UNITS_UCG_BASE_SIMPLE_CREATED) => {
                 let max = x.o()?.stats()?.max_hit_points();
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, o, max, 0, 0))
+                crate::units::eu_body::game::set_hit_points(a, max);
+                0
             }
             (_, EE_UNITS_UCB_SET_HEALTH) => {
                 let max = x.o()?.stats()?.max_hit_points();
                 let hp = ((max as i32 as f32) * f[0]).round_ties_even() as i32 as i64;
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, o, hp, 0, 0))
+                crate::units::eu_body::game::set_hit_points(a, hp);
+                0
             }
             (_, EE_UNITS_UCB_START_ACTION_OF) => {
                 let complex = x.o()?.complex_unit_handle();

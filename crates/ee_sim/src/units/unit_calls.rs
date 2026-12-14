@@ -101,8 +101,6 @@ pub mod game {
     use crate::units::dop_more::game::ee_units_dop_more;
     use crate::units::dop_more::EE_UNITS_DOPX_DO_FINISH_LOAD;
     use crate::units::dop_repair::game::ee_units_dop_repair_pointers;
-    use crate::units::eu_body::game::ee_units_eu_body;
-    use crate::units::eu_body::EE_UNITS_EU_DO_KILL;
     use crate::units::eu_more::game::ee_units_eu_more;
     use crate::units::eu_more::{
         EE_UNITS_EUM_DO_CLEAR, EE_UNITS_EUM_DO_COPY_FROM, EE_UNITS_EUM_DO_LAST_DEREFERENCE, EE_UNITS_EUM_DO_LOAD_MEDIA,
@@ -206,7 +204,7 @@ pub mod game {
                 ee_units_cu_body(EE_UNITS_CU_DO_KILL, unit, a, 0, 0);
             }
             (EE_UNITS_VC_KILL, false) => {
-                ee_units_eu_body(EE_UNITS_EU_DO_KILL, unit, a, 0, 0);
+                crate::units::eu_body::game::kill(u, a & 1 != 0, a & 2 != 0, a & 4 != 0);
             }
             (EE_UNITS_VC_LOAD_MEDIA, true) => {
                 ee_units_cu_body(EE_UNITS_CU_DO_LOAD_MEDIA, unit, a, 0, 0);

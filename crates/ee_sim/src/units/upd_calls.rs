@@ -9,7 +9,7 @@
 use crate::units::actions::*;
 use crate::units::cls_dispatch::*;
 use crate::units::cu_life::*;
-use crate::units::eu_body::*;
+
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -127,13 +127,7 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
             let mine = crate::units::rec::with_units(|units| {
                 units.get_by_handle(uh).map_or(0, |u| units.handle_of_opt(u.complex.mMine))
             });
-            crate::units::eu_body::game::ee_units_eu_body(
-                EE_UNITS_EU_DO_DEPLETE_RESOURCE,
-                std::ptr::with_exposed_provenance_mut(mine as usize),
-                1,
-                0,
-                0,
-            );
+            crate::units::eu_body::game::deplete_resource(mine, 1);
             0
         }
         EE_UNITS_ACT_ATTACKED => {

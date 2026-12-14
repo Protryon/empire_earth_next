@@ -15,7 +15,6 @@ use crate::units::cu_more::*;
 use crate::units::cu_records::Query;
 use crate::units::cu_small::*;
 use crate::units::cu_world::*;
-use crate::units::eu_body::{EE_UNITS_EU_DO_MOVE_TO, EE_UNITS_EU_DO_SET_HIT_POINTS};
 use crate::units::goals;
 use crate::units::rec;
 use crate::units::u12a_small::*;
@@ -479,24 +478,12 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_CU_UPDATE_WATER_STATE_OFF => body(EE_UNITS_CU_DO_UPDATE_WATER_STATE, unit, 0, 0, 0),
         EE_UNITS_CU_SET_HIT_POINTS => {
-            crate::units::eu_body::game::ee_units_eu_body(
-                EE_UNITS_EU_DO_SET_HIT_POINTS,
-                unit as usize as _,
-                b as i32 as i64,
-                0,
-                0,
-            );
+            crate::units::eu_body::game::set_hit_points(unit, b as i32 as i64);
             0
         }
         EE_UNITS_CU_MOVE_TO | EE_UNITS_CU_MOVE_TO_UPDATE => {
             let update = op == EE_UNITS_CU_MOVE_TO_UPDATE && a != 0;
-            crate::units::eu_body::game::ee_units_eu_body(
-                EE_UNITS_EU_DO_MOVE_TO,
-                unit as usize as _,
-                b as i32 as i64,
-                c as i32 as i64,
-                i64::from(update),
-            );
+            crate::units::eu_body::game::move_to(unit, (b as i32 as i64, c as i32 as i64), update);
             0
         }
         EE_UNITS_CU_CLEAR_HOLDER => {
