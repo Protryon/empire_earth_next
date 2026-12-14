@@ -364,7 +364,7 @@ fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorMo
             model.lock().trigger_draft.condition_checks[..2].copy_from_slice(&[e.mIsTriggerOn, e.mHasTriggerFired]);
         }
         EE_SCREENS_SEET_SHOW => {
-            let names = c.names(NAMES_TRIGGERS);
+            let names = c.names(NameList::Triggers);
             model.lock().trigger_draft.condition_trigger =
                 crate::screens::editor_tscreen::ConditionTrigger { names: names.into(), selected: None };
         }

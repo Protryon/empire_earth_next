@@ -124,9 +124,9 @@ fn the_facing_test_compares_the_heading_within_one_degree() {
     // the location's elements (1, 0) and (0, 0) both 1: the heading is atan2(1, 1)
     let element = [(Trace::LocationAt, bits(1.0))];
     let heading = um_arctan2(1.0, 1.0);
-    let near = run(WorldOp::FaceTest(1, bits(heading + 0.01)), &element);
+    let near = run(WorldOp::FaceTest(1, heading + 0.01), &element);
     assert_eq!(near.0, Some(0));
-    let far = run(WorldOp::FaceTest(1, bits(heading + 0.1)), &element);
+    let far = run(WorldOp::FaceTest(1, heading + 0.1), &element);
     assert_eq!(far.0, Some(1));
     assert_eq!(far.1[0].1, vec![1, 1]); // the element (1, 0) first
 }
@@ -263,4 +263,34 @@ fn aircraft_queue_keeps_float_bits_and_enqueues_both_goals_before_time() {
             (Trace::QueueAddTime, vec![17, 1, 1])
         ]
     );
+}
+
+#[test]
+fn a_turn_keeps_the_yaw_bits_and_unit_identity() {
+    let yaw = -0.5;
+    let id = u32::MAX - 2;
+    let (_, immediate) = run(WorldOp::FaceSet(id, yaw), &[]);
+    assert_eq!(
+        immediate,
+        vec![
+            (Trace::FaceFromUnit, vec![i64::from(id)]),
+            (Trace::FaceOrient, vec![bits(yaw)]),
+            (Trace::FaceApply, vec![i64::from(id)]),
+            (Trace::FacePoint, vec![]),
+            (Trace::ApplyPlaceOnGround, vec![i64::from(id)]),
+        ]
+    );
+    let (_, goal) = run(WorldOp::FaceGoal(id, yaw), &[]);
+    assert_eq!(goal[1], (Trace::UgoalFace, vec![i64::from(id), bits(yaw)]));
+}
+
+#[test]
+fn weather_is_changed_only_with_an_environment_manager() {
+    for enabled in [false, true] {
+        let (_, no_manager) = run(WorldOp::Weather(enabled), &[]);
+        assert_eq!(ops(&no_manager), vec![Trace::EnvExists]);
+        let (_, manager) = run(WorldOp::Weather(enabled), &[(Trace::EnvExists, 1)]);
+        assert_eq!(ops(&manager), vec![Trace::EnvExists, Trace::EnvSet]);
+        assert_eq!(manager[1].1, if enabled { vec![1] } else { vec![] });
+    }
 }

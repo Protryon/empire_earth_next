@@ -316,25 +316,25 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             }
             0
         }
-        WorldOp::FaceTest(arg0, arg1) => {
-            let y = w(WorldOp::LocationAt(arg0, 1, 0));
-            let x = w(WorldOp::LocationAt(arg0, 0, 0));
+        WorldOp::FaceTest(id, yaw) => {
+            let y = w(WorldOp::LocationAt(id, 1, 0));
+            let x = w(WorldOp::LocationAt(id, 0, 0));
             let heading = um_arctan2(float(y), float(x));
-            ((float(arg1) - heading).abs() >= ONE_DEGREE) as i64
+            ((yaw - heading).abs() >= ONE_DEGREE) as i64
         }
-        WorldOp::FaceSet(arg0, arg1) => {
-            w(WorldOp::FaceFromUnit(arg0));
-            w(WorldOp::FaceOrient(arg1, bits(0.0), bits(0.0)));
-            w(WorldOp::FaceApply(arg0));
+        WorldOp::FaceSet(id, yaw) => {
+            w(WorldOp::FaceFromUnit(id));
+            w(WorldOp::FaceOrient(yaw, 0.0, 0.0));
+            w(WorldOp::FaceApply(id));
             w(WorldOp::FacePoint);
-            w(WorldOp::ApplyPlaceOnGround(arg0));
+            w(WorldOp::ApplyPlaceOnGround(id));
             0
         }
-        WorldOp::FaceGoal(arg0, arg1) => {
-            w(WorldOp::ClearGoals(arg0 as u32, 0));
-            w(WorldOp::UgoalFace(arg0, arg1));
-            w(WorldOp::UnitSetGoal(arg0 as u32));
-            action(w, arg0, ACTION_PREPARE_TO_MOVE);
+        WorldOp::FaceGoal(id, yaw) => {
+            w(WorldOp::ClearGoals(id, 0));
+            w(WorldOp::UgoalFace(id, yaw));
+            w(WorldOp::UnitSetGoal(id));
+            action(w, i64::from(id), ACTION_PREPARE_TO_MOVE);
             0
         }
         WorldOp::RefreshPanel => {
@@ -380,8 +380,8 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             0
         }
         WorldOp::PlayerResult(arg0, arg1) => {
-            w(WorldOp::SetGameResult(arg0, if arg1 != 0 { 1 } else { 2 }));
-            w(WorldOp::RemovePlayer((arg1 != 0) as i64, arg0));
+            w(WorldOp::SetGameResult(arg0, if arg1 { 1 } else { 2 }));
+            w(WorldOp::RemovePlayer(arg1, arg0));
             0
         }
         WorldOp::Fade(arg0) => w(if arg0 != 0 { WorldOp::FadeIn } else { WorldOp::FadeOut }),
@@ -453,9 +453,9 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::PlacedCreate);
             0
         }
-        WorldOp::Weather(arg0) => {
+        WorldOp::Weather(enabled) => {
             if w(WorldOp::EnvExists) != 0 {
-                w(WorldOp::EnvSet(arg0));
+                w(WorldOp::EnvSet(enabled));
             }
             0
         }
@@ -503,7 +503,7 @@ fn take_off_map(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
         if w(WorldOp::Airport(id)) != 0 {
             w(WorldOp::AirportRemove(id));
         }
-        if w(WorldOp::SelectedLocally(id)) != 0 {
+        if w(WorldOp::SelectedLocally(id as u32)) != 0 {
             w(WorldOp::Post424);
         }
     };
@@ -511,7 +511,7 @@ fn take_off_map(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
         // (the original tests IsLandBuilding again here: its linked parts' branch is never taken)
         w(WorldOp::LandBuilding(id));
         w(WorldOp::TFromUnit(id));
-        w(WorldOp::Set2DFromT(id));
+        w(WorldOp::Set2DFromT(id as u32));
         airport_out(w);
         w(WorldOp::TakeOffMap(id));
         if w(WorldOp::OffMapInfo(id)) != 0 {
@@ -520,7 +520,7 @@ fn take_off_map(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
     } else {
         w(WorldOp::TFromUnit(id));
         w(WorldOp::LastMapPosition(id));
-        w(WorldOp::Set2DFromT(id));
+        w(WorldOp::Set2DFromT(id as u32));
     }
     airport_out(w);
 }
@@ -568,7 +568,7 @@ fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
             if w(WorldOp::Rolls(id)) != 0 {
                 w(WorldOp::TerrainRoll);
             }
-            w(WorldOp::TOrientHeading(id));
+            w(WorldOp::TOrientHeading(id as u32));
             if w(WorldOp::ContainerNull(id)) != 0 {
                 w(WorldOp::ApplyTApply(id));
             } else {
@@ -581,7 +581,7 @@ fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
                 w(WorldOp::TSetX(bits(tx + offset)));
                 let ty = float(w(WorldOp::TY));
                 w(WorldOp::TSetY(bits(ty + offset)));
-                w(WorldOp::TSetLocation(id));
+                w(WorldOp::TSetLocation(id as u32));
             }
             if w(WorldOp::Airport(id)) != 0 {
                 w(WorldOp::AirportAdd(id));

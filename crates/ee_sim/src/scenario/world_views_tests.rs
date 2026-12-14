@@ -117,8 +117,8 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     assert_eq!(x(WorldOp::Category(SOLDIER)), Some(6));
     assert_eq!(x(WorldOp::GoalKind(SOLDIER)), Some(11));
     assert_eq!(x(WorldOp::UnitZ(SOLDIER)), Some(bits(30.0)));
-    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER, 1, 3)), Some(bits(20.0)));
-    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER, 4, 0)), None);
+    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER as u32, 1, 3)), Some(bits(20.0)));
+    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER as u32, 4, 0)), None);
     // the map: tile (1, 0) missing, (0, 0) deep water (terrain 1)
     let tile = |op| ask(&f, 0, op);
     assert_eq!((tile(WorldOp::TileExists(0, 0)), tile(WorldOp::TileExists(1, 0))), (Some(1), Some(0)));
@@ -145,7 +145,7 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
     assert_eq!(k(WorldOp::AttributeUnitComplex(f.tree_addr as u64)), Some(0));
     assert_eq!(k(WorldOp::CurrentPlayer), Some(1));
     assert_eq!(k(WorldOp::MapSize), Some(2));
-    assert_eq!(k(WorldOp::UnitId(f.soldier_addr as i64)), Some(SOLDIER));
+    assert_eq!(k(WorldOp::UnitId(f.soldier_addr as u64)), Some(SOLDIER));
     assert_eq!(k(WorldOp::AreaCenter(4 as i64)), Some(5));
 }
 

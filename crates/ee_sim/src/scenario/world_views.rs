@@ -527,21 +527,21 @@ fn answer_from(
                     m.mFields.mUnitID = arg1;
                     m.mFields.mUnitID as i64
                 }),
-                WorldOp::TimeOfDayRuns(arg0) => {
-                    put_rec(w.physics()?, |f| f.mTimeOfDayRuns = arg0 != 0);
+                WorldOp::TimeOfDayRuns(enabled) => {
+                    put_rec(w.physics()?, |f| f.mTimeOfDayRuns = enabled);
                     Some(0)
                 }
                 WorldOp::SoundLocal(arg0) => {
                     b(by(arg0).and_then(|u| u.player()).is_some_and(|p| p.id() == w.current_player_index() as u32))
                 }
                 // the effect run's texts' (effect_text.rs)
-                WorldOp::UnitId(arg0) => Some(by(arg0 as u64).map_or(0, |u| u.id() as i64)),
+                WorldOp::UnitId(arg0) => Some(by(arg0).map_or(0, |u| u.id() as i64)),
                 // the effect run's single statements' (world_compose.rs; units by id, players by index)
                 WorldOp::HasComplex(arg0) => b(complex(arg0).is_some_and(|c| c.complex_unit_handle() != 0)),
                 WorldOp::GoalKind(arg0) => Some(complex(arg0).and_then(|c| c.goal()).map_or(0, |g| g.0 as i64)),
-                WorldOp::LocationAt(arg0, arg1, arg2) => {
-                    let m = complex(arg0)?.transform();
-                    Some(bits(*m.get(arg1 as usize)?.get(arg2 as usize)?))
+                WorldOp::LocationAt(id, row, column) => {
+                    let m = complex(i64::from(id))?.transform();
+                    Some(bits(*m.get(row)?.get(column)?))
                 }
                 WorldOp::TileExists(arg0, arg1) => b(tile(arg0, arg1).is_some()),
                 WorldOp::EnvExists => b(!rec(w.fields(), |f| f.mEnvironmentManager).is_null()),

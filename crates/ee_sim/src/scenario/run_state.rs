@@ -210,7 +210,7 @@ pub fn op(
         WorldOp::PlaceSet(arg0, arg1) => s.mPlace = Ge2DPoint { x: arg0, y: arg1 },
         WorldOp::PlaceX => return Some(bits(s.mPlace.x)),
         WorldOp::PlaceY => return Some(bits(s.mPlace.y)),
-        WorldOp::FaceFromUnit(arg0) => s.mFace = location(op, arg0)?,
+        WorldOp::FaceFromUnit(id) => s.mFace = location(op, i64::from(id))?,
         WorldOp::FacePoint => {
             let [x, y, z] = position(&s.mFace);
             s.mFacePoint = Ge3DPoint { x, y, z };

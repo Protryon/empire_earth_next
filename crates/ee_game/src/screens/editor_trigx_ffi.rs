@@ -58,6 +58,17 @@ pub(crate) fn scenario_manager() -> *mut c_void {
     current_manager().map_or(std::ptr::null_mut(), |id| core::ptr::without_provenance_mut(id.to_raw() as usize))
 }
 
+/// Keep raw name bytes for the selector models.
+pub(crate) fn scenario_names(kind: ee_sim::scenario::lists::NameList) -> Vec<Vec<u8>> {
+    use ee_sim::scenario::lists::{names, LiveLists};
+    let manager = ee_sim::ids::ScenarioManagerId::from_raw(scenario_manager() as usize as u64).expect("live manager");
+    names(&mut LiveLists::new(manager), kind)
+}
+
+pub(crate) fn display_names(kind: ee_sim::scenario::lists::NameList) -> Vec<String> {
+    scenario_names(kind).into_iter().map(|name| String::from_utf8_lossy(&name).into_owned()).collect()
+}
+
 /// `gWorld.mScenarioManager->GetEntry(list, index)` (0 past the end).
 pub(crate) fn scenario_entry(list: ee_sim::scenario::lists::ScenarioElementKind, index: u32) -> usize {
     scenario_element(list, index).map_or(0, |id| id.to_raw() as usize)

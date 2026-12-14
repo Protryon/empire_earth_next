@@ -91,7 +91,7 @@ fn epoch_class(g: &Game<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
 pub(super) fn place(me: CpHandle, p: &mut more::EeAiUnitsPlace<'_>) -> bool {
     let scope = Plce::open(me, PLCE_NEXT_PLACE_SEARCH);
     let units: Vec<i64> = p.units.iter().map(|&u| u as i64).collect();
-    scope.i(p.unit_type as i64).i(p.mode as i64).i(p.x as i64).i(p.y as i64).i(p.first as i64).i(p.last as i64);
+    scope.i(p.unit_type as i64).i(p.mode.capture_id()).i(p.x as i64).i(p.y as i64).i(p.first as i64).i(p.last as i64);
     scope.i(units.len() as i64);
     for &u in &units {
         scope.i(u);
