@@ -46,19 +46,6 @@ pub fn is_computer(p: u64) -> bool {
 // ---------------------------------------------------------------------------------------------------------------
 // The player's own bodies (EEPlayer's), which a computer player's bodies call too
 
-#[cfg(not(test))]
-#[allow(clippy::too_many_arguments)] // ee_units_player_econ's own arguments
-fn econ(p: u64, kind: u32, object: u64, a: i64, b: i64, c: i64, d: i64, e: i64, f: f32, text: u64) -> i64 {
-    match crate::units::player::refs_of(p) {
-        Some(r) => crate::units::player_econ::game::run_econ(
-            &r,
-            kind,
-            &crate::units::player_econ::EconArgs { object, a, b, c, d, e, f, text },
-        ),
-        None => 0,
-    }
-}
-
 /// `EEPlayer::AddResource`: the resource raised, the game log's income.
 pub fn own_add_resource(p: u64, index: i32, amount: i32) {
     crate::units::rec::with_player_mut(p, |pl| {
@@ -77,20 +64,18 @@ pub fn own_take_resource(p: u64, index: i32, amount: i32) {
 }
 
 /// `EEPlayer::CanProduce`.
-pub fn own_can_produce(p: u64, tech: i32, class: i32, count: i32, check: bool, wonder: i32, reason: u64) -> bool {
+pub fn own_can_produce(
+    p: u64,
+    tech: i32,
+    class: i32,
+    count: i32,
+    check: bool,
+    wonder: i32,
+    reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
+) -> bool {
     #[cfg(not(test))]
-    return econ(
-        p,
-        crate::units::player_econ::EE_UNITS_ECON_CAN_PRODUCE,
-        0,
-        tech as i64,
-        class as i64,
-        count as i64,
-        check as i64,
-        wonder as i64,
-        0.0,
-        reason,
-    ) != 0;
+    return crate::units::player::refs_of(p)
+        .is_some_and(|refs| refs.economy(|e| e.can_produce((tech, class, count), check, wonder, reason)));
     #[cfg(test)]
     false
 }
@@ -98,13 +83,17 @@ pub fn own_can_produce(p: u64, tech: i32, class: i32, count: i32, check: bool, w
 /// `EEPlayer::Pay`.
 pub fn own_pay(p: u64, tech: u64, unit_type: i32, fraction: f32) {
     #[cfg(not(test))]
-    econ(p, crate::units::player_econ::EE_UNITS_ECON_PAY, tech, unit_type as i64, 0, 0, 0, 0, fraction, 0);
+    if let Some(refs) = crate::units::player::refs_of(p) {
+        refs.economy(|e| e.pay(tech, unit_type, fraction));
+    }
 }
 
 /// `EEPlayer::PayImprovement`.
 pub fn own_pay_improvement(p: u64, class: u64, improvement: i32) {
     #[cfg(not(test))]
-    econ(p, crate::units::player_econ::EE_UNITS_ECON_PAY_IMPROVEMENT, class, improvement as i64, 0, 0, 0, 0, 0.0, 0);
+    if let Some(refs) = crate::units::player::refs_of(p) {
+        refs.economy(|e| e.pay_improvement(class, improvement));
+    }
 }
 
 /// `EEPlayer::UnitPlaced` (1), `UnitTaken` (2, `flag`: swapped), `UnitCompleted` (3): the unit bookkeeping.
@@ -188,12 +177,12 @@ pub fn detach_unit(player: u64, unit: u64) {
 
 /// Safe internal `CanProduce` dispatch on `player`.
 #[cfg(not(test))]
-pub(crate) fn can_produce(
+pub fn can_produce(
     p: u64,
     tech_cls_cnt: (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
-    reason: u64,
+    reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
 ) -> bool {
     let (tech, class, count) = tech_cls_cnt;
     match kind_of(p) {
@@ -201,30 +190,6 @@ pub(crate) fn can_produce(
             cp::ee_cp_pl_can_produce(p, tech, class, count, check_cost, wonder_mode, reason)
         }
         _ => own_can_produce(p, tech, class, count, check_cost, wonder_mode, reason),
-    }
-}
-
-/// `CanProduce(technology, unit class, count, check the cost, wonder mode, reason)` (`reason`: null or a
-/// `UWideString`).
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`].
-#[cfg(not(test))]
-pub fn ee_units_player_can_produce(
-    player: *mut c_void,
-    tech: i32,
-    class: i32,
-    count: i32,
-    check_cost: bool,
-    wonder_mode: i32,
-    reason: *mut c_void,
-) -> bool {
-    let p = player as u64;
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => {
-            cp::ee_cp_pl_can_produce(p, tech, class, count, check_cost, wonder_mode, reason as u64)
-        }
-        _ => own_can_produce(p, tech, class, count, check_cost, wonder_mode, reason as u64),
     }
 }
 

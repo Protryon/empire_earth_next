@@ -468,29 +468,15 @@ pub(crate) fn mf_comms_paused() -> bool {
 }
 /// `(long)the local player's total population`.
 pub(crate) fn mf_population() -> i64 {
-    econ(es_direct::current_player(), ee_sim::units::player_econ::EE_UNITS_ECON_TOTAL_POPULATION, 0, 0) as i32 as i64
+    i64::from(player_refs(es_direct::current_player()).economy(|e| e.total_population(false, false)))
 }
-/// `ee_units_player_econ(EEPlayerRefs(player), kind, NULL, a, b, 0, 0, 0, 0.0f, NULL)`.
-fn econ(player: usize, kind: u32, a: i64, b: i64) -> i64 {
-    let refs = ee_sim::units::player::ee_units_player_refs(player as *const c_void);
-    ee_sim::units::player_econ::game::ee_units_player_econ(
-        &refs,
-        kind,
-        core::ptr::null_mut(),
-        a,
-        b,
-        0,
-        0,
-        0,
-        0.0,
-        core::ptr::null_mut(),
-    )
+fn player_refs(player: usize) -> ee_sim::units::player::EeUnitsPlayerRefs {
+    ee_sim::units::player::ee_units_player_refs(player as *const c_void)
 }
 /// `mComplex->GetPlayer()`'s count of queued improvements.
 pub(crate) fn sb_count_queued(call: &BoxCallHead, improvement: i64, kind: i64) -> i64 {
     let player = r::unit_player(r::unit_handle_opt(call.o.mComplex));
-    let a = improvement as u32 as i32 as i64;
-    econ(player, ee_sim::units::player_econ::EE_UNITS_ECON_COUNT_QUEUED, a, kind as i32 as i64) as i32 as i64
+    i64::from(player_refs(player).economy(|e| e.queued(improvement as u32, kind as i32)))
 }
 
 // ---- the button objects (`EEButtonObject`: a view of gamecpp db_media.rs `EeGameButton`)
@@ -736,37 +722,32 @@ pub(crate) fn md_set_entity_group(rec: &FormCallHead, group: i64) {
 
 // ---- HUD improvement costs and eligibility
 
-/// `ee_units_player_econ(EEPlayerRefs(unit->mPlayer), kind, NULL, unit type, attribute, 0, 0, 0, 0.0f, text)`.
-fn up_econ(attribute: i64, unit: i64, kind: u32, text: *mut c_void) -> i64 {
-    let unit_type = r::uc(class_of(unit as usize)).mUnitType as i32 as i64;
-    let refs = ee_sim::units::player::ee_units_player_refs(core::ptr::with_exposed_provenance::<c_void>(
-        r::unit_player(unit as usize),
-    ));
-    let none = core::ptr::null_mut();
-    ee_sim::units::player_econ::game::ee_units_player_econ(&refs, kind, none, unit_type, attribute, 0, 0, 0, 0.0, text)
+fn upgrade_owner(unit: i64) -> (ee_sim::units::player::EeUnitsPlayerRefs, u32) {
+    let ty = r::uc(class_of(unit as usize)).mUnitType;
+    (player_refs(r::unit_player(unit as usize)), ty)
 }
-
 pub(crate) fn can_buy_improvement(unit: i64, attribute: i64, reason: &mut ee_base::ustring::EeUWideStringObj) -> i64 {
-    let kind = ee_sim::units::player_econ::EE_UNITS_ECON_CAN_BUY;
-    (up_econ(attribute, unit, kind, core::ptr::from_mut(reason).cast()) != 0) as i64
+    let (refs, ty) = upgrade_owner(unit);
+    i64::from(refs.economy(|e| e.can_buy(ty, attribute as i32, Some(reason))))
 }
-
 pub(crate) fn improvement_maxed(unit: i64, attribute: i64) -> i64 {
-    let kind = ee_sim::units::player_econ::EE_UNITS_ECON_IS_IMPROVEMENT_MAXED;
-    (up_econ(attribute, unit, kind, core::ptr::null_mut()) != 0) as i64
+    let (refs, ty) = upgrade_owner(unit);
+    i64::from(refs.economy(|e| e.maxed(ty, attribute as i32)))
 }
 pub(crate) fn improvement_level(unit: i64, attribute: i64) -> i64 {
-    let kind = ee_sim::units::player_econ::EE_UNITS_ECON_IMPROVEMENT_LEVEL;
-    up_econ(attribute, unit, kind, core::ptr::null_mut()) as i32 as i64
+    let (refs, ty) = upgrade_owner(unit);
+    i64::from(refs.economy(|e| e.level(ty, attribute as i32)))
 }
 
 // ---- the command buttons' production and calamity reads
-
-/// `ee_units_player_can_produce(gWorld.GetCurrentPlayer(), technology, class, count, true, 3, reason)`.
 fn can_produce(technology: i32, class: i32, count: i32, reason: Option<&mut CppWide>) -> bool {
-    let player = es_direct::current_player() as *mut c_void;
-    let reason = reason.map_or(core::ptr::null_mut(), |text| core::ptr::from_mut(text).cast());
-    ee_sim::units::player_kind::ee_units_player_can_produce(player, technology, class, count, true, 3, reason)
+    ee_sim::units::player_kind::can_produce(
+        es_direct::current_player() as u64,
+        (technology, class, count),
+        true,
+        3,
+        reason,
+    )
 }
 pub(crate) fn can_produce_research(
     rec: &mut FormCallHead,

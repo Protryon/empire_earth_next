@@ -111,6 +111,10 @@ pub(crate) fn resource(s: P, id: i64) -> i64 {
 pub(crate) struct WStr(pub P, Box<Cell<EeUWideStringObj>>);
 
 impl WStr {
+    pub(crate) fn output(&mut self) -> &mut EeUWideStringObj {
+        self.1.get_mut()
+    }
+
     fn of(obj: EeUWideStringObj) -> WStr {
         let owner = Box::new(Cell::new(obj));
         WStr(owner.as_ptr() as P, owner)

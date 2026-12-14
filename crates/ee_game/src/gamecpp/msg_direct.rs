@@ -246,36 +246,23 @@ pub(crate) fn statistics_record(pl: P, op: u32, series: i32, value: i32) {
     ee_sim::units::player_stats::ee_units_stats_set(stats, op, series, value, time, flags)
 }
 
-/// `ee_units_player_econ(EEPlayerRefs(pl), kind, object, a, b, c, d, e, f, text)` (EEPlayer.cpp's forwarders).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn player_econ(pl: P, kind: u32, object: P, a: i64, b: i64, c: i64, f: f32, text: P) -> i64 {
+/// Message replay tests run without a live simulation player.
+pub(crate) fn player_refs(player: P) -> Option<ee_sim::units::player::EeUnitsPlayerRefs> {
     #[cfg(not(test))]
     {
-        let Some(refs) = ee_sim::units::player::refs_of(pl as u64) else { return 0 };
-        ee_sim::units::player_econ::game::ee_units_player_econ(
-            &refs,
-            kind,
-            object as *mut c_void,
-            a,
-            b,
-            c,
-            0,
-            0,
-            f,
-            text as *mut c_void,
-        )
+        ee_sim::units::player::refs_of(player as u64)
     }
     #[cfg(test)]
     {
-        let _ = (pl, kind, object, a, b, c, f, text);
-        0
+        let _ = player;
+        None
     }
 }
-
 /// `pl->RefundTechnology(technology, unit type, fraction)` (EEPlayer's; no player class overrides it).
 pub(crate) fn refund_technology(pl: P, technology: P, unit_type: i32, fraction: f32) {
-    use ee_sim::units::player_econ::EE_UNITS_ECON_REFUND_TECHNOLOGY;
-    player_econ(pl, EE_UNITS_ECON_REFUND_TECHNOLOGY, technology, unit_type as i64, 0, 0, fraction, 0);
+    if let Some(refs) = player_refs(pl) {
+        refs.economy(|e| e.refund(technology as u64, unit_type, fraction));
+    }
 }
 
 /// `gWorld.mGameOptions` allows buying civilizations.

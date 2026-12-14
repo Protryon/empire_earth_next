@@ -1094,14 +1094,6 @@ pub fn share_change(balance: i32, remove: bool, bonus: f32, bonus2: f32, limit: 
 }
 
 // ---- the C ABI
-/// `EEPlayer::ApplyImprovement(unit_type, improvement, lower)` (see [`Player::apply_improvement`]).
-///
-/// Applies an improvement on `r`.
-#[cfg(not(test))]
-pub(crate) fn apply_improvement(r: &EeUnitsPlayerRefs, unit_type: i32, improvement: i32, lower: bool) {
-    crate::units::player::with_ref(r, |p| p.apply_improvement(unit_type, improvement, lower));
-}
-
 /// Safe internal entry for `ee_units_player_units`.
 pub(crate) fn run_units(r: &EeUnitsPlayerRefs, action: u32, unit: u64, flags: (bool, bool)) -> i32 {
     let x = unit as i64;

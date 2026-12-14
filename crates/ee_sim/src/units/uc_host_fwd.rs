@@ -8,7 +8,6 @@
 use crate::units::audio::{self, Playback};
 use crate::units::uc_rest::{base_sound, inverse_max_velocity};
 use std::os::raw::c_void;
-use std::ptr::null_mut;
 
 use crate::combat::goal_attack::attack_of;
 
@@ -100,8 +99,7 @@ pub(super) fn farm_type(player: u64) -> i64 {
 pub(super) fn farm_owner(player: u64, class: u64) -> Option<i64> {
     let id = player_id(player).unwrap_or_default();
     let tech = crate::units::host_fwd::with_class(class, |k| k.fields.mTechnology)?;
-    let ok =
-        crate::units::player_kind::ee_units_player_can_produce(p(player), tech as i32, 0x20, 1, false, 3, null_mut());
+    let ok = crate::units::player_kind::can_produce(player, (tech as i32, 0x20, 1), false, 3, None);
     ok.then_some(i64::from(id))
 }
 

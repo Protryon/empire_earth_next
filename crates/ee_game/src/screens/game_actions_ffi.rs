@@ -14,7 +14,6 @@ mod sys {
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_first_selected_unit;
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_order_at_cursor;
     pub(crate) use ee_sim::cp::herd_world::game::ee_cp_is_animal_on_map;
-    pub(crate) use ee_sim::units::player_kind::ee_units_player_can_produce;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_footprint_visible;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_targetable;
 }
@@ -614,8 +613,6 @@ pub(crate) fn ee_screens_ga_upgrade_begin(
 #[cfg(not(test))]
 #[allow(clippy::unnecessary_cast)]
 fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> Option<i64> {
-    use core::ptr::null_mut;
-
     use crate::gamecpp::calamity_objects as cal;
     use crate::gamecpp::globals::get;
     use crate::gamecpp::pobj;
@@ -734,8 +731,7 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
                 0
             }
             (EE_SCREENS_GA_OP_TECH, EE_SCREENS_GA_K_CAN_PRODUCE) => {
-                sys::ee_units_player_can_produce(cur_pl() as *mut c_void, i[1] as i32, 0x20, 1, true, 3, null_mut())
-                    as i64
+                ee_sim::units::player_kind::can_produce(cur_pl() as u64, (i[1] as i32, 0x20, 1), true, 3, None) as i64
             }
             (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_DEFAULT_TARGET) => {
                 cal::ee_gamecpp_calamity_class_default_target(p as *mut c_void) as i64

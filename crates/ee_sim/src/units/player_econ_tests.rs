@@ -49,7 +49,6 @@ struct Econ {
     on: bool,
     session: EconCapture,
     records: Vec<Vec<i32>>,
-    units: Vec<(u32, bool, bool)>,
 }
 
 impl EconHost for Econ {
@@ -84,17 +83,12 @@ impl EconHost for Econ {
     fn unit_type(&mut self, unit: u64) -> i64 {
         unit as i64 + 1
     }
-    fn reason_text(&mut self, _: u64, _: Option<Rejection>) -> i32 {
+    fn reason_text(&mut self, _: &mut EeUWideStringObj, _: Option<Rejection>) -> i32 {
         12
     }
     fn player_record(&mut self) -> (i32, [i32; 5], i32) {
         (3, [1, 2, 3, 4, 5], 9)
     }
-    fn units(&mut self, what: u32, a: bool, b: bool) -> i32 {
-        self.units.push((what, a, b));
-        42
-    }
-    fn apply_improvement(&mut self, _: i32, _: i32, _: bool) {}
 }
 
 fn with_player(f: impl FnOnce(&mut Player<Host>)) {
@@ -102,7 +96,11 @@ fn with_player(f: impl FnOnce(&mut Player<Host>)) {
         mResourceCaps: [0, 0, 100, 100, 100, 100, 100],
         ..Default::default()
     }));
-    let fields = std::rc::Rc::new(std::cell::RefCell::new(EeUnitsPlayerFields::default()));
+    let fields = std::rc::Rc::new(std::cell::RefCell::new(EeUnitsPlayerFields {
+        mNumHeroes: 42,
+        mNumHeroesInProduction: 7,
+        ..Default::default()
+    }));
     let mut h = Host::default();
     let mut p = Player { h: &mut h, backing: crate::units::player::PlayerBacking::Test { saved, fields, stats: None } };
     f(&mut p);
@@ -113,13 +111,10 @@ fn the_outermost_decision_on_the_ticks_thread_records_its_fields() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        let x = EconArgs { object: 1005, a: 4, b: 1, ..Default::default() };
-        assert_eq!(run(p, &mut e, EE_UNITS_ECON_CAN_AFFORD, &x), 1);
+        assert!((Economy { p, e: &mut e }).can_afford(1005, (4, 1)));
         assert_eq!(e.records, vec![vec![2, 3, 5, 4, 1, 1, -1, 1, 2, 3, 4, 5, 9]]);
         // the hero count asks player_units.rs
-        let x = EconArgs { a: 1, b: 0, ..Default::default() };
-        assert_eq!(run(p, &mut e, EE_UNITS_ECON_NUM_HEROES, &x), 42);
-        assert_eq!(e.units, vec![(11, true, false)]);
+        assert_eq!(Economy { p, e: &mut e }.heroes(true, false), 42);
         assert_eq!(e.records[1], vec![21, 3, 1, 0, 42, -1, 1, 2, 3, 4, 5, 9]);
     });
 }
@@ -129,17 +124,17 @@ fn a_nested_decision_and_an_idle_capture_record_nothing() {
     with_player(|p| {
         let mut e = Econ::default();
         e.session.note_tick();
-        run(p, &mut e, EE_UNITS_ECON_TOTAL_POPULATION, &EconArgs::default());
+        Economy { p, e: &mut e }.total_population(false, false);
         assert!(e.records.is_empty());
         e.on = true;
         {
             let outer = Decision::new(&mut e);
             for _ in 0..2 {
-                run(p, outer.host, EE_UNITS_ECON_TOTAL_POPULATION, &EconArgs::default());
+                Economy { p, e: outer.host }.total_population(false, false);
             }
         }
         assert!(e.records.is_empty());
-        run(p, &mut e, EE_UNITS_ECON_TOTAL_POPULATION, &EconArgs::default());
+        Economy { p, e: &mut e }.total_population(false, false);
         assert_eq!(e.records.len(), 1);
     });
 }
@@ -151,7 +146,7 @@ fn another_thread_does_not_record() {
         std::thread::scope(|scope| {
             scope.spawn(|| e.session.note_tick()).join().unwrap();
         });
-        run(p, &mut e, EE_UNITS_ECON_TOTAL_POPULATION, &EconArgs::default());
+        Economy { p, e: &mut e }.total_population(false, false);
         assert!(e.records.is_empty());
     });
 }
@@ -162,13 +157,11 @@ fn repair_scales_by_the_hit_points_and_a_classless_payment_records_minus_one() {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
         // 100 of 200 hit points at a cost of 10 each: affordable
-        let x = EconArgs { object: 5, a: 8, b: 100, ..Default::default() };
-        assert_eq!(run(p, &mut e, EE_UNITS_ECON_CAN_AFFORD_REPAIR, &x), 1);
+        assert!((Economy { p, e: &mut e }).can_repair((5, 8), 100));
         assert_eq!(&e.records[0][..6], &[18, 3, 6, 9, 100, 1]);
         assert!(p.h.calls.contains(&"node"));
         let calls = p.h.calls.len();
-        let x = EconArgs { object: 0, a: 3, ..Default::default() };
-        run(p, &mut e, EE_UNITS_ECON_PAY_IMPROVEMENT, &x);
+        Economy { p, e: &mut e }.pay_improvement(0, 3);
         assert_eq!(&e.records[1][..5], &[7, 3, -1, 3, 0]);
         assert_eq!(p.h.calls.len(), calls, "no class: nothing paid");
     });
@@ -179,8 +172,7 @@ fn the_reason_text_is_measured_for_the_three_text_decisions() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        let x = EconArgs { a: 1, b: 2, text: 77, ..Default::default() };
-        run(p, &mut e, EE_UNITS_ECON_CAN_IMPROVE, &x);
+        Economy { p, e: &mut e }.can_improve(1, 2, Some(&mut EeUWideStringObj::null()));
         let r = &e.records[0];
         assert_eq!(r[2..5], [1, 2, 1]);
         assert_eq!(r[6], 12);
@@ -194,12 +186,12 @@ fn recordings_on_one_thread_have_independent_tick_and_decision_ownership() {
         let mut second = Econ { on: true, ..Default::default() };
         first.session.note_tick();
         let scope = Decision::new(&mut first);
-        run(p, &mut second, EE_UNITS_ECON_NUM_HEROES, &EconArgs::default());
+        Economy { p, e: &mut second }.heroes(false, false);
         assert!(second.records.is_empty());
         second.session.note_tick();
-        run(p, &mut second, EE_UNITS_ECON_NUM_HEROES, &EconArgs::default());
+        Economy { p, e: &mut second }.heroes(false, false);
         assert_eq!(second.records.len(), 1);
-        run(p, scope.host, EE_UNITS_ECON_NUM_HEROES, &EconArgs::default());
+        Economy { p, e: scope.host }.heroes(false, false);
         assert!(scope.host.records.is_empty());
     });
 }
@@ -215,13 +207,24 @@ fn overlapping_threads_own_separate_outer_scopes_and_only_the_latest_tick_record
             .spawn(move || {
                 host.session.note_tick();
                 with_player(|p| {
-                    run(p, host, EE_UNITS_ECON_NUM_HEROES, &EconArgs::default());
+                    Economy { p, e: host }.heroes(false, false);
                 });
             })
             .join()
             .unwrap();
     });
     assert_eq!(outer.host.records.len(), 1);
-    record(outer.host, outer.outer, EE_UNITS_ECON_TOTAL_POPULATION, &[0, 0], 42, 0);
-    assert_eq!(outer.host.records.len(), 1);
+    outer.record(Trace::Population, &[0, 0], 42, None);
+    assert_eq!(e.records.len(), 1);
+}
+
+#[test]
+fn a_refund_captures_the_exact_fraction_after_crediting_all_five_resources() {
+    with_player(|p| {
+        let mut e = Econ { on: true, ..Default::default() };
+        e.session.note_tick();
+        Economy { p, e: &mut e }.refund(1005, -1, 0.75);
+        assert_eq!(p.h.calls.iter().filter(|&&c| c == "add").count(), 5);
+        assert_eq!(e.records, [vec![8, 3, 5, -1, 0x3f400000, 0, -1, 1, 2, 3, 4, 5, 9]]);
+    });
 }

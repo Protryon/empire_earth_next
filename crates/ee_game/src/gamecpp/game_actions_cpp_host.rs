@@ -5,7 +5,7 @@
 use crate::screens::game_actions::EeScreensGaFields;
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::ptr::{addr_of, null_mut};
+use core::ptr::addr_of;
 use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex};
 use std::thread::ThreadId;
@@ -217,7 +217,6 @@ mod sys {
     pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
     pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_can_gather;
-    pub(crate) use ee_sim::units::player_econ::game::ee_units_player_econ;
     pub(crate) use ee_sim::units::player_events::ee_units_events_next;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
 }
@@ -526,18 +525,7 @@ pub(crate) fn ga(
                 let (pl, ut) = rec::owner_and_type(u).expect("live unit class");
                 let ut = ut as i32;
                 if let Some(refs) = ee_sim::units::player::refs_of(pl as u64) {
-                    sys::ee_units_player_econ(
-                        &refs,
-                        ee_sim::units::player_econ::EE_UNITS_ECON_APPLY_IMPROVEMENT,
-                        null_mut(),
-                        i64::from(ut),
-                        i64::from(r.mImprovement as i32),
-                        i64::from(i[1] != 0),
-                        0,
-                        0,
-                        0.0,
-                        null_mut(),
-                    );
+                    refs.economy(|e| e.apply(ut, r.mImprovement as i32, i[1] != 0));
                 }
             }
             0

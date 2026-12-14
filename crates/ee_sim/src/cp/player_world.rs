@@ -5,7 +5,6 @@
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
 use std::ffi::c_void;
-use std::ptr::null_mut;
 
 use super::place_game::*;
 use super::place_world::{EE_CP_CENTER_EFFECT_AT, EE_CP_CENTER_EFFECT_COUNT, EE_CP_CENTER_EFFECT_DIRTY};
@@ -34,22 +33,8 @@ fn refs(player: u64) -> crate::units::player::EeUnitsPlayerRefs {
     crate::units::player::refs_of(player).expect("a player was made")
 }
 
-/// The player's `GetPopulation`-style total (`ee_units_player_econ(TOTAL_POPULATION, a, b)`).
 pub(crate) fn total_population(player: u64, a: bool, b: bool) -> i64 {
-    let r = refs(player);
-    let n = crate::units::player_econ::game::ee_units_player_econ(
-        &r,
-        crate::units::player_econ::EE_UNITS_ECON_TOTAL_POPULATION,
-        null_mut(),
-        i64::from(a),
-        i64::from(b),
-        0,
-        0,
-        0,
-        0.0,
-        null_mut(),
-    );
-    n as i32 as i64
+    i64::from(refs(player).economy(|e| e.total_population(a, b)))
 }
 
 /// `EEComplexUnit::QueueGoal(goal, 0)`.

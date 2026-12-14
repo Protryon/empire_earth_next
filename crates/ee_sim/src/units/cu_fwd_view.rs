@@ -248,18 +248,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         let (player, kind) = owner_and_type(unit);
         if let Some(refs) = crate::units::player::refs_of(player) {
-            crate::units::player_econ::game::ee_units_player_econ(
-                &refs,
-                crate::units::player_econ::EE_UNITS_ECON_REFUND_TECHNOLOGY,
-                p(node),
-                i64::from(kind),
-                0,
-                0,
-                0,
-                0,
-                fraction,
-                null_mut(),
-            );
+            refs.economy(|e| e.refund(node, kind as i32, fraction));
         }
     }
     fn part_unit_completed(&mut self, part: u64, player: i64) {
@@ -493,15 +482,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     }
     fn can_produce(&mut self, unit: u64, technology: i64) -> bool {
         let (player, kind) = owner_and_type(unit);
-        crate::units::player_kind::ee_units_player_can_produce(
-            p(player),
-            technology as i32,
-            kind,
-            1,
-            false,
-            2,
-            null_mut(),
-        )
+        crate::units::player_kind::can_produce(player, (technology as i32, kind, 1), false, 2, None)
     }
     fn pay(&mut self, unit: u64, node: u64) {
         let (player, kind) = owner_and_type(unit);

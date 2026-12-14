@@ -19,7 +19,6 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 use crate::app::cheat_capture::{capture_cheat_sweep, CheatCall, CheatSweepHost};
 
 use super::P;
-use ee_sim::units::player_econ::{EE_UNITS_ECON_APPLY_IMPROVEMENT, EE_UNITS_ECON_CAN_IMPROVE};
 
 /// `kUnitCategoryResource`, `kTechEpochPrehistoric`.
 const CATEGORY_RESOURCE: u32 = 1;
@@ -115,13 +114,14 @@ fn research_all(pl: P) {
         let upgrade = ee_sim::units::player_upgrades::at(pl as u64, i as usize) as P;
         if upgrade != 0 {
             for j in 0..0x10i64 {
-                if super::msg_direct::player_econ(pl, EE_UNITS_ECON_CAN_IMPROVE, 0, i as i64, j, 0, 0.0, 0) == 0 {
+                let Some(refs) = super::msg_direct::player_refs(pl) else { continue };
+                if !refs.economy(|e| e.can_improve(i as u32, j as i32, None)) {
                     continue;
                 }
                 let max = (crate::gamecpp::records::improvements(class).mMaxLevel as i64) as i32;
                 let mut n = max.wrapping_sub(upgrade_level(upgrade, j as usize) as i32).wrapping_add(1);
                 while n != 0 {
-                    super::msg_direct::player_econ(pl, EE_UNITS_ECON_APPLY_IMPROVEMENT, 0, i as i64, j, 0, 0.0, 0);
+                    refs.economy(|e| e.apply(i as i32, j as i32, false));
                     n = n.wrapping_sub(1);
                 }
             }
