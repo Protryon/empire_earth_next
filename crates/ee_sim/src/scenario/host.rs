@@ -3,6 +3,7 @@
 
 use crate::scenario::placement::TileQuery;
 /// The inputs to a single scenario query. No query holds a world borrow.
+use crate::scenario::world_route::WorldOp;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum ScenarioRead {
     NumPlayers,
@@ -111,8 +112,8 @@ pub trait Host {
     fn tile_units(&mut self, _x: i32, _y: i32) -> Vec<u64> {
         Vec::new()
     }
-    /// A world call of an effect's run (`EE_SCENARIO_WORLD_*`, effect.rs), six arguments (unused ones 0).
-    fn world(&mut self, _op: u32, _args: [i64; 6]) -> i64 {
+    /// Execute a world operation for the current effect run.
+    fn world(&mut self, _op: WorldOp, _args: [i64; 6]) -> i64 {
         0
     }
     /// `GetScenarioObject(index)`'s numbers, `None` for no object.
@@ -168,7 +169,7 @@ impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
         crate::scenario::entry::read::<G>(&mut self.ctx, op)
     }
 
-    fn call_world(&mut self, op: u32, args: [i64; 6]) -> i64 {
+    fn call_world(&mut self, op: WorldOp, args: [i64; 6]) -> i64 {
         crate::scenario::entry::world::<G>(&mut self.ctx, op, &args)
     }
 }
@@ -195,11 +196,11 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         // the sequences composed in Rust over the world channel's statements (read_compose.rs)
         #[cfg(not(test))]
         let object_fn = crate::scenario::entry::host_object;
-        let mut w = |op: u32, args: [i64; 6]| self.call_world(op, args);
+        let mut w = |op: WorldOp, args: [i64; 6]| self.call_world(op, args);
         // the world's members the views answer (world_views.rs read)
         #[cfg(not(test))]
         {
-            let mut unit = |id: i64| w(crate::scenario::read_compose::EE_SCENARIO_RX_UNIT, [id, 0, 0, 0, 0, 0]) as u64;
+            let mut unit = |id: i64| w(WorldOp::ReadUnit, [id, 0, 0, 0, 0, 0]) as u64;
             if let Some(value) = crate::scenario::world_views::read(op, &mut unit, &object_fn) {
                 return value;
             }
@@ -219,11 +220,11 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn write(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {
         if op == crate::scenario::create::EE_SCENARIO_WRITE_CREATE_UNIT {
             // the unit's statements composed in Rust (world_compose.rs create_unit) over the world's calls
-            let mut cpp = |op: u32, args: [i64; 6]| self.call_world(op, args);
+            let mut cpp = |op: WorldOp, args: [i64; 6]| self.call_world(op, args);
             crate::scenario::world_compose::create_unit(&mut cpp, player as i64, b, c != 0, d);
             return;
         }
-        let mut w = |op: u32, args: [i64; 6]| self.call_world(op, args);
+        let mut w = |op: WorldOp, args: [i64; 6]| self.call_world(op, args);
         if crate::scenario::read_compose::compose_write(&mut w, op, b, c) {
             return;
         }
@@ -237,7 +238,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
         #[cfg(not(test))]
         if let TileQuery::Area(a) = op {
-            let area = self.call_world(crate::scenario::object_reads::EE_SCENARIO_WZ_AREA, [a as i64, 0, 0, 0, 0, 0]);
+            let area = self.call_world(WorldOp::Area, [a as i64, 0, 0, 0, 0, 0]);
             if area == 0 {
                 return Vec::new();
             }
@@ -250,8 +251,8 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         }
         crate::scenario::object_reads::tiles(op)
     }
-    fn world(&mut self, op: u32, args: [i64; 6]) -> i64 {
-        let mut cpp = |op: u32, args: [i64; 6]| self.call_world(op, args);
+    fn world(&mut self, op: WorldOp, args: [i64; 6]) -> i64 {
+        let mut cpp = |op: WorldOp, args: [i64; 6]| self.call_world(op, args);
         // the statement sequences composed in Rust (world_compose.rs, ca_compose.rs, ai_store.rs); the host's the rest
         if let Some(value) = crate::scenario::ca_compose::compose(
             &mut cpp,

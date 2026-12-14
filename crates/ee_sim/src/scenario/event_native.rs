@@ -7,6 +7,7 @@
 // the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, non_upper_case_globals, clippy::unnecessary_cast)]
 
+use crate::scenario::world_route::WorldOp;
 use crate::scenario::event::*;
 use crate::units::upgrade_media::MediaSlot;
 
@@ -154,18 +155,11 @@ pub(super) fn event(
             0
         }
         // EESoundObject::Get(a0), its Play() (the effect run's same two statements)
-        EE_SCENARIO_EV_SOUND => crate::world::game_hooks::scenario_world(
-            core::ptr::null_mut(),
-            crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_OBJECT,
-            a,
-        )
-        .unwrap_or_default(),
+        EE_SCENARIO_EV_SOUND => {
+            crate::world::game_hooks::scenario_world(core::ptr::null_mut(), WorldOp::SoundObject, a).unwrap_or_default()
+        }
         EE_SCENARIO_EV_PLAY => {
-            crate::world::game_hooks::scenario_world(
-                core::ptr::null_mut(),
-                crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_PLAY,
-                a,
-            );
+            crate::world::game_hooks::scenario_world(core::ptr::null_mut(), WorldOp::SoundPlay, a);
             0
         }
         EE_SCENARIO_EV_MAKE_OBSOLETE => {
