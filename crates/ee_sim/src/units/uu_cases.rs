@@ -27,28 +27,12 @@ enum Field {
     DamageEffect,
     HitPoints,
     Goal,
-    Id,
     SignedId,
-    Melee,
-    ShootsHigh,
     FiresOverWalls,
     X,
     Y,
-    SkipsCheck,
-    Weapon,
-    Built,
     MaxHp,
-    LaunchSpeed,
-    TurretAngle(usize),
-    ProjectileAcceleration,
-    HealThreshold,
     Purchased(Option<usize>),
-    SetCount,
-    SetContains(usize),
-    UpgradeOverWalls,
-    FiringHigh,
-    Animation,
-    WonderSet,
     ClassType,
     ComplexBuilt,
     HitFraction,
@@ -193,24 +177,12 @@ impl Field {
             DamageEffect => i64::from(by_handle(a).is_some_and(|c| !c.links.mDamageEffect.is_null())),
             HitPoints => unit().map_or(0, |u| u.unit.mHitPoints as i64),
             Goal => unit().and_then(|u| u.complex.mGoalState).map_or(0, crate::ids::GoalId::to_raw) as i64,
-            Id => unit().map_or(0, |u| u.rts.mUnitID as i64),
             SignedId if a == 0 => -2,
             SignedId => unit().map_or(0, |u| u.rts.mUnitID as i32 as i64),
-            Melee => i64::from(class().is_some_and(|c| c.fields.mIsMelee)),
-            ShootsHigh => i64::from(class().is_some_and(|c| c.fields.mShootsHigh)),
             FiresOverWalls => stats(a).map_or(0, |s| i64::from(s.fields.mCanFireOverWalls)),
             X => unit().map_or(0, |u| u.rts.mTileX as i64),
             Y => unit().map_or(0, |u| u.rts.mTileY as i64),
-            SkipsCheck => i64::from(class().is_some_and(|c| c.fields.mSkipsLineOfFireCheck)),
-            Weapon => unit().map_or(0, |u| u.complex.mWeaponTagPoint as i64),
-            Built => i64::from(unit().is_some_and(|u| u.complex.mIsBuilt)),
             MaxHp => stats(a).map_or(0, |s| s.fields.mMaxHitPoints as i64),
-            TurretAngle(index) => unit().map_or(0, |u| u.complex.mTurretAngles[index].to_bits() as i64),
-            ProjectileAcceleration => w
-                .upgrade(a)
-                .and_then(|s| w.class(s.class_id()?))
-                .and_then(|c| w.class(c.links.mProjectileClass?))
-                .map_or(0, |projectile| projectile.fields.mAcceleration.to_bits() as i64),
             Purchased(index) => {
                 let Some((_, player)) =
                     w.players().find(|(_, pl)| std::ptr::from_ref(&pl.civilization) as usize as u64 == a)
@@ -223,17 +195,6 @@ impl Field {
                     Some(i) => bought.as_slice().get(i).copied().map_or(0, i64::from),
                 }
             }
-            HealThreshold => class().map_or(0, |c| c.fields.mHealThreshold.to_bits() as i64),
-            SetCount => crate::app::unit_sets::count_in(w) as i64,
-            SetContains(index) => {
-                let ty = class().map_or(0, |c| c.fields.mUnitType);
-                i64::from(crate::app::unit_sets::contains_in(w, index, ty))
-            }
-            LaunchSpeed => w.upgrade(a).map_or(0, |s| s.fields.mLaunchSpeed.to_bits() as i64),
-            UpgradeOverWalls => w.upgrade(a).map_or(0, |s| i64::from(s.fields.mCanFireOverWalls)),
-            FiringHigh => i64::from(unit().is_some_and(|u| u.complex.mIsFiringHigh)),
-            Animation => unit().map_or(0, |u| u.complex.mAnimation as i64),
-            WonderSet => stats(a).map_or(0, |s| s.fields.mWonderUnitSet as i64),
             ClassType => by_handle(a).map_or(0, |c| c.fields.mUnitType as i64),
             ComplexBuilt => i64::from(unit_in(w, complex()).is_some_and(|u| u.complex.mIsBuilt)),
             HitFraction => {
@@ -350,59 +311,6 @@ impl Edit {
             Self::Chain(_) | Self::MaxHp(_) | Self::SightEnabled(_) => unreachable!(),
         }
     }
-}
-
-/// `ee_units_lf_host`'s record cases.
-pub(crate) fn lf(op: i32, a: u64, index: i64, f: &mut [f32; 4]) -> Option<i64> {
-    use crate::units::uu_fill::{
-        EE_UNITS_LF_ANIMATION, EE_UNITS_LF_FIRING_HIGH, EE_UNITS_LF_HEAL_THRESHOLD, EE_UNITS_LF_LAUNCH_SPEED,
-        EE_UNITS_LF_PLAYER, EE_UNITS_LF_PROJECTILE_ACCELERATION, EE_UNITS_LF_SET_CONTAINS, EE_UNITS_LF_SET_COUNT,
-        EE_UNITS_LF_SHOOTS_HIGH, EE_UNITS_LF_STATS_OVER_WALLS, EE_UNITS_LF_WONDER_SET,
-    };
-    use crate::units::uu_line::{
-        EE_UNITS_LF_BUILT, EE_UNITS_LF_COMPLEX, EE_UNITS_LF_HIT_POINTS, EE_UNITS_LF_MAX_HIT_POINTS, EE_UNITS_LF_MELEE,
-        EE_UNITS_LF_SKIPS_CHECK, EE_UNITS_LF_STATS_SCALE, EE_UNITS_LF_TILE_X, EE_UNITS_LF_TILE_Y,
-        EE_UNITS_LF_TURRET_ANGLE, EE_UNITS_LF_UNIT_ID, EE_UNITS_LF_WEAPON_INDEX,
-    };
-    let field = match op {
-        EE_UNITS_LF_PROJECTILE_ACCELERATION => Field::ProjectileAcceleration,
-        EE_UNITS_LF_HEAL_THRESHOLD => Field::HealThreshold,
-        EE_UNITS_LF_SET_COUNT => Field::SetCount,
-        EE_UNITS_LF_SET_CONTAINS => Field::SetContains(index as u32 as usize),
-        EE_UNITS_LF_STATS_SCALE => Field::Scale,
-        EE_UNITS_LF_TURRET_ANGLE => Field::TurretAngle(index as usize),
-        EE_UNITS_LF_TILE_X => Field::X,
-        EE_UNITS_LF_TILE_Y => Field::Y,
-        EE_UNITS_LF_SKIPS_CHECK => Field::SkipsCheck,
-        EE_UNITS_LF_HIT_POINTS => Field::HitPoints,
-        EE_UNITS_LF_MELEE => Field::Melee,
-        EE_UNITS_LF_UNIT_ID => Field::Id,
-        EE_UNITS_LF_COMPLEX => Field::Complex,
-        EE_UNITS_LF_WEAPON_INDEX => Field::Weapon,
-        EE_UNITS_LF_BUILT => Field::Built,
-        EE_UNITS_LF_MAX_HIT_POINTS => Field::MaxHp,
-        EE_UNITS_LF_LAUNCH_SPEED => Field::LaunchSpeed,
-        EE_UNITS_LF_SHOOTS_HIGH => Field::ShootsHigh,
-        EE_UNITS_LF_STATS_OVER_WALLS => Field::UpgradeOverWalls,
-        EE_UNITS_LF_FIRING_HIGH => Field::FiringHigh,
-        EE_UNITS_LF_ANIMATION => Field::Animation,
-        EE_UNITS_LF_WONDER_SET => Field::WonderSet,
-        EE_UNITS_LF_PLAYER => Field::Player,
-        _ => return None,
-    };
-    let value = read_field(field, a);
-    if matches!(
-        field,
-        Field::LaunchSpeed
-            | Field::Scale
-            | Field::TurretAngle(_)
-            | Field::ProjectileAcceleration
-            | Field::HealThreshold
-    ) {
-        f[0] = f32::from_bits(value as u32);
-        return Some(0);
-    }
-    Some(value)
 }
 
 /// Unit-body record reads and edits.
@@ -763,7 +671,7 @@ mod tests {
             12.5
         );
         assert_eq!(Field::PlainWall.read_in(&w, a), 1);
-        assert_eq!(Field::Id.read_in(&w, a), i64::from(u32::MAX));
+        assert_eq!(unit_in(&w, a).unwrap().rts.mUnitID, u32::MAX);
         assert_eq!(Field::SignedId.read_in(&w, a), -1);
         assert_eq!(Field::SignedId.read_in(&w, 0), -2);
         assert_eq!(Field::GateSidePart.read_in(&w, a), 0);

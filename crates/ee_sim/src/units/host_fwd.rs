@@ -306,16 +306,6 @@ pub(crate) fn is_protected(unit: u64) -> bool {
     .unwrap_or(false)
 }
 
-/// `EEComplexUnit::IsRepairable()`.
-pub(crate) fn is_repairable(unit: u64) -> bool {
-    crate::units::goal_obj::with_world_read(|t| {
-        let Some(u) = crate::units::rec::unit_view(t, unit) else { return false };
-        let Some(stats) = u.stats() else { return false };
-        let hp = u.hit_points();
-        hp > 0 && hp < stats.max_hit_points() && u.is_built()
-    })
-}
-
 /// `EEComplexUnit::CanAttackClass(class)`.
 pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
     crate::units::ag_host::can_attack_class(unit, class)
@@ -1948,30 +1938,6 @@ pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> 
             let pt = assets.models.frame(source, unit_frame(cxu)).bounds.top_right_back;
             out[..3].copy_from_slice(&[pt.x, pt.y, pt.z]);
             0
-        }
-        _ => return None,
-    })
-}
-
-/// The answer of `ee_units_lf_host`'s statement `op` (None: the C++ host answers it).
-pub(crate) fn lf(op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64> {
-    use crate::units::uu_fill::*;
-    use crate::units::uu_line::*;
-    Some(match op {
-        EE_UNITS_LF_MODEL => unit_model(a) as i64,
-        EE_UNITS_LF_FRAME => unit_frame(a) as i64,
-        EE_UNITS_LF_SCALE => {
-            f[0] = unit_scale(a);
-            0
-        }
-        EE_UNITS_LF_Z => {
-            f[0] = unit_location(a)[2];
-            0
-        }
-        EE_UNITS_LF_REPAIRABLE => i64::from(is_repairable(a)),
-        EE_UNITS_LF_SOUND_FRAME0 => {
-            let model = unit_model(a);
-            crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[0] as i64).unwrap_or(0)
         }
         _ => return None,
     })
