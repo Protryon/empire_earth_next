@@ -619,6 +619,163 @@ impl<H: CuHost + ?Sized> UnitServices for H {
 }
 
 impl<H: CuHost + ?Sized> UnitActions for H {
+    fn set_placed_model(&mut self, unit: u64, model: u64) {
+        self.record(Trace::SetPlacedModel, unit, model, 0, 0, &mut [0.0; 4]);
+    }
+    fn dereference_sound(&mut self, unit: u64) {
+        self.record(Trace::DereferenceSound, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn reference_sound(&mut self, unit: u64) {
+        self.record(Trace::ReferenceSound, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn stop_sound(&mut self, unit: u64, unless_looping: bool) {
+        self.record(Trace::StopSound, unit, 0, i64::from(unless_looping), 0, &mut [0.0; 4]);
+    }
+    fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
+        self.record(Trace::PlayFrameSound, unit, sound, 0, 0, parameters);
+    }
+    fn clear_model(&mut self, unit: u64) {
+        self.record(Trace::ClearModel, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn area_effect_radius(&mut self, unit: u64, index: i64) -> f32 {
+        f32::from_bits(self.record(Trace::AreaEffectRadius, unit, 0, index, 0, &mut [0.0; 4]) as u32)
+    }
+    fn affecting_removed_from(&mut self, unit: u64, index: i64) {
+        self.record(Trace::AffectingRemovedFrom, unit, 0, index, 0, &mut [0.0; 4]);
+    }
+    fn affecting_checksum(&mut self, unit: u64, index: i64) -> i64 {
+        self.record(Trace::AffectingChecksum, unit, 0, index, 0, &mut [0.0; 4])
+    }
+    fn area_effect_checksum(&mut self, unit: u64, index: i64) -> i64 {
+        self.record(Trace::AreaEffectChecksum, unit, 0, index, 0, &mut [0.0; 4])
+    }
+    fn destroy_heal_effect(&mut self, unit: u64) {
+        self.record(Trace::DestroyHealEffect, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn destroy_fire_effect(&mut self, unit: u64) {
+        self.record(Trace::DestroyFireEffect, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn destroy_conversion_effect(&mut self, unit: u64) {
+        self.record(Trace::DestroyConversionEffect, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn unit_stats_reset(&mut self, other: u64, series: i64) {
+        self.record(Trace::UnitStatsReset, 0, other, series, 0, &mut [0.0; 4]);
+    }
+    fn unit_stats_lower(&mut self, other: u64, series: i64) {
+        self.record(Trace::UnitStatsLower, 0, other, series, 0, &mut [0.0; 4]);
+    }
+    fn take_over_load(&mut self, unit: u64, other: u64) {
+        self.record(Trace::TakeOverLoad, unit, other, 0, 0, &mut [0.0; 4]);
+    }
+    fn random_between(&mut self, min: f32, max: f32) -> f32 {
+        f32::from_bits(self.record(
+            Trace::RandomBetween,
+            0,
+            0,
+            i64::from(min.to_bits()),
+            i64::from(max.to_bits()),
+            &mut [0.0; 4],
+        ) as u32)
+    }
+    fn create_remains_unit(&mut self, unit: u64) {
+        self.record(Trace::CreateRemainsUnit, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn ignore_target(&mut self, unit: u64, target: u64) {
+        self.record(Trace::IgnoreTarget, unit, target, 0, 0, &mut [0.0; 4]);
+    }
+    fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool {
+        self.record(Trace::TargetIgnored, unit, target, i64::from(check_location), 0, &mut [0.0; 4]) != 0
+    }
+    fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool) {
+        self.record(Trace::CaptureIgnored, unit, target, i64::from(ignored), i64::from(check_location), &mut [0.0; 4]);
+    }
+    fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> i64 {
+        let (x, y) = tile;
+        self.record(Trace::CanGetTo, unit, 0, x, y, &mut [0.0; 4])
+    }
+    fn tile_continent_non_space(&mut self, x: i64, y: i64) -> i64 {
+        self.record(Trace::TileContinentNonSpace, 0, 0, x, y, &mut [0.0; 4])
+    }
+    fn continent_id(&mut self, x: i64, y: i64) -> i64 {
+        self.record(Trace::ContinentId, 0, 0, x, y, &mut [0.0; 4])
+    }
+    fn waiting_gatherer(&mut self, unit: u64) -> u64 {
+        self.record(Trace::WaitingGatherer, unit, 0, 0, 0, &mut [0.0; 4]) as u64
+    }
+    fn queue_push_goal(&mut self, unit: u64, entry: (u64, i64)) {
+        let (goal, queue) = entry;
+        self.record(Trace::QueuePushGoal, unit, goal, queue, 0, &mut [0.0; 4]);
+    }
+    fn goal_set_queue_owner(&mut self, unit: u64, entry: (u64, i64)) {
+        let (goal, queue) = entry;
+        self.record(Trace::GoalSetQueueOwner, unit, goal, queue, 0, &mut [0.0; 4]);
+    }
+    fn queue_goal(&mut self, unit: u64, entry: (u64, i64)) {
+        let (goal, queue) = entry;
+        self.record(Trace::QueueGoal, unit, goal, queue, 0, &mut [0.0; 4]);
+    }
+    fn next_waypoint_point(&mut self, unit: u64, point: &mut [f32; 4]) {
+        self.record(Trace::NextWaypointPoint, unit, 0, 0, 0, point);
+    }
+    fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64)) {
+        let (keep, queue) = options;
+        self.record(Trace::SetGoal, unit, goal, i64::from(keep), queue, &mut [0.0; 4]);
+    }
+    fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4]) {
+        self.record(Trace::FleeGoal, unit, 0, 0, 0, point);
+    }
+    fn new_location_goal(&mut self, point: [f32; 2]) -> u64 {
+        self.record(Trace::NewLocationGoal, 0, 0, 0, 0, &mut [point[0], point[1], 0.0, 0.0]) as u64
+    }
+    fn ground_target(&mut self, target: u64, vertical: bool) -> f32 {
+        f32::from_bits(self.record(Trace::GroundTarget, 0, target, i64::from(vertical), 0, &mut [0.0; 4]) as u32)
+    }
+    fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64)) {
+        let (old, new) = replacement;
+        self.record(Trace::GoalReplace, unit, goal, old as i64, new as i64, &mut [0.0; 4]);
+    }
+    fn goal_checksum(&mut self, unit: u64, slot: (i64, i64)) -> i64 {
+        let (queue, index) = slot;
+        self.record(Trace::GoalChecksum, unit, 0, queue, index, &mut [0.0; 4])
+    }
+    fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]) {
+        self.record(Trace::MoveSightCircle, unit, 0, 0, 0, path);
+    }
+    fn show_on_minimap(&mut self, unit: u64) {
+        self.record(Trace::ShowOnMinimap, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn set_gathering(&mut self, unit: u64, active: bool) {
+        self.record(Trace::SetGathering, unit, 0, i64::from(active), 0, &mut [0.0; 4]);
+    }
+    fn unload_buttons(&mut self, unit: u64) {
+        self.record(Trace::UnloadButtons, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn load_buttons(&mut self, unit: u64) {
+        self.record(Trace::LoadButtons, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn part_load_buttons(&mut self, part: u64) {
+        self.record(Trace::PartLoadButtons, 0, part, 0, 0, &mut [0.0; 4]);
+    }
+    fn set_animation_model(&mut self, unit: u64) {
+        self.record(Trace::SetAnimationModel, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64)) {
+        let (graphic, part) = graphic_part;
+        self.record(Trace::SetPartModel, unit, graphic, part, 0, &mut [0.0; 4]);
+    }
+    fn model_sound1(&mut self, graphic: u64, part: i64) -> u64 {
+        self.record(Trace::ModelSound1, 0, graphic, part, 0, &mut [0.0; 4]) as u64
+    }
+    fn model_sound2(&mut self, graphic: u64, part: i64) -> u64 {
+        self.record(Trace::ModelSound2, 0, graphic, part, 0, &mut [0.0; 4]) as u64
+    }
+    fn set_foundation_model(&mut self, unit: u64) {
+        self.record(Trace::SetFoundationModel, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn set_graphic_model(&mut self, unit: u64, graphic: u64) {
+        self.record(Trace::SetGraphicModel, unit, graphic, 0, 0, &mut [0.0; 4]);
+    }
+
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {
         use crate::tech::area_effect::UnitEffectList;
         let op = match list {

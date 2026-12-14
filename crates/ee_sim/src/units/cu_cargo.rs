@@ -2,22 +2,13 @@
 //! EEComplexUnit.cpp): `UpdateJITManufacturing`, `CancelQueuedProduction`, `ToggleJITManufacturing`,
 //! `RemoveResearch`, `ReplaceResearch`, `QueueResearchUncaptured`, `LoadCargo`, `GarrisonUnit`, `AddGarrison`,
 //! `KillCargo`, `ReleaseCargo`, `ReplaceCargo`, `UnloadCargoAt`, `UnloadCargoAtTile`, `UnloadCargoNow`,
-//! `OrderRepair`, `AddBuildTarget`, `AddContact`. As cu_body.rs: each C++ statement one `EE_UNITS_CU_*` case of
-//! `ee_units_cu_host`, asked in the original's order; the placement search is the unit utilities' Rust
-//! ([`CuCargoHost::find_placement`], the same FFI function the C++ called, with its note).
+//! `OrderRepair`, `AddBuildTarget`, `AddContact`. The placement search uses [`CuCargoHost::find_placement`].
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
-
-// ---- the statements (from 200; `a` an object, `b`, `c` values)
-
-/// complex unit `a`'s `mPlayer->mSavedGroups.Reset(b, 1)`
-pub const EE_UNITS_CU_UNIT_STATS_RESET: i32 = 254;
-/// complex unit `a`'s `mPlayer->mSavedGroups.Lower(b, 1)`
-pub const EE_UNITS_CU_UNIT_STATS_LOWER: i32 = 255;
 
 /// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
 const TECH_NONE: i64 = 100000;
@@ -51,10 +42,6 @@ pub struct Placement {
 pub trait CuCargoHost: CuHost {
     /// `ee_units_uu_find_placement(&origin, p.unit, 0, p.x, p.y, p.size, p.rings, ..., m, 0)`
     fn find_placement(&mut self, p: &Placement, m: &mut [[f32; 4]; 4]) -> bool;
-}
-
-fn sab<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64) -> i64 {
-    h.cu(op, unit, a, b, 0, &mut [0.0; 4])
 }
 
 fn float(bits: i64) -> f32 {
@@ -353,11 +340,11 @@ fn count_dead<H: CuHost + ?Sized>(h: &mut H, unit: u64, dead: u64, kind: i64) {
     if h.read_peer(unit, dead, Query::Class(ClassField::UnitType)) != UNIT_TYPE_PATH_POINT && !(5..=8).contains(&kind) {
         let category = h.read_peer(unit, dead, Query::Class(ClassField::Category));
         let series = if BUILDING_CATEGORIES.contains(&category) { 1 } else { 4 };
-        sab(h, EE_UNITS_CU_UNIT_STATS_RESET, unit, dead, series);
+        h.unit_stats_reset(dead, series);
     }
     let series = h.unit_dead_statistic(unit, dead);
     if series != 0 {
-        sab(h, EE_UNITS_CU_UNIT_STATS_LOWER, unit, dead, series);
+        h.unit_stats_lower(dead, series);
     }
 }
 
