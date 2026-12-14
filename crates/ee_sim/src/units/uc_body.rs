@@ -1109,8 +1109,8 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     let container = b.s(EE_UNITS_UC_CONTAINER) as u64;
     let at = if container == 0 { unit } else { container };
-    let mut point = [0.0; 4];
-    b.sf(EE_UNITS_UC_LOCATION, at, &mut point);
+    let [px, py, pz] = b.h.physical_position(at);
+    let mut point = [px, py, pz, 0.];
     let [x, y] = b.h.tile_coords(at).map(i64::from);
     if !(point[2] > 0.0) {
         point[2] = 0.3;

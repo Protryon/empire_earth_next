@@ -10,7 +10,6 @@ use crate::combat::EeCombatConversionIn;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_LOAD_TRANSPORT: i64 = 7;
@@ -85,8 +84,7 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64, t
     if s.s(EE_UNITS_UC_HIT_POINTS) > 0 {
         return;
     }
-    let mut position = [0.0f32; 3];
-    s.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut position);
+    let position = s.h.world_position(unit);
     let sound = s.h.epoch_sound(unit, false);
     let media = s.h.removal_media(unit);
     for effect in media.removal_effects {
@@ -227,15 +225,14 @@ fn convert_target<H: ConversionHost + ?Sized>(
     target: u64,
     mut convert: impl FnMut(&mut H, u64) -> u64,
 ) {
-    let mut s = S { h: &mut *h, class, unit };
+    let s = S { h: &mut *h, class, unit };
     let old_player = s.h.owner(target);
     s.h.release(unit);
     hide_conversion(s.h, class, unit);
     let converted = convert(s.h, target);
     let stats = s.h.stats(converted);
     if s.h.area_conversion(unit) {
-        let mut location = [0.; 3];
-        s.point(EE_UNITS_UC_LOCATION, converted, 0, 0, &mut location);
+        let location = s.h.physical_position(converted);
         let near = s.h.nearby(location);
         for &other in near.iter().rev() {
             let complex = s.h.complex_handle(other);
@@ -318,8 +315,7 @@ fn show_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64)
     if h.create_effect(unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
         h.edit_unit(unit, UnitEdit::GrowTime(handle));
     }
-    let mut at = [0.; 3];
-    S { h: &mut *h, class, unit }.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut at);
+    let at = h.world_position(unit);
     h.play_tower(at);
 }
 

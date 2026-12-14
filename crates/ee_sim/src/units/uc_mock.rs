@@ -21,6 +21,10 @@ pub struct Mock {
     pub goals_queued: Vec<(u64, u64)>,
     pub copied_goal: u64,
     pub goal_cleared: Vec<u64>,
+    pub physical: [f32; 3],
+    pub physical_reads: Vec<u64>,
+    pub position: [f32; 3],
+    pub position_reads: Vec<(usize, u64)>,
     pub sea: crate::units::ucg_sea::tests::Sea,
     pub coords: [i32; 2],
     pub coord_reads: Vec<u64>,
@@ -83,6 +87,14 @@ pub struct Mock {
 impl Mock {
     pub fn allocating(mut self, unit: u64) -> Self {
         self.new_unit = unit;
+        self
+    }
+    pub fn with_physical(mut self, point: [f32; 3]) -> Self {
+        self.physical = point;
+        self
+    }
+    pub fn with_position(mut self, point: [f32; 3]) -> Self {
+        self.position = point;
         self
     }
     pub fn with_coords(mut self, x: i32, y: i32) -> Self {
@@ -228,6 +240,14 @@ impl UcHost for Mock {
         if let Some(z) = self.leveled {
             *height = z;
         }
+    }
+    fn world_position(&mut self, unit: u64) -> [f32; 3] {
+        self.position_reads.push((self.log.len(), unit));
+        self.position
+    }
+    fn physical_position(&mut self, unit: u64) -> [f32; 3] {
+        self.physical_reads.push(unit);
+        self.physical
     }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         self.coord_reads.push(unit);

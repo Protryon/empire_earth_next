@@ -69,8 +69,7 @@ pub fn boarding_location<H: UcxRust + ?Sized>(
         return s.h.pick_adjacent(transport, cargo, out);
     }
     let allow_water = boarding.domains & MOVEMENT_LAND == 0;
-    let mut position = [0.0f32; 3];
-    s.point(EE_UNITS_UC_POSITION, transport, 0, 0, &mut position);
+    let position = s.h.world_position(transport);
     let y = floor_unsigned(location[1]);
     let x = floor_unsigned(location[0]);
     let mut t = GeTransformation::IDENTITY;
@@ -162,8 +161,7 @@ pub fn space_tile<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64, add: bo
 /// cruise altitude), at its landing point.
 pub fn helicopter_path<H: UcHost + UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h: &mut *h, class, unit };
-    let mut position = [0.0f32; 3];
-    s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut position);
+    let position = s.h.physical_position(unit);
     let goal = s.h.current_goal(s.unit);
     let mut target = s.h.destination(unit, goal);
     if s.h.goal_type(goal) == GOAL_EXPLORE {
