@@ -1,4 +1,7 @@
 use super::*;
+use crate::combat::goal_objects::test_file::Field;
+use crate::combat::goal_objects::test_file::File;
+use crate::units::goal_obj::GoalFile;
 use std::collections::BTreeMap;
 
 /// A mock world of units by handle: tile, location tile, complex unit, parts, flags, family, category, hit points,
@@ -7,9 +10,7 @@ use std::collections::BTreeMap;
 struct World {
     units: BTreeMap<u64, Unit>,
     players: BTreeMap<u64, (i64, Vec<i64>)>,
-    file: Vec<(GoalOp, i64)>,
-    read_at: usize,
-    fail_read_at: Option<usize>,
+    file: File<3>,
     log: Vec<(GoalOp, u64, i64)>,
     attacks: BTreeMap<u64, (i64, i64)>,
 }
@@ -40,6 +41,9 @@ impl World {
 }
 
 impl GoalHost for World {
+    fn file(&mut self) -> impl GoalFile + '_ {
+        &mut self.file
+    }
     fn allocate_goal(&mut self, _kind: u8, _arg: bool) -> u64 {
         panic!("unexpected goal allocation")
     }
@@ -125,29 +129,6 @@ impl GoalHost for World {
             }
             GoalOp::AmmoType => self.unit(unit).ammo,
             GoalOp::CanBeAttacked => i64::from(self.unit(unit).attackable),
-            GoalOp::WriteU32 | GoalOp::WriteI32 | GoalOp::WriteBool | GoalOp::WriteF32 => {
-                self.file.push((code, a0));
-                0
-            }
-            GoalOp::ReadU32 | GoalOp::ReadI32 | GoalOp::ReadBool | GoalOp::ReadF32 => {
-                if self.fail_read_at == Some(self.read_at) {
-                    return 3;
-                }
-                let (c, v) = self.file[self.read_at];
-                assert!(
-                    matches!(
-                        (c, code),
-                        (GoalOp::WriteU32, GoalOp::ReadU32)
-                            | (GoalOp::WriteI32, GoalOp::ReadI32)
-                            | (GoalOp::WriteBool, GoalOp::ReadBool)
-                            | (GoalOp::WriteF32, GoalOp::ReadF32)
-                    ),
-                    "read {code:?} after {c:?}"
-                );
-                args[0] = v;
-                self.read_at += 1;
-                0
-            }
             _ => 0,
         }
     }
@@ -284,22 +265,20 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     a.sidestep = 2;
     put(goal, a);
     assert_eq!(save(&mut w, goal, true, false), 0);
-    let codes: Vec<GoalOp> = w.file.iter().map(|f| f.0).collect();
     assert_eq!(
-        codes,
-        vec![
-            GoalOp::WriteU32,
-            GoalOp::WriteU32,
-            GoalOp::WriteI32,
-            GoalOp::WriteI32,
-            GoalOp::WriteBool,
-            GoalOp::WriteF32,
-            GoalOp::WriteF32,
-            GoalOp::WriteF32,
-            GoalOp::WriteU32
+        w.file.fields,
+        [
+            Field::U32(22),
+            Field::U32(11),
+            Field::I32(a.tile[0]),
+            Field::I32(a.tile[1]),
+            Field::Bool(true),
+            Field::Float(a.location[0]),
+            Field::Float(a.location[1]),
+            Field::Float(a.location[2]),
+            Field::U32(2)
         ]
     );
-    assert_eq!((w.file[0].1, w.file[1].1), (22, 11));
     let loaded = 0x7007;
     create_empty(loaded);
     assert_eq!(load(&mut w, loaded, 0, 0x110, true), 0);
@@ -312,22 +291,22 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     assert_eq!(w.units[&TARGET].refs, 2);
     // a dead target without the ghosts' format: -1, and RepairPointers clears both
     w.unit(TARGET).hp = 0;
-    w.file.clear();
+    w.file.fields.clear();
     assert_eq!(save(&mut w, goal, false, false), 0);
-    assert_eq!(w.file.len(), 5, "no live state");
-    assert_eq!(w.file[0].1, 0xffff_ffff);
-    w.read_at = 0;
+    assert_eq!(w.file.fields.len(), 5, "no live state");
+    assert_eq!(w.file.fields[0], Field::U32(u32::MAX));
+    w.file.read_at = 0;
     let old = 0x7008;
     create_empty(old);
     // a save before 0.238 has no convert flag
-    w.file.remove(4);
+    w.file.fields.remove(4);
     assert_eq!(load(&mut w, old, 0, 0xed, false), 0);
     assert_eq!(attack_of(old).convert, 0);
     assert_eq!(repair(&mut w, old, false), 3);
     assert_eq!((attack_of(old).target, attack_of(old).attacker), (0, 0));
     // a failed read stops at its place
-    w.read_at = 0;
-    w.fail_read_at = Some(1);
+    w.file.read_at = 0;
+    w.file.fail_at = Some(1);
     let failed = 0x7009;
     create_empty(failed);
     assert_eq!(load(&mut w, failed, 0, 0x110, false), 3);

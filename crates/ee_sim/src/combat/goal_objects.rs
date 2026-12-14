@@ -1,6 +1,7 @@
 //! Simulation host and record access for attack and heal goals.
 use crate::combat::goals::CombatGoal;
 use crate::combat::world_views::{read_world, write_world};
+use crate::units::goal_obj::GoalFile;
 use crate::units::rust_goal::GoalOp;
 use crate::world::goal::GoalKind;
 
@@ -43,6 +44,7 @@ impl GoalCapture {
 
 /// Combat goal operations supplied by the simulation or a test host.
 pub trait GoalHost {
+    fn file(&mut self) -> impl GoalFile + '_;
     fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
         #[cfg(not(test))]
         {
@@ -94,45 +96,34 @@ pub type EeCombatGoalTable = crate::units::rust_goal::EeUnitsGoalHost;
 /// The combat adapter borrows the goal's file and text context.
 pub struct TableHost<'a>(pub &'a EeCombatGoalTable);
 
-/// Combat stores a single value in the first argument. A read starts
-/// from its prior value and writes back even when the file reports EOF.
-pub(crate) fn transfer_field(
-    file: &mut impl crate::units::goal_obj::GoalFile,
-    code: GoalOp,
-    value: &mut i64,
-) -> Option<i32> {
-    Some(match code {
-        GoalOp::WriteF32 | GoalOp::ReadF32 if !file.is_open() => 4,
-        GoalOp::WriteU32 => file.write_u32(*value as u32),
-        GoalOp::WriteI32 => file.write_i32(*value as i32),
-        GoalOp::WriteF32 => file.write_f32(f32::from_bits(*value as u32)),
-        GoalOp::WriteBool => file.write_bool(*value != 0),
-        GoalOp::ReadU32 => {
-            let mut v = *value as u32;
-            let status = file.read_u32(&mut v);
-            *value = v.into();
-            status
+/// The original checks for an open file before each float transfer.
+pub(crate) fn save_point(file: &mut impl GoalFile, point: [u32; 3]) -> i32 {
+    for bits in point {
+        if !file.is_open() {
+            return 4;
         }
-        GoalOp::ReadI32 => {
-            let mut v = *value as i32;
-            let status = file.read_i32(&mut v);
-            *value = v.into();
-            status
+        let status = file.write_f32(f32::from_bits(bits));
+        if status != 0 {
+            return status;
         }
-        GoalOp::ReadF32 => {
-            let mut v = f32::from_bits(*value as u32);
-            let status = file.read_f32(&mut v);
-            *value = v.to_bits().into();
-            status
+    }
+    0
+}
+
+/// Keep partial reads, including a value written by a failing transfer.
+pub(crate) fn load_point(file: &mut impl GoalFile, point: &mut [u32; 3]) -> i32 {
+    for bits in point {
+        if !file.is_open() {
+            return 4;
         }
-        GoalOp::ReadBool => {
-            let mut v = *value != 0;
-            let status = file.read_bool(&mut v);
-            *value = v.into();
-            status
+        let mut value = f32::from_bits(*bits);
+        let status = file.read_f32(&mut value);
+        *bits = value.to_bits();
+        if status != 0 {
+            return status;
         }
-        _ => return None,
-    })
+    }
+    0
 }
 
 impl TableHost<'_> {
@@ -353,13 +344,10 @@ impl TableHost<'_> {
         None
     }
 
-    /// The operations the goals' common host answers (the units' `GoalOp`): the typed file calls, the references,
+    /// The operations the goals' common host answers (the units' `GoalOp`): the references,
     /// the action started, the unit and ghost found, the hit points set. None for another.
     fn common_op(&mut self, code: GoalOp, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         let mut io = EeCombatGoalIo::default();
-        if let Some(status) = transfer_field(&mut ee_base::fs::CppFile(self.0.context.file), code, &mut a[0]) {
-            return Some(i64::from(status));
-        }
         #[cfg(not(test))]
         if code == GoalOp::Position {
             let mut p = [f32::from_bits(a[2] as u32), f32::from_bits(a[3] as u32), f32::from_bits(a[4] as u32)];
@@ -384,6 +372,9 @@ impl TableHost<'_> {
 }
 
 impl GoalHost for TableHost<'_> {
+    fn file(&mut self) -> impl GoalFile + '_ {
+        ee_base::fs::CppFile(self.0.context.file)
+    }
     fn op(&mut self, code: GoalOp, unit: u64, args: &mut EeCombatGoalArgs) -> i64 {
         if let Some(r) = view_read(code, unit, args) {
             return r;
@@ -488,33 +479,14 @@ pub fn ground_checksum(goal: u64) -> i32 {
 
 /// `Save`'s own part after the base goal's: the target point (`GE3DPoint::Save`: x, y, z as floats, the first error).
 pub fn ground_save<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let t = ground_of(goal).target;
-    let mut result = 0;
-    for b in t {
-        let mut args = [0i64; 8];
-        args[0] = i64::from(b);
-        result = h.op(GoalOp::WriteF32, 0, &mut args) as i32;
-        if result != 0 {
-            break;
-        }
-    }
-    result
+    save_point(&mut h.file(), ground_of(goal).target)
 }
 
 /// `Load`'s own part after the base goal's: the target point (`GE3DPoint::Load`: each coordinate read in place, the
 /// first error stops; the ones read are kept).
 pub fn ground_load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     let mut t = ground_of(goal).target;
-    let mut result = 0;
-    for slot in t.iter_mut() {
-        let mut args = [0i64; 8];
-        args[0] = i64::from(*slot);
-        result = h.op(GoalOp::ReadF32, 0, &mut args) as i32;
-        *slot = args[0] as u32;
-        if result != 0 {
-            break;
-        }
-    }
+    let result = load_point(&mut h.file(), &mut t);
     set_goal_kind(goal, GoalKind::AttackGround(GroundGoal { target: t }));
     result
 }
@@ -546,3 +518,85 @@ pub fn goal_drop(goal: u64) {
 #[cfg(test)]
 #[path = "goal_objects_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+pub(super) mod test_file {
+    use super::GoalFile;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Field {
+        U32(u32),
+        I32(i32),
+        Bool(bool),
+        Float(u32),
+    }
+
+    #[derive(Default)]
+    pub struct File<const ERROR: i32> {
+        pub fields: Vec<Field>,
+        pub read_at: usize,
+        pub fail_at: Option<usize>,
+        pub closed: bool,
+    }
+
+    impl<const ERROR: i32> File<ERROR> {
+        fn write(&mut self, value: Field) -> i32 {
+            if self.fail_at == Some(self.fields.len()) {
+                return ERROR;
+            }
+            self.fields.push(value);
+            0
+        }
+
+        fn read(&mut self, read: impl FnOnce(Field)) -> i32 {
+            if self.fail_at == Some(self.read_at) {
+                return ERROR;
+            }
+            read(self.fields[self.read_at]);
+            self.read_at += 1;
+            0
+        }
+    }
+
+    impl<const ERROR: i32> GoalFile for &mut File<ERROR> {
+        fn is_open(&mut self) -> bool {
+            !self.closed
+        }
+        fn write_u32(&mut self, v: u32) -> i32 {
+            self.write(Field::U32(v))
+        }
+        fn write_i32(&mut self, v: i32) -> i32 {
+            self.write(Field::I32(v))
+        }
+        fn write_bool(&mut self, v: bool) -> i32 {
+            self.write(Field::Bool(v))
+        }
+        fn write_f32(&mut self, v: f32) -> i32 {
+            self.write(Field::Float(v.to_bits()))
+        }
+        fn read_u32(&mut self, v: &mut u32) -> i32 {
+            self.read(|field| match field {
+                Field::U32(x) => *v = x,
+                _ => panic!("expected u32, got {field:?}"),
+            })
+        }
+        fn read_i32(&mut self, v: &mut i32) -> i32 {
+            self.read(|field| match field {
+                Field::I32(x) => *v = x,
+                _ => panic!("expected i32, got {field:?}"),
+            })
+        }
+        fn read_bool(&mut self, v: &mut bool) -> i32 {
+            self.read(|field| match field {
+                Field::Bool(x) => *v = x,
+                _ => panic!("expected bool, got {field:?}"),
+            })
+        }
+        fn read_f32(&mut self, v: &mut f32) -> i32 {
+            self.read(|field| match field {
+                Field::Float(x) => *v = f32::from_bits(x),
+                _ => panic!("expected float, got {field:?}"),
+            })
+        }
+    }
+}

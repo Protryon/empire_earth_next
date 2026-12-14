@@ -521,14 +521,6 @@ pub enum GoalOp {
     CanBeAttacked,
     /// a player's `mPlayerID`; with `args[0]` set to 1, `mEnemies[args[1]]` instead.
     PlayerRead,
-    /// the file's typed calls (the result answered; a read's value in and out of `args[0]`): `unsigned long`, `long`,
-    /// `bool`.
-    WriteU32,
-    ReadU32,
-    WriteI32,
-    ReadI32,
-    WriteBool,
-    ReadBool,
     /// `gWorld.mInCinematic` into `args[0]`, `gPhysics->mTickTimeMs` into `args[1]`.
     HealEnv,
     /// the healee's `ReleaseHealEffect()`.
@@ -552,10 +544,6 @@ pub enum GoalOp {
     /// `if (inUnit->mActiveGroup != NULL) inUnit->mActiveGroup->TellGroup(inUnit, point)`, the point's bits in
     /// `args[0..3]`; answers whether the unit had a group.
     CombatTellGroup,
-    /// the file's `Write(float)` of the bits in `args[0]`; answers the result.
-    WriteF32,
-    /// the file's `Read(float)` into `args[0]` (bits; its value before the read in `args[0]` too); answers the result.
-    ReadF32,
 }
 /// The base goal's saved fields (`EEUnitGoal`'s `mAction`, `mB1C`, `mID`, `mB1D`, `mStartTime`, `mCreationTime`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
