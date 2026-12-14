@@ -1,6 +1,6 @@
 //! Verify the order and arguments of the steps in each effect.
 
-use crate::scenario::world_route::{Trace, WorldOp};
+use crate::scenario::world_route::{ee_scenario_f32_bits as bits, Trace, WorldOp};
 use std::collections::HashMap;
 
 use super::*;

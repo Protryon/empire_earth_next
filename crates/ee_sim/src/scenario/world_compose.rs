@@ -45,10 +45,6 @@ const ONE_DEGREE: f32 = 0.017_453_292;
 const CALAMITY_TARGET_UNIT: i64 = crate::tech::calamity_class::EE_CALAMITY_TARGET_UNIT as i64;
 const CALAMITY_TARGET_LOCATION: i64 = crate::tech::calamity_class::EE_CALAMITY_TARGET_LOCATION as i64;
 
-fn bits(v: f32) -> i64 {
-    v.to_bits() as i64
-}
-
 fn float(v: i64) -> f32 {
     f32::from_bits(v as u32)
 }
