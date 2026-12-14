@@ -221,7 +221,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_CARGO_AT
         | EE_UNITS_UC_R_HIGH_GROUND_BONUS
         | EE_UNITS_UC_INSTANT_BUILD
-        | EE_UNITS_UC_UNIT_PLAYER_ID
         | EE_UNITS_UC_COMPUTER_PLAYER
         | EE_UNITS_UC_PRODUCER_IS_CURRENT
         | EE_UNITS_UC_TILE_NODE
@@ -244,7 +243,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 | EE_UNITS_UC_CARGO_AT
                 | EE_UNITS_UC_R_HIGH_GROUND_BONUS
                 | EE_UNITS_UC_INSTANT_BUILD
-                | EE_UNITS_UC_UNIT_PLAYER_ID
                 | EE_UNITS_UC_COMPUTER_PLAYER
                 | EE_UNITS_UC_PRODUCER_IS_CURRENT
                 | EE_UNITS_UC_R_LAUNCHER_CATEGORY
@@ -277,7 +275,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                         w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
                     }
                     EE_UNITS_UC_COMPUTER_PLAYER => player()?.computer_player_handle() as i64,
-                    EE_UNITS_UC_UNIT_PLAYER_ID => i64::from(player()?.id()),
                     EE_UNITS_UC_INSTANT_BUILD => i64::from(player()?.player().fields.mInstantBuild),
                     EE_UNITS_UC_PRODUCER_IS_CURRENT => i64::from(player().map_or(0, |p| p.handle()) == current?),
                     EE_UNITS_UC_HEAL_EFFECT => class()?.links.mHealEffect.raw() as i64,
@@ -342,7 +339,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
         EE_UNITS_UC_HIT_POINTS => u()?.hit_points(),
         EE_UNITS_UC_PRODUCTION_TIME => long(u()?.complex_fields().mProductionTime),
-        EE_UNITS_UC_COMMAND_KIND | EE_UNITS_UC_COMMAND_TYPE => i64::from(u()?.command_type()),
         // UpdateAnimal's
         EE_UNITS_UC_FRAME => u()?.model_frame() as i64,
         // RefreshSound's
@@ -355,10 +351,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         // the creations', launches' and deaths'
         EE_UNITS_UC_PLAYER_ID => i64::from(x.op()?.id()),
         EE_UNITS_UC_PROJECTILE_CLASS => cls()?.projectile_class_handle() as i64,
-        EE_UNITS_UC_VELOCITY_FIELD | EE_UNITS_UC_GET_VELOCITY => {
-            f[0] = u()?.complex_fields().mVelocity;
-            0
-        }
         EE_UNITS_UC_SPECIAL_ATTACK => i64::from(u()?.complex_fields().mIsSpecialAttack),
         EE_UNITS_UC_WEAPON_TAG => ulong(u()?.complex_fields().mWeaponTagPoint),
         EE_UNITS_UC_STATS_SCALE | EE_UNITS_UC_STATS_SCALE_FIELD => {

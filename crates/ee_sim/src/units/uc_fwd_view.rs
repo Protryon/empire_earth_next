@@ -104,10 +104,6 @@ pub(crate) fn fwd_view(
             }
 
             (_, EE_UNITS_UC_PRODUCE_UNIT) => i64::from(ee_units_uc_produce(k, u, o, true)),
-            (_, EE_UNITS_UC_PLAY_NO_EFFECT) => {
-                crate::units::cu_misc::play_effect(&mut crate::units::cu_body::game::Game::default(), unit, 100000);
-                0
-            }
             (_, EE_UNITS_UC_UPDATE_ORBITALS) => {
                 update_orbitals(&mut crate::units::uc_body::game::Game::default(), unit);
                 0
