@@ -1698,8 +1698,12 @@ pub mod game {
                     0
                 }
                 EE_UNITS_UB_ADAPTATION_CHAT => {
-                    let player = rec::unit_player_handle(a);
-                    let sender = rec::with_player(player, |p| (p.color(), p.player().names.mName.bytes_vec()));
+                    let sender = rec::with_world_unit(a, |world, unit| {
+                        let player = world.player_by_handle(world.player_handle(unit.rts.mPlayer?))?;
+                        let c = player.objects.mColor;
+                        Some(([c.red, c.green, c.blue], player.names.mName.bytes_vec()))
+                    })
+                    .flatten();
                     if let Some((colour, name)) = sender {
                         let message = crate::world::ui_posts::ChatMessage::announcement(colour, &name, &self.message);
                         crate::world::game_hooks::shared().ui.post_chat(message);
