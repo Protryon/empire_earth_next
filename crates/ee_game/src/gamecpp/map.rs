@@ -338,13 +338,6 @@ pub fn ee_gamecpp_map_terrain_pitch(map: *mut c_void, t: *const GeTransformation
     slope(map as P, t, SlopeAxis::Pitch)
 }
 
-/// EEMap::GetTerrainRoll: from the ground heights 0.65 to either side of the location.
-pub fn ee_gamecpp_map_terrain_roll(map: *mut c_void, t: *const GeTransformation) -> f32 {
-    // SAFETY: the caller's transformation
-    let t = super::records::at_head_mut(t as usize, 0);
-    slope(map as P, t, SlopeAxis::Roll)
-}
-
 /// EEMap::FogSeen (`pass` 0: what the player saw becomes explored), ExploreUnseen (1: the unexplored becomes explored)
 /// and PrepareSave (2: the explored but unseen becomes unexplored for every player but 0, who then leave the
 /// doppelganger manager): the whole map's sight pass (ee_units tile_sight.rs) in its capture scope.

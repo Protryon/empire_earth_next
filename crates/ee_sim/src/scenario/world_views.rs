@@ -989,208 +989,205 @@ pub fn in_cinematic() -> bool {
     with_read(|t| WorldView::global(t).is_some_and(|w| w.in_cinematic()))
 }
 
-/// The answer to the scenario capture's read `op` (`EE_SCENARIO_CAP_*`, sm_capture.rs; `p` an object's address)
-/// that reads the world (EEScenarioCapture.cpp's cases), or None for the C++ host's. (An element's record is no
-/// read: sm_capture.rs reads it in the scenario store by the element's id.)
-pub fn capture(op: u32, p: u64, args: [i64; 2]) -> Option<i64> {
-    capture_from(None, (op, p, args))
+#[cfg(not(test))]
+#[derive(Default)]
+pub(super) struct CaptureContext {
+    pub manager: u64,
+    pub cinematic: bool,
+    pub players: usize,
 }
-
-fn capture_from(view: Option<WorldView<'_>>, (op, p, [a, b]): (u32, u64, [i64; 2])) -> Option<i64> {
-    use crate::scenario::sm_capture::*;
+#[cfg(not(test))]
+pub(super) fn capture_context() -> CaptureContext {
     with_read(|t| {
-        if matches!(
-            op,
-            EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE
-                | EE_SCENARIO_CAP_PLAYER_CIV_MAX
-                | EE_SCENARIO_CAP_QUEUE_LEN
-                | EE_SCENARIO_CAP_QUEUE_GOAL
-                | EE_SCENARIO_CAP_NEXT_UNIT
-                | EE_SCENARIO_CAP_UNIT_TILE_NODE
-                | EE_SCENARIO_CAP_LOCATION
-                | EE_SCENARIO_CAP_UNIT_PLAYER
-                | EE_SCENARIO_CAP_UNIT_HIT_POINTS
-                | EE_SCENARIO_CAP_UNIT_TILE_X
-                | EE_SCENARIO_CAP_UNIT_TILE_Y
-                | EE_SCENARIO_CAP_UNIT_COMPLEX
-                | EE_SCENARIO_CAP_UNIT_ID
-                | EE_SCENARIO_CAP_UNIT_RESOURCE_AMOUNT
-                | EE_SCENARIO_CAP_UNIT_RESOURCE_TYPE
-                | EE_SCENARIO_CAP_COMMAND
-                | EE_SCENARIO_CAP_GOAL
-                | EE_SCENARIO_CAP_QUEUES
-                | EE_SCENARIO_CAP_DISABLED
-                | EE_SCENARIO_CAP_COMMANDABLE
-                | EE_SCENARIO_CAP_DELETABLE
-                | EE_SCENARIO_CAP_LOCKED
-                | EE_SCENARIO_CAP_DETACHED
-                | EE_SCENARIO_CAP_BEHAVIOR
-                | EE_SCENARIO_CAP_CONTAINER
-                | EE_SCENARIO_CAP_FLIGHT_TIME
-                | EE_SCENARIO_CAP_AMMUNITION
-                | EE_SCENARIO_CAP_CARGO
-                | EE_SCENARIO_CAP_GARRISON
-                | EE_SCENARIO_CAP_RELOAD_TIMER
-                | EE_SCENARIO_CAP_POWER
-                | EE_SCENARIO_CAP_ROTTING
-                | EE_SCENARIO_CAP_BUILT
-                | EE_SCENARIO_CAP_PAUSED
-                | EE_SCENARIO_CAP_VARIABLES
-                | EE_SCENARIO_CAP_VARIABLE_AT
-        ) {
-            return read_world(|world| {
-                if matches!(op, EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE | EE_SCENARIO_CAP_PLAYER_CIV_MAX) {
-                    return Some(world.player_by_handle(p).map_or(0, |player| {
-                        if op == EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE {
-                            player.civilization.mAvailablePoints as i64
-                        } else {
-                            player.civilization.mMaxPoints as i64
-                        }
-                    }));
-                }
-                let id = unit_id_in(world, p);
-                let u = || id.and_then(|id| UnitView::of_id_in(t, world, id));
-                let c = || u().filter(|u| u.is_complex());
-                Some(match op {
-                    EE_SCENARIO_CAP_NEXT_UNIT => {
-                        id.and_then(|id| world.units().get(id)?.tile_node).map_or(0, |link| link.next as i64)
-                    }
-                    EE_SCENARIO_CAP_QUEUE_LEN | EE_SCENARIO_CAP_QUEUE_GOAL => {
-                        id.and_then(|id| world.units().get(id)?.owned_goal_queue(a as usize)).map_or(0, |queue| {
-                            if op == EE_SCENARIO_CAP_QUEUE_LEN {
-                                queue.len() as i64
-                            } else {
-                                queue.goal(b as usize).unwrap_or(0) as i64
-                            }
-                        })
-                    }
-                    EE_SCENARIO_CAP_UNIT_TILE_NODE => id
-                        .and_then(|id| world.units().get(id))
-                        .map_or(0, |u| crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode) as i64),
-                    EE_SCENARIO_CAP_LOCATION => id
-                        .and_then(|id| world.units().get(id))
-                        .map_or(0, |u| core::ptr::from_ref(&u.physical_model.location) as usize as i64),
-                    EE_SCENARIO_CAP_UNIT_PLAYER => {
-                        u().and_then(|u| u.player_in(world)).map_or(0, |p| p.handle() as i64)
-                    }
-                    EE_SCENARIO_CAP_UNIT_HIT_POINTS => u().map_or(0, |u| u.hit_points()),
-                    EE_SCENARIO_CAP_UNIT_TILE_X => u().map_or(0, |u| u.tile_xy().0),
-                    EE_SCENARIO_CAP_UNIT_TILE_Y => u().map_or(0, |u| u.tile_xy().1),
-                    EE_SCENARIO_CAP_UNIT_COMPLEX => u()
-                        .and_then(|u| u.unit_fields().mComplexUnit)
-                        .and_then(|cid| world.units().handle_of(cid))
-                        .unwrap_or(0) as i64,
-                    EE_SCENARIO_CAP_UNIT_ID => u().map_or(0, |u| u.id() as i64),
-                    EE_SCENARIO_CAP_UNIT_RESOURCE_AMOUNT => u().map_or(0, |u| u.resource_amount()),
-                    EE_SCENARIO_CAP_UNIT_RESOURCE_TYPE => u().map_or(0, |u| u.resource_type() as i64),
-                    EE_SCENARIO_CAP_COMMAND => c().map_or(0, |c| c.command_type() as i64),
-                    EE_SCENARIO_CAP_GOAL => c().map_or(0, |c| c.goal_handle() as i64),
-                    EE_SCENARIO_CAP_QUEUES => c().map_or(0, |c| c.goal_queues_in(world).len() as i64),
-                    EE_SCENARIO_CAP_DISABLED => c().is_some_and(|c| c.complex_fields().mIsDisabled) as i64,
-                    EE_SCENARIO_CAP_COMMANDABLE => c().is_some_and(|c| c.complex_fields().mIsCommandable) as i64,
-                    EE_SCENARIO_CAP_DELETABLE => c().is_some_and(|c| c.complex_fields().mIsDeletable) as i64,
-                    EE_SCENARIO_CAP_LOCKED => c().is_some_and(|c| c.complex_fields().mIsLocked) as i64,
-                    EE_SCENARIO_CAP_DETACHED => c().is_some_and(|c| c.complex_fields().mIsDetachedFromAI) as i64,
-                    EE_SCENARIO_CAP_BEHAVIOR => c().map_or(0, |c| c.behavior_handle() as i64),
-                    EE_SCENARIO_CAP_CONTAINER => {
-                        c().and_then(|c| c.container_id()).and_then(|cid| world.units().handle_of(cid)).unwrap_or(0)
-                            as i64
-                    }
-                    EE_SCENARIO_CAP_FLIGHT_TIME => c().map_or(0, |c| c.complex_fields().mFlightTime as i64),
-                    EE_SCENARIO_CAP_AMMUNITION => c().map_or(0, |c| c.complex_fields().mAmmunition as i64),
-                    EE_SCENARIO_CAP_CARGO => c().map_or(0, |c| c.cargo_len() as i64),
-                    EE_SCENARIO_CAP_GARRISON => c().map_or(0, |c| c.complex_fields().mGarrisonCount as i64),
-                    EE_SCENARIO_CAP_RELOAD_TIMER => c().map_or(0, |c| c.complex_fields().mReloadTimer as i64),
-                    EE_SCENARIO_CAP_POWER => c().map_or(0, |c| c.complex_fields().mPower as i64),
-                    EE_SCENARIO_CAP_ROTTING => c().map_or(0, |c| c.complex_fields().mRottingAwayTime as i64),
-                    EE_SCENARIO_CAP_BUILT => c().is_some_and(|c| c.complex_fields().mIsBuilt) as i64,
-                    EE_SCENARIO_CAP_PAUSED => c().is_some_and(|c| c.complex_fields().mIsAnimationPaused) as i64,
-                    EE_SCENARIO_CAP_VARIABLES => c().map_or(0, |c| c.unit_variables().len() as i64),
-                    EE_SCENARIO_CAP_VARIABLE_AT => {
-                        c().and_then(|c| c.unit_variables().get(a as usize).copied()).unwrap_or(0)
-                    }
-                    _ => return None,
-                })
-            });
+        let Some(w) = WorldView::global(t) else { return CaptureContext::default() };
+        CaptureContext {
+            manager: w.fields().get().mScenarioManager as u64,
+            cinematic: w.in_cinematic(),
+            players: w.num_players() as usize,
         }
-        let w = match view {
-            Some(w) => w,
-            None => WorldView::global(t)?,
-        };
-        let pl = || PlayerView::of(t, p);
-        let area = || {
-            crate::ids::ScenarioElementId::from_raw(p)
-                .and_then(|id| crate::scenario::store::with_area(id, |a| a.mFields))
-        };
-        let cp_fields = || pl().and_then(|c| c.player().computer.as_deref());
-        let at = |v: &[u32]| v.get(a as usize).map_or(0, |&x| x as i64);
-        Some(match op {
-            EE_SCENARIO_CAP_MANAGER => rec(w.fields(), |f| f.mScenarioManager) as i64,
-            EE_SCENARIO_CAP_IN_CINEMATIC => w.in_cinematic() as i64,
-            EE_SCENARIO_CAP_NUM_PLAYERS => w.num_players() as i64,
-            EE_SCENARIO_CAP_PLAYER => w.player(a as usize).map_or(0, |p| p.handle() as i64),
-            EE_SCENARIO_CAP_PLAYER_RESULT => pl().map_or(0, |p| p.player().saved.mGameResult as i64),
-            EE_SCENARIO_CAP_PLAYER_SEES_ALL => pl().is_some_and(|p| p.sees_all()) as i64,
-            EE_SCENARIO_CAP_PLAYER_OBSERVER => pl().is_some_and(|p| p.observer()) as i64,
-            EE_SCENARIO_CAP_PLAYER_ENEMY => pl().map_or(0, |p| p.enemy(a as usize) as i64),
-            EE_SCENARIO_CAP_PLAYER_RESOURCE => {
-                pl().map_or(0, |p| p.player().saved.mResourceCaps.get(a as usize).map_or(0, |&x| x as i64))
-            }
-            EE_SCENARIO_CAP_PLAYER_SHARE_BONUS => pl().map_or(0, |p| p.player().fields.mShareBonus as i64),
-            EE_SCENARIO_CAP_PLAYER_VARIABLE => pl().map_or(0, |p| at(&p.player().saved.mScenarioVariables)),
-            EE_SCENARIO_CAP_PLAYER_TRIBUTE => pl().map_or(0, |p| at(&p.player().saved.mTributes)),
-            EE_SCENARIO_CAP_PLAYER_MINING_LIMIT => pl().map_or(0, |p| p.player().fields.mMiningLimit as i64),
-            EE_SCENARIO_CAP_PLAYER_ID => pl().map_or(0, |p| p.id() as i64),
-            EE_SCENARIO_CAP_PLAYER_PATROL_GROUPS => {
-                pl().map_or(0, |p| p.list(crate::units::player_lists::PlayerList::Patrols).len() as i64)
-            }
-            EE_SCENARIO_CAP_TIME_OF_DAY_RUNS => w.physics().is_some_and(|r| rec(r, |f| f.mTimeOfDayRuns)) as i64,
-            EE_SCENARIO_CAP_UPGRADE_FIELDS => StatsView::of(t, p).map_or(0, |s| s.fields().ptr() as i64),
-            EE_SCENARIO_CAP_COMPUTER_LAND => cp_fields().map_or(0, |c| c.fields.mFavoriteLandType as i64),
-            EE_SCENARIO_CAP_COMPUTER_SEA => cp_fields().map_or(0, |c| c.fields.mFavoriteSeaType as i64),
-            EE_SCENARIO_CAP_COMPUTER_AIR => cp_fields().map_or(0, |c| c.fields.mFavoriteAirType as i64),
-            EE_SCENARIO_CAP_COMPUTER_DIFFICULTY => cp_fields().map_or(0, |c| c.fields.mDifficulty as i64),
-            EE_SCENARIO_CAP_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(p as usize)),
-            EE_SCENARIO_CAP_WEATHER => {
-                let m = rec(w.fields(), |f| f.mEnvironmentManager) as u64;
-                (m != 0 && environment_enabled(m).unwrap_or(false)) as i64
-            }
-            EE_SCENARIO_CAP_CAMERA_KEYS => camera(EE_SCENARIO_CAMERA_KEYS, 0)?,
-            EE_SCENARIO_CAP_CAMERA_PATH => camera(EE_SCENARIO_CAMERA_PATH_INDEX, 0)?,
-            EE_SCENARIO_CAP_AREA_ID => area().map_or(0, |r| r.mID as i64),
-            EE_SCENARIO_CAP_AREA_SELECT => area().map_or(0, |r| r.mSelectMode as i64),
-            EE_SCENARIO_CAP_AREA_ANCHOR_X => area().map_or(0, |r| r.mAnchor.mX as i64),
-            EE_SCENARIO_CAP_AREA_ANCHOR_Y => area().map_or(0, |r| r.mAnchor.mY as i64),
-            _ => return None,
-        })
     })
 }
 
-/// The scenario capture's float read `op` the views and records answer, or None.
-pub fn capture_f(op: u32, p: u64) -> Option<f32> {
-    use crate::scenario::sm_capture::*;
+#[cfg(not(test))]
+pub(super) fn capture_clock() -> crate::scenario::sm_capture::CaptureClock {
+    use crate::scenario::sm_capture::CaptureClock;
+    let Some((mut state, environment)) = with_read(|t| {
+        let w = WorldView::global(t)?;
+        let fields = w.fields().get();
+        Some((
+            CaptureClock {
+                time: fields.mTimeOfDay,
+                speed: w.game_speed(),
+                running: w.physics().is_some_and(|r| rec(r, |f| f.mTimeOfDayRuns)),
+                cinematic: w.in_cinematic(),
+                ..Default::default()
+            },
+            fields.mEnvironmentManager as u64,
+        ))
+    }) else {
+        return CaptureClock::default();
+    };
+    state.weather = environment != 0 && environment_enabled(environment).unwrap_or(false);
+    state.keys = camera(EE_SCENARIO_CAMERA_KEYS, 0).unwrap_or_default() as u32;
+    state.path = camera(EE_SCENARIO_CAMERA_PATH_INDEX, 0).unwrap_or_default() as u32;
+    state
+}
+
+#[derive(Default)]
+pub(super) struct CapturePlayer {
+    pub result: u32,
+    pub sees_all: bool,
+    pub observer: bool,
+    pub enemies: Vec<i32>,
+    pub patrols: u32,
+    pub available: u32,
+    pub maximum: u32,
+    pub favorites: Option<[u32; 3]>,
+    pub difficulty: i32,
+    pub resources: [i32; 7],
+    pub share: i32,
+    pub variables: [u32; 10],
+    pub tributes: [u32; 10],
+    pub mining: i32,
+}
+pub(super) fn capture_player(player: u64, players: usize) -> CapturePlayer {
     with_read(|t| {
-        let area = || {
-            crate::ids::ScenarioElementId::from_raw(p)
-                .and_then(|id| crate::scenario::store::with_area(id, |a| a.mFields))
+        let Some(p) = PlayerView::of(t, player) else {
+            return CapturePlayer { difficulty: -1, enemies: vec![0; players], ..Default::default() };
         };
-        Some(match op {
-            EE_SCENARIO_CAP_AREA_LEFT => area()?.mRect.mLeft,
-            EE_SCENARIO_CAP_AREA_TOP => area()?.mRect.mTop,
-            EE_SCENARIO_CAP_AREA_RIGHT => area()?.mRect.mRight,
-            EE_SCENARIO_CAP_AREA_BOTTOM => area()?.mRect.mBottom,
-            EE_SCENARIO_CAP_GAME_SPEED | EE_SCENARIO_CAP_TIME_OF_DAY => {
-                let world = WorldView::global(t)?;
-                if op == EE_SCENARIO_CAP_GAME_SPEED {
-                    world.game_speed()
-                } else {
-                    world.fields().get().mTimeOfDay
-                }
-            }
-            EE_SCENARIO_CAP_SCALE => read_unit(p, |u| u.physical_model.scale)?,
-            _ => return None,
-        })
+        let d = p.player();
+        let cp = p.computer_player_handle();
+        let (favorites, difficulty) = if cp == 0 {
+            (None, -1)
+        } else {
+            PlayerView::of(t, cp).and_then(|c| c.player().computer.as_deref()).map_or((Some([0; 3]), 0), |c| {
+                let f = &c.fields;
+                (
+                    Some([f.mFavoriteLandType as u32, f.mFavoriteSeaType as u32, f.mFavoriteAirType as u32]),
+                    f.mDifficulty as i32,
+                )
+            })
+        };
+        CapturePlayer {
+            result: d.saved.mGameResult as u32,
+            sees_all: p.sees_all(),
+            observer: p.observer(),
+            enemies: (0..players).map(|i| p.enemy(i) as i32).collect(),
+            patrols: p.list(crate::units::player_lists::PlayerList::Patrols).len() as u32,
+            available: d.civilization.mAvailablePoints as u32,
+            maximum: d.civilization.mMaxPoints as u32,
+            favorites,
+            difficulty,
+            resources: d.saved.mResourceCaps,
+            share: d.fields.mShareBonus as i32,
+            variables: d.saved.mScenarioVariables,
+            tributes: d.saved.mTributes,
+            mining: d.fields.mMiningLimit as i32,
+        }
     })
+}
+
+pub(super) fn capture_next_unit(unit: u64) -> u64 {
+    read_unit(unit, |u| u.tile_node.map_or(0, |node| node.next as u64)).unwrap_or(0)
+}
+
+pub(super) struct CaptureComplex {
+    pub handle: u64,
+    pub command: u32,
+    pub goal: u64,
+    pub queues: Vec<Vec<u64>>,
+    pub flags: u32,
+    pub behavior: u64,
+    pub container: i32,
+    pub flight: u32,
+    pub ammunition: u32,
+    pub cargo: u32,
+    pub garrison: u32,
+    pub scale: f32,
+    pub reload: i32,
+    pub power: i32,
+    pub rotting: i32,
+    pub built: bool,
+    pub paused: bool,
+    pub variables: Vec<i32>,
+}
+
+#[derive(Default)]
+pub(super) struct CaptureUnit {
+    pub player: i32,
+    pub hp: i32,
+    pub x: i32,
+    pub y: i32,
+    pub amount: i32,
+    pub resource: i32,
+    pub tile: bool,
+    pub complex: Option<CaptureComplex>,
+}
+
+fn capture_queues(u: &crate::world::unit::Unit) -> Vec<Vec<u64>> {
+    (0..u.goal_queues().len())
+        .map(|index| u.owned_goal_queue(index).map_or_else(Vec::new, |q| q.goals.clone()))
+        .collect()
+}
+
+/// Copy the queues while the unit is borrowed. Goal lookups and checksums can reenter the world.
+pub(super) fn capture_unit(unit: u64) -> CaptureUnit {
+    read_world(|w| {
+        let Some(u) = UnitView::from_world_handle(w, unit) else {
+            return CaptureUnit { player: -1, ..Default::default() };
+        };
+        let complex = u.unit_fields().mComplexUnit.and_then(|id| {
+            let c = UnitView::from_world_id(w, id).filter(UnitView::is_complex)?;
+            let data = w.units().get(id)?;
+            let f = c.complex_fields();
+            let flags = [f.mIsDisabled, f.mIsCommandable, f.mIsDeletable, f.mIsLocked, f.mIsDetachedFromAI]
+                .into_iter()
+                .enumerate()
+                .fold(0, |bits, (i, value)| bits | ((value as u32) << i));
+            Some(CaptureComplex {
+                handle: c.handle(),
+                command: c.command_type() as u32,
+                goal: c.goal_handle() as u64,
+                queues: capture_queues(data),
+                flags,
+                behavior: c.behavior_handle() as u64,
+                container: c
+                    .container_id()
+                    .and_then(|id| UnitView::from_world_id(w, id))
+                    .map_or(-1, |unit| unit.id() as i32),
+                flight: f.mFlightTime as u32,
+                ammunition: f.mAmmunition as u32,
+                cargo: c.cargo_len() as u32,
+                garrison: f.mGarrisonCount as u32,
+                scale: data.physical_model.scale,
+                reload: f.mReloadTimer as i32,
+                power: f.mPower as i32,
+                rotting: f.mRottingAwayTime as i32,
+                built: f.mIsBuilt,
+                paused: f.mIsAnimationPaused,
+                variables: f.mUnitVariables.clone(),
+            })
+        });
+        let (x, y) = u.tile_xy();
+        CaptureUnit {
+            player: u.player_in(w).map_or(-1, |p| p.id() as i32),
+            hp: u.hit_points() as i32,
+            x: x as i32,
+            y: y as i32,
+            amount: u.resource_amount() as i32,
+            resource: u.resource_type() as i32,
+            tile: u.has_tile_node(),
+            complex,
+        }
+    })
+}
+
+pub(super) fn capture_goal_kind(goal: u64) -> i32 {
+    if goal == 0 {
+        -1
+    } else {
+        crate::units::goal_obj::goal_kind_at(goal as usize) as i32
+    }
 }
 
 // ---- the camera's statements (`EECameraControl`'s: gamecpp camera_io.rs, which registers them at start-up)
@@ -1281,6 +1278,7 @@ pub fn register_environment(f: EeScenarioEnvironmentFn) {
 }
 
 /// Whether weather is enabled on `manager` (`None` before `ee_game` registered the query).
+#[cfg(not(test))]
 fn environment_enabled(manager: u64) -> Option<bool> {
     ENVIRONMENT.get().map(|f| f(manager))
 }
