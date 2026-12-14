@@ -47,20 +47,20 @@ pub trait PathToward {
 }
 
 /// Walk the footprint from its own tile, even for a size-zero class.
-fn footprint<H: UcHost + UcgRust + ?Sized>(s: &mut S<'_, H>, unit: u64, add: bool, size: i32, [x, y]: [i32; 2]) {
+fn footprint<H: UcHost + UcgRust + ?Sized>(h: &mut H, unit: u64, add: bool, size: i32, [x, y]: [i32; 2]) {
     let (end_x, end_y) = (x.wrapping_add(size), y.wrapping_add(size));
-    let tile = s.h.tile_at([x, y]);
+    let tile = h.tile_at([x, y]);
     if tile != 0 {
-        s.h.tile_membership(tile, unit, add);
+        h.tile_membership(tile, unit, add);
     }
     for i in x..end_x {
         for j in y..end_y {
             if i == x && j == y {
                 continue;
             }
-            let tile = s.h.tile_at([i, j]);
+            let tile = h.tile_at([i, j]);
             if tile != 0 {
-                s.h.tile_membership(tile, unit, add);
+                h.tile_membership(tile, unit, add);
             }
         }
     }
@@ -69,42 +69,33 @@ fn footprint<H: UcHost + UcgRust + ?Sized>(s: &mut S<'_, H>, unit: u64, add: boo
 /// `AmbientAddToTile(unit)` (`add`) / `AmbientRemoveFromTile(unit)`: the unit on (off) every map tile of its
 /// footprint, its own tile first.
 pub fn ambient_tiles<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool) {
-    let mut s = S { h, class, unit: 0 };
-    let size = s.h.class_profile(class).tile_size;
-    let (tile, _) = s.h.tile_status(unit);
-    footprint(&mut s, unit, add, size, tile);
+    let size = h.class_profile(class).tile_size;
+    let (tile, _) = h.tile_status(unit);
+    footprint(h, unit, add, size, tile);
 }
 
 /// `ResourceAddToTile(unit)`: the resource on every tile of its footprint (its own tile first), unless it is queued
 /// for deletion.
 pub fn resource_add<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit: 0 };
-    let size = s.h.class_profile(s.class).tile_size;
-    let (tile, queued) = s.h.tile_status(unit);
+    let size = h.class_profile(class).tile_size;
+    let (tile, queued) = h.tile_status(unit);
     if !queued {
-        footprint(&mut s, unit, true, size, tile);
+        footprint(h, unit, true, size, tile);
     }
-}
-
-/// The class's resource on a new unit (its amount when it has one)
-fn resource<H: UcHost + ?Sized>(s: &mut S<'_, H>, unit: u64) {
-    s.h.edit_unit(unit, UnitEdit::ResourceFrom(s.class));
 }
 
 /// `ResourceSimpleUnitCreated(unit)`: a new resource unit with the class's resource type and amount.
 pub fn resource_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit: 0 };
-    s.h.initialize_health(unit);
-    resource(&mut s, unit);
+    h.initialize_health(unit);
+    h.edit_unit(unit, UnitEdit::ResourceFrom(class));
 }
 
 /// `LandUnitCreated(unit)`: a new land unit with its class's resource; the radio man's power.
 pub fn land_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     base_unit_created(&mut *h, class, unit);
-    let mut s = S { h, class, unit };
-    resource(&mut s, unit);
-    if s.h.unit_type(unit) == UNIT_TYPE_RADIO_MAN {
-        s.h.edit_unit(unit, UnitEdit::PowerFromClass);
+    h.edit_unit(unit, UnitEdit::ResourceFrom(class));
+    if h.unit_type(unit) == UNIT_TYPE_RADIO_MAN {
+        h.edit_unit(unit, UnitEdit::PowerFromClass);
     }
 }
 
@@ -148,29 +139,27 @@ pub fn naval_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
     let mut t = GeTransformation::IDENTITY;
     h.read_transform(unit, &mut t.m);
     base_unit_created(&mut *h, class, unit);
-    let mut s = S { h, class, unit };
     t.m[2][3] = 0.0;
-    s.h.apply_transform(unit, &t.m);
-    resource(&mut s, unit);
+    h.apply_transform(unit, &t.m);
+    h.edit_unit(unit, UnitEdit::ResourceFrom(class));
 }
 
 /// `NavalHasArrived(unit, value)`: whether the ship may stop (already sinking, a slow request, or at the path's end
 /// tile with its speed reached).
 // the original's `mCollisionRadius < inValue ? false : true` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
-    let s = S { h, class, unit };
-    let hull = s.h.hull(unit);
+pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit: u64, value: f32) -> bool {
+    let hull = h.hull(unit);
     if hull.sinking || value <= ARRIVED_SPEED {
         return true;
     }
-    let (count, position) = s.h.waypoints(unit);
-    if s.h.tile_coords(s.unit) == [floor(position[0]) as i32, floor(position[1]) as i32]
+    let (count, position) = h.waypoints(unit);
+    if h.tile_coords(unit) == [floor(position[0]) as i32, floor(position[1]) as i32]
         && (count > 1
             || hull.radius >= 2.0
-            || (s.h.queued_goal_at(unit, 0, 1).is_some() && {
-                let goal = s.h.current_goal(s.unit);
-                goal != 0 && s.h.goal_type(goal) == GOAL_LOCATION
+            || (h.queued_goal_at(unit, 0, 1).is_some() && {
+                let goal = h.current_goal(unit);
+                goal != 0 && h.goal_type(goal) == GOAL_LOCATION
             }))
     {
         return !(hull.radius < value);
@@ -179,14 +168,13 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
 }
 
 /// `UpdateResourceUnit(unit)`: a fish's orbitals; its resources rot, or a rotting unit counts its time down.
-pub fn update_resource_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
-    s.s(EE_UNITS_UC_UPDATE_ORBITALS);
-    let command = s.h.unit_command(s.unit);
+pub fn update_resource_unit<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
+    h.advance_orbitals(unit);
+    let command = h.unit_command(unit);
     if command == ACTION_RESOURCES_ROTTING {
-        s.s(EE_UNITS_UC_UPDATE_RESOURCES_ROTTING);
+        h.decay_resources(unit);
     } else if command == ACTION_UNIT_ROTTING {
-        s.s(EE_UNITS_UC_UPDATE_ROTTING);
+        h.advance_rot(unit);
     }
 }
 

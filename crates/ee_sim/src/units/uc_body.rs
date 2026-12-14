@@ -34,30 +34,10 @@ pub const EE_UNITS_UC_IS_LAND_BUILDING: i32 = 19;
 pub const EE_UNITS_UC_PRODUCE_UNIT: i32 = 20;
 /// `unit->mPlayer->mTechnologies->Research(unit->mCurrentResearch, unit)`
 pub const EE_UNITS_UC_RESEARCH: i32 = 21;
-/// `unit->UpdateOrbitals()`
-pub const EE_UNITS_UC_UPDATE_ORBITALS: i32 = 24;
-/// `class->UpdateCamouflageTimer(unit)`
-pub const EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER: i32 = 25;
-/// `class->UpdateEffects(unit)`
-pub const EE_UNITS_UC_UPDATE_EFFECTS: i32 = 26;
-/// `unit->UpdateRottingAwayTime()`
-pub const EE_UNITS_UC_UPDATE_ROTTING: i32 = 28;
 /// unit `a`'s `mNextPart` (0: the unit's)
 pub const EE_UNITS_UC_NEXT_PART: i32 = 29;
 /// `unit->ContinueProduction()`
 pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
-/// `unit->mPhysicalModel.GetFrame()`
-pub const EE_UNITS_UC_FRAME: i32 = 33;
-/// `class->mPhysicsModel->Step(unit)`
-pub const EE_UNITS_UC_PHYSICS_STEP: i32 = 37;
-/// `unit->UpdateReloadTimer()`
-pub const EE_UNITS_UC_UPDATE_RELOAD_TIMER: i32 = 38;
-/// `unit->UpdateTargetSearchTimer()`
-pub const EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER: i32 = 39;
-/// `unit->UpdateResourcesRotting()`
-pub const EE_UNITS_UC_UPDATE_RESOURCES_ROTTING: i32 = 44;
-/// `class->UpdateDone(unit)`
-pub const EE_UNITS_UC_UPDATE_DONE: i32 = 45;
 /// `unit->mSound != NULL`
 pub const EE_UNITS_UC_HAS_SOUND: i32 = 46;
 /// `UIsNone32(gSoundManager->GetInstanceID(unit->mSound))`
@@ -146,12 +126,12 @@ impl UnitTick {
 
     /// Animals and priests save health immediately after reading the frame.
     /// Hosts without a unit arena still get the two individual statements.
-    pub(super) fn remember(h: &mut (impl UcHost + ?Sized), class: u64, unit: u64) -> (i64, Option<Self>) {
+    pub(super) fn remember(h: &mut (impl UcHost + ?Sized), unit: u64) -> (i64, Option<Self>) {
         let mut out = None;
         h.uc_typed(UcTypedOp::TickStart { unit, remember: true, out: &mut out });
         let frame = out.map_or_else(
             || {
-                let frame = h.uc(EE_UNITS_UC_FRAME, class, unit, 0, 0, 0, &mut [0.0; 4]);
+                let frame = h.animation_frame(unit);
                 h.edit_unit(unit, UnitEdit::RememberHitPoints);
                 frame
             },
@@ -170,12 +150,20 @@ impl UnitTick {
     }
 }
 
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum TickCall {
+    Physics(u64, u64),
+    Orbitals(u64),
+    Camouflage(u64, u64),
+    Effects(u64, u64),
+    Rot(u64),
+    Resources(u64),
+    CombatTimers(u64),
+}
+
 /// Typed host operations that pass Rust structs/matrices by reference instead of raw stack pointers.
 pub enum UcTypedOp<'a> {
-    CombatTimers {
-        class: u64,
-        unit: u64,
-    },
     TickStart {
         unit: u64,
         remember: bool,
@@ -222,11 +210,6 @@ pub enum UcTypedOp<'a> {
         index: usize,
         matrix: &'a ee_base::math::types::GeTransformation,
         out: &'a mut [f32; 3],
-    },
-    UpdateUnitTile {
-        class: u64,
-        unit: u64,
-        matrix: &'a [[f32; 4]; 4],
     },
     AlignYaw {
         class: u64,
@@ -585,6 +568,80 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn animation_frame(&mut self, unit: u64) -> i64 {
+        crate::units::rec::with_unit(unit, |u| i64::from(u.physical_model.frame)).unwrap_or_default()
+    }
+    fn foundation(&mut self, unit: u64) -> bool {
+        use crate::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
+        crate::units::rec::with_unit(unit, |u| {
+            let complex = EE_UNIT_OBJECT_KINDS[u.rts.mObjectKind.mValue as usize] & EE_OBJECT_KIND_COMPLEX_UNIT != 0;
+            complex && u.complex.mIsFoundation
+        })
+        .unwrap_or(false)
+    }
+    /// Apply the transformation and let the movement code repair an off-map position.
+    fn update_unit_tile(&mut self, unit: u64, matrix: &[[f32; 4]; 4]) {
+        #[cfg(not(test))]
+        crate::units::uu_body::game::update_tile(unit, matrix);
+        #[cfg(test)]
+        panic!("unexpected placement for {unit}: {matrix:?}");
+    }
+    fn step_physics(&mut self, class: u64, unit: u64) {
+        #[cfg(not(test))]
+        {
+            crate::units::pm::step_of_class(class, unit)
+        }
+        #[cfg(test)]
+        panic!("unexpected step_physics for {class}, {unit}")
+    }
+    fn advance_orbitals(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            crate::units::uc_rest::update_orbitals(&mut crate::units::uc_body::game::Game::default(), unit)
+        }
+        #[cfg(test)]
+        panic!("unexpected advance_orbitals for {unit}")
+    }
+    fn advance_camouflage(&mut self, class: u64, unit: u64) {
+        #[cfg(not(test))]
+        {
+            crate::units::cls_status_host::ee_units_st_camouflage(class, unit)
+        }
+        #[cfg(test)]
+        panic!("unexpected advance_camouflage for {class}, {unit}")
+    }
+    fn advance_effects(&mut self, class: u64, unit: u64) {
+        #[cfg(not(test))]
+        {
+            crate::units::uck_kinds::update_effects(&mut crate::units::uck_kinds::game::GameK::default(), class, unit)
+        }
+        #[cfg(test)]
+        panic!("unexpected advance_effects for {class}, {unit}")
+    }
+    fn advance_rot(&mut self, unit: u64) -> i32 {
+        #[cfg(not(test))]
+        {
+            crate::units::ucp_people::game::rotting_time(unit)
+        }
+        #[cfg(test)]
+        panic!("unexpected advance_rot for {unit}")
+    }
+    fn decay_resources(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            crate::units::ucp_people::game::resources_rotting(unit)
+        }
+        #[cfg(test)]
+        panic!("unexpected decay_resources for {unit}")
+    }
+    fn advance_combat_timers(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            crate::units::ucp_people::game::combat_timers(unit)
+        }
+        #[cfg(test)]
+        panic!("unexpected advance_combat_timers for {unit}")
+    }
     fn tick_ms(&mut self) -> i32 {
         crate::units::rec::current_tick().ms
     }
@@ -1024,12 +1081,6 @@ pub trait UcHost {
     /// Typed statement carrying a Rust struct or matrix directly (default forwards to `uc` for test mocks).
     fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
         match op {
-            UcTypedOp::CombatTimers { class, unit } => {
-                for op in [EE_UNITS_UC_UPDATE_RELOAD_TIMER, EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER] {
-                    self.uc(op, class, unit, 0, 0, 0, &mut [0.0; 4]);
-                }
-                0
-            }
             // Hosts without arena access supply individual fields instead.
             UcTypedOp::TickStart { .. } | UcTypedOp::AnimationInput { .. } => 0,
             UcTypedOp::SetPhysical { class, unit, target, .. } => self.uc(
@@ -1068,9 +1119,6 @@ pub trait UcHost {
                 let result = self.uc(op, class, unit, list, arg, 0, &mut coords);
                 out.copy_from_slice(&coords[..3]);
                 result
-            }
-            UcTypedOp::UpdateUnitTile { class, unit, .. } => {
-                self.uc(crate::units::uc_create::EE_UNITS_UC_UPDATE_UNIT_TILE, class, unit, 0, 0, 0, &mut [0.0; 4])
             }
             UcTypedOp::AlignYaw { class, unit, target, .. } => {
                 self.uc(crate::units::uc_produce::EE_UNITS_UC_ALIGN_YAW, class, unit, target, 0, 0, &mut [0.0; 4])
@@ -1187,14 +1235,14 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
         b.h.edit_unit(b.unit, UnitEdit::ProductionTime(left));
     }
-    b.s(EE_UNITS_UC_UPDATE_ORBITALS);
-    b.s(EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER);
-    b.s(EE_UNITS_UC_UPDATE_EFFECTS);
+    b.h.advance_orbitals(unit);
+    b.h.advance_camouflage(class, unit);
+    b.h.advance_effects(class, unit);
     if b.h.unit_command(unit) == ACTION_UNIT_ROTTING {
-        let time = b.s(EE_UNITS_UC_UPDATE_ROTTING);
+        let time = b.h.advance_rot(unit);
         let mut linked = b.sa(EE_UNITS_UC_NEXT_PART, 0) as u64;
         while linked != 0 {
-            b.h.edit_unit(linked, UnitEdit::RottingTime(time as i32));
+            b.h.edit_unit(linked, UnitEdit::RottingTime(time));
             linked = b.sa(EE_UNITS_UC_NEXT_PART, linked) as u64;
         }
     }
@@ -1205,12 +1253,12 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `UpdateAnimal(unit)`: physics, effects, timers and animation; fires on attack frames and lets its carcass rot.
 pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut b = Body { h, class, unit };
-    let (frame, start) = UnitTick::remember(b.h, class, unit);
+    let (frame, start) = UnitTick::remember(b.h, unit);
     if b.h.class_profile(class).physics && start.map_or_else(|| b.h.tile_coords(b.unit)[0] != -10000, |t| t.on_map) {
-        b.s(EE_UNITS_UC_PHYSICS_STEP);
+        b.h.step_physics(class, unit);
     }
-    b.s(EE_UNITS_UC_UPDATE_EFFECTS);
-    b.h.uc_typed(UcTypedOp::CombatTimers { class, unit });
+    b.h.advance_effects(class, unit);
+    b.h.advance_combat_timers(unit);
     let result = crate::units::uc_anim::animate(b.h, class, unit);
     refresh_sound(b.h, class, unit);
     match b.h.unit_command(unit) {
@@ -1218,14 +1266,13 @@ pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             crate::units::uc_anim::fire_on_attack_frame(b.h, class, unit, result, frame);
         }
         ACTION_RESOURCES_ROTTING => {
-            b.s(EE_UNITS_UC_UPDATE_RESOURCES_ROTTING);
+            b.h.decay_resources(unit);
         }
         ACTION_UNIT_ROTTING => {
-            b.s(EE_UNITS_UC_UPDATE_ROTTING);
+            b.h.advance_rot(unit);
         }
         _ => {}
     }
-    b.s(EE_UNITS_UC_UPDATE_DONE);
 }
 
 /// `RefreshSound(unit)`: the volume, pan and pitch of the unit's animation sound every third tick (off-screen every
@@ -1333,7 +1380,7 @@ pub(crate) mod game {
             uc_host(op, [class, unit, a], [b, c], f)
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
+            crate::units::uc_scratch_view::run_typed(&self.scratch, op)
         }
     }
 }

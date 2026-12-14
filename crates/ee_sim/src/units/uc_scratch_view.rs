@@ -32,12 +32,8 @@ pub(crate) struct Scratch {
 type Tile = [i32; 2];
 
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
-pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
+pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
     match op {
-        UcTypedOp::CombatTimers { unit, .. } => {
-            crate::units::ucp_people::game::combat_timers(unit);
-            0
-        }
         UcTypedOp::TickStart { unit, remember, out } => {
             *out = if remember {
                 crate::units::rec::with_unit_mut(unit, UnitTick::read_and_remember)
@@ -98,10 +94,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 })
                 .unwrap_or_default();
             *out = [point.x, point.y, point.z];
-            0
-        }
-        UcTypedOp::UpdateUnitTile { unit, matrix, .. } => {
-            scratch.tile = crate::units::uu_body::game::update_tile(unit, matrix);
             0
         }
         UcTypedOp::AlignYaw { target, placement, adjusted, .. } => {

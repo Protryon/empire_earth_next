@@ -218,7 +218,7 @@ pub mod game {
             self.0.uc(op, class, unit, a, b, c, f)
         }
         fn uc_typed(&mut self, op: crate::units::uc_body::UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(&mut self.0.scratch, op)
+            crate::units::uc_scratch_view::run_typed(&self.0.scratch, op)
         }
     }
 
