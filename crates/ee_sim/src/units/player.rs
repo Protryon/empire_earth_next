@@ -370,14 +370,77 @@ pub trait PlayerHost {
         io.i[..args.len()].copy_from_slice(args);
         (self.call(op, &mut io), io)
     }
-    /// Snapshot of unit `unit` for player bookkeeping (`EE_UNITS_PLAYER_UNIT_INFO`).
+    fn next_unit(&mut self, previous: i64) -> i64 {
+        super::player_units::UnitQuery::Next { player: self.live().player as u64, previous: previous as u64 }
+            .read(|_, unit| unit as i64)
+            .unwrap_or(0)
+    }
+    fn next_complex(&mut self, previous: i64) -> i64 {
+        #[cfg(not(test))]
+        return super::player_body::next_complex_unit(
+            &mut super::group_host::GameGroups,
+            self.live().player as u64,
+            previous as u64,
+        ) as i64;
+        #[cfg(test)]
+        panic!("no complex iterator for {previous}");
+    }
+    fn player_count(&mut self) -> i64 {
+        self.live().read(super::player_views::Players)
+    }
+    fn player_id(&mut self) -> i64 {
+        with_player(self.live().player as u64, |pl| i64::from(pl.raw_id())).unwrap_or(0)
+    }
+    fn player_at(&mut self, index: i64) -> i64 {
+        self.live().read(super::player_views::PlayerAt(index))
+    }
+    fn swapped_out(&mut self, unit: u64) -> bool {
+        #[cfg(not(test))]
+        return crate::app::active::swap_kind(unit) == 3;
+        #[cfg(test)]
+        panic!("no swap for {unit}");
+    }
+    fn queue_tech(&mut self, unit: u64, i: usize) -> i32 {
+        super::player_units::UnitQuery::Unit(unit)
+            .read(|w, h| crate::world::UnitView::from_world_handle(w, h)?.build_queue_technology(i))
+            .flatten()
+            .unwrap_or(0) as i32
+    }
+    fn pending_population(&mut self) -> i32 {
+        self.live().read(super::player_views::PendingPopulation)
+    }
+    fn set_contains(&mut self, set: i32, t: u32) -> bool {
+        self.live().read(super::player_views::InSet(set, t))
+    }
+    fn container_category(&mut self, unit: u64) -> i32 {
+        super::player_units::UnitQuery::Unit(unit)
+            .read(|w, h| Some(crate::world::UnitView::from_world_handle(w, h)?.class_in(w)?.category() as i32))
+            .flatten()
+            .unwrap_or(0)
+    }
+    fn complex_values(&mut self, unit: u64) -> [i32; 2] {
+        super::player_units::UnitQuery::Unit(unit)
+            .read(|w, h| {
+                crate::world::UnitView::from_world_handle(w, h)
+                    .map(|u| [u.complex_fields().mFlightTime, u.power() as i32])
+            })
+            .flatten()
+            .unwrap_or_default()
+    }
+    fn generate(&mut self) -> f32 {
+        #[cfg(not(test))]
+        return super::uc_view::physics_generate();
+        #[cfg(test)]
+        panic!("test requested the live random stream")
+    }
+    /// Snapshot of unit `unit` for player bookkeeping.
     fn unit_info(&mut self, _unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
         crate::units::player_units::EeUnitsPlayerUnit::default()
     }
     /// Resolve one link and its bookkeeping record. The next link must be read
     /// after any intervening callback that could change the owner's unit list.
     fn next_unit_info(&mut self, previous: i64) -> Option<(i64, crate::units::player_units::EeUnitsPlayerUnit)> {
-        let unit = self.ask(crate::units::player_units::EE_UNITS_PLAYER_NEXT_UNIT, &[previous]);
+        let unit = self.next_unit(previous);
         (unit != 0).then(|| (unit, self.unit_info(unit as u64)))
     }
     /// Moves patrol goals referencing any group in `old` onto `town`'s patrol group and dereferences `old` (through
