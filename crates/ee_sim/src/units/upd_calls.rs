@@ -160,11 +160,11 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
             crate::units::ucn_noted::ee_units_ucn_nearest_target_building(ch, a as u64) as i64
         }
         EE_UNITS_ACT_RETURN_TO_AIRPORT => {
-            crate::units::uca_air::air_animal_return(&mut crate::units::uca_air::game::GameA::default(), ch, uh);
+            crate::units::uca_air::air_animal_return(&mut crate::units::uc_body::game::Game::default(), ch, uh);
             0
         }
         EE_UNITS_UPD_X_AIR_ANIMAL_DEATH_ROLL => {
-            crate::units::uca_air::air_animal_death_roll(&mut crate::units::uca_air::game::GameA::default(), ch, uh);
+            crate::units::uca_air::air_animal_death_roll(&mut crate::units::uc_body::game::Game::default(), ch, uh);
             0
         }
         EE_UNITS_UPD_X_LANDABLE => {
@@ -174,15 +174,15 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
             r
         }
         EE_UNITS_UPD_X_HELICOPTER_PATH => {
-            crate::units::uca_air::helicopter_path(&mut crate::units::uca_air::game::GameA::default(), ch, uh);
+            crate::units::uca_air::helicopter_path(&mut crate::units::uc_body::game::Game::default(), ch, uh);
             0
         }
         EE_UNITS_ACT_AIR_ANIMAL_PATH => {
-            crate::units::uca_air::air_animal_path(&mut crate::units::uca_air::game::GameA::default(), ch, uh);
+            crate::units::uca_air::air_animal_path(&mut crate::units::uc_body::game::Game::default(), ch, uh);
             0
         }
         EE_UNITS_UPD_X_SPACESHIP_HOLDING => {
-            crate::units::uca_air::spaceship_holding(&mut crate::units::uca_air::game::GameA::default(), ch, uh);
+            crate::units::uca_air::spaceship_holding(&mut crate::units::uc_body::game::Game::default(), ch, uh);
             0
         }
         EE_UNITS_ACT_FLY_OFF_MAP => {

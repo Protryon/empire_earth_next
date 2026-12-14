@@ -231,6 +231,8 @@ fn a_gate_edit_sets_both_fields_and_height_preserves_negative_zero() {
     assert!(fields.mIsTinted);
     assert_eq!(fields.mGateDirection, 3);
     assert_eq!(fields.mHeight.to_bits(), (-0.0f32).to_bits());
+    UnitEdit::FlightHeight(0.0).apply_in(&mut world, handle).unwrap();
+    assert_eq!(world.units().get(id).unwrap().complex.mHeight.to_bits(), 0f32.to_bits());
 }
 
 #[test]

@@ -31,7 +31,6 @@ use crate::units::uc_create::*;
 use crate::units::uc_media::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::uca_air::*;
 use crate::units::ucb_gate::*;
 use crate::units::ucb_release::*;
 use crate::units::ucg_ground::*;
@@ -375,10 +374,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UCP_TILE_SEEN
         | EE_UNITS_UCP_CONVERSION_EVENT
         | EE_UNITS_UCP_RESEARCH_NODE
-        | EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT
-        | EE_UNITS_UCA_HOME_LOAD => {
+        | EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
             enum LinkedData {
-                Home(u64),
                 Death { owner: u32, death: u64, tx: i32, ty: i32 },
                 Visibility { seen: bool, player: u64 },
                 Conversion { player: u64, tile: (i32, i32), from: (i32, i32) },
@@ -394,9 +391,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                         let id = w.unit_classes().by_handle(class)?.links.mDeathClass;
                         let death = id.and_then(|id| w.class(id)).map_or(0, |k| k.as_handle());
                         LinkedData::Death { owner, death, tx: unit.rts.mTileX, ty: unit.rts.mTileY }
-                    }
-                    EE_UNITS_UCA_HOME_LOAD => {
-                        LinkedData::Home(w.units().handle_of_opt(source.and_then(|u| u.complex.mHomeBase)))
                     }
                     EE_UNITS_UCP_TILE_SEEN => {
                         let player = source.and_then(|u| u.rts.mPlayer);
@@ -429,11 +423,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                         (0, (tx as u32 as i64) | ((ty as u32 as u64 as i64) << 32), owner as i32 as i64 * 2),
                         None,
                     );
-                    0
-                }
-                LinkedData::Home(home) => {
-                    use crate::units::{cu_body::game::ee_units_cu_body, cu_cargo::EE_UNITS_CU_DO_LOAD_CARGO};
-                    ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, p(home), unit as i64, 1, 0);
                     0
                 }
                 // A player under construction can be staged outside the owned slots.
@@ -749,15 +738,13 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // the goals' members (EEUnitAI.cpp's one-call bodies)
         EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
-        EE_UNITS_UC_GOAL_LOCATION | EE_UNITS_UCA_GOAL_LOCATION => point(EE_UNITS_GOAL_LOCATION, a, 0, f),
+        EE_UNITS_UC_GOAL_LOCATION => point(EE_UNITS_GOAL_LOCATION, a, 0, f),
         EE_UNITS_UCS_GOAL_LOCATION => point(EE_UNITS_GOAL_LOCATION, state(), 0, f),
-        EE_UNITS_UC_R_GOAL_DESTINATION | EE_UNITS_UCX_DESTINATION | EE_UNITS_UCA_DESTINATION => {
-            point(EE_UNITS_GOAL_DESTINATION, a, unit, f)
-        }
+        EE_UNITS_UC_R_GOAL_DESTINATION | EE_UNITS_UCX_DESTINATION => point(EE_UNITS_GOAL_DESTINATION, a, unit, f),
         EE_UNITS_UC_GOAL_KIND => i64::from(kind(a)),
         EE_UNITS_UC_ATTACK_TARGET => attack_of(cast(a, K::kGoalAttackUnit)).target as i64,
         EE_UNITS_UCS_ATTACK_TARGET => attack_of(state()).target as i64,
-        EE_UNITS_UCA_ATTACK_TARGET => attack_of(a).target as i64,
+
         EE_UNITS_UCP_CONVERSION_TARGET => attack_of(cast(state(), K::kGoalAttackUnit)).target as i64,
         EE_UNITS_UC_GOAL_SUITS => i64::from(call(EE_UNITS_GOAL_SUITS, a, b as u64, 0) != 0),
         EE_UNITS_UC_GOAL_CLONE => call(EE_UNITS_GOAL_CLONE, a, 0, u64::from(crate::units::goal_obj::goal_b1c(a))),
@@ -798,48 +785,15 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             call(EE_UNITS_GOAL_WORK, state(), unit, 0);
             0
         }
-        EE_UNITS_UCA_GOAL_STEP => {
-            call(EE_UNITS_GOAL_STEP, a, unit, 0);
-            0
-        }
-        EE_UNITS_UCA_GOAL_START_ACTION => call(EE_UNITS_GOAL_START_ACTION, a, 0, 0) as i32 as i64,
-        EE_UNITS_UCA_SET_ATTACK_TARGET => {
-            call(EE_COMBAT_GOAL_SET_TARGET, a, b as u64, 0);
-            0
-        }
-        EE_UNITS_UCA_GOAL_B1C => i64::from(crate::units::goal_obj::goal_b1c(a)),
         EE_UNITS_UCB_EXPLORE_CAST => cast(a, K::kGoalExplore) as i64,
         EE_UNITS_UCB_ATTACK_CAST => cast(a, K::kGoalAttackUnit) as i64,
-        EE_UNITS_UCB_HAS_LOCATION | EE_UNITS_UCA_HAS_LOCATION => has_location(a),
-        EE_UNITS_UCA_GOAL_CAST => {
-            if a != 0 && i64::from(kind(a)) == b as u8 as i64 {
-                a as i64
-            } else {
-                0
-            }
-        }
-        EE_UNITS_UCA_LOCATION_POINT => {
-            let at = ee_units_goal_location_point_any(a);
-            f[..3].copy_from_slice(&[at.x, at.y, at.z]);
-            0
-        }
-        EE_UNITS_UCA_PATROL_TILE_X => {
-            let target = call(EE_UNITS_GOAL_PATROL_TARGET, a, 0, 0) as u64;
-            with_unit(target, |u| u.rts.mTileX as i64).unwrap_or(0)
-        }
-        EE_UNITS_UCA_PATROL_TILE_Y => {
-            let target = call(EE_UNITS_GOAL_PATROL_TARGET, a, 0, 0) as u64;
-            with_unit(target, |u| u.rts.mTileY as i64).unwrap_or(0)
-        }
+        EE_UNITS_UCB_HAS_LOCATION => has_location(a),
         // the new goals (EEUGRust::New*)
         EE_UNITS_UC_NEW_LOCATION => {
             ee_units_goal_new_location(false, f[0], f[1], f[2], true, false, 0.0, false, 0) as i64
         }
         EE_UNITS_UC_NEW_LOCATION_2D => {
             ee_units_goal_new_location(false, f[0], f[1], 0.0, true, false, 0.0, false, 0) as i64
-        }
-        EE_UNITS_UCA_NEW_LOCATION => {
-            ee_units_goal_new_location(b != 0, f[0], f[1], f[2], true, false, 0.0, false, 0) as i64
         }
         EE_UNITS_UC_NEW_GATHER => {
             ee_units_goal_new_io(K::kGoalGather as u8, true, EE_UNITS_GOAL_NEW_GATHER, a, 0, None) as i64
@@ -851,8 +805,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UCG_NEW_UNLOAD_TRANSPORT | EE_UNITS_UCB_NEW_UNLOAD_TRANSPORT => new_unload(other, b, c),
         EE_UNITS_UCS_ATTACK_GROUND | EE_UNITS_UCB_R_ATTACK_GROUND => set_goal(unit, new_ground(f, false)),
-        EE_UNITS_UCA_ATTACK_GROUND_GOAL => set_goal(unit, new_ground(f, crate::units::goal_obj::goal_b1c(a))),
-        EE_UNITS_UCA_SET_GOAL => set_goal(unit, a),
+
         // the unit's Rust bodies on a goal's answer
         EE_UNITS_UC_ADD_BUILD_TARGET => {
             use crate::units::{cu_body::game::ee_units_cu_body, cu_cargo::EE_UNITS_CU_DO_ADD_BUILD_TARGET};
@@ -1069,7 +1022,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_R_CONTINENT_AT_TILE => Game.continent_at(b as i32 as i32, c as i32 as i32) as i64,
-        EE_UNITS_UC_R_MAP_TILE_AT_TILE | EE_UNITS_UC_GET_TILE | EE_UNITS_UCA_GET_TILE | EE_UNITS_UCB_MAP_TILE => {
+        EE_UNITS_UC_R_MAP_TILE_AT_TILE | EE_UNITS_UC_GET_TILE | EE_UNITS_UCB_MAP_TILE => {
             let map = Game.map();
             Game.map_tile(map, b as i32 as i32, c as i32 as i32) as i64
         }
@@ -1102,15 +1055,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let target = attack_of(state()).target;
             i64::from(ee_units_ucs_call(EE_UNITS_UCS_DO_ON_TARGET_TILES, (0, unit), target, None) != 0)
         }
-        EE_UNITS_UCS_FIND_DROP | EE_UNITS_UCA_FIND_DROP => {
+        EE_UNITS_UCS_FIND_DROP => {
             let mut at = [f[0], f[1], f[2]];
             let target = crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, &mut at);
             f[..3].copy_from_slice(&at);
             target as i64
-        }
-        EE_UNITS_UCA_HIT_DISTANCE => {
-            f[0] = crate::combat::cg_query::cgq_hit_distance_squared(unit, a, -10000.0, -10000.0);
-            0
         }
         EE_UNITS_UCB_FACING_QUARTER_AT => {
             crate::units::ucn_noted::ee_units_ucn_facing(2, b as i32 as i32, c as i32 as i32) as i32 as i64
@@ -1137,10 +1086,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, k);
             let alive = with_unit(a, |u| u.unit.mHitPoints > 0).unwrap_or(false);
             i64::from(land != 0 && alive && crate::units::uu_ffi::ee_units_uu_targetable(0, k, 0) != 0)
-        }
-        EE_UNITS_UCA_STATS_SCALE => {
-            f[0] = crate::units::rec::with_unit_stats(unit, |s| s.mScale)?;
-            0
         }
         // the players' tech trees (tech_view.rs: `mTechnologies->Get(id)`)
         EE_UNITS_UC_FARM_TYPE => {
