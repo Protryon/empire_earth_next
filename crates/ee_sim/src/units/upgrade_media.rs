@@ -257,25 +257,20 @@ impl crate::World {
 
 // ---- the game's host (EEUnitClassUpgrade.cpp)
 
-/// The entry point's operations.
-pub const EE_UNITS_UPGRADE_MEDIA_SET: i32 = 0;
-pub const EE_UNITS_UPGRADE_MEDIA_LOAD: i32 = 1;
-pub const EE_UNITS_UPGRADE_MEDIA_UNLOAD: i32 = 2;
-pub const EE_UNITS_UPGRADE_MEDIA_DESTROY: i32 = 3;
-pub const EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS: i32 = 4;
-pub const EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS: i32 = 5;
-pub const EE_UNITS_UPGRADE_MEDIA_ACKNOWLEDGE_SOUND: i32 = 6;
-pub const EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND: i32 = 7;
+/// A full class load includes all six sounds and the model. On-demand
+/// requests carry the player's chosen subset instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    Load(i32),
+    Unload,
+    LoadButtons,
+    UnloadButtons,
+}
 
-/// The host's operations (`ee_units_upgrade_host`).
-pub const EE_UNITS_UPGRADE_OP_SOUND_LOAD: i32 = 1;
-pub const EE_UNITS_UPGRADE_OP_SOUND_UNLOAD: i32 = 2;
-pub const EE_UNITS_UPGRADE_OP_MODEL_LOAD: i32 = 3;
-pub const EE_UNITS_UPGRADE_OP_MODEL_UNLOAD: i32 = 4;
-pub const EE_UNITS_UPGRADE_OP_DATABASE_ENTER: i32 = 13;
-pub const EE_UNITS_UPGRADE_OP_DATABASE_LEAVE: i32 = 14;
-pub const EE_UNITS_UPGRADE_OP_UPGRADE_ENTER: i32 = 15;
-pub const EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE: i32 = 16;
+pub const EE_UNITS_UPGRADE_MEDIA_LOAD: Request = Request::Load(0x7f);
+pub const EE_UNITS_UPGRADE_MEDIA_UNLOAD: Request = Request::Unload;
+pub const EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS: Request = Request::LoadButtons;
+pub const EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS: Request = Request::UnloadButtons;
 
 #[cfg(not(test))]
 pub mod game {
@@ -323,6 +318,7 @@ pub mod game {
     struct Game {
         upgrade: StatsHandle,
         player: u64,
+        guard: Option<(Lock, ee_base::ts::safe::SectionGuard)>,
     }
 
     impl Game {
@@ -350,23 +346,10 @@ pub mod game {
             });
         }
 
-        fn op(&mut self, op: i32, object: u64) -> i32 {
-            match op {
-                EE_UNITS_UPGRADE_OP_SOUND_LOAD => (crate::host::game().ee_units_snd_media)(object, true),
-                EE_UNITS_UPGRADE_OP_SOUND_UNLOAD => {
-                    (crate::host::game().ee_units_snd_media)(object, false);
-                    0
-                }
-                EE_UNITS_UPGRADE_OP_MODEL_LOAD => {
-                    (crate::host::game().ee_units_media_load)(object, true);
-                    0
-                }
-                EE_UNITS_UPGRADE_OP_MODEL_UNLOAD => {
-                    (crate::host::game().ee_units_media_load)(object, false);
-                    0
-                }
-                _ => (crate::host::game().ee_units_upgrade_host)(op),
-            }
+        fn live(upgrade: StatsHandle, player: u64) -> Option<Self> {
+            let h = Self { upgrade, player, guard: None };
+            h.snapshot()?;
+            Some(h)
         }
     }
 
@@ -391,17 +374,26 @@ pub mod game {
         }
         fn load(&mut self, kind: Media, object: u64) -> i32 {
             match kind {
-                Media::Sound => self.op(EE_UNITS_UPGRADE_OP_SOUND_LOAD, object),
-                Media::Model => self.op(EE_UNITS_UPGRADE_OP_MODEL_LOAD, object),
+                Media::Sound => (crate::host::game().ee_units_snd_media)(object, true),
+                Media::Model => {
+                    (crate::host::game().ee_units_media_load)(object, true);
+                    0
+                }
                 Media::Button => button(object, true),
             }
         }
         fn unload(&mut self, kind: Media, object: u64) {
             match kind {
-                Media::Sound => self.op(EE_UNITS_UPGRADE_OP_SOUND_UNLOAD, object),
-                Media::Model => self.op(EE_UNITS_UPGRADE_OP_MODEL_UNLOAD, object),
-                Media::Button => button(object, false),
-            };
+                Media::Sound => {
+                    (crate::host::game().ee_units_snd_media)(object, false);
+                }
+                Media::Model => {
+                    (crate::host::game().ee_units_media_load)(object, false);
+                }
+                Media::Button => {
+                    button(object, false);
+                }
+            }
         }
         fn templates(&mut self, load: bool) {
             // `ee_screens_aem_template_media(&gAEManager, t, load)` (units round 21: was the host's case)
@@ -429,20 +421,17 @@ pub mod game {
             }
         }
         fn enter(&mut self, lock: Lock) {
-            let op = if lock == Lock::Database {
-                EE_UNITS_UPGRADE_OP_DATABASE_ENTER
-            } else {
-                EE_UNITS_UPGRADE_OP_UPGRADE_ENTER
+            debug_assert!(self.guard.is_none());
+            let game = crate::host::game();
+            let section = match lock {
+                Lock::Database => &game.upgrade_database,
+                Lock::Upgrade => &game.upgrade_buttons,
             };
-            self.op(op, 0);
+            self.guard = Some((lock, section.lock()));
         }
         fn leave(&mut self, lock: Lock) {
-            let op = if lock == Lock::Database {
-                EE_UNITS_UPGRADE_OP_DATABASE_LEAVE
-            } else {
-                EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE
-            };
-            self.op(op, 0);
+            let (held, _guard) = self.guard.take().expect("upgrade lock held");
+            debug_assert_eq!(held, lock);
         }
         fn sleep(&mut self) {
             ee_base::plat_core::time::PlatSleep(1);
@@ -454,29 +443,35 @@ pub mod game {
         crate::world::game_hooks::with_world_mut(|w| w.upgrade_sound(upgrade, selection, index))
     }
 
-    /// `EEUnitClassUpgrade`'s media members (`op` an `EE_UNITS_UPGRADE_MEDIA_*`; `arg` the slot, the flags or the
-    /// sound's index; `value` the setter's object): the sounds' getters answer the sound.
-    pub fn ee_units_upgrade_media(upgrade: u64, op: i32, arg: i32, player: u64, value: u64) -> u64 {
-        let Some(upgrade) = StatsHandle::from_u64(upgrade) else {
-            return 0;
-        };
-        if matches!(op, EE_UNITS_UPGRADE_MEDIA_ACKNOWLEDGE_SOUND | EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND) {
-            return sound(upgrade.raw_u64(), op == EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, arg);
+    pub fn create_upgrade(class: u64) -> u64 {
+        let id = crate::world::unit_class::class_id_of_handle(class);
+        let handle = crate::world::unit_class_upgrade::new_upgrade(id);
+        crate::units::uc_rest::game::call(crate::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT, (0, 0), (handle, 0, 0));
+        handle
+    }
+
+    pub fn destroy_upgrade(upgrade: u64) {
+        let Some(handle) = StatsHandle::from_u64(upgrade) else { return };
+        if let Some(mut h) = Game::live(handle, 0) {
+            destroy(&mut h);
         }
-        let mut h = Game { upgrade, player };
-        if h.snapshot().is_none() {
-            return 0;
-        };
-        match op {
-            EE_UNITS_UPGRADE_MEDIA_SET => set(&mut h, arg as usize, value),
-            EE_UNITS_UPGRADE_MEDIA_LOAD => load_media(&mut h, arg),
-            EE_UNITS_UPGRADE_MEDIA_UNLOAD => unload_media(&mut h),
-            EE_UNITS_UPGRADE_MEDIA_DESTROY => destroy(&mut h),
-            EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS => load_buttons(&mut h),
-            EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS => unload_buttons(&mut h),
-            _ => {}
+        drop(crate::world::unit_class_upgrade::remove_upgrade(upgrade));
+    }
+
+    pub(crate) fn set_slot(upgrade: StatsHandle, slot: usize, value: u64) {
+        if let Some(mut h) = Game::live(upgrade, 0) {
+            set(&mut h, slot, value);
         }
-        0
+    }
+
+    pub fn player_media(upgrade: u64, player: u64, request: Request) {
+        let Some(mut h) = StatsHandle::from_u64(upgrade).and_then(|u| Game::live(u, player)) else { return };
+        match request {
+            Request::Load(flags) => load_media(&mut h, flags),
+            Request::Unload => unload_media(&mut h),
+            Request::LoadButtons => load_buttons(&mut h),
+            Request::UnloadButtons => unload_buttons(&mut h),
+        }
     }
 }
 
@@ -491,6 +486,7 @@ mod tests {
         busy: [bool; 2],
         log: Vec<String>,
         failing: u64,
+        held: Option<Lock>,
     }
 
     impl MediaHost for Fake {
@@ -525,8 +521,12 @@ mod tests {
         fn class_media(&mut self, load: bool, buttons: bool) {
             self.log.push(format!("class {load} {buttons}"));
         }
-        fn enter(&mut self, _lock: Lock) {}
-        fn leave(&mut self, _lock: Lock) {}
+        fn enter(&mut self, lock: Lock) {
+            assert!(self.held.replace(lock).is_none());
+        }
+        fn leave(&mut self, lock: Lock) {
+            assert_eq!(self.held.take(), Some(lock));
+        }
         fn sleep(&mut self) {
             self.busy = [false; 2];
         }

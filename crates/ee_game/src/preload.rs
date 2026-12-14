@@ -65,7 +65,7 @@ pub fn set_unit_class_media(player: P, unit_type: i64) {
 }
 
 #[cfg(not(test))]
-fn player_media(player: P, unit_type: i64, media_op: i32) {
+fn player_media(player: P, unit_type: i64, media_op: ee_sim::units::upgrade_media::Request) {
     // SAFETY: `player` is a live `EEPlayer*`
     {
         ee_sim::units::host_fwd::player_class_media(player as u64, unit_type as i32, media_op);
@@ -73,7 +73,7 @@ fn player_media(player: P, unit_type: i64, media_op: i32) {
 }
 
 #[cfg(test)]
-fn player_media(_player: P, _unit_type: i64, _media_op: i32) {
+fn player_media(_player: P, _unit_type: i64, _media_op: ee_sim::units::upgrade_media::Request) {
     panic!("no C++ in the tests (player_media)")
 }
 

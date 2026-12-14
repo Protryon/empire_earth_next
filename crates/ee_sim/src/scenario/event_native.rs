@@ -21,10 +21,6 @@ pub fn set_events_enabled(enabled: bool) {
     with_table(|table| table.set_events_enabled(enabled));
 }
 
-/// The upgrade calls of `ee_units_upgrade_call` (EEUnitClass.cpp).
-const UPGRADE_MEDIA_SET: i32 = 0;
-const UPGRADE_COPY_LEVELS: i32 = 1;
-
 fn f(bits: i64) -> f32 {
     f32::from_bits(bits as u32)
 }
@@ -42,21 +38,35 @@ fn complex_of(u: i64) -> i64 {
     })
 }
 
-/// `EEPlayerClassStats(player, class)`: the player's upgrade of class `class` (0 past the classes or without one).
-fn class_stats(player: i64, class: i64) -> u64 {
-    let count = crate::world::unit_class::class_table_len() as u32;
-    if (class as u32) < count {
-        crate::units::player_upgrades::at(player as u64, class as u32 as usize)
-    } else {
-        0
+enum UpgradeSource {
+    PlayerClass { player: u64, class: usize },
+    Handle(u64),
+}
+
+impl UpgradeSource {
+    /// Resolve the class bound, player slot and live upgrade under a single borrow.
+    /// Release it before changing media or applying levels to a possibly identical target.
+    fn read<R>(self, visit: impl FnOnce(crate::ids::StatsHandle, &crate::world::UnitClassUpgrade) -> R) -> Option<R> {
+        crate::scenario::world_views::read_world(|w| {
+            let handle = match self {
+                Self::PlayerClass { player, class } => {
+                    if player == 0 || class >= w.unit_classes().len() {
+                        return None;
+                    }
+                    *w.player_by_handle(player)?.objects.upgrades.get(class)?
+                }
+                Self::Handle(handle) => handle,
+            };
+            Some(visit(crate::ids::StatsHandle::from_u64(handle)?, w.upgrade(handle)?))
+        })
     }
 }
 
 /// The player's class setter `slot` (`EEPlayer::SetClass*`: the upgrade's media slot set, when it has one).
 fn set_class_media(player: i64, class: i64, slot: usize, value: i64) -> i64 {
-    let up = class_stats(player, class);
-    if up != 0 {
-        (crate::host::game().ee_units_upgrade_call)(UPGRADE_MEDIA_SET, [up, value as u64], slot as i32);
+    let source = UpgradeSource::PlayerClass { player: player as u64, class: class as u32 as usize };
+    if let Some(handle) = source.read(|handle, _| handle) {
+        crate::units::upgrade_media::game::set_slot(handle, slot, value as u64);
     }
     0
 }
@@ -146,7 +156,7 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
         // EEMedia::Get(a0) as an EEGraphicObject* (its first base: the same address)
         EE_SCENARIO_EV_MEDIA => (crate::host::game().ee_screenscpp_aec_media_at)(a[0] as u32 as u64) as i64,
         EE_SCENARIO_EV_UPGRADE_MODEL => {
-            crate::world::unit_class_upgrade::with_upgrade(a[0] as u64, |u| u.model_handle() as i64).unwrap_or(0)
+            UpgradeSource::Handle(a[0] as u64).read(|_, u| u.model_handle() as i64).unwrap_or(0)
         }
         EE_SCENARIO_EV_SWAP_GRAPHIC => {
             use crate::units::cu_life::EE_UNITS_CU_DO_SWAP_GRAPHIC;
@@ -204,7 +214,13 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
         }
         EE_SCENARIO_EV_UNIT_SET => crate::app::unit_sets::set_handle(a[0] as u32 as usize) as i64,
         EE_SCENARIO_EV_COPY_LEVELS => {
-            (crate::host::game().ee_units_upgrade_call)(UPGRADE_COPY_LEVELS, [a[0] as u64, a[1] as u64], 0);
+            use crate::world::unit_class_upgrade::with_upgrade_and_classes_mut;
+            if let Some(levels) = UpgradeSource::Handle(a[0] as u64).read(|_, u| u.levels) {
+                with_upgrade_and_classes_mut(a[1] as u64, |upgrade, classes| {
+                    let mut target = crate::units::improvement::Record { upgrade, classes, file: () };
+                    crate::units::improvement::copy_levels_to(&mut target, &levels);
+                });
+            }
             0
         }
         EE_SCENARIO_EV_REPLACE_QUEUED => {
