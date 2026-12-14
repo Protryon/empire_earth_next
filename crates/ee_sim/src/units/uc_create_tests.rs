@@ -172,7 +172,7 @@ fn a_dying_unit_spawns_plays_and_stops() {
     assert!(h.notices.contains(&CreationEvent::Attach { unit: 2, effect: 8, keep: false }));
     assert_eq!(h.sounds_played, [(7, [0.5, 0.25, 1.])]);
     assert_eq!(h.animations, [(2, 4)]);
-    assert_eq!(*h.ops().last().unwrap(), EE_UNITS_UC_DROP_PATH);
+    assert_eq!(h.path_drops, [(2, h.log.len(), h.edits.len())]);
 }
 
 #[test]

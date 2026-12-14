@@ -51,10 +51,6 @@ pub(crate) fn fwd_view(
     {
         let v = match (kind, op) {
             // the class host's (every kind's host passes them on)
-            (_, EE_UNITS_UC_DROP_PATH) => {
-                crate::units::waypoints::ee_units_waypoints_drop(unit);
-                0
-            }
             (_, EE_UNITS_UC_R_CAN_REACH) => i64::from(ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, u, o, 0) != 0),
             (_, EE_UNITS_UC_R_FACES_POINT) => {
                 i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
@@ -86,10 +82,6 @@ pub(crate) fn fwd_view(
                 0
             }
             // the one-call statements of round 17 (fork B): the members' Rust bodies, as the members called them
-            (_, EE_UNITS_UC_HEAL_IN_RANGE) => {
-                let target = crate::combat::goal_heal::ee_combat_heal_target(a);
-                i64::from(crate::combat::cg_query::cgq_heal_in_range(unit, target))
-            }
             (_, EE_UNITS_UC_R_HEIGHT_AT) => {
                 f[0] = crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, f[0], f[1], f[2]);
                 0

@@ -805,7 +805,7 @@ pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         s.h.play_animation(s.unit, 4);
     }
     s.h.edit_unit(s.unit, UnitEdit::DisableCommands);
-    s.s(EE_UNITS_UC_DROP_PATH);
+    s.h.drop_unit_path(unit);
 }
 
 /// `FindSafeLocation(unit)`: a computer player's unit sent to an escape point, when one is found.
@@ -817,7 +817,7 @@ pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
         return;
     };
     let mut s = S { h, class, unit };
-    s.s(EE_UNITS_UC_DROP_PATH);
+    s.h.drop_unit_path(unit);
     let goal = s.h.new_location_2d(point);
     s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
     s.h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE);
@@ -830,7 +830,7 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
     let mut s = S { h, class, unit };
     if s.h.current_goal(s.unit) == 0 {
         s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(0));
-        s.s(EE_UNITS_UC_DROP_PATH);
+        s.h.drop_unit_path(unit);
         let [x, y] = s.h.tile_coords(s.unit).map(|v| v as f32 + 0.5);
         let z = if s.s(EE_UNITS_UC_CAN_FLY) == 1 { s.h.flight_height(unit) } else { s.h.unit_ground_height(unit) };
         let goal = s.h.new_location([x, y, z]);
