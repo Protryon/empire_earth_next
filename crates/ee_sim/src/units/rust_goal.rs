@@ -1695,7 +1695,7 @@ impl BuildHost for OpHost<'_> {
     }
     fn next_free_tile(&mut self, unit: u64, target: u64) -> Option<[f32; 3]> {
         let mut p = [0.0; 3];
-        crate::units::uu_direct::spot(2, unit, target, &mut p).then_some(p)
+        crate::units::uu_direct::find_next_free_tile(unit, target, &mut p).then_some(p)
     }
     fn cancel_foundation(&mut self, outer: u64, worker: u64, node: u64) {
         self.op_ints(GoalOp::CancelFoundation, outer, worker, &[node as i64]);
@@ -1853,7 +1853,7 @@ impl GatherHost for OpHost<'_> {
         (tiles[0][0], tiles[0][1])
     }
     fn resource_spot(&mut self, unit: u64, resource: u64, out: &mut [f32; 3]) -> bool {
-        crate::units::uu_direct::spot(1, unit, resource, out)
+        crate::units::uu_direct::find_resource_spot(unit, resource, out)
     }
     fn next_resource(&mut self, unit: u64, resource: u64, kind: i32, passed: &[u64]) -> u64 {
         let mut io = EeUnitsGoalIo { list: passed.to_vec(), ..Default::default() };
@@ -1864,7 +1864,7 @@ impl GatherHost for OpHost<'_> {
         self.op_ints(GoalOp::FindStorage, unit, 0, &[i64::from(new)]) as u64
     }
     fn free_tile(&mut self, unit: u64, storage: u64, out: &mut [f32; 3]) -> bool {
-        crate::units::uu_direct::spot(2, unit, storage, out)
+        crate::units::uu_direct::find_next_free_tile(unit, storage, out)
     }
     fn tile_height(&mut self, unit: u64) -> f32 {
         read_unit(unit, |u| u.tile().expect("a unit's tile").height())

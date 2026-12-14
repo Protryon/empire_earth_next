@@ -87,7 +87,7 @@ pub(crate) mod game {
             crate::units::cu_view::UnitEdit::ResourceAmount(0).apply(unit);
         }
         fn free_spot(&mut self, unit: u64, tree: u64) -> bool {
-            crate::units::uu_note::gather_spot(|spot| crate::units::uu_ffi::spot(1, unit, tree, spot))
+            crate::units::uu_note::gather_spot(|spot| crate::units::uu_ffi::find_resource_spot(unit, tree, spot))
         }
         fn animal(&mut self, resource: u64) -> bool {
             rec::with_unit_class(resource, |_, cls| cls.fields.mFamily == 0x11).unwrap_or(false)
