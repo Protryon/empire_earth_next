@@ -1199,8 +1199,7 @@ pub(crate) fn mff_write_bool(file: usize, value: bool) -> i64 {
 
 pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
     use ee_sim::units::ucb_gate::{self, game::GameG};
-    let Some(dir) = ucb_gate::find_gate_wall(&mut GameG::default(), geometry::WALL_TILE.get()).filter(|d| *d >= 0)
-    else {
+    let Some(dir) = ucb_gate::find_gate_wall(&mut GameG, geometry::WALL_TILE.get()).filter(|d| *d >= 0) else {
         return false;
     };
     *direction.0 = dir as i32;

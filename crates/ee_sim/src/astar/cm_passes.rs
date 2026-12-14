@@ -135,6 +135,16 @@ impl Fill {
 /// the registered record while a fill runs, so no reference to it may live then).
 struct Cm(NonNull<EeAStarCmRecord>);
 
+/// Publish a restored town or herd under a fresh serial before its owner
+/// adds it to the player list. No area borrow spans table insertion.
+#[cfg(not(test))]
+pub(crate) fn register_player_area(handle: u64) {
+    let mut cm = Cm::registered().expect("live continent manager");
+    let serial = cm.new_serial();
+    objects::with_area(handle, |area, _| area.serial = serial).expect("live town or herd");
+    cm.add_area(handle);
+}
+
 impl Cm {
     /// The registered record (none before the game made it).
     fn registered() -> Option<Cm> {

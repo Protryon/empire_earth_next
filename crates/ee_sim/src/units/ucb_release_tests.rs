@@ -122,17 +122,14 @@ fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
 
 #[test]
 fn an_airport_faces_its_quarter() {
-    let mut h = Mock::default()
-        .unit_type(UNIT_TYPE_AIRPORT)
-        .answer(EE_UNITS_UCB_FACING_QUARTER, 2)
-        .answer(EE_UNITS_UCB_RESOURCE_TYPE, 1);
+    let mut h = Mock::default().unit_type(UNIT_TYPE_AIRPORT).answer(EE_UNITS_UCB_FACING_QUARTER, 2);
     unit_created(&mut h, 1, 2);
     assert_eq!(h.args(EE_UNITS_UCB_SET_BUILT), [(0, 0, 3)]);
-    assert!(h.has(EE_UNITS_UCB_SET_RESOURCE_AMOUNT));
+    assert!(h.edited(2, UnitEdit::ResourceFrom(1)));
     assert!(h.edited(2, UnitEdit::Facing(2)));
     assert!(h.has(EE_UNITS_UC_SET_PHYSICAL_LOCATION));
     // BaseUnitCreated's statements ran before the resource stock
-    assert!(h.edit_at(UnitEdit::HealDelayFrom(1)) <= h.at(EE_UNITS_UCB_SET_RESOURCE_TYPE));
+    assert!(h.edit_at(UnitEdit::HealDelayFrom(1)) <= h.edit_at(UnitEdit::ResourceFrom(1)));
 }
 
 #[test]

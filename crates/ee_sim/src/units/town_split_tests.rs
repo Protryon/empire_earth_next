@@ -6,8 +6,9 @@ use std::collections::HashMap;
 struct World {
     context_player: u64,
     towns: Vec<u64>,
-    fields: HashMap<(u64, i32, i64), i64>,
-    log: Vec<(i32, u64, i64, i64)>,
+    fields: HashMap<u64, EeTownFields>,
+    registered: Vec<u64>,
+    deleted: Vec<u64>,
     next: u64,
     readable: bool,
 }
@@ -64,18 +65,34 @@ impl TownSplitHost for &mut World {
         }
         0
     }
-    fn body(&mut self, op: i32, p: u64, a: u64, b: i64, c: i64) -> i64 {
-        self.log.push((op, a, b, c));
-        assert_eq!(p, 0x100);
-        match op {
-            EE_UNITS_PLAYER_BODY_TOWN_NEW => {
-                self.next += 1;
-                self.next as i64
-            }
-            EE_UNITS_PLAYER_BODY_TOWN_READ_AREA => i64::from(self.readable),
-            EE_UNITS_PLAYER_BODY_HULL_POINT => (5 << 32) | 6,
-            _ => *self.fields.get(&(a, op, b)).unwrap_or(&0),
-        }
+    fn fields(&self, town: u64) -> EeTownFields {
+        self.fields[&town]
+    }
+    fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields)) {
+        edit(self.fields.get_mut(&town).unwrap());
+    }
+    fn hull_count(&self, _: u64) -> u32 {
+        1
+    }
+    fn hull_point(&self, _: u64, _: usize) -> (i32, i32) {
+        (5, 6)
+    }
+    fn create(&mut self, player: u64, id: i32) -> u64 {
+        assert_eq!(player, 0x100);
+        self.next += 1;
+        let town = self.next;
+        self.fields.insert(town, EeTownFields { mTownID: id, ..Default::default() });
+        town
+    }
+    fn restore_area(&mut self, _: u64, _: &[u8]) -> bool {
+        self.readable
+    }
+    fn delete(&mut self, town: u64) {
+        self.deleted.push(town);
+        self.fields.remove(&town);
+    }
+    fn register_area(&mut self, town: u64) {
+        self.registered.push(town);
     }
     fn file(&mut self) -> Box<dyn FilePrims + '_> {
         Box::new(NoFile)
@@ -89,9 +106,7 @@ impl TownSplitHost for &mut World {
 #[test]
 fn a_town_is_read_by_slot_of_the_world_player() {
     let mut w = World { towns: vec![0x10, 0], ..Default::default() };
-    w.fields.insert((0x10, EE_UNITS_PLAYER_BODY_TOWN_ID, 0), 42);
-    w.fields.insert((0x10, EE_UNITS_PLAYER_BODY_TOWN_COUNTER, 3), 9);
-    w.fields.insert((0x10, EE_UNITS_PLAYER_BODY_TOWN_NEAR_WATER, 0), 1);
+    w.fields.insert(0x10, EeTownFields { mTownID: 42, mNumWonders: 9, mNearWater: true, ..Default::default() });
     let mut s = TownSplit::new(&mut w);
     let mut io = EeUnitsTownIo::default();
     assert_eq!(s.call(EE_UNITS_TOWN_SLOTS, 1, 0, &mut io), 2);
@@ -106,6 +121,21 @@ fn a_town_is_read_by_slot_of_the_world_player() {
 }
 
 #[test]
+fn repairing_a_saved_slot_replaces_counters_but_keeps_its_continent() {
+    let mut w = World { context_player: 0x100, towns: vec![1], ..Default::default() };
+    w.fields.insert(1, EeTownFields { mContinent: 7, ..Default::default() });
+    let mut s = TownSplit::new(&mut w);
+    let counters = [-1, 12, 13, 14, 15, 16, 17, 18];
+    let mut saved =
+        EeUnitsTownIo { id: 22, counters, near_map_edge: 1, near_water: 1, continent: 9, ..Default::default() };
+    s.call(EE_UNITS_TOWN_SET_SAVED, 0, 0, &mut saved);
+    let mut actual = EeUnitsTownIo::default();
+    assert_eq!(s.call(EE_UNITS_TOWN_GET, 0, 0, &mut actual), 1);
+    assert_eq!(actual.counters, counters);
+    assert_eq!((actual.id, actual.continent, actual.near_map_edge, actual.near_water), (22, 7, 1, 1));
+}
+
+#[test]
 fn made_towns_are_committed_in_order_or_discarded() {
     let mut w = World { context_player: 0x100, readable: true, ..Default::default() };
     let mut s = TownSplit::new(&mut w);
@@ -116,11 +146,12 @@ fn made_towns_are_committed_in_order_or_discarded() {
     s.call(EE_UNITS_TOWN_MAKE_COMMIT, 0, 0, &mut io);
     assert!(s.made.is_empty());
     assert_eq!(s.h.towns, vec![1, 2]);
-    assert!(s.h.log.contains(&(EE_UNITS_PLAYER_BODY_TOWN_SET_CONTINENT, 1, 3, 0)));
-    assert!(s.h.log.contains(&(EE_UNITS_PLAYER_BODY_TOWN_SET_COUNTER, 2, 0, 11)));
+    assert_eq!(s.h.registered, [1, 2]);
+    assert_eq!(s.h.fields[&1].mContinent, 3);
+    assert_eq!(s.h.fields[&2].mValue, 11);
     s.h.readable = false;
     assert_eq!(s.call(EE_UNITS_TOWN_MAKE, 0, 0, &mut io), 0);
-    assert_eq!(s.h.log.last().unwrap().0, EE_UNITS_PLAYER_BODY_TOWN_DELETE);
+    assert_eq!(s.h.deleted, [3]);
 }
 
 #[test]

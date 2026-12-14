@@ -35,7 +35,6 @@ ee_base::cpp_shims! {
 /// The calls [`WorldCpp`] answers in Rust: what were the world's virtuals (EEWorld's bodies).
 #[cfg(not(test))]
 mod rust {
-    use core::ffi::c_void;
     use ee_sim::records::EeRtsWorldFields;
     /// `EEWorld` derives from `EeRtsWorldFields` at offset 0 (no virtuals).
     pub fn fields(world: usize) -> *mut EeRtsWorldFields {

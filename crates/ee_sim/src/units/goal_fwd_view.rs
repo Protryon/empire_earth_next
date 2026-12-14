@@ -236,7 +236,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 i64::from(crate::units::ucn_noted::ee_units_ucn_can_unload_at(class_of(a), a, x, y))
             }
             goal_split::EE_UNITS_GOAL_HOST_X_TILE_FREE => i64::from(crate::units::uc_rest::tile_free(
-                &mut crate::units::uc_rest::game::GameR::default(),
+                &mut crate::units::uc_body::game::Game::default(),
                 io.i[0] as u32,
                 io.i[1] as u32,
             )),

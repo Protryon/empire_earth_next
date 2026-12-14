@@ -143,11 +143,6 @@ pub const EE_UNITS_UC_R_FACES_POINT: i32 = 3165;
 pub const EE_UNITS_UC_R_VEC_TILES_SIZE: i32 = 3166;
 /// tile vector `a`'s `clear()`
 pub const EE_UNITS_UC_R_VEC_TILES_CLEAR: i32 = 3167;
-// (the buildings' host, EEUnitClassBuildings.cpp: 3180..3199)
-/// the original's `ESVerify` of the volcano class
-pub const EE_UNITS_UCB_R_VOLCANO_VERIFY: i32 = 3181;
-/// `unit->SetGoal(EEUGRust::NewAttackGround(f[0..3], false), 0, 0)`
-pub const EE_UNITS_UCB_R_ATTACK_GROUND: i32 = 3183;
 
 // ---- the sound bodies (`ee_units_uc_rest_sound`'s `what`)
 pub const EE_UNITS_UC_SOUND_BASE: i32 = 3240;
@@ -170,6 +165,8 @@ pub const WORLD_ELEVATION_ROWS: [i64; 4] = [53, 54, 55, 56];
 /// The Rust these bodies call (as the C++ called it).
 pub trait UcRestRust {
     fn volcano_radii(&mut self) -> Option<[f32; 2]>;
+    fn missing_volcano(&mut self);
+    fn erupt_at(&mut self, unit: u64, point: [f32; 3]);
     fn volcano_draw(&mut self) -> f32;
     fn volcano_tile_height(&mut self, tile: [i32; 2]) -> Option<f32>;
 
@@ -447,13 +444,13 @@ pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, uni
     use ee_base::math::um::{floor, um_cos};
     let mut s = S { h, class, unit };
     let [min, max] = s.h.volcano_radii().unwrap_or_else(|| {
-        s.s(EE_UNITS_UCB_R_VOLCANO_VERIFY);
+        s.h.missing_volcano();
         [0.0; 2]
     });
     let mut center = [0.0; 3];
     s.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut center);
     // Each rejected tile consumes both draws, in the same order as GetRandomLocation.
-    let mut point = loop {
+    let point = loop {
         let angle = s.h.volcano_draw() * std::f32::consts::TAU - std::f32::consts::PI;
         let fraction = s.h.volcano_draw();
         let distance = (1.0 - fraction) * min + fraction * max;
@@ -463,7 +460,7 @@ pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, uni
             break [x, y, z];
         }
     };
-    s.point(EE_UNITS_UCB_R_ATTACK_GROUND, 0, 0, 0, &mut point);
+    s.h.erupt_at(unit, point);
     true
 }
 
@@ -671,58 +668,28 @@ pub fn upgrade_init<H: UcHost + UcRestRust + ?Sized>(h: &mut H, upgrade: u64) {
 pub mod game {
     use super::*;
 
-    /// The class host (EEUnitClass.cpp), or the buildings' for `EruptVolcano` (its statements pass on to the class
-    /// host's)
-    #[derive(Default)]
-    pub(crate) struct GameR {
-        base: crate::units::uc_body::game::Game,
-        buildings: bool,
-    }
+    use crate::units::uc_body::game::Game;
 
     /// Give the body the caller's tile buffer, preserving append order across nested calls.
     pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
-        let mut host = GameR::default();
-        host.base.scratch.surrounding = std::mem::take(tiles);
+        let mut host = Game::default();
+        host.scratch.surrounding = std::mem::take(tiles);
         base_surrounding(&mut host, objects.0, objects.1, 1, corners as i32, append);
-        *tiles = host.base.scratch.surrounding;
+        *tiles = host.scratch.surrounding;
     }
 
-    impl UcHost for GameR {
-        #[allow(clippy::too_many_arguments)]
-        fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            let tech = if self.buildings {
-                crate::units::tech_cases::ucb(op, unit, a, b)
-            } else {
-                crate::units::tech_cases::uc(op, unit, a)
-            };
-            if let Some(v) = tech {
-                return v;
-            }
-            if self.buildings {
-                if let Some(v) = crate::units::uc_view::uc_view(
-                    &mut self.base.scratch,
-                    crate::units::uc_view::Kind::Buildings,
-                    op,
-                    class,
-                    unit,
-                    a,
-                    b,
-                    c,
-                    f,
-                ) {
-                    return v;
-                }
-                crate::units::uc_body::game::uc_host(op, [class, unit, a], [b, c], f)
-            } else {
-                self.base.uc(op, class, unit, a, b, c, f)
-            }
+    impl UcRestRust for Game {
+        fn missing_volcano(&mut self) {
+            ee_base::error::verify(
+                "EEUnitClass.cpp",
+                261,
+                "EECalamityManager::Instance()->FindCalamityClass(keectVolcano, theVolcanoClass)",
+            );
         }
-        fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(&mut self.base.scratch, op)
+        fn erupt_at(&mut self, unit: u64, point: [f32; 3]) {
+            crate::units::uc_host_fwd::erupt_at(unit, point);
         }
-    }
 
-    impl UcRestRust for GameR {
         fn volcano_radii(&mut self) -> Option<[f32; 2]> {
             use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
             crate::tech::calamity_record::class_snapshot(ClassKey::Index(kind::VOLCANO as u32)).map(|c| c.radii)
@@ -768,7 +735,7 @@ pub mod game {
                 ring[1],
                 ring[2],
                 ring[3],
-                &mut self.base.scratch.surrounding,
+                &mut self.scratch.surrounding,
                 append,
                 true,
             );
@@ -776,30 +743,30 @@ pub mod game {
     }
 
     pub(crate) fn erupt_volcano(class: u64, unit: u64) -> bool {
-        super::erupt_volcano(&mut GameR { buildings: true, ..Default::default() }, class, unit)
+        super::erupt_volcano(&mut Game::default(), class, unit)
     }
     pub(crate) fn find_target_near(objs: (u64, u64), sight_bits: i64, out_target: &mut u64) -> bool {
-        super::find_target_near(&mut GameR::default(), objs.0, objs.1, f32::from_bits(sight_bits as u32), out_target)
+        super::find_target_near(&mut Game::default(), objs.0, objs.1, f32::from_bits(sight_bits as u32), out_target)
     }
     pub fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
-        super::distance_3d(&mut GameR::default(), unit, point)
+        super::distance_3d(&mut Game::default(), unit, point)
     }
     pub fn last_linked(unit: u64) -> u64 {
-        super::last_linked(&mut GameR::default(), unit)
+        super::last_linked(&mut Game::default(), unit)
     }
     pub fn second_part(gate: u64) -> u64 {
-        super::second_part(&mut GameR::default(), gate)
+        super::second_part(&mut Game::default(), gate)
     }
     pub fn fourth_part(gate: u64) -> u64 {
-        super::fourth_part(&mut GameR::default(), gate)
+        super::fourth_part(&mut Game::default(), gate)
     }
     pub fn release_classes() {
-        super::release_classes(&mut GameR::default());
+        super::release_classes(&mut Game::default());
     }
 
     /// The sound body `stmt` (`EE_UNITS_UC_SOUND_*`) of `objs[0]` for `objs[1]` (an `EEUnit`) and `objs[2]`.
     pub fn ee_units_uc_rest_sound(stmt: i32, objs: [u64; 3], outs: &mut SoundOuts<'_>) {
-        super::sound(&mut GameR::default(), stmt, objs[0], objs[1], objs[2], outs);
+        super::sound(&mut Game::default(), stmt, objs[0], objs[1], objs[2], outs);
     }
 }
 

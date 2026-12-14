@@ -312,3 +312,44 @@ fn the_opacity_chain_stops_at_a_part_already_set() {
         assert_eq!(units.get(id).unwrap().complex.mOpacity, 0.);
     }
 }
+
+#[test]
+fn landing_chooses_between_runway_and_carrier_and_keeps_the_queue_result() {
+    let mut h = Mock::default()
+        .answer(EE_UNITS_UCA_AIR_TRAFFIC_TYPE, 3)
+        .answer(EE_UNITS_UCA_ATC, 17)
+        .answer(EE_UNITS_UCA_ATC_QUEUE_LANDING, 8);
+    approach_landing(&mut h, (1, 2), true);
+    assert!(h.has(EE_UNITS_UCA_APPROACH_RUNWAY));
+    assert!(!h.has(EE_UNITS_UCA_APPROACH_CARRIER));
+    assert_eq!(queue_landing(&mut h, (1, 2)), 8);
+    assert_eq!(h.args(EE_UNITS_UCA_ATC_QUEUE_LANDING), [(17, 0, 0)]);
+
+    let mut carrier = Mock::default().answer(EE_UNITS_UCA_AIR_TRAFFIC_TYPE, 2);
+    approach_carrier(&mut carrier, (1, 2), false);
+    approach_landing(&mut carrier, (1, 2), true);
+    take_off_from_carrier(&mut carrier, (1, 2));
+    assert_eq!(carrier.args(EE_UNITS_UCA_APPROACH_CARRIER), [(0, 0, 0), (0, 1, 0)]);
+    assert!(carrier.has(EE_UNITS_UCA_TAKE_OFF_CARRIER));
+}
+
+#[test]
+fn flight_goals_use_current_location_and_the_computed_drop_point() {
+    let mut h = Mock::default()
+        .answer(EE_UNITS_UCA_GOAL_STATE, 15)
+        .answer(EE_UNITS_UCA_GOAL_KIND, GOAL_EXPLORE)
+        .float(EE_UNITS_UCA_FIND_DROP, [4., 5., 6., 0.])
+        .float(EE_UNITS_UCA_LOCATION, [7., 8., 9., 0.])
+        .float(EE_UNITS_UCA_DESTINATION, [1., 2., 3., 0.])
+        .float(EE_UNITS_UCA_CRUISE, [10., 0., 0., 0.]);
+    initial_attack_height(&mut h, (1, 2));
+    contact_here(&mut h, (1, 2));
+    bomber_ground_goal(&mut h, (1, 2));
+    landable_path(&mut h, (1, 2));
+    assert!(matches!(
+        h.edits.as_slice(),
+        [(_, 2, UnitEdit::RaiseToCruise(1)), (_, 2, UnitEdit::StartContact([7., 8., 9.]))]
+    ));
+    assert_eq!(h.floats_of(EE_UNITS_UCA_ATTACK_GROUND_GOAL)[0], [4., 5., 6., 0.]);
+    assert_eq!(path_to(&h), [1., 2., 10.]);
+}

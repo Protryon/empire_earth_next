@@ -1084,10 +1084,7 @@ mod tests {
     }
 
     fn soldier() -> Mock {
-        let mut m = Mock::default();
-        m.owner = 2;
-        m.physics_model = true;
-        m
+        Mock { owner: 2, physics_model: true, ..Default::default() }
     }
 
     #[test]
@@ -1336,10 +1333,7 @@ mod tests {
     }
 
     fn building_mock() -> Mock {
-        let mut m = Mock::default();
-        m.owner = 2;
-        m.hit_points = 100;
-        m
+        Mock { owner: 2, hit_points: 100, ..Default::default() }
     }
 
     #[test]

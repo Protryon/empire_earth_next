@@ -274,7 +274,7 @@ impl UpdateSteps for LiveUpdate {
     }
     fn orbitals(&mut self) {
         notes::update(24, 0, 0);
-        update_orbitals(&mut crate::units::uc_rest::game::GameR::default(), self.queries.unit);
+        update_orbitals(&mut crate::units::uc_body::game::Game::default(), self.queries.unit);
     }
     fn effects(&mut self) {
         notes::update(25, 0, 0);

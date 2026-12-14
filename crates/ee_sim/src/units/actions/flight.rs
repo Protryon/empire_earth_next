@@ -149,7 +149,7 @@ impl ActionReads<'_> {
                 }
                 _ => {
                     crate::units::uc_rest::helicopter_priest_path(
-                        &mut crate::units::uc_rest::game::GameR::default(),
+                        &mut crate::units::uc_body::game::Game::default(),
                         pair.0,
                         pair.1,
                     );

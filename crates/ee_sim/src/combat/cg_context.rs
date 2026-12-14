@@ -190,7 +190,7 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
         crate::combat::damage::EE_COMBAT_W_ELEVATION => {
             let class = ctx.borrow().class;
             bits(crate::units::uc_rest::elevation_factor(
-                &mut crate::units::uc_rest::game::GameR::default(),
+                &mut crate::units::uc_body::game::Game::default(),
                 class,
                 object,
                 other,
