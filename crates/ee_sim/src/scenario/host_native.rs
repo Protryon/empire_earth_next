@@ -1008,17 +1008,10 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 EE_SCENARIO_WX_PLACE_ON_GROUND => {
                     let f = ctx_run.as_deref_mut().expect("effect run").mFacePoint;
-                    crate::units::cu_more::game::ee_units_cu_more(
-                        crate::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND,
+                    crate::units::cu_more::place_on_ground(
+                        &mut crate::units::cu_body::game::Game::default(),
                         complex_of(unit(a[0])),
-                        0,
-                        0,
-                        0,
-                        f.x,
-                        f.y,
-                        f.z,
-                        None,
-                        None,
+                        [f.x, f.y, f.z],
                     );
                     0
                 }
