@@ -232,7 +232,7 @@ mod rts {
 
     /// `RTSPlayer::KillUnit(unit, false)`.
     pub fn kill_unit(pl: P, u: P) {
-        units::ee_rts_player_kill_unit(pl as *mut c_void, u as *mut c_void, false);
+        ee_sim::units::player_units::kill_unit(pl as u64, u as u64, false);
     }
 
     /// `RTSPlayer::RemoveKilledUnits`.
@@ -242,7 +242,7 @@ mod rts {
 
     /// `EEPlayer::ReleasePendingUnits`.
     pub fn release_pending(pl: P) {
-        units::player_calls::release_pending(pl as usize);
+        ee_sim::units::player_units::release_pending_units(pl as u64);
     }
 }
 
@@ -1784,7 +1784,7 @@ pub(crate) mod direct {
     /// `player->GetPendingUnit(index)` (an `RTSUnit*`).
     pub fn pending_unit(player: P, index: i64) -> P {
         #[cfg(not(test))]
-        return crate::rts::units::ffi::ee_rts_player_pending_unit(player as *mut c_void, index as u32) as P;
+        return ee_sim::units::player_units::pending_unit(player as u64, index as u32 as usize).unwrap_or(0) as P;
         #[cfg(test)]
         panic!("no C++ in the tests (the pending unit {player:#x} {index})")
     }

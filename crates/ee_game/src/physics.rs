@@ -172,7 +172,6 @@ mod sys {
     // the engine's part (rts physics.rs: the original's RTSPhysics bodies)
     pub use crate::rts::physics::{physics_handle_message, physics_load, physics_save, physics_set_speed};
     // the game's Rust the C++ cases called (not built in the tests)
-    pub use crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units;
     pub use crate::screens::area_effect_ffi::ee_screens_aem_tick;
     pub use crate::screens::civ_manager_ffi::ee_screens_civm_has_power;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
@@ -328,9 +327,6 @@ mod sys {
         panic!("no world in the tests")
     }
     pub fn update_after_ai(_: u64) {
-        panic!("no world in the tests")
-    }
-    pub fn ee_rts_eeplayer_add_pending_units(_: *mut core::ffi::c_void, _: bool, _: bool) {
         panic!("no world in the tests")
     }
     pub fn ee_screens_aem_tick(_: usize, _: f32) {
@@ -968,7 +964,7 @@ fn flush_world(p: P) {
         let player = player_at(i);
         if player != 0 {
             // `AddPendingUnits(false, true)`
-            sys::ee_rts_eeplayer_add_pending_units(player as *mut c_void, false, true);
+            ee_sim::units::player_units::add_pending_units(player as u64, false, true);
         }
     }
     crate::gamecpp::world::ee_gamecpp_world_queue_born();

@@ -656,7 +656,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         (crate::host::game().ee_gamecpp_civ_reapply)(p);
                     }
                     EE_UNITS_PLAYER_BODY_RTS_REPAIR => {
-                        crate::units::player_units::repair_pointers(p, b as u32, c as u32);
+                        crate::units::player_units::repair_pointers(p, (b as u32, c as u32));
                     }
                     EE_UNITS_PLAYER_BODY_ADD_TO_TOWN => {
                         let refs = crate::units::player::refs_of(p)?;

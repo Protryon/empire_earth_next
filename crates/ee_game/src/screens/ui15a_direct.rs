@@ -45,7 +45,6 @@ use crate::screens::str_direct;
 mod sys {
 
     pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
-    pub(crate) use crate::rts::units::ffi::ee_rts_player_unit;
     pub(crate) use ee_sim::units::ghost_body::game::{preview_at, preview_gate_at};
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_build_walls;
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
@@ -1172,9 +1171,8 @@ pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, righ
 }
 
 pub(crate) fn mf_unit_load(call: &mut FormCallHead, unit: u32) {
-    let pl = es_direct::current_player() as *mut c_void;
-    let unit = sys::ee_rts_player_unit(pl, unit as u32);
-    call.o.mUnit = r::arena_unit_id(unit as u64);
+    let unit = ee_sim::units::player_units::player_unit(es_direct::current_player() as u64, unit);
+    call.o.mUnit = r::arena_unit_id(unit);
 }
 
 pub(crate) fn mf_ghost_of_node(call: &FormCallHead) {
@@ -1478,8 +1476,7 @@ pub(crate) fn mg_timer_text(_group: usize, control: u32, text: EeScreensShimText
 }
 
 pub(crate) fn mg_player_unit(id: u32) -> usize {
-    let pl = es_direct::current_player() as *mut c_void;
-    sys::ee_rts_player_unit(pl, id as u32) as usize
+    ee_sim::units::player_units::player_unit(es_direct::current_player() as u64, id) as usize
 }
 
 pub(crate) fn mg_verify(line: i64) {

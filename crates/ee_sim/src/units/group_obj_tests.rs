@@ -892,9 +892,9 @@ fn the_player_group_lists_keep_the_vectors_order() {
         assert_eq!(crate::units::group_obj::ee_units_player_groups_at(&*p, 2, 0) as usize, 0x40);
         assert!(crate::units::group_obj::ee_units_player_groups_at(&*p, 2, 1).is_null());
         crate::units::group_obj::ee_units_player_groups_push(&mut *p, 1, 0x50 as *mut _);
-        crate::units::group_obj::ee_units_player_groups_do(&mut *p, 0);
+        (*p).start_pending();
         assert_eq!(crate::units::group_obj::ee_units_player_groups_len(&*p, 0), 1);
-        crate::units::group_obj::ee_units_player_groups_do(&mut *p, 1);
+        (*p).clear(crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING);
         assert_eq!(crate::units::group_obj::ee_units_player_groups_len(&*p, 1), 0);
         drop(Box::from_raw(p));
     }

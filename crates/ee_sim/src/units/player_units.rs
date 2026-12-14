@@ -321,10 +321,10 @@ pub fn pending_unit(player: u64, index: usize) -> Option<u64> {
 
 /// A repair can replace the next link. Fetch it only when that unit's repair is complete.
 #[cfg(not(test))]
-pub(crate) fn repair_pointers(player: u64, first: u32, second: u32) {
+pub(crate) fn repair_pointers(player: u64, version: (u32, u32)) {
     let mut unit = next(player, 0);
     while unit != 0 {
-        crate::units::unit_calls::shims::repair_pointers(unit as usize, first, second);
+        crate::units::unit_calls::shims::repair_pointers(unit as usize, version.0, version.1);
         unit = next(player, unit);
     }
 }

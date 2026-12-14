@@ -147,13 +147,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
                 queue,
             )
         },
-        player_kill_unit: |player, unit| {
-            rts::units::ffi::ee_rts_player_kill_unit(
-                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(player as usize),
-                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(unit as usize),
-                false,
-            )
-        },
         scenario_world: gamecpp::scenario_world::answer,
         world_read: sim_world::read_request,
         world_write: |caller, f| sim_world::with_world_mut_at(caller, |w| f(w)),
