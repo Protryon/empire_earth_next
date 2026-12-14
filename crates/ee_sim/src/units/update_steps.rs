@@ -13,7 +13,7 @@ use crate::units::uck_kinds::*;
 use crate::units::ucp_people::*;
 
 use super::update::UpdateSteps;
-use super::update_views::ViewUpdateHost;
+use super::update_views::{UnitStore, ViewUpdateHost};
 use crate::units::notes;
 use crate::units::uc_create::game::call as uc;
 use crate::units::ucb_release::game::ee_units_ucb_call as ucb;
@@ -22,6 +22,140 @@ use std::ffi::c_void;
 use std::ptr::null_mut;
 
 impl UpdateSteps for ViewUpdateHost<'_> {
+    fn combat_timers(&mut self) {
+        notes::update(26, 0, 0);
+        notes::update(27, 0, 0);
+        crate::units::ucp_people::game::combat_timers(self.unit);
+    }
+    fn clear_conversion_start(&mut self) {
+        UnitStore::ConversionStart(0).commit_update(self.unit, 44, 0);
+    }
+
+    fn set_work_timer(&mut self, time: i32) {
+        UnitStore::WorkTimer(time).commit_update(self.unit, 59, i64::from(time));
+    }
+
+    fn set_graze_time(&mut self, time: u32) {
+        UnitStore::GrazeTime(time).commit_update(self.unit, 57, i64::from(time));
+    }
+
+    fn set_flight_time(&mut self, time: i32) {
+        UnitStore::FlightTime(time).commit_update(self.unit, 48, i64::from(time));
+    }
+
+    fn set_physics_order(&mut self, order: u32) {
+        UnitStore::PhysicsOrder(order).commit_update(self.unit, 50, i64::from(order));
+    }
+
+    fn set_parts_rotting(&mut self, time: i32) {
+        UnitStore::PartsRotting(time).commit_update(self.unit, 61, i64::from(time));
+    }
+
+    fn last_hit_points(&mut self) {
+        UnitStore::LastHitPoints.commit_update(self.unit, 20, 0);
+    }
+
+    fn saved_groups_reset(&mut self) {
+        notes::update(56, 0, 0);
+        let player = crate::units::rec::unit_player_handle(self.unit);
+        crate::units::player_stats::player_record(player, 1, 7, 1);
+    }
+
+    fn opacity_chain(&mut self, opacity: f32) {
+        notes::update(52, i64::from(opacity.to_bits()), 0);
+        crate::units::uca_air::game::run_uca(
+            crate::units::uca_air::EE_UNITS_UCA_DO_OPACITY_CHAIN,
+            (0, self.unit),
+            &mut [opacity, 0.0, 0.0],
+        );
+    }
+
+    fn goal_queues(&mut self) {
+        notes::update(51, 0, 0);
+        crate::units::goals::ee_units_goal_queues_tick(self.unit);
+    }
+
+    fn hide_conversion_effects(&mut self) {
+        notes::update(46, 0, 0);
+        ucp(
+            EE_UNITS_UCP_DO_HIDE_CONVERSION,
+            self.host.class as usize as *mut c_void,
+            self.unit as usize as *mut c_void,
+            0,
+            0,
+        );
+    }
+
+    fn release_conversion_effect(&mut self) {
+        notes::update(45, 0, 0);
+        crate::units::cu_body::game::run_body(
+            crate::units::cu_world::EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT,
+            self.unit,
+            (0, 0, 0),
+        );
+    }
+
+    fn continue_production(&mut self) {
+        notes::update(41, 0, 0);
+        let should_start = crate::units::rec::with_unit(self.unit, |u| {
+            u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty()
+        })
+        .unwrap_or(false);
+        if should_start {
+            crate::units::cu_body::game::run_body(
+                crate::units::cu_body::EE_UNITS_CU_DO_START_PRODUCTION,
+                self.unit,
+                (0, 0, 0),
+            );
+        }
+    }
+
+    fn done(&mut self) {
+        notes::update(38, 0, 0);
+    }
+
+    fn goal_work(&mut self) {
+        notes::update(36, 0, 0);
+        crate::units::uai_fwd_view::goal_state_call(self.unit, crate::units::rust_goal::EE_UNITS_GOAL_WORK);
+    }
+
+    fn rotting(&mut self) -> i32 {
+        notes::update(34, 0, 0);
+        ucp(EE_UNITS_UCP_DO_ROTTING_TIME, null_mut(), self.unit as usize as *mut c_void, 0, 0) as i32
+    }
+
+    fn regenerate_power(&mut self) {
+        notes::update(31, 0, 0);
+        crate::units::cls_status_host::ee_units_st_power(self.host.class, self.unit);
+    }
+
+    fn refresh_sound(&mut self) {
+        notes::update(30, 0, 0);
+        crate::units::uc_body::game::ee_units_uc_body(
+            EE_UNITS_UC_DO_REFRESH_SOUND,
+            self.host.class as usize as *mut c_void,
+            self.unit as usize as *mut c_void,
+        );
+    }
+
+    fn turrets(&mut self) {
+        notes::update(22, 0, 0);
+        if crate::units::pm_host::model_parts(self.unit) != 0 {
+            uc(
+                EE_UNITS_UC_DO_TURN_TURRETS,
+                [crate::units::uai_fwd_view::class_of(self.unit), self.unit, 0],
+                [0, 0],
+                None,
+                None,
+            );
+        }
+    }
+
+    fn physics_step(&mut self) {
+        notes::update(21, 0, 0);
+        crate::units::pm::step_of_class(self.host.class, self.unit);
+    }
+
     fn wheels(&mut self) {
         notes::update(23, 0, 0);
         crate::units::ucg_sea::game::call(

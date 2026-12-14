@@ -12,7 +12,6 @@
 use crate::units::audio::{self, Playback};
 use ee_base::math::types::GeTransformation;
 use std::ffi::c_void;
-use std::ptr::null_mut;
 
 use crate::units::actions::*;
 use crate::units::ai::{EE_UNITS_AI_H_ACTION_CHANGED, EE_UNITS_AI_H_START_ACTION};
@@ -31,11 +30,7 @@ use crate::units::uai_cond::{
 };
 use crate::units::upd_entry::EeUnitsUpdateContext;
 use crate::units::upd_split::*;
-use crate::units::update::{
-    EE_UNITS_UPD_CONTINUE_PRODUCTION, EE_UNITS_UPD_DONE, EE_UNITS_UPD_GOAL_WORK, EE_UNITS_UPD_HIDE_CONVERSION_EFFECTS,
-    EE_UNITS_UPD_REFRESH_SOUND, EE_UNITS_UPD_REGENERATE_POWER, EE_UNITS_UPD_ROTTING, EE_UNITS_UPD_R_IS_PRIEST,
-    EE_UNITS_UPD_TURRETS,
-};
+use crate::units::update::EE_UNITS_UPD_R_IS_PRIEST;
 
 fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -295,7 +290,7 @@ fn herd_animal_fields(herd: u64) -> ee_data::tables::EeDataAnimalFields {
 }
 
 /// `unit->mGoalState->Call(op, unit)` (`Work`, `Step`, the face-yaw call)
-fn goal_state_call(unit: u64, op: i32) -> i64 {
+pub(crate) fn goal_state_call(unit: u64, op: i32) -> i64 {
     use crate::units::goal_obj::GoalCall;
     let call = crate::units::host_fwd::with_world_unit(unit, |world, u| {
         let goal = u.complex.mGoalState;
@@ -352,11 +347,6 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             }
             0
         }
-        crate::units::update::EE_UNITS_UPD_SAVED_GROUPS_RESET => {
-            let player = crate::units::rec::unit_player_handle(unit);
-            crate::units::player_stats::player_record(player, 1, 7, 1);
-            0
-        }
         EE_UNITS_UPD_X_QUEUE_TAKEOFF => {
             let airport = a as u64;
             let controller = crate::units::host_fwd::with_unit_and_class(airport, |world, u, class| {
@@ -393,10 +383,6 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
         }
         EE_UNITS_UPD_X_KILL_UNIT => {
             crate::units::player_units::kill_unit(crate::units::rec::unit_player_handle(unit), a as u64, false);
-            0
-        }
-        EE_UNITS_UPD_REGENERATE_POWER => {
-            crate::units::cls_status_host::ee_units_st_power(class, unit);
             0
         }
         EE_UNITS_UPD_X_ACTION_CHANGED_OF => action_changed(class_of(a as u64), a as u64),
@@ -443,43 +429,21 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             0
         }
         EE_UNITS_ACT_CLASS_ACTION_CHANGED => action_changed(class, unit),
-        // units round 21 (fork B): the update host's one-call statements
-        EE_UNITS_UPD_TURRETS => {
-            if crate::units::pm_host::model_parts(unit) != 0 {
-                let w = crate::units::uc_anim::EE_UNITS_UC_DO_TURN_TURRETS;
-                crate::units::uc_create::game::call(w, [class_of(unit), unit, 0], [0, 0], None, None);
-            }
+        EE_UNITS_ACT_HEAL => {
+            crate::units::uc_body::game::ee_units_uc_body(
+                crate::units::uc_body::EE_UNITS_UC_DO_HEAL,
+                p(class),
+                p(unit),
+            );
             0
         }
-        EE_UNITS_UPD_REFRESH_SOUND | EE_UNITS_ACT_HEAL => {
-            use crate::units::uc_body::{EE_UNITS_UC_DO_HEAL, EE_UNITS_UC_DO_REFRESH_SOUND};
-            let w = if code == EE_UNITS_ACT_HEAL { EE_UNITS_UC_DO_HEAL } else { EE_UNITS_UC_DO_REFRESH_SOUND };
-            crate::units::uc_body::game::ee_units_uc_body(w, p(class), p(unit));
-            0
-        }
-        EE_UNITS_UPD_ROTTING => {
-            let w = crate::units::ucp_people::EE_UNITS_UCP_DO_ROTTING_TIME;
-            crate::units::ucp_people::game::ee_units_ucp_call(w, null_mut(), p(unit), 0, 0) as i32 as i64
-        }
-        EE_UNITS_UPD_HIDE_CONVERSION_EFFECTS | EE_UNITS_ACT_HIDE_CONVERSION_EFFECTS => {
+        EE_UNITS_ACT_HIDE_CONVERSION_EFFECTS => {
             let w = crate::units::ucp_people::EE_UNITS_UCP_DO_HIDE_CONVERSION;
             crate::units::ucp_people::game::ee_units_ucp_call(w, p(class), p(unit), 0, 0);
             0
         }
-        EE_UNITS_UPD_GOAL_WORK => goal_state_call(unit, crate::units::rust_goal::EE_UNITS_GOAL_WORK),
         EE_UNITS_ACT_GOAL_STEP => goal_state_call(unit, crate::units::rust_goal::EE_UNITS_GOAL_STEP),
         EE_UNITS_ACT_FACE_YAW => i64::from(goal_state_call(unit, crate::units::rust_goal::EE_UNITS_GOAL_FACE_YAW) != 0),
-        // `UpdateDone` is empty
-        EE_UNITS_UPD_DONE => 0,
-        EE_UNITS_UPD_CONTINUE_PRODUCTION => {
-            let should_start = with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
-                .unwrap_or(false);
-            if should_start {
-                let w = crate::units::cu_body::EE_UNITS_CU_DO_START_PRODUCTION;
-                crate::units::cu_body::game::ee_units_cu_body(w, p(unit), 0, 0, 0);
-            }
-            0
-        }
         EE_UNITS_ACT_NEXT_WAYPOINT => {
             crate::units::cls_move_host::ee_units_mv_next_waypoint(class, unit);
             0

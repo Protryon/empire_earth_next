@@ -1657,7 +1657,6 @@ pub(crate) fn upd_act_view(
 ) -> Option<i64> {
     use crate::units::actions::*;
     use crate::units::upd_split::*;
-    use crate::units::update::*;
     {
         let u = U(ctx_ref.mUnit as u64);
         let unit = u.0;
@@ -1670,9 +1669,7 @@ pub(crate) fn upd_act_view(
                 );
                 0
             }
-            EE_UNITS_UPD_RELEASE_CONVERSION_EFFECT | EE_UNITS_ACT_RELEASE_CONVERSION_EFFECT => {
-                body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, unit, 0, 0, 0)
-            }
+            EE_UNITS_ACT_RELEASE_CONVERSION_EFFECT => body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, unit, 0, 0, 0),
             EE_UNITS_ACT_RELEASE_HEAL_EFFECT => {
                 crate::units::cu_small::game::ee_units_cu_small(
                     EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT,
@@ -1694,12 +1691,8 @@ pub(crate) fn upd_act_view(
                 crate::units::waypoints::ee_units_waypoints_drop(unit);
                 0
             }
-            EE_UNITS_UPD_GOAL_QUEUES => {
-                goals::ee_units_goal_queues_tick(unit);
-                0
-            }
-            EE_UNITS_UPD_OPACITY_CHAIN | EE_UNITS_ACT_OPAQUE_CHAIN => {
-                let mut f = [if code == EE_UNITS_ACT_OPAQUE_CHAIN { 1.0f32 } else { float(a) }, 0.0, 0.0];
+            EE_UNITS_ACT_OPAQUE_CHAIN => {
+                let mut f = [1.0f32, 0.0, 0.0];
                 crate::units::uca_air::game::run_uca(
                     crate::units::uca_air::EE_UNITS_UCA_DO_OPACITY_CHAIN,
                     (0, unit),

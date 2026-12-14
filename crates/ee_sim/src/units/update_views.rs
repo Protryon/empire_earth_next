@@ -191,23 +191,7 @@ impl UpdateHost for ViewUpdateHost<'_> {
         let c = self.host.ctx.get();
         (self.host.read)(&c, code)
     }
-    #[cfg(not(test))]
-    fn combat_timers(&mut self) {
-        // USST records the host operations independently of the USTM leaf digest.
-        // Preserve both even when the live timer needs no write.
-        crate::units::notes::update(EE_UNITS_UPD_RELOAD_TIMER, 0, 0);
-        crate::units::notes::update(EE_UNITS_UPD_TARGET_SEARCH_TIMER, 0, 0);
-        crate::units::ucp_people::game::combat_timers(self.unit);
-    }
-
     fn act(&mut self, code: i32, a: i64, b: i64) -> i64 {
-        #[cfg(not(test))]
-        if code == crate::units::update::EE_UNITS_UPD_PHYSICS_STEP {
-            // `EEUpdateClass(ctx)->mPhysicsModel->Step(unit)` (pm.rs), noted first as the C++ act host noted it
-            crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
-            crate::units::pm::step_of_class(self.host.class, self.unit);
-            return 0;
-        }
         #[cfg(not(test))]
         match code {
             // the unit's path (the paths lane's round 1: waypoints.rs), noted first as the C++ act host noted them
@@ -355,7 +339,8 @@ pub fn halt(u: &UnitView<'_>, action: Option<u32>) {
 
 /// The values needed for a store are resolved before writing the capture note.
 /// No game callbacks run while the destination or related parts are borrowed.
-enum UnitStore {
+#[derive(Clone, Copy)]
+pub(super) enum UnitStore {
     Halt(f32),
     PartsRotting(i32),
     HealDelay(f32),
@@ -382,15 +367,19 @@ enum UnitStore {
 }
 
 impl UnitStore {
+    #[cfg(not(test))]
+    pub(super) fn commit_update(self, unit: u64, trace: i32, value: i64) {
+        let note = crate::units::notes::noting().then_some((trace, value, 0));
+        if !PendingStore::Ready(self).commit(unit, 0, note) {
+            // The host recorded attempted edits on units removed earlier in the tick too.
+            crate::units::notes::update(trace, value, 0);
+        }
+    }
+
     fn decode(code: i32, value: i64) -> Option<Self> {
         Some(match code {
-            EE_UNITS_UPD_LAST_HIT_POINTS => Self::LastHitPoints,
-            EE_UNITS_UPD_SET_PARTS_ROTTING => Self::PartsRotting(value as i32),
-            EE_UNITS_UPD_CLEAR_CONVERSION_START => Self::ConversionStart(0),
-            EE_UNITS_UPD_SET_FLIGHT_TIME => Self::FlightTime(value as i32),
-            EE_UNITS_UPD_SET_PHYSICS_ORDER | EE_UNITS_ACT_SET_PHYSICS_ORDER => Self::PhysicsOrder(value as u32),
-            EE_UNITS_UPD_SET_GRAZE_TIME => Self::GrazeTime(value as u32),
-            EE_UNITS_UPD_SET_WORK_TIMER | EE_UNITS_ACT_SET_WORK_TIMER => Self::WorkTimer(value as i32),
+            EE_UNITS_ACT_SET_PHYSICS_ORDER => Self::PhysicsOrder(value as u32),
+            EE_UNITS_ACT_SET_WORK_TIMER => Self::WorkTimer(value as i32),
             EE_UNITS_ACT_SET_PHYSICS_ACTION => Self::PhysicsAction(value as u32),
             EE_UNITS_ACT_SET_TARGET_SEARCH_TIMER => Self::SearchTimer(value as i32),
             EE_UNITS_ACT_SET_NEXT_TRIGGER_TIME => Self::NextTrigger(value as i32 as u32),
@@ -480,6 +469,12 @@ enum PendingStore {
 }
 
 impl PendingStore {
+    fn commit(self, unit: u64, class_handle: u64, note: Option<(i32, i64, i64)>) -> bool {
+        crate::world::game_hooks::with_world_mut(|world| {
+            self.resolve(world, unit, class_handle).is_some_and(|edit| edit.apply_in(world, unit, note))
+        })
+    }
+
     fn resolve(self, world: &crate::World, unit: u64, class: u64) -> Option<UnitStore> {
         let host = || crate::world::ClassView::from_world_handle(world, class);
         let stats = || {
@@ -535,9 +530,7 @@ pub fn view_act(t: &WorldRead, unit: u64, class_handle: u64, code: i32, a: i64, 
         }
     };
     let note = crate::units::notes::noting().then_some((code, a, b));
-    crate::world::game_hooks::with_world_mut(|world| {
-        pending.resolve(world, unit, class_handle).is_some_and(|edit| edit.apply_in(world, unit, note))
-    })
+    pending.commit(unit, class_handle, note)
 }
 
 #[cfg(test)]
@@ -558,27 +551,26 @@ mod tests {
         let mut expected = crate::units::notes::Notes::default();
         expected.action_begin(47);
         world.unit_diagnostics.notes.action_begin(47);
-        for (code, a, b) in [
-            (EE_UNITS_UPD_LAST_HIT_POINTS, 0, 1),
-            (EE_UNITS_ACT_SET_WORK_TIMER, -3, 0),
-            (EE_UNITS_UPD_SET_WORK_TIMER, 77, 8),
-            (EE_UNITS_ACT_CLEAR_F220, 5, -1),
+        for (edit, code, a, b) in [
+            (UnitStore::LastHitPoints, 20, 0, 1),
+            (UnitStore::WorkTimer(-3), EE_UNITS_ACT_SET_WORK_TIMER, -3, 0),
+            (UnitStore::WorkTimer(77), 59, 77, 8),
+            (UnitStore::ClearF220, EE_UNITS_ACT_CLEAR_F220, 5, -1),
         ] {
-            let edit = || UnitStore::decode(code, a).unwrap();
             let note = Some((code, a, b));
-            assert!(!edit().apply_in(&mut world, plain, note));
-            assert!(edit().apply_in(&mut world, handle, note));
+            assert!(!edit.apply_in(&mut world, plain, note));
+            assert!(edit.apply_in(&mut world, handle, note));
         }
-        expected.update(EE_UNITS_UPD_LAST_HIT_POINTS, 0, 1);
+        expected.update(20, 0, 1);
         expected.action(EE_UNITS_ACT_SET_WORK_TIMER, -3, 0);
-        expected.update(EE_UNITS_UPD_SET_WORK_TIMER, 77, 8);
+        expected.update(59, 77, 8);
         expected.action(EE_UNITS_ACT_CLEAR_F220, 5, -1);
         let target = &world.units().get(id).unwrap().complex;
         assert_eq!(target.mLastHitPoints, 37);
         assert_eq!(target.mWorkTimer, 77);
         assert!(target.mF220.is_sign_negative());
         world.units_mut().remove(id);
-        assert!(!UnitStore::LastHitPoints.apply_in(&mut world, handle, Some((EE_UNITS_UPD_LAST_HIT_POINTS, 0, 1))));
+        assert!(!UnitStore::LastHitPoints.apply_in(&mut world, handle, Some((20, 0, 1))));
         let actual = &mut world.unit_diagnostics.notes;
         actual.action_end();
         actual.update_commit(47);
@@ -605,7 +597,7 @@ mod tests {
         world.units_mut().get_mut(first).unwrap().complex.mNextPart = Some(last);
         assert!(PendingStore::Ammunition.resolve(&world, handle, 0).is_none());
         assert!(PendingStore::FlightTime.resolve(&world, handle, class).is_none());
-        let parts = UnitStore::decode(EE_UNITS_UPD_SET_PARTS_ROTTING, -42).unwrap();
+        let parts = UnitStore::PartsRotting(-42);
         for pending in [PendingStore::HealDelay, PendingStore::Ammunition, PendingStore::Ready(parts)] {
             let edit = pending.resolve(&world, handle, class).unwrap();
             assert!(edit.apply_in(&mut world, handle, None));
