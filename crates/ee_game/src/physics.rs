@@ -281,7 +281,7 @@ mod sys {
     pub fn ee_scenario_en_round(_: *mut core::ffi::c_void, _: u32, _: *const core::ffi::c_void, _: i32, _: i32) {
         panic!("no world in the tests")
     }
-    pub fn ee_units_cu_ai_step(_: *mut core::ffi::c_void) {
+    pub fn ee_units_cu_ai_step(_: u64) {
         panic!("no world in the tests")
     }
     pub fn update_after_ai(_: u64) {
@@ -344,8 +344,7 @@ fn scenario_manager_round(op: u32, a: i32, b: i32) {
 /// `EEComplexUnit::Step`: the unit's AI step unless it is disabled, then its class's `Update(unit)`.
 fn unit_step(unit: P) {
     if !crate::gamecpp::records::cx(unit).mIsDisabled {
-        // SAFETY: the live unit
-        sys::ee_units_cu_ai_step(unit as *mut c_void);
+        sys::ee_units_cu_ai_step(unit as u64);
     }
     sys::update_after_ai(unit as u64);
 }

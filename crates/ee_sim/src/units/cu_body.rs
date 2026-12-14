@@ -6,37 +6,6 @@
 #![allow(clippy::unnecessary_cast)]
 use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
-// ---- the statements (`op`; `a` an object, `b`, `c` values; the answer)
-
-/// `GetUnitClass()->CreateRemainsUnit(this)`
-pub const EE_UNITS_CU_CREATE_REMAINS_UNIT: i32 = 56;
-
-/// `gSoundManager->Stop(mSound, false)`
-pub const EE_UNITS_CU_SOUND_STOP: i32 = 79;
-
-/// `mSound->Dereference()`
-pub const EE_UNITS_CU_SOUND_DEREFERENCE: i32 = 81;
-
-/// `mPlayer->UnloadUnitClassButtons(GetUnitClass()->GetUnitType())`
-pub const EE_UNITS_CU_UNLOAD_BUTTONS: i32 = 103;
-
-/// unit `a`'s `mPlayer->LoadUnitClassButtons(its type)`
-pub const EE_UNITS_CU_PART_LOAD_BUTTONS: i32 = 138;
-
-/// `mPhysicalModel.SetModel(model a's mModels[b])`
-pub const EE_UNITS_CU_PM_SET_MODEL: i32 = 150;
-
-/// `gSoundManager->Stop(mSound, !gSoundManager->GetIsLooping(mSound))`
-pub const EE_UNITS_CU_SOUND_STOP_UNLESS_LOOPING: i32 = 155;
-
-/// model `a`'s `mSounds1[b]`
-pub const EE_UNITS_CU_MODEL_SOUND1: i32 = 159;
-/// model `a`'s `mSounds2[b]`
-pub const EE_UNITS_CU_MODEL_SOUND2: i32 = 160;
-
-/// `SetSound(gSoundManager->PlayAndReturnReferencedNode(sound a, f[0], f[1], f[2], its looping, the class name))`
-pub const EE_UNITS_CU_PLAY_FRAME_SOUND: i32 = 162;
-
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_FARM: i64 = 0x2a;
@@ -260,6 +229,54 @@ pub trait UnitServices {
 }
 
 pub trait UnitActions {
+    fn set_placed_model(&mut self, unit: u64, model: u64);
+    fn dereference_sound(&mut self, unit: u64);
+    fn reference_sound(&mut self, unit: u64);
+    fn stop_sound(&mut self, unit: u64, unless_looping: bool);
+    fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
+    fn clear_model(&mut self, unit: u64);
+    fn area_effect_radius(&mut self, unit: u64, index: i64) -> f32;
+    fn affecting_removed_from(&mut self, unit: u64, index: i64);
+    fn affecting_checksum(&mut self, unit: u64, index: i64) -> i64;
+    fn area_effect_checksum(&mut self, unit: u64, index: i64) -> i64;
+    fn destroy_heal_effect(&mut self, unit: u64);
+    fn destroy_fire_effect(&mut self, unit: u64);
+    fn destroy_conversion_effect(&mut self, unit: u64);
+    fn unit_stats_reset(&mut self, other: u64, series: i64);
+    fn unit_stats_lower(&mut self, other: u64, series: i64);
+    fn take_over_load(&mut self, unit: u64, other: u64);
+    fn random_between(&mut self, min: f32, max: f32) -> f32;
+    fn create_remains_unit(&mut self, unit: u64);
+    fn ignore_target(&mut self, unit: u64, target: u64);
+    fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool;
+    fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool);
+    fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> i64;
+    fn tile_continent_non_space(&mut self, x: i64, y: i64) -> i64;
+    fn continent_id(&mut self, x: i64, y: i64) -> i64;
+    fn waiting_gatherer(&mut self, unit: u64) -> u64;
+    fn queue_push_goal(&mut self, unit: u64, entry: (u64, i64));
+    fn goal_set_queue_owner(&mut self, unit: u64, entry: (u64, i64));
+    fn queue_goal(&mut self, unit: u64, entry: (u64, i64));
+    fn next_waypoint_point(&mut self, unit: u64, point: &mut [f32; 4]);
+    fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64));
+    fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4]);
+    fn new_location_goal(&mut self, point: [f32; 2]) -> u64;
+    fn ground_target(&mut self, target: u64, vertical: bool) -> f32;
+    fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64));
+    fn goal_checksum(&mut self, unit: u64, slot: (i64, i64)) -> i64;
+    fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]);
+    fn show_on_minimap(&mut self, unit: u64);
+    fn set_gathering(&mut self, unit: u64, active: bool);
+    fn unload_buttons(&mut self, unit: u64);
+    fn load_buttons(&mut self, unit: u64);
+    fn part_load_buttons(&mut self, part: u64);
+    fn set_animation_model(&mut self, unit: u64);
+    fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64));
+    fn model_sound1(&mut self, graphic: u64, part: i64) -> u64;
+    fn model_sound2(&mut self, graphic: u64, part: i64) -> u64;
+    fn set_foundation_model(&mut self, unit: u64);
+    fn set_graphic_model(&mut self, unit: u64, graphic: u64);
+
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
     fn add_generated_effect(&mut self, unit: u64, effect: u64);
     fn set_tile_scale(&mut self, unit: u64);
@@ -510,13 +527,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         c: i64,
         f: &mut [f32; 4],
     ) -> i64;
-    #[cfg(test)]
-    fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-        self.record(crate::units::cu_records::Trace::Other(op), unit, a, b, c, f)
-    }
-    #[cfg(not(test))]
-    fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64;
-
     #[cfg(not(test))]
     fn read_record(&mut self, unit: u64, query: Query) -> i64 {
         query.live(unit)
@@ -725,18 +735,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     }
 }
 
-fn s<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64) -> i64 {
-    h.cu(op, unit, 0, 0, 0, &mut [0.0; 4])
-}
-
-fn sa<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64) -> i64 {
-    h.cu(op, unit, a, 0, 0, &mut [0.0; 4])
-}
-
-fn sab<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64) -> i64 {
-    h.cu(op, unit, a, b, 0, &mut [0.0; 4])
-}
-
 fn float(bits: i64) -> f32 {
     f32::from_bits(bits as u32)
 }
@@ -867,7 +865,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
             && h.read_record(unit, Query::WorldClearing) == 0
             && !h.free_camera(unit)
         {
-            s(h, EE_UNITS_CU_CREATE_REMAINS_UNIT, unit);
+            h.create_remains_unit(unit);
         }
     }
     if h.read_record(unit, Query::Container) != 0 {
@@ -929,9 +927,9 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         h.play_effect(unit, 100000);
     }
     h.drop_path(unit);
-    s(h, EE_UNITS_CU_SOUND_STOP, unit);
+    h.stop_sound(unit, false);
     if h.read_record(unit, Query::Sound) != 0 {
-        s(h, EE_UNITS_CU_SOUND_DEREFERENCE, unit);
+        h.dereference_sound(unit);
     }
     h.write_record(unit, Change::Field(Field::Sound(None)));
     clear_goal_queues(h, unit);
@@ -968,7 +966,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
     h.write_record(unit, Change::Field(Field::ClearIgnored));
     if h.read_record(unit, Query::Sound) != 0 {
-        s(h, EE_UNITS_CU_SOUND_STOP, unit);
+        h.stop_sound(unit, false);
         h.release_sound(unit);
     }
     h.unit_remove(unit);
@@ -977,7 +975,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         || ((h.read_record(unit, Query::WorldClearing) != 0 || h.shutting_down(unit))
             && h.read_record(unit, Query::Foundation) != 0)
     {
-        s(h, EE_UNITS_CU_UNLOAD_BUTTONS, unit);
+        h.unload_buttons(unit);
     }
     h.write_record(unit, Change::Field(Field::Foundation(false)));
 }
@@ -1115,7 +1113,7 @@ fn set_built_with<H: CuHost + ?Sized>(
                 }
             }
             if load_buttons {
-                sa(h, EE_UNITS_CU_PART_LOAD_BUTTONS, unit, part);
+                h.part_load_buttons(part);
             }
         } else {
             h.write_peer(unit, part, Change::Field(Field::Built(true)));
@@ -1157,7 +1155,7 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
     }
     h.write_record(unit, Change::Field(Field::Animation(part as u32)));
     if h.read_record(unit, Query::Foundation) == 0 {
-        sab(h, EE_UNITS_CU_PM_SET_MODEL, unit, model, part);
+        h.set_part_model(unit, (model, part));
         h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(frame as u32));
     }
     h.write_record(unit, Change::Field(Field::ClearAnimationTime));
@@ -1166,7 +1164,7 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
         if frame == h.model_last_frame(model, part) { h.model_start_frame(model, part) } else { frame.wrapping_add(1) };
     h.edit_unit(unit, crate::units::uc_body::UnitEdit::NextFrame(next as i32));
     if h.read_record(unit, Query::Sound) != 0 {
-        s(h, EE_UNITS_CU_SOUND_STOP_UNLESS_LOOPING, unit);
+        h.stop_sound(unit, true);
         h.release_sound(unit);
     }
     if paused {
@@ -1174,20 +1172,20 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
     }
     let current = h.model_frame(unit);
     let sound = if current == h.model_sound1_frame(model, part) {
-        sab(h, EE_UNITS_CU_MODEL_SOUND1, unit, model, part)
+        h.model_sound1(model, part)
     } else if current == h.model_sound2_frame(model, part) {
-        sab(h, EE_UNITS_CU_MODEL_SOUND2, unit, model, part)
+        h.model_sound2(model, part)
     } else {
         return;
-    } as u64;
+    };
     if sound == 0 {
         return;
     }
     let mut f = [0.0; 4];
     h.sound_parameters(unit, sound, &mut f);
-    h.cu(EE_UNITS_CU_PLAY_FRAME_SOUND, unit, sound, 0, 0, &mut f);
+    h.play_frame_sound(unit, sound, &mut f);
     if h.read_record(unit, Query::Sound) != 0 {
-        s(h, EE_UNITS_CU_SOUND_DEREFERENCE, unit);
+        h.dereference_sound(unit);
     }
 }
 
@@ -1351,10 +1349,6 @@ pub mod game {
                     .ui
                     .post_chat(crate::world::ui_posts::ChatMessage::insurance(colour, text));
             }
-        }
-
-        fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            crate::units::host_fwd::cu(op, unit, a, b, c, f).unwrap_or(0)
         }
 
         fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {

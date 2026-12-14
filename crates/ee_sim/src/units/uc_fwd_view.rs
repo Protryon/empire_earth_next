@@ -13,7 +13,6 @@ use crate::units::uc_view::{Ctx, Kind};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
-use crate::units::cls_status_host::*;
 use crate::units::cu_small::*;
 use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
@@ -21,12 +20,10 @@ use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::uck_kinds::*;
 
 use crate::units::cu_small::game::ee_units_cu_small;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_produce::game::ee_units_uc_produce;
-use crate::units::uck_kinds::game::ee_units_uck_call;
 
 fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -47,13 +44,14 @@ fn xy(x: i64, y: i64) -> i64 {
     (x as u32 as u64 | ((y as u32 as u64) << 32)) as i64
 }
 
-fn dispatch_create(row: usize, objs: [u64; 2], arg: i64, player: i64, foundation: bool) -> i64 {
-    crate::units::uck_dispatch::game::call(row, [objs[0], 0, objs[1]], [arg, player * 2 + i64::from(foundation)], None)
-}
-
-/// `class->CreateUnit(tile, player, foundation, creator)` (`ee_units_uck_dispatch`: the member's one call).
 pub(crate) fn create_unit(class: u64, creator: u64, tile: i64, player: i64, foundation: bool) -> i64 {
-    dispatch_create(crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT, [class, creator], tile, player, foundation)
+    crate::units::uck_dispatch::game::create_unit(
+        class,
+        creator,
+        [tile as i32, (tile >> 32) as i32],
+        player as i32,
+        foundation,
+    )
 }
 
 /// The new unit's `mComplexUnit` (`GetComplexUnit()`, the member read; 0 for no unit).
@@ -82,16 +80,6 @@ pub(crate) fn fwd_view(
                 crate::units::waypoints::ee_units_waypoints_drop(unit);
                 0
             }
-            (_, EE_UNITS_UC_SET_ANIMATION) => {
-                crate::units::cu_body::set_animation(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    unit,
-                    long(b),
-                    -1,
-                    false,
-                );
-                0
-            }
             (_, EE_UNITS_UC_R_CAN_REACH) => i64::from(ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, u, o, 0) != 0),
             (_, EE_UNITS_UC_R_FACES_POINT) => {
                 i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
@@ -104,21 +92,6 @@ pub(crate) fn fwd_view(
             }
 
             (_, EE_UNITS_UC_PRODUCE_UNIT) => i64::from(ee_units_uc_produce(k, u, o, true)),
-            (_, EE_UNITS_UC_UPDATE_ORBITALS) => {
-                update_orbitals(&mut crate::units::uc_body::game::Game::default(), unit);
-                0
-            }
-            (_, EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER) => {
-                ee_units_st_camouflage(class, unit);
-                0
-            }
-            (_, EE_UNITS_UC_UPDATE_EFFECTS) => {
-                done(ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE_EFFECTS, k, u, 0, 0, 0, 0.0))
-            }
-            (_, EE_UNITS_UC_UPDATE_RESOURCES_ROTTING) => {
-                crate::units::ucp_people::game::resources_rotting(unit);
-                0
-            }
             (_, EE_UNITS_UC_SET_OWNER) => done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, o, u, 0, 0, 0.0, 0.0, 0.0)),
             (_, EE_UNITS_UC_SET_GOAL) => {
                 crate::units::goals::ee_units_unit_set_goal(a, b as u64, false, 0);
@@ -126,25 +99,6 @@ pub(crate) fn fwd_view(
             }
             (_, EE_UNITS_UC_SET_GOAL_SELF) => {
                 crate::units::goals::ee_units_unit_set_goal(unit, a, false, 0);
-                0
-            }
-            (_, EE_UNITS_UC_SET_FULL_HIT_POINTS) => {
-                let max = x.u()?.stats()?.max_hit_points();
-                crate::units::eu_body::game::set_hit_points(unit, max);
-                0
-            }
-            (_, EE_UNITS_UC_MOVE_TO) => {
-                crate::units::eu_body::game::move_to(a, (long(b), long(c)), true);
-                0
-            }
-            (_, EE_UNITS_UC_SET_ANIMATION_OF) => {
-                crate::units::cu_body::set_animation(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    a,
-                    long(b),
-                    -1,
-                    false,
-                );
                 0
             }
             (_, EE_UNITS_UC_SET_ANIMATION_FRAME) => {

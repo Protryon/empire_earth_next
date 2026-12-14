@@ -9,7 +9,8 @@ fn a_projectile_starts_at_full_speed_advancing() {
     projectile_created(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::Contact(Ge3DPoint { x: 1., y: 2., z: 3. })));
     let tail = &h.ops()[h.edit_at(UnitEdit::FullSpeed)..];
-    assert_eq!(tail, [EE_UNITS_UC_SET_ANIMATION]);
+    assert!(tail.is_empty());
+    assert_eq!(h.animations, [(2, ANIMATION_FLIGHT)]);
     assert_eq!(h.start_actions, [(2, ACTION_IDLE), (2, ACTION_ADVANCE)]);
     assert_eq!(h.class_actions.last(), Some(&(1, 2, h.log.len(), h.edits.len())));
     assert_eq!(h.action_at, h.log.len());
@@ -33,7 +34,7 @@ fn a_projectile_launches_at_the_ballistic_pitch() {
     assert!(h.shots.events.contains(&Event::Pitch([5., 5., 0.])));
     // the identity faces y: yaw 0; the pitch 0 (the host wrote none): full launch speed
     assert!(h.edited(2, UnitEdit::Velocity(10.)));
-    assert!(h.has(EE_UNITS_UC_UPDATE_UNIT_TILE));
+    assert_eq!(h.tile_updates, [(2, h.edits.len(), [0.; 3])]);
 }
 
 #[test]
@@ -53,19 +54,20 @@ fn a_missile_waits_its_launch_delay() {
     assert!(missile_launch(&mut h, 1, 2));
     assert!(h.edited(2, UnitEdit::LaunchTimers));
     assert_eq!(h.edits, [(h.log.len(), 2, UnitEdit::LaunchTimers), (h.log.len(), 2, UnitEdit::Velocity(0.))]);
-    assert_eq!(h.ops().last(), Some(&EE_UNITS_UC_UPDATE_UNIT_TILE));
+    assert_eq!(h.tile_updates, [(2, 0, [0.; 3])]);
 }
 
 #[test]
 fn a_still_projectile_leaves_no_trail() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_HIT_POINTS, 1);
+    let mut h = Mock::default().with_life(&[true]);
     h.shots.trail = 1;
     projectile_effects(&mut h, 1, 2);
     assert!(!h.has(EE_UNITS_UC_TRAIL_TIMER));
     assert!(!h.shots.events.contains(&Event::Detail));
     let mut h = Mock::default();
     projectile_effects(&mut h, 1, 2);
-    assert_eq!(h.ops(), [EE_UNITS_UC_HIT_POINTS]);
+    assert!(h.ops().is_empty());
+    assert_eq!(h.life_reads, [2]);
 }
 
 #[test]

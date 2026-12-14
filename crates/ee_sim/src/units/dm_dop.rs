@@ -196,47 +196,6 @@ pub fn release<H: DmHost + ?Sized>(h: &mut H) {
     }
 }
 
-// ---- the bodies (`ee_units_dm_dop`'s `what`)
-pub const EE_UNITS_DM_DG_DO_RESET: i32 = 1;
-pub const EE_UNITS_DM_DG_DO_CLEAR: i32 = 2;
-pub const EE_UNITS_DM_DG_DO_INITIALIZE: i32 = 3;
-pub const EE_UNITS_DM_DG_DO_INITIALIZE_COPY: i32 = 4;
-pub const EE_UNITS_DM_DG_DO_LOAD: i32 = 5;
-pub const EE_UNITS_DM_DG_DO_REPAIR_POINTERS: i32 = 6;
-pub const EE_UNITS_DM_DG_DO_SAVE: i32 = 7;
-pub const EE_UNITS_DM_DG_DO_MANAGER_RELEASE: i32 = 8;
-
-/// Runs body `what` of doppelganger `d` (`a` a unit, another doppelganger or the file; `b` the player; `c` the tile).
-pub fn run<H: DmHost + ?Sized>(h: &mut H, what: i32, d: u64, a: u64, b: u64, c: u64) -> i64 {
-    match what {
-        EE_UNITS_DM_DG_DO_RESET => reset(h, d),
-        EE_UNITS_DM_DG_DO_CLEAR => clear(h, d),
-        EE_UNITS_DM_DG_DO_INITIALIZE => initialize(h, d, a, b, c),
-        EE_UNITS_DM_DG_DO_INITIALIZE_COPY => initialize_copy(h, d, a, b),
-        EE_UNITS_DM_DG_DO_LOAD => return load(h, d, a),
-        EE_UNITS_DM_DG_DO_REPAIR_POINTERS => return repair_pointers(h, d),
-        EE_UNITS_DM_DG_DO_SAVE => return save(h, d, a),
-        EE_UNITS_DM_DG_DO_MANAGER_RELEASE => release(h),
-        _ => {}
-    }
-    0
-}
-
-#[cfg(not(test))]
-pub mod game {
-    use super::*;
-    use crate::units::dm_body::game::Game;
-    use std::os::raw::c_void;
-
-    /// `EEDoppelganger`'s body `what` (`EE_UNITS_DM_DG_DO_*`) of doppelganger `d`.
-    ///
-    /// # Safety
-    /// The objects named are live, on the simulation thread.
-    pub fn ee_units_dm_dop(what: i32, d: u64, a: *mut c_void, b: *mut c_void, c: *mut c_void) -> i64 {
-        run(&mut Game::default(), what, d, a as usize as u64, b as usize as u64, c as usize as u64)
-    }
-}
-
 #[cfg(test)]
 #[path = "dm_dop_tests.rs"]
 mod tests;

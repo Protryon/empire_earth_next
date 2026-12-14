@@ -301,15 +301,12 @@ pub mod game {
             EE_CP_HERD_DELETE_GOAL => crate::units::goal_obj::goal_delete(b),
             EE_CP_HERD_CREATE_UNIT => {
                 // CreateUnit(v0, v1, v2, false, NULL)
-                return crate::units::uck_dispatch::game::run_dispatch(
-                    crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-                    (a, 0),
-                    (
-                        0,
-                        i64::from(v[0] as i32 as u32) | (i64::from(v[1] as i32 as u32) << 32),
-                        (v[2] as u32 as i32 as i64) * 2,
-                    ),
-                    None,
+                return crate::units::uck_dispatch::game::create_unit(
+                    a,
+                    0,
+                    [v[0] as i32, v[1] as i32],
+                    v[2] as i32,
+                    false,
                 );
             }
             EE_CP_HERD_TO_COMPLEX => {

@@ -169,11 +169,30 @@ fn registration_reads_pending_types_before_publishing_their_slots() {
 
 #[test]
 fn the_class_table_releases() {
-    let mut h =
-        Mock::default().sequence(EE_UNITS_UC_R_CLASS_COUNT, &[2, 2, 2]).sequence(EE_UNITS_UC_R_TABLE_GET, &[0, 6]);
-    release_classes(&mut h);
-    assert_eq!(h.args(EE_UNITS_UC_R_CLASS_DEREFERENCE), [(6, 0, 0)]);
-    assert_eq!(h.args(EE_UNITS_UC_R_TABLE_SET), [(0, 0, 0), (0, 1, 0)]);
+    use crate::{
+        ids::ClassId,
+        world::{UnitClass, UnitClassTable},
+    };
+    let mut table = UnitClassTable::new();
+    let id = ClassId::new(1);
+    let handle = table.insert(id, UnitClass::new());
+    assert_eq!(table.id_of_handle(handle), Some(id));
+    release_classes(&mut table);
+    assert_eq!(table.len(), 2);
+    assert!(table.get(id).is_none() && table.by_handle(handle).is_none());
+}
+
+#[test]
+fn only_the_final_unit_sets_the_time() {
+    let mut fields = crate::world::unit_class_fields::EeUnitsUnitClassFields {
+        mNumUnits: 2,
+        mLastUnitGoneTime: 5,
+        ..Default::default()
+    };
+    record_removal(&mut fields, || panic!("another unit is still alive"));
+    assert_eq!((fields.mNumUnits, fields.mLastUnitGoneTime), (1, 5));
+    record_removal(&mut fields, || 1234);
+    assert_eq!((fields.mNumUnits, fields.mLastUnitGoneTime), (0, 1234));
 }
 
 #[test]
@@ -181,15 +200,12 @@ fn small_unit_bodies() {
     let mut h = Mock::default().answer(EE_UNITS_UC_R_CAMOUFLAGE_TIMER, 0x8000_0005);
     set_camouflaged(&mut h, 2, false);
     assert!(h.edited(2, UnitEdit::CamouflageTimer(5)));
-    let mut h = Mock::default().answer(EE_UNITS_UC_R_UNIT_REMOVED, 0);
-    unit_removed(&mut h, 1);
-    assert!(h.has(EE_UNITS_UC_R_SET_GONE_TIME));
     let mut h = Mock::default().answer(EE_UNITS_UC_R_ACTIVE_GROUP, 3);
     inverse_max_velocity(&mut h, 2);
     assert!(!h.has(EE_UNITS_UC_R_STATS_INVERSE_VELOCITY));
-    let mut h = Mock::default().answer(EE_UNITS_UC_R_RTS_TILE_OF, 4);
-    base_tile(&mut h, 1, 2, false);
-    assert_eq!(h.args(EE_UNITS_UC_R_RTS_TILE_REMOVE), [(4, 2, 0)]);
+    let mut h = Mock::default().on_tile(4);
+    base_tile(&mut h, 2, false);
+    assert_eq!(h.ground.tiles, [(4, 2, false)]);
     let mut h = Mock::default();
     assert_eq!(distance_3d(&mut h, 2, [1.0, 2.0, 2.0]), 9.0);
 }

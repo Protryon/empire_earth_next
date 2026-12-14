@@ -11,7 +11,6 @@ use crate::screens::editor_place as pl;
 use crate::screens::editor_seax::*;
 use crate::screens::editor_whole as w;
 use ee_base::math::types::GeTransformation;
-use ee_sim::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT;
 
 use ee_sim::units::player_lists::EE_UNITS_LISTS_PENDING;
 
@@ -23,7 +22,6 @@ mod sys {
     pub(crate) use ee_sim::app::ghosts::ee_app_ghost_count;
     pub(crate) use ee_sim::units::cls_level_host::ee_units_lv_level_ground;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_cloak_chain;
-    pub(crate) use ee_sim::units::uck_dispatch::game::call as class_call;
     pub(crate) use ee_sim::units::ucn_noted::ee_units_ucn_facing;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_can_place_unit_on_tile;
 }
@@ -186,9 +184,8 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_PLANT_CREATE => {
             let player = crate::gamecpp::player_id(g_player(0));
-            let xy = i(1) as u32 as i64 | ((i(2) as u32 as u64) << 32) as i64;
             let class = uc_at(i(0) as usize) as u64;
-            sys::class_call(EE_UNITS_BODY_CREATE_UNIT, [class, 0, 0], [xy, player * 2], None);
+            ee_sim::units::uck_dispatch::game::create_unit(class, 0, [l(1), l(2)], player as i32, false);
             0
         }
         EE_SCREENS_SEAX_PAUSE_POST => {

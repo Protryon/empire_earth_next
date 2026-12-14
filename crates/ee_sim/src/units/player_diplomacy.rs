@@ -116,10 +116,7 @@ impl Diplomacy for super::player::EeUnitsPlayerRefs {
         walk_sight(|previous| self.read(SightStep { owner, previous, land_only }), |unit| set_sight(unit, on));
     }
     fn events(&mut self, player: i64, show: bool) {
-        use super::player_events::{player_call, EE_UNITS_EVENTS_HIDE_ALL, EE_UNITS_EVENTS_SHOW_ALL};
-        let p = self.resolve(player);
-        let what = if show { EE_UNITS_EVENTS_SHOW_ALL } else { EE_UNITS_EVENTS_HIDE_ALL };
-        player_call(p, p, what, 0.);
+        super::player_events::show(self.resolve(player), show);
     }
     fn ally(&mut self, player: i64, other: i64, add: bool) {
         use super::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};

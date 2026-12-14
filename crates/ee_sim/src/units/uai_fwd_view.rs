@@ -8,20 +8,12 @@ use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::GeTransformation;
 use std::ffi::c_void;
 
-use crate::units::ai::{EE_UNITS_AI_H_ACTION_CHANGED, EE_UNITS_AI_H_START_ACTION};
 use crate::units::cls_condition::{
     EeUnitsCondIo, EE_UNITS_COND_CAN_BE_ATTACKED, EE_UNITS_COND_CAN_CONVERT, EE_UNITS_COND_DAMAGE_FACTOR,
     EE_UNITS_COND_DISTANCE_3D, EE_UNITS_COND_ENEMY_IN_RANGE, EE_UNITS_COND_HIT_DISTANCE, EE_UNITS_COND_MAX_VELOCITY,
 };
 
 use crate::units::rec::with_unit;
-use crate::units::uai_cond::{
-    EE_UNITS_UAI_ATTACK_GOAL, EE_UNITS_UAI_ATTACK_TARGET, EE_UNITS_UAI_CITIZEN_QUEUE_SIZE, EE_UNITS_UAI_CONVERT_ATTACK,
-    EE_UNITS_UAI_FIND_NEARBY_TARGET, EE_UNITS_UAI_FIND_PASSENGER, EE_UNITS_UAI_FIND_TARGET_NEAR,
-    EE_UNITS_UAI_GOAL_FORCED_MOVE, EE_UNITS_UAI_IS_LAND_BUILDING, EE_UNITS_UAI_NEW_ATTACK,
-    EE_UNITS_UAI_NEW_BUILD_REPAIR, EE_UNITS_UAI_NOTICE_FOREIGN, EE_UNITS_UAI_SET_GOAL, EE_UNITS_UAI_WORLD_UNIT,
-};
-
 pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
@@ -118,80 +110,15 @@ fn sunk_top_z(unit: u64) -> f32 {
 /// The answer of the trigger host's statement `op` when its member's body is Rust (None: the host's).
 pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&mut EeUnitsCondIo>) -> Option<i64> {
     Some(match op {
-        // `gWorld.mMap->mTerrainMesh->GetIsValidTile(c, d)` (sim round 1)
-        crate::units::uai_cond::EE_UNITS_UAI_VALID_TILE => i64::from(
-            crate::units::rec::MapSource::terrain(0)
-                .read(|m| m.terrain.is_valid_tile(c as u32, d as u32))
-                .unwrap_or(false),
-        ),
-        crate::units::uai_cond::EE_UNITS_UAI_FIND_DROP => {
-            crate::combat::cg_query::ee_units_cgq_find_drop_location(a, 0, &mut io?.p) as i64
-        }
-        crate::units::uai_cond::EE_UNITS_UAI_GROUND_POINT => {
-            let io = io?;
-            io.f = crate::terrain::ground::project(0, io.p)[2];
-            0
-        }
-        crate::units::uai_cond::EE_UNITS_UAI_STRAY => {
-            let (m, tx, ty, height) =
-                with_unit(a, |u| (u.physical_model.location.m, u.rts.mTileX, u.rts.mTileY, u.complex.mHeight))?;
-            let pt = ee_base::math::types::Ge3DPoint { x: tx as f32 + 0.5, y: ty as f32 + 0.5, z: height };
-            let dist = ee_base::math::types::GeTransformation { m }.distance_to_point(pt);
-            let max = f32::from_bits(crate::units::host_fwd::world_float(
-                ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32,
-                false,
-            ) as u32);
-            i64::from(dist > max)
-        }
         EE_UNITS_COND_DISTANCE_3D => {
             let io = io.as_mut()?;
             io.f = distance_3d(a, io.p);
             0
         }
-        // units round 22 (were the C++ host's): the computer player's and the default attack response range
-        crate::units::uai_cond::EE_UNITS_UAI_CP_RESPONSE_RANGE => {
-            io.as_mut()?.f = crate::units::host_fwd::with_world_unit(a, |world, unit| {
-                let owner = world.player_handle(unit.rts.mPlayer?);
-                Some(world.player_by_handle(owner)?.computer()?.fields.mMaxAttackResponseRange)
-            })
-            .flatten()?;
-            0
-        }
-        crate::units::uai_cond::EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE => {
-            io.as_mut()?.f = ee_data::tables::cp_behavior(48).mFloatValue;
-            0
-        }
-        // units round 21 (fork E): `mBehavior->CanMoveFreely(a)`; `gPhysics->GetRandom(p[0], p[1])` (floats)
         crate::units::cls_condition::EE_UNITS_COND_MOVE_FREELY => {
             i64::from(crate::combat::cg_context::moves_freely(a)?)
         }
-        crate::units::uai_cond::EE_UNITS_UAI_RANDOM => {
-            let io = io.as_mut()?;
-            io.f = crate::units::uc_view::physics_generate() * (io.p[1] - io.p[0]) + io.p[0];
-            0
-        }
-        // units round 21 (fork E): `gWorld.mMap->GetTile(c, d)` is a space tile
-        crate::units::uai_cond::EE_UNITS_UAI_SPACE_TILE => i64::from(
-            crate::units::rec::with_published_map(|m| {
-                m.tile(c as i32 as i64, d as i32 as i64).is_some_and(|t| t.terrain_type() == 12)
-            })
-            .unwrap_or(false),
-        ),
-        // units round 21 (fork G): `((EEHerd*)b)->GetAnimal()`'s group attack, parental vengeance, group flee
-        crate::units::uai_cond::EE_UNITS_UAI_HERD_GROUP_ATTACK => i64::from(herd_animal_fields(b).mHasGroupAttack),
-        crate::units::uai_cond::EE_UNITS_UAI_HERD_PARENTAL => i64::from(herd_animal_fields(b).mHasParentalVengeance),
-        crate::units::uai_cond::EE_UNITS_UAI_HERD_GROUP_FLEE => i64::from(herd_animal_fields(b).mHasGroupFlee),
-        // units round 21 (fork G): `gUnitAIWaitScale` (0x4c2374: 4000, which nothing writes)
-        crate::units::uai_cond::EE_UNITS_UAI_WAIT_SCALE => 4000,
-        // units round 21 (fork G): `EEGetConversionCost(a)` (uc_host_fwd.rs)
         crate::units::cls_condition::EE_UNITS_COND_CONVERSION_COST => crate::units::uc_host_fwd::conversion_cost(a),
-        EE_UNITS_UAI_CONVERT_ATTACK => i64::from(crate::combat::goal_attack::ee_combat_attack_of(b).convert != 0),
-        EE_UNITS_UAI_FIND_PASSENGER => find_passenger(a, c as u32),
-        EE_UNITS_AI_H_START_ACTION => start_action(a, c),
-        EE_UNITS_AI_H_ACTION_CHANGED => action_changed(class_of(a), a),
-        // units round 20 (fork C): the target's class's IsLandBuilding (uck_dispatch.rs); the record's queue
-        EE_UNITS_UAI_IS_LAND_BUILDING => i64::from(crate::units::cls_dispatch::class_is_land_building(class_of(b))),
-        // units round 21 (fork B): the trigger host's one-call statements
         EE_UNITS_COND_CAN_BE_ATTACKED => {
             i64::from(crate::units::host_fwd::with_class(b, |c| !c.fields.mIsFlare).unwrap_or(false))
         }
@@ -210,38 +137,6 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
             0
         }
         EE_UNITS_COND_CAN_CONVERT => i64::from(crate::units::ucp_people::game::conversion(a, b).0),
-        EE_UNITS_UAI_NOTICE_FOREIGN => {
-            notice_foreign(crate::units::cu_fwd_view::owner(a), b);
-            0
-        }
-        EE_UNITS_UAI_GOAL_FORCED_MOVE => i64::from(crate::units::goal_calls::ee_units_location_goal_of(b).forced_move),
-        EE_UNITS_UAI_FIND_TARGET_NEAR => crate::units::uu_body::find_target_near(
-            &mut crate::units::uu_body::game::host(),
-            a,
-            [c as i32, d as i32],
-            io.as_ref()?.f,
-        ) as i64,
-        EE_UNITS_UAI_FIND_NEARBY_TARGET => {
-            crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::host(), a) as i64
-        }
-        EE_UNITS_UAI_NEW_ATTACK => new_attack(a, b, false) as i64,
-        EE_UNITS_UAI_SET_GOAL => {
-            crate::units::goals::ee_units_unit_set_goal(a, b, c != 0, 0);
-            0
-        }
-        // `EEUGRust::NewBuildRepair(theUnit->GetPlayer(), b, true)`
-        EE_UNITS_UAI_NEW_BUILD_REPAIR => {
-            let owner = crate::units::cu_fwd_view::owner(a);
-            crate::units::goal_calls::build(true, owner, b) as usize as i64
-        }
-        EE_UNITS_UAI_ATTACK_GOAL => {
-            let goal =
-                with_unit(a, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as usize).unwrap_or(0);
-            goal_of_kind(goal, 2) as i64
-        }
-        EE_UNITS_UAI_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(b).target as i64,
-        EE_UNITS_UAI_WORLD_UNIT => crate::world::game_hooks::world_unit(c as u32 as u32) as i64,
-        EE_UNITS_UAI_CITIZEN_QUEUE_SIZE => with_unit(a, |u| u.complex.mCitizenBuildQueue.len() as i64).unwrap_or(0),
         crate::units::cls_condition::EE_UNITS_COND_FRAME_COUNT => {
             let model = crate::units::host_fwd::unit_model(a);
             let anim = with_unit(a, |u| u.complex.mAnimation as usize).unwrap_or(0);
@@ -256,7 +151,7 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
 }
 
 /// `herd->GetAnimal()`'s fields copied by value from the animal table.
-fn herd_animal_fields(herd: u64) -> ee_data::tables::EeDataAnimalFields {
+pub(super) fn herd_animal_fields(herd: u64) -> ee_data::tables::EeDataAnimalFields {
     let animal = crate::astar::objects::with_herd_fields(herd, |f| f.mAnimal).unwrap_or(0);
     ee_data::db_tables::animals().fields(animal).unwrap_or_default()
 }
