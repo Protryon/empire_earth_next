@@ -1333,10 +1333,10 @@ fn tick(p: P) {
             let physics = object(p);
             sample.write(physics.random.seed, physics.members.mInputMessagesProcessed);
         }
-        let scripts = ee_sim::ai::next_game::ScriptInputs {
-            game_seed: crate::screens::ui_objects::ui().map(|ui| ui.seed()),
-            catalog: crate::cp_engine::ais(),
-        };
+        let scripts = ee_sim::ai::next_game::ScriptInputs::new::<crate::ai_host::Commands>(
+            crate::screens::ui_objects::ui().map(|ui| ui.seed()),
+            crate::cp_engine::ais(),
+        );
         if let Some(turn) = tick.prepare(scripts) {
             if let Some((player, path)) = turn.civilization_file() {
                 crate::screens::civ_whole_ffi::apply_civilization_file(path, player as usize);

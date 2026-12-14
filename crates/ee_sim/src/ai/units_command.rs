@@ -1,6 +1,12 @@
 //! AI commands become ordinary game messages. Keep values on the stack so a Lua
 //! budget error never skips a destructor.
 
+/// Issue the same synchronous messages used by human players. Lua bindings
+/// use a fresh stateless executor per call, without keeping a game borrow.
+pub trait CommandExecutor {
+    fn execute(&self, message: &Message, slot: u8);
+}
+
 /// The slot id a computer player answers to while its order runs.
 pub(super) const BORROWED_SLOT: u8 = 0xfd;
 

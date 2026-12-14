@@ -69,10 +69,11 @@ pub(super) fn block_takes(me: *mut c_void, unit_type: i32, x: i32, y: i32, size:
 /// A command: run as it is, or under the borrowed slot (the
 /// player's own slot put back after; on the selection the selection is cleared after).
 pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
+    let commands = g.commands.expect("orders originate from Lua command bindings");
     let me = g.me_ptr.0;
 
     if m.mode == MODE_AS_IS {
-        (crate::host::game().ee_ai_execute)(m, 0);
+        commands.execute(m, 0);
         return;
     }
 
@@ -90,7 +91,7 @@ pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
             (1..g.world.num_players()).filter_map(|i| g.world.player(i as usize)).map(|p| (p.handle(), p.slot())),
         )
     {
-        (crate::host::game().ee_ai_execute)(m, BORROWED_SLOT);
+        commands.execute(m, BORROWED_SLOT);
     }
     if let Some((pid, prev)) = slot {
         crate::ai::ai_world_mut(|w| {

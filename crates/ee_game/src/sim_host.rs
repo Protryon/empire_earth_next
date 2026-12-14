@@ -6,7 +6,6 @@ use ee_sim::host::GameHost;
 
 /// The table (crates/ee_sim/src/host.rs).
 pub(crate) static GAME_HOST: GameHost = GameHost {
-    ee_ai_execute: crate::ai_host::exec,
     ee_scenariocpp_host_world: crate::gamecpp::scenario_host::host_world,
     ee_scenariocpp_world_y: crate::gamecpp::scenario_host::world_y,
     ee_scenariocpp_world_create: crate::gamecpp::scenario_host::world_create,
