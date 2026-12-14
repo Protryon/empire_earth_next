@@ -275,10 +275,6 @@ pub(crate) fn fwd_view(
             (Kind::Ground, EE_UNITS_UCG_SET_LOCATION_OF) => {
                 done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_LOCATION, o, null(), 1, 0, f[0], f[1], f[2]))
             }
-            // the people's
-            (Kind::People, EE_UNITS_UCP_UPDATE_FANATICISM) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR, u, 0, 0, 0))
-            }
             // the shots'
             (Kind::Shots, EE_UNITS_UCS_PLACE_ON_GROUND) => {
                 ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, unit, 0, 0, 0, f[0], f[1], f[2], None, None);

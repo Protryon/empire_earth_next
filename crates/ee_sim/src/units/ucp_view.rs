@@ -29,8 +29,6 @@ pub(crate) fn people_view(
     let _ = c;
     // Decode plain unit writes before entering the World. Other operations may call the host.
     let edit = match op {
-        EE_UNITS_UCP_CLEAR_RESOURCE_AMOUNT => Some(UnitEdit::ClearResourceAmount),
-        EE_UNITS_UCP_SET_WORK_TIMER => Some(UnitEdit::WorkTimer(b as i32)),
         EE_UNITS_UCP_KEEP_HANDLE => Some(UnitEdit::ConversionEffect(scratch.conversion.mValue)),
         EE_UNITS_UCP_CLOAKED_HANDLE => Some(UnitEdit::Cloaked(scratch.conversion.mValue)),
         EE_UNITS_UCP_GROW_HANDLE => Some(UnitEdit::GrowTime(scratch.conversion.mValue)),
@@ -43,32 +41,9 @@ pub(crate) fn people_view(
     let (u, o) = (|| x.u(), || x.o());
     Some(match op {
         EE_UNITS_UCP_WORK_TIMER_INT => i64::from(u()?.complex_fields().mWorkTimer as i32),
-        // the tech node a's record's `mMakesUnit`, `mKind`
-        EE_UNITS_UCP_NODE_MAKES_UNIT | EE_UNITS_UCP_NODE_KIND => {
-            let data = crate::units::rec::node_view(x.t, x.a)?.data()?;
-            if op == EE_UNITS_UCP_NODE_MAKES_UNIT {
-                i64::from(data.mMakesUnit)
-            } else {
-                data.mKind as i64
-            }
-        }
         // Keep only the handle produced by a successful creation.
         EE_UNITS_UCP_RESET_HANDLE => {
             scratch.conversion = EeUnitsEffectHandle { mValue: 0 };
-            0
-        }
-        EE_UNITS_UCP_REMOVAL_EFFECT => {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            let epoch = crate::units::uc_scratch_view::unit_epoch_media(x)?;
-            let id = *epoch.removal_effects.get(b as usize)?;
-            let at = ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] };
-            let created = effects().create(&EffectRequest {
-                graphic_effect: crate::units::host_fwd::graphic_effect(id as u32),
-                place: EffectPlace::Placed { at },
-            });
-            if !created.handle.is_none() {
-                scratch.conversion = EeUnitsEffectHandle { mValue: created.handle.0 };
-            }
             0
         }
         EE_UNITS_UCP_CREATE_INDICATOR | EE_UNITS_UCP_CREATE_EFFECT => {

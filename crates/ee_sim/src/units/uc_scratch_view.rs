@@ -23,7 +23,6 @@ use crate::units::uc_rest::{
 use crate::units::uc_view::Ctx;
 use crate::units::ucb_release::EE_UNITS_UCB_TILES_CLEAR;
 use crate::units::ucg_sea::{EE_UNITS_UCG_GROUND_POINT, EE_UNITS_UCG_MESH_Z, EE_UNITS_UCG_TERRAIN_Z};
-use crate::units::ucp_people::{EE_UNITS_UCP_GET_BUNDESWEHR, EE_UNITS_UCP_POWER_IS_PREREQUISITE};
 use crate::units::ucs_impact::EE_UNITS_UCS_GROUND_POINT;
 use crate::units::ucx_transports::EE_UNITS_UCX_UNLOAD_COST;
 use crate::world::unit_fields::EeUnitsEffectHandle;
@@ -72,24 +71,6 @@ fn unit_model(x: &Ctx<'_>) -> Option<u64> {
         return Some(ub_body(w, [player, class], [0, 0, 0]) as u64);
     }
     Some(u.stats()?.links().mModel.raw() as u64)
-}
-
-/// `EEGetRules().Epoch(unit's player's mTechnologies->mCurrentEpoch)`: the rules' epoch (clamped; the defaults
-/// without epochs, as ee_data's `ee_data_rules_epoch`).
-pub(super) fn unit_epoch_media(x: &Ctx<'_>) -> Option<ee_data::generated::rules_gen::EpochMedia> {
-    let epoch = x.u()?.player()?.tech_tree()?.current_epoch();
-    let epochs = &crate::tech::civ::rules().epochs;
-    if epochs.is_empty() {
-        return Some(Default::default());
-    }
-    let k = if epoch < 0 { 0 } else { epoch as usize };
-    Some(epochs[k.min(epochs.len() - 1)].clone())
-}
-
-/// The Bundeswehr power's record, if any.
-fn bundeswehr() -> Option<crate::tech::civ::EeTechCivPower> {
-    let id = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
-    crate::tech::civ::with_tables(|t| t.power(id).copied())
 }
 
 #[inline]
@@ -519,15 +500,6 @@ pub(crate) fn scratch_view(
             crate::units::uu_body::game::transfer_passengers(x.a, x.unit);
             0
         }
-        // the unit's epoch's removal media (the rules): the effects' count, the pitch offset, the thunder interval
-        crate::units::ucp_people::EE_UNITS_UCP_REMOVAL_EFFECT_COUNT => {
-            unit_epoch_media(x)?.removal_effects.len() as i64
-        }
-        crate::units::ucp_people::EE_UNITS_UCP_REMOVAL_PITCH_OFFSET => {
-            f[0] = unit_epoch_media(x)?.removal_pitch_offset;
-            0
-        }
-        crate::units::ucp_people::EE_UNITS_UCP_THUNDER_EVERY => i64::from(unit_epoch_media(x)?.removal_thunder_every),
         // ProduceUnit's tile line: from unit a's tile to (b, c), both ends, thin (EEGetTileLine; uu_line.rs)
         EE_UNITS_UC_LINE_RESET => {
             scratch.line.clear();
@@ -549,12 +521,6 @@ pub(crate) fn scratch_view(
             0
         }
         EE_UNITS_UC_R_VEC_TILES_SIZE => scratch.surrounding.len() as i64,
-        // ResearchTechnology's Bundeswehr test (`GetPower(kCivPowerBundeswehr, ...)`, then the power's technology is
-        // node a's first prerequisite)
-        EE_UNITS_UCP_GET_BUNDESWEHR => i64::from(bundeswehr().is_some()),
-        EE_UNITS_UCP_POWER_IS_PREREQUISITE => i64::from(
-            bundeswehr().unwrap_or_default().mTechnology as i32 == crate::units::tech_cases::node_prerequisite1(x.a),
-        ),
         _ => return None,
     })
 }

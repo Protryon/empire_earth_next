@@ -97,9 +97,26 @@ fn data(n: Option<TechNodeId>) -> EeTechNodeDataFields {
     n.and_then(crate::tech::store::data_fields).unwrap_or_default()
 }
 
-/// `node->mData->mPrerequisite1` (of a host statement's node handle).
-pub(crate) fn node_prerequisite1(n: u64) -> i32 {
-    data(nd(n)).mPrerequisite1
+pub(crate) fn due_research(unit: u64) -> Option<(i64, bool)> {
+    let player = unit_player(unit)?;
+    let technology = current_research(unit)?;
+    let node = node_of(player, technology)?;
+    let fields = data(Some(node));
+    if fields.mMakesUnit {
+        return None;
+    }
+    let id = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
+    let effect = fields.mKind == 3
+        && crate::tech::civ::with_tables(|t| {
+            t.power(id).is_some_and(|p| p.mTechnology as i32 == fields.mPrerequisite1)
+        });
+    Some((technology, effect))
+}
+
+pub(crate) fn research_unit(unit: u64, tech: i64) {
+    if let Some(p) = unit_player(unit) {
+        research(tree(p), tech, unit as usize);
+    }
 }
 
 /// `node->GetIsAvailable()` (the statements pass a live node).
@@ -275,28 +292,6 @@ pub(crate) fn uc(op: i32, unit: u64, a: u64) -> Option<i64> {
         EE_UNITS_UC_NODE_EPOCH => fields(nd(a)).mEpoch as i64,
         EE_UNITS_UC_NODE_KIND => data(nd(a)).mKind as i64,
         _ => return None,
-    })
-}
-
-/// The people's host's statement `op` (EEUnitClassPeople.cpp `ee_units_ucp_host`), then the class host's.
-pub(crate) fn ucp(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
-    use crate::units::ucp_people::{
-        EE_UNITS_UCP_AREA_CONVERSION, EE_UNITS_UCP_NODE_KIND, EE_UNITS_UCP_NODE_MAKES_UNIT, EE_UNITS_UCP_RESEARCH,
-        EE_UNITS_UCP_RESEARCH_NODE,
-    };
-    Some(match op {
-        // the unit's player's mAreaConversion (its record read in place)
-        EE_UNITS_UCP_AREA_CONVERSION => crate::units::rec::with_read(|t| {
-            crate::units::rec::unit_view(t, unit)?.player().map(|p| i64::from(p.player().fields.mAreaConversion))
-        })?,
-        EE_UNITS_UCP_RESEARCH => {
-            research(tree(unit_player(unit)?), b, unit as usize);
-            0
-        }
-        EE_UNITS_UCP_RESEARCH_NODE => h(node_of(unit_player(unit)?, current_research(unit)?)),
-        EE_UNITS_UCP_NODE_MAKES_UNIT => i64::from(data(nd(a)).mMakesUnit),
-        EE_UNITS_UCP_NODE_KIND => data(nd(a)).mKind as i64,
-        _ => return uc(op, unit, a),
     })
 }
 
