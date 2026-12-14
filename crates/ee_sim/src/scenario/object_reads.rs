@@ -19,68 +19,64 @@ pub(crate) fn pack(x: i32, y: i32) -> i64 {
 }
 
 /// The read `op` composed of the world channel's statements `w`, or `None` for the C++'s.
-pub fn compose(w: &mut dyn FnMut(WorldOp, [i64; 6]) -> i64, op: ScenarioRead) -> Option<i64> {
-    let mut x = |op: WorldOp, args: &[i64]| -> i64 {
-        let mut v = [0i64; 6];
-        v[..args.len()].copy_from_slice(args);
-        w(op, v)
-    };
+pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i64> {
+    let x = w;
 
     Some(match op {
         ScenarioRead::UnitFlags(a) => {
             let a = i64::from(a);
-            let unit = x(WorldOp::ObjectUnit, &[a]);
+            let unit = x(WorldOp::ObjectUnit(a));
             if unit == 0 {
                 return Some(0);
             }
-            let alive = x(WorldOp::UnitHitPoints, &[unit]) as i32 > 0;
-            let tree = x(WorldOp::UnitIsTree, &[unit]) != 0;
-            let complex = x(WorldOp::ObjectUnitComplex, &[unit]) != 0;
-            let carried = complex && x(WorldOp::UnitCarried, &[unit]) != 0;
+            let alive = x(WorldOp::UnitHitPoints(unit)) as i32 > 0;
+            let tree = x(WorldOp::UnitIsTree(unit)) != 0;
+            let complex = x(WorldOp::ObjectUnitComplex(unit)) != 0;
+            let carried = complex && x(WorldOp::UnitCarried(unit)) != 0;
             1 | (alive as i64) << 1 | (tree as i64) << 2 | (complex as i64) << 3 | (carried as i64) << 4
         }
         ScenarioRead::UnitSelectedBy(a, b) => {
             let a = i64::from(a);
             let b = i64::from(b);
-            let player = x(WorldOp::PlayerSlot, &[a]);
-            let unit = x(WorldOp::ObjectUnit, &[b]);
-            (x(WorldOp::GroupContains, &[player, unit]) != 0 || x(WorldOp::ViewedUnit, &[player, unit]) != 0) as i64
+            let player = x(WorldOp::PlayerSlot(a));
+            let unit = x(WorldOp::ObjectUnit(b));
+            (x(WorldOp::GroupContains(player, unit)) != 0 || x(WorldOp::ViewedUnit(player, unit)) != 0) as i64
         }
         ScenarioRead::AreaContainsUnit(a, b) => {
             let a = i64::from(a);
             let b = i64::from(b);
-            let area = x(WorldOp::Area, &[a]);
+            let area = x(WorldOp::Area(a));
             if area == 0 {
                 -1
             } else {
-                let unit = x(WorldOp::ObjectUnit, &[b]);
-                x(WorldOp::AreaContainsUnit, &[area, unit])
+                let unit = x(WorldOp::ObjectUnit(b));
+                x(WorldOp::AreaContainsUnit(area, unit))
             }
         }
         ScenarioRead::PlayerUnit(a, b) => {
             let a = i64::from(a);
             let b = i64::from(b);
             let next = if b == 0 {
-                let player = x(WorldOp::PlayerSlot, &[a]);
+                let player = x(WorldOp::PlayerSlot(a));
                 if player != 0 {
-                    x(WorldOp::FirstPlayerUnit, &[player])
+                    x(WorldOp::FirstPlayerUnit(player))
                 } else {
                     0
                 }
             } else {
-                let cursor = x(WorldOp::Cursor, &[]);
-                x(WorldOp::ObjectNextUnit, &[cursor])
+                let cursor = x(WorldOp::Cursor);
+                x(WorldOp::ObjectNextUnit(cursor))
             };
-            x(WorldOp::SetCursor, &[next]);
-            let cursor = x(WorldOp::Cursor, &[]);
-            x(WorldOp::ChainUnit, &[cursor])
+            x(WorldOp::SetCursor(next));
+            let cursor = x(WorldOp::Cursor);
+            x(WorldOp::ChainUnit(cursor))
         }
         ScenarioRead::MapTileDry(a, b) => {
             let a = i64::from(a);
             let b = i64::from(b);
-            let tile = x(WorldOp::Tile, &[a, b]);
+            let tile = x(WorldOp::Tile(a, b));
             (tile != 0 && {
-                let t = x(WorldOp::TileTerrain, &[tile]);
+                let t = x(WorldOp::TileTerrain(tile));
                 t != TERRAIN_DEEP_WATER && t != TERRAIN_SHALLOW_WATER
             }) as i64
         }
@@ -88,15 +84,15 @@ pub fn compose(w: &mut dyn FnMut(WorldOp, [i64; 6]) -> i64, op: ScenarioRead) ->
             let a = i64::from(a);
             let b = i64::from(b);
             let c = i64::from(c);
-            let unit = x(WorldOp::ObjectUnit, &[a]);
-            x(WorldOp::FootprintDistance, &[unit, b, c])
+            let unit = x(WorldOp::ObjectUnit(a));
+            x(WorldOp::FootprintDistance(unit, b, c))
         }
         ScenarioRead::UnitNearestTile(a, b) => {
             let a = i64::from(a);
             let b = i64::from(b);
-            let unit = x(WorldOp::ObjectUnit, &[a]);
-            let other = x(WorldOp::ObjectUnit, &[b]);
-            x(WorldOp::NearestTile, &[unit, other])
+            let unit = x(WorldOp::ObjectUnit(a));
+            let other = x(WorldOp::ObjectUnit(b));
+            x(WorldOp::NearestTile(unit, other))
         }
         ScenarioRead::UnitField(a) => {
             let a = i64::from(a);
@@ -104,12 +100,12 @@ pub fn compose(w: &mut dyn FnMut(WorldOp, [i64; 6]) -> i64, op: ScenarioRead) ->
             let field = if a >= EE_SCENARIO_OF_STATS as i64 { a - EE_SCENARIO_OF_STATS as i64 } else { a };
             let variable = EE_SCENARIO_UNIT_VARIABLE as i64;
             if (variable..variable + 3).contains(&field) {
-                x(WorldOp::UnitVariable, &[field - variable])
+                x(WorldOp::UnitVariable(field - variable))
             } else {
-                x(WorldOp::UnitScale, &[])
+                x(WorldOp::UnitScale)
             }
         }
-        ScenarioRead::UnitPreviousTile => pack(x(WorldOp::PreviousX, &[]) as i32, x(WorldOp::PreviousY, &[]) as i32),
+        ScenarioRead::UnitPreviousTile => pack(x(WorldOp::PreviousX) as i32, x(WorldOp::PreviousY) as i32),
         _ => return None,
     })
 }
@@ -179,6 +175,7 @@ pub fn ee_scenario_tiles_hash(tiles: &[(i32, i32)]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::world_route::Trace;
 
     #[test]
     fn tile_queries_keep_geometry_order_without_sharing_a_scratch_list() {
@@ -208,15 +205,16 @@ mod tests {
     /// Units 1.. are handles 100 + id; player slot a is 50 + a.
     fn run(
         op: ScenarioRead,
-        answer: &dyn Fn(WorldOp, &[i64; 6]) -> Option<i64>,
-    ) -> (Option<i64>, Vec<(WorldOp, [i64; 6])>) {
+        answer: &dyn Fn(Trace, &[i64; 6]) -> Option<i64>,
+    ) -> (Option<i64>, Vec<(Trace, [i64; 6])>) {
         let mut ops = Vec::new();
         let r = {
-            let mut w = |op: WorldOp, v: [i64; 6]| -> i64 {
+            let mut w = |request: WorldOp| -> i64 {
+                let (op, v) = request.trace();
                 ops.push((op, v));
                 answer(op, &v).unwrap_or(match op {
-                    WorldOp::ObjectUnit => 100 + v[0],
-                    WorldOp::PlayerSlot => 50 + v[0],
+                    Trace::ObjectUnit => 100 + v[0],
+                    Trace::PlayerSlot => 50 + v[0],
                     _ => 0,
                 })
             };
@@ -225,45 +223,45 @@ mod tests {
         (r, ops)
     }
 
-    fn none(_: WorldOp, _: &[i64; 6]) -> Option<i64> {
+    fn none(_: Trace, _: &[i64; 6]) -> Option<i64> {
         None
     }
 
     #[test]
     fn unit_flags() {
-        let all = |op: WorldOp, _: &[i64; 6]| match op {
-            WorldOp::UnitHitPoints => Some(5),
-            WorldOp::UnitIsTree | WorldOp::ObjectUnitComplex | WorldOp::UnitCarried => Some(1),
+        let all = |op: Trace, _: &[i64; 6]| match op {
+            Trace::UnitHitPoints => Some(5),
+            Trace::UnitIsTree | Trace::ObjectUnitComplex | Trace::UnitCarried => Some(1),
             _ => None,
         };
         assert_eq!(run(ScenarioRead::UnitFlags(3), &all).0, Some(31));
         // not complex: the carried test is not read
         let (r, ops) = run(ScenarioRead::UnitFlags(3), &none);
         assert_eq!(r, Some(1));
-        assert!(!ops.iter().any(|o| o.0 == WorldOp::UnitCarried));
-        assert_eq!(run(ScenarioRead::UnitFlags(3), &|op, _| (op == WorldOp::ObjectUnit).then_some(0)).0, Some(0));
+        assert!(!ops.iter().any(|o| o.0 == Trace::UnitCarried));
+        assert_eq!(run(ScenarioRead::UnitFlags(3), &|op, _| (op == Trace::ObjectUnit).then_some(0)).0, Some(0));
     }
 
     #[test]
     fn selection_area_and_tiles() {
         assert_eq!(run(ScenarioRead::UnitSelectedBy(2, 7), &none).0, Some(0));
-        let viewed = |op: WorldOp, v: &[i64; 6]| (op == WorldOp::ViewedUnit).then_some((v[1] == 107) as i64);
+        let viewed = |op: Trace, v: &[i64; 6]| (op == Trace::ViewedUnit).then_some((v[1] == 107) as i64);
         assert_eq!(run(ScenarioRead::UnitSelectedBy(2, 7), &viewed).0, Some(1));
-        let (r, ops) = run(ScenarioRead::UnitSelectedBy(2, 7), &|op, _| (op == WorldOp::GroupContains).then_some(1));
+        let (r, ops) = run(ScenarioRead::UnitSelectedBy(2, 7), &|op, _| (op == Trace::GroupContains).then_some(1));
         assert_eq!(r, Some(1));
-        assert!(!ops.iter().any(|o| o.0 == WorldOp::ViewedUnit));
+        assert!(!ops.iter().any(|o| o.0 == Trace::ViewedUnit));
         assert_eq!(run(ScenarioRead::AreaContainsUnit(2, 7), &none).0, Some(-1));
         let (r, ops) = run(ScenarioRead::AreaContainsUnit(2, 7), &|op, _| match op {
-            WorldOp::Area => Some(9),
-            WorldOp::AreaContainsUnit => Some(1),
+            Trace::Area => Some(9),
+            Trace::AreaContainsUnit => Some(1),
             _ => None,
         });
         assert_eq!(r, Some(1));
         assert_eq!(ops.last().unwrap().1[..2], [9, 107]);
         let dry = |t: i64| {
-            move |op: WorldOp, _: &[i64; 6]| match op {
-                WorldOp::Tile => Some(1),
-                WorldOp::TileTerrain => Some(t),
+            move |op: Trace, _: &[i64; 6]| match op {
+                Trace::Tile => Some(1),
+                Trace::TileTerrain => Some(t),
                 _ => None,
             }
         };
@@ -276,29 +274,29 @@ mod tests {
     #[test]
     fn the_player_unit_chain_moves_the_cursor() {
         let (r, ops) = run(ScenarioRead::PlayerUnit(2, 0), &|op, v| match op {
-            WorldOp::FirstPlayerUnit => Some(v[0] * 2),
-            WorldOp::Cursor => Some(104),
-            WorldOp::ChainUnit => Some(v[0] + 1),
+            Trace::FirstPlayerUnit => Some(v[0] * 2),
+            Trace::Cursor => Some(104),
+            Trace::ChainUnit => Some(v[0] + 1),
             _ => None,
         });
         assert_eq!(r, Some(105));
-        assert!(ops.contains(&(WorldOp::SetCursor, [104, 0, 0, 0, 0, 0])));
+        assert!(ops.contains(&(Trace::SetCursor, [104, 0, 0, 0, 0, 0])));
         let (_, ops) = run(ScenarioRead::PlayerUnit(2, 1), &|op, _| match op {
-            WorldOp::Cursor => Some(104),
-            WorldOp::ObjectNextUnit => Some(106),
+            Trace::Cursor => Some(104),
+            Trace::ObjectNextUnit => Some(106),
             _ => None,
         });
-        assert!(ops.contains(&(WorldOp::SetCursor, [106, 0, 0, 0, 0, 0])));
-        let (_, ops) = run(ScenarioRead::PlayerUnit(2, 0), &|op, _| (op == WorldOp::PlayerSlot).then_some(0));
-        assert!(ops.contains(&(WorldOp::SetCursor, [0; 6])));
+        assert!(ops.contains(&(Trace::SetCursor, [106, 0, 0, 0, 0, 0])));
+        let (_, ops) = run(ScenarioRead::PlayerUnit(2, 0), &|op, _| (op == Trace::PlayerSlot).then_some(0));
+        assert!(ops.contains(&(Trace::SetCursor, [0; 6])));
     }
 
     #[test]
     fn points_and_the_chat_test() {
-        let at = |op: WorldOp, _v: &[i64; 6]| match op {
-            WorldOp::PreviousX => Some(-3),
-            WorldOp::PreviousY => Some(4),
-            WorldOp::NearestTile => Some(pack(6, 7)),
+        let at = |op: Trace, _v: &[i64; 6]| match op {
+            Trace::PreviousX => Some(-3),
+            Trace::PreviousY => Some(4),
+            Trace::NearestTile => Some(pack(6, 7)),
             _ => None,
         };
         assert_eq!(run(ScenarioRead::UnitPreviousTile, &at).0, Some(pack(-3, 4)));
@@ -308,9 +306,9 @@ mod tests {
         assert!(chat_contains(Vec::new(), b"word".to_vec()));
         assert!(!chat_contains(Vec::new(), Vec::new()));
         assert_eq!(run(ScenarioRead::Difficulty, &none).0, None);
-        let field = |op: WorldOp, v: &[i64; 6]| match op {
-            WorldOp::UnitVariable => Some(10 + v[0]),
-            WorldOp::UnitScale => Some(99),
+        let field = |op: Trace, v: &[i64; 6]| match op {
+            Trace::UnitVariable => Some(10 + v[0]),
+            Trace::UnitScale => Some(99),
             _ => None,
         };
         assert_eq!(run(ScenarioRead::UnitField(17), &field).0, Some(11));

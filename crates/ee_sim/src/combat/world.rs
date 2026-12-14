@@ -1130,7 +1130,7 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
     }
 }
 
-// ---- the C ABI
+// ---- Query host
 
 /// One query and the class supplying its attack and effect data.
 #[derive(Clone, Copy)]
@@ -1323,59 +1323,6 @@ impl WorldHost for EeCombatWorldHost<'_> {
         if crate::world::game_hooks::is_installed() {
             crate::combat::world_views::area_capture(unit, target, victims, tile, radius, friendly);
         }
-    }
-}
-
-/// The functions of [`ee_combat_world`].
-pub const EE_COMBAT_WORLD_IS_IGNORED: i32 = 1;
-pub const EE_COMBAT_WORLD_IS_IGNORED_ANYWHERE: i32 = 2;
-pub const EE_COMBAT_WORLD_IGNORE: i32 = 3;
-pub const EE_COMBAT_WORLD_CAN_REACH_UNIT: i32 = 4;
-pub const EE_COMBAT_WORLD_BORDERING: i32 = 5;
-pub const EE_COMBAT_WORLD_ATTACK_REACHABLE: i32 = 6;
-pub const EE_COMBAT_WORLD_ATTACKED: i32 = 7;
-pub const EE_COMBAT_WORLD_FIRE_SHOT: i32 = 8;
-/// leaves.rs: `EEIsInRangeToHit`, `EEIsInContactRange` (the distance's bits in `tile[0]`), `EEIsAttackedBy`.
-pub const EE_COMBAT_WORLD_IN_RANGE_TO_HIT: i32 = 9;
-pub const EE_COMBAT_WORLD_CONTACT_RANGE: i32 = 10;
-pub const EE_COMBAT_WORLD_ATTACKED_BY: i32 = 11;
-
-/// One body of this module (`EE_COMBAT_WORLD_*`) of `unit` on `target` over `host`: the answer (0/1); the attack
-/// reach writes its tile into `tile` when it sets one.
-pub fn combat_world(function: i32, unit: u64, target: u64, host: &EeCombatWorldHost, tile: &mut [i32; 2]) -> i32 {
-    let mut world = *host;
-    let h = &mut Stored::new(&mut world);
-    match function {
-        EE_COMBAT_WORLD_IS_IGNORED => i32::from(is_target_ignored(h, unit, target, true)),
-        EE_COMBAT_WORLD_IS_IGNORED_ANYWHERE => i32::from(is_target_ignored(h, unit, target, false)),
-        EE_COMBAT_WORLD_IGNORE => {
-            ignore_target(h, unit, target);
-            0
-        }
-        EE_COMBAT_WORLD_CAN_REACH_UNIT => i32::from(can_reach_unit(h, unit, target)),
-        EE_COMBAT_WORLD_BORDERING => i32::from(on_tile_bordering(h, unit, target)),
-        EE_COMBAT_WORLD_ATTACK_REACHABLE => {
-            let (result, out) = attack_reachable(h, unit, target);
-            if let Some((x, y)) = out {
-                *tile = [x, y];
-            }
-            i32::from(result)
-        }
-        EE_COMBAT_WORLD_ATTACKED => {
-            attacked(h, unit);
-            0
-        }
-        EE_COMBAT_WORLD_FIRE_SHOT => {
-            fire_shot(h, unit);
-            0
-        }
-        EE_COMBAT_WORLD_IN_RANGE_TO_HIT => i32::from(crate::combat::leaves::in_range_to_hit(h, unit, target)),
-        EE_COMBAT_WORLD_CONTACT_RANGE => {
-            let distance = f32::from_bits(tile[0] as u32);
-            i32::from(crate::combat::leaves::in_contact_range(h, unit, target, distance))
-        }
-        EE_COMBAT_WORLD_ATTACKED_BY => i32::from(crate::combat::leaves::is_attacked_by(h, unit, target)),
-        _ => 0,
     }
 }
 

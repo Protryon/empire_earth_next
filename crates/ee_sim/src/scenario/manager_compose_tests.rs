@@ -1,19 +1,49 @@
 use super::*;
 use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedEntry, EeScenarioTimedQueue};
 
-/// A round host recording its ops; `answer` gives the C++'s answers.
-struct Mock<'a> {
+#[derive(Default)]
+struct Mock {
     f: EeScenarioManagerFields,
     q: EeScenarioTimedQueue,
-    ops: Vec<(u32, i64, i64)>,
-    answer: Box<dyn FnMut(u32, i64) -> i64 + 'a>,
+    deleted: Vec<(u32, usize)>,
+    effects: Vec<crate::ids::ScenarioElementId>,
+    start: [f32; 2],
+    moved: Option<[f32; 2]>,
+    unloaded: bool,
 }
-
-impl Round for Mock<'_> {
-    fn op(&mut self, op: u32, a: i64, b: i64, _time: f32) -> i64 {
-        self.ops.push((op, a, b));
-        (self.answer)(op, a)
+impl crate::scenario::cinematic::Media for Mock {
+    fn media_count(&mut self) -> usize {
+        1
     }
+    fn media_unload(&mut self, _index: usize) {
+        assert!(self.deleted.is_empty());
+        self.unloaded = true;
+    }
+    fn media_clear(&mut self) {
+        panic!("destructor should not clear media")
+    }
+}
+impl ManagerOps for Mock {
+    fn delete_list(&mut self, kind: u32) {
+        self.deleted.push((kind, self.q.entries.len()))
+    }
+    fn effect_index(&mut self, effect: crate::ids::ScenarioElementId) -> Option<u32> {
+        self.effects.iter().position(|id| *id == effect).map(|i| i as u32)
+    }
+    fn line_start(&mut self) -> [f32; 2] {
+        self.start
+    }
+    fn camera_zoom(&mut self) -> f32 {
+        4.5
+    }
+    fn side_scroll_speed(&mut self) -> f32 {
+        1.0
+    }
+    fn camera_set_start(&mut self, at: [f32; 2]) {
+        self.moved = Some(at)
+    }
+}
+impl crate::scenario::round::ManagerState for Mock {
     fn fields<R>(&mut self, f: impl FnOnce(&mut EeScenarioManagerFields) -> R) -> R {
         f(&mut self.f)
     }
@@ -22,41 +52,14 @@ impl Round for Mock<'_> {
     }
 }
 
-fn mock<'a>(answer: impl FnMut(u32, i64) -> i64 + 'a) -> Mock<'a> {
-    Mock {
-        f: EeScenarioManagerFields::default(),
-        q: EeScenarioTimedQueue::default(),
-        ops: Vec::new(),
-        answer: Box::new(answer),
-    }
-}
-
-fn ops(m: &Mock) -> Vec<u32> {
-    m.ops.iter().map(|o| o.0).collect()
-}
-
 #[test]
 fn the_destructor_unloads_then_deletes_in_order() {
-    // no media to unload (count 0)
-    let mut m = mock(|_, _| 0);
+    let mut m = Mock::default();
+    m.q.add(1, 10, false);
     destroy(&mut m);
-    let got = ops(&m);
-    let tail = &got[got.len() - 8..];
-    assert_eq!(
-        tail,
-        [
-            EE_SCENARIO_ROUND_DELETE_TRIGGERS,
-            EE_SCENARIO_ROUND_DELETE_CONDITIONS,
-            EE_SCENARIO_ROUND_DELETE_EFFECTS,
-            EE_SCENARIO_ROUND_DELETE_OBJECTS,
-            EE_SCENARIO_ROUND_DELETE_AREAS,
-            EE_SCENARIO_ROUND_TIMED_FREE,
-            EE_SCENARIO_ROUND_TIMED_FORGET,
-            EE_SCENARIO_ROUND_DELETE_PENDING
-        ]
-    );
+    assert!(m.unloaded);
+    assert_eq!(m.deleted, [(0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (5, 0)]);
 }
-
 #[test]
 fn a_pending_copy_unless_blocked() {
     use crate::scenario::{
@@ -93,65 +96,34 @@ fn a_pending_copy_unless_blocked() {
 
 #[test]
 fn the_timed_flag_by_the_effects_index() {
-    // effects 10, 20, 30
-    let at = |op: u32, a: i64| match op {
-        EE_SCENARIO_ROUND_EFFECTS => 3,
-        EE_SCENARIO_ROUND_EFFECT_AT => (a + 1) * 10,
-        _ => 0,
-    };
-    let mut m = mock(at);
+    let id = |n| crate::ids::ScenarioElementId::from_raw((1u64 << 32) + n);
+    let fixture = || Mock { effects: [10, 20, 30].into_iter().filter_map(id).collect(), ..Default::default() };
+    let mut m = fixture();
     m.q.add(1, 100, false);
     m.q.add(2, 200, false);
-    set_timed_has_run(&mut m, 20, true);
+    set_timed_has_run(&mut m, id(20), true);
     let runs: Vec<bool> = (0..2).map(|i| m.q.entries[i].mHasRun).collect();
     assert_eq!(runs, vec![true, false]);
     // not in the list, and null: nothing found
-    let mut m = mock(at);
+    let mut m = fixture();
     m.q.add(1, 100, false);
-    set_timed_has_run(&mut m, 99, true);
-    set_timed_has_run(&mut m, 0, true);
+    set_timed_has_run(&mut m, id(99), true);
+    set_timed_has_run(&mut m, None, true);
     let e: EeScenarioTimedEntry = m.q.entries[0];
     assert!(!e.mHasRun);
 }
 
 #[test]
 fn the_camera_moves_one_step_or_stops() {
-    let pack = |x: f32, y: f32| ((x.to_bits() as u64) | ((y.to_bits() as u64) << 32)) as i64;
-    let at = move |op: u32, _: i64| match op {
-        EE_SCENARIO_ROUND_LINE_START => pack(13.0, 24.0),
-        EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD => 4.5f32.to_bits() as i64,
-        EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED => 1.0f32.to_bits() as i64,
-        _ => 0,
-    };
-    let mut m = mock(at);
+    let mut m = Mock { start: [13., 24.], ..Default::default() };
     m.f.mStartX = 10.0;
     m.f.mStartY = 20.0;
     m.f.mIsMovingCamera = true;
     move_camera_to_start(&mut m);
-    let last = *m.ops.last().unwrap();
-    assert_eq!(last.0, EE_SCENARIO_ROUND_CAMERA_SET_START);
-    assert_eq!(
-        [f32::from_bits(last.1 as u32), f32::from_bits(last.2 as u32)],
-        [13.0 - 3.0 * 5.0 / 7.0, 24.0 - 4.0 * 5.0 / 7.0]
-    );
-    // at the start: no move
-    let mut m = mock(move |op: u32, _: i64| match op {
-        EE_SCENARIO_ROUND_LINE_START => pack(10.0, 20.0),
-        EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD => 4.5f32.to_bits() as i64,
-        EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED => 1.0f32.to_bits() as i64,
-        _ => 0,
-    });
+    assert_eq!(m.moved, Some([13.0 - 3.0 * 5.0 / 7.0, 24.0 - 4.0 * 5.0 / 7.0]));
+    let mut m = Mock { start: [10., 20.], ..Default::default() };
     m.f.mStartX = 10.0;
     m.f.mStartY = 20.0;
     move_camera_to_start(&mut m);
-    assert!(!ops(&m).contains(&EE_SCENARIO_ROUND_CAMERA_SET_START));
-}
-
-#[test]
-fn the_capture_op_records_only_while_capturing() {
-    let mut m = mock(|_, _| 0);
-    assert_eq!(compose(&mut m, EE_SCENARIO_ROUND_CAPTURE, 1), Some(0));
-    // no capture file in the tests
-    assert!(m.ops.is_empty());
-    assert_eq!(compose(&mut m, EE_SCENARIO_ROUND_CAPTURE + 1, 0), None);
+    assert!(m.moved.is_none());
 }

@@ -19,7 +19,7 @@ pub(super) fn near_area(at: Ge3DPoint, radius: f32) -> [i32; 4] {
     [bottom, left, right, top]
 }
 
-/// EE_CALAMITY_IO_CLASS: the class saved by id, or read by id and looked up.
+/// The class saved by id, or read by id and looked up.
 pub fn ee_gamecpp_calamity_io_class(calamity: *mut c_void, file: *mut c_void, loading: bool) -> i32 {
     let (c, f) = (calamity as P, file as P);
     let links = crate::gamecpp::records::cal_links(c);
@@ -35,7 +35,7 @@ pub fn ee_gamecpp_calamity_io_class(calamity: *mut c_void, file: *mut c_void, lo
     result
 }
 
-/// EE_CALAMITY_IO_TILE_X / _Y: the place holder's coordinate saved as a long, or read into it.
+/// The place holder's coordinate saved as a long, or read into it.
 pub fn ee_gamecpp_calamity_io_tile(calamity: *mut c_void, file: *mut c_void, loading: bool, y: bool) -> i32 {
     let tile = |c: P| {
         let t = &mut crate::gamecpp::records::cal_tail(c).mTilePlaceHolder1;

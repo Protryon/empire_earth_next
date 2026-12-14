@@ -669,86 +669,97 @@ fn with_search<R>(h: u64, f: impl FnOnce(&mut PathSearch) -> R) -> R {
     try_with_search(h, f).expect("live path search handle")
 }
 
-fn tile(i: &[i64], at: usize) -> EePoint {
-    EePoint { x: i[at] as i32, y: i[at + 1] as i32 }
+#[derive(Debug, Clone, Copy)]
+pub struct TileStart {
+    pub unit: u64,
+    pub tiles: [Tile; 2],
+    pub limit: i32,
+    pub max_revs: i32,
 }
 
-/// The machine operations of the path manager's host, answered over the Rust searches (`None`: not one of them).
-pub fn intercept(op: i32, io: &mut EePathIo, world: &mut dyn TileWorld) -> Option<i64> {
-    let h = io.h;
-    let i = io.i;
-    let r = match op {
-        EE_PATH_PM_NEW => insert_search(PathSearch::new(false, 1, h[1])) as i64,
-        EE_PATH_PM_DELETE => {
-            if let Some(s) = take_search(h[0]) {
-                s.destroy(world);
+pub trait TileMachines {
+    fn new_tile(&mut self, map: u64) -> u64;
+    fn delete_tile(&mut self, h: u64);
+    fn tile_map(&mut self, h: u64) -> u64;
+    fn set_tile_kind(&mut self, h: u64, kind: i64);
+    fn run_tile(&mut self, h: u64) -> bool;
+    fn tile_progress(&mut self, h: u64) -> (i64, bool);
+    fn tile_limit(&mut self, h: u64) -> i32;
+    fn set_tile_limit(&mut self, h: u64, limit: i32);
+    fn reset_tile(&mut self, h: u64);
+    fn release_tile(&mut self, h: u64, keep: bool);
+    fn start_tile(&mut self, h: u64, args: TileStart);
+    fn save_tile(&mut self, h: u64, out: &mut EePathSavedMachine, lists: &mut EePathSavedLists) -> bool;
+    fn load_tile(&mut self, h: u64, unit: u64, saved: &EePathSavedMachine, lists: &EePathSavedLists) -> bool;
+}
+impl<T: TileWorld> TileMachines for T {
+    fn new_tile(&mut self, map: u64) -> u64 {
+        insert_search(PathSearch::new(false, 1, map))
+    }
+    fn delete_tile(&mut self, h: u64) {
+        if let Some(s) = take_search(h) {
+            s.destroy(self);
+        }
+    }
+    fn tile_map(&mut self, h: u64) -> u64 {
+        with_search(h, |s| s.goal_map)
+    }
+    fn set_tile_kind(&mut self, h: u64, kind: i64) {
+        with_search(h, |s| {
+            s.type_modifier(self, kind);
+            s.machine_type = kind as i32;
+        });
+    }
+    fn run_tile(&mut self, h: u64) -> bool {
+        with_search(h, |s| s.run(self))
+    }
+    fn tile_progress(&mut self, h: u64) -> (i64, bool) {
+        with_search(h, |s| (s.m.steps.into(), s.m.found))
+    }
+    fn tile_limit(&mut self, h: u64) -> i32 {
+        with_search(h, |s| s.goal().rev_limit)
+    }
+    fn set_tile_limit(&mut self, h: u64, limit: i32) {
+        with_search(h, |s| s.goal_mut().rev_limit = limit);
+    }
+    fn reset_tile(&mut self, h: u64) {
+        try_with_search(h, |s| s.reset(self));
+    }
+    fn release_tile(&mut self, h: u64, keep: bool) {
+        try_with_search(h, |s| {
+            s.reset(self);
+            s.m.found = false;
+            if keep {
+                s.release_modifier(self);
+                s.set_unit(self, 0);
             }
-            0
-        }
-        EE_PATH_PM_MAP => with_search(h[0], |s| s.goal_map as i64),
-        EE_PATH_PM_TYPE => with_search(h[0], |s| {
-            s.type_modifier(world, i[0]);
-            s.machine_type = i[0] as i32;
-            0
-        }),
-        EE_PATH_TM_RUN => with_search(h[0], |s| i64::from(s.run(world))),
-        EE_PATH_TM_FOUND => with_search(h[0], |s| i64::from(s.m.found)),
-        EE_PATH_TM_SET_REV_LIMIT => with_search(h[0], |s| {
-            s.goal_mut().rev_limit = i[0] as i32;
-            0
-        }),
-        EE_PATH_TM_REV_LIMIT => with_search(h[0], |s| i64::from(s.goal().rev_limit)),
-        EE_PATH_TM_STEPS => with_search(h[0], |s| i64::from(s.m.steps)),
-        EE_PATH_PM_RESET => {
-            try_with_search(h[0], |s| s.reset(world));
-            0
-        }
-        EE_PATH_PM_RELEASE => {
-            try_with_search(h[0], |s| {
-                s.reset(world);
-                s.m.found = false;
-                if i[0] != 0 {
-                    s.release_modifier(world);
-                    s.set_unit(world, 0);
-                }
-            });
-            0
-        }
-        EE_PATH_PM_START => with_search(h[0], |s| {
-            let (from, to) = (tile(&i, 0), tile(&i, 2));
+        });
+    }
+    fn start_tile(&mut self, h: u64, args: TileStart) {
+        with_search(h, |s| {
+            let TileStart { unit, tiles, limit, max_revs } = args;
+            let [from, to] = tiles.map(point);
             s.cancel();
             {
                 let mut g = s.goal_mut();
-                g.rev_limit = i[4] as i32;
-                g.max_revs = i[5] as i32;
+                g.rev_limit = limit;
+                g.max_revs = max_revs;
                 g.start = from;
                 g.goal = to;
                 g.destination = to;
             }
             s.m.tile_x = to.x;
             s.m.tile_y = to.y;
-            s.set_unit(world, h[1]);
+            s.set_unit(self, unit);
             s.m.check_corners = true;
-            0
-        }),
-        EE_PATH_SET_MAX_REVS if i[0] == 0 => with_search(h[0], |s| {
-            s.goal_mut().max_revs = i[1] as i32;
-            0
-        }),
-        EE_PATH_PM_SAVE => with_search(h[0], |s| {
-            let mut out = EePathSavedMachine::default();
-            let mut lists = EePathSavedLists::default();
-            let ok = s.save(&mut out, &mut lists);
-            io.payload = crate::astar::pm::PathPayload::SavedMachine(Box::new((out, lists)));
-            i64::from(ok)
-        }),
-        EE_PATH_PM_LOAD => with_search(h[0], |s| match &io.payload {
-            crate::astar::pm::PathPayload::SavedMachine(b) => i64::from(s.load(world, &b.0, &b.1, h[3])),
-            _ => 0,
-        }),
-        _ => return None,
-    };
-    Some(r)
+        });
+    }
+    fn save_tile(&mut self, h: u64, out: &mut EePathSavedMachine, lists: &mut EePathSavedLists) -> bool {
+        with_search(h, |s| s.save(out, lists))
+    }
+    fn load_tile(&mut self, h: u64, unit: u64, saved: &EePathSavedMachine, lists: &EePathSavedLists) -> bool {
+        with_search(h, |s| s.load(self, saved, lists, unit))
+    }
 }
 
 fn prepare(world: &mut dyn TileWorld, map: Option<u64>) -> u64 {
@@ -1058,14 +1069,8 @@ mod tests {
     #[test]
     fn a_path_search_goes_around_a_wall() {
         let mut fake = Fake { map_size: 8, walls: (1..=5).map(|y| (3, y)).collect(), ..Default::default() };
-        let mut io = EePathIo::default();
-        io.h[1] = 0x5000;
-        let h = intercept(EE_PATH_PM_NEW, &mut io, &mut fake).unwrap() as u64;
-        let mut io = EePathIo::default();
-        io.h[0] = h;
-        io.h[1] = 0x900;
-        io.i[..6].copy_from_slice(&[1, 3, 6, 3, -1, -1]);
-        intercept(EE_PATH_PM_START, &mut io, &mut fake).unwrap();
+        let h = fake.new_tile(0x5000);
+        fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (6, 3)], limit: -1, max_revs: -1 });
         with_search(h, |s| {
             assert_eq!(s.goal().continent, 3);
             assert!(s.goal().avoid_units);
@@ -1076,9 +1081,7 @@ mod tests {
             assert!(path.iter().all(|p| !(p.x == 3 && (1..=5).contains(&p.y))), "{path:?}");
             assert_eq!(s.goal().start_bounds, AStarRect { bottom: 6, left: 0, right: 4, top: 0 });
         });
-        let mut io = EePathIo::default();
-        io.h[0] = h;
-        intercept(EE_PATH_PM_DELETE, &mut io, &mut fake).unwrap();
+        fake.delete_tile(h);
         assert_eq!(fake.refs, vec![(true, 0x900), (false, 0x900)]);
         assert_eq!(fake.views, 0);
     }

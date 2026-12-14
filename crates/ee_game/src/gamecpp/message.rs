@@ -58,7 +58,12 @@ const MSG_ACTION_IDLE: i64 = 5000;
 /// `kSoundButton2`, `kSoundIncomingChatMessage`, `kSoundClockTick`, `kSoundCashRegister`.
 const SOUND_BUTTON2: i64 = 0x208;
 const SOUND_INCOMING_CHAT: i64 = 0x3ae;
-const SOUNDS: [i64; 2] = [0x3a8, 0xe];
+fn message_sound_id(sound: MessageSound) -> i64 {
+    match sound {
+        MessageSound::ClockTick => 0x3a8,
+        MessageSound::CashRegister => 0xe,
+    }
+}
 /// `kSlotNone`, `kSlotServer`.
 const MSG_SLOT_NONE: u8 = 0xff;
 const MSG_SLOT_SERVER: u8 = 0xfe;
@@ -303,10 +308,19 @@ fn format_s(out: P, format: P, arg: &[u8]) {
     format_into(out, &wstr::bytes(format), &[arg]);
 }
 
-/// The chat texts msg_chat_text and WorldCommand::ShowChat name by index (ee/EEStringIDs.h:
-/// IDS_WARNING_YOU_ARE_RUNNING_OUT, IDS_CIVILIZATION_SELECTION_TIME_HAS_EXPIRED, IDS_YOU_MAY_NOT_UNPACK_ALL_UNITS,
-/// IDS_SETUP_ALL, IDS_SETUP_ALLIES, IDS_SETUP_ENEMIES, IDS_SETUP_CUSTOM, IDS_OBSERVERS).
-const NET_MSG_TEXTS: [i64; 8] = [31811, 31812, 10067, 7174, 7171, 7172, 7173, 7202];
+/// Localized string IDs from EEStringIDs.h.
+fn chat_text_id(text: ChatText) -> i64 {
+    match text {
+        ChatText::RunningOut => 31811,
+        ChatText::SelectionExpired => 31812,
+        ChatText::MayNotUnpack => 10067,
+        ChatText::SetupAll => 7174,
+        ChatText::SetupAllies => 7171,
+        ChatText::SetupEnemies => 7172,
+        ChatText::SetupCustom => 7173,
+        ChatText::Observers => 7202,
+    }
+}
 
 /// A game line in white (`AddChatLogEntry(GEColor(1, 1, 1), "Game", text, the display time * 2, 0)`).
 fn chat_game_line(text: P) {
@@ -930,10 +944,8 @@ pub fn msg_world_act(m: P, command: WorldCommand) {
         WorldCommand::ShowChat { sender, local, text, observers } => {
             // the sender's chat target's text (an observer's: the observers'), the line
             let kind = new_str();
-            for label in [text, observers] {
-                if label >= 0 {
-                    wstr::resource(kind.0, NET_MSG_TEXTS[label as usize]);
-                }
+            for label in [text, observers].into_iter().flatten() {
+                wstr::resource(kind.0, chat_text_id(label));
             }
             if wstr::len(kind.0) != 0 {
                 wstr::append(kind.0, b" ");
@@ -993,18 +1005,18 @@ pub fn msg_world_act(m: P, command: WorldCommand) {
     }
 }
 
-/// text `i0` of the chat table posted as kind `i1` (when `i2`, only a non-empty one).
-pub fn msg_chat_text(text: i64, kind: i64, nonempty: i64) {
+/// Post a game notice, optionally skipping an empty localized string.
+pub fn msg_chat_text(text: ChatText, unless_empty: bool) {
     let s = new_str();
-    wstr::resource(s.0, NET_MSG_TEXTS[text as usize]);
-    if nonempty == 0 || wstr::len(s.0) > 0 {
-        chat(s.0, kind);
+    wstr::resource(s.0, chat_text_id(text));
+    if !unless_empty || wstr::len(s.0) > 0 {
+        chat(s.0, 0);
     }
 }
 
-/// sound `index` of the host's table played, if it is loaded.
-pub fn msg_sound(index: i64) {
-    let sound = crate::gamecpp::gameops_direct::sound_object_get(0, &[SOUNDS[index as usize]], &[]) as usize;
+/// Play a loaded notice sound.
+pub fn msg_sound(cue: MessageSound) {
+    let sound = crate::gamecpp::gameops_direct::sound_object_get(0, &[message_sound_id(cue)], &[]) as usize;
     if sound != 0 {
         md::sound_play(sound);
     }
@@ -1574,7 +1586,22 @@ mod tests {
     #[test]
     fn the_tribute_names_and_sounds_are_the_tables() {
         assert_eq!(RESOURCE_NAMES[2..].len(), 5);
-        assert_eq!(SOUNDS, [0x3a8, 0xe]);
+        assert_eq!(message_sound_id(MessageSound::ClockTick), 0x3a8);
+        assert_eq!(message_sound_id(MessageSound::CashRegister), 0xe);
+        assert_eq!(
+            [
+                ChatText::RunningOut,
+                ChatText::SelectionExpired,
+                ChatText::MayNotUnpack,
+                ChatText::SetupAll,
+                ChatText::SetupAllies,
+                ChatText::SetupEnemies,
+                ChatText::SetupCustom,
+                ChatText::Observers
+            ]
+            .map(chat_text_id),
+            [31811, 31812, 10067, 7174, 7171, 7172, 7173, 7202]
+        );
         assert_eq!(EFFECT_MOVE + 1, EFFECT_ATTACK);
         assert_eq!(EFFECT_ATTACK + 1, EFFECT_TARGET);
     }

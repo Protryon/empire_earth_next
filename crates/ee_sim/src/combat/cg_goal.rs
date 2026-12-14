@@ -73,8 +73,11 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn in_range_to_hit(&mut self) -> bool {
-            cgq_world(crate::combat::world::EE_COMBAT_WORLD_IN_RANGE_TO_HIT, self.unit, self.target(), 0, None, None)
-                != 0
+            let unit = self.unit;
+            let target = self.target();
+            crate::combat::cg_context::with_stored_query(unit, 0, |h| {
+                crate::combat::leaves::in_range_to_hit(h, unit, target)
+            })
         }
         fn in_reach(&mut self) -> bool {
             crate::units::u12a_small::is_in_reach(Default::default(), &mut Game::default(), self.unit, self.target())
