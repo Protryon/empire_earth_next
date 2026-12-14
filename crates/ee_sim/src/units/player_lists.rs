@@ -426,21 +426,36 @@ pub fn player_lists(p: u64) -> *mut EeUnitsPlayerLists {
     crate::units::player::with_player(p, |pl| pl.objects.mLists.as_ptr()).unwrap_or(std::ptr::null_mut())
 }
 
-/// Resolve the player and its town table in the same world borrow. No
+/// Resolve the player and its area tables in the same world borrow. No
 /// player-owned list or town reference escapes the callback.
-fn with_player_data<R>(
-    p: u64,
-    f: impl FnOnce(&crate::world::Player, &crate::astar::objects::TownTable) -> R,
-) -> Option<R> {
+fn with_player_data<R>(p: u64, f: impl FnOnce(&crate::world::Player, &crate::World) -> R) -> Option<R> {
     if p == 0 {
         return None;
     }
-    crate::world::game_hooks::with_world(|w| Some(f(w.player_by_handle(p)?, w.towns())))
+    crate::world::game_hooks::with_world(|w| Some(f(w.player_by_handle(p)?, w)))
 }
 
 /// Runs `f` on player `p`'s owned lists (`None` if `p` has no live lists).
 pub fn with_player_lists<R>(p: u64, f: impl FnOnce(&EeUnitsPlayerLists) -> R) -> Option<R> {
     with_player_data(p, |pl, _| pl.lists.as_deref().map(f)).flatten()
+}
+
+/// GetHerdsOfType appends matches starting at the end of the player's list.
+pub fn herds_of_type(player: u64, unit_type: i32) -> Vec<usize> {
+    let Some(animal) = ee_data::db_tables::find_animal_id(unit_type) else { return Vec::new() };
+    with_player_data(player, |pl, world| matching_herds(world, pl, animal as u32)).unwrap_or_default()
+}
+
+pub(super) fn matching_herds(world: &crate::World, player: &crate::world::Player, animal: u32) -> Vec<usize> {
+    let Some(lists) = player.lists.as_deref() else { return Vec::new() };
+    let areas = world.areas();
+    lists.lists[EE_UNITS_LISTS_HERDS as usize]
+        .iter()
+        .rev()
+        .copied()
+        .filter(|&herd| areas.herd_fields(herd).is_some_and(|h| h.mAnimalID == animal))
+        .map(|herd| herd as usize)
+        .collect()
 }
 
 /// Read a town's area only while the player, list entry and town are all live.
@@ -449,7 +464,8 @@ pub fn with_player_town<R>(
     index: usize,
     f: impl FnOnce(&crate::astar::area::EeAStarAreaRecord) -> R,
 ) -> Option<R> {
-    with_player_data(p, |pl, towns| {
+    with_player_data(p, |pl, world| {
+        let towns = world.towns();
         let handle = ee_units_lists_at(pl.lists.as_deref()?, EE_UNITS_LISTS_TOWNS, index);
         Some(f(&towns.get(handle)?.area.area))
     })
@@ -459,7 +475,8 @@ pub fn with_player_town<R>(
 /// Capture the player's live towns and hulls in list order while both tables are borrowed.
 /// Resolving the patrol groups afterwards may reenter the world.
 pub fn player_town_snapshots(p: u64) -> Vec<(crate::cp::town::EeTownFields, Vec<crate::astar::hull::EeHullPoint>)> {
-    with_player_data(p, |pl, towns| {
+    with_player_data(p, |pl, world| {
+        let towns = world.towns();
         let Some(lists) = pl.lists.as_deref() else { return Vec::new() };
         lists.lists[EE_UNITS_LISTS_TOWNS as usize]
             .iter()

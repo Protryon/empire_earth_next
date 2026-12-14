@@ -398,9 +398,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 });
             }
             // a herd's animal, a town's patrol group, the world table, the teams, a patrol group's nearest point
-            crate::units::player_rest::EE_UNITS_PLAYER_BODY_HERD_ANIMAL => {
-                return crate::astar::objects::with_herd_fields(a, |h| h.mAnimalID as i64)
-            }
             EE_UNITS_PLAYER_BODY_WORLD_LONG => return Some(world_long(b)),
             EE_UNITS_PLAYER_BODY_PATROL_NEAREST => {
                 return Some(crate::units::patrol_group::ee_units_pg_nearest(a, (b as i32, c as i32)) as i64)

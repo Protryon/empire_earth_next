@@ -190,18 +190,26 @@ fn the_checksum_sums_the_resources_and_population_unsigned() {
 }
 
 #[test]
-fn herds_of_a_type_and_registering_walk_from_the_end() {
-    let mut w = World { herds: vec![5, 6, 7], ..Default::default() }
-        .answer(EE_UNITS_PLAYER_BODY_ANIMAL_OF_TYPE, None, None, 90)
-        .answer(EE_UNITS_PLAYER_BODY_ANIMAL_ID, Some(90), None, 3)
-        .answer(EE_UNITS_PLAYER_BODY_HERD_ANIMAL, None, None, 3)
-        .answer(EE_UNITS_PLAYER_BODY_HERD_ANIMAL, Some(6), None, 4);
-    herds_of_type(&mut w, 1, 50, 9);
-    let pushes: Vec<i64> = w.calls.iter().filter(|c| c.0 == EE_UNITS_PLAYER_BODY_HERDS_PUSH).map(|c| c.2).collect();
-    assert_eq!(pushes, vec![7, 5]);
-    let mut w = World { herds: vec![5], ..Default::default() };
-    herds_of_type(&mut w, 1, 50, 9);
-    assert_eq!(w.calls.len(), 1, "no animal: nothing more");
+fn herds_of_type_skip_unmatched_and_stale_entries_in_reverse_order() {
+    use crate::units::player_lists::{matching_herds, EeUnitsPlayerLists};
+    let mut world = crate::World::new();
+    let mut player = crate::world::Player::new();
+    let [first, other, last] = [3, 4, 3].map(|animal| {
+        let (_, herd) = world.areas_mut().alloc_herd(0);
+        world.areas_mut().herd_fields_mut(herd).unwrap().mAnimalID = animal;
+        herd
+    });
+    let mut lists = EeUnitsPlayerLists::default();
+    lists.lists[EE_UNITS_LISTS_HERDS as usize] = vec![first, other, last];
+    player.lists = Some(Box::new(lists));
+    assert_eq!(matching_herds(&world, &player, 3), vec![last as usize, first as usize]);
+    assert!(matching_herds(&world, &player, 9).is_empty());
+    world.areas_mut().remove_herd(first);
+    assert_eq!(matching_herds(&world, &player, 3), vec![last as usize]);
+}
+
+#[test]
+fn registering_walks_from_the_end() {
     let mut w = World { towns: vec![1, 0, 2], ..Default::default() };
     register(&mut w, 1, 0);
     let order: Vec<(i32, u64)> = w.calls.iter().map(|c| (c.0, c.1)).collect();

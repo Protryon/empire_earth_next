@@ -1,9 +1,4 @@
-//! The computer player's, the placement's and the centres' one-statement host operations answered in Rust
-//! (player/tech round 10: were `ee_cp_player_host`'s, `ee_cp_place_host`'s and `ee_cp_center_host`'s cases,
-//! EEComputerPlayer.cpp, deleted): each the Rust body, record or world view the C++ member reached. The few whose
-//! callee is C++ still (the civilization file, the player's own load and save, the tech tree's epoch walks and
-//! obsolescence, the area effect manager and its effects' radius, recount and level (ee_game's), the civ powers, the space map and the explore cheat) are EEPlayer.cpp's
-//! `ee_cp_player_host`. Absent from a test binary.
+//! The computer player, placement and centre queries shared by their game operations.
 
 #![cfg(not(test))]
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
@@ -76,8 +71,8 @@ enum UnitRead {
     Obsolete(Option<crate::ids::TechNodeId>),
 }
 
-/// The operation `op` in Rust (`None`: EEPlayer.cpp's `ee_cp_player_host`).
-pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpPlaceIo) -> Option<i64> {
+/// Missing units and unsupported queries have the original zero result.
+pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpPlaceIo) -> i64 {
     let me = ctx.player;
     let v = io.v;
     let (v0, v1) = (v[0] as i32, v[1] as i32);
@@ -89,7 +84,7 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
         crate::units::player::with_player(me, |pl| crate::tech::tree_objects::tree_raw(pl.objects.mTechnologies))
             .unwrap_or(0)
     };
-    Some(match op {
+    match op {
         EE_CP_PLAYER_TEAM_WONDERS => b((crate::host::game().ee_gamecpp_wonder_enough)(v[0] as usize)),
         EE_CP_PLACE_HAS_PATHFINDING => b((crate::host::game().ee_screens_civm_has_power)(
             me as usize,
@@ -202,7 +197,7 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
             });
             match (op, snap) {
                 (_, UnitRead::Done(r)) => r,
-                (_, UnitRead::NotFound) => return None,
+                (_, UnitRead::NotFound) => return 0,
                 (EE_CP_PLAYER_ACTION_CHANGED, UnitRead::Class(class)) => {
                     crate::units::uck_kinds::game::ee_units_uck_call(
                         crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
@@ -441,6 +436,6 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
             (crate::units::player_save_members::file_primitive as crate::units::player_save::EeUnitsPlayerSaveFn)
                 as usize as i64
         }
-        _ => return None,
-    })
+        _ => 0,
+    }
 }

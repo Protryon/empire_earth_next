@@ -32,13 +32,6 @@ pub const EE_UNITS_PLAYER_BODY_RTS_CHECKSUM: i32 = 203;
 pub const EE_UNITS_PLAYER_BODY_TECH_CHECKSUM: i32 = 204;
 /// `a->AddChecksum(UString("EEPlayer"), b)`
 pub const EE_UNITS_PLAYER_BODY_ADD_CHECKSUM: i32 = 205;
-/// `EEAnimal::Find(b)` (0 none), and animal `a`'s `mAnimalID`
-pub const EE_UNITS_PLAYER_BODY_ANIMAL_OF_TYPE: i32 = 206;
-pub const EE_UNITS_PLAYER_BODY_ANIMAL_ID: i32 = 241;
-/// herd `a`'s `mAnimalID`
-pub const EE_UNITS_PLAYER_BODY_HERD_ANIMAL: i32 = 207;
-/// `((std::vector<EEHerd*>*)a)->push_back(herd b)`
-pub const EE_UNITS_PLAYER_BODY_HERDS_PUSH: i32 = 208;
 /// town `a`'s `SetSerial(gContinentManager.NewSerial())`, `gContinentManager.AddArea(town a)`; the herds' two
 pub const EE_UNITS_PLAYER_BODY_TOWN_SERIAL: i32 = 209;
 pub const EE_UNITS_PLAYER_BODY_TOWN_ADD_AREA: i32 = 210;
@@ -118,8 +111,6 @@ pub const EE_UNITS_PLAYER_BODY_TECH_LOAD: i32 = 285;
 pub const EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE: i32 = 286;
 pub const EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED: i32 = 287;
 pub const EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA: i32 = 288;
-/// `(const char*)gUnitClassTable[b]->mName`
-pub const EE_UNITS_PLAYER_BODY_CLASS_NAME: i32 = 289;
 /// `delete` herd `a` (the areas' delete: `EEDeletePointers`)
 pub const EE_UNITS_PLAYER_BODY_HERD_DELETE: i32 = 292;
 /// complex unit `a`'s `Kill(b, 0, 0)`
@@ -138,7 +129,6 @@ const IDS_PLAYER_IS_VICTORIOUS: i64 = 31815;
 // ---- the members (`ee_units_player_rest`'s `what`)
 pub const EE_UNITS_PLAYER_REST_NEAREST_AREA: u32 = 1;
 pub const EE_UNITS_PLAYER_REST_CHECKSUM: u32 = 2;
-pub const EE_UNITS_PLAYER_REST_HERDS_OF_TYPE: u32 = 3;
 pub const EE_UNITS_PLAYER_REST_REGISTER: u32 = 4;
 pub const EE_UNITS_PLAYER_REST_UNIT_REMOVED: u32 = 5;
 pub const EE_UNITS_PLAYER_REST_REMOVE_ALLY: u32 = 6;
@@ -291,20 +281,6 @@ pub fn checksum<H: RestHost + ?Sized>(h: &mut H, p: u64, io: u64) {
     sum = sum.wrapping_add(population as u32);
     h.body(EE_UNITS_PLAYER_BODY_TECH_CHECKSUM, p, io, 0, 0);
     h.body(EE_UNITS_PLAYER_BODY_ADD_CHECKSUM, p, io, sum as i64, 0);
-}
-
-/// `GetHerdsOfType(out, unit type)`: the herds of the type's animal, the last first.
-pub fn herds_of_type<H: RestHost + ?Sized>(h: &mut H, p: u64, out: u64, unit_type: i32) {
-    let found = h.body(EE_UNITS_PLAYER_BODY_ANIMAL_OF_TYPE, p, 0, unit_type as i64, 0) as u64;
-    if found == 0 {
-        return;
-    }
-    let animal = h.body(EE_UNITS_PLAYER_BODY_ANIMAL_ID, p, found, 0, 0);
-    for &herd in h.herds(p).iter().rev() {
-        if h.body(EE_UNITS_PLAYER_BODY_HERD_ANIMAL, p, herd, 0, 0) == animal {
-            h.body(EE_UNITS_PLAYER_BODY_HERDS_PUSH, p, out, herd as i64, 0);
-        }
-    }
 }
 
 /// `RegisterTowns` (kind 0) and `RegisterHerds` (1): each area, the last first, under a new serial.
@@ -813,7 +789,6 @@ pub fn run<H: RestHost + ?Sized>(h: &mut H, p: u64, what: u32, a: u64, b: i64, c
     match what {
         EE_UNITS_PLAYER_REST_NEAREST_AREA => return nearest_area(h, p, b as i32, c as i32, a != 0) as i64,
         EE_UNITS_PLAYER_REST_CHECKSUM => checksum(h, p, a),
-        EE_UNITS_PLAYER_REST_HERDS_OF_TYPE => herds_of_type(h, p, a, b as i32),
         EE_UNITS_PLAYER_REST_REGISTER => register(h, p, b),
         EE_UNITS_PLAYER_REST_UNIT_REMOVED => unit_removed(h, p, a),
         EE_UNITS_PLAYER_REST_REMOVE_ALLY => remove_ally(h, p, a),
@@ -853,6 +828,7 @@ pub fn run<H: RestHost + ?Sized>(h: &mut H, p: u64, what: u32, a: u64, b: i64, c
 pub mod game {
     use super::*;
     use crate::units::patrol_group::{game_dereference, group_is_town_patrol, group_points, reference};
+    pub use crate::units::player_lists::herds_of_type;
     use std::ffi::c_void;
 
     struct Game;

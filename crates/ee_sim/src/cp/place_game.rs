@@ -185,18 +185,7 @@ pub(crate) fn host_call(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut Ee
     if let Some(r) = super::place_world::place_op(ctx, op, a, b, io) {
         return r;
     }
-    host_cpp(ctx, op, a, b, io)
-}
-
-/// One one-statement host operation (no multi-statement Rust answer first): [`host_call`]'s, and the cases
-/// `place_world.rs` asks: player_world.rs's in Rust, the rest EEPlayer.cpp's (player/tech round 10: the player's,
-/// the placement's and the centres' hosts were EEComputerPlayer.cpp's).
-pub(crate) fn host_cpp(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
-    if let Some(r) = super::player_world::cpp_op(ctx, op, a, b, io) {
-        return r;
-    }
-    // SAFETY: `ctx` and `io` are live for the host call.
-    (crate::host::game().ee_cp_player_host)(ctx, op, a, b, io)
+    super::player_world::query(ctx, op, a, b, io)
 }
 
 /// An operation's empty values.
