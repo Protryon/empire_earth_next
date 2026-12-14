@@ -1146,9 +1146,14 @@ fn civ_name(cp: &Cp) -> Vec<u8> {
 fn choose_civilization(cp: &Cp) {
     let s = cp.scope(cpev::CHOOSE_CIVILIZATION);
     let epoch = cp.current_epoch().unwrap_or(100000) as i32;
-    let flags = u32::try_from(cp.q(pg::EE_CP_PLACE_MAP_FLAGS, 0, 0, &[])).ok();
-    let waterless = flags.is_some_and(|bits| i64::from(bits) & ops::MAP_WATERLESS == ops::MAP_WATERLESS);
-    let space = flags.is_some() && (crate::host::game().is_space_map)();
+    let (waterless, space) = cp
+        .world_view(|w| {
+            let map = w.map()?.as_map();
+            let flags = i64::from(map.fields.mMapCharacteristics);
+            Some((flags & ops::MAP_WATERLESS == ops::MAP_WATERLESS, map.terrain.is_space_map()))
+        })
+        .flatten()
+        .unwrap_or_default();
     if let Some(name) = pg::choose_civilization(&cp.ctx, epoch, waterless, space) {
         (crate::host::game().apply_computer_civilization)(cp.me(), name);
         cp.with_player_mut(|player| player.names.mCivilizationFile.assign_bytes(name));

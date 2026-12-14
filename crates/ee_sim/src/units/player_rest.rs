@@ -886,7 +886,7 @@ pub mod game {
             (crate::host::game().move_unit_to)(unit as usize, point);
         }
         fn mesh_height(&mut self, x: f32, y: f32) -> f32 {
-            (crate::host::game().mesh_height)(x, y)
+            crate::terrain::ground::mesh_z(x, y)
         }
         fn location_z(&mut self, u: u64) -> f32 {
             crate::units::rec::with_unit(u, |v| v.physical_model.location.m[2][3]).unwrap_or(0.0)

@@ -476,6 +476,8 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             | EE_UNITS_PLAYER_BODY_IS_LOCAL
             | EE_UNITS_PLAYER_BODY_MAP_SIZE
             | EE_UNITS_PLAYER_BODY_WATERLESS
+            | EE_UNITS_PLAYER_BODY_NOT_SPACE
+            | crate::units::player_rest::EE_UNITS_PLAYER_BODY_MESH_VALID
             | EE_UNITS_PLAYER_BODY_TILE_PRESENT
             | EE_UNITS_PLAYER_BODY_TILE_EMPTY
             | EE_UNITS_PLAYER_BODY_TILE_VISIBILITY
@@ -497,6 +499,10 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     EE_UNITS_PLAYER_BODY_GAME_TIME => world.game_time(),
                     EE_UNITS_PLAYER_BODY_IS_LOCAL => i64::from(world.current_player().is_some_and(|c| c.handle() == p)),
                     EE_UNITS_PLAYER_BODY_MAP_SIZE => world.map()?.size(),
+                    EE_UNITS_PLAYER_BODY_NOT_SPACE => i64::from(!world.map()?.as_map().terrain.is_space_map()),
+                    crate::units::player_rest::EE_UNITS_PLAYER_BODY_MESH_VALID => {
+                        i64::from(world.map()?.as_map().terrain.is_valid_tile(b as u32, c as u32))
+                    }
                     EE_UNITS_PLAYER_BODY_WATERLESS => {
                         i64::from(world.map()?.fields().get().mMapCharacteristics & 2 == 2)
                     }
@@ -511,7 +517,8 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                             .and_then(|map| map.tile(i64::from(x), i64::from(y)))
                             .map_or(0, |tile| tile.visibility(id) as u16);
                         drop(t);
-                        (crate::host::game().set_tile_reference_count)(x, y, count);
+                        crate::units::rec::MapSource::terrain(0)
+                            .edit(|m| m.terrain.set_tile_reference_count(x, y, count))?;
                         0
                     }
                     EE_UNITS_PLAYER_BODY_TILE_PRESENT => {

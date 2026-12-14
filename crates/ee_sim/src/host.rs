@@ -40,7 +40,6 @@ pub struct GameHost {
     pub ee_path_after_load_last: fn(fn()),
     #[cfg(not(test))]
     pub apply_computer_civilization: fn(u64, &[u8]),
-    pub is_space_map: fn() -> bool,
     pub defer_computer_restore: fn() -> bool,
     pub base_player_load: fn(usize, u32, u32, usize) -> i32,
     pub base_player_save: fn(usize, u32, u32, usize) -> i32,
@@ -177,10 +176,7 @@ pub struct GameHost {
     pub execute_player_message: fn(usize),
     pub player_effect_media: fn(u32) -> usize,
     pub dock_shortcut: fn(Option<i32>),
-    pub set_tile_reference_count: fn(u32, u32, u16),
     pub move_unit_to: fn(usize, [f32; 3]),
-    pub valid_mesh_tile: fn(u32, u32) -> bool,
-    pub mesh_height: fn(f32, f32) -> f32,
     pub new_tech_file: fn() -> usize,
     pub rewind_tech_file: fn(usize),
     pub delete_tech_file: fn(usize),

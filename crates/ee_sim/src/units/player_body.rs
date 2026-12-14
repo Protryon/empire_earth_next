@@ -1151,10 +1151,6 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
         }
         EE_UNITS_PLAYER_BODY_HOT_KEY_REMOVE => (crate::host::game().dock_shortcut)(None),
         EE_UNITS_PLAYER_BODY_HOT_KEY_ADD => (crate::host::game().dock_shortcut)(Some(b as i32)),
-        EE_UNITS_PLAYER_BODY_NOT_SPACE => return i64::from(!(crate::host::game().is_space_map)()),
-        rest::EE_UNITS_PLAYER_BODY_MESH_VALID => {
-            return i64::from((crate::host::game().valid_mesh_tile)(b as u32, c as u32))
-        }
         rest::EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW => return (crate::host::game().new_tech_file)() as i64,
         rest::EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE => (crate::host::game().delete_tech_file)(a as usize),
         rest::EE_UNITS_PLAYER_BODY_SHARE_REMOVE => (crate::host::game().remove_share_bonus)(),

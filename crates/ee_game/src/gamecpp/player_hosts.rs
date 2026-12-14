@@ -103,7 +103,7 @@ mod game {
     }
 }
 
-/// Player services including messages, terrain, civilization files, share bonuses and saves.
+/// Player services including messages, civilization files, share bonuses and saves.
 #[cfg(not(test))]
 pub(crate) mod hosts {
     use crate::gamecpp::{pa, records, P};
@@ -145,16 +145,6 @@ pub(crate) mod hosts {
     /// The player's upgrade of class `k` (`mUnitClassUpgrades[k]`).
     fn upgrade(p: P, k: usize) -> P {
         with_player(p as u64, |pl| pl.objects.upgrades.get(k).copied()).flatten().unwrap_or(0) as P
-    }
-
-    /// `gWorld.mMap->mTerrainMesh`'s terrain.
-    fn terrain<'a>() -> &'a mut ee_sim::terrain::TerrainField {
-        crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map())
-    }
-
-    /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`.
-    pub fn space_map() -> bool {
-        terrain().is_space_map()
     }
 
     // ---- the tick
@@ -244,18 +234,6 @@ pub(crate) mod hosts {
         } else {
             effect + core::mem::offset_of!(crate::preload_media::EeGameGraphicEffect, media_kind)
         }
-    }
-
-    pub fn set_tile_reference_count(x: u32, y: u32, count: u16) {
-        terrain().set_tile_reference_count(x, y, count);
-    }
-
-    pub fn valid_mesh_tile(x: u32, y: u32) -> bool {
-        terrain().is_valid_tile(x, y)
-    }
-
-    pub fn mesh_height(x: f32, y: f32) -> f32 {
-        terrain().mesh_z(x, y)
     }
 
     /// Preserve the orientation when a unit is moved out of a building footprint.
