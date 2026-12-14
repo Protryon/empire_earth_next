@@ -123,10 +123,10 @@ fn facing_a_target() {
     );
     face_target(&mut h, 1, 9);
     assert!(h.ops().contains(&EE_UNITS_CUM_SET_YPR));
-    assert!(!h.ops().contains(&EE_UNITS_CUM_HAS_MODEL));
+    assert!(!h.ops().contains(&EE_UNITS_CUM_TOP_POINT_OF));
     // a modelled target: its top point scaled in x and y
     let mut h = Mock::default()
-        .answer(EE_UNITS_CUM_HAS_MODEL, 9, 1)
+        .answer(EE_UNITS_CUM_TOP_POINT_OF, 9, 1)
         .float(EE_UNITS_CUM_TOP_POINT_OF, [1.0, 2.0, 3.0, 0.0])
         .float(EE_UNITS_CUM_SCALE_OF, [2.0, 0.0, 0.0, 0.0]);
     face_target(&mut h, 1, 9);

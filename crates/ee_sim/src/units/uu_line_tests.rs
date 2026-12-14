@@ -45,15 +45,17 @@ impl LfHost for Mock {
         self.log.push((EE_UNITS_LF_BOX_TOP, q.model, q.complex, q.frame as i64));
         [0.5, 0.25, 1.5]
     }
-    fn point_local(&mut self, point: u64, frame: u32) -> [f32; 3] {
+    fn tag_chain(&mut self, point: u64, frame: u32) -> crate::units::uc_create::TagChain {
         self.log.push((EE_UNITS_LF_POINT_LOCAL, point, 0, frame as i64));
-        [0.5, 0.25, 1.5]
-    }
-    /// The chain's steps: as many as `by_object[(EE_UNITS_LF_TAG_CHAIN, point)]`.
-    fn tag_chain(&mut self, point: u64, frame: u32) -> Vec<[f32; 16]> {
         self.log.push((EE_UNITS_LF_TAG_CHAIN, point, 0, frame as i64));
         let steps = self.by_object.get(&(EE_UNITS_LF_TAG_CHAIN, point)).copied().unwrap_or(0);
-        vec![[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]; steps as usize]
+        crate::units::uc_create::TagChain {
+            point: [0.5, 0.25, 1.5],
+            transforms: vec![
+                [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+                steps as usize
+            ],
+        }
     }
     fn tile_top_above(&mut self, x: i32, y: i32, _height: f32, _bare: bool) -> (bool, u64) {
         self.walls.push((x, y));

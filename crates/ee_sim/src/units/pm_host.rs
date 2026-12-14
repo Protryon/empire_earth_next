@@ -803,7 +803,7 @@ impl PmHost for Game {
             return Ge3DPoint::default();
         };
         crate::geom::graphic::scale(&mut location, scale);
-        location.apply_point((crate::host::game().ee_gfx_tag_offset)(tag, frame))
+        location.apply_point((crate::host::game().tag_chain)(tag, frame).offset())
     }
     fn route_dock_waypoint(&mut self, obj: u64) {
         let class = crate::world::game_hooks::with_world_mut(|w| {

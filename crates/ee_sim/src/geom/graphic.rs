@@ -3,6 +3,20 @@ use super::model_handle::ModelHandle;
 
 pub type Tag = (ModelHandle, u32);
 
+/// The physical model or graphic slot whose current frame is being evaluated.
+/// Callers supply the animation of the specific unit, including line-of-fire targets.
+pub enum FrameSource {
+    Physical(Option<ModelHandle>),
+    Animation { graphic: u64, slot: usize },
+    Main(u64),
+}
+
+pub struct ModelFrame {
+    pub bounds: ee_base::math::types::GeBoundingBox,
+    pub internal: ee_base::math::types::GeTransformation,
+    pub count: u32,
+}
+
 /// Read the count alone for frequent size checks. Copy points only when they will be used.
 #[derive(Clone, Copy)]
 pub enum Tags {

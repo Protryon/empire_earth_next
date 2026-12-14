@@ -128,24 +128,6 @@ impl ClassOp<'_> {
     }
 }
 
-pub(crate) fn tag_chain(unit: u64, index: usize) -> Option<ee_sim::units::uc_create::TagChain> {
-    let unit = unit as usize;
-    let (anim, frame) = rec::try_with_unit(unit, |u| (u.complex.mAnimation as usize, u.physical_model.frame))?;
-    let model = super::gameops_direct::un_get_model(unit, &[], &[]) as u64;
-    // Copy the tag under the graphic lock and release it before querying the model cache.
-    let (model, tag) = crate::preload_media::with_graphic(model as usize, |graphic| {
-        let list = graphic.mTags.as_ref()?.weapon(anim)?;
-        list.points().get(index).map(|point| (point.model, point.index))
-    })??;
-    let point = super::unit_gfx::ee_units_gemod_tag_point(Some(model), [tag, frame]);
-    let transforms = ee_render::gfx::effect_reads::model_info(Some(model))
-        .chain_at(frame as usize)
-        .into_iter()
-        .map(|step| std::array::from_fn(|i| step.m[i / 4][i % 4]))
-        .collect();
-    Some(ee_sim::units::uc_create::TagChain { point, transforms })
-}
-
 /// `ee_units_uc_host` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
 #[allow(unused_variables)]

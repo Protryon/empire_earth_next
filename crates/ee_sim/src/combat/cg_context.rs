@@ -259,17 +259,14 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
             let player = crate::units::rec::unit_player_handle(object);
             crate::units::player_upgrades::at(player, unit_type)
         }
-        EE_COMBAT_W_DM_HAS_MODEL => {
-            let model = crate::units::host_fwd::unit_model(object);
-            u64::from((crate::host::game().graphic_part)(model, 0, crate::geom::graphic::Tags::Count).main.is_some())
-        }
         EE_COMBAT_W_DM_DEFAULT_POINT => {
             let model = crate::units::host_fwd::unit_model(object);
-            let p = (crate::host::game().graphic_part)(model, 0, crate::geom::graphic::Tags::Count).default_point;
-            a[0] = i64::from(p[0].to_bits());
-            a[1] = i64::from(p[1].to_bits());
-            a[2] = i64::from(p[2].to_bits());
-            0
+            let part = (crate::host::game().graphic_part)(model, 0, crate::geom::graphic::Tags::Count);
+            if part.main.is_none() {
+                return 0;
+            }
+            a[..3].copy_from_slice(&part.default_point.map(|v| i64::from(v.to_bits())));
+            1
         }
         _ => 0,
     }

@@ -196,8 +196,9 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
         let index = op(h, EE_UNITS_LF_WEAPON_INDEX, unit);
         let point = h.lf(EE_UNITS_LF_LIST_TAG_POINT, list, 0, index, 0, &mut [0.0; 4]) as u64;
         let frame = op(h, EE_UNITS_LF_SOUND_FRAME0, unit) as u32;
-        i.point = h.point_local(point, frame);
-        chain = h.tag_chain(point, frame);
+        let tag = h.tag_chain(point, frame);
+        i.point = tag.point;
+        chain = tag.transforms;
         i.chain = chain.len() as i32;
     }
     let out: EeCombatLaunchOut = launch(&i, &chain);
