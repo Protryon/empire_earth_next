@@ -220,8 +220,7 @@ impl CalamityHost for Cast {
             Op::CasterIsRadioMan => out.ok = self.radio_man,
             #[cfg(not(test))]
             Op::TileFree => {
-                use crate::units::uc_rest::{game::call, EE_UNITS_UC_DO_R_TILE_FREE};
-                out.ok = call(EE_UNITS_UC_DO_R_TILE_FREE, (0, 0), (0, x.into(), y.into())) != 0;
+                out.ok = crate::units::uc_rest::tile_free(&mut crate::units::uc_rest::game::GameR::default(), x, y);
             }
             _ => unreachable!("unexpected cast operation {:?}", c.op),
         }

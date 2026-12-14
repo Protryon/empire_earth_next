@@ -795,8 +795,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
-            use crate::units::uc_rest::game::ee_units_uc_rest_f;
-            f[0] = ee_units_uc_rest_f(EE_UNITS_UC_DO_R_INVERSE_MAX_VELOCITY, null_mut(), p(unit), 0, 0.0, 0.0, 0.0);
+            f[0] = inverse_max_velocity(&mut crate::units::uc_rest::game::GameR::default(), unit);
             0
         }
         EE_UNITS_UC_UNIT_LOAD_MEDIA => {
@@ -927,10 +926,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_R_CONTINENT_OF => crate::units::host_fwd::cm().unit_continent_at(other) as i64,
         // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
         EE_UNITS_UCB_TILE_FREE => {
-            use crate::units::uc_rest::{game::call as uc_rest_call, EE_UNITS_UC_DO_R_TILE_FREE};
-            let x = b as u32 as i64;
-            let y = c as u32 as i64;
-            i64::from(uc_rest_call(EE_UNITS_UC_DO_R_TILE_FREE, (0, other), (0, x, y)) != 0)
+            i64::from(tile_free(&mut crate::units::uc_rest::game::GameR::default(), b as u32, c as u32))
         }
         EE_UNITS_UCB_FACING_QUARTER => {
             let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32))?;

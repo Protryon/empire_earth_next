@@ -1575,10 +1575,7 @@ pub(crate) fn cond_host_view(
             0
         }
         // units round 15 (fork D): the class's volcano and sinking bodies (b the class)
-        EE_UNITS_UAI_ERUPT_VOLCANO => i64::from(
-            crate::units::uc_rest::game::call(crate::units::uc_rest::EE_UNITS_UC_DO_R_ERUPT_VOLCANO, (b, a), (0, 0, 0))
-                != 0,
-        ),
+        EE_UNITS_UAI_ERUPT_VOLCANO => i64::from(i64::from(crate::units::uc_rest::game::erupt_volcano(b, a)) != 0),
         EE_UNITS_UAI_HAS_SUNK => i64::from(
             crate::units::uck_dispatch::game::run_dispatch(
                 crate::units::cls_dispatch::EE_UNITS_BODY_HAS_SUNK,

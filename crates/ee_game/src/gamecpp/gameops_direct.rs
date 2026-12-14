@@ -560,7 +560,6 @@ mod imp {
     use ee_sim::units::player_lists::ee_units_off_map_info;
     use ee_sim::units::player_units::ee_units_player_units;
     use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
-    use ee_sim::units::uc_rest::game::call as uc_rest_call;
     use ee_sim::units::uck_kinds::game::ee_units_uck_call;
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
     use ee_sim::units::ucp_people::game::ee_units_ucp_call;
@@ -586,7 +585,6 @@ mod imp {
     use ee_sim::units::player::EE_UNITS_PLAYER_CAN_AFFORD;
     use ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_CALAMITY;
     use ee_sim::units::u12a_small::{EE_UNITS_CU_T_DO_SET_LOCATION, EE_UNITS_CU_T_DO_SET_OWNER};
-    use ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED;
     use ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
     use ee_sim::units::ucp_people::EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT;
     use ee_sim::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_SIGHT_OFF_HERE, EE_UNITS_VC_SIGHT_ON_HERE};
@@ -1484,7 +1482,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn uc_last_linked_carrier(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let last = uc_rest_call(EE_UNITS_UC_DO_R_LAST_LINKED, (p as u64, 0), (a[0] as u64, 0, 0));
+        let last = ee_sim::units::uc_rest::game::last_linked(a[0] as u64) as i64;
         rec::unit_handle_opt(rec::cx(last as P).mPreviousPart) as i64
     }
 
@@ -1492,7 +1490,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn uc_last_linked(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        uc_rest_call(EE_UNITS_UC_DO_R_LAST_LINKED, (p as u64, 0), (a[0] as u64, 0, 0))
+        ee_sim::units::uc_rest::game::last_linked(a[0] as u64) as i64
     }
 
     /// `PlCanAfford`.

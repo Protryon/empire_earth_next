@@ -46,7 +46,6 @@ use crate::units::cu_small::game::ee_units_cu_small;
 use crate::units::eu_body::game::ee_units_eu_can_gather;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_produce::game::ee_units_uc_produce;
-use crate::units::uc_rest::game::call as uc_rest_call;
 use crate::units::ucb_release::game::GameB;
 use crate::units::uck_dispatch::game::run_dispatch;
 use crate::units::uck_kinds::game::ee_units_uck_call;
@@ -150,7 +149,8 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_PRODUCE_UNIT) => i64::from(ee_units_uc_produce(k, u, o, true)),
             (_, EE_UNITS_UC_PLAY_NO_EFFECT) => done(ee_units_cu_body(EE_UNITS_CU_DO_PLAY_EFFECT, u, 100000, 0, 0)),
             (_, EE_UNITS_UC_UPDATE_ORBITALS) => {
-                done(uc_rest_call(EE_UNITS_UC_DO_R_UPDATE_ORBITALS, (0, unit), (0, 0, 0)))
+                update_orbitals(&mut crate::units::uc_rest::game::GameR::default(), unit);
+                0
             }
             (_, EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER) => {
                 ee_units_st_camouflage(class, unit);
@@ -396,7 +396,10 @@ pub(crate) fn fwd_view(
             }
             (Kind::Transports, EE_UNITS_UCX_SET_TRANSFORMATION) => set_transformation(unit, a),
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
-            (_, EE_UNITS_UC_REGISTER_CLASS) => done(uc_rest_call(EE_UNITS_UC_DO_R_REGISTER_CLASS, (0, 0), (a, 0, 0))),
+            (_, EE_UNITS_UC_REGISTER_CLASS) => {
+                register_class(a);
+                0
+            }
             (_, EE_UNITS_UC_ATC_CARGO | EE_UNITS_UCA_ATC_SLOT_COUNT | EE_UNITS_UCA_ATC_SLOT_AIRPORT) => {
                 let id =
                     if op == EE_UNITS_UC_ATC_CARGO { player_atc(x.u()?.player()?.handle(), b)? } else { control()? };

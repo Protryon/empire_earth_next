@@ -1212,18 +1212,14 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     let (c, target) = read_world(|w| (complex_in(w, u0), complex_in(w, u1)));
                     (crate::units::uu_fill::game::ee_units_lf_can_heal(c, target) != 0) as i64
                 }
-                // the gate's other parts (the class NULL for a class of another kind, as the C++ cast's)
+                // The linked parts are resolved directly from the gate unit.
                 EE_SCENARIO_WX_GATE_SECOND | EE_SCENARIO_WX_GATE_FOURTH => {
-                    let (c, class) = read_complex(unit(a[0]), |w, c, u| {
-                        let class = u.unit.mUnitClass.and_then(|cid| w.class(cid));
-                        (c, class_of_kind(class, crate::units::kinds::EE_CLASS_KIND_GATE))
-                    });
-                    let what = if op == EE_SCENARIO_WX_GATE_SECOND {
-                        crate::units::uc_rest::EE_UNITS_UC_DO_R_SECOND_PART
+                    let c = read_complex(unit(a[0]), |_, c, _| c);
+                    if op == EE_SCENARIO_WX_GATE_SECOND {
+                        crate::units::uc_rest::game::second_part(c) as i64
                     } else {
-                        crate::units::uc_rest::EE_UNITS_UC_DO_R_FOURTH_PART
-                    };
-                    crate::units::uc_rest::game::call(what, (class, 0), (c, 0, 0))
+                        crate::units::uc_rest::game::fourth_part(c) as i64
+                    }
                 }
                 // Create Units' object's unit's class
                 EE_SCENARIO_WC_OBJECT_UNIT_CLASS => {

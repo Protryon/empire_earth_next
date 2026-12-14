@@ -494,10 +494,6 @@ pub fn ee_units_ucn_impact_unit(unit: u64) -> u64 {
 
 // ---- EEUnitClassBuildings.cpp: the gate pieces (units round 11; the C++ EEUCNote's last two users)
 
-fn rest(what: i32, class: u64, a: u64) -> u64 {
-    crate::units::uc_rest::game::call(what, (class, 0), (a, 0, 0)) as u64
-}
-
 /// `EETurnGatePart(transformation, direction, index)` (note 24): the piece's animation; a turning piece faces its
 /// yaw (`SetOrientationYPR(yaw, 0, 0)`).
 pub fn turn_gate_part(t: &mut ee_base::math::types::GeTransformation, direction: i32, index: i32) -> i32 {
@@ -519,13 +515,13 @@ pub fn ee_units_ucn_gate_part(class: u64, gate: u64, index: i32) -> u64 {
     let mut n = note(29);
     n.c(&mut W, class).u(&mut W, gate).i(i64::from(index));
     let part = match index {
-        4 => rest(r::EE_UNITS_UC_DO_R_LAST_LINKED, class, gate),
-        3 => rest(r::EE_UNITS_UC_DO_R_FOURTH_PART, class, gate),
+        4 => r::game::last_linked(gate),
+        3 => r::game::fourth_part(gate),
         2 => gate,
-        1 => rest(r::EE_UNITS_UC_DO_R_SECOND_PART, class, gate),
+        1 => r::game::second_part(gate),
         // GetLastLinkedCarrier: the last linked part's previous part
         0 => {
-            let last = rest(r::EE_UNITS_UC_DO_R_LAST_LINKED, class, gate);
+            let last = r::game::last_linked(gate);
             read(|t| unit_view(t, last).map_or(0, |u| u.previous_part_handle()))
         }
         _ => 0,

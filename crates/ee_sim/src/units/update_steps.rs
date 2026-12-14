@@ -274,7 +274,7 @@ impl UpdateSteps for LiveUpdate {
     }
     fn orbitals(&mut self) {
         notes::update(24, 0, 0);
-        crate::units::uc_rest::game::call(EE_UNITS_UC_DO_R_UPDATE_ORBITALS, (0, self.queries.unit), (0, 0, 0));
+        update_orbitals(&mut crate::units::uc_rest::game::GameR::default(), self.queries.unit);
     }
     fn effects(&mut self) {
         notes::update(25, 0, 0);
@@ -371,11 +371,7 @@ impl UpdateSteps for LiveUpdate {
             let target = match part {
                 GatePart::Gate => unit,
                 GatePart::Carrier | GatePart::Linked => {
-                    let linked = crate::units::uc_rest::game::call(
-                        EE_UNITS_UC_DO_R_LAST_LINKED,
-                        (self.queries.class, 0),
-                        (unit, 0, 0),
-                    ) as u64;
+                    let linked = crate::units::uc_rest::game::last_linked(unit);
                     if linked == 0 {
                         return;
                     }

@@ -124,8 +124,7 @@ pub(crate) fn shot_op(
             0
         }
         EE_COMBAT_SHOT_ORBITALS => {
-            let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_UPDATE_ORBITALS;
-            crate::units::uc_rest::game::call(w, (0, unit), (0, 0, 0));
+            crate::units::uc_rest::update_orbitals(&mut crate::units::uc_rest::game::GameR::default(), unit);
             0
         }
         EE_COMBAT_SHOT_EFFECTS => {

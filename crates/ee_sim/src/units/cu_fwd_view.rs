@@ -24,7 +24,6 @@ use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec::{with_unit, with_units, with_units_mut};
 use crate::units::u12a_small::*;
 use crate::units::uc_body::UnitEdit;
-use crate::units::uc_rest::EE_UNITS_UC_DO_R_UNIT_REMOVED;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::uu_cloak::EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT;
 
@@ -411,7 +410,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
             EE_UNITS_EU_SIGHT_ON_HERE => sight_here(unit, true),
             // eu_more.rs's
             EE_UNITS_EUM_UNIT_REMOVED => {
-                crate::units::uc_rest::game::call(EE_UNITS_UC_DO_R_UNIT_REMOVED, (class(unit), 0), (0, 0, 0));
+                crate::units::uc_rest::unit_removed(&mut crate::units::uc_rest::game::GameR::default(), class(unit));
                 0
             }
             // RTSUnit::CopyFrom is empty

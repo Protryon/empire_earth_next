@@ -486,9 +486,8 @@ pub(crate) fn scratch_view(
         }
         // a gate's first part's `GetCommandType()` (uc_rest.rs)
         crate::units::uck_dispatch::EE_UNITS_UCK_D_FIRST_PART_COMMAND => {
-            let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_FIRST_PART;
-            let first = crate::units::uc_rest::game::call(w, (0, 0), (x.unit, 0, 0));
-            i64::from(unit_view(x.t, first as u64)?.command_type())
+            let first = crate::units::uc_rest::first_part(&mut crate::units::uc_rest::game::GameR::default(), x.unit);
+            i64::from(unit_view(x.t, first)?.command_type())
         }
         // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
         crate::units::uc_rest::EE_UNITS_UC_R_CAN_HEAL => {
