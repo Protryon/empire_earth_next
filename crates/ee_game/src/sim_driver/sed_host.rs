@@ -133,7 +133,7 @@ pub(crate) const CONDITION_HOUR_INDEX: u32 = 173;
 
 /// cbindgen:ignore
 mod sys {
-    pub(crate) use ee_sim::units::ghost_body::game::fill_ghost_square;
+    pub(crate) use crate::gamecpp::ghost_preview::fill_ghost_square;
 }
 
 // the editor's Rust objects (ee_screens; their declarations with plain pointers)

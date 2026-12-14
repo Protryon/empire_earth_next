@@ -1,9 +1,5 @@
-//! `EEGhostUnit`'s bodies, the placement previews (the units' lane, round 7; were EEGhostUnit.cpp): `FillSquare` and
-//! its dock, rim, mining and volcano variants, `GetFootprintOffset`, `EEPreviewPlacement` and `PreviewGate`. Every
-//! C++ statement of the originals is one operation of [`GhostHost::ghost`] (the game's: `ee_units_ghost_host`,
-//! EEGhostUnit.cpp, one statement a case), asked in the original's order; the loops, the footprint arithmetic and
-//! the choices are here. `ghost` is the `EEGhostUnit*` an operation acts on (0 for the world's), `a` an object or a
-//! value, `b`, `c` values (floats as their bits). Only a drawn game reaches these (the placement cursor).
+//! Placement footprints and cursor previews. Ghosts are checked simulation handles.
+//! Editor simulation fills the same squares without querying a viewport.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -81,8 +77,6 @@ pub const EE_UNITS_GHOST_POINT_UNIT_OR_TILE: i32 = 36;
 pub const EE_UNITS_GHOST_POSITION: i32 = 37;
 /// the preview's scratch position's x, y, z (b 0, 1, 2) `= the float of the bits c`
 pub const EE_UNITS_GHOST_SET_POSITION_PART: i32 = 38;
-/// `GetModel()`
-pub const EE_UNITS_GHOST_GET_MODEL: i32 = 39;
 /// `EEUnitClassOfKind<EE_CLASS_KIND_BUILDING>(gUnitClassTable[kUnitTypeAirport])->GetTileSize()`
 pub const EE_UNITS_GHOST_AIRPORT_TILE_SIZE: i32 = 40;
 /// `EEGetFacingQuarter(b, c)`
@@ -508,7 +502,6 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
         while i < s.q(EE_UNITS_GHOST_NUM_GHOSTS) {
             let ghost = s.qb(EE_UNITS_GHOST_GHOST_AT, i) as u64;
             s.on(ghost);
-            s.q(EE_UNITS_GHOST_GET_MODEL);
             s.h.update(s.g, GhostUpdate::Tile(x as i32, y as i32));
             let kind = s.q(EE_UNITS_GHOST_UNIT_TYPE);
             if kind == UNIT_TYPE_AIRPORT {
@@ -683,31 +676,59 @@ pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64) {
     s.q(EE_UNITS_GHOST_LOCK_LEAVE);
 }
 
-/// The remaining presentation queries. The host borrows output buffers
-/// only for this call. The cursor is the snapshot taken at preview entry.
-pub enum GhostRequest<'a> {
-    ViewContains(ee_base::math::types::Ge2DPoint),
-    Ground(ee_base::math::types::Ge2DPoint, &'a mut [f32; 3]),
-    PickUnit(ee_base::math::types::Ge2DPoint),
-    Tile(ee_base::math::types::Ge2DPoint, &'a mut [i32; 2]),
-    AreaEffect { x: i32, y: i32 },
-    Model,
-    StartFrame(usize),
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::ghost_scratch_view::Scratch;
-    use ee_base::math::types::Ge2DPoint;
 
-    #[derive(Default)]
-    pub(crate) struct Game {
-        screen: Ge2DPoint,
-        scratch: Scratch,
+    /// Screen picks run lazily, in placement order. An off-map pick still
+    /// supplies the fallback ground position used by the ghost transform.
+    pub trait PlacementQueries {
+        fn in_view(&self) -> bool;
+        fn ground(&self) -> (bool, [f32; 3]);
+        fn pick_unit(&self) -> u64;
+        fn tile(&self, out: &mut [i32; 2]);
+        fn volcano_blocked(&self, player: u32, tile: [i32; 2]) -> bool;
     }
 
-    impl GhostHost for Game {
+    /// Creation, animation and persistence have no placement cursor.
+    pub(crate) struct NoCursor;
+    impl PlacementQueries for NoCursor {
+        fn in_view(&self) -> bool {
+            false
+        }
+        fn ground(&self) -> (bool, [f32; 3]) {
+            (false, [0.; 3])
+        }
+        fn pick_unit(&self) -> u64 {
+            0
+        }
+        fn tile(&self, _: &mut [i32; 2]) {}
+        fn volcano_blocked(&self, _: u32, _: [i32; 2]) -> bool {
+            false
+        }
+    }
+
+    pub(crate) type Game = Preview<NoCursor>;
+
+    pub struct Preview<C> {
+        scratch: Scratch,
+        queries: C,
+    }
+
+    impl Default for Preview<NoCursor> {
+        fn default() -> Self {
+            Self::new(NoCursor)
+        }
+    }
+
+    impl<C: PlacementQueries> Preview<C> {
+        pub fn new(queries: C) -> Self {
+            Self { scratch: Scratch::default(), queries }
+        }
+    }
+
+    impl<C: PlacementQueries> GhostHost for Preview<C> {
         fn update(&mut self, ghost: u64, update: GhostUpdate) {
             crate::units::obj_fields::with_ghost_mut(ghost, |g| update.apply(g));
         }
@@ -727,38 +748,29 @@ pub mod game {
             if let Some(v) = crate::units::tech_cases::ghost(op, a, b) {
                 return v;
             }
-            if let Some(v) = crate::units::ghost_view::ghost_view(op, ghost, a, b, c) {
+            if let Some(v) = crate::units::ghost_view::ghost_view(op, ghost, a, b, c, |player, tile| {
+                self.queries.volcano_blocked(player, tile)
+            }) {
                 return v;
             }
             if let Some(v) = crate::units::host_fwd::ghost(op, ghost, a, b, c) {
                 return v;
             }
-            let request = match op {
-                EE_UNITS_GHOST_VIEW_CONTAINS => GhostRequest::ViewContains(self.screen),
-                EE_UNITS_GHOST_POINT_UNIT_OR_TILE => GhostRequest::Ground(self.screen, &mut self.scratch.position),
-                EE_UNITS_GHOST_PICK_UNIT => GhostRequest::PickUnit(self.screen),
-                EE_UNITS_GHOST_POINT_TILE_XY => GhostRequest::Tile(self.screen, &mut self.scratch.xy),
-                EE_UNITS_GHOST_HAS_AREA_EFFECT_3 => GhostRequest::AreaEffect { x: b as i32, y: c as i32 },
-                EE_UNITS_GHOST_GET_MODEL => GhostRequest::Model,
-                crate::units::ghost_more::EE_UNITS_GHOST_M_START_FRAME => GhostRequest::StartFrame(b as usize),
-                _ => return 0,
-            };
-            (crate::host::game().ee_units_ghost_host)(ghost, request)
+            match op {
+                EE_UNITS_GHOST_VIEW_CONTAINS => i64::from(self.queries.in_view()),
+                EE_UNITS_GHOST_POINT_UNIT_OR_TILE => {
+                    let (found, point) = self.queries.ground();
+                    self.scratch.position = point;
+                    i64::from(found)
+                }
+                EE_UNITS_GHOST_PICK_UNIT => self.queries.pick_unit() as i64,
+                EE_UNITS_GHOST_POINT_TILE_XY => {
+                    self.queries.tile(&mut self.scratch.xy);
+                    0
+                }
+                _ => 0,
+            }
         }
-    }
-
-    pub fn fill_ghost_square(ghost: u64) {
-        fill_square(&mut Game::default(), ghost);
-    }
-
-    pub fn preview_at(screen: Ge2DPoint) {
-        preview_placement(&mut Game { screen, ..Game::default() });
-    }
-
-    pub fn preview_gate_at(screen: Ge2DPoint, direction: &mut i32) {
-        let mut d = i64::from(*direction);
-        preview_gate(&mut Game { screen, ..Game::default() }, &mut d);
-        *direction = d as i32;
     }
 }
 

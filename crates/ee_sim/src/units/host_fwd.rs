@@ -1934,7 +1934,7 @@ pub(crate) fn uh_map(
     })
 }
 
-/// The answer of `ee_units_ghost_host`'s statement `op` (None: the C++ host answers it).
+/// Handles the remaining simulation placement statements.
 pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::ghost_more::{
         EE_UNITS_GHOST_M_POST_UNLOAD, EE_UNITS_GHOST_M_SET_CLASS_MEDIA, EE_UNITS_GHOST_M_UNLOAD_CLASS_MEDIA,

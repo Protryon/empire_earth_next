@@ -291,7 +291,7 @@ pub(crate) fn ag(op: i32, a: u64, b: u64) -> Option<i64> {
         .then(|| Some(i64::from(contains(nd(a), class_unit_type(unit_class(b)?)?))))?
 }
 
-/// The ghost host's statement `op` (EEGhostUnit.cpp `ee_units_ghost_host`).
+/// Ghost technology queries.
 pub(crate) fn ghost(op: i32, a: u64, b: i64) -> Option<i64> {
     (op == crate::units::ghost_make::EE_UNITS_GHOST_TECH_CLASS)
         .then(|| Some(class_table(node_class(node_of(a as usize, b)))? as i64))?

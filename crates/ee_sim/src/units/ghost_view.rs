@@ -87,6 +87,8 @@ enum Query {
     ClassSize(u64),
     ClassCategory(u64),
     AirportSize,
+    StartFrame(usize),
+    Volcano([i32; 2]),
     TileExists(i32, i32),
     Terrain(i64, i64),
     TileX,
@@ -105,10 +107,12 @@ enum Query {
     Unblocked(i32, i32),
 }
 
-/// The last two variants defer calls until the world borrow ends.
+/// Media and placement calls must wait until the world borrow ends.
 #[derive(Debug, PartialEq)]
 enum Read {
     Value(i64),
+    Volcano { player: u32, tile: [i32; 2] },
+    StartFrame { model: u64, index: usize },
     LandBuilding(u64),
     Unblocked { player: u64, unit_type: i32, tile: u64 },
 }
@@ -118,6 +122,16 @@ fn read_in(w: &World, ghost: u64, query: Query) -> Option<Read> {
     let class = || w.class(fields()?.mUnitClass?);
     let unit = |a| crate::units::rec::unit_in(w, a);
     Some(Read::Value(match query {
+        Query::Volcano(tile) => {
+            let player = w.player_by_handle(fields()?.mPlayer.raw() as u64)?.raw_id();
+            return Some(Read::Volcano { player, tile });
+        }
+        Query::StartFrame(index) => {
+            let owner = w.player_by_handle(fields()?.mPlayer.raw() as u64)?;
+            let unit_type = class()?.fields.mUnitType as usize;
+            let upgrade = *owner.objects.upgrades.get(unit_type)?;
+            return Some(Read::StartFrame { model: w.upgrade(upgrade)?.model_handle(), index });
+        }
         Query::LandBuilding => return Some(Read::LandBuilding(class().map_or(0, |c| c.as_handle()))),
         Query::Unblocked(b, c) => {
             let f = fields()?;
@@ -161,7 +175,14 @@ enum Operation {
     Write(Edit),
 }
 
-pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn ghost_view(
+    op: i32,
+    ghost: u64,
+    a: u64,
+    b: i64,
+    c: i64,
+    volcano_blocked: impl FnOnce(u32, [i32; 2]) -> bool,
+) -> Option<i64> {
     use crate::world::game_hooks::{with_world, with_world_mut};
     let operation = match op {
         EE_UNITS_GHOST_SET_TILE_X => Operation::Write(Edit::TileX(b as i32)),
@@ -188,6 +209,8 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         EE_UNITS_GHOST_M_NO_MEDIA => Operation::Read(Query::NoMedia),
         EE_UNITS_GHOST_UNIT_TYPE => Operation::Read(Query::UnitType),
         EE_UNITS_GHOST_CATEGORY => Operation::Read(Query::Category),
+        EE_UNITS_GHOST_HAS_AREA_EFFECT_3 => Operation::Read(Query::Volcano([b as i32, c as i32])),
+        EE_UNITS_GHOST_M_START_FRAME => Operation::Read(Query::StartFrame(b as usize)),
         EE_UNITS_GHOST_TILE_SIZE => Operation::Read(Query::TileSize),
         EE_UNITS_GHOST_IS_COMPLEX => Operation::Read(Query::Complex),
         EE_UNITS_GHOST_UNIT_IS_WALL => Operation::Read(Query::Wall(a)),
@@ -235,6 +258,13 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         Operation::Write(edit) => return with_world_mut(|w| write_in(w, ghost, edit)),
         Operation::Read(query) => match with_world(|w| read_in(w, ghost, query))? {
             Read::Value(v) => v,
+            Read::Volcano { player, tile } => i64::from(volcano_blocked(player, tile)),
+            #[cfg(not(test))]
+            Read::StartFrame { model, index } => {
+                crate::units::rec::with_graphic_fields(model, |g| g.mStartFrames.get(index).copied())
+                    .flatten()
+                    .map_or(0, i64::from)
+            }
             #[cfg(not(test))]
             Read::LandBuilding(class) => {
                 crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, class)
@@ -255,7 +285,7 @@ mod tests {
 
     #[test]
     fn unknown_statements_fall_through_before_world_access() {
-        assert_eq!(ghost_view(-1, 0, 0, 0, 0), None);
+        assert_eq!(ghost_view(-1, 0, 0, 0, 0, |_, _| unreachable!()), None);
     }
 
     #[test]
@@ -275,6 +305,32 @@ mod tests {
         g.fields.mNoMedia = true;
         GhostUpdate::Reset.apply(&mut g);
         assert_eq!(g, expected);
+    }
+
+    #[test]
+    fn animation_uses_the_owners_upgrade_for_the_unit_type() {
+        use crate::world::unit_class_fields::GraphicObjectHandle;
+        use crate::world::{Player, UnitClass, UnitClassUpgrade};
+        let mut world = World::new();
+        let id = crate::ids::ClassId::new(3);
+        let mut cls = UnitClass::new();
+        cls.fields.mUnitType = 1;
+        let class = world.unit_classes_mut().insert(id, cls);
+        let mut upgrade = UnitClassUpgrade::new(Some(id));
+        upgrade.links.mModel = GraphicObjectHandle::from_raw(47);
+        let stats = world.register_upgrade(upgrade);
+        let mut owner = Box::new(Player::new());
+        owner.rts.mPlayerID = 12;
+        owner.objects.upgrades = vec![0, stats];
+        let handle = world.register_unplaced_player(owner);
+        let ghost = world.register_ghost(GhostObj::default()).to_raw();
+        write_in(&mut world, ghost, Edit::Class(class)).unwrap();
+        assert_eq!(read_in(&world, ghost, Query::StartFrame(5)), None);
+        write_in(&mut world, ghost, Edit::Player(handle as usize)).unwrap();
+        assert_eq!(read_in(&world, ghost, Query::StartFrame(5)), Some(Read::StartFrame { model: 47, index: 5 }));
+        assert_eq!(read_in(&world, ghost, Query::Volcano([4, 7])), Some(Read::Volcano { player: 12, tile: [4, 7] }));
+        world.remove_upgrade(stats).unwrap();
+        assert_eq!(read_in(&world, ghost, Query::StartFrame(5)), None);
     }
 
     #[test]

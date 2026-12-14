@@ -15,7 +15,7 @@ use crate::gamecpp::{h, O};
 mod sys {
 
     pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
-    pub(crate) use ee_sim::units::ghost_body::game::{preview_at, preview_gate_at};
+    pub(crate) use crate::gamecpp::ghost_preview::{preview_at, preview_gate_at};
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create_gate;
     pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
 }

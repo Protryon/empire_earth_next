@@ -69,7 +69,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     scenario_capture_physics: crate::gamecpp::scenario_host::capture_physics,
     ee_contagion_world: crate::gamecpp::calamity_io::world::ee_contagion_world,
     ee_units_game_over_host: crate::gamecpp::app_direct_ops::ee_units_game_over_host,
-    ee_units_ghost_host: crate::gamecpp::unit_ai_host::ghost_host,
     ee_units_g_calamity_active: crate::gamecpp::unit_map::ee_units_g_calamity_active,
     calamity_class: crate::gamecpp::calamity_objects::class_snapshot,
     ee_units_g_calamity_media: crate::gamecpp::unit_map::ee_units_g_calamity_media,
