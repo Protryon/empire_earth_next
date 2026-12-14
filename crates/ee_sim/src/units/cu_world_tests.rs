@@ -298,7 +298,7 @@ fn growth_scales_the_model_and_keeps_a_minimum_radius() {
         .answer(Trace::Read(Query::Growth), 0, 0, bits(0.05))
         .answer(Trace::Read(Query::Radius), 0, 0, bits(0.025));
     set_growth(&mut h, U, 0.05);
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_PM_SET_SCALE), 0, bits(2.0 * 0.05)));
+    assert!(h.asked(Trace::SetModelScale, 0, bits(2.0 * 0.05)));
     assert!(h.asked(Trace::SetCollisionRadius, 0, bits(0.5 * 0.05)));
     assert!(h.asked(Trace::SetCollisionRadius, 0, bits(0.05)));
     let mut h = Mock::default().answer(Trace::Read(Query::Growth), 0, 0, bits(1.0));

@@ -286,7 +286,7 @@ fn set_animation_plays_the_frames_sound() {
         .answer(Trace::ModelSound1Frame, 30, 3)
         .answer(Trace::Other(EE_UNITS_CU_MODEL_SOUND2), 30, 44);
     set_animation(&mut h, 1, 3, -1, false);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PM_SET_FRAME), 0, 4, 0)));
+    assert!(h.log.contains(&(Trace::SetModelFrame, 0, 4, 0)));
     assert!(h.log.contains(&(Trace::SetNextFrame, 0, 5, 0)));
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PLAY_FRAME_SOUND), 44, 0, 0)));
     // the same death animation again: nothing

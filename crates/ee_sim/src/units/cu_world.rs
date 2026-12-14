@@ -34,17 +34,12 @@ pub const EE_UNITS_CU_CONTINENT_ID: i32 = 749;
 
 /// `GetNextWaypointPoint(the point f = GE3DPoint(0.0f, 0.0f, 0.0f))`
 pub const EE_UNITS_CU_NEXT_WAYPOINT_POINT: i32 = 760;
-/// `SetHeight(GetUnitClass()->GetHeightAt(this, the point f))`
-pub const EE_UNITS_CU_SET_HEIGHT_AT_POINT: i32 = 761;
 
 /// `QueueGoal(goal a, b)`
 pub const EE_UNITS_CU_QUEUE_GOAL: i32 = 775;
 
 /// `mAreaEffects.mItems[b]->GetRadius()` (its bits)
 pub const EE_UNITS_CU_AREA_EFFECT_RADIUS: i32 = 777;
-
-/// `mCloaked = gPhysics->mGameTime + gWorldTable.GetLongValue(kWorldFanaticism)`
-pub const EE_UNITS_CU_START_FANATICISM: i32 = 785;
 
 /// `mAffectingAreaEffects.mItems.size()` is EE_UNITS_CU_AFFECTING_COUNT; its `[b]->RemovedFrom(this)`
 pub const EE_UNITS_CU_AFFECTING_REMOVED_FROM: i32 = 806;
@@ -85,9 +80,6 @@ impl<H: CuHost + ?Sized> S<'_, H> {
     fn q(&mut self, op: i32) -> i64 {
         self.h.cu(op, self.unit, 0, 0, 0, &mut [0.0; 4])
     }
-    fn qa(&mut self, op: i32, a: u64) -> i64 {
-        self.h.cu(op, self.unit, a, 0, 0, &mut [0.0; 4])
-    }
     fn qb(&mut self, op: i32, b: i64) -> i64 {
         self.h.cu(op, self.unit, 0, b, 0, &mut [0.0; 4])
     }
@@ -105,6 +97,7 @@ impl<H: CuHost + ?Sized> S<'_, H> {
     }
 }
 
+#[cfg(test)]
 fn bits(v: f32) -> i64 {
     i64::from(v.to_bits())
 }
@@ -464,7 +457,7 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
         // the original's local point (units round 14: the body's floats, was a C++ scratch static)
         let mut point = [0.0f32; 4];
         s.qf(EE_UNITS_CU_NEXT_WAYPOINT_POINT, 0, &mut point);
-        s.qf(EE_UNITS_CU_SET_HEIGHT_AT_POINT, 0, &mut point);
+        s.h.set_height_at_point(unit, [point[0], point[1], point[2]]);
     }
     if !s.h.has_swim_animation(s.unit) {
         return;
@@ -485,12 +478,12 @@ pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
     s.h.write_record(s.unit, Change::Field(Field::Growth(scale)));
     if scale >= 1.0 {
         let model_scale = s.h.read_record(s.unit, Query::Scale);
-        s.qb(EE_UNITS_CU_PM_SET_SCALE, model_scale);
+        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(f32::from_bits(model_scale as u32)));
         let sphere = s.h.read_record(s.unit, Query::Class(ClassField::InnerSphere));
         s.h.write_record(s.unit, Change::Field(Field::CollisionRadius(f32::from_bits(sphere as u32))));
     } else {
         let model_scale = f32::from_bits(s.h.read_record(s.unit, Query::Scale) as u32) * scale;
-        s.qb(EE_UNITS_CU_PM_SET_SCALE, bits(model_scale));
+        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(model_scale));
         if f32::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::InnerSphere)) as u32) > 0.0 {
             let radius = f32::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::InnerSphere)) as u32)
                 * f32::from_bits(s.h.read_record(s.unit, Query::Growth) as u32);
@@ -505,7 +498,7 @@ pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
 /// `MakeAreaEffects()`: the unit's area effects made again from the four templates of its stats.
 pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let s = &mut S { h, unit };
-    s.q(EE_UNITS_CU_AREA_EFFECTS_CLEAR);
+    s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
 
     s.h.write_record(s.unit, Change::Field(Field::ResetEffectCount));
     for i in 0..4 {
@@ -514,7 +507,7 @@ pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             continue;
         }
         let effect = s.h.create_area_effect(s.unit, template) as u64;
-        s.qa(EE_UNITS_CU_AREA_EFFECTS_ADD, effect);
+        s.h.add_generated_effect(unit, effect);
         s.h.effect_dereference(s.unit, effect);
         s.h.write_record(s.unit, Change::Field(Field::CountEffect));
     }
@@ -626,7 +619,7 @@ pub fn go_fanatic<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     if s.h.read_record(s.unit, Query::HasCloakTime) != 0 {
         return;
     }
-    s.q(EE_UNITS_CU_START_FANATICISM);
+    s.h.start_fanaticism(unit);
     let cost = s.h.fanaticism_cost(s.unit);
     let mut hit_points = ((1.0 - cost) * s.h.read_record(s.unit, Query::HitPoints) as i32 as f32) as i32 as i64;
     if hit_points < 1 {
@@ -711,7 +704,7 @@ pub fn remove_affecting_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         s.qb(EE_UNITS_CU_AFFECTING_REMOVED_FROM, k);
         k += 1;
     }
-    s.q(EE_UNITS_CU_AFFECTING_CLEAR);
+    s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
 }
 
 /// `ReleaseConversionEffect()`: the conversion graphic effect destroyed, if any.

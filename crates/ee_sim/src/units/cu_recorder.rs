@@ -340,14 +340,28 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
 impl<H: CuHost + ?Sized> UnitServices for H {
     fn edit_unit(&mut self, unit: u64, edit: crate::units::uc_body::UnitEdit) {
         use crate::units::uc_body::UnitEdit;
+        let mut f = [0.0; 4];
         let (op, source, a, b) = match edit {
+            UnitEdit::ModelFrame(frame) => (Trace::SetModelFrame, unit, 0, i64::from(frame)),
+            UnitEdit::ModelScale(scale) => (Trace::SetModelScale, unit, 0, i64::from(scale.to_bits())),
+            UnitEdit::Transform(_) => (Trace::ResetLocation, unit, 0, 0),
+            UnitEdit::CopyTransform(other) => (Trace::CopyLocation, unit, other, 0),
+            UnitEdit::Color(c) => {
+                f = [c.red, c.green, c.blue, 0.0];
+                (Trace::SetColor, unit, 0, 0)
+            }
+            UnitEdit::Position(x, y, z) => {
+                f = [x, y, z.unwrap_or_default(), 0.0];
+                (if z.is_some() { Trace::SetModelXYZ } else { Trace::SetModelXY }, unit, 0, 0)
+            }
+
             UnitEdit::Command(command) => (Trace::ApplyCommand, unit, crate::ids::ActionHandle::opt_u64(command), 0),
             UnitEdit::Planet(id) => (Trace::UnitSetPlanet, 0, unit, i64::from(id)),
             UnitEdit::NextFrame(frame) => (Trace::SetNextFrame, unit, 0, i64::from(frame)),
             UnitEdit::KeepMapPosition => (Trace::KeepMapPosition, 0, unit, 0),
             _ => panic!("unexpected complex-unit edit"),
         };
-        self.record(op, source, a, b, 0, &mut [0.0; 4]);
+        self.record(op, source, a, b, 0, &mut f);
     }
     fn resolve_action(&mut self, unit: u64, action: i32) -> Option<crate::ids::ActionHandle> {
         crate::ids::ActionHandle::from_u64(
@@ -605,6 +619,30 @@ impl<H: CuHost + ?Sized> UnitServices for H {
 }
 
 impl<H: CuHost + ?Sized> UnitActions for H {
+    fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {
+        use crate::tech::area_effect::UnitEffectList;
+        let op = match list {
+            UnitEffectList::Generated => Trace::ClearGenerated,
+            UnitEffectList::Affecting => Trace::ClearAffecting,
+        };
+        self.record(op, 0, unit, 0, 0, &mut [0.; 4]);
+    }
+    fn add_generated_effect(&mut self, unit: u64, effect: u64) {
+        self.record(Trace::AddGeneratedEffect, unit, effect, 0, 0, &mut [0.; 4]);
+    }
+    fn set_tile_scale(&mut self, unit: u64) {
+        self.record(Trace::SetTileScale, unit, 0, 0, 0, &mut [0.; 4]);
+    }
+    fn set_height_at_point(&mut self, unit: u64, p: [f32; 3]) {
+        self.record(Trace::SetHeightAtPoint, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.]);
+    }
+    fn start_fanaticism(&mut self, unit: u64) {
+        self.record(Trace::StartFanaticism, unit, 0, 0, 0, &mut [0.; 4]);
+    }
+    fn initialize_collision(&mut self, unit: u64, class: u64) {
+        self.record(Trace::InitializeCollision, unit, class, 0, 0, &mut [0.; 4]);
+    }
+
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
         self.record(Trace::WorldCanReach, unit, target, 0, 0, &mut [0.0; 4]) != 0
     }
