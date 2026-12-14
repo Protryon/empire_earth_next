@@ -34,6 +34,8 @@ use std::collections::HashMap;
 pub struct World {
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
+    /// Shared across all upgrades and game resets, like the database they protect.
+    pub(crate) upgrade_locks: std::sync::Arc<crate::units::upgrade_media::UpgradeLocks>,
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
     /// Owned per-player unit-class upgrades (`mStats`), keyed by their stable `Box` address.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
@@ -83,7 +85,7 @@ pub struct World {
     /// Owned per-player AI Lua unit states (`EEComputerPlayer::mUnitsState`), addressed by [`UnitsStateId`].
     ai_units_states: Arena<UnitsStateId, UnitsState>,
     /// Templates outlive individual matches. Effects are released by the ordered teardown.
-    pub(crate) area_records: std::sync::Arc<crate::tech::area_records::AreaRecords>,
+    pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
     /// A recording can span multiple games, so World::clear preserves this handle.
     pub(crate) recording: std::sync::Arc<crate::app::capture::Recording>,
     /// The AI database follows the world. Chat and pending responses reset per game.
@@ -201,8 +203,10 @@ pub struct World {
 
 impl Default for World {
     fn default() -> Self {
+        let ai_session = std::sync::Arc::new(crate::ai::Session::default());
         Self {
             unit_classes: UnitClassTable::default(),
+            upgrade_locks: Default::default(),
             sound_turns: Default::default(),
             upgrades: HashMap::new(),
             players: std::array::from_fn(|_| None),
@@ -221,9 +225,12 @@ impl Default for World {
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
-            area_records: Default::default(),
+            shared: std::sync::Arc::new(super::game_hooks::SharedWorld {
+                log: ai_session.game_log.clone(),
+                ..Default::default()
+            }),
             recording: Default::default(),
-            ai_session: Default::default(),
+            ai_session,
             towns: TownTable::default(),
             scenario: ScenarioStore::new(),
             tick_count: 0,

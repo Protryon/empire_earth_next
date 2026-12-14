@@ -50,7 +50,7 @@ fn label(
     strip: &GeRectangle,
     bottom: f32,
 ) {
-    let free_camera = crate::gamecpp::globals::get!(gFreeCamera);
+    let free_camera = crate::sim_world::shared().camera.free();
     let est_height = match font {
         1 => 12.0,
         2 => 16.0,

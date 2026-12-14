@@ -25,15 +25,6 @@ pub fn ee_units_snd_get(index: u32) -> *mut c_void {
     crate::preload_media::sound_get(index) as *mut c_void
 }
 
-/// `EESoundObject::LoadMedia` (`load`) / `UnloadMedia` (`!load`).
-pub fn ee_units_snd_media(sound: u64, load: bool) -> i32 {
-    if load {
-        sound_load_media(sound as usize)
-    } else {
-        sound_unload_media(sound as usize)
-    }
-}
-
 /// `EESoundObject::Play(vol, pan, pitch)`.
 pub fn ee_units_snd_play(sound: u64, vol: f32, pan: f32, pitch: f32) -> i32 {
     play_sound(sound as usize, vol, pan, pitch)
@@ -106,39 +97,26 @@ pub fn ee_units_snd_node_op(n: usize, op: i32, f0: f32, f1: f32, f2: f32) -> i64
     }
 }
 
-/// `EEGraphicEffect::Load(false)` (`load`) / `Unload()` (`!load`).
-pub fn ee_units_fx_media(effect: u64, load: bool) {
-    if load {
-        effect_load(effect as usize, false);
-    } else {
-        effect_unload(effect as usize);
+pub fn ee_units_fx_media(effect: u64, op: ee_sim::host::FxMediaOp) {
+    use ee_sim::host::FxMediaOp;
+    match op {
+        FxMediaOp::Load => {
+            effect_load(effect as usize, false);
+        }
+        FxMediaOp::Unload => {
+            effect_unload(effect as usize);
+        }
+        FxMediaOp::Release => super::release_counted(effect as usize),
     }
 }
 
-/// `EEMedia::Get(index)` (`ee_db_media`).
-pub fn ee_units_media_get(index: u32) -> *mut c_void {
-    ee_data::db_tables::media().at(index as usize)
-}
-
-/// `EEModel::LoadMedia()` (`load`) / `UnloadMedia()` (`!load`).
-pub fn ee_units_media_load(media: u64, load: bool) -> i32 {
-    media_load_inner(media as usize, load)
-}
-
-/// `EEButtonObject::Get(index)` (`ee_db_buttons`).
-pub fn ee_units_btn_get(index: i32) -> *mut c_void {
-    if index < 0 {
-        return std::ptr::null_mut();
-    }
-    ee_data::db_tables::buttons().at(index as usize)
-}
-
-/// `ee_gamecpp_db_button_acquire(EEButtonObject::Get(index))` (`acquire`) / `release` (`!acquire`).
-pub fn ee_units_btn_acquire(index: i32, acquire: bool) {
-    let btn = ee_units_btn_get(index);
-    if acquire {
-        super::db_media::ee_gamecpp_db_button_acquire(btn);
-    } else {
-        super::db_media::ee_gamecpp_db_button_release(btn);
+/// Resolve resources at the game boundary, preserving each loader's error convention.
+pub fn ee_units_media_load(media: ee_sim::units::upgrade_media::MediaRef, load: bool) -> i32 {
+    use ee_sim::units::upgrade_media::MediaRef;
+    match media {
+        MediaRef::Object(object) => media_load_inner(object as usize, load),
+        MediaRef::Sound(sound) if load => sound_load_media(sound.raw()),
+        MediaRef::Sound(sound) => sound_unload_media(sound.raw()),
+        MediaRef::Button(button) => super::db_media::button_media(button, load),
     }
 }

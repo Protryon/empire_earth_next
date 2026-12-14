@@ -18,6 +18,8 @@ use crate::world::game_hooks::with_world_mut;
 /// The queues and the stepped set.
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
 pub struct ActiveLists {
+    /// Each pair holds both unit references until the physics flush.
+    swaps: Vec<[usize; 2]>,
     /// `mActivateQueue` (each entry holds a reference)
     pub activate: Vec<u32>,
     /// `mDeactivateQueue` (each entry holds a reference)
@@ -30,9 +32,53 @@ pub struct ActiveLists {
     pub active: BTreeSet<u32>,
 }
 
+/// The earliest matching pair determines the role, even when a unit is
+/// replaced twice before the world flushes.
+fn classify(swaps: &[[usize; 2]], unit: usize, facts: impl Fn(usize) -> (u64, bool)) -> i32 {
+    let Some(&[old, new]) = swaps.iter().find(|pair| pair.contains(&unit)) else { return 0 };
+    let (from, was_citizen) = facts(old);
+    let (to, citizen) = facts(new);
+    let kind = match (from == to, was_citizen, citizen) {
+        (false, _, _) => 2,
+        (true, true, false) => 5,
+        (true, false, true) => 6,
+        _ => 1,
+    };
+    if old == unit {
+        kind
+    } else {
+        kind + 2
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn swap_kind(unit: u64) -> i64 {
+    crate::units::rec::with_linked_unit(unit, |w, _| {
+        Some(i64::from(classify(&w.active_lists.swaps, unit as usize, |handle| {
+            let u = w.units().get_by_handle(handle as u64).expect("referenced swap unit");
+            (crate::units::rec::player_handle_in(w, u.rts.mPlayer), u.complex.mIsCitizen)
+        })))
+    })
+    .unwrap_or(0)
+}
+
+#[cfg(not(test))]
+pub(crate) fn queue_swap(old: u64, new: u64) {
+    crate::units::cu_fwd_view::unit_reference(old);
+    crate::units::cu_fwd_view::unit_reference(new);
+    Lists::world().with_both(|lists, _| lists.swaps.push([old as usize, new as usize]));
+}
+
+/// Keep the queue visible to swap-kind queries until every player and unit
+/// has processed the changes. Notifications and destructors can enqueue more.
+pub fn flush_swaps(mut notify: impl FnMut(&[[usize; 2]]), mut apply: impl FnMut(usize, usize)) {
+    Lists::world().flush_swaps(&mut notify, &mut apply);
+}
+
 impl ActiveLists {
     pub const fn new() -> Self {
         ActiveLists {
+            swaps: Vec::new(),
             activate: Vec::new(),
             deactivate: Vec::new(),
             unborn: Vec::new(),
@@ -54,6 +100,20 @@ pub enum Lists<'a> {
 }
 
 impl<'a> Lists<'a> {
+    fn flush_swaps(&self, notify: &mut impl FnMut(&[[usize; 2]]), apply: &mut impl FnMut(usize, usize)) {
+        let swaps = self.with_both(|lists, _| lists.swaps.clone());
+        if swaps.is_empty() {
+            return;
+        }
+        notify(&swaps);
+        let mut index = 0;
+        while let Some([old, new]) = self.with_both(|lists, _| lists.swaps.get(index).copied()) {
+            apply(old, new);
+            index += 1;
+        }
+        self.with_both(|lists, _| lists.swaps.clear());
+    }
+
     pub fn world() -> Lists<'static> {
         Lists::World
     }
@@ -234,5 +294,48 @@ impl<'a> Lists<'a> {
                 l.active.remove(&id);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod swap_tests {
+    use super::*;
+
+    #[test]
+    fn first_pair_wins_and_owner_change_precedes_citizen_change() {
+        let facts = |unit| (u64::from(unit == 3), unit == 1);
+        let pairs = [[1, 2], [2, 3]];
+        assert_eq!(classify(&pairs, 1, facts), 5);
+        assert_eq!(classify(&pairs, 2, facts), 7);
+        assert_eq!(classify(&pairs, 3, facts), 4);
+        assert_eq!(classify(&pairs, 4, facts), 0);
+        assert_eq!(classify(&[[2, 1]], 1, facts), 8);
+        assert_eq!(classify(&[[2, 1]], 2, facts), 6);
+        assert_eq!(classify(&[[1, 3]], 1, facts), 2);
+        assert_eq!(classify(&[[2, 4]], 2, facts), 1);
+        assert_eq!(classify(&[[2, 4]], 4, facts), 3);
+    }
+
+    #[test]
+    fn notifications_and_unit_releases_may_enqueue_during_flush() {
+        let lists = RefCell::new(ActiveLists::new());
+        let order = RefCell::new(UpdateOrder::new());
+        let active = Lists::Local { lists: &lists, order: &order };
+        lists.borrow_mut().swaps.push([1, 2]);
+        let mut seen = Vec::new();
+        active.flush_swaps(
+            &mut |pairs| {
+                assert_eq!(pairs, [[1, 2]]);
+                lists.borrow_mut().swaps.push([2, 3]);
+            },
+            &mut |a, b| {
+                seen.push([a, b]);
+                if b == 3 {
+                    lists.borrow_mut().swaps.push([3, 4]);
+                }
+            },
+        );
+        assert_eq!(seen, [[1, 2], [2, 3], [3, 4]]);
+        assert!(lists.borrow().swaps.is_empty());
     }
 }

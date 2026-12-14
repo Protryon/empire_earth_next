@@ -4,6 +4,30 @@
 //! The game resolves the owning upgrade separately for each field access. No
 //! world borrow crosses a database lock, sleep, or call into another host.
 
+use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle, SoundObjectHandle};
+
+/// Resource references passed to the game. Object uses the common EEMedia
+/// loader, while explicit sound loads must report missing samples to the caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaRef {
+    Object(u64),
+    Sound(SoundObjectHandle),
+    Button(ButtonHandle),
+}
+
+impl ButtonHandle {
+    /// Missing button numbers in object records and commands are negative.
+    pub fn from_index(index: i32) -> Self {
+        usize::try_from(index).map_or(Self::NONE, |i| Self::from_ptr(ee_data::db_tables::buttons().at(i).cast()))
+    }
+}
+
+impl GraphicObjectHandle {
+    pub fn from_media_index(index: u32) -> Self {
+        Self::from_ptr(ee_data::db_tables::media().at(index as usize).cast())
+    }
+}
+
 /// The media slots (the order of the C++ members).
 pub const EE_UNITS_MEDIA_BUTTON: usize = 0;
 pub const EE_UNITS_MEDIA_MODEL: usize = 1;
@@ -30,7 +54,33 @@ pub enum Lock {
     Upgrade,
 }
 
-/// The C++ the media bodies call.
+/// One recursive section per lock domain. Allocate on first use, after
+/// releasing the world borrow. Outstanding guards own their section.
+#[derive(Default)]
+pub(crate) struct UpgradeLocks {
+    database: std::sync::OnceLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
+    buttons: std::sync::OnceLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
+}
+impl std::fmt::Debug for UpgradeLocks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UpgradeLocks")
+            .field("database_initialized", &self.database.get().is_some())
+            .field("buttons_initialized", &self.buttons.get().is_some())
+            .finish()
+    }
+}
+impl UpgradeLocks {
+    fn enter(&self, lock: Lock) -> ee_base::ts::safe::SectionGuard {
+        match lock {
+            Lock::Database => &self.database,
+            Lock::Upgrade => &self.buttons,
+        }
+        .get_or_init(Default::default)
+        .lock()
+    }
+}
+
+/// The services the media bodies call.
 pub trait MediaHost {
     /// the media slot's pointer and its store
     fn slot(&mut self, slot: usize) -> u64;
@@ -275,25 +325,16 @@ pub const EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS: Request = Request::UnloadButton
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use std::ffi::c_void;
     use std::sync::atomic::Ordering;
 
-    #[inline]
-    fn ptr_mut(h: u64) -> *mut c_void {
-        std::ptr::with_exposed_provenance_mut(h as usize)
-    }
-
-    /// `ee_gamecpp_db_button_acquire(button)` or its release (the host's answer: 0)
-    fn button(object: u64, acquire: bool) -> i32 {
-        let b = ptr_mut(object);
-        {
-            if acquire {
-                (crate::host::game().ee_gamecpp_db_button_acquire)(b);
-            } else {
-                (crate::host::game().ee_gamecpp_db_button_release)(b);
+    impl Media {
+        fn reference(self, object: u64) -> MediaRef {
+            match self {
+                Self::Model => MediaRef::Object(object),
+                Self::Sound => MediaRef::Sound(SoundObjectHandle::from_raw(object as usize)),
+                Self::Button => MediaRef::Button(ButtonHandle::from_raw(object as usize)),
             }
         }
-        0
     }
 
     use crate::ids::StatsHandle;
@@ -318,6 +359,7 @@ pub mod game {
     struct Game {
         upgrade: StatsHandle,
         player: u64,
+        locks: std::sync::Arc<UpgradeLocks>,
         guard: Option<(Lock, ee_base::ts::safe::SectionGuard)>,
     }
 
@@ -347,9 +389,10 @@ pub mod game {
         }
 
         fn live(upgrade: StatsHandle, player: u64) -> Option<Self> {
-            let h = Self { upgrade, player, guard: None };
-            h.snapshot()?;
-            Some(h)
+            crate::world::game_hooks::with_world(|world| {
+                world.upgrade(upgrade.raw_u64())?;
+                Some(Self { upgrade, player, locks: world.upgrade_locks.clone(), guard: None })
+            })
         }
     }
 
@@ -373,34 +416,22 @@ pub mod game {
             self.apply(MediaChange::Loading(which, value));
         }
         fn load(&mut self, kind: Media, object: u64) -> i32 {
-            match kind {
-                Media::Sound => (crate::host::game().ee_units_snd_media)(object, true),
-                Media::Model => {
-                    (crate::host::game().ee_units_media_load)(object, true);
-                    0
-                }
-                Media::Button => button(object, true),
+            let result = (crate::host::game().ee_units_media_load)(kind.reference(object), true);
+            if kind == Media::Sound {
+                result
+            } else {
+                0
             }
         }
         fn unload(&mut self, kind: Media, object: u64) {
-            match kind {
-                Media::Sound => {
-                    (crate::host::game().ee_units_snd_media)(object, false);
-                }
-                Media::Model => {
-                    (crate::host::game().ee_units_media_load)(object, false);
-                }
-                Media::Button => {
-                    button(object, false);
-                }
-            }
+            (crate::host::game().ee_units_media_load)(kind.reference(object), false);
         }
         fn templates(&mut self, load: bool) {
             let Some(templates) = self.snapshot().map(|s| s.templates) else {
                 return;
             };
             for t in templates {
-                (crate::host::game().ee_screens_aem_template_media)(t as u32 as u64, load);
+                crate::world::game_hooks::area_records().template_media(t as u32, load);
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {
@@ -420,12 +451,7 @@ pub mod game {
         }
         fn enter(&mut self, lock: Lock) {
             debug_assert!(self.guard.is_none());
-            let game = crate::host::game();
-            let section = match lock {
-                Lock::Database => &game.upgrade_database,
-                Lock::Upgrade => &game.upgrade_buttons,
-            };
-            self.guard = Some((lock, section.lock()));
+            self.guard = Some((lock, self.locks.enter(lock)));
         }
         fn leave(&mut self, lock: Lock) {
             let (held, _guard) = self.guard.take().expect("upgrade lock held");
@@ -476,6 +502,28 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upgrade_sections_are_recursive_and_survive_world_reset() {
+        let mut world = crate::World::new();
+        let locks = world.upgrade_locks.clone();
+        let outer = locks.enter(Lock::Database);
+        world.clear();
+        assert!(std::sync::Arc::ptr_eq(&locks, &world.upgrade_locks));
+        let inner = world.upgrade_locks.enter(Lock::Database);
+        assert!(locks.buttons.get().is_none());
+        let buttons = locks.enter(Lock::Upgrade);
+        assert!(!std::sync::Arc::ptr_eq(locks.buttons.get().unwrap(), locks.database.get().unwrap()));
+        drop(world);
+        drop(locks);
+        drop((buttons, inner, outer));
+    }
+
+    #[test]
+    fn absent_database_records_are_null_handles() {
+        assert_eq!(ButtonHandle::from_index(-1), ButtonHandle::NONE);
+        assert_eq!(GraphicObjectHandle::from_media_index(u32::MAX), GraphicObjectHandle::NONE);
+    }
 
     #[derive(Default)]
     struct Fake {

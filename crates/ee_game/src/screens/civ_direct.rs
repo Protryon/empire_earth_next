@@ -13,8 +13,6 @@ use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::app::unit_sets::{ee_unit_sets_contains, unit_types};
 use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
-use ee_sim::tech::civ::ee_tech_civ_power_record;
-use ee_sim::tech_consts::EECivPowerID;
 use ee_sim::units::player_lists;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::{ClassView, NodeView, PlayerView, UnitView, WorldRead, WorldView};
@@ -194,11 +192,6 @@ pub(crate) fn aeh_player(index: i32) -> usize {
     player_handle(index as i64)
 }
 
-/// `gWorld.mPlayers[gWorld.mCurrentPlayer]`.
-pub(crate) fn aeh_current_player() -> usize {
-    current_player_handle()
-}
-
 /// `gWorld.mInCinematic`.
 pub(crate) fn aeh_in_cinematic() -> bool {
     crate::gamecpp::records::PlayerRoster::capture().cinematic
@@ -255,16 +248,6 @@ pub(crate) fn aeh_max_hit_points(t: usize) -> i32 {
     with_unit(t, 0, |u| u.stats().map_or(0, |s| s.max_hit_points() as i32))
 }
 
-/// `t->mCamouflageTimer`.
-pub(crate) fn aeh_camouflage_timer(t: usize) -> u64 {
-    with_unit(t, 0, |u| u.complex_fields().mCamouflageTimer as u64)
-}
-
-/// `t->mU32C`.
-pub(crate) fn aeh_u32c(t: usize) -> i64 {
-    with_unit(t, 0, |u| u.complex_fields().mU32C as i64)
-}
-
 /// `owner->mStats->mAreaEffectScale`.
 pub(crate) fn aeh_owner_scale(owner: usize) -> f32 {
     with_unit(owner, 0.0, |u| u.stats().map_or(0.0, |s| s.upgrade().fields.mAreaEffectScale))
@@ -307,16 +290,6 @@ pub(crate) fn ae_template(effect: usize) -> usize {
     area_records().effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
 }
 
-/// `effect->mTemplate = t`.
-pub(crate) fn ae_set_template(effect: usize, t: usize) {
-    area_records().effects.update(effect, |e| e.fields.mTemplate = AreaTemplateHandle::from_raw(t));
-}
-
-/// `effect->mUnit = unit`.
-pub(crate) fn ae_set_unit(effect: usize, unit: usize) {
-    area_records().effects.update(effect, |e| e.fields.mUnit = AreaOwnerHandle::from_raw(unit));
-}
-
 /// `effect->mTemplate->mRadius`.
 pub(crate) fn aem_effect_radius(effect: usize) -> f32 {
     area_records().templates.read(ae_template(effect), |template| template.fields.mRadius)
@@ -325,12 +298,6 @@ pub(crate) fn aem_effect_radius(effect: usize) -> f32 {
 /// `effect->mTemplate->mKind`.
 pub(crate) fn aem_effect_kind(effect: usize) -> i64 {
     area_records().templates.read(ae_template(effect), |template| template.fields.mKind as i64)
-}
-
-/// `effect->mPlayer = unit->mPlayer->mPlayerID`.
-pub(crate) fn aem_set_effect_player(effect: usize, unit: usize) {
-    let id = ae_unit_player_id(unit) as i32;
-    area_records().effects.update(effect, |e| e.fields.mPlayer = id);
 }
 
 /// `effect->mLocation.mX`.
@@ -472,28 +439,6 @@ pub(crate) fn civh_node_set_allowed(node: usize, value: bool) {
 /// `gUnitSetManager.Contains(t->GetUnitClass()->GetUnitType(), set)`.
 pub(crate) fn aeh_set_contains(t: usize, set: i32) -> bool {
     ee_unit_sets_contains(set as u32 as usize, civh_unit_type(t) as u32)
-}
-
-/// `gCivPowersManager.HasPower(t->GetPlayer(), kCivPowerCamouflage)`.
-pub(crate) fn aeh_has_camouflage(t: usize) -> bool {
-    let player = with_unit(t, 0, |u| u.player().map_or(0, |p| p.handle() as usize));
-    ee_sim::units::player_civ::has_power(player, EECivPowerID::kCivPowerCamouflage as i32)
-}
-
-/// The camouflage power's unit set (`GetPowerRecord(kCivPowerCamouflage)->mUnitSet`).
-fn camouflage_set() -> usize {
-    ee_tech_civ_power_record(EECivPowerID::kCivPowerCamouflage as i32)
-        .map_or(usize::MAX, |p| p.mUnitSet as u32 as usize)
-}
-
-/// `gUnitSetManager.GetSet(camouflage's set) != NULL`.
-pub(crate) fn aeh_camouflage_set_exists() -> bool {
-    ee_sim::app::unit_sets::set_handle(camouflage_set()) != 0
-}
-
-/// `GetSet(camouflage's set)->Contains(t->mUnitClass->mUnitType)`.
-pub(crate) fn aeh_camouflage_set_contains(t: usize) -> bool {
-    ee_unit_sets_contains(camouflage_set(), civh_unit_type(t) as u32)
 }
 
 /// `ee_units_lists_len(player->mLists, EE_UNITS_LISTS_MEDIA)` (the capture's loaded media count).
@@ -727,7 +672,7 @@ pub(crate) fn cbh_unpause() -> i32 {
 
 /// `gFreeCamera`.
 pub(crate) fn cbh_free_camera() -> bool {
-    crate::gamecpp::globals::get!(gFreeCamera)
+    crate::sim_world::shared().camera.free()
 }
 
 /// Player keys are resolved on demand, including during the civilization capture.

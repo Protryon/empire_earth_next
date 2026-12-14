@@ -215,15 +215,14 @@ mod imp {
     }
 
     pub(crate) fn area_effect(cx: P, kind: i32, player: u32, x: f32, y: f32) -> bool {
-        crate::screens::civ_whole_ffi::ee_screens_aem_find(
-            kind,
-            x,
-            y,
-            player,
-            false,
-            ee_sim::ids::AreaOwnerHandle::from_raw(cx),
-        )
-        .is_some()
+        ee_sim::world::game_hooks::area_records()
+            .find(
+                ee_sim::tech::area_records::Search::Effect(kind),
+                ee_base::math::types::Ge2DPoint { x, y },
+                player,
+                ee_sim::ids::AreaOwnerHandle::from_raw(cx),
+            )
+            .is_some()
     }
 
     pub(crate) fn world_placed_effect(point: &Ge3DPoint, effect: P) -> i32 {

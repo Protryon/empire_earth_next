@@ -92,7 +92,7 @@ impl CarrierHost for ClsGame {
         let location = carrier_location(carrier, true);
         let tag = *part.points.get(usize::try_from(index).ok()?)?;
         let frame = crate::units::host_fwd::unit_frame(plane);
-        let offset = (crate::host::game().tag_chain)(tag, frame).offset();
+        let offset = crate::host::game().models.tag_chain(tag, frame).offset();
         Some(location.apply_point(offset))
     }
     fn set_orientation(&mut self, unit: u64, o: GeOrientation) {

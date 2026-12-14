@@ -1,4 +1,4 @@
-//! Game-side AI catalog, physics counters and command execution. Simulation decisions
+//! Game-side AI catalog and command execution. Simulation decisions
 //! and unit orders remain in ee_sim.
 
 use std::ffi::c_void;
@@ -46,12 +46,6 @@ pub fn classic_ai_id() -> Option<Vec<u8>> {
 /// `EECPEngineLog("%s", text)`: the engine's log line (at most 899 bytes, as the C++'s 900-byte buffer).
 pub fn engine_log(line: &str) {
     crate::cp_engine::log(line.as_bytes());
-}
-
-#[cfg(not(test))]
-pub(crate) fn physics_counters() -> (i64, i64) {
-    let physics = crate::gamecpp::records::physics_obj(crate::gamecpp::globals::get!(gPhysics) as usize);
-    (physics.random.seed as i64, physics.members.mInputMessagesProcessed as i64)
 }
 
 /// A command's message as the human's (`EECPUnitsExec`): the record of type `kind` with the values (an integer, a

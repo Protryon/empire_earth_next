@@ -61,7 +61,7 @@ pub fn line(time: u32, player: u32, manager: &[u8], event: &[u8], text: &[u8], c
 /// `EECPTraceOut(player, event, "%s", text)`: the line of the computer player `player` (its `EEPlayer*`).
 #[cfg(not(test))]
 pub(crate) fn trace_out(player: CpHandle, manager: Option<&str>, event: &[u8], text: &[u8]) -> bool {
-    let Some((time, id, caps, current)) = crate::ai::ai_world_read(|t| {
+    let Some((time, id, caps, current, log)) = crate::ai::ai_world_read(|t| {
         let time = WorldView::global(t).map_or(0, |w| w.game_time()) as u32;
         crate::ai::player_view(t, player).and_then(|p| {
             let session = p.player().ai_session();
@@ -70,7 +70,7 @@ pub(crate) fn trace_out(player: CpHandle, manager: Option<&str>, event: &[u8], t
             }
             let all: [i32; 7] = p.player().saved.mResourceCaps;
             let caps = [all[2] as i32, all[3] as i32, all[4] as i32, all[5] as i32, all[6] as i32];
-            Some((time, p.id(), caps, session.traces.manager()))
+            Some((time, p.id(), caps, session.traces.manager(), session.game_log.clone()))
         })
     }) else {
         return false;
@@ -81,7 +81,8 @@ pub(crate) fn trace_out(player: CpHandle, manager: Option<&str>, event: &[u8], t
         l.truncate(end);
     }
     let c = std::ffi::CString::new(l).unwrap_or_default();
-    super::next_game::debug_and_log(&c);
+    super::next_game::debug_out(&c);
+    log.line(c.to_bytes());
     true
 }
 

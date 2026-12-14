@@ -83,12 +83,6 @@ pub const EE_CP_PLAYER_NODE_OBSOLETE: i32 = 427;
 /// `GetTotalPopulation(v0, v1)`
 pub const EE_CP_PLAYER_TOTAL_POPULATION: i32 = 429;
 
-/// One `EEPUnitSwap` (`mOld`, `mNew`).
-pub struct EeCpUnitSwap {
-    pub old: u64,
-    pub new: u64,
-}
-
 fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     crate::cp::cp_world_read(f)
 }
@@ -711,7 +705,7 @@ pub fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bool) {
 
 /// `UnitsSwapped`: the script's held set and ids follow the new units; a replacing drop site is offered to the
 /// centres; then the player's.
-pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[EeCpUnitSwap], vector: u64) {
+pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[(u64, u64)]) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNITS_SWAPPED);
     s.i(swaps.len() as i64);
@@ -722,9 +716,9 @@ pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[EeCpUnitSwap], vector: u64) 
         crate::cp::cp_world_mut(|world| {
             let notifications: Vec<_> = swaps
                 .iter()
-                .filter_map(|swap| {
-                    let old = UnitView::from_world_handle(world, swap.old)?;
-                    let new = UnitView::from_world_handle(world, swap.new)?;
+                .filter_map(|&(old, new)| {
+                    let old = UnitView::from_world_handle(world, old)?;
+                    let new = UnitView::from_world_handle(world, new)?;
                     let mine = |u: UnitView<'_>| u.player_in(world).is_some_and(|p| p.handle() == player);
                     let new_mine = mine(new);
                     if !new_mine && !mine(old) {
@@ -739,15 +733,14 @@ pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[EeCpUnitSwap], vector: u64) 
             }
         });
     }
-    for w in swaps {
-        let class = class_of(w.new, |c| c.handle()).unwrap_or(0);
+    for &(_, new) in swaps {
+        let class = class_of(new, |c| c.handle()).unwrap_or(0);
         if cp.q(EE_CP_PLAYER_CLASS_IS_DROP_SITE, class, 0, &[]) != 0 {
             // SAFETY: the player's context
-            pg::centers_adopt(&cp.ctx, w.new);
+            pg::centers_adopt(&cp.ctx, new);
         }
     }
-    let pairs: Vec<[usize; 2]> = swaps.iter().map(|w| [w.old as usize, w.new as usize]).collect();
-    pk::own_units_swapped(player, &pairs, vector);
+    pk::own_units_swapped(player, swaps);
 }
 
 /// `UnitStranded`: the unit referenced and queued to be killed at the next update.
@@ -1168,7 +1161,7 @@ fn trace_manager(cp: &Cp, name: &'static str) -> &'static str {
 }
 
 /// The start's trace line (the trace on): the difficulty, the personality, the cheats, the engine.
-fn trace_start(cp: &Cp) {
+fn trace_start(cp: &Cp, entries: &[crate::ai::manifest::Entry]) {
     if !cp.trace_on() {
         return;
     }
@@ -1179,7 +1172,6 @@ fn trace_start(cp: &Cp) {
     let extra = if crate::ai::personality::cheat_on(id, ops::CHEAT_EXTRA as i32) { extra } else { 0 };
     let me = cp.me_ptr();
     let engine = crate::ai::next_game::engine_name(me);
-    let entries = (crate::host::game().ee_ai_next_catalog)();
     let entry = crate::ai::manifest::find_id(entries, &engine).map(|index| &entries[index]);
     let sees_all = entry.is_some_and(|e| e.sees_all);
     let fills = entry.is_some_and(|e| e.fills_garrison);
@@ -1203,7 +1195,7 @@ fn trace_start(cp: &Cp) {
 
 /// `EECPNextUpdate`: the bookkeeping the classic tick did first (a pending regroup, the combat state's decay, the
 /// population cap), then the engine's tick.
-fn next_update(cp: &Cp, time: u32) {
+fn next_update(cp: &Cp, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
     crate::ai::next_game::next_state_get(cp.me_ptr());
     if cp.placement().is_none() || !cp.has_tree() {
         return;
@@ -1226,7 +1218,7 @@ fn next_update(cp: &Cp, time: u32) {
         work_out_population(cp);
         cp.ctx.edit_fields(|f| f.mNextPopulationTime = time.wrapping_add(60000) as _);
     }
-    crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time);
+    crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time, scripts);
 }
 
 /// `Update`: the start at the first call (the script, the reveal cheat, the trace line, the island timer, the
@@ -1234,18 +1226,18 @@ fn next_update(cp: &Cp, time: u32) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_update(player: u64, time: u32) {
+pub(crate) fn ee_cp_pl_update(player: u64, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
     let cp = Cp::of(player);
     let saved = trace_manager(&cp, "cp");
     pc::ee_cp_capture_thread();
     if !cp.ctx.read_fields(|f| f.mIsStarted) {
         if !cp.observer() {
-            crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle());
+            crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle(), scripts);
         }
         if cp.cheat_on(ops::CHEAT_REVEAL) {
             (crate::host::game().explore_unseen)(player);
         }
-        trace_start(&cp);
+        trace_start(&cp, scripts.catalog);
         set_next_island_expansion_time(&cp);
         if center_count(&cp) == 0 {
             regroup(&cp);
@@ -1267,7 +1259,7 @@ pub fn ee_cp_pl_update(player: u64, time: u32) {
     });
     if can_update {
         let outer = trace_manager(&cp, "next");
-        next_update(&cp, time);
+        next_update(&cp, time, scripts);
         trace_manager(&cp, outer);
     }
     // the list read again at every step: the host's kill reaches the player

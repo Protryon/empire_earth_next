@@ -817,7 +817,7 @@ pub fn ee_gamecpp_db_button_dump(file: *mut c_void) {
 
 fn button_acquire(b: P) -> i32 {
     let lock = media_lock();
-    let load = || ee_gamecpp_db_button_load_texture(b as *mut c_void);
+    let load = || button_load_texture(b);
     media::acquire(button_use(b), &lock, load, || {}, true)
 }
 
@@ -832,20 +832,22 @@ fn button_release(b: P) -> i32 {
     0
 }
 
-/// EEButtonObject::Acquire: a reference; the first loads the texture (a failed load leaves the count at 0).
-pub fn ee_gamecpp_db_button_acquire(button: *mut c_void) -> i32 {
-    button_acquire(button as P)
-}
-
-/// EEButtonObject::Release: a reference dropped once any load is done, the texture released with the last; 0.
-pub fn ee_gamecpp_db_button_release(button: *mut c_void) -> i32 {
-    button_release(button as P)
+/// The first reference loads the texture. Missing command images and
+/// invalidated table entries have no texture or media count to update.
+pub(crate) fn button_media(button: ee_sim::world::unit_class_fields::ButtonHandle, load: bool) -> i32 {
+    if !buttons().contains(button.raw() as u64) {
+        return 0;
+    }
+    if load {
+        button_acquire(button.raw())
+    } else {
+        button_release(button.raw())
+    }
 }
 
 /// EEButtonObject::LoadTexture: the texture (a mip level dropped at 800 pixels wide or less, alpha for ids below 50).
 /// Returns 3 when the texture is missing.
-pub fn ee_gamecpp_db_button_load_texture(button: *mut c_void) -> i32 {
-    let b = button as P;
+fn button_load_texture(b: P) -> i32 {
     let pixel_depth = pixel_depth();
     let mip_levels_to_drop = button_mip_drop();
     let fields = button_obj(b).fields;

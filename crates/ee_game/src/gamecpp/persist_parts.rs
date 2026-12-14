@@ -874,10 +874,9 @@ pub fn pch_save(major: u32, minor: u32, file: Pf) -> i32 {
     if active == 0 {
         return 0;
     }
-    let list = crate::gamecpp::calamity_objects::mgr(active).mCalamities.clone();
+    let list = crate::gamecpp::calamity_objects::mgr(active).active_handles();
     file.write_long(list.len() as i32);
     for calamity in list {
-        let calamity = calamity as P;
         let found = crate::gamecpp::calamity_objects::calamity_index(
             active,
             super::records::cal_links(calamity).mClass as P,

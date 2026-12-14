@@ -8,12 +8,22 @@ use std::cell::{Cell, RefCell, RefMut};
 use std::panic::Location;
 use std::sync::{Arc, OnceLock};
 
-/// A recorder is independent of the current state borrow. Reentrant callbacks
-/// may obtain the recorder, but cannot take a second borrow of the world.
+/// Independently synchronized records shared with the presentation thread.
+/// Each World has its own allocation. Ordered teardown can access these
+/// records while the unit arena is already borrowed.
+#[derive(Default, Debug)]
+pub struct SharedWorld {
+    pub log: Arc<super::game_log::GameLog>,
+    pub areas: Arc<AreaRecords>,
+    pub environment: Arc<super::environment::Environment>,
+    pub camera: super::camera_targets::CameraTargets,
+}
+
+/// Reading shared records or a recorder does not borrow the unit arena.
 pub enum ReadRequest<'a> {
     State(&'a mut dyn FnMut(&crate::World)),
     Recording(&'a mut Option<Arc<Recording>>),
-    Areas(&'a mut Option<Arc<AreaRecords>>),
+    Shared(&'a mut Option<Arc<SharedWorld>>),
 }
 
 pub type WorldReadHook = fn(&'static Location<'static>, ReadRequest<'_>);
@@ -87,23 +97,32 @@ pub(super) fn hooks() -> Option<&'static GameHooks> {
     HOOKS.get().map(|(game, _)| game)
 }
 
-/// The live simulation's area effect records, independent of the unit arena borrow.
-/// Test sessions use the same owner as their units.
+/// Retrieve only the independent records of this simulation.
 #[track_caller]
-pub fn area_records() -> Arc<AreaRecords> {
+pub fn shared() -> Arc<SharedWorld> {
     if let Some(game) = hooks() {
         let mut owner = None;
-        (game.world_read)(Location::caller(), ReadRequest::Areas(&mut owner));
-        return owner.expect("game must supply its area records");
+        (game.world_read)(Location::caller(), ReadRequest::Shared(&mut owner));
+        return owner.expect("game must supply its shared records");
     }
     #[cfg(any(test, feature = "test-world"))]
     {
-        TEST_WORLD.with(WorldAccess::areas)
+        TEST_WORLD.with(WorldAccess::shared)
     }
     #[cfg(not(any(test, feature = "test-world")))]
     {
-        panic!("game world unavailable, use WorldAccess::areas for standalone simulations")
+        panic!("game world unavailable, use WorldAccess::shared for standalone simulations")
     }
+}
+
+pub fn environment() -> Option<Arc<super::environment::Environment>> {
+    #[cfg(not(any(test, feature = "test-world")))]
+    hooks()?;
+    Some(Arc::clone(&shared().environment))
+}
+
+pub fn area_records() -> Arc<AreaRecords> {
+    Arc::clone(&shared().areas)
 }
 
 /// Legacy producers that do not yet receive a recording explicitly use the
@@ -139,7 +158,7 @@ thread_local! {
 /// world. A nested call must fail before it can observe the borrowed state.
 pub struct WorldAccess {
     recording: Arc<Recording>,
-    areas: Arc<AreaRecords>,
+    shared: Arc<SharedWorld>,
     world: RefCell<crate::World>,
     caller: Cell<&'static Location<'static>>,
 }
@@ -148,7 +167,7 @@ impl WorldAccess {
     pub fn new(world: crate::World) -> Self {
         Self {
             recording: Arc::clone(&world.recording),
-            areas: Arc::clone(&world.area_records),
+            shared: Arc::clone(&world.shared),
             world: RefCell::new(world),
             caller: Cell::new(Location::caller()),
         }
@@ -159,10 +178,14 @@ impl WorldAccess {
         Arc::clone(&self.recording)
     }
 
+    pub fn shared(&self) -> Arc<SharedWorld> {
+        Arc::clone(&self.shared)
+    }
+
     /// The area tables have their own synchronization. They stay accessible
     /// during final release, which can run inside unit teardown.
     pub fn areas(&self) -> Arc<AreaRecords> {
-        Arc::clone(&self.areas)
+        Arc::clone(&self.shared.areas)
     }
 
     /// Read this owner directly, without consulting registered hooks.

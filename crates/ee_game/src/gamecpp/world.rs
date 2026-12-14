@@ -182,8 +182,8 @@ fn player_body(pl: P, what: u32) {
 /// The RTS world's and player's members (rts world.rs, units.rs; the tests run no host).
 #[cfg(not(test))]
 mod rts {
-    use super::{c_void, P};
-    use crate::rts::{units::ffi as units, world::ffi as world};
+    use super::P;
+    use crate::rts::world::ffi as world;
 
     /// `RTSWorld::Clear`: the players and the map deleted.
     pub fn clear(w: P) {
@@ -207,7 +207,7 @@ mod rts {
 
     /// `RTSPlayer::RemoveKilledUnits`.
     pub fn remove_killed(pl: P) {
-        units::ee_rts_player_remove_killed_units(pl as *mut c_void);
+        ee_sim::units::player_roster::remove_killed_units(pl as u64);
     }
 
     /// `EEPlayer::ReleasePendingUnits`.
@@ -340,6 +340,7 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mEffectManager = core::ptr::null_mut();
     wf(w).mUB80 = 0;
     wf(w).mEnvironmentManager = core::ptr::null_mut();
+    super::weather::install_manager(0);
     wf(w).mCalamityHelper = core::ptr::null_mut();
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, 0.35);
     crate::gamecpp::app_direct::ghost_lock_create(w);
@@ -413,6 +414,7 @@ fn world_clear(w: P) {
         super::weather::ee_gamecpp_env_set_enabled(env as *mut c_void, false);
         delete_environment(w);
         wf(w).mEnvironmentManager = core::ptr::null_mut();
+        super::weather::install_manager(0);
     }
     super::app_direct::path_manager_call(4);
     let effects = wf(w).mEffectManager as P;
@@ -590,15 +592,12 @@ pub fn ee_gamecpp_world_set_stance(w: *mut c_void, id: u32, other: i32, stance: 
     let w = w as P;
     let pl = player(w, id);
     let ot = player(w, other as u32);
-    let was_allied = psaved(pl).mEnemies[other as usize] == 0;
-    super::app_direct::set_stance(pl, ot, stance as i64 as i32 as u32, map(w) != 0);
-    if stance == 0 {
-        if !was_allied && psaved(ot).mEnemies[id as usize] == 0 {
-            super::teams::ee_gamecpp_world_teams_ally(w as *mut c_void, id as u32, other as u32);
-        }
-    } else if was_allied && psaved(ot).mEnemies[id as usize] == 0 {
-        super::teams::ee_gamecpp_world_teams_break(w as *mut c_void, id as u32, other as u32);
-    }
+    ee_sim::units::player_diplomacy::set_world_stance(
+        [id, other as u32],
+        [pl as u64, ot as u64],
+        stance as u32,
+        map(w) != 0,
+    );
 }
 
 /// EEWorld::RebuildTeams' stances after the teams: Gaia and every player at war with each other.
@@ -854,6 +853,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     wf(w).mScenarioManager = sf(st).mScenarioManager as *mut _;
     delete_environment(w);
     wf(w).mEnvironmentManager = sf(st).mEnvironmentManager as *mut _;
+    super::weather::install_manager(wf(w).mEnvironmentManager as P);
     wf(w).mTeamsLocked = state_options(st).mLockTeams;
     wf(w).mUnitImprovementsAllowed = sf(st).mUnitImprovementsAllowed;
     wf(w).mCheatsEnabled = state_options(st).mCheatCodes;
@@ -1308,6 +1308,7 @@ pub fn ee_gamecpp_world_reset(w: *mut c_void) {
     wf(w).mScenarioManager = core::ptr::null_mut();
     delete_environment(w);
     wf(w).mEnvironmentManager = core::ptr::null_mut();
+    super::weather::install_manager(0);
     rts::reset(w);
 }
 
@@ -1422,7 +1423,7 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
             true,
         );
         ui_post_update_background();
-        crate::gamecpp::globals::set!(gCameraFollowing, false);
+        crate::sim_world::shared().camera.set_following(false);
     }
     prts(old).mSlot = own_slot;
     let id = prts(pl).mPlayerID as u8 as usize;

@@ -201,7 +201,7 @@ pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
         t.space_tiles = r.num_space_tiles;
         t.largest_sea = r.largest_continent(k::CATEGORY_WATER);
     }
-    let entry = crate::ai::next_game::engine_entry(g.me_ptr);
+    let entry = crate::ai::next_game::capabilities(g.me_ptr);
     t.fills_garrison = entry.is_some_and(|e| e.fills_garrison);
     t.sees_all = entry.is_some_and(|e| e.sees_all);
     let fields = &g.me.player().fields;

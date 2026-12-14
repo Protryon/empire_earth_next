@@ -414,6 +414,13 @@ pub mod game {
         handle
     }
 
+    /// Allocate before initialization, which may invoke other unit operations.
+    pub fn create_unit(class: u64, [x, y]: [i32; 2], player: u64) -> u64 {
+        let unit = new_unit();
+        init_at(&mut Game, unit, class, i64::from(x), i64::from(y), player);
+        unit
+    }
+
     /// Safe internal entry for `EE_UNITS_EUM_DO_*` bodies on `unit`.
     pub(crate) fn run_eu_more(action: i32, unit: u64, args: (u64, i64, i64)) {
         if action == EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX {

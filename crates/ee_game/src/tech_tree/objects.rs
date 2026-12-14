@@ -92,15 +92,10 @@ pub(crate) fn button(node: TechNodeId) -> P {
     nf(node).mButton.raw()
 }
 
-/// `EEButtonObject::Get(id)` (NULL past the table).
-pub(crate) fn button_get(id: i64) -> P {
-    ee_data::db_tables::buttons().at(id as u32 as usize) as P
-}
-
 /// `mButton = EEButtonObject::Get(id)`.
 pub(crate) fn set_button_id(node: TechNodeId, id: i32) {
-    let b = button_get(id as i64);
-    update(node, |n| n.mButton = ee_sim::world::unit_class_fields::ButtonHandle::from_raw(b));
+    let button = ee_sim::world::unit_class_fields::ButtonHandle::from_index(id);
+    update(node, |n| n.mButton = button);
 }
 
 /// The other node's data and button shared (operator='s pointers).

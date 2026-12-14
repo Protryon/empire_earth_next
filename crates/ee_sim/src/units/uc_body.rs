@@ -1,6 +1,6 @@
 //! `EEUnitClass`'s bodies over its C++ members (the units' lane, round 6; were EEUnitClass.cpp): `Heal`,
 //! `UpdateBuilding`, `UpdateAnimal`, `RefreshSound`, `CreateDeathUnit`. Every C++ statement of the originals is one
-//! operation of [`UcHost::uc`] (the game's: `ee_units_uc_host`, EEUnitClass.cpp, one statement a case), asked in
+//! operation of [`UcHost::uc`] (EEUnitClass.cpp, one statement a case), asked in
 //! the original's order; the choices, loops and arithmetic are here. `class` is the `EEUnitClass*` the body runs on
 //! (its virtuals dispatch on it), `unit` the `EEComplexUnit*` it is given, `a` an object, `b`, `c` values, `f`
 //! floats in and out.
@@ -397,6 +397,7 @@ pub enum UnitEdit {
     HealDelayFrom(u64),
     LoadoutFrom(u64),
     RestoreBehavior,
+    GatherBehavior,
     ResourceFrom(u64),
     PowerFromClass,
     PowerFromStats,
@@ -554,6 +555,7 @@ impl UnitEdit {
                 u.mAmmunition = ammo as u32;
                 u.mBehavior = behavior;
             }
+            Self::GatherBehavior => u.complex.mBehavior = crate::world::unit_fields::behavior_id_from_index(5),
             Self::RestoreBehavior => {
                 let class = world.units().get(id)?.unit.mUnitClass?;
                 let behavior = world.class(class)?.links.mBehavior;
@@ -1076,10 +1078,7 @@ pub(crate) mod game {
     pub(crate) fn uc_host(stmt: i32, objs: [u64; 3], args: [i64; 2], f: &mut [f32; 4]) -> i64 {
         let [class, unit, a] = objs;
         let [b, c] = args;
-        match crate::units::uc_host_fwd::uc(stmt, class, unit, a, b, c, f) {
-            Some(v) => v,
-            None => (crate::host::game().ee_units_uc_host)(stmt, class, unit, a, b, c, Some(f)),
-        }
+        crate::units::uc_host_fwd::uc(stmt, class, unit, a, b, c, f).unwrap_or_default()
     }
 
     /// The game's host (`uc_host`).
