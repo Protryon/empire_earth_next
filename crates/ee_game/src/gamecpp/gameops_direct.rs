@@ -564,7 +564,6 @@ mod imp {
     use ee_sim::units::uck_kinds::game::ee_units_uck_call;
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
     use ee_sim::units::ucp_people::game::ee_units_ucp_call;
-    use ee_sim::units::unit_calls::game::ee_units_unit_call;
     use ee_sim::units::uu_body::game::ee_units_ub_body;
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
@@ -589,7 +588,6 @@ mod imp {
     use ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED;
     use ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
     use ee_sim::units::ucp_people::EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT;
-    use ee_sim::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_SIGHT_OFF_HERE, EE_UNITS_VC_SIGHT_ON_HERE};
     use ee_sim::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC;
 
     /// `kGoalAttackGround` (rust/sim/unit_ids.h)
@@ -757,14 +755,8 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
-            ee_units_unit_call(
-                EE_UNITS_VC_KILL,
-                v(p),
-                (b(a[0]) as i64) | (b(a[1]) as i64) << 1 | (b(a[2]) as i64) << 2,
-                0,
-                0,
-                0,
-            )
+            ee_sim::units::unit_calls::game::kill(p as u64, b(a[0]), b(a[1]), b(a[2]));
+            0
         }
     }
 
@@ -1267,7 +1259,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, v(p), 0, 0, 0, 0);
+                ee_sim::units::unit_calls::game::sight_here(p as u64, false);
                 0
             }
         }
@@ -1280,7 +1272,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, v(p), 0, 0, 0, 0);
+                ee_sim::units::unit_calls::game::sight_here(p as u64, true);
                 0
             }
         }

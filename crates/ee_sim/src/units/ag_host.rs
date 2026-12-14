@@ -285,14 +285,7 @@ impl AgHost for AgGame {
         // `obj->IsPassableBy(by)` (unit_calls.rs)
         // SAFETY: two live units
         {
-            crate::units::unit_calls::game::ee_units_unit_call(
-                crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY,
-                obj as usize as *mut c_void,
-                by as i64,
-                0,
-                0,
-                0,
-            ) != 0
+            crate::units::unit_calls::game::is_passable_by(obj, by)
         }
     }
     fn seen_by(&mut self, target: u64, player: u64) -> bool {

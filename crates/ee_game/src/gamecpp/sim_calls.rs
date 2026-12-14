@@ -11,7 +11,6 @@ mod sys {
     pub(crate) use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
 
     pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
-    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
 }
 
 pub fn cu_set_pool_size(chunk_size: u32, max_chunks: u32) {
@@ -34,12 +33,6 @@ pub fn release_unit_classes() {
     use ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_RELEASE_CLASSES as OP;
     // SAFETY: the classes made (main thread)
     sys::uc_rest_call(OP, (0, 0), (0, 0, 0));
-}
-
-/// `ee_units_unit_call(what, unit, a, 0, 0, 0)` (the unit's once-virtual calls: LoadMedia, SightOnHere, ...)
-pub fn unit_call(what: i32, unit: P, a: i64) {
-    // SAFETY: a live unit
-    sys::ee_units_unit_call(what, unit as *mut c_void, a, 0, 0, 0);
 }
 
 /// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_SCALED_MODEL, complex, model, ...)`

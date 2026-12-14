@@ -317,12 +317,8 @@ impl UnitArchive for PlayerFile<'_> {
         };
         let result = self.unit_file(unit, true);
         player_op(self.player, EE_UNITS_LISTS_LOADED_IDS, ListOp::Add(unit_id(unit)));
-        unit_calls::game::call(
-            unit_calls::EE_UNITS_VC_REPAIR_POINTERS,
-            unit,
-            [self.file.major.into(), self.file.minor.into(), 0, 0],
-        );
-        unit_calls::game::call(unit_calls::EE_UNITS_VC_CLEAR, unit, [0; 4]);
+        unit_calls::game::repair_pointers(unit,self.file.major,self.file.minor);
+        unit_calls::game::clear(unit); 4]);
         unit_calls::shims::dereference(unit as usize);
         result
     }

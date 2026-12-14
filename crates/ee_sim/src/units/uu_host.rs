@@ -126,11 +126,7 @@ impl UuHost for Game {
         crate::units::unit_geom::position_of(obj)
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
-        crate::units::unit_calls::game::call(
-            crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY,
-            obj,
-            [by as i64, 0, 0, 0],
-        ) != 0
+        crate::units::unit_calls::game::is_passable_by(obj, by)
     }
     fn is_foundation(&mut self, obj: u64) -> bool {
         with_unit(obj, |u| {

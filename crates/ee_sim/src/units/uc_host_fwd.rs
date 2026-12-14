@@ -732,8 +732,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_UNIT_LOAD_MEDIA => {
-            use crate::units::unit_calls::{game::ee_units_unit_call, EE_UNITS_VC_LOAD_MEDIA};
-            ee_units_unit_call(EE_UNITS_VC_LOAD_MEDIA, p(a), i64::from(b != 0), 0, 0, 0);
+            crate::units::unit_calls::game::load_media(a, b != 0);
             0
         }
         EE_UNITS_UC_INSERT_UNLISTED => {
@@ -1218,12 +1217,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             0
         }
         EE_COMBAT_SHOT_SIGHT_OFF | EE_COMBAT_SHOT_SIGHT_ON => {
-            use crate::units::unit_calls::{
-                game::ee_units_unit_call, EE_UNITS_VC_SIGHT_OFF_HERE, EE_UNITS_VC_SIGHT_ON_HERE,
-            };
-            let what =
-                if op == EE_COMBAT_SHOT_SIGHT_OFF { EE_UNITS_VC_SIGHT_OFF_HERE } else { EE_UNITS_VC_SIGHT_ON_HERE };
-            ee_units_unit_call(what, p(unit), 0, 0, 0, 0);
+            crate::units::unit_calls::game::sight_here(unit, op == EE_COMBAT_SHOT_SIGHT_ON);
             0
         }
         EE_COMBAT_SHOT_HANDLE_ACTION_CHANGED => {
