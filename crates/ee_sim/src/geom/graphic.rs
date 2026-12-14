@@ -34,7 +34,6 @@ pub struct GraphicPart {
     pub top: [f32; 3],
     pub default_point: [f32; 3],
     pub turrets: usize,
-    pub orbitals: usize,
     /// A missing list and a present empty list differ for carrier and launch decisions.
     pub tag_count: Option<usize>,
     pub points: Vec<Tag>,

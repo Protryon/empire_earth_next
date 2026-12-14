@@ -137,10 +137,6 @@ pub const EE_UNITS_CU_FLOAT_TO_LONG: i32 = 614;
 pub const EE_UNITS_CU_SET_ANIMATION_FRAME: i32 = 615;
 /// graphic `a`'s `GetNumParts()`
 pub const EE_UNITS_CU_GRAPHIC_NUM_PARTS: i32 = 616;
-/// graphic `a`'s `GetOrbitalCount()`
-pub const EE_UNITS_CU_GRAPHIC_ORBITAL_COUNT: i32 = 620;
-/// graphic `a`'s `GetWheelCount()`
-pub const EE_UNITS_CU_GRAPHIC_WHEEL_COUNT: i32 = 627;
 // StepAside's
 /// `GetUnitClass()->mFamily`
 pub const EE_UNITS_CU_CLASS_FAMILY: i32 = 634;
@@ -663,16 +659,11 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
         frame = s.qab(EE_UNITS_CU_GRAPHIC_START_FRAME, new, state) as u32;
     }
     s.qb(EE_UNITS_CU_SET_NEXT_FRAME, i64::from(frame));
-    // Each media query completes outside the arena borrow. A nested swap owns
-    // its own vectors and can observe previously completed groups of parts.
-    let count = s.qa(EE_UNITS_CU_GRAPHIC_NUM_PARTS, new) as usize;
+    // Read the complete replacement before borrowing the unit to apply its old angles.
+    let GraphicComponents { turrets: count, orbitals, wheels } = s.h.graphic_components(new);
     let old_count = if count == 0 { 0 } else { s.qa(EE_UNITS_CU_GRAPHIC_NUM_PARTS, old) as u32 as usize };
     s.h.update_life(unit, LifeUpdate::Turrets { count, old_count });
-    let count = s.qa(EE_UNITS_CU_GRAPHIC_ORBITAL_COUNT, new) as usize;
-    let orbitals = (0..count).map(|i| s.h.graphic_orbital(new, i)).collect();
     s.h.update_life(unit, LifeUpdate::Orbitals(orbitals));
-    let count = s.qa(EE_UNITS_CU_GRAPHIC_WHEEL_COUNT, new) as usize;
-    let wheels = (0..count).map(|i| s.h.graphic_wheel(new, i)).collect();
     s.h.update_life(unit, LifeUpdate::Wheels(wheels));
 }
 
@@ -962,6 +953,14 @@ pub struct InitialProperties {
     pub deletable: bool,
 }
 
+/// Media records copied under one graphic lock, detached before any unit edits.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GraphicComponents {
+    pub turrets: usize,
+    pub orbitals: Vec<EeUnitsOrbital>,
+    pub wheels: Vec<EeUnitsWheel>,
+}
+
 /// One uninterrupted local edit. No media or host callback is needed while
 /// applying a change to the borrowed unit.
 #[derive(Clone, Debug, PartialEq)]
@@ -974,6 +973,7 @@ pub enum LifeUpdate {
     ResetAfterRelease,
     Initialize(InitialProperties),
     FreeParts,
+    LoadParts(GraphicComponents),
     Turrets { count: usize, old_count: usize },
     Orbitals(Vec<EeUnitsOrbital>),
     Wheels(Vec<EeUnitsWheel>),
@@ -993,6 +993,16 @@ impl LifeUpdate {
                 cx.mCollisionRadius = props.collision_radius;
                 cx.mIsCitizen = matches!(i64::from(props.category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN);
                 cx.mIsDeletable = props.deletable;
+            }
+            Self::LoadParts(mut parts) => {
+                cx.mTurretAngles = vec![0.; parts.turrets];
+                cx.mNumOrbitals = parts.orbitals.len() as u32;
+                cx.mOrbitals = parts.orbitals;
+                for wheel in &mut parts.wheels {
+                    wheel.angle = 0.;
+                }
+                cx.mNumWheels = parts.wheels.len() as u32;
+                cx.mWheels = parts.wheels;
             }
             Self::FreeParts => {
                 cx.mTurretAngles.clear();

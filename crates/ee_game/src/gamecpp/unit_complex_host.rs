@@ -42,7 +42,6 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
     use ee_sim::units::cu_body::*;
     use ee_sim::units::cu_dump::EE_UNITS_CU_DESCRIBE_GOAL;
     use ee_sim::units::cu_life::*;
-    use ee_sim::units::cu_misc::*;
     use ee_sim::units::cu_small::*;
     use ee_sim::units::cu_world::*;
     use ee_sim::units::u12a_small::*;
@@ -129,21 +128,6 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
                 &[crate::gamecpp::mrecord::EeGamecppMrValue::integer(uid as i64)],
             );
             crate::gamecpp::net::global().local_input(msg, 0xff);
-            0
-        }
-        EE_UNITS_CU_NEW_ORBITAL => {
-            if let Some(src) = crate::preload_media::graphic_orbital(a as usize, b as usize) {
-                rec::cx(u).mOrbitals[b as usize] = src;
-            }
-            0
-        }
-        EE_UNITS_CU_MODEL_WHEEL_COUNT | EE_UNITS_CU_GRAPHIC_WHEEL_COUNT => {
-            crate::preload_media::graphic_wheel_count(a as usize) as i64
-        }
-        EE_UNITS_CU_NEW_WHEEL => {
-            if let Some(src) = crate::preload_media::graphic_wheel(a as usize, b as usize) {
-                rec::cx(u).mWheels[b as usize] = src;
-            }
             0
         }
         EE_UNITS_CU_DESCRIBE_GOAL => {

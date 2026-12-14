@@ -1175,25 +1175,6 @@ pub(in crate::units) fn cu(
             );
             0
         }
-        EE_UNITS_CU_RESIZE_TURRET_ANGLES => {
-            let n = (crate::host::game().graphic_part)(a, 0, crate::geom::graphic::Tags::Count).turrets as i64;
-            crate::units::cu_more::game::ee_units_cu_more(
-                crate::units::cu_more::EE_UNITS_CUM_DO_RESIZE_TURRETS,
-                unit,
-                n,
-                0,
-                0,
-                0.0,
-                0.0,
-                0.0,
-                None,
-                None,
-            );
-            0
-        }
-        EE_UNITS_CU_MODEL_ORBITAL_COUNT | EE_UNITS_CU_GRAPHIC_ORBITAL_COUNT => {
-            (crate::host::game().graphic_part)(a, 0, crate::geom::graphic::Tags::Count).orbitals as i64
-        }
         EE_UNITS_CU_UNIT_MODEL_PARTS => {
             (crate::host::game().graphic_part)(unit_model(a), 0, crate::geom::graphic::Tags::Count).turrets as i64
         }
