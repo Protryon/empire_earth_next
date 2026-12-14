@@ -210,6 +210,7 @@ pub fn set_offset_turn(t: &GeTransformation, immediate: bool) {
 }
 
 /// The offset turn that looks at this unit, or the no-unit target.
+#[cfg(not(test))]
 pub(super) fn unit_turn(unit: usize) -> GeTransformation {
     let id =
         if unit == 0 { EE_APP_CAMERA_NO_UNIT } else { crate::rts::units::unit_handle_id(super::records::rts(unit)) };
@@ -473,6 +474,7 @@ impl CameraHost for CameraIoHost {
 }
 
 /// Append to the path unless the running camera has locked it.
+#[cfg(not(test))]
 pub(super) fn add_key(key: EeAppCameraKey) {
     if !fields_mut().mLocked {
         keys().push(key);
