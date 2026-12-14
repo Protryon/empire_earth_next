@@ -142,14 +142,35 @@ fn a_simple_unit_sounds_at_its_tile_corner() {
 }
 
 #[test]
-fn the_class_table_references_and_releases() {
-    let mut h = Mock::default().unit_type(17);
-    register_class(&mut h, 5);
-    assert_eq!(h.args(EE_UNITS_UC_R_TABLE_SET), [(5, 17, 0)]);
-    assert_eq!(h.args(EE_UNITS_UC_R_TYPES_PUSH), [(0, 17, 0)]);
-    let mut h = Mock::default();
-    register_class(&mut h, 0);
-    assert!(h.log.is_empty());
+fn registration_reads_pending_types_before_publishing_their_slots() {
+    use crate::ids::ClassId;
+    use crate::world::game_hooks::with_world_mut;
+    let handles = with_world_mut(|world| {
+        let table = world.unit_classes_mut();
+        table.assign_slots(10);
+        let handles = [table.alloc_pending(), table.alloc_pending()];
+        for (handle, kind) in handles.into_iter().zip([4, 7]) {
+            assert!(table.by_handle(handle).is_none());
+            table.by_handle_mut(handle).unwrap().fields.mUnitType = kind;
+        }
+        handles
+    });
+    register_class(0);
+    for handle in handles {
+        register_class(handle);
+    }
+    with_world_mut(|world| {
+        let table = world.unit_classes_mut();
+        assert_eq!(table.sorted_types(), &[ClassId::new(4), ClassId::new(7)]);
+        assert_eq!(table.handle_at(0), None);
+        assert_eq!(table.handle_at(4), Some(handles[0]));
+        assert_eq!(table.handle_at(7), Some(handles[1]));
+        table.clear();
+    });
+}
+
+#[test]
+fn the_class_table_releases() {
     let mut h =
         Mock::default().sequence(EE_UNITS_UC_R_CLASS_COUNT, &[2, 2, 2]).sequence(EE_UNITS_UC_R_TABLE_GET, &[0, 6]);
     release_classes(&mut h);

@@ -6,10 +6,10 @@
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
+use crate::units::cu_records::{Change, Field, Link, Query};
 
 // ---- the statements (`op`; `a` an object, `b`, `c` values; the answer)
-/// `mHitPoints`
-pub const EE_UNITS_CU_HIT_POINTS: i32 = 1;
+
 /// `mPlayer->UnitTaken(this, b != 0)`
 pub const EE_UNITS_CU_UNIT_TAKEN: i32 = 2;
 /// `gWorldClearing`
@@ -22,16 +22,14 @@ pub const EE_UNITS_CU_SET_HAS_TYPE: i32 = 5;
 pub const EE_UNITS_CU_NUM_PLAYERS: i32 = 6;
 /// `gWorld.mPlayers[(unsigned short)b]`
 pub const EE_UNITS_CU_PLAYER_AT: i32 = 7;
-/// player `a`'s `mEnemies[mPlayer->mPlayerID]`
-pub const EE_UNITS_CU_ENEMY_STATE: i32 = 8;
+
 /// player `a`'s `UpdateFreeUnitPower()`
 pub const EE_UNITS_CU_UPDATE_FREE_UNIT_POWER: i32 = 9;
 /// `GetUnitClass()->mIsInactive`
 pub const EE_UNITS_CU_CLASS_INACTIVE: i32 = 11;
 /// `gWorld.ActivateUnit(this)`
 pub const EE_UNITS_CU_ACTIVATE: i32 = 12;
-/// `mPreviousPart`
-pub const EE_UNITS_CU_PREVIOUS_PART: i32 = 13;
+
 /// `UShutdownInProgress()`
 pub const EE_UNITS_CU_SHUTDOWN: i32 = 14;
 /// `gPhysics->GetUnitSwapKind(this)`
@@ -52,32 +50,21 @@ pub const EE_UNITS_CU_HAS_INSURANCE: i32 = 21;
 pub const EE_UNITS_CU_GET_INSURANCE: i32 = 22;
 /// `gUnitSetManager.Contains(GetUnitClass()->GetUnitType(), b)` (the power's `mUnitSet`)
 pub const EE_UNITS_CU_INSURANCE_COVERS: i32 = 23;
-/// `mIsBuilt`
-pub const EE_UNITS_CU_IS_BUILT: i32 = 25;
+
 /// `PayInsurance(float of the bits b)`
 pub const EE_UNITS_CU_PAY_INSURANCE: i32 = 26;
-/// `mLastAttacker`
-pub const EE_UNITS_CU_LAST_ATTACKER: i32 = 27;
+
 /// unit `a`'s `Dereference()`
 pub const EE_UNITS_CU_DEREFERENCE: i32 = 28;
-/// `mLastAttacker = NULL`
-pub const EE_UNITS_CU_CLEAR_LAST_ATTACKER: i32 = 29;
-/// `mOwner`
-pub const EE_UNITS_CU_OWNER: i32 = 30;
-/// `mOwner = NULL`
-pub const EE_UNITS_CU_CLEAR_OWNER: i32 = 31;
+
 /// `UpdateJITManufacturing()`
 pub const EE_UNITS_CU_UPDATE_JIT: i32 = 32;
 /// `KillCargo()`
 pub const EE_UNITS_CU_KILL_CARGO: i32 = 34;
-/// `ClearGarrison()`
-pub const EE_UNITS_CU_CLEAR_GARRISON: i32 = 35;
-/// `mHolder`
-pub const EE_UNITS_CU_HOLDER: i32 = 36;
+
 /// `mHolder->ReleaseHeld(this)`
 pub const EE_UNITS_CU_HOLDER_RELEASE: i32 = 37;
-/// `mHolder = NULL`
-pub const EE_UNITS_CU_CLEAR_HOLDER_FIELD: i32 = 38;
+
 /// `DropPath()`
 pub const EE_UNITS_CU_DROP_PATH: i32 = 41;
 /// `GetUnitClass()->mAirTrafficType`
@@ -88,14 +75,12 @@ pub const EE_UNITS_CU_IS_AIR_BASE: i32 = 43;
 pub const EE_UNITS_CU_ATC_REMOVE_AIRPORT: i32 = 44;
 /// `ee_units_atc_remove_cargo_weight(mPlayer->mAirTraffic[b - 1], this)`
 pub const EE_UNITS_CU_ATC_REMOVE_CARGO: i32 = 45;
-/// `ClearCollisionState()`
-pub const EE_UNITS_CU_CLEAR_COLLISION: i32 = 46;
+
 /// `StartAction(b)`
 pub const EE_UNITS_CU_START_ACTION: i32 = 47;
 /// `GetUnitClass()->ActionChanged(this)`
 pub const EE_UNITS_CU_ACTION_CHANGED: i32 = 48;
-/// `mNextPart`
-pub const EE_UNITS_CU_NEXT_PART: i32 = 49;
+
 /// complex unit `a`'s `Kill(b != 0, false, false)`
 pub const EE_UNITS_CU_KILL_PART: i32 = 50;
 /// `GetUnitClass()->mDeathSpawnClass != NULL`
@@ -110,8 +95,7 @@ pub const EE_UNITS_CU_HAS_REMAINS: i32 = 54;
 pub const EE_UNITS_CU_IS_PROJECTILE: i32 = 55;
 /// `GetUnitClass()->CreateRemainsUnit(this)`
 pub const EE_UNITS_CU_CREATE_REMAINS_UNIT: i32 = 56;
-/// `mContainer`
-pub const EE_UNITS_CU_CONTAINER: i32 = 57;
+
 /// `mContainer->ReleaseCargo(this)`
 pub const EE_UNITS_CU_CONTAINER_RELEASE: i32 = 58;
 /// `SetGatheredResource(NULL)`
@@ -136,90 +120,48 @@ pub const EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR: i32 = 69;
 pub const EE_UNITS_CU_RELEASE_CONVERSION_EFFECT: i32 = 70;
 /// `ReleaseHealEffect()`
 pub const EE_UNITS_CU_RELEASE_HEAL_EFFECT: i32 = 71;
-/// `ClearTint()`
-pub const EE_UNITS_CU_CLEAR_TINT: i32 = 72;
+
 /// `ReleaseFireEffect()`
 pub const EE_UNITS_CU_RELEASE_FIRE_EFFECT: i32 = 73;
-/// `mGoalState = NULL`
-pub const EE_UNITS_CU_CLEAR_GOAL_STATE: i32 = 74;
-/// `mActiveGoal = NULL`
-pub const EE_UNITS_CU_CLEAR_ACTIVE_GOAL: i32 = 75;
+
 /// `EEUnit::Kill(b & 1, b & 2, b & 4)`
 pub const EE_UNITS_CU_UNIT_KILL: i32 = 76;
-/// `mCurrentResearch`
-pub const EE_UNITS_CU_CURRENT_RESEARCH: i32 = 77;
+
 /// `PlayEffect(b)`
 pub const EE_UNITS_CU_PLAY_EFFECT: i32 = 78;
 /// `gSoundManager->Stop(mSound, false)`
 pub const EE_UNITS_CU_SOUND_STOP: i32 = 79;
-/// `mSound`
-pub const EE_UNITS_CU_SOUND: i32 = 80;
+
 /// `mSound->Dereference()`
 pub const EE_UNITS_CU_SOUND_DEREFERENCE: i32 = 81;
-/// `mSound = NULL`
-pub const EE_UNITS_CU_CLEAR_SOUND: i32 = 82;
-/// `mCitizenBuildQueue.size()`
-pub const EE_UNITS_CU_BUILD_TARGET_COUNT: i32 = 83;
+
 /// `mCitizenBuildQueue[b]->Dereference()`
 pub const EE_UNITS_CU_BUILD_TARGET_DEREFERENCE: i32 = 84;
-/// `mCitizenBuildQueue.clear()`
-pub const EE_UNITS_CU_BUILD_TARGETS_CLEAR: i32 = 85;
-/// `mPatrolGroup`
-pub const EE_UNITS_CU_PATROL_GROUP: i32 = 86;
+
 /// `ee_units_pg_remove(mPatrolGroup, this)`
 pub const EE_UNITS_CU_PATROL_REMOVE: i32 = 87;
 /// `ee_units_pg_dereference(mPatrolGroup)`
 pub const EE_UNITS_CU_PATROL_DEREFERENCE: i32 = 88;
-/// `mPatrolGroup = NULL`
-pub const EE_UNITS_CU_CLEAR_PATROL_GROUP: i32 = 89;
-/// `mPreviousPart = NULL`
-pub const EE_UNITS_CU_CLEAR_PREVIOUS_PART: i32 = 90;
-/// `mNextPart = NULL`
-pub const EE_UNITS_CU_CLEAR_NEXT_PART: i32 = 91;
-/// `mHomeBase`
-pub const EE_UNITS_CU_HOME_BASE: i32 = 92;
-/// `mHomeBase = NULL`
-pub const EE_UNITS_CU_CLEAR_HOME_BASE: i32 = 93;
-/// `mContainer = NULL`
-pub const EE_UNITS_CU_CLEAR_CONTAINER: i32 = 94;
-/// `mMine`
-pub const EE_UNITS_CU_MINE: i32 = 95;
-/// `mMine = NULL`
-pub const EE_UNITS_CU_CLEAR_MINE: i32 = 96;
+
 /// `ClearHolder()`
 pub const EE_UNITS_CU_CLEAR_HOLDER: i32 = 97;
-/// `mIgnoredTargets.clear()`
-pub const EE_UNITS_CU_IGNORED_CLEAR: i32 = 98;
+
 /// `ReleaseSound()`
 pub const EE_UNITS_CU_RELEASE_SOUND: i32 = 99;
 /// `EEUnit::Remove(mIsFoundation)`
 pub const EE_UNITS_CU_UNIT_REMOVE: i32 = 100;
 /// `GetUnitClass()->IsLandBuilding()`
 pub const EE_UNITS_CU_IS_LAND_BUILDING: i32 = 101;
-/// `mIsFoundation`
-pub const EE_UNITS_CU_FOUNDATION_FIELD: i32 = 102;
+
 /// `mPlayer->UnloadUnitClassButtons(GetUnitClass()->GetUnitType())`
 pub const EE_UNITS_CU_UNLOAD_BUTTONS: i32 = 103;
-/// `mIsFoundation = false`
-pub const EE_UNITS_CU_CLEAR_FOUNDATION: i32 = 104;
-/// `mBuildQueue.front().mTechnology`
-pub const EE_UNITS_CU_QUEUE_FRONT_TECHNOLOGY: i32 = 105;
-/// `mBuildQueue.front().mFlag`
-pub const EE_UNITS_CU_QUEUE_FRONT_FLAG: i32 = 106;
-/// `GetPlayer()->GetTechTree()->Get(b)`
-pub const EE_UNITS_CU_TECH_NODE: i32 = 107;
-/// node `a`'s `GetIsAvailable()`
-pub const EE_UNITS_CU_NODE_AVAILABLE: i32 = 108;
+
 /// `GetPlayer()->CanProduce(b, GetUnitClass()->GetUnitType(), 1, false, 2, NULL)`
 pub const EE_UNITS_CU_CAN_PRODUCE: i32 = 109;
-/// node `a`'s `mData->mMakesUnit`
-pub const EE_UNITS_CU_NODE_MAKES_UNIT: i32 = 110;
-/// node `a`'s `mData->mUnitClass`
-pub const EE_UNITS_CU_NODE_UNIT_CLASS: i32 = 111;
+
 /// `gUnitClassTable[b]`
 pub const EE_UNITS_CU_CLASS_TABLE: i32 = 112;
-/// `GetPlayer()->GetUpgrade(b)->mBuildTimeScale` (its bits)
-pub const EE_UNITS_CU_BUILD_TIME_SCALE: i32 = 113;
+
 /// class `a`'s `IsAircraft()`
 pub const EE_UNITS_CU_CLASS_IS_AIRCRAFT: i32 = 114;
 /// class `a`'s `mWeight`
@@ -232,28 +174,18 @@ pub const EE_UNITS_CU_CLASS_UNIT_TYPE: i32 = 117;
 pub const EE_UNITS_CU_RANDOM: i32 = 118;
 /// class `a`'s `GetTechnology()`
 pub const EE_UNITS_CU_CLASS_TECHNOLOGY: i32 = 119;
-/// `GetPlayer()->mInstantBuild`
-pub const EE_UNITS_CU_INSTANT_BUILD: i32 = 120;
-/// node `a`'s `GetBuildTime()`
-pub const EE_UNITS_CU_NODE_BUILD_TIME: i32 = 121;
-/// `mProductionTime = b`
-pub const EE_UNITS_CU_SET_PRODUCTION_TIME: i32 = 122;
-/// `mBuildQueue.erase(mBuildQueue.begin())`
-pub const EE_UNITS_CU_QUEUE_POP_FRONT: i32 = 124;
+
 /// `GetPlayer()->RefundTechnology(node a, GetUnitClass()->GetUnitType(), float of the bits b)`
 pub const EE_UNITS_CU_REFUND_TECHNOLOGY: i32 = 125;
-/// `mBuildQueue.empty()`
-pub const EE_UNITS_CU_QUEUE_EMPTY: i32 = 126;
+
 /// `dynamic_cast<EEPlayer*>(mPlayer)` (unit `a`'s: SetBuilt's parts)
 pub const EE_UNITS_CU_EE_PLAYER: i32 = 127;
-/// unit `a`'s `mIsBuilt`
-pub const EE_UNITS_CU_PART_IS_BUILT: i32 = 128;
+
 /// unit `a`'s `mUnitClass->IsLandBuilding()`
 pub const EE_UNITS_CU_PART_IS_LAND_BUILDING: i32 = 129;
 /// unit `a`'s `SightOff(its tile)`
 pub const EE_UNITS_CU_PART_SIGHT_OFF: i32 = 130;
-/// unit `a`'s `mIsBuilt = b != 0`
-pub const EE_UNITS_CU_PART_SET_BUILT: i32 = 131;
+
 /// unit `a`'s `SightOn(its tile)`
 pub const EE_UNITS_CU_PART_SIGHT_ON: i32 = 132;
 /// unit `a`'s `mUnitClass->mAirTrafficType`
@@ -266,12 +198,7 @@ pub const EE_UNITS_CU_PART_UNIT_COMPLETED: i32 = 135;
 pub const EE_UNITS_CU_PART_UNIT_TYPE: i32 = 136;
 /// unit `a`'s `mPlayer->LoadUnitClassButtons(its type)`
 pub const EE_UNITS_CU_PART_LOAD_BUTTONS: i32 = 138;
-/// unit `a`'s `mIsPaidFor = true`
-pub const EE_UNITS_CU_PART_PAID: i32 = 139;
-/// unit `a`'s `mNextPart`
-pub const EE_UNITS_CU_PART_NEXT: i32 = 140;
-/// `mCommand != NULL`
-pub const EE_UNITS_CU_HAS_COMMAND: i32 = 141;
+
 /// `GetCommandType()`
 pub const EE_UNITS_CU_COMMAND_TYPE: i32 = 142;
 /// `UpdateCamouflage(b)`
@@ -284,18 +211,12 @@ pub const EE_UNITS_CU_MODEL: i32 = 145;
 pub const EE_UNITS_CU_MODEL_START_FRAME: i32 = 146;
 /// model `a`'s `mLastFrames[b]`
 pub const EE_UNITS_CU_MODEL_LAST_FRAME: i32 = 147;
-/// `mAnimation`
-pub const EE_UNITS_CU_ANIMATION: i32 = 148;
-/// `mAnimation = b`
-pub const EE_UNITS_CU_SET_ANIMATION_FIELD: i32 = 149;
+
 /// `mPhysicalModel.SetModel(model a's mModels[b])`
 pub const EE_UNITS_CU_PM_SET_MODEL: i32 = 150;
 /// `mPhysicalModel.SetFrame(b)`
 pub const EE_UNITS_CU_PM_SET_FRAME: i32 = 151;
-/// `mAnimationTime = 0`
-pub const EE_UNITS_CU_CLEAR_ANIMATION_TIME: i32 = 152;
-/// `mIsAnimationPaused = b != 0`
-pub const EE_UNITS_CU_SET_PAUSED: i32 = 153;
+
 /// `SetNextFrame(b)`
 pub const EE_UNITS_CU_SET_NEXT_FRAME: i32 = 154;
 /// `gSoundManager->Stop(mSound, !gSoundManager->GetIsLooping(mSound))`
@@ -316,8 +237,7 @@ pub const EE_UNITS_CU_SOUND_PARAMETERS: i32 = 161;
 pub const EE_UNITS_CU_PLAY_FRAME_SOUND: i32 = 162;
 /// `mPlayer`
 pub const EE_UNITS_CU_PLAYER: i32 = 163;
-/// player `a`'s `mTechnologies->Get(GetUnitClass()->mTechnology)`
-pub const EE_UNITS_CU_CLASS_TECH_NODE: i32 = 164;
+
 /// player `a`'s `mInsuranceRefunds[b]`
 pub const EE_UNITS_CU_REFUND_TOTAL: i32 = 165;
 /// player `a`'s `mResourceCaps[b]`
@@ -348,10 +268,7 @@ pub const EE_UNITS_CU_LOCATION_Y: i32 = 178;
 pub const EE_UNITS_CU_MAP_TILE: i32 = 179;
 /// unit `a`'s `GetComplexUnit()`
 pub const EE_UNITS_CU_UNIT_COMPLEX: i32 = 182;
-/// complex unit `a`'s `mIsCollidable`
-pub const EE_UNITS_CU_OTHER_COLLIDABLE: i32 = 183;
-/// complex unit `a`'s `mHitPoints`
-pub const EE_UNITS_CU_OTHER_HIT_POINTS: i32 = 184;
+
 /// complex unit `a`'s `IsFoundation()`
 pub const EE_UNITS_CU_OTHER_IS_FOUNDATION: i32 = 185;
 /// complex unit `a`'s `mUnitClass`
@@ -395,7 +312,7 @@ const REFUND_THRESHOLDS: [i32; 11] = [100, 200, 300, 400, 500, 1000, 2000, 3000,
 /// `kMinimumFootprint` (FindContacts)
 const MINIMUM_FOOTPRINT: f32 = 1.0;
 
-pub trait CuHost {
+pub trait CuHost: crate::units::tech_cases::ResearchHost {
     fn post_jit(&mut self) {
         if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
             ui.update_jit();
@@ -566,8 +483,62 @@ pub trait CuHost {
         Vec::new()
     }
 
-    /// one statement (`EE_UNITS_CU_*`) on the complex unit `unit`
+    #[cfg(test)]
+    fn record(
+        &mut self,
+        op: crate::units::cu_records::Trace,
+        unit: u64,
+        a: u64,
+        b: i64,
+        c: i64,
+        f: &mut [f32; 4],
+    ) -> i64;
+    #[cfg(test)]
+    fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
+        self.record(crate::units::cu_records::Trace::Other(op), unit, a, b, c, f)
+    }
+    #[cfg(not(test))]
     fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64;
+
+    #[cfg(not(test))]
+    fn read_record(&mut self, unit: u64, query: Query) -> i64 {
+        query.live(unit)
+    }
+    #[cfg(test)]
+    fn read_record(&mut self, unit: u64, query: Query) -> i64 {
+        let (key, a, b) = query.trace(None);
+        self.record(key, unit, a, b, 0, &mut [0.0; 4])
+    }
+
+    #[cfg(not(test))]
+    fn read_peer(&mut self, _unit: u64, peer: u64, query: Query) -> i64 {
+        query.live(peer)
+    }
+    #[cfg(test)]
+    fn read_peer(&mut self, unit: u64, peer: u64, query: Query) -> i64 {
+        let (key, a, b) = query.trace(Some(peer));
+        self.record(key, unit, a, b, 0, &mut [0.0; 4])
+    }
+
+    #[cfg(not(test))]
+    fn write_record(&mut self, unit: u64, change: Change) -> i64 {
+        change.commit(unit)
+    }
+    #[cfg(test)]
+    fn write_record(&mut self, unit: u64, change: Change) -> i64 {
+        let (key, a, b, c) = change.trace(None);
+        self.record(key, unit, a, b, c, &mut [0.0; 4])
+    }
+
+    #[cfg(not(test))]
+    fn write_peer(&mut self, _unit: u64, peer: u64, change: Change) -> i64 {
+        change.commit(peer)
+    }
+    #[cfg(test)]
+    fn write_peer(&mut self, unit: u64, peer: u64, change: Change) -> i64 {
+        let (key, a, b, c) = change.trace(Some(peer));
+        self.record(key, unit, a, b, c, &mut [0.0; 4])
+    }
 
     /// Detach the entire list before calling into a peer or releasing a reference.
     #[cfg(not(test))]
@@ -736,7 +707,7 @@ fn floor(value: f32) -> i32 {
 /// `EEUnit::Kill`.
 pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_research: bool, other: bool) {
     let suppress = keep_research || other;
-    if s(h, EE_UNITS_CU_HIT_POINTS, unit) == 0 {
+    if h.read_record(unit, Query::HitPoints) == 0 {
         return;
     }
     sb(h, EE_UNITS_CU_UNIT_TAKEN, unit, i64::from(suppress));
@@ -746,7 +717,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
             let mut i: u32 = 0;
             while i64::from(i as u16) < s(h, EE_UNITS_CU_NUM_PLAYERS, unit) {
                 let player = sb(h, EE_UNITS_CU_PLAYER_AT, unit, i64::from(i)) as u64;
-                if player != 0 && sa(h, EE_UNITS_CU_ENEMY_STATE, unit, player) == 1 {
+                if player != 0 && h.read_record(unit, Query::EnemyState(player)) == 1 {
                     sa(h, EE_UNITS_CU_UPDATE_FREE_UNIT_POWER, unit, player);
                 }
                 i = i.wrapping_add(1);
@@ -757,7 +728,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         s(h, EE_UNITS_CU_ACTIVATE, unit);
     }
     let mut refund = true;
-    if s(h, EE_UNITS_CU_PREVIOUS_PART, unit) == 0 && s(h, EE_UNITS_CU_SHUTDOWN, unit) == 0 {
+    if h.read_record(unit, Query::PreviousPart) == 0 && s(h, EE_UNITS_CU_SHUTDOWN, unit) == 0 {
         let state = s(h, EE_UNITS_CU_SWAP_KIND, unit) as i32;
         let special = (5..=8).contains(&state);
         if state != 1 {
@@ -784,31 +755,31 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         && s(h, EE_UNITS_CU_HAS_INSURANCE, unit) != 0
         && h.get_insurance(unit, &mut power)
         && sb(h, EE_UNITS_CU_INSURANCE_COVERS, unit, i64::from(power.mUnitSet)) != 0
-        && (s(h, EE_UNITS_CU_UNIT_TYPE, unit) != UNIT_TYPE_FARM || s(h, EE_UNITS_CU_IS_BUILT, unit) != 0)
+        && (s(h, EE_UNITS_CU_UNIT_TYPE, unit) != UNIT_TYPE_FARM || h.read_record(unit, Query::Built) != 0)
     {
         sb(h, EE_UNITS_CU_PAY_INSURANCE, unit, i64::from(power.mAmount.to_bits()));
     }
-    let attacker = s(h, EE_UNITS_CU_LAST_ATTACKER, unit) as u64;
+    let attacker = h.read_record(unit, Query::LastAttacker) as u64;
     if attacker != 0 {
         sa(h, EE_UNITS_CU_DEREFERENCE, unit, attacker);
     }
-    s(h, EE_UNITS_CU_CLEAR_LAST_ATTACKER, unit);
-    let owner = s(h, EE_UNITS_CU_OWNER, unit) as u64;
+    h.write_record(unit, Change::Link(Link::LastAttacker, 0));
+    let owner = h.read_record(unit, Query::Owner) as u64;
     if owner != 0 {
         sa(h, EE_UNITS_CU_DEREFERENCE, unit, owner);
     }
-    s(h, EE_UNITS_CU_CLEAR_OWNER, unit);
+    h.write_record(unit, Change::Link(Link::Owner, 0));
     s(h, EE_UNITS_CU_UPDATE_JIT, unit);
     crate::units::cu_world::clear_contacts(h, unit);
     s(h, EE_UNITS_CU_KILL_CARGO, unit);
-    s(h, EE_UNITS_CU_CLEAR_GARRISON, unit);
-    if s(h, EE_UNITS_CU_HOLDER, unit) != 0 {
+    h.write_record(unit, Change::Field(Field::ClearGarrison));
+    if h.read_record(unit, Query::Holder) != 0 {
         s(h, EE_UNITS_CU_HOLDER_RELEASE, unit);
-        let holder = s(h, EE_UNITS_CU_HOLDER, unit) as u64;
+        let holder = h.read_record(unit, Query::Holder) as u64;
         if holder != 0 {
             sa(h, EE_UNITS_CU_DEREFERENCE, unit, holder);
         }
-        s(h, EE_UNITS_CU_CLEAR_HOLDER_FIELD, unit);
+        h.write_record(unit, Change::Link(Link::Holder, 0));
     } else {
         crate::units::cu_world::release_held_units(h, unit);
     }
@@ -822,10 +793,10 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
             sb(h, EE_UNITS_CU_ATC_REMOVE_CARGO, unit, traffic);
         }
     }
-    s(h, EE_UNITS_CU_CLEAR_COLLISION, unit);
+    h.write_record(unit, Change::Field(Field::ClearCollision));
     sb(h, EE_UNITS_CU_START_ACTION, unit, if killed { 6000 } else { 6003 });
     s(h, EE_UNITS_CU_ACTION_CHANGED, unit);
-    let next = s(h, EE_UNITS_CU_NEXT_PART, unit) as u64;
+    let next = h.read_record(unit, Query::NextPart) as u64;
     if next != 0 {
         sab(h, EE_UNITS_CU_KILL_PART, unit, next, i64::from(killed));
     }
@@ -844,7 +815,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
             s(h, EE_UNITS_CU_CREATE_REMAINS_UNIT, unit);
         }
     }
-    if s(h, EE_UNITS_CU_CONTAINER, unit) != 0 {
+    if h.read_record(unit, Query::Container) != 0 {
         s(h, EE_UNITS_CU_CONTAINER_RELEASE, unit);
     }
     s(h, EE_UNITS_CU_CLEAR_GATHERED, unit);
@@ -854,21 +825,17 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         s(h, EE_UNITS_CU_CANCEL_QUEUED_PRODUCTION, unit);
     }
     clear_goal_queues(h, unit);
-    for op in [
-        EE_UNITS_CU_AFFECTING_KEEP_STRONGEST,
-        EE_UNITS_CU_AFFECTING_CLEAR,
-        EE_UNITS_CU_AFFECTING_ITEMS_CLEAR,
-        EE_UNITS_CU_AREA_EFFECTS_CLEAR,
-        EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR,
-        EE_UNITS_CU_RELEASE_CONVERSION_EFFECT,
-        EE_UNITS_CU_RELEASE_HEAL_EFFECT,
-        EE_UNITS_CU_CLEAR_TINT,
-        EE_UNITS_CU_RELEASE_FIRE_EFFECT,
-        EE_UNITS_CU_CLEAR_GOAL_STATE,
-        EE_UNITS_CU_CLEAR_ACTIVE_GOAL,
-    ] {
-        s(h, op, unit);
-    }
+    s(h, EE_UNITS_CU_AFFECTING_KEEP_STRONGEST, unit);
+    s(h, EE_UNITS_CU_AFFECTING_CLEAR, unit);
+    s(h, EE_UNITS_CU_AFFECTING_ITEMS_CLEAR, unit);
+    s(h, EE_UNITS_CU_AREA_EFFECTS_CLEAR, unit);
+    s(h, EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR, unit);
+    s(h, EE_UNITS_CU_RELEASE_CONVERSION_EFFECT, unit);
+    s(h, EE_UNITS_CU_RELEASE_HEAL_EFFECT, unit);
+    h.write_record(unit, Change::Field(Field::Tinted(false)));
+    s(h, EE_UNITS_CU_RELEASE_FIRE_EFFECT, unit);
+    h.write_record(unit, Change::Field(Field::ClearGoal));
+    h.write_record(unit, Change::Field(Field::ClearActiveGoal));
     let flags = i64::from(killed) | i64::from(keep_research) << 1 | i64::from(other) << 2;
     sb(h, EE_UNITS_CU_UNIT_KILL, unit, flags);
 }
@@ -883,81 +850,81 @@ fn clear_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 /// A pointer member's `if (m) m->Dereference(); m = NULL;`.
-fn release<H: CuHost + ?Sized>(h: &mut H, unit: u64, get: i32, clear: i32) {
-    let object = s(h, get, unit) as u64;
+fn release<H: CuHost + ?Sized>(h: &mut H, unit: u64, get: Query, clear: Link) {
+    let object = h.read_record(unit, get) as u64;
     if object != 0 {
         sa(h, EE_UNITS_CU_DEREFERENCE, unit, object);
     }
-    s(h, clear, unit);
+    h.write_record(unit, Change::Link(clear, 0));
 }
 
 /// A pointer member's `if (m) { m->Dereference(); m = NULL; }`.
-fn release_set<H: CuHost + ?Sized>(h: &mut H, unit: u64, get: i32, clear: i32) {
-    let object = s(h, get, unit) as u64;
+fn release_set<H: CuHost + ?Sized>(h: &mut H, unit: u64, get: Query, clear: Link) {
+    let object = h.read_record(unit, get) as u64;
     if object != 0 {
         sa(h, EE_UNITS_CU_DEREFERENCE, unit, object);
-        s(h, clear, unit);
+        h.write_record(unit, Change::Link(clear, 0));
     }
 }
 
 /// `Invalidate()`: the unit removed from play (its path, goals, queues, sound and every unit reference it holds),
 /// then `EEUnit::Remove` and the class's buttons.
 pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    if s(h, EE_UNITS_CU_CURRENT_RESEARCH, unit) != TECH_NONE {
+    if h.read_record(unit, Query::Research) != TECH_NONE {
         sb(h, EE_UNITS_CU_PLAY_EFFECT, unit, 100000);
     }
     s(h, EE_UNITS_CU_DROP_PATH, unit);
     s(h, EE_UNITS_CU_SOUND_STOP, unit);
-    if s(h, EE_UNITS_CU_SOUND, unit) != 0 {
+    if h.read_record(unit, Query::Sound) != 0 {
         s(h, EE_UNITS_CU_SOUND_DEREFERENCE, unit);
     }
-    s(h, EE_UNITS_CU_CLEAR_SOUND, unit);
+    h.write_record(unit, Change::Field(Field::Sound(None)));
     clear_goal_queues(h, unit);
     let mut j: i64 = 0;
-    while j < s(h, EE_UNITS_CU_BUILD_TARGET_COUNT, unit) {
+    while j < h.read_record(unit, Query::TargetCount) {
         sb(h, EE_UNITS_CU_BUILD_TARGET_DEREFERENCE, unit, j);
         j += 1;
     }
-    s(h, EE_UNITS_CU_BUILD_TARGETS_CLEAR, unit);
-    release(h, unit, EE_UNITS_CU_OWNER, EE_UNITS_CU_CLEAR_OWNER);
-    release(h, unit, EE_UNITS_CU_LAST_ATTACKER, EE_UNITS_CU_CLEAR_LAST_ATTACKER);
-    if s(h, EE_UNITS_CU_PATROL_GROUP, unit) != 0 {
+    h.write_record(unit, Change::Field(Field::ClearBuildTargets));
+    release(h, unit, Query::Owner, Link::Owner);
+    release(h, unit, Query::LastAttacker, Link::LastAttacker);
+    if h.read_record(unit, Query::PatrolGroup) != 0 {
         s(h, EE_UNITS_CU_PATROL_REMOVE, unit);
-        if s(h, EE_UNITS_CU_PATROL_GROUP, unit) != 0 {
+        if h.read_record(unit, Query::PatrolGroup) != 0 {
             s(h, EE_UNITS_CU_PATROL_DEREFERENCE, unit);
-            s(h, EE_UNITS_CU_CLEAR_PATROL_GROUP, unit);
+            h.write_record(unit, Change::Field(Field::PatrolGroup(None)));
         }
     }
-    release_set(h, unit, EE_UNITS_CU_PREVIOUS_PART, EE_UNITS_CU_CLEAR_PREVIOUS_PART);
-    release_set(h, unit, EE_UNITS_CU_NEXT_PART, EE_UNITS_CU_CLEAR_NEXT_PART);
-    release_set(h, unit, EE_UNITS_CU_HOME_BASE, EE_UNITS_CU_CLEAR_HOME_BASE);
-    release_set(h, unit, EE_UNITS_CU_CONTAINER, EE_UNITS_CU_CLEAR_CONTAINER);
-    release_set(h, unit, EE_UNITS_CU_MINE, EE_UNITS_CU_CLEAR_MINE);
-    release(h, unit, EE_UNITS_CU_OWNER, EE_UNITS_CU_CLEAR_OWNER);
-    release(h, unit, EE_UNITS_CU_LAST_ATTACKER, EE_UNITS_CU_CLEAR_LAST_ATTACKER);
+    release_set(h, unit, Query::PreviousPart, Link::PreviousPart);
+    release_set(h, unit, Query::NextPart, Link::NextPart);
+    release_set(h, unit, Query::HomeBase, Link::HomeBase);
+    release_set(h, unit, Query::Container, Link::Container);
+    release_set(h, unit, Query::Mine, Link::Mine);
+    release(h, unit, Query::Owner, Link::Owner);
+    release(h, unit, Query::LastAttacker, Link::LastAttacker);
     crate::units::cu_world::clear_contacts(h, unit);
-    s(h, EE_UNITS_CU_CLEAR_ACTIVE_GOAL, unit);
-    s(h, EE_UNITS_CU_CLEAR_GOAL_STATE, unit);
-    if s(h, EE_UNITS_CU_HOLDER, unit) != 0 {
+    h.write_record(unit, Change::Field(Field::ClearActiveGoal));
+    h.write_record(unit, Change::Field(Field::ClearGoal));
+    if h.read_record(unit, Query::Holder) != 0 {
         s(h, EE_UNITS_CU_HOLDER_RELEASE, unit);
         s(h, EE_UNITS_CU_CLEAR_HOLDER, unit);
     } else {
         crate::units::cu_world::release_held_units(h, unit);
     }
-    s(h, EE_UNITS_CU_IGNORED_CLEAR, unit);
-    if s(h, EE_UNITS_CU_SOUND, unit) != 0 {
+    h.write_record(unit, Change::Field(Field::ClearIgnored));
+    if h.read_record(unit, Query::Sound) != 0 {
         s(h, EE_UNITS_CU_SOUND_STOP, unit);
         s(h, EE_UNITS_CU_RELEASE_SOUND, unit);
     }
     s(h, EE_UNITS_CU_UNIT_REMOVE, unit);
     if s(h, EE_UNITS_CU_IS_LAND_BUILDING, unit) == 0
-        || s(h, EE_UNITS_CU_IS_BUILT, unit) != 0
+        || h.read_record(unit, Query::Built) != 0
         || ((s(h, EE_UNITS_CU_WORLD_CLEARING, unit) != 0 || s(h, EE_UNITS_CU_SHUTDOWN, unit) != 0)
-            && s(h, EE_UNITS_CU_FOUNDATION_FIELD, unit) != 0)
+            && h.read_record(unit, Query::Foundation) != 0)
     {
         s(h, EE_UNITS_CU_UNLOAD_BUTTONS, unit);
     }
-    s(h, EE_UNITS_CU_CLEAR_FOUNDATION, unit);
+    h.write_record(unit, Change::Field(Field::Foundation(false)));
 }
 
 /// `StartProduction()`: the build queue's first available entry started (its effect, the production time, the
@@ -965,21 +932,21 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let mut time_scale: f32 = 1.0;
     loop {
-        if s(h, EE_UNITS_CU_IS_BUILT, unit) == 0 {
+        if h.read_record(unit, Query::Built) == 0 {
             return;
         }
-        let mut technology = s(h, EE_UNITS_CU_QUEUE_FRONT_TECHNOLOGY, unit);
-        let flags = s(h, EE_UNITS_CU_QUEUE_FRONT_FLAG, unit);
-        let mut node = sb(h, EE_UNITS_CU_TECH_NODE, unit, technology) as u64;
-        if sa(h, EE_UNITS_CU_NODE_AVAILABLE, unit, node) != 0 {
+        let mut technology = h.read_record(unit, Query::Technology(0));
+        let flags = h.read_record(unit, Query::FrontFlag);
+        let mut node = h.research_node(unit, technology);
+        if h.node_available(unit, node) {
             let mut allowed = sb(h, EE_UNITS_CU_CAN_PRODUCE, unit, technology) != 0;
             if !allowed {
                 return;
             }
-            if sa(h, EE_UNITS_CU_NODE_MAKES_UNIT, unit, node) != 0 {
-                let kind = sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node);
+            if h.node_makes_unit(unit, node) {
+                let kind = h.node_unit_class(unit, node);
                 let class = sb(h, EE_UNITS_CU_CLASS_TABLE, unit, kind) as u64;
-                time_scale = float(sb(h, EE_UNITS_CU_BUILD_TIME_SCALE, unit, kind));
+                time_scale = h.build_time_scale(unit, kind);
                 if sa(h, EE_UNITS_CU_CLASS_IS_AIRCRAFT, unit, class) != 0 {
                     let weight = sa(h, EE_UNITS_CU_CLASS_WEIGHT, unit, class) as i32;
                     let capacity = sab(h, EE_UNITS_CU_ATC_CARGO, unit, class, 0) as i32;
@@ -990,8 +957,8 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             if !allowed {
                 return;
             }
-            if sa(h, EE_UNITS_CU_NODE_MAKES_UNIT, unit, node) != 0 {
-                let kind = sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node);
+            if h.node_makes_unit(unit, node) {
+                let kind = h.node_unit_class(unit, node);
                 let class = sb(h, EE_UNITS_CU_CLASS_TABLE, unit, kind) as u64;
                 if sa(h, EE_UNITS_CU_CLASS_UNIT_TYPE, unit, class) == UNIT_TYPE_CITIZEN
                     && float(s(h, EE_UNITS_CU_RANDOM, unit)) >= 0.5
@@ -999,10 +966,10 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
                     let other = sb(h, EE_UNITS_CU_CLASS_TABLE, unit, UNIT_TYPE_FEMALE_CITIZEN) as u64;
                     if other != 0 {
                         let female = sa(h, EE_UNITS_CU_CLASS_TECHNOLOGY, unit, other);
-                        if sb(h, EE_UNITS_CU_TECH_NODE, unit, female) != 0 {
+                        if h.research_node(unit, female) != 0 {
                             let female = sa(h, EE_UNITS_CU_CLASS_TECHNOLOGY, unit, other);
-                            let available = sb(h, EE_UNITS_CU_TECH_NODE, unit, female) as u64;
-                            if sa(h, EE_UNITS_CU_NODE_AVAILABLE, unit, available) != 0 {
+                            let available = h.research_node(unit, female);
+                            if h.node_available(unit, available) {
                                 technology = sa(h, EE_UNITS_CU_CLASS_TECHNOLOGY, unit, other);
                             }
                         }
@@ -1010,9 +977,9 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
                 }
             }
             sb(h, EE_UNITS_CU_PLAY_EFFECT, unit, technology);
-            let time = if s(h, EE_UNITS_CU_INSTANT_BUILD, unit) == 0 {
-                if flags & 1 == 0 || sa(h, EE_UNITS_CU_NODE_MAKES_UNIT, unit, node) == 0 {
-                    let build = sa(h, EE_UNITS_CU_NODE_BUILD_TIME, unit, node) as i32;
+            let time = if h.read_record(unit, Query::InstantBuild) == 0 {
+                if flags & 1 == 0 || !h.node_makes_unit(unit, node) {
+                    let build = h.node_build_time(unit, node);
                     ee_base::math::um::lrintf(build as f32 * time_scale)
                 } else {
                     2
@@ -1020,27 +987,27 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             } else {
                 1
             };
-            sb(h, EE_UNITS_CU_SET_PRODUCTION_TIME, unit, i64::from(time));
-            if sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node) as i32 <= 0 {
+            h.write_record(unit, Change::Field(Field::ProductionTime(time)));
+            if h.node_unit_class(unit, node) as i32 <= 0 {
                 h.post_jit();
             }
-            s(h, EE_UNITS_CU_QUEUE_POP_FRONT, unit);
+            h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
             return;
         }
-        while sa(h, EE_UNITS_CU_NODE_AVAILABLE, unit, node) == 0 {
+        while !h.node_available(unit, node) {
             // every dropped entry is refunded, the last one too
-            s(h, EE_UNITS_CU_QUEUE_POP_FRONT, unit);
-            if sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node) as i32 <= 0 {
+            h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
+            if h.node_unit_class(unit, node) as i32 <= 0 {
                 h.post_jit();
             }
             sab(h, EE_UNITS_CU_REFUND_TECHNOLOGY, unit, node, bits(1.0));
-            if s(h, EE_UNITS_CU_QUEUE_EMPTY, unit) != 0 {
+            if h.read_record(unit, Query::QueueEmpty) != 0 {
                 break;
             }
-            let front = s(h, EE_UNITS_CU_QUEUE_FRONT_TECHNOLOGY, unit);
-            node = sb(h, EE_UNITS_CU_TECH_NODE, unit, front) as u64;
+            let front = h.read_record(unit, Query::Technology(0));
+            node = h.research_node(unit, front);
         }
-        if s(h, EE_UNITS_CU_QUEUE_EMPTY, unit) != 0 {
+        if h.read_record(unit, Query::QueueEmpty) != 0 {
             return;
         }
     }
@@ -1052,8 +1019,8 @@ fn clear_built_parts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let mut part = unit;
     loop {
         sa(h, EE_UNITS_CU_EE_PLAYER, unit, part);
-        sab(h, EE_UNITS_CU_PART_SET_BUILT, unit, part, 0);
-        part = sa(h, EE_UNITS_CU_PART_NEXT, unit, part) as u64;
+        h.write_peer(unit, part, Change::Field(Field::Built(false)));
+        part = h.read_peer(unit, part, Query::NextPart) as u64;
         if part == 0 {
             return;
         }
@@ -1072,11 +1039,11 @@ fn set_built_with<H: CuHost + ?Sized>(
     let mut part = unit;
     loop {
         let player = sa(h, EE_UNITS_CU_EE_PLAYER, unit, part);
-        if sa(h, EE_UNITS_CU_PART_IS_BUILT, unit, part) == 0 {
+        if h.read_peer(unit, part, Query::Built) == 0 {
             if sa(h, EE_UNITS_CU_PART_IS_LAND_BUILDING, unit, part) != 0 && update_sight {
                 sa(h, EE_UNITS_CU_PART_SIGHT_OFF, unit, part);
             }
-            sab(h, EE_UNITS_CU_PART_SET_BUILT, unit, part, 1);
+            h.write_peer(unit, part, Change::Field(Field::Built(true)));
             if update_sight {
                 sa(h, EE_UNITS_CU_PART_SIGHT_ON, unit, part);
             }
@@ -1088,7 +1055,7 @@ fn set_built_with<H: CuHost + ?Sized>(
                 sab(h, EE_UNITS_CU_PART_UNIT_COMPLETED, unit, part, player);
                 let kind = sa(h, EE_UNITS_CU_PART_UNIT_TYPE, unit, part);
                 if kind == UNIT_TYPE_GRANARY_IMPROVED || kind == UNIT_TYPE_GRANARY {
-                    let unit_id = s(h, crate::units::cu_more::EE_UNITS_CUM_UNIT_ID, part) as u32;
+                    let unit_id = h.read_record(part, Query::UnitId) as u32;
                     replant(h, unit_id);
                 }
             }
@@ -1096,10 +1063,10 @@ fn set_built_with<H: CuHost + ?Sized>(
                 sa(h, EE_UNITS_CU_PART_LOAD_BUTTONS, unit, part);
             }
         } else {
-            sab(h, EE_UNITS_CU_PART_SET_BUILT, unit, part, 1);
+            h.write_peer(unit, part, Change::Field(Field::Built(true)));
         }
-        sa(h, EE_UNITS_CU_PART_PAID, unit, part);
-        part = sa(h, EE_UNITS_CU_PART_NEXT, unit, part) as u64;
+        h.write_peer(unit, part, Change::Field(Field::Paid));
+        part = h.read_peer(unit, part, Query::NextPart) as u64;
         if part == 0 {
             return;
         }
@@ -1109,7 +1076,7 @@ fn set_built_with<H: CuHost + ?Sized>(
 /// `StartAction(action)`: a dying unit (not a land building) refuses any non-dying action; else the camouflage
 /// and the class's action.
 pub fn start_action<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
-    if s(h, EE_UNITS_CU_HAS_COMMAND, unit) != 0 && s(h, EE_UNITS_CU_IS_LAND_BUILDING, unit) == 0 {
+    if h.read_record(unit, Query::HasCommand) != 0 && s(h, EE_UNITS_CU_IS_LAND_BUILDING, unit) == 0 {
         let current = s(h, EE_UNITS_CU_COMMAND_TYPE, unit) as u32;
         let wanted = action as u32;
         if (ACTION_DYING..=ACTION_KILL).contains(&current) && !(ACTION_DYING..=ACTION_KILL).contains(&wanted) {
@@ -1125,27 +1092,27 @@ pub fn start_action<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
 pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame: i64, paused: bool) {
     let model = s(h, EE_UNITS_CU_MODEL, unit) as u64;
     let frame = if frame == -1 { sab(h, EE_UNITS_CU_MODEL_START_FRAME, unit, model, part) } else { frame };
-    let animation = s(h, EE_UNITS_CU_ANIMATION, unit);
+    let animation = h.read_record(unit, Query::Animation);
     if animation == 0xd && part == animation {
         return;
     }
     if animation == 2 && part == 2 {
         return;
     }
-    sb(h, EE_UNITS_CU_SET_ANIMATION_FIELD, unit, part);
-    if s(h, EE_UNITS_CU_FOUNDATION_FIELD, unit) == 0 {
+    h.write_record(unit, Change::Field(Field::Animation(part as u32)));
+    if h.read_record(unit, Query::Foundation) == 0 {
         sab(h, EE_UNITS_CU_PM_SET_MODEL, unit, model, part);
         sb(h, EE_UNITS_CU_PM_SET_FRAME, unit, frame);
     }
-    s(h, EE_UNITS_CU_CLEAR_ANIMATION_TIME, unit);
-    sb(h, EE_UNITS_CU_SET_PAUSED, unit, i64::from(paused));
+    h.write_record(unit, Change::Field(Field::ClearAnimationTime));
+    h.write_record(unit, Change::Field(Field::PauseAnimation(paused)));
     let next = if frame == sab(h, EE_UNITS_CU_MODEL_LAST_FRAME, unit, model, part) {
         sab(h, EE_UNITS_CU_MODEL_START_FRAME, unit, model, part)
     } else {
         frame.wrapping_add(1)
     };
     sb(h, EE_UNITS_CU_SET_NEXT_FRAME, unit, next);
-    if s(h, EE_UNITS_CU_SOUND, unit) != 0 {
+    if h.read_record(unit, Query::Sound) != 0 {
         s(h, EE_UNITS_CU_SOUND_STOP_UNLESS_LOOPING, unit);
         s(h, EE_UNITS_CU_RELEASE_SOUND, unit);
     }
@@ -1166,7 +1133,7 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
     let mut f = [0.0; 4];
     h.cu(EE_UNITS_CU_SOUND_PARAMETERS, unit, sound, 0, 0, &mut f);
     h.cu(EE_UNITS_CU_PLAY_FRAME_SOUND, unit, sound, 0, 0, &mut f);
-    if s(h, EE_UNITS_CU_SOUND, unit) != 0 {
+    if h.read_record(unit, Query::Sound) != 0 {
         s(h, EE_UNITS_CU_SOUND_DEREFERENCE, unit);
     }
 }
@@ -1177,7 +1144,7 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
 #[allow(clippy::needless_range_loop)] // the original's index loops over its two copies
 pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
     let player = s(h, EE_UNITS_CU_PLAYER, unit) as u64;
-    let node = sa(h, EE_UNITS_CU_CLASS_TECH_NODE, unit, player) as u64;
+    let node = h.class_tech_node(unit, player);
     if node == 0 {
         return;
     }
@@ -1260,8 +1227,8 @@ pub fn find_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
                 let other = sa(h, EE_UNITS_CU_UNIT_COMPLEX, unit, handle) as u64;
                 if other == 0
                     || other == unit
-                    || sa(h, EE_UNITS_CU_OTHER_COLLIDABLE, unit, other) == 0
-                    || sa(h, EE_UNITS_CU_OTHER_HIT_POINTS, unit, other) <= 0
+                    || h.read_peer(unit, other, Query::CollisionFlag) == 0
+                    || h.read_peer(unit, other, Query::HitPoints) <= 0
                     || sa(h, EE_UNITS_CU_OTHER_IS_FOUNDATION, unit, other) != 0
                 {
                     continue;
@@ -1365,9 +1332,6 @@ pub mod game {
         }
 
         fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            if let Some(v) = crate::units::tech_cases::cu(op, unit, a, b) {
-                return v;
-            }
             match op {
                 // the fanaticism effect's period and colour parameters 1..6 (was EECuFanaticismParam)
                 EE_UNITS_CU_FANATICISM_PERIOD | EE_UNITS_CU_FANATICISM_PARAM => {

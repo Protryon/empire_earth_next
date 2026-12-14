@@ -16,7 +16,6 @@ use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_class::*;
 use crate::units::uc_create::*;
-use crate::units::uc_media::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 use crate::units::ucp_people::{EE_UNITS_UCP_QUEUE0_KIND, EE_UNITS_UCP_QUEUE0_LEN};
@@ -564,18 +563,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             f[0] = x.ot()?.height();
             0
         }
-        // the media and lifetime bodies'
-        EE_UNITS_UC_ACKNOWLEDGE_SOUND => cls()?.links().mAcknowledgeSounds[b as usize].raw() as i64,
-        EE_UNITS_UC_SELECTION_SOUND => cls()?.links().mSelectionSounds[b as usize].raw() as i64,
-        EE_UNITS_UC_CLASS_DEATH_SOUND => cls()?.links().mDeathSound.raw() as i64,
-        EE_UNITS_UC_CLASS_CREATION_SOUND => cls()?.links().mCreationSound.raw() as i64,
-        EE_UNITS_UC_CLASS_MODEL => cls()?.links().mModel.raw() as i64,
-        EE_UNITS_UC_CLASS_BUTTON => cls()?.links().mButton.raw() as i64,
-        EE_UNITS_UC_COMMAND => ulong(cls()?.unit_class().fields.mCommands[b as usize]),
-        EE_UNITS_UC_RELATED_CLASS => {
-            crate::world::unit_class::class_id_to_handle(cls()?.links().related_class(b as usize)) as i64
-        }
-        EE_UNITS_UC_EFFECT_AT => cls()?.effect_handle(b as usize) as i64,
         EE_UNITS_UC_CLEAR_AI_SCRIPT => {
             with_links_mut(&cls()?, |l| l.mAIScript = crate::world::unit_class_fields::AiScriptHandle::NONE);
             0

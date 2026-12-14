@@ -150,7 +150,7 @@ impl U {
 
 /// `a->mPlayer->mEnemies[b->mPlayer->GetPlayerID()]` of two units (the players' records in place)
 pub(crate) fn units_enemy_state(a: u64, b: u64) -> u32 {
-    crate::world::game_hooks::with_world(|w| Query::Stance(b).get(w, a) as u32)
+    Query::Stance(b).live(a) as u32
 }
 
 /// `kUnitCategorySubmergedNaval`, `kUnitCategorySeaAnimal`
@@ -194,11 +194,9 @@ pub(crate) fn game_time() -> i64 {
 /// As the host's: `unit` is the live complex unit of the body (0 for the pool's statements), `a` the statement's
 /// object, on the simulation thread inside the C++ member that handed over the unit.
 pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    use crate::units::cu_records::{Access, Statement};
     // Decode before borrowing. Calls into goals, media or the host must remain
     // outside this branch so that a callback can freely re-enter the world.
     enum Read {
-        Record(u64, Query),
         NumPlayers,
         Player(usize),
         ComplexScale,
@@ -207,39 +205,30 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         Projectile,
         BuildQueueIndex,
     }
-    let access = if op == EE_UNITS_CU_AFFECTING_KEEP_STRONGEST {
+    if op == EE_UNITS_CU_AFFECTING_KEEP_STRONGEST {
         use crate::units::cu_records::{Change, Field};
         let kept = crate::world::game_hooks::area_records().replace_affecting(unit);
-        Some(Access::Write(unit, Change::Field(Field::ReplaceAffecting(kept))))
-    } else {
-        (Statement { op, unit, a, b, c }).decode()
-    };
-    let read = match access {
-        Some(Access::Write(handle, change)) => {
-            return Some(crate::world::game_hooks::with_world_mut(|w| change.apply(w, handle)));
-        }
-        Some(Access::Read(handle, query)) => Some(Read::Record(handle, query)),
-        None => match op {
-            EE_UNITS_CU_NUM_PLAYERS => Some(Read::NumPlayers),
-            EE_UNITS_CU_PLAYER_AT => Some(Read::Player(Some(usize::from(b as u16)).filter(|&i| i < 17)?)),
-            EE_UNITS_CUM_SCALE_OF => Some(Read::ComplexScale),
-            EE_UNITS_CU_COMMAND_OR_ZERO => Some(Read::ComplexCommand),
-            EE_UNITS_CU_CHECKSUM_LOCATION => Some(Read::ComplexLocation(match b {
-                0 => 0,
-                1 => 1,
-                _ => 2,
-            })),
-            EE_UNITS_CU_PROJECTILE_CLASS => Some(Read::Projectile),
-            EE_UNITS_CU_BUILD_QUEUE_FIND => Some(Read::BuildQueueIndex),
-            _ => None,
-        },
+        return Some(Change::Field(Field::ReplaceAffecting(kept)).commit(unit));
+    }
+    let read = match op {
+        EE_UNITS_CU_NUM_PLAYERS => Some(Read::NumPlayers),
+        EE_UNITS_CU_PLAYER_AT => Some(Read::Player(Some(usize::from(b as u16)).filter(|&i| i < 17)?)),
+        EE_UNITS_CUM_SCALE_OF => Some(Read::ComplexScale),
+        EE_UNITS_CU_COMMAND_OR_ZERO => Some(Read::ComplexCommand),
+        EE_UNITS_CU_CHECKSUM_LOCATION => Some(Read::ComplexLocation(match b {
+            0 => 0,
+            1 => 1,
+            _ => 2,
+        })),
+        EE_UNITS_CU_PROJECTILE_CLASS => Some(Read::Projectile),
+        EE_UNITS_CU_BUILD_QUEUE_FIND => Some(Read::BuildQueueIndex),
+        _ => None,
     };
     if let Some(read) = read {
         return Some(crate::world::game_hooks::with_world(|w| {
             let units = w.units();
             let complex = |handle| rec::unit_in(w, handle).and_then(|x| x.unit.mComplexUnit);
             match read {
-                Read::Record(handle, query) => query.get(w, handle),
                 Read::NumPlayers => {
                     crate::world::WorldView::from_world(w).map_or(0, |v| ulong(v.rts().get().mNumPlayers))
                 }
@@ -329,17 +318,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_CU_TILE | EE_UNITS_CU_TILE_POINTER => u.tile() as i64,
         // units round 15: a goal's kind (its Rust record), the parts' arrays handed over
         EE_UNITS_CU_GOAL_KIND_OF => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
-        // units round 16: a tech node's and its data's members, a model's (graphic object's) frames by state
-        EE_UNITS_CU_NODE_MAKES_UNIT => i64::from(rec::with_node_data(a, |d| d.fields.mMakesUnit).unwrap_or(false)),
-        EE_UNITS_CU_NODE_UNIT_CLASS | EE_UNITS_CU_NODE_CLASS_INDEX => {
-            long(rec::with_node_data(a, |d| d.fields.mUnitClass).unwrap_or(0))
-        }
-        EE_UNITS_CU_NODE_KIND => long(rec::with_node_data(a, |d| d.fields.mKind).unwrap_or(0)),
-        EE_UNITS_CU_NODE_ALLOWED => i64::from(rec::update_node(a, |n| n.mIsAllowed)),
-        EE_UNITS_CU_SET_NODE_ALLOWED => {
-            rec::update_node(a, |n| n.mIsAllowed = b != 0);
-            0
-        }
         // units round 15 (fork D): the cases that were one call of a Rust body
         EE_UNITS_CU_S_SET_HOLDER_OF => body(EE_UNITS_CU_DO_SET_HOLDER, a, unit as i64, 0, 0),
         EE_UNITS_CU_REPLACE_CARGO_WITH_THIS => body(EE_UNITS_CU_DO_REPLACE_CARGO, a, b as u64 as i64, unit as i64, 0),
@@ -1473,14 +1451,6 @@ pub(crate) fn cond_host_view(
     })
 }
 
-/// `kUnitCategoryResource`
-const CU_VIEW_CATEGORY_RESOURCE: u32 = 1;
-
-/// `USavedID(p)`: a saved id held in a pointer member (its low 32 bits)
-fn saved_id<T>(p: *mut T) -> i64 {
-    i64::from(p as usize as u32)
-}
-
 /// Direct operations on the complex unit or doppelganger during repair, loading and saving.
 #[allow(clippy::unnecessary_cast)] // c_long/c_ulong are 32-bit on Windows, 64-bit on LP64
 pub(crate) fn dop_view(
@@ -1491,13 +1461,9 @@ pub(crate) fn dop_view(
     b: i64,
     c: i64,
 ) -> Option<i64> {
-    use crate::units::dop_file::*;
-    use crate::units::dop_more::*;
-    use crate::units::dop_records::{CopyField, DopEdit, RecordEdit, UnitEdit};
+    use crate::units::dop_records::{RecordEdit, UnitEdit};
     use crate::units::dop_repair::*;
-    use crate::world::unit_class_fields::GraphicObjectHandle;
     let u = U(unit);
-    let o = U(a);
     let v = match op {
         // units round 16 (fork C): the old save's attack goal takes the unit as its attacker again
         EE_UNITS_DOP_SET_ATTACKER => {
@@ -1524,62 +1490,6 @@ pub(crate) fn dop_view(
             crate::units::cu_fwd_view::unit_reference(a);
             0
         }
-        EE_UNITS_DOP_CONTACTS_TAKE..=EE_UNITS_DOP_CONTACTS_ADD => {
-            return crate::units::dop_contacts::restore_op(op, a, b, c)
-        }
-        // units round 18 (fork B): the statements that were one Rust call (the doppelganger's base bodies, the
-        // goal queues, the fractions) or a plain store
-        EE_UNITS_DOP_BASE_LOAD => crate::units::dm_dop::game::ee_units_dm_dop(
-            crate::units::dm_dop::EE_UNITS_DM_DG_DO_LOAD,
-            unit,
-            p(a),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        ) as i32 as i64,
-        EE_UNITS_DOP_BASE_SAVE => crate::units::dm_dop::game::ee_units_dm_dop(
-            crate::units::dm_dop::EE_UNITS_DM_DG_DO_SAVE,
-            unit,
-            p(a),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        ) as i32 as i64,
-        EE_UNITS_DOP_BASE_INITIALIZE => {
-            crate::units::dm_dop::game::ee_units_dm_dop(
-                crate::units::dm_dop::EE_UNITS_DM_DG_DO_INITIALIZE,
-                unit,
-                p(a),
-                p(b as u64),
-                p(c as u64),
-            );
-            0
-        }
-        EE_UNITS_DOP_BASE_INITIALIZE_COPY => {
-            crate::units::dm_dop::game::ee_units_dm_dop(
-                crate::units::dm_dop::EE_UNITS_DM_DG_DO_INITIALIZE_COPY,
-                unit,
-                p(a),
-                p(b as u64),
-                p(c as u64),
-            );
-            0
-        }
-        EE_UNITS_DOPX_BASE_CLEAR => {
-            crate::units::dm_dop::game::ee_units_dm_dop(
-                crate::units::dm_dop::EE_UNITS_DM_DG_DO_CLEAR,
-                unit,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            );
-            0
-        }
-        EE_UNITS_DOPX_BASE_REPAIR => crate::units::dm_dop::game::ee_units_dm_dop(
-            crate::units::dm_dop::EE_UNITS_DM_DG_DO_REPAIR_POINTERS,
-            unit,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        ) as i32 as i64,
         EE_UNITS_DOP_GOAL_QUEUE_CLEAR => {
             goals::clear_queue(unit, b as usize);
             0
@@ -1588,8 +1498,6 @@ pub(crate) fn dop_view(
             goals::pop_delete_queue(unit, 0, false);
             0
         }
-        // the seen unit's virtual IsFoundation (a complex unit's mIsFoundation)
-        EE_UNITS_DOP_SEEN_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
         // units round 18 (fork B): the units of saved ids through the world (game_hooks.rs)
         EE_UNITS_DOP_CITIZEN_RESOLVE => {
             let saved = pending_ref(unit, |r| r.citizen_build_queue.get(b as usize).copied().unwrap_or(0));
@@ -1612,10 +1520,6 @@ pub(crate) fn dop_view(
         EE_UNITS_DOP_HAS_GHOSTS => i64::from(crate::save_versions::EESaveHasGhosts(b as u32, c as u32)),
         EE_UNITS_DOP_HAS_LIVE_STATE => i64::from(crate::save_versions::EESaveHasLiveState(b as u32, c as u32)),
         EE_UNITS_DOP_HAS_RUNNING_STATE => i64::from(crate::save_versions::EESaveHasRunningState(b as u32, c as u32)),
-        EE_UNITS_DOPX_FREE => {
-            crate::units::dm_body::game::ee_units_dm_body(crate::units::dm_body::EE_UNITS_DM_DO_FREE, p(unit), 0, 0, 0);
-            0
-        }
         EE_UNITS_DOP_CITIZEN_COUNT => with_unit(unit, |x| x.complex.mCitizenBuildQueue.len() as i64).unwrap_or(0),
         EE_UNITS_DOP_CITIZEN_REFERENCE | EE_UNITS_DOP_HELD_AT => {
             let target = rec::with_units(|units| {
@@ -1753,16 +1657,6 @@ pub(crate) fn dop_view(
             with_unit(a, |x| i64::from(x.rts.mUnitID != 0 || x.unit.mResourceType != CU_VIEW_RESOURCE_NONE))
                 .unwrap_or(0)
         }
-        // the seen unit `a`'s (a doppelganger's Initialize)
-        EE_UNITS_DOP_SEEN_IS_RESOURCE => {
-            rec::with_unit_class(a, |_, cls| i64::from(cls.fields.mCategory == CU_VIEW_CATEGORY_RESOURCE)).unwrap_or(0)
-        }
-        EE_UNITS_DOP_SEEN_COMPLEX => o.complex().0 as i64,
-        EE_UNITS_DOP_SEEN_IS_BUILT => with_unit(a, |x| i64::from(x.complex.mIsBuilt)).unwrap_or(0),
-        EE_UNITS_DOP_HALF_SIZE => {
-            rec::with_unit_class(a, |_, cls| bits(cls.fields.mTileSize as f32 * 0.5)).unwrap_or(0)
-        }
-        EE_UNITS_DOP_SEEN_TILE => with_unit(a, |x| long(if b == 0 { x.rts.mTileX } else { x.rts.mTileY })).unwrap_or(0),
         EE_UNITS_DOP_ADD_STRANDED => {
             crate::units::player_lists::player_op(
                 u.player(),
@@ -1770,43 +1664,6 @@ pub(crate) fn dop_view(
                 crate::units::player_lists::ListOp::Add(unit),
             );
             0
-        }
-        EE_UNITS_DOPX_ADD_TO_TILES => {
-            let (seen, tx, ty) = crate::units::obj_fields::with_doppelganger(unit, |d| {
-                (d.base.mUnit.raw() as u64, d.complex.mTileX as i64, d.complex.mTileY as i64)
-            })
-            .unwrap_or((0, 0, 0));
-            let airport = rec::with_unit_class(seen, |_, cls| cls.fields.mUnitType == 66).unwrap_or(false); // kUnitTypeAirport
-            crate::units::dm_body::game::ee_units_dm_body(
-                crate::units::dm_body::EE_UNITS_DM_DO_ADD_TO_TILES,
-                p(unit),
-                tx,
-                ty,
-                i64::from(airport),
-            );
-            0
-        }
-        // units round 18 (fork B): the complex doppelganger's transformation, a record member now
-        EE_UNITS_DOP_LOAD_TRANSFORMATION | EE_UNITS_DOP_SAVE_TRANSFORMATION => {
-            let mut xform =
-                crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mTransformation).unwrap_or_default();
-            let file = ee_base::fs::CppFile(p(a));
-            if op == EE_UNITS_DOP_LOAD_TRANSFORMATION {
-                ee_data::value_codecs::transform_load(&mut xform, file);
-                crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mTransformation = xform);
-            } else {
-                ee_data::value_codecs::transform_save(&xform, file);
-            }
-            0
-        }
-        EE_UNITS_DOPX_HAS_MODEL | EE_UNITS_DOPX_MODEL_SAVED_ID => {
-            let ptr = crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.as_ptr())
-                .unwrap_or(std::ptr::null_mut());
-            if op == EE_UNITS_DOPX_HAS_MODEL {
-                i64::from(!ptr.is_null())
-            } else {
-                saved_id(ptr.cast::<std::ffi::c_void>())
-            }
         }
         _ => {
             let edit = match op {
@@ -1833,42 +1690,6 @@ pub(crate) fn dop_view(
                 EE_UNITS_DOP_SET_ROTTING_AWAY_TIME => RecordEdit::Unit(UnitEdit::RottingTime(b as i32)),
                 EE_UNITS_DOP_SET_RESOURCE_AMOUNT => RecordEdit::Unit(UnitEdit::Resource(b as i32)),
                 EE_UNITS_DOP_DELETABLE_FROM_CLASS => RecordEdit::ClassDeletability,
-                EE_UNITS_DOPX_FINISH_FRACTIONS => RecordEdit::FinishFractions,
-                EE_UNITS_DOP_TRANSFORMATION_OF => RecordEdit::Copy(CopyField::Transformation, a),
-                EE_UNITS_DOP_COPY_TRANSFORMATION => RecordEdit::Copy(CopyField::DoppelgangerTransformation, a),
-                EE_UNITS_DOP_FOUNDATION_OF => RecordEdit::Copy(CopyField::Foundation, a),
-                EE_UNITS_DOP_PACK_RESOURCE => RecordEdit::Copy(CopyField::Resource, a),
-                EE_UNITS_DOP_PACK_HIT_POINTS => RecordEdit::Copy(CopyField::HitPoints, a),
-                EE_UNITS_DOP_FRAME_OF => RecordEdit::Copy(CopyField::Frame, a),
-                EE_UNITS_DOP_ANIMATION_OF => RecordEdit::Copy(CopyField::Animation, a),
-                EE_UNITS_DOP_SCALE_OF => RecordEdit::Copy(CopyField::Scale, a),
-                EE_UNITS_DOP_SCALE_OF_CLASS => RecordEdit::Copy(CopyField::ClassScale, a),
-                EE_UNITS_DOP_IDENTITY => {
-                    RecordEdit::Doppelganger(DopEdit::Transformation(ee_base::math::types::GeTransformation::IDENTITY))
-                }
-                EE_UNITS_DOP_SET_POSITION => RecordEdit::Doppelganger(DopEdit::Position([
-                    f32::from_bits(b as u32),
-                    f32::from_bits(c as u32),
-                    f32::from_bits(a as u32),
-                ])),
-                EE_UNITS_DOP_MARK_BUILT => RecordEdit::Doppelganger(DopEdit::MarkBuilt),
-                EE_UNITS_DOP_FRAME_ZERO | EE_UNITS_DOPX_ZERO_FRAME => RecordEdit::Doppelganger(DopEdit::Frame(0)),
-                EE_UNITS_DOP_ANIMATION_ZERO | EE_UNITS_DOPX_ZERO_ANIMATION => {
-                    RecordEdit::Doppelganger(DopEdit::Animation(0))
-                }
-                EE_UNITS_DOP_NOT_FOUNDATION | EE_UNITS_DOPX_NOT_FOUNDATION => {
-                    RecordEdit::Doppelganger(DopEdit::Foundation(false))
-                }
-                EE_UNITS_DOP_SET_TILE_X => RecordEdit::Doppelganger(DopEdit::TileX(b as i32)),
-                EE_UNITS_DOP_SET_TILE_Y => RecordEdit::Doppelganger(DopEdit::TileY(b as i32)),
-                EE_UNITS_DOPX_TILE_X_OFF => RecordEdit::Doppelganger(DopEdit::TileX(-10000)),
-                EE_UNITS_DOPX_TILE_Y_OFF => RecordEdit::Doppelganger(DopEdit::TileY(-10000)),
-                EE_UNITS_DOPX_ZERO_SCALE => RecordEdit::Doppelganger(DopEdit::Scale(0.0)),
-                EE_UNITS_DOPX_CLEAR_MODEL => RecordEdit::Doppelganger(DopEdit::Model(GraphicObjectHandle::NONE)),
-                EE_UNITS_DOPX_ZERO_HIT_POINTS => RecordEdit::Doppelganger(DopEdit::Packed(0)),
-                EE_UNITS_DOPX_SET_MODEL => {
-                    RecordEdit::Doppelganger(DopEdit::Model(GraphicObjectHandle::from_raw(a as usize)))
-                }
                 _ => return None,
             };
             edit.commit(unit);

@@ -27,7 +27,6 @@ use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_class::EE_UNITS_UC_REGISTER_CLASS;
 use crate::units::uc_create::*;
-use crate::units::uc_media::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 use crate::units::ucb_release::*;
@@ -124,12 +123,6 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_SET_ANIMATION) => done(ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, u, long(b), -1, 0)),
             (_, EE_UNITS_UC_LOAD_CARGO) => done(ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, u, a as i64, 1, 0)),
             (_, EE_UNITS_UC_R_SET_TRANSFORMATION) => set_transformation(unit, a),
-            (_, EE_UNITS_UC_R_BASE_LOAD_MEDIA) => {
-                done(uc_call(EE_UNITS_UC_DO_BASE_LOAD_MEDIA, [class, 0, a], [0, 0], None, None))
-            }
-            (_, EE_UNITS_UC_R_BASE_UNLOAD_MEDIA) => {
-                done(uc_call(EE_UNITS_UC_DO_BASE_UNLOAD_MEDIA, [class, 0, a], [0, 0], None, None))
-            }
             (_, EE_UNITS_UC_R_CAN_REACH) => i64::from(ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, u, o, 0) != 0),
             (_, EE_UNITS_UC_R_FACES_POINT) => {
                 i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))

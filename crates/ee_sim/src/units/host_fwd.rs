@@ -1359,40 +1359,7 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
 
 /// Answer a doppelganger operation when its implementation lives in this module.
 pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    let cls_fields = |u: u64| crate::units::rec::with_unit_class(u, |_, c| c.fields).unwrap_or_default();
     Some(match op {
-        crate::units::dop_file::EE_UNITS_DOP_MESH_Z => mesh_z_bits(b, c),
-        crate::units::dop_file::EE_UNITS_DOP_MODEL_FOUNDATION | crate::units::dop_file::EE_UNITS_DOP_MODEL_OF => {
-            let model = if op == crate::units::dop_file::EE_UNITS_DOP_MODEL_FOUNDATION {
-                crate::units::uu_body::game::ee_units_ub_body(
-                    crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
-                    crate::units::rec::unit_player_handle(a),
-                    crate::units::rec::unit_class_handle(b as u64),
-                    0,
-                    0,
-                    0,
-                ) as usize
-            } else {
-                unit_model(a) as usize
-            };
-            let handle = crate::world::unit_class_fields::GraphicObjectHandle::from_raw(model);
-            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mModel = handle);
-            0
-        }
-        crate::units::dop_more::EE_UNITS_DOPX_OLD_FOUNDATION => {
-            let cls = crate::units::rec::unit_class_handle(unit);
-            let is_land =
-                crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, cls)
-                    != 0;
-            let not_farm = cls_fields(unit).mUnitType != crate::unit_ids::EEUnitTypeID::kUnitTypeFarm as u32;
-            let val = with_unit_mut(unit, |u| {
-                let v = is_land && not_farm && !u.complex.mIsBuilt && u.unit.mHitPoints == 1;
-                u.complex.mIsFoundation = v;
-                v
-            })
-            .unwrap_or(false);
-            i64::from(val)
-        }
         // goal a's RepairPointers(b, c), its location goal's auto-waypoint flag (cast: 0 when not a location goal)
         crate::units::dop_repair::EE_UNITS_DOP_GOAL_REPAIR => {
             invoke(a, rg::EE_UNITS_GOAL_REPAIR, (b as u32 as u64, c as u32 as u64)) as i32 as i64
@@ -1409,14 +1376,6 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
         // gDataPreLoading->PostLoadTechnology(GetPlayer()->mPlayerID, b), PostLoadUnitClass(.., its class's type)
         crate::units::dop_repair::EE_UNITS_DOP_POST_LOAD_TECHNOLOGY => {
             preload_post(MediaPost::LoadTechnology, crate::units::rec::unit_player_handle(unit), b as i32);
-            0
-        }
-        crate::units::dop_more::EE_UNITS_DOPX_POST_LOAD_CLASS => {
-            preload_post(
-                MediaPost::LoadClass,
-                crate::units::rec::unit_player_handle(unit),
-                cls_fields(unit).mUnitType as i32,
-            );
             0
         }
         crate::units::dop_repair::EE_UNITS_DOP_PAST_LAST_FRAME => {
@@ -1437,41 +1396,6 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             );
             0
         }
-        crate::units::dop_file::EE_UNITS_DOP_LOAD_MEDIA
-        | crate::units::dop_more::EE_UNITS_DOPX_UNLOAD_MODEL
-        | crate::units::dop_file::EE_UNITS_DOP_WRITE_MODEL_ID => {
-            let model =
-                crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.raw() as u64).unwrap_or(0);
-            if op != crate::units::dop_file::EE_UNITS_DOP_WRITE_MODEL_ID {
-                crate::units::upgrade_media::object_media(
-                    model as usize,
-                    op == crate::units::dop_file::EE_UNITS_DOP_LOAD_MEDIA,
-                );
-                return Some(0);
-            }
-            let media_id = crate::units::rec::with_graphic_fields(model, |g| g.mMediaIndex as i32).unwrap_or(0);
-            let mut io =
-                crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(media_id), ..Default::default() };
-            i64::from(crate::units::save_prim::game::ee_units_save_primitive(
-                crate::units::player_save::SaveCtx(a as usize),
-                crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_LONG,
-                &mut io,
-            ))
-        }
-        crate::units::dop_more::EE_UNITS_DOPX_MEDIA => {
-            crate::world::unit_class_fields::GraphicObjectHandle::from_media_index(b as u32).raw() as i64
-        }
-        crate::units::dop_more::EE_UNITS_DOPX_LOAD_MEDIA => {
-            i64::from(crate::units::upgrade_media::object_media(a as usize, true))
-        }
-        crate::units::dop_more::EE_UNITS_DOPX_UNLOAD_CLASS_MEDIA => {
-            player_class_media(
-                crate::units::rec::unit_player_handle(unit),
-                cls_fields(unit).mUnitType as i32,
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-            );
-            0
-        }
         crate::units::dop_repair::EE_UNITS_DOP_MODEL_PARTS => crate::units::dop_repair::game::model_parts(unit),
         crate::units::dop_repair::EE_UNITS_DOP_TAGS_EXCEEDED => {
             let model = unit_stats_model(unit) as usize as u64;
@@ -1479,16 +1403,6 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 with_unit(unit, |u| (u.complex.mAnimation as usize, u.complex.mWeaponTagPoint)).unwrap_or((0, 0));
             let part = crate::world::game_hooks::shared().graphics.part(model, anim, crate::geom::graphic::Tags::Count);
             i64::from(part.tag_count.is_some_and(|len| len as u32 <= wtp))
-        }
-        crate::units::dop_more::EE_UNITS_DOPX_CLAMP_FRAME => {
-            let assets = crate::world::game_hooks::shared();
-            let last = assets.models.frame(assets.graphics.main(a), 0).count.wrapping_sub(1);
-            crate::units::obj_fields::with_doppelganger_mut(unit, |d| {
-                if d.complex.mFrame > last {
-                    d.complex.mFrame = last;
-                }
-            });
-            0
         }
         _ => return None,
     })

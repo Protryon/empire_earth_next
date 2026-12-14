@@ -745,7 +745,7 @@ pub(crate) mod game {
             if let Some(v) = crate::units::cu_view::dop_view(&mut self.repair, op, unit, a, b, c) {
                 return v;
             }
-            if let Some(v) = crate::units::dop_fwd_view::dop_fwd(op, unit, a, b, c) {
+            if let Some(v) = crate::units::dop_fwd_view::dop_fwd(op, unit, a) {
                 return v;
             }
             // units round 20 (fork C): the class's IsLandBuilding (uck_dispatch.rs)
