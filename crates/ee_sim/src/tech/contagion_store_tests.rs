@@ -3,6 +3,27 @@ use crate::tech::contagion::EE_CONTAGION_SKIPS_SPREAD;
 use crate::tech::contagion_save::ContagionNumber;
 use std::collections::BTreeMap;
 
+#[test]
+fn unit_snapshot_distinguishes_a_part_from_its_complex_owner() {
+    let mut world = crate::World::new();
+    let pid = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(pid, Box::new(crate::world::Player::new()));
+    let (id, owner) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let mut part = Box::new(crate::world::Unit::new(false));
+    part.rts.mUnitID = 27;
+    part.rts.mPlayer = Some(pid);
+    part.unit.mHitPoints = 1;
+    part.unit.mComplexUnit = Some(id);
+    let (part_id, unit) = world.units_mut().insert(part, false);
+    let snapshot = unit_in(&world, unit);
+    assert_eq!(snapshot, ContagionUnit { alive: true, complex: owner, id: 27, player: world.player_handle(pid) });
+    world.units_mut().get_mut(part_id).unwrap().unit.mHitPoints = 0;
+    assert!(!unit_in(&world, unit).alive);
+    world.units_mut().remove(part_id);
+    assert_eq!(unit_in(&world, unit), ContagionUnit::default());
+    assert!(snapshot.alive);
+}
+
 /// A fake world: units by handle, a log of the world calls, a byte file.
 #[derive(Default)]
 struct World {

@@ -39,7 +39,6 @@ pub struct GameHost {
     pub ui_post_saved_group: fn(i64),
     pub ui_post_background_media: fn(),
     pub scenario_capture_physics: fn(crate::scenario::sm_capture::CapturePhysics) -> u32,
-    pub ee_contagion_world: fn(u32, u64, u64, u64, f32, crate::tech::contagion_store::EeContagionWorldIo<'_>) -> i64,
     pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
     pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,
     pub ee_gamecpp_civ_add_upgrades: fn(u64, &[u32], i32, bool),
