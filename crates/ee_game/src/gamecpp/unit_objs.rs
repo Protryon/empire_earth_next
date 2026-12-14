@@ -15,7 +15,6 @@ use ee_sim::world::unit::Unit;
 mod runtime {
     use super::*;
 
-    use crate::rts::units::ffi::ee_rts_unit_construct;
     use crate::screens::ae_direct::effect_dereference;
     use ee_sim::units::eu_more::game::ee_units_eu_more;
     use ee_sim::units::goals::clear_unit_goal_queues;
@@ -24,17 +23,8 @@ mod runtime {
     use ee_sim::world::heads::ee_world_record_bases_check;
     use ee_sim::world::unit_arrays::free as ee_units_cu_arrays_free;
 
-    use ee_sim::units::eu_more::{
-        EE_UNITS_EUM_DO_CONSTRUCT, EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, EE_UNITS_EUM_DO_DESTROY,
-    };
+    use ee_sim::units::eu_more::EE_UNITS_EUM_DO_DESTROY;
     use ee_sim::units::unit_calls::EE_UNITS_VC_FREE_NODE;
-
-    /// In-place `EEUnit::EEUnit` on a freshly allocated arena [`Unit`].
-    fn init_unit(u: &mut Unit) {
-        let p = (u as *mut Unit).cast();
-        ee_rts_unit_construct(p);
-        ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, p, null_mut(), 0, 0);
-    }
 
     /// In-place `EEUnit::~EEUnit`.
     fn drop_unit(u: &mut Unit) {
@@ -47,13 +37,6 @@ mod runtime {
         ee_units_store_remove_object(p as usize as u64);
         u.rts.mTileNode = None;
         u.tile_node = None;
-    }
-
-    /// In-place `EEComplexUnit::EEComplexUnit` on a freshly allocated arena [`Unit`].
-    fn init_complex(u: &mut Unit) {
-        init_unit(u);
-        u.waypoints = Some(Box::default());
-        ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, (u as *mut Unit).cast(), null_mut(), 0, 0);
     }
 
     enum UoCmd<'a> {
@@ -95,19 +78,6 @@ mod runtime {
         clear_unit_goal_queues(u);
     }
 
-    fn alloc_unit(complex: bool, pooled: bool) -> u64 {
-        let (_, handle) = crate::gamecpp::records::with_units_mut(|u| u.insert(Box::new(Unit::new(complex)), pooled));
-        handle
-    }
-
-    fn remove_unit_handle(handle: u64) {
-        let _ = crate::gamecpp::records::with_units_mut(|u| {
-            crate::gamecpp::records::unit_id_in(u, handle).and_then(|id| u.remove(id))
-        });
-    }
-
-    // ---- Public Rust entry points replacing Empire Earth.cpp & EEWorldLayout.cpp
-
     pub(crate) fn release_pool() {
         let mut entries = crate::gamecpp::records::with_units_mut(|units| units.drain_all());
         // Release the arena borrow before destructors re-enter simulation code.
@@ -117,19 +87,6 @@ mod runtime {
             } else {
                 drop_unit(&mut entry.unit);
             }
-        }
-    }
-
-    pub(crate) fn create_complex(heap: bool) -> u64 {
-        let handle = alloc_unit(true, !heap);
-        init_complex(crate::gamecpp::records::at_head_mut::<Unit>(handle as usize, 0));
-        handle
-    }
-
-    pub(crate) fn delete_complex(handle: u64) {
-        if handle != 0 {
-            drop_complex(crate::gamecpp::records::at_head_mut::<Unit>(handle as usize, 0));
-            remove_unit_handle(handle);
         }
     }
 

@@ -141,11 +141,6 @@ pub(crate) mod ffi {
     use core::ffi::c_void;
     use ee_base::shim::ShimFfi as Ffi;
 
-    /// `RTSUnit::RTSUnit`'s body.
-    pub fn ee_rts_unit_construct(unit: *mut c_void) {
-        construct(&mut Ffi, unit as usize)
-    }
-
     /// `RTSUnit::Initialize`.
     pub fn ee_rts_unit_initialize(unit: *mut c_void, linked: i32) {
         initialize(&mut Ffi, unit as usize, linked)
