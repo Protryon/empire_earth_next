@@ -419,13 +419,13 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             let (x, y) = (w(WorldOp::ContainerTileX(arg0)), w(WorldOp::ContainerTileY(arg0)));
             pack(x, y)
         }
-        WorldOp::TriggerSet(arg0, arg1, arg2) => {
-            let set = match arg1 {
-                0 => WorldOp::TriggerStart,
-                1 => WorldOp::ApplyTriggerOn,
-                _ => WorldOp::ApplyTriggerFired,
-            };
-            w(set(arg0, arg2));
+        WorldOp::TriggerSet(index, change) => {
+            use crate::scenario::world_route::TriggerChange::*;
+            w(match change {
+                ResetTimer => WorldOp::TriggerStart(index, 0),
+                SetOn(on) => WorldOp::ApplyTriggerOn(index, on),
+                SetFired(fired) => WorldOp::ApplyTriggerFired(index, fired),
+            });
             0
         }
         WorldOp::GfxBegin(arg0) => {

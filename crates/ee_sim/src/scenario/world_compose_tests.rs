@@ -158,6 +158,36 @@ fn the_graphic_effect_kinds_answer_their_flags() {
 }
 
 #[test]
+fn player_effects_keep_callback_order_and_only_redraw_for_the_current_player() {
+    for (won, result) in [(true, 1), (false, 2)] {
+        let (_, seen) = run(WorldOp::PlayerResult(7, won), &[]);
+        assert_eq!(seen, [(Trace::SetGameResult, vec![7, result]), (Trace::RemovePlayer, vec![i64::from(won), 7])]);
+    }
+    let (_, seen) = run(WorldOp::SeesAll(7, true), &[(Trace::PlayerIsCurrent, 1)]);
+    assert_eq!(
+        seen,
+        [(Trace::SetSeesAll, vec![7, 1]), (Trace::PlayerIsCurrent, vec![7]), (Trace::MinimapRedraw, vec![])]
+    );
+    let (_, seen) = run(WorldOp::SeesAll(2, false), &[]);
+    assert_eq!(seen, [(Trace::SetSeesAll, vec![2]), (Trace::PlayerIsCurrent, vec![2])]);
+    let (_, seen) = run(WorldOp::CivPoints(7, u32::MAX), &[(Trace::Trumpets, 1)]);
+    assert_eq!(seen[0], (Trace::CivAdd, vec![7, i64::from(u32::MAX)]));
+    assert_eq!(ops(&seen), [Trace::CivAdd, Trace::CivBlink, Trace::Trumpets, Trace::TrumpetsPlay]);
+}
+
+#[test]
+fn trigger_changes_address_exactly_one_field() {
+    use crate::scenario::world_route::TriggerChange::*;
+    for (change, op, args) in [
+        (ResetTimer, Trace::TriggerStart, vec![5]),
+        (SetOn(true), Trace::ApplyTriggerOn, vec![5, 1]),
+        (SetFired(false), Trace::ApplyTriggerFired, vec![5]),
+    ] {
+        assert_eq!(run(WorldOp::TriggerSet(5, change), &[]).1, [(op, args)]);
+    }
+}
+
+#[test]
 fn the_flare_tile_is_the_units_or_its_containers() {
     let own = run(
         WorldOp::FlareUnitTile(1),

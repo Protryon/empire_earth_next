@@ -1,6 +1,15 @@
 //! Scenario world operations and their owners. Trace numbers are for
 //! replay assertions only. Dispatch does not depend on declaration order.
 
+use crate::ids::ScenarioMessageId;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TriggerChange {
+    ResetTimer,
+    SetOn(bool),
+    SetFired(bool),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AiToggle {
     Active,
@@ -19,7 +28,6 @@ pub enum Favorite {
     Land,
     Sea,
 }
-use crate::ids::ScenarioMessageId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadKind {
@@ -113,15 +121,15 @@ pub enum WorldOp {
     /// `AddV134Effect(*this)` (a pending effect).
     AddPending,
     /// Player a: `mSeesAll = b`, the mini map redrawn for the current player.
-    SeesAll(i64, i64),
+    SeesAll(i32, bool),
     /// Player a: b civilization points, the builder button blinking, the trumpets.
-    CivPoints(i64, i64),
+    CivPoints(i32, u32),
     /// Unit a's tile, or its container's: packed, -1 when the tile is NULL.
     FlareUnitTile(i64),
     /// Player a: a mini map flare at tile (b, c).
     Flare(i32, i32, i32),
-    /// Trigger a: b 0 `mConditionStartTime`, 1 `mIsOn`, 2 `mHasFired` = c.
-    TriggerSet(i64, i64, i64),
+    /// Change one field of the indexed trigger.
+    TriggerSet(u32, TriggerChange),
     /// The effect's sound file played once.
     PlaySound,
     /// The media text a (hints, instructions, history) cleared (b 1) or extended by the description; trumpets, blinking.
@@ -473,12 +481,12 @@ pub enum WorldOp {
     TechObsolete(i32),
     /// `SMEPlayer(a)->mSeesAll = b != 0`; `SMEPlayer(a) == gWorld.GetPlayer(gWorld.mCurrentPlayer)`;
     /// `gMiniMap->Redraw()`.
-    SetSeesAll(i64, i64),
-    PlayerIsCurrent(i64),
+    SetSeesAll(i32, bool),
+    PlayerIsCurrent(i32),
     MinimapRedraw,
     /// `SMEPlayer(a)->mCivilization.AddPoints(b)`; `EESetCivBuilderButtonBlinking(true)`; the trumpets' sound object
     /// `!= NULL`, its `Play()`.
-    CivAdd(i64, i64),
+    CivAdd(i32, u32),
     CivBlink,
     Trumpets,
     TrumpetsPlay,
@@ -492,9 +500,9 @@ pub enum WorldOp {
     ContainerTileX(i64),
     ContainerTileY(i64),
     /// `GetTrigger(a)->mConditionStartTime = b`, `mIsOn = b != 0`, `mHasFired = b != 0`.
-    TriggerStart(i64, i64),
-    ApplyTriggerOn(i64, i64),
-    ApplyTriggerFired(i64, i64),
+    TriggerStart(u32, u32),
+    ApplyTriggerOn(u32, bool),
+    ApplyTriggerFired(u32, bool),
     /// `inRun->mGraphic = EEGraphicEffect::Get(a)` (its record, `EeDataGraphicEffectFields*`, or null), its
     /// `Load(false)`, its record's `mKind` (a the record: world_views.rs answers it).
     GfxGet(u32),
@@ -1512,16 +1520,25 @@ mod trace {
     macro_rules! trace_ids {
         ( $( $name:ident $(($($value:ident),+))? = $id:literal, )+ ) => {
             #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-            pub(crate) enum Trace { AiFields, AiStore, $($name,)+ }
+            pub(crate) enum Trace { AiFields, AiStore, TriggerSet, $($name,)+ }
             impl std::fmt::Display for Trace {
                 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                    let id = match self { Self::AiFields => 764, Self::AiStore => 84, $(Self::$name => $id,)+ };
+                    let id = match self { Self::AiFields => 764, Self::AiStore => 84, Self::TriggerSet => 54, $(Self::$name => $id,)+ };
                     write!(f, "{id}")
                 }
             }
             impl WorldOp {
                 pub(crate) fn trace(self) -> (Trace, [i64; 6]) {
                     match self {
+                        Self::TriggerSet(trigger, change) => {
+                            use super::TriggerChange::*;
+                            let (field, value) = match change {
+                                ResetTimer => (0, 0),
+                                SetOn(on) => (1, i64::from(on)),
+                                SetFired(fired) => (2, i64::from(fired)),
+                            };
+                            (Trace::TriggerSet, [i64::from(trigger), field, value, 0, 0, 0])
+                        }
                         Self::AiStore(player, write) => (Trace::AiStore, [
                             player.trace_value(), write.kind.trace_value(), write.field.trace_value(),
                             write.long_value.trace_value(), write.float_value.trace_value(), 0,
@@ -1583,7 +1600,6 @@ mod trace {
         CivPoints(v0,v1) = 51,
         FlareUnitTile(v0) = 52,
         Flare(v0,v1,v2) = 53,
-        TriggerSet(v0,v1,v2) = 54,
         PlaySound = 55,
         ChangeText(v0,v1) = 56,
         ExpandMessage = 57,

@@ -156,7 +156,7 @@ pub trait Lookups {
     /// `GetScenarioObject(index)`'s typed id.
     fn object(&self, index: i64) -> Option<crate::ids::ScenarioElementId>;
     /// `GetTrigger(index)`'s typed id.
-    fn trigger(&self, index: i64) -> Option<crate::ids::ScenarioElementId>;
+    fn trigger(&self, index: u32) -> Option<crate::ids::ScenarioElementId>;
     /// `EEChangeUnit(attribute, percent, unit, minimum, maximum, random, mode)` (entry.rs's).
     #[allow(clippy::too_many_arguments)]
     fn change_unit(
@@ -442,7 +442,6 @@ fn answer_from(
             let effect_object_id = || look.object(effect()?.mObject as i64);
             let effect_object = || effect_object_id().and_then(|id| store::with_object(id, |o| o.mFields));
             let area = |i: i64| look.area(i).and_then(|id| store::with_area(id, |r| r.mFields));
-            let trigger_id_at = |i: i64| look.trigger(i);
             // the effect's technology's node in player slot `i`'s tree
             let effect_node = |i: i32| player(i64::from(i))?.tech_tree()?.node(effect()?.mTechnology as i64);
             match op {
@@ -558,7 +557,7 @@ fn answer_from(
                 }
                 WorldOp::Locked(arg0) => b(complex(arg0).is_some_and(|c| c.complex_fields().mIsLocked)),
                 WorldOp::PlayerIsCurrent(arg0) => {
-                    b(h(player(arg0).map(|p| p.handle())) == h(w.current_player().map(|p| p.handle())))
+                    b(h(player(i64::from(arg0)).map(|p| p.handle())) == h(w.current_player().map(|p| p.handle())))
                 }
                 WorldOp::UnitOnTile(arg0) => b(unit(arg0).is_some_and(|u| u.tile().is_some())),
                 WorldOp::UnitTileX(arg0) => Some(unit(arg0).map_or(0, |u| u.tile_xy().0)),
@@ -646,25 +645,24 @@ fn answer_from(
                         Some(v as i64)
                     })
                 }
-                WorldOp::SetSeesAll(arg0, arg1) => {
-                    let v = arg1 != 0;
-                    let ph = player(arg0)?.handle();
+                WorldOp::SetSeesAll(arg0, v) => {
+                    let ph = player(i64::from(arg0))?.handle();
                     write_world(|w| {
                         let pid = w.player_id_of_addr(ph as usize)?;
                         w.player_mut(pid)?.rts.mSeesAll = v;
                         Some(v as i64)
                     })
                 }
-                WorldOp::TriggerStart(arg0, arg1) => store::with_trigger_mut(trigger_id_at(arg0)?, |r| {
-                    r.mFields.mConditionStartTime = arg1 as u32;
+                WorldOp::TriggerStart(arg0, arg1) => store::with_trigger_mut(look.trigger(arg0)?, |r| {
+                    r.mFields.mConditionStartTime = arg1;
                     r.mFields.mConditionStartTime as i64
                 }),
-                WorldOp::ApplyTriggerOn(arg0, arg1) => b(store::with_trigger_mut(trigger_id_at(arg0)?, |r| {
-                    r.mFields.mIsOn = arg1 != 0;
+                WorldOp::ApplyTriggerOn(arg0, arg1) => b(store::with_trigger_mut(look.trigger(arg0)?, |r| {
+                    r.mFields.mIsOn = arg1;
                     r.mFields.mIsOn
                 })?),
-                WorldOp::ApplyTriggerFired(arg0, arg1) => b(store::with_trigger_mut(trigger_id_at(arg0)?, |r| {
-                    r.mFields.mHasFired = arg1 != 0;
+                WorldOp::ApplyTriggerFired(arg0, arg1) => b(store::with_trigger_mut(look.trigger(arg0)?, |r| {
+                    r.mFields.mHasFired = arg1;
                     r.mFields.mHasFired
                 })?),
                 WorldOp::ObjectExists(arg0) => b(look.object(arg0).is_some()),

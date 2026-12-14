@@ -203,18 +203,18 @@ pub fn execute<H: Host>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool) 
         },
         2 => player_effect(h, e),
         3 => {
-            let t = e.mTrigger as i64;
-            let set = |h: &mut H, which: i64, value: i64| {
-                h.world(WorldOp::TriggerSet(t, which, value));
+            use crate::scenario::world_route::TriggerChange::*;
+            let mut set = |change| {
+                h.world(WorldOp::TriggerSet(e.mTrigger, change));
             };
             match e.mTriggerState {
                 0 => {
-                    set(h, 0, 0);
-                    set(h, 1, 1);
+                    set(ResetTimer);
+                    set(SetOn(true));
                 }
-                1 => set(h, 1, 0),
-                2 => set(h, 2, 1),
-                3 => set(h, 2, 0),
+                1 => set(SetOn(false)),
+                2 => set(SetFired(true)),
+                3 => set(SetFired(false)),
                 _ => {}
             }
         }
@@ -296,12 +296,12 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
             9 | 10 => {
                 if exists(h) {
-                    h.world(WorldOp::SeesAll(p64, (e.mPlayerAction == 9) as i64));
+                    h.world(WorldOp::SeesAll(p, e.mPlayerAction == 9));
                 }
             }
             6 => {
                 if exists(h) {
-                    h.world(WorldOp::CivPoints(p64, e.mCivPoints as i64));
+                    h.world(WorldOp::CivPoints(p, e.mCivPoints));
                 }
             }
             11 => {

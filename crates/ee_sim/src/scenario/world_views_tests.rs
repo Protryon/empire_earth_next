@@ -33,7 +33,7 @@ impl Lookups for Look<'_> {
     fn object(&self, _: i64) -> Option<crate::ids::ScenarioElementId> {
         None
     }
-    fn trigger(&self, _: i64) -> Option<crate::ids::ScenarioElementId> {
+    fn trigger(&self, _: u32) -> Option<crate::ids::ScenarioElementId> {
         None
     }
     fn change_unit(&self, _: u32, _: bool, _: u64, _: i32, _: u32, _: bool, _: i32) {}
