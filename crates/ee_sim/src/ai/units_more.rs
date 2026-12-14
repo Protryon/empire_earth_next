@@ -151,11 +151,6 @@ impl Default for EeAiUnitsTuning {
     }
 }
 
-/// Command modes beyond 0 (the selection) and 1 (as it is): 2 under the borrowed slot; 3 under
-/// it when it names the player
-const MODE_BORROWED: i32 = 2;
-const MODE_BORROWED_CHECKED: i32 = 3;
-
 const RESOURCE_NAMES: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
 const RESOURCE_GOLD: i32 = 5;
 const TYPE_TOWN_CENTER_L: i32 = 0x23;
@@ -168,7 +163,7 @@ const MOVE_SEA: u8 = 4;
 const MOVE_SPACE: u8 = 8;
 const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
 
-fn exec(g: &Game<'_>, mode: i32, id: i32, values: &[V]) {
+fn exec(g: &Game<'_>, mode: Execution, id: EEMessageID, values: &[V]) {
     let m = message(id, mode, values);
     case_ops::exec(g, &m);
 }
@@ -996,7 +991,12 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     {
         return result(l, CANNOT_AFFORD, 0, 0);
     }
-    exec(&g, MODE_BORROWED, EE_AI_UNITS_MSG_IMPROVE, &[V::I(unit.id() as i64), V::I(improvement as i64)]);
+    exec(
+        &g,
+        Execution::Borrowed,
+        EEMessageID::kMessageImproveUnit,
+        &[V::I(unit.id() as i64), V::I(improvement as i64)],
+    );
     result(l, OK, 1, 0)
 }
 
@@ -1030,7 +1030,12 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, CANNOT_PLACE, 0, 0);
     }
     let me_id = g.me.id() as i64;
-    exec(&g, 1, EE_AI_UNITS_MSG_BUILD_GATE, &[V::P(x as f32, y as f32), V::I(tech), V::I(side), V::I(me_id)]);
+    exec(
+        &g,
+        Execution::AsIs,
+        EEMessageID::kMessageBuildGate,
+        &[V::P(x as f32, y as f32), V::I(tech), V::I(side), V::I(me_id)],
+    );
     trace_cmd(&g, s, "gate", OK, 1, unit_type, x * 10000 + y);
     result(l, OK, 1, 0)
 }
@@ -1135,8 +1140,8 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     exec(
         &g,
-        MODE_BORROWED_CHECKED,
-        EE_AI_UNITS_MSG_EXCHANGE,
+        Execution::BorrowedChecked,
+        EEMessageID::kMessageExchangeResources,
         &[V::I(sell as i64), V::I(resource as i64), V::I((n == 5) as i64)],
     );
     trace_cmd(&g, s, "trade", OK, n, resource, sell as i32);
@@ -1234,8 +1239,8 @@ pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let (x, y) = (int_at(l, 2), int_at(l, 3));
     exec(
         &g,
-        MODE_BORROWED,
-        EE_AI_UNITS_MSG_HACK_NEW_UNIT,
+        Execution::Borrowed,
+        EEMessageID::kMessageHackANewUnit,
         &[V::I(unit_type as i64), V::P(x as f32, y as f32), V::I(player as u8 as i64)],
     );
     l.push_boolean(true);
