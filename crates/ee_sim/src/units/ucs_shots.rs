@@ -156,7 +156,7 @@ pub(crate) fn projectile_effects<H: ShotHost + ?Sized>(h: &mut H, class: u64, un
 /// `BombUpdate(unit)`: an SAS explosive's target blinks red every half second while it attacks; then the
 /// projectile's update.
 pub(crate) fn bomb_update<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     if s.h.unit_type(unit) == UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
         let goal = s.h.current_goal(s.unit);
         if goal != 0 && s.h.goal_type(goal) == GOAL_ATTACK_UNIT {
@@ -194,7 +194,7 @@ pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u
 /// `EEIsOnTargetTiles(unit, target)`: whether the unit stands on one of the target's tiles (every part of a
 /// multi-part target, its whole footprint).
 pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
-    let mut s = S { h, class: 0, unit: 0 };
+    let s = S { h, class: 0, unit: 0 };
     let mut part = s.h.complex_handle(target);
     let tile = s.h.tile(unit);
     let mut result = false;

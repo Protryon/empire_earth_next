@@ -7,7 +7,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::uc_view::{effect_detailed,long, Ctx, Kind};
+use crate::units::uc_view::{effect_detailed, Ctx, Kind};
 
 use crate::units::uc_anim::*;
 use crate::units::uc_create::*;
