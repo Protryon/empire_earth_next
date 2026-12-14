@@ -16,18 +16,15 @@ use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::ftol;
 use crate::scenario::host::*;
 
-/// `EEGetTilesNearPoint(GE3DPoint((float)a, (float)b, 0), radius c's bits, list)`.
-pub const EE_SCENARIO_TILES_NEAR_POINT: u32 = 0;
-/// `EEGetSideTiles(a, b, size c, list)`.
-pub const EE_SCENARIO_TILES_SIDE: u32 = 1;
-/// `EEGetCornerTiles(0, a, b, size c, list)`.
-pub const EE_SCENARIO_TILES_CORNER: u32 = 2;
-/// `GetArea(a)->GetTiles(list)` (the area's cache and capture record).
-pub const EE_SCENARIO_TILES_AREA: u32 = 3;
-/// `gContinentManager.GetContinentTiles(a, list)`.
-pub const EE_SCENARIO_TILES_CONTINENT: u32 = 4;
-/// `gWorld.GetPlayer(a)->mTowns[b]->GetTiles(list)`.
-pub const EE_SCENARIO_TILES_TOWN: u32 = 5;
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TileQuery {
+    NearPoint(i32, i32, f32),
+    Side(i32, i32, i32),
+    Corner(i32, i32, i32),
+    Area(i32),
+    Continent(i32),
+    Town(i32, i32),
+}
 
 /// What [`find_placement`] answers: not found, found (the location written), or not found and to be tried again
 /// through the C++ entry without the random tries (`FindPlacement(type, location, false)`, its own record).
@@ -198,13 +195,13 @@ pub fn find_placement<H: Host>(
                     *location = [EE_SCENARIO_NO_TILE as f32; 2];
                     found = true;
                 } else if !a.is_off_map() {
-                    area_tiles = h.tiles(EE_SCENARIO_TILES_AREA, area_id, 0, 0);
+                    area_tiles = h.tiles(TileQuery::Area(area_id));
                 }
             }
             Some(a) if in_area == 2 => {
                 // every map tile outside the area (each with its neighbour)
                 if !a.is_unset() && a.select_mode != 0 {
-                    tiles = h.tiles(EE_SCENARIO_TILES_AREA, area_id, 0, 0);
+                    tiles = h.tiles(TileQuery::Area(area_id));
                 }
                 let inside = set_of(&tiles);
                 map_walk(height, width, true, |(x, y)| {
@@ -242,14 +239,14 @@ pub fn find_placement<H: Host>(
                             let radius = h.read(op(unit));
                             if bits(radius) > 0.0 {
                                 let (x, y) = unpack(h.read(ScenarioRead::UnitTileOf(unit)));
-                                tiles = h.tiles(EE_SCENARIO_TILES_NEAR_POINT, x, y, radius as u32 as i32);
+                                tiles = h.tiles(TileQuery::NearPoint(x, y, f32::from_bits(radius as u32)));
                             }
                         }
                         2 => {
                             let (x, y) = unpack(h.read(ScenarioRead::UnitTileOf(unit)));
                             let size = h.read(ScenarioRead::UnitTileSize(unit)) as i32;
-                            tiles = h.tiles(EE_SCENARIO_TILES_SIDE, x, y, size);
-                            other = h.tiles(EE_SCENARIO_TILES_CORNER, x, y, size);
+                            tiles = h.tiles(TileQuery::Side(x, y, size));
+                            other = h.tiles(TileQuery::Corner(x, y, size));
                         }
                         _ => {}
                     }
@@ -419,14 +416,14 @@ mod tests {
                 _ => panic!("read {op:?}"),
             }
         }
-        fn tiles(&mut self, op: u32, a: i32, b: i32, c: i32) -> Vec<(i32, i32)> {
-            self.log.push(format!("tiles {op} {a} {b} {c}"));
+        fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
+            self.log.push(format!("tiles {op:?}"));
             match op {
-                EE_SCENARIO_TILES_AREA => self.area.clone(),
-                EE_SCENARIO_TILES_NEAR_POINT => vec![(a, b), (a + 1, b)],
-                EE_SCENARIO_TILES_SIDE => vec![(a - 1, b)],
-                EE_SCENARIO_TILES_CORNER => vec![(a - 1, b - 1)],
-                _ => panic!("tiles {op}"),
+                TileQuery::Area(_) => self.area.clone(),
+                TileQuery::NearPoint(a, b, _) => vec![(a, b), (a + 1, b)],
+                TileQuery::Side(a, b, _) => vec![(a - 1, b)],
+                TileQuery::Corner(a, b, _) => vec![(a - 1, b - 1)],
+                _ => panic!("tiles {op:?}"),
             }
         }
     }
@@ -509,7 +506,7 @@ mod tests {
         let (r, at) = place(&mut w, &object(1, 1, 2), Some(&area(0, EE_SCENARIO_NO_TILE)), 1, true);
         assert_eq!((r, at), (EE_SCENARIO_PLACEMENT_FOUND, [-10000.0, -10000.0]));
         // the object evaluated and its tiles made, no shuffle
-        assert_eq!(w.log, ["evaluate 1", "tiles 1 6 1 1", "tiles 2 6 1 1"]);
+        assert_eq!(w.log, ["evaluate 1", "tiles Side(6, 1, 1)", "tiles Corner(6, 1, 1)"]);
     }
 
     #[test]
@@ -520,7 +517,7 @@ mod tests {
         let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), 1, true);
         // (5, 2), (6, 2), (5, 3) -> swap 1 with 1, swap 2 with 0: (5, 3), (6, 2), (5, 2)
         assert_eq!((r, at), (EE_SCENARIO_PLACEMENT_FOUND, [5.0, 3.0]));
-        assert_eq!(w.log, ["tiles 3 3 0 0", "random 0 1", "random 0 2"]);
+        assert_eq!(w.log, ["tiles Area(3)", "random 0 1", "random 0 2"]);
         // off the map: no candidates, no retry without random tries
         let mut w = world();
         let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, -4)), 1, true);
@@ -541,7 +538,7 @@ mod tests {
         w.blocked = all;
         let (r, _) = place(&mut w, &object(2, 0, 0), Some(&area(1, 4)), 1, false);
         assert_eq!(r, EE_SCENARIO_PLACEMENT_NONE);
-        assert_eq!(w.log[0], "tiles 3 3 0 0");
+        assert_eq!(w.log[0], "tiles Area(3)");
     }
 
     #[test]
@@ -557,13 +554,13 @@ mod tests {
         assert_eq!(r, EE_SCENARIO_PLACEMENT_NONE);
         // selected-by objects with units are not evaluated; sight 1.5 > 0: tiles near (6, 1)
         assert!(!w.log.iter().any(|l| l.starts_with("evaluate")));
-        assert!(w.log.contains(&"tiles 0 6 1 1069547520".to_string()));
+        assert!(w.log.contains(&"tiles NearPoint(6, 1, 1.5)".to_string()));
         // range 2.0 for mode 1: the tiles near (6, 1), (7, 1), shuffled (the draw 1 keeps them)
         let mut w = world();
         w.draws = vec![1];
         let (r, at) = place(&mut w, &object(0, 1, 1), None, 1, true);
         assert_eq!((r, at), (EE_SCENARIO_PLACEMENT_FOUND, [6.0, 1.0]));
-        assert!(w.log.contains(&"tiles 0 6 1 1073741824".to_string()));
+        assert!(w.log.contains(&"tiles NearPoint(6, 1, 2.0)".to_string()));
     }
 
     #[test]

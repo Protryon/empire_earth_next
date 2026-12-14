@@ -1,6 +1,7 @@
 //! effect.rs, effect_ai.rs and task.rs over a world that logs its calls.
 
 use crate::scenario::host::ScenarioRead;
+use crate::scenario::placement::TileQuery;
 use std::collections::BTreeMap;
 
 use super::*;
@@ -99,7 +100,8 @@ impl Host for World {
             _ => panic!("read {op:?}"),
         }
     }
-    fn tiles(&mut self, _op: u32, a: i32, _b: i32, _c: i32) -> Vec<(i32, i32)> {
+    fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
+        let TileQuery::Area(a) = op else { panic!("expected area tiles") };
         self.log.push(format!("tiles {a}"));
         self.tiles.clone()
     }

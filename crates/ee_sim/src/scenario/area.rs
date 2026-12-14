@@ -4,7 +4,7 @@
 use crate::scenario::ftol;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
-use crate::scenario::placement::{EE_SCENARIO_TILES_CONTINENT, EE_SCENARIO_TILES_TOWN};
+use crate::scenario::placement::TileQuery;
 
 /// The anchor's "no area" coordinate.
 const EE_SCENARIO_K_NO_AREA: i32 = -10000;
@@ -160,11 +160,11 @@ pub fn tiles<H: Host>(host: &mut H, a: &EeScenarioAreaRecord) -> Vec<(i32, i32)>
         }
         1 => {
             let continent = host.read(ScenarioRead::Continent(a.anchor_x, a.anchor_y)) as i32;
-            tiles = host.tiles(EE_SCENARIO_TILES_CONTINENT, continent, 0, 0);
+            tiles = host.tiles(TileQuery::Continent(continent));
         }
         2 => {
             for &(p, t) in anchor_towns(host, a).iter().rev() {
-                tiles.extend(host.tiles(EE_SCENARIO_TILES_TOWN, p, t, 0));
+                tiles.extend(host.tiles(TileQuery::Town(p, t)));
             }
             if tiles.is_empty() {
                 tiles.push((a.anchor_x, a.anchor_y));
@@ -217,11 +217,11 @@ mod tests {
                 _ => panic!("unexpected read {op:?}"),
             }
         }
-        fn tiles(&mut self, op: u32, a: i32, b: i32, _c: i32) -> Vec<(i32, i32)> {
+        fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
             match op {
-                EE_SCENARIO_TILES_CONTINENT => vec![(a, 0), (a, 1)],
-                EE_SCENARIO_TILES_TOWN => vec![(a, b)],
-                _ => panic!("unexpected tiles {op}"),
+                TileQuery::Continent(a) => vec![(a, 0), (a, 1)],
+                TileQuery::Town(a, b) => vec![(a, b)],
+                _ => panic!("unexpected tiles {op:?}"),
             }
         }
     }

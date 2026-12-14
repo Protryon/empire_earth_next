@@ -11,7 +11,7 @@ use crate::scenario::effect::*;
 use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
-use crate::scenario::placement::EE_SCENARIO_TILES_AREA;
+use crate::scenario::placement::TileQuery;
 
 /// Unit a: detached from its player's AI, enabled, commandable, deletable as its class.
 pub const EE_SCENARIO_WORLD_TASK_PREPARE: u32 = 140;
@@ -429,7 +429,7 @@ pub fn task_units_to_area<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     if let (Some(_), Some((unset, off))) = (h.object(object as i32), state) {
         let mut target = (0i64, 0i64);
         if !unset && !off {
-            let tiles = h.tiles(EE_SCENARIO_TILES_AREA, area as i32, 0, 0);
+            let tiles = h.tiles(TileQuery::Area(area as i32));
             // an area with no tiles (anchored to a unit that is gone) has no destination
             if tiles.is_empty() {
                 return;

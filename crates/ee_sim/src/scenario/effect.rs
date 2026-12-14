@@ -15,7 +15,7 @@ use crate::scenario::condition::{choose_player_recorded, shuffle};
 use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
-use crate::scenario::placement::EE_SCENARIO_TILES_AREA;
+use crate::scenario::placement::TileQuery;
 use crate::scenario::player::EE_SCENARIO_WRITE_SET_ATTRIBUTE;
 
 // ---- the world's reads ----
@@ -633,7 +633,7 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             let area = area_state(h, e.mPlaceArea);
             if e.mUsesPlaceArea && area.is_some() {
                 if area == Some((false, false)) {
-                    let mut tiles = h.tiles(EE_SCENARIO_TILES_AREA, e.mPlaceArea as i32, 0, 0);
+                    let mut tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
                     shuffle(h, &mut tiles);
                     if let Some(&(x, y)) = tiles.first() {
                         if can_cast(h, x as i64, y as i64, -1) {
@@ -671,7 +671,7 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 }
             }
             if e.mUsesPlaceArea && area_usable(h, e.mPlaceArea) {
-                let tiles = h.tiles(EE_SCENARIO_TILES_AREA, e.mPlaceArea as i32, 0, 0);
+                let tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
                 let mut seen = std::collections::BTreeSet::new();
                 for (x, y) in tiles {
                     for unit in h.tile_units(x, y) {
@@ -698,7 +698,7 @@ fn graphic_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     }
     if e.mUsesPlaceArea {
         if area_usable(h, e.mPlaceArea) {
-            let mut tiles = h.tiles(EE_SCENARIO_TILES_AREA, e.mPlaceArea as i32, 0, 0);
+            let mut tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
             if kind & EE_SCENARIO_GFX_WEATHER != 0 {
                 w(h, EE_SCENARIO_WORLD_GFX_WEATHER, &[0, 0, 0]);
                 for &(x, y) in &tiles {

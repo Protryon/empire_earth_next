@@ -1,6 +1,7 @@
 //! Reads may evaluate a condition or object, or advance the random stream.
 //! Keep each query in the same order as its caller's decision.
 
+use crate::scenario::placement::TileQuery;
 /// The inputs to a single scenario query. No query holds a world borrow.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum ScenarioRead {
@@ -102,8 +103,8 @@ pub trait Host {
     /// A read of two arguments.
     /// One write of a plan (`EE_SCENARIO_WRITE_*`) on player `player`.
     fn write(&mut self, _op: u32, _player: i32, _b: i64, _c: i64, _d: i64) {}
-    /// A tile list the world makes (`EE_SCENARIO_TILES_*`), in its order.
-    fn tiles(&mut self, _op: u32, _a: i32, _b: i32, _c: i32) -> Vec<(i32, i32)> {
+    /// A tile list the world makes (`TileQuery`), in its order.
+    fn tiles(&mut self, _op: TileQuery) -> Vec<(i32, i32)> {
         Vec::new()
     }
     /// Unit handles in tile-list order, isolated from any effects created during the walk.
@@ -233,9 +234,9 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         }
         crate::scenario::entry::write::<G>(&mut self.ctx, op, player, [b, c, d])
     }
-    fn tiles(&mut self, op: u32, a: i32, b: i32, c: i32) -> Vec<(i32, i32)> {
+    fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
         #[cfg(not(test))]
-        if op == crate::scenario::placement::EE_SCENARIO_TILES_AREA {
+        if let TileQuery::Area(a) = op {
             let area = self.call_world(crate::scenario::object_reads::EE_SCENARIO_WZ_AREA, [a as i64, 0, 0, 0, 0, 0]);
             if area == 0 {
                 return Vec::new();
@@ -247,7 +248,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
             .map(|[x, y]| (x, y))
             .collect();
         }
-        crate::scenario::object_reads::tiles(op, [a, b, c])
+        crate::scenario::object_reads::tiles(op)
     }
     fn world(&mut self, op: u32, args: [i64; 6]) -> i64 {
         let mut cpp = |op: u32, args: [i64; 6]| self.call_world(op, args);

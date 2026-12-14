@@ -10,6 +10,7 @@
 
 use crate::scenario::attribute::{EE_SCENARIO_OF_STATS, EE_SCENARIO_UNIT_VARIABLE};
 use crate::scenario::host::ScenarioRead;
+use crate::scenario::placement::TileQuery;
 
 /// `gWorld.GetUnit((uint32_t)a0)`; unit a0's `GetHitPoints()`, `mUnitClass->mIsTree`, `mComplexUnit != NULL`,
 /// `mComplexUnit->mPreviousPart != NULL`.
@@ -167,22 +168,21 @@ pub(super) fn chat_contains(mut needle: Vec<u8>, mut haystack: Vec<u8>) -> bool 
 }
 
 /// Produce a fresh list in the order emitted by each geometry query.
-pub(super) fn tiles(op: u32, [a, b, c]: [i32; 3]) -> Vec<(i32, i32)> {
-    use crate::scenario::placement::*;
+pub(super) fn tiles(op: TileQuery) -> Vec<(i32, i32)> {
     let list = match op {
-        EE_SCENARIO_TILES_SIDE => crate::units::uu_direct::square_ring(a, b, c, c, true),
-        EE_SCENARIO_TILES_CORNER => crate::units::uu_direct::ring_corners(0, a, b, c, c, true),
-        EE_SCENARIO_TILES_NEAR_POINT => {
+        TileQuery::Side(a, b, c) => crate::units::uu_direct::square_ring(a, b, c, c, true),
+        TileQuery::Corner(a, b, c) => crate::units::uu_direct::ring_corners(0, a, b, c, c, true),
+        TileQuery::NearPoint(a, b, distance) => {
             let mut list = Vec::new();
             // The live entry adds the capture note before invoking the geometry query.
-            let distance = f32::from_bits(c as u32);
+
             #[cfg(not(test))]
             crate::units::uu_ffi::tiles_near_point([a as f32, b as f32, 0.0], distance, &mut list);
             #[cfg(test)]
             crate::units::uu_tiles::tiles_near_point(a as f32, b as f32, distance, &mut list);
             list
         }
-        EE_SCENARIO_TILES_TOWN => {
+        TileQuery::Town(a, b) => {
             let Some(player) = crate::scenario::world_views::player_handle(a as i64) else { return Vec::new() };
             let points = crate::units::player_lists::with_player_town(player, b as u32 as usize, |town| {
                 crate::astar::area_ops::area_get_tiles(town, 0)
@@ -190,11 +190,11 @@ pub(super) fn tiles(op: u32, [a, b, c]: [i32; 3]) -> Vec<(i32, i32)> {
             .unwrap_or_default();
             return points.into_iter().map(|p| (p.x, p.y)).collect();
         }
-        EE_SCENARIO_TILES_CONTINENT => {
+        TileQuery::Continent(a) => {
             let points = crate::astar::world_view::registered().continent_tiles(a as u16, &[]).unwrap_or_default();
             return points.into_iter().map(|p| (p.x, p.y)).collect();
         }
-        _ => return Vec::new(),
+        TileQuery::Area(_) => return Vec::new(),
     };
     list.into_iter().map(|t| (t[0], t[1])).collect()
 }
@@ -222,14 +222,13 @@ mod tests {
 
     #[test]
     fn tile_queries_keep_geometry_order_without_sharing_a_scratch_list() {
-        use crate::scenario::placement::*;
         let mut expected = Vec::new();
         crate::units::uu_tiles::tiles_near_point(3., 4., 2.5, &mut expected);
         assert!(!expected.is_empty());
-        let near = tiles(EE_SCENARIO_TILES_NEAR_POINT, [3, 4, 2.5f32.to_bits() as i32]);
+        let near = tiles(TileQuery::NearPoint(3, 4, 2.5));
         assert_eq!(near, expected.into_iter().map(|[x, y]| (x, y)).collect::<Vec<_>>());
-        assert!(tiles(EE_SCENARIO_TILES_TOWN, [-1, 2, 0]).is_empty());
-        assert!(tiles(99, [0; 3]).is_empty());
+        assert!(tiles(TileQuery::Town(-1, 2)).is_empty());
+        assert!(tiles(TileQuery::Area(0)).is_empty());
     }
 
     #[test]

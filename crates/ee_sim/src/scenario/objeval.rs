@@ -13,6 +13,7 @@ use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::object::{accepts_class, EeScenarioObjectFilter};
 use crate::scenario::placement::near_unit;
+use crate::scenario::placement::TileQuery;
 
 /// The context object's `mUnits.clear()`.
 pub const EE_SCENARIO_WRITE_OBJ_CLEAR: u32 = 11;
@@ -210,8 +211,8 @@ impl<H: Host> Host for ObjectTable<H> {
     fn write(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {
         self.host.write(op, player, b, c, d)
     }
-    fn tiles(&mut self, op: u32, a: i32, b: i32, c: i32) -> Vec<(i32, i32)> {
-        self.host.tiles(op, a, b, c)
+    fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
+        self.host.tiles(op)
     }
 }
 
