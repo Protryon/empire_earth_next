@@ -14,73 +14,62 @@ use crate::scenario::placement::TileQuery;
 use crate::scenario::player::PlayerChange;
 use crate::scenario::world_route::WorldOp;
 
-// ---- the world's reads ----
-
-// ---- the object effects ----
-
-// ---- the player effects ----
-
-// ---- the media effects ----
-
-// ---- the game effects ----
-
-// ---- the AI effects ----
-
-// ---- the camera ----
-
-/// The unit values of [`WorldOp::Unit`].
-pub const EE_SCENARIO_UV_EXISTS: i64 = 0;
-/// `mComplexUnit != NULL`.
-pub const EE_SCENARIO_UV_COMPLEX: i64 = 1;
-pub const EE_SCENARIO_UV_HIT_POINTS: i64 = 2;
-/// `GetHitPoints() < GetStats()->mMaxHitPoints`.
-pub const EE_SCENARIO_UV_DAMAGED: i64 = 3;
-pub const EE_SCENARIO_UV_TILE_X: i64 = 4;
-pub const EE_SCENARIO_UV_TILE_Y: i64 = 5;
-/// `mTile != NULL`.
-pub const EE_SCENARIO_UV_ON_TILE: i64 = 6;
-/// `mPlayer->mPlayerID`.
-pub const EE_SCENARIO_UV_PLAYER: i64 = 7;
-/// `gWorld.GetPlayerIndex(GetPlayer())`.
-pub const EE_SCENARIO_UV_PLAYER_INDEX: i64 = 8;
-/// The class's unit type.
-pub const EE_SCENARIO_UV_TYPE: i64 = 9;
-/// The class's category.
-pub const EE_SCENARIO_UV_CATEGORY: i64 = 10;
-/// The complex unit's `GetCommandType()`.
-pub const EE_SCENARIO_UV_COMMAND: i64 = 11;
-pub const EE_SCENARIO_UV_DISABLED: i64 = 12;
-pub const EE_SCENARIO_UV_COMMANDABLE: i64 = 13;
-/// The class's `mIsDeletable`.
-pub const EE_SCENARIO_UV_CLASS_DELETABLE: i64 = 14;
-/// The class's `mIsWall`.
-pub const EE_SCENARIO_UV_WALL: i64 = 15;
-/// `GetGoal() != NULL`.
-pub const EE_SCENARIO_UV_HAS_GOAL: i64 = 16;
-/// The complex unit's `GetMaxAngularVelocity() > 0`.
-pub const EE_SCENARIO_UV_TURNS: i64 = 17;
-/// The class's `GetIsTree()`.
-pub const EE_SCENARIO_UV_TREE: i64 = 18;
-/// `GetUnitID()`.
-pub const EE_SCENARIO_UV_ID: i64 = 19;
-/// The container's id, -1 for none.
-pub const EE_SCENARIO_UV_CONTAINER: i64 = 20;
-/// The container's unit type.
-pub const EE_SCENARIO_UV_CONTAINER_TYPE: i64 = 21;
-/// The class's `mDomains & kMovementAir`.
-pub const EE_SCENARIO_UV_AIR: i64 = 22;
-/// The class's `IsLandBuilding()`.
-pub const EE_SCENARIO_UV_LAND_BUILDING: i64 = 23;
-/// The class's `IsTransport()`.
-pub const EE_SCENARIO_UV_TRANSPORT: i64 = 24;
-/// The class's `IsDropSite()`.
-pub const EE_SCENARIO_UV_DROP_SITE: i64 = 25;
-/// The class's `mGarrisonCapacity`.
-pub const EE_SCENARIO_UV_GARRISON: i64 = 26;
-/// `mIsDetachedFromAI`.
-pub const EE_SCENARIO_UV_DETACHED: i64 = 27;
-/// `GetNumCargoUnits()`.
-pub const EE_SCENARIO_UV_CARGO: i64 = 28;
+/// Unit properties queried by scenario effects and tasks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EffectUnitField {
+    Exists,
+    /// `mComplexUnit != NULL`.
+    Complex,
+    HitPoints,
+    /// `GetHitPoints() < GetStats()->mMaxHitPoints`.
+    Damaged,
+    TileX,
+    TileY,
+    /// `mTile != NULL`.
+    OnTile,
+    /// `mPlayer->mPlayerID`.
+    Player,
+    /// `gWorld.GetPlayerIndex(GetPlayer())`.
+    PlayerIndex,
+    /// The class's unit type.
+    Type,
+    /// The class's category.
+    Category,
+    /// The complex unit's `GetCommandType()`.
+    Command,
+    Disabled,
+    Commandable,
+    /// The class's `mIsDeletable`.
+    ClassDeletable,
+    /// The class's `mIsWall`.
+    Wall,
+    /// `GetGoal() != NULL`.
+    HasGoal,
+    /// The complex unit's `GetMaxAngularVelocity() > 0`.
+    Turns,
+    /// The class's `GetIsTree()`.
+    Tree,
+    /// `GetUnitID()`.
+    Id,
+    /// The container's id, -1 for none.
+    Container,
+    /// The container's unit type.
+    ContainerType,
+    /// The class's `mDomains & kMovementAir`.
+    Air,
+    /// The class's `IsLandBuilding()`.
+    LandBuilding,
+    /// The class's `IsTransport()`.
+    Transport,
+    /// The class's `IsDropSite()`.
+    DropSite,
+    /// The class's `mGarrisonCapacity`.
+    Garrison,
+    /// `mIsDetachedFromAI`.
+    Detached,
+    /// `GetNumCargoUnits()`.
+    Cargo,
+}
 
 /// [`WorldOp::Class`]'s bits.
 pub const EE_SCENARIO_CLASS_EXISTS: i64 = 1;
@@ -132,23 +121,23 @@ const ATTRIBUTE_CLASS_FIRST: u32 = 20;
 const NONE: u32 = u32::MAX;
 
 /// Unit `id`'s value `field`.
-pub(crate) fn unit<H: Host>(h: &mut H, id: i64, field: i64) -> i64 {
+pub(crate) fn unit<H: Host>(h: &mut H, id: i64, field: EffectUnitField) -> i64 {
     h.world(WorldOp::Unit(id, field))
 }
 
 /// Whether unit `id` exists (`gWorld.GetUnit(id) != NULL`).
 pub(crate) fn exists<H: Host>(h: &mut H, id: i64) -> bool {
-    unit(h, id, EE_SCENARIO_UV_EXISTS) != 0
+    unit(h, id, EffectUnitField::Exists) != 0
 }
 
 /// Whether unit `id` exists with a complex unit and hit points above 0 (the effects' "living unit").
 pub(crate) fn alive_complex<H: Host>(h: &mut H, id: i64) -> bool {
-    exists(h, id) && unit(h, id, EE_SCENARIO_UV_COMPLEX) != 0 && unit(h, id, EE_SCENARIO_UV_HIT_POINTS) > 0
+    exists(h, id) && unit(h, id, EffectUnitField::Complex) != 0 && unit(h, id, EffectUnitField::HitPoints) > 0
 }
 
 /// Unit `id`'s tile as (x, y).
 pub(crate) fn tile<H: Host>(h: &mut H, id: i64) -> (i64, i64) {
-    (unit(h, id, EE_SCENARIO_UV_TILE_X), unit(h, id, EE_SCENARIO_UV_TILE_Y))
+    (unit(h, id, EffectUnitField::TileX), unit(h, id, EffectUnitField::TileY))
 }
 
 /// An aircraft's category (an airplane or a planet spaceship).
@@ -543,7 +532,7 @@ fn graphic_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 } else {
                     None
                 };
-                let pair = kind & EE_SCENARIO_GFX_PAIR != 0 && unit(h, id, EE_SCENARIO_UV_COMPLEX) != 0;
+                let pair = kind & EE_SCENARIO_GFX_PAIR != 0 && unit(h, id, EffectUnitField::Complex) != 0;
                 match next {
                     Some(n) if pair || kind & EE_SCENARIO_GFX_MARCHING != 0 => {
                         h.world(WorldOp::GfxBetween(id, n));
@@ -582,17 +571,17 @@ fn freeze_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields, freeze: bool) {
         }
         if freeze {
             h.world(WorldOp::ClearGoals(id, 0));
-            let category = unit(h, id, EE_SCENARIO_UV_CATEGORY);
-            if flies(category) && unit(h, id, EE_SCENARIO_UV_COMMAND) != EE_SCENARIO_K_ACTION_IDLE {
+            let category = unit(h, id, EffectUnitField::Category);
+            if flies(category) && unit(h, id, EffectUnitField::Command) != EE_SCENARIO_K_ACTION_IDLE {
                 h.world(WorldOp::Action(id, EE_SCENARIO_K_ACTION_CIRCLE));
             } else if category == EE_SCENARIO_K_CATEGORY_GATE {
                 h.world(WorldOp::Action(id, EE_SCENARIO_K_ACTION_CLOSING));
-            } else if unit(h, id, EE_SCENARIO_UV_WALL) == 0 {
+            } else if unit(h, id, EffectUnitField::Wall) == 0 {
                 h.world(WorldOp::Action(id, EE_SCENARIO_K_ACTION_IDLE));
             }
             h.world(WorldOp::SetDeletable(id, 0));
         } else {
-            let deletable = unit(h, id, EE_SCENARIO_UV_CLASS_DELETABLE);
+            let deletable = unit(h, id, EffectUnitField::ClassDeletable);
             h.world(WorldOp::SetDeletable(id, deletable));
         }
         h.world(WorldOp::SetDisabled(id, freeze as i64));
@@ -608,7 +597,7 @@ fn kill_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) {
     let n = count(h, e.mObject);
     for i in 0..n {
         let id = unit_at(h, e.mObject, i);
-        if exists(h, id) && unit(h, id, EE_SCENARIO_UV_HIT_POINTS) > 0 {
+        if exists(h, id) && unit(h, id, EffectUnitField::HitPoints) > 0 {
             h.world(WorldOp::Kill(id, kill as i64));
         }
     }
@@ -625,15 +614,15 @@ fn set_units_owner<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     let mut units = Vec::new();
     for i in 0..n {
         let id = unit_at(h, e.mObject, i);
-        if exists(h, id) && unit(h, id, EE_SCENARIO_UV_HIT_POINTS) > 0 {
-            let farm = unit(h, id, EE_SCENARIO_UV_TYPE) == EE_SCENARIO_K_TYPE_FARM;
-            units.push((farm, unit(h, id, EE_SCENARIO_UV_ID) as u32, id));
+        if exists(h, id) && unit(h, id, EffectUnitField::HitPoints) > 0 {
+            let farm = unit(h, id, EffectUnitField::Type) == EE_SCENARIO_K_TYPE_FARM;
+            units.push((farm, unit(h, id, EffectUnitField::Id) as u32, id));
         }
     }
     // EESMUnitPriorityLess: non-farms first, then the higher id first (a total order: ids are unique)
     units.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
     for &(_, _, id) in &units {
-        if !exists(h, id) || unit(h, id, EE_SCENARIO_UV_HIT_POINTS) <= 0 {
+        if !exists(h, id) || unit(h, id, EffectUnitField::HitPoints) <= 0 {
             continue;
         }
         let player = choose_player_recorded(h, e.mNewOwner as i32, true, false).0;
@@ -656,9 +645,9 @@ fn face_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     for i in 0..n {
         let id = unit_at(h, e.mObject, i);
         if !alive_complex(h, id)
-            || (unit(h, id, EE_SCENARIO_UV_HAS_GOAL) != 0
-                && unit(h, id, EE_SCENARIO_UV_COMMAND) != EE_SCENARIO_K_ACTION_IDLE)
-            || unit(h, id, EE_SCENARIO_UV_TURNS) == 0
+            || (unit(h, id, EffectUnitField::HasGoal) != 0
+                && unit(h, id, EffectUnitField::Command) != EE_SCENARIO_K_ACTION_IDLE)
+            || unit(h, id, EffectUnitField::Turns) == 0
         {
             continue;
         }
@@ -693,7 +682,7 @@ fn set_class_name<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     if n > 0 {
         for i in 0..n {
             let id = unit_at(h, e.mObject, i);
-            if exists(h, id) && unit(h, id, EE_SCENARIO_UV_HIT_POINTS) > 0 {
+            if exists(h, id) && unit(h, id, EffectUnitField::HitPoints) > 0 {
                 h.world(WorldOp::RenameUnit(id));
             }
         }
@@ -727,7 +716,7 @@ fn set_units_stance<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
             1 => {
                 h.world(WorldOp::ClearQueue(id, 0));
-                let action = if flies(unit(h, id, EE_SCENARIO_UV_CATEGORY)) { 0x3f0 } else { 0x1388 };
+                let action = if flies(unit(h, id, EffectUnitField::Category)) { 0x3f0 } else { 0x1388 };
                 h.world(WorldOp::Action(id, action));
             }
             2 | 3 => {
@@ -761,8 +750,8 @@ fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     let id = unit_at(h, e.mObject, i);
                     if exists(h, id)
                         && (!f.mIsSelectOnMap
-                            || unit(h, id, EE_SCENARIO_UV_HIT_POINTS) > 0
-                            || unit(h, id, EE_SCENARIO_UV_TREE) != 0)
+                            || unit(h, id, EffectUnitField::HitPoints) > 0
+                            || unit(h, id, EffectUnitField::Tree) != 0)
                     {
                         h.world(WorldOp::ChangeUnit(id, attr, percent, amount, mode));
                     }
@@ -786,10 +775,10 @@ fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 let n = count(h, e.mObject);
                 for i in 0..n {
                     let id = unit_at(h, e.mObject, i);
-                    if !exists(h, id) || unit(h, id, EE_SCENARIO_UV_HIT_POINTS) <= 0 {
+                    if !exists(h, id) || unit(h, id, EffectUnitField::HitPoints) <= 0 {
                         continue;
                     }
-                    let target = (unit(h, id, EE_SCENARIO_UV_TYPE), unit(h, id, EE_SCENARIO_UV_PLAYER));
+                    let target = (unit(h, id, EffectUnitField::Type), unit(h, id, EffectUnitField::Player));
                     if !targets.contains(&target) {
                         targets.push(target);
                     }
@@ -949,7 +938,7 @@ pub fn script_camera<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         let units: Vec<i64> = (0..n).map(|i| unit_at(h, e.mLocationObject, i)).collect();
         let mut all = true;
         for &id in &units {
-            if !exists(h, id) || unit(h, id, EE_SCENARIO_UV_TYPE) != EE_SCENARIO_K_TYPE_CAMERA_OBJECT {
+            if !exists(h, id) || unit(h, id, EffectUnitField::Type) != EE_SCENARIO_K_TYPE_CAMERA_OBJECT {
                 all = false;
             }
         }

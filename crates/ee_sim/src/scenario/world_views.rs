@@ -245,47 +245,47 @@ impl UnitAnswer {
     }
 }
 
-/// `SMEUnitValue(id, field)` (`EE_SCENARIO_UV_*`). A missing source yields zero.
-fn unit_value(world: &crate::World, handle: u64, field: i64) -> Option<UnitAnswer> {
+/// `SMEUnitValue(id, field)`. A missing source yields zero.
+fn unit_value(world: &crate::World, handle: u64, field: EffectUnitField) -> Option<UnitAnswer> {
     let u = UnitView::from_world_handle(world, handle)?;
-    if field == EE_SCENARIO_UV_EXISTS {
+    if field == EffectUnitField::Exists {
         return Some(UnitAnswer::Value(1));
     }
     let c = u.complex_unit_in(world);
     let k = u.class_in(world);
     let container = |complex: UnitView| UnitView::from_world_id(world, complex.container_id()?);
     let value = match field {
-        EE_SCENARIO_UV_COMPLEX => c.is_some() as i64,
-        EE_SCENARIO_UV_HIT_POINTS => u.hit_points(),
-        EE_SCENARIO_UV_DAMAGED => (u.hit_points() < u.stats()?.max_hit_points()) as i64,
-        EE_SCENARIO_UV_TILE_X => u.tile_xy().0,
-        EE_SCENARIO_UV_TILE_Y => u.tile_xy().1,
-        EE_SCENARIO_UV_ON_TILE => u.tile_in(world).is_some() as i64,
-        EE_SCENARIO_UV_PLAYER => u.player_in(world).map_or(-1, |p| p.id() as i64),
-        EE_SCENARIO_UV_PLAYER_INDEX => {
+        EffectUnitField::Complex => c.is_some() as i64,
+        EffectUnitField::HitPoints => u.hit_points(),
+        EffectUnitField::Damaged => (u.hit_points() < u.stats()?.max_hit_points()) as i64,
+        EffectUnitField::TileX => u.tile_xy().0,
+        EffectUnitField::TileY => u.tile_xy().1,
+        EffectUnitField::OnTile => u.tile_in(world).is_some() as i64,
+        EffectUnitField::Player => u.player_in(world).map_or(-1, |p| p.id() as i64),
+        EffectUnitField::PlayerIndex => {
             return Some(UnitAnswer::PlayerIndex(u.player_in(world).map_or(0, |p| p.handle())))
         }
-        EE_SCENARIO_UV_TYPE => unit_type(k?),
-        EE_SCENARIO_UV_CATEGORY => k?.category() as i64,
-        EE_SCENARIO_UV_COMMAND => c?.command_type() as i64,
-        EE_SCENARIO_UV_DISABLED => c?.complex_fields().mIsDisabled as i64,
-        EE_SCENARIO_UV_COMMANDABLE => c?.complex_fields().mIsCommandable as i64,
-        EE_SCENARIO_UV_CLASS_DELETABLE => k?.unit_class().fields.mIsDeletable as i64,
-        EE_SCENARIO_UV_WALL => k?.wall() as i64,
-        EE_SCENARIO_UV_HAS_GOAL => (c?.goal_handle() != 0) as i64,
-        EE_SCENARIO_UV_TURNS => return Some(UnitAnswer::Turns(c?.handle())),
-        EE_SCENARIO_UV_TREE => k?.tree() as i64,
-        EE_SCENARIO_UV_ID => u.id() as i64,
-        EE_SCENARIO_UV_CONTAINER => id_or_none(container(c?)),
-        EE_SCENARIO_UV_CONTAINER_TYPE => unit_type(container(c?)?.class_in(world)?),
-        EE_SCENARIO_UV_AIR => domains(k?, kMovementAir as u8) as i64,
-        EE_SCENARIO_UV_LAND_BUILDING => k?.land_building() as i64,
-        EE_SCENARIO_UV_TRANSPORT => i64::from(k?.unit_class().fields.is_transport()),
-        EE_SCENARIO_UV_DROP_SITE => i64::from(k?.unit_class().fields.is_drop_site()),
-        EE_SCENARIO_UV_GARRISON => k?.unit_class().fields.mGarrisonCapacity as i64,
-        EE_SCENARIO_UV_DETACHED => c?.complex_fields().mIsDetachedFromAI as i64,
-        EE_SCENARIO_UV_CARGO => c?.cargo_len() as i64,
-        _ => 0,
+        EffectUnitField::Type => unit_type(k?),
+        EffectUnitField::Category => k?.category() as i64,
+        EffectUnitField::Command => c?.command_type() as i64,
+        EffectUnitField::Disabled => c?.complex_fields().mIsDisabled as i64,
+        EffectUnitField::Commandable => c?.complex_fields().mIsCommandable as i64,
+        EffectUnitField::ClassDeletable => k?.unit_class().fields.mIsDeletable as i64,
+        EffectUnitField::Wall => k?.wall() as i64,
+        EffectUnitField::HasGoal => (c?.goal_handle() != 0) as i64,
+        EffectUnitField::Turns => return Some(UnitAnswer::Turns(c?.handle())),
+        EffectUnitField::Tree => k?.tree() as i64,
+        EffectUnitField::Id => u.id() as i64,
+        EffectUnitField::Container => id_or_none(container(c?)),
+        EffectUnitField::ContainerType => unit_type(container(c?)?.class_in(world)?),
+        EffectUnitField::Air => domains(k?, kMovementAir as u8) as i64,
+        EffectUnitField::LandBuilding => k?.land_building() as i64,
+        EffectUnitField::Transport => i64::from(k?.unit_class().fields.is_transport()),
+        EffectUnitField::DropSite => i64::from(k?.unit_class().fields.is_drop_site()),
+        EffectUnitField::Garrison => k?.unit_class().fields.mGarrisonCapacity as i64,
+        EffectUnitField::Detached => c?.complex_fields().mIsDetachedFromAI as i64,
+        EffectUnitField::Cargo => c?.cargo_len() as i64,
+        EffectUnitField::Exists => 1,
     };
     Some(UnitAnswer::Value(value))
 }
