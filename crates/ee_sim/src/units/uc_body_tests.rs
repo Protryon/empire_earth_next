@@ -4,6 +4,11 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    pub frame: i64,
+    pub rot_time: i32,
+    pub ticks: Vec<TickCall>,
+    pub foundation_reads: Vec<u64>,
+    pub timers_at: usize,
     coords: [i32; 2],
     physics: bool,
     edits: Vec<(u64, UnitEdit)>,
@@ -35,6 +40,37 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn animation_frame(&mut self, _: u64) -> i64 {
+        self.frame
+    }
+    fn foundation(&mut self, unit: u64) -> bool {
+        self.foundation_reads.push(unit);
+        false
+    }
+    fn step_physics(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Physics(class, unit));
+    }
+    fn advance_orbitals(&mut self, unit: u64) {
+        self.ticks.push(TickCall::Orbitals(unit));
+    }
+    fn advance_camouflage(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Camouflage(class, unit));
+    }
+    fn advance_effects(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Effects(class, unit));
+    }
+    fn advance_rot(&mut self, unit: u64) -> i32 {
+        self.ticks.push(TickCall::Rot(unit));
+        self.rot_time
+    }
+    fn decay_resources(&mut self, unit: u64) {
+        self.ticks.push(TickCall::Resources(unit));
+    }
+    fn advance_combat_timers(&mut self, unit: u64) {
+        self.ticks.push(TickCall::CombatTimers(unit));
+        self.timers_at = self.log.len();
+    }
+
     fn physical_position(&mut self, unit: u64) -> [f32; 3] {
         assert_eq!(unit, 1);
         [1., 2., -1.]
@@ -133,21 +169,20 @@ fn building_production_counts_down_and_produces() {
 
 #[test]
 fn a_rotting_building_rots_its_parts() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_COMMAND_KIND, 0, 6002)
-        .answer(EE_UNITS_UC_UPDATE_ROTTING, 0, 900)
-        .answer(EE_UNITS_UC_NEXT_PART, 0, 2)
-        .answer(EE_UNITS_UC_NEXT_PART, 2, 3);
+    let mut h = Mock::default().answer(EE_UNITS_UC_COMMAND_KIND, 0, 6002).answer(EE_UNITS_UC_NEXT_PART, 0, 2).answer(
+        EE_UNITS_UC_NEXT_PART,
+        2,
+        3,
+    );
+    h.rot_time = 900;
     update_building(&mut h, 100, 1);
     assert_eq!(h.edits, [(2, UnitEdit::RottingTime(900)), (3, UnitEdit::RottingTime(900))]);
 }
 
 #[test]
 fn an_animal_fires_on_its_attack_frames() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_FRAME, 0, 12)
-        .answer(EE_UNITS_UC_COMMAND_TYPE, 0, 2021)
-        .with_coords(-10000, 0);
+    let mut h = Mock::default().answer(EE_UNITS_UC_COMMAND_TYPE, 0, 2021).with_coords(-10000, 0);
+    h.frame = 12;
     h.physics = true;
     update_animal(&mut h, 100, 1);
     // the animation (uc_anim.rs), then the attack frame's test, in place
@@ -156,8 +191,7 @@ fn an_animal_fires_on_its_attack_frames() {
         h.log.iter().position(|e| e.0 == crate::units::uc_anim::EE_UNITS_UC_PAUSED)
             < h.log.iter().position(|e| e.0 == crate::units::uc_anim::EE_UNITS_UC_ATTACK_FRAME_SET)
     );
-    assert_eq!(h.count(EE_UNITS_UC_PHYSICS_STEP), 0, "off the map");
-    assert_eq!(h.ops().last(), Some(&EE_UNITS_UC_UPDATE_DONE));
+    assert_eq!(h.ticks, [TickCall::Effects(100, 1), TickCall::CombatTimers(1)], "off-map animal skips physics");
 }
 
 #[test]

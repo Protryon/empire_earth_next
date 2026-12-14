@@ -13,7 +13,6 @@ use crate::units::uc_view::{Ctx, Kind};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
-use crate::units::cls_status_host::*;
 use crate::units::cu_small::*;
 use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
@@ -106,21 +105,6 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_PRODUCE_UNIT) => i64::from(ee_units_uc_produce(k, u, o, true)),
             (_, EE_UNITS_UC_PLAY_NO_EFFECT) => {
                 crate::units::cu_misc::play_effect(&mut crate::units::cu_body::game::Game::default(), unit, 100000);
-                0
-            }
-            (_, EE_UNITS_UC_UPDATE_ORBITALS) => {
-                update_orbitals(&mut crate::units::uc_body::game::Game::default(), unit);
-                0
-            }
-            (_, EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER) => {
-                ee_units_st_camouflage(class, unit);
-                0
-            }
-            (_, EE_UNITS_UC_UPDATE_EFFECTS) => {
-                done(ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE_EFFECTS, k, u, 0, 0, 0, 0.0))
-            }
-            (_, EE_UNITS_UC_UPDATE_RESOURCES_ROTTING) => {
-                crate::units::ucp_people::game::resources_rotting(unit);
                 0
             }
             (_, EE_UNITS_UC_SET_OWNER) => done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, o, u, 0, 0, 0.0, 0.0, 0.0)),

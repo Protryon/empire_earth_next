@@ -21,8 +21,6 @@ pub const EE_UNITS_UC_ANIMATION: i32 = 420;
 pub const EE_UNITS_UC_PAUSED: i32 = 421;
 /// `unit->mStats->mCanFireOverWalls`
 pub const EE_UNITS_UC_CAN_FIRE_OVER_WALLS: i32 = 425;
-/// `unit->IsFoundation()`
-pub const EE_UNITS_UC_IS_FOUNDATION: i32 = 426;
 /// `unit->mAnimationTime`
 pub const EE_UNITS_UC_ANIMATION_TIME: i32 = 427;
 /// `f[0] = class->GetMaxVelocity()`
@@ -249,10 +247,10 @@ fn animation_fields<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> EeUnitsAnimateIn {
     s.h.animation_model(s.unit, &mut i);
     i.can_fire_over_walls =
         if i.paused && i.loops && state == 8 { s.s(EE_UNITS_UC_CAN_FIRE_OVER_WALLS) != 0 } else { false };
-    i.foundation = if !i.paused && !i.loops { s.s(EE_UNITS_UC_IS_FOUNDATION) != 0 } else { false };
+    i.foundation = if !i.paused && !i.loops { s.h.foundation(s.unit) } else { false };
     i.tick_ms = s.s(EE_UNITS_UC_TICK_MS) as u32;
     i.time = s.s(EE_UNITS_UC_ANIMATION_TIME) as u32;
-    i.frame = s.s(EE_UNITS_UC_FRAME) as u32;
+    i.frame = s.h.animation_frame(s.unit) as u32;
     if !i.paused && i.speed_scaled {
         i.velocity = s.float(EE_UNITS_UC_GET_VELOCITY, 0, 0);
         i.max_velocity = s.float(EE_UNITS_UC_MAX_VELOCITY, 0, 0);
@@ -353,7 +351,7 @@ pub fn fire_on_attack_frame<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64
     let mut frames = EeUnitsAnimateIn { state: index as u32, ..Default::default() };
     s.h.animation_model(unit, &mut frames);
     let (first, last) = (frames.sound1_frame, frames.sound2_frame);
-    let old = s.s(EE_UNITS_UC_FRAME) as u32;
+    let old = s.h.animation_frame(s.unit) as u32;
     let frame = frame as u32;
     if s.s(EE_UNITS_UC_ANIMATION) as u32 == index as u32
         && arg != 0

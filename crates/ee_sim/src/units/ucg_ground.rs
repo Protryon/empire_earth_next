@@ -182,12 +182,12 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
 /// `UpdateResourceUnit(unit)`: a fish's orbitals; its resources rot, or a rotting unit counts its time down.
 pub fn update_resource_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    s.s(EE_UNITS_UC_UPDATE_ORBITALS);
+    s.h.advance_orbitals(unit);
     let command = s.s(EE_UNITS_UC_COMMAND_KIND);
     if command == ACTION_RESOURCES_ROTTING {
-        s.s(EE_UNITS_UC_UPDATE_RESOURCES_ROTTING);
+        s.h.decay_resources(unit);
     } else if command == ACTION_UNIT_ROTTING {
-        s.s(EE_UNITS_UC_UPDATE_ROTTING);
+        s.h.advance_rot(unit);
     }
 }
 

@@ -3,13 +3,18 @@
 //! the floats it writes from `floats`.
 
 use crate::units::uc_anim::UcRegions;
-use crate::units::uc_body::{UcHost, UnitEdit};
+use crate::units::uc_body::{TickCall, UcHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub frame: i64,
+    pub rot_time: i32,
+    pub ticks: Vec<TickCall>,
+    pub foundation_reads: Vec<u64>,
+    pub timers_at: usize,
     pub shots: crate::units::ucs_shots::fixture::Shots,
     pub regeneration: crate::combat::EeCombatRegenerateIn,
     pub regeneration_reads: Vec<u64>,
@@ -101,6 +106,10 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn with_frame(mut self, frame: i64) -> Self {
+        self.frame = frame;
+        self
+    }
     pub fn allocating(mut self, unit: u64) -> Self {
         self.new_unit = unit;
         self
@@ -245,6 +254,37 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn animation_frame(&mut self, _: u64) -> i64 {
+        self.frame
+    }
+    fn foundation(&mut self, unit: u64) -> bool {
+        self.foundation_reads.push(unit);
+        false
+    }
+    fn step_physics(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Physics(class, unit));
+    }
+    fn advance_orbitals(&mut self, unit: u64) {
+        self.ticks.push(TickCall::Orbitals(unit));
+    }
+    fn advance_camouflage(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Camouflage(class, unit));
+    }
+    fn advance_effects(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Effects(class, unit));
+    }
+    fn advance_rot(&mut self, unit: u64) -> i32 {
+        self.ticks.push(TickCall::Rot(unit));
+        self.rot_time
+    }
+    fn decay_resources(&mut self, unit: u64) {
+        self.ticks.push(TickCall::Resources(unit));
+    }
+    fn advance_combat_timers(&mut self, unit: u64) {
+        self.ticks.push(TickCall::CombatTimers(unit));
+        self.timers_at = self.log.len();
+    }
+
     fn new_location(&mut self, p: [f32; 3]) -> u64 {
         self.locations_3d.push(p);
         self.forced_move

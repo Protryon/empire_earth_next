@@ -8,7 +8,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -402,29 +401,29 @@ pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
         }
         t.frame
     } else {
-        let frame = s.s(EE_UNITS_UC_FRAME);
+        let frame = s.h.animation_frame(unit);
         if s.h.disabled(unit) && s.s(EE_UNITS_UC_HIT_POINTS) > 0 {
             return;
         }
-        if s.s(EE_UNITS_UC_IS_FOUNDATION) != 0 && s.s(EE_UNITS_UC_HIT_POINTS) > 0 && !s.h.moving(unit) {
+        if s.h.foundation(unit) && s.s(EE_UNITS_UC_HIT_POINTS) > 0 && !s.h.moving(unit) {
             return;
         }
         frame
     };
     if s.h.class_profile(s.class).physics && start.map_or_else(|| s.h.tile_coords(s.unit)[0] != -10000, |t| t.on_map) {
-        s.s(EE_UNITS_UC_PHYSICS_STEP);
+        s.h.step_physics(class, unit);
         s.h.turn_turrets(unit);
     }
-    s.s(EE_UNITS_UC_UPDATE_ORBITALS);
-    s.s(EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER);
-    s.h.uc_typed(UcTypedOp::CombatTimers { class, unit });
+    s.h.advance_orbitals(unit);
+    s.h.advance_camouflage(class, unit);
+    s.h.advance_combat_timers(unit);
     let attack = crate::units::uc_anim::animate(s.h, class, unit);
     crate::units::uc_body::refresh_sound(s.h, class, unit);
     let command = s.s(EE_UNITS_UC_COMMAND_KIND);
     if is_firing_command(command, true) {
         crate::units::uc_anim::fire_on_attack_frame(s.h, class, unit, attack, frame);
     } else if command == ACTION_UNIT_ROTTING {
-        s.s(EE_UNITS_UC_UPDATE_ROTTING);
+        s.h.advance_rot(unit);
     }
 }
 
@@ -433,15 +432,15 @@ pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
 /// Return true when the final operation is a conversion. No cleanup follows it.
 pub fn priest_update<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let mut s = st(h, class, unit);
-    let (frame, start) = UnitTick::remember(s.h, class, unit);
+    let (frame, start) = UnitTick::remember(s.h, unit);
     if s.h.class_profile(s.class).physics && start.map_or_else(|| s.h.tile_coords(s.unit)[0] != -10000, |t| t.on_map) {
-        s.s(EE_UNITS_UC_PHYSICS_STEP);
+        s.h.step_physics(class, unit);
         s.h.turn_turrets(unit);
-        s.s(EE_UNITS_UC_UPDATE_ORBITALS);
+        s.h.advance_orbitals(unit);
     }
-    s.s(EE_UNITS_UC_UPDATE_EFFECTS);
-    s.h.uc_typed(UcTypedOp::CombatTimers { class, unit });
-    s.s(EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER);
+    s.h.advance_effects(class, unit);
+    s.h.advance_combat_timers(unit);
+    s.h.advance_camouflage(class, unit);
     let attack = crate::units::uc_anim::animate(s.h, class, unit);
     crate::units::uc_body::refresh_sound(s.h, class, unit);
     if s.h.is_medic(class) {
@@ -454,7 +453,6 @@ pub fn priest_update<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: 
     if s.h.regenerates(unit) {
         crate::units::uc_anim::regenerate(s.h, class, unit);
     }
-    s.s(EE_UNITS_UC_UPDATE_DONE);
     s.h.regenerate_power(class, unit);
     let command = s.s(EE_UNITS_UC_COMMAND_KIND);
     if is_firing_command(command, false) {
@@ -464,7 +462,7 @@ pub fn priest_update<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: 
     } else if command == ACTION_RESOURCES_ROTTING {
         return false;
     } else if command == ACTION_UNIT_ROTTING {
-        s.s(EE_UNITS_UC_UPDATE_ROTTING);
+        s.h.advance_rot(unit);
     }
     if s.h.converting(unit) {
         s.h.edit_unit(unit, UnitEdit::ClearConversionStart);
