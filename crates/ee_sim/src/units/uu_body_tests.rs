@@ -479,3 +479,15 @@ fn adaptation_format_preserves_the_remaining_bytes() {
 fn an_upgrade_splits_into_its_category_and_level() {
     assert_eq!(split_upgrade(0x0003_0002), (3, 2));
 }
+
+#[test]
+fn passengers_transfer_last_first_with_the_receiving_player() {
+    let mut host = Mock::default()
+        .answer(EE_UNITS_UB_PLAYER_OF, NEW_UNIT, PLAYER as i64)
+        .sequence(EE_UNITS_UB_NUM_CARGO, UNIT, &[2, 2, 2, 1, 1, 0])
+        .answer_c(EE_UNITS_UB_UNLOAD_CARGO_AT, 1, 75)
+        .answer_c(EE_UNITS_UB_UNLOAD_CARGO_AT, 0, 47);
+    let mut transfers = Vec::new();
+    move_passengers(&mut host, NEW_UNIT, UNIT, |_, passenger, player| transfers.push((passenger, player)));
+    assert_eq!(transfers, [(75, PLAYER), (47, PLAYER)]);
+}

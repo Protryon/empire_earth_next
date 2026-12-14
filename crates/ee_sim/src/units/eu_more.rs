@@ -383,11 +383,14 @@ pub(super) fn allocate_unit(complex: bool, pooled: bool) -> u64 {
 pub(super) fn retire_unit(id: crate::ids::UnitId) {
     use crate::units::rec::with_units_mut;
     #[cfg(not(test))]
-    let Some(unit) = crate::units::rec::with_units(|units| units.handle_of(id)) else {
-        return;
-    };
+    let unit = crate::units::rec::unit_handle(Some(id));
     #[cfg(not(test))]
-    destroy(&mut game::Game, unit);
+    {
+        if unit == 0 {
+            return;
+        }
+        destroy(&mut game::Game, unit);
+    }
     let Some(valid) = with_units_mut(|units| {
         let record = units.get_mut(id)?;
         record.rts.mObjectKind.mValue = 0;

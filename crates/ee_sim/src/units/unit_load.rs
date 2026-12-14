@@ -65,33 +65,48 @@ impl<T, A: RecordAccess<T> + ?Sized> RecordAccess<T> for &mut A {
     }
 }
 
-struct ArenaRts(u64);
-impl RecordAccess<EeUnitsRtsUnitFields> for ArenaRts {
-    fn get_with<R>(&self, f: impl FnOnce(&EeUnitsRtsUnitFields) -> R) -> R {
-        crate::units::rec::with_unit(self.0, |u| f(&u.rts)).expect("live unit")
+/// Project a single block while the arena is borrowed. File IO and callbacks
+/// run between accesses and can replace the backing record.
+trait UnitBlock {
+    fn get(unit: &crate::world::Unit) -> &Self;
+    fn get_mut(unit: &mut crate::world::Unit) -> &mut Self;
+}
+
+impl UnitBlock for EeUnitsRtsUnitFields {
+    fn get(unit: &crate::world::Unit) -> &Self {
+        &unit.rts
     }
-    fn set_with(&mut self, f: impl FnOnce(&mut EeUnitsRtsUnitFields)) {
-        crate::units::rec::with_unit_mut(self.0, |u| f(&mut u.rts)).expect("live unit");
+    fn get_mut(unit: &mut crate::world::Unit) -> &mut Self {
+        &mut unit.rts
+    }
+}
+
+impl UnitBlock for EeUnitsUnitFields {
+    fn get(unit: &crate::world::Unit) -> &Self {
+        &unit.unit
+    }
+    fn get_mut(unit: &mut crate::world::Unit) -> &mut Self {
+        &mut unit.unit
+    }
+}
+
+impl UnitBlock for EeUnitsComplexUnitFields {
+    fn get(unit: &crate::world::Unit) -> &Self {
+        &unit.complex
+    }
+    fn get_mut(unit: &mut crate::world::Unit) -> &mut Self {
+        &mut unit.complex
     }
 }
 
 struct ArenaUnit(u64);
-impl RecordAccess<EeUnitsUnitFields> for ArenaUnit {
-    fn get_with<R>(&self, f: impl FnOnce(&EeUnitsUnitFields) -> R) -> R {
-        crate::units::rec::with_unit(self.0, |u| f(&u.unit)).expect("live unit")
-    }
-    fn set_with(&mut self, f: impl FnOnce(&mut EeUnitsUnitFields)) {
-        crate::units::rec::with_unit_mut(self.0, |u| f(&mut u.unit)).expect("live unit");
-    }
-}
 
-struct ArenaComplex(u64);
-impl RecordAccess<EeUnitsComplexUnitFields> for ArenaComplex {
-    fn get_with<R>(&self, f: impl FnOnce(&EeUnitsComplexUnitFields) -> R) -> R {
-        crate::units::rec::with_unit(self.0, |u| f(&u.complex)).expect("live unit")
+impl<T: UnitBlock> RecordAccess<T> for ArenaUnit {
+    fn get_with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+        crate::units::rec::with_unit(self.0, |unit| f(T::get(unit))).expect("live unit")
     }
-    fn set_with(&mut self, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
-        crate::units::rec::with_unit_mut(self.0, |u| f(&mut u.complex)).expect("live unit");
+    fn set_with(&mut self, f: impl FnOnce(&mut T)) {
+        crate::units::rec::with_unit_mut(self.0, |unit| f(T::get_mut(unit))).expect("live unit");
     }
 }
 
@@ -717,13 +732,13 @@ pub fn ee_units_unit_load(f: EeUnitsUnitSaveFn<'_>, unit_handle: u64, depth: i32
 /// [`ee_units_unit_load`] over a host.
 fn load_with<H: SaveHost>(host: &mut H, unit_handle: u64, depth: i32, inp: &EeUnitsUnitSaveIn) -> i32 {
     if depth < 1 {
-        return rts_load(host, ArenaRts(unit_handle));
+        return rts_load(host, ArenaUnit(unit_handle));
     }
-    let r = unit_load(host, ArenaRts(unit_handle), ArenaUnit(unit_handle));
+    let r = unit_load(host, ArenaUnit(unit_handle), ArenaUnit(unit_handle));
     if depth < 2 {
         return r;
     }
-    complex_load_rest(host, ArenaComplex(unit_handle), inp, r)
+    complex_load_rest(host, ArenaUnit(unit_handle), inp, r)
 }
 
 /// The maxima `EEComplexUnit::FinishLoad` turns the saved fractions back into amounts with (the unit's stats' and
