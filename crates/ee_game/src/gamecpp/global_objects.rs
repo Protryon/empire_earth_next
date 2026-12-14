@@ -32,7 +32,6 @@ pub const EE_GAME_SIZE_gTechTree: usize = 88;
 pub const EE_GAME_SIZE_gPathManager: usize = 16;
 pub const EE_GAME_SIZE_gContinentManager: usize = 136;
 pub const EE_GAME_SIZE_gGameState: usize = 1680;
-pub const EE_GAME_SIZE_gAEManager: usize = 64;
 pub const EE_GAME_SIZE_gAmbientSoundManager: usize = 128;
 pub const EE_GAME_SIZE_gCampaignAOCRoman: usize = 8;
 pub const EE_GAME_SIZE_gCampaignAOCPacific: usize = 8;
@@ -92,7 +91,6 @@ ee_objects! {
     gPathManager: EE_GAME_SIZE_gPathManager;
     gContinentManager: EE_GAME_SIZE_gContinentManager;
     gGameState: EE_GAME_SIZE_gGameState;
-    gAEManager: EE_GAME_SIZE_gAEManager;
     gAmbientSoundManager: EE_GAME_SIZE_gAmbientSoundManager;
     gCampaignAOCRoman: EE_GAME_SIZE_gCampaignAOCRoman;
     gCampaignAOCPacific: EE_GAME_SIZE_gCampaignAOCPacific;
@@ -597,8 +595,6 @@ pub(crate) unsafe fn init_globals() {
     (*st).mChecksum = Box::into_raw(Box::new(ee_base::error::checksum::EeErrorChecksum::new(true)));
     crate::gamecpp::state::ee_gamecpp_state_init(st.cast());
 
-    // The global symbol supplies the legacy manager identity only.
-    crate::screens::ae_direct::reset_manager();
     crate::gamecpp::ambient_io::init_game();
 
     for (slot, text) in [
@@ -631,7 +627,6 @@ fn class_of(object: &str) -> &'static str {
         "gViewport" => "GEViewport",
         "gWorld" => "EEWorld",
         "gTechTree" => "EETechTree",
-        "gAEManager" => "EEAEManager",
         "gAmbientSoundManager" => "EEAmbientSoundManager",
         _ => "",
     }
@@ -655,7 +650,7 @@ mod tests {
 
     #[test]
     fn symbols_and_counts() {
-        assert_eq!(OBJECTS.len(), 24);
+        assert_eq!(OBJECTS.len(), 23);
         assert!(!OBJECTS.iter().any(|o| o.0 == "gMultiplayerString"));
         assert_eq!(REFS.len(), 20);
         assert!(REFS.iter().all(|r| r.0 != "gGameStateIsMultiplayer"));

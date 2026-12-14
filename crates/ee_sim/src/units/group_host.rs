@@ -344,7 +344,7 @@ impl GroupHost for GameGroups {
         map.edit(|m| m.tile_runs = runs);
     }
     fn area_effect_radius(&mut self, template: i64) -> f32 {
-        (crate::host::game().ee_screens_aem_template_radius)(template as u32)
+        crate::world::game_hooks::area_records().template_radius(template as u32)
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
         with_player(player, |p| crate::units::player_units::player_unit_handles(p, false)).unwrap_or_default()

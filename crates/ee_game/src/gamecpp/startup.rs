@@ -1261,10 +1261,7 @@ fn load_unit_set(f: *mut c_void) -> i32 {
 }
 fn load_area_effect(f: *mut c_void) -> i32 {
     #[cfg(not(test))]
-    return crate::screens::civ_whole_ffi::ee_screens_aes_load_templates(
-        super::global_objects::gAEManager.as_mut_ptr().cast(),
-        f,
-    );
+    return crate::screens::civ_whole_ffi::ee_screens_aes_load_templates(f);
     #[cfg(test)]
     {
         let _ = f;

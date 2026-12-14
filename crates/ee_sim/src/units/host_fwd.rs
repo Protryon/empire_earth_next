@@ -597,7 +597,31 @@ pub(in crate::units) fn cu(
 
     // Gather inputs before taking the mutable borrow. Height and class tests
     // may call back into the game, including other edits of the same unit.
+    use crate::tech::area_effect::UnitEffectList;
+    // The legacy assignment clears the destination before reading the source.
+    // Both lists are the same, so it leaves the other unit's list empty.
+    let edit_unit = match op {
+        EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS | EE_UNITS_CU_SELF_ASSIGN_AFFECTING => a,
+        _ => unit,
+    };
     let edit = match op {
+        EE_UNITS_CU_AREA_EFFECTS_ADD => {
+            let effect = crate::ids::AreaEffectHandle::from_raw(a as usize).expect("live area effect");
+            crate::world::game_hooks::area_records().effects.retain(effect.raw());
+            Some(UnitEdit::AddGeneratedEffect(effect))
+        }
+        EE_UNITS_CU_AFFECTING_CLEAR
+        | EE_UNITS_CU_SELF_ASSIGN_AFFECTING
+        | EE_UNITS_CU_AREA_EFFECTS_CLEAR
+        | EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS => {
+            let kind = if matches!(op, EE_UNITS_CU_AFFECTING_CLEAR | EE_UNITS_CU_SELF_ASSIGN_AFFECTING) {
+                UnitEffectList::Affecting
+            } else {
+                UnitEffectList::Generated
+            };
+            crate::tech::area_records::release_list(edit_unit, kind);
+            Some(UnitEdit::ClearReleasedEffects(kind))
+        }
         EE_UNITS_CU_T_PM_SET_XY => Some(UnitEdit::Position(f[0], f[1], None)),
         EE_UNITS_CU_T_PM_SET_XYZ => Some(UnitEdit::Position(f[0], f[1], Some(f[2]))),
         EE_UNITS_CU_T_PM_SET_TILE_SCALE => {
@@ -657,7 +681,7 @@ pub(in crate::units) fn cu(
         _ => None,
     };
     if let Some(edit) = edit {
-        crate::units::uc_body::apply_unit_edit(unit, edit);
+        crate::units::uc_body::apply_unit_edit(edit_unit, edit);
         return Some(0);
     }
 
@@ -674,7 +698,6 @@ pub(in crate::units) fn cu(
             u.physical_model.built_volumes = None;
         });
     };
-    use crate::tech::area_effect::UnitEffectList;
     let affecting_item =
         |idx: usize| with_unit(unit, |u| u.complex.mAffectingAreaEffects.items()[idx]).expect("live effect owner");
     let area_item = |idx: usize| with_unit(unit, |u| u.complex.mAreaEffects.items()[idx]).expect("live effect owner");
@@ -729,44 +752,21 @@ pub(in crate::units) fn cu(
         EE_UNITS_CU_FANATICISM_FIELDS => {
             graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32) as i64
         }
-        EE_UNITS_CU_AFFECTING_CLEAR => {
-            (crate::host::game().ee_screens_ael_clear)(unit as usize, UnitEffectList::Affecting);
-            0
-        }
-        EE_UNITS_CU_AREA_EFFECTS_CLEAR => {
-            (crate::host::game().ee_screens_ael_clear)(unit as usize, UnitEffectList::Generated);
-            0
-        }
         EE_UNITS_CU_AREA_EFFECT_RADIUS => {
-            i64::from((crate::host::game().ee_screens_ae_radius)(area_item(b as usize).raw()).to_bits())
+            i64::from(crate::world::game_hooks::area_records().radius(area_item(b as usize).raw()).to_bits())
         }
         EE_UNITS_CU_AFFECTING_REMOVED_FROM => {
             (crate::host::game().ee_screens_ae_removed_from)(affecting_item(b as usize).raw(), unit as usize);
             0
         }
         EE_UNITS_CU_AFFECTING_CHECKSUM => {
-            (crate::host::game().ee_screens_ae_checksum)(affecting_item(b as usize)) as i64
+            crate::world::game_hooks::area_records().checksum(affecting_item(b as usize)) as i64
         }
-        EE_UNITS_CU_AREA_EFFECT_CHECKSUM => (crate::host::game().ee_screens_ae_checksum)(area_item(b as usize)) as i64,
-        EE_UNITS_CU_AREA_EFFECTS_ADD => {
-            (crate::host::game().ee_screens_ael_add)(
-                unit as usize,
-                crate::ids::AreaEffectHandle::from_raw(a as usize).expect("live area effect"),
-            );
-            0
+        EE_UNITS_CU_AREA_EFFECT_CHECKSUM => {
+            crate::world::game_hooks::area_records().checksum(area_item(b as usize)) as i64
         }
         EE_UNITS_CU_EFFECT_DEREFERENCE => {
             (crate::host::game().ee_screens_ae_dereference)(crate::ids::AreaEffectHandle::from_raw(a as usize));
-            0
-        }
-        // The legacy assignment clears the destination before reading the
-        // source. With identical lists that means the result is empty.
-        EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS => {
-            (crate::host::game().ee_screens_ael_clear)(a as usize, UnitEffectList::Generated);
-            0
-        }
-        EE_UNITS_CU_SELF_ASSIGN_AFFECTING => {
-            (crate::host::game().ee_screens_ael_clear)(a as usize, UnitEffectList::Affecting);
             0
         }
         // the effects
@@ -1125,11 +1125,9 @@ pub(in crate::units) fn cu(
             crate::units::rec::with_units_mut(|units| units.set_gathering(unit, op == EE_UNITS_CU_ADD_RESOURCE_USER));
             0
         }
-        EE_UNITS_CU_CREATE_AREA_EFFECT => (crate::host::game().ee_screens_aem_create)(
-            (crate::host::game().g_ae_manager)() as usize,
-            b as i32 as u32 as u64,
-            unit as usize,
-        ) as i64,
+        EE_UNITS_CU_CREATE_AREA_EFFECT => {
+            (crate::host::game().ee_screens_aem_create)(b as i32 as u32 as u64, unit as usize) as i64
+        }
         EE_UNITS_CU_UNLOAD_BUTTONS | EE_UNITS_CU_LOAD_BUTTONS | EE_UNITS_CU_PART_LOAD_BUTTONS => {
             let target = if op == EE_UNITS_CU_PART_LOAD_BUTTONS { a } else { unit };
             let media = if op == EE_UNITS_CU_UNLOAD_BUTTONS {
@@ -1635,13 +1633,6 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
         crate::units::dop_repair::EE_UNITS_DOP_IS_AUTO_WAYPOINT_GOAL => {
             let goal = goal_cast(a, K::kGoalLocation);
             i64::from(goal != 0 && goal_calls::ee_units_location_goal_of(goal).auto_waypoint)
-        }
-        crate::units::dop_repair::EE_UNITS_DOP_AREA_EFFECTS_CLEAR => {
-            (crate::host::game().ee_screens_ael_clear)(
-                unit as usize,
-                crate::tech::area_effect::UnitEffectList::Generated,
-            );
-            0
         }
         // EEFindLoadedGhost(b): the unit made for the ghost, when it is a complex unit
         crate::units::dop_repair::EE_UNITS_DOP_FIND_LOADED_GHOST => find_loaded_ghost(b as u32) as i64,
@@ -2251,7 +2242,7 @@ pub(in crate::units) fn ub(
         }
         EE_UNITS_UB_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
         EE_UNITS_UB_MARK_AREA_EFFECTS => {
-            (crate::host::game().ee_screens_ael_mark_dirty)(a as usize);
+            crate::world::game_hooks::area_records().mark_generated_dirty(a);
             0
         }
         EE_UNITS_UB_NUM_PENDING => crate::units::rec::with_player_ref(a, |pl| {

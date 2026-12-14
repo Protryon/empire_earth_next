@@ -22,21 +22,6 @@ pub fn ee_screens_ael_add(unit: usize, effect: AreaEffectHandle) {
     ae_direct::ael_add(EffectList(unit, UnitEffectList::Generated), effect)
 }
 
-pub fn ee_screens_ael_clear(unit: usize, kind: UnitEffectList) {
-    ae_direct::clear(EffectList(unit, kind))
-}
-
-pub fn ee_screens_ae_checksum(effect: AreaEffectHandle) -> i32 {
-    crate::screens::civ_direct::aec_checksum(effect.raw()) as i32
-}
-
-/// Copy the fields before resolving the owner, which queries the world.
-pub fn ee_screens_ae_dump(effect: AreaEffectHandle) -> String {
-    let fields = obj::fields(effect.raw());
-    let owner = fields.mUnit.map(|owner| crate::screens::civ_direct::aes_unit_id(owner.raw()) as u32);
-    obj::dump_text(&fields, owner)
-}
-
 /// `AppliedTo(unit)` (the shim list's `aem_applied_to`).
 pub fn ee_screens_ae_applied_to(effect: usize, unit: usize) {
     obj::applied(&mut Ffi, effect, unit, false)
@@ -54,18 +39,6 @@ pub fn ee_screens_ae_covers(effect: usize, player: u64, unit: usize, x: f32, y: 
 /// `GetStrength` (`ael_strength`).
 pub fn ee_screens_ae_strength(effect: usize) -> i64 {
     obj::strength(&mut Ffi, effect) as i64
-}
-
-pub fn ee_screens_ae_level(effect: usize) -> i64 {
-    obj::level(&mut Ffi, effect) as i64
-}
-
-pub fn ae_kind(effect: usize) -> i32 {
-    obj::kind(effect)
-}
-
-pub fn ae_max_level(effect: usize) -> i32 {
-    obj::max_level(&mut Ffi, effect)
 }
 
 pub fn ee_screens_ae_radius(effect: usize) -> f32 {
@@ -86,11 +59,6 @@ pub fn ee_screens_ae_modify(effect: usize, kind: i32, value: i32, out: &mut i32)
         }
         None => false,
     }
-}
-
-/// `MarkDirty` (`ael_mark_dirty`).
-pub fn ee_screens_ae_mark_dirty(effect: usize) {
-    obj::mark_dirty(effect)
 }
 
 /// `Recount(arg)` (`ael_recount`; the argument unread).
@@ -125,8 +93,8 @@ pub fn ee_screens_ae_affects_player_reversed(effect: usize, player: i64, other: 
     obj::template_affects(&mut Ffi, t, player as i32, other as u32 as i32 as i32, true)
 }
 
-pub fn ee_screens_aem_tick(manager: usize, elapsed: f32) {
-    obj::manager_tick(&mut Ffi, manager, elapsed)
+pub fn ee_screens_aem_tick(elapsed: f32) {
+    obj::manager_tick(&mut Ffi, ae_direct::aem_manager(), elapsed)
 }
 
 pub fn ee_screens_aem_clear(manager: usize) {
@@ -137,13 +105,13 @@ pub fn ee_screens_aem_clear_effects(manager: usize) {
     obj::clear_effects(&mut Ffi, manager)
 }
 
-pub fn ee_screens_aem_create(manager: usize, index: u64, unit: usize) -> usize {
-    obj::create(&mut Ffi, manager, index, unit)
+pub fn ee_screens_aem_create(index: u64, unit: usize) -> usize {
+    obj::create(&mut Ffi, ae_direct::aem_manager(), index, unit)
 }
 
 /// `LoadTemplateMedia(index)` / `UnloadTemplateMedia(index)` (`load` false).
-pub fn ee_screens_aem_template_media(manager: usize, index: u64, load: bool) {
-    obj::template_media(&mut Ffi, manager, index, load)
+pub fn ee_screens_aem_template_media(index: u64, load: bool) {
+    obj::template_media(&mut Ffi, ae_direct::aem_manager(), index, load)
 }
 
 /// `EEUnitAreaEffectList::KeepStrongest`.

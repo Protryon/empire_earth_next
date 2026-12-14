@@ -319,7 +319,7 @@ pub mod game {
                 EE_UNITS_CU_DUMP_AFFECTING | EE_UNITS_CU_DUMP_AREA_EFFECT => {
                     let effects=if op==EE_UNITS_CU_DUMP_AFFECTING {&self.affecting} else {&self.generated};
                     let Some(&item) = effects.get(b as usize) else {return 0;};
-                    put(&(crate::host::game().ee_screens_ae_dump)(item))
+                    put(&crate::world::game_hooks::area_records().dump(item))
                 }
                 EE_UNITS_CU_DUMP_GOAL => {
                     let goal = crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);

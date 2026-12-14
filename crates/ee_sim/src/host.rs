@@ -12,7 +12,6 @@ use std::ffi::{c_void, CStr};
 use std::sync::OnceLock;
 
 use crate::ids::{AreaEffectHandle, AreaOwnerHandle};
-use crate::tech::area_effect::UnitEffectList;
 use ee_base::math::types::Ge3DPoint;
 
 /// The game's functions (each field names the symbol it replaced).
@@ -37,15 +36,8 @@ pub struct GameHost {
     pub base_player_save: fn(usize, u32, u32, usize) -> i32,
     pub explore_unseen: fn(u64),
     pub ee_screens_civm_has_power: fn(usize, i32) -> bool,
-    pub ee_screens_ae_radius: fn(usize) -> f32,
     pub ee_screens_ae_recount: fn(usize, f32),
-    pub ee_screens_ae_level: fn(usize) -> i64,
-    pub ee_screens_ae_kind: fn(usize) -> i32,
-    pub ee_screens_ae_max_level: fn(usize) -> i32,
-    pub ee_screens_ae_mark_dirty: fn(usize),
     pub ee_gamecpp_tech_tree_player: fn(usize) -> *mut c_void,
-    pub ee_screens_aem_has_area_effect: fn(i32, i32, i32, i32) -> bool,
-    pub ee_screens_aem_template_radius: fn(u32) -> f32,
     pub ee_scenariocpp_host_read: fn(u32, i32, i32, i32, i32) -> i64,
     pub ee_scenariocpp_host_world: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_y: fn(crate::scenario::entry::EeScenarioYCtx<'_>, u32, &[i64; 6]) -> i64,
@@ -82,10 +74,6 @@ pub struct GameHost {
     pub ee_gamecpp_fx_place_track_decal: fn(*mut c_void),
     pub ee_gamecpp_mx_sight: fn(*mut c_void, *mut c_void, f32, f32, f32, bool, bool),
     pub ee_screens_ae_dereference: fn(Option<AreaEffectHandle>),
-    pub ee_screens_ael_add: fn(usize, AreaEffectHandle),
-    pub ee_screens_ael_clear: fn(usize, UnitEffectList),
-    pub ee_screens_ae_checksum: fn(AreaEffectHandle) -> i32,
-    pub ee_screens_ae_dump: fn(AreaEffectHandle) -> String,
     pub goal_dump: fn(usize) -> String,
     pub ee_screens_ae_removed_from: fn(usize, usize),
     pub ee_screens_ael_keep_strongest: fn(usize),
@@ -104,16 +92,15 @@ pub struct GameHost {
     pub ee_gamecpp_minimap_count_cell: fn(i32, i32, bool),
     /// the area-effect list's modifiers, a new area effect of the manager (screens)
     pub ee_screens_ael_apply_modifiers: fn(usize, i32, i32) -> i32,
-    pub ee_screens_aem_create: fn(usize, u64, usize) -> usize,
+    pub ee_screens_aem_create: fn(u64, usize) -> usize,
     /// the camera's units cleared (gamecpp camera_io.rs), a doppelganger's minimap dot (gamecpp minimap.rs)
     pub ee_screenscpp_camera_clear_unit_a: fn(),
     pub ee_screenscpp_camera_clear_unit_b: fn(),
     pub ee_gamecpp_minimap_doppelganger: fn(crate::ids::DoppelgangerId, i32, i32, bool, bool),
     /// `gUserInterface`'s once-only icon bar post (screens ui_objects_ffi.rs; its record is the class's only base)
     pub ee_screens_ui_post_icon_bar_once: fn(),
-    /// the area-effect list's dirty mark (screens), a player's pending unit (rts units.rs), the physics' unit
+    /// A player's pending unit (rts units.rs), the physics' unit
     /// swap queue (physics.rs)
-    pub ee_screens_ael_mark_dirty: fn(usize),
     pub ee_physics_queue_unit_swap: fn(*mut c_void, *mut c_void, *mut c_void),
     /// `RTSWorld::FlushQueuedPlacements` (rts world)
     pub ee_rts_world_flush_queued_placements: fn(),
@@ -171,7 +158,7 @@ pub struct GameHost {
     pub ee_rts_world_add_unit_entry: fn(u64, u64),
     pub upgrade_database: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
     pub upgrade_buttons: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
-    pub ee_screens_aem_template_media: fn(usize, u64, bool),
+    pub ee_screens_aem_template_media: fn(u64, bool),
     pub editor_unit_under_mouse: fn() -> i32,
     pub insurance_notice: fn(u64, &[u8]),
     /// Model parts copied into the caller's pending graphic, before the old angles are applied.
@@ -202,8 +189,6 @@ pub struct GameHost {
     pub preload_post: fn(PreloadPost),
     /// Whether the game has a user interface to receive event notifications.
     pub ui_exists: fn() -> bool,
-    /// `gAEManager` (the object)
-    pub g_ae_manager: fn() -> *mut u8,
 }
 
 /// Payload for `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b).

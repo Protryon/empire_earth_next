@@ -22,14 +22,14 @@ use ee_sim::world::{UnitView, WorldRead, WorldView};
 
 use crate::gamecpp::{h, O};
 use crate::screens::area_effect_obj;
-use crate::screens::area_effect_store::{EFFECTS, TEMPLATES};
 use crate::screens::game_cpp::{EeScreensShimULongOut, Ffi};
+use ee_sim::world::game_hooks::area_records;
 
 // ---- the objects
 
 /// `new EEAreaEffect(template)`: the object (one reference), then its constructor's body.
 pub(crate) fn aem_effect_new(t: usize) -> usize {
-    let effect = EFFECTS.insert(AreaEffectHead {
+    let effect = area_records().effects.insert(AreaEffectHead {
         count: EeAreaEffectCount { mReferenceCount: 1 },
         fields: EeAreaEffectFields::default(),
     });
@@ -39,12 +39,12 @@ pub(crate) fn aem_effect_new(t: usize) -> usize {
 
 /// An effect's `Dereference()`: at the last one, its destructor's body, then the object freed.
 pub(crate) fn effect_dereference(effect: usize) {
-    EFFECTS.release(effect, || area_effect_obj::destroy(&mut Ffi, effect));
+    area_records().effects.release(effect, || area_effect_obj::destroy(&mut Ffi, effect));
 }
 
 /// `new EEAreaEffectTemplate`: the object (one reference), then its constructor's body.
 pub(crate) fn aes_template_new() -> usize {
-    let t = TEMPLATES.insert(AreaEffectTemplateHead {
+    let t = area_records().templates.insert(AreaEffectTemplateHead {
         count: EeAreaEffectCount { mReferenceCount: 1 },
         fields: EeAreaEffectTemplateFields::default(),
         links: EeAreaEffectTemplateLinks::default(),
@@ -55,36 +55,38 @@ pub(crate) fn aes_template_new() -> usize {
 
 /// `t->Reference()`.
 pub(crate) fn ae_template_reference(t: usize) {
-    TEMPLATES.retain(t);
+    area_records().templates.retain(t);
 }
 
 /// `t->Dereference()`: at the last one, its destructor's body, then the object freed.
 pub(crate) fn ae_template_dereference(t: usize) {
-    TEMPLATES.release(t, || area_effect_obj::template_destroy(&mut Ffi, t));
+    area_records().templates.release(t, || area_effect_obj::template_destroy(&mut Ffi, t));
 }
 
 pub(crate) fn aet_set_effect(t: usize, effect: usize) {
-    TEMPLATES.update(t, |template| template.links.mGraphicEffect = AreaGraphicHandle::from_raw(effect));
+    area_records().templates.update(t, |template| template.links.mGraphicEffect = AreaGraphicHandle::from_raw(effect));
 }
 
 pub(crate) fn aet_set_effect18(t: usize, effect: usize) {
-    TEMPLATES.update(t, |template| template.links.mGraphicEffect18 = AreaGraphicHandle::from_raw(effect));
+    area_records()
+        .templates
+        .update(t, |template| template.links.mGraphicEffect18 = AreaGraphicHandle::from_raw(effect));
 }
 
 pub(crate) fn aet_set_media(t: usize, media: usize) {
-    TEMPLATES.update(t, |template| template.links.mMedia = AreaMediaHandle::from_raw(media));
+    area_records().templates.update(t, |template| template.links.mMedia = AreaMediaHandle::from_raw(media));
 }
 
 pub(crate) fn ael_t_effect(t: usize) -> usize {
-    TEMPLATES.read(t, |template| AreaGraphicHandle::opt_raw(template.links.mGraphicEffect))
+    area_records().templates.read(t, |template| AreaGraphicHandle::opt_raw(template.links.mGraphicEffect))
 }
 
 pub(crate) fn ael_t_effect18(t: usize) -> usize {
-    TEMPLATES.read(t, |template| AreaGraphicHandle::opt_raw(template.links.mGraphicEffect18))
+    area_records().templates.read(t, |template| AreaGraphicHandle::opt_raw(template.links.mGraphicEffect18))
 }
 
 pub(crate) fn ael_t_media(t: usize) -> usize {
-    TEMPLATES.read(t, |template| AreaMediaHandle::opt_raw(template.links.mMedia))
+    area_records().templates.read(t, |template| AreaMediaHandle::opt_raw(template.links.mMedia))
 }
 
 // ---- the lists (`UReferenceContainer<EEAreaEffect*>`'s members)
@@ -107,7 +109,7 @@ pub(crate) fn ael_at(list: EffectList, index: usize) -> usize {
 }
 
 pub(crate) fn ael_add(list: EffectList, effect: AreaEffectHandle) {
-    EFFECTS.retain(effect.raw());
+    area_records().effects.retain(effect.raw());
     edit_list(list, |list| list.items.push(effect));
 }
 
@@ -127,7 +129,7 @@ pub(crate) fn clear(list: EffectList) {
 
 pub(crate) fn ael_replace(list: EffectList, kept: EeAreaEffectList) {
     for effect in &kept.items {
-        EFFECTS.retain(effect.raw());
+        area_records().effects.retain(effect.raw());
     }
     clear(list);
     edit_list(list, |list| *list = kept);
@@ -158,20 +160,16 @@ pub(crate) fn aem_affecting_add(unit: usize, effect: usize) {
     ael_add(EffectList(unit, UnitEffectList::Affecting), effect);
 }
 
-/// `&gAEManager` (its storage is Rust's: gamecpp global_objects.rs).
+/// Stable identity used by the remaining template and media passes.
 pub(crate) fn aem_manager() -> usize {
-    crate::gamecpp::global_objects::gAEManager.as_mut_ptr() as usize
-}
-
-static MANAGER: std::sync::LazyLock<Mutex<EeAreaEffectManagerFields>> = std::sync::LazyLock::new(Default::default);
-
-pub(crate) fn reset_manager() {
-    *MANAGER.lock().unwrap() = Default::default();
+    std::sync::Arc::as_ptr(&area_records()) as usize
 }
 
 fn with_manager<R>(m: usize, f: impl FnOnce(&mut EeAreaEffectManagerFields) -> R) -> R {
-    assert_eq!(m, aem_manager());
-    f(&mut MANAGER.lock().unwrap())
+    let records = area_records();
+    assert_eq!(m, std::sync::Arc::as_ptr(&records) as usize);
+    let mut manager = records.manager.lock().unwrap();
+    f(&mut manager)
 }
 
 pub(crate) fn aem_effects_count(m: usize) -> usize {
@@ -195,7 +193,7 @@ pub(crate) fn aem_effects_erase(m: usize) {
 }
 
 pub(crate) fn aem_effects_add(m: usize, effect: usize) {
-    EFFECTS.retain(effect);
+    area_records().effects.retain(effect);
     with_manager(m, |manager| {
         manager.mEffects.items.push(AreaEffectHandle::from_raw(effect).expect("live area effect"))
     });
@@ -447,7 +445,7 @@ pub(crate) fn aeh_continent() -> i32 {
 
 /// The effect's owner's player (`gWorld.mPlayers[effect->mPlayer]`).
 fn effect_player(effect: usize) -> u64 {
-    let id = EFFECTS.read(effect, |e| e.fields.mPlayer);
+    let id = area_records().effects.read(effect, |e| e.fields.mPlayer);
     let t = token();
     usize::try_from(id).ok().and_then(|i| WorldView::global(&t).and_then(|w| w.player(i))).map_or(0, |p| p.handle())
 }

@@ -2290,6 +2290,10 @@ pub(crate) fn dop_view(
                     RecordEdit::Unit(UnitEdit::TurretAngle(b as usize, f32::from_bits(c as u32)))
                 }
                 EE_UNITS_DOP_SET_WEAPON_TAG_POINT => RecordEdit::Unit(UnitEdit::WeaponTag(b as i32 as u32)),
+                EE_UNITS_DOP_AREA_EFFECTS_CLEAR => {
+                    crate::tech::area_records::release_list(unit, crate::tech::area_effect::UnitEffectList::Generated);
+                    RecordEdit::Unit(UnitEdit::ClearReleasedEffects)
+                }
                 EE_UNITS_DOP_SET_NUM_AREA_EFFECTS => RecordEdit::Unit(UnitEdit::AreaEffects(b as u32)),
                 EE_UNITS_DOP_SET_ROTTING_AWAY_TIME => RecordEdit::Unit(UnitEdit::RottingTime(b as i32)),
                 EE_UNITS_DOP_SET_RESOURCE_AMOUNT => RecordEdit::Unit(UnitEdit::Resource(b as i32)),

@@ -3,6 +3,7 @@
 //! to the explicit APIs. Optional queries can use [`try_with_world`] before registration.
 
 use crate::app::capture::Recording;
+use crate::tech::area_records::AreaRecords;
 use std::cell::{Cell, RefCell, RefMut};
 use std::panic::Location;
 use std::sync::{Arc, OnceLock};
@@ -12,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 pub enum ReadRequest<'a> {
     State(&'a mut dyn FnMut(&crate::World)),
     Recording(&'a mut Option<Arc<Recording>>),
+    Areas(&'a mut Option<Arc<AreaRecords>>),
 }
 
 pub type WorldReadHook = fn(&'static Location<'static>, ReadRequest<'_>);
@@ -91,6 +93,25 @@ pub(super) fn hooks() -> Option<&'static GameHooks> {
     HOOKS.get().map(|(game, _)| game)
 }
 
+/// The live simulation's area effect records, independent of the unit arena borrow.
+/// Test sessions use the same owner as their units.
+#[track_caller]
+pub fn area_records() -> Arc<AreaRecords> {
+    if let Some(game) = hooks() {
+        let mut owner = None;
+        (game.world_read)(Location::caller(), ReadRequest::Areas(&mut owner));
+        return owner.expect("game must supply its area records");
+    }
+    #[cfg(any(test, feature = "test-world"))]
+    {
+        TEST_WORLD.with(WorldAccess::areas)
+    }
+    #[cfg(not(any(test, feature = "test-world")))]
+    {
+        panic!("game world unavailable, use WorldAccess::areas for standalone simulations")
+    }
+}
+
 /// Legacy producers that do not yet receive a recording explicitly use the
 /// same host read boundary as other simulation queries. Skip the lock entirely
 /// when capture is disabled. Never hold the world lock across a stream write.
@@ -124,6 +145,7 @@ thread_local! {
 /// world. A nested call must fail before it can observe the borrowed state.
 pub struct WorldAccess {
     recording: Arc<Recording>,
+    areas: Arc<AreaRecords>,
     world: RefCell<crate::World>,
     caller: Cell<&'static Location<'static>>,
 }
@@ -132,6 +154,7 @@ impl WorldAccess {
     pub fn new(world: crate::World) -> Self {
         Self {
             recording: Arc::clone(&world.recording),
+            areas: Arc::clone(&world.area_records),
             world: RefCell::new(world),
             caller: Cell::new(Location::caller()),
         }
@@ -140,6 +163,12 @@ impl WorldAccess {
     /// Clone the session handle, leaving the game-state borrow untouched.
     pub fn recording(&self) -> Arc<Recording> {
         Arc::clone(&self.recording)
+    }
+
+    /// The area tables have their own synchronization. They stay accessible
+    /// during final release, which can run inside unit teardown.
+    pub fn areas(&self) -> Arc<AreaRecords> {
+        Arc::clone(&self.areas)
     }
 
     /// Read this owner directly, without consulting registered hooks.
