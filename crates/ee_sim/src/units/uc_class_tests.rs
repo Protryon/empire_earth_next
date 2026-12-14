@@ -66,8 +66,7 @@ fn classes_are_built_by_category_and_linked() {
         .answer(EE_UNITS_UC_NEW_CLASS, 20)
         .answer(EE_UNITS_UC_CLASS_AT, 20)
         .sequence(EE_UNITS_UC_RECORD_RELATED, &[0, 3]);
-    create_unit_classes(&mut h);
-    assert_eq!(h.count(EE_UNITS_UC_DB_LOAD), 1);
+    create_unit_classes(&mut h, Ok(()));
     assert!(!h.has(EE_UNITS_UC_VERIFY));
     assert_eq!(h.args(EE_UNITS_UC_TABLE_ASSIGN), [(0, 901, 0)]);
     // the building category's model 8; an unknown category registers no class
@@ -82,9 +81,9 @@ fn classes_are_built_by_category_and_linked() {
 #[test]
 fn class_creation_stops_before_allocating_when_the_db_read_fails() {
     for failure in [5710, 5713] {
-        let mut h = Mock::default().answer(EE_UNITS_UC_DB_LOAD, failure);
-        create_unit_classes(&mut h);
-        assert_eq!(h.args(EE_UNITS_UC_VERIFY), [(0, 0, failure)]);
+        let mut h = Mock::default();
+        create_unit_classes(&mut h, Err(failure));
+        assert_eq!(h.args(EE_UNITS_UC_VERIFY), [(0, 0, i64::from(failure))]);
         assert!(!h.has(EE_UNITS_UC_TABLE_ASSIGN));
     }
 }
@@ -187,4 +186,14 @@ fn class_construction_keeps_research_and_names_through_registration() {
     assert_eq!(ClassOp::Technology(1).apply(&mut table, handle), None);
     table.clear();
     assert_eq!(ClassOp::Count.apply(&mut table, handle), None);
+}
+
+#[test]
+fn script_name_uses_the_class_copy_encoding_and_ignores_padding() {
+    let mut row = ClassRow([0; ee_data::tables::EE_DATA_OBJECT_RECORD]);
+    let start = core::mem::offset_of!(ee_data::tables::DbUnitClass, mAIScriptName);
+    row.0[start..start + 6].copy_from_slice(b"A\xffB\0CD");
+    assert_eq!(row.script_name(), "A\u{fffd}B");
+    row.0[start..start + 52].fill(b'z');
+    assert_eq!(row.script_name(), "z".repeat(52));
 }
