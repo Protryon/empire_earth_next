@@ -14,15 +14,10 @@ use crate::units::cu_life::*;
 use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
 // ---- the statements (`op`; `a` an object)
-/// unit `a`'s `EEAttackUnitCast(GetGoal())` (0: none)
-pub const EE_UNITS_CU_ATTACK_GOAL_OF: i32 = 700;
-/// attack goal `a`'s `GetAttackTarget() == this`
-pub const EE_UNITS_CU_ATTACK_TARGET_IS_THIS: i32 = 701;
+
 /// unit `a`'s `IsInReach(this)`
 pub const EE_UNITS_CU_IN_REACH_OF: i32 = 702;
 
-/// unit `a`'s `EEAttackGroundCast(GetGoal())` (0: none)
-pub const EE_UNITS_CU_GROUND_GOAL_OF: i32 = 706;
 /// ground attack goal `a`'s `GetGroundTarget()`'s x, y (b 0, 1; its bits)
 pub const EE_UNITS_CU_GROUND_TARGET: i32 = 707;
 
@@ -30,8 +25,7 @@ pub const EE_UNITS_CU_GROUND_TARGET: i32 = 707;
 pub const EE_UNITS_CU_CARGO_DEREFERENCE_AT: i32 = 709;
 /// `LinkPart(a)`
 pub const EE_UNITS_CU_LINK_PART_TO: i32 = 710;
-/// `gWorld.DeactivateUnit(this)`
-pub const EE_UNITS_CU_DEACTIVATE_THIS: i32 = 711;
+
 /// `mGoalQueues[b].mGoals.size() <= c || ...` the goal at c is not `a` any more
 pub const EE_UNITS_CU_GOAL_CHANGED: i32 = 715;
 /// `mGoalQueues[b].mGoals[c]`
@@ -41,29 +35,19 @@ pub const EE_UNITS_CU_GOAL_REPLACE: i32 = 717;
 
 /// `AddBuildTarget((EEUnit*)a)`
 pub const EE_UNITS_CU_ADD_BUILD_TARGET_UNIT: i32 = 720;
-/// the sight can move: `mPlayer != NULL && mPlayer->mSaveVisMap == true && GetLineOfSight() > 0.0f &&
-/// gSightUpdatesEnabled`
-pub const EE_UNITS_CU_SIGHT_READY: i32 = 721;
+
 /// `SightOn(b, c)`
 pub const EE_UNITS_CU_SIGHT_ON: i32 = 722;
 /// `SightOff(b, c)`
 pub const EE_UNITS_CU_SIGHT_OFF: i32 = 723;
 /// `EEMoveSightCircle(f[0], f[1], f[2], f[3], GetLineOfSight(), mPlayer)`
 pub const EE_UNITS_CU_MOVE_SIGHT_CIRCLE: i32 = 724;
-/// complex unit `a`'s `mIsDisabled && !IsProtected()`
-pub const EE_UNITS_CU_UNIT_DISABLED_UNPROTECTED: i32 = 725;
-/// `EEUnitClassOfKind<EE_CLASS_KIND_GATE>(GetUnitClass())->IsSidePart(this)`
-pub const EE_UNITS_CU_GATE_IS_SIDE_PART: i32 = 726;
-
-/// `IsFoundation()`
-pub const EE_UNITS_CU_IS_FOUNDATION_NOW: i32 = 730;
 
 /// `GetUnitClass()->mProjectileClass`
 pub const EE_UNITS_CU_PROJECTILE_CLASS: i32 = 732;
 /// the scratch destination `= GE3DPoint((float)b, (float)c, gWorld.mMap->GetTile(b, c)->mHeight)`
 pub const EE_UNITS_CU_SET_DESTINATION: i32 = 733;
-/// `EEApproachAttachPoint(this, the scratch point = GE3DPoint(0.0f, 0.0f, 0.0f))`
-pub const EE_UNITS_CU_APPROACH_ATTACH: i32 = 734;
+
 /// `GetPosition(the scratch position = GE3DPoint(0.0f, 0.0f, 0.0f))`
 pub const EE_UNITS_CU_GET_POSITION: i32 = 735;
 
@@ -71,32 +55,19 @@ pub const EE_UNITS_CU_GET_POSITION: i32 = 735;
 pub const EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE: i32 = 738;
 /// `gContinentManager.CanGetTo(this, b, c)`
 pub const EE_UNITS_CU_CAN_GET_TO: i32 = 739;
-/// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`
-pub const EE_UNITS_CU_IS_SPACE_MAP: i32 = 740;
-/// `gContinentManager.GetContinent(this, kAIPathNonSpace)`
-pub const EE_UNITS_CU_CONTINENT_NON_SPACE: i32 = 741;
+
 /// `gContinentManager.GetContinent(EETileCoordinate(b, c), kAIPathNonSpace)`
 pub const EE_UNITS_CU_TILE_CONTINENT_NON_SPACE: i32 = 742;
 
-/// `gContinentManager.GetContinentAt(unit a)`
-pub const EE_UNITS_CU_CONTINENT_AT: i32 = 745;
-
-/// continent `a`'s `GetCategory()`
-pub const EE_UNITS_CU_CONTINENT_CATEGORY: i32 = 747;
-/// `gMapWidth`, `gMapHeight` (b 0, 1)
-pub const EE_UNITS_CU_MAP_SIZE: i32 = 748;
 /// `gContinentManager.GetContinentID(b, c)`
 pub const EE_UNITS_CU_CONTINENT_ID: i32 = 749;
-/// `gContinentManager.GetContinentByID(b)`
-pub const EE_UNITS_CU_CONTINENT_BY_ID: i32 = 750;
 
 /// `mTile`
 pub const EE_UNITS_CU_TILE_POINTER: i32 = 756;
 
 /// `MoveTo(b, c, a != 0)`
 pub const EE_UNITS_CU_MOVE_TO_UPDATE: i32 = 758;
-/// `mWaypoints.size()`
-pub const EE_UNITS_CU_WAYPOINT_COUNT: i32 = 759;
+
 /// `GetNextWaypointPoint(the point f = GE3DPoint(0.0f, 0.0f, 0.0f))`
 pub const EE_UNITS_CU_NEXT_WAYPOINT_POINT: i32 = 760;
 /// `SetHeight(GetUnitClass()->GetHeightAt(this, the point f))`
@@ -111,10 +82,6 @@ pub const EE_UNITS_CU_SET_ANIMATION_STATE: i32 = 764;
 /// `GetStats()->mAreaEffectTemplates[b]`
 pub const EE_UNITS_CU_STATS_AREA_TEMPLATE: i32 = 771;
 
-/// `gCivPowersManager.HasPower(GetPlayer(), kCivPowerParatroopers)`
-pub const EE_UNITS_CU_HAS_PARATROOPERS: i32 = 773;
-/// `GetQueuedGoal(b)`
-pub const EE_UNITS_CU_QUEUED_GOAL: i32 = 774;
 /// `QueueGoal(goal a, b)`
 pub const EE_UNITS_CU_QUEUE_GOAL: i32 = 775;
 /// `mAreaEffects.GetSize()`
@@ -124,8 +91,7 @@ pub const EE_UNITS_CU_AREA_EFFECT_RADIUS: i32 = 777;
 
 /// `mCloaked = gPhysics->mGameTime + gWorldTable.GetLongValue(kWorldFanaticism)`
 pub const EE_UNITS_CU_START_FANATICISM: i32 = 785;
-/// `gWorldTable.GetFloatValue(kWorldFanaticism)` (its bits)
-pub const EE_UNITS_CU_FANATICISM_COST: i32 = 786;
+
 /// `SetHitPoints(b)`
 pub const EE_UNITS_CU_SET_HIT_POINTS: i32 = 787;
 
@@ -143,11 +109,6 @@ pub const EE_UNITS_CU_AFFECTING_REMOVED_FROM: i32 = 806;
 /// `gEffectManager->DestroyEffect(mConversionEffect)`
 pub const EE_UNITS_CU_DESTROY_CONVERSION_EFFECT: i32 = 808;
 
-/// `ee_units_pg_reference(a)`
-pub const EE_UNITS_CU_PATROL_REFERENCE: i32 = 817;
-
-/// `gWorldTable.GetFloatValue(kWorldReloadTimeRandomRange)`, `GetFloatValue2(...)` (b 0, 1; its bits)
-pub const EE_UNITS_CU_RELOAD_RANGE: i32 = 821;
 /// `gPhysics->GetRandom(the floats of the bits b, c)` (its bits)
 pub const EE_UNITS_CU_RANDOM_BETWEEN: i32 = 822;
 
@@ -240,9 +201,6 @@ impl<H: CuHost + ?Sized> S<'_, H> {
     fn obj(&mut self, op: i32) -> u64 {
         self.q(op) as u64
     }
-    fn float(&mut self, op: i32) -> f32 {
-        f32::from_bits(self.q(op) as u32)
-    }
 }
 
 fn bits(v: f32) -> i64 {
@@ -261,9 +219,9 @@ pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
     if last == 0 {
         return 0;
     }
-    let attack = s.qa(EE_UNITS_CU_ATTACK_GOAL_OF, last) as u64;
+    let attack = s.h.attack_goal_of(s.unit, last) as u64;
     if attack != 0 {
-        if s.qa(EE_UNITS_CU_ATTACK_TARGET_IS_THIS, attack) != 0
+        if s.h.attack_target_is_this(s.unit, attack)
             && s.qa(EE_UNITS_CU_IN_REACH_OF, last) != 0
             && (s.h.read_record(s.unit, Query::Class(ClassField::ShootsHigh)) != 0
                 || (s.h.read_record(s.unit, Query::FiresOverWalls) != 0)
@@ -272,10 +230,10 @@ pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
             return last;
         }
     } else {
-        let ground = s.qa(EE_UNITS_CU_GROUND_GOAL_OF, last) as u64;
+        let ground = s.h.ground_goal_of(s.unit, last) as u64;
         if ground != 0 {
-            let dx = s.float(EE_UNITS_CU_LOCATION_X) - float(s.qab(EE_UNITS_CU_GROUND_TARGET, ground, 0));
-            let dy = s.float(EE_UNITS_CU_LOCATION_Y) - float(s.qab(EE_UNITS_CU_GROUND_TARGET, ground, 1));
+            let dx = s.h.location_x(s.unit) - float(s.qab(EE_UNITS_CU_GROUND_TARGET, ground, 0));
+            let dy = s.h.location_y(s.unit) - float(s.qab(EE_UNITS_CU_GROUND_TARGET, ground, 1));
             let radius = float(s.h.read_peer(s.unit, last, Query::AreaEffect));
             if dx * dx + dy * dy <= radius * radius {
                 return last;
@@ -284,7 +242,7 @@ pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
     }
     let last = s.h.read_record(s.unit, Query::LastAttacker) as u64;
     if last != 0 {
-        s.qa(EE_UNITS_CU_DEREFERENCE, last);
+        s.h.dereference(s.unit, last);
     }
     s.h.write_record(s.unit, Change::Link(Link::LastAttacker, 0));
     s.h.read_record(s.unit, Query::LastAttacker) as u64
@@ -306,16 +264,16 @@ pub fn replace_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
         let container = s.h.read_peer(s.unit, new, Query::Container) as u64;
         if container != unit {
             if container != 0 {
-                s.qa(EE_UNITS_CU_DEREFERENCE, container);
+                s.h.dereference(s.unit, container);
             }
             s.h.write_peer(s.unit, new, Change::Link(Link::Container, s.unit));
-            s.q(EE_UNITS_CU_REFERENCE_THIS);
+            s.h.reference_unit(s.unit);
         }
         break;
     }
     if s.h.read_record(s.unit, Query::PreviousPart) as u64 == old {
         s.qa(EE_UNITS_CU_LINK_PART_TO, new);
-        s.q(EE_UNITS_CU_DEACTIVATE_THIS);
+        s.h.deactivate_this(s.unit);
     }
 }
 
@@ -370,7 +328,7 @@ pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u6
 pub fn sight_moved<H: CuHost + ?Sized>(h: &mut H, unit: u64, ox: i64, oy: i64, nx: i64, ny: i64) {
     let s = &mut S { h, unit };
     let large = s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) > 1;
-    if !s.yes(EE_UNITS_CU_SIGHT_READY) {
+    if !s.h.sight_ready(s.unit) {
         return;
     }
     if ox == OFF_MAP {
@@ -409,10 +367,10 @@ pub fn is_passable_by<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> b
             }
             carrier = previous;
         }
-        if carrier != 0 && s.qa(EE_UNITS_CU_UNIT_DISABLED_UNPROTECTED, carrier) != 0 {
+        if carrier != 0 && s.h.unit_disabled_unprotected(s.unit, carrier) {
             return false;
         }
-        if s.yes(EE_UNITS_CU_GATE_IS_SIDE_PART) {
+        if s.h.gate_is_side_part(s.unit) {
             return false;
         }
         let command = if s.h.read_record(s.unit, Query::HasCommand) != 0 { s.q(EE_UNITS_CU_COMMAND_KIND) } else { 0 };
@@ -428,7 +386,7 @@ pub fn is_passable_by<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> b
             }
         }
     } else if s.h.read_record(s.unit, Query::Class(ClassField::BlocksTile)) != 0
-        && !s.yes(EE_UNITS_CU_IS_FOUNDATION_NOW)
+        && !s.h.is_foundation_now(s.unit)
         && s.h.read_record(s.unit, Query::HitPoints) > 0
     {
         return false;
@@ -442,10 +400,10 @@ pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y
     if s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
         return s.qbc(EE_UNITS_CU_CAN_GET_TO, x, y) == 0;
     }
-    s.yes(EE_UNITS_CU_IS_SPACE_MAP)
+    s.h.is_space_map(s.unit)
         && s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_SPACE == 0
         && s.h.read_record(s.unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_SPACE_TURRET
-        && s.q(EE_UNITS_CU_CONTINENT_NON_SPACE) != s.qbc(EE_UNITS_CU_TILE_CONTINENT_NON_SPACE, x, y)
+        && s.h.continent_non_space(s.unit) != s.qbc(EE_UNITS_CU_TILE_CONTINENT_NON_SPACE, x, y)
 }
 
 /// `IsOnOtherContinentThan(other)`: whether another unit is on another continent (space docks and turrets by their
@@ -460,7 +418,7 @@ pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, othe
     let kind = s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType));
     if kind == UNIT_TYPE_SPACE_DOCK || kind == UNIT_TYPE_SPACE_TURRET || kind == UNIT_TYPE_ORBITAL_SPACE_STATION {
         let planet = s.h.read_peer(s.unit, other, Query::Planet);
-        return s.q(EE_UNITS_CU_CONTINENT_NON_SPACE) != planet;
+        return s.h.continent_non_space(s.unit) != planet;
     }
     true
 }
@@ -482,7 +440,7 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
                 return false;
             }
             let s = &mut S { h, unit };
-            s.q(EE_UNITS_CU_APPROACH_ATTACH);
+            s.h.approach_attach(s.unit);
             let mut from = [0.0f32; 4];
             s.h.cu(EE_UNITS_CU_GET_POSITION, unit, 0, 0, 0, &mut from);
             if !s.h.ballistic_pitch(unit, [from[0], from[1], from[2]], [to[0], to[1], to[2]]) {
@@ -510,11 +468,11 @@ pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, rang
     if u == 0 {
         u = unit;
     }
-    let continent = s.qa(EE_UNITS_CU_CONTINENT_AT, u) as u64;
+    let continent = s.h.continent_at(s.unit, u) as u64;
     let size = s.h.read_peer(s.unit, u, Query::Class(ClassField::TileSize));
     let mut result = (s.h.read_peer(s.unit, u, Query::TileX), s.h.read_peer(s.unit, u, Query::TileY));
     let flag = i64::from(land);
-    if size > 1 && (continent == 0 || s.qa(EE_UNITS_CU_CONTINENT_CATEGORY, continent) != flag) {
+    if size > 1 && (continent == 0 || s.h.continent_category(s.unit, continent) != flag) {
         let end_x = s.h.read_record(s.unit, Query::TileX) + size + range;
         let end_y = s.h.read_record(s.unit, Query::TileY) + size + range;
         let mut x = s.h.read_record(s.unit, Query::TileX) - range;
@@ -522,15 +480,15 @@ pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, rang
             let mut y = s.h.read_record(s.unit, Query::TileY) - range;
             while y < end_y {
                 // `(unsigned long)x < gMapWidth`
-                if (x as u32 as u64) >= s.qb(EE_UNITS_CU_MAP_SIZE, 0) as u32 as u64
-                    || (y as u32 as u64) >= s.qb(EE_UNITS_CU_MAP_SIZE, 1) as u32 as u64
+                if (x as u32 as u64) >= s.h.map_size(s.unit, 0) as u32 as u64
+                    || (y as u32 as u64) >= s.h.map_size(s.unit, 1) as u32 as u64
                 {
                     y += 1;
                     continue;
                 }
                 let id = s.qbc(EE_UNITS_CU_CONTINENT_ID, x, y);
-                let other = if id != 0 { s.qb(EE_UNITS_CU_CONTINENT_BY_ID, id) as u64 } else { 0 };
-                if other == 0 || s.qa(EE_UNITS_CU_CONTINENT_CATEGORY, other) != flag {
+                let other = if id != 0 { s.h.continent_by_id(s.unit, id) as u64 } else { 0 };
+                if other == 0 || s.h.continent_category(s.unit, other) != flag {
                     y += 1;
                     continue;
                 }
@@ -587,8 +545,8 @@ pub(super) fn find_nearest_town_with_capture<H: CuHost + ?Sized>(
 pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update: bool) {
     let s = &mut S { h, unit };
     let old_tile = s.obj(EE_UNITS_CU_TILE_POINTER);
-    let tx = s.qb(EE_UNITS_CU_UM_FLOOR, bits(x));
-    let ty = s.qb(EE_UNITS_CU_UM_FLOOR, bits(y));
+    let tx = s.h.floor_coordinate(s.unit, x);
+    let ty = s.h.floor_coordinate(s.unit, y);
     let moved = (s.h.read_record(s.unit, Query::Collidable) != 0)
         && (tx != s.h.read_record(s.unit, Query::TileX) || ty != s.h.read_record(s.unit, Query::TileY));
     s.qabc(EE_UNITS_CU_MOVE_TO_UPDATE, u64::from(update), tx, ty);
@@ -597,7 +555,7 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
         crate::units::cu_body::find_contacts(s.h, unit);
     }
     if old_tile != s.obj(EE_UNITS_CU_TILE_POINTER)
-        && s.q(EE_UNITS_CU_WAYPOINT_COUNT) != 0
+        && s.h.waypoint_count(s.unit) != 0
         && (s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0
             || s.h.read_record(s.unit, Query::Class(ClassField::UnitType)) == UNIT_TYPE_SP15_SPACE_FIGHTER)
     {
@@ -653,16 +611,16 @@ pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         if template <= 0 {
             continue;
         }
-        let effect = s.qb(EE_UNITS_CU_CREATE_AREA_EFFECT, template) as u64;
+        let effect = s.h.create_area_effect(s.unit, template) as u64;
         s.qa(EE_UNITS_CU_AREA_EFFECTS_ADD, effect);
-        s.qa(EE_UNITS_CU_EFFECT_DEREFERENCE, effect);
+        s.h.effect_dereference(s.unit, effect);
         s.h.write_record(s.unit, Change::Field(Field::CountEffect));
     }
 }
 
 /// The squadron queues: 1..3, 1..4 with the paratroopers power.
 fn last_squadron<H: CuHost + ?Sized>(s: &mut S<'_, H>) -> i64 {
-    if s.yes(EE_UNITS_CU_HAS_PARATROOPERS) {
+    if s.h.has_paratroopers(s.unit) {
         4
     } else {
         3
@@ -674,8 +632,8 @@ pub fn queue_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64,
     let s = &mut S { h, unit };
     let last = last_squadron(s);
     for i in 1..=last {
-        let g = if !clone && i <= 1 { goal } else { s.qa(EE_UNITS_CU_GOAL_CLONE, goal) as u64 };
-        if s.qb(EE_UNITS_CU_QUEUED_GOAL, i) != 0 {
+        let g = if !clone && i <= 1 { goal } else { s.h.goal_clone(s.unit, goal) as u64 };
+        if s.h.queued_goal(s.unit, i) != 0 {
             s.qab(EE_UNITS_CU_QUEUE_GOAL, g, i);
         } else {
             s.qabc(EE_UNITS_CU_SET_GOAL, g, 0, i);
@@ -693,7 +651,7 @@ pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, c
         if !clone && i <= 1 {
             s.qabc(EE_UNITS_CU_SET_GOAL, goal, 0, i);
         } else {
-            let g = s.qa(EE_UNITS_CU_GOAL_CLONE, goal) as u64;
+            let g = s.h.goal_clone(s.unit, goal) as u64;
             s.qabc(EE_UNITS_CU_SET_GOAL, g, 0, i);
         }
     }
@@ -755,7 +713,7 @@ pub fn pop_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
         if s.h.read_peer(s.unit, target, Query::Valid) != 0 {
             result = target;
         }
-        s.qa(EE_UNITS_CU_DEREFERENCE, target);
+        s.h.dereference(s.unit, target);
     }
     result
 }
@@ -767,7 +725,7 @@ pub fn go_fanatic<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         return;
     }
     s.q(EE_UNITS_CU_START_FANATICISM);
-    let cost = s.float(EE_UNITS_CU_FANATICISM_COST);
+    let cost = s.h.fanaticism_cost(s.unit);
     let mut hit_points = ((1.0 - cost) * s.h.read_record(s.unit, Query::HitPoints) as i32 as f32) as i32 as i64;
     if hit_points < 1 {
         hit_points = 1;
@@ -794,7 +752,7 @@ pub fn release_held<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> boo
         return false;
     }
     s.h.write_record(s.unit, Change::Field(Field::RemoveHeld(index as usize)));
-    s.qa(EE_UNITS_CU_DEREFERENCE, other);
+    s.h.dereference(s.unit, other);
     true
 }
 
@@ -830,7 +788,7 @@ pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     for other in s.h.take_contacts(unit) {
         if other != 0 {
             remove_contact_unit(s.h, other, unit);
-            s.qa(EE_UNITS_CU_DEREFERENCE, other);
+            s.h.dereference(s.unit, other);
         }
     }
 }
@@ -839,7 +797,7 @@ pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 pub fn remove_contact_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     let s = &mut S { h, unit };
     if other != 0 && s.h.write_record(s.unit, Change::Field(Field::RemoveContact(other))) != 0 {
-        s.qa(EE_UNITS_CU_DEREFERENCE, other);
+        s.h.dereference(s.unit, other);
     }
 }
 
@@ -847,7 +805,7 @@ pub fn remove_contact_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64)
 pub fn remove_affecting_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let s = &mut S { h, unit };
     let mut k = 0;
-    while k < s.q(EE_UNITS_CU_AFFECTING_COUNT) {
+    while k < s.h.affecting_count(s.unit) {
         s.qb(EE_UNITS_CU_AFFECTING_REMOVED_FROM, k);
         k += 1;
     }
@@ -872,7 +830,7 @@ pub fn set_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
         return;
     }
     if holder != 0 {
-        s.qa(EE_UNITS_CU_DEREFERENCE, holder);
+        s.h.dereference(s.unit, holder);
     }
     s.h.write_record(s.unit, Change::Link(Link::Holder, other));
     s.qa(EE_UNITS_CU_REFERENCE, other);
@@ -883,7 +841,7 @@ pub fn set_mine<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     let s = &mut S { h, unit };
     let mine = s.h.read_record(s.unit, Query::Mine) as u64;
     if mine != 0 {
-        s.qa(EE_UNITS_CU_DEREFERENCE, mine);
+        s.h.dereference(s.unit, mine);
     }
     s.h.write_record(s.unit, Change::Link(Link::Mine, other));
     if other != 0 {
@@ -896,7 +854,7 @@ fn set_link<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, get: Query, se
     let s = &mut S { h, unit };
     let old = s.h.read_record(unit, get) as u64;
     if old != 0 {
-        s.qa(EE_UNITS_CU_DEREFERENCE, old);
+        s.h.dereference(s.unit, old);
         s.h.write_record(unit, Change::Link(set, 0));
     }
     if other != 0 {
@@ -920,7 +878,7 @@ pub fn set_home_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64) {
     let s = &mut S { h, unit };
     let old = s.h.read_record(s.unit, Query::HomeBase) as u64;
     if old != 0 {
-        s.qa(EE_UNITS_CU_DEREFERENCE, old);
+        s.h.dereference(s.unit, old);
     }
     if base != 0 {
         s.qa(EE_UNITS_CU_REFERENCE, base);
@@ -936,7 +894,7 @@ pub fn set_patrol_group<H: CuHost + ?Sized>(h: &mut H, unit: u64, group: u64) {
     }
     s.h.write_record(s.unit, Change::Field(Field::PatrolGroup(crate::ids::PatrolGroupId::from_raw(group))));
     if group != 0 {
-        s.qa(EE_UNITS_CU_PATROL_REFERENCE, group);
+        s.h.patrol_reference(s.unit, group);
     }
 }
 
@@ -970,13 +928,13 @@ pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, loc
 pub fn set_random_reload_timer<H: CuHost + ?Sized>(h: &mut H, unit: u64, reload: i64, range: &mut Option<(i64, i64)>) {
     let s = &mut S { h, unit };
     if range.is_none() {
-        let minimum = s.qb(EE_UNITS_CU_RELOAD_RANGE, 0);
-        let maximum = s.qb(EE_UNITS_CU_RELOAD_RANGE, 1);
+        let minimum = s.h.reload_range(s.unit, 0);
+        let maximum = s.h.reload_range(s.unit, 1);
         *range = Some((minimum, maximum));
     }
     let (minimum, maximum) = range.unwrap_or_default();
     let factor = float(s.qbc(EE_UNITS_CU_RANDOM_BETWEEN, minimum, maximum));
-    let timer = s.qb(EE_UNITS_CU_FLOAT_TO_LONG, bits(factor * reload as i32 as f32));
+    let timer = s.h.float_to_long(s.unit, factor * reload as i32 as f32);
     s.h.write_record(s.unit, Change::Field(Field::ReloadTimer(timer as i32)));
 }
 
