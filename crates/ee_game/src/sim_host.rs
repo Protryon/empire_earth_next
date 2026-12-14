@@ -14,8 +14,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_scenariocpp_world_atom: crate::gamecpp::scenario_host::world_atom,
     ee_scenariocpp_round_op: crate::gamecpp::scenario_host::round_op,
     ee_scenariocpp_text_op: crate::gamecpp::scenario_host::text_op,
-    ui_post_saved_group: |group| crate::screens::ui_objects::UiSignal::SavedGroup(group).post(),
-    ui_post_background_media: || crate::screens::ui_objects::UiSignal::BackgroundMedia.post(),
     scenario_capture_physics: crate::gamecpp::scenario_host::capture_physics,
     ee_units_g_calamity_create: crate::gamecpp::unit_map::ee_units_g_calamity_create,
     ee_gamecpp_play_for_local: crate::gamecpp::utilities::ee_gamecpp_play_for_local,
@@ -24,7 +22,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gamecpp_fx_place_track_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_track_decal,
     ee_gamecpp_mx_sight: crate::gamecpp::map_more::ee_gamecpp_mx_sight,
     ee_gamecpp_state_doppelganger_push: crate::gamecpp::state::ee_gamecpp_state_doppelganger_push,
-    ee_screens_ui_post_icon_bar_once: crate::screens::ui_objects::post_icon_bar_once,
     ee_ge_pm_set_model: ee_render::model_cache::set_placed_model,
     ee_units_snd_get: crate::gamecpp::unit_media::ee_units_snd_get,
     ee_units_snd_play: crate::gamecpp::unit_media::ee_units_snd_play,
@@ -52,7 +49,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_units_uc_host: crate::gamecpp::unit_class_host::uc_host,
     apply_unit_action: crate::gamecpp::unit_ai_host::apply_unit_action,
     preload_post: crate::gamecpp::msg_direct::preload_post,
-    ui_exists: || crate::gamecpp::globals::have!(gUserInterface),
 };
 
 /// Registers the tables with the simulation (before any simulation call).

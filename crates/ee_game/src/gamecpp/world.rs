@@ -1470,7 +1470,9 @@ fn delete_environment(w: P) {
 }
 
 fn ui_post_update_background() {
-    crate::screens::ui_objects::UiSignal::BackgroundMedia.post();
+    if let Some(ui) = crate::screens::ui_objects::ui() {
+        ui.posts.background_media();
+    }
 }
 
 fn ui_post_pause_information(paused: bool) {

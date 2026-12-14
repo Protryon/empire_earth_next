@@ -36,8 +36,6 @@ pub struct GameHost {
     pub ee_scenariocpp_world_atom: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_round_op: fn(u32, i64, i64, f32, Option<&crate::scenario::elements::EESMDialogMessage>) -> i64,
     pub ee_scenariocpp_text_op: fn(u64, u32, i32, &CStr, &CStr, &mut Vec<u8>) -> bool,
-    pub ui_post_saved_group: fn(i64),
-    pub ui_post_background_media: fn(),
     pub scenario_capture_physics: fn(crate::scenario::sm_capture::CapturePhysics) -> u32,
     pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
     pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,
@@ -47,8 +45,6 @@ pub struct GameHost {
     pub ee_gamecpp_fx_place_track_decal: fn(*mut c_void),
     pub ee_gamecpp_mx_sight: fn(*mut c_void, *mut c_void, f32, f32, f32, bool, bool),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
-    /// `gUserInterface`'s once-only icon bar post (screens ui_objects_ffi.rs; its record is the class's only base)
-    pub ee_screens_ui_post_icon_bar_once: fn(),
     /// A player's pending unit (rts units.rs), the physics' unit
     pub ee_ge_pm_set_model: fn(
         &mut Option<crate::geom::model_handle::ModelHandle>,
@@ -80,8 +76,6 @@ pub struct GameHost {
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),
     /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)
     pub preload_post: fn(PreloadPost),
-    /// Whether the game has a user interface to receive event notifications.
-    pub ui_exists: fn() -> bool,
 }
 
 /// Payload for `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b).
