@@ -772,9 +772,6 @@ pub enum WorldOp {
     /// Previous position of the context's complex unit.
     PreviousX,
     PreviousY,
-    /// The context unit's complex unit's `mUnitVariables[a0]`; the bits of its `mPhysicalModel.GetScale()`.
-    UnitVariable(u32),
-    UnitScale,
 }
 
 /// A float's bits as the scenario channels carry them (the low 32 bits).
@@ -806,7 +803,7 @@ mod tests {
             (WorldOp::ReadTechNode(0, 0), "770"),
             (WorldOp::EffectCopy(0), "801"),
             (WorldOp::TextEffectFields, "810"),
-            (WorldOp::UnitScale, "930"),
+            (WorldOp::PreviousY, "928"),
         ] {
             assert_eq!(op.trace().0.to_string(), tag);
         }
@@ -1484,8 +1481,6 @@ mod trace {
         NearestTile(v0,v1) = 918,
         PreviousX = 927,
         PreviousY = 928,
-        UnitVariable(v0) = 929,
-        UnitScale = 930,
 
     }
 }
