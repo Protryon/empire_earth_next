@@ -320,18 +320,24 @@ struct Game<'t> {
     group: Option<GroupView<'t>>,
 }
 
-fn name(player: PlayerView<'_>, tech: u8, key: i64) -> String {
-    let mut b = [0u8; 256];
-    let n = crate::ai::names_db::name_copy(player.player().ai_session(), tech, key, &mut b);
-    String::from_utf8_lossy(&b[..n]).into_owned()
+/// The legacy order log kept the first 256 bytes, even for multibyte names.
+fn log_name(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(&bytes[..bytes.len().min(256)]).into_owned()
+}
+
+#[test]
+fn log_names_observe_the_original_byte_limit() {
+    assert_eq!(log_name(b"worker"), "worker");
+    let long = format!("{}é", "x".repeat(255));
+    assert_eq!(log_name(long.as_bytes()), format!("{}�", "x".repeat(255)));
 }
 
 impl OrderWorld for Game<'_> {
     fn class_name(&mut self, t: i64) -> String {
-        name(self.player, 0, t)
+        log_name(&crate::ai::names_db::class_name(self.player.player().ai_session(), t))
     }
     fn tech_name(&mut self, tech: i64) -> String {
-        name(self.player, 1, tech)
+        log_name(&crate::ai::names_db::tech_name(self.player.player().ai_session(), tech))
     }
     fn target(&mut self, id: i64) -> Option<(i64, u64, i64, i64)> {
         let u = UnitView::by_id(self.t, id as u32)?;

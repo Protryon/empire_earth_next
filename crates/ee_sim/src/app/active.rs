@@ -15,6 +15,26 @@ use std::collections::BTreeSet;
 use crate::units::order::UpdateOrder;
 use crate::world::game_hooks::with_world_mut;
 
+/// Unit lists tracked by the tick and persisted in save order.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StepList {
+    Update,
+    Activate,
+    Deactivate,
+}
+
+impl StepList {
+    pub const SAVE_ORDER: [Self; 3] = [Self::Update, Self::Activate, Self::Deactivate];
+
+    pub(super) fn ids<'a>(self, lists: &'a ActiveLists, order: &'a UpdateOrder) -> &'a [u32] {
+        match self {
+            Self::Update => order.ids(),
+            Self::Activate => &lists.activate,
+            Self::Deactivate => &lists.deactivate,
+        }
+    }
+}
+
 /// The queues and the stepped set.
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
 pub struct ActiveLists {
@@ -254,34 +274,22 @@ impl<'a> Lists<'a> {
         });
     }
 
-    fn with_order<R>(&self, f: impl FnOnce(&mut UpdateOrder) -> R) -> R {
-        self.with_both(|_, o| f(o))
+    /// Copy the list in save and dump order.
+    pub fn list(&self, which: StepList) -> Vec<u32> {
+        self.with_both(|lists, order| which.ids(lists, order).to_vec())
     }
 
-    /// The list `which` (0 stepped, 1 activation, 2 deactivation) in its order (the save, the dump).
-    pub fn list(&self, which: u32) -> Vec<u32> {
-        match which {
-            0 => self.with_order(|o| o.ids().to_vec()),
-            1 => self.with_both(|l, _| l.activate.clone()),
-            _ => self.with_both(|l, _| l.deactivate.clone()),
-        }
-    }
-
-    /// The list `which`'s id at `index` (no copy of the list: the tick steps by index).
-    pub fn at(&self, which: u32, index: usize) -> Option<u32> {
-        self.with_both(|l, o| match which {
-            0 => o.ids().get(index).copied(),
-            1 => l.activate.get(index).copied(),
-            _ => l.deactivate.get(index).copied(),
-        })
+    /// The tick visits each position without copying the entire list.
+    pub fn at(&self, which: StepList, index: usize) -> Option<u32> {
+        self.with_both(|lists, order| which.ids(lists, order).get(index).copied())
     }
 
     /// The list `which` replaced (a load's saved order; the references are the load's own moves).
-    pub fn set_list(&self, which: u32, ids: &[u32]) {
+    pub fn set_list(&self, which: StepList, ids: &[u32]) {
         self.with_both(|l, o| match which {
-            0 => o.reset(ids),
-            1 => l.activate = ids.to_vec(),
-            _ => l.deactivate = ids.to_vec(),
+            StepList::Update => o.reset(ids),
+            StepList::Activate => l.activate = ids.to_vec(),
+            StepList::Deactivate => l.deactivate = ids.to_vec(),
         });
     }
 

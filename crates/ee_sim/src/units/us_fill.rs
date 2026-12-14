@@ -132,7 +132,7 @@ pub mod game {
         crate::units::players::drop_player(player);
     }
     pub fn ee_units_order_reset_world() {
-        crate::units::ffi::order_reset(&crate::app::active_ffi::active_list(0));
+        crate::units::ffi::order_reset(&crate::app::active_ffi::active_list(crate::app::active::StepList::Update));
     }
     pub fn ee_units_store_player_table(player: u64) {
         let table = crate::units::player::with_player(player, Roster::read);
@@ -191,8 +191,8 @@ mod tests {
     #[test]
     fn the_order_and_the_player_table() {
         let mut w = crate::World::new();
-        crate::app::active_ffi::active_set_list_in(&mut w, 0, &[10, 11, 12]);
-        assert_eq!(crate::app::active_ffi::active_list_in(&w, 0), [10, 11, 12]);
+        crate::app::active_ffi::active_set_list_in(&mut w, crate::app::active::StepList::Update, &[10, 11, 12]);
+        assert_eq!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Update), [10, 11, 12]);
         let mut p = Player::new();
         p.rts.mPlayerID = 2;
         p.saved.mEnemies[3] = 1;
