@@ -787,7 +787,7 @@ impl PmHost for Game {
         impact_decal(obj, p)
     }
     fn land_ripple(&mut self, p: Ge3DPoint) {
-        let graphic_effect = effects().graphic_effect(GRAPHIC_EFFECT_LAND_RIPPLE);
+        let graphic_effect = crate::units::host_fwd::graphic_effect(GRAPHIC_EFFECT_LAND_RIPPLE);
         effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at: p } });
     }
     fn carrier_tag_count(&mut self, carrier: u64) -> i32 {

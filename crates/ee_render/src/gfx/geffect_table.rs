@@ -1,4 +1,5 @@
 //! Renderer view of the session's retained graphic effect records.
+#[cfg(test)]
 use ee_data::tables::EeDataGraphicEffectFields;
 use ee_sim::world::{
     game_hooks::shared,
@@ -30,12 +31,6 @@ impl Drop for TestEffect {
 
 pub fn ee_gfx_geffect_get(index: u32) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(shared().graphic_effects.get(index))
-}
-pub fn geffect_fields(index: u32) -> Option<EeDataGraphicEffectFields> {
-    shared().graphic_effects.fields(index)
-}
-pub fn geffect_fields_by_handle(handle: u64) -> Option<EeDataGraphicEffectFields> {
-    shared().graphic_effects.active_fields(handle)
 }
 pub fn ee_gfx_geffect_count() -> u32 {
     shared().graphic_effects.count()

@@ -406,7 +406,7 @@ pub(crate) fn create_unit_to_point_effect(
 
 /// `EEGraphicEffect::Get(index)`.
 pub(crate) fn graphic_effect(index: u32) -> u64 {
-    crate::world::effects::effects().graphic_effect(index)
+    crate::world::game_hooks::shared().graphic_effects.get(index) as u64
 }
 
 /// `uc_rest::last_linked` only follows next-part links. A stale id resolves
@@ -1413,17 +1413,18 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         }
         // EECombatDamageEffect{mHitPoints, b, mStats->mMaxHitPoints, effect a's GetParam2()} (combat captured.rs)
         crate::units::eu_hit::EE_UNITS_EU_DAMAGE_EFFECT_FORMULA => {
-            let effect = crate::world::effects::effects().graphic_effect_fields_by_handle(a).unwrap_or_default();
-            let (old_hit_points, max_hit_points) = with_unit_and_class(unit, |world, u, _| {
+            let (old_hit_points, max_hit_points, threshold) = with_unit_and_class(unit, |world, u, _| {
                 let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-                (u.unit.mHitPoints as i32, world.upgrade(stats).map_or(0, |s| s.fields.mMaxHitPoints))
+                let max = world.upgrade(stats).map_or(0, |s| s.fields.mMaxHitPoints);
+                let threshold = world.shared.graphic_effects.active_fields(a).unwrap_or_default().mParam2;
+                (u.unit.mHitPoints as i32, max, threshold)
             })
-            .unwrap_or_default();
+            .unwrap_or_else(|| (0, 0, crate::units::uc_view::effect_fields(a).mParam2));
             let input = crate::combat::EeCombatDamageEffectIn {
                 old_hit_points,
                 hit_points: b as i32,
                 max_hit_points,
-                threshold: effect.mParam2,
+                threshold,
             };
             crate::combat::captured::ee_combat_damage_effect_captured(&input) as i64
         }
@@ -1446,12 +1447,12 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         // (a or this)->mUnitClass->mShotEffect != NULL && its mKind == kEffect3DTracers
         crate::units::eu_hit::EE_UNITS_EU_SHOOTS_TRACERS => {
             let other = if a != 0 { a } else { unit };
-            let effect =
-                crate::units::rec::with_unit_class(other, |_, cls| cls.links.mShotEffect.raw() as u64).unwrap_or(0);
             i64::from(
-                crate::world::effects::effects()
-                    .graphic_effect_fields_by_handle(effect)
-                    .is_some_and(|f| f.mKind as i64 == crate::game_ids::EEEffectKind::kEffect3DTracers as i64),
+                with_unit_and_class(other, |w, _, cls| {
+                    cls.and_then(|class| w.shared.graphic_effects.active_fields(class.links.mShotEffect.raw() as u64))
+                        .is_some_and(|f| f.mKind as i64 == crate::game_ids::EEEffectKind::kEffect3DTracers as i64)
+                })
+                .unwrap_or(false),
             )
         }
         // mPlayer->AddOffMapUnit(this): its lists' off-map entry at the unit's tile and the game time
@@ -1965,7 +1966,7 @@ pub(in crate::units) fn ub(
         EE_UNITS_UB_DAMAGE_PARAM2 => {
             let fx = with_class(a, |c| c.links.mDamageEffect.raw() as u64).unwrap_or(0);
             let param2 =
-                crate::world::effects::effects().graphic_effect_fields_by_handle(fx).map_or(0.0, |f| f.mParam2);
+                crate::world::game_hooks::shared().graphic_effects.active_fields(fx).map_or(0.0, |f| f.mParam2);
             i64::from(param2.to_bits())
         }
         EE_UNITS_UB_CREATE_DAMAGE_EFFECT => {

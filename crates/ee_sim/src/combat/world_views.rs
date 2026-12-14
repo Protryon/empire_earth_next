@@ -289,9 +289,11 @@ pub fn world_op(code: i32, object: u64, other: u64, class: u64, a: &mut EeCombat
         }
         EE_COMBAT_W_SPARKS_AT => {
             let (x, y) = (a[0] as i32 as i64, a[1] as i32 as i64);
-            let height = read_world(|w| w.map()?.tile(x, y).map(|tile| tile.height()))?;
+            let (height, effect) = read_world(|w| {
+                let height = w.map()?.tile(x, y)?.height();
+                Some((height, w.shared.graphic_effects.get(GRAPHIC_EFFECT_IMPACT_SPARKS) as u64))
+            })?;
             let at = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: height };
-            let effect = effects().graphic_effect(GRAPHIC_EFFECT_IMPACT_SPARKS);
             effects().create(&EffectRequest { graphic_effect: effect, place: EffectPlace::Placed { at } });
         }
         EE_COMBAT_W_SPECIAL_EFFECT => between(object, other, host_class_effect(CLASS_EFFECT_SPECIAL_ATTACK)?),

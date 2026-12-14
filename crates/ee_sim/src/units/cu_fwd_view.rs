@@ -20,6 +20,7 @@ use crate::units::cu_world::*;
 use crate::units::eu_body::*;
 use crate::units::eu_hit::*;
 use crate::units::eu_more::*;
+use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec::{with_unit, with_units, with_units_mut};
 use crate::units::u12a_small::*;
@@ -244,11 +245,6 @@ pub(crate) fn unit_effect(unit: u64, graphic_effect: u64, keeps_unit: bool) {
         graphic_effect,
         place: EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 },
     });
-}
-
-/// `EEGraphicEffect::Get(index)`
-fn graphic_effect(index: u32) -> u64 {
-    crate::world::effects::effects().graphic_effect(index)
 }
 
 /// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0

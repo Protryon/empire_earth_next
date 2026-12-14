@@ -492,8 +492,9 @@ fn answer_from(
                 // the graphic effect's `mKind` (a[0] its record, which GFX_GET answered)
                 EE_SCENARIO_WX_GFX_KIND => {
                     return Some(
-                        crate::world::effects::effects()
-                            .graphic_effect_fields_by_handle(a[0] as u64)
+                        crate::world::game_hooks::shared()
+                            .graphic_effects
+                            .active_fields(a[0] as u64)
                             .map_or(0, |f| f.mKind as i64),
                     );
                 }
