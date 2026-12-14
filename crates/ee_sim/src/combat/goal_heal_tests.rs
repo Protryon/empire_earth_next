@@ -1,4 +1,5 @@
 use super::*;
+use crate::combat::goals::CombatGoal;
 
 use crate::combat::goal_dispatch::body;
 use crate::units::rust_goal::GoalAction;
@@ -7,6 +8,8 @@ use std::collections::BTreeMap;
 /// A mock world: units by handle (location, id, references, complex unit, hit points), the file, every operation.
 #[derive(Default)]
 struct World {
+    step: Option<(CombatGoal, u64, u64, u64)>,
+    condition: Option<(CombatGoal, u64, u32, u64, u64)>,
     next_goal: u64,
     allocated: Option<(u8, bool)>,
     records: Option<Box<crate::World>>,
@@ -43,6 +46,14 @@ impl World {
 }
 
 impl GoalHost for World {
+    fn step(&mut self, kind: CombatGoal, unit: u64, goal: u64, target: u64) {
+        self.step = Some((kind, unit, goal, target));
+    }
+    fn evaluate(&mut self, kind: CombatGoal, unit: u64, event: u32, target: u64, goal: u64) -> i32 {
+        self.condition = Some((kind, unit, event, target, goal));
+        1
+    }
+
     fn records_world(&self) -> Option<&crate::World> {
         self.records.as_deref()
     }
@@ -336,13 +347,11 @@ fn the_heal_goal_through_the_dispatch() {
     let mut q = [0.0f32; 3];
     run(GoalAction::Destination, goal, 0x300, 0, &mut w, &mut q);
     assert_eq!(q, p);
-    // the step and the trigger test go to the C++ with the heal kind (2), the target and the goal
+    // the step and the trigger test preserve the heal kind (2), the target and the goal
     run(GoalAction::Step, goal, 0x300, 0, &mut w, &mut p);
-    let step = w.log.last().unwrap();
-    assert_eq!((step.0, step.1, step.2[0], step.2[1], step.2[2]), (GoalOp::Step, 0x300, 2, 0x100, goal as i64));
+    assert_eq!(w.step, Some((CombatGoal::Heal, 0x300, goal, 0x100)));
     run(GoalAction::Evaluate, goal, 0x300, 9015, &mut w, &mut p);
-    let eval = w.log.last().unwrap();
-    assert_eq!((eval.0, eval.2[0], eval.2[1], eval.2[2], eval.2[3]), (GoalOp::Evaluate, 2, 9015, 0x100, goal as i64));
+    assert_eq!(w.condition, Some((CombatGoal::Heal, 0x300, 9015, 0x100, goal)));
     // Suits: EECanHeal on the target, CBGO with the heal kind
     w.can_heal = true;
     assert_eq!(run(GoalAction::Suits, goal, 0x300, 0, &mut w, &mut p).0, 1);

@@ -1,15 +1,26 @@
 use super::*;
+use crate::combat::goals::CombatGoal;
 use crate::units::rust_goal::GoalAction;
 
 /// A host that logs every operation and answers from a small table.
 #[derive(Default)]
 struct Log {
+    step: Option<(CombatGoal, u64, u64, u64)>,
+    condition: Option<(CombatGoal, u64, u32, u64, u64)>,
     ops: Vec<(GoalOp, u64, [i64; 8])>,
     allocated: Option<(u8, bool)>,
     answers: std::collections::BTreeMap<GoalOp, i64>,
 }
 
 impl GoalHost for Log {
+    fn step(&mut self, kind: CombatGoal, unit: u64, goal: u64, target: u64) {
+        self.step = Some((kind, unit, goal, target));
+    }
+    fn evaluate(&mut self, kind: CombatGoal, unit: u64, event: u32, target: u64, goal: u64) -> i32 {
+        self.condition = Some((kind, unit, event, target, goal));
+        1
+    }
+
     fn allocate_goal(&mut self, kind: u8, arg: bool) -> u64 {
         self.allocated = Some((kind, arg));
         0x9002
@@ -85,12 +96,11 @@ fn the_attack_goal_through_the_dispatch() {
     // the owner
     run(GoalAction::SetOwner, GOAL_ATTACK_UNIT, goal, 0x66, 0, &mut h, &mut p);
     assert_eq!(attack_of(goal).attacker, 0x66);
-    // the step and the trigger test go to the C++ with the kind, the target and the goal
+    // the step and the trigger test preserve the kind, the target and the goal
     run(GoalAction::Step, GOAL_ATTACK_UNIT, goal, 0x66, 0, &mut h, &mut p);
-    let step = h.ops.last().unwrap();
-    assert_eq!((step.0, step.1, step.2[0], step.2[1], step.2[2]), (GoalOp::Step, 0x66, 0, 0x77, goal as i64));
-    h.answers.insert(GoalOp::Evaluate, 1);
+    assert_eq!(h.step, Some((CombatGoal::AttackUnit, 0x66, goal, 0x77)));
     assert_eq!(run(GoalAction::Evaluate, GOAL_ATTACK_UNIT, goal, 0x66, 2013, &mut h, &mut p).0, 1);
+    assert_eq!(h.condition, Some((CombatGoal::AttackUnit, 0x66, 2013, 0x77, goal)));
     // the debug line
     h.answers.insert(GoalOp::UnitId, 0x0300_0042);
     h.answers.insert(GoalOp::HitPoints, 25);

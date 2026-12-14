@@ -311,10 +311,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                     y,
                 ))
             }
-            GoalOp::Step => {
-                crate::combat::cg_goal::game::ee_units_cg_step(io.i[0] as i32, a, io.i[2] as u64, io.i[1] as u64);
-                0
-            }
             GoalOp::NoticeForeignUnit => {
                 crate::units::uai_fwd_view::notice_foreign(cu_fwd_view::owner(a), b);
                 0
