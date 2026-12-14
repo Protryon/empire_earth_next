@@ -33,7 +33,7 @@ impl Lookups for Look<'_> {
     fn object(&self, _: i64) -> Option<crate::ids::ScenarioElementId> {
         None
     }
-    fn trigger(&self, _: i64) -> Option<crate::ids::ScenarioElementId> {
+    fn trigger(&self, _: u32) -> Option<crate::ids::ScenarioElementId> {
         None
     }
     fn change_unit(&self, _: u32, _: bool, _: u64, _: i32, _: u32, _: bool, _: i32) {}
@@ -110,10 +110,10 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     let mut f = fixture();
     let _container = ArenaContainerGuard::install(&mut f);
     let x = |op| ask(&f, 0, op);
-    assert_eq!((x(WorldOp::UnitTileX(SOLDIER)), x(WorldOp::UnitOnTile(SOLDIER))), (Some(1), Some(1)));
-    assert_eq!(x(WorldOp::UnitInContainer(SOLDIER)), Some(1));
+    assert_eq!((x(WorldOp::UnitTileX(SOLDIER as u32)), x(WorldOp::UnitOnTile(SOLDIER as u32))), (Some(1), Some(1)));
+    assert_eq!(x(WorldOp::UnitInContainer(SOLDIER as u32)), Some(1));
     assert_eq!(x(WorldOp::ContainerNull(SOLDIER)), Some(0));
-    assert_eq!(x(WorldOp::ContainerOnTile(SOLDIER)), Some(1));
+    assert_eq!(x(WorldOp::ContainerOnTile(SOLDIER as u32)), Some(1));
     assert_eq!(x(WorldOp::Category(SOLDIER)), Some(6));
     assert_eq!(x(WorldOp::GoalKind(SOLDIER)), Some(11));
     assert_eq!(x(WorldOp::UnitZ(SOLDIER)), Some(bits(30.0)));
@@ -130,7 +130,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     assert_eq!(x(WorldOp::PlayerIsCurrent(0)), Some(0));
     assert_eq!(x(WorldOp::ClassCount), Some(1));
     // a statement on C++ objects stays the C++ host's
-    assert_eq!(x(WorldOp::Detach(SOLDIER)), None);
+    assert_eq!(x(WorldOp::Detach(SOLDIER as u32)), None);
 }
 
 #[test]

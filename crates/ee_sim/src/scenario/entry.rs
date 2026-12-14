@@ -31,7 +31,6 @@ impl Default for EeScenarioHostContext {
     }
 }
 
-
 /// `IDS_SE_MAP_NONE` ("<NONE>"): a media name meaning no file.
 pub const EE_SCENARIO_IDS_SE_MAP_NONE: u16 = 20009;
 
@@ -338,8 +337,8 @@ pub mod game {
         fn object(&self, index: i64) -> Option<crate::ids::ScenarioElementId> {
             current_element(lists::ScenarioElementKind::Objects, index as u32 as usize)
         }
-        fn trigger(&self, index: i64) -> Option<crate::ids::ScenarioElementId> {
-            current_element(lists::ScenarioElementKind::Triggers, index as u32 as usize)
+        fn trigger(&self, index: u32) -> Option<crate::ids::ScenarioElementId> {
+            current_element(lists::ScenarioElementKind::Triggers, index as usize)
         }
         fn change_unit(
             &self,

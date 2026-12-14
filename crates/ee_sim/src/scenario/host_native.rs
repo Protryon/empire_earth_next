@@ -1121,13 +1121,17 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 WorldOp::CalIsValidTarget(arg0, arg1) => {
                     let class = ctx_run.as_deref_mut()?.mCalamity;
-                    i64::from(crate::tech::calamity_cast_world::target(class, complex_of(unit(arg0)), unit(arg1)))
+                    i64::from(crate::tech::calamity_cast_world::target(
+                        class,
+                        complex_of(unit(arg0.into())),
+                        unit(arg1.into()),
+                    ))
                 }
                 WorldOp::CalIsValidLocation(arg0, arg1, arg2) => {
                     let class = ctx_run.as_deref_mut()?.mCalamity;
                     i64::from(crate::tech::calamity_cast_world::location(
                         class,
-                        complex_of(unit(arg0)),
+                        complex_of(unit(arg0.into())),
                         arg1 as u32,
                         arg2 as u32,
                     ))

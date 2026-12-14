@@ -234,38 +234,34 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         WorldOp::CalNodes(arg0, arg1) => {
             w(WorldOp::CalClear);
             w(WorldOp::NodeIds(arg0));
-            let n = w(WorldOp::NodeCount);
+            let n = w(WorldOp::NodeCount).max(0) as usize;
             for i in 0..n {
-                if w(WorldOp::NodeCalamity(arg0, i)) as u32 == arg1 as u32
-                    && w(WorldOp::ApplyNodeAvailable(arg0, i)) != 0
-                {
+                if w(WorldOp::NodeCalamity(arg0, i)) as u32 == arg1 && w(WorldOp::ApplyNodeAvailable(arg0, i)) != 0 {
                     w(WorldOp::CalPush(i));
                 }
             }
             0
         }
-        WorldOp::CalValidTarget(arg0, arg1) | WorldOp::CalValidLocation(arg0, arg1, _) => {
-            let target = matches!(op, WorldOp::CalValidTarget(..));
-            let arg2 = if let WorldOp::CalValidLocation(_, _, y) = op { y } else { 0 };
-            let kind = if target { CALAMITY_TARGET_UNIT } else { CALAMITY_TARGET_LOCATION };
-            (w(WorldOp::CalHas) != 0
-                && w(WorldOp::CalKind) == kind
-                && if target {
-                    w(WorldOp::CalIsValidTarget(arg0, arg1)) != 0
-                } else {
-                    w(WorldOp::CalIsValidLocation(arg0, arg1, arg2)) != 0
-                }) as i64
-        }
-        WorldOp::Cast(arg0, arg1, arg2, arg3, arg4) => {
-            let n = w(WorldOp::CalCount);
+        WorldOp::CalValidTarget(caster, target) => i64::from(
+            w(WorldOp::CalHas) != 0
+                && w(WorldOp::CalKind) == CALAMITY_TARGET_UNIT
+                && w(WorldOp::CalIsValidTarget(caster, target)) != 0,
+        ),
+        WorldOp::CalValidLocation(caster, x, y) => i64::from(
+            w(WorldOp::CalHas) != 0
+                && w(WorldOp::CalKind) == CALAMITY_TARGET_LOCATION
+                && w(WorldOp::CalIsValidLocation(caster, x, y)) != 0,
+        ),
+        WorldOp::Cast(caster, player, target) => {
+            let n = w(WorldOp::CalCount).max(0) as usize;
             for i in 0..n {
-                if w(WorldOp::CalContains(arg0, arg3, i)) == 0 {
+                if w(WorldOp::CalContains(caster, player, i)) == 0 {
                     continue;
                 }
-                w(WorldOp::UgoalCast(arg0, arg1, arg2, arg4, i));
-                w(WorldOp::ClearGoals(arg0 as u32, 0));
-                w(WorldOp::UnitSetGoal(arg0 as u32));
-                action(w, arg0 as u32, ACTION_PREPARE_TO_MOVE as i32);
+                w(WorldOp::UgoalCast(caster, target, i));
+                w(WorldOp::ClearGoals(caster, 0));
+                w(WorldOp::UnitSetGoal(caster));
+                action(w, caster, ACTION_PREPARE_TO_MOVE as i32);
                 break;
             }
             0
@@ -418,13 +414,13 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             let (x, y) = (w(WorldOp::ContainerTileX(arg0)), w(WorldOp::ContainerTileY(arg0)));
             pack(x, y)
         }
-        WorldOp::TriggerSet(arg0, arg1, arg2) => {
-            let set = match arg1 {
-                0 => WorldOp::TriggerStart,
-                1 => WorldOp::ApplyTriggerOn,
-                _ => WorldOp::ApplyTriggerFired,
-            };
-            w(set(arg0, arg2));
+        WorldOp::TriggerSet(index, change) => {
+            use crate::scenario::world_route::TriggerChange::*;
+            w(match change {
+                ResetTimer => WorldOp::TriggerStart(index, 0),
+                SetOn(on) => WorldOp::ApplyTriggerOn(index, on),
+                SetFired(fired) => WorldOp::ApplyTriggerFired(index, fired),
+            });
             0
         }
         WorldOp::GfxBegin(arg0) => {

@@ -1,6 +1,15 @@
 //! Scenario world operations and their owners. Trace numbers are for
 //! replay assertions only. Dispatch does not depend on declaration order.
 
+use crate::ids::ScenarioMessageId;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TriggerChange {
+    ResetTimer,
+    SetOn(bool),
+    SetFired(bool),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AiToggle {
     Active,
@@ -19,7 +28,12 @@ pub enum Favorite {
     Land,
     Sea,
 }
-use crate::ids::ScenarioMessageId;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskTarget {
+    Unit(u32),
+    Tile(i32, i32),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadKind {
@@ -111,15 +125,15 @@ pub enum WorldOp {
     /// `AddV134Effect(*this)` (a pending effect).
     AddPending,
     /// Player a: `mSeesAll = b`, the mini map redrawn for the current player.
-    SeesAll(i64, i64),
+    SeesAll(i32, bool),
     /// Player a: b civilization points, the builder button blinking, the trumpets.
-    CivPoints(i64, i64),
+    CivPoints(i32, u32),
     /// Unit a's tile, or its container's: packed, -1 when the tile is NULL.
     FlareUnitTile(u32),
     /// Player a: a mini map flare at tile (b, c).
     Flare(i32, i32, i32),
-    /// Trigger a: b 0 `mConditionStartTime`, 1 `mIsOn`, 2 `mHasFired` = c.
-    TriggerSet(i64, i64, i64),
+    /// Change one field of the indexed trigger.
+    TriggerSet(u32, TriggerChange),
     /// The effect's sound file played once.
     PlaySound,
     /// The media text a (hints, instructions, history) cleared (b 1) or extended by the description; trumpets, blinking.
@@ -270,16 +284,15 @@ pub enum WorldOp {
     /// The group moves to (a, b) (c: normal).
     GroupMove(f32, f32, bool),
     /// Player a's available technologies of calamity b, kept for the run (the node ids appended to the run's list).
-    CalNodes(i64, i64),
+    CalNodes(u32, u32),
     /// Calamity class a kept for the run: its target kind, -1 for no class.
-    CalTargetKind(i64),
+    CalTargetKind(u32),
     /// The kept class as a unit calamity: `IsValidTarget(unit a, unit b)` (0 when it is none).
-    CalValidTarget(i64, i64),
+    CalValidTarget(u32, u32),
     /// The kept class as a location calamity: `IsValidLocation(unit a, b, c)` (0 when it is none).
-    CalValidLocation(i64, i64, i64),
-    /// Unit a casts the first kept technology of player d's whose node holds its type at unit b (-1: none) or tile
-    /// (c, e).
-    Cast(i64, i64, i64, i64, i64),
+    CalValidLocation(u32, i32, i32),
+    /// The caster uses the first matching technology of its player on a unit or tile.
+    Cast(u32, u32, TaskTarget),
     /// Unit a taken off the map (the Task-Area effect with an unset area).
     AreaTakeOffMap(u32),
     /// Off-map unit a placed in the task area (the object's area check pointed at it for the placement).
@@ -344,7 +357,7 @@ pub enum WorldOp {
     /// false, 0, false, 0)`, `NewLocation(&GE3DPoint(SMEComplex(a)'s location), true, true, true, f(b), false, false)`.
     UgoalHeal(u32),
     UgoalLocation(f32, f32, bool),
-    UgoalCast(i64, i64, i64, i64, i64),
+    UgoalCast(u32, TaskTarget, usize),
     UgoalUnload(u32, f32, f32),
     UgoalPoint(f32, f32),
     UgoalFace(u32, f32),
@@ -392,19 +405,19 @@ pub enum WorldOp {
     /// inRun->mNodeIDs[a])`, `inRun->mCalamities.size()`, whether `SMEPlayer(b)->GetTechTree()->Get(mCalamities[c])`
     /// contains `SMEComplex(a)`'s class's type.
     CalClear,
-    NodeIds(i64),
+    NodeIds(u32),
     NodeCount,
-    NodeCalamity(i64, i64),
-    ApplyNodeAvailable(i64, i64),
-    CalPush(i64),
+    NodeCalamity(u32, usize),
+    ApplyNodeAvailable(u32, usize),
+    CalPush(usize),
     CalCount,
-    CalContains(i64, i64, i64),
+    CalContains(u32, u32, usize),
     /// `inRun->mCalamity != NULL`, its `GetTargetKind()`, `IsValidTarget(SMEComplex(a), SMEUnit(b))`,
     /// `IsValidLocation(SMEComplex(a), b, c)`.
     CalHas,
     CalKind,
-    CalIsValidTarget(i64, i64),
-    CalIsValidLocation(i64, i64, i64),
+    CalIsValidTarget(u32, u32),
+    CalIsValidLocation(u32, i32, i32),
     /// `inRun->mPlace = GE2DPoint(f(a), f(b))`.
     PlaceSet(f32, f32),
     /// An area's `GetArea(a) != NULL`, `IsUnset()`, `IsOffMap()`; an object's `!= NULL`, `Evaluate(false)`.
@@ -471,12 +484,12 @@ pub enum WorldOp {
     TechObsolete(i32),
     /// `SMEPlayer(a)->mSeesAll = b != 0`; `SMEPlayer(a) == gWorld.GetPlayer(gWorld.mCurrentPlayer)`;
     /// `gMiniMap->Redraw()`.
-    SetSeesAll(i64, i64),
-    PlayerIsCurrent(i64),
+    SetSeesAll(i32, bool),
+    PlayerIsCurrent(i32),
     MinimapRedraw,
     /// `SMEPlayer(a)->mCivilization.AddPoints(b)`; `EESetCivBuilderButtonBlinking(true)`; the trumpets' sound object
     /// `!= NULL`, its `Play()`.
-    CivAdd(i64, i64),
+    CivAdd(i32, u32),
     CivBlink,
     Trumpets,
     TrumpetsPlay,
@@ -490,9 +503,9 @@ pub enum WorldOp {
     ContainerTileX(u32),
     ContainerTileY(u32),
     /// `GetTrigger(a)->mConditionStartTime = b`, `mIsOn = b != 0`, `mHasFired = b != 0`.
-    TriggerStart(i64, i64),
-    ApplyTriggerOn(i64, i64),
-    ApplyTriggerFired(i64, i64),
+    TriggerStart(u32, u32),
+    ApplyTriggerOn(u32, bool),
+    ApplyTriggerFired(u32, bool),
     /// `inRun->mGraphic = EEGraphicEffect::Get(a)` (its record, `EeDataGraphicEffectFields*`, or null), its
     /// `Load(false)`, its record's `mKind` (a the record: world_views.rs answers it).
     GfxGet(u32),
@@ -1506,19 +1519,45 @@ mod trace {
             i64::from(self[0]) | (i64::from(self[1]) << 1)
         }
     }
+    impl super::TaskTarget {
+        // The capture has separate slots for the unit and both tile coordinates.
+        fn trace_args(self) -> (i64, i64, i64) {
+            match self {
+                Self::Unit(id) => (id.into(), -10000, -10000),
+                Self::Tile(x, y) => (-1, x.into(), y.into()),
+            }
+        }
+    }
     macro_rules! trace_ids {
         ( $( $name:ident $(($($value:ident),+))? = $id:literal, )+ ) => {
             #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-            pub(crate) enum Trace { AiFields, AiStore, $($name,)+ }
+            pub(crate) enum Trace { AiFields, AiStore, TriggerSet, Cast, UgoalCast, $($name,)+ }
             impl std::fmt::Display for Trace {
                 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                    let id = match self { Self::AiFields => 764, Self::AiStore => 84, $(Self::$name => $id,)+ };
+                    let id = match self { Self::AiFields => 764, Self::AiStore => 84, Self::TriggerSet => 54, Self::Cast => 179, Self::UgoalCast => 425, $(Self::$name => $id,)+ };
                     write!(f, "{id}")
                 }
             }
             impl WorldOp {
                 pub(crate) fn trace(self) -> (Trace, [i64; 6]) {
                     match self {
+                        Self::TriggerSet(trigger, change) => {
+                            use super::TriggerChange::*;
+                            let (field, value) = match change {
+                                ResetTimer => (0, 0),
+                                SetOn(on) => (1, i64::from(on)),
+                                SetFired(fired) => (2, i64::from(fired)),
+                            };
+                            (Trace::TriggerSet, [i64::from(trigger), field, value, 0, 0, 0])
+                        }
+                        Self::Cast(caster, player, target) => {
+                            let (id, x, y) = target.trace_args();
+                            (Trace::Cast, [caster.into(), id, x, player.into(), y, 0])
+                        }
+                        Self::UgoalCast(caster, target, index) => {
+                            let (id, x, y) = target.trace_args();
+                            (Trace::UgoalCast, [caster.into(), id, x, y, index as i64, 0])
+                        }
                         Self::AiStore(player, write) => (Trace::AiStore, [
                             player.trace_value(), write.kind.trace_value(), write.field.trace_value(),
                             write.long_value.trace_value(), write.float_value.trace_value(), 0,
@@ -1579,7 +1618,6 @@ mod trace {
         CivPoints(v0,v1) = 51,
         FlareUnitTile(v0) = 52,
         Flare(v0,v1,v2) = 53,
-        TriggerSet(v0,v1,v2) = 54,
         PlaySound = 55,
         ChangeText(v0,v1) = 56,
         ExpandMessage = 57,
@@ -1656,7 +1694,6 @@ mod trace {
         CalTargetKind(v0) = 176,
         CalValidTarget(v0,v1) = 177,
         CalValidLocation(v0,v1,v2) = 178,
-        Cast(v0,v1,v2,v3,v4) = 179,
         AreaTakeOffMap(v0) = 180,
         AreaPlace(v0) = 181,
         Unload(v0,v1,v2) = 182,
@@ -1690,7 +1727,6 @@ mod trace {
         GroupPlan = 422,
         UgoalHeal(v0) = 423,
         UgoalLocation(v0,v1,v2) = 424,
-        UgoalCast(v0,v1,v2,v3,v4) = 425,
         UgoalUnload(v0,v1,v2) = 426,
         UgoalPoint(v0,v1) = 427,
         UgoalFace(v0,v1) = 428,

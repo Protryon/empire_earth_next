@@ -158,6 +158,36 @@ fn the_graphic_effect_kinds_answer_their_flags() {
 }
 
 #[test]
+fn player_effects_keep_callback_order_and_only_redraw_for_the_current_player() {
+    for (won, result) in [(true, 1), (false, 2)] {
+        let (_, seen) = run(WorldOp::PlayerResult(7, won), &[]);
+        assert_eq!(seen, [(Trace::SetGameResult, vec![7, result]), (Trace::RemovePlayer, vec![i64::from(won), 7])]);
+    }
+    let (_, seen) = run(WorldOp::SeesAll(7, true), &[(Trace::PlayerIsCurrent, 1)]);
+    assert_eq!(
+        seen,
+        [(Trace::SetSeesAll, vec![7, 1]), (Trace::PlayerIsCurrent, vec![7]), (Trace::MinimapRedraw, vec![])]
+    );
+    let (_, seen) = run(WorldOp::SeesAll(2, false), &[]);
+    assert_eq!(seen, [(Trace::SetSeesAll, vec![2]), (Trace::PlayerIsCurrent, vec![2])]);
+    let (_, seen) = run(WorldOp::CivPoints(7, u32::MAX), &[(Trace::Trumpets, 1)]);
+    assert_eq!(seen[0], (Trace::CivAdd, vec![7, i64::from(u32::MAX)]));
+    assert_eq!(ops(&seen), [Trace::CivAdd, Trace::CivBlink, Trace::Trumpets, Trace::TrumpetsPlay]);
+}
+
+#[test]
+fn trigger_changes_address_exactly_one_field() {
+    use crate::scenario::world_route::TriggerChange::*;
+    for (change, op, args) in [
+        (ResetTimer, Trace::TriggerStart, vec![5]),
+        (SetOn(true), Trace::ApplyTriggerOn, vec![5, 1]),
+        (SetFired(false), Trace::ApplyTriggerFired, vec![5]),
+    ] {
+        assert_eq!(run(WorldOp::TriggerSet(5, change), &[]).1, [(op, args)]);
+    }
+}
+
+#[test]
 fn the_flare_tile_is_the_units_or_its_containers() {
     let own = run(
         WorldOp::FlareUnitTile(1),
@@ -292,5 +322,51 @@ fn weather_is_changed_only_with_an_environment_manager() {
         let (_, manager) = run(WorldOp::Weather(enabled), &[(Trace::EnvExists, 1)]);
         assert_eq!(ops(&manager), vec![Trace::EnvExists, Trace::EnvSet]);
         assert_eq!(manager[1].1, if enabled { vec![1] } else { vec![] });
+    }
+}
+
+#[test]
+fn cast_keeps_unit_and_tile_trace_slots_and_uses_only_the_first_compatible_node() {
+    use crate::scenario::world_route::TaskTarget;
+    for (target, id, x, y) in
+        [(TaskTarget::Unit(0xffff_fffe), 0xffff_fffe, -10000, -10000), (TaskTarget::Tile(-5, 7), -1, -5, 7)]
+    {
+        let cast = WorldOp::Cast(11, 3, target);
+        assert_eq!(cast.trace(), (Trace::Cast, [11, id, x, 3, y, 0]));
+        let mut seen = Vec::new();
+        let mut host = |request: WorldOp| {
+            seen.push(request.trace());
+            match request {
+                WorldOp::CalCount => 3,
+                WorldOp::CalContains(11, 3, 1) => 1,
+                _ => 0,
+            }
+        };
+        assert_eq!(compose(&mut host, cast), Some(0));
+        assert_eq!(
+            seen,
+            [
+                (Trace::CalCount, [0; 6]),
+                (Trace::CalContains, [11, 3, 0, 0, 0, 0]),
+                (Trace::CalContains, [11, 3, 1, 0, 0, 0]),
+                (Trace::UgoalCast, [11, id, x, y, 1, 0]),
+                (Trace::ClearGoals, [11, 0, 0, 0, 0, 0]),
+                (Trace::UnitSetGoal, [11, 0, 0, 0, 0, 0]),
+                (Trace::StartAction, [11, ACTION_PREPARE_TO_MOVE, 0, 0, 0, 0]),
+                (Trace::ActionChanged, [11, 0, 0, 0, 0, 0]),
+            ]
+        );
+    }
+}
+
+#[test]
+fn incompatible_calamity_skips_native_target_validation() {
+    for (request, wrong_kind) in [
+        (WorldOp::CalValidTarget(7, 5), CALAMITY_TARGET_LOCATION),
+        (WorldOp::CalValidLocation(7, -1, 5), CALAMITY_TARGET_UNIT),
+    ] {
+        let (result, seen) = run(request, &[(Trace::CalHas, 1), (Trace::CalKind, wrong_kind)]);
+        assert_eq!(result, Some(0));
+        assert_eq!(ops(&seen), [Trace::CalHas, Trace::CalKind]);
     }
 }
