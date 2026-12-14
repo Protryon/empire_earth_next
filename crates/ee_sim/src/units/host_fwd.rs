@@ -774,7 +774,7 @@ pub(in crate::units) fn cu(
         }
         EE_UNITS_CU_EFFECT_DEREFERENCE => {
             if let Some(effect) = crate::ids::AreaEffectHandle::from_raw(a as usize) {
-                crate::world::game_hooks::area_records().release(effect, crate::host::game().ee_units_media_load);
+                crate::world::game_hooks::area_records().release(effect);
             }
             0
         }
@@ -1117,13 +1117,10 @@ pub(in crate::units) fn cu(
             crate::units::rec::with_units_mut(|units| units.set_gathering(unit, op == EE_UNITS_CU_ADD_RESOURCE_USER));
             0
         }
-        EE_UNITS_CU_CREATE_AREA_EFFECT => {
-            crate::ids::AreaEffectHandle::opt_raw(crate::world::game_hooks::area_records().create(
-                b as u32,
-                crate::ids::AreaOwnerHandle::from_raw(unit as usize),
-                crate::host::game().ee_units_media_load,
-            )) as i64
-        }
+        EE_UNITS_CU_CREATE_AREA_EFFECT => crate::ids::AreaEffectHandle::opt_raw(
+            crate::world::game_hooks::area_records()
+                .create(b as u32, crate::ids::AreaOwnerHandle::from_raw(unit as usize)),
+        ) as i64,
         EE_UNITS_CU_UNLOAD_BUTTONS | EE_UNITS_CU_LOAD_BUTTONS | EE_UNITS_CU_PART_LOAD_BUTTONS => {
             let target = if op == EE_UNITS_CU_PART_LOAD_BUTTONS { a } else { unit };
             let media = if op == EE_UNITS_CU_UNLOAD_BUTTONS {
@@ -1649,10 +1646,10 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             let model =
                 crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.raw() as u64).unwrap_or(0);
             if op != crate::units::dop_file::EE_UNITS_DOP_WRITE_MODEL_ID {
-                (crate::host::game().ee_units_media_load)(crate::units::upgrade_media::MediaRequest::Object(
-                    model,
+                crate::units::upgrade_media::object_media(
+                    model as usize,
                     op == crate::units::dop_file::EE_UNITS_DOP_LOAD_MEDIA,
-                ));
+                );
                 return Some(0);
             }
             let media_id = crate::units::rec::with_graphic_fields(model, |g| g.mMediaIndex as i32).unwrap_or(0);
@@ -1667,9 +1664,9 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
         crate::units::dop_more::EE_UNITS_DOPX_MEDIA => {
             crate::world::unit_class_fields::GraphicObjectHandle::from_media_index(b as u32).raw() as i64
         }
-        crate::units::dop_more::EE_UNITS_DOPX_LOAD_MEDIA => i64::from((crate::host::game().ee_units_media_load)(
-            crate::units::upgrade_media::MediaRequest::Object(a, true),
-        )),
+        crate::units::dop_more::EE_UNITS_DOPX_LOAD_MEDIA => {
+            i64::from(crate::units::upgrade_media::object_media(a as usize, true))
+        }
         crate::units::dop_more::EE_UNITS_DOPX_UNLOAD_CLASS_MEDIA => {
             player_class_media(
                 crate::units::rec::unit_player_handle(unit),
@@ -1758,10 +1755,10 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
         crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA | crate::units::dm_dop::EE_UNITS_DM_DG_UNLOAD_MEDIA => {
             let unit = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mUnit.raw() as u64).unwrap_or(0);
             let model = unit_stats_model(unit) as usize as u64;
-            (crate::host::game().ee_units_media_load)(crate::units::upgrade_media::MediaRequest::Object(
-                model,
+            crate::units::upgrade_media::object_media(
+                model as usize,
                 op == crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA,
-            ));
+            );
             0
         }
         _ => return None,

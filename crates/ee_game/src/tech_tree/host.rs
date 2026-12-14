@@ -56,11 +56,7 @@ fn media(player: P, what: i32, id: i32, load: bool) {
         EE_TECH_MEDIA_AREA_EFFECT => {
             // gAEManager's template media (the original's unload called LoadTemplateMedia again)
             #[cfg(not(test))]
-            ee_sim::world::game_hooks::area_records().template_media(
-                id as u32,
-                load,
-                crate::gamecpp::unit_media::ee_units_media_load,
-            );
+            ee_sim::world::game_hooks::area_records().template_media(id as u32, load);
             return;
         }
         EE_TECH_MEDIA_ITEM => {
