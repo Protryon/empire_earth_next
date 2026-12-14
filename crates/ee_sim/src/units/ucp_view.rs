@@ -77,7 +77,7 @@ pub(crate) fn people_view(
             let id = *epoch.removal_effects.get(b as usize)?;
             let at = ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] };
             let created = effects().create(&EffectRequest {
-                graphic_effect: effects().graphic_effect(id as u32),
+                graphic_effect: crate::units::host_fwd::graphic_effect(id as u32),
                 place: EffectPlace::Placed { at },
             });
             if !created.handle.is_none() {
@@ -92,7 +92,7 @@ pub(crate) fn people_view(
             } else {
                 (x.unit, b as i32 as u32)
             };
-            let fx = effects().graphic_effect(id);
+            let fx = crate::units::host_fwd::graphic_effect(id);
             let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
             let created = effects().create(&EffectRequest { graphic_effect: fx, place });
             if !created.handle.is_none() {

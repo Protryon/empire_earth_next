@@ -16,7 +16,7 @@ use crate::units::goal_calls::{
     ee_units_goal_location_point_any, ee_units_goal_new_call, ee_units_goal_new_io, ee_units_goal_new_location,
     ee_units_goal_new_point, ee_units_goal_point, ee_units_location_goal_set_point,
 };
-use crate::units::host_fwd::{destroy_effect, unit_model_state, world_float};
+use crate::units::host_fwd::{destroy_effect, graphic_effect, unit_model_state, world_float};
 use crate::units::rec::{with_tile_mut, with_unit, with_unit_mut};
 use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
@@ -160,11 +160,6 @@ fn between_units(from: u64, to: u64, effect: u64) -> i64 {
     use crate::world::effects::{effects, EffectPlace, EffectRequest};
     let place = EffectPlace::BetweenUnits { from, to };
     i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
-}
-
-/// `EEGraphicEffect::Get(index)`
-fn graphic_effect(index: u32) -> u64 {
-    crate::world::effects::effects().graphic_effect(index)
 }
 
 /// The class's effect links (`mAttachedEffect` .. : `GetEffects`' array)
@@ -501,9 +496,19 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[0] = audio::volume(a);
             0
         }
-        EE_UNITS_UC_R_LOAD_INDICATOR | EE_UNITS_UC_R_UNLOAD_INDICATOR => {
-            let fx = graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
-            crate::world::effects::load_media(fx as usize, op == EE_UNITS_UC_R_LOAD_INDICATOR);
+        EE_UNITS_UC_R_LOAD_INDICATOR
+        | EE_UNITS_UC_R_UNLOAD_INDICATOR
+        | EE_UNITS_UC_EFFECT_LOAD_ID
+        | EE_UNITS_UC_EFFECT_UNLOAD_ID => {
+            let shared = crate::world::game_hooks::shared();
+            let id = if matches!(op, EE_UNITS_UC_R_LOAD_INDICATOR | EE_UNITS_UC_R_UNLOAD_INDICATOR) {
+                crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32
+            } else {
+                b as u32
+            };
+            let fx = shared.graphic_effects.get(id);
+            let loading = matches!(op, EE_UNITS_UC_R_LOAD_INDICATOR | EE_UNITS_UC_EFFECT_LOAD_ID);
+            shared.graphic_effects.load(&shared.graphics, fx, loading, false);
             0
         }
         EE_UNITS_UC_PLAY_SAMPLE => {
@@ -551,11 +556,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_SOUND_LOAD | EE_UNITS_UC_SOUND_UNLOAD => {
             let sound = SoundObjectHandle::from_raw(a as usize);
             crate::units::audio::load_media(sound.raw(), op == EE_UNITS_UC_SOUND_LOAD);
-            0
-        }
-        EE_UNITS_UC_EFFECT_LOAD_ID | EE_UNITS_UC_EFFECT_UNLOAD_ID => {
-            let fx = graphic_effect(b as i32 as u32);
-            crate::world::effects::load_media(fx as usize, op == EE_UNITS_UC_EFFECT_LOAD_ID);
             0
         }
         EE_UNITS_UC_EFFECT_LOAD | EE_UNITS_UC_EFFECT_UNLOAD => {

@@ -1367,10 +1367,9 @@ pub mod game {
             match op {
                 // the fanaticism effect's period and colour parameters 1..6 (was EECuFanaticismParam)
                 EE_UNITS_CU_FANATICISM_PERIOD | EE_UNITS_CU_FANATICISM_PARAM => {
-                    let e = crate::world::effects::effects()
-                        .graphic_effect_fields(
-                            crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32,
-                        )
+                    let e = crate::world::game_hooks::shared()
+                        .graphic_effects
+                        .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
                         .unwrap_or_default();
                     if op == EE_UNITS_CU_FANATICISM_PERIOD {
                         return e.mIntParam1 as i64;

@@ -75,7 +75,7 @@ pub(crate) fn physics_random_range(min: i32, max: i32) -> i32 {
 
 /// A live graphic effect's record (`EeDataGraphicEffectFields`), copied by value from the registered table.
 pub(crate) fn effect_fields(effect: u64) -> ee_data::tables::EeDataGraphicEffectFields {
-    crate::world::effects::effects().graphic_effect_fields_by_handle(effect).unwrap_or_default()
+    crate::world::game_hooks::shared().graphic_effects.active_fields(effect).unwrap_or_default()
 }
 
 /// `effect->mDetailLevel <= gEffectDetail` (a `long` with an `unsigned long`: unsigned) for a live effect.

@@ -441,7 +441,7 @@ pub mod game {
         }
 
         fn graphic_effect(&mut self, id: u32) -> u64 {
-            crate::world::effects::effects().graphic_effect(id)
+            crate::units::host_fwd::graphic_effect(id)
         }
 
         fn classify(&mut self, class: u64) {
