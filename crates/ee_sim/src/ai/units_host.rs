@@ -204,11 +204,7 @@ pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
     t.all_managers = options.mResources == 5;
     t.epoch_start = options.mEpochStart;
     t.epoch_end = options.mEpochEnd;
-    t.space = g.world.map().is_some() && {
-        let ctx = crate::cp::player_game::ctx_of(g.me_ptr.0);
-        let mut io = crate::cp::place_game::place_io();
-        crate::cp::place_game::host_call(&ctx, crate::cp::player_game::EE_CP_PLAYER_SPACE_MAP, 0, 0, &mut io) != 0
-    };
+    t.space = g.world.map().is_some_and(|m| m.as_map().terrain.is_space_map());
     if let Some(r) = record() {
         t.water_tiles = r.num_water_tiles;
         t.land_tiles = r.num_land_tiles;

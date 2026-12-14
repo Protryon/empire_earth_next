@@ -15,7 +15,7 @@ use crate::ids::{AreaEffectHandle, AreaOwnerHandle};
 use crate::scenario::entry::{EeScenarioEntryIo, EeScenarioStreamIo};
 use crate::scenario::host::EeScenarioTiles;
 use crate::tech::area_effect::UnitEffectList;
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::Ge3DPoint;
 
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
