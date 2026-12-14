@@ -238,18 +238,17 @@ pub fn player_units_of_type(unit_type: i32, index: i32, units: &mut Vec<u64>) ->
     count
 }
 
-/// `EEGetFootprintTiles` (`which` 0, 36), `EEGetResourceSpots` (1, 44): into `io` as the C++ did.
-///
-/// # Safety
-/// `EEGetFootprintTiles` (`which` 0, 36), `EEGetResourceSpots` (1, 44) on `tiles` (as the C++ did).
-pub fn unit_tiles(which: i32, unit: u64, tiles: &mut Vec<Tile>) {
-    let n = Note::begin(if which == 0 { 36 } else { 44 });
+pub fn footprint_tiles(unit: u64, tiles: &mut Vec<Tile>) {
+    let n = Note::begin(36);
     n.u(unit).t(tiles);
-    if which == 0 {
-        uu::footprint_tiles(&mut Game, unit, tiles);
-    } else {
-        uu::resource_spots(&mut Game, unit, tiles);
-    }
+    uu::footprint_tiles(&mut Game, unit, tiles);
+    n.t(tiles);
+}
+
+pub fn resource_spots(unit: u64, tiles: &mut Vec<Tile>) {
+    let n = Note::begin(44);
+    n.u(unit).t(tiles);
+    uu::resource_spots(&mut Game, unit, tiles);
     n.t(tiles);
 }
 
@@ -590,19 +589,26 @@ pub fn dock_ship_placement(
     found
 }
 
-/// `EEFindOpenSpot` (0), `EEFindResourceSpot` (1, 27), `EEFindNextFreeTile` (2, 28), `EEGetWallSpot` (3, 29): `io`
-/// (the location) gets the spot.
-pub fn spot(which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-    if which == 0 {
-        return uu_spots::find_open_spot(&mut Game, unit, target, io);
-    }
-    let n = Note::begin(26 + which as u32);
+pub fn find_resource_spot(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
+    let n = Note::begin(27);
     n.u(unit).u(target);
-    let found = match which {
-        1 => uu_spots::find_resource_spot(&mut Game, unit, target, io),
-        2 => uu_spots::find_next_free_tile(&mut Game, unit, target, io),
-        _ => uu_spots::wall_spot(&mut Game, unit, target, io),
-    };
+    let found = uu_spots::find_resource_spot(&mut Game, unit, target, io);
+    n.b(found).p(*io);
+    found
+}
+
+pub fn find_next_free_tile(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
+    let n = Note::begin(28);
+    n.u(unit).u(target);
+    let found = uu_spots::find_next_free_tile(&mut Game, unit, target, io);
+    n.b(found).p(*io);
+    found
+}
+
+pub fn wall_spot(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
+    let n = Note::begin(29);
+    n.u(unit).u(target);
+    let found = uu_spots::wall_spot(&mut Game, unit, target, io);
     n.b(found).p(*io);
     found
 }
@@ -614,29 +620,34 @@ pub fn ee_units_uu_attack_part(unit: u64, target: u64) -> u64 {
 
 // ---- round 2 (uu_world.rs) ----
 
-/// `EEGetSeabedDepth` (`which` 0, 51) and `EEAdjustDiveDepth` (1, 52): the point's new height.
-pub fn seabed(which: i32, unit: u64, at: [f32; 3]) -> f32 {
-    let n = Note::begin(if which == 0 { 51 } else { 52 });
+pub fn seabed_depth(unit: u64, at: [f32; 3]) -> f32 {
+    let n = Note::begin(51);
     n.u(unit).p(at);
-    let z = if which == 0 {
-        uu_world::seabed_depth(&mut Game, unit, at)
-    } else {
-        uu_world::adjust_dive_depth(&mut Game, unit, at)
-    };
+    let z = uu_world::seabed_depth(&mut Game, unit, at);
     n.p([at[0], at[1], z]);
     z
 }
 
-/// `EEGetUnitRadius` (`which` 0, 55: two complex units) and `EEGetAngleFromNorth` (1, 56: `from` and `to`).
-pub fn ee_units_uu_angle(which: i32, unit: u64, other: u64, from: [f32; 3], to: [f32; 3]) -> f32 {
-    let n = Note::begin(if which == 0 { 55 } else { 56 });
-    let r = if which == 0 {
-        n.u(unit).u(other);
-        uu_world::unit_radius(&mut Game, unit, other)
-    } else {
-        n.p(from).p(to);
-        uu_world::angle_from_north(from, to)
-    };
+pub fn adjust_dive_depth(unit: u64, at: [f32; 3]) -> f32 {
+    let n = Note::begin(52);
+    n.u(unit).p(at);
+    let z = uu_world::adjust_dive_depth(&mut Game, unit, at);
+    n.p([at[0], at[1], z]);
+    z
+}
+
+pub fn unit_radius(unit: u64, other: u64) -> f32 {
+    let n = Note::begin(55);
+    n.u(unit).u(other);
+    let r = uu_world::unit_radius(&mut Game, unit, other);
+    n.f(r);
+    r
+}
+
+pub fn angle_from_north(from: [f32; 3], to: [f32; 3]) -> f32 {
+    let n = Note::begin(56);
+    n.p(from).p(to);
+    let r = uu_world::angle_from_north(from, to);
     n.f(r);
     r
 }
@@ -680,16 +691,21 @@ pub fn escape_point(unit: u64, io: &mut [f32; 2]) -> bool {
     r
 }
 
-/// `EEAddToFootprintTiles` (`which` 0, 66), `EERemoveFromFootprintTiles` (1, 67), `EEAddBuildingRegion` (2, 69),
-/// `EERemoveBuildingRegion` (3, 70).
-pub fn ee_units_uu_footprint(which: i32, unit: u64) {
-    let n = Note::begin([66, 67, 69, 70][which.clamp(0, 3) as usize]);
+pub fn footprint_link(unit: u64, add: bool) {
+    let n = Note::begin(if add { 66 } else { 67 });
     n.u(unit);
-    let foot = if which != 3 && n.on() { Some(foot_of(unit)) } else { None };
-    match which {
-        0 | 1 => uu_world::footprint_link(&mut Game, unit, which == 0),
-        _ => uu_world::building_region(&mut Game, unit, which == 2),
+    let foot = (n.on()).then(|| foot_of(unit));
+    uu_world::footprint_link(&mut Game, unit, add);
+    if let Some((x, y, size)) = foot {
+        n.foot(x, y, size);
     }
+}
+
+pub fn building_region(unit: u64, add: bool) {
+    let n = Note::begin(if add { 69 } else { 70 });
+    n.u(unit);
+    let foot = (add && n.on()).then(|| foot_of(unit));
+    uu_world::building_region(&mut Game, unit, add);
     if let Some((x, y, size)) = foot {
         n.foot(x, y, size);
     }

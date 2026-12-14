@@ -174,7 +174,7 @@ pub trait CgWorldHost {
     /// `ee_units_uu_units_near(center, radius, list)`: the number found
     fn units_near(&mut self, center: [f32; 3], radius: f32, list: u64) -> i32;
     /// `ee_units_uu_spot(which, unit, target, io)`
-    fn spot(&mut self, which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool;
+    fn wall_spot(&mut self, unit: u64, target: u64, io: &mut [f32; 3]) -> bool;
     /// `EEGetSortedRingTiles(from, x, y, size, range, corners)` (noted)
     fn sorted_ring_tiles(&mut self, from: [f32; 3], x: i32, y: i32, size: i32, range: i32, corners: i32) -> Vec<Tile>;
     /// `EEPickTileNear(tiles, unit, container, ignore, io)` (noted)
@@ -351,7 +351,7 @@ pub fn split<H: CgWorldHost + ?Sized>(
         }
         EE_COMBAT_W_WALL_SPOT => {
             let mut p = [from_bits(a[0]), from_bits(a[1]), from_bits(a[2])];
-            let found = h.spot(3, object, other, &mut p);
+            let found = h.wall_spot(object, other, &mut p);
             point_args(a, p);
             u64::from(found)
         }
@@ -438,8 +438,8 @@ impl CgWorldHost for Game<'_> {
         }
         len
     }
-    fn spot(&mut self, which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-        crate::units::uu_ffi::spot(which, unit, target, io)
+    fn wall_spot(&mut self, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
+        crate::units::uu_ffi::wall_spot(unit, target, io)
     }
     fn sorted_ring_tiles(&mut self, from: [f32; 3], x: i32, y: i32, size: i32, range: i32, corners: i32) -> Vec<Tile> {
         crate::units::uu_ffi::sorted_ring_tiles(from, x, y, size, range, corners)

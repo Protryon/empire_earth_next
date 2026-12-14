@@ -1263,13 +1263,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
                     if uf(u).mHitPoints > 0 {
                         out.flags |= 16;
                         out.x = ee_sim::units::uu_ffi::ee_units_uu_distance_squared(u as u64, storm_unit as u64);
-                        out.y = ee_sim::units::uu_ffi::ee_units_uu_angle(
-                            0,
-                            u as u64,
-                            storm_unit as u64,
-                            [0.0; 3],
-                            [0.0; 3],
-                        );
+                        out.y = ee_sim::units::uu_ffi::unit_radius(u as u64, storm_unit as u64);
                         if player == crate::gamecpp::records::g_player(0) {
                             out.flags |= 32;
                         }

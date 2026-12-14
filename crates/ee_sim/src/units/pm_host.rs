@@ -651,7 +651,7 @@ impl PmHost for Game {
     }
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint) {
         let p = [io.x, io.y, io.z];
-        io.z = crate::units::uu_ffi::seabed(1, obj, p);
+        io.z = crate::units::uu_ffi::adjust_dive_depth(obj, p);
     }
     fn splash(&mut self, obj: u64, p: Ge3DPoint) {
         let graphic_effect = with_unit_class(obj, |_, c| c.links.mSplashEffect.raw() as u64).unwrap_or_default();
