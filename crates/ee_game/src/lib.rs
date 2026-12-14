@@ -107,8 +107,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
     // the random map's statements on the map and its mesh (gamecpp rmap_host.rs)
     #[cfg(not(test))]
     ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
-    // the continent manager's host: its map passes, players, randoms and regrown trees (continent_host.rs)
-    ee_sim::astar::cm_io::ee_astar_cm_set_host(continent_host::host);
     // the random map's loading progress on the loading screen (ee_sim rmap object.rs)
     #[cfg(not(test))]
     ee_sim::rmap::object::register_load_progress(screens::ui_objects::ui_set_load_progress);
@@ -268,8 +266,6 @@ pub(crate) mod campaign_host;
 pub mod path_host;
 // game-side ownership of the simulation World (Phase 3 WP0)
 pub mod sim_world;
-// the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)
-pub mod continent_host;
 // the next engine's host and the seats' engine (was EECPNext.cpp; player/tech round 8)
 pub mod ai_host;
 // the EE lobby glue's field ops on the game options' records (R6 WON lobby and network round 41)
