@@ -179,6 +179,43 @@ pub(crate) fn uc_view(
     if let Some(v) = shots(scratch.capture, op, class, unit, b) {
         return Some(v);
     }
+    // Plain record writes need only the target and a typed edit. Decode them
+    // before opening any read views. Host calls, including roll computation,
+    // stay on the forwarding path and may re-enter the simulation.
+    use crate::units::uc_kind_view::{orientation, point};
+    use crate::units::uca_air::{
+        EE_UNITS_UCA_SET_ANGULAR_VELOCITY, EE_UNITS_UCA_SET_OPACITY_OF, EE_UNITS_UCA_SET_ORIENTATION,
+    };
+    use crate::units::ucb_release::EE_UNITS_UCB_CLEAR_CONVERSION_START;
+    use crate::units::ucg_ground::EE_UNITS_UCG_SET_FLIGHT_TIME_OF;
+    use crate::units::ucp_people::{EE_UNITS_UCP_CLEAR_CLOAKED, EE_UNITS_UCP_CLEAR_CONVERSION_START};
+    use crate::units::ucs_shots::{
+        EE_UNITS_UCS_FULL_SPEED, EE_UNITS_UCS_SET_CONTACT_LOCATION, EE_UNITS_UCS_SET_FLIGHT_TIME,
+    };
+    let edit = match (kind, op) {
+        (Kind::Air, EE_UNITS_UCA_SET_ANGULAR_VELOCITY) => Some((unit, UnitEdit::AngularVelocity(orientation(f)))),
+        (Kind::Air, EE_UNITS_UCA_SET_ORIENTATION) => Some((unit, UnitEdit::Orientation(orientation(f)))),
+        (Kind::Air, EE_UNITS_UCA_SET_OPACITY_OF) => Some((a, UnitEdit::Opacity(f[0]))),
+        (Kind::Buildings, EE_UNITS_UCB_CLEAR_CONVERSION_START) => Some((unit, UnitEdit::ClearConversionStart)),
+        (Kind::Ground, EE_UNITS_UCG_SET_FLIGHT_TIME_OF) => Some((a, UnitEdit::FlightTime(b as i32))),
+        (Kind::People, EE_UNITS_UCP_CLEAR_CONVERSION_START) => Some((unit, UnitEdit::ClearConversionStart)),
+        (Kind::People, EE_UNITS_UCP_CLEAR_CLOAKED) => Some((unit, UnitEdit::Cloaked(0))),
+        (Kind::Shots, EE_UNITS_UCS_SET_CONTACT_LOCATION) => Some((unit, UnitEdit::Contact(point(f)))),
+        (Kind::Shots, EE_UNITS_UCS_SET_FLIGHT_TIME) => Some((unit, UnitEdit::FlightTime(b as i32))),
+        (Kind::Shots, EE_UNITS_UCS_FULL_SPEED) => Some((unit, UnitEdit::FullSpeed)),
+        (_, EE_UNITS_UC_STOP) => Some((a, UnitEdit::Velocity(0.0))),
+        (_, EE_UNITS_UC_SET_VELOCITY_OF) => Some((a, UnitEdit::Velocity(f[0]))),
+        (_, EE_UNITS_UC_SET_ORIENTATION) => Some((a, UnitEdit::Orientation(orientation(f)))),
+        (_, EE_UNITS_UC_SET_HEAL_HANDLE) => Some((unit, UnitEdit::HealEffect(b as u32))),
+        (_, EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER) => Some((unit, UnitEdit::CamouflageTimer(b as u32))),
+        (_, EE_UNITS_UC_CLEAR_SPECIAL) => Some((unit, UnitEdit::ClearSpecial)),
+        (_, EE_UNITS_UC_SET_WAKE_TIMER) => Some((unit, UnitEdit::WakeTimer(b as i32))),
+        (_, EE_UNITS_UC_SET_TURRET_ANGLE) => Some((unit, UnitEdit::TurretAngle(b as usize, f[0]))),
+        _ => None,
+    };
+    if let Some((target, edit)) = edit {
+        return apply_unit_edit(target, edit).map(|()| 0);
+    }
     crate::units::uu_host::read(|t| {
         let x = Ctx { t, class, unit, a };
         if kind != Kind::Class {
@@ -233,18 +270,6 @@ fn shots(scope: crate::combat::cg_query::CaptureScope, op: i32, class: u64, unit
 /// The class host's own statements.
 fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let (unit, a) = (x.unit, x.a);
-    // Decode plain unit writes before entering the World. Other operations may call the host.
-    let edit = match op {
-        EE_UNITS_UC_SET_HEAL_HANDLE => Some(UnitEdit::HealEffect(b as u32)),
-        EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER => Some(UnitEdit::CamouflageTimer(b as u32)),
-        EE_UNITS_UC_CLEAR_SPECIAL => Some(UnitEdit::ClearSpecial),
-        EE_UNITS_UC_SET_WAKE_TIMER => Some(UnitEdit::WakeTimer(b as i32)),
-        EE_UNITS_UC_SET_TURRET_ANGLE => Some(UnitEdit::TurretAngle(b as usize, f[0])),
-        _ => None,
-    };
-    if let Some(edit) = edit {
-        return crate::units::uc_body::apply_unit_edit(unit, edit).map(|()| 0);
-    }
     let t = x.t;
     let cls = || x.cls();
     let u = || x.u();
@@ -261,15 +286,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     };
     let db_u8 = |p: u64, off: usize| ee_data::tables::object_bytes_by_addr(p as usize).map(|b| b[off]);
     Some(match op {
-        // the constructor's (the unit is the class's db row)
-        // units round 17 (fork A): the math members are the record's
-        EE_UNITS_UC_SET_ORIENTATION => {
-            crate::units::uc_body::apply_unit_edit(
-                a,
-                UnitEdit::Orientation(crate::units::uc_kind_view::orientation(f)),
-            )?;
-            0
-        }
         EE_UNITS_UC_SET_PHYSICS_MODEL => {
             with_links_mut(&cls()?, |l| {
                 l.mPhysicsModel = crate::world::unit_class_fields::PhysicsModelHandle::from_raw(a as usize)

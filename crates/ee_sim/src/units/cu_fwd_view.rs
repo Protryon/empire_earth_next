@@ -518,6 +518,25 @@ pub(in crate::units) fn cu_fwd(
         use crate::units::player::{EE_UNITS_PLAYER_CAN_AFFORD, EE_UNITS_PLAYER_HERO_COUNT};
         use crate::units::player_econ::EE_UNITS_ECON_REFUND_TECHNOLOGY;
         use crate::units::player_kind as pk;
+        // Resolve command and terrain callbacks before borrowing the edit target.
+        let change = match op {
+            EE_UNITS_CU_SET_COMMAND => {
+                let cmd = crate::ids::ActionHandle::from_u64(find_action(unit, b as i32));
+                Some((unit, UnitEdit::Command(cmd)))
+            }
+            EE_UNITS_CU_UNIT_SET_PLANET => {
+                let id = crate::units::uu_cloak::game::ee_units_ck_body(EE_UNITS_CK_DO_LAND_CONTINENT_OF, a, 0, 0, 0);
+                Some((a, UnitEdit::Planet(id as u16)))
+            }
+            EE_UNITS_CU_SET_NEXT_FRAME => Some((unit, UnitEdit::NextFrame(b as i32))),
+            EE_UNITS_CU_KEEP_MAP_POSITION => Some((unit, UnitEdit::KeepMapPosition)),
+            EE_UNITS_CU_PART_KEEP_MAP_POSITION => Some((a, UnitEdit::KeepMapPosition)),
+            _ => None,
+        };
+        if let Some((target, edit)) = change {
+            crate::units::uc_body::apply_unit_edit(target, edit);
+            return Some(0);
+        }
         // the host's `theClass`: the class `a`, else the unit's
         let the_class = || if a != 0 { a } else { class(unit) };
         Some(match op {
@@ -809,11 +828,6 @@ pub(in crate::units) fn cu_fwd(
                 crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_KILL, p(unit), b & 7, 0, 0);
                 0
             }
-            EE_UNITS_CU_SET_COMMAND => {
-                let cmd = crate::ids::ActionHandle::from_u64(find_action(unit, b as i32));
-                crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Command(cmd));
-                0
-            }
             EE_UNITS_CU_UNIT_REMOVE => {
                 let foundation = with_unit(unit, |u| u.complex.mIsFoundation).unwrap_or(false);
                 crate::units::eu_more::game::ee_units_eu_more(
@@ -841,11 +855,6 @@ pub(in crate::units) fn cu_fwd(
             EE_UNITS_CU_UNIT_DEAD_STATISTIC => crate::units::player_rest::game::ee_units_dead_unit_statistic(a) as i64,
             EE_UNITS_CU_REMOVE_CLOAK_EFFECT => {
                 crate::units::uu_cloak::game::ee_units_ck_body(EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT, unit, 0, 0, 0);
-                0
-            }
-            EE_UNITS_CU_UNIT_SET_PLANET => {
-                let id = crate::units::uu_cloak::game::ee_units_ck_body(EE_UNITS_CK_DO_LAND_CONTINENT_OF, a, 0, 0, 0);
-                crate::units::uc_body::apply_unit_edit(a, UnitEdit::Planet(id as u16));
                 0
             }
             EE_UNITS_CU_RANDOM_POINT_AHEAD => {
@@ -894,25 +903,24 @@ pub(in crate::units) fn cu_fwd(
                 unit_dereference(a);
                 0
             }
-            EE_UNITS_CU_UNIT_CONTAINER_DEREFERENCE => {
-                let container = crate::units::rec::with_units(|units| {
-                    units.get_by_handle(a).map_or(0, |u| units.handle_of_opt(u.complex.mContainer))
+            EE_UNITS_CU_UNIT_CONTAINER_DEREFERENCE | EE_UNITS_CU_HOLDER_RELEASE => {
+                // Read the link before releasing it. Either callback can re-enter the arena.
+                let container = op == EE_UNITS_CU_UNIT_CONTAINER_DEREFERENCE;
+                let link = with_units(|units| {
+                    let Some(u) = units.get_by_handle(if container { a } else { unit }) else { return 0 };
+                    units.handle_of_opt(if container { u.complex.mContainer } else { u.complex.mHolder })
                 });
-                unit_dereference(container);
-                0
-            }
-            // `mHolder->ReleaseHeld(this)`
-            EE_UNITS_CU_HOLDER_RELEASE => {
-                let holder = crate::units::rec::with_units(|units| {
-                    units.get_by_handle(unit).map_or(0, |u| units.handle_of_opt(u.complex.mHolder))
-                });
-                crate::units::cu_body::game::ee_units_cu_body(
-                    EE_UNITS_CU_DO_RELEASE_HELD,
-                    p(holder),
-                    unit as i64,
-                    0,
-                    0,
-                );
+                if container {
+                    unit_dereference(link);
+                } else {
+                    crate::units::cu_body::game::ee_units_cu_body(
+                        EE_UNITS_CU_DO_RELEASE_HELD,
+                        p(link),
+                        unit as i64,
+                        0,
+                        0,
+                    );
+                }
                 0
             }
             EE_UNITS_CU_UNIT_FREE_NODE => {
@@ -935,17 +943,6 @@ pub(in crate::units) fn cu_fwd(
             }
             // EEUnit::GetChecksum's 0; the area-effect lists' items after their Clear: empty
             EE_UNITS_CU_UNIT_CHECKSUM | EE_UNITS_CU_AFFECTING_ITEMS_CLEAR | EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR => 0,
-            // `SetNextFrame(b)`
-            EE_UNITS_CU_SET_NEXT_FRAME => {
-                crate::units::uc_body::apply_unit_edit(unit, UnitEdit::NextFrame(b as i32));
-                0
-            }
-            // `GetPosition(mLastMapPosition)` of the unit or of its part `a`
-            EE_UNITS_CU_KEEP_MAP_POSITION | EE_UNITS_CU_PART_KEEP_MAP_POSITION => {
-                let u_handle = if op == EE_UNITS_CU_KEEP_MAP_POSITION { unit } else { a };
-                crate::units::uc_body::apply_unit_edit(u_handle, UnitEdit::KeepMapPosition);
-                0
-            }
             EE_UNITS_CU_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
             // `ee_units_uck_sound(class, this, sound a, &f[0], &f[1], &f[2])`
             EE_UNITS_CU_SOUND_PARAMETERS => {
