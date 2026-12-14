@@ -10,7 +10,6 @@ use super::P;
 mod sys {
     pub(crate) use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
 
-    pub(crate) use ee_sim::units::uc_class::game::ee_units_uc_class;
     pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
     pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
 }
@@ -31,9 +30,7 @@ pub fn cu_release_pool() {
 
 /// `EEUnitClass::CreateUnitClasses()`
 pub fn create_unit_classes() {
-    use ee_sim::units::uc_class::EE_UNITS_UC_DO_CREATE_UNIT_CLASSES as OP;
-    // SAFETY: the db tables loaded (main thread)
-    sys::ee_units_uc_class(OP, std::ptr::null_mut(), std::ptr::null_mut(), 0, std::ptr::null_mut());
+    ee_sim::units::uc_class::game::load_classes();
 }
 
 /// `EEUnitClass::ReleaseUnitClasses()`
