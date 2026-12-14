@@ -177,14 +177,14 @@ fn start_production_starts_the_first_available_entry() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Built), 0, 1)
         .answer(Trace::Read(Query::Technology(0)), 0, 300)
-        .answer(Trace::Other(EE_UNITS_CU_TECH_NODE), 0, 40)
-        .answer(Trace::Other(EE_UNITS_CU_NODE_AVAILABLE), 40, 1)
+        .answer(Trace::ResearchNode, 0, 40)
+        .answer(Trace::NodeAvailable, 40, 1)
         .answer(Trace::Other(EE_UNITS_CU_CAN_PRODUCE), 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_NODE_MAKES_UNIT), 40, 1)
-        .answer(Trace::Other(EE_UNITS_CU_NODE_UNIT_CLASS), 40, 12)
+        .answer(Trace::NodeMakesUnit, 40, 1)
+        .answer(Trace::NodeUnitClass, 40, 12)
         .answer(Trace::Other(EE_UNITS_CU_CLASS_TABLE), 0, 120)
-        .answer(Trace::Other(EE_UNITS_CU_BUILD_TIME_SCALE), 0, bits(1.5))
-        .answer(Trace::Other(EE_UNITS_CU_NODE_BUILD_TIME), 40, 7);
+        .answer(Trace::BuildTimeScale, 0, bits(1.5))
+        .answer(Trace::NodeBuildTime, 40, 7);
     start_production(&mut h, 1);
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_PLAY_EFFECT), 0, 300, 0)));
     assert!(h.log.contains(&(Trace::SetProductionTime, 0, 10, 0)), "7 * 1.5 rounds to even");
@@ -198,7 +198,7 @@ fn start_production_refunds_unavailable_entries() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Built), 0, 1)
         .sequence(Trace::Read(Query::Technology(0)), 0, &[300, 301])
-        .sequence(Trace::Other(EE_UNITS_CU_TECH_NODE), 0, &[40, 41])
+        .sequence(Trace::ResearchNode, 0, &[40, 41])
         .sequence(Trace::Read(Query::QueueEmpty), 0, &[0, 1, 1]);
     start_production(&mut h, 1);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_REFUND_TECHNOLOGY)), 2);
@@ -300,7 +300,7 @@ fn set_animation_plays_the_frames_sound() {
 fn insurance_notices_pass_the_thresholds() {
     let mut h = Mock::default()
         .sequence(Trace::Other(EE_UNITS_CU_PLAYER), 0, &[60, 60])
-        .answer(Trace::Other(EE_UNITS_CU_CLASS_TECH_NODE), 60, 40)
+        .answer(Trace::ClassTechNode, 60, 40)
         .answer(Trace::Other(EE_UNITS_CU_CURRENT_PLAYER), 0, 60)
         // food 90 -> 150 (passes 100: shown 100), wood 0 -> 10 (under 20: shown as is), the rest unchanged
         .sequence(Trace::Other(EE_UNITS_CU_REFUND_TOTAL), 60, &[90, 0, 0, 0, 0, 90, 0, 0, 0, 0, 150, 10, 0, 0, 0]);

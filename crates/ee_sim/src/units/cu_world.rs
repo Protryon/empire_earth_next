@@ -141,9 +141,6 @@ pub const EE_UNITS_CU_FANATICISM_COST: i32 = 786;
 /// `SetHitPoints(b)`
 pub const EE_UNITS_CU_SET_HIT_POINTS: i32 = 787;
 
-/// `GetPlayer()->GetTechTree()->Get(kTechCitizen)->Contains(GetUnitClass()->GetUnitType())`
-pub const EE_UNITS_CU_CITIZEN_TECH_HAS_TYPE: i32 = 789;
-
 /// `mHeldUnits[b]->ClearHolder()`
 pub const EE_UNITS_CU_HELD_CLEAR_HOLDER: i32 = 795;
 /// `mHeldUnits[b]->Dereference()`
@@ -791,7 +788,7 @@ pub fn go_fanatic<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 pub fn can_delete<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
     let s = &mut S { h, unit };
     let mut result = s.h.read_record(s.unit, Query::Deletable) != 0;
-    if result && s.yes(EE_UNITS_CU_CITIZEN_TECH_HAS_TYPE) {
+    if result && s.h.citizen_tech_has_type(s.unit) {
         result = !((s.h.read_record(s.unit, Query::Built) != 0) && s.h.read_record(s.unit, Query::Capitols) == 1);
     }
     result

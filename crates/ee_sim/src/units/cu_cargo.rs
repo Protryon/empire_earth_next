@@ -13,19 +13,10 @@ use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{Change, Field, Link, Query};
 
 // ---- the statements (from 200; `a` an object, `b`, `c` values)
-/// `GetPlayer()->GetTechTree()->Get(mCurrentResearch)`
-pub const EE_UNITS_CU_CURRENT_NODE: i32 = 200;
-/// node `a`'s `mData->mUnitClass`
-pub const EE_UNITS_CU_NODE_CLASS_INDEX: i32 = 201;
-/// node `a`'s `mIsAllowed = b != 0`
-pub const EE_UNITS_CU_SET_NODE_ALLOWED: i32 = 202;
-/// node `a`'s `mIsAllowed`
-pub const EE_UNITS_CU_NODE_ALLOWED: i32 = 203;
+
 /// class `a`'s `mAIKind`
 pub const EE_UNITS_CU_CLASS_AI_KIND: i32 = 204;
 
-/// `mPlayer->mTechnologies->Get(b)`
-pub const EE_UNITS_CU_PLAYER_NODE: i32 = 210;
 /// `mPlayer->RefundTechnology(node a, GetUnitClass()->mUnitType, 1.0f)`
 pub const EE_UNITS_CU_REFUND_ONE: i32 = 211;
 
@@ -39,8 +30,7 @@ pub const EE_UNITS_CU_HERO_COUNT: i32 = 222;
 
 /// `mPlayer->Pay(node a, GetUnitClass()->GetUnitType(), 1.0f)`
 pub const EE_UNITS_CU_PAY: i32 = 224;
-/// node `a`'s `mData->mKind`
-pub const EE_UNITS_CU_NODE_KIND: i32 = 225;
+
 /// complex unit `a`'s `mUnitClass->mWeight`
 pub const EE_UNITS_CU_UNIT_WEIGHT: i32 = 226;
 
@@ -230,7 +220,7 @@ fn long(value: i64) -> i32 {
 /// The class of node `node`'s unit class index, when the index is positive and the class exists (0 else), and
 /// whether it is a hero: `uc > 0 && gUnitClassTable[uc] != NULL && gUnitClassTable[uc]->mAIKind == kAIKindHero`.
 fn makes_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
-    let index = sa(h, crate::units::cu_cargo::EE_UNITS_CU_NODE_CLASS_INDEX, unit, node);
+    let index = h.node_unit_class(unit, node);
     if long(index) <= 0 {
         return false;
     }
@@ -249,8 +239,8 @@ fn release_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// A node's release: a technology made allowed again (`true`: the JIT list changed), or a hero's production slot
 /// given back.
 fn release_node<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
-    if long(sa(h, EE_UNITS_CU_NODE_CLASS_INDEX, unit, node)) <= 0 {
-        sab(h, EE_UNITS_CU_SET_NODE_ALLOWED, unit, node, 1);
+    if long(h.node_unit_class(unit, node)) <= 0 {
+        h.set_node_allowed(unit, node, true);
         return true;
     }
     if makes_hero(h, unit, node) && long(h.read_record(unit, Query::HeroesInProduction)) > 0 {
@@ -264,13 +254,13 @@ fn release_node<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
 pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     use crate::units::cu_body::*;
     let mut changed = false;
-    let node = s(h, EE_UNITS_CU_CURRENT_NODE, unit) as u64;
+    let node = h.current_node(unit);
     if node != 0 && release_node(h, unit, node) {
         changed = true;
     }
     while h.read_record(unit, Query::QueueSize) != 0 {
         let technology = h.read_record(unit, Query::BackTech);
-        let node = sb(h, EE_UNITS_CU_TECH_NODE, unit, technology) as u64;
+        let node = h.research_node(unit, technology);
         if node != 0 && release_node(h, unit, node) {
             changed = true;
         }
@@ -297,10 +287,10 @@ pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     while h.read_record(unit, Query::QueueSize) as u64 > 0 {
         let technology = h.read_record(unit, Query::Technology(0));
         h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
-        let node = sb(h, EE_UNITS_CU_PLAYER_NODE, unit, technology) as u64;
-        sab(h, EE_UNITS_CU_SET_NODE_ALLOWED, unit, node, 1);
+        let node = h.research_node(unit, technology);
+        h.set_node_allowed(unit, node, true);
         release_queued_hero(h, unit, node);
-        let node = sb(h, EE_UNITS_CU_PLAYER_NODE, unit, technology) as u64;
+        let node = h.research_node(unit, technology);
         sa(h, EE_UNITS_CU_REFUND_ONE, unit, node);
     }
 }
@@ -312,8 +302,8 @@ pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     if current == TECH_NONE {
         return;
     }
-    let node = s(h, EE_UNITS_CU_CURRENT_NODE, unit) as u64;
-    sab(h, EE_UNITS_CU_SET_NODE_ALLOWED, unit, node, 1);
+    let node = h.current_node(unit);
+    h.set_node_allowed(unit, node, true);
     release_queued_hero(h, unit, node);
     sab(h, EE_UNITS_CU_REFUND_TECHNOLOGY, unit, node, i64::from(1.0f32.to_bits()));
     sb(h, EE_UNITS_CU_PLAY_EFFECT, unit, 100000);
@@ -336,12 +326,12 @@ pub fn remove_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64
             if !crate::units::uu_reads::is_same_research(entry.0 as i32, technology as i32) || !keep_next {
                 kept.push(entry);
             } else {
-                let node = sb(h, EE_UNITS_CU_PLAYER_NODE, unit, entry.0) as u64;
-                sab(h, EE_UNITS_CU_SET_NODE_ALLOWED, unit, node, 1);
+                let node = h.research_node(unit, entry.0);
+                h.set_node_allowed(unit, node, true);
                 keep_next = remove_all;
                 retained = true;
                 release_queued_hero(h, unit, node);
-                let node = sb(h, EE_UNITS_CU_PLAYER_NODE, unit, entry.0) as u64;
+                let node = h.research_node(unit, entry.0);
                 sa(h, EE_UNITS_CU_REFUND_ONE, unit, node);
             }
         }
@@ -374,7 +364,7 @@ pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i6
         if i64::from(new) == TECH_NONE {
             h.write_record(unit, Change::Field(Field::ProductionTime(0)));
         } else {
-            let node = sb(h, EE_UNITS_CU_TECH_NODE, unit, i64::from(new)) as u64;
+            let node = h.research_node(unit, i64::from(new));
             if node != 0 && makes_hero(h, unit, node) {
                 let heroes = long(h.read_record(unit, Query::HeroesInProduction));
                 h.write_record(unit, Change::HeroesInProduction(heroes.wrapping_add(1)));
@@ -402,11 +392,11 @@ pub fn replace_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i6
 /// paid; a technology (no unit class, not kind 3) is no longer allowed.
 pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, front: bool) {
     use crate::units::cu_body::*;
-    let node = sb(h, EE_UNITS_CU_TECH_NODE, unit, technology) as u64;
+    let node = h.research_node(unit, technology);
     if sa(h, EE_UNITS_CU_CAN_AFFORD, unit, node) == 0 {
         return;
     }
-    let mut allowed = sa(h, EE_UNITS_CU_NODE_ALLOWED, unit, node) != 0;
+    let mut allowed = h.node_allowed(unit, node);
     if allowed && makes_hero(h, unit, node) && s(h, EE_UNITS_CU_SCENARIO_GAME, unit) == 0 {
         let limit = long(h.read_record(unit, Query::HeroLimit));
         allowed = long(s(h, EE_UNITS_CU_HERO_COUNT, unit)) < limit;
@@ -425,10 +415,10 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
         h.write_record(unit, Change::HeroesInProduction(heroes.wrapping_add(1)));
     }
     sa(h, EE_UNITS_CU_PAY, unit, node);
-    let index = long(sa(h, EE_UNITS_CU_NODE_CLASS_INDEX, unit, node));
+    let index = long(h.node_unit_class(unit, node));
     let no_class = index < 0 || sb(h, EE_UNITS_CU_CLASS_TABLE, unit, i64::from(index)) == 0;
-    if no_class && sa(h, EE_UNITS_CU_NODE_KIND, unit, node) != 3 {
-        sab(h, EE_UNITS_CU_SET_NODE_ALLOWED, unit, node, 0);
+    if no_class && h.node_kind(unit, node) != 3 {
+        h.set_node_allowed(unit, node, false);
         h.post_jit();
     }
 }

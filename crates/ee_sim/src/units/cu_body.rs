@@ -156,20 +156,12 @@ pub const EE_UNITS_CU_IS_LAND_BUILDING: i32 = 101;
 /// `mPlayer->UnloadUnitClassButtons(GetUnitClass()->GetUnitType())`
 pub const EE_UNITS_CU_UNLOAD_BUTTONS: i32 = 103;
 
-/// `GetPlayer()->GetTechTree()->Get(b)`
-pub const EE_UNITS_CU_TECH_NODE: i32 = 107;
-/// node `a`'s `GetIsAvailable()`
-pub const EE_UNITS_CU_NODE_AVAILABLE: i32 = 108;
 /// `GetPlayer()->CanProduce(b, GetUnitClass()->GetUnitType(), 1, false, 2, NULL)`
 pub const EE_UNITS_CU_CAN_PRODUCE: i32 = 109;
-/// node `a`'s `mData->mMakesUnit`
-pub const EE_UNITS_CU_NODE_MAKES_UNIT: i32 = 110;
-/// node `a`'s `mData->mUnitClass`
-pub const EE_UNITS_CU_NODE_UNIT_CLASS: i32 = 111;
+
 /// `gUnitClassTable[b]`
 pub const EE_UNITS_CU_CLASS_TABLE: i32 = 112;
-/// `GetPlayer()->GetUpgrade(b)->mBuildTimeScale` (its bits)
-pub const EE_UNITS_CU_BUILD_TIME_SCALE: i32 = 113;
+
 /// class `a`'s `IsAircraft()`
 pub const EE_UNITS_CU_CLASS_IS_AIRCRAFT: i32 = 114;
 /// class `a`'s `mWeight`
@@ -182,9 +174,6 @@ pub const EE_UNITS_CU_CLASS_UNIT_TYPE: i32 = 117;
 pub const EE_UNITS_CU_RANDOM: i32 = 118;
 /// class `a`'s `GetTechnology()`
 pub const EE_UNITS_CU_CLASS_TECHNOLOGY: i32 = 119;
-
-/// node `a`'s `GetBuildTime()`
-pub const EE_UNITS_CU_NODE_BUILD_TIME: i32 = 121;
 
 /// `GetPlayer()->RefundTechnology(node a, GetUnitClass()->GetUnitType(), float of the bits b)`
 pub const EE_UNITS_CU_REFUND_TECHNOLOGY: i32 = 125;
@@ -248,8 +237,7 @@ pub const EE_UNITS_CU_SOUND_PARAMETERS: i32 = 161;
 pub const EE_UNITS_CU_PLAY_FRAME_SOUND: i32 = 162;
 /// `mPlayer`
 pub const EE_UNITS_CU_PLAYER: i32 = 163;
-/// player `a`'s `mTechnologies->Get(GetUnitClass()->mTechnology)`
-pub const EE_UNITS_CU_CLASS_TECH_NODE: i32 = 164;
+
 /// player `a`'s `mInsuranceRefunds[b]`
 pub const EE_UNITS_CU_REFUND_TOTAL: i32 = 165;
 /// player `a`'s `mResourceCaps[b]`
@@ -324,7 +312,7 @@ const REFUND_THRESHOLDS: [i32; 11] = [100, 200, 300, 400, 500, 1000, 2000, 3000,
 /// `kMinimumFootprint` (FindContacts)
 const MINIMUM_FOOTPRINT: f32 = 1.0;
 
-pub trait CuHost {
+pub trait CuHost: crate::units::tech_cases::ResearchHost {
     fn post_jit(&mut self) {
         if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
             ui.update_jit();
@@ -949,16 +937,16 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         }
         let mut technology = h.read_record(unit, Query::Technology(0));
         let flags = h.read_record(unit, Query::FrontFlag);
-        let mut node = sb(h, EE_UNITS_CU_TECH_NODE, unit, technology) as u64;
-        if sa(h, EE_UNITS_CU_NODE_AVAILABLE, unit, node) != 0 {
+        let mut node = h.research_node(unit, technology);
+        if h.node_available(unit, node) {
             let mut allowed = sb(h, EE_UNITS_CU_CAN_PRODUCE, unit, technology) != 0;
             if !allowed {
                 return;
             }
-            if sa(h, EE_UNITS_CU_NODE_MAKES_UNIT, unit, node) != 0 {
-                let kind = sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node);
+            if h.node_makes_unit(unit, node) {
+                let kind = h.node_unit_class(unit, node);
                 let class = sb(h, EE_UNITS_CU_CLASS_TABLE, unit, kind) as u64;
-                time_scale = float(sb(h, EE_UNITS_CU_BUILD_TIME_SCALE, unit, kind));
+                time_scale = h.build_time_scale(unit, kind);
                 if sa(h, EE_UNITS_CU_CLASS_IS_AIRCRAFT, unit, class) != 0 {
                     let weight = sa(h, EE_UNITS_CU_CLASS_WEIGHT, unit, class) as i32;
                     let capacity = sab(h, EE_UNITS_CU_ATC_CARGO, unit, class, 0) as i32;
@@ -969,8 +957,8 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             if !allowed {
                 return;
             }
-            if sa(h, EE_UNITS_CU_NODE_MAKES_UNIT, unit, node) != 0 {
-                let kind = sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node);
+            if h.node_makes_unit(unit, node) {
+                let kind = h.node_unit_class(unit, node);
                 let class = sb(h, EE_UNITS_CU_CLASS_TABLE, unit, kind) as u64;
                 if sa(h, EE_UNITS_CU_CLASS_UNIT_TYPE, unit, class) == UNIT_TYPE_CITIZEN
                     && float(s(h, EE_UNITS_CU_RANDOM, unit)) >= 0.5
@@ -978,10 +966,10 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
                     let other = sb(h, EE_UNITS_CU_CLASS_TABLE, unit, UNIT_TYPE_FEMALE_CITIZEN) as u64;
                     if other != 0 {
                         let female = sa(h, EE_UNITS_CU_CLASS_TECHNOLOGY, unit, other);
-                        if sb(h, EE_UNITS_CU_TECH_NODE, unit, female) != 0 {
+                        if h.research_node(unit, female) != 0 {
                             let female = sa(h, EE_UNITS_CU_CLASS_TECHNOLOGY, unit, other);
-                            let available = sb(h, EE_UNITS_CU_TECH_NODE, unit, female) as u64;
-                            if sa(h, EE_UNITS_CU_NODE_AVAILABLE, unit, available) != 0 {
+                            let available = h.research_node(unit, female);
+                            if h.node_available(unit, available) {
                                 technology = sa(h, EE_UNITS_CU_CLASS_TECHNOLOGY, unit, other);
                             }
                         }
@@ -990,8 +978,8 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             }
             sb(h, EE_UNITS_CU_PLAY_EFFECT, unit, technology);
             let time = if h.read_record(unit, Query::InstantBuild) == 0 {
-                if flags & 1 == 0 || sa(h, EE_UNITS_CU_NODE_MAKES_UNIT, unit, node) == 0 {
-                    let build = sa(h, EE_UNITS_CU_NODE_BUILD_TIME, unit, node) as i32;
+                if flags & 1 == 0 || !h.node_makes_unit(unit, node) {
+                    let build = h.node_build_time(unit, node);
                     ee_base::math::um::lrintf(build as f32 * time_scale)
                 } else {
                     2
@@ -1000,16 +988,16 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
                 1
             };
             h.write_record(unit, Change::Field(Field::ProductionTime(time)));
-            if sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node) as i32 <= 0 {
+            if h.node_unit_class(unit, node) as i32 <= 0 {
                 h.post_jit();
             }
             h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
             return;
         }
-        while sa(h, EE_UNITS_CU_NODE_AVAILABLE, unit, node) == 0 {
+        while !h.node_available(unit, node) {
             // every dropped entry is refunded, the last one too
             h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
-            if sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node) as i32 <= 0 {
+            if h.node_unit_class(unit, node) as i32 <= 0 {
                 h.post_jit();
             }
             sab(h, EE_UNITS_CU_REFUND_TECHNOLOGY, unit, node, bits(1.0));
@@ -1017,7 +1005,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
                 break;
             }
             let front = h.read_record(unit, Query::Technology(0));
-            node = sb(h, EE_UNITS_CU_TECH_NODE, unit, front) as u64;
+            node = h.research_node(unit, front);
         }
         if h.read_record(unit, Query::QueueEmpty) != 0 {
             return;
@@ -1156,7 +1144,7 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
 #[allow(clippy::needless_range_loop)] // the original's index loops over its two copies
 pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
     let player = s(h, EE_UNITS_CU_PLAYER, unit) as u64;
-    let node = sa(h, EE_UNITS_CU_CLASS_TECH_NODE, unit, player) as u64;
+    let node = h.class_tech_node(unit, player);
     if node == 0 {
         return;
     }
@@ -1344,9 +1332,6 @@ pub mod game {
         }
 
         fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            if let Some(v) = crate::units::tech_cases::cu(op, unit, a, b) {
-                return v;
-            }
             match op {
                 // the fanaticism effect's period and colour parameters 1..6 (was EECuFanaticismParam)
                 EE_UNITS_CU_FANATICISM_PERIOD | EE_UNITS_CU_FANATICISM_PARAM => {

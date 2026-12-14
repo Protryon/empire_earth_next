@@ -60,17 +60,17 @@ impl CuCargoHost for Mock {
 #[test]
 fn update_jit_releases_the_research_and_the_queue_from_the_back() {
     let mut h = Mock::default()
-        .answer(Trace::Other(EE_UNITS_CU_CURRENT_NODE), 0, 40)
+        .answer(Trace::CurrentNode, 0, 40)
         .sequence(Trace::Read(Query::QueueSize), 0, &[2, 1, 0])
         .sequence(Trace::Read(Query::BackTech), 0, &[301, 300])
-        .answer(Trace::Other(EE_UNITS_CU_TECH_NODE), 0, 41)
-        .answer(Trace::Other(EE_UNITS_CU_NODE_CLASS_INDEX), 41, 5)
+        .answer(Trace::ResearchNode, 0, 41)
+        .answer(Trace::NodeUnitClass, 41, 5)
         .answer(Trace::Other(EE_UNITS_CU_CLASS_TABLE), 0, 50)
         .answer(Trace::Other(EE_UNITS_CU_CLASS_AI_KIND), 50, 0x1b)
         .sequence(Trace::Read(Query::HeroesInProduction), 0, &[2, 2, 1, 1]);
     update_jit(&mut h, 1);
     // the current research is a technology (class index 0): allowed again, the JIT list told
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_SET_NODE_ALLOWED), 40, 1, 0)));
+    assert!(h.log.contains(&(Trace::SetNodeAllowed, 40, 1, 0)));
     let heroes: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::HeroesInProduction).map(|e| e.2).collect();
     assert_eq!(heroes, [1, 0]);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_REFUND_TECHNOLOGY)), 2);
@@ -109,10 +109,10 @@ fn replace_research_renames_or_drops_from_the_back() {
 fn queue_research_pays_and_counts_a_hero_within_the_limit() {
     let base = || {
         Mock::default()
-            .answer(Trace::Other(EE_UNITS_CU_TECH_NODE), 0, 40)
+            .answer(Trace::ResearchNode, 0, 40)
             .answer(Trace::Other(EE_UNITS_CU_CAN_AFFORD), 40, 1)
-            .answer(Trace::Other(EE_UNITS_CU_NODE_ALLOWED), 40, 1)
-            .answer(Trace::Other(EE_UNITS_CU_NODE_CLASS_INDEX), 40, 5)
+            .answer(Trace::NodeAllowed, 40, 1)
+            .answer(Trace::NodeUnitClass, 40, 5)
             .answer(Trace::Other(EE_UNITS_CU_CLASS_TABLE), 0, 50)
             .answer(Trace::Other(EE_UNITS_CU_CLASS_AI_KIND), 50, 0x1b)
             .answer(Trace::Read(Query::HeroLimit), 0, 2)
@@ -126,7 +126,7 @@ fn queue_research_pays_and_counts_a_hero_within_the_limit() {
     assert!(h.log.contains(&(Trace::SetPrependProduction, 0, 300, 1)));
     assert!(h.log.contains(&(Trace::HeroesInProduction, 0, 1, 0)));
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PAY)), 1);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SET_NODE_ALLOWED)), 0, "a unit stays allowed");
+    assert_eq!(h.count(Trace::SetNodeAllowed), 0, "a unit stays allowed");
 }
 
 #[test]
