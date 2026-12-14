@@ -412,7 +412,6 @@ pub(super) fn calamity_range(unit: u64, technology: i32) -> Option<u32> {
     Some(class.map_or(0, |c| c.range as u32))
 }
 
-/// The unit utilities' world question 53 (`ee_units_uu_host_world`): player `b`'s space wall available.
-pub(crate) fn world(which: i32, b: u64) -> Option<u64> {
-    (which == 53).then(|| u64::from(available(node_of(b as usize, T::kTechWallSpace as i64))))
+pub(super) fn space_wall_available(player: u64) -> bool {
+    available(node_of(player as usize, T::kTechWallSpace as i64))
 }
