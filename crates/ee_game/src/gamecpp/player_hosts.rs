@@ -104,17 +104,12 @@ mod game {
 }
 
 /// The other hosts (player/tech round 13: were EEPlayer.cpp's): the player's (`ee_plcpp_host`), its bodies'
-/// (`ee_units_player_body_host`), the computer player's and the herds' (`ee_cp_player_host`, `ee_cp_animal_host`),
+/// (`ee_units_player_body_host`), the computer player's and the herds' (`ee_cp_animal_host`),
 /// the player's load and save with their units, and the share bonus. A C++ callee is one gamecpp op.
 #[cfg(not(test))]
 pub(crate) mod hosts {
     use crate::gamecpp::{pa, records, P};
     use ee_base::math::types::GeTransformation;
-    use ee_sim::cp::place_game::{EeCpPlaceCtx, EeCpPlaceIo};
-    use ee_sim::cp::player_game::{
-        EE_CP_PLAYER_BASE_LOAD, EE_CP_PLAYER_BASE_SAVE, EE_CP_PLAYER_DEFER_RESTORE, EE_CP_PLAYER_EXPLORE_UNSEEN,
-        EE_CP_PLAYER_SPACE_MAP,
-    };
     use ee_sim::units::player::{with_player, with_player_mut};
     use ee_sim::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_UPDATE_JIT};
     use ee_sim::units::player_body::*;
@@ -167,7 +162,7 @@ pub(crate) mod hosts {
     }
 
     /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`.
-    fn space_map() -> bool {
+    pub fn space_map() -> bool {
         terrain().is_space_map()
     }
 
@@ -437,24 +432,11 @@ pub(crate) mod hosts {
         crate::screens::civ_whole_ffi::apply_civilization_file(file, player as P);
     }
 
-    /// cbindgen:ignore
-    /// The base player's load and save, the space map, the deferred restore, the map's ExploreUnseen.
-    pub fn ee_cp_player_host(ctx: &EeCpPlaceCtx, op: i32, a: u64, _b: u64, io: &mut EeCpPlaceIo) -> i64 {
-        let (p, v) = (ctx.player as P, io.v);
-        match op {
-            EE_CP_PLAYER_SPACE_MAP => return space_map() as i64,
-            EE_CP_PLAYER_DEFER_RESTORE => return crate::gamecpp::globals::get!(gDeferComputerPlayerRestore) as i64,
-            EE_CP_PLAYER_BASE_LOAD => return player_load(p, v[0] as u32, v[1] as u32, a as P) as i64,
-            EE_CP_PLAYER_BASE_SAVE => return player_save(p, v[0] as u32, v[1] as u32, a as P) as i64,
-            EE_CP_PLAYER_EXPLORE_UNSEEN => {
-                let map = crate::gamecpp::map::world_map();
-                crate::sight_capture::ee_app_sight_open_whole(SIGHT_EXPLORE_UNSEEN, ptr(p));
-                ee_units_tile_sight_map(records::g_world() as u64, map as u64, 1, p as u64);
-                crate::sight_capture::ee_app_sight_close();
-            }
-            _ => {}
-        }
-        0
+    pub fn explore_unseen(player: u64) {
+        let map = crate::gamecpp::map::world_map();
+        crate::sight_capture::ee_app_sight_open_whole(SIGHT_EXPLORE_UNSEEN, ptr(player as P));
+        ee_units_tile_sight_map(records::g_world() as u64, map as u64, 1, player);
+        crate::sight_capture::ee_app_sight_close();
     }
 
     /// cbindgen:ignore

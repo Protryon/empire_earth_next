@@ -11,8 +11,6 @@
 use std::ffi::{c_void, CStr};
 use std::sync::OnceLock;
 
-#[cfg(not(test))]
-use crate::cp::place_game::{EeCpPlaceCtx, EeCpPlaceIo};
 use crate::ids::{AreaEffectHandle, AreaOwnerHandle};
 use crate::scenario::entry::{EeScenarioEntryIo, EeScenarioStreamIo};
 use crate::scenario::host::EeScenarioTiles;
@@ -39,11 +37,13 @@ pub struct GameHost {
     pub ee_cp_animal_host: fn(i32, u64) -> u64,
     /// Reads the `EeDataAnimalFields` record of animal handle `v` by value.
     pub ee_cp_animal_fields: fn(u64) -> ee_data::tables::EeDataAnimalFields,
-    /// The operations whose callee is still C++ (EEPlayer.cpp; the player's, the placement's and the centres' left)
     #[cfg(not(test))]
     pub apply_computer_civilization: fn(u64, &[u8]),
-    #[cfg(not(test))]
-    pub ee_cp_player_host: fn(&EeCpPlaceCtx, i32, u64, u64, &mut EeCpPlaceIo) -> i64,
+    pub is_space_map: fn() -> bool,
+    pub defer_computer_restore: fn() -> bool,
+    pub base_player_load: fn(usize, u32, u32, usize) -> i32,
+    pub base_player_save: fn(usize, u32, u32, usize) -> i32,
+    pub explore_unseen: fn(u64),
     pub ee_cp_engine_sees_all: fn(*mut c_void) -> bool,
     pub ee_cp_engine_fills_garrison: fn(*mut c_void) -> bool,
     pub ee_gamecpp_wonder_enough: fn(usize) -> bool,

@@ -2,9 +2,8 @@
 //! events the player gets (units placed, completed, taken, swapped, stranded, done with a goal, damage, flares,
 //! epochs, payments), the tick (`Update` with `EECPNextUpdate`'s bookkeeping), the start, `Clear`, the load's and
 //! save's C++ parts with their after-load fixups, `RepairPointers` and the deferred `RestoreManagers`, the
-//! experiment timers' and resource state's save blocks, the favourite screener and the hero count. The class keeps
-//! its vtable: each member is one call here, and what only C++ holds (EEPlayer's own members, the goals, the
-//! placement's file part, the tech tree's epochs) is one `ee_cp_player_host` case each (EE_CP_PLAYER_*). The CPEV
+//! experiment timers' and resource state's save blocks, the favourite screener and the hero count. Game-owned
+//! operations such as the base player file transfer and sight capture are typed callbacks. The CPEV
 //! and PLCE scopes (TEST ONLY) open here in the original's places. The rules are [`super::player_ops`]. Absent from
 //! a test binary.
 
@@ -31,15 +30,11 @@ use crate::world::tech_view::NodeView;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 
-// ---- the player host's operations (EEComputerPlayer.cpp ee_cp_player_host; `a`, `b` units, players or C++ objects)
+// ---- the player host's operations (EEComputerPlayer.cpp; `a`, `b` units, players or C++ objects)
 /// the epoch `v0`'s kind-7 media loaded (`v1` 1) or unloaded
 pub const EE_CP_PLAYER_EPOCH_MEDIA: i32 = 354;
 /// the epoch `v0`'s `ResearchKind(7, true)` (an epoch node)
 pub const EE_CP_PLAYER_EPOCH_RESEARCH: i32 = 357;
-/// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`
-pub const EE_CP_PLAYER_SPACE_MAP: i32 = 362;
-/// `gDeferComputerPlayerRestore`
-pub const EE_CP_PLAYER_DEFER_RESTORE: i32 = 366;
 /// unit `a`'s class `CanMoveOnTerrain(a, v0)`; `AddStrandedUnit(a)`
 pub const EE_CP_PLAYER_CAN_MOVE_ON: i32 = 367;
 pub const EE_CP_PLAYER_ADD_STRANDED: i32 = 368;
@@ -50,9 +45,6 @@ pub const EE_CP_PLAYER_RESET_SOL: i32 = 371;
 /// `mEpochEnd - mEpochStart + 1`; `gPhysics->GetRandom(v0, v1)`
 pub const EE_CP_PLAYER_EPOCH_SPAN: i32 = 373;
 pub const EE_CP_PLAYER_RANDOM_RANGE: i32 = 374;
-/// `EEPlayer::Load(v0, v1, *(FSFile*)a)`, `Save(..)`; `((FSFile*)a)->GetIsOpen()`
-pub const EE_CP_PLAYER_BASE_LOAD: i32 = 375;
-pub const EE_CP_PLAYER_BASE_SAVE: i32 = 376;
 pub const EE_CP_PLAYER_FILE_OPEN: i32 = 377;
 /// `&EESaveFilePrimitive`
 pub const EE_CP_PLAYER_SAVE_PRIMITIVE: i32 = 379;
@@ -66,8 +58,6 @@ pub const EE_CP_PLAYER_CLASS_FLIES_OVER: i32 = 391;
 /// `EEPlayer::GetPopulationLimit(v0)`, `EEPlayer::CanAfford((EETechTreeNode*)a, v0, v1)`
 pub const EE_CP_PLAYER_BASE_POP_LIMIT_OF: i32 = 392;
 pub const EE_CP_PLAYER_BASE_CAN_AFFORD: i32 = 393;
-/// `gWorld.mMap->ExploreUnseen(player)`
-pub const EE_CP_PLAYER_EXPLORE_UNSEEN: i32 = 397;
 /// `gCPBehaviors`; `EEDifficultyAILevel(gWorld.mLobbyOptions.mDifficulty)`
 pub const EE_CP_PLAYER_BEHAVIORS: i32 = 403;
 pub const EE_CP_PLAYER_AI_LEVEL: i32 = 404;
@@ -146,9 +136,6 @@ impl Cp {
         io.v[..v.len()].copy_from_slice(v);
         io.f[..f.len()].copy_from_slice(f);
         pg::host_call(&self.ctx, op, a, 0, &mut io)
-    }
-    fn on(&self, op: i32) -> bool {
-        self.q(op, 0, 0, &[]) != 0
     }
     fn me(&self) -> u64 {
         self.ctx.player
@@ -1161,7 +1148,7 @@ fn choose_civilization(cp: &Cp) {
     let epoch = cp.current_epoch().unwrap_or(100000) as i32;
     let flags = u32::try_from(cp.q(pg::EE_CP_PLACE_MAP_FLAGS, 0, 0, &[])).ok();
     let waterless = flags.is_some_and(|bits| i64::from(bits) & ops::MAP_WATERLESS == ops::MAP_WATERLESS);
-    let space = flags.is_some() && cp.on(EE_CP_PLAYER_SPACE_MAP);
+    let space = flags.is_some() && (crate::host::game().is_space_map)();
     if let Some(name) = pg::choose_civilization(&cp.ctx, epoch, waterless, space) {
         (crate::host::game().apply_computer_civilization)(cp.me(), name);
         cp.with_player_mut(|player| player.names.mCivilizationFile.assign_bytes(name));
@@ -1250,7 +1237,7 @@ pub fn ee_cp_pl_update(player: u64, time: u32) {
             crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle());
         }
         if cp.cheat_on(ops::CHEAT_REVEAL) {
-            cp.q(EE_CP_PLAYER_EXPLORE_UNSEEN, 0, 0, &[]);
+            (crate::host::game().explore_unseen)(player);
         }
         trace_start(&cp);
         set_next_island_expansion_time(&cp);
@@ -1328,7 +1315,7 @@ pub fn ee_cp_pl_clear(player: u64) {
 pub fn ee_cp_pl_repair_pointers(player: u64, major: u32, minor: u32) -> i32 {
     let cp = Cp::of(player);
     let r = pk::own_repair_pointers(player, major, minor);
-    if cp.on(EE_CP_PLAYER_DEFER_RESTORE) {
+    if (crate::host::game().defer_computer_restore)() {
         crate::cp::cp_world_mut(|w| w.cp_deferred_restores.push((player, r)));
         return r;
     }
@@ -1480,7 +1467,7 @@ fn make_save_file<'a>(c: &'a SaveCtx) -> super::file::SaveFile<'a> {
 /// `Save`: the player's, then ee_sim::cp::save's block.
 pub fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i32 {
     let cp = Cp::of(player);
-    let r = cp.q(EE_CP_PLAYER_BASE_SAVE, file, 0, &[major as i64, minor as i64]) as i32;
+    let r = (crate::host::game().base_player_save)(player as usize, major, minor, file as usize);
     let now = cp.now();
     let primitive = primitive();
     let c = SaveCtx { cp, file, major, minor, primitive };
@@ -1493,7 +1480,7 @@ pub fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i32 {
 /// put back at the first tick (the load's EnterEpoch picks new favourites after this).
 pub fn ee_cp_pl_load(player: u64, major: u32, minor: u32, file: u64) -> i32 {
     let cp = Cp::of(player);
-    let r = cp.q(EE_CP_PLAYER_BASE_LOAD, file, 0, &[major as i64, minor as i64]) as i32;
+    let r = (crate::host::game().base_player_load)(player as usize, major, minor, file as usize);
     let primitive = primitive();
     let c = SaveCtx { cp, file, major, minor, primitive };
     let mut loaded = EeCpLoaded::default();

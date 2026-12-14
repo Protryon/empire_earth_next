@@ -154,12 +154,9 @@ mod game {
         io.input.iter().map(|p| (p[0], p[1])).collect()
     }
 
-    /// The area effect `e`'s record (at its head's offset).
-    fn cpp(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
-        pg::host_cpp(ctx, op, a, b, io)
-    }
+    use super::super::player_world::query;
 
-    /// The placement's and centres' operations in Rust (`None`: the C++ host's).
+    /// Compound placement and centre operations. Other queries go directly to the player.
     pub(crate) fn place_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> Option<i64> {
         let player = ctx.player;
         let (v0, v1) = (io.v[0], io.v[1]);
@@ -320,12 +317,12 @@ mod game {
             // the first of unit `a`'s area effects that is a morale from buildings one (EECPResourceCenter.cpp's
             // EECPRCMoraleEffect), 0 for none
             EE_CP_CENTER_MORALE_EFFECT => {
-                let n = cpp(ctx, EE_CP_CENTER_EFFECT_COUNT, a, 0, &mut pg::place_io());
+                let n = query(ctx, EE_CP_CENTER_EFFECT_COUNT, a, 0, &mut pg::place_io());
                 (0..n)
                     .map(|i| {
                         let mut q = pg::place_io();
                         q.v[0] = i;
-                        cpp(ctx, EE_CP_CENTER_EFFECT_AT, a, 0, &mut q)
+                        query(ctx, EE_CP_CENTER_EFFECT_AT, a, 0, &mut q)
                     })
                     .find(|&e| {
                         (crate::host::game().ee_screens_ae_kind)(e as usize) as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS
@@ -347,26 +344,26 @@ mod game {
                 0
             }
             pg::EE_CP_CENTER_MORALE_RADIUS => {
-                let e = cpp(ctx, EE_CP_CENTER_MORALE_EFFECT, a, 0, &mut pg::place_io()) as u64;
+                let e = query(ctx, EE_CP_CENTER_MORALE_EFFECT, a, 0, &mut pg::place_io()) as u64;
                 if e == 0 {
                     return Some(0);
                 }
                 let mut q = pg::place_io();
-                cpp(ctx, EE_CP_CENTER_EFFECT_RADIUS, 0, e, &mut q);
+                query(ctx, EE_CP_CENTER_EFFECT_RADIUS, 0, e, &mut q);
                 io.f[0] = q.f[0];
                 1
             }
             pg::EE_CP_CENTER_MORALE_RECOUNT => {
-                let e = cpp(ctx, EE_CP_CENTER_MORALE_EFFECT, a, 0, &mut pg::place_io()) as u64;
+                let e = query(ctx, EE_CP_CENTER_MORALE_EFFECT, a, 0, &mut pg::place_io()) as u64;
                 if e == 0 {
                     return Some(0);
                 }
-                cpp(ctx, EE_CP_CENTER_EFFECT_DIRTY, 0, e, &mut pg::place_io());
-                cpp(ctx, EE_CP_CENTER_EFFECT_RECOUNT, 0, e, &mut pg::place_io());
-                io.v[0] = cpp(ctx, EE_CP_CENTER_EFFECT_LEVEL, 0, e, &mut pg::place_io());
+                query(ctx, EE_CP_CENTER_EFFECT_DIRTY, 0, e, &mut pg::place_io());
+                query(ctx, EE_CP_CENTER_EFFECT_RECOUNT, 0, e, &mut pg::place_io());
+                io.v[0] = query(ctx, EE_CP_CENTER_EFFECT_LEVEL, 0, e, &mut pg::place_io());
                 io.v[1] = (crate::host::game().ee_screens_ae_max_level)(e as usize) as i64;
                 let mut q = pg::place_io();
-                cpp(ctx, EE_CP_CENTER_EFFECT_RADIUS, 0, e, &mut q);
+                query(ctx, EE_CP_CENTER_EFFECT_RADIUS, 0, e, &mut q);
                 io.f[0] = q.f[0];
                 1
             }
