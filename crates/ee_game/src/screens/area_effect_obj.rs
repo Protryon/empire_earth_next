@@ -36,13 +36,6 @@ pub(crate) fn fields(effect: usize) -> EeAreaEffectFields {
     area_records().effects.read(effect, |e| e.fields)
 }
 
-pub(crate) fn affecting_template(effect: usize) -> (i32, usize) {
-    let id = fields(effect).mTemplate.expect("affecting effect has a template").raw();
-    area_records()
-        .templates
-        .read(id, |t| (t.fields.mKind, ee_sim::ids::AreaGraphicHandle::opt_raw(t.links.mGraphicEffect)))
-}
-
 pub(crate) fn tfields(t: usize) -> EeAreaEffectTemplateFields {
     area_records().templates.read(t, |t| t.fields)
 }

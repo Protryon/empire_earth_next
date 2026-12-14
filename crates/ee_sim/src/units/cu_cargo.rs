@@ -343,7 +343,7 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         s(h, EE_UNITS_CU_QUEUE_POP_BACK, unit);
     }
     if changed && s(h, EE_UNITS_CU_SHUTDOWN, unit) == 0 {
-        h.service(crate::units::cu_body::ComplexService::UpdateJit);
+        h.post_jit();
     }
 }
 
@@ -489,7 +489,7 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
     let no_class = index < 0 || sb(h, EE_UNITS_CU_CLASS_TABLE, unit, i64::from(index)) == 0;
     if no_class && sa(h, EE_UNITS_CU_NODE_KIND, unit, node) != 3 {
         sab(h, EE_UNITS_CU_SET_NODE_ALLOWED, unit, node, 0);
-        h.service(crate::units::cu_body::ComplexService::UpdateJit);
+        h.post_jit();
     }
 }
 

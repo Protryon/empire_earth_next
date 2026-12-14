@@ -396,21 +396,19 @@ const REFUND_THRESHOLDS: [i32; 11] = [100, 200, 300, 400, 500, 1000, 2000, 3000,
 /// `kMinimumFootprint` (FindContacts)
 const MINIMUM_FOOTPRINT: f32 = 1.0;
 
-/// Only game-owned services cross the simulation boundary. Outputs borrow
-/// the caller's result and all inputs are detached before a service runs.
-pub enum ComplexService<'a> {
-    UpdateJit,
-    Template { effect: crate::ids::AreaEffectHandle, result: &'a mut (i32, usize) },
-}
-
 pub trait CuHost {
-    #[cfg(not(test))]
-    fn service(&mut self, request: ComplexService<'_>) {
-        (crate::host::game().complex_service)(request);
+    fn post_jit(&mut self) {
+        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+            ui.update_jit();
+        }
     }
 
-    #[cfg(test)]
-    fn service(&mut self, _request: ComplexService<'_>) {}
+    fn affecting_template(
+        &mut self,
+        effect: crate::ids::AreaEffectHandle,
+    ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
+        crate::world::game_hooks::area_records().affecting_template(effect)
+    }
 
     /// Creation and conversion both submit the same local input. Submit it
     /// before loading buttons and marking this part paid, as the recorder and
@@ -1036,7 +1034,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             };
             sb(h, EE_UNITS_CU_SET_PRODUCTION_TIME, unit, i64::from(time));
             if sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node) as i32 <= 0 {
-                h.service(crate::units::cu_body::ComplexService::UpdateJit);
+                h.post_jit();
             }
             s(h, EE_UNITS_CU_QUEUE_POP_FRONT, unit);
             return;
@@ -1045,7 +1043,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             // every dropped entry is refunded, the last one too
             s(h, EE_UNITS_CU_QUEUE_POP_FRONT, unit);
             if sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node) as i32 <= 0 {
-                h.service(crate::units::cu_body::ComplexService::UpdateJit);
+                h.post_jit();
             }
             sab(h, EE_UNITS_CU_REFUND_TECHNOLOGY, unit, node, bits(1.0));
             if s(h, EE_UNITS_CU_QUEUE_EMPTY, unit) != 0 {

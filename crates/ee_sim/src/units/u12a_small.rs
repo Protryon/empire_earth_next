@@ -6,8 +6,6 @@
 //! records or its location: `ClearGarrison`, `ClearCollisionState`, the squared distances.
 
 use crate::combat::cg_query::CaptureScope;
-#[cfg(test)]
-use crate::units::cu_body::ComplexService;
 use crate::units::cu_body::{
     CuHost, EE_UNITS_CU_CLEAR_HOLDER_FIELD, EE_UNITS_CU_DEREFERENCE, EE_UNITS_CU_HOLDER, EE_UNITS_CU_OWNER,
 };
@@ -297,14 +295,12 @@ mod tests {
         fn affecting_effects(&mut self, _: u64) -> Vec<crate::ids::AreaEffectHandle> {
             (1..=2).filter_map(crate::ids::AreaEffectHandle::from_raw).collect()
         }
-        fn service(&mut self, request: ComplexService<'_>) {
-            match request {
-                ComplexService::Template { effect, result } => {
-                    self.templates.push(effect.raw());
-                    *result = (5, 0);
-                }
-                _ => unreachable!(),
-            }
+        fn affecting_template(
+            &mut self,
+            effect: crate::ids::AreaEffectHandle,
+        ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
+            self.templates.push(effect.raw());
+            (5, None)
         }
 
         fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {

@@ -11,7 +11,6 @@
 use std::ffi::CStr;
 use std::sync::OnceLock;
 
-
 /// A graphic resource can be preloaded, unloaded, or released when its
 /// owning template is destroyed. Unloading alone does not release ownership.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +40,6 @@ pub struct GameHost {
         &mut Option<crate::geom::model_handle::ModelHandle>,
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
-    pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction),
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
