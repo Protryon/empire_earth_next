@@ -605,7 +605,7 @@ mod imp {
     use ee_sim::units::cls_dispatch::{
         EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_GROUND_LOCATION, EE_UNITS_BODY_IS_LAND_BUILDING,
     };
-    use ee_sim::units::cu_body::{EE_UNITS_CU_DO_SET_BUILT, EE_UNITS_CU_DO_START_ACTION};
+    use ee_sim::units::cu_body::EE_UNITS_CU_DO_START_ACTION;
     use ee_sim::units::cu_life::EE_UNITS_CU_DO_CLEAR_GOALS;
     use ee_sim::units::cu_misc::{
         EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, EE_UNITS_CU_DO_HALT, EE_UNITS_CU_DO_PLAY_EFFECT, EE_UNITS_CU_DO_SET_DISABLED,
@@ -982,14 +982,15 @@ mod imp {
     /// `CxSetBuilt`.
     #[allow(unused_variables)]
     pub(crate) fn cx_set_built(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, v(p), l(a[0]) as i64, l(a[1]) as i64, l(a[2]) as i64);
-                0
-            }
-        }
+        let (a, _) = pad(a, f);
+        ee_sim::units::cu_body::game::set_built_with_input(
+            p as u64,
+            l(a[0]) != 0,
+            l(a[1]) != 0,
+            l(a[2]) == 1,
+            crate::gamecpp::unit_ai_host::replant,
+        );
+        0
     }
 
     /// `CxSetIsTinted`.

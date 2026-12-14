@@ -1460,8 +1460,8 @@ fn c_bool(v: i64) -> bool {
 pub mod game {
     use super::*;
 
-    #[derive(Default)]
-    pub(in crate::units) struct Game {
+    pub(in crate::units) struct Game<C> {
+        commands: C,
         pub(in crate::units) direction: ee_base::math::types::GeVector,
         pub(in crate::units) waypoint: [f32; 3],
         // Nested unit actions get their own lists and temporary labels.
@@ -1476,6 +1476,41 @@ pub mod game {
         category_id: u32,
         level: u32,
         string_id: i32,
+    }
+
+    impl<C> Game<C> {
+        fn new(commands: C) -> Self {
+            Self {
+                commands,
+                direction: Default::default(),
+                waypoint: [0.0; 3],
+                units: Vec::new(),
+                tiles: Vec::new(),
+                area: [0; 4],
+                upgrades: Vec::new(),
+                name: Vec::new(),
+                message: Vec::new(),
+                category: Vec::new(),
+                attribute: Vec::new(),
+                category_id: 0,
+                level: 0,
+                string_id: 0,
+            }
+        }
+    }
+
+    // Unit-class and goal dispatch still begin inside the simulation. Resolve
+    // their game hook lazily so query-only users need no registered game.
+    impl Default for Game<fn(UnitAction)> {
+        fn default() -> Self {
+            Self::new(|action| (crate::host::game().apply_unit_action)(action))
+        }
+    }
+
+    /// A scenario conversion and all of its passenger conversions submit to
+    /// the same command sink. The grant has to finish before the class copy.
+    pub fn convert(unit: u64, player_index: i64, conversion: bool, commands: impl FnMut(UnitAction)) -> u64 {
+        convert_unit(&mut Game::new(commands), unit, player_index, conversion)
     }
 
     fn resource(id: i32) -> Option<Vec<u8>> {
@@ -1497,7 +1532,7 @@ pub mod game {
         update_unit_tile(&mut Game::default(), matrix, unit)
     }
 
-    impl UbHost for Game {
+    impl<C: FnMut(UnitAction)> UbHost for Game<C> {
         fn next_complex_link(&mut self, previous: u64) -> Option<(u64, u64)> {
             crate::units::rec::with_units(|units| next_complex_link_in(units, previous))
         }
@@ -1530,7 +1565,7 @@ pub mod game {
                     with_player_civ(a, |_, civ| i64::from(civ.mAvailablePoints)).unwrap_or_default()
                 }
                 EE_UNITS_UB_BUY => {
-                    (crate::host::game().apply_unit_action)(UnitAction::Grant { player: a, upgrade: c as u32 });
+                    (self.commands)(UnitAction::Grant { player: a, upgrade: c as u32 });
                     0
                 }
                 EE_UNITS_UB_SET_POINTS => {
@@ -1647,9 +1682,21 @@ pub mod game {
                     }
                     0
                 }
+                EE_UNITS_UB_SET_BUILT => {
+                    crate::units::cu_body::game::set_built_with_input(
+                        a,
+                        c as i32 != 0,
+                        d as i32 != 0,
+                        e as i32 == 1,
+                        |unit_id| {
+                            (self.commands)(UnitAction::Replant { unit_id });
+                        },
+                    );
+                    0
+                }
                 EE_UNITS_UB_REPLANT_FARMS => {
                     let unit_id = rec::with_unit(a, |u| u.rts.mUnitID).expect("live farm");
-                    (crate::host::game().apply_unit_action)(UnitAction::Replant { unit_id });
+                    (self.commands)(UnitAction::Replant { unit_id });
                     0
                 }
                 EE_UNITS_UB_UNITS_OF_TYPE => {

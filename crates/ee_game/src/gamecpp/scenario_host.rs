@@ -619,13 +619,11 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
     match op {
         EE_SCENARIO_WORLD_CONVERT => {
             #[cfg(not(test))]
-            sys::ee_units_ub_body(
-                ee_sim::units::uu_body::EE_UNITS_UB_DO_CONVERT_UNIT,
+            ee_sim::units::uu_body::game::convert(
                 unit(args[0]) as u64,
-                0,
                 args[1],
-                0,
-                0,
+                false,
+                super::unit_ai_host::apply_unit_action,
             );
             0
         }

@@ -1066,7 +1066,19 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// `SetBuilt(built, update_sight, load_buttons)` over the unit and its parts (its `long` arguments as the C++ takes
 /// them: tested for zero, `load_buttons` against 1).
 pub fn set_built<H: CuHost + ?Sized>(h: &mut H, unit: u64, built: i64, update_sight: i64, load_buttons: i64) {
-    let (built, update_sight) = (built as i32 != 0, update_sight as i32 != 0);
+    set_built_with(h, unit, built as i32 != 0, update_sight as i32 != 0, load_buttons == 1, CuHost::replant);
+}
+
+// A fresh completion can send local input before the next part is visited.
+// Do not defer submission until the loop returns.
+fn set_built_with<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    built: bool,
+    update_sight: bool,
+    load_buttons: bool,
+    mut replant: impl FnMut(&mut H, u32),
+) {
     let mut part = unit;
     loop {
         let player = sa(h, EE_UNITS_CU_EE_PLAYER, unit, part);
@@ -1087,10 +1099,10 @@ pub fn set_built<H: CuHost + ?Sized>(h: &mut H, unit: u64, built: i64, update_si
                 let kind = sa(h, EE_UNITS_CU_PART_UNIT_TYPE, unit, part);
                 if kind == UNIT_TYPE_GRANARY_IMPROVED || kind == UNIT_TYPE_GRANARY {
                     let unit_id = s(h, crate::units::cu_more::EE_UNITS_CUM_UNIT_ID, part) as u32;
-                    h.replant(unit_id);
+                    replant(h, unit_id);
                 }
             }
-            if load_buttons == 1 {
+            if load_buttons {
                 sa(h, EE_UNITS_CU_PART_LOAD_BUTTONS, unit, part);
             }
         } else {
@@ -1472,6 +1484,17 @@ pub mod game {
     /// Safe typed `UnloadCargoByID(id, location)` entry point.
     pub fn unload_cargo_by_id_matrix(unit: u64, id: i64, location: &[[f32; 4]; 4]) -> u64 {
         crate::units::cu_world::unload_cargo_by_id(&mut Game::default(), unit, id, location)
+    }
+
+    /// Complete the unit using the initiating command's synchronous local input.
+    pub fn set_built_with_input(
+        unit: u64,
+        built: bool,
+        update_sight: bool,
+        load_buttons: bool,
+        mut input: impl FnMut(u32),
+    ) {
+        set_built_with(&mut Game::default(), unit, built, update_sight, load_buttons, |_, id| input(id));
     }
 
     /// Safe internal entry for `EE_UNITS_CU_DO_*` bodies on `unit`.
