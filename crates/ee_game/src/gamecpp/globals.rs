@@ -202,7 +202,6 @@ ee_globals! {
     val gSpaceTurretHeight: f32 = 0.7 => "?gSpaceTurretHeight@@3MA";
     val gSpaceStationHeight: f32 = 1.5 => "?gSpaceStationHeight@@3MA";
     val gCollisionDetectionUnit: u32 = 2000 => "?gCollisionDetectionUnit@@3KA";
-    val gCollisionPeriod: u32 = 1 => "?gCollisionPeriod@@3KA";
     val gFreeCamera: bool = false => "?gFreeCamera@@3_NA";
     val gGhostUnitsChanged: bool = false => "?gGhostUnitsChanged@@3_NA";
     // port: the farthest zoom (1.0 in the original; the camera's distance grows linearly past it, its pitch stays at
@@ -316,7 +315,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 50);
+        assert_eq!(NAMES.len(), 49);
         assert!(!NAMES.iter().any(|(name, _)| *name == "gCivilizationDataPath"));
         assert!(NAMES.iter().all(|(name, _)| *name != "gEEMessageExecutedTestHook"));
         assert!(!NAMES.iter().any(|(name, _)| *name == "gMusicManager"));

@@ -13,9 +13,7 @@ use std::ffi::c_void;
 
 use ee_base::fs::field_io::CppFileIo;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
-use ee_sim::terrain::raise::{
-    raise_terrain, terrain_location_on_line, terrain_raised_corners, terrain_tile_flat, terrain_tile_on_line, MapTiles,
-};
+use ee_sim::terrain::raise::{raise_terrain, terrain_location_on_line, terrain_tile_on_line, MapTiles};
 use ee_sim::units::map_save::{
     ee_units_map_load, ee_units_map_save, EE_UNITS_MAP_SAVE_CLIFF_VALID, EE_UNITS_MAP_SAVE_CREATE,
     EE_UNITS_MAP_SAVE_FINISH, EE_UNITS_MAP_SAVE_FIRST_CLIFF, EE_UNITS_MAP_SAVE_LOAD_TILE, EE_UNITS_MAP_SAVE_MESH_LOAD,
@@ -262,7 +260,7 @@ fn host_settle_tile(map: *mut c_void, x: u32, y: u32, height: f32) {
     tile_ref.set_height(height);
     let units: Vec<u64> = tile_ref.units().to_vec();
     for unit in units {
-        super::map::ee_gamecpp_map_place_on_ground(core::ptr::with_exposed_provenance_mut::<c_void>(unit as usize));
+        ee_sim::units::cu_more::game::place_unit_on_ground(unit);
     }
 }
 
@@ -288,16 +286,6 @@ impl MapTiles for RaiseTiles {
     fn update_water(&mut self, x: i32, y: i32) {
         host_update_water(self.0, x, y)
     }
-}
-
-/// RTSMap::GetNumRaisedCorners: the tile's corners at least 0.4 above its lowest one (0 off the map).
-pub fn ee_gamecpp_map_raised_corners(map: *mut c_void, x: u32, y: u32) -> i32 {
-    terrain_raised_corners(terrain_of(map as P), |tx, ty| host_has_tile(map, tx, ty), x, y)
-}
-
-/// RTSMap::IsTileFlat: the tile's corner heights differ by at most 0.7 times the map's scale (false off the map).
-pub fn ee_gamecpp_map_tile_flat(map: *mut c_void, x: u32, y: u32) -> bool {
-    terrain_tile_flat(terrain_of(map as P), |tx, ty| host_has_tile(map, tx, ty), rts(map as P).mF1955F4, x, y)
 }
 
 /// RTSMap::GetTileOnLine: the tile where the line meets the terrain (or the water surface, if asked, first) and its

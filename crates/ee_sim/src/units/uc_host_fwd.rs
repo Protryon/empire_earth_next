@@ -1190,12 +1190,9 @@ pub(crate) fn cls(
             crate::units::uu::UuHost::map(&mut crate::units::uu_host::Game) as i64
         }
         crate::units::cls_host::EE_UNITS_CLS_R_TILE_LOCATION => {
-            (crate::host::game().ee_gamecpp_map_tile_location)(
-                p(crate::units::host_fwd::world_map()),
-                c as i32,
-                d as i32,
-                io.p.as_mut_ptr().cast(),
-            );
+            if let Some(point) = crate::units::host_fwd::with_map(|m| m.tile_location(c as i32, d as i32)).flatten() {
+                io.p = point;
+            }
             0
         }
         EE_UNITS_CLS_GOAL_HAS_LOCATION => has_location(state()),

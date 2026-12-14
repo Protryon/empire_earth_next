@@ -108,6 +108,8 @@ pub struct World {
     pub(crate) rmap_space_terrain: i32,
     /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
     pub(crate) update_order: crate::units::order::UpdateOrder,
+    /// Collision interval sampled from the update order before players run.
+    pub(crate) collision_period: u32,
     /// Pathfinding auto-path requests (`EEAutoPathRequest`; moved from `astar::request::REQUESTS`).
     pub(crate) path_requests: Arena<crate::ids::PathRequestId, crate::astar::request::PathRequest>,
     pub(crate) path_waits: crate::astar::request::Waits,
@@ -225,6 +227,7 @@ impl Default for World {
             rmap_generators: Default::default(),
             rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
+            collision_period: 1,
             path_requests: Arena::new(),
             path_waits: Default::default(),
             graph_searches: Default::default(),
@@ -299,6 +302,7 @@ impl World {
         // via `CollisionStore::remove` in `EeGeModel::destroy` rather than cleared here.
         self.unit_diagnostics = Default::default();
         self.tick_count = 0;
+        self.collision_period = 1;
     }
 
     /// The tech trees' nodes, epochs and node data.

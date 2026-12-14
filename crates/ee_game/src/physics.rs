@@ -1317,10 +1317,8 @@ fn idle(p: P) {
 fn update_units() -> u32 {
     let players = num_players() as u32;
     let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
-    let count = crate::sim_world::with_world_mut(ee_sim::units::tick::begin_unit_tick);
+    crate::sim_world::with_world_mut(|world| ee_sim::units::tick::begin_unit_tick(world, detection_unit));
     ee_sim::units::tick::run_ordered_units(
-        count,
-        &mut |value| crate::gamecpp::globals::set!(gCollisionPeriod, value as u32),
         &mut |index| {
             let player = player_at(i64::from(index));
             if player != 0 {
@@ -1335,7 +1333,6 @@ fn update_units() -> u32 {
             ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
         },
         players,
-        detection_unit,
     );
     crate::gamecpp::globals::set!(gPhysicsSteppingUnit, std::ptr::null_mut());
     // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)

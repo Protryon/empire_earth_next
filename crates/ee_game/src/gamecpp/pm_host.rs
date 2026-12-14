@@ -33,15 +33,6 @@ fn effects() -> *mut EeGfxEffectManager {
     *rec::at_head_mut::<*mut EeGfxEffectManager>(rec::g_fields().mEffectManager as usize, 0)
 }
 
-/// The collision period (`gCollisionPeriod`, flags 0) or the world's collision detection flags (the tick's).
-pub fn ee_units_pm_host_collision(flags: u8) -> u32 {
-    if flags != 0 {
-        rec::g_fields().mCollisionDetectionFlags as u32
-    } else {
-        super::globals::get!(gCollisionPeriod) as u32
-    }
-}
-
 /// The effects (`which`): 0 the class's splash placed at the point, 1 its death effect on the unit, 2 the impact
 /// decal, 3 the land ripple at the point.
 pub fn ee_units_pm_host_effect(which: i32, obj: u64, point: &[f32; 3]) {
