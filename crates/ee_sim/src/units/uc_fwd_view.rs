@@ -40,10 +40,6 @@ pub(crate) fn fwd_view(
     {
         let v = match (kind, op) {
             // the class host's (every kind's host passes them on)
-            (_, EE_UNITS_UC_DROP_PATH) => {
-                crate::units::waypoints::ee_units_waypoints_drop(unit);
-                0
-            }
             (_, EE_UNITS_UC_R_CAN_REACH) => i64::from(crate::units::cu_small::reach(
                 &mut crate::units::cu_body::game::Game::default(),
                 unit,
