@@ -121,7 +121,7 @@ impl CarrierHost for ClsGame {
     fn fly_to_goal(&mut self, class: u64, p: Ge3DPoint, unit: u64) {
         #[cfg(not(test))]
         crate::units::uca_air::fly_to_goal(
-            &mut crate::units::uca_air::game::GameA::default(),
+            &mut crate::units::uc_body::game::Game::default(),
             class,
             unit,
             [p.x, p.y, p.z],

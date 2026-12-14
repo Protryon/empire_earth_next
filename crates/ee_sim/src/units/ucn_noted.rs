@@ -214,7 +214,7 @@ pub fn ee_units_ucn_route_dock_waypoint(class: u64, unit: u64) {
 pub fn ee_units_ucn_bomb_on_target(class: u64, unit: u64) -> bool {
     let mut n = note(17);
     n.c(&mut W, class).s(&mut W, unit);
-    let r = crate::units::uca_air::bomb_on_target(&mut crate::units::uca_air::game::GameA::default(), class, unit);
+    let r = crate::units::uca_air::bomb_on_target(&mut crate::units::uc_body::game::Game::default(), class, unit);
     n.i(i64::from(r));
     done(n);
     r

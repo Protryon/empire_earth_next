@@ -217,7 +217,6 @@ pub mod uc_rest;
 pub(crate) mod uc_scratch_view;
 pub(crate) mod uc_view;
 pub mod uca_air;
-mod uca_view;
 pub mod ucb_gate;
 pub mod ucb_release;
 mod ucb_view;

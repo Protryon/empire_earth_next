@@ -2,14 +2,14 @@
 //! the selected airport local to its caller, outside all nested requests.
 use super::{ActionNote, ActionReads};
 #[cfg(not(test))]
-use crate::units::uca_air::{self as air, game::GameA};
+use crate::units::{uc_body::game::Game, uca_air as air};
 impl ActionReads<'_> {
     pub(super) fn approach_carrier(&mut self, landing: bool) {
         self.note(ActionNote::ApproachCarrier, i64::from(landing), 0);
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::approach_carrier(&mut GameA::default(), pair, landing)
+            air::approach_carrier(&mut Game::default(), pair, landing)
         }
     }
     pub(super) fn board_carrier(&mut self) {
@@ -17,7 +17,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::board_carrier(&mut GameA::default(), pair)
+            air::board_carrier(&mut Game::default(), pair)
         }
     }
     pub(super) fn take_off_from_carrier(&mut self) {
@@ -25,7 +25,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::take_off_from_carrier(&mut GameA::default(), pair)
+            air::take_off_from_carrier(&mut Game::default(), pair)
         }
     }
     pub(super) fn find_nearest_airport(&mut self) -> u64 {
@@ -37,7 +37,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::find_nearest_airport(&mut GameA::default(), pair)
+            air::find_nearest_airport(&mut Game::default(), pair)
         }
     }
     pub(super) fn set_home_base_found(&mut self, airport: u64) {
@@ -47,7 +47,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::set_home_base_found(&mut GameA::default(), pair, airport)
+            air::set_home_base_found(&mut Game::default(), pair, airport)
         }
     }
     pub(super) fn approach_landing(&mut self, landing: bool) {
@@ -55,7 +55,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::approach_landing(&mut GameA::default(), pair, landing)
+            air::approach_landing(&mut Game::default(), pair, landing)
         }
     }
     pub(super) fn secondary_target(&mut self) {
@@ -63,7 +63,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::choose_secondary_target(&mut GameA::default(), pair)
+            air::choose_secondary_target(&mut Game::default(), pair)
         }
     }
     pub(super) fn takeoff(&mut self) {
@@ -71,7 +71,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::takeoff(&mut GameA::default(), pair)
+            air::takeoff(&mut Game::default(), pair)
         }
     }
     pub(super) fn queue_landing(&mut self) -> i64 {
@@ -83,7 +83,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::queue_landing(&mut GameA::default(), pair)
+            air::queue_landing(&mut Game::default(), pair)
         }
     }
     pub(super) fn bomber_ground_goal(&mut self) {
@@ -91,7 +91,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::bomber_ground_goal(&mut GameA::default(), pair)
+            air::bomber_ground_goal(&mut Game::default(), pair)
         }
     }
     pub(super) fn initial_attack_height(&mut self) {
@@ -99,7 +99,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::initial_attack_height(&mut GameA::default(), pair)
+            air::initial_attack_height(&mut Game::default(), pair)
         }
     }
     pub(super) fn contact_here(&mut self, through_setter: bool) {
@@ -107,7 +107,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::contact_here(&mut GameA::default(), pair)
+            air::contact_here(&mut Game::default(), pair)
         }
     }
     pub(super) fn landable_path(&mut self) {
@@ -115,7 +115,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let pair = (self.host.class, self.host.unit);
-            air::landable_path(&mut GameA::default(), pair)
+            air::landable_path(&mut Game::default(), pair)
         }
     }
     pub(super) fn death_roll(&mut self, airplane: bool) {
@@ -124,9 +124,9 @@ impl ActionReads<'_> {
         {
             let pair = (self.host.class, self.host.unit);
             if airplane {
-                air::death_roll(&mut GameA::default(), pair.0, pair.1, false);
+                air::death_roll(&mut Game::default(), pair.0, pair.1, false);
             } else {
-                air::air_animal_death_roll(&mut GameA::default(), pair.0, pair.1);
+                air::air_animal_death_roll(&mut Game::default(), pair.0, pair.1);
             }
         }
     }
@@ -136,7 +136,7 @@ impl ActionReads<'_> {
         {
             let pair = (self.host.class, self.host.unit);
             match variant {
-                0 => air::helicopter_path(&mut GameA::default(), pair.0, pair.1),
+                0 => air::helicopter_path(&mut Game::default(), pair.0, pair.1),
                 1 => {
                     crate::units::ucx_transports::game::ee_units_ucx_call(
                         crate::units::ucx_transports::EE_UNITS_UCX_DO_HELICOPTER_PATH,
@@ -163,7 +163,7 @@ impl ActionReads<'_> {
         {
             let pair = (self.host.class, self.host.unit);
             if spaceship {
-                air::spaceship_holding(&mut GameA::default(), pair.0, pair.1);
+                air::spaceship_holding(&mut Game::default(), pair.0, pair.1);
             } else {
                 crate::units::cls_carrier_host::ee_units_cr_holding_pattern(pair.0, pair.1);
             }
