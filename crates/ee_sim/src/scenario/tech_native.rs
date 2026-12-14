@@ -1,7 +1,5 @@
-//! The scenario hosts' tech tree statements answered in Rust (player/tech lane, round 3): the trees, epochs and
-//! nodes are Rust records (ee_sim tech tree_objects.rs), so the reads and writes of their members, the lookups and the
-//! walks the event, read and effect-run hosts made in C++ (EEEvent.cpp, EEScenarioHost.cpp, EESMEffect.cpp) are made
-//! here before the C++ is asked. None: the C++ answers.
+//! Scenario technology operations run before the general world views.
+//! Tree walks and node updates use the live technology store directly.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
@@ -9,8 +7,8 @@ use crate::scenario::world_route::WorldOp;
 use crate::tech::nodes::{EeTechNodeOp, EeTechTreeOp};
 use crate::tech::tree_objects as to;
 
-/// The world statement `op` (`args` its arguments; `effect_tech` the run's effect's technology) of the read and the
-/// effect run hosts.
+/// Resolve a technology operation. The effect's technology is queried only
+/// for operations that need it, outside any borrow of the tree.
 pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
     let data_of = |n| to::with_node_data(n, |d| d.fields).expect("live node data");
     // the tree's node of an id (the statements' trees have it)
@@ -33,9 +31,6 @@ pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
         }
         WorldOp::Upgrade(a0, a1) => {
             return Some(crate::units::player_upgrades::at(a0, a1 as i32 as usize) as i64);
-        }
-        WorldOp::PlayerId(a0) => {
-            return Some(crate::units::rec::with_player(a0, |pl| pl.rts().get().mPlayerID as i64).unwrap_or(0));
         }
         WorldOp::PlayerObserver(a0) => {
             let p = to::world_player(a0 as u32 as i64) as u64;
@@ -129,4 +124,33 @@ pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
             0
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tech::{nodes::EeTechNodeDataFields, store};
+
+    #[test]
+    fn scenario_reads_and_research_updates_use_the_live_node() {
+        let data = EeTechNodeDataFields { mMakesUnit: true, ..Default::default() };
+        let node = store::test_node(Default::default(), Some(data), false);
+        let handle = node.to_raw();
+        let ask = |op| world(op, &mut || panic!("a node query must not evaluate the effect"));
+        assert_eq!(ask(WorldOp::NodeMakesUnit(handle)), Some(1));
+        for researched in [true, false] {
+            assert_eq!(ask(WorldOp::NodeSetResearched(handle, researched)), Some(i64::from(researched)));
+            assert_eq!(ask(WorldOp::NodeResearched(handle)), Some(i64::from(researched)));
+            assert_eq!(to::with_node(node, |n| n.mIsResearched), researched);
+        }
+        to::data_delete(node);
+        to::node_free(node);
+    }
+
+    #[test]
+    fn missing_player_has_no_tree_and_player_id_is_a_world_view_read() {
+        let ask = |op| world(op, &mut || panic!("unexpected effect lookup"));
+        assert_eq!(ask(WorldOp::ReadTechNode(-1, 4)), Some(0));
+        assert_eq!(ask(WorldOp::PlayerId(0)), None);
+    }
 }
