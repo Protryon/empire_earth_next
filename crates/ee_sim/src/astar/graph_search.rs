@@ -228,14 +228,23 @@ impl GraphHost for Hooks<'_, '_> {
         } else {
             // AcceptNeighbor: a passable kind (or a gate open to the player), then a passable link from `from`
             let s = sub_sector(self.raw, neighbor);
-            let mut r = g.path_flags[s.kind as usize];
-            if !r && s.kind == KIND_GATE {
-                r = modifier_obj::gate_passable(neighbor as u64, g.player_id as u32);
+            let pass = g.path_flags[s.kind as usize];
+            let links = from != 0 && s.links > 0;
+            if (!pass && s.kind == KIND_GATE) || (pass && links) {
+                read_world(|world| {
+                    let areas = world.areas();
+                    let Some(dest) = areas.sub_object(neighbor as u64) else { return pass };
+                    (pass
+                        || crate::astar::sub_sector_pass::GateCheck::Path.allows(
+                            world,
+                            dest,
+                            crate::ids::PlayerId::from_index(g.player_id as usize),
+                        ))
+                        && (!links || modifier_obj::has_passable_link(areas, &g.path_flags, &dest.rec, from as u64))
+                })
+            } else {
+                pass
             }
-            if r && from != 0 && s.links > 0 {
-                r = modifier_obj::has_passable_link(&g, neighbor as u64, from as u64);
-            }
-            r
         };
         let (n, f) = (self.id(neighbor), self.id(from));
         self.notes.flag(EV_GRAPH_ENTER, [n, f, 0, 0, 0], result)

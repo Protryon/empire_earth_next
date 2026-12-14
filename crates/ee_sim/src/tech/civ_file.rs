@@ -9,7 +9,6 @@
 //! EECBCivilizationFiles.cpp) for each step in the original's order.
 
 use crate::tech::civ::{self, EeTechCivUpgrade, CIV_OK};
-use std::os::raw::c_char;
 
 /// `kErrorFailed`: a keyed text the game cannot read
 pub(crate) const CIV_FAILED: i32 = 9;
@@ -154,14 +153,6 @@ pub trait CivFileHost {
     fn call(&mut self, op: u32, a: i64) -> EeTechCivFileReply;
 }
 
-/// The host's name's characters' first bytes and its upgrades, copied.
-fn state<H: CivFileHost>(h: &mut H) -> (Vec<c_char>, Vec<EeTechCivUpgrade>) {
-    let r = h.call(EE_TECH_CIVF_OP_STATE, 0);
-    let bytes = r.text.split(|&b| b == 0).next().unwrap_or(&[]);
-    let name = civ::character_bytes(bytes, r.characters);
-    (name, r.upgrades)
-}
-
 /// `EEApplyCivilizationFile`: the civilization of a file (`file`: its name, as the premade civilizations name their
 /// files), from the game's directory, else the user's, given to the player with its upgrades bought at no cost; a
 /// game file's premade civilization keeps its localized name. The load's result.
@@ -170,16 +161,16 @@ pub fn apply_file<H: CivFileHost>(h: &mut H, file: &[u8]) -> i32 {
     if result != 0 {
         result = h.call(EE_TECH_CIVF_OP_LOAD, 1).value as i32;
     } else {
-        let (name, upgrades) = state(h);
-        let (_, name_id) = civ::with_tables(|t| t.matches_premade(file, &name, &upgrades));
+        let state = h.call(EE_TECH_CIVF_OP_STATE, 0);
+        let mut name_id = 0;
+        civ::ee_tech_civ_matches_premade(file, &state.text, state.characters, &state.upgrades, &mut name_id);
         if name_id != 0 {
             h.call(EE_TECH_CIVF_OP_NAME_STRING, name_id as i64);
         }
     }
     if result == 0 {
         h.call(EE_TECH_CIVF_OP_CIV_RESET, 0);
-        let (_, upgrades) = state(h);
-        for u in upgrades {
+        for u in h.call(EE_TECH_CIVF_OP_STATE, 0).upgrades {
             h.call(EE_TECH_CIVF_OP_CIV_BUY_FREE, u as i64);
         }
         h.call(EE_TECH_CIVF_OP_CIV_DONE, 0);
@@ -199,11 +190,9 @@ pub fn request_upgrades<H: CivFileHost>(h: &mut H) -> bool {
     let mut name_id = 0;
     let valid = if h.call(EE_TECH_CIVF_OP_ANY_CIV, 0).value == 0 {
         let r = h.call(EE_TECH_CIVF_OP_STATE, 0);
-        let file = r.text.split(|&b| b == 0).next().unwrap_or(&[]).to_vec();
-        let (name, upgrades) = state(h);
-        let (matches, id) = civ::with_tables(|t| t.matches_premade(&file, &name, &upgrades));
-        name_id = id;
-        matches
+        let file = r.text.split(|&b| b == 0).next().unwrap_or(&[]);
+        let state = h.call(EE_TECH_CIVF_OP_STATE, 0);
+        civ::ee_tech_civ_matches_premade(file, &state.text, state.characters, &state.upgrades, &mut name_id)
     } else {
         true
     };

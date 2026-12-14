@@ -173,3 +173,32 @@ fn tile_query_keeps_the_modifier_alive_only_in_its_own_world() {
     drop(query);
     assert!(lookup(handle as u64).is_none());
 }
+
+#[test]
+fn sector_costs_and_corner_links_use_the_same_area_table() {
+    use crate::astar::cm::EeAStarCmTable::{PathSectors, PathSubSectors};
+    use crate::astar::objects::AreaTable;
+    use crate::astar::sector_rec::EeAStarSubSectorLink;
+    let mut areas = AreaTable::new();
+    let (_, a) = areas.alloc(PathSectors);
+    let (_, b) = areas.alloc(PathSectors);
+    let (_, from) = areas.alloc(PathSubSectors);
+    let (_, to) = areas.alloc(PathSubSectors);
+    areas.sub_mut(from).unwrap().rec.sector = a;
+    areas.sub_mut(to).unwrap().rec.sector = a;
+    assert_eq!(SectorStep::read(&areas, from, to).cost(), 1);
+    areas.sub_mut(to).unwrap().rec.sector = b;
+    areas.sector_mut(b).unwrap().center.x = 3;
+    assert_eq!(SectorStep::read(&areas, from, to).cost(), 10);
+    areas.sector_mut(b).unwrap().center.y = 4;
+    assert_eq!(SectorStep::read(&areas, from, to).cost(), 14);
+
+    let mut flags = [false; 17];
+    areas.sub_mut(from).unwrap().rec.id = 7;
+    areas.sub_mut(from).unwrap().rec.kind = 3;
+    assert!(has_passable_link(&areas, &flags, areas.sub(to).unwrap(), from));
+    areas.sub_mut(to).unwrap().rec.lists.insert_link(EeAStarSubSectorLink { id: 7, first: 0, second: from });
+    assert!(!has_passable_link(&areas, &flags, areas.sub(to).unwrap(), from));
+    flags[3] = true;
+    assert!(has_passable_link(&areas, &flags, areas.sub(to).unwrap(), from));
+}
