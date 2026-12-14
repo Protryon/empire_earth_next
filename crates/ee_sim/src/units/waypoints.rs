@@ -476,7 +476,7 @@ mod game {
         None
     }
 
-    /// The landing aircraft's path check (`EE_UNITS_ACT_FLY_CHECK_PATH`): a next waypoint it cannot reach (unless
+    /// The landing aircraft's path check: a next waypoint it cannot reach (unless
     /// an empty paratrooper bomber's) is replaced by its landing point.
     pub fn fly_check_path(unit: u64) {
         let Some((next, _)) = with_list(unit, |l| l.path_start()).flatten() else { return };

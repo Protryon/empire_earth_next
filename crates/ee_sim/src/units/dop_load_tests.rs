@@ -180,55 +180,74 @@ fn the_live_state_registers_its_contacts_and_itself() {
     assert!(f.sets().is_empty());
 }
 
-#[derive(Default)]
-struct Dop {
-    log: Vec<(i32, u64, i64, i64)>,
-    stale: bool,
-    parts: i64,
-}
-
-impl DopHost for Dop {
-    fn dop(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
-        assert_eq!(unit, 9);
-        self.log.push((op, a, b, c));
-        match op {
-            EE_UNITS_DOP_IS_WORLD_UNIT => i64::from(!self.stale),
-            EE_UNITS_DOP_MODEL_PARTS_OR_ZERO => self.parts,
-            EE_UNITS_DOP_HAS_TURRET_ANGLES => 1,
-            _ => 0,
-        }
-    }
-
-    fn push_ignored_target(&mut self, unit: u64, entry: [i64; 6]) {
-        assert_eq!(unit, 9);
-        self.log.push((EE_UNITS_DOP_IGNORED_TARGETS_PUSH, 0, entry[0], entry[5]));
-    }
-}
-
 #[test]
 fn the_live_state_is_put_back_on_the_world_unit_only() {
-    let s = EeUnitsLiveState {
-        animation_fraction: 0.5,
-        ignored_targets: vec![[1, 2, 3, 4, 5, 6]],
-        bounded_path_tiles: vec![(8, 9)],
+    use crate::units::rec::with_unit;
+    use crate::world::{game_hooks::with_world_mut, Unit};
+    let unit = with_world_mut(|w| {
+        let mut u = Box::new(Unit::new(true));
+        u.complex.mTurretAngles = vec![3., 4.];
+        w.units_mut().insert(u, false).1
+    });
+    let mut s = EeUnitsLiveState {
+        animation_fraction: 0.75,
+        next_frame: -1,
+        collision_radius: 2.5,
+        push_velocity_x: -1.,
+        push_velocity_y: 0.5,
+        f24c: 7.,
+        ai_state: 7,
+        next_trigger_time: 981,
+        ignored_targets: vec![[1, 2, 3, 4, -1, 6]],
+        bounded_path_tiles: vec![(5, -9)],
         running: true,
         frame: 33,
+        flight_time: -5,
+        rotting_away_time: 6,
+        current_research: -2,
+        last_hit_points: 321,
+        garrison_count: 4,
+        power: 11,
         turret_angles: vec![0.25, 0.75],
-        ..Default::default()
     };
-    let mut h = Dop { stale: true, ..Default::default() };
-    live_apply(&mut h, 9, 44, &s);
-    assert_eq!(h.log, [(EE_UNITS_DOP_IS_WORLD_UNIT, 0, 44, 0)]);
-    let mut h = Dop { parts: 1, ..Default::default() };
-    live_apply(&mut h, 9, 44, &s);
-    let ops: Vec<i32> = h.log.iter().map(|e| e.0).collect();
-    assert_eq!(ops[1], EE_UNITS_DOP_SET_ANIMATION_FRACTION);
-    assert_eq!(h.log[1].2, i64::from(0.5f32.to_bits()));
-    assert!(h.log.contains(&(EE_UNITS_DOP_IGNORED_TARGETS_PUSH, 0, 1, 6)));
-    assert!(h.log.contains(&(EE_UNITS_DOP_BOUNDED_PATH_TILES_PUSH, 0, 8, 9)));
-    assert!(h.log.contains(&(EE_UNITS_DOP_SET_FRAME, 0, 33, 0)));
-    // one part: one turret angle of the two
-    let turrets: Vec<_> = h.log.iter().filter(|e| e.0 == EE_UNITS_DOP_SET_TURRET_ANGLE).collect();
-    assert_eq!(turrets.len(), 1);
-    assert_eq!(turrets[0].3, i64::from(0.25f32.to_bits()));
+    live_apply(unit, 0, &s, || panic!("stale unit"));
+    assert!(with_unit(unit, |u| u.complex.mIgnoredTargets.is_empty()).unwrap());
+    live_apply(unit, unit, &s, || {
+        // Model lookup can re-enter after the scalar and list edits.
+        with_unit(unit, |u| assert_eq!(u.physical_model.frame, 33)).unwrap();
+        1
+    });
+    with_unit(unit, |u| {
+        let x = &u.complex;
+        assert_eq!((x.mAnimationFraction, x.mNextFrame, x.mCollisionRadius), (0.75, -1, 2.5));
+        assert_eq!(
+            (x.mPushVelocityX, x.mPushVelocityY, x.mF24C, x.mAIState, x.mNextTriggerTime),
+            (-1., 0.5, 7., 7, 981)
+        );
+        assert_eq!(
+            (x.mFlightTime, x.mRottingAwayTime, x.mCurrentResearch, x.mLastHitPoints, x.mGarrisonCount, x.mPower),
+            (-5, 6, -2, 321, 4, 11)
+        );
+        let target = &x.mIgnoredTargets[0];
+        assert_eq!(
+            (target.mTileX, target.mTileY, target.mFromX, target.mFromY, target.mUnitID, target.mTime),
+            (1, 2, 3, 4, u32::MAX, 6)
+        );
+        assert_eq!(x.mBoundedPathTiles, [EeUnitsTilePoint { mX: 5, mY: -9 }]);
+        assert_eq!(x.mTurretAngles, [0.25, 4.]);
+    })
+    .unwrap();
+    s.running = false;
+    s.frame = 0;
+    s.power = 0;
+    s.ignored_targets.clear();
+    s.bounded_path_tiles.clear();
+    s.turret_angles.push(1.25);
+    live_apply(unit, unit, &s, || 3);
+    with_unit(unit, |u| {
+        assert_eq!((u.physical_model.frame, u.complex.mPower), (33, 11));
+        assert!(u.complex.mIgnoredTargets.is_empty() && u.complex.mBoundedPathTiles.is_empty());
+        assert_eq!(u.complex.mTurretAngles, [0.25, 0.75]);
+    })
+    .unwrap();
 }

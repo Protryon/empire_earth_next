@@ -6,17 +6,10 @@
 use crate::units::player_body::*;
 use std::ffi::c_void;
 
-/// The world table's row `row`: `GetLongValue` (`unsigned long`), `GetLongValue2`, `GetFloatValue`.
+/// The world table's row `row`: `GetLongValue` (`unsigned long`).
 fn world_long(row: i64) -> i64 {
     ee_data::tables::ee_data_world_entry(row as u32).mLongValue as u32 as i64
 }
-fn world_long2(row: i64) -> u32 {
-    ee_data::tables::ee_data_world_entry(row as u32).mLongValue2 as u32
-}
-fn world_float(row: i64) -> f32 {
-    ee_data::tables::ee_data_world_entry(row as u32).mFloatValue
-}
-use ee_data::world_constants::EEWorldConstant as W;
 
 /// Town `t`'s three addresses as ee_cp's town bodies take them (EETown.h: the object, its `EEAIArea`, its record).
 fn town_parts(t: u64) -> (*mut c_void, *mut c_void, *mut crate::cp::town::EeTownFields) {
@@ -516,10 +509,14 @@ impl PlayerEdit {
 
 /// Arena-only player questions. No production call, payment, or tech-tree walk may run
 /// while these player and unit references are live.
+enum Reply {
+    TechnologyCost(crate::tech::pricing::PreparedCost),
+    Answer(i64),
+}
+
 enum PlayerRead {
     TechnologyCost,
     LogLost,
-    Upgrade(crate::units::player_upgrades::Query),
     Contains,
     TownPatrol,
     First,
@@ -533,26 +530,22 @@ enum PlayerRead {
 }
 
 impl PlayerRead {
-    fn read(
-        self,
-        world: &crate::World,
-        p: u64,
-        io: &mut crate::units::player::EeUnitsPlayerIo,
-    ) -> Option<crate::units::player_upgrades::Reply> {
+    fn read(self, world: &crate::World, p: u64, io: &mut crate::units::player::EeUnitsPlayerIo) -> Option<Reply> {
         let a = io.i[0] as u64;
         let unit = || crate::world::UnitView::from_world_handle(world, a);
-        Some(crate::units::player_upgrades::Reply::Answer(match self {
+        Some(Reply::Answer(match self {
             Self::TechnologyCost => {
                 let node = crate::tech::tree_objects::from_handle(io.i[0]).expect("a live tech node");
-                return Some(crate::units::player_upgrades::Reply::TechnologyCost(
-                    crate::tech::pricing::PreparedCost::in_world(world, node, io.i[2] as i32),
-                ));
+                return Some(Reply::TechnologyCost(crate::tech::pricing::PreparedCost::in_world(
+                    world,
+                    node,
+                    io.i[2] as i32,
+                )));
             }
             Self::LogLost => {
                 world.shared.log.unit_lost(world, p, a);
                 0
             }
-            Self::Upgrade(query) => return query.read(world, p, io),
             Self::Contains => i64::from(crate::app::unit_sets::contains_in(world, a as u32 as usize, io.i[1] as u32)),
             Self::TownPatrol => {
                 world.towns().get(a)?.town.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw) as i64
@@ -576,7 +569,7 @@ pub fn player(
     op: i32,
     p: u64,
     io: &mut crate::units::player::EeUnitsPlayerIo,
-    host: (crate::units::player::EeUnitsPlayerFn, usize),
+    host: (&'static dyn crate::units::player::PlayerServices, usize),
 ) -> Option<i64> {
     use crate::units::player_diplomacy::EE_UNITS_PLAYER_RESET_WONDER_TIMERS;
     use crate::units::player_split::*;
@@ -586,7 +579,6 @@ pub fn player(
     if !crate::world::game_hooks::is_installed() {
         return None;
     }
-    use crate::units::player_upgrades::{factors, Reply};
     let query = match op {
         crate::units::player::EE_UNITS_PLAYER_NODE_COST => Some(PlayerRead::TechnologyCost),
         crate::units::player_units::EE_UNITS_PLAYER_LOG_LOST => Some(PlayerRead::LogLost),
@@ -600,29 +592,13 @@ pub fn player(
         EE_UNITS_PLAYER_X_LAND_BUILDING => Some(PlayerRead::LandBuilding),
         crate::units::player_areas::EE_UNITS_PLAYER_HOLDER => Some(PlayerRead::Holder),
         EE_UNITS_PLAYER_X_COMPLEX => Some(PlayerRead::Complex),
-        _ => crate::units::player_upgrades::Query::decode(op).map(PlayerRead::Upgrade),
+        _ => None,
     };
     if let Some(query) = query {
         let reply = crate::world::game_hooks::with_world(|world| query.read(world, p, io))?;
         return Some(match reply {
             Reply::TechnologyCost(cost) => i64::from(cost.resource(io.i[1] as i32, 1.0)),
             Reply::Answer(value) => value,
-            Reply::Node { tree, technology } => {
-                use crate::tech::tree_objects as to;
-                to::handle(to::tree_get(to::tree_raw(tree), technology))
-            }
-            Reply::Factors { table, index, found } => {
-                let row = ee_data::tables::upgrade_by_addr(table);
-                let points = found.then(|| world_long(W::kWorldUnitImprovementPointsMax as i64));
-                factors(io, index, row.as_ref(), points)
-            }
-            Reply::Payment { class, improvement } => {
-                crate::units::player_kind::pay_improvement(p, class, improvement);
-                0
-            }
-            Reply::Production { class, complex, made } => i64::from(
-                crate::units::uc_produce::game::ee_units_uc_produce(ptr(class), ptr(complex), ptr(made), false),
-            ),
         });
     }
     let a0 = io.i[0];
@@ -721,8 +697,7 @@ pub fn player(
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_SET_HIT_POINTS => {
-                    let what = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-                    crate::units::eu_body::game::ee_units_eu_body(what, uv, a1 as i32 as i64, 0, 0);
+                    crate::units::eu_body::game::set_hit_points(u0, a1 as i32 as i64);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_FOREST_REMOVE => {
@@ -1053,17 +1028,6 @@ pub fn player(
                 let (t, ar, f) = town_parts(a0 as u64);
                 crate::cp::town_game::ee_cp_town_refresh_patrol_group(t, ar, f);
                 return Some(0);
-            }
-            EE_UNITS_PLAYER_X_WONDER_HIT_POINT_BONUS => {
-                io.f[0] = world_float(W::kWorldWonderHitPointBonus as i64);
-                return Some(0);
-            }
-            EE_UNITS_PLAYER_X_IMPROVEMENT_TIME1 | EE_UNITS_PLAYER_X_IMPROVEMENT_TIME2 => {
-                // `(long)` of GetLongValue(2)(EEWorldImprovementTime(a[0]))
-                let row = W::kWorldImprovementTimeAreaEffect as i64 + a0 as i32 as i64;
-                let v =
-                    if op == EE_UNITS_PLAYER_X_IMPROVEMENT_TIME1 { world_long(row) as u32 } else { world_long2(row) };
-                return Some(v as i32 as i64);
             }
             _ => {}
         }

@@ -83,7 +83,7 @@ pub fn clear() {
     while let Some(ghost) = with_world_mut(|w| next_live(w, destroyed.take())) {
         #[cfg(not(test))]
         if crate::world::game_hooks::is_installed() {
-            crate::units::ghost_more::destroy(&mut crate::units::ghost_body::game::Game::default(), ghost.to_raw());
+            crate::units::ghost_more::destroy(ghost.to_raw());
             destroyed = Some(ghost);
         }
         #[cfg(test)]

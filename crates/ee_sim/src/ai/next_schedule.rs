@@ -131,22 +131,17 @@ impl Turn<'_> {
     }
 }
 
-/// The save's part (EEPWorldHelper: `EE_UNITS_WORLD_AI_SCHEDULE`): the next player and time -> the player count.
-pub fn ee_ai_schedule_get(next_player: &mut i64, next_time: &mut i64) -> i64 {
+/// Next player, next update time, and number of scheduled players.
+pub fn snapshot() -> (u32, u32, u32) {
     crate::ai::ai_world(|w| {
         let s = &w.ai_schedule;
-        *next_player = s.next_player as i64;
-        *next_time = s.next_time as i64;
-        s.players.len() as i64
+        (s.next_player, s.next_time, s.players.len() as u32)
     })
 }
 
-/// A load's schedule (`EE_UNITS_WORLD_AI_SET_SCHEDULE`) -> 0.
-pub fn ee_ai_schedule_set(next_player: i64, next_time: i64) -> i64 {
+pub fn restore(next_player: u32, next_time: u32) {
     crate::ai::ai_world_mut(|w| {
-        let s = &mut w.ai_schedule;
-        s.next_player = next_player as u32;
-        s.next_time = next_time as u32;
+        w.ai_schedule.next_player = next_player;
+        w.ai_schedule.next_time = next_time;
     });
-    0
 }

@@ -27,7 +27,6 @@ mod sys {
     pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
     pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_can_gather;
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
-    pub(crate) use ee_sim::units::ghost_more::game::ee_units_ghost_more;
     pub(crate) use ee_sim::units::goal_calls::ee_units_location_goal_point;
     pub(crate) use ee_sim::units::group_host::ee_units_group_len;
     pub(crate) use ee_sim::units::group_host::ee_units_group_unit;
@@ -637,7 +636,6 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
 
 /// Direct Rust answers for [`EeSimDriverSed`] cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed`.
 pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Option<i64> {
-    use ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE;
     use gc::records as rec;
     use EeSimDriverSed as O;
 
@@ -799,15 +797,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             if p == 0 {
                 return Some(0);
             }
-            {
-                sys::ee_units_ghost_more(
-                    EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE,
-                    p as u64,
-                    null_mut(),
-                    i64::from(a[0] as i32),
-                    0,
-                );
-            }
+            ee_sim::units::ghost_more::move_to_farm_slot(p as u64, a[0] as i32);
             0
         }
         #[cfg(not(test))]
