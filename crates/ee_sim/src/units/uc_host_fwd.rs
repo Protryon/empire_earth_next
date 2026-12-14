@@ -229,15 +229,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         // the world's
-        // more Rust bodies (round 21, fork D's second pass)
-        EE_UNITS_UC_CONTINUE_PRODUCTION => {
-            let ready = with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
-                .unwrap_or(false);
-            if ready {
-                crate::units::cu_body::start_production(&mut crate::units::cu_body::game::Game::default(), unit);
-            }
-            0
-        }
         // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
         // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
         // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies

@@ -15,6 +15,10 @@ struct Mock {
     queries: Vec<(u64, u64, u64)>,
     adjusted: Vec<(u64, [f32; 3])>,
 
+    disabled: bool,
+    makes: Option<u64>,
+    researched: Vec<u64>,
+    continued: Vec<u64>,
     produced: Vec<(u64, u64, u64)>,
     spawned: Vec<(u64, u64, [i32; 2], i32)>,
     goal: u64,
@@ -83,10 +87,6 @@ impl Mock {
         self.coords = [x, y];
         self
     }
-    fn answer(mut self, op: i32, a: u64, value: i64) -> Self {
-        self.answers.insert((op, a), value);
-        self
-    }
     fn ops(&self) -> Vec<i32> {
         self.log.iter().map(|e| e.0).collect()
     }
@@ -150,6 +150,17 @@ impl UcHost for Mock {
         self.adjusted.push((unit, params));
     }
 
+    fn building_disabled(&mut self, unit: u64) -> bool {
+        assert_eq!(unit, 1);
+        self.disabled
+    }
+    fn complete_research(&mut self, unit: u64) -> Option<u64> {
+        self.researched.push(unit);
+        self.makes
+    }
+    fn continue_production(&mut self, unit: u64) {
+        self.continued.push(unit);
+    }
     fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
         self.produced.push((class, unit, made));
         false
@@ -351,12 +362,8 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
 
 #[test]
 fn building_production_counts_down_and_produces() {
-    let mut h = Mock::default()
-        .with_production(30)
-        .with_life(&[true])
-        .with_ms(50)
-        .answer(EE_UNITS_UC_RESEARCH_MAKES_UNIT, 0, 1)
-        .answer(EE_UNITS_UC_RESEARCH_CLASS, 0, 40);
+    let mut h = Mock::default().with_production(30).with_life(&[true]).with_ms(50);
+    h.makes = Some(40);
     update_building(&mut h, 100, 1);
     assert_eq!(h.produced, [(100, 1, 40)]);
     assert!(h.edits.contains(&(1, UnitEdit::ProductionTime(5000))), "a failed production waits 5 s");
@@ -365,11 +372,16 @@ fn building_production_counts_down_and_produces() {
     // a technology is researched at once; a disabled living building does nothing
     let mut h = Mock::default().with_production(30).with_life(&[true]).with_instant_build();
     update_building(&mut h, 100, 1);
-    assert_eq!(h.count(EE_UNITS_UC_RESEARCH), 1);
+    assert_eq!(h.researched, [1]);
+    assert_eq!(h.stopped_effects, [1]);
+    assert_eq!(h.continued, [1]);
     assert!(h.edits.contains(&(1, UnitEdit::ProductionTime(0))));
-    let mut h = Mock::default().answer(EE_UNITS_UC_DISABLED, 0, 1).with_life(&[true]);
+    let mut h = Mock::default().with_life(&[true]);
+    h.disabled = true;
     update_building(&mut h, 100, 1);
-    assert_eq!(h.ops(), [EE_UNITS_UC_DISABLED]);
+    assert!(h.continued.is_empty());
+    assert!(h.ticks.is_empty());
+    assert!(h.log.is_empty());
     assert_eq!(h.life_reads, [1]);
 }
 

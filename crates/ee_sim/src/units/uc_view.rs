@@ -13,7 +13,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::uc_anim::*;
-use crate::units::uc_body::*;
 use crate::world::view::{ClassView, TileView, UnitView, WorldRead, WorldView};
 
 /// Looks up the physics model kind (`0..12`) for a `PhysicsModelHandle` pointing into `pm::MODELS`.
@@ -135,12 +134,9 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
     let world = || x.world();
     Some(match op {
         // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
-        EE_UNITS_UC_YAW_VELOCITY
-        | EE_UNITS_UC_CARGO_AT
-        | EE_UNITS_UC_IS_PATH_MARKER => {
+        EE_UNITS_UC_YAW_VELOCITY | EE_UNITS_UC_CARGO_AT | EE_UNITS_UC_IS_PATH_MARKER => {
             let source = match op {
-                EE_UNITS_UC_YAW_VELOCITY
-                | EE_UNITS_UC_CARGO_AT => unit,
+                EE_UNITS_UC_YAW_VELOCITY | EE_UNITS_UC_CARGO_AT => unit,
                 _ => a,
             };
             crate::units::host_fwd::with_world_unit(source, |w, u| {
@@ -162,8 +158,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         // round 9's bodies'
         EE_UNITS_UC_CLASS_COUNT => ClassView::count(t) as u32 as i64,
         EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
-        // UpdateBuilding's
-        EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
         // the per-tick bodies'
         EE_UNITS_UC_ANIMATION => ulong(u()?.complex_fields().mAnimation),
         EE_UNITS_UC_PAUSED => i64::from(u()?.complex_fields().mIsAnimationPaused),
