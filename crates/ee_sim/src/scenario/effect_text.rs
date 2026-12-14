@@ -69,16 +69,16 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::MsgText(m));
             w(WorldOp::MsgDuration(m, e.mDuration.wrapping_mul(1000) as i64));
             w(WorldOp::MsgCinematic(m, (arg0 != 0) as i64));
-            let object = w(WorldOp::Object(e.mObject as i64));
+            let object = w(WorldOp::Object(e.mObject as i32)) as u64;
             w(WorldOp::ReadObjectEvaluate(object));
             let unit = if w(WorldOp::ObjectUnitCount(object)) > 0 {
                 let id = w(WorldOp::ObjectUnitAt(object, 0));
-                w(WorldOp::ReadUnit(id))
+                w(WorldOp::ReadUnit(id as u32))
             } else {
                 0
             };
             if unit != 0 {
-                let unit_type = w(WorldOp::UnitType(unit));
+                let unit_type = w(WorldOp::UnitType(unit as u64));
                 w(WorldOp::MsgUnitType(m, unit_type));
                 w(WorldOp::MsgScroll(m, e.mIntValue1 as i64));
                 let id = w(WorldOp::UnitId(unit));
@@ -111,7 +111,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             }
         }
         WorldOp::AddPendingPlayer(arg0) => {
-            let copy = w(WorldOp::EffectNew);
+            let copy = w(WorldOp::EffectNew) as u64;
             w(WorldOp::EffectCopy(copy));
             let eid = crate::ids::ScenarioElementId::from_raw(w(WorldOp::AttributeEffectFields(copy)) as u64)
                 .expect("live effect id");
@@ -123,7 +123,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         WorldOp::CameraKey(arg0, arg1) => {
             // the camera APIs take the original base-unit pointer, its optional complex-unit link included
             let duration = arg1 as i32;
-            let unit = w(WorldOp::ReadUnit(arg0));
+            let unit = w(WorldOp::ReadUnit(arg0 as u32));
             let key = w(WorldOp::KeyNew);
             w(WorldOp::KeyOffset(key));
             w(WorldOp::KeyFocus(key, unit));

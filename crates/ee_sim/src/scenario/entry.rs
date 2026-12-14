@@ -393,14 +393,14 @@ pub mod game {
                         return 0;
                     }
                     WorldOp::EffectFree(arg0) => {
-                        if let Some(id) = ScenarioElementId::from_raw(arg0 as u64) {
+                        if let Some(id) = ScenarioElementId::from_raw(arg0) {
                             crate::scenario::store::remove_element(id);
                         }
                         return 0;
                     }
                     WorldOp::EffectCopy(arg0) => {
                         let src_p = ctx.host().effect;
-                        if let (Some(to), Some(from)) = (ScenarioElementId::from_raw(arg0 as u64), opt_elem_id(src_p)) {
+                        if let (Some(to), Some(from)) = (ScenarioElementId::from_raw(arg0), opt_elem_id(src_p)) {
                             crate::scenario::store::with_two_elements(to, from, |dst, src| {
                                 dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
                             });
@@ -411,7 +411,7 @@ pub mod game {
                 }
             }
             {
-                let obj_ptr = |obj: i64| core::ptr::with_exposed_provenance_mut(obj as usize);
+                let obj_ptr = |obj: u64| core::ptr::with_exposed_provenance_mut(obj as usize);
                 match op {
                     WorldOp::ObjectFirstUnit(arg0) => {
                         return opt_elem_id(obj_ptr(arg0))
@@ -423,7 +423,7 @@ pub mod game {
                     }
                     WorldOp::ObjectUnitCount(arg0) => return with_object(obj_ptr(arg0), |o| o.mUnits.len() as i64),
                     WorldOp::ObjectUnitAt(arg0, arg1) => {
-                        return with_object(obj_ptr(arg0), |o| o.mUnits.as_slice()[arg1 as usize] as i64)
+                        return with_object(obj_ptr(arg0), |o| o.mUnits.as_slice()[arg1] as i64)
                     }
                     WorldOp::ObjectAttribute(arg0) => {
                         return with_object(obj_ptr(arg0), |o| o.mFields.mAttribute as i64)
@@ -434,7 +434,7 @@ pub mod game {
                     _ => {}
                 }
                 let m = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-                let at = |list: u32, index: i64| {
+                let at = |list: u32, index: i32| {
                     opt_mgr_id(m())
                         .and_then(|mid| {
                             crate::scenario::store::with_manager(mid, |mgr| {
@@ -443,8 +443,8 @@ pub mod game {
                         })
                         .unwrap_or(0)
                 };
-                let find = |list: u32, index: i64| {
-                    ee_scenario_en_list(m(), EE_SCENARIO_LS_FIND, list, index as i32 as i64, 0, null())
+                let find = |list: u32, index: i32| {
+                    ee_scenario_en_list(m(), EE_SCENARIO_LS_FIND, list, i64::from(index), 0, null())
                 };
                 match op {
                     WorldOp::Object(arg0) => return at(lists::EE_SCENARIO_LIST_OBJECTS, arg0),
@@ -464,11 +464,11 @@ pub mod game {
                             ctx.host().difficulty,
                         ) as i64
                     }
-                    WorldOp::ObjectUnitAttribute(_, arg1, arg2, arg3) => {
+                    WorldOp::ObjectUnitAttribute(attribute, percent, unit) => {
                         return ee_scenario_en_unit_attribute(
-                            arg1 as u32,
-                            arg2 != 0,
-                            core::ptr::with_exposed_provenance_mut(arg3 as usize),
+                            attribute,
+                            percent,
+                            core::ptr::with_exposed_provenance_mut(unit as usize),
                         ) as i64
                     }
                     _ => {}
