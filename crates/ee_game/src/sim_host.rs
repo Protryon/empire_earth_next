@@ -6,10 +6,7 @@ use ee_sim::host::GameHost;
 
 /// The table (crates/ee_sim/src/host.rs).
 pub(crate) static GAME_HOST: GameHost = GameHost {
-    ee_ai_game_seed: || crate::gamecpp::records::user_interface().seed(),
-    ee_ai_physics_counters: crate::ai_host::physics_counters,
     ee_game_log_line: crate::game_log::log_line_bytes,
-    ee_ai_next_catalog: crate::cp_engine::ais,
     ee_ai_execute: crate::ai_host::exec,
     apply_computer_civilization: crate::gamecpp::player_hosts::hosts::apply_computer_civilization,
     defer_computer_restore: || crate::gamecpp::globals::get!(gDeferComputerPlayerRestore),
