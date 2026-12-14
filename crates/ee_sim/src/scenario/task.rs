@@ -9,16 +9,17 @@ use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::placement::TileQuery;
-use crate::scenario::world_route::{LoadKind, WorldOp};
+use crate::scenario::world_route::{LoadKind, TaskTarget, WorldOp};
+use crate::tech::calamity_class::{EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 
-const TASK_NORMAL: u64 = 0;
-const TASK_PATROL: u64 = 1;
-const TASK_ATTACK_MOVE: u64 = 2;
-const TASK_LOAD: u64 = 3;
-const TASK_UNLOAD: u64 = 4;
-const TASK_GARRISON: u64 = 5;
+const TASK_NORMAL: u32 = 0;
+const TASK_PATROL: u32 = 1;
+const TASK_ATTACK_MOVE: u32 = 2;
+const TASK_LOAD: u32 = 3;
+const TASK_UNLOAD: u32 = 4;
+const TASK_GARRISON: u32 = 5;
 /// `kSMTaskActionCalamityBase`: above it, calamity `mTaskAction - 6`.
-const TASK_CALAMITY_BASE: u64 = 6;
+const TASK_CALAMITY_BASE: u32 = 6;
 /// No tile (`-10000`).
 const OFF: i64 = -10000;
 
@@ -74,10 +75,15 @@ fn by_player<H: Host>(h: &mut H, units: &[i64]) -> Vec<Vec<i64>> {
 }
 
 /// Each unit of the group that may cast, given the kept class and technologies: `valid` tests it.
-fn cast_group<H: Host>(h: &mut H, p: i64, target: i64, x: i64, y: i64, valid: impl Fn(&mut H, i64) -> bool) {
+fn cast_group<H: Host>(h: &mut H, player: u32, target: TaskTarget) {
     for_group(h, |h, id| {
-        if valid(h, id) {
-            h.world(WorldOp::Cast(id, target, x, p, y));
+        let caster = id as u32;
+        let valid = match target {
+            TaskTarget::Unit(id) => WorldOp::CalValidTarget(caster, id),
+            TaskTarget::Tile(x, y) => WorldOp::CalValidLocation(caster, x, y),
+        };
+        if h.world(valid) != 0 {
+            h.world(WorldOp::Cast(caster, player, target));
         }
     });
 }
@@ -95,7 +101,7 @@ pub fn task_units_to_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     }
     evaluate(h, object);
     evaluate(h, task);
-    let ta = e.mTaskAction as u64;
+    let ta = e.mTaskAction;
     let n = count(h, object);
     let mut sources = Vec::new();
     for i in 0..n {
@@ -142,11 +148,11 @@ pub fn task_units_to_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             if units.is_empty() {
                 continue;
             }
-            let p = p as i64;
+            let p = p as u32;
             if ta > TASK_CALAMITY_BASE {
-                h.world(WorldOp::CalNodes(p, ta as i64 - 6));
+                h.world(WorldOp::CalNodes(p, ta - TASK_CALAMITY_BASE));
             }
-            h.world(WorldOp::GroupNew(p as u32));
+            h.world(WorldOp::GroupNew(p));
             for &id in units {
                 h.world(WorldOp::GroupAddTasked(id as u32));
             }
@@ -167,7 +173,7 @@ pub fn task_units_to_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
             match ta {
                 TASK_PATROL => {
-                    h.world(WorldOp::GroupPatrolTo(p as u32, x, y, false));
+                    h.world(WorldOp::GroupPatrolTo(p, x, y, false));
                 }
                 TASK_NORMAL | TASK_ATTACK_MOVE | TASK_LOAD | TASK_UNLOAD | TASK_GARRISON => {
                     if flies(unit(h, first, EffectUnitField::Category))
@@ -192,15 +198,15 @@ pub fn task_units_to_object<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 }
 
 /// The order of one player's group against `target` before any move: `Move` when it falls to the move.
-fn object_order<H: Host>(h: &mut H, ta: u64, p: i64, target: i64, (tx, ty): (i64, i64)) -> Next {
+fn object_order<H: Host>(h: &mut H, ta: u32, p: u32, target: i64, (tx, ty): (i64, i64)) -> Next {
     if ta == TASK_ATTACK_MOVE || ta == TASK_PATROL {
         return Next::Move;
     }
     if ta > TASK_CALAMITY_BASE {
-        if h.world(WorldOp::CalTargetKind(ta as i64 - 6)) != 3 {
+        if h.world(WorldOp::CalTargetKind(ta - TASK_CALAMITY_BASE)) != i64::from(EE_CALAMITY_TARGET_UNIT) {
             return Next::Done;
         }
-        cast_group(h, p, target, OFF, OFF, |h, id| h.world(WorldOp::CalValidTarget(id, target)) != 0);
+        cast_group(h, p, TaskTarget::Unit(target as u32));
         return Next::Done;
     }
     if h.world(WorldOp::GroupCanGather(target as u32)) != 0 {
@@ -297,7 +303,7 @@ fn object_order<H: Host>(h: &mut H, ta: u64, p: i64, target: i64, (tx, ty): (i64
     {
         h.world(WorldOp::GroupDropoff(target as u32));
         if h.world(WorldOp::GroupCount) != 0 {
-            h.world(WorldOp::Acknowledge(p as u32));
+            h.world(WorldOp::Acknowledge(p));
         }
         return Next::Done;
     } else if target_type == EE_SCENARIO_K_TYPE_PATH_POINT {
@@ -306,7 +312,7 @@ fn object_order<H: Host>(h: &mut H, ta: u64, p: i64, target: i64, (tx, ty): (i64
         return Next::Move;
     }
     if h.world(WorldOp::GroupFirst) != -1 {
-        h.world(WorldOp::Acknowledge(p as u32));
+        h.world(WorldOp::Acknowledge(p));
     }
     Next::Done
 }
@@ -357,10 +363,10 @@ pub fn task_units_to_area<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
         }
         let per = by_player(h, &moving);
-        let ta = e.mTaskAction as u64;
+        let ta = e.mTaskAction;
         let normal = ta == TASK_NORMAL;
         let (tx, ty) = target;
-        let (ix, iy) = (tx as i64, ty as i64);
+        let (ix, iy) = (tx as i64 as i32, ty as i64 as i32);
         for (p, units) in per.iter().enumerate() {
             if unset || area_state(h, area).is_some_and(|s| s.1) {
                 break;
@@ -368,11 +374,11 @@ pub fn task_units_to_area<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             if units.is_empty() {
                 continue;
             }
-            let p = p as i64;
+            let p = p as u32;
             if ta > TASK_CALAMITY_BASE {
-                h.world(WorldOp::CalNodes(p, ta as i64 - 6));
+                h.world(WorldOp::CalNodes(p, ta - TASK_CALAMITY_BASE));
             }
-            h.world(WorldOp::GroupNew(p as u32));
+            h.world(WorldOp::GroupNew(p));
             for &id in units {
                 h.world(WorldOp::GroupAdd(id as u32));
             }
@@ -395,7 +401,7 @@ pub fn task_units_to_area<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     }
                 }
                 TASK_PATROL => {
-                    h.world(WorldOp::GroupPatrolTo(p as u32, tx, ty, true));
+                    h.world(WorldOp::GroupPatrolTo(p, tx, ty, true));
                 }
                 TASK_UNLOAD => {
                     for_group(h, |h, id| {
@@ -403,8 +409,10 @@ pub fn task_units_to_area<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     });
                 }
                 _ if ta > TASK_CALAMITY_BASE => {
-                    if h.world(WorldOp::CalTargetKind(ta as i64 - 6)) == 2 {
-                        cast_group(h, p, -1, ix, iy, |h, id| h.world(WorldOp::CalValidLocation(id, ix, iy)) != 0);
+                    if h.world(WorldOp::CalTargetKind(ta - TASK_CALAMITY_BASE))
+                        == i64::from(EE_CALAMITY_TARGET_LOCATION)
+                    {
+                        cast_group(h, p, TaskTarget::Tile(ix, iy));
                     }
                 }
                 _ => {}

@@ -264,3 +264,49 @@ fn aircraft_queue_keeps_float_bits_and_enqueues_both_goals_before_time() {
         ]
     );
 }
+
+#[test]
+fn cast_keeps_unit_and_tile_trace_slots_and_uses_only_the_first_compatible_node() {
+    use crate::scenario::world_route::TaskTarget;
+    for (target, id, x, y) in
+        [(TaskTarget::Unit(0xffff_fffe), 0xffff_fffe, -10000, -10000), (TaskTarget::Tile(-5, 7), -1, -5, 7)]
+    {
+        let cast = WorldOp::Cast(11, 3, target);
+        assert_eq!(cast.trace(), (Trace::Cast, [11, id, x, 3, y, 0]));
+        let mut seen = Vec::new();
+        let mut host = |request: WorldOp| {
+            seen.push(request.trace());
+            match request {
+                WorldOp::CalCount => 3,
+                WorldOp::CalContains(11, 3, 1) => 1,
+                _ => 0,
+            }
+        };
+        assert_eq!(compose(&mut host, cast), Some(0));
+        assert_eq!(
+            seen,
+            [
+                (Trace::CalCount, [0; 6]),
+                (Trace::CalContains, [11, 3, 0, 0, 0, 0]),
+                (Trace::CalContains, [11, 3, 1, 0, 0, 0]),
+                (Trace::UgoalCast, [11, id, x, y, 1, 0]),
+                (Trace::ClearGoals, [11, 0, 0, 0, 0, 0]),
+                (Trace::UnitSetGoal, [11, 0, 0, 0, 0, 0]),
+                (Trace::StartAction, [11, ACTION_PREPARE_TO_MOVE, 0, 0, 0, 0]),
+                (Trace::ActionChanged, [11, 0, 0, 0, 0, 0]),
+            ]
+        );
+    }
+}
+
+#[test]
+fn incompatible_calamity_skips_native_target_validation() {
+    for (request, wrong_kind) in [
+        (WorldOp::CalValidTarget(7, 5), CALAMITY_TARGET_LOCATION),
+        (WorldOp::CalValidLocation(7, -1, 5), CALAMITY_TARGET_UNIT),
+    ] {
+        let (result, seen) = run(request, &[(Trace::CalHas, 1), (Trace::CalKind, wrong_kind)]);
+        assert_eq!(result, Some(0));
+        assert_eq!(ops(&seen), [Trace::CalHas, Trace::CalKind]);
+    }
+}
