@@ -185,7 +185,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
     let t = x.t;
     let cls = || x.cls();
     let u = || x.u();
-    let o = || x.o();
     let world = || x.world();
     Some(match op {
         // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)

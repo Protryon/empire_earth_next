@@ -14,7 +14,7 @@ use crate::combat::goal_attack::attack_of;
 
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls::ee_units_goal_point;
-use crate::units::host_fwd::{graphic_effect, world_float};
+use crate::units::host_fwd::graphic_effect;
 use crate::units::rec::with_unit;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
@@ -187,7 +187,6 @@ pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32
 /// Resolve a class statement, delegating only requests for game resources and presentation.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let other = a;
     // These operations act on the source or on the argument. Resolve any
     // dependent class or continent before committing the change.
     let edit = match op {

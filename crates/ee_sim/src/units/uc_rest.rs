@@ -45,7 +45,7 @@ pub trait UcRestRust {
     fn goal_destination(&mut self, goal: u64, unit: u64) -> [f32; 3];
     fn priest_destination(&mut self, unit: u64, point: &mut [f32; 3]);
     fn landing_point(&mut self, unit: u64, point: &mut [f32; 3]);
-    fn flight_height(&mut self, objects: (u64, u64), point: [f32; 3]) -> f32;
+    fn priest_height(&mut self, objects: (u64, u64), point: [f32; 3]) -> f32;
     fn target_category(&mut self, target: u64) -> i64;
     fn elevation_launcher(&mut self, category: i64) -> bool;
     fn launcher_category(&mut self, unit: u64) -> i64;
@@ -133,7 +133,7 @@ pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class:
 pub fn helicopter_priest_created<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut t = location(&mut S { h: &mut *h, class, unit }, unit);
     base_unit_created(&mut *h, class, unit);
-    let z = h.flight_height((class, unit), position_of(&t));
+    let z = h.priest_height((class, unit), position_of(&t));
     t.m[2][3] = z;
     h.apply_transform(unit, &t.m);
     h.edit_unit(unit, UnitEdit::Height(z));
@@ -553,7 +553,7 @@ pub mod game {
         fn landing_point(&mut self, unit: u64, point: &mut [f32; 3]) {
             crate::units::landing::ee_units_find_landing_point(unit, point);
         }
-        fn flight_height(&mut self, (class, unit): (u64, u64), [x, y, z]: [f32; 3]) -> f32 {
+        fn priest_height(&mut self, (class, unit): (u64, u64), [x, y, z]: [f32; 3]) -> f32 {
             crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z)
         }
         fn target_category(&mut self, target: u64) -> i64 {

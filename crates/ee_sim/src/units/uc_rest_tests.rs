@@ -51,7 +51,7 @@ impl UcRestRust for Mock {
     fn landing_point(&mut self, _: u64, p: &mut [f32; 3]) {
         self.rest.flight.push(Landing(*p));
     }
-    fn flight_height(&mut self, _: (u64, u64), _: [f32; 3]) -> f32 {
+    fn priest_height(&mut self, _: (u64, u64), _: [f32; 3]) -> f32 {
         self.rest.height_at = Some(self.log.len());
         4.5
     }
