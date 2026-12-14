@@ -58,13 +58,13 @@ pub enum WorldOp {
     /// `CreateUnits()` (create.rs over its own host).
     CreateUnits,
     /// Unit a: `Kill(b, false, false)`, then off the map `GetPlayer()->KillUnit(unit, false)`.
-    Kill(i64, i64),
+    Kill(u32, bool),
     /// Unit a: `ClearGoals(b)`.
     ClearGoals(u32, u32),
     /// Unit a: `ClearGoalQueue(b)`.
     ClearQueue(u32, u32),
     /// Unit a: `StartAction(b)`, then its class's `ActionChanged(unit)`.
-    Action(i64, i64),
+    Action(u32, i32),
     /// Unit a: `SetIsDeletable(b)`.
     SetDeletable(u32, bool),
     /// Unit a: `SetDisabled(b, 0)`.
@@ -86,11 +86,11 @@ pub enum WorldOp {
     /// The main game form's group panel refreshed.
     RefreshPanel,
     /// Unit a: explores (a new active group).
-    StanceExplore(i64),
+    StanceExplore(u32),
     /// Unit a (and a gate's second and fourth parts): locked (b 1) or unlocked.
-    Lock(i64, i64),
+    Lock(u32, bool),
     /// Unit a: patrols its nearest town.
-    StanceTownPatrol(i64),
+    StanceTownPatrol(u32),
     /// Unit a: `mBehavior = EEUnitBehavior::sTable[b]`.
     Behavior(u32, usize),
     /// `EEChangeUnit(c, d, unit a (none for -1), e, 0, false, f)`: c the attribute, d the percent flag, e the amount,
@@ -99,13 +99,11 @@ pub enum WorldOp {
     /// Player a: `SetGameResult(b ? 1 : 2)`, `RemovePlayerFromGame(b, a)`.
     PlayerResult(i32, bool),
     /// Player a's `mComputerPlayer->SetActive(b)`.
-    ComputerSetActive(i64, i64),
+    ComputerSetActive(i32, bool),
     /// `SetDiplomaticStance(a, b, c)`.
-    SetStance(i64, i64, i64),
+    SetStance(i32, i32, u32),
     /// Player a: `NoticeTargetPlayer(GetPlayer(b), false)`.
-    NoticeTarget(i64, i64),
-    /// `PostFadeIn(3000)` (a 1) or `PostFadeOut(3000)`.
-    Fade(i64),
+    NoticeTarget(i32, i32),
     /// Player a: the effect's technology added (made available; past the epochs researched, with its media).
     TechAdd(i32),
     /// Player a: the effect's technology made obsolete (its unit class's queued production replaced).
@@ -117,7 +115,7 @@ pub enum WorldOp {
     /// Player a: b civilization points, the builder button blinking, the trumpets.
     CivPoints(i64, i64),
     /// Unit a's tile, or its container's: packed, -1 when the tile is NULL.
-    FlareUnitTile(i64),
+    FlareUnitTile(u32),
     /// Player a: a mini map flare at tile (b, c).
     Flare(i32, i32, i32),
     /// Trigger a: b 0 `mConditionStartTime`, 1 `mIsOn`, 2 `mHasFired` = c.
@@ -301,17 +299,17 @@ pub enum WorldOp {
     /// in bit 32), amount d, mode e, the seed before f.
     CaCapture(i64, i64, i64, i64, i64, i64),
     /// `SMEUnit(a)->GetPlayer()->DetachUnitFromAI(SMEUnit(a)->GetComplexUnit())`.
-    Detach(i64),
+    Detach(u32),
     /// `inRun->mGroup = new EEActiveGroup(SMEPlayer(a))`.
     GroupCreate(u32),
     /// `SMEPlayer(a)->mPendingGroups.push_back(inRun->mGroup)`.
     GroupPend(u32),
     /// `SMEComplex(a)->GetComplexUnit() != NULL`.
-    HasComplex(i64),
+    HasComplex(u32),
     /// `SMEComplex(a)->GetComplexUnit()->SetFlightTime(SMEComplex(a)->GetStats()->mFlightTime)`.
-    ApplyRefuel(i64),
+    ApplyRefuel(u32),
     /// `SMEComplex(a)->GetComplexUnit()->SetAmmunition(SMEComplex(a)->GetUnitClass()->mAmmunition)`.
-    ApplyRearm(i64),
+    ApplyRearm(u32),
     /// `inRun->mFound[0] = theGroup->FindUnitWithFlags(kUnitKindCitizen)`, `[1]` the naval citizen's; `inRun->mFound[a]
     /// != NULL`; `inRun->mFound[a]->CanGather(SMEUnit(b), SMEUnit(b)->GetTileX(), SMEUnit(b)->GetTileY(), true, false)`.
     GroupFind,
@@ -420,8 +418,8 @@ pub enum WorldOp {
     ApplyTileHeight(i32, i32),
     /// `inRun->mHeld = SMEUnit(a)`; its `Kill(a != 0, false, false)`, `mTileNode != NULL`, `GetPlayer()->KillUnit(it,
     /// false)`.
-    Hold(i64),
-    HeldKill(i64),
+    Hold(u32),
+    HeldKill(bool),
     HeldOnNode,
     HeldPlayerKill,
     /// `SMEComplex(a)`'s location's element (b, c), bits.
@@ -439,23 +437,23 @@ pub enum WorldOp {
     RefreshGroup,
     /// `inRun->mGroup = new EEActiveGroup(SMEComplex(a)->mPlayer)`, `SMEComplex(a)->mPlayer->mPendingGroups.push_back(
     /// inRun->mGroup)` (a stance's group).
-    UnitGroupCreate(i64),
-    UnitGroupPend(i64),
+    UnitGroupCreate(u32),
+    UnitGroupPend(u32),
     /// `theGroup->AddMember(SMEComplex(a), true)`.
-    GroupAddComplex(i64),
+    GroupAddComplex(u32),
     /// `SMEComplex(a)->mIsLocked`, `= b != 0`; the gate's second and fourth parts (the `EEComplexUnit*`), a part's
     /// `mIsLocked` (a the part), `= b != 0` (world_views.rs answers the part's two).
-    Locked(i64),
-    SetLocked(i64, i64),
-    GateSecond(i64),
-    GateFourth(i64),
-    PartLocked(i64),
-    PartSetLocked(i64, i64),
+    Locked(u32),
+    SetLocked(u32, bool),
+    GateSecond(u32),
+    GateFourth(u32),
+    PartLocked(u64),
+    PartSetLocked(u64, bool),
     /// `(inRun->mTown = SMEComplex(a)->FindNearestTown()) != NULL`, `(inRun->mPatrol = inRun->mTown->mPatrolGroup) !=
     /// NULL`, `(inRun->mPatrolTarget = ee_units_pg_nearest(inRun->mPatrol, SMEComplex(a)'s tile)) != NULL`.
-    TownFind(i64),
+    TownFind(u32),
     TownPatrol,
-    PatrolNearest(i64),
+    PatrolNearest(u32),
     /// `SMEComplex(a)->mBehavior == EEUnitBehavior::sTable[b]`; `= sTable[b]`.
     BehaviorIs(u32, usize),
     SetBehavior(u32, usize),
@@ -483,14 +481,14 @@ pub enum WorldOp {
     Trumpets,
     TrumpetsPlay,
     /// A unit's raw tile (`mTile != NULL`, `mTileX`, `mTileY`) and its container's.
-    UnitOnTile(i64),
-    UnitTileX(i64),
-    UnitTileY(i64),
-    UnitHasComplex(i64),
-    UnitInContainer(i64),
-    ContainerOnTile(i64),
-    ContainerTileX(i64),
-    ContainerTileY(i64),
+    UnitOnTile(u32),
+    UnitTileX(u32),
+    UnitTileY(u32),
+    UnitHasComplex(u32),
+    UnitInContainer(u32),
+    ContainerOnTile(u32),
+    ContainerTileX(u32),
+    ContainerTileY(u32),
     /// `GetTrigger(a)->mConditionStartTime = b`, `mIsOn = b != 0`, `mHasFired = b != 0`.
     TriggerStart(i64, i64),
     ApplyTriggerOn(i64, i64),
@@ -531,8 +529,8 @@ pub enum WorldOp {
     /// `theCamera.SetZoom(f(a))`.
     CameraSetZoom(f32),
     /// `SMEComplex(a)->StartAction(b)`; `SMEComplex(a)->GetUnitClass()->ActionChanged(SMEComplex(a))` (`SMEAction`).
-    StartAction(i64, i64),
-    ActionChanged(i64),
+    StartAction(u32, i32),
+    ActionChanged(u32),
     GroupFindNaval,
     Found(usize),
     /// Task-Area's placement (`SMETakeOffMap`, `SMEPlaceInArea`) on unit `a` (`SMEUnit(a)->GetComplexUnit()` its complex
@@ -882,7 +880,6 @@ pub(crate) fn route(op: WorldOp) -> EeScenarioWorldRoute {
         | ComputerSetActive(..)
         | SetStance(..)
         | NoticeTarget(..)
-        | Fade(..)
         | TechAdd(..)
         | TechRemove(..)
         | AddPending
@@ -1575,7 +1572,6 @@ mod trace {
         ComputerSetActive(v0,v1) = 43,
         SetStance(v0,v1,v2) = 44,
         NoticeTarget(v0,v1) = 45,
-        Fade(v0) = 46,
         TechAdd(v0) = 47,
         TechRemove(v0) = 48,
         AddPending = 49,

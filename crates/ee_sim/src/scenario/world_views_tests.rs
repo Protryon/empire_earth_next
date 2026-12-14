@@ -239,11 +239,11 @@ fn the_events_rounds_and_host_reads_from_the_views() {
 fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answered() {
     let f = fixture();
     let soldier = f.soldier_addr as i64;
-    assert_eq!(ask(&f, 0, WorldOp::PartLocked(soldier)), Some(0));
+    assert_eq!(ask(&f, 0, WorldOp::PartLocked(soldier as u64)), Some(0));
     crate::scenario::world_views::write_world(|w| {
         w.units_mut().get_mut(f.soldier_id).unwrap().complex.mIsLocked = true;
     });
-    assert_eq!(ask(&f, 0, WorldOp::PartLocked(soldier)), Some(1));
+    assert_eq!(ask(&f, 0, WorldOp::PartLocked(soldier as u64)), Some(1));
     // Detached effects remain usable by their owners but cease to be scenario rows.
     let shared = crate::world::game_hooks::shared();
     let records = &shared.graphic_effects;

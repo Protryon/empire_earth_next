@@ -250,7 +250,7 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                         h.world(WorldOp::PlayerResult(p, e.mPlayerAction == 0));
                     }
                     if h.read(ScenarioRead::PlayerComputer(p)) != 0 {
-                        h.world(WorldOp::ComputerSetActive(p64, 0));
+                        h.world(WorldOp::ComputerSetActive(p, false));
                     }
                 }
             }
@@ -262,21 +262,21 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                             continue;
                         }
                         let id = h.read(ScenarioRead::PlayerId(p));
-                        h.world(WorldOp::SetStance(id, o as i64, e.mDiplomacy as i64));
+                        h.world(WorldOp::SetStance(id as i32, o, e.mDiplomacy as u32));
                         if e.mDiplomacy != 1 {
-                            h.world(WorldOp::NoticeTarget(p64, o as i64));
+                            h.world(WorldOp::NoticeTarget(p, o));
                         }
                     }
                 }
             }
             7 => {
                 if p64 == h.world(WorldOp::CurrentPlayer) {
-                    h.world(WorldOp::Fade(1));
+                    h.world(WorldOp::FadeIn);
                 }
             }
             8 => {
                 if h.world(WorldOp::InCinematic) != 0 && p64 == h.world(WorldOp::CurrentPlayer) {
-                    h.world(WorldOp::Fade(0));
+                    h.world(WorldOp::FadeOut);
                 }
             }
             4 => h.change_player(
@@ -337,7 +337,7 @@ fn flare_tile<H: Host>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i64, i6
         }
         i += 1;
     }
-    let packed = h.world(WorldOp::FlareUnitTile(found?));
+    let packed = h.world(WorldOp::FlareUnitTile(found? as u32));
     (packed != -1).then(|| unpack(packed))
 }
 
@@ -569,11 +569,11 @@ fn freeze_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields, freeze: bool) {
             h.world(WorldOp::ClearGoals(id as u32, 0));
             let category = unit(h, id, EffectUnitField::Category);
             if flies(category) && unit(h, id, EffectUnitField::Command) != EE_SCENARIO_K_ACTION_IDLE {
-                h.world(WorldOp::Action(id, EE_SCENARIO_K_ACTION_CIRCLE));
+                h.world(WorldOp::Action(id as u32, EE_SCENARIO_K_ACTION_CIRCLE as i32));
             } else if category == EE_SCENARIO_K_CATEGORY_GATE {
-                h.world(WorldOp::Action(id, EE_SCENARIO_K_ACTION_CLOSING));
+                h.world(WorldOp::Action(id as u32, EE_SCENARIO_K_ACTION_CLOSING as i32));
             } else if unit(h, id, EffectUnitField::Wall) == 0 {
-                h.world(WorldOp::Action(id, EE_SCENARIO_K_ACTION_IDLE));
+                h.world(WorldOp::Action(id as u32, EE_SCENARIO_K_ACTION_IDLE as i32));
             }
             h.world(WorldOp::SetDeletable(id as u32, false));
         } else {
@@ -594,7 +594,7 @@ fn kill_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) {
     for i in 0..n {
         let id = unit_at(h, e.mObject, i);
         if exists(h, id) && unit(h, id, EffectUnitField::HitPoints) > 0 {
-            h.world(WorldOp::Kill(id, kill as i64));
+            h.world(WorldOp::Kill(id as u32, kill));
         }
     }
 }
@@ -709,18 +709,18 @@ fn set_units_stance<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         }
         match e.mStance {
             0 => {
-                h.world(WorldOp::StanceExplore(id));
+                h.world(WorldOp::StanceExplore(id as u32));
             }
             1 => {
                 h.world(WorldOp::ClearQueue(id as u32, 0));
                 let action = if flies(unit(h, id, EffectUnitField::Category)) { 0x3f0 } else { 0x1388 };
-                h.world(WorldOp::Action(id, action));
+                h.world(WorldOp::Action(id as u32, action));
             }
             2 | 3 => {
-                h.world(WorldOp::Lock(id, (e.mStance == 2) as i64));
+                h.world(WorldOp::Lock(id as u32, e.mStance == 2));
             }
             4 => {
-                h.world(WorldOp::StanceTownPatrol(id));
+                h.world(WorldOp::StanceTownPatrol(id as u32));
             }
             5..=10 => {
                 h.world(WorldOp::Behavior(id as u32, (e.mStance - 5) as usize));

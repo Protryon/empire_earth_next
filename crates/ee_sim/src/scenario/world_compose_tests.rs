@@ -113,9 +113,9 @@ fn an_unload_falls_back_to_a_move_when_the_transport_cannot_unload() {
 
 #[test]
 fn a_kill_holds_the_unit_and_removes_it_from_its_player_when_it_left_the_map() {
-    let (_, seen) = run(WorldOp::Kill(2, 1), &[]);
+    let (_, seen) = run(WorldOp::Kill(2, true), &[]);
     assert_eq!(ops(&seen), vec![Trace::Hold, Trace::HeldKill, Trace::HeldOnNode, Trace::HeldPlayerKill]);
-    let (_, seen) = run(WorldOp::Kill(2, 1), &[(Trace::HeldOnNode, 1)]);
+    let (_, seen) = run(WorldOp::Kill(2, true), &[(Trace::HeldOnNode, 1)]);
     assert_eq!(seen.len(), 3);
 }
 
@@ -133,7 +133,7 @@ fn the_facing_test_compares_the_heading_within_one_degree() {
 
 #[test]
 fn a_lock_sets_only_what_differs() {
-    let (_, seen) = run(WorldOp::Lock(6, 1), &[(Trace::Locked, 1), (Trace::GateSecond, 1), (Trace::GateFourth, 0)]);
+    let (_, seen) = run(WorldOp::Lock(6, true), &[(Trace::Locked, 1), (Trace::GateSecond, 1), (Trace::GateFourth, 0)]);
     assert_eq!(
         ops(&seen),
         vec![Trace::Locked, Trace::GateSecond, Trace::PartLocked, Trace::PartSetLocked, Trace::GateFourth,]

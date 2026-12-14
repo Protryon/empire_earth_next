@@ -170,7 +170,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // the effect run's single statements (world_compose.rs; units by id, players by index)
                 WorldOp::Detach(arg0) => {
-                    let u = unit(arg0);
+                    let u = unit(arg0.into());
                     let (pl, c) = read_world(|w| {
                         unit_id_in(w, u).and_then(|id| w.units().get(id)).map_or((0, 0), |unit| {
                             (
@@ -192,16 +192,16 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::StartAction(arg0, arg1) => {
-                    let c = complex_of(unit(arg0));
+                    let c = complex_of(unit(arg0.into()));
                     crate::units::cu_body::start_action(
                         &mut crate::units::cu_body::game::Game::default(),
                         c,
-                        arg1 as i32 as i64,
+                        i64::from(arg1),
                     );
                     0
                 }
                 WorldOp::ActionChanged(arg0) => {
-                    let (c, cls) = read_complex(unit(arg0), |w, c, u| {
+                    let (c, cls) = read_complex(unit(arg0.into()), |w, c, u| {
                         (c, u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle))
                     });
                     crate::units::uck_kinds::game::action_changed(cls, c);
@@ -308,7 +308,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 WorldOp::ComputerSetActive(arg0, arg1) => {
                     let player = w.and_then(|w| w.player(arg0 as u32 as usize));
-                    sys::ee_cp_pl_set_active(player.map_or(0, |p| p.computer_player_handle()), arg1 != 0);
+                    sys::ee_cp_pl_set_active(player.map_or(0, |p| p.computer_player_handle()), arg1);
                     0
                 }
                 WorldOp::DialogIdle => {
@@ -391,7 +391,9 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     ctx_run.as_deref_mut().expect("effect run").mGroup as i64
                 }
                 WorldOp::UnitGroupCreate(arg0) => {
-                    let pl = read_complex(unit(arg0), |w, _, u| crate::units::rec::player_handle_in(w, u.rts.mPlayer));
+                    let pl = read_complex(unit(arg0.into()), |w, _, u| {
+                        crate::units::rec::player_handle_in(w, u.rts.mPlayer)
+                    });
                     ctx_run.as_deref_mut().expect("effect run").mGroup = crate::units::group_obj::new(
                         &mut go::GameGroups,
                         crate::world::group::GroupKind::Active,
@@ -405,7 +407,9 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::UnitGroupPend(arg0) => {
-                    let pl = read_complex(unit(arg0), |w, _, u| crate::units::rec::player_handle_in(w, u.rts.mPlayer));
+                    let pl = read_complex(unit(arg0.into()), |w, _, u| {
+                        crate::units::rec::player_handle_in(w, u.rts.mPlayer)
+                    });
                     pend(pl, ctx_run.as_deref_mut().expect("effect run").mGroup);
                     0
                 }
@@ -472,7 +476,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     crate::units::group_obj::add_member(
                         &mut crate::units::group_host::GameGroups,
                         ctx_run.as_deref_mut().expect("effect run").mGroup,
-                        complex_of(unit(arg0)),
+                        complex_of(unit(arg0.into())),
                         true,
                     );
                     0
@@ -526,13 +530,13 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     read_unit(h, |u| Some(u.rts.mUnitID as i64)).unwrap_or(-1)
                 }
                 WorldOp::Hold(arg0) => {
-                    ctx_run.as_deref_mut().expect("effect run").mHeld = p(unit(arg0));
+                    ctx_run.as_deref_mut().expect("effect run").mHeld = p(unit(arg0.into()));
                     ctx_run.as_deref_mut().expect("effect run").mHeld as i64
                 }
                 WorldOp::HeldKill(arg0) => {
                     crate::units::unit_calls::game::kill(
                         ctx_run.as_deref_mut().expect("effect run").mHeld as usize as u64,
-                        arg0 != 0,
+                        arg0,
                         false,
                         false,
                     );
@@ -620,7 +624,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 // (units by id); Create Units' on a unit's handle
                 WorldOp::ApplyRefuel(..) | WorldOp::CreationRefuel(..) | WorldOp::SetPower(..) => {
                     let (base, resolve_complex) = match op {
-                        WorldOp::ApplyRefuel(id) => (unit(id), true),
+                        WorldOp::ApplyRefuel(id) => (unit(id.into()), true),
                         WorldOp::CreationRefuel(handle) | WorldOp::SetPower(handle) => (handle, false),
                         _ => unreachable!(),
                     };
@@ -654,7 +658,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 WorldOp::ApplyRearm(..) | WorldOp::CreationRearm(..) => {
                     let (base, resolve_complex) = match op {
-                        WorldOp::ApplyRearm(id) => (unit(id), true),
+                        WorldOp::ApplyRearm(id) => (unit(id.into()), true),
                         WorldOp::CreationRearm(handle) => (handle, false),
                         _ => unreachable!(),
                     };
@@ -928,7 +932,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::TownFind(arg0) => {
                     let town = crate::units::cu_world::find_nearest_town(
                         &mut crate::units::cu_body::game::Game::default(),
-                        complex_of(unit(arg0)),
+                        complex_of(unit(arg0.into())),
                     );
                     ctx_run.as_deref_mut().expect("effect run").mTown =
                         core::ptr::with_exposed_provenance_mut(town as usize);
@@ -942,7 +946,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     pg.map_or(0, crate::ids::PatrolGroupId::to_raw) as i64
                 }
                 WorldOp::PatrolNearest(arg0) => {
-                    let (x, y) = read_complex(unit(arg0), |_, _, u| (u.rts.mTileX as i64, u.rts.mTileY as i64));
+                    let (x, y) = read_complex(unit(arg0.into()), |_, _, u| (u.rts.mTileX as i64, u.rts.mTileY as i64));
                     let group =
                         ctx_run.as_deref().expect("effect run").mPatrol.map_or(0, crate::ids::PatrolGroupId::to_raw);
                     let target = crate::units::patrol_group::ee_units_pg_nearest(group, (x as i32, y as i32));
@@ -1083,7 +1087,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // The linked parts are resolved directly from the gate unit.
                 WorldOp::GateSecond(arg0) | WorldOp::GateFourth(arg0) => {
-                    let c = read_complex(unit(arg0), |_, c, _| c);
+                    let c = read_complex(unit(arg0.into()), |_, c, _| c);
                     if matches!(op, WorldOp::GateSecond(..)) {
                         crate::units::uc_rest::game::second_part(c) as i64
                     } else {
@@ -1232,8 +1236,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::SetStance(arg0, arg1, arg2) => {
                     crate::units::player_diplomacy::set_world_stance(
                         [arg0 as u32, arg1 as u32],
-                        [player_at(arg0), player_at(arg1)],
-                        arg2 as u32,
+                        [player_at(arg0.into()), player_at(arg1.into())],
+                        arg2,
                         w.is_some_and(|view| view.map().is_some()),
                     );
                     0

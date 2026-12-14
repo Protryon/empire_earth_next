@@ -405,11 +405,11 @@ fn answer_from(
             }
             match op {
                 // a gate's part (arg0 the `EEComplexUnit*` GATE_SECOND / GATE_FOURTH answered): `mIsLocked`, its write
-                WorldOp::PartLocked(arg0) => return b(by(arg0 as u64).is_some_and(|c| c.complex_fields().mIsLocked)),
+                WorldOp::PartLocked(arg0) => return b(by(arg0).is_some_and(|c| c.complex_fields().mIsLocked)),
                 WorldOp::PartSetLocked(arg0, arg1) => {
-                    let v = arg1 != 0;
+                    let v = arg1;
                     return write_world(|w| {
-                        let uid = unit_id_in(w, arg0 as u64)?;
+                        let uid = unit_id_in(w, arg0)?;
                         w.units_mut().get_mut(uid)?.complex.mIsLocked = v;
                         Some(v as i64)
                     });
@@ -541,7 +541,7 @@ fn answer_from(
                 // the effect run's texts' (effect_text.rs)
                 WorldOp::UnitId(arg0) => Some(by(arg0).map_or(0, |u| u.id() as i64)),
                 // the effect run's single statements' (world_compose.rs; units by id, players by index)
-                WorldOp::HasComplex(arg0) => b(complex(arg0).is_some_and(|c| c.complex_unit_handle() != 0)),
+                WorldOp::HasComplex(arg0) => b(complex(arg0.into()).is_some_and(|c| c.complex_unit_handle() != 0)),
                 WorldOp::GoalKind(arg0) => Some(complex(arg0).and_then(|c| c.goal()).map_or(0, |g| g.0 as i64)),
                 WorldOp::LocationAt(id, row, column) => {
                     let m = complex(i64::from(id))?.transform();
@@ -556,23 +556,23 @@ fn answer_from(
                     let terrain = tile(arg0, arg1)?.terrain_type();
                     b(terrain == kTerrainDeepWater as i64 || terrain == kTerrainShallowWater as i64)
                 }
-                WorldOp::Locked(arg0) => b(complex(arg0).is_some_and(|c| c.complex_fields().mIsLocked)),
+                WorldOp::Locked(arg0) => b(complex(arg0.into()).is_some_and(|c| c.complex_fields().mIsLocked)),
                 WorldOp::PlayerIsCurrent(arg0) => {
                     b(h(player(arg0).map(|p| p.handle())) == h(w.current_player().map(|p| p.handle())))
                 }
-                WorldOp::UnitOnTile(arg0) => b(unit(arg0).is_some_and(|u| u.tile().is_some())),
-                WorldOp::UnitTileX(arg0) => Some(unit(arg0).map_or(0, |u| u.tile_xy().0)),
-                WorldOp::UnitTileY(arg0) => Some(unit(arg0).map_or(0, |u| u.tile_xy().1)),
-                WorldOp::UnitHasComplex(arg0) => b(unit(arg0).is_some_and(|u| u.complex_unit_handle() != 0)),
-                WorldOp::UnitInContainer(arg0) => b(complex(arg0).is_some_and(|c| c.container_id().is_some())),
+                WorldOp::UnitOnTile(arg0) => b(unit(arg0.into()).is_some_and(|u| u.tile().is_some())),
+                WorldOp::UnitTileX(arg0) => Some(unit(arg0.into()).map_or(0, |u| u.tile_xy().0)),
+                WorldOp::UnitTileY(arg0) => Some(unit(arg0.into()).map_or(0, |u| u.tile_xy().1)),
+                WorldOp::UnitHasComplex(arg0) => b(unit(arg0.into()).is_some_and(|u| u.complex_unit_handle() != 0)),
+                WorldOp::UnitInContainer(arg0) => b(complex(arg0.into()).is_some_and(|c| c.container_id().is_some())),
                 WorldOp::ContainerOnTile(arg0) => {
-                    b(complex(arg0).and_then(|c| c.container()).is_some_and(|k| k.tile().is_some()))
+                    b(complex(arg0.into()).and_then(|c| c.container()).is_some_and(|k| k.tile().is_some()))
                 }
                 WorldOp::ContainerTileX(arg0) => {
-                    Some(complex(arg0).and_then(|c| c.container()).map_or(0, |k| k.tile_xy().0))
+                    Some(complex(arg0.into()).and_then(|c| c.container()).map_or(0, |k| k.tile_xy().0))
                 }
                 WorldOp::ContainerTileY(arg0) => {
-                    Some(complex(arg0).and_then(|c| c.container()).map_or(0, |k| k.tile_xy().1))
+                    Some(complex(arg0.into()).and_then(|c| c.container()).map_or(0, |k| k.tile_xy().1))
                 }
                 WorldOp::LandBuilding(arg0) => {
                     b(complex(arg0).and_then(|c| c.class()).is_some_and(|k| k.land_building()))
@@ -637,8 +637,8 @@ fn answer_from(
                     0i64
                 })),
                 WorldOp::SetLocked(arg0, arg1) => {
-                    let v = arg1 != 0;
-                    let h = look.unit(arg0);
+                    let v = arg1;
+                    let h = look.unit(arg0.into());
                     write_world(|w| {
                         let uid = unit_id_in(w, h)?;
                         let cid = w.units().get(uid)?.unit.mComplexUnit?;
