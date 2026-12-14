@@ -275,7 +275,6 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
 
 #[test]
 fn capture_reads_owned_queues_tile_links_and_player_points() {
-    use crate::scenario::sm_capture::*;
     let f = fixture();
     let soldier = f.soldier_addr as u64;
     let player = f.player_addr as u64;
@@ -291,36 +290,32 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
             ..Default::default()
         }));
     });
-    assert_eq!(capture(EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE, player, [0, 0]), Some(13));
-    assert_eq!(capture(EE_SCENARIO_CAP_PLAYER_CIV_MAX, player, [0, 0]), Some(27));
-    assert_eq!(capture(EE_SCENARIO_CAP_PLAYER_CIV_MAX, 0, [0, 0]), Some(0));
-    assert_eq!(capture(EE_SCENARIO_CAP_NEXT_UNIT, soldier, [0, 0]), Some(f.tree_addr as i64));
-    assert_eq!(capture(EE_SCENARIO_CAP_QUEUE_LEN, soldier, [1, 0]), Some(2));
-    assert_eq!(capture(EE_SCENARIO_CAP_QUEUE_GOAL, soldier, [1, 1]), Some(99));
-    assert_eq!(capture(EE_SCENARIO_CAP_QUEUE_GOAL, soldier, [1, 2]), Some(0));
-    assert_eq!(capture(EE_SCENARIO_CAP_QUEUE_LEN, soldier, [2, 0]), Some(0));
+
+    let state = capture_player(player, 0);
+    assert_eq!((state.available, state.maximum), (13, 27));
+    assert_eq!(capture_player(0, 0).maximum, 0);
+    assert_eq!(capture_next_unit(soldier), f.tree_addr as u64);
+    let queues = read_unit(soldier, capture_queues).unwrap();
+    assert_eq!(queues, [vec![], vec![0, 99]]);
+    assert_eq!(queues[1].get(2), None);
+    assert_eq!(queues.get(2), None);
 }
 
 #[test]
 fn the_capture_reads_a_goal_s_kind_from_its_head() {
-    let f = fixture();
-    let world = Some(WorldView::fixture(&f.world));
+    let _f = fixture();
     let goal = crate::units::goal_obj::goal_new(0x2a, false);
-    let kind = capture_from(world, (crate::scenario::sm_capture::EE_SCENARIO_CAP_GOAL_KIND, goal, [0, 0]));
+    let kind = capture_goal_kind(goal);
     crate::units::goal_obj::dealloc(goal);
-    assert_eq!(kind, Some(0x2a));
+    assert_eq!(kind, 0x2a);
+    assert_eq!(capture_goal_kind(0), -1);
 }
 
 #[test]
-fn the_capture_answers_no_element_record_by_address() {
-    // the retired record reads (manager 50, condition 60, trigger 62, object 65, effect 68) handed the element's id
-    // back as if it were its record's address; sm_capture.rs reads the records in the scenario store by id now
-    let f = fixture();
-    let world = Some(WorldView::fixture(&f.world));
+fn capture_rejects_an_object_id_when_querying_an_area() {
+    let _f = fixture();
     let oid = crate::scenario::store::new_element(crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS).unwrap();
-    for op in [50, 60, 62, 65, 68] {
-        assert_eq!(capture_from(world, (op, oid.to_raw(), [0, 0])), None, "op {op}");
-    }
+    assert!(crate::scenario::sm_capture::capture_area(oid.to_raw()).is_none());
     crate::scenario::store::remove_element(oid);
 }
 

@@ -982,23 +982,6 @@ pub mod game {
         Some(0)
     }
 
-    /// Capture reads of the trigger and object lists.
-    pub(crate) fn record_capture(op: u32, p: u64, a: i64) -> Option<i64> {
-        use crate::scenario::sm_capture::*;
-        let e = core::ptr::with_exposed_provenance_mut(p as usize);
-        Some(match op {
-            EE_SCENARIO_CAP_TRIGGER_CONDITIONS => {
-                crate::scenario::store::with_trigger(elem_id(e), |t| t.mConditions.items.len() as i64).unwrap_or(0)
-            }
-            EE_SCENARIO_CAP_TRIGGER_EFFECTS => {
-                crate::scenario::store::with_trigger(elem_id(e), |t| t.mEffects.items.len() as i64).unwrap_or(0)
-            }
-            EE_SCENARIO_CAP_OBJECT_UNITS => with_object(e, |o| o.mUnits.len() as i64),
-            EE_SCENARIO_CAP_OBJECT_UNIT => with_object(e, |o| o.mUnits.as_slice()[a as usize] as u32 as i64),
-            _ => return None,
-        })
-    }
-
     /// The round's operations on the manager `m`'s dialog messages, else None.
     fn message_round_op(mid: crate::ids::ScenarioManagerId, op: u32, a: i64) -> Option<i64> {
         use crate::scenario::cinematic::{EE_SCENARIO_ROUND_MESSAGE_ERASE, EE_SCENARIO_ROUND_MESSAGE_VOICED};
