@@ -344,13 +344,6 @@ pub(crate) mod hosts {
                         crate::tech_tree::objects::tree_walk(tree, ee_sim::tech::nodes::EeTechTreeOp::Checksum, 0, 0);
                     crate::rts::units::ffi::player_calls::checksum_add(ua, c"EETechTree", sum as u32);
                 }
-                EE_UNITS_PLAYER_BODY_ANIMAL_OF_TYPE => return ee_data::ffi::ee_data_animal_find(b as i32) as i64,
-                EE_UNITS_PLAYER_BODY_ANIMAL_ID => {
-                    return (*(ua as *const ee_data::tables::EeDataAnimalFields)).mAnimalID as i64
-                }
-                EE_UNITS_PLAYER_BODY_HERDS_PUSH => {
-                    (*core::ptr::with_exposed_provenance_mut::<Vec<usize>>(ua)).push(b as usize);
-                }
                 EE_UNITS_PLAYER_BODY_GOAL_QUEUES => return ee_sim::units::goals::unit_queues(a).len() as i64,
                 EE_UNITS_PLAYER_BODY_GOALS0_SIZE => return ee_sim::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
                 EE_UNITS_PLAYER_BODY_MOVE_TO => {
@@ -390,10 +383,6 @@ pub(crate) mod hosts {
                         b as i32,
                         ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
                     );
-                }
-                EE_UNITS_PLAYER_BODY_CLASS_NAME => {
-                    let cls = records::uc_at(b as usize);
-                    return (*records::class_ptr(cls)).name_ustring().as_ptr() as usize as i64;
                 }
                 EE_UNITS_PLAYER_BODY_DUMP_HEADER => {
                     let name = ee_sim::units::player_objects::player_name(player);
