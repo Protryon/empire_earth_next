@@ -50,13 +50,6 @@ fn long(v: i64) -> i64 {
     v as i32 as i64
 }
 
-/// `SetTransformation(*m, true)` of the complex unit `unit`.
-///
-fn set_transformation(unit: u64, m: u64) -> i64 {
-    crate::units::u12a_small::game::set_transformation_handle(unit, m, true);
-    0
-}
-
 /// `player->mAirTraffic[kind - 1]` (None for no control).
 fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
     crate::units::uc_view::player_atc(player, kind)
@@ -312,7 +305,6 @@ pub(crate) fn fwd_view(
                 );
                 0
             }
-            (Kind::Transports, EE_UNITS_UCX_SET_TRANSFORMATION) => set_transformation(unit, a),
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
             (_, EE_UNITS_UC_REGISTER_CLASS) => {
                 register_class(a);

@@ -64,7 +64,7 @@ fn a_transport_helicopter_lifts_off_after_its_set_up() {
     assert!(h.edited(2, UnitEdit::Height(6.0)));
     let mut h = Mock::default();
     space_created(&mut h, 1, 2);
-    assert!(h.at(EE_UNITS_UCX_SET_TRANSFORMATION) < h.at(EE_UNITS_UCX_SET_RESOURCE_TYPE));
+    assert_eq!(h.transform_writes, [(h.at(EE_UNITS_UCX_SET_RESOURCE_TYPE), 2, 0.0)]);
 }
 
 #[test]

@@ -49,8 +49,7 @@ pub const EE_UNITS_UCX_CARGO_OF: i32 = 1813;
 pub const EE_UNITS_UCX_UNLOAD_NOW_OF: i32 = 1814;
 /// `f[0] = class->GetHeightAt(unit, GE3DPoint(f[0], f[1], f[2]))`
 pub const EE_UNITS_UCX_HEIGHT_AT: i32 = 1815;
-/// `unit->SetTransformation(the transformation at a, true)`
-pub const EE_UNITS_UCX_SET_TRANSFORMATION: i32 = 1816;
+
 /// unit `a`'s `mTileX`
 pub const EE_UNITS_UCX_TILE_X_OF: i32 = 1817;
 /// unit `a`'s `mTileY`
@@ -80,20 +79,6 @@ pub const EE_UNITS_UCX_DESTINATION: i32 = 1828;
 pub const EE_UNITS_UCX_CRUISE_ALTITUDE: i32 = 1829;
 /// `unit->mUnitClass->mTransportCapacity`
 pub const EE_UNITS_UCX_TRANSPORT_CAPACITY: i32 = 1830;
-
-// ---- the bodies (`ee_units_ucx_call`'s `what`)
-pub const EE_UNITS_UCX_DO_TRANSPORT_CREATED: i32 = 1;
-pub const EE_UNITS_UCX_DO_UNLOAD_AT: i32 = 2;
-pub const EE_UNITS_UCX_DO_BADLY_HURT: i32 = 3;
-pub const EE_UNITS_UCX_DO_HELICOPTER_CREATED: i32 = 4;
-pub const EE_UNITS_UCX_DO_HELICOPTER_PATH: i32 = 5;
-pub const EE_UNITS_UCX_DO_SPACE_CREATED: i32 = 6;
-pub const EE_UNITS_UCX_DO_SPACE_ADD: i32 = 7;
-pub const EE_UNITS_UCX_DO_SPACE_REMOVE: i32 = 8;
-pub const EE_UNITS_UCX_DO_SPACESHIP_CREATED: i32 = 9;
-pub const EE_UNITS_UCX_DO_FORTRESS_HAS_ROOM: i32 = 10;
-pub const EE_UNITS_UCX_DO_FORTRESS_CREATED: i32 = 11;
-pub const EE_UNITS_UCX_DO_FORTRESS_UNLOAD_AT: i32 = 12;
 
 const MOVEMENT_LAND: i64 = 2;
 const RESOURCE_NONE: i64 = 0;
@@ -197,7 +182,7 @@ fn lift<H: UcHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation) {
     s.f(EE_UNITS_UCX_HEIGHT_AT, 0, 0, 0, &mut p);
     let z = p[0];
     t.m[2][3] = z;
-    s.a(EE_UNITS_UCX_SET_TRANSFORMATION, addr(&mut t.m));
+    s.h.apply_transform(unit, &t.m);
     s.h.edit_unit(unit, UnitEdit::Height(z));
 }
 
@@ -296,38 +281,16 @@ pub fn fortress_unload_at<H: UcHost + ?Sized>(h: &mut H, class: u64, transport: 
     }
 }
 
-/// Runs body `what` of `class` on `unit` (`a` an object, `b`, `c` values); the choice, or 0.
-#[allow(clippy::too_many_arguments)]
-pub fn run<H: UcHost + UcxRust + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u64, b: i64, c: i64) -> i64 {
-    match what {
-        EE_UNITS_UCX_DO_TRANSPORT_CREATED => transport_created(h, class, unit),
-        EE_UNITS_UCX_DO_UNLOAD_AT => unload_at(h, class, unit, b, c),
-        EE_UNITS_UCX_DO_BADLY_HURT => badly_hurt(h, class, a),
-        EE_UNITS_UCX_DO_HELICOPTER_CREATED => helicopter_created(h, class, unit),
-        EE_UNITS_UCX_DO_HELICOPTER_PATH => helicopter_path(h, class, unit),
-        EE_UNITS_UCX_DO_SPACE_CREATED => space_created(h, class, unit),
-        EE_UNITS_UCX_DO_SPACE_ADD => space_tile(h, class, a, true),
-        EE_UNITS_UCX_DO_SPACE_REMOVE => space_tile(h, class, a, false),
-        EE_UNITS_UCX_DO_SPACESHIP_CREATED => spaceship_created(h, class, unit),
-        EE_UNITS_UCX_DO_FORTRESS_HAS_ROOM => return i64::from(fortress_has_room(h, class, unit, a)),
-        EE_UNITS_UCX_DO_FORTRESS_CREATED => fortress_created(h, class, unit),
-        EE_UNITS_UCX_DO_FORTRESS_UNLOAD_AT => fortress_unload_at(h, class, unit, b, c),
-        _ => {}
-    }
-    0
-}
-
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
     use crate::units::uc_produce::FindPlacement;
-    use std::os::raw::c_void;
 
     use crate::units::uc_body::game::uc_host;
 
     /// The transports' host (`ee_units_uc_host`, EEUnitClass.cpp's since units round 14; the plain statements are the views').
     #[derive(Default)]
-    struct GameX {
+    pub(crate) struct GameX {
         pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
     }
 
@@ -398,17 +361,6 @@ pub(crate) mod game {
             // SAFETY: the target is live for the call; the unit is the body's, live
             crate::units::landing::ee_units_find_landing_point(unit, target)
         }
-    }
-
-    /// The transports' body `what` (`EE_UNITS_UCX_DO_*`) of `class` on `unit`: `a` an object, `b`, `c` values; the
-    /// choice, or 0.
-    pub fn ee_units_ucx_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64 {
-        run(&mut GameX::default(), what, class as usize as u64, unit as usize as u64, a, b, c)
-    }
-
-    /// `TransportFindBoardingLocation(transport, cargo, location, out)` of `class`.
-    pub fn ee_units_ucx_boarding(objs: [u64; 3], at: [f32; 3], out: &mut [f32; 3]) -> bool {
-        boarding_location(&mut GameX::default(), objs[0], objs[1], objs[2], at, out)
     }
 }
 
