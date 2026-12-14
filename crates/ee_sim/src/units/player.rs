@@ -48,8 +48,6 @@ use crate::units::save_prim::SaveIo;
 pub const EE_UNITS_PLAYER_TRIBUTE_FEE: f32 = 0.4;
 /// `kNoUnitClass`
 pub const EE_UNITS_PLAYER_NO_UNIT_CLASS: u32 = 0xffff_ffff;
-/// `kTechNone`
-pub const EE_UNITS_PLAYER_TECH_NONE: i32 = 100_000;
 const GOLD: i32 = 5;
 const IRON: i32 = 6;
 
@@ -535,7 +533,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     fn tech_of(&mut self, unit_type: i64) -> (Option<Class>, i32) {
         let class = self.h.class(unit_type);
-        let tech = class.map_or(EE_UNITS_PLAYER_TECH_NONE, |c| c.tech);
+        let tech = class.map_or(tree::TECH_NONE, |c| c.tech);
         (class, tech)
     }
 
@@ -815,7 +813,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// and `RefundImprovement`'s start), or None.
     fn improvement_scale(&mut self, unit_type: u32, improvement: i32) -> Option<(i64, f32)> {
         let (class, tech) = self.tech_of(unit_type as i64);
-        if class.is_none() || tech == EE_UNITS_PLAYER_TECH_NONE {
+        if class.is_none() || tech == tree::TECH_NONE {
             return None;
         }
         let node = self.h.node(tech);
@@ -898,7 +896,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `CanImprove`: allowed, upgradable, within the improvement points and the maximum level (the queue not counted).
     pub fn can_improve(&mut self, unit_type: u32, improvement: i32) -> bool {
         let (class, tech) = self.tech_of(unit_type as i64);
-        if class.is_none() || tech == EE_UNITS_PLAYER_TECH_NONE {
+        if class.is_none() || tech == tree::TECH_NONE {
             return false;
         }
         let Some(i) = self.h.improvement(unit_type, improvement) else { return false };
@@ -908,7 +906,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `CanBuy`: as `CanImprove` with the queue counted (unsigned), then the cost at the queued level affordable.
     pub fn can_buy(&mut self, unit_type: u32, improvement: i32, reason: &mut Option<Rejection>) -> bool {
         let (class, tech) = self.tech_of(unit_type as i64);
-        if class.is_none() || tech == EE_UNITS_PLAYER_TECH_NONE {
+        if class.is_none() || tech == tree::TECH_NONE {
             return false;
         }
         let Some(i) = self.h.improvement(unit_type, improvement) else { return false };
@@ -929,7 +927,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `IsImprovementMaxed`: past the improvement points or the maximum level with the queue counted.
     pub fn is_improvement_maxed(&mut self, unit_type: u32, improvement: i32) -> bool {
         let (class, tech) = self.tech_of(unit_type as i64);
-        if class.is_none() || tech == EE_UNITS_PLAYER_TECH_NONE {
+        if class.is_none() || tech == tree::TECH_NONE {
             return true;
         }
         let Some(i) = self.h.improvement(unit_type, improvement) else { return true };

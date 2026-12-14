@@ -5,8 +5,7 @@
 
 use crate::units::store::EeUnitRecord;
 
-/// `kActionIdle` (the idle action's id).
-pub const EE_UNITS_ACTION_IDLE: u32 = 5000;
+use crate::unit_ids::EEUnitActionID;
 
 /// A trigger of an action, read by the host: `conditions` points to `count` trigger ids (the C++ vector's data,
 /// copied before any other host call).
@@ -151,7 +150,7 @@ fn read_step_in(world: &mut crate::World, object: u64, previous_id: Option<u32>,
 
 impl EeUnitsAIState {
     fn waiting(self, time: i64) -> bool {
-        self.command as u32 == EE_UNITS_ACTION_IDLE && (self.next_trigger_time as u32) < (time as u32)
+        self.command as u32 == EEUnitActionID::kActionIdle as u32 && (self.next_trigger_time as u32) < (time as u32)
     }
 }
 
@@ -346,7 +345,7 @@ fn ai_step_with_state(
                 (result, next, final_state) = evaluate_from(host, command, None);
                 out.second = result as u32;
             } else {
-                host.start_action(EE_UNITS_ACTION_IDLE);
+                host.start_action(EEUnitActionID::kActionIdle as u32);
                 result = 0;
             }
         }
@@ -357,7 +356,7 @@ fn ai_step_with_state(
             host.set_command(action, kind);
         }
     }
-    if final_state.unwrap_or_else(|| host.state()).command as u32 == EE_UNITS_ACTION_IDLE {
+    if final_state.unwrap_or_else(|| host.state()).command as u32 == EEUnitActionID::kActionIdle as u32 {
         host.set_next_trigger_time((game_time as u32).wrapping_add(350));
     }
     out
@@ -689,7 +688,7 @@ mod tests {
     #[test]
     fn exhausted_script_uses_the_end_state_for_the_idle_check() {
         let mut m = Mock::default();
-        let idle = EeUnitsAIState { command: i64::from(EE_UNITS_ACTION_IDLE), ..Default::default() };
+        let idle = EeUnitsAIState { command: i64::from(EEUnitActionID::kActionIdle as u32), ..Default::default() };
         let start = ActionStart { command: 1, first: TriggerRead::End(Some(idle)) };
         let out = ai_step_with_state(&mut m, EeUnitsAIState::default(), false, 42, Some(start));
         assert_eq!((out.path, out.first), (4, 0));
@@ -917,7 +916,7 @@ mod ops_tests {
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = crate::ids::GoalId::from_raw(goal);
         assert_eq!(inactive_action(&world, object), None);
         world.goals_mut().get_raw_mut(goal).unwrap().is_active = false;
-        assert_eq!(inactive_action(&world, object), Some(EE_UNITS_ACTION_IDLE));
+        assert_eq!(inactive_action(&world, object), Some(EEUnitActionID::kActionIdle as u32));
         crate::units::goal_obj::dealloc_in(&mut world, goal);
         assert_eq!(inactive_action(&world, object), Some(0));
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = None;
@@ -953,7 +952,7 @@ mod ops_tests {
     fn statement_host_reads_state_again_after_the_last_trigger() {
         let mut r = Rec {
             command: 0x9712,
-            state: EeUnitsAIState { command: i64::from(EE_UNITS_ACTION_IDLE), ..Default::default() },
+            state: EeUnitsAIState { command: i64::from(EEUnitActionID::kActionIdle as u32), ..Default::default() },
             ..Default::default()
         };
         let out = ai_step(&mut host(&mut r), false, 0);
