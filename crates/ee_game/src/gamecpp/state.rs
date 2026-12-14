@@ -295,13 +295,10 @@ pub fn ee_gamecpp_state_clear(st: *mut c_void) {
 }
 
 /// EEGameState::RepairRestorables: every restorable repairs its pointers with the loaded save's versions.
-pub fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
-    let st = st as P;
+pub fn ee_gamecpp_state_repair_restorables(_st: *mut c_void) {
     let mut i = 0;
     let shared = crate::sim_world::shared();
     while let Some(r) = shared.restorables.at(i) {
-        let t = tail(st);
-        let (major, minor) = (t.mMajorVersion, t.mMinorVersion);
         match r {
             Restorable::Effects(m) => {
                 // SAFETY: a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
@@ -316,13 +313,7 @@ pub fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
                 super::persist_parts::pch_repair(helper);
             }
             Restorable::Doppelganger(r) => {
-                ee_sim::units::dop_calls::ee_units_dop_call(
-                    ee_sim::units::dop_calls::EE_UNITS_DC_REPAIR_POINTERS,
-                    r.to_raw(),
-                    std::ptr::null_mut(),
-                    major as i64,
-                    minor as i64,
-                );
+                ee_sim::units::dop_calls::repair_pointers(r.to_raw());
             }
         }
         i += 1;
