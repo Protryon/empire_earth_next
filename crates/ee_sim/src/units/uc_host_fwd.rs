@@ -679,9 +679,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             i64::from(crate::units::uc_view::physics_model_kind(pm).is_some_and(|k| k == 1 || k == 10))
         }
         EE_UNITS_UC_LEVEL_GROUND => {
-            use crate::units::upgrade_media::MediaRef;
             use crate::units::uu::UuHost;
-            use crate::world::unit_class_fields::{ButtonHandle, SoundObjectHandle};
             let mesh = if a == 0 { crate::units::uu_host::Game.map() } else { a };
             crate::units::cls_level_host::ee_units_lv_level_ground(
                 class,
@@ -712,9 +710,15 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             if let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(b as u32)) {
                 for asset in class.assets(load) {
                     match asset {
-                        ClassAsset::Effect(effect) => (crate::host::game().ee_units_fx_media)(effect, load),
+                        ClassAsset::Effect(effect) => (crate::host::game().ee_units_fx_media)(
+                            effect,
+                            if load { crate::host::FxMediaOp::Load } else { crate::host::FxMediaOp::Unload },
+                        ),
                         ClassAsset::Sound(sound) => {
-                            (crate::host::game().ee_units_media_load)(sound, load);
+                            (crate::host::game().ee_units_media_load)(
+                                crate::units::upgrade_media::MediaRef::Object(sound),
+                                load,
+                            );
                         }
                         ClassAsset::Unit(index) => player_class_media(
                             a,

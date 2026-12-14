@@ -165,7 +165,7 @@ pub(crate) fn class_snapshot(key: ClassKey) -> Option<ClassSnapshot> {
 fn calamities_keep_database_holes_and_restore_order_per_world() {
     let a = crate::World::new();
     let b = crate::World::new();
-    let index = &a.environment.calamities;
+    let index = &a.shared.environment.calamities;
     let row = ClassSnapshot { handle: 17, kind: 23, ..Default::default() };
     index.replace_classes(vec![None, Some(row)]);
     assert!(index.class(ClassKey::Index(0)).is_none());
@@ -173,7 +173,7 @@ fn calamities_keep_database_holes_and_restore_order_per_world() {
     assert_eq!(index.class_index(17), Some(1));
     assert_eq!(index.class(ClassKey::Index(1)).unwrap().kind, 23);
     assert_eq!(index.class(ClassKey::Handle(17)).unwrap().handle, 17);
-    assert!(b.environment.calamities.class(ClassKey::Handle(17)).is_none());
+    assert!(b.shared.environment.calamities.class(ClassKey::Handle(17)).is_none());
     index.add_active(10, 23);
     index.add_active(5, 4);
     index.add_active(7, 23);
@@ -181,7 +181,7 @@ fn calamities_keep_database_holes_and_restore_order_per_world() {
     assert_eq!(index.active_handles(), [5, 7]);
     assert!(index.is_active(23));
     assert_eq!(index.active_index(7), Some(1));
-    assert!(!b.environment.calamities.is_active(23));
+    assert!(!b.shared.environment.calamities.is_active(23));
     index.remove_active(1);
     assert!(!index.is_active(23));
     index.clear_active();
