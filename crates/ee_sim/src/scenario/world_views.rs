@@ -476,7 +476,6 @@ fn answer_from(
             let tile_of = |handle| TileView::of(t, handle);
             use crate::ids::ScenarioElementId;
             use crate::scenario::store;
-            let trigger = |e| ScenarioElementId::from_raw(e).and_then(|id| store::with_trigger(id, |r| r.mFields));
             let condition = |e| ScenarioElementId::from_raw(e).and_then(|id| store::with_condition(id, |r| r.mFields));
             let object = |e| ScenarioElementId::from_raw(e).and_then(|id| store::with_object(id, |r| r.mFields));
             let player = |i: i64| if i < 0 { None } else { w.player(i as usize) };
@@ -661,42 +660,66 @@ fn answer_from(
                 WorldOp::ObjectHasAttributeCheck(arg0) => Some(object(arg0).map_or(0, |o| o.mHasAttributeCheck as i64)),
                 WorldOp::ReadUnit(arg0) => Some(look.unit(i64::from(arg0)) as i64),
                 WorldOp::UnitType(arg0) => Some(by(arg0).and_then(|u| u.class()).map_or(0, unit_type)),
-                WorldOp::ReadTriggerFired(arg0) => b(trigger(arg0).is_some_and(|r| r.mHasFired)),
-                WorldOp::ReadTriggerOn(arg0) => b(trigger(arg0).is_some_and(|r| r.mIsOn)),
                 WorldOp::ConditionType(arg0) => Some(condition(arg0).map_or(0, |r| r.mType as i64)),
                 WorldOp::ConditionPlayer(arg0) => Some(condition(arg0).map_or(0, |r| r.mPlayer as i64)),
                 WorldOp::ConditionAttribute(arg0) => Some(condition(arg0).map_or(0, |r| r.mAttribute as i64)),
                 // the object reads' (object_reads.rs; units by 32-bit id or handle)
                 WorldOp::ObjectUnit(arg0) => Some(look.unit(i64::from(arg0)) as i64),
-                WorldOp::UnitHitPoints(arg0) => Some(by(arg0).map_or(0, |u| u.hit_points())),
-                WorldOp::UnitIsTree(arg0) => b(by(arg0).and_then(|u| u.class()).is_some_and(|k| k.tree())),
-                WorldOp::ObjectUnitComplex(arg0) => b(by(arg0).is_some_and(|u| u.complex_unit_handle() != 0)),
-                WorldOp::UnitCarried(arg0) => {
-                    b(by(arg0).and_then(|u| u.complex_unit()).is_some_and(|c| c.previous_part_handle() != 0))
-                }
                 WorldOp::PlayerSlot(arg0) => Some(h(player(i64::from(arg0)).map(|p| p.handle()))),
                 WorldOp::ViewedUnit(arg0, arg1) => {
                     b(PlayerView::of(t, arg0).is_some_and(|p| p.viewed_unit_handle() == arg1))
                 }
-                WorldOp::FirstPlayerUnit(arg0) => {
-                    Some(h(PlayerView::of(t, arg0).and_then(|p| p.first_unit()).map(|u| u.handle())))
-                }
-                WorldOp::ObjectNextUnit(arg0) => Some(h(by(arg0).and_then(|u| u.next()).map(|u| u.handle()))),
-                WorldOp::Cursor => Some(ctx_host.cursor as i64),
-                WorldOp::SetCursor(arg0) => {
-                    ctx_host.cursor = core::ptr::with_exposed_provenance_mut(arg0 as usize);
-                    Some(0)
-                }
-                WorldOp::ChainUnit(arg0) => Some(
-                    by(arg0)
-                        .map_or(-1, |u| u.id() as i64 | ((u.class().map_or(0, |k| k.unit_type()) as u32 as i64) << 32)),
-                ),
                 WorldOp::Tile(arg0, arg1) => Some(h(tile(arg0, arg1).map(|k| k.handle()))),
                 WorldOp::TileTerrain(arg0) => Some(tile_of(arg0).map_or(0, |k| k.terrain_type())),
                 _ => None,
             }
         }
     })
+}
+
+pub(super) fn object_unit(handle: u64) -> Option<crate::scenario::host::ObjectUnit> {
+    use crate::scenario::host::ObjectUnit;
+    with_read(|t| {
+        let u = UnitView::of(t, handle)?;
+        let alive = u.hit_points() as i32 > 0;
+        let tree = u.class().is_some_and(|k| k.tree());
+        let complex = u.complex_unit();
+        Some(ObjectUnit {
+            alive,
+            tree,
+            complex: complex.is_some(),
+            part: complex.is_some_and(|c| c.previous_part_handle() != 0),
+        })
+    })
+}
+
+pub(super) fn advance_player_cursor(
+    ctx: &mut crate::scenario::entry::EeScenarioHostContext,
+    unit: Option<UnitView<'_>>,
+) -> Option<(u32, u32)> {
+    ctx.cursor = core::ptr::with_exposed_provenance_mut(unit.map_or(0, |u| u.handle() as usize));
+    unit.map(|u| (u.id(), u.class().map_or(0, |k| k.unit_type() as u32)))
+}
+
+pub(super) fn map_size(map: crate::world::MapView<'_>) -> (i32, i32) {
+    let r = &map.as_map().rts;
+    (r.mL195610 as i32, r.mL195614 as i32)
+}
+
+pub(super) fn unit_tile(handle: u64) -> (i32, i32) {
+    read_unit(handle, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default()
+}
+
+pub(super) fn line_of_sight(handle: u64) -> f32 {
+    with_read(|t| {
+        let c = UnitView::of(t, handle)?.complex_unit()?;
+        Some(c.stats()?.upgrade().fields.mLineOfSight + c.sight())
+    })
+    .unwrap_or_default()
+}
+
+pub(super) fn unit_range(handle: u64) -> f32 {
+    with_read(|t| UnitView::of(t, handle)?.stats().map(|s| s.range())).unwrap_or_default()
 }
 
 /// The answer to the host's read `op` (`ScenarioRead`; the conditions', objects' and placements' reads that
@@ -742,7 +765,6 @@ fn read_from(
                 _ => None,
             };
         };
-        let pack = |x: i64, y: i64| crate::scenario::world_route::ee_scenario_pack_xy(x as i32, y as i32);
         // the world's player slot a (none outside the array, as no original index reached)
         let slot = |a: i32| if a < 0 { None } else { w.player(a as usize) };
         let at = |b: i32, len: usize| (b >= 0 && (b as usize) < len).then_some(b as usize);
@@ -750,7 +772,6 @@ fn read_from(
         let fl = |v: bool| Some(v as i64);
         match op {
             ScenarioRead::World => return Some(w.handle() as i64),
-            ScenarioRead::TimeOfDay => return Some(bits(w.fields().get().mTimeOfDay)),
             ScenarioRead::WorldPopulationLimit => return Some(w.player_population_limit()),
             ScenarioRead::NumPlayers => return Some(w.num_players() as i64),
             ScenarioRead::PlayerExists(a) => return fl(slot(a).is_some()),
@@ -782,10 +803,6 @@ fn read_from(
             ScenarioRead::ObjectExists(a) => return fl(object(a).is_some()),
             ScenarioRead::ObjectSelectOnMap(a) => return fl(object(a).is_some_and(|o| o.mIsSelectOnMap)),
             ScenarioRead::ObjectSelectedByCheck(a) => return Some(object(a).map_or(0, |o| o.mSelectedByCheck as i64)),
-            ScenarioRead::MapSize => {
-                let r = &w.map()?.as_map().rts;
-                return Some(pack(r.mL195610 as i64, r.mL195614 as i64));
-            }
             ScenarioRead::ClassTileSize(a) => {
                 return Some(if a < 0 { None } else { ClassView::by_index(t, a as usize) }.map_or(0, |k| k.tile_size()))
             }
@@ -802,12 +819,6 @@ fn read_from(
                 ScenarioRead::UnitClassType(_) => u.class_in(world)?.unit_type() as i64,
                 ScenarioRead::UnitPlayer(_) => u.player_in(world)?.id() as i64,
                 ScenarioRead::UnitCommand(_) => u.complex_unit_in(world)?.command_type() as i64,
-                ScenarioRead::UnitTileOf(_) => pack(u.tile_xy().0, u.tile_xy().1),
-                ScenarioRead::UnitLineOfSight(_) => {
-                    let c = u.complex_unit_in(world)?;
-                    bits(c.stats()?.upgrade().fields.mLineOfSight + c.sight())
-                }
-                ScenarioRead::UnitRange(_) => bits(u.stats()?.range()),
                 ScenarioRead::UnitTileSize(_) => u.class_in(world)?.tile_size(),
                 _ => return None,
             })
@@ -816,9 +827,6 @@ fn read_from(
             ScenarioRead::UnitClassType(a)
             | ScenarioRead::UnitPlayer(a)
             | ScenarioRead::UnitCommand(a)
-            | ScenarioRead::UnitTileOf(a)
-            | ScenarioRead::UnitLineOfSight(a)
-            | ScenarioRead::UnitRange(a)
             | ScenarioRead::UnitTileSize(a) => {
                 // Unit lookup may call the host and borrow World itself.
                 let handle = unit(a as u32 as i64);
@@ -850,17 +858,19 @@ pub fn in_cinematic() -> bool {
 
 #[cfg(not(test))]
 #[derive(Default)]
-pub(super) struct CaptureContext {
-    pub manager: u64,
+pub(super) struct ScenarioContext {
+    pub manager: Option<crate::ids::ScenarioManagerId>,
+    pub time_of_day: f32,
     pub cinematic: bool,
     pub players: usize,
 }
 #[cfg(not(test))]
-pub(super) fn capture_context() -> CaptureContext {
+pub(super) fn scenario_context() -> ScenarioContext {
     with_read(|t| {
-        let Some(w) = WorldView::global(t) else { return CaptureContext::default() };
-        CaptureContext {
-            manager: w.fields().get().mScenarioManager as u64,
+        let Some(w) = WorldView::global(t) else { return ScenarioContext::default() };
+        ScenarioContext {
+            time_of_day: w.fields().get().mTimeOfDay,
+            manager: crate::ids::ScenarioManagerId::from_raw(w.fields().get().mScenarioManager as u64),
             cinematic: w.in_cinematic(),
             players: w.num_players() as usize,
         }

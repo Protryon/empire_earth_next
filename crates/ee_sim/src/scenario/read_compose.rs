@@ -14,38 +14,12 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
     let x = w;
 
     Some(match op {
-        ScenarioRead::TechNode(a, b) => {
-            let node = x(WorldOp::ReadTechNode(a, b)) as u64;
-            if node == 0 {
-                -1
-            } else {
-                (x(WorldOp::NodeMakesUnit(node)) != 0) as i64 | ((x(WorldOp::NodeResearched(node)) != 0) as i64) << 1
-            }
-        }
-        ScenarioRead::TechAvailable(a, b) => {
-            // available as if not researched: the flag dropped for the test and put back
-            let node = x(WorldOp::ReadTechNode(a, b)) as u64;
-            let researched = x(WorldOp::NodeResearched(node));
-            x(WorldOp::NodeSetResearched(node, false));
-            let available = x(WorldOp::ReadNodeAvailable(node));
-            x(WorldOp::NodeSetResearched(node, researched != 0));
-            (available != 0) as i64
-        }
         ScenarioRead::Object(a) => {
             let object = x(WorldOp::Object(a)) as u64;
             if object == 0 {
                 -1
             } else {
                 x(WorldOp::ReadObjectEvaluate(object))
-            }
-        }
-        ScenarioRead::Trigger(a) => {
-            let trigger = x(WorldOp::Trigger(a)) as u64;
-            if trigger == 0 {
-                -1
-            } else {
-                (x(WorldOp::ReadTriggerFired(trigger)) != 0) as i64
-                    | ((x(WorldOp::ReadTriggerOn(trigger)) != 0) as i64) << 1
             }
         }
         ScenarioRead::ObjectFirstUnitType(a) => {
@@ -114,7 +88,7 @@ mod tests {
     use super::*;
     use crate::scenario::world_route::Trace;
 
-    /// A fake world: handles 100 (node), 200 (object), 300 (trigger), 500 (condition), 600 (unit); the
+    /// A fake world: handles 200 (object), 500 (condition), 600 (unit); the
     /// statements in order.
     fn run(op: ScenarioRead, answer: &dyn Fn(Trace, &[i64; 6]) -> Option<i64>) -> (Option<i64>, Vec<(Trace, i64)>) {
         let mut ops = Vec::new();
@@ -123,9 +97,7 @@ mod tests {
                 let (op, v) = request.trace();
                 ops.push((op, v[0]));
                 answer(op, &v).unwrap_or(match op {
-                    Trace::ReadTechNode => 100,
                     Trace::Object | Trace::FindObject => 200,
-                    Trace::Trigger => 300,
                     Trace::Condition | Trace::FindCondition => 500,
                     Trace::ReadUnit => 600,
                     _ => 1,
@@ -141,48 +113,9 @@ mod tests {
     }
 
     #[test]
-    fn tech_reads() {
-        assert_eq!(run(ScenarioRead::TechNode(1, 7), &none).0, Some(3));
-        assert_eq!(run(ScenarioRead::TechNode(1, 7), &|op, _| (op == Trace::ReadTechNode).then_some(0)).0, Some(-1));
-        let (r, ops) = run(ScenarioRead::TechAvailable(1, 7), &|op, _| (op == Trace::ReadNodeAvailable).then_some(0));
-        assert_eq!(r, Some(0));
-        let order: Vec<Trace> = ops.iter().map(|o| o.0).collect();
-        assert_eq!(
-            order,
-            vec![
-                Trace::ReadTechNode,
-                Trace::NodeResearched,
-                Trace::NodeSetResearched,
-                Trace::ReadNodeAvailable,
-                Trace::NodeSetResearched
-            ]
-        );
-    }
-
-    #[test]
-    fn availability_restores_the_original_research_flag() {
-        for researched in [false, true] {
-            let mut state = researched;
-            let mut world = |request| match request {
-                WorldOp::ReadTechNode(0, -1) => -2,
-                WorldOp::NodeResearched(node) if node == u64::MAX - 1 => i64::from(state),
-                WorldOp::NodeSetResearched(node, value) if node == u64::MAX - 1 => {
-                    state = value;
-                    0
-                }
-                WorldOp::ReadNodeAvailable(node) if node == u64::MAX - 1 => i64::from(!state),
-                unexpected => panic!("unexpected request {unexpected:?}"),
-            };
-            assert_eq!(compose(&mut world, ScenarioRead::TechAvailable(0, -1)), Some(1));
-            assert_eq!(state, researched);
-        }
-    }
-
-    #[test]
-    fn objects_triggers_conditions() {
+    fn objects_and_conditions() {
         assert_eq!(run(ScenarioRead::Object(2), &|op, _| (op == Trace::ReadObjectEvaluate).then_some(4)).0, Some(4));
         assert_eq!(run(ScenarioRead::Object(2), &|op, _| (op == Trace::Object).then_some(0)).0, Some(-1));
-        assert_eq!(run(ScenarioRead::Trigger(2), &|op, _| (op == Trace::ReadTriggerFired).then_some(0)).0, Some(2));
         assert_eq!(run(ScenarioRead::Condition(2), &|op, _| (op == Trace::Condition).then_some(0)).0, Some(-1));
         assert_eq!(run(ScenarioRead::Difficulty, &none).0, None);
     }

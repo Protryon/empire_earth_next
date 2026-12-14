@@ -95,13 +95,13 @@ impl<T: CaptureRead> CaptureWorld for Game<T> {
         T::physics(Physics::Seed) as u32
     }
     fn manager(&mut self) -> u64 {
-        super::world_views::capture_context().manager
+        super::world_views::scenario_context().manager.map_or(0, |id| id.to_raw())
     }
     fn cinematic(&mut self) -> bool {
-        super::world_views::capture_context().cinematic
+        super::world_views::scenario_context().cinematic
     }
     fn player_count(&mut self) -> usize {
-        super::world_views::capture_context().players
+        super::world_views::scenario_context().players
     }
     fn player(&mut self, index: usize) -> u64 {
         super::world_views::player_handle(index as i64).unwrap_or(0)

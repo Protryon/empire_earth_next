@@ -619,13 +619,6 @@ pub enum WorldOp {
     SightOn(u64),
     /// Update a computer player's next attack time to the current game time.
     AiNextAttackNow(i32),
-    /// Player a0's tech node a1 (`GetTechTree()->Get(a1)`); node a0's `mData->mMakesUnit`, `mIsResearched`,
-    /// `mIsResearched = a1 != 0`, `GetIsAvailable()`.
-    ReadTechNode(i32, i32),
-    NodeMakesUnit(u64),
-    NodeResearched(u64),
-    NodeSetResearched(u64, bool),
-    ReadNodeAvailable(u64),
     /// The manager's `GetScenarioObject(a0)`, `FindObjectByID(a0)`; object a0's `Evaluate(0)`, `mHasAttributeCheck`,
     /// `mUnits.size()`, `GetUnitAt(a1)`, `GetAttribute()`, `GetIsAttributePercent()`, `GetUnitAttribute(a1, a2 != 0,
     /// unit a3, 0, 0)`.
@@ -643,10 +636,6 @@ pub enum WorldOp {
     /// `gWorld.GetUnit(a0)`; unit a0's `mUnitClass->GetUnitType()`.
     ReadUnit(u32),
     UnitType(u64),
-    /// The manager's `GetTrigger(a0)`; trigger a0's `mHasFired`, `mIsOn`.
-    Trigger(i32),
-    ReadTriggerFired(u64),
-    ReadTriggerOn(u64),
     /// The manager's `GetCondition(a0)`, `FindConditionByID(a0)`; condition a0's `Evaluate()`, `mType`, `mPlayer`,
     /// `mAttribute`.
     Condition(i32),
@@ -704,37 +693,18 @@ pub enum WorldOp {
     KeyRate(usize, f32),
     KeyAdd(usize),
     KeyFree(usize),
-    /// `gWorld.GetUnit((uint32_t)a0)`; unit a0's `GetHitPoints()`, `mUnitClass->mIsTree`, `mComplexUnit != NULL`,
-    /// `mComplexUnit->mPreviousPart != NULL`.
+    /// `gWorld.GetUnit((uint32_t)a0)`.
     ObjectUnit(u32),
-    UnitHitPoints(u64),
-    UnitIsTree(u64),
-    ObjectUnitComplex(u64),
-    UnitCarried(u64),
-    /// `gWorld.mPlayers[a0]`; player a0's `mActiveGroup->Contains(unit a1's mComplexUnit)`, `mViewedUnit == unit a1`,
-    /// `mFirstUnit`; unit a0's `mNext`.
+    /// `gWorld.mPlayers[a0]`; player a0's `mActiveGroup->Contains(unit a1's mComplexUnit)`, `mViewedUnit == unit a1`.
     PlayerSlot(i32),
     GroupContains(u64, u64),
     ViewedUnit(u64, u64),
-    FirstPlayerUnit(u64),
-    ObjectNextUnit(u64),
-    /// The context's `mCursor`, its `mCursor = a0`, `SMChainUnit(a0)`.
-    Cursor,
-    SetCursor(u64),
-    ChainUnit(u64),
     /// The manager's `GetArea(a0)`; area a0's `ContainsUnit(unit a1)`.
     Area(i32),
     AreaContainsUnit(u64, u64),
     /// `gWorld.mMap->GetTile(a0, a1)`; tile a0's `mTerrainType`.
     Tile(i32, i32),
     TileTerrain(u64),
-    /// The bits of `EEGetFootprintDistance(unit a0 as complex, a1, a2, the longs at a3, a4)`; unit a0's
-    /// `GetNearestFootprintTile(unit a1, the longs at a2, a3)`.
-    FootprintDistance(u64, i32, i32),
-    NearestTile(u64, u64),
-    /// Previous position of the context's complex unit.
-    PreviousX,
-    PreviousY,
 }
 
 /// A float's bits as the scenario channels carry them (the low 32 bits).
@@ -763,7 +733,7 @@ mod tests {
             (WorldOp::CameraMove(None, None, [false; 2], 0, 0.0), "93"),
             (WorldOp::Detach(0), "400"),
             (WorldOp::CreationClass(0), "700"),
-            (WorldOp::ReadTechNode(0, 0), "770"),
+            (WorldOp::Object(0), "775"),
             (WorldOp::EffectCopy(0), "801"),
             (WorldOp::TextEffectFields, "810"),
             (WorldOp::PreviousY, "928"),
@@ -1338,11 +1308,6 @@ mod trace {
         SightOff(v0) = 757,
         SightOn(v0) = 758,
         AiNextAttackNow(v0) = 765,
-        ReadTechNode(v0,v1) = 770,
-        NodeMakesUnit(v0) = 771,
-        NodeResearched(v0) = 772,
-        NodeSetResearched(v0,v1) = 773,
-        ReadNodeAvailable(v0) = 774,
         Object(v0) = 775,
         FindObject(v0) = 776,
         ReadObjectEvaluate(v0) = 777,
@@ -1355,9 +1320,6 @@ mod trace {
         ObjectFirstUnit(v0) = 784,
         ReadUnit(v0) = 788,
         UnitType(v0) = 789,
-        Trigger(v0) = 790,
-        ReadTriggerFired(v0) = 791,
-        ReadTriggerOn(v0) = 792,
         Condition(v0) = 795,
         FindCondition(v0) = 796,
         ConditionEvaluate(v0) = 797,
@@ -1400,26 +1362,13 @@ mod trace {
         KeyAdd(v0) = 844,
         KeyFree(v0) = 845,
         ObjectUnit(v0) = 900,
-        UnitHitPoints(v0) = 901,
-        UnitIsTree(v0) = 902,
-        ObjectUnitComplex(v0) = 903,
-        UnitCarried(v0) = 904,
         PlayerSlot(v0) = 905,
         GroupContains(v0,v1) = 906,
         ViewedUnit(v0,v1) = 907,
-        FirstPlayerUnit(v0) = 908,
-        ObjectNextUnit(v0) = 909,
-        Cursor = 910,
-        SetCursor(v0) = 911,
-        ChainUnit(v0) = 912,
         Area(v0) = 913,
         AreaContainsUnit(v0,v1) = 914,
         Tile(v0,v1) = 915,
         TileTerrain(v0) = 916,
-        FootprintDistance(v0,v1,v2) = 917,
-        NearestTile(v0,v1) = 918,
-        PreviousX = 927,
-        PreviousY = 928,
 
     }
 }

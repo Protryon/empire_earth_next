@@ -24,11 +24,6 @@ pub struct EeScenarioAreaRecord {
     pub center_y: i32,
 }
 
-/// Two `i32`s of a packed read (x in the low half).
-pub fn unpack(value: i64) -> (i32, i32) {
-    (value as i32, (value >> 32) as i32)
-}
-
 impl EeScenarioAreaRecord {
     /// `IsUnset`: an anchor coordinate is the no-area value.
     pub fn is_unset(&self) -> bool {
@@ -91,11 +86,11 @@ pub fn contains_tile<H: Host>(host: &mut H, a: &EeScenarioAreaRecord, x: i32, y:
 
 /// `EESMArea::ContainsUnit` of the host's unit (the C++ answers false for no unit itself).
 pub fn contains_unit<H: Host>(host: &mut H, a: &EeScenarioAreaRecord) -> bool {
-    let (x, y) = unpack(host.read(ScenarioRead::UnitTile));
+    let (x, y) = host.context_tile();
     if a.is_unset() {
         x == EE_SCENARIO_K_NO_AREA
     } else if a.is_off_map() {
-        host.read(ScenarioRead::UnitHasComplex) == 0 || unpack(host.read(ScenarioRead::UnitPreviousTile)) == (x, y)
+        host.read(ScenarioRead::UnitHasComplex) == 0 || host.previous_tile() == (x, y)
     } else {
         contains_tile(host, a, x, y)
     }
@@ -114,7 +109,7 @@ pub fn center_tile<H: Host>(host: &mut H, a: &mut EeScenarioAreaRecord) -> (i32,
         a.center_y = ftol(cy);
     } else if a.select_mode == 1 {
         let continent = host.read(ScenarioRead::Continent(a.anchor_x, a.anchor_y)) as i32;
-        (a.center_x, a.center_y) = unpack(host.read(ScenarioRead::ContinentCenter(continent)));
+        (a.center_x, a.center_y) = host.continent_center(continent);
     } else {
         let mut found = false;
         let players = host.read(ScenarioRead::NumPlayers) as i32;
@@ -123,7 +118,7 @@ pub fn center_tile<H: Host>(host: &mut H, a: &mut EeScenarioAreaRecord) -> (i32,
             let mut j = host.read(ScenarioRead::TownCount(i)) as i32 - 1;
             while j >= 0 && !found {
                 if host.read(ScenarioRead::TownContains(i, j, a.anchor_x, a.anchor_y)) != 0 {
-                    (a.center_x, a.center_y) = unpack(host.read(ScenarioRead::TownCenter(i, j)));
+                    (a.center_x, a.center_y) = host.town_center(i, j);
                     found = true;
                 }
                 j -= 1;
@@ -187,29 +182,31 @@ mod tests {
         log: Vec<ScenarioRead>,
     }
 
-    fn pack(x: i32, y: i32) -> i64 {
-        (x as u32 as i64) | ((y as i64) << 32)
-    }
-
     impl Host for World {
+        fn context_tile(&mut self) -> (i32, i32) {
+            self.unit.unwrap()
+        }
+        fn previous_tile(&mut self) -> (i32, i32) {
+            self.previous.unwrap()
+        }
+        fn continent_center(&mut self, a: i32) -> (i32, i32) {
+            (a * 10 + 5, 7)
+        }
+        fn town_center(&mut self, a: i32, b: i32) -> (i32, i32) {
+            let (l, t, r, bo) = self.towns[&a][b as usize];
+            ((l + r) / 2, (t + bo) / 2)
+        }
         fn read(&mut self, op: ScenarioRead) -> i64 {
             self.log.push(op);
             match op {
                 ScenarioRead::NumPlayers => self.players as i64,
                 ScenarioRead::Continent(a, _b) => (a / 10) as i64,
-                ScenarioRead::ContinentCenter(a) => pack(a * 10 + 5, 7),
                 ScenarioRead::TownCount(a) => self.towns.get(&a).map_or(0, |t| t.len()) as i64,
                 ScenarioRead::TownContains(a, b, c, d) => {
                     let (l, t, r, bo) = self.towns[&a][b as usize];
                     (c >= l && c <= r && d >= t && d <= bo) as i64
                 }
-                ScenarioRead::TownCenter(a, b) => {
-                    let (l, t, r, bo) = self.towns[&a][b as usize];
-                    pack((l + r) / 2, (t + bo) / 2)
-                }
-                ScenarioRead::UnitTile => self.unit.map(|(x, y)| pack(x, y)).unwrap(),
                 ScenarioRead::UnitHasComplex => self.previous.is_some() as i64,
-                ScenarioRead::UnitPreviousTile => self.previous.map(|(x, y)| pack(x, y)).unwrap(),
                 ScenarioRead::MapTileExists(a, b) => (a >= 0 && b >= 0) as i64,
                 _ => panic!("unexpected read {op:?}"),
             }

@@ -12,27 +12,11 @@ use crate::scenario::world_route::WorldOp;
 pub(crate) const TERRAIN_DEEP_WATER: i64 = 1;
 pub(crate) const TERRAIN_SHALLOW_WATER: i64 = 10;
 
-/// Two longs as one read: x low, y high (`SMPack`).
-pub(crate) fn pack(x: i32, y: i32) -> i64 {
-    (x as u32 as i64) | ((y as u32 as u64) << 32) as i64
-}
-
 /// The read `op` composed of the world channel's statements `w`, or `None` for the C++'s.
 pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i64> {
     let x = w;
 
     Some(match op {
-        ScenarioRead::UnitFlags(a) => {
-            let unit = x(WorldOp::ObjectUnit(a as u32)) as u64;
-            if unit == 0 {
-                return Some(0);
-            }
-            let alive = x(WorldOp::UnitHitPoints(unit)) as i32 > 0;
-            let tree = x(WorldOp::UnitIsTree(unit)) != 0;
-            let complex = x(WorldOp::ObjectUnitComplex(unit)) != 0;
-            let carried = complex && x(WorldOp::UnitCarried(unit)) != 0;
-            1 | (alive as i64) << 1 | (tree as i64) << 2 | (complex as i64) << 3 | (carried as i64) << 4
-        }
         ScenarioRead::UnitSelectedBy(a, b) => {
             let player = x(WorldOp::PlayerSlot(a)) as u64;
             let unit = x(WorldOp::ObjectUnit(b as u32)) as u64;
@@ -47,22 +31,6 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
                 x(WorldOp::AreaContainsUnit(area, unit))
             }
         }
-        ScenarioRead::PlayerUnit(a, b) => {
-            let next = if b == 0 {
-                let player = x(WorldOp::PlayerSlot(a)) as u64;
-                if player != 0 {
-                    x(WorldOp::FirstPlayerUnit(player))
-                } else {
-                    0
-                }
-            } else {
-                let cursor = x(WorldOp::Cursor) as u64;
-                x(WorldOp::ObjectNextUnit(cursor))
-            };
-            x(WorldOp::SetCursor(next as u64));
-            let cursor = x(WorldOp::Cursor) as u64;
-            x(WorldOp::ChainUnit(cursor))
-        }
         ScenarioRead::MapTileDry(a, b) => {
             let tile = x(WorldOp::Tile(a, b)) as u64;
             (tile != 0 && {
@@ -70,16 +38,6 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
                 t != TERRAIN_DEEP_WATER && t != TERRAIN_SHALLOW_WATER
             }) as i64
         }
-        ScenarioRead::FootprintDistance(a, b, c) => {
-            let unit = x(WorldOp::ObjectUnit(a as u32)) as u64;
-            x(WorldOp::FootprintDistance(unit, b, c))
-        }
-        ScenarioRead::UnitNearestTile(a, b) => {
-            let unit = x(WorldOp::ObjectUnit(a as u32)) as u64;
-            let other = x(WorldOp::ObjectUnit(b as u32)) as u64;
-            x(WorldOp::NearestTile(unit, other))
-        }
-        ScenarioRead::UnitPreviousTile => pack(x(WorldOp::PreviousX) as i32, x(WorldOp::PreviousY) as i32),
         _ => return None,
     })
 }
@@ -152,16 +110,6 @@ mod tests {
     use crate::scenario::world_route::Trace;
 
     #[test]
-    fn footprint_preserves_unsigned_id_handle_bits_and_signed_coordinates() {
-        let mut world = |op| match op {
-            WorldOp::ObjectUnit(u32::MAX) => -2,
-            WorldOp::FootprintDistance(unit, -7, i32::MAX) if unit == u64::MAX - 1 => 42,
-            unexpected => panic!("unexpected request {unexpected:?}"),
-        };
-        assert_eq!(compose(&mut world, ScenarioRead::FootprintDistance(-1, -7, i32::MAX)), Some(42));
-    }
-
-    #[test]
     fn tile_queries_keep_geometry_order_without_sharing_a_scratch_list() {
         let mut expected = Vec::new();
         crate::units::uu_tiles::tiles_near_point(3., 4., 2.5, &mut expected);
@@ -212,21 +160,6 @@ mod tests {
     }
 
     #[test]
-    fn unit_flags() {
-        let all = |op: Trace, _: &[i64; 6]| match op {
-            Trace::UnitHitPoints => Some(5),
-            Trace::UnitIsTree | Trace::ObjectUnitComplex | Trace::UnitCarried => Some(1),
-            _ => None,
-        };
-        assert_eq!(run(ScenarioRead::UnitFlags(3), &all).0, Some(31));
-        // not complex: the carried test is not read
-        let (r, ops) = run(ScenarioRead::UnitFlags(3), &none);
-        assert_eq!(r, Some(1));
-        assert!(!ops.iter().any(|o| o.0 == Trace::UnitCarried));
-        assert_eq!(run(ScenarioRead::UnitFlags(3), &|op, _| (op == Trace::ObjectUnit).then_some(0)).0, Some(0));
-    }
-
-    #[test]
     fn selection_area_and_tiles() {
         assert_eq!(run(ScenarioRead::UnitSelectedBy(2, 7), &none).0, Some(0));
         let viewed = |op: Trace, v: &[i64; 6]| (op == Trace::ViewedUnit).then_some((v[1] == 107) as i64);
@@ -256,35 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn the_player_unit_chain_moves_the_cursor() {
-        let (r, ops) = run(ScenarioRead::PlayerUnit(2, 0), &|op, v| match op {
-            Trace::FirstPlayerUnit => Some(v[0] * 2),
-            Trace::Cursor => Some(104),
-            Trace::ChainUnit => Some(v[0] + 1),
-            _ => None,
-        });
-        assert_eq!(r, Some(105));
-        assert!(ops.contains(&(Trace::SetCursor, [104, 0, 0, 0, 0, 0])));
-        let (_, ops) = run(ScenarioRead::PlayerUnit(2, 1), &|op, _| match op {
-            Trace::Cursor => Some(104),
-            Trace::ObjectNextUnit => Some(106),
-            _ => None,
-        });
-        assert!(ops.contains(&(Trace::SetCursor, [106, 0, 0, 0, 0, 0])));
-        let (_, ops) = run(ScenarioRead::PlayerUnit(2, 0), &|op, _| (op == Trace::PlayerSlot).then_some(0));
-        assert!(ops.contains(&(Trace::SetCursor, [0; 6])));
-    }
-
-    #[test]
-    fn points_and_the_chat_test() {
-        let at = |op: Trace, _v: &[i64; 6]| match op {
-            Trace::PreviousX => Some(-3),
-            Trace::PreviousY => Some(4),
-            Trace::NearestTile => Some(pack(6, 7)),
-            _ => None,
-        };
-        assert_eq!(run(ScenarioRead::UnitPreviousTile, &at).0, Some(pack(-3, 4)));
-        assert_eq!(run(ScenarioRead::UnitNearestTile(1, 2), &at).0, Some(pack(6, 7)));
+    fn chat_and_unit_fields() {
         assert!(chat_contains(b"CaStLe".to_vec(), b"Near the CASTLE".to_vec()));
         assert!(!chat_contains(b"missing".to_vec(), b"word".to_vec()));
         assert!(chat_contains(Vec::new(), b"word".to_vec()));

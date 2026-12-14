@@ -10,7 +10,7 @@
 use crate::scenario::host::ScenarioRead;
 use std::collections::HashSet;
 
-use crate::scenario::area::{unpack, EeScenarioAreaRecord};
+use crate::scenario::area::EeScenarioAreaRecord;
 use crate::scenario::condition::shuffle;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::ftol;
@@ -38,12 +38,8 @@ const EE_SCENARIO_NO_TILE: i32 = -10000;
 const EE_SCENARIO_TYPE_COAST_24: u32 = 0x24;
 const EE_SCENARIO_TYPE_COAST_41: u32 = 0x41;
 
-fn bits(value: i64) -> f32 {
-    f32::from_bits(value as u32)
-}
-
 fn unit_exists<H: Host>(h: &mut H, id: i32) -> bool {
-    h.read(ScenarioRead::UnitFlags(id)) & 1 != 0
+    h.object_unit(id).is_some()
 }
 
 /// `EESMObject::IsNearUnit(unit, mode, from_unit)` of object `object` (not NULL): whether one of its units, after an
@@ -51,7 +47,7 @@ fn unit_exists<H: Host>(h: &mut H, id: i32) -> bool {
 /// within reach (1) or adjacent (2) of unit `unit` (not NULL); false for a unit off the map.
 pub fn near_unit<H: Host>(h: &mut H, object: i32, unit: i32, mode: i32, from_unit: bool) -> bool {
     let mut result = false;
-    if unpack(h.read(ScenarioRead::UnitTileOf(unit))).0 == EE_SCENARIO_NO_TILE {
+    if h.unit_tile(unit).0 == EE_SCENARIO_NO_TILE {
         return result;
     }
     h.read(ScenarioRead::EvaluateObject(object, 0));
@@ -60,19 +56,16 @@ pub fn near_unit<H: Host>(h: &mut H, object: i32, unit: i32, mode: i32, from_uni
     while i < count && !result {
         let other = h.read(ScenarioRead::ObjectUnitAt(object, i)) as i32;
         i += 1;
-        if !unit_exists(h, other)
-            || other == unit
-            || unpack(h.read(ScenarioRead::UnitTileOf(other))).0 == EE_SCENARIO_NO_TILE
-        {
+        if !unit_exists(h, other) || other == unit || h.unit_tile(other).0 == EE_SCENARIO_NO_TILE {
             continue;
         }
-        let (other_x, other_y) = unpack(h.read(ScenarioRead::UnitNearestTile(unit, other)));
-        let (x, y) = unpack(h.read(ScenarioRead::UnitNearestTile(other, unit)));
+        let (other_x, other_y) = h.nearest_tile(unit, other);
+        let (x, y) = h.nearest_tile(other, unit);
         let (dx, dy) = (other_x.wrapping_sub(x), other_y.wrapping_sub(y));
         let distance = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) as f32;
         match mode {
             0 => {
-                let range = bits(h.read(ScenarioRead::UnitLineOfSight(if from_unit { unit } else { other })));
+                let range = h.line_of_sight(if from_unit { unit } else { other });
                 result = distance <= range * range;
             }
             1 => {
@@ -98,10 +91,10 @@ pub fn near_tile<H: Host>(h: &mut H, object: i32, x: i32, y: i32, mode: i32) -> 
         if !unit_exists(h, unit) {
             continue;
         }
-        let distance = bits(h.read(ScenarioRead::FootprintDistance(unit, x, y)));
+        let distance = h.footprint_distance(unit, (x, y));
         match mode {
             0 => {
-                let range = bits(h.read(ScenarioRead::UnitLineOfSight(unit)));
+                let range = h.line_of_sight(unit);
                 result = distance <= range * range;
             }
             1 => result = h.read(ScenarioRead::UnitCanReachTile(unit, x, y)) != 0,
@@ -150,7 +143,7 @@ pub fn find_placement<H: Host>(
     let object = f.mNearObject as i32;
     let has_object = h.read(ScenarioRead::ObjectExists(object)) != 0;
     let area_id = f.mArea as i32;
-    let (height, width) = unpack(h.read(ScenarioRead::MapSize));
+    let (height, width) = h.map_size();
     let (height, width) = (height as u32, width as u32);
     let (in_area, near) = (f.mInAreaCheck, f.mNearCheck);
     let mut candidates: Vec<(i32, i32)> = Vec::new();
@@ -228,22 +221,19 @@ pub fn find_placement<H: Host>(
             let mut i: i64 = 0;
             while i < h.read(ScenarioRead::ObjectUnitCount(object)) {
                 let unit = h.read(ScenarioRead::ObjectUnitAt(object, i as i32)) as i32;
-                let flags = h.read(ScenarioRead::UnitFlags(unit));
-                if flags & 1 != 0 && flags & 2 != 0 {
+                if h.object_unit(unit).is_some_and(|u| u.alive) {
                     tiles.clear();
                     other.clear();
                     match f.mNearMode {
                         0 | 1 => {
-                            let op =
-                                if f.mNearMode == 0 { ScenarioRead::UnitLineOfSight } else { ScenarioRead::UnitRange };
-                            let radius = h.read(op(unit));
-                            if bits(radius) > 0.0 {
-                                let (x, y) = unpack(h.read(ScenarioRead::UnitTileOf(unit)));
-                                tiles = h.tiles(TileQuery::NearPoint(x, y, f32::from_bits(radius as u32)));
+                            let radius = if f.mNearMode == 0 { h.line_of_sight(unit) } else { h.unit_range(unit) };
+                            if radius > 0.0 {
+                                let (x, y) = h.unit_tile(unit);
+                                tiles = h.tiles(TileQuery::NearPoint(x, y, radius));
                             }
                         }
                         2 => {
-                            let (x, y) = unpack(h.read(ScenarioRead::UnitTileOf(unit)));
+                            let (x, y) = h.unit_tile(unit);
                             let size = h.read(ScenarioRead::UnitTileSize(unit)) as i32;
                             tiles = h.tiles(TileQuery::Side(x, y, size));
                             other = h.tiles(TileQuery::Corner(x, y, size));
@@ -327,10 +317,10 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    /// A 4 x 3 map (height 4, width 3: x + y from 4 to 10), units by id: (flags, tile, line of sight, range, size,
+    /// A 4 x 3 map (height 4, width 3: x + y from 4 to 10), units by id: (alive, tile, line of sight, range, size,
     /// in reach), object 1's units, the area's tiles, scripted random draws, blocked and wet tiles; a log of the
     /// world calls.
-    type Unit = (i64, (i32, i32), f32, f32, i32, bool);
+    type Unit = (bool, (i32, i32), f32, f32, i32, bool);
 
     struct World {
         units: BTreeMap<i32, Unit>,
@@ -345,9 +335,9 @@ mod tests {
 
     fn world() -> World {
         let mut units = BTreeMap::new();
-        units.insert(5, (3, (6, 1), 1.5, 2.0, 1, true));
-        units.insert(6, (3, (2, 6), 0.0, 0.0, 2, false));
-        units.insert(7, (1, (0, 0), 9.0, 9.0, 1, true)); // dead
+        units.insert(5, (true, (6, 1), 1.5, 2.0, 1, true));
+        units.insert(6, (true, (2, 6), 0.0, 0.0, 2, false));
+        units.insert(7, (false, (0, 0), 9.0, 9.0, 1, true)); // dead
         World {
             units,
             object: vec![5],
@@ -360,16 +350,34 @@ mod tests {
         }
     }
 
-    fn pack(x: i32, y: i32) -> i64 {
-        (x as u32 as i64) | ((y as u32 as i64) << 32)
-    }
-
     impl Host for World {
+        fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
+            self.units.get(&id).map(|u| ObjectUnit { alive: u.0, ..Default::default() })
+        }
+        fn map_size(&mut self) -> (i32, i32) {
+            (4, 3)
+        }
+        fn unit_tile(&mut self, id: i32) -> (i32, i32) {
+            self.units.get(&id).map_or((0, 0), |u| u.1)
+        }
+        fn line_of_sight(&mut self, id: i32) -> f32 {
+            self.units.get(&id).map_or(0.0, |u| u.2)
+        }
+        fn unit_range(&mut self, id: i32) -> f32 {
+            self.units.get(&id).map_or(0.0, |u| u.3)
+        }
+        fn nearest_tile(&mut self, id: i32, _: i32) -> (i32, i32) {
+            self.unit_tile(id)
+        }
+        fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
+            let (tx, ty) = self.unit_tile(id);
+            let (dx, dy) = ((tx - x) as f32, (ty - y) as f32);
+            dx * dx + dy * dy
+        }
         fn read(&mut self, op: ScenarioRead) -> i64 {
-            let u = |a: i32| self.units.get(&a).copied().unwrap_or((0, (0, 0), 0.0, 0.0, 1, false));
+            let u = |a: i32| self.units.get(&a).copied().unwrap_or((false, (0, 0), 0.0, 0.0, 1, false));
             match op {
                 ScenarioRead::ObjectExists(a) => (a == 1) as i64,
-                ScenarioRead::MapSize => pack(4, 3),
                 ScenarioRead::EvaluateObject(a, _b) => {
                     self.log.push(format!("evaluate {a}"));
                     1
@@ -377,17 +385,8 @@ mod tests {
                 ScenarioRead::ObjectUnitCount(_a) => self.object.len() as i64,
                 ScenarioRead::ObjectUnitAt(_a, b) => self.object[b as usize] as i64,
                 ScenarioRead::ObjectSelectedByCheck(_a) => self.selected_by,
-                ScenarioRead::UnitFlags(a) => u(a).0,
-                ScenarioRead::UnitTileOf(a) => pack(u(a).1 .0, u(a).1 .1),
-                ScenarioRead::UnitLineOfSight(a) => u(a).2.to_bits() as i64,
-                ScenarioRead::UnitRange(a) => u(a).3.to_bits() as i64,
                 ScenarioRead::UnitTileSize(a) => u(a).4 as i64,
                 ScenarioRead::UnitInReach(a, _b) => u(a).5 as i64,
-                ScenarioRead::UnitNearestTile(a, _b) => pack(u(a).1 .0, u(a).1 .1),
-                ScenarioRead::FootprintDistance(a, b, c) => {
-                    let (dx, dy) = ((u(a).1 .0 - b) as f32, (u(a).1 .1 - c) as f32);
-                    (dx * dx + dy * dy).to_bits() as i64
-                }
                 ScenarioRead::UnitCanReachTile(a, b, _c) => (u(a).5 && b == u(a).1 .0) as i64,
                 ScenarioRead::AreaContainsTile(_a, b, c) => {
                     self.log.push(format!("contains {b} {c}"));
