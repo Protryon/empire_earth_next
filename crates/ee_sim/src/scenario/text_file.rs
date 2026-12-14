@@ -142,6 +142,37 @@ mod tests {
         }
     }
     #[test]
+    fn the_text_stream_keeps_fgets_boundaries_and_embedded_nul_rules() {
+        use ee_base::fs::{spec::TempSpec, status};
+        let dir = std::env::temp_dir();
+        let filename = format!("scenario-text-{}.txt", std::process::id());
+        let native = format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR);
+        let game = if cfg!(windows) { native } else { format!("C:{}", native.replace('/', "\\")) };
+        let mut file = TempSpec::new();
+        file.0.volume.assign_bytes(&game.as_bytes()[..2]);
+        file.0.directory.assign_bytes(&game.as_bytes()[2..]);
+        file.0.file.assign_bytes(filename.as_bytes());
+        let manager = store::new_manager();
+        assert_eq!(file.0.fopen(c"wb"), status::OK);
+        let mut doc = Document::<Format> { file: &mut file.0, manager, eof: false, format: std::marker::PhantomData };
+        assert!(doc.write(&[b'x'; 511]));
+        assert!(doc.write(b"end\n\0ignored"));
+        let extra = b"part\0tail\nlast";
+        assert_eq!(doc.file.write_stream(extra), extra.len());
+        assert_eq!(doc.file.close(), status::OK);
+        assert_eq!(doc.file.fopen(c"rb"), status::OK);
+        assert_eq!(doc.read_line().unwrap(), vec![b'x'; 511]);
+        assert_eq!(doc.read_line().unwrap(), b"end\n");
+        assert_eq!(doc.read_line().unwrap(), b"part");
+        assert!(!doc.eof());
+        assert_eq!(doc.read_line().unwrap(), b"last");
+        assert!(doc.eof());
+        assert_eq!(doc.file.close(), status::OK);
+        store::remove_manager(manager);
+        std::fs::remove_file(dir.join(filename)).unwrap();
+    }
+
+    #[test]
     fn import_errors_keep_the_localized_arguments_and_buffer_limit() {
         assert_eq!(error_message::<Format>(EE_SCENARIO_TEXT_ERROR_PLAYER, 9, b"line\0tail", b""), b"invalid player");
         assert_eq!(
