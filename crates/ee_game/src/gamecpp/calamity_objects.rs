@@ -227,7 +227,7 @@ fn calamity_construct(c: P, kl: P, caster_unit: P, with_class: bool) {
     super::records::cal_links(c).mClass = kl as *mut _;
     calamity_set_unit(c, caster_unit, false);
     let player = if caster_unit != 0 { unit_player(caster_unit) } else { crate::gamecpp::records::g_player(0) };
-    media_steps(class_of(c), cc::EE_CALAMITY_MEDIA_LOAD, player, true);
+    load_class_media(class_of(c), player, true);
 }
 
 /// `~EECalamity`: the sounds stopped, the class's media unloaded unless it has a caster id but no caster unit, the
@@ -236,7 +236,7 @@ fn calamity_destruct(c: P) {
     calamity_stop_sound(c, false);
     calamity_stop_sound(c, true);
     if is_none32(cal(c).mOriginatingUnitID) || caster(c) != 0 {
-        media_steps(class_of(c), cc::EE_CALAMITY_MEDIA_UNLOAD, owner(c), false);
+        unload_class_media(class_of(c), owner(c));
     }
     calamity_reset(c);
 }
@@ -446,7 +446,7 @@ impl GameClass {
 
 impl Drop for GameClass {
     fn drop(&mut self) {
-        media_steps(self.handle, cc::EE_CALAMITY_MEDIA_DESTROY, 0, false);
+        release_class_media(self.handle);
         // SAFETY: GameClass::load allocates this record once. Only this owner frees it.
         drop(super::take_boxed::<EeCalamityClassFields>(self.handle));
     }
@@ -734,71 +734,68 @@ pub fn ee_gamecpp_calamity_class_default_target(kl: *mut c_void) -> i32 {
     id
 }
 
-/// One of the class's media lists (ee_tech calamity_class.rs media_step) for LoadMedia, UnloadMedia or the dtor.
-fn media_steps(kl: P, list: u32, pl: P, on_demand: bool) {
-    let fx = effects(kl);
-    let class_enum = klass(kl).mClassEnum as i32;
-    let load = list == cc::EE_CALAMITY_MEDIA_LOAD;
-    let mut i = 0;
-    loop {
-        let step = cc::ee_calamity_class_media_step(class_enum, list, i);
-        i += 1;
-        if step == cc::EE_CALAMITY_STEP_END {
-            break;
-        }
-        let index = klass(kl).mUnitClassIndex as i64;
-        if (cc::EE_CALAMITY_STEP_EFFECT1..cc::EE_CALAMITY_STEP_EFFECT1 + 4).contains(&step) {
-            let e = fx[(step - cc::EE_CALAMITY_STEP_EFFECT1) as usize];
-            if list == cc::EE_CALAMITY_MEDIA_DESTROY {
-                if e != 0 {
-                    crate::sim_world::shared().graphic_effects.release(e);
+pub fn load_class_media(kl: P, player: P, on_demand: bool) {
+    use cc::ClassAsset::*;
+    for asset in cc::ClassSnapshot::read(kl as u64, klass(kl)).assets() {
+        match asset {
+            Effect(effect) => crate::preload_media::effect_load(effect as P, on_demand),
+            Sound(sound) => {
+                super::media_load(sound as P, true);
+            }
+            Unit(index) => {
+                if on_demand {
+                    crate::gamecpp::gameops_direct::pl_load_class_media(player, &[i64::from(index)], &[]);
                 }
-            } else if e != 0 && load {
-                crate::preload_media::effect_load(e, on_demand);
-            } else if e != 0 {
-                crate::preload_media::effect_unload(e);
+                crate::preload::set_unit_class_media(player, i64::from(index));
             }
-        } else if list == cc::EE_CALAMITY_MEDIA_DESTROY {
-            if step == cc::EE_CALAMITY_STEP_FUNCTOR {
-                functor_delete(klass(kl).mFunctor as P);
-                klass(kl).mFunctor = std::ptr::null_mut();
-            } else if step == cc::EE_CALAMITY_STEP_SAMPLE && klass(kl).mSound as P != 0 {
-                crate::gamecpp::gameops_direct::sound_unload_sample(klass(kl).mSound as P, &[], &[]);
+            Buttons(index) => {
+                super::player_class_media(
+                    player,
+                    index,
+                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
+                );
             }
-        } else if step == cc::EE_CALAMITY_STEP_SOUND || step == cc::EE_CALAMITY_STEP_SECONDARY_SOUND {
-            let k = klass(kl);
-            let sound = (if step == cc::EE_CALAMITY_STEP_SOUND { k.mSound } else { k.mSecondarySound }) as P;
-            if sound != 0 && load {
-                super::media_load(sound, true);
-            } else if sound != 0 {
-                super::media_load(sound, false);
-            }
-        } else if step == cc::EE_CALAMITY_STEP_UNIT_MEDIA && load {
-            if on_demand == true {
-                crate::gamecpp::gameops_direct::pl_load_class_media(pl, &[index], &[]);
-            }
-            crate::preload::set_unit_class_media(pl, index);
-        } else if step == cc::EE_CALAMITY_STEP_UNIT_MEDIA {
-            super::player_class_media(pl, index as i32, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD);
-        } else if step == cc::EE_CALAMITY_STEP_UNIT_BUTTONS && load {
-            super::player_class_media(
-                pl,
-                index as i32,
-                ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
-            );
-        } else if step == cc::EE_CALAMITY_STEP_UNIT_BUTTONS {
-            super::player_class_media(
-                pl,
-                index as i32,
-                ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
-            );
         }
     }
 }
 
-/// `~EECalamityClass` (`list` 2), `LoadMedia` (0) and `UnloadMedia` (1): the class's media list in its order.
-pub fn calamity_class_media_list(kl: P, list: u32, pl: P, on_demand: bool) {
-    media_steps(kl, list, pl, on_demand);
+fn unload_class_media(kl: P, player: P) {
+    use cc::ClassAsset::*;
+    for asset in cc::ClassSnapshot::read(kl as u64, klass(kl)).assets() {
+        match asset {
+            Effect(effect) => crate::preload_media::effect_unload(effect as P),
+            Sound(sound) => {
+                super::media_load(sound as P, false);
+            }
+            Unit(index) => {
+                super::player_class_media(player, index, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD);
+            }
+            Buttons(index) => {
+                super::player_class_media(
+                    player,
+                    index,
+                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
+                );
+            }
+        }
+    }
+}
+
+fn release_class_media(kl: P) {
+    for resource in cc::ClassSnapshot::read(kl as u64, klass(kl)).releases() {
+        match resource {
+            cc::Release::Effect(effect) => {
+                crate::sim_world::shared().graphic_effects.release(effect as P);
+            }
+            cc::Release::Sample(sound) => {
+                crate::gamecpp::gameops_direct::sound_unload_sample(sound as P, &[], &[]);
+            }
+            cc::Release::Functor => {
+                functor_delete(klass(kl).mFunctor as P);
+                klass(kl).mFunctor = std::ptr::null_mut();
+            }
+        }
+    }
 }
 
 /// `GetMedia`: the class's effects (whether set, duration, size, delay) and sounds for the Rust tables.
@@ -836,7 +833,7 @@ fn calamity_class_initialize(kl: P, data: &EeCalamityData) {
         d.mSecondarySoundID,
     ];
     for (i, &id) in ids.iter().enumerate() {
-        if !cc::ee_calamity_class_fetches(cc::ee_calamity_class_get_mode(d.mClassEnum, i as u32), id) {
+        if !cc::get_mode(d.mClassEnum, i).accepts(id) {
             continue;
         }
         if i < 4 {
@@ -863,23 +860,21 @@ fn calamity_class_initialize(kl: P, data: &EeCalamityData) {
     }
 }
 
-/// `Start` (`which` 0), `Stop` (1), `Update` (2): the class's parameters and sounds (ee_tech calamity_class.rs run),
-/// the run in Rust over the run's host (calamity_io.rs `CalHost`).
-pub fn ee_gamecpp_calamity_class_run(kl: *mut c_void, c: *mut c_void, which: u32, elapsed: f32) -> i32 {
-    let (kl, c) = (kl as P, c as P);
+/// Build the class parameters and sounds for this phase.
+pub fn run_class(kl: P, c: P, phase: cc::Phase) -> i32 {
     let mut m = media(kl);
-    if which == cc::EE_CALAMITY_RUN_UPDATE {
+    if matches!(phase, cc::Phase::Update { .. }) {
         let variant = options_variant();
         m.quake_damage_factor = crate::gamecpp::gameops_direct::variant_quake_factor_f(0, &[variant], &[]) as f32;
     }
-    let run = cc::run(klass(kl), &m, which);
-    if which == cc::EE_CALAMITY_RUN_STOP && !run.runs {
+    let run = cc::run(klass(kl), &m, phase);
+    if !run.runs {
         return 0;
     }
     let sound = if run.sounds & cc::EE_CALAMITY_RUN_SOUND != 0 { klass(kl).mSound as P } else { 0 };
     let secondary =
         if run.sounds & cc::EE_CALAMITY_RUN_SECONDARY_SOUND != 0 { klass(kl).mSecondarySound as P } else { 0 };
-    super::calamity_io::class_run(which, kl, c, &run.params, [sound, secondary], elapsed)
+    super::calamity_io::class_run(phase, kl, c, &run.params, [sound, secondary])
 }
 
 /// The world's game variant (`mGameOptions.mVariant`).
@@ -953,9 +948,9 @@ pub fn calamity_class_update_sound(c: P, sound: P, volume: f32, _falloff: f32, p
 /// `PlaySound`: the earthquake's, hurricane's and volcano's looping main sound, the meteor storm's once at the
 /// target (ee_tech calamity_class.rs sound_mode); nothing for the others.
 pub fn calamity_class_play_sound(kl: P, c: P) {
-    let mode = cc::ee_calamity_class_sound_mode(klass(kl).mClassEnum as i32);
+    let mode = cc::sound_mode(klass(kl).mClassEnum as i32);
     let sound = klass(kl).mSound as P;
-    if mode == cc::EE_CALAMITY_PLAY_NODE {
+    if mode == cc::Playback::Node {
         let node = crate::gamecpp::gameops_direct::so_play_node(
             sound,
             &[],
@@ -966,7 +961,7 @@ pub fn calamity_class_play_sound(kl: P, c: P) {
         if n != 0 {
             crate::gamecpp::gameops_direct::node_dereference(n, &[], &[]);
         }
-    } else if mode == cc::EE_CALAMITY_PLAY_AT_TARGET {
+    } else if mode == cc::Playback::AtTarget {
         let at = target_location(c);
         let (mut vol, mut pan, mut pitch) = (0f32, 0f32, 0f32);
         crate::gamecpp::gameops_direct::so_calamity_params(
