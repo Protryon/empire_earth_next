@@ -86,11 +86,6 @@ pub const EE_UNITS_UC_DB_CLEAR: i32 = 666;
 /// `std::sort(EEUnitClass::sUnitTypes, EEUnitClassNameLess())`
 pub const EE_UNITS_UC_SORT_TYPES: i32 = 667;
 
-/// Presentation and area effect queries during gameplay.
-pub enum UnitClassRequest {
-    InView(usize),
-}
-
 /// Read a registered dbobjects row by value. Its address identifies a byte
 /// buffer, whose alignment is not guaranteed to match `DbUnitClass`.
 pub(super) struct ClassRow([u8; ee_data::tables::EE_DATA_OBJECT_RECORD]);

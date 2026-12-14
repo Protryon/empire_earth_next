@@ -30,7 +30,6 @@ use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::EeGfxDrawnHost;
 use ee_render::renderer::textures::AnimatedTextureId;
 
-use ee_render::geval::values::ee_ge_viewport_copy;
 use ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera;
 
 use super::rast::{game_viewport, rast, rear_clipping, world_render_terrain, world_render_terrain_mut, world_terrain};
@@ -543,9 +542,10 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     super::globals::set!(gF4BE374, step.zoom);
     let (game, r) = (game_viewport(), rast());
     ee_ge_viewport_set_camera(super::records::ref_mut(game), &super::records::g_rts().mTransformation);
-    r.set_viewport(game);
+    super::rast::publish_projection(super::records::ref_of(game));
+    r.set_viewport(super::records::ref_of(game));
     super::rast::scene_viewport(super::records::ref_of(game));
-    ee_ge_viewport_copy(super::rast::frame_viewport_mut(), super::records::ref_of(game));
+    crate::sim_world::shared().camera.frame.publish(*super::records::ref_of(game));
     let direction = camera_direction();
     let wind = super::records::g_fields().mWindDirection;
     let wind_direction = [wind.x, wind.y, wind.z];
@@ -1637,19 +1637,10 @@ pub fn ee_gamecpp_ro_world_key() -> u64 {
                     key.add(cx.complex.mNextFrame as u32);
                     key.bytes(&cx.complex.mAnimationFraction.to_le_bytes());
                     key.add(cx.complex.mAnimation);
-                    Some((
-                        cx.as_handle() as P,
-                        ee_sim::ids::ActionHandle::opt_raw(cx.complex.mCommand),
-                        cx.complex.mIsBuilt,
-                    ))
+                    key.add(ee_sim::units::script::command_kind(world, cx.complex.mCommand));
+                    Some((cx.as_handle() as P, cx.complex.mIsBuilt))
                 });
-                if let Some((complex, command, built)) = complex {
-                    let kind = if command == 0 {
-                        0
-                    } else {
-                        super::records::at_head_mut::<ee_sim::units::script::Action>(command as P, 0).kind
-                    };
-                    key.add(kind);
+                if let Some((complex, built)) = complex {
                     let selected = crate::gamecpp::sim_calls::selected_contains(player, complex);
                     key.add(built as u32 | (selected as u32) << 1);
                 }

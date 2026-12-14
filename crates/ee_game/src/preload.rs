@@ -3,7 +3,7 @@
 //! opaque gDataPreLoading value identifies the active worker but is never read
 //! as a pointer to a mutable record.
 
-use ee_sim::world::preload::{Worker, MESSAGE_QUEUE_DONE, MESSAGE_QUIT};
+use ee_sim::world::preload::{MediaPost, Worker, MESSAGE_LOAD_GAME, MESSAGE_QUEUE_DONE, MESSAGE_QUIT};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::{Arc, Mutex};
@@ -15,11 +15,6 @@ use crate::gamecpp::globals;
 
 fn worker() -> Option<Arc<Worker>> {
     crate::sim_world::shared().preload.current()
-}
-
-#[cfg(not(test))]
-pub(crate) fn post(message: u32, first: usize, second: usize) {
-    crate::sim_world::shared().preload.post(message, first, second);
 }
 
 pub(crate) fn shutdown() {
@@ -50,7 +45,7 @@ pub fn set_unit_class_media(player: P, unit_type: i64) {
 fn player_media(player: P, unit_type: i64, media_op: ee_sim::units::upgrade_media::Request) {
     // SAFETY: `player` is a live `EEPlayer*`
     {
-        ee_sim::units::host_fwd::player_class_media(player as u64, unit_type as i32, media_op);
+        crate::gamecpp::player_class_media(player, unit_type as i32, media_op);
     }
 }
 
@@ -65,13 +60,12 @@ fn load_game_error_done(_: &[u8]) {
 }
 
 /// `kThreadMessageQuit` and the pre-loader's messages.
-const MESSAGE_LOAD_GAME: u32 = 0x402;
-const MESSAGE_LOAD_CLASS: u32 = 0x404;
+const MESSAGE_LOAD_CLASS: u32 = MediaPost::LoadClass as u32;
 const MESSAGE_START_QUEUEING: u32 = 0x407;
 const MESSAGE_FLUSH_QUEUE: u32 = 0x408;
-const MESSAGE_UNLOAD_CLASS: u32 = 0x409;
-const MESSAGE_LOAD_TECHNOLOGY: u32 = 0x40a;
-const MESSAGE_UNLOAD_TECHNOLOGY: u32 = 0x40b;
+const MESSAGE_UNLOAD_CLASS: u32 = MediaPost::UnloadClass as u32;
+const MESSAGE_LOAD_TECHNOLOGY: u32 = MediaPost::LoadTechnology as u32;
+const MESSAGE_UNLOAD_TECHNOLOGY: u32 = MediaPost::UnloadTechnology as u32;
 /// `kSlotNone`
 const SLOT_NONE: u8 = 0xff;
 /// `PLAT_PRIORITY_ABOVE_NORMAL`

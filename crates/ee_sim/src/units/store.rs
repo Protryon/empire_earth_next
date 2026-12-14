@@ -290,17 +290,7 @@ fn refresh_with_ctx(
         r.cloakable = flag!(p, mIsCloakable);
         r.cloaked = flag!(p, mIsCloaked);
     }
-    if crate::world::game_hooks::is_installed() {
-        refresh_pointers(
-            r,
-            Some(std::mem::offset_of!(crate::units::script::Action, kind) as u64),
-            goals,
-            classes,
-            scripts,
-        );
-    } else {
-        refresh_pointers(r, None, goals, classes, scripts);
-    }
+    refresh_pointers(r, crate::world::game_hooks::is_installed(), goals, classes, scripts);
 }
 
 /// The class-derived values of a unit whose class is `class` (0: none), as the holders reported them.
@@ -356,7 +346,7 @@ const CRUSADER_LAST: u64 = 0x2e9;
 /// group, the container, the herd), read from its `unit_fields` and `complex_fields` records.
 fn refresh_pointers(
     r: &mut EeUnitRecord,
-    action_type_offset: Option<u64>,
+    resolve_commands: bool,
     goals: Option<&crate::world::goal::Goals>,
     classes: Option<&crate::world::unit_class::UnitClassTable>,
     scripts: Option<&crate::units::script::Scripts>,
@@ -386,7 +376,7 @@ fn refresh_pointers(
             r.goal_id = id;
         }
         let command = crate::ids::ActionHandle::opt_raw(member!(p, mCommand));
-        r.command = if command == 0 || action_type_offset.is_none() {
+        r.command = if command == 0 || !resolve_commands {
             0
         } else {
             let kind = match scripts {
@@ -1694,7 +1684,7 @@ mod tests {
             complex_fields: std::ptr::addr_of!(*cx) as usize as u64,
             ..Default::default()
         };
-        refresh_pointers(&mut r, Some(0), None, None, None);
+        refresh_pointers(&mut r, true, None, None, None);
         assert_eq!((r.category, r.unit_type, r.domains, r.land_building, r.can_attack_ground), (6, 0x2e7, 2, 1, 1));
         assert_eq!((r.family, r.cloak_radius, r.crusader, r.paratrooper_bomber), (9, -3, 1, 1));
         assert_eq!(r.heal_threshold, 0.5f32.to_bits());
@@ -1708,7 +1698,7 @@ mod tests {
         unit.mComplexUnit = None;
         cx.mCommand = None;
         cx.mGoalState = None;
-        refresh_pointers(&mut r, Some(0), None, None, None);
+        refresh_pointers(&mut r, true, None, None, None);
         assert_eq!((r.category, r.unit_type, r.domains, r.class_flags, r.heal_threshold), (-1, -1, 0, 0, 0));
         assert_eq!((r.complex, r.goal_kind, r.goal_id, r.command), (EE_UNIT_COMPLEX_NONE, -1, 0, 0));
         crate::units::goal_obj::dealloc(goal);

@@ -5,6 +5,30 @@ use std::sync::{Arc, Mutex};
 
 pub const MESSAGE_QUIT: u32 = 0x401;
 pub const MESSAGE_QUEUE_DONE: u32 = 0x40c;
+pub const MESSAGE_LOAD_GAME: u32 = 0x402;
+#[derive(Clone, Copy)]
+pub enum MediaPost {
+    LoadClass = 0x404,
+    UnloadClass = 0x409,
+    LoadTechnology = 0x40a,
+    UnloadTechnology = 0x40b,
+}
+
+impl MediaPost {
+    pub fn class(load: bool) -> Self {
+        if load {
+            Self::LoadClass
+        } else {
+            Self::UnloadClass
+        }
+    }
+}
+
+enum Post {
+    LoadGame { skip_media: bool, clear_world: bool },
+    Media { kind: MediaPost, player: i32, value: i32 },
+    Barrier,
+}
 
 pub struct Worker {
     pub thread: Arc<EeTsThread>,
@@ -54,16 +78,23 @@ impl PreloadQueue {
         }
         Some(active.worker.clone())
     }
-    pub fn post(&self, message: u32, first: usize, second: usize) -> i32 {
-        self.admit(None, message, first, second)
+    pub fn load_game(&self, skip_media: bool, clear_world: bool) -> i32 {
+        self.admit(None, Post::LoadGame { skip_media, clear_world })
     }
-    pub fn post_media(&self, message: u32, player: i32, value: i32) {
-        self.post(message, player as isize as usize, value as isize as usize);
+    pub fn post_media(&self, kind: MediaPost, player: i32, value: i32) {
+        self.admit(None, Post::Media { kind, player, value });
     }
     pub fn barrier(&self, worker: &Arc<Worker>) -> i32 {
-        self.admit(Some(worker), MESSAGE_QUEUE_DONE, 0, 0)
+        self.admit(Some(worker), Post::Barrier)
     }
-    fn admit(&self, expected: Option<&Arc<Worker>>, message: u32, first: usize, second: usize) -> i32 {
+    fn admit(&self, expected: Option<&Arc<Worker>>, post: Post) -> i32 {
+        let (message, first, second) = match post {
+            Post::LoadGame { skip_media, clear_world } => {
+                (MESSAGE_LOAD_GAME, usize::from(skip_media), usize::from(clear_world))
+            }
+            Post::Media { kind, player, value } => (kind as u32, player as isize as usize, value as isize as usize),
+            Post::Barrier => (MESSAGE_QUEUE_DONE, 0, 0),
+        };
         let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let Some(active) = slot.as_ref() else { return EE_TS_NOT_FOUND };
         if active.stopping || expected.is_some_and(|worker| !Arc::ptr_eq(&active.worker, worker)) {
@@ -98,17 +129,19 @@ mod tests {
             })
         };
         let first = queue.start(start).unwrap();
-        queue.post_media(0x409, -1, -2);
+        queue.post_media(MediaPost::UnloadClass, -1, -2);
+        assert_eq!(queue.load_game(true, false), EE_TS_OK);
         assert_eq!(queue.barrier(&first), EE_TS_OK);
         queue.shutdown().unwrap();
         queue.shutdown().unwrap();
-        assert_eq!(queue.post(0x404, 1, 2), EE_TS_NOT_FOUND);
+        assert_eq!(queue.load_game(false, true), EE_TS_NOT_FOUND);
         let second = queue.start(start).unwrap();
         assert!(queue.remove(Arc::as_ptr(&first) as usize).is_none());
         assert_eq!(queue.barrier(&first), EE_TS_NOT_FOUND);
         assert_eq!(queue.barrier(&second), EE_TS_OK);
         for (id, a, b) in [
             (0x409, usize::MAX, usize::MAX - 1),
+            (0x402, 1, 0),
             (MESSAGE_QUEUE_DONE, 0, 0),
             (MESSAGE_QUIT, 0, 0),
             (MESSAGE_QUEUE_DONE, 0, 0),

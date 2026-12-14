@@ -629,7 +629,7 @@ fn load_unit_data(m: P) {
                     && crate::tech_tree::objects::class_at(hack as i64) != 0
                 {
                     crate::sim_world::shared().preload.post_media(
-                        if load { 0x404 } else { 0x409 },
+                        ee_sim::world::preload::MediaPost::class(load),
                         prts(world_player(i as i64)).mPlayerID as i32,
                         hack as i32,
                     );

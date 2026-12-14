@@ -28,8 +28,8 @@ use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
 use super::rast::{
-    frame_viewport, rast, scene, view_rectangle, world_render_terrain_mut, world_terrain, BLEND_INV_SRC_ALPHA,
-    BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL, CULL_NONE, Z_BUFFER_TEST_ONLY,
+    frame_viewport, rast, scene, world_render_terrain_mut, world_terrain, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA,
+    COMPARE_LESS_EQUAL, CULL_NONE, Z_BUFFER_TEST_ONLY,
 };
 use super::render_object::apply_lighting;
 use super::ro_raster::ee_gamecpp_ro_raster as raster;
@@ -64,7 +64,7 @@ pub fn ee_gamecpp_gu_frame_starting() {
 /// EEROUserInterface::SceneStarting: the z buffer cleared under the bottom-right panel, and under the unit panel when
 /// it is shown, so the world draws behind them (not with the free camera or in UI state 0x11).
 pub fn ee_gamecpp_gu_scene_starting() {
-    let zero = view_rectangle(frame_viewport());
+    let zero = frame_viewport().view_rectangle;
     if crate::sim_world::shared().camera.free()
         || super::records::with_main_form(|m| i64::from(m.mUIState)).unwrap_or(0) == GU_STATE_NO_PANELS
     {
@@ -512,7 +512,7 @@ pub(crate) fn te_terrain_ripple(ripple: (ee_render::renderer::terrain::Ripple, f
 #[cfg(not(test))]
 pub fn te_place_terrain() {
     use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
-    let viewport = *super::rast::frame_viewport_mut();
+    let viewport = super::rast::frame_viewport();
     let orthographic = orthographic();
     let fog = super::render_object::scene_fog();
     let lines: Vec<_> = super::ro_lists::lines_snapshot().into_iter().collect();
@@ -543,7 +543,7 @@ pub fn te_place_terrain() {
 #[cfg(not(test))]
 pub fn te_place_sky() {
     let (fade, cloud) = super::render_object::sky_lights();
-    let viewport = *super::rast::frame_viewport_mut();
+    let viewport = super::rast::frame_viewport();
     let orthographic = orthographic();
     ee_render::gx::ffi::with_renderer(|r| {
         if let Some(sky) = r.frame_mut().and_then(|f| f.sky.as_mut()) {

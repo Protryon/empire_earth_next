@@ -324,7 +324,7 @@ fn hud_reads_over_the_views() {
         );
         id
     });
-    let action = Box::new(5u32);
+    let action = Box::new(ee_sim::units::script::Action::new(5));
     ee_sim::world::game_hooks::with_world_mut(|w| {
         let citizen = w.units_mut().get_mut(citizen_id).unwrap();
         citizen.rts.mNext = Some(dead_id);

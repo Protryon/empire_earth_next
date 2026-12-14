@@ -10,22 +10,10 @@
 
 use std::sync::OnceLock;
 
-/// A graphic resource can be preloaded, unloaded, or released when its
-/// owning template is destroyed. Unloading alone does not release ownership.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FxMediaOp {
-    Load,
-    Unload,
-    Release,
-}
-
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
-    pub ee_units_uc_host: fn(crate::units::uc_class::UnitClassRequest) -> i64,
     pub ee_units_snd_play: fn(crate::units::audio::Command<'_>),
-    pub ee_units_uu_host_sound_view: fn([f32; 3]) -> crate::units::uu_world::SoundProjection,
-    pub ee_units_fx_media: fn(u64, FxMediaOp),
-    pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRef, bool) -> i32,
+    pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRequest) -> i32,
     pub ee_units_g_calamity_create: fn(crate::tech::calamity_record::ResolvedCast),
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction),
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)

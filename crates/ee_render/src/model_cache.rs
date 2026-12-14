@@ -651,17 +651,7 @@ impl PlacedModel {
     /// live model.
     pub fn visible(&self, viewport: &crate::geval::viewport::GeViewport, orthographic: bool) -> Option<bool> {
         let info = cache().info(self.model?)?;
-        let frame = &info.frames[self.frame as usize];
-        Some(crate::ge::physical::model_visible(
-            &self.location,
-            self.scale,
-            &frame.internal,
-            info.center,
-            frame.radius,
-            &frame.bbox,
-            viewport,
-            orthographic,
-        ))
+        Some(crate::ge::physical::frame_visible(&self.location, self.scale, &info, self.frame, viewport, orthographic))
     }
 }
 

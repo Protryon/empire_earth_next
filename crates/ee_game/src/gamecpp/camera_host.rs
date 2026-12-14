@@ -79,7 +79,7 @@ pub(super) fn unit_point(key: super::records::UnitKey) -> Ge3DPoint {
 
 /// `EEWorld::SetCameraTransformation`: the world's and the viewport's camera, unless a scenario camera move is
 /// running: the transformation, its view line, yaw and pitch.
-fn set_world_camera(view: &ee_base::math::types::GeTransformation) {
+fn set_world_camera(view: &ee_base::math::types::GeTransformation, vp: &mut ee_sim::geom::viewport::GeViewport) {
     let w = crate::gamecpp::records::g_rts();
     let manager = crate::gamecpp::records::g_fields().mScenarioManager as P;
     if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(manager as u64) {
@@ -93,10 +93,7 @@ fn set_world_camera(view: &ee_base::math::types::GeTransformation) {
     w.mLine.direction = direction;
     w.mCameraYaw = ee_base::math::um::um_arctan2(-direction.x, direction.y);
     w.mCameraPitch = ee_base::math::um::um_arccos(-direction.z) - 1.570_796_4_f32;
-    ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera(
-        super::records::ref_mut(super::rast::game_viewport()),
-        view,
-    );
+    ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera(vp, view);
 }
 
 /// `Update`: the camera's frame (ee_game app camera.rs over the host, camera_io.rs); when it moved, the view to the
@@ -117,8 +114,9 @@ pub fn ee_gamecpp_camera_update(camera: *mut c_void, elapsed: f32) {
             let r = ee_base::math::types::GeRectangle { bottom: size, left: -size, right: size, top: -size };
             ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle(vp, &r);
         }
-        set_world_camera(&super::records::ref_of(fields(c)).mView);
+        set_world_camera(&super::records::ref_of(fields(c)).mView, vp);
         ee_render::geval::viewport_ffi::ee_ge_viewport_set_field_of_view(vp, CAMERA_FIELD_OF_VIEW);
+        super::rast::publish_projection(vp);
         super::camera_io::with_camera(|f, h| camera::set_clipping_distances(f, h));
         if crate::rts::minimap::installed() {
             super::minimap::refresh_view();

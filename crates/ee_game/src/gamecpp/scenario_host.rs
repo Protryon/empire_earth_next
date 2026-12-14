@@ -191,11 +191,7 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
     }
     fn unload_media(player: u32, unit_class: i32) {
         let pl = g_player(player as usize);
-        ee_sim::units::host_fwd::player_class_media(
-            pl as u64,
-            unit_class,
-            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-        );
+        crate::gamecpp::player_class_media(pl, unit_class, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD);
     }
 }
 

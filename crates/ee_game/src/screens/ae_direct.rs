@@ -28,7 +28,10 @@ use ee_sim::world::game_hooks::area_records;
 
 /// An effect's `Dereference()`: at the last one, its destructor's body, then the object freed.
 pub(crate) fn effect_dereference(effect: usize) {
-    area_records().release(AreaEffectHandle::from_raw(effect).expect("live effect"));
+    area_records().release(
+        AreaEffectHandle::from_raw(effect).expect("live effect"),
+        crate::gamecpp::unit_media::ee_units_media_load,
+    );
 }
 
 /// `new EEAreaEffectTemplate`: the object (one reference), then its constructor's body.
@@ -44,7 +47,10 @@ pub(crate) fn aes_template_new() -> usize {
 
 /// `t->Dereference()`: at the last one, its destructor's body, then the object freed.
 pub(crate) fn ae_template_dereference(t: usize) {
-    area_records().release_template(AreaTemplateHandle::from_raw(t).expect("live template"));
+    area_records().release_template(
+        AreaTemplateHandle::from_raw(t).expect("live template"),
+        crate::gamecpp::unit_media::ee_units_media_load,
+    );
 }
 
 pub(crate) fn aet_set_effect(t: usize, effect: usize) {

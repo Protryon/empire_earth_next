@@ -3,9 +3,9 @@
 //! (`EEUnitAction.cpp` 0x22a509..0x22d95f: `EEGetScriptToken`, `EEStripScript`, `RegisterAll` for both tables,
 //! `GetActionID`/`GetTriggerID` and the names, `EELoadScript`, `AddTrigger`, `Link`, `GetScript`, `DeleteScripts`).
 //!
-//! An action is a Rust object at a stable address (`Box`, kept until `DeleteScripts`) whose first field is its id, the
-//! one member C++ reads (`EEUnitAction::mType`: a unit's `mCommand` points at it); its triggers are read by the AI step
-//! (ai.rs) straight from here. The script file's bytes come from the C++ (the data path's archive-aware `FindFile`).
+//! Scripts own boxed actions at stable addresses until teardown. A command handle
+//! identifies an action, not a pointer to a standalone action number. The caller
+//! provides the archive-aware script source.
 //!
 //! The parser is the original's, byte for byte: the comment strip and blank folding, the quote-aware tokens, the
 //! `anyof(`/`allof(` lists re-read with `", "` after rewinding the cursor, the `true(`/`false(` names cut as
@@ -54,16 +54,20 @@ pub struct Trigger {
     pub false_action: u64,
 }
 
-/// One action: its id first (C++ reads `mType` there), then its triggers.
-#[repr(C)]
+/// A script action and its triggers. No external layout is required.
 #[derive(Debug)]
 pub struct Action {
     pub kind: u32,
     pub triggers: Vec<Trigger>,
 }
 
+impl Action {
+    pub fn new(kind: u32) -> Self {
+        Self { kind, triggers: Vec::new() }
+    }
+}
 fn new_action(kind: i32) -> Box<Action> {
-    Box::new(Action { kind: kind as u32, triggers: Vec::new() })
+    Box::new(Action::new(kind as u32))
 }
 
 /// A script: its actions by id.
@@ -364,6 +368,11 @@ pub(crate) fn action_kind_in(scripts: &Scripts, action: u64) -> Option<u32> {
     scripts.by_action.get(&action).map(|(_, id)| *id as u32)
 }
 
+/// Resolve an optional unit command while its owning world is already borrowed.
+pub fn command_kind(world: &crate::World, command: Option<crate::ids::ActionHandle>) -> u32 {
+    action_kind_in(&world.scripts, crate::ids::ActionHandle::opt_u64(command)).unwrap_or(0)
+}
+
 /// The kind (`mType`) of a registered action handle (`None` for 0 or unknown).
 pub fn action_kind(action: u64) -> Option<u32> {
     if action == 0 {
@@ -547,6 +556,8 @@ mod tests {
         let idle = find_action(h, 5000);
         assert_eq!(action_kind(idle), Some(5000));
         crate::world::game_hooks::with_world(|world| {
+            assert_eq!(command_kind(world, crate::ids::ActionHandle::from_u64(idle)), 5000);
+            assert_eq!(command_kind(world, None), 0);
             let (view, ids) = trigger_view(world, idle, 0).unwrap();
             assert_eq!((view.true_action, view.any_of, ids.len()), (idle, 1, 1));
             assert!(trigger_view(world, idle, 1).is_none());

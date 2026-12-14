@@ -61,26 +61,26 @@ pub fn ee_units_snd_play(command: Command<'_>) {
     }
 }
 
-pub fn ee_units_fx_media(effect: u64, op: ee_sim::host::FxMediaOp) {
-    use ee_sim::host::FxMediaOp;
-    match op {
-        FxMediaOp::Load => {
-            effect_load(effect as usize, false);
+/// Loading a typed sample can fail. Unloading a graphic effect does not
+/// release the owning template's reference.
+pub fn ee_units_media_load(request: ee_sim::units::upgrade_media::MediaRequest) -> i32 {
+    use ee_sim::units::upgrade_media::MediaRequest;
+    match request {
+        MediaRequest::Object(handle, load) => media_load_inner(handle as usize, load),
+        MediaRequest::Sound(sound, true) => sound_load_media(sound.raw()),
+        MediaRequest::Sound(sound, false) => sound_unload_media(sound.raw()),
+        MediaRequest::Button(button, load) => super::db_media::button_media(button, load),
+        MediaRequest::Effect(handle, load) => {
+            if load {
+                effect_load(handle as usize, false);
+            } else {
+                effect_unload(handle as usize);
+            }
+            0
         }
-        FxMediaOp::Unload => {
-            effect_unload(effect as usize);
+        MediaRequest::ReleaseEffect(effect) => {
+            super::release_counted(effect.raw());
+            0
         }
-        FxMediaOp::Release => super::release_counted(effect as usize),
-    }
-}
-
-/// Resolve resources at the game boundary, preserving each loader's error convention.
-pub fn ee_units_media_load(media: ee_sim::units::upgrade_media::MediaRef, load: bool) -> i32 {
-    use ee_sim::units::upgrade_media::MediaRef;
-    match media {
-        MediaRef::Object(object) => media_load_inner(object as usize, load),
-        MediaRef::Sound(sound) if load => sound_load_media(sound.raw()),
-        MediaRef::Sound(sound) => sound_unload_media(sound.raw()),
-        MediaRef::Button(button) => super::db_media::button_media(button, load),
     }
 }
