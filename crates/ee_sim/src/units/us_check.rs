@@ -1,51 +1,22 @@
-//! TEST ONLY: the unit store's consistency check (the units' lane, round 8; was EEUnitStore.cpp `EEUnitStoreCheck`):
-//! the players' listed units, the unlisted units, the world's unit chain with the checksum's flags 1 and 2, the players'
-//! diplomacy tables and the stepped units' order against the store, the USCK record, and the stop on a difference.
-//! The world's objects are read by [`UsHost`] (the game's: cu_view.rs `us_view`, one statement each; units round 14: was C++);
-//! the store's checks are the Rust store's.
+//! Compare live player lists, the unit chain, diplomacy and update order
+//! with the store. Emit USCK and stop on divergence.
 
 use crate::app::capture_record::{flush, Record};
 use crate::units::store::{EeUnitRecord, EeUnitStoreCheck};
-
-// ---- the statements (`us_view`'s `op`; `a` an object, `b`, `c` values)
-/// `gWorld.mPlayers[b]`
-pub const EE_UNITS_US_PLAYER: i32 = 1;
-/// player `a`'s `mPlayerID`
-pub const EE_UNITS_US_PLAYER_ID: i32 = 2;
-/// `static_cast<RTSPlayer*>(` player `a)`
-pub const EE_UNITS_US_PLAYER_RTS: i32 = 3;
-/// player `a`'s `mFirstUnit`
-pub const EE_UNITS_US_FIRST_UNIT: i32 = 4;
-/// unit `a`'s `mNext`
-pub const EE_UNITS_US_NEXT_UNIT: i32 = 5;
-/// `Fill(` unit `a, b, ` player object `c, *out)`
-pub const EE_UNITS_US_FILL: i32 = 6;
-/// unit `a`'s `mPlayer` when it is an `EEUnit`, else NULL
-pub const EE_UNITS_US_UNIT_PLAYER: i32 = 7;
-/// `gWorld.mUnits.mFirst`
-pub const EE_UNITS_US_CHAIN_FIRST: i32 = 8;
-/// unit `a`'s `mTileNode->mNext`
-pub const EE_UNITS_US_CHAIN_NEXT: i32 = 9;
-/// unit `a`'s `mUnitID`
-pub const EE_UNITS_US_UNIT_ID: i32 = 10;
-/// unit `a`'s `GetChecksum(b)`
-pub const EE_UNITS_US_CHECKSUM: i32 = 11;
-/// `gWorld.GetNumUpdateUnits()`
-pub const EE_UNITS_US_ORDER_COUNT: i32 = 13;
-/// `gWorld.GetUpdateUnitID(b)`
-pub const EE_UNITS_US_ORDER_ID: i32 = 14;
-/// `gPhysics != NULL ? gPhysics->mNumTicksDone : 0`
-pub const EE_UNITS_US_TICK: i32 = 15;
-/// `exit(3)`
-pub const EE_UNITS_US_EXIT: i32 = 16;
+use crate::units::us_fill::Roster;
 
 /// "USCK", as `EE_COMBAT_TAG` builds it (the first letter in the low byte)
 pub const USCK: u32 = u32::from_le_bytes(*b"USCK");
 
 /// The world's objects and the store's checks.
-pub trait UsHost {
-    /// one statement (`EE_UNITS_US_*`); `out` the record it writes
-    fn us(&mut self, op: i32, a: u64, b: i64, c: u64, out: Option<&mut EeUnitRecord>) -> i64;
+trait UsHost {
+    fn roster(&mut self, slot: usize) -> Option<Roster>;
+    fn live_record(&mut self, unit: u64, list: Option<(u32, u64)>) -> (EeUnitRecord, u64);
+    fn chain_first(&mut self) -> u64;
+    fn chain_entry(&mut self, unit: u64) -> (u32, [u32; 2], u64);
+    fn update_order(&mut self) -> Vec<u32>;
+    fn tick(&mut self) -> u32;
+    fn stop(&mut self);
     /// `ee_units_store_check`
     fn store_check(&mut self, objects: &[EeUnitRecord]) -> EeUnitStoreCheck;
     /// `ee_units_store_unlisted`
@@ -66,51 +37,24 @@ pub trait UsHost {
     fn record(&mut self, r: &Record);
 }
 
-fn fill<H: UsHost + ?Sized>(h: &mut H, unit: u64, owner: u32, player: u64) -> EeUnitRecord {
-    let mut r = EeUnitRecord::default();
-    h.us(EE_UNITS_US_FILL, unit, i64::from(owner), player, Some(&mut r));
-    r
-}
-
-/// A unit's record with its own player as the list's (`thePlayer != NULL ? thePlayer->mPlayerID : 0`).
-fn fill_own<H: UsHost + ?Sized>(h: &mut H, unit: u64) -> EeUnitRecord {
-    let player = h.us(EE_UNITS_US_UNIT_PLAYER, unit, 0, 0, None) as u64;
-    let (owner, object) = if player != 0 {
-        (
-            h.us(EE_UNITS_US_PLAYER_ID, player, 0, 0, None) as u32,
-            h.us(EE_UNITS_US_PLAYER_RTS, player, 0, 0, None) as u64,
-        )
-    } else {
-        (0, 0)
-    };
-    fill(h, unit, owner, object)
-}
-
 /// `EEUnitStoreCheck(where)`: the listed units' count; a difference reports and stops the process (exit 3).
-pub fn check<H: UsHost + ?Sized>(h: &mut H, at: u64) -> u64 {
+fn check<H: UsHost + ?Sized>(h: &mut H, at: u64) -> u64 {
     let mut objects = Vec::new();
-    let mut listed: u64 = 0;
-    for i in 0..17 {
-        let player = h.us(EE_UNITS_US_PLAYER, 0, i, 0, None) as u64;
-        if player == 0 {
-            continue;
-        }
-        let mut count = 0;
-        let mut unit = h.us(EE_UNITS_US_FIRST_UNIT, player, 0, 0, None) as u64;
+    for i in 0..crate::units::players::EE_UNITS_PLAYER_COUNT {
+        let Some(list) = h.roster(i) else { continue };
+        let mut unit = list.first;
         while unit != 0 {
-            let owner = h.us(EE_UNITS_US_PLAYER_ID, player, 0, 0, None) as u32;
-            let object = h.us(EE_UNITS_US_PLAYER_RTS, player, 0, 0, None) as u64;
-            objects.push(fill(h, unit, owner, object));
-            count += 1;
-            unit = h.us(EE_UNITS_US_NEXT_UNIT, unit, 0, 0, None) as u64;
+            let (record, next) = h.live_record(unit, Some((list.owner, list.player)));
+            objects.push(record);
+            unit = next;
         }
-        listed += count;
     }
+    let listed = objects.len() as u64;
     let mut check = h.store_check(&objects);
     // the unlisted units' records (the shots, a scenario's path points) against their objects; a difference counts
     // like a field's (the compared count stays the listed units', so the USCK record is unchanged while there is none)
     let unlisted = h.store_unlisted();
-    let records: Vec<EeUnitRecord> = unlisted.iter().map(|&u| fill_own(h, u)).collect();
+    let records: Vec<EeUnitRecord> = unlisted.iter().map(|&u| h.live_record(u, None).0).collect();
     let unlisted_bad = h.store_check_unlisted(&records, &mut check);
     if unlisted_bad != 0 {
         eprintln!("EE-UNIT-STORE: {} of the {} unlisted units differ from the store", unlisted_bad, unlisted.len());
@@ -123,13 +67,14 @@ pub fn check<H: UsHost + ?Sized>(h: &mut H, at: u64) -> u64 {
     let mut chain_objects = Vec::new();
     let mut flag1: u32 = 0;
     let mut flag2: u32 = 0;
-    let mut unit = h.us(EE_UNITS_US_CHAIN_FIRST, 0, 0, 0, None) as u64;
+    let mut unit = h.chain_first();
     while unit != 0 {
-        chain_ids.push(h.us(EE_UNITS_US_UNIT_ID, unit, 0, 0, None) as u32);
+        let (id, flags, next) = h.chain_entry(unit);
+        chain_ids.push(id);
         chain_objects.push(unit);
-        flag1 = flag1.wrapping_add(h.us(EE_UNITS_US_CHECKSUM, unit, 1, 0, None) as u32);
-        flag2 = flag2.wrapping_add(h.us(EE_UNITS_US_CHECKSUM, unit, 2, 0, None) as u32);
-        unit = h.us(EE_UNITS_US_CHAIN_NEXT, unit, 0, 0, None) as u64;
+        flag1 = flag1.wrapping_add(flags[0]);
+        flag2 = flag2.wrapping_add(flags[1]);
+        unit = next;
     }
     let off_map = h.store_check_on_map(&chain_ids, &chain_objects);
     let (store1, store2) = h.store_checksum_flags();
@@ -151,14 +96,11 @@ pub fn check<H: UsHost + ?Sized>(h: &mut H, at: u64) -> u64 {
     let mut player_objects = Vec::new();
     let mut player_ids = Vec::new();
     let mut enemies = Vec::new();
-    for i in 0..17 {
-        let player = h.us(EE_UNITS_US_PLAYER, 0, i, 0, None) as u64;
-        if player == 0 {
-            continue;
-        }
-        player_objects.push(h.us(EE_UNITS_US_PLAYER_RTS, player, 0, 0, None) as u64);
-        player_ids.push(h.us(EE_UNITS_US_PLAYER_ID, player, 0, 0, None) as u32);
-        enemies.extend_from_slice(&crate::units::us_fill::enemy_words(h, player));
+    for i in 0..crate::units::players::EE_UNITS_PLAYER_COUNT {
+        let Some(list) = h.roster(i) else { continue };
+        player_objects.push(list.player);
+        player_ids.push(list.owner);
+        enemies.extend_from_slice(&list.enemies);
     }
     let differ = h.player_check(&player_objects, &player_ids, &enemies);
     if differ != 0 {
@@ -170,9 +112,7 @@ pub fn check<H: UsHost + ?Sized>(h: &mut H, at: u64) -> u64 {
         check.mismatches = check.mismatches.wrapping_add(differ);
     }
     // the stepped units' deque against the Rust list (order.rs), in order; a difference counts like a field's
-    let order_count = h.us(EE_UNITS_US_ORDER_COUNT, 0, 0, 0, None) as usize;
-    let order_ids: Vec<u32> =
-        (0..order_count).map(|i| h.us(EE_UNITS_US_ORDER_ID, 0, i as i64, 0, None) as u32).collect();
+    let order_ids = h.update_order();
     let (order_at, unrecorded) = h.order_check(&order_ids);
     if order_at != 0 {
         let rust_count = h.order_count();
@@ -185,7 +125,7 @@ pub fn check<H: UsHost + ?Sized>(h: &mut H, at: u64) -> u64 {
         check.mismatches = check.mismatches.wrapping_add(1);
     }
     if let Some(unrecorded) = unrecorded {
-        let tick = h.us(EE_UNITS_US_TICK, 0, 0, 0, None) as u32;
+        let tick = h.tick();
         eprintln!(
             "EE-UNIT-ORDER: {} stepped units without a store record at {} (tick {})",
             unrecorded, at as u32, tick
@@ -202,7 +142,7 @@ pub fn check<H: UsHost + ?Sized>(h: &mut H, at: u64) -> u64 {
             check.mismatches, check.compared, check.records, at as u32, check.first_id, check.first_field
         );
         flush();
-        h.us(EE_UNITS_US_EXIT, 0, 0, 0, None);
+        h.stop();
     }
     listed
 }
@@ -213,12 +153,45 @@ pub mod game {
     use crate::units::ffi::*;
     use crate::units::players::check_players;
 
-    /// the game's host (us_fill.rs's too)
-    pub(crate) struct Game;
+    struct Game;
 
     impl UsHost for Game {
-        fn us(&mut self, op: i32, a: u64, b: i64, c: u64, out: Option<&mut EeUnitRecord>) -> i64 {
-            crate::units::cu_view::us_view(op, a, b, c, out).unwrap_or(0)
+        fn roster(&mut self, slot: usize) -> Option<Roster> {
+            let id = crate::ids::PlayerId::from_index(slot)?;
+            crate::world::game_hooks::with_world(|w| w.player(id).map(Roster::read))
+        }
+        fn live_record(&mut self, unit: u64, list: Option<(u32, u64)>) -> (EeUnitRecord, u64) {
+            crate::units::us_fill::game::checked_record(unit, list)
+        }
+        fn chain_first(&mut self) -> u64 {
+            crate::world::game_hooks::world_units_first()
+        }
+        fn chain_entry(&mut self, unit: u64) -> (u32, [u32; 2], u64) {
+            use crate::units::rec;
+            let (id, kind) = rec::with_unit(unit, |u| (u.rts.mUnitID, u.rts.mObjectKind.mValue)).unwrap_or_default();
+            // Checksum callbacks can read the World. Drop the unit borrow first,
+            // and follow the link only once both checksums have been computed.
+            let flags = if kind >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                [1, 2].map(|flag| {
+                    crate::units::cu_life::get_checksum(&mut crate::units::cu_body::game::Game::default(), unit, flag)
+                        as u32
+                })
+            } else {
+                [0; 2]
+            };
+            let next = rec::with_world_unit(unit, crate::units::us_fill::tile_link)
+                .flatten()
+                .map_or(0, |link| link.next as u64);
+            (id, flags, next)
+        }
+        fn update_order(&mut self) -> Vec<u32> {
+            crate::app::active_ffi::active_list(0)
+        }
+        fn tick(&mut self) -> u32 {
+            crate::units::rec::current_tick().number
+        }
+        fn stop(&mut self) {
+            std::process::exit(3)
         }
         fn store_check(&mut self, objects: &[EeUnitRecord]) -> EeUnitStoreCheck {
             store_check(objects)
