@@ -1,6 +1,25 @@
 use std::collections::VecDeque;
 
 use super::*;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trace {
+    ConstructionPush,
+    HerdsResize,
+    OffmapResize,
+    PatrolClear,
+    PatrolSave,
+    SetGoalCounter,
+    StorePlayerTable,
+    TechDelete,
+    UnitLoad,
+    UnitSave,
+    UnitStandin,
+    UpgradeDummyDelete,
+    UpgradeDummyNew,
+    UpgradeLoad,
+    WonderPush,
+    WondersClear,
+}
 
 /// One value in the mock file: the primitives by their overload, a C++ part's record by its name and index.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,7 +39,7 @@ struct Mock {
     input: VecDeque<Tok>,
     reads_tried: usize,
     /// the load's object operations and pushes, in order
-    log: Vec<(i32, u32, i64)>,
+    log: Vec<(Trace, u32, i64)>,
     // the save's C++ parts
     upgrades: Vec<bool>,
     patrols: Vec<u8>,
@@ -53,213 +72,258 @@ impl Mock {
 }
 
 impl PlayerSaveHost for Mock {
-    fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        match op {
-            // `long` and `unsigned long` are the same 4 bytes in the file (the save writes mNumCapitols as a long,
-            // the load reads it as an unsigned long)
-            EE_UNITS_PLAYER_SAVE_READ_ULONG => match self.read() {
-                Some(Tok::U(v) | Tok::L(v)) => {
-                    io.i = v;
-                    0
-                }
-                Some(t) => panic!("ulong: read {t:?}"),
-                None => 5,
-            },
-            EE_UNITS_PLAYER_SAVE_READ_LONG => match self.read() {
-                Some(Tok::L(v) | Tok::U(v)) => {
-                    io.i = v;
-                    0
-                }
-                Some(t) => panic!("long: read {t:?}"),
-                None => 5,
-            },
-            EE_UNITS_PLAYER_SAVE_READ_FLOAT => match self.read() {
-                Some(Tok::F(v)) => {
-                    io.f = f32::from_bits(v);
-                    0
-                }
-                Some(t) => panic!("float: read {t:?}"),
-                None => 5,
-            },
-            EE_UNITS_PLAYER_SAVE_READ_BOOL => match self.read() {
-                Some(Tok::B(v)) => {
-                    io.b = u8::from(v);
-                    0
-                }
-                Some(t) => panic!("bool: read {t:?}"),
-                None => 5,
-            },
-            EE_UNITS_PLAYER_SAVE_WRITE_ULONG => {
-                self.out.push(Tok::U(io.i));
-                0
+    fn read_ulong(&mut self, v: &mut u32) -> i32 {
+        match self.read() {
+            Some(Tok::U(x) | Tok::L(x)) => {
+                *v = x as u32;
+                OK
             }
-            EE_UNITS_PLAYER_SAVE_WRITE_LONG => {
-                self.out.push(Tok::L(io.i));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_WRITE_FLOAT => {
-                self.out.push(Tok::F(io.f.to_bits()));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_WRITE_BOOL => {
-                self.out.push(Tok::B(io.b != 0));
-                0
-            }
-            // the load
-            EE_UNITS_PLAYER_SAVE_UPGRADE_LOAD => {
-                self.log.push((op, index, io.i));
-                self.obj("upgrade", io.i)
-            }
-            EE_UNITS_PLAYER_SAVE_TECH_LOAD => self.obj("tech", 0),
-            EE_UNITS_PLAYER_SAVE_PATROL_LOAD => self.obj("patrol", -1),
-            EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_LOAD => self.obj("saved groups", 0),
-            EE_UNITS_PLAYER_SAVE_RTS_LOAD => self.obj("rts", 0),
-            EE_UNITS_PLAYER_SAVE_AIR_LOAD => self.obj("air", i64::from(index)),
-            EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD => self.obj("active", 0),
-            EE_UNITS_PLAYER_SAVE_CIV_LOAD => self.obj("civ", 0),
-            EE_UNITS_PLAYER_SAVE_GROUP_LOAD => self.obj("group", i64::from(index)),
-            EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD => self.obj("civ file", 0),
-            EE_UNITS_PLAYER_SAVE_QUEUED_FLOAT => {
-                if !self.queued_loaded.iter().any(|e| e.0 == io.i) {
-                    self.queued_loaded.push((io.i, 0.0));
-                }
-                io.f = self.queued_loaded.iter().find(|e| e.0 == io.i).unwrap().1;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_QUEUED_SET_FLOAT => {
-                self.queued_loaded.iter_mut().find(|e| e.0 == io.i).unwrap().1 = io.f;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_LOAD => self.obj("queued list", io.i),
-            EE_UNITS_PLAYER_SAVE_HERD_LOAD => self.obj("herd", i64::from(index)),
-            EE_UNITS_PLAYER_SAVE_EVENTS_LOAD => self.obj("events", 0),
-            EE_UNITS_PLAYER_SAVE_OFFMAP_LOAD => self.obj("off map", i64::from(index)),
-            EE_UNITS_PLAYER_SAVE_UPGRADE_DUMMY_NEW
-            | EE_UNITS_PLAYER_SAVE_UPGRADE_DUMMY_DELETE
-            | EE_UNITS_PLAYER_SAVE_SET_GOAL_COUNTER
-            | EE_UNITS_PLAYER_SAVE_TECH_DELETE
-            | EE_UNITS_PLAYER_SAVE_PATROL_CLEAR
-            | EE_UNITS_PLAYER_SAVE_STORE_PLAYER_TABLE
-            | EE_UNITS_PLAYER_SAVE_CONSTRUCTION_PUSH
-            | EE_UNITS_PLAYER_SAVE_HERDS_RESIZE
-            | EE_UNITS_PLAYER_SAVE_OFFMAP_RESIZE
-            | EE_UNITS_PLAYER_SAVE_WONDER_PUSH
-            | EE_UNITS_PLAYER_SAVE_WONDERS_CLEAR => {
-                self.log.push((op, index, io.i));
-                0
-            }
-            // the save
-            EE_UNITS_PLAYER_SAVE_UPGRADE_SLOTS => {
-                io.i = self.upgrades.len() as i64;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_UPGRADE_PRESENT => i32::from(self.upgrades[index as usize]),
-            EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE => {
-                self.out.push(Tok::Obj("upgrade", i64::from(index)));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_RTS_SAVE => {
-                self.out.push(Tok::Obj("rts", 0));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_GOAL_COUNTER => {
-                io.i = self.goal_counter;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_TECH_PRESENT => i32::from(self.tech),
-            EE_UNITS_PLAYER_SAVE_TECH_SAVE => {
-                if self.tech {
-                    self.out.push(Tok::Obj("tech", 0));
-                }
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_PATROL_SLOTS => {
-                io.i = self.patrols.len() as i64;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_PATROL_KIND => i32::from(self.patrols[index as usize]),
-            EE_UNITS_PLAYER_SAVE_PATROL_SAVE => {
-                self.log.push((op, index, 0));
-                self.out.push(Tok::Obj("patrol", -1));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_SAVE => {
-                self.out.push(Tok::Obj("saved groups", 0));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_AIR_SAVE => {
-                self.out.push(Tok::Obj("air", i64::from(index)));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE => {
-                self.out.push(Tok::Obj("active", 0));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_CIV_SAVE => {
-                self.out.push(Tok::Obj("civ", 0));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_GROUP_SAVE => {
-                self.out.push(Tok::Obj("group", i64::from(index)));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE => {
-                self.out.push(Tok::Obj("civ file", 0));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_QUEUED_COUNT => {
-                io.i = self.queued.len() as i64;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_QUEUED_ENTRY => {
-                (io.i, io.f) = self.queued[index as usize];
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_SAVE => {
-                self.out.push(Tok::Obj("queued list", self.queued[index as usize].0));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_CONSTRUCTION_COUNT => {
-                io.i = self.constructions.len() as i64;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_CONSTRUCTION_ID => {
-                io.i = self.constructions[index as usize];
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_HERD_COUNT => {
-                io.i = self.herds as i64;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_HERD_SAVE => {
-                self.out.push(Tok::Obj("herd", i64::from(index)));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_EVENTS_SAVE => {
-                self.out.push(Tok::Obj("events", 0));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_OFFMAP_COUNT => {
-                io.i = self.offmap as i64;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_OFFMAP_SAVE => {
-                self.out.push(Tok::Obj("off map", i64::from(index)));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_WONDER_COUNT => {
-                io.i = self.wonders.len() as i64;
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_WONDER_ID => {
-                io.i = self.wonders[index as usize];
-                0
-            }
-            _ => panic!("op {op}"),
+            Some(t) => panic!("wrong token {t:?}"),
+            None => 5,
         }
     }
+    fn write_ulong(&mut self, v: u32) -> i32 {
+        self.out.push(Tok::U(i64::from(v)));
+        OK
+    }
+    fn read_long(&mut self, v: &mut i32) -> i32 {
+        match self.read() {
+            Some(Tok::U(x) | Tok::L(x)) => {
+                *v = x as i32;
+                OK
+            }
+            Some(t) => panic!("wrong token {t:?}"),
+            None => 5,
+        }
+    }
+    fn write_long(&mut self, v: i32) -> i32 {
+        self.out.push(Tok::L(i64::from(v)));
+        OK
+    }
+    fn read_float(&mut self, v: &mut f32) -> i32 {
+        match self.read() {
+            Some(Tok::F(x)) => {
+                *v = f32::from_bits(x);
+                OK
+            }
+            Some(t) => panic!("wrong token {t:?}"),
+            None => 5,
+        }
+    }
+    fn write_float(&mut self, v: f32) -> i32 {
+        self.out.push(Tok::F(v.to_bits()));
+        OK
+    }
+    fn read_bool(&mut self, v: &mut bool) -> i32 {
+        match self.read() {
+            Some(Tok::B(x)) => {
+                *v = x;
+                OK
+            }
+            Some(t) => panic!("wrong token {t:?}"),
+            None => 5,
+        }
+    }
+    fn write_bool(&mut self, v: bool) -> i32 {
+        self.out.push(Tok::B(v));
+        OK
+    }
 }
-
+impl PlayerArchive for Mock {
+    fn load_saved_groups(&mut self) -> i32 {
+        self.obj("saved groups", 0)
+    }
+    fn save_saved_groups(&mut self) -> i32 {
+        self.out.push(Tok::Obj("saved groups", 0));
+        OK
+    }
+    fn load_rts(&mut self) -> i32 {
+        self.obj("rts", 0)
+    }
+    fn save_rts(&mut self) -> i32 {
+        self.out.push(Tok::Obj("rts", 0));
+        OK
+    }
+    fn load_air(&mut self, index: u32) -> i32 {
+        self.obj("air", i64::from(index))
+    }
+    fn save_air(&mut self, index: u32) -> i32 {
+        self.out.push(Tok::Obj("air", i64::from(index)));
+        OK
+    }
+    fn load_active(&mut self) -> i32 {
+        self.obj("active", 0)
+    }
+    fn save_active(&mut self) -> i32 {
+        self.out.push(Tok::Obj("active", 0));
+        OK
+    }
+    fn load_civ(&mut self) -> i32 {
+        self.obj("civ", 0)
+    }
+    fn save_civ(&mut self) -> i32 {
+        self.out.push(Tok::Obj("civ", 0));
+        OK
+    }
+    fn load_group(&mut self, index: u32) -> i32 {
+        self.obj("group", i64::from(index))
+    }
+    fn save_group(&mut self, index: u32) -> i32 {
+        self.out.push(Tok::Obj("group", i64::from(index)));
+        OK
+    }
+    fn load_civfile(&mut self) -> i32 {
+        self.obj("civ file", 0)
+    }
+    fn save_civfile(&mut self) -> i32 {
+        self.out.push(Tok::Obj("civ file", 0));
+        OK
+    }
+    fn load_events(&mut self) -> i32 {
+        self.obj("events", 0)
+    }
+    fn save_events(&mut self) -> i32 {
+        self.out.push(Tok::Obj("events", 0));
+        OK
+    }
+    fn load_herd(&mut self, index: u32) -> i32 {
+        self.obj("herd", i64::from(index))
+    }
+    fn save_herd(&mut self, index: u32) -> i32 {
+        self.out.push(Tok::Obj("herd", i64::from(index)));
+        OK
+    }
+    fn load_offmap(&mut self, index: u32) -> i32 {
+        self.obj("off map", i64::from(index))
+    }
+    fn save_offmap(&mut self, index: u32) -> i32 {
+        self.out.push(Tok::Obj("off map", i64::from(index)));
+        OK
+    }
+    fn begin_upgrades(&mut self, line: u32) {
+        self.log.push((Trace::UpgradeDummyNew, line, 0));
+    }
+    fn end_upgrades(&mut self) {
+        self.log.push((Trace::UpgradeDummyDelete, 0, 0));
+    }
+    fn load_upgrade(&mut self, index: u32) -> i32 {
+        self.log.push((Trace::UpgradeLoad, 0, i64::from(index)));
+        self.obj("upgrade", i64::from(index))
+    }
+    fn upgrade_slots(&mut self) -> usize {
+        self.upgrades.len()
+    }
+    fn has_upgrade(&mut self, index: u32) -> bool {
+        self.upgrades[index as usize]
+    }
+    fn save_upgrade(&mut self, index: u32) -> i32 {
+        self.out.push(Tok::Obj("upgrade", i64::from(index)));
+        OK
+    }
+    fn set_goal_counter(&mut self, value: u32) {
+        self.log.push((Trace::SetGoalCounter, 0, value as i64));
+    }
+    fn goal_counter(&mut self) -> u32 {
+        self.goal_counter as u32
+    }
+    fn delete_tech(&mut self) {
+        self.log.push((Trace::TechDelete, 0, 0));
+    }
+    fn has_tech(&mut self) -> bool {
+        self.tech
+    }
+    fn load_tech(&mut self) -> i32 {
+        self.obj("tech", 0)
+    }
+    fn save_tech(&mut self) -> i32 {
+        if self.tech {
+            self.out.push(Tok::Obj("tech", 0));
+        }
+        OK
+    }
+    fn store_player_table(&mut self) {
+        self.log.push((Trace::StorePlayerTable, 0, 0));
+    }
+    fn clear_patrols(&mut self) {
+        self.log.push((Trace::PatrolClear, 0, 0));
+    }
+    fn load_patrol(&mut self) -> i32 {
+        self.obj("patrol", -1)
+    }
+    fn patrol_kind(&mut self, index: u32) -> Option<Patrol> {
+        match self.patrols[index as usize] {
+            0 => None,
+            1 => Some(Patrol::Town),
+            _ => Some(Patrol::Regular),
+        }
+    }
+    fn save_patrol(&mut self, index: u32) -> i32 {
+        self.log.push((Trace::PatrolSave, index, 0));
+        self.out.push(Tok::Obj("patrol", -1));
+        OK
+    }
+    fn patrol_slots(&mut self) -> u32 {
+        self.patrols.len() as u32
+    }
+    fn construction_count(&mut self) -> u32 {
+        self.constructions.len() as u32
+    }
+    fn wonder_count(&mut self) -> u32 {
+        self.wonders.len() as u32
+    }
+    fn herd_count(&mut self) -> u32 {
+        self.herds as u32
+    }
+    fn construction_id(&mut self, index: u32) -> u32 {
+        self.constructions[index as usize] as u32
+    }
+    fn push_construction(&mut self, value: i32) {
+        self.log.push((Trace::ConstructionPush, 0, value as i64));
+    }
+    fn wonder_id(&mut self, index: u32) -> u32 {
+        self.wonders[index as usize] as u32
+    }
+    fn push_wonder(&mut self, value: i32) {
+        self.log.push((Trace::WonderPush, 0, value as i64));
+    }
+    fn clear_wonders(&mut self) {
+        self.log.push((Trace::WondersClear, 0, 0));
+    }
+    fn resize_herds(&mut self, value: u32) {
+        self.log.push((Trace::HerdsResize, 0, value as i64));
+    }
+    fn resize_off_map(&mut self, value: u32) {
+        self.log.push((Trace::OffmapResize, 0, value as i64));
+    }
+    fn offmap_count(&mut self) -> u32 {
+        self.offmap as u32
+    }
+    fn load_queue(&mut self, id: u32) -> i32 {
+        let id = i64::from(id);
+        if !self.queued_loaded.iter().any(|e| e.0 == id) {
+            self.queued_loaded.push((id, 0.0));
+        }
+        let idx = self.queued_loaded.iter().position(|e| e.0 == id).unwrap();
+        let mut first = self.queued_loaded[idx].1;
+        let r = self.read_float(&mut first);
+        self.queued_loaded[idx].1 = first;
+        if r != OK {
+            return r;
+        }
+        self.obj("queued list", id)
+    }
+    fn queue_len(&mut self) -> u32 {
+        self.queued.len() as u32
+    }
+    fn queue_entry(&mut self, index: u32) -> (u32, f32) {
+        let (id, value) = self.queued[index as usize];
+        (id as u32, value)
+    }
+    fn save_queue_list(&mut self, index: u32) -> i32 {
+        self.out.push(Tok::Obj("queued list", self.queued[index as usize].0));
+        OK
+    }
+}
 /// A record with every field distinct.
 fn sample() -> EeUnitsPlayerSaved {
     let mut s = EeUnitsPlayerSaved::default();
@@ -351,7 +415,7 @@ fn save_writes_the_original_order() {
     head.extend([u(3), Tok::Obj("patrol", -1), Tok::Obj("patrol", -1), Tok::Obj("patrol", -1)]);
     head.extend([Tok::Obj("saved groups", 0), Tok::L(61), Tok::L(59)]);
     assert_eq!(&file[..head.len()], &head[..]);
-    let patrols: Vec<u32> = h.log.iter().filter(|e| e.0 == EE_UNITS_PLAYER_SAVE_PATROL_SAVE).map(|e| e.1).collect();
+    let patrols: Vec<u32> = h.log.iter().filter(|e| e.0 == Trace::PatrolSave).map(|e| e.1).collect();
     assert_eq!(patrols, [0, 1, 3]);
     // the tail: off map, wonders, the free units, the trade and refunds, the vital buildings, the interval
     let mut tail = vec![u(1), Tok::Obj("off map", 0), u(2), u(71), u(72), u(7)];
@@ -386,7 +450,7 @@ fn save_writes_the_original_order() {
 #[test]
 fn an_old_save_leaves_the_towns_patrols_out_and_writes_backwards() {
     let (file, h) = saved(0, 253, &sample());
-    let patrols: Vec<u32> = h.log.iter().filter(|e| e.0 == EE_UNITS_PLAYER_SAVE_PATROL_SAVE).map(|e| e.1).collect();
+    let patrols: Vec<u32> = h.log.iter().filter(|e| e.0 == Trace::PatrolSave).map(|e| e.1).collect();
     assert_eq!(patrols, [3, 0]);
     let caps = file.iter().position(|x| *x == Tok::L(-306)).unwrap();
     assert_eq!(file[caps + 1], Tok::U(2));
@@ -402,21 +466,21 @@ fn load_reads_back_what_save_wrote() {
     // mNumCapitols is read and dropped
     assert_eq!(got, EeUnitsPlayerSaved { mNumCapitols: 0, ..record });
     assert_eq!(h.queued_loaded, [(5, 0.5), (9, 2.0)]);
-    let pushes = |op: i32| -> Vec<i64> { h.log.iter().filter(|e| e.0 == op).map(|e| e.2).collect() };
-    assert_eq!(pushes(EE_UNITS_PLAYER_SAVE_UPGRADE_LOAD), [0, 2, 3]);
-    assert_eq!(pushes(EE_UNITS_PLAYER_SAVE_SET_GOAL_COUNTER), [4242]);
-    assert_eq!(pushes(EE_UNITS_PLAYER_SAVE_CONSTRUCTION_PUSH), [31, 33]);
-    assert_eq!(pushes(EE_UNITS_PLAYER_SAVE_HERDS_RESIZE), [2]);
-    assert_eq!(pushes(EE_UNITS_PLAYER_SAVE_OFFMAP_RESIZE), [1]);
-    assert_eq!(pushes(EE_UNITS_PLAYER_SAVE_WONDER_PUSH), [71, 72]);
-    assert!(pushes(EE_UNITS_PLAYER_SAVE_WONDERS_CLEAR).is_empty());
-    assert_eq!(pushes(EE_UNITS_PLAYER_SAVE_PATROL_CLEAR).len(), 1);
+    let pushes = |op: Trace| -> Vec<i64> { h.log.iter().filter(|e| e.0 == op).map(|e| e.2).collect() };
+    assert_eq!(pushes(Trace::UpgradeLoad), [0, 2, 3]);
+    assert_eq!(pushes(Trace::SetGoalCounter), [4242]);
+    assert_eq!(pushes(Trace::ConstructionPush), [31, 33]);
+    assert_eq!(pushes(Trace::HerdsResize), [2]);
+    assert_eq!(pushes(Trace::OffmapResize), [1]);
+    assert_eq!(pushes(Trace::WonderPush), [71, 72]);
+    assert!(pushes(Trace::WondersClear).is_empty());
+    assert_eq!(pushes(Trace::PatrolClear).len(), 1);
     // the diplomacy table goes to the store after the enemies, the tech tree is dropped before its read
-    let order: Vec<i32> = h.log.iter().map(|e| e.0).collect();
-    let pos = |op: i32| order.iter().position(|&o| o == op).unwrap();
-    assert!(pos(EE_UNITS_PLAYER_SAVE_UPGRADE_DUMMY_NEW) < pos(EE_UNITS_PLAYER_SAVE_UPGRADE_LOAD));
-    assert!(pos(EE_UNITS_PLAYER_SAVE_UPGRADE_DUMMY_DELETE) < pos(EE_UNITS_PLAYER_SAVE_TECH_DELETE));
-    assert!(pos(EE_UNITS_PLAYER_SAVE_STORE_PLAYER_TABLE) < pos(EE_UNITS_PLAYER_SAVE_CONSTRUCTION_PUSH));
+    let order: Vec<Trace> = h.log.iter().map(|e| e.0).collect();
+    let pos = |op: Trace| order.iter().position(|&o| o == op).unwrap();
+    assert!(pos(Trace::UpgradeDummyNew) < pos(Trace::UpgradeLoad));
+    assert!(pos(Trace::UpgradeDummyDelete) < pos(Trace::TechDelete));
+    assert!(pos(Trace::StorePlayerTable) < pos(Trace::ConstructionPush));
 }
 
 #[test]
@@ -427,9 +491,9 @@ fn each_era_stops_where_its_body_ended() {
         [(0xd6, 4282, false), (0xe0, 4610, false), (0xe1, 4960, true), (0xe7, 4960, false), (0xe8, 5331, false)]
     {
         let (_, got, h) = loaded(0, minor, &file, EeUnitsPlayerSaved { mFreeUnitCounter: 99, ..Default::default() });
-        let dummy = h.log.iter().find(|e| e.0 == EE_UNITS_PLAYER_SAVE_UPGRADE_DUMMY_NEW).unwrap();
+        let dummy = h.log.iter().find(|e| e.0 == Trace::UpgradeDummyNew).unwrap();
         assert_eq!(dummy.1, line, "minor {minor:#x}: the era's assertion line");
-        assert_eq!(h.log.iter().any(|e| e.0 == EE_UNITS_PLAYER_SAVE_WONDERS_CLEAR), clear, "minor {minor:#x}");
+        assert_eq!(h.log.iter().any(|e| e.0 == Trace::WondersClear), clear, "minor {minor:#x}");
         assert_eq!(got.mFreeUnitCounter, if minor == 0xe8 { 0 } else { 99 }, "minor {minor:#x}");
         left.push(h.input.len());
     }
@@ -458,7 +522,7 @@ fn a_short_file_keeps_the_old_values_and_the_ignored_results() {
     // the upgrades' count and version, the goal counter, the tech flag, the saved groups, the population, the
     // end-of-game count, and era 4's free-unit counter: the reads the original makes whatever came before
     assert_eq!(h.reads_tried, 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1);
-    assert!(h.log.iter().any(|e| e.0 == EE_UNITS_PLAYER_SAVE_STORE_PLAYER_TABLE));
+    assert!(h.log.iter().any(|e| e.0 == Trace::StorePlayerTable));
 }
 
 #[test]
@@ -500,48 +564,72 @@ struct UnitIo {
     out: Vec<i64>,
     fits: bool,
     kind: (i64, bool, bool),
-    log: Vec<(i32, i64, u8)>,
+    log: Vec<(Trace, i64, u8)>,
 }
 
 impl PlayerSaveHost for UnitIo {
-    fn call(&mut self, op: i32, _index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        match op {
-            EE_UNITS_PLAYER_SAVE_READ_ULONG | EE_UNITS_PLAYER_SAVE_READ_BOOL => {
-                let Some(w) = self.words.pop_front() else { return 5 };
-                if op == EE_UNITS_PLAYER_SAVE_READ_ULONG {
-                    io.i = w;
-                } else {
-                    io.b = w as u8;
-                }
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_WRITE_ULONG => {
-                self.out.push(io.i);
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_WRITE_BOOL => {
-                self.out.push(i64::from(io.b));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_UNIT_FITS => i32::from(self.fits),
-            EE_UNITS_PLAYER_SAVE_UNIT_KIND => {
-                io.i = self.kind.0;
-                io.b = u8::from(self.kind.1);
-                i32::from(self.kind.2)
-            }
-            _ => {
-                self.log.push((op, io.i, io.b));
-                7
-            }
-        }
+    fn read_ulong(&mut self, v: &mut u32) -> i32 {
+        let Some(x) = self.words.pop_front() else {
+            return 5;
+        };
+        *v = x as u32;
+        OK
+    }
+    fn write_ulong(&mut self, v: u32) -> i32 {
+        self.out.push(i64::from(v));
+        OK
+    }
+    fn read_long(&mut self, _v: &mut i32) -> i32 {
+        unreachable!()
+    }
+    fn write_long(&mut self, _v: i32) -> i32 {
+        unreachable!()
+    }
+    fn read_float(&mut self, _v: &mut f32) -> i32 {
+        unreachable!()
+    }
+    fn write_float(&mut self, _v: f32) -> i32 {
+        unreachable!()
+    }
+    fn read_bool(&mut self, v: &mut bool) -> i32 {
+        let Some(x) = self.words.pop_front() else {
+            return 5;
+        };
+        *v = x != 0;
+        OK
+    }
+    fn write_bool(&mut self, v: bool) -> i32 {
+        self.out.push(i64::from(v));
+        OK
     }
 }
-
+impl UnitArchive for UnitIo {
+    fn read_unit(&mut self, ty: u32, complex: bool) -> i32 {
+        self.log.push((if self.fits { Trace::UnitLoad } else { Trace::UnitStandin }, i64::from(ty), u8::from(complex)));
+        7
+    }
+    fn unit_kind(&self) -> (u32, bool, bool) {
+        (self.kind.0 as u32, self.kind.1, self.kind.2)
+    }
+    fn write_unit(&mut self) -> i32 {
+        self.log.push((Trace::UnitSave, 0, 0));
+        7
+    }
+}
+#[test]
+fn stand_in_required_for_missing_class_or_incompatible_record() {
+    assert!(!class_fits(None, false));
+    assert!(class_fits(Some((5, 0)), false));
+    assert!(!class_fits(Some((5, 0)), true));
+    assert!(class_fits(Some((5, 1)), true));
+    assert!(!class_fits(Some((TYPE_PATH_POINT, 0)), false));
+    assert!(class_fits(Some((TYPE_PATH_POINT, 0)), true));
+}
 #[test]
 fn a_unit_loads_into_its_class_or_a_stand_in_and_from_0_223_after_its_saved_flag() {
     let mut h = UnitIo { words: VecDeque::from([42, 1, 1]), fits: true, ..Default::default() };
     assert_eq!(load_unit(&mut h, 0, 0xe0), 7);
-    assert_eq!(h.log, [(EE_UNITS_PLAYER_SAVE_UNIT_LOAD, 42, 1)]);
+    assert_eq!(h.log, [(Trace::UnitLoad, 42, 1)]);
     // not saved: nothing more read
     let mut h = UnitIo { words: VecDeque::from([42, 0, 1]), ..Default::default() };
     assert_eq!(load_unit(&mut h, 0, 0xe0), 0);
@@ -549,7 +637,7 @@ fn a_unit_loads_into_its_class_or_a_stand_in_and_from_0_223_after_its_saved_flag
     // before 0.223 no flag: the kind follows the type; a class that does not fit loads a stand-in
     let mut h = UnitIo { words: VecDeque::from([42, 0]), ..Default::default() };
     load_unit(&mut h, 0, 0xde);
-    assert_eq!(h.log, [(EE_UNITS_PLAYER_SAVE_UNIT_STANDIN, 42, 0)]);
+    assert_eq!(h.log, [(Trace::UnitStandin, 42, 0)]);
     // a short file: the read's error
     let mut h = UnitIo { words: VecDeque::from([42]), ..Default::default() };
     assert_eq!(load_unit(&mut h, 0, 0xe0), 5);
@@ -567,4 +655,33 @@ fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
     let mut h = UnitIo { kind: (9, true, false), ..Default::default() };
     save_unit(&mut h, 0, 0x110);
     assert_eq!(h.out, [9, 1, 0]);
+}
+
+#[test]
+fn upgrade_fallback_uses_the_first_live_class_and_only_its_error_propagates() {
+    assert_eq!(first_class(|i| [0, 0, 42, 45].get(i).copied()), Some(42));
+    assert_eq!(first_class(|i| [0, 0].get(i).copied()), None);
+    assert_eq!(
+        read_upgrade(8, 42, |id| {
+            assert_eq!(id, 8);
+            5
+        }),
+        OK
+    );
+    assert_eq!(
+        read_upgrade(0, 42, |id| {
+            assert_eq!(id, 42);
+            5
+        }),
+        5
+    );
+}
+
+#[test]
+fn patrol_load_releases_the_temporary_reference_even_on_error() {
+    for status in [OK, 3] {
+        let log = std::cell::RefCell::new(Vec::new());
+        assert_eq!(finish_patrol(status, || log.borrow_mut().push("add"), || log.borrow_mut().push("release")), status);
+        assert_eq!(log.into_inner(), if status == OK { vec!["add", "release"] } else { vec!["release"] });
+    }
 }

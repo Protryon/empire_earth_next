@@ -10,6 +10,30 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub sea: crate::units::ucg_sea::tests::Sea,
+    pub coords: [i32; 2],
+    pub coord_reads: Vec<u64>,
+    pub tile_queries: Vec<[i32; 2]>,
+    pub tile_answer: u64,
+    pub tile_results: std::collections::VecDeque<u64>,
+    /// Statement count, unit handle and height for each transformation applied.
+    pub transform_writes: Vec<(usize, u64, f32)>,
+    /// Unit, statements and edits completed when reading its transformation.
+    pub transform_reads: Vec<(u64, usize, usize)>,
+    pub queue_reads: Vec<(u64, usize)>,
+    pub first_goal: u64,
+    pub target: u64,
+    pub goal_location: Option<[f32; 3]>,
+    pub goal_kind: u8,
+    pub goal_handle: u64,
+    pub goal_queries: Vec<u64>,
+    pub linked_unit: u64,
+    pub complex_reads: Vec<u64>,
+    pub animation_models: BTreeMap<u32, crate::units::animate::EeUnitsAnimateIn>,
+    pub model_reads: Vec<(u64, u32)>,
+    pub conversion_records:
+        Vec<(crate::combat::decide::EeCombatCanConvertIn, crate::combat::decide::EeCombatCanConvertOut)>,
+    pub ground: crate::units::ucg_ground::tests::Ground,
     pub volcano_missing: bool,
     pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
@@ -17,9 +41,6 @@ pub struct Mock {
     /// Number of host calls completed at each edit, target handle and value.
     pub edits: Vec<(usize, u64, UnitEdit)>,
     pub media_requests: Vec<(u64, u64, bool, bool)>,
-    pub class_media: Vec<(u64, u64)>,
-    pub class_effects: [u32; crate::world::unit_class_fields::EE_UNIT_CLASS_EFFECTS],
-    pub classified: Vec<u64>,
     pub tile_units: BTreeMap<u64, Vec<u64>>,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
     pub log: Vec<(i32, u64, i64, i64)>,
@@ -37,20 +58,53 @@ pub struct Mock {
     pub escape: Option<[f32; 2]>,
     pub regions: Vec<(bool, u32, u32, u64)>,
     pub region_size: i64,
+    pub building: crate::units::ucb_release::tests::Building,
     pub rings: Vec<(i32, [i32; 4], u64, bool)>,
 }
 
 impl Mock {
+    pub fn with_coords(mut self, x: i32, y: i32) -> Self {
+        self.coords = [x, y];
+        self
+    }
+    pub fn with_tile(mut self, tile: u64) -> Self {
+        self.tile_answer = tile;
+        self
+    }
+    pub fn with_tiles(mut self, tiles: &[u64]) -> Self {
+        self.tile_results.extend(tiles);
+        self
+    }
+    pub fn with_first_goal(mut self, goal: u64) -> Self {
+        self.first_goal = goal;
+        self
+    }
+    pub fn with_target(mut self, target: u64) -> Self {
+        self.target = target;
+        self
+    }
+    pub fn with_location(mut self, location: [f32; 3]) -> Self {
+        self.goal_location = Some(location);
+        self
+    }
+    pub fn with_goal(mut self, goal: u64) -> Self {
+        self.goal_handle = goal;
+        self
+    }
+    pub fn with_goal_kind(mut self, kind: u8) -> Self {
+        self.goal_kind = kind;
+        self
+    }
+    pub fn with_complex(mut self, unit: u64) -> Self {
+        self.linked_unit = unit;
+        self
+    }
     pub fn tile_size(mut self, size: i32) -> Self {
         self.creation.tile_size = size;
         self
     }
     pub fn weight(mut self, weight: i32) -> Self {
         self.creation.weight = weight;
-        self
-    }
-    pub fn family(mut self, family: i64) -> Self {
-        self.creation.family = family;
         self
     }
     pub fn cruise(mut self, altitude: f32) -> Self {
@@ -133,6 +187,51 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
+        self.coord_reads.push(unit);
+        self.coords
+    }
+    fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
+        self.tile_queries.push(xy);
+        self.tile_results.pop_front().unwrap_or(self.tile_answer)
+    }
+
+    fn apply_transform(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+        self.transform_writes.push((self.log.len(), unit, m[2][3]));
+    }
+    fn read_transform(&mut self, unit: u64, _: &mut [[f32; 4]; 4]) {
+        self.transform_reads.push((unit, self.log.len(), self.edits.len()));
+    }
+    fn first_queued_goal(&mut self, unit: u64, queue: usize) -> u64 {
+        self.queue_reads.push((unit, queue));
+        self.first_goal
+    }
+    fn attack_unit_target(&mut self, _goal: u64) -> u64 {
+        self.target
+    }
+    fn read_goal_location(&mut self, _goal: u64, point: &mut [f32; 3]) {
+        if let Some(p) = self.goal_location {
+            *point = p;
+        }
+    }
+
+    fn complex_handle(&mut self, unit: u64) -> u64 {
+        self.complex_reads.push(unit);
+        self.linked_unit
+    }
+    fn current_goal(&mut self, _unit: u64) -> u64 {
+        self.goal_handle
+    }
+    fn goal_type(&mut self, goal: u64) -> u8 {
+        self.goal_queries.push(goal);
+        self.goal_kind
+    }
+    fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        self.model_reads.push((unit, input.state));
+        if let Some(frames) = self.animation_models.get(&input.state) {
+            *input = crate::units::animate::EeUnitsAnimateIn { state: input.state, paused: input.paused, ..*frames };
+        }
+    }
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
         self.creation_reads.push((self.log.len(), class));
         self.creation
@@ -168,7 +267,10 @@ impl UcHost for Mock {
             UnitCapture::Impact { water, .. } => {
                 (crate::units::ucs_impact::EE_UNITS_UCS_CAPTURE_IMPACT, 0, i64::from(water))
             }
-            UnitCapture::CanConvert { .. } => (crate::units::ucp_people::EE_UNITS_UCP_CAN_CONVERT_CAPTURE, 0, 0),
+            UnitCapture::CanConvert { input, output } => {
+                self.conversion_records.push((*input, *output));
+                return;
+            }
         };
         self.uc(op, 0, 0, a, b, 0, &mut [0.0; 4]);
     }
@@ -234,11 +336,5 @@ impl UcRegions for Mock {
     }
     fn regions_remove(&mut self, _table: u64, x: u32, y: u32, unit: u64) {
         self.regions.push((false, x, y, unit));
-    }
-}
-
-impl crate::units::ucb_release::UcbRust for Mock {
-    fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: u64, append: bool) {
-        self.rings.push((corners, ring, tiles, append));
     }
 }

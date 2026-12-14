@@ -1,23 +1,51 @@
 use super::*;
-use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_NODE, EE_UNITS_PLAYER_NODE_COST};
+use crate::units::player::EeUnitsPlayerIo;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::world::player_fields::EeUnitsPlayerFields;
 
 /// A player whose every node costs 10 of each resource.
 #[derive(Default)]
 struct Host {
-    calls: Vec<i32>,
+    calls: Vec<&'static str>,
 }
 
 impl PlayerHost for Host {
-    fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-        self.calls.push(op);
-        match op {
-            EE_UNITS_PLAYER_NODE => io.i[0] + 1000,
-            EE_UNITS_PLAYER_NODE_COST => 10,
-            crate::units::player::EE_UNITS_PLAYER_SCALE_COST => io.i[0],
-            _ => 0,
-        }
+    fn class(&mut self, _: i64) -> Option<crate::units::player::Class> {
+        None
+    }
+    fn node(&mut self, tech: i32) -> i64 {
+        self.calls.push("node");
+        i64::from(tech) + 1000
+    }
+    fn cost(&mut self, _: i64, _: i32, _: i32) -> i32 {
+        self.calls.push("cost");
+        10
+    }
+    fn scale_cost(&mut self, cost: i32) -> i32 {
+        self.calls.push("scale");
+        cost
+    }
+    fn available(&mut self, _: i64) -> bool {
+        self.calls.push("available");
+        false
+    }
+    fn civ_power(&mut self, _: i32) -> bool {
+        self.calls.push("power");
+        false
+    }
+    fn node_info(&mut self, _: i64) -> crate::units::player::Node {
+        self.calls.push("info");
+        Default::default()
+    }
+    fn take(&mut self, _: i32, _: i32) {
+        self.calls.push("take");
+    }
+    fn add(&mut self, _: i32, _: i32) {
+        self.calls.push("add");
+    }
+    fn call(&mut self, _: i32, _: &mut EeUnitsPlayerIo) -> i64 {
+        self.calls.push("other");
+        0
     }
 }
 
@@ -142,7 +170,7 @@ fn repair_scales_by_the_hit_points_and_a_classless_payment_records_minus_one() {
         let x = EconArgs { object: 5, a: 8, b: 100, ..Default::default() };
         assert_eq!(run(p, &mut e, EE_UNITS_ECON_CAN_AFFORD_REPAIR, &x), 1);
         assert_eq!(&e.records[0][..6], &[18, 3, 6, 9, 100, 1]);
-        assert!(p.h.calls.contains(&EE_UNITS_PLAYER_NODE));
+        assert!(p.h.calls.contains(&"node"));
         let calls = p.h.calls.len();
         let x = EconArgs { object: 0, a: 3, ..Default::default() };
         run(p, &mut e, EE_UNITS_ECON_PAY_IMPROVEMENT, &x);

@@ -1,179 +1,391 @@
 use super::*;
 use crate::units::uc_mock::Mock;
 
-const EE_UNITS_UCP_CONVERT_UNIT: i32 = 1449;
+#[derive(Default)]
+struct Citizen {
+    base: Mock,
+    goals: Vec<u8>,
+    research: i64,
+    due: Option<(i64, bool)>,
+    due_reads: usize,
+    completed: Vec<i64>,
+    placed: Vec<u32>,
+    sounds: Vec<(u64, [f32; 3])>,
+    timer: i32,
+    worked: bool,
+    fanaticism: bool,
+}
 
-fn convert(h: &mut Mock, target: u64) -> u64 {
-    h.uc(EE_UNITS_UCP_CONVERT_UNIT, 1, 2, target, 0, 0, &mut [0.0; 4]) as u64
+impl UcHost for Citizen {
+    fn current_goal(&mut self, unit: u64) -> u64 {
+        self.base.current_goal(unit)
+    }
+    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
+        self.base.uc(op, class, unit, a, b, c, f)
+    }
+    fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
+        self.base.edit_unit(unit, edit)
+    }
+}
+
+impl CitizenHost for Citizen {
+    fn queue_requires_idle(&self, _: u64) -> bool {
+        self.goals.iter().copied().rev().any(idle_for_goal)
+    }
+    fn research(&mut self, _: u64, tech: i64) {
+        self.completed.push(tech);
+    }
+    fn removal_media(&mut self, _: u64) -> ee_data::generated::rules_gen::EpochMedia {
+        ee_data::generated::rules_gen::EpochMedia {
+            removal_effects: vec![8, 9],
+            removal_pitch_offset: -3.,
+            removal_thunder_every: 2,
+            ..Default::default()
+        }
+    }
+    fn epoch_sound(&self, _: u64, thunder: bool) -> u64 {
+        if thunder {
+            6
+        } else {
+            5
+        }
+    }
+    fn place_effect(&mut self, id: u32, _: [f32; 3]) {
+        self.placed.push(id);
+    }
+    fn sound_at(&self, _: [f32; 3]) -> [f32; 3] {
+        [0.5, 0., 1.]
+    }
+    fn play_sound(&mut self, sound: u64, params: [f32; 3]) {
+        self.sounds.push((sound, params));
+    }
+    fn work_timer(&self, _: u64) -> i32 {
+        self.timer
+    }
+    fn work(&mut self, goal: u64, unit: u64) {
+        assert_eq!((goal, unit), (9, 2));
+        self.worked = true;
+        self.timer = 300;
+    }
+    fn fanaticism(&mut self, _: u64) {
+        self.fanaticism = true;
+    }
+    fn current_research(&self, _: u64) -> i64 {
+        assert!(self.fanaticism);
+        self.research
+    }
+    fn due_research(&mut self, _: u64) -> Option<(i64, bool)> {
+        self.due_reads += 1;
+        self.due
+    }
 }
 
 #[test]
 fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_HIT_POINTS, 10)
-        .answer(EE_UNITS_UCP_QUEUE0_LEN, 2)
-        .sequence(EE_UNITS_UCP_QUEUE0_KIND, &[1, 4]);
+    let mut h =
+        Citizen { base: Mock::default().answer(EE_UNITS_UC_HIT_POINTS, 10), goals: vec![4, 1], ..Default::default() };
     play_unit_effect(&mut h, 1, 2, 77);
-    assert_eq!(h.args(EE_UNITS_UC_START_ACTION_SELF), [(0, ACTION_IDLE, 0)]);
-    assert_eq!(h.args(EE_UNITS_UCP_RESEARCH), [(0, 77, 0)]);
-    assert!(!h.has(EE_UNITS_UCP_REMOVAL_SOUND));
+    assert_eq!(h.base.args(EE_UNITS_UC_START_ACTION_SELF), [(0, ACTION_IDLE, 0)]);
+    assert_eq!(h.completed, [77]);
+    assert!(h.placed.is_empty() && h.sounds.is_empty());
 }
 
 #[test]
 fn a_unit_removed_by_its_research_gets_the_epoch_media() {
-    let mut h = Mock::default()
-        .sequence(EE_UNITS_UC_HIT_POINTS, &[10, 0])
-        .answer(EE_UNITS_UCP_REMOVAL_SOUND, 5)
-        .answer(EE_UNITS_UCP_REMOVAL_EFFECT_COUNT, 2)
-        .float(EE_UNITS_UCP_SOUND_AT, [0.5, 0.0, 1.0, 0.0])
-        .float(EE_UNITS_UCP_REMOVAL_PITCH_OFFSET, [-3.0, 0.0, 0.0, 0.0])
-        .answer(EE_UNITS_UCP_THUNDER_EVERY, 2)
-        .answer(EE_UNITS_UC_UNIT_ID, 4)
-        .answer(EE_UNITS_UCP_THUNDER_SOUND, 6);
+    let mut h = Citizen {
+        base: Mock::default().sequence(EE_UNITS_UC_HIT_POINTS, &[10, 0]).answer(EE_UNITS_UC_UNIT_ID, 4),
+        goals: vec![2, 7, 10],
+        ..Default::default()
+    };
     play_unit_effect(&mut h, 1, 2, 77);
-    assert_eq!(h.count(EE_UNITS_UCP_REMOVAL_EFFECT), 2);
-    // the pitch offset is held at -1
-    assert_eq!(h.floats_of(EE_UNITS_UCP_SOUND_PLAY)[0][2], -1.0);
-    assert_eq!(h.args(EE_UNITS_UCP_SOUND_PLAY).iter().map(|e| e.0).collect::<Vec<_>>(), [5, 6]);
+    assert!(!h.base.has(EE_UNITS_UC_START_ACTION_SELF));
+    assert_eq!(h.placed, [8, 9]);
+    assert_eq!(h.sounds, [(5, [0.5, 0., -1.]), (6, [0.5, 0., 1.])]);
 }
 
 #[test]
 fn the_work_timer_counts_down_and_a_due_gather_is_worked() {
-    let mut h = Mock::default()
-        .sequence(EE_UNITS_UCP_WORK_TIMER, &[50, 300])
-        .answer(EE_UNITS_UC_TICK_MS, 100)
-        .answer(EE_UNITS_UC_COMMAND_KIND, ACTION_GATHER_RESOURCE)
-        .answer(EE_UNITS_UC_GOAL_STATE_SELF, 9)
-        .answer(EE_UNITS_UCP_CURRENT_RESEARCH, TECH_NONE);
+    let mut h = Citizen {
+        base: Mock::default()
+            .answer(EE_UNITS_UC_TICK_MS, 100)
+            .answer(EE_UNITS_UC_COMMAND_KIND, ACTION_GATHER_RESOURCE)
+            .with_goal(9),
+        timer: 50,
+        research: TECH_NONE,
+        ..Default::default()
+    };
     update_citizen(&mut h, 1, 2);
-    // 50 - 100: the timer stops at 0; the work's new 300 keeps the overshoot (-50)
-    assert_eq!(h.args(EE_UNITS_UCP_SET_WORK_TIMER), [(0, 0, 0), (0, 250, 0)]);
-    assert!(h.has(EE_UNITS_UCP_GOAL_WORK));
-    assert_eq!(*h.ops().last().unwrap(), EE_UNITS_UCP_CURRENT_RESEARCH);
+    assert!(matches!(h.base.edits.as_slice(), [(_, 2, UnitEdit::WorkTimer(0)), (_, 2, UnitEdit::WorkTimer(250))]));
+    assert!(h.worked && h.fanaticism);
+    assert_eq!(h.due_reads, 0);
 }
 
 #[test]
 fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCP_CURRENT_RESEARCH, 400)
-        .answer(EE_UNITS_UCP_RESEARCH_NODE, 8)
-        .answer(EE_UNITS_UCP_NODE_KIND, 3)
-        .answer(EE_UNITS_UCP_GET_BUNDESWEHR, 1)
-        .answer(EE_UNITS_UCP_POWER_IS_PREREQUISITE, 1);
+    let mut h = Citizen { research: 400, due: Some((400, true)), ..Default::default() };
     update_citizen(&mut h, 1, 2);
-    // the effect's own research only (the unit's hit points are 0: it bails out before researching)
-    assert!(!h.has(EE_UNITS_UCP_RESEARCH));
-    assert!(h.has(EE_UNITS_UCP_RESET_HANDLE));
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCP_CURRENT_RESEARCH, 400)
-        .answer(EE_UNITS_UC_PRODUCTION_TIME, 5000)
-        .answer(EE_UNITS_UC_TICK_MS, 100);
+    assert!(h.completed.is_empty());
+    assert!(h.base.has(EE_UNITS_UC_HIT_POINTS));
+    let mut h = Citizen {
+        base: Mock::default().answer(EE_UNITS_UC_HIT_POINTS, 10),
+        research: 400,
+        due: Some((400, true)),
+        ..Default::default()
+    };
     update_citizen(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UCP_RESEARCH_NODE));
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCP_CURRENT_RESEARCH, 400)
-        .answer(EE_UNITS_UC_PRODUCTION_TIME, 5000)
-        .answer(EE_UNITS_UC_INSTANT_BUILD, 1)
-        .answer(EE_UNITS_UCP_RESEARCH_NODE, 8);
+    assert_eq!(h.completed, [400]);
+    let mut h = Citizen {
+        base: Mock::default().answer(EE_UNITS_UC_PRODUCTION_TIME, 5000).answer(EE_UNITS_UC_TICK_MS, 100),
+        research: 400,
+        due: Some((400, false)),
+        ..Default::default()
+    };
     update_citizen(&mut h, 1, 2);
-    assert_eq!(h.args(EE_UNITS_UCP_RESEARCH), [(0, 400, 0)]);
+    assert_eq!(h.due_reads, 0);
+    h.base = h.base.answer(EE_UNITS_UC_INSTANT_BUILD, 1);
+    update_citizen(&mut h, 1, 2);
+    assert_eq!(h.completed, [400]);
+}
+
+#[derive(Default)]
+struct Priest {
+    base: Mock,
+    enemy: bool,
+    indicator: u32,
+    late: bool,
+    area: bool,
+    temple: bool,
+    swirl: u32,
+    smoke: u32,
+    conversion_checks: Vec<u64>,
+    events: Vec<Event>,
+}
+#[derive(Debug, PartialEq)]
+enum Event {
+    Release,
+    Clear,
+    Warn(u64),
+    Timer,
+    Effect(u64, u32),
+    Converted(u64),
+    Spend(i64),
+    Play(u64),
+    Tower,
+    Destroy(u32),
+}
+use Event::*;
+impl UcHost for Priest {
+    fn current_goal(&mut self, unit: u64) -> u64 {
+        self.base.current_goal(unit)
+    }
+    fn complex_handle(&mut self, unit: u64) -> u64 {
+        self.base.complex_handle(unit)
+    }
+    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
+        self.base.uc(op, class, unit, a, b, c, f)
+    }
+    fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
+        match edit {
+            UnitEdit::ConversionEffect(id) => self.indicator = id,
+            UnitEdit::Cloaked(id) => self.swirl = id,
+            UnitEdit::GrowTime(id) => self.smoke = id,
+            UnitEdit::SpendFaith(cost) => self.events.push(Spend(cost)),
+            _ => {}
+        }
+        self.base.edit_unit(unit, edit);
+    }
+    fn capture_formula(&mut self, r: crate::combat::captured::UnitCapture<'_>) {
+        self.base.capture_formula(r);
+    }
+}
+impl ConversionHost for Priest {
+    fn power(&self, _: u64) -> i64 {
+        5
+    }
+    fn cost(&mut self, _: u64) -> i64 {
+        5
+    }
+    fn target(&self, _: u64) -> u64 {
+        7
+    }
+    fn is_enemy(&self, _: u64, target: u64) -> bool {
+        assert_eq!(target, 7);
+        self.enemy
+    }
+    fn release(&mut self, _: u64) {
+        self.events.push(Release);
+    }
+    fn clear_goals(&mut self, _: u64) {
+        self.events.push(Clear);
+    }
+    fn indicator(&self, _: u64) -> u32 {
+        self.indicator
+    }
+    fn create_effect(&mut self, unit: u64, effect: u32, handle: &mut u32) -> bool {
+        self.events.push(Effect(unit, effect));
+        *handle = effect + 1;
+        true
+    }
+    fn warn(&mut self, _: u64, target: u64) {
+        self.events.push(Warn(target))
+    }
+    fn too_soon(&self, _: u64, _: u64) -> bool {
+        !self.late
+    }
+    fn elapsed(&mut self, _: u64) -> i32 {
+        self.events.push(Timer);
+        60
+    }
+    fn attempt(&self, _: u64, _: u64, work_timer: i32, tick_seconds: f32) -> EeCombatConversionIn {
+        EeCombatConversionIn { work_timer, tick_seconds, ..Default::default() }
+    }
+    fn random(&mut self) -> f32 {
+        panic!("conversion is not due")
+    }
+    fn available(&self, _: u64) -> bool {
+        unreachable!()
+    }
+    fn owner(&self, _: u64) -> u64 {
+        3
+    }
+    fn stats(&self, unit: u64) -> u64 {
+        assert_eq!(unit, 50);
+        60
+    }
+    fn area_conversion(&self, _: u64) -> bool {
+        self.area
+    }
+    fn nearby(&self, _: [f32; 3]) -> Vec<u64> {
+        vec![11, 12]
+    }
+    fn seen(&self, _: u64, _: u64) -> bool {
+        true
+    }
+    fn started(&self, _: u64) -> bool {
+        false
+    }
+    fn creation_sound(&self, stats: u64) -> u64 {
+        assert_eq!(stats, 60);
+        70
+    }
+    fn involved(&self, _: u64, old_player: u64) -> bool {
+        assert_eq!(old_player, 3);
+        true
+    }
+    fn play_full(&mut self, sound: u64) {
+        self.events.push(Play(sound))
+    }
+    fn temple(&self, _: u64) -> bool {
+        self.temple
+    }
+    fn swirl(&self, _: u64) -> u32 {
+        self.swirl
+    }
+    fn smoke(&self, _: u64) -> u32 {
+        self.smoke
+    }
+    fn play_tower(&mut self, _: [f32; 3]) {
+        self.events.push(Tower)
+    }
+    fn destroy(&mut self, handle: u32) {
+        self.events.push(Destroy(handle))
+    }
+    fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn {
+        assert_eq!(priest, 2);
+        self.conversion_checks.push(target);
+        EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() }
+    }
+}
+fn convert(h: &mut Priest, target: u64) -> u64 {
+    h.events.push(Converted(target));
+    50
 }
 
 #[test]
 fn a_priest_stops_converting_an_ally() {
-    let mut h = Mock::default().answer(EE_UNITS_UCP_CONVERSION_TARGET, 7).answer(EE_UNITS_UCP_SAME_PLAYER, 1);
+    let mut h = Priest::default();
     update_conversion(&mut h, 1, 2, convert);
-    assert!(h.has(EE_UNITS_UCP_CLEAR_GOALS));
-    assert_eq!(h.args(EE_UNITS_UC_START_ACTION_SELF), [(0, ACTION_IDLE, 0)]);
-    assert!(!h.has(EE_UNITS_UCP_WORK_TIMER_INT));
+    assert_eq!(h.events, [Release, Clear]);
+    assert_eq!(h.base.args(EE_UNITS_UC_START_ACTION_SELF), [(0, ACTION_IDLE, 0)]);
 }
 
 #[test]
 fn a_priest_warns_the_owner_then_waits_out_the_minimum_time() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCP_CONVERSION_TARGET, 7)
-        .answer(EE_UNITS_UCP_ENEMY_STATE, 1)
-        .answer(EE_UNITS_UCP_NO_CONVERSION_EFFECT, 1)
-        .answer(EE_UNITS_UCP_HANDLE_DIFFERS, 1)
-        .answer(EE_UNITS_UCP_TOO_SOON, 1);
+    let mut h = Priest { enemy: true, indicator: u32::MAX, ..Default::default() };
     update_conversion(&mut h, 1, 2, convert);
-    assert!(h.has(EE_UNITS_UCP_KEEP_HANDLE));
-    assert_eq!(h.args(EE_UNITS_UCP_CONVERSION_EVENT), [(7, 0, 0)]);
-    assert!(!h.has(EE_UNITS_UCP_WORK_TIMER_INT));
+    let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
+    assert_eq!(h.events, [Effect(7, effect), Warn(7)]);
+    assert_eq!(h.indicator, effect + 1);
 }
-
 #[test]
 fn a_conversion_not_due_advances_the_work_timer() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCP_CONVERSION_TARGET, 7)
-        .answer(EE_UNITS_UCP_ENEMY_STATE, 1)
-        .answer(EE_UNITS_UCP_WORK_TIMER_INT, 60)
-        .float(EE_UNITS_UC_TICK_SECONDS, [0.125, 0.0, 0.0, 0.0]);
+    let mut h = Priest {
+        enemy: true,
+        late: true,
+        base: Mock::default().float(EE_UNITS_UC_TICK_SECONDS, [0.125, 0., 0., 0.]),
+        ..Default::default()
+    };
     update_conversion(&mut h, 1, 2, convert);
-    assert_eq!(h.args(EE_UNITS_UCP_SET_WORK_TIMER), [(0, 185, 0)]);
-    assert!(!h.has(EE_UNITS_UCP_RANDOM));
+    assert!(h.base.edited(2, UnitEdit::WorkTimer(185)));
+    assert_eq!(h.events, [Timer]);
 }
-
 #[test]
 fn a_conversion_converts_and_spends_the_faith() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCP_CONVERSION_COST, 5)
-        .answer(EE_UNITS_UCP_CONVERT_UNIT, 50)
-        .answer(EE_UNITS_UCP_STATS_OF, 60)
-        .answer(EE_UNITS_UCP_STATS_CREATION_SOUND, 70)
-        .answer(EE_UNITS_UCP_UNIT_PLAYER_CURRENT, 1);
+    let mut h = Priest::default();
     convert_target(&mut h, 1, 2, 7, convert);
-    assert_eq!(h.args(EE_UNITS_UCP_CONVERT_UNIT), [(7, 0, 0)]);
-    assert!(h.edit_at(UnitEdit::SpendFaith(5)) > h.at(EE_UNITS_UCP_CONVERT_UNIT));
-    assert_eq!(h.args(EE_UNITS_UCP_PLAY_FULL), [(70, 0, 0)]);
+    assert_eq!(h.events, [Release, Converted(7), Spend(5), Play(70)]);
 }
-
 #[test]
 fn area_conversion_walks_the_seen_units_backwards() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCP_AREA_CONVERSION, 1)
-        .sequence(EE_UNITS_UCP_CONVERT_UNIT, &[50])
-        .answer(EE_UNITS_UCP_UNITS_LEN, 2)
-        .sequence(EE_UNITS_UCP_UNITS_AT, &[11, 12])
-        .answer(EE_UNITS_UC_COMPLEX_OF, 13)
-        .answer(EE_UNITS_UCP_TILE_SEEN, 1);
+    let mut h = Priest { area: true, base: Mock::default().with_complex(13), ..Default::default() };
     convert_target(&mut h, 1, 2, 7, convert);
-    // the can-convert decision ran for each (the second listed first); none converts with no faith
-    assert_eq!(h.count(EE_UNITS_UCP_CAN_CONVERT_CAPTURE), 2);
-    assert_eq!(h.args(EE_UNITS_UC_COMPLEX_OF)[0].0, 12);
+    assert_eq!(h.base.conversion_records.len(), 2);
+    assert_eq!(h.base.complex_reads, [12, 11]);
+    assert_eq!(h.conversion_checks, [13, 13]);
+}
+#[test]
+fn can_convert_records_its_decision() {
+    let mut h = Priest::default();
+    let (result, _) = can_convert(&mut h, 2, 7);
+    assert!(!result);
+    let [(input, output)] = h.base.conversion_records.as_slice() else { panic!("expected a single CBCN record") };
+    assert_eq!(input.target_hit_points, 7);
+    assert_eq!(*output, decide_can_convert(input));
 }
 
 #[test]
-fn can_convert_records_its_decision() {
-    let mut h = Mock::default();
-    let (result, _) = can_convert(&mut h, 2, 7);
-    assert!(!result);
-    assert!(h.has(EE_UNITS_UCP_CAN_CONVERT_CAPTURE));
-    // the damage is read only for a valid ammunition column
-    let reads: Vec<i64> = h.args(EE_UNITS_UCP_CAN_CONVERT_READ).iter().map(|e| e.1).collect();
-    assert!(reads.contains(&EE_UNITS_UCP_CC_DAMAGE));
-    let mut h = Mock::default().answer(EE_UNITS_UCP_CAN_CONVERT_READ, -1);
-    can_convert(&mut h, 2, 7);
-    let reads: Vec<i64> = h.args(EE_UNITS_UCP_CAN_CONVERT_READ).iter().map(|e| e.1).collect();
-    assert!(!reads.contains(&EE_UNITS_UCP_CC_DAMAGE));
+fn missing_ammo_skips_the_damage_table() {
+    assert_eq!(conversion_damage(-1, |_| panic!("invalid column")), 0.);
+    assert_eq!(
+        conversion_damage(0, |ammo| {
+            assert_eq!(ammo, 0);
+            1.25
+        }),
+        1.25
+    );
 }
 
 #[test]
 fn only_a_temple_shows_and_hides_its_tower_effects() {
-    let mut h = Mock::default();
+    let mut h = Priest::default();
     show_conversion(&mut h, 1, 2);
     hide_conversion(&mut h, 1, 2);
-    assert_eq!(h.ops(), [EE_UNITS_UCP_CLASS_CATEGORY, EE_UNITS_UCP_CLASS_CATEGORY]);
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCP_CLASS_CATEGORY, CATEGORY_BUILDING_PRIEST)
-        .answer(EE_UNITS_UCP_HAS_CLOAKED_EFFECT, 1)
-        .answer(EE_UNITS_UCP_HAS_GROW_EFFECT, 1);
+    assert!(h.events.is_empty());
+    h.temple = true;
     show_conversion(&mut h, 1, 2);
-    assert_eq!(h.args(EE_UNITS_UCP_CREATE_EFFECT), [(0, 0xd9, 0), (0, 0xda, 0)]);
-    assert!(h.has(EE_UNITS_UCP_PLAY_TOWER_SOUND));
+    show_conversion(&mut h, 1, 2);
+    assert_eq!(h.events, [Effect(2, 0xd9), Effect(2, 0xda), Tower]);
     hide_conversion(&mut h, 1, 2);
-    assert!(h.has(EE_UNITS_UCP_CLEAR_CLOAKED));
-    assert!(h.has(EE_UNITS_UCP_CLEAR_GROW_TIME));
+    assert_eq!(&h.events[3..], [Destroy(0xda), Destroy(0xdb)]);
+    assert_eq!((h.swirl, h.smoke), (0, 0));
+}
+
+#[test]
+fn temple_handles_preserve_the_signed_swirl_sentinel() {
+    let mut h = Priest { temple: true, swirl: u32::MAX, smoke: u32::MAX, ..Default::default() };
+    hide_conversion(&mut h, 1, 2);
+    assert_eq!(h.events, [Destroy(u32::MAX)]);
+    assert_eq!((h.swirl, h.smoke), (u32::MAX, 0));
 }
 
 #[test]

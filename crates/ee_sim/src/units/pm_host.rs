@@ -4,14 +4,14 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation};
 
 use crate::app::capture_record;
 use crate::units::cls_dispatch::{EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING};
-use crate::units::cu_body::{EE_UNITS_CU_DO_SET_ANIMATION, EE_UNITS_CU_DO_START_ACTION};
-use crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE;
+
 use crate::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
-use crate::units::cu_world::EE_UNITS_CU_DO_SET_BLOCKING_UNIT;
+
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::host_fwd::{with_unit_and_class, with_world_unit};
 use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, PmHost};
@@ -22,8 +22,6 @@ use crate::units::u12a_small::game::ee_units_cu_tiny as cu_tiny;
 use crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_LOCATION_XY;
 use crate::units::uck_kinds::game::ee_units_uck_call as uck_call;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-use crate::units::unit_calls::game::ee_units_unit_call as unit_call;
-use crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY;
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
 use crate::world::view::UnitView;
 
@@ -72,8 +70,8 @@ fn goal_kind_of(goal: u64) -> u8 {
 fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
     use crate::unit_ids::EEUnitGoalKind as K;
     let cast = |kind: K| if goal != 0 && goal_kind_of(goal) == kind as u8 { goal } else { 0 };
-    let fields = |op: i32| crate::units::goal_obj::invoke(goal, op, (0, 0)) as u64;
-    let point = |op: i32, seed: bool, out: &mut [f32; 3]| {
+    let fields = |op: GoalAction| crate::units::goal_obj::invoke(goal, op, (0, 0)) as u64;
+    let point = |op: GoalAction, seed: bool, out: &mut [f32; 3]| {
         let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
         if seed {
             io.f[..3].copy_from_slice(out);
@@ -87,11 +85,11 @@ fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
         ASK_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(goal).target,
         ASK_HEAL_CAST => cast(K::kGoalHealUnit),
         ASK_HEAL_TARGET => crate::combat::goal_heal::ee_combat_heal_target(goal),
-        ASK_GATHER_RESOURCE => fields(crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS),
-        ASK_BUILD_TARGET => fields(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS),
+        ASK_GATHER_RESOURCE => fields(GoalAction::GatherFields),
+        ASK_BUILD_TARGET => fields(GoalAction::BuildFields),
         ASK_CAST_CALAMITY => cast(K::kGoalCastCalamity),
-        ASK_CALAMITY_LOCATION => point(crate::units::rust_goal::EE_UNITS_GOAL_CALAMITY_TARGET_LOCATION, false, out),
-        ASK_LOCATION => point(crate::units::rust_goal::EE_UNITS_GOAL_LOCATION, true, out),
+        ASK_CALAMITY_LOCATION => point(GoalAction::CalamityTargetLocation, false, out),
+        ASK_LOCATION => point(GoalAction::Location, true, out),
         ASK_HAS_LOCATION => {
             let k = if goal != 0 { goal_kind_of(goal) } else { 0 };
             u64::from(goal != 0 && (k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8))
@@ -113,20 +111,14 @@ fn goal_point(which: i32, goal: u64) -> Ge3DPoint {
     point(p)
 }
 
-/// A complex unit's statement through its C++ host (`EE_UNITS_CU_*`: cu_body.rs' game host).
-fn cu_host(op: i32, obj: u64, a: u64) -> i64 {
-    use crate::units::cu_body::CuHost;
-    crate::units::cu_body::game::Game::default().cu(op, obj, a, 0, 0, &mut [0.0; 4])
-}
-
 /// The unit's `GetModel()->GetNumParts()` (the update host's turret test reads it too: uai_fwd_view.rs).
 pub(crate) fn model_parts(obj: u64) -> i32 {
-    cu_host(crate::units::cu_life::EE_UNITS_CU_UNIT_MODEL_PARTS, obj, obj) as i32
+    crate::world::game_hooks::shared().graphics.turret_count(model_of(obj)) as i32
 }
 
 /// The unit's `GetModel()` (an `EEGraphicObject*`: its stats' model, a foundation's player graphic).
 fn model_of(obj: u64) -> u64 {
-    cu_host(crate::units::cu_body::EE_UNITS_CU_MODEL, obj, 0) as u64
+    crate::units::host_fwd::unit_model(obj)
 }
 
 /// A tiny complex unit call (`EE_UNITS_CU_T_DO_*`).
@@ -208,11 +200,6 @@ fn class_of(obj: u64) -> u64 {
     crate::units::rec::unit_class_handle(obj)
 }
 
-/// A complex unit's body (`ee_units_cu_body`).
-fn cu_do(what: i32, obj: u64, a: i64, b: i64, c: i64) {
-    crate::units::cu_body::game::run_body(what, obj, (a, b, c));
-}
-
 /// `gPhysics->GetRandom()`: the physics stream's draw (its `URandom` member).
 pub(crate) fn physics_random() -> f32 {
     crate::units::uc_view::physics_generate()
@@ -221,7 +208,7 @@ pub(crate) fn physics_random() -> f32 {
 /// `unit->IsPassableBy(obj)` (a unit's virtual).
 pub(crate) fn passable_by(unit: u64, obj: u64) -> bool {
     // SAFETY: the caller's contract: live units
-    unit_call(EE_UNITS_VC_IS_PASSABLE_BY, vp(unit), obj as i64, 0, 0, 0) != 0
+    crate::units::unit_calls::game::is_passable_by(unit, obj)
 }
 
 fn flat(t: &GeTransformation) -> [f32; 16] {
@@ -583,16 +570,26 @@ impl PmHost for Game {
         crate::units::ucn_noted::ee_units_ucn_height_at(class_of(obj), obj, p.x, p.y, p.z)
     }
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool) {
-        cu_do(EE_UNITS_CU_DO_SET_ANIMATION, obj, a as i64, b as i64, i64::from(paused));
+        crate::units::cu_body::set_animation(
+            &mut crate::units::cu_body::game::Game::default(),
+            obj,
+            a as i64,
+            b as i64,
+            paused,
+        );
     }
     fn set_blocking_unit(&mut self, obj: u64, blocker: u64) {
-        cu_do(EE_UNITS_CU_DO_SET_BLOCKING_UNIT, obj, blocker as i64, 0, 0);
+        crate::units::cu_world::set_blocking_unit(
+            &mut crate::units::cu_body::game::Game::default(),
+            obj,
+            blocker as u64,
+        );
     }
     fn clear_goal_queue(&mut self, obj: u64) {
-        cu_do(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, obj, 0, 0, 0);
+        crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), obj, 0);
     }
     fn start_action(&mut self, obj: u64, action: i32) {
-        cu_do(EE_UNITS_CU_DO_START_ACTION, obj, action as i64, 0, 0);
+        crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), obj, action as i64);
     }
     fn action_changed(&mut self, obj: u64) {
         let class = class_of(obj);

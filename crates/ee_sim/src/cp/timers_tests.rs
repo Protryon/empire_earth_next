@@ -62,20 +62,21 @@ struct Zones {
 }
 
 fn state_file(h: &mut Zones) -> SaveFile<'_> {
-    SaveFile::from_fn(move |op, index, io| {
+    let Zones { file, zones, pushed, partial } = h;
+    SaveFile::with_sections(file, move |_, op, index, io| {
         let p = index as usize;
         match op {
-            EE_CP_STATE_ZONES => io.i = h.zones.get(p).map_or(0, |z| z.len() as i64),
+            EE_CP_STATE_ZONES => io.i = zones.get(p).map_or(0, |z| z.len() as i64),
             EE_CP_STATE_ZONE => {
-                let z = h.zones[p][io.i as usize];
+                let z = zones[p][io.i as usize];
                 io.i = [z.0, z.1, z.2][io.b as usize];
             }
-            EE_CP_STATE_PUSH_PLAYER => h.pushed.push(Vec::new()),
+            EE_CP_STATE_PUSH_PLAYER => pushed.push(Vec::new()),
             EE_CP_STATE_PUSH_ZONE => match io.b {
-                0 | 1 => h.partial[io.b as usize] = io.i,
-                _ => h.pushed[p].push((h.partial[0], h.partial[1], io.i)),
+                0 | 1 => partial[io.b as usize] = io.i,
+                _ => pushed[p].push((partial[0], partial[1], io.i)),
             },
-            _ => return crate::cp::file::test_file::call(&mut h.file, op, io),
+            _ => panic!("unknown section {op}"),
         }
         OK
     })

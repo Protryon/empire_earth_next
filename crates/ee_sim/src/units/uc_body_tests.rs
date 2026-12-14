@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    coords: [i32; 2],
     physics: bool,
     edits: Vec<(u64, UnitEdit)>,
     log: Vec<(i32, u64, i64, i64)>,
@@ -13,6 +14,10 @@ struct Mock {
 }
 
 impl Mock {
+    fn with_coords(mut self, x: i32, y: i32) -> Self {
+        self.coords = [x, y];
+        self
+    }
     fn answer(mut self, op: i32, a: u64, value: i64) -> Self {
         self.answers.insert((op, a), value);
         self
@@ -30,6 +35,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn tile_coords(&mut self, _unit: u64) -> [i32; 2] {
+        self.coords
+    }
     fn class_profile(&mut self, _: u64) -> crate::units::uc_create::ClassProfile {
         crate::units::uc_create::ClassProfile { physics: self.physics, ..Default::default() }
     }
@@ -133,11 +141,10 @@ fn a_rotting_building_rots_its_parts() {
 
 #[test]
 fn an_animal_fires_on_its_attack_frames() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_FRAME, 0, 12).answer(EE_UNITS_UC_COMMAND_TYPE, 0, 2021).answer(
-        EE_UNITS_UC_TILE_X,
-        0,
-        -10000,
-    );
+    let mut h = Mock::default()
+        .answer(EE_UNITS_UC_FRAME, 0, 12)
+        .answer(EE_UNITS_UC_COMMAND_TYPE, 0, 2021)
+        .with_coords(-10000, 0);
     h.physics = true;
     update_animal(&mut h, 100, 1);
     // the animation (uc_anim.rs), then the attack frame's test, in place
@@ -175,8 +182,7 @@ fn the_sound_is_refreshed_on_its_ticks() {
 fn the_death_unit_is_launched_from_the_ground() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_DEATH_SPAWN_CLASS, 0, 40)
-        .answer(EE_UNITS_UC_UNIT_TILE_X, 1, 5)
-        .answer(EE_UNITS_UC_UNIT_TILE_Y, 1, 6)
+        .with_coords(5, 6)
         .answer(EE_UNITS_UC_CREATE_UNIT, 40, 9)
         .answer(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, 77)
         .answer(EE_UNITS_UC_MUZZLE_FLASH, 9, 3);
@@ -237,6 +243,8 @@ fn a_gate_edit_sets_both_fields_and_height_preserves_negative_zero() {
     assert!(fields.mIsTinted);
     assert_eq!(fields.mGateDirection, 3);
     assert_eq!(fields.mHeight.to_bits(), (-0.0f32).to_bits());
+    UnitEdit::FlightHeight(0.0).apply_in(&mut world, handle).unwrap();
+    assert_eq!(world.units().get(id).unwrap().complex.mHeight.to_bits(), 0f32.to_bits());
 }
 
 #[test]

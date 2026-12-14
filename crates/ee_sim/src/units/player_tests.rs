@@ -42,101 +42,120 @@ impl World {
 }
 
 impl PlayerHost for World {
+    fn population_limit(&mut self) -> i32 {
+        self.limit
+    }
+    fn extra_population(&mut self, _: i64) -> i32 {
+        self.extra
+    }
+    fn hero_count(&mut self, _: bool, _: bool) -> i32 {
+        self.heroes
+    }
+    fn can_afford(&mut self, _: u64, _: i32, _: i32) -> bool {
+        self.log.push("can afford".into());
+        true
+    }
+
+    fn local(&self) -> bool {
+        self.local
+    }
+    fn class(&mut self, t: i64) -> Option<Class> {
+        let c = self.classes.iter().find(|c| c.0 == t)?;
+        Some(Class {
+            handle: t as u64,
+            tech: c.1,
+            weight: c.2,
+            population: c.3,
+            teleporter: c.4,
+            hero: c.5,
+            improvements: c.6,
+        })
+    }
+    fn improvement(&mut self, t: u32, i: i32) -> Option<Improvement> {
+        let u = self.upgrade(t.into())?;
+        Some(Improvement {
+            can_upgrade: u.4,
+            cost: u.2[i as usize],
+            total: u.3,
+            level: u.1[i as usize],
+            max_level: self.max_level,
+            points_max: self.points_max,
+            step: if i == 12 { 0. } else { self.step },
+            factor: self.factor,
+        })
+    }
+    fn level(&mut self, t: u32, i: i32) -> Option<i32> {
+        Some(self.upgrade(t.into())?.1[i as usize])
+    }
+    fn queued_cost(&mut self, t: u32, i: i32) -> i32 {
+        self.upgrade(t.into()).map_or(0, |u| u.2[i as usize])
+    }
+    fn pay_upgrade(&mut self, t: u32, i: i32) {
+        self.log.push(format!("pay improvement {t} {i}"));
+    }
+    fn improvement_time(&mut self, _: u32, second: bool) -> i32 {
+        if second {
+            2000
+        } else {
+            1000
+        }
+    }
+
+    fn refresh_group(&mut self) {
+        self.log.push("jit".into());
+    }
     fn is_scenario_game(&self) -> bool {
         self.scenario
     }
 
-    fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-        let a = io.i;
-        match op {
-            EE_UNITS_PLAYER_NODE => self.nodes.iter().position(|n| n.0 as i64 == a[0]).map_or(0, |p| p as i64 + 1),
-            EE_UNITS_PLAYER_NODE_INFO => {
-                let n = self.node_at(a[0]).clone();
-                io.i = [i64::from(n.1), n.2, n.3 as i64, n.4 as i64, n.5 as i64, 0, n.8.len() as i64, i64::from(n.7)];
-                0
-            }
-            EE_UNITS_PLAYER_NODE_AVAILABLE => i64::from(self.node_at(a[0]).6),
-            EE_UNITS_PLAYER_NODE_UNIT_CLASS => self.node_at(a[0]).8[a[1] as usize],
-            EE_UNITS_PLAYER_NODE_COST => {
-                self.log.push(format!("cost {} {}", self.node_at(a[0]).0, a[1]));
-                self.node_at(a[0]).9[a[1] as usize] as i64
-            }
-            EE_UNITS_PLAYER_SCALE_COST => a[0] * self.scale as i64,
-            EE_UNITS_PLAYER_METALLURGY => i64::from(self.metallurgy),
-            EE_UNITS_PLAYER_TAKE | EE_UNITS_PLAYER_ADD => {
-                let sign = if op == EE_UNITS_PLAYER_TAKE { -1 } else { 1 };
-                self.saved.borrow_mut().mResourceCaps[a[0] as usize] += sign * a[1] as i32;
-                self.log.push(format!("{} {} {}", if sign < 0 { "take" } else { "add" }, a[0], a[1]));
-                0
-            }
-            EE_UNITS_PLAYER_CLASS => match self.classes.iter().find(|c| c.0 == a[0]) {
-                Some(c) => {
-                    io.i = [c.1 as i64, c.2, c.3 as i64, i64::from(c.4), i64::from(c.5), i64::from(c.6), 0, 0];
-                    1
-                }
-                None => 0,
-            },
-            EE_UNITS_PLAYER_EXTRA_POPULATION => self.extra as i64,
-            EE_UNITS_PLAYER_POPULATION_LIMIT => self.limit as i64,
-            EE_UNITS_PLAYER_HERO_COUNT => self.heroes as i64,
-            EE_UNITS_PLAYER_CAN_AFFORD => {
-                self.log.push("can afford".into());
-                1
-            }
-            EE_UNITS_PLAYER_REASON => {
-                self.log.push(format!("reason {}", a[1]));
-                0
-            }
-            EE_UNITS_PLAYER_STATS_LOWER => {
-                self.log.push(format!("lower {} {}", a[0], a[1]));
-                0
-            }
-            EE_UNITS_PLAYER_IMPROVEMENT => {
-                let (step, factor, points, max) = (self.step, self.factor, self.points_max, self.max_level);
-                io.f = [if a[1] == 12 { 0.0 } else { step }, factor];
-                match self.upgrade(a[0]) {
-                    Some(u) => {
-                        io.i = [
-                            i64::from(u.4),
-                            u.2[a[1] as usize] as i64,
-                            u.3 as i64,
-                            u.1[a[1] as usize] as i64,
-                            max as i64,
-                            points as i64,
-                            0,
-                            0,
-                        ];
-                        1
-                    }
-                    None => 0,
-                }
-            }
-            EE_UNITS_PLAYER_IMPROVEMENT_COST => self.upgrade(a[0]).map_or(0, |u| u.2[a[1] as usize] as i64),
-            EE_UNITS_PLAYER_LEVEL => match self.upgrade(a[0]) {
-                Some(u) => {
-                    io.i[0] = u.1[a[1] as usize] as i64;
-                    1
-                }
-                None => 0,
-            },
-            EE_UNITS_PLAYER_IMPROVEMENT_TIME => {
-                if a[1] != 0 {
-                    2000
-                } else {
-                    1000
-                }
-            }
-            EE_UNITS_PLAYER_IS_LOCAL => i64::from(self.local),
-            EE_UNITS_PLAYER_UPDATE_JIT => {
-                self.log.push("jit".into());
-                0
-            }
-            EE_UNITS_PLAYER_PAY_IMPROVEMENT => {
-                self.log.push(format!("pay improvement {} {}", a[0], a[1]));
-                0
-            }
-            _ => panic!("op {op}"),
+    fn node(&mut self, tech: i32) -> i64 {
+        self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as i64 + 1)
+    }
+    fn node_info(&mut self, node: i64) -> Node {
+        let n = self.node_at(node);
+        Node {
+            makes_unit: n.1,
+            unit_class: n.2,
+            cost_resource: n.3,
+            required_statistic: n.4,
+            required_value: n.5,
+            kind: 0,
+            unit_classes: n.8.len() as i64,
+            researched: n.7,
         }
+    }
+    fn available(&mut self, node: i64) -> bool {
+        self.node_at(node).6
+    }
+    fn node_class(&mut self, node: i64, index: usize) -> i64 {
+        self.node_at(node).8[index]
+    }
+    fn cost(&mut self, node: i64, resource: i32, _: i32) -> i32 {
+        self.log.push(format!("cost {} {}", self.node_at(node).0, resource));
+        self.node_at(node).9[resource as usize]
+    }
+    fn scale_cost(&mut self, cost: i32) -> i32 {
+        cost * self.scale
+    }
+    fn civ_power(&mut self, power: i32) -> bool {
+        assert_eq!(power, crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32);
+        self.metallurgy
+    }
+    fn take(&mut self, resource: i32, amount: i32) {
+        self.saved.borrow_mut().mResourceCaps[resource as usize] -= amount;
+        self.log.push(format!("take {resource} {amount}"));
+    }
+    fn add(&mut self, resource: i32, amount: i32) {
+        self.saved.borrow_mut().mResourceCaps[resource as usize] += amount;
+        self.log.push(format!("add {resource} {amount}"));
+    }
+    fn lower_stat(&mut self, series: i32, value: i32) {
+        self.log.push(format!("lower {series} {value}"));
+    }
+    fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
+        assert_eq!(op, EE_UNITS_PLAYER_REASON);
+        self.log.push(format!("reason {}", io.i[1]));
+        0
     }
 }
 
@@ -409,26 +428,32 @@ fn pay_and_refund_improvement_at_the_queued_level() {
 
 #[test]
 fn the_list_io_reads_into_the_last_value_and_writes_until_a_failure() {
-    let words = std::cell::RefCell::new(vec![2i64, 7, 9]);
+    use crate::units::save_prim::{Primitive, WordFile};
+    let mut words = WordFile { words: vec![2, 7, 9], at: 0 };
     let mut list = vec![1];
-    let r = load_list(&mut list, |_, io| {
-        let mut w = words.borrow_mut();
-        if w.is_empty() {
-            return 5;
+    assert_eq!(load_list(&mut list, &mut words), 0);
+    assert_eq!(list, [1, 7, 9]);
+    let mut short = WordFile { words: vec![3, 4], at: 0 };
+    assert_eq!(load_list(&mut list, &mut short), 5);
+    assert_eq!(list, [1, 7, 9, 4, 4, 4]);
+    let mut out = WordFile::default();
+    assert_eq!(save_list(&[4, 5], &mut out), 0);
+    assert_eq!(out.words, [2, 4, 5]);
+    struct Fails(usize);
+    impl SaveIo for Fails {
+        fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+            assert!(matches!(field, Primitive::WriteU32(_)));
+            self.0 += 1;
+            if self.0 == 2 {
+                5
+            } else {
+                0
+            }
         }
-        io.i = w.remove(0);
-        0
-    });
-    assert_eq!((r, list), (0, vec![1, 7, 9]));
-    let mut out = Vec::new();
-    assert_eq!(
-        save_list(&[4, 5], |_, io| {
-            out.push(io.i);
-            0
-        }),
-        0
-    );
-    assert_eq!(out, [2, 4, 5]);
+    }
+    let mut fails = Fails(0);
+    assert_eq!(save_list(&[4, 5], &mut fails), 5);
+    assert_eq!(fails.0, 2);
 }
 
 #[test]

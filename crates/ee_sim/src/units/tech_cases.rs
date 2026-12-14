@@ -97,9 +97,26 @@ fn data(n: Option<TechNodeId>) -> EeTechNodeDataFields {
     n.and_then(crate::tech::store::data_fields).unwrap_or_default()
 }
 
-/// `node->mData->mPrerequisite1` (of a host statement's node handle).
-pub(crate) fn node_prerequisite1(n: u64) -> i32 {
-    data(nd(n)).mPrerequisite1
+pub(crate) fn due_research(unit: u64) -> Option<(i64, bool)> {
+    let player = unit_player(unit)?;
+    let technology = current_research(unit)?;
+    let node = node_of(player, technology)?;
+    let fields = data(Some(node));
+    if fields.mMakesUnit {
+        return None;
+    }
+    let id = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
+    let effect = fields.mKind == 3
+        && crate::tech::civ::with_tables(|t| {
+            t.power(id).is_some_and(|p| p.mTechnology as i32 == fields.mPrerequisite1)
+        });
+    Some((technology, effect))
+}
+
+pub(crate) fn research_unit(unit: u64, tech: i64) {
+    if let Some(p) = unit_player(unit) {
+        research(tree(p), tech, unit as usize);
+    }
 }
 
 /// `node->GetIsAvailable()` (the statements pass a live node).
@@ -256,11 +273,16 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
 }
 
 /// The class host's statement `op` (EEUnitClass.cpp `ee_units_uc_host`; every class kind's host passes these on to
+pub(super) fn class_epoch(node: TechNodeId) -> i32 {
+    fields(Some(node)).mEpoch as i32
+}
+pub(super) fn is_calamity(node: TechNodeId) -> bool {
+    data(Some(node)).mKind == 5
+}
+
 /// it, so every class host's Rust caller asks here first).
-pub(crate) fn uc(op: i32, unit: u64, a: u64) -> Option<i64> {
+pub(crate) fn uc(op: i32, unit: u64, _a: u64) -> Option<i64> {
     use crate::units::uc_body::{EE_UNITS_UC_RESEARCH, EE_UNITS_UC_RESEARCH_CLASS, EE_UNITS_UC_RESEARCH_MAKES_UNIT};
-    use crate::units::uc_class::EE_UNITS_UC_NODE_EPOCH;
-    use crate::units::uc_class::EE_UNITS_UC_NODE_KIND;
     Some(match op {
         EE_UNITS_UC_RESEARCH_MAKES_UNIT => {
             i64::from(data(node_of(unit_player(unit)?, current_research(unit)?)).mMakesUnit)
@@ -272,31 +294,7 @@ pub(crate) fn uc(op: i32, unit: u64, a: u64) -> Option<i64> {
             research(tree(unit_player(unit)?), current_research(unit)?, unit as usize);
             0
         }
-        EE_UNITS_UC_NODE_EPOCH => fields(nd(a)).mEpoch as i64,
-        EE_UNITS_UC_NODE_KIND => data(nd(a)).mKind as i64,
         _ => return None,
-    })
-}
-
-/// The people's host's statement `op` (EEUnitClassPeople.cpp `ee_units_ucp_host`), then the class host's.
-pub(crate) fn ucp(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
-    use crate::units::ucp_people::{
-        EE_UNITS_UCP_AREA_CONVERSION, EE_UNITS_UCP_NODE_KIND, EE_UNITS_UCP_NODE_MAKES_UNIT, EE_UNITS_UCP_RESEARCH,
-        EE_UNITS_UCP_RESEARCH_NODE,
-    };
-    Some(match op {
-        // the unit's player's mAreaConversion (its record read in place)
-        EE_UNITS_UCP_AREA_CONVERSION => crate::units::rec::with_read(|t| {
-            crate::units::rec::unit_view(t, unit)?.player().map(|p| i64::from(p.player().fields.mAreaConversion))
-        })?,
-        EE_UNITS_UCP_RESEARCH => {
-            research(tree(unit_player(unit)?), b, unit as usize);
-            0
-        }
-        EE_UNITS_UCP_RESEARCH_NODE => h(node_of(unit_player(unit)?, current_research(unit)?)),
-        EE_UNITS_UCP_NODE_MAKES_UNIT => i64::from(data(nd(a)).mMakesUnit),
-        EE_UNITS_UCP_NODE_KIND => data(nd(a)).mKind as i64,
-        _ => return uc(op, unit, a),
     })
 }
 
@@ -390,16 +388,16 @@ pub(crate) fn goal(op: i32, a: u64, b: u64, i0: i64) -> Option<i64> {
     })
 }
 
-/// The search host's statement `op` (EEFOFindNewTargetNearOldTarget.cpp `ee_units_sr_host`).
-pub(crate) fn sr(op: i32, unit: u64, a: u64) -> Option<i64> {
-    use crate::units::uu_search::{EE_UNITS_SR_OWN_TECHNOLOGY, EE_UNITS_SR_TECH_NODE};
-    let owner = match op {
-        EE_UNITS_SR_TECH_NODE => a,
-        EE_UNITS_SR_OWN_TECHNOLOGY => unit,
-        _ => return None,
+/// A list walk uses the candidate's player, while retargeting uses the searcher's.
+pub(crate) fn search_kind_six(owner: u64, candidate: u64) -> bool {
+    let Some((player, technology)) = crate::units::rec::with_unit_and_class(candidate, |w, _, class| {
+        let player = crate::units::rec::player_handle_in(w, crate::units::rec::unit_in(w, owner)?.rts.mPlayer);
+        (player != 0).then_some((player as usize, class?.fields.mTechnology as i64))
+    })
+    .flatten() else {
+        return false;
     };
-    let technology = class_technology(unit_class(a)?)?;
-    Some(h(node_of(unit_player(owner)?, technology)))
+    data(node_of(player, technology)).mKind == 6
 }
 
 /// Technology operations used by unit bodies.

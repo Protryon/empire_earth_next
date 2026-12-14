@@ -14,14 +14,11 @@
 
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
-use crate::units::uc_class::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::ucp_people::{EE_UNITS_UCP_QUEUE0_KIND, EE_UNITS_UCP_QUEUE0_LEN};
-use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
+use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
-use ee_data::tables::DbUnitClass;
 
 /// Looks up the physics model kind (`0..12`) for a `PhysicsModelHandle` pointing into `pm::MODELS`.
 pub(crate) fn physics_model_kind(handle: usize) -> Option<i32> {
@@ -37,11 +34,6 @@ fn with_unit_class_mut<R>(c: &ClassView<'_>, f: impl FnOnce(&mut crate::world::U
     crate::world::game_hooks::with_world_mut(|w| {
         f(w.unit_classes_mut().by_handle_mut(handle).expect("live unit class"))
     })
-}
-
-/// Mutates a class's `EeUnitsUnitClassLinks` record in place.
-fn with_links_mut<R>(c: &ClassView<'_>, f: impl FnOnce(&mut EeUnitsUnitClassLinks) -> R) -> R {
-    with_unit_class_mut(c, |uc| f(&mut uc.links))
 }
 
 /// Mutates a class's `EeUnitsUnitClassFields` record in place.
@@ -95,11 +87,7 @@ pub(crate) fn ulong(v: u32) -> i64 {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Kind {
     Class,
-    Air,
-    Buildings,
-    Ground,
     Kinds,
-    People,
     Shots,
     Transports,
 }
@@ -181,20 +169,11 @@ pub(crate) fn uc_view(
     // Plain record writes need only the target and a typed edit. Decode them
     // before opening any read views. Host calls, including roll computation,
     // stay on the forwarding path and may re-enter the simulation.
-    use crate::units::uc_kind_view::{orientation, point};
-    use crate::units::uca_air::EE_UNITS_UCA_SET_ORIENTATION;
-    use crate::units::ucb_release::EE_UNITS_UCB_CLEAR_CONVERSION_START;
-    use crate::units::ucg_ground::EE_UNITS_UCG_SET_FLIGHT_TIME_OF;
-    use crate::units::ucp_people::{EE_UNITS_UCP_CLEAR_CLOAKED, EE_UNITS_UCP_CLEAR_CONVERSION_START};
+    use crate::units::uc_kind_view::point;
     use crate::units::ucs_shots::{
         EE_UNITS_UCS_FULL_SPEED, EE_UNITS_UCS_SET_CONTACT_LOCATION, EE_UNITS_UCS_SET_FLIGHT_TIME,
     };
     let edit = match (kind, op) {
-        (Kind::Air, EE_UNITS_UCA_SET_ORIENTATION) => Some((unit, UnitEdit::Orientation(orientation(f)))),
-        (Kind::Buildings, EE_UNITS_UCB_CLEAR_CONVERSION_START) => Some((unit, UnitEdit::ClearConversionStart)),
-        (Kind::Ground, EE_UNITS_UCG_SET_FLIGHT_TIME_OF) => Some((a, UnitEdit::FlightTime(b as i32))),
-        (Kind::People, EE_UNITS_UCP_CLEAR_CONVERSION_START) => Some((unit, UnitEdit::ClearConversionStart)),
-        (Kind::People, EE_UNITS_UCP_CLEAR_CLOAKED) => Some((unit, UnitEdit::Cloaked(0))),
         (Kind::Shots, EE_UNITS_UCS_SET_CONTACT_LOCATION) => Some((unit, UnitEdit::Contact(point(f)))),
         (Kind::Shots, EE_UNITS_UCS_SET_FLIGHT_TIME) => Some((unit, UnitEdit::FlightTime(b as i32))),
         (Kind::Shots, EE_UNITS_UCS_FULL_SPEED) => Some((unit, UnitEdit::FullSpeed)),
@@ -255,30 +234,14 @@ fn shots(scope: crate::combat::cg_query::CaptureScope, op: i32, class: u64, unit
 }
 
 /// The class host's own statements.
-fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let (unit, a) = (x.unit, x.a);
     let t = x.t;
     let cls = || x.cls();
     let u = || x.u();
     let o = || x.o();
-    let oc = || x.oc();
     let world = || x.world();
-    let db_i32 = |p: u64, off: usize| {
-        ee_data::tables::object_bytes_by_addr(p as usize)
-            .map(|b| i32::from_ne_bytes(b[off..off + 4].try_into().unwrap()))
-    };
-    let db_f32 = |p: u64, off: usize| {
-        ee_data::tables::object_bytes_by_addr(p as usize)
-            .map(|b| f32::from_ne_bytes(b[off..off + 4].try_into().unwrap()))
-    };
-    let db_u8 = |p: u64, off: usize| ee_data::tables::object_bytes_by_addr(p as usize).map(|b| b[off]);
     Some(match op {
-        EE_UNITS_UC_SET_PHYSICS_MODEL => {
-            with_links_mut(&cls()?, |l| {
-                l.mPhysicsModel = crate::world::unit_class_fields::PhysicsModelHandle::from_raw(a as usize)
-            });
-            0
-        }
         // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
         EE_UNITS_UC_PENDING_PUSH => {
             crate::units::player_lists::with_lists_mut(a, |l| {
@@ -286,42 +249,11 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             });
             0
         }
-        EE_UNITS_UC_RECORD_ATTRIBUTES => i64::from(db_i32(unit, core::mem::offset_of!(DbUnitClass, mNumAttributes))?),
-        EE_UNITS_UC_LOS_TOO_FAR => i64::from(db_f32(unit, core::mem::offset_of!(DbUnitClass, mLineOfSight))? > 32.0),
-        EE_UNITS_UC_SET_EFFECT => {
-            with_links_mut(&cls()?, |l| {
-                *l.effect_slot(b as usize) = crate::world::unit_class_fields::GraphicEffectHandle::from_raw(a as usize)
-            });
-            0
-        }
-        EE_UNITS_UC_AI_SCRIPT => cls()?.links().mAIScript.raw() as i64,
-        // CreateUnitClasses' (a the row or the class)
-        EE_UNITS_UC_RECORD_ENABLED => i64::from(db_u8(a, core::mem::offset_of!(DbUnitClass, mIsEnabled))?),
-        EE_UNITS_UC_RECORD_TYPE => i64::from(db_i32(a, core::mem::offset_of!(DbUnitClass, mUnitType))?),
-        EE_UNITS_UC_RECORD_CATEGORY => i64::from(db_i32(a, core::mem::offset_of!(DbUnitClass, mCategory))?),
-        EE_UNITS_UC_RECORD_RELATED => {
-            let off = [
-                core::mem::offset_of!(DbUnitClass, mProjectileType),
-                core::mem::offset_of!(DbUnitClass, mScaffoldingType),
-                core::mem::offset_of!(DbUnitClass, mDeathType),
-                core::mem::offset_of!(DbUnitClass, mDeathSpawnType),
-                core::mem::offset_of!(DbUnitClass, mPackedType),
-                core::mem::offset_of!(DbUnitClass, mRemainsType),
-            ][b as usize];
-            i64::from(db_i32(a, off)?)
-        }
-        EE_UNITS_UC_SET_RELATED => {
-            let to = ClassView::by_index(t, c as usize).map(|k| k.unit_class().id());
-            with_links_mut(&oc()?, |l| *l.related_slot(b as usize) = to);
-            0
-        }
         // Resolve the source and its linked records together. NEXT_PART alone
         // treats a null argument as a request for the receiver's successor.
         EE_UNITS_UC_HEAL_EFFECT
         | EE_UNITS_UC_YAW_VELOCITY
         | EE_UNITS_UC_CARGO_AT
-        | EE_UNITS_UCP_QUEUE0_LEN
-        | EE_UNITS_UCP_QUEUE0_KIND
         | EE_UNITS_UC_R_HIGH_GROUND_BONUS
         | EE_UNITS_UC_INSTANT_BUILD
         | EE_UNITS_UC_UNIT_PLAYER_ID
@@ -340,7 +272,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         | EE_UNITS_UC_R_RTS_TILE_OF
         | EE_UNITS_UC_R_NEXT_PART
         | EE_UNITS_UC_R_PREVIOUS_PART
-        | EE_UNITS_UC_COMPLEX_OF
         | EE_UNITS_UC_CONTAINER_OF
         | EE_UNITS_UC_CAN_GARRISON
         | EE_UNITS_UC_OUTER_SPHERE
@@ -357,8 +288,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
                 EE_UNITS_UC_HEAL_EFFECT
                 | EE_UNITS_UC_YAW_VELOCITY
                 | EE_UNITS_UC_CARGO_AT
-                | EE_UNITS_UCP_QUEUE0_LEN
-                | EE_UNITS_UCP_QUEUE0_KIND
                 | EE_UNITS_UC_R_HIGH_GROUND_BONUS
                 | EE_UNITS_UC_INSTANT_BUILD
                 | EE_UNITS_UC_UNIT_PLAYER_ID
@@ -398,8 +327,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
                         0
                     }
                     EE_UNITS_UC_TILE_NODE => crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode) as i64,
-                    EE_UNITS_UCP_QUEUE0_LEN => u.owned_goal_queue(0).map_or(0, |q| q.goals.len() as i64),
-                    EE_UNITS_UCP_QUEUE0_KIND => i64::from(crate::units::ucp_people::queued_kind(w, u, b as usize)),
                     EE_UNITS_UC_CARGO_AT => {
                         w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
                     }
@@ -424,7 +351,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
                         w.units().handle_of_opt(u.complex.mNextPart) as i64
                     }
                     EE_UNITS_UC_R_PREVIOUS_PART => w.units().handle_of_opt(u.complex.mPreviousPart) as i64,
-                    EE_UNITS_UC_COMPLEX_OF => w.units().handle_of_opt(u.unit.mComplexUnit) as i64,
                     EE_UNITS_UC_CONTAINER_OF | EE_UNITS_UC_CONTAINER => {
                         w.units().handle_of_opt(u.complex.mContainer) as i64
                     }
@@ -453,8 +379,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             f[0] = u()?.height();
             0
         }
-        EE_UNITS_UC_R_TILE_X_OF | EE_UNITS_UC_UNIT_TILE_X => o()?.tile_xy().0,
-        EE_UNITS_UC_R_TILE_Y_OF | EE_UNITS_UC_UNIT_TILE_Y => o()?.tile_xy().1,
         EE_UNITS_UC_R_HAS_TILE_NODE => i64::from(o()?.has_tile_node()),
         EE_UNITS_UC_R_TABLE_GET | EE_UNITS_UC_CLASS_AT => {
             ClassView::by_index(t, b as usize).map_or(0, |k| k.handle() as i64)
@@ -485,8 +409,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_ACTIVE_GOAL => o()?.active_goal_handle() as i64,
         EE_UNITS_UC_GOAL_STATE => o()?.goal_handle() as i64,
         EE_UNITS_UC_CREATION_SOUND => o()?.stats()?.links().mCreationSound.raw() as i64,
-        EE_UNITS_UC_PRODUCER_TILE_X | EE_UNITS_UC_TILE_X => u()?.tile_xy().0,
-        EE_UNITS_UC_PRODUCER_TILE_Y => u()?.tile_xy().1,
         // UpdateBuilding's
         EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
         EE_UNITS_UC_HIT_POINTS | EE_UNITS_UC_GET_HIT_POINTS => u()?.hit_points(),
@@ -533,7 +455,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_DEATH_CLASS => crate::world::unit_class::class_id_to_handle(cls()?.links().mDeathClass) as i64,
         EE_UNITS_UC_DEATH_EFFECT => cls()?.links().mDeathEffect.raw() as i64,
         EE_UNITS_UC_DEATH_SOUND => u()?.stats()?.links().mDeathSound.raw() as i64,
-        EE_UNITS_UC_GOAL_STATE_SELF => u()?.goal_handle() as i64,
         // the per-tick bodies'
         EE_UNITS_UC_ANIMATION => ulong(u()?.complex_fields().mAnimation),
         EE_UNITS_UC_PAUSED => i64::from(u()?.complex_fields().mIsAnimationPaused),
@@ -566,25 +487,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             f[0] = x.ot()?.height();
             0
         }
-        EE_UNITS_UC_CLEAR_AI_SCRIPT => {
-            with_links_mut(&cls()?, |l| l.mAIScript = crate::world::unit_class_fields::AiScriptHandle::NONE);
-            0
-        }
-        // the constructor's tables (the unit is the class's db row; a negative index is past the end: NULL)
-        EE_UNITS_UC_SET_IMPROVEMENTS => {
-            let index = db_i32(unit, core::mem::offset_of!(DbUnitClass, mUpgradeTableIndex))? as usize;
-            let p = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::Upgrades, index);
-            with_links_mut(&cls()?, |l| {
-                l.mImprovements = crate::world::unit_class_fields::UpgradeDataHandle::from_ptr(p.cast())
-            });
-            0
-        }
-        EE_UNITS_UC_SET_CLASS_BEHAVIOR => {
-            let index = db_i32(unit, core::mem::offset_of!(DbUnitClass, mBehavior))? as usize;
-            let id = crate::world::unit_fields::behavior_id_from_index(index);
-            with_links_mut(&cls()?, |l| l.mBehavior = id);
-            0
-        }
         EE_UNITS_UC_RIPPLE_TIME1 | EE_UNITS_UC_RIPPLE_TIME2 => {
             let r = effect_fields(cls()?.links().mRippleEffect.raw() as u64);
             if op == EE_UNITS_UC_RIPPLE_TIME1 {
@@ -592,10 +494,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             } else {
                 long(r.mTime2)
             }
-        }
-        EE_UNITS_UC_CLEAR_RELATED => {
-            with_links_mut(&cls()?, |l| *l.related_slot(b as usize) = None);
-            0
         }
         _ => return None,
     })

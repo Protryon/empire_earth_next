@@ -8,11 +8,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::units::player_save::{
-    EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_LONG,
-    EE_UNITS_PLAYER_SAVE_READ_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_BOOL, EE_UNITS_PLAYER_SAVE_WRITE_LONG,
-    EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-};
+use crate::units::player_save::EeUnitsPlayerSaveIo;
+use crate::units::save_prim::SaveIo;
 
 /// The file's `kErrorOK`.
 const OK: i32 = 0;
@@ -73,7 +70,7 @@ pub struct EeUnitsTownIo {
 }
 
 /// The host as the walks call it.
-pub trait TownHost {
+pub trait TownHost: SaveIo {
     fn call(&mut self, op: i32, player: u32, index: u32, io: &mut EeUnitsTownIo) -> i32;
 }
 
@@ -100,36 +97,23 @@ pub struct PendingTowns {
     pub areas: bool,
 }
 
-fn prim(host: &mut dyn TownHost, op: i32, value: i64) -> (i32, i64) {
-    let mut io =
-        EeUnitsTownIo { prim: EeUnitsPlayerSaveIo { i: value, f: 0.0, b: u8::from(value != 0) }, ..Default::default() };
-    let r = host.call(op, 0, 0, &mut io);
-    let v = if op == EE_UNITS_PLAYER_SAVE_READ_BOOL { i64::from(io.prim.b) } else { io.prim.i };
-    (r, v)
-}
-
-#[allow(clippy::cast_possible_truncation)]
-fn write_long(host: &mut dyn TownHost, value: i32) -> i32 {
-    prim(host, EE_UNITS_PLAYER_SAVE_WRITE_LONG, i64::from(value)).0
-}
-
 /// `EESaveTowns`: the id counter, the players, and per player its towns (in slot order, empty slots skipped): id,
 /// hull, counters, flags, continent and area; stops at the first failed write and returns its result.
 #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
 pub fn save(host: &mut dyn TownHost) -> i32 {
     let mut io = EeUnitsTownIo::default();
     host.call(EE_UNITS_TOWN_COUNTER, 0, 0, &mut io);
-    let mut r = write_long(host, io.prim.i as i32);
+    let mut r = host.write_long(io.prim.i as i32);
     host.call(EE_UNITS_TOWN_PLAYERS, 0, 0, &mut io);
     let players = io.prim.i as u32;
     if r == OK {
-        r = prim(host, EE_UNITS_PLAYER_SAVE_WRITE_ULONG, i64::from(players)).0;
+        r = host.write_ulong(players);
     }
     let mut p = 0;
     while p < players && r == OK {
         let slots = host.call(EE_UNITS_TOWN_SLOTS, p, 0, &mut io) as u32;
         let count = (0..slots).filter(|&t| host.call(EE_UNITS_TOWN_GET, p, t, &mut io) != 0).count();
-        r = prim(host, EE_UNITS_PLAYER_SAVE_WRITE_ULONG, count as i64).0;
+        r = host.write_ulong(count as u32);
         let mut t = 0;
         while t < slots && r == OK {
             let mut town = EeUnitsTownIo::default();
@@ -137,18 +121,18 @@ pub fn save(host: &mut dyn TownHost) -> i32 {
                 t += 1;
                 continue;
             }
-            r = write_long(host, town.id);
+            r = host.write_long(town.id);
             if r == OK {
-                r = prim(host, EE_UNITS_PLAYER_SAVE_WRITE_ULONG, i64::from(town.points)).0;
+                r = host.write_ulong(town.points);
             }
             let mut v = 0;
             while v < town.points && r == OK {
                 let mut point =
                     EeUnitsTownIo { prim: EeUnitsPlayerSaveIo { i: i64::from(v), f: 0.0, b: 0 }, ..Default::default() };
                 host.call(EE_UNITS_TOWN_HULL_POINT, p, t, &mut point);
-                r = write_long(host, point.x);
+                r = host.write_long(point.x);
                 if r == OK {
-                    r = write_long(host, point.y);
+                    r = host.write_long(point.y);
                 }
                 v += 1;
             }
@@ -156,21 +140,21 @@ pub fn save(host: &mut dyn TownHost) -> i32 {
                 if r != OK {
                     break;
                 }
-                r = write_long(host, town.counters[c]);
+                r = host.write_long(town.counters[c]);
             }
             if r == OK {
-                r = prim(host, EE_UNITS_PLAYER_SAVE_WRITE_BOOL, i64::from(town.near_water)).0;
+                r = host.write_bool(town.near_water != 0);
             }
             if r == OK {
-                r = prim(host, EE_UNITS_PLAYER_SAVE_WRITE_BOOL, i64::from(town.near_map_edge)).0;
+                r = host.write_bool(town.near_map_edge != 0);
             }
             if r == OK {
-                r = write_long(host, town.continent);
+                r = host.write_long(town.continent);
             }
             let mut area = EeUnitsTownIo::default();
             host.call(EE_UNITS_TOWN_AREA, p, t, &mut area);
             if r == OK {
-                r = prim(host, EE_UNITS_PLAYER_SAVE_WRITE_ULONG, area.bytes.len() as i64).0;
+                r = host.write_ulong(area.bytes.len() as u32);
             }
             if r == OK && !area.bytes.is_empty() {
                 r = host.call(EE_UNITS_TOWN_WRITE_BYTES, p, t, &mut area);
@@ -187,37 +171,30 @@ pub fn save(host: &mut dyn TownHost) -> i32 {
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub fn load(host: &mut dyn TownHost, areas: bool) -> (i32, Option<PendingTowns>) {
     let mut players_towns: BTreeMap<u32, Vec<SavedTown>> = BTreeMap::new();
-    let read_long = |host: &mut dyn TownHost, old: i32| -> (i32, i32) {
-        let (r, v) = prim(host, EE_UNITS_PLAYER_SAVE_READ_LONG, i64::from(old));
-        (r, v as i32)
-    };
-    let read_ulong = |host: &mut dyn TownHost| -> (i32, u64) {
-        let (r, v) = prim(host, EE_UNITS_PLAYER_SAVE_READ_ULONG, 0);
-        (r, v as u64)
-    };
-    let (mut r, counter) = read_long(host, 0);
-    let mut players = 0u64;
+    let mut counter = 0;
+    let mut r = host.read_long(&mut counter);
+    let mut players = 0u32;
     if r == OK {
-        (r, players) = read_ulong(host);
+        r = host.read_ulong(&mut players);
     }
-    let mut p = 0u64;
+    let mut p = 0u32;
     while p < players && r == OK {
-        let count;
-        (r, count) = read_ulong(host);
-        let mut t = 0u64;
+        let mut count = 0;
+        r = host.read_ulong(&mut count);
+        let mut t = 0u32;
         while t < count && r == OK {
             let mut town = SavedTown::default();
-            let mut points = 0u64;
-            (r, town.id) = read_long(host, 0);
+            let mut points = 0u32;
+            r = host.read_long(&mut town.id);
             if r == OK {
-                (r, points) = read_ulong(host);
+                r = host.read_ulong(&mut points);
             }
-            let mut v = 0u64;
+            let mut v = 0u32;
             while v < points && r == OK {
                 let (mut x, mut y) = (0, 0);
-                (r, x) = read_long(host, x);
+                r = host.read_long(&mut x);
                 if r == OK {
-                    (r, y) = read_long(host, y);
+                    r = host.read_long(&mut y);
                 }
                 town.hull.push((x, y));
                 v += 1;
@@ -226,34 +203,32 @@ pub fn load(host: &mut dyn TownHost, areas: bool) -> (i32, Option<PendingTowns>)
                 if r != OK {
                     break;
                 }
-                (r, town.counters[c]) = read_long(host, 0);
+                r = host.read_long(&mut town.counters[c]);
             }
             if r == OK {
-                let (rr, b) = prim(host, EE_UNITS_PLAYER_SAVE_READ_BOOL, 0);
-                (r, town.near_water) = (rr, b != 0);
+                r = host.read_bool(&mut town.near_water);
             }
             if r == OK {
-                let (rr, b) = prim(host, EE_UNITS_PLAYER_SAVE_READ_BOOL, 0);
-                (r, town.near_map_edge) = (rr, b != 0);
+                r = host.read_bool(&mut town.near_map_edge);
             }
             if areas {
-                let mut size = 0u64;
+                let mut size = 0u32;
                 if r == OK {
-                    (r, town.continent) = read_long(host, 0);
+                    r = host.read_long(&mut town.continent);
                 }
                 if r == OK {
-                    (r, size) = read_ulong(host);
+                    r = host.read_ulong(&mut size);
                 }
                 if r == OK && size > 0 {
                     let mut io = EeUnitsTownIo { bytes: vec![0u8; size as usize], ..Default::default() };
                     r = host.call(EE_UNITS_TOWN_READ_BYTES, 0, 0, &mut io);
                     town.area = io.bytes;
-                    if r == OK && io.prim.i as u64 != size {
+                    if r == OK && io.prim.i != i64::from(size) {
                         r = EE_UNITS_TOWN_BEYOND_END;
                     }
                 }
             }
-            players_towns.entry(p as u32).or_default().push(town);
+            players_towns.entry(p).or_default().push(town);
             t += 1;
         }
         p += 1;

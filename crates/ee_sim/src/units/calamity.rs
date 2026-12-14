@@ -10,6 +10,7 @@
 
 use crate::units::goal_obj::{with_goals, with_goals_mut};
 use crate::units::physics::lrintf;
+use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held, TRIGGER_UNIT_FACING_NOT_REQUIRED};
 use crate::world::goal::GoalKind;
 
@@ -439,47 +440,47 @@ pub fn repair(goal: u64, host: &mut dyn CalamityHost) -> i32 {
     result
 }
 
-/// The goal's body `op` (rust_goal.rs `EE_UNITS_GOAL_*`).
-pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn CalamityHost) -> i64 {
+/// The goal's body `op` (rust_goal.rs `GoalAction`).
+pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn CalamityHost) -> i64 {
     use crate::units::rust_goal::*;
     let point = |io: &mut EeUnitsGoalIo, p: [f32; 3]| io.f[..3].copy_from_slice(&p);
     match op {
-        EE_UNITS_GOAL_NEW_CALAMITY => create(goal, a, b, io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, host),
-        EE_UNITS_GOAL_CALAMITY_NEW_EMPTY => create_empty(goal),
-        EE_UNITS_GOAL_DESTROY => destroy(goal, host),
-        EE_UNITS_GOAL_CLONE => {
+        GoalAction::NewCalamity => create(goal, a, b, io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, host),
+        GoalAction::CalamityNewEmpty => create_empty(goal),
+        GoalAction::Destroy => destroy(goal, host),
+        GoalAction::Clone => {
             let c = get(goal);
             let copy = host.new_goal(GOAL_CAST_CALAMITY, b != 0);
             create(copy, c.source.object(), c.target.object(), c.x, c.y, c.technology, host);
             return copy as i64;
         }
-        EE_UNITS_GOAL_CHECKSUM => return checksum(goal, host),
-        EE_UNITS_GOAL_DUMP => dump(goal, host),
-        EE_UNITS_GOAL_DEBUG_LINE => debug_line(goal, host),
-        EE_UNITS_GOAL_DEBUG_TEXT => debug_text(goal, host),
-        EE_UNITS_GOAL_LOCATION => point(io, goal_location(goal, host)),
-        EE_UNITS_GOAL_CALAMITY_TARGET_LOCATION => point(io, target_location(goal, host)),
-        EE_UNITS_GOAL_DESTINATION => {
+        GoalAction::Checksum => return checksum(goal, host),
+        GoalAction::Dump => dump(goal, host),
+        GoalAction::DebugLine => debug_line(goal, host),
+        GoalAction::DebugText => debug_text(goal, host),
+        GoalAction::Location => point(io, goal_location(goal, host)),
+        GoalAction::CalamityTargetLocation => point(io, target_location(goal, host)),
+        GoalAction::Destination => {
             let p = target_location(goal, host);
             point(io, p);
             host.tell_group(a, p);
         }
-        EE_UNITS_GOAL_START_ACTION => return ACTION_REACQUIRE_GOAL,
-        EE_UNITS_GOAL_SET_OWNER => set_owner(goal, a, host),
-        EE_UNITS_GOAL_STEP => step(goal, a, host),
-        EE_UNITS_GOAL_SAVE => return i64::from(save(goal, host)),
-        EE_UNITS_GOAL_LOAD => return i64::from(load(goal, host)),
-        EE_UNITS_GOAL_REPAIR => return i64::from(repair(goal, host)),
-        EE_UNITS_GOAL_EVALUATE => return i64::from(evaluate(goal, a, b as i64, host)),
-        EE_UNITS_GOAL_REPLACE_UNIT => replace_unit(goal, a, b, host),
-        EE_UNITS_GOAL_CALAMITY_FIELDS => {
+        GoalAction::StartAction => return ACTION_REACQUIRE_GOAL,
+        GoalAction::SetOwner => set_owner(goal, a, host),
+        GoalAction::Step => step(goal, a, host),
+        GoalAction::Save => return i64::from(save(goal, host)),
+        GoalAction::Load => return i64::from(load(goal, host)),
+        GoalAction::Repair => return i64::from(repair(goal, host)),
+        GoalAction::Evaluate => return i64::from(evaluate(goal, a, b as i64, host)),
+        GoalAction::ReplaceUnit => replace_unit(goal, a, b, host),
+        GoalAction::CalamityFields => {
             let (technology, x, y, target) = fields(goal);
             io.i[0] = i64::from(technology);
             io.i[1] = i64::from(x);
             io.i[2] = i64::from(y);
             return target as i64;
         }
-        // EE_UNITS_GOAL_START: the original's is empty
+        // GoalAction::Start: the original's is empty
         _ => {}
     }
     0
@@ -823,7 +824,7 @@ mod tests {
         assert_eq!(fields(goal), (0x43d, 3, 4, 0x4400));
         let mut io = EeUnitsGoalIo::default();
         w.log.clear();
-        let copy = body(EE_UNITS_GOAL_CLONE, goal, 0, 1, &mut io, &mut w) as u64;
+        let copy = body(GoalAction::Clone, goal, 0, 1, &mut io, &mut w) as u64;
         assert_eq!(w.log, ["new goal 11 true", "ref 3300", "ref 4400"]);
         assert_eq!(fields(copy), (0x43d, 3, 4, 0x4400));
         assert_eq!(checksum(goal, &mut w), 0x33 + 0x44 + 3 + 4 + 0x43d);
@@ -843,9 +844,9 @@ mod tests {
             w.text,
             "cc: 51,68,3,4,1085Casting CalamityCast On Unit: class of 4400\nCalamity Location/Type: (3,4) - Type:1085"
         );
-        assert_eq!(body(EE_UNITS_GOAL_START_ACTION, goal, 0, 0, &mut io, &mut w), 5001);
+        assert_eq!(body(GoalAction::StartAction, goal, 0, 0, &mut io, &mut w), 5001);
         w.log.clear();
-        body(EE_UNITS_GOAL_DESTINATION, goal, 0x77, 0, &mut io, &mut w);
+        body(GoalAction::Destination, goal, 0x77, 0, &mut io, &mut w);
         assert_eq!(w.log, ["tell 77 [0.0, 0.0, 0.0]"]);
         // no target: -1 in the texts, the dump's id ffffffff
         let lone = 0xca57_0006u64;

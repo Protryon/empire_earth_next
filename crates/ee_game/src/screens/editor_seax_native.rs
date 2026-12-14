@@ -14,10 +14,8 @@ use ee_base::math::types::GeTransformation;
 use ee_sim::units::cls_dispatch::{
     EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING,
 };
-use ee_sim::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION;
-use ee_sim::units::cu_cargo::{EE_UNITS_CU_DO_KILL_CARGO, EE_UNITS_CU_DO_LOAD_CARGO};
+
 use ee_sim::units::player_lists::EE_UNITS_LISTS_PENDING;
-use ee_sim::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_LOAD_MEDIA};
 
 /// cbindgen:ignore
 mod sys {
@@ -26,11 +24,9 @@ mod sys {
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_elevation_changed;
     pub(crate) use ee_sim::app::ghosts::ee_app_ghost_count;
     pub(crate) use ee_sim::units::cls_level_host::ee_units_lv_level_ground;
-    pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_cloak_chain;
     pub(crate) use ee_sim::units::uck_dispatch::game::call as class_call;
     pub(crate) use ee_sim::units::ucn_noted::ee_units_ucn_facing;
-    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_can_place_unit_on_tile;
 }
 
@@ -172,11 +168,11 @@ pub(crate) fn native(
         CARGO_COUNT => cx(p).mCargo.len() as u32 as isize,
         CARGO => crate::gamecpp::records::unit_handle_opt(cx(p).mCargo[q as u32 as usize]) as isize,
         KILL_CARGO => {
-            sys::ee_units_cu_body(EE_UNITS_CU_DO_KILL_CARGO, pv, 0, 0, 0);
+            ee_sim::units::cu_cargo::kill_cargo(&mut ee_sim::units::cu_body::game::Game::default(), p as u64);
             0
         }
         EE_SCREENS_SEAX_UNIT_KILL | EE_SCREENS_SEAX_COMPLEX_KILL => {
-            sys::ee_units_unit_call(EE_UNITS_VC_KILL, pv, 0, 0, 0, 0);
+            ee_sim::units::unit_calls::game::kill(p as u64, false, false, false);
             0
         }
         EE_SCREENS_SEAX_UNIT_PLAYER_KILL => {
@@ -226,7 +222,7 @@ pub(crate) fn native(
         EE_SCREENS_SEAX_UNIT_LOAD_MEDIA => {
             let complex = rts(p).mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             let foundation = complex && cx(p).mIsFoundation;
-            sys::ee_units_unit_call(EE_UNITS_VC_LOAD_MEDIA, pv, foundation as i64, 0, 0, 0);
+            ee_sim::units::unit_calls::game::load_media(p as u64, foundation);
             0
         }
         EE_SCREENS_SEAX_CLASS => uc_at(i(0) as usize) as isize,
@@ -273,18 +269,24 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_UNIT_SET_ANIMATION => {
             let animation = i(0) as i32 as i64;
-            sys::ee_units_cu_body(
-                EE_UNITS_CU_DO_SET_ANIMATION,
-                crate::gamecpp::records::complex_ptr(p),
+            ee_sim::units::cu_body::set_animation(
+                &mut ee_sim::units::cu_body::game::Game::default(),
+                crate::gamecpp::records::complex_of(p) as u64,
                 animation,
                 -1,
-                0,
+                false,
             );
             0
         }
         EE_SCREENS_SEAX_UNIT_POWERED => (stats(ee_sim::ids::StatsHandle::opt_raw(un(p).mStats)).mPower > 0) as isize,
         EE_SCREENS_SEAX_COMPLEX_LOAD_UNIT | EE_SCREENS_SEAX_COMPLEX_LOAD_COMPLEX => {
-            sys::ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, pv, crate::gamecpp::records::complex_of(q) as i64, 0, 0);
+            ee_sim::units::cu_cargo::load_cargo(
+                &mut ee_sim::units::cu_body::game::Game::default(),
+                p as u64,
+                crate::gamecpp::records::complex_of(q) as u64,
+                false,
+                false,
+            );
             0
         }
         EE_SCREENS_SEAX_UNIT_CLASS | EE_SCREENS_SEAX_COMPLEX_CLASS => crate::gamecpp::records::unit_class(p) as isize,

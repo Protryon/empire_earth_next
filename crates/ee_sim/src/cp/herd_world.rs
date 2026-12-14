@@ -223,13 +223,7 @@ pub mod game {
                 })
             }
             EE_CP_HERD_SET_GROWTH => {
-                crate::units::cu_body::game::ee_units_cu_body(
-                    crate::units::cu_world::EE_UNITS_CU_DO_SET_GROWTH,
-                    p(a),
-                    i64::from(io.f[0].to_bits()),
-                    0,
-                    0,
-                );
+                crate::units::cu_world::set_growth(&mut crate::units::cu_body::game::Game::default(), a, io.f[0]);
             }
             EE_CP_HERD_RANDOM_FLOAT => {
                 io.f[0] = crate::units::uc_view::physics_generate() * (io.f[1] - io.f[0]) + io.f[0];
@@ -243,24 +237,13 @@ pub mod game {
                         as u64;
                 return crate::astar::world_view::registered().random_continent(5, random) as i64;
             }
-            EE_CP_HERD_PASSABLE_BY => {
-                return crate::units::unit_calls::game::ee_units_unit_call(
-                    crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY,
-                    p(b),
-                    a as i64,
-                    0,
-                    0,
-                    0,
-                )
-            }
+            EE_CP_HERD_PASSABLE_BY => return i64::from(crate::units::unit_calls::game::is_passable_by(b, a)),
             EE_CP_HERD_RELEASE_HELD => {
                 let holder = with_unit(a, |w, u| w.units().handle_of_opt(u.complex.mHolder)).unwrap_or(0);
-                crate::units::cu_body::game::ee_units_cu_body(
-                    crate::units::cu_world::EE_UNITS_CU_DO_RELEASE_HELD,
-                    p(holder),
-                    a as i64,
-                    0,
-                    0,
+                crate::units::cu_world::release_held(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    holder,
+                    a as u64,
                 );
             }
             EE_CP_HERD_GOAL_AT => {
@@ -293,25 +276,14 @@ pub mod game {
             }
             EE_CP_HERD_NEW_ATTACK => {
                 // NewAttackUnit(a, b, true, false)
-                return crate::units::goal_calls::ee_units_goal_new_call(
-                    2,
-                    true,
-                    crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK,
-                    a,
-                    b,
-                    0,
-                    0,
-                    0,
-                ) as usize as i64;
+                return crate::units::goal_calls::attack(true, a, b, false) as usize as i64;
             }
             EE_CP_HERD_SET_GOAL => crate::units::goals::ee_units_unit_set_goal(a, b, v[0] != 0, 0),
             EE_CP_HERD_START_ACTION => {
-                crate::units::cu_body::game::ee_units_cu_body(
-                    crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
-                    p(a),
+                crate::units::cu_body::start_action(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    a,
                     v[0] as i32 as i64,
-                    0,
-                    0,
                 );
             }
             EE_CP_HERD_ACTION_CHANGED => {

@@ -1,7 +1,5 @@
 use super::*;
-use crate::units::player::{
-    EeUnitsPlayerIo, EE_UNITS_PLAYER_CLASS, EE_UNITS_PLAYER_IS_LOCAL, EE_UNITS_PLAYER_NODE, EE_UNITS_PLAYER_NODE_INFO,
-};
+use crate::units::player::{EeUnitsPlayerIo, Node};
 use crate::units::player_stats::EeUnitsPlayerStats;
 
 /// A player's world: its units by address (1..), their order, the tech nodes (id -> node kind, made class), the
@@ -13,7 +11,7 @@ struct World {
     nodes: Vec<(i32, i32, i64)>,
     heroes: Vec<i64>,
     citizens: Vec<u32>,
-    state: i64,
+    state: crate::units::player::PlayState,
     players: i64,
     me: i64,
     obsolete: bool,
@@ -32,6 +30,87 @@ struct World {
 }
 
 impl PlayerHost for World {
+    fn node(&mut self, tech: i32) -> i64 {
+        self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as i64 + 1)
+    }
+    fn node_info(&mut self, node: i64) -> Node {
+        let n = self.nodes[node as usize - 1];
+        Node::for_test(n.1, n.2)
+    }
+    fn availability_flag(&mut self, _: i64) -> bool {
+        false
+    }
+    fn citizen_contains(&mut self, unit_type: u32) -> bool {
+        self.citizens.contains(&unit_type)
+    }
+    fn obsolete(&mut self, _: i64) -> bool {
+        self.obsolete
+    }
+    fn civ_power(&mut self, _: i32) -> bool {
+        false
+    }
+    fn allow(&mut self, tech: i64, on: bool) {
+        self.log.push(format!("allow {tech} {on}"));
+    }
+    fn set_available(&mut self, tech: i32, on: bool) {
+        self.log.push(format!("available {tech} {on}"));
+    }
+    fn research(&mut self, tech: i32) {
+        self.log.push(format!("research {tech}"));
+    }
+    fn local(&self) -> bool {
+        true
+    }
+    fn request_sharing(&mut self, other: i64, add: bool) {
+        self.log.push(format!("request {other} {add}"));
+    }
+    fn complex_sight(&mut self, u: u64, on: bool) {
+        self.log.push(format!("sight {u} {on}"));
+    }
+
+    fn class(&mut self, t: i64) -> Option<crate::units::player::Class> {
+        Some(crate::units::player::Class { hero: self.heroes.contains(&t), ..Default::default() })
+    }
+    fn upgrade_values(&mut self, _: i32) -> Option<[i32; 4]> {
+        self.upgrade
+    }
+    fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
+        self.upgrades.get(slot).map(|&v| u32::try_from(v).ok())
+    }
+    fn unit_node(&mut self, u: u64) -> i64 {
+        self.order.first().map_or(0, |_| {
+            let tech = self.units[u as usize - 1].technology;
+            self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as i64 + 1)
+        })
+    }
+    fn produce(&mut self, source: u64, made: usize) -> bool {
+        self.log.push(format!("produce {source} {made}"));
+        self.produces.remove(0)
+    }
+
+    fn play_state(&mut self) -> crate::units::player::PlayState {
+        self.state
+    }
+    fn refresh_group(&mut self) {
+        self.log.push("jit".into());
+    }
+    fn foundation(&mut self, _: u64) -> bool {
+        false
+    }
+    fn share_bonus(&mut self, remove: bool) {
+        self.log.push(format!("share {remove}"));
+    }
+    fn wonder_factors(&mut self, _: i64) -> (f32, f32) {
+        (0.5, 100.)
+    }
+    fn upgrade_hit_points(&mut self, i: usize, value: f32) {
+        self.log.push(format!("hp {i} {value}"));
+    }
+    fn change_level(&mut self, kind: i32, improvement: i32, delta: i32) {
+        self.log.push(format!("level {kind} {improvement} {delta}"));
+        self.upgrade = self.changed;
+    }
+
     fn unit_info(&mut self, unit: u64) -> EeUnitsPlayerUnit {
         self.units[unit as usize - 1]
     }
@@ -47,54 +126,16 @@ impl PlayerHost for World {
                     rest.next().copied().unwrap_or(0)
                 }
             }
-            EE_UNITS_PLAYER_STATE => self.state,
             EE_UNITS_PLAYER_NUM_PLAYERS => self.players,
             EE_UNITS_PLAYER_ID => self.me,
             EE_UNITS_PLAYER_AT => 100 + a[0],
-            EE_UNITS_PLAYER_NODE => self.nodes.iter().position(|n| n.0 == a[0] as i32).map_or(0, |p| p as i64 + 1),
-            EE_UNITS_PLAYER_NODE_INFO => {
-                let n = self.nodes[a[0] as usize - 1];
-                io.i = [0; 8];
-                io.i[1] = n.2;
-                io.i[5] = n.1 as i64;
-                0
-            }
-            EE_UNITS_PLAYER_CLASS => {
-                io.i[4] = i64::from(self.heroes.contains(&a[0]));
-                1
-            }
-            EE_UNITS_PLAYER_NODE_IS_AVAILABLE => 0,
-            EE_UNITS_PLAYER_CITIZEN_CONTAINS => i64::from(self.citizens.contains(&(a[0] as u32))),
-            EE_UNITS_PLAYER_TECH_OBSOLETE => i64::from(self.obsolete),
-            EE_UNITS_PLAYER_FOUNDATION | EE_UNITS_PLAYER_SWAP_KIND | EE_UNITS_PLAYER_CIV_POWER => 0,
-            EE_UNITS_PLAYER_UNIT_NODE => self.order.first().map_or(0, |_| {
-                let t = self.units[a[0] as usize - 1].technology;
-                self.nodes.iter().position(|n| n.0 == t).map_or(0, |p| p as i64 + 1)
-            }),
+            EE_UNITS_PLAYER_SWAP_KIND => 0,
             EE_UNITS_PLAYER_BUILD_QUEUE_TECH => self.queue[a[1] as usize] as i64,
             EE_UNITS_PLAYER_PENDING_COUNT => self.pending.len() as i64,
             EE_UNITS_PLAYER_PENDING_POPULATION => self.pending[a[0] as usize] as i64,
-            EE_UNITS_PLAYER_UPGRADE_TYPE => self.upgrades.get(a[0] as usize).copied().unwrap_or(-2),
             EE_UNITS_PLAYER_SET_CONTAINS => i64::from(self.set.contains(&a[1])),
-            EE_UNITS_PLAYER_WONDER_FACTORS => {
-                io.f = [0.5, 100.0];
-                0
-            }
-            EE_UNITS_PLAYER_UPGRADE_HIT_POINTS => {
-                self.log.push(format!("hp {} {}", a[0], io.f[0]));
-                0
-            }
             EE_UNITS_PLAYER_DEAD_STATISTIC => 7,
             EE_UNITS_PLAYER_CONTAINER_CATEGORY => i64::from(a[0] == 99) * CATEGORY_FORTRESS as i64,
-            EE_UNITS_PLAYER_UPGRADE_VALUES => match self.upgrade {
-                Some(v) => {
-                    for (k, x) in v.iter().enumerate() {
-                        io.i[k] = *x as i64;
-                    }
-                    1
-                }
-                None => 0,
-            },
             EE_UNITS_PLAYER_COMPLEX_VALUES => {
                 io.i[0] = self.values.0 as i64;
                 io.i[1] = self.values.1 as i64;
@@ -104,14 +145,8 @@ impl PlayerHost for World {
                 io.f[0] = self.draws.remove(0);
                 0
             }
-            EE_UNITS_PLAYER_PRODUCE => {
-                self.log.push(format!("{op} {} {}", a[0], a[1]));
-                i64::from(self.produces.remove(0))
-            }
-            EE_UNITS_PLAYER_IS_LOCAL => 1,
-            EE_UNITS_PLAYER_SET_VALUE | EE_UNITS_PLAYER_CHANGE_LEVEL => {
+            EE_UNITS_PLAYER_SET_VALUE => {
                 self.log.push(format!("{op} {} {} {}", a[0], a[1], a[2]));
-                self.upgrade = if op == EE_UNITS_PLAYER_CHANGE_LEVEL { self.changed } else { self.upgrade };
                 0
             }
             _ => {
@@ -161,10 +196,6 @@ impl Records {
     }
 }
 
-fn ops(w: &World) -> Vec<i32> {
-    w.log.iter().filter_map(|l| l.split(' ').next()?.parse().ok()).collect()
-}
-
 #[test]
 fn add_unit_counts_population_vital_units_and_the_first_capitol() {
     let mut w = World { players: 3, citizens: vec![TYPE_CAPITOL], nodes: vec![(500, 0, 0)], ..Default::default() };
@@ -190,40 +221,47 @@ fn add_unit_counts_population_vital_units_and_the_first_capitol() {
         [
             "29 1 0", // RTSPlayer::AddUnit
             "30 1 0", // activated (active class, first part, on the map)
-            "32 500 1",
-            "33 500 0", // built: researched
-            "32 500 0", // made unavailable again (it was)
-            "35 1 0",   // UnitPlaced
-            "23 0 0",   // the first capitol: the JIT buttons
-            "38 1028 1",
-            "38 1025 0",
+            "available 500 true",
+            "research 500",        // built: researched
+            "available 500 false", // made unavailable again (it was)
+            "35 1 0",              // UnitPlaced
+            "jit",                 // the first capitol: the JIT buttons
+            "allow 1028 true",
+            "allow 1025 false",
         ]
     );
-    assert_eq!(w.log[9], "38 1053 0");
+    assert_eq!(w.log[9], "allow 1053 false");
     assert_eq!(w.log[10], "41 7 1", "the dead units' statistic");
 }
 
 #[test]
 fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
-    let mut w = World { players: 3, citizens: vec![TYPE_CAPITOL], obsolete: true, state: 0, ..Default::default() };
+    let mut w = World { players: 3, citizens: vec![TYPE_CAPITOL], obsolete: true, ..Default::default() };
     w.units = vec![unit(TYPE_CAPITOL)];
     let mut r = Records::new();
     r.run(&mut w, |p| p.add_unit(1, false));
-    let allows: Vec<&String> = w.log.iter().filter(|l| l.starts_with("38 ")).collect();
-    assert_eq!(allows, ["38 1025 1", "38 1053 0"]);
+    let allows: Vec<&String> = w.log.iter().filter(|l| l.starts_with("allow ")).collect();
+    assert_eq!(allows, ["allow 1025 true", "allow 1053 false"]);
     assert!(!w.log.iter().any(|l| l.starts_with("41 ")), "no complex unit: no statistic");
     // the shutdown skips it
-    let mut w =
-        World { players: 3, citizens: vec![TYPE_CAPITOL], state: EE_UNITS_PLAYER_STATE_SHUTDOWN, ..Default::default() };
+    let mut w = World {
+        players: 3,
+        citizens: vec![TYPE_CAPITOL],
+        state: crate::units::player::PlayState { shutdown: true, ..Default::default() },
+        ..Default::default()
+    };
     w.units = vec![unit(TYPE_CAPITOL)];
     r.run(&mut w, |p| p.add_unit(1, false));
     assert_eq!(r.saved.mNumCapitols, 2);
-    assert!(!w.log.iter().any(|l| l.starts_with("38 ")));
+    assert!(!w.log.iter().any(|l| l.starts_with("allow ")));
 }
 
 #[test]
 fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
-    let mut w = World { state: EE_UNITS_PLAYER_STATE_GAME_SCREEN, ..Default::default() };
+    let mut w = World {
+        state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
+        ..Default::default()
+    };
     let mut hero = complex(1, unit(0x50));
     hero.ai_kind = AI_KIND_HERO;
     let mut gate = complex(2, unit(TYPE_TELEPORTER));
@@ -237,7 +275,7 @@ fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
     assert_eq!((r.fields.mNumHeroes, r.fields.mNumTeleporters), (1, 1));
     assert_eq!(w.log, ["43 1 0", "44 1 0", "43 2 0", "44 2 0", "47 2 0"]);
     // while loading nothing
-    w.state |= EE_UNITS_PLAYER_STATE_LOADING;
+    w.state.loading = true;
     w.log.clear();
     r.run(&mut w, |p| p.unit_placed(1));
     assert!(w.log.is_empty());
@@ -247,7 +285,7 @@ fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
 #[test]
 fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
     let mut w = World {
-        state: EE_UNITS_PLAYER_STATE_GAME_SCREEN | EE_UNITS_PLAYER_STATE_INTERFACE,
+        state: crate::units::player::PlayState { game_screen: true, interface: true, ..Default::default() },
         citizens: vec![TYPE_TOWN_CENTER],
         ..Default::default()
     };
@@ -272,9 +310,9 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
             "55 0 0", // the last vital building: camouflage off
             "50 1 0", // out of its town
             "51 1 0", // and its herd
-            "23 0 0", // the last capitol: the JIT buttons
-            "38 1053 1",
-            "38 1028 0",
+            "jit",    // the last capitol: the JIT buttons
+            "allow 1053 true",
+            "allow 1028 false",
             "47 1 1", // the walls
         ]
     );
@@ -282,7 +320,10 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
 
 #[test]
 fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
-    let mut w = World { state: EE_UNITS_PLAYER_STATE_GAME_SCREEN, ..Default::default() };
+    let mut w = World {
+        state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
+        ..Default::default()
+    };
     let mut tree = unit(0x60);
     tree.tree = true;
     tree.blocks_tile = true;
@@ -300,7 +341,7 @@ fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
     });
     assert_eq!(w.log, ["47 1 1", "54 1 0", "50 2 0", "51 2 0", "52 2 0"]);
     // while the world clears, no town and no walls
-    w.state |= EE_UNITS_PLAYER_STATE_CLEARING;
+    w.state.clearing = true;
     w.log.clear();
     r.run(&mut w, |p| p.unit_taken(1, true));
     assert!(w.log.is_empty());
@@ -309,7 +350,7 @@ fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
 #[test]
 fn unit_completed_registers_the_wonder_and_tells_the_other_players() {
     let mut w = World {
-        state: EE_UNITS_PLAYER_STATE_GAME_SCREEN | EE_UNITS_PLAYER_STATE_VICTORY,
+        state: crate::units::player::PlayState { game_screen: true, victory: true, ..Default::default() },
         players: 3,
         nodes: vec![(900, NODE_KIND_WONDER, 0)],
         ..Default::default()
@@ -377,7 +418,7 @@ fn wonders_count_per_type_and_grant_their_power_once() {
     });
     assert_eq!(r.fields.mWonderState.powers, [5]);
     assert_eq!(r.fields.mWonderState.counts.get(&0x80), Some(&2));
-    assert_eq!(w.log, ["62 1 1", "68 102 1"], "the listing, then the one enemy shares its sight");
+    assert_eq!(w.log, ["62 1 1", "request 102 true"], "the listing, then the one enemy shares its sight");
     w.log.clear();
     r.run(&mut w, |p| {
         p.remove_wonder(1);
@@ -385,7 +426,7 @@ fn wonders_count_per_type_and_grant_their_power_once() {
     });
     assert!(r.fields.mWonderState.powers.is_empty());
     assert!(r.fields.mWonderState.counts.is_empty());
-    assert_eq!(w.log, ["62 1 0", "62 2 0", "68 102 0"]);
+    assert_eq!(w.log, ["62 1 0", "62 2 0", "request 102 false"]);
 }
 
 #[test]
@@ -402,7 +443,7 @@ fn wonder_powers_set_their_members() {
     assert_eq!(r.fields.mWonderState.powers, [1, 2, 3, 4, 5, 6]);
     assert!(r.fields.mAreaConversion && r.fields.mHealsUnits);
     assert_eq!(r.saved.mHealTimer, EE_UNITS_PLAYER_HEAL_INTERVAL);
-    assert_eq!(w.log, ["hp 0 150", "hp 3 150", "67 1 0", "67 0 0", "69 0 1"]);
+    assert_eq!(w.log, ["hp 0 150", "hp 3 150", "share true", "share false", "69 0 1"]);
     w.log.clear();
     for bonus in [2, 4, 6, 1] {
         u.wonder_bonus = bonus;
@@ -411,14 +452,13 @@ fn wonder_powers_set_their_members() {
     }
     assert_eq!(r.fields.mWonderState.powers, [3, 5]);
     assert!(!r.fields.mAreaConversion && !r.fields.mHealsUnits);
-    assert_eq!(w.log, ["hp 0 -150", "hp 3 -150", "67 1 0", "67 0 0", "69 0 0"]);
+    assert_eq!(w.log, ["hp 0 -150", "hp 3 -150", "share true", "share false", "69 0 0"]);
     // a power not held: nothing to take
     u.wonder_bonus = 1;
     w.units[0] = u;
     r.run(&mut w, |p| p.remove_wonder_power(1));
     assert_eq!(r.fields.mWonderState.powers, [3, 5]);
-    assert_eq!(w.log.len(), 5);
-    assert_eq!(ops(&w), [67, 67, 69]);
+    assert_eq!(w.log, ["hp 0 -150", "hp 3 -150", "share true", "share false", "69 0 0"]);
 }
 
 fn view(holds: bool, enemies: &[(usize, u32)]) -> Option<ShareView> {
@@ -491,19 +531,22 @@ fn an_improvement_rescales_the_units_of_its_type() {
     let mut r = Records::new();
     r.run(&mut w, |p| p.apply_improvement(0x90, 9, false));
     // 50 / 100 * 120 = 60; the unbuilt unit keeps its hit points
-    assert_eq!(w.log, ["104 144 9 1", "107 1 60 2"]);
+    assert_eq!(w.log, ["level 144 9 1", "107 1 60 2"]);
     // the power (a class that does not fly): 30 / 40 * 50 = 37.5, truncated
     w.log.clear();
     w.upgrade = Some([0, 0, 40, 100]);
     r.run(&mut w, |p| p.apply_improvement(0x90, 8, true));
-    assert_eq!(w.log, ["104 144 8 -1", "107 1 37 1", "107 2 37 1"]);
+    assert_eq!(w.log, ["level 144 8 -1", "107 1 37 1", "107 2 37 1"]);
     // the sight: off before, on after; another improvement only changes the level
     w.log.clear();
     r.run(&mut w, |p| {
         p.apply_improvement(0x90, 11, false);
         p.apply_improvement(0x90, 3, false);
     });
-    assert_eq!(w.log, ["105 1 0", "105 2 0", "104 144 11 1", "105 1 1", "105 2 1", "104 144 3 1"]);
+    assert_eq!(
+        w.log,
+        ["sight 1 false", "sight 2 false", "level 144 11 1", "sight 1 true", "sight 2 true", "level 144 3 1"]
+    );
     // no upgrade: nothing
     w.log.clear();
     w.upgrade = None;
@@ -523,13 +566,23 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     struct Slavery(World);
     impl PlayerHost for Slavery {
+        fn local(&self) -> bool {
+            true
+        }
+        fn produce(&mut self, source: u64, made: usize) -> bool {
+            self.0.produce(source, made)
+        }
+
+        fn play_slavery_sound(&mut self) {
+            self.0.log.push("slavery".into());
+        }
         fn unit_info(&mut self, unit: u64) -> EeUnitsPlayerUnit {
             self.0.unit_info(unit)
         }
+        fn civ_power(&mut self, power: i32) -> bool {
+            power == POWER_SLAVERY
+        }
         fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-            if op == EE_UNITS_PLAYER_CIV_POWER {
-                return i64::from(io.i[0] == POWER_SLAVERY);
-            }
             self.0.call(op, io)
         }
     }
@@ -551,7 +604,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     // the capitol first (a male citizen: refused), then the town center (a female one)
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     assert_eq!(r.saved.mFreeUnitInterval, 3);
-    assert_eq!(h.0.log, ["109 2 32", "109 1 480", "110 0 0"]);
+    assert_eq!(h.0.log, ["produce 2 32", "produce 1 480", "slavery"]);
 }
 
 #[test]

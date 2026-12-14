@@ -1,8 +1,4 @@
-//! The unit class bodies' host in the game (R5b.4, the thirty-third round): [`TrHost`] over the unit utilities'
-//! world reads ([`crate::uu_host::Game`]) and one C++ switch for the rest (`ee_units_cls_host`,
-//! EEUnitClassTransports.cpp), and the entry points the C++ dispatchers and members call. Vectors cross as their
-//! C++ objects (read and refilled through the unit utilities' host), tiles as `U2DPoint<long>`s (`[c_long; 2]`),
-//! units and classes as their objects' addresses. Absent from a test binary.
+//! Transport, flight and building queries against live simulation records.
 
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there
@@ -20,189 +16,42 @@ use crate::units::uu::{EeUnitsUuUnit, UuHost};
 use crate::units::uu_host::Game;
 use crate::units::uu_tiles::Tile;
 
-/// One host operation's values.
-#[derive(Clone, Debug, Default)]
-pub struct EeUnitsClsIo {
-    /// a tile or two values in and out
-    pub a: i64,
-    pub b: i64,
-    pub f: f32,
-    /// a point's x, y, z
-    pub p: [f32; 3],
-    /// a second point
-    pub q: [f32; 3],
-    /// Owned query results, either tile coordinates or [region id, 0].
-    pub list: Vec<Tile>,
+use crate::unit_ids::EEUnitGoalKind as K;
+use crate::units::unit_queries::UnitQueries;
+use crate::units::{goal_obj, rec, waypoints};
+use crate::world::UnitView;
+
+fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
+    Ge3DPoint { x, y, z }
 }
 
-/// The waypoint operations (the paths lane's round 1: the list and its bodies are Rust, waypoints.rs); `a` the unit.
-fn waypoint_op(op: i32, a: u64, c: i64, io: &mut EeUnitsClsIo) -> Option<i64> {
-    use crate::units::cls_move_host::{
-        EE_UNITS_CLS_MV_ADD_WAYPOINT, EE_UNITS_CLS_MV_NEXT_WAYPOINT, EE_UNITS_CLS_MV_SECOND_WAYPOINT,
-        EE_UNITS_CLS_MV_WAYPOINT,
+pub(super) fn current_goal(unit: u64) -> u64 {
+    rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or_default()
+}
+pub(super) fn has_location(goal: u64) -> bool {
+    let kind = goal_obj::goal_kind_at(goal as usize);
+    goal != 0 && (kind == K::kGoalLocation as u8 || kind == K::kGoalHealUnit as u8)
+}
+pub(super) fn air_control(unit: u64) -> Option<crate::ids::AtcId> {
+    rec::with_unit_and_class(unit, |world, u, class| {
+        let index = usize::try_from(i64::from(class?.fields.mAirTrafficType) - 1).ok()?;
+        world.player(u.rts.mPlayer?)?.objects.mAirTraffic.get(index).copied().flatten()
+    })
+    .flatten()
+}
+pub(super) fn set_flight_goal(unit: u64, point: Ge3DPoint, keep_exploration: bool) {
+    let goal = crate::units::goal_calls::ee_units_goal_new_location(
+        false, point.x, point.y, point.z, true, false, 0., false, 0,
+    );
+    let keep = keep_exploration && {
+        let state = current_goal(unit);
+        state != 0 && i64::from(goal_obj::goal_kind_at(state as usize)) == GOAL_EXPLORE
     };
-    use crate::units::waypoints;
-    // SAFETY (each arm): the operation's unit `a` is a live complex unit
-    Some(match op {
-        EE_UNITS_CLS_WAYPOINTS => waypoints::with_list(a, |l| l.len()).unwrap_or(0) as i64,
-        EE_UNITS_CLS_NEXT_WAYPOINT => {
-            // GetNextWaypointPoint into a zero point
-            waypoints::with_list(a, |l| {
-                io.p = l.front().map_or([0.0; 3], |w| w.location);
-                if l.is_empty() {
-                    waypoints::EE_UNITS_WAYPOINTS_NONE as i64
-                } else {
-                    0
-                }
-            })
-            .unwrap_or(waypoints::EE_UNITS_WAYPOINTS_NONE as i64)
-        }
-        EE_UNITS_CLS_DROP_PATH => {
-            waypoints::drop_path_safe(a);
-            0
-        }
-        EE_UNITS_CLS_MV_ADD_WAYPOINT => {
-            waypoints::add(a, io.p, c != 0);
-            0
-        }
-        EE_UNITS_CLS_MV_WAYPOINT => {
-            waypoints::with_list(a, |l| {
-                io.p = l.get(c as usize).expect("a waypoint index").location;
-            });
-            0
-        }
-        EE_UNITS_CLS_MV_SECOND_WAYPOINT => match waypoints::with_list(a, |l| l.second()).flatten() {
-            Some(p) => {
-                io.p = p;
-                0
-            }
-            None => waypoints::EE_UNITS_WAYPOINTS_NONE as i64,
-        },
-        EE_UNITS_CLS_MV_NEXT_WAYPOINT => {
-            waypoints::next_safe(a);
-            0
-        }
-        _ => return None,
-    })
+    if !keep {
+        crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+    }
+    crate::units::goals::ee_units_unit_set_goal(unit, goal, keep, 0);
 }
-
-// ---- the host operations (`ee_units_cls_host`'s `op`)
-/// `gContinentManager.IsNextToArea(c, d, a)`
-pub const EE_UNITS_CLS_NEXT_TO_AREA: i32 = 1;
-/// continent `a`'s `GetShoreInRegion(b, list, c)`
-pub const EE_UNITS_CLS_SHORE_IN_REGION: i32 = 2;
-/// continent `a`'s `GetShoreNextTo(b, list)`
-pub const EE_UNITS_CLS_SHORE_NEXT_TO: i32 = 3;
-/// `gContinentManager.GetAdjacentIDs(list, b)` (each id pushed as a pair's x)
-pub const EE_UNITS_CLS_ADJACENT_IDS: i32 = 4;
-/// unit `a`'s `SetLocation(io.p, false)`
-pub const EE_UNITS_CLS_SET_LOCATION: i32 = 10;
-/// unit `a`'s `mCargo[c]`
-pub const EE_UNITS_CLS_CARGO: i32 = 13;
-/// unit `a`'s `mContainer`
-pub const EE_UNITS_CLS_CONTAINER: i32 = 14;
-/// unit `a`'s `mWaypoints.size()`
-pub const EE_UNITS_CLS_WAYPOINTS: i32 = 15;
-/// unit `a`'s `GetNextWaypointPoint(io.p)` (its answer: 0 when there is one)
-pub const EE_UNITS_CLS_NEXT_WAYPOINT: i32 = 16;
-/// unit `a`'s `GetQueueGoals(c).size()`
-pub const EE_UNITS_CLS_QUEUE_GOALS: i32 = 17;
-/// unit `a`'s `mStats->GetMaxVelocity()` into `io.p[0]`, `GetMaxAngularVelocity()` into `io.p[1]`
-pub const EE_UNITS_CLS_TURN_SPEEDS: i32 = 18;
-/// unit `a`'s `mHomeBase`
-pub const EE_UNITS_CLS_HOME_BASE: i32 = 20;
-/// unit `a`'s `DropPath()`
-pub const EE_UNITS_CLS_DROP_PATH: i32 = 22;
-/// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`
-pub const EE_UNITS_CLS_IS_SPACE_MAP: i32 = 27;
-/// `gWorld.mMap->mSize`
-pub const EE_UNITS_CLS_MAP_SIZE: i32 = 28;
-/// unit `a`'s command's type (0: none)
-pub const EE_UNITS_CLS_COMMAND_TYPE: i32 = 31;
-/// class `b`'s `mProjectileClass`' `mCategory` (-1: none)
-pub const EE_UNITS_CLS_PROJECTILE_CATEGORY: i32 = 35;
-/// `EEGoalHasLocation(unit a's goal)`
-pub const EE_UNITS_CLS_GOAL_HAS_LOCATION: i32 = 37;
-
-/// The class bodies' host's plain reads over the world views (the units' behaviour lane, round 2; they were
-/// EEUnitClassTransports.cpp `ee_units_cls_host`'s cases): the unit `a`'s cargo, container, command, home base and
-/// stats' turn speeds, the class `b`'s projectile's category, the map's size; None for the C++ host's.
-fn cls_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Option<i64> {
-    if let Some(v) = waypoint_op(op, a, c, io) {
-        return Some(v);
-    }
-    if let Some(v) = crate::units::cls_mv_view::cls_mv_view(op, a, b, c, d, io) {
-        return Some(v);
-    }
-    if !matches!(
-        op,
-        EE_UNITS_CLS_MAP_SIZE
-            | EE_UNITS_CLS_PROJECTILE_CATEGORY
-            | EE_UNITS_CLS_CARGO
-            | EE_UNITS_CLS_CONTAINER
-            | EE_UNITS_CLS_HOME_BASE
-            | EE_UNITS_CLS_COMMAND_TYPE
-            | EE_UNITS_CLS_TURN_SPEEDS
-    ) {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|world| {
-        match op {
-            EE_UNITS_CLS_MAP_SIZE => return Some(world.map()?.rts.mSize as i64),
-            EE_UNITS_CLS_PROJECTILE_CATEGORY => return air::projectile_category_in(world, b),
-            _ => {}
-        }
-        let u = crate::world::UnitView::from_world_handle(world, a)?;
-        if !u.is_complex() {
-            return None;
-        }
-        let units = world.units();
-        Some(match op {
-            EE_UNITS_CLS_CARGO => units.handle_of_opt(*u.complex_fields().mCargo.get(usize::try_from(c).ok()?)?) as i64,
-            EE_UNITS_CLS_CONTAINER => units.handle_of_opt(u.complex_fields().mContainer) as i64,
-            EE_UNITS_CLS_HOME_BASE => units.handle_of_opt(u.complex_fields().mHomeBase) as i64,
-            EE_UNITS_CLS_COMMAND_TYPE => i64::from(u.command_type()),
-            _ => {
-                let s = &u.stats()?.upgrade().fields;
-                io.p[0] = s.mMaxVelocity;
-                io.p[1] = s.mMaxAngularVelocity;
-                0
-            }
-        })
-    })
-}
-
-// ---- round 9's statements (3400..3449)
-/// `p = gWorld.mMap->GetTileLocation(c, d)` (untouched when there is no tile)
-pub const EE_UNITS_CLS_R_TILE_LOCATION: i32 = 3400;
-/// `EELoadTransportGoalCast(unit->GetGoal())`
-pub const EE_UNITS_CLS_R_LOAD_GOAL: i32 = 3401;
-/// goal `b`'s `GetLoadUnitTile()` (x, y << 32)
-pub const EE_UNITS_CLS_R_LOAD_GOAL_TILE: i32 = 3402;
-/// `EEAttackUnitCast(unit->GetGoal())`
-pub const EE_UNITS_CLS_R_ATTACK_GOAL: i32 = 3403;
-/// goal `b`'s `GetAttackTarget()`
-pub const EE_UNITS_CLS_R_ATTACK_TARGET_OF: i32 = 3404;
-/// unit `b`'s `mHitPoints`
-pub const EE_UNITS_CLS_R_HIT_POINTS_OF: i32 = 3405;
-/// `unit->mPlayer->mAirTraffic[unit->GetUnitClass()->mAirTrafficType - 1]`
-pub const EE_UNITS_CLS_R_ATC: i32 = 3406;
-/// continent `b`'s `GetHullCenter()` (x, y << 32)
-pub const EE_UNITS_CLS_R_HULL_CENTER: i32 = 3407;
-/// `p = ` goal `b`'s `GetGroundTarget()`
-pub const EE_UNITS_CLS_R_GROUND_TARGET: i32 = 3408;
-/// unit `b`'s `mComplexUnit`
-pub const EE_UNITS_CLS_R_COMPLEX_OF: i32 = 3409;
-/// `p = ` complex unit `b`'s location
-pub const EE_UNITS_CLS_R_LOCATION_OF: i32 = 3410;
-/// `p = ` unit `b`'s tile centre and its tile's height
-pub const EE_UNITS_CLS_R_TILE_CENTER_OF: i32 = 3411;
-/// goal `b`'s `GetPatrolTarget()`
-pub const EE_UNITS_CLS_R_PATROL_TARGET: i32 = 3412;
-/// goal `b`'s `GetExploreTileCenter(p)`
-pub const EE_UNITS_CLS_R_EXPLORE_CENTER: i32 = 3413;
-/// `unit->SetGoal(goal b, c, 0)`
-pub const EE_UNITS_CLS_R_SET_GOAL_KEEP: i32 = 3414;
 
 const GOAL_LOCATION: i64 = 1;
 const GOAL_ATTACK_UNIT: i64 = 2;
@@ -216,28 +65,6 @@ pub struct ClsGame(pub Game);
 /// The naval building's `HasSunk` (the dock): the trigger's sunk test ([`cond::sunk`]) over the same statements.
 pub(crate) fn has_sunk(unit: u64) -> bool {
     cond::sunk(&mut ClsGame(Game), unit)
-}
-
-impl ClsGame {
-    pub(crate) fn call(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> i64 {
-        // SAFETY: the class bodies hand over live objects (cls_fwd_view.rs: the members' Rust bodies)
-        if let Some(v) = crate::units::cls_fwd_view::cls_fwd(op, a, b, c, d, io) {
-            return v;
-        }
-        if let Some(v) = cls_view(op, a, b, c, d, io) {
-            return v;
-        }
-        #[cfg(not(test))]
-        if let Some(v) = crate::units::uc_host_fwd::cls(op, a, b, c, d, io) {
-            return v;
-        }
-        0
-    }
-    fn list(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, ab: Tile) -> Vec<Tile> {
-        let mut io = EeUnitsClsIo { a: ab[0] as i64, b: ab[1] as i64, ..Default::default() };
-        self.call(op, a, b, c, d, &mut io);
-        io.list
-    }
 }
 
 impl TrHost for ClsGame {
@@ -267,9 +94,7 @@ impl TrHost for ClsGame {
         self.0.tile_visible_to(tile, player)
     }
     fn tile_location(&mut self, x: i32, y: i32) -> Ge3DPoint {
-        let mut io = EeUnitsClsIo::default();
-        self.call(EE_UNITS_CLS_R_TILE_LOCATION, 0, 0, x as i64, y as i64, &mut io);
-        Ge3DPoint { x: io.p[0], y: io.p[1], z: io.p[2] }
+        point(rec::MapSource::Active(0).read(|m| m.tile_location(x, y)).flatten().unwrap_or_default())
     }
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
         self.0.continent_id(x, y)
@@ -293,17 +118,22 @@ impl TrHost for ClsGame {
         self.0.continent_link(row, column)
     }
     fn next_to_area(&mut self, x: i32, y: i32, id: u16) -> bool {
-        let mut io = EeUnitsClsIo::default();
-        self.call(EE_UNITS_CLS_NEXT_TO_AREA, u64::from(id), 0, x as i64, y as i64, &mut io) != 0
+        crate::astar::world_view::cm().is_some_and(|r| crate::astar::cm_queries::is_next_to_area(r, x, y, id))
     }
     fn adjacent_ids(&mut self, id: u16) -> Vec<u16> {
-        self.list(EE_UNITS_CLS_ADJACENT_IDS, 0, u64::from(id), 0, 0, [0, 0]).iter().map(|t| t[0] as u16).collect()
+        crate::astar::world_view::cm().map(|r| crate::astar::cm_queries::adjacent_ids(r, id, false)).unwrap_or_default()
     }
     fn shore_in_region(&mut self, continent: u64, id: u16, kind: i32) -> Vec<Tile> {
-        self.list(EE_UNITS_CLS_SHORE_IN_REGION, continent, u64::from(id), kind as i64, 0, [0, 0])
+        crate::astar::area_shore::ee_astar_continent_shore_in_regions(continent, &[id], kind)
+            .into_iter()
+            .map(|(x, y)| [x, y])
+            .collect()
     }
     fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile> {
-        self.list(EE_UNITS_CLS_SHORE_NEXT_TO, continent, u64::from(id), 0, 0, [0, 0])
+        crate::astar::area_shore::ee_astar_continent_shore_next_to(continent, id)
+            .into_iter()
+            .map(|(x, y)| [x, y])
+            .collect()
     }
     fn blocked(&mut self, player: u64, unit_type: u32, tile: u64) -> bool {
         // EEGetBlockingUnits' answer (ee_units_uu_tile_units_standing's, its note included)
@@ -333,8 +163,7 @@ impl TrHost for ClsGame {
         length
     }
     fn set_location(&mut self, unit: u64, point: Ge3DPoint) {
-        let mut io = EeUnitsClsIo { p: [point.x, point.y, point.z], ..Default::default() };
-        self.call(EE_UNITS_CLS_SET_LOCATION, unit, 0, 0, 0, &mut io);
+        crate::units::u12a_small::game::cu_set_location(unit, point.x, point.y, point.z, false);
     }
     fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
         // `unit->mUnitClass->GetSurroundingTiles(unit, tiles, 0, false)` (units round 21: was the host's)
@@ -342,34 +171,37 @@ impl TrHost for ClsGame {
         crate::units::uu_host::surrounding_tiles_of(class, unit, 0)
     }
     fn load_goal_tile(&mut self, unit: u64) -> Option<Tile> {
-        let mut io = EeUnitsClsIo::default();
-        let goal = self.call(EE_UNITS_CLS_R_LOAD_GOAL, unit, 0, 0, 0, &mut io) as u64;
-        if goal == 0 {
+        let goal = current_goal(unit);
+        if goal == 0 || goal_obj::goal_kind_at(goal as usize) != K::kGoalLoadTransport as u8 {
             return None;
         }
-        let tile = self.call(EE_UNITS_CLS_R_LOAD_GOAL_TILE, unit, goal, 0, 0, &mut io);
-        Some([tile as i32, (tile >> 32) as i32])
+        let [x, y] = crate::units::load::load_unit_tile(goal);
+        Some([x as i32, y as i32])
     }
     fn cargo(&mut self, unit: u64, index: i32) -> u64 {
-        let mut io = EeUnitsClsIo::default();
-        self.call(EE_UNITS_CLS_CARGO, unit, 0, index as i64, 0, &mut io) as u64
+        UnitQueries { unit, class: 0 }
+            .inspect_link(|w, u| {
+                let u = u.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)?;
+                Some(w.units().handle_of_opt(*u.complex.mCargo.get(usize::try_from(index).ok()?)?))
+            })
+            .unwrap_or_default()
     }
     fn container(&mut self, unit: u64) -> u64 {
-        let mut io = EeUnitsClsIo::default();
-        self.call(EE_UNITS_CLS_CONTAINER, unit, 0, 0, 0, &mut io) as u64
+        UnitQueries { unit, class: 0 }
+            .inspect_link(|w, u| {
+                let u = u.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)?;
+                Some(w.units().handle_of_opt(u.complex.mContainer))
+            })
+            .unwrap_or_default()
     }
     fn waypoints(&mut self, unit: u64) -> i32 {
-        let mut io = EeUnitsClsIo::default();
-        self.call(EE_UNITS_CLS_WAYPOINTS, unit, 0, 0, 0, &mut io) as i32
+        waypoints::with_list(unit, |l| l.len()).unwrap_or(0) as i32
     }
     fn next_waypoint(&mut self, unit: u64) -> Ge3DPoint {
-        let mut io = EeUnitsClsIo::default();
-        self.call(EE_UNITS_CLS_NEXT_WAYPOINT, unit, 0, 0, 0, &mut io);
-        Ge3DPoint { x: io.p[0], y: io.p[1], z: io.p[2] }
+        self.next_flight_point(unit).unwrap_or_default()
     }
     fn queue_goals(&mut self, unit: u64, index: i32) -> i32 {
-        let mut io = EeUnitsClsIo::default();
-        self.call(EE_UNITS_CLS_QUEUE_GOALS, unit, 0, index as i64, 0, &mut io) as i32
+        crate::units::goals::queue_len(unit, index as u32 as usize).unwrap_or(0) as i32
     }
     fn goal_kind(&mut self, unit: u64) -> i32 {
         self.0.goal_kind(unit)
@@ -410,9 +242,15 @@ impl AirHost for ClsGame {
         self.0.location(unit)
     }
     fn turn_speeds(&mut self, unit: u64) -> (f32, f32) {
-        let mut io = EeUnitsClsIo::default();
-        self.call(EE_UNITS_CLS_TURN_SPEEDS, unit, 0, 0, 0, &mut io);
-        (io.p[0], io.p[1])
+        UnitQueries { unit, class: 0 }
+            .inspect_link(|w, u| {
+                let u = u.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)?;
+                Some({
+                    let s = &w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?.fields;
+                    (s.mMaxVelocity, s.mMaxAngularVelocity)
+                })
+            })
+            .unwrap_or_default()
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
         let map = self.0.map();
@@ -435,62 +273,73 @@ impl AirHost for ClsGame {
     }
 }
 
-impl ClsGame {
-    fn point_op(&mut self, op: i32, unit: u64, class: u64, flag: i64, p: Ge3DPoint, q: Ge3DPoint) -> i64 {
-        let mut io = EeUnitsClsIo { p: [p.x, p.y, p.z], q: [q.x, q.y, q.z], ..Default::default() };
-        self.call(op, unit, class, flag, 0, &mut io)
-    }
-}
-
 impl FlightHost for ClsGame {
     fn home_base(&mut self, unit: u64) -> u64 {
-        let mut io = EeUnitsClsIo::default();
-        self.call(EE_UNITS_CLS_HOME_BASE, unit, 0, 0, 0, &mut io) as u64
+        UnitQueries { unit, class: 0 }
+            .inspect_link(|w, u| {
+                let u = u.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)?;
+                Some(w.units().handle_of_opt(u.complex.mHomeBase))
+            })
+            .unwrap_or_default()
     }
     fn waypoints(&mut self, unit: u64) -> i32 {
-        TrHost::waypoints(self, unit)
+        waypoints::with_list(unit, |l| l.len()).unwrap_or(0) as i32
     }
     fn next_waypoint(&mut self, unit: u64) -> Ge3DPoint {
-        TrHost::next_waypoint(self, unit)
+        self.next_flight_point(unit).unwrap_or_default()
     }
     fn flight_target(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        // GetNextFlightState's goal target (0x615ccf): the goal's ground target, its attack target's point (its
-        // tile's centre and height for a simple unit), its patrol target's point or its explore tile's centre
-        let mut io = EeUnitsClsIo::default();
-        let goal = self.call(crate::units::cls_move_host::EE_UNITS_CLS_MV_GOAL, unit, 0, 0, 0, &mut io) as u64;
+        let goal = current_goal(unit);
         if goal == 0 {
             return None;
         }
-        match self.call(crate::units::cls_move_host::EE_UNITS_CLS_MV_GOAL_KIND, unit, goal, 0, 0, &mut io) {
+        match i64::from(goal_obj::goal_kind_at(goal as usize)) {
             GOAL_LOCATION | GOAL_ATTACK_GROUND => {
-                self.call(EE_UNITS_CLS_R_GROUND_TARGET, unit, goal, 0, 0, &mut io);
+                Some(crate::combat::goal_objects::ee_combat_ground_target_point(goal))
             }
             GOAL_ATTACK_UNIT => {
-                let other = self.call(EE_UNITS_CLS_R_ATTACK_TARGET_OF, unit, goal, 0, 0, &mut io) as u64;
+                let other = crate::combat::goal_attack::attack_of(goal).target;
                 if other == 0 {
                     return None;
                 }
-                let complex = self.call(EE_UNITS_CLS_R_COMPLEX_OF, unit, other, 0, 0, &mut io) as u64;
-                if complex != 0 {
-                    self.call(EE_UNITS_CLS_R_LOCATION_OF, unit, complex, 0, 0, &mut io);
-                } else {
-                    self.call(EE_UNITS_CLS_R_TILE_CENTER_OF, unit, other, 0, 0, &mut io);
-                }
+                // Simple targets use the tile centre. Complex targets use their model location.
+                let at = UnitQueries { unit: other, class: 0 }
+                    .inspect_link(|world, unit| {
+                        let unit = unit?;
+                        if let Some(complex) = unit.unit.mComplexUnit.and_then(|id| UnitView::from_world_id(world, id))
+                        {
+                            return Some(complex.location_in(world));
+                        }
+                        let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
+                        Some([unit.rts.mTileX as f32 + 0.5, unit.rts.mTileY as f32 + 0.5, tile.height()])
+                    })
+                    .unwrap_or_default();
+                Some(point(at))
             }
             GOAL_PATROL => {
-                let target = self.call(EE_UNITS_CLS_R_PATROL_TARGET, unit, goal, 0, 0, &mut io) as u64;
-                self.call(EE_UNITS_CLS_R_LOCATION_OF, unit, target, 0, 0, &mut io);
+                let target = goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::PatrolTarget, (0, 0)) as u64;
+                Some(point(
+                    rec::with_world_unit(target, |w, _| {
+                        UnitView::from_world_handle(w, target).map(|u| u.location_in(w))
+                    })
+                    .flatten()
+                    .unwrap_or_default(),
+                ))
             }
             GOAL_EXPLORE => {
-                self.call(EE_UNITS_CLS_R_EXPLORE_CENTER, unit, goal, 0, 0, &mut io);
+                let mut p = [0.; 3];
+                crate::units::goal_calls::ee_units_goal_explore_center(
+                    crate::units::rust_goal::GoalAction::ExploreTile,
+                    goal,
+                    &mut p,
+                );
+                Some(point(p))
             }
-            _ => return None,
+            _ => None,
         }
-        Some(Ge3DPoint { x: io.p[0], y: io.p[1], z: io.p[2] })
     }
     fn drop_path(&mut self, unit: u64) {
-        let mut io = EeUnitsClsIo::default();
-        self.call(EE_UNITS_CLS_DROP_PATH, unit, 0, 0, 0, &mut io);
+        waypoints::drop_path_safe(unit);
     }
     fn add_waypoint(&mut self, _class: u64, unit: u64, point: Ge3DPoint, snap: bool) {
         crate::units::cls_move_host::ee_units_mv_add_waypoint_at(unit, point.x, point.y, point.z, u8::from(snap));
@@ -511,7 +360,7 @@ impl FlightHost for ClsGame {
     fn fly_to_goal(&mut self, class: u64, point: Ge3DPoint, unit: u64) {
         #[cfg(not(test))]
         crate::units::uca_air::fly_to_goal(
-            &mut crate::units::uca_air::game::GameA::default(),
+            &mut crate::units::uc_body::game::Game::default(),
             class,
             unit,
             [point.x, point.y, point.z],
@@ -520,24 +369,7 @@ impl FlightHost for ClsGame {
         let _ = (class, unit, point);
     }
     fn runway_goal(&mut self, unit: u64, point: Ge3DPoint) {
-        // ApproachRunway's move goal (0x615f7d): kept behind an exploration, else the only goal
-        let goal = self.point_op(
-            crate::units::cls_carrier_host::EE_UNITS_CLS_CR_DECK_GOAL,
-            unit,
-            0,
-            0,
-            point,
-            Ge3DPoint::default(),
-        );
-        let mut io = EeUnitsClsIo::default();
-        let state = self.call(crate::units::cls_move_host::EE_UNITS_CLS_MV_GOAL, unit, 0, 0, 0, &mut io) as u64;
-        let keep = state != 0
-            && self.call(crate::units::cls_move_host::EE_UNITS_CLS_MV_GOAL_KIND, unit, state, 0, 0, &mut io)
-                == GOAL_EXPLORE;
-        if !keep {
-            self.call(crate::units::cls_carrier_host::EE_UNITS_CLS_CR_CLEAR_GOAL_QUEUE, unit, 0, 0, 0, &mut io);
-        }
-        self.call(EE_UNITS_CLS_R_SET_GOAL_KEEP, unit, goal as u64, i64::from(keep), 0, &mut io);
+        set_flight_goal(unit, point, true);
     }
 }
 
@@ -569,20 +401,17 @@ impl BuildingHost for ClsGame {
         self.0.mesh_z(map, x, y)
     }
     fn is_space_map(&mut self) -> bool {
-        let mut io = EeUnitsClsIo::default();
-        self.call(EE_UNITS_CLS_IS_SPACE_MAP, 0, 0, 0, 0, &mut io) != 0
+        crate::units::host_fwd::is_space_map() != 0
     }
     fn map_size(&mut self) -> i32 {
-        let mut io = EeUnitsClsIo::default();
-        self.call(EE_UNITS_CLS_MAP_SIZE, 0, 0, 0, 0, &mut io) as i32
+        rec::MapSource::Active(0).read(|m| m.rts.mSize as i32).unwrap_or(0)
     }
     fn continent_at(&mut self, x: i32, y: i32) -> u64 {
         self.0.continent_at(x, y)
     }
     fn hull_center(&mut self, continent: u64) -> Tile {
-        let mut io = EeUnitsClsIo::default();
-        let center = self.call(EE_UNITS_CLS_R_HULL_CENTER, 0, continent, 0, 0, &mut io);
-        [center as i32, (center >> 32) as i32]
+        let hc = crate::astar::objects::with_area(continent, |ar, _| ar.hull_center).unwrap_or_default();
+        [hc.x as i32, hc.y as i32]
     }
     fn position(&mut self, unit: u64) -> [f32; 3] {
         self.0.position(unit)
@@ -602,24 +431,20 @@ impl BuildingHost for ClsGame {
     }
 }
 
-impl ClsGame {
-    fn ask(&mut self, op: i32, unit: u64, class: u64) -> i64 {
-        let mut io = EeUnitsClsIo::default();
-        self.call(op, unit, class, 0, 0, &mut io)
-    }
-}
-
 impl ConditionHost for ClsGame {
     fn command_type(&mut self, unit: u64) -> i32 {
-        self.ask(EE_UNITS_CLS_COMMAND_TYPE, unit, 0) as i32
+        rec::with_world_unit(unit, |w, _| {
+            let u = UnitView::from_world_handle(w, unit)?;
+            if !u.is_complex() {
+                return None;
+            }
+            Some(u.command_type() as i32)
+        })
+        .flatten()
+        .unwrap_or_default()
     }
     fn next_flight_point(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        let mut io = EeUnitsClsIo::default();
-        (self.call(EE_UNITS_CLS_NEXT_WAYPOINT, unit, 0, 0, 0, &mut io) == 0).then_some(Ge3DPoint {
-            x: io.p[0],
-            y: io.p[1],
-            z: io.p[2],
-        })
+        waypoints::with_list(unit, |l| l.front().map(|w| point(w.location))).flatten()
     }
     fn position(&mut self, unit: u64) -> Ge3DPoint {
         let p = self.0.position(unit);
@@ -628,7 +453,7 @@ impl ConditionHost for ClsGame {
     fn ground_height(&mut self, point: Ge3DPoint) -> f32 {
         #[cfg(not(test))]
         return crate::units::uca_air::ground_height(
-            &mut crate::units::uca_air::game::GameA::default(),
+            &mut crate::units::uc_body::game::Game::default(),
             0,
             [point.x, point.y, point.z],
         );
@@ -642,22 +467,30 @@ impl ConditionHost for ClsGame {
         crate::units::ucn_noted::ee_units_ucn_away_from_goal(class, unit)
     }
     fn projectile_category(&mut self, class: u64) -> i32 {
-        self.ask(EE_UNITS_CLS_PROJECTILE_CATEGORY, 0, class) as i32
+        crate::world::game_hooks::with_world(|w| air::projectile_category_in(w, class).unwrap_or(0) as i32)
     }
     fn attack_target_alive(&mut self, unit: u64) -> bool {
-        let goal = self.ask(EE_UNITS_CLS_R_ATTACK_GOAL, unit, 0) as u64;
-        goal != 0 && {
-            let target = self.ask(EE_UNITS_CLS_R_ATTACK_TARGET_OF, unit, goal) as u64;
-            target != 0 && self.ask(EE_UNITS_CLS_R_HIT_POINTS_OF, unit, target) > 0
-        }
+        UnitQueries { unit, class: 0 }.inspect_link(|w, u| {
+            let Some(goal) = u.and_then(|u| u.complex.mGoalState).and_then(|id| w.goals().get(id)) else {
+                return false;
+            };
+            if goal.kind != K::kGoalAttackUnit as u8 {
+                return false;
+            }
+            let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return false };
+            w.units().get_by_handle(attack.target).is_some_and(|u| u.unit.mHitPoints > 0)
+        })
     }
     fn goal_has_location(&mut self, unit: u64) -> bool {
-        self.ask(EE_UNITS_CLS_GOAL_HAS_LOCATION, unit, 0) != 0
+        UnitQueries { unit, class: 0 }.inspect_link(|w, u| {
+            u.and_then(|u| u.complex.mGoalState)
+                .and_then(|id| w.goals().get(id))
+                .is_some_and(|g| g.kind == K::kGoalLocation as u8 || g.kind == K::kGoalHealUnit as u8)
+        })
     }
     fn request_queued(&mut self, unit: u64) -> bool {
         // the unit in its air traffic control's landing or take-off queue
-        // the control's id crosses the ask's integer answer (`EE_UNITS_CLS_R_ATC`: `to_raw`, 0 none)
-        let Some(control) = crate::ids::AtcId::from_raw(self.ask(EE_UNITS_CLS_R_ATC, unit, 0) as u64) else {
+        let Some(control) = air_control(unit) else {
             return false;
         };
         let plane = unit as usize as *mut c_void;
@@ -929,7 +762,7 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
     Some(match op {
         EE_UNITS_COND_GOAL_CONDITION => {
             let event = c as u32 as u64;
-            i64::from(goal_obj::invoke(b, crate::units::rust_goal::EE_UNITS_GOAL_EVALUATE, (a, event)) != 0)
+            i64::from(goal_obj::invoke(b, crate::units::rust_goal::GoalAction::Evaluate, (a, event)) != 0)
         }
         EE_UNITS_COND_GOAL_ELAPSED => {
             // (unsigned long)(gPhysics->mGameTime - GetStartTime()) >= (unsigned long)inMs
@@ -967,7 +800,7 @@ impl crate::units::uai_cond::UaiHost for ClsGame {
 /// Resolve the unit link, flags and optional condition body in the same
 /// arena read. Evaluation can re-enter the game and must run after the read.
 fn condition_goal(unit: u64, state: bool, event: Option<u32>) -> Option<(cond::Goal, bool)> {
-    use crate::units::{goal_obj::GoalCall, rust_goal::EE_UNITS_GOAL_EVALUATE};
+    use crate::units::goal_obj::GoalCall;
     let (info, check) = crate::units::host_fwd::with_world_unit(unit, |world, u| {
         if u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
@@ -975,7 +808,9 @@ fn condition_goal(unit: u64, state: bool, event: Option<u32>) -> Option<(cond::G
         let id = if state { u.complex.mGoalState } else { u.complex.mActiveGoal }?;
         let record = world.goals().get(id);
         let info = cond::Goal::from_record(id.to_raw(), record);
-        let check = event.map(|event| (GoalCall::from_record(id.to_raw(), EE_UNITS_GOAL_EVALUATE, record), event));
+        let check = event.map(|event| {
+            (GoalCall::from_record(id.to_raw(), crate::units::rust_goal::GoalAction::Evaluate, record), event)
+        });
         Some((info, check))
     })??;
     let matched = check.is_some_and(|(call, event)| call.invoke((unit, u64::from(event))) != 0);

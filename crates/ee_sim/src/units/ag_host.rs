@@ -128,7 +128,7 @@ impl AgHost for AgGame {
         let player = go::player_of(g);
         go::set_goal(&mut GameGroups, ng as go::G, goal, queued);
         with_group_fields(ng, |f| f.mAction = action);
-        GameGroups.player_groups_push(player, go::EE_UNITS_PLAYER_GROUPS_PENDING, ng);
+        GameGroups.player_groups_push(player, go::GroupList::Pending, ng);
         crate::units::ag::plan(self, ng);
         self.send_command(ng, target, command);
         let n = go::len(ng as go::G) as i64;
@@ -285,14 +285,7 @@ impl AgHost for AgGame {
         // `obj->IsPassableBy(by)` (unit_calls.rs)
         // SAFETY: two live units
         {
-            crate::units::unit_calls::game::ee_units_unit_call(
-                crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY,
-                obj as usize as *mut c_void,
-                by as i64,
-                0,
-                0,
-                0,
-            ) != 0
+            crate::units::unit_calls::game::is_passable_by(obj, by)
         }
     }
     fn seen_by(&mut self, target: u64, player: u64) -> bool {
@@ -337,7 +330,7 @@ impl AgHost for AgGame {
     fn clone_goal(&mut self, goal: u64) -> u64 {
         // `Clone()`: the kind's clone with the goal's mB1C
         let b1c = goal_b1c(goal);
-        goal_call(EE_UNITS_GOAL_CLONE, goal, 0, b1c as u64, &mut EeUnitsGoalIo::default()) as u64
+        goal_call(crate::units::rust_goal::GoalAction::Clone, goal, 0, b1c as u64, &mut EeUnitsGoalIo::default()) as u64
     }
     fn delete_goal(&mut self, goal: u64) {
         crate::units::goal_obj::delete_goal(goal);
@@ -352,7 +345,7 @@ impl AgHost for AgGame {
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         // `goal->GetGoalLocation(point)` (ee/EEUnitGoal.h: the goal call seeded with the point)
         let mut io = EeUnitsGoalIo::default();
-        crate::units::goal_obj::invoke_io(goal, crate::units::rust_goal::EE_UNITS_GOAL_LOCATION, (0, 0), &mut io);
+        crate::units::goal_obj::invoke_io(goal, crate::units::rust_goal::GoalAction::Location, (0, 0), &mut io);
         [io.f[0], io.f[1], io.f[2]]
     }
     fn new_location(&mut self, l: NewLocation) -> u64 {
@@ -376,16 +369,16 @@ impl AgHost for AgGame {
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = x as i64;
         io.i[1] = y as i64;
-        goal_call(EE_UNITS_GOAL_NEW_UNLOAD, goal, u, 0, &mut io);
+        goal_call(crate::units::rust_goal::GoalAction::NewUnload, goal, u, 0, &mut io);
         goal
     }
     fn can_unload_at_destination(&mut self, goal: u64) -> bool {
-        goal_call(EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD, goal, 0, 0, &mut EeUnitsGoalIo::default()) != 0
+        goal_call(crate::units::rust_goal::GoalAction::UnloadCanUnload, goal, 0, 0, &mut EeUnitsGoalIo::default()) != 0
     }
     fn unload_destination(&mut self, goal: u64) -> (i32, i32) {
         // `GetUnloadTransport(&x, &y)`'s tile (as `long`)
         let mut io = EeUnitsGoalIo::default();
-        goal_call(EE_UNITS_GOAL_UNLOAD_FIELDS, goal, 0, 0, &mut io);
+        goal_call(crate::units::rust_goal::GoalAction::UnloadFields, goal, 0, 0, &mut io);
         (io.i[0] as i32, io.i[1] as i32)
     }
     fn set_b1d(&mut self, goal: u64) {
@@ -412,7 +405,13 @@ impl AgHost for AgGame {
         }
     }
     fn set_gather_storage(&mut self, goal: u64, storage: u64) {
-        goal_call(EE_UNITS_GOAL_GATHER_SET_STORAGE, goal, storage, 0, &mut EeUnitsGoalIo::default());
+        goal_call(
+            crate::units::rust_goal::GoalAction::GatherSetStorage,
+            goal,
+            storage,
+            0,
+            &mut EeUnitsGoalIo::default(),
+        );
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
         crate::combat::goal_attack::attack_of(goal).target
@@ -431,13 +430,13 @@ impl AgHost for AgGame {
         crate::combat::goal_heal::heal_of(goal).target
     }
     fn suits(&mut self, goal: u64, u: u64) -> bool {
-        goal_call(EE_UNITS_GOAL_SUITS, goal, u, 0, &mut EeUnitsGoalIo::default()) != 0
+        goal_call(crate::units::rust_goal::GoalAction::Suits, goal, u, 0, &mut EeUnitsGoalIo::default()) != 0
     }
     fn set_explore_tile(&mut self, goal: u64, x: i32, y: i32) {
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = x as i64;
         io.i[1] = y as i64;
-        goal_call(EE_UNITS_GOAL_EXPLORE_SET_TILE, goal, 0, 0, &mut io);
+        goal_call(crate::units::rust_goal::GoalAction::ExploreSetTile, goal, 0, 0, &mut io);
     }
     fn patrol_point(&mut self, goal: u64) -> u64 {
         // `GetPatrolTarget()`, else `ee_units_pg_last(GetPatrolGroup())` (a patrol goal's)
@@ -449,29 +448,20 @@ impl AgHost for AgGame {
     fn new_attack_unit(&mut self, first: u64, target: u64) -> u64 {
         // `NewAttackUnit(first, target, true, false)`
         let goal = crate::units::goal_obj::goal_new(GOAL_ATTACK_UNIT, true);
-        goal_call(
-            crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK,
-            goal,
-            first,
-            target,
-            &mut EeUnitsGoalIo::default(),
-        );
+        goal_call(crate::units::rust_goal::GoalAction::NewAttack, goal, first, target, &mut EeUnitsGoalIo::default());
         goal
     }
 }
 
 use crate::units::group_obj::GroupHost;
-use crate::units::rust_goal::{
-    EeUnitsGoalIo, EE_UNITS_GOAL_CLONE, EE_UNITS_GOAL_EXPLORE_SET_TILE, EE_UNITS_GOAL_GATHER_SET_STORAGE,
-    EE_UNITS_GOAL_NEW_UNLOAD, EE_UNITS_GOAL_SUITS, EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD, EE_UNITS_GOAL_UNLOAD_FIELDS,
-};
+use crate::units::rust_goal::EeUnitsGoalIo;
 
 /// `kGoalUnloadTransport`, `kGoalAttackUnit`
 const GOAL_UNLOAD_TRANSPORT: u8 = 8;
 const GOAL_ATTACK_UNIT: u8 = 2;
 
 /// One body of a goal (`EEUnitGoal::Call`).
-fn goal_call(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
+fn goal_call(op: crate::units::rust_goal::GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
     crate::units::goal_obj::invoke_io(goal, op, (a, b), io)
 }
 

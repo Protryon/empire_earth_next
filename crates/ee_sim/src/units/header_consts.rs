@@ -220,6 +220,20 @@ mod tests {
         out
     }
 
+    /// A goal constant may name a variant directly. Verify the variant spelling
+    /// as well as its discriminant, including the narrowing conversion to u8.
+    fn rust_value(defs: &BTreeMap<String, Vec<String>>, expected: &str, expr: &str) -> Option<i64> {
+        if let Some(variant) = expr.strip_prefix("crate::unit_ids::EEUnitGoalKind::") {
+            let name = variant.strip_suffix(" as u8")?;
+            if name != expected {
+                return None;
+            }
+            let value = *header_value(defs, name, 0).first()?;
+            return u8::try_from(value).ok().map(i64::from);
+        }
+        eval(expr, &|_| None)
+    }
+
     #[test]
     fn copied_constants_equal_the_headers() {
         let defs = header_definitions();
@@ -231,7 +245,7 @@ mod tests {
                 continue;
             }
             let Some(cpp) = header_name(&name) else { continue };
-            let Some(rust) = eval(&expr, &|_| None) else {
+            let Some(rust) = rust_value(&defs, &cpp, &expr) else {
                 errors.push(format!("{file}: {name} = {expr}: not an integer expression"));
                 continue;
             };
@@ -250,6 +264,9 @@ mod tests {
     #[test]
     fn the_checker_catches_the_known_slips() {
         let defs = header_definitions();
+        let typed = "crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8";
+        assert_eq!(rust_value(&defs, "kGoalHealUnit", typed), Some(15));
+        assert_eq!(rust_value(&defs, "kGoalAttackUnit", typed), None);
         assert_eq!(header_value(&defs, "kGoalHealUnit", 0), vec![15]);
         assert_eq!(header_value(&defs, "kMovementSeaOrSpace", 0), vec![12]);
         assert_eq!(header_name("GOAL_HEAL_UNIT").as_deref(), Some("kGoalHealUnit"));

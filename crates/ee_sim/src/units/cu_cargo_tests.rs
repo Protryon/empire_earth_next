@@ -1,6 +1,6 @@
 use super::*;
 use crate::units::cu_body::*;
-use crate::units::cu_records::{Link, Query, Trace};
+use crate::units::cu_records::{ClassField, Link, Query, Trace};
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) or
@@ -65,8 +65,8 @@ fn update_jit_releases_the_research_and_the_queue_from_the_back() {
         .sequence(Trace::Read(Query::BackTech), 0, &[301, 300])
         .answer(Trace::ResearchNode, 0, 41)
         .answer(Trace::NodeUnitClass, 41, 5)
-        .answer(Trace::Other(EE_UNITS_CU_CLASS_TABLE), 0, 50)
-        .answer(Trace::Other(EE_UNITS_CU_CLASS_AI_KIND), 50, 0x1b)
+        .answer(Trace::Read(Query::LookupClass(0)), 0, 50)
+        .answer(Trace::Read(Query::SelectedClass(0, ClassField::AiKind)), 50, 0x1b)
         .sequence(Trace::Read(Query::HeroesInProduction), 0, &[2, 2, 1, 1]);
     update_jit(&mut h, 1);
     // the current research is a technology (class index 0): allowed again, the JIT list told
@@ -90,7 +90,7 @@ fn remove_research_keeps_the_rest_in_order() {
         h.log.iter().filter(|e| e.0 == Trace::SetAppendProduction).map(|e| (e.2, e.3)).collect();
     assert_eq!(pushed, [(7, 1), (5, 0)]);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_REFUND_ONE)), 1);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_IS_LAND_BUILDING)), 0, "a removed entry ends it");
+    assert_eq!(h.count(Trace::IsLandBuilding), 0, "a removed entry ends it");
 }
 
 #[test]
@@ -110,56 +110,58 @@ fn queue_research_pays_and_counts_a_hero_within_the_limit() {
     let base = || {
         Mock::default()
             .answer(Trace::ResearchNode, 0, 40)
-            .answer(Trace::Other(EE_UNITS_CU_CAN_AFFORD), 40, 1)
+            .answer(Trace::CanAfford, 40, 1)
             .answer(Trace::NodeAllowed, 40, 1)
             .answer(Trace::NodeUnitClass, 40, 5)
-            .answer(Trace::Other(EE_UNITS_CU_CLASS_TABLE), 0, 50)
-            .answer(Trace::Other(EE_UNITS_CU_CLASS_AI_KIND), 50, 0x1b)
+            .answer(Trace::Read(Query::LookupClass(0)), 0, 50)
+            .answer(Trace::Read(Query::SelectedClass(0, ClassField::AiKind)), 50, 0x1b)
             .answer(Trace::Read(Query::HeroLimit), 0, 2)
     };
-    let mut h = base().answer(Trace::Other(EE_UNITS_CU_HERO_COUNT), 0, 2);
+    let mut h = base().answer(Trace::HeroCount, 0, 2);
     queue_research(&mut h, 1, 300, false);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PAY)), 0, "the hero limit is reached");
-    let mut h =
-        base().answer(Trace::Other(EE_UNITS_CU_HERO_COUNT), 0, 1).answer(Trace::Read(Query::JitManufacturing), 0, 1);
+    assert_eq!(h.count(Trace::Pay), 0, "the hero limit is reached");
+    let mut h = base().answer(Trace::HeroCount, 0, 1).answer(Trace::Read(Query::JitManufacturing), 0, 1);
     queue_research(&mut h, 1, 300, true);
     assert!(h.log.contains(&(Trace::SetPrependProduction, 0, 300, 1)));
     assert!(h.log.contains(&(Trace::HeroesInProduction, 0, 1, 0)));
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_PAY)), 1);
+    assert_eq!(h.count(Trace::Pay), 1);
     assert_eq!(h.count(Trace::SetNodeAllowed), 0, "a unit stays allowed");
 }
 
 #[test]
 fn load_cargo_takes_a_living_unit_that_fits() {
-    let mut h =
-        Mock::default().answer(Trace::Other(EE_UNITS_CU_UNIT_WEIGHT), 9, 3).answer(Trace::Read(Query::CargoRoom), 0, 2);
+    let mut h = Mock::default().answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 3).answer(
+        Trace::Read(Query::CargoRoom),
+        0,
+        2,
+    );
     assert_eq!(load_cargo(&mut h, 1, 9, false, false), 7);
     let mut h = Mock::default()
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_WEIGHT), 9, 3)
+        .answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 3)
         .answer(Trace::Read(Query::CargoRoom), 0, 5)
         .answer(Trace::Peer(Query::HitPoints), 9, 10)
-        .answer(Trace::Other(EE_UNITS_CU_OFF_MAP_INFO), 9, 70)
-        .answer(Trace::Other(EE_UNITS_CU_IS_TRANSPORT), 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_TYPE), 0, 0x2a0);
+        .answer(Trace::OffMapInfo, 9, 70)
+        .answer(Trace::IsTransport, 0, 1)
+        .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 0x2a0);
     assert_eq!(load_cargo(&mut h, 1, 9, false, true), 0);
     assert!(h.log.contains(&(Trace::SetCargoRoom, 0, 2, 0)));
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_SET_OFF_MAP_REASON), 70, 6, 0)), "a fortress' reason");
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_CARGO_ADDED), 9, 1, 0)));
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_REFERENCE_THIS)), 1);
+    assert_eq!(h.count(Trace::ReferenceUnit), 1);
 }
 
 #[test]
 fn garrison_and_kill_cargo_count_the_dead() {
     let mut h = Mock::default()
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_WEIGHT), 9, 1)
-        .answer(Trace::Other(EE_UNITS_CU_GARRISON_CAPACITY), 0, 4)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_DEAD_STATISTIC), 9, 2);
+        .answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 1)
+        .answer(Trace::Read(Query::Class(ClassField::GarrisonCapacity)), 0, 4)
+        .answer(Trace::UnitDeadStatistic, 9, 2);
     assert!(garrison_unit(&mut h, 1, 9));
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_STATS_LOWER), 0, 2, 0)));
+    assert!(h.log.contains(&(Trace::LowerStatistics, 0, 2, 0)));
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::CargoCount), 0, &[1, 1, 0])
         .answer(Trace::Read(Query::Cargo(0)), 0, 9)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_CATEGORY), 9, 2);
+        .answer(Trace::Peer(Query::Class(ClassField::Category)), 9, 2);
     kill_cargo(&mut h, 1);
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_KILL_UNIT), 9, 0, 0)));
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_UNIT_STATS_RESET), 9, 1, 0)));
@@ -170,7 +172,7 @@ fn release_and_replace_cargo() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::CargoCount), 0, 2)
         .sequence(Trace::Read(Query::Cargo(0)), 0, &[8, 9, 9])
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_WEIGHT), 9, 2)
+        .answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 2)
         .answer(Trace::Read(Query::CargoRoom), 0, 1);
     release_cargo(&mut h, 1, 9);
     assert!(h.log.contains(&(Trace::SetRemoveCargo, 0, 0, 0)));
@@ -179,8 +181,8 @@ fn release_and_replace_cargo() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::CargoCount), 0, 1)
         .answer(Trace::Read(Query::Cargo(0)), 0, 8)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_WEIGHT), 8, 2)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_WEIGHT), 7, 5);
+        .answer(Trace::Peer(Query::Class(ClassField::Weight)), 8, 2)
+        .answer(Trace::Peer(Query::Class(ClassField::Weight)), 7, 5);
     replace_cargo(&mut h, 1, 8, 7);
     assert!(h.log.contains(&(Trace::Link(Link::CargoAt(0)), 7, 0, 0)));
     let rooms: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::SetCargoRoom).map(|e| e.2).collect();
@@ -198,10 +200,9 @@ fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
     assert_eq!(h.placements.len(), 2);
     assert_eq!(h.placements[0].rings, 2, "2.5 rounds to even");
     assert!(h.placements[0].corners && h.placements[0].include_center);
-    let unloaded: Vec<i64> =
-        h.log.iter().filter(|e| e.0 == Trace::Other(EE_UNITS_CU_UNLOAD_CARGO_AT)).map(|e| e.2).collect();
+    let unloaded: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::UnloadCargoAt).map(|e| e.2).collect();
     assert_eq!(unloaded, [1, 0]);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_ADD_EVENT), 0, -1, 0)), "still aboard: the event");
+    assert!(h.log.contains(&(Trace::AddEvent, 0, -1, 0)), "still aboard: the event");
 }
 
 #[test]
@@ -210,7 +211,7 @@ fn unloading_now_needs_the_cargo_aboard() {
     assert!(!unload_cargo_now(&mut h, 1, 9));
     let mut h = Mock::default().answer(Trace::Read(Query::CargoCount), 0, 1).answer(Trace::Read(Query::Cargo(0)), 0, 9);
     assert!(unload_cargo_now(&mut h, 1, 9), "a dead cargo is released");
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_RELEASE_CARGO), 9, 0, 0)));
+    assert!(h.log.contains(&(Trace::ReleaseCargo, 9, 0, 0)));
 }
 
 #[test]
@@ -219,10 +220,10 @@ fn unload_cargo_at_answers_a_still_referenced_cargo() {
         .answer(Trace::Read(Query::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
         .answer(Trace::Peer(Query::TileX), 9, 4)
-        .answer(Trace::Other(EE_UNITS_CU_UNIT_REFERENCE_COUNT), 9, 2);
+        .answer(Trace::UnitReferenceCount, 9, 2);
     let m = [[0.0f32; 4]; 4];
     assert_eq!(unload_cargo_at(&mut h, 1, 0, &m), 9);
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_ACTIVATE_UNIT), 9, 0, 0)));
+    assert!(h.log.contains(&(Trace::ActivateUnit, 9, 0, 0)));
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_UNIT_START_ACTION), 9, 5000, 0)));
     assert_eq!(h.count(Trace::PeerLink(Link::Container)), 1);
 }
@@ -232,7 +233,7 @@ fn order_repair_puts_the_target_first() {
     let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_BUILD_QUEUE_FIND), 9, 2);
     order_repair(&mut h, 1, 9);
     assert!(h.log.contains(&(Trace::SetRemoveTarget, 0, 2, 0)));
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_REFERENCE)), 0, "a queued target is referenced already");
+    assert_eq!(h.count(Trace::ReferenceOther), 0, "a queued target is referenced already");
     assert_eq!(h.ops().last(), Some(&Trace::SetClearShiftQueued));
     let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_BUILD_QUEUE_FIND), 9, -1).answer(
         Trace::Read(Query::ContactMissing(0)),
@@ -241,5 +242,5 @@ fn order_repair_puts_the_target_first() {
     );
     add_build_target(&mut h, 1, 9);
     add_contact(&mut h, 1, 9);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_REFERENCE)), 2);
+    assert_eq!(h.count(Trace::ReferenceOther), 2);
 }

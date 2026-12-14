@@ -14,24 +14,81 @@ struct World {
 }
 
 impl PlayerHost for World {
-    fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-        let a = io.i;
-        match op {
-            EE_UNITS_PLAYER_VIEW => {
-                let other = a[0] == 7;
-                io.i[0] = if other { 2 } else { 1 };
-                io.i[1] = i64::from(self.save_vis);
-                io.i[2] = if other { self.other_stance as i64 } else { 0 };
-                0
-            }
-            EE_UNITS_PLAYER_VIEWED_OF => i64::from(self.viewed_other),
-            EE_UNITS_PLAYER_IS_CURRENT => i64::from(a[0] == self.current),
-            _ => {
-                self.log.push(format!("{op} {} {} {}", a[0], a[1], a[2]));
-                0
-            }
+    fn share_bonus(&mut self, remove: bool) {
+        self.log.push(format!("share {remove}"));
+    }
+    fn redraw_minimap(&mut self) {
+        self.log.push("redraw".into());
+    }
+
+    fn diplomacy(&mut self) -> &mut dyn Diplomacy {
+        self
+    }
+    fn request_sharing(&mut self, other: i64, add: bool) {
+        self.log.push(format!("request {other} {add}"));
+    }
+    fn call(&mut self, op: i32, _: &mut EeUnitsPlayerIo) -> i64 {
+        panic!("unexpected operation {op}")
+    }
+}
+
+impl Diplomacy for World {
+    fn view(&self, p: i64, _: usize) -> View {
+        let other = p == 7;
+        View {
+            id: if other { 2 } else { 1 },
+            save_vis: self.save_vis,
+            stance: if other { self.other_stance } else { 0 },
         }
     }
+    fn sight(&mut self, p: i64, on: bool, land: bool) {
+        self.log.push(format!("sight {p} {on} {land}"));
+    }
+    fn ally(&mut self, p: i64, other: i64, add: bool) {
+        self.log.push(format!("ally {p} {other} {add}"));
+    }
+    fn events(&mut self, p: i64, show: bool) {
+        self.log.push(format!("events {p} {show}"));
+    }
+    fn refresh_local(&mut self, other: i64) {
+        if other == self.current || self.current == 0 {
+            self.log.push("visibility".into());
+        }
+    }
+    fn viewing(&self, _: i64) -> bool {
+        self.viewed_other
+    }
+    fn clear_view(&mut self) {
+        self.log.push("clear selection".into());
+    }
+    fn reset_wonders(&mut self, other: i64) {
+        self.log.push(format!("timers {other}"));
+    }
+    fn store_stance(&mut self) {
+        self.log.push("store".into());
+    }
+    fn set_sharer(&mut self, other: i64, add: bool) {
+        self.log.push(format!("sharers {other} {add}"));
+    }
+}
+
+#[test]
+fn sight_links_are_rechecked_after_each_callback() {
+    let flipped = std::cell::Cell::new(false);
+    let mut applied = Vec::new();
+    walk_sight(
+        |previous| match previous {
+            0 => Some((10, false)),
+            10 => Some((20, true)),
+            20 if !flipped.get() => Some((30, true)),
+            _ => None,
+        },
+        |u| {
+            applied.push(u);
+            flipped.set(true);
+        },
+    );
+    assert_eq!(applied, [20]);
 }
 
 struct Records {
@@ -77,13 +134,25 @@ fn a_mutual_alliance_moves_both_players_sight_and_lists_the_allies() {
     assert_eq!(
         w.log,
         [
-            "68 7 0 0", // the enemy sight power, once per holding
-            "68 7 0 0", "76 7 0 0", // the wonder timers
-            "72 0 0 0", "73 0 0 0", "72 7 0 0", "73 7 0 0", "74 0 7 1", "74 7 0 1",
-            "75 0 0 0", // the store's table at the alliance
-            "72 0 1 0", "73 0 1 0", "72 7 1 0", "73 7 1 0",
-            "81 0 0 0", // this player is the local one: its terrain
-            "75 0 0 0", "67 1 0 0", "67 0 0 0", "82 0 0 0",
+            "request 7 false", // the enemy sight power, once per holding
+            "request 7 false",
+            "timers 7", // the wonder timers
+            "sight 0 false false",
+            "events 0 false",
+            "sight 7 false false",
+            "events 7 false",
+            "ally 0 7 true",
+            "ally 7 0 true",
+            "store", // the store's table at the alliance
+            "sight 0 true false",
+            "events 0 true",
+            "sight 7 true false",
+            "events 7 true",
+            "visibility", // this player is the local one: its terrain
+            "store",
+            "share true",
+            "share false",
+            "redraw",
         ]
     );
 }
@@ -95,13 +164,13 @@ fn a_one_sided_alliance_only_changes_the_stance() {
     let mut r = Records::new();
     r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, true));
     assert_eq!(r.saved.mEnemies[2], 0);
-    assert_eq!(w.log, ["75 0 0 0", "67 1 0 0", "67 0 0 0", "82 0 0 0"]);
+    assert_eq!(w.log, ["store", "share true", "share false", "redraw"]);
     // without a map the ally is listed at once
     let mut w = world(1);
     w.current = 99;
     let mut r = Records::new();
     r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, false));
-    assert_eq!(w.log[0], "74 0 7 1");
+    assert_eq!(w.log[0], "ally 0 7 true");
     // the same stance: nothing
     let mut w = world(1);
     r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, false));
@@ -121,9 +190,20 @@ fn breaking_a_mutual_alliance_drops_the_allies_and_the_viewed_unit() {
     assert_eq!(
         w.log,
         [
-            "68 7 1 0", "72 0 0 0", "72 7 0 0", "74 0 7 0", "74 7 0 0", "75 0 0 0", "72 0 1 0", "72 7 1 0", "79 0 0 0",
-            "81 0 0 0", // the other player is the local one
-            "75 0 0 0", "67 1 0 0", "67 0 0 0", "82 0 0 0",
+            "request 7 true",
+            "sight 0 false false",
+            "sight 7 false false",
+            "ally 0 7 false",
+            "ally 7 0 false",
+            "store",
+            "sight 0 true false",
+            "sight 7 true false",
+            "clear selection",
+            "visibility", // the other player is the local one
+            "store",
+            "share true",
+            "share false",
+            "redraw",
         ]
     );
 }
@@ -135,7 +215,7 @@ fn without_the_saved_visibility_only_the_stance_changes() {
     w.current = 99;
     let mut r = Records::new();
     r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, true));
-    assert_eq!(w.log, ["75 0 0 0", "67 1 0 0", "67 0 0 0", "82 0 0 0"]);
+    assert_eq!(w.log, ["store", "share true", "share false", "redraw"]);
 }
 
 #[test]
@@ -146,7 +226,17 @@ fn sight_sharers_and_the_shared_line_of_sight() {
         p.sight_sharer(7, true);
         p.sight_sharer(7, false);
     });
-    assert_eq!(w.log, ["72 0 0 1", "77 7 1 0", "72 0 1 1", "72 0 0 1", "77 7 0 0", "72 0 1 1"]);
+    assert_eq!(
+        w.log,
+        [
+            "sight 0 false true",
+            "sharers 7 true",
+            "sight 0 true true",
+            "sight 0 false true",
+            "sharers 7 false",
+            "sight 0 true true"
+        ]
+    );
     w.log.clear();
     r.saved.mSharedLOS = true;
     r.run(&mut w, |p| {
@@ -154,7 +244,7 @@ fn sight_sharers_and_the_shared_line_of_sight() {
         p.set_shared_los(false);
     });
     assert!(!r.saved.mSharedLOS);
-    assert_eq!(w.log, ["72 0 0 0", "73 0 0 0", "72 0 1 0", "73 0 1 0"]);
+    assert_eq!(w.log, ["sight 0 false false", "events 0 false", "sight 0 true false", "events 0 true"]);
 }
 
 #[test]

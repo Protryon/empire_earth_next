@@ -35,28 +35,16 @@ impl<File> LevelHost for Record<'_, File> {
 #[cfg(not(test))]
 impl ImprovementHost for Record<'_, crate::units::player_save::SaveCtx> {
     fn read_levels(&mut self, out: &mut [i32; LEVELS]) -> i32 {
-        crate::units::save_prim::game::ee_units_save_read_levels(self.file, out)
+        crate::units::save_prim::read_levels(&mut self.file, out)
     }
     fn write_levels(&mut self, levels: &[i32; LEVELS]) -> i32 {
-        crate::units::save_prim::game::ee_units_save_write_levels(self.file, levels)
+        crate::units::save_prim::write_levels(&mut self.file, levels)
     }
     fn read_long(&mut self, value: &mut i32) -> i32 {
-        let mut io = crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(*value), ..Default::default() };
-        let r = crate::units::save_prim::game::ee_units_save_primitive(
-            self.file,
-            crate::units::player_save::EE_UNITS_PLAYER_SAVE_READ_LONG,
-            &mut io,
-        );
-        *value = io.i as i32;
-        r
+        crate::units::save_prim::SaveIo::read_long(&mut self.file, value)
     }
     fn write_long(&mut self, value: i32) -> i32 {
-        let mut io = crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(value), ..Default::default() };
-        crate::units::save_prim::game::ee_units_save_primitive(
-            self.file,
-            crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_LONG,
-            &mut io,
-        )
+        crate::units::save_prim::SaveIo::write_long(&mut self.file, value)
     }
     fn name_load(&mut self) -> i32 {
         self.upgrade.name_mut().load(&mut ee_base::fs::CppFile(self.file.as_ptr()))

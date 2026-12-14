@@ -285,11 +285,7 @@ fn drop_queued() {
 fn load_unit_media(pl: P, button_player_of_unit: bool) {
     let mut u = pobj(pl).mFirstUnit.raw();
     while u != 0 {
-        crate::gamecpp::sim_calls::unit_call(
-            ee_sim::units::unit_calls::EE_UNITS_VC_LOAD_MEDIA,
-            u,
-            i64::from(super::is_foundation(u)),
-        );
+        ee_sim::units::unit_calls::game::load_media(u as u64, super::is_foundation(u));
         let class = unit_class(u);
         if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {
             let buttons = super::records::read_unit(super::records::UnitKey::Handle(u), |world, unit| {
@@ -467,15 +463,7 @@ pub fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
     let w = w as P;
     let mut u = super::records::world_units_first();
     while u != 0 {
-        crate::gamecpp::sim_calls::unit_call(
-            if on {
-                ee_sim::units::unit_calls::EE_UNITS_VC_SIGHT_ON_HERE
-            } else {
-                ee_sim::units::unit_calls::EE_UNITS_VC_SIGHT_OFF_HERE
-            },
-            u,
-            0,
-        );
+        ee_sim::units::unit_calls::game::sight_here(u as u64, on);
         u = tile_next(u);
     }
     ee_sim::units::player_body::refresh_terrain_visibility(
@@ -1085,7 +1073,10 @@ fn world_create_players(w: P, st: P) {
             let u = direct::pending_unit(pl, j);
             direct::update_tile(u, sf(st).mMap as P);
             if !sf(st).mIsLoadedGame && crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
-                direct::cu_body(ee_sim::units::cu_world::EE_UNITS_CU_DO_MAKE_AREA_EFFECTS, u);
+                ee_sim::units::cu_world::make_area_effects(
+                    &mut ee_sim::units::cu_body::game::Game::default(),
+                    u as u64,
+                );
             }
             ee_sim::units::placement::queue(u as u64, 0);
             j += 1;
@@ -1555,9 +1546,6 @@ pub(crate) mod direct {
     #[cfg(not(test))]
     use std::ffi::c_void;
 
-    #[cfg(not(test))]
-    use ee_sim::units::cu_body::game::ee_units_cu_body;
-
     /// `player->GetPendingUnit(index)` (an `RTSUnit*`).
     pub fn pending_unit(player: P, index: i64) -> P {
         #[cfg(not(test))]
@@ -1572,15 +1560,6 @@ pub(crate) mod direct {
         crate::rts::units::ffi::ee_rts_unit_update_tile(unit as *mut c_void, map as *mut c_void);
         #[cfg(test)]
         panic!("no C++ in the tests (the tile of {unit:#x} {map:#x})")
-    }
-
-    /// The complex unit's body `what` (ee_sim cu_body: `EE_UNITS_CU_DO_*`) with no arguments.
-    pub fn cu_body(what: i32, unit: P) {
-        #[cfg(not(test))]
-        // SAFETY: a live complex unit, on the simulation thread (the caller's)
-        ee_units_cu_body(what, unit as *mut c_void, 0, 0, 0);
-        #[cfg(test)]
-        panic!("no C++ in the tests (the body {what} of {unit:#x})")
     }
 
     /// The world's scenario manager's round `op` (ee_sim scenario entry: `EE_SCENARIO_MN_*`).
