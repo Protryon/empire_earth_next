@@ -178,7 +178,7 @@ pub enum WorldOp {
     /// Unit a: detached from its player's AI, enabled, commandable, deletable as its class.
     TaskPrepare(i64),
     /// A new active group of player a, in its pending groups: the run's group.
-    GroupNew(i64),
+    GroupNew(u32),
     /// Unit a joins the group (an idle aircraft refuelled and rearmed first).
     GroupAddTasked(i64),
     /// Unit a's complex unit joins the group.
@@ -227,9 +227,9 @@ pub enum WorldOp {
     /// The rejected units' count.
     RejectedCount,
     /// The group finished, the rejected units its members, moving to tile (a, b).
-    RejectedMove(i64, i64),
+    RejectedMove(i32, i32),
     /// The group's `SpreadAroundTile(a, b)`.
-    GroupSpread(i64, i64),
+    GroupSpread(i32, i32),
     /// Unit a repairs unit b (`OrderRepair`, idle).
     Repair(i64, i64),
     /// The group drops its resources off at unit a.
@@ -238,15 +238,15 @@ pub enum WorldOp {
     Acknowledge(i64),
     /// The group patrols path point a's patrol group.
     GroupPatrolPoint(i64),
-    /// The group patrols between its first unit's tile and (b, c)'s f32s for player a (d: only when that tile is on the
+    /// The group patrols between its first unit's tile and (b, c) for player a (d: only when that tile is on the
     /// map).
-    GroupPatrolTo(i64, i64, i64, i64),
-    /// Aircraft a in a container: both goal queues cleared, a move to (b, c)'s f32s queued in each (d: normal).
-    AirQueue(i64, i64, i64, i64),
-    /// Unit a: a move to (b, c)'s f32s (d: normal) set, taking off (e 1: only outside a container).
-    LocationGoal(i64, i64, i64, i64, i64),
-    /// The group moves to (a, b)'s f32s (c: normal).
-    GroupMove(i64, i64, i64),
+    GroupPatrolTo(u32, f32, f32, bool),
+    /// Aircraft a in a container: both goal queues cleared, a move to (b, c) queued in each (d: normal).
+    AirQueue(u32, f32, f32, bool),
+    /// Unit a: a move to (b, c) (d: normal) set, taking off (e 1: only outside a container).
+    LocationGoal(u32, f32, f32, bool, bool),
+    /// The group moves to (a, b) (c: normal).
+    GroupMove(f32, f32, bool),
     /// Player a's available technologies of calamity b, kept for the run (the node ids appended to the run's list).
     CalNodes(i64, i64),
     /// Calamity class a kept for the run: its target kind, -1 for no class.
@@ -262,12 +262,12 @@ pub enum WorldOp {
     AreaTakeOffMap(i64),
     /// Off-map unit a placed in the task area (the object's area check pointed at it for the placement).
     AreaPlace(i64),
-    /// Unit a unloads at tile (b, c)'s f32s when it is a loaded transport that can, else moves there.
-    Unload(i64, i64, i64),
+    /// Unit a unloads at tile (b, c) when it is a loaded transport that can, else moves there.
+    Unload(u32, f32, f32),
     /// `gWorld.UpdateActiveUnits()`.
     UpdateActive,
-    /// The placement's location = (a, b)'s f32s.
-    AreaLocation(i64, i64),
+    /// The placement's location = (a, b).
+    AreaLocation(f32, f32),
     /// `gPhysics->GetRandom(a, b)` (both inclusive; the physics stream).
     CuRandom(i64, i64),
     /// The context unit's value `a` (`EE_SCENARIO_CU_*`; floats as their bits).
@@ -292,9 +292,9 @@ pub enum WorldOp {
     /// `SMEUnit(a)->GetPlayer()->DetachUnitFromAI(SMEUnit(a)->GetComplexUnit())`.
     Detach(i64),
     /// `inRun->mGroup = new EEActiveGroup(SMEPlayer(a))`.
-    GroupCreate(i64),
+    GroupCreate(u32),
     /// `SMEPlayer(a)->mPendingGroups.push_back(inRun->mGroup)`.
-    GroupPend(i64),
+    GroupPend(u32),
     /// `SMEComplex(a)->GetComplexUnit() != NULL`.
     HasComplex(i64),
     /// `SMEComplex(a)->GetComplexUnit()->SetFlightTime(SMEComplex(a)->GetStats()->mFlightTime)`.
@@ -319,25 +319,25 @@ pub enum WorldOp {
     GoalGather(i64),
     GoalAttack(i64),
     GoalDropoff(i64),
-    GoalTile(i64, i64),
+    GoalTile(i32, i32),
     GoalPatrolPoint(i64),
     GoalPatrolNew,
-    GoalMove(i64, i64, i64),
+    GoalMove(f32, f32, bool),
     GoalExplore,
     GoalTownPatrol,
     /// `theGroup->SetGoal(inRun->mGroupGoal, false)`, `theGroup->mAction = a`, `theGroup->Plan()` (`SMEGroupGoal`).
     GroupSetGoal,
-    GroupAction(i64),
+    GroupAction(i32),
     GroupPlan,
     /// A unit's goal (`inRun->mUnitGoal`): `NewHealUnit(SMEComplex(a), true)`, `NewLocation(GE2DPoint(f(a), f(b)), true,
     /// c != 0, false, 0, false, 0)`, `NewCastCalamity(SMEComplex(a), SMEUnitOrNull(b), c, d, inRun->mCalamities[e],
     /// true)`, `NewUnloadTransport(SMEComplex(a), (long)f(b), (long)f(c), true)`, `NewLocation(f(a), f(b), 0, true, true,
     /// false, 0, false, 0)`, `NewLocation(&GE3DPoint(SMEComplex(a)'s location), true, true, true, f(b), false, false)`.
     UgoalHeal(i64),
-    UgoalLocation(i64, i64, i64),
+    UgoalLocation(f32, f32, bool),
     UgoalCast(i64, i64, i64, i64, i64),
-    UgoalUnload(i64, i64, i64),
-    UgoalPoint(i64, i64),
+    UgoalUnload(u32, f32, f32),
+    UgoalPoint(f32, f32),
     UgoalFace(i64, i64),
     /// `SMEComplex(a)->SetGoal(inRun->mUnitGoal, 0, 0)`; `inRun->mUnitGoal->CanUnloadAtDestination()`; `delete
     /// inRun->mUnitGoal`.
@@ -371,12 +371,12 @@ pub enum WorldOp {
     /// the first unit's tile (`a` the kind) and at `f(b)`, `f(c)`; the first unit's player's `AddPatrolGroup` of it.
     FirstTileX,
     FirstTileY,
-    PatrolAddFirst(i64),
-    PatrolAdd(i64, i64, i64),
+    PatrolAddFirst(u32),
+    PatrolAdd(u32, f32, f32),
     FirstAddPatrol,
     /// `SMEComplex(a)->QueueGoal(EEUGRust::NewLocation(GE2DPoint(f(b), f(c)), true, d != 0, false, 0, false, 0), e)`;
     /// `SMEComplex(a)->mGoalQueues[b].AddTime(c)`.
-    QueueLocation(i64, i64, i64, i64, i64),
+    QueueLocation(u32, f32, f32, bool, u32),
     QueueAddTime(i64, i64, i64),
     /// The calamity nodes: `inRun->mCalamities.clear()`, `SMEPlayer(a)->GetTechTree()->GetNodeIDs(inRun->mNodeIDs)`,
     /// `inRun->mNodeIDs.size()`, node `b`'s `mData->mCalamity`, its `GetIsAvailable()`, `inRun->mCalamities.push_back(
@@ -397,7 +397,7 @@ pub enum WorldOp {
     CalIsValidTarget(i64, i64),
     CalIsValidLocation(i64, i64, i64),
     /// `inRun->mPlace = GE2DPoint(f(a), f(b))`.
-    PlaceSet(i64, i64),
+    PlaceSet(f32, f32),
     /// An area's `GetArea(a) != NULL`, `IsUnset()`, `IsOffMap()`; an object's `!= NULL`, `Evaluate(false)`.
     AreaExists(i64),
     AreaUnset(i64),
