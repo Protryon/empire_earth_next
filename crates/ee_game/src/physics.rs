@@ -226,8 +226,7 @@ mod answers {
             }
             // gWorld.mScenarioManager && !gScenarioSimDialogs
             O::ScenarioCanShowDialog => i64::from(
-                !crate::screens::editor_trigx_ffi::scenario_manager().is_null()
-                    && !gc::globals::get!(gScenarioSimDialogs),
+                ee_sim::scenario::entry::current_manager().is_some() && !gc::globals::get!(gScenarioSimDialogs),
             ),
             // unit->mTileNode->mNext
             O::UnitNext => gc::records::unit_tile_next(p) as i64,
