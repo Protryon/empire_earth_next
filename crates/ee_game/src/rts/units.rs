@@ -1,8 +1,7 @@
 //! `RTSUnit`'s and `RTSPlayer`'s list bodies (LLE round 8, from `src/RTS Engine/Units/RTSUnit.cpp` and
 //! `src/RTS Engine/Player/RTSPlayer.cpp`): a unit's two lists (its owner's, through `mNext`/`mPrevious`, and the
 //! x-sorted tile chain, through its `RTSUnitLink` whose head may be an `RTSDummyUnit`), its life cycle's resets and
-//! frees, and the player's unit list, its 128 id buckets, its pending and killed units, its checksum and its units'
-//! save order. Simulation code: the oracle's seeds and the saves run every one of them.
+//! frees, and the player's unit list, its 128 id buckets, its pending and killed units, and its checksum. Simulation code: the oracle's seeds and the saves run every one of them.
 //!
 //! The classes stay C++ (`ee/RTSUnit.h`, `ee/EEPlayer.h`); their plain members are the ee_sim records the classes
 //! derive from (`EeUnitsRtsUnitFields`, `EeUnitsRtsPlayerFields`), read and written in place; the pointers, the
@@ -39,10 +38,8 @@ ee_base::cpp_shims! {
     fn removing_unit(player: usize, unit: usize) = ffi::player_calls::removing_unit;
     fn unit_removed(player: usize, unit: usize) = ffi::player_calls::unit_removed;
     fn removals_done(player: usize) = ffi::player_calls::removals_done;
-    fn save_unit(player: usize, unit: usize, major: u32, minor: u32, file: usize) -> i32 = crate::gamecpp::player_hosts::save_unit;
     fn name_checksum(player: usize, checksum: usize) = ffi::player_calls::name_checksum;
     fn checksum_add(checksum: usize, name: &CStr, value: u32) = ffi::player_calls::checksum_add;
-    fn write_ulong(file: usize, value: u32) -> i32 = crate::rts::physics::rust::write_ulong;
 }
 
 /// `RTSRegisterUnit` and `RTSUnregisterUnit` of a unit (units round 21: were EEComplexUnit.cpp's shims)
@@ -723,35 +720,6 @@ pub fn repair_pointers<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, fi
     0
 }
 
-/// `RTSPlayer::SaveUnits`: each bucket's count, then its units: the first, then from the chain's last back to
-/// the second (the original's order); the first error.
-pub fn save_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, major: u32, minor: u32, file: usize) -> i32 {
-    let mut result: i32 = 0;
-    for i in 0..0x80 {
-        let (count, mut unit) = with_bucket_mut(c, player, i, |b| (b.count, b.first));
-        result = c.write_ulong(file, count);
-        if result != 0 {
-            return result;
-        }
-        if unit != 0 {
-            result = c.save_unit(player, unit, major, minor, file);
-            for _ in 0..count.wrapping_sub(1) {
-                unit = next_unit(c, unit);
-            }
-            let mut j: u32 = 0;
-            while j < count.wrapping_sub(1) && result == 0 {
-                result = c.save_unit(player, unit, major, minor, file);
-                unit = prev_unit(c, unit);
-                j += 1;
-            }
-            if result != 0 {
-                return result;
-            }
-        }
-    }
-    result
-}
-
 #[cfg(not(test))]
 pub(crate) mod ffi {
     use super::*;
@@ -932,11 +900,6 @@ pub(crate) mod ffi {
     /// `RTSPlayer::RepairPointers`.
     pub fn ee_rts_player_repair_pointers(player: *mut c_void, first: u32, second: u32) -> i32 {
         repair_pointers(&mut Ffi, player as usize, first, second)
-    }
-
-    /// `RTSPlayer::SaveUnits`.
-    pub fn ee_rts_player_save_units(player: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
-        save_units(&mut Ffi, player as usize, major, minor, file as usize)
     }
 }
 
@@ -1185,21 +1148,11 @@ mod tests {
         fn removals_done(&mut self, _p: usize) {
             self.note("removals_done".into());
         }
-        fn save_unit(&mut self, _p: usize, unit: usize, _a: u32, _b: u32, _f: usize) -> i32 {
-            self.note(format!("save({unit})"));
-            0
-        }
         fn name_checksum(&mut self, _p: usize, _c: usize) {
             self.note("name_checksum".into());
         }
         fn checksum_add(&mut self, _c: usize, name: &CStr, value: u32) {
             self.note(format!("{}={value}", name.to_string_lossy()));
-        }
-        fn write_ulong(&mut self, _f: usize, value: u32) -> i32 {
-            if value != 0 {
-                self.note(format!("count({value})"));
-            }
-            0
         }
     }
 
@@ -1245,10 +1198,6 @@ mod tests {
         assert_eq!(player_unit(&mut w, 1, 0x0200_00ff), 0x12);
         assert_eq!(player_unit(&mut w, 1, 0x0200_0080), 0x11);
         assert_eq!(player_unit(&mut w, 1, 0x0200_0001), 0);
-        // save: bucket 0 (one unit), bucket 0x7f: the first, then the chain's last back to the second
-        w.log.borrow_mut().clear();
-        assert_eq!(save_units(&mut w, 1, 0, 0, 9), 0);
-        assert_eq!(w.log.borrow().join(" "), "count(1) save(17) count(2) save(16) save(18)");
         // kill the middle one
         kill_unit(&mut w, 1, 0x12, false);
         kill_unit(&mut w, 1, 0x12, false);
