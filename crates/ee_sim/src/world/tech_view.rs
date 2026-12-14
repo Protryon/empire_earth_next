@@ -1,26 +1,11 @@
-//! Read-only views of a player's tech tree (`EETechTree`) and its nodes (`EETechTreeNode`, an epoch's
-//! `EETechTreeEpoch` too) and of a computer player's record (`EeCpFields`) (lane A, round 2: the Lua AI's ai.techs,
-//! ai.epoch, ai.class, ai.wonders and ai.tuning). A tree's and a node's record are at their heads' offsets (world
-//! heads.rs: both at 0); the computer player's record through the registered layout.
-//!
-//! The plain members are the tech tree's Rust records (ee_sim::tech::nodes: `EeTechTreeFields`,
-//! `EeTechNodeFields`, `EeTechNodeDataFields`), read in place. The tree's containers (the epochs' list, each epoch's
-//! `std::map` of nodes) are the C++'s: a lookup goes through the tree's own host (`EETechHost`, the walks' host;
-//! its address is in the layout), the same lookups the walks make. Node methods with a body of their own
-//! (`GetIsAvailable`, `GetIsObsolete`, `GetCost`: the walks and the capture's records) are not here: a caller asks
-//! the C++ for them.
+//! Store-backed views of a player’s tech tree, epochs, nodes and computer-player fields.
 #![allow(clippy::unnecessary_cast)]
 
 use std::marker::PhantomData;
 
 use crate::cp::fields::EeCpFields;
 use crate::ids::{TechNodeId, TechTreeId};
-#[cfg(test)]
-use crate::tech::nodes::EeTechHostFn;
-use crate::tech::nodes::{
-    EeTechHostIo, EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields, EE_TECH_HOST_EPOCH, EE_TECH_HOST_EPOCHS,
-    EE_TECH_HOST_NODE,
-};
+use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 use crate::tech::store;
 use crate::world::view::{PlayerView, Record, WorldRead};
 
@@ -28,8 +13,6 @@ use crate::world::view::{PlayerView, Record, WorldRead};
 #[derive(Clone, Copy)]
 pub struct TechTreeView<'t> {
     id: TechTreeId,
-    #[cfg(test)]
-    host: Option<EeTechHostFn>,
     _t: PhantomData<&'t WorldRead>,
 }
 
@@ -45,12 +28,7 @@ impl<'t> PlayerView<'t> {
     /// `mTechnologies` (None: the player has no tree yet)
     pub fn tech_tree(&self) -> Option<TechTreeView<'t>> {
         let id = self.player().objects.mTechnologies?;
-        Some(TechTreeView {
-            id,
-            #[cfg(test)]
-            host: None,
-            _t: PhantomData,
-        })
+        Some(TechTreeView { id, _t: PhantomData })
     }
     /// The computer player's record (`EeCpFields`), when this player object is a computer player.
     pub fn computer_fields(&self) -> Record<'t, EeCpFields> {
@@ -63,12 +41,7 @@ impl<'t> TechTreeView<'t> {
     /// The view of the tree `id`.
     pub fn of_id(token: &'t WorldRead, id: TechTreeId) -> Self {
         let _ = token;
-        TechTreeView {
-            id,
-            #[cfg(test)]
-            host: None,
-            _t: PhantomData,
-        }
+        TechTreeView { id, _t: PhantomData }
     }
     /// The view of the tree `handle` ([`TechTreeId::to_raw`]; None for 0).
     pub fn of(token: &'t WorldRead, handle: u64) -> Option<Self> {
@@ -94,42 +67,19 @@ impl<'t> TechTreeView<'t> {
         store::with_tree(self.id, |t| t.mCurrentEpoch as i64)
     }
 
-    fn host(&self, op: i32, io: &mut EeTechHostIo) -> i32 {
-        let host = crate::world::game_hooks::tech_host();
-        #[cfg(test)]
-        let host = self.host.or(host);
-        let Some(f) = host else { return 0 };
-        f(crate::tech::nodes::TechCtx(self.id.to_raw() as usize), op, io)
-    }
-
     fn node_of(r: Option<TechNodeId>) -> Option<NodeView<'t>> {
         r.map(|id| NodeView { id, _t: PhantomData })
     }
 
     /// `mEpochs.size()`
     pub fn epochs(&self) -> i64 {
-        let mut io = EeTechHostIo::default();
-        self.host(EE_TECH_HOST_EPOCHS, &mut io);
-        io.v[0] as i64
+        self.with_fields(|tree| tree.epochs().len() as i64)
     }
-    /// `&mEpochs[index]` (None past the list)
     pub fn epoch(&self, index: i64) -> Option<NodeView<'t>> {
-        if index < 0 || index >= self.epochs() {
-            return None;
-        }
-        let mut io = EeTechHostIo::default();
-        io.v[0] = index as i32;
-        self.host(EE_TECH_HOST_EPOCH, &mut io);
-        Self::node_of(io.node)
+        Self::node_of(self.with_fields(|tree| tree.epoch(index)))
     }
-    /// `Get(id)` (None: no such node)
     pub fn node(&self, id: i64) -> Option<NodeView<'t>> {
-        let mut io = EeTechHostIo::default();
-        io.v[0] = id as i32;
-        if self.host(EE_TECH_HOST_NODE, &mut io) == 0 {
-            return None;
-        }
-        Self::node_of(io.node)
+        Self::node_of(store::tree_get(self.id, id as i32))
     }
     /// `GetEpochNodeIDs(epoch, out)`: the epoch's node ids (its map's keys, in order) appended to `out`; nothing for
     /// an epoch off the list (`kTechEpochPrehistoric` is 0)
