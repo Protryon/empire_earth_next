@@ -1,7 +1,9 @@
 //! minimap.rs over a mock host: the cells' counts, dots and pixels, the redraw's walk, the terrain colours.
 #![allow(clippy::excessive_precision)]
 
-use crate::app::minimap::{diagonal_order, EeAppMiniMap, EeAppMiniMapItem, MiniMapHost, TileSight, CELLS, OFF_MAP};
+use crate::app::minimap::{
+    diagonal_order, CellVisibility, EeAppMiniMap, EeAppMiniMapItem, MiniMapHost, TileSight, CELLS, OFF_MAP,
+};
 use ee_base::math::types::GeTransformation;
 use ee_base::math::types::GeVector;
 use std::collections::BTreeMap;
@@ -14,10 +16,12 @@ struct Mock {
     asked: Vec<(i32, i32)>,
 }
 
-impl MiniMapHost for Mock {
+impl CellVisibility for Mock {
     fn unit_shown(&mut self, x: i32, y: i32) -> bool {
         !self.hidden.contains(&(x, y))
     }
+}
+impl MiniMapHost for Mock {
     fn tile_sight(&mut self, x: i32, y: i32) -> Option<TileSight> {
         self.asked.push((x, y));
         self.sight.get(&(x, y)).copied()
@@ -193,10 +197,10 @@ fn units_move_between_cells_and_hide_on_unseen_tiles() {
     let mut f = Fixture::new();
     let mut h = Mock::default();
     let unit = EeAppMiniMapItem { unit: true, ..building(1, 0x0a0, 0) };
-    f.map.move_unit(&mut h, &unit, OFF_MAP, OFF_MAP, 6, 6);
+    f.map.move_unit(&mut h, &unit, [OFF_MAP, OFF_MAP], [6, 6]);
     assert_eq!(f.pixel(6, 6), 0x0a0);
     // within the cell (6.5 -> 6, 7.5 -> 8: another cell); (6, 6) -> (6, 6) is no move at all
-    f.map.move_unit(&mut h, &unit, 6, 6, 6, 7);
+    f.map.move_unit(&mut h, &unit, [6, 6], [6, 7]);
     assert!(f.map.units[6 * 64 + 6].is_empty());
     assert_eq!(f.map.units[6 * 64 + 8][0].y, 7);
     assert_eq!(f.pixel(6, 6), 0xf000);
@@ -205,7 +209,7 @@ fn units_move_between_cells_and_hide_on_unseen_tiles() {
     f.map.redraw_cell(&mut h, 6, 8);
     assert_eq!(f.pixel(6, 8), 0xf000);
     // the same cell: the dot's tile updated, no redraw
-    f.map.move_unit(&mut h, &unit, 6, 7, 5, 7);
+    f.map.move_unit(&mut h, &unit, [6, 7], [5, 7]);
     assert_eq!((f.map.units[6 * 64 + 8][0].x, f.map.units[6 * 64 + 8][0].y), (5, 7));
 }
 
@@ -215,7 +219,7 @@ fn recolor_skips_gaia() {
     let mut h = Mock::default();
     f.map.building(&mut h, &building(0, 0x100, 0), 1, 1, true);
     f.map.building(&mut h, &building(2, 0x200, 0), 3, 3, true);
-    f.map.move_unit(&mut h, &EeAppMiniMapItem { unit: true, ..building(2, 0x300, 0) }, OFF_MAP, OFF_MAP, 5, 5);
+    f.map.move_unit(&mut h, &EeAppMiniMapItem { unit: true, ..building(2, 0x300, 0) }, [OFF_MAP, OFF_MAP], [5, 5]);
     let mut units = [0u16; 17];
     let mut colors = [0u16; 17];
     units[2] = 0xa;
@@ -301,6 +305,6 @@ fn pixel_colours_average_the_lit_vertices_or_take_the_nearest() {
 #[test]
 fn the_pixel_rectangle_is_clamped_to_the_texture() {
     let f = Fixture::new();
-    assert_eq!(f.map.pixel_rect(-5, 200, 3, 10), [0, 0x80, 3, 10]);
-    assert_eq!(f.map.pixel_rect(4, 7, -1, 300), [4, 7, 0, 0x80]);
+    assert_eq!(f.map.pixel_rect([-5, 200, 3, 10]), [0, 0x80, 3, 10]);
+    assert_eq!(f.map.pixel_rect([4, 7, -1, 300]), [4, 7, 0, 0x80]);
 }

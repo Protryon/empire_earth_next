@@ -484,6 +484,11 @@ impl UnitEntry {
 /// and H6 holder-count lifetime tracking.
 #[derive(Debug, Default)]
 pub struct Units {
+    /// First unit of the x-sorted world chain.
+    pub(crate) chain_first: Option<UnitId>,
+    /// Gatherers using each resource, keyed by the RTS unit id. Like the original
+    /// world member, counts persist across arena removals and pool resets.
+    resource_users: BTreeMap<u32, u32>,
     arena: Arena<UnitId, UnitEntry>,
     by_saved_id: BTreeMap<SavedUnitId, UnitId>,
     by_addr: BTreeMap<u64, UnitId>,
@@ -496,6 +501,28 @@ impl Units {
     /// Creates an empty unit arena.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Looking up an untracked resource creates its zero count.
+    pub(crate) fn resource_users(&mut self, handle: u64) -> u32 {
+        let Some(id) = self.get_by_handle(handle).map(|u| u.rts.mUnitID) else { return 0 };
+        *self.resource_users.entry(id).or_default()
+    }
+
+    /// Follow the gatherer's generational link and update the resource in the
+    /// same arena. A release must not insert an absent key or underflow it.
+    pub(crate) fn set_gathering(&mut self, gatherer: u64, add: bool) {
+        let Some(id) =
+            self.get_by_handle(gatherer).and_then(|u| self.get(u.complex.mGatheredResource?)).map(|r| r.rts.mUnitID)
+        else {
+            return;
+        };
+        if add {
+            let n = self.resource_users.entry(id).or_default();
+            *n = n.wrapping_add(1);
+        } else if let Some(n) = self.resource_users.get_mut(&id) {
+            *n = n.saturating_sub(1);
+        }
     }
 
     /// Preallocates `count` empty LIFO slots when the arena is empty, mirroring `UMemoryPool` reuse order (H1/H3).
@@ -766,13 +793,23 @@ impl Units {
         self.arena.iter()
     }
 
-    /// Returns transitional handles of all currently allocated pooled complex units (`EE_UNITS_CU_S_LEAKED_GET`).
+    /// Returns transitional handles of all currently allocated pooled complex units.
     pub fn pooled_handles(&self) -> Vec<u64> {
         self.arena.values().filter(|e| e.pooled).map(UnitEntry::handle).collect()
     }
 
+    /// Clear references only for pool allocations, last used slot first.
+    pub fn clear_pooled_holders(&mut self) {
+        for handle in self.pooled_handles().into_iter().rev() {
+            if let Some(id) = self.id_of_handle(handle) {
+                self.set_holders(id, 0);
+            }
+        }
+    }
+
     /// Drains and returns all entries in ascending slot order, clearing the arena and indices.
     pub fn drain_all(&mut self) -> Vec<UnitEntry> {
+        self.chain_first = None;
         let ids: Vec<UnitId> = self.arena.keys().collect();
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
@@ -792,6 +829,34 @@ impl Units {
 mod tests {
     use super::*;
     use crate::ids::PlayerId;
+
+    #[test]
+    fn resource_users_count_as_the_cpp_map_did() {
+        let mut units = Units::new();
+        let (one, a) = units.insert(Box::new(Unit::new(false)), false);
+        let (two, b) = units.insert(Box::new(Unit::new(false)), false);
+        let (worker, gatherer) = units.insert(Box::new(Unit::new(true)), false);
+        units.get_mut(one).unwrap().rts.mUnitID = 7;
+        units.get_mut(two).unwrap().rts.mUnitID = 8;
+        units.get_mut(worker).unwrap().complex.mGatheredResource = Some(one);
+        units.set_gathering(gatherer, false);
+        assert!(units.resource_users.is_empty(), "a release of an untracked unit adds nothing");
+        assert_eq!(units.resource_users(a), 0);
+        assert_eq!(units.resource_users.get(&7), Some(&0), "a read adds the unit at 0");
+        units.set_gathering(gatherer, false);
+        assert_eq!(units.resource_users.get(&7), Some(&0), "not below 0");
+        units.set_gathering(gatherer, true);
+        units.set_gathering(gatherer, true);
+        units.get_mut(worker).unwrap().complex.mGatheredResource = Some(two);
+        units.set_gathering(gatherer, true);
+        units.get_mut(worker).unwrap().complex.mGatheredResource = Some(one);
+        units.set_gathering(gatherer, false);
+        assert_eq!(units.resource_users(a), 1);
+        assert_eq!(units.resource_users(b), 1);
+        units.remove(one);
+        units.set_gathering(gatherer, false);
+        assert_eq!(units.resource_users.get(&7), Some(&1), "a stale link cannot release a new unit's claim");
+    }
 
     #[test]
     fn units_arena_h6_dying_holder_count_and_removal() {
@@ -937,6 +1002,21 @@ mod tests {
         units.drain_all();
         let (f, _) = units.insert(Box::new(Unit::new(true)), true);
         assert_eq!(units.get(f).unwrap().complex.mInitialContactLocation, Ge3DPoint::default());
+    }
+
+    #[test]
+    fn leak_reporting_keeps_heap_units_and_clears_both_reference_counts() {
+        let mut units = Units::new();
+        let (first, first_handle) = units.insert(Box::new(Unit::new(true)), true);
+        let (heap, _) = units.insert(Box::new(Unit::new(true)), false);
+        let (last, last_handle) = units.insert(Box::new(Unit::new(true)), true);
+        units.add_holder(last);
+        assert_eq!(units.pooled_handles(), [first_handle, last_handle]);
+        units.clear_pooled_holders();
+        for (id, count) in [(first, 0), (last, 0), (heap, 1)] {
+            assert_eq!(units.holders(id), Some(count));
+            assert_eq!(units.get(id).unwrap().reference_count, count);
+        }
     }
 
     #[test]

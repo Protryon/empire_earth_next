@@ -401,6 +401,26 @@ pub mod game {
         }
     }
 
+    /// Allocate a plain unit with the RTS constructor's off-map, unlinked
+    /// defaults, then run its EE constructor outside the arena borrow.
+    pub fn new_unit() -> u64 {
+        let mut unit = Box::new(crate::world::unit::Unit::new(false));
+        unit.rts.mUnitID = u32::MAX;
+        unit.rts.mTileX = -10000;
+        unit.rts.mTileY = -10000;
+        unit.rts.mIsNodeFreed = true;
+        let (_, handle) = crate::units::rec::with_units_mut(|arena| arena.insert(unit, false));
+        run_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, handle, (0, 0, 0));
+        handle
+    }
+
+    /// Allocate before initialization, which may invoke other unit operations.
+    pub fn create_unit(class: u64, [x, y]: [i32; 2], player: u64) -> u64 {
+        let unit = new_unit();
+        init_at(&mut Game, unit, class, i64::from(x), i64::from(y), player);
+        unit
+    }
+
     /// Safe internal entry for `EE_UNITS_EUM_DO_*` bodies on `unit`.
     pub(crate) fn run_eu_more(action: i32, unit: u64, args: (u64, i64, i64)) {
         if action == EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX {

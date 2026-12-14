@@ -88,10 +88,6 @@ pub const EE_UNITS_CU_REPLACE_CARGO_WITH_THIS: i32 = 558;
 /// `EEUnit::CopyFrom(a)` (`a` the `RTSUnit*`)
 pub const EE_UNITS_CU_UNIT_COPY_FROM: i32 = 559;
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
-/// `mWaypoints.clear()`
-pub const EE_UNITS_CU_RESET_WAYPOINTS: i32 = 564;
-/// `mGoalQueues.clear()`
-pub const EE_UNITS_CU_RESET_GOAL_QUEUES: i32 = 565;
 /// `mPlayer != NULL`
 pub const EE_UNITS_CU_HAS_PLAYER: i32 = 571;
 /// `mConversionEffect.mValue = -1`
@@ -104,8 +100,6 @@ pub const EE_UNITS_CU_PM_SET_SCALE: i32 = 584;
 pub const EE_UNITS_CU_PM_RESET_LOCATION: i32 = 585;
 /// `mPhysicalModel.SetFrame(0)`
 pub const EE_UNITS_CU_PM_RESET_FRAME: i32 = 586;
-/// `mGoalQueues.resize(b, EEUnitVectorItem(this))`
-pub const EE_UNITS_CU_RESIZE_GOAL_QUEUES: i32 = 594;
 // FreeNode's
 /// `EEUnit::FreeNode()`
 pub const EE_UNITS_CU_UNIT_FREE_NODE: i32 = 603;
@@ -137,10 +131,6 @@ pub const EE_UNITS_CU_FLOAT_TO_LONG: i32 = 614;
 pub const EE_UNITS_CU_SET_ANIMATION_FRAME: i32 = 615;
 /// graphic `a`'s `GetNumParts()`
 pub const EE_UNITS_CU_GRAPHIC_NUM_PARTS: i32 = 616;
-/// graphic `a`'s `GetOrbitalCount()`
-pub const EE_UNITS_CU_GRAPHIC_ORBITAL_COUNT: i32 = 620;
-/// graphic `a`'s `GetWheelCount()`
-pub const EE_UNITS_CU_GRAPHIC_WHEEL_COUNT: i32 = 627;
 // StepAside's
 /// `GetUnitClass()->mFamily`
 pub const EE_UNITS_CU_CLASS_FAMILY: i32 = 634;
@@ -554,8 +544,6 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     let s = &mut S { h, unit };
     s.h.update_life(unit, LifeUpdate::ResetCollections);
     for op in [
-        EE_UNITS_CU_RESET_WAYPOINTS,
-        EE_UNITS_CU_RESET_GOAL_QUEUES,
         EE_UNITS_CU_AREA_EFFECTS_CLEAR,
         EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR,
         EE_UNITS_CU_AFFECTING_CLEAR,
@@ -583,8 +571,7 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     s.qb(EE_UNITS_CU_PM_SET_SCALE, bits(1.0));
     s.q(EE_UNITS_CU_PM_RESET_LOCATION);
     s.q(EE_UNITS_CU_PM_RESET_FRAME);
-    s.h.update_life(unit, LifeUpdate::ResetAppearance);
-    s.qb(EE_UNITS_CU_RESIZE_GOAL_QUEUES, goal_queues);
+    s.h.update_life(unit, LifeUpdate::ResetAppearance { queues: goal_queues as usize });
     crate::units::cu_world::release_held_units(s.h, unit);
     s.h.update_life(unit, LifeUpdate::ResetAfterRelease);
 }
@@ -663,16 +650,11 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
         frame = s.qab(EE_UNITS_CU_GRAPHIC_START_FRAME, new, state) as u32;
     }
     s.qb(EE_UNITS_CU_SET_NEXT_FRAME, i64::from(frame));
-    // Each media query completes outside the arena borrow. A nested swap owns
-    // its own vectors and can observe previously completed groups of parts.
-    let count = s.qa(EE_UNITS_CU_GRAPHIC_NUM_PARTS, new) as usize;
+    // Read the complete replacement before borrowing the unit to apply its old angles.
+    let GraphicComponents { turrets: count, orbitals, wheels } = s.h.graphic_components(new);
     let old_count = if count == 0 { 0 } else { s.qa(EE_UNITS_CU_GRAPHIC_NUM_PARTS, old) as u32 as usize };
     s.h.update_life(unit, LifeUpdate::Turrets { count, old_count });
-    let count = s.qa(EE_UNITS_CU_GRAPHIC_ORBITAL_COUNT, new) as usize;
-    let orbitals = (0..count).map(|i| s.h.graphic_orbital(new, i)).collect();
     s.h.update_life(unit, LifeUpdate::Orbitals(orbitals));
-    let count = s.qa(EE_UNITS_CU_GRAPHIC_WHEEL_COUNT, new) as usize;
-    let wheels = (0..count).map(|i| s.h.graphic_wheel(new, i)).collect();
     s.h.update_life(unit, LifeUpdate::Wheels(wheels));
 }
 
@@ -962,6 +944,14 @@ pub struct InitialProperties {
     pub deletable: bool,
 }
 
+/// Media records copied under one graphic lock, detached before any unit edits.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GraphicComponents {
+    pub turrets: usize,
+    pub orbitals: Vec<EeUnitsOrbital>,
+    pub wheels: Vec<EeUnitsWheel>,
+}
+
 /// One uninterrupted local edit. No media or host callback is needed while
 /// applying a change to the borrowed unit.
 #[derive(Clone, Debug, PartialEq)]
@@ -970,29 +960,79 @@ pub enum LifeUpdate {
     ResetMapState,
     ResetRecord(EeUnitsComplexResetIn),
     ResetLinks,
-    ResetAppearance,
+    ResetAppearance { queues: usize },
     ResetAfterRelease,
     Initialize(InitialProperties),
     FreeParts,
+    LoadParts(GraphicComponents),
     Turrets { count: usize, old_count: usize },
     Orbitals(Vec<EeUnitsOrbital>),
     Wheels(Vec<EeUnitsWheel>),
 }
 
+/// Detached goal queues are destroyed only after the arena borrow ends.
+/// An initial clear detaches the full list, while shrinking removes one tail
+/// queue at a time so its destructor can observe the remaining queues.
+#[allow(clippy::vec_box)]
+pub(super) enum QueueCleanup {
+    Done,
+    Removed(Vec<Box<crate::units::goals::EeUnitsGoalQueue>>),
+    Excess(Box<crate::units::goals::EeUnitsGoalQueue>, usize),
+}
+
+impl QueueCleanup {
+    pub(super) fn pop(unit: &mut crate::world::Unit, count: usize) -> Self {
+        unit.pop_owned_goal_queue().map_or(Self::Done, |queue| Self::Excess(queue, count - 1))
+    }
+}
+
 impl LifeUpdate {
+    pub(super) fn apply_to_unit(self, unit: &mut crate::world::Unit) -> QueueCleanup {
+        let queues = match &self {
+            Self::ResetCollections => {
+                reset_collections(&mut unit.complex);
+                if let Some(path) = &mut unit.waypoints {
+                    path.clear();
+                }
+                return QueueCleanup::Removed(unit.drain_owned_goal_queues());
+            }
+            Self::ResetAppearance { queues } => Some(*queues),
+            _ => None,
+        };
+        self.apply(&mut unit.complex);
+        if let Some(len) = queues {
+            let current = unit.goal_queues().len();
+            if len < current {
+                return QueueCleanup::pop(unit, current - len);
+            }
+            crate::units::goals::resize_unit_goal_queues(unit, len);
+        }
+        QueueCleanup::Done
+    }
+
     pub fn apply(self, cx: &mut EeUnitsComplexUnitFields) {
         match self {
             Self::ResetCollections => reset_collections(cx),
             Self::ResetMapState => reset_map_state(cx),
             Self::ResetRecord(input) => crate::units::unit_bulk::ee_units_complex_reset(cx, &input),
             Self::ResetLinks => reset_links(cx),
-            Self::ResetAppearance => reset_appearance(cx),
+            Self::ResetAppearance { .. } => reset_appearance(cx),
             Self::ResetAfterRelease => reset_after_release(cx),
             Self::Initialize(props) => {
                 cx.mCargoRoom = props.cargo_room;
                 cx.mCollisionRadius = props.collision_radius;
                 cx.mIsCitizen = matches!(i64::from(props.category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN);
                 cx.mIsDeletable = props.deletable;
+            }
+            Self::LoadParts(mut parts) => {
+                cx.mTurretAngles = vec![0.; parts.turrets];
+                cx.mNumOrbitals = parts.orbitals.len() as u32;
+                cx.mOrbitals = parts.orbitals;
+                for wheel in &mut parts.wheels {
+                    wheel.angle = 0.;
+                }
+                cx.mNumWheels = parts.wheels.len() as u32;
+                cx.mWheels = parts.wheels;
             }
             Self::FreeParts => {
                 cx.mTurretAngles.clear();

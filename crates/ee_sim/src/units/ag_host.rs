@@ -229,16 +229,17 @@ impl AgHost for AgGame {
         crate::units::eu_body::game::run_nearest_footprint_tile(u, target)
     }
     fn has_tile(&mut self, x: i32, y: i32) -> bool {
-        crate::units::host_fwd::with_map(|m| m.tile(i64::from(x), i64::from(y)).is_some()).unwrap_or(false)
+        crate::units::rec::MapSource::Active(0).read(|m| m.tile(i64::from(x), i64::from(y)).is_some()).unwrap_or(false)
     }
     fn tile_at(&mut self, p: [f32; 3]) -> Option<(f32, i32)> {
         // `gWorld.mMap->GetTile(UMFloorUnsigned(p[0]), UMFloorUnsigned(p[1]))`: its `GetHeight()`, `mTerrainType`
         let (x, y) = (ee_base::math::um::floor_unsigned(p[0]), ee_base::math::um::floor_unsigned(p[1]));
-        crate::units::host_fwd::with_map(|m| {
-            let tile = m.tile(i64::from(x), i64::from(y))?;
-            Some((tile.height(), tile.terrain_type()))
-        })
-        .flatten()
+        crate::units::rec::MapSource::Active(0)
+            .read(|m| {
+                let tile = m.tile(i64::from(x), i64::from(y))?;
+                Some((tile.height(), tile.terrain_type()))
+            })
+            .flatten()
     }
     fn can_get_to(&mut self, u: u64, x: i32, y: i32) -> bool {
         self.op(EE_UNITS_AG_CAN_GET_TO, u, 0, x as i64, y as i64) != 0
@@ -276,10 +277,9 @@ impl AgHost for AgGame {
     }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         // the tile's nodes' units in order (a NULL unit as 0)
-        crate::units::host_fwd::with_map(|m| {
-            m.tile(i64::from(x), i64::from(y)).map_or_else(Vec::new, |t| t.units().to_vec())
-        })
-        .unwrap_or_default()
+        crate::units::rec::MapSource::Active(0)
+            .read(|m| m.tile(i64::from(x), i64::from(y)).map_or_else(Vec::new, |t| t.units().to_vec()))
+            .unwrap_or_default()
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
         // `obj->IsPassableBy(by)` (unit_calls.rs)

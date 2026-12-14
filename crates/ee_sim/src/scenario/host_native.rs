@@ -152,6 +152,28 @@ pub fn world(
                 // EEChangeUnit's writes of the context's unit (field a0, value a1)
                 let u = ctx_host.unit as u64;
                 match a[0] {
+                    EE_SCENARIO_CU_HIT_POINTS => {
+                        crate::units::eu_body::game::ee_units_eu_body(
+                            crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
+                            p(u),
+                            a[1] as i32 as i64,
+                            0,
+                            0,
+                        );
+                    }
+                    EE_SCENARIO_CU_SCALE => mutate_complex(u, |unit| unit.physical_model.scale = fb(a[1])),
+                    EE_SCENARIO_CU_PAUSED => {
+                        let (c, anim, frame) = read_complex(u, |_, c, unit| {
+                            (c, unit.complex.mAnimation as i64, unit.physical_model.frame as i64)
+                        });
+                        sys::ee_units_cu_body(
+                            crate::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION,
+                            p(c),
+                            anim,
+                            frame,
+                            i64::from(a[1] != 0),
+                        );
+                    }
                     EE_SCENARIO_CU_GARRISON => {
                         let (c, population) =
                             read_complex(u, |_, c, unit| (c, unit.complex.mGarrisonPopulation as i64));
@@ -1071,6 +1093,21 @@ pub fn world(
                     0
                 }
                 // the object reads' (on handles)
+                crate::scenario::object_reads::EE_SCENARIO_WZ_GROUP_CONTAINS => {
+                    let group = crate::units::player_lists::active_group(a[0] as u64);
+                    let complex = complex_of(a[1] as u64);
+                    i64::from(go::ee_units_group_contains(group.cast(), p(complex)))
+                }
+                crate::scenario::object_reads::EE_SCENARIO_WZ_FOOTPRINT_DISTANCE => {
+                    let (mut x, mut y) = (0, 0);
+                    bits(crate::units::uu_adapt::ee_units_uu_footprint_distance(
+                        a[0] as u64,
+                        a[1] as i32,
+                        a[2] as i32,
+                        &mut x,
+                        &mut y,
+                    ))
+                }
                 crate::scenario::object_reads::EE_SCENARIO_WZ_AREA => {
                     crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
                         .and_then(|mid| {
@@ -1095,10 +1132,6 @@ pub fn world(
                         &mut ty,
                     );
                     crate::scenario::object_reads::pack(tx, ty)
-                }
-                crate::scenario::ca_compose::EE_SCENARIO_WK_HERD_ACTIVE => {
-                    crate::astar::objects::with_herd_fields_mut(a[0] as u64, |h| h.mIsActive = a[1] != 0);
-                    (a[1] != 0) as i64
                 }
                 // ---- the load goal's units and the units its transport refused (the run's lists)
                 EE_SCENARIO_WORLD_LOAD_CLEAR => {
@@ -1219,8 +1252,7 @@ fn pend(player: u64, group: *mut crate::units::group_obj::EeUnitsGroup) {
     });
 }
 
-/// The host read `op` (`EE_SCENARIO_READ_*`, EEScenarioManager.cpp's `ee_scenariocpp_host_read` and its object reads)
-/// answered from a record or a Rust export, or None for the C++ host's.
+/// Remaining reads after scenario composition and world queries.
 #[allow(clippy::too_many_arguments)]
 pub fn read(
     ctx: &EeScenarioHostContext,
@@ -1231,7 +1263,7 @@ pub fn read(
     d: i32,
     unit: &dyn Fn(i64) -> u64,
     manager: &dyn Fn() -> *mut c_void,
-) -> Option<i64> {
+) -> i64 {
     use crate::scenario::entry::{
         ee_scenario_en_area_contains_tile, ee_scenario_en_object_evaluate, ee_scenario_en_unit_attribute,
     };
@@ -1253,7 +1285,81 @@ pub fn read(
             })
             .unwrap_or(0)
     };
-    Some(match op {
+    match op {
+        EE_SCENARIO_READ_DIFFICULTY => ctx.difficulty as i64,
+        EE_SCENARIO_READ_RANDOM => crate::units::uc_view::physics_random_range(a, b) as i64,
+        EE_SCENARIO_READ_POPULATION | EE_SCENARIO_READ_POPULATION_LIMIT => {
+            use crate::units::{player, player_econ};
+            use std::ptr::null_mut;
+            let Some(refs) = crate::scenario::world_views::player_handle(a as i64).and_then(player::refs_of) else {
+                return 0;
+            };
+            let value = if op == EE_SCENARIO_READ_POPULATION {
+                player_econ::game::ee_units_player_econ(
+                    &refs,
+                    player_econ::EE_UNITS_ECON_TOTAL_POPULATION,
+                    null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0.0,
+                    null_mut(),
+                )
+            } else {
+                player_econ::ee_units_player_virtual(
+                    &refs,
+                    player::EE_UNITS_PLAYER_POPULATION_LIMIT,
+                    null_mut(),
+                    0,
+                    0,
+                    false,
+                )
+            };
+            value as i32 as i64
+        }
+        EE_SCENARIO_READ_CONTINENT => crate::astar::world_view::registered().continent_id_at(a, b) as i64,
+        EE_SCENARIO_READ_TOWN_CONTAINS => {
+            let pt = crate::astar::hull::EeHullPoint { x: c, y: d };
+            let inside = crate::scenario::world_views::player_handle(a as i64).and_then(|player| {
+                crate::units::player_lists::with_player_town(player, b as usize, |area| {
+                    crate::astar::area_ops::ee_astar_area_hull_contains(area, pt)
+                })
+            });
+            i64::from(inside.unwrap_or(false))
+        }
+        EE_SCENARIO_READ_UNIT_SEEN_BY => {
+            let u = by_id(a);
+            let player = crate::scenario::world_views::player_handle(b as i64).unwrap_or(0);
+            crate::combat::cg_query::ee_units_cgq_is_seen_by(u, player, false) as i64
+        }
+        EE_SCENARIO_READ_CHAT_CONTAINS => {
+            let mid = crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64);
+            let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);
+            let (needle, haystack) = crate::scenario::store::with(|s| {
+                let needle = cond
+                    .and_then(|id| s.element(id)?.as_condition())
+                    .map(|c| c.mChatText.bytes_vec())
+                    .unwrap_or_default();
+                let haystack =
+                    mid.and_then(|id| s.manager(id)).map(|m| m.data.mLastChatText.bytes_vec()).unwrap_or_default();
+                (needle, haystack)
+            });
+            i64::from(crate::scenario::object_reads::chat_contains(needle, haystack))
+        }
+        EE_SCENARIO_READ_CONTINENT_CENTER | EE_SCENARIO_READ_TOWN_CENTER => {
+            let center = if op == EE_SCENARIO_READ_CONTINENT_CENTER {
+                crate::astar::world_view::registered().continent_center(a as u16)
+            } else {
+                crate::scenario::world_views::player_handle(a as i64)
+                    .and_then(|player| {
+                        crate::units::player_lists::with_player_town(player, b as u32 as usize, |town| town.hull_center)
+                    })
+                    .unwrap_or_default()
+            };
+            crate::scenario::object_reads::pack(center.x, center.y)
+        }
         EE_SCENARIO_READ_CONTEXT_UNIT => ctx.unit as i64,
         EE_SCENARIO_READ_TIME => {
             let m = manager();
@@ -1281,19 +1387,31 @@ pub fn read(
                 && sys::ee_units_cu_tiny(EE_UNITS_CU_T_DO_IS_IN_REACH, p(cu), p(by_id(b)), 0, 0, 0.0, 0.0, 0.0) != 0)
                 as i64
         }
-        _ => return None,
-    })
+        _ => 0,
+    }
 }
 
 /// The host write `op` (`EE_SCENARIO_WRITE_*`) made in Rust, or false for the C++ host's.
 pub fn write(ctx: &EeScenarioHostContext, op: u32, player: i32, b: i64, c: i64, d: i64) -> bool {
-    use crate::scenario::player::EE_SCENARIO_WRITE_SET_ATTRIBUTE;
-    if op != EE_SCENARIO_WRITE_SET_ATTRIBUTE {
-        return false;
+    use crate::scenario::player::*;
+    use crate::units::player_stats::player_record;
+    match op {
+        EE_SCENARIO_WRITE_SET_ATTRIBUTE => crate::scenario::entry::ee_scenario_en_effect_set_player_attribute(
+            ctx.effect, player, b as u32, c as i32, d as i32,
+        ),
+        EE_SCENARIO_WRITE_ADD_TRIBUTE | EE_SCENARIO_WRITE_STATISTIC_ADD | EE_SCENARIO_WRITE_STATISTIC_SET => {
+            let Some(player) = crate::scenario::world_views::player_handle(player as i64) else {
+                return true;
+            };
+            if op == EE_SCENARIO_WRITE_ADD_TRIBUTE {
+                let (direction, resource, amount) = (b as i32, c as i32, d as i32);
+                crate::units::player_stats::Tribute { resource, amount }.record(player, direction != 0);
+            } else {
+                player_record(player, u32::from(op == EE_SCENARIO_WRITE_STATISTIC_ADD), b, c);
+            }
+        }
+        _ => return false,
     }
-    crate::scenario::entry::ee_scenario_en_effect_set_player_attribute(
-        ctx.effect, player, b as u32, c as i32, d as i32,
-    );
     true
 }
 

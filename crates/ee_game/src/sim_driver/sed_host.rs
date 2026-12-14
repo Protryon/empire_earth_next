@@ -133,7 +133,7 @@ pub(crate) const CONDITION_HOUR_INDEX: u32 = 173;
 
 /// cbindgen:ignore
 mod sys {
-    pub(crate) use ee_sim::units::ghost_body::game::fill_ghost_square;
+    pub(crate) use crate::gamecpp::ghost_preview::fill_ghost_square;
 }
 
 // the editor's Rust objects (ee_screens; their declarations with plain pointers)
@@ -457,10 +457,6 @@ mod screens_sys {
     pub fn ee_screens_gate_cancel(gate: &Placement<EeScreensBuildGateFields>) {
         let _ = gate;
         fwd!(crate::screens::placement_ffi::ee_screens_gate_cancel(gate))
-    }
-    pub fn ee_rts_world_flush_queued_placements(world: usize) {
-        let _ = world;
-        fwd!(crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world as *mut c_void))
     }
 }
 

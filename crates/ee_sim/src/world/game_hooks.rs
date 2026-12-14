@@ -3,17 +3,28 @@
 //! to the explicit APIs. Optional queries can use [`try_with_world`] before registration.
 
 use crate::app::capture::Recording;
-use crate::world::environment::Environment;
+use crate::tech::area_records::AreaRecords;
 use std::cell::{Cell, RefCell, RefMut};
 use std::panic::Location;
 use std::sync::{Arc, OnceLock};
 
-/// Reentrant callbacks may obtain independently synchronized session objects,
-/// but cannot take a second borrow of the world.
+/// Independently synchronized records shared with the presentation thread.
+/// Each World has its own allocation. Ordered teardown can access these
+/// records while the unit arena is already borrowed.
+#[derive(Default, Debug)]
+pub struct SharedWorld {
+    pub log: Arc<super::game_log::GameLog>,
+    pub areas: Arc<AreaRecords>,
+    pub environment: Arc<super::environment::Environment>,
+    pub camera: super::camera_targets::CameraTargets,
+    pub minimap: crate::app::minimap_state::MiniMap,
+}
+
+/// Reading shared records or a recorder does not borrow the unit arena.
 pub enum ReadRequest<'a> {
     State(&'a mut dyn FnMut(&crate::World)),
     Recording(&'a mut Option<Arc<Recording>>),
-    Environment(&'a mut Option<Arc<Environment>>),
+    Shared(&'a mut Option<Arc<SharedWorld>>),
 }
 
 pub type WorldReadHook = fn(&'static Location<'static>, ReadRequest<'_>);
@@ -22,14 +33,19 @@ pub type WorldWriteHook = fn(&'static std::panic::Location<'static>, &mut dyn Fn
 /// Callback queued for the loaded game's first tick with exclusive `&mut World` access.
 pub type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
 
+/// Owners must restore their saved requests before graph searches attach to them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadPhase {
+    Restore,
+    Resolve,
+}
+
 /// The bodies ee_game registers.
 pub struct GameHooks {
     /// Stateless adapter to the renderer's effect manager.
     pub effects: super::effects::Provider,
-    /// `gWorld.GetUnit(id)`: the unit of an id in the one world, 0 if none (ee_game rts/world.rs `g_world_unit`)
-    pub world_unit: fn(u32) -> usize,
     /// `EEAfterLoad(f)`: `f` run at the loaded game's first tick, in order with the C++ fixups (ee_game physics.rs)
-    pub after_load: fn(Box<dyn FnOnce() + Send>),
+    pub after_load: fn(LoadPhase, Box<dyn FnOnce() + Send>),
     /// `EEAfterLoad(f)` with exclusive `&mut World` access at the loaded game's first tick (ee_game physics.rs)
     pub after_load_world: fn(AfterLoadWorldFn),
     /// `RTSUnit::FreeNode()` on a unit (ee_game rts/units.rs `free_node`; units unit_calls.rs: `EEUnit::FreeNode`)
@@ -58,10 +74,6 @@ pub struct GameHooks {
     pub world_game_options: fn(u64) -> u64,
     /// `&world->mLobbyOptions` (an `EEGameOptions*`) of a world object.
     pub world_lobby_options: fn(u64) -> u64,
-    /// `gWorld.mUnits.mFirst` (first unit in the world's unit chain, 0 if none).
-    pub world_units_first: fn() -> u64,
-    /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
-    pub is_world_units_head: fn(u64) -> bool,
     /// `EETechHost`: the tech tree walk host callback.
     pub tech_host: crate::tech::nodes::EeTechHostFn,
     /// `gPhysics` pointer (0 before physics exists).
@@ -86,24 +98,32 @@ pub(super) fn hooks() -> Option<&'static GameHooks> {
     HOOKS.get().map(|(game, _)| game)
 }
 
-/// Shared by the simulation and the game's media, replay and save paths.
-/// A query only clones a session handle. The game never receives a borrow
-/// of the index while running its media or capture callbacks.
+/// Retrieve only the independent records of this simulation.
 #[track_caller]
-pub fn environment() -> Option<Arc<Environment>> {
+pub fn shared() -> Arc<SharedWorld> {
     if let Some(game) = hooks() {
-        let mut index = None;
-        (game.world_read)(Location::caller(), ReadRequest::Environment(&mut index));
-        return index;
+        let mut owner = None;
+        (game.world_read)(Location::caller(), ReadRequest::Shared(&mut owner));
+        return owner.expect("game must supply its shared records");
     }
     #[cfg(any(test, feature = "test-world"))]
     {
-        TEST_WORLD.with(|access| Some(access.environment()))
+        TEST_WORLD.with(WorldAccess::shared)
     }
     #[cfg(not(any(test, feature = "test-world")))]
     {
-        None
+        panic!("game world unavailable, use WorldAccess::shared for standalone simulations")
     }
+}
+
+pub fn environment() -> Option<Arc<super::environment::Environment>> {
+    #[cfg(not(any(test, feature = "test-world")))]
+    hooks()?;
+    Some(Arc::clone(&shared().environment))
+}
+
+pub fn area_records() -> Arc<AreaRecords> {
+    Arc::clone(&shared().areas)
 }
 
 /// Legacy producers that do not yet receive a recording explicitly use the
@@ -139,7 +159,7 @@ thread_local! {
 /// world. A nested call must fail before it can observe the borrowed state.
 pub struct WorldAccess {
     recording: Arc<Recording>,
-    environment: Arc<Environment>,
+    shared: Arc<SharedWorld>,
     world: RefCell<crate::World>,
     caller: Cell<&'static Location<'static>>,
 }
@@ -148,7 +168,7 @@ impl WorldAccess {
     pub fn new(world: crate::World) -> Self {
         Self {
             recording: Arc::clone(&world.recording),
-            environment: Arc::clone(&world.environment),
+            shared: Arc::clone(&world.shared),
             world: RefCell::new(world),
             caller: Cell::new(Location::caller()),
         }
@@ -159,9 +179,14 @@ impl WorldAccess {
         Arc::clone(&self.recording)
     }
 
-    /// The database index is also used by game services during a World borrow.
-    pub fn environment(&self) -> Arc<Environment> {
-        Arc::clone(&self.environment)
+    pub fn shared(&self) -> Arc<SharedWorld> {
+        Arc::clone(&self.shared)
+    }
+
+    /// The area tables have their own synchronization. They stay accessible
+    /// during final release, which can run inside unit teardown.
+    pub fn areas(&self) -> Arc<AreaRecords> {
+        Arc::clone(&self.shared.areas)
     }
 
     /// Read this owner directly, without consulting registered hooks.
@@ -333,12 +358,16 @@ pub fn world_lobby_options(world: u64) -> u64 {
 
 /// `gWorld.mUnits.mFirst` (0 if unregistered or empty).
 pub fn world_units_first() -> u64 {
-    hooks().map_or(0, |h| (h.world_units_first)())
+    if is_installed() {
+        crate::units::uu_cases::chain_first()
+    } else {
+        0
+    }
 }
 
-/// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits` (`false` if unregistered).
+/// Whether the link is the sentinel preceding the first unit.
 pub fn is_world_units_head(link: u64) -> bool {
-    hooks().is_some_and(|h| (h.is_world_units_head)(link))
+    link == crate::units::placement::HEAD as u64
 }
 
 /// `EETechHost`: the tech tree walk host callback (`None` if unregistered).
@@ -378,13 +407,13 @@ pub fn sound_sample_id(sound: u64) -> u32 {
 
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).
 pub fn world_unit(id: u32) -> u64 {
-    hooks().map_or(0, |h| (h.world_unit)(id)) as u64
+    crate::units::uu_cases::world_unit(id, None)
 }
 
 /// `EEAfterLoad(f)` (unregistered: dropped, as no game runs).
-pub fn after_load(f: Box<dyn FnOnce() + Send>) {
+pub fn after_load(phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
     if let Some(h) = hooks() {
-        (h.after_load)(f);
+        (h.after_load)(phase, f);
     }
 }
 
@@ -432,15 +461,7 @@ pub fn scenario_world(ctx: *mut std::ffi::c_void, op: u32, a: &[i64]) -> Option<
 /// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`
 /// (`EE_OBJECT_KIND_UNIT`, `EE_OBJECT_KIND_COMPLEX_UNIT`), else 0.
 pub fn world_unit_of_kind(id: u32, bit: u32) -> u64 {
-    let unit = world_unit(id);
-    if unit != 0
-        && crate::units::rec::with_unit(unit, |u| crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue))
-            .is_some_and(|k| k & bit != 0)
-    {
-        unit
-    } else {
-        0
-    }
+    crate::units::uu_cases::world_unit(id, Some(bit))
 }
 
 /// `EEUnitCast<EEComplexUnit>(gWorld.GetUnit(id))`

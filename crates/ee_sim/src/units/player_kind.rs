@@ -64,9 +64,8 @@ pub fn own_add_resource(p: u64, index: i32, amount: i32) {
     crate::units::rec::with_player_mut(p, |pl| {
         let caps = &mut pl.saved.mResourceCaps;
         caps[index as usize] = caps[index as usize].wrapping_add(amount);
+        pl.ai_session().game_log.income(pl, index, amount);
     });
-    #[cfg(not(test))]
-    (crate::host::game().ee_game_log_income)(p, index, amount);
 }
 
 /// `EEPlayer::TakeResource`.
@@ -408,15 +407,12 @@ pub fn ee_units_player_clear(player: *mut c_void) {
     }
 }
 
-/// `RepairPointers(major, minor)`.
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`].
+/// Repair a player now. The load pass can defer computer managers until
+/// every player's towns have been rebuilt.
 #[cfg(not(test))]
-pub fn ee_units_player_repair_pointers(player: *mut c_void, major: u32, minor: u32) -> i32 {
-    let p = player as u64;
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_repair_pointers(p, major, minor),
-        _ => own_repair_pointers(p, major, minor),
+pub fn repair_pointers(player: u64, version: (u32, u32), deferred: Option<&mut cp::DeferredManagers>) -> i32 {
+    match kind_of(player) {
+        EeUnitsPlayerKindTag::Computer => cp::repair_pointers(player, version, deferred),
+        _ => own_repair_pointers(player, version.0, version.1),
     }
 }

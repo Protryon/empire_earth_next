@@ -1899,10 +1899,9 @@ fn new_request(host: &mut dyn PathHost, r: &RequestRecord) -> u64 {
 
 // ---- the game's manager
 
-/// Only the game's unit registry and alternate terrain maps need game callbacks.
+/// Only alternate terrain maps need a game callback.
 #[derive(Clone, Copy, Debug)]
 pub struct PathServices {
-    pub lookup_unit: fn(u32) -> u64,
     pub closest_tile: fn(u64, ee_base::math::types::Ge3DPoint) -> (i32, i32),
 }
 
@@ -1937,8 +1936,8 @@ impl PathHost for PathServices {
     }
 
     fn world_unit(&self, id: u32) -> u64 {
-        let handle = (self.lookup_unit)(id);
         read_world(|w| {
+            let handle = crate::units::uu_cases::world_unit_in(w, id);
             crate::world::UnitView::from_world_handle(w, handle).filter(|u| u.is_complex()).map_or(0, |u| u.handle())
         })
     }
@@ -2226,20 +2225,18 @@ pub fn load_part(part: SavedPart, file: CppFile) -> Result<(), i32> {
     if r != 0 {
         return Err(r);
     }
-    match part {
-        SavedPart::Running => (crate::host::game().ee_path_after_load)(after_load_running),
-        SavedPart::Searches => (crate::host::game().ee_path_after_load)(after_load_searches),
-        SavedPart::GraphSearches => {}
-    }
+    let restore = match part {
+        SavedPart::Running => PathCall::ApplyRunning,
+        SavedPart::Searches => PathCall::RestoreSearches,
+        SavedPart::GraphSearches => return Ok(()),
+    };
+    crate::world::game_hooks::after_load(
+        crate::world::game_hooks::LoadPhase::Restore,
+        Box::new(move || {
+            call(restore);
+        }),
+    );
     Ok(())
-}
-
-fn after_load_running() {
-    call(PathCall::ApplyRunning);
-}
-
-fn after_load_searches() {
-    call(PathCall::RestoreSearches);
 }
 
 /// The dumps of the game's manager.

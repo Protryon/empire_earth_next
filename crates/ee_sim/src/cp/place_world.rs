@@ -325,7 +325,8 @@ mod game {
                         query(ctx, EE_CP_CENTER_EFFECT_AT, a, 0, &mut q)
                     })
                     .find(|&e| {
-                        (crate::host::game().ee_screens_ae_kind)(e as usize) as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS
+                        crate::world::game_hooks::area_records().fields(e as usize).mKind as i64
+                            == AREA_EFFECT_MORALE_FROM_BUILDINGS
                     })
                     .unwrap_or(0)
             }
@@ -361,7 +362,7 @@ mod game {
                 query(ctx, EE_CP_CENTER_EFFECT_DIRTY, 0, e, &mut pg::place_io());
                 query(ctx, EE_CP_CENTER_EFFECT_RECOUNT, 0, e, &mut pg::place_io());
                 io.v[0] = query(ctx, EE_CP_CENTER_EFFECT_LEVEL, 0, e, &mut pg::place_io());
-                io.v[1] = (crate::host::game().ee_screens_ae_max_level)(e as usize) as i64;
+                io.v[1] = crate::world::game_hooks::area_records().max_level(e as usize) as i64;
                 let mut q = pg::place_io();
                 query(ctx, EE_CP_CENTER_EFFECT_RADIUS, 0, e, &mut q);
                 io.f[0] = q.f[0];

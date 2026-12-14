@@ -183,10 +183,11 @@ pub fn camera_step(m: &mut EeScenarioManagerFields, at: &mut [f32; 2], step: f32
     true
 }
 
-/// The C ABI's round host: the manager's typed id and the operation callback.
+/// Trigger updates carry the computer difficulty preference for the duration of the round.
 pub struct EeScenarioRoundHost {
     pub manager: crate::ids::ScenarioManagerId,
-    pub op: fn(manager: crate::ids::ScenarioManagerId, op: u32, a: i64, b: i64, time: f32) -> i64,
+    pub(crate) difficulty: Option<i32>,
+    pub op: fn(round: &EeScenarioRoundHost, op: u32, a: i64, b: i64, time: f32) -> i64,
 }
 
 impl Round for EeScenarioRoundHost {
@@ -198,7 +199,7 @@ impl Round for EeScenarioRoundHost {
         if let Some(value) = crate::scenario::manager_compose::compose(self, op, a) {
             return value;
         }
-        (self.op)(self.manager, op, a, b, time)
+        (self.op)(self, op, a, b, time)
     }
     fn fields<R>(&mut self, f: impl FnOnce(&mut EeScenarioManagerFields) -> R) -> R {
         crate::scenario::store::with_manager_mut(self.manager, |m| f(&mut m.fields)).expect("live scenario manager")
@@ -211,6 +212,23 @@ impl Round for EeScenarioRoundHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trigger_difficulty_belongs_to_the_update() {
+        let round = |difficulty| EeScenarioRoundHost {
+            manager: crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap(),
+            difficulty: Some(difficulty),
+            op: |host, op, _, _, _| {
+                assert_eq!(op, EE_SCENARIO_ROUND_EVALUATE_TRIGGER);
+                i64::from(host.difficulty.unwrap())
+            },
+        };
+        let mut first = round(2);
+        let mut second = round(1);
+        assert_eq!(first.op(EE_SCENARIO_ROUND_EVALUATE_TRIGGER, 0, 0, 0.0), 2);
+        assert_eq!(second.op(EE_SCENARIO_ROUND_EVALUATE_TRIGGER, 0, 0, 0.0), 1);
+        assert_eq!(first.op(EE_SCENARIO_ROUND_EVALUATE_TRIGGER, 1, 0, 0.0), 2);
+    }
 
     #[test]
     fn the_camera_steps_towards_the_start() {

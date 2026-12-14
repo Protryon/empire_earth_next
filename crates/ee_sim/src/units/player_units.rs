@@ -396,7 +396,7 @@ pub(super) fn checksum(pl: &crate::world::Player, out: &mut ee_base::error::chec
 
 /// List order at the start of a utility query. Only handles cross the next callback.
 #[cfg(not(test))]
-pub(crate) fn player_unit_handles(player: crate::world::PlayerView<'_>, complex: bool) -> Vec<u64> {
+pub fn player_unit_handles(player: crate::world::PlayerView<'_>, complex: bool) -> Vec<u64> {
     crate::world::game_hooks::with_world(|w| {
         player
             .units_in(w)

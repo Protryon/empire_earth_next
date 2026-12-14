@@ -257,9 +257,19 @@ const WALL_ROTATIONS: [f32; 4] = [0.0, PI, -FRAC_PI_2, FRAC_PI_2];
 const YAW_PI: f32 = PI;
 
 /// Owned per launch. Nested model queries cannot overwrite an earlier transform.
+#[derive(Default)]
 pub struct TagChain {
     pub point: [f32; 3],
     pub transforms: Vec<[f32; 16]>,
+}
+
+impl TagChain {
+    /// Apply each transform separately, from the tagged part to its root.
+    pub fn offset(&self) -> ee_base::math::types::Ge3DPoint {
+        let [x, y, z] = self.point;
+        let local = ee_base::math::types::Ge3DPoint::new(x, y, z);
+        self.transforms.iter().fold(local, |point, rows| unflatten(rows).apply_point(point))
+    }
 }
 
 /// The unit utilities' Rust these bodies call (their FFI functions, as the C++ called them) and the launch chain.
@@ -1070,7 +1080,11 @@ pub mod game {
             crate::units::uu_ffi::escape_point(unit, &mut point).then_some(point)
         }
         fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain> {
-            (crate::host::game().tag_chain)(unit, index)
+            // Both launch paths selected the weapon mounts before computing
+            // their index. Use the same list for the launch as for the count.
+            let tag = *self.scratch.tags.get(index)?;
+            let frame = crate::units::host_fwd::unit_frame(unit);
+            Some(crate::host::game().models.tag_chain(tag, frame))
         }
     }
 

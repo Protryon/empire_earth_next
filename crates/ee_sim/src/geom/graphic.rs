@@ -3,6 +3,12 @@ use super::model_handle::ModelHandle;
 
 pub type Tag = (ModelHandle, u32);
 
+pub struct ModelFrame {
+    pub bounds: ee_base::math::types::GeBoundingBox,
+    pub internal: ee_base::math::types::GeTransformation,
+    pub count: u32,
+}
+
 /// Read the count alone for frequent size checks. Copy points only when they will be used.
 #[derive(Clone, Copy)]
 pub enum Tags {
@@ -20,7 +26,6 @@ pub struct GraphicPart {
     pub top: [f32; 3],
     pub default_point: [f32; 3],
     pub turrets: usize,
-    pub orbitals: usize,
     /// A missing list and a present empty list differ for carrier and launch decisions.
     pub tag_count: Option<usize>,
     pub points: Vec<Tag>,

@@ -26,8 +26,6 @@ pub const EE_UNITS_CU_PLAYER_AT: i32 = 7;
 pub const EE_UNITS_CU_ENEMY_STATE: i32 = 8;
 /// player `a`'s `UpdateFreeUnitPower()`
 pub const EE_UNITS_CU_UPDATE_FREE_UNIT_POWER: i32 = 9;
-/// the dead citizen's debug line
-pub const EE_UNITS_CU_DEBUG_DEAD_CITIZEN: i32 = 10;
 /// `GetUnitClass()->mIsInactive`
 pub const EE_UNITS_CU_CLASS_INACTIVE: i32 = 11;
 /// `gWorld.ActivateUnit(this)`
@@ -80,8 +78,6 @@ pub const EE_UNITS_CU_HOLDER: i32 = 36;
 pub const EE_UNITS_CU_HOLDER_RELEASE: i32 = 37;
 /// `mHolder = NULL`
 pub const EE_UNITS_CU_CLEAR_HOLDER_FIELD: i32 = 38;
-/// `gPathManager.CancelPaths(this, true)`
-pub const EE_UNITS_CU_CANCEL_PATHS: i32 = 40;
 /// `DropPath()`
 pub const EE_UNITS_CU_DROP_PATH: i32 = 41;
 /// `GetUnitClass()->mAirTrafficType`
@@ -242,8 +238,6 @@ pub const EE_UNITS_CU_INSTANT_BUILD: i32 = 120;
 pub const EE_UNITS_CU_NODE_BUILD_TIME: i32 = 121;
 /// `mProductionTime = b`
 pub const EE_UNITS_CU_SET_PRODUCTION_TIME: i32 = 122;
-/// `gUserInterface->UpdateJITManufacturing()`
-pub const EE_UNITS_CU_UI_UPDATE_JIT: i32 = 123;
 /// `mBuildQueue.erase(mBuildQueue.begin())`
 pub const EE_UNITS_CU_QUEUE_POP_FRONT: i32 = 124;
 /// `GetPlayer()->RefundTechnology(node a, GetUnitClass()->GetUnitType(), float of the bits b)`
@@ -270,8 +264,6 @@ pub const EE_UNITS_CU_PART_ATC_ADD_AIRPORT: i32 = 134;
 pub const EE_UNITS_CU_PART_UNIT_COMPLETED: i32 = 135;
 /// unit `a`'s `mUnitClass->GetUnitType()`
 pub const EE_UNITS_CU_PART_UNIT_TYPE: i32 = 136;
-/// the replant message of unit `a` (`kMessageReplantFarms`)
-pub const EE_UNITS_CU_PART_REPLANT: i32 = 137;
 /// unit `a`'s `mPlayer->LoadUnitClassButtons(its type)`
 pub const EE_UNITS_CU_PART_LOAD_BUTTONS: i32 = 138;
 /// unit `a`'s `mIsPaidFor = true`
@@ -404,12 +396,88 @@ const REFUND_THRESHOLDS: [i32; 11] = [100, 200, 300, 400, 500, 1000, 2000, 3000,
 /// `kMinimumFootprint` (FindContacts)
 const MINIMUM_FOOTPRINT: f32 = 1.0;
 
-/// The C++ statements of the bodies.
+/// Only game-owned services cross the simulation boundary. Outputs borrow
+/// the caller's result and all inputs are detached before a service runs.
+pub enum ComplexService<'a> {
+    Create { heap: bool, unit: &'a mut u64 },
+    Delete { unit: u64 },
+    UpdateJit,
+    Replant { unit_id: u32 },
+    Collect { unit: u64, radius: f32, point: [f32; 2], player: u32 },
+    Template { effect: crate::ids::AreaEffectHandle, result: &'a mut (i32, usize) },
+}
+
 pub trait CuHost {
-    /// Complete a single lifecycle phase before any callback can reenter the host.
+    #[cfg(not(test))]
+    fn service(&mut self, request: ComplexService<'_>) {
+        (crate::host::game().complex_service)(request);
+    }
+
+    #[cfg(test)]
+    fn service(&mut self, _request: ComplexService<'_>) {}
+
+    #[cfg(not(test))]
+    fn cancel_paths(&mut self, unit: u64) {
+        crate::units::waypoints::cancel_paths(unit);
+    }
+
+    #[cfg(test)]
+    fn cancel_paths(&mut self, _unit: u64) {}
+
+    #[cfg(not(test))]
+    fn affecting_effects(&mut self, unit: u64) -> Vec<crate::ids::AreaEffectHandle> {
+        crate::units::rec::with_unit(unit, |u| u.complex.mAffectingAreaEffects.items().to_vec()).unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    fn affecting_effects(&mut self, _unit: u64) -> Vec<crate::ids::AreaEffectHandle> {
+        Vec::new()
+    }
+
+    #[cfg(not(test))]
+    fn effect_origin(&mut self, unit: u64) -> Option<[f32; 2]> {
+        crate::units::rec::with_unit(unit, |u| {
+            let loc = &u.physical_model.location;
+            [loc.m[0][3], loc.m[1][3]]
+        })
+    }
+
+    #[cfg(test)]
+    fn effect_origin(&mut self, _unit: u64) -> Option<[f32; 2]> {
+        None
+    }
+
+    /// Finish the local edit before invoking any goal destructor. If an earlier
+    /// callback populated excess queues, remove them last-first, one at a time.
     #[cfg(not(test))]
     fn update_life(&mut self, unit: u64, change: crate::units::cu_life::LifeUpdate) {
-        crate::units::rec::with_unit_mut(unit, |u| change.apply(&mut u.complex));
+        use crate::units::cu_life::QueueCleanup;
+        let mut first = Some(change);
+        let mut remaining = 0;
+        loop {
+            let Some(removed) = crate::units::rec::with_unit_mut(unit, |u| match first.take() {
+                Some(change) => change.apply_to_unit(u),
+                None => QueueCleanup::pop(u, remaining),
+            }) else {
+                return;
+            };
+            match removed {
+                QueueCleanup::Done => return,
+                QueueCleanup::Removed(queues) => {
+                    for mut queue in queues {
+                        queue.clear_owned(&mut crate::units::goals::Goals);
+                    }
+                    return;
+                }
+                QueueCleanup::Excess(mut queue, count) => {
+                    queue.clear_owned(&mut crate::units::goals::Goals);
+                    if count == 0 {
+                        return;
+                    }
+                    remaining = count;
+                }
+            }
+        }
     }
 
     #[cfg(test)]
@@ -491,22 +559,12 @@ pub trait CuHost {
     }
 
     #[cfg(not(test))]
-    fn graphic_orbital(&mut self, graphic: u64, index: usize) -> crate::world::unit_fields::EeUnitsOrbital {
-        (crate::host::game().graphic_orbital)(graphic as usize, index).unwrap_or_default()
+    fn graphic_components(&mut self, graphic: u64) -> crate::units::cu_life::GraphicComponents {
+        (crate::host::game().graphic_components)(graphic)
     }
 
     #[cfg(test)]
-    fn graphic_orbital(&mut self, _graphic: u64, _index: usize) -> crate::world::unit_fields::EeUnitsOrbital {
-        Default::default()
-    }
-
-    #[cfg(not(test))]
-    fn graphic_wheel(&mut self, graphic: u64, index: usize) -> crate::world::unit_fields::EeUnitsWheel {
-        (crate::host::game().graphic_wheel)(graphic as usize, index).unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn graphic_wheel(&mut self, _graphic: u64, _index: usize) -> crate::world::unit_fields::EeUnitsWheel {
+    fn graphic_components(&mut self, _graphic: u64) -> crate::units::cu_life::GraphicComponents {
         Default::default()
     }
 
@@ -700,7 +758,6 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
                 }
                 i = i.wrapping_add(1);
             }
-            s(h, EE_UNITS_CU_DEBUG_DEAD_CITIZEN, unit);
         }
     }
     if s(h, EE_UNITS_CU_CLASS_INACTIVE, unit) != 0 {
@@ -762,7 +819,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     } else {
         crate::units::cu_world::release_held_units(h, unit);
     }
-    s(h, EE_UNITS_CU_CANCEL_PATHS, unit);
+    h.cancel_paths(unit);
     s(h, EE_UNITS_CU_DROP_PATH, unit);
     let traffic = s(h, EE_UNITS_CU_AIR_TRAFFIC_TYPE, unit);
     if traffic != 0 {
@@ -972,7 +1029,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             };
             sb(h, EE_UNITS_CU_SET_PRODUCTION_TIME, unit, i64::from(time));
             if sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node) as i32 <= 0 {
-                s(h, EE_UNITS_CU_UI_UPDATE_JIT, unit);
+                h.service(crate::units::cu_body::ComplexService::UpdateJit);
             }
             s(h, EE_UNITS_CU_QUEUE_POP_FRONT, unit);
             return;
@@ -981,7 +1038,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             // every dropped entry is refunded, the last one too
             s(h, EE_UNITS_CU_QUEUE_POP_FRONT, unit);
             if sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node) as i32 <= 0 {
-                s(h, EE_UNITS_CU_UI_UPDATE_JIT, unit);
+                h.service(crate::units::cu_body::ComplexService::UpdateJit);
             }
             sab(h, EE_UNITS_CU_REFUND_TECHNOLOGY, unit, node, bits(1.0));
             if s(h, EE_UNITS_CU_QUEUE_EMPTY, unit) != 0 {
@@ -1019,7 +1076,8 @@ pub fn set_built<H: CuHost + ?Sized>(h: &mut H, unit: u64, built: i64, update_si
                 sab(h, EE_UNITS_CU_PART_UNIT_COMPLETED, unit, part, player);
                 let kind = sa(h, EE_UNITS_CU_PART_UNIT_TYPE, unit, part);
                 if kind == UNIT_TYPE_GRANARY_IMPROVED || kind == UNIT_TYPE_GRANARY {
-                    sa(h, EE_UNITS_CU_PART_REPLANT, unit, part);
+                    let unit_id = s(h, crate::units::cu_more::EE_UNITS_CUM_UNIT_ID, part) as u32;
+                    h.service(ComplexService::Replant { unit_id });
                 }
             }
             if load_buttons == 1 {
@@ -1334,7 +1392,8 @@ pub mod game {
             if let Some(v) = unsafe { crate::units::cu_view::cu_view(op, unit, a, b, c, f) } {
                 return v;
             }
-            (crate::host::game().ee_units_cu_host)(op, unit, a, b, c, Some(f))
+            // Unhandled statements were no-ops in the legacy dispatcher.
+            0
         }
 
         fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {

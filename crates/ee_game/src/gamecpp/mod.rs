@@ -32,6 +32,7 @@ pub mod game_actions_cpp_host;
 pub(crate) mod gameops_direct;
 mod gfxops_direct;
 pub(crate) use gfxops_direct::window_size as game_window_size;
+pub(crate) mod ghost_preview;
 pub mod graphics;
 pub mod message;
 pub mod startup;
@@ -142,6 +143,7 @@ pub mod ambient_io;
 pub(crate) mod app_direct;
 pub(crate) mod app_direct_ops;
 pub mod camera_io;
+pub(crate) mod game_over;
 pub mod music_io;
 pub mod options;
 pub mod preferences;
@@ -230,11 +232,7 @@ pub enum EeGameCpp {
     FileSpecNew,
     FileSpecSetStartupData,
     FileSpecSetVolumeStartup,
-    FwGeffDeref,
-    FwGeffLoad,
-    FwGeffRef,
-    FwGeffUnload,
-    FxFileSpecDelete,
+    FxFileSpecDelete = Self::FileSpecSetVolumeStartup as u32 + 5,
     MemFileDelete = Self::FxFileSpecDelete as u32 + 2,
     MemFileNew,
     OptPlayer,
@@ -571,7 +569,7 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
             entry_client_start_threads();
             0
         }
-        O::EntryDereferenceEvent | O::FwGeffDeref => {
+        O::EntryDereferenceEvent => {
             release_counted(p);
             0
         }
@@ -599,18 +597,6 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
         }
         O::FileSpecSetVolumeStartup => {
             set_volume_startup(p);
-            0
-        }
-        O::FwGeffLoad => {
-            crate::preload_media::effect_load(p, a0 != 0);
-            0
-        }
-        O::FwGeffRef => {
-            reference_counted(p);
-            0
-        }
-        O::FwGeffUnload => {
-            crate::preload_media::effect_unload(p);
             0
         }
         O::FxFileSpecDelete => {

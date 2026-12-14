@@ -1,7 +1,6 @@
 //! EEFOFindNewTargetNearOldTarget.cpp's hosts' statements that were one call of a unit, class or continent manager
 //! member whose inline body is one call of a Rust entry point (the units' lane, round 17, fork B): the searches'
-//! (`ee_units_sr_host`), the line of fire's (`ee_units_lf_host`) and the unit bodies' (`ee_units_ub_host`) answered
-//! here with the entry point the member called, before the C++ host is asked; their cases left the switches. As the
+//! queries, line of fire and unit bodies use the entry point the member called. As the
 //! members: a `long` truncated, a bool 0 or 1, `CreateUnit`'s tile x and y in one word, the transformation's x and y
 //! (its last column) for `SetTransformation`.
 

@@ -106,12 +106,9 @@ pub const EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA: i32 = 288;
 pub const EE_UNITS_PLAYER_BODY_HERD_DELETE: i32 = 292;
 /// complex unit `a`'s `Kill(b, 0, 0)`
 pub const EE_UNITS_PLAYER_BODY_KILL_KILLED: i32 = 299;
-/// `DumpMedia(*(FSFileSpec*)a)`'s: the header line, `mUnitClassUpgrades.size()`, `mUnitClassUpgrades[b]`, upgrade
-/// `b`'s `DumpMediaCount(file a)`
-pub const EE_UNITS_PLAYER_BODY_DUMP_HEADER: i32 = 300;
+/// Class upgrade slots and lookup by index.
 pub const EE_UNITS_PLAYER_BODY_UPGRADE_SLOTS: i32 = 301;
 pub const EE_UNITS_PLAYER_BODY_UPGRADE_AT: i32 = 302;
-pub const EE_UNITS_PLAYER_BODY_DUMP_COUNT: i32 = 303;
 /// IDS_MSG_GAME, IDS_PLAYER_HAS_BEEN_DEFEATED, IDS_PLAYER_IS_VICTORIOUS (ee/EEStringIDs.h)
 const IDS_MSG_GAME: i64 = 31813;
 const IDS_PLAYER_HAS_BEEN_DEFEATED: i64 = 31814;
@@ -142,7 +139,6 @@ pub const EE_UNITS_PLAYER_REST_RELOAD_TECH_TREE: u32 = 22;
 /// `CheckButtonsPreloaded(class)` (b 1) and `LoadUnitClassMedia(class)` (b 0): a media warning
 pub const EE_UNITS_PLAYER_REST_MEDIA_CHECK: u32 = 23;
 pub const EE_UNITS_PLAYER_REST_KILL_HERD_UNITS: u32 = 24;
-pub const EE_UNITS_PLAYER_REST_DUMP_MEDIA: u32 = 25;
 pub const EE_UNITS_PLAYER_REST_ADD_TO_REPATROL: u32 = 26;
 
 /// The C++ and the views these bodies read.
@@ -221,7 +217,7 @@ pub trait RestHost {
     fn unit_player(&mut self, u: u64) -> u64;
     fn class_name(&mut self, p: u64, class: i32) -> Vec<u8>;
     fn chat_result(&mut self, title: &[u8], line: &[u8]);
-    fn dump_text(&mut self, file: u64, text: &[u8]);
+    fn media_count(&mut self, upgrade: u64) -> Option<(String, i32)>;
     /// the player's `mName` and its civilization's `mName` (`EEPlayer::mCivilization`)
     fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>);
 }
@@ -707,21 +703,26 @@ pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, p: u64, herd: u64, kille
 }
 
 /// `DumpMedia(file)`: the player's line, each upgrade's media counts, the media warnings.
-pub fn dump_media<H: RestHost + ?Sized>(h: &mut H, p: u64, file: u64) {
-    h.body(EE_UNITS_PLAYER_BODY_DUMP_HEADER, p, file, 0, 0);
+pub fn dump_media<H: RestHost + ?Sized>(h: &mut H, p: u64, mut write: impl FnMut(&[u8])) {
+    let id = h.player_id(p) as i32;
+    let name = h.names(p).0;
+    let head = format!("Media Information For Player {id}, The Players Name is ");
+    write(&[head.as_bytes(), &name, b"\n\n"].concat());
     let n = h.body(EE_UNITS_PLAYER_BODY_UPGRADE_SLOTS, p, 0, 0, 0);
     for i in 0..n {
         let up = h.body(EE_UNITS_PLAYER_BODY_UPGRADE_AT, p, 0, i, 0);
         if up != 0 {
-            h.body(EE_UNITS_PLAYER_BODY_DUMP_COUNT, p, file, up, 0);
+            if let Some((name, count)) = h.media_count(up as u64) {
+                write(format!("\t{name} has a media count of {count}\n").as_bytes());
+            }
         }
     }
     let title = c"\n\n\t\tMedia that might not have been loaded correctly:\n";
-    h.dump_text(file, title.to_bytes());
+    write(title.to_bytes());
     for w in h.media_warnings(p) {
         let mut line = b"\t\t".to_vec();
         line.extend_from_slice(w.as_bytes());
-        h.dump_text(file, &line);
+        write(&line);
     }
 }
 
@@ -809,7 +810,6 @@ pub fn run<H: RestHost + ?Sized>(h: &mut H, p: u64, what: u32, a: u64, b: i64, c
         EE_UNITS_PLAYER_REST_RELOAD_TECH_TREE => reload_tech_tree(h, p, b != 0),
         EE_UNITS_PLAYER_REST_MEDIA_CHECK => media_check(h, p, a as i32, b != 0),
         EE_UNITS_PLAYER_REST_KILL_HERD_UNITS => kill_herd_units(h, p, a, b != 0),
-        EE_UNITS_PLAYER_REST_DUMP_MEDIA => dump_media(h, p, a),
         EE_UNITS_PLAYER_REST_ADD_TO_REPATROL => add_to_repatrol(h, p, a),
         _ => {}
     }
@@ -824,6 +824,10 @@ pub mod game {
     use std::ffi::c_void;
 
     pub(crate) struct Game;
+
+    pub fn write_media(player: u64, write: impl FnMut(&[u8])) {
+        dump_media(&mut Game, player, write);
+    }
 
     impl RestHost for Game {
         fn body(&mut self, op: i32, p: u64, a: u64, b: i64, c: i64) -> i64 {
@@ -940,8 +944,15 @@ pub mod game {
         fn chat_result(&mut self, title: &[u8], line: &[u8]) {
             (crate::host::game().player_chat_result)(title, line);
         }
-        fn dump_text(&mut self, file: u64, text: &[u8]) {
-            (crate::host::game().player_dump_text)(file, text);
+        fn media_count(&mut self, upgrade: u64) -> Option<(String, i32)> {
+            crate::world::unit_class_upgrade::with_upgrade_class(upgrade, |up, class| {
+                let count = up.fields.mMediaCount;
+                if count <= 0 {
+                    return None;
+                }
+                Some((class?.name_str().to_owned(), count))
+            })
+            .flatten()
         }
         fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
             crate::units::rec::with_player_ref(p, |pl| (pl.names.mName.bytes_vec(), pl.civilization.mName.bytes_vec()))

@@ -1,6 +1,6 @@
 //! The continent manager's host (ee_sim::astar cm_io.rs `EE_ASTAR_CM_*`; was EEAIContinentSave.cpp, player/tech
 //! round 8): the world's map passes, the players' registration, the debug output, the region size, the randoms, the
-//! regrown tree's unit; and the CanGetTo questions of cm_unit.rs. ee_rust_init registers the host.
+//! regrown tree's unit. ee_rust_init registers the host.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
@@ -94,21 +94,6 @@ pub fn host(op: i32, io: &mut EeAStarCmIo) -> i64 {
         _ => {}
     }
     0
-}
-
-/// cm_unit.rs's questions (CanGetTo): 0 the map is a space map; 1 complex unit `unit`'s planet id, given its land
-/// continent when it had none (the original's trace there compiled to nothing).
-pub fn ee_astar_cm_unit_host(what: i32, unit: u64) -> u32 {
-    if what == 0 {
-        return crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) as u32;
-    }
-    use ee_sim::units::uu_cloak::game::ee_units_ck_body;
-    let fields = crate::gamecpp::records::cx(unit as usize);
-    if fields.mPlanetID == 0 {
-        fields.mPlanetID =
-            ee_units_ck_body(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_LAND_CONTINENT_OF, unit, 0, 0, 0) as u16;
-    }
-    u32::from(fields.mPlanetID)
 }
 
 #[test]

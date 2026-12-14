@@ -65,10 +65,7 @@ pub trait PlayerHost: PlaceHost {
     fn is_deathmatch(&mut self) -> bool;
     fn cheat_on(&mut self, cheat: i32) -> bool;
     /// `gWorld.GetNumTeams()`, team `i`'s `mVictoryCondition->HasEnoughWonders()`, `ContainsPlayer(id)`
-    fn num_teams(&mut self) -> u32;
-    fn team_has_wonders(&mut self, team: u32) -> bool;
-    fn team_contains(&mut self, team: u32, player: u32) -> bool;
-    /// Occupied human slots in ascending slot order, excluding nature.
+    fn rival_has_wonders(&mut self, player: u32) -> bool;
     fn human_players(&mut self) -> Vec<u64>;
     fn player_population(&mut self, player: u64) -> i32;
     /// the id of `GetPathAreaAt(tile)` (0: none); `GetContinentAt(unit)`
@@ -120,21 +117,13 @@ pub fn work_out_population<H: PlayerHost + ?Sized>(h: &mut H) {
     let other_weight = h.behavior_float(CP_BEHAVIOR_POP_OTHER);
     let own_weight = h.behavior_float(CP_BEHAVIOR_POP_OWN);
     let own = h.base_population_limit();
-    let mut found = false;
     let mut max = 0;
     let deathmatch = h.is_deathmatch();
     if rec(h, |f| f.mIgnoreOthers) {
         return;
     }
-    let mut i = 0;
-    while i < h.num_teams() {
-        if found {
-            break;
-        }
-        let id = h.player_id();
-        found = h.team_has_wonders(i) && !h.team_contains(i, id);
-        i += 1;
-    }
+    let id = h.player_id();
+    let found = h.rival_has_wonders(id);
     let cap = if !found && !deathmatch {
         for player in h.human_players() {
             max = max.max(h.player_population(player).min(own));

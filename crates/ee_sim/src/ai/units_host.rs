@@ -189,8 +189,6 @@ pub(super) fn facts(u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
 
 /// ai.tuning's values beyond the computer player's record.
 pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
-    let me = g.me_ptr.as_ptr();
-
     t.deathmatch = crate::cp::player_game::is_deathmatch();
     let options = crate::world::view::world_options(false);
     t.all_managers = options.mResources == 5;
@@ -203,8 +201,9 @@ pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
         t.space_tiles = r.num_space_tiles;
         t.largest_sea = r.largest_continent(k::CATEGORY_WATER);
     }
-    t.fills_garrison = (crate::host::game().ee_cp_engine_fills_garrison)(me);
-    t.sees_all = (crate::host::game().ee_cp_engine_sees_all)(me);
+    let entry = crate::ai::next_game::capabilities(g.me_ptr);
+    t.fills_garrison = entry.is_some_and(|e| e.fills_garrison);
+    t.sees_all = entry.is_some_and(|e| e.sees_all);
     let fields = &g.me.player().fields;
     t.population_limit = fields
         .mPopulationLimitBonus

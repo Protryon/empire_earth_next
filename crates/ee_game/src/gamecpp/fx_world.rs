@@ -152,7 +152,7 @@ fn tick() -> EeGfxEffectTick {
         tick_seconds: super::records::g_physics_saved().mTickSeconds,
         tick_time: super::records::g_physics_saved().mTickTime,
         game_time_bits: game_time_bits(game_time),
-        free_camera: super::globals::get!(gFreeCamera),
+        free_camera: crate::sim_world::shared().camera.free(),
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
         world_speed: super::records::g_rts().mGameSpeed,
         game_time,

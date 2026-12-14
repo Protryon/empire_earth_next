@@ -45,13 +45,7 @@ impl Statement {
             EE_UNITS_CU_CLEAR_ACTIVE_GOAL => edit(unit, Field::ClearActiveGoal),
             EE_UNITS_CU_CLEAR_ANIMATION_TIME => edit(unit, Field::ClearAnimationTime),
             EE_UNITS_CU_CLEAR_SHIFT_QUEUED => edit(unit, Field::ClearShiftQueued),
-            EE_UNITS_CU_CLEAR_TURRET_ANGLES | EE_UNITS_CUM_TURRETS_NULL | EE_UNITS_CUM_TURRETS_DELETE => {
-                edit(unit, Field::ClearTurrets)
-            }
-            EE_UNITS_CU_CLEAR_ORBITALS => edit(unit, Field::ClearOrbitals),
-            EE_UNITS_CU_NEW_ORBITALS => edit(unit, Field::NewOrbitals),
-            EE_UNITS_CU_CLEAR_WHEELS => edit(unit, Field::ClearWheels),
-            EE_UNITS_CU_NEW_WHEELS => edit(unit, Field::NewWheels),
+            EE_UNITS_CUM_TURRETS_NULL | EE_UNITS_CUM_TURRETS_DELETE => edit(unit, Field::ClearTurrets),
             EE_UNITS_CU_CLEAR_CLOAKED_TIME => edit(unit, Field::ClearCloakedTime),
             EE_UNITS_CU_CLEAR_CLOAKABLE => edit(unit, Field::ClearCloakable),
             EE_UNITS_CU_CLEAR_CLOAKED => edit(unit, Field::ClearCloaked),
@@ -75,8 +69,6 @@ impl Statement {
             EE_UNITS_CU_SET_GARRISON_COUNT => edit(unit, Field::GarrisonCount(b as i32)),
             EE_UNITS_CU_SET_GARRISON_POPULATION => edit(unit, Field::GarrisonPopulation(b as i32)),
             EE_UNITS_CU_SET_WATER_STATE => edit(unit, Field::WaterState(b as i32)),
-            EE_UNITS_CU_SET_ORBITAL_COUNT => edit(unit, Field::OrbitalCount(b as u32)),
-            EE_UNITS_CU_SET_WHEEL_COUNT => edit(unit, Field::WheelCount(b as u32)),
             EE_UNITS_CU_SET_DISABLED_FIELD => edit(unit, Field::Disabled(b != 0)),
             EE_UNITS_CU_SET_DISABLED_REASON => edit(unit, Field::DisabledReason(b as u32)),
             EE_UNITS_CU_SET_CAMOUFLAGE_TIMER => edit(unit, Field::CamouflageTimer(b as u32)),
@@ -91,7 +83,6 @@ impl Statement {
             EE_UNITS_CU_PART_PAID => edit(a, Field::Paid),
             EE_UNITS_CUM_TURRETS_NEW => edit(unit, Field::NewTurrets(b as u32 as usize)),
             EE_UNITS_CUM_TURRET_ZERO => edit(unit, Field::ResetTurret(b as u32 as usize)),
-            EE_UNITS_CU_WHEEL_ANGLE_ZERO => edit(unit, Field::ResetWheel(b as usize)),
             EE_UNITS_CU_HELD_ERASE => edit(unit, Field::RemoveHeld(b as usize)),
             EE_UNITS_CU_CARGO_ERASE_AT => edit(unit, Field::RemoveCargo(b as usize)),
             EE_UNITS_CU_BUILD_QUEUE_ERASE_AT => edit(unit, Field::RemoveTarget(b as usize)),
@@ -549,13 +540,10 @@ pub(super) enum Field {
     ClearAnimationTime,
     ClearShiftQueued,
     ClearTurrets,
-    ClearOrbitals,
-    NewOrbitals,
-    ClearWheels,
-    NewWheels,
     ClearCloakedTime,
     ClearCloakable,
     ClearCloaked,
+    ReplaceAffecting(crate::tech::area_effect::EeAreaEffectList),
     ResetEffectCount,
     CountEffect,
     ClearGarrison,
@@ -574,8 +562,6 @@ pub(super) enum Field {
     GarrisonCount(i32),
     GarrisonPopulation(i32),
     WaterState(i32),
-    OrbitalCount(u32),
-    WheelCount(u32),
     Disabled(bool),
     DisabledReason(u32),
     CamouflageTimer(u32),
@@ -588,7 +574,6 @@ pub(super) enum Field {
     Paid,
     NewTurrets(usize),
     ResetTurret(usize),
-    ResetWheel(usize),
     RemoveHeld(usize),
     RemoveCargo(usize),
     RemoveTarget(usize),
@@ -676,13 +661,10 @@ impl Field {
             Self::ClearAnimationTime => cx.mAnimationTime = 0,
             Self::ClearShiftQueued => cx.mHasShiftQueuedBuild = false,
             Self::ClearTurrets => cx.mTurretAngles.clear(),
-            Self::ClearOrbitals => cx.mOrbitals.clear(),
-            Self::NewOrbitals => cx.mOrbitals = vec![Default::default(); cx.mNumOrbitals as usize],
-            Self::ClearWheels => cx.mWheels.clear(),
-            Self::NewWheels => cx.mWheels = vec![Default::default(); cx.mNumWheels as usize],
             Self::ClearCloakedTime => cx.mCloaked = 0,
             Self::ClearCloakable => cx.mIsCloakable = false,
             Self::ClearCloaked => cx.mIsCloaked = false,
+            Self::ReplaceAffecting(kept) => cx.mAffectingAreaEffects = kept,
             Self::ResetEffectCount => cx.mNumAreaEffects = 0,
             Self::CountEffect => cx.mNumAreaEffects = cx.mNumAreaEffects.wrapping_add(1),
             Self::ClearGarrison => crate::units::u12a_small::clear_garrison(cx),
@@ -703,8 +685,6 @@ impl Field {
             Self::GarrisonCount(value) => cx.mGarrisonCount = value,
             Self::GarrisonPopulation(value) => cx.mGarrisonPopulation = value,
             Self::WaterState(value) => cx.mWaterState = value,
-            Self::OrbitalCount(value) => cx.mNumOrbitals = value,
-            Self::WheelCount(value) => cx.mNumWheels = value,
             Self::Disabled(value) => cx.mIsDisabled = value,
             Self::DisabledReason(value) => cx.mDisabledReason = value,
             Self::CamouflageTimer(value) => cx.mCamouflageTimer = value,
@@ -717,7 +697,6 @@ impl Field {
             Self::Paid => cx.mIsPaidFor = true,
             Self::NewTurrets(value) => cx.mTurretAngles = vec![0.0; value],
             Self::ResetTurret(value) => cx.mTurretAngles[value] = 0.0,
-            Self::ResetWheel(value) => cx.mWheels[value].angle = 0.0,
             Self::RemoveHeld(value) => {
                 cx.mHeldUnits.remove(value);
             }
@@ -750,6 +729,15 @@ mod tests {
             Access::Read(handle, query) => query.get(world, handle),
             Access::Write(handle, change) => change.apply(world, handle),
         }
+    }
+
+    #[test]
+    fn area_effect_replacement_installs_the_retained_handles() {
+        let mut unit = Unit::new(true);
+        let mut list = crate::tech::area_effect::EeAreaEffectList::default();
+        list.items.push(crate::ids::AreaEffectHandle::from_raw(1).unwrap());
+        Field::ReplaceAffecting(list.clone()).apply(&mut unit);
+        assert_eq!(unit.complex.mAffectingAreaEffects.items, list.items);
     }
 
     #[test]

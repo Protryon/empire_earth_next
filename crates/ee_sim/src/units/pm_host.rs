@@ -240,25 +240,40 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 /// The game's host: the C++ functions.
 pub struct Game;
 
-// SAFETY (every call): the C++ functions take the objects the C++ handed in (live units, tiles, nodes under the
-// world lock) and pointers to this side's buffers of the sizes they write.
+/// Read the game clock and mutable world flags together, outside the simulation borrow.
+fn game_tick() -> EeUnitsPmTick {
+    let mut out = EeUnitsPmTick::default();
+    crate::units::rec::with_read(|t| {
+        let Some(world) = crate::world::view::WorldView::global(t) else { return };
+        if let Some(p) = world.physics() {
+            let p = p.get();
+            out.tick_seconds = p.mTickSeconds;
+            out.ticks_per_second = p.mTicksPerGameSecond;
+            out.tick_time = p.mTickTime;
+            out.game_time = p.mGameTime;
+        }
+        out.detection_flags = world.fields().get().mCollisionDetectionFlags as u32;
+    });
+    out
+}
+
+/// Read the simulation-owned collision interval with the step's unit data.
+pub(super) fn tick_snapshot(step: Option<u64>) -> (EeUnitsPmTick, crate::units::pm::StepInputs) {
+    use crate::units::pm::StepInputs;
+    let mut out = game_tick();
+    out.trample_min = pm_flight::trample_min();
+    out.height_epsilon = HEIGHT_EPSILON;
+    crate::world::game_hooks::with_world(|world| {
+        out.collision_period = world.collision_period;
+        let inputs =
+            step.and_then(|obj| crate::units::rec::unit_in(world, obj)).map(StepInputs::from_unit).unwrap_or_default();
+        (out, inputs)
+    })
+}
+
 impl PmHost for Game {
     fn tick(&mut self) -> EeUnitsPmTick {
-        let mut out = EeUnitsPmTick::default();
-        crate::units::rec::with_read(|t| {
-            if let Some(p) = crate::world::view::WorldView::global(t).and_then(|w| w.physics()) {
-                let p = p.get();
-                out.tick_seconds = p.mTickSeconds;
-                out.ticks_per_second = p.mTicksPerGameSecond;
-                out.tick_time = p.mTickTime;
-                out.game_time = p.mGameTime;
-            }
-        });
-        out.collision_period = (crate::host::game().ee_units_pm_host_collision)(0);
-        out.detection_flags = (crate::host::game().ee_units_pm_host_collision)(1);
-        out.trample_min = pm_flight::trample_min();
-        out.height_epsilon = HEIGHT_EPSILON;
-        out
+        tick_snapshot(None).0
     }
     fn random(&mut self) -> f32 {
         physics_random()
@@ -788,7 +803,7 @@ impl PmHost for Game {
             return Ge3DPoint::default();
         };
         crate::geom::graphic::scale(&mut location, scale);
-        location.apply_point((crate::host::game().ee_gfx_tag_offset)(tag, frame))
+        location.apply_point(crate::host::game().models.tag_chain(tag, frame).offset())
     }
     fn route_dock_waypoint(&mut self, obj: u64) {
         let class = crate::world::game_hooks::with_world_mut(|w| {
@@ -887,7 +902,7 @@ impl FlightHost for Game {
         .unwrap_or([0.0; 3])
     }
     fn tick_seconds(&mut self) -> f32 {
-        PmHost::tick(self).tick_seconds
+        game_tick().tick_seconds
     }
     fn ground_z(&mut self, p: [f32; 3]) -> f32 {
         self.ground_point(point(p)).z

@@ -3,9 +3,11 @@
 
 #![cfg(not(test))]
 
+use crate::app::sight_capture::Sight;
 use crate::units::sight::{sight, EeUnitsSightUnit, SightHost};
-use crate::units::tile_sight_host::{ee_units_tile_sight_circle, ee_units_tile_sight_player, ee_units_tile_sight_tile};
-use crate::world::view::{PlayerView, WorldRead, WorldView};
+use crate::units::tile_sight_host as ts;
+use crate::world::view::PlayerView;
+use ts::Game;
 
 /// unit `a`'s `GetTechTreeNode() != NULL ? GetTechTreeNode()->mData->mKind : -1`
 pub const EE_UNITS_SIGHT_U_NODE_KIND: i32 = 4008;
@@ -26,36 +28,12 @@ pub const EE_UNITS_SIGHT_SHOW_TILE_OFF: i32 = 25;
 /// `gWorld.mMap->RemoveSight(player a, f[0], f[1], the wonder sight radius, false)` (`EE_UNITS_SIGHT_WONDER` the add)
 pub const EE_UNITS_SIGHT_WONDER_OFF: i32 = 26;
 
-struct Game;
-
-// the TSGT scopes' kinds (ee/EESightCapture.h)
-const SCOPE_TILE_ADD: u32 = 1;
-const SCOPE_TILE_REMOVE: u32 = 2;
-const SCOPE_PLAYER_ADD_SHARED: u32 = 4;
-const SCOPE_PLAYER_REMOVE_SHARED: u32 = 5;
-const SCOPE_CIRCLE_ADD: u32 = 10;
-const SCOPE_CIRCLE_REMOVE: u32 = 11;
-
-/// `&gWorld`
-fn world() -> u64 {
-    read_world_view(|w| w.handle())
-}
-
-fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    crate::units::uu_host::read(f)
-}
-
-/// `f` over the world's view (the sight's caller holds the world); its default without one.
-fn read_world_view<R: Default>(f: impl FnOnce(&WorldView<'_>) -> R) -> R {
-    with_read(|t| WorldView::global(t).map_or_else(R::default, |w| f(&w)))
-}
-
 /// `f` over the live player `player`'s view.
 fn with_player<R: Default>(player: u64, f: impl FnOnce(&PlayerView<'_>) -> R) -> R {
     crate::units::uu_host::player_read(player, |p| f(&p))
 }
 
-impl Game {
+impl Game<'_> {
     #[allow(clippy::too_many_arguments)] // the switch's operands
     fn op(&mut self, op: i32, _on: bool, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -> i64 {
         // SAFETY: the Rust host answers all remaining sight ops
@@ -66,10 +44,11 @@ impl Game {
     }
 }
 
-impl SightHost for Game {
+impl SightHost for Game<'_> {
     fn unit(&mut self, u: u64) -> EeUnitsSightUnit {
         // the records' members read here; the class's land building test and the tech node's kind are the host's
-        let mut out = with_read(|t| {
+        let mut out = {
+            let t = self.token;
             let view = crate::units::rec::unit_view(t, u).expect("ee_units::sight: a unit");
             let class = view.class().expect("ee_units::sight: the unit's class");
             let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
@@ -96,7 +75,7 @@ impl SightHost for Game {
                 wonder_bonus,
                 node_kind: 0,
             }
-        });
+        };
         out.node_kind = self.q(EE_UNITS_SIGHT_U_NODE_KIND, u, 0, 0, 0) as i32;
         out
     }
@@ -115,7 +94,7 @@ impl SightHost for Game {
         (f[0], f[1])
     }
     fn current_player(&mut self) -> u64 {
-        read_world_view(|w| w.current_player().map_or(0, |p| p.handle()))
+        self.world.map_or(0, |w| w.current_player().map_or(0, |p| p.handle()))
     }
     fn shared_los(&mut self, player: u64) -> bool {
         with_player(player, |p| p.shared_los())
@@ -132,40 +111,19 @@ impl SightHost for Game {
     fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64) {
         // `EEAddSightCircle` / `EERemoveSightCircle` (kSightCircleAdd, kSightCircleRemove; units round 14: Rust's
         // entry, was the C++ forwarder)
-        let (scope, kind) = if on { (SCOPE_CIRCLE_ADD, 0) } else { (SCOPE_CIRCLE_REMOVE, 1) };
-        ee_units_tile_sight_circle(world(), scope, kind, x, y, 0.0, 0.0, radius, player);
+        let scope = if on { Sight::CircleAdd } else { Sight::CircleRemove };
+        ts::circle(self, scope, player, [x, y, 0., 0., radius]);
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         // `gWorld.mMap->GetTile(x, y)`
-        read_world_view(|w| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).map_or(0, |t| t.handle()))
+        self.world.map_or(0, |w| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).map_or(0, |t| t.handle()))
     }
     fn tile_sight(&mut self, on: bool, tile: u64, player: u64) {
         // tile's `AddSight(player)` / `RemoveSight(player)` (kSightTileAdd, kSightTileRemove)
-        ee_units_tile_sight_tile(
-            world(),
-            if on { SCOPE_TILE_ADD } else { SCOPE_TILE_REMOVE },
-            u8::from(on),
-            tile,
-            player,
-        );
+        ts::tile(self, on, tile, player);
     }
     fn shared_sight(&mut self, on: bool, player: u64, tile: u64, x: i32, y: i32) {
-        // player's `AddSharedSight(tile, x, y)` / `RemoveSharedSight(tile)` (kSightPlayerAddShared,
-        // kSightPlayerRemoveShared; a removal names no coordinates)
-        if on {
-            ee_units_tile_sight_player(
-                world(),
-                SCOPE_PLAYER_ADD_SHARED,
-                1,
-                1,
-                player,
-                tile,
-                i64::from(x),
-                i64::from(y),
-            );
-        } else {
-            ee_units_tile_sight_player(world(), SCOPE_PLAYER_REMOVE_SHARED, 0, 1, player, tile, -1, -1);
-        }
+        ts::player_change(self, player, tile, [x, y], true, on);
     }
     fn show(&mut self, on: bool, x: i32, y: i32) {
         let (cell, mesh) = if on {
@@ -181,14 +139,14 @@ impl SightHost for Game {
         self.op(op, on, player, 0, 0, 0, &mut [x, y, 0.0]);
     }
     fn num_players(&mut self) -> u32 {
-        read_world_view(|w| w.num_players() as u32)
+        self.world.map_or(0, |w| w.num_players() as u32)
     }
     fn player_at(&mut self, i: u32) -> u64 {
-        read_world_view(|w| w.player(i as usize).map_or(0, |p| p.handle()))
+        self.world.map_or(0, |w| w.player(i as usize).map_or(0, |p| p.handle()))
     }
 }
 
 /// `EEComplexUnit::SightOn(x, y)` (`on` 1) and `SightOff(x, y)` (0) of unit `unit`.
 pub fn ee_units_sight(unit: u64, x: u32, y: u32, on: u8) {
-    sight(&mut Game, unit, x, y, on != 0)
+    ts::with_game(|game| sight(game, unit, x, y, on != 0));
 }

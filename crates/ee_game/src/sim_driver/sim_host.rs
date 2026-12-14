@@ -29,7 +29,7 @@ use crate::gamecpp::{calamity_capture, cheats, msg_capture, stats_capture, tech_
 use ee_sim::app::capture as cap;
 
 /// `kSightSnapshot` (ee/EESightCapture.h): the minute's whole-map sight record.
-const SIGHT_SNAPSHOT: u32 = 19;
+use ee_sim::app::sight_capture::Sight::Snapshot as SIGHT_SNAPSHOT;
 
 /// `EESimCaptureRecord::Only(tag)` (0 clears it).
 fn capture_only(tag: i64) {
@@ -648,9 +648,7 @@ fn missile_sweep() {
                     crate::gamecpp::gameops_direct::cx_set_flight_time(m, &[300], &[]);
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
-                let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr();
-                // SAFETY: the live world, under the world lock
-                super::sed_host::ee_rts_world_flush_queued_placements(world as usize);
+                ee_sim::units::placement::flush();
                 h(O::PlayerAddPendingUnits, owner, &[]);
                 let mut t = 0;
                 while t < 120
@@ -707,7 +705,7 @@ pub fn sight_capture_sweep() {
     }
     if n > 1 {
         let last = crate::gamecpp::records::g_player((n - 1) as usize);
-        crate::gamecpp::cheats::explore_unseen(last);
+        ee_sim::units::tile_sight_host::explore_unseen(last as u64);
         h(O::MapFogSeen, last, &[]);
     }
     // two full cycles of the checksum's 64 x 64 windows
@@ -754,8 +752,7 @@ pub fn sweep(kind: i32, arg: i32) {
             if crate::rts::minimap::installed() {
                 h(O::MiniMapSnapshot, 0, &[]);
             }
-            crate::sight_capture::ee_app_sight_open_whole(SIGHT_SNAPSHOT, std::ptr::null());
-            crate::sight_capture::ee_app_sight_close();
+            ee_sim::app::sight_capture::whole(SIGHT_SNAPSHOT, 0, || {});
         }
         EE_SIM_DRIVER_SWEEP_CHEATS => {
             cheats::ee_gamecpp_capture_cheat_sweep(); // --app-sweep at five game minutes
@@ -833,6 +830,6 @@ mod tests {
     #[test]
     fn sight_snapshot_is_the_header_kind() {
         // kSightSnapshot was 19 in the deleted ee/EESightCapture.h
-        assert_eq!(SIGHT_SNAPSHOT, 19);
+        assert_eq!(SIGHT_SNAPSHOT as u32, 19);
     }
 }

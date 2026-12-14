@@ -594,7 +594,7 @@ fn scaled_game_view(input: GeRectangle, width: f32, height: f32) -> GeRectangle 
 
 /// EESetGameViewRectangle scales the 1600x1200 layout unless the camera is free.
 pub(crate) fn set_game_view(input: GeRectangle) {
-    let r = if crate::gamecpp::globals::get!(gFreeCamera) {
+    let r = if crate::sim_world::shared().camera.free() {
         input
     } else {
         let settings = super::records::settings();
@@ -607,7 +607,7 @@ pub(crate) fn set_game_view(input: GeRectangle) {
     super::viewport_set_view_rect(&r);
     // gB529066 = false, gCameraFollowing = false, gB529068 = false
     crate::gamecpp::globals::set!(gB529066, false);
-    crate::gamecpp::globals::set!(gCameraFollowing, false);
+    crate::sim_world::shared().camera.set_following(false);
     crate::gamecpp::globals::set!(gB529068, false);
 }
 
@@ -1261,10 +1261,7 @@ fn load_unit_set(f: *mut c_void) -> i32 {
 }
 fn load_area_effect(f: *mut c_void) -> i32 {
     #[cfg(not(test))]
-    return crate::screens::civ_whole_ffi::ee_screens_aes_load_templates(
-        super::global_objects::gAEManager.as_mut_ptr().cast(),
-        f,
-    );
+    return crate::screens::civ_whole_ffi::ee_screens_aes_load_templates(f);
     #[cfg(test)]
     {
         let _ = f;
@@ -1502,18 +1499,7 @@ pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     super::app_direct::path_manager_call(3);
     crate::rts::tile::release_unit_list_pool();
     super::app_direct::doppelgangers_release();
-    // EEReportLeakingUnits() (ee_sim u12a_small.rs; units round 21: was EEComplexUnit.cpp's)
-    // SAFETY: no unit (the pool's own walk)
-    ee_sim::units::u12a_small::game::ee_units_cu_tiny(
-        ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_REPORT_LEAKING,
-        std::ptr::null_mut(),
-        std::ptr::null(),
-        0,
-        0,
-        0.0,
-        0.0,
-        0.0,
-    );
+    super::records::with_units_mut(ee_sim::world::unit::Units::clear_pooled_holders);
     ee_sim::units::script::ee_units_script_delete_all();
     crate::gamecpp::sim_calls::release_unit_classes();
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize;

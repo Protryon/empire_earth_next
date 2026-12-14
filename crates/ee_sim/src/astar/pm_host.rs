@@ -568,7 +568,7 @@ fn request_op(op: i32, io: &mut EePathIo) -> i64 {
             return request::from_record(r) as i64;
         }
         EE_PATH_AWAIT => return request::await_op(io),
-        _ => request::queue_resolve(),
+        _ => request::queue_resolve(None),
     }
     0
 }

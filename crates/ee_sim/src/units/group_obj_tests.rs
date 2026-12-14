@@ -1242,14 +1242,29 @@ fn a_waterless_map_forbids_the_water_techs_and_a_space_map_adds_the_hot_key() {
     let mut w = World::default();
     w.body_answers.insert(EE_UNITS_PLAYER_BODY_IS_LOCAL, [1, 1].into());
     w.body_answers.insert(EE_UNITS_PLAYER_BODY_WATERLESS, [1].into());
-    apply_map_restrictions(&mut w, PLAYER);
+    assert_eq!(apply_map_restrictions(&mut w, PLAYER).collect::<Vec<_>>(), [None, Some(728)]);
     let b = bodies(&w.log);
-    assert_eq!(b[1], format!("body {EE_UNITS_PLAYER_BODY_HOT_KEY_REMOVE} 0x0 0 0"));
+    assert_eq!(b[1], format!("body {EE_UNITS_PLAYER_BODY_WATERLESS} 0x0 0 0"));
     for t in [2023, 10007, 3047, 1022] {
         assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TECH_ALLOW} 0x0 {t} 0")));
     }
     // a space map (NOT_SPACE answered 0): the local player's Ctrl+D selects the space docks
-    assert_eq!(b.last().unwrap(), &format!("body {EE_UNITS_PLAYER_BODY_HOT_KEY_ADD} 0x0 728 0"));
+    assert_eq!(b.last().unwrap(), &format!("body {EE_UNITS_PLAYER_BODY_IS_LOCAL} 0x0 0 0"));
+}
+
+#[test]
+fn both_docks_bind_in_order_and_remote_players_only_apply_tech_restrictions() {
+    use crate::units::player_body::*;
+    let mut w = World::default();
+    w.body_answers.insert(EE_UNITS_PLAYER_BODY_IS_LOCAL, [1, 1, 1].into());
+    assert_eq!(apply_map_restrictions(&mut w, PLAYER).collect::<Vec<_>>(), [None, Some(36), Some(728)]);
+    w.log.clear();
+    w.body_answers.insert(EE_UNITS_PLAYER_BODY_NOT_SPACE, [1].into());
+    assert_eq!(apply_map_restrictions(&mut w, PLAYER).count(), 0);
+    let b = bodies(&w.log);
+    for t in [15000, 15009, 1089, 15029] {
+        assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TECH_ALLOW} 0x0 {t} 0")));
+    }
 }
 
 #[test]

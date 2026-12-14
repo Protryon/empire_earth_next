@@ -58,16 +58,8 @@ pub fn ee_units_statistics_file(
     }
 }
 
-/// The answer of `EEPlayerSaveOperation`'s member operation `op` of player `p` (None: another operation); `ctx` the
-/// C++ save's context (`EEPlayerSaveContext`: a unit's load, `EEPlayerUnitOperation`, takes it).
-pub fn answer(
-    op: i32,
-    p: u64,
-    index: u32,
-    io: &mut EeUnitsPlayerSaveIo,
-    ctx: crate::units::player_save::SaveCtx,
-    file: SaveFile,
-) -> Option<i32> {
+/// Resolve player-owned members on the same stream as the outer save.
+pub fn answer(op: i32, p: u64, index: u32, io: &mut EeUnitsPlayerSaveIo, file: SaveFile) -> Option<i32> {
     let (f, major, minor) = (file.file as *mut c_void, file.major, file.minor);
     if p == 0 || f.is_null() {
         return None;
@@ -95,9 +87,9 @@ pub fn answer(
     }
     if matches!(op, EE_UNITS_PLAYER_SAVE_RTS_LOAD | EE_UNITS_PLAYER_SAVE_RTS_SAVE) {
         if op == EE_UNITS_PLAYER_SAVE_RTS_LOAD {
-            ee_units_rts_player_load(ctx.as_ptr(), crate::host::game().EEPlayerUnitOperation, p, (major, minor), f);
+            ee_units_rts_player_load(p, file);
         } else {
-            ee_units_rts_player_save(ctx.as_ptr(), crate::host::game().EEPlayerUnitOperation, p, (major, minor), f);
+            ee_units_rts_player_save(p, file);
         }
         return Some(0);
     }
@@ -132,12 +124,10 @@ pub fn answer(
                 );
                 0
             }
-            #[allow(clippy::unnecessary_cast)]
             EE_UNITS_PLAYER_SAVE_CIV_LOAD => {
-                (crate::host::game().ee_gamecpp_civ_load)(&mut pl.civilization, major as u32, minor as u32, f) as i32
+                pl.civilization.load(major as u32, minor as u32, &mut ee_base::fs::CppFile(f))
             }
-            #[allow(clippy::unnecessary_cast)]
-            EE_UNITS_PLAYER_SAVE_CIV_SAVE => (crate::host::game().ee_gamecpp_civ_save)(&pl.civilization, f) as i32,
+            EE_UNITS_PLAYER_SAVE_CIV_SAVE => pl.civilization.save(&mut ee_base::fs::CppFile(f)),
             EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD => pl.names.mCivilizationFile.load(&mut ee_base::fs::CppFile(f)),
             EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE => pl.names.mCivilizationFile.save(&mut ee_base::fs::CppFile(f)),
             EE_UNITS_PLAYER_SAVE_EVENTS_LOAD | EE_UNITS_PLAYER_SAVE_EVENTS_SAVE => {
@@ -149,13 +139,12 @@ pub fn answer(
     .flatten()
 }
 
-/// The answer of `RTSPlayer::Load`'s or `Save`'s part `op` (rts_player_save.rs) of player `p` over `file` (None: a
-/// unit's load, the C++'s).
+/// The answer of `RTSPlayer::Load`'s or `Save`'s part `op` (rts_player_save.rs) of player `p` over `file`.
 ///
 /// # Safety
 /// `p` is the live player being loaded or saved; `file` its saved game's open file.
 pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile) -> Option<i32> {
-    let (f, pv) = (file.file as *mut c_void, p as usize as *mut c_void);
+    let f = file.file as *mut c_void;
     if op == EE_UNITS_RTS_PLAYER_SAVE_ADD_PENDING {
         crate::units::player_units::add_pending_units(p, true, false);
         return Some(0);
@@ -163,13 +152,8 @@ pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile)
     // the units' save, a unit's load and the file's primitives outside the player's borrow (the units' save reads
     // the units through the World)
     match op {
-        #[allow(clippy::unnecessary_cast)]
-        EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS => {
-            return Some(
-                (crate::host::game().ee_rts_player_save_units)(pv, file.major as u32, file.minor as u32, f) as i32
-            );
-        }
-        EE_UNITS_RTS_PLAYER_SAVE_LOAD_UNIT => return None,
+        EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS => return Some(crate::units::rts_player_save::save_units(p, file)),
+        EE_UNITS_RTS_PLAYER_SAVE_LOAD_UNIT => return Some(crate::units::player_save::player_unit(p, file, None)),
         EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD
         | EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE
         | EE_UNITS_RTS_PLAYER_SAVE_SHADE

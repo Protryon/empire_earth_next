@@ -10,30 +10,22 @@ use super::P;
 mod sys {
     pub(crate) use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
 
-    pub(crate) use ee_sim::units::uc_class::game::ee_units_uc_class;
     pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
     pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
 }
 
-/// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_POOL_SIZE, NULL, NULL, units, goals, 0, 0, 0)`
-pub fn cu_set_pool_size(units: i64, goals: i64) {
-    use ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_SET_POOL_SIZE as OP;
-    // SAFETY: the units' pool (main thread)
-    sys::ee_units_cu_tiny(OP, std::ptr::null_mut(), std::ptr::null(), units, goals, 0.0, 0.0, 0.0);
+pub fn cu_set_pool_size(chunk_size: u32, max_chunks: u32) {
+    super::records::with_units_mut(|units| units.set_pool_size(chunk_size, max_chunks));
 }
 
-/// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_RELEASE_POOL, ...)`
 pub fn cu_release_pool() {
-    use ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_RELEASE_POOL as OP;
-    // SAFETY: as cu_set_pool_size
-    sys::ee_units_cu_tiny(OP, std::ptr::null_mut(), std::ptr::null(), 0, 0, 0.0, 0.0, 0.0);
+    #[cfg(not(test))]
+    super::unit_objs::release_pool();
 }
 
 /// `EEUnitClass::CreateUnitClasses()`
 pub fn create_unit_classes() {
-    use ee_sim::units::uc_class::EE_UNITS_UC_DO_CREATE_UNIT_CLASSES as OP;
-    // SAFETY: the db tables loaded (main thread)
-    sys::ee_units_uc_class(OP, std::ptr::null_mut(), std::ptr::null_mut(), 0, std::ptr::null_mut());
+    ee_sim::units::uc_class::game::load_classes();
 }
 
 /// `EEUnitClass::ReleaseUnitClasses()`
@@ -47,11 +39,6 @@ pub fn release_unit_classes() {
 pub fn unit_call(what: i32, unit: P, a: i64) {
     // SAFETY: a live unit
     sys::ee_units_unit_call(what, unit as *mut c_void, a, 0, 0, 0);
-}
-
-/// `ee_units_uck_dispatch(row, class, NULL, unit, 0, 0, NULL)` (AddToTile, AddToRegion)
-pub fn class_dispatch(row: usize, class: P, unit: P) {
-    super::uck_dispatch(row, class, unit as u64, 0, 0, std::ptr::null_mut());
 }
 
 /// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_SCALED_MODEL, complex, model, ...)`
@@ -92,7 +79,8 @@ pub fn picker_reset() {
 
 /// `ee_screens_aem_clear(&gAEManager)` (`effects` false) or `ee_screens_aem_clear_effects(&gAEManager)` (true)
 pub fn ae_clear(effects: bool) {
-    let m = std::ptr::addr_of!(super::global_objects::gAEManager) as usize;
+    #[cfg(not(test))]
+    let m = crate::screens::ae_direct::aem_manager();
     #[cfg(not(test))]
     if effects {
         crate::screens::area_effect_ffi::ee_screens_aem_clear_effects(m)
@@ -100,15 +88,7 @@ pub fn ae_clear(effects: bool) {
         crate::screens::area_effect_ffi::ee_screens_aem_clear(m)
     }
     #[cfg(test)]
-    panic!("no area effects in the tests ({m}, {effects})")
-}
-
-/// `ee_rts_unit_link(unit, after)`: the unit chained after `after` (rts units.rs)
-pub fn unit_link(unit: P, after: P) {
-    #[cfg(not(test))]
-    crate::rts::units::ffi::ee_rts_unit_link(unit as *mut c_void, after as *mut c_void);
-    #[cfg(test)]
-    panic!("no units in the tests ({unit}, {after})")
+    panic!("no area effects in the tests ({effects})")
 }
 
 /// `ee_gamecpp_state_clear(&gGameState)`

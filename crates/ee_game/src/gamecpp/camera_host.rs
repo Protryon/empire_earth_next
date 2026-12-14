@@ -124,7 +124,7 @@ pub fn ee_gamecpp_camera_update(camera: *mut c_void, elapsed: f32) {
             super::minimap::refresh_view();
         }
         super::globals::set!(gB529066, false);
-        super::globals::set!(gCameraFollowing, false);
+        crate::sim_world::shared().camera.set_following(false);
         super::globals::set!(gB529068, false);
     }
     ee_gamecpp_capture_camera(camera, 1, elapsed);
@@ -157,13 +157,11 @@ pub fn camera_flags(c: &EeAppCameraFields) -> u32 {
 /// CAMU (TEST ONLY): the camera's whole state (the poses, the view, the target, the followed units' ids, the move's
 /// numbers, the mode and flags, every key of the path) and the viewport's clipping distances, at each update's start
 /// (phase 0, with its elapsed time) and end (1).
-pub fn ee_gamecpp_capture_camera(camera: *mut c_void, phase: u32, elapsed: f32) {
+pub fn ee_gamecpp_capture_camera(_camera: *mut c_void, phase: u32, elapsed: f32) {
     if !capture_record::active() {
         return;
     }
-    let cam = camera as P;
-    // SAFETY: the camera's record, copied
-    let c = *super::records::at_head_mut::<EeAppCameraFields>(fields(cam) as usize, 0);
+    let c = super::camera_io::snapshot_fields();
     let mut r = Record::new(u32::from_le_bytes(*b"CAMU"));
     r.u32(phase);
     r.f32(elapsed);
@@ -177,8 +175,8 @@ pub fn ee_gamecpp_capture_camera(camera: *mut c_void, phase: u32, elapsed: f32) 
     point(&mut r, &c.mEndFocus);
     matrix(&mut r, &c.mView);
     point(&mut r, &c.mTargetPoint);
-    r.u32(crate::app::camera_ffi::ee_app_camera_unit(0));
-    r.u32(crate::app::camera_ffi::ee_app_camera_unit(1));
+    r.u32(crate::sim_world::shared().camera.unit(0));
+    r.u32(crate::sim_world::shared().camera.unit(1));
     for f in [c.mFraction, c.mRate, c.mZoom, c.mWait, c.mWaited, c.mTurnYaw, c.mTurnPitch] {
         r.f32(f);
     }

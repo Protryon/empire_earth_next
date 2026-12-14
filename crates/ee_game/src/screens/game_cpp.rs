@@ -878,8 +878,8 @@ shims! {
     fn ghost_tile_y(ghost: u32) -> i64 = uit_direct::ghost_tile_y;
     fn build_set_queued(rec: &FormCallHead, queued: bool) = uit_direct::build_set_queued;
     fn build_at(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::build_at;
-    fn camera_clear_unit_a() = crate::gamecpp::camera_io::ee_screenscpp_camera_clear_unit_a;
-    fn camera_clear_unit_b() = crate::gamecpp::camera_io::ee_screenscpp_camera_clear_unit_b;
+    fn camera_clear_unit_a() = crate::gamecpp::camera_io::clear_unit_a;
+    fn camera_clear_unit_b() = crate::gamecpp::camera_io::clear_unit_b;
     fn hack_update(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_update;
     fn hack_point(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_point;
     fn hack_place(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_place;
@@ -1965,26 +1965,10 @@ shims! {
     fn aeh_in_cinematic() -> bool = civ_direct::aeh_in_cinematic;
     fn aeh_set_hit_points(t: usize, v: i32) = ae_direct::aeh_set_hit_points;
     fn aeh_cloak(t: usize) = ae_direct::aeh_cloak;
-    fn aeh_has_camouflage(t: usize) -> bool = civ_direct::aeh_has_camouflage;
-    fn aeh_camouflage_set_exists() -> bool = civ_direct::aeh_camouflage_set_exists;
-    fn aeh_camouflage_set_contains(t: usize) -> bool = civ_direct::aeh_camouflage_set_contains;
-    fn aeh_idle(t: usize) -> bool = ae_direct::aeh_idle;
-    fn aeh_camouflage_timer(t: usize) -> u64 = civ_direct::aeh_camouflage_timer;
-    fn aeh_u32c(t: usize) -> i64 = civ_direct::aeh_u32c;
-    fn aeh_current_player() -> usize = civ_direct::aeh_current_player;
-    fn aeh_set_cloakable_own(t: usize) = ae_direct::aeh_set_cloakable_own;
-    fn aeh_minimap_hide(t: usize) = ae_direct::aeh_minimap_hide;
     fn aeh_owner(effect: usize) -> usize = civ_direct::aeh_owner;
     fn aeh_owner_scale(owner: usize) -> f32 = civ_direct::aeh_owner_scale;
     fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;
     fn aeh_garrison_bonus(owner: usize) -> f32 = civ_direct::aeh_garrison_bonus;
-    fn aeh_rect_top(v: i32) = ae_direct::aeh_rect_top;
-    fn aeh_rect_left(v: i32) = ae_direct::aeh_rect_left;
-    fn aeh_rect_right(v: i32) = ae_direct::aeh_rect_right;
-    fn aeh_rect_bottom(v: i32) = ae_direct::aeh_rect_bottom;
-    fn aeh_units_clear() = ae_direct::aeh_units_clear;
-    fn aeh_count_in_rect(effect: usize) -> i32 = ae_direct::aeh_count_in_rect;
-    fn aeh_count_in_range(effect: usize, x: i32, y: i32, range: f32) -> i32 = ae_direct::aeh_count_in_range;
     // EEAEManager.cpp's (area_effect_manager.rs)
     fn aem_units_clear() = ae_direct::aem_units_clear;
     fn aem_rect_top(v: i32) = ae_direct::aem_rect_top;
@@ -2002,10 +1986,6 @@ shims! {
     fn aem_applied_to(effect: usize, unit: usize) = crate::screens::area_effect_ffi::ee_screens_ae_applied_to;
     fn aem_effects_count(manager: usize) -> usize = ae_direct::aem_effects_count;
     fn aem_effects_at(manager: usize, index: usize) -> usize = ae_direct::aem_effects_at;
-    fn aem_is_immunity(effect: usize) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_is_immunity;
-    fn aem_affects_player(effect: usize, player: i64, other: u64) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_affects_player;
-    fn aem_affects_player_reversed(effect: usize, player: i64, other: u64) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_affects_player_reversed;
-    fn aem_in_range(effect: usize, x: f32, y: f32) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_in_range;
     // EEUserInterface.cpp's message host (ui_message_calls.rs)
     fn uim_pause(ui: usize) = ui14a_direct::uim_pause;
     fn uim_resume(ui: usize) = ui14a_direct::uim_resume;
@@ -2118,30 +2098,17 @@ shims! {
     // EEAreaEffectTemplate.cpp's (area_effect_lists.rs)
     fn ael_count(list: EffectList) -> usize = ae_direct::ael_count;
     fn ael_at(list: EffectList, index: usize) -> usize = ae_direct::ael_at;
-    fn ael_strength(effect: usize) -> i64 = crate::screens::area_effect_ffi::ee_screens_ae_strength;
     fn ael_remove(list: EffectList, effect: usize) = ae_direct::ael_remove;
-    fn ael_modify(effect: usize, kind: i32, value: i32, out: &mut i32) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_modify;
     fn ael_show_on(effect: usize, unit: usize) = crate::screens::area_effect_ffi::ee_screens_ae_show_on;
-    fn ael_mark_dirty(effect: usize) = crate::screens::area_effect_ffi::ee_screens_ae_mark_dirty;
     fn ael_set_location(effect: usize, x: f32, y: f32) = civ_direct::ael_set_location;
     fn ael_recount(effect: usize, value: f32) = crate::screens::area_effect_ffi::ee_screens_ae_recount;
     fn ael_tick(effect: usize, unit: usize, elapsed: f32) = crate::screens::area_effect_ffi::ee_screens_ae_tick;
     fn ael_t_effect(t: usize) -> usize = ae_direct::ael_t_effect;
     fn ael_t_effect18(t: usize) -> usize = ae_direct::ael_t_effect18;
     fn ael_t_media(t: usize) -> usize = ae_direct::ael_t_media;
-    fn ael_effect_load(effect: usize, on_demand: bool) = ae_direct::ael_effect_load;
-    fn ael_effect_unload(effect: usize) = ae_direct::ael_effect_unload;
-    fn ael_media_load(media: usize) = ae_direct::ael_media_load;
-    fn ael_media_unload(media: usize) = ae_direct::ael_media_unload;
     // UI lane round 12: the area effects whole (area_effect_obj.rs, area_effect_capture.rs)
     fn ae_template(effect: usize) -> usize = civ_direct::ae_template;
-    fn ae_set_template(effect: usize, t: usize) = civ_direct::ae_set_template;
-    fn ae_template_reference(t: usize) = ae_direct::ae_template_reference;
     fn ae_template_dereference(t: usize) = ae_direct::ae_template_dereference;
-    fn ae_set_unit(effect: usize, unit: usize) = civ_direct::ae_set_unit;
-    fn ae_unit_reference(unit: usize) = ae_direct::ae_unit_reference;
-    fn ae_unit_dereference(unit: usize) = ae_direct::ae_unit_dereference;
-    fn ae_morale_bonus() -> i64 = ae_direct::ae_morale_bonus;
     fn ae_unit_player_id(unit: usize) -> i32 = civ_direct::ae_unit_player_id;
     fn ae_create_unit_effect(unit: usize, effect: usize) = ae_direct::ae_create_unit_effect;
     fn aet_set_effect(t: usize, effect: usize) = ae_direct::aet_set_effect;
@@ -2149,7 +2116,6 @@ shims! {
     fn aet_set_media(t: usize, media: usize) = ae_direct::aet_set_media;
     fn ae_graphic_effect_get(id: i32) -> usize = ae_direct::ae_graphic_effect_get;
     fn ae_graphic_effect_reference(effect: usize) = ae_direct::ae_graphic_effect_reference;
-    fn ae_graphic_effect_dereference(effect: usize) = ae_direct::ae_graphic_effect_dereference;
     fn ae_media_get(id: i32) -> usize = ae_direct::ae_media_get;
     fn aem_for_each(pass: u32, arg: usize, player: u64, elapsed: f32, x: f32, y: f32) = ae_direct::aem_for_each;
     fn aem_apply_area_effects(unit: usize) = ae_direct::aem_apply_area_effects;
@@ -2161,8 +2127,6 @@ shims! {
     fn aem_templates_count(manager: usize) -> usize = ae_direct::aem_templates_count;
     fn aem_template_at(manager: usize, index: usize) -> usize = ae_direct::aem_template_at;
     fn aem_templates_clear(manager: usize) = ae_direct::aem_templates_clear;
-    fn aem_effect_new(t: usize) -> usize = ae_direct::aem_effect_new;
-    fn aem_set_effect_player(effect: usize, unit: usize) = civ_direct::aem_set_effect_player;
     fn ael_replace(list: EffectList, kept: EeAreaEffectList) = ae_direct::ael_replace;
     fn aec_num_players() -> u64 = civ_direct::aec_num_players;
     fn aec_player(index: u64) -> usize = civ_direct::aec_player;

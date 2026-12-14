@@ -322,11 +322,11 @@ fn the_upgrade_text_needs_both_strings() {
         0,
         1,
     );
-    assert!(upgrade_text(&mut h, 9, 70));
+    assert!(upgrade_text(&mut h, 9));
     // (long)(0.105 * 100 + 0.5) = 11
-    assert_eq!(h.find(EE_UNITS_UB_LEVEL_TEXT), vec![(EE_UNITS_UB_LEVEL_TEXT, 70, 0, 11, 0, 0)]);
+    assert_eq!(h.find(EE_UNITS_UB_LEVEL_TEXT), vec![(EE_UNITS_UB_LEVEL_TEXT, 0, 0, 11, 0, 0)]);
     let mut h = Mock::default().answer(EE_UNITS_UB_CATEGORY_NAME_ID, 0, 1).answer(EE_UNITS_UB_ATTRIBUTE_STRING, 0, 1);
-    assert!(!upgrade_text(&mut h, 9, 70));
+    assert!(!upgrade_text(&mut h, 9));
     assert_eq!(h.count(EE_UNITS_UB_LEVEL_TEXT) + h.count(EE_UNITS_UB_POWER_TEXT), 0);
 }
 
@@ -433,4 +433,24 @@ fn complex_link_follows_changes_to_the_list_between_callbacks() {
     assert_eq!(next_complex_link_in(&units, start), Some((linked, 0)));
     units.get_mut(first).unwrap().rts.mNext = None;
     assert_eq!(next_complex_link_in(&units, start), None);
+}
+
+#[test]
+fn influence_regions_use_search_order_and_signed_truncation() {
+    let area = [31, -7, 20, 4];
+    let rect = influence_rect(area, 4).unwrap();
+    assert_eq!([rect.left, rect.top, rect.right, rect.bottom], [-1, 1, 5, 7]);
+    assert!(influence_rect(area, 0).is_none());
+    assert!(influence_rect(area, -1).is_none());
+}
+
+#[test]
+fn adaptation_format_preserves_the_remaining_bytes() {
+    assert_eq!(adaptation_message(b"\xff%s:%s", b"name"), b"\xffname:%s");
+    assert_eq!(adaptation_message(b"literal", b"name"), b"literal");
+}
+
+#[test]
+fn an_upgrade_splits_into_its_category_and_level() {
+    assert_eq!(split_upgrade(0x0003_0002), (3, 2));
 }

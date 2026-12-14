@@ -855,7 +855,8 @@ pub mod game {
             crate::units::uc_view::physics_generate()
         }
         fn volcano_tile_height(&mut self, [x, y]: [i32; 2]) -> Option<f32> {
-            crate::units::host_fwd::with_map(|m| m.tile(i64::from(x as u32), i64::from(y as u32)).map(|t| t.height()))
+            crate::units::rec::MapSource::Active(0)
+                .read(|m| m.tile(i64::from(x as u32), i64::from(y as u32)).map(|t| t.height()))
                 .flatten()
         }
 

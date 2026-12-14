@@ -1,12 +1,8 @@
 //! The player's saved state (`EEPlayer::Load` 0x565cfa, `EEPlayer::Save` 0x569c46): the plain numbers as a record the
 //! C++ class derives from (`class EEPlayer : public RTSPlayer, public EeUnitsPlayerSaved`, ee/EEPlayer.h; the fields
-//! keep their C++ names and types, so every reader is unchanged) and both bodies as one sequence each over a host
-//! callback ([`EeUnitsPlayerSaveFn`]).
-//!
-//! The callback does the file's primitive reads and writes with the `FSFile` overload the original called (the
-//! 4-byte `long`/`unsigned long` adapters with their read-into-the-old-value semantics, `float`, `bool`) and the
-//! player's C++ parts (the class upgrades, `RTSPlayer`'s record, the tech tree, the patrol, saved and hot-key
-//! groups, the air traffic, the civilization, the herds, the events, the units off the map, the id lists) by
+//! keep their C++ names and types). The simulation owns the active file, stand-in upgrades
+//! and units, player queues and member dispatch. File primitives still use the
+//! original FSFile overloads and read into the previous value for each
 //! operation. The original's four load bodies (one per save era: minor < 0xd7, < 0xe1, < 0xe8, later) were the
 //! same reads, each later era appending its own; [`load`] is that one sequence with the era's returns.
 //!
@@ -23,10 +19,9 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to and from the i64 slot are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
-
 pub use crate::world::player_fields::EeUnitsPlayerSaved;
 
+#[cfg(not(test))]
 use crate::units::player::{load_list, save_list, EeUnitsQueued};
 
 /// One operation's values: a number (`long`/`unsigned long`/an id/a count), a float, a bool (0 or 1).
@@ -871,20 +866,7 @@ pub fn save_unit<H: PlayerSaveHost + ?Sized>(h: &mut H, major: u32, minor: u32) 
     result
 }
 
-// ---- FFI
-
-struct FfiHost<'a> {
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    /// the player's queued improvements (player.rs): the QUEUED operations are answered here
-    queued: Option<&'a mut EeUnitsQueued>,
-    /// the player (0 for a unit's save): its containers' operations are answered from its lists ([`lists_answer`])
-    player: u64,
-    /// the saved game's file and version (the player's tech tree's load and save: player_native.rs)
-    file: SaveFile,
-}
-
-/// The saved game's `FSFile` (0 for a unit's save) and version, as `EEPlayer::Load` and `Save` got them.
+/// The active saved game's file and version.
 #[derive(Clone, Copy)]
 pub struct SaveFile {
     pub file: usize,
@@ -892,30 +874,30 @@ pub struct SaveFile {
     pub minor: u32,
 }
 
-/// A herd's file primitive over the saved game's `FSFile` (was EEPlayer.cpp's `EESaveFilePrimitive`).
-///
-/// The player `p`'s containers' operations answered from its lists (player_lists.rs; were EEPlayerSaveOperation's
-/// cases); a herd's load and save (a Rust object since player/tech round 11) and a patrol group's save get the element
-/// in `io.i`, a new herd is stored at `index`; no case needs the C++ host (`_cpp`) any more. None for the others.
 #[cfg(not(test))]
-fn lists_answer(
-    p: u64,
-    op: i32,
-    index: u32,
-    io: &mut EeUnitsPlayerSaveIo,
-    file: (*mut c_void, EeUnitsPlayerSaveFn),
-    tree_file: SaveFile,
-    _cpp: &mut dyn FnMut(i32, u32, &mut EeUnitsPlayerSaveIo) -> i32,
-) -> Option<i32> {
+struct PlayerFile<'a> {
+    queued: Option<&'a mut EeUnitsQueued>,
+    player: u64,
+    file: SaveFile,
+    dummy: u64,
+    unit: u64,
+}
+
+/// Player list operations and member records use the file directly. No
+/// reference into the player is held while loading units or groups.
+#[cfg(not(test))]
+fn lists_answer(p: u64, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo, tree_file: SaveFile) -> Option<i32> {
     use crate::units::player_lists::{
         player_op, unit_id, ListOp, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_SITES,
         EE_UNITS_LISTS_SITE_IDS, EE_UNITS_LISTS_WONDERS, EE_UNITS_LISTS_WONDER_IDS,
     };
+    use crate::units::player_save_members::file_primitive;
     use crate::units::player_save_split::{
         EE_UNITS_PLAYER_SAVE_X_HERD_LOAD, EE_UNITS_PLAYER_SAVE_X_HERD_NEW, EE_UNITS_PLAYER_SAVE_X_PATROL_ADD,
         EE_UNITS_PLAYER_SAVE_X_PATROL_AT, EE_UNITS_PLAYER_SAVE_X_WONDERS_CLEAR,
         EE_UNITS_PLAYER_SAVE_X_WONDERS_ITEMS_CLEAR,
     };
+    let stream = SaveCtx(tree_file.file).as_ptr();
     // the player's own Rust calls and plain reads (player_native.rs); SAFETY: a live player's save (p 0: a unit's)
     if let Some(r) = crate::units::player_native::save(op, p, index, io, tree_file) {
         return Some(r);
@@ -945,7 +927,7 @@ fn lists_answer(
         }
         EE_UNITS_PLAYER_SAVE_X_HERD_LOAD | EE_UNITS_PLAYER_SAVE_HERD_SAVE => {
             let h = at(EE_UNITS_LISTS_HERDS);
-            let (ctx, major, minor) = (tree_file.file as *mut c_void, tree_file.major, tree_file.minor);
+            let (ctx, major, minor) = (stream, tree_file.major, tree_file.minor);
             return Some(if op == EE_UNITS_PLAYER_SAVE_HERD_SAVE {
                 crate::cp::herd_game::save(h, major, minor, ctx, crate::units::player_save_members::file_primitive)
             } else {
@@ -1001,44 +983,36 @@ fn lists_answer(
                     lists.off_map.get(idx as usize).map(|b| **b)
                 })
                 .flatten();
-                return Some(rec.map_or(0, |r| crate::units::player_lists::off_map_save_one(&r, file.0, file.1)));
+                return Some(
+                    rec.map_or(0, |r| crate::units::player_lists::off_map_save_one(&r, stream, file_primitive)),
+                );
             }
             return Some(crate::units::player_lists::with_lists_mut(p, |lists| {
-                lists.off_map_file(what, file.0, file.1, io)
+                lists.off_map_file(what, stream, file_primitive, io)
             }));
         }
         // the member objects' loads and saves (player_save_members.rs)
-        _ => return crate::units::player_save_members::answer(op, p, index, io, SaveCtx::from_ptr(file.0), tree_file),
+        _ => return crate::units::player_save_members::answer(op, p, index, io, tree_file),
     }
     Some(OK)
 }
 
-#[cfg(test)]
-fn lists_answer(
-    _: u64,
-    _: i32,
-    _: u32,
-    _: &mut EeUnitsPlayerSaveIo,
-    _: (*mut c_void, EeUnitsPlayerSaveFn),
-    _: SaveFile,
-    _: &mut dyn FnMut(i32, u32, &mut EeUnitsPlayerSaveIo) -> i32,
-) -> Option<i32> {
-    None
-}
-
-impl PlayerSaveHost for FfiHost<'_> {
+#[cfg(not(test))]
+impl PlayerSaveHost for PlayerFile<'_> {
     fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        // the compound operations as the C++'s one-statement ones (player_save_split.rs), the containers' from the
-        // player's lists
-        let (ctx, f, player, file) = (self.ctx, self.f, self.player, self.file);
-        let mut cpp = |op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo| f(SaveCtx::from_ptr(ctx), op, index, io);
-        let mut call = |op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo| {
-            lists_answer(player, op, index, io, (ctx, f), file, &mut cpp).unwrap_or_else(|| cpp(op, index, io))
-        };
-        if let Some(r) = crate::units::player_save_split::split(op, index, io, &mut call) {
+        if let Some(r) = crate::units::player_save_split::split(op, index, io, &mut |op, i, v| self.call(op, i, v)) {
             return r;
         }
-        if let Some(r) = lists_answer(player, op, index, io, (ctx, f), file, &mut cpp) {
+        use crate::units::player_save_split::*;
+        use crate::units::{improvement, player_upgrades, u12a_small, unit_calls, upgrade_media};
+        let file = SaveCtx(self.file.file);
+        let (major, minor) = (self.file.major, self.file.minor);
+        let primitive =
+            |op, io: &mut EeUnitsPlayerSaveIo| crate::units::save_prim::game::ee_units_save_primitive(file, op, io);
+        if is_save_read(op) || is_save_write(op) {
+            return primitive(op, io);
+        }
+        if let Some(r) = lists_answer(self.player, op, index, io, self.file) {
             return r;
         }
         // the goals' counter is Rust's (goal_obj.rs)
@@ -1065,7 +1039,7 @@ impl PlayerSaveHost for FfiHost<'_> {
                 }
                 EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_LOAD => {
                     let list = &mut q.entry(io.i as u32).1;
-                    return load_list(list, |op, io| cpp(op, 0, io));
+                    return load_list(list, primitive);
                 }
                 EE_UNITS_PLAYER_SAVE_QUEUED_COUNT => {
                     io.i = q.map.len() as i64;
@@ -1080,67 +1054,136 @@ impl PlayerSaveHost for FfiHost<'_> {
                 }
                 EE_UNITS_PLAYER_SAVE_QUEUED_VECTOR_SAVE => {
                     let Some((_, entry)) = q.map.iter().nth(index as usize) else { return OK };
-                    return save_list(&entry.1, |op, io| cpp(op, 0, io));
+                    return save_list(&entry.1, primitive);
                 }
                 _ => {}
             }
         }
-        cpp(op, index, io)
+        let item = io.i as u64;
+        match op {
+            EE_UNITS_PLAYER_SAVE_X_DUMMY_NEW => {
+                let class = player_upgrades::class_slot(index as usize, 0).handle;
+                self.dummy = upgrade_media::game::create_upgrade(class);
+            }
+            EE_UNITS_PLAYER_SAVE_X_DUMMY_CLEAR => self.dummy = 0,
+            EE_UNITS_PLAYER_SAVE_X_DUMMY_VERIFY => {
+                if self.dummy == 0 {
+                    verify(index);
+                }
+            }
+            EE_UNITS_PLAYER_SAVE_X_DUMMY_DELETE => {
+                if self.dummy != 0 {
+                    upgrade_media::game::destroy_upgrade(self.dummy);
+                }
+            }
+            EE_UNITS_PLAYER_SAVE_X_DUMMY_LOAD
+            | EE_UNITS_PLAYER_SAVE_X_UPGRADE_LOAD
+            | EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE => {
+                let upgrade = match op {
+                    EE_UNITS_PLAYER_SAVE_X_DUMMY_LOAD => self.dummy,
+                    EE_UNITS_PLAYER_SAVE_X_UPGRADE_LOAD => player_upgrades::at(self.player, item as usize),
+                    _ => player_upgrades::at(self.player, index as usize),
+                };
+                return crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |upgrade, classes| {
+                    let mut record = improvement::Record { upgrade, file, classes };
+                    if op == EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE {
+                        improvement::upgrade_save(&mut record)
+                    } else {
+                        improvement::upgrade_load(&mut record, major, minor)
+                    }
+                })
+                .unwrap_or(0);
+            }
+            EE_UNITS_PLAYER_SAVE_X_UNIT_CREATE => {
+                let class = player_upgrades::class_slot(item as usize, 0).handle;
+                let off = (-10000i32 as u32) as f32 + 0.5;
+                io.i = crate::units::uc_create::create_at_point(
+                    &mut crate::units::uc_body::game::Game::default(),
+                    class,
+                    self.player,
+                    [off, off, 0.0],
+                    -10000,
+                    -10000,
+                    0,
+                    std::f32::consts::PI,
+                ) as i64;
+            }
+            EE_UNITS_PLAYER_SAVE_UNIT_SAVE | EE_UNITS_PLAYER_SAVE_X_UNIT_LOAD => {
+                let reading = op == EE_UNITS_PLAYER_SAVE_X_UNIT_LOAD;
+                let unit = if reading { item } else { self.unit };
+                let kind =
+                    crate::units::rec::with_unit(unit, |u| i32::from(u.rts.mObjectKind.mValue)).expect("unit file");
+                return crate::units::unit_file::ee_units_unit_file(reading, unit, kind, major, minor, file.as_ptr());
+            }
+            EE_UNITS_PLAYER_SAVE_X_UNIT_KILL => crate::units::player_units::kill_unit(self.player, item, true),
+            EE_UNITS_PLAYER_SAVE_X_COMPLEX_NEW => {
+                io.i = u12a_small::game::call(u12a_small::EE_UNITS_CU_T_DO_CREATE, [0; 2], [0; 2], [0.0; 3])
+            }
+            EE_UNITS_PLAYER_SAVE_X_UNIT_NEW => io.i = crate::units::eu_more::game::new_unit() as i64,
+            EE_UNITS_PLAYER_SAVE_X_UNIT_REPAIR => {
+                unit_calls::game::call(
+                    unit_calls::EE_UNITS_VC_REPAIR_POINTERS,
+                    item,
+                    [major.into(), minor.into(), 0, 0],
+                );
+            }
+            EE_UNITS_PLAYER_SAVE_X_UNIT_CLEAR => {
+                unit_calls::game::call(unit_calls::EE_UNITS_VC_CLEAR, item, [0; 4]);
+            }
+            EE_UNITS_PLAYER_SAVE_X_UNIT_RELEASE => unit_calls::shims::dereference(item as usize),
+            EE_UNITS_PLAYER_SAVE_X_SAVED_TYPE => {
+                return crate::units::rec::with_unit_class(self.unit, |_, c| c.fields.mUnitType as i32)
+                    .expect("saved unit class")
+            }
+            EE_UNITS_PLAYER_SAVE_X_SAVED_COMPLEX => {
+                return crate::units::rec::with_unit(self.unit, |u| i32::from(u.unit.mComplexUnit.is_some()))
+                    .expect("saved unit")
+            }
+            _ => verify(op as u32),
+        }
+        OK
     }
 }
 
-/// `EEPlayer::Load`: the player handle `player`, its queued improvements (answered here) and its C++ parts through
-/// `f`; `file` the saved game's `FSFile` (the tech tree's load). The queue is loaded into a copy, the other parts'
-/// bodies taking the World themselves, and stored on the player at the end: nothing else reads or writes a player's
-/// queue during its load.
-pub fn ee_units_player_load(
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    player: u64,
-    version: (u32, u32),
-    file: *mut c_void,
-) -> i32 {
-    let (major, minor) = version;
-    let file = SaveFile { file: file as usize, major, minor };
+#[cfg(not(test))]
+fn verify(value: u32) {
+    ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", value, "false");
+}
+
+/// Load into a detached queue, then publish it even on a partial load. No
+/// world borrow survives entry to a member's own file transfer.
+#[cfg(not(test))]
+pub fn player_load(player: u64, file: SaveFile) -> i32 {
     let mut queued = crate::units::player::with_player(player, |pl| pl.fields.mQueued.clone()).unwrap_or_default();
-    let r = load(&mut FfiHost { ctx, f, queued: Some(&mut queued), player, file }, Rec::Player(player), major, minor);
+    let r = load(
+        &mut PlayerFile { queued: Some(&mut queued), player, file, dummy: 0, unit: 0 },
+        Rec::Player(player),
+        file.major,
+        file.minor,
+    );
     crate::world::player_fields::with_player_fields_mut(player, |_, fields| fields.mQueued = queued);
     r
 }
 
-/// `EEPlayer::Save`: as [`ee_units_player_load`], over a copy of the queue (a save changes nothing).
-pub fn ee_units_player_save(
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    player: u64,
-    version: (u32, u32),
-    file: *mut c_void,
-) -> i32 {
-    let (major, minor) = version;
-    let file = SaveFile { file: file as usize, major, minor };
+#[cfg(not(test))]
+pub fn player_save(player: u64, file: SaveFile) -> i32 {
     let mut queued = crate::units::player::with_player(player, |pl| pl.fields.mQueued.clone()).unwrap_or_default();
-    save(&mut FfiHost { ctx, f, queued: Some(&mut queued), player, file }, Rec::Player(player), major, minor)
+    save(
+        &mut PlayerFile { queued: Some(&mut queued), player, file, dummy: 0, unit: 0 },
+        Rec::Player(player),
+        file.major,
+        file.minor,
+    )
 }
 
-/// `EEPlayer::LoadUnit` (`save` false) or `SaveUnit` (see [`load_unit`], [`save_unit`]) of `player` through `f` on
-/// `ctx` (the loaded unit's id into the player's loaded ids is Rust's: `lists_answer`).
-///
-/// # Safety
-/// `f` is valid with `ctx` for the call; `player` is the live `EEPlayer`.
-pub fn ee_units_player_unit(
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    player: *mut c_void,
-    save_it: bool,
-    major: u32,
-    minor: u32,
-) -> i32 {
-    let file = SaveFile { file: 0, major, minor };
-    let mut h = FfiHost { ctx, f, queued: None, player: player as u64, file };
-    if save_it {
-        save_unit(&mut h, major, minor)
+/// Save a selected unit or load a new unit into the player's pending list.
+#[cfg(not(test))]
+pub(super) fn player_unit(player: u64, file: SaveFile, unit: Option<u64>) -> i32 {
+    let mut h = PlayerFile { queued: None, player, file, dummy: 0, unit: unit.unwrap_or(0) };
+    if unit.is_some() {
+        save_unit(&mut h, file.major, file.minor)
     } else {
-        load_unit(&mut h, major, minor)
+        load_unit(&mut h, file.major, file.minor)
     }
 }
 
