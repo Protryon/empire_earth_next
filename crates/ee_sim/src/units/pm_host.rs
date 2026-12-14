@@ -407,14 +407,8 @@ impl PmHost for Game {
     fn waypoint_count(&mut self, obj: u64) -> i32 {
         read_unit(obj, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as i32)).unwrap_or(0)
     }
-    fn next_waypoint(&mut self, obj: u64, out: &mut Ge3DPoint) -> i32 {
-        match read_unit(obj, |u| u.waypoints.as_deref().and_then(|w| w.front().map(|wp| wp.location))).flatten() {
-            Some(loc) => {
-                *out = point(loc);
-                0
-            }
-            None => crate::units::waypoints::EE_UNITS_WAYPOINTS_NONE,
-        }
+    fn next_waypoint(&mut self, obj: u64) -> Option<Ge3DPoint> {
+        read_unit(obj, |u| u.waypoints.as_deref()?.front().map(|wp| point(wp.location))).flatten()
     }
     fn first_waypoint_z(&mut self, obj: u64) -> f32 {
         read_unit(obj, |u| u.waypoints.as_deref().and_then(|w| w.front()).map_or(0.0, |wp| wp.location[2]))

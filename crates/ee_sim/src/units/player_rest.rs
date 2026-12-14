@@ -886,7 +886,7 @@ pub mod game {
             rec::with_unit(unit, |u| u.waypoints.as_deref().is_some_and(|w| !w.is_empty())).unwrap_or(false)
         }
         fn advance_waypoint(&mut self, unit: u64) -> bool {
-            crate::units::waypoints::ee_units_waypoints_next(unit) == 0
+            crate::units::waypoints::advance_waypoint(unit)
         }
         fn path_start(&mut self, unit: u64) -> Option<[f32; 3]> {
             rec::with_unit(unit, |u| u.waypoints.as_deref()?.path_start().map(|(point, _)| point))?
