@@ -1,6 +1,5 @@
 //! Safe Rust entry points for the tech tree, `EEEvent`, and the calamity classes.
 
-use crate::tech::calamity_cast::{self, EeCalamityCast};
 use crate::tech::calamity_start;
 use crate::tech::calamity_update::{
     self, CalamityHost, EeCalamityCall, EeCalamityParams, EeCalamityReply, EeCalamityState,
@@ -78,30 +77,6 @@ pub fn ee_calamity_stop(
     host: impl FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply,
 ) {
     calamity_start::stop(&mut FnCalamityHost(host), state, params)
-}
-
-/// `CanCastAt` (`calamity_cast::can_cast_at`) over the cast host.
-pub fn ee_calamity_can_cast_at(
-    cast: &EeCalamityCast,
-    host: impl FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply,
-) -> i32 {
-    calamity_cast::can_cast_at(&mut FnCalamityHost(host), cast)
-}
-
-/// A unit class's `IsValidTarget` (`calamity_cast::valid_target`).
-pub fn ee_calamity_valid_target(
-    cast: &EeCalamityCast,
-    host: impl FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply,
-) -> bool {
-    calamity_cast::valid_target(&mut FnCalamityHost(host), cast)
-}
-
-/// A location class's `IsValidLocation` (`calamity_cast::valid_location`).
-pub fn ee_calamity_valid_location(
-    cast: &EeCalamityCast,
-    host: impl FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply,
-) -> bool {
-    calamity_cast::valid_location(&mut FnCalamityHost(host), cast)
 }
 
 /// `EECalamity::GetDiscreteUpdates` (`contagion::discrete_updates`).

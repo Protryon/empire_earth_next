@@ -519,7 +519,6 @@ impl Events {
 static UPDATE_EVENTS: std::sync::Mutex<Events> = std::sync::Mutex::new(Events::new());
 static START_EVENTS: std::sync::Mutex<Events> = std::sync::Mutex::new(Events::new());
 static CONTAGION_EVENTS: std::sync::Mutex<Events> = std::sync::Mutex::new(Events::new());
-static CAN_CAST_DEPTH: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 fn events(list: &std::sync::Mutex<Events>) -> std::sync::MutexGuard<'_, Events> {
     list.lock().unwrap_or_else(|e| e.into_inner())
@@ -619,16 +618,6 @@ pub fn ee_gamecpp_capture_calamity_update(kl: *mut c_void, k: *mut c_void, elaps
     result
 }
 
-/// EECalamityCanCastEnter: whether the scope is the outermost.
-pub fn ee_gamecpp_capture_can_cast_enter() -> bool {
-    CAN_CAST_DEPTH.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0
-}
-
-/// EECalamityCanCastLeave.
-pub fn ee_gamecpp_capture_can_cast_leave() {
-    CAN_CAST_DEPTH.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-}
-
 #[allow(clippy::too_many_arguments)]
 fn can_cast_record(kind: i32, kl: P, cx: P, at: Ge3DPoint, x: u32, y: u32, check: bool, target: P, result: i32) {
     let mut r = Record::default();
@@ -644,29 +633,6 @@ fn can_cast_record(kind: i32, kl: P, cx: P, at: Ge3DPoint, x: u32, y: u32, check
     r.u32(unit_id(target));
     r.i32(result as i32);
     r.commit(b"CCAS");
-}
-
-/// EECalamityCanCastScope::Record: an outermost CanCastAt's CCAS record (kind 0); the result.
-///
-/// # Safety
-/// `at` is three floats.
-#[allow(clippy::too_many_arguments)]
-pub fn ee_gamecpp_capture_can_cast_record(
-    outermost: bool,
-    kl: *mut c_void,
-    cx: *mut c_void,
-    at: &[f32; 3],
-    x: u32,
-    y: u32,
-    check: bool,
-    target: *mut c_void,
-    result: i32,
-) -> i32 {
-    if outermost && active() {
-        let p = *at;
-        can_cast_record(0, kl as P, cx as P, Ge3DPoint::new(p[0], p[1], p[2]), x, y, check, target as P, result);
-    }
-    result
 }
 
 /// The player's `skip`-th living unit with a complex unit.
@@ -733,7 +699,7 @@ pub fn ee_gamecpp_capture_calamity_sweep() {
                     let at = Ge3DPoint::new(x as i32 as f32 + 0.5, y as i32 as f32 + 0.5, 0.0);
                     let unit = crate::gamecpp::records::complex_of(caster);
                     let cast = |unit: P, check: bool, target: P| {
-                        super::calamity_objects::ee_gamecpp_calamity_class_can_cast(
+                        ee_sim::tech::calamity_cast_world::check(
                             [kl as u64, unit as u64, target as u64],
                             &[at.x, at.y, at.z],
                             [x, y],

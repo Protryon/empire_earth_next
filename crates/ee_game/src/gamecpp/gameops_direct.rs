@@ -322,10 +322,6 @@ mod stubs {
         unreachable!("WorldUnit: no C++ in the tests")
     }
 
-    pub(crate) fn world_tile_blocked(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("WorldTileBlocked: no C++ in the tests")
-    }
-
     pub(crate) fn map_tile(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("MapTile: no C++ in the tests")
     }
@@ -338,24 +334,8 @@ mod stubs {
         unreachable!("MeshIsSpaceMap: no C++ in the tests")
     }
 
-    pub(crate) fn map_area_on_map(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("MapAreaOnMap: no C++ in the tests")
-    }
-
-    pub(crate) fn map_is_edge_tile(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("MapIsEdgeTile: no C++ in the tests")
-    }
-
-    pub(crate) fn tile_free(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("TileFree: no C++ in the tests")
-    }
-
     pub(crate) fn ae_has(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("AeHas: no C++ in the tests")
-    }
-
-    pub(crate) fn ae_has2(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("AeHas2: no C++ in the tests")
     }
 
     pub(crate) fn ae_create(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -538,10 +518,6 @@ mod stubs {
         unreachable!("GfxEffectSize: no C++ in the tests")
     }
 
-    pub(crate) fn uc_inner_sphere_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("UcInnerSphere: no C++ in the tests")
-    }
-
     pub(crate) fn un_stats_attack_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("UnStatsAttack: no C++ in the tests")
     }
@@ -618,7 +594,7 @@ mod imp {
     use ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_MEDIA_CHECK;
     use ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_CALAMITY;
     use ee_sim::units::u12a_small::{EE_UNITS_CU_T_DO_SET_LOCATION, EE_UNITS_CU_T_DO_SET_OWNER};
-    use ee_sim::units::uc_rest::{EE_UNITS_UC_DO_R_LAST_LINKED, EE_UNITS_UC_DO_R_TILE_FREE};
+    use ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED;
     use ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
     use ee_sim::units::ucp_people::EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT;
     use ee_sim::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_SIGHT_OFF_HERE, EE_UNITS_VC_SIGHT_ON_HERE};
@@ -1647,13 +1623,6 @@ mod imp {
         map::world_unit(a[0] as u32 as i64) as i64
     }
 
-    /// `WorldTileBlocked`.
-    #[allow(unused_variables)]
-    pub(crate) fn world_tile_blocked(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        (map::tile_height(map::map_tile(map::world_map(), a[0], a[1])) < 0.0) as i64
-    }
-
     /// `MapTile`.
     #[allow(unused_variables)]
     pub(crate) fn map_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -1675,39 +1644,6 @@ mod imp {
         rast::world_terrain().is_space_map() as i64
     }
 
-    /// `MapAreaOnMap`.
-    #[allow(unused_variables)]
-    pub(crate) fn map_area_on_map(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                let (x, y, radius) = (a[0] as u32, a[1] as u32, a[2] as u32);
-                let diagonal = ((radius.wrapping_mul(radius)) as f64 * 2.0).sqrt() as f32;
-                let r = ee_base::math::um::floor_unsigned(diagonal + 0.5) as u32;
-                let m = map::world_map();
-                let has = |x: u32, y: u32| map::map_tile(m, x as i64, y as i64) != 0;
-                (has(x.wrapping_sub(r), y)
-                    && has(x.wrapping_add(r), y)
-                    && has(x, y.wrapping_sub(r))
-                    && has(x, y.wrapping_add(r))) as i64
-            }
-        }
-    }
-
-    /// `MapIsEdgeTile`.
-    #[allow(unused_variables)]
-    pub(crate) fn map_is_edge_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        i64::from(map::is_edge_tile(&rec::world_map_rts(), l(a[0]), l(a[1])))
-    }
-
-    /// `TileFree`.
-    #[allow(unused_variables)]
-    pub(crate) fn tile_free(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        (uc_rest_call(EE_UNITS_UC_DO_R_TILE_FREE, (0, 0), (0, a[0] as u32 as i64, a[1] as u32 as i64)) != 0) as i64
-    }
-
     /// `AeHas`.
     #[allow(unused_variables)]
     pub(crate) fn ae_has(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -1716,22 +1652,6 @@ mod imp {
             ee_sim::world::game_hooks::area_records()
                 .find(
                     ee_sim::tech::area_records::Search::Effect(l(a[0])),
-                    ee_base::math::types::Ge2DPoint { x: l(a[1]) as f32, y: l(a[2]) as f32 },
-                    l(a[3]) as u32,
-                    None,
-                )
-                .is_some(),
-        )
-    }
-
-    /// `AeHas2`.
-    #[allow(unused_variables)]
-    pub(crate) fn ae_has2(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        i64::from(
-            ee_sim::world::game_hooks::area_records()
-                .find(
-                    ee_sim::tech::area_records::Search::Immunity(l(a[0])),
                     ee_base::math::types::Ge2DPoint { x: l(a[1]) as f32, y: l(a[2]) as f32 },
                     l(a[3]) as u32,
                     None,
@@ -2182,13 +2102,6 @@ mod imp {
     pub(crate) fn gfx_effect_size_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         f64::from(GraphicEffect(p).fields().mSize)
-    }
-
-    /// `UcInnerSphere`.
-    #[allow(unused_variables)]
-    pub(crate) fn uc_inner_sphere_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(rec::uc(p).mInnerCollisionSphere)
     }
 
     /// `UnStatsAttack`.

@@ -185,6 +185,7 @@ impl CastOrder {
 /// after a successful Start or Restore. No game code runs under either lock.
 #[derive(Debug, Default)]
 pub struct Calamities {
+    pub(super) cast_depth: std::sync::atomic::AtomicUsize,
     classes: RwLock<Option<Vec<Option<ClassSnapshot>>>>,
     active: RwLock<Vec<(usize, i32)>>,
 }

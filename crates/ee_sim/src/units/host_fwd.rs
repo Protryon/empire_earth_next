@@ -1868,7 +1868,7 @@ pub(crate) fn uh_map(
         EE_UNITS_UH_CAN_CAST_AT => {
             let at = [0.0; 3];
             let target = if d as u32 != 0xffff_ffff { resolve(d as u32) } else { 0 };
-            i64::from((crate::host::game().ee_gamecpp_calamity_class_can_cast)(
+            i64::from(crate::tech::calamity_cast_world::check(
                 [b, resolve(a as u32), target],
                 &at,
                 [c as i32 as u32, (c >> 32) as i32 as u32],
