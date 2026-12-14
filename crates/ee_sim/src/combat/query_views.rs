@@ -133,7 +133,7 @@ query_reads! {
         Cloaked cloaked(object:u64) -> bool |w| store::unit_of_in(w,object).map(|r|r.cloaked!=0);
         MaxHitPoints max_hit_points(object:u64) -> i32 |w| Some(store::stats_of_in(w,store::unit_of_in(w,object)?.stats).map_or(0,|s|s.max_hit_points as i32));
         StatsScale stats_scale(object:u64) -> f32 |w| Some(store::stats_of_in(w,store::unit_of_in(w,object)?.stats).map_or(0.0,|s|f32::from_bits(s.scale)));
-        FireOverWalls fire_over_walls(object:u64) -> bool |w| Some(store::stats_of_in(w,store::unit_of_in(w,object)?.stats).map_or(false,|s|s.can_fire_over_walls!=0));
+        FireOverWalls fire_over_walls(object:u64) -> bool |w| Some(store::stats_of_in(w,store::unit_of_in(w,object)?.stats).is_some_and(|s|s.can_fire_over_walls!=0));
         Range range(object:u64) -> f32 |w| Some(store::stats_of_in(w,store::unit_of_in(w,object)?.stats).map_or(0.0,|s|f32::from_bits(s.range)));
         StatsMaxVelocity stats_max_velocity(object:u64) -> f32 |w| Some(store::stats_of_in(w,store::unit_of_in(w,object)?.stats).map_or(0.0,|s|f32::from_bits(s.max_velocity)));
         Attack attack_strength(object:u64) -> f32 |w| Some(store::stats_of_in(w,store::unit_of_in(w,object)?.stats).map_or(0.0,|s|f32::from_bits(s.attack)));

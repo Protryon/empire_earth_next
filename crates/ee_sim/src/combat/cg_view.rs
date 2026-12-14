@@ -11,7 +11,6 @@
 use crate::combat::cg_goal::*;
 use crate::combat::cg_query::*;
 use crate::combat::cg_world::*;
-use crate::combat::reads::*;
 use crate::combat::world::*;
 use crate::combat::world_views::{read_unit, read_world, stats_in, write_unit};
 use crate::world::view::UnitView;
@@ -215,29 +214,6 @@ pub(super) fn shot_class(class: u64) -> Option<u32> {
     })
 }
 
-/// `EEQueryHandle`'s statements on the call's context: its goal's attack target.
-pub(crate) fn query_context_handle(ctx: &RefCell<QueryContext>, code: i32) -> Option<u64> {
-    Some(match code {
-        EE_COMBAT_H_TARGET => {
-            let goal = ctx.borrow().goal;
-            crate::combat::goal_attack::ee_combat_attack_of(goal).target
-        }
-        _ => return None,
-    })
-}
-
-/// `EEQueryAct`'s statement `code` on the call's context (units round 20, fork C: was the C++'s IgnoreTarget)
-pub(crate) fn query_context_act(ctx: &RefCell<QueryContext>, code: i32, object: u64) -> Option<()> {
-    match code {
-        EE_COMBAT_A_IGNORE => {
-            let unit = ctx.borrow().unit;
-            crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), unit, object);
-            Some(())
-        }
-        _ => None,
-    }
-}
-
 /// `EEWorldOp`'s statements on the call's context and the ones that were one call of a Rust entry point (units
 /// round 16).
 pub(crate) fn world_context(
@@ -330,43 +306,6 @@ pub(super) fn take_hit(victim: u64, source: u64, amount: i32) {
     let owner = crate::units::cu_fwd_view::owner(source);
     let id = crate::combat::world_views::read_player(owner, |pl| pl.rts.mPlayerID as u32).unwrap_or(0);
     crate::units::eu_hit::game::ee_units_eu_take_hit(p(victim), p(source), i64::from(amount), id, 1);
-}
-
-/// `EEQueryHandle`'s plain reads of `object`.
-pub(crate) fn query_plain_handle(code: i32, object: u64) -> Option<u64> {
-    match code {
-        EE_COMBAT_H_GOAL_TARGET => Some(crate::combat::cg_query::cgq_shot_target(object)),
-        crate::combat::leaves::EE_COMBAT_H_ACTIVE_GOAL_TARGET => {
-            let goal = read_world(|w| UnitView::from_world_handle(w, object).map(|u| u.active_goal_handle()))?;
-            Some(crate::combat::goal_attack::ee_combat_attack_of(goal).target)
-        }
-        EE_COMBAT_H_TILE_PREV | EE_COMBAT_H_TILE_NEXT => read_unit(object, |u| {
-            u.tile_node.map_or(0, |l| if code == EE_COMBAT_H_TILE_NEXT { l.next as u64 } else { l.prev as u64 })
-        }),
-        EE_COMBAT_H_COMPLEX | EE_COMBAT_H_PREVIOUS_PART | EE_COMBAT_H_OWNER => read_world(|w| {
-            let o = UnitView::from_world_handle(w, object);
-            if code == EE_COMBAT_H_COMPLEX {
-                return Some(o.map_or(0, |u| u.complex_unit_handle_in(w)));
-            }
-            let u = o?;
-            let id = if code == EE_COMBAT_H_OWNER { u.owner_id() } else { u.previous_part_id() };
-            Some(id.and_then(|id| w.units().handle_of(id)).unwrap_or(0))
-        }),
-        _ => None,
-    }
-}
-
-/// `EEQueryAct`'s one-member stores on `object`.
-pub(crate) fn query_plain_act(code: i32, object: u64, arg: i32) -> Option<()> {
-    write_unit(object, |u| {
-        let cx = &mut u.complex;
-        match code {
-            EE_COMBAT_A_FIRING_HIGH => cx.mIsFiringHigh = true,
-            EE_COMBAT_A_WEAPON_TAG => cx.mWeaponTagPoint = arg as u32,
-            _ => return None,
-        }
-        Some(())
-    })?
 }
 
 /// `EEWorldOp`'s plain statements (`object`, `other` the handles, `args` the block).

@@ -63,7 +63,7 @@ struct World {
     sight: f32,
     scale: f32,
     contact_point: [f32; 3],
-    acts: Vec<(i32, u64, i32)>,
+    acts: Vec<Effect>,
     intersections: Vec<(u64, bool, u32, f32)>,
 }
 
@@ -135,28 +135,43 @@ impl QueryHost for World {
         self.region.clone()
     }
 
-    fn handle(&mut self, code: i32, object: u64, _arg: i32) -> u64 {
-        let u = self.unit(object);
-        match code {
-            EE_COMBAT_H_COMPLEX => object,
-            EE_COMBAT_H_PREVIOUS_PART => u.previous,
-            EE_COMBAT_H_OWNER => u.owner,
-            EE_COMBAT_H_GOAL_TARGET => u.goal_target,
-            EE_COMBAT_H_PLAYER => u.player,
-            EE_COMBAT_H_TILE_PREV => u.prev,
-            EE_COMBAT_H_TILE_NEXT => u.next,
-            EE_COMBAT_H_TARGET => self.target,
-            _ => panic!("handle {code}"),
-        }
+    fn complex_unit(&mut self, object: u64) -> u64 {
+        object
     }
-
-    fn act(&mut self, code: i32, object: u64, arg: i32) {
-        if code == EE_COMBAT_A_WEAPON_TAG {
-            self.weapon_tag = arg as u32;
-        }
-        self.acts.push((code, object, arg));
+    fn previous_part(&mut self, object: u64) -> u64 {
+        self.unit(object).previous
     }
-
+    fn unit_owner(&mut self, object: u64) -> u64 {
+        self.unit(object).owner
+    }
+    fn goal_target(&mut self, object: u64) -> u64 {
+        self.unit(object).goal_target
+    }
+    fn unit_player(&mut self, object: u64) -> u64 {
+        self.unit(object).player
+    }
+    fn previous_on_tile(&mut self, object: u64) -> u64 {
+        self.unit(object).prev
+    }
+    fn next_on_tile(&mut self, object: u64) -> u64 {
+        self.unit(object).next
+    }
+    fn attack_target(&mut self) -> u64 {
+        self.target
+    }
+    fn active_goal_target(&mut self, _object: u64) -> u64 {
+        panic!("unexpected active goal")
+    }
+    fn mark_firing_high(&mut self, object: u64) {
+        self.acts.push(Effect::FiringHigh(object));
+    }
+    fn set_weapon_tag(&mut self, object: u64, tag: u32) {
+        self.weapon_tag = tag;
+        self.acts.push(Effect::WeaponTag(object, tag));
+    }
+    fn ignore_target(&mut self, object: u64) {
+        self.acts.push(Effect::Ignore(object));
+    }
     fn location(&mut self, object: u64) -> GeTransformation {
         let mut t = GeTransformation::IDENTITY;
         let p = self.unit(object).location;
@@ -256,7 +271,7 @@ fn the_region_walk_skips_friends_shots_and_buildings() {
     assert_eq!(impact_unit(&mut w, SHOT), OTHER);
     assert_eq!(w.intersections, vec![(OTHER, true, 1, 1.0)]);
     // a fire-high set unit that is not the target: the launcher fires high
-    assert_eq!(w.acts, vec![(EE_COMBAT_A_FIRING_HIGH, LAUNCHER, 0)]);
+    assert_eq!(w.acts, vec![Effect::FiringHigh(LAUNCHER)]);
     // a bomb hits buildings
     let mut w2 = shot_world();
     w2.units.get_mut(&TARGET).unwrap().location = [50.0, 0.0, 0.0];
@@ -323,7 +338,7 @@ fn reach_by_contact_range_and_ballistics() {
     w.weapon_tag = 1;
     w.ballistic = vec![true, false, false];
     assert!(in_reach(&mut w, SHOT, TARGET));
-    assert_eq!(w.acts, vec![(EE_COMBAT_A_WEAPON_TAG, SHOT, 2), (EE_COMBAT_A_WEAPON_TAG, SHOT, 0)]);
+    assert_eq!(w.acts, vec![Effect::WeaponTag(SHOT, 2), Effect::WeaponTag(SHOT, 0)]);
     assert_eq!(w.weapon_tag, 0, "the point that hit");
     w.acts.clear();
     w.ballistic = vec![false; 3];
@@ -351,7 +366,7 @@ fn still_reachable_or_ignored() {
     assert!(w.acts.is_empty());
     w.path_attempts = 26;
     assert!(!still_reachable(&mut w, SHOT));
-    assert_eq!(w.acts, vec![(EE_COMBAT_A_IGNORE, TARGET, 0)]);
+    assert_eq!(w.acts, vec![Effect::Ignore(TARGET)]);
     w.acts.clear();
     w.ignored = true;
     assert!(!still_reachable(&mut w, SHOT));
@@ -371,14 +386,14 @@ fn a_gate_is_closed_by_its_first_part() {
     w.units.insert(TARGET, Unit { category: CATEGORY_GATE, previous: OTHER, ..Default::default() });
     w.units.insert(OTHER, Unit { previous: WALL, ..Default::default() });
     w.units.insert(WALL, Unit { command: ACTION_CLOSED, ..Default::default() });
-    assert!(!gate_closed(&mut w, SHOT));
+    assert!(!gate_closed(&mut w));
     w.units.get_mut(&WALL).unwrap().command = 0;
-    assert!(gate_closed(&mut w, SHOT), "not closed: true (the original's name)");
+    assert!(gate_closed(&mut w), "not closed: true (the original's name)");
     w.units.get_mut(&TARGET).unwrap().side_part = true;
-    assert!(!gate_closed(&mut w, SHOT));
+    assert!(!gate_closed(&mut w));
     w.units.get_mut(&TARGET).unwrap().category = CATEGORY_BUILDING;
     w.units.get_mut(&TARGET).unwrap().side_part = false;
-    assert!(!gate_closed(&mut w, SHOT));
+    assert!(!gate_closed(&mut w));
 }
 
 fn chain_world() -> World {
@@ -510,10 +525,36 @@ impl FixtureReads for Plain {
     }
 }
 impl QueryHost for Plain {
-    fn handle(&mut self, _code: i32, _object: u64, _arg: i32) -> u64 {
+    fn complex_unit(&mut self, _object: u64) -> u64 {
         0x77
     }
-    fn act(&mut self, _code: i32, _object: u64, _arg: i32) {}
+    fn previous_part(&mut self, _object: u64) -> u64 {
+        0x77
+    }
+    fn unit_owner(&mut self, _object: u64) -> u64 {
+        0x77
+    }
+    fn goal_target(&mut self, _object: u64) -> u64 {
+        0x77
+    }
+    fn unit_player(&mut self, _object: u64) -> u64 {
+        0x77
+    }
+    fn previous_on_tile(&mut self, _object: u64) -> u64 {
+        0x77
+    }
+    fn next_on_tile(&mut self, _object: u64) -> u64 {
+        0x77
+    }
+    fn attack_target(&mut self) -> u64 {
+        0x77
+    }
+    fn active_goal_target(&mut self, _object: u64) -> u64 {
+        0x77
+    }
+    fn mark_firing_high(&mut self, _object: u64) {}
+    fn set_weapon_tag(&mut self, _object: u64, _tag: u32) {}
+    fn ignore_target(&mut self, _object: u64) {}
     fn location(&mut self, _object: u64) -> GeTransformation {
         let mut t = GeTransformation::IDENTITY;
         t.m[0][3] = 1.0;
@@ -570,7 +611,7 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(h.category(61), 0x19);
         assert_eq!(h.command_type(61), 15001);
         assert_eq!(u32::from(h.built(61)), 1);
-        assert_eq!(h.handle(EE_COMBAT_H_PLAYER, 61, 0), 0x500, "the record's player");
+        assert_eq!(h.unit_player(61), 0x500, "the record's player");
         assert_eq!(h.player_id(0x500), 3);
         assert_eq!(u32::from(h.is_enemy(0x500, 4)), 1);
         assert_eq!(u32::from(h.is_enemy(0x500, 2)), 0);
@@ -585,8 +626,8 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(h.tile_x(0) as u32, 5, "no handle");
         assert_eq!(h.player_id(0x501), 1);
         assert_eq!(u32::from(h.is_enemy(0x500, 17)), 1, "out of the table");
-        assert_eq!(h.handle(EE_COMBAT_H_PLAYER, 63, 0), 0x77);
-        assert_eq!(h.handle(EE_COMBAT_H_OWNER, 61, 0), 0x77);
+        assert_eq!(h.unit_player(63), 0x77);
+        assert_eq!(h.unit_owner(61), 0x77);
     }
     assert_eq!(host.asked.len(), 5);
 }
@@ -614,10 +655,10 @@ fn the_damage_reads_and_the_complex_unit_come_from_the_unit_store() {
     assert_eq!(u32::from(h.has_herd(71)), 1);
     assert_eq!(h.cloak_timer(71), 0xffff_fff0);
     assert_eq!(h.resource_amount(72) as u32, 175);
-    assert_eq!(h.handle(EE_COMBAT_H_COMPLEX, 71, 0), 71, "the unit itself");
-    assert_eq!(h.handle(EE_COMBAT_H_COMPLEX, 72, 0), 0, "none");
-    assert_eq!(h.handle(EE_COMBAT_H_COMPLEX, 73, 0), 0x77, "another object: the host's");
-    assert_eq!(h.handle(EE_COMBAT_H_COMPLEX, 0, 0), 0x77, "no handle: the host's");
+    assert_eq!(h.complex_unit(71), 71, "the unit itself");
+    assert_eq!(h.complex_unit(72), 0, "none");
+    assert_eq!(h.complex_unit(73), 0x77, "another object: the host's");
+    assert_eq!(h.complex_unit(0), 0x77, "no handle: the host's");
 }
 
 #[test]

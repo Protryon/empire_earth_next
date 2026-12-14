@@ -555,7 +555,7 @@ mod game {
         fn gate_closed(&mut self, unit: u64, goal: u64) -> bool {
             with(unit, goal, 0, |h| {
                 let mut q = h.query;
-                crate::combat::reads::host_gate_closed(unit, &mut q)
+                crate::combat::reads::host_gate_closed(&mut q)
             })
         }
         fn heal_in_range(&mut self, healer: u64, target: u64) -> bool {

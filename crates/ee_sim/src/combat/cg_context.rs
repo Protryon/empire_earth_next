@@ -46,14 +46,6 @@ pub(crate) fn moves_freely(object: u64) -> Option<bool> {
     })
 }
 
-/// `EEQueryHandle`: every read is the views' (cg_view.rs).
-fn handle(_ctx: Option<&RefCell<QueryContext>>, _code: i32, _object: u64, _arg: i32) -> u64 {
-    0
-}
-
-/// `EEQueryAct`: every statement is the views' (cg_view.rs).
-fn act(_ctx: Option<&RefCell<QueryContext>>, _code: i32, _object: u64, _arg: i32) {}
-
 /// `mPhysicalModel.GetLocation()`'s rows.
 fn location(_ctx: Option<&RefCell<QueryContext>>, object: u64) -> [f32; 16] {
     let m = unit(object, |w, u| Some(u.transform_in(w))).unwrap_or_default();
@@ -240,8 +232,6 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
     }
     let query = EeCombatQueryHost {
         ctx: Some(&c),
-        handle,
-        act,
         location,
         intersects,
         footprint_tile: crate::combat::cg_query::footprint_tile,
