@@ -1548,10 +1548,8 @@ pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     crate::tech_tree::host::ee_gamecpp_tech_unload_all(
         crate::tech_tree::objects::global_tree() as *mut std::ffi::c_void
     );
-    super::calamity_objects::calamity_manager_destroy();
     super::entry::delete_resource();
     crate::gamecpp::sim_calls::cu_release_pool();
-    crate::gamecpp::calamity_objects::calamity_manager_forget();
 }
 
 /// Keep the original path bytes, including non-UTF8 game asset names.

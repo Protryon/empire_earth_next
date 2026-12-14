@@ -286,7 +286,7 @@ pub fn ee_gamecpp_capture_calamity_classes() {
     if m == 0 {
         return;
     }
-    let n = super::calamity_objects::mgr(m).mCalamityClasses.len() as u32;
+    let n = super::calamity_objects::mgr(m).class_count();
     for i in 0..n {
         let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(m as *mut c_void, i) as P;
         let mut r = Record::default();
@@ -464,7 +464,7 @@ pub fn ee_gamecpp_capture_calamity_saves() {
     if m == 0 {
         return;
     }
-    let list = super::calamity_objects::mgr(m).mCalamities.clone();
+    let list = super::calamity_objects::mgr(m).active_handles();
     for (i, c) in list.into_iter().enumerate() {
         ee_gamecpp_capture_calamity_save(c as *mut c_void, i as u32);
     }
@@ -705,7 +705,7 @@ pub fn ee_gamecpp_capture_calamity_sweep() {
         let t = *crate::gamecpp::records::rts(u);
         (t.mTileX, t.mTileY)
     };
-    for row in 0..super::calamity_objects::mgr(m).mCalamityClasses.len() as u32 {
+    for row in 0..super::calamity_objects::mgr(m).class_count() {
         let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(m as *mut c_void, row) as P;
         if kl == 0 {
             continue;

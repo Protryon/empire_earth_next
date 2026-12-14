@@ -83,8 +83,6 @@ pub struct GameHost {
     pub ee_units_game_over_host: fn(i32, i64, i64) -> i64,
     pub ee_units_ghost_host: fn(u64, crate::units::ghost_body::GhostRequest<'_>) -> i64,
     /// The calamity manager's and the weather's answers (ee_game gamecpp unit_map.rs)
-    pub ee_units_g_calamity_active: fn(i32) -> bool,
-    pub calamity_class: fn(crate::tech::calamity_class::ClassKey) -> Option<crate::tech::calamity_class::ClassSnapshot>,
     pub ee_units_g_calamity_media: fn(*mut c_void, u32, bool),
     pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
     pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,

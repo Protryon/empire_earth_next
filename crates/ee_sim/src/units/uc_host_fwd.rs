@@ -1387,7 +1387,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
     let at = [f[0], f[1], f[2], 0.0];
     Some(match op {
         EE_COMBAT_SHOT_X_FLAMING_SET_INDEX => {
-            (crate::host::game().calamity_class)(crate::tech::calamity_class::ClassKey::Index(0x17))
+            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(0x17))
                 .map_or(0, |c| i64::from(c.unit_set))
         }
         EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET => {

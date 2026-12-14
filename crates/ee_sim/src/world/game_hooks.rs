@@ -3,15 +3,17 @@
 //! to the explicit APIs. Optional queries can use [`try_with_world`] before registration.
 
 use crate::app::capture::Recording;
+use crate::tech::calamity_record::Calamities;
 use std::cell::{Cell, RefCell, RefMut};
 use std::panic::Location;
 use std::sync::{Arc, OnceLock};
 
-/// A recorder is independent of the current state borrow. Reentrant callbacks
-/// may obtain the recorder, but cannot take a second borrow of the world.
+/// Reentrant callbacks may obtain independently synchronized session objects,
+/// but cannot take a second borrow of the world.
 pub enum ReadRequest<'a> {
     State(&'a mut dyn FnMut(&crate::World)),
     Recording(&'a mut Option<Arc<Recording>>),
+    Calamities(&'a mut Option<Arc<Calamities>>),
 }
 
 pub type WorldReadHook = fn(&'static Location<'static>, ReadRequest<'_>);
@@ -84,6 +86,26 @@ pub(super) fn hooks() -> Option<&'static GameHooks> {
     HOOKS.get().map(|(game, _)| game)
 }
 
+/// Shared by the simulation and the game's media, replay and save paths.
+/// A query only clones a session handle. The game never receives a borrow
+/// of the index while running its media or capture callbacks.
+#[track_caller]
+pub fn calamities() -> Option<Arc<Calamities>> {
+    if let Some(game) = hooks() {
+        let mut index = None;
+        (game.world_read)(Location::caller(), ReadRequest::Calamities(&mut index));
+        return index;
+    }
+    #[cfg(any(test, feature = "test-world"))]
+    {
+        TEST_WORLD.with(|access| Some(access.calamities()))
+    }
+    #[cfg(not(any(test, feature = "test-world")))]
+    {
+        None
+    }
+}
+
 /// Legacy producers that do not yet receive a recording explicitly use the
 /// same host read boundary as other simulation queries. Skip the lock entirely
 /// when capture is disabled. Never hold the world lock across a stream write.
@@ -117,6 +139,7 @@ thread_local! {
 /// world. A nested call must fail before it can observe the borrowed state.
 pub struct WorldAccess {
     recording: Arc<Recording>,
+    calamities: Arc<Calamities>,
     world: RefCell<crate::World>,
     caller: Cell<&'static Location<'static>>,
 }
@@ -125,6 +148,7 @@ impl WorldAccess {
     pub fn new(world: crate::World) -> Self {
         Self {
             recording: Arc::clone(&world.recording),
+            calamities: Arc::clone(&world.calamities),
             world: RefCell::new(world),
             caller: Cell::new(Location::caller()),
         }
@@ -133,6 +157,11 @@ impl WorldAccess {
     /// Clone the session handle, leaving the game-state borrow untouched.
     pub fn recording(&self) -> Arc<Recording> {
         Arc::clone(&self.recording)
+    }
+
+    /// The database index is also used by game services during a World borrow.
+    pub fn calamities(&self) -> Arc<Calamities> {
+        Arc::clone(&self.calamities)
     }
 
     /// Read this owner directly, without consulting registered hooks.

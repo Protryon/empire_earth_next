@@ -275,9 +275,8 @@ pub(crate) fn seet(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &m
             calls::with_players(players, |tab, _| tab.player_count()) as i32
         }
         EE_SCREENS_SEET_OP_CALAMITY_COUNT => {
-            crate::gamecpp::calamity_objects::mgr(crate::gamecpp::calamity_objects::calamity_manager())
-                .mCalamityClasses
-                .len() as i32
+            crate::gamecpp::calamity_objects::mgr(crate::gamecpp::calamity_objects::calamity_manager()).class_count()
+                as i32
         }
         _ => crate::screens::editor_more_direct::seet(op, i).unwrap_or(0),
     }

@@ -71,8 +71,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     load_unit_script: crate::gamecpp::unit_ai_host::load_unit_script,
     ee_units_game_over_host: crate::gamecpp::app_direct_ops::ee_units_game_over_host,
     ee_units_ghost_host: crate::gamecpp::unit_ai_host::ghost_host,
-    ee_units_g_calamity_active: crate::gamecpp::unit_map::ee_units_g_calamity_active,
-    calamity_class: crate::gamecpp::calamity_objects::class_snapshot,
     ee_units_g_calamity_media: crate::gamecpp::unit_map::ee_units_g_calamity_media,
     ee_units_g_calamity_create: crate::gamecpp::unit_map::ee_units_g_calamity_create,
     ee_gamecpp_play_for_local: crate::gamecpp::utilities::ee_gamecpp_play_for_local,
