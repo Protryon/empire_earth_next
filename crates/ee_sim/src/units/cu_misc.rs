@@ -58,32 +58,6 @@ pub const EE_UNITS_CU_SET_FOUNDATION: i32 = 320;
 pub const EE_UNITS_CU_PM_SET_FOUNDATION_MODEL: i32 = 321;
 /// `mPhysicalModel.SetModel(model a's mModels[mAnimation])`
 pub const EE_UNITS_CU_PM_SET_ANIMATION_MODEL: i32 = 322;
-/// `mTurretAngles = NULL`
-pub const EE_UNITS_CU_CLEAR_TURRET_ANGLES: i32 = 323;
-/// `ResizeTurretAngles(model a's GetNumParts())`
-pub const EE_UNITS_CU_RESIZE_TURRET_ANGLES: i32 = 324;
-/// model `a`'s `GetOrbitalCount()`
-pub const EE_UNITS_CU_MODEL_ORBITAL_COUNT: i32 = 325;
-/// `mNumOrbitals = b`
-pub const EE_UNITS_CU_SET_ORBITAL_COUNT: i32 = 326;
-/// `mOrbitals = NULL`
-pub const EE_UNITS_CU_CLEAR_ORBITALS: i32 = 327;
-/// `mOrbitals = new EEOrbital*[mNumOrbitals]`
-pub const EE_UNITS_CU_NEW_ORBITALS: i32 = 328;
-/// `mOrbitals[b] = new EEOrbital(*model a's mOrbitals[b])`
-pub const EE_UNITS_CU_NEW_ORBITAL: i32 = 329;
-/// model `a`'s `GetWheelCount()`
-pub const EE_UNITS_CU_MODEL_WHEEL_COUNT: i32 = 330;
-/// `mNumWheels = b`
-pub const EE_UNITS_CU_SET_WHEEL_COUNT: i32 = 331;
-/// `mWheels = NULL`
-pub const EE_UNITS_CU_CLEAR_WHEELS: i32 = 332;
-/// `mWheels = new EEWheel*[mNumWheels]`
-pub const EE_UNITS_CU_NEW_WHEELS: i32 = 333;
-/// `mWheels[b] = new EEWheel(*model a's mWheels[b])`
-pub const EE_UNITS_CU_NEW_WHEEL: i32 = 334;
-/// `mWheels[b]->mAngle = 0.0f`
-pub const EE_UNITS_CU_WHEEL_ANGLE_ZERO: i32 = 335;
 /// `mIsDisabled`
 pub const EE_UNITS_CU_DISABLED: i32 = 336;
 /// `mIsDisabled = b != 0`
@@ -328,29 +302,8 @@ pub fn load_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
     }
     let model = s(h, EE_UNITS_CU_MODEL, unit) as u64;
     sa(h, EE_UNITS_CU_PM_SET_ANIMATION_MODEL, unit, model);
-    s(h, EE_UNITS_CU_CLEAR_TURRET_ANGLES, unit);
-    sa(h, EE_UNITS_CU_RESIZE_TURRET_ANGLES, unit, model);
-    let orbitals = sa(h, EE_UNITS_CU_MODEL_ORBITAL_COUNT, unit, model) as u32;
-    sb(h, EE_UNITS_CU_SET_ORBITAL_COUNT, unit, i64::from(orbitals));
-    if orbitals == 0 {
-        s(h, EE_UNITS_CU_CLEAR_ORBITALS, unit);
-    } else {
-        s(h, EE_UNITS_CU_NEW_ORBITALS, unit);
-        for i in 0..orbitals {
-            sab(h, EE_UNITS_CU_NEW_ORBITAL, unit, model, i64::from(i));
-        }
-    }
-    let wheels = sa(h, EE_UNITS_CU_MODEL_WHEEL_COUNT, unit, model) as u32;
-    sb(h, EE_UNITS_CU_SET_WHEEL_COUNT, unit, i64::from(wheels));
-    if wheels == 0 {
-        s(h, EE_UNITS_CU_CLEAR_WHEELS, unit);
-    } else {
-        s(h, EE_UNITS_CU_NEW_WHEELS, unit);
-        for i in 0..wheels {
-            sab(h, EE_UNITS_CU_NEW_WHEEL, unit, model, i64::from(i));
-            sb(h, EE_UNITS_CU_WHEEL_ANGLE_ZERO, unit, i64::from(i));
-        }
-    }
+    let parts = h.graphic_components(model);
+    h.update_life(unit, crate::units::cu_life::LifeUpdate::LoadParts(parts));
 }
 
 /// `SetDisabled(away, reason)`: the flag and reason (an air base leaves or rejoins the air traffic), the time warp's

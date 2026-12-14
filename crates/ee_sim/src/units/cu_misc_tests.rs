@@ -1,10 +1,14 @@
 use super::*;
 use crate::units::cu_cargo::Placement;
+use crate::units::cu_life::{GraphicComponents, LifeUpdate};
+use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b), its answer from `answers` keyed by (op, a) or `sequences`.
 #[derive(Default)]
 struct Mock {
+    components: Option<GraphicComponents>,
+    record: EeUnitsComplexUnitFields,
     log: Vec<(i32, u64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
     sequences: BTreeMap<(i32, u64), Vec<i64>>,
@@ -28,6 +32,17 @@ impl Mock {
 }
 
 impl CuHost for Mock {
+    fn graphic_components(&mut self, graphic: u64) -> GraphicComponents {
+        assert_eq!(graphic, 30);
+        assert_eq!(self.ops().last(), Some(&EE_UNITS_CU_PM_SET_ANIMATION_MODEL));
+        self.components.take().expect("one media snapshot")
+    }
+
+    fn update_life(&mut self, unit: u64, change: LifeUpdate) {
+        assert_eq!(unit, 1);
+        change.apply(&mut self.record);
+    }
+
     fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, _c: i64, f: &mut [f32; 4]) -> i64 {
         assert_eq!(unit, 1);
         self.log.push((op, a, b));
@@ -101,15 +116,25 @@ fn the_water_state_by_level_or_kind() {
 
 #[test]
 fn load_media_copies_the_models_orbitals_and_wheels() {
-    let mut h = Mock::default().answer(EE_UNITS_CU_MODEL, 0, 30).answer(EE_UNITS_CU_MODEL_ORBITAL_COUNT, 30, 2).answer(
-        EE_UNITS_CU_IS_LAND_BUILDING,
-        0,
-        1,
-    );
+    let mut h = Mock::default().answer(EE_UNITS_CU_MODEL, 0, 30).answer(EE_UNITS_CU_IS_LAND_BUILDING, 0, 1);
+    h.components = Some(GraphicComponents {
+        turrets: 2,
+        orbitals: vec![EeUnitsOrbital { speed: 1.0, angle: 0.25, ..Default::default() }; 2],
+        wheels: vec![EeUnitsWheel { radius: 3.0, angle: 0.75, ..Default::default() }],
+    });
+    h.record.mTurretAngles = vec![3.0];
+    h.record.mNumOrbitals = 1;
+    h.record.mOrbitals.push(EeUnitsOrbital { angle: 1.5, ..Default::default() });
     load_media(&mut h, 1, false);
     assert_eq!(h.count(EE_UNITS_CU_LOAD_BUTTONS), 0, "a land building loads no buttons here");
-    assert_eq!(h.count(EE_UNITS_CU_NEW_ORBITAL), 2);
-    assert_eq!(h.count(EE_UNITS_CU_CLEAR_WHEELS), 1);
+    assert_eq!(h.record.mTurretAngles, [0.0, 0.0]);
+    assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (2, 1));
+    assert_eq!((h.record.mOrbitals[0].angle, h.record.mOrbitals[1].speed), (0.25, 1.0));
+    assert_eq!((h.record.mWheels[0].angle, h.record.mWheels[0].radius), (0.0, 3.0));
+    h.components = Some(GraphicComponents::default());
+    load_media(&mut h, 1, false);
+    assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (0, 0));
+    assert!(h.record.mOrbitals.is_empty() && h.record.mWheels.is_empty() && h.record.mTurretAngles.is_empty());
     let mut h = Mock::default();
     load_media(&mut h, 1, true);
     assert_eq!(h.ops().last(), Some(&EE_UNITS_CU_PM_SET_FOUNDATION_MODEL));

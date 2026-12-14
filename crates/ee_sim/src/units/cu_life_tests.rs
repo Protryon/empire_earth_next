@@ -74,14 +74,13 @@ impl CuHost for Mock {
         change.apply(&mut self.record);
     }
 
-    fn graphic_orbital(&mut self, graphic: u64, index: usize) -> EeUnitsOrbital {
-        assert_eq!((graphic, index), (30, 0));
-        EeUnitsOrbital { speed: 8.0, ..Default::default() }
-    }
-
-    fn graphic_wheel(&mut self, graphic: u64, index: usize) -> EeUnitsWheel {
-        assert_eq!((graphic, index), (30, 0));
-        EeUnitsWheel { radius: 4.0, ..Default::default() }
+    fn graphic_components(&mut self, graphic: u64) -> GraphicComponents {
+        assert_eq!(graphic, 30);
+        GraphicComponents {
+            turrets: 3,
+            orbitals: vec![EeUnitsOrbital { speed: 8.0, ..Default::default() }],
+            wheels: vec![EeUnitsWheel { radius: 4.0, ..Default::default() }],
+        }
     }
 
     fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
@@ -278,9 +277,6 @@ fn swap_graphic_keeps_the_animation_progress() {
         .answer(EE_UNITS_CU_GRAPHIC_FRAME_COUNT, new, 1, 20)
         .answer(EE_UNITS_CU_GRAPHIC_LAST_FRAME, new, 1, 119)
         .answer(EE_UNITS_CU_FLOAT_TO_LONG, 0, bits(10.0), 10)
-        .answer(EE_UNITS_CU_GRAPHIC_ORBITAL_COUNT, new, 0, 1)
-        .answer(EE_UNITS_CU_GRAPHIC_WHEEL_COUNT, new, 0, 1)
-        .answer(EE_UNITS_CU_GRAPHIC_NUM_PARTS, new, 0, 3)
         .answer(EE_UNITS_CU_GRAPHIC_NUM_PARTS, old, 0, 1);
     h.record.mTurretAngles = vec![0.25, 0.75];
     h.record.mNumOrbitals = 1;

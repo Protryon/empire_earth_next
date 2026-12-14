@@ -1127,21 +1127,23 @@ pub(crate) fn graphic_sound(model: usize, second: bool, index: usize) -> usize {
     slots.get(index).copied().unwrap_or_default()
 }
 
-pub(crate) fn graphic_orbital(handle: usize, index: usize) -> Option<ee_sim::world::unit_fields::EeUnitsOrbital> {
-    let row = graphic_row(handle)?;
+pub(crate) fn graphic_components(handle: u64) -> ee_sim::units::cu_life::GraphicComponents {
+    let Some(row) = graphic_row(handle as usize) else { return Default::default() };
     let storage = row.storage.lock().unwrap();
-    let src = storage.parts.orbitals.get(index)?;
-    Some(ee_sim::world::unit_fields::EeUnitsOrbital { model: src.mModel, speed: src.mSpeed, angle: src.mAngle })
-}
-
-pub(crate) fn graphic_wheel(handle: usize, index: usize) -> Option<EeUnitsWheel> {
-    let row = graphic_row(handle)?;
-    let storage = row.storage.lock().unwrap();
-    storage.parts.wheels.get(index).copied()
-}
-
-pub(crate) fn graphic_wheel_count(handle: usize) -> usize {
-    graphic_row(handle).map_or(0, |row| row.storage.lock().unwrap().parts.wheels.len())
+    let parts = &storage.parts;
+    ee_sim::units::cu_life::GraphicComponents {
+        turrets: parts.turrets.len(),
+        orbitals: parts
+            .orbitals
+            .iter()
+            .map(|src| ee_sim::world::unit_fields::EeUnitsOrbital {
+                model: src.mModel,
+                speed: src.mSpeed,
+                angle: src.mAngle,
+            })
+            .collect(),
+        wheels: parts.wheels.clone(),
+    }
 }
 
 /// Take a snapshot before calling back into the game or renderer.
@@ -1196,7 +1198,6 @@ fn part_snapshot(storage: &GraphicAllocation, animation: usize, tags: Tags) -> G
         top: point(r.mTopPoint),
         default_point: point(r.mDefaultPoint),
         turrets: storage.parts.turrets.len(),
-        orbitals: storage.parts.orbitals.len(),
         tag_count: list.map(|v| v.len()),
         turret_models: if matches!(tags, Tags::WeaponWithTurrets) {
             storage.parts.turrets.iter().map(|p| p.mModel).collect()

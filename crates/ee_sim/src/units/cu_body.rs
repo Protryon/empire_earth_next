@@ -491,22 +491,12 @@ pub trait CuHost {
     }
 
     #[cfg(not(test))]
-    fn graphic_orbital(&mut self, graphic: u64, index: usize) -> crate::world::unit_fields::EeUnitsOrbital {
-        (crate::host::game().graphic_orbital)(graphic as usize, index).unwrap_or_default()
+    fn graphic_components(&mut self, graphic: u64) -> crate::units::cu_life::GraphicComponents {
+        (crate::host::game().graphic_components)(graphic)
     }
 
     #[cfg(test)]
-    fn graphic_orbital(&mut self, _graphic: u64, _index: usize) -> crate::world::unit_fields::EeUnitsOrbital {
-        Default::default()
-    }
-
-    #[cfg(not(test))]
-    fn graphic_wheel(&mut self, graphic: u64, index: usize) -> crate::world::unit_fields::EeUnitsWheel {
-        (crate::host::game().graphic_wheel)(graphic as usize, index).unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn graphic_wheel(&mut self, _graphic: u64, _index: usize) -> crate::world::unit_fields::EeUnitsWheel {
+    fn graphic_components(&mut self, _graphic: u64) -> crate::units::cu_life::GraphicComponents {
         Default::default()
     }
 
