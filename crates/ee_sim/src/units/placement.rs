@@ -364,7 +364,7 @@ fn place_entry(unit: u64, creator: u64) {
     let Some((tx, ty)) = super::rec::with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)) else {
         return;
     };
-    (crate::host::game().ee_gamecpp_minimap_move_unit)(unit, -10000, -10000, tx, ty);
+    crate::app::minimap::live::move_unit(unit, crate::app::minimap::live::Movement::Place([tx, ty]));
     let Some(region) = with_unit_and_class(unit, |w, u, cls| {
         u.rts.mTileNode?;
         Some(u.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)).map(|_| cls.map_or(0, |c| c.as_handle())))

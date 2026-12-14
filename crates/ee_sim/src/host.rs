@@ -48,10 +48,6 @@ pub struct GameHost {
     pub ee_gamecpp_fx_place_track_decal: fn(*mut c_void),
     pub ee_gamecpp_mx_sight: fn(*mut c_void, *mut c_void, f32, f32, f32, bool, bool),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
-    /// the minimap's unit move and sight cell count (gamecpp minimap.rs)
-    pub ee_gamecpp_minimap_move_unit: fn(u64, i32, i32, i32, i32),
-    pub ee_gamecpp_minimap_count_cell: fn(i32, i32, bool),
-    pub ee_gamecpp_minimap_doppelganger: fn(crate::ids::DoppelgangerId, i32, i32, bool, bool),
     /// `gUserInterface`'s once-only icon bar post (screens ui_objects_ffi.rs; its record is the class's only base)
     pub ee_screens_ui_post_icon_bar_once: fn(),
     /// A player's pending unit (rts units.rs), the physics' unit
@@ -59,7 +55,6 @@ pub struct GameHost {
         &mut Option<crate::geom::model_handle::ModelHandle>,
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
-    pub ee_rts_minimap_ping: fn(&[f32; 2]),
     pub ee_units_snd_get: fn(u32) -> *mut c_void,
     pub ee_units_snd_play: fn(u64, f32, f32, f32) -> i32,
     pub ee_units_snd_volume: fn(u64) -> f32,

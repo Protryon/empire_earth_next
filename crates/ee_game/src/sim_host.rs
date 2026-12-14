@@ -25,12 +25,8 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gamecpp_fx_place_track_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_track_decal,
     ee_gamecpp_mx_sight: crate::gamecpp::map_more::ee_gamecpp_mx_sight,
     ee_gamecpp_state_doppelganger_push: crate::gamecpp::state::ee_gamecpp_state_doppelganger_push,
-    ee_gamecpp_minimap_move_unit: crate::gamecpp::minimap::ee_gamecpp_minimap_move_unit,
-    ee_gamecpp_minimap_count_cell: crate::gamecpp::minimap::count_cell,
-    ee_gamecpp_minimap_doppelganger: crate::gamecpp::minimap::ee_gamecpp_minimap_doppelganger,
     ee_screens_ui_post_icon_bar_once: crate::screens::ui_objects::post_icon_bar_once,
     ee_ge_pm_set_model: ee_render::model_cache::set_placed_model,
-    ee_rts_minimap_ping: minimap_ping,
     ee_units_snd_get: crate::gamecpp::unit_media::ee_units_snd_get,
     ee_units_snd_play: crate::gamecpp::unit_media::ee_units_snd_play,
     ee_units_snd_volume: crate::gamecpp::unit_media::ee_units_snd_volume,
@@ -69,9 +65,4 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
 /// Registers the tables with the simulation (before any simulation call).
 pub fn register() {
     ee_sim::host::register(&GAME_HOST);
-}
-
-fn minimap_ping(point: &[f32; 2]) {
-    let at = ee_base::math::types::Ge2DPoint { x: point[0], y: point[1] };
-    crate::rts::minimap::with_map_mut(|map| crate::rts::minimap::ping(map, at));
 }

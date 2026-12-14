@@ -53,11 +53,11 @@ fn classify(swaps: &[[usize; 2]], unit: usize, facts: impl Fn(usize) -> (u64, bo
 
 #[cfg(not(test))]
 pub(crate) fn swap_kind(unit: u64) -> i64 {
-    crate::units::rec::with_linked_unit(unit, |w, _| {
-        Some(i64::from(classify(&w.active_lists.swaps, unit as usize, |handle| {
+    crate::units::rec::with_world_unit(unit, |w, _| {
+        i64::from(classify(&w.active_lists.swaps, unit as usize, |handle| {
             let u = w.units().get_by_handle(handle as u64).expect("referenced swap unit");
             (crate::units::rec::player_handle_in(w, u.rts.mPlayer), u.complex.mIsCitizen)
-        })))
+        }))
     })
     .unwrap_or(0)
 }
