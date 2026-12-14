@@ -35,8 +35,8 @@ impl CgWorldHost for Mock {
     fn position(&mut self, _object: u64) -> [f32; 3] {
         [10.0, 10.0, 0.0]
     }
-    fn spot(&mut self, which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-        self.log.push((-2, unit, target, i64::from(which), 0));
+    fn wall_spot(&mut self, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
+        self.log.push((-2, unit, target, 3, 0));
         io[0] += 1.0;
         true
     }

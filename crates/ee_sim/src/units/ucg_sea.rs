@@ -353,7 +353,7 @@ pub(crate) mod game {
         }
 
         fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32 {
-            crate::units::uu_ffi::seabed(0, unit, at)
+            crate::units::uu_ffi::seabed_depth(unit, at)
         }
     }
 

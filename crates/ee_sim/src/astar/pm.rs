@@ -49,9 +49,6 @@ pub(crate) enum PathPayload {
     Points(Vec<crate::astar::path_splice::EePathPoint>),
     TilePair(Vec<crate::astar::continent_grid::EePoint>, Vec<crate::astar::continent_grid::EePoint>),
     Bytes(Vec<u8>),
-    #[cfg_attr(test, allow(dead_code))]
-    Ids(Vec<i32>),
-    TerrainFlags([bool; 17]),
     SavedMachine(Box<(EePathSavedMachine, EePathSavedLists)>),
     SavedGraph(Box<(EePathSavedGraph, Vec<u8>)>),
     RequestFlags(crate::astar::request::EePathAsgFlags),
@@ -1958,11 +1955,10 @@ impl PathHost for PathServices {
         if let Some(r) = crate::astar::path_search::intercept(op, io, self) {
             return r;
         }
-        let mut raw = |op: i32, io: &mut EePathIo| crate::astar::pm_host::answer(op, io, self).unwrap_or(0);
-        if let Some(r) = crate::astar::graph_search::intercept(op, io, &mut raw) {
+        if let Some(r) = crate::astar::graph_search::intercept(op, io, self) {
             return r;
         }
-        raw(op, io)
+        crate::astar::pm_host::answer(op, io, self).unwrap_or(0)
     }
 }
 
