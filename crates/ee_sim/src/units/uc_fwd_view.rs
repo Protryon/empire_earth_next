@@ -312,8 +312,11 @@ pub(crate) fn fwd_view(
             (Kind::Buildings, EE_UNITS_UCB_SPACE_SET_BUILT) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, u, 1, 0, 1))
             }
-            (Kind::Buildings, EE_UNITS_UCB_SET_BUILT) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, u, long(b), long(c & 1), long(c >> 1)))
+            // Building and fortress creation both clear the built flag.
+            // Only the later completion operation may trigger replanting.
+            (Kind::Buildings, EE_UNITS_UCB_SET_BUILT) | (Kind::Transports, EE_UNITS_UCX_SET_BUILT) => {
+                crate::units::cu_body::game::clear_built(unit);
+                0
             }
             (Kind::Buildings, EE_UNITS_UCB_REFRESH_GOALS) => {
                 crate::units::goals::ee_units_unit_refresh_goals(a);
@@ -391,7 +394,6 @@ pub(crate) fn fwd_view(
                 done(ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_NOW, o, b, 0, 0))
             }
             (Kind::Transports, EE_UNITS_UCX_SET_TRANSFORMATION) => set_transformation(unit, a),
-            (Kind::Transports, EE_UNITS_UCX_SET_BUILT) => done(ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, u, 0, 1, 1)),
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
             (_, EE_UNITS_UC_REGISTER_CLASS) => done(uc_rest_call(EE_UNITS_UC_DO_R_REGISTER_CLASS, (0, 0), (a, 0, 0))),
             (_, EE_UNITS_UC_ATC_CARGO | EE_UNITS_UCA_ATC_SLOT_COUNT | EE_UNITS_UCA_ATC_SLOT_AIRPORT) => {
