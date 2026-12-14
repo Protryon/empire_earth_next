@@ -1015,7 +1015,7 @@ pub mod game {
         }
         fn unregister_doppelgangers(&mut self, player: u64) {
             use crate::units::dm_body;
-            dm_body::game::ee_units_dm_body(dm_body::EE_UNITS_DM_DO_UNREGISTER_PLAYER, native::ptr(player), 0, 0, 0);
+            dm_body::unregister_player(&mut dm_body::game::Game::default(), player);
         }
         fn clear_events(&mut self, player: u64, owned: bool) {
             player_events::clear(player, owned);

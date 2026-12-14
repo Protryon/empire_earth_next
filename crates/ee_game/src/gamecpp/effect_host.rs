@@ -39,7 +39,7 @@ use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
 use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
-use super::{pa, position, ptr, set_position, P};
+use super::{position, ptr, set_position, P};
 
 // ---- the constants the C++ cases name (static_assert'd in EEEffectHost.cpp)
 
@@ -423,12 +423,11 @@ pub fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
     let mut d: P = 0;
     let tile = super::records::unit_tile(unit);
     if tile != 0 {
-        d = ee_sim::units::dm_body::game::ee_units_dm_body(
-            5,
-            core::ptr::with_exposed_provenance_mut(super::records::unit_tile(unit)),
-            unit as i64,
+        d = ee_sim::units::dm_body::get_doppelganger(
+            &mut ee_sim::units::dm_body::game::Game::default(),
+            super::records::unit_tile(unit) as u64,
+            unit as u64,
             player_id(current) as i64,
-            0,
         ) as P;
     }
     // SAFETY: the current player's record
@@ -856,13 +855,12 @@ pub fn ee_gamecpp_fx_tile_seen(x: i64, y: i64) -> i32 {
 pub fn ee_gamecpp_fx_doppelganger(x: i64, y: i64, unit: u64, complex: bool) -> bool {
     let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i32 as i64, y as i32 as i64], &[]) as usize;
     let u = if complex { unit_complex(unit as P) } else { unit as P };
-    ee_sim::units::dm_body::game::ee_units_dm_body(
-        3,
-        core::ptr::with_exposed_provenance_mut(tile),
-        pa(u),
+    ee_sim::units::dm_body::has_doppelganger_of(
+        &mut ee_sim::units::dm_body::game::Game::default(),
+        tile as u64,
+        u as u64,
         super::records::g_fields().mCurrentPlayer as i64,
-        0,
-    ) != 0
+    )
 }
 
 /// A shooter's weapon point (ee_combat's weapon_point with its CBEW capture): with the tag points at its animation

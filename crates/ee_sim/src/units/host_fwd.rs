@@ -1080,14 +1080,14 @@ pub(super) fn unit_media(unit: u64, load: bool, background: bool) {
 /// The answer of the sight host's statement `op` (the tile sight's and the cloaking utilities'; None: the C++ host
 /// answers it). `a`, `b` objects, `c`, `d` values.
 pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -> Option<i64> {
-    use crate::units::dm_body::{game::ee_units_dm_body, EE_UNITS_DM_DO_TILE_HIDDEN, EE_UNITS_DM_DO_TILE_SHOWN};
+    use crate::units::dm_body;
     Some(match op {
         crate::units::tile_sight_host::EE_UNITS_TILE_SIGHT_SHOWN => {
-            ee_units_dm_body(EE_UNITS_DM_DO_TILE_SHOWN, p(a), c as i32 as i64, d as i32 as i64, b as i64);
+            dm_body::tile_shown(&mut dm_body::game::Game::default(), a, c as i32 as i64, d as i32 as i64, b);
             0
         }
         crate::units::tile_sight_host::EE_UNITS_TILE_SIGHT_HIDDEN => {
-            ee_units_dm_body(EE_UNITS_DM_DO_TILE_HIDDEN, p(a), b as i64, 0, 0);
+            dm_body::tile_hidden(&mut dm_body::game::Game::default(), a, b);
             0
         }
         crate::units::sight_host::EE_UNITS_SIGHT_ENABLED => i64::from(crate::units::uu_cases::sight_updates_enabled()),

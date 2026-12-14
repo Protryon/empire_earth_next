@@ -422,7 +422,7 @@ pub(crate) mod calls {
     use std::os::raw::c_void;
 
     use crate::units::cu_small::game::ee_units_cu_small;
-    use crate::units::dm_body::game::ee_units_dm_body;
+    use crate::units::dm_body;
     use crate::units::uu_search::game::ee_units_sr_search_along_list;
 
     fn p(handle: u64) -> *mut c_void {
@@ -436,7 +436,6 @@ pub(crate) mod calls {
     /// Unit-body queries.
     pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<i64> {
         use crate::units::cu_small::{EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_CU_S_DO_IGNORE_TARGET};
-        use crate::units::dm_body::EE_UNITS_DM_DO_ADD_FOR_UNSEEN;
         use crate::units::uu_body::{
             EE_UNITS_UB_ADD_FOR_UNSEEN, EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_UB_CLEAR_BLOCKING,
             EE_UNITS_UB_CLEAR_BUILD_TARGETS, EE_UNITS_UB_DROP_PATH, EE_UNITS_UB_DROP_UNSUITED_GOALS,
@@ -478,7 +477,7 @@ pub(crate) mod calls {
                 0
             }
             EE_UNITS_UB_ADD_FOR_UNSEEN => {
-                ee_units_dm_body(EE_UNITS_DM_DO_ADD_FOR_UNSEEN, p(a), 0, 0, 0);
+                dm_body::add_for_unseen_unit(&mut dm_body::game::Game::default(), a);
                 0
             }
             EE_UNITS_UB_REPLACE_RESEARCH => {
@@ -515,7 +514,6 @@ pub(crate) mod calls {
 
     /// `ee_units_uu_host_world`'s.
     pub(crate) fn world(which: i32, a: u64, b: u64) -> Option<u64> {
-        use crate::units::dm_body::EE_UNITS_DM_DO_ADD_FOR_UNSEEN;
         // SAFETY: the objects are live ones the C++ gave
         {
             match which {
@@ -531,7 +529,10 @@ pub(crate) mod calls {
                     crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), a, 0);
                     0
                 }
-                47 => ee_units_dm_body(EE_UNITS_DM_DO_ADD_FOR_UNSEEN, p(a), 0, 0, 0),
+                47 => {
+                    dm_body::add_for_unseen_unit(&mut dm_body::game::Game::default(), a);
+                    0
+                }
                 _ => return None,
             };
         }
