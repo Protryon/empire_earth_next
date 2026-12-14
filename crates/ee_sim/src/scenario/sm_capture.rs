@@ -21,16 +21,7 @@ use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
 
 use super::world_views::{capture_goal_kind, capture_player, capture_unit};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u32)]
-pub enum CaptureList {
-    Triggers = super::lists::EE_SCENARIO_LIST_TRIGGERS,
-    Conditions = super::lists::EE_SCENARIO_LIST_CONDITIONS,
-    Effects = super::lists::EE_SCENARIO_LIST_EFFECTS,
-    Objects = super::lists::EE_SCENARIO_LIST_OBJECTS,
-    Areas = super::lists::EE_SCENARIO_LIST_AREAS,
-    Pending = super::lists::EE_SCENARIO_LIST_PENDING,
-}
+use super::lists::ScenarioElementKind;
 
 #[derive(Clone, Copy, Default)]
 pub struct CaptureClock {
@@ -113,8 +104,8 @@ pub trait CaptureWorld {
     fn player_count(&mut self) -> usize;
     fn player(&mut self, index: usize) -> u64;
     fn group_counts(&mut self, player: u64) -> [u32; 2];
-    fn list_len(&mut self, m: u64, list: CaptureList) -> usize;
-    fn element(&mut self, m: u64, list: CaptureList, index: usize) -> u64;
+    fn list_len(&mut self, m: u64, list: ScenarioElementKind) -> usize;
+    fn element(&mut self, m: u64, list: ScenarioElementKind, index: usize) -> u64;
     fn object_units(&mut self, object: u64) -> Vec<u32>;
     fn last_checksum(&mut self) -> u32;
     fn checksum(&mut self, flags: u32) -> u32;
@@ -247,7 +238,7 @@ impl<'w, W: CaptureWorld> R<'w, W> {
         }
     }
     /// The index of `element` in the manager's list, -1 if none or no manager.
-    fn index_of(&mut self, list: CaptureList, element: u64) -> i32 {
+    fn index_of(&mut self, list: ScenarioElementKind, element: u64) -> i32 {
         let m = self.manager();
         if m == 0 {
             return -1;
@@ -269,7 +260,7 @@ impl<'w, W: CaptureWorld> R<'w, W> {
         (result, hash)
     }
     /// `SavedList`: a list's count, the first error and the hash of its elements' Saves.
-    fn saved_list(&mut self, m: u64, list: CaptureList, save_op: CaptureSave, version: EeScenarioCapVersion) {
+    fn saved_list(&mut self, m: u64, list: ScenarioElementKind, save_op: CaptureSave, version: EeScenarioCapVersion) {
         let n = self.w.list_len(m, list);
         let (result, hash) = self.saved(|s, file| {
             let mut result = 0i64;
@@ -286,7 +277,7 @@ impl<'w, W: CaptureWorld> R<'w, W> {
         self.u64(hash);
     }
     fn pending_list(&mut self, m: u64, version: EeScenarioCapVersion) {
-        self.saved_list(m, CaptureList::Pending, CaptureSave::Effect, version);
+        self.saved_list(m, ScenarioElementKind::Pending, CaptureSave::Effect, version);
     }
 }
 
@@ -396,7 +387,7 @@ pub fn object_end<W: CaptureWorld>(
 ) {
     w.session(CaptureSession::end_object);
     let mut r = R::new(w, b"SMOB");
-    let index = r.index_of(CaptureList::Objects, object);
+    let index = r.index_of(ScenarioElementKind::Objects, object);
     r.i32(index);
     let o: EeScenarioObjectFields = crate::ids::ScenarioElementId::from_raw(object)
         .and_then(|id| crate::scenario::store::with_object(id, |o| o.mFields))
@@ -474,7 +465,7 @@ pub fn area<W: CaptureWorld>(w: &mut W, area: u64, kind: i32, a: i32, b_: i32, x
     }
     let mut r = R::new(w, b"SMAR");
     r.i32(kind);
-    let index = r.index_of(CaptureList::Areas, area);
+    let index = r.index_of(ScenarioElementKind::Areas, area);
     r.i32(index);
 
     let f = capture_area(area).unwrap_or_default();
@@ -575,7 +566,7 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
 }
 
 fn effect_object<W: CaptureWorld>(r: &mut R<'_, W>, m: u64, index: u32) {
-    let o = r.w.element(m, CaptureList::Objects, index as usize);
+    let o = r.w.element(m, ScenarioElementKind::Objects, index as usize);
     if o == 0 {
         r.u32(0xffff_ffff);
         return;
@@ -656,7 +647,7 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     }
     let messages = message_count(m);
     r.u32(messages as u32);
-    let pending = r.w.list_len(m, CaptureList::Pending);
+    let pending = r.w.list_len(m, ScenarioElementKind::Pending);
     r.u32(pending as u32);
     triggers_state(&mut r, m, true);
 
@@ -672,10 +663,10 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
 /// The triggers' count and each one's state (on, fired; with its start time shifted in when `start`), all ones for
 /// a null trigger.
 fn triggers_state<W: CaptureWorld>(r: &mut R<'_, W>, m: u64, start: bool) {
-    let n = r.w.list_len(m, CaptureList::Triggers);
+    let n = r.w.list_len(m, ScenarioElementKind::Triggers);
     r.u32(n as u32);
     for i in 0..n {
-        let t = r.w.element(m, CaptureList::Triggers, i);
+        let t = r.w.element(m, ScenarioElementKind::Triggers, i);
         if t == 0 {
             r.u32(0xffff_ffff);
             continue;
@@ -694,11 +685,11 @@ pub fn saved<W: CaptureWorld>(w: &mut W, m: u64, kind: i32, result: i32, version
     let mut r = R::new(w, b"SMSV");
     r.i32(kind);
     r.i32(result);
-    r.saved_list(m, CaptureList::Triggers, CaptureSave::Trigger, version);
-    r.saved_list(m, CaptureList::Conditions, CaptureSave::Condition, version);
-    r.saved_list(m, CaptureList::Effects, CaptureSave::Effect, version);
-    r.saved_list(m, CaptureList::Objects, CaptureSave::Object, version);
-    r.saved_list(m, CaptureList::Areas, CaptureSave::Area, version);
+    r.saved_list(m, ScenarioElementKind::Triggers, CaptureSave::Trigger, version);
+    r.saved_list(m, ScenarioElementKind::Conditions, CaptureSave::Condition, version);
+    r.saved_list(m, ScenarioElementKind::Effects, CaptureSave::Effect, version);
+    r.saved_list(m, ScenarioElementKind::Objects, CaptureSave::Object, version);
+    r.saved_list(m, ScenarioElementKind::Areas, CaptureSave::Area, version);
     r.pending_list(m, version);
     let (result, hash) = r.saved(|s, file| s.w.save_file(CaptureSave::Manager, m, file, version));
     r.i32(result as i32);
@@ -805,7 +796,7 @@ pub fn placement<W: CaptureWorld>(
     seed: u32,
 ) {
     let mut r = R::new(w, b"SMFP");
-    let index = r.index_of(CaptureList::Objects, object);
+    let index = r.index_of(ScenarioElementKind::Objects, object);
     r.i32(index);
     r.u32(unit_type as u32);
     r.u32(b(random) | (b(result) << 1));

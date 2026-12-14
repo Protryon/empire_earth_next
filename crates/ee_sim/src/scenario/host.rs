@@ -76,7 +76,7 @@ pub enum ScenarioRead {
     TokenObject(i32, i32),
     TokenValue(i32),
     TokenCondition(i32, i32),
-    UnitField(i32),
+    UnitField(crate::scenario::attribute::UnitField),
     MapSize,
     AreaContainsTile(i32, i32, i32),
     ObjectUnitCount(i32),
@@ -222,7 +222,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn create_unit(&mut self, player: i32, unit_type: i32, create: bool, index: u32) {
         let mut world = |op| self.call_world(op);
-        crate::scenario::world_compose::create_unit(&mut world, player.into(), unit_type.into(), create, index.into());
+        crate::scenario::world_compose::create_unit(&mut world, player, unit_type, create, index);
     }
     fn edit_object(&mut self, edit: ObjectEdit) {
         crate::scenario::entry::object_write::<G>(self.ctx.host_mut().object, edit);

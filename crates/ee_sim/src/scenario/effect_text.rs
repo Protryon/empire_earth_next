@@ -5,18 +5,16 @@
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
 use crate::scenario::fields::EeScenarioEffectFields;
-use crate::scenario::unit_change::{EE_SCENARIO_CU_GARRISON_WAIT, EE_SCENARIO_CU_KILL};
 use crate::scenario::world_route::WorldOp;
 
 // ---- the statements (handles are the objects' addresses; "the run" is the context's effect run)
 
 /// `kSoundTrumpets`
 pub(crate) const SOUND_TRUMPETS: i64 = 0x1b7;
-/// `kActionWaitForGarrisonCost`
-pub(crate) const ACTION_WAIT_FOR_GARRISON_COST: i64 = 12008;
 /// Change Text's sections by action: hints, instructions, history (`GetSection`'s slots).
 const SECTIONS: [usize; 3] = [0, 3, 2];
 
+#[cfg(test)]
 fn bits(v: f32) -> i64 {
     v.to_bits() as i64
 }
@@ -119,38 +117,18 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::EffectFree(copy));
             0
         }
-        WorldOp::CameraKey(arg0, arg1) => {
-            // the camera APIs take the original base-unit pointer, its optional complex-unit link included
-            let duration = arg1 as i32;
-            let unit = w(WorldOp::ReadUnit(arg0 as u32));
-            let key = w(WorldOp::KeyNew);
+        WorldOp::CameraKey(id, duration) => {
+            let unit = w(WorldOp::ReadUnit(id)) as usize;
+            let key = w(WorldOp::KeyNew) as usize;
             w(WorldOp::KeyOffset(key));
             w(WorldOp::KeyFocus(key, unit));
             w(WorldOp::KeyTurn(key, unit));
-            w(WorldOp::KeyWait(key, bits(0.0)));
-            w(WorldOp::KeyChanged(key, (duration == 0) as i64));
+            w(WorldOp::KeyWait(key, 0.0));
+            w(WorldOp::KeyChanged(key, duration == 0));
             let rate = if duration == 0 { 0.0 } else { 1.0f32 / duration as f32 };
-            w(WorldOp::KeyRate(key, bits(rate)));
+            w(WorldOp::KeyRate(key, rate));
             w(WorldOp::KeyAdd(key));
             w(WorldOp::KeyFree(key));
-            0
-        }
-        WorldOp::CuSet(arg0, _) if arg0 == EE_SCENARIO_CU_GARRISON_WAIT => {
-            w(WorldOp::CuUnitsClear);
-            w(WorldOp::CuQueueGarrison);
-            // SMEAction
-            w(WorldOp::CuStartAction(ACTION_WAIT_FOR_GARRISON_COST));
-            w(WorldOp::CuActionChanged);
-            0
-        }
-        WorldOp::CuSet(arg0, arg1) if arg0 == EE_SCENARIO_CU_KILL => {
-            if arg1 == 0 {
-                w(WorldOp::CuKill);
-            } else {
-                w(WorldOp::CuResourceZero);
-                w(WorldOp::CuTaken);
-                w(WorldOp::CuKillUnit);
-            }
             0
         }
         _ => return None,

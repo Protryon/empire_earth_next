@@ -1,11 +1,11 @@
 use super::*;
 use crate::scenario::host::ScenarioRead;
-use crate::scenario::lists::EE_SCENARIO_LIST_TRIGGERS;
+use crate::scenario::lists::ScenarioElementKind;
 
 #[test]
 fn construct_makes_one_entry_of_each_kind_and_destroy_frees_them() {
     let mut s = ScenarioStore::new();
-    let t = s.new_element(EE_SCENARIO_LIST_TRIGGERS).unwrap();
+    let t = s.new_element(ScenarioElementKind::Triggers);
     let tr = s.trigger(t);
     assert!(tr.mName.bytes_vec().is_empty() && tr.mFields.mIsOn && !tr.mFields.mHasFired && tr.mFields.mID == 0);
     for k in [Conditions, Effects] {
@@ -21,7 +21,7 @@ fn construct_makes_one_entry_of_each_kind_and_destroy_frees_them() {
 #[test]
 fn an_operator_on_the_last_entry_appends_one_and_deleting_the_last_ends_the_chain() {
     let mut s = ScenarioStore::new();
-    let t = s.new_element(EE_SCENARIO_LIST_TRIGGERS).unwrap();
+    let t = s.new_element(ScenarioElementKind::Triggers);
     s.set_trigger_operator(t, Conditions, 0, 1);
     s.set_trigger_condition(t, 1, true, 7);
     s.set_trigger_operator(t, Conditions, 1, 2);
@@ -41,8 +41,8 @@ fn an_operator_on_the_last_entry_appends_one_and_deleting_the_last_ends_the_chai
 #[test]
 fn copy_takes_texts_entries_and_numbers_but_the_start_time() {
     let mut s = ScenarioStore::new();
-    let t = s.new_element(EE_SCENARIO_LIST_TRIGGERS).unwrap();
-    let from = s.new_element(EE_SCENARIO_LIST_TRIGGERS).unwrap();
+    let t = s.new_element(ScenarioElementKind::Triggers);
+    let from = s.new_element(ScenarioElementKind::Triggers);
     s.set_trigger_effect(from, 0, 30, 4);
     s.set_trigger_operator(from, Effects, 0, 1);
     s.set_trigger_effect(from, 1, 0, 5);
@@ -80,7 +80,7 @@ fn copy_takes_texts_entries_and_numbers_but_the_start_time() {
 #[test]
 fn entry_wire_values_keep_signed_operator_and_full_delay() {
     let mut s = ScenarioStore::new();
-    let t = s.new_element(EE_SCENARIO_LIST_TRIGGERS).unwrap();
+    let t = s.new_element(ScenarioElementKind::Triggers);
     let entry = EeScenarioEntry { first: u32::MAX, op: -2, value: 9 };
     s.put_trigger_entry(t, Conditions, 0, entry);
     s.put_trigger_entry(t, Effects, 0, entry);
@@ -102,7 +102,7 @@ fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
             1
         }
     }
-    let t = store::new_element(EE_SCENARIO_LIST_TRIGGERS).unwrap();
+    let t = store::new_element(ScenarioElementKind::Triggers);
     store::with_mut(|s| {
         s.trigger_mut(t).mFields.mIsInCinematic = true;
         s.set_trigger_effect(t, 0, 2, 8);

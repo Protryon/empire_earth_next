@@ -307,10 +307,24 @@ fn class_attributes_go_once_to_each_type_and_player() {
     e.mObjectAction = 12;
     e.mAttribute = 25;
     e.mAttributeAmount = 5;
-    w.answers.insert(Trace::CaUpgrade, 1);
+    w.answers.insert(Trace::CaModify, 1);
     execute(&mut w, &e, false);
     let m = Trace::CaPending;
     assert_eq!(of(&w, m), vec![format!("{m} 2 40 25 0 5"), format!("{m} 3 41 25 0 5")]);
+}
+
+#[test]
+fn weather_uses_area_order_and_releases_the_loaded_effect_after_creation() {
+    let mut w = World::new(2);
+    w.tiles = vec![(7, 4), (1, 9), (7, 4)];
+    w.answers.insert(Trace::GfxBegin, EE_SCENARIO_GFX_WEATHER);
+    let mut e = effect(5);
+    e.mGameAction = 3;
+    e.mPlacedEffect = 4;
+    e.mUsesPlaceArea = true;
+    e.mPlaceArea = 6;
+    execute(&mut w, &e, false);
+    assert_eq!(w.calls(), ["71 4", "6 6", "tiles 6", "537", "538 7 4", "538 1 9", "538 7 4", "539", "76"]);
 }
 
 #[test]

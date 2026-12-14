@@ -54,16 +54,19 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
 
 /// `gWorld.mScenarioManager`.
 pub(crate) fn scenario_manager() -> *mut c_void {
-    use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER};
-    element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void
+    use ee_sim::scenario::entry::current_manager;
+    current_manager().map_or(std::ptr::null_mut(), |id| core::ptr::without_provenance_mut(id.to_raw() as usize))
 }
 
 /// `gWorld.mScenarioManager->GetEntry(list, index)` (0 past the end).
-pub(crate) fn scenario_entry(list: u32, index: u32) -> usize {
+pub(crate) fn scenario_entry(list: ee_sim::scenario::lists::ScenarioElementKind, index: u32) -> usize {
     scenario_element(list, index).map_or(0, |id| id.to_raw() as usize)
 }
 
-pub(crate) fn scenario_element(list: u32, index: u32) -> Option<ee_sim::ids::ScenarioElementId> {
+pub(crate) fn scenario_element(
+    list: ee_sim::scenario::lists::ScenarioElementKind,
+    index: u32,
+) -> Option<ee_sim::ids::ScenarioElementId> {
     let manager = ee_sim::ids::ScenarioManagerId::from_raw(scenario_manager() as usize as u64)?;
     ee_sim::scenario::store::with_manager(manager, |m| m.lists.list(list).get(index as usize).copied())?
 }
@@ -130,18 +133,18 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
     };
     Some(match op {
         // ee_screenscpp_seetx: the elements and their texts
-        EE_SCREENS_SEETX_OBJECT => call.found(scenario_entry(EE_SCENARIO_LIST_OBJECTS, index(i[0]))),
+        EE_SCREENS_SEETX_OBJECT => call.found(scenario_entry(ScenarioElementKind::Objects, index(i[0]))),
         EE_SCREENS_SEETX_OBJECT_NAME => {
             let b = store::with_object(eid(), |o| o.mName.bytes_vec()).unwrap_or_default();
             call.write(&b)
         }
-        EE_SCREENS_SEETX_TRIGGER => call.found(scenario_entry(EE_SCENARIO_LIST_TRIGGERS, index(i[0]))),
+        EE_SCREENS_SEETX_TRIGGER => call.found(scenario_entry(ScenarioElementKind::Triggers, index(i[0]))),
         EE_SCREENS_SEETX_TRIGGER_NAME => {
             let b = store::with_trigger(eid(), |t| t.mName.bytes_vec()).unwrap_or_default();
             call.write(&b)
         }
-        EE_SCREENS_SEETX_EFFECT_ENTRY => call.found(scenario_entry(EE_SCENARIO_LIST_EFFECTS, index(i[0]))),
-        EE_SCREENS_SEETX_CONDITION_ENTRY => call.found(scenario_entry(EE_SCENARIO_LIST_CONDITIONS, index(i[0]))),
+        EE_SCREENS_SEETX_EFFECT_ENTRY => call.found(scenario_entry(ScenarioElementKind::Effects, index(i[0]))),
+        EE_SCREENS_SEETX_CONDITION_ENTRY => call.found(scenario_entry(ScenarioElementKind::Conditions, index(i[0]))),
         EE_SCREENS_SEETX_EFFECT_TEXT..=EFFECT_TEXT_END => {
             let mut b = Vec::new();
             with_effect_text(op - EE_SCREENS_SEETX_EFFECT_TEXT, &mut |s| b.extend_from_slice(&s.bytes_vec()));
@@ -166,23 +169,28 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
         }
         // the manager's lists
         EE_SCREENS_SEETX_SM_SORT => {
-            ee_sim::scenario::lists::sort(&mut lists(), i[0] as u32);
+            ee_sim::scenario::lists::sort(&mut lists(), ScenarioElementKind::from_slot(i[0] as u32));
             0
         }
         EE_SCREENS_SEETX_SM_MOVE => {
-            ee_sim::scenario::lists::move_entry(&mut lists(), i[0] as u32, index(i[1]), i[2] != 0);
+            ee_sim::scenario::lists::move_entry(
+                &mut lists(),
+                ScenarioElementKind::from_slot(i[0] as u32),
+                index(i[1]),
+                i[2] != 0,
+            );
             0
         }
         EE_SCREENS_SEETX_SM_DELETE => {
-            ee_sim::scenario::lists::delete(&mut lists(), i[0] as u32, index(i[1]));
+            ee_sim::scenario::lists::delete(&mut lists(), ScenarioElementKind::from_slot(i[0] as u32), index(i[1]));
             0
         }
         EE_SCREENS_SEETX_SM_DUPLICATE => {
-            ee_sim::scenario::lists::duplicate(&mut lists(), i[0] as u32, index(i[1]));
+            ee_sim::scenario::lists::duplicate(&mut lists(), ScenarioElementKind::from_slot(i[0] as u32), index(i[1]));
             0
         }
         EE_SCREENS_SEETX_SM_NEW => {
-            ee_sim::scenario::lists::new(&mut lists(), i[0] as u32);
+            ee_sim::scenario::lists::new(&mut lists(), ScenarioElementKind::from_slot(i[0] as u32));
             0
         }
         // the unit class table (`gUnitClassTable[i0]`'s presence and record)
@@ -257,7 +265,7 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             0
         }
         EE_SCREENS_SETRX_CONDITION_IS_OBJECT => {
-            let c = scenario_entry(EE_SCENARIO_LIST_CONDITIONS, index(i[0]));
+            let c = scenario_entry(ScenarioElementKind::Conditions, index(i[0]));
             ScenarioElementId::from_raw(c as u64)
                 .and_then(|id| {
                     store::with_condition(id, |cond| cond.mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32)
@@ -267,7 +275,7 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
         EE_SCREENS_SETRX_CONDITION_COUNT => {
             ee_sim::ids::ScenarioManagerId::from_raw(scenario_manager() as usize as u64)
                 .and_then(|mid| {
-                    store::with_manager(mid, |mgr| mgr.lists.list(EE_SCENARIO_LIST_CONDITIONS).len() as u32 as i32)
+                    store::with_manager(mid, |mgr| mgr.lists.list(ScenarioElementKind::Conditions).len() as u32 as i32)
                 })
                 .unwrap_or(0)
         }
@@ -298,7 +306,7 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             0
         }
         // ee_screenscpp_searx: the area
-        EE_SCREENS_SEARX_AREA => call.found(scenario_entry(EE_SCENARIO_LIST_AREAS, i[0] as u32)),
+        EE_SCREENS_SEARX_AREA => call.found(scenario_entry(ScenarioElementKind::Areas, i[0] as u32)),
         EE_SCREENS_SEARX_NAME => {
             let b = store::with_area(eid(), |a| a.mName.bytes_vec()).unwrap_or_default();
             call.write(&b)

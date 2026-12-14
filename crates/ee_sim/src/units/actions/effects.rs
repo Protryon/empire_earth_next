@@ -127,12 +127,10 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::group_host::selection_call(
+            crate::units::selection::deselect_unit(
+                &mut crate::units::group_host::GameGroups,
                 crate::units::cu_fwd_view::owner(unit),
-                7,
-                (unit, 0),
-                &[],
-                (false, false),
+                unit,
             );
         }
     }
@@ -184,7 +182,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::player_rest::game::ee_units_cloak_chain(unit, 1, true);
+            crate::units::player_rest::game::CloakChange::Cloaked(true).apply(unit);
         }
     }
     pub(super) fn move_to_tile_centre(&mut self) {

@@ -81,7 +81,7 @@ impl GroupCapture for Game {
         goals::ee_units_goal_new_location(true, x, y, z, true, yaw != 0.0, yaw, false, 0)
     }
     fn move_together(&mut self, goal: u64, together: bool) {
-        goals::ee_units_location_goal_set_group(goal, 0, u8::from(together));
+        goals::set_group_movement(goal, together);
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         let mut point = [0.; 3];
@@ -97,7 +97,7 @@ impl GroupCapture for Game {
 }
 impl ActiveGroups for Game {
     fn create_group(&mut self, player: u64) -> u64 {
-        go::new(&mut GameGroups, go::EE_UNITS_GROUP_KIND_ACTIVE, player, 0) as u64
+        go::new(&mut GameGroups, crate::world::group::GroupKind::Active, player, 0) as u64
     }
     fn add_member(&mut self, group: u64, unit: u64) {
         go::add_member(&mut GameGroups, group as go::G, unit, true);

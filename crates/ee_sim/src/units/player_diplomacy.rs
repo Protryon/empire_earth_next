@@ -148,7 +148,7 @@ impl Diplomacy for super::player::EeUnitsPlayerRefs {
         self.read(ViewedOwner) == Some(self.resolve(other))
     }
     fn clear_view(&mut self) {
-        super::group_host::selection_call(self.resolve(0), 0, (0, 0), &[], (true, false));
+        crate::units::selection::update_selection(&mut crate::units::group_host::GameGroups, self.resolve(0), 0, true);
     }
     fn refresh_local(&mut self, other: i64) {
         if let Some(p) = super::cu_view::current_player() {

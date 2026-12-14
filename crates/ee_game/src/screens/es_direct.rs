@@ -944,16 +944,12 @@ pub fn rc_save_post() {
 
 // ---- the selection
 
-/// `ee_units_selection(gWorld.GetCurrentPlayer(), 0, NULL, 0, NULL, 0, true, false)` (UpdateSelection).
 pub fn sc_hk_update_selection() {
-    ee_sim::units::group_host::ee_units_selection(
-        current_player() as *mut c_void,
+    ee_sim::units::selection::update_selection(
+        &mut ee_sim::units::group_host::GameGroups,
+        current_player() as u64,
         0,
-        core::ptr::null_mut(),
-        0,
-        &[],
         true,
-        false,
     );
 }
 

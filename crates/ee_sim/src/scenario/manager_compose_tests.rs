@@ -24,8 +24,8 @@ impl crate::scenario::cinematic::Media for Mock {
     }
 }
 impl ManagerOps for Mock {
-    fn delete_list(&mut self, kind: u32) {
-        self.deleted.push((kind, self.q.entries.len()))
+    fn delete_list(&mut self, kind: crate::scenario::lists::ScenarioElementKind) {
+        self.deleted.push((kind.code(), self.q.entries.len()))
     }
     fn effect_index(&mut self, effect: crate::ids::ScenarioElementId) -> Option<u32> {
         self.effects.iter().position(|id| *id == effect).map(|i| i as u32)
@@ -62,16 +62,13 @@ fn the_destructor_unloads_then_deletes_in_order() {
 }
 #[test]
 fn a_pending_copy_unless_blocked() {
-    use crate::scenario::{
-        lists::{EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_PENDING},
-        store::ScenarioStore,
-    };
+    use crate::scenario::{lists::ScenarioElementKind, store::ScenarioStore};
     let mut store = ScenarioStore::new();
     let manager = store.new_manager();
-    let source = store.new_element(EE_SCENARIO_LIST_EFFECTS).unwrap();
+    let source = store.new_element(ScenarioElementKind::Effects);
     store.manager_mut(manager).unwrap().fields.mB234 = true;
     store.add_pending_copy(manager, Some(source));
-    assert!(store.manager(manager).unwrap().lists.list(EE_SCENARIO_LIST_PENDING).is_empty());
+    assert!(store.manager(manager).unwrap().lists.list(ScenarioElementKind::Pending).is_empty());
     store.manager_mut(manager).unwrap().fields.mB234 = false;
     let change = |store: &mut ScenarioStore, value: u32| {
         let effect = store.element_mut(source).unwrap().as_effect_mut().unwrap();
@@ -82,7 +79,7 @@ fn a_pending_copy_unless_blocked() {
     store.add_pending_copy(manager, Some(source));
     change(&mut store, 7);
     store.add_pending_copy(manager, Some(source));
-    let pending = store.manager(manager).unwrap().lists.list(EE_SCENARIO_LIST_PENDING);
+    let pending = store.manager(manager).unwrap().lists.list(ScenarioElementKind::Pending);
     assert_eq!(pending.len(), 2);
     assert_ne!(pending[0], source);
     assert_ne!(pending[1], pending[0]);

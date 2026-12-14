@@ -55,18 +55,6 @@ pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::unit::Unit
     read_world(|w| unit_id_in(w, handle).and_then(|id| w.units().get(id)).map(f))
 }
 
-/// Mutates plain fields of the unit at `handle` under a single [`crate::World`] write lock.
-#[cfg(not(test))]
-pub(crate) fn mutate_unit(handle: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    write_world(|w| {
-        if let Some(id) = unit_id_in(w, handle) {
-            if let Some(u) = w.units_mut().get_mut(id) {
-                f(u);
-            }
-        }
-    });
-}
-
 /// Reads plain fields of the complex unit of `handle` (passing `(&World, complex_handle, &Unit)`) under a single read lock.
 #[cfg(not(test))]
 pub(crate) fn read_complex<R>(
@@ -287,50 +275,43 @@ fn unit_value(world: &crate::World, handle: u64, field: EffectUnitField) -> Opti
     Some(UnitAnswer::Value(value))
 }
 
-/// EEChangeUnit's read of field `field` (`EE_SCENARIO_CU_*`, the three unit variables after them) of the context's
-/// unit `u` (`WorldOp::CuValue`).
-fn change_unit_value(world: &crate::World, handle: u64, field: i64) -> i64 {
-    let Some(u) = UnitView::from_world_handle(world, handle) else { return 0 };
+/// Read one unit and its linked records under a single world borrow. The part
+/// owns resource amounts, while its complex owner owns the runtime counters.
+pub(super) fn change_state(world: &crate::World, handle: u64) -> Option<ChangeState> {
+    let u = UnitView::from_world_handle(world, handle)?;
     let c = u.complex_unit_in(world);
-    let k = u.class_in(world);
-    let s = u.stats();
-    let v = || -> Option<i64> {
-        Some(match field {
-            EE_SCENARIO_CU_EXISTS => 1,
-            EE_SCENARIO_CU_COMPLEX => c.is_some() as i64,
-            EE_SCENARIO_CU_HIT_POINTS => u.hit_points(),
-            EE_SCENARIO_CU_MAX_HIT_POINTS => s?.max_hit_points(),
-            EE_SCENARIO_CU_CATEGORY => k?.category() as i64,
-            EE_SCENARIO_CU_CARRY => s?.upgrade().fields.mCarryAmount as i64,
-            EE_SCENARIO_CU_RESOURCE_AMOUNT => u.resource_amount(),
-            EE_SCENARIO_CU_GATHERING => (c?.command_type() == kActionGatherResource as u32) as i64,
-            EE_SCENARIO_CU_RESOURCE_TYPE => c?.resource_type() as i64,
-            EE_SCENARIO_CU_STATS_FLIGHT_TIME => s?.upgrade().fields.mFlightTime as i64,
-            EE_SCENARIO_CU_FLIGHT_TIME => c?.complex_fields().mFlightTime as i64,
-            EE_SCENARIO_CU_GARRISON_CAPACITY => k?.unit_class().fields.mGarrisonCapacity as i64,
-            EE_SCENARIO_CU_GARRISON => c?.complex_fields().mGarrisonCount as i64,
-            EE_SCENARIO_CU_CLASS_AMMUNITION => k?.unit_class().fields.mAmmunition as i64,
-            EE_SCENARIO_CU_AMMUNITION => c?.complex_fields().mAmmunition as u32 as i64,
-            EE_SCENARIO_CU_CLASS_SCALE => bits(k?.unit_class().fields.mScale),
-            EE_SCENARIO_CU_SCALE => bits(c?.model_scale()),
-            EE_SCENARIO_CU_STATS_RELOAD => s?.upgrade().fields.mReloadTime as i64,
-            EE_SCENARIO_CU_RELOAD_TIMER => c?.complex_fields().mReloadTimer as i64,
-            EE_SCENARIO_CU_STATS_POWER => s?.upgrade().fields.mPower as i64,
-            EE_SCENARIO_CU_POWER => c?.complex_fields().mPower as i64,
-            EE_SCENARIO_CU_CLASS_ROTTING => k?.unit_class().fields.mRottingTime as i64,
-            EE_SCENARIO_CU_ROTTING => c?.complex_fields().mRottingAwayTime as i64,
-            f if (EE_SCENARIO_CU_VARIABLE..EE_SCENARIO_CU_VARIABLE + 3).contains(&f) => {
-                i64::from(*c?.complex_fields().mUnitVariables.get((f - EE_SCENARIO_CU_VARIABLE) as usize)?)
-            }
-            _ => 0,
-        })
-    };
-    v().unwrap_or(0)
+    let k = u.class_in(world).map(|k| &k.unit_class().fields);
+    let s = u.stats().map(|s| &s.upgrade().fields);
+    Some(ChangeState {
+        complex: c.is_some(),
+        hp: u.hit_points() as i32,
+        max_hp: u.stats().map_or(0, |s| s.max_hit_points() as i32),
+        resource: u.class_in(world).is_some_and(|c| c.category() == 1),
+        carry: s.map_or(0, |v| v.mCarryAmount as i32),
+        amount: u.resource_amount() as i32,
+        gathering: c.is_some_and(|u| u.command_type() == kActionGatherResource as u32),
+        resource_type: c.map_or(0, |u| u.resource_type() as u32),
+        max_flight: s.map_or(0, |v| v.mFlightTime as i32),
+        flight: c.map_or(0, |u| u.complex_fields().mFlightTime as i32),
+        capacity: k.map_or(0, |k| k.mGarrisonCapacity as i32),
+        garrison: c.map_or(0, |u| u.complex_fields().mGarrisonCount as i32),
+        max_ammo: k.map_or(0, |k| k.mAmmunition as u32),
+        ammo: c.map_or(0, |u| u.complex_fields().mAmmunition as u32),
+        class_scale: k.map_or(0., |k| k.mScale),
+        scale: c.map_or(0., |u| u.model_scale()),
+        reload: (s.map_or(0, |v| v.mReloadTime as i32), c.map_or(0, |u| u.complex_fields().mReloadTimer as i32)),
+        power: (s.map_or(0, |v| v.mPower as i32), c.map_or(0, |u| u.complex_fields().mPower as i32)),
+        rotting: (k.map_or(0, |k| k.mRottingTime as i32), c.map_or(0, |u| u.complex_fields().mRottingAwayTime as i32)),
+        variables: std::array::from_fn(|i| {
+            c.and_then(|u| u.complex_fields().mUnitVariables.get(i).copied()).unwrap_or_default()
+        }),
+    })
 }
 
 /// Only the direct assignments from EEChangeUnit. Virtual actions stay with
 /// the host, outside the mutable World borrow.
-enum UnitEdit {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum UnitEdit {
     ResourceAmount(i32),
     ResourceType(u32),
     FlightTime(i32),
@@ -342,23 +323,7 @@ enum UnitEdit {
 }
 
 impl UnitEdit {
-    fn from_field(field: i64, value: i64) -> Option<Self> {
-        Some(match field {
-            EE_SCENARIO_CU_RESOURCE_AMOUNT => Self::ResourceAmount(value as i32),
-            EE_SCENARIO_CU_RESOURCE_TYPE => Self::ResourceType(value as u32),
-            EE_SCENARIO_CU_FLIGHT_TIME => Self::FlightTime(value as i32),
-            f if (EE_SCENARIO_CU_VARIABLE..EE_SCENARIO_CU_VARIABLE + 3).contains(&f) => {
-                Self::Variable((f - EE_SCENARIO_CU_VARIABLE) as usize, value as i32)
-            }
-            EE_SCENARIO_CU_AMMUNITION => Self::Ammunition(value as u32),
-            EE_SCENARIO_CU_RELOAD_TIMER => Self::ReloadTimer(value as i32),
-            EE_SCENARIO_CU_POWER => Self::Power(value as i32),
-            EE_SCENARIO_CU_ROTTING => Self::Rotting(value as i32),
-            _ => return None,
-        })
-    }
-
-    fn apply(self, world: &mut crate::World, handle: u64) -> Option<i64> {
+    pub(super) fn apply(self, world: &mut crate::World, handle: u64) -> Option<i64> {
         let id = unit_id_in(world, handle);
         let units = world.units_mut();
         let complex = |id| units.get(id)?.unit.mComplexUnit;
@@ -424,15 +389,7 @@ fn answer_from(
             let class_at = |i: i64| if i < 0 { None } else { ClassView::by_index(t, i as usize) };
             let h = |v: Option<u64>| v.unwrap_or(0) as i64;
             let effect = || look.effect(ctx_host.effect);
-            let ctx_unit = ctx_host.unit as u64;
             let b = |v: bool| Some(v as i64);
-            if let WorldOp::CuValue(arg0) = op {
-                return Some(read_world(|world| change_unit_value(world, ctx_unit, arg0)));
-            }
-            if let WorldOp::CuSet(arg0, arg1) = op {
-                let edit = UnitEdit::from_field(arg0, arg1)?;
-                return write_world(|world| edit.apply(world, ctx_unit));
-            }
             if let Some((c, x)) = effect_camera_op(op) {
                 // the camera's statements (gamecpp camera_io.rs)
                 camera(c, x)?;
@@ -462,7 +419,7 @@ fn answer_from(
                     return Some(
                         crate::world::game_hooks::shared()
                             .graphic_effects
-                            .active_fields(arg0 as u64)
+                            .active_fields(arg0)
                             .map_or(0, |f| f.mKind as i64),
                     );
                 }
@@ -481,13 +438,13 @@ fn answer_from(
             let object = |e| ScenarioElementId::from_raw(e).and_then(|id| store::with_object(id, |r| r.mFields));
             let context_complex = || by(ctx_host.unit as u64).and_then(|u| u.complex_unit());
             let player = |i: i64| if i < 0 { None } else { w.player(i as usize) };
-            let tile = |x: i64, y: i64| w.map().and_then(|m| m.tile(x as i32 as i64, y as i32 as i64));
+            let tile = |x: i32, y: i32| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y)));
             let effect_object_id = || look.object(effect()?.mObject as i64);
             let effect_object = || effect_object_id().and_then(|id| store::with_object(id, |o| o.mFields));
             let area = |i: i64| look.area(i).and_then(|id| store::with_area(id, |r| r.mFields));
             let trigger_id_at = |i: i64| look.trigger(i);
             // the effect's technology's node in player slot `i`'s tree
-            let effect_node = |i: i64| player(i)?.tech_tree()?.node(effect()?.mTechnology as i64);
+            let effect_node = |i: i32| player(i64::from(i))?.tech_tree()?.node(effect()?.mTechnology as i64);
             match op {
                 // a class attribute's and Set AI Variable's reads (ca_compose.rs, ai_store.rs; on handles)
                 WorldOp::Player(arg0) => Some(h(player(arg0).map(|p| p.handle()))),
@@ -512,25 +469,23 @@ fn answer_from(
                 WorldOp::InCinematic => b(w.in_cinematic()),
                 WorldOp::PlayerObserver(arg0) => b(player(arg0).is_some_and(|p| p.observer())),
                 // Create Units' unit's (world_compose.rs create_unit; on handles)
-                WorldOp::CreationClass(arg0) => Some(h(class_at(arg0).map(|k| k.handle()))),
-                WorldOp::IsLandBuilding(arg0) => b(class_of(arg0).is_some_and(|k| k.land_building())),
-                WorldOp::OnNode(arg0) => b(by(arg0 as u64).is_some_and(|u| u.has_tile_node())),
+                WorldOp::CreationClass(arg0) => Some(h(class_at(arg0.into()).map(|k| k.handle()))),
+                WorldOp::IsLandBuilding(arg0) => b(ClassView::of(t, arg0).is_some_and(|k| k.land_building())),
+                WorldOp::OnNode(arg0) => b(by(arg0).is_some_and(|u| u.has_tile_node())),
                 WorldOp::Air(arg0) => {
-                    b(by(arg0 as u64).and_then(|u| u.class()).is_some_and(|k| domains(k, kMovementAir as u8)))
+                    b(by(arg0).and_then(|u| u.class()).is_some_and(|k| domains(k, kMovementAir as u8)))
                 }
                 WorldOp::MapSize => Some(w.map().map_or(0, |m| m.size())),
                 WorldOp::ComplexPower(arg0) => Some(
-                    by(arg0 as u64)
-                        .and_then(|u| u.complex_unit()?.stats())
-                        .map_or(0, |s| s.upgrade().fields.mPower as i64),
+                    by(arg0).and_then(|u| u.complex_unit()?.stats()).map_or(0, |s| s.upgrade().fields.mPower as i64),
                 ),
                 WorldOp::CreationTechNode(arg0, arg1) => Some(h(w
                     .player(arg0 as u32 as usize)
-                    .and_then(|p| p.tech_tree()?.node(class_of(arg1)?.technology()))
+                    .and_then(|p| p.tech_tree()?.node(ClassView::of(t, arg1)?.technology()))
                     .map(|n| n.handle()))),
                 WorldOp::CreationTechKind(arg0, arg1) => Some(
                     w.player(arg0 as u32 as usize)
-                        .and_then(|p| p.tech_tree()?.node(class_of(arg1)?.technology())?.data())
+                        .and_then(|p| p.tech_tree()?.node(ClassView::of(t, arg1)?.technology())?.data())
                         .map_or(0, |d| d.mKind as i64),
                 ),
                 WorldOp::AttributeCheck => Some(object(ctx_host.object as u64)?.mHasAttributeCheck as i64),
@@ -546,7 +501,7 @@ fn answer_from(
                     look.change_unit(
                         o.mAttribute,
                         o.mIsAttributePercent,
-                        arg0 as u64,
+                        arg0,
                         o.mAttributeMin as i32,
                         o.mAttributeMax,
                         random,
@@ -580,9 +535,9 @@ fn answer_from(
                     put_rec(w.physics()?, |f| f.mTimeOfDayRuns = arg0 != 0);
                     Some(0)
                 }
-                WorldOp::SoundLocal(arg0) => b(by(arg0 as u64)
-                    .and_then(|u| u.player())
-                    .is_some_and(|p| p.id() == w.current_player_index() as u32)),
+                WorldOp::SoundLocal(arg0) => {
+                    b(by(arg0).and_then(|u| u.player()).is_some_and(|p| p.id() == w.current_player_index() as u32))
+                }
                 // the effect run's texts' (effect_text.rs)
                 WorldOp::UnitId(arg0) => Some(by(arg0).map_or(0, |u| u.id() as i64)),
                 // the effect run's single statements' (world_compose.rs; units by id, players by index)
@@ -594,67 +549,6 @@ fn answer_from(
                 }
                 WorldOp::TileExists(arg0, arg1) => b(tile(arg0, arg1).is_some()),
                 WorldOp::EnvExists => b(!rec(w.fields(), |f| f.mEnvironmentManager).is_null()),
-                // computer player arg0's record (player/tech round 11: EEComputerPlayer is a player with the cp records
-                // after it, cp fields.rs): the scenario's AI writes, toggles and favourite types, its next attack now
-                WorldOp::AiFields(arg0) => {
-                    let cp = player(arg0)?.player().computer.as_deref()?;
-                    Some(core::ptr::from_ref(&cp.fields) as usize as i64)
-                }
-                #[cfg(not(test))]
-                WorldOp::AiNextAttackNow(arg0) => {
-                    let (p, now) = (player(arg0)?.handle(), w.game_time() as u32);
-                    crate::cp::player_game::ee_cp_pl_set_next_attack_time(p, now);
-                    Some(0)
-                }
-                WorldOp::AiSetActive(arg0, arg1)
-                | WorldOp::AiSetCheating(arg0, arg1)
-                | WorldOp::AiSetAttack(arg0, arg1)
-                | WorldOp::AiSetDefense(arg0, arg1)
-                | WorldOp::AiSetBuilding(arg0, arg1)
-                | WorldOp::AiSetExploration(arg0, arg1)
-                | WorldOp::AiIgnoreOthers(arg0, arg1)
-                | WorldOp::AiSetGathering(arg0, arg1)
-                | WorldOp::AiFavoriteAir(arg0, arg1)
-                | WorldOp::AiFavoriteLand(arg0, arg1)
-                | WorldOp::AiFavoriteSea(arg0, arg1) => {
-                    let pl = player(arg0)?;
-                    let pl_handle = pl.handle();
-                    let on = arg1 != 0;
-
-                    #[cfg(not(test))]
-                    if matches!(op, WorldOp::AiSetActive(..)) {
-                        crate::cp::player_game::ee_cp_pl_set_active(pl_handle, on);
-                        return Some(0);
-                    }
-                    write_world(|w| {
-                        if let Some(cp) = w
-                            .player_id_of_addr(pl_handle as usize)
-                            .and_then(|id| w.player_mut(id))
-                            .and_then(|p| p.computer.as_deref_mut())
-                        {
-                            let c = &mut cp.fields;
-                            match op {
-                                WorldOp::AiSetActive(..) => {}
-                                WorldOp::AiSetCheating(..) => c.mIsCheating = on,
-                                WorldOp::AiSetAttack(..) => c.mCanAttack = on,
-                                WorldOp::AiSetDefense(..) => c.mCanDefend = on,
-                                WorldOp::AiSetBuilding(..) => c.mCanBuild = on,
-                                WorldOp::AiSetExploration(..) => c.mCanExplore = on,
-                                WorldOp::AiIgnoreOthers(..) => c.mIgnoreOthers = on,
-                                WorldOp::AiSetGathering(..) => c.mCanGather = on,
-                                _ => {
-                                    let v = arg1 as u32;
-                                    match op {
-                                        WorldOp::AiFavoriteAir(..) => c.mFavoriteAirType = v,
-                                        WorldOp::AiFavoriteLand(..) => c.mFavoriteLandType = v,
-                                        _ => c.mFavoriteSeaType = v,
-                                    }
-                                }
-                            }
-                        }
-                    });
-                    Some(0)
-                }
                 WorldOp::ApplyTileHeight(arg0, arg1) | WorldOp::TileGetHeight(arg0, arg1) => {
                     Some(bits(tile(arg0, arg1)?.height()))
                 }
@@ -717,9 +611,11 @@ fn answer_from(
                 WorldOp::ApplyTechKind(arg0) => {
                     Some(effect_node(arg0).and_then(|n| n.data()).map_or(0, |d| d.mKind as i64))
                 }
-                WorldOp::TreeEndEpoch(arg0) => {
-                    Some(player(arg0).and_then(|p| p.tech_tree()).map_or(0, |k| k.with_fields(|f| f.mEndEpoch) as i64))
-                }
+                WorldOp::TreeEndEpoch(arg0) => Some(
+                    player(i64::from(arg0))
+                        .and_then(|p| p.tech_tree())
+                        .map_or(0, |k| k.with_fields(|f| f.mEndEpoch) as i64),
+                ),
                 WorldOp::EpochCount => Some(epoch_count()),
                 WorldOp::TechEpochZero(arg0) => Some(effect_node(arg0)?.update(|f| {
                     f.mEpoch = 0;
@@ -736,7 +632,7 @@ fn answer_from(
                     f.mIsUnitMediaLoaded = true;
                     true
                 })),
-                WorldOp::TreeWondersZero(arg0) => Some(player(arg0)?.tech_tree()?.update(|f| {
+                WorldOp::TreeWondersZero(arg0) => Some(player(i64::from(arg0))?.tech_tree()?.update(|f| {
                     f.mEpochsBeforeWonders = 0;
                     0i64
                 })),
@@ -850,7 +746,7 @@ fn answer_from(
                     by(arg0)
                         .map_or(-1, |u| u.id() as i64 | ((u.class().map_or(0, |k| k.unit_type()) as u32 as i64) << 32)),
                 ),
-                WorldOp::Tile(arg0, arg1) => Some(h(tile(i64::from(arg0), i64::from(arg1)).map(|k| k.handle()))),
+                WorldOp::Tile(arg0, arg1) => Some(h(tile(arg0, arg1).map(|k| k.handle()))),
                 WorldOp::TileTerrain(arg0) => Some(tile_of(arg0).map_or(0, |k| k.terrain_type())),
                 WorldOp::UnitVariable(arg0) => {
                     Some(context_complex().and_then(|c| c.unit_variables().get(arg0 as usize).copied()).unwrap_or(0))
@@ -1349,7 +1245,7 @@ fn effect_camera_op(op: WorldOp) -> Option<(u32, i64)> {
         WorldOp::CameraReset => (EE_SCENARIO_CAMERA_RESET_PATH, 0),
         WorldOp::CameraTurnReset => (EE_SCENARIO_CAMERA_TURN_RESET, 0),
         WorldOp::CameraMode => (EE_SCENARIO_CAMERA_SET_MODE, 3),
-        WorldOp::CameraSetZoom(a) => (EE_SCENARIO_CAMERA_SET_ZOOM, a),
+        WorldOp::CameraSetZoom(level) => (EE_SCENARIO_CAMERA_SET_ZOOM, bits(level)),
         _ => return None,
     })
 }
@@ -1377,7 +1273,11 @@ pub(super) fn copy_selection(index: u32) {
         })
     });
     if let Some((selected, active)) = groups {
-        crate::units::group_host::ee_units_group_with(selected.cast(), 2, active.cast());
+        crate::units::group_obj::copy_selection(
+            &mut crate::units::group_host::GameGroups,
+            selected.cast(),
+            active.cast(),
+        );
     }
 }
 #[cfg(test)]

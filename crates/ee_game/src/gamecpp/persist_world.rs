@@ -15,6 +15,7 @@ use std::ffi::c_void;
 
 use ee_base::fs::CppFile;
 use ee_sim::ai::next_game::schedule;
+use ee_sim::app::active::StepList;
 use ee_sim::app::active_ffi::{active_list, active_set_list, ee_app_active_set};
 use ee_sim::astar::cm_file::ee_astar_cm_load_regions;
 use ee_sim::astar::cm_io;
@@ -482,26 +483,26 @@ impl WorldHost for PwCtx {
             0
         }
     }
-    fn step_list(&self, list: u32) -> Vec<u64> {
+    fn step_list(&self, list: StepList) -> Vec<u64> {
         active_list(list).into_iter().map(|id| crate::rts::units::ee_rts_unit_resolve(id) as u64).collect()
     }
-    fn set_step_list(&mut self, list: u32, units: &[u64]) {
+    fn set_step_list(&mut self, list: StepList, units: &[u64]) {
         let ids: Vec<_> = units.iter().map(|&u| super::unit_id(u as P) as u32).collect();
         active_set_list(list, &ids);
     }
     // The stepped list holds a second reference. Pending changes hold just one.
-    fn drop_step(&mut self, list: u32, unit: u64) {
+    fn drop_step(&mut self, list: StepList, unit: u64) {
         let cx = unit as P;
         super::unit_dereference(cx);
-        if list == 0 {
+        if list == StepList::Update {
             super::unit_dereference(cx);
             ee_app_active_set(unit_id(cx), false);
         }
     }
-    fn add_step(&mut self, list: u32, unit: u64) {
+    fn add_step(&mut self, list: StepList, unit: u64) {
         let cx = unit as P;
         super::unit_reference(cx);
-        if list == 0 {
+        if list == StepList::Update {
             super::unit_reference(cx);
             ee_app_active_set(unit_id(cx), true);
         }

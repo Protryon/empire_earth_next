@@ -4,7 +4,7 @@
 // c_long/c_ulong are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::scenario::attribute::{EE_SCENARIO_OF_STATS, EE_SCENARIO_UNIT_VARIABLE};
+use crate::scenario::attribute::UnitField;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::placement::TileQuery;
 use crate::scenario::world_route::WorldOp;
@@ -80,17 +80,8 @@ pub fn compose(w: &mut dyn FnMut(WorldOp) -> i64, op: ScenarioRead) -> Option<i6
             let other = x(WorldOp::ObjectUnit(b as u32)) as u64;
             x(WorldOp::NearestTile(unit, other))
         }
-        ScenarioRead::UnitField(a) => {
-            let a = i64::from(a);
-            // the members no record holds (unit_views.rs answers the rest): the unit variables, else the scale
-            let field = if a >= EE_SCENARIO_OF_STATS as i64 { a - EE_SCENARIO_OF_STATS as i64 } else { a };
-            let variable = EE_SCENARIO_UNIT_VARIABLE as i64;
-            if (variable..variable + 3).contains(&field) {
-                x(WorldOp::UnitVariable(field - variable))
-            } else {
-                x(WorldOp::UnitScale)
-            }
-        }
+        ScenarioRead::UnitField(UnitField::Variable(index)) => x(WorldOp::UnitVariable(index)),
+        ScenarioRead::UnitField(_) => x(WorldOp::UnitScale),
         ScenarioRead::UnitPreviousTile => pack(x(WorldOp::PreviousX) as i32, x(WorldOp::PreviousY) as i32),
         _ => return None,
     })
@@ -307,8 +298,8 @@ mod tests {
             Trace::UnitScale => Some(99),
             _ => None,
         };
-        assert_eq!(run(ScenarioRead::UnitField(17), &field).0, Some(11));
-        assert_eq!(run(ScenarioRead::UnitField(118), &field).0, Some(12));
-        assert_eq!(run(ScenarioRead::UnitField(19), &field).0, Some(99));
+        assert_eq!(run(ScenarioRead::UnitField(UnitField::Variable(1)), &field).0, Some(11));
+        assert_eq!(run(ScenarioRead::UnitField(UnitField::Variable(2)), &field).0, Some(12));
+        assert_eq!(run(ScenarioRead::UnitField(UnitField::Scale), &field).0, Some(99));
     }
 }

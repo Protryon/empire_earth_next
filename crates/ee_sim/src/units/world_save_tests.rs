@@ -115,21 +115,21 @@ impl WorldHost for World {
             0
         }
     }
-    fn step_list(&self, list: u32) -> Vec<u64> {
+    fn step_list(&self, list: StepList) -> Vec<u64> {
         self.steps[list as usize].clone()
     }
-    fn set_step_list(&mut self, list: u32, order: &[u64]) {
+    fn set_step_list(&mut self, list: StepList, order: &[u64]) {
         self.steps[list as usize] = order.to_vec();
     }
-    fn drop_step(&mut self, list: u32, u: u64) {
-        *self.refs.entry(u).or_default() -= if list == 0 { 2 } else { 1 };
-        if list == 0 {
+    fn drop_step(&mut self, list: StepList, u: u64) {
+        *self.refs.entry(u).or_default() -= if list == StepList::Update { 2 } else { 1 };
+        if list == StepList::Update {
             self.active.retain(|&x| x != u);
         }
     }
-    fn add_step(&mut self, list: u32, u: u64) {
-        *self.refs.entry(u).or_default() += if list == 0 { 2 } else { 1 };
-        if list == 0 {
+    fn add_step(&mut self, list: StepList, u: u64) {
+        *self.refs.entry(u).or_default() += if list == StepList::Update { 2 } else { 1 };
+        if list == StepList::Update {
             self.active.push(u);
         }
     }

@@ -65,7 +65,30 @@ pub struct EeScenarioRunLists {
     pub node_ids: Vec<i32>,
     pub calamities: Vec<i32>,
     pub tiles: Vec<[i32; 2]>,
-    pub camera_key: Option<crate::scenario::store::ScenarioCameraKey>,
+    camera_keys: Vec<Option<crate::scenario::store::ScenarioCameraKey>>,
+}
+
+impl EeScenarioRunLists {
+    /// One-based run-local keys keep a nested effect from aliasing its caller's
+    /// transformation. Finishing a key releases its storage even on early exit
+    /// when the entire run is dropped.
+    pub fn new_camera_key(&mut self) -> usize {
+        self.camera_keys.push(Some(Default::default()));
+        self.camera_keys.len()
+    }
+
+    pub fn camera_key(&mut self, slot: usize) -> Option<&mut crate::scenario::store::ScenarioCameraKey> {
+        self.camera_keys.get_mut(slot.checked_sub(1)?)?.as_mut()
+    }
+
+    pub fn free_camera_key(&mut self, slot: usize) {
+        if let Some(key) = slot.checked_sub(1).and_then(|i| self.camera_keys.get_mut(i)) {
+            *key = None;
+        }
+        while self.camera_keys.last().is_some_and(Option::is_none) {
+            self.camera_keys.pop();
+        }
+    }
 }
 
 impl EeScenarioRunState {
@@ -182,9 +205,9 @@ pub fn op(
     match op {
         WorldOp::LocationX => return Some(bits(s.mCreateLocation.x)),
         WorldOp::LocationY => return Some(bits(s.mCreateLocation.y)),
-        WorldOp::LocationSet(arg0, arg1) => s.mCreateLocation = Ge2DPoint { x: float(arg0), y: float(arg1) },
-        WorldOp::TFrom(arg0) => s.mCreateTransform = location(op, arg0)?,
-        WorldOp::PlaceSet(arg0, arg1) => s.mPlace = Ge2DPoint { x: float(arg0), y: float(arg1) },
+        WorldOp::LocationSet(x, y) => s.mCreateLocation = Ge2DPoint { x, y },
+        WorldOp::TFrom(handle) => s.mCreateTransform = location(op, handle as i64)?,
+        WorldOp::PlaceSet(arg0, arg1) => s.mPlace = Ge2DPoint { x: arg0, y: arg1 },
         WorldOp::PlaceX => return Some(bits(s.mPlace.x)),
         WorldOp::PlaceY => return Some(bits(s.mPlace.y)),
         WorldOp::FaceFromUnit(arg0) => s.mFace = location(op, arg0)?,
@@ -192,7 +215,7 @@ pub fn op(
             let [x, y, z] = position(&s.mFace);
             s.mFacePoint = Ge3DPoint { x, y, z };
         }
-        WorldOp::PointSet(arg0, arg1, arg2) => s.mPoint = Ge3DPoint { x: float(arg0), y: float(arg1), z: float(arg2) },
+        WorldOp::PointSet(x, y, z) => s.mPoint = Ge3DPoint { x, y, z },
         WorldOp::TFromUnit(arg0) => s.mTransformation = location(op, arg0)?,
         WorldOp::TSetX(arg0) => s.mTransformation.m[0][3] = float(arg0),
         WorldOp::TSetY(arg0) => s.mTransformation.m[1][3] = float(arg0),
@@ -209,9 +232,9 @@ pub fn op(
                 row[3] = v;
             }
         }
-        WorldOp::CameraPoint(arg0, arg1, arg2, arg3) => {
-            let p = Ge3DPoint { x: float(arg1), y: float(arg2), z: float(arg3) };
-            if arg0 != 0 {
+        WorldOp::CameraPoint(is_start, x, y, z) => {
+            let p = Ge3DPoint { x, y, z };
+            if is_start {
                 s.mStart = p;
             } else {
                 s.mEnd = p;
@@ -236,7 +259,7 @@ mod tests {
         t.m[2][3] = 6.0;
         let mut loc = |_: WorldOp, id: i64| (id == 7).then_some(t);
         let mut run = |s: &mut EeScenarioRunState, o| op(s, o, &mut loc);
-        assert_eq!(run(&mut s, WorldOp::PlaceSet(bits(1.5), bits(2.5))), Some(0));
+        assert_eq!(run(&mut s, WorldOp::PlaceSet(1.5, 2.5)), Some(0));
         assert_eq!(run(&mut s, WorldOp::PlaceY), Some(bits(2.5)));
         assert_eq!(run(&mut s, WorldOp::TFromUnit(8)), None);
         assert_eq!(run(&mut s, WorldOp::TFromUnit(7)), Some(0));
@@ -247,10 +270,10 @@ mod tests {
         assert_eq!(run(&mut s, WorldOp::FaceFromUnit(7)), Some(0));
         assert_eq!(run(&mut s, WorldOp::FacePoint), Some(0));
         assert_eq!(s.mFacePoint, Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 });
-        run(&mut s, WorldOp::CameraPoint(1, bits(1.0), bits(2.0), bits(3.0)));
-        run(&mut s, WorldOp::CameraPoint(0, bits(4.0), bits(5.0), bits(6.0)));
+        run(&mut s, WorldOp::CameraPoint(true, 1.0, 2.0, 3.0));
+        run(&mut s, WorldOp::CameraPoint(false, 4.0, 5.0, 6.0));
         assert_eq!((s.mStart.z, s.mEnd.x), (3.0, 4.0));
-        run(&mut s, WorldOp::LocationSet(bits(0.5), bits(0.25)));
+        run(&mut s, WorldOp::LocationSet(0.5, 0.25));
         assert_eq!(run(&mut s, WorldOp::LocationX), Some(bits(0.5)));
         assert_eq!(run(&mut s, WorldOp::GroundIdentity), Some(0));
         assert_eq!(s.mGround, GeTransformation::IDENTITY);
@@ -262,15 +285,21 @@ mod tests {
 #[test]
 fn nested_effects_stage_independent_camera_keys() {
     let mut outer = EeScenarioRunState::default();
-    let key = outer.lists().camera_key.insert(Default::default());
+    let slot = outer.lists().new_camera_key();
+    let key = outer.lists().camera_key(slot).unwrap();
     key.rate = 0.125;
     key.offset_turn.set_orientation(ee_base::math::transform::RotationOrder::Ypr, 0.5, 0., 0.);
     let expected = *key;
     assert_eq!(expected.view_turn, GeTransformation::IDENTITY);
     assert_ne!(expected.offset_turn, expected.view_turn);
     let mut inner = EeScenarioRunState::default();
-    assert!(inner.lists().camera_key.is_none());
-    inner.lists().camera_key.insert(Default::default()).changed = true;
-    assert!(inner.lists().camera_key.take().unwrap().changed);
-    assert_eq!(outer.lists().camera_key.take(), Some(expected));
+    assert!(inner.lists().camera_key(slot).is_none());
+    let second = outer.lists().new_camera_key();
+    outer.lists().camera_key(second).unwrap().changed = true;
+    assert_eq!(outer.lists().camera_key(slot).copied(), Some(expected));
+    outer.lists().free_camera_key(slot);
+    assert!(outer.lists().camera_key(slot).is_none());
+    assert!(outer.lists().camera_key(second).unwrap().changed);
+    outer.lists().free_camera_key(second);
+    assert!(outer.lists().camera_keys.is_empty());
 }

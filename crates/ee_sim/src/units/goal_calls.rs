@@ -135,15 +135,14 @@ pub fn ee_units_location_goal_of(goal: u64) -> EeUnitsLocationGoal {
     crate::units::location::get(goal)
 }
 
-/// `SetUseGroupMovement(value)` (`which` 0) or `SetGroupPathState(value)` (1).
-pub fn ee_units_location_goal_set_group(goal: u64, which: i32, value: u8) {
-    let mut r = crate::units::location::get(goal);
-    if which == 0 {
-        r.group_movement = value != 0;
-    } else {
-        r.group_path_state = value;
-    }
-    crate::units::location::put(goal, r);
+pub fn set_group_movement(goal: u64, group_movement: bool) {
+    let r = crate::units::location::get(goal);
+    crate::units::location::put(goal, EeUnitsLocationGoal { group_movement, ..r });
+}
+
+pub fn set_group_path_state(goal: u64, group_path_state: u8) {
+    let r = crate::units::location::get(goal);
+    crate::units::location::put(goal, EeUnitsLocationGoal { group_path_state, ..r });
 }
 
 /// `SetLocation(point)`: the record's location.
@@ -364,13 +363,13 @@ mod tests {
             g,
             EeUnitsLocationGoal { location: [1.0, 2.0, 3.0], yaw: 0.5, forced_move: true, ..Default::default() },
         );
-        ee_units_location_goal_set_group(g, 0, 1);
-        ee_units_location_goal_set_group(g, 1, 7);
+        set_group_movement(g, true);
+        set_group_path_state(g, 7);
         ee_units_location_goal_set_point(g, 4.0, 5.0, 6.0);
         let r = ee_units_location_goal_of(g);
         assert_eq!(r.location, [4.0, 5.0, 6.0]);
         assert_eq!((r.yaw, r.forced_move, r.group_movement, r.group_path_state), (0.5, true, true, 7));
-        ee_units_location_goal_set_group(g, 0, 0);
+        set_group_movement(g, false);
         assert!(!ee_units_location_goal_of(g).group_movement);
     }
 
