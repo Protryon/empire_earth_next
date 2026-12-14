@@ -37,13 +37,13 @@ impl UpdateHost for ViewUpdateHost<'_> {
         match code {
             // the unit's path (the paths lane's round 1: waypoints.rs), noted first as the C++ act host noted them
             EE_UNITS_ACT_CANCEL_PATHS | EE_UNITS_ACT_FLY_CHECK_PATH | EE_UNITS_ACT_UNIT_NEXT_WAYPOINT => {
-                crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
+                crate::units::notes::host_op(code, ActionNote::ReleaseHealEffect as i32, a, b);
                 path_act(self.unit, code);
                 return 0;
             }
             // the unit's herd's AttackBack(unit, true) / HandleUnitHit(unit) (ee_cp herd_game.rs; player/tech round 11)
             EE_UNITS_ACT_HERD_ATTACK_BACK | EE_UNITS_ACT_HERD_UNIT_HIT => {
-                crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
+                crate::units::notes::host_op(code, ActionNote::ReleaseHealEffect as i32, a, b);
                 // SAFETY: the update's live complex unit, in a herd (actions.rs `base`)
                 crate::cp::herd_game::unit_herd_act(self.unit, code == EE_UNITS_ACT_HERD_ATTACK_BACK);
                 return 0;
@@ -55,7 +55,7 @@ impl UpdateHost for ViewUpdateHost<'_> {
         }
         // the C++ host's note of every operation (TEST ONLY: USST kinds 12, 13), then its compound cases split into
         // their statements (upd_split.rs), which are not noted
-        crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
+        crate::units::notes::host_op(code, ActionNote::ReleaseHealEffect as i32, a, b);
         if let Some(r) = crate::units::upd_split::split(&mut RawUpdateHost(self.host), code, a) {
             return r;
         }
@@ -247,7 +247,7 @@ impl UnitStore {
         }
         if let Some((code, a, b)) = note {
             let notes = &mut world.unit_diagnostics.notes;
-            if code >= EE_UNITS_ACT_RELEASE_HEAL_EFFECT {
+            if code >= ActionNote::ReleaseHealEffect as i32 {
                 notes.action(code, a, b);
             } else {
                 notes.update(code, a, b);
@@ -352,7 +352,7 @@ pub fn view_act(t: &WorldRead, unit: u64, class_handle: u64, code: i32, a: i64, 
         }
         let Some(class) = class_view(t, class_handle) else { return false };
         let graphic_effect = class.effect_handle(1);
-        crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
+        crate::units::notes::host_op(code, ActionNote::ReleaseHealEffect as i32, a, b);
         effects().create(&EffectRequest {
             graphic_effect,
             place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },

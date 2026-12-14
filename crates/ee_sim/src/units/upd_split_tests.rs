@@ -33,7 +33,7 @@ impl Mock {
 #[test]
 fn other_codes_pass() {
     let mut m = Mock::default();
-    assert_eq!(split(&mut m, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, 0), None);
+    assert_eq!(split(&mut m, ActionNote::ReleaseHealEffect as i32, 0), None);
     assert!(m.log.is_empty());
 }
 

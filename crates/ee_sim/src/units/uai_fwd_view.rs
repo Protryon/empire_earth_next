@@ -13,7 +13,6 @@ use crate::units::audio::{self, Playback};
 use ee_base::math::types::GeTransformation;
 use std::ffi::c_void;
 
-use crate::units::actions::*;
 use crate::units::ai::{EE_UNITS_AI_H_ACTION_CHANGED, EE_UNITS_AI_H_START_ACTION};
 use crate::units::cls_condition::{
     EeUnitsCondIo, EE_UNITS_COND_CAN_BE_ATTACKED, EE_UNITS_COND_CAN_CONVERT, EE_UNITS_COND_DAMAGE_FACTOR,
@@ -31,7 +30,7 @@ use crate::units::uai_cond::{
 use crate::units::upd_entry::EeUnitsUpdateContext;
 use crate::units::upd_split::*;
 
-fn p(h: u64) -> *mut c_void {
+pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
@@ -307,25 +306,6 @@ pub(crate) fn goal_state_call(unit: u64, op: i32) -> i64 {
 pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
     let (class, unit) = (ctx.mClass as usize as u64, ctx.mUnit as usize as u64);
     Some(match code {
-        crate::units::actions::EE_UNITS_ACT_PLACE_TRACK_DECAL => {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            if let Some(request) = crate::units::rec::with_unit_class(unit, |u, c| {
-                let t = &u.physical_model.location;
-                EffectRequest {
-                    graphic_effect: c.links.mBloodStainEffect.raw() as u64,
-                    place: EffectPlace::TrackDecal {
-                        at: ee_base::math::types::Ge3DPoint { x: t.x(), y: t.y(), z: t.z() },
-                        unit_type: c.fields.mUnitType,
-                        heading: [t.m[0][0], t.m[1][0]],
-                    },
-                }
-            })
-            .filter(|r| r.graphic_effect != 0)
-            {
-                effects().create(&request);
-            }
-            0
-        }
         EE_UNITS_UPD_X_QUEUE_TAKEOFF => {
             let airport = a as u64;
             let controller = crate::units::host_fwd::with_unit_and_class(airport, |world, u, class| {
@@ -352,36 +332,11 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             audio::one_shot(a as usize, [fp[0], fp[1], fp[2]]);
             0
         }
-        crate::units::actions::EE_UNITS_ACT_RANDOM_ANIMATION_TIME => {
-            let model = crate::units::host_fwd::unit_stats_model(unit) as u64;
-            let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let hold = crate::units::rec::with_graphic_fields(model, |g| g.mHoldTimes[anim] as i32).unwrap_or(0);
-            let t = crate::units::uc_view::physics_random_range(0, hold) as u32;
-            with_unit_mut(unit, |u| u.complex.mAnimationTime = t);
-            0
-        }
         EE_UNITS_UPD_X_KILL_UNIT => {
             crate::units::player_units::kill_unit(crate::units::rec::unit_player_handle(unit), a as u64, false);
             0
         }
         EE_UNITS_UPD_X_ACTION_CHANGED_OF => action_changed(class_of(a as u64), a as u64),
-        EE_UNITS_ACT_CLOAK_CHAIN => {
-            crate::units::player_rest::game::ee_units_cloak_chain(unit, 1, true);
-            0
-        }
-        EE_UNITS_ACT_MOVE_TO_TILE_CENTRE => {
-            let w = crate::units::uc_create::EE_UNITS_UC_DO_MOVE_TO_TILE_CENTRE;
-            crate::units::uc_create::game::call(w, [class, unit, 0], [0, 0], None, None);
-            0
-        }
-        EE_UNITS_ACT_FLEE => {
-            crate::units::cls_move_host::ee_units_mv_flee(class, unit);
-            0
-        }
-        EE_UNITS_ACT_FIND_PATH => {
-            crate::units::cls_move_host::ee_units_mv_find_path(class, unit);
-            0
-        }
         EE_UNITS_UPD_X_FIND_STORAGE => crate::units::ucn_noted::ee_units_ucn_find_storage(class, unit, a != 0) as i64,
         EE_UNITS_UPD_X_EXITING_PASSENGER => {
             let exiting = with_unit(unit, |u| u.complex.mExitingUnitID as u32).unwrap_or(0);
@@ -405,26 +360,6 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
                     u.complex.mHeight = h;
                 }
             });
-            0
-        }
-        EE_UNITS_ACT_CLASS_ACTION_CHANGED => action_changed(class, unit),
-        EE_UNITS_ACT_HEAL => {
-            crate::units::uc_body::game::ee_units_uc_body(
-                crate::units::uc_body::EE_UNITS_UC_DO_HEAL,
-                p(class),
-                p(unit),
-            );
-            0
-        }
-        EE_UNITS_ACT_HIDE_CONVERSION_EFFECTS => {
-            let w = crate::units::ucp_people::EE_UNITS_UCP_DO_HIDE_CONVERSION;
-            crate::units::ucp_people::game::ee_units_ucp_call(w, p(class), p(unit), 0, 0);
-            0
-        }
-        EE_UNITS_ACT_GOAL_STEP => goal_state_call(unit, crate::units::rust_goal::EE_UNITS_GOAL_STEP),
-        EE_UNITS_ACT_FACE_YAW => i64::from(goal_state_call(unit, crate::units::rust_goal::EE_UNITS_GOAL_FACE_YAW) != 0),
-        EE_UNITS_ACT_NEXT_WAYPOINT => {
-            crate::units::cls_move_host::ee_units_mv_next_waypoint(class, unit);
             0
         }
         // `class->FindTargetNear(unit, mStats->GetLineOfSight(), &healee)`
