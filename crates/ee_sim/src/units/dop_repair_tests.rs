@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 /// `sequences` answer each ask of (op, a, b) in turn.
 #[derive(Default)]
 struct Mock {
+    wonders: Vec<(u64, bool, usize)>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64, i64), i64>,
     sequences: BTreeMap<(i32, u64, i64), Vec<i64>>,
@@ -27,6 +28,12 @@ impl Mock {
     }
     fn asked(&self, op: i32, a: u64, b: i64) -> bool {
         self.log.iter().any(|e| e.0 == op && e.1 == a && e.2 == b)
+    }
+}
+
+impl RepairHost for Mock {
+    fn add_wonder(&mut self, unit: u64, loading: bool) {
+        self.wonders.push((unit, loading, self.log.len()));
     }
 }
 
@@ -219,4 +226,27 @@ fn nested_repairs_commit_only_their_own_kept_entries() {
     assert_eq!(unit.mCargo, [None]);
     assert_eq!(outer.turrets, [1.5]);
     assert!(outer.cargo.is_empty() && outer.research.is_empty());
+}
+
+#[test]
+fn repair_restores_live_built_wonders_and_starts_timers_only_for_old_saves() {
+    for (major, minor, loading) in [(0, 0xe1, false), (0, 0xe2, true), (1, 0, true)] {
+        let mut h = classed()
+            .answer(EE_UNITS_DOP_OWN_TECH_NODE, 0, 0, 9)
+            .answer(EE_UNITS_DOP_NODE_KIND, 9, 0, NODE_KIND_WONDER)
+            .answer(EE_UNITS_DOP_IS_BUILT, 0, 0, 1);
+        repair_pointers(&mut h, 1, major, minor);
+        let idx = h.ops().iter().position(|&op| op == EE_UNITS_DOP_IS_BUILT).unwrap() + 1;
+        assert_eq!(h.wonders, [(1, loading, idx)]);
+        assert_eq!(h.log[idx].0, EE_UNITS_DOP_SET_HERD);
+    }
+    for (hp, built) in [(0, 1), (1, 0)] {
+        let mut h = classed()
+            .answer(EE_UNITS_DOP_OWN_TECH_NODE, 0, 0, 9)
+            .answer(EE_UNITS_DOP_NODE_KIND, 9, 0, NODE_KIND_WONDER)
+            .answer(EE_UNITS_DOP_HIT_POINTS, 0, 0, hp)
+            .answer(EE_UNITS_DOP_IS_BUILT, 0, 0, built);
+        repair_pointers(&mut h, 1, 1, 0);
+        assert!(h.wonders.is_empty());
+    }
 }

@@ -7,7 +7,7 @@
 //!
 //! The live state's values are kept in a Rust allocation that the host hands to `EEAfterLoad` (a shared pointer
 //! whose deleter is [`ee_units_unit_live_free`]); at the loaded game's first tick [`ee_units_unit_live_apply`] puts
-//! them back through `ee_units_dop_host` (EEComplexDoppelganger.cpp) while the unit is still the world's of its id.
+//! them back through the repair host while the unit still owns its world ID.
 
 #![allow(clippy::unnecessary_cast)]
 
@@ -56,7 +56,7 @@ pub const EE_UNITS_UNIT_LOAD_SET_CONTACTS_BEGIN: u32 = 37;
 /// `sLoadedContacts.back().second.push_back(io.i)`
 pub const EE_UNITS_UNIT_LOAD_SET_CONTACT_ID: u32 = 38;
 
-// ---- the live state's statements at the first tick (`ee_units_dop_host`, after dop_repair.rs's)
+// ---- the live state's statements at the first tick
 /// `static_cast<RTSUnit*>(this) == gWorld.GetUnit(b)`
 pub const EE_UNITS_DOP_IS_WORLD_UNIT: i32 = 200;
 /// `mAnimationFraction = the float of the bits b`

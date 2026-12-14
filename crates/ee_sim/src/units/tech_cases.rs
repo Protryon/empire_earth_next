@@ -264,7 +264,7 @@ pub(crate) fn uca(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     })
 }
 
-/// The doppelganger host's statement `op` (EEComplexDoppelganger.cpp `ee_units_dop_host`).
+/// Technology operations during doppelganger repair.
 pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
     use crate::units::dop_repair::{
         EE_UNITS_DOP_NODE_CLASS_MISSING, EE_UNITS_DOP_NODE_DISALLOW, EE_UNITS_DOP_NODE_KIND, EE_UNITS_DOP_TECH_NODE,

@@ -1,10 +1,6 @@
-//! The unit hosts' statements that were one call of a unit or class member whose body is Rust (the units' lane,
-//! round 17): `ee_units_eu_host`'s and `ee_units_cu_host`'s (EEUnit.cpp, EEComplexUnit.cpp) member calls answered
-//! here with the Rust entry point the member called, before the C++ host is asked; their cases left the hosts'
-//! switches. A virtual member is dispatched on the unit's object kind (`EEUnit` or `EEComplexUnit`, the only two
-//! unit classes), as its vtable would. Also the reference counts (`UReferenceCounter::mReferenceCount`, the unit
-//! head's counter) and the out-of-synch dump's lines that only print a value Rust has (written to the dump's `FILE*`
-//! with the C format's text).
+//! Simple and complex units forward member calls directly to the Rust implementation.
+//! The unit's object kind selects the implementation of virtual calls. This module also
+//! manages arena holder counts and writes unit values to the out-of-sync dump.
 
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
@@ -88,6 +84,23 @@ pub(crate) fn release_unit_ref(unit: u64) {
 /// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
 pub fn unit_dereference(unit: u64) {
     release_unit_ref(unit);
+}
+
+/// Finish the simple unit destructor. Keep the record visible for verification
+/// and store removal, but do not retain a unit borrow across either call.
+pub(super) fn retire_simple_unit(unit: u64) {
+    let Some((id, valid)) = with_unit_id_mut(unit, |units, id| {
+        let record = units.get_mut(id).expect("live unit");
+        record.rts.mObjectKind.mValue = 0;
+        (id, record.rts.mIsValid)
+    }) else {
+        return;
+    };
+    if valid {
+        ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
+    }
+    crate::units::us_fill::game::ee_units_store_remove_object(unit);
+    drop(with_units_mut(|units| crate::units::eu_more::unlink_unit(units, id)));
 }
 
 /// Sets the arena holder count of `unit` to `value`, returning `true` if `unit` is in the arena.
@@ -275,8 +288,7 @@ fn scenario_game() -> i64 {
     i64::from(crate::world::view::world_options(false).mIsScenarioGame)
 }
 
-/// The answer of `ee_units_eu_host`'s (EEUnit.cpp) statement `op` when its member's body is Rust (None: the game's
-/// host answers it).
+/// Forward one unit member call, leaving direct record operations to the unit views.
 ///
 /// # Safety
 /// As the host's: `unit` a live `EEUnit` (or the unit being made: none of these runs on one), `a` the statement's

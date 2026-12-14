@@ -1,7 +1,6 @@
 //! More of `EEUnit`'s bodies over its C++ statements (the units' lane, round 8; were EEUnit.cpp): `Remove`,
-//! `CopyFrom`, both `Init`s, `ResetEEUnit`, `LoadMedia`, `RegrowForest` and `EEComplexUnit::SetLastAttacker`. Every
-//! C++ statement of the originals is one operation of [`EumHost::eum`] (`ee_units_eu_host` since units round 14, EEUnit.cpp; from 200),
-//! asked in the original's order.
+//! `CopyFrom`, both `Init`s, `ResetEEUnit`, `LoadMedia`, `RegrowForest` and `EEComplexUnit::SetLastAttacker`. The
+//! operations of [`EumHost`] run in the original order.
 //!
 //! Determinism: `CopyFrom`'s health fraction is the original's `float` expression and `UMFloatToLong` (`lrintf`);
 //! `RegrowForest`'s draws are the host's `GetRandom`s in the original's order, the renewal time a wrapping `long` sum.
@@ -114,8 +113,6 @@ pub const EE_UNITS_EUM_SET_INVALID: i32 = 4014;
 pub const EE_UNITS_EUM_FREE_NODE: i32 = 4015;
 /// `mReferenceCount = 0`
 pub const EE_UNITS_EUM_ZERO_REFERENCES: i32 = 4016;
-/// `delete this`
-pub const EE_UNITS_EUM_DELETE: i32 = 4017;
 
 /// `mObjectKind.mValue = b`
 pub const EE_UNITS_EUM_SET_OBJECT_KIND: i32 = 4018;
@@ -166,9 +163,9 @@ pub fn clear<H: EumHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `EEUnit::LastDereference()`: the node freed and the unit deleted.
 pub fn last_dereference<H: EumHost + ?Sized>(h: &mut H, unit: u64) {
-    for op in [EE_UNITS_EUM_FREE_NODE, EE_UNITS_EUM_ZERO_REFERENCES, EE_UNITS_EUM_DELETE] {
-        h.eum(op, unit, 0, 0, 0);
-    }
+    h.eum(EE_UNITS_EUM_FREE_NODE, unit, 0, 0, 0);
+    h.eum(EE_UNITS_EUM_ZERO_REFERENCES, unit, 0, 0, 0);
+    h.delete_unit(unit);
 }
 
 // ---- the bodies (`ee_units_eu_more`'s `what`)
@@ -188,6 +185,9 @@ pub const EE_UNITS_EUM_DO_DESTROY: i32 = 13;
 
 /// The C++ statements of the bodies.
 pub trait EumHost {
+    /// Destroy and unlink a simple unit at its last reference.
+    fn delete_unit(&mut self, unit: u64);
+
     /// one statement (`EE_UNITS_EUM_*`) on the unit `unit`
     fn eum(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64;
 }
@@ -361,6 +361,18 @@ pub fn run<H: EumHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: u64, b: i64,
     }
 }
 
+/// Detach only the generation that reached its last reference. Return the entry
+/// so dropping its owned fields runs after releasing the arena borrow.
+pub(super) fn unlink_unit(
+    units: &mut crate::world::unit::Units,
+    id: crate::ids::UnitId,
+) -> Option<crate::world::unit::UnitEntry> {
+    let unit = units.get_mut(id)?;
+    unit.rts.mTileNode = None;
+    unit.tile_node = None;
+    units.remove(id)
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -370,6 +382,13 @@ pub mod game {
     pub(crate) struct Game;
 
     impl EumHost for Game {
+        fn delete_unit(&mut self, unit: u64) {
+            if unit != 0 {
+                destroy(self, unit);
+                crate::units::cu_fwd_view::retire_simple_unit(unit);
+            }
+        }
+
         fn eum(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
             if let Some(v) = crate::units::player_upgrades::eum(op, unit, a) {
                 return v;
@@ -378,11 +397,7 @@ pub mod game {
             if let Some(v) = unsafe { crate::units::cu_fwd_view::eu_fwd(op, unit, a, b, c) } {
                 return v;
             }
-            if let Some(v) = crate::units::cu_view::eum_view(op, unit, a, b) {
-                return v;
-            }
-            // the unit host (EEUnit.cpp; units round 14: was ee_units_eum_host)
-            (crate::host::game().ee_units_eu_host)(op, unit)
+            crate::units::cu_view::eum_view(op, unit, a, b).unwrap_or(0)
         }
     }
 
@@ -401,12 +416,7 @@ pub mod game {
     /// # Safety
     /// `unit` is a live `EEUnit` (or the unit being made), on the simulation thread.
     pub fn ee_units_eu_more(what: i32, unit: *mut c_void, a: *mut c_void, b: i64, c: i64) {
-        if what == EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX {
-            crate::units::rec::with_unit_mut(unit as usize as u64, |u| {
-                crate::world::unit_arrays::clear(&mut u.complex);
-            });
-        }
-        run(&mut Game, what, unit as usize as u64, a as usize as u64, b, c)
+        run_eu_more(what, unit as usize as u64, (a as usize as u64, b, c))
     }
 }
 
