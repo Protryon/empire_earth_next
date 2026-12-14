@@ -4,6 +4,9 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c, d, e), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    cargo: Vec<u64>,
+    emptied: Vec<u64>,
+    effects: Vec<(u64, GraphicEffectHandle)>,
     classes: BTreeMap<u64, ClassSummary>,
     class_ids: BTreeMap<i64, u64>,
     unit_classes: BTreeMap<u64, u64>,
@@ -126,6 +129,20 @@ impl ConstructionHost for Mock {
 }
 
 impl UbHost for Mock {
+    fn unload_last(&mut self, container: u64) -> Option<u64> {
+        assert_eq!(container, UNIT);
+        self.cargo.pop()
+    }
+    fn clear_garrison(&mut self, unit: u64) {
+        self.emptied.push(unit);
+    }
+    fn damage_threshold(&self, effect: GraphicEffectHandle) -> f32 {
+        assert_eq!(effect.raw(), 81);
+        0.5
+    }
+    fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
+        self.effects.push((unit, effect))
+    }
     fn unit_class(&self, unit: u64) -> ClassSummary {
         self.class(*self.unit_classes.get(&unit).unwrap_or(&0))
     }
@@ -567,12 +584,32 @@ fn an_upgrade_splits_into_its_category_and_level() {
 
 #[test]
 fn passengers_transfer_last_first_with_the_receiving_player() {
-    let mut host = Mock::default()
-        .answer(EE_UNITS_UB_PLAYER_OF, NEW_UNIT, PLAYER as i64)
-        .sequence(EE_UNITS_UB_NUM_CARGO, UNIT, &[2, 2, 2, 1, 1, 0])
-        .answer_c(EE_UNITS_UB_UNLOAD_CARGO_AT, 1, 75)
-        .answer_c(EE_UNITS_UB_UNLOAD_CARGO_AT, 0, 47);
+    let mut host = Mock::default().answer(EE_UNITS_UB_PLAYER_OF, NEW_UNIT, PLAYER as i64);
+    host.cargo = vec![47, 75];
     let mut transfers = Vec::new();
     move_passengers(&mut host, NEW_UNIT, UNIT, |_, passenger, player| transfers.push((passenger, player)));
     assert_eq!(transfers, [(75, PLAYER), (47, PLAYER)]);
+}
+
+#[test]
+fn replacement_uses_old_damage_threshold_and_new_effect_only_when_built() {
+    let mut h = Mock::default()
+        .with_unit_class(UNIT, CLASS)
+        .with_unit_class(NEW_UNIT, 32)
+        .with_class(ClassSummary {
+            handle: CLASS,
+            damage_effect: GraphicEffectHandle::from_raw(81),
+            ..Default::default()
+        })
+        .with_class(ClassSummary {
+            handle: 32,
+            damage_effect: GraphicEffectHandle::from_raw(82),
+            ..Default::default()
+        });
+    damage_effect(&mut h, UNIT, NEW_UNIT, UNIT, 0.1);
+    h = h.answer(EE_UNITS_UB_IS_BUILT, UNIT, 1);
+    damage_effect(&mut h, UNIT, NEW_UNIT, UNIT, 0.5);
+    assert!(h.effects.is_empty());
+    damage_effect(&mut h, UNIT, NEW_UNIT, UNIT, 0.49);
+    assert_eq!(h.effects, [(NEW_UNIT, GraphicEffectHandle::from_raw(82))]);
 }

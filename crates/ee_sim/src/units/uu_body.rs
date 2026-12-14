@@ -13,6 +13,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::uu_note::Note;
+use crate::world::unit_class_fields::GraphicEffectHandle;
 
 // ---- the statements (`op`; the answer)
 /// `gWorld.mPlayers[c]`
@@ -35,8 +36,6 @@ pub const EE_UNITS_UB_SET_CLASS_MEDIA: i32 = 32;
 pub const EE_UNITS_UB_UNLOAD_CLASS_MEDIA: i32 = 33;
 /// unit `a`'s `GetComplexUnit()`
 pub const EE_UNITS_UB_COMPLEX_OF: i32 = 34;
-/// complex unit `a`'s `ClearGarrison()`
-pub const EE_UNITS_UB_CLEAR_GARRISON: i32 = 35;
 /// complex unit `a`'s `StartAction(c)`
 pub const EE_UNITS_UB_START_ACTION: i32 = 39;
 /// complex unit `a`'s `GetBuildQueueSize()`
@@ -69,10 +68,6 @@ pub const EE_UNITS_UB_ADD_DEAD_STATISTIC: i32 = 56;
 pub const EE_UNITS_UB_UNIT_STATS_LOWER: i32 = 57;
 /// unit `a`'s `GetPlayer()->mSavedGroups.Reset(c, 1)`
 pub const EE_UNITS_UB_UNIT_STATS_RESET: i32 = 58;
-/// the bits of class `a`'s `mDamageEffect->mParam2`
-pub const EE_UNITS_UB_DAMAGE_PARAM2: i32 = 60;
-/// `gWorld.GetEffectManager()->CreateUnitEffect(complex a, its class's mDamageEffect, NULL, 0, 0, 0)`
-pub const EE_UNITS_UB_CREATE_DAMAGE_EFFECT: i32 = 61;
 /// unit `a`'s `GetTileX()`
 pub const EE_UNITS_UB_TILE_X: i32 = 62;
 /// unit `a`'s `GetTileY()`
@@ -248,14 +243,6 @@ pub const EE_UNITS_UB_PENDING_UNIT: i32 = 163;
 /// `gWorld.mNumPlayers`
 pub const EE_UNITS_UB_NUM_PLAYERS: i32 = 164;
 // (165, 166: the C++ EEHitPointUpgrader's type and ratio)
-/// complex unit `a`'s `GetNumCargoUnits()`
-pub const EE_UNITS_UB_NUM_CARGO: i32 = 167;
-/// complex unit `a`'s `UnloadCargoAt(c, the off-map transformation)`
-pub const EE_UNITS_UB_UNLOAD_CARGO_AT: i32 = 168;
-/// complex unit `a`'s `LoadCargo(complex b, false, c != 0)`
-pub const EE_UNITS_UB_LOAD_CARGO: i32 = 169;
-/// complex unit `a`'s `AddGarrison(complex b's mGarrisonCount - a's class's mInitialGarrisonCount, b's mGarrisonPopulation)`
-pub const EE_UNITS_UB_TAKE_GARRISON: i32 = 170;
 /// class `gUnitClassTable[c]`'s `mModel`
 pub const EE_UNITS_UB_TABLE_MODEL: i32 = 172;
 /// player `a`'s `mUnitClassUpgrades[c]->mModel`
@@ -465,7 +452,7 @@ pub struct ClassSummary {
     pub(super) technology: i32,
     pub(super) wall: bool,
     tower: bool,
-    damage_effect: bool,
+    damage_effect: GraphicEffectHandle,
 }
 
 impl ClassSummary {
@@ -480,7 +467,7 @@ impl ClassSummary {
             technology: f.mTechnology,
             wall: f.mIsWall,
             tower: f.mIsTower,
-            damage_effect: !class.links.mDamageEffect.is_null(),
+            damage_effect: class.links.mDamageEffect,
         }
     }
 
@@ -499,6 +486,10 @@ impl ClassSummary {
 }
 
 pub trait UbHost {
+    fn unload_last(&mut self, container: u64) -> Option<u64>;
+    fn clear_garrison(&mut self, unit: u64);
+    fn damage_threshold(&self, effect: GraphicEffectHandle) -> f32;
+    fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle);
     fn unit_class(&self, unit: u64) -> ClassSummary;
     fn class(&self, handle: u64) -> ClassSummary;
     fn class_at(&self, unit_type: i64) -> ClassSummary;
@@ -637,7 +628,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
     sab(h, EE_UNITS_UB_UNLOAD_CLASS_MEDIA, player, unit);
     if h.unit_class(unit).handle != class.handle && class.kind == UNIT_TYPE_SETTLEMENT {
         let c = obj(h, EE_UNITS_UB_COMPLEX_OF, new_unit);
-        sa(h, EE_UNITS_UB_CLEAR_GARRISON, c);
+        h.clear_garrison(c);
     }
     let new = obj(h, EE_UNITS_UB_COMPLEX_OF, new_unit);
     if new != 0 {
@@ -698,7 +689,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
             sac(h, EE_UNITS_UB_UNIT_STATS_RESET, unit, series);
         }
     }
-    damage_effect(h, unit, new, old, fraction, true);
+    damage_effect(h, unit, new, old, fraction);
     note.u(new).c(if new != 0 { h.unit_class(new).handle } else { 0 });
     new
 }
@@ -709,17 +700,17 @@ fn obj_c<H: UbHost + ?Sized>(h: &mut H, op: i32, c: i64) -> u64 {
 
 /// The replaced unit's damage effect on the new one (EEConvertUnit's `theFraction < mParam2`; EEReplaceUnit's
 /// `mParam2 > theFraction`: the same test).
-fn damage_effect<H: UbHost + ?Sized>(h: &mut H, unit: u64, new: u64, old: u64, fraction: f32, _convert: bool) {
+fn damage_effect<H: UbHost + ?Sized>(h: &mut H, unit: u64, new: u64, old: u64, fraction: f32) {
     let unit_class = h.unit_class(unit);
-    if !unit_class.damage_effect {
+    if unit_class.damage_effect.is_null() {
         return;
     }
     let new_class = h.unit_class(new);
-    if !new_class.damage_effect || old == 0 || !yes(sa(h, EE_UNITS_UB_IS_BUILT, old)) {
+    if new_class.damage_effect.is_null() || old == 0 || !yes(sa(h, EE_UNITS_UB_IS_BUILT, old)) {
         return;
     }
-    if fraction < flt(sa(h, EE_UNITS_UB_DAMAGE_PARAM2, unit_class.handle)) {
-        sa(h, EE_UNITS_UB_CREATE_DAMAGE_EFFECT, new);
+    if fraction < h.damage_threshold(unit_class.damage_effect) {
+        h.create_damage_effect(new, new_class.damage_effect);
     }
 }
 
@@ -818,7 +809,7 @@ fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replac
     }
     sac(h, EE_UNITS_UB_KILL, unit, 2);
     sa(h, EE_UNITS_UB_DROP_UNSUITED_GOALS, new);
-    damage_effect(h, unit, new, old, fraction, false);
+    damage_effect(h, unit, new, old, fraction);
     let new_class = h.unit_class(new);
     if new_class.kind == UNIT_TYPE_WALL_SPACE && !yes(sa(h, EE_UNITS_UB_IS_FOUNDATION, new)) && {
         let player = obj(h, EE_UNITS_UB_PLAYER_OF, new);
@@ -1196,12 +1187,8 @@ fn move_passengers<H: UbHost + ?Sized>(
     mut transfer: impl FnMut(&mut H, u64, u64),
 ) {
     let player = obj(h, EE_UNITS_UB_PLAYER_OF, unit);
-    if container == 0 || sa(h, EE_UNITS_UB_NUM_CARGO, container) as u32 == 0 {
-        return;
-    }
-    while sa(h, EE_UNITS_UB_NUM_CARGO, container) as u32 != 0 {
-        let last = sa(h, EE_UNITS_UB_NUM_CARGO, container) - 1;
-        let cargo = obj_ac(h, EE_UNITS_UB_UNLOAD_CARGO_AT, container, last);
+    // Transferring may change the cargo list, so pop one at a time.
+    while let Some(cargo) = h.unload_last(container) {
         transfer(h, cargo, player);
     }
 }
@@ -1239,12 +1226,6 @@ pub fn find_nearby_target<H: UbHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
     } else {
         profile.search(h, unit, profile.tile, 1.)
     }
-}
-
-/// `EETakeOverLoad(unit, other)`: the other's garrison into the unit (as much as its class allows), the other emptied.
-pub fn take_over_load<H: UbHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    sab(h, EE_UNITS_UB_TAKE_GARRISON, unit, other);
-    sa(h, EE_UNITS_UB_CLEAR_GARRISON, other);
 }
 
 #[cfg(not(test))]
@@ -1374,7 +1355,7 @@ pub mod game {
                         let id = sa(h, EE_UNITS_UB_PLAYER_ID, player);
                         cargo = convert_unit(h, cargo, id, true);
                     }
-                    sabc(h, EE_UNITS_UB_LOAD_CARGO, unit, cargo, i64::from(conversion));
+                    board(unit, cargo, conversion);
                 });
             });
         }
@@ -1410,7 +1391,52 @@ pub mod game {
         }
     }
 
+    /// Transfer only the garrison above the receiving class's initial count,
+    /// then empty the source after the receiver has applied its capacity limit.
+    pub(crate) fn take_over_load(unit: u64, other: u64) {
+        use crate::units::{cu_body, cu_cargo, rec};
+        let (amount, population) = rec::with_unit_and_class(unit, |w, _, class| {
+            let (count, pop) =
+                rec::unit_in(w, other).map_or((0, 0), |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation));
+            let initial = class.map_or(0, |c| c.fields.mInitialGarrisonCount);
+            (count - initial, pop)
+        })
+        .unwrap_or_default();
+        cu_cargo::add_garrison(&mut cu_body::game::Game::default(), unit, i64::from(amount), i64::from(population));
+        crate::units::uu_cases::clear_garrison(other);
+    }
+
+    fn board(unit: u64, cargo: u64, conversion: bool) {
+        crate::units::cu_cargo::load_cargo(
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            cargo,
+            false,
+            conversion,
+        );
+    }
+
     impl<C> UbHost for Game<C> {
+        fn unload_last(&mut self, container: u64) -> Option<u64> {
+            const OFF_MAP: [[f32; 4]; 4] =
+                [[1.0, 0.0, 0.0, -10000.0], [0.0, 1.0, 0.0, -10000.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+            let count = crate::units::rec::with_unit(container, |u| u.complex.mCargo.len() as u32)?;
+            let index = count.checked_sub(1)?;
+            Some(crate::units::cu_body::game::unload_cargo_at_matrix(container, i64::from(index), &OFF_MAP) as u64)
+        }
+
+        fn clear_garrison(&mut self, unit: u64) {
+            crate::units::uu_cases::clear_garrison(unit);
+        }
+        fn damage_threshold(&self, effect: GraphicEffectHandle) -> f32 {
+            crate::world::game_hooks::shared()
+                .graphic_effects
+                .active_fields(effect.raw() as u64)
+                .map_or(0.0, |f| f.mParam2)
+        }
+        fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
+            crate::units::host_fwd::create_unit_effect(unit, effect.raw() as u64, None, false);
+        }
         fn unit_class(&self, unit: u64) -> ClassSummary {
             crate::units::rec::with_unit_class(unit, |_, c| ClassSummary::read(c)).unwrap_or_default()
         }
@@ -1565,8 +1591,8 @@ pub mod game {
     }
 
     pub(crate) fn transfer_passengers(unit: u64, container: u64) {
-        move_passengers(&mut Game::new(()), unit, container, |h, cargo, _| {
-            sabc(h, EE_UNITS_UB_LOAD_CARGO, unit, cargo, 0);
+        move_passengers(&mut Game::new(()), unit, container, |_, cargo, _| {
+            board(unit, cargo, false);
         });
     }
 
