@@ -80,6 +80,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn projection_is_local_to_the_camera_and_keeps_the_matching_mode() {
+        let a = CameraTargets::default();
+        let b = CameraTargets::default();
+        let mut view = GeViewport::default();
+        view.set_rear_clipping_distance(300.);
+        a.set_projection(view, true);
+        assert_eq!(a.projection(), (view, true));
+        assert_eq!(b.projection(), (GeViewport::default(), false));
+        let snapshot = a.projection();
+        a.set_projection(GeViewport::default(), false);
+        assert_eq!(snapshot, (view, true));
+    }
+
+    #[test]
     fn release_keeps_the_reference_visible_until_dropped_and_resets_only_the_second_target() {
         let a = crate::World::new();
         let b = crate::World::new();

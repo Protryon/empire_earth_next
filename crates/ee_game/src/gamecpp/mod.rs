@@ -879,6 +879,7 @@ pub(crate) fn viewport_set_view_rect(rect: &ee_base::math::types::GeRectangle) {
     let vp =
         records::at_head_mut::<ee_render::geval::viewport::GeViewport>(global_objects::gViewport.as_mut_ptr() as P, 0);
     ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(vp, rect);
+    rast::publish_projection(vp);
 }
 
 pub(crate) enum ColorTarget {

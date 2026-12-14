@@ -473,6 +473,7 @@ impl CameraHost for CameraIoHost {
         let viewport = super::records::at_head_mut(super::rast::game_viewport() as P, 0);
         ee_render::geval::viewport_ffi::ee_ge_viewport_set_front(viewport, front);
         ee_render::geval::viewport_ffi::ee_ge_viewport_set_rear(viewport, rear);
+        super::rast::publish_projection(viewport);
     }
 }
 

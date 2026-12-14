@@ -269,6 +269,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
             super::viewport_set_view_rect(&source);
         }
         super::global_objects::with_pref(|p| p.mB5D6 = true);
+        super::rast::publish_projection(super::rast::game_viewport_ref());
         rast().set_projection_mode(0);
         set_zoom(1.0);
         camera_changed();
@@ -428,6 +429,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
         super::viewport_set_view_rect(&saved_view);
         super::gfxops_direct::set_viewport_ortho_rect(&saved_orthographic);
         super::global_objects::with_pref(|p| p.mB5D6 = saved_orthographic_view);
+        super::rast::publish_projection(super::rast::game_viewport_ref());
         rast().set_projection_mode(1);
         set_zoom(the_zoom);
         super::camera_io::set_location(&saved_location, false, true);

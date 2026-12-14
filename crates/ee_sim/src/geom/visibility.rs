@@ -4,6 +4,19 @@ use crate::geom::viewport::GeViewport;
 use crate::world::unit::ModelVolumes;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 
+/// Resolve a frame from the same immutable model data in both consumers.
+pub fn frame_visible(
+    location: &GeTransformation,
+    scale: f32,
+    info: &crate::geom::model_info::ModelInfo,
+    frame: u32,
+    viewport: &GeViewport,
+    orthographic: bool,
+) -> bool {
+    let frame = &info.frames[frame as usize];
+    model_visible(location, scale, &frame.internal, info.center, frame.radius, &frame.bbox, viewport, orthographic)
+}
+
 /// `GEPhysicalModel::Intersects(viewport, orthographic)`: whether a model placed at `location` with `scale`, at a
 /// frame with `internal` transform, `center`, bounding `radius` and `bbox`, can be visible in the viewport: its
 /// bounding sphere against the four side planes and the clip distances, or (orthographic) its box against the

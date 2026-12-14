@@ -1,4 +1,4 @@
-//! Game resources and presentation services used by unit classes.
+//! Startup database loading for unit classes.
 
 #[cfg(test)]
 use ee_sim::world::UnitClass;
@@ -29,34 +29,6 @@ pub(super) fn load_objects() -> Result<(), u32> {
 
 #[cfg(test)]
 use ee_sim::units::improvement::change_level_with_classes;
-#[cfg(not(test))]
-pub(crate) fn uc_host(request: ee_sim::units::uc_class::UnitClassRequest) -> i64 {
-    use ee_sim::units::uc_class::UnitClassRequest::*;
-    match request {
-        InView(unit) => {
-            // Release the world borrow before accessing the renderer's model cache.
-            let (placed, built) = crate::gamecpp::records::with_unit(unit, |u| {
-                let pm = &u.physical_model;
-                let placed = ee_render::model_cache::PlacedModel {
-                    location: pm.location,
-                    model: pm.model,
-                    scale: pm.scale,
-                    frame: pm.frame,
-                };
-                (placed, pm.built_volumes)
-            });
-            let ortho = crate::gamecpp::render_object::orthographic();
-            let viewport = crate::gamecpp::rast::game_viewport_ref();
-            i64::from(match built {
-                Some(volumes) => {
-                    ee_render::ge::physical::volumes_visible(&placed.location, placed.scale, &volumes, viewport, ortho)
-                }
-                None => placed.visible(viewport, ortho).unwrap_or(false),
-            })
-        }
-    }
-}
-
 #[cfg(test)]
 mod upgrade_level_tests {
     use super::*;

@@ -1,5 +1,4 @@
-//! Resolve unit class statements using simulation-owned records. Only asset
-//! loading, visibility and area coverage call the game.
+//! Unit class statements use simulation-owned records and the live camera snapshot.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -347,7 +346,24 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::ids::AreaOwnerHandle::opt_raw(crate::world::game_hooks::area_records().fields(a as usize).mUnit)
                 as i64
         }
-        EE_UNITS_UC_IN_VIEW => (crate::host::game().ee_units_uc_host)(UnitClassRequest::InView(unit as usize)),
+        EE_UNITS_UC_IN_VIEW => {
+            // Query at the sound refresh point, after its tick filters. Never
+            // hold the unit arena while taking camera or model reader locks.
+            use crate::geom::visibility::{frame_visible, volumes_visible};
+            let (location, scale, model, frame, built) = with_unit(unit, |u| {
+                let m = &u.physical_model;
+                (m.location, m.scale, m.model, m.frame, m.built_volumes)
+            })
+            .expect("live sound unit");
+            let shared = crate::world::game_hooks::shared();
+            let (viewport, ortho) = shared.camera.projection();
+            i64::from(match built {
+                Some(volumes) => volumes_visible(&location, scale, &volumes, &viewport, ortho),
+                None => model
+                    .and_then(|id| shared.models.info(id))
+                    .is_some_and(|info| frame_visible(&location, scale, &info, frame, &viewport, ortho)),
+            })
+        }
         EE_UNITS_UC_RESET_GROUP_PANEL => {
             crate::world::game_hooks::shared().ui.reset_panel();
             0
