@@ -9,10 +9,6 @@ pub const EE_UNITS_UC_DISABLED: i32 = 11;
 pub const EE_UNITS_UC_RESEARCH_MAKES_UNIT: i32 = 17;
 /// `gUnitClassTable[unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mUnitClass]`
 pub const EE_UNITS_UC_RESEARCH_CLASS: i32 = 18;
-/// class `a`'s `IsLandBuilding()`
-pub const EE_UNITS_UC_IS_LAND_BUILDING: i32 = 19;
-/// `class->ProduceUnit(unit, class a, true)`
-pub const EE_UNITS_UC_PRODUCE_UNIT: i32 = 20;
 /// `unit->mPlayer->mTechnologies->Research(unit->mCurrentResearch, unit)`
 pub const EE_UNITS_UC_RESEARCH: i32 = 21;
 /// unit `a`'s `mNextPart` (0: the unit's)
@@ -23,8 +19,6 @@ pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
 pub const EE_UNITS_UC_DEATH_SPAWN_CLASS: i32 = 57;
 /// `unit->mContainer`
 pub const EE_UNITS_UC_CONTAINER: i32 = 58;
-/// `class a->CreateUnit(b, c, unit->mPlayer->GetPlayerID(), false, NULL)->GetComplexUnit()`
-pub const EE_UNITS_UC_CREATE_UNIT: i32 = 62;
 /// `EEUGRust::NewAttackGround(f[0..3], false)`
 pub const EE_UNITS_UC_NEW_ATTACK_GROUND: i32 = 63;
 /// complex unit `a`'s `SetOwner(unit)`
@@ -168,21 +162,6 @@ pub enum UcTypedOp<'a> {
         index: usize,
         matrix: &'a ee_base::math::types::GeTransformation,
         out: &'a mut [f32; 3],
-    },
-    AlignYaw {
-        class: u64,
-        unit: u64,
-        target: u64,
-        placement: &'a [[f32; 4]; 4],
-        adjusted: &'a mut [[f32; 4]; 4],
-    },
-    CreateUnitAt {
-        op: i32,
-        class: u64,
-        unit: u64,
-        target_class: u64,
-        m: [[f32; 4]; 4],
-        player: i64,
     },
 }
 
@@ -608,6 +587,119 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected advance_combat_timers for {unit}")
     }
+    fn projectile_class(&mut self, class: u64) -> u64 {
+        crate::units::rec::with_class(class, |c| c.projectile_class_handle()).unwrap_or_default()
+    }
+    fn special_attack(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit(unit, |u| u.complex.mIsSpecialAttack).unwrap_or_default()
+    }
+    fn weapon_tag(&mut self, unit: u64) -> i64 {
+        crate::units::rec::with_unit(unit, |u| i64::from(u.complex.mWeaponTagPoint as u32)).unwrap_or_default()
+    }
+    fn turret_yaw(&mut self, unit: u64, index: usize) -> f32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mTurretAngles[index]).unwrap_or_default()
+    }
+    fn unit_stats_scale(&mut self, unit: u64) -> f32 {
+        crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.scale()))
+            .unwrap_or_default()
+    }
+    fn flight_height(&mut self, unit: u64) -> f32 {
+        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map(|v| v.height())).unwrap_or_default()
+    }
+    fn restore_health(&mut self, unit: u64) {
+        if let Some(max) =
+            crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.max_hit_points()))
+        {
+            self.set_unit_hit_points(unit, max as i32);
+        }
+    }
+    fn farm_type(&mut self, player: u64) -> i64 {
+        #[cfg(not(test))]
+        {
+            crate::units::uc_host_fwd::farm_type(player)
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected farm_type {player:?}")
+        }
+    }
+    fn farm_owner(&mut self, player: u64, class: u64) -> Option<i64> {
+        #[cfg(not(test))]
+        {
+            crate::units::uc_host_fwd::farm_owner(player, class)
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected farm_owner {player:?} {class:?}")
+        }
+    }
+    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
+        #[cfg(not(test))]
+        {
+            crate::units::eu_body::game::move_to(unit, (i64::from(xy[0]), i64::from(xy[1])), true);
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected move_unit_to {unit:?} {xy:?}")
+        }
+    }
+    fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
+        #[cfg(not(test))]
+        {
+            let (_, x, y) = crate::terrain::ground::closest_tile(point);
+            [x, y]
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected closest_launch_tile {point:?}")
+        }
+    }
+    fn flaming_class(&mut self) -> u64 {
+        #[cfg(not(test))]
+        {
+            let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
+            let ty = crate::tech::civ::with_tables(|t| t.power(power).map_or(0, |p| p.mUnitType));
+            crate::units::uc_host_fwd::class_at(ty as i32 as usize)
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected flaming_class ")
+        }
+    }
+    fn can_attack_target(&mut self, unit: u64, target: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::units::host_fwd::can_attack_class(unit, crate::units::rec::unit_class_handle(target))
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected can_attack_target {unit:?} {target:?}")
+        }
+    }
+    fn transfer_passengers(&mut self, from: u64, to: u64) {
+        #[cfg(not(test))]
+        {
+            crate::units::uu_body::game::transfer_passengers(to, from);
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected transfer_passengers {from:?} {to:?}")
+        }
+    }
+    fn stray_distance(&mut self) -> f32 {
+        #[cfg(not(test))]
+        {
+            f32::from_bits(crate::units::host_fwd::world_float(
+                crate::units::uc_create::WORLD_TILE_STRAY_DISTANCE as u32,
+                false,
+            ) as u32)
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected stray_distance ")
+        }
+    }
+
     fn tick_ms(&mut self) -> i32 {
         crate::units::rec::current_tick().ms
     }
@@ -660,6 +752,35 @@ pub trait UcHost {
         crate::units::audio::play(sound, crate::units::audio::Playback::Spatial(parameters));
         #[cfg(test)]
         panic!("unexpected sound {sound} {parameters:?}")
+    }
+    fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::units::uc_produce::produce_unit(&mut game::Game::default(), class, unit, made, true)
+        }
+        #[cfg(test)]
+        panic!("unexpected production {class} {unit} {made}")
+    }
+    fn is_land_building(&mut self, class: u64) -> bool {
+        crate::units::cls_dispatch::class_is_land_building(class)
+    }
+    fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i64) -> u64 {
+        #[cfg(not(test))]
+        {
+            crate::units::uck_dispatch::game::create_unit_at(class, creator.unwrap_or_default(), Some(m), player, 0)
+                as u64
+        }
+        #[cfg(test)]
+        panic!("unexpected placement {class} {creator:?} {m:?} {player}")
+    }
+    fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
+        #[cfg(not(test))]
+        {
+            crate::units::uck_dispatch::game::create_unit(class, creator.unwrap_or_default(), tile, player, false)
+                as u64
+        }
+        #[cfg(test)]
+        panic!("unexpected tile placement {class} {creator:?} {tile:?} {player}")
     }
     fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
         #[cfg(not(test))]
@@ -823,9 +944,11 @@ pub trait UcHost {
         })
     }
     /// Resolve the staged player too. Its gameplay ID can differ from the table slot.
-    fn unit_player_id(&mut self, unit: u64) -> u32 {
+    fn spawn_owner(&mut self, unit: u64) -> Option<u32> {
         crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.player()?.id()))
-            .unwrap_or_default()
+    }
+    fn unit_player_id(&mut self, unit: u64) -> u32 {
+        self.spawn_owner(unit).unwrap_or_default()
     }
     fn stop_unit_effect(&mut self, unit: u64) {
         #[cfg(not(test))]
@@ -1209,12 +1332,6 @@ pub trait UcHost {
                 out.copy_from_slice(&coords[..3]);
                 result
             }
-            UcTypedOp::AlignYaw { class, unit, target, .. } => {
-                self.uc(crate::units::uc_produce::EE_UNITS_UC_ALIGN_YAW, class, unit, target, 0, 0, &mut [0.0; 4])
-            }
-            UcTypedOp::CreateUnitAt { op, class, unit, target_class, player, .. } => {
-                self.uc(op, class, unit, target_class, 0, player, &mut [0.0; 4])
-            }
         }
     }
 }
@@ -1312,7 +1429,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             left = 0;
             if b.s(EE_UNITS_UC_RESEARCH_MAKES_UNIT) != 0 {
                 let made = b.s(EE_UNITS_UC_RESEARCH_CLASS) as u64;
-                if b.sa(EE_UNITS_UC_IS_LAND_BUILDING, made) == 0 && b.sa(EE_UNITS_UC_PRODUCE_UNIT, made) == 0 {
+                if !b.h.is_land_building(made) && !b.h.finish_production(class, unit, made) {
                     left = 5000;
                 }
             } else {
@@ -1392,11 +1509,16 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let at = if container == 0 { unit } else { container };
     let [px, py, pz] = b.h.physical_position(at);
     let mut point = [px, py, pz, 0.];
-    let [x, y] = b.h.tile_coords(at).map(i64::from);
+    let tile = b.h.tile_coords(at);
     if !(point[2] > 0.0) {
         point[2] = 0.3;
     }
-    let created = b.h.uc(EE_UNITS_UC_CREATE_UNIT, class, unit, spawn, x, y, &mut [0.0; 4]) as u64;
+    let created = if let Some(id) = b.h.spawn_owner(unit) {
+        let new_unit = b.h.spawn_on_tile(spawn, None, tile, id as i32);
+        b.h.complex_handle(new_unit)
+    } else {
+        0
+    };
     let goal = b.sf(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, &mut point.clone());
     b.h.edit_unit(created, UnitEdit::Velocity(0.));
     b.h.edit_unit(created, UnitEdit::OwnLauncher);

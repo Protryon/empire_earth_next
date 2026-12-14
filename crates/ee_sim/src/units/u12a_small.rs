@@ -121,44 +121,6 @@ pub fn distance_squared_to_tile(from: [f32; 2], tile_x: i32, tile_y: i32) -> f32
     dy * dy + dx * dx
 }
 
-// ---- the bodies (`ee_units_cu_tiny`'s `what`)
-pub const EE_UNITS_CU_T_DO_SET_LOCATION_XY: i32 = 1;
-pub const EE_UNITS_CU_T_DO_SET_LOCATION: i32 = 2;
-
-pub const EE_UNITS_CU_T_DO_SET_SCALED_MODEL: i32 = 4;
-pub const EE_UNITS_CU_T_DO_CREATE: i32 = 5;
-
-pub const EE_UNITS_CU_T_DO_IS_IN_REACH: i32 = 10;
-pub const EE_UNITS_CU_T_DO_SET_OWNER: i32 = 11;
-pub const EE_UNITS_CU_T_DO_CLEAR_HOLDER: i32 = 12;
-pub const EE_UNITS_CU_T_DO_HAS_EFFECT: i32 = 13;
-
-/// Runs body `what` on `unit` (`a` another object, `b`, `c` values, `f` floats); `heap`: `EE_UNIT_POOL=0`.
-#[allow(clippy::too_many_arguments)]
-pub fn run<H: CuHost + ?Sized>(
-    h: &mut H,
-    what: i32,
-    unit: u64,
-    a: u64,
-    b: i64,
-    _c: i64,
-    f: [f32; 3],
-    heap: bool,
-) -> i64 {
-    match what {
-        EE_UNITS_CU_T_DO_SET_LOCATION_XY => set_location_xy(h, unit, f[0], f[1], b != 0),
-        EE_UNITS_CU_T_DO_SET_LOCATION => set_location(h, unit, f, b != 0),
-        EE_UNITS_CU_T_DO_SET_SCALED_MODEL => set_scaled_model(h, unit, a),
-        EE_UNITS_CU_T_DO_CREATE => return create(h, heap) as i64,
-        EE_UNITS_CU_T_DO_IS_IN_REACH => return i64::from(is_in_reach(CaptureScope::default(), h, unit, a)),
-        EE_UNITS_CU_T_DO_SET_OWNER => set_owner(h, unit, a),
-        EE_UNITS_CU_T_DO_CLEAR_HOLDER => clear_holder(h, unit),
-        EE_UNITS_CU_T_DO_HAS_EFFECT => return i64::from(has_effect(h, unit, b)),
-        _ => {}
-    }
-    0
-}
-
 /// Whether `EE_UNIT_POOL` asks for heap units (its value starts with `0`): a debugging aid (a pool slot is reused
 /// at once, so AddressSanitizer cannot see a unit released one reference too early).
 pub fn pool_off(value: Option<&[u8]>) -> bool {
@@ -169,7 +131,6 @@ pub fn pool_off(value: Option<&[u8]>) -> bool {
 pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
-    use std::os::raw::c_void;
     use std::sync::OnceLock;
 
     fn heap() -> bool {
@@ -177,27 +138,9 @@ pub mod game {
         *OFF.get_or_init(|| pool_off(std::env::var_os("EE_UNIT_POOL").as_ref().map(|v| v.as_encoded_bytes())))
     }
 
-    /// Safe handle-based entry point for Rust callers.
-    pub(crate) fn call(stmt: i32, objs: [u64; 2], args: [i64; 2], pt: [f32; 3]) -> i64 {
-        run(&mut Game::default(), stmt, objs[0], objs[1], args[0], args[1], pt, heap())
-    }
-
-    /// `EEComplexUnit`'s body `what` (`EE_UNITS_CU_T_DO_*`) on `unit` (NULL for the pool's).
-    ///
-    /// # Safety
-    /// `unit` is a live `EEComplexUnit` or NULL as the body needs it, `a` live likewise; the simulation thread.
-    #[allow(clippy::too_many_arguments)]
-    pub fn ee_units_cu_tiny(
-        what: i32,
-        unit: *mut c_void,
-        a: *const c_void,
-        b: i64,
-        c: i64,
-        x: f32,
-        y: f32,
-        z: f32,
-    ) -> i64 {
-        call(what, [unit as usize as u64, a as usize as u64], [b, c], [x, y, z])
+    /// Allocate a complex unit according to the pool debugging setting.
+    pub fn create_unit() -> u64 {
+        create(&mut Game::default(), heap())
     }
 
     /// Safe handle-based `EEComplexUnit::SetTransformation(m, update_tiles)`.

@@ -5,7 +5,6 @@ use super::{ActionNote, ActionReads};
 use crate::ids::GoalId;
 #[cfg(not(test))]
 use crate::units::{
-    cu_small::EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT,
     cu_view::game_time,
     rec::{with_unit, with_unit_mut},
     uai_fwd_view::{action_changed, goal_state_call},
@@ -300,12 +299,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::cu_small::game::ee_units_cu_small(
-                EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT,
-                unit as usize as _,
-                std::ptr::null_mut(),
-                0,
-            );
+            crate::units::cu_small::release_heal_effect(&mut crate::units::cu_body::game::Game::default(), unit);
         }
     }
     pub(super) fn opaque_chain(&mut self) {

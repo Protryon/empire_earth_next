@@ -15,8 +15,6 @@ use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmT
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::pm_note;
 use crate::units::rec::with_unit_class;
-use crate::units::u12a_small::game::ee_units_cu_tiny as cu_tiny;
-use crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_LOCATION_XY;
 use crate::units::uck_kinds::game::ee_units_uck_call as uck_call;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
@@ -116,13 +114,6 @@ pub(crate) fn model_parts(obj: u64) -> i32 {
 /// The unit's `GetModel()` (an `EEGraphicObject*`: its stats' model, a foundation's player graphic).
 fn model_of(obj: u64) -> u64 {
     crate::units::host_fwd::unit_model(obj)
-}
-
-/// A tiny complex unit call (`EE_UNITS_CU_T_DO_*`).
-fn cu_tiny_call(action: i32, obj: u64, m: Option<&[f32; 16]>, v: [f32; 3]) {
-    let ptr = m.map_or(std::ptr::null(), |m| m.as_ptr().cast());
-    // SAFETY: the live complex unit; optional 16-float matrix lives for the call
-    cu_tiny(action, vp(obj), ptr, 1, 0, v[0], v[1], v[2]);
 }
 
 /// `HasSwimAnimation()`: the unit can move on terrain kind 1 and its model has more than one frame of animation 2.
@@ -334,10 +325,10 @@ impl PmHost for Game {
     }
     fn set_location_point(&mut self, obj: u64, p: Ge3DPoint) {
         // `SetLocation(GE3DPoint(x, y, z), true)`
-        cu_tiny_call(crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_LOCATION, obj, None, [p.x, p.y, p.z]);
+        crate::units::u12a_small::game::cu_set_location(obj, p.x, p.y, p.z, true);
     }
     fn set_location_xy(&mut self, obj: u64, x: f32, y: f32) {
-        cu_tiny_call(EE_UNITS_CU_T_DO_SET_LOCATION_XY, obj, None, [x, y, 0.0]);
+        crate::units::u12a_small::set_location_xy(&mut crate::units::cu_body::game::Game::default(), obj, x, y, true);
     }
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         crate::units::uu_body::game::update_tile(obj, &t.m);

@@ -341,14 +341,8 @@ pub(crate) fn spot(which: i32, unit: u64) -> Option<i32> {
 /// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod calls {
-    use std::os::raw::c_void;
 
-    use crate::units::cu_small::game::ee_units_cu_small;
     use crate::units::dm_body;
-
-    fn p(handle: u64) -> *mut c_void {
-        std::ptr::with_exposed_provenance_mut(handle as usize)
-    }
 
     fn ptr_mut<T>(addr: u64) -> *mut T {
         std::ptr::with_exposed_provenance_mut(addr as usize)
@@ -356,7 +350,6 @@ pub(crate) mod calls {
 
     /// Unit-body queries.
     pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
-        use crate::units::cu_small::{EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_CU_S_DO_IGNORE_TARGET};
         use crate::units::uu_body::{
             EE_UNITS_UB_ADD_FOR_UNSEEN, EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_UB_CLEAR_BLOCKING,
             EE_UNITS_UB_CLEAR_BUILD_TARGETS, EE_UNITS_UB_DROP_PATH, EE_UNITS_UB_DROP_UNSUITED_GOALS,
@@ -365,7 +358,7 @@ pub(crate) mod calls {
         };
         Some(match op {
             EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES => {
-                ee_units_cu_small(EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES, p(a), std::ptr::null_mut(), 0);
+                crate::units::cu_small::clear_all_goal_queues(&mut crate::units::cu_body::game::Game::default(), a);
                 0
             }
             EE_UNITS_UB_CLEAR_BUILD_TARGETS => {
@@ -406,7 +399,7 @@ pub(crate) mod calls {
                 0
             }
             EE_UNITS_UB_IGNORE_TARGET => {
-                ee_units_cu_small(EE_UNITS_CU_S_DO_IGNORE_TARGET, p(a), p(b), 0);
+                crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), a, b);
                 0
             }
             EE_UNITS_UB_OUTERMOST_CARRIER => {

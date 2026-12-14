@@ -24,7 +24,6 @@ use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 
 fn ptr_mut<T>(addr: u64) -> *mut T {
@@ -100,6 +99,23 @@ fn read_player<R>(player: u64, f: impl FnOnce(&crate::world::view::PlayerView<'_
 }
 
 /// `player->mTechnologies->Get(id)`'s answer `f` (None: no player, tree or node)
+pub(super) fn farm_type(player: u64) -> i64 {
+    let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i64;
+    match tech_node(player, robotic, |n| n.researched()) {
+        Some(true) => 0x33a,
+        Some(false) => 0x2a,
+        None => 0,
+    }
+}
+
+pub(super) fn farm_owner(player: u64, class: u64) -> Option<i64> {
+    let id = player_id(player).unwrap_or_default();
+    let tech = crate::units::host_fwd::with_class(class, |k| k.fields.mTechnology)?;
+    let ok =
+        crate::units::player_kind::ee_units_player_can_produce(p(player), tech as i32, 0x20, 1, false, 3, null_mut());
+    ok.then_some(i64::from(id))
+}
+
 fn tech_node<R>(player: u64, id: i64, f: impl FnOnce(&crate::world::tech_view::NodeView<'_>) -> R) -> Option<R> {
     read_player(player, |p| p.tech_tree()?.node(id).map(|n| f(&n))).flatten()
 }
@@ -138,7 +154,7 @@ pub(super) fn player_id(player: u64) -> Option<u32> {
 }
 
 /// `gUnitClassTable[index]` (0 for none)
-fn class_at(index: usize) -> u64 {
+pub(super) fn class_at(index: usize) -> u64 {
     with_read(|t| ClassView::by_index(t, index).map_or(0, |k| k.handle()))
 }
 
@@ -197,10 +213,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         return Some(0);
     }
     Some(match op {
-        EE_UNITS_UC_EFFECT_OWNER => {
-            crate::ids::AreaOwnerHandle::opt_raw(crate::world::game_hooks::area_records().fields(a as usize).mUnit)
-                as i64
-        }
         // These operations need the live RTS world's camera or player slots.
         // Copy only the requested data before any callback can change them.
         EE_UNITS_UC_R_IS_SEEN => {
@@ -221,31 +233,12 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[0] = audio::volume(a);
             0
         }
-        EE_UNITS_UC_PLAY_SAMPLE => {
-            audio::play(a, Playback::DefaultVolume);
-            0
-        }
         EE_UNITS_UC_R_CONTINENT_IS_LAND => i64::from(
             crate::astar::objects::with_continent(a, |c| c.category).unwrap_or(0)
                 == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8,
         ),
-        EE_UNITS_UC_AREA_EFFECT_AT => {
-            let (tx, ty, pid) = crate::units::host_fwd::with_unit_and_class(other, |w, u, _| {
-                let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-                (u.rts.mTileX, u.rts.mTileY, w.player_by_handle(player).map_or(0, |p| p.raw_id()))
-            })?;
-            crate::ids::AreaEffectHandle::opt_raw(crate::world::game_hooks::area_records().find(
-                crate::tech::area_records::Search::Effect(crate::tech::area_effect::EE_AREA_EFFECT_CLOAKING),
-                ee_base::math::types::Ge2DPoint { x: tx as f32, y: ty as f32 },
-                pid,
-                None,
-            )) as i64
-        }
         EE_UNITS_UC_LAUNCH_PROJECTILE => {
             i64::from(crate::units::uck_dispatch::game::launch_projectile(a, b as u64, [f[0], f[1], f[2]]))
-        }
-        EE_UNITS_UC_CAN_ATTACK_CLASS => {
-            i64::from(crate::units::host_fwd::can_attack_class(unit, crate::units::rec::unit_class_handle(a)))
         }
         // the weather's IsInStorm(the unit's tile, false, true)
         EE_UNITS_UC_IN_STORM => {
@@ -289,7 +282,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         // the world's
-        EE_UNITS_UC_WORLD_FLOAT | EE_UNITS_UC_R_WORLD_FLOAT => {
+        EE_UNITS_UC_R_WORLD_FLOAT => {
             f[0] = f32::from_bits(world_float(b as u32, false) as u32);
             0
         }
@@ -301,23 +294,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 crate::units::cu_body::start_production(&mut crate::units::cu_body::game::Game::default(), unit);
             }
             0
-        }
-        EE_UNITS_UC_CAN_PRODUCE => {
-            let tech = crate::units::host_fwd::with_class(b as u64, |k| k.fields.mTechnology)?;
-            i64::from(crate::units::player_kind::ee_units_player_can_produce(
-                p(a),
-                tech as i32,
-                0x20,
-                1,
-                false,
-                3,
-                null_mut(),
-            ))
-        }
-        EE_UNITS_UC_FLAMING_CLASS => {
-            let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-            let unit_type = crate::tech::civ::with_tables(|t| t.power(power).map_or(0, |p| p.mUnitType));
-            class_at(unit_type as i32 as usize) as i64
         }
         EE_UNITS_UC_R_CAN_GET_TO_UNIT => i64::from(crate::astar::cm_inline::can_get_to_unit(a, unit)),
         EE_UNITS_UC_R_FIND_DROP_LOCATION => {
@@ -352,14 +328,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 as i32 as i64
         }
         // the players' tech trees (tech_view.rs: `mTechnologies->Get(id)`)
-        EE_UNITS_UC_FARM_TYPE => {
-            let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i64;
-            if tech_node(a, robotic, |n| n.researched())? {
-                0x33a
-            } else {
-                0x2a
-            }
-        }
         EE_UNITS_UC_MODEL_TAGS => {
             let m = crate::units::host_fwd::unit_model(unit);
             let tags = crate::world::game_hooks::shared().graphics.part(

@@ -60,9 +60,14 @@ impl LevelHost for ClsGame {
         crate::units::rec::unit_class_handle(unit)
     }
     fn create_unit(&mut self, class: u64, x: i64, y: i64, player: i64, foundation: bool, creator: u64) -> u64 {
-        let tile = (x as u32 as u64 | ((y as u32 as u64) << 32)) as i64;
-        let unit = crate::units::uc_fwd_view::create_unit(class, creator, tile, player as i32 as i64, foundation);
-        crate::units::uc_fwd_view::complex_of(unit) as u64
+        let unit = crate::units::uck_dispatch::game::create_unit(
+            class,
+            creator,
+            [x as i32, y as i32],
+            player as i32,
+            foundation,
+        );
+        crate::units::rec::complex_handle(unit as u64)
     }
     fn link_part(&mut self, unit: u64, other: u64) {
         crate::units::cu_misc::link_part(&mut crate::units::cu_body::game::Game::default(), unit, other);

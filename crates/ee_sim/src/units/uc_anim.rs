@@ -323,7 +323,7 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
         alive: s.h.living(unit),
         turn_rate: s.float(EE_UNITS_UC_TURRET_RATE, 0, 0),
         tick_seconds: s.h.tick_seconds(),
-        scale: s.float(EE_UNITS_UC_STATS_SCALE, 0, 0),
+        scale: s.h.unit_stats_scale(s.unit),
         ..Default::default()
     };
     s.h.read_transform(unit, &mut i.location);
@@ -343,11 +343,11 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
             index: k as usize,
             out: &mut part.transform,
         });
-        part.angle = s.float(EE_UNITS_UC_TURRET_ANGLE, 0, k);
+        part.angle = s.h.turret_yaw(s.unit, k as usize);
     }
     turn(&i, &mut parts);
     for (k, part) in parts.iter().enumerate() {
-        if s.float(EE_UNITS_UC_TURRET_ANGLE, 0, k as i64) != part.angle {
+        if s.h.turret_yaw(s.unit, k as usize) != part.angle {
             s.h.edit_unit(s.unit, UnitEdit::TurretAngle(k, part.angle));
         }
     }
