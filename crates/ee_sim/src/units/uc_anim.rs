@@ -106,14 +106,10 @@ pub const EE_UNITS_UC_SEEN_BY_CURRENT: i32 = 480;
 pub const EE_UNITS_UC_TAGS_SCALE: i32 = 481;
 /// tag point list `a`'s `GetTagPoint(b)->GetPoint(unit->mPhysicalModel.GetFrame(), the transformation at c, f[0..3])`
 pub const EE_UNITS_UC_TAG_POINT_AT: i32 = 482;
-/// `f[0] = ` tile `a`'s `mHeight`
-pub const EE_UNITS_UC_TILE_HEIGHT_OF: i32 = 483;
 /// `gEffectManager->CreateTransformationEffect(the supplied transformation, class->mRippleEffect, NULL)`
 pub const EE_UNITS_UC_RIPPLE_EFFECT_AT: i32 = 484;
 /// `unit->mStats->mHealingPoints`
 pub const EE_UNITS_UC_HEALING_POINTS: i32 = 485;
-/// `unit->GetNumCargoUnits()`
-pub const EE_UNITS_UC_CARGO_COUNT: i32 = 486;
 /// `gWorld.mInCinematic`
 pub const EE_UNITS_UC_WORLD_IN_CINEMATIC: i32 = 487;
 /// the timer scratch = `EECombatTimer({unit->mRegenerationTimer, gPhysics->mTickTimeMs, the rules'
@@ -545,7 +541,7 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         let x = floor(location[0]);
         let tile = s.h.tile_at([x as i32, y as i32]);
         i += 1;
-        if tile == 0 || !(s.float(EE_UNITS_UC_TILE_HEIGHT_OF, tile, 0) < 0.0) || !(location[2] < 0.0) {
+        if tile == 0 || !(s.h.ground_height(tile) < 0.0) || !(location[2] < 0.0) {
             continue;
         }
         effect.set_orientation(RotationOrder::Ypr, um_arctan2(model.m[1][0], model.m[0][0]), 0.0, 0.0);
@@ -560,7 +556,7 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
     if s.s(EE_UNITS_UC_HEALING_POINTS) == 0
-        || s.s(EE_UNITS_UC_CARGO_COUNT) == 0
+        || s.h.passenger_count(unit) == 0
         || s.s(EE_UNITS_UC_WORLD_IN_CINEMATIC) != 0
     {
         return;
@@ -570,7 +566,7 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut healed = false;
     if due {
         if s.s(EE_UNITS_UC_GET_HIT_POINTS) > 0 {
-            let count = s.s(EE_UNITS_UC_CARGO_COUNT) as u32;
+            let count = s.h.passenger_count(unit);
             for i in 0..count {
                 let cargo = s.b(EE_UNITS_UC_CARGO_AT, i64::from(i)) as u64;
                 if s.a(EE_UNITS_UC_COMBAT_HEAL, cargo) != 0 {

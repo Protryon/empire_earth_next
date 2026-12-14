@@ -232,7 +232,7 @@ pub fn bomb_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `LaunchStoredMissile(unit)`: a carrier's first cargo unit (a bomb) dropped at its target and set moving.
 pub fn launch_stored<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_CARGO_COUNT) <= 0 {
+    if s.h.passenger_count(unit) == 0 {
         return;
     }
     let mut location = [0.0f32; 3];

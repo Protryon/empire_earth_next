@@ -215,11 +215,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             Some((unit, UnitEdit::TrailTimer(time)))
         }
         EE_UNITS_UCS_SET_BLINK_COLOR => Some((other, UnitEdit::Color(GeColor { red: 0.9, green: 0., blue: 0.2 }))),
-        EE_UNITS_UC_SET_PLANET => {
-            use crate::units::uu_cloak::{game::Game, land_continent_of};
-            let planet = land_continent_of(&mut Game::default(), other);
-            Some((other, UnitEdit::Planet(planet)))
-        }
         _ => None,
     };
     if let Some((target, edit)) = edit {

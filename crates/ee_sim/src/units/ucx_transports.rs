@@ -57,19 +57,18 @@ pub trait UcxRust: UcRust + UcgRust {
 /// was found. `out` is the caller's point (written as the original wrote it).
 pub fn boarding_location<H: UcxRust + ?Sized>(
     h: &mut H,
-    class: u64,
+    _class: u64,
     transport: u64,
     cargo: u64,
     location: [f32; 3],
     out: &mut [f32; 3],
 ) -> bool {
-    let mut s = S { h: &mut *h, class, unit: transport };
-    let boarding = s.h.boarding(cargo);
+    let boarding = h.boarding(cargo);
     if boarding.velocity <= 0.0 {
-        return s.h.pick_adjacent(transport, cargo, out);
+        return h.pick_adjacent(transport, cargo, out);
     }
     let allow_water = boarding.domains & MOVEMENT_LAND == 0;
-    let position = s.h.world_position(transport);
+    let position = h.world_position(transport);
     let y = floor_unsigned(location[1]);
     let x = floor_unsigned(location[0]);
     let mut t = GeTransformation::IDENTITY;
@@ -160,12 +159,11 @@ pub fn space_tile<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64, add: bo
 /// `EEHelicopterTransportPathToGoal(class, unit)`: the path to the goal's destination (an explore goal's at the
 /// cruise altitude), at its landing point.
 pub fn helicopter_path<H: UcHost + UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h: &mut *h, class, unit };
-    let position = s.h.physical_position(unit);
-    let goal = s.h.current_goal(s.unit);
-    let mut target = s.h.destination(unit, goal);
-    if s.h.goal_type(goal) == GOAL_EXPLORE {
-        target[2] = s.h.class_profile(class).cruise;
+    let position = h.physical_position(unit);
+    let goal = h.current_goal(unit);
+    let mut target = h.destination(unit, goal);
+    if h.goal_type(goal) == GOAL_EXPLORE {
+        target[2] = h.class_profile(class).cruise;
     }
     h.landing_point(unit, &mut target);
     h.path_toward(unit, position, target, false);

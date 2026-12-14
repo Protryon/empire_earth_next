@@ -154,8 +154,6 @@ pub const EE_UNITS_UC_TERRAIN_PITCH: i32 = 307;
 /// `f[0] = ` map `a`'s `GetTerrainRoll(the supplied transformation)`
 #[cfg(test)]
 pub const EE_UNITS_UC_TERRAIN_ROLL: i32 = 308;
-/// complex unit `a`'s `mPlanetID = EEGetLandContinentOf(a)`
-pub const EE_UNITS_UC_SET_PLANET: i32 = 321;
 /// `EEGetFarmType(player a)`
 pub const EE_UNITS_UC_FARM_TYPE: i32 = 330;
 /// `gUnitClassTable[b]`
@@ -200,10 +198,6 @@ pub const EE_UNITS_UC_VELOCITY_FIELD: i32 = 354;
 pub const EE_UNITS_UC_GET_VELOCITY: i32 = 355;
 /// class `a`'s `LaunchProjectile(complex unit b, GE3DPoint(f[0], f[1], f[2]))`
 pub const EE_UNITS_UC_LAUNCH_PROJECTILE: i32 = 358;
-/// `unit->GetModel()->mTagPoints[unit->mAnimation]`
-pub const EE_UNITS_UC_TAG_LIST: i32 = 359;
-/// tag point list `a`'s `GetNumTagPoints()`
-pub const EE_UNITS_UC_TAG_COUNT: i32 = 360;
 /// `unit->mIsSpecialAttack`
 pub const EE_UNITS_UC_SPECIAL_ATTACK: i32 = 361;
 /// `unit->mWeaponTagPoint`
@@ -228,8 +222,6 @@ pub const EE_UNITS_UC_CAN_ATTACK_CLASS: i32 = 375;
 pub const EE_UNITS_UC_CLASS_OF: i32 = 378;
 /// `EEMovePassengers(complex unit a, unit, false)`
 pub const EE_UNITS_UC_MOVE_PASSENGERS: i32 = 379;
-/// Index of the turret part, or -1 if the weapon tag has no matching part.
-pub const EE_UNITS_UC_FIND_TURRET_PART: i32 = 380;
 /// `f[0] = unit->mTurretAngles[b]`
 pub const EE_UNITS_UC_TURRET_ANGLE: i32 = 382;
 /// `class->mDeathClass`
@@ -260,8 +252,6 @@ pub const EE_UNITS_UC_ACTION_CHANGED_SELF: i32 = 396;
 pub const EE_UNITS_UC_CAN_FLY: i32 = 398;
 /// `f[0] = unit->mHeight`
 pub const EE_UNITS_UC_HEIGHT_FIELD: i32 = 399;
-/// `f[0] = unit->mTile->mHeight`
-pub const EE_UNITS_UC_TILE_HEIGHT: i32 = 400;
 /// `f[0] = gWorldTable.GetFloatValue(b)`
 pub const EE_UNITS_UC_WORLD_FLOAT: i32 = 401;
 /// `EEUpdateUnitTile(the transformation at a, unit, the tile scratch)`
@@ -321,6 +311,10 @@ impl TagChain {
 
 /// The unit utilities' Rust these bodies call (their FFI functions, as the C++ called them) and the launch chain.
 pub trait UcCreateRust: UcRust {
+    /// Retain the weapon points for the launch or the passenger exit. An empty list is valid.
+    fn weapon_points(&mut self, unit: u64) -> Option<usize>;
+    /// Select the weapon's turret and retain its model points for the following launch.
+    fn turret_part(&mut self, unit: u64) -> Option<u32>;
     /// `ee_units_uu_block_takes(player, unit_type, x, y, w, h, 0)`
     #[allow(clippy::too_many_arguments)]
     fn block_takes(&mut self, player: u64, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool;
@@ -543,7 +537,7 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
         unit = complex;
         s.h.created(s.class, CreationEvent::ComplexCreated(complex));
         if s.h.class_profile(class).reaches_planet() {
-            s.a(EE_UNITS_UC_SET_PLANET, complex);
+            s.h.set_land_planet(complex);
         }
     }
     add_created(&mut s, player, unit, complex, foundation, creator, 1);
@@ -598,7 +592,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
         unit = complex;
         s.h.created(s.class, CreationEvent::ComplexCreated(complex));
         if s.h.class_profile(class).reaches_planet() {
-            s.a(EE_UNITS_UC_SET_PLANET, complex);
+            s.h.set_land_planet(complex);
         }
         s.h.edit_unit(complex, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch, roll }));
     }
@@ -818,7 +812,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     let mut created = 0u64;
     {
         let mut s = S { h: &mut *h, class, unit };
-        let list = s.s(EE_UNITS_UC_TAG_LIST) as u64;
+        let points = s.h.weapon_points(unit);
         shot_class = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
         let unit_type = s.s(EE_UNITS_UC_PRODUCER_TYPE);
         input.kind = LAUNCH_KIND_SHOT;
@@ -827,7 +821,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         input.capital =
             i32::from(unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO);
         input.legionnaire = i32::from(unit_type == UNIT_TYPE_X04_ROMAN_LEGIONNAIRE);
-        input.point_count = if list != 0 { s.a(EE_UNITS_UC_TAG_COUNT, list) as i32 } else { 0 };
+        input.point_count = points.unwrap_or_default() as i32;
         input.weapon_index = s.s(EE_UNITS_UC_WEAPON_TAG) as i32;
         input.building = i32::from(s.h.class_profile(class).category == CATEGORY_BUILDING);
         let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
@@ -894,17 +888,16 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     {
         let mut s = S { h: &mut *h, class, unit };
         index = s.s(EE_UNITS_UC_WEAPON_TAG);
-        let part = s.s(EE_UNITS_UC_FIND_TURRET_PART);
-        if part < 0 {
+        let Some(part) = s.h.turret_part(unit) else {
             launch_shot(h, class, unit, target, location, 0);
             return;
-        }
+        };
         input.kind = LAUNCH_KIND_TURRET;
         let mut here = GeTransformation::IDENTITY;
         s.h.read_transform(unit, &mut here.m);
         input.location = flatten(&here);
         input.scale = s.float(EE_UNITS_UC_STATS_SCALE_FIELD, 0, 0);
-        input.yaw = s.float(EE_UNITS_UC_TURRET_ANGLE, 0, part);
+        input.yaw = s.float(EE_UNITS_UC_TURRET_ANGLE, 0, i64::from(part));
     }
     let out = chained_launch(h, unit, &mut input, index as i32, TAG_CBLT);
     let t = unflatten(&out.launch);
@@ -976,7 +969,7 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         let z = if s.s(EE_UNITS_UC_CAN_FLY) == 1 {
             s.float(EE_UNITS_UC_HEIGHT_FIELD, 0, 0)
         } else {
-            s.float(EE_UNITS_UC_TILE_HEIGHT, 0, 0)
+            s.h.unit_ground_height(unit)
         };
         let goal = s.h.new_location([x, y, z]);
         s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
@@ -1020,6 +1013,27 @@ pub mod game {
     use std::os::raw::c_void;
 
     impl UcCreateRust for Game {
+        fn weapon_points(&mut self, unit: u64) -> Option<usize> {
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            let part = crate::world::game_hooks::shared().graphics.part(
+                model.handle,
+                model.animation,
+                crate::geom::graphic::Tags::Weapon,
+            );
+            self.scratch.tags = part.points;
+            part.tag_count.map(|_| self.scratch.tags.len())
+        }
+        fn turret_part(&mut self, unit: u64) -> Option<u32> {
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            let part = crate::world::game_hooks::shared().graphics.part(
+                model.handle,
+                model.animation,
+                crate::geom::graphic::Tags::WeaponWithTurrets,
+            );
+            let turret = part.turret_for(model.weapon_tag);
+            self.scratch.tags = part.points;
+            turret
+        }
         fn block_takes(&mut self, player: u64, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
             crate::units::uu_ffi::ee_units_uu_block_takes(player, unit_type, x, y, w, h, 0) != 0
         }
