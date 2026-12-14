@@ -130,11 +130,6 @@ impl std::fmt::Debug for Waits {
     }
 }
 
-/// Whether the resolve was queued already; queues it (`EEQueueGraphResolve`'s flag).
-fn take_queue() -> bool {
-    write_world(|w| std::mem::replace(&mut w.path_waits.queued, true))
-}
-
 /// `EEAwaitAutoPathRequest(id, attach)`: the owner of the running request `id` of a saved graph search waits for it
 /// until the loaded game's first tick (ids are unique: a second owner of one makes the first ask again).
 pub fn await_request(id: i64, attach: Attach) {
@@ -143,14 +138,24 @@ pub fn await_request(id: i64, attach: Attach) {
     if let Some(old) = old {
         old(0);
     }
-    write_world(|w| w.path_waits.awaited.insert(id, attach));
-    queue_resolve();
+    queue_resolve(Some((id, attach)));
 }
 
 /// The graph searches' resolve queued for the loaded game's first tick, after every owner's own fix-up (once).
-pub fn queue_resolve() {
-    if !take_queue() {
-        after_load_last();
+pub(super) fn queue_resolve(owner: Option<(i64, Attach)>) {
+    // Publish the new owner and mark the queue in one write. A displaced owner's
+    // callback can register another request, so drop any replacement outside the borrow.
+    let (queued, replaced) = write_world(|world| {
+        let waits = &mut world.path_waits;
+        let replaced = owner.and_then(|(id, attach)| waits.awaited.insert(id, attach));
+        (std::mem::replace(&mut waits.queued, true), replaced)
+    });
+    drop(replaced);
+    if !queued {
+        crate::world::game_hooks::after_load(
+            crate::world::game_hooks::LoadPhase::Resolve,
+            Box::new(ee_path_resolve_graph_searches),
+        );
     }
 }
 
@@ -182,19 +187,11 @@ pub fn await_op(io: &EePathIo) -> i64 {
     }
 }
 
-/// The resolve at the loaded game's first tick (`EEAfterLoadLast`'s fix-up): the game's manager's call 19.
-pub fn ee_path_resolve_graph_searches() {
+/// Attach graph searches after the owners have restored their saved requests.
+pub(crate) fn ee_path_resolve_graph_searches() {
     write_world(|w| w.path_waits.queued = false);
     crate::astar::pm::call(crate::astar::pm::PathCall::ResolveGraphs);
 }
-
-#[cfg(not(test))]
-fn after_load_last() {
-    (crate::host::game().ee_path_after_load_last)(ee_path_resolve_graph_searches)
-}
-
-#[cfg(test)]
-fn after_load_last() {}
 
 // ---- the request's readers
 
@@ -376,7 +373,9 @@ mod tests {
         await_op(&io);
         assert_eq!(*got.lock().unwrap(), vec![(1, 0), (3, 0x55), (2, 0)]);
         // the queue was taken once; the resolve clears it
-        assert!(take_queue());
-        write_world(|w| w.path_waits.queued = false);
+        write_world(|w| {
+            assert!(w.path_waits.queued);
+            w.path_waits.queued = false;
+        });
     }
 }

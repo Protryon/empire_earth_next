@@ -197,7 +197,7 @@ fn cs(text: &[u8]) -> &[u8] {
 }
 
 /// Keep the parsed records themselves for the lifetime of the process.
-fn ais() -> &'static [Entry] {
+pub(crate) fn ais() -> &'static [Entry] {
     static AIS: OnceLock<Vec<Entry>> = OnceLock::new();
     AIS.get_or_init(read_manifest)
 }
@@ -218,11 +218,7 @@ pub fn by_choice(choice: u64) -> Option<usize> {
 
 /// `EECPAIByID`
 pub fn by_id(id: &[u8]) -> Option<usize> {
-    find_id(ais(), id)
-}
-
-fn find_id(entries: &[Entry], id: &[u8]) -> Option<usize> {
-    entries.iter().position(|a| a.id == id)
+    manifest::find_id(ais(), id)
 }
 
 /// Safe manifest entry lookup by index.
@@ -398,6 +394,7 @@ mod tests {
 
     #[test]
     fn saved_ai_ids_match_whole_manifest_ids() {
+        use ee_sim::ai::manifest::find_id;
         let entries = [entry("boom", false), entry("boom_2", true)];
         assert_eq!(find_id(&entries, b"boom_2"), Some(1));
         assert_eq!(find_id(&entries, b"boom"), Some(0));

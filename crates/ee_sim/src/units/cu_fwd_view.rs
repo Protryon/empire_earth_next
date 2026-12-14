@@ -26,7 +26,7 @@ use crate::units::u12a_small::*;
 use crate::units::uc_body::UnitEdit;
 use crate::units::uc_rest::EE_UNITS_UC_DO_R_UNIT_REMOVED;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-use crate::units::uu_cloak::{EE_UNITS_CK_DO_LAND_CONTINENT_OF, EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT};
+use crate::units::uu_cloak::EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT;
 
 /// `kActionUnderAttack`
 const ACTION_UNDER_ATTACK: i32 = 2018;
@@ -529,8 +529,9 @@ pub(in crate::units) fn cu_fwd(
                 Some((unit, UnitEdit::Command(cmd)))
             }
             EE_UNITS_CU_UNIT_SET_PLANET => {
-                let id = crate::units::uu_cloak::game::ee_units_ck_body(EE_UNITS_CK_DO_LAND_CONTINENT_OF, a, 0, 0, 0);
-                Some((a, UnitEdit::Planet(id as u16)))
+                let id =
+                    crate::units::uu_cloak::land_continent_of(&mut crate::units::uu_cloak::game::Game::default(), a);
+                Some((a, UnitEdit::Planet(id)))
             }
             EE_UNITS_CU_SET_NEXT_FRAME => Some((unit, UnitEdit::NextFrame(b as i32))),
             EE_UNITS_CU_KEEP_MAP_POSITION => Some((unit, UnitEdit::KeepMapPosition)),

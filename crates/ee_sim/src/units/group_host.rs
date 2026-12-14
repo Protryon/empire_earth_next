@@ -794,7 +794,10 @@ pub fn ee_units_groups_load_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) ->
         Err(e) => e as i32,
         Ok(lists) => {
             // at the first tick (the units are back), before the graph searches are resolved (EEAfterLoadLast)
-            crate::world::game_hooks::after_load(Box::new(move || go::restore_all(&mut GameGroups, &mut { lists })));
+            crate::world::game_hooks::after_load(
+                crate::world::game_hooks::LoadPhase::Restore,
+                Box::new(move || go::restore_all(&mut GameGroups, &mut { lists })),
+            );
             0
         }
     }

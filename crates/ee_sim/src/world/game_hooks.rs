@@ -20,6 +20,13 @@ pub type WorldWriteHook = fn(&'static std::panic::Location<'static>, &mut dyn Fn
 /// Callback queued for the loaded game's first tick with exclusive `&mut World` access.
 pub type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
 
+/// Owners must restore their saved requests before graph searches attach to them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadPhase {
+    Restore,
+    Resolve,
+}
+
 /// The bodies ee_game registers.
 pub struct GameHooks {
     /// Stateless adapter to the renderer's effect manager.
@@ -27,7 +34,7 @@ pub struct GameHooks {
     /// `gWorld.GetUnit(id)`: the unit of an id in the one world, 0 if none (ee_game rts/world.rs `g_world_unit`)
     pub world_unit: fn(u32) -> usize,
     /// `EEAfterLoad(f)`: `f` run at the loaded game's first tick, in order with the C++ fixups (ee_game physics.rs)
-    pub after_load: fn(Box<dyn FnOnce() + Send>),
+    pub after_load: fn(LoadPhase, Box<dyn FnOnce() + Send>),
     /// `EEAfterLoad(f)` with exclusive `&mut World` access at the loaded game's first tick (ee_game physics.rs)
     pub after_load_world: fn(AfterLoadWorldFn),
     /// `RTSUnit::FreeNode()` on a unit (ee_game rts/units.rs `free_node`; units unit_calls.rs: `EEUnit::FreeNode`)
@@ -356,9 +363,9 @@ pub fn world_unit(id: u32) -> u64 {
 }
 
 /// `EEAfterLoad(f)` (unregistered: dropped, as no game runs).
-pub fn after_load(f: Box<dyn FnOnce() + Send>) {
+pub fn after_load(phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
     if let Some(h) = hooks() {
-        (h.after_load)(f);
+        (h.after_load)(phase, f);
     }
 }
 

@@ -12,7 +12,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_ai_physics_counters: crate::ai_host::physics_counters,
     ee_game_log_line: crate::game_log::log_line_bytes,
     ee_ai_engine_log: crate::cp_engine::log,
-    ee_ai_next_catalog: crate::ai_host::next_catalog,
+    ee_ai_next_catalog: crate::cp_engine::ais,
     ee_ai_execute: crate::ai_host::exec,
     ee_ai_stance: |player, other, ally| {
         crate::gamecpp::world::ee_gamecpp_world_set_stance(
@@ -25,16 +25,11 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_ai_tribute: |player, received, resource, amount| {
         crate::gamecpp::msg_direct::add_tribute(player, i32::from(received), resource, amount)
     },
-    ee_astar_cm_unit_host: crate::continent_host::ee_astar_cm_unit_host,
-    ee_path_after_load: crate::path_host::ee_path_after_load,
-    ee_path_after_load_last: crate::path_host::ee_path_after_load_last,
     apply_computer_civilization: crate::gamecpp::player_hosts::hosts::apply_computer_civilization,
     defer_computer_restore: || crate::gamecpp::globals::get!(gDeferComputerPlayerRestore),
     base_player_load: crate::gamecpp::player_hosts::hosts::player_load,
     base_player_save: crate::gamecpp::player_hosts::hosts::player_save,
     explore_unseen: crate::gamecpp::player_hosts::hosts::explore_unseen,
-    ee_cp_engine_sees_all: crate::ai_host::ee_cp_engine_sees_all,
-    ee_cp_engine_fills_garrison: crate::ai_host::ee_cp_engine_fills_garrison,
     ee_gamecpp_wonder_enough: crate::civilization::ee_gamecpp_wonder_enough,
     ee_screens_civm_has_power: crate::screens::civ_manager_ffi::ee_screens_civm_has_power,
     ee_screens_ae_radius: crate::screens::area_effect_ffi::ee_screens_ae_radius,

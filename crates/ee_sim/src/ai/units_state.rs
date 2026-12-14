@@ -401,17 +401,15 @@ impl UnitsState {
         }
     }
 
-    /// `EECPUnitsOnSwapped` for one swap (`mine`: one of the two is the player's; `new_mine`: the new one is).
-    pub fn on_swap(&mut self, old: i32, new: i32, new_mine: bool, new_type: i32, now: i32) {
-        self.forward.insert(old, (new, now));
-        if self.held.remove(&old) && new_mine {
-            self.held.insert(new);
+    /// Apply swaps that involve this seat in notification order, then expire stale forwards.
+    pub(crate) fn on_swaps(&mut self, swaps: Vec<(i32, i32, bool, i32)>, now: i32) {
+        for (old, new, new_mine, new_type) in swaps {
+            self.forward.insert(old, (new, now));
+            if self.held.remove(&old) && new_mine {
+                self.held.insert(new);
+            }
+            self.event_add(EV_SWAPPED, old, new, new_type, 0, now);
         }
-        self.event_add(EV_SWAPPED, old, new, new_type, 0, now);
-    }
-
-    /// The forwarding entries older than FORWARD_MS go (after a batch of swaps).
-    pub fn forward_expire(&mut self, now: i32) {
         self.forward.retain(|_, v| now.wrapping_sub(v.1) <= FORWARD_MS);
     }
 
@@ -956,6 +954,21 @@ mod tests {
         assert!(resumed.load(&state.save()));
         assert_eq!(micro_step(resumed.micro_next, 910), None);
         assert_eq!(micro_step(resumed.micro_next, 911), Some((1161, true)));
+    }
+
+    #[test]
+    fn swaps_transfer_held_ids_in_order_and_expire_even_without_notifications() {
+        let mut s = UnitsState::default();
+        s.held.insert(7);
+        s.on_swaps(vec![(7, 8, true, 12), (8, 9, true, 13)], 1);
+        assert!(s.held.contains(&9));
+        assert_eq!(s.forward_id(7), 9);
+        assert_eq!(s.events.iter().map(|e| (e.unit, e.other)).collect::<Vec<_>>(), [(7, 8), (8, 9)]);
+        s.on_swaps(vec![(9, 10, false, 14)], 2);
+        assert!(s.held.is_empty());
+        s.on_swaps(Vec::new(), FORWARD_MS + 2);
+        assert_eq!(s.forward_id(7), 7);
+        assert_eq!(s.forward_id(9), 10);
     }
 
     #[test]

@@ -28,9 +28,12 @@ pub(crate) fn load_op(unit: u64, op: i32, index: u32, value: i64) -> Option<i64>
     let operation = match (op, index) {
         (EE_UNITS_UNIT_LOAD_GET, EE_UNITS_UNIT_LOAD_GET_CONTACTS_EMPTY) => Load::Empty,
         (EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_CONTACTS_REGISTER) => {
-            game_hooks::after_load(Box::new(|| {
-                restore_loaded_contacts(&mut crate::units::dop_repair::game::Game::default());
-            }));
+            game_hooks::after_load(
+                crate::world::game_hooks::LoadPhase::Restore,
+                Box::new(|| {
+                    restore_loaded_contacts(&mut crate::units::dop_repair::game::Game::default());
+                }),
+            );
             return Some(0);
         }
         (EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_CONTACTS_BEGIN) => Load::Begin,
@@ -56,9 +59,12 @@ pub(crate) fn load_op(unit: u64, op: i32, index: u32, value: i64) -> Option<i64>
 /// Registers `state` to be applied to `unit` on the loaded game's first tick.
 pub(crate) fn register_live_state(unit: u64, state: crate::units::dop_load::EeUnitsLiveState) {
     let id = crate::units::rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or(0);
-    game_hooks::after_load(Box::new(move || {
-        crate::units::dop_load::game::apply(unit, id, &state);
-    }));
+    game_hooks::after_load(
+        crate::world::game_hooks::LoadPhase::Restore,
+        Box::new(move || {
+            crate::units::dop_load::game::apply(unit, id, &state);
+        }),
+    );
 }
 
 /// The first tick's statements on the lists being restored (`EE_UNITS_DOP_CONTACTS_*`; None: not one of them).

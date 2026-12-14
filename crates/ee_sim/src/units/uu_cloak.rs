@@ -82,7 +82,6 @@ pub const EE_UNITS_CK_DO_SPACE_DOCK_SITE_OPEN: i32 = 3;
 pub const EE_UNITS_CK_DO_COUNT_TILES_AROUND: i32 = 4;
 pub const EE_UNITS_CK_DO_ADD_CLOAK_EFFECT: i32 = 5;
 pub const EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT: i32 = 6;
-pub const EE_UNITS_CK_DO_LAND_CONTINENT_OF: i32 = 7;
 pub const EE_UNITS_CK_DO_UPDATE_LAND_CONTINENTS: i32 = 8;
 
 const TERRAIN_SPACE: i64 = 12;
@@ -440,7 +439,6 @@ pub fn run<H: CkHost + ?Sized>(h: &mut H, what: i32, a: u64, _b: u64, c: i64, d:
             remove_cloak_effect(h, a);
             0
         }
-        EE_UNITS_CK_DO_LAND_CONTINENT_OF => i64::from(land_continent_of(h, a)),
         EE_UNITS_CK_DO_UPDATE_LAND_CONTINENTS => {
             update_land_continents(h);
             0
@@ -453,7 +451,7 @@ pub fn run<H: CkHost + ?Sized>(h: &mut H, what: i32, a: u64, _b: u64, c: i64, d:
 pub mod game {
     use super::*;
     #[derive(Default)]
-    struct Game {
+    pub(crate) struct Game {
         /// Output of CREATE_CLOAK, consumed by KEEP_CLOAK in this same operation.
         handle: u32,
     }
