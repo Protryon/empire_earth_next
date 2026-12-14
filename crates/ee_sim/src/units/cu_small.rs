@@ -184,47 +184,10 @@ pub fn set_animation_frame<H: CuHost + ?Sized>(h: &mut H, unit: u64, frame: i64)
     h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(frame as u32));
 }
 
-// ---- the bodies (`ee_units_cu_small`'s `what`)
-pub const EE_UNITS_CU_S_DO_CLEAR: i32 = 1;
-pub const EE_UNITS_CU_S_DO_LAST_DEREFERENCE: i32 = 2;
-pub const EE_UNITS_CU_S_DO_RELEASE_SOUND: i32 = 3;
-pub const EE_UNITS_CU_S_DO_SET_SOUND: i32 = 4;
-pub const EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT: i32 = 5;
-pub const EE_UNITS_CU_S_DO_HOLD_UNIT: i32 = 6;
-pub const EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES: i32 = 7;
-pub const EE_UNITS_CU_S_DO_PART_FINISHED: i32 = 8;
-pub const EE_UNITS_CU_S_DO_IGNORE_TARGET: i32 = 9;
-pub const EE_UNITS_CU_S_DO_IS_TARGET_IGNORED: i32 = 10;
-pub const EE_UNITS_CU_S_DO_CAN_REACH_UNIT: i32 = 11;
-pub const EE_UNITS_CU_S_DO_IS_ON_TILE_BORDERING: i32 = 12;
-pub const EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME: i32 = 13;
-
-/// Runs body `what` on `unit` (`a` another object, `b` a value).
-pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: u64, b: i64) -> i64 {
-    match what {
-        EE_UNITS_CU_S_DO_CLEAR => clear(h, unit),
-        EE_UNITS_CU_S_DO_LAST_DEREFERENCE => last_dereference(h, unit),
-        EE_UNITS_CU_S_DO_RELEASE_SOUND => release_sound(h, unit),
-        EE_UNITS_CU_S_DO_SET_SOUND => set_sound(h, unit, a),
-        EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT => release_heal_effect(h, unit),
-        EE_UNITS_CU_S_DO_HOLD_UNIT => hold_unit(h, unit, a),
-        EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES => clear_all_goal_queues(h, unit),
-        EE_UNITS_CU_S_DO_PART_FINISHED => part_finished(h, unit),
-        EE_UNITS_CU_S_DO_IGNORE_TARGET => ignore_target(h, unit, a),
-        EE_UNITS_CU_S_DO_IS_TARGET_IGNORED => return i64::from(is_target_ignored(h, unit, a, b != 0)),
-        EE_UNITS_CU_S_DO_CAN_REACH_UNIT => return i64::from(reach(h, unit, a, false)),
-        EE_UNITS_CU_S_DO_IS_ON_TILE_BORDERING => return i64::from(reach(h, unit, a, true)),
-        EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME => set_animation_frame(h, unit, b),
-        _ => {}
-    }
-    0
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
-    use std::os::raw::c_void;
 
     /// Destructors use the arena, and releasing one unit's references may
     /// retire another. Snapshot keys in slot order and recheck each generation
@@ -250,19 +213,6 @@ pub mod game {
                 units.drain_all();
             }
         });
-    }
-
-    /// Safe internal entry for `EE_UNITS_CU_S_DO_*` bodies on `unit`.
-    pub(crate) fn run_small(action: i32, unit: u64, args: (u64, i64)) -> i64 {
-        run(&mut Game::default(), action, unit, args.0, args.1)
-    }
-
-    /// `EEComplexUnit`'s body `what` (`EE_UNITS_CU_S_DO_*`) on `unit`.
-    ///
-    /// # Safety
-    /// `unit` is a live `EEComplexUnit` (`LastDereference` returns it to its pool), `a` live as the body needs it.
-    pub fn ee_units_cu_small(what: i32, unit: *mut c_void, a: *mut c_void, b: i64) -> i64 {
-        run(&mut Game::default(), what, unit as usize as u64, a as usize as u64, b)
     }
 }
 

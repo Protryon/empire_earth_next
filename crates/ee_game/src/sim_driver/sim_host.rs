@@ -288,7 +288,7 @@ pub fn flare(player: u32) -> EeSimDriverSpot {
         (crate::gamecpp::records::rts(spot).mTileY as i64) as i32,
     );
     let allies: Vec<usize> =
-        ee_sim::units::player_lists::player_list(human as u64, ee_sim::units::player_lists::EE_UNITS_LISTS_ALLIES)
+        ee_sim::units::player_lists::player_list(human as u64, ee_sim::units::player_lists::PlayerList::Allies)
             .into_iter()
             .map(|a| a as usize)
             .collect();
@@ -397,8 +397,8 @@ pub fn cancel_game() {
 
 /// The player's wonder count (`GetNumWonderUnits`: its wonders' list, ee_sim player_lists.rs).
 pub fn wonders(player: u64) -> i32 {
-    use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_WONDERS};
-    player_op(player, EE_UNITS_LISTS_WONDERS, ListOp::Len) as i32
+    use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
+    player_op(player, PlayerList::Wonders, ListOp::Len) as i32
 }
 
 /// The AI manifest's ids.

@@ -14,6 +14,10 @@ pub struct Mock {
     pub previous_parts: BTreeMap<u64, u64>,
     pub group_inverse: Option<f32>,
     pub stats_queries: Vec<u64>,
+    pub sound_params: [f32; 3],
+    pub spawn_tiles: Vec<(u64, u64, [i32; 2], i32)>,
+    pub spawn_points: Vec<(u64, u64, [[f32; 4]; 4], i64)>,
+    pub path_drops: Vec<(u64, usize, usize)>,
     pub in_cinematic: bool,
     pub on_map: bool,
     pub visible_to_current: bool,
@@ -101,6 +105,12 @@ pub struct Mock {
     pub death_calls: Vec<(u64, u64)>,
     pub death_audio: u64,
     pub sounds_played: Vec<(u64, [f32; 3])>,
+    pub farm: Option<i64>,
+    pub moves: Vec<(u64, [i32; 2])>,
+    pub projectile: u64,
+    pub projections_to_tile: Vec<[f32; 3]>,
+    pub turret_reads: Vec<usize>,
+    pub restored: Vec<u64>,
     pub new_unit: u64,
     pub notices: Vec<CreationEvent>,
     pub projections: Vec<[f32; 3]>,
@@ -353,6 +363,19 @@ impl UcHost for Mock {
     fn previous_part(&mut self, unit: u64) -> u64 {
         self.previous_parts.get(&unit).copied().unwrap_or_default()
     }
+    fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound) -> [f32; 3] {
+        self.sound_params
+    }
+    fn unit_sound(&self, _: u64) -> Option<crate::ids::SoundInstanceHandle> {
+        None
+    }
+    fn model_sounds(&self, _: u64, _: Option<usize>) -> [u64; 2] {
+        [0; 2]
+    }
+
+    fn drop_unit_path(&mut self, unit: u64) {
+        self.path_drops.push((unit, self.log.len(), self.edits.len()));
+    }
     fn cinematic(&self) -> bool {
         self.in_cinematic
     }
@@ -397,6 +420,42 @@ impl UcHost for Mock {
         self.ticks.push(TickCall::CombatTimers(unit));
         self.timers_at = self.log.len();
     }
+    fn farm_type(&mut self, _: u64) -> i64 {
+        self.farm.unwrap_or_default()
+    }
+    fn farm_owner(&mut self, _: u64, _: u64) -> Option<i64> {
+        self.farm.map(|_| 0)
+    }
+    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
+        self.moves.push((unit, xy));
+    }
+    fn projectile_class(&mut self, _: u64) -> u64 {
+        self.projectile
+    }
+    fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
+        self.projections_to_tile.push(point);
+        [0, 0]
+    }
+    fn turret_yaw(&mut self, _: u64, index: usize) -> f32 {
+        self.turret_reads.push(index);
+        0.
+    }
+    fn restore_health(&mut self, unit: u64) {
+        self.restored.push(unit);
+    }
+    fn stray_distance(&mut self) -> f32 {
+        0.25
+    }
+    fn special_attack(&mut self, _: u64) -> bool {
+        false
+    }
+    fn weapon_tag(&mut self, _: u64) -> i64 {
+        0
+    }
+    fn unit_stats_scale(&mut self, _: u64) -> f32 {
+        0.
+    }
+
     fn living(&mut self, unit: u64) -> bool {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)
@@ -456,6 +515,17 @@ impl UcHost for Mock {
     fn new_location(&mut self, p: [f32; 3]) -> u64 {
         self.locations_3d.push(p);
         self.forced_move
+    }
+    fn is_land_building(&mut self, _: u64) -> bool {
+        false
+    }
+    fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i64) -> u64 {
+        self.spawn_points.push((class, creator.unwrap_or_default(), m, player));
+        self.new_unit
+    }
+    fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
+        self.spawn_tiles.push((class, creator.unwrap_or_default(), tile, player));
+        self.new_unit
     }
     fn allocate_unit(&mut self, class: u64, player: u64, placement: Placement) -> u64 {
         self.allocations.push((class, player, placement));

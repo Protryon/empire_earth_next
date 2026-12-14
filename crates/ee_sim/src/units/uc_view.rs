@@ -15,7 +15,6 @@
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 
 /// Looks up the physics model kind (`0..12`) for a `PhysicsModelHandle` pointing into `pm::MODELS`.
@@ -92,21 +91,12 @@ impl<'t> Ctx<'t> {
     pub(crate) fn o(&self) -> Option<UnitView<'t>> {
         crate::units::rec::unit_view(self.t, self.a)
     }
-    /// `a` as a player
-    pub(crate) fn op(&self) -> Option<PlayerView<'t>> {
-        crate::units::rec::player_view(self.t, self.a)
-    }
     /// `a` as a tile
     pub(crate) fn ot(&self) -> Option<TileView<'t>> {
         crate::units::rec::tile_view(self.t, self.a)
     }
     pub(crate) fn world(&self) -> Option<WorldView<'t>> {
         WorldView::global(self.t)
-    }
-    /// `gWorld.GetCurrentPlayer()`'s handle (`mPlayers[mCurrentPlayer]`)
-    pub(crate) fn current_player(&self) -> Option<u64> {
-        let w = self.world()?;
-        Some(w.player(w.current_player_index() as usize).map_or(0, |p| p.handle()))
     }
 }
 
@@ -147,10 +137,10 @@ pub(crate) fn uc_view(
                 return Some(v);
             }
         }
-        if let Some(v) = crate::units::uc_fwd_view::fwd_view(kind, &x, op, b, c) {
+        if let Some(v) = crate::units::uc_fwd_view::fwd_view(kind, &x, op, b) {
             return Some(v);
         }
-        if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, b, f) {
+        if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, f) {
             return Some(v);
         }
         base(&x, op, b, c, f)
@@ -199,31 +189,22 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
     let world = || x.world();
     Some(match op {
         // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
-        EE_UNITS_UC_HEAL_EFFECT
-        | EE_UNITS_UC_YAW_VELOCITY
+        EE_UNITS_UC_YAW_VELOCITY
         | EE_UNITS_UC_CARGO_AT
         | EE_UNITS_UC_COMPUTER_PLAYER
-        | EE_UNITS_UC_PRODUCER_IS_CURRENT
-        | EE_UNITS_UC_CONTAINER_OF
         | EE_UNITS_UC_CONTAINER
         | EE_UNITS_UC_MUZZLE_FLASH
         | EE_UNITS_UC_UNIT_IS_WALL
         | EE_UNITS_UC_CAN_FLY
         | EE_UNITS_UC_IS_PATH_MARKER => {
             let source = match op {
-                EE_UNITS_UC_HEAL_EFFECT
-                | EE_UNITS_UC_YAW_VELOCITY
+                EE_UNITS_UC_YAW_VELOCITY
                 | EE_UNITS_UC_CARGO_AT
                 | EE_UNITS_UC_COMPUTER_PLAYER
-                | EE_UNITS_UC_PRODUCER_IS_CURRENT
                 | EE_UNITS_UC_CONTAINER
                 | EE_UNITS_UC_UNIT_IS_WALL
                 | EE_UNITS_UC_CAN_FLY => unit,
                 _ => a,
-            };
-            let current = match op {
-                EE_UNITS_UC_PRODUCER_IS_CURRENT => Some(x.current_player()?),
-                _ => None,
             };
             crate::units::host_fwd::with_world_unit(source, |w, u| {
                 // Preserve ownership while a player is staged during loading.
@@ -238,11 +219,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                         w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
                     }
                     EE_UNITS_UC_COMPUTER_PLAYER => player()?.computer_player_handle() as i64,
-                    EE_UNITS_UC_PRODUCER_IS_CURRENT => i64::from(player().map_or(0, |p| p.handle()) == current?),
-                    EE_UNITS_UC_HEAL_EFFECT => class()?.links.mHealEffect.raw() as i64,
-                    EE_UNITS_UC_CONTAINER_OF | EE_UNITS_UC_CONTAINER => {
-                        w.units().handle_of_opt(u.complex.mContainer) as i64
-                    }
+                    EE_UNITS_UC_CONTAINER => w.units().handle_of_opt(u.complex.mContainer) as i64,
                     EE_UNITS_UC_MUZZLE_FLASH => class()?.links.mMuzzleFlashEffect.raw() as i64,
                     EE_UNITS_UC_UNIT_IS_WALL => i64::from(class()?.fields.mIsWall),
                     EE_UNITS_UC_CAN_FLY => i64::from(class()?.fields.mCanFly),
@@ -251,38 +228,17 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 })
             })??
         }
-        EE_UNITS_UC_HEAL_HANDLE => i64::from(u()?.heal_effect()),
         // ProduceUnit's (a a class or a unit)
         // round 9's bodies'
-        EE_UNITS_UC_HEIGHT_FIELD => {
-            f[0] = u()?.height();
-            0
-        }
         EE_UNITS_UC_CLASS_COUNT => ClassView::count(t) as u32 as i64,
         EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
-        EE_UNITS_UC_CREATION_SOUND => o()?.stats()?.links().mCreationSound.raw() as i64,
         // UpdateBuilding's
         EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
-        // UpdateAnimal's
-        // RefreshSound's
-        EE_UNITS_UC_HAS_SOUND => i64::from(u()?.complex_fields().mSound.is_some()),
         // CreateDeathUnit's
         EE_UNITS_UC_DEATH_SPAWN_CLASS => {
             crate::world::unit_class::class_id_to_handle(cls()?.links().mDeathSpawnClass) as i64
         }
         // the creations', launches' and deaths'
-        EE_UNITS_UC_PLAYER_ID => i64::from(x.op()?.id()),
-        EE_UNITS_UC_PROJECTILE_CLASS => cls()?.projectile_class_handle() as i64,
-        EE_UNITS_UC_SPECIAL_ATTACK => i64::from(u()?.complex_fields().mIsSpecialAttack),
-        EE_UNITS_UC_WEAPON_TAG => ulong(u()?.complex_fields().mWeaponTagPoint),
-        EE_UNITS_UC_STATS_SCALE | EE_UNITS_UC_STATS_SCALE_FIELD => {
-            f[0] = u()?.stats()?.scale();
-            0
-        }
-        EE_UNITS_UC_TURRET_ANGLE => {
-            f[0] = u()?.complex_fields().mTurretAngles[b as usize];
-            0
-        }
         // the per-tick bodies'
         EE_UNITS_UC_ANIMATION => ulong(u()?.complex_fields().mAnimation),
         EE_UNITS_UC_PAUSED => i64::from(u()?.complex_fields().mIsAnimationPaused),
@@ -296,7 +252,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
             f[0] = cls()?.unit_class().fields.mMaxAngularVelocity;
             0
         }
-        EE_UNITS_UC_SOUND_INSTANCE => crate::ids::SoundInstanceHandle::opt_raw(u()?.complex_fields().mSound) as i64,
         EE_UNITS_UC_TURRET_RATE => {
             f[0] = u()?.stats()?.upgrade().fields.mTurretMaxAngularVelocity;
             0

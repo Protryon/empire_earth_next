@@ -2,10 +2,8 @@
 
 use crate::units::atc;
 use crate::units::cu_records::Query;
-use crate::units::cu_small::*;
 use crate::units::goals;
 use crate::units::rec;
-use crate::units::u12a_small::*;
 use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
 
 /// `kGoalBuildRepair` (an `EEUnitGoal`'s `mKind`)
@@ -396,30 +394,6 @@ fn goal_at(unit: u64, queue: i64, index: usize) -> Option<u64> {
     goals::with_queue(unit, queue as usize, |q| q.goal(index).unwrap_or(0))
 }
 
-/// The answer of `ee_units_wp_host`'s statement `op` (EEComplexUnit.cpp; waypoints.rs's and the path manager's
-/// statements on the unit's goals) when the goal queues answer it (None: the game's host answers it).
-pub(crate) fn wp_view(op: i32, unit: u64) -> Option<i64> {
-    use crate::units::waypoints::*;
-    Some(match op {
-        EE_UNITS_WP_QUEUE_LENGTH => goals::queue_len(unit, 0)? as i64,
-        EE_UNITS_WP_QUEUE_BACK => goals::with_queue(unit, 0, |q| q.goal(q.len().wrapping_sub(1)).unwrap_or(0))? as i64,
-        EE_UNITS_WP_REFRESH_GOALS => {
-            goals::refresh_goals(unit);
-            0
-        }
-        EE_UNITS_WP_REFRESH_ACTIVE_GOAL => {
-            goals::refresh_active_goal(unit);
-            0
-        }
-        // units round 18: the bounded path tiles are a Rust-owned array of the unit's record
-        EE_UNITS_WP_CLEAR_BOUNDED => {
-            UnitEdit::ClearBoundedPath.apply(unit);
-            0
-        }
-        _ => return None,
-    })
-}
-
 fn traffic_for(unit: u64) -> Option<crate::ids::AtcId> {
     let kind = rec::with_unit_class(unit, |_, cls| long(cls.fields.mAirTrafficType)).unwrap_or(0);
     player_atc(U(unit).player(), kind)
@@ -677,27 +651,14 @@ pub(crate) fn cond_host_view(op: i32, a: u64, b: u64) -> Option<i64> {
         EE_UNITS_COND_CONDITION_TARGET => {
             crate::units::cu_world::condition_target(&mut crate::units::cu_body::game::Game::default(), a) as i64
         }
-        EE_UNITS_COND_IN_REACH => {
-            let r = crate::units::u12a_small::game::ee_units_cu_tiny(
-                EE_UNITS_CU_T_DO_IS_IN_REACH,
-                a as usize as _,
-                b as usize as _,
-                0,
-                0,
-                0.0,
-                0.0,
-                0.0,
-            );
-            i64::from(r != 0)
-        }
+        EE_UNITS_COND_IN_REACH => i64::from(crate::units::u12a_small::is_in_reach(
+            Default::default(),
+            &mut crate::units::cu_body::game::Game::default(),
+            a,
+            b,
+        )),
         EE_UNITS_COND_CAN_REACH => {
-            let r = crate::units::cu_small::game::ee_units_cu_small(
-                EE_UNITS_CU_S_DO_CAN_REACH_UNIT,
-                a as usize as _,
-                b as usize as _,
-                0,
-            );
-            i64::from(r != 0)
+            i64::from(crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::default(), a, b, false))
         }
         _ => return None,
     })

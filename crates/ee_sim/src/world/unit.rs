@@ -245,7 +245,7 @@ impl Unit {
         &self.contacts
     }
 
-    /// Prepends `other` to the front of this unit's contact list (`EE_UNITS_CU_CONTACT_ADD_HEAD`).
+    /// Inserts `other` at the front of the contact list.
     pub fn add_contact_head(&mut self, other: u64) {
         self.contacts.insert(0, other);
     }

@@ -7,7 +7,7 @@
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
 use ee_sim::units::patrol_group as pg;
-use ee_sim::units::player_lists::{player_list, player_town_snapshots, EE_UNITS_LISTS_PATROLS};
+use ee_sim::units::player_lists::{player_list, player_town_snapshots, PlayerList};
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 
 /// A patrol group's id (`EEPPatrolGroup`: ee_sim units patrol_group.rs).
@@ -427,7 +427,7 @@ fn dump_players(o: &mut Out) {
             }
             s.push('\n');
         }
-        for group in player_list(p as u64, EE_UNITS_LISTS_PATROLS) {
+        for group in player_list(p as u64, PlayerList::Patrols) {
             let group = group as usize;
             if group == 0 {
                 continue;

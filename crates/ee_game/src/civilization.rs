@@ -14,7 +14,7 @@ use std::ffi::c_void;
 
 use ee_sim::app::teams_ffi;
 use ee_sim::tech::civilization::{apply_all, reapply, EE_TECH_CIV_DEFERRED_INDEX};
-use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_WONDERS};
+use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
 
 use crate::gamecpp::persistent::Pf;
 use crate::gamecpp::P;
@@ -204,7 +204,7 @@ fn team_players(team: usize) -> Vec<u32> {
 
 /// The player's `GetNumWonderUnits()` (its wonders' list: ee_sim player_lists.rs).
 fn wonder_count(pl: P) -> u32 {
-    player_op(pl as u64, EE_UNITS_LISTS_WONDERS, ListOp::Len) as u32
+    player_op(pl as u64, PlayerList::Wonders, ListOp::Len) as u32
 }
 
 /// The countdown's winning entry: the standing wonders (time, player) sorted, the one completing the count.

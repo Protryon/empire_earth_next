@@ -1272,7 +1272,7 @@ fn capture_from(view: Option<WorldView<'_>>, (op, p, [a, b]): (u32, u64, [i64; 2
             EE_SCENARIO_CAP_PLAYER_MINING_LIMIT => pl().map_or(0, |p| p.player().fields.mMiningLimit as i64),
             EE_SCENARIO_CAP_PLAYER_ID => pl().map_or(0, |p| p.id() as i64),
             EE_SCENARIO_CAP_PLAYER_PATROL_GROUPS => {
-                pl().map_or(0, |p| p.list(crate::units::player_lists::EE_UNITS_LISTS_PATROLS).len() as i64)
+                pl().map_or(0, |p| p.list(crate::units::player_lists::PlayerList::Patrols).len() as i64)
             }
             EE_SCENARIO_CAP_TIME_OF_DAY_RUNS => w.physics().is_some_and(|r| rec(r, |f| f.mTimeOfDayRuns)) as i64,
             EE_SCENARIO_CAP_UPGRADE_FIELDS => StatsView::of(t, p).map_or(0, |s| s.fields().ptr() as i64),
