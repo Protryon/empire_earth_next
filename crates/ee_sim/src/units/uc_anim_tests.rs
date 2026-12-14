@@ -51,7 +51,7 @@ fn turrets_without_a_combat_goal_turn_back_and_only_changed_angles_are_stored() 
         .float(EE_UNITS_UC_TURRET_RATE, [10.0, 0.0, 0.0, 0.0])
         .float(EE_UNITS_UC_TICK_SECONDS, [0.1, 0.0, 0.0, 0.0]);
     turn_turrets(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UC_GOAL_KIND));
+    assert!(h.goal_queries.is_empty());
     assert_eq!(h.count(EE_UNITS_UC_TURRET_PART_POSITION), 2);
     // both angles start at 0 and stay there
     assert!(!h.edits.iter().any(|e| matches!(e.2, UnitEdit::TurretAngle(..))));
@@ -67,8 +67,8 @@ fn a_dead_unit_does_not_turn_its_turrets_back() {
 #[test]
 fn turrets_aim_at_a_simple_target_tile() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_GOAL_STATE_SELF, 5)
-        .answer(EE_UNITS_UC_GOAL_KIND, GOAL_ATTACK_UNIT)
+        .with_goal(5)
+        .with_goal_kind(GOAL_ATTACK_UNIT)
         .answer(EE_UNITS_UC_ATTACK_TARGET, 9)
         .answer(EE_UNITS_UC_UNIT_TILE_X, 3);
     turn_turrets(&mut h, 1, 2);
@@ -170,7 +170,7 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
         .answer(EE_UNITS_UC_TILE_NODE, 1)
         .answer(EE_UNITS_UC_UNIT_TILE_X, 17)
         .answer(EE_UNITS_UC_UNIT_TILE_Y, 9)
-        .answer(EE_UNITS_UC_COMPLEX_OF, 55);
+        .with_complex(55);
     h.region_size = 8;
     region(&mut h, 1, 2, true);
     region(&mut h, 1, 2, false);

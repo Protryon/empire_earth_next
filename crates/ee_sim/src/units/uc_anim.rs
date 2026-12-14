@@ -160,10 +160,10 @@ pub const EE_UNITS_UC_UNIT_REGIONS: i32 = 506;
 /// `EEUnitClassCount()`
 pub const EE_UNITS_UC_CLASS_COUNT: i32 = 508;
 
-const GOAL_ATTACK_UNIT: i64 = 2;
-const GOAL_ATTACK_GROUND: i64 = 3;
-const GOAL_CAST_CALAMITY: i64 = 11;
-const GOAL_HEAL_UNIT: i64 = 15;
+const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
+const GOAL_ATTACK_GROUND: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackGround as u8;
+const GOAL_CAST_CALAMITY: u8 = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
+const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
 const TERRAIN_SNOW: i64 = 5;
 const TERRAIN_DEEP_WATER: i64 = 1;
 const TERRAIN_SHALLOW_WATER: i64 = 10;
@@ -443,8 +443,8 @@ pub fn turn_turrets_back<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `TurnTurrets(unit)`: each turret turned toward the unit's attack, heal or calamity target; else back.
 pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h: &mut *h, class, unit };
-    let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
-    let kind = if goal != 0 { s.a(EE_UNITS_UC_GOAL_KIND, goal) } else { -1 };
+    let goal = s.h.current_goal(s.unit);
+    let kind = if goal != 0 { s.h.goal_type(goal) } else { 0 };
     if goal == 0
         || (kind != GOAL_ATTACK_UNIT
             && kind != GOAL_ATTACK_GROUND
@@ -457,7 +457,7 @@ pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut target = [0.0f32; 3];
     if kind == GOAL_ATTACK_UNIT {
         let attacked = s.a(EE_UNITS_UC_ATTACK_TARGET, goal) as u64;
-        let complex = s.a(EE_UNITS_UC_COMPLEX_OF, attacked) as u64;
+        let complex = s.h.complex_handle(attacked);
         if complex != 0 {
             s.point(EE_UNITS_UC_LOCATION, complex, 0, 0, &mut target);
         } else {
@@ -619,7 +619,7 @@ pub fn region<H: UcHost + UcRegions + ?Sized>(h: &mut H, class: u64, simple: u64
         }
         table = s.s(EE_UNITS_UC_UNIT_REGIONS) as u64;
         tile = (s.a(EE_UNITS_UC_UNIT_TILE_X, simple) as i32, s.a(EE_UNITS_UC_UNIT_TILE_Y, simple) as i32);
-        complex = s.a(EE_UNITS_UC_COMPLEX_OF, simple) as u64;
+        complex = s.h.complex_handle(simple);
     }
     let size = h.regions_size(table) as i32;
     let (x, y) = (tile.0.wrapping_div(size) as u32, tile.1.wrapping_div(size) as u32);

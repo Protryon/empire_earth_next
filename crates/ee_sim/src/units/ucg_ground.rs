@@ -71,7 +71,7 @@ const UNIT_TYPE_PARATROOPER_PLANE: i64 = 0x2e1;
 const ACTION_FLY: i64 = 1006;
 const ACTION_RESOURCES_ROTTING: i64 = 6001;
 const ACTION_UNIT_ROTTING: i64 = 6002;
-const GOAL_LOCATION: i64 = 1;
+const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `3.1415927f` (the paratroop plane's yaw)
 const YAW_PI: f32 = std::f32::consts::PI;
 /// a slow request's speed (`NavalHasArrived`)
@@ -181,7 +181,7 @@ pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64,
         UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch: 0.0, roll: 0.0 }),
     );
     let mut target = [0.0f32; 3];
-    let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
+    let goal = s.h.current_goal(s.unit);
     s.point(EE_UNITS_UC_GOAL_LOCATION, goal, 0, 0, &mut target);
     let unload = s.abc(EE_UNITS_UCG_NEW_UNLOAD_TRANSPORT, plane, target[0] as i32 as i64, target[1] as i32 as i64);
     s.ab(EE_UNITS_UC_QUEUE_GOAL_ON, plane, unload);
@@ -222,8 +222,8 @@ pub fn naval_arrived<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, value
         && (count > 1
             || s.float(EE_UNITS_UCG_COLLISION_RADIUS, 0, 0) >= 2.0
             || (s.b(EE_UNITS_UC_QUEUE_LEN, 0) as u32 > 1 && {
-                let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
-                goal != 0 && s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_LOCATION
+                let goal = s.h.current_goal(s.unit);
+                goal != 0 && s.h.goal_type(goal) == GOAL_LOCATION
             }))
     {
         return !(s.float(EE_UNITS_UCG_COLLISION_RADIUS, 0, 0) < value);

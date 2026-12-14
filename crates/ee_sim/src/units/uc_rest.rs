@@ -144,11 +144,11 @@ pub const EE_UNITS_UC_R_VEC_TILES_SIZE: i32 = 3166;
 /// tile vector `a`'s `clear()`
 pub const EE_UNITS_UC_R_VEC_TILES_CLEAR: i32 = 3167;
 
-const GOAL_ATTACK_UNIT: i64 = 2;
-const GOAL_GATHER: i64 = 6;
-const GOAL_EXPLORE: i64 = 10;
-const GOAL_CAST_CALAMITY: i64 = 11;
-const GOAL_HEAL_UNIT: i64 = 15;
+const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
+const GOAL_GATHER: u8 = crate::unit_ids::EEUnitGoalKind::kGoalGather as u8;
+const GOAL_EXPLORE: u8 = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
+const GOAL_CAST_CALAMITY: u8 = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
+const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
 const TERRAIN_DEEP_WATER: i64 = 1;
 const TERRAIN_CLIFF: i64 = 9;
 const TERRAIN_SPACE: i64 = 12;
@@ -195,9 +195,9 @@ fn position_of(t: &GeTransformation) -> [f32; 3] {
 pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h: &mut *h, class, unit };
     let position = position_of(&location(&mut s, unit));
-    let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
+    let goal = s.h.current_goal(s.unit);
     let mut target = [0.0f32; 3];
-    let kind = s.a(EE_UNITS_UC_GOAL_KIND, goal);
+    let kind = s.h.goal_type(goal);
     if kind == GOAL_ATTACK_UNIT {
         let mut enemy = [0.0f32; 3];
         s.point(EE_UNITS_UC_R_FIND_DROP_LOCATION, 0, 0, 0, &mut enemy);
@@ -211,7 +211,7 @@ pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class:
         s.point(EE_UNITS_UC_R_GOAL_DESTINATION, goal, 0, 0, &mut target);
     }
     let mut s = S { h: &mut *h, class, unit };
-    if s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_EXPLORE {
+    if s.h.goal_type(goal) == GOAL_EXPLORE {
         target[2] = s.h.class_profile(s.class).cruise;
     }
     s.point(EE_UNITS_UC_R_LANDING_POINT, 0, 0, 0, &mut target);
@@ -240,9 +240,9 @@ pub fn find_next_resource<H: UcHost + ?Sized>(
     mut search: impl FnMut(u64, i32) -> u64,
 ) -> u64 {
     let mut s = S { h, class, unit };
-    let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
+    let goal = s.h.current_goal(s.unit);
     let range = lrintf(s.float(EE_UNITS_UC_R_LINE_OF_SIGHT, 0, 0) * 5.0);
-    if goal != 0 && s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_GATHER {
+    if goal != 0 && s.h.goal_type(goal) == GOAL_GATHER {
         let storage = s.a(EE_UNITS_UC_R_GATHER_RESOURCE, goal) as u64;
         if storage != 0 && s.a(EE_UNITS_UC_R_CAN_GET_TO_UNIT, storage) != 0 {
             let found = search(storage, range);
@@ -311,7 +311,7 @@ impl SoundOuts<'_> {
 /// corner and height for a simple unit), with the class's distance factor 4.
 pub fn base_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
     let mut s = S { h, class, unit: 0 };
-    let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
+    let owner = s.h.complex_handle(unit);
     let point = if owner != 0 {
         position_of(&location(&mut s, owner))
     } else {
@@ -338,7 +338,7 @@ fn doppler<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, out
 pub fn land_priest_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
     base_sound(h, class, unit, sound, outs);
     let mut s = S { h, class, unit: 0 };
-    let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
+    let owner = s.h.complex_handle(unit);
     if owner != 0 && s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
         *outs.volume = 0.0;
     }
@@ -359,7 +359,7 @@ pub fn helicopter_priest_sound<H: UcHost + ?Sized>(
     moving_sound(h, class, unit, sound, outs);
     let mut s = S { h, class, unit: 0 };
     if s.a(EE_UNITS_UC_R_HAS_TILE_NODE, unit) != 0 {
-        let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
+        let owner = s.h.complex_handle(unit);
         if s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
             *outs.volume = 0.0;
         }
@@ -585,7 +585,7 @@ pub fn tile_free<H: UcHost + ?Sized>(h: &mut H, x: u32, y: u32) -> bool {
 /// the target's point (its tile's centre for a simple unit).
 pub fn faces_target<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64, tolerance: bool) -> bool {
     let mut s = S { h, class, unit };
-    let owner = s.a(EE_UNITS_UC_COMPLEX_OF, target) as u64;
+    let owner = s.h.complex_handle(target);
     let mut f = [0.0f32; 4];
     if owner != 0 {
         let p = position_of(&location(&mut s, owner));

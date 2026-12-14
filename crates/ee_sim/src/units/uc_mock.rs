@@ -10,6 +10,11 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub goal_kind: u8,
+    pub goal_handle: u64,
+    pub goal_queries: Vec<u64>,
+    pub linked_unit: u64,
+    pub complex_reads: Vec<u64>,
     pub animation_models: BTreeMap<u32, crate::units::animate::EeUnitsAnimateIn>,
     pub model_reads: Vec<(u64, u32)>,
     pub conversion_records:
@@ -45,6 +50,18 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn with_goal(mut self, goal: u64) -> Self {
+        self.goal_handle = goal;
+        self
+    }
+    pub fn with_goal_kind(mut self, kind: u8) -> Self {
+        self.goal_kind = kind;
+        self
+    }
+    pub fn with_complex(mut self, unit: u64) -> Self {
+        self.linked_unit = unit;
+        self
+    }
     pub fn tile_size(mut self, size: i32) -> Self {
         self.creation.tile_size = size;
         self
@@ -137,6 +154,17 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn complex_handle(&mut self, unit: u64) -> u64 {
+        self.complex_reads.push(unit);
+        self.linked_unit
+    }
+    fn current_goal(&mut self, _unit: u64) -> u64 {
+        self.goal_handle
+    }
+    fn goal_type(&mut self, goal: u64) -> u8 {
+        self.goal_queries.push(goal);
+        self.goal_kind
+    }
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         self.model_reads.push((unit, input.state));
         if let Some(frames) = self.animation_models.get(&input.state) {

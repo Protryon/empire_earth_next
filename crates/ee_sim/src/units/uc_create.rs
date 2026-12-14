@@ -229,8 +229,6 @@ pub const EE_UNITS_UC_NEW_LOCATION_2D: i32 = 394;
 pub const EE_UNITS_UC_SET_GOAL_SELF: i32 = 395;
 /// `unit->mUnitClass->ActionChanged(unit)`
 pub const EE_UNITS_UC_ACTION_CHANGED_SELF: i32 = 396;
-/// `unit->mGoalState`
-pub const EE_UNITS_UC_GOAL_STATE_SELF: i32 = 397;
 /// `unit->mUnitClass->mCanFly`
 pub const EE_UNITS_UC_CAN_FLY: i32 = 398;
 /// `f[0] = unit->mHeight`
@@ -642,14 +640,14 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
                 if farm_type == UNIT_TYPE_ROBOTIC_FARM {
                     let (piece, corner) = crate::units::ucb_release::wall_piece_part(row + column);
                     if corner {
-                        let complex = s.a(EE_UNITS_UC_COMPLEX_OF, wall) as u64;
+                        let complex = s.h.complex_handle(wall);
                         s.ab(EE_UNITS_UC_SET_ANIMATION_OF, complex, 0xb);
                     }
                     let mut t = GeTransformation::IDENTITY;
-                    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, wall) as u64;
+                    let complex = s.h.complex_handle(wall);
                     s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, complex, &mut t.m);
                     t.set_orientation(RotationOrder::Ypr, WALL_ROTATIONS[piece as usize], 0.0, 0.0);
-                    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, wall) as u64;
+                    let complex = s.h.complex_handle(wall);
                     s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
                         class: s.class,
                         unit: s.unit,
@@ -745,28 +743,26 @@ fn arm_shot<H: UcHost + ?Sized>(
         let op = if world_effect { EE_UNITS_UC_WORLD_CREATION_EFFECT_ON } else { EE_UNITS_UC_CREATION_EFFECT_ON };
         s.a(op, shot);
     }
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
+    let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Launcher(s.class));
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
     s.a(EE_UNITS_UC_SET_OWNER, complex);
     let goal = if target != 0 {
-        let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
+        let complex = s.h.complex_handle(shot);
         s.ab(EE_UNITS_UC_NEW_ATTACK_UNIT, complex, target as i64)
     } else {
         let mut p = location;
         s.point(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, 0, 0, &mut p)
     };
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
+    let complex = s.h.complex_handle(shot);
     s.ab(EE_UNITS_UC_SET_GOAL, complex, goal);
     let velocity = s.float(velocity_op, 0, 0);
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
+    let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Velocity(velocity));
     let mut here = [0.0f32; 3];
     let unit = s.unit;
     s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut here);
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
+    let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Height(here[2]));
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
     let mut p = location;
     s.point(EE_UNITS_UC_LAUNCH_PROJECTILE, shot_class, complex as i64, 0, &mut p);
 }
@@ -866,10 +862,10 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         shot_class = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
     }
     if s.a(EE_UNITS_UC_PARATROOPER_BOMBER, unit) != 0 {
-        let complex = s.a(EE_UNITS_UC_COMPLEX_OF, created) as u64;
+        let complex = s.h.complex_handle(created);
         s.a(EE_UNITS_UC_MOVE_PASSENGERS, complex);
     }
-    let complex = s.a(EE_UNITS_UC_COMPLEX_OF, created) as u64;
+    let complex = s.h.complex_handle(created);
     s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
         class: s.class,
         unit: s.unit,
@@ -963,7 +959,7 @@ pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
 /// placed there (short of it by the stray distance).
 pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_GOAL_STATE_SELF) == 0 {
+    if s.h.current_goal(s.unit) == 0 {
         s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(0));
         s.s(EE_UNITS_UC_DROP_PATH);
         let x = s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 as f32 + 0.5;

@@ -23,6 +23,9 @@ struct Citizen {
 }
 
 impl UcHost for Citizen {
+    fn current_goal(&mut self, unit: u64) -> u64 {
+        self.base.current_goal(unit)
+    }
     fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
         self.base.uc(op, class, unit, a, b, c, f)
     }
@@ -112,7 +115,7 @@ fn the_work_timer_counts_down_and_a_due_gather_is_worked() {
         base: Mock::default()
             .answer(EE_UNITS_UC_TICK_MS, 100)
             .answer(EE_UNITS_UC_COMMAND_KIND, ACTION_GATHER_RESOURCE)
-            .answer(EE_UNITS_UC_GOAL_STATE_SELF, 9),
+            .with_goal(9),
         timer: 50,
         research: TECH_NONE,
         ..Default::default()
@@ -206,12 +209,12 @@ fn area_conversion_walks_the_seen_units_backwards() {
         .sequence(EE_UNITS_UCP_CONVERT_UNIT, &[50])
         .answer(EE_UNITS_UCP_UNITS_LEN, 2)
         .sequence(EE_UNITS_UCP_UNITS_AT, &[11, 12])
-        .answer(EE_UNITS_UC_COMPLEX_OF, 13)
+        .with_complex(13)
         .answer(EE_UNITS_UCP_TILE_SEEN, 1);
     convert_target(&mut h, 1, 2, 7, convert);
     // the can-convert decision ran for each (the second listed first); none converts with no faith
     assert_eq!(h.conversion_records.len(), 2);
-    assert_eq!(h.args(EE_UNITS_UC_COMPLEX_OF)[0].0, 12);
+    assert_eq!(h.complex_reads[0], 12);
 }
 
 impl ConversionHost for Mock {
