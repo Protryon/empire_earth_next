@@ -148,14 +148,16 @@ fn no_garrison_healing_in_a_cinematic() {
 
 #[test]
 fn regeneration_sets_the_hit_points_and_the_timer() {
-    let mut h = Mock::default();
-    h.regeneration = crate::combat::EeCombatRegenerateIn {
-        timer: 0,
-        tick_ms: 1,
-        interval: 4,
-        hit_points: 5,
-        regeneration: 4,
-        max_hit_points: 10,
+    let mut h = Mock {
+        regeneration: crate::combat::EeCombatRegenerateIn {
+            timer: 0,
+            tick_ms: 1,
+            interval: 4,
+            hit_points: 5,
+            regeneration: 4,
+            max_hit_points: 10,
+        },
+        ..Default::default()
     };
     regenerate(&mut h, 1, 2);
     assert_eq!(h.health_changes, [(2, 9)]);
