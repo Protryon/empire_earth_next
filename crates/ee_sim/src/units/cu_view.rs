@@ -200,7 +200,9 @@ fn disabled_unprotected(u: U) -> bool {
 pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
     let ux = x as i32 as u32 as u64 as i64;
     let uy = y as i32 as u32 as u64 as i64;
-    crate::units::host_fwd::with_map(|m| m.tile(ux, uy).map_or(0, |tile| tile.as_handle() as i64)).unwrap_or(0)
+    crate::units::rec::MapSource::Active(0)
+        .read(|m| m.tile(ux, uy).map_or(0, |tile| tile.as_handle() as i64))
+        .unwrap_or(0)
 }
 
 /// `gPhysics->mGameTime` (the physics' `long`)

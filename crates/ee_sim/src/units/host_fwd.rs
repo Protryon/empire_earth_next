@@ -76,14 +76,11 @@ pub(crate) fn class_fields_opt(class: u64) -> Option<crate::world::unit_class_fi
 
 pub(crate) use crate::units::player::with_player;
 
-/// Runs `f` on the active [`crate::world::map::Map`], if present.
-pub(crate) fn with_map<R>(f: impl FnOnce(&crate::world::map::Map) -> R) -> Option<R> {
-    crate::units::rec::MapSource::Active(0).read(f)
-}
-
 /// Runs `f` on the [`crate::world::map::Tile`] identified by `tile`, if present.
 pub(crate) fn with_tile<R>(tile: u64, f: impl FnOnce(&crate::world::map::Tile) -> R) -> Option<R> {
-    with_map(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)).map(f)).flatten()
+    crate::units::rec::MapSource::Active(0)
+        .read(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)).map(f))
+        .flatten()
 }
 
 /// Copies the [`crate::world::stats_fields::EeUnitsUnitClassUpgradeFields`] of `unit`'s stats.
@@ -176,7 +173,7 @@ pub(crate) const NO_SOURCE: (i32, i32) = (-10000, -10000);
 
 /// `gWorld.mMap` (0: none)
 pub(crate) fn world_map() -> u64 {
-    with_map(|m| m.as_handle()).unwrap_or(0)
+    crate::units::rec::MapSource::Active(0).read(|m| m.as_handle()).unwrap_or(0)
 }
 
 pub(crate) fn p(h: u64) -> *mut c_void {
@@ -474,7 +471,7 @@ const POWER_PARATROOPERS: i32 = 52;
 /// `gCivPowersManager.HasPower(unit's player, id)`
 pub(crate) fn has_power(unit: u64, id: i32) -> i64 {
     let player = crate::units::rec::unit_player_handle(unit) as usize;
-    i64::from((crate::host::game().ee_screens_civm_has_power)(player, id))
+    i64::from(crate::units::player_civ::has_power(player, id))
 }
 
 /// `gUnitSetManager.GetSet(GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
@@ -1770,7 +1767,7 @@ pub(crate) fn mesh_z_bits(x: i64, y: i64) -> i64 {
 
 /// `EEMap::IsEdgeTile(x, y)` of the world's map (the record's edge sums)
 pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
-    let Some(m) = with_map(|m| m.rts) else {
+    let Some(m) = crate::units::rec::MapSource::Active(0).read(|m| m.rts) else {
         return false;
     };
     crate::terrain::ground::is_edge_tile(&m, x, y)
@@ -2139,9 +2136,7 @@ pub(in crate::units) fn ub(
             0
         }
         // gCivPowersManager.HasPower(player a or unit a's player, c)
-        EE_UNITS_UB_HAS_POWER => {
-            i64::from((crate::host::game().ee_screens_civm_has_power)(a as usize, c as u32 as i32))
-        }
+        EE_UNITS_UB_HAS_POWER => i64::from(crate::units::player_civ::has_power(a as usize, c as u32 as i32)),
         EE_UNITS_UB_UNIT_HAS_POWER => has_power(a, c as u32 as i32),
         EE_UNITS_UB_MAKE_POWER_UPGRADE => i64::from(crate::tech::civ::ee_tech_civ_power_upgrade(
             crate::tech::civ::ee_tech_civ_power_level(c as u32 as u32),
@@ -2266,7 +2261,9 @@ pub(in crate::units) fn ub(
         EE_UNITS_UB_BUILD_QUEUE_SIZE => with_unit(a, |u| u.complex.mBuildQueue.len() as u32 as i64).unwrap_or(0),
         EE_UNITS_UB_NUM_CARGO => with_unit(a, |u| u.complex.mCargo.len() as u32 as i64).unwrap_or(0),
         // gWorld.mMap->GetTile(c, d) != NULL
-        EE_UNITS_UB_TILE_EXISTS => i64::from(with_map(|m| m.tile(c, d).is_some()).unwrap_or(false)),
+        EE_UNITS_UB_TILE_EXISTS => {
+            i64::from(crate::units::rec::MapSource::Active(0).read(|m| m.tile(c, d).is_some()).unwrap_or(false))
+        }
         EE_UNITS_UB_FLUSH_PLACEMENTS => {
             (crate::host::game().ee_rts_world_flush_queued_placements)();
             0
@@ -2294,7 +2291,9 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option
     let complex_of = |u: u64| crate::units::rec::complex_handle(u);
     Some(match op {
         // `gWorld.mMap->mUnitRegions`
-        EE_UNITS_SR_UNIT_REGIONS => with_map(|m| m.unit_regions_handle() as i64).unwrap_or(0),
+        EE_UNITS_SR_UNIT_REGIONS => {
+            crate::units::rec::MapSource::Active(0).read(|m| m.unit_regions_handle() as i64).unwrap_or(0)
+        }
         EE_UNITS_SR_ATTACKED_BY => i64::from(
             crate::combat::cg_query::cgq_world(
                 crate::combat::world::EE_COMBAT_WORLD_ATTACKED_BY,
@@ -2423,7 +2422,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
     };
     Some(match which {
         8 => {
-            if let Some(regions) = with_map(|m| m.unit_regions_handle()) {
+            if let Some(regions) = crate::units::rec::MapSource::Active(0).read(|m| m.unit_regions_handle()) {
                 crate::units::uc_anim::game::with_table(regions as u64, |r| {
                     r.footprint(x, y, c as i32, a, b != 0);
                 });

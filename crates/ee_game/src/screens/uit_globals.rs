@@ -50,7 +50,7 @@ pub(crate) fn sh_ghost_count() -> u32 {
     ghost_count()
 }
 pub(crate) fn pt_node_build_time(node: usize) -> i64 {
-    crate::tech_tree::objects::ee_gamecpp_tech_obj_build_time(crate::tech_tree::objects::live(node)) as i64
+    ee_sim::tech::tree_objects::build_time(crate::tech_tree::objects::live(node)) as i64
 }
 pub(crate) fn sbt_node_hot_key(node: usize) -> usize {
     use crate::tech_tree::objects::{live, nd};

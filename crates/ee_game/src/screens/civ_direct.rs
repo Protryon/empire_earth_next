@@ -477,7 +477,7 @@ pub(crate) fn aeh_set_contains(t: usize, set: i32) -> bool {
 /// `gCivPowersManager.HasPower(t->GetPlayer(), kCivPowerCamouflage)`.
 pub(crate) fn aeh_has_camouflage(t: usize) -> bool {
     let player = with_unit(t, 0, |u| u.player().map_or(0, |p| p.handle() as usize));
-    crate::screens::civ_manager_ffi::ee_screens_civm_has_power(player, EECivPowerID::kCivPowerCamouflage as i32)
+    ee_sim::units::player_civ::has_power(player, EECivPowerID::kCivPowerCamouflage as i32)
 }
 
 /// The camouflage power's unit set (`GetPowerRecord(kCivPowerCamouflage)->mUnitSet`).

@@ -26,7 +26,7 @@ fn h(n: Option<TechNodeId>) -> i64 {
 /// `node->GetBuildTime()`.
 fn build_time(n: Option<TechNodeId>) -> i64 {
     #[cfg(not(test))]
-    return (crate::host::game().ee_gamecpp_tech_obj_build_time)(n.expect("a live tech node")) as i64;
+    return to::build_time(n.expect("a live tech node")) as i64;
     #[cfg(test)]
     {
         let _ = n;
@@ -144,11 +144,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
             let player = unit_player(unit)?;
             let n = node_of(player, current_research(unit)?);
             #[cfg(not(test))]
-            (crate::host::game().ee_gamecpp_tech_obj_media)(
-                n.expect("a live tech node"),
-                std::ptr::with_exposed_provenance_mut(player),
-                false,
-            );
+            to::unload_media(n.expect("a live tech node"), player);
             #[cfg(test)]
             let _ = (n, player);
             0

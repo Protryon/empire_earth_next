@@ -14,7 +14,7 @@ use std::cell::Cell;
 use std::ffi::c_void;
 
 use ee_sim::ids::TechNodeId;
-use ee_sim::tech::ffi::{ee_tech_epoch_build_time, ee_tech_needs_unit_media};
+use ee_sim::tech::ffi::ee_tech_needs_unit_media;
 use ee_sim::tech::nodes::{
     assign as ee_tech_node_assign, ee_tech_walk_tree, fill_from_record, EeTechHostIo, EeTechNodeDataFields,
     EeTechNodeFields, EeTechTreeOp, EeTechTreeRecord, EE_TECH_HOST_READ_BOOL, EE_TECH_HOST_READ_LONG,
@@ -272,16 +272,6 @@ pub fn ee_gamecpp_tech_node_unload(node: TechNodeId) -> i32 {
     0
 }
 
-/// EETechTreeNode::SetButton: a new button, swapped into the node's unit classes.
-pub fn ee_gamecpp_tech_node_set_button(n: TechNodeId, button: u32) {
-    for class in unit_classes(n) {
-        let player = tree_player(ob::tree_of(n));
-        let new = ob::button_get(button as i64);
-        swap_button(player, class, ob::button(n) as u64, new as i64);
-    }
-    ob::set_button_id(n, button as i32);
-}
-
 /// EETechTreeNode::NeedsUnitMedia (`captured`: TNMT records the answer) and NeedsUnitMediaUncaptured: whether the
 /// node makes a building or mine whose media this game needs (ee_tech tree.rs needs_unit_media).
 pub fn ee_gamecpp_tech_needs_unit_media(n: TechNodeId, captured: bool) -> bool {
@@ -316,16 +306,6 @@ pub fn ee_gamecpp_tech_needs_unit_media(n: TechNodeId, captured: bool) -> bool {
         );
     }
     result
-}
-
-/// EETechTreeEpoch::GetBuildTime: the epoch's research time (computer players need half of it); TNMT records it.
-pub fn ee_gamecpp_tech_epoch_build_time(e: TechNodeId) -> i32 {
-    // (TNWK, TEST ONLY: asked once, as the test did)
-    let human = i64::from(crate::gamecpp::records::player_is_human(tree_player(ob::tree_of(e)) as usize)) as i32;
-    let build_time = data_of(e).mBuildTime as i32;
-    let result = ee_tech_epoch_build_time(human, build_time);
-    ee_tech_capture_node_walk(6, None, None, None, human, build_time, result);
-    result as i32
 }
 
 /// The saved game's walks' host: the file's long and bool (as EESavePrimitive reads and writes them), the rest the

@@ -1,5 +1,5 @@
 //! A player's civilization and the wonder victory (game core lane, round 10, lane D; was EECivilization.cpp's and
-//! EEVCWonder.cpp's bodies): the civilization's defaults, its save and load (save 0.268's chunk, unchanged), its
+//! EEVCWonder.cpp's bodies): the civilization's defaults, its
 //! purchases and the order a loaded civilization's upgrades apply in (ee_sim tech civilization.rs's), and the team's
 //! wonder count and countdown. Each C++ call or member is a one-statement case of EECivilization.cpp's
 //! `EECore10OpD5` or EEVCWonder.cpp's `EECore10OpD6` ([`crate::gamecpp::EeGameCpp`]'s `Dv`, `Dw` ops). Its own
@@ -60,87 +60,6 @@ pub fn ee_gamecpp_civ_add_points(player: u64, amount: i32) {
         civ.mMaxPoints = civ.mMaxPoints.wrapping_add(amount as u32);
         civ.mNoPointsAdded = false;
     });
-}
-
-/// `Load`: the purchased upgrades, the points, the flags and the name (before 0.216 a narrow one); the first read
-/// error.
-pub fn ee_gamecpp_civ_load(cv: &mut EeGameCivFields, major: u32, minor: u32, file: *mut c_void) -> i32 {
-    let f = Pf(file as P);
-    let mut count: u32 = 0;
-    let mut r = f.read_ulong(&mut count);
-    if r != OK {
-        return r as i32;
-    }
-    let mut i: u32 = 0;
-    while i < count && r == OK {
-        let mut value: u32 = 0;
-        r = f.read_ulong(&mut value);
-        if r == OK {
-            cv.mPurchasedUpgrades.push(value);
-        }
-        i += 1;
-    }
-    if r != OK {
-        return r as i32;
-    }
-    r = f.read_ulong(&mut cv.mAvailablePoints);
-    if r != OK {
-        return r as i32;
-    }
-    r = f.read_ulong(&mut cv.mMaxPoints);
-    if r != OK {
-        return r as i32;
-    }
-    r = f.read_bool(&mut cv.mNoPointsAdded);
-    if r != OK {
-        return r as i32;
-    }
-    r = f.read_bool(&mut cv.mUnchanged);
-    if r == OK {
-        let mut file = ee_base::fs::CppFile(file);
-        if major == 0 && minor < 0xd8 {
-            let mut old = ee_base::ustring::EeUString::new();
-            r = ee_base::ustring::ustring_load(&mut old, &mut file) as i64;
-            cv.mName.assign_bytes(old.as_bytes());
-            old.free_buffer();
-        } else {
-            r = cv.mName.load(&mut file) as i64;
-        }
-    }
-    r as i32
-}
-
-/// `Save`: as `Load`, stopping at the first failed upgrade write; the first write error.
-pub fn ee_gamecpp_civ_save(cv: &EeGameCivFields, file: *mut c_void) -> i32 {
-    let f = Pf(file as P);
-    let list = cv.mPurchasedUpgrades.as_slice();
-    let mut r = f.write_ulong(list.len() as u32);
-    if r != OK {
-        return r as i32;
-    }
-    for &u in list {
-        r = f.write_ulong(u);
-        if r != OK {
-            return r as i32;
-        }
-    }
-    r = f.write_ulong(cv.mAvailablePoints);
-    if r != OK {
-        return r as i32;
-    }
-    r = f.write_ulong(cv.mMaxPoints);
-    if r != OK {
-        return r as i32;
-    }
-    r = f.write_bool(cv.mNoPointsAdded);
-    if r != OK {
-        return r as i32;
-    }
-    r = f.write_bool(cv.mUnchanged);
-    if r == OK {
-        r = cv.mName.save(&mut ee_base::fs::CppFile(f.0 as *mut c_void)) as i64;
-    }
-    r as i32
 }
 
 /// `gGameOptions.mAllowCustomCivs` (the lobby's options: off, every upgrade is affordable).

@@ -713,11 +713,10 @@ pub mod game {
         }
 
         fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64> {
-            crate::units::host_fwd::with_map(|map| {
-                map.tile(i64::from(x), i64::from(y)).map(crate::world::Tile::unit_snapshot)
-            })
-            .flatten()
-            .unwrap_or_default()
+            crate::units::rec::MapSource::Active(0)
+                .read(|map| map.tile(i64::from(x), i64::from(y)).map(crate::world::Tile::unit_snapshot))
+                .flatten()
+                .unwrap_or_default()
         }
 
         fn ghost(&mut self, op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {

@@ -132,7 +132,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SCALED_COST => {
                 let player = rec::unit_player_handle(a);
                 let node = crate::tech::tree_objects::from_handle(b as i64).expect("a live tech node");
-                let cost = (crate::host::game().ee_gamecpp_tech_obj_cost)(node, io.i[0] as u32 as i32, 0x20, 1.0);
+                let cost = crate::tech::pricing::PreparedCost::for_node(node, 0x20).resource(io.i[0] as i32, 1.0);
                 crate::units::host_fwd::with_player(player, |pl| {
                     pl.computer.as_deref().map_or(cost, |cp| cp.fields.scale_cost(cost))
                 })
@@ -557,7 +557,7 @@ pub(crate) fn tile_visible_to(tile: u64, player: u64) -> bool {
 
 /// `gWorld.mMap`'s engine record, copied (None: no map)
 fn map_rts() -> Option<crate::world::map_fields::EeUnitsRtsMapFields> {
-    crate::units::host_fwd::with_map(|m| m.rts)
+    crate::units::rec::MapSource::Active(0).read(|m| m.rts)
 }
 
 /// `f` on `gWorld.mMap` (the world's live map: a goal body runs with the world held)

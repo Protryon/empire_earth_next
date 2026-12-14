@@ -124,12 +124,10 @@ pub fn answer(op: i32, p: u64, index: u32, io: &mut EeUnitsPlayerSaveIo, file: S
                 );
                 0
             }
-            #[allow(clippy::unnecessary_cast)]
             EE_UNITS_PLAYER_SAVE_CIV_LOAD => {
-                (crate::host::game().ee_gamecpp_civ_load)(&mut pl.civilization, major as u32, minor as u32, f) as i32
+                pl.civilization.load(major as u32, minor as u32, &mut ee_base::fs::CppFile(f))
             }
-            #[allow(clippy::unnecessary_cast)]
-            EE_UNITS_PLAYER_SAVE_CIV_SAVE => (crate::host::game().ee_gamecpp_civ_save)(&pl.civilization, f) as i32,
+            EE_UNITS_PLAYER_SAVE_CIV_SAVE => pl.civilization.save(&mut ee_base::fs::CppFile(f)),
             EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD => pl.names.mCivilizationFile.load(&mut ee_base::fs::CppFile(f)),
             EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE => pl.names.mCivilizationFile.save(&mut ee_base::fs::CppFile(f)),
             EE_UNITS_PLAYER_SAVE_EVENTS_LOAD | EE_UNITS_PLAYER_SAVE_EVENTS_SAVE => {
