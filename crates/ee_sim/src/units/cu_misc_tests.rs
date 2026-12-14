@@ -202,7 +202,7 @@ fn play_effect_switches_the_research_media() {
         1,
     );
     play_effect(&mut h, 1, 100000);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_UNLOAD_TECHNOLOGY_MEDIA)), 1);
+    assert_eq!(h.count(Trace::UnloadResearchMedia), 1);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_POST_LOAD_TECHNOLOGY)), 0);
     assert!(h.log.contains(&(Trace::SetResearch, 0, 100000)));
 }

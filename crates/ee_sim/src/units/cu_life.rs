@@ -42,8 +42,7 @@ pub const EE_UNITS_CU_SET_OWNER: i32 = 519;
 pub const EE_UNITS_CU_UNIT_MODEL_PARTS: i32 = 521;
 /// `SetSound(a->mSound)`
 pub const EE_UNITS_CU_COPY_SOUND: i32 = 527;
-/// unit `a`'s `GetPlayer()->GetUpgrade(GetUnitClass()->GetUnitType())`
-pub const EE_UNITS_CU_UNIT_UPGRADE: i32 = 528;
+
 /// `gCivPowersManager.HasPower(GetPlayer(), kCivPowerCamouflage)`
 pub const EE_UNITS_CU_HAS_CAMOUFLAGE_POWER: i32 = 533;
 /// `gUnitSetManager.GetSet(gCivPowersManager.GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
@@ -200,8 +199,7 @@ pub const EE_UNITS_CU_UPDATE_WATER_STATE_OFF: i32 = 679;
 pub const EE_UNITS_CU_TRANSFORMATION_COPY: i32 = 681;
 /// class `a`'s `mScale` (its bits)
 pub const EE_UNITS_CU_CLASS_SCALE: i32 = 682;
-/// player `a`'s `GetUpgrade(GetUnitClass()->GetUnitType())->mAreaEffectTemplates[b]`
-pub const EE_UNITS_CU_UPGRADE_AREA_TEMPLATE: i32 = 687;
+
 /// `gAEManager.CreateAreaEffect(b, this)`
 pub const EE_UNITS_CU_CREATE_AREA_EFFECT: i32 = 688;
 /// `mAreaEffects.Add(effect a)`
@@ -442,8 +440,8 @@ pub fn copy_from<H: CuHost + ?Sized>(
     }
     s.qa(EE_UNITS_CU_COPY_SOUND, other);
     // the record's copies and the fractions scaled to this unit's maxima (unit_bulk.rs copy_first)
-    let stats = s.qa(EE_UNITS_CU_UNIT_UPGRADE, unit) as u64;
-    let other_stats = s.qa(EE_UNITS_CU_UNIT_UPGRADE, other) as u64;
+    let stats = s.h.unit_upgrade(s.unit, unit);
+    let other_stats = s.h.unit_upgrade(s.unit, other);
     let camouflage = if s.yes(EE_UNITS_CU_HAS_CAMOUFLAGE_POWER) { s.obj(EE_UNITS_CU_CAMOUFLAGE_POWER_SET) } else { 0 };
     let src = s.h.upgrade_limits(other_stats);
     let dst = s.h.upgrade_limits(stats);
@@ -585,7 +583,7 @@ pub fn init<H: CuHost + ?Sized>(h: &mut H, unit: u64, class: u64, placement: u64
     let properties = s.h.initial_properties(unit, class);
     s.h.update_life(unit, LifeUpdate::Initialize(properties));
     for i in 0..4 {
-        let template = s.qab(EE_UNITS_CU_UPGRADE_AREA_TEMPLATE, player, i);
+        let template = s.h.upgrade_area_template(s.unit, player, i as usize);
         if template <= 0 {
             continue;
         }

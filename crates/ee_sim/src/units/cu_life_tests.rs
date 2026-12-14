@@ -137,12 +137,7 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
 
 #[test]
 fn replacement_scales_using_each_upgrade_and_retains_movement_and_home_links() {
-    let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_UNIT_UPGRADE), 1, 0, 40).answer(
-        Trace::Other(EE_UNITS_CU_UNIT_UPGRADE),
-        7,
-        0,
-        41,
-    );
+    let mut h = Mock::default().answer(Trace::UnitUpgrade, 1, 0, 40).answer(Trace::UnitUpgrade, 7, 0, 41);
     h.upgrades.insert(40, UpgradeLimits { hit_points: 300, power: 80, flight_time: 30, reload_time: 100 });
     h.upgrades.insert(41, UpgradeLimits { hit_points: 100, power: 40, flight_time: 90, reload_time: 200 });
     h.source.mLastHitPoints = 25;
@@ -276,7 +271,7 @@ fn init_offsets_a_large_units_placement() {
     let mut h = Mock::default()
         .answer(Trace::Other(EE_UNITS_CU_TILE_SIZE), 0, 0, 3)
         .answer(Trace::Other(EE_UNITS_CU_CLASS_TILE_SIZE_OF), 50, 0, 3)
-        .answer(Trace::Other(EE_UNITS_CU_UPGRADE_AREA_TEMPLATE), 60, 2, 12)
+        .answer(Trace::UpgradeAreaTemplate, 60, 2, 12)
         .answer(Trace::Other(EE_UNITS_CU_CREATE_AREA_EFFECT), 0, 12, 70);
     init(&mut h, 1, 50, 55, 60, 4);
     // the placement is copied into the body's own (the host's statement; the mock leaves it zero), offset by
@@ -288,7 +283,7 @@ fn init_offsets_a_large_units_placement() {
     assert!(h.record.mIsCitizen);
     assert!(!h.record.mIsDeletable);
     assert_eq!((h.record.mCargoRoom, h.record.mCollisionRadius), (6, 2.25));
-    assert_eq!(h.edits.last().unwrap().0, h.at(Trace::Other(EE_UNITS_CU_UPGRADE_AREA_TEMPLATE)));
+    assert_eq!(h.edits.last().unwrap().0, h.at(Trace::UpgradeAreaTemplate));
     assert!(h.asked(Trace::Other(EE_UNITS_CU_AREA_EFFECTS_ADD), 70, 0));
     assert!(h.asked(Trace::Other(EE_UNITS_CU_EFFECT_DEREFERENCE), 70, 0));
     let (reset_at, _) = h.edits.iter().find(|(_, edit)| matches!(edit, LifeUpdate::ResetRecord(_))).unwrap();

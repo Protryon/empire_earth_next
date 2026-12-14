@@ -84,8 +84,6 @@ pub const EE_UNITS_CU_WAITING_GATHERER: i32 = 359;
 pub const EE_UNITS_CU_ADD_RESOURCE_USER: i32 = 361;
 /// `gDataPreLoading->PostUnloadTechnology(mPlayer->mPlayerID, mCurrentResearch)`
 pub const EE_UNITS_CU_POST_UNLOAD_TECHNOLOGY: i32 = 362;
-/// `GetPlayer()->GetTechTree()->Get(mCurrentResearch)->UnloadMedia(GetPlayer())`
-pub const EE_UNITS_CU_UNLOAD_TECHNOLOGY_MEDIA: i32 = 363;
 
 /// `gDataPreLoading->PostLoadTechnology(mPlayer->mPlayerID, b)`
 pub const EE_UNITS_CU_POST_LOAD_TECHNOLOGY: i32 = 365;
@@ -356,14 +354,14 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource:
 /// set and its media loaded.
 pub fn play_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64) {
     if h.read_record(unit, Query::Research) != 100000 {
-        let node = s(h, crate::units::cu_cargo::EE_UNITS_CU_CURRENT_NODE, unit) as u64;
+        let node = h.current_node(unit);
         if node != 0 {
             crate::units::cu_cargo::release_queued_hero(h, unit, node);
         }
         if s(h, EE_UNITS_CU_WORLD_CLEARING, unit) == 0 {
             s(h, EE_UNITS_CU_POST_UNLOAD_TECHNOLOGY, unit);
         } else {
-            s(h, EE_UNITS_CU_UNLOAD_TECHNOLOGY_MEDIA, unit);
+            h.unload_research_media(unit);
         }
     }
     h.write_record(unit, Change::Field(Field::Research(technology as i32)));
