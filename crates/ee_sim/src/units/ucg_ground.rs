@@ -119,11 +119,11 @@ pub(crate) fn approach_tile([x, mut y]: [i32; 2], mut exists: impl FnMut(i32, i3
 /// `LandCallParatroopPlane(unit)`: a paratroop plane over the last map tile beyond the unit in +y, flying to the
 /// unit's goal location to unload its cargo.
 pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit: u64, [x, y]: [i32; 2]) {
-    let plane_class = h.class_by_type(UNIT_TYPE_PARATROOPER_PLANE);
+    let (plane_class, plane_profile) = h.class_by_type(UNIT_TYPE_PARATROOPER_PLANE);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;
-    t.m[2][3] = h.class_profile(plane_class).cruise;
+    t.m[2][3] = plane_profile.cruise;
     t.set_orientation(RotationOrder::Ypr, YAW_PI, 0.0, 0.0);
     let plane = h.create_plane(plane_class, unit, &t);
     h.carrier_aircraft(unit, plane);

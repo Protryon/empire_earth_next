@@ -286,6 +286,8 @@ enum HostCmd<'a> {
     FwriteBytes(P, &'a [u8]),
     Fflush(P),
     #[cfg(not(test))]
+    UckDispatch(usize, P, u64, i64, i64, *mut f32),
+    #[cfg(not(test))]
     RastClear(usize, ee_base::math::types::GeRectangle),
     EffectQueuesDraw(u32),
     #[cfg(not(test))]
@@ -317,6 +319,18 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             HostCmd::Fflush(file) => libc::fflush(core::ptr::with_exposed_provenance_mut(file)) as isize,
+            #[cfg(not(test))]
+            HostCmd::UckDispatch(op, class, u, i0, i1, out) => {
+                ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch(
+                    op,
+                    core::ptr::with_exposed_provenance_mut(class),
+                    core::ptr::null_mut(),
+                    u,
+                    i0,
+                    i1,
+                    out,
+                ) as isize
+            }
             #[cfg(not(test))]
             HostCmd::RastClear(surf, rect) => {
                 use ee_render::dx7::gx::{RawGx, RawHost};
@@ -517,6 +531,12 @@ pub(crate) fn physics_random() -> f32 {
 /// Current local time of day.
 pub(crate) fn time_of_day() -> ee_base::time::EeTimeOfDay {
     ee_base::time::time_of_day()
+}
+
+#[cfg(not(test))]
+/// Dispatches a unit-class body call (`ee_units_uck_dispatch`).
+pub(crate) fn uck_dispatch(op: usize, class: P, u: u64, i0: i64, i1: i64, out: *mut f32) -> i64 {
+    exec_host(HostCmd::UckDispatch(op, class, u, i0, i1, out)) as i64
 }
 
 /// Saves or loads a calamity (`ee_gamecpp_calamity_io`).
