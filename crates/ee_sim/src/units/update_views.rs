@@ -3,18 +3,10 @@
 use crate::units::actions::*;
 use crate::units::rec::with_units_mut;
 use crate::units::update::*;
-use crate::world::view::{UnitView, WorldRead, WorldView};
+use crate::world::view::{UnitView, WorldView};
 
 /// `kUnitAINoHeading`: no initial contact heading
 const NO_HEADING: f32 = -10000.0;
-
-fn class_view<'t>(t: &'t WorldRead, class_handle: u64) -> Option<crate::world::view::ClassView<'t>> {
-    crate::units::rec::class_view(t, class_handle)
-}
-
-fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    crate::units::rec::with_read(f)
-}
 
 pub struct ViewUpdateHost<'h> {
     pub host: &'h EeUnitsUpdateHost<'h>,

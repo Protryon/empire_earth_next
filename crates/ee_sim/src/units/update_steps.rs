@@ -3,7 +3,7 @@
 use crate::units::cu_life::*;
 use crate::units::eu_body::*;
 use crate::units::uc_anim::*;
-use crate::units::uc_body::*;
+
 use crate::units::uc_rest::*;
 
 use crate::units::ucb_release::*;
@@ -14,11 +14,11 @@ use crate::units::ucp_people::*;
 
 use super::update::UpdateSteps;
 use super::update_views::{UnitStore, ViewUpdateHost};
+use crate::units::cu_fwd_view::p;
 use crate::units::notes;
 use crate::units::uc_create::game::call as uc;
 use crate::units::ucb_release::game::ee_units_ucb_call as ucb;
 use crate::units::ucp_people::game::ee_units_ucp_call as ucp;
-use std::ffi::c_void;
 use std::ptr::null_mut;
 
 impl UpdateSteps for ViewUpdateHost<'_> {
@@ -192,13 +192,7 @@ impl UpdateSteps for ViewUpdateHost<'_> {
 
     fn hide_conversion_effects(&mut self) {
         notes::update(46, 0, 0);
-        ucp(
-            EE_UNITS_UCP_DO_HIDE_CONVERSION,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
-            0,
-            0,
-        );
+        ucp(EE_UNITS_UCP_DO_HIDE_CONVERSION, p(self.host.class), p(self.unit), 0, 0);
     }
 
     fn release_conversion_effect(&mut self) {
@@ -236,7 +230,7 @@ impl UpdateSteps for ViewUpdateHost<'_> {
 
     fn rotting(&mut self) -> i32 {
         notes::update(34, 0, 0);
-        ucp(EE_UNITS_UCP_DO_ROTTING_TIME, null_mut(), self.unit as usize as *mut c_void, 0, 0) as i32
+        ucp(EE_UNITS_UCP_DO_ROTTING_TIME, null_mut(), p(self.unit), 0, 0) as i32
     }
 
     fn regenerate_power(&mut self) {
@@ -246,10 +240,10 @@ impl UpdateSteps for ViewUpdateHost<'_> {
 
     fn refresh_sound(&mut self) {
         notes::update(30, 0, 0);
-        crate::units::uc_body::game::ee_units_uc_body(
-            EE_UNITS_UC_DO_REFRESH_SOUND,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
+        crate::units::uc_body::refresh_sound(
+            &mut crate::units::uc_body::game::Game::default(),
+            self.host.class,
+            self.unit,
         );
     }
 
@@ -286,33 +280,19 @@ impl UpdateSteps for ViewUpdateHost<'_> {
     }
     fn effects(&mut self) {
         notes::update(25, 0, 0);
-        crate::units::uck_kinds::game::ee_units_uck_call(
-            EE_UNITS_UCK_DO_UPDATE_EFFECTS,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
-            0,
-            0,
-            0,
-            0.0,
-        );
+        update_effects(&mut GameK::default(), self.host.class, self.unit);
     }
     fn heal_search_timer(&mut self) {
         notes::update(35, 0, 0);
-        ucp(EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER, null_mut(), self.unit as usize as *mut c_void, 0, 0);
+        ucp(EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER, null_mut(), p(self.unit), 0, 0);
     }
     fn resources_rotting(&mut self) {
         notes::update(47, 0, 0);
-        ucp(EE_UNITS_UCP_DO_RESOURCES_ROTTING, null_mut(), self.unit as usize as *mut c_void, 0, 0);
+        ucp(EE_UNITS_UCP_DO_RESOURCES_ROTTING, null_mut(), p(self.unit), 0, 0);
     }
     fn update_citizen(&mut self) {
         notes::update(42, 0, 0);
-        ucp(
-            EE_UNITS_UCP_DO_UPDATE_CITIZEN,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
-            0,
-            0,
-        );
+        ucp(EE_UNITS_UCP_DO_UPDATE_CITIZEN, p(self.host.class), p(self.unit), 0, 0);
     }
     fn update_conversion(&mut self) {
         notes::update(43, 0, 0);
@@ -330,13 +310,7 @@ impl UpdateSteps for ViewUpdateHost<'_> {
     }
     fn fanaticism_color(&mut self) {
         notes::update(32, 0, 0);
-        crate::units::cu_body::game::ee_units_cu_body(
-            EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR,
-            self.unit as usize as *mut c_void,
-            0,
-            0,
-            0,
-        );
+        crate::units::cu_body::game::run_body(EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR, self.unit, (0, 0, 0));
     }
     fn fire_on_attack_frame(&mut self, attack: i32, frame: u32) {
         notes::update(33, i64::from(attack), i64::from(frame));
@@ -354,29 +328,23 @@ impl UpdateSteps for ViewUpdateHost<'_> {
     }
     fn animal(&mut self) {
         notes::update(39, 0, 0);
-        crate::units::uc_body::game::ee_units_uc_body(
-            EE_UNITS_UC_DO_UPDATE_ANIMAL,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
+        crate::units::uc_body::update_animal(
+            &mut crate::units::uc_body::game::Game::default(),
+            self.host.class,
+            self.unit,
         );
     }
     fn update_building(&mut self) {
         notes::update(53, 0, 0);
-        crate::units::uc_body::game::ee_units_uc_body(
-            EE_UNITS_UC_DO_UPDATE_BUILDING,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
+        crate::units::uc_body::update_building(
+            &mut crate::units::uc_body::game::Game::default(),
+            self.host.class,
+            self.unit,
         );
     }
     fn resource_unit(&mut self) {
         notes::update(40, 0, 0);
-        crate::units::ucg_ground::game::ee_units_ucg_call(
-            EE_UNITS_UCG_DO_UPDATE_RESOURCE_UNIT,
-            self.host.class as usize as *mut c_void,
-            self.unit as usize as *mut c_void,
-            0,
-            0.0,
-        );
+        update_resource_unit(&mut GameG::default(), self.host.class, self.unit);
     }
     fn next_flight_state(&mut self) -> u32 {
         notes::update(49, 0, 0);
@@ -391,17 +359,11 @@ impl UpdateSteps for ViewUpdateHost<'_> {
         let mine = crate::units::rec::with_units(|units| {
             units.get_by_handle(self.unit).map_or(0, |u| units.handle_of_opt(u.complex.mMine))
         });
-        crate::units::eu_body::game::ee_units_eu_body(
-            EE_UNITS_EU_DO_DEPLETE_RESOURCE,
-            std::ptr::with_exposed_provenance_mut(mine as usize),
-            1,
-            0,
-            0,
-        );
+        crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_DEPLETE_RESOURCE, p(mine), 1, 0, 0);
     }
     fn add_resource(&mut self, resource: i32, amount: i32) {
         notes::update(55, i64::from(resource), i64::from(amount));
-        let owner = crate::units::cu_fwd_view::owner(self.unit) as usize as *mut c_void;
+        let owner = p(crate::units::cu_fwd_view::owner(self.unit));
         crate::units::player_kind::ee_units_player_add_resource(owner, resource, amount);
     }
     fn set_open_fraction(&mut self, fraction: f32) {
