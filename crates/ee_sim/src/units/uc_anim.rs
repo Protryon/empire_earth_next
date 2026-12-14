@@ -282,7 +282,7 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
         }
         if s.h.class_profile(s.class).horse && s.abc(EE_UNITS_UC_MODEL_TAGS, 0, state, TAGS_HORSE_BREATH) != 0 {
             let mut allowed = true;
-            let tile = s.s(EE_UNITS_UC_UNIT_TILE) as u64;
+            let tile = s.h.unit_tile(unit);
             let time_of_day = s.float(EE_UNITS_UC_TIME_OF_DAY, 0, 0);
             if time_of_day < 0.45
                 && time_of_day > 0.075
@@ -447,7 +447,7 @@ pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `UpdateRipples(unit)`: ripples behind a unit on water at a rate that grows with its speed.
 pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h: &mut *h, class, unit };
-    let tile = s.s(EE_UNITS_UC_UNIT_TILE) as u64;
+    let tile = s.h.unit_tile(unit);
     if tile == 0 {
         return;
     }

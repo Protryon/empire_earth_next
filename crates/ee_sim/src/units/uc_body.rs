@@ -686,6 +686,9 @@ pub trait UcHost {
         [m[0][3], m[1][3], m[2][3]]
     }
 
+    fn unit_tile(&mut self, unit: u64) -> u64 {
+        crate::units::rec::unit_tile_handle(unit)
+    }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }

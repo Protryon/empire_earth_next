@@ -238,7 +238,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_NEXT_PART
         | EE_UNITS_UC_CONTAINER
         | EE_UNITS_UC_MUZZLE_FLASH
-        | EE_UNITS_UC_UNIT_TILE
         | EE_UNITS_UC_UNIT_IS_WALL
         | EE_UNITS_UC_CAN_FLY
         | EE_UNITS_UC_IS_PATH_MARKER => {
@@ -253,7 +252,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 | EE_UNITS_UC_PRODUCER_IS_CURRENT
                 | EE_UNITS_UC_R_LAUNCHER_CATEGORY
                 | EE_UNITS_UC_CONTAINER
-                | EE_UNITS_UC_UNIT_TILE
                 | EE_UNITS_UC_UNIT_IS_WALL
                 | EE_UNITS_UC_CAN_FLY => unit,
                 EE_UNITS_UC_NEXT_PART if a == 0 => unit,
@@ -292,7 +290,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                         f[0] = tile()?.height();
                         0
                     }
-                    EE_UNITS_UC_R_RTS_TILE_OF | EE_UNITS_UC_UNIT_TILE => tile().map_or(0, |t| t.as_handle() as i64),
+                    EE_UNITS_UC_R_RTS_TILE_OF => tile().map_or(0, |t| t.as_handle() as i64),
                     EE_UNITS_UC_R_NEXT_PART | EE_UNITS_UC_NEXT_PART => {
                         w.units().handle_of_opt(u.complex.mNextPart) as i64
                     }

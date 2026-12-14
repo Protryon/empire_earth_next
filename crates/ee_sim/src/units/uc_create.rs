@@ -220,8 +220,6 @@ pub const EE_UNITS_UC_MOVE_PASSENGERS: i32 = 379;
 pub const EE_UNITS_UC_TURRET_ANGLE: i32 = 382;
 /// `class->mDeathClass`
 pub const EE_UNITS_UC_DEATH_CLASS: i32 = 383;
-/// `unit->mTile`
-pub const EE_UNITS_UC_UNIT_TILE: i32 = 384;
 /// `class->mDeathClass->CreateUnit(unit->GetTileX(), unit->GetTileY(), gWorld.mPlayers[0]->GetPlayerID(), 0, NULL)`
 pub const EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT: i32 = 385;
 /// `class->mDeathEffect`
@@ -914,7 +912,7 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
 /// for walls); the unit uncommandable, its path dropped.
 pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_DEATH_CLASS) != 0 && s.s(EE_UNITS_UC_UNIT_TILE) != 0 {
+    if s.s(EE_UNITS_UC_DEATH_CLASS) != 0 && s.h.unit_tile(unit) != 0 {
         s.s(EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT);
     }
     if s.h.producer_type(unit) != UNIT_TYPE_CP_ICBM {

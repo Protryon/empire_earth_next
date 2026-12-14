@@ -42,6 +42,7 @@ pub struct Mock {
     pub coords: [i32; 2],
     pub coord_reads: Vec<u64>,
     pub tile_queries: Vec<[i32; 2]>,
+    pub current_tile: u64,
     pub tile_answer: u64,
     pub tile_results: std::collections::VecDeque<u64>,
     /// Statement count, unit handle and height for each transformation applied.
@@ -127,6 +128,10 @@ impl Mock {
     }
     pub fn with_coords(mut self, x: i32, y: i32) -> Self {
         self.coords = [x, y];
+        self
+    }
+    pub fn on_tile(mut self, tile: u64) -> Self {
+        self.current_tile = tile;
         self
     }
     pub fn with_tile(mut self, tile: u64) -> Self {
@@ -298,6 +303,9 @@ impl UcHost for Mock {
     fn physical_position(&mut self, unit: u64) -> [f32; 3] {
         self.physical_reads.push(unit);
         self.physical
+    }
+    fn unit_tile(&mut self, _unit: u64) -> u64 {
+        self.current_tile
     }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         self.coord_reads.push(unit);

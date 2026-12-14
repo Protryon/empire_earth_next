@@ -84,18 +84,18 @@ fn the_trail_timer_counts_down_then_fires() {
 
 #[test]
 fn ripples_wait_on_land_and_count_on_water() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_UNIT_TILE, 4).answer(EE_UNITS_UC_TILE_TERRAIN, 0);
+    let mut h = Mock::default().on_tile(4).answer(EE_UNITS_UC_TILE_TERRAIN, 0);
     update_ripples(&mut h, 1, 2);
     assert!(!h.has(EE_UNITS_UC_WAKE_TIMER));
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_UNIT_TILE, 4)
+        .on_tile(4)
         .answer(EE_UNITS_UC_TILE_TERRAIN, TERRAIN_DEEP_WATER)
         .answer(EE_UNITS_UC_RIPPLE_TIME2, 1000)
         .with_ms(100);
     update_ripples(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::WakeTimer(100)));
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_UNIT_TILE, 4)
+        .on_tile(4)
         .answer(EE_UNITS_UC_TILE_TERRAIN, TERRAIN_SHALLOW_WATER)
         .answer(EE_UNITS_UC_WAKE_TIMER, 5);
     update_ripples(&mut h, 1, 2);

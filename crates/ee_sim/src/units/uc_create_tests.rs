@@ -168,7 +168,7 @@ fn the_turret_launch_fires_from_the_part() {
 fn a_dying_unit_spawns_plays_and_stops() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_DEATH_CLASS, 5)
-        .answer(EE_UNITS_UC_UNIT_TILE, 6)
+        .on_tile(6)
         .answer(EE_UNITS_UC_DEATH_SOUND, 7)
         .float(EE_UNITS_UC_SOUND_PARAMETERS, [0.5, 0.25, 1.0, 0.0]);
     unit_died(&mut h, 1, 2);
