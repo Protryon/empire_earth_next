@@ -3,6 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::units::rust_goal::GoalAction;
 use std::ffi::CStr;
 
 use crate::ai::CpHandle;
@@ -172,8 +173,8 @@ pub(super) fn goal_unit(goal: u64, target: GoalTargetKind) -> u64 {
         return crate::combat::goal_attack::attack_of(goal).target;
     }
     let what = match target {
-        GoalTargetKind::Gather => crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS,
-        GoalTargetKind::Build => crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS,
+        GoalTargetKind::Gather => GoalAction::GatherFields,
+        GoalTargetKind::Build => GoalAction::BuildFields,
         GoalTargetKind::Attack => unreachable!(),
     };
     let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
@@ -212,16 +213,7 @@ fn order_common(unit: u64, reference: bool, set_goal: impl FnOnce()) {
 
 pub(super) fn order_attack(unit: u64, target: u64, reference: bool) {
     order_common(unit, reference, || {
-        let goal = crate::units::goal_calls::ee_units_goal_new_call(
-            super::GOAL_ATTACK_UNIT,
-            false,
-            crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK,
-            unit,
-            target,
-            0,
-            0,
-            0,
-        );
+        let goal = crate::units::goal_calls::attack(false, unit, target, false);
         crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
     });
 }

@@ -9,6 +9,7 @@
 //! `RepairPointers` they are the saved ids, as the original kept them in its pointer fields.
 
 use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::{hex8, EeUnitsGoalIo, GoalHost, Held};
 use crate::world::goal::GoalKind;
 
@@ -315,44 +316,44 @@ pub fn debug_text(goal: u64, host: &mut dyn PatrolHost) {
     host.append(" )\n");
 }
 
-/// The goal's body `op` (rust_goal.rs `EE_UNITS_GOAL_*`).
-pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn PatrolHost) -> i64 {
+/// The goal's body `op` (rust_goal.rs `GoalAction`).
+pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn PatrolHost) -> i64 {
     use crate::units::rust_goal::*;
     match op {
-        EE_UNITS_GOAL_PATROL_NEW_EMPTY => create_empty(goal, host),
-        EE_UNITS_GOAL_NEW_PATROL => create(goal, a, b, host),
-        EE_UNITS_GOAL_DESTROY => destroy(goal, host),
-        EE_UNITS_GOAL_PATROL_SET_GROUP => set_group(goal, a, host),
-        EE_UNITS_GOAL_CLONE => {
+        GoalAction::PatrolNewEmpty => create_empty(goal, host),
+        GoalAction::NewPatrol => create(goal, a, b, host),
+        GoalAction::Destroy => destroy(goal, host),
+        GoalAction::PatrolSetGroup => set_group(goal, a, host),
+        GoalAction::Clone => {
             let group = self::group(goal);
             let start = if group != 0 { clone_target(goal, host) } else { 0 };
             let copy = host.new_goal(GOAL_PATROL, b != 0);
             create(copy, group, start, host);
             return copy as i64;
         }
-        EE_UNITS_GOAL_CHECKSUM => return checksum(goal, host),
-        EE_UNITS_GOAL_DUMP => dump(goal, host),
-        EE_UNITS_GOAL_DEBUG_LINE => debug_line(goal, host),
-        EE_UNITS_GOAL_DEBUG_TEXT => debug_text(goal, host),
-        EE_UNITS_GOAL_LOCATION | EE_UNITS_GOAL_DESTINATION => {
+        GoalAction::Checksum => return checksum(goal, host),
+        GoalAction::Dump => dump(goal, host),
+        GoalAction::DebugLine => debug_line(goal, host),
+        GoalAction::DebugText => debug_text(goal, host),
+        GoalAction::Location | GoalAction::Destination => {
             let target = target(goal);
             if target != 0 {
                 let p = host.unit_position(target);
                 io.f[..3].copy_from_slice(&p);
             }
-            if op == EE_UNITS_GOAL_DESTINATION {
+            if op == GoalAction::Destination {
                 host.tell_group(a, [io.f[0], io.f[1], io.f[2]]);
             }
         }
-        EE_UNITS_GOAL_START_ACTION => return ACTION_GET_NEXT_PATROL_POINT,
-        EE_UNITS_GOAL_STEP => step(goal, a, host),
-        EE_UNITS_GOAL_START => start(goal, a, host),
-        EE_UNITS_GOAL_SAVE => return i64::from(save(goal, host)),
-        EE_UNITS_GOAL_LOAD => return i64::from(load(goal, host)),
-        EE_UNITS_GOAL_REPAIR => return i64::from(repair(goal, host)),
-        EE_UNITS_GOAL_EVALUATE => return i64::from(base_condition(b as i64)),
-        EE_UNITS_GOAL_PATROL_TARGET => return target(goal) as i64,
-        EE_UNITS_GOAL_PATROL_GROUP => return self::group(goal) as i64,
+        GoalAction::StartAction => return ACTION_GET_NEXT_PATROL_POINT,
+        GoalAction::Step => step(goal, a, host),
+        GoalAction::Start => start(goal, a, host),
+        GoalAction::Save => return i64::from(save(goal, host)),
+        GoalAction::Load => return i64::from(load(goal, host)),
+        GoalAction::Repair => return i64::from(repair(goal, host)),
+        GoalAction::Evaluate => return i64::from(base_condition(b as i64)),
+        GoalAction::PatrolTarget => return target(goal) as i64,
+        GoalAction::PatrolGroup => return self::group(goal) as i64,
         _ => {}
     }
     0
@@ -555,8 +556,8 @@ mod tests {
         let goal = 0x7a7e_0006u64;
         let mut w = world();
         let mut io = EeUnitsGoalIo::default();
-        body(EE_UNITS_GOAL_NEW_PATROL, goal, G, 0x102, &mut io, &mut w);
-        body(EE_UNITS_GOAL_DUMP, goal, 0, 0, &mut io, &mut w);
+        body(GoalAction::NewPatrol, goal, G, 0x102, &mut io, &mut w);
+        body(GoalAction::Dump, goal, 0, 0, &mut io, &mut w);
         assert_eq!(
             w.text,
             "OUT OF SYNCH DUMP:  EEUGPatrol - Patrol Group ID is 7\n\
@@ -564,17 +565,17 @@ mod tests {
              OUT OF SYNCH DUMP:  EEUGPatrol - Going Forward Flag is 1\n"
         );
         w.text.clear();
-        body(EE_UNITS_GOAL_DEBUG_LINE, goal, 0, 0, &mut io, &mut w);
-        body(EE_UNITS_GOAL_DEBUG_TEXT, goal, 0, 0, &mut io, &mut w);
+        body(GoalAction::DebugLine, goal, 0, 0, &mut io, &mut w);
+        body(GoalAction::DebugText, goal, 0, 0, &mut io, &mut w);
         assert_eq!(w.text, "pat 3:Patrol\nPatrol Points: 3Patrol Points: ( {0,0} {10,0} {20,0}  )\n");
-        assert_eq!(body(EE_UNITS_GOAL_START_ACTION, goal, 0, 0, &mut io, &mut w), 8020);
-        assert_eq!(body(EE_UNITS_GOAL_EVALUATE, goal, 0x900, 9014, &mut io, &mut w), 1);
-        assert_eq!(body(EE_UNITS_GOAL_EVALUATE, goal, 0x900, 2003, &mut io, &mut w), 0);
-        body(EE_UNITS_GOAL_DESTINATION, goal, 0x900, 0, &mut io, &mut w);
+        assert_eq!(body(GoalAction::StartAction, goal, 0, 0, &mut io, &mut w), 8020);
+        assert_eq!(body(GoalAction::Evaluate, goal, 0x900, 9014, &mut io, &mut w), 1);
+        assert_eq!(body(GoalAction::Evaluate, goal, 0x900, 2003, &mut io, &mut w), 0);
+        body(GoalAction::Destination, goal, 0x900, 0, &mut io, &mut w);
         assert_eq!(io.f[..3], [10.0, 0.0, 0.0]);
         assert_eq!(w.log.last().unwrap(), "tell 900 [10.0, 0.0, 0.0]");
         // the copy starts at the point before the current one, in the same group
-        let copy = body(EE_UNITS_GOAL_CLONE, goal, 0, 1, &mut io, &mut w) as u64;
+        let copy = body(GoalAction::Clone, goal, 0, 1, &mut io, &mut w) as u64;
         assert_eq!((group(copy), target(copy)), (G, 0x101));
         // no group: no text past the count
         let empty = 0x7a7e_0007u64;

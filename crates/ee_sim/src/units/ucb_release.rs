@@ -875,7 +875,7 @@ pub(crate) mod game {
             ucp_people::game::heal_search(unit);
         }
         fn work(&mut self, unit: u64, goal: u64) {
-            crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_WORK, (unit, 0));
+            crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Work, (unit, 0));
         }
         fn regenerates(&mut self, unit: u64) -> bool {
             rec::with_unit_stats(unit, |s| s.mRegeneration as i32 > 0).unwrap_or(false)

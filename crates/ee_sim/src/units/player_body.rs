@@ -1038,16 +1038,7 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
     use crate::units::{player_upgrades, upgrade_media};
     match op {
         EE_UNITS_PLAYER_BODY_ATC_NEW => return crate::units::atc::ee_units_atc_new_game().to_raw() as i64,
-        EE_UNITS_PLAYER_BODY_NEW_PATROL_GOAL => {
-            return crate::units::goal_calls::ee_units_goal_new_io(
-                9,
-                true,
-                crate::units::rust_goal::EE_UNITS_GOAL_NEW_PATROL,
-                b as u64,
-                a,
-                None,
-            ) as i64
-        }
+        EE_UNITS_PLAYER_BODY_NEW_PATROL_GOAL => return crate::units::goal_calls::patrol(true, b as u64, a) as i64,
         EE_UNITS_PLAYER_BODY_UPGRADE_NEW => {
             let class = player_upgrades::class_slot(b as usize, 0).handle;
             let upgrade = if class == 0 { 0 } else { upgrade_media::game::create_upgrade(class) };

@@ -645,7 +645,7 @@ pub mod game {
             crate::units::rec::with_unit(unit, |u| u.complex.mWorkTimer).unwrap_or_default()
         }
         fn work(&mut self, goal: u64, unit: u64) {
-            crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_WORK, (unit, 0));
+            crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Work, (unit, 0));
         }
         fn fanaticism(&mut self, unit: u64) {
             crate::units::cu_life::pulse_live_colors(&mut crate::units::cu_body::game::Game::default(), unit);
