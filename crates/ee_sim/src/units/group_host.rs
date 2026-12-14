@@ -359,12 +359,11 @@ impl crate::units::selection::SelectionHost for GameGroups {
         crate::units::player_units::player_unit(player, id as u32)
     }
     fn selectable(&mut self, unit: u64) -> bool {
-        crate::units::uck_dispatch::game::run_dispatch(
-            crate::units::cls_dispatch::EE_UNITS_BODY_IS_SELECTABLE,
-            (crate::units::rec::unit_class_handle(unit), 0),
-            (unit, 0, 0),
-            None,
-        ) != 0
+        crate::units::rec::with_unit_class(unit, |_, c| {
+            let f = &c.fields;
+            crate::units::cls_dispatch::selectable(f.mCategory as usize, f.mUnitType, f.mIsFlare)
+        })
+        .unwrap_or(true)
     }
     fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool {
         // `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player's id)` (dm_body.rs)

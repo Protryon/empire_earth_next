@@ -590,9 +590,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::units::upd_entry::ee_units_class_action_changed(b as i32, class, target);
             0
         }
-        crate::units::uck_dispatch::EE_UNITS_UCK_D_IS_SIDE_PART => {
-            i64::from(crate::combat::cg_context::side_part(unit)?)
-        }
         EE_UNITS_UC_CLASS_IS_AIRCRAFT => crate::units::cu_fwd_view::is_aircraft(a),
         EE_UNITS_UC_ATTACK_FRAME_SET => {
             let (special, firing_high, over_walls, unit_type) =

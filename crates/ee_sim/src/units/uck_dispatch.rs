@@ -66,14 +66,6 @@ pub const EE_UNITS_UCK_D_AIR_SOUND: i32 = 3528;
 pub const EE_UNITS_UCK_D_BUILDING_GROUND_LOCATION: i32 = 3530;
 /// `class->SubmergedNavalGroundLocation(f[0..3])`
 pub const EE_UNITS_UCK_D_SUBMERGED_GROUND_LOCATION: i32 = 3531;
-/// `class->IsSidePart(unit)`
-pub const EE_UNITS_UCK_D_IS_SIDE_PART: i32 = 3533;
-/// `EEGetFirstPart(unit)->GetCommandType()`
-pub const EE_UNITS_UCK_D_FIRST_PART_COMMAND: i32 = 3534;
-/// `class->mIsFlare`
-pub const EE_UNITS_UCK_D_IS_FLARE: i32 = 3535;
-/// unit `a`'s `mUnitClass->mUnitType`
-pub const EE_UNITS_UCK_D_UNIT_TYPE_OF: i32 = 3536;
 /// `class->BombLaunchProjectile(unit, the point at a)` (the next two likewise)
 pub const EE_UNITS_UCK_D_BOMB_LAUNCH: i32 = 3537;
 pub const EE_UNITS_UCK_D_MISSILE_LAUNCH: i32 = 3538;
@@ -95,17 +87,11 @@ pub const EE_UNITS_UCK_D_FORTRESS_UNLOAD_AT: i32 = 3563;
 pub const EE_UNITS_UCK_D_TRANSPORT_UNLOAD_AT: i32 = 3564;
 
 const UNIT_TYPE_AMB_CATTAILS_1: i64 = 0x234;
-const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
-const UNIT_TYPE_VOLCANO: i64 = 0x16e;
-const ACTION_CLOSED: i64 = 15001;
-
 /// The unit utilities' footprint calls the dispatchers make (as the C++ made them).
 pub trait UckRust {
     fn base_media(&mut self, class: u64, player: u64, load: bool, priest: bool);
     /// `ee_units_uu_footprint(which, unit)`: 0 link, 1 unlink, 2 the building's region, 3 off it
     fn footprint(&mut self, which: i32, unit: u64);
-    /// The naval building's `HasSunk` (cls_condition.rs `sunk`, the trigger's test)
-    fn has_sunk(&mut self, unit: u64) -> bool;
 }
 
 fn body<H: UcHost + ?Sized>(s: &mut S<'_, H>, row: usize) -> i64 {
@@ -258,13 +244,6 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
             };
             return s.abc(op, a, b, c);
         }
-        EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID => {
-            return match chosen {
-                1 => 0x7c39,
-                2 => 0x7c38,
-                _ => 0,
-            }
-        }
         EE_UNITS_BODY_GROUND_LOCATION => {
             let Some(p) = f else { return 0 };
             match chosen {
@@ -287,34 +266,6 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
                     s.point(EE_UNITS_UCK_D_SUBMERGED_GROUND_LOCATION, 0, 0, 0, p);
                 }
                 _ => {}
-            }
-        }
-        EE_UNITS_BODY_HAS_SUNK => {
-            return match chosen {
-                1 => i64::from(h.has_sunk(unit)),
-                2 => 1,
-                _ => 0,
-            }
-        }
-        EE_UNITS_BODY_IS_PART_LEFT_OUT => {
-            return i64::from(
-                chosen == 1
-                    && s.s(EE_UNITS_UCK_D_IS_SIDE_PART) == 0
-                    && s.s(EE_UNITS_UCK_D_FIRST_PART_COMMAND) != ACTION_CLOSED,
-            )
-        }
-        EE_UNITS_BODY_IS_PICKABLE => {
-            return match chosen {
-                1 => 0,
-                2 => i64::from(not_flare_or_volcano(&mut s)),
-                _ => 1,
-            }
-        }
-        EE_UNITS_BODY_IS_SELECTABLE => {
-            return match chosen {
-                1 => i64::from(s.a(EE_UNITS_UCK_D_UNIT_TYPE_OF, a) == UNIT_TYPE_PATH_POINT),
-                2 => i64::from(not_flare_or_volcano(&mut s)),
-                _ => 1,
             }
         }
         EE_UNITS_BODY_LAUNCH_PROJECTILE => {
@@ -365,10 +316,6 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
         _ => {}
     }
     0
-}
-
-fn not_flare_or_volcano<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> bool {
-    s.s(EE_UNITS_UCK_D_IS_FLARE) == 0 && s.h.class_profile(s.class).unit_type != UNIT_TYPE_VOLCANO
 }
 
 /// `GetSoundParameters(unit, sound, outs)`: the class's body (the air animal's and the landable's are the C++
@@ -429,6 +376,26 @@ pub mod game {
         crate::units::rec::with_class(class, |c| crate::units::kinds::class_kinds_of(c.category() as u32)).unwrap_or(0)
     }
 
+    pub(crate) fn part_left_out(class: u64, unit: u64) -> bool {
+        if kinds(class) & crate::units::kinds::EE_CLASS_KIND_GATE == 0
+            || crate::combat::cg_context::side_part(unit) == Some(true)
+        {
+            return false;
+        }
+        let first = crate::units::uc_rest::first_part(&mut crate::units::uc_body::game::Game::default(), unit);
+        const ACTION_CLOSED: u32 = 15001;
+        crate::units::unit_geom::with_unit(first, |u| u.command_type() != ACTION_CLOSED).unwrap_or(true)
+    }
+
+    pub(crate) fn has_sunk(class: u64, unit: u64) -> bool {
+        use crate::units::kinds::{EE_CLASS_KIND_NAVAL_BUILDING, EE_CLASS_KIND_SPACE_BUILDING};
+        let kinds = kinds(class);
+        if kinds & EE_CLASS_KIND_NAVAL_BUILDING != 0 {
+            crate::units::cls_host::has_sunk(unit)
+        } else {
+            kinds & EE_CLASS_KIND_SPACE_BUILDING != 0
+        }
+    }
     pub fn simple_unit_created(class: u64, unit: u64) {
         if kinds(class) & crate::units::kinds::EE_CLASS_KIND_RESOURCE != 0 {
             crate::units::ucg_ground::resource_created(&mut crate::units::uc_body::game::Game::default(), class, unit);
@@ -512,9 +479,6 @@ pub mod game {
         }
         fn footprint(&mut self, which: i32, unit: u64) {
             crate::units::uu_ffi::ee_units_uu_footprint(which, unit);
-        }
-        fn has_sunk(&mut self, unit: u64) -> bool {
-            crate::units::cls_host::has_sunk(unit)
         }
     }
 

@@ -8,10 +8,6 @@ impl UckRust for Mock {
     fn footprint(&mut self, which: i32, unit: u64) {
         self.log.push((-7, unit, i64::from(which), 0));
     }
-    fn has_sunk(&mut self, unit: u64) -> bool {
-        self.log.push((-8, unit, 0, 0));
-        unit == 2
-    }
 }
 
 fn run(h: &mut Mock, row: usize, a: u64, b: i64, c: i64) -> i64 {
@@ -60,17 +56,7 @@ fn creation_passes_its_arguments_to_the_chosen_body() {
 #[test]
 fn the_plain_answers() {
     let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 1);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID, 0, 0, 0), 0x7c39);
     assert_eq!(run(&mut h, EE_UNITS_BODY_CHECK_WATER_IMPACT, 0, 0, 0), 0);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_IS_PICKABLE, 0, 0, 0), 0);
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2).unit_type(UNIT_TYPE_VOLCANO);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_IS_SELECTABLE, 0, 0, 0), 0);
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 1).answer(EE_UNITS_UCK_D_UNIT_TYPE_OF, UNIT_TYPE_PATH_POINT);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_IS_SELECTABLE, 8, 0, 0), 1);
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 1).answer(EE_UNITS_UCK_D_FIRST_PART_COMMAND, ACTION_CLOSED);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_IS_PART_LEFT_OUT, 0, 0, 0), 0);
-    let mut h = Mock::default();
-    assert_eq!(run(&mut h, EE_UNITS_BODY_IS_PICKABLE, 0, 0, 0), 1);
 }
 
 #[test]
@@ -117,18 +103,6 @@ fn the_air_sound_hands_its_out_pointers() {
     sound(&mut h, 1, 2, 3, &mut outs);
     assert_eq!(h.args(EE_UNITS_UCK_D_AIR_SOUND).len(), 1);
     assert_eq!(h.args(EE_UNITS_UCK_D_AIR_SOUND)[0].0, 2);
-}
-
-#[test]
-fn the_dock_sinks_by_the_trigger_test() {
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 1);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_HAS_SUNK, 0, 0, 0), 1);
-    assert_eq!(h.args(-8), [(2, 0, 0)]);
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_HAS_SUNK, 0, 0, 0), 1);
-    assert!(h.args(-8).is_empty());
-    let mut h = Mock::default();
-    assert_eq!(run(&mut h, EE_UNITS_BODY_HAS_SUNK, 0, 0, 0), 0);
 }
 
 #[test]
