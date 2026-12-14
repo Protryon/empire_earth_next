@@ -17,11 +17,6 @@ pub fn restart_towns(p: u64) {
     }
 }
 
-/// A handle as a typed pointer member's value.
-pub(super) fn ptr<T>(v: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(v as usize)
-}
-
 pub(super) fn refresh_town(town: u64) {
     crate::cp::town_game::ee_cp_town_refresh_patrol_group(town);
 }

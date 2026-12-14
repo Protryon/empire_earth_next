@@ -459,7 +459,7 @@ pub fn with_player_town<R>(
 ) -> Option<R> {
     with_player_data(p, |pl, world| {
         let towns = world.towns();
-        let handle = ee_units_lists_at(pl.lists.as_deref()?, PlayerList::Towns, index);
+        let &handle = pl.lists.as_deref()?[PlayerList::Towns].get(index)?;
         Some(f(&towns.get(handle)?.area.area))
     })
     .flatten()
@@ -553,7 +553,7 @@ pub fn player_op(p: u64, list: PlayerList, op: ListOp) -> u64 {
     }
 }
 
-/// Unit `unit`'s `GetUnitID()` (the C++ host's).
+/// The unit ID written by the player archive.
 #[cfg(not(test))]
 pub fn unit_id(unit: u64) -> u64 {
     u64::from(Game.unit_id(unit))
@@ -574,7 +574,7 @@ pub fn player_list(p: u64, list: PlayerList) -> Vec<u64> {
     with_player_lists(p, |l| l[list].clone()).unwrap_or_default()
 }
 
-/// The test hosts' lists: per player, with the references' calls (op, value) in order.
+/// The test hosts' lists and ordered reference changes for all players.
 #[cfg(test)]
 #[derive(Default)]
 pub struct FakeLists {
@@ -591,21 +591,6 @@ impl FakeLists {
     pub fn list(&mut self, p: u64, list: PlayerList) -> &mut Vec<u64> {
         &mut self.players.entry(p).or_default()[list]
     }
-}
-
-/// [`EeUnitsPlayerLists::add`]
-pub fn ee_units_lists_add(l: &mut EeUnitsPlayerLists, list: PlayerList, value: u64) -> bool {
-    l.add(&mut Game, list, value)
-}
-
-/// The list's length.
-pub fn ee_units_lists_len(l: &EeUnitsPlayerLists, list: PlayerList) -> usize {
-    l[list].len()
-}
-
-/// Entry `i` (0 past the end).
-pub fn ee_units_lists_at(l: &EeUnitsPlayerLists, list: PlayerList, i: usize) -> u64 {
-    l[list].get(i).copied().unwrap_or(0)
 }
 
 /// An off-map records' operation.

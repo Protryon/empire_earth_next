@@ -947,6 +947,9 @@ pub mod game {
         fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(p, list, op)
         }
+        fn list_all(&mut self, p: u64, list: PlayerList) -> Vec<u64> {
+            crate::units::player_lists::with_player_lists(p, |l| l[list].clone()).expect("live player for mLists")
+        }
         fn media_warning(&mut self, p: u64, text: Vec<u8>) {
             crate::units::player_lists::with_lists_mut(p, |l| {
                 l.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap_or_default());

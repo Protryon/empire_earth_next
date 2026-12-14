@@ -349,25 +349,34 @@ impl TimerStep {
         let id = unit.rts.mUnitID;
         match self {
             Self::Combat(tick) => {
-                // Both timers use the same physics tick. Resolve the unit once, then preserve
-                // the individual store checks, conditional writes and USTM records in order.
-                let timers = [
-                    (step::EE_UNITS_STEP_RELOAD, STEP_KIND_RELOAD, unit.complex.mReloadTimer),
-                    (step::EE_UNITS_STEP_TARGET_SEARCH, STEP_KIND_TARGET_SEARCH, unit.complex.mTargetSearchTimer),
-                ];
-                for (which, kind, before) in timers {
-                    let written = w.with_unit_store_ctx(|s, d| {
-                        step::step_countdown(s, &mut d.reads, id, handle, which, i64::from(before), i64::from(tick))
-                    });
-                    if let Some(time) = written {
-                        let c = &mut w.units_mut().get_mut(key)?.complex;
-                        if which == step::EE_UNITS_STEP_RELOAD {
-                            c.mReloadTimer = time as i32;
-                        } else {
-                            c.mTargetSearchTimer = time as i32;
-                        }
+                let reload = unit.complex.mReloadTimer;
+                let search = unit.complex.mTargetSearchTimer;
+                let writes = w.with_unit_store_ctx(|s, d| {
+                    step::combat_countdowns(
+                        s,
+                        &mut d.reads,
+                        id,
+                        handle,
+                        i64::from(reload),
+                        i64::from(search),
+                        i64::from(tick),
+                    )
+                });
+                if writes.reload.is_some() || writes.target_search.is_some() {
+                    let c = &mut w.units_mut().get_mut(key)?.complex;
+                    if let Some(time) = writes.reload {
+                        c.mReloadTimer = time as i32;
                     }
-                    if capture {
+                    if let Some(time) = writes.target_search {
+                        c.mTargetSearchTimer = time as i32;
+                    }
+                }
+                if capture {
+                    // USTM records both timers in order, including skipped writes.
+                    for (kind, before, written) in [
+                        (STEP_KIND_RELOAD, reload, writes.reload),
+                        (STEP_KIND_TARGET_SEARCH, search, writes.target_search),
+                    ] {
                         let after = written.map_or(before, |n| n as i32);
                         w.unit_diagnostics.notes.step(
                             kind,

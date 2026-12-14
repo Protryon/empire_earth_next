@@ -102,33 +102,35 @@ pub(crate) fn record_of<S: crate::units::store::StoreLookup + ?Sized>(
     store.get(id).filter(|r| r.object == object)
 }
 
-/// The kinds of countdown (`ee_units_step_countdown`'s `which`).
-pub const EE_UNITS_STEP_RELOAD: u32 = 1;
-pub const EE_UNITS_STEP_TARGET_SEARCH: u32 = 2;
+/// Both timers read the same unit before any callback can change it. Each
+/// timer contributes separately to USCK, even when no write is needed.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct CombatWrites {
+    pub reload: Option<i64>,
+    pub target_search: Option<i64>,
+}
 
-/// `UpdateReloadTimer` (`which` 1) / `UpdateTargetSearchTimer` (2) over the store: the new timer, `None` for no
-/// write. `member` is the C++ member's value.
-pub fn step_countdown<S: crate::units::store::StoreLookup + ?Sized>(
+pub(super) fn combat_countdowns<S: crate::units::store::StoreLookup + ?Sized>(
     store: &mut S,
     reads: &mut Reads,
     id: u32,
     object: u64,
-    which: u32,
-    member: i64,
+    reload: i64,
+    target_search: i64,
     tick_ms: i64,
-) -> Option<i64> {
-    let timer = match record_of(store, id, object) {
+) -> CombatWrites {
+    let (reload, target_search) = match record_of(store, id, object) {
         Some(r) => {
-            let v = if which == EE_UNITS_STEP_RELOAD { r.reload_timer } else { r.target_search_timer };
-            reads.mismatches += u32::from(v != member);
-            v
+            reads.mismatches += u32::from(r.reload_timer != reload);
+            reads.mismatches += u32::from(r.target_search_timer != target_search);
+            (r.reload_timer, r.target_search_timer)
         }
         None => {
-            reads.unrecorded += 1;
-            member
+            reads.unrecorded += 2;
+            (reload, target_search)
         }
     };
-    countdown(timer, tick_ms)
+    CombatWrites { reload: countdown(reload, tick_ms), target_search: countdown(target_search, tick_ms) }
 }
 
 /// `UpdateHealSearchTimer` over the store (`member` the C++ member's value).
@@ -435,11 +437,6 @@ pub fn store_step_camouflage(
     })
 }
 
-/// `UpdateCamouflageTimer`'s cloak opacity (the pulse test and the game time handed in).
-pub fn ee_units_step_cloak_fade(opacity: f32, cloaked: u8, tick_time: f32, pulse: u8, game_time: i64) -> f32 {
-    cloak_fade(opacity, cloaked != 0, tick_time, pulse != 0, game_time)
-}
-
 #[cfg(test)]
 mod round11_tests {
     use super::*;
@@ -562,22 +559,60 @@ mod tests {
             ..Default::default()
         });
         let mut reads = Reads::default();
-        assert_eq!(step_countdown(&mut s, &mut reads, 7, 0x70, EE_UNITS_STEP_RELOAD, 500, 125), Some(375));
-        assert_eq!(step_countdown(&mut s, &mut reads, 7, 0x70, EE_UNITS_STEP_TARGET_SEARCH, 0, 125), None);
+        let writes = CombatWrites { reload: Some(375), target_search: None };
+        assert_eq!(combat_countdowns(&mut s, &mut reads, 7, 0x70, 500, 0, 125), writes);
         assert_eq!((reads.mismatches, reads.unrecorded), (0, 0));
-        // the record's value wins over a member that differs, and the difference is counted
-        assert_eq!(step_countdown(&mut s, &mut reads, 7, 0x70, EE_UNITS_STEP_RELOAD, 900, 125), Some(375));
+        assert_eq!(combat_countdowns(&mut s, &mut reads, 7, 0x70, 900, 0, 125), writes);
         assert_eq!(reads.mismatches, 1);
-        // another object under the id, or no record: the member's value
-        assert_eq!(step_countdown(&mut s, &mut reads, 7, 0x99, EE_UNITS_STEP_RELOAD, 900, 125), Some(775));
-        assert_eq!(step_countdown(&mut s, &mut reads, 8, 0x80, EE_UNITS_STEP_RELOAD, 50, 125), Some(0));
-        assert_eq!(reads.unrecorded, 2);
+        // A recycled ID or a missing record falls back to both live members.
+        assert_eq!(
+            combat_countdowns(&mut s, &mut reads, 7, 0x99, 900, 100, 125),
+            CombatWrites { reload: Some(775), target_search: Some(0) }
+        );
+        assert_eq!(
+            combat_countdowns(&mut s, &mut reads, 8, 0x80, 50, 0, 125),
+            CombatWrites { reload: Some(0), target_search: None }
+        );
+        assert_eq!(reads.unrecorded, 4);
         assert_eq!(step_heal(&mut s, &mut reads, 7, 0x70, 1.0, 125.0), Some(1.0 - 125.0 / 1000.0));
         let inp = EeUnitsPowerIn { regeneration: 5, max_power: 100, in_cinematic: 0, interval: 5000, tick_ms: 125 };
         let member = EeUnitRecord { power: 10, power_regen_timer: 100, built: 1, ..Default::default() };
         let o = step_power(&mut s, &mut reads, 7, 0x70, &member, &inp);
         assert_eq!((o.write, o.set_power, o.power, o.regen_timer), (1, 1, 15, 5000));
         assert_eq!(reads.mismatches, 1);
+    }
+
+    #[test]
+    fn combat_timers_share_one_record_refresh() {
+        struct Probe {
+            record: EeUnitRecord,
+            reads: usize,
+        }
+        impl crate::units::store::StoreLookup for Probe {
+            fn get(&mut self, id: u32) -> Option<&EeUnitRecord> {
+                self.reads += 1;
+                (self.record.id == id).then_some(&self.record)
+            }
+            fn by_object(&mut self, _: u64) -> Option<&EeUnitRecord> {
+                unreachable!()
+            }
+        }
+        let mut probe = Probe {
+            record: EeUnitRecord {
+                id: 7,
+                object: 0x70,
+                reload_timer: 0,
+                target_search_timer: 350,
+                ..Default::default()
+            },
+            reads: 0,
+        };
+        let mut reads = Reads::default();
+        assert_eq!(
+            combat_countdowns(&mut probe, &mut reads, 7, 0x70, 125, 0, 100),
+            CombatWrites { reload: None, target_search: Some(250) }
+        );
+        assert_eq!((probe.reads, reads.mismatches, reads.unrecorded), (1, 2, 0));
     }
 
     #[test]
