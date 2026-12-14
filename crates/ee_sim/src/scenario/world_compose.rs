@@ -134,9 +134,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
                 LoadKind::Garrison => (kGoalLoadGarrison, WorldOp::GoalCastGarrison(target)),
                 LoadKind::Transport => (kGoalLoadTransport, WorldOp::GoalCastTransport(target)),
             };
-            if unit(w, target.into(), EffectUnitField::HasGoal) != 0
-                && w(WorldOp::GoalKind(target.into())) == kind as i64
-            {
+            if unit(w, target.into(), EffectUnitField::HasGoal) != 0 && w(WorldOp::GoalKind(target)) == kind as i64 {
                 w(cast);
                 w(WorldOp::GoalAddLoad);
                 return Some(0);
