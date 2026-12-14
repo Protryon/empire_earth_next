@@ -132,10 +132,10 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
             slot(sea_new(EE_SCREENS_SEW_DELETE_UNIT, [-1, i[1], (i[0] != 0) as i32, 0]));
         }
         EE_SCREENS_SEUNX_LOCK_ENTER => {
-            crate::gamecpp::app_direct::ghost_lock(g_world(), true);
+            crate::sim_world::shared().ghost_units.enter();
         }
         EE_SCREENS_SEUNX_LOCK_LEAVE => {
-            crate::gamecpp::app_direct::ghost_lock(g_world(), false);
+            crate::sim_world::shared().ghost_units.leave();
         }
         EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => sys::preview_at(mouse()),
         EE_SCREENS_SEUNX_PREVIEW_GATE => sys::preview_gate_at(mouse(), &mut i[2]),

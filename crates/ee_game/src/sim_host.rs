@@ -56,7 +56,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     world_line: || crate::gamecpp::records::g_rts().mLine,
     ee_units_uc_host: crate::gamecpp::unit_class_host::uc_host,
     apply_unit_action: crate::gamecpp::unit_ai_host::apply_unit_action,
-    g_ghost_lock: crate::gamecpp::ghost_lock,
     preload_post: crate::gamecpp::msg_direct::preload_post,
     ui_exists: || crate::gamecpp::globals::have!(gUserInterface),
 };

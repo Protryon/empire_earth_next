@@ -72,7 +72,7 @@ fn world() -> *mut core::ffi::c_void {
 
 /// `gWorld.ClearGhostUnits()`.
 pub fn world_clear_ghosts() {
-    crate::gamecpp::world::ee_gamecpp_world_clear_ghosts(world());
+    crate::gamecpp::world::clear_ghosts();
 }
 
 /// `gWorld.mMap->PrepareSave()` (scenario/RTS 5: was EEUserInterface.cpp's shim).

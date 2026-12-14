@@ -18,6 +18,9 @@ pub struct SharedWorld {
     pub environment: Arc<super::environment::Environment>,
     pub camera: super::camera_targets::CameraTargets,
     pub minimap: crate::app::minimap_state::MiniMap,
+    /// Recursive section shared by simulation placement, the editor and rendering.
+    /// Never wait on it while borrowing the arena.
+    pub ghost_units: std::sync::LazyLock<Arc<ee_base::ts::safe::OwnedSection>>,
 }
 
 /// Reading shared records or a recorder does not borrow the unit arena.

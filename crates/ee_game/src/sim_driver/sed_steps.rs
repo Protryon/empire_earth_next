@@ -336,7 +336,7 @@ fn ghost_set(g: usize, f: impl FnOnce(&mut ee_sim::units::obj_fields::EeUnitsGho
 /// (a farm ghost on its slot), at the tile's centre (an even size: its corner) at the mesh's height, FillSquare
 /// deciding whether it can be placed, its tile from its class.
 fn put_ghosts(tx: i32, ty: i32) {
-    gc::ghost_lock(true);
+    let guard = crate::sim_world::shared().ghost_units.lock();
     h(O::GhostsChanged, 0, &[]);
     let n = h(O::GhostCount, 0, &[]) as u32;
     for i in 0..n {
@@ -368,13 +368,13 @@ fn put_ghosts(tx: i32, ty: i32) {
             ghost_set(ghost, |g| g.mCanPlace = false);
         }
     }
-    gc::ghost_lock(false);
+    drop(guard);
 }
 
 /// The ghosts' tiles and whether each can be placed (the step's output).
 fn ghost_text() -> String {
     let mut s = "  ghosts".to_string();
-    gc::ghost_lock(true);
+    let guard = crate::sim_world::shared().ghost_units.lock();
     for i in 0..h(O::GhostCount, 0, &[]) {
         let ghost = h(O::GhostAt, 0, &[i]) as usize;
         s += &format!(
@@ -385,16 +385,16 @@ fn ghost_text() -> String {
             if (ghost_at(ghost).mCanPlace as i64) != 0 { "+" } else { "-" }
         );
     }
-    gc::ghost_lock(false);
+    drop(guard);
     s
 }
 
 /// The ghosts cleared (the move's and the placement's end).
 fn clear_ghosts() {
-    gc::ghost_lock(true);
+    let guard = crate::sim_world::shared().ghost_units.lock();
     #[cfg(not(test))]
-    crate::gamecpp::world::ee_gamecpp_world_clear_ghosts(crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast());
-    gc::ghost_lock(false);
+    crate::gamecpp::world::clear_ghosts();
+    drop(guard);
 }
 
 /// An elevation file's heights: a ridge of land rising to 300 across the middle, water down to -200 at the two
@@ -609,7 +609,7 @@ fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
             if a == 0 {
                 return;
             }
-            gc::ghost_lock(true);
+            let guard = crate::sim_world::shared().ghost_units.lock();
             for k in 0..h(O::GhostCount, 0, &[]) {
                 let ghost = h(O::GhostAt, 0, &[k]) as usize;
                 let t = placed(f(3), l(1) as f32 + 0.5, l(2) as f32 + 0.5, tile_height(l(1), l(2)));
@@ -619,7 +619,7 @@ fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
                     g.mCanPlace = true;
                 });
             }
-            gc::ghost_lock(false);
+            drop(guard);
             x::ee_screens_seun_set_under_mouse(x::unit_tab(), -1);
             x::ee_screens_sew_put_down(x::sea_action(a));
         }),

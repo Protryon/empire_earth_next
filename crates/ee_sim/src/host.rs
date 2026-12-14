@@ -85,10 +85,6 @@ pub struct GameHost {
     pub world_line: fn() -> ee_base::math::types::Ge3DLine,
     pub ee_units_uc_host: fn(crate::units::uc_class::UnitClassRequest<'_>) -> i64,
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),
-    // the game's globals (ee_game gamecpp globals.rs, global_objects.rs)
-    /// `gWorld.mGhostUnitsLock->Enter()` / `Leave()`
-    pub g_ghost_lock: fn(bool),
-    /// `gMiniMap`
     /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)
     pub preload_post: fn(PreloadPost),
     /// Whether the game has a user interface to receive event notifications.

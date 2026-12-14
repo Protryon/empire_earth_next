@@ -243,21 +243,6 @@ pub(crate) fn world_write_lock(_w: P, lock: bool) {
     super::world_write_lock(lock);
 }
 
-/// `world->mGhostUnitsLock->Enter()` (`enter`) or `Leave()`.
-pub(crate) fn ghost_lock(w: P, enter: bool) {
-    let section = rec::at_head_mut::<ee_base::ts::EeTsSection>(rec::world(w).mGhostUnitsLock as P, 0);
-    if enter {
-        section.enter(&ee_base::ts::PlatHost);
-    } else {
-        section.leave(&ee_base::ts::PlatHost);
-    }
-}
-
-/// `TSScheduler::CreateCriticalSection(world->mGhostUnitsLock)`.
-pub(crate) fn ghost_lock_create(w: P) {
-    rec::world(w).mGhostUnitsLock = ee_base::ts::ee_ts_section_new().cast();
-}
-
 /// `gWorld.GetGameVariant()->GetFactor(unit type)` (screens civ_direct2.rs, absent from the test build).
 pub(crate) fn variant_factor(unit_type: i64) -> f32 {
     #[cfg(not(test))]

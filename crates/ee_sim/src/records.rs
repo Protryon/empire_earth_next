@@ -141,8 +141,8 @@ pub struct EeRtsWorldFields {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeWorldFields {
-    /// `CreateCriticalSection` in the constructor
-    pub mGhostUnitsLock: *mut x::EeCxxCriticalSection,
+    /// Preserve record offsets. The shared World owns the placement lock.
+    pub mReservedGhostLock: usize,
     /// what ee/EEEffectManager.h calls gEffectManager
     pub mEffectManager: *mut x::EeCxxEffectManager,
     pub mInfluenceTable: *mut x::EeCxxInfluenceTable,
@@ -390,7 +390,7 @@ impl Default for EeWorldFields {
     /// All zero (no managers, every flag false).
     fn default() -> Self {
         Self {
-            mGhostUnitsLock: core::ptr::null_mut(),
+            mReservedGhostLock: 0,
             mEffectManager: core::ptr::null_mut(),
             mInfluenceTable: core::ptr::null_mut(),
             mScenarioManager: core::ptr::null_mut(),
