@@ -69,7 +69,7 @@ fn idle_for_goal(kind: u8) -> bool {
 /// or explore goals are queued); if that kills it, the epoch's removal effects and thunder where it stood.
 fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64, technology: i64) {
     let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_HIT_POINTS) <= 0 {
+    if !s.h.living(unit) {
         return;
     }
     let stop = s.h.queue_requires_idle(unit);
@@ -81,7 +81,7 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64, t
     s.s(EE_UNITS_UC_PLAY_NO_EFFECT);
     s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
     s.h.research(unit, technology);
-    if s.s(EE_UNITS_UC_HIT_POINTS) > 0 {
+    if s.h.living(unit) {
         return;
     }
     let position = s.h.world_position(unit);
@@ -100,7 +100,7 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64, t
     }
     s.h.play_sound(sound, params);
     let every = media.removal_thunder_every as u32;
-    if every == 0 || !(s.s(EE_UNITS_UC_UNIT_ID) as u32).is_multiple_of(every) {
+    if every == 0 || !s.h.unit_number(unit).is_multiple_of(every) {
         return;
     }
     let thunder = s.h.epoch_sound(unit, true);
@@ -147,9 +147,9 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if frame == 0 {
         frame = 1;
     }
-    let left = (s.s(EE_UNITS_UC_PRODUCTION_TIME) as i32).wrapping_sub(frame);
+    let left = s.h.production_time(unit).wrapping_sub(frame);
     // under instant build a due research finishes at once (the original's goto)
-    if s.s(EE_UNITS_UC_INSTANT_BUILD) == 0 && left > 0 {
+    if !s.h.instant_build(unit) && left > 0 {
         return;
     }
     s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));

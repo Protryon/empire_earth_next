@@ -276,9 +276,9 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
     if o.idle_pick {
         let random = s.float(EE_UNITS_UC_RANDOM, 0, 0);
         if random < 0.5 || random.is_nan() || s.s(EE_UNITS_UC_CAN_FIRE_OVER_WALLS) != 0 {
-            s.b(EE_UNITS_UC_SET_ANIMATION, 7);
+            s.h.play_animation(s.unit, 7);
         } else {
-            s.b(EE_UNITS_UC_SET_ANIMATION, 8);
+            s.h.play_animation(s.unit, 8);
         }
         if s.h.class_profile(s.class).horse && s.abc(EE_UNITS_UC_MODEL_TAGS, 0, state, TAGS_HORSE_BREATH) != 0 {
             let mut allowed = true;
@@ -359,7 +359,7 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
     let mut s = S { h, class, unit };
     let mut i = EeUnitsTurretsIn {
         aim,
-        alive: s.s(EE_UNITS_UC_HIT_POINTS) > 0,
+        alive: s.h.living(unit),
         turn_rate: s.float(EE_UNITS_UC_TURRET_RATE, 0, 0),
         tick_seconds: s.h.tick_seconds(),
         scale: s.float(EE_UNITS_UC_STATS_SCALE, 0, 0),

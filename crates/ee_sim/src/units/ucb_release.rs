@@ -403,10 +403,10 @@ pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
         t.frame
     } else {
         let frame = s.s(EE_UNITS_UC_FRAME);
-        if s.h.disabled(unit) && s.s(EE_UNITS_UC_HIT_POINTS) > 0 {
+        if s.h.disabled(unit) && s.h.living(unit) {
             return;
         }
-        if s.s(EE_UNITS_UC_IS_FOUNDATION) != 0 && s.s(EE_UNITS_UC_HIT_POINTS) > 0 && !s.h.moving(unit) {
+        if s.s(EE_UNITS_UC_IS_FOUNDATION) != 0 && s.h.living(unit) && !s.h.moving(unit) {
             return;
         }
         frame

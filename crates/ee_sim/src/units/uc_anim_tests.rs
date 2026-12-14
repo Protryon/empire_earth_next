@@ -46,7 +46,7 @@ fn a_shot_fires_when_the_frame_crosses_the_sound_frame() {
 #[test]
 fn turrets_without_a_combat_goal_turn_back_and_only_changed_angles_are_stored() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_HIT_POINTS, 10)
+        .with_life(&[true])
         .answer(EE_UNITS_UC_TURRET_PART_COUNT, 2)
         .float(EE_UNITS_UC_TURRET_RATE, [10.0, 0.0, 0.0, 0.0])
         .with_seconds(0.1);

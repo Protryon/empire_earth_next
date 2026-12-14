@@ -97,7 +97,7 @@ fn a_wall_farm_turns_its_pieces() {
     h.takes = true;
     replant_farm(&mut h, 1, 2, 3);
     // the corner pieces (0, 2, 6, 8) are animated; the centre (4) is the unit's own tile
-    assert_eq!(h.count(EE_UNITS_UC_SET_ANIMATION_OF), 4);
+    assert_eq!(h.animations.iter().map(|a| a.1).collect::<Vec<_>>(), [0xb; 4]);
     assert_eq!(h.count(EE_UNITS_UC_SET_PHYSICAL_LOCATION), 8);
 }
 
@@ -174,7 +174,7 @@ fn a_dying_unit_spawns_plays_and_stops() {
     unit_died(&mut h, 1, 2);
     assert!(h.has(EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT));
     assert_eq!(h.floats_of(EE_UNITS_UC_PLAY_SOUND)[0][..3], [0.5, 0.25, 1.0]);
-    assert_eq!(h.args(EE_UNITS_UC_SET_ANIMATION), [(0, 4, 0)]);
+    assert_eq!(h.animations, [(2, 4)]);
     assert_eq!(*h.ops().last().unwrap(), EE_UNITS_UC_DROP_PATH);
 }
 
@@ -183,7 +183,7 @@ fn an_icbm_dies_silently() {
     let mut h = Mock::default().unit_type(UNIT_TYPE_CP_ICBM).answer(EE_UNITS_UC_UNIT_IS_WALL, 1);
     unit_died(&mut h, 1, 2);
     assert!(!h.has(EE_UNITS_UC_DEATH_SOUND));
-    assert!(!h.has(EE_UNITS_UC_SET_ANIMATION));
+    assert!(h.animations.is_empty());
 }
 
 #[test]

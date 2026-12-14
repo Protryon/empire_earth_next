@@ -17,6 +17,19 @@ struct Citizen {
 }
 
 impl UcHost for Citizen {
+    fn living(&mut self, unit: u64) -> bool {
+        self.base.living(unit)
+    }
+    fn unit_number(&self, unit: u64) -> u32 {
+        self.base.unit_number(unit)
+    }
+    fn instant_build(&self, unit: u64) -> bool {
+        self.base.instant_build(unit)
+    }
+    fn production_time(&self, unit: u64) -> i32 {
+        self.base.production_time(unit)
+    }
+
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
     }
@@ -101,8 +114,7 @@ impl CitizenHost for Citizen {
 
 #[test]
 fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
-    let mut h =
-        Citizen { base: Mock::default().answer(EE_UNITS_UC_HIT_POINTS, 10), goals: vec![4, 1], ..Default::default() };
+    let mut h = Citizen { base: Mock::default().with_life(&[true]), goals: vec![4, 1], ..Default::default() };
     play_unit_effect(&mut h, 1, 2, 77);
     assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
     assert_eq!(h.completed, [77]);
@@ -112,7 +124,7 @@ fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
 #[test]
 fn a_unit_removed_by_its_research_gets_the_epoch_media() {
     let mut h = Citizen {
-        base: Mock::default().sequence(EE_UNITS_UC_HIT_POINTS, &[10, 0]).answer(EE_UNITS_UC_UNIT_ID, 4),
+        base: Mock::default().with_life(&[true, false]).with_number(4),
         goals: vec![2, 7, 10],
         ..Default::default()
     };
@@ -141,9 +153,9 @@ fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
     let mut h = Citizen { research: 400, due: Some((400, true)), ..Default::default() };
     update_citizen(&mut h, 1, 2);
     assert!(h.completed.is_empty());
-    assert!(h.base.has(EE_UNITS_UC_HIT_POINTS));
+    assert!(!h.base.life_reads.is_empty());
     let mut h = Citizen {
-        base: Mock::default().answer(EE_UNITS_UC_HIT_POINTS, 10),
+        base: Mock::default().with_life(&[true]),
         research: 400,
         due: Some((400, true)),
         ..Default::default()
@@ -151,14 +163,14 @@ fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
     update_citizen(&mut h, 1, 2);
     assert_eq!(h.completed, [400]);
     let mut h = Citizen {
-        base: Mock::default().answer(EE_UNITS_UC_PRODUCTION_TIME, 5000).with_ms(100),
+        base: Mock::default().with_production(5000).with_ms(100),
         research: 400,
         due: Some((400, false)),
         ..Default::default()
     };
     update_citizen(&mut h, 1, 2);
     assert_eq!(h.due_reads, 0);
-    h.base = h.base.answer(EE_UNITS_UC_INSTANT_BUILD, 1);
+    h.base = h.base.with_instant_build();
     update_citizen(&mut h, 1, 2);
     assert_eq!(h.completed, [400]);
 }

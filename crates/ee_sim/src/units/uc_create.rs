@@ -164,8 +164,6 @@ pub const EE_UNITS_UC_CAN_PRODUCE: i32 = 334;
 pub const EE_UNITS_UC_CREATE_UNIT_FOR: i32 = 335;
 /// unit `a`'s `MoveTo(b, c, true)`
 pub const EE_UNITS_UC_MOVE_TO: i32 = 337;
-/// complex unit `a`'s `SetAnimation(b, -1, 0)`
-pub const EE_UNITS_UC_SET_ANIMATION_OF: i32 = 340;
 /// complex unit `a`'s `mPhysicalModel.SetLocation(the supplied transformation)`
 pub const EE_UNITS_UC_SET_PHYSICAL_LOCATION: i32 = 342;
 /// `class->mRemainsClass`
@@ -633,7 +631,7 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
                     let (piece, corner) = crate::units::ucb_release::wall_piece_part(row + column);
                     if corner {
                         let complex = s.h.complex_handle(wall);
-                        s.ab(EE_UNITS_UC_SET_ANIMATION_OF, complex, 0xb);
+                        s.h.play_animation(complex, 0xb);
                     }
                     let mut t = GeTransformation::IDENTITY;
                     let complex = s.h.complex_handle(wall);
@@ -922,7 +920,7 @@ pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(2));
     if s.s(EE_UNITS_UC_UNIT_IS_WALL) == 0 {
-        s.b(EE_UNITS_UC_SET_ANIMATION, 4);
+        s.h.play_animation(s.unit, 4);
     }
     s.h.edit_unit(s.unit, UnitEdit::DisableCommands);
     s.s(EE_UNITS_UC_DROP_PATH);
