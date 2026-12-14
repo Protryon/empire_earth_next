@@ -538,8 +538,7 @@ fn list_call_inner(player: u64, op: i32, e: &EeUnitsPlayerEvent) -> Option<i32> 
     {
         use crate::units::tile_sight_host as ts;
         let on = op == crate::units::player_events_split::EE_UNITS_EVENTS_X_SIGHT_ON;
-        let scope = if on { ts::EE_UNITS_SIGHT_PLAYER_ADD_SHARED } else { ts::EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED };
-        ts::player_sight_at(scope, player, e.x as i64, e.y as i64);
+        ts::player_sight_at(player, [e.x as i32, e.y as i32], true, on);
         return Some(0);
     }
     // whether the list's player is the local one

@@ -20,6 +20,64 @@ pub fn fnv(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
+/// The FNV-1a of the C++ capture (`Fnv`, `FnvValue`).
+#[derive(Clone, Copy)]
+pub struct Fnv(pub u64);
+
+impl Default for Fnv {
+    fn default() -> Self {
+        Fnv(FNV_BASIS)
+    }
+}
+
+impl Fnv {
+    pub fn bytes(&mut self, data: &[u8]) {
+        self.0 = fnv(self.0, data);
+    }
+    pub fn u8(&mut self, v: u8) {
+        self.bytes(&[v]);
+    }
+    pub fn u16(&mut self, v: u16) {
+        self.bytes(&v.to_le_bytes());
+    }
+    pub fn i32(&mut self, v: i32) {
+        self.bytes(&v.to_le_bytes());
+    }
+    pub fn u32(&mut self, v: u32) {
+        self.bytes(&v.to_le_bytes());
+    }
+    pub fn f32(&mut self, v: f32) {
+        self.bytes(&v.to_le_bytes());
+    }
+}
+
+/// A record's payload being written (the C++'s `U32`, `I32`, `F32`, `Hash64`).
+#[derive(Default)]
+pub struct Payload(pub Vec<u8>);
+
+impl Payload {
+    pub fn u32(&mut self, v: u32) -> &mut Self {
+        self.0.extend_from_slice(&v.to_le_bytes());
+        self
+    }
+    pub fn i32(&mut self, v: i32) -> &mut Self {
+        self.0.extend_from_slice(&v.to_le_bytes());
+        self
+    }
+    pub fn f32(&mut self, v: f32) -> &mut Self {
+        self.0.extend_from_slice(&v.to_le_bytes());
+        self
+    }
+    pub fn hash64(&mut self, v: u64) -> &mut Self {
+        self.u32(v as u32).u32((v >> 32) as u32)
+    }
+}
+
+/// The capture's tag of a four-letter name (`EECaptureTag`).
+pub fn tag(name: &[u8; 4]) -> u32 {
+    u32::from_le_bytes(*name)
+}
+
 /// `EESimCaptureRecord::Active()`: the capture file is open.
 pub fn active() -> bool {
     capture::ee_app_capture_active()

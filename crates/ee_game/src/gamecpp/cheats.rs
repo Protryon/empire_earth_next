@@ -61,19 +61,12 @@ fn player_kill_unit(pl: P, u: P) {
     let _ = (pl, u);
 }
 
-/// `kSightExploreUnseen` (ee/EESightCapture.h).
-const SIGHT_EXPLORE_UNSEEN: u32 = 16;
-
 /// `gWorld.mMap->ExploreUnseen(pl)`: the map's unseen tiles explored (TSGT's whole-map scope around it).
 pub(crate) fn explore_unseen(pl: P) {
-    crate::sight_capture::ee_app_sight_open_whole(SIGHT_EXPLORE_UNSEEN, pl as *const c_void);
-    ee_sim::units::tile_sight_host::ee_units_tile_sight_map(
-        super::records::g_world() as u64,
-        super::map::world_map() as u64,
-        1,
-        pl as u64,
-    );
-    crate::sight_capture::ee_app_sight_close();
+    use ee_sim::app::sight_capture::{whole, Sight};
+    whole(Sight::ExploreUnseen, pl as u64, || {
+        ee_sim::units::tile_sight_host::map_sight(Sight::ExploreUnseen, pl as u64)
+    });
 }
 
 /// `gCommunications->GetIsMultiplayerSession()`.

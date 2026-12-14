@@ -339,8 +339,6 @@ pub mod game_log;
 pub mod iced_ui;
 // the computer player's engine per seat and the AI manifest (ee/EECPEngine.h)
 pub mod cp_engine;
-// the capture's tile sight record, TSGT (TEST ONLY; ee/EESightCapture.h)
-pub mod sight_capture;
 // the game's own bodies over one-statement C++ cases (EEGameOps.cpp): the calamity classes' world steps, ...
 pub mod gamecpp;
 // the tech tree classes' bodies (EEPlayer.h's EETechTree, EETechTreeEpoch and EETechTreeNode call them inline:

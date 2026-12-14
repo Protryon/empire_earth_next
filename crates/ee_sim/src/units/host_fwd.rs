@@ -92,11 +92,6 @@ pub(crate) fn unit_stats_fields(unit: u64) -> crate::world::stats_fields::EeUnit
     })
 }
 
-/// `&gWorld` address via `WorldView::global`.
-fn world_address() -> u64 {
-    with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.handle()))
-}
-
 /// `player->mTechnologies->mCurrentEpoch`.
 pub(crate) fn player_epoch(player: u64) -> i32 {
     with_world_read(|t| player_view(t, player).and_then(|p| p.tech_tree()).map_or(0, |tt| tt.current_epoch() as i32))
@@ -1068,9 +1063,11 @@ pub(in crate::units) fn cu(
         EE_UNITS_CU_MOVE_SIGHT_CIRCLE => {
             use crate::units::unit_geom::{line_of_sight, with_unit};
             let radius = with_unit(unit, line_of_sight).unwrap_or(0.0);
-            let (world, player) = (world_address(), crate::units::rec::unit_player_handle(unit));
-            crate::units::tile_sight_host::ee_units_tile_sight_circle(
-                world, 14, 4, f[0], f[1], f[2], f[3], radius, player,
+            let player = crate::units::rec::unit_player_handle(unit);
+            crate::units::tile_sight_host::circle(
+                crate::app::sight_capture::Sight::CircleMove,
+                player,
+                [f[0], f[1], f[2], f[3], radius],
             );
             0
         }

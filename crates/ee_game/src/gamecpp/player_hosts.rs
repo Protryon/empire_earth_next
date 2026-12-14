@@ -105,17 +105,9 @@ pub(crate) mod hosts {
     use ee_sim::units::player_split::*;
     use ee_sim::units::player_split_more::*;
     use ee_sim::units::player_units::*;
-    use std::ffi::c_void;
 
-    use ee_sim::units::tile_sight_host::ee_units_tile_sight_map;
-    /// `kSightExploreUnseen` (ee/EESightCapture.h).
-    const SIGHT_EXPLORE_UNSEEN: u32 = 16;
     /// `kSoundSlavery`.
     const SOUND_SLAVERY: u32 = 1058;
-
-    fn ptr(p: P) -> *mut c_void {
-        p as *mut c_void
-    }
 
     /// The player's upgrade of class `k` (`mUnitClassUpgrades[k]`).
     fn upgrade(p: P, k: usize) -> P {
@@ -234,9 +226,6 @@ pub(crate) mod hosts {
     }
 
     pub fn explore_unseen(player: u64) {
-        let map = crate::gamecpp::map::world_map();
-        crate::sight_capture::ee_app_sight_open_whole(SIGHT_EXPLORE_UNSEEN, ptr(player as P));
-        ee_units_tile_sight_map(records::g_world() as u64, map as u64, 1, player);
-        crate::sight_capture::ee_app_sight_close();
+        crate::gamecpp::cheats::explore_unseen(player as P);
     }
 }
