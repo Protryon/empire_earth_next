@@ -32,7 +32,7 @@ pub struct EeUnitsPlayerSaveIo {
     pub b: u8,
 }
 
-/// Opaque context handle passed to [`EeUnitsPlayerSaveFn`] (a save context or open `FSFile` address).
+/// Address of an open save stream.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SaveCtx(pub usize);
 
@@ -46,9 +46,6 @@ impl SaveCtx {
         core::ptr::with_exposed_provenance_mut(self.0)
     }
 }
-
-/// The host: `(ctx, op, index, io) -> the operation's result` (kErrorOK 0; a query's answer for the queries).
-pub type EeUnitsPlayerSaveFn = fn(SaveCtx, i32, u32, &mut EeUnitsPlayerSaveIo) -> i32;
 
 // ---- the operations (the callback's `op`)
 // the file's primitives: io holds the old value in, the read value out

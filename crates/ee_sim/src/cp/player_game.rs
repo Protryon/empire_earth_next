@@ -23,9 +23,7 @@ use super::timers::{EE_CP_STATE_PUSH_PLAYER, EE_CP_STATE_PUSH_ZONE, EE_CP_STATE_
 use super::{read_unit, UnitKey};
 use crate::app::capture_record;
 use crate::units::player_kind as pk;
-use crate::units::player_save::{
-    EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_WRITE_LONG,
-};
+use crate::units::player_save::SaveCtx as Stream;
 use crate::world::tech_view::NodeView;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
@@ -46,8 +44,6 @@ pub const EE_CP_PLAYER_RESET_SOL: i32 = 371;
 pub const EE_CP_PLAYER_EPOCH_SPAN: i32 = 373;
 pub const EE_CP_PLAYER_RANDOM_RANGE: i32 = 374;
 pub const EE_CP_PLAYER_FILE_OPEN: i32 = 377;
-/// `&EESaveFilePrimitive`
-pub const EE_CP_PLAYER_SAVE_PRIMITIVE: i32 = 379;
 /// `EEEpochCount()`
 pub const EE_CP_PLAYER_EPOCH_COUNT: i32 = 380;
 /// class `a`'s `IsTransport()`, `IsDropSite()`, `IsPriest()`, `FliesOver()`
@@ -1436,14 +1432,16 @@ fn placement_file(c: &SaveCtx, load: bool) -> i32 {
     }
     let mut result = 4;
     if cp.q(EE_CP_PLAYER_FILE_OPEN, c.file, 0, &[]) != 0 {
-        let op = if load { EE_UNITS_PLAYER_SAVE_READ_LONG } else { EE_UNITS_PLAYER_SAVE_WRITE_LONG };
-        let mut sf = super::file::SaveFile::new(ptr_mut(c.file), c.primitive);
+        let mut file = Stream(c.file as usize);
+        let mut sf = super::file::SaveFile::new(&mut file);
         for k in 0..2 {
             let cur = cp.ctx.town_tile().map_or(0, |t| t[k]);
-            let mut io = EeUnitsPlayerSaveIo { i: cur as i64, ..Default::default() };
-            result = sf.call(op, &mut io);
             if load {
-                cp.ctx.town_access(Some((k, io.i as i32)));
+                let (r, v) = sf.read_long(cur);
+                result = r;
+                cp.ctx.town_access(Some((k, v)));
+            } else {
+                result = sf.write_long(cur);
             }
             if result != 0 {
                 break;
@@ -1463,17 +1461,11 @@ struct SaveCtx {
     file: u64,
     major: u32,
     minor: u32,
-    primitive: EeUnitsPlayerSaveFn,
 }
 
-fn primitive() -> EeUnitsPlayerSaveFn {
-    crate::units::player_save_members::file_primitive
-}
-
-fn make_save_file<'a>(c: &'a SaveCtx) -> super::file::SaveFile<'a> {
-    super::file::SaveFile::from_fn(move |op, index, io| {
+fn make_save_file<'a>(c: &'a SaveCtx, file: &'a mut Stream) -> super::file::SaveFile<'a> {
+    super::file::SaveFile::with_sections(file, move |file, op, index, io| {
         let cp = &c.cp;
-        let file = ptr_mut(c.file);
         match op {
             save::EE_CP_SAVE_PLACEMENT_LOAD => placement_file(c, true),
             save::EE_CP_SAVE_PLACEMENT_SAVE => placement_file(c, false),
@@ -1486,14 +1478,14 @@ fn make_save_file<'a>(c: &'a SaveCtx) -> super::file::SaveFile<'a> {
                 0
             }
             save::EE_CP_SAVE_CENTER_LOAD => {
-                let mut sf = super::file::SaveFile::new(file, c.primitive);
+                let mut sf = super::file::SaveFile::new(file);
                 pg::center_load(&cp.ctx, &mut sf, c.major, c.minor)
             }
             save::EE_CP_SAVE_CENTER_SAVE => {
-                let mut sf = super::file::SaveFile::new(file, c.primitive);
+                let mut sf = super::file::SaveFile::new(file);
                 pg::center_save_at(&cp.ctx, index as usize, &mut sf, c.major, c.minor)
             }
-            _ => super::file::SaveFile::new(file, c.primitive).call_at(op, index, io),
+            _ => unreachable!("unknown save section {op}"),
         }
     })
 }
@@ -1506,9 +1498,9 @@ pub fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i32 {
         crate::units::player_save::SaveFile { file: file as usize, major, minor },
     );
     let now = cp.now();
-    let primitive = primitive();
-    let c = SaveCtx { cp, file, major, minor, primitive };
-    let mut sf = make_save_file(&c);
+    let mut stream = Stream(file as usize);
+    let c = SaveCtx { cp, file, major, minor };
+    let mut sf = make_save_file(&c, &mut stream);
     let snapshot = c.cp.ctx.read_fields(Clone::clone);
     save::save(&mut sf, &snapshot, major, minor, now, r)
 }
@@ -1521,10 +1513,10 @@ pub fn ee_cp_pl_load(player: u64, major: u32, minor: u32, file: u64) -> i32 {
         player,
         crate::units::player_save::SaveFile { file: file as usize, major, minor },
     );
-    let primitive = primitive();
-    let c = SaveCtx { cp, file, major, minor, primitive };
+    let mut stream = Stream(file as usize);
+    let c = SaveCtx { cp, file, major, minor };
     let mut loaded = EeCpLoaded::default();
-    let mut sf = make_save_file(&c);
+    let mut sf = make_save_file(&c, &mut stream);
     // File operations call the live placement and centre handlers. Never borrow
     // the world across them, and retain their changes even on a partial load.
     let mut snapshot = c.cp.ctx.read_fields(Clone::clone);
@@ -1594,21 +1586,16 @@ pub fn apply_loaded_zones(w: &mut crate::World, zones: Vec<Vec<EeCpDangerZone>>)
 ///
 /// # Safety
 /// `file` is a live `FSFile`.
-pub fn cp_state_block(
-    world: &mut crate::World,
-    file: u64,
-    what: u32,
-    primitive: EeUnitsPlayerSaveFn,
-) -> (i32, Option<LoadedCpBlock>) {
-    let f = ptr_mut(file);
+pub fn cp_state_block(world: &mut crate::World, file: u64, what: u32) -> (i32, Option<LoadedCpBlock>) {
+    let mut f = Stream(file as usize);
     match what {
         0 => {
-            let mut sf = super::file::SaveFile::new(f, primitive);
+            let mut sf = super::file::SaveFile::new(&mut f);
             let running = world.cp_timers.running;
             (super::timers::save_timers(&mut sf, &running), None)
         }
         1 => {
-            let mut sf = super::file::SaveFile::new(f, primitive);
+            let mut sf = super::file::SaveFile::new(&mut f);
             let (r, t) = super::timers::load_timers(&mut sf);
             if let Some(t) = t {
                 world.cp_timers.loaded = Some(t);
@@ -1618,13 +1605,13 @@ pub fn cp_state_block(
         2 => {
             let running = world.cp_timers.running;
             let n = player_count();
-            let mut c = StateCtx { world, file, primitive, zones: Vec::new(), x: 0, y: 0 };
-            let mut sf = make_state_file(&mut c);
+            let mut c = StateCtx { world, zones: Vec::new(), x: 0, y: 0 };
+            let mut sf = make_state_file(&mut c, &mut f);
             (super::timers::save_resource_state(&mut sf, &running, n), None)
         }
         _ => {
-            let mut c = StateCtx { world, file, primitive, zones: Vec::new(), x: 0, y: 0 };
-            let mut sf = make_state_file(&mut c);
+            let mut c = StateCtx { world, zones: Vec::new(), x: 0, y: 0 };
+            let mut sf = make_state_file(&mut c, &mut f);
             let (r, claims) = super::timers::load_resource_state(&mut sf);
             drop(sf);
             let pending = (r == 0).then(|| LoadedCpBlock::Claims(std::mem::take(&mut c.zones)));
@@ -1648,16 +1635,14 @@ fn world_after_load(f: Box<dyn FnOnce(&mut crate::World) + Send>) {
 
 struct StateCtx<'a> {
     world: &'a crate::World,
-    file: u64,
-    primitive: EeUnitsPlayerSaveFn,
     /// a load's zones, by player id
     zones: Vec<Vec<EeCpDangerZone>>,
     x: i32,
     y: i32,
 }
 
-fn make_state_file<'a>(c: &'a mut StateCtx<'_>) -> super::file::SaveFile<'a> {
-    super::file::SaveFile::from_fn(move |op, index, io| match op {
+fn make_state_file<'a>(c: &'a mut StateCtx<'_>, stream: &'a mut Stream) -> super::file::SaveFile<'a> {
+    super::file::SaveFile::with_sections(stream, move |_, op, index, io| match op {
         EE_CP_STATE_ZONES => {
             io.i = crate::ids::PlayerId::new(index as u8)
                 .and_then(|pid| c.world.computer_player(pid))
@@ -1695,7 +1680,7 @@ fn make_state_file<'a>(c: &'a mut StateCtx<'_>) -> super::file::SaveFile<'a> {
             }
             0
         }
-        _ => super::file::SaveFile::new(ptr_mut(c.file), c.primitive).call_at(op, index, io),
+        _ => unreachable!("unknown resource section {op}"),
     })
 }
 

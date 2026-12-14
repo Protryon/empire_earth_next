@@ -5,11 +5,9 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-use std::ffi::c_void;
-
 use super::file::SaveFile;
 use super::herd::{self, EeHerdFields, EeHerdIo, EeHerdPoint, Herd, HerdHost};
-use crate::units::player_save::EeUnitsPlayerSaveFn;
+use crate::units::player_save::SaveCtx;
 
 struct Game {
     herd: u64,
@@ -259,15 +257,15 @@ pub(crate) fn herd_random_point(herd: u64) -> EeHerdPoint {
     with_herd(herd, |h| h.random_point())
 }
 
-/// `Load` over the saved game's file (`host` its primitives).
-pub(crate) fn load(herd: u64, major: u32, minor: u32, ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> i32 {
-    let mut file = SaveFile::new(ctx, host);
+/// `Load` over the saved game's file.
+pub(crate) fn load(herd: u64, major: u32, minor: u32, mut stream: SaveCtx) -> i32 {
+    let mut file = SaveFile::new(&mut stream);
     with_herd(herd, |h| h.load(major, minor, &mut file))
 }
 
 /// `Save`.
-pub(crate) fn save(herd: u64, major: u32, minor: u32, ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> i32 {
-    let mut file = SaveFile::new(ctx, host);
+pub(crate) fn save(herd: u64, major: u32, minor: u32, mut stream: SaveCtx) -> i32 {
+    let mut file = SaveFile::new(&mut stream);
     with_herd(herd, |h| h.save(major, minor, &mut file))
 }
 
