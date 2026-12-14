@@ -917,10 +917,10 @@ pub fn script_camera<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     let exists_object = |h: &mut H, o: u32| h.read(ScenarioRead::ObjectExists(o as i32)) != 0;
     let start_object = exists_object(h, e.mTargetObject);
     let end_object = exists_object(h, e.mLocationObject);
-    let duration = e.mIntValue1 as i64;
-    let mut zoom = e.mIntValue2 as i64 as i32;
+    let duration = e.mIntValue1;
+    let mut zoom = e.mIntValue2;
     let start_is_area = e.mUsesTargetArea;
-    let flags = e.mIsAttack as i64 | (e.mUsesFavorites as i64) << 1;
+    let tracking = [e.mIsAttack, e.mUsesFavorites];
     h.world(WorldOp::CameraReset);
     if !start_is_area
         && start_object
@@ -943,7 +943,7 @@ pub fn script_camera<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             h.world(WorldOp::CameraTurnReset);
             if zoom != 0 {
                 let level = zoom.wrapping_sub(1) as f32 * ZOOM_STEP - 1.0;
-                h.world(WorldOp::CameraZoom(bits(if level > 0.0 { level } else { 0.0 })));
+                h.world(WorldOp::CameraZoom(if level > 0.0 { level } else { 0.0 }));
             }
             for (j, &id) in units.iter().enumerate() {
                 let step = if units.len() == 1 || j != 0 { duration } else { 0 };
@@ -989,10 +989,10 @@ pub fn script_camera<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         h.world(WorldOp::CameraMode);
         level
     };
-    for (which, p) in [(0, end), (1, start)] {
-        h.world(WorldOp::CameraPoint(which, bits(p.0), bits(p.1), bits(p.2)));
+    for (is_start, p) in [(false, end), (true, start)] {
+        h.world(WorldOp::CameraPoint(is_start, p.0, p.1, p.2));
     }
-    h.world(WorldOp::CameraMove(end_unit, start_unit, flags, duration, bits(level)));
+    h.world(WorldOp::CameraMove(end_unit, start_unit, tracking, duration, level));
 }
 
 /// A set, on-map area's centre tile as a camera point (its middle, at the tile's height), `None` for no map tile.

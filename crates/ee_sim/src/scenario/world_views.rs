@@ -1258,7 +1258,7 @@ fn effect_camera_op(op: WorldOp) -> Option<(u32, i64)> {
         WorldOp::CameraReset => (EE_SCENARIO_CAMERA_RESET_PATH, 0),
         WorldOp::CameraTurnReset => (EE_SCENARIO_CAMERA_TURN_RESET, 0),
         WorldOp::CameraMode => (EE_SCENARIO_CAMERA_SET_MODE, 3),
-        WorldOp::CameraSetZoom(a) => (EE_SCENARIO_CAMERA_SET_ZOOM, a),
+        WorldOp::CameraSetZoom(level) => (EE_SCENARIO_CAMERA_SET_ZOOM, bits(level)),
         _ => return None,
     })
 }

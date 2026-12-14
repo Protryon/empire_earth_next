@@ -173,7 +173,7 @@ fn the_camera_statements_of_the_rounds_and_the_effects() {
     assert_eq!(round_camera_op(EE_SCENARIO_ROUND_CAMERA_SET_MODE, 2), Some((EE_SCENARIO_CAMERA_SET_MODE, 2)));
     assert_eq!(round_camera_op(EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD, 0), Some((EE_SCENARIO_CAMERA_ZOOM, 0)));
     assert_eq!(effect_camera_op(WorldOp::CameraMode), Some((EE_SCENARIO_CAMERA_SET_MODE, 3)));
-    assert_eq!(effect_camera_op(WorldOp::CameraSetZoom(7)), Some((EE_SCENARIO_CAMERA_SET_ZOOM, 7)));
+    assert_eq!(effect_camera_op(WorldOp::CameraSetZoom(0.75)), Some((EE_SCENARIO_CAMERA_SET_ZOOM, bits(0.75))));
     assert_eq!(round_camera_op(EE_SCENARIO_ROUND_NUM_PLAYERS, 0), None);
     assert_eq!(effect_camera_op(WorldOp::Detach(0)), None);
 }

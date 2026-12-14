@@ -486,9 +486,9 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             Favorite::Land => WorldOp::AiFavoriteLand(player, class),
             Favorite::Sea => WorldOp::AiFavoriteSea(player, class),
         }),
-        WorldOp::CameraZoom(arg0) => {
+        WorldOp::CameraZoom(level) => {
             w(WorldOp::CameraMode);
-            w(WorldOp::CameraSetZoom(arg0));
+            w(WorldOp::CameraSetZoom(level));
             0
         }
         WorldOp::AreaTakeOffMap(arg0) => {

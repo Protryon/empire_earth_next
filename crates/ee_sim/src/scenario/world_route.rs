@@ -171,7 +171,7 @@ pub enum WorldOp {
     Weather(i64),
     /// Computer player a's toggle b (`kSMAIToggle*`) set to c.
     AiToggle(i32, AiToggle, bool),
-    /// Computer player a's favourite air (b 0), land (1) or sea (2) unit type c.
+    /// Computer player, preferred domain and unit type.
     AiFavorite(i32, Favorite, u32),
     /// Apply one Set AI Variable write for a computer player.
     AiStore(i32, crate::scenario::aivar::EeScenarioAiWrite),
@@ -181,19 +181,19 @@ pub enum WorldOp {
     CameraReset,
     /// `mTurnYaw = 0`.
     CameraTurnReset,
-    /// `SetMode(3)`, `SetZoom(a's f32)`.
-    CameraZoom(i64),
+    /// Set camera mode 3 and apply the zoom level.
+    CameraZoom(f32),
     /// A path key at unit a over b ms.
-    CameraKey(i64, i64),
+    CameraKey(i64, i32),
     /// `StartPath()`.
     CameraStart,
-    /// The move's end (a 0) or start (1) point = (b, c, d)'s f32s.
-    CameraPoint(i64, i64, i64, i64),
+    /// Stage a camera point. The flag selects the start point when true, the end point otherwise.
+    CameraPoint(bool, f32, f32, f32),
     /// `SetMode(3)`.
     CameraMode,
-    /// `MoveTo(end unit a, the end point, c & 1, (float)d, start unit b, the start point, c & 2, e's f32, 0, 0)` (no
-    /// unit for -1).
-    CameraMove(i64, i64, i64, i64, i64),
+    /// End and start unit ids (-1 for absent), tracking flags in the same
+    /// order, duration and zoom level.
+    CameraMove(i64, i64, [bool; 2], i32, f32),
     /// Unit a: detached from its player's AI, enabled, commandable, deletable as its class.
     TaskPrepare(i64),
     /// A new active group of player a, in its pending groups: the run's group.
@@ -537,7 +537,7 @@ pub enum WorldOp {
     AiFavoriteLand(i32, u32),
     AiFavoriteSea(i32, u32),
     /// `theCamera.SetZoom(f(a))`.
-    CameraSetZoom(i64),
+    CameraSetZoom(f32),
     /// `SMEComplex(a)->StartAction(b)`; `SMEComplex(a)->GetUnitClass()->ActionChanged(SMEComplex(a))` (`SMEAction`).
     StartAction(i64, i64),
     ActionChanged(i64),
@@ -791,18 +791,17 @@ pub enum WorldOp {
     TextCalClass(i64),
     TextCalType(i64),
     TextCalTargetKind,
-    /// `new EECameraKey`; key a0's `mOffset = the camera's GetEndOffset()`, `GetUnitPoint(unit a1, mFocus)`,
-    /// `GetUnitTurn(unit a1, mT40)`, `mWait` (float bits a1), `mChanged = a1 != 0`, `mRate` (float bits a1); the
-    /// camera's `AddKey(*a0)`; `delete` a0.
+    /// Stage a key on this run. The following edits use the returned slot
+    /// until the completed key is copied into the camera path and released.
     KeyNew,
-    KeyOffset(i64),
-    KeyFocus(i64, i64),
-    KeyTurn(i64, i64),
-    KeyWait(i64, i64),
-    KeyChanged(i64, i64),
-    KeyRate(i64, i64),
-    KeyAdd(i64),
-    KeyFree(i64),
+    KeyOffset(usize),
+    KeyFocus(usize, usize),
+    KeyTurn(usize, usize),
+    KeyWait(usize, f32),
+    KeyChanged(usize, bool),
+    KeyRate(usize, f32),
+    KeyAdd(usize),
+    KeyFree(usize),
     /// Change Unit's, on the context's unit: the empty unit list (the C++'s local) cleared; `QueueGoal(EEUGRust::
     /// NewLoad(kGoalLoadGarrison, it, the list, false), 0)`; `StartAction(a0)`; its class's `ActionChanged(it)`;
     /// `Kill(0, 0, 0)`; `SetResourceAmount(0)`; its player's `UnitTaken(it, false)`, `KillUnit(it, false)`.
@@ -1365,7 +1364,7 @@ mod tests {
     #[test]
     fn routes_preserve_the_original_channel_boundaries() {
         assert_eq!(route(WorldOp::CreateUnits), R::Run);
-        assert_eq!(route(WorldOp::CameraMove(0, 0, 0, 0, 0)), R::Run);
+        assert_eq!(route(WorldOp::CameraMove(0, 0, [false; 2], 0, 0.0)), R::Run);
         assert_eq!(route(WorldOp::CuRandom(0, 0)), R::ChangeUnit);
         assert_eq!(route(WorldOp::CuSet(0, 0)), R::ChangeUnit);
         assert_eq!(route(WorldOp::Player(0)), R::Class);
@@ -1501,6 +1500,11 @@ mod trace {
                 Self::Land => 1,
                 Self::Sea => 2,
             }
+        }
+    }
+    impl TraceValue for [bool; 2] {
+        fn trace_value(self) -> i64 {
+            i64::from(self[0]) | (i64::from(self[1]) << 1)
         }
     }
     macro_rules! trace_ids {

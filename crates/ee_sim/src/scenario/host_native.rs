@@ -1263,34 +1263,31 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     G::start_camera_path();
                     0
                 }
-                WorldOp::KeyNew => {
-                    ctx_run.as_deref_mut()?.lists().camera_key = Some(Default::default());
-                    1
-                }
-                WorldOp::KeyOffset(..)
-                | WorldOp::KeyFocus(..)
-                | WorldOp::KeyTurn(..)
-                | WorldOp::KeyWait(..)
-                | WorldOp::KeyChanged(..)
-                | WorldOp::KeyRate(..)
-                | WorldOp::KeyAdd(..) => {
-                    let key = ctx_run.as_deref_mut()?.lists().camera_key.as_mut()?;
+                WorldOp::KeyNew => ctx_run.as_deref_mut()?.lists().new_camera_key() as i64,
+                WorldOp::KeyOffset(slot)
+                | WorldOp::KeyFocus(slot, _)
+                | WorldOp::KeyTurn(slot, _)
+                | WorldOp::KeyWait(slot, _)
+                | WorldOp::KeyChanged(slot, _)
+                | WorldOp::KeyRate(slot, _)
+                | WorldOp::KeyAdd(slot) => {
+                    let key = ctx_run.as_deref_mut()?.lists().camera_key(slot)?;
                     match op {
-                        WorldOp::KeyOffset(..) => key.offset = G::camera_offset(),
-                        WorldOp::KeyFocus(_, arg1) => key.focus = G::unit_focus(arg1 as usize),
-                        WorldOp::KeyTurn(_, arg1) => key.offset_turn = G::unit_turn(arg1 as usize),
-                        WorldOp::KeyWait(_, arg1) => key.wait = fb(arg1),
-                        WorldOp::KeyChanged(_, arg1) => {
-                            key.changed = arg1 != 0;
-                            return Some(i64::from(key.changed));
+                        WorldOp::KeyOffset(_) => key.offset = G::camera_offset(),
+                        WorldOp::KeyFocus(_, unit) => key.focus = G::unit_focus(unit),
+                        WorldOp::KeyTurn(_, unit) => key.offset_turn = G::unit_turn(unit),
+                        WorldOp::KeyWait(_, duration) => key.wait = duration,
+                        WorldOp::KeyChanged(_, changed) => {
+                            key.changed = changed;
+                            return Some(i64::from(changed));
                         }
-                        WorldOp::KeyRate(_, arg1) => key.rate = fb(arg1),
+                        WorldOp::KeyRate(_, rate) => key.rate = rate,
                         _ => G::append_camera_key(*key),
                     }
                     0
                 }
-                WorldOp::KeyFree(..) => {
-                    ctx_run.as_deref_mut()?.lists().camera_key = None;
+                WorldOp::KeyFree(slot) => {
+                    ctx_run.as_deref_mut()?.lists().free_camera_key(slot);
                     0
                 }
                 WorldOp::Flush => {
@@ -1334,16 +1331,10 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     G::set_game_speed(fb(arg0));
                     0
                 }
-                WorldOp::CameraMove(arg0, arg1, arg2, arg3, arg4) => {
+                WorldOp::CameraMove(end_unit, start_unit, tracking, duration, level) => {
                     let s = ctx_run.as_deref_mut()?;
-                    let units = [arg0, arg1].map(|id| if id < 0 { 0 } else { unit(id) as usize });
-                    G::move_camera(
-                        units,
-                        [s.mEnd, s.mStart],
-                        [arg2 & 1 != 0, arg2 & 2 != 0],
-                        arg3 as i32 as f32,
-                        fb(arg4),
-                    );
+                    let units = [end_unit, start_unit].map(|id| if id < 0 { 0 } else { unit(id) as usize });
+                    G::move_camera(units, [s.mEnd, s.mStart], tracking, duration as f32, level);
                     0
                 }
                 WorldOp::TOrient(arg0) => {
