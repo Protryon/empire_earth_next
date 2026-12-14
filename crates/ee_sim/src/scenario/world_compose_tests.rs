@@ -176,7 +176,17 @@ fn a_town_patrol_without_a_target_does_nothing_more() {
 }
 
 #[test]
+fn missing_area_and_object_skip_evaluation_and_keep_unsigned_indices() {
+    for (op, probe) in
+        [(WorldOp::AreaState(u32::MAX), Trace::AreaExists), (WorldOp::ObjectEvaluate(u32::MAX), Trace::ObjectExists)]
+    {
+        assert_eq!(run(op, &[]), (Some(-1), vec![(probe, vec![i64::from(u32::MAX)])]));
+    }
+}
+
+#[test]
 fn a_class_value_is_its_flags_and_nothing_for_a_missing_class() {
+    assert_eq!(run(WorldOp::Class(-1), &[]), (Some(0), vec![]));
     let (r, _) = run(WorldOp::Class(5), &[(Trace::ClassCount, 3)]);
     assert_eq!(r, Some(0));
     let answers = [(Trace::ClassCount, 10), (Trace::ClassExists, 1), (Trace::ClassSea, 1), (Trace::ClassCategory, 4)];

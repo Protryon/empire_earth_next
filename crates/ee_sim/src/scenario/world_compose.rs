@@ -629,7 +629,7 @@ fn tech_add(w: &mut dyn FnMut(WorldOp) -> i64, p: i32) {
 }
 
 /// `SMEClassValue`: class `c`'s tests for Set Favorite Units (`EE_SCENARIO_CLASS_*`; 0 for no class).
-fn class_value(w: &mut dyn FnMut(WorldOp) -> i64, c: i64) -> i64 {
+fn class_value(w: &mut dyn FnMut(WorldOp) -> i64, c: i32) -> i64 {
     if c < 0 || c as u64 >= w(WorldOp::ClassCount) as u64 || w(WorldOp::ClassExists(c)) == 0 {
         return 0;
     }

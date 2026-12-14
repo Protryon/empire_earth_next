@@ -157,12 +157,12 @@ pub(crate) fn unit_at<H: Host>(h: &mut H, object: u32, i: u32) -> i64 {
 
 /// `GetScenarioObject(object)->Evaluate(false)` (-1 for no object).
 pub(crate) fn evaluate<H: Host>(h: &mut H, object: u32) -> i64 {
-    h.world(WorldOp::ObjectEvaluate(object as i64))
+    h.world(WorldOp::ObjectEvaluate(object))
 }
 
 /// `GetArea(area)`: `None` for no area, else (unset, off the map).
 pub(crate) fn area_state<H: Host>(h: &mut H, area: u32) -> Option<(bool, bool)> {
-    let s = h.world(WorldOp::AreaState(area as i64));
+    let s = h.world(WorldOp::AreaState(area));
     (s >= 0).then_some((s & 1 != 0, s & 2 != 0))
 }
 
@@ -250,7 +250,7 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             }
             0 | 2 => {
                 if p != 0 && exists(h) {
-                    if h.world(WorldOp::PlayerObserver(p64)) == 0 {
+                    if h.world(WorldOp::PlayerObserver(p)) == 0 {
                         h.world(WorldOp::PlayerResult(p, e.mPlayerAction == 0));
                     }
                     if h.read(ScenarioRead::PlayerComputer(p)) != 0 {
@@ -328,7 +328,7 @@ fn flare_tile<H: Host>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i64, i6
         if off || unset {
             return None;
         }
-        let (x, y) = unpack(h.world(WorldOp::AreaCenter(e.mLocationArea as i64)));
+        let (x, y) = unpack(h.world(WorldOp::AreaCenter(e.mLocationArea)));
         return (h.read(ScenarioRead::MapTileExists(x as i32, y as i32)) != 0).then_some((x, y));
     }
     evaluate(h, e.mLocationObject);
@@ -689,7 +689,7 @@ fn set_class_name<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     } else {
         let list = players(h, f.mOwner);
         for &p in &list {
-            let class = h.world(WorldOp::ObjectPick(e.mObject as i64));
+            let class = h.world(WorldOp::ObjectPick(e.mObject));
             if class >= 0 {
                 h.world(WorldOp::RenameClass(p, class as u32));
             }
@@ -762,7 +762,7 @@ fn change_attribute<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             if !selects(&f) {
                 let list = players(h, f.mOwner);
                 for &p in &list {
-                    let class = h.world(WorldOp::ObjectPick(e.mObject as i64));
+                    let class = h.world(WorldOp::ObjectPick(e.mObject));
                     if class < 0 {
                         continue;
                     }
@@ -823,7 +823,7 @@ fn computer_players<H: Host>(h: &mut H, kind: u32) -> Vec<i32> {
     let list = players(h, kind);
     let mut out = Vec::new();
     for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) != 0 && h.world(WorldOp::PlayerIsHuman(p as i64)) == 0 {
+        if h.read(ScenarioRead::PlayerExists(p)) != 0 && h.world(WorldOp::PlayerIsHuman(p)) == 0 {
             out.push(p);
         }
     }
@@ -833,7 +833,7 @@ fn computer_players<H: Host>(h: &mut H, kind: u32) -> Vec<i32> {
 fn set_ai_toggle<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     let list = players(h, e.mPlayer);
     for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.world(WorldOp::PlayerIsHuman(p as i64)) != 0 {
+        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.world(WorldOp::PlayerIsHuman(p)) != 0 {
             continue;
         }
         let toggle = match e.mAIToggle {
@@ -858,7 +858,7 @@ fn set_ai_variable<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     let deferred = ai_variable(e, &mut writes);
     let list = players(h, e.mPlayer);
     for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.world(WorldOp::PlayerIsHuman(p as i64)) != 0 {
+        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.world(WorldOp::PlayerIsHuman(p)) != 0 {
             continue;
         }
         for write in &writes {
@@ -875,7 +875,7 @@ fn set_ai_variable<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 /// class is a moving unit of that kind (air and sea ones must attack).
 fn set_favorite_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     for p in computer_players(h, e.mPlayer) {
-        let air = h.world(WorldOp::Class(e.mObject as i64));
+        let air = h.world(WorldOp::Class(e.mObject as i32));
         if air & EE_SCENARIO_CLASS_EXISTS != 0
             && air & EE_SCENARIO_CLASS_AIR != 0
             && air & (EE_SCENARIO_CLASS_PROJECTILE | EE_SCENARIO_CLASS_LAND_BUILDING) == 0
@@ -884,7 +884,7 @@ fn set_favorite_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         {
             h.world(WorldOp::AiFavorite(p, Favorite::Air, e.mObject));
         }
-        let land = h.world(WorldOp::Class(e.mIntValue1 as i64));
+        let land = h.world(WorldOp::Class(e.mIntValue1));
         if land & EE_SCENARIO_CLASS_EXISTS != 0
             && land & EE_SCENARIO_CLASS_SEA == 0
             && (land & EE_SCENARIO_CLASS_AIR == 0 || land & EE_SCENARIO_CLASS_FLIES_OVER != 0)
@@ -894,7 +894,7 @@ fn set_favorite_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         {
             h.world(WorldOp::AiFavorite(p, Favorite::Land, e.mIntValue1 as u32));
         }
-        let sea = h.world(WorldOp::Class(e.mIntValue2 as i64));
+        let sea = h.world(WorldOp::Class(e.mIntValue2));
         if sea & EE_SCENARIO_CLASS_EXISTS != 0
             && sea & EE_SCENARIO_CLASS_SEA != 0
             && sea & EE_SCENARIO_CLASS_PROJECTILE == 0
@@ -1001,7 +1001,7 @@ fn area_point<H: Host>(h: &mut H, area: u32) -> Option<(f32, f32, f32)> {
     if !area_usable(h, area) {
         return None;
     }
-    let (x, y) = unpack(h.world(WorldOp::AreaCenter(area as i64)));
+    let (x, y) = unpack(h.world(WorldOp::AreaCenter(area)));
     let height = h.world(WorldOp::TileHeight(x as i32, y as i32));
     (height >= 0).then(|| (x as i32 as f32 + 0.5, y as i32 as f32 + 0.5, f32::from_bits(height as u32)))
 }
